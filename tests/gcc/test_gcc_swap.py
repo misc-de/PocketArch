@@ -248,7 +248,7 @@ def test_without_meminfo_and_swaps(program, gcc_world, phone):
     assert got["Move Swap to RAM"] == "Swap is empty"
     # No file, no kernel value: the defaults
     assert spin(r.dump("page"), "Size")["value"] == 8
-    assert spin(r.dump("page"), "Threshold (Swappiness)")["value"] == 1
+    assert spin(r.dump("page"), "Threshold (Swappiness)")["value"] == 80
 
 
 def test_settings_from_the_config_and_the_kernel(program, gcc_world, phone):

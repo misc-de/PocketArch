@@ -42,7 +42,7 @@ android_swappiness=100
 # Defaults as in the shipped file and in cc-plinius-swap.c
 default_enabled=yes
 default_size_gib=8
-default_swappiness=1
+default_swappiness=80
 
 # How long "apply" waits for Android's zram, in seconds (it comes about 20 s after boot)
 zram_wait=90

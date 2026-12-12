@@ -134,7 +134,7 @@ def test_swappiness_rejects_bad_values(swap, value):
     r = swap.run("swappiness", value)
     assert r.returncode == 2
     assert swap.swappiness.read_text() == "100\n"
-    assert swap.conf_value("swappiness") == "1"
+    assert swap.conf_value("swappiness") == "80"
 
 
 def test_swappiness_sets_kernel_and_file(swap):
@@ -310,7 +310,7 @@ def test_apply_waits_for_zram_without_real_sleeping(swap):
     assert r.returncode == 0, r.stderr
     assert "no zram" in r.stderr
     assert len(swap.bin.calls("sleep")) == 45  # 90 s in steps of 2 s
-    assert swap.swappiness.read_text() == "1\n"
+    assert swap.swappiness.read_text() == "80\n"  # the shipped file
     assert swap.file.exists()
 
 
@@ -329,7 +329,7 @@ def test_apply_ignores_garbage_in_the_configuration(swap):
     swap.conf.write_text("swappiness=$(touch /tmp/x)\nenabled=no\n")
     r = swap.run("apply")
     assert r.returncode == 0, r.stderr
-    assert swap.swappiness.read_text() == "1\n"
+    assert swap.swappiness.read_text() == "80\n"  # the default, not the garbage
 
 
 def test_size_with_leading_zero_is_consistent(swap):
@@ -411,6 +411,37 @@ def test_install_does_nothing_in_image_build(tmp_path, fake_bin, booted, chroot)
     assert call_scriptlet(script, "post_install", env).returncode == 0
     assert call_scriptlet(script, "pre_remove", env).returncode == 0
     assert fake_bin.calls("systemctl") == [] and fake_bin.calls("plinius-swap-set-stub") == []
+
+
+def test_upgrade_applies_a_new_default_at_once(tmp_path, fake_bin):
+    script, env = install_env(tmp_path, fake_bin)
+    assert call_scriptlet(script, "post_upgrade", env).returncode == 0
+    # only a running service is started again; its apply reads the new file
+    assert fake_bin.calls("systemctl") == [["daemon-reload"],
+                                           ["try-restart", "--no-block", "plinius-swap.service"]]
+
+
+@pytest.mark.parametrize("booted,chroot", [(False, False), (True, True)])
+def test_upgrade_does_nothing_in_image_build(tmp_path, fake_bin, booted, chroot):
+    script, env = install_env(tmp_path, fake_bin, booted=booted, chroot=chroot)
+    assert call_scriptlet(script, "post_upgrade", env).returncode == 0
+    assert fake_bin.calls("systemctl") == []
+
+
+def test_upgrade_never_fails(tmp_path, fake_bin):
+    script, env = install_env(tmp_path, fake_bin)
+    fake_bin.stub("systemctl", "exit 1")
+    assert call_scriptlet(script, "post_upgrade", env).returncode == 0
+
+
+def test_shipped_swappiness_matches_the_tool_and_the_page():
+    # one default in three places: the shipped file, the tool without the key, GNOME Settings without the file
+    shipped = dict(line.split("=", 1) for line in SHIPPED_CONF.splitlines() if line and not line.startswith("#"))
+    tool = SRC.read_text()
+    page = (PKG / "gnome-control-center-plinius" / "cc-plinius-swap.c").read_text()
+    assert shipped["swappiness"] == "80"
+    assert "default_swappiness=80\n" in tool
+    assert "#define DEFAULT_SWAPPINESS 80\n" in page
 
 
 def test_pre_remove_runs_remove_and_never_fails(tmp_path, fake_bin):

@@ -42,7 +42,7 @@
 
 /* Defaults as in plinius-swap-set */
 #define DEFAULT_SIZE_GIB   8
-#define DEFAULT_SWAPPINESS 1
+#define DEFAULT_SWAPPINESS 80
 
 /* Limits of the rows, inside what the tool takes */
 #define MIN_SIZE_GIB   1

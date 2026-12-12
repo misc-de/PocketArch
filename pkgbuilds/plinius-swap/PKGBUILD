@@ -2,8 +2,8 @@
 
 pkgname=plinius-swap
 pkgver=0.1
-pkgrel=4
-pkgdesc="Swap file behind Android's zram, used only when memory runs short, with swappiness setting"
+pkgrel=5
+pkgdesc="Swap file behind Android's zram, written only once zram is full, with swappiness setting"
 arch=(any)
 license=(MIT)
 # The page is in gnome-control-center-plinius (System › Memory and Swap).
@@ -15,9 +15,9 @@ source=(plinius-swap-set
 	plinius-swap.conf
 	org.plinius.swap.policy
 	LICENSE)
-sha256sums=('1f46adb413e42c407a8af38c793264e5c3adc25d12b46d4bc22ed0f0707095c0'
+sha256sums=('57b41dae9dad7b9dcff6bad31cdd0c54ccd7de410c48fc3312ee6dd1895ac347'
 	'5014844c5851b4dcc1ca21907e73c8fc63a6c2ee04978a00702748c29dd91d57'
-	'a32581ba33abeb8d4b9b1012f974d7aa00fb441b29273f4bd9836ad1150a0f48'
+	'63f9fc015f10a0df37f04031a0302673d79c94234f722b224f33ac7b6c109fa5'
 	'bc8c3dc9a83f3e257cabfde72d609ee34d412973924cb95b9c114264200e8062'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 

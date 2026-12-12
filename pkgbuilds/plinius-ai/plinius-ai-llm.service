@@ -6,11 +6,16 @@ PartOf=plinius-ai-assistant.service
 
 [Service]
 # As measured for the prototype: 4 threads on the four big cores (4-7), context 2048, one slot.
-# mmap+mlock keeps the model in RAM (no cold start of about 14 s after the kernel evicted it); the
-# limit for that comes from user@.service.d/50-plinius-ai-memlock.conf. Without it llama-server
-# warns and runs unlocked.
+# The model is mapped, not locked: its pages stay in RAM while there is room and the kernel can drop
+# them when memory runs short. Locked (mmap+mlock), its 3.2 GB could go neither to swap nor back
+# to the file; with the speech model and a few apps beside it the last free pages went, zram had
+# none left to compress into and the phone froze without the OOM killer stepping in. Dropped, the
+# next question reads the model again (about 14 s once).
 ExecStart=/usr/bin/llama-server -m %h/.local/share/plinius-ai/models/assistant.gguf \
-	-t 4 -c 2048 -np 1 --jinja --load-mode mmap+mlock --host %t/plinius-ai-llm/llm.sock
+	-t 4 -c 2048 -np 1 --jinja --load-mode mmap --host %t/plinius-ai-llm/llm.sock
+# When memory does run out, the model goes first: it is the largest process and comes back by itself
+# (Restart) once there is room, the shell and the open apps stay
+OOMScoreAdjust=500
 # The assistant reaches it through a Unix socket in the runtime directory (0700): no other account and nothing
 # from the network can ask the model, as a port on the loopback address would let them
 RuntimeDirectory=plinius-ai-llm

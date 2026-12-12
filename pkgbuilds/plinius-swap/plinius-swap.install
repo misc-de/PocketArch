@@ -12,6 +12,15 @@ post_install() {
 	systemctl start --no-block plinius-swap.service || true
 }
 
+# A new default in plinius-swap.conf (taken over by pacman when the file was never changed) applies
+# at once, not only at the next boot. try-restart: only what is already running; apply does again
+# what is already so (file on or off) and sets the swappiness of the file.
+post_upgrade() {
+	running_system || return 0
+	systemctl daemon-reload
+	systemctl try-restart --no-block plinius-swap.service || true
+}
+
 pre_remove() {
 	running_system || return 0
 	/usr/lib/plinius-swap/plinius-swap-set remove || true

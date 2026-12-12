@@ -401,7 +401,9 @@ def test_units_match_the_package(ai):
     assert SCRIPT.read_text().splitlines()[0] == "#!/usr/bin/python3 -I"
     assert "Environment=PYTHON" not in (DIR / "plinius-ai-assistant.service").read_text()
     assert "usr/lib/systemd/user" in pkgbuild
-    assert "usr/lib/systemd/system/user@.service.d" in pkgbuild
+    # no memlock drop-in for user@.service any more: the model is not locked
+    assert "user@.service.d" not in pkgbuild and "memlock" not in pkgbuild
+    assert not (DIR / "50-plinius-ai-memlock.conf").exists()
     # enabled by the user only: no install script that enables it, the image does not name it
     assert "install=" not in pkgbuild
     assert "plinius-ai" not in (PKG.parent / "image" / "mkimage.sh").read_text()
@@ -422,17 +424,16 @@ def test_language_model_unit(ai):
     assert llm["Service"]["RuntimeDirectory"] == "plinius-ai-llm"
     assert llm["Service"]["RuntimeDirectoryMode"] == "0700"
     assert llm["Service"]["RestrictAddressFamilies"] == "AF_UNIX"
-    assert opt["--load-mode"] == "mmap+mlock"  # llama.cpp b13023 has no --mlock any more
+    # mapped, never locked: locked, the model could neither be swapped nor dropped, and with the speech model
+    # and a few apps beside it the phone froze once memory ran out
+    assert opt["--load-mode"] == "mmap"
+    assert "mlock" not in llm["Service"]["ExecStart"]
+    # when memory does run out, the model is the first the kernel ends, and it comes back by itself
+    assert int(llm["Service"]["OOMScoreAdjust"]) >= 500
+    assert llm["Service"]["Restart"] == "on-failure"
     service = llm["Service"]
     assert service["ProtectHome"] == "read-only" and service["ProtectSystem"] == "strict"
     assert service["CPUAffinity"] == "4-7"
-
-
-def test_memlock_dropin_fits_the_model():
-    cp = configparser.ConfigParser(interpolation=None)
-    cp.read_string((DIR / "50-plinius-ai-memlock.conf").read_text())
-    value = cp["Service"]["LimitMEMLOCK"]
-    assert value.endswith("G") and int(value[:-1]) >= 5  # Gemma 4 E2B with its context: about 4.3 GB
 
 
 # --- follow-up questions -----------------------------------------------------------------------------------
