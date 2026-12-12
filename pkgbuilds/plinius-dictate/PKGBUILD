@@ -1,8 +1,8 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=plinius-dictate
-pkgver=0.5
-pkgrel=2
+pkgver=0.6
+pkgrel=1
 pkgdesc="Speech to text for the on-screen keyboard: session service on sherpa-onnx, on the phone only"
 arch=(aarch64 x86_64)  # x86_64 for the KVM preview
 license=(MIT)
@@ -11,7 +11,8 @@ depends=(glib2 glibc json-glib pipewire 'sherpa-onnx>=2.0.1')
 # The model (about 640 MB) is not in the image: GNOME Settings (Keyboard > Speech to Text)
 # installs it through plinius-software when dictation is switched on
 optdepends=('plinius-dictate-models: the speech model, required to dictate'
-	'plinius-dictate-canary: a second try in the language the caller expects (voice assistant; de, en, es, fr)')
+	'plinius-dictate-canary: a second try in the language the caller expects (voice assistant; de, en, es, fr)'
+	"plinius-ai: spoken corrections (\"two cucumbers, no, two peppers\") with the voice assistant's language model")
 makedepends=(gcc pkgconf)
 source=(plinius-dictated.c
 	org.plinius.Dictate1.service

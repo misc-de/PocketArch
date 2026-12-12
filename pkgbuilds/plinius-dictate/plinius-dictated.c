@@ -27,6 +27,16 @@
  * "connecting", nothing is recognized and no silence counts; the first sound of the link makes
  * it "listening". When no link comes within HEADSET_WAIT_S, the phone's microphone takes over.
  *
+ * Spoken corrections (the setting apply-corrections, for the keyboard's Start(); StartWith() asks with
+ * {"corrections": true}): "Bring mir zwei Gurken, nein, zwei Paprikas." becomes "Bring mir zwei
+ * Paprikas.". Parakeet already leaves out fillers ("äh") and stutters; what one takes back needs a
+ * language model, the voice assistant's (plinius-ai-llm, llama-server on a socket in the runtime
+ * directory). Only an utterance with a word of correction ("nein", "ich meine", "sorry", …) goes to
+ * it, every other one is sent at once. Its answer is taken only if it consists of the utterance's
+ * own words, some left out (not more than half of them, or three), else the utterance stays as it
+ * was heard; so does it when the model is not running or takes longer than LLM_TIMEOUT_S. Measured
+ * on the phone with Gemma 4 E2B: about a second per such utterance.
+ *
  * Feedback for the microphone key: Activity tells what the service does (loading the model,
  * listening, hearing speech, recognizing), Level the loudness of the microphone about
  * 15 times a second while it is open.
@@ -55,6 +65,7 @@
 
 #include <gio/gio.h>
 #include <gio/gunixfdlist.h>
+#include <gio/gunixsocketaddress.h>
 #include <glib-unix.h>
 #include <json-glib/json-glib.h>
 #include <math.h>
@@ -110,6 +121,14 @@
 /* Loudness from this (silence, dBFS) up to LEVEL_TOP_DB maps to a level of 0 to 1 */
 #define LEVEL_FLOOR_DB -60.0
 #define LEVEL_TOP_DB -12.0
+/* The voice assistant's language model, in the user's runtime directory */
+#define LLM_SOCKET "plinius-ai-llm/llm.sock"
+/* Waiting longer for it than this keeps the utterance as heard (it may be answering the assistant) */
+#ifndef LLM_TIMEOUT_S
+#define LLM_TIMEOUT_S 6
+#endif
+/* The most of its answer read */
+#define LLM_MAX_REPLY 65536
 
 static const char introspection_xml[] =
   "<node>"
@@ -117,7 +136,8 @@ static const char introspection_xml[] =
   "    <method name='Start'/>"
   /* options: language (s), the language the caller expects to hear;
    * microphone (s), "headset" for a Bluetooth headset's (else the phone's);
-   * hotwords (as), words and names to prefer ("Anna Müller", "1LIVE") */
+   * hotwords (as), words and names to prefer ("Anna Müller", "1LIVE");
+   * corrections (b), spoken corrections applied (Start() follows the setting apply-corrections) */
   "    <method name='StartWith'><arg name='options' type='a{sv}' direction='in'/></method>"
   "    <method name='Stop'/>"
   "    <property name='State' type='s' access='read'/>"
@@ -140,6 +160,7 @@ typedef struct {
   char *client;                     /* unique bus name of the caller */
   char *language;                   /* the language it expects (StartWith), NULL if none */
   char *hotwords;                   /* its hotwords as tokens ("▁An na ▁M ül ler/▁Dan ke"), or NULL */
+  char *llm;                        /* the language model's socket for spoken corrections, or NULL */
   guint client_watch;
   gboolean connecting;              /* recording from the headset, its voice link not there yet */
   guint headset_wait;               /* HEADSET_WAIT_S for the link */
@@ -185,6 +206,7 @@ typedef struct {
   gint32 n;
   char *language;                   /* the caller's language, NULL if none */
   char *hotwords;                   /* the caller's hotwords as tokens, NULL if none */
+  char *llm;                        /* the language model's socket, NULL: no spoken corrections */
 } Job;
 
 typedef struct {
@@ -390,6 +412,235 @@ tidy_text (const char *text)
     g_string_append (out, *t);
   }
   return g_string_free (out, FALSE);
+}
+
+/* ---- spoken corrections (worker thread) ------------------------------------------------ */
+
+/* Words with which one takes back what one just said, by language (casefolded, phrases in single
+ * spaces). Only an utterance with one of them goes to the language model. Words that are mostly
+ * meant otherwise ("nie" in Polish, plain "besser") are left out: such an utterance stays as heard. */
+static const char *const correction_cues[] = {
+  /* de */ "nein", "ich meine", "besser gesagt", "oder besser", "quatsch", "äh", "ähm", "öh",
+  /* en */ "no", "i mean", "sorry", "or rather", "uh", "er",
+  /* es */ "quiero decir", "perdón", "mejor dicho",
+  /* fr */ "non", "je veux dire", "pardon", "plutôt", "euh",
+  /* it */ "cioè", "anzi", "volevo dire", "scusa", "ehm",
+  /* nl */ "nee", "ik bedoel", "eh",
+  /* pl */ "to znaczy", "przepraszam", "właściwie",
+  /* pt */ "não", "quer dizer", "desculpa", "aliás",
+  /* ru */ "нет", "то есть", "точнее", "вернее", "извини",
+};
+
+/* The words of a text, casefolded, without punctuation ("Geht's?" -> "geht's") */
+static GPtrArray *
+words_of (const char *text)
+{
+  GPtrArray *words = g_ptr_array_new_with_free_func (g_free);
+  GString *w = g_string_new (NULL);
+
+  for (const char *p = text;; p = g_utf8_next_char (p)) {
+    gunichar c = g_utf8_get_char (p);
+
+    if (c != 0 && (g_unichar_isalnum (c) || ((c == '\'' || c == 0x2019) && w->len > 0))) {
+      g_string_append_unichar (w, c == 0x2019 ? '\'' : c);
+      continue;
+    }
+    /* An apostrophe at the end belongs to no word */
+    while (w->len > 0 && w->str[w->len - 1] == '\'')
+      g_string_truncate (w, w->len - 1);
+    if (w->len > 0) {
+      g_ptr_array_add (words, g_utf8_casefold (w->str, -1));
+      g_string_truncate (w, 0);
+    }
+    if (c == 0)
+      break;
+  }
+  g_string_free (w, TRUE);
+  return words;
+}
+
+/* Whether the speaker may take something back in this utterance */
+static gboolean
+has_correction (const char *text)
+{
+  g_autoptr (GPtrArray) words = words_of (text);
+  g_autoptr (GString) joined = g_string_new (" ");
+
+  for (guint i = 0; i < words->len; i++)
+    g_string_append_printf (joined, "%s ", (char *) words->pdata[i]);
+  for (gsize i = 0; i < G_N_ELEMENTS (correction_cues); i++) {
+    g_autofree char *key = g_strdup_printf (" %s ", correction_cues[i]);
+
+    if (strstr (joined->str, key) != NULL)
+      return TRUE;
+  }
+  return FALSE;
+}
+
+/* Whether out is heard with words left out: each of its words is one of heard's (as often at most),
+ * at least one is gone, and not more than half of them or three */
+static gboolean
+only_left_out (const char *heard, const char *out)
+{
+  g_autoptr (GPtrArray) in = words_of (heard);
+  g_autoptr (GPtrArray) kept = words_of (out);
+  g_autoptr (GHashTable) count = g_hash_table_new (g_str_hash, g_str_equal);
+  guint gone;
+
+  if (kept->len == 0 || kept->len >= in->len)
+    return FALSE;
+  for (guint i = 0; i < in->len; i++)
+    g_hash_table_insert (count, in->pdata[i],
+                         GUINT_TO_POINTER (GPOINTER_TO_UINT (g_hash_table_lookup (count, in->pdata[i])) + 1));
+  for (guint i = 0; i < kept->len; i++) {
+    guint n = GPOINTER_TO_UINT (g_hash_table_lookup (count, kept->pdata[i]));
+
+    if (n == 0)
+      return FALSE;
+    g_hash_table_insert (count, kept->pdata[i], GUINT_TO_POINTER (n - 1));
+  }
+  gone = in->len - kept->len;
+  return gone <= 3 || gone * 2 <= in->len;
+}
+
+/* The task, with examples in the form Parakeet writes (measured: without them Gemma 4 E2B took
+ * back none of six corrections, with them every spoken one) */
+static const char llm_system[] =
+  "You clean up dictated text. When the speaker corrects themselves, drop the words they take back "
+  "and keep only the correction. Remove filler words (äh, ähm, uh, euh). A 'no' or 'nein' that is "
+  "part of the message stays. Never add, translate or rephrase words. Answer with the cleaned text "
+  "only.\n\nExamples:\n"
+  "Hol bitte drei Äpfel, nein, vier Äpfel. -> Hol bitte vier Äpfel.\n"
+  "Wir fahren am Samstag, ich meine am Sonntag. -> Wir fahren am Sonntag.\n"
+  "Das kostet zwanzig, äh, dreißig Euro. -> Das kostet dreißig Euro.\n"
+  "Nein, das passt mir nicht. -> Nein, das passt mir nicht.\n"
+  "Call me at seven, sorry, eight. -> Call me at eight.\n"
+  "On se voit lundi, non, mardi. -> On se voit mardi.";
+
+/* The language model's answer to the text, or NULL (not running, too slow, no answer) */
+static char *
+ask_llm (const char *socket_path, const char *text)
+{
+  g_autoptr (JsonBuilder) b = json_builder_new ();
+  g_autoptr (JsonNode) root = NULL;
+  g_autoptr (JsonParser) parser = json_parser_new ();
+  g_autoptr (GSocketClient) client = g_socket_client_new ();
+  g_autoptr (GSocketAddress) address = NULL;
+  g_autoptr (GSocketConnection) conn = NULL;
+  g_autoptr (GByteArray) reply = g_byte_array_new ();
+  g_autoptr (GError) err = NULL;
+  g_autofree char *body = NULL;
+  g_autofree char *request = NULL;
+  GInputStream *input;
+  const char *start, *end;
+  JsonObject *obj;
+  JsonArray *choices;
+  JsonObject *message;
+  guint8 buf[4096];
+  gssize n;
+
+  json_builder_begin_object (b);
+  json_builder_set_member_name (b, "model");
+  json_builder_add_string_value (b, "x");
+  json_builder_set_member_name (b, "temperature");
+  json_builder_add_double_value (b, 0.0);
+  /* The answer is never longer than the text: a token or so a word, and room for punctuation */
+  json_builder_set_member_name (b, "max_tokens");
+  json_builder_add_int_value (b, 16 + 3 * g_utf8_strlen (text, -1) / 4);
+  json_builder_set_member_name (b, "chat_template_kwargs");
+  json_builder_begin_object (b);
+  json_builder_set_member_name (b, "enable_thinking");
+  json_builder_add_boolean_value (b, FALSE);
+  json_builder_end_object (b);
+  json_builder_set_member_name (b, "messages");
+  json_builder_begin_array (b);
+  json_builder_begin_object (b);
+  json_builder_set_member_name (b, "role");
+  json_builder_add_string_value (b, "system");
+  json_builder_set_member_name (b, "content");
+  json_builder_add_string_value (b, llm_system);
+  json_builder_end_object (b);
+  json_builder_begin_object (b);
+  json_builder_set_member_name (b, "role");
+  json_builder_add_string_value (b, "user");
+  json_builder_set_member_name (b, "content");
+  json_builder_add_string_value (b, text);
+  json_builder_end_object (b);
+  json_builder_end_array (b);
+  json_builder_end_object (b);
+  root = json_builder_get_root (b);
+  body = json_to_string (root, FALSE);
+  request = g_strdup_printf ("POST /v1/chat/completions HTTP/1.1\r\nHost: localhost\r\n"
+                             "Content-Type: application/json\r\nContent-Length: %zu\r\n"
+                             "Connection: close\r\n\r\n%s", strlen (body), body);
+
+  g_socket_client_set_timeout (client, LLM_TIMEOUT_S);
+  address = g_unix_socket_address_new (socket_path);
+  conn = g_socket_client_connect (client, G_SOCKET_CONNECTABLE (address), NULL, &err);
+  if (conn == NULL) {
+    g_debug ("No language model for corrections: %s", err->message);
+    return NULL;
+  }
+  if (!g_output_stream_write_all (g_io_stream_get_output_stream (G_IO_STREAM (conn)), request,
+                                  strlen (request), NULL, NULL, &err)) {
+    g_message ("Asking the language model failed: %s", err->message);
+    return NULL;
+  }
+  input = g_io_stream_get_input_stream (G_IO_STREAM (conn));
+  while ((n = g_input_stream_read (input, buf, sizeof buf, NULL, &err)) > 0) {
+    g_byte_array_append (reply, buf, n);
+    if (reply->len > LLM_MAX_REPLY) {
+      g_message ("The language model's answer is too long");
+      return NULL;
+    }
+  }
+  if (n < 0) {
+    g_message ("No answer of the language model: %s", err->message);
+    return NULL;
+  }
+  g_byte_array_append (reply, (const guint8 *) "", 1);
+
+  /* "HTTP/1.1 200 OK", headers, a blank line, the JSON (Connection: close, read to the end) */
+  start = (const char *) reply->data;
+  if (!g_str_has_prefix (start, "HTTP/1.1 200 ") || (end = strstr (start, "\r\n\r\n")) == NULL) {
+    g_message ("The language model refused: %.40s", start);
+    return NULL;
+  }
+  if (!json_parser_load_from_data (parser, end + 4, -1, NULL) ||
+      !JSON_NODE_HOLDS_OBJECT (json_parser_get_root (parser)))
+    return NULL;
+  obj = json_node_get_object (json_parser_get_root (parser));
+  choices = json_object_has_member (obj, "choices") ? json_object_get_array_member (obj, "choices") : NULL;
+  if (choices == NULL || json_array_get_length (choices) == 0 ||
+      !JSON_NODE_HOLDS_OBJECT (json_array_get_element (choices, 0)))
+    return NULL;
+  message = json_object_get_object_member (json_array_get_object_element (choices, 0), "message");
+  if (message == NULL || !json_object_has_member (message, "content") ||
+      !JSON_NODE_HOLDS_VALUE (json_object_get_member (message, "content")) ||
+      json_node_get_value_type (json_object_get_member (message, "content")) != G_TYPE_STRING)
+    return NULL;
+  return g_strstrip (g_strdup (json_object_get_string_member (message, "content")));
+}
+
+/* The utterance with what the speaker took back left out, or NULL to keep it as heard */
+static char *
+apply_corrections (const char *socket_path, const char *heard)
+{
+  g_autofree char *out = NULL;
+  gint64 start;
+
+  if (!has_correction (heard))
+    return NULL;
+  start = g_get_monotonic_time ();
+  out = ask_llm (socket_path, heard);
+  if (out == NULL)
+    return NULL;
+  if (!only_left_out (heard, out)) {
+    g_debug ("Kept as heard, the language model's answer is not the utterance shortened");
+    return NULL;
+  }
+  g_debug ("Correction applied in %.2f s", (g_get_monotonic_time () - start) / 1e6);
+  return g_steal_pointer (&out);
 }
 
 static gboolean
@@ -685,11 +936,20 @@ run_job (gpointer data, gpointer user_data)
         r->text = again;
       }
     }
+    if (r->text != NULL && job->llm != NULL) {
+      char *corrected = apply_corrections (job->llm, r->text);
+
+      if (corrected != NULL) {
+        g_free (r->text);
+        r->text = corrected;
+      }
+    }
   }
 
   g_free (job->samples);
   g_free (job->language);
   g_free (job->hotwords);
+  g_free (job->llm);
   g_free (job);
   g_idle_add (on_job_done, r);
 }
@@ -706,6 +966,7 @@ queue_job (Dictate *d, const float *samples, gint32 n)
     job->n = n;
     job->language = g_strdup (d->language);
     job->hotwords = g_strdup (d->hotwords);
+    job->llm = g_strdup (d->llm);
     d->utterances++;
   }
   d->pending++;
@@ -1111,11 +1372,11 @@ caller_of_cgroup (const char *cgroup)
   return CALLER_REFUSED;
 }
 
-/* Start(), or StartWith() with the language the caller expects (NULL: none), the microphone and
- * the words to prefer (NULL: none) */
+/* Start(), or StartWith() with the language the caller expects (NULL: none), the microphone, the
+ * words to prefer (NULL: none) and spoken corrections (-1: as the setting says) */
 static void
 handle_start (Dictate *d, GDBusMethodInvocation *inv, const char *language, gboolean headset,
-              const char *const *hotwords)
+              const char *const *hotwords, int corrections)
 {
   const char *sender = g_dbus_method_invocation_get_sender (inv);
   g_autoptr (GError) err = NULL;
@@ -1165,6 +1426,10 @@ handle_start (Dictate *d, GDBusMethodInvocation *inv, const char *language, gboo
   d->language = canary_language (language) ? g_strdup (language) : NULL;
   g_free (d->hotwords);
   d->hotwords = tokenize_hotwords (d, hotwords);
+  if (corrections < 0)
+    corrections = d->settings && g_settings_get_boolean (d->settings, "apply-corrections");
+  g_free (d->llm);
+  d->llm = corrections ? g_build_filename (g_get_user_runtime_dir (), LLM_SOCKET, NULL) : NULL;
   d->client_watch = g_bus_watch_name_on_connection (d->bus, sender, G_BUS_NAME_WATCHER_FLAGS_NONE,
                                                     NULL, on_client_vanished, d, NULL);
   if (!start_recording (d, headset, &err)) {
@@ -1193,16 +1458,18 @@ handle_method (GDBusConnection *bus, const char *sender, const char *path, const
   Dictate *d = data;
 
   if (g_strcmp0 (method, "Start") == 0) {
-    handle_start (d, inv, NULL, FALSE, NULL);
+    handle_start (d, inv, NULL, FALSE, NULL, -1);
   } else if (g_strcmp0 (method, "StartWith") == 0) {
     g_autoptr (GVariant) options = g_variant_get_child_value (params, 0);
     g_autoptr (GVariant) words = g_variant_lookup_value (options, "hotwords", G_VARIANT_TYPE_STRING_ARRAY);
     g_autofree const char **hotwords = words ? g_variant_get_strv (words, NULL) : NULL;
     const char *language = NULL, *microphone = NULL;
+    gboolean corrections = FALSE;
 
     g_variant_lookup (options, "language", "&s", &language);
     g_variant_lookup (options, "microphone", "&s", &microphone);
-    handle_start (d, inv, language, g_strcmp0 (microphone, "headset") == 0, hotwords);
+    g_variant_lookup (options, "corrections", "b", &corrections);
+    handle_start (d, inv, language, g_strcmp0 (microphone, "headset") == 0, hotwords, corrections);
   } else if (g_strcmp0 (method, "Stop") == 0) {
     /* Only the caller of Start() may stop its session */
     if (d->client != NULL && g_strcmp0 (sender, d->client) == 0)

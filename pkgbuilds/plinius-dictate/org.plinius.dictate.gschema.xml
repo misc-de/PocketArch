@@ -6,6 +6,11 @@
       <summary>Speech to text in the on-screen keyboard</summary>
       <description>Show a microphone key in the on-screen keyboard that types what you say. Recognition runs on the phone, audio is not stored.</description>
     </key>
+    <key name="apply-corrections" type="b">
+      <default>false</default>
+      <summary>Apply spoken corrections</summary>
+      <description>When you correct yourself while dictating ("two cucumbers, no, two peppers"), only the correction is typed. Uses the voice assistant's language model (plinius-ai) and only while it runs.</description>
+    </key>
     <key name="keep-model" type="u">
       <range min="0" max="86400"/>
       <default>300</default>

@@ -16,6 +16,12 @@
  * from the size of the package file growing in pacman's cache against the download size the
  * sync database names. While dictation is off, a row removes the model again.
  *
+ * Spoken corrections, a second switch while the key is on (apply-corrections of the same schema):
+ * plinius-dictated leaves out what one takes back ("two cucumbers, no, two peppers" types "two
+ * peppers") with the voice assistant's language model. It shows only with plinius-ai (its schema)
+ * and a plinius-dictate that knows the key; while the assistant is off (the link "systemctl
+ * enable" makes, as the Assistant panel checks it) it cannot be used and says what it needs.
+ *
  * Nothing of this shows without plinius-dictate. Our own strings use the gettext domain
  * plinius-control-center (not GNOME's po/).
  *
@@ -32,6 +38,8 @@
 #define P_(String) g_dgettext (PLINIUS_DOMAIN, String)
 
 #define DICTATE_SCHEMA "org.plinius.dictate"
+#define AI_SCHEMA "org.plinius.ai"
+#define AI_UNIT "plinius-ai-assistant.service"
 #define MODEL_PKG "plinius-dictate-models"
 #define MODEL_FILE "/usr/share/plinius-dictate/parakeet-tdt-0.6b-v3-int8/encoder.int8.onnx"
 #define PKG_TOOL "/usr/lib/plinius-software/plinius-pkg"
@@ -41,6 +49,7 @@
 typedef struct {
     AdwPreferencesGroup *group;
     AdwSwitchRow *row;
+    AdwSwitchRow *corrections_row;   /* NULL without plinius-ai */
     AdwActionRow *progress_row;
     GtkProgressBar *bar;
     AdwButtonRow *remove_row;
@@ -70,12 +79,36 @@ model_installed (void)
     return g_file_test (MODEL_FILE, G_FILE_TEST_EXISTS);
 }
 
+/* The voice assistant is enabled, so its language model runs */
+static gboolean
+assistant_enabled (void)
+{
+    g_autofree char *link = g_build_filename (g_get_user_config_dir (), "systemd", "user",
+                                              "graphical-session.target.wants", AI_UNIT, NULL);
+
+    return g_file_test (link, G_FILE_TEST_EXISTS);
+}
+
 /* The switch and the rows as the setting and the installed model say */
 static void
 sync_state (Dictate *self)
 {
     gboolean installed = model_installed ();
     gboolean enabled = g_settings_get_boolean (self->settings, "enabled");
+
+    if (self->corrections_row) {
+        gboolean assistant = assistant_enabled ();
+
+        gtk_widget_set_visible (GTK_WIDGET (self->corrections_row), enabled && installed && !self->busy);
+        gtk_widget_set_sensitive (GTK_WIDGET (self->corrections_row), assistant);
+        adw_action_row_set_subtitle (ADW_ACTION_ROW (self->corrections_row),
+                                     assistant ? P_("When you correct yourself while speaking, only the correction "
+                                                    "is typed: “two cucumbers, no, two peppers” becomes “two "
+                                                    "peppers”. Uses the voice assistant's language model; such "
+                                                    "sentences take about a second longer.")
+                                               : P_("Needs the voice assistant: switch it on under Assistant. Its "
+                                                    "language model leaves out what you take back while speaking."));
+    }
 
     self->syncing = TRUE;
     adw_switch_row_set_active (self->row, enabled && installed);
@@ -335,7 +368,8 @@ cc_plinius_dictate_setup (AdwPreferencesGroup *group)
 {
     GSettingsSchemaSource *source = g_settings_schema_source_get_default ();
     g_autoptr(GSettingsSchema) schema = NULL;
-    GtkWidget *row, *progress_row, *bar, *remove_row;
+    g_autoptr(GSettingsSchema) ai_schema = NULL;
+    GtkWidget *row, *corrections_row = NULL, *progress_row, *bar, *remove_row;
     Dictate *self;
 
     if (source)
@@ -350,6 +384,14 @@ cc_plinius_dictate_setup (AdwPreferencesGroup *group)
                                     "what you say into the text field. Speech is recognized on the phone; "
                                     "nothing is stored or sent. Needs about 1 GB of memory while you dictate."));
     adw_preferences_group_add (group, row);
+
+    /* Spoken corrections: only with the voice assistant's package and a plinius-dictate that has them */
+    ai_schema = g_settings_schema_source_lookup (source, AI_SCHEMA, TRUE);
+    if (ai_schema && g_settings_schema_has_key (schema, "apply-corrections")) {
+        corrections_row = adw_switch_row_new ();
+        adw_preferences_row_set_title (ADW_PREFERENCES_ROW (corrections_row), P_("Apply Spoken Corrections"));
+        adw_preferences_group_add (group, corrections_row);
+    }
 
     /* Download or removal of the model: a bar below the title */
     progress_row = adw_action_row_new ();
@@ -369,6 +411,7 @@ cc_plinius_dictate_setup (AdwPreferencesGroup *group)
     self = g_new0 (Dictate, 1);
     self->group = group;
     self->row = ADW_SWITCH_ROW (row);
+    self->corrections_row = corrections_row ? ADW_SWITCH_ROW (corrections_row) : NULL;
     self->progress_row = ADW_ACTION_ROW (progress_row);
     self->bar = GTK_PROGRESS_BAR (bar);
     self->remove_row = ADW_BUTTON_ROW (remove_row);
@@ -380,5 +423,7 @@ cc_plinius_dictate_setup (AdwPreferencesGroup *group)
     g_signal_connect (row, "notify::active", G_CALLBACK (on_active_changed), self);
     g_signal_connect (remove_row, "activated", G_CALLBACK (remove_activated_cb), self);
     g_signal_connect (self->settings, "changed::enabled", G_CALLBACK (on_settings_changed), self);
+    if (corrections_row)
+        g_settings_bind (self->settings, "apply-corrections", corrections_row, "active", G_SETTINGS_BIND_DEFAULT);
     return TRUE;
 }

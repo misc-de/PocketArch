@@ -2,12 +2,18 @@
 # float stream from pw-record into VAD windows (also samples split between two reads), the
 # utterance queue to the recognizer and its results, what Stop finishes, and an utterance taken
 # for another language than the caller's, recognized again with Canary, and hotwords: the caller's
-# words split into the model's tokens and given to the recognizer. sherpa-onnx is replaced by
-# fakes/sherpa-onnx/c-api/c-api.h, D-Bus signals are printed.
+# words split into the model's tokens and given to the recognizer; spoken corrections: which
+# utterances go to the language model (a fake llama-server on a Unix socket), what is asked, and
+# which of its answers are taken. sherpa-onnx is replaced by fakes/sherpa-onnx/c-api/c-api.h,
+# D-Bus signals are printed.
 
 import functools
+import json
 import os
 import math
+import socket
+import threading
+import time
 
 import pytest
 
@@ -25,6 +31,8 @@ HARNESS = r"""
 #include <stdlib.h>
 static gint64 fake_now;
 #define g_get_monotonic_time() (fake_now)
+/* The language model's answer is awaited this long in the tests */
+#define LLM_TIMEOUT_S 1
 static gboolean fake_emit_signal(GDBusConnection *c, const char *dest, const char *path, const char *iface,
 				 const char *name, GVariant *params, GError **error)
 {
@@ -48,6 +56,8 @@ static const char *fake_text_for(const float *samples, int32_t n)
 		return " Yeah. ";        /* a short German one taken for English */
 	if (n == 13)
 		return "Ruf Mama an.";
+	if (n == 17)
+		return "Bring mir zwei Gurken, nein, zwei Paprikas.";
 	g_snprintf(buf, sizeof buf, "  words of %d samples, first %.0f ", n, samples[0]);
 	return buf;
 }
@@ -76,6 +86,26 @@ int main(int argc, char **argv)
 			g_free(d.hotwords);
 			d.hotwords = tokenize_hotwords(&d, (const char *const *)ph);
 			printf("hotwords=[%s]\n", d.hotwords ? d.hotwords : "(none)");
+		} else if (g_str_has_prefix(argv[i], "words:")) {
+			g_autoptr(GPtrArray) w = words_of(argv[i] + strlen("words:"));
+			g_ptr_array_add(w, NULL);
+			g_autofree char *j = g_strjoinv("/", (char **)w->pdata);
+			printf("words=[%s]\n", j);
+		} else if (g_str_has_prefix(argv[i], "cue:")) {
+			printf("cue=%d\n", has_correction(argv[i] + strlen("cue:")));
+		} else if (g_str_has_prefix(argv[i], "left-out:")) {
+			/* left-out:<heard>|<answer> */
+			g_auto(GStrv) t = g_strsplit(argv[i] + strlen("left-out:"), "|", 2);
+			printf("left-out=%d\n", only_left_out(t[0], t[1]));
+		} else if (g_str_has_prefix(argv[i], "correct:")) {
+			/* correct:<socket>|<heard> */
+			g_auto(GStrv) t = g_strsplit(argv[i] + strlen("correct:"), "|", 2);
+			g_autofree char *c = apply_corrections(t[0], t[1]);
+			printf("corrected=[%s]\n", c ? c : "(as heard)");
+		} else if (g_str_has_prefix(argv[i], "llm:")) {
+			/* llm:<socket> for the next utterances, llm: for none */
+			g_free(d.llm);
+			d.llm = argv[i][4] ? g_strdup(argv[i] + 4) : NULL;
 		} else if (!strcmp(a[0], "many")) {
 			/* many:<n>: n phrases "Danke" */
 			GPtrArray *ph = g_ptr_array_new();
@@ -516,6 +546,194 @@ def test_link_silence(dictate, zeros, sounds, skip, connecting):
         assert k["activity"] == "-"
 
 
+# ---- Spoken corrections: the language model's socket is a fake llama-server ----
+
+
+class FakeLlm:
+    """llama-server on a Unix socket: reads one request per connection (headers and the body of
+    Content-Length), keeps its JSON, answers with `reply` (the content), `raw` (the whole HTTP
+    answer) or nothing for `delay` seconds."""
+
+    def __init__(self, path):
+        self.path = str(path)
+        self.requests = []
+        self.reply = None
+        self.raw = None
+        self.delay = 0
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.bind(self.path)
+        self.sock.listen(8)
+        self.thread = threading.Thread(target=self.serve, daemon=True)
+        self.thread.start()
+
+    def serve(self):
+        while True:
+            try:
+                conn, _ = self.sock.accept()
+            except OSError:
+                return
+            with conn:
+                data = b""
+                while b"\r\n\r\n" not in data:
+                    chunk = conn.recv(4096)
+                    if not chunk:
+                        break
+                    data += chunk
+                head, _, body = data.partition(b"\r\n\r\n")
+                length = int(next(line.split(b":")[1] for line in head.split(b"\r\n")
+                                  if line.lower().startswith(b"content-length")))
+                while len(body) < length:
+                    body += conn.recv(4096)
+                self.requests.append((head.decode(), json.loads(body)))
+                if self.delay:
+                    time.sleep(self.delay)
+                if self.raw is not None:
+                    answer = self.raw
+                else:
+                    payload = json.dumps({"choices": [{"message": {"role": "assistant", "content": self.reply}}]})
+                    answer = (f"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+                              f"Content-Length: {len(payload.encode())}\r\n\r\n{payload}").encode()
+                try:
+                    conn.sendall(answer)
+                except OSError:
+                    pass
+
+    def close(self):
+        self.sock.close()
+
+
+@pytest.fixture
+def llm(tmp_path):
+    fake = FakeLlm(tmp_path / "llm.sock")
+    yield fake
+    fake.close()
+
+
+def corrected(dictate, llm, heard):
+    out = dictate(f"correct:{llm.path}|{heard}").stdout
+    return out.split("corrected=[", 1)[1].rsplit("]", 1)[0]
+
+
+@pytest.mark.parametrize("text, words", [
+    ("Bring mir zwei Gurken, nein, zwei Paprikas.", "bring/mir/zwei/gurken/nein/zwei/paprikas"),
+    ("Geht's dir gut? Ja!", "geht's/dir/gut/ja"),
+    ("It’s 10:30 'here'", "it's/10/30/here"),   # a typographic apostrophe, none at a word's end
+    ("ÄH, ÜBER Straße", "äh/über/strasse"),       # casefolded
+    ("…", ""),
+])
+def test_words_of(dictate, text, words):
+    assert kv(dictate(f"words:{text}").stdout)["words"] == f"[{words}]"
+
+
+@pytest.mark.parametrize("text, cue", [
+    ("Bring mir zwei Gurken, nein, zwei Paprikas.", 1),
+    ("Wir treffen uns Montag, ich meine Dienstag.", 1),
+    ("Call me at seven, sorry, eight.", 1),
+    ("On se voit lundi, non, mardi.", 1),
+    ("Ci vediamo lunedì, anzi, martedì.", 1),
+    ("Встретимся в понедельник, то есть во вторник.", 1),
+    ("Ich komme so gegen acht nach Hause.", 0),
+    ("Das ist besser als gestern.", 0),     # "besser" alone is no correction
+    ("Ich meinte das ernst.", 0),           # a cue's words only as a whole word
+    ("Nie wieder.", 0),
+])
+def test_correction_cues(dictate, text, cue):
+    assert int(kv(dictate(f"cue:{text}").stdout)["cue"]) == cue
+
+
+@pytest.mark.parametrize("heard, answer, taken", [
+    ("Bring mir zwei Gurken, nein, zwei Paprikas.", "Bring mir zwei Paprikas.", 1),
+    ("Wir treffen uns Montag, ich meine Dienstag.", "Wir treffen uns Dienstag.", 1),
+    ("Ruf mich morgen an, oder besser übermorgen.", "Ruf mich übermorgen an.", 1),   # order may change
+    ("Bring mir zwei Gurken, nein, zwei Paprikas.", "Bring mir zwei Tomaten.", 0),   # a word not said
+    ("Bring mir zwei Gurken, nein, zwei Paprikas.", "Bring mir zwei Paprikas, zwei Paprikas.", 0),
+    ("Bring mir zwei Gurken, nein, zwei Paprikas.", "Bring mir zwei Gurken, nein, zwei Paprikas!", 0),
+    ("Nein, das passt.", "Das passt.", 1),                                            # up to three words
+    ("Eins zwei drei vier fünf sechs sieben acht, nein, neun.", "Neun.", 0),           # most of it gone
+    ("Eins zwei drei vier fünf sechs sieben acht, nein, neun.", "Eins zwei drei vier fünf neun.", 1),
+    ("Nein, nein.", "", 0),
+])
+def test_only_words_left_out(dictate, heard, answer, taken):
+    assert int(kv(dictate(f"left-out:{heard}|{answer}").stdout)["left-out"]) == taken
+
+
+def test_correction_asks_the_language_model(dictate, llm):
+    llm.reply = "  Bring mir zwei Paprikas.\n"
+    assert corrected(dictate, llm, "Bring mir zwei Gurken, nein, zwei Paprikas.") == "Bring mir zwei Paprikas."
+    (head, body), = llm.requests
+    assert head.startswith("POST /v1/chat/completions HTTP/1.1\r\n")
+    assert "Connection: close" in head
+    assert body["temperature"] == 0 and body["chat_template_kwargs"] == {"enable_thinking": False}
+    # Room for the text again, not for an essay
+    assert 16 < body["max_tokens"] < 60
+    system, user = body["messages"]
+    assert system["role"] == "system" and "Never add, translate or rephrase words" in system["content"]
+    assert "Hol bitte drei Äpfel, nein, vier Äpfel. -> Hol bitte vier Äpfel." in system["content"]
+    assert user == {"role": "user", "content": "Bring mir zwei Gurken, nein, zwei Paprikas."}
+
+
+def test_without_a_cue_the_model_is_not_asked(dictate, llm):
+    llm.reply = "Ich komme."
+    assert corrected(dictate, llm, "Ich komme so gegen acht nach Hause.") == "(as heard)"
+    assert llm.requests == []
+
+
+@pytest.mark.parametrize("reply", [
+    "Bring mir zwei Tomaten.",                          # a word not said
+    "Bring mir zwei Gurken, nein, zwei Paprikas.",      # nothing left out
+    "",
+])
+def test_an_answer_that_is_not_the_utterance_shortened_is_not_taken(dictate, llm, reply):
+    llm.reply = reply
+    assert corrected(dictate, llm, "Bring mir zwei Gurken, nein, zwei Paprikas.") == "(as heard)"
+    assert len(llm.requests) == 1
+
+
+@pytest.mark.parametrize("raw", [
+    b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n\r\n",
+    b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nnope",
+    b"HTTP/1.1 200 OK\r\n\r\n[1]",
+    b'HTTP/1.1 200 OK\r\n\r\n{"choices": []}',
+    b'HTTP/1.1 200 OK\r\n\r\n{"choices": [1]}',
+    b'HTTP/1.1 200 OK\r\n\r\n{"choices": [{"text": "x"}]}',
+    b'HTTP/1.1 200 OK\r\n\r\n{"choices": [{"message": {"role": "assistant"}}]}',
+    b'HTTP/1.1 200 OK\r\n\r\n{"choices": [{"message": {"content": 7}}]}',
+    b'HTTP/1.1 200 OK\r\n\r\n{"choices": [{"message": {"content": null}}]}',
+    b'HTTP/1.1 200 OK\r\n\r\n{"other": 1}',
+    b"HTTP/1.1 200 OK",                                    # no end of the headers
+    b"",                                                   # closed without an answer
+    b"HTTP/1.1 200 OK\r\n\r\n" + b"x" * 70000,             # far too long
+])
+def test_a_broken_answer_keeps_the_utterance(dictate, llm, raw):
+    llm.raw = raw
+    assert corrected(dictate, llm, "Bring mir zwei Gurken, nein, zwei Paprikas.") == "(as heard)"
+
+
+def test_without_the_language_model_the_utterance_stays(dictate, tmp_path):
+    out = dictate(f"correct:{tmp_path}/none.sock|Bring mir zwei Gurken, nein, zwei Paprikas.").stdout
+    assert "corrected=[(as heard)]" in out
+
+
+def test_a_slow_language_model_is_not_waited_for(dictate, llm):
+    llm.delay = 3
+    start = time.monotonic()
+    assert corrected(dictate, llm, "Bring mir zwei Gurken, nein, zwei Paprikas.") == "(as heard)"
+    # LLM_TIMEOUT_S is 1 s in the harness
+    assert time.monotonic() - start < 2.5
+
+
+def test_utterances_go_through_the_corrections(dictate, llm):
+    llm.reply = "Bring mir zwei Paprikas."
+    out = dictate(f"llm:{llm.path}", "segment:17:0", "segment:13:0", "drain", "wait").stdout
+    assert texts(out) == ["'Bring mir zwei Paprikas.',)", "'Ruf Mama an.',)"]
+    # Only the one with a cue was asked about
+    assert len(llm.requests) == 1
+    # No socket (the setting off): as heard
+    out = dictate(f"llm:{llm.path}", "llm:", "segment:17:0", "drain", "wait").stdout
+    assert texts(out) == ["'Bring mir zwei Gurken, nein, zwei Paprikas.',)"]
+    assert len(llm.requests) == 1
+
+
 # ---- The service as it runs: main(), Start/Stop over a scripted bus, pw-record, the settings ----
 #
 # fakes/dhw_scripted_gdbus.h is the session bus; the main loop runs the script after the
@@ -575,6 +793,8 @@ static const char *fake_text_for(const float *samples, int32_t n)
 	static __thread char buf[64];
 	if (n == 11)
 		return "Yeah.";
+	if (n == 17)
+		return "Bring mir zwei Gurken, nein, zwei Paprikas.";
 	g_snprintf(buf, sizeof buf, " heard %d samples ", n);
 	return buf;
 }
@@ -647,9 +867,10 @@ static void print_state(void)
 		return;
 	}
 	printf("state client=%s recording=%d pending=%u utterances=%u exit=%d state=%s activity=%s session=%u "
-	       "watches=%d settings=%d language=%s\n", D->client ? D->client : "-", D->recorder != NULL, D->pending,
-	       D->utterances, D->exit_timeout != 0, D->state ? D->state : "-", D->activity ? D->activity : "-",
-	       D->session, sg_active_watches(), D->settings != NULL, D->language ? D->language : "-");
+	       "watches=%d settings=%d language=%s llm=%s\n", D->client ? D->client : "-", D->recorder != NULL,
+	       D->pending, D->utterances, D->exit_timeout != 0, D->state ? D->state : "-",
+	       D->activity ? D->activity : "-", D->session, sg_active_watches(), D->settings != NULL,
+	       D->language ? D->language : "-", D->llm ? D->llm : "-");
 }
 
 static gboolean lose_name(gpointer data)
@@ -859,7 +1080,7 @@ def service_built(tmp_path_factory):
 def service(service_built):
     import shutil
     d, exe = service_built
-    for sub in ("data", "config", "proc", "appaccess"):
+    for sub in ("data", "config", "proc", "appaccess", "run"):
         shutil.rmtree(d / sub, ignore_errors=True)
     # The callers: process 100 is the keyboard, a user service outside app.slice
     proc(d, 100, KEYBOARD)
@@ -880,7 +1101,7 @@ def service(service_built):
                    XDG_DATA_DIRS=str(d / "no-schemas"), GSETTINGS_BACKEND="keyfile",
                    XDG_CONFIG_HOME=str(d / "config"), FAKE_PW_LOG=str(d / "pw.log"),
                    FAKE_PW_SAMPLES=str(samples), FAKE_PW_MODE=mode, FAKE_PW_ZEROS=str(zeros),
-                   FAKE_PW_NO_LINK="1" if no_link else "",
+                   FAKE_PW_NO_LINK="1" if no_link else "", XDG_RUNTIME_DIR=str(d / "run"),
                    PATH=str(d / "bin") if path else str(d / "no-schemas"))
         return run(exe, *args, env=env, **kw)
     return d, binary
@@ -1004,6 +1225,47 @@ def test_service_start_forgets_the_language(service):
     first, second = states(r.stdout)[1:3]
     assert first["language"] == "de" and second["language"] == "-"
     assert signals(r.stdout, "Text") == ["('Yeah.',)"], r.stdout
+
+
+@pytest.fixture
+def service_llm(service):
+    d, binary = service
+    (d / "run/plinius-ai-llm").mkdir(parents=True)
+    fake = FakeLlm(d / "run/plinius-ai-llm/llm.sock")
+    fake.reply = "Bring mir zwei Paprikas."
+    yield d, binary, fake
+    fake.close()
+
+
+@pytest.mark.parametrize("settings, start, applied", [
+    ("enabled=true\napply-corrections=true", "Start::1.42", True),
+    ("enabled=true", "Start::1.42", False),                                      # off by default
+    ("enabled=true", "StartWith:{'corrections': <true>}|:1.42", True),
+    # StartWith() (the voice assistant) only when it asks, whatever the setting
+    ("enabled=true\napply-corrections=true", "StartWith:{'language': <'de'>}|:1.42", False),
+    ("enabled=true\napply-corrections=true", "StartWith:{'corrections': <'yes'>}|:1.42", False),
+])
+def test_service_spoken_corrections(service_llm, settings, start, applied):
+    d, binary, llm = service_llm
+    r = binary("start", "segment:17", start, "state", "wait-read:600", "wait-jobs", "Stop::1.42", "wait-jobs",
+               samples=600, settings=settings)
+    assert "reply Start" in r.stdout and " ok ()" in r.stdout, r.stdout
+    state = states(r.stdout)[1]
+    if applied:
+        assert state["llm"] == str(d / "run/plinius-ai-llm/llm.sock")
+        assert signals(r.stdout, "Text") == ["('Bring mir zwei Paprikas.',)"]
+        assert len(llm.requests) == 1
+    else:
+        assert state["llm"] == "-"
+        assert signals(r.stdout, "Text") == ["('Bring mir zwei Gurken, nein, zwei Paprikas.',)"]
+        assert llm.requests == []
+
+
+def test_service_corrections_without_the_language_model(service):
+    d, binary = service
+    r = binary("start", "segment:17", "Start::1.42", "wait-read:600", "wait-jobs", "Stop::1.42", "wait-jobs",
+               samples=600, settings="enabled=true\napply-corrections=true")
+    assert signals(r.stdout, "Text") == ["('Bring mir zwei Gurken, nein, zwei Paprikas.',)"]
 
 
 def pw_log(d):

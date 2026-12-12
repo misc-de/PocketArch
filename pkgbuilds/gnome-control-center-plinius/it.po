@@ -1335,6 +1335,18 @@ msgid "A microphone key next to the space bar of the on-screen keyboard types wh
 msgstr "Un tasto microfono accanto alla barra spaziatrice della tastiera su schermo scrive ciò che dici nel campo di testo. Il parlato viene riconosciuto sul telefono; nulla viene salvato o inviato. Richiede circa 1 GB di memoria durante la dettatura."
 
 #: cc-plinius-dictate.c
+msgid "Apply Spoken Corrections"
+msgstr "Applica le correzioni a voce"
+
+#: cc-plinius-dictate.c
+msgid "When you correct yourself while speaking, only the correction is typed: “two cucumbers, no, two peppers” becomes “two peppers”. Uses the voice assistant's language model; such sentences take about a second longer."
+msgstr "Quando ti correggi mentre parli, viene scritta solo la correzione: «due cetrioli, no, due peperoni» diventa «due peperoni». Usa il modello linguistico dell’assistente vocale; queste frasi richiedono circa un secondo in più."
+
+#: cc-plinius-dictate.c
+msgid "Needs the voice assistant: switch it on under Assistant. Its language model leaves out what you take back while speaking."
+msgstr "Richiede l’assistente vocale: attivalo in Assistente. Il suo modello linguistico tralascia ciò che ritiri mentre parli."
+
+#: cc-plinius-dictate.c
 msgid "Update the system in Software first, then try again."
 msgstr "Aggiorna prima il sistema in Software, poi riprova."
 

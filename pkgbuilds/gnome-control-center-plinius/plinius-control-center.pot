@@ -1476,6 +1476,18 @@ msgstr ""
 msgid "A microphone key next to the space bar of the on-screen keyboard types what you say into the text field. Speech is recognized on the phone; nothing is stored or sent. Needs about 1 GB of memory while you dictate."
 msgstr ""
 
+#: cc-plinius-dictate.c
+msgid "Apply Spoken Corrections"
+msgstr ""
+
+#: cc-plinius-dictate.c
+msgid "When you correct yourself while speaking, only the correction is typed: “two cucumbers, no, two peppers” becomes “two peppers”. Uses the voice assistant's language model; such sentences take about a second longer."
+msgstr ""
+
+#: cc-plinius-dictate.c
+msgid "Needs the voice assistant: switch it on under Assistant. Its language model leaves out what you take back while speaking."
+msgstr ""
+
 #: cc-plinius-dictate.c cc-plinius-pkg.c cc-speech-panel.c
 msgid "Update the system in Software first, then try again."
 msgstr ""

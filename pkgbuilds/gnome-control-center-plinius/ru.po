@@ -1341,6 +1341,18 @@ msgid "A microphone key next to the space bar of the on-screen keyboard types wh
 msgstr "Клавиша микрофона рядом с пробелом экранной клавиатуры вводит в текстовое поле то, что вы говорите. Речь распознаётся на телефоне; ничего не сохраняется и не отправляется. Во время диктовки требуется около 1 ГБ памяти."
 
 #: cc-plinius-dictate.c
+msgid "Apply Spoken Corrections"
+msgstr "Учитывать устные исправления"
+
+#: cc-plinius-dictate.c
+msgid "When you correct yourself while speaking, only the correction is typed: “two cucumbers, no, two peppers” becomes “two peppers”. Uses the voice assistant's language model; such sentences take about a second longer."
+msgstr "Если вы поправляете себя во время речи, вводится только исправление: «два огурца, нет, два перца» превращается в «два перца». Использует языковую модель голосового ассистента; такие фразы обрабатываются примерно на секунду дольше."
+
+#: cc-plinius-dictate.c
+msgid "Needs the voice assistant: switch it on under Assistant. Its language model leaves out what you take back while speaking."
+msgstr "Нужен голосовой ассистент: включите его в разделе «Ассистент». Его языковая модель убирает то, что вы отменяете во время речи."
+
+#: cc-plinius-dictate.c
 msgid "Update the system in Software first, then try again."
 msgstr "Сначала обновите систему в приложении «Программы», затем повторите попытку."
 

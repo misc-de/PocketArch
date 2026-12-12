@@ -177,8 +177,8 @@ def test_switch_and_remove_row_follow_setting_and_model(program, gcc_world, phon
 
 def test_switch_with_the_model_sets_the_setting(program, gcc_world, phone):
     phone.model()
-    r = gcc_world.run(program, [set_active(True, type="AdwSwitchRow"), settle(), enabled("on"), dump("on-screen"),
-                                set_active(False, type="AdwSwitchRow"), settle(), enabled("off"),
+    r = gcc_world.run(program, [set_active(True, type="AdwSwitchRow", text="Microphone Key"), settle(), enabled("on"), dump("on-screen"),
+                                set_active(False, type="AdwSwitchRow", text="Microphone Key"), settle(), enabled("off"),
                                 dump("off-screen")])
     assert r.value("on") == "true"
     assert not r.dump("on-screen").has(type="AdwButtonRow")
@@ -202,7 +202,7 @@ def test_setting_changed_elsewhere_moves_the_switch(program, gcc_world, phone):
 ])
 def test_switch_without_the_model_asks_with_the_download_size(program, gcc_world, phone, line, shown):
     phone.pacman(line)
-    r = gcc_world.run(program, [set_active(True, type="AdwSwitchRow"),
+    r = gcc_world.run(program, [set_active(True, type="AdwSwitchRow", text="Microphone Key"),
                                 wait_for(type="AdwAlertDialog"), dump("asked"), enabled()])
     alert = r.dump("asked").one(type="AdwAlertDialog")
     assert alert["text"] == "Download Speech Model?"
@@ -219,7 +219,7 @@ def test_switch_without_the_model_asks_with_the_download_size(program, gcc_world
 def test_cancel_downloads_nothing(program, gcc_world, phone):
     phone.pacman()
     phone.pkexec()
-    r = gcc_world.run(program, [set_active(True, type="AdwSwitchRow"), wait_for(type="AdwAlertDialog"),
+    r = gcc_world.run(program, [set_active(True, type="AdwSwitchRow", text="Microphone Key"), wait_for(type="AdwAlertDialog"),
                                 click(type="GtkButton", text="Cancel"), settle(), dump("main")])
     assert phone.pkexec_calls() == []
     assert not r.dump("main").has(type="AdwAlertDialog")
@@ -228,7 +228,7 @@ def test_cancel_downloads_nothing(program, gcc_world, phone):
 @pytest.mark.parametrize("line", ["Download Size   :", "Repository      : plinius"])
 def test_model_not_in_the_database_says_update_first(program, gcc_world, phone, line):
     phone.pacman(line)
-    r = gcc_world.run(program, [set_active(True, type="AdwSwitchRow"), wait_for(type="AdwAlertDialog"),
+    r = gcc_world.run(program, [set_active(True, type="AdwSwitchRow", text="Microphone Key"), wait_for(type="AdwAlertDialog"),
                                 dump("asked")])
     alert = r.dump("asked").one(type="AdwAlertDialog")
     assert (alert["text"], alert["subtitle"]) == ("Speech Model Not Available",
@@ -236,7 +236,7 @@ def test_model_not_in_the_database_says_update_first(program, gcc_world, phone, 
 
 
 def test_without_pacman_nothing_is_asked(program, gcc_world, phone):
-    r = gcc_world.run(program, [set_active(True, type="AdwSwitchRow"), settle(200), dump("main")])
+    r = gcc_world.run(program, [set_active(True, type="AdwSwitchRow", text="Microphone Key"), settle(200), dump("main")])
     assert not r.dump("main").has(type="AdwAlertDialog")
     assert switch(r.dump("main"))["active"] is False
 
@@ -249,7 +249,7 @@ def test_download_progress_and_install(program, gcc_world, phone):
     cache = phone.path(CACHE)
     cache.mkdir(parents=True)
     r = gcc_world.run(program, [
-        set_active(True, type="AdwSwitchRow"), wait_for(type="AdwAlertDialog"),
+        set_active(True, type="AdwSwitchRow", text="Microphone Key"), wait_for(type="AdwAlertDialog"),
         click(type="GtkButton", text="Download"), settle(), dump("preparing"),
         wait(700), dump("waiting"),
         {"op": "write_file", "path": str(cache / "plinius-dictate-models-1-1-any.pkg.tar.zst.part"),
@@ -289,7 +289,7 @@ def test_download_progress_and_install(program, gcc_world, phone):
 def test_install_without_the_model_afterwards_leaves_it_off(program, gcc_world, phone):
     phone.pacman()
     phone.pkexec(install=False)
-    r = gcc_world.run(program, [set_active(True, type="AdwSwitchRow"), wait_for(type="AdwAlertDialog"),
+    r = gcc_world.run(program, [set_active(True, type="AdwSwitchRow", text="Microphone Key"), wait_for(type="AdwAlertDialog"),
                                 click(type="GtkButton", text="Download"), settle(500), dump("done"), enabled()])
     assert r.value("enabled") == "false"
     assert switch(r.dump("done"))["active"] is False
@@ -307,7 +307,7 @@ def test_install_without_the_model_afterwards_leaves_it_off(program, gcc_world, 
 def test_install_errors(program, gcc_world, phone, code, message):
     phone.pacman()
     phone.pkexec(code=code, output="error: something", install=False)
-    r = gcc_world.run(program, [set_active(True, type="AdwSwitchRow"), wait_for(type="AdwAlertDialog"),
+    r = gcc_world.run(program, [set_active(True, type="AdwSwitchRow", text="Microphone Key"), wait_for(type="AdwAlertDialog"),
                                 click(type="GtkButton", text="Download"),
                                 wait_for(type="AdwActionRow", text="Preparing Download…", gone=True),
                                 settle(200), dump("done")])
@@ -323,7 +323,7 @@ def test_install_errors(program, gcc_world, phone, code, message):
 
 def test_without_pkexec_the_install_fails_at_once(program, gcc_world, phone):
     phone.pacman()
-    r = gcc_world.run(program, [set_active(True, type="AdwSwitchRow"), wait_for(type="AdwAlertDialog"),
+    r = gcc_world.run(program, [set_active(True, type="AdwSwitchRow", text="Microphone Key"), wait_for(type="AdwAlertDialog"),
                                 click(type="GtkButton", text="Download"), settle(200), dump("done")])
     alert = r.dump("done").one(type="AdwAlertDialog")
     assert (alert["text"], alert["subtitle"]) == ("Speech Model Not Installed",
@@ -392,8 +392,116 @@ def test_while_nothing_is_downloaded_yet_the_row_says_preparing(program, gcc_wor
     go = gcc_world.tmp / "go"
     phone.pacman("Download Size   : 1.00 MiB")
     phone.pkexec(wait_for=go)
-    r = gcc_world.run(program, [set_active(True, type="AdwSwitchRow"), wait_for(type="AdwAlertDialog"),
+    r = gcc_world.run(program, [set_active(True, type="AdwSwitchRow", text="Microphone Key"), wait_for(type="AdwAlertDialog"),
                                 click(type="GtkButton", text="Download"), wait(700), dump("waiting"),
                                 {"op": "write_file", "path": str(go), "text": ""}, settle(300)])
     assert r.dump("waiting").has(type="AdwActionRow", text="Preparing Download…")
     assert not r.dump("waiting").has(type="AdwActionRow", text="Downloading Speech Model…")
+
+
+# ----- Spoken corrections: a second switch while the key is on, with plinius-ai -----
+
+CORRECTIONS = "Apply Spoken Corrections"
+ON_SUBTITLE = ("When you correct yourself while speaking, only the correction is typed: “two cucumbers, no, "
+               "two peppers” becomes “two peppers”. Uses the voice assistant's language model; such sentences "
+               "take about a second longer.")
+OFF_SUBTITLE = ("Needs the voice assistant: switch it on under Assistant. Its language model leaves out what "
+                "you take back while speaking.")
+
+
+def assistant_on(world):
+    link = world.home / ".config/systemd/user/graphical-session.target.wants/plinius-ai-assistant.service"
+    link.parent.mkdir(parents=True, exist_ok=True)
+    # What "systemctl enable" links to (g_file_test follows the link)
+    unit = world.tmp / "plinius-ai-assistant.service"
+    unit.write_text("[Unit]\n")
+    link.symlink_to(unit)
+
+
+def corrections(value=None):
+    if value is None:
+        return {"op": "gsettings_get", "schema": SCHEMA, "key": "apply-corrections", "label": "corrections"}
+    return {"op": "gsettings_set", "schema": SCHEMA, "key": "apply-corrections", "value": value}
+
+
+@pytest.mark.parametrize("on, installed, shown", [
+    (False, False, False),
+    (False, True, False),
+    (True, False, False),   # on without the model: the key does not work
+    (True, True, True),
+])
+def test_corrections_only_while_the_key_works(program, gcc_world, phone, on, installed, shown):
+    phone.model(installed)
+    assistant_on(gcc_world)
+    r = gcc_world.run(program, [set_enabled(on), settle(), dump("main")])
+    s = r.dump("main")
+    assert s.has(type="AdwSwitchRow", text=CORRECTIONS) is shown
+    if shown:
+        # Right below the key's switch, in the keyboard's group
+        rows = [n["text"] for n in group(s).find(type="AdwSwitchRow")]
+        assert rows[:2] == ["Microphone Key", CORRECTIONS]
+
+
+def test_corrections_with_the_assistant(program, gcc_world, phone):
+    phone.model()
+    assistant_on(gcc_world)
+    r = gcc_world.run(program, [set_enabled(True), settle(), dump("off"),
+                                set_active(True, type="AdwSwitchRow", text=CORRECTIONS), settle(), corrections(),
+                                dump("on")])
+    row = r.dump("off").one(type="AdwSwitchRow", text=CORRECTIONS)
+    assert row["subtitle"] == ON_SUBTITLE and row["active"] is False and row.get("sensitive") is None
+    assert r.value("corrections") == "true"
+    assert r.dump("on").one(type="AdwSwitchRow", text=CORRECTIONS)["active"] is True
+    assert not r.warnings()
+
+
+def test_corrections_setting_changed_elsewhere_moves_the_switch(program, gcc_world, phone):
+    phone.model()
+    assistant_on(gcc_world)
+    r = gcc_world.run(program, [set_enabled(True), settle(), corrections("true"), settle(), dump("main")])
+    assert r.dump("main").one(type="AdwSwitchRow", text=CORRECTIONS)["active"] is True
+
+
+def test_corrections_without_the_assistant_say_what_they_need(program, gcc_world, phone):
+    phone.model()
+    r = gcc_world.run(program, [set_enabled(True), settle(), dump("main")])
+    row = r.dump("main").one(type="AdwSwitchRow", text=CORRECTIONS)
+    assert row["subtitle"] == OFF_SUBTITLE and row.get("sensitive") is False
+
+
+def schemas_without(gcc_world, tmp_path, keep):
+    import shutil
+    import subprocess
+    d = tmp_path / "schemas"
+    d.mkdir()
+    for f in gcc_world.session.schemas.glob("org.gnome.desktop.*.gschema.xml"):
+        shutil.copy(f, d)
+    for f in keep:
+        (d / f.name).write_text(f.read_text())
+    subprocess.run(["glib-compile-schemas", str(d)], check=True, capture_output=True)
+    gcc_world.extra_env["GSETTINGS_SCHEMA_DIR"] = str(d)
+    return d
+
+
+def test_no_corrections_without_plinius_ai(program, gcc_world, phone, tmp_path):
+    schemas_without(gcc_world, tmp_path, [gcc_world.session.schemas / "org.plinius.dictate.gschema.xml"])
+    phone.model()
+    assistant_on(gcc_world)
+    r = gcc_world.run(program, [set_enabled(True), settle(), dump("main")])
+    s = r.dump("main")
+    assert switch(s)["active"] is True
+    assert not s.has(type="AdwSwitchRow", text=CORRECTIONS)
+
+
+def test_no_corrections_with_an_older_plinius_dictate(program, gcc_world, phone, tmp_path):
+    import re
+    old = tmp_path / "old"
+    old.mkdir()
+    dictate = old / "org.plinius.dictate.gschema.xml"
+    text = (gcc_world.session.schemas / "org.plinius.dictate.gschema.xml").read_text()
+    dictate.write_text(re.sub(r'\s*<key name="apply-corrections".*?</key>', "", text, flags=re.S))
+    schemas_without(gcc_world, tmp_path, [dictate, gcc_world.session.schemas / "org.plinius.ai.gschema.xml"])
+    phone.model()
+    r = gcc_world.run(program, [set_enabled(True), settle(), dump("main")])
+    assert switch(r.dump("main"))["active"] is True
+    assert not r.dump("main").has(type="AdwSwitchRow", text=CORRECTIONS)

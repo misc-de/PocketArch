@@ -1335,6 +1335,18 @@ msgid "A microphone key next to the space bar of the on-screen keyboard types wh
 msgstr "Een microfoontoets naast de spatiebalk van het schermtoetsenbord typt wat je zegt in het tekstveld. Spraak wordt op de telefoon herkend; er wordt niets opgeslagen of verzonden. Gebruikt tijdens het dicteren ongeveer 1 GB geheugen."
 
 #: cc-plinius-dictate.c
+msgid "Apply Spoken Corrections"
+msgstr "Gesproken correcties toepassen"
+
+#: cc-plinius-dictate.c
+msgid "When you correct yourself while speaking, only the correction is typed: “two cucumbers, no, two peppers” becomes “two peppers”. Uses the voice assistant's language model; such sentences take about a second longer."
+msgstr "Als je jezelf verbetert tijdens het spreken, wordt alleen de correctie getypt: ‘twee komkommers, nee, twee paprika’s’ wordt ‘twee paprika’s’. Gebruikt het taalmodel van de spraakassistent; zulke zinnen duren ongeveer een seconde langer."
+
+#: cc-plinius-dictate.c
+msgid "Needs the voice assistant: switch it on under Assistant. Its language model leaves out what you take back while speaking."
+msgstr "Vereist de spraakassistent: zet die aan onder Assistent. Het taalmodel laat weg wat je tijdens het spreken terugneemt."
+
+#: cc-plinius-dictate.c
 msgid "Update the system in Software first, then try again."
 msgstr "Werk eerst het systeem bij in Software en probeer het daarna opnieuw."
 
