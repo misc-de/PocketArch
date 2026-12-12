@@ -13,7 +13,7 @@
     </key>
     <key name="keep-model" type="u">
       <range min="0" max="86400"/>
-      <default>300</default>
+      <default>60</default>
       <summary>Keep the speech model loaded</summary>
       <description>Seconds after the last dictation before the speech model (about 1 GB) is freed again.</description>
     </key>

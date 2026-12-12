@@ -115,7 +115,7 @@
 /* Stop listening by itself after this much silence (seconds) */
 #define SILENCE_STOP_S 10
 /* Exit after this many seconds without dictation if the setting is missing */
-#define DEFAULT_KEEP_MODEL_S 300
+#define DEFAULT_KEEP_MODEL_S 60
 /* Level signals while the microphone is open: about 15 per second */
 #define LEVEL_INTERVAL_US (G_USEC_PER_SEC / 15)
 /* Loudness from this (silence, dBFS) up to LEVEL_TOP_DB maps to a level of 0 to 1 */
