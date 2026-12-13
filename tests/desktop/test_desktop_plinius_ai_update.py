@@ -34,7 +34,8 @@ def ai(monkeypatch, tmp_path):
     mod = load_gui(SCRIPT, "plinius_ai_assistant", fakes=EVOLUTION, Gio=Proxy(Gio, bus_get_sync=lambda *a: Stub()))
     mod.first_weekday = lambda: 0  # weeks from Monday, whatever this computer's formats
     mod.forget()
-    mod.UPDATE.update(running=False, level=None, apps=[])
+    mod.UPDATE.update(running=False, level=None, apps=[], proc=None)
+    mod.UPDATE.pop("cancelled", None)
     monkeypatch.setattr(mod, "log", lambda e: None)
     monkeypatch.setattr(mod, "locked", lambda: False)
     return mod
@@ -89,6 +90,9 @@ def installs(ai, monkeypatch):
     ("Redémarre le téléphone", "other"),
     ("Reinicia el móvil", "setting"),
     ("Muss ich das Handy neu starten?", "question"),
+    ("Updates abbrechen", "other"),
+    ("Brich die Installation ab", "timer"),
+    ("Cancel the installation", "other"),
 ])
 def test_updates_and_restarts_by_rule(ai, text, model):
     assert ai.rules(text, model) == "update"
@@ -106,6 +110,13 @@ def test_updates_and_restarts_by_rule(ai, text, model):
 ])
 def test_other_requests_stay_what_they_are(ai, text, model, intent):
     assert ai.rules(text, model) == intent
+
+
+def test_the_process_is_cancelled_only_while_installing(ai):
+    assert ai.rules("Vorgang abbrechen", "timer") != "update"
+    ai.UPDATE["running"] = True
+    assert ai.rules("Vorgang abbrechen", "timer") == "update"
+    assert ai.rules("Timer abbrechen", "timer") == "timer"
 
 
 def test_updates_are_nobodys_data_and_logged(ai):
@@ -197,11 +208,11 @@ def test_asked_whether_installed_is_no_install(ai, check, installs):
 
 # --- installing --------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("text, lang, said", [
-    ("Installier die Updates", "de", "Die Updates werden installiert."),
-    ("Bitte die Updates installieren", "de", "Die Updates werden installiert."),
-    ("Install the updates", "en", "Installing the updates."),
-    ("Installe les mises à jour", "fr", "J'installe les mises à jour."),
-    ("Instala las actualizaciones", "es", "Instalo las actualizaciones."),
+    ("Installier die Updates", "de", "Die Updates werden installiert. Zur Installation benötige ich deine PIN."),
+    ("Bitte die Updates installieren", "de", "Die Updates werden installiert. Zur Installation benötige ich deine PIN."),
+    ("Install the updates", "en", "Installing the updates. I need your PIN for that."),
+    ("Installe les mises à jour", "fr", "J'installe les mises à jour. Pour cela, j'ai besoin de votre code PIN."),
+    ("Instala las actualizaciones", "es", "Instalo las actualizaciones. Para ello necesito tu PIN."),
 ])
 def test_install_at_once(ai, check, installs, text, lang, said):
     reply = ai.do_update(text, False, lang, Rnd())
@@ -209,6 +220,13 @@ def test_install_at_once(ai, check, installs, text, lang, said):
     assert installs == []  # only once it is said: the PIN dialog comes after the words
     reply.then()
     assert installs == [(False, lang)]
+
+
+def test_install_asks_formally_for_the_pin(ai, check, installs):
+    assert ai.do_update("Installieren Sie die Updates", True, "de", Rnd()) == \
+        "Die Updates werden installiert. Zur Installation benötige ich Ihre PIN."
+    assert ai.do_update("Instale las actualizaciones", True, "es", Rnd()) == \
+        "Instalo las actualizaciones. Para ello necesito su PIN."
 
 
 def test_install_with_nothing_to_install(ai, check, installs):
@@ -265,7 +283,7 @@ def test_many_are_counted(ai, check, monkeypatch):
 def test_install_after_asking(ai, check, installs, text):
     ctx = asked(ai, check)
     reply = ai.follow_up(ctx, text, False, "de", Rnd())
-    assert reply == "Die Updates werden installiert."
+    assert reply == "Die Updates werden installiert. Zur Installation benötige ich deine PIN."
     reply.then()
     assert installs == [(False, "de")] and ai.context() is None
     assert check["asked"] == 1  # what was found is installed, not looked for again
@@ -497,6 +515,73 @@ def test_an_upgrade_killed(ai, pkexec, kw):
     p, = FakeProcess.made
     p.done(p, None)
     assert pkexec.done == [(1, True, "en")]
+
+
+class Kill:
+    def __init__(self, error=None):
+        self.error, self.sent = error, []
+
+    def __call__(self, pid, sig):
+        self.sent.append((pid, sig))
+        if self.error:
+            raise self.error
+
+
+@pytest.mark.parametrize("text, lang, said", [
+    ("Updates abbrechen", "de", "Abgebrochen, es wurde nichts installiert."),
+    ("Vorgang abbrechen", "de", "Abgebrochen, es wurde nichts installiert."),
+    ("Brich das Update ab", "de", "Abgebrochen, es wurde nichts installiert."),
+    ("Cancel the updates", "en", "Cancelled, nothing was installed."),
+    ("Annule la mise à jour", "fr", "Annulé, rien n'a été installé."),
+    ("Cancela la actualización", "es", "Cancelado, no se ha instalado nada."),
+])
+def test_cancelled_while_the_pin_is_asked(ai, pkexec, monkeypatch, text, lang, said):
+    """pkexec ended while it waits for the PIN: polkit closes the dialog."""
+    kill = Kill()
+    monkeypatch.setattr(ai.os, "kill", kill)
+    monkeypatch.setattr(FakeProcess, "get_identifier", lambda self: "4711", raising=False)
+    ai.run_upgrade(False, lang)
+    assert ai.do_update(text, False, lang, Rnd()) == said
+    assert kill.sent == [(4711, ai.signal.SIGTERM)] and ai.UPDATE["cancelled"]
+    p, = FakeProcess.made
+    p.exited = False  # SIGTERM
+    p.done(p, None)
+    assert pkexec.done == [(1, False, lang)]
+
+
+def test_the_end_of_a_cancelled_upgrade_says_nothing_more(ai, spoken):
+    ai.UPDATE.update(running=True, proc=object(), cancelled=True)
+    ai.upgrade_done(1, False, "de")
+    assert spoken.said == [] and not ai.UPDATE["running"] and ai.UPDATE["proc"] is None
+    assert "cancelled" not in ai.UPDATE
+
+
+def test_too_late_to_cancel(ai, pkexec, monkeypatch):
+    kill = Kill(PermissionError())
+    monkeypatch.setattr(ai.os, "kill", kill)
+    monkeypatch.setattr(FakeProcess, "get_identifier", lambda self: "4711", raising=False)
+    ai.run_upgrade(False, "de")
+    assert ai.do_update("Updates abbrechen", False, "de", Rnd()) == \
+        "Die Installation läuft schon, die kann ich nicht mehr abbrechen."
+    assert ai.do_update("Cancel the installation", True, "en", Rnd()) == \
+        "The installation is already running and can no longer be cancelled."
+    assert ai.UPDATE["running"] and not ai.UPDATE["cancelled"]
+
+
+@pytest.mark.parametrize("pid, error", [(None, None), ("4711", ProcessLookupError())])
+def test_nothing_to_cancel(ai, pkexec, monkeypatch, pid, error):
+    kill = Kill(error)
+    monkeypatch.setattr(ai.os, "kill", kill)
+    monkeypatch.setattr(FakeProcess, "get_identifier", lambda self: pid, raising=False)
+    ai.run_upgrade(True, "de")
+    assert ai.do_update("Installation abbrechen", True, "de", Rnd()) == "Es wird gerade nichts installiert."
+    assert kill.sent == ([] if pid is None else [(4711, ai.signal.SIGTERM)])
+
+
+def test_nothing_installing_at_all(ai, monkeypatch):
+    monkeypatch.setattr(ai.os, "kill", Kill())
+    assert ai.do_update("Updates abbrechen", False, "de", Rnd()) == "Da läuft gerade keine Installation."
+    assert ai.do_update("Detén la actualización", False, "es", Rnd()) == "No se está instalando nada."
 
 
 def test_no_pkexec(ai, pkexec):
@@ -769,7 +854,7 @@ def test_restart_now_through_plinius_restart(ai, monkeypatch, level):
     ai.restart_now(level)
     assert made == [["systemd-run", "--user", "--scope", "--collect", "--quiet", "--",
                      "/usr/lib/plinius-software/plinius-restart", "apply", level, "/run/plinius-pkg/restart.json"]]
-    assert ai.UPDATE == {"running": False, "level": None, "apps": []}
+    assert ai.UPDATE == {"running": False, "level": None, "apps": [], "proc": None}
 
 
 # --- a whole round -----------------------------------------------------------------------------------------

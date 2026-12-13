@@ -4786,7 +4786,13 @@ RESTART_RESULT = "/run/plinius-pkg/restart.json"  # what plinius-pkg upgrade fou
 UPDATE_CHECK_TIMEOUT = 180  # seconds for the check; the button ends it earlier
 UPDATE_NAMES = 6  # updates named at most; more are counted
 PKEXEC_CANCELLED = (126, 127)  # the PIN was not given
-UPDATE = {"running": False, "level": None, "apps": []}  # an installation under way; the restart the last one needs
+UPDATE = {"running": False, "level": None, "apps": [], "proc": None}  # an installation under way (its pkexec), the
+# restart the last one needs
+# "Updates abbrechen", "Brich die Installation ab": while pkexec waits for the PIN it is still the user's process, and
+# ending it makes polkit close Phosh's PIN dialog. Once the PIN is given it runs plinius-pkg as root: no longer ours.
+STOP_UPDATE = re.compile(r"\b(abbrech\w*|abbruch|brich\b.*\bab|stopp\w*|stop|halt\w* .*\ban|cancel\w*|annul\w*|"
+                         r"arrêt\w*|arrête\w*|cancela\w*|detén\w*|deten\w*)\b", re.I)
+PROCESS = re.compile(r"\b(vorgang|installation|instal\w*|instál\w*|process|opération|proceso|operación)\b", re.I)
 UPDATE_WORDS = re.compile(r"\b((system|software)[- ]?)?updates?\b|\baktualisierung\w*|\baktualisier(e|en)?\b|"
                           r"\bmises? à jour\b|\bmet(s|tre)? à jour\b|\bactualizaci\w+|\bactualiz(a|ar|o|ad|ame)\b|"
                           r"\bactualíz\w+", re.I)
@@ -4817,6 +4823,8 @@ def update_request(text, intent):
     if RESTART_ASK.search(text):
         return bool(DEVICE.search(text) or SHELL_WORD.search(text) or APPS_WORD.search(text)
                     or len(text.split()) <= 3) and not FOREIGN.search(text)
+    if STOP_UPDATE.search(text) and PROCESS.search(text) and (UPDATE["running"] or INSTALL.search(text)):
+        return True  # "Vorgang abbrechen" only while installing; "Installation abbrechen" always
     return bool(UPDATE_WORDS.search(text)) and not WEATHER.search(text)
 
 
@@ -4956,6 +4964,8 @@ def do_update(text, f, lang, rnd):
     """"Gibt es Updates?", "Welche Updates gibt es?", "Installier die Updates", "Starte das Telefon neu"."""
     if RESTART_ASK.search(text):
         return restart_request(text, f, lang, rnd)
+    if STOP_UPDATE.search(text):
+        return cancel_install(f, lang)
     if UPDATE["running"]:
         return still_installing(f, lang)
     install = bool(INSTALL.search(text)) and not QFORM.search(text) and not DONE.search(text)
@@ -5008,16 +5018,46 @@ def follow_updates(ctx, text, f, lang, rnd):
 
 
 def start_install(f, lang):
-    """Said first, then installed: the PIN dialog comes after the words, and the button during them stops it all."""
-    return SpeakThen(P(lang, f, de="Die Updates werden installiert.", en="Installing the updates.",
-                       fr="J'installe les mises à jour.", es="Instalo las actualizaciones."),
+    """Said first, then installed: the PIN dialog comes after the words, which announce it, and the button during
+    them stops it all."""
+    return SpeakThen(P(lang, f, de=("Die Updates werden installiert. Zur Installation benötige ich Ihre PIN.",
+                                    "Die Updates werden installiert. Zur Installation benötige ich deine PIN."),
+                       en="Installing the updates. I need your PIN for that.",
+                       fr="J'installe les mises à jour. Pour cela, j'ai besoin de votre code PIN.",
+                       es=("Instalo las actualizaciones. Para ello necesito su PIN.",
+                           "Instalo las actualizaciones. Para ello necesito tu PIN.")),
                      lambda: run_upgrade(f, lang))
+
+
+def cancel_install(f, lang):
+    """Ends pkexec while it waits for the PIN, which closes the dialog. Once the PIN is given, pkexec has become
+    root and is no longer ours to end (EPERM): the installation goes on."""
+    proc = UPDATE.get("proc")
+    pid = proc.get_identifier() if UPDATE["running"] and proc is not None else None
+    try:
+        if pid is None:
+            raise ProcessLookupError
+        os.kill(int(pid), signal.SIGTERM)
+    except ProcessLookupError:
+        return P(lang, f, de=("Es wird gerade nichts installiert.", "Da läuft gerade keine Installation."),
+                 en="Nothing is being installed.", fr="Rien n'est en cours d'installation.",
+                 es="No se está instalando nada.")
+    except PermissionError:
+        return P(lang, f, de=("Die Installation läuft schon und lässt sich nicht mehr abbrechen.",
+                              "Die Installation läuft schon, die kann ich nicht mehr abbrechen."),
+                 en="The installation is already running and can no longer be cancelled.",
+                 fr="L'installation est déjà en cours et ne peut plus être annulée.",
+                 es="La instalación ya está en marcha y no se puede cancelar.")
+    UPDATE["cancelled"] = True
+    log({"update": "cancelled"})
+    return P(lang, f, de="Abgebrochen, es wurde nichts installiert.", en="Cancelled, nothing was installed.",
+             fr="Annulé, rien n'a été installé.", es="Cancelado, no se ha instalado nada.")
 
 
 def run_upgrade(f, lang):
     """plinius-pkg upgrade through pkexec, without waiting: the assistant stays free meanwhile, and the result is said
     once it is there (upgrade_done). plinius-pkg runs as a unit of its own and goes on if the assistant ends."""
-    UPDATE.update(running=True, level=None, apps=[])
+    UPDATE.update(running=True, level=None, apps=[], proc=None, cancelled=False)
     log({"update": "started"})
     try:
         proc = Gio.Subprocess.new(["pkexec", PKG_HELPER, "upgrade"],
@@ -5025,6 +5065,7 @@ def run_upgrade(f, lang):
     except GLib.Error:
         upgrade_done(1, f, lang)
         return
+    UPDATE["proc"] = proc
 
     def done(p, res):
         try:
@@ -5038,8 +5079,10 @@ def run_upgrade(f, lang):
 
 
 def upgrade_done(code, f, lang):
-    UPDATE["running"] = False
+    UPDATE.update(running=False, proc=None)
     log({"update": "done", "code": code})
+    if UPDATE.pop("cancelled", False):
+        return  # "Abgebrochen" was said when it was asked for
     if code in (0, 7, 13):  # system packages, only Flatpak apps, only Android's image
         return installed(f, lang)
     if code in PKEXEC_CANCELLED:
