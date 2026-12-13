@@ -13,9 +13,10 @@
  * g_format_size shows them). Nothing of this shows without the package or without an ICCID.
  * Our own strings use the gettext domain plinius-control-center (not GNOME's po/).
  *
- * The state is shared and counted (g_rc_box): the row holds it, the page while it is open, and
- * every call to the service until it is answered, so whichever goes first, nothing is left
- * pointing at what is gone. Row and page are followed with weak pointers.
+ * The page is a subpage of the panel (pushed onto the window's navigation, back with the header
+ * bar's button). The state is shared and counted (g_rc_box): the row holds it, the page while it
+ * exists, and every call to the service until it is answered, so whichever goes first, nothing is
+ * left pointing at what is gone. Row and page are followed with weak pointers.
  *
  * SPDX-License-Identifier: MIT
  */
@@ -27,6 +28,7 @@
 
 #include "cc-list-row.h"
 #include "cc-plinius-datausage.h"
+#include "shell/cc-panel.h"
 
 #define PLINIUS_DOMAIN "plinius-control-center"
 #define P_(String) g_dgettext (PLINIUS_DOMAIN, String)
@@ -52,8 +54,8 @@ typedef struct {
     GCancellable *cancellable;
     CcListRow *row; /* on the SIM's page (weak, NULL once it is gone) */
 
-    /* The page, while it is open (weak) */
-    AdwPreferencesDialog *dialog;
+    /* The subpage, while it exists (weak) */
+    AdwNavigationPage *page;
     AdwActionRow *used_row, *previous_row, *paused_row;
     GtkLabel *used, *previous;
     GtkLevelBar *level;
@@ -301,7 +303,7 @@ usage_cb (GObject *source, GAsyncResult *result, gpointer user_data)
         usage = g_variant_get_child_value (reply, 0);
         if (self->row)
             show_row (self, usage);
-        if (self->dialog)
+        if (self->page)
             show_page (self, usage);
     }
     data_usage_unref (self);
@@ -403,21 +405,28 @@ refresh_timer (gpointer user_data)
     return G_SOURCE_CONTINUE;
 }
 
+/* The page shows: the usage now and every few seconds while it stays */
 static void
-dialog_closed (DataUsage *self)
+page_showing (DataUsage *self)
+{
+    refresh (self);
+    g_clear_handle_id (&self->refresh_id, g_source_remove);
+    self->refresh_id = g_timeout_add_seconds (REFRESH_S, refresh_timer, self);
+}
+
+static void
+page_hidden (DataUsage *self)
 {
     /* What the user changed last goes out now */
     if (self->send_id) {
         g_clear_handle_id (&self->send_id, g_source_remove);
         send_plan (self);
     }
-    /* Closed: no more updates, and the row opens a new page (this one may linger a moment) */
+    /* No more updates while it does not show */
     g_clear_handle_id (&self->refresh_id, g_source_remove);
-    g_object_remove_weak_pointer (G_OBJECT (self->dialog), (gpointer *) &self->dialog);
-    self->dialog = NULL;
 }
 
-/* The page is gone (closed, or destroyed with the window): its timers end, its rows are gone */
+/* The page is gone (back, or destroyed with the window): its timers end, its rows are gone */
 static void
 page_gone (gpointer data)
 {
@@ -453,17 +462,21 @@ amount_row (AdwPreferencesGroup *group, const char *title)
 static void
 open_page (DataUsage *self)
 {
+    GtkWidget *panel = self->row ? gtk_widget_get_ancestor (GTK_WIDGET (self->row), CC_TYPE_PANEL) : NULL;
     AdwPreferencesPage *page;
     AdwPreferencesGroup *group;
-    GtkWidget *button;
+    GtkWidget *button, *toolbar;
 
-    if (self->dialog)
+    /* Once only, also when the row is activated again before the page shows */
+    if (self->page || !panel)
         return;
     page = ADW_PREFERENCES_PAGE (adw_preferences_page_new ());
-    self->dialog = ADW_PREFERENCES_DIALOG (adw_preferences_dialog_new ());
-    g_object_add_weak_pointer (G_OBJECT (self->dialog), (gpointer *) &self->dialog);
-    g_object_set_data_full (G_OBJECT (self->dialog), "plinius-datausage", data_usage_ref (self), page_gone);
-    adw_dialog_set_title (ADW_DIALOG (self->dialog), P_("Data Usage"));
+    toolbar = adw_toolbar_view_new ();
+    adw_toolbar_view_add_top_bar (ADW_TOOLBAR_VIEW (toolbar), adw_header_bar_new ());
+    adw_toolbar_view_set_content (ADW_TOOLBAR_VIEW (toolbar), GTK_WIDGET (page));
+    self->page = adw_navigation_page_new (toolbar, P_("Data Usage"));
+    g_object_add_weak_pointer (G_OBJECT (self->page), (gpointer *) &self->page);
+    g_object_set_data_full (G_OBJECT (self->page), "plinius-datausage", data_usage_ref (self), page_gone);
 
     group = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());
     adw_preferences_group_set_title (group, P_("This Billing Period"));
@@ -524,22 +537,20 @@ open_page (DataUsage *self)
     adw_preferences_group_add (group, GTK_WIDGET (self->limit_row));
     self->limit_value = amount_row (group, P_("Limit"));
     adw_preferences_page_add (page, group);
-    adw_preferences_dialog_add (self->dialog, page);
 
     g_signal_connect_swapped (self->day_row, "notify::value", G_CALLBACK (plan_changed), self);
     g_signal_connect_swapped (self->warning_value, "notify::value", G_CALLBACK (plan_changed), self);
     g_signal_connect_swapped (self->limit_value, "notify::value", G_CALLBACK (plan_changed), self);
     g_signal_connect_swapped (self->warning_row, "notify::active", G_CALLBACK (warning_toggled), self);
     g_signal_connect_swapped (self->limit_row, "notify::active", G_CALLBACK (limit_toggled), self);
-    g_signal_connect_swapped (self->dialog, "closed", G_CALLBACK (dialog_closed), self);
+    g_signal_connect_swapped (self->page, "showing", G_CALLBACK (page_showing), self);
+    g_signal_connect_swapped (self->page, "hidden", G_CALLBACK (page_hidden), self);
 
     self->syncing = TRUE;
     gtk_widget_set_visible (GTK_WIDGET (self->warning_value), FALSE);
     gtk_widget_set_visible (GTK_WIDGET (self->limit_value), FALSE);
     self->syncing = FALSE;
-    refresh (self);
-    self->refresh_id = g_timeout_add_seconds (REFRESH_S, refresh_timer, self);
-    adw_dialog_present (ADW_DIALOG (self->dialog), GTK_WIDGET (self->row));
+    cc_panel_push_subpage (CC_PANEL (panel), self->page);
 }
 
 /**

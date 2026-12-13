@@ -1,12 +1,13 @@
 # "Data Usage" on the page of a SIM card in Mobile Network (cc-plinius-datausage.c): the row tells
 # the usage of the billing period from org.plinius.DataUsage (a fake service on the test's system
-# bus), the page it opens shows the period, the one before and the plan, and sends changes of the
-# plan (SetPlan, once the user stops for a moment) and "Turn On Again" (Resume).
+# bus), the subpage it opens (pushed onto the panel's navigation, not a dialog) shows the period,
+# the one before and the plan, and sends changes of the plan (SetPlan, once the user stops for a
+# moment) and "Turn On Again" (Resume).
 
 import pytest
 
-from gcc_harness import (build_panel, call, click, dump, gcc_session, gcc_world, set_active,  # noqa: F401
-                         settle, wait_for)
+from gcc_harness import (back, build_panel, call, click, dump, gcc_session, gcc_world,  # noqa: F401
+                         set_active, settle, wait_for)
 
 DAEMON = "/usr/bin/plinius-datausage"
 NAME, PATH, IFACE = "org.plinius.DataUsage", "/org/plinius/DataUsage", "org.plinius.DataUsage"
@@ -58,10 +59,16 @@ gcc_test_call (GccTest *t, const char *name, JsonArray *args, JsonBuilder *resul
         json_builder_add_boolean_value (result, TRUE);
         return TRUE;
     }
-    if (g_str_equal (name, "close_dialog")) {
-        GtkRoot *root = gtk_widget_get_root (list);
-        AdwDialog *dialog = adw_application_window_get_visible_dialog (ADW_APPLICATION_WINDOW (root));
-        json_builder_add_boolean_value (result, dialog && adw_dialog_close (dialog));
+    if (g_str_equal (name, "activate_twice")) {
+        /* Two taps on the row before the page shows: the pages on the navigation afterwards */
+        GtkWidget *row = gtk_widget_get_first_child (list);
+        AdwNavigationView *nav = cc_window_get_navigation_view (t->window);
+        g_autoptr(GListModel) stack = NULL;
+
+        g_signal_emit_by_name (row, "activated");
+        g_signal_emit_by_name (row, "activated");
+        stack = adw_navigation_view_get_navigation_stack (nav);
+        json_builder_add_int_value (result, g_list_model_get_n_items (stack));
         return TRUE;
     }
     return FALSE;
@@ -113,6 +120,7 @@ def phone(program, gcc_world):
 
 PARAMS = {"iccid": ICCID}
 ROW = {"type": "CcListRow", "text": "Data Usage"}
+PAGE = {"type": "AdwNavigationPage", "text": "Data Usage"}
 NBSP = " "
 
 
@@ -125,7 +133,7 @@ def row(screen):
 
 
 def opened():
-    return [click(**ROW), wait_for(type="AdwPreferencesDialog"), settle(300)]
+    return [click(**ROW), wait_for(**PAGE), settle(300)]
 
 
 def test_row_tells_the_usage_of_the_period(program, gcc_world, phone):
@@ -267,14 +275,23 @@ def test_refused_change_is_logged_and_the_page_shows_what_is_true(program, gcc_w
     assert r.dump("after").one(type="AdwSwitchRow", text="Data Limit")["active"] is False
 
 
-def test_closing_the_page_sends_what_is_pending(program, gcc_world, phone):
+def test_page_is_a_subpage_not_a_dialog(program, gcc_world, phone):
+    phone.service()
+    s = run(program, gcc_world, opened() + [dump("page")]).dump("page")
+    assert s.has(**PAGE)
+    assert not s.has(type="AdwPreferencesDialog")
+    # The SIM's page is under it, not beside it
+    assert not s.has(**ROW)
+
+
+def test_going_back_sends_what_is_pending(program, gcc_world, phone):
     phone.service()
     r = run(program, gcc_world, opened() + [
         {"op": "set_value", "target": {"type": "AdwSpinRow", "text": "Period Starts On Day"}, "value": 20},
-        call("close_dialog"), settle(300), dump("closed")])
-    assert r.value("close_dialog") is True
+        back(), settle(300), dump("back")])
     assert phone.calls("SetPlan") == [[ICCID, 20, 0, 0]]
-    assert not r.dump("closed").has(type="AdwPreferencesDialog")
+    assert not r.dump("back").has(**PAGE)
+    assert r.dump("back").has(**ROW)
 
 
 def test_page_follows_the_usage_while_open(program, gcc_world, phone):
@@ -289,24 +306,26 @@ def test_closed_page_asks_no_more_and_opens_anew(program, gcc_world, phone):
     phone.service()
     # A call to the fake's control marks the moment the page is closed
     mark = gcc_world.control("system").set_reply(PATH, IFACE, "GetUsage", usage())
-    r = run(program, gcc_world, opened() + [call("close_dialog"), mark, settle(2500)] + opened() + [dump("again")])
+    r = run(program, gcc_world, opened() + [back(), mark, settle(2500)] + opened() + [dump("again")])
     after_close = gcc_world.calls_after("SetReply", name=NAME, member="GetUsage")
     # Only the one for the page opened again, none from the closed page's timer
     assert len(after_close) == 1
-    assert r.dump("again").has(type="AdwPreferencesDialog")
+    assert r.dump("again").has(**PAGE)
 
 
 def test_opening_twice_keeps_one_page(program, gcc_world, phone):
     phone.service()
-    r = run(program, gcc_world, opened() + [click(**ROW), settle(300), dump("page")])
-    assert len(r.dump("page").find(type="AdwPreferencesDialog")) == 1
+    r = run(program, gcc_world, [settle(300), call("activate_twice"), settle(300), dump("page")])
+    # The panel and one usage page
+    assert r.value("activate_twice") == 2
+    assert len(r.dump("page").find(**PAGE)) == 1
 
 
 def test_sim_page_going_away_while_the_usage_page_is_open(program, gcc_world, phone):
     phone.service()
     r = run(program, gcc_world, opened() + [
         {"op": "set_value", "target": {"type": "AdwSpinRow", "text": "Period Starts On Day"}, "value": 9},
-        call("drop_row"), settle(1200), call("close_dialog"), settle(300)])
+        call("drop_row"), settle(1200), back(), settle(300)])
     assert r.value("drop_row") is True
     # The page's rows no longer call back into what is gone: nothing sent, nothing crashed
     assert phone.calls("SetPlan") == []
