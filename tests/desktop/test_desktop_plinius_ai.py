@@ -564,7 +564,8 @@ def test_more_reads_the_rest_then_says_that_was_all(ai, monkeypatch):
 def test_more_over_several_days_names_the_day(ai, monkeypatch):
     evs = [ai.Event(at(9, day=d), False, f"Punkt {d}") for d in range(1, 6)]
     monkeypatch.setattr(ai, "events", lambda s, e: evs)
-    reply = ai.calendar_list((TODAY + datetime.timedelta(1), 7), False, "en", Rnd())
+    # Six days: seven from tomorrow are "next week" whenever today is the last day of a week
+    reply = ai.calendar_list((TODAY + datetime.timedelta(1), 6), False, "en", Rnd())
     first = ai.say_day(TODAY + datetime.timedelta(1), "en", TODAY)
     assert reply.startswith(f"From {first[3:] if first.startswith('on ') else first} to ")
     assert f"you have 5 events: {first} at 9 am Punkt 1, " in reply and reply.endswith("Punkt 3, and 2 more.")
