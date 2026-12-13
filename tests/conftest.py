@@ -7,6 +7,7 @@ import importlib.machinery
 import importlib.util
 import os
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -105,6 +106,45 @@ class FakeBin:
         env.pop("LANGUAGE", None)
         env.update({k: str(v) for k, v in extra.items()})
         return env
+
+
+def stop_programs_below(base):
+    """End every program of this user whose command line names a path below base (a gpg-agent
+    started for a GNUPGHOME there, a private dbus-daemon, ...), and drop the socket directory
+    in /run/user that GnuPG keeps for such a home. Returns the process ids it signalled."""
+    prefix = os.fsencode(f"{base}/")
+    me, uid = os.getpid(), os.getuid()
+    stopped = []
+    for proc in Path("/proc").iterdir():
+        if not proc.name.isdigit() or int(proc.name) == me:
+            continue
+        try:
+            if proc.stat().st_uid != uid:
+                continue
+            argv = (proc / "cmdline").read_bytes().split(b"\0")
+        except OSError:
+            continue  # gone meanwhile
+        if not any(prefix in a for a in argv):
+            continue
+        try:
+            os.kill(int(proc.name), signal.SIGTERM)
+        except OSError:
+            continue
+        stopped.append(int(proc.name))
+        if os.path.basename(argv[0]) == b"gpg-agent" and b"--homedir" in argv[:-1]:
+            home = argv[argv.index(b"--homedir") + 1]
+            if shutil.which("gpgconf"):
+                subprocess.run(["gpgconf", "--homedir", os.fsdecode(home), "--remove-socketdir"],
+                               capture_output=True)
+    return stopped
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _stop_leftover_programs(tmp_path_factory):
+    """What a test left running in its temporary directory ends with the run: hundreds of
+    forgotten agents add up over many runs, and their files fill /tmp."""
+    yield
+    stop_programs_below(tmp_path_factory.getbasetemp())
 
 
 @pytest.fixture(autouse=True)

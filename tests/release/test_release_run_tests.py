@@ -2,16 +2,22 @@
 # own, and a full run feeds the test gate (tools/test-gate.py) of tools/publish.sh. The script
 # runs as a copy in a small tree in tmp_path (tools/ with run-tests.sh, test-gate.py and
 # test-shards.py, one package, a few real pytest files), so the tests it runs are these files.
+# However a run ends, programs its tests left running end with it and only the logs of a red run
+# stay in /tmp; conftest.py's stop_programs_below does the same at the end of every pytest run.
 
 import json
 import os
 import re
 import shutil
+import signal
 import subprocess
+import sys
+import time
+from pathlib import Path
 
 import pytest
 
-from conftest import TOOLS
+from conftest import TOOLS, stop_programs_below
 
 OK = "def test_ok():\n    assert True\n"
 # Fails the first time it runs in this tree, passes after
@@ -25,6 +31,51 @@ def test_wobbly():
         assert False, "first run"
 """
 BROKEN = "def test_broken():\n    assert False, 'always'\n"
+# Fails after writing to its tmp_path, so its group has a base directory to leave behind
+BROKEN_WRITES = """def test_broken_writes(tmp_path):
+    (tmp_path / "big").write_bytes(bytes(1024))
+    assert False, "always"
+"""
+# Leaves a program running whose command line names a path in its tmp_path, as gpg does with
+# the gpg-agent of a GNUPGHOME there
+LEAVES = """import subprocess
+import sys
+from pathlib import Path
+
+
+def test_leaves_a_program(tmp_path):
+    p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)",
+                          str(tmp_path / "home")])
+    Path(__file__).with_name("left").write_text(str(p.pid))
+"""
+# Says where it runs, then waits to be interrupted
+HANGS = """import os
+import time
+from pathlib import Path
+
+
+def test_hangs(tmp_path):
+    Path(__file__).with_name("hangs").write_text(f"{os.getpid()} {tmp_path}")
+    time.sleep(300)
+"""
+SLEEP = [sys.executable, "-c", "import time; time.sleep(300)"]
+
+
+def running(pid):
+    """True while pid is a live process (not gone, not a zombie waiting to be reaped)."""
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
+    except (OSError, IndexError):
+        return False
+
+
+def gone(pid, timeout=10):
+    end = time.monotonic() + timeout
+    while running(pid):
+        if time.monotonic() > end:
+            return False
+        time.sleep(0.1)
+    return True
 
 
 class Tree:
@@ -54,8 +105,10 @@ class Tree:
         r = subprocess.run(["bash", str(self.root / "tools/run-tests.sh"), *args], env=env,
                            cwd=self.root, capture_output=True, text=True, timeout=300)
         # A red run with groups keeps its logs in /tmp for reading; the test reads r instead
+        self.kept = []
         for logs in re.findall(r"Logs of the groups: (\S+)/\*\.log", r.stdout):
             assert logs.startswith("/tmp/plinius-tests.")
+            self.kept = sorted(p.name + ("/" if p.is_dir() else "") for p in Path(logs).iterdir())
             shutil.rmtree(logs)
         return r
 
@@ -130,3 +183,80 @@ def test_a_partial_run_leaves_the_gate_alone(tree, args):
     r = tree.run("--jobs", "2", *args)
     assert "test gate" not in r.stderr, out(r)
     assert tree.result.read_text() == '{"earlier": true}'
+
+
+def test_a_red_run_keeps_only_the_logs_of_its_groups(tree):
+    tree.tests(ok=OK, broken=BROKEN_WRITES)
+    r = tree.run("--jobs", "2")
+    assert r.returncode == 1, out(r)
+    # No base directory of a group (the tests' tmp_path) and none of the second run alone
+    assert tree.kept == ["0.log", "0.xml", "1.log", "1.xml", "again.log", "failed"], tree.kept
+
+
+def test_programs_the_tests_left_running_end_with_the_run(tree):
+    tree.tests(ok=OK, leaves=LEAVES)
+    r = tree.run("--jobs", "2")
+    pid = int((tree.root / "tests" / "left").read_text())
+    try:
+        assert r.returncode == 0, out(r)
+        assert gone(pid)
+    finally:
+        if running(pid):
+            os.kill(pid, signal.SIGKILL)
+
+
+def test_an_interrupted_run_ends_its_groups_and_leaves_nothing_in_tmp(tree):
+    tree.tests(ok=OK, hangs=HANGS)
+    env = {k: v for k, v in os.environ.items()
+           if not k.startswith(("COVERAGE_", "PLINIUS_", "PYTEST_"))}
+    env.update(TMPDIR=str(tree.tmp), GIT_CEILING_DIRECTORIES=str(tree.root.parent))
+    run = subprocess.Popen(["bash", str(tree.root / "tools/run-tests.sh"), "--jobs", "2"],
+                           env=env, cwd=tree.root, stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, text=True)
+    started = tree.root / "tests" / "hangs"
+    group = None
+    try:
+        end = time.monotonic() + 120
+        while not started.exists() or not started.read_text():
+            assert run.poll() is None and time.monotonic() < end, "the test never started"
+            time.sleep(0.1)
+        pid, base = started.read_text().split(" ", 1)
+        group = int(pid)
+        work = Path(base).parents[1]  # <work>/<group>/<test>0
+        assert work.name.startswith("plinius-tests.")
+        run.send_signal(signal.SIGINT)  # what Ctrl-C does to the script; the groups ignore it
+        output = run.communicate(timeout=60)[0]
+        assert run.returncode == 130, output
+        assert gone(group)
+        assert not work.exists()
+        assert list(tree.tmp.iterdir()) == []  # the snapshot of the test gate is gone too
+    finally:
+        if run.poll() is None:
+            run.kill()
+            run.wait()
+        if group and running(group):
+            os.kill(group, signal.SIGKILL)
+
+
+def test_stop_programs_below_ends_only_what_runs_below_the_directory(tmp_path, fake_bin, monkeypatch):
+    fake_bin.stub("gpgconf")
+    monkeypatch.setenv("PATH", f"{fake_bin.path}:{os.environ['PATH']}")
+    below, beside = tmp_path / "base", tmp_path / "base2"
+    home = below / "t0" / "gnupg"
+    procs = [subprocess.Popen([*SLEEP, str(below / "t0" / "x")]),
+             # Named as gpg's agent: its socket directory in /run/user goes as well
+             subprocess.Popen(["gpg-agent", *SLEEP[1:], "--homedir", str(home)],
+                              executable=sys.executable),
+             subprocess.Popen([*SLEEP, str(beside / "x")]),  # a prefix, not below
+             subprocess.Popen([*SLEEP, str(below)])]  # the directory itself
+    try:
+        stopped = stop_programs_below(below)
+        assert sorted(stopped) == sorted(p.pid for p in procs[:2])
+        for p in procs[:2]:
+            assert p.wait(timeout=10) == -signal.SIGTERM
+        assert all(p.poll() is None for p in procs[2:])
+        assert fake_bin.calls("gpgconf") == [["--homedir", str(home), "--remove-socketdir"]]
+    finally:
+        for p in procs:
+            p.kill()
+            p.wait()

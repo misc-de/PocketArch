@@ -376,7 +376,10 @@ def test_boot_files_needs_all_three_images(tmp_path, fake_bin, volla, boot_dir):
 # --- repo-fetch.sh ---------------------------------------------------------------------------
 
 class Keys:
-    """A GnuPG home with one signing key, and a keyring directory in plinius-keyring's form."""
+    """A GnuPG home with one signing key, and a keyring directory in plinius-keyring's form.
+
+    gpg starts an agent for the home that outlives the test unless stop() ends it (also as a
+    context manager)."""
 
     def __init__(self, tmp_path, name):
         self.home = tmp_path / f"gnupg-{name}"
@@ -399,12 +402,24 @@ class Keys:
     def sign(self, path):
         self.gpg(["--detach-sign", "-o", f"{path}.sig", str(path)])
 
+    def stop(self):
+        """End the agent and drop its socket directory (/run/user/UID/gnupg/d.*)."""
+        for args in (["--kill", "all"], ["--remove-socketdir"]):
+            subprocess.run(["gpgconf", "--homedir", str(self.home), *args], capture_output=True)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.stop()
+
 
 @pytest.fixture
 def keys(tmp_path):
-    if not shutil.which("gpg") or not shutil.which("gpgv"):
+    if not (shutil.which("gpg") and shutil.which("gpgv") and shutil.which("gpgconf")):
         pytest.skip("gpg missing on the host")
-    return Keys(tmp_path, "repo")
+    with Keys(tmp_path, "repo") as k:
+        yield k
 
 
 def name_version(f):
@@ -578,7 +593,8 @@ def test_repo_fetch_refuses_an_entry_that_does_not_fit(tmp_path, fake_bin, keys,
 def test_repo_fetch_stops_at_a_database_of_another_key(tmp_path, fake_bin, keys, repo_env):
     srv = tmp_path / "srv"
     make_repo(srv, keys, FILES)
-    Keys(tmp_path, "other").sign(srv / "plinius.db.tar.gz")
+    with Keys(tmp_path, "other") as other:
+        other.sign(srv / "plinius.db.tar.gz")
     fetch_refused(tmp_path, fake_bin, repo_env, srv, "the database is not signed by the repository key")
 
 
@@ -654,7 +670,8 @@ def test_repo_fetch_refuses_a_malformed_stamp(tmp_path, fake_bin, keys, repo_env
 
 def test_repo_fetch_stops_at_a_stamp_of_another_key(tmp_path, fake_bin, keys, repo_env):
     make_repo(tmp_path / "srv", keys, FILES)
-    Keys(tmp_path, "other").sign(tmp_path / "srv" / "plinius.stamp")
+    with Keys(tmp_path, "other") as other:
+        other.sign(tmp_path / "srv" / "plinius.stamp")
     fetch_refused(tmp_path, fake_bin, repo_env, tmp_path / "srv",
                   "the stamp is not signed by the repository key")
 

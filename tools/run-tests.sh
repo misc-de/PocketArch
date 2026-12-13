@@ -47,6 +47,33 @@ wobbly=()
 # directory of its own (Unix socket paths in it must stay below 108 bytes) and a JUnit report,
 # from which the files' times are kept for the next split.
 work=
+keep_logs=0
+snap=
+
+# However the run ends (also on Ctrl-C, which the groups in the background do not get), what
+# still runs from the work directory ends with it: groups, and the agents and buses their tests
+# started. A red run keeps the logs of its groups to read, not the temporary directories of its
+# tests, which take gigabytes in /tmp.
+finish() {
+	[[ -z $snap ]] || command rm -f "$snap"
+	[[ -n $work && -d $work ]] || return 0
+	pkill -TERM -f -- "${work//./\\.}/" 2>/dev/null || true
+	wait 2>/dev/null || true
+	local i
+	for i in 1 2 3; do
+		if ((keep_logs)); then
+			find "$work" -mindepth 1 -maxdepth 1 -type d -exec rm -rf {} + 2>/dev/null && break
+		else
+			command rm -rf "$work" 2>/dev/null && break
+		fi
+		sleep 1  # an agent that got TERM may still be removing its sockets
+	done
+	return 0
+}
+trap finish EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
 run_pytest() {
 	local -a runner=(python3 -m pytest)
 	((coverage)) && runner=(python3 -m coverage run --rcfile=tools/coverage.ini -m pytest)
@@ -95,17 +122,14 @@ run_pytest() {
 	python3 tools/test-shards.py --record "$work"/*.xml || true
 	if ((status)); then
 		echo "Logs of the groups: $work/*.log"
-	elif ! ((coverage)); then  # with --coverage the C counters are still to be read
-		command rm -rf "$work"
+		keep_logs=1
 	fi
 	return $status
 }
 
 # The test gate: fingerprints before a full run, the verdict after it
-snap=
 if ((full)); then
 	snap=$(mktemp -t plinius-gate.XXXXXX)
-	trap 'command rm -f "$snap"' EXIT
 	python3 tools/test-gate.py snapshot "$snap"
 fi
 gate() {  # $1: exit status of the run
@@ -137,7 +161,6 @@ if ((coverage)); then
 	tail -n 1 build/coverage/report.txt || true
 	python3 tools/c-coverage.py "$PLINIUS_TEST_GCOV" build/coverage/c-report.txt \
 		--json build/coverage/c-coverage.json || true
-	[[ -n $work && ${status:-0} == 0 ]] && command rm -rf "$work"
 	echo "Coverage report: build/coverage/report.txt, build/coverage/html/index.html, build/coverage/c-report.txt"
 	gate "${status:-0}"
 	exit "${status:-0}"
