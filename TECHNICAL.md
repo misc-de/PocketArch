@@ -46,10 +46,11 @@ Goal: run a native **Arch Linux ARM** with **Phosh** as the user interface on th
 
 Arch runs from the internal storage of one Plinius Plus, in place of Volla OS, as its owner's daily
 phone. An image for download installs with Plinius Boot on a microSD card or the internal storage;
-at the first start the phone asks for its PIN, language, keyboard and time zone. **It is an early
-project and not yet a finished system for everyone:** the data partition with the system on it is
-encrypted (LUKS2, password at boot), but the bootloader stays unlocked, so nothing verifies what
-starts, and an emergency call has never gone over a real network.
+at the first start the phone asks for its PIN, language, keyboard and time zone.
+
+**It is an early project and not yet a finished system for everyone:** the data partition with the
+system on it is encrypted (LUKS2, password at boot), but the bootloader stays unlocked, so nothing
+verifies what starts, and an emergency call has never gone over a real network.
 
 ### Works
 
@@ -165,36 +166,6 @@ starts, and an emergency call has never gone over a real network.
 
 - Wi-Fi calling
 
-## Compared to other systems
-
-How this project relates to the other systems a Plinius owner might consider. The other columns
-describe those projects as far as we know them in November 2026, not from tests on this phone;
-corrections are welcome.
-
-| | This project | Ubuntu Touch | Droidian | Nura (formerly postmarketOS) | Volla OS |
-|---|---|---|---|---|---|
-| Base | Arch Linux ARM, rolling | Ubuntu 24.04 | Debian | Alpine | Android (AOSP) |
-| Hardware access | Halium 14: vendor drivers via libhybris/libgbinder | Halium | Halium | mainline kernel | native Android |
-| On the Plinius | daily phone of its owner, one device | official port, stable channel 24.04-1.x | no port (other Volla phones have one) | no port; mainline for the MT6878 is at an early stage (no GPU, Wi-Fi, modem, audio) | factory system |
-| User interface | Phosh (GTK4/libadwaita apps) | Lomiri | Phosh | Phosh, Plasma Mobile, Sxmo, … | Volla Launcher (Springboard) |
-| Software updates | ALARM unchanged plus own packages, follows each upstream release | image-based OTA | apt | apk | OTA |
-| System | writable, pacman, self-test after boot, way back from the last update | read-only image | writable | writable | read-only image |
-| Apps | Arch packages, own signed repository, Flatpak | OpenStore (Click), Libertine for desktop apps | Debian packages, Flatpak | Alpine packages, Flatpak | Android apps |
-| Encryption | LUKS2 for the data partition with the system, password at boot; bootloader unlocked | user data with fscrypt since 24.04-1.0, enabled per device | optional, LUKS | optional, LUKS (pmbootstrap, not in prebuilt images) | yes |
-| Ready for other users | **no** (see State) | yes | not on the Plinius | not on the Plinius | yes |
-
-**What this project adds:** current upstream software on a current MediaTek phone that mainline
-Linux does not reach yet; GPU, all four cameras, fingerprint, face unlock on the phone's own NPU, VoLTE and cell broadcast
-through the vendor drivers; settings pages of its own (software and updates, device security, USB,
-hardware, DNS filter, web apps); offline speech to text in the keyboard; an always-on display; a
-desktop on a PC or a TV; a kernel on the current 6.1 stable release instead of the vendor's; and figures
-that are measured rather than claimed (standby, start times, currents).
-
-**Where the others are ahead:** Ubuntu Touch and Volla OS are finished systems for everyone, with
-backups, a verified boot chain and many users. This project is one person's phone, carries a large
-set of its own patches that have not been submitted upstream yet, and depends on the Ubuntu Touch
-port for the kernel's base, the Halium ramdisk and firmware.
-
 ## Architecture
 
 ### Boot flow
@@ -203,33 +174,40 @@ On an internal installation, kernel (`plinius-kernel`) and Halium ramdisk (UT's,
 `plinius-crypt` step added) lie in the active slot of the internal storage, the whole ramdisk as one
 zstd archive in `vendor_boot`, filled up with zeros to 20 MB (some 16.4 MB of it are the ramdisk;
 the bootloader gives a trial start from the memory card only as much room as these partitions hold),
-and only an empty one in `init_boot`. The ramdisk asks for the password, opens `userdata` (LUKS2) as
-`plinius-data` and, without `systempart=` on the command line, finds the system in `rootfs.img`
-there; it mounts it, the data partition and the Android image, then hands over to systemd. Before
-the password it compares the boot chain with the copy of plinius-bootcheck's reference in the LUKS2
-header and warns full screen, with the prompt in red, if something changed. It never shows an
+and only an empty one in `init_boot`.
+
+The ramdisk asks for the password, opens `userdata` (LUKS2) as `plinius-data` and, without
+`systempart=` on the command line, finds the system in `rootfs.img` there; it mounts it, the data
+partition and the Android image, then hands over to systemd.
+
+Before the password it compares the boot chain with the copy of plinius-bootcheck's reference in the
+LUKS2 header and warns full screen, with the prompt in red, if something changed. It never shows an
 all-clear, since a swapped ramdisk could show one too; the system compares that copy with its
-encrypted reference after the start. With an
-SD card in the phone, the bootloader shows its boot menu first; it also carries the previous kernel
-as a fallback, trial starts of a new ramdisk and a rescue system. An installation on the SD card
-starts from this menu: kernel and ramdisk come from the card. The system lies as `rootfs.img` on the card's data partition,
-as on the internal storage, so that the encryption covers it too; the entry names only that partition
-(`datapart=`), and plinius-bootcheck judges the entry. Installations from older images keep their
-system on a plain partition of its own (`systempart=`).
+encrypted reference after the start.
+
+With an SD card in the phone, the bootloader shows its boot menu first; it also carries the previous
+kernel as a fallback, trial starts of a new ramdisk and a rescue system. An installation on the SD
+card starts from this menu: kernel and ramdisk come from the card. The system lies as `rootfs.img`
+on the card's data partition, as on the internal storage, so that the encryption covers it too; the
+entry names only that partition (`datapart=`), and plinius-bootcheck judges the entry.
+
+Installations from older images keep their system on a plain partition of its own (`systempart=`).
 
 ![Boot flow from the bootloader to Phosh](assets/boot-flow.svg)
 
 ### Layers
 
-Each row shows which layers a function passes through, from the app to the hardware. There are
-three ways down: telephony, Bluetooth, GPS, NFC, fingerprint and sensors talk to a HAL in the
-Android container over binder (libgbinder). Display, audio, camera and face unlock load vendor
+Each row shows which layers a function passes through, from the app to the hardware.
+
+There are three ways down: telephony, Bluetooth, GPS, NFC, fingerprint and sensors talk to a HAL in
+the Android container over binder (libgbinder). Display, audio, camera and face unlock load vendor
 libraries into their own process via libhybris: phoc renders with the Mali driver into gralloc
-buffers and shows them through KMS (Android's composer stays off), the NPU is reached through
-the vendor's NNAPI support library. Wi-Fi, vibration, flashlight, brightness and battery need no
-Android in the path and use kernel devices directly. Wi-Fi and the modem still depend on the
-container at startup: its NVRAM services hand MAC address, IMEI and calibration data to the
-drivers.
+buffers and shows them through KMS (Android's composer stays off), the NPU is reached through the
+vendor's NNAPI support library. Wi-Fi, vibration, flashlight, brightness and battery need no Android
+in the path and use kernel devices directly.
+
+Wi-Fi and the modem still depend on the container at startup: its NVRAM services hand MAC address,
+IMEI and calibration data to the drivers.
 
 ![Layers from the app down to the hardware](assets/layers.svg)
 
@@ -244,16 +222,18 @@ drivers.
 
 ## Building
 
-Everything runs on an x86_64 Linux host without root, through user namespaces and qemu-user.
-The host needs `qemu-user-static-binfmt`, `android-tools`, `e2fsprogs`, `erofs-utils`, `pacman`
-(for `repo-add`), `gnupg`, `curl` and an entry for your user in `/etc/subuid`. A second build
-host for `tools/remote-build.sh` may also be aarch64: there the chroot runs natively, without
-qemu, about six times as fast at compiling; a kernel older than 5.11, such as a phone's vendor
-kernel, allows no overlay in a user namespace and needs `fuse-overlayfs`. That host receives the
-working tree and of the local repo only the packages its database names. AI coding agents find a
-short guide to the repository in [AGENTS.md](AGENTS.md).
-[FORK.md](FORK.md) describes how to make a project of your own from this repository: your own
-signing key and package server, every package built yourself (`tools/build-all.sh`).
+Everything runs on an x86_64 Linux host without root, through user namespaces and qemu-user. The
+host needs `qemu-user-static-binfmt`, `android-tools`, `e2fsprogs`, `erofs-utils`, `pacman` (for
+`repo-add`), `gnupg`, `curl` and an entry for your user in `/etc/subuid`.
+
+A second build host for `tools/remote-build.sh` may also be aarch64: there the chroot runs natively,
+without qemu, about six times as fast at compiling; a kernel older than 5.11, such as a phone's
+vendor kernel, allows no overlay in a user namespace and needs `fuse-overlayfs`. That host receives
+the working tree and of the local repo only the packages its database names.
+
+AI coding agents find a short guide to the repository in [AGENTS.md](AGENTS.md). [FORK.md](FORK.md)
+describes how to make a project of your own from this repository: your own signing key and package
+server, every package built yourself (`tools/build-all.sh`).
 
 ### Your own image
 
@@ -273,41 +253,48 @@ naming it; fetch beta then, or build it with `tools/build.sh`. `-r` names the sa
 `-P` asks for the PIN of the user `plinius` (4 to 12 digits, as the greeter takes it), `-k` puts
 your SSH key in for root, and `-r` keeps the phone receiving updates from the repository. The PIN
 goes into the image only as a yescrypt hash, as every password set on the phone, and never on a
-command line; the image is readable only by its builder. Plinius Boot writes the image to a microSD
-card or to the internal storage. The image carries what a start needs: Android images, kernel,
-ramdisk and the boot images. A new system starts with the kernel of `plinius-kernel`, not UT's
-6.1.145: `mkimage.sh` puts its `boot.img` into UT's boot partition content with the AVB data
-moved behind it (`plinius-kernel-avb`) and its `Image.gz` into the boot entry. The older
-`plinius-kernel` pinned in `image/fallback-kernel.sha256` (6.1.192) is kept in the image as the
-fallback; at the first start `plinius-kernel-install` gives it its boot image and boot menu
-entry. `tools/ut-build.sha256` pins every file of the UT build; `ut-fetch.sh`,
-`tools/boot-files.sh` and `mkimage.sh` refuse a file that differs, a download or one already
-there. `tools/boot-files.sh` also checks kernel and ramdisks against `tools/boot-files.sha256`,
-because `plinius-kmod` is built for exactly that kernel. `tools/repo-fetch.sh` takes a channel only
-with its signed, current stamp naming exactly the database it hands out, and each package only
-with the SHA-256, name and version of its entry in that database. An image with your key and PIN
-is meant for your own phone, not for passing on.
+command line; the image is readable only by its builder.
+
+Plinius Boot writes the image to a microSD card or to the internal storage. The image carries what a
+start needs: Android images, kernel, ramdisk and the boot images.
+
+A new system starts with the kernel of `plinius-kernel`, not UT's 6.1.145: `mkimage.sh` puts its
+`boot.img` into UT's boot partition content with the AVB data moved behind it (`plinius-kernel-avb`)
+and its `Image.gz` into the boot entry. The older `plinius-kernel` pinned in
+`image/fallback-kernel.sha256` (6.1.192) is kept in the image as the fallback; at the first start
+`plinius-kernel-install` gives it its boot image and boot menu entry.
+
+`tools/ut-build.sha256` pins every file of the UT build; `ut-fetch.sh`, `tools/boot-files.sh` and
+`mkimage.sh` refuse a file that differs, a download or one already there. `tools/boot-files.sh` also
+checks kernel and ramdisks against `tools/boot-files.sha256`, because `plinius-kmod` is built for
+exactly that kernel. `tools/repo-fetch.sh` takes a channel only with its signed, current stamp
+naming exactly the database it hands out, and each package only with the SHA-256, name and version
+of its entry in that database.
+
+An image with your key and PIN is meant for your own phone, not for passing on.
 
 ### Image and Plinius Boot for download
 
-An image for download is built without `-k` and `-P`, but with `-r` and `-V`: the phone asks for
-its PIN at the first start, then how the Password Store opens (with that PIN or a password of its
-own), then for its language, keyboard and time zone, and `vendor.img` and
-`vendor_dlkm.img` stay out. Plinius Boot copies
-them from Volla OS on the phone (the active slot in `super`) and notes, without stopping, if they
-differ from the pins in `/usr/share/plinius-boot/vendor.sha256`. `tools/image-check.sh` reads the
-image with `debugfs` and refuses anything of the builder (SSH keys, host keys, machine-id, pacman
-keyring, package cache, shell history, a password), the two vendor images, and anything missing
-(`[plinius]` signed over https, `plinius-keyring`, the pinned Android and boot files, the kernel
-of `plinius-kernel` in `zImage` and in `boot.img` with valid AVB data, the kept fallback kernel,
-the pins of the vendor images and room for them, the first-start PIN, every path a service's
-sandbox needs that neither systemd nor tmpfiles.d makes, from `tools/unit-paths.py`). Then
-`image/test-image.sh` boots the image itself in QEMU (snapshot, the image stays unchanged) with ALARM's generic kernel and its
-modules, up to `graphical.target`: every unit that fails or keeps restarting and is not named in
-`image/test-image.expected` as one that needs the phone (Android container, GPU, charger,
-sensors), a unit that must run and does not, broken package dependencies (`pacman -Dk`) or a
-dead system bus stop the download. Plinius Boot finds the image through `images/latest.json` on
-the web server.
+An image for download is built without `-k` and `-P`, but with `-r` and `-V`: the phone asks for its
+PIN at the first start, then how the Password Store opens (with that PIN or a password of its own),
+then for its language, keyboard and time zone, and `vendor.img` and `vendor_dlkm.img` stay out.
+Plinius Boot copies them from Volla OS on the phone (the active slot in `super`) and notes, without
+stopping, if they differ from the pins in `/usr/share/plinius-boot/vendor.sha256`.
+
+`tools/image-check.sh` reads the image with `debugfs` and refuses anything of the builder (SSH keys,
+host keys, machine-id, pacman keyring, package cache, shell history, a password), the two vendor
+images, and anything missing (`[plinius]` signed over https, `plinius-keyring`, the pinned Android
+and boot files, the kernel of `plinius-kernel` in `zImage` and in `boot.img` with valid AVB data,
+the kept fallback kernel, the pins of the vendor images and room for them, the first-start PIN,
+every path a service's sandbox needs that neither systemd nor tmpfiles.d makes, from
+`tools/unit-paths.py`).
+
+Then `image/test-image.sh` boots the image itself in QEMU (snapshot, the image stays unchanged) with
+ALARM's generic kernel and its modules, up to `graphical.target`: every unit that fails or keeps
+restarting and is not named in `image/test-image.expected` as one that needs the phone (Android
+container, GPU, charger, sensors), a unit that must run and does not, broken package dependencies
+(`pacman -Dk`) or a dead system bus stop the download. Plinius Boot finds the image through
+`images/latest.json` on the web server.
 
 ```
 tools/downloads.sh image build/plinius-arch-<date>.img   # check, boot test, pack, latest.json → build/downloads/images
@@ -342,24 +329,27 @@ tools/bus-audit.sh start|status|fetch|stop   # passive log for days: which progr
 ```
 
 A merge of a new linux-6.1.y release into `plinius-kernel` is measured with `tools/kernel-kmi.py`
-before it is built: `conflicts` classifies the conflict regions, `types` lists the definitions
-that change among the types the prebuilt modules reach (with `--genksyms` as genksyms sees them
-after the KMI repair: none may be left), `inlines` the macros and inline functions of the headers
-(compiled into the modules, so no CRC shows them), `dupes` fixes a merge applies a second time,
-`vendor-const` finds an inlined constant in the modules' code and `layout` compares the member
-offsets of two builds. `tools/kernel-checkbuild.sh` then builds the commit with the PKGBUILD's own
-`prepare()` and `build()`, which checks every imported CRC.
+before it is built: `conflicts` classifies the conflict regions, `types` lists the definitions that
+change among the types the prebuilt modules reach (with `--genksyms` as genksyms sees them after the
+KMI repair: none may be left), `inlines` the macros and inline functions of the headers (compiled
+into the modules, so no CRC shows them), `dupes` fixes a merge applies a second time, `vendor-const`
+finds an inlined constant in the modules' code and `layout` compares the member offsets of two
+builds.
+
+`tools/kernel-checkbuild.sh` then builds the commit with the PKGBUILD's own `prepare()` and
+`build()`, which checks every imported CRC.
 
 ## Third-party projects and licenses
 
-Own code in this repository (own files in `pkgbuilds/`, `tools/`, `image/` and the diagrams)
-is licensed under the **MIT License**, see [LICENSE](LICENSE). Exceptions are code that has to
-be GPL for the kernel: the modules of `plinius-kmod` and the BPF programs of `plinius-netlog`
-(GPL-2.0-only). Patches in `pkgbuilds/` are under the license of the project they patch.
-Packages that combine our code with third-party code carry both licenses, e.g.
-`plinius-progress` (BuffyBox, GPL-3.0-or-later) and `gnome-control-center-plinius` (GNOME
-Settings, GPL-2.0-or-later). The licenses of each package are recorded in its `PKGBUILD`
-(`license=`).
+Own code in this repository (own files in `pkgbuilds/`, `tools/`, `image/` and the diagrams) is
+licensed under the **MIT License**, see [LICENSE](LICENSE). Exceptions are code that has to be GPL
+for the kernel: the modules of `plinius-kmod` and the BPF programs of `plinius-netlog`
+(GPL-2.0-only).
+
+Patches in `pkgbuilds/` are under the license of the project they patch. Packages that combine our
+code with third-party code carry both licenses, e.g. `plinius-progress` (BuffyBox, GPL-3.0-or-later)
+and `gnome-control-center-plinius` (GNOME Settings, GPL-2.0-or-later). The licenses of each package
+are recorded in its `PKGBUILD` (`license=`).
 
 ### Upstream projects built from source
 
