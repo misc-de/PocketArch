@@ -7,6 +7,9 @@
 # on_stem_draw () and on_color_scheme_changed () of the prepared notch-search.c and loads the
 # prepared common.css, on GTK 3 in an offscreen window (gtk3's broadwayd, no screen). It asks GTK
 # for the colors, corners and lines it computes.
+#
+# phosh-plinius 0156 (at the end): the stem is a round cap over the camera hole with straight sides
+# down to the card, not a strip from the screen's top edge.
 
 import os
 import re
@@ -274,3 +277,61 @@ def test_no_black_left_in_the_search(phosh):
     part = css[css.index(" * Plinius: the search that unfolds from the notch"):
                css.index(" * System modal dialogs")]
     assert "background-color: black" not in part and "color: black" not in part
+
+
+# --- phosh-plinius 0156: the stem rounds over the camera hole -------------------------------------
+
+STEM_PATCH = next(PHOSH.glob("0156-notch-search-*.patch"))
+
+
+def test_pkgbuild_applies_the_stem_after_log_out():
+    pkgbuild = (PHOSH / "PKGBUILD").read_text()
+    applied = re.findall(r'patch -d phosh -Np1 -i "\$srcdir/(\d{4})-', pkgbuild)
+    assert applied[applied.index("0155") + 1] == "0156"
+    assert STEM_PATCH.name in pkgbuild
+
+
+def test_the_stem_is_a_cap_over_the_hole_not_a_strip_to_the_top_edge(run, tmp_path):
+    Image = pytest.importorskip("PIL.Image")
+    f = tmp_path / "stem.png"
+    steps = run("scheme prefer-dark", f"stem {f}")
+    w, h, nx, nw, rc = map(int, steps[1][0].split()[1:])
+    assert rc == 0 and h == 48 and nw == 40
+    img = Image.open(f).convert("RGBA")
+    alpha = lambda x, y: img.getpixel((x, y))[3]
+    cx = nx + nw // 2
+    # The hole (round, 20 px) plus the ring of 4 px: the cap's top touches the top edge right over
+    # the hole only
+    assert alpha(cx, 1) == 255
+    for dx in (14, 20, 24):
+        assert alpha(cx - dx, 1) == 0 and alpha(cx + dx - 1, 1) == 0, dx
+    # No strip beside the hole at the top: the old one was as wide as the notch from y = 0
+    assert alpha(nx + 1, 3) == 0 and alpha(nx + nw - 2, 3) == 0
+    # Round on both sides, the same on the left as on the right
+    for y in range(h):
+        row = [alpha(x, y) for x in range(w)]
+        left = next((x for x, a in enumerate(row) if a > 127), None)
+        right = next((w - 1 - x for x, a in enumerate(reversed(row)) if a > 127), None)
+        if left is not None:
+            assert abs((cx - left) - (right + 1 - cx)) <= 1, (y, left, right)
+    # Straight sides 4 px beyond the hole down to the card, then the curves into it
+    assert alpha(cx - 24 + 1, 30) == 255 and alpha(cx - 24 - 2, 30) == 0
+    assert alpha(cx + 24 - 2, 30) == 255 and alpha(cx + 24 + 1, 30) == 0
+    assert alpha(cx - 24 - 6, h - 1) == 255 and alpha(cx + 24 + 5, h - 1) == 255
+    assert alpha(cx - 24 - 6, 30) == 0 and alpha(cx + 24 + 5, 30) == 0
+    # The bottom row is filled across: it meets the card without a gap
+    assert all(alpha(x, h - 1) == 255 for x in range(cx - 24 - 6, cx + 24 + 6))
+    if os.environ.get("PLINIUS_NOTCH_PNG"):
+        shutil.copy(f, os.environ["PLINIUS_NOTCH_PNG"])
+
+
+def test_the_stem_takes_the_holes_size_from_the_notch(phosh):
+    code = (phosh / "src/notch-search.c").read_text()
+    constructed = function(code, "phosh_notch_search_constructed")
+    assert "self->stem_notch_height = notch.height;" in constructed
+    assert "int curve = STEM_RING + STEM_CARD_RADIUS;" in constructed
+    assert "STEM_TOP_RADIUS" not in code
+    draw = function(code, "on_stem_draw")
+    # As the camera light: round in the middle of the notch, as wide as its shorter side
+    assert "MIN (self->stem_notch_width, self->stem_notch_height) / 2.0" in draw
+    assert "cairo_move_to (cr, x0 - rt, 0)" not in draw

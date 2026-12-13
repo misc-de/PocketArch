@@ -1,5 +1,5 @@
 /*
- * Harness for phosh-plinius 0153: the notch search in the colors of GNOME Settings, light or
+ * Harness for phosh-plinius 0153 and 0156: the notch search in the colors of GNOME Settings, light or
  * dark as org.gnome.desktop.interface color-scheme says. Taken as they are built, from the
  * prepared tree:
  *   - create_row (), on_stem_draw () and on_color_scheme_changed () of notch-search.c with its
@@ -18,6 +18,8 @@
  *                               top left, the bottom right corner drawn round), and
  *                               "description fg …" for the first description
  *   stdin "png FILE"            draws the search into FILE
+ *   stdin "stem FILE"           draws the stem alone, transparent around it, into FILE:
+ *                               "stem WIDTH HEIGHT NOTCH-X NOTCH-WIDTH 0"
  *   stdin "quit"                ends it
  *
  * stdout: "ready", the answers, "done" after each command, "exit".
@@ -46,6 +48,7 @@ typedef struct {
   GSettings *interface_settings;
   int        stem_notch_x;
   int        stem_notch_width;
+  int        stem_notch_height;
 } PhoshNotchSearch;
 
 typedef struct {
@@ -77,6 +80,10 @@ phosh_notch_search_init (PhoshNotchSearch *self)
 }
 
 #include NOTCH_SEARCH_SOURCE
+
+/* The phone's notch in logical px: 90 x 108 px at scale 2.265625, the camera hole in it */
+#define NOTCH_WIDTH  40
+#define NOTCH_HEIGHT 48
 
 static PhoshNotchSearch *search;
 static GtkWidget *window, *stem, *card, *entry, *apps, *provider;
@@ -141,11 +148,13 @@ build (void)
   on_color_scheme_changed (search);
 
   stem = gtk_drawing_area_new ();
-  search->stem_notch_x = 150 + STEM_TOP_RADIUS;
-  search->stem_notch_width = 60;
+  search->stem_notch_x = 150 + STEM_RING + STEM_CARD_RADIUS;
+  search->stem_notch_width = NOTCH_WIDTH;
+  search->stem_notch_height = NOTCH_HEIGHT;
   gtk_style_context_add_class (gtk_widget_get_style_context (stem), "notch-stem");
   gtk_widget_set_halign (stem, GTK_ALIGN_START);
-  gtk_widget_set_size_request (stem, search->stem_notch_x + 60 + STEM_CARD_RADIUS, 36);
+  gtk_widget_set_size_request (stem, search->stem_notch_x + NOTCH_WIDTH + STEM_RING + STEM_CARD_RADIUS,
+                               NOTCH_HEIGHT);
   g_signal_connect_swapped (stem, "draw", G_CALLBACK (on_stem_draw), search);
   gtk_container_add (GTK_CONTAINER (search), stem);
 
@@ -295,6 +304,24 @@ probe (void)
   }
 }
 
+/* The stem alone, on a transparent surface as large as its drawing area */
+static void
+stem_png (const char *file)
+{
+  int w = gtk_widget_get_allocated_width (stem), h = gtk_widget_get_allocated_height (stem);
+  cairo_surface_t *surface;
+  cairo_t *cr;
+
+  settle ();
+  surface = cairo_image_surface_create (CAIRO_FORMAT_ARGB32, w, h);
+  cr = cairo_create (surface);
+  on_stem_draw (search, cr, stem);
+  cairo_destroy (cr);
+  say ("stem %d %d %d %d %d", w, h, search->stem_notch_x, NOTCH_WIDTH,
+       cairo_surface_write_to_png (surface, file));
+  cairo_surface_destroy (surface);
+}
+
 static void
 png (const char *file)
 {
@@ -352,6 +379,8 @@ main (int argc, char **argv)
       probe ();
     } else if (sscanf (buf, "png %255s", word) == 1) {
       png (word);
+    } else if (sscanf (buf, "stem %255s", word) == 1) {
+      stem_png (word);
     } else {
       say ("unknown %s", buf);
     }

@@ -1,0 +1,120 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 19:00:00 +0100
+Subject: [PATCH] notch-search: The stem rounds over the camera hole
+
+Plinius: in the colors of GNOME Settings the stem showed as a strip as
+wide as the notch, from the screen's top edge down to the search. Now
+it is a round cap over the camera hole, 4 px beyond its edge, with
+straight sides down to the card and concave curves into it; beside the
+hole it no longer reaches the top edge. The hole is taken as the camera
+light takes it: round in the middle of the notch, as wide as its shorter
+side; a notch wider than tall rounds off at both ends.
+---
+ src/notch-search.c | 49 +++++++++++++++++++++++++---------------------
+ 1 file changed, 27 insertions(+), 22 deletions(-)
+
+diff --git a/src/notch-search.c b/src/notch-search.c
+index a79df703..144040f2 100644
+--- a/src/notch-search.c
++++ b/src/notch-search.c
+@@ -40,8 +40,8 @@
+ #define CARD_MAX_WIDTH       420
+ #define RESULTS_MAX_HEIGHT   45   /* percent of the screen's height, the keyboard covers the rest */
+ #define REVEAL_DURATION      180  /* ms */
+-#define STEM_TOP_RADIUS      8    /* the stem flows out of the screen's top edge with this radius */
+-#define STEM_CARD_RADIUS     12   /* and into the card with this one */
++#define STEM_RING            4    /* the stem rounds over the camera hole this far from its edge */
++#define STEM_CARD_RADIUS     12   /* and flows into the card with this radius */
+ #define PROVIDER_TIMEOUT     10000 /* ms, a provider may have to start first */
+ 
+ #define SEARCH_PROVIDER_IFACE    "org.gnome.Shell.SearchProvider2"
+@@ -98,9 +98,10 @@ struct _PhoshNotchSearch {
+   GtkGesture       *click_gesture;
+   gboolean          close_on_release;
+ 
+-  /* The notch's left edge and width inside the stem's drawing area */
++  /* The notch's left edge, width and height inside the stem's drawing area */
+   int               stem_notch_x;
+   int               stem_notch_width;
++  int               stem_notch_height;
+ };
+ 
+ G_DEFINE_TYPE (PhoshNotchSearch, phosh_notch_search, PHOSH_TYPE_LAYER_SURFACE)
+@@ -804,32 +805,35 @@ on_released (PhoshNotchSearch *self, int n_press, double x, double y)
+ }
+ 
+ 
+-/* The stem: as wide as the notch, with concave curves into the screen's top edge and into the
+- * card, so notch, stem and card read as one shape */
++/* The stem: a round cap over the camera hole, with straight sides down to the card and concave
++ * curves into it, so hole, stem and card read as one shape. It doesn't reach out to the screen's
++ * top edge beside the hole. The hole is taken as the camera light takes it: round in the middle
++ * of the notch, as wide as the notch's shorter side; a notch wider than tall rounds off at both
++ * ends. */
+ static gboolean
+ on_stem_draw (PhoshNotchSearch *self, cairo_t *cr, GtkWidget *stem)
+ {
+   GtkStyleContext *context = gtk_widget_get_style_context (stem);
+   double h = gtk_widget_get_allocated_height (stem);
+-  double x0 = self->stem_notch_x;
+-  double x1 = x0 + self->stem_notch_width;
+-  /* Both curves have to fit, with a straight piece between them */
+-  double rt = MIN (STEM_TOP_RADIUS, h / 3);
+-  double rb = MIN (STEM_CARD_RADIUS, h / 3);
++  double hole = MIN (self->stem_notch_width, self->stem_notch_height) / 2.0;
++  /* The centers of the hole's round ends, the same point for a round hole */
++  double xl = self->stem_notch_x + hole;
++  double xr = self->stem_notch_x + self->stem_notch_width - hole;
++  double cy = h - self->stem_notch_height / 2.0;
++  double r = hole + STEM_RING;
++  /* The curve into the card has to fit below the cap's middle */
++  double rb = MAX (0, MIN (STEM_CARD_RADIUS, h - cy));
+   GdkRGBA color;
+ 
+   gtk_style_context_get_color (context, gtk_style_context_get_state (context), &color);
+   gdk_cairo_set_source_rgba (cr, &color);
+ 
+-  cairo_move_to (cr, x0 - rt, 0);
+-  cairo_line_to (cr, x1 + rt, 0);
+-  cairo_arc_negative (cr, x1 + rt, rt, rt, -G_PI / 2, G_PI);
+-  cairo_line_to (cr, x1, h - rb);
+-  cairo_arc_negative (cr, x1 + rb, h - rb, rb, G_PI, G_PI / 2);
+-  cairo_line_to (cr, x0 - rb, h);
+-  cairo_arc_negative (cr, x0 - rb, h - rb, rb, G_PI / 2, 0);
+-  cairo_line_to (cr, x0, rt);
+-  cairo_arc_negative (cr, x0 - rt, rt, rt, 0, -G_PI / 2);
++  cairo_arc (cr, xl, cy, r, G_PI, 3 * G_PI / 2);
++  cairo_arc (cr, xr, cy, r, 3 * G_PI / 2, 2 * G_PI);
++  cairo_line_to (cr, xr + r, h - rb);
++  cairo_arc_negative (cr, xr + r + rb, h - rb, rb, G_PI, G_PI / 2);
++  cairo_line_to (cr, xl - r - rb, h);
++  cairo_arc_negative (cr, xl - r - rb, h - rb, rb, G_PI / 2, 0);
+   cairo_close_path (cr);
+   cairo_fill (cr);
+ 
+@@ -1018,17 +1022,18 @@ phosh_notch_search_constructed (GObject *object)
+   hdy_clamp_set_tightening_threshold (HDY_CLAMP (clamp), CARD_MAX_WIDTH);
+   gtk_container_add (GTK_CONTAINER (clamp), self->card);
+ 
+-  /* The card opens right below the notch; a stem as wide as the notch joins the two. Its
+-   * drawing area is wider than the notch by the curves on both sides. */
++  /* The card opens right below the notch; a stem round over the camera hole joins the two. Its
++   * drawing area is wider than the notch by the ring and the curves on both sides. */
+   inner = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
+   has_notch = phosh_layout_manager_get_top_bar_notch (phosh_shell_get_layout_manager (shell), &notch);
+   if (has_notch) {
+     GtkWidget *stem = gtk_drawing_area_new ();
+-    int curve = MAX (STEM_TOP_RADIUS, STEM_CARD_RADIUS);
++    int curve = STEM_RING + STEM_CARD_RADIUS;
+     int start = MAX (0, notch.x - CARD_MARGIN - curve);
+ 
+     self->stem_notch_x = notch.x - CARD_MARGIN - start;
+     self->stem_notch_width = notch.width;
++    self->stem_notch_height = notch.height;
+     gtk_style_context_add_class (gtk_widget_get_style_context (stem), "notch-stem");
+     gtk_widget_set_halign (stem, GTK_ALIGN_START);
+     gtk_widget_set_margin_start (stem, start);
+-- 
+2.56.1
+

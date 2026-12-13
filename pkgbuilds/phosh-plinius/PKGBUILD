@@ -3,7 +3,7 @@
 
 pkgname=phosh-plinius
 pkgver=0.59.0
-pkgrel=72
+pkgrel=73
 pkgdesc="Phosh mobile shell with a restart button, NFC, cast and USB switches and settings for the notch, the app overview and the calendar week"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # Debug symbols in a -debug package (ALARM's makepkg.conf has !debug): perf names Phosh's functions
@@ -218,6 +218,7 @@ source=(
 	0153-notch-search-The-colors-of-GNOME-Settings-light-or-d.patch
 	0154-camera-glow-A-soft-wave-out-of-the-closed-ring.patch
 	0155-shell-Log-Out-with-one-account-too.patch
+	0156-notch-search-The-stem-rounds-over-the-camera-hole.patch
 	phoc-ini-merge
 )
 sha256sums=('SKIP'
@@ -380,6 +381,7 @@ sha256sums=('SKIP'
 	'833be4c3ea60f9ffe23884a8add0ecb5b37ef6f83226d0273ea371d33b96df1a'
 	'1797553d585342e8049abaea796bb4838921cd44477b68a18ba9b81450f9097f'
 	'1bf3a71ebc1fd6758e356109720ee6631f26bb0e339416c0a84c509da3f42f18'
+	'b50b4fe3f59d7cd87127e5fd1d55d431a81a866b4ff0da01dfec3f313b869feb'
 	'38ca9adca511598de91f13da14d67fdeaf596d5ccf59693488db6cbd3e44c9f1')
 
 prepare() {
@@ -779,6 +781,9 @@ prepare() {
 	# Log Out in the power menu and the system menu also with one account: plinius-greeter
 	# shows that account again, so logging out no longer waits for a second one
 	patch -d phosh -Np1 -i "$srcdir/0155-shell-Log-Out-with-one-account-too.patch"
+	# Notch search: the stem is a round cap over the camera hole with straight sides down to the
+	# card, no longer a strip from the screen's top edge
+	patch -d phosh -Np1 -i "$srcdir/0156-notch-search-The-stem-rounds-over-the-camera-hole.patch"
 	# German: "WiFi" instead of "WLAN" in Phosh's own translation (msgstr lines only)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' phosh/po/de.po
 }
