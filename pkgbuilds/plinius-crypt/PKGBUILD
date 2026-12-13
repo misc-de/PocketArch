@@ -3,12 +3,11 @@
 pkgname=plinius-crypt
 pkgver=0.13
 # 16 was built against cryptsetup 2.8.9 and held back (it would rebuild old card ramdisks)
-pkgrel=24
+pkgrel=25
 pkgdesc="Optional full-disk encryption for Plinius: initramfs hook with unl0kr and plinius-progress, offline in-place encryption on request"
 # Native for pam_plinius_crypt.so (a new PIN must differ from the encryption password)
 arch=(aarch64 x86_64)
-# glass-background.bin is derived from GNOME's "blobs" wallpaper (gnome-backgrounds)
-license=(MIT CC-BY-SA-3.0)
+license=(MIT)
 # Messages are English, translated in *.po (template plinius-crypt.pot): plinius-encrypt uses
 # gettext; the initramfs has no gettext, so the hook gets a plain lookup table per language.
 # xgettext takes only one text argument per keyword, so the template is extracted twice
@@ -29,8 +28,7 @@ license=(MIT CC-BY-SA-3.0)
 # the whole ramdisk (vendor_boot's, a card entry's) as one zstd archive
 depends=(cryptsetup "buffybox>=3.6.0-19" "plinius-progress>=0.1-18" e2fsprogs mkinitcpio util-linux gettext
 	python python-gobject gdk-pixbuf2 polkit libxcrypt pam lz4 zstd)
-# The glass background is made from Phosh's wallpaper when the package is built
-makedepends=(gettext gnome-backgrounds librsvg python-pillow)
+makedepends=(gettext)
 _langs=(de es fr it nl pl pt ru)
 # On the phone: the programs of the prompt for its Halium ramdisk, which an update brings along
 depends_aarch64=(plinius-crypt-ramdisk)
@@ -51,9 +49,9 @@ source=(hook install mkinitcpio.conf 50-plinius.conf plinius-encrypt glass-backg
 sha256sums=('111bf0f164987770d2a3849e8c80556226977e0aa1c577969fc0d9e70edcf7bc'
             '4cbee7a52fc6aa8385df6bfa4fbb08ab0580d08b2d79c717622cdc2bbc848805'
             'b6ec0041aa3d508b50416de60ca77eb83570703c4910fbe453d0eb3469d1fd72'
-            '3ee9f8d2ebf281c648c06e7ebcc7b81db28199b00d670b77f5e1dac15e028aeb'
+            '9bf3784ca181735eb32a6cab58ce16ff4b1e2a8f939934eedb2fdc548d9b5941'
             '452a88d6c1d8a9450d05cd136f7ec37f032daf7860cbe62c67cec60ee135dacb'
-            'd6b25124f705780f5d7a8c60cec6f71bda78f933d8fecb6f02d286b5bfd79cee'
+            'd79037b58587fac40b50da1f7e2253167b7afa6b84799730d0746c361d2c6335'
             '2c281f387799272a47081bc75b2fdbd77c11485fb8ae0ac85242084ced63a05d'
             'b1a96b8bbd40f2f377e5c9a2af3972d3f33bf24c385b446700184aac1189ebc8'
             '4cab0a7be0bc5f05a63754e8e60ee0badb3d54c8f0633539880d57fcda91a819'
@@ -97,8 +95,9 @@ build() {
 	# shellcheck disable=SC2086
 	cc $CPPFLAGS $CFLAGS -fPIC -shared -o pam_plinius_crypt.so pam_plinius_crypt.c $LDFLAGS -lpam -lcryptsetup
 
-	# Background of the glass theme: Phosh's wallpaper (dark variant), blurred
-	python3 glass-background.py /usr/share/backgrounds/gnome/blobs-d.svg glass-background.bin
+	# Default background of the prompt: black, as the phone's wallpaper is until the user picks one
+	# (background-sync then brings that one)
+	python3 glass-background.py --solid '#000000' glass-background.bin
 }
 
 package() {
@@ -143,12 +142,6 @@ package() {
 	install -Dm755 login-password-check -t "$pkgdir/usr/lib/plinius-crypt"
 	# The other way round: a new PIN (passwd) must differ from the encryption password
 	install -Dm755 pam_plinius_crypt.so -t "$pkgdir/usr/lib/security"
-	install -Dm644 /dev/stdin "$pkgdir/usr/share/licenses/$pkgname/glass-background" <<-EOF
-		usr/share/plinius-crypt/glass-background.bin is derived from blobs-d.svg of
-		gnome-backgrounds (GNOME Design Team, https://gitlab.gnome.org/GNOME/gnome-backgrounds):
-		cropped, blurred and darkened by glass-background.py. Licensed under CC-BY-SA-3.0,
-		https://creativecommons.org/licenses/by-sa/3.0/
-	EOF
 	for l in "${_langs[@]}"; do
 		install -Dm644 "$l.mo" "$pkgdir/usr/share/locale/$l/LC_MESSAGES/plinius-crypt.mo"
 		install -Dm644 "l10n-$l" "$pkgdir/usr/share/plinius-crypt/l10n/$l"

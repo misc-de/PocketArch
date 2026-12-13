@@ -555,3 +555,32 @@ def test_glass_background_without_a_preview(tmp_path):
     assert len(out.read_bytes()) == 12 + 216 * 480 * 4
     # Only the image: no preview written anywhere
     assert sorted(p.name for p in tmp_path.iterdir()) == ["bg.bin", "w.svg"]
+
+
+def test_glass_background_solid_is_the_packages_black_default(tmp_path):
+    out = tmp_path / "bg.bin"
+    r = subprocess.run(["python3", "-I", str(CRYPT / "glass-background.py"), "--solid", "#000000", str(out)],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    # A single black pixel, byte for byte the one the hook writes while it encrypts
+    assert out.read_bytes() == b"\x19\x11\x00\x00\x01\x00\x01\x00\x04\x00\x00\x00\x00\x00\x00\xff"
+    hook = (CRYPT / "hook").read_text()
+    assert r"printf '\031\021\000\000\001\000\001\000\004\000\000\000\000\000\000\377'" in hook
+    # Both packages make their default that way, without a wallpaper to derive it from
+    for pkg in ("plinius-crypt", "plinius-crypt-ramdisk"):
+        pkgbuild = (CRYPT.parent / pkg / "PKGBUILD").read_text()
+        assert "python3 glass-background.py --solid '#000000' glass-background.bin" in pkgbuild, pkg
+        assert "blobs" not in pkgbuild and "gnome-backgrounds" not in pkgbuild, pkg
+
+
+def test_glass_background_solid_colour_order_and_refusals(tmp_path):
+    out = tmp_path / "bg.bin"
+    script = str(CRYPT / "glass-background.py")
+    r = subprocess.run(["python3", "-I", script, "--solid", "#102030", str(out)], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    # Memory order B, G, R, X
+    assert out.read_bytes()[12:] == bytes((0x30, 0x20, 0x10, 0xFF))
+    for args in (["--solid", "black", str(tmp_path / "x.bin")], ["--solid", "#000000"], []):
+        r = subprocess.run(["python3", "-I", script, *args], capture_output=True, text=True)
+        assert r.returncode != 0 and "glass-background" in r.stderr, args
+    assert not (tmp_path / "x.bin").exists()

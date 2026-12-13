@@ -466,7 +466,6 @@ Settings, GPL-2.0-or-later). The licenses of each package are recorded in its `P
 | Word lists by frequency (OpenSubtitles 2018) for the keyboard's word completion, cased and filtered with Arch's hunspell dictionaries by `make-words.py` | [FrequencyWords](https://github.com/hermitdave/FrequencyWords), Hermit Dave | CC-BY-SA-4.0 | `plinius-words` |
 | Face Mesh (face landmarker v2) | [Google MediaPipe](https://github.com/google-ai-edge/mediapipe) | Apache-2.0 | `plinius-face` |
 | Fonts and icons of the password prompt's keys: Adwaita Sans, ♠ ♣ ♦ from Noto Sans Symbols 2, Stevia's key icons, Adwaita's `edit-clear-symbolic` | [adwaita-fonts](https://gitlab.gnome.org/GNOME/adwaita-fonts), [Noto](https://github.com/notofonts/symbols), [Phosh/stevia](https://gitlab.gnome.org/World/Phosh/stevia), [adwaita-icon-theme](https://gitlab.gnome.org/GNOME/adwaita-icon-theme) | OFL-1.1; OFL-1.1; GPL-3.0-or-later; LGPL-3.0-or-later or CC-BY-SA-3.0 | `buffybox` |
-| Background of the password prompt (`glass-background.bin`) | derived from the "blobs" wallpaper of [gnome-backgrounds](https://gitlab.gnome.org/GNOME/gnome-backgrounds) (cropped, blurred, darkened) | CC-BY-SA-3.0 | `plinius-crypt` |
 | App icon | [GNOME Software](https://gitlab.gnome.org/GNOME/gnome-software) 51.1, renamed | GPL-2.0-or-later | `plinius-software` |
 
 ### Used unchanged, not part of this repository
