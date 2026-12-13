@@ -9,6 +9,10 @@ volla-os volla-16.0-20260618-beta
 volla-os volla-16.0-20260714-stable
 volla-os volla-16.0-20260828-stable
 volla-os volla-16.0-20260924-beta
+# compared with the phone's: firmware partitions bit-identical, Mali driver still r44p1
+volla-os volla-16.0-20261124-stable
+# compared with the phone's: vendor changed, other firmware bit-identical, Mali driver still r44p1
+volla-os volla-17.0-20261211-beta
 # ubports: the Ubuntu Touch build that the image takes its boot and Android images from
 # (tools/ut-build.sha256)
 ubports 04112026
