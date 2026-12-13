@@ -1,0 +1,172 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 18:52:12 +0100
+Subject: [PATCH] overview: An open folder hides the running apps
+
+Plinius: while a folder's page is shown the cards of the running apps
+are hidden, above or below the grid, and the folder gets their room. The
+app grid tells with the property plinius-folder-open, following its
+deck's visible page; the overview shows the cards again when the folder
+closes.
+---
+ src/app-grid.c | 55 ++++++++++++++++++++++++++++++++++++++++++++++++++
+ src/app-grid.h |  1 +
+ src/overview.c | 18 ++++++++++++++++-
+ 3 files changed, 73 insertions(+), 1 deletion(-)
+
+diff --git a/src/app-grid.c b/src/app-grid.c
+index a38b7c13..0d73dee7 100644
+--- a/src/app-grid.c
++++ b/src/app-grid.c
+@@ -40,6 +40,7 @@
+ enum {
+   PROP_0,
+   PROP_FILTER_ADAPTIVE,
++  PROP_PLINIUS_FOLDER_OPEN,
+   PROP_LAST_PROP
+ };
+ static GParamSpec *props[PROP_LAST_PROP];
+@@ -78,6 +79,8 @@ struct _PhoshAppGridPrivate {
+   GtkFilterListModel *dock_model;
+   gboolean show_app_names;
+   gboolean folder_dock_enabled;
++  /* Plinius: a folder's page shown, as last notified */
++  gboolean plinius_folder_open;
+   /* The band towards the running apps' cards in which icons fade out */
+   int plinius_band;
+   GtkPositionType plinius_band_edge;
+@@ -164,6 +167,9 @@ phosh_app_grid_get_property (GObject    *object,
+   case PROP_FILTER_ADAPTIVE:
+     g_value_set_boolean (value, priv->filter_adaptive);
+     break;
++  case PROP_PLINIUS_FOLDER_OPEN:
++    g_value_set_boolean (value, phosh_app_grid_get_plinius_folder_open (self));
++    break;
+   default:
+     G_OBJECT_WARN_INVALID_PROPERTY_ID (object, property_id, pspec);
+     break;
+@@ -1171,6 +1177,42 @@ reveal_folder_dock (PhoshAppGrid *self)
+ }
+ 
+ 
++/* Plinius folder open: */
++/**
++ * phosh_app_grid_get_plinius_folder_open:
++ * @self: The app grid
++ *
++ * Plinius: whether a folder's page is shown instead of the grid
++ *
++ * Returns: %TRUE while a folder is open
++ */
++gboolean
++phosh_app_grid_get_plinius_folder_open (PhoshAppGrid *self)
++{
++  PhoshAppGridPrivate *priv;
++
++  g_return_val_if_fail (PHOSH_IS_APP_GRID (self), FALSE);
++  priv = phosh_app_grid_get_instance_private (self);
++
++  return g_strcmp0 (hdy_deck_get_visible_child_name (HDY_DECK (priv->deck)), "folder_page") == 0;
++}
++
++
++static void
++plinius_notify_folder_open (PhoshAppGrid *self)
++{
++  PhoshAppGridPrivate *priv = phosh_app_grid_get_instance_private (self);
++  gboolean open = phosh_app_grid_get_plinius_folder_open (self);
++
++  if (open == priv->plinius_folder_open)
++    return;
++
++  priv->plinius_folder_open = open;
++  g_object_notify_by_pspec (G_OBJECT (self), props[PROP_PLINIUS_FOLDER_OPEN]);
++}
++/* Plinius folder open end */
++
++
+ /* Plinius dock box: */
+ /**
+  * phosh_app_grid_set_plinius_dock_box:
+@@ -1411,6 +1453,9 @@ phosh_app_grid_init (PhoshAppGrid *self)
+   priv->folder_dock_home = gtk_widget_get_parent (priv->folder_dock_revealer);
+   g_signal_connect_object (priv->deck, "notify::visible-child",
+                            G_CALLBACK (reveal_folder_dock), self, G_CONNECT_SWAPPED);
++  /* Plinius: the overview hides the running apps while a folder is open */
++  g_signal_connect_object (priv->deck, "notify::visible-child",
++                           G_CALLBACK (plinius_notify_folder_open), self, G_CONNECT_SWAPPED);
+ 
+   favorites = phosh_favorite_list_model_get_default ();
+ 
+@@ -1739,6 +1784,16 @@ phosh_app_grid_class_init (PhoshAppGridClass *klass)
+                           FALSE,
+                           G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+ 
++  /**
++   * PhoshAppGrid:plinius-folder-open:
++   *
++   * Plinius: whether the page of a folder is shown instead of the grid
++   */
++  props[PROP_PLINIUS_FOLDER_OPEN] =
++    g_param_spec_boolean ("plinius-folder-open", "", "",
++                          FALSE,
++                          G_PARAM_READABLE | G_PARAM_EXPLICIT_NOTIFY | G_PARAM_STATIC_STRINGS);
++
+   g_object_class_install_properties (object_class, PROP_LAST_PROP, props);
+ 
+   /**
+diff --git a/src/app-grid.h b/src/app-grid.h
+index 7b0355ea..9c2da09b 100644
+--- a/src/app-grid.h
++++ b/src/app-grid.h
+@@ -34,6 +34,7 @@ void       phosh_app_grid_set_plinius_band (PhoshAppGrid    *self,
+                                             int              band);
+ void       phosh_app_grid_set_plinius_dock_box (PhoshAppGrid *self, GtkBox *box);
+ gboolean   phosh_app_grid_get_plinius_dock_shown (PhoshAppGrid *self, int *height);
++gboolean   phosh_app_grid_get_plinius_folder_open (PhoshAppGrid *self);
+ 
+ 
+ G_END_DECLS
+diff --git a/src/overview.c b/src/overview.c
+index 068edc45..b20f666c 100644
+--- a/src/overview.c
++++ b/src/overview.c
+@@ -1125,6 +1125,18 @@ toplevel_to_activity (PhoshOverview *self, PhoshToplevel *toplevel)
+ }
+ 
+ 
++/* Plinius: the cards show while there are running apps and no folder is open */
++static void
++plinius_update_cards_visible (PhoshOverview *self)
++{
++  PhoshOverviewPrivate *priv = phosh_overview_get_instance_private (self);
++  gboolean folder_open = phosh_app_grid_get_plinius_folder_open (PHOSH_APP_GRID (priv->app_grid));
++
++  gtk_widget_set_visible (GTK_WIDGET (priv->carousel_running_activities),
++                          priv->has_activities == TRUE && !folder_open);
++}
++
++
+ static void
+ set_has_activities (PhoshOverview *self)
+ {
+@@ -1136,7 +1148,7 @@ set_has_activities (PhoshOverview *self)
+     return;
+ 
+   priv->has_activities = has_activities;
+-  gtk_widget_set_visible (GTK_WIDGET (priv->carousel_running_activities), has_activities);
++  plinius_update_cards_visible (self);
+   g_object_notify_by_pspec (G_OBJECT (self), props[PROP_HAS_ACTIVITIES]);
+ }
+ 
+@@ -1938,6 +1950,10 @@ phosh_overview_init (PhoshOverview *self)
+ 
+   priv->splash_manager = phosh_shell_get_splash_manager (shell);
+ 
++  /* Plinius: an open folder hides the running apps */
++  g_signal_connect_object (priv->app_grid, "notify::plinius-folder-open",
++                           G_CALLBACK (plinius_update_cards_visible), self, G_CONNECT_SWAPPED);
++
+   setup_running_apps_position (self);
+ }
+ 

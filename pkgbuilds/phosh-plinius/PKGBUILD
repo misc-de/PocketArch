@@ -3,7 +3,7 @@
 
 pkgname=phosh-plinius
 pkgver=0.59.0
-pkgrel=73
+pkgrel=74
 pkgdesc="Phosh mobile shell with a restart button, NFC, cast and USB switches and settings for the notch, the app overview and the calendar week"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # Debug symbols in a -debug package (ALARM's makepkg.conf has !debug): perf names Phosh's functions
@@ -134,7 +134,7 @@ source=(
 	0070-metainfo-cache-No-AppStream-pool-without-GNOME-Software.patch
 	0072-overview-The-running-apps-above-or-below-the-app-grid.patch
 	0073-wwan-info-A-satellite-instead-of-the-bars-while-on-a-satellite.patch
-	0074-overview-Running-apps-below-the-grid-keep-their-size-and-close-downwards.patch
+	0074-overview-Running-apps-below-the-grid-keep-their-size.patch
 	0075-notifications-Tapping-a-notification-also-folds-the-overview.patch
 	0076-overview-Hold-a-running-app-for-a-second-to-move-it-in-the-order.patch
 	0077-shell-Restart-Phosh-instead-of-Restart-UI.patch
@@ -219,6 +219,7 @@ source=(
 	0154-camera-glow-A-soft-wave-out-of-the-closed-ring.patch
 	0155-shell-Log-Out-with-one-account-too.patch
 	0156-notch-search-The-stem-rounds-over-the-camera-hole.patch
+	0157-overview-An-open-folder-hides-the-running-apps.patch
 	phoc-ini-merge
 )
 sha256sums=('SKIP'
@@ -297,7 +298,7 @@ sha256sums=('SKIP'
 	'95add5e5644fc6a13467a6909a7f845435220dbeceaeec7a8baffd6dcff297cc'
 	'd9836f15a15e5da9837def43f42caef11fb5ad3f9e41b9f04c7a85ed1e2bd538'
 	'527293bc420de95a6bf29fa8e0b7985785f95197f92df5f75318ff90470f8461'
-	'cf1b600b35baa319a8f80778265a4da2ea9b255e29328ec26ab8f79b69b5a5a3'
+	'26c498154205a60dfd96eb88b0dede3cf023b1b95217eee6c911ba26f2ac9da4'
 	'42f12f329c512bf807cfaec07e60562da70e8366a0421058bea5f05a46647384'
 	'4573d0a2c286df8365f835028113082bfbeb7371c9440c6947a258cda4371d7a'
 	'65459aa6fb97e55abf034310784cf731a7444e648445bbf36f1a8d55df471910'
@@ -329,7 +330,7 @@ sha256sums=('SKIP'
 	'2475db4098186e39c4b67c2d6f303b7df5b4856b37702994c4a2041068bd6d53'
 	'd52ab8773977b9881ed89859ce97f4dcfd0b5ac041c20d6b3280b08e325d2b3d'
 	'cbde0be964c54e065c9b30e08ec38a190b96990b8711ca9aa3b8e52390611975'
-	'063e0ba896e68bf7427e9b395ec964103ccf8b214876c33fa1f2fdc93135e40a'
+	'20944df25ce19b0adbba80951bb198523a2f9b3850dba23572b1a2b835897180'
 	'44e67e5686838db61266531d97251c1f182a806dd931e13234a4498436aab89c'
 	'f0a1ee92661e5100890494d7fef0a928d7c2d138ebebc2f4e09dbbe85f7d205a'
 	'5d2229f7744a32d94dc9c836db2495164afc49e5c5b2d100ea9814ffe0046981'
@@ -343,7 +344,7 @@ sha256sums=('SKIP'
 	'ebb9c179b37634f52e86b23e4377fee34a0120618c0674f662693d3bc764bbbc'
 	'cc1523ae7f391c0f391e1958efa1a0ad2b9396537347723c86d29552a20a69fe'
 	'65a910a1fcb0235d037d98864d90b795a3a8f69add0335e576c07abbce4deb0e'
-	'780b0c208053a5906073a52ce71073be4df5d87fa6a00f325e45532ada740104'
+	'2cee334938afd006155ae2a2ce8e9feadcda3aacb91e32673aa9fd4d64215e19'
 	'58e536538e57fd3984b5954d22e5c4a64a2505772c15e94452e5cba566c8bd83'
 	'541f975c72957faa8b2a66d3d2238c7664eee79854b3dd271be2a8fe40555d8c'
 	'75559e30b58ecf7e5f777e2283825f7982248b03f0fc41256384f856b8859a33'
@@ -377,11 +378,12 @@ sha256sums=('SKIP'
 	'73ddcc579c7c3ba68b3c8417f27d4a24947ae508c87ff168ff159b3115747ec2'
 	'eab444fea5f4467383886cff310c5c133927a9b269650ccaa3ed84980741970c'
 	'3075c0bdaa9121798a6ed52586ddc1a520c43c552a63ca51ab0fbdc305519c7d'
-	'91167fa380cf8fe4218307fb298162c5a20c98f9c586f7f2af6a541bcd39347f'
+	'a38caabd4439efd4e2c61625c8541683d3e8f05aa3f0b78b2188fe20a96ba733'
 	'833be4c3ea60f9ffe23884a8add0ecb5b37ef6f83226d0273ea371d33b96df1a'
 	'1797553d585342e8049abaea796bb4838921cd44477b68a18ba9b81450f9097f'
 	'1bf3a71ebc1fd6758e356109720ee6631f26bb0e339416c0a84c509da3f42f18'
 	'b50b4fe3f59d7cd87127e5fd1d55d431a81a866b4ff0da01dfec3f313b869feb'
+	'cc623c16f424ba4554c27b9d658f167927370ee95128f81027a504dab95e2f39'
 	'38ca9adca511598de91f13da14d67fdeaf596d5ccf59693488db6cbd3e44c9f1')
 
 prepare() {
@@ -570,8 +572,8 @@ prepare() {
 	# satellite and "SAT" instead of the bars and the access technology
 	patch -d phosh -Np1 -i "$srcdir/0073-wwan-info-A-satellite-instead-of-the-bars-while-on-a-satellite.patch"
 	# Overview: running apps below the grid keep the size they have above it, as far from the
-	# bottom edge as they are from the top otherwise, and close with a swipe down
-	patch -d phosh -Np1 -i "$srcdir/0074-overview-Running-apps-below-the-grid-keep-their-size-and-close-downwards.patch"
+	# bottom edge as they are from the top otherwise; a swipe up closes them as above the grid
+	patch -d phosh -Np1 -i "$srcdir/0074-overview-Running-apps-below-the-grid-keep-their-size.patch"
 	# Tapping a notification also folds the overview, so the app it opens is in front
 	patch -d phosh -Np1 -i "$srcdir/0075-notifications-Tapping-a-notification-also-folds-the-overview.patch"
 	# Holding a running app for a second gives a short vibration, then the card follows the
@@ -784,6 +786,8 @@ prepare() {
 	# Notch search: the stem is a round cap over the camera hole with straight sides down to the
 	# card, no longer a strip from the screen's top edge
 	patch -d phosh -Np1 -i "$srcdir/0156-notch-search-The-stem-rounds-over-the-camera-hole.patch"
+	# Overview: an open folder hides the cards of the running apps, the folder gets their room
+	patch -d phosh -Np1 -i "$srcdir/0157-overview-An-open-folder-hides-the-running-apps.patch"
 	# German: "WiFi" instead of "WLAN" in Phosh's own translation (msgstr lines only)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' phosh/po/de.po
 }

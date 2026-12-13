@@ -25,8 +25,14 @@ The keyboard's visibility comes from the property: libphosh-tool (tests
 and tools) has no osk-manager.c; the tests' stub shell has no keyboard
 manager and no shell-state.
 ---
+ src/activity.c      |  96 ++++++++++++++--
+ src/activity.h      |   1 +
+ src/overview.c      | 317 ++++++++++++++++++++++++++++++++++++++++++++++++++++
+ tests/stubs/phosh.c |   8 ++
+ 4 files changed, 412 insertions(+), 10 deletions(-)
+
 diff --git a/src/activity.c b/src/activity.c
-index 228b090..81203e2 100644
+index 57779872..ae448e44 100644
 --- a/src/activity.c
 +++ b/src/activity.c
 @@ -85,6 +85,11 @@ typedef struct {
@@ -155,9 +161,9 @@ index 228b090..81203e2 100644
    g_clear_object (&priv->thumbnail);
    g_clear_object (&priv->app_info);
  
-@@ -1188,3 +1235,32 @@ phosh_activity_set_swipe_downwards (PhoshActivity *self, gboolean downwards)
+@@ -1168,3 +1215,32 @@ phosh_activity_get_app_info (PhoshActivity *self)
  
-   phosh_swipe_away_bin_set_downwards (PHOSH_SWIPE_AWAY_BIN (priv->swipe_bin), downwards);
+   return priv->app_info;
  }
 +
 +
@@ -189,16 +195,16 @@ index 228b090..81203e2 100644
 +  gtk_widget_queue_draw (priv->preview);
 +}
 diff --git a/src/activity.h b/src/activity.h
-index 167e863..b76bc6b 100644
+index bfc6921d..1eeb6393 100644
 --- a/src/activity.h
 +++ b/src/activity.h
-@@ -24,3 +24,4 @@ void        phosh_activity_get_thumbnail_allocation (PhoshActivity *self,
+@@ -23,3 +23,4 @@ void        phosh_activity_get_thumbnail_allocation (PhoshActivity *self,
+                                                      GtkAllocation *allocation);
  gboolean    phosh_activity_get_has_thumbnail (PhoshActivity *self);
  GAppInfo *  phosh_activity_get_app_info (PhoshActivity *self);
- void        phosh_activity_set_swipe_downwards (PhoshActivity *self, gboolean downwards);
 +void        phosh_activity_plinius_set_keyboard (PhoshActivity *self, cairo_surface_t *keyboard);
 diff --git a/src/overview.c b/src/overview.c
-index d02e6cf..412d03c 100644
+index 2e65dc59..23fa925f 100644
 --- a/src/overview.c
 +++ b/src/overview.c
 @@ -19,10 +19,12 @@
@@ -227,16 +233,17 @@ index d02e6cf..412d03c 100644
  } PhoshOverviewPrivate;
  
  
-@@ -464,6 +472,8 @@ create_new_activity (PhoshOverview *self,
+@@ -462,6 +470,9 @@ create_new_activity (PhoshOverview *self,
+   if (parent_app_id)
+     pos = get_last_app_id_pos (self, parent_app_id);
  
-   /* Plinius: below the app grid a swipe down closes the app */
-   phosh_activity_set_swipe_downwards (activity, priv->plinius_bottom);
 +  /* Plinius: the keyboard below a window it shortened, see plinius_capture_osk () */
 +  phosh_activity_plinius_set_keyboard (activity, priv->plinius_keyboard);
- 
++
    if (pos)
      hdy_carousel_insert (priv->carousel_running_activities, GTK_WIDGET (activity), pos);
-@@ -954,6 +964,295 @@ on_toplevel_added (PhoshOverview *self, PhoshToplevel *toplevel)
+   else
+@@ -951,6 +962,295 @@ on_toplevel_added (PhoshOverview *self, PhoshToplevel *toplevel)
  }
  
  
@@ -532,7 +539,7 @@ index d02e6cf..412d03c 100644
  static void
  on_toplevel_changed (PhoshOverview *self, PhoshToplevel *toplevel)
  {
-@@ -1259,6 +1558,11 @@ phosh_overview_dispose (GObject *object)
+@@ -1249,6 +1549,11 @@ phosh_overview_dispose (GObject *object)
  
    g_clear_object (&priv->plinius_settings);
    g_clear_handle_id (&priv->plinius_edge_id, g_source_remove);
@@ -544,7 +551,7 @@ index d02e6cf..412d03c 100644
    g_clear_weak_pointer (&priv->plinius_moving);
    if (priv->plinius_tick_id) {
      gtk_widget_remove_tick_callback (GTK_WIDGET (self), priv->plinius_tick_id);
-@@ -1275,6 +1579,7 @@ phosh_overview_constructed (GObject *object)
+@@ -1265,6 +1570,7 @@ phosh_overview_constructed (GObject *object)
    PhoshOverview *self = PHOSH_OVERVIEW (object);
    PhoshToplevelManager *toplevel_manager =
      phosh_shell_get_toplevel_manager (phosh_shell_get_default ());
@@ -552,7 +559,7 @@ index d02e6cf..412d03c 100644
  
    G_OBJECT_CLASS (phosh_overview_parent_class)->constructed (object);
  
-@@ -1284,6 +1589,17 @@ phosh_overview_constructed (GObject *object)
+@@ -1274,6 +1580,17 @@ phosh_overview_constructed (GObject *object)
                      "swapped-object-signal::toplevel-missing", on_toplevel_missing, self,
                      NULL);
  
@@ -571,7 +578,7 @@ index d02e6cf..412d03c 100644
  }
  
 diff --git a/tests/stubs/phosh.c b/tests/stubs/phosh.c
-index a248de3..6d78c33 100644
+index a248de3a..6d78c338 100644
 --- a/tests/stubs/phosh.c
 +++ b/tests/stubs/phosh.c
 @@ -119,6 +119,14 @@ phosh_shell_get_lockscreen_manager (PhoshShell *self)

@@ -1,0 +1,105 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 8 Nov 2026 12:21:18 +0100
+Subject: [PATCH] overview: Running apps below the grid keep their size
+
+---
+ src/overview.c | 62 +++++++++++++++++++++++++++++++++++++++++++++++++++++++---
+ 1 file changed, 59 insertions(+), 3 deletions(-)
+
+diff --git a/src/overview.c b/src/overview.c
+index 084053a7..5c7f76e0 100644
+--- a/src/overview.c
++++ b/src/overview.c
+@@ -67,6 +67,8 @@ typedef struct {
+ 
+   /* Plinius: org.plinius.display, for the edge of the running apps (NULL without the schema) */
+   GSettings          *plinius_settings;
++  /* Plinius: the running apps below the app grid */
++  gboolean            plinius_bottom;
+ } PhoshOverviewPrivate;
+ 
+ 
+@@ -646,6 +648,51 @@ on_n_pages_changed (PhoshOverview *self)
+ }
+ 
+ 
++/* Plinius: the least room below the cards, clear of the bottom edge's swipe */
++#define PLINIUS_CARD_GAP_MIN 18
++/* The carousel's margin towards the app grid, as the shipped one above the grid */
++#define PLINIUS_CARD_GRID_MARGIN 6
++
++/*
++ * Plinius: below the app grid the cards sat at the bottom edge: the carousel filled its share of
++ * the height down to the edge. Instead the cards keep the size they have above the grid and are
++ * mirrored: above the grid both carousel and grid expand, so the carousel gets about half of the
++ * overview less its margin of 6 (the natural heights of cards and grid are small), and the top
++ * bar keeps the cards clear of the screen's top edge. Below the grid the carousel asks for the
++ * same height, has the margin of 6 towards the grid and the height of the top bar as room below
++ * the cards, so they stand as far from the bottom edge as they do from the top edge otherwise.
++ * The app grid takes what is left and scrolls. The box does the allocation: the carousel does
++ * not expand, its height being its minimum and its room its margins.
++ */
++static void
++plinius_lay_out_bottom (PhoshOverview *self, const GtkAllocation *alloc)
++{
++  PhoshOverviewPrivate *priv = phosh_overview_get_instance_private (self);
++  GtkWidget *carousel = GTK_WIDGET (priv->carousel_running_activities);
++  int top_bar = 0, below, card_height, request;
++
++  if (!priv->plinius_bottom || !gtk_widget_get_visible (carousel))
++    return;
++
++  /* The usable area starts below the top bar */
++  phosh_shell_get_usable_area (phosh_shell_get_default (), NULL, &top_bar, NULL, NULL);
++  below = MAX (PLINIUS_CARD_GAP_MIN, top_bar);
++  /* What the carousel gets above the grid */
++  card_height = MAX (0, (alloc->height - PLINIUS_CARD_GRID_MARGIN) / 2);
++  /* A very low overview (landscape): less room below rather than smaller cards */
++  below = MIN (below, MAX (0, alloc->height - PLINIUS_CARD_GRID_MARGIN - card_height));
++
++  /* Only what changed: each change lays the overview out once more */
++  if (gtk_widget_get_margin_top (carousel) != PLINIUS_CARD_GRID_MARGIN)
++    gtk_widget_set_margin_top (carousel, PLINIUS_CARD_GRID_MARGIN);
++  if (gtk_widget_get_margin_bottom (carousel) != below)
++    gtk_widget_set_margin_bottom (carousel, below);
++  gtk_widget_get_size_request (carousel, NULL, &request);
++  if (request != card_height)
++    gtk_widget_set_size_request (carousel, -1, card_height);
++}
++
++
+ static void
+ phosh_overview_size_allocate (GtkWidget     *widget,
+                               GtkAllocation *alloc)
+@@ -665,6 +712,8 @@ phosh_overview_size_allocate (GtkWidget     *widget,
+                   NULL);
+   }
+ 
++  plinius_lay_out_bottom (self, alloc);
++
+   GTK_WIDGET_CLASS (phosh_overview_parent_class)->size_allocate (widget, alloc);
+ }
+ 
+@@ -731,11 +780,18 @@ on_running_apps_position_changed (PhoshOverview *self)
+   gboolean bottom = g_strcmp0 (position, "bottom") == 0;
+   GtkWidget *carousel = GTK_WIDGET (priv->carousel_running_activities);
+ 
++  priv->plinius_bottom = bottom;
++
+   /* The box keeps its children in order: the carousel first or last */
+   gtk_box_reorder_child (GTK_BOX (self), carousel, bottom ? -1 : 0);
+-  /* The gap the template puts below the cards goes between them and the app grid */
+-  gtk_widget_set_margin_bottom (carousel, bottom ? 0 : 6);
+-  gtk_widget_set_margin_top (carousel, bottom ? 6 : 0);
++  /* Above the grid as shipped; below it plinius_lay_out_bottom() sets size and margins */
++  gtk_widget_set_margin_bottom (carousel, bottom ? 0 : PLINIUS_CARD_GRID_MARGIN);
++  gtk_widget_set_margin_top (carousel, 0);
++  gtk_widget_set_size_request (carousel, -1, -1);
++  /* Below the grid the carousel keeps the height it has above it, the grid takes the rest */
++  gtk_widget_set_vexpand (carousel, !bottom);
++
++  gtk_widget_queue_resize (GTK_WIDGET (self));
+ }
+ 
+ 

@@ -20,19 +20,17 @@ multi-window mode (waydroid.<package>) is stopped by Waydroid's helper
 through pkexec (am force-stop). The question goes away when the app
 closes after all and when the phone locks.
 ---
- src/activity.c           |  29 +++
+ src/activity.c           |  29 ++++
  src/meson.build          |   1 +
- src/overview.c           | 206 ++++++++++++++++++++++
- src/plinius-force-quit.c | 370 +++++++++++++++++++++++++++++++++++++++
- src/plinius-force-quit.h |  25 +++
- src/swipe-away-bin.c     | 117 +++++++++++++
+ src/overview.c           | 206 ++++++++++++++++++++++++++
+ src/plinius-force-quit.c | 370 +++++++++++++++++++++++++++++++++++++++++++++++
+ src/plinius-force-quit.h |  25 ++++
+ src/swipe-away-bin.c     | 117 +++++++++++++++
  src/swipe-away-bin.h     |   1 +
  7 files changed, 749 insertions(+)
- create mode 100644 src/plinius-force-quit.c
- create mode 100644 src/plinius-force-quit.h
 
 diff --git a/src/activity.c b/src/activity.c
-index 81203e26..3f3bea55 100644
+index ae448e44..710ac5cc 100644
 --- a/src/activity.c
 +++ b/src/activity.c
 @@ -39,6 +39,7 @@ enum {
@@ -105,7 +103,7 @@ index bb5ca5a8..d5ed8f07 100644
    'plugin-loader.c',
    'power-menu-manager.c',
 diff --git a/src/overview.c b/src/overview.c
-index 412d03c7..e38f77ba 100644
+index 23fa925f..11a9b580 100644
 --- a/src/overview.c
 +++ b/src/overview.c
 @@ -15,7 +15,9 @@
@@ -132,7 +130,7 @@ index 412d03c7..e38f77ba 100644
  } PhoshOverviewPrivate;
  
  
-@@ -642,6 +651,197 @@ on_activity_clicked (PhoshOverview *self, PhoshActivity *activity)
+@@ -640,6 +649,197 @@ on_activity_clicked (PhoshOverview *self, PhoshActivity *activity)
  }
  
  
@@ -330,7 +328,7 @@ index 412d03c7..e38f77ba 100644
  static void
  on_activity_closed (PhoshOverview *self, PhoshActivity *activity)
  {
-@@ -695,6 +895,9 @@ on_toplevel_closed (PhoshToplevel *toplevel, PhoshOverview *overview)
+@@ -693,6 +893,9 @@ on_toplevel_closed (PhoshToplevel *toplevel, PhoshOverview *overview)
  
    activity = find_activity_by_toplevel (overview, toplevel);
    g_return_if_fail (PHOSH_IS_ACTIVITY (activity));
@@ -340,7 +338,7 @@ index 412d03c7..e38f77ba 100644
    gtk_widget_destroy (GTK_WIDGET (activity));
  
    if (priv->activity == activity)
-@@ -902,6 +1105,8 @@ toplevel_to_activity (PhoshOverview *self, PhoshToplevel *toplevel)
+@@ -900,6 +1103,8 @@ toplevel_to_activity (PhoshOverview *self, PhoshToplevel *toplevel)
  
    g_object_connect (activity,
                      "swapped-signal::closed", on_activity_closed, self,
@@ -349,7 +347,7 @@ index 412d03c7..e38f77ba 100644
                      "swapped-signal::fullscreened", on_activity_fullscreened, self,
                      "swapped-signal::notify::has-focus", on_activity_has_focus_changed, self,
                      "swapped-signal::resized", on_activity_resized, self,
-@@ -1564,6 +1769,7 @@ phosh_overview_dispose (GObject *object)
+@@ -1555,6 +1760,7 @@ phosh_overview_dispose (GObject *object)
    g_clear_pointer (&priv->plinius_osk_capture, plinius_osk_capture_free);
    g_clear_pointer (&priv->plinius_keyboard, cairo_surface_destroy);
    g_clear_weak_pointer (&priv->plinius_moving);
@@ -765,7 +763,7 @@ index 00000000..cb0d08c9
 +
 +G_END_DECLS
 diff --git a/src/swipe-away-bin.c b/src/swipe-away-bin.c
-index 2ccf0927..a86bd2c8 100644
+index d587b0c6..c0966af8 100644
 --- a/src/swipe-away-bin.c
 +++ b/src/swipe-away-bin.c
 @@ -14,6 +14,7 @@
@@ -776,10 +774,10 @@ index 2ccf0927..a86bd2c8 100644
    N_SIGNALS
  };
  static guint signals[N_SIGNALS] = { 0 };
-@@ -46,8 +47,22 @@ struct _PhoshSwipeAwayBin {
+@@ -44,8 +45,22 @@ struct _PhoshSwipeAwayBin {
+   PhoshAnimation  *animation;
+ 
    gboolean         enabled;
-   /* Plinius: a vertical swipe takes the child downwards instead of upwards */
-   gboolean         downwards;
 +  /* Plinius: held at least halfway away for a while: ::plinius-held instead of removing */
 +  gboolean         hold_to_ask;
 +  guint            hold_id;
@@ -799,7 +797,7 @@ index 2ccf0927..a86bd2c8 100644
  static void phosh_swipe_away_bin_swipeable_init (HdySwipeableInterface *iface);
  
  G_DEFINE_TYPE_WITH_CODE (PhoshSwipeAwayBin, phosh_swipe_away_bin, GTK_TYPE_EVENT_BOX,
-@@ -118,12 +133,68 @@ animate (PhoshSwipeAwayBin *self,
+@@ -116,12 +131,68 @@ animate (PhoshSwipeAwayBin *self,
  }
  
  
@@ -868,7 +866,7 @@ index 2ccf0927..a86bd2c8 100644
    if (self->animation)
      phosh_animation_stop (self->animation);
  }
-@@ -137,6 +208,7 @@ update_swipe_cb (PhoshSwipeAwayBin *self,
+@@ -135,6 +206,7 @@ update_swipe_cb (PhoshSwipeAwayBin *self,
      return;
  
    set_progress (self, progress);
@@ -876,7 +874,7 @@ index 2ccf0927..a86bd2c8 100644
  }
  
  
-@@ -148,6 +220,12 @@ end_swipe_cb (PhoshSwipeAwayBin *self,
+@@ -146,6 +218,12 @@ end_swipe_cb (PhoshSwipeAwayBin *self,
    if (!self->enabled)
      return;
  
@@ -889,7 +887,7 @@ index 2ccf0927..a86bd2c8 100644
    animate (self, duration, to, PHOSH_ANIMATION_TYPE_EASE_OUT_CUBIC);
  }
  
-@@ -176,6 +254,7 @@ phosh_swipe_away_bin_finalize (GObject *object)
+@@ -170,6 +248,7 @@ phosh_swipe_away_bin_finalize (GObject *object)
  
    g_object_unref (self->tracker);
    g_clear_pointer (&self->animation, phosh_animation_unref);
@@ -897,7 +895,7 @@ index 2ccf0927..a86bd2c8 100644
  
    G_OBJECT_CLASS (phosh_swipe_away_bin_parent_class)->finalize (object);
  }
-@@ -408,6 +487,23 @@ phosh_swipe_away_bin_class_init (PhoshSwipeAwayBinClass *klass)
+@@ -399,6 +478,23 @@ phosh_swipe_away_bin_class_init (PhoshSwipeAwayBinClass *klass)
                    NULL,
                    G_TYPE_NONE,
                    0);
@@ -921,7 +919,7 @@ index 2ccf0927..a86bd2c8 100644
  }
  
  
-@@ -535,6 +631,8 @@ phosh_swipe_away_bin_set_enabled (PhoshSwipeAwayBin *self,
+@@ -526,6 +622,8 @@ phosh_swipe_away_bin_set_enabled (PhoshSwipeAwayBin *self,
    self->enabled = enabled;
    /* Plinius: not only ignore a swipe, a disabled bin must not be in the way of its content */
    hdy_swipe_tracker_set_enabled (self->tracker, enabled);
@@ -930,9 +928,9 @@ index 2ccf0927..a86bd2c8 100644
    g_object_notify_by_pspec (G_OBJECT (self), props[PROP_ENABLED]);
  }
  
-@@ -662,3 +760,22 @@ phosh_swipe_away_bin_set_downwards (PhoshSwipeAwayBin *self,
-   self->downwards = downwards;
-   update_orientation (self);
+@@ -630,3 +728,22 @@ phosh_swipe_away_bin_undo (PhoshSwipeAwayBin *self)
+ 
+   animate (self, 600, 0, PHOSH_ANIMATION_TYPE_EASE_OUT_BOUNCE);
  }
 +
 +
@@ -954,13 +952,13 @@ index 2ccf0927..a86bd2c8 100644
 +    reset_hold (self);
 +}
 diff --git a/src/swipe-away-bin.h b/src/swipe-away-bin.h
-index 581b4927..6dab3fe4 100644
+index 39217d8a..a33641b6 100644
 --- a/src/swipe-away-bin.h
 +++ b/src/swipe-away-bin.h
-@@ -29,3 +29,4 @@ void phosh_swipe_away_bin_reveal (PhoshSwipeAwayBin *self);
+@@ -28,3 +28,4 @@ void phosh_swipe_away_bin_hide   (PhoshSwipeAwayBin *self);
+ void phosh_swipe_away_bin_reveal (PhoshSwipeAwayBin *self);
  void phosh_swipe_away_bin_remove (PhoshSwipeAwayBin *self);
  void phosh_swipe_away_bin_undo   (PhoshSwipeAwayBin *self);
- void phosh_swipe_away_bin_set_downwards (PhoshSwipeAwayBin *self, gboolean downwards);
 +void phosh_swipe_away_bin_set_hold_to_ask (PhoshSwipeAwayBin *self, gboolean hold_to_ask);
 -- 
 2.56.1

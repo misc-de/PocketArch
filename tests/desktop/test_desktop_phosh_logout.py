@@ -69,8 +69,8 @@ def test_no_later_patch_uses_what_0155_removes():
         assert "set_show_logout" not in text, patch.name
 
 
-def test_the_pkgbuild_applies_it_last_with_its_checksum():
+def test_the_pkgbuild_applies_it_after_the_camera_light_with_its_checksum():
     pkgbuild = (PHOSH / "PKGBUILD").read_text()
     applied = re.findall(r'patch -d phosh -Np1 -i "\$srcdir/(\d{4})-', pkgbuild)
-    assert applied[-1] == "0155"
+    assert applied[applied.index("0154") + 1] == "0155"
     assert f"\t{PATCH.name}\n" in pkgbuild

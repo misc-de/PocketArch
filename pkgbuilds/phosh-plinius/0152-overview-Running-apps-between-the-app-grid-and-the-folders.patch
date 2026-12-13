@@ -21,7 +21,7 @@ has the dock, so it shows over the cards on its way to a folder; only
 the places of the icon and the lit target are drawn anew, not the
 cards.
 ---
- src/app-grid.c            | 181 +++++++++++++++++++++++++++++++++++---
+ src/app-grid.c            | 181 +++++++++++++++++++++++++++++++++++++++++++---
  src/app-grid.h            |   2 +
  src/overview.c            |  16 +++-
  src/stylesheet/common.css |  10 ++-
@@ -322,10 +322,10 @@ index 857a0047..7b0355ea 100644
  
  G_END_DECLS
 diff --git a/src/overview.c b/src/overview.c
-index 006abbe5..be888f04 100644
+index ada8aae5..068edc45 100644
 --- a/src/overview.c
 +++ b/src/overview.c
-@@ -1527,7 +1527,7 @@ plinius_lay_out_bottom (PhoshOverview *self, const GtkAllocation *alloc, int ban
+@@ -1525,7 +1525,7 @@ plinius_lay_out_bottom (PhoshOverview *self, const GtkAllocation *alloc, int ban
  {
    PhoshOverviewPrivate *priv = phosh_overview_get_instance_private (self);
    GtkWidget *carousel = GTK_WIDGET (priv->carousel_running_activities);
@@ -334,7 +334,7 @@ index 006abbe5..be888f04 100644
  
    if (!priv->plinius_bottom || !gtk_widget_get_visible (carousel))
      return;
-@@ -1537,6 +1537,15 @@ plinius_lay_out_bottom (PhoshOverview *self, const GtkAllocation *alloc, int ban
+@@ -1535,6 +1535,15 @@ plinius_lay_out_bottom (PhoshOverview *self, const GtkAllocation *alloc, int ban
    below = MAX (PLINIUS_CARD_GAP_MIN, top_bar);
    /* What the carousel gets above the grid, less the app grid's band (see plinius_fade_band ()) */
    card_height = MAX (0, (alloc->height - PLINIUS_CARD_GRID_MARGIN) / 2 - band);
@@ -350,7 +350,7 @@ index 006abbe5..be888f04 100644
    /* A very low overview (landscape): less room below rather than smaller cards */
    below = MIN (below, MAX (0, alloc->height - PLINIUS_CARD_GRID_MARGIN - card_height));
  
-@@ -1742,6 +1751,11 @@ on_running_apps_position_changed (PhoshOverview *self)
+@@ -1738,6 +1747,11 @@ on_running_apps_position_changed (PhoshOverview *self)
    /* Below the grid the carousel keeps the height it has above it, the grid takes the rest */
    gtk_widget_set_vexpand (carousel, !bottom);
  
@@ -359,9 +359,9 @@ index 006abbe5..be888f04 100644
 +  phosh_app_grid_set_plinius_dock_box (PHOSH_APP_GRID (priv->app_grid),
 +                                       bottom ? GTK_BOX (self) : NULL);
 +
-   /* Cards at the bottom go down when swiped away, at the top up */
-   children = gtk_container_get_children (GTK_CONTAINER (carousel));
-   for (GList *l = children; l; l = l->next)
+   gtk_widget_queue_resize (GTK_WIDGET (self));
+ }
+ 
 diff --git a/src/stylesheet/common.css b/src/stylesheet/common.css
 index b4d7e271..ab65f105 100644
 --- a/src/stylesheet/common.css
