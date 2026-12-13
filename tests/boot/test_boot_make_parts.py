@@ -183,3 +183,13 @@ def test_missing_program_or_library_stops_it(sysroot, tmp_path, fake_bin):
     r = make_parts(broken, tmp_path / "out2", fake_bin)
     assert r.returncode != 0 and "usr/bin/unl0kr is not in the system root" in r.stderr
     assert not (tmp_path / "out2/programs.zst").exists()
+
+
+def test_the_build_chroot_gets_what_make_parts_imports():
+    # make-parts draws the boot logo with Pillow and stops without it; the package's build runs
+    # in a fresh chroot that holds only the makedepends
+    assert "from PIL import Image" in MAKE_PARTS.read_text()
+    r = subprocess.run(["bash", "-c", 'source "$1" && printf "%s\\n" "${makedepends[@]}"', "_",
+                        str(MAKE_PARTS.with_name("PKGBUILD"))], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert "python-pillow" in r.stdout.split(), r.stdout

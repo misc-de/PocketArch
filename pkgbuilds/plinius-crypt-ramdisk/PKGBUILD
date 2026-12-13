@@ -20,7 +20,7 @@ makedepends=("buffybox>=3.6.0-20" "plinius-progress>=0.1-19" plinius-security
 	cryptsetup e2fsprogs util-linux glibc libgcc openssl device-mapper json-c popt zlib brotli zstd
 	libinih libinput systemd-libs libxkbcommon libdrm libevdev mtdev libcap xz lz4 libgudev glib2
 	pcre2 libffi libwacom lua54 xkeyboard-config
-	binutils cpio zstd)
+	binutils cpio zstd python-pillow)
 # The PNGs phoc shows at its start (links into device-volla-ansuz) and the scripts of plinius-crypt
 # that run in the ramdisk or make its background small (links into plinius-crypt); tools/build.sh
 # copies what they point to
