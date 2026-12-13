@@ -254,9 +254,9 @@ Yes. Waydroid runs Android 16 on the phone in a container of its own, and throug
 Android apps. Each app opens in a window of its own next to the Linux apps and uses the phone's
 graphics chip, sensors, GPS, NFC and sound.
 
-The limits lie with apps that insist on a locked bootloader, such as some banking and payment
-apps: Arch Linux needs the bootloader unlocked, so such apps refuse to run or hold back some of
-their functions. Apart from that, Android apps should work as usual.
+The limits lie with banking and payment: almost all banking apps and payment functions are not
+supported. They insist on a locked bootloader, and Arch Linux needs it unlocked. Apart from that,
+Android apps should work as usual.
 
 </details>
 
