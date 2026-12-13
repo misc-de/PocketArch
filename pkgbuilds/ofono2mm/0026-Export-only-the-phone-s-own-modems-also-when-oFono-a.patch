@@ -1,0 +1,55 @@
+From 727dfc680fec0c0b0b9904412a4a53e1c6730e62 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 07:53:27 +0100
+Subject: [PATCH] Export only the phone's own modems, also when oFono adds them
+ later
+
+oFono adds a modem for every paired phone that offers hands-free
+(/hfp/org/bluez/hci0/dev_...). GetModems already left those out, but
+ModemAdded exported them: Settings showed each paired phone as another
+SIM card, and clients saw it as a line to call from. ModemAdded now
+takes the same test as GetModems.
+---
+ main.py | 12 +++++++++++-
+ 1 file changed, 11 insertions(+), 1 deletion(-)
+
+diff --git a/main.py b/main.py
+index 08c4d6d..ca64966 100755
+--- a/main.py
++++ b/main.py
+@@ -17,6 +17,14 @@ from ofono2mm.utils import async_locked
+ 
+ has_bus = False
+ 
++
++def is_phone_modem(path):
++    # The phone's own modems (oFono's /ril_<slot>, or phonesim for tests). oFono also adds a modem
++    # for each paired phone that offers hands-free (/hfp/org/bluez/...): exported, it showed as
++    # another SIM in Settings and as a line to call from. Those arrive with ModemAdded, after
++    # GetModems, so both take the same test.
++    return path.startswith("/ril_") or path.startswith("/phonesim")
++
+ class _SendWaitsForSocket:
+     # dbus-next writes to a non-blocking socket, but takes EAGAIN from send() for a broken
+     # connection: it disconnects, and ofono2mm ended with "BlockingIOError: Resource temporarily
+@@ -436,7 +444,7 @@ class MMInterface(ServiceInterface):
+                 self.ofono_modem_list = [
+                     x
+                     for x in await self.ofono_manager_interface.call_get_modems()
+-                    if x[0].startswith("/ril_") or x[0].startswith("/phonesim") # FIXME
++                    if is_phone_modem(x[0])
+                 ]
+             except DBusError:
+                 pass
+@@ -470,6 +478,8 @@ class MMInterface(ServiceInterface):
+                 self.ofono_added()
+ 
+     def ofono_modem_added(self, path, mprops):
++        if not is_phone_modem(path):
++            return
+         try:
+             self.loop.create_task(self.export_new_modem(path, mprops))
+         except Exception as e:
+-- 
+2.56.1
+
