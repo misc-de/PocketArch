@@ -119,7 +119,7 @@ def built(tmp_path_factory):
         ("/var/lib/plinius-wake/settings", d / "settings"),
         ("/sys/bus/spi/devices", d / "spi"),
         ("/sys/class/drm", d / "drm"),
-        ("/run/user/*/plinius-aod", f"{d}/run-user/*/plinius-aod"),
+        ("/run/user/*", f"{d}/run-user/*"),
         ("/dev/uinput", d / "uinput"),
     ])
     exe = build_harness(d, "wake", HARNESS, pkgs=("gio-unix-2.0",))
@@ -168,12 +168,15 @@ def test_pick_up(wake, state, tilt, brighten, woken):
     assert wake_keys(binary(f"tilt-setting:{tilt}", f"brighten:{brighten}", "picked-up").stdout) == [woken]
 
 
-def test_pick_up_during_always_on_display_needs_tilt(wake):
+@pytest.mark.parametrize("state", ["On", "Off"])
+def test_pick_up_ends_the_always_on_display(wake, state):
     d, binary = wake
-    screen(d, "On")
+    # dpms goes Off and On with each new picture of the always-on display: either way it ends
+    screen(d, state)
     (d / "run-user/1000/plinius-aod").write_text("")
-    assert wake_keys(binary("tilt-setting:0", "brighten:1", "picked-up").stdout) == [0]
+    assert wake_keys(binary("tilt-setting:0", "brighten:1", "picked-up").stdout) == [1]
     assert wake_keys(binary("tilt-setting:1", "brighten:0", "picked-up").stdout) == [1]
+    assert wake_keys(binary("tilt-setting:0", "brighten:0", "picked-up").stdout) == [0]
 
 
 def test_tilt_fallback_hold_time(wake):
@@ -289,11 +292,25 @@ static int fake_ioctl(int fd, unsigned long request, ...)
 }
 #define ioctl fake_ioctl
 
+/* The always-on display's flag: a monitor that cannot be had */
+static gboolean monitor_fails;
+static GFileMonitor *fake_file_monitor(GFile *file, GFileMonitorFlags flags, GCancellable *cancellable,
+				       GError **error)
+{
+	if (monitor_fails) {
+		g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED, "not supported");
+		return NULL;
+	}
+	return g_file_monitor_file(file, flags, cancellable, error);
+}
+#define g_file_monitor_file fake_file_monitor
+
 #define main real_main
 #include "plinius-wake.c"
 #undef main
 #undef g_main_loop_run
 #undef ioctl
+#undef g_file_monitor_file
 
 static char **script;
 static const char *uinput_path;
@@ -425,6 +442,14 @@ static void command(const char *a)
 		on_double_tap(self.tap_fd, G_IO_PRI, NULL);
 	} else if (!strcmp(w[0], "uinput-bad")) {
 		close(self.uinput_fd);
+	} else if (!strcmp(w[0], "monitor-fails")) {
+		monitor_fails = TRUE;
+	} else if (!strcmp(w[0], "mkdir")) {
+		g_mkdir_with_parents(w[1], 0700);
+	} else if (!strcmp(w[0], "file")) {
+		g_file_set_contents(w[1], "", 0, NULL);
+	} else if (!strcmp(w[0], "rm")) {
+		g_unlink(w[1]);
 	} else {
 		g_error("unknown command %s", a);
 	}
@@ -469,7 +494,7 @@ def service_built(tmp_path_factory):
         ("/var/lib/plinius-wake/settings", d / "settings"),
         ("/sys/bus/spi/devices", d / "spi"),
         ("/sys/class/drm", d / "drm"),
-        ("/run/user/*/plinius-aod", f"{d}/run-user/*/plinius-aod"),
+        ("/run/user/*", f"{d}/run-user/*"),
         ("/dev/uinput", d / "uinput"),
     ])
     exe = build_harness(d, "wake_service", SERVICE, pkgs=("gio-unix-2.0",))
@@ -599,6 +624,55 @@ def test_display_hook_claims_for_brighten(service):
     assert off["pickup"] == "0" and off["display"] == "0"
     assert out.count("reply SetDisplay ok ()") == 3
     assert out.count("ClaimPickUp") == 1 and out.count("ReleasePickUp") == 1
+
+
+def test_always_on_display_claims_for_brighten(service):
+    d, binary = service
+    flag = d / "run-user/1000/plinius-aod"
+    r = binary(*PICKUP, *CLAIMS_OK, "start", "set:PickUpBrighten=true", "display:true",
+               f"file:{flag}", "display:false", "picked-up", "keys",
+               f"rm:{flag}", "run:300", "state", f"file:{flag}", "run:300", "state")
+    out = r.stdout
+    s = state_lines(out)
+    on, aod, gone, again = s[-4:]
+    # The hook reports the always-on display as off; PickUpBrighten keeps the sensor and ends it
+    assert on["pickup"] == "1"
+    assert aod["pickup"] == "1" and aod["display"] == "0"
+    assert "wake-keys=1" in out
+    assert "Waking the screen (pick-up)" in r.stderr
+    # Over without the screen coming on (a call): released; shown again: claimed again
+    assert gone["pickup"] == "0" and again["pickup"] == "1"
+    running = out[:out.rindex("\nstate ")]  # without the release at the end
+    assert running.count("ClaimPickUp") == 2 and running.count("ReleasePickUp") == 1
+
+
+def test_always_on_display_after_the_hook(service):
+    d, binary = service
+    flag = d / "run-user/1000/plinius-aod"
+    # The flag comes after the hook's "off": its creation claims the sensor
+    r = binary(*PICKUP, *CLAIMS_OK, "start", "set:PickUpBrighten=true", "display:true", "display:false",
+               f"file:{flag}", "run:300", "state")
+    s = state_lines(r.stdout)
+    assert s[-2]["pickup"] == "0" and s[-1]["pickup"] == "1"
+
+
+def test_always_on_display_of_a_later_session(service):
+    d, binary = service
+    shutil.rmtree(d / "run-user/1000")
+    user = d / "run-user/1000"
+    # No session at the start; its directory is watched from the next report of the hook on
+    r = binary(*PICKUP, *CLAIMS_OK, "start", "set:PickUpBrighten=true", f"mkdir:{user}",
+               "display:false", f"file:{user}/plinius-aod", "run:300", "state")
+    assert state_lines(r.stdout)[-1]["pickup"] == "1"
+
+
+def test_always_on_display_unwatched(service):
+    d, binary = service
+    r = binary(*PICKUP, *CLAIMS_OK, "monitor-fails", "start", "set:PickUpBrighten=true", "display:false",
+               f"file:{d}/run-user/1000/plinius-aod", "run:300", "state")
+    assert f"Cannot watch {d}/run-user/1000/plinius-aod: not supported" in r.stderr
+    # Without the monitor only the next report of the hook sees it
+    assert state_lines(r.stdout)[-1]["pickup"] == "0"
 
 
 def test_accelerometer_fallback_and_tilt_signal(service):

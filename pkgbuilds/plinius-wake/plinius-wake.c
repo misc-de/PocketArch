@@ -11,11 +11,14 @@
 // iio-sensor-proxy's AccelerometerTilt: lying face up for a while and then tilted counts.
 // The gesture fires whether the screen is on, dimmed or off (measured 2026-10-31); the DRM
 // connector's dpms tells which: with the screen off only Tilt wakes it, with the screen on
-// PickUpBrighten counts the pick-up as activity, which ends gsd-power's idle dimming.
+// PickUpBrighten counts the pick-up as activity, which ends gsd-power's idle dimming. The
+// always-on display ends with either of them.
 //
 // The pick-up sensor is a wakeup sensor: claimed, it can wake the phone from suspend. So it runs
-// with the screen off only when Tilt is on; PickUpBrighten needs it only while the screen is on.
-// The screen state comes from the hook of plinius-backlight-wake (SetDisplay, root only).
+// with the screen off only when Tilt is on; PickUpBrighten needs it only while the screen is on
+// or the always-on display is shown. The screen state comes from the hook of
+// plinius-backlight-wake (SetDisplay, root only), which counts the always-on display as off: its
+// flag is watched here.
 //
 // Glove mode: the same touch driver raises its sensitivity with fts_glove_mode = 1, for gloves and
 // thick screen protectors (what LineageOS' touch HAL switches as "high touch sensitivity"). It is
@@ -49,8 +52,10 @@
 
 /* "On" in a connector's dpms while the screen is on; follows Phosh's PowerSaveMode */
 #define DRM_CLASS "/sys/class/drm"
-/* Created by phosh-plinius while the always-on display is shown */
-#define AOD_FLAG "/run/user/*/plinius-aod"
+/* Created by phosh-plinius in the user's runtime directory while the always-on display is shown */
+#define USER_DIRS "/run/user/*"
+#define AOD_FLAG_NAME "plinius-aod"
+#define AOD_FLAG USER_DIRS "/" AOD_FLAG_NAME
 
 #define SENSORS_NAME "net.hadess.SensorProxy"
 #define SENSORS_PATH "/net/hadess/SensorProxy"
@@ -92,8 +97,10 @@ static struct {
 	GDBusProxy *bridge;
 	gboolean accelerometer_claimed;
 	gboolean pick_up_claimed;
-	/* Screen on, from the display hook; PickUpBrighten needs the sensor only then */
+	/* Screen on, from the display hook; PickUpBrighten needs the sensor only then or with the
+	 * always-on display, whose flag each user's monitor here reports (path -> GFileMonitor) */
 	gboolean display_on;
+	GHashTable *aod_monitors;
 	gboolean flat;
 	gint64 flat_since;
 	guint proximity_source;
@@ -166,19 +173,24 @@ static void request_wake(const char *reason)
 
 /* ---- Screen state ---- */
 
+static gboolean aod_shown(void)
+{
+	glob_t aod;
+	gboolean shown = glob(AOD_FLAG, GLOB_NOSORT, NULL, &aod) == 0 && aod.gl_pathc > 0;
+
+	globfree(&aod);
+	return shown;
+}
+
 /* Whether any connector is on; unknown counts as off, so that only Tilt can wake */
 static gboolean screen_on(void)
 {
 	g_autoptr(GDir) dir = NULL;
 	const char *name;
-	glob_t aod;
-	gboolean dozing;
 
-	/* The always-on display counts as off: only Tilt wakes it, and dpms goes Off and On with the
-	 * CRTC for each new picture */
-	dozing = glob(AOD_FLAG, GLOB_NOSORT, NULL, &aod) == 0 && aod.gl_pathc > 0;
-	globfree(&aod);
-	if (dozing)
+	/* The always-on display counts as off: dpms goes Off and On with the CRTC for each new
+	 * picture */
+	if (aod_shown())
 		return FALSE;
 
 	dir = g_dir_open(DRM_CLASS, 0, NULL);
@@ -340,7 +352,13 @@ static void apply_glove_mode(gboolean switched)
 /* The phone was picked up (or tilted out of lying flat) */
 static void on_picked_up(const char *reason)
 {
-	if (screen_on() ? self.brighten : self.tilt)
+	gboolean wake;
+
+	if (aod_shown())
+		wake = self.tilt || self.brighten;
+	else
+		wake = screen_on() ? self.brighten : self.tilt;
+	if (wake)
 		request_wake(reason);
 }
 
@@ -413,12 +431,47 @@ static void claim_sensor(GDBusProxy *proxy, const char *name, gboolean want, gbo
 static void apply_tilt(void)
 {
 	gboolean pick_up = proxy_has(self.bridge, "HasPickUp");
-	gboolean want = self.tilt || (self.brighten && self.display_on);
+	gboolean want = self.tilt || (self.brighten && (self.display_on || aod_shown()));
 
 	claim_sensor(self.bridge, "PickUp", want && pick_up, &self.pick_up_claimed);
 	claim_sensor(self.sensors, "Accelerometer", want && !pick_up && proxy_has(self.sensors, "HasAccelerometer"),
 		     &self.accelerometer_claimed);
 	self.flat = FALSE;
+}
+
+static void on_aod_flag_changed(GFileMonitor *monitor, GFile *file, GFile *other, GFileMonitorEvent event,
+				gpointer user_data)
+{
+	if (event == G_FILE_MONITOR_EVENT_CREATED || event == G_FILE_MONITOR_EVENT_DELETED)
+		apply_tilt();
+}
+
+/* Watches the always-on display's flag in each user's runtime directory. The directories come
+ * with the sessions, so this looks again with each report of the display hook. */
+static void watch_aod_flags(void)
+{
+	glob_t dirs;
+
+	if (glob(USER_DIRS, GLOB_NOSORT, NULL, &dirs) != 0)
+		return;
+	for (size_t i = 0; i < dirs.gl_pathc; i++) {
+		g_autofree char *path = g_build_filename(dirs.gl_pathv[i], AOD_FLAG_NAME, NULL);
+		g_autoptr(GFile) file = NULL;
+		g_autoptr(GError) error = NULL;
+		GFileMonitor *monitor;
+
+		if (g_hash_table_contains(self.aod_monitors, path))
+			continue;
+		file = g_file_new_for_path(path);
+		monitor = g_file_monitor_file(file, G_FILE_MONITOR_NONE, NULL, &error);
+		if (!monitor) {
+			g_warning("Cannot watch %s: %s", path, error->message);
+			continue;
+		}
+		g_signal_connect(monitor, "changed", G_CALLBACK(on_aod_flag_changed), NULL);
+		g_hash_table_insert(self.aod_monitors, g_steal_pointer(&path), monitor);
+	}
+	globfree(&dirs);
 }
 
 /* sensor-proxy-bridge (re)started or went away: its claims are gone */
@@ -539,6 +592,7 @@ static void on_method_call(GDBusConnection *bus, const char *sender, const char 
 	gboolean on;
 
 	g_variant_get(params, "(b)", &on);
+	watch_aod_flags();
 	if (on != self.display_on) {
 		self.display_on = on;
 		apply_tilt();
@@ -580,6 +634,7 @@ static void on_bus_acquired(GDBusConnection *bus, const char *name, gpointer use
 	}
 
 	apply_double_tap();
+	watch_aod_flags();
 	self.display_on = screen_on();
 	apply_tilt();
 }
@@ -624,6 +679,7 @@ int main(void)
 		return 1;
 	}
 	load_settings();
+	self.aod_monitors = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_object_unref);
 
 	self.loop = g_main_loop_new(NULL, FALSE);
 	owner = g_bus_own_name(G_BUS_TYPE_SYSTEM, BUS_NAME, G_BUS_NAME_OWNER_FLAGS_NONE, on_bus_acquired, NULL,
@@ -642,6 +698,7 @@ int main(void)
 	self.tilt = FALSE;
 	self.brighten = FALSE;
 	apply_tilt();
+	g_clear_pointer(&self.aod_monitors, g_hash_table_unref);
 	g_bus_unown_name(owner);
 	ioctl(self.uinput_fd, UI_DEV_DESTROY);
 	close(self.uinput_fd);

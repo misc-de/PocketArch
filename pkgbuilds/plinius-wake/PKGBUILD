@@ -2,8 +2,8 @@
 
 pkgname=plinius-wake
 pkgver=0.6
-pkgrel=1
-pkgdesc="Wake the screen by a double tap on it or by picking the phone up, brighten it when picked up while dimmed, glove mode of the touch screen (Volla Phone Plinius)"
+pkgrel=2
+pkgdesc="Wake the screen by a double tap on it or by picking the phone up, brighten it or end the always-on display when picked up, glove mode of the touch screen (Volla Phone Plinius)"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 license=(MIT)
 # sensor-proxy-bridge: pick-up, tilt and proximity (no waking in a pocket)
@@ -15,8 +15,8 @@ source=(plinius-wake.c
 	org.plinius.Wake.conf
 	70-plinius-wake
 	LICENSE)
-sha256sums=('28017551ad1d05242bcc4eca25774b72d14d16b3cc0ece9639efd32eaeb64e2e'
-	'56cf8dbb044fc00cde72a2af691a586e43ca64bc3e8066a2d51f6c478d522a19'
+sha256sums=('1fd721ac6d3617e587bf5dcf34db20fbf9f7016acb3799ca3306fed4fecf071e'
+	'a3243007d6b852de1b9bafc2894c1dfa5cf33b52f164fd81b56125bd6949a9aa'
 	'456706b76a44c65c2dab614c2ce940e95593990f15497041f766136bd2aa0cc1'
 	'64c26b07be8b36243ea0463fc94cb499a3482f237a262e4d192a8dcda729c558'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')

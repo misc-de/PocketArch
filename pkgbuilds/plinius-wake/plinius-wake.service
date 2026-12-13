@@ -12,8 +12,9 @@ RestartSec=3
 # Settings from GNOME Settings > Display
 StateDirectory=plinius-wake
 
-# Sandbox (docs/DIENSTE-HAERTEN.md). CAP_DAC_READ_SEARCH only to look for the always-on
-# display's flag in /run/user/<uid> (0700), so the user's directories stay visible read-only.
+# Sandbox (docs/DIENSTE-HAERTEN.md). CAP_DAC_READ_SEARCH only to look for and watch the
+# always-on display's flag in /run/user/<uid> (0700), so the user's directories stay visible
+# read-only.
 # /sys stays writable for the touch driver's gesture mode, which it finds by scanning.
 CapabilityBoundingSet=CAP_DAC_READ_SEARCH
 NoNewPrivileges=yes
