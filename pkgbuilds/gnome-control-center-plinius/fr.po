@@ -269,8 +269,8 @@ msgstr "Prenez le téléphone posé à plat"
 msgid "Brighten When Picked Up"
 msgstr "Éclaircir en le prenant"
 
-msgid "A dimmed screen gets bright again, a dark one stays off"
-msgstr "Un écran assombri redevient lumineux, un écran éteint reste éteint"
+msgid "A dimmed screen gets bright again, the always-on display ends, a dark one stays off"
+msgstr "Un écran assombri redevient lumineux, l’affichage permanent prend fin, un écran éteint reste éteint"
 
 msgid "Touch Screen"
 msgstr "Écran tactile"

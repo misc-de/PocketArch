@@ -269,8 +269,8 @@ msgstr "Das flach liegende Telefon aufnehmen oder kippen"
 msgid "Brighten When Picked Up"
 msgstr "Beim Aufnehmen aufhellen"
 
-msgid "A dimmed screen gets bright again, a dark one stays off"
-msgstr "Ein gedimmter Bildschirm wird wieder hell, ein dunkler bleibt aus"
+msgid "A dimmed screen gets bright again, the always-on display ends, a dark one stays off"
+msgstr "Ein gedimmter Bildschirm wird wieder hell, das Always-On-Display endet, ein dunkler bleibt aus"
 
 msgid "Touch Screen"
 msgstr "Touchscreen"

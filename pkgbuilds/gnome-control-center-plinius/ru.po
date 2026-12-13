@@ -269,8 +269,8 @@ msgstr "Поднимите лежащий телефон"
 msgid "Brighten When Picked Up"
 msgstr "Ярче при поднятии"
 
-msgid "A dimmed screen gets bright again, a dark one stays off"
-msgstr "Затемнённый экран снова становится ярким, выключенный остаётся выключенным"
+msgid "A dimmed screen gets bright again, the always-on display ends, a dark one stays off"
+msgstr "Затемнённый экран снова становится ярким, режим постоянно включённого экрана завершается, выключенный остаётся выключенным"
 
 msgid "Touch Screen"
 msgstr "Сенсорный экран"

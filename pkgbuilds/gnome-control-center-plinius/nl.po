@@ -269,8 +269,8 @@ msgstr "Pak de plat liggende telefoon op"
 msgid "Brighten When Picked Up"
 msgstr "Oplichten bij oppakken"
 
-msgid "A dimmed screen gets bright again, a dark one stays off"
-msgstr "Een gedimd scherm wordt weer helder, een donker scherm blijft uit"
+msgid "A dimmed screen gets bright again, the always-on display ends, a dark one stays off"
+msgstr "Een gedimd scherm wordt weer helder, het altijd-aan-scherm stopt, een donker scherm blijft uit"
 
 msgid "Touch Screen"
 msgstr "Aanraakscherm"

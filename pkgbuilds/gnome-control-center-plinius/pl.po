@@ -269,8 +269,8 @@ msgstr "Podnieś leżący płasko telefon"
 msgid "Brighten When Picked Up"
 msgstr "Rozjaśnij po podniesieniu"
 
-msgid "A dimmed screen gets bright again, a dark one stays off"
-msgstr "Przyciemniony ekran znów się rozjaśnia, wygaszony pozostaje wyłączony"
+msgid "A dimmed screen gets bright again, the always-on display ends, a dark one stays off"
+msgstr "Przyciemniony ekran znów się rozjaśnia, tryb ekranu zawsze włączonego się kończy, wygaszony pozostaje wyłączony"
 
 msgid "Touch Screen"
 msgstr "Ekran dotykowy"

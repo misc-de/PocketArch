@@ -250,7 +250,7 @@ setup_wake (GtkBox *box)
     rows->double_tap_row = new_switch_row (group, P_("Double Tap"), P_("Tap the dark screen twice"));
     rows->tilt_row = new_switch_row (group, P_("Tilt"), P_("Pick the phone up from lying flat"));
     rows->brighten_row = new_switch_row (group, P_("Brighten When Picked Up"),
-                                         P_("A dimmed screen gets bright again, a dark one stays off"));
+                                         P_("A dimmed screen gets bright again, the always-on display ends, a dark one stays off"));
     /* plinius-wake before 0.3 has no PickUpBrighten */
     brighten = g_dbus_proxy_get_cached_property (rows->proxy, "PickUpBrighten");
     gtk_widget_set_visible (GTK_WIDGET (rows->double_tap_row), wake_get (rows, "HasDoubleTap"));

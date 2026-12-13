@@ -269,8 +269,8 @@ msgstr "Levante el teléfono cuando está tumbado"
 msgid "Brighten When Picked Up"
 msgstr "Iluminar al levantarlo"
 
-msgid "A dimmed screen gets bright again, a dark one stays off"
-msgstr "Una pantalla atenuada vuelve a iluminarse, una apagada sigue apagada"
+msgid "A dimmed screen gets bright again, the always-on display ends, a dark one stays off"
+msgstr "Una pantalla atenuada vuelve a iluminarse, la pantalla siempre activa termina, una apagada sigue apagada"
 
 msgid "Touch Screen"
 msgstr "Pantalla táctil"
