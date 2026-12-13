@@ -1,0 +1,11 @@
+# Volla publishes a few builds a month; twice a day is soon enough
+[Unit]
+Description=List the phone's firmware builds on Volla's servers twice a day
+
+[Timer]
+OnCalendar=*-*-* 06,18:00 UTC
+RandomizedDelaySec=30min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

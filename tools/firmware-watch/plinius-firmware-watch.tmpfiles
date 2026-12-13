@@ -1,0 +1,2 @@
+# The list tools/firmware-check.py fetches, written by the service user
+d /var/www/plinius/security/firmware 0755 plinius-fww plinius-fww -

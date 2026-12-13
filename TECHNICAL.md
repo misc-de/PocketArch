@@ -25,7 +25,9 @@ Goal: run a native **Arch Linux ARM** with **Phosh** as the user interface on th
    GNOME Settings, Snapshot, Stevia). Those follow the version in ALARM and rebase on each new
    upstream release.
 2. **Own rootfs and own kernel.** Firmware and the vendor modules come unchanged from the
-   Ubuntu Touch port; `vendor_boot` loses `systempart=` from its command line. The Halium ramdisk is
+   Ubuntu Touch port, so fixes of the manufacturer's drivers (GPU, modem) arrive only with a newer
+   build from Volla: the project server watches Volla's servers for them twice a day
+   (`tools/firmware-watch`); `vendor_boot` loses `systempart=` from its command line. The Halium ramdisk is
    UT's with our LUKS step added (`plinius-crypt`). The kernel is our own (`plinius-kernel`): UT's
    Halium kernel on the current 6.1 stable release, delivered as a normal package update that
    becomes the default at once and keeps the previous kernel as a fallback in the boot menu. What

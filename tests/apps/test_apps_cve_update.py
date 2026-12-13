@@ -535,7 +535,9 @@ def test_main_full_run(mod, env, signed, run):
             {"cve": "CVE-K5", "package": "kernel", "status": "affected",
              "fixed_release": "6.1.192-plinius4"},
             {"cve": "CVE-K6", "package": "kernel", "status": "affected",
-             "fixed_release": "6.1.192-plinius5"}]}).encode())
+             "fixed_release": "6.1.192-plinius5"},
+            {"cve": "CVE-F1", "package": "Mali GPU driver", "installed": "r44p1",
+             "status": "affected", "fixed": "r56p1"}]}).encode())
     net.answers[kernel_url(RELEASE)] = json.dumps(kernel_list([
         {"cve": "CVE-K2", "score": 9.9}, {"cve": "CVE-K4", "score": 7.0},
         {"cve": "CVE-K7", "score": 8.0}, {"cve": "CVE-K8", "score": 8.0}])).encode()
@@ -547,7 +549,10 @@ def test_main_full_run(mod, env, signed, run):
     cves = {i["cve"] for i in result["issues"]}
     # CVE-K1 is fixed by the running version, CVE-K3 assessed fixed, CVE-K5 by the running
     # release of plinius-kernel, CVE-B by the newer central; CVE-K6 needs a later revision
-    assert cves == {"CVE-A", "CVE-G1", "CVE-G2", "CVE-K2", "CVE-K6"}
+    assert cves == {"CVE-A", "CVE-G1", "CVE-G2", "CVE-K2", "CVE-K6", "CVE-F1"}
+    # A part of the firmware, no pacman package: its version comes from the entry
+    f1 = next(i for i in result["issues"] if i["cve"] == "CVE-F1")
+    assert f1["package"] == "Mali GPU driver" and f1["installed"] == "r44p1"
     k2 = next(i for i in result["issues"] if i["cve"] == "CVE-K2")
     assert k2["installed"] == "6.1.192" and k2["assessment"]["status"] == "mitigated"
     # CVE-K2 is in "issues" through its extra entry, not twice; CVE-K7 is fixed in an earlier

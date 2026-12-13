@@ -1,0 +1,14 @@
+# Firmware builds examined for this project: tools/firmware-check.py reports every build on
+# Volla's servers that is not listed here. One "SOURCE ID" per line, as in the watcher's list.
+# volla-os: Volla OS for the phone's vendor partitions (the phone has this one)
+volla-os volla-16.0-20261014-stable
+# older than the phone's
+volla-os volla-16.0-20260512-beta
+volla-os volla-16.0-20260605-beta
+volla-os volla-16.0-20260618-beta
+volla-os volla-16.0-20260714-stable
+volla-os volla-16.0-20260828-stable
+volla-os volla-16.0-20260924-beta
+# ubports: the Ubuntu Touch build that the image takes its boot and Android images from
+# (tools/ut-build.sha256)
+ubports 04112026

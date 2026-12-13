@@ -1,0 +1,149 @@
+#!/usr/bin/python3 -I
+"""Watches Volla's servers for new builds of one phone's firmware and lists them in one file.
+
+The phone's vendor partitions (modem, GPU driver, the Android HALs) come from Volla OS, its boot
+images and Android image for Halium from Volla's Ubuntu Touch builds. Fixes of the manufacturer's
+drivers, such as the Mali GPU driver's, reach the phone only with a newer build of these. This
+script reads both directory listings and writes what it finds, so a new build shows without
+anyone looking by hand (tools/firmware-check.py compares the list with the builds examined).
+
+  volla-os  https://ota.volla.tech/: volla-<version>-<YYYYMMDD>-<channel>-<device>-signed.zip
+  ubports   https://abm.volla.tech/<device>/ubports/: one directory per build, <DDMMYYYY>/
+
+Result (OUTPUT, written atomically):
+  {"version": 1, "device": "ansuz", "checked": UNIX_TIME,
+   "sources": {"volla-os": {"url": ..., "error": TEXT or null,
+                            "builds": [{"id", "url", "published", "size", "first_seen",
+                                        "version", "date", "channel"}, ...]},
+               "ubports": {"url": ..., "error": ..., "builds": [{"id", "url", "published",
+                                                                 "size", "first_seen", "date"}]}}}
+"first_seen" is the time this script first listed the build (kept from the previous result). A
+source that cannot be read keeps its builds from the previous result and names the error.
+
+Usage: plinius-firmware-watch [--device ansuz] OUTPUT
+"""
+
+import argparse
+import json
+import os
+import re
+import sys
+import tempfile
+import time
+import urllib.request
+
+OTA_URL = "https://ota.volla.tech/"
+UT_URL = "https://abm.volla.tech/{device}/ubports/"
+TIMEOUT = 60
+# nginx's autoindex: <a href="NAME">SHOWN</a>   16-Oct-2026 08:07   2745127277 (or - for a folder)
+ENTRY = re.compile(r'<a href="([^"?/][^"]*)">[^<]*</a>\s+(\d{2}-[A-Za-z]{3}-\d{4} \d{2}:\d{2})\s+(\d+|-)')
+MONTHS = {m: i for i, m in enumerate(
+    ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"), 1)}
+
+
+def fetch(url):
+    request = urllib.request.Request(url, headers={"User-Agent": "plinius-firmware-watch"})
+    with urllib.request.urlopen(request, timeout=TIMEOUT) as answer:
+        return answer.read().decode("utf-8", "replace")
+
+
+def listing(html):
+    """(name, "YYYY-MM-DD HH:MM", size or None) of each entry of an nginx directory listing."""
+    entries = []
+    for name, stamp, size in ENTRY.findall(html):
+        day, month, rest = stamp.split("-", 2)
+        if month not in MONTHS:
+            continue
+        year, clock = rest.split(" ")
+        entries.append((name, f"{year}-{MONTHS[month]:02d}-{day} {clock}",
+                        None if size == "-" else int(size)))
+    return entries
+
+
+def volla_os_builds(html, device, base=OTA_URL):
+    pattern = re.compile(rf"volla-([0-9.]+)-(\d{{4}})(\d{{2}})(\d{{2}})-(\w+)-{re.escape(device)}-signed\.zip")
+    builds = []
+    for name, published, size in listing(html):
+        m = pattern.fullmatch(name)
+        if m:
+            version, year, month, day, channel = m.groups()
+            builds.append({"id": name[:-len(f"-{device}-signed.zip")], "url": base + name,
+                           "published": published, "size": size, "version": version,
+                           "date": f"{year}-{month}-{day}", "channel": channel})
+    return builds
+
+
+def ubports_builds(html, base):
+    builds = []
+    for name, published, _size in listing(html):
+        m = re.fullmatch(r"(\d{2})(\d{2})(\d{4})/", name)
+        if m:
+            day, month, year = m.groups()
+            builds.append({"id": name[:-1], "url": base + name, "published": published,
+                           "size": None, "date": f"{year}-{month}-{day}"})
+    return builds
+
+
+def watch(device, previous, now, fetcher=None):
+    """The new result from both listings and the previous result (a dict, maybe empty)."""
+    fetcher = fetcher or fetch
+    ut_url = UT_URL.format(device=device)
+    sources = {"volla-os": (OTA_URL, lambda html: volla_os_builds(html, device)),
+               "ubports": (ut_url, lambda html: ubports_builds(html, ut_url))}
+    old_sources = previous.get("sources") if isinstance(previous.get("sources"), dict) else {}
+    result = {"version": 1, "device": device, "checked": now, "sources": {}}
+    for key, (url, parse) in sources.items():
+        old = old_sources.get(key) if isinstance(old_sources.get(key), dict) else {}
+        old_builds = [b for b in old.get("builds") or [] if isinstance(b, dict) and "id" in b]
+        seen = {b["id"]: b.get("first_seen", now) for b in old_builds}
+        try:
+            builds = parse(fetcher(url))
+        except (OSError, ValueError) as e:
+            result["sources"][key] = {"url": url, "error": str(e) or type(e).__name__,
+                                      "builds": old_builds}
+            continue
+        for b in builds:
+            b["first_seen"] = seen.get(b["id"], now)
+        builds.sort(key=lambda b: (b["date"], b["id"]))
+        result["sources"][key] = {"url": url, "error": None, "builds": builds}
+    return result
+
+
+def read_previous(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def write_json(path, data):
+    directory = os.path.dirname(os.path.abspath(path))
+    fd, tmp = tempfile.mkstemp(dir=directory, prefix=".firmware-")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=1)
+            f.write("\n")
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+    except BaseException:
+        os.unlink(tmp)
+        raise
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="List the firmware builds on Volla's servers")
+    parser.add_argument("--device", default="ansuz")
+    parser.add_argument("output")
+    args = parser.parse_args(argv)
+    result = watch(args.device, read_previous(args.output), int(time.time()))
+    write_json(args.output, result)
+    counts = ", ".join(f"{k} {len(v['builds'])}" + (f" (error: {v['error']})" if v["error"] else "")
+                       for k, v in result["sources"].items())
+    print(f"plinius-firmware-watch: {args.device}: {counts}")
+    return 1 if any(v["error"] for v in result["sources"].values()) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
