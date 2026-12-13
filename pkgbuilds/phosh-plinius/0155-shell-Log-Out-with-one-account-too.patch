@@ -1,0 +1,225 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 12:00:00 +0100
+Subject: [PATCH] shell: Log Out with one account too
+
+Plinius: the power menu and the system menu of the quick settings offer
+Log Out also when the phone has a single account. Logging out ends the
+session and brings up plinius-greeter, from which the same account logs
+in again, so it no longer waits for a second account. The account count
+of 0088 goes away. On the lock screen Log Out stays off, like Power Off
+and Restart, and gnome-session's end session dialog still asks first.
+---
+ src/power-menu-manager.c |  2 --
+ src/power-menu.c         | 15 -----------
+ src/power-menu.h         |  1 -
+ src/top-panel.c          | 20 ++------------
+ src/ui/power-menu.ui     |  2 +-
+ src/ui/top-panel.ui      |  2 +-
+ src/util.c               | 58 ----------------------------------------
+ src/util.h               |  1 -
+ 8 files changed, 4 insertions(+), 97 deletions(-)
+
+diff --git a/src/power-menu-manager.c b/src/power-menu-manager.c
+index 65543723..ebbc8f63 100644
+--- a/src/power-menu-manager.c
++++ b/src/power-menu-manager.c
+@@ -180,8 +180,6 @@ on_power_menu_activated (GSimpleAction *action, GVariant *param, gpointer data)
+   suspend_action = g_action_map_lookup_action (G_ACTION_MAP (self->menu_actions), "suspend");
+   show_suspend = locked && g_action_get_enabled (suspend_action);
+   phosh_power_menu_set_show_suspend (self->dialog, show_suspend);
+-  /* Plinius: Log Out only with another account to switch to */
+-  phosh_power_menu_set_show_logout (self->dialog, phosh_util_plinius_has_other_accounts ());
+ 
+   gtk_widget_set_visible (GTK_WIDGET (self->dialog), TRUE);
+ }
+diff --git a/src/power-menu.c b/src/power-menu.c
+index 1eb4beee..315a211c 100644
+--- a/src/power-menu.c
++++ b/src/power-menu.c
+@@ -260,18 +260,3 @@ phosh_power_menu_get_show_suspend (PhoshPowerMenu *self)
+   return self->show_suspend;
+ }
+ 
+-
+-/**
+- * phosh_power_menu_set_show_logout:
+- * @self: The power menu
+- * @show_logout: Whether to offer Log Out
+- *
+- * Plinius: Log Out switches accounts (plinius-greeter), so it shows only with a second account.
+- */
+-void
+-phosh_power_menu_set_show_logout (PhoshPowerMenu *self, gboolean show_logout)
+-{
+-  g_assert (PHOSH_IS_POWER_MENU (self));
+-
+-  gtk_widget_set_visible (self->btn_logout, show_logout);
+-}
+diff --git a/src/power-menu.h b/src/power-menu.h
+index 95dd5e33..6cacfbcd 100644
+--- a/src/power-menu.h
++++ b/src/power-menu.h
+@@ -19,6 +19,5 @@ G_DECLARE_FINAL_TYPE (PhoshPowerMenu, phosh_power_menu, PHOSH, POWER_MENU, Phosh
+ PhoshPowerMenu *phosh_power_menu_new (PhoshMonitor *monitor);
+ void            phosh_power_menu_set_show_suspend (PhoshPowerMenu *self, gboolean show_suspend);
+ gboolean        phosh_power_menu_get_show_suspend (PhoshPowerMenu *self);
+-void            phosh_power_menu_set_show_logout (PhoshPowerMenu *self, gboolean show_logout);
+ 
+ G_END_DECLS
+diff --git a/src/top-panel.c b/src/top-panel.c
+index 4aa3c9ff..44d4d6aa 100644
+--- a/src/top-panel.c
++++ b/src/top-panel.c
+@@ -85,7 +85,7 @@ typedef struct _PhoshTopPanel {
+   /* Top row above settings */
+   GtkWidget *btn_power;
+   GtkWidget *menu_system;
+-  GtkWidget *btn_logout;     /* Plinius: only with more than one account */
++  GtkWidget *btn_logout;     /* Plinius */
+   GtkWidget *box_clock;
+   GtkWidget *btn_lock;
+   GtkWidget *lbl_clock2;
+@@ -321,19 +321,6 @@ on_lockscreen_action (GSimpleAction *action,
+ }
+ 
+ 
+-/* Plinius: Log Out switches accounts through plinius-greeter, so it shows with a second account */
+-static void
+-on_menu_system_show (PhoshTopPanel *self)
+-{
+-  gboolean enabled = phosh_shell_started_by_display_manager (phosh_shell_get_default ()) ||
+-                     phosh_util_plinius_has_other_accounts ();
+-  GAction *action = g_action_map_lookup_action (G_ACTION_MAP (self->actions), "logout");
+-
+-  g_simple_action_set_enabled (G_SIMPLE_ACTION (action), enabled);
+-  gtk_widget_set_visible (self->btn_logout, enabled);
+-}
+-
+-
+ static void
+ on_logout_action (GSimpleAction *action,
+                   GVariant      *parameter,
+@@ -1124,10 +1111,7 @@ phosh_top_panel_constructed (GObject *object)
+   g_action_map_add_action_entries (G_ACTION_MAP (self->actions),
+                                    entries, G_N_ELEMENTS (entries),
+                                    self);
+-  /* Plinius: also with a second account to switch to, see on_menu_system_show () */
+-  on_menu_system_show (self);
+-  g_signal_connect_object (self->menu_system, "show", G_CALLBACK (on_menu_system_show), self,
+-                           G_CONNECT_SWAPPED);
++  /* Plinius: Log Out always, also with one account: plinius-greeter takes over the screen */
+ 
+   action = g_action_map_lookup_action (G_ACTION_MAP (self->actions), "suspend");
+   g_settings_bind (phosh_settings, "enable-suspend",
+diff --git a/src/ui/power-menu.ui b/src/ui/power-menu.ui
+index 07c3fdc2..34675e38 100644
+--- a/src/ui/power-menu.ui
++++ b/src/ui/power-menu.ui
+@@ -336,7 +336,7 @@
+             </child>
+             <child>
+               <object class="GtkButton" id="btn_logout">
+-                <property name="visible">0</property>
++                <property name="visible">1</property>
+                 <property name="vexpand">1</property>
+                 <property name="valign">center</property>
+                 <property name="action-name">power-menu.logout</property>
+diff --git a/src/ui/top-panel.ui b/src/ui/top-panel.ui
+index 1bf06e0f..37443be4 100644
+--- a/src/ui/top-panel.ui
++++ b/src/ui/top-panel.ui
+@@ -122,7 +122,7 @@
+         </child>
+         <child>
+           <object class="GtkButton" id="btn_logout">
+-            <property name="visible">0</property>
++            <property name="visible">1</property>
+             <property name="action-name">panel.logout</property>
+             <child>
+               <object class="GtkBox">
+diff --git a/src/util.c b/src/util.c
+index 88570d0e..bdd405c2 100644
+--- a/src/util.c
++++ b/src/util.c
+@@ -38,7 +38,6 @@
+ #include <fcntl.h>
+ 
+ #include <math.h>
+-#include <pwd.h>
+ 
+ static gboolean have_gnome_software = -1;
+ 
+@@ -1514,60 +1513,3 @@ phosh_util_systemd_unit_set_active_finish (GDBusProxy *unit, GAsyncResult *res,
+   return g_task_propagate_boolean (G_TASK (res), err);
+ }
+ 
+-
+-/*
+- * Plinius: more than one account one can log in with, by the rule of plinius-greeter
+- * (plinius_greeter_accounts.py): a user ID between UID_MIN and UID_MAX of /etc/login.defs and a
+- * shell listed in /etc/shells other than nologin or false. Read anew at each call, so an account
+- * added in Settings counts at once (the system menu and the power menu ask when they open).
+- */
+-/**
+- * phosh_util_plinius_has_other_accounts:
+- *
+- * Returns: %TRUE with more than one account one can log in with
+- */
+-gboolean
+-phosh_util_plinius_has_other_accounts (void)
+-{
+-  g_autofree char *defs = NULL;
+-  g_autofree char *shells_text = NULL;
+-  g_auto (GStrv) shells = NULL;
+-  gint64 uid_min = 1000, uid_max = 60000;
+-  struct passwd *pw;
+-  guint n = 0;
+-
+-  if (g_file_get_contents ("/etc/login.defs", &defs, NULL, NULL)) {
+-    g_auto (GStrv) lines = g_strsplit (defs, "\n", -1);
+-
+-    for (guint i = 0; lines[i]; i++) {
+-      g_auto (GStrv) parts = g_strsplit_set (g_strstrip (lines[i]), " \t", 2);
+-
+-      if (!parts[0] || !parts[1])
+-        continue;
+-      if (g_str_equal (parts[0], "UID_MIN"))
+-        uid_min = g_ascii_strtoll (g_strstrip (parts[1]), NULL, 10);
+-      else if (g_str_equal (parts[0], "UID_MAX"))
+-        uid_max = g_ascii_strtoll (g_strstrip (parts[1]), NULL, 10);
+-    }
+-  }
+-  if (!g_file_get_contents ("/etc/shells", &shells_text, NULL, NULL))
+-    return FALSE;
+-  shells = g_strsplit (shells_text, "\n", -1);
+-
+-  setpwent ();
+-  while ((pw = getpwent ()) != NULL && n < 2) {
+-    if (pw->pw_uid < uid_min || pw->pw_uid > uid_max || !pw->pw_shell)
+-      continue;
+-    if (g_str_has_suffix (pw->pw_shell, "/nologin") || g_str_has_suffix (pw->pw_shell, "/false"))
+-      continue;
+-    for (guint i = 0; shells[i]; i++) {
+-      if (g_str_equal (g_strstrip (shells[i]), pw->pw_shell)) {
+-        n++;
+-        break;
+-      }
+-    }
+-  }
+-  endpwent ();
+-
+-  return n > 1;
+-}
+diff --git a/src/util.h b/src/util.h
+index 40791c7f..a4a92dd2 100644
+--- a/src/util.h
++++ b/src/util.h
+@@ -115,7 +115,6 @@ void             phosh_util_systemd_unit_set_active (GDBusProxy          *unit,
+ gboolean         phosh_util_systemd_unit_set_active_finish (GDBusProxy   *unit,
+                                                             GAsyncResult *res,
+                                                             GError      **err);
+-gboolean         phosh_util_plinius_has_other_accounts (void);
+ 
+ 
+ G_END_DECLS

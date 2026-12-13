@@ -3,7 +3,7 @@
 
 pkgname=phosh-plinius
 pkgver=0.59.0
-pkgrel=71
+pkgrel=72
 pkgdesc="Phosh mobile shell with a restart button, NFC, cast and USB switches and settings for the notch, the app overview and the calendar week"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # Debug symbols in a -debug package (ALARM's makepkg.conf has !debug): perf names Phosh's functions
@@ -217,6 +217,7 @@ source=(
 	0152-overview-Running-apps-between-the-app-grid-and-the-folders.patch
 	0153-notch-search-The-colors-of-GNOME-Settings-light-or-d.patch
 	0154-camera-glow-A-soft-wave-out-of-the-closed-ring.patch
+	0155-shell-Log-Out-with-one-account-too.patch
 	phoc-ini-merge
 )
 sha256sums=('SKIP'
@@ -378,6 +379,7 @@ sha256sums=('SKIP'
 	'91167fa380cf8fe4218307fb298162c5a20c98f9c586f7f2af6a541bcd39347f'
 	'833be4c3ea60f9ffe23884a8add0ecb5b37ef6f83226d0273ea371d33b96df1a'
 	'1797553d585342e8049abaea796bb4838921cd44477b68a18ba9b81450f9097f'
+	'1bf3a71ebc1fd6758e356109720ee6631f26bb0e339416c0a84c509da3f42f18'
 	'38ca9adca511598de91f13da14d67fdeaf596d5ccf59693488db6cbd3e44c9f1')
 
 prepare() {
@@ -774,6 +776,9 @@ prepare() {
 	# Camera glow: while the ring is closed a soft round wave leaves it every 2.4 s and runs
 	# outward, a steady beat unlike the assistant's wobbling rim
 	patch -d phosh -Np1 -i "$srcdir/0154-camera-glow-A-soft-wave-out-of-the-closed-ring.patch"
+	# Log Out in the power menu and the system menu also with one account: plinius-greeter
+	# shows that account again, so logging out no longer waits for a second one
+	patch -d phosh -Np1 -i "$srcdir/0155-shell-Log-Out-with-one-account-too.patch"
 	# German: "WiFi" instead of "WLAN" in Phosh's own translation (msgstr lines only)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' phosh/po/de.po
 }
