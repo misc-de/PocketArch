@@ -3,7 +3,7 @@
 
 pkgname=gnome-control-center-plinius
 pkgver=51.2.1
-pkgrel=51
+pkgrel=52
 pkgdesc="GNOME Settings with the Plinius settings built in"
 url="https://apps.gnome.org/Settings/"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
@@ -296,6 +296,7 @@ source=(
 	0121-Keyboard-the-assistant-button-first-on-Assistant.patch
 	cc-plinius-auracast.c cc-plinius-auracast.h
 	0122-bluetooth-Share-Audio.patch
+	0123-network-Proxy-above-VPN.patch
 )
 sha256sums=('SKIP'
 	'SKIP'
@@ -563,7 +564,8 @@ sha256sums=('SKIP'
 	'98999290fb4565b4a2e285359493e15af174ac115561cf5f024fcf7cf33f2943'
 	'6e789453cecec7c54f159bc96521dd32d3759ce36307ed25659ca47aa7fbb146'
 	'6c665dfe3fb06788f26f617ec6d0144cb08f45c8816a7d7d231583ad3fe7801b'
-	'79f84098b001addcb3d459224ffc8e17dc12c18cb0705306ebb1f0bbc865344a')
+	'79f84098b001addcb3d459224ffc8e17dc12c18cb0705306ebb1f0bbc865344a'
+	'19c6af6812d03db4edf02d9d3995a6c84fafb95a58bab28ed619327220b10509')
 
 prepare() {
 	cd gnome-control-center
@@ -971,6 +973,8 @@ prepare() {
 	# plinius-share-audio for the quick setting's long press; nothing without plinius-auracast
 	cp "$srcdir"/cc-plinius-auracast.{c,h} panels/bluetooth/
 	patch -Np1 -i "$srcdir/0122-bluetooth-Share-Audio.patch"
+	# Network: Proxy above VPN
+	patch -Np1 -i "$srcdir/0123-network-Proxy-above-VPN.patch"
 	# German: "WiFi" instead of "WLAN" in GNOME's own translation (msgstr lines only; the search
 	# keyword "WLAN;" stays so that searching for it still finds the page)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' po/de.po

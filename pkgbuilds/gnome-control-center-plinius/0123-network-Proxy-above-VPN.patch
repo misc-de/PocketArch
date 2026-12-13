@@ -1,0 +1,57 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 15:44:09 +0100
+Subject: [PATCH] network: Proxy above VPN
+
+Plinius: on Network the Proxy group comes before the VPN group.
+---
+ panels/network/cc-network-panel.blp | 26 +++++++++++++-------------
+ 1 file changed, 13 insertions(+), 13 deletions(-)
+
+diff --git a/panels/network/cc-network-panel.blp b/panels/network/cc-network-panel.blp
+index d4d15bf0d..8a3fe8313 100644
+--- a/panels/network/cc-network-panel.blp
++++ b/panels/network/cc-network-panel.blp
+@@ -49,6 +49,19 @@ template $CcNetworkPanel: $CcPanel {
+             }
+           }
+ 
++          Adw.PreferencesGroup {
++            title: _("Proxy");
++
++            $CcListRow proxy_row {
++              title: _("_Proxy");
++              show-arrow: true;
++              icon-name: "org.gnome.Settings-network-proxy-symbolic";
++              secondary-label: bind proxy_page.state-text;
++              action-name: "navigation.push";
++              action-target: "'proxy'";
++            }
++          }
++
+           Adw.PreferencesGroup {
+             title: _("VPN");
+ 
+@@ -87,19 +100,6 @@ template $CcNetworkPanel: $CcPanel {
+               ]
+             }
+           }
+-
+-          Adw.PreferencesGroup {
+-            title: _("Proxy");
+-
+-            $CcListRow proxy_row {
+-              title: _("_Proxy");
+-              show-arrow: true;
+-              icon-name: "org.gnome.Settings-network-proxy-symbolic";
+-              secondary-label: bind proxy_page.state-text;
+-              action-name: "navigation.push";
+-              action-target: "'proxy'";
+-            }
+-          }
+         };
+       }
+     };
+-- 
+2.56.1
+
