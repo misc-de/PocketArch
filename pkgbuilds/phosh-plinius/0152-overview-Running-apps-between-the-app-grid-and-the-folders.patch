@@ -1,0 +1,415 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 14:00:00 +0100
+Subject: [PATCH] overview: Running apps between the app grid and the folders
+ at the bottom
+
+Plinius: with the cards of the running apps below the app grid
+(overview-running-apps "bottom") and the folders at the bottom
+(app-grid-folder-dock), the folder dock was part of the grid and so
+stood above the cards, in the middle of the screen. The overview now
+puts the dock below the cards, at the bottom edge where it is without
+cards there: grid, cards, folders. The cards keep their size and only
+the margin towards the folders, the folders keep the cards clear of the
+bottom edge. While a folder is open or the grid is searched the dock
+hides, the cards then keep the room below as before. With the cards
+above the grid the dock goes back to the grid's bottom.
+
+The dock keeps its look outside the grid (style class
+phosh-folder-dock). A dragged app is drawn over the overview while it
+has the dock, so it shows over the cards on its way to a folder; only
+the places of the icon and the lit target are drawn anew, not the
+cards.
+---
+ src/app-grid.c            | 181 +++++++++++++++++++++++++++++++++++---
+ src/app-grid.h            |   2 +
+ src/overview.c            |  16 +++-
+ src/stylesheet/common.css |  10 ++-
+ src/ui/app-grid.ui        |   5 ++
+ 5 files changed, 200 insertions(+), 14 deletions(-)
+
+diff --git a/src/app-grid.c b/src/app-grid.c
+index 7b9dfce6..a38b7c13 100644
+--- a/src/app-grid.c
++++ b/src/app-grid.c
+@@ -7,6 +7,7 @@
+ #define G_LOG_DOMAIN "phosh-app-grid"
+ 
+ #define _GNU_SOURCE
++#include <math.h>
+ #include <string.h>
+ 
+ #include "app-grid.h"
+@@ -80,6 +81,10 @@ struct _PhoshAppGridPrivate {
+   /* The band towards the running apps' cards in which icons fade out */
+   int plinius_band;
+   GtkPositionType plinius_band_edge;
++  /* The box the folder dock belongs to in the grid, and the one it is in while the overview has
++   * it (NULL: at home), see phosh_app_grid_set_plinius_dock_box () */
++  GtkWidget *folder_dock_home;
++  GtkWidget *folder_dock_box;
+ 
+   PhoshFolderInfo *open_folder;
+   int              open_folder_idx;
+@@ -106,6 +111,10 @@ struct _PhoshAppGridPrivate {
+   gboolean         drag_moved;
+   guint            drag_tick_id;
+   gint64           drag_tick_us;
++  /* What the dragged icon is drawn on (the grid, the overview while it has the folder dock), and
++   * where it was drawn last, in that widget's coordinates */
++  GtkWidget       *drag_canvas;
++  GdkRectangle     drag_drawn;
+ 
+   /* The icons of the apps in folders, loaded ahead so a folder opens without rendering them */
+   GPtrArray       *preloaded_icons;
+@@ -790,6 +799,65 @@ plinius_is_drop_target (GtkWidget *child, GtkWidget *dragged)
+ }
+ 
+ 
++/* Plinius drag canvas: */
++/* The dragged icon and the lit drop target, in the canvas' coordinates; empty without a drag */
++static GdkRectangle
++plinius_drag_area (PhoshAppGrid *self)
++{
++  PhoshAppGridPrivate *priv = phosh_app_grid_get_instance_private (self);
++  GdkRectangle area = { 0, 0, 0, 0 };
++  double cx, cy, half_w, half_h;
++  int gx = 0, gy = 0;
++
++  if (priv->drag_icon == NULL || priv->drag_canvas == NULL ||
++      !gtk_widget_translate_coordinates (GTK_WIDGET (self), priv->drag_canvas, 0, 0, &gx, &gy))
++    return area;
++
++  /* The lifted icon around its middle, a pixel more for the scaled edge */
++  cx = gx + priv->drag_x + priv->drag_dx + priv->drag_icon_width / 2.0;
++  cy = gy + priv->drag_y + priv->drag_dy + priv->drag_icon_height / 2.0;
++  half_w = priv->drag_icon_width * PLINIUS_DRAG_LIFT / 2.0 + 1;
++  half_h = priv->drag_icon_height * PLINIUS_DRAG_LIFT / 2.0 + 1;
++  area.x = (int) floor (cx - half_w);
++  area.y = (int) floor (cy - half_h);
++  area.width = (int) ceil (cx + half_w) - area.x;
++  area.height = (int) ceil (cy + half_h) - area.y;
++
++  if (priv->drop_target && gtk_widget_get_mapped (priv->drop_target)) {
++    GdkRectangle target;
++
++    gtk_widget_translate_coordinates (priv->drop_target, priv->drag_canvas, 0, 0,
++                                      &target.x, &target.y);
++    target.width = gtk_widget_get_allocated_width (priv->drop_target);
++    target.height = gtk_widget_get_allocated_height (priv->drop_target);
++    gdk_rectangle_union (&area, &target, &area);
++  }
++
++  return area;
++}
++
++
++/* Only where the icon and the lit target were and are now: on the overview a full redraw would
++ * draw the cards of the running apps anew for every move of the finger */
++static void
++plinius_drag_queue_draw (PhoshAppGrid *self)
++{
++  PhoshAppGridPrivate *priv = phosh_app_grid_get_instance_private (self);
++  GdkRectangle area = plinius_drag_area (self);
++
++  if (priv->drag_canvas == NULL)
++    return;
++
++  if (priv->drag_drawn.width > 0 && priv->drag_drawn.height > 0)
++    gtk_widget_queue_draw_area (priv->drag_canvas, priv->drag_drawn.x, priv->drag_drawn.y,
++                                priv->drag_drawn.width, priv->drag_drawn.height);
++  if (area.width > 0 && area.height > 0)
++    gtk_widget_queue_draw_area (priv->drag_canvas, area.x, area.y, area.width, area.height);
++  priv->drag_drawn = area;
++}
++/* Plinius drag canvas end */
++
++
+ /* The child of the flow box @box at @x, @y of the grid, where @area shows it */
+ static GtkWidget *
+ plinius_child_at (PhoshAppGrid *self, GtkWidget *box, GtkWidget *area, double x, double y)
+@@ -831,7 +899,7 @@ plinius_update_drop_target (PhoshAppGrid *self)
+     return;
+ 
+   g_set_object (&priv->drop_target, target);
+-  gtk_widget_queue_draw (GTK_WIDGET (self));
++  plinius_drag_queue_draw (self);
+ }
+ 
+ 
+@@ -889,7 +957,7 @@ plinius_drag_clear (PhoshAppGrid *self)
+   }
+   priv->drag_tick_us = 0;
+   priv->drag_moved = FALSE;
+-  gtk_widget_queue_draw (GTK_WIDGET (self));
++  plinius_drag_queue_draw (self);
+ }
+ 
+ 
+@@ -951,7 +1019,7 @@ on_plinius_drag_motion (PhoshAppGrid *self, double x, double y, GtkWidget *btn)
+                                 (int) priv->drag_x, (int) priv->drag_y))
+     priv->drag_moved = TRUE;
+   plinius_update_drop_target (self);
+-  gtk_widget_queue_draw (GTK_WIDGET (self));
++  plinius_drag_queue_draw (self);
+ }
+ 
+ 
+@@ -983,17 +1051,22 @@ plinius_rounded_rectangle (cairo_t *cr, double x, double y, double width, double
+ }
+ 
+ 
+-/* Over everything the grid draws: the drop target lit, the dragged icon at the finger */
++/* Over everything the canvas (@widget) draws: the drop target lit, the dragged icon at the finger */
+ static gboolean
+ on_plinius_drag_draw (GtkWidget *widget, cairo_t *cr, gpointer data)
+ {
+-  PhoshAppGridPrivate *priv = phosh_app_grid_get_instance_private (PHOSH_APP_GRID (widget));
++  PhoshAppGrid *self = data ? PHOSH_APP_GRID (data) : PHOSH_APP_GRID (widget);
++  PhoshAppGridPrivate *priv = phosh_app_grid_get_instance_private (self);
++  int gx = 0, gy = 0;
+ 
+-  if (priv->drag_icon == NULL)
++  if (priv->drag_icon == NULL || widget != priv->drag_canvas)
++    return GDK_EVENT_PROPAGATE;
++  /* The finger is kept in the grid's coordinates */
++  if (!gtk_widget_translate_coordinates (GTK_WIDGET (self), widget, 0, 0, &gx, &gy))
+     return GDK_EVENT_PROPAGATE;
+ 
+   if (priv->drop_target && gtk_widget_get_mapped (priv->drop_target)) {
+-    GtkStyleContext *context = gtk_widget_get_style_context (widget);
++    GtkStyleContext *context = gtk_widget_get_style_context (GTK_WIDGET (self));
+     int tx = 0, ty = 0;
+     GdkRGBA fg;
+ 
+@@ -1010,8 +1083,8 @@ on_plinius_drag_draw (GtkWidget *widget, cairo_t *cr, gpointer data)
+   /* Lifted: larger around the icon's middle */
+   cairo_save (cr);
+   cairo_translate (cr,
+-                   priv->drag_x + priv->drag_dx + priv->drag_icon_width / 2.0,
+-                   priv->drag_y + priv->drag_dy + priv->drag_icon_height / 2.0);
++                   gx + priv->drag_x + priv->drag_dx + priv->drag_icon_width / 2.0,
++                   gy + priv->drag_y + priv->drag_dy + priv->drag_icon_height / 2.0);
+   cairo_scale (cr, PLINIUS_DRAG_LIFT, PLINIUS_DRAG_LIFT);
+   cairo_set_source_surface (cr, priv->drag_icon,
+                             -priv->drag_icon_width / 2.0, -priv->drag_icon_height / 2.0);
+@@ -1089,10 +1162,89 @@ reveal_folder_dock (PhoshAppGrid *self)
+ 
+   reveal = priv->folder_dock_enabled && gm_str_is_null_or_empty (priv->search_string) &&
+     g_list_model_get_n_items (G_LIST_MODEL (priv->dock_model)) > 0;
++  /* Outside the grid's main page (the overview has it) the dock doesn't go with the page:
++   * an open folder hides it */
++  if (priv->folder_dock_box &&
++      g_strcmp0 (hdy_deck_get_visible_child_name (HDY_DECK (priv->deck)), "main_grid") != 0)
++    reveal = FALSE;
+   gtk_revealer_set_reveal_child (GTK_REVEALER (priv->folder_dock_revealer), reveal);
+ }
+ 
+ 
++/* Plinius dock box: */
++/**
++ * phosh_app_grid_set_plinius_dock_box:
++ * @self: The app grid
++ * @box: (nullable): A box to put the folder dock at the end of, %NULL for its place in the grid
++ *
++ * Plinius: with the cards of the running apps below the grid the overview puts the folder dock
++ * below the cards, at the bottom edge where it is without cards there. The dragged icon is then
++ * drawn over @box, so it shows over the cards on its way to a folder.
++ */
++void
++phosh_app_grid_set_plinius_dock_box (PhoshAppGrid *self, GtkBox *box)
++{
++  PhoshAppGridPrivate *priv;
++  GtkWidget *dock, *to;
++
++  g_return_if_fail (PHOSH_IS_APP_GRID (self));
++  g_return_if_fail (box == NULL || GTK_IS_BOX (box));
++  priv = phosh_app_grid_get_instance_private (self);
++  dock = priv->folder_dock_revealer;
++  to = box ? GTK_WIDGET (box) : priv->folder_dock_home;
++
++  /* Already there: the last child of @box all the same, below the cards */
++  if (gtk_widget_get_parent (dock) == to) {
++    if (box)
++      gtk_box_reorder_child (box, dock, -1);
++    return;
++  }
++
++  /* A drag going on ends: its canvas changes */
++  plinius_drag_clear (self);
++  g_signal_handlers_disconnect_by_func (priv->drag_canvas, on_plinius_drag_draw, self);
++
++  g_object_ref (dock);
++  gtk_container_remove (GTK_CONTAINER (gtk_widget_get_parent (dock)), dock);
++  /* At home last, after the main page's scrolled window, as in the template */
++  gtk_container_add (GTK_CONTAINER (to), dock);
++  g_object_unref (dock);
++
++  priv->folder_dock_box = box ? GTK_WIDGET (box) : NULL;
++  priv->drag_canvas = box ? GTK_WIDGET (box) : GTK_WIDGET (self);
++  g_signal_connect_after (priv->drag_canvas, "draw", G_CALLBACK (on_plinius_drag_draw), self);
++  reveal_folder_dock (self);
++}
++
++
++/**
++ * phosh_app_grid_get_plinius_dock_shown:
++ * @self: The app grid
++ * @height: (out): The least height the folder dock asks for now, 0 when it doesn't show
++ *
++ * Returns: Whether the folder dock shows (or is about to) outside the grid, see
++ * phosh_app_grid_set_plinius_dock_box ()
++ */
++gboolean
++phosh_app_grid_get_plinius_dock_shown (PhoshAppGrid *self, int *height)
++{
++  PhoshAppGridPrivate *priv;
++  gboolean shown;
++
++  *height = 0;
++  g_return_val_if_fail (PHOSH_IS_APP_GRID (self), FALSE);
++  priv = phosh_app_grid_get_instance_private (self);
++
++  shown = priv->folder_dock_box != NULL &&
++    gtk_revealer_get_reveal_child (GTK_REVEALER (priv->folder_dock_revealer));
++  if (shown)
++    gtk_widget_get_preferred_height (priv->folder_dock_revealer, height, NULL);
++
++  return shown;
++}
++/* Plinius dock box end */
++
++
+ static void
+ update_folder_dock (PhoshAppGrid *self)
+ {
+@@ -1253,7 +1405,12 @@ phosh_app_grid_init (PhoshAppGrid *self)
+   priv->plinius_band_edge = GTK_POS_TOP;
+   g_signal_connect (priv->scrolled_window, "draw", G_CALLBACK (on_scrolled_window_draw), self);
+   /* Plinius: a dragged app over everything else */
+-  g_signal_connect_after (self, "draw", G_CALLBACK (on_plinius_drag_draw), NULL);
++  priv->drag_canvas = GTK_WIDGET (self);
++  g_signal_connect_after (self, "draw", G_CALLBACK (on_plinius_drag_draw), self);
++  /* Plinius: the folder dock's home, and an open folder hides it while it is elsewhere */
++  priv->folder_dock_home = gtk_widget_get_parent (priv->folder_dock_revealer);
++  g_signal_connect_object (priv->deck, "notify::visible-child",
++                           G_CALLBACK (reveal_folder_dock), self, G_CONNECT_SWAPPED);
+ 
+   favorites = phosh_favorite_list_model_get_default ();
+ 
+@@ -1343,6 +1500,10 @@ phosh_app_grid_dispose (GObject *object)
+   PhoshAppGridPrivate *priv = phosh_app_grid_get_instance_private (self);
+ 
+   plinius_drag_clear (self);
++  /* Plinius: no drawing for a grid that is gone on the overview that had its dock */
++  if (priv->drag_canvas && priv->drag_canvas != GTK_WIDGET (self))
++    g_signal_handlers_disconnect_by_func (priv->drag_canvas, on_plinius_drag_draw, self);
++  priv->drag_canvas = NULL;
+   g_clear_object (&priv->open_folder);
+   g_clear_object (&priv->bound_folder);
+   g_clear_handle_id (&priv->preload_id, g_source_remove);
+diff --git a/src/app-grid.h b/src/app-grid.h
+index 857a0047..7b0355ea 100644
+--- a/src/app-grid.h
++++ b/src/app-grid.h
+@@ -32,6 +32,8 @@ void       phosh_app_grid_set_filter_adaptive (PhoshAppGrid *self, gboolean enab
+ void       phosh_app_grid_set_plinius_band (PhoshAppGrid    *self,
+                                             GtkPositionType  edge,
+                                             int              band);
++void       phosh_app_grid_set_plinius_dock_box (PhoshAppGrid *self, GtkBox *box);
++gboolean   phosh_app_grid_get_plinius_dock_shown (PhoshAppGrid *self, int *height);
+ 
+ 
+ G_END_DECLS
+diff --git a/src/overview.c b/src/overview.c
+index 006abbe5..be888f04 100644
+--- a/src/overview.c
++++ b/src/overview.c
+@@ -1527,7 +1527,7 @@ plinius_lay_out_bottom (PhoshOverview *self, const GtkAllocation *alloc, int ban
+ {
+   PhoshOverviewPrivate *priv = phosh_overview_get_instance_private (self);
+   GtkWidget *carousel = GTK_WIDGET (priv->carousel_running_activities);
+-  int top_bar = 0, below, card_height, request;
++  int top_bar = 0, below, card_height, request, dock_height;
+ 
+   if (!priv->plinius_bottom || !gtk_widget_get_visible (carousel))
+     return;
+@@ -1537,6 +1537,15 @@ plinius_lay_out_bottom (PhoshOverview *self, const GtkAllocation *alloc, int ban
+   below = MAX (PLINIUS_CARD_GAP_MIN, top_bar);
+   /* What the carousel gets above the grid, less the app grid's band (see plinius_fade_band ()) */
+   card_height = MAX (0, (alloc->height - PLINIUS_CARD_GRID_MARGIN) / 2 - band);
++  /* The folders at the bottom edge below the cards (phosh_app_grid_set_plinius_dock_box ()) keep
++   * them clear of the edge: the cards only keep the margin towards the folders. The folders stay
++   * where they are without cards, the grid keeps the room it has with the cards above it. */
++  if (phosh_app_grid_get_plinius_dock_shown (PHOSH_APP_GRID (priv->app_grid), &dock_height)) {
++    below = PLINIUS_CARD_GRID_MARGIN;
++    /* A very low overview: smaller cards, the folders keep their height */
++    card_height = MIN (card_height, MAX (0, alloc->height - 2 * PLINIUS_CARD_GRID_MARGIN -
++                                            dock_height));
++  }
+   /* A very low overview (landscape): less room below rather than smaller cards */
+   below = MIN (below, MAX (0, alloc->height - PLINIUS_CARD_GRID_MARGIN - card_height));
+ 
+@@ -1742,6 +1751,11 @@ on_running_apps_position_changed (PhoshOverview *self)
+   /* Below the grid the carousel keeps the height it has above it, the grid takes the rest */
+   gtk_widget_set_vexpand (carousel, !bottom);
+ 
++  /* Below the grid the folders go below the cards, at the bottom edge; above it they stay at the
++   * grid's bottom */
++  phosh_app_grid_set_plinius_dock_box (PHOSH_APP_GRID (priv->app_grid),
++                                       bottom ? GTK_BOX (self) : NULL);
++
+   /* Cards at the bottom go down when swiped away, at the top up */
+   children = gtk_container_get_children (GTK_CONTAINER (carousel));
+   for (GList *l = children; l; l = l->next)
+diff --git a/src/stylesheet/common.css b/src/stylesheet/common.css
+index b4d7e271..ab65f105 100644
+--- a/src/stylesheet/common.css
++++ b/src/stylesheet/common.css
+@@ -433,12 +433,15 @@ phosh-home {
+   border: 1px solid @theme_selected_bg_color;
+ }
+ 
+-phosh-app-grid {
++/* Plinius: the folder dock also below the cards of the running apps, outside the grid */
++phosh-app-grid,
++.phosh-folder-dock {
+   background: none;
+   color: @phosh_fg_color;
+ }
+ 
+-phosh-app-grid separator {
++phosh-app-grid separator,
++.phosh-folder-dock separator {
+   background: @phosh_borders_color;
+   min-height: 2px;
+   border-radius: 1px;
+@@ -453,7 +456,8 @@ phosh-app-grid-button button {
+   background: none;
+ }
+ 
+-phosh-home:not(.p-solid) phosh-app-grid label {
++phosh-home:not(.p-solid) phosh-app-grid label,
++phosh-home:not(.p-solid) .phosh-folder-dock label {
+   text-shadow: 1px 1px 1.1px rgba(0, 0, 0, 0.3);
+ }
+ 
+diff --git a/src/ui/app-grid.ui b/src/ui/app-grid.ui
+index 0165c34c..60e423fe 100644
+--- a/src/ui/app-grid.ui
++++ b/src/ui/app-grid.ui
+@@ -153,6 +153,11 @@
+                 <property name="valign">end</property>
+                 <property name="transition-type">slide-up</property>
+                 <property name="reveal-child">0</property>
++                <!-- Styled as part of the grid also below the cards of the running apps, where the
++                     overview has it then (phosh_app_grid_set_plinius_dock_box ()) -->
++                <style>
++                  <class name="phosh-folder-dock"/>
++                </style>
+                 <child>
+                   <object class="GtkBox">
+                     <property name="visible">1</property>
+-- 
+2.56.1
+

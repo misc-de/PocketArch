@@ -1,12 +1,13 @@
-# phosh-plinius 0150/0151: an app of the main grid held and moved on is dragged; dropped on another
-# app the two make a new folder named after their common category, dropped on a folder the app
-# joins it; a folder's long-press menu offers "Rename Folder".
+# phosh-plinius 0150/0151: a long press lifts an app of the main grid; held still, it buzzes again
+# and shows its menu, moved on, it is dragged. Dropped on another app the two make a new folder
+# named after their common category, dropped on a folder the app joins it; a folder's long-press
+# menu offers "Rename Folder".
 #
 # Two parts are compiled for the host as the patch has them: the drag of app-grid-button.c
-# (c/phosh_app_grid_drag_harness.c), which decides between menu and drag, and the folder name,
-# autoscroll and drop of app-grid.c (c/phosh_app_grid_folders_harness.c), which run against
-# folder-info.c of the prepared tree with GSettings' memory backend. The rest is checked in the
-# prepared tree as it would be built.
+# (c/phosh_app_grid_drag_harness.c), which lifts the app and decides between menu and drag, and
+# the folder name, autoscroll and drop of app-grid.c (c/phosh_app_grid_folders_harness.c), which
+# run against folder-info.c of the prepared tree with GSettings' memory backend. The rest is
+# checked in the prepared tree as it would be built.
 
 import os
 import re
@@ -73,44 +74,62 @@ def drag(harness, *commands):
     return steps
 
 
-def test_held_and_lifted_keeps_the_menu(drag_harness):
-    assert drag(drag_harness, "draggable 1", "long", "end") == [
+# The long press at 10,20 of the button: it buzzes, claims the touch, lifts the app where the finger
+# is and waits for the menu
+LIFTED = ["claim", "modal 0", "buzz", "begin 10 20", "motion 10 20", "timer 500"]
+
+
+def test_held_still_buzzes_again_and_shows_the_menu(drag_harness):
+    assert drag(drag_harness, "draggable 1", "long", "wait", "end", "closed") == [
         [],
-        # The touch is the button's, the menu leaves it to the finger
-        ["claim", "modal 0"],
-        # Lifted: the menu as before
+        LIFTED,
+        # Held still: the second buzz and the menu, not modal while the finger stays down
+        ["buzz", "menu"],
+        # Lifted where it was held: the app drops back, the menu stays, modal as usual
+        ["modal 1", "end 0"],
         ["modal 1"],
     ]
 
 
-def test_held_and_moved_drags_the_app(drag_harness):
-    assert drag(drag_harness, "draggable 1", "long", "move 20 0", "move 25 -4", "end", "closed") == [
+def test_lifted_early_drops_the_app_back_without_a_menu(drag_harness):
+    assert drag(drag_harness, "draggable 1", "long", "end", "wait") == [
+        [], LIFTED, ["untimer", "modal 1", "end 0"], []]
+
+
+def test_held_and_moved_drags_the_app_without_a_menu(drag_harness):
+    assert drag(drag_harness, "draggable 1", "long", "move 20 0", "move 25 -4", "end", "wait") == [
         [],
-        ["claim", "modal 0"],
-        # The menu goes, the finger is reported from where the touch began (10, 20)
-        ["popdown", "begin 30 20", "motion 30 20"],
+        LIFTED,
+        # No menu comes, the finger is reported from where the touch began (10, 20)
+        ["untimer", "popdown", "motion 30 20"],
         ["motion 35 16"],
-        ["end 1"],
-        # The closed menu is modal again for the next time
-        ["modal 1"],
+        ["modal 1", "end 1"],
+        [],
     ]
 
 
-def test_a_wobbling_finger_keeps_the_menu(drag_harness):
-    # GTK's drag threshold: up to 8 pixels either way the finger is still held
+def test_moved_after_the_menu_closes_it_and_drags(drag_harness):
+    assert drag(drag_harness, "draggable 1", "long", "wait", "move 0 30", "end", "closed") == [
+        [], LIFTED, ["buzz", "menu"], ["popdown", "motion 10 50"], ["modal 1", "end 1"],
+        ["modal 1"]]
+
+
+def test_a_wobbling_finger_still_gets_the_menu(drag_harness):
+    # GTK's drag threshold: up to 8 pixels either way the finger is still held, the icon follows
     assert drag(drag_harness, "draggable 1", "long", "move 5 -5", "move 8 8", "move -8 0",
-                "end") == [[], ["claim", "modal 0"], [], [], [], ["modal 1"]]
-    assert drag(drag_harness, "draggable 1", "long", "move 0 -9") == [
-        [], ["claim", "modal 0"], ["popdown", "begin 10 11", "motion 10 11"]]
+                "wait", "end") == [
+        [], LIFTED, ["motion 15 15"], ["motion 18 28"], ["motion 2 20"], ["buzz", "menu"],
+        ["modal 1", "end 0"]]
+    assert drag(drag_harness, "draggable 1", "long", "move 0 -9", "wait") == [
+        [], LIFTED, ["untimer", "popdown", "motion 10 11"], []]
 
 
 def test_a_cancelled_touch_drops_nothing(drag_harness):
     # GTK ends the gesture after cancelling it: that finds nothing left to do
     assert drag(drag_harness, "draggable 1", "long", "move 30 30", "cancel", "end") == [
-        [], ["claim", "modal 0"], ["popdown", "begin 40 50", "motion 40 50"], ["end 0"], []]
-    # Cancelled while only held, the menu stays as it would after lifting the finger
-    assert drag(drag_harness, "draggable 1", "long", "cancel", "end") == [
-        [], ["claim", "modal 0"], ["modal 1"], []]
+        [], LIFTED, ["untimer", "popdown", "motion 40 50"], ["modal 1", "end 0"], []]
+    assert drag(drag_harness, "draggable 1", "long", "cancel", "end", "wait") == [
+        [], LIFTED, ["untimer", "modal 1", "end 0"], [], []]
 
 
 def test_without_a_long_press_the_finger_is_the_grid_s(drag_harness):
@@ -118,16 +137,16 @@ def test_without_a_long_press_the_finger_is_the_grid_s(drag_harness):
     assert drag(drag_harness, "draggable 1", "move 40 0", "move 80 0", "end") == [[], [], [], []]
 
 
-def test_folder_pages_and_favorites_keep_their_menu(drag_harness):
-    # A button the grid didn't make draggable shows its menu as before, modal
-    assert drag(drag_harness, "long", "move 40 0", "end") == [[], [], []]
+def test_folder_pages_and_favorites_show_their_menu_at_once(drag_harness):
+    # A button the grid didn't make draggable shows its menu on the long press, modal
+    assert drag(drag_harness, "long", "move 40 0", "end", "wait") == [["menu"], [], [], []]
 
 
 def test_each_drag_starts_afresh(drag_harness):
     steps = drag(drag_harness, "draggable 1", "long", "move 20 0", "end",
                  "move 40 0", "end", "long", "move 0 20", "end")
     assert steps[4:6] == [[], []]
-    assert steps[6:] == [["claim", "modal 0"], ["popdown", "begin 10 40", "motion 10 40"], ["end 1"]]
+    assert steps[6:] == [LIFTED, ["untimer", "popdown", "motion 10 40"], ["modal 1", "end 1"]]
 
 
 # --- Folders: name, autoscroll and drop --------------------------------------------------------
@@ -369,6 +388,19 @@ def test_only_the_main_grid_s_apps_are_draggable(phosh):
     assert "folder_launched_cb" in rename and "folder_name_btn), TRUE" in rename
 
 
+def test_a_lifted_app_held_still_neither_scrolls_nor_shrinks(phosh):
+    code = (phosh / "src/app-grid.c").read_text()
+    # Held near an edge for its menu, the app doesn't scroll the grid until the finger moved on
+    tick = function(code, "plinius_drag_tick")
+    assert tick.index("if (!priv->drag_moved)") < tick.index("gtk_adjustment_set_value")
+    assert "priv->drag_moved = TRUE" in function(code, "on_plinius_drag_motion")
+    assert "priv->drag_moved = FALSE" in function(code, "plinius_drag_clear")
+    # Lifted: the icon is drawn larger than in the grid
+    assert re.search(r"#define PLINIUS_DRAG_LIFT 1\.\d+", code)
+    assert "cairo_scale (cr, PLINIUS_DRAG_LIFT, PLINIUS_DRAG_LIFT)" in function(
+        code, "on_plinius_drag_draw")
+
+
 def test_the_folder_menu_offers_rename_before_dissolve(phosh):
     ui = (phosh / "src/ui/app-grid-folder-button.ui").read_text()
     assert ui.index("folder-btn.rename") < ui.index("folder-btn.dissolve")
@@ -382,7 +414,11 @@ def test_the_move_gesture_shares_the_long_press_claim(phosh):
     init = function(code, "phosh_app_grid_button_init")
     assert "gtk_gesture_group (priv->plinius_move_gesture, priv->long_gesture)" in init
     assert "gtk_gesture_single_set_touch_only (GTK_GESTURE_SINGLE (priv->plinius_move_gesture), TRUE)" in init
-    assert "plinius_drag_held (PHOSH_APP_GRID_BUTTON (self), gesture);\n  context_menu" in code
+    assert ("if (!plinius_drag_held (PHOSH_APP_GRID_BUTTON (self), gesture, x, y))\n"
+            "    context_menu (self, NULL);") in function(code, "on_long_pressed")
+    # The menu's timeout doesn't outlive the button
+    assert "g_clear_handle_id (&priv->plinius_menu_id, g_source_remove)" in function(
+        code, "phosh_app_grid_button_finalize")
 
 
 # --- Translations ------------------------------------------------------------------------------

@@ -1,0 +1,570 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 14:38:15 +0100
+Subject: [PATCH] notch-search: The colors of GNOME Settings, light or dark
+
+Plinius: the search from the notch was black like the notch. It now
+takes the colors of GNOME Settings: the card has the background of its
+window (#222226 dark, #fafafb light), the entry a field of its own, and
+the results are rows of boxed lists, one card per list with lines
+between the rows and rounded corners at its ends. A provider's header
+stands above its list like a group's title. The stem to the notch has
+the card's color.
+
+Light or dark follows org.gnome.desktop.interface color-scheme as the
+apps do ("default" is light), also while the search is open.
+---
+ ...-colors-of-GNOME-Settings-light-or-d.patch | 281 ++++++++++++++++++
+ src/notch-search.c                            |  25 +-
+ src/stylesheet/common.css                     | 116 ++++++--
+ 3 files changed, 404 insertions(+), 18 deletions(-)
+ create mode 100644 out/0001-notch-search-The-colors-of-GNOME-Settings-light-or-d.patch
+
+diff --git a/out/0001-notch-search-The-colors-of-GNOME-Settings-light-or-d.patch b/out/0001-notch-search-The-colors-of-GNOME-Settings-light-or-d.patch
+new file mode 100644
+index 00000000..d78f9437
+--- /dev/null
++++ b/out/0001-notch-search-The-colors-of-GNOME-Settings-light-or-d.patch
+@@ -0,0 +1,281 @@
++From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
++From: misc-de <misc-de@users.noreply.github.com>
++Date: Sun, 13 Dec 2026 14:38:15 +0100
++Subject: [PATCH] notch-search: The colors of GNOME Settings, light or dark
++
++Plinius: the search from the notch was black like the notch. It now
++takes the colors of GNOME Settings: the card has the background of its
++window (#222226 dark, #fafafb light), the entry a field of its own, and
++the results are rows of boxed lists, one card per list with lines
++between the rows and rounded corners at its ends. A provider's header
++stands above its list like a group's title. The stem to the notch has
++the card's color.
++
++Light or dark follows org.gnome.desktop.interface color-scheme as the
++apps do ("default" is light), also while the search is open.
++---
++ src/notch-search.c        |  25 +++++++-
++ src/stylesheet/common.css | 116 ++++++++++++++++++++++++++++++++------
++ 2 files changed, 123 insertions(+), 18 deletions(-)
++
++diff --git a/src/notch-search.c b/src/notch-search.c
++index 2730f099..a79df703 100644
++--- a/src/notch-search.c
+++++ b/src/notch-search.c
++@@ -16,6 +16,7 @@
++ #include "toplevel-manager.h"
++ #include "util.h"
++ 
+++#include <gdesktop-enums.h>
++ #include <gio/gdesktopappinfo.h>
++ #include <glib/gi18n.h>
++ #include <handy.h>
++@@ -28,7 +29,7 @@
++  * settings, contacts, calendar, calculator, …) the way GNOME Shell does, following the
++  * search settings of GNOME Settings (org.gnome.desktop.search-providers).
++  * It covers the whole screen so that a tap next to the search, or on the notch again,
++- * closes it.
+++ * closes it. Its colors are those of GNOME Settings, light or dark as the style of the apps.
++  */
++ 
++ #define MAX_APP_RESULTS      4
++@@ -46,6 +47,7 @@
++ #define SEARCH_PROVIDER_IFACE    "org.gnome.Shell.SearchProvider2"
++ #define SEARCH_PROVIDER_GROUP    "Shell Search Provider"
++ #define SEARCH_PROVIDERS_SCHEMA  "org.gnome.desktop.search-providers"
+++#define INTERFACE_SCHEMA         "org.gnome.desktop.interface"
++ 
++ enum {
++   PROP_0,
++@@ -90,6 +92,7 @@ struct _PhoshNotchSearch {
++ 
++   GDBusConnection  *bus;
++   GPtrArray        *providers;
+++  GSettings        *interface_settings;
++   GCancellable     *cancellable; /* of the current search, cancelled by the next one */
++ 
++   GtkGesture       *click_gesture;
++@@ -834,6 +837,20 @@ on_stem_draw (PhoshNotchSearch *self, cairo_t *cr, GtkWidget *stem)
++ }
++ 
++ 
+++/* Light or dark as GNOME Settings and the other apps: "default" is their light style */
+++static void
+++on_color_scheme_changed (PhoshNotchSearch *self)
+++{
+++  GtkStyleContext *context = gtk_widget_get_style_context (GTK_WIDGET (self));
+++
+++  if (g_settings_get_enum (self->interface_settings, "color-scheme") ==
+++      G_DESKTOP_COLOR_SCHEME_PREFER_DARK)
+++    gtk_style_context_remove_class (context, "light");
+++  else
+++    gtk_style_context_add_class (context, "light");
+++}
+++
+++
++ static gboolean
++ on_key_press (PhoshNotchSearch *self, GdkEventKey *event)
++ {
++@@ -907,6 +924,7 @@ phosh_notch_search_dispose (GObject *object)
++   g_clear_object (&self->click_gesture);
++   g_clear_object (&self->monitor);
++   g_clear_object (&self->bus);
+++  g_clear_object (&self->interface_settings);
++ 
++   G_OBJECT_CLASS (phosh_notch_search_parent_class)->dispose (object);
++ }
++@@ -954,6 +972,11 @@ phosh_notch_search_constructed (GObject *object)
++   else
++     load_providers (self);
++ 
+++  self->interface_settings = g_settings_new (INTERFACE_SCHEMA);
+++  g_signal_connect_object (self->interface_settings, "changed::color-scheme",
+++                           G_CALLBACK (on_color_scheme_changed), self, G_CONNECT_SWAPPED);
+++  on_color_scheme_changed (self);
+++
++   self->card = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
++   gtk_style_context_add_class (gtk_widget_get_style_context (self->card), "card");
++ 
++diff --git a/src/stylesheet/common.css b/src/stylesheet/common.css
++index ab65f105..9367e1a4 100644
++--- a/src/stylesheet/common.css
+++++ b/src/stylesheet/common.css
++@@ -708,7 +708,8 @@ phosh-lockscreen phosh-widget-box {
++ }
++ 
++ /*
++- * Plinius: the search that unfolds from the notch, black like the notch itself
+++ * Plinius: the search that unfolds from the notch, in the colors of GNOME Settings: its window's
+++ * background, the results in boxed lists. Dark as the dark style, light (.light) otherwise.
++  */
++ 
++ phosh-notch-search {
++@@ -716,45 +717,114 @@ phosh-notch-search {
++ }
++ 
++ phosh-notch-search .card {
++-  background-color: black;
+++  background-color: #222226;
++   color: white;
++   border-radius: 24px;
++-  padding: 4px 8px 8px 8px;
+++  padding: 6px 12px 12px 12px;
+++}
+++
+++phosh-notch-search.light .card {
+++  background-color: #fafafb;
+++  color: rgba(0, 0, 6, 0.8);
++ }
++ 
++ /* Drawn in code with this color: rounded into the screen's edge and into the card */
++ phosh-notch-search .notch-stem {
++-  color: black;
+++  color: #222226;
+++}
+++
+++phosh-notch-search.light .notch-stem {
+++  color: #fafafb;
++ }
++ 
++ phosh-notch-search .card entry {
++-  background: none;
+++  background-color: alpha(white, 0.1);
++   border: none;
+++  border-radius: 12px;
++   box-shadow: none;
++   color: white;
++   caret-color: white;
++   min-height: 40px;
+++  padding: 0 12px;
++   font-size: 1.1em;
++ }
++ 
+++phosh-notch-search.light .card entry {
+++  background-color: rgba(0, 0, 6, 0.08);
+++  color: rgba(0, 0, 6, 0.8);
+++  caret-color: rgba(0, 0, 6, 0.8);
+++}
+++
++ phosh-notch-search .card entry image {
++-  color: alpha(white, 0.6);
+++  color: alpha(white, 0.55);
+++}
+++
+++phosh-notch-search.light .card entry image {
+++  color: rgba(0, 0, 6, 0.45);
++ }
++ 
++ phosh-notch-search .card list {
++   background: none;
++-  margin-top: 4px;
+++  margin-top: 12px;
++ }
++ 
+++/* A result is a row of a boxed list: the rows of a list are one card with lines between them */
++ phosh-notch-search .card list row {
+++  background-color: alpha(white, 0.08);
++   color: white;
++-  border-radius: 16px;
++-  padding: 6px 8px;
+++  border-radius: 0;
+++  padding: 9px 12px;
+++}
+++
+++phosh-notch-search.light .card list row {
+++  background-color: white;
+++  color: rgba(0, 0, 6, 0.8);
+++  border-left: 1px solid rgba(0, 0, 6, 0.07);
+++  border-right: 1px solid rgba(0, 0, 6, 0.07);
+++}
+++
+++phosh-notch-search .card list row:hover {
+++  background-color: alpha(white, 0.11);
++ }
++ 
++-phosh-notch-search .card list row:hover,
++ phosh-notch-search .card list row:active {
++-  background-color: alpha(white, 0.12);
+++  background-color: alpha(white, 0.16);
+++}
+++
+++phosh-notch-search.light .card list row:hover {
+++  background-color: #f6f6f7;
+++}
+++
+++phosh-notch-search.light .card list row:active {
+++  background-color: #ebebec;
+++}
+++
+++phosh-notch-search .card list row:first-child,
+++phosh-notch-search .card list row.provider-header + row {
+++  border-top-left-radius: 12px;
+++  border-top-right-radius: 12px;
+++}
+++
+++phosh-notch-search .card list row:last-child {
+++  border-bottom-left-radius: 12px;
+++  border-bottom-right-radius: 12px;
+++}
+++
+++phosh-notch-search .card list row:not(.provider-header) + row {
+++  border-top: 1px solid alpha(black, 0.36);
+++}
+++
+++phosh-notch-search.light .card list row:not(.provider-header) + row {
+++  border-top-color: rgba(0, 0, 6, 0.07);
+++}
+++
+++phosh-notch-search.light .card list row:first-child,
+++phosh-notch-search.light .card list row.provider-header + row {
+++  border-top: 1px solid rgba(0, 0, 6, 0.07);
+++}
+++
+++phosh-notch-search.light .card list row:last-child {
+++  border-bottom: 1px solid rgba(0, 0, 6, 0.07);
++ }
++ 
++ phosh-notch-search .card scrolledwindow,
++@@ -764,25 +834,37 @@ phosh-notch-search .card viewport {
++ }
++ 
++ phosh-notch-search .card list row .description {
++-  color: alpha(white, 0.6);
+++  color: alpha(white, 0.55);
++   font-size: 0.85em;
++ }
++ 
++-/* A provider's section: its app as a small header above the results */
+++phosh-notch-search.light .card list row .description {
+++  color: rgba(0, 0, 6, 0.45);
+++}
+++
+++/* A provider's section: its app as a small header above its boxed list, as a group's title */
++ phosh-notch-search .card list.provider {
++-  margin-top: 8px;
+++  margin-top: 18px;
++ }
++ 
++-phosh-notch-search .card list row.provider-header {
++-  padding: 2px 8px;
+++phosh-notch-search .card list row.provider-header,
+++phosh-notch-search.light .card list row.provider-header {
+++  background: none;
+++  border: none;
+++  border-radius: 12px;
+++  padding: 0 6px 6px 6px;
++ }
++ 
++ phosh-notch-search .card list row.provider-header label {
++-  color: alpha(white, 0.6);
+++  color: alpha(white, 0.55);
++   font-size: 0.85em;
++   font-weight: bold;
++ }
++ 
+++phosh-notch-search.light .card list row.provider-header label {
+++  color: rgba(0, 0, 6, 0.45);
+++}
+++
++ /*
++  * System modal dialogs (polkit, gcr, ...)
++  */
+diff --git a/src/notch-search.c b/src/notch-search.c
+index 2730f099..a79df703 100644
+--- a/src/notch-search.c
++++ b/src/notch-search.c
+@@ -16,6 +16,7 @@
+ #include "toplevel-manager.h"
+ #include "util.h"
+ 
++#include <gdesktop-enums.h>
+ #include <gio/gdesktopappinfo.h>
+ #include <glib/gi18n.h>
+ #include <handy.h>
+@@ -28,7 +29,7 @@
+  * settings, contacts, calendar, calculator, …) the way GNOME Shell does, following the
+  * search settings of GNOME Settings (org.gnome.desktop.search-providers).
+  * It covers the whole screen so that a tap next to the search, or on the notch again,
+- * closes it.
++ * closes it. Its colors are those of GNOME Settings, light or dark as the style of the apps.
+  */
+ 
+ #define MAX_APP_RESULTS      4
+@@ -46,6 +47,7 @@
+ #define SEARCH_PROVIDER_IFACE    "org.gnome.Shell.SearchProvider2"
+ #define SEARCH_PROVIDER_GROUP    "Shell Search Provider"
+ #define SEARCH_PROVIDERS_SCHEMA  "org.gnome.desktop.search-providers"
++#define INTERFACE_SCHEMA         "org.gnome.desktop.interface"
+ 
+ enum {
+   PROP_0,
+@@ -90,6 +92,7 @@ struct _PhoshNotchSearch {
+ 
+   GDBusConnection  *bus;
+   GPtrArray        *providers;
++  GSettings        *interface_settings;
+   GCancellable     *cancellable; /* of the current search, cancelled by the next one */
+ 
+   GtkGesture       *click_gesture;
+@@ -834,6 +837,20 @@ on_stem_draw (PhoshNotchSearch *self, cairo_t *cr, GtkWidget *stem)
+ }
+ 
+ 
++/* Light or dark as GNOME Settings and the other apps: "default" is their light style */
++static void
++on_color_scheme_changed (PhoshNotchSearch *self)
++{
++  GtkStyleContext *context = gtk_widget_get_style_context (GTK_WIDGET (self));
++
++  if (g_settings_get_enum (self->interface_settings, "color-scheme") ==
++      G_DESKTOP_COLOR_SCHEME_PREFER_DARK)
++    gtk_style_context_remove_class (context, "light");
++  else
++    gtk_style_context_add_class (context, "light");
++}
++
++
+ static gboolean
+ on_key_press (PhoshNotchSearch *self, GdkEventKey *event)
+ {
+@@ -907,6 +924,7 @@ phosh_notch_search_dispose (GObject *object)
+   g_clear_object (&self->click_gesture);
+   g_clear_object (&self->monitor);
+   g_clear_object (&self->bus);
++  g_clear_object (&self->interface_settings);
+ 
+   G_OBJECT_CLASS (phosh_notch_search_parent_class)->dispose (object);
+ }
+@@ -954,6 +972,11 @@ phosh_notch_search_constructed (GObject *object)
+   else
+     load_providers (self);
+ 
++  self->interface_settings = g_settings_new (INTERFACE_SCHEMA);
++  g_signal_connect_object (self->interface_settings, "changed::color-scheme",
++                           G_CALLBACK (on_color_scheme_changed), self, G_CONNECT_SWAPPED);
++  on_color_scheme_changed (self);
++
+   self->card = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
+   gtk_style_context_add_class (gtk_widget_get_style_context (self->card), "card");
+ 
+diff --git a/src/stylesheet/common.css b/src/stylesheet/common.css
+index ab65f105..3b034656 100644
+--- a/src/stylesheet/common.css
++++ b/src/stylesheet/common.css
+@@ -708,7 +708,8 @@ phosh-lockscreen phosh-widget-box {
+ }
+ 
+ /*
+- * Plinius: the search that unfolds from the notch, black like the notch itself
++ * Plinius: the search that unfolds from the notch, in the colors of GNOME Settings: its window's
++ * background, the results in boxed lists. Dark as the dark style, light (.light) otherwise.
+  */
+ 
+ phosh-notch-search {
+@@ -716,45 +717,114 @@ phosh-notch-search {
+ }
+ 
+ phosh-notch-search .card {
+-  background-color: black;
++  background-color: #222226;
+   color: white;
+   border-radius: 24px;
+-  padding: 4px 8px 8px 8px;
++  padding: 6px 12px 12px 12px;
++}
++
++phosh-notch-search.light .card {
++  background-color: #fafafb;
++  color: rgba(0, 0, 6, 0.8);
+ }
+ 
+ /* Drawn in code with this color: rounded into the screen's edge and into the card */
+ phosh-notch-search .notch-stem {
+-  color: black;
++  color: #222226;
++}
++
++phosh-notch-search.light .notch-stem {
++  color: #fafafb;
+ }
+ 
+ phosh-notch-search .card entry {
+-  background: none;
++  background-color: alpha(white, 0.1);
+   border: none;
++  border-radius: 12px;
+   box-shadow: none;
+   color: white;
+   caret-color: white;
+   min-height: 40px;
++  padding: 0 12px;
+   font-size: 1.1em;
+ }
+ 
++phosh-notch-search.light .card entry {
++  background-color: rgba(0, 0, 6, 0.08);
++  color: rgba(0, 0, 6, 0.8);
++  caret-color: rgba(0, 0, 6, 0.8);
++}
++
+ phosh-notch-search .card entry image {
+-  color: alpha(white, 0.6);
++  color: alpha(white, 0.55);
++}
++
++phosh-notch-search.light .card entry image {
++  color: rgba(0, 0, 6, 0.55);
+ }
+ 
+ phosh-notch-search .card list {
+   background: none;
+-  margin-top: 4px;
++  margin-top: 12px;
+ }
+ 
++/* A result is a row of a boxed list: the rows of a list are one card with lines between them */
+ phosh-notch-search .card list row {
++  background-color: alpha(white, 0.08);
+   color: white;
+-  border-radius: 16px;
+-  padding: 6px 8px;
++  border-radius: 0;
++  padding: 9px 12px;
++}
++
++phosh-notch-search.light .card list row {
++  background-color: white;
++  color: rgba(0, 0, 6, 0.8);
++  border-left: 1px solid rgba(0, 0, 6, 0.07);
++  border-right: 1px solid rgba(0, 0, 6, 0.07);
++}
++
++phosh-notch-search .card list row:hover {
++  background-color: alpha(white, 0.11);
+ }
+ 
+-phosh-notch-search .card list row:hover,
+ phosh-notch-search .card list row:active {
+-  background-color: alpha(white, 0.12);
++  background-color: alpha(white, 0.16);
++}
++
++phosh-notch-search.light .card list row:hover {
++  background-color: #f6f6f7;
++}
++
++phosh-notch-search.light .card list row:active {
++  background-color: #ebebec;
++}
++
++phosh-notch-search .card list row:first-child,
++phosh-notch-search .card list row.provider-header + row {
++  border-top-left-radius: 12px;
++  border-top-right-radius: 12px;
++}
++
++phosh-notch-search .card list row:last-child {
++  border-bottom-left-radius: 12px;
++  border-bottom-right-radius: 12px;
++}
++
++phosh-notch-search .card list row:not(.provider-header) + row {
++  border-top: 1px solid alpha(black, 0.36);
++}
++
++phosh-notch-search.light .card list row:not(.provider-header) + row {
++  border-top-color: rgba(0, 0, 6, 0.07);
++}
++
++phosh-notch-search.light .card list row:first-child,
++phosh-notch-search.light .card list row.provider-header + row {
++  border-top: 1px solid rgba(0, 0, 6, 0.07);
++}
++
++phosh-notch-search.light .card list row:last-child {
++  border-bottom: 1px solid rgba(0, 0, 6, 0.07);
+ }
+ 
+ phosh-notch-search .card scrolledwindow,
+@@ -764,25 +834,37 @@ phosh-notch-search .card viewport {
+ }
+ 
+ phosh-notch-search .card list row .description {
+-  color: alpha(white, 0.6);
++  color: alpha(white, 0.55);
+   font-size: 0.85em;
+ }
+ 
+-/* A provider's section: its app as a small header above the results */
++phosh-notch-search.light .card list row .description {
++  color: rgba(0, 0, 6, 0.55);
++}
++
++/* A provider's section: its app as a small header above its boxed list, as a group's title */
+ phosh-notch-search .card list.provider {
+-  margin-top: 8px;
++  margin-top: 18px;
+ }
+ 
+-phosh-notch-search .card list row.provider-header {
+-  padding: 2px 8px;
++phosh-notch-search .card list row.provider-header,
++phosh-notch-search.light .card list row.provider-header {
++  background: none;
++  border: none;
++  border-radius: 12px;
++  padding: 0 6px 6px 6px;
+ }
+ 
+ phosh-notch-search .card list row.provider-header label {
+-  color: alpha(white, 0.6);
++  color: alpha(white, 0.55);
+   font-size: 0.85em;
+   font-weight: bold;
+ }
+ 
++phosh-notch-search.light .card list row.provider-header label {
++  color: rgba(0, 0, 6, 0.55);
++}
++
+ /*
+  * System modal dialogs (polkit, gcr, ...)
+  */

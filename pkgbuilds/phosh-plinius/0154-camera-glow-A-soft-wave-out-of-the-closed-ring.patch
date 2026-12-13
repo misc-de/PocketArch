@@ -1,0 +1,270 @@
+From 1424cf2ed2954b719401f10fcbf1ccc306edb935 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 15:31:28 +0100
+Subject: [PATCH] camera-glow: A soft wave out of the closed ring
+
+Plinius: once the ring around the camera was closed it stood still, and
+a still ring is easy to overlook. Now a soft round wave of light leaves
+the ring every 2.4 s and runs outward, 14 px beyond the ring's light,
+fast at first, then slower, fading as it goes; the rest of the beat is
+still. It is the same soft light as the voice assistant's thinking, but
+a perfect circle on a steady beat that leaves the ring behind, always
+white, so the two don't get mixed up. The ring itself never dims. The
+first wave comes as the ring closes; when the camera goes off the waves
+fade within a quarter of a second while the ring runs back. Between two
+waves no frame is drawn. The surface grows by the wave's reach, a turn
+of the screen keeps the beat.
+---
+ src/camera-glow.c | 144 ++++++++++++++++++++++++++++++++++++----------
+ 1 file changed, 114 insertions(+), 30 deletions(-)
+
+diff --git a/src/camera-glow.c b/src/camera-glow.c
+index 19e9e2e1..342f0653 100644
+--- a/src/camera-glow.c
++++ b/src/camera-glow.c
+@@ -25,9 +25,12 @@
+  * The glow is a soft white disc behind the camera hole. The hole itself has no pixels,
+  * so what shows is a ring of light around it, wherever exactly the hole sits in the
+  * notch. The ring charges up clockwise from the top when the camera goes on and runs
+- * back the same way when it goes off. The surface takes no input: the notch stays tappable. When the screen turns,
+- * the glow moves along with the camera to the screen's side or bottom. Without a notch
+- * (no panel data) or on a mirrored screen there is no glow.
++ * back the same way when it goes off. While the ring is closed, a soft round wave of light
++ * leaves it every PULSE_US and runs outward, fading as it goes: the same soft light as the
++ * voice assistant's thinking, but a perfect circle on a steady beat, so the two don't get
++ * mixed up. The ring itself never dims. The surface takes no input: the notch stays
++ * tappable. When the screen turns, the glow moves along with the camera to the screen's side
++ * or bottom. Without a notch (no panel data) or on a mirrored screen there is no glow.
+  */
+ 
+ #define BRIDGE_NAME      "org.plinius.CameraBridge"
+@@ -37,6 +40,11 @@
+ #define GLOW_SPREAD 5     /* how far the light reaches beyond the notch, logical px */
+ #define SWEEP_US    800000 /* once around the hole */
+ #define SWEEP_HEAD  (G_PI / 3) /* the soft front of the sweep, radians */
++#define PULSE_US      2400000 /* a wave leaves the closed ring this often */
++#define PULSE_RUN_US  1600000 /* its way out; the rest of the beat is still */
++#define PULSE_REACH   14      /* how far beyond the ring's light the wave runs, logical px */
++#define PULSE_PEAK    0.6     /* the wave's light as it leaves the ring */
++#define PULSE_FADE_US 250000  /* the waves stop softly when the camera goes off */
+ 
+ struct _PhoshCameraGlow {
+   GObject           parent;
+@@ -49,6 +57,8 @@ struct _PhoshCameraGlow {
+   GdkRectangle      notch;     /* in surface coordinates */
+   double            level;     /* 0 … 1, how far around the hole the light is now */
+   gboolean          on;        /* where the sweep goes */
++  double            pulse;     /* 0 … 1, how strong the waves are now */
++  gint64            beat_us;   /* time since the ring closed, for the waves */
+   guint             tick_id;
+   gint64            last_frame;
+ };
+@@ -142,12 +152,50 @@ create_sweep_mask (double level, double cx, double cy, double radius)
+ }
+ 
+ 
+-static gboolean
+-on_draw (PhoshCameraGlow *self, cairo_t *cr, GtkWidget *area)
++/*
++ * The wave out of the closed ring around (@cx, @cy), whose hole has the radius @inner, at @beat_us
++ * into the beat, with the strength @weight: a soft round band that leaves the ring's light fast,
++ * slows down as it goes and fades out. Between two waves nothing moves.
++ */
++static void
++paint_pulse (cairo_t *cr, double cx, double cy, double inner, double weight, gint64 beat_us)
++{
++  double run = (double) (beat_us % PULSE_US) / PULSE_RUN_US;
++  double eased, radius, width, alpha, from, to;
++  cairo_pattern_t *wave;
++
++  if (weight <= 0 || run >= 1)
++    return;
++
++  eased = 1 - pow (1 - run, 3);
++  /* Born inside the ring's light, so it doesn't pop up out of nothing; its outer edge ends at the
++   * surface's */
++  radius = inner + 1 + eased * (GLOW_SPREAD + PULSE_REACH - 5);
++  width = 2 + 2 * eased;
++  alpha = weight * PULSE_PEAK * pow (1 - run, 1.5);
++  from = MAX (0, radius - width);
++  to = radius + width;
++
++  wave = cairo_pattern_create_radial (cx, cy, from, cx, cy, to);
++  cairo_pattern_add_color_stop_rgba (wave, 0.0, 1, 1, 1, 0);
++  cairo_pattern_add_color_stop_rgba (wave, (radius - from) / (to - from), 1, 1, 1, alpha);
++  cairo_pattern_add_color_stop_rgba (wave, 1.0, 1, 1, 1, 0);
++  cairo_set_source (cr, wave);
++  cairo_new_path (cr);
++  cairo_arc (cr, cx, cy, to, 0, 2 * G_PI);
++  cairo_fill (cr);
++  cairo_pattern_destroy (wave);
++}
++
++
++/*
++ * The glow around the notch's centre (@cx, @cy), whose hole has the radius @inner: the ring as far
++ * around as @level, the waves out of it with the strength @pulse, @beat_us into their beat.
++ */
++static void
++paint_glow (cairo_t *cr, double cx, double cy, double inner, double level, double pulse,
++            gint64 beat_us)
+ {
+-  double cx = self->notch.x + self->notch.width / 2.0;
+-  double cy = self->notch.y + self->notch.height / 2.0;
+-  double inner = MIN (self->notch.width, self->notch.height) / 2.0;
+   double outer = inner + GLOW_SPREAD;
+   double edge = inner / outer;
+   cairo_pattern_t *glow = cairo_pattern_create_radial (cx, cy, 0, cx, cy, outer);
+@@ -163,17 +211,32 @@ on_draw (PhoshCameraGlow *self, cairo_t *cr, GtkWidget *area)
+   cairo_paint (cr);
+ 
+   cairo_set_operator (cr, CAIRO_OPERATOR_OVER);
+-  cairo_set_source (cr, glow);
+-  if (self->level >= 1) {
+-    cairo_paint (cr);
+-  } else if (self->level > 0) {
++  if (level >= 1) {
++    /* Only the disc: the surface is larger than the light, for the waves */
++    cairo_set_source (cr, glow);
++    cairo_arc (cr, cx, cy, outer, 0, 2 * G_PI);
++    cairo_fill (cr);
++  } else if (level > 0) {
+     /* A little beyond the light, the outer edge of the mesh isn't antialiased */
+-    cairo_pattern_t *mask = create_sweep_mask (self->level, cx, cy, outer + 2);
++    cairo_pattern_t *mask = create_sweep_mask (level, cx, cy, outer + 2);
+ 
++    cairo_set_source (cr, glow);
+     cairo_mask (cr, mask);
+     cairo_pattern_destroy (mask);
+   }
+   cairo_pattern_destroy (glow);
++  paint_pulse (cr, cx, cy, inner, pulse, beat_us);
++}
++
++
++static gboolean
++on_draw (PhoshCameraGlow *self, cairo_t *cr, GtkWidget *area)
++{
++  paint_glow (cr,
++              self->notch.x + self->notch.width / 2.0,
++              self->notch.y + self->notch.height / 2.0,
++              MIN (self->notch.width, self->notch.height) / 2.0,
++              self->level, self->pulse, self->beat_us);
+ 
+   return GDK_EVENT_STOP;
+ }
+@@ -198,6 +261,8 @@ destroy_surface (PhoshCameraGlow *self)
+   self->tick_id = 0;
+   g_clear_pointer (&self->surface, gtk_widget_destroy);
+   self->level = 0;
++  self->pulse = 0;
++  self->beat_us = 0;
+ }
+ 
+ 
+@@ -207,29 +272,46 @@ on_swept_out (gpointer user_data)
+ {
+   PhoshCameraGlow *self = PHOSH_CAMERA_GLOW (user_data);
+ 
+-  if (!self->on && self->level <= 0)
++  if (!self->on && self->level <= 0 && self->pulse <= 0)
+     destroy_surface (self);
+   g_object_unref (self);
+   return G_SOURCE_REMOVE;
+ }
+ 
+ 
++/*
++ * One frame @frame_us long: the sweep goes on; once the ring is closed the waves beat, from the
++ * moment it closes, and when the camera goes off they fade while the ring runs back.
++ */
++static void
++step_glow (PhoshCameraGlow *self, gint64 frame_us)
++{
++  double step = (double) frame_us / SWEEP_US;
++
++  self->level = CLAMP (self->level + (self->on ? step : -step), 0, 1);
++  if (self->on && self->level >= 1)
++    self->pulse = 1;
++  else
++    self->pulse = MAX (0, self->pulse - (double) frame_us / PULSE_FADE_US);
++  self->beat_us = self->pulse > 0 ? self->beat_us + frame_us : 0;
++}
++
++
++/* Runs as long as anything shows: the waves move all the time the camera is on */
+ static gboolean
+ on_tick (GtkWidget *surface, GdkFrameClock *clock, gpointer user_data)
+ {
+   PhoshCameraGlow *self = PHOSH_CAMERA_GLOW (user_data);
+   gint64 now = gdk_frame_clock_get_frame_time (clock);
+-  double step = self->last_frame ? (double)(now - self->last_frame) / SWEEP_US : 0;
++  gint64 frame_us = self->last_frame ? now - self->last_frame : 0;
+ 
++  step_glow (self, frame_us);
+   self->last_frame = now;
+-  self->level = CLAMP (self->level + (self->on ? step : -step), 0, 1);
+-  gtk_widget_queue_draw (surface);
++  /* Between two waves nothing changes: no new frame then, past the one that clears the last wave */
++  if (self->level < 1 || self->pulse < 1 || self->beat_us % PULSE_US < PULSE_RUN_US + frame_us)
++    gtk_widget_queue_draw (surface);
+ 
+-  if (self->on && self->level >= 1) {
+-    self->tick_id = 0;
+-    return G_SOURCE_REMOVE;
+-  }
+-  if (!self->on && self->level <= 0) {
++  if (!self->on && self->level <= 0 && self->pulse <= 0) {
+     self->tick_id = 0;
+     g_idle_add (on_swept_out, g_object_ref (self));
+     return G_SOURCE_REMOVE;
+@@ -312,7 +394,7 @@ create_surface (PhoshCameraGlow *self)
+       !phosh_camera_glow_get_turned_hole (monitor, &upright, &hole))
+     return FALSE;
+ 
+-  /* The surface covers the hole and the light around it, as far as it is on the screen */
++  /* The surface covers the hole and the light and waves around it, as far as it is on the screen */
+   scale = phosh_monitor_get_fractional_scale (monitor);
+   screen.width = monitor->width / scale;
+   screen.height = monitor->height / scale;
+@@ -321,10 +403,10 @@ create_surface (PhoshCameraGlow *self)
+     screen.height = monitor->width / scale;
+   }
+   box = (GdkRectangle) {
+-    .x = hole.x - GLOW_SPREAD,
+-    .y = hole.y - GLOW_SPREAD,
+-    .width = hole.width + 2 * GLOW_SPREAD,
+-    .height = hole.height + 2 * GLOW_SPREAD,
++    .x = hole.x - GLOW_SPREAD - PULSE_REACH,
++    .y = hole.y - GLOW_SPREAD - PULSE_REACH,
++    .width = hole.width + 2 * (GLOW_SPREAD + PULSE_REACH),
++    .height = hole.height + 2 * (GLOW_SPREAD + PULSE_REACH),
+   };
+   if (!gdk_rectangle_intersect (&box, &screen, &box))
+     return FALSE;
+@@ -367,7 +449,8 @@ create_surface (PhoshCameraGlow *self)
+ static void
+ on_monitor_configured (PhoshCameraGlow *self)
+ {
+-  double level = self->level;
++  double level = self->level, pulse = self->pulse;
++  gint64 beat_us = self->beat_us;
+ 
+   if (!self->surface)
+     return;
+@@ -377,9 +460,10 @@ on_monitor_configured (PhoshCameraGlow *self)
+     return;
+ 
+   self->level = level;
++  self->pulse = pulse;
++  self->beat_us = beat_us;
+   gtk_widget_queue_draw (self->surface);
+-  if ((self->on && level < 1) || !self->on)
+-    start_sweep (self);
++  start_sweep (self);
+ }
+ 
+ 
+-- 
+2.56.1
+

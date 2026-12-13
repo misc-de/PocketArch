@@ -1,21 +1,24 @@
 /*
  * Harness for the drag of app-grid-button.c of phosh-plinius 0150 (the block between
  * "Plinius drag:" and "Plinius drag end", taken from the patch, see
- * test_desktop_phosh_app_grid_drag.py): a long press on an app of the main grid shows its menu
- * without making it modal; lifted, the menu becomes modal; moved on, the menu closes and the
- * button reports the finger. A PhoshAppGridButton here is a plain struct with the fields that
- * block uses; the GTK calls it makes print what they would do.
+ * test_desktop_phosh_app_grid_drag.py): a long press on an app of the main grid buzzes and lifts
+ * the app, the button reports the finger; held still, it buzzes again after a while and shows the
+ * menu, not modal; moved on, the menu stays away or closes. A PhoshAppGridButton here is a plain
+ * struct with the fields that block uses; the GTK and GLib calls it makes print what they would
+ * do.
  *
  *   stdin "draggable 0|1"   phosh_app_grid_button_plinius_set_draggable ()
- *   stdin "long"            the long press: plinius_drag_held ()
+ *   stdin "long"            the long press at 10,20: on_long_pressed ()
+ *   stdin "wait"            the menu's timeout runs out, if one is pending
  *   stdin "move DX DY"      the move gesture's ::drag-update, the touch began at 10,20
  *   stdin "end"             the move gesture's ::drag-end
  *   stdin "cancel"          the move gesture's ::cancel
  *   stdin "closed"          the menu's ::closed
  *   stdin "quit"            ends it
  *
- * stdout: "claim" (the long press claims the touch), "modal 0|1", "popdown", "begin X Y",
- * "motion X Y", "end 0|1" (dropped), "done" after each command, "exit".
+ * stdout: "claim" (the long press claims the touch), "modal 0|1", "buzz" (haptic feedback),
+ * "timer MS", "untimer", "menu" (the menu pops up), "popdown", "begin X Y", "motion X Y",
+ * "end 0|1" (dropped), "done" after each command, "exit".
  */
 #include <glib.h>
 #include <stdarg.h>
@@ -41,6 +44,7 @@ typedef struct {
   gboolean   plinius_draggable;
   gboolean   plinius_held;
   gboolean   plinius_dragging;
+  guint      plinius_menu_id;
 } PhoshAppGridButtonPrivate;
 
 typedef struct {
@@ -51,6 +55,7 @@ typedef struct {
 #define GTK_POPOVER(p) ((GtkPopover *) (p))
 #define GTK_WIDGET(w) ((GtkWidget *) (w))
 #define GTK_GESTURE_DRAG(g) ((GtkGestureDrag *) (g))
+#define PHOSH_APP_GRID_BUTTON(b) ((PhoshAppGridButton *) (b))
 
 /* GTK's default gtk-dnd-drag-threshold */
 #define DRAG_THRESHOLD 8
@@ -104,6 +109,41 @@ gtk_drag_check_threshold (GtkWidget *widget, int start_x, int start_y, int curre
   return ABS (current_x - start_x) > DRAG_THRESHOLD || ABS (current_y - start_y) > DRAG_THRESHOLD;
 }
 
+static void
+phosh_trigger_feedback (const char *name, gboolean important)
+{
+  say ("buzz");
+}
+
+static void
+context_menu (GtkWidget *widget, void *event)
+{
+  say ("menu");
+}
+
+/* One timeout at a time, as the block keeps one */
+static GSourceFunc timer_func;
+static gpointer timer_data;
+
+static guint
+fake_timeout_add (guint interval, GSourceFunc func, gpointer data)
+{
+  say ("timer %u", interval);
+  timer_func = func;
+  timer_data = data;
+  return 7;
+}
+#define g_timeout_add fake_timeout_add
+
+static gboolean
+fake_source_remove (guint id)
+{
+  say ("untimer");
+  timer_func = NULL;
+  return TRUE;
+}
+#define g_source_remove fake_source_remove
+
 enum {
   APP_LAUNCHED,
   PLINIUS_DRAG_BEGIN,
@@ -134,11 +174,19 @@ emit (guint id, ...)
 
 #include APP_GRID_DRAG_SOURCE
 
+/* As app-grid-button.c has it */
+static void
+on_long_pressed (GtkWidget *self, double x, double y, GtkGesture *gesture)
+{
+  if (!plinius_drag_held (PHOSH_APP_GRID_BUTTON (self), gesture, x, y))
+    context_menu (self, NULL);
+}
+
 int
 main (void)
 {
   static Fake popover, gesture;
-  PhoshAppGridButton button = { { &popover, FALSE, FALSE, FALSE } };
+  PhoshAppGridButton button = { { &popover, FALSE, FALSE, FALSE, 0 } };
   char line[256];
 
   say ("ready");
@@ -149,7 +197,13 @@ main (void)
     if (sscanf (line, "draggable %d", &flag) == 1) {
       button.priv.plinius_draggable = flag;
     } else if (strncmp (line, "long", 4) == 0) {
-      plinius_drag_held (&button, &gesture);
+      on_long_pressed ((GtkWidget *) &button, START_X, START_Y, &gesture);
+    } else if (strncmp (line, "wait", 4) == 0) {
+      GSourceFunc func = timer_func;
+
+      timer_func = NULL;
+      if (func && func (timer_data) != G_SOURCE_REMOVE)
+        say ("timer kept");
     } else if (sscanf (line, "move %lf %lf", &dx, &dy) == 2) {
       plinius_drag_update (&button, dx, dy, &gesture);
     } else if (strncmp (line, "end", 3) == 0) {
