@@ -40,6 +40,9 @@ static const HubChild hub_children[] = {
     { "wacom", "connected-devices" },
     { "users", "accounts" },
     { "online-accounts", "accounts" },
+    /* GNOME's Wellbeing as "Screen Time" (cc-panel-loader.c), the steps only with plinius-steps */
+    { "wellbeing", "health" },
+    { "steps", "health" },
     /* The assistant button first on the voice assistant's page; without it, with the keyboard */
     { "assistant", "ai", .requires = AI_SCHEMA },
     { "assistant", "keyboard", .unless = AI_SCHEMA },

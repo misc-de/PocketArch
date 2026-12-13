@@ -478,6 +478,29 @@ open_page (DataUsage *self)
     g_object_add_weak_pointer (G_OBJECT (self->page), (gpointer *) &self->page);
     g_object_set_data_full (G_OBJECT (self->page), "plinius-datausage", data_usage_ref (self), page_gone);
 
+    /* The plan first, what was used below it */
+    group = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());
+    adw_preferences_group_set_title (group, P_("Plan"));
+    adw_preferences_group_set_description (group, P_("The phone counts the data itself, the provider may count a "
+                                                     "little differently. Set the limit somewhat below the one of "
+                                                     "the contract."));
+    self->day_row = ADW_SPIN_ROW (adw_spin_row_new_with_range (1, 31, 1));
+    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->day_row), P_("Period Starts On Day"));
+    adw_action_row_set_subtitle (ADW_ACTION_ROW (self->day_row),
+                                 P_("Of each month; in shorter months on their last day"));
+    adw_preferences_group_add (group, GTK_WIDGET (self->day_row));
+    self->warning_row = ADW_SWITCH_ROW (adw_switch_row_new ());
+    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->warning_row), P_("Data Warning"));
+    adw_action_row_set_subtitle (ADW_ACTION_ROW (self->warning_row), P_("A notification when reached"));
+    adw_preferences_group_add (group, GTK_WIDGET (self->warning_row));
+    self->warning_value = amount_row (group, P_("Warn At"));
+    self->limit_row = ADW_SWITCH_ROW (adw_switch_row_new ());
+    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->limit_row), P_("Data Limit"));
+    adw_action_row_set_subtitle (ADW_ACTION_ROW (self->limit_row), P_("Mobile data pauses when reached"));
+    adw_preferences_group_add (group, GTK_WIDGET (self->limit_row));
+    self->limit_value = amount_row (group, P_("Limit"));
+    adw_preferences_page_add (page, group);
+
     group = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());
     adw_preferences_group_set_title (group, P_("This Billing Period"));
     self->used_row = ADW_ACTION_ROW (adw_action_row_new ());
@@ -514,28 +537,6 @@ open_page (DataUsage *self)
     self->previous = value_label (self->previous_row);
     gtk_widget_set_visible (GTK_WIDGET (self->previous_row), FALSE);
     adw_preferences_group_add (group, GTK_WIDGET (self->previous_row));
-    adw_preferences_page_add (page, group);
-
-    group = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());
-    adw_preferences_group_set_title (group, P_("Plan"));
-    adw_preferences_group_set_description (group, P_("The phone counts the data itself, the provider may count a "
-                                                     "little differently. Set the limit somewhat below the one of "
-                                                     "the contract."));
-    self->day_row = ADW_SPIN_ROW (adw_spin_row_new_with_range (1, 31, 1));
-    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->day_row), P_("Period Starts On Day"));
-    adw_action_row_set_subtitle (ADW_ACTION_ROW (self->day_row),
-                                 P_("Of each month; in shorter months on their last day"));
-    adw_preferences_group_add (group, GTK_WIDGET (self->day_row));
-    self->warning_row = ADW_SWITCH_ROW (adw_switch_row_new ());
-    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->warning_row), P_("Data Warning"));
-    adw_action_row_set_subtitle (ADW_ACTION_ROW (self->warning_row), P_("A notification when reached"));
-    adw_preferences_group_add (group, GTK_WIDGET (self->warning_row));
-    self->warning_value = amount_row (group, P_("Warn At"));
-    self->limit_row = ADW_SWITCH_ROW (adw_switch_row_new ());
-    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->limit_row), P_("Data Limit"));
-    adw_action_row_set_subtitle (ADW_ACTION_ROW (self->limit_row), P_("Mobile data pauses when reached"));
-    adw_preferences_group_add (group, GTK_WIDGET (self->limit_row));
-    self->limit_value = amount_row (group, P_("Limit"));
     adw_preferences_page_add (page, group);
 
     g_signal_connect_swapped (self->day_row, "notify::value", G_CALLBACK (plan_changed), self);

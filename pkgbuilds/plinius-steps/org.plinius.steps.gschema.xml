@@ -10,7 +10,7 @@
       <range min="1000" max="50000"/>
       <default>8000</default>
       <summary>Daily goal</summary>
-      <description>The steps a day the Steps app measures against.</description>
+      <description>The steps a day Settings > Health > Steps measures against.</description>
     </key>
   </schema>
 </schemalist>

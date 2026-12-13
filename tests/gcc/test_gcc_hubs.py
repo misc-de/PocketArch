@@ -1,4 +1,4 @@
-# The hubs (shell/cc-plinius-hubs.c) and the hub panels Connected Devices and Accounts
+# The hubs (shell/cc-plinius-hubs.c) and the hub panels Connected Devices, Accounts and Health
 # (cc-plinius-hub-panels.c): which panel gets a row on which hub's page instead of one in the
 # panel list, the parameters a hub gets for one of its panels, the titles of panels opened as a
 # hub's pages, and the rows: texts and icons from the panel list's model, following each panel's
@@ -26,6 +26,7 @@ GLUE = r'''
 
 GType cc_connected_devices_panel_get_type (void);
 GType cc_accounts_panel_get_type (void);
+GType cc_health_panel_get_type (void);
 
 /* A panel that opens from a hub: says what it got */
 #define GCC_TYPE_CHILD_PANEL (gcc_child_panel_get_type ())
@@ -150,6 +151,8 @@ gcc_test_create_panel (GccTest *t)
                              "Connected Devices", NULL);
     if (g_strcmp0 (hub, "accounts") == 0)
         return g_object_new (cc_accounts_panel_get_type (), "window", t->window, "title", "Accounts", NULL);
+    if (g_strcmp0 (hub, "health") == 0)
+        return g_object_new (cc_health_panel_get_type (), "window", t->window, "title", "Health", NULL);
     panel = g_object_new (GCC_TYPE_OTHER_HUB, "window", t->window, NULL);
     t->page = GCC_OTHER_HUB (panel)->page;
     return panel;
@@ -230,6 +233,7 @@ gcc_test_call (GccTest *t, const char *name, JsonArray *args, JsonBuilder *resul
 
 CHILDREN = {"connected-devices": ["usb", "streaming", "printers", "mouse", "wacom"],
             "accounts": ["users", "online-accounts"],
+            "health": ["wellbeing", "steps"],
             "ai": ["assistant"],
             "system": ["updates"],
             "security": ["updates"]}
@@ -243,6 +247,8 @@ MODEL = {
     "wacom": ("Wacom Tablet", "Stylus and tablet", "input-tablet"),
     "users": ("Users", "Your account", "system-users"),
     "online-accounts": ("Online Accounts", "Mail, calendars, contacts", "goa-panel"),
+    "wellbeing": ("Screen Time", "Daily use of the phone, limits and breaks", "org.gnome.Settings-screen-time-symbolic"),
+    "steps": ("Steps", "Your steps of today and of the last week", "plinius-steps-symbolic"),
     "assistant": ("Assistant Button", "Short, double and long press", "input-keyboard"),
     "updates": ("Updates", "System and app updates", "software-update-available"),
 }
@@ -297,6 +303,7 @@ def hub_rows(screen):
     ("usb", "connected-devices"), ("streaming", "connected-devices"),
     ("printers", "connected-devices"), ("mouse", "connected-devices"),
     ("wacom", "connected-devices"), ("users", "accounts"), ("online-accounts", "accounts"),
+    ("wellbeing", "health"), ("steps", "health"),
     # With plinius-ai on the voice assistant's page
     ("assistant", "ai"),
     # Its first hub is the one it opens on
@@ -372,6 +379,25 @@ def test_accounts_has_users_and_online_accounts(program, gcc_world):
     s = r.dump("main")
     assert s.has(type="CcAccountsPanel")
     assert hub_rows(s) == [("Users", "Your account"), ("Online Accounts", "Mail, calendars, contacts")]
+
+
+def test_health_has_screen_time_and_steps(program, gcc_world):
+    r = run(gcc_world, program, [settle(), dump("main"), call("open", "steps"), wait_for(type="GccChildPanel"),
+                                 dump("steps")], hub="health")
+    s = r.dump("main")
+    assert s.has(type="CcHealthPanel")
+    assert hub_rows(s) == [("Screen Time", "Daily use of the phone, limits and breaks"),
+                           ("Steps", "Your steps of today and of the last week")]
+    assert [icons_of(n) for n in s.find(type="CcListRow")] == [["org.gnome.Settings-screen-time-symbolic"],
+                                                               ["plinius-steps-symbolic"]]
+    assert r.value("open") == {"type": "GccChildPanel", "title": "Steps"}
+    assert not r.warnings()
+
+
+def test_health_without_plinius_steps_has_screen_time_only(program, gcc_world):
+    # The Steps panel's static init hides it without org.plinius.steps
+    r = run(gcc_world, program, [settle(), dump("main")], hub="health", visibility={"steps": "hidden"})
+    assert hub_rows(r.dump("main")) == [("Screen Time", "Daily use of the phone, limits and breaks")]
 
 
 @pytest.mark.parametrize("hub, rows", [

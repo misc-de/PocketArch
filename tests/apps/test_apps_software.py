@@ -12,13 +12,13 @@ import builtins
 import datetime
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import threading
 import time
 import types
-import xml.etree.ElementTree as ET
 
 import pytest
 
@@ -1601,7 +1601,7 @@ def test_plinius_catalog_offers_mail_under_recommended_until_installed(mod, cata
 def test_plinius_catalog_entries_name_our_packages_in_every_language(mod):
     cpts = plinius_catalog(mod)
     assert {c.get_pkgname() for c in cpts} == {"plinius-retro-games", "salutations", "warnings-de",
-                                               "weather-radar-de", "plinius-steps"}
+                                               "weather-radar-de"}
     for cpt in cpts:
         assert (PKG / cpt.get_pkgname() / "PKGBUILD").is_file()
     mail = next(c for c in cpts if c.get_id() == "net.dunevent.Salutations")
@@ -1647,44 +1647,18 @@ def test_standalone_apps_offered_but_not_preinstalled(mod, catalog):
         assert mod.in_category(app, "recommended") and mod.Window.offered(window, app)
 
 
-def test_steps_recommended_preinstalled_and_offered_once_removed(mod, catalog):
-    # The Steps app is preinstalled through recommended.list (above "# Not preinstalled"), so it
-    # can be removed; no package of the system depends on it, and the catalog offers it again
+def test_steps_are_no_app_but_come_with_the_device(mod):
+    # The steps are a page of GNOME Settings (Health > Steps), no app: neither recommended nor in
+    # the catalog, but a dependency of the device package and in the image
     listed = (PKG / "plinius-apps" / "recommended.list").read_text().splitlines()
-    assert listed.count("plinius-steps") == 1
-    assert listed.index("plinius-steps") < listed.index("# Not preinstalled")
-    assert "plinius-steps" not in (PKG / "device-volla-ansuz" / "PKGBUILD").read_text()
-    assert "plinius-steps" not in (PKG.parent / "image" / "mkimage.sh").read_text()
-    cpts = plinius_catalog(mod)
-    cpt = next(c for c in cpts if c.get_id() == "org.plinius.Steps")
-    assert cpt.get_pkgname() == "plinius-steps"
-    launchable = cpt.get_launchable(mod.AppStream.LaunchableKind.DESKTOP_ID).get_entries()
-    assert launchable == ["org.plinius.Steps.desktop"]
-    assert (PKG / "plinius-steps" / "org.plinius.Steps.desktop").is_file()
-    # Name and summary as the app's launcher has them, a description, in every language
-    desktop = (PKG / "plinius-steps" / "org.plinius.Steps.desktop").read_text().splitlines()
-    xml = ET.parse(PKG / "plinius-software" / "plinius.xml").getroot()
-    entry = next(c for c in xml if c.findtext("id") == "org.plinius.Steps")
-    lang_of = "{http://www.w3.org/XML/1998/namespace}lang"
-    for lang in LANGS:
-        names = [e.text for e in entry.findall("name") if e.get(lang_of) == lang]
-        summaries = [e.text for e in entry.findall("summary") if e.get(lang_of) == lang]
-        descriptions = [e for e in entry.findall("description") if e.get(lang_of) == lang]
-        assert len(names) == len(summaries) == len(descriptions) == 1, lang
-        assert f"Name[{lang}]={names[0]}" in desktop, lang
-        assert f"Comment[{lang}]={summaries[0]}" in desktop, lang
-        assert len(descriptions[0].findall("p")) == 2, lang
-    cpt.set_context_locale("de")
-    assert cpt.get_name() == "Schritte"
-    # The catalog icon is drawn from a copy of the app's own icon
-    assert ((PKG / "plinius-software" / "org.plinius.Steps.svg").read_bytes()
-            == (PKG / "plinius-steps" / "org.plinius.Steps.svg").read_bytes())
-    # Removed: offered under "Recommended"
-    window = types.SimpleNamespace(shown={mod.PHONE, mod.SCALED})
-    apps, _pool = catalog(cpts, sl=["plinius plinius-steps 0.1-1"], recommended=["plinius-steps"])
-    app = next(a for a in apps if a.id == "org.plinius.Steps")
-    assert not app.installed and app.recommended and app.rating == mod.PHONE
-    assert mod.in_category(app, "recommended") and mod.Window.offered(window, app)
+    assert "plinius-steps" not in listed
+    assert all(c.get_pkgname() != "plinius-steps" for c in plinius_catalog(mod))
+    assert not (PKG / "plinius-software" / "org.plinius.Steps.svg").exists()
+    assert "org.plinius.Steps" not in (PKG / "plinius-software" / "PKGBUILD").read_text()
+    device = (PKG / "device-volla-ansuz" / "PKGBUILD").read_text()
+    assert re.search(r"^depends=\(.* plinius-steps\)$", device, re.M)
+    mkimage = (PKG.parent / "image" / "mkimage.sh").read_text()
+    assert re.search(r"^\tplinius-kmod .* plinius-steps .*$", mkimage, re.M)
 
 
 def test_plinius_catalog_icon_until_the_app_is_installed(mod, tmp_path):

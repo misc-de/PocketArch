@@ -5826,3 +5826,51 @@ msgstr "Zet eerst Bluetooth aan"
 
 msgid "Without Password"
 msgstr "Zonder wachtwoord"
+
+msgid "Goal reached"
+msgstr "Doel bereikt"
+
+msgid "%s to go"
+msgstr "Nog %s"
+
+msgid "Total"
+msgstr "Totaal"
+
+msgid "Daily Average"
+msgstr "Daggemiddelde"
+
+msgid "No Step Counter"
+msgstr "Geen stappenteller"
+
+msgid "Steps cannot be counted on this phone right now."
+msgstr "Stappen kunnen nu niet worden geteld op deze telefoon."
+
+msgid "Count Steps"
+msgstr "Stappen tellen"
+
+msgid "Counted by the motion sensor, also while the phone sleeps. The steps stay on this phone."
+msgstr "Geteld door de bewegingssensor, ook als de telefoon slaapt. De stappen blijven op deze telefoon."
+
+msgid "Daily Goal"
+msgstr "Dagdoel"
+
+msgid "Clear History?"
+msgstr "Geschiedenis wissen?"
+
+msgid "All counted steps are deleted from this phone."
+msgstr "Alle getelde stappen worden van deze telefoon verwijderd."
+
+msgid "C_lear"
+msgstr "_Wissen"
+
+msgid "Clear History…"
+msgstr "Geschiedenis wissen…"
+
+msgid "Screen Time"
+msgstr "Schermtijd"
+
+msgid "Daily use of the phone, limits and breaks"
+msgstr "Dagelijks gebruik van de telefoon, limieten en pauzes"
+
+msgid "Screen Time;Usage;Limit;Break;"
+msgstr "Schermtijd;Gebruik;Limiet;Pauze;"

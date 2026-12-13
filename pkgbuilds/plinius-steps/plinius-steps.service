@@ -1,5 +1,5 @@
 [Unit]
-Description=Step counter for the Steps app
+Description=Step counter for Settings > Health > Steps
 Documentation=file:///usr/lib/plinius-steps/plinius-steps-daemon
 
 [Service]

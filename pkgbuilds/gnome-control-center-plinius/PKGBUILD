@@ -3,7 +3,7 @@
 
 pkgname=gnome-control-center-plinius
 pkgver=51.2.1
-pkgrel=52
+pkgrel=53
 pkgdesc="GNOME Settings with the Plinius settings built in"
 url="https://apps.gnome.org/Settings/"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
@@ -21,7 +21,7 @@ arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # cc-plinius-connections.*, cc-plinius-file-sharing.*,
 # cc-plinius-bt-contacts.*, cc-plinius-auracast.*, cc-feedback-panel.*, cc-plinius-appaccess.*, cc-plinius-selftest.*,
 # cc-speech-panel.*, cc-android-panel.*, cc-plinius-datausage.*, cc-password-store-dialog.*,
-# cc-ai-panel.*, cc-plinius-pkg.*, cc-plinius-widgets.*) are MIT; ce-plinius-ip-row.* (from ce-netmask-entry.c) GPL-2.0-or-later
+# cc-ai-panel.*, cc-plinius-pkg.*, cc-plinius-widgets.*, cc-steps-panel.*) are MIT; ce-plinius-ip-row.* (from ce-netmask-entry.c) GPL-2.0-or-later
 license=(GPL-2.0-or-later MIT)
 # Why a custom build: GNOME Settings has no plugins, all pages are compiled in.
 # Our own settings should still live here, not in separate apps.
@@ -72,6 +72,7 @@ optdepends=(
 	'plinius-usb: USB panel (file sharing, network and internet for a computer)'
 	'waydroid-plinius>=1.6.3-20: Android panel (set up, versions, storage, reset and remove Android)'
 	'plinius-ai>=0.1-3: AI panel (the voice assistant on and off, its model, how it talks)'
+	'plinius-steps: the page Steps on Health (the steps of today and of the last week, switch, daily goal)'
 	'stevia-plinius: look of the on-screen keyboard on the Keyboard page'
 	'plinius-ssh: allowed networks (USB, local, all) on the Secure Shell page'
 	'plinius-forward: Forward Between Networks on the Security page'
@@ -297,6 +298,10 @@ source=(
 	cc-plinius-auracast.c cc-plinius-auracast.h
 	0122-bluetooth-Share-Audio.patch
 	0123-network-Proxy-above-VPN.patch
+	# Health: a hub with Screen Time (GNOME's Wellbeing) and Steps (plinius-steps)
+	cc-steps-panel.c cc-steps-panel.h gnome-steps-panel.desktop gnome-health-panel.desktop
+	plinius-health-symbolic.svg plinius-steps-symbolic.svg
+	0124-Health-as-a-hub-with-Screen-Time-and-Steps.patch
 )
 sha256sums=('SKIP'
 	'SKIP'
@@ -430,9 +435,9 @@ sha256sums=('SKIP'
 	'f2bbf358d7e15ba5086673d11844b2330f2afe60d7beb3207dac401dc381c4c7'
 	'316a16ef1aaa2d9af6732f011a7d16ce152c9990299abf83052ff22cc7117871'
 	'e012316bac540b9aba7badf0f4022a4e78f8ce5b9eaa06bc3bb25adc10af4ca6'
-	'76f5f567e0071247d07d6fe74b08b00c4fafd75bad35f28eb4e002900cef6eb8'
+	'e102e9e6e15a27ab8228dfbd233aa6ce16a1f9f24d0f89720fbb3636c98d6881'
 	'4445fb3dfc9cb470d58d4f4d866d70bead9da49e45e872bbf6f46cce1da107c7'
-	'cedda7bcd3122c8cc951abfc3e1a40cd353da83d2ef3d55968fbb3e72d6784a0'
+	'7cd2edbd24e29111c3f2557c12842c14a1932f9d07aa621a2277d36dce884b58'
 	'a8be46026e0cfe2bf5099913d464861f25d27b7ddcfbd731f669cd53514170ff'
 	'872221b0f733902debcd5e0c873abb40ec451b2ab1d17d0b13686e577ee3e622'
 	'9531cc4dc20a0107dc3a651e572d213df6e751fa3e41d677222e9febb67ccdaf'
@@ -459,14 +464,14 @@ sha256sums=('SKIP'
 	'ba916bba4c8ad3a428904544d162a979f31f2f3a4582b1c769e3d59aeec4fa18'
 	'cf2e15228ce733f39c1a4134512a8ba3830da222d63093e52341838670009deb'
 	'122f061952866892f077395ac086969715678980fc439ee1cb8a5852a33091ce'
-	'86c0ff10e009dd198f10f733856c9fd0a7771633df9f46a70deb47eae665cd7c'
-	'82728e3a4999082240655e61f7bbcc0ed87e6e32639150f1405e8f577b71c797'
-	'd6a0de457f56294279547d5c302cd5388ab8289eb36cf57c4a7606dd0b055ff6'
-	'b27505845a179918d09ec7a48aee1d4caf0d813f6fd64a14ef1f0c574900cce9'
-	'023bfaba9c4a8157edf902efa59201e45a64803bed21aa8d683948c460bc5597'
-	'2e6ae7e07cd01ebf7775d689f559290ff5b8d1a4f98c369274e1567f4a685b66'
-	'39b49a27a9571e8d3f0c74930c25ac66a18013175f1539a4946751f9a7c3e020'
-	'8f7a58c1ed61d51c177c7bef9e8ecca9380e602fe634f5b056ddfa681298ba91'
+	'99738ac031bb5daf38d148d4906e6bfd21eed69b922c4c8ab2cdd3faddc695cd'
+	'74d00d67a40f87f8ee62a10b1e222b544fab7a1a8e7de4c4410b5a54080d41f1'
+	'622ac913240096e16c130bf5dff6c5adad981f6d129ed4fbe804381f5c6492bb'
+	'3caf8313929723765f781079f5acf37c9416eecca2d3d521bc65a0651d810af0'
+	'fad4141857941fc32f663ad59ed82436b644211507c48598ef651b8e5f87ca2d'
+	'd7ee81e00811f660cd29bc2462f9d5b56106b54f94795cb1063981f8dce6bd60'
+	'c3c1523b7b2e8e902099deba322e39316f8274782ed3b1e9a71015758956266f'
+	'da31ed41338d5c0b07d84d321dac111a027fcc9bc20ddc957eb9bf2e00dda1c8'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
 	'cd363ab9e113fd69f654a4a4805dffd09dbbbcf6a08f0df78bb337305653cafa'
 	'38e2196c771566c58cf1306a3670f5393f3a359ea90738218e2da50c1accb768'
@@ -537,7 +542,7 @@ sha256sums=('SKIP'
 	'5ec9b0c28914998c8a26a567dc440f4f6501ee7bafbf1438042fae563167c380'
 	'c8cb14ee24632b177e586ccc5ba4111243d59e878fda261f3742981144495d17'
 	'61817bc2afcc722efb13de42da4438afe0858b140a93a270a34d7de44b7b7c56'
-	'2b27bc385859bb685a6ba0df4db4ad32afd1d415833ea7735303d2bad38526c4'
+	'6abb67182cb24b9cfaa573f90f2f063b1dee69e2df037dd3d829d31615aa0946'
 	'fb9e0579ba0373ec18161d4d1095db3fad120fe18bd6e835f90cf4ca2f349a89'
 	'a2d9c31fd9550fb4c39b4822fa1e496b42ba92552561eb29227e20b63483dae7'
 	'5020cdd57814d06aee11bfc58ddcb6a3b3a861e59d17183ea3e432d6f86d579f'
@@ -565,7 +570,14 @@ sha256sums=('SKIP'
 	'6e789453cecec7c54f159bc96521dd32d3759ce36307ed25659ca47aa7fbb146'
 	'6c665dfe3fb06788f26f617ec6d0144cb08f45c8816a7d7d231583ad3fe7801b'
 	'79f84098b001addcb3d459224ffc8e17dc12c18cb0705306ebb1f0bbc865344a'
-	'19c6af6812d03db4edf02d9d3995a6c84fafb95a58bab28ed619327220b10509')
+	'19c6af6812d03db4edf02d9d3995a6c84fafb95a58bab28ed619327220b10509'
+	'9f0927df0b70d2cc7fb493d0661aa33a0dcdeec0613bce082cea26cc440bc752'
+	'b7d25d12e2287242270a1e052b59f108f06bd252c6477b3e9da5c5b42f0ac650'
+	'c4ee0f3d49f5661c4e4e4ab05cf28184d598cc9a8e8bcc1d6f4ec83f9aac1ea3'
+	'7ad660bdabda09a7fc8a8036d6b1fb6d29eb8b7a47696ae4f775544839f102c3'
+	'35ff14f0d1cb6658276999f40e6186b7ebb6dd6f2b22dcb5e79af801fe56ddbd'
+	'62fc465446bcb42a8226390a8b0c99f1ca6416aca388b66194628d6dc3cab0de'
+	'7f3c643c7aa3701613cf2c579bcffea0a1cdd8bf48a42c80015871bab6b4b82b')
 
 prepare() {
 	cd gnome-control-center
@@ -975,6 +987,16 @@ prepare() {
 	patch -Np1 -i "$srcdir/0122-bluetooth-Share-Audio.patch"
 	# Network: Proxy above VPN
 	patch -Np1 -i "$srcdir/0123-network-Proxy-above-VPN.patch"
+	# Health: a hub right after Keyboard & Buttons with Screen Time (GNOME's Wellbeing under the
+	# phone's name and with its screen time icon, no row of its own under Apps) and Steps
+	# (plinius-steps: today, the last seven days, switch and goal; nothing without plinius-steps)
+	cp "$srcdir/gnome-health-panel.desktop" panels/hubs/
+	mkdir -p panels/steps
+	cp "$srcdir"/cc-steps-panel.{c,h} "$srcdir/gnome-steps-panel.desktop" panels/steps/
+	patch -Np1 -i "$srcdir/0124-Health-as-a-hub-with-Screen-Time-and-Steps.patch"
+	sed -i 's/^Icon=org\.gnome\.Settings-wellbeing-symbolic$/Icon=org.gnome.Settings-screen-time-symbolic/' \
+		panels/wellbeing/gnome-wellbeing-panel.desktop.in
+	grep -qx 'Icon=org.gnome.Settings-screen-time-symbolic' panels/wellbeing/gnome-wellbeing-panel.desktop.in
 	# German: "WiFi" instead of "WLAN" in GNOME's own translation (msgstr lines only; the search
 	# keyword "WLAN;" stays so that searching for it still finds the page)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' po/de.po
@@ -1010,9 +1032,9 @@ package() {
 		"$pkgdir/usr/share/pkgconfig/gnome-keybindings.pc"
 	rmdir --ignore-fail-on-non-empty -p "$pkgdir/usr/share/gettext/its" "$pkgdir/usr/share/pkgconfig"
 
-	# Sidebar icons of the NFC, Streaming, USB and AI panels (Streaming and USB as in Phosh's
-	# tiles), and Android's icon after the name of Android apps (as GNOME Usage has it)
-	install -Dm644 plinius-{nfc,cast,usb,vibration,speech,android,android-app,ai}-symbolic.svg -t "$pkgdir/usr/share/icons/hicolor/symbolic/apps"
+	# Sidebar icons of the NFC, Streaming, USB, AI, Health and Steps panels (Streaming and USB as
+	# in Phosh's tiles), and Android's icon after the name of Android apps (as GNOME Usage has it)
+	install -Dm644 plinius-{nfc,cast,usb,vibration,speech,android,android-app,ai,health,steps}-symbolic.svg -t "$pkgdir/usr/share/icons/hicolor/symbolic/apps"
 
 	# Labels of the SIM cards (Mobile Network and the eSIM page)
 	install -Dm644 org.plinius.sim.gschema.xml -t "$pkgdir/usr/share/glib-2.0/schemas"

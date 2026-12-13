@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""plinius-steps-daemon: counts the steps of each day, for the Steps app.
+"""plinius-steps-daemon: counts the steps of each day, for Settings > Health > Steps.
 
 The step counter is the sensor hub's (sensor-proxy-bridge: ClaimSteps on
 /net/hadess/SensorProxy/Steps of net.hadess.SensorProxy, on the system bus). The hub counts while
@@ -17,7 +17,7 @@ kept.
 On the session bus as org.plinius.Steps1: GetDays() gives the days ({"YYYY-MM-DD": steps}),
 Clear() deletes them, the signal Changed(day, steps) tells each new count of a day, the property
 HasSensor whether a step counter is there. Counting is switched with the key count of
-org.plinius.steps (the Steps app); while it is off the counter is released, and steps taken
+org.plinius.steps (Settings > Health > Steps); while it is off the counter is released, and steps taken
 meanwhile are not counted when it is switched on again.
 """
 

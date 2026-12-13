@@ -1,7 +1,8 @@
 /*
  * cc-plinius-hub-panels.c
  *
- * Plinius: the panels that are nothing but rows to other panels, Connected Devices and Accounts.
+ * Plinius: the panels that are nothing but rows to other panels, Connected Devices, Accounts and
+ * Health.
  * What belongs on them is in shell/cc-plinius-hubs.c.
  *
  * SPDX-License-Identifier: MIT
@@ -72,4 +73,26 @@ static void
 cc_accounts_panel_init (CcAccountsPanel *self)
 {
     hub_build (CC_PANEL (self), "accounts");
+}
+
+/* ----- Health ----- */
+
+#define CC_TYPE_HEALTH_PANEL (cc_health_panel_get_type ())
+G_DECLARE_FINAL_TYPE (CcHealthPanel, cc_health_panel, CC, HEALTH_PANEL, CcPanel)
+
+struct _CcHealthPanel {
+    CcPanel parent_instance;
+};
+
+CC_PANEL_REGISTER (CcHealthPanel, cc_health_panel)
+
+static void
+cc_health_panel_class_init (CcHealthPanelClass *klass)
+{
+}
+
+static void
+cc_health_panel_init (CcHealthPanel *self)
+{
+    hub_build (CC_PANEL (self), "health");
 }

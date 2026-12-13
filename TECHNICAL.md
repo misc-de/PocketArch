@@ -84,8 +84,8 @@ verifies what starts, and an emergency call has never gone over a real network.
   post-quantum (ML-KEM, NTRU Prime); every user gets an Ed25519 key of their own; TLS of the
   GNOME programs (GnuTLS) and of OpenSSL offers X25519 with ML-KEM-768 first
 - **Location and sensors:** GPS outdoors; rotation, light, proximity, compass, wake on pick up;
-  a step counter (the Steps app: the steps of each day against a daily goal, counted by the sensor
-  hub also while the phone sleeps, stored on the phone only); vibration
+  a step counter (Settings > Health > Steps: the steps of each day against a daily goal, counted by
+  the sensor hub also while the phone sleeps, stored on the phone only); vibration
 - **Battery:** charging limit; wireless charging with Qi; the phone as a power bank, charging other devices by Qi and over USB
 - **System and updates:** apps and updates from our own signed repository; a self-test after each
   boot with a way back from the last update; kernel updates as a package with the previous kernel

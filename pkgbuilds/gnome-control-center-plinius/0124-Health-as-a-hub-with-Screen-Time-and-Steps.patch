@@ -1,0 +1,146 @@
+From 04acf535eb62474411d4f6e63686fa5d1932b17b Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 21:00:00 +0100
+Subject: [PATCH] Health as a hub with Screen Time and Steps
+
+Plinius: a panel "Health" in the list right after Keyboard & Buttons,
+with a row to each of its pages: Screen Time, GNOME's Wellbeing under
+the phone's name (it no longer has a row of its own under Apps), and
+Steps, the step counter of plinius-steps: today against the daily goal,
+the last seven days, the switch and the goal. The Steps panel
+(cc-steps-panel.*), the hub (cc-plinius-hub-panels.c) and the desktop
+files come as separate files; Steps is only listed with plinius-steps.
+---
+ panels/hubs/meson.build  |  3 ++-
+ panels/meson.build       |  1 +
+ panels/steps/meson.build | 20 ++++++++++++++++++++
+ shell/cc-panel-list.c    |  2 +-
+ shell/cc-panel-loader.c  |  8 ++++++++
+ 5 files changed, 32 insertions(+), 2 deletions(-)
+ create mode 100644 panels/steps/meson.build
+
+diff --git a/panels/hubs/meson.build b/panels/hubs/meson.build
+index f654fea..25096eb 100644
+--- a/panels/hubs/meson.build
++++ b/panels/hubs/meson.build
+@@ -1,10 +1,11 @@
+ # Plinius: the panels that are nothing but rows to other panels. The sources and the desktop files
+ # (with their translations) come as separate files of gnome-control-center-plinius.
+-panels_list += [ 'connected-devices', 'accounts' ]
++panels_list += [ 'connected-devices', 'accounts', 'health' ]
+ 
+ install_data(
+   'gnome-connected-devices-panel.desktop',
+   'gnome-accounts-panel.desktop',
++  'gnome-health-panel.desktop',
+   install_dir: control_center_desktopdir,
+ )
+ 
+diff --git a/panels/meson.build b/panels/meson.build
+index 0dd9e27..8520dce 100644
+--- a/panels/meson.build
++++ b/panels/meson.build
+@@ -27,6 +27,7 @@ panels = [
+   'sharing',
+   'sound',
+   'speech',
++  'steps',
+   'streaming',
+   'system',
+   'universal-access',
+diff --git a/panels/steps/meson.build b/panels/steps/meson.build
+new file mode 100644
+index 0000000..9fadf7f
+--- /dev/null
++++ b/panels/steps/meson.build
+@@ -0,0 +1,20 @@
++# Plinius: Steps panel (plinius-steps), a page of Health. The sources and the desktop file (with
++# its translations) come as separate files of gnome-control-center-plinius.
++panels_list += cappletname
++
++install_data(
++  'gnome-steps-panel.desktop',
++  install_dir: control_center_desktopdir,
++)
++
++sources = files(
++  'cc-steps-panel.c',
++)
++
++panels_libs += static_library(
++  cappletname,
++  sources: sources,
++  include_directories: [ top_inc, common_inc ],
++  dependencies: common_deps,
++  c_args: cflags,
++)
+diff --git a/shell/cc-panel-list.c b/shell/cc-panel-list.c
+index 1cab680..53091c3 100644
+--- a/shell/cc-panel-list.c
++++ b/shell/cc-panel-list.c
+@@ -355,6 +355,7 @@ static const gchar *const panel_order[] = {
+     "speech",
+     "power",
+     "keyboard",
++    "health",
+ 
+     "#Apps",
+     "applications",
+@@ -362,7 +363,6 @@ static const gchar *const panel_order[] = {
+     "ai",
+     "notifications",
+     "search",
+-    "wellbeing",
+ 
+     "#Security",
+     "lock",
+diff --git a/shell/cc-panel-loader.c b/shell/cc-panel-loader.c
+index c9fb16b..c23c1ce 100644
+--- a/shell/cc-panel-loader.c
++++ b/shell/cc-panel-loader.c
+@@ -38,6 +38,7 @@ extern GType cc_ai_panel_get_type (void);
+ extern void cc_ai_panel_static_init_func (void);
+ extern GType cc_accounts_panel_get_type (void);
+ extern GType cc_connected_devices_panel_get_type (void);
++extern GType cc_health_panel_get_type (void);
+ extern GType cc_lock_panel_get_type (void);
+ extern GType cc_security_panel_get_type (void);
+ extern void cc_mouse_panel_static_init_func (void);
+@@ -55,6 +56,8 @@ extern GType cc_feedback_panel_get_type (void);
+ extern void cc_feedback_panel_static_init_func (void);
+ extern GType cc_speech_panel_get_type (void);
+ extern void cc_speech_panel_static_init_func (void);
++extern GType cc_steps_panel_get_type (void);
++extern void cc_steps_panel_static_init_func (void);
+ extern GType cc_updates_panel_get_type (void);
+ extern void cc_updates_panel_static_init_func (void);
+ extern GType cc_background_panel_get_type (void);
+@@ -112,6 +115,8 @@ static CcPanelLoaderVtable default_panels[] = {
+     /* Plinius: hubs and Lock & Unlock; the mouse panel only with a mouse or touchpad */
+     PANEL_TYPE ("accounts", cc_accounts_panel_get_type, NULL),
+     PANEL_TYPE ("connected-devices", cc_connected_devices_panel_get_type, NULL),
++    /* Plinius: Health, a hub with Screen Time (GNOME's Wellbeing) and Steps */
++    PANEL_TYPE ("health", cc_health_panel_get_type, NULL),
+     PANEL_TYPE ("lock", cc_lock_panel_get_type, NULL),
+     PANEL_TYPE ("security", cc_security_panel_get_type, NULL),
+     PANEL_TYPE ("applications", cc_applications_panel_get_type, NULL),
+@@ -147,6 +152,8 @@ static CcPanelLoaderVtable default_panels[] = {
+     PANEL_TYPE ("speech", cc_speech_panel_get_type, cc_speech_panel_static_init_func),
+     /* Plinius: Sounds and Vibration, below Sound */
+     PANEL_TYPE ("feedback", cc_feedback_panel_get_type, cc_feedback_panel_static_init_func),
++    /* Plinius: Steps, on Health (plinius-steps) */
++    PANEL_TYPE ("steps", cc_steps_panel_get_type, cc_steps_panel_static_init_func),
+     PANEL_TYPE ("streaming", cc_streaming_panel_get_type, cc_streaming_panel_static_init_func),
+     PANEL_TYPE ("system", cc_system_panel_get_type, NULL),
+     PANEL_TYPE ("universal-access", cc_ua_panel_get_type, NULL),
+@@ -295,6 +302,7 @@ static const PanelLabels panel_labels[] = {
+     { "power", N_("Battery"), NULL, NULL },
+     { "display", N_("Display"), NULL, N_("Brightness;Dim;Blank;Screen Off;Timeout;") },
+     { "users", N_("Local Accounts"), N_("Your account and the other accounts on this phone"), N_("Users;Add User;Other Accounts;") },
++    { "wellbeing", N_("Screen Time"), N_("Daily use of the phone, limits and breaks"), N_("Screen Time;Usage;Limit;Break;") },
+ };
+ 
+ static void
+-- 
+2.56.1
+

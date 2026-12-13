@@ -6267,3 +6267,53 @@ msgstr ""
 #: cc-plinius-auracast.c
 msgid "Without Password"
 msgstr ""
+
+#: cc-steps-panel.c
+msgid "Goal reached"
+msgstr ""
+
+msgid "%s to go"
+msgstr ""
+
+msgid "Total"
+msgstr ""
+
+msgid "Daily Average"
+msgstr ""
+
+msgid "No Step Counter"
+msgstr ""
+
+msgid "Steps cannot be counted on this phone right now."
+msgstr ""
+
+msgid "Count Steps"
+msgstr ""
+
+msgid "Counted by the motion sensor, also while the phone sleeps. The steps stay on this phone."
+msgstr ""
+
+msgid "Daily Goal"
+msgstr ""
+
+msgid "Clear History?"
+msgstr ""
+
+msgid "All counted steps are deleted from this phone."
+msgstr ""
+
+msgid "C_lear"
+msgstr ""
+
+msgid "Clear History…"
+msgstr ""
+
+#: cc-panel-loader.c (0124)
+msgid "Screen Time"
+msgstr ""
+
+msgid "Daily use of the phone, limits and breaks"
+msgstr ""
+
+msgid "Screen Time;Usage;Limit;Break;"
+msgstr ""

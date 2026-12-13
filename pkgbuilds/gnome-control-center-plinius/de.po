@@ -5826,3 +5826,51 @@ msgstr "Zuerst Bluetooth einschalten"
 
 msgid "Without Password"
 msgstr "Ohne Passwort"
+
+msgid "Goal reached"
+msgstr "Ziel erreicht"
+
+msgid "%s to go"
+msgstr "Noch %s"
+
+msgid "Total"
+msgstr "Gesamt"
+
+msgid "Daily Average"
+msgstr "Tagesdurchschnitt"
+
+msgid "No Step Counter"
+msgstr "Kein Schrittzähler"
+
+msgid "Steps cannot be counted on this phone right now."
+msgstr "Schritte können auf diesem Telefon gerade nicht gezählt werden."
+
+msgid "Count Steps"
+msgstr "Schritte zählen"
+
+msgid "Counted by the motion sensor, also while the phone sleeps. The steps stay on this phone."
+msgstr "Gezählt vom Bewegungssensor, auch während das Telefon schläft. Die Schritte bleiben auf diesem Telefon."
+
+msgid "Daily Goal"
+msgstr "Tagesziel"
+
+msgid "Clear History?"
+msgstr "Verlauf löschen?"
+
+msgid "All counted steps are deleted from this phone."
+msgstr "Alle gezählten Schritte werden von diesem Telefon gelöscht."
+
+msgid "C_lear"
+msgstr "_Löschen"
+
+msgid "Clear History…"
+msgstr "Verlauf löschen…"
+
+msgid "Screen Time"
+msgstr "Bildschirmzeit"
+
+msgid "Daily use of the phone, limits and breaks"
+msgstr "Tägliche Nutzung des Telefons, Limits und Pausen"
+
+msgid "Screen Time;Usage;Limit;Break;"
+msgstr "Bildschirmzeit;Nutzung;Limit;Pause;"

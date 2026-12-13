@@ -5852,3 +5852,51 @@ msgstr "Сначала включите Bluetooth"
 
 msgid "Without Password"
 msgstr "Без пароля"
+
+msgid "Goal reached"
+msgstr "Цель достигнута"
+
+msgid "%s to go"
+msgstr "Ещё %s"
+
+msgid "Total"
+msgstr "Всего"
+
+msgid "Daily Average"
+msgstr "В среднем за день"
+
+msgid "No Step Counter"
+msgstr "Нет шагомера"
+
+msgid "Steps cannot be counted on this phone right now."
+msgstr "Сейчас на этом телефоне нельзя считать шаги."
+
+msgid "Count Steps"
+msgstr "Считать шаги"
+
+msgid "Counted by the motion sensor, also while the phone sleeps. The steps stay on this phone."
+msgstr "Считает датчик движения, даже когда телефон спит. Шаги остаются на этом телефоне."
+
+msgid "Daily Goal"
+msgstr "Дневная цель"
+
+msgid "Clear History?"
+msgstr "Очистить историю?"
+
+msgid "All counted steps are deleted from this phone."
+msgstr "Все подсчитанные шаги будут удалены с этого телефона."
+
+msgid "C_lear"
+msgstr "_Очистить"
+
+msgid "Clear History…"
+msgstr "Очистить историю…"
+
+msgid "Screen Time"
+msgstr "Экранное время"
+
+msgid "Daily use of the phone, limits and breaks"
+msgstr "Ежедневное использование телефона, лимиты и перерывы"
+
+msgid "Screen Time;Usage;Limit;Break;"
+msgstr "Экранное время;Использование;Лимит;Перерыв;"

@@ -194,6 +194,9 @@ def test_page_shows_the_period_the_one_before_and_the_plan(program, gcc_world, p
     assert s.one(type="AdwSpinRow", text="Limit")["value"] == 5.0
     assert s.has(type="GtkLevelBar")
     assert not s.has(type="AdwActionRow", text="Mobile Data Paused")
+    # The plan on top, what was used below it
+    titled = [g["text"] for g in s.find(type="AdwPreferencesGroup") if g.get("text")]
+    assert titled[:2] == ["Plan", "This Billing Period"]
     # Nothing sent: only showing
     assert phone.calls("SetPlan") == []
     assert not r.warnings()
