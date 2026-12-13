@@ -3,7 +3,8 @@
 # phosh-plinius 0139: every string of the menu (app-grid-button.ui, app-grid-folder-button.ui)
 # and of what it says around it (app-grid-button.c: the folder submenu, the notices after hiding
 # or failing to uninstall) is translated in every language of the phone, not fuzzy, and keeps
-# its mnemonic. waydroid-plinius 0013: the actions of Waydroid's launcher, which Phosh puts at
+# its mnemonic. A later patch that adds to the menu (0150: "Rename Folder") brings the words in
+# every language in a po patch of its own and leaves those of 0139 alone. waydroid-plinius 0013: the actions of Waydroid's launcher, which Phosh puts at
 # the top of that menu, and its generic name and comment come in the same languages.
 # Without the source cache only the patches themselves are checked; with it prepare() runs on
 # the pinned commits and the prepared trees are checked as they would be built.
@@ -76,19 +77,47 @@ def keeps_mnemonic(msgid, msgstr):
 
 # --- without the source cache: the patches ---------------------------------------------------
 
+def new_menu_strings(patch):
+    """The translatable strings patch adds to the menu's files"""
+    text = patch.read_text()
+    found = set()
+    for source in SOURCES:
+        if f"+++ b/{source}\n" in text:
+            lines = added_to(patch, source)
+            found |= set(re.findall(r'translatable="yes">([^<]+)<', lines))
+            found |= set(re.findall(r'(?<![A-Za-z0-9])_\("([^"]+)"\)', lines))
+    return found
+
+
 def test_phosh_applies_the_menu_s_words_last():
     order = applied(PHOSH, r"patch -d phosh")
     assert order[order.index("0138") + 1] == "0139"
     assert MENU.name in (PHOSH / "PKGBUILD").read_text()
-    # What comes after neither changes the menu nor gives its words other translations
+    # What comes after gives the menu's words no other translations, and what it adds to the
+    # menu comes in every language from the patches after it
     menu = set(entries(added_to(MENU, "po/de.po")))
-    for number in order[order.index("0139") + 1:]:
-        later = next(PHOSH.glob(f"{number}-*.patch"))
-        text = later.read_text()
-        assert not any(f"+++ b/{source}\n" in text for source in SOURCES), later.name
+    later = [next(PHOSH.glob(f"{number}-*.patch")) for number in order[order.index("0139") + 1:]]
+    for i, patch in enumerate(later):
+        text = patch.read_text()
         for lang in LANGS:
             if f"+++ b/po/{lang}.po\n" in text:
-                assert not menu & set(entries(added_to(later, f"po/{lang}.po"))), (later.name, lang)
+                assert not menu & set(entries(added_to(patch, f"po/{lang}.po"))), (patch.name, lang)
+        new = new_menu_strings(patch)
+        for lang in LANGS:
+            have = {}
+            for po in later[i:]:
+                if f"+++ b/po/{lang}.po\n" in po.read_text():
+                    have.update(entries(added_to(po, f"po/{lang}.po")))
+            missing = sorted(s for s in new if not have.get(s, ("", True))[0] or have[s][1])
+            assert not missing, (patch.name, lang, missing)
+            for msgid in new:
+                assert keeps_mnemonic(msgid, have[msgid][0]), (patch.name, lang, msgid)
+
+
+def test_the_folder_menu_s_rename_is_found_as_a_new_menu_word():
+    rename = next(PHOSH.glob("0150-app-grid-*.patch"))
+    assert new_menu_strings(rename) == {"_Rename Folder"}
+    assert new_menu_strings(MENU) == set()
 
 
 def test_waydroid_applies_the_launcher_s_words_after_the_freeze():
@@ -175,7 +204,7 @@ def menu_strings(phosh):
     strings = set(entries(r.stdout))
     # The menu as the user sees it, and what the patches added to it
     assert {"Hide Application", "Manage Hidden Apps", "_Dissolve Folder", "Add to Folder",
-            "Undo"} <= strings
+            "Undo", "_Rename Folder"} <= strings
     return strings
 
 

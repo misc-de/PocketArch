@@ -1,0 +1,588 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 12:00:00 +0100
+Subject: [PATCH 151/151] po: Folders made by dragging in every language
+
+Plinius: "Rename Folder" in the folder's long-press menu and the names of folders made by dropping one app onto another (context "app folder") in German, Spanish, French, Italian, Dutch, Polish, Portuguese, Brazilian Portuguese and Russian.
+---
+ po/de.po    | 55 +++++++++++++++++++++++++++++++++++++++++++++++++++++
+ po/es.po    | 55 +++++++++++++++++++++++++++++++++++++++++++++++++++++
+ po/fr.po    | 55 +++++++++++++++++++++++++++++++++++++++++++++++++++++
+ po/it.po    | 55 +++++++++++++++++++++++++++++++++++++++++++++++++++++
+ po/nl.po    | 55 +++++++++++++++++++++++++++++++++++++++++++++++++++++
+ po/pl.po    | 55 +++++++++++++++++++++++++++++++++++++++++++++++++++++
+ po/pt.po    | 55 +++++++++++++++++++++++++++++++++++++++++++++++++++++
+ po/pt_BR.po | 55 +++++++++++++++++++++++++++++++++++++++++++++++++++++
+ po/ru.po    | 55 +++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 9 files changed, 495 insertions(+)
+
+diff --git a/po/de.po b/po/de.po
+index 23ea1d54..12688e54 100644
+--- a/po/de.po
++++ b/po/de.po
+@@ -1883,3 +1883,58 @@ msgstr "Der Ton des Telefons für Auracast-Ohrhörer, -Hörgeräte und -Lautspre
+ 
+ msgid "Share Audio"
+ msgstr "Ton teilen"
++
++msgid "_Rename Folder"
++msgstr "Ordner _umbenennen"
++
++msgctxt "app folder"
++msgid "Android"
++msgstr "Android"
++
++msgctxt "app folder"
++msgid "Games"
++msgstr "Spiele"
++
++msgctxt "app folder"
++msgid "Graphics"
++msgstr "Grafik"
++
++msgctxt "app folder"
++msgid "Office"
++msgstr "Büro"
++
++msgctxt "app folder"
++msgid "Development"
++msgstr "Entwicklung"
++
++msgctxt "app folder"
++msgid "Education"
++msgstr "Bildung"
++
++msgctxt "app folder"
++msgid "Science"
++msgstr "Wissenschaft"
++
++msgctxt "app folder"
++msgid "Sound & Video"
++msgstr "Multimedia"
++
++msgctxt "app folder"
++msgid "Internet"
++msgstr "Internet"
++
++msgctxt "app folder"
++msgid "Settings"
++msgstr "Einstellungen"
++
++msgctxt "app folder"
++msgid "System"
++msgstr "System"
++
++msgctxt "app folder"
++msgid "Utilities"
++msgstr "Hilfsprogramme"
++
++msgctxt "app folder"
++msgid "Folder"
++msgstr "Ordner"
+diff --git a/po/es.po b/po/es.po
+index 7ff284ef..da3ab646 100644
+--- a/po/es.po
++++ b/po/es.po
+@@ -1213,3 +1213,58 @@ msgstr "El sonido del teléfono para auriculares, audífonos y altavoces Auracas
+ 
+ msgid "Share Audio"
+ msgstr "Compartir audio"
++
++msgid "_Rename Folder"
++msgstr "_Renombrar carpeta"
++
++msgctxt "app folder"
++msgid "Android"
++msgstr "Android"
++
++msgctxt "app folder"
++msgid "Games"
++msgstr "Juegos"
++
++msgctxt "app folder"
++msgid "Graphics"
++msgstr "Gráficos"
++
++msgctxt "app folder"
++msgid "Office"
++msgstr "Oficina"
++
++msgctxt "app folder"
++msgid "Development"
++msgstr "Desarrollo"
++
++msgctxt "app folder"
++msgid "Education"
++msgstr "Educación"
++
++msgctxt "app folder"
++msgid "Science"
++msgstr "Ciencia"
++
++msgctxt "app folder"
++msgid "Sound & Video"
++msgstr "Sonido y vídeo"
++
++msgctxt "app folder"
++msgid "Internet"
++msgstr "Internet"
++
++msgctxt "app folder"
++msgid "Settings"
++msgstr "Configuración"
++
++msgctxt "app folder"
++msgid "System"
++msgstr "Sistema"
++
++msgctxt "app folder"
++msgid "Utilities"
++msgstr "Utilidades"
++
++msgctxt "app folder"
++msgid "Folder"
++msgstr "Carpeta"
+diff --git a/po/fr.po b/po/fr.po
+index f4105311..5f0f4925 100644
+--- a/po/fr.po
++++ b/po/fr.po
+@@ -1545,3 +1545,58 @@ msgstr "Le son du téléphone pour les écouteurs, aides auditives et enceintes
+ 
+ msgid "Share Audio"
+ msgstr "Partager l’audio"
++
++msgid "_Rename Folder"
++msgstr "_Renommer le dossier"
++
++msgctxt "app folder"
++msgid "Android"
++msgstr "Android"
++
++msgctxt "app folder"
++msgid "Games"
++msgstr "Jeux"
++
++msgctxt "app folder"
++msgid "Graphics"
++msgstr "Graphisme"
++
++msgctxt "app folder"
++msgid "Office"
++msgstr "Bureautique"
++
++msgctxt "app folder"
++msgid "Development"
++msgstr "Développement"
++
++msgctxt "app folder"
++msgid "Education"
++msgstr "Éducation"
++
++msgctxt "app folder"
++msgid "Science"
++msgstr "Sciences"
++
++msgctxt "app folder"
++msgid "Sound & Video"
++msgstr "Son et vidéo"
++
++msgctxt "app folder"
++msgid "Internet"
++msgstr "Internet"
++
++msgctxt "app folder"
++msgid "Settings"
++msgstr "Paramètres"
++
++msgctxt "app folder"
++msgid "System"
++msgstr "Système"
++
++msgctxt "app folder"
++msgid "Utilities"
++msgstr "Utilitaires"
++
++msgctxt "app folder"
++msgid "Folder"
++msgstr "Dossier"
+diff --git a/po/it.po b/po/it.po
+index 601b3de4..8955afd4 100644
+--- a/po/it.po
++++ b/po/it.po
+@@ -1295,3 +1295,58 @@ msgstr "L’audio del telefono per auricolari, apparecchi acustici e altoparlant
+ 
+ msgid "Share Audio"
+ msgstr "Condividi audio"
++
++msgid "_Rename Folder"
++msgstr "_Rinomina cartella"
++
++msgctxt "app folder"
++msgid "Android"
++msgstr "Android"
++
++msgctxt "app folder"
++msgid "Games"
++msgstr "Giochi"
++
++msgctxt "app folder"
++msgid "Graphics"
++msgstr "Grafica"
++
++msgctxt "app folder"
++msgid "Office"
++msgstr "Ufficio"
++
++msgctxt "app folder"
++msgid "Development"
++msgstr "Sviluppo"
++
++msgctxt "app folder"
++msgid "Education"
++msgstr "Istruzione"
++
++msgctxt "app folder"
++msgid "Science"
++msgstr "Scienza"
++
++msgctxt "app folder"
++msgid "Sound & Video"
++msgstr "Audio e video"
++
++msgctxt "app folder"
++msgid "Internet"
++msgstr "Internet"
++
++msgctxt "app folder"
++msgid "Settings"
++msgstr "Impostazioni"
++
++msgctxt "app folder"
++msgid "System"
++msgstr "Sistema"
++
++msgctxt "app folder"
++msgid "Utilities"
++msgstr "Utilità"
++
++msgctxt "app folder"
++msgid "Folder"
++msgstr "Cartella"
+diff --git a/po/nl.po b/po/nl.po
+index 282b4f46..8a875a73 100644
+--- a/po/nl.po
++++ b/po/nl.po
+@@ -1866,3 +1866,58 @@ msgstr "Het geluid van de telefoon voor Auracast-oordopjes, -hoortoestellen en -
+ 
+ msgid "Share Audio"
+ msgstr "Audio delen"
++
++msgid "_Rename Folder"
++msgstr "Map _hernoemen"
++
++msgctxt "app folder"
++msgid "Android"
++msgstr "Android"
++
++msgctxt "app folder"
++msgid "Games"
++msgstr "Spellen"
++
++msgctxt "app folder"
++msgid "Graphics"
++msgstr "Grafisch"
++
++msgctxt "app folder"
++msgid "Office"
++msgstr "Kantoor"
++
++msgctxt "app folder"
++msgid "Development"
++msgstr "Ontwikkeling"
++
++msgctxt "app folder"
++msgid "Education"
++msgstr "Onderwijs"
++
++msgctxt "app folder"
++msgid "Science"
++msgstr "Wetenschap"
++
++msgctxt "app folder"
++msgid "Sound & Video"
++msgstr "Geluid en video"
++
++msgctxt "app folder"
++msgid "Internet"
++msgstr "Internet"
++
++msgctxt "app folder"
++msgid "Settings"
++msgstr "Instellingen"
++
++msgctxt "app folder"
++msgid "System"
++msgstr "Systeem"
++
++msgctxt "app folder"
++msgid "Utilities"
++msgstr "Hulpmiddelen"
++
++msgctxt "app folder"
++msgid "Folder"
++msgstr "Map"
+diff --git a/po/pl.po b/po/pl.po
+index 88dbc677..bdbe41ff 100644
+--- a/po/pl.po
++++ b/po/pl.po
+@@ -1831,3 +1831,58 @@ msgstr "Dźwięk telefonu dla pobliskich słuchawek, aparatów słuchowych i gł
+ 
+ msgid "Share Audio"
+ msgstr "Udostępnianie dźwięku"
++
++msgid "_Rename Folder"
++msgstr "Zmień _nazwę katalogu"
++
++msgctxt "app folder"
++msgid "Android"
++msgstr "Android"
++
++msgctxt "app folder"
++msgid "Games"
++msgstr "Gry"
++
++msgctxt "app folder"
++msgid "Graphics"
++msgstr "Grafika"
++
++msgctxt "app folder"
++msgid "Office"
++msgstr "Biuro"
++
++msgctxt "app folder"
++msgid "Development"
++msgstr "Programowanie"
++
++msgctxt "app folder"
++msgid "Education"
++msgstr "Edukacja"
++
++msgctxt "app folder"
++msgid "Science"
++msgstr "Nauka"
++
++msgctxt "app folder"
++msgid "Sound & Video"
++msgstr "Dźwięk i obraz"
++
++msgctxt "app folder"
++msgid "Internet"
++msgstr "Internet"
++
++msgctxt "app folder"
++msgid "Settings"
++msgstr "Ustawienia"
++
++msgctxt "app folder"
++msgid "System"
++msgstr "System"
++
++msgctxt "app folder"
++msgid "Utilities"
++msgstr "Narzędzia"
++
++msgctxt "app folder"
++msgid "Folder"
++msgstr "Katalog"
+diff --git a/po/pt.po b/po/pt.po
+index e17d0193..3d1724d7 100644
+--- a/po/pt.po
++++ b/po/pt.po
+@@ -1816,3 +1816,58 @@ msgstr "O som do telemóvel para auriculares, aparelhos auditivos e altifalantes
+ 
+ msgid "Share Audio"
+ msgstr "Partilhar áudio"
++
++msgid "_Rename Folder"
++msgstr "_Mudar o nome da pasta"
++
++msgctxt "app folder"
++msgid "Android"
++msgstr "Android"
++
++msgctxt "app folder"
++msgid "Games"
++msgstr "Jogos"
++
++msgctxt "app folder"
++msgid "Graphics"
++msgstr "Gráficos"
++
++msgctxt "app folder"
++msgid "Office"
++msgstr "Escritório"
++
++msgctxt "app folder"
++msgid "Development"
++msgstr "Desenvolvimento"
++
++msgctxt "app folder"
++msgid "Education"
++msgstr "Educação"
++
++msgctxt "app folder"
++msgid "Science"
++msgstr "Ciência"
++
++msgctxt "app folder"
++msgid "Sound & Video"
++msgstr "Som e vídeo"
++
++msgctxt "app folder"
++msgid "Internet"
++msgstr "Internet"
++
++msgctxt "app folder"
++msgid "Settings"
++msgstr "Definições"
++
++msgctxt "app folder"
++msgid "System"
++msgstr "Sistema"
++
++msgctxt "app folder"
++msgid "Utilities"
++msgstr "Utilitários"
++
++msgctxt "app folder"
++msgid "Folder"
++msgstr "Pasta"
+diff --git a/po/pt_BR.po b/po/pt_BR.po
+index 4f480245..4ab8660c 100644
+--- a/po/pt_BR.po
++++ b/po/pt_BR.po
+@@ -1908,3 +1908,58 @@ msgstr "O som do celular para fones, aparelhos auditivos e alto-falantes Auracas
+ 
+ msgid "Share Audio"
+ msgstr "Compartilhar áudio"
++
++msgid "_Rename Folder"
++msgstr "_Renomear pasta"
++
++msgctxt "app folder"
++msgid "Android"
++msgstr "Android"
++
++msgctxt "app folder"
++msgid "Games"
++msgstr "Jogos"
++
++msgctxt "app folder"
++msgid "Graphics"
++msgstr "Gráficos"
++
++msgctxt "app folder"
++msgid "Office"
++msgstr "Escritório"
++
++msgctxt "app folder"
++msgid "Development"
++msgstr "Desenvolvimento"
++
++msgctxt "app folder"
++msgid "Education"
++msgstr "Educação"
++
++msgctxt "app folder"
++msgid "Science"
++msgstr "Ciência"
++
++msgctxt "app folder"
++msgid "Sound & Video"
++msgstr "Som e vídeo"
++
++msgctxt "app folder"
++msgid "Internet"
++msgstr "Internet"
++
++msgctxt "app folder"
++msgid "Settings"
++msgstr "Configurações"
++
++msgctxt "app folder"
++msgid "System"
++msgstr "Sistema"
++
++msgctxt "app folder"
++msgid "Utilities"
++msgstr "Utilitários"
++
++msgctxt "app folder"
++msgid "Folder"
++msgstr "Pasta"
+diff --git a/po/ru.po b/po/ru.po
+index 7e4404bf..2d032e32 100644
+--- a/po/ru.po
++++ b/po/ru.po
+@@ -1928,3 +1928,58 @@ msgstr "Звук телефона для наушников, слуховых а
+ 
+ msgid "Share Audio"
+ msgstr "Поделиться звуком"
++
++msgid "_Rename Folder"
++msgstr "_Переименовать папку"
++
++msgctxt "app folder"
++msgid "Android"
++msgstr "Android"
++
++msgctxt "app folder"
++msgid "Games"
++msgstr "Игры"
++
++msgctxt "app folder"
++msgid "Graphics"
++msgstr "Графика"
++
++msgctxt "app folder"
++msgid "Office"
++msgstr "Офис"
++
++msgctxt "app folder"
++msgid "Development"
++msgstr "Разработка"
++
++msgctxt "app folder"
++msgid "Education"
++msgstr "Образование"
++
++msgctxt "app folder"
++msgid "Science"
++msgstr "Наука"
++
++msgctxt "app folder"
++msgid "Sound & Video"
++msgstr "Звук и видео"
++
++msgctxt "app folder"
++msgid "Internet"
++msgstr "Интернет"
++
++msgctxt "app folder"
++msgid "Settings"
++msgstr "Настройки"
++
++msgctxt "app folder"
++msgid "System"
++msgstr "Система"
++
++msgctxt "app folder"
++msgid "Utilities"
++msgstr "Утилиты"
++
++msgctxt "app folder"
++msgid "Folder"
++msgstr "Папка"
+-- 
+2.56.1
+

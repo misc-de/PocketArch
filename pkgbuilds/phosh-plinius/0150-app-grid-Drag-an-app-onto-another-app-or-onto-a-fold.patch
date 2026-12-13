@@ -1,0 +1,796 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 12:00:00 +0100
+Subject: [PATCH 150/151] app-grid: Drag an app onto another app or onto a
+ folder
+
+Plinius: a long press on an app of the main grid still shows its menu,
+but while the finger stays down the menu is not modal. Lifted without
+moving, the menu stays as before. Moved on instead, the menu closes, the
+app's icon goes with the finger and the button stays faint; the long
+press claims the touch, so the grid neither scrolls nor starts the app.
+
+Dropped on another app, the two make a new folder, named after the
+main category both apps have (Android for Waydroid's apps, Games,
+Office ... or "Folder"). Dropped on a folder, in the grid or in the
+folder dock, the app joins it. The target under the finger is lit; near
+the top or bottom edge of the grid it scrolls that way, faster the
+closer the finger is to the edge.
+
+A folder's long-press menu offers "Rename Folder" besides "Dissolve
+Folder": it opens the folder with its name ready to edit.
+---
+ src/app-grid-button.c            | 175 +++++++++++++
+ src/app-grid-button.h            |   2 +
+ src/app-grid-folder-button.c     |  25 ++
+ src/app-grid.c                   | 416 +++++++++++++++++++++++++++++++
+ src/ui/app-grid-folder-button.ui |   4 +
+ 5 files changed, 622 insertions(+)
+
+diff --git a/src/app-grid-button.c b/src/app-grid-button.c
+index ecf44000..d229e3be 100644
+--- a/src/app-grid-button.c
++++ b/src/app-grid-button.c
+@@ -45,6 +45,12 @@ struct _PhoshAppGridButtonPrivate {
+   GMenu      *folders;
+ 
+   GActionMap *action_map;
++
++  /* Plinius: an app of the main grid is dragged after a long press, see plinius_drag_update () */
++  GtkGesture            *plinius_move_gesture;
++  gboolean               plinius_draggable;
++  gboolean               plinius_held;
++  gboolean               plinius_dragging;
+ };
+ 
+ G_DEFINE_TYPE_WITH_PRIVATE (PhoshAppGridButton, phosh_app_grid_button,
+@@ -62,6 +68,9 @@ static GParamSpec *props[LAST_PROP];
+ 
+ enum {
+   APP_LAUNCHED,
++  PLINIUS_DRAG_BEGIN,
++  PLINIUS_DRAG_MOTION,
++  PLINIUS_DRAG_END,
+   N_SIGNALS
+ };
+ static guint signals[N_SIGNALS];
+@@ -127,6 +136,7 @@ phosh_app_grid_button_finalize (GObject *object)
+   g_clear_object (&priv->actions);
+   g_clear_object (&priv->action_map);
+   g_clear_object (&priv->folder_info);
++  g_clear_object (&priv->plinius_move_gesture);
+ 
+   g_clear_signal_handler (&priv->favorite_changed_watcher,
+                           phosh_favorite_list_model_get_default ());
+@@ -195,9 +205,103 @@ on_right_pressed (GtkWidget *self, int n_press, double x, double y, GtkGesture *
+     context_menu (self, (GdkEvent *) event);
+ }
+ 
++/* Plinius drag: a long press on an app of the main grid shows its menu as before, but while the
++ * finger stays down the menu is not modal and leaves the touch to the button. Lifted without
++ * moving, the menu becomes modal and stays as usual. Moved on instead, the menu closes and the
++ * button tells the grid where the finger is (::plinius-drag-begin, ::plinius-drag-motion,
++ * ::plinius-drag-end): the grid lets the app be dropped onto another app or onto a folder. The
++ * long press claims the touch, so meanwhile the grid doesn't scroll and the app doesn't start. */
++static void
++plinius_drag_held (PhoshAppGridButton *self, GtkGesture *gesture)
++{
++  PhoshAppGridButtonPrivate *priv = phosh_app_grid_button_get_instance_private (self);
++
++  if (!priv->plinius_draggable)
++    return;
++
++  priv->plinius_held = TRUE;
++  priv->plinius_dragging = FALSE;
++  gtk_gesture_set_state (gesture, GTK_EVENT_SEQUENCE_CLAIMED);
++  gtk_popover_set_modal (GTK_POPOVER (priv->popover), FALSE);
++}
++
++
++static void
++plinius_drag_update (PhoshAppGridButton *self,
++                     double              offset_x,
++                     double              offset_y,
++                     GtkGesture         *gesture)
++{
++  PhoshAppGridButtonPrivate *priv = phosh_app_grid_button_get_instance_private (self);
++  double x, y;
++
++  if (!priv->plinius_held)
++    return;
++
++  gtk_gesture_drag_get_start_point (GTK_GESTURE_DRAG (gesture), &x, &y);
++  x += offset_x;
++  y += offset_y;
++
++  if (!priv->plinius_dragging) {
++    /* A finger held still wobbles a little, the menu stays for that */
++    if (!gtk_drag_check_threshold (GTK_WIDGET (self), 0, 0, (int) offset_x, (int) offset_y))
++      return;
++    priv->plinius_dragging = TRUE;
++    gtk_popover_popdown (GTK_POPOVER (priv->popover));
++    g_signal_emit (self, signals[PLINIUS_DRAG_BEGIN], 0, x, y);
++  }
++
++  g_signal_emit (self, signals[PLINIUS_DRAG_MOTION], 0, x, y);
++}
++
++
++static void
++plinius_drag_finish (PhoshAppGridButton *self, gboolean dropped)
++{
++  PhoshAppGridButtonPrivate *priv = phosh_app_grid_button_get_instance_private (self);
++  gboolean held = priv->plinius_held;
++  gboolean dragging = priv->plinius_dragging;
++
++  priv->plinius_held = FALSE;
++  priv->plinius_dragging = FALSE;
++
++  if (dragging)
++    g_signal_emit (self, signals[PLINIUS_DRAG_END], 0, dropped);
++  else if (held)
++    gtk_popover_set_modal (GTK_POPOVER (priv->popover), TRUE);
++}
++
++
++static void
++plinius_drag_end (PhoshAppGridButton *self, double offset_x, double offset_y, GtkGesture *gesture)
++{
++  plinius_drag_finish (self, TRUE);
++}
++
++
++/* A cancelled touch drops nothing; GTK ends the gesture right after, which finds nothing to do */
++static void
++plinius_drag_cancel (PhoshAppGridButton *self, GdkEventSequence *sequence, GtkGesture *gesture)
++{
++  plinius_drag_finish (self, FALSE);
++}
++
++
++/* The next menu, also one from a right click, is modal again */
++static void
++plinius_popover_closed (PhoshAppGridButton *self)
++{
++  PhoshAppGridButtonPrivate *priv = phosh_app_grid_button_get_instance_private (self);
++
++  gtk_popover_set_modal (GTK_POPOVER (priv->popover), TRUE);
++}
++/* Plinius drag end */
++
++
+ static void
+ on_long_pressed (GtkWidget *self, double x, double y, GtkGesture *gesture)
+ {
++  plinius_drag_held (PHOSH_APP_GRID_BUTTON (self), gesture);
+   context_menu (self, NULL);
+ }
+ 
+@@ -315,6 +419,43 @@ phosh_app_grid_button_class_init (PhoshAppGridButtonClass *klass)
+                               G_TYPE_FROM_CLASS (klass),
+                               _phosh_marshal_VOID__OBJECT_BOOLEANv);
+ 
++  /**
++   * PhoshAppGridButton::plinius-drag-begin:
++   * @x: Where the finger is, in the button's coordinates
++   * @y: Where the finger is, in the button's coordinates
++   *
++   * Plinius: the finger moved on after a long press, the app is dragged. Only for a button made
++   * draggable with phosh_app_grid_button_plinius_set_draggable ().
++   */
++  signals[PLINIUS_DRAG_BEGIN] = g_signal_new ("plinius-drag-begin",
++                                              G_TYPE_FROM_CLASS (klass),
++                                              G_SIGNAL_RUN_LAST,
++                                              0, NULL, NULL, NULL,
++                                              G_TYPE_NONE, 2, G_TYPE_DOUBLE, G_TYPE_DOUBLE);
++  /**
++   * PhoshAppGridButton::plinius-drag-motion:
++   * @x: Where the finger is, in the button's coordinates
++   * @y: Where the finger is, in the button's coordinates
++   *
++   * Plinius: the dragged app's finger moved, also right after ::plinius-drag-begin.
++   */
++  signals[PLINIUS_DRAG_MOTION] = g_signal_new ("plinius-drag-motion",
++                                               G_TYPE_FROM_CLASS (klass),
++                                               G_SIGNAL_RUN_LAST,
++                                               0, NULL, NULL, NULL,
++                                               G_TYPE_NONE, 2, G_TYPE_DOUBLE, G_TYPE_DOUBLE);
++  /**
++   * PhoshAppGridButton::plinius-drag-end:
++   * @dropped: %TRUE when the finger was lifted, %FALSE when the touch was cancelled
++   *
++   * Plinius: the drag is over.
++   */
++  signals[PLINIUS_DRAG_END] = g_signal_new ("plinius-drag-end",
++                                            G_TYPE_FROM_CLASS (klass),
++                                            G_SIGNAL_RUN_LAST,
++                                            0, NULL, NULL, NULL,
++                                            G_TYPE_NONE, 1, G_TYPE_BOOLEAN);
++
+   gtk_widget_class_set_css_name (widget_class, "phosh-app-grid-button");
+ }
+ 
+@@ -680,6 +821,20 @@ phosh_app_grid_button_init (PhoshAppGridButton *self)
+   gtk_popover_bind_model (GTK_POPOVER (priv->popover),
+                           G_MENU_MODEL (priv->menu),
+                           NULL);
++
++  /* Plinius: follows the finger after a long press, see plinius_drag_update (). In the long
++   * press's group, so its claim of the touch holds for both. */
++  priv->plinius_move_gesture = gtk_gesture_drag_new (GTK_WIDGET (self));
++  gtk_gesture_single_set_touch_only (GTK_GESTURE_SINGLE (priv->plinius_move_gesture), TRUE);
++  gtk_event_controller_set_propagation_phase (GTK_EVENT_CONTROLLER (priv->plinius_move_gesture),
++                                              GTK_PHASE_CAPTURE);
++  gtk_gesture_group (priv->plinius_move_gesture, priv->long_gesture);
++  g_object_connect (priv->plinius_move_gesture,
++                    "swapped-signal::drag-update", plinius_drag_update, self,
++                    "swapped-signal::drag-end", plinius_drag_end, self,
++                    "swapped-signal::cancel", plinius_drag_cancel, self,
++                    NULL);
++  g_signal_connect_swapped (priv->popover, "closed", G_CALLBACK (plinius_popover_closed), self);
+ }
+ 
+ 
+@@ -1115,3 +1270,23 @@ phosh_app_grid_button_set_folder_info (PhoshAppGridButton *self, PhoshFolderInfo
+     g_simple_action_set_enabled (G_SIMPLE_ACTION (act), FALSE);
+   }
+ }
++
++
++/**
++ * phosh_app_grid_button_plinius_set_draggable:
++ * @self: The app grid button
++ * @draggable: Whether the app can be dragged after a long press
++ *
++ * Plinius: a draggable button reports a finger that moves on after a long press, see
++ * #PhoshAppGridButton::plinius-drag-begin. The grid makes its main grid's apps draggable.
++ */
++void
++phosh_app_grid_button_plinius_set_draggable (PhoshAppGridButton *self, gboolean draggable)
++{
++  PhoshAppGridButtonPrivate *priv;
++
++  g_return_if_fail (PHOSH_IS_APP_GRID_BUTTON (self));
++  priv = phosh_app_grid_button_get_instance_private (self);
++
++  priv->plinius_draggable = !!draggable;
++}
+diff --git a/src/app-grid-button.h b/src/app-grid-button.h
+index 6982f00f..e76cdf9a 100644
+--- a/src/app-grid-button.h
++++ b/src/app-grid-button.h
+@@ -62,5 +62,7 @@ void                   phosh_app_grid_button_set_mode      (PhoshAppGridButton
+ PhoshAppGridButtonMode phosh_app_grid_button_get_mode      (PhoshAppGridButton     *self);
+ void                   phosh_app_grid_button_set_folder_info (PhoshAppGridButton   *self,
+                                                               PhoshFolderInfo      *folder_info);
++void                   phosh_app_grid_button_plinius_set_draggable (PhoshAppGridButton *self,
++                                                                    gboolean            draggable);
+ 
+ G_END_DECLS
+diff --git a/src/app-grid-folder-button.c b/src/app-grid-folder-button.c
+index 0700514c..16b99b9a 100644
+--- a/src/app-grid-folder-button.c
++++ b/src/app-grid-folder-button.c
+@@ -26,6 +26,7 @@ static GParamSpec *props[PROP_LAST_PROP];
+ 
+ enum {
+   FOLDER_LAUNCHED,
++  PLINIUS_RENAME,
+   N_SIGNALS,
+ };
+ static guint signals[N_SIGNALS];
+@@ -123,7 +124,19 @@ dissolve_activated (GSimpleAction *action, GVariant *parameter, gpointer data)
+ }
+ 
+ 
++/* Plinius: the grid opens the folder with its name ready to edit */
++static void
++rename_activated (GSimpleAction *action, GVariant *parameter, gpointer data)
++{
++  PhoshAppGridFolderButton *self = PHOSH_APP_GRID_FOLDER_BUTTON (data);
++
++  gtk_popover_popdown (GTK_POPOVER (self->popover));
++  g_signal_emit (self, signals[PLINIUS_RENAME], 0, self->folder_info);
++}
++
++
+ static const GActionEntry entries[] = {
++  { .name = "rename", .activate = rename_activated },
+   { .name = "dissolve", .activate = dissolve_activated },
+ };
+ 
+@@ -219,6 +232,18 @@ phosh_app_grid_folder_button_class_init (PhoshAppGridFolderButtonClass *klass)
+                                            0, NULL, NULL, NULL,
+                                            G_TYPE_NONE, 1, PHOSH_TYPE_FOLDER_INFO);
+ 
++  /**
++   * PhoshAppGridFolderButton::plinius-rename:
++   * @folder_info: The folder to rename
++   *
++   * Plinius: "Rename Folder" was picked from the folder's long-press menu.
++   */
++  signals[PLINIUS_RENAME] = g_signal_new ("plinius-rename",
++                                          G_OBJECT_CLASS_TYPE (object_class),
++                                          G_SIGNAL_RUN_LAST,
++                                          0, NULL, NULL, NULL,
++                                          G_TYPE_NONE, 1, PHOSH_TYPE_FOLDER_INFO);
++
+   gtk_widget_class_set_template_from_resource (widget_class, "/mobi/phosh/ui/app-grid-folder-button.ui");
+ 
+   gtk_widget_class_bind_template_callback (widget_class, on_activated_cb);
+diff --git a/src/app-grid.c b/src/app-grid.c
+index fc828556..1c9a5a39 100644
+--- a/src/app-grid.c
++++ b/src/app-grid.c
+@@ -89,6 +89,18 @@ struct _PhoshAppGridPrivate {
+   gint64           folder_opened_us;
+   gulong           folder_paint_id;
+ 
++  /* Plinius: an app dragged onto another app or a folder, see on_plinius_drag_motion () */
++  GtkWidget       *drag_btn;
++  cairo_surface_t *drag_icon;
++  /* The finger, in the grid's coordinates, and the icon's corner from it */
++  double           drag_x;
++  double           drag_y;
++  double           drag_dx;
++  double           drag_dy;
++  GtkWidget       *drop_target;
++  guint            drag_tick_id;
++  gint64           drag_tick_us;
++
+   /* The icons of the apps in folders, loaded ahead so a folder opens without rendering them */
+   GPtrArray       *preloaded_icons;
+   GCancellable    *preload_cancel;
+@@ -596,6 +608,399 @@ favorites_changed (GListModel *list, guint pos, guint removed, guint added, Phos
+ }
+ 
+ 
++/* Plinius folder name: a folder made by dropping one app onto another is named after the main
++ * category both apps have, the first in this order; "Folder" when they have none in common. */
++typedef struct {
++  const char *category;
++  const char *name;
++} PliniusFolderCategory;
++
++static const PliniusFolderCategory plinius_folder_categories[] = {
++  /* Waydroid's launchers of Android apps, which also say Utility */
++  { "X-WayDroid-App", NC_("app folder", "Android") },
++  { "Game", NC_("app folder", "Games") },
++  { "Graphics", NC_("app folder", "Graphics") },
++  { "Office", NC_("app folder", "Office") },
++  { "Development", NC_("app folder", "Development") },
++  { "Education", NC_("app folder", "Education") },
++  { "Science", NC_("app folder", "Science") },
++  { "AudioVideo", NC_("app folder", "Sound & Video") },
++  { "Network", NC_("app folder", "Internet") },
++  { "Settings", NC_("app folder", "Settings") },
++  { "System", NC_("app folder", "System") },
++  { "Utility", NC_("app folder", "Utilities") },
++};
++
++
++static gboolean
++plinius_has_category (GAppInfo *info, const char *category)
++{
++  g_auto (GStrv) categories = NULL;
++  const char *list;
++
++  if (!G_IS_DESKTOP_APP_INFO (info))
++    return FALSE;
++
++  list = g_desktop_app_info_get_categories (G_DESKTOP_APP_INFO (info));
++  if (list == NULL)
++    return FALSE;
++
++  categories = g_strsplit (list, ";", -1);
++  return g_strv_contains ((const char *const *) categories, category);
++}
++
++
++static const char *
++plinius_folder_name (GAppInfo *a, GAppInfo *b)
++{
++  for (guint i = 0; i < G_N_ELEMENTS (plinius_folder_categories); i++) {
++    const PliniusFolderCategory *entry = &plinius_folder_categories[i];
++
++    if (plinius_has_category (a, entry->category) && plinius_has_category (b, entry->category))
++      return g_dpgettext2 (NULL, "app folder", entry->name);
++  }
++
++  return C_("app folder", "Folder");
++}
++/* Plinius folder name end */
++
++
++/* Plinius autoscroll: with a dragged app's finger near the top or bottom edge of the grid's
++ * scrolled window, the grid scrolls that way, faster the closer the finger is to the edge. */
++#define PLINIUS_SCROLL_ZONE 0.15  /* the share of the height at each edge */
++#define PLINIUS_SCROLL_MAX 900.0  /* pixels per second right at the edge */
++
++/* Pixels per second, negative upwards, for the finger at @y of the window, @height high */
++static double
++plinius_autoscroll_speed (double y, double height)
++{
++  double zone = height * PLINIUS_SCROLL_ZONE;
++
++  /* Outside it, e.g. on the folders at the bottom, nothing scrolls */
++  if (zone <= 0 || y < 0 || y >= height)
++    return 0;
++
++  if (y < zone)
++    return -PLINIUS_SCROLL_MAX * (zone - y) / zone;
++  if (y > height - zone)
++    return PLINIUS_SCROLL_MAX * (y - (height - zone)) / zone;
++
++  return 0;
++}
++/* Plinius autoscroll end */
++
++
++/* Plinius drop: dropped on another app, the two make a new folder; dropped on a folder, the
++ * app joins it. Both change the folder settings, which rebuild the grid's buttons, so it is done
++ * when the drag's touch has been handled. */
++#define PLINIUS_DRAG_SOURCE_OPACITY 0.3
++#define PLINIUS_DROP_RADIUS 12.0
++
++typedef struct {
++  GAppInfo *app;
++  /* The folder's PhoshFolderInfo, or the GAppInfo of the app it was dropped on */
++  GObject  *target;
++} PliniusDrop;
++
++
++static void
++plinius_drop_free (gpointer data)
++{
++  PliniusDrop *drop = data;
++
++  g_clear_object (&drop->app);
++  g_clear_object (&drop->target);
++  g_free (drop);
++}
++
++
++static void
++plinius_new_folder (GAppInfo *target, GAppInfo *app)
++{
++  g_autoptr (GSettings) settings = g_settings_new (PHOSH_FOLDERS_SCHEMA_ID);
++  g_autofree char *path = g_uuid_string_random ();
++  g_autoptr (PhoshFolderInfo) folder = phosh_folder_info_new_from_folder_path (path);
++  g_auto (GStrv) folders = NULL;
++  g_auto (GStrv) new_folders = NULL;
++
++  /* Name and apps first, so the grid sees the whole folder when it comes */
++  phosh_folder_info_set_name (folder, plinius_folder_name (target, app));
++  phosh_folder_info_add_app_info (folder, target);
++  phosh_folder_info_add_app_info (folder, app);
++
++  folders = g_settings_get_strv (settings, "folder-children");
++  new_folders = phosh_util_append_to_strv (folders, path);
++  g_settings_set_strv (settings, "folder-children", (const char *const *) new_folders);
++  g_debug ("Made folder %s of %s and %s", path,
++           g_app_info_get_id (target), g_app_info_get_id (app));
++}
++
++
++static gboolean
++plinius_drop (gpointer data)
++{
++  PliniusDrop *drop = data;
++
++  if (PHOSH_IS_FOLDER_INFO (drop->target))
++    phosh_folder_info_add_app_info (PHOSH_FOLDER_INFO (drop->target), drop->app);
++  else
++    plinius_new_folder (G_APP_INFO (drop->target), drop->app);
++
++  return G_SOURCE_REMOVE;
++}
++/* Plinius drop end */
++
++
++static void
++plinius_schedule_drop (GtkWidget *btn, GtkWidget *target)
++{
++  PliniusDrop *drop = g_new0 (PliniusDrop, 1);
++
++  drop->app = g_object_ref (phosh_app_grid_button_get_app_info (PHOSH_APP_GRID_BUTTON (btn)));
++  if (PHOSH_IS_APP_GRID_FOLDER_BUTTON (target))
++    g_object_get (target, "folder-info", &drop->target, NULL);
++  else
++    drop->target = G_OBJECT (g_object_ref (
++      phosh_app_grid_button_get_app_info (PHOSH_APP_GRID_BUTTON (target))));
++
++  g_idle_add_full (G_PRIORITY_DEFAULT_IDLE, plinius_drop, drop, plinius_drop_free);
++}
++
++
++/* What a dragged app can be dropped on: a folder or another app of the main grid */
++static gboolean
++plinius_is_drop_target (GtkWidget *child, GtkWidget *dragged)
++{
++  if (child == NULL || child == dragged)
++    return FALSE;
++
++  if (PHOSH_IS_APP_GRID_FOLDER_BUTTON (child))
++    return TRUE;
++
++  return PHOSH_IS_APP_GRID_BUTTON (child) &&
++    !phosh_app_grid_button_is_favorite (PHOSH_APP_GRID_BUTTON (child));
++}
++
++
++/* The child of the flow box @box at @x, @y of the grid, where @area shows it */
++static GtkWidget *
++plinius_child_at (PhoshAppGrid *self, GtkWidget *box, GtkWidget *area, double x, double y)
++{
++  GtkFlowBoxChild *child;
++  int ax, ay, bx, by;
++
++  if (!gtk_widget_is_drawable (box) || !gtk_widget_is_drawable (area))
++    return NULL;
++
++  if (!gtk_widget_translate_coordinates (GTK_WIDGET (self), area, (int) x, (int) y, &ax, &ay))
++    return NULL;
++  if (ax < 0 || ay < 0 ||
++      ax >= gtk_widget_get_allocated_width (area) || ay >= gtk_widget_get_allocated_height (area))
++    return NULL;
++
++  if (!gtk_widget_translate_coordinates (GTK_WIDGET (self), box, (int) x, (int) y, &bx, &by))
++    return NULL;
++
++  child = gtk_flow_box_get_child_at_pos (GTK_FLOW_BOX (box), bx, by);
++  return child ? GTK_WIDGET (child) : NULL;
++}
++
++
++static void
++plinius_update_drop_target (PhoshAppGrid *self)
++{
++  PhoshAppGridPrivate *priv = phosh_app_grid_get_instance_private (self);
++  GtkWidget *target;
++
++  target = plinius_child_at (self, priv->folder_dock, priv->folder_dock_revealer,
++                             priv->drag_x, priv->drag_y);
++  if (target == NULL)
++    target = plinius_child_at (self, priv->apps, priv->scrolled_window, priv->drag_x, priv->drag_y);
++  if (!plinius_is_drop_target (target, priv->drag_btn))
++    target = NULL;
++
++  if (target == priv->drop_target)
++    return;
++
++  g_set_object (&priv->drop_target, target);
++  gtk_widget_queue_draw (GTK_WIDGET (self));
++}
++
++
++static gboolean
++plinius_drag_tick (GtkWidget *widget, GdkFrameClock *frame_clock, gpointer data)
++{
++  PhoshAppGrid *self = PHOSH_APP_GRID (widget);
++  PhoshAppGridPrivate *priv = phosh_app_grid_get_instance_private (self);
++  gint64 now = gdk_frame_clock_get_frame_time (frame_clock);
++  double seconds = 0, speed, value;
++  GtkAdjustment *adj;
++  int sx, sy;
++
++  if (priv->drag_tick_us > 0)
++    seconds = MIN ((now - priv->drag_tick_us) / (double) G_USEC_PER_SEC, 0.1);
++  priv->drag_tick_us = now;
++
++  if (!gtk_widget_translate_coordinates (widget, priv->scrolled_window,
++                                         (int) priv->drag_x, (int) priv->drag_y, &sx, &sy))
++    return G_SOURCE_CONTINUE;
++
++  speed = plinius_autoscroll_speed (sy, gtk_widget_get_allocated_height (priv->scrolled_window));
++  /* Less than a pixel a second: still */
++  if (ABS (speed) < 1.0 || seconds <= 0)
++    return G_SOURCE_CONTINUE;
++
++  adj = gtk_scrolled_window_get_vadjustment (GTK_SCROLLED_WINDOW (priv->scrolled_window));
++  value = gtk_adjustment_get_value (adj);
++  gtk_adjustment_set_value (adj, value + speed * seconds);
++  /* Other apps came under the finger */
++  if (ABS (gtk_adjustment_get_value (adj) - value) > 0.01)
++    plinius_update_drop_target (self);
++
++  return G_SOURCE_CONTINUE;
++}
++
++
++static void
++plinius_drag_clear (PhoshAppGrid *self)
++{
++  PhoshAppGridPrivate *priv = phosh_app_grid_get_instance_private (self);
++
++  if (priv->drag_btn)
++    gtk_widget_set_opacity (priv->drag_btn, 1.0);
++  g_clear_object (&priv->drag_btn);
++  g_clear_object (&priv->drop_target);
++  g_clear_pointer (&priv->drag_icon, cairo_surface_destroy);
++  if (priv->drag_tick_id) {
++    gtk_widget_remove_tick_callback (GTK_WIDGET (self), priv->drag_tick_id);
++    priv->drag_tick_id = 0;
++  }
++  priv->drag_tick_us = 0;
++  gtk_widget_queue_draw (GTK_WIDGET (self));
++}
++
++
++/* The app's icon as it shows in the button goes with the finger, the button stays faint */
++static void
++on_plinius_drag_begin (PhoshAppGrid *self, double x, double y, GtkWidget *btn)
++{
++  PhoshAppGridPrivate *priv = phosh_app_grid_get_instance_private (self);
++  GtkWidget *icon = phosh_app_grid_base_button_get_child (PHOSH_APP_GRID_BASE_BUTTON (btn));
++  GdkWindow *window = gtk_widget_get_window (GTK_WIDGET (self));
++  int scale = gtk_widget_get_scale_factor (GTK_WIDGET (self));
++  int ix = 0, iy = 0, width, height;
++  cairo_t *cr;
++
++  plinius_drag_clear (self);
++  if (icon == NULL || window == NULL)
++    return;
++
++  width = MAX (gtk_widget_get_allocated_width (icon), 1);
++  height = MAX (gtk_widget_get_allocated_height (icon), 1);
++  gtk_widget_translate_coordinates (icon, btn, 0, 0, &ix, &iy);
++  priv->drag_icon = gdk_window_create_similar_image_surface (window, CAIRO_FORMAT_ARGB32,
++                                                             width * scale, height * scale, scale);
++  cr = cairo_create (priv->drag_icon);
++  gtk_widget_draw (icon, cr);
++  cairo_destroy (cr);
++
++  priv->drag_dx = ix - x;
++  priv->drag_dy = iy - y;
++  priv->drag_btn = g_object_ref (btn);
++  gtk_widget_set_opacity (btn, PLINIUS_DRAG_SOURCE_OPACITY);
++  priv->drag_tick_id = gtk_widget_add_tick_callback (GTK_WIDGET (self), plinius_drag_tick,
++                                                     NULL, NULL);
++}
++
++
++static void
++on_plinius_drag_motion (PhoshAppGrid *self, double x, double y, GtkWidget *btn)
++{
++  PhoshAppGridPrivate *priv = phosh_app_grid_get_instance_private (self);
++  int bx = 0, by = 0;
++
++  if (btn != priv->drag_btn)
++    return;
++
++  /* Taken now: the grid may scroll before the next motion, the finger stays */
++  gtk_widget_translate_coordinates (btn, GTK_WIDGET (self), 0, 0, &bx, &by);
++  priv->drag_x = bx + x;
++  priv->drag_y = by + y;
++  plinius_update_drop_target (self);
++  gtk_widget_queue_draw (GTK_WIDGET (self));
++}
++
++
++static void
++on_plinius_drag_end (PhoshAppGrid *self, gboolean dropped, GtkWidget *btn)
++{
++  PhoshAppGridPrivate *priv = phosh_app_grid_get_instance_private (self);
++
++  if (btn != priv->drag_btn)
++    return;
++
++  /* A target the grid lost meanwhile (apps changed) takes nothing */
++  if (dropped && priv->drop_target && gtk_widget_get_parent (priv->drop_target))
++    plinius_schedule_drop (btn, priv->drop_target);
++
++  plinius_drag_clear (self);
++}
++
++
++static void
++plinius_rounded_rectangle (cairo_t *cr, double x, double y, double width, double height, double r)
++{
++  cairo_new_sub_path (cr);
++  cairo_arc (cr, x + width - r, y + r, r, -G_PI / 2, 0);
++  cairo_arc (cr, x + width - r, y + height - r, r, 0, G_PI / 2);
++  cairo_arc (cr, x + r, y + height - r, r, G_PI / 2, G_PI);
++  cairo_arc (cr, x + r, y + r, r, G_PI, 3 * G_PI / 2);
++  cairo_close_path (cr);
++}
++
++
++/* Over everything the grid draws: the drop target lit, the dragged icon at the finger */
++static gboolean
++on_plinius_drag_draw (GtkWidget *widget, cairo_t *cr, gpointer data)
++{
++  PhoshAppGridPrivate *priv = phosh_app_grid_get_instance_private (PHOSH_APP_GRID (widget));
++
++  if (priv->drag_icon == NULL)
++    return GDK_EVENT_PROPAGATE;
++
++  if (priv->drop_target && gtk_widget_get_mapped (priv->drop_target)) {
++    GtkStyleContext *context = gtk_widget_get_style_context (widget);
++    int tx = 0, ty = 0;
++    GdkRGBA fg;
++
++    gtk_widget_translate_coordinates (priv->drop_target, widget, 0, 0, &tx, &ty);
++    gtk_style_context_get_color (context, gtk_style_context_get_state (context), &fg);
++    plinius_rounded_rectangle (cr, tx, ty,
++                               gtk_widget_get_allocated_width (priv->drop_target),
++                               gtk_widget_get_allocated_height (priv->drop_target),
++                               PLINIUS_DROP_RADIUS);
++    cairo_set_source_rgba (cr, fg.red, fg.green, fg.blue, 0.2);
++    cairo_fill (cr);
++  }
++
++  cairo_set_source_surface (cr, priv->drag_icon,
++                            priv->drag_x + priv->drag_dx, priv->drag_y + priv->drag_dy);
++  cairo_paint (cr);
++
++  return GDK_EVENT_PROPAGATE;
++}
++
++
++static void
++on_plinius_folder_rename (PhoshAppGrid *self, PhoshFolderInfo *info, GtkWidget *btn)
++{
++  PhoshAppGridPrivate *priv = phosh_app_grid_get_instance_private (self);
++
++  folder_launched_cb (btn, info, self);
++  gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (priv->folder_name_btn), TRUE);
++}
++
++
+ static GtkWidget *
+ create_launcher (gpointer item, gpointer self)
+ {
+@@ -605,9 +1010,17 @@ create_launcher (gpointer item, gpointer self)
+   if (PHOSH_IS_FOLDER_INFO (item)) {
+     btn = phosh_app_grid_folder_button_new_from_folder_info (item);
+     g_signal_connect (btn, "folder-launched", G_CALLBACK (folder_launched_cb), self);
++    g_signal_connect_swapped (btn, "plinius-rename", G_CALLBACK (on_plinius_folder_rename), self);
+   } else {
+     btn = phosh_app_grid_button_new (G_APP_INFO (item));
+     g_signal_connect (btn, "app-launched", G_CALLBACK (app_launched_cb), self);
++    /* Plinius: onto another app or a folder */
++    phosh_app_grid_button_plinius_set_draggable (PHOSH_APP_GRID_BUTTON (btn), TRUE);
++    g_object_connect (btn,
++                      "swapped-signal::plinius-drag-begin", on_plinius_drag_begin, self,
++                      "swapped-signal::plinius-drag-motion", on_plinius_drag_motion, self,
++                      "swapped-signal::plinius-drag-end", on_plinius_drag_end, self,
++                      NULL);
+     /* Plinius: only the icon, as phosh shows its favorites */
+     if (!priv->show_app_names)
+       phosh_app_grid_base_button_set_label (PHOSH_APP_GRID_BASE_BUTTON (btn), NULL);
+@@ -808,6 +1221,8 @@ phosh_app_grid_init (PhoshAppGrid *self)
+   /* Plinius: icons fade out in the band towards the cards of the running apps */
+   priv->plinius_band_edge = GTK_POS_TOP;
+   g_signal_connect (priv->scrolled_window, "draw", G_CALLBACK (on_scrolled_window_draw), self);
++  /* Plinius: a dragged app over everything else */
++  g_signal_connect_after (self, "draw", G_CALLBACK (on_plinius_drag_draw), NULL);
+ 
+   favorites = phosh_favorite_list_model_get_default ();
+ 
+@@ -896,6 +1311,7 @@ phosh_app_grid_dispose (GObject *object)
+   PhoshAppGrid *self = PHOSH_APP_GRID (object);
+   PhoshAppGridPrivate *priv = phosh_app_grid_get_instance_private (self);
+ 
++  plinius_drag_clear (self);
+   g_clear_object (&priv->open_folder);
+   g_clear_object (&priv->bound_folder);
+   g_clear_handle_id (&priv->preload_id, g_source_remove);
+diff --git a/src/ui/app-grid-folder-button.ui b/src/ui/app-grid-folder-button.ui
+index b9da3c44..9d1e4677 100644
+--- a/src/ui/app-grid-folder-button.ui
++++ b/src/ui/app-grid-folder-button.ui
+@@ -36,6 +36,10 @@
+   </object>
+   <menu id="menu">
+     <section>
++      <item>
++        <attribute name="label" translatable="yes">_Rename Folder</attribute>
++        <attribute name="action">folder-btn.rename</attribute>
++      </item>
+       <item>
+         <attribute name="label" translatable="yes">_Dissolve Folder</attribute>
+         <attribute name="action">folder-btn.dissolve</attribute>
+-- 
+2.56.1
+
