@@ -510,6 +510,28 @@ def test_the_app_goes_under_its_name_and_the_one_the_homepage_links(tmp_path, vo
     assert (d / "org.plinius.Boot-x86_64.flatpak.sha256").read_text() == f"{digest}  org.plinius.Boot-x86_64.flatpak\n"
 
 
+def test_the_flatpak_for_arm_goes_under_its_own_linked_name(tmp_path, volla, fake_bin):
+    # Beside the one for x86_64, which it must not replace
+    x86 = tmp_path / "org.plinius.Boot-0.42-x86_64.flatpak"
+    x86.write_bytes(b"x86 bundle")
+    arm = tmp_path / "org.plinius.Boot-0.42-aarch64.flatpak"
+    arm.write_bytes(b"arm bundle")
+    assert run(volla, fake_bin, "downloads.sh", "app", x86, arm).returncode == 0
+    d = downloads(volla) / "downloads"
+    assert (d / "org.plinius.Boot-x86_64.flatpak").read_bytes() == b"x86 bundle"
+    assert (d / "org.plinius.Boot-aarch64.flatpak").read_bytes() == b"arm bundle"
+    digest = hashlib.sha256(b"arm bundle").hexdigest()
+    assert (d / "org.plinius.Boot-aarch64.flatpak.sha256").read_text() == f"{digest}  org.plinius.Boot-aarch64.flatpak\n"
+    # under the linked name already: not doubled
+    only = tmp_path / "only"
+    only.mkdir()
+    (only / "org.plinius.Boot-aarch64.flatpak").write_bytes(b"arm")
+    shutil.rmtree(d)
+    assert run(volla, fake_bin, "downloads.sh", "app", only / "org.plinius.Boot-aarch64.flatpak").returncode == 0
+    assert sorted(f.name for f in d.iterdir()) == [
+        "org.plinius.Boot-aarch64.flatpak", "org.plinius.Boot-aarch64.flatpak.sha256"]
+
+
 def test_the_app_under_the_linked_name_is_not_doubled(tmp_path, volla, fake_bin):
     app = tmp_path / "org.plinius.Boot-x86_64.flatpak"
     app.write_bytes(b"bundle")

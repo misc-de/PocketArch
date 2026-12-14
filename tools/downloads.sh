@@ -11,9 +11,10 @@
 #       latest.json named before stays as the previous one, older ones leave.
 #   tools/downloads.sh app FILE...
 #       Puts Plinius Boot under downloads/, from its release (tools/flatpak.sh --release of
-#       plinius-boot): the Flatpak as org.plinius.Boot-x86_64.flatpak and the archive as
+#       plinius-boot): the Flatpak as org.plinius.Boot-x86_64.flatpak (one whose name ends in
+#       aarch64.flatpak as org.plinius.Boot-aarch64.flatpak) and the archive as
 #       plinius-boot.tar.gz, the names the homepage links, each also under its own name and with
-#       a .sha256. The homepage offers the archive and names the Flatpak below it. For the
+#       a .sha256. The homepage offers the archive and names the Flatpaks below it. For the
 #       archive app.json says {"version", "url", "size", "sha256"} as latest.json does for the
 #       image; the version is the newest release in the archive's metainfo. Its url is the
 #       archive under the name with that version, plinius-boot-VERSION.tar.gz, which no later
@@ -104,7 +105,9 @@ print(version)' "$1" 2>/dev/null
 
 # The name the homepage links for a file of Plinius Boot; fails for any other file
 linked_name() {
-	if [[ $1 =~ ^org\.plinius\.Boot[A-Za-z0-9._-]*\.flatpak$ ]]; then
+	if [[ $1 =~ ^org\.plinius\.Boot[A-Za-z0-9._-]*[-_.]aarch64\.flatpak$ ]]; then
+		echo org.plinius.Boot-aarch64.flatpak
+	elif [[ $1 =~ ^org\.plinius\.Boot[A-Za-z0-9._-]*\.flatpak$ ]]; then
 		echo org.plinius.Boot-x86_64.flatpak
 	elif [[ $1 =~ ^plinius-boot[A-Za-z0-9._-]*\.tar\.gz$ ]]; then
 		echo plinius-boot.tar.gz
