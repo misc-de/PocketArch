@@ -4,6 +4,7 @@
 # their properties, children, signal handlers and controllers, so a test can tap a key or flip
 # the switch and see what reaches the host. Nothing reaches BlueZ or a display.
 
+import locale
 import runpy
 import sys
 import types
@@ -449,6 +450,9 @@ def app(mod, glib, monkeypatch, tmp_path):
     monkeypatch.setattr(mod, "BATTERY", str(tmp_path / "capacity"))
     (tmp_path / "capacity").write_text("80\n")
     StyleContext.providers.clear()
+    # The labels follow the decimal mark: a module that loaded the real GTK set the locale from
+    # the environment (a German comma, say); conftest's _keep_locale restores it afterwards
+    locale.setlocale(locale.LC_NUMERIC, "C")
     a = mod.RemoteApp()
     a.activate()
     a.bus_, a.glib, a.tmp = bus, glib, tmp_path

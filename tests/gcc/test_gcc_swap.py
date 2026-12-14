@@ -378,9 +378,15 @@ def test_swappiness_goes_to_the_tool_once_stepping_stops(program, gcc_world, pho
 def step_then_switch(program, gcc_world, phone):
     """The threshold stepped, then (before it went to the tool) the switch flipped"""
     (gcc_world.tmp / "tool-wait").write_text("1.5")
+    # Each call locks the settings while it runs: the switch's, then the threshold's (not a fixed
+    # time, which a loaded machine overruns)
+    settings = {"type": "AdwPreferencesGroup", "text": "Settings", "within": PAGE}
     return gcc_world.run(program, [*SHOW, {"op": "set_value", "target": {"type": "AdwSpinRow",
                                                                          "text": "Threshold (Swappiness)"}, "value": 7},
-                                   set_active(True, type="AdwSwitchRow", text="Swap File"), wait(3500), dump("after")])
+                                   set_active(True, type="AdwSwitchRow", text="Swap File"),
+                                   wait_for(timeout=15000, sensitive=True, **settings),
+                                   wait_for(timeout=15000, sensitive=False, **settings),
+                                   wait_for(timeout=15000, sensitive=True, **settings), dump("after")])
 
 
 def test_swappiness_waits_for_a_running_call(program, gcc_world, phone):

@@ -205,6 +205,13 @@ def test_programs_the_tests_left_running_end_with_the_run(tree):
             os.kill(pid, signal.SIGKILL)
 
 
+def as_from_a_shell():
+    """Ctrl-C as a shell hands it on: a bash that starts with SIGINT ignored cannot trap it, and
+    pytest's process may carry an ignored or blocked SIGINT from a test before (GLib, a daemon)."""
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, [signal.SIGINT])
+
+
 def test_an_interrupted_run_ends_its_groups_and_leaves_nothing_in_tmp(tree):
     tree.tests(ok=OK, hangs=HANGS)
     env = {k: v for k, v in os.environ.items()
@@ -212,7 +219,7 @@ def test_an_interrupted_run_ends_its_groups_and_leaves_nothing_in_tmp(tree):
     env.update(TMPDIR=str(tree.tmp), GIT_CEILING_DIRECTORIES=str(tree.root.parent))
     run = subprocess.Popen(["bash", str(tree.root / "tools/run-tests.sh"), "--jobs", "2"],
                            env=env, cwd=tree.root, stdout=subprocess.PIPE,
-                           stderr=subprocess.STDOUT, text=True)
+                           stderr=subprocess.STDOUT, text=True, preexec_fn=as_from_a_shell)
     started = tree.root / "tests" / "hangs"
     group = None
     try:
