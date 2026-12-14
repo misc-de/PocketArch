@@ -4,7 +4,7 @@
 
 pkgname=wpa_supplicant-plinius
 pkgver=2.12.2
-pkgrel=2
+pkgrel=3
 epoch=2
 pkgdesc="wpa_supplicant with a hotspot that MediaTek WLAN drivers accept"
 arch=(aarch64)
@@ -20,7 +20,7 @@ provides=("wpa_supplicant=$epoch:$pkgver")
 conflicts=(wpa_supplicant)
 # Head of the stable branch 2_12 (hostap_2_12_2 and the fixes after it, many of them for frames
 # from the air: AP, P2P, WNM, FT, DPP and NAN are built in); a commit hash, not the branch name
-_commit=cec365991351958af869f9625db447462863928a
+_commit=14032e1ab3e0e2b972073ef3311f385dbaeb14a9
 source=(
 	"git+https://git.w1.fi/hostap.git#commit=$_commit"
 	wpa_supplicant_config

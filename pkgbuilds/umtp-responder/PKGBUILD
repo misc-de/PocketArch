@@ -1,7 +1,7 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=umtp-responder
-pkgver=1.8.1.r32.8f20c6f
+pkgver=1.8.1.r33.ea9d2e5
 pkgrel=1
 pkgdesc="Lightweight MTP responder for USB gadgets (FunctionFS), file sharing with a computer"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
@@ -17,7 +17,7 @@ license=(GPL-3.0-or-later)
 depends=(glibc)
 makedepends=(git)
 # umtprd-1.8.1-29-g85a26f4: a commit hash cannot be moved later
-_commit=8f20c6f8d47d1057c9793aa23bd0a678d54084e3
+_commit=ea9d2e5377b10f09e03371ed24e11f4f9c119bdf
 source=("git+$url.git#commit=$_commit")
 sha256sums=('SKIP')
 
