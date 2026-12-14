@@ -1,7 +1,8 @@
-From ca4b9de65b0908ec5bf16940f3dc96843ebb4c96 Mon Sep 17 00:00:00 2001
+From bca8c87f69ecdec026e99ab64e655eb269e58c52 Mon Sep 17 00:00:00 2001
 From: misc-de <misc-de@users.noreply.github.com>
 Date: Mon, 2 Nov 2026 17:35:46 +0100
-Subject: [PATCH] ofono-binder: Send the IMS data profile with IWLAN allowed
+Subject: [PATCH 3/6] ofono-binder: Send the IMS data profile with IWLAN
+ allowed
 
 setDataProfile wrote every profile with an invalid profile id, an empty
 bearer bitmap and no DNN. Android (Volla OS on the Volla Phone Plinius)
@@ -16,10 +17,10 @@ Send the IMS profile that way; the other profiles stay as they were.
  1 file changed, 14 insertions(+), 3 deletions(-)
 
 diff --git a/src/binder_network.c b/src/binder_network.c
-index 124fa71..82ab897 100644
+index 8a34fc3..25ffba5 100644
 --- a/src/binder_network.c
 +++ b/src/binder_network.c
-@@ -2440,11 +2440,20 @@ binder_network_fill_radio_data_profile_aidl(
+@@ -2454,11 +2454,20 @@ binder_network_fill_radio_data_profile_aidl(
       *   @nullable OsAppId osAppId;
       * }
       */
@@ -41,7 +42,7 @@ index 124fa71..82ab897 100644
      gbinder_writer_append_string16(&info, src->apn);
      gbinder_writer_append_int32(&info,        /* protocol */
          binder_proto_from_ofono_proto(src->proto));
-@@ -2461,7 +2470,8 @@ binder_network_fill_radio_data_profile_aidl(
+@@ -2475,7 +2484,8 @@ binder_network_fill_radio_data_profile_aidl(
      gbinder_writer_append_bool(&info, TRUE);  /* enabled */
      gbinder_writer_append_int32(&info,        /* supportedApnTypesBitmap */
          binder_radio_apn_types_for_profile(src->id, dpc));
@@ -51,7 +52,7 @@ index 124fa71..82ab897 100644
      gbinder_writer_append_int32(&info, 0);    /* mtuV4 */
      gbinder_writer_append_int32(&info, 0);    /* mtuV6 */
      gbinder_writer_append_bool(&info, TRUE);  /* preferred */
-@@ -2470,7 +2480,8 @@ binder_network_fill_radio_data_profile_aidl(
+@@ -2484,7 +2494,8 @@ binder_network_fill_radio_data_profile_aidl(
  
      /* trafficDescriptor */
      gbinder_writer_start_parcelable(&info, &trafficDescriptor);
@@ -62,5 +63,5 @@ index 124fa71..82ab897 100644
      gbinder_writer_finish_parcelable(&trafficDescriptor);
  
 -- 
-2.56.0
+2.56.1
 

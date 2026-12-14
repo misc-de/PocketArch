@@ -1,7 +1,7 @@
-From b9bd9c05a67d736fd802204cb550b0bf0f9661d9 Mon Sep 17 00:00:00 2001
+From 59ad498cadacccb3ea5008ad984c5edae84c8851 Mon Sep 17 00:00:00 2001
 From: misc-de <misc-de@users.noreply.github.com>
 Date: Thu, 29 Oct 2026 11:42:04 +0100
-Subject: [PATCH] Initialize the HAL before creating the vhci device
+Subject: [PATCH 2/3] Initialize the HAL before creating the vhci device
 
 The kernel powers a new vhci device on at once and gives up when the
 reset command is not answered within 2 s. At boot the Bluetooth HAL of
@@ -17,7 +17,7 @@ create the vhci device.
  1 file changed, 49 insertions(+), 3 deletions(-)
 
 diff --git a/bluebinder.c b/bluebinder.c
-index d44ac22..3535749 100644
+index 7fe17f6..aa513fa 100644
 --- a/bluebinder.c
 +++ b/bluebinder.c
 @@ -93,6 +93,8 @@ typedef struct {
@@ -39,7 +39,7 @@ index d44ac22..3535749 100644
      /* check_bt_state polls since the start; the last power-on retry happened at this poll */
      unsigned int state_polls;
      unsigned int last_power_on;
-@@ -662,6 +667,7 @@ signal_callback(
+@@ -763,6 +768,7 @@ signal_callback(
      struct proxy *proxy = user_data;
  
      fprintf(stderr, "Received signal, quitting\n");
@@ -47,7 +47,7 @@ index d44ac22..3535749 100644
      g_main_loop_quit(proxy->loop);
  
      return G_SOURCE_CONTINUE;
-@@ -819,10 +825,46 @@ turn_on_bt_after_startup(
+@@ -921,10 +927,46 @@ turn_on_bt_after_startup(
      struct proxy *proxy = user_data;
      proxy->bluetooth_powered_known = TRUE;
      proxy->bluetooth_powered = TRUE;
@@ -95,7 +95,7 @@ index d44ac22..3535749 100644
  /* HCIDEVUP waits until the controller answered the reset, and the answer only arrives
   * through our main loop: run it on its own thread */
  static gpointer
-@@ -978,6 +1020,8 @@ bluebinder_callbacks_transact(
+@@ -1080,6 +1122,8 @@ bluebinder_callbacks_transact(
                  proxy->bluetooth_hal_initialized = TRUE;
                  fprintf(stderr, "Bluetooth binder initialized successfully\n");
                  g_idle_add_full(PRIORITY_PROCESS_PACKETS_ONCE, process_packets_once, proxy, NULL);
@@ -104,7 +104,7 @@ index d44ac22..3535749 100644
              }
  
              *status = GBINDER_STATUS_OK;
-@@ -1230,7 +1274,10 @@ int main(int argc, char *argv[])
+@@ -1333,7 +1377,10 @@ int main(int argc, char *argv[])
      proxy.death_id = gbinder_remote_object_add_death_handler
              (proxy.remote, binder_remote_died, &proxy);
  
@@ -116,7 +116,7 @@ index d44ac22..3535749 100644
          gboolean bluetooth_on = FALSE;
          gboolean bluetooth_state_known = FALSE;
  
-@@ -1278,7 +1325,6 @@ int main(int argc, char *argv[])
+@@ -1381,7 +1428,6 @@ int main(int argc, char *argv[])
                                      NULL);
          g_io_channel_set_flags(proxy.rfkill_channel, G_IO_FLAG_NONBLOCK, NULL);
  
@@ -125,5 +125,5 @@ index d44ac22..3535749 100644
          g_main_loop_unref(proxy.loop);
      }
 -- 
-2.55.0
+2.56.1
 

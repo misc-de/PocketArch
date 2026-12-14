@@ -2,8 +2,8 @@
 # Based on: AUR lpac (2.3.0-1)
 
 pkgname=lpac
-pkgver=2.3.0.r121.654215e
-pkgrel=5
+pkgver=2.3.0.r122.2b8cfbc
+pkgrel=1
 pkgdesc="eUICC local profile assistant (eSIM profiles), with an APDU backend through oFono"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 url="https://github.com/estkme-group/lpac"
@@ -18,7 +18,7 @@ optdepends=('ofono-sailfish>=1.29.20260827-2: APDU backend "ofono" (LPAC_APDU=of
 provides=(libeuicc libeuicc.so)
 # Commit on main after 2.3.0: drivers are separate modules there (the oFono backend is one);
 # 2.3.0 still compiles a fixed driver list. A tag can be moved later, a commit hash cannot.
-_commit=654215e44b22dbbd1377932b2fa4c76d308cc5ab
+_commit=2b8cfbcd2cd1c42e6ca05997706bd7eabbebaf4d
 # gsma-ci-bundle.pem: the GSMA CI roots (origin in the file). GNOME Settings' eSIM page hands
 # them to lpac with the system's CAs (LPAC_HTTP_TRUST_STORE): without a trust store lpac checks
 # neither the certificate nor the name of the SM-DP+ (attack review 2026-11-12, E16)

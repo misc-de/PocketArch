@@ -1,7 +1,7 @@
-From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From 5f1b6e2887f5e1aae92ff52f29ea2551e2fe2812 Mon Sep 17 00:00:00 2001
 From: misc-de <misc-de@users.noreply.github.com>
 Date: Tue, 24 Nov 2026 16:50:00 +0100
-Subject: [PATCH] ofono-binder: A card without applications is no error
+Subject: [PATCH 6/6] ofono-binder: A card without applications is no error
 
 Since 1.1.42 ("Handle SIMs with no apps") a card without applications,
 like an eUICC without an enabled profile, counts as inserted. oFono then
@@ -10,10 +10,11 @@ reads its files every 20 seconds, and binder_sim_append_path() logged
 back to the MF as before. Only a debug message for such a card; any other
 unknown application type stays an error.
 ---
-  src/binder_sim.c | 9 +++++++++
-  1 file changed, 9 insertions(+)
+ src/binder_sim.c | 9 +++++++++
+ 1 file changed, 9 insertions(+)
 
 diff --git a/src/binder_sim.c b/src/binder_sim.c
+index 5574f9d..e93ed59 100644
 --- a/src/binder_sim.c
 +++ b/src/binder_sim.c
 @@ -424,6 +424,15 @@ binder_sim_append_path(
@@ -32,3 +33,6 @@ diff --git a/src/binder_sim.c b/src/binder_sim.c
      } else {
          ofono_error("Unsupported app type %d", app_type);
          len = 0;
+-- 
+2.56.1
+

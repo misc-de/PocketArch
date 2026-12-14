@@ -1,8 +1,8 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=ofono-sailfish
-pkgver=1.29.20261109
-pkgrel=5
+pkgver=1.29.20261204
+pkgrel=1
 pkgdesc="Mobile telephony daemon, Sailfish OS fork (required by ofono-binder-plugin)"
 arch=(aarch64 x86_64)
 url="https://github.com/sailfishos/ofono"
@@ -13,7 +13,7 @@ provides=(ofono)
 conflicts=(ofono)
 # Upstream ofono 2.x lacks the headers (slot.h, cell-info.h, …) that ofono-binder-plugin needs.
 # No release tags: commit pin on master; pkgver = version from configure.ac + commit date
-_commit=aba0679088e9ceea0404579efb5114eabce66a91
+_commit=791f3cf8ba55881eac597a6b1b8cccc2979deaf0
 source=("git+$url.git#commit=$_commit"
 	0001-ofono-Add-logical-channels-to-the-eUICC-s-ISD-R.patch
 	0002-cbs-Never-take-a-public-warning-for-a-base-station-I.patch

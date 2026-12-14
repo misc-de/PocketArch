@@ -1,20 +1,28 @@
-From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From e5a7b427ae17c789b68e168082461223f3e15716 Mon Sep 17 00:00:00 2001
 From: misc-de <misc-de@users.noreply.github.com>
-Date: Tue, 03 Nov 2026 22:30:00 +0100
-Subject: [PATCH] ofono-binder: Set up emergency numbers with emergencyDial
+Date: Tue, 3 Nov 2026 22:30:00 +0100
+Subject: [PATCH 4/6] ofono-binder: Set up emergency numbers with emergencyDial
 
-Every number went out as an ordinary dial. Whether that reaches the emergency
-services depends on the modem recognizing the number, and over IMS on the
-network telling the modem to try again.
+Every number went out as an ordinary dial. Whether that reaches the
+emergency services depends on the modem recognizing the number, and over IMS
+on the network telling the modem to try again.
 
 oFono's core raises the modem's emergency mode right before it asks the
 driver to dial an emergency number. With no other call up, set the call up
 with emergencyDial on the radio, then through the extension (IMS, new flag
 BINDER_EXT_CALL_DIAL_FLAG_EMERGENCY), then as an ordinary dial. A refusal or
-no answer within 15 s moves on to the next way. If an attempt never connected,
-the next one starts with the other way. Ordinary numbers take the same path
-as before. HIDL radios keep dialing as before: only AIDL has been read.
+no answer within 15 s moves on to the next way. Once the call has appeared,
+a failure ends the dial as any other: no second emergency call is set up. If
+an attempt never connected, the next one starts with the other way. Ordinary
+numbers take the same path as before. HIDL radios keep dialing as before:
+only AIDL has been read.
 ---
+ lib/include/binder_ext_call.h |   3 +-
+ src/binder_voicecall.c        | 283 ++++++++++++++++++++++++++++++++--
+ 2 files changed, 275 insertions(+), 11 deletions(-)
+
+diff --git a/lib/include/binder_ext_call.h b/lib/include/binder_ext_call.h
+index d3d4302..a9ff651 100644
 --- a/lib/include/binder_ext_call.h
 +++ b/lib/include/binder_ext_call.h
 @@ -86,7 +86,8 @@ typedef enum binder_ext_call_result {
@@ -27,11 +35,13 @@ as before. HIDL radios keep dialing as before: only AIDL has been read.
  } BINDER_EXT_CALL_DIAL_FLAGS;
  
  typedef enum binder_ext_call_deflect_flags {
+diff --git a/src/binder_voicecall.c b/src/binder_voicecall.c
+index a5012c6..f9751a9 100644
 --- a/src/binder_voicecall.c
 +++ b/src/binder_voicecall.c
-@@ -89,6 +89,13 @@ typedef struct binder_voicecall {
-     RadioRequest* clcc_poll_req;
-     guint ext_send_dtmf_id;
+@@ -151,6 +151,13 @@ typedef struct binder_voicecall {
+     gboolean use_start_stop_dtmf;
+     guint dtmf_timer_id;
      guint ext_req_id;
 +    char* em_number; /* The emergency number being set up */
 +    int em_type;
@@ -43,7 +53,7 @@ as before. HIDL radios keep dialing as before: only AIDL has been read.
      GSList* ext_hangups;
      gulong ext_event[VOICECALL_EXT_EVENT_COUNT];
      gulong voice_event[VOICECALL_EVENT_COUNT];
-@@ -123,6 +130,27 @@ typedef struct binder_voicecall_info {
+@@ -183,6 +190,27 @@ typedef struct binder_voicecall_info {
      BinderExtCall* ext; /* Not a ref */
  } BinderVoiceCallInfo;
  
@@ -70,8 +80,8 @@ as before. HIDL radios keep dialing as before: only AIDL has been read.
 +
  #define ANSWER_FLAGS BINDER_EXT_CALL_ANSWER_NO_FLAGS
  
- #define DBG_(self,fmt,args...) DBG("%s" fmt, (self)->log_prefix, ##args)
-@@ -146,6 +174,11 @@ struct binder_voicecall_api {
+ /* Timings for startDtmf/stopDtmf (useStartStopDtmf) */
+@@ -210,6 +238,11 @@ struct binder_voicecall_api {
          GBinderWriter* writer,
          const char* address,
          int clir);
@@ -83,7 +93,7 @@ as before. HIDL radios keep dialing as before: only AIDL has been read.
      RADIO_REQ voice_accept_call_req;
      RADIO_REQ voice_reject_call_req;
      RADIO_REQ voice_hangup_req;
-@@ -695,6 +728,16 @@ binder_voicecall_set_calls(
+@@ -825,6 +858,16 @@ binder_voicecall_set_calls(
          }
      }
  
@@ -99,49 +109,9 @@ as before. HIDL radios keep dialing as before: only AIDL has been read.
 +
      g_slist_free_full(self->calls, binder_voicecall_info_free);
      self->calls = list;
- }
-@@ -970,6 +1013,22 @@ binder_voicecall_request_submit(
-     }
- }
  
-+static
-+void
-+binder_voicecall_dial_failed(
-+    BinderVoiceCall* self)
-+{
-+    if (self->cb) {
-+        struct ofono_error err;
-+        ofono_voicecall_cb_t cb = self->cb;
-+        void* cbdata = self->data;
-+
-+        self->cb = NULL;
-+        self->data = NULL;
-+        cb(binder_error_failure(&err), cbdata);
-+    }
-+}
-+
- static
- void
- binder_voicecall_dial_cb(
-@@ -1002,15 +1061,7 @@ binder_voicecall_dial_cb(
-      * successfully by binder_voicecall_clcc_poll_cb, dial request
-      * may still fail.
-      */
--    if (self->cb) {
--        struct ofono_error err;
--        ofono_voicecall_cb_t cb = self->cb;
--        void* cbdata = self->data;
--
--        self->cb = NULL;
--        self->data = NULL;
--        cb(binder_error_failure(&err), cbdata);
--    }
-+    binder_voicecall_dial_failed(self);
- }
- 
- static
-@@ -1065,6 +1116,192 @@ binder_voicecall_ext_clir(
-     return BINDER_EXT_CALL_CLIR_DEFAULT;
+@@ -1285,6 +1328,198 @@ binder_voicecall_dial_started(
+         binder_voicecall_dial_timeout_cb, self);
  }
  
 +static
@@ -184,6 +154,19 @@ as before. HIDL radios keep dialing as before: only AIDL has been read.
 +binder_voicecall_emergency_dial_next(
 +    BinderVoiceCall* self);
 +
++/*
++ * A way that failed moves on to the next one, as long as the dial is still
++ * waiting for its call. Once a call has appeared (or the dial is over), a
++ * failure ends the dial as any other: never set up a second emergency call.
++ */
++static
++gboolean
++binder_voicecall_emergency_can_retry(
++    BinderVoiceCall* self)
++{
++    return self->dial_cb && self->dial_state == VOICECALL_DIAL_STARTED;
++}
++
 +static
 +void
 +binder_voicecall_emergency_dial_cb(
@@ -196,15 +179,14 @@ as before. HIDL radios keep dialing as before: only AIDL has been read.
 +{
 +    BinderVoiceCall* self = user_data;
 +
-+    /* The call may be there already, then there's nothing left to do */
-+    if (self->cb) {
-+        if (status == RADIO_TX_STATUS_OK && error == RADIO_ERROR_NONE) {
-+            binder_voicecall_clcc_poll(self);
-+        } else {
-+            ofono_warn("emergencyDial failed: %s", status == RADIO_TX_STATUS_OK
-+                ? binder_radio_error_string(error) : "no answer");
-+            binder_voicecall_emergency_dial_next(self);
-+        }
++    if (status == RADIO_TX_STATUS_OK && error == RADIO_ERROR_NONE) {
++        binder_voicecall_dial_ok(self);
++    } else if (binder_voicecall_emergency_can_retry(self)) {
++        ofono_warn("emergencyDial failed: %s", status == RADIO_TX_STATUS_OK
++            ? binder_radio_error_string(error) : "no answer");
++        binder_voicecall_emergency_dial_next(self);
++    } else {
++        binder_voicecall_dial_failed(self);
 +    }
 +}
 +
@@ -218,19 +200,13 @@ as before. HIDL radios keep dialing as before: only AIDL has been read.
 +    BinderVoiceCall* self = user_data;
 +
 +    self->ext_req_id = 0;
-+    if (self->cb) {
-+        if (result == BINDER_EXT_CALL_RESULT_OK) {
-+            struct ofono_error err;
-+            ofono_voicecall_cb_t cb = self->cb;
-+            void* cbdata = self->data;
-+
-+            self->cb = NULL;
-+            self->data = NULL;
-+            cb(binder_error_ok(&err), cbdata);
-+        } else {
-+            ofono_warn("emergency dial over IMS failed");
-+            binder_voicecall_emergency_dial_next(self);
-+        }
++    if (result == BINDER_EXT_CALL_RESULT_OK) {
++        binder_voicecall_dial_ok(self);
++    } else if (binder_voicecall_emergency_can_retry(self)) {
++        ofono_warn("emergency dial over IMS failed");
++        binder_voicecall_emergency_dial_next(self);
++    } else {
++        binder_voicecall_dial_failed(self);
 +    }
 +}
 +
@@ -333,7 +309,7 @@ as before. HIDL radios keep dialing as before: only AIDL has been read.
  static
  void
  binder_voicecall_dial(
-@@ -1075,16 +1312,21 @@ binder_voicecall_dial(
+@@ -1295,11 +1530,8 @@ binder_voicecall_dial(
      void* data)
  {
      BinderVoiceCall* self = binder_voicecall_get_data(vc);
@@ -344,42 +320,47 @@ as before. HIDL radios keep dialing as before: only AIDL has been read.
 -    RadioRequest* req;
  
      ofono_info("dialing \"%s\"", phstr);
-     DBG_(self, "%s,%d,0", phstr, clir);
  
+@@ -1310,8 +1542,16 @@ binder_voicecall_dial(
+     gutil_int_array_set_count(self->dial_ids, 0);
+     gutil_source_clear(&self->dial_timeout_id);
+ 
+-    /* Try the ext first */
      binder_ext_call_cancel(self->ext, self->ext_req_id);
 +    if (binder_voicecall_dialing_emergency(self)) {
++        DBG_(self, "emergency %s,%d,0", phstr, clir);
 +        self->ext_req_id = 0;
-+        self->cb = cb;
-+        self->data = data;
++        binder_voicecall_dial_started(self, cb, data);
 +        binder_voicecall_emergency_dial(self, phstr, ph->type, clir);
 +        return;
 +    }
 +
++    /* Try the ext first */
      if (binder_voicecall_can_ext_dial(self)) {
+         DBG_(self, "ext %s,%d,0", phstr, clir);
          self->ext_req_id = binder_ext_call_dial(self->ext, phstr, ph->type,
-             binder_voicecall_ext_clir(clir), BINDER_EXT_CALL_DIAL_FLAGS_NONE,
-@@ -1099,11 +1341,7 @@ binder_voicecall_dial(
-     }
+@@ -1327,11 +1567,7 @@ binder_voicecall_dial(
  
      /* Default action */
+     DBG_(self, "%s,%d,0", phstr, clir);
 -    req = radio_request_new2(self->voice_g, api->voice_dial_req, &args,
 -        binder_voicecall_dial_cb, NULL, self);
 -    api->write_dial_args(&args, phstr, clir);
 -
 -    if (radio_request_submit(req)) {
 +    if (binder_voicecall_submit_dial(self, phstr, clir)) {
-         self->cb = cb;
-         self->data = data;
+         binder_voicecall_dial_started(self, cb, data);
      } else {
-@@ -1111,7 +1349,6 @@ binder_voicecall_dial(
- 
+         struct ofono_error err;
+@@ -1339,7 +1575,6 @@ binder_voicecall_dial(
+         DBG_(self, "failing the dial request");
          cb(binder_error_failure(&err), data);
      }
 -    radio_request_unref(req);
  }
  
  static
-@@ -2221,6 +2458,7 @@ binder_voicecall_remove(
+@@ -2561,6 +2796,7 @@ binder_voicecall_remove(
      }
  
      binder_ims_reg_unref(self->ims_reg);
@@ -387,7 +368,7 @@ as before. HIDL radios keep dialing as before: only AIDL has been read.
      g_free(self->log_prefix);
      g_free(self);
  
-@@ -2410,6 +2648,8 @@ static const BinderVoiceCallApi binder_voicecall_api_hidl = {
+@@ -2750,6 +2986,8 @@ static const BinderVoiceCallApi binder_voicecall_api_hidl = {
      RADIO_REQ_SET_SUPP_SERVICE_NOTIFICATIONS,
      RADIO_REQ_DIAL,
      binder_voicecall_api_write_dial_args_hidl,
@@ -396,7 +377,7 @@ as before. HIDL radios keep dialing as before: only AIDL has been read.
      RADIO_REQ_ACCEPT_CALL,
      RADIO_REQ_REJECT_CALL,
      RADIO_REQ_HANGUP,
-@@ -2493,6 +2733,29 @@ binder_voicecall_api_write_dial_args_aidl(
+@@ -2835,6 +3073,29 @@ binder_voicecall_api_write_dial_args_aidl(
      gbinder_writer_finish_parcelable(&parcel);
  }
  
@@ -426,7 +407,7 @@ as before. HIDL radios keep dialing as before: only AIDL has been read.
  static
  guint
  binder_voicecall_api_read_last_call_fail_cause_aidl(
-@@ -2686,6 +2949,8 @@ static const BinderVoiceCallApi binder_voicecall_api_aidl = {
+@@ -3028,6 +3289,8 @@ static const BinderVoiceCallApi binder_voicecall_api_aidl = {
      RADIO_NETWORK_REQ_SET_SUPP_SERVICE_NOTIFICATIONS,
      RADIO_VOICE_REQ_DIAL,
      binder_voicecall_api_write_dial_args_aidl,
@@ -435,3 +416,6 @@ as before. HIDL radios keep dialing as before: only AIDL has been read.
      RADIO_VOICE_REQ_ACCEPT_CALL,
      RADIO_VOICE_REQ_REJECT_CALL,
      RADIO_VOICE_REQ_HANGUP,
+-- 
+2.56.1
+

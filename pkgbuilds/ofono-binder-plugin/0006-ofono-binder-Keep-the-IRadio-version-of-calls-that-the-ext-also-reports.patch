@@ -1,8 +1,8 @@
-From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From 212fb693fc07b39b32ec9e85323a053e5e4c7f2f Mon Sep 17 00:00:00 2001
 From: misc-de <misc-de@users.noreply.github.com>
 Date: Fri, 6 Nov 2026 15:30:00 +0100
-Subject: [PATCH] ofono-binder: Keep the IRadio version of calls that the ext
- also reports
+Subject: [PATCH 5/6] ofono-binder: Keep the IRadio version of calls that the
+ ext also reports
 
 This takes back upstream commit 3bfe33b ("[voicecall] Use the ext's version
 of the calls that IRadio also reports. JB#65393") for now.
@@ -19,10 +19,10 @@ Drop this patch once the extension reports the direction of its calls.
  1 file changed, 2 insertions(+), 49 deletions(-)
 
 diff --git a/src/binder_voicecall.c b/src/binder_voicecall.c
-index 7fe6075..93a5880 100644
+index f9751a9..bad4bf1 100644
 --- a/src/binder_voicecall.c
 +++ b/src/binder_voicecall.c
-@@ -403,52 +403,6 @@ binder_voicecall_merge_ext_calls(
+@@ -514,52 +514,6 @@ binder_voicecall_merge_ext_calls(
      return list;
  }
  
@@ -75,7 +75,7 @@ index 7fe6075..93a5880 100644
  static
  gboolean
  binder_voicecall_have_ext_call(
-@@ -769,9 +723,8 @@ binder_voicecall_clcc_poll_cb(
+@@ -921,9 +875,8 @@ binder_voicecall_clcc_poll_cb(
  
          /* Build sorted list */
          gbinder_reader_copy(&reader, args);
@@ -88,5 +88,5 @@ index 7fe6075..93a5880 100644
  
      /* Merge the ongoing ext calls since IRadio may not report them */
 -- 
-2.56.0
+2.56.1
 

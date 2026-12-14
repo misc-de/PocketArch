@@ -1,8 +1,8 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=bluebinder
-pkgver=1.0.21
-pkgrel=9
+pkgver=1.0.22
+pkgrel=1
 pkgdesc="Proxy from the Android Bluetooth HAL (binder) to BlueZ via vhci"
 arch=(aarch64 x86_64)
 url="https://github.com/mer-hybris/bluebinder"
@@ -15,10 +15,10 @@ source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/$pkgver.tar.gz"
         0001-Poll-the-device-state-with-a-timer-and-retry-the-power-on.patch
         0002-Initialize-the-HAL-before-creating-the-vhci-device.patch
         0003-Drop-the-stray-Command-Status-after-a-Command-Complete.patch)
-sha256sums=('6579200d325b5da905423ef4960d986f3cb9b54cf53e5218a41917d2f4a4a494'
-            'd74f2182063c17df465524f74915d81961aee195ebc541eef6609ab714009989'
-            '376a41c34a2869ab369b6f043ba9d2fc43e7dd1fb453432201c6012aa0e0faf2'
-            'a92f24e89bf8844f26116ffd4e94e8d2eb0597c6ad5535f94960ad4096aae0c8')
+sha256sums=('a2b86ae7f438282d3f0bfd53ceaa0e00007f7eda594eaafa4958426347b8916e'
+            '6801dabbd0ab05b72340c413dccc68b946241e7d0b548b903962e4e0053cf94a'
+            '9908e9975ffe49f21b4bd93a7337f0da7f67503793134e5f9bb3c01dddb1a789'
+            '6eac9c00d0f538263543df88ee5fc560b3635c473261ffe92e5964bac6b96f83')
 
 prepare() {
 	cd "$pkgname-$pkgver"

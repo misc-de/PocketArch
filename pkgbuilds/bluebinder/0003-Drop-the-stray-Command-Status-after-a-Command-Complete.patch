@@ -1,7 +1,7 @@
-From 39505143d6168fb901303108df626b5e974b7e20 Mon Sep 17 00:00:00 2001
+From 6448d2c736abac60fed40287d5cef878c51e70a1 Mon Sep 17 00:00:00 2001
 From: misc-de <misc-de@users.noreply.github.com>
 Date: Mon, 2 Nov 2026 07:37:19 +0100
-Subject: [PATCH] Drop the stray Command Status after a Command Complete
+Subject: [PATCH 3/3] Drop the stray Command Status after a Command Complete
 
 The MediaTek controller of the Volla Phone Plinius answers a failing
 command twice: with a Command Complete and then a Command Status for the
@@ -24,7 +24,7 @@ Complete, so no real event is lost.
  1 file changed, 28 insertions(+)
 
 diff --git a/bluebinder.c b/bluebinder.c
-index 3535749..6ca1391 100644
+index aa513fa..9559692 100644
 --- a/bluebinder.c
 +++ b/bluebinder.c
 @@ -248,6 +248,9 @@ struct proxy {
@@ -37,7 +37,7 @@ index 3535749..6ca1391 100644
      /* wait_for_hal runs the main loop until the HAL reports init complete */
      bool waiting_for_hal;
      bool quit_requested;
-@@ -1098,6 +1101,31 @@ bluebinder_callbacks_transact(
+@@ -1200,6 +1203,31 @@ bluebinder_callbacks_transact(
                  }
              }
  
@@ -66,9 +66,9 @@ index 3535749..6ca1391 100644
 +                    proxy->last_cc_opcode = 0;
 +            }
 +
-             dev_write_packet(proxy, packet, count + 1);
+             if (!filter_acl_packet(proxy, packet, count + 1))
+                 dev_write_packet(proxy, packet, count + 1);
  
-             free(packet);
 -- 
-2.56.0
+2.56.1
 

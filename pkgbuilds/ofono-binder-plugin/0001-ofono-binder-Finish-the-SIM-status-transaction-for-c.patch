@@ -1,8 +1,7 @@
-From 973fb7c2039922fecef095c4413cf36c5771038b Mon Sep 17 00:00:00 2001
+From a8bbdfa51265fb656c5186ea6fc8c4c89b71371e Mon Sep 17 00:00:00 2001
 From: misc-de <misc-de@users.noreply.github.com>
 Date: Thu, 29 Oct 2026 10:56:07 +0100
-Subject: [PATCH] [ofono-binder] Finish the SIM status transaction for cards
- without apps
+Subject: [PATCH 1/6] Finish the SIM status transaction for cards without apps
 
 The status transaction blocks all SIM requests of the slot until the card
 is present and has a GSM/UMTS application. An eUICC without an enabled
@@ -14,7 +13,7 @@ channel to the ISD-R to enable a profile) waited endlessly.
  1 file changed, 8 insertions(+), 3 deletions(-)
 
 diff --git a/src/binder_sim_card.c b/src/binder_sim_card.c
-index 7f0883a..047a9b7 100644
+index ee1a6e6..9a3156d 100644
 --- a/src/binder_sim_card.c
 +++ b/src/binder_sim_card.c
 @@ -227,11 +227,16 @@ binder_sim_card_tx_check(
@@ -38,5 +37,5 @@ index 7f0883a..047a9b7 100644
                  radio_request_group_unblock(self->g);
              }
 -- 
-2.55.0
+2.56.1
 
