@@ -181,8 +181,8 @@ default, so the system you have now stays on the phone.
    app installs.
 
 > [!WARNING]
-> **Unlocking the bootloader erases the phone.** Copy your photos, messages and files off the phone
-> first.
+> **Unlocking the bootloader resets Volla OS to its factory state once and erases your own data in it.**
+> Copy your photos, messages and files off the phone first.
 
 <sub><b>HONEST STATUS</b></sub>
 
