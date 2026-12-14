@@ -1,4 +1,4 @@
-From 81009da368bcc10084bbd21cde3a686e63f03e2e Mon Sep 17 00:00:00 2001
+From 5ee27d3b9fd85196d9cad70866c0478799d0c5f8 Mon Sep 17 00:00:00 2001
 From: misc-de <misc-de@users.noreply.github.com>
 Date: Fri, 11 Dec 2026 21:05:08 +0100
 Subject: [PATCH] window: Keep the thread-locals off bionic's TLS slots
@@ -55,16 +55,16 @@ index 0000000..1ddd14a
 +    });
 +}
 diff --git a/crates/salutations/src/main.rs b/crates/salutations/src/main.rs
-index dc72007..237b11b 100644
+index ebd6205..a89aa09 100644
 --- a/crates/salutations/src/main.rs
 +++ b/crates/salutations/src/main.rs
 @@ -1,4 +1,5 @@
  mod background;
 +mod bionic_tls;
  mod clock;
+ mod compose_view;
  mod composer;
- mod contact_menu;
-@@ -40,6 +41,7 @@ use salutations_core::edataserver::SourceRegistry;
+@@ -45,6 +46,7 @@ use salutations_core::edataserver::SourceRegistry;
  /// The window process, started by the background process (the
  /// `salutations` command), which it talks to over a private connection.
  fn main() -> glib::ExitCode {

@@ -2,8 +2,8 @@
 
 pkgname=plinius-tflite
 pkgver=0.1
-pkgrel=1
-_tfver=2.21.0
+pkgrel=2
+_tfver=2.22.0
 pkgdesc="TensorFlow Lite with the Plinius NPU (vendor NNAPI support library through libhybris), C interface"
 arch=(aarch64 x86_64)  # x86_64 only on the CPU, for the KVM preview
 url="https://github.com/tensorflow/tensorflow"
@@ -26,14 +26,14 @@ source=("tensorflow-$_tfver.tar.gz::$url/archive/refs/tags/v$_tfver.tar.gz"
 	plinius-tflite-bench.c
 	plinius-tflite.pc.in
 	LICENSE)
-sha256sums=('ef3568bb4865d6c1b2564fb5689c19b6b9a5311572cd1f2ff9198636a8520921'
-	'3aa409cb44e2420d3971099e7f977a9d900badace437767d06ca14eaec2acdee'
-	'9bdc78c8bf810d4226cf542134501eb29737f371d44970ad4287960a8d816e84'
-	'eac047b0f05dda5b14d1721fbe7953e6e2313dc0611fe8d6ea320605f2e9d4d6'
-	'f3fa9db37b08861d6c38130cd1f362f6aa9da8c73211d1c8308d50d70e23527b'
-	'a7ed9989e44f0cf4a5543df2860f244a66e4b0722abf9b2891412f6805e9b6b8'
-	'd4e1b602c8f91dfd2543b228cd99b1d6887958e473b8a7c5e1c48ed4ba58e040'
-	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
+sha256sums=('9e46fa040ad7f960555679515b189ba2b342fd4c96517c952eee490b0eb52a91'
+            '3a789c8f1fbd637cff894eb3145b07b38a97306a6819c6f1af13902f4c2ac64e'
+            '9bdc78c8bf810d4226cf542134501eb29737f371d44970ad4287960a8d816e84'
+            'eac047b0f05dda5b14d1721fbe7953e6e2313dc0611fe8d6ea320605f2e9d4d6'
+            'f3fa9db37b08861d6c38130cd1f362f6aa9da8c73211d1c8308d50d70e23527b'
+            'a7ed9989e44f0cf4a5543df2860f244a66e4b0722abf9b2891412f6805e9b6b8'
+            'd4e1b602c8f91dfd2543b228cd99b1d6887958e473b8a7c5e1c48ed4ba58e040'
+            '1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 prepare() {
 	cd "tensorflow-$_tfver"

@@ -7,7 +7,7 @@ libhybris). nnapi_implementation.cc already has a non-Android branch.
 ---
 --- a/tensorflow/lite/CMakeLists.txt
 +++ b/tensorflow/lite/CMakeLists.txt
-@@ -122,10 +122,9 @@
+@@ -123,10 +123,9 @@
  if("${CMAKE_SYSTEM_NAME}" STREQUAL "Android")
    set(_TFLITE_ENABLE_RUY ON)
  endif()
@@ -18,5 +18,5 @@ libhybris). nnapi_implementation.cc already has a non-Android branch.
 -  set(_TFLITE_ENABLE_NNAPI OFF)
 -endif()
  set(_TFLITE_ENABLE_MMAP "${TFLITE_ENABLE_MMAP}")
- if(${CMAKE_SYSTEM_NAME} MATCHES "Windows")
-   # See https://github.com/tensorflow/tensorflow/blob/\
+ # Note: file-backed mmap (mmap_allocation.cc) is now supported on Windows via
+ # CreateFileMapping/MapViewOfFile, so it is no longer force-disabled here.

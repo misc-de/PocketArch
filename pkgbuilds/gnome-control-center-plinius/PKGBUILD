@@ -3,7 +3,7 @@
 
 pkgname=gnome-control-center-plinius
 pkgver=51.2.1
-pkgrel=53
+pkgrel=54
 pkgdesc="GNOME Settings with the Plinius settings built in"
 url="https://apps.gnome.org/Settings/"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
@@ -96,7 +96,7 @@ _langs=(de fr es it pt nl pl ru)
 # Commit on the stable branch gnome-51 after tag $pkgver (translations and a Thunderbolt fix
 # since the tag): a branch moves, a commit hash does not.
 # libgnome-volume-control is a submodule; prepare() checks out the commit the tag records.
-_commit=f38caa65ccc0bdb7d9e56f8f60b228ff14cf099d
+_commit=54043f7418818e7b479d4277d4851a58051359a8
 source=(
 	"git+https://gitlab.gnome.org/GNOME/gnome-control-center.git#commit=$_commit"
 	"git+https://gitlab.gnome.org/GNOME/libgnome-volume-control.git"

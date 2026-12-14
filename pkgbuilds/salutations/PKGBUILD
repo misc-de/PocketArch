@@ -1,8 +1,8 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=salutations
-pkgver=0.6.0
-pkgrel=3
+pkgver=0.8.5
+pkgrel=1
 pkgdesc="Mail for GNOME Online Accounts, adaptive for the phone, the mail app of the Plinius"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 url="https://github.com/ajdunevent/Salutations"
@@ -15,13 +15,13 @@ depends=(gcc-libs glibc glib2 cairo gtk4 libadwaita webkitgtk-6.0 gtksourceview5
 makedepends=(cargo git)
 optdepends=('gnupg: signing and encrypting with OpenPGP')
 # Commit of the release: a tag can be moved later, a commit hash cannot.
-_commit=cfbb58cd9d71df3aa7454a7dcb6dfcc0c7881633  # v0.6.0
+_commit=5f17d4369e399bfc88780292b0c686aa3969b576  # v0.8.5
 source=("git+$url.git#commit=$_commit"
 	phosh-mimeapps.list
 	0001-window-Keep-the-thread-locals-off-bionic-s-TLS-slots.patch)
 sha256sums=('SKIP'
-	'aa5dca916fc8183c19c9ea2c14c5b280bf4f4bab62ace5a6d419a9d2d71c0e20'
-	'30ef6f097047fc75cf07b22347949f10a81473b8b555cc5e2907ecde1bbe659f')
+            'aa5dca916fc8183c19c9ea2c14c5b280bf4f4bab62ace5a6d419a9d2d71c0e20'
+            'a3d1894c12edbd40e01971826f0b7ba75262a0485d4cb167cad421cd0310218c')
 # Upgrades must not overwrite a default the user changed
 backup=(etc/xdg/phosh-mimeapps.list)
 
