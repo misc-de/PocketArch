@@ -446,6 +446,9 @@ int main(int argc, char **argv)
 			malloc_fail = 1;
 		}
 	}
+	/* The server reads what was sent before the end: libwayland-server drops a client's
+	 * unread requests when it hangs up, so under load the last commit was lost */
+	wl_display_roundtrip(display);
 	if (sc)
 		destroy_swapchain(dev, sc, NULL);
 	wl_display_disconnect(display);
