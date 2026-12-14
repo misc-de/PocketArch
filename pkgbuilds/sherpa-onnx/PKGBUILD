@@ -1,7 +1,7 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=sherpa-onnx
-pkgver=2.0.3
+pkgver=2.0.4
 pkgrel=1
 pkgdesc="Offline speech recognition and voice activity detection with ONNX Runtime (C API and tools)"
 arch=(aarch64 x86_64)  # x86_64 for the KVM preview
@@ -20,7 +20,7 @@ makedepends=(cmake ninja python)
 # without a soname: everything linking the C API (plinius-dictate) has to be rebuilt with it.
 options=(!lto)
 source=("sherpa-onnx-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('40e2ded061e16eda9750a49d1dee78ba308d5c37fc544108d8a660611d3b4c8d')
+sha256sums=('f3688e5c97c6f2bf8cfd2bcfb4740005373a281054663162c52b026eebca2de1')
 
 build() {
 	# onnxruntime-plinius installs its headers to /usr/include/onnxruntime

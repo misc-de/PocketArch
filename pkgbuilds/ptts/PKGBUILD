@@ -1,7 +1,7 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=ptts
-pkgver=0.8.1
+pkgver=0.8.5
 pkgrel=1
 pkgdesc="Phonon text to speech (Gradium) as a library with a C interface, for the Plinius speech output"
 arch=(aarch64 x86_64)  # x86_64 for the KVM preview
@@ -13,7 +13,7 @@ license=('MIT OR Apache-2.0')
 depends=(gcc-libs glibc)
 makedepends=(cargo git)
 # The commit of tag v$pkgver: a tag can move, a commit hash does not
-_commit=c59d579471b6fb5d90bff307ed109b55b6e2c294
+_commit=8ca8cb0bb553eea63c2fa5c14646beffa6b67086
 source=("xn-ptts::git+https://github.com/gradium-ai/xn-ptts.git#commit=$_commit")
 sha256sums=('SKIP')
 
