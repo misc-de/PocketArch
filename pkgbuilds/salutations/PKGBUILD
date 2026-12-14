@@ -1,7 +1,7 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=salutations
-pkgver=0.8.5
+pkgver=0.8.6
 pkgrel=1
 pkgdesc="Mail for GNOME Online Accounts, adaptive for the phone, the mail app of the Plinius"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
@@ -15,13 +15,11 @@ depends=(gcc-libs glibc glib2 cairo gtk4 libadwaita webkitgtk-6.0 gtksourceview5
 makedepends=(cargo git)
 optdepends=('gnupg: signing and encrypting with OpenPGP')
 # Commit of the release: a tag can be moved later, a commit hash cannot.
-_commit=5f17d4369e399bfc88780292b0c686aa3969b576  # v0.8.5
+_commit=09d7efcfc5587207198758f2fee52d6fba951103  # v0.8.6
 source=("git+$url.git#commit=$_commit"
-	phosh-mimeapps.list
-	0001-window-Keep-the-thread-locals-off-bionic-s-TLS-slots.patch)
+	phosh-mimeapps.list)
 sha256sums=('SKIP'
-            'aa5dca916fc8183c19c9ea2c14c5b280bf4f4bab62ace5a6d419a9d2d71c0e20'
-            'a3d1894c12edbd40e01971826f0b7ba75262a0485d4cb167cad421cd0310218c')
+            'aa5dca916fc8183c19c9ea2c14c5b280bf4f4bab62ace5a6d419a9d2d71c0e20')
 # Upgrades must not overwrite a default the user changed
 backup=(etc/xdg/phosh-mimeapps.list)
 
@@ -33,9 +31,6 @@ _name_mail() {
 }
 
 prepare() {
-	# The window's own TLS starts at tp+64, off the bionic slots Mali's GL driver writes:
-	# otherwise opening an account's settings crashed
-	patch -d Salutations -Np1 -i "$srcdir/0001-window-Keep-the-thread-locals-off-bionic-s-TLS-slots.patch"
 	cd Salutations
 	# Fetch the crates now, not during the build
 	CARGO_HOME="$srcdir/cargo-home" \
