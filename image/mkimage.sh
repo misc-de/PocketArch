@@ -317,7 +317,7 @@ check_host
 # plinius-send-to-tv: Firefox hands YouTube links to the TV Schwupp casts to (long press on a link,
 #   button in the address bar).
 # plinius-multimedia: Firefox hands web videos to Muga, the video player (long press on a video or
-#   a link to one, button in the address bar).
+#   a link to one, button in the address bar). Also a dependency of plinius-apps.
 # plinius-usb: what a computer gets over USB (USB quick setting), umtp-responder its file sharing.
 # plinius-epo: GPS orbit predictions every 6 hours, a fix in seconds instead of a minute (off by
 #   default: they come from MediaTek's servers; Settings > Privacy > Location > Faster GPS Fix). Also

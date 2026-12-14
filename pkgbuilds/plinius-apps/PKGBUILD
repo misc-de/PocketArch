@@ -2,7 +2,7 @@
 
 pkgname=plinius-apps
 pkgver=0.11
-pkgrel=27
+pkgrel=28
 pkgdesc="Plinius app selection: adaptive GNOME/Phosh apps for phone use"
 arch=(any)
 license=(MIT)
@@ -31,6 +31,10 @@ depends=(
 	mmsd4ofono
 	# Makes Firefox phone-ready once it is installed (recommended.list)
 	mobile-config-firefox
+	# Web videos from Firefox in Muga (0.11-28): the add-on that mobile-config-firefox forces on in
+	# every profile, here so that phones installed before it get it with an update. Muga stays
+	# removable (only an optdepend of plinius-multimedia)
+	plinius-multimedia
 	# Protected Content (DRM): idle until switched on in Settings > Apps > Settings
 	plinius-widevine
 	# The catalog behind Settings > Apps > Web Apps > Add > Search (0.11-20)

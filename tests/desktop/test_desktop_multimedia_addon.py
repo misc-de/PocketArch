@@ -195,10 +195,22 @@ def test_versions_and_ids_agree():
     assert re.search(r"\splinius-multimedia\s", (PKG.parent / "image" / "mkimage.sh").read_text())
 
 
-def test_the_host_needs_the_muga_that_plays_links():
-    out = subprocess.run(["bash", "-c", 'source PKGBUILD; printf "%s\\n" "${depends[@]}"'],
-                         cwd=PKGDIR, capture_output=True, text=True, check=True).stdout.split()
-    assert "muga>=0.5.24" in out and "yt-dlp" in out
+def pkgbuild_array(pkgdir, name):
+    return subprocess.run(["bash", "-c", f'source PKGBUILD; printf "%s\\n" "${{{name}[@]}}"'],
+                          cwd=pkgdir, capture_output=True, text=True, check=True).stdout.splitlines()
+
+
+def test_every_phone_gets_it_and_muga_stays_removable():
+    # plinius-apps cannot be removed: through it the add-on reaches phones installed before it
+    assert "plinius-multimedia" in pkgbuild_array(PKG / "plinius-apps", "depends")
+    # Muga, the player of the links (from 0.5.24 on), is only optional, so it stays removable;
+    # yt-dlp comes with Muga
+    assert pkgbuild_array(PKGDIR, "depends") == ["python"]
+    assert any(o.startswith("muga>=0.5.24:") for o in pkgbuild_array(PKGDIR, "optdepends"))
+    assert "yt-dlp" in pkgbuild_array(PKG / "muga", "depends")
+    # Muga remains a recommended app (removable, offered again); without it the add-on says so
+    # (noPlayer, tested above)
+    assert "muga" in (PKG / "plinius-apps" / "recommended.list").read_text().split()
 
 
 def test_the_manifest_asks_for_no_more_than_it_uses():

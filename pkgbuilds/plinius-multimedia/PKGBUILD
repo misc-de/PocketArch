@@ -2,7 +2,7 @@
 
 pkgname=plinius-multimedia
 pkgver=0.1
-pkgrel=1
+pkgrel=2
 _xpiver=0.1.0
 pkgdesc="Firefox: play web videos in the media player, Muga (context menu, address bar)"
 arch=(any)
@@ -16,9 +16,12 @@ license=(MIT)
 # manifest.json, build with make-xpi.py, have it signed, put the signed copy here.
 # mobile-config-firefox installs and enables it for every profile (policies.json, from the path
 # below). Firefox is optional, as there.
-# Links play from Muga 0.5.24 on
-depends=('muga>=0.5.24' python yt-dlp)
-optdepends=('firefox: the browser it extends')
+# plinius-apps brings it to every phone (0.1-2), Muga stays removable: without it the add-on says
+# "The media player is not installed." (host error no-player). Links play from Muga 0.5.24 on,
+# which brings yt-dlp itself.
+depends=(python)
+optdepends=('muga>=0.5.24: the media player that plays the videos'
+	'firefox: the browser it extends')
 source=(multimedia-host
 	de.cais.multimedia.json
 	make-xpi.py
