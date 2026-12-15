@@ -74,9 +74,9 @@ def drag(harness, *commands):
     return steps
 
 
-# The long press at 10,20 of the button: it buzzes, claims the touch, lifts the app where the finger
-# is and waits for the menu
-LIFTED = ["claim", "modal 0", "buzz", "begin 10 20", "motion 10 20", "timer 500"]
+# The long press at 10,20 of the button: Phosh's hook on long presses buzzes, once, the button claims
+# the touch, lifts the app where the finger is and waits for the menu
+LIFTED = ["buzz", "claim", "modal 0", "begin 10 20", "motion 10 20", "timer 500"]
 
 
 def test_held_still_buzzes_again_and_shows_the_menu(drag_harness):
@@ -89,6 +89,13 @@ def test_held_still_buzzes_again_and_shows_the_menu(drag_harness):
         ["modal 1", "end 0"],
         ["modal 1"],
     ]
+
+
+def test_phosh_itself_buzzes_for_every_long_press(phosh):
+    # The first buzz comes from this hook, the button adds none: it would be felt twice
+    code = (phosh / "src/feedback-manager.c").read_text()
+    assert re.search(r'connect_hook \("pressed",\s*GTK_TYPE_GESTURE_LONG_PRESS,\s*"button-pressed"\)',
+                     code)
 
 
 def test_lifted_early_drops_the_app_back_without_a_menu(drag_harness):
@@ -139,7 +146,8 @@ def test_without_a_long_press_the_finger_is_the_grid_s(drag_harness):
 
 def test_folder_pages_and_favorites_show_their_menu_at_once(drag_harness):
     # A button the grid didn't make draggable shows its menu on the long press, modal
-    assert drag(drag_harness, "long", "move 40 0", "end", "wait") == [["menu"], [], [], []]
+    assert drag(drag_harness, "long", "move 40 0", "end", "wait") == [
+        ["buzz", "menu"], [], [], []]
 
 
 def test_each_drag_starts_afresh(drag_harness):

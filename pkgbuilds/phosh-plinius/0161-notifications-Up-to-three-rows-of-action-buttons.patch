@@ -1,0 +1,452 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 10:26:11 +0100
+Subject: [PATCH] notifications: Up to three rows of action buttons
+
+Plinius: all actions of a notification shared one row. Android's
+notifications come with up to seven, each button was then some 60
+pixels wide and its label cut short. PhoshNotificationActions takes as
+few rows as show every label in full, at most three, with the buttons
+spread evenly; labels that fit share one row as before.
+---
+ src/notifications/meson.build            |   2 +
+ src/notifications/notification-actions.c | 300 +++++++++++++++++++++++
+ src/notifications/notification-actions.h |  18 ++
+ src/notifications/notification-content.c |   2 +
+ src/stylesheet/common.css                |  15 +-
+ src/ui/notification-content.ui           |   4 +-
+ 6 files changed, 330 insertions(+), 11 deletions(-)
+ create mode 100644 src/notifications/notification-actions.c
+ create mode 100644 src/notifications/notification-actions.h
+
+diff --git a/src/notifications/meson.build b/src/notifications/meson.build
+index 87248fbd..aff68181 100644
+--- a/src/notifications/meson.build
++++ b/src/notifications/meson.build
+@@ -4,6 +4,7 @@ phosh_notifications_headers = files(
+   'dbus-notification.h',
+   'mount-notification.h',
+   'notification-banner.h',
++  'notification-actions.h',
+   'notification-content.h',
+   'notification-frame.h',
+   'notification-list.h',
+@@ -19,6 +20,7 @@ phosh_notifications_sources = files(
+   'dbus-notification.c',
+   'mount-notification.c',
+   'notification-banner.c',
++  'notification-actions.c',
+   'notification-content.c',
+   'notification-frame.c',
+   'notification-list.c',
+diff --git a/src/notifications/notification-actions.c b/src/notifications/notification-actions.c
+new file mode 100644
+index 00000000..15537c5a
+--- /dev/null
++++ b/src/notifications/notification-actions.c
+@@ -0,0 +1,300 @@
++/*
++ * Copyright © 2026 misc-de
++ *
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++
++#define G_LOG_DOMAIN "phosh-notification-actions"
++
++#include "phosh-config.h"
++#include "notification-actions.h"
++
++/**
++ * PhoshNotificationActions:
++ *
++ * Plinius: the action buttons of a notification
++ *
++ * The buttons share one row as long as their labels can be read. When they don't fit, they go into
++ * two rows, then three, spread evenly, the rows with fewer (wider) buttons first. There are never
++ * more than three rows: what doesn't fit then shortens its label.
++ */
++
++#define MAX_ROWS 3
++
++#define CLASS_BOTTOM_LEFT  "plinius-bottom-left"
++#define CLASS_BOTTOM_RIGHT "plinius-bottom-right"
++#define CLASS_ROW_END      "plinius-row-end"
++
++struct _PhoshNotificationActions {
++  GtkBox parent;
++};
++
++G_DEFINE_TYPE (PhoshNotificationActions, phosh_notification_actions, GTK_TYPE_BOX)
++
++
++static GPtrArray *
++get_buttons (PhoshNotificationActions *self)
++{
++  g_autoptr (GList) children = gtk_container_get_children (GTK_CONTAINER (self));
++  GPtrArray *buttons = g_ptr_array_new ();
++
++  for (GList *l = children; l; l = l->next) {
++    if (gtk_widget_get_visible (l->data))
++      g_ptr_array_add (buttons, l->data);
++  }
++
++  return buttons;
++}
++
++
++/* The first button of a row; that of the row after the last one is the number of buttons */
++static guint
++row_start (guint n_buttons, guint n_rows, guint row)
++{
++  return n_buttons * row / n_rows;
++}
++
++
++static void
++get_row_width (GPtrArray *buttons, guint n_rows, guint row, int *minimum, int *natural)
++{
++  *minimum = *natural = 0;
++
++  for (guint i = row_start (buttons->len, n_rows, row);
++       i < row_start (buttons->len, n_rows, row + 1);
++       i++) {
++    int child_min, child_nat;
++
++    gtk_widget_get_preferred_width (g_ptr_array_index (buttons, i), &child_min, &child_nat);
++    *minimum += child_min;
++    *natural += child_nat;
++  }
++}
++
++
++static void
++get_rows_width (GPtrArray *buttons, guint n_rows, int *minimum, int *natural)
++{
++  *minimum = *natural = 0;
++
++  for (guint row = 0; row < n_rows; row++) {
++    int row_min, row_nat;
++
++    get_row_width (buttons, n_rows, row, &row_min, &row_nat);
++    *minimum = MAX (*minimum, row_min);
++    *natural = MAX (*natural, row_nat);
++  }
++}
++
++
++/* The fewest rows that show every label in full, at most MAX_ROWS */
++static guint
++get_n_rows (GPtrArray *buttons, int width)
++{
++  guint max_rows = MIN (buttons->len, MAX_ROWS);
++
++  for (guint n_rows = 1; n_rows < max_rows; n_rows++) {
++    int minimum, natural;
++
++    get_rows_width (buttons, n_rows, &minimum, &natural);
++    if (natural <= width)
++      return n_rows;
++  }
++
++  return max_rows;
++}
++
++
++static int
++get_row_height (GPtrArray *buttons, guint n_rows, guint row)
++{
++  int height = 0;
++
++  for (guint i = row_start (buttons->len, n_rows, row);
++       i < row_start (buttons->len, n_rows, row + 1);
++       i++) {
++    int child_nat;
++
++    gtk_widget_get_preferred_height (g_ptr_array_index (buttons, i), NULL, &child_nat);
++    height = MAX (height, child_nat);
++  }
++
++  return height;
++}
++
++
++static void
++set_class (GtkWidget *widget, const char *name, gboolean set)
++{
++  GtkStyleContext *context = gtk_widget_get_style_context (widget);
++
++  if (gtk_style_context_has_class (context, name) == set)
++    return;
++
++  if (set)
++    gtk_style_context_add_class (context, name);
++  else
++    gtk_style_context_remove_class (context, name);
++}
++
++
++static GtkSizeRequestMode
++phosh_notification_actions_get_request_mode (GtkWidget *widget)
++{
++  return GTK_SIZE_REQUEST_HEIGHT_FOR_WIDTH;
++}
++
++
++static void
++phosh_notification_actions_get_preferred_width (GtkWidget *widget, int *minimum, int *natural)
++{
++  g_autoptr (GPtrArray) buttons = get_buttons (PHOSH_NOTIFICATION_ACTIONS (widget));
++  int unused;
++
++  /* At least the most rows, at best a single one */
++  get_rows_width (buttons, MIN (buttons->len, MAX_ROWS), minimum, &unused);
++  get_rows_width (buttons, MIN (buttons->len, 1), &unused, natural);
++}
++
++
++static void
++phosh_notification_actions_get_preferred_height_for_width (GtkWidget *widget,
++                                                           int        width,
++                                                           int       *minimum,
++                                                           int       *natural)
++{
++  g_autoptr (GPtrArray) buttons = get_buttons (PHOSH_NOTIFICATION_ACTIONS (widget));
++  guint n_rows = get_n_rows (buttons, width);
++  int height = 0;
++
++  for (guint row = 0; row < n_rows; row++)
++    height += get_row_height (buttons, n_rows, row);
++
++  *minimum = *natural = height;
++}
++
++
++static void
++phosh_notification_actions_get_preferred_height (GtkWidget *widget, int *minimum, int *natural)
++{
++  int width, unused;
++
++  phosh_notification_actions_get_preferred_width (widget, &width, &unused);
++  phosh_notification_actions_get_preferred_height_for_width (widget, width, minimum, natural);
++}
++
++
++static void
++phosh_notification_actions_get_preferred_width_for_height (GtkWidget *widget,
++                                                           int        height,
++                                                           int       *minimum,
++                                                           int       *natural)
++{
++  phosh_notification_actions_get_preferred_width (widget, minimum, natural);
++}
++
++
++static void
++allocate_row (PhoshNotificationActions *self, GPtrArray *buttons, guint first, guint end,
++              const GtkAllocation *area)
++{
++  gboolean rtl = gtk_widget_get_direction (GTK_WIDGET (self)) == GTK_TEXT_DIR_RTL;
++  g_autofree GtkRequestedSize *sizes = g_new0 (GtkRequestedSize, end - first);
++  int n = end - first;
++  int rest = area->width;
++  int x = 0;
++
++  for (int i = 0; i < n; i++) {
++    sizes[i].data = g_ptr_array_index (buttons, first + i);
++    gtk_widget_get_preferred_width (sizes[i].data, &sizes[i].minimum_size,
++                                    &sizes[i].natural_size);
++    rest -= sizes[i].minimum_size;
++  }
++
++  /* Short labels first get what they need, then all share what is left */
++  rest = gtk_distribute_natural_allocation (MAX (rest, 0), n, sizes);
++
++  for (int i = 0; i < n; i++) {
++    GtkAllocation child = { .y = area->y, .height = area->height };
++
++    child.width = sizes[i].minimum_size + rest / n + (i < rest % n ? 1 : 0);
++    child.x = area->x + (rtl ? area->width - x - child.width : x);
++    x += child.width;
++    gtk_widget_size_allocate (sizes[i].data, &child);
++  }
++}
++
++
++static void
++phosh_notification_actions_size_allocate (GtkWidget *widget, GtkAllocation *allocation)
++{
++  PhoshNotificationActions *self = PHOSH_NOTIFICATION_ACTIONS (widget);
++  g_autoptr (GPtrArray) buttons = get_buttons (self);
++  gboolean rtl = gtk_widget_get_direction (widget) == GTK_TEXT_DIR_RTL;
++  guint n_rows = get_n_rows (buttons, allocation->width);
++  GtkAllocation area = *allocation;
++  int rest = allocation->height;
++
++  gtk_widget_set_allocation (widget, allocation);
++
++  for (guint row = 0; row < n_rows; row++)
++    rest -= get_row_height (buttons, n_rows, row);
++  rest = MAX (rest, 0);
++
++  for (guint row = 0; row < n_rows; row++) {
++    guint first = row_start (buttons->len, n_rows, row);
++    guint end = row_start (buttons->len, n_rows, row + 1);
++
++    area.height = get_row_height (buttons, n_rows, row) + rest / n_rows +
++      (row < rest % n_rows ? 1 : 0);
++
++    /* The stylesheet rounds the notification's lower corners and draws the lines between buttons */
++    for (guint i = first; i < end; i++) {
++      GtkWidget *button = g_ptr_array_index (buttons, i);
++      gboolean bottom = row == n_rows - 1;
++
++      set_class (button, CLASS_BOTTOM_LEFT, bottom && i == (rtl ? end - 1 : first));
++      set_class (button, CLASS_BOTTOM_RIGHT, bottom && i == (rtl ? first : end - 1));
++      set_class (button, CLASS_ROW_END, i == (rtl ? first : end - 1));
++    }
++
++    allocate_row (self, buttons, first, end, &area);
++    area.y += area.height;
++  }
++}
++
++
++/* GtkBox would draw a background in the area it didn't lay out itself, there is none to draw */
++static gboolean
++phosh_notification_actions_draw (GtkWidget *widget, cairo_t *cr)
++{
++  g_autoptr (GPtrArray) buttons = get_buttons (PHOSH_NOTIFICATION_ACTIONS (widget));
++
++  for (guint i = 0; i < buttons->len; i++)
++    gtk_container_propagate_draw (GTK_CONTAINER (widget), g_ptr_array_index (buttons, i), cr);
++
++  return GDK_EVENT_PROPAGATE;
++}
++
++
++static void
++phosh_notification_actions_class_init (PhoshNotificationActionsClass *klass)
++{
++  GtkWidgetClass *widget_class = GTK_WIDGET_CLASS (klass);
++
++  widget_class->get_request_mode = phosh_notification_actions_get_request_mode;
++  widget_class->get_preferred_width = phosh_notification_actions_get_preferred_width;
++  widget_class->get_preferred_height = phosh_notification_actions_get_preferred_height;
++  widget_class->get_preferred_width_for_height =
++    phosh_notification_actions_get_preferred_width_for_height;
++  widget_class->get_preferred_height_for_width =
++    phosh_notification_actions_get_preferred_height_for_width;
++  widget_class->size_allocate = phosh_notification_actions_size_allocate;
++  widget_class->draw = phosh_notification_actions_draw;
++}
++
++
++static void
++phosh_notification_actions_init (PhoshNotificationActions *self)
++{
++}
+diff --git a/src/notifications/notification-actions.h b/src/notifications/notification-actions.h
+new file mode 100644
+index 00000000..374b8bfa
+--- /dev/null
++++ b/src/notifications/notification-actions.h
+@@ -0,0 +1,18 @@
++/*
++ * Copyright © 2026 misc-de
++ *
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++
++#pragma once
++
++#include <gtk/gtk.h>
++
++G_BEGIN_DECLS
++
++#define PHOSH_TYPE_NOTIFICATION_ACTIONS (phosh_notification_actions_get_type ())
++
++G_DECLARE_FINAL_TYPE (PhoshNotificationActions, phosh_notification_actions,
++                      PHOSH, NOTIFICATION_ACTIONS, GtkBox)
++
++G_END_DECLS
+diff --git a/src/notifications/notification-content.c b/src/notifications/notification-content.c
+index 6103cd88..d1ead1f7 100644
+--- a/src/notifications/notification-content.c
++++ b/src/notifications/notification-content.c
+@@ -9,6 +9,7 @@
+ #define G_LOG_DOMAIN "phosh-notification-content"
+ 
+ #include "phosh-config.h"
++#include "notification-actions.h"
+ #include "notification-content.h"
+ 
+ #include <gio/gdesktopappinfo.h>
+@@ -380,6 +381,7 @@ phosh_notification_content_class_init (PhoshNotificationContentClass *klass)
+ 
+   gtk_widget_class_set_template_from_resource (widget_class,
+                                                "/mobi/phosh/ui/notification-content.ui");
++  g_type_ensure (PHOSH_TYPE_NOTIFICATION_ACTIONS);
+ 
+   gtk_widget_class_bind_template_child (widget_class, PhoshNotificationContent, msg_body);
+   gtk_widget_class_bind_template_child (widget_class, PhoshNotificationContent, lbl_summary);
+diff --git a/src/stylesheet/common.css b/src/stylesheet/common.css
+index 3b034656..e2398b8e 100644
+--- a/src/stylesheet/common.css
++++ b/src/stylesheet/common.css
+@@ -1115,18 +1115,17 @@ phosh-notification-content .actions-area button {
+   box-shadow: inset -1px 0 0 0 @phosh_borders_color;
+ }
+ 
+-phosh-notification-content .actions-area button:only-child {
+-  border-bottom-left-radius: 10px;
+-  border-bottom-right-radius: 10px;
++/* Plinius: the buttons may stand in up to three rows, PhoshNotificationActions marks the corners */
++phosh-notification-content .actions-area button.plinius-row-end {
+   box-shadow: none;
+ }
+ 
+-phosh-notification-content .actions-area button:first-child {
++phosh-notification-content .actions-area button.plinius-bottom-left {
+   border-bottom-left-radius: 10px;
+ }
+-phosh-notification-content .actions-area button:last-child {
++
++phosh-notification-content .actions-area button.plinius-bottom-right {
+   border-bottom-right-radius: 10px;
+-  box-shadow: none;
+ }
+ 
+ phosh-notification-content .actions-area button:hover {
+@@ -1137,9 +1136,7 @@ phosh-notification-content .actions-area button:active {
+   background-color: rgba(255,255,255,.14);
+ }
+ 
+-phosh-notification-content .actions-area button:focus,
+-phosh-notification-content .actions-area button:only-child:focus,
+-phosh-notification-content .actions-area button:last-child:focus {
++phosh-notification-content .actions-area button:focus {
+   box-shadow: inset 0 0 0 2px @theme_selected_bg_color;
+   background-color: alpha(@theme_selected_bg_color, 0.2);
+ }
+diff --git a/src/ui/notification-content.ui b/src/ui/notification-content.ui
+index 3b08a2d4..fa7b4e32 100644
+--- a/src/ui/notification-content.ui
++++ b/src/ui/notification-content.ui
+@@ -68,12 +68,12 @@
+           </object>
+         </child>
+         <child>
+-          <object class="GtkBox" id="box_actions">
++          <!-- Plinius: up to three rows of buttons, so that their labels can be read -->
++          <object class="PhoshNotificationActions" id="box_actions">
+             <property name="visible">1</property>
+             <property name="hexpand">1</property>
+             <property name="vexpand">1</property>
+             <style>
+-              <class name="linked"/>
+               <class name="actions-area"/>
+             </style>
+           </object>
+-- 
+2.56.1
+

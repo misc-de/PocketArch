@@ -8,7 +8,8 @@
  * do.
  *
  *   stdin "draggable 0|1"   phosh_app_grid_button_plinius_set_draggable ()
- *   stdin "long"            the long press at 10,20: on_long_pressed ()
+ *   stdin "long"            the long press at 10,20: the buzz of feedback-manager.c's hook on
+ *                           every GtkGestureLongPress::pressed, then on_long_pressed ()
  *   stdin "wait"            the menu's timeout runs out, if one is pending
  *   stdin "move DX DY"      the move gesture's ::drag-update, the touch began at 10,20
  *   stdin "end"             the move gesture's ::drag-end
@@ -197,6 +198,8 @@ main (void)
     if (sscanf (line, "draggable %d", &flag) == 1) {
       button.priv.plinius_draggable = flag;
     } else if (strncmp (line, "long", 4) == 0) {
+      /* phosh_feedback_manager_setup_event_hooks () */
+      phosh_trigger_feedback ("button-pressed", FALSE);
       on_long_pressed ((GtkWidget *) &button, START_X, START_Y, &gesture);
     } else if (strncmp (line, "wait", 4) == 0) {
       GSourceFunc func = timer_func;

@@ -7,16 +7,13 @@
 # a dragged icon over the overview, and plinius_lay_out_bottom () of the prepared tree. The rest is
 # checked in the prepared tree as it would be built.
 
-import os
 import re
-import shutil
 import subprocess
-import tempfile
-import time
 from pathlib import Path
 
 import pytest
 
+from broadway_helper import display  # noqa: F401 (a fixture)
 from conftest import PKG, compile_c
 from prepare_helper import Unavailable, run_prepare
 
@@ -51,39 +48,6 @@ def phosh(tmp_path_factory):
         pytest.skip(str(e))
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]
     return work / "src" / "phosh"
-
-
-@pytest.fixture(scope="module")
-def display():
-    """gtk3's broadwayd on a unix socket of its own; yields the environment for GTK"""
-    tool = shutil.which("broadwayd")
-    if tool is None:
-        pytest.skip("no broadwayd (gtk3) on the host")
-    # Unix socket paths are short: a directory of our own in /tmp
-    run = Path(tempfile.mkdtemp(prefix="folders-", dir="/tmp"))
-    daemon = subprocess.Popen([tool, "-u", str(run / "http"), ":7"],
-                              env=dict(os.environ, XDG_RUNTIME_DIR=str(run)),
-                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    try:
-        deadline = time.monotonic() + 10
-        while not (run / "http").exists():
-            if daemon.poll() is not None or time.monotonic() > deadline:
-                pytest.skip("broadwayd did not start")
-            time.sleep(0.01)
-        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(run),
-               "XDG_RUNTIME_DIR": str(run), "GDK_BACKEND": "broadway", "BROADWAY_DISPLAY": ":7",
-               "NO_AT_BRIDGE": "1", "GSETTINGS_BACKEND": "memory", "LC_ALL": "C.UTF-8"}
-        for name in ("PLINIUS_TEST_GCOV", "GCOV_PREFIX", "GCOV_PREFIX_STRIP"):
-            if name in os.environ:
-                env[name] = os.environ[name]
-        yield env
-    finally:
-        daemon.terminate()
-        try:
-            daemon.wait(5)
-        except subprocess.TimeoutExpired:
-            daemon.kill()
-        shutil.rmtree(run, ignore_errors=True)
 
 
 @pytest.fixture(scope="module")
@@ -306,3 +270,52 @@ def test_the_dock_keeps_its_look_outside_the_grid(phosh):
                      "phosh-home:not(.p-solid) phosh-app-grid label,\n"
                      "phosh-home:not(.p-solid) .phosh-folder-dock label {"]:
         assert selector in css, selector
+
+
+# --- The folders in the middle ----------------------------------------------------------------
+
+@pytest.fixture(scope="module")
+def dock_row(phosh, display, tmp_path_factory):
+    """Lays the dock of app-grid.ui out in a window: the room left and right, whether it scrolls"""
+    d = tmp_path_factory.mktemp("folder-dock")
+    ui = (phosh / "src/ui/app-grid.ui").read_text()
+    start = ui.index('<object class="GtkRevealer" id="folder_dock_revealer">')
+    depth = 0
+    for tag in re.finditer(r"<object\b|</object>", ui[start:]):
+        depth += 1 if tag.group(0) == "<object" else -1
+        if depth == 0:
+            break
+    (d / "dock.ui").write_text(f"<interface>{ui[start:start + tag.end()]}</interface>")
+    exe = compile_c(d / "harness", [C / "phosh_folder_dock_center_harness.c"], pkgs=["gtk+-3.0"])
+
+    def row(width, folders, folder_width):
+        r = subprocess.run([str(exe), str(d / "dock.ui"), str(width), str(folders),
+                            str(folder_width)],
+                           capture_output=True, text=True, timeout=30, env=display)
+        if r.returncode == 77:
+            pytest.skip("the harness found no display")
+        assert r.returncode == 0, r.stdout + r.stderr
+        left, right, scrolls = re.fullmatch(r"row (-?\d+) (-?\d+)\nscrolls ([01])\n",
+                                            r.stdout).groups()
+        return int(left), int(right), scrolls == "1"
+
+    return row
+
+
+@pytest.mark.parametrize("folders", [1, 2, 3, 4])
+def test_folders_that_fit_stand_in_the_middle(dock_row, folders):
+    left, right, scrolls = dock_row(400, folders, 80)
+    assert abs(left - right) <= 1 and not scrolls
+    # Side by side in one row, at their own size rather than stretched over the width
+    assert 400 - left - right < folders * 80 + folders * 20
+
+
+def test_folders_that_do_not_fit_scroll_from_the_first(dock_row):
+    left, right, scrolls = dock_row(400, 8, 80)
+    # The first folder is in full view, the last ones are reached by scrolling
+    assert 0 <= left <= 10 and right < 0 and scrolls
+
+
+def test_turned_the_same_folders_stand_in_the_middle_again(dock_row):
+    left, right, scrolls = dock_row(900, 8, 80)
+    assert abs(left - right) <= 1 and left > 10 and not scrolls

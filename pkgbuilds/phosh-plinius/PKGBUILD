@@ -3,7 +3,7 @@
 
 pkgname=phosh-plinius
 pkgver=0.59.0
-pkgrel=76
+pkgrel=77
 pkgdesc="Phosh mobile shell with a restart button, NFC, cast and USB switches and settings for the notch, the app overview and the calendar week"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # Debug symbols in a -debug package (ALARM's makepkg.conf has !debug): perf names Phosh's functions
@@ -223,6 +223,7 @@ source=(
 	0158-splash-Say-when-Android-starts-with-a-new-image.patch
 	0159-po-Android-s-first-start-with-a-new-image-in-every-l.patch
 	0160-location-manager-Android-s-use-of-the-location-shows-as-well.patch
+	0161-notifications-Up-to-three-rows-of-action-buttons.patch
 	phoc-ini-merge
 )
 sha256sums=('SKIP'
@@ -231,7 +232,7 @@ sha256sums=('SKIP'
 	'2f0fe497677a981647d10b2a9120da32ff039e7e52ec34c35e2b68a31a1fc251'
 	'3d9246887e3cd6858961ff1c1aef951392a5f4cd2f1cdb995b0a331c6316b611'
 	'ddc2fbe2d779b69b976dbf52c5986bc3437ac7930cbfaea99fba0aff5e82ed65'
-	'efcc2c8f12b0f19f8484a2cda197d6d507f76ba9c3a81fff18eab3eeb810581c'
+	'3f3fda800fc5cc79a5c566cc968e367239eefde4c9d01b9d940bd1a4905a95f1'
 	'63231b0fdd748ce7810b7dea58643050c5ad9ffc10c11136592663bd1c816bd8'
 	'1fd64d97bd6ad4e516820dd4658c7e3a4f88a02ef30ed3b7b6296755abb2d7e7'
 	'b272ec4977adec309fc4f44bc7d470266dba9c178a05e35a79049808ce6c3cfa'
@@ -379,7 +380,7 @@ sha256sums=('SKIP'
 	'46452feb96bd8d81273f8a457ba6a769828a29e09b42cbd17ee7265c0fef3d99'
 	'b4e09553762453cd8bc0aae95e931b111a16934a2eeecb04f425a88b0c9e6e5c'
 	'73ddcc579c7c3ba68b3c8417f27d4a24947ae508c87ff168ff159b3115747ec2'
-	'eab444fea5f4467383886cff310c5c133927a9b269650ccaa3ed84980741970c'
+	'1def46671c23593bb4519a7c5b60a37970c838ad1fbdf32997da6161b45479a1'
 	'3075c0bdaa9121798a6ed52586ddc1a520c43c552a63ca51ab0fbdc305519c7d'
 	'a38caabd4439efd4e2c61625c8541683d3e8f05aa3f0b78b2188fe20a96ba733'
 	'833be4c3ea60f9ffe23884a8add0ecb5b37ef6f83226d0273ea371d33b96df1a'
@@ -390,6 +391,7 @@ sha256sums=('SKIP'
 	'9b0f75ea02eea946f8328a1839c4e288768a79f66a296982d87d7e82c8ddc54b'
 	'8b21dbf00e2b547ab1e496505fe967c4a25469ef72e3bd4ddf9f06a5bb0ad43f'
 	'2779858354a0b28b743999c556af523de787d9216cb4bd783f053224f668442d'
+	'88c2b2c3f1460062c0dba33c81ed29f473c8bb414269a4bec03d2978839e09b1'
 	'38ca9adca511598de91f13da14d67fdeaf596d5ccf59693488db6cbd3e44c9f1')
 
 prepare() {
@@ -799,6 +801,9 @@ prepare() {
 	patch -d phosh -Np1 -i "$srcdir/0159-po-Android-s-first-start-with-a-new-image-in-every-l.patch"
 	# The location icon also while Android uses the GPS receiver (gnss-nmea-bridge tells)
 	patch -d phosh -Np1 -i "$srcdir/0160-location-manager-Android-s-use-of-the-location-shows-as-well.patch"
+	# Notifications: the action buttons in up to three rows, so that their labels can be read
+	# (Android's notifications come with up to seven)
+	patch -d phosh -Np1 -i "$srcdir/0161-notifications-Up-to-three-rows-of-action-buttons.patch"
 	# German: "WiFi" instead of "WLAN" in Phosh's own translation (msgstr lines only)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' phosh/po/de.po
 }

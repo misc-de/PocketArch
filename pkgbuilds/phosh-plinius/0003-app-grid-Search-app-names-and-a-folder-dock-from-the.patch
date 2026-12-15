@@ -11,8 +11,8 @@ that change the app overview:
 - app-grid-app-names: show only the icons of the apps, as for favorites;
   folders and the apps inside a folder keep their names
 - app-grid-folder-dock: the folders stand in one row at the bottom edge
-  that scrolls sideways, instead of between the apps; while searching
-  they are back in the grid
+  that scrolls sideways, instead of between the apps, in the middle when
+  they all fit; while searching they are back in the grid
 
 The behaviour follows misc-de's folder-dock plugin for phosh 0.55, done
 inside the grid instead of from a plugin.
@@ -277,7 +277,7 @@ index 02b30952..56005d0c 100644
 +                            <property name="visible">1</property>
 +                            <property name="orientation">vertical</property>
 +                            <property name="max-children-per-line">1</property>
-+                            <property name="halign">start</property>
++                            <property name="halign">center</property>
 +                            <property name="margin-start">3</property>
 +                            <property name="margin-end">3</property>
 +                            <property name="margin-top">6</property>
