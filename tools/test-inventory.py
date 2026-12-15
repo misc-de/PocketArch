@@ -46,7 +46,7 @@ CATEGORIES = [
         "stevia-plinius", "snapshot-plinius", "gnome-clocks-plinius", "libhandy-plinius", "gtk3-plinius", "plinius-desktop",
         "plinius-remote", "plinius-cardshare", "plinius-screentime", "plinius-ambient",
         "plinius-assist",
-        "plinius-apps", "plinius-nfc-lab", "gnome-usage-plinius", "gnome-online-accounts-plinius",
+        "plinius-apps", "plinius-nfc-lab", "plinius-benchmark", "gnome-usage-plinius", "gnome-online-accounts-plinius",
         "gnome-bluetooth-plinius", "xdg-desktop-portal-wlr-plinius", "xdg-desktop-portal-plinius", "mobile-config-firefox",
         "muga", "emilia", "schwupp"]),
 ]

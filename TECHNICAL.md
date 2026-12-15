@@ -455,6 +455,7 @@ are recorded in its `PKGBUILD` (`license=`).
 | Phonon 40m models and voices, not packaged: GNOME Settings downloads all voices of a language with the model into the user's folder after saying they are for personal use only | [Gradium](https://huggingface.co/gradium), from public mirrors of its models | weights CC-BY-NC-4.0, voices Apache-2.0 | none |
 | Word lists by frequency (OpenSubtitles 2018) for the keyboard's word completion, cased and filtered with Arch's hunspell dictionaries by `make-words.py` | [FrequencyWords](https://github.com/hermitdave/FrequencyWords), Hermit Dave | CC-BY-SA-4.0 | `plinius-words` |
 | Face Mesh (face landmarker v2) | [Google MediaPipe](https://github.com/google-ai-edge/mediapipe) | Apache-2.0 | `plinius-face` |
+| EfficientNet-Lite0 (int8 and float32, for measuring the NPU) | [Google MediaPipe](https://github.com/google-ai-edge/mediapipe) | Apache-2.0 | `plinius-benchmark` |
 | Fonts and icons of the password prompt's keys: Adwaita Sans, ♠ ♣ ♦ from Noto Sans Symbols 2, Stevia's key icons, Adwaita's `edit-clear-symbolic` | [adwaita-fonts](https://gitlab.gnome.org/GNOME/adwaita-fonts), [Noto](https://github.com/notofonts/symbols), [Phosh/stevia](https://gitlab.gnome.org/World/Phosh/stevia), [adwaita-icon-theme](https://gitlab.gnome.org/GNOME/adwaita-icon-theme) | OFL-1.1; OFL-1.1; GPL-3.0-or-later; LGPL-3.0-or-later or CC-BY-SA-3.0 | `buffybox` |
 | App icon | [GNOME Software](https://gitlab.gnome.org/GNOME/gnome-software) 51.1, renamed | GPL-2.0-or-later | `plinius-software` |
 

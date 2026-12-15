@@ -684,13 +684,29 @@ def test_gnome_keyring_socket_for_every_user_session(tmp_path, fake_bin):
                                            ["--global", "disable", "gnome-keyring-daemon.socket"]]
 
 
+@pytest.mark.parametrize("running", [True, False])
+def test_benchmark_socket_right_after_the_installation(tmp_path, fake_bin, running):
+    # Without a running systemd (an image is being built) nothing is started
+    if running:
+        (tmp_path / "systemd").mkdir()
+    script = scriptlet("plinius-benchmark", tmp_path, {"/run/systemd/system": tmp_path / "systemd"},
+                       check_left=("/run/",))
+    # A failure does not fail the transaction
+    fake_bin.stub("systemctl", "exit 1")
+    for func in ("post_install", "post_upgrade", "pre_remove"):
+        call(script, func, fake_bin)
+    socket = "plinius-benchmark-npu.socket"
+    assert fake_bin.calls("systemctl") == ([["daemon-reload"], ["start", socket], ["daemon-reload"],
+                                            ["restart", socket], ["stop", socket]] if running else [])
+
+
 def test_every_install_script_is_tested():
     tested = {"cups-plinius", "device-volla-ansuz", "hybris-tls-relocate", "mmsd4ofono",
               "plinius-apparmor", "plinius-crypt", "plinius-desktop", "plinius-dnsfilter",
               "plinius-keyring", "plinius-pdf-printer", "plinius-pinguard", "plinius-security",
               "plinius-ssh", "plinius-swap", "plinius-vdec", "plinius-widevine",
               "plinius-account", "plinius-games", "plinius-dos-installer", "plinius-epo",
-              "pipewire-pulse-plinius",
+              "pipewire-pulse-plinius", "plinius-benchmark",
               # tests/system/test_system_forward.py
               "plinius-forward",
               # tests/apps/test_apps_waydroid_units.py

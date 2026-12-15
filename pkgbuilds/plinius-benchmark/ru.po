@@ -1,0 +1,220 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: plinius-benchmark 0.1\n"
+"Report-Msgid-Bugs-To: https://plinius.cais.de\n"
+"POT-Creation-Date: 2026-12-15 18:00+0100\n"
+"PO-Revision-Date: 2026-12-15 18:00+0100\n"
+"Last-Translator: plinius-benchmark\n"
+"Language-Team: none\n"
+"Language: ru\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+msgid "One core"
+msgstr "Одно ядро"
+
+msgid "All cores"
+msgstr "Все ядра"
+
+msgid "MB/s"
+msgstr "МБ/с"
+
+msgid "GB/s"
+msgstr "ГБ/с"
+
+msgid "frames/s"
+msgstr "кадров/с"
+
+msgid "pictures/s"
+msgstr "фото/с"
+
+msgid "per second"
+msgstr "в секунду"
+
+msgid "Compression"
+msgstr "Сжатие"
+
+msgid "Sorting"
+msgstr "Сортировка"
+
+msgid "million numbers/s"
+msgstr "млн чисел/с"
+
+msgid "Checksums"
+msgstr "Контрольные суммы"
+
+msgid "Matrices"
+msgstr "Матрицы"
+
+msgid "Physics"
+msgstr "Физика"
+
+msgid "million pairs/s"
+msgstr "млн пар/с"
+
+msgid "Processor"
+msgstr "Процессор"
+
+msgid "Memory"
+msgstr "Память"
+
+msgid "Reading"
+msgstr "Чтение"
+
+msgid "Writing"
+msgstr "Запись"
+
+msgid "Copying"
+msgstr "Копирование"
+
+msgid "Access Time"
+msgstr "Время доступа"
+
+msgid "Lower is better"
+msgstr "Чем меньше, тем лучше"
+
+msgid "Storage"
+msgstr "Накопитель"
+
+msgid "One large file"
+msgstr "Один большой файл"
+
+msgid "Random Reading"
+msgstr "Случайное чтение"
+
+msgid "Small blocks"
+msgstr "Небольшие блоки"
+
+msgid "Random Writing"
+msgstr "Случайная запись"
+
+msgid "Small blocks, each one saved"
+msgstr "Небольшие блоки, каждый сохраняется"
+
+msgid "Graphics"
+msgstr "Графика"
+
+msgid "Geometry"
+msgstr "Геометрия"
+
+msgid "921,600 triangles"
+msgstr "921 600 треугольников"
+
+msgid "Lighting and Color"
+msgstr "Свет и цвет"
+
+msgid "Computed for every pixel"
+msgstr "Вычисляется для каждого пикселя"
+
+msgid "Textures"
+msgstr "Текстуры"
+
+msgid "gigapixels/s"
+msgstr "гигапикселей/с"
+
+msgid "Computing"
+msgstr "Вычисления"
+
+msgid "Neural Unit"
+msgstr "Нейронный блок"
+
+msgid "Image Recognition"
+msgstr "Распознавание изображений"
+
+msgid "8-bit integers"
+msgstr "8-битные целые числа"
+
+msgid "16-bit floating point"
+msgstr "16-битные числа с плавающей запятой"
+
+msgid "On the processor, for comparison"
+msgstr "На процессоре, для сравнения"
+
+msgid "Not enough free memory"
+msgstr "Недостаточно свободной памяти"
+
+msgid "Not enough free storage"
+msgstr "Недостаточно свободного места"
+
+msgid "The storage could not be measured"
+msgstr "Не удалось измерить накопитель"
+
+msgid "The neural unit cannot be used"
+msgstr "Нейронный блок недоступен"
+
+msgid "The graphics driver failed"
+msgstr "Сбой графического драйвера"
+
+msgid "Memory card"
+msgstr "Карта памяти"
+
+msgid "Internal storage"
+msgstr "Внутренний накопитель"
+
+msgid "Benchmark"
+msgstr "Тест производительности"
+
+msgid "Total"
+msgstr "Итого"
+
+msgid "_Copy Results"
+msgstr "_Копировать результаты"
+
+msgid "C_lear Earlier Runs…"
+msgstr "_Очистить прошлые тесты…"
+
+msgid "_About Benchmark"
+msgstr "О _приложении"
+
+msgid "Main Menu"
+msgstr "Главное меню"
+
+msgid "Power Saver is on: the results will be lower"
+msgstr "Включено энергосбережение: результаты будут ниже"
+
+msgid "Earlier Runs"
+msgstr "Прошлые тесты"
+
+msgid "_Stop"
+msgstr "_Остановить"
+
+msgid "_Start"
+msgstr "_Начать"
+
+msgid "Takes about a minute. Close other apps first."
+msgstr "Занимает около минуты. Сначала закройте другие приложения."
+
+msgid "{date}\nA Volla Phone Plinius has {points} points"
+msgstr "{date}\nУ Volla Phone Plinius {points} баллов"
+
+msgid "Waiting"
+msgstr "Ожидание"
+
+msgid "Measuring. Leave the phone alone until it is done."
+msgstr "Идёт измерение. Не пользуйтесь телефоном до его завершения."
+
+msgid "Measuring"
+msgstr "Идёт измерение"
+
+msgid "The test failed"
+msgstr "Тест не удался"
+
+msgid "Results copied"
+msgstr "Результаты скопированы"
+
+msgid "Clear Earlier Runs?"
+msgstr "Очистить прошлые тесты?"
+
+msgid "The results of all runs are deleted."
+msgstr "Результаты всех тестов будут удалены."
+
+msgid "_Cancel"
+msgstr "_Отмена"
+
+msgid "C_lear"
+msgstr "_Очистить"
+
+msgid "Measures the speed of the processor, memory, storage, graphics and neural unit."
+msgstr "Измеряет скорость процессора, памяти, накопителя, графики и нейронного блока."

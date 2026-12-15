@@ -1,0 +1,52 @@
+[Unit]
+Description=Benchmark of the NPU
+CollectMode=inactive-or-failed
+
+[Service]
+ExecStart=/usr/lib/plinius-benchmark/plinius-benchmark-npu
+# The results go to whoever connected; nothing is read from them
+StandardInput=null
+StandardOutput=socket
+# TensorFlow Lite and the vendor's libraries are talkative
+StandardError=null
+# About eight seconds are normal
+RuntimeMaxSec=60
+# The NPU's support library also loads ArmNN with OpenCL; without the vendor directories it finds
+# no OpenCL and aborts the process (as in plinius-faced.service)
+Environment=HYBRIS_LD_LIBRARY_PATH=/system/lib64:/apex/com.android.vndk.v34/lib64:/vendor/lib64/hw:/vendor/lib64:/vendor/lib64/mt6878:/vendor/lib64/egl/mt6878:/vendor/lib64/egl
+# The APU's device belongs to root. So root, but without any of its capabilities and with only the
+# devices libhybris and the NPU open: binder, the APU, ashmem, the Mali GPU (ArmNN's OpenCL), DMA
+# heaps and Android's pmsg log.
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateIPC=yes
+PrivateNetwork=yes
+DevicePolicy=closed
+DeviceAllow=/dev/binderfs/binder rw
+DeviceAllow=/dev/binderfs/hwbinder rw
+DeviceAllow=/dev/binderfs/vndbinder rw
+DeviceAllow=/dev/apusys rw
+DeviceAllow=/dev/ashmem rw
+DeviceAllow=/dev/mali0 rw
+DeviceAllow=char-dma_heap r
+DeviceAllow=char-pmsg w
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+UMask=0077

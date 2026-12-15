@@ -380,7 +380,8 @@ check_host
 #   android-headers and mce-dev (headers, for building on the device): every package of ours is
 #   in the image, except the game emulators (plinius-retro-games with plinius-games and
 #   plinius-dos-installer) and Waydroid (waydroid-plinius), which Software only offers under
-#   "Recommended", and plinius-nfc-lab (NFC tags and cards), a tool to install from Software.
+#   "Recommended", and the tools plinius-nfc-lab (NFC tags and cards) and plinius-benchmark (the
+#   speed of CPU, memory, storage, GPU and NPU), to install from Software.
 # plinius-speech: the speech output of the system and the caller announcement in a Bluetooth
 #   headset (Settings > Sound > Speech Output), with the default voice of the image's language
 #   (plinius-speech-voice-en-us-joe, ~63 MB); the other voices (about 63 MB each) are installed

@@ -1,0 +1,299 @@
+# SOME DESCRIPTIVE TITLE.
+# Copyright (C) YEAR THE PACKAGE'S COPYRIGHT HOLDER
+# This file is distributed under the same license as the plinius-benchmark package.
+# FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
+#
+#, fuzzy
+msgid ""
+msgstr ""
+"Project-Id-Version: plinius-benchmark 0.1\n"
+"Report-Msgid-Bugs-To: https://plinius.cais.de\n"
+"POT-Creation-Date: 2026-12-15 18:04+0100\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: plinius-benchmark.py:46
+msgid "One core"
+msgstr ""
+
+#: plinius-benchmark.py:46
+msgid "All cores"
+msgstr ""
+
+#: plinius-benchmark.py:47
+msgid "MB/s"
+msgstr ""
+
+#: plinius-benchmark.py:47
+msgid "GB/s"
+msgstr ""
+
+#: plinius-benchmark.py:48
+msgid "frames/s"
+msgstr ""
+
+#: plinius-benchmark.py:48
+msgid "pictures/s"
+msgstr ""
+
+#: plinius-benchmark.py:48
+msgid "per second"
+msgstr ""
+
+#: plinius-benchmark.py:49
+msgid "Compression"
+msgstr ""
+
+#: plinius-benchmark.py:50
+msgid "Sorting"
+msgstr ""
+
+#: plinius-benchmark.py:50
+msgid "million numbers/s"
+msgstr ""
+
+#: plinius-benchmark.py:51
+msgid "Checksums"
+msgstr ""
+
+#: plinius-benchmark.py:52
+msgid "Matrices"
+msgstr ""
+
+#: plinius-benchmark.py:53
+msgid "Physics"
+msgstr ""
+
+#: plinius-benchmark.py:53
+msgid "million pairs/s"
+msgstr ""
+
+#: plinius-benchmark.py:57
+msgid "Processor"
+msgstr ""
+
+#: plinius-benchmark.py:58
+msgid "Memory"
+msgstr ""
+
+#: plinius-benchmark.py:59 plinius-benchmark.py:65
+msgid "Reading"
+msgstr ""
+
+#: plinius-benchmark.py:60 plinius-benchmark.py:64
+msgid "Writing"
+msgstr ""
+
+#: plinius-benchmark.py:61
+msgid "Copying"
+msgstr ""
+
+#: plinius-benchmark.py:62
+msgid "Access Time"
+msgstr ""
+
+#: plinius-benchmark.py:62
+msgid "Lower is better"
+msgstr ""
+
+#: plinius-benchmark.py:63
+msgid "Storage"
+msgstr ""
+
+#: plinius-benchmark.py:64 plinius-benchmark.py:65
+msgid "One large file"
+msgstr ""
+
+#: plinius-benchmark.py:66
+msgid "Random Reading"
+msgstr ""
+
+#: plinius-benchmark.py:66
+msgid "Small blocks"
+msgstr ""
+
+#: plinius-benchmark.py:67
+msgid "Random Writing"
+msgstr ""
+
+#: plinius-benchmark.py:67
+msgid "Small blocks, each one saved"
+msgstr ""
+
+#: plinius-benchmark.py:68
+msgid "Graphics"
+msgstr ""
+
+#: plinius-benchmark.py:69
+msgid "Geometry"
+msgstr ""
+
+#: plinius-benchmark.py:69
+msgid "921,600 triangles"
+msgstr ""
+
+#: plinius-benchmark.py:70
+msgid "Lighting and Color"
+msgstr ""
+
+#: plinius-benchmark.py:70
+msgid "Computed for every pixel"
+msgstr ""
+
+#: plinius-benchmark.py:71
+msgid "Textures"
+msgstr ""
+
+#: plinius-benchmark.py:71
+msgid "gigapixels/s"
+msgstr ""
+
+#: plinius-benchmark.py:72
+msgid "Computing"
+msgstr ""
+
+#: plinius-benchmark.py:73
+msgid "Neural Unit"
+msgstr ""
+
+#: plinius-benchmark.py:74 plinius-benchmark.py:75 plinius-benchmark.py:76
+msgid "Image Recognition"
+msgstr ""
+
+#: plinius-benchmark.py:74
+msgid "8-bit integers"
+msgstr ""
+
+#: plinius-benchmark.py:75
+msgid "16-bit floating point"
+msgstr ""
+
+#: plinius-benchmark.py:76
+msgid "On the processor, for comparison"
+msgstr ""
+
+#: plinius-benchmark.py:83
+msgid "Not enough free memory"
+msgstr ""
+
+#: plinius-benchmark.py:84
+msgid "Not enough free storage"
+msgstr ""
+
+#: plinius-benchmark.py:85
+msgid "The storage could not be measured"
+msgstr ""
+
+#: plinius-benchmark.py:86
+msgid "The neural unit cannot be used"
+msgstr ""
+
+#: plinius-benchmark.py:87
+msgid "The graphics driver failed"
+msgstr ""
+
+#: plinius-benchmark.py:179
+msgid "Memory card"
+msgstr ""
+
+#: plinius-benchmark.py:180
+msgid "Internal storage"
+msgstr ""
+
+#: plinius-benchmark.py:186 plinius-benchmark.py:398 plinius-benchmark.py:622
+msgid "Benchmark"
+msgstr ""
+
+#: plinius-benchmark.py:187
+msgid "Total"
+msgstr ""
+
+#: plinius-benchmark.py:406
+msgid "_Copy Results"
+msgstr ""
+
+#: plinius-benchmark.py:407
+msgid "C_lear Earlier Runs…"
+msgstr ""
+
+#: plinius-benchmark.py:408
+msgid "_About Benchmark"
+msgstr ""
+
+#: plinius-benchmark.py:410
+msgid "Main Menu"
+msgstr ""
+
+#: plinius-benchmark.py:412
+msgid "Power Saver is on: the results will be lower"
+msgstr ""
+
+#: plinius-benchmark.py:445
+msgid "Earlier Runs"
+msgstr ""
+
+#: plinius-benchmark.py:456
+msgid "_Stop"
+msgstr ""
+
+#: plinius-benchmark.py:456
+msgid "_Start"
+msgstr ""
+
+#: plinius-benchmark.py:476
+msgid "Takes about a minute. Close other apps first."
+msgstr ""
+
+#: plinius-benchmark.py:478
+#, python-brace-format
+msgid ""
+"{date}\n"
+"A Volla Phone Plinius has {points} points"
+msgstr ""
+
+#: plinius-benchmark.py:504
+msgid "Waiting"
+msgstr ""
+
+#: plinius-benchmark.py:506
+msgid "Measuring. Leave the phone alone until it is done."
+msgstr ""
+
+#: plinius-benchmark.py:509
+msgid "Measuring"
+msgstr ""
+
+#: plinius-benchmark.py:556
+msgid "The test failed"
+msgstr ""
+
+#: plinius-benchmark.py:603
+msgid "Results copied"
+msgstr ""
+
+#: plinius-benchmark.py:606
+msgid "Clear Earlier Runs?"
+msgstr ""
+
+#: plinius-benchmark.py:606
+msgid "The results of all runs are deleted."
+msgstr ""
+
+#: plinius-benchmark.py:607
+msgid "_Cancel"
+msgstr ""
+
+#: plinius-benchmark.py:608
+msgid "C_lear"
+msgstr ""
+
+#: plinius-benchmark.py:624
+msgid ""
+"Measures the speed of the processor, memory, storage, graphics and neural "
+"unit."
+msgstr ""

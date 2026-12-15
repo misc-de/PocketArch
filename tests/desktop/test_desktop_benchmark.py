@@ -1,0 +1,463 @@
+# plinius-benchmark, the app: points and texts, the runs it keeps, which disk holds the user's
+# files, and the window with real GTK 4 widgets in a process of its own (the test run may have
+# GTK 3 loaded) against gtk4-broadwayd: a stand-in prints the values of each part, a real Unix
+# socket those of the NPU. Whole runs, parts that fail, crash, hang or cannot start, stopping,
+# copying, clearing.
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+import pytest
+
+import desktop_fakes as fakes
+from conftest import PKG
+
+DIR = PKG / "plinius-benchmark"
+APP = DIR / "plinius-benchmark.py"
+LANGS = ("de", "es", "fr", "it", "nl", "pl", "pt", "ru")
+
+
+@pytest.fixture(scope="module")
+def mod():
+    return fakes.load_gui(APP, "plinius_benchmark_under_test")
+
+
+@pytest.fixture
+def areas(mod):
+    return mod.make_areas()
+
+
+def reference(areas, factor=1.0):
+    """Values factor times as good as the reference."""
+    return {t.key: t.reference / factor if t.lower_is_better else t.reference * factor
+            for a in areas for t in a.tests if t.reference is not None}
+
+
+# --- points ----------------------------------------------------------------------------------------
+
+def test_the_reference_phone_has_1000_points(mod, areas):
+    values = reference(areas)
+    assert [round(mod.area_points(a, values)) for a in areas] == [1000] * 5
+    assert round(mod.total_points(areas, values)) == 1000
+
+
+def test_twice_as_fast_is_twice_the_points_also_for_times(mod, areas):
+    values = reference(areas, 2)
+    assert values["memory-latency"] == next(t for a in areas for t in a.tests if t.key == "memory-latency").reference / 2
+    assert round(mod.total_points(areas, values)) == 2000
+
+
+def test_missing_values_give_no_points(mod, areas):
+    values = reference(areas)
+    del values["gpu-compute"]
+    assert mod.area_points(areas[3], values) is None
+    assert mod.area_points(areas[0], values) is not None
+    assert mod.total_points(areas, values) is None
+
+
+def test_the_processor_next_to_the_npu_is_for_comparison_only(mod, areas):
+    test = areas[4].tests[-1]
+    assert test.key == "npu-cpu" and mod.test_points(test, 100) is None
+    assert mod.area_points(areas[4], reference(areas)) is not None
+
+
+@pytest.mark.parametrize("value", [None, 0, -3])
+def test_no_points_without_a_usable_value(mod, areas, value):
+    assert mod.test_points(areas[0].tests[0], value) is None
+
+
+def test_every_key_once(areas):
+    keys = [t.key for a in areas for t in a.tests]
+    assert len(keys) == len(set(keys)) and all(k.startswith(a.key + "-") for a in areas for k in [t.key for t in a.tests])
+
+
+# --- texts -------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("value, text", [(2536.19, "2536"), (99.96, "100.0"), (21.76, "21.8"), (6.4801, "6.48")])
+def test_number(mod, value, text):
+    assert mod.number(value).replace(",", "") == text
+
+
+def test_points_text(mod):
+    assert mod.points_text(None) == "–"
+    assert mod.points_text(999.6).replace(",", "") == "1000"
+
+
+def test_date_text(mod):
+    assert re.search(r"\d\d:\d\d$", mod.date_text("2026-12-15T16:59:03+00:00"))
+    assert mod.date_text("nonsense") == "nonsense"
+
+
+def test_cores_text(mod, tmp_path):
+    for cpu, khz in [(0, "2000000"), (1, "2000000"), (2, "2500000"), (3, "broken")]:
+        (tmp_path / f"cpu{cpu}" / "cpufreq").mkdir(parents=True)
+        (tmp_path / f"cpu{cpu}" / "cpufreq" / "cpuinfo_max_freq").write_text(khz + "\n")
+    (tmp_path / "cpu4").mkdir()
+    (tmp_path / "cpuidle").mkdir()
+    assert mod.cores_text(str(tmp_path)) == "1 × 2.5 GHz + 2 × 2.0 GHz"
+    assert mod.cores_text(str(tmp_path / "none")) == ""
+
+
+def test_parse_line(mod):
+    assert mod.parse_line("result cpu-single-sort 14.3") == ("result", "cpu-single-sort", 14.3)
+    assert mod.parse_line("info gpu-name Mali-G615 MC2") == ("info", "gpu-name", "Mali-G615 MC2")
+    assert mod.parse_line("error Not enough memory") == ("error", "Not enough memory", None)
+    # What libhybris and the drivers print in between
+    for line in ("", "result x", "result x nan", "result x inf", "result x y", 'library "libz.so" not found'):
+        assert mod.parse_line(line) is None
+
+
+def block_tree(tmp_path):
+    """/home as on the phone: encrypted on the third partition of the memory card, / in a loop."""
+    devices, dev = tmp_path / "devices", tmp_path / "block"
+    for path in ("mmcblk0/mmcblk0p3", "dm-0/slaves", "loop0"):
+        (devices / path).mkdir(parents=True)
+    (devices / "mmcblk0/mmcblk0p3/partition").write_text("3\n")
+    (devices / "dm-0/slaves/mmcblk0p3").symlink_to(devices / "mmcblk0/mmcblk0p3")
+    dev.mkdir()
+    for number, path in (("253:0", "dm-0"), ("179:3", "mmcblk0/mmcblk0p3"), ("7:0", "loop0")):
+        (dev / number).symlink_to(devices / path)
+    return str(dev)
+
+
+def test_block_device(mod, tmp_path):
+    root = block_tree(tmp_path)
+    assert mod.block_device(os.makedev(253, 0), root) == "mmcblk0"
+    assert mod.block_device(os.makedev(179, 3), root) == "mmcblk0"
+    assert mod.block_device(os.makedev(7, 0), root) == "loop0"
+    assert mod.block_device(os.makedev(0, 42), root) is None
+
+
+def test_block_device_that_never_ends(mod, tmp_path):
+    (tmp_path / "1:1" / "slaves").mkdir(parents=True)
+    (tmp_path / "1:1" / "slaves" / "again").symlink_to(tmp_path / "1:1")
+    assert mod.block_device(os.makedev(1, 1), str(tmp_path)) is None
+
+
+@pytest.mark.parametrize("name, text", [("mmcblk0", "Memory card"), ("sdc", "Internal storage"), (None, "")])
+def test_storage_text(mod, tmp_path, name, text):
+    assert mod.storage_text(str(tmp_path), lambda device: name) == text
+    assert mod.storage_text(str(tmp_path / "none"), lambda device: name) == ""
+
+
+def test_results_text(mod, areas):
+    values = reference(areas)
+    del values["memory-copy"]
+    text = mod.results_text(areas, {"date": "2026-12-15T16:59:03+00:00", "values": values,
+                                    "details": {"gpu": "Mali-G615 MC2"}})
+    assert "\nTotal: –\n" in text
+    assert re.search(r"^Graphics: 1,?000 \(Mali-G615 MC2\)$", text, re.M)
+    assert re.search(r"^  Compression, One core: 248 MB/s$", text, re.M)
+    assert "\nMemory: –\n" in text and "Copying" not in text
+
+
+# --- the runs kept --------------------------------------------------------------------------------------
+
+def test_runs_are_kept(mod, tmp_path):
+    path = str(tmp_path / "data" / "runs.json")
+    runs = mod.Runs(path)
+    for i in range(mod.KEEP_RUNS + 3):
+        runs.add({"date": str(i), "values": {"cpu-single-sort": 1.5}})
+    again = mod.Runs(path).runs
+    assert [r["date"] for r in again] == [str(i) for i in range(3, mod.KEEP_RUNS + 3)]
+    runs.clear()
+    assert mod.Runs(path).runs == []
+
+
+@pytest.mark.parametrize("stored", ["", "{", "{}", "[1, null]", '[{"date": 1, "values": {}}]', '[{"date": "a"}]',
+                                    '[{"date": "a", "values": {"x": "fast"}}]', '[{"date": "a", "values": {"x": 0}}]',
+                                    '[{"date": "a", "values": {}, "details": 3}]'])
+def test_broken_runs_are_left_out(mod, tmp_path, stored):
+    (tmp_path / "runs.json").write_text(stored)
+    assert mod.Runs(str(tmp_path / "runs.json")).runs == []
+
+
+def test_runs_that_cannot_be_saved(mod, tmp_path, capsys):
+    (tmp_path / "file").write_text("")
+    runs = mod.Runs(str(tmp_path / "file" / "runs.json"))
+    runs.add({"date": "a", "values": {}})
+    assert len(runs.runs) == 1 and "plinius-benchmark: " in capsys.readouterr().err
+
+
+# --- the window -------------------------------------------------------------------------------------------
+
+@pytest.fixture(scope="module")
+def screen():
+    """gtk4-broadwayd on a socket of its own; yields the environment for GTK 4."""
+    tool = shutil.which("gtk4-broadwayd")
+    if tool is None:
+        pytest.skip("no gtk4-broadwayd on the host")
+    home = Path(tempfile.mkdtemp(prefix="bench-", dir="/tmp"))
+    daemon = subprocess.Popen([tool, "-u", str(home / "http"), ":8"], env=dict(os.environ, XDG_RUNTIME_DIR=str(home)),
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        deadline = time.monotonic() + 10
+        while not (home / "http").exists():
+            if daemon.poll() is not None or time.monotonic() > deadline:
+                pytest.skip("gtk4-broadwayd did not start")
+            time.sleep(0.01)
+        yield dict(os.environ, HOME=str(home), XDG_RUNTIME_DIR=str(home), GDK_BACKEND="broadway", BROADWAY_DISPLAY=":8",
+                   GSETTINGS_BACKEND="memory", GTK_A11Y="none", LC_ALL="C.UTF-8")
+    finally:
+        daemon.terminate()
+        daemon.wait(5)
+        shutil.rmtree(home, ignore_errors=True)
+
+
+DRIVER = r'''
+import importlib.util, json, os, socket, sys, threading
+APP, HERE, SCENE = sys.argv[1:4]
+spec = importlib.util.spec_from_file_location("benchmark", APP)
+bm = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(bm)
+from gi.repository import Adw, Gio, GLib, Gtk
+bm.RUNNER, bm.NPU_SOCKET = HERE + "/runner", HERE + "/npu.sock"
+said = {}
+bm.storage_text = lambda directory: "Disk" if os.path.isdir(directory) else ""
+
+# The measuring program: prints the references of its part; HERE/<part> holds another script
+with open(bm.RUNNER, "w") as f:
+    f.write(f'#!/bin/sh\necho "$@" >> {HERE}/calls\n[ -f {HERE}/$1.sh ] && . {HERE}/$1.sh\ncat {HERE}/$1.out\n')
+os.chmod(bm.RUNNER, 0o755)
+npu_lines = b""
+for area in bm.make_areas():
+    text = "library x not found\n" + "".join(f"result {t.key} {t.reference or 200}\n" for t in area.tests)
+    if area.key == "gpu":
+        text = "info gpu-name Mali <1>\ninfo gpu-version 3.2\nresult gpu-unknown 3\n" + text
+    if area.key == "npu":
+        npu_lines = text.encode()
+    with open(f"{HERE}/{area.key}.out", "w") as f:
+        f.write(text)
+hung_up = threading.Event()
+
+def serve(silent):
+    s = socket.socket(socket.AF_UNIX)
+    s.bind(bm.NPU_SOCKET)
+    s.listen(1)
+    def answer():
+        c, _a = s.accept()
+        if silent:
+            c.recv(1)  # until the app hangs up
+            hung_up.set()
+        else:
+            c.sendall(npu_lines)
+        c.close()
+    threading.Thread(target=answer, daemon=True).start()
+
+def wait(condition, what, seconds=20):
+    context, over = GLib.MainContext.default(), []
+    GLib.timeout_add_seconds(seconds, lambda: over.append(1))
+    while not condition():
+        assert not over, what
+        context.iteration(True)
+
+def rows(w):
+    return {k: (r.points.get_label(), r.get_subtitle()) for k, r in w.rows.items()}
+
+def scenes(app):
+    w = app.get_active_window()
+    button = w.button
+    said["start"] = [w.total.get_label(), button.get_label(), rows(w)["cpu"], w.caption.get_label()]
+    said["actions"] = [app.lookup_action(a).get_enabled() for a in ("copy", "clear")]
+    inhibited = []
+    app.inhibit = lambda window, flags, reason: inhibited.append(int(flags)) or 7
+    app.uninhibit = inhibited.append
+
+    def whole():
+        button.emit("clicked")
+        assert button.get_label() == "_Stop" and not app.lookup_action("copy").get_enabled()
+        wait(lambda: w.measurement is None, "run")
+
+    if SCENE == "run":
+        serve(False)
+        whole()
+        said["calls"] = open(HERE + "/calls").read().split("\n")
+        said["done"] = [w.total.get_label(), button.get_label(), rows(w)]
+        said["sort"] = w.rows["cpu"].labels["cpu-single-sort"].get_label()
+        said["inhibited"] = list(inhibited)
+        said["earlier"] = [w.earlier.get_visible(), len(w.earlier_rows)]
+        os.unlink(bm.NPU_SOCKET)
+        serve(False)
+        whole()
+        said["earlier again"] = [w.earlier.get_visible(), len(w.earlier_rows)]
+        texts = []
+        w.get_clipboard = lambda: type("C", (), {"set": lambda s, t: texts.append(t)})()
+        app.activate_action("copy", None)
+        wait(lambda: texts, "copy")
+        said["copied"] = texts[0]
+        app.activate_action("about", None)
+        dialogs = []
+        real = Adw.AlertDialog.present
+        Adw.AlertDialog.present = lambda d, parent: (dialogs.append(d), real(d, parent))
+        app.activate_action("clear", None)
+        wait(lambda: dialogs, "dialog")
+        dialogs[0].emit("response", "cancel")
+        said["kept"] = len(w.runs.runs)
+        dialogs[0].emit("response", "clear")
+        said["cleared"] = [len(w.runs.runs), w.total.get_label(), app.lookup_action("clear").get_enabled()]
+        app.activate()
+        said["windows"] = len(app.get_windows())
+    elif SCENE == "failures":
+        # An error line after one value; a crash without a word; no socket for the NPU
+        open(HERE + "/memory.out", "w").write("result memory-read 15\nerror Not enough memory\n")
+        open(HERE + "/storage.out", "w").write("error /somewhere: Input/output error\n")
+        open(HERE + "/gpu.sh", "w").write("echo result gpu-geometry 99; kill -SEGV $$\n")
+        whole()
+        said["done"] = [w.total.get_label(), rows(w)]
+        said["read"] = w.rows["memory"].labels["memory-read"].get_label()
+        said["stored"] = json.load(open(w.runs.path))[0]["errors"]
+    elif SCENE == "nothing":
+        os.unlink(bm.RUNNER)
+        # Over before the click returns
+        button.emit("clicked")
+        assert w.measurement is None and inhibited == [12, 7]
+        said["done"] = [w.total.get_label(), rows(w)["cpu"], len(w.runs.runs)]
+    elif SCENE == "hang":
+        bm.SILENCE_S = 1
+        open(HERE + "/cpu.sh", "w").write("exec sleep 60\n")
+        serve(True)
+        whole()
+        said["done"] = rows(w)
+        said["hung up"] = hung_up.wait(5)
+    elif SCENE == "stop":
+        open(HERE + "/memory.sh", "w").write("echo result memory-read 15; exec sleep 60\n")
+        button.emit("clicked")
+        row = w.rows["memory"]
+        wait(lambda: row.progress.get_fraction() == 0.25, "progress")
+        said["running"] = [row.get_subtitle(), row.progress.get_visible(), row.points.get_visible(),
+                           rows(w)["gpu"], w.total.get_label()]
+        process = w.measurement.process
+        button.emit("clicked")
+        process.wait(None)
+        said["stopped"] = [process.get_if_signaled(), w.measurement is None, rows(w)["memory"], button.get_label(),
+                           len(w.runs.runs), list(inhibited)]
+        # And while the NPU measures, by closing the window
+        os.unlink(HERE + "/memory.sh")
+        serve(True)
+        button.emit("clicked")
+        wait(lambda: w.measurement and w.measurement.connection, "npu")
+        w.close()
+        said["closed"] = [hung_up.wait(5), w.measurement is None]
+        for _i in range(20):
+            GLib.MainContext.default().iteration(False)
+        # An answer that comes too late to the question whether to clear
+        app.on_clear_response(None, "clear")
+
+Base = bm.App
+
+class App(Base):
+    def do_activate(self):
+        Base.do_activate(self)
+        if not said:
+            said["started"] = True
+            GLib.idle_add(self.go)
+    def go(self):
+        try:
+            scenes(self)
+        finally:
+            self.quit()
+
+bm.App = App
+said["status"] = bm.main([])
+print("SAID " + json.dumps(said))
+'''
+
+
+def play(screen, tmp_path, scene):
+    # Short: a Unix socket's path has to fit into 108 characters
+    here = Path(tempfile.mkdtemp(prefix="b-", dir=screen["HOME"]))
+    driver = here / "driver.py"
+    driver.write_text(DRIVER)
+    env = dict(screen, XDG_DATA_HOME=str(here / "data"), XDG_CACHE_HOME=str(here / "cache"))
+    r = subprocess.run([sys.executable, str(driver), str(APP), str(here), scene], env=env, capture_output=True,
+                       text=True, timeout=120)
+    if "Namespace Adw not available" in r.stderr or "Namespace Gtk not available" in r.stderr:
+        pytest.skip("no GTK 4 or libadwaita on the host")
+    said = [line for line in r.stdout.splitlines() if line.startswith("SAID ")]
+    assert said and "Traceback" not in r.stderr and "CRITICAL" not in r.stderr, r.stderr
+    return json.loads(said[0][5:]), r.stderr, here
+
+
+def test_window_whole_run(screen, tmp_path):
+    said, stderr, here = play(screen, tmp_path, "run")
+    assert said["start"] == ["–", "_Start", ["–", ""], "Takes about a minute. Close other apps first."]
+    assert said["actions"] == [False, False]
+    assert said["calls"] == ["cpu", "memory", f"storage {here}/cache/plinius-benchmark", "gpu", ""]
+    total, button, rows = said["done"]
+    assert total.replace(",", "") == "1000" and button == "_Start"
+    assert {k: v[0].replace(",", "") for k, v in rows.items()} == dict.fromkeys(("cpu", "memory", "storage", "gpu", "npu"), "1000")
+    # The driver's name as it is, also with characters of the markup
+    assert rows["gpu"][1] == "Mali &lt;1&gt;"
+    # Also in the first run of all, before which its directory did not exist
+    assert rows["storage"][1] == "Disk"
+    assert said["sort"] == "14.3 million numbers/s"
+    # The screen stays on (idle 8, suspend 4), and may go off again afterwards
+    assert said["inhibited"] == [12, 7]
+    assert said["earlier"] == [False, 0] and said["earlier again"] == [True, 1]
+    assert said["copied"].startswith("Benchmark · ") and "Mali <1>" in said["copied"]
+    assert said["kept"] == 2 and said["cleared"] == [0, "–", False]
+    assert said["windows"] == 1 and said["status"] == 0
+
+
+def test_window_parts_that_fail(screen, tmp_path):
+    said, stderr, _here = play(screen, tmp_path, "failures")
+    total, rows = said["done"]
+    assert total == "–" and rows["cpu"][0].replace(",", "") == "1000"
+    assert rows["memory"] == ["–", "Not enough free memory"] and said["read"] == "15.0 GB/s"
+    assert rows["storage"] == ["–", "The test failed"] and "Input/output error" in stderr
+    assert rows["gpu"] == ["–", "The test failed"]
+    assert rows["npu"] == ["–", "The neural unit cannot be used"]
+    assert set(said["stored"]) == {"memory", "storage", "gpu", "npu"}
+
+
+def test_window_without_the_measuring_program(screen, tmp_path):
+    said, _stderr, _here = play(screen, tmp_path, "nothing")
+    # Nothing measured: nothing to keep
+    assert said["done"] == ["–", ["–", "The test failed"], 0]
+
+
+def test_window_parts_that_hang(screen, tmp_path):
+    said, stderr, _here = play(screen, tmp_path, "hang")
+    assert said["done"]["cpu"] == ["–", "The test failed"] and "cpu: No answer" in stderr
+    assert said["done"]["memory"][0] != "–"
+    assert said["done"]["npu"] == ["–", "The test failed"] and said["hung up"]
+
+
+def test_window_stop(screen, tmp_path):
+    said, _stderr, _here = play(screen, tmp_path, "stop")
+    assert said["running"] == ["Writing", True, False, ["–", "Waiting"], "…"]
+    # The measuring program is gone, the window as before the run, nothing is kept
+    assert said["stopped"] == [True, True, ["–", ""], "_Start", 0, [12, 7]]
+    assert said["closed"] == [True, True]
+
+
+# --- the package -------------------------------------------------------------------------------------------
+
+def test_translations_complete():
+    pot = subprocess.run(["msgattrib", "--no-obsolete", str(DIR / "plinius-benchmark.pot")], capture_output=True, text=True)
+    if pot.returncode:
+        pytest.skip("no gettext")
+    fresh = subprocess.run(["xgettext", "-L", "Python", "--from-code=UTF-8", "--keyword=_", "-o", "-", str(APP)],
+                           capture_output=True, text=True, check=True).stdout
+    def ids(text):
+        return set(re.findall(r'^msgid ((?:".*"\n)+)', text, re.M))
+    assert ids(fresh) == ids(pot.stdout)
+    for lang in LANGS:
+        r = subprocess.run(["msgcmp", str(DIR / f"{lang}.po"), str(DIR / "plinius-benchmark.pot")], capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
+        desktop = (DIR / "org.plinius.Benchmark.desktop").read_text()
+        assert f"\nName[{lang}]=" in desktop and f"\nComment[{lang}]=" in desktop
+
+
+def test_own_icons_are_packaged():
+    names = set(re.findall(r'"((?:org\.plinius|plinius-benchmark)[\w.-]*-symbolic)"', APP.read_text()))
+    assert len(names) == 3
+    for name in names:
+        assert (DIR / f"{name}.svg").is_file()

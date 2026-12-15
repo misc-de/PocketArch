@@ -1,0 +1,27 @@
+[Desktop Entry]
+Name=Benchmark
+Name[de]=Benchmark
+Name[es]=Prueba de rendimiento
+Name[fr]=Test de performances
+Name[it]=Test delle prestazioni
+Name[nl]=Prestatietest
+Name[pl]=Test wydajności
+Name[pt]=Teste de desempenho
+Name[ru]=Тест производительности
+Comment=How fast the processor, memory, storage, graphics and neural unit are
+Comment[de]=Wie schnell Prozessor, Arbeitsspeicher, Speicher, Grafik und KI-Einheit sind
+Comment[es]=Lo rápidos que son el procesador, la memoria, el almacenamiento, los gráficos y la unidad neuronal
+Comment[fr]=La vitesse du processeur, de la mémoire, du stockage, du processeur graphique et de l’unité neuronale
+Comment[it]=Quanto sono veloci processore, memoria, archiviazione, grafica e unità neurale
+Comment[nl]=Hoe snel de processor, het geheugen, de opslag, de grafische chip en de neurale eenheid zijn
+Comment[pl]=Jak szybkie są procesor, pamięć, dysk, grafika i jednostka neuronowa
+Comment[pt]=A velocidade do processador, da memória, do armazenamento, dos gráficos e da unidade neural
+Comment[ru]=Насколько быстры процессор, память, накопитель, графика и нейронный блок
+Exec=plinius-benchmark
+Icon=org.plinius.Benchmark
+Terminal=false
+Type=Application
+Categories=System;Monitor;GTK;
+Keywords=Performance;Speed;CPU;GPU;NPU;RAM;Storage;
+StartupNotify=true
+X-Purism-FormFactor=Workstation;Mobile;

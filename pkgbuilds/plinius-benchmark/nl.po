@@ -1,0 +1,220 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: plinius-benchmark 0.1\n"
+"Report-Msgid-Bugs-To: https://plinius.cais.de\n"
+"POT-Creation-Date: 2026-12-15 18:00+0100\n"
+"PO-Revision-Date: 2026-12-15 18:00+0100\n"
+"Last-Translator: plinius-benchmark\n"
+"Language-Team: none\n"
+"Language: nl\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "One core"
+msgstr "Eén kern"
+
+msgid "All cores"
+msgstr "Alle kernen"
+
+msgid "MB/s"
+msgstr "MB/s"
+
+msgid "GB/s"
+msgstr "GB/s"
+
+msgid "frames/s"
+msgstr "beelden/s"
+
+msgid "pictures/s"
+msgstr "foto’s/s"
+
+msgid "per second"
+msgstr "per seconde"
+
+msgid "Compression"
+msgstr "Compressie"
+
+msgid "Sorting"
+msgstr "Sorteren"
+
+msgid "million numbers/s"
+msgstr "mln. getallen/s"
+
+msgid "Checksums"
+msgstr "Controlegetallen"
+
+msgid "Matrices"
+msgstr "Matrices"
+
+msgid "Physics"
+msgstr "Natuurkunde"
+
+msgid "million pairs/s"
+msgstr "mln. paren/s"
+
+msgid "Processor"
+msgstr "Processor"
+
+msgid "Memory"
+msgstr "Geheugen"
+
+msgid "Reading"
+msgstr "Lezen"
+
+msgid "Writing"
+msgstr "Schrijven"
+
+msgid "Copying"
+msgstr "Kopiëren"
+
+msgid "Access Time"
+msgstr "Toegangstijd"
+
+msgid "Lower is better"
+msgstr "Lager is beter"
+
+msgid "Storage"
+msgstr "Opslag"
+
+msgid "One large file"
+msgstr "Eén groot bestand"
+
+msgid "Random Reading"
+msgstr "Willekeurig lezen"
+
+msgid "Small blocks"
+msgstr "Kleine blokken"
+
+msgid "Random Writing"
+msgstr "Willekeurig schrijven"
+
+msgid "Small blocks, each one saved"
+msgstr "Kleine blokken, elk opgeslagen"
+
+msgid "Graphics"
+msgstr "Grafische chip"
+
+msgid "Geometry"
+msgstr "Geometrie"
+
+msgid "921,600 triangles"
+msgstr "921.600 driehoeken"
+
+msgid "Lighting and Color"
+msgstr "Licht en kleur"
+
+msgid "Computed for every pixel"
+msgstr "Berekend voor elke pixel"
+
+msgid "Textures"
+msgstr "Texturen"
+
+msgid "gigapixels/s"
+msgstr "gigapixels/s"
+
+msgid "Computing"
+msgstr "Rekenen"
+
+msgid "Neural Unit"
+msgstr "Neurale eenheid"
+
+msgid "Image Recognition"
+msgstr "Beeldherkenning"
+
+msgid "8-bit integers"
+msgstr "8-bits gehele getallen"
+
+msgid "16-bit floating point"
+msgstr "16-bits drijvende komma"
+
+msgid "On the processor, for comparison"
+msgstr "Op de processor, ter vergelijking"
+
+msgid "Not enough free memory"
+msgstr "Niet genoeg vrij geheugen"
+
+msgid "Not enough free storage"
+msgstr "Niet genoeg vrije opslagruimte"
+
+msgid "The storage could not be measured"
+msgstr "De opslag kon niet worden gemeten"
+
+msgid "The neural unit cannot be used"
+msgstr "De neurale eenheid kan niet worden gebruikt"
+
+msgid "The graphics driver failed"
+msgstr "Het grafische stuurprogramma faalde"
+
+msgid "Memory card"
+msgstr "Geheugenkaart"
+
+msgid "Internal storage"
+msgstr "Interne opslag"
+
+msgid "Benchmark"
+msgstr "Prestatietest"
+
+msgid "Total"
+msgstr "Totaal"
+
+msgid "_Copy Results"
+msgstr "Resultaten _kopiëren"
+
+msgid "C_lear Earlier Runs…"
+msgstr "Eerdere tests _wissen…"
+
+msgid "_About Benchmark"
+msgstr "_Over Prestatietest"
+
+msgid "Main Menu"
+msgstr "Hoofdmenu"
+
+msgid "Power Saver is on: the results will be lower"
+msgstr "Energiebesparing staat aan: de resultaten vallen lager uit"
+
+msgid "Earlier Runs"
+msgstr "Eerdere tests"
+
+msgid "_Stop"
+msgstr "_Stoppen"
+
+msgid "_Start"
+msgstr "_Starten"
+
+msgid "Takes about a minute. Close other apps first."
+msgstr "Duurt ongeveer een minuut. Sluit eerst andere apps."
+
+msgid "{date}\nA Volla Phone Plinius has {points} points"
+msgstr "{date}\nEen Volla Phone Plinius heeft {points} punten"
+
+msgid "Waiting"
+msgstr "Wacht"
+
+msgid "Measuring. Leave the phone alone until it is done."
+msgstr "Bezig met meten. Gebruik de telefoon niet tot het klaar is."
+
+msgid "Measuring"
+msgstr "Bezig met meten"
+
+msgid "The test failed"
+msgstr "De test is mislukt"
+
+msgid "Results copied"
+msgstr "Resultaten gekopieerd"
+
+msgid "Clear Earlier Runs?"
+msgstr "Eerdere tests wissen?"
+
+msgid "The results of all runs are deleted."
+msgstr "De resultaten van alle tests worden gewist."
+
+msgid "_Cancel"
+msgstr "_Annuleren"
+
+msgid "C_lear"
+msgstr "_Wissen"
+
+msgid "Measures the speed of the processor, memory, storage, graphics and neural unit."
+msgstr "Meet de snelheid van processor, geheugen, opslag, grafische chip en neurale eenheid."

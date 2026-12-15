@@ -1,0 +1,21 @@
+# pacman install script of plinius-benchmark: the app can measure the NPU right after the
+# installation (the package's link in sockets.target.wants opens the socket at boot). Without a
+# running systemd (the image is being built) there is nothing to do.
+
+post_install() {
+	[[ -d /run/systemd/system ]] || return 0
+	systemctl daemon-reload || true
+	systemctl start plinius-benchmark-npu.socket || true
+}
+
+post_upgrade() {
+	[[ -d /run/systemd/system ]] || return 0
+	systemctl daemon-reload || true
+	# Also takes over a changed socket unit
+	systemctl restart plinius-benchmark-npu.socket || true
+}
+
+pre_remove() {
+	[[ -d /run/systemd/system ]] || return 0
+	systemctl stop plinius-benchmark-npu.socket || true
+}

@@ -1,0 +1,220 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: plinius-benchmark 0.1\n"
+"Report-Msgid-Bugs-To: https://plinius.cais.de\n"
+"POT-Creation-Date: 2026-12-15 18:00+0100\n"
+"PO-Revision-Date: 2026-12-15 18:00+0100\n"
+"Last-Translator: plinius-benchmark\n"
+"Language-Team: none\n"
+"Language: es\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "One core"
+msgstr "Un núcleo"
+
+msgid "All cores"
+msgstr "Todos los núcleos"
+
+msgid "MB/s"
+msgstr "MB/s"
+
+msgid "GB/s"
+msgstr "GB/s"
+
+msgid "frames/s"
+msgstr "fotogramas/s"
+
+msgid "pictures/s"
+msgstr "fotos/s"
+
+msgid "per second"
+msgstr "por segundo"
+
+msgid "Compression"
+msgstr "Compresión"
+
+msgid "Sorting"
+msgstr "Ordenación"
+
+msgid "million numbers/s"
+msgstr "millones de números/s"
+
+msgid "Checksums"
+msgstr "Sumas de comprobación"
+
+msgid "Matrices"
+msgstr "Matrices"
+
+msgid "Physics"
+msgstr "Física"
+
+msgid "million pairs/s"
+msgstr "millones de pares/s"
+
+msgid "Processor"
+msgstr "Procesador"
+
+msgid "Memory"
+msgstr "Memoria"
+
+msgid "Reading"
+msgstr "Lectura"
+
+msgid "Writing"
+msgstr "Escritura"
+
+msgid "Copying"
+msgstr "Copia"
+
+msgid "Access Time"
+msgstr "Tiempo de acceso"
+
+msgid "Lower is better"
+msgstr "Menos es mejor"
+
+msgid "Storage"
+msgstr "Almacenamiento"
+
+msgid "One large file"
+msgstr "Un archivo grande"
+
+msgid "Random Reading"
+msgstr "Lectura aleatoria"
+
+msgid "Small blocks"
+msgstr "Bloques pequeños"
+
+msgid "Random Writing"
+msgstr "Escritura aleatoria"
+
+msgid "Small blocks, each one saved"
+msgstr "Bloques pequeños, cada uno guardado"
+
+msgid "Graphics"
+msgstr "Gráficos"
+
+msgid "Geometry"
+msgstr "Geometría"
+
+msgid "921,600 triangles"
+msgstr "921 600 triángulos"
+
+msgid "Lighting and Color"
+msgstr "Luz y color"
+
+msgid "Computed for every pixel"
+msgstr "Calculado para cada píxel"
+
+msgid "Textures"
+msgstr "Texturas"
+
+msgid "gigapixels/s"
+msgstr "gigapíxeles/s"
+
+msgid "Computing"
+msgstr "Cálculo"
+
+msgid "Neural Unit"
+msgstr "Unidad neuronal"
+
+msgid "Image Recognition"
+msgstr "Reconocimiento de imágenes"
+
+msgid "8-bit integers"
+msgstr "Enteros de 8 bits"
+
+msgid "16-bit floating point"
+msgstr "Coma flotante de 16 bits"
+
+msgid "On the processor, for comparison"
+msgstr "En el procesador, para comparar"
+
+msgid "Not enough free memory"
+msgstr "No hay suficiente memoria libre"
+
+msgid "Not enough free storage"
+msgstr "No hay suficiente espacio libre"
+
+msgid "The storage could not be measured"
+msgstr "No se pudo medir el almacenamiento"
+
+msgid "The neural unit cannot be used"
+msgstr "No se puede usar la unidad neuronal"
+
+msgid "The graphics driver failed"
+msgstr "Falló el controlador de gráficos"
+
+msgid "Memory card"
+msgstr "Tarjeta de memoria"
+
+msgid "Internal storage"
+msgstr "Almacenamiento interno"
+
+msgid "Benchmark"
+msgstr "Prueba de rendimiento"
+
+msgid "Total"
+msgstr "Total"
+
+msgid "_Copy Results"
+msgstr "_Copiar resultados"
+
+msgid "C_lear Earlier Runs…"
+msgstr "_Borrar pruebas anteriores…"
+
+msgid "_About Benchmark"
+msgstr "_Acerca de Prueba de rendimiento"
+
+msgid "Main Menu"
+msgstr "Menú principal"
+
+msgid "Power Saver is on: the results will be lower"
+msgstr "El ahorro de energía está activado: los resultados serán más bajos"
+
+msgid "Earlier Runs"
+msgstr "Pruebas anteriores"
+
+msgid "_Stop"
+msgstr "_Detener"
+
+msgid "_Start"
+msgstr "_Iniciar"
+
+msgid "Takes about a minute. Close other apps first."
+msgstr "Tarda alrededor de un minuto. Cierra antes las demás aplicaciones."
+
+msgid "{date}\nA Volla Phone Plinius has {points} points"
+msgstr "{date}\nUn Volla Phone Plinius tiene {points} puntos"
+
+msgid "Waiting"
+msgstr "En espera"
+
+msgid "Measuring. Leave the phone alone until it is done."
+msgstr "Midiendo. No uses el teléfono hasta que termine."
+
+msgid "Measuring"
+msgstr "Midiendo"
+
+msgid "The test failed"
+msgstr "La prueba falló"
+
+msgid "Results copied"
+msgstr "Resultados copiados"
+
+msgid "Clear Earlier Runs?"
+msgstr "¿Borrar las pruebas anteriores?"
+
+msgid "The results of all runs are deleted."
+msgstr "Se borrarán los resultados de todas las pruebas."
+
+msgid "_Cancel"
+msgstr "_Cancelar"
+
+msgid "C_lear"
+msgstr "_Borrar"
+
+msgid "Measures the speed of the processor, memory, storage, graphics and neural unit."
+msgstr "Mide la velocidad del procesador, la memoria, el almacenamiento, los gráficos y la unidad neuronal."
