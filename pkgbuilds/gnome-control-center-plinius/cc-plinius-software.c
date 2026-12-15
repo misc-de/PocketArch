@@ -86,8 +86,10 @@
 #define SYSTEM_APPS_DIR "/usr/share/applications/"
 /* Our repo in pacman.conf; core, extra, alarm and aur are Arch Linux ARM's */
 #define OWN_REPO "plinius"
-/* Category of Waydroid's launchers of Android apps */
+/* Waydroid's launchers of Android apps: waydroid.PACKAGE.desktop with this category. Waydroid's own
+ * launcher (Waydroid.desktop) has the category too, but is an app of a package like any other. */
 #define ANDROID_CATEGORY "X-WayDroid-App"
+#define ANDROID_PREFIX "waydroid."
 /* Launchers of web apps (cc-plinius-webapps.c) */
 #define WEBAPP_PREFIX "plinius-webapp-"
 /* Shorter screen side of the Plinius in logical pixels, as in AppStream display_length */
@@ -359,7 +361,6 @@ struct _CcpApp {
     char *search; /* name, summary, package and keywords, casefolded */
     char *icon_name;
     char *desktop_id;
-    gboolean hidden; /* installed, but not in the app grid (NoDisplay), e.g. a helper program */
 };
 
 G_DEFINE_FINAL_TYPE (CcpApp, ccp_app, G_TYPE_OBJECT)
@@ -795,11 +796,6 @@ app_new (AsComponent *cpt, PackageState *state)
     app->icon_name = g_strdup (stock_icon_name (cpt));
     if (launchable && as_launchable_get_entries (launchable)->len)
         app->desktop_id = g_strdup (g_ptr_array_index (as_launchable_get_entries (launchable), 0));
-    if (app->installed && app->desktop_id) {
-        g_autoptr(GDesktopAppInfo) info = g_desktop_app_info_new (app->desktop_id);
-
-        app->hidden = info && !g_app_info_should_show (G_APP_INFO (info));
-    }
     return g_steal_pointer (&app);
 }
 
@@ -1887,19 +1883,6 @@ offered (Software *sw, CcpApp *app)
     return !app->installed && sw->shown[app->rating];
 }
 
-/* What group @group lists: what Explore offers, and under "Recommended" also the apps of the
- * selection that are installed already (their page opens them instead of installing) */
-static gboolean
-listed (Software *sw, CcpApp *app, gsize group)
-{
-    if (!in_category (app, group))
-        return FALSE;
-    if (offered (sw, app))
-        return TRUE;
-    return app->installed && app->recommended && !app->hidden &&
-           g_strcmp0 (categories[group].categories[0], CATEGORY_RECOMMENDED) == 0;
-}
-
 static char **
 search_words (Software *sw)
 {
@@ -1957,8 +1940,10 @@ update_explore (Software *sw)
     for (guint i = 0; i < n_apps; i++) {
         g_autoptr(CcpApp) app = g_list_model_get_item (store, i);
 
+        if (!offered (sw, app))
+            continue;
         for (gsize g = 0; g < G_N_ELEMENTS (categories); g++)
-            if (listed (sw, app, g))
+            if (in_category (app, g))
                 counts[g]++;
     }
     for (gsize g = 0; g < G_N_ELEMENTS (categories); g++) {
@@ -1968,7 +1953,7 @@ update_explore (Software *sw)
 
         g_string_replace (s, "{n}", n, 0);
         adw_action_row_set_subtitle (ADW_ACTION_ROW (sw->category_rows[g]), s->str);
-        /* Hide empty groups, e.g. a category whose apps are all installed */
+        /* Hide empty groups, e.g. "Recommended" once all of the selection is installed */
         gtk_widget_set_visible (sw->category_rows[g], counts[g] > 0);
     }
     gtk_stack_set_visible_child_name (sw->explore_stack, "categories");
@@ -2034,9 +2019,6 @@ row_bind (GtkSignalListItemFactory *factory, GtkListItem *item)
     gtk_widget_add_css_class (badge, ratings[app->rating].style);
     if (app->source == SOURCE_FLATPAK)
         g_string_append_printf (text, " · %s", remote_title (app->remote));
-    /* Only "Recommended" lists installed apps: say so before the page offers "Open" */
-    if (app->installed)
-        g_string_append_printf (text, " · %s", P_("Already installed"));
     gtk_label_set_text (GTK_LABEL (badge), text->str);
 }
 
@@ -2083,7 +2065,7 @@ category_filter (gpointer item, gpointer data)
 {
     CategoryFilter *cf = data;
 
-    return listed (cf->sw, item, cf->group);
+    return offered (cf->sw, item) && in_category (item, cf->group);
 }
 
 static void
@@ -3213,7 +3195,8 @@ fixed_source (GAppInfo *info)
     const char *categories = g_desktop_app_info_get_categories (G_DESKTOP_APP_INFO (info));
     g_auto(GStrv) list = categories ? g_strsplit (categories, ";", -1) : NULL;
 
-    if (list && g_strv_contains ((const char *const *) list, ANDROID_CATEGORY))
+    if (list && g_strv_contains ((const char *const *) list, ANDROID_CATEGORY)
+        && g_str_has_prefix (g_app_info_get_id (info), ANDROID_PREFIX))
         return P_("Android");
     if (is_dos_game (info))
         return "DOS Installer";

@@ -15,6 +15,5 @@ void cc_plinius_appaccess_update_app_page (CcPanel *panel, GAppInfo *info, GtkWi
 gboolean cc_plinius_appaccess_is_android_app (GAppInfo *info);
 gboolean cc_plinius_appaccess_is_sandboxed_game (GAppInfo *info);
 gboolean cc_plinius_appaccess_is_sandboxed (GAppInfo *info);
-void     cc_plinius_appaccess_mark_android_row (AdwActionRow *row);
 
 G_END_DECLS

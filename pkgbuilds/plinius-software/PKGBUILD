@@ -2,7 +2,7 @@
 
 pkgname=plinius-software
 pkgver=0.12
-pkgrel=40
+pkgrel=41
 pkgdesc="Install phone-ready apps and update the whole system, without partial upgrades"
 arch=(any)
 # The app icon is GNOME Software's (GPL-2.0-or-later), renamed so it does not clash with an
@@ -78,6 +78,7 @@ _weather_radar=ae5dd7c087baa645dbb7fbef77fb6d2b82bd4f57
 # 0.12-39: Steps is no app any more (Settings > Health > Steps): out of plinius.xml with its icon.
 # 0.12-40: plinius.xml lists Benchmark (plinius-benchmark): not preinstalled, found under System and
 # by the search; its catalog icon is drawn from a copy of the app's own.
+# 0.12-41: "Recommended" lists only what is not installed, as the other groups do.
 depends=(python python-gobject gtk4 libadwaita appstream archlinux-appstream-data libsoup3 glycin
 	pacman pacman-contrib fakeroot polkit systemd util-linux plinius-freigabe gnupg)
 makedepends=(gettext librsvg)
@@ -102,7 +103,7 @@ source=(plinius-software
 	org.plinius.Benchmark.svg
 	de.po fr.po es.po it.po pt.po nl.po pl.po ru.po
 	LICENSE)
-sha256sums=('6119e7933f6eaef7b172bf1eb5d71fcd875a36881bc4f8528926dc4e3d80644d'
+sha256sums=('d3ea96ee38f9e4692f873eff4bf56fececaa9cc3490ae36f59096be8f9a42b9a'
 	'0b0bb40ca66e9f3b23651b2b727f24e3c7ff78292b09079e60ba575c1e83338b'
 	'771e3f481a9275a17070aab914c3d7b305c22752d3c27b71b74046d36223990c'
 	'55b7a7e072599f23c658f3e8aab0d222245086bf1ae60d749067b564f5837835'
@@ -120,14 +121,14 @@ sha256sums=('6119e7933f6eaef7b172bf1eb5d71fcd875a36881bc4f8528926dc4e3d80644d'
 	'9b0492c606985ebde6594cb2cfb3b5dd12c745d042fabe08b85258926cb41529'
 	'7ee70f0a990e80961280ecc7851fd49f046ba2b9993e81f3548296084fb0c966'
 	'493c20a4ae63af5d4272aa68208c73c688ae4785b892b5885803bc7473e16dc4'
-	'20c9ce24839b92c8e78810d6eb28c8854e2d17e90b7d9c9680827ca900a1e90b'
-	'46bccafc92a1097e564a06fd5e549b04a2d4340e4770fe1dd5e7b0a4e6211b89'
-	'0351460f5c8aa9e3cd70990a2882f362e1f9493702627a2de7944244dcb6819b'
-	'26e61a35f4fb4db8ea4f7886a9e98ee7c0ae8bd6c40873111e05ea76ce3b0924'
-	'b1c2140b3473351c1d34db13fdb88896e45658bf2ef9a984831d00337950bc5d'
-	'776bd707344594399f7e5f367c4ddd22bb16443bd8705f5d83d53029a86decb2'
-	'3cd54d69c080ba10f03b65c85ec1700647d66ad6c6b9ee4a14faf8327fded8c4'
-	'87a9eed646c1392ac9203703f70538f6d65da14dbf14bcd3308f6b51c3e2e156'
+	'775fa01f24f8284ffcaa3ce3188f40a484add8a99a92d3fec1d4a15eb7f1db33'
+	'e3015449422dea73bc2db5924ed94e9a30db0c2bed2b34a17a4492a184d769df'
+	'31bf9d96195ed559134a822b81a0a29cfb1e8d8324f96acc35b431d16c0fa984'
+	'21908af1be7f4c5a07f31c6d2a3c96c492c4709cd969509f5847d0e92b4d301b'
+	'c7f9b61992e5d7b9dbd7869cd63b6d8dd1a9ade3f67e90d4b7b245a96220d50e'
+	'cc97d86f334d6eaf6f88363833a702f7803bfb940de3440dc76e2adfbe7a7b87'
+	'3c7d0ec02207f6b2fef19724c8ad8b9fd20d050d422379dec5e464b8f3891703'
+	'a477154d52cec76100ee6ebf9705ff7361fac6349bd5df28ced4fbbd450c405f'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 # Compile the translations; --check catches broken format strings in *.po

@@ -4,10 +4,12 @@
 # dumpsys package as Android 16 does (measured on the phone) and changes them on pm grant/revoke.
 
 import json
+import os
 import re
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
+from types import SimpleNamespace
 
 import pytest
 
@@ -397,6 +399,51 @@ def test_an_app_android_keeps_is_reported(tool, android, capsys, monkeypatch, fa
     monkeypatch.setenv(fault, "1")
     assert tool.main(["x", "remove", "org.example.maps"]) == 1
     assert "Android did not remove org.example.maps" in capsys.readouterr().err
+
+
+# Android's own list of its packages, as PackageManager writes it
+PACKAGES = """com.android.settings 1000 0 /data/system_de/0/com.android.settings platform:privapp:targetSdkVersion=36 1065 0 36 1 @system
+org.example.mapsextra 10101 0 /data/user/0/org.example.mapsextra default:targetSdkVersion=35 none 0 3 1 @system
+org.example.maps 10102 0 /data/user/0/org.example.maps default:targetSdkVersion=35 3003 0 42 1 org.fdroid.fdroid
+org.example.sideloaded 10103 0 /data/user/0/org.example.sideloaded default:targetSdkVersion=35 none 0 1 1 @null
+org.example.product 10104 0 /data/user/0/org.example.product default:targetSdkVersion=35 none 0 1 1 @product
+
+"""
+
+
+@pytest.fixture
+def stopped(tool, android, monkeypatch, tmp_path):
+    """The caller's Android is stopped; the path of its list of packages."""
+    monkeypatch.setenv("FAKE_STATE", "STOPPED")
+    home = tmp_path / "home"
+    monkeypatch.setattr(tool.pwd, "getpwuid", lambda uid: {int(UID): SimpleNamespace(pw_dir=str(home))}[uid])
+    path = home / ".local/share/waydroid/data/system/packages.list"
+    path.parent.mkdir(parents=True)
+    path.write_text(PACKAGES)
+    return path
+
+
+@pytest.mark.parametrize("package, removable", [
+    ("org.example.maps", True), ("org.example.sideloaded", True),
+    ("org.example.product", False), ("com.android.settings", False), ("org.example.gone", False)])
+def test_a_stopped_android_tells_what_can_be_removed_from_its_list(tool, android, stopped, capsys, package, removable):
+    assert listed(tool, capsys, package) == {"state": "stopped", "removable": removable, "groups": []}
+    assert android.calls() == []
+
+
+def test_a_list_of_packages_that_is_none_removes_nothing(tool, stopped, capsys, tmp_path, monkeypatch):
+    # A link to another file, a pipe nobody writes to, no file, no such user
+    real = tmp_path / "real"
+    stopped.rename(real)
+    stopped.symlink_to(real)
+    assert listed(tool, capsys)["removable"] is False
+    stopped.unlink()
+    os.mkfifo(stopped)
+    assert listed(tool, capsys)["removable"] is False
+    stopped.unlink()
+    assert listed(tool, capsys)["removable"] is False
+    monkeypatch.setenv("PKEXEC_UID", "32012")
+    assert listed(tool, capsys)["removable"] is False
 
 
 @pytest.mark.parametrize("state, uid, code", [("STOPPED", UID, 3), ("RUNNING", "1000", 3)])

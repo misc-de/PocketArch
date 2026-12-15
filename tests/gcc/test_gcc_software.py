@@ -589,48 +589,36 @@ def test_explore_counts_what_can_be_installed_by_category(program, gcc_world, ph
     assert not r.warnings()
 
 
-def test_recommended_lists_the_selection_installed_too_and_opens_it(program, gcc_world, phone):
-    # The selection is preinstalled: "Recommended" shows it all the same, an installed app says
-    # so and its page opens it; the other groups keep offering only what is not installed
+def recommended_catalog(phone, *installed):
+    """Firefox and Weather are the selection, Maps is not."""
     software(phone)
-    phone.write("/usr/share/plinius-apps/recommended.list", "firefox\ngnome-weather\ngnome-clocks\n")
+    phone.write("/usr/share/plinius-apps/recommended.list", "firefox\ngnome-weather\n")
     phone.app(component("org.mozilla.firefox", "Firefox", "Web browser", pkg="firefox",
                         categories=["Network"], form_factor="mobile"),
               component("org.gnome.Weather", "Weather", "Forecasts", pkg="gnome-weather",
                         categories=["Utility"], form_factor="mobile", desktop="org.gnome.Weather.desktop"),
-              # Installed, but a helper the app grid does not show
-              component("org.gnome.Clocks", "Clocks", "Time", pkg="gnome-clocks", categories=["Utility"],
-                        form_factor="mobile", desktop="org.gnome.Clocks.desktop"),
-              # Installed and not in the selection
               component("org.gnome.Maps", "Maps", "Find places", pkg="gnome-maps", categories=["Utility"],
-                        form_factor="mobile", desktop="org.gnome.Maps.desktop"))
-    phone.package("firefox")
-    for name in ("gnome-weather", "gnome-clocks", "gnome-maps"):
-        phone.package(name, installed=True)
-    gcc_world.fake_bin.stub("weather-app")
-    phone.desktop("org.gnome.Weather", "Weather", exec_="weather-app")
-    phone.desktop("org.gnome.Clocks", "Clocks", extra="NoDisplay=true\n")
-    phone.desktop("org.gnome.Maps", "Maps")
+                        form_factor="mobile"))
+    for name in ("firefox", "gnome-weather", "gnome-maps"):
+        phone.package(name, installed=name in installed)
+
+
+def test_recommended_lists_only_what_is_not_installed(program, gcc_world, phone):
+    recommended_catalog(phone, "gnome-weather")
+    phone.desktop("org.gnome.Weather", "Weather")
     r = gcc_world.run(program, [
         CATALOG_READY, dump("explore"), click(type="AdwActionRow", text="Recommended"), settle(200),
-        dump("recommended"),
-        {"op": "action", "target": {"type": "GtkListView", "within": {"type": "AdwNavigationPage",
-                                                                       "text": "Recommended"}},
-         "name": "list.activate-item", "value": "uint32 1"},
-        wait_for(type="AdwSpinner", gone=True, timeout=10000), dump("details"),
-        click(type="GtkButton", text="Open"), wait(300)])
-    rows = category_rows(r.dump("explore"))
-    assert rows["Recommended"] == "2 apps"
-    assert rows["All Apps"] == rows["Communication & Internet"] == "1 app"
-    assert "Utilities" not in rows
-    assert app_rows(r.dump("recommended"), "Recommended") == [
-        ("Firefox", "Web browser", "For phones", ["success"]),
-        ("Weather", "Forecasts", "For phones · Already installed", ["success"])]
-    page = r.dump("details").within(type="AdwNavigationPage", text="Weather")
-    assert page.has(type="GtkButton", text="Open", classes=["suggested-action"])
-    assert not page.has(type="GtkButton", text="Install")
-    assert gcc_world.fake_bin.calls("weather-app") == [[]]
+        dump("recommended")])
+    assert category_rows(r.dump("explore")) == {"Recommended": "1 app", "Communication & Internet": "1 app",
+                                                "Utilities": "1 app", "All Apps": "2 apps"}
+    assert app_rows(r.dump("recommended"), "Recommended") == [("Firefox", "Web browser", "For phones", ["success"])]
     assert not r.warnings()
+
+
+def test_recommended_is_gone_once_all_of_it_is_installed(program, gcc_world, phone):
+    recommended_catalog(phone, "firefox", "gnome-weather")
+    r = gcc_world.run(program, [CATALOG_READY, dump("explore")])
+    assert category_rows(r.dump("explore")) == {"Utilities": "1 app", "All Apps": "1 app"}
 
 
 def ratings_catalog(phone):
@@ -1193,6 +1181,9 @@ def test_each_installed_app_shows_where_it_comes_from(program, gcc_world, phone)
     # Not from a package: a script in ~/.local, Android apps, web apps, a DOS game
     phone.desktop("org.local.Script", "Script")
     phone.desktop("waydroid.org.fdroid.fdroid", "F-Droid", extra="Categories=X-WayDroid-App;\n")
+    # Waydroid itself has the category of its apps, but is a package of ours
+    phone.owns(phone.desktop("Waydroid", "Waydroid", extra="Categories=X-WayDroid-App;Utility;\n"), "waydroid-plinius")
+    phone.package("waydroid-plinius", "1.6.3-34", installed=True, repo="plinius")
     phone.desktop("plinius-webapp-0123abcd", "News")
     phone.desktop("org.plinius.DOSGame.Doom_1a2b", "Doom", extra="Categories=Game;\nX-Plinius-DOS-Game=Doom\n")
     phone.desktop("org.example.Flat", "Flat", where=exports / "applications")
@@ -1200,7 +1191,7 @@ def test_each_installed_app_shows_where_it_comes_from(program, gcc_world, phone)
     phone.desktop("org.example.Gone", "Gone", where=exports / "applications")
     phone.flatpak(installed=[("org.example.Flat", "flathub"), ("org.example.Furi", "furihub")])
     apps = ["org.mozilla.firefox.desktop", "org.gnome.Calls.desktop", "org.own.Tool.desktop",
-            "org.extra.Repo.desktop", "org.local.Script.desktop", "waydroid.org.fdroid.fdroid.desktop",
+            "org.extra.Repo.desktop", "org.local.Script.desktop", "waydroid.org.fdroid.fdroid.desktop", "Waydroid.desktop",
             "plinius-webapp-0123abcd.desktop", "org.plinius.DOSGame.Doom_1a2b.desktop",
             "org.example.Flat.desktop", "org.example.Furi.desktop", "org.example.Gone.desktop", "/bin/true --loose"]
     r = gcc_world.run(program, [settle(), call("tab", "installed"), call("list_apps", *apps),
@@ -1208,13 +1199,13 @@ def test_each_installed_app_shows_where_it_comes_from(program, gcc_world, phone)
                                 dump("list")])
     assert list_sources(r.dump("list")) == {
         "Firefox": "Arch Linux ARM", "Calls": "Plinius", "Tool": "Installed manually", "Other Repo": "myrepo",
-        "Script": "Installed manually", "F-Droid": "Android", "News": "Web App", "Doom": "DOS Installer",
+        "Script": "Installed manually", "F-Droid": "Android", "Waydroid": "Plinius", "News": "Web App", "Doom": "DOS Installer",
         "Flat": "Flathub", "Furi": "FuriHub", "Gone": "Flatpak", "Loose": None}
     # One pacman call for all files outside Flatpak; Android apps, web apps and games not asked
     qo = [c for c in phone.progs.calls("pacman") if c[0] == "-Qo"]
     assert len(qo) == 1
     assert str(gcc_world.data_dir / "applications" / "org.mozilla.firefox.desktop") in qo[0]
-    assert not [a for a in qo[0] if "/flatpak/" in a or "waydroid" in a or "plinius-webapp" in a or "DOSGame" in a]
+    assert not [a for a in qo[0] if "/flatpak/" in a or "waydroid.org" in a or "plinius-webapp" in a or "DOSGame" in a]
 
 
 def test_the_repo_an_installed_version_came_from(program, gcc_world, phone):

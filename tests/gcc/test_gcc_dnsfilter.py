@@ -223,6 +223,58 @@ def test_off_hides_the_pause(world, program):
     assert not s.has(type="AdwActionRow", text="Pause")
 
 
+def mode_row(screen):
+    return screen.one(type="AdwActionRow", text="Mode")
+
+
+@pytest.mark.parametrize("allowlist, active, says, summary", [
+    ("false", "block", "Blocks what the blocklists and your rules name", "1 list, 5 rules"),
+    ("true", "allow", "Blocks everything except what your rules allow and the phone needs",
+     "Not used with the allowlist")])
+def test_the_mode_right_above_the_pause(world, program, allowlist, active, says, summary):
+    service(world, Enabled="true", AllowedOnly=allowlist, Lists=lists(lst("a", "A", rules=5)))
+    r = world.run(program, [settle(), push("plinius-dnsfilter"), settle(), dump("main"),
+                            push("plinius-dnsfilter-rules"), settle(), dump("rules")])
+    s = r.dump("main")
+    assert mode_row(s)["subtitle"] == says
+    toggles = s.within(type="AdwActionRow", text="Mode").one(type="AdwToggleGroup")
+    assert toggles["active_name"] == active
+    titles = [n["text"] for n in s.find(type="AdwActionRow")]
+    assert titles[titles.index("Mode") + 1] == "Pause"
+    assert s.one(type="CcListRow", text="Blocklists")["subtitle"] == summary
+    # Only allowing opens anything with the allowlist: a new rule starts with that
+    kind = r.dump("rules").within(type="AdwPreferencesGroup", text="New Rule").one(type="AdwToggleGroup")
+    assert kind["active_name"] == active
+    # Showing the mode changes nothing
+    assert sets(world) == []
+
+
+@pytest.mark.parametrize("before, name, value", [("false", "allow", True), ("true", "block", False)])
+def test_switching_the_mode(world, program, before, name, value):
+    service(world, Enabled="true", AllowedOnly=before)
+    ctl = world.control()
+    r = world.run(program, [settle(), push("plinius-dnsfilter"), settle(),
+                            select(name=name, type="AdwToggleGroup", within={"type": "AdwActionRow", "text": "Mode"}),
+                            settle(), ctl.set_property(PATH, NAME, "AllowedOnly", str(value).lower()), settle(),
+                            dump("main"), push("plinius-dnsfilter-rules"), settle(), dump("rules")])
+    assert sets(world) == [("AllowedOnly", value)]
+    assert ("allow" in mode_row(r.dump("main"))["subtitle"]) == value
+    kind = r.dump("rules").within(type="AdwPreferencesGroup", text="New Rule").one(type="AdwToggleGroup")
+    assert kind["active_name"] == name
+
+
+@pytest.mark.parametrize("props", [{"Enabled": "false", "AllowedOnly": "true"}, {"Enabled": "true"}])
+def test_no_mode_while_off_or_with_an_older_service(world, program, props):
+    if "AllowedOnly" not in props:
+        older = XML.replace("<property name='AllowedOnly' type='b' access='readwrite'/>", "")
+        assert older != XML
+        world.service("system", NAME, PATH, older, properties=props, replies={}, own=True)
+    else:
+        service(world, **props)
+    r = world.run(program, [settle(), push("plinius-dnsfilter"), settle(), dump("main")])
+    assert not r.dump("main").has(type="AdwActionRow", text="Mode")
+
+
 def test_paused_shows_until_when_and_resume(world, program):
     service(world, Enabled="true", Status="'paused'", PausedUntil=f"int64 {OLD}")
     r = world.run(program, [settle(), push("plinius-dnsfilter"), settle(), dump("main"),
@@ -713,7 +765,7 @@ def test_clear_the_log_asks_first(world, program, answer, cleared):
 # ----- Query log -----
 
 ST_PASSED, ST_ALLOWED_RULE, ST_ALLOWED_LIST, ST_ALLOWED_SYSTEM, ST_BLOCKED_LIST, ST_BLOCKED_RULE, \
-    ST_UNFILTERED, ST_FAILED, ST_BLOCKED_SPECIAL = range(9)
+    ST_UNFILTERED, ST_FAILED, ST_BLOCKED_SPECIAL, ST_BLOCKED_UNLISTED = range(10)
 FIREFOX = "[Desktop Entry]\nType=Application\nName=Firefox\nExec=/bin/true\n"
 
 
@@ -743,6 +795,7 @@ def test_log_names_with_who_asked_and_what_decided(world, program):
         (entry(2, "lost.example", status=ST_FAILED, app="system/foo-bar.service", answer=""), 1, 0),
         (entry(1, "doh.example", status=ST_BLOCKED_SPECIAL, app="android/other"), 1, 1),
         (entry(10, "x.example", status=ST_ALLOWED_RULE, reason="@@||x.example^", app="app/gone"), 2, 0),
+        (entry(12, "new.example", status=ST_BLOCKED_UNLISTED, app="app/gone"), 1, 1),
         (entry(11, "odd.example", status=99, app="user/thing"), 1, 0))})
     r = world.run(program, [*open_page("plinius-dnsfilter-log"), dump("log")])
     rows = log_rows(r.dump("log"))
@@ -757,6 +810,7 @@ def test_log_names_with_who_asked_and_what_decided(world, program):
         ("lost.example", f"{when} · foo-bar · 1 query\nNo answer"),
         ("doh.example", f"{when} · Android · 1 query\nBlocked: own encrypted DNS of the browser"),
         ("x.example", f"{when} · gone · 2 queries\nAllowed by your rule"),
+        ("new.example", f"{when} · gone · 1 query\nBlocked: not on the allowlist"),
         ("odd.example", f"{when} · thing · 1 query"),
     ]
     assert rows[0]["tooltip"] == "Answer: 192.0.2.1\nServer: 9.9.9.9\nResponse time: 1.5 ms"
@@ -764,7 +818,7 @@ def test_log_names_with_who_asked_and_what_decided(world, program):
     assert rows[7]["tooltip"].startswith("Answer: –\n")
     # Red only when every query was blocked
     red = [x["text"] for x in rows if "plinius-dns-blocked" in x.get("classes", [])]
-    assert red == ["ads.example", "rule.example", "doh.example"]
+    assert red == ["ads.example", "rule.example", "doh.example", "new.example"]
     assert calls(world, "GetLogNames") == [("GetLogNames", [0, 150, "", 0])]
     # Fewer than a page: no older ones to show
     assert not r.dump("log").has(type="AdwButtonRow", text="Show Older Queries")
@@ -964,6 +1018,7 @@ def Screen_of(node):
     (ST_ALLOWED_LIST, "Allow", "Block Globally", ("AddRule", ["||ads.example^"])),
     (ST_FAILED, "", "Block Globally", ("AddRule", ["||ads.example^"])),
     (ST_BLOCKED_LIST, "L", "Unblock", ("AddRule", ["@@||ads.example^"])),
+    (ST_BLOCKED_UNLISTED, "", "Unblock", ("AddRule", ["@@||ads.example^"])),
     (ST_BLOCKED_RULE, "||ads.example^", "Unblock", ("RemoveRule", ["||ads.example^"])),
     (ST_ALLOWED_RULE, "@@||ads.example^", "Remove Exception", ("RemoveRule", ["@@||ads.example^"])),
 ])

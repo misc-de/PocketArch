@@ -114,65 +114,6 @@ gcc_test_setup (GccTest *t)
         update (t, gcc_test_param (t, "app"));
 }
 
-/* A row of the list of installed apps as CcApplicationsRow makes it: the app's icon as prefix, the
- * arrow as suffix; marked if it is an Android app */
-static GtkWidget *list_group, *list_row;
-
-static void
-list_row_new (GccTest *t, const char *app)
-{
-    g_autoptr(GDesktopAppInfo) info = g_desktop_app_info_new (app);
-    GtkWidget *arrow = gtk_image_new_from_icon_name ("go-next-symbolic");
-
-    g_assert (info != NULL);
-    if (!list_group) {
-        list_group = adw_preferences_group_new ();
-        adw_preferences_group_set_title (ADW_PREFERENCES_GROUP (list_group), "Installed");
-        adw_preferences_page_add (t->page, ADW_PREFERENCES_GROUP (list_group));
-    }
-    list_row = adw_action_row_new ();
-    adw_action_row_add_suffix (ADW_ACTION_ROW (list_row), arrow);
-    gtk_widget_set_name (arrow, "arrow");
-    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (list_row), g_app_info_get_display_name (G_APP_INFO (info)));
-    adw_action_row_add_prefix (ADW_ACTION_ROW (list_row), gtk_image_new_from_icon_name ("application-x-executable"));
-    if (cc_plinius_appaccess_is_android_app (G_APP_INFO (info)))
-        cc_plinius_appaccess_mark_android_row (ADW_ACTION_ROW (list_row));
-    adw_preferences_group_add (ADW_PREFERENCES_GROUP (list_group), list_row);
-}
-
-/* The first widget below @w with that css class (label "title") or name ("arrow"), or showing that
- * icon */
-static GtkWidget *
-below (GtkWidget *w, const char *css, const char *name, const char *icon)
-{
-    for (GtkWidget *c = gtk_widget_get_first_child (w); c; c = gtk_widget_get_next_sibling (c)) {
-        GtkWidget *found;
-
-        if ((css && GTK_IS_LABEL (c) && gtk_widget_has_css_class (c, css))
-            || (name && g_str_equal (gtk_widget_get_name (c), name))
-            || (icon && GTK_IS_IMAGE (c) && !g_strcmp0 (gtk_image_get_icon_name (GTK_IMAGE (c)), icon)))
-            return c;
-        if ((found = below (c, css, name, icon)))
-            return found;
-    }
-    return NULL;
-}
-
-/* Left and right edge of @w in the row's coordinates, -1 without it */
-static void
-add_edges (JsonBuilder *result, GtkWidget *w)
-{
-    graphene_rect_t r;
-
-    if (w && gtk_widget_compute_bounds (w, list_row, &r)) {
-        json_builder_add_double_value (result, r.origin.x);
-        json_builder_add_double_value (result, r.origin.x + r.size.width);
-    } else {
-        json_builder_add_double_value (result, -1);
-        json_builder_add_double_value (result, -1);
-    }
-}
-
 gboolean
 gcc_test_call (GccTest *t, const char *name, JsonArray *args, JsonBuilder *result)
 {
@@ -180,20 +121,6 @@ gcc_test_call (GccTest *t, const char *name, JsonArray *args, JsonBuilder *resul
         /* A file a stand-in program waits for */
         g_assert (g_file_set_contents (json_array_get_string_element (args, 0), "", 0, NULL));
         json_builder_add_null_value (result);
-        return TRUE;
-    }
-    if (g_str_equal (name, "list_row")) {
-        list_row_new (t, json_array_get_string_element (args, 0));
-        json_builder_add_null_value (result);
-        return TRUE;
-    }
-    if (g_str_equal (name, "edges")) {
-        /* The name's label, Android's icon, the arrow: [left, right] each */
-        json_builder_begin_array (result);
-        add_edges (result, below (list_row, "title", NULL, NULL));
-        add_edges (result, below (list_row, NULL, NULL, "plinius-android-app-symbolic"));
-        add_edges (result, below (list_row, NULL, "arrow", NULL));
-        json_builder_end_array (result);
         return TRUE;
     }
     if (g_str_equal (name, "sandboxed")) {
@@ -824,26 +751,6 @@ def test_signals_do_not_read_an_android_app_again(program, gcc_world):
     assert not gcc_world.calls(AA, "Get")
 
 
-def test_android_app_in_the_list_has_androids_icon_after_its_name(program, gcc_world):
-    android_app(gcc_world, "org.example.maps", "Maps")
-    desktop(gcc_world, "org.example.Notes", name="Notes")
-    r = gcc_world.run(program, [
-        call("list_row", "waydroid.org.example.maps.desktop"), settle(), call("edges", label="android"),
-        call("list_row", "org.example.Notes.desktop"), settle(), call("edges", label="plain"), dump("list")])
-    (title_l, title_r), (icon_l, icon_r), (arrow_l, arrow_r) = [r.value("android")[i:i + 2]
-                                                                 for i in (0, 2, 4)]
-    # Right after the name, the arrow stays at the row's end
-    assert title_r < icon_l <= title_r + 12
-    assert icon_r - icon_l == 16
-    assert arrow_l > icon_r + 100
-    # Other apps: no icon, the arrow in the same place
-    plain = r.value("plain")
-    assert plain[2:4] == [-1, -1] and plain[4:6] == [arrow_l, arrow_r]
-    icons = r.dump("list").find(type="GtkImage", icon="plinius-android-app-symbolic")
-    assert len(icons) == 1 and icons[0]["tooltip"] == "Android app"
-
-
-
 class Permissions:
     """waydroid-plinius-app as the page runs it (through pkexec): its arguments to a log,
     list answers what answer() set; with hold() an answer waits until go()."""
@@ -1034,7 +941,8 @@ def alert(screen):
 
 
 @pytest.mark.parametrize("state, removable, shown", [("running", True, True), ("running", False, False),
-                                                    ("stopped", True, False)])
+                                                    ("stopped", True, True), ("stopped", False, False),
+                                                    ("other-user", False, False)])
 def test_remove_next_to_open_for_apps_the_user_installed(program, gcc_world, state, removable, shown):
     android_app(gcc_world, "org.example.maps", "Maps")
     perms = Permissions(program, gcc_world)
@@ -1154,6 +1062,74 @@ def test_android_that_does_not_start_is_said_and_shown_again(program, gcc_world)
     assert screen.find(type="AdwActionRow", text="Android is not running")
     assert screen.one(type="GtkButton", text="Start").get("sensitive", True)
     assert any("Android did not start" in w["message"] for w in r.warnings())
+
+
+def test_remove_starts_a_stopped_android_first(program, gcc_world):
+    android_app(gcc_world, "org.example.maps", "Maps")
+    perms = Permissions(program, gcc_world)
+    perms.answer("stopped", removable=True)
+    go = perms.dir / "start.go"
+    stores = stores_helper(program, gcc_world, after=f'until [ -e "{go}" ]; do sleep 0.05; done')
+    r = gcc_world.run(program, [
+        settle(300), dump("stopped"), click(type="GtkButton", text="Remove"), settle(), respond("Remove"),
+        settle(300), dump("starting"), perms.go("start"), settle(800), dump("done")],
+        params={"app": "waydroid.org.example.maps.desktop"})
+    assert r.dump("stopped").one(type="GtkButton", text="Start").get("sensitive", True)
+    # While Android comes up: the page says so, neither button starts it again
+    starting = r.dump("starting")
+    assert starting.find(type="AdwActionRow", text="Starting Android")
+    assert starting.one(type="GtkButton", text="Start")["sensitive"] is False
+    assert remove_button(starting)[0]["sensitive"] is False
+    # Removed only once it runs
+    assert stores() == ["start"]
+    assert perms.calls() == ["list org.example.maps", "remove org.example.maps"]
+    done = r.dump("done")
+    assert not remove_button(done)
+    assert not done.find(type="AdwActionRow", text="Starting Android")
+    assert not done.find(type="AdwActionRow", text="Android is not running")
+    assert not r.warnings()
+
+
+def test_remove_says_when_android_does_not_start(program, gcc_world):
+    android_app(gcc_world, "org.example.maps", "Maps")
+    perms = Permissions(program, gcc_world)
+    perms.answer("stopped", removable=True)
+    stores_helper(program, gcc_world, code=5)
+    r = gcc_world.run(program, [
+        settle(300), click(type="GtkButton", text="Remove"), settle(), respond("Remove"), settle(600),
+        dump("failed")], params={"app": "waydroid.org.example.maps.desktop"}, check=False)
+    screen = r.dump("failed")
+    assert alert(screen) == ("Maps was not removed", "Android did not start")
+    assert perms.calls() == ["list org.example.maps", "list org.example.maps"]
+    assert screen.find(type="AdwActionRow", text="Android is not running")
+    assert remove_button(screen)[0].get("sensitive", True)
+    assert any("Android did not start" in w["message"] for w in r.warnings())
+
+
+def test_remove_without_the_stores_helper_says_so_too(program, gcc_world):
+    android_app(gcc_world, "org.example.maps", "Maps")
+    Permissions(program, gcc_world).answer("stopped", removable=True)
+    r = gcc_world.run(program, [
+        settle(300), click(type="GtkButton", text="Remove"), settle(), respond("Remove"), settle(500),
+        dump("failed")], params={"app": "waydroid.org.example.maps.desktop"}, check=False)
+    assert alert(r.dump("failed")) == ("Maps was not removed", "Android did not start")
+
+
+def test_a_removal_goes_on_after_leaving_the_page_while_android_starts(program, gcc_world):
+    android_app(gcc_world, "org.example.maps", "Maps")
+    android_app(gcc_world, "org.example.notes", "Notes")
+    perms = Permissions(program, gcc_world)
+    perms.answer("stopped", removable=True)
+    go = perms.dir / "start.go"
+    stores_helper(program, gcc_world, after=f'until [ -e "{go}" ]; do sleep 0.05; done')
+    r = gcc_world.run(program, [
+        settle(300), click(type="GtkButton", text="Remove"), settle(), respond("Remove"), settle(200),
+        call("update", "waydroid.org.example.notes.desktop"), settle(300), dump("notes"), perms.go("start"),
+        settle(800), dump("done")], params={"app": "waydroid.org.example.maps.desktop"})
+    # Android starts already: Notes' page knows
+    assert r.dump("notes").find(type="AdwActionRow", text="Starting Android")
+    assert perms.calls() == ["list org.example.maps", "list org.example.notes", "remove org.example.maps"]
+    assert remove_button(r.dump("done"))
 
 
 def test_without_the_stores_helper_there_is_no_start(program, gcc_world):

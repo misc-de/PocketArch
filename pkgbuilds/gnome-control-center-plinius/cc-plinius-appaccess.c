@@ -36,8 +36,8 @@
  * location ...) with a switch each, through waydroid-plinius-app (pkexec, no PIN; only
  * while the user's own Android runs; while it does not, a button starts it in the background
  * through waydroid-plinius-stores). Next to Open, Remove uninstalls an app the user installed
- * (not one of Android's system), after asking, and goes back to the list. The list marks them with
- * Android's icon after the name, as Usage does.
+ * (not one of Android's system), after asking, and goes back to the list; Android starts for that
+ * if it does not run.
  *
  * Games of the DOS Installer that start in their sandbox (plinius-dos-installer's sandbox.py:
  * bubblewrap, a Wayland socket of a security context) are sandboxed for the page as well: no "not
@@ -78,7 +78,6 @@
 
 /* Waydroid's launchers of Android apps */
 #define ANDROID_CATEGORY        "X-WayDroid-App"
-#define ANDROID_ICON            "plinius-android-app-symbolic"
 #define ANDROID_APP_HELPER     "/usr/lib/waydroid-plinius/waydroid-plinius-app"
 /* Starts the user's Android in the background (as the user, as the Android page does) */
 #define ANDROID_STORES          "/usr/lib/waydroid-plinius/waydroid-plinius-stores"
@@ -135,6 +134,8 @@ typedef struct {
     gboolean         game;         /* a game in the DOS Installer's sandbox */
     char            *android_package;
     gboolean         android_updating;
+    gboolean         android_down;     /* the user's Android does not run */
+    guint            android_starts;   /* starts of Android on their way */
     GCancellable    *android_cancellable;
     guint32          allowed[RES_MAX], denied[RES_MAX];  /* the daemon's counts */
     gboolean         listed[RES_MAX];  /* in the daemon's answer: SMS and Calls show only then */
@@ -235,8 +236,18 @@ android_package_of (GAppInfo *info)
     return dot && !start ? g_steal_pointer (&package) : NULL;
 }
 
+/* The row of an Android that does not run: whether it starts already */
+static void
+show_android_start (Access *a)
+{
+    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (a->android_stopped),
+                                   a->android_starts ? P_("Starting Android") : P_("Android is not running"));
+    gtk_widget_set_sensitive (a->android_start, a->android_starts == 0);
+}
+
 /* The helper's answer: a switch for each group the app asks for, "Android is not running" while it
- * does not; nothing more when the helper fails or it is another user's Android */
+ * does not; nothing more when the helper fails or it is another user's Android. Remove shows in
+ * both cases if the app is one the user installed. */
 static void
 on_android_listed (GObject *source, GAsyncResult *result, gpointer user_data)
 {
@@ -264,10 +275,12 @@ on_android_listed (GObject *source, GAsyncResult *result, gpointer user_data)
     state = json_object_get_string_member_with_default (root, "state", "");
     for (guint i = 0; i < G_N_ELEMENTS (a->android_switches); i++)
         gtk_widget_set_visible (a->android_switches[i], FALSE);
-    gtk_widget_set_visible (a->android_stopped, g_str_equal (state, "stopped"));
+    a->android_down = g_str_equal (state, "stopped");
+    show_android_start (a);
+    gtk_widget_set_visible (a->android_stopped, a->android_down);
     if (a->android_remove) {
         gtk_widget_set_sensitive (a->android_remove, TRUE);
-        gtk_widget_set_visible (a->android_remove, g_str_equal (state, "running")
+        gtk_widget_set_visible (a->android_remove, (a->android_down || g_str_equal (state, "running"))
                                 && json_object_get_boolean_member_with_default (root, "removable", FALSE));
     }
     groups = json_object_has_member (root, "groups") ? json_object_get_array_member (root, "groups") : NULL;
@@ -392,55 +405,131 @@ android_removal_free (AndroidRemoval *r)
     g_free (r);
 }
 
+/* The removal's app is the one whose page shows */
+static gboolean
+android_removal_shown (AndroidRemoval *r, Access *a)
+{
+    return a && a->android && !g_strcmp0 (a->android_package, r->package);
+}
+
+/* Not removed: says why, the page shows again what holds. Ends the removal. */
+static void
+android_removal_failed (AndroidRemoval *r, const char *why)
+{
+    Access *a = g_object_get_data (G_OBJECT (r->panel), "plinius-appaccess");
+    g_autofree char *heading = with_app_name (P_("{name} was not removed"), r->name);
+    AdwDialog *dialog = adw_alert_dialog_new (heading, why);
+
+    adw_alert_dialog_add_response (ADW_ALERT_DIALOG (dialog), "close", P_("Close"));
+    adw_dialog_present (dialog, GTK_WIDGET (r->panel));
+    if (android_removal_shown (r, a))
+        android_fetch (a);
+    android_removal_free (r);
+}
+
 static void
 on_android_removed (GObject *source, GAsyncResult *result, gpointer user_data)
 {
     AndroidRemoval *r = user_data;
     g_autoptr(GError) error = NULL;
-    gboolean done = g_subprocess_wait_check_finish (G_SUBPROCESS (source), result, &error);
     Access *a = g_object_get_data (G_OBJECT (r->panel), "plinius-appaccess");
-    gboolean shown = a && a->android && !g_strcmp0 (a->android_package, r->package);
 
-    if (done) {
-        /* Gone, and Waydroid took its launcher away: back to the list, which no longer has it */
-        if (shown) {
-            gtk_widget_set_visible (a->android_remove, FALSE);
-            gtk_widget_activate_action (a->group, "navigation.pop", NULL);
-        }
-    } else {
-        g_autofree char *heading = with_app_name (P_("{name} was not removed"), r->name);
-        AdwDialog *dialog = adw_alert_dialog_new (heading, P_("Android did not remove the app."));
-
+    if (!g_subprocess_wait_check_finish (G_SUBPROCESS (source), result, &error)) {
         g_warning ("waydroid-plinius-app: cannot remove %s: %s", r->package, error->message);
-        adw_alert_dialog_add_response (ADW_ALERT_DIALOG (dialog), "close", P_("Close"));
-        adw_dialog_present (dialog, GTK_WIDGET (r->panel));
-        if (shown)
-            android_fetch (a);
+        android_removal_failed (r, P_("Android did not remove the app."));
+        return;
+    }
+    /* Gone, and Waydroid took its launcher away: back to the list, which no longer has it */
+    if (android_removal_shown (r, a)) {
+        gtk_widget_set_visible (a->android_remove, FALSE);
+        gtk_widget_activate_action (a->group, "navigation.pop", NULL);
     }
     android_removal_free (r);
 }
 
 static void
-on_android_remove_response (AdwAlertDialog *dialog, const char *response, Access *a)
+android_remove (AndroidRemoval *r)
 {
     g_autoptr(GSubprocess) proc = NULL;
     g_autoptr(GError) error = NULL;
+
+    proc = g_subprocess_new (G_SUBPROCESS_FLAGS_NONE, &error, "pkexec", ANDROID_APP_HELPER, "remove",
+                             r->package, NULL);
+    if (!proc) {
+        g_warning ("waydroid-plinius-app: %s", error->message);
+        android_removal_failed (r, P_("Android did not remove the app."));
+        return;
+    }
+    g_subprocess_wait_check_async (proc, NULL, on_android_removed, r);
+}
+
+/* Starts the user's Android; @done gets @data. FALSE if that cannot be tried. */
+static gboolean
+android_start (Access *a, GAsyncReadyCallback done, gpointer data)
+{
+    g_autoptr(GSubprocess) proc = NULL;
+    g_autoptr(GError) error = NULL;
+
+    proc = g_subprocess_new (G_SUBPROCESS_FLAGS_STDOUT_SILENCE, &error, ANDROID_STORES, "start", NULL);
+    if (!proc) {
+        g_warning ("waydroid-plinius-stores: %s", error->message);
+        return FALSE;
+    }
+    a->android_starts++;
+    show_android_start (a);
+    g_subprocess_wait_check_async (proc, NULL, done, data);
+    return TRUE;
+}
+
+/* A start is over: whether Android is up */
+static gboolean
+android_start_finish (Access *a, GObject *source, GAsyncResult *result)
+{
+    g_autoptr(GError) error = NULL;
+    gboolean up = g_subprocess_wait_check_finish (G_SUBPROCESS (source), result, &error);
+
+    if (!up)
+        g_warning ("waydroid-plinius-stores: Android did not start: %s", error->message);
+    if (a) {
+        a->android_starts--;
+        show_android_start (a);
+    }
+    return up;
+}
+
+/* Android is up for a removal (or did not come) */
+static void
+on_android_started_to_remove (GObject *source, GAsyncResult *result, gpointer user_data)
+{
+    AndroidRemoval *r = user_data;
+    Access *a = g_object_get_data (G_OBJECT (r->panel), "plinius-appaccess");
+
+    if (!android_start_finish (a, source, result)) {
+        android_removal_failed (r, P_("Android did not start"));
+        return;
+    }
+    if (android_removal_shown (r, a))
+        gtk_widget_set_visible (a->android_stopped, FALSE);
+    android_remove (r);
+}
+
+static void
+on_android_remove_response (AdwAlertDialog *dialog, const char *response, Access *a)
+{
     AndroidRemoval *r;
 
     if (g_strcmp0 (response, "remove") != 0 || !a->android_package)
         return;
-    proc = g_subprocess_new (G_SUBPROCESS_FLAGS_NONE, &error, "pkexec", ANDROID_APP_HELPER, "remove",
-                             a->android_package, NULL);
-    if (!proc) {
-        g_warning ("waydroid-plinius-app: %s", error->message);
-        return;
-    }
     gtk_widget_set_sensitive (a->android_remove, FALSE);
     r = g_new0 (AndroidRemoval, 1);
     r->panel = g_object_ref (a->panel);
     r->package = g_strdup (a->android_package);
     r->name = g_strdup (g_app_info_get_display_name (a->info));
-    g_subprocess_wait_check_async (proc, NULL, on_android_removed, r);
+    /* Only a running Android removes an app */
+    if (!a->android_down)
+        android_remove (r);
+    else if (!android_start (a, on_android_started_to_remove, r))
+        android_removal_failed (r, P_("Android did not start"));
 }
 
 /* Ask first: the app goes with its data */
@@ -482,31 +571,20 @@ static void
 on_android_started (GObject *source, GAsyncResult *result, gpointer user_data)
 {
     g_autoptr(CcPanel) panel = user_data;
-    g_autoptr(GError) error = NULL;
     Access *a = g_object_get_data (G_OBJECT (panel), "plinius-appaccess");
 
-    if (!g_subprocess_wait_check_finish (G_SUBPROCESS (source), result, &error))
-        g_warning ("waydroid-plinius-stores: Android did not start: %s", error->message);
-    if (!a)
-        return;
-    gtk_widget_set_sensitive (a->android_start, TRUE);
-    if (a->android && a->android_package)
+    android_start_finish (a, source, result);
+    if (a && a->android && a->android_package)
         android_fetch (a);
 }
 
 static void
 on_android_start_clicked (Access *a)
 {
-    g_autoptr(GSubprocess) proc = NULL;
-    g_autoptr(GError) error = NULL;
+    CcPanel *panel = g_object_ref (a->panel);
 
-    proc = g_subprocess_new (G_SUBPROCESS_FLAGS_STDOUT_SILENCE, &error, ANDROID_STORES, "start", NULL);
-    if (!proc) {
-        g_warning ("waydroid-plinius-stores: %s", error->message);
-        return;
-    }
-    gtk_widget_set_sensitive (a->android_start, FALSE);
-    g_subprocess_wait_check_async (proc, NULL, on_android_started, g_object_ref (a->panel));
+    if (!android_start (a, on_android_started, panel))
+        g_object_unref (panel);
 }
 
 /* An Android app: Android's sandbox and its permissions instead of our rows. Not one of an app
@@ -985,37 +1063,4 @@ gboolean
 cc_plinius_appaccess_is_sandboxed (GAppInfo *info)
 {
     return cc_plinius_appaccess_is_android_app (info) || cc_plinius_appaccess_is_sandboxed_game (info);
-}
-
-/**
- * cc_plinius_appaccess_mark_android_row:
- * @row: an app's row in the list of installed apps
- *
- * Puts Android's icon right after the app's name, as Usage shows Android apps: the first of the
- * row's suffixes, the name no longer taking the row's width.
- */
-void
-cc_plinius_appaccess_mark_android_row (AdwActionRow *row)
-{
-    GtkWidget *icon = gtk_image_new_from_icon_name (ANDROID_ICON);
-    GtkWidget *header = gtk_list_box_row_get_child (GTK_LIST_BOX_ROW (row));
-    GtkWidget *suffixes, *title = NULL;
-
-    gtk_widget_set_tooltip_text (icon, P_("Android app"));
-    gtk_accessible_update_property (GTK_ACCESSIBLE (icon), GTK_ACCESSIBLE_PROPERTY_LABEL, P_("Android app"), -1);
-    gtk_widget_set_valign (icon, GTK_ALIGN_CENTER);
-    adw_action_row_add_suffix (row, icon);
-    suffixes = gtk_widget_get_parent (icon);
-    if (GTK_IS_BOX (suffixes))
-        gtk_box_reorder_child_after (GTK_BOX (suffixes), icon, NULL);
-    /* The row's title box (libadwaita's header: prefixes, icon, title box, suffixes) */
-    for (GtkWidget *c = header ? gtk_widget_get_first_child (header) : NULL; c && !title;
-         c = gtk_widget_get_next_sibling (c))
-        if (GTK_IS_BOX (c) && gtk_widget_has_css_class (c, "title"))
-            title = c;
-    if (title) {
-        gtk_widget_set_hexpand (title, FALSE);
-        gtk_widget_set_hexpand (icon, TRUE);
-        gtk_widget_set_halign (icon, GTK_ALIGN_START);
-    }
 }

@@ -19,7 +19,9 @@ list prints JSON: {"state": "running" | "stopped" | "other-user", "removable": b
 [{"group": ID, "granted": bool, "fixed": bool}, ...]}, the groups whose permissions the app asks
 for, in the order of GROUPS. A group is granted when one of its permissions is; fixed when Android
 does not let the user change any of them (system or policy fixed, restricted). removable: the app
-is installed and not part of Android's system (those Android only disables, Settings does not).
+is installed and not part of Android's system (those Android only disables, Settings does not);
+while Android is stopped, as its own list of packages in the caller's data has it
+(system/packages.list), without groups.
 
 set grants or revokes the group's permissions the app asks for, as Android's settings do: on
 grants the foreground ones (location and body sensors in the background stay the user's step in
@@ -34,7 +36,9 @@ Exit status: 0 done, 1 failed, 2 bad arguments, 3 Android does not run (or not t
 
 import json
 import os
+import pwd
 import re
+import stat
 import subprocess
 import sys
 
@@ -70,6 +74,9 @@ BACKGROUND = {A + "ACCESS_BACKGROUND_LOCATION", A + "BODY_SENSORS_BACKGROUND"}
 FIXED = {"SYSTEM_FIXED", "POLICY_FIXED", "APPLY_RESTRICTION"}
 # "    android.permission.CAMERA: granted=true, flags=[ USER_SET|USER_SENSITIVE_WHEN_GRANTED]"
 RUNTIME = re.compile(r"\s+([A-Za-z0-9_.]+): granted=(true|false)(?:, flags=\[\s*([A-Z_|]*)\s*\])?\s*$")
+# Android's list of its packages, in the user's home: "NAME UID ... INSTALLER" a line, the installer
+# "@system" or "@product" for an app of Android's system (PackageManager's Settings.java)
+PACKAGES_LIST = ".local/share/waydroid/data/system/packages.list"
 SESSION_USER = re.compile(r".*\((\d+)\)\s*$")
 
 
@@ -151,6 +158,24 @@ def read(package):
     return app
 
 
+def installed_by_user(package, uid):
+    """Whether the stopped Android of uid has the app, and not as part of its system."""
+    try:
+        path = os.path.join(pwd.getpwuid(uid).pw_dir, PACKAGES_LIST)
+        # The user's own folder: no link to another file, nothing that blocks
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    except (KeyError, OSError):
+        return False
+    with open(fd, encoding="utf-8", errors="replace") as f:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return False
+        for line in f:
+            fields = line.split()
+            if fields and fields[0] == package:
+                return fields[-1] not in ("@system", "@product")
+    return False
+
+
 def runtime(package):
     """{permission: (granted, flags)} of the app's runtime permissions in Android's user 0."""
     return read(package).perms
@@ -228,8 +253,8 @@ def main(argv):
         state = ready(uid)
         if args[0] == "list":
             app = read(args[1]) if state == "running" else App()
-            print(json.dumps({"state": state, "removable": app.installed and not app.system,
-                              "groups": groups(app.perms)}))
+            removable = installed_by_user(args[1], uid) if state == "stopped" else app.installed and not app.system
+            print(json.dumps({"state": state, "removable": removable, "groups": groups(app.perms)}))
             return 0
         if state != "running":
             print(f"waydroid-plinius-app: Android does not run ({state})", file=sys.stderr)

@@ -2957,6 +2957,27 @@ msgstr "Нет ответа"
 msgid "Blocked: own encrypted DNS of the browser"
 msgstr "Заблокировано: собственный зашифрованный DNS браузера"
 
+msgid "Blocklist"
+msgstr "Чёрный список"
+
+msgid "Allowlist"
+msgstr "Белый список"
+
+msgid "Blocks what the blocklists and your rules name"
+msgstr "Блокирует то, что указано в списках блокировки и ваших правилах"
+
+msgid "Blocks everything except what your rules allow and the phone needs"
+msgstr "Блокирует всё, кроме разрешённого вашими правилами и нужного телефону"
+
+msgid "Not used with the allowlist"
+msgstr "Не используются с белым списком"
+
+msgid "Blocked: not on the allowlist"
+msgstr "Заблокировано: нет в белом списке"
+
+msgid "Mode"
+msgstr "Режим"
+
 #, c-format
 msgid "%s, via %s"
 msgstr "%s, через %s"
@@ -5286,10 +5307,6 @@ msgstr "Регистрация устройства"
 msgid "Copy"
 msgstr "Копировать"
 
-#: cc-plinius-appaccess.c
-msgid "Android app"
-msgstr "Приложение Android"
-
 
 
 #: cc-plinius-appaccess.c
@@ -5810,9 +5827,6 @@ msgstr "Слова"
 
 msgid "The assistant thinks with the model chosen here. The models are downloaded from Hugging Face and then work on the phone only."
 msgstr "Ассистент думает с помощью выбранной здесь модели. Модели загружаются с Hugging Face и затем работают только на телефоне."
-
-msgid "Already installed"
-msgstr "Уже установлено"
 
 msgid "A new one at each start"
 msgstr "Новый при каждом запуске"

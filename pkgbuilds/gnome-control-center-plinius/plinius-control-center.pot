@@ -3141,6 +3141,34 @@ msgstr ""
 msgid "Blocked: own encrypted DNS of the browser"
 msgstr ""
 
+#: cc-plinius-dnsfilter.c
+msgid "Blocklist"
+msgstr ""
+
+#: cc-plinius-dnsfilter.c
+msgid "Allowlist"
+msgstr ""
+
+#: cc-plinius-dnsfilter.c
+msgid "Blocks what the blocklists and your rules name"
+msgstr ""
+
+#: cc-plinius-dnsfilter.c
+msgid "Blocks everything except what your rules allow and the phone needs"
+msgstr ""
+
+#: cc-plinius-dnsfilter.c
+msgid "Not used with the allowlist"
+msgstr ""
+
+#: cc-plinius-dnsfilter.c
+msgid "Blocked: not on the allowlist"
+msgstr ""
+
+#: cc-plinius-dnsfilter.c
+msgid "Mode"
+msgstr ""
+
 #. Translators: "Blocked by <list>, via <the name it points to>"
 #: cc-plinius-dnsfilter.c:486
 #, c-format
@@ -5676,10 +5704,6 @@ msgstr ""
 msgid "Copy"
 msgstr ""
 
-#: cc-plinius-appaccess.c
-msgid "Android app"
-msgstr ""
-
 
 
 #: cc-plinius-appaccess.c
@@ -6209,9 +6233,6 @@ msgid "Words"
 msgstr ""
 
 msgid "The assistant thinks with the model chosen here. The models are downloaded from Hugging Face and then work on the phone only."
-msgstr ""
-
-msgid "Already installed"
 msgstr ""
 
 #: cc-plinius-auracast.c

@@ -47,10 +47,11 @@ def load_script(path, name=None):
 
 
 def git_files(*paths):
-    """Versioned files below the given repository paths."""
+    """Versioned files below the given repository paths, without those deleted in the working tree
+    but not committed yet (a renamed patch)."""
     out = subprocess.run(["git", "-C", str(REPO), "ls-files", "-z", "--", *map(str, paths)],
                          check=True, capture_output=True).stdout
-    return [REPO / p for p in out.decode().split("\0") if p]
+    return [REPO / p for p in out.decode().split("\0") if p and os.path.lexists(REPO / p)]
 
 
 class FakeBin:

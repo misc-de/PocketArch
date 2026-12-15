@@ -661,5 +661,3 @@ msgstr "Android {android} (LineageOS {lineage})"
 msgid "unknown"
 msgstr "desconhecida"
 
-msgid "Already installed"
-msgstr "Já instalada"

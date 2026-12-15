@@ -3,7 +3,7 @@
 
 pkgname=gnome-control-center-plinius
 pkgver=51.2.1
-pkgrel=57
+pkgrel=58
 pkgdesc="GNOME Settings with the Plinius settings built in"
 url="https://apps.gnome.org/Settings/"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
@@ -266,9 +266,10 @@ source=(
 	# Android: set up, versions, storage, reset and remove (waydroid-plinius)
 	cc-android-panel.c cc-android-panel.h gnome-android-panel.desktop plinius-android-symbolic.svg
 	0107-Android-as-a-panel-of-its-own-below-Apps.patch
-	# Android apps: Android's icon after the name, Android's sandbox instead of "not sandboxed"
+	# Android's icon for Android apps in the data usage; on their page Android's sandbox instead of
+	# "not sandboxed"
 	plinius-android-app-symbolic.svg
-	0108-applications-Android-apps-marked-in-the-list-in-Android-s-sandbox.patch
+	0108-applications-Android-apps-in-Android-s-sandbox.patch
 	# Mobile Network: data usage of each SIM card, with a data warning and a data limit
 	cc-plinius-datausage.c cc-plinius-datausage.h
 	0109-wwan-Data-usage-of-each-SIM-card-with-a-data-warning-and-a-data-limit.patch
@@ -447,12 +448,12 @@ sha256sums=('SKIP'
 	'a3c486d52eb5157ba6720b4d6847f05e1610e95462daf573b99e9091e649ac30'
 	'dda9496c39d9fe73ce8f6d3d5113d48e309189280538e91948554f1040f2e8fa'
 	'2b61a055cdd0f360745c2ca8699b596bcf1d8df56340ce4d428f289a55c34bfb'
-	'902094ef2feb7df10b3e1235043c08a7f6a6c40eab74bf76009369bab7a0aaa9'
+	'c10145bbe7dd08ba05a48d726091f875634f9866480f8ca7f1aa389cfa1e3ee1'
 	'397f3492bcaa4ed61e56d1f0510d14f6b48475962e3a7e8758b656e52ed81d86'
 	'5c068a1700b990228cf4babfeaaf4bb4e865f00001ce4df2537f6d0654d2fd74'
 	'263f27dc1cd2edf39bba801bb1fb94fab4a4608de5621980f6dde072d2e9a85f'
 	'abbf15a47af8c014bedb5a8dca43f70cfc5d767e3243a37b9ccc00b1aaf8a852'
-	'8a57bc0f8216b89b7e039e2909ac2729909fb334143088cc7f4bd99f52fe1a5f'
+	'434040bc31447a122de3045f06864b479284f575707ec2e2b8d7f2cfb4efec11'
 	'88b6d3d960a5c385c3d532f5b86b5d0cacad069636888246b8997c96a558d869'
 	'0709e454850e1d2b3d9b70db4691c91b3ec36369ff46b35ef46d367433f8771a'
 	'0e2dd4ef423663bae1daaa0c48dc1695c4db43240df9519a1bb54ddae40f5ffe'
@@ -466,14 +467,14 @@ sha256sums=('SKIP'
 	'ba916bba4c8ad3a428904544d162a979f31f2f3a4582b1c769e3d59aeec4fa18'
 	'cf2e15228ce733f39c1a4134512a8ba3830da222d63093e52341838670009deb'
 	'122f061952866892f077395ac086969715678980fc439ee1cb8a5852a33091ce'
-	'e7c3ce032d06ce0d61228e8dc59ef42dfc6944556a6e60df556d34bd1ca80543'
-	'16308aad62f48a28263f3f142b6d4f68e5c8258fd184e9bb0628c128625d11a9'
-	'9e2df4b084f20a995460d9197cdf513c06341e154f54f254d48a24c45962fabe'
-	'37a733693e5c881ce2f08046bcd4cd2cead7848328daf53aa7ca8beeced06e9f'
-	'59e53810228a36f07162e958d85371433d12f85f097c91e4af8722c60b7c9163'
-	'3c48f8a626bd4a9932a9d6fc2a29b2b6f573e16507629075c345c6d0c2a929f1'
-	'6d09679705297ba61abe87b882afed6fd05138688a591971854c51a3cb7f5cdb'
-	'f918b688748a61074f5815b6e14e67d97357036c0cb969fc76e7ac99a0615496'
+	'2850f475755c528061daaed01b2ce7cbfa5be9cf48a79832f24049d4f97379bd'
+	'af5f1606a688d54995de4e3222e8805a1243abd93a8f4fea18f4814e79080707'
+	'e4047ed662ad2fb3ab3e034dd51996e64739c494d27add8d406fc233be45a2eb'
+	'28e4c17d5f1fe61d5c9a1b0ed9b916922330d9daec83f1782ca5dcac006dc4ed'
+	'3aed699a4dd6fdfc9452ca4f36ae9c2e94274df2917d7aaff688a454d1c1384d'
+	'e0430de56637336e44e774a51bd0909719301ec67803c57b9bcfacaf5b8b0615'
+	'08ebd1016f3da4c21ea11cd49cefd1ed1ad368e10514fa61739a31cb62265050'
+	'a691b525471b935115e94b692f6167c660eb74bd297b2a493fa476c3c7226169'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
 	'cd363ab9e113fd69f654a4a4805dffd09dbbbcf6a08f0df78bb337305653cafa'
 	'38e2196c771566c58cf1306a3670f5393f3a359ea90738218e2da50c1accb768'
@@ -503,8 +504,8 @@ sha256sums=('SKIP'
 	'821d79feed2709976784464c9b7dca2d51eeb6a118cba1e3ef4afd1bf3f82c2f'
 	'1adb5ba19193459775d14d1c9ef2b86dd70df5291ab3f02a16fdb6d21c76a179'
 	'd396fdfea9e197d7e910eae9629b882099ac929cf9fedd706d38ef6a444a73af'
-	'dcf1e5917eee9760116b0bd145db045c48d1f509beb5c75cff1cd55b0483565a'
-	'36d6d359258456d91fb1ceb6306fc3a07f5493a37f355f6f7060f75c92575cc6'
+	'1be35cf84cacc6022427f9f61702c225c2fecd608286fd96ca28b0fa477330db'
+	'2db3c954ff14419ac0a8c3d5092dac9d77ea4c97505660439f8917c0329547f6'
 	'aa8e7553818883ab95a98749ff9936b1d24499607d719acc14e97d09477db2bb'
 	'777c37ee6a95fe2c72e1bf1c3489b779e067ed2b475d8705817ae437e73c4163'
 	'3f6e7a1bdda909f8eaeb6c585f8757396f4072dcb184cf543066f6ef92cea394'
@@ -543,7 +544,7 @@ sha256sums=('SKIP'
 	'745ba26eb5a6f7a97e0906833864a106e09a8960c71f0ad2d18e4826fcdc547d'
 	'5ec9b0c28914998c8a26a567dc440f4f6501ee7bafbf1438042fae563167c380'
 	'c8cb14ee24632b177e586ccc5ba4111243d59e878fda261f3742981144495d17'
-	'61817bc2afcc722efb13de42da4438afe0858b140a93a270a34d7de44b7b7c56'
+	'5e52d984bc0d28786befc01015d586268f7670227f0e3caaefb74c17c2a062e2'
 	'6abb67182cb24b9cfaa573f90f2f063b1dee69e2df037dd3d829d31615aa0946'
 	'fb9e0579ba0373ec18161d4d1095db3fad120fe18bd6e835f90cf4ca2f349a89'
 	'a2d9c31fd9550fb4c39b4822fa1e496b42ba92552561eb29227e20b63483dae7'
@@ -944,8 +945,8 @@ prepare() {
 	# Android, a panel of its own below Apps, listed only with waydroid-plinius
 	patch -Np1 -i "$srcdir/0107-Android-as-a-panel-of-its-own-below-Apps.patch"
 	cp "$srcdir"/cc-android-panel.{c,h} "$srcdir/gnome-android-panel.desktop" panels/android/
-	# Android apps in the list with Android's icon, on their page in Android's sandbox
-	patch -Np1 -i "$srcdir/0108-applications-Android-apps-marked-in-the-list-in-Android-s-sandbox.patch"
+	# Android apps: on their page in Android's sandbox
+	patch -Np1 -i "$srcdir/0108-applications-Android-apps-in-Android-s-sandbox.patch"
 	# Mobile Network: data usage of each SIM card with the data warning and the data limit of
 	# plinius-datausage, the page as a file of its own
 	cp "$srcdir"/cc-plinius-datausage.{c,h} panels/wwan/
@@ -1045,7 +1046,7 @@ package() {
 	rmdir --ignore-fail-on-non-empty -p "$pkgdir/usr/share/gettext/its" "$pkgdir/usr/share/pkgconfig"
 
 	# Sidebar icons of the NFC, Streaming, USB, AI, Health and Steps panels (Streaming and USB as
-	# in Phosh's tiles), and Android's icon after the name of Android apps (as GNOME Usage has it)
+	# in Phosh's tiles), and Android's icon for Android apps in the data usage
 	install -Dm644 plinius-{nfc,cast,usb,vibration,speech,android,android-app,ai,health,steps}-symbolic.svg -t "$pkgdir/usr/share/icons/hicolor/symbolic/apps"
 
 	# Labels of the SIM cards (Mobile Network and the eSIM page)

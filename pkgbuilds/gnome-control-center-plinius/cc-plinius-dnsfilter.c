@@ -3,7 +3,8 @@
  *
  * Plinius: "DNS Filter" on the Network page, a group of its own at the top whose row opens the
  * pages of plinius-dnsfilter (org.plinius.DnsFilter on the system bus):
- * - the filter's switch, a pause, the last 24 hours at a glance;
+ * - the filter's switch, the mode (blocklist: what the lists name is blocked; allowlist: all that
+ *   no own rule allows), a pause, the last 24 hours at a glance;
  * - Query Log: every name asked once, the one asked last on top and live; a tap opens the
  *   name's page with Block or Unblock (an own rule, or removing the own rule that decided it)
  *   and its queries by app, each app's newest first;
@@ -86,12 +87,14 @@ enum {
     ST_UNFILTERED,
     ST_FAILED,
     ST_BLOCKED_SPECIAL,
+    ST_BLOCKED_UNLISTED,
 };
 
 static gboolean
 status_blocked (guint32 status)
 {
-    return status == ST_BLOCKED_LIST || status == ST_BLOCKED_RULE || status == ST_BLOCKED_SPECIAL;
+    return status == ST_BLOCKED_LIST || status == ST_BLOCKED_RULE || status == ST_BLOCKED_SPECIAL ||
+           status == ST_BLOCKED_UNLISTED;
 }
 
 /* Servers one can add with a tap; all answered when tested (November 2026) */
@@ -155,7 +158,9 @@ struct DnsFilter {
 
     /* Main page */
     AdwSwitchRow *enable_row;
-    AdwActionRow *pause_row;
+    AdwActionRow *mode_row, *pause_row;
+    AdwToggleGroup *mode;
+    gboolean allowlist; /* as the service said last */
     GtkWidget *pause_button, *resume_button;
     GtkWidget *chart;
     GArray *chart_total, *chart_blocked;
@@ -566,6 +571,7 @@ status_text (guint32 status, const char *reason, const char *via)
     case ST_UNFILTERED: base = g_strdup (P_("Not filtered")); break;
     case ST_FAILED: base = g_strdup (P_("No answer")); break;
     case ST_BLOCKED_SPECIAL: base = g_strdup (P_("Blocked: own encrypted DNS of the browser")); break;
+    case ST_BLOCKED_UNLISTED: base = g_strdup (P_("Blocked: not on the allowlist")); break;
     default: return g_strdup ("");
     }
     if (via && *via && status_blocked (status))
@@ -592,6 +598,7 @@ action_for (guint32 status)
     case ST_FAILED:
         return ACT_BLOCK;
     case ST_BLOCKED_LIST:
+    case ST_BLOCKED_UNLISTED:
         return ACT_UNBLOCK;
     case ST_BLOCKED_RULE:
     case ST_ALLOWED_RULE:
@@ -912,6 +919,28 @@ update_status (DnsFilter *f)
     }
 }
 
+/* The row says what the mode blocks; a new rule allows by default with the allowlist, where only
+ * allowing opens anything */
+static void
+update_mode (DnsFilter *f)
+{
+    g_autoptr(GVariant) known = prop (f, "AllowedOnly");
+    gboolean allowlist = prop_bool (f, "AllowedOnly");
+    const char *name = allowlist ? "allow" : "block";
+
+    /* A service from before 0.1-17 has no modes */
+    gtk_widget_set_visible (GTK_WIDGET (f->mode_row), known != NULL && prop_bool (f, "Enabled"));
+    adw_action_row_set_subtitle (f->mode_row, allowlist
+                                                  ? P_("Blocks everything except what your rules allow and the phone needs")
+                                                  : P_("Blocks what the blocklists and your rules name"));
+    f->syncing = TRUE;
+    adw_toggle_group_set_active_name (f->mode, name);
+    f->syncing = FALSE;
+    if (f->allowlist != allowlist)
+        adw_toggle_group_set_active_name (f->rule_kind, name);
+    f->allowlist = allowlist;
+}
+
 static void
 update_nav_subtitles (DnsFilter *f)
 {
@@ -942,7 +971,7 @@ update_nav_subtitles (DnsFilter *f)
     count = format_count (rules);
     text = g_strdup_printf (g_dngettext (PLINIUS_DOMAIN, "%u list, %s rules", "%u lists, %s rules", active), active,
                             count);
-    adw_action_row_set_subtitle (f->lists_nav, text);
+    adw_action_row_set_subtitle (f->lists_nav, prop_bool (f, "AllowedOnly") ? P_("Not used with the allowlist") : text);
     g_free (text);
     text = g_strdup_printf (g_dngettext (PLINIUS_DOMAIN, "%u rule", "%u rules", prop_uint (f, "RuleCount")),
                             prop_uint (f, "RuleCount"));
@@ -956,6 +985,14 @@ on_enable (DnsFilter *f)
 {
     if (!f->syncing)
         set_prop (f, "Enabled", g_variant_new_boolean (adw_switch_row_get_active (f->enable_row)));
+}
+
+static void
+on_mode (DnsFilter *f)
+{
+    if (!f->syncing)
+        set_prop (f, "AllowedOnly",
+                  g_variant_new_boolean (!g_strcmp0 (adw_toggle_group_get_active_name (f->mode), "allow")));
 }
 
 static void
@@ -1004,6 +1041,7 @@ static void
 refresh_main (DnsFilter *f)
 {
     update_status (f);
+    update_mode (f);
     update_nav_subtitles (f);
     call (f, "GetStats", g_variant_new ("(u)", 1), on_main_stats, NULL);
 }
@@ -1018,6 +1056,7 @@ main_page_new (DnsFilter *f)
     g_autoptr(GSimpleActionGroup) actions = g_simple_action_group_new ();
     g_autoptr(GSimpleAction) pause = g_simple_action_new ("pause", G_VARIANT_TYPE_UINT32);
     GtkWidget *navpage;
+    AdwToggle *toggle;
 
     group = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());
     f->enable_row = ADW_SWITCH_ROW (adw_switch_row_new ());
@@ -1027,6 +1066,25 @@ main_page_new (DnsFilter *f)
                                  P_("For every connection, the hotspot and USB devices included"));
     g_signal_connect_swapped (f->enable_row, "notify::active", G_CALLBACK (on_enable), f);
     adw_preferences_group_add (group, GTK_WIDGET (f->enable_row));
+
+    f->mode_row = ADW_ACTION_ROW (adw_action_row_new ());
+    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (f->mode_row), P_("Mode"));
+    f->mode = ADW_TOGGLE_GROUP (adw_toggle_group_new ());
+    toggle = adw_toggle_new ();
+    adw_toggle_set_name (toggle, "block");
+    adw_toggle_set_label (toggle, P_("Blocklist"));
+    adw_toggle_group_add (f->mode, toggle);
+    toggle = adw_toggle_new ();
+    adw_toggle_set_name (toggle, "allow");
+    adw_toggle_set_label (toggle, P_("Allowlist"));
+    adw_toggle_group_add (f->mode, toggle);
+    adw_toggle_group_set_active_name (f->mode, "block");
+    /* The explanation wraps instead of "Bloc…" */
+    adw_toggle_group_set_can_shrink (f->mode, FALSE);
+    gtk_widget_set_valign (GTK_WIDGET (f->mode), GTK_ALIGN_CENTER);
+    g_signal_connect_swapped (f->mode, "notify::active-name", G_CALLBACK (on_mode), f);
+    adw_action_row_add_suffix (f->mode_row, GTK_WIDGET (f->mode));
+    adw_preferences_group_add (group, GTK_WIDGET (f->mode_row));
 
     f->pause_row = ADW_ACTION_ROW (adw_action_row_new ());
     adw_preferences_row_set_title (ADW_PREFERENCES_ROW (f->pause_row), P_("Pause"));
@@ -3344,6 +3402,10 @@ on_properties_changed (GDBusProxy *proxy, GVariant *changed, GStrv invalidated, 
             update_nav_subtitles (f);
         } else if (!g_strcmp0 (name, "Status") || !g_strcmp0 (name, "Enabled") || !g_strcmp0 (name, "PausedUntil")) {
             update_status (f);
+            update_mode (f);
+        } else if (!g_strcmp0 (name, "AllowedOnly")) {
+            update_mode (f);
+            update_nav_subtitles (f);
         } else {
             refresh_settings (f);
             update_placeholders (f);
