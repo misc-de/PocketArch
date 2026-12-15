@@ -2,7 +2,7 @@
 
 pkgname=salutations
 pkgver=0.8.6
-pkgrel=1
+pkgrel=2
 pkgdesc="Mail for GNOME Online Accounts, adaptive for the phone, the mail app of the Plinius"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 url="https://github.com/ajdunevent/Salutations"
