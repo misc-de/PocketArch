@@ -428,9 +428,8 @@ Ubuntu Touch and Droidian work the same way.
 
 One image with everything a start needs: Arch Linux ARM with Phosh, the hardware layer and the
 kernel, plus ready apps such as Firefox, Maps, Calendar, Camera, Phone and Messages, and speech
-recognition. **The first public image is being prepared**; it will appear on
-[plinius.cais.de](https://plinius.cais.de/#get), together with Plinius Boot, the PC app that
-downloads and installs it.
+recognition. **Download it on [plinius.cais.de](https://plinius.cais.de/#get)**, together with
+Plinius Boot, the PC app that installs it on the phone.
 
 You need:
 
@@ -443,8 +442,8 @@ You need:
 ## Under the hood
 
 How the phone's hardware is reached and how to build an image yourself:
-**[TECHNICAL.md](TECHNICAL.md)** has the key facts, the full status, a comparison with
-other systems, the architecture, building, and the third-party projects and licenses.
+**[TECHNICAL.md](TECHNICAL.md)** has the key facts, the full status, the architecture,
+building, and the third-party projects and licenses.
 
 <p align="center"><sub>Plinius is an independent community project, not made by Volla.<br>
 Based on Arch Linux ARM. Not affiliated with or endorsed by Arch Linux.</sub></p>
