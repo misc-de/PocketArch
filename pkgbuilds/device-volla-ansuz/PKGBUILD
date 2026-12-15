@@ -2,7 +2,7 @@
 
 pkgname=device-volla-ansuz
 pkgver=0.5
-pkgrel=119
+pkgrel=120
 pkgdesc="Device configuration for Volla Phone Plinius (ansuz): binder, Android container, boot chain check, SSH over USB"
 arch=(any)
 license=(MIT)
@@ -150,7 +150,9 @@ source=(
 	org.plinius.connectivity.policy
 	plinius-user-agent.sh
 	plinius-user-agent.sudoers
-	halium-sysfs-perms.rc)
+	halium-sysfs-perms.rc
+	plinius-charger-boot
+	plinius-charger-boot.service)
 sha256sums=('ba5e6fb7d0b0fa1b4d69cb3aff66f8a416da2da0948a4b59e8304631d0e6753d'
 	'a57351d5f4a5215df6dce38679b9de851a71fe9d26ce5a90381ab3ea463c6660'
 	'c526c3b2a5936c082d8b9b18d52479961112ba821a4caac6d2948015a5dc2a29'
@@ -261,7 +263,9 @@ sha256sums=('ba5e6fb7d0b0fa1b4d69cb3aff66f8a416da2da0948a4b59e8304631d0e6753d'
 	'a26c066cf7290c1a4fdf37e01c5a43062d74610680b4a27f7c28657c0146f196'
 	'3dedbaff673d1f5f0bd218e00f9fe62f1cb65ddae232350636a4332bce930674'
 	'2a24700bc7e6c6968cbd5146aac1f198cee6c213b7d7ba219b7d339282ceb39c'
-	'7b4bf16ab277bb2b8456a0d5c0307ff8d204d453c5e83b2b99d1b2bbb8ba948d')
+	'7b4bf16ab277bb2b8456a0d5c0307ff8d204d453c5e83b2b99d1b2bbb8ba948d'
+	'c671326e637d7481e5c779d057d1516d3b7567a200c5324a0784c57838aef2d8'
+	'ac1fdd97dbd0a08db2bba94887aff68e93501afb349cad9a953ecf6c09e9f8d6')
 
 package() {
 	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
@@ -456,6 +460,12 @@ package() {
 		"$pkgdir/usr/lib/systemd/system/mount-android-partitions.service.d/plinius.conf"
 	# Container start without the 5 s wait for keystore2 in Android's init.rc
 	install -Dm755 plinius-android-initrc -t "$pkgdir/usr/lib/plinius"
+	# One restart when the boot loader started the phone in charger mode (switched off, on USB power):
+	# the Android container starts next to no HALs then
+	install -Dm755 plinius-charger-boot -t "$pkgdir/usr/lib/plinius"
+	install -Dm644 plinius-charger-boot.service -t "$pkgdir/usr/lib/systemd/system"
+	install -d "$pkgdir/usr/lib/systemd/system/sysinit.target.wants"
+	ln -s ../plinius-charger-boot.service "$pkgdir/usr/lib/systemd/system/sysinit.target.wants/"
 	install -Dm644 lxc-android-config-plinius.conf \
 		"$pkgdir/usr/lib/systemd/system/lxc-android-config.service.d/plinius.conf"
 	# Login without waiting for NetworkManager (network.target)

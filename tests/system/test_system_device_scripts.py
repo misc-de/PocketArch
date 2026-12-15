@@ -117,6 +117,70 @@ def test_initrc_already_mounted(tmp_path, fake_bin):
     assert r.returncode == 0 and not out.exists() and fake_bin.calls("mount") == []
 
 
+# --- plinius-charger-boot ---
+
+def boot_tag(mode):
+    # As read on the phone: size 0x10, tag 0x41000802, boot mode, boot type 2
+    return b"".join(n.to_bytes(4, "little") for n in (0x10, 0x41000802, mode, 2))
+
+
+def charger_boot(tmp_path, fake_bin, content, marked=False):
+    tag = tmp_path / "atag,boot"
+    tag.write_bytes(content)
+    marker = tmp_path / "lib" / "plinius" / "charger-boot"
+    if marked:
+        marker.parent.mkdir(parents=True)
+        marker.touch()
+    script = copy(tmp_path, "plinius-charger-boot", {
+        "/proc/device-tree/chosen/atag,boot": tag,
+        "/var/lib/plinius/charger-boot": marker,
+    }, check_left=("=/proc", "=/var"))
+    # The marker has to be there before the restart
+    fake_bin.stub("systemctl", f'[ -e "{marker}" ]')
+    fake_bin.stub("sync")
+    return run(["sh", script], fake_bin.env(isolated=True)), marker
+
+
+@pytest.mark.parametrize("mode", [8, 9])
+def test_charger_mode_restarts_once(tmp_path, fake_bin, mode):
+    r, marker = charger_boot(tmp_path, fake_bin, boot_tag(mode))
+    assert r.returncode == 0, r.stderr
+    assert fake_bin.calls("systemctl") == [["reboot", "--force"]]
+    assert fake_bin.calls("sync") == [[str(marker), str(marker.parent)]]
+
+
+def test_charger_mode_after_a_restart_starts_anyway(tmp_path, fake_bin):
+    r, marker = charger_boot(tmp_path, fake_bin, boot_tag(8), marked=True)
+    assert r.returncode == 0 and "starting anyway" in r.stderr
+    assert fake_bin.calls("systemctl") == []
+    # Stays until a normal start, or every other start would restart
+    assert marker.exists()
+
+
+def test_charger_mode_without_a_marker_on_disk_does_not_restart(tmp_path, fake_bin):
+    (tmp_path / "lib").write_text("no directory")
+    r, _ = charger_boot(tmp_path, fake_bin, boot_tag(8))
+    assert r.returncode != 0
+    assert fake_bin.calls("systemctl") == []
+
+
+@pytest.mark.parametrize("marked", [True, False])
+@pytest.mark.parametrize("content", [boot_tag(0), boot_tag(2), boot_tag(0x108), b""])
+def test_other_boot_modes_go_on_and_clear_the_marker(tmp_path, fake_bin, content, marked):
+    r, marker = charger_boot(tmp_path, fake_bin, content, marked)
+    assert r.returncode == 0, r.stderr
+    assert fake_bin.calls("systemctl") == []
+    assert not marker.exists()
+    assert ("Normal start after" in r.stdout) == marked
+
+
+def test_charger_boot_runs_before_the_container():
+    unit = (DEV / "plinius-charger-boot.service").read_text()
+    before = " ".join(l[7:] for l in unit.splitlines() if l.startswith("Before=")).split()
+    assert {"mount-android-partitions.service", "lxc-android-config.service"} <= set(before)
+    assert "DefaultDependencies=no" in unit
+
+
 # --- plinius-dev-acl ---
 
 @pytest.mark.parametrize("acl", [True, False])
@@ -702,7 +766,7 @@ def test_schwupp_launcher(tmp_path, fake_bin):
 def test_all_device_shell_scripts_are_covered():
     # A new script in the package should get a test here (or a reason in this list)
     covered = {"droid-get-bt-address.sh", "keyring-prompter-wait", "plinius-android-initrc",
-               "plinius-dev-acl", "plinius-display-nfc", "plinius-drop-setuid", "plinius-hide-apps",
+               "plinius-charger-boot", "plinius-dev-acl", "plinius-display-nfc", "plinius-drop-setuid", "plinius-hide-apps",
                "plinius-nfc-power", "plinius-polkit-helper", "plinius-udev-reload",
                "plinius-user-sessions-generator", "plinius-wlan", "plinius-prompt.sh",
                "plinius-aliases.sh", "plinius-mobile-firewall", "plinius-hardware-info",

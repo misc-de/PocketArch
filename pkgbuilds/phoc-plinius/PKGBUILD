@@ -2,7 +2,7 @@
 
 pkgname=phoc-plinius
 pkgver=0.59.0
-pkgrel=31
+pkgrel=32
 pkgdesc="Phosh compositor with embedded, patched wlroots 0.20.2 as upstream intends"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 url="https://gitlab.gnome.org/World/Phosh/phoc"
@@ -84,6 +84,7 @@ source=(
 	0055-server-The-screens-in-grayscale-on-request.patch
 	0056-seat-Without-a-shell-the-buttons-reach-the-client-shown.patch
 	0057-backend-drm-Take-off-a-doze-the-compositor-before-left-set.patch
+	0058-render-Red-while-a-change-of-the-start-system-is-not-accepted.patch
 	plinius-privileged.conf
 )
 sha256sums=('SKIP'
@@ -142,6 +143,7 @@ sha256sums=('SKIP'
 	'6f3e24faa064ca436c3acaf6cbffaf0c53f33c1a1bc6ed39900bcb7c2a9bbe3d'
 	'612b50efd164bc6ded7aba16e305d1d7cf56cc9770638b49b5a687ae6652dfa6'
 	'c07e2df5584bd92f784f231e5c11d9fd1d749ff758881d5ae9dc19156f561cd2'
+	'b23d5a9a32e8c2b320387d25082a44616761840352f6e50adbed32b92c1f619b'
 	'66476a15e3f89600e85acae08d4a08e4d3f61d0479cf4e70b846fea03f364151')
 
 prepare() {
@@ -311,6 +313,9 @@ prepare() {
 	# Phosh or the greeter started anew while the always-on display was shown came up on a frozen
 	# panel: the kernel keeps DOZE_ACTIVE over the end of the compositor that set it
 	patch -d phoc/subprojects/wlroots-0.20.x -Np1 -i "$srcdir/0057-backend-drm-Take-off-a-doze-the-compositor-before-left-set.patch"
+	# Red start-up logo and plain red backgrounds, no effects, while a change of the start system
+	# (plinius-bootcheck) is not accepted, as the password prompt before
+	patch -d phoc -Np1 -i "$srcdir/0058-render-Red-while-a-change-of-the-start-system-is-not-accepted.patch"
 }
 
 build() {

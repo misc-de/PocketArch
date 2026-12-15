@@ -76,7 +76,7 @@ network.
   screen and follows a new PIN, or asks for a password of its own; chosen at the first start,
   changed in Settings; no keyring prompt above the lock screen
 - **Security and privacy:** encryption of the data partition with a password at boot; a DNS filter
-  against ads, trackers and malware with rules per app, also for clients of the hotspot and of USB; no forwarding between the phone's networks
+  against ads, trackers and malware with rules per app, or an allowlist that blocks everything without a rule, also for clients of the hotspot and of USB; no forwarding between the phone's networks
   unless switched on in Settings (hotspot, USB network and Android have rules of their own); SSH
   over the USB network with a key, more networks and login with the PIN switched on in Settings;
   SSH host and login keys only Ed25519 and ML-DSA-44, neither RSA nor ECDSA, key exchange only
@@ -182,7 +182,11 @@ partition and the Android image, then hands over to systemd.
 Before the password it compares the boot chain with the copy of plinius-bootcheck's reference in the
 LUKS2 header and warns full screen, with the prompt in red, if something changed. It never shows an
 all-clear, since a swapped ramdisk could show one too; the system compares that copy with its
-encrypted reference after the start.
+encrypted reference after the start. Until the change is accepted in Settings, the start-up logo stays
+red and the background of the desktop and the lock screen is plain red.
+
+A phone that was switched off and gets power over USB is started by the bootloader in charger mode, in
+which the Android container starts hardly any drivers; the system then restarts once into the normal mode.
 
 With an SD card in the phone, the bootloader shows its boot menu first; it also carries the previous
 kernel as a fallback, trial starts of a new ramdisk and a rescue system. An installation on the SD

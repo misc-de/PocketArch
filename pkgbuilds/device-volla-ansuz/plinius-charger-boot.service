@@ -1,0 +1,14 @@
+[Unit]
+Description=Restart into the normal mode after a start in charger mode
+DefaultDependencies=no
+ConditionPathExists=/proc/device-tree/chosen/atag,boot
+After=systemd-remount-fs.service
+Before=mount-android-system.service mount-android-partitions.service mount-halium-overlay.service
+Before=lxc-android-config-mount-apexes.service lxc-android-config.service sysinit.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/plinius/plinius-charger-boot
+
+[Install]
+WantedBy=sysinit.target

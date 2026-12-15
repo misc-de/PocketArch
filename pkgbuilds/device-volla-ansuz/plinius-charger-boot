@@ -1,0 +1,38 @@
+#!/bin/sh
+# A switched-off phone that gets power over USB is started by the boot loader in charger mode.
+# Android's init then runs 'on charger' instead of late-init: the container takes 38 s instead of
+# a few, most HALs never start, and Wi-Fi, Bluetooth, NFC, fingerprint and sensors wait for them
+# (measured 2026-12-15). The kernel's charger drivers are in that mode too, so this does not
+# patch Android over it but restarts once: after a restart the boot mode is the normal one.
+# The marker keeps it at one restart; only a start in normal mode removes it.
+# Usage: plinius-charger-boot   (plinius-charger-boot.service, before the Android container)
+set -eu
+
+tag=/proc/device-tree/chosen/atag,boot
+marker=/var/lib/plinius/charger-boot
+
+# struct tag_bootmode, little endian: size 0x10, tag 0x41000802, boot mode, boot type. Boot mode
+# 8 is charging while switched off, 9 the same with a low battery
+case $(od -An -tx1 -N12 "$tag" | tr -d ' \n') in
+100000000208004108000000 | 100000000208004109000000) ;;
+*)
+	if [ -e "$marker" ]; then
+		echo "Normal start after a start in charger mode"
+		rm -f "$marker"
+	fi
+	exit 0
+	;;
+esac
+
+if [ -e "$marker" ]; then
+	echo "Still in charger mode after a restart, starting anyway" >&2
+	exit 0
+fi
+
+# Without the marker on disk there is no restart (set -e): it could repeat forever
+mkdir -p "${marker%/*}"
+: > "$marker"
+sync "$marker" "${marker%/*}"
+echo "Started in charger mode, restarting into the normal one"
+# --force: nothing runs yet that would have to stop; systemd still unmounts everything
+exec systemctl reboot --force

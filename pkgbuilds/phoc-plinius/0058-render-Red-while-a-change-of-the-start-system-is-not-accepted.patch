@@ -1,0 +1,426 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 19:01:24 +0100
+Subject: [PATCH] render: Red while a change of the start system is not
+ accepted
+
+With a changed start system the password prompt of an encrypted phone is red,
+and so is the ramdisk's logo after it. phoc's start-up logo went back to the
+accent color, and the session looked as if nothing had happened.
+
+While plinius-bootcheck reports a change nobody accepted, the start-up logo is
+red (#c01c28, the prompt's red), and Phosh's backgrounds, on the desktop, under
+the app grid and on the lock screen, are drawn as a plain red. plinius-ambient's
+effect is left out and stands still. Accepting the change in Settings brings
+everything back at once; the wallpaper settings are never touched.
+
+Until the check after the start is through, the password prompt's result
+counts.
+---
+ src/boot-alert.c | 140 +++++++++++++++++++++++++++++++++++++++++++++++
+ src/boot-alert.h |  23 ++++++++
+ src/meson.build  |   2 +
+ src/render.c     |  46 +++++++++++++++-
+ src/server.c     |  36 ++++++++++++
+ src/server.h     |   1 +
+ src/spinner.c    |   6 ++
+ 7 files changed, 251 insertions(+), 3 deletions(-)
+ create mode 100644 src/boot-alert.c
+ create mode 100644 src/boot-alert.h
+
+diff --git a/src/boot-alert.c b/src/boot-alert.c
+new file mode 100644
+index 00000000..37ac5783
+--- /dev/null
++++ b/src/boot-alert.c
+@@ -0,0 +1,140 @@
++/*
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++
++#define G_LOG_DOMAIN "phoc-boot-alert"
++
++#include "phoc-config.h"
++#include "boot-alert.h"
++
++#include <gio/gio.h>
++
++/* plinius-bootcheck: what differs from the accepted start system, and that its check is through */
++#define CHECK_DIR     "/run/plinius-bootcheck"
++#define CHECK_CHANGED CHECK_DIR "/changed"
++#define CHECK_DONE    CHECK_DIR "/done"
++/* What the password prompt of an encrypted phone found before that */
++#define PROMPT_CHECK  "/run/plinius-crypt/prompt-check"
++
++/**
++ * PhocBootAlert:
++ *
++ * Whether the start system (kernel, ramdisk, boot loader) was changed and nobody accepted that
++ * yet. The password prompt is red then; the start-up logo and Phosh's backgrounds stay red until
++ * the change is accepted in Settings.
++ *
++ * Emits `changed` when that turns.
++ */
++struct _PhocBootAlert {
++  GObject       parent;
++
++  gboolean      active;
++  GFileMonitor *monitor;
++};
++
++enum {
++  CHANGED,
++  N_SIGNALS
++};
++static guint signals[N_SIGNALS];
++
++G_DEFINE_TYPE (PhocBootAlert, phoc_boot_alert, G_TYPE_OBJECT)
++
++
++static gboolean
++read_active (PhocBootAlert *self, gboolean first)
++{
++  g_autofree char *changed = NULL;
++  g_autofree char *prompt = NULL;
++
++  if (g_file_get_contents (CHECK_CHANGED, &changed, NULL, NULL) && *changed)
++    return TRUE;
++
++  if (g_file_test (CHECK_DONE, G_FILE_TEST_EXISTS))
++    return FALSE;
++
++  /* The check is still running. At the start the prompt's result counts until then; later, when it
++   * was started anew, what was known before */
++  if (!first)
++    return self->active;
++
++  return g_file_get_contents (PROMPT_CHECK, &prompt, NULL, NULL) &&
++         g_str_equal (g_strchomp (prompt), "changed");
++}
++
++
++static void
++on_check_changed (PhocBootAlert *self)
++{
++  gboolean active = read_active (self, FALSE);
++
++  if (self->active == active)
++    return;
++
++  g_message ("Start system %s", active ? "changed, not accepted" : "accepted");
++  self->active = active;
++  g_signal_emit (self, signals[CHANGED], 0);
++}
++
++
++static void
++phoc_boot_alert_dispose (GObject *object)
++{
++  PhocBootAlert *self = PHOC_BOOT_ALERT (object);
++
++  if (self->monitor)
++    g_file_monitor_cancel (self->monitor);
++  g_clear_object (&self->monitor);
++
++  G_OBJECT_CLASS (phoc_boot_alert_parent_class)->dispose (object);
++}
++
++
++static void
++phoc_boot_alert_class_init (PhocBootAlertClass *klass)
++{
++  GObjectClass *object_class = G_OBJECT_CLASS (klass);
++
++  object_class->dispose = phoc_boot_alert_dispose;
++
++  signals[CHANGED] = g_signal_new ("changed", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0,
++                                   NULL, NULL, NULL, G_TYPE_NONE, 0);
++}
++
++
++static void
++phoc_boot_alert_init (PhocBootAlert *self)
++{
++  g_autoptr (GFile) dir = g_file_new_for_path (CHECK_DIR);
++  g_autoptr (GError) err = NULL;
++
++  /* Also before the directory is there: GLib looks for it every few seconds */
++  self->monitor = g_file_monitor_directory (dir, G_FILE_MONITOR_WATCH_MOVES, NULL, &err);
++  if (self->monitor) {
++    g_signal_connect_swapped (self->monitor, "changed", G_CALLBACK (on_check_changed), self);
++  } else {
++    g_warning ("Can't watch %s: %s", CHECK_DIR, err->message);
++  }
++
++  self->active = read_active (self, TRUE);
++}
++
++
++PhocBootAlert *
++phoc_boot_alert_new (void)
++{
++  return g_object_new (PHOC_TYPE_BOOT_ALERT, NULL);
++}
++
++
++/**
++ * phoc_boot_alert_get_active:
++ * @self: (nullable): The alert
++ *
++ * Returns: %TRUE while a change of the start system is not accepted
++ */
++gboolean
++phoc_boot_alert_get_active (PhocBootAlert *self)
++{
++  return self && self->active;
++}
+diff --git a/src/boot-alert.h b/src/boot-alert.h
+new file mode 100644
+index 00000000..796d0b18
+--- /dev/null
++++ b/src/boot-alert.h
+@@ -0,0 +1,23 @@
++/*
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++
++#pragma once
++
++#include <glib-object.h>
++
++G_BEGIN_DECLS
++
++/* The red of the encryption password prompt while the start system is changed: #c01c28 */
++#define PHOC_BOOT_ALERT_RED   (0xc0 / 255.0f)
++#define PHOC_BOOT_ALERT_GREEN (0x1c / 255.0f)
++#define PHOC_BOOT_ALERT_BLUE  (0x28 / 255.0f)
++
++#define PHOC_TYPE_BOOT_ALERT (phoc_boot_alert_get_type ())
++
++G_DECLARE_FINAL_TYPE (PhocBootAlert, phoc_boot_alert, PHOC, BOOT_ALERT, GObject)
++
++PhocBootAlert *phoc_boot_alert_new        (void);
++gboolean       phoc_boot_alert_get_active (PhocBootAlert *self);
++
++G_END_DECLS
+diff --git a/src/meson.build b/src/meson.build
+index 9e207c37..8d23075c 100644
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -25,6 +25,8 @@ phoc_marshalers = gnome.genmarshal(
+ sources = files(
+   'bling.c',
+   'bling.h',
++  'boot-alert.c',
++  'boot-alert.h',
+   'cairo-texture.c',
+   'cairo-texture.h',
+   'child-root.c',
+diff --git a/src/render.c b/src/render.c
+index f7ed8cc7..ca7b410e 100644
+--- a/src/render.c
++++ b/src/render.c
+@@ -15,6 +15,7 @@
+ #include "phoc-tracing.h"
+ 
+ #include "bling.h"
++#include "boot-alert.h"
+ #include "cursor.h"
+ #include "input.h"
+ #include "layer-surface.h"
+@@ -402,15 +403,53 @@ has_visible_view (PhocDesktop *desktop, PhocWorkspace *workspace)
+ }
+ 
+ 
++/* While a change of the start system is not accepted: a background of Phosh's as a plain red one */
++static void
++render_boot_alert_iterator (PhocOutput         *output,
++                            struct wlr_surface *surface,
++                            struct wlr_box     *box,
++                            float               scale,
++                            void               *data)
++{
++  PhocRenderContext *ctx = data;
++  struct wlr_box dst_box = *box;
++  pixman_region32_t damage;
++
++  if (!wlr_surface_has_buffer (surface))
++    return;
++
++  phoc_utils_scale_box (&dst_box, scale);
++  phoc_utils_scale_box (&dst_box, output->wlr_output->scale);
++  phoc_output_transform_box (output, &dst_box);
++
++  if (phoc_utils_is_damaged (&dst_box, ctx->damage, NULL, &damage)) {
++    wlr_render_pass_add_rect (ctx->render_pass, &(struct wlr_render_rect_options){
++        .box = dst_box,
++        .color = {
++          .r = PHOC_BOOT_ALERT_RED * ctx->alpha,
++          .g = PHOC_BOOT_ALERT_GREEN * ctx->alpha,
++          .b = PHOC_BOOT_ALERT_BLUE * ctx->alpha,
++          .a = ctx->alpha,
++        },
++        .clip = &damage,
++      });
++  }
++  pixman_region32_fini (&damage);
++}
++
++
+ static void
+ render_layer (enum zwlr_layer_shell_v1_layer layer, PhocRenderContext *ctx)
+ {
+   GQueue *layer_surfaces = phoc_output_get_layer_surfaces_for_layer (ctx->output, layer);
+   PhocLayerSurface *ambient = find_ambient (ctx->output);
++  gboolean boot_alert = phoc_server_get_boot_alert (phoc_server_get_default ());
+ 
+   for (GList *l = layer_surfaces->head; l; l = l->next) {
+     PhocLayerSurface *layer_surface = PHOC_LAYER_SURFACE (l->data);
+     PhocPhoshThumbnail *thumbnail;
++    gboolean is_background = layer_surface_is (layer_surface, BACKGROUND_NAMESPACE) ||
++                             layer_surface_is (layer_surface, LOCKSCREEN_BACKGROUND_NAMESPACE);
+ 
+     if (layer_surface == ambient)
+       continue;
+@@ -418,7 +457,8 @@ render_layer (enum zwlr_layer_shell_v1_layer layer, PhocRenderContext *ctx)
+     ctx->alpha = phoc_layer_surface_get_alpha (layer_surface);
+     phoc_output_layer_surface_for_each_surface (ctx->output,
+                                                 layer_surface,
+-                                                render_surface_iterator,
++                                                boot_alert && is_background ?
++                                                render_boot_alert_iterator : render_surface_iterator,
+                                                 ctx);
+ 
+     /* Compositor rendered thumbnail overlays are drawn on top of the
+@@ -427,8 +467,8 @@ render_layer (enum zwlr_layer_shell_v1_layer layer, PhocRenderContext *ctx)
+     if (thumbnail)
+       render_thumbnail_overlay (thumbnail, ctx);
+ 
+-    if (ambient && ctx->alpha > 0 && (layer_surface_is (layer_surface, BACKGROUND_NAMESPACE) ||
+-                                      layer_surface_is (layer_surface, LOCKSCREEN_BACKGROUND_NAMESPACE))) {
++    /* Not drawn while the backgrounds are red: no frame callbacks, so the effect stands still */
++    if (ambient && !boot_alert && ctx->alpha > 0 && is_background) {
+       PhocDesktop *desktop = phoc_server_get_desktop (phoc_server_get_default ());
+ 
+       phoc_output_layer_surface_for_each_surface (ctx->output, ambient, render_surface_iterator, ctx);
+diff --git a/src/server.c b/src/server.c
+index b689b6e0..f513d73b 100644
+--- a/src/server.c
++++ b/src/server.c
+@@ -11,6 +11,7 @@
+ 
+ #include "phoc-config.h"
+ #include "phoc-enums.h"
++#include "boot-alert.h"
+ #include "debug-control.h"
+ #include "grayscale.h"
+ #include "privileged-clients.h"
+@@ -87,6 +88,7 @@ typedef struct _PhocServer {
+   PhocDebugControl    *debug_control;
+   PhocVirtualOutput   *virtual_output;
+   PhocGrayscale       *grayscale;
++  PhocBootAlert       *boot_alert;
+ 
+   PhocRenderer        *renderer;
+   PhocDesktop         *desktop;
+@@ -482,6 +484,20 @@ handle_new_surface (struct wl_listener *listener, void *data)
+ }
+ 
+ 
++/* Plinius: Phosh's backgrounds turn red or back at once */
++static void
++on_boot_alert_changed (PhocServer *self)
++{
++  PhocOutput *output;
++
++  if (!self->desktop)
++    return;
++
++  wl_list_for_each (output, &self->desktop->outputs, link)
++    phoc_output_damage_whole (output);
++}
++
++
+ static gboolean
+ phoc_server_initable_init (GInitable    *initable,
+                            GCancellable *cancellable,
+@@ -551,6 +567,8 @@ phoc_server_initable_init (GInitable    *initable,
+   self->debug_control = phoc_debug_control_new (self);
+   phoc_debug_control_set_exported (self->debug_control, TRUE);
+   self->grayscale = phoc_grayscale_new ();
++  self->boot_alert = phoc_boot_alert_new ();
++  g_signal_connect_swapped (self->boot_alert, "changed", G_CALLBACK (on_boot_alert_changed), self);
+ 
+   return TRUE;
+ }
+@@ -626,6 +644,7 @@ phoc_server_dispose (GObject *object)
+   g_clear_object (&self->debug_control);
+   g_clear_object (&self->virtual_output);
+   g_clear_object (&self->grayscale);
++  g_clear_object (&self->boot_alert);
+ 
+   G_OBJECT_CLASS (phoc_server_parent_class)->dispose (object);
+ }
+@@ -907,6 +926,23 @@ phoc_server_get_color_filter (PhocServer *self)
+   return phoc_grayscale_get_transform (self->grayscale);
+ }
+ 
++/**
++ * phoc_server_get_boot_alert:
++ * @self: The server
++ *
++ * Plinius: whether the start system was changed and that is not accepted yet. The start-up logo
++ * and Phosh's backgrounds are red then.
++ *
++ * Returns: %TRUE while the change is not accepted
++ */
++gboolean
++phoc_server_get_boot_alert (PhocServer *self)
++{
++  g_assert (PHOC_IS_SERVER (self));
++
++  return phoc_boot_alert_get_active (self->boot_alert);
++}
++
+ /**
+  * phoc_server_get_desktop:
+  * @self: The server
+diff --git a/src/server.h b/src/server.h
+index b3b71fb3..83518dd8 100644
+--- a/src/server.h
++++ b/src/server.h
+@@ -75,6 +75,7 @@ gint                   phoc_server_get_session_exit_status (PhocServer *self);
+ PhocRenderer          *phoc_server_get_renderer            (PhocServer *self);
+ struct wlr_color_transform *
+                        phoc_server_get_color_filter        (PhocServer *self);
++gboolean               phoc_server_get_boot_alert          (PhocServer *self);
+ PhocDesktop           *phoc_server_get_desktop             (PhocServer *self);
+ PhocInput             *phoc_server_get_input               (PhocServer *self);
+ PhocConfig            *phoc_server_get_config              (PhocServer *self);
+diff --git a/src/spinner.c b/src/spinner.c
+index a12ec11e..6675b3c1 100644
+--- a/src/spinner.c
++++ b/src/spinner.c
+@@ -12,6 +12,7 @@
+ #include "phoc-types.h"
+ 
+ #include "bling.h"
++#include "boot-alert.h"
+ #include "cairo-texture.h"
+ #include "server.h"
+ #include "spinner.h"
+@@ -449,6 +450,11 @@ bling_map (PhocBling *bling)
+   if (phoc_spinner_has_logo () && !self->mark) {
+     PhocColor accent = phoc_style_manager_get_accent_color (phoc_style_manager_get_default ());
+ 
++    /* As the password prompt and the ramdisk's logo before */
++    if (phoc_server_get_boot_alert (server)) {
++      accent = (PhocColor){ PHOC_BOOT_ALERT_RED, PHOC_BOOT_ALERT_GREEN, PHOC_BOOT_ALERT_BLUE, 1.0f };
++    }
++
+     self->mark = load_png (LOGO_MARK);
+     self->wordmark = load_png (LOGO_WORDMARK);
+     self->text = get_logo_text ();
+-- 
+2.56.1
+
