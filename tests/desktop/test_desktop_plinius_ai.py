@@ -3807,6 +3807,7 @@ APPS = [App("org.gnome.Snapshot.desktop", "Kamera", "Camera", ["Foto", "Video"])
         App("org.gnome.Settings.desktop", "Einstellungen"),
         App("waydroid.com.android.settings.desktop", "Einstellungen"),
         App("waydroid.org.example.bank.desktop", "Meine Bank"),
+        App("waydroid.com.spotify.music.desktop", "Spotify"),
         App("hidden.desktop", "Kamera Geheim", show=False)]
 
 
@@ -3828,6 +3829,18 @@ def apps(ai, monkeypatch):
     ("Starte meine Bank", "waydroid.org.example.bank.desktop"),
     ("Lance le Webbrowser", "firefox.desktop"),
     ("Öffne die Stoppuhr", "org.gnome.clocks.desktop"),
+    ("Bitte starte Spotify.", "waydroid.com.spotify.music.desktop"),
+    ("Kannst du Spotify starten?", "waydroid.com.spotify.music.desktop"),
+    ("Könntest du bitte mal die Kamera öffnen?", "org.gnome.Snapshot.desktop"),
+    ("Können Sie mir Firefox aufmachen, bitte?", "firefox.desktop"),
+    ("Öffnen Sie die Kamera", "org.gnome.Snapshot.desktop"),
+    ("Spotify starten", "waydroid.com.spotify.music.desktop"),
+    ("Die Kamera öffnen, bitte.", "org.gnome.Snapshot.desktop"),
+    ("Could you please open Spotify?", "waydroid.com.spotify.music.desktop"),
+    ("Please launch Firefox", "firefox.desktop"),
+    ("Peux-tu ouvrir Spotify ?", "waydroid.com.spotify.music.desktop"),
+    ("Pouvez-vous lancer Firefox ?", "firefox.desktop"),
+    ("¿Puedes abrir Spotify, por favor?", "waydroid.com.spotify.music.desktop"),
 ])
 def test_apps_are_opened_by_name(ai, apps, text, app):
     assert ai.rules(text, "other") == "app"
@@ -3840,6 +3853,9 @@ def test_apps_are_opened_by_name(ai, apps, text, app):
     ("Starte einen Timer über 5 Minuten", "timer"), ("Starte das Radio", "music"), ("Öffne die Tür", "other"),
     ("Mach das Licht an", "setting"), ("Starte den Hotspot", "setting"), ("Ruf Anna an", "call"),
     ("Starte Kamera Geheim", "other"), ("Wie spät ist es?", "time"), ("Starte die Uhr", "timer"),
+    ("Wie kann ich Spotify öffnen?", "question"), ("Kannst du die Tür öffnen?", "other"),
+    ("Kannst du das Telefon neu starten?", "other"), ("Kannst du Spotify?", "question"),
+    ("Die Stadt ist Spotify.", "music"), ("Spiel Spotify", "music"), ("Den Hotspot starten", "setting"),
 ])
 def test_other_requests_open_no_app(ai, apps, text, model):
     assert ai.rules(text, model) != "app"
@@ -3852,9 +3868,21 @@ def test_an_app_that_is_not_there(ai, apps):
 
 @pytest.mark.parametrize("text, target", [("Öffne die Kamera-App", "Kamera"), ("Starte mir mal Firefox", "Firefox"),
                                           ("Mach bitte die Uhr auf", "Uhr"), ("Öffne", None), ("Öffne 7 Zwerge", None),
-                                          ("Open my banking app please", "banking"), ("Kamera", None)])
+                                          ("Open my banking app please", "banking"), ("Kamera", None),
+                                          ("Startet Firefox", "Firefox"), ("Lancelot Firefox", None),
+                                          ("Kannst du mir sagen, wie spät es ist?", None),
+                                          ("Wann Firefox öffnen", None), ("Bitte die Uhr aufmachen", "Uhr")])
 def test_app_target(ai, text, target):
     assert ai.app_target(text) == target
+
+
+@pytest.mark.parametrize("name, app", [
+    ("Spotify", "waydroid.com.spotify.music.desktop"), ("spotify.", "waydroid.com.spotify.music.desktop"),
+    ("Einstellungen", "org.gnome.Settings.desktop"),  # the phone's own before Android's
+    ("Firefox", None), ("Spotifi", None), ("Kamera Geheim", None), ("", None), ("-", None)])
+def test_app_named_takes_the_exact_name_alone(ai, apps, name, app):
+    found = ai.app_named(name)
+    assert (found and found.get_id()) == app
 
 
 def test_app_score_of_an_empty_name(ai):

@@ -99,16 +99,18 @@ def vocab(ai, contacts=(), media=(), apps=()):
 def test_hotwords_command_words_then_the_open_areas(ai):
     vocab(ai, ["Anna Müller"], ["1LIVE"], ["Snapshot"])
     words = ai.hotwords("de", set(ALL))
-    assert words[:9] == ["Ruf", "Spiel", "Öffne", "Mach", "Stell", "Ja", "Nein", "Stopp", "Danke"]
-    assert words[9:] == ["Anna Müller", "1LIVE", "Snapshot"]
+    assert words[:12] == ["Ruf", "Spiel", "Öffne", "Mach", "Stell", "Ja", "Nein", "Stopp", "Danke", "Starte",
+                          "Bitte starte", "Bitte öffne"]
+    assert words[12:] == ["Anna Müller", "1LIVE", "Snapshot"]
     # Closed areas give nothing; the apps are no one's data
-    assert ai.hotwords("de", {"calls"})[9:] == ["Snapshot"]
+    assert ai.hotwords("de", {"calls"})[12:] == ["Snapshot"]
     # English, French and Spanish have their own command words; a language without any gets the names alone
     assert ai.hotwords("en", set(ALL)) == ["Call", "Play", "Open", "Turn", "Set", "Yes", "No", "Stop", "Thanks",
-                                           "Anna Müller", "1LIVE", "Snapshot"]
-    assert ai.hotwords("fr", set())[:10] == ["Appelle", "Joue", "Ouvre", "Mets", "Allume", "Éteins", "Oui", "Non",
-                                             "Stop", "Merci"]
+                                           "Start", "Launch", "Anna Müller", "1LIVE", "Snapshot"]
+    assert ai.hotwords("fr", set())[:11] == ["Appelle", "Joue", "Ouvre", "Mets", "Allume", "Éteins", "Oui", "Non",
+                                             "Stop", "Merci", "Lance"]
     assert ai.hotwords("es", set())[:3] == ["Llama", "Pon", "Abre"]
+    assert "Inicia" in ai.hotwords("es", set())
     assert ai.hotwords("it", set(ALL)) == ["Anna Müller", "1LIVE", "Snapshot"]
 
 
@@ -128,9 +130,9 @@ def test_hotwords_take_the_follow_up_days_while_events_can_be_asked_about(ai, mo
     ai.remember(None, "events", [], "de")
     words = ai.hotwords("de", set(ALL))
     # After the command words, before the names: "Und morgen?" was heard as "T S F"
-    assert words[9:15] == ["Und heute", "Und morgen", "Und übermorgen", "Und nächste Woche", "Und am Wochenende",
+    assert words[12:18] == ["Und heute", "Und morgen", "Und übermorgen", "Und nächste Woche", "Und am Wochenende",
                            "Und nächsten Monat"]
-    assert words[15:22] == [f"Und am {d}" for d in ai.DAYS["de"]] and words[22:] == ["Anna Müller"]
+    assert words[18:25] == [f"Und am {d}" for d in ai.DAYS["de"]] and words[25:] == ["Anna Müller"]
     # Each language its own, in the form of its follow-up question
     assert "And tomorrow" in ai.hotwords("en", set(ALL)) and "And on Friday" in ai.hotwords("en", set(ALL))
     assert "Et demain" in ai.hotwords("fr", set(ALL)) and "Et vendredi" in ai.hotwords("fr", set(ALL))
@@ -160,7 +162,7 @@ def test_hotwords_once_each_and_at_most_600(ai):
     vocab(ai, ["Danke", "anna müller", "Anna Müller", " ", "Ánna Müller"] + [f"Name {i}" for i in range(700)])
     words = ai.hotwords("de", set(ALL))
     # Folded alike counts once (the first stays); empty ones are left out
-    assert words[9:11] == ["anna müller", "Name 0"] and len(words) == ai.VOCAB_MAX == 600
+    assert words[12:14] == ["anna müller", "Name 0"] and len(words) == ai.VOCAB_MAX == 600
 
 
 @pytest.mark.parametrize("language,words,opts", [

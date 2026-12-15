@@ -28,6 +28,8 @@ with no show named the newest episode of them all),
 the first YouTube hit for a song, tells what is new in the subscriptions (episodes not started, videos not
 played, from the last week) and records a voice memo: announced first, then recorded until the assistant
 button (any press set for the assistant, or a long press at "Nothing") ends and saves it.
+Apps, Android's too, start by name ("Starte Spotify", "Kannst du die Kamera öffnen?"); a name Emilia finds
+nothing for starts the app called exactly so.
 Which data it may use is set in GNOME Settings > Assistant > Access to Your Data (data-access in org.plinius.ai): contacts,
 calls, messages, email, calendar, notifications, music (Emilia) and files and photos. A request into an area switched off there
 reads nothing of it and says so; "Gibt's was Neues?" names only what is open.
@@ -5791,20 +5793,32 @@ def launch_app(desktop_id):
                     "--", "gio", "launch", path], check=True, timeout=15)
 
 
-OPEN_APP = re.compile(r"^\W*(bitte\s+)?(öffne\w*|starte?|open|launch|ouvre|lance|abre|ábreme|inicia|arranca|"
+# "Kannst du …", "Could you please …": a request put as a question; what follows is read like the plain one
+APP_ASKED = re.compile(r"^\W*((kannst|könntest|würdest)\s+du|(können|könnten|würden)\s+sie|(can|could|would)\s+you|"
+                       r"(peux|pourrais)[\s-]tu|tu\s+(peux|pourrais)|(pouvez|pourriez)[\s-]vous|vous\s+pouvez|"
+                       r"puedes?|podrías?)\b", re.I)
+OPEN_APP = re.compile(r"^\W*((bitte|please|por favor)\W+)?((öffne[nt]?|start(e[nt]?)?)\b(\s+sie\b)?|"
+                      r"(open|launch|ouvr(e|ez|ir)|lance[rz]?|abre|abra|abrir|ábreme|inicia|inicie|iniciar|arranca|arrancar)\b|"
                       r"mach\s+(?P<mach>.+?)\s+auf\W*$)", re.I)
+APP_OPEN = re.compile(r"^(?P<name>.+?)\s+(starten|öffnen|aufmachen)(\W+bitte)?\W*$", re.I)  # "Spotify starten"
 APP_FILLER = re.compile(r"\b(bitte|please|mal|mir|die|den|das|der|the|la|le|les|l|my|meine?n?|mon|ma|mes|apps?|"
                         r"anwendung|application|programm|s'il te plaît|s'il vous plaît|für mich|for me|por favor|el|los|"
                         r"las|mi|mis|aplicación|programa)\b", re.I)
 
 
 def app_target(text):
-    """The app's name in "Öffne die Kamera-App", "Mach die Uhr auf", "Launch Firefox"; None for anything else, or
-    for more than three words (a timer, a station or a search, not a name)."""
+    """The app's name in "Öffne die Kamera-App", "Mach die Uhr auf", "Launch Firefox", "Kannst du Spotify starten?",
+    "Spotify öffnen"; None for anything else, or for more than three words (a timer, a station or a search, not a
+    name)."""
+    text = APP_ASKED.sub("", text)
     m = OPEN_APP.match(text)
-    if not m:
+    if m:
+        t = m["mach"] if m["mach"] else text[m.end():]
+    elif (m := APP_OPEN.match(text)) and not QFORM.search(text):
+        t = m["name"]
+    else:
         return None
-    t = APP_FILLER.sub(" ", m["mach"] if m["mach"] else text[m.end():])
+    t = APP_FILLER.sub(" ", t)
     t = re.sub(r"\s+", " ", re.sub(r"[^\w\s+]|_", " ", t)).strip()
     return t if t and len(t.split()) <= 3 and not re.search(r"\d", t) else None
 
@@ -5839,6 +5853,13 @@ def find_app(name):
     return best if score >= 0.8 else None
 
 
+def app_named(name):
+    """The installed app called exactly so; the phone's own before an Android app of the same name."""
+    said = compact(name)
+    found = [a for a in Gio.AppInfo.get_all() if said and a.should_show() and compact(a.get_display_name() or "") == said]
+    return min(found, key=lambda a: (a.get_id() or "").startswith("waydroid."), default=None)
+
+
 def do_app(text, f, lang, rnd):
     name = app_target(text) or ""
     info = find_app(name)
@@ -5846,6 +5867,10 @@ def do_app(text, f, lang, rnd):
         return P(lang, f, de=f"Ich finde keine App „{name}“.", en=f"I can't find an app called {name}.",
                  fr=f"Je ne trouve pas d'application « {name} ».",
                  es=f"No encuentro ninguna aplicación llamada {name}.")
+    return start_app(info, f, lang, rnd)
+
+
+def start_app(info, f, lang, rnd):
     rnd.raw2 = info.get_id()
     launch_app(info.get_id())
     rnd.silent = True  # the app on the screen says it
@@ -6619,6 +6644,9 @@ def do_music(text, f, lang, rnd):
                      en="That needs YouTube switched on in Emilia.", fr="Il faut activer YouTube dans Emilia.",
                                                                      es="Para eso hay que activar YouTube en Emilia.")
         if hit is None:
+            info = app_named(arg)
+            if info is not None:  # "Bitte starte Spotify" heard as "Die Stadt ist Spotify": no music, the app
+                return start_app(info, f, lang, rnd)
             if tool == "play_youtube":
                 return P(lang, f, de=f"Zu „{arg}“ habe ich bei YouTube nichts gefunden.", en=f"Nothing found for {arg} on YouTube.",
                          fr=f"Rien trouvé pour « {arg} » sur YouTube.",
@@ -6961,10 +6989,13 @@ def start_dictation(language, headset=False, words=()):
 # Parakeet prefers them a little: measured on the phone with 20 spoken requests, 11 heard right instead of 4.
 # The command words are those of the requests ("Off the" was heard for "Öffne"), in the languages the assistant
 # speaks; the effect is measured for German.
-COMMAND_WORDS = {"de": ("Ruf", "Spiel", "Öffne", "Mach", "Stell", "Ja", "Nein", "Stopp", "Danke"),
-                 "en": ("Call", "Play", "Open", "Turn", "Set", "Yes", "No", "Stop", "Thanks"),
-                 "fr": ("Appelle", "Joue", "Ouvre", "Mets", "Allume", "Éteins", "Oui", "Non", "Stop", "Merci"),
-                 "es": ("Llama", "Pon", "Abre", "Activa", "Desactiva", "Enciende", "Apaga", "Sí", "No", "Para", "Gracias")}
+COMMAND_WORDS = {"de": ("Ruf", "Spiel", "Öffne", "Mach", "Stell", "Ja", "Nein", "Stopp", "Danke",
+                        "Starte", "Bitte starte", "Bitte öffne"),  # "Bitte starte" was heard as "Die Stadt ist"
+                 "en": ("Call", "Play", "Open", "Turn", "Set", "Yes", "No", "Stop", "Thanks", "Start", "Launch"),
+                 "fr": ("Appelle", "Joue", "Ouvre", "Mets", "Allume", "Éteins", "Oui", "Non", "Stop", "Merci",
+                        "Lance"),
+                 "es": ("Llama", "Pon", "Abre", "Activa", "Desactiva", "Enciende", "Apaga", "Sí", "No", "Para", "Gracias",
+                        "Inicia")}
 VOCAB_EVERY = 600    # seconds the names are kept before they are read anew (after a request, never during one)
 VOCAB_MAX = 600      # phrases, as many as plinius-dictate takes
 VOCAB_ARTISTS = 200  # Emilia's artists with the most tracks

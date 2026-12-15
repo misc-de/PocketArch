@@ -6,6 +6,7 @@
 import datetime
 import email.utils
 import json
+import types
 
 import pytest
 from gi.repository import Gio
@@ -79,6 +80,7 @@ def music(ai, emilia, monkeypatch):
     monkeypatch.setattr(ai, "llm", lambda *a, **k: stage2["out"])
     monkeypatch.setattr(ai, "locked", lambda: False)
     monkeypatch.setattr(ai, "player", lambda: None)
+    monkeypatch.setattr(ai.Gio, "AppInfo", types.SimpleNamespace(get_all=list))  # not this computer's apps
 
     def run(out, text="", f=False, lang="de"):
         stage2["out"] = out
@@ -472,6 +474,45 @@ def test_do_music_failures(ai, emilia, music, monkeypatch, out, answers, said):
     emilia.answers.update(answers)
     reply, rnd = music(out)
     assert reply == said and not rnd.silent
+
+
+@pytest.fixture
+def spotify(ai, music, monkeypatch):
+    """Spotify (Android) installed; the apps started."""
+    app = types.SimpleNamespace(should_show=lambda: True, get_id=lambda: "waydroid.com.spotify.music.desktop",
+                                get_display_name=lambda: "Spotify")
+    monkeypatch.setattr(ai.Gio, "AppInfo", types.SimpleNamespace(get_all=lambda: [app]))
+    launched = []
+    monkeypatch.setattr(ai, "launch_app", launched.append)
+    return launched
+
+
+def test_an_app_heard_as_music_is_started(ai, music, spotify, monkeypatch):
+    """"Bitte starte Spotify" was heard as "Die Stadt ist Spotify": Emilia has nothing of that name."""
+    monkeypatch.setattr(ai, "play_by_name", lambda kind, q: None)
+    monkeypatch.setattr(ai, "play_genre", lambda q: None)
+    reply, rnd = music("play_any | Spotify", "Die Stadt ist Spotify.")
+    assert spotify == ["waydroid.com.spotify.music.desktop"]
+    assert reply == "Spotify startet." and rnd.silent and rnd.raw2 == spotify[0]
+    # Only the app's exact name: anything else is still said not to be found
+    reply, rnd = music("play_any | Spotify Hits", "Spiel Spotify Hits")
+    assert reply == "Zu „Spotify Hits“ habe ich in Emilia nichts gefunden." and len(spotify) == 1
+
+
+def test_music_found_in_emilia_goes_before_an_app_of_that_name(ai, music, spotify, monkeypatch):
+    monkeypatch.setattr(ai, "play_by_name", lambda kind, q: ("station", "Spotify", ""))
+    assert music("play_any | Spotify", "Spiel Spotify")[0] == "Ich spiele Spotify." and spotify == []
+
+
+@pytest.mark.parametrize("setup", ["locked", "area closed"])
+def test_no_app_from_music_on_the_locked_phone_or_with_media_closed(ai, music, spotify, monkeypatch, setup):
+    if setup == "locked":
+        monkeypatch.setattr(ai, "locked", lambda: True)
+    else:
+        monkeypatch.setattr(ai, "ACCESS", set(ai.AREAS) - {"media"})
+    monkeypatch.setattr(ai, "play_by_name", lambda kind, q: pytest.fail("not asked"))
+    music("play_any | Spotify", "Die Stadt ist Spotify.")
+    assert spotify == []
 
 
 @pytest.mark.parametrize("lang, said", [("en", "Nothing found for xyz on YouTube."),
