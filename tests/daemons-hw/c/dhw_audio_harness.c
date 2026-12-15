@@ -63,6 +63,7 @@ static gboolean fake_source_remove(guint id);
 static int fake_ioctl(int fd, unsigned long req, ...);
 static int fake_clock_gettime(clockid_t clock, struct timespec *t);
 static int fake_hw_get_module_by_class(const char *class_id, const char *inst, const struct hw_module_t **module);
+static int fake_mutex_lock(pthread_mutex_t *m, const char *name);
 
 #define fprintf harness_fprintf
 #define g_timeout_add fake_timeout_add
@@ -70,12 +71,14 @@ static int fake_hw_get_module_by_class(const char *class_id, const char *inst, c
 #define ioctl fake_ioctl
 #define clock_gettime fake_clock_gettime
 #define hw_get_module_by_class fake_hw_get_module_by_class
+#define pthread_mutex_lock(m) fake_mutex_lock(m, #m)
 /* Short pauses of a microphone that gives no data, so the tests run in a moment */
 #define IN_RETRY_MS 50
 #define IN_RETRY_MAX_MS 100
 #define main real_main
 #include "audio-hal-bridge.c"
 #undef main
+#undef pthread_mutex_lock
 #undef hw_get_module_by_class
 #undef clock_gettime
 #undef ioctl
@@ -236,6 +239,15 @@ static void event(const char *name)
 			else
 				exec_cmd(actions[a].cmd);
 		}
+}
+
+/* The event "out-lock": just before the bridge takes the lock around the HAL's output stream,
+ * which hal_sco() may hold to replace the stream */
+static int fake_mutex_lock(pthread_mutex_t *m, const char *name)
+{
+	if (!strcmp(name, "&b->hal_out_lock"))
+		event("out-lock");
+	return pthread_mutex_lock(m);
 }
 
 /* ---- The Android audio HAL ---- */

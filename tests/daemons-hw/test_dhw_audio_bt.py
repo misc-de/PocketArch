@@ -302,6 +302,50 @@ def test_hands_free_again_ends_the_silence(audio):
     assert states[0]["quiet"] == "1500" and states[1]["sco_state"] == "2" and states[1]["quiet"] == "0"
 
 
+def test_speaker_silent_on_the_way_into_hands_free(audio):
+    # PipeWire replaces the headset's sink: its music must not come out of the speaker meanwhile
+    out = audio(*HEADSET, "call:1:0", "idle", "bt", "remove:60", "bt", "idle", SINK,
+                sink_info("headset-head-unit", "msbc"), "idle", "bt",
+                "state:audio-hal-bridge.sco-hold:streaming", "idle", "bt")
+    states = bt(out)
+    assert [s["quiet"] for s in states] == ["0", "8000", "8000", "0"]
+    assert states[-1]["sco"] == "1"  # the HAL is on SCO: the silence ends
+
+
+def test_speaker_silent_while_the_profile_changes(audio):
+    # Changed by the user (another codec), twice in a row: the default is the speaker in between
+    out = audio(*HEADSET, "remove:60", "bt", 'meta:70:0:default.audio.sink:{"name":"hal_output"}', "quiet:40",
+                SINK, sink_info(), "remove:60", "bt", "idle", "bt")
+    assert [s["quiet"] for s in bt(out)] == ["1500", "1500", "1500"]
+
+
+@pytest.mark.parametrize("cmds", [
+    ['meta:70:0:default.audio.sink:{"name":"hal_output"}', "remove:60"],  # it plays nothing
+    ["remove:50", "remove:60"],                                          # the headset is gone
+    ["remove:60", "remove:50"],
+    [SINK.replace("output", "input").replace("60", "61").replace("Sink", "Source"), "remove:61"],
+])
+def test_speaker_not_silent_without_a_profile_change(audio, cmds):
+    out = audio(*HEADSET, *cmds, "idle", "bt")
+    assert bt(out)[-1]["quiet"] == "0"
+
+
+def test_no_new_silence_on_sco(audio):
+    out = audio(*HEADSET, *TO_SCO, "remove:60", "bt")
+    assert bt(out)[-1]["sco"] == "1" and bt(out)[-1]["quiet"] == "0"
+
+
+def test_switch_given_up_shortens_the_silence(audio):
+    out = audio(*HEADSET, "call:1:0", "idle", "remove:60", "idle", "bt", "fire:8000", "bt")
+    assert "the headset did not take hands-free" in out
+    assert [s["quiet"] for s in bt(out)] == ["8000", "1500"]
+
+
+def test_headset_gone_during_the_switch_ends_the_silence(audio):
+    out = audio(*HEADSET, "call:1:0", "idle", "remove:60", "idle", "remove:50", "quiet:8000", "idle", "bt")
+    assert bt(out)[-1]["sco_state"] == "0" and bt(out)[-1]["quiet"] == "0"
+
+
 def after_all(lines, start, wanted):
     """wanted come in this order after lines[start]."""
     at = start
@@ -427,11 +471,48 @@ def test_call_not_on_the_headset(audio, cmds):
 
 
 def test_recording_from_the_headset(audio):
-    out = audio(*HEADSET, STREAM, "link:90:hal_headset_input:80", "idle", "bt", "remove:90", "idle", "bt")
+    out = audio(*HEADSET, STREAM, "node-info:80:application.process.id=42", "link:90:hal_headset_input:80", "idle", "bt", "remove:90", "idle", "bt")
     assert "audio-hal-bridge: bluetooth hands-free on for bluez_output.AA.1 (recording)" in out
     states = bt(out)
     assert states[0]["links"] == "1" and states[0]["sco_state"] == "1"
     assert states[1]["links"] == "0" and states[1]["sco_state"] == "0"
+
+
+@pytest.mark.parametrize("order", [
+    ["node-info:80:stream.monitor=true", "link:90:hal_headset_input:80"],
+    ["link:90:hal_headset_input:80", "idle", "node-info:80:stream.monitor=true"],  # linked first
+])
+def test_level_meter_is_no_recording(audio, order):
+    # Settings' Sound page shows the microphone's level: the music stays in A2DP meanwhile
+    out = audio(*HEADSET, STREAM, *order, "idle", "bt")
+    assert "hands-free on" not in out and "set-profile" not in out
+    assert bt(out)[-1]["links"] == "1" and bt(out)[-1]["sco_state"] == "0"
+
+
+def test_recording_next_to_a_level_meter(audio):
+    # The recording brings hands-free and its end takes it back, the meter stays
+    out = audio(*HEADSET, STREAM, "node-info:80:stream.monitor=true", "link:90:hal_headset_input:80", "idle", "bt",
+                STREAM.replace("80", "81"), "node-info:81:stream.monitor=false", "link:91:hal_headset_input:81",
+                "idle", "bt", "remove:91", "idle", "bt")
+    assert [(s["links"], s["sco_state"]) for s in bt(out)] == [("1", "0"), ("2", "1"), ("1", "0")]
+
+
+def test_recording_waits_for_its_properties(audio):
+    out = audio(*HEADSET, STREAM, "link:90:hal_headset_input:80", "idle", "bt", "node-info:80:application.process.id=42",
+                "idle", "bt")
+    assert [s["sco_state"] for s in bt(out)] == ["0", "1"]
+
+
+def test_recording_whose_properties_never_come(audio):
+    out = audio(*HEADSET, "fail:bind:80", STREAM, "link:90:hal_headset_input:80", "idle", "bt")
+    assert bt(out)[-1]["sco_state"] == "1"
+
+
+def test_level_meter_is_no_conversation(audio):
+    # The same page plays its test sound: no echo cancellation for that
+    out = audio("setup", STREAM, "global:81:Node:media.class=Stream/Output/Audio;client.id=5",
+                "node-info:80:stream.monitor=true", "link:90:hal_input:80", "voice")
+    assert lines_of(out, "voice ")[-1] == "voice aec_on=0 speakerphone=0 mic_links=1"
 
 
 def test_loopback_on_the_headset_source_is_no_recording(audio):
@@ -467,6 +548,12 @@ def test_hold_stream_that_cannot_be_made(audio):
 
 
 # ---- The HAL streams on SCO ----
+
+def test_silence_ends_when_the_hal_stays_on_the_phone(audio):
+    out = audio(*HEADSET, "fail:open_out:0x10", "call:1:0", "idle", "remove:60", "idle", SINK,
+                sink_info("headset-head-unit", "msbc"), "idle", "state:audio-hal-bridge.sco-hold:streaming", "idle", "bt")
+    assert "staying on the phone" in out and bt(out)[-1]["quiet"] == "0"
+
 
 def test_hal_streams_cannot_go_to_sco(audio):
     out = audio("setup", "fail:open_out:0x10", "hal-sco:1:1", "bt")

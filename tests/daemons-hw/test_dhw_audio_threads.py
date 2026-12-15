@@ -96,6 +96,17 @@ def test_playback_silence_after_hands_free_not_on_sco(audio):
     assert "out-write data 1000..1000 x2" in hal(out)
 
 
+@pytest.mark.parametrize("before,after,first,then", [("1", "0", 2000, 1000), ("0", "1", 1000, 2000)])
+def test_playback_transfer_mixed_for_the_other_stream(audio, before, after, first, then):
+    # The HAL goes to the speaker (or to SCO) while a mixed transfer waits for the stream: the
+    # headset's, at full volume, must not come out of the speaker. out-lock 9: the second sound
+    out = playback(audio, "control:hal_output:volume:0.5", f"sco:{before}", "at:out-standby:1:async:on:hal_output",
+                   f"at:out-lock:9:sync:sco:{after}", "at:out-write:10:sync:quit")
+    assert [line for line in hal(out) if line.startswith("out-write")] == [
+        "out-write silence x6", f"out-write data {first}..{first}", "out-write silence",
+        f"out-write data {then}..{then} x2"]
+
+
 def test_playback_silence_also_for_the_echo_reference(audio):
     out = playback(audio, "quiet:100", "aec:1", "at:out-standby:1:async:on:hal_output", "at:out-write:7:sync:ref",
                    "at:out-write:7:sync:quit")

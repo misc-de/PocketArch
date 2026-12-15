@@ -53,7 +53,8 @@
 // chip hands it to the application processor as ALSA device BTCVSD, and only the vendor HAL
 // codes it. PipeWire's headset microphone (bluez_input.*) records digital silence. So the bridge
 // offers the headset's microphone as a source of its own, named like the headset (the user sees
-// one output and one input per device, never its profiles). While an app records from it, or a
+// one output and one input per device, never its profiles). While an app records from it (a level
+// meter, as on the Sound page of Settings, is no recording: it reads silence until then), or a
 // call runs (not on the speaker) while the headset is the default output, or a call rings
 // (feedbackd's ringtone plays) while headphones or a headset - no car kit - are the default
 // output, the bridge puts the headset into hands-free and carries the voice itself. Ringing so
@@ -120,11 +121,13 @@
 #define BT_MAX 8               /* Bluetooth audio devices followed (nodes: twice as many) */
 #define SCO_SWITCH_MS 8000     /* the headset has this long to take hands-free */
 #define SCO_RELEASE_MS 1500    /* hands-free stays this long after the last use (apps reopen) */
-/* After hands-free the speaker plays silence this long. The streams that went to the HAL during
- * hands-free (sco-to-hal.lua) are still linked to the speaker node when the HAL turns back to
- * the speaker, until WirePlumber has moved them to the headset's music sink (some 300 ms
- * measured): heard on the phone, with a crack, without this. A ringtone or new hands-free ends it. */
-#define AFTER_SCO_QUIET_MS 1500
+/* While a headset changes its profile the speaker plays silence, at most this long. PipeWire
+ * replaces the headset's sink then, and WirePlumber puts its streams on the speaker until the new
+ * one is there (some 300 ms measured); after hands-free they are on the speaker node anyway
+ * (sco-to-hal.lua). Without this the music was heard on the phone for a moment. On the way into
+ * hands-free it lasts until the HAL is on SCO (some 450 ms measured, at most SCO_SWITCH_MS).
+ * A ringtone, the HAL on SCO or the headset going away ends it. */
+#define PROFILE_QUIET_MS 1500
 /* feedbackd plays the ringtone anew for every ring, one stream after the other: ringing lasts
  * this long past the last one */
 #define RINGTONE_GAP_MS 2000
@@ -271,6 +274,8 @@ struct bridge {
 		bool playback;  /* else capture */
 		bool voice;     /* role of a call */
 		bool ringtone;  /* feedbackd's ringtone of a ringing call */
+		bool known;     /* its full properties are here (or never come) */
+		bool meter;     /* a level meter, no recording */
 		char pid[16];   /* application.process.id, "" until known */
 		struct pw_proxy *proxy;
 		struct spa_hook listener;
@@ -324,7 +329,7 @@ struct bridge {
 	struct spa_hook sco_hold_listener;
 	bool sco_hold_streaming;    /* PipeWire thread */
 	atomic_bool sco;            /* HAL streams on Bluetooth SCO: route(), playback volume */
-	atomic_int quiet_ms;        /* the speaker plays silence this much longer (AFTER_SCO_QUIET_MS) */
+	atomic_int quiet_ms;        /* the speaker plays silence this much longer (PROFILE_QUIET_MS) */
 	/* Around the HAL calls on b->out and b->in, which hal_sco() replaces. Lock order:
 	 * route_lock, then the port locks, then these. */
 	pthread_mutex_t hal_out_lock, hal_in_lock;
@@ -656,7 +661,7 @@ static void *playback_thread(void *data)
 			}
 		}
 		pthread_mutex_unlock(&b->out_lock);
-		/* Just after hands-free: what still comes to the speaker was meant for the headset */
+		/* The headset changes its profile: what comes to the speaker is meant for the headset */
 		int quiet = atomic_load(&b->quiet_ms);
 		if (quiet > 0 && !sco) {
 			memset(mix, 0, chunk);
@@ -675,6 +680,11 @@ static void *playback_thread(void *data)
 			referencing = false;
 		}
 		pthread_mutex_lock(&b->hal_out_lock);
+		/* hal_sco() held the lock and replaced the stream: this transfer was mixed for the other
+		 * one. The headset's, with the volume undone, must not come out of the speaker (heard as
+		 * a burst at full volume when hands-free ended, 2026-12-15). */
+		if (sco != atomic_load(&b->sco))
+			memset(mix, 0, chunk);
 		b->out->write(b->out, mix, chunk);
 		pthread_mutex_unlock(&b->hal_out_lock);
 		if (played) /* its last transfer is with the HAL */
@@ -1522,7 +1532,7 @@ static bool in_conversation(struct bridge *b, uint32_t node)
 {
 	for (size_t i = 0; i < VOICE_MAX; i++) {
 		const struct stream_watch *s = &b->streams[i];
-		if (!s->used || s->id != node || s->playback)
+		if (!s->used || s->id != node || s->playback || s->meter)
 			continue;
 		if (s->voice)
 			return true;
@@ -1558,6 +1568,16 @@ static void on_stream_info(void *data, const struct pw_node_info *info)
 	const char *pid = spa_dict_lookup(info->props, PW_KEY_APP_PROCESS_ID);
 	snprintf(s->pid, sizeof(s->pid), "%s", pid ? pid : "");
 	s->voice = s->voice || voice_role(spa_dict_lookup(info->props, PW_KEY_MEDIA_ROLE));
+	/* Settings' Sound page shows the microphone's level: a stream that only wants peaks, which
+	 * pipewire-pulse marks so (PA_STREAM_PEAK_DETECT). It must not put a headset into hands-free:
+	 * the music fell to a call's quality while that page was open (2026-12-15) */
+	const char *monitor = spa_dict_lookup(info->props, PW_KEY_STREAM_MONITOR);
+	bool meter = !s->playback && monitor && spa_atob(monitor);
+	if (!s->known || s->meter != meter) {
+		s->known = true;
+		s->meter = meter;
+		bt_schedule(s->bridge); /* a recording, or none after all */
+	}
 	voice_update(s->bridge);
 	/* Arch builds feedbackd without media roles: its ringtone has the role "event" of all its
 	 * sounds, the event id tells it apart (pipewire-pulse has it as media.name, too) */
@@ -1831,6 +1851,7 @@ static void bt_global_remove(struct bridge *b, uint32_t id)
 				pw_proxy_destroy(d->proxy);
 			}
 			d->used = false;
+			atomic_store(&b->quiet_ms, 0); /* no change of its profile: it is gone */
 			bt_schedule(b);
 		}
 	}
@@ -1842,6 +1863,12 @@ static void bt_global_remove(struct bridge *b, uint32_t id)
 				pw_proxy_destroy(n->proxy);
 			}
 			n->used = false;
+			/* The headset that plays loses its sink but stays connected: its profile changes
+			 * (again, if the speaker is silent already: the default may be the speaker then) */
+			if (n->sink && bt_device_by_id(b, n->device) && !atomic_load(&b->sco) &&
+			    (!strcmp(n->name, b->default_sink) || atomic_load(&b->quiet_ms) > 0))
+				atomic_store(&b->quiet_ms, b->sco_state == SCO_SWITCHING ? SCO_SWITCH_MS
+											 : PROFILE_QUIET_MS);
 			bt_schedule(b);
 		}
 	}
@@ -1967,6 +1994,7 @@ static void hal_sco(struct bridge *b, bool on, bool wbs)
 				b->dev->close_output_stream(b->dev, b->out);
 			b->out = NULL;
 			on = false;
+			atomic_store(&b->quiet_ms, 0); /* the phone's speaker it is */
 		}
 	}
 	if (!on) {
@@ -2005,10 +2033,13 @@ static void sco_stop(struct bridge *b, const char *why)
 	if (atomic_load(&b->sco)) {
 		/* The headset goes back to music: its streams reach it only after a moment */
 		if (restore)
-			atomic_store(&b->quiet_ms, AFTER_SCO_QUIET_MS);
+			atomic_store(&b->quiet_ms, PROFILE_QUIET_MS);
 		pw_thread_loop_unlock(b->loop);
 		hal_sco(b, false, false);
 		pw_thread_loop_lock(b->loop);
+	} else if (atomic_load(&b->quiet_ms) > 0) {
+		/* The switch is given up: silence only for the way back to music */
+		atomic_store(&b->quiet_ms, restore ? PROFILE_QUIET_MS : 0);
 	}
 	sco_hold_stop(b);
 	/* Back to where it was, unless it was in hands-free before (somebody chose that). Always
@@ -2136,11 +2167,13 @@ static gboolean bt_update(gpointer data)
 	headset_source_update(b, output);
 	bool ring = ringing && output && output->wearable;
 	/* An app records from the headset's source: a stream of an app, not the inner stream of a
-	 * filter or loopback (WirePlumber's own headset loopback links to it in hands-free) */
+	 * filter or loopback (WirePlumber's own headset loopback links to it in hands-free) and no
+	 * level meter, which only the full properties tell */
 	bool recording = false;
 	for (size_t l = 0; b->bt_mic.stream && l < b->n_headset_links && !recording; l++)
 		for (size_t i = 0; i < VOICE_MAX && !recording; i++)
 			recording = b->streams[i].used && !b->streams[i].playback &&
+				    b->streams[i].known && !b->streams[i].meter &&
 				    b->streams[i].id == b->headset_links[l].node;
 	/* The headset: the one in hands-free already, else the one a call or a recording needs */
 	struct bt_device *d = NULL;
@@ -2286,6 +2319,8 @@ static void on_global(void *data, uint32_t id, uint32_t permissions, const char 
 		s->proxy = pw_registry_bind(b->registry, id, type, PW_VERSION_NODE, 0);
 		if (s->proxy)
 			pw_node_add_listener((struct pw_node *)s->proxy, &s->listener, &stream_watch_events, s);
+		else
+			s->known = true;
 	} else if (!strcmp(type, PW_TYPE_INTERFACE_Link)) {
 		const char *out = spa_dict_lookup(props, PW_KEY_LINK_OUTPUT_NODE);
 		const char *in = spa_dict_lookup(props, PW_KEY_LINK_INPUT_NODE);
