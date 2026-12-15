@@ -352,8 +352,8 @@ def test_display_size_on_androids_first_start(screen, fake_bin, monkeypatch, cap
     monkeypatch.setenv("FAKE_ZONE", "Europe/Berlin")
     monkeypatch.setenv("FAKE_SIZE", "null")
     assert screen.apply_settings() == ""
-    assert scripts(fake_bin) == ["wm density 432; settings put global plinius_display_size 1"]
-    assert "Android's settings: display size 432 dpi" in capsys.readouterr().out
+    assert scripts(fake_bin) == ["wm density 384; settings put global plinius_display_size 1"]
+    assert "Android's settings: display size 384 dpi" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("env", [{"FAKE_DENSITY": "408"}, {"FAKE_LCD": ""}],
