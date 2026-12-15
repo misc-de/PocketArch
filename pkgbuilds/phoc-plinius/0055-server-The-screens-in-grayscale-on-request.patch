@@ -1,0 +1,586 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 16:14:02 +0100
+Subject: [PATCH] server: The screens in grayscale on request
+
+GNOME Shell takes the colors off the screen once the daily screen time limit
+of the Settings is reached. mobi.phosh.Phoc.Grayscale on the session bus does
+that here, for plinius-screentime: the colors fade out within three seconds,
+and back in when they are wanted again or the caller is gone, so the screen
+never stays gray after a crash.
+
+The renderer applies it as a color transform before the gamma LUT, if it
+applies one for night light. No direct scanout meanwhile, as for night light.
+---
+ src/dbus/meson.build                   |   1 +
+ src/dbus/mobi.phosh.Phoc.Grayscale.xml |  24 +++
+ src/grayscale.c                        | 254 +++++++++++++++++++++++++
+ src/grayscale.h                        |  23 +++
+ src/meson.build                        |   2 +
+ src/output.c                           |  66 ++++++-
+ src/output.h                           |   2 +
+ src/server.c                           |  20 ++
+ src/server.h                           |   2 +
+ 9 files changed, 390 insertions(+), 4 deletions(-)
+ create mode 100644 src/dbus/mobi.phosh.Phoc.Grayscale.xml
+ create mode 100644 src/grayscale.c
+ create mode 100644 src/grayscale.h
+
+diff --git a/src/dbus/meson.build b/src/dbus/meson.build
+index 8d5353fc..ada3b596 100644
+--- a/src/dbus/meson.build
++++ b/src/dbus/meson.build
+@@ -16,6 +16,7 @@ phoc_dbus_client_protos = []
+ phoc_dbus_server_protos = [
+   # Sorted by xml filename:
+   ['phoc-dbus-debug-control', 'mobi.phosh.Phoc.DebugControl.xml', 'mobi.phosh.Phoc'],
++  ['phoc-dbus-grayscale', 'mobi.phosh.Phoc.Grayscale.xml', 'mobi.phosh.Phoc'],
+   ['phoc-dbus-virtual-output', 'mobi.phosh.Phoc.VirtualOutput.xml', 'mobi.phosh.Phoc'],
+ ]
+ 
+diff --git a/src/dbus/mobi.phosh.Phoc.Grayscale.xml b/src/dbus/mobi.phosh.Phoc.Grayscale.xml
+new file mode 100644
+index 00000000..a348caa1
+--- /dev/null
++++ b/src/dbus/mobi.phosh.Phoc.Grayscale.xml
+@@ -0,0 +1,24 @@
++<!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Object Introspection 1.0//EN"
++"http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd">
++<node xmlns:doc="http://www.freedesktop.org/dbus/1.0/doc.dtd">
++
++  <!--
++      mobi.phosh.Phoc.Grayscale:
++
++      Shows every screen without its colors, as plinius-screentime does once the daily screen
++      time limit is reached. It lasts until it is turned off or until the bus connection that
++      turned it on is gone, so a crashed client never leaves the session gray.
++  -->
++
++  <interface name="mobi.phosh.Phoc.Grayscale">
++    <!--
++        SetEnabled:
++        @enabled: Whether to show the screens without colors
++
++        The colors fade out and back in. Fails when the renderer cannot change colors.
++    -->
++    <method name="SetEnabled">
++      <arg direction="in" name="enabled" type="b"/>
++    </method>
++  </interface>
++</node>
+diff --git a/src/grayscale.c b/src/grayscale.c
+new file mode 100644
+index 00000000..91688392
+--- /dev/null
++++ b/src/grayscale.c
+@@ -0,0 +1,254 @@
++/*
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++
++#define G_LOG_DOMAIN "phoc-grayscale"
++
++#include "phoc-config.h"
++#include "desktop.h"
++#include "grayscale.h"
++#include "output.h"
++#include "render-private.h"
++#include "server.h"
++
++#include <gio/gio.h>
++#include <wlr/render/wlr_renderer.h>
++
++#define GRAYSCALE_DBUS_PATH "/mobi/phosh/Phoc/Grayscale"
++#define GRAYSCALE_DBUS_NAME "mobi.phosh.Phoc.Grayscale"
++
++/* From full color to gray, slow enough not to startle. Every step draws the screen anew. */
++#define FADE_US      (3 * G_USEC_PER_SEC)
++#define FADE_STEP_MS 33
++
++/**
++ * PhocGrayscale:
++ *
++ * Shows every output without its colors, over DBus. The renderer applies it like a gamma LUT,
++ * so nothing is drawn twice.
++ */
++struct _PhocGrayscale {
++  PhocDBusGrayscaleSkeleton   parent;
++
++  /* 0.0 is full color, 1.0 is gray */
++  double                      amount;
++  double                      fade_from;
++  double                      fade_to;
++  gint64                      fade_start_us;
++  guint                       fade_id;
++  struct wlr_color_transform *transform;
++
++  guint                       dbus_name_id;
++  guint                       owner_watch_id;
++};
++
++static void phoc_dbus_grayscale_iface_init (PhocDBusGrayscaleIface *iface);
++
++G_DEFINE_TYPE_WITH_CODE (PhocGrayscale, phoc_grayscale, PHOC_DBUS_TYPE_GRAYSCALE_SKELETON,
++                         G_IMPLEMENT_INTERFACE (PHOC_DBUS_TYPE_GRAYSCALE,
++                                                phoc_dbus_grayscale_iface_init))
++
++
++static void
++set_amount (PhocGrayscale *self, double amount)
++{
++  PhocDesktop *desktop = phoc_server_get_desktop (phoc_server_get_default ());
++  /* The weights of the luma of sRGB values (BT.601) */
++  const double weights[3] = { 0.299, 0.587, 0.114 };
++  PhocOutput *output;
++
++  self->amount = amount;
++  g_clear_pointer (&self->transform, wlr_color_transform_unref);
++  if (amount > 0.0) {
++    float matrix[9];
++
++    for (int i = 0; i < 9; i++)
++      matrix[i] = amount * weights[i % 3] + (i % 4 == 0 ? 1.0 - amount : 0.0);
++    self->transform = wlr_color_transform_init_matrix (matrix);
++  }
++
++  wl_list_for_each (output, &desktop->outputs, link)
++    phoc_output_set_color_filter (output, self->transform);
++}
++
++
++static gboolean
++on_fade_step (gpointer user_data)
++{
++  PhocGrayscale *self = PHOC_GRAYSCALE (user_data);
++  double distance = ABS (self->fade_to - self->fade_from);
++  double done = (g_get_monotonic_time () - self->fade_start_us) / (FADE_US * distance);
++
++  if (done >= 1.0) {
++    self->fade_id = 0;
++    set_amount (self, self->fade_to);
++    return G_SOURCE_REMOVE;
++  }
++
++  set_amount (self, self->fade_from + (self->fade_to - self->fade_from) * done);
++  return G_SOURCE_CONTINUE;
++}
++
++
++static gboolean
++any_output_awake (void)
++{
++  PhocDesktop *desktop = phoc_server_get_desktop (phoc_server_get_default ());
++  PhocOutput *output;
++
++  wl_list_for_each (output, &desktop->outputs, link) {
++    if (phoc_output_is_awake (output))
++      return TRUE;
++  }
++  return FALSE;
++}
++
++
++static void
++fade_to (PhocGrayscale *self, double amount)
++{
++  if (self->fade_to == amount)
++    return;
++
++  self->fade_to = amount;
++  g_clear_handle_id (&self->fade_id, g_source_remove);
++  if (!any_output_awake ()) {
++    /* Nobody would see it fade */
++    set_amount (self, amount);
++    return;
++  }
++
++  self->fade_from = self->amount;
++  self->fade_start_us = g_get_monotonic_time ();
++  self->fade_id = g_timeout_add (FADE_STEP_MS, on_fade_step, self);
++}
++
++
++static void
++on_owner_vanished (GDBusConnection *connection, const char *name, gpointer user_data)
++{
++  PhocGrayscale *self = PHOC_GRAYSCALE (user_data);
++
++  g_debug ("%s is gone, back to colors", name);
++  g_clear_handle_id (&self->owner_watch_id, g_bus_unwatch_name);
++  fade_to (self, 0.0);
++}
++
++
++static gboolean
++handle_set_enabled (PhocDBusGrayscale     *object,
++                    GDBusMethodInvocation *invocation,
++                    gboolean               enabled)
++{
++  PhocGrayscale *self = PHOC_GRAYSCALE (object);
++  PhocRenderer *renderer = phoc_server_get_renderer (phoc_server_get_default ());
++
++  if (!phoc_renderer_get_wlr_renderer (renderer)->features.output_color_transform) {
++    g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR, G_DBUS_ERROR_NOT_SUPPORTED,
++                                           "The renderer cannot change colors");
++    return G_DBUS_METHOD_INVOCATION_HANDLED;
++  }
++
++  g_clear_handle_id (&self->owner_watch_id, g_bus_unwatch_name);
++  if (enabled) {
++    self->owner_watch_id =
++      g_bus_watch_name_on_connection (g_dbus_method_invocation_get_connection (invocation),
++                                      g_dbus_method_invocation_get_sender (invocation),
++                                      G_BUS_NAME_WATCHER_FLAGS_NONE,
++                                      NULL,
++                                      on_owner_vanished,
++                                      self,
++                                      NULL);
++  }
++  fade_to (self, enabled ? 1.0 : 0.0);
++
++  phoc_dbus_grayscale_complete_set_enabled (object, invocation);
++  return G_DBUS_METHOD_INVOCATION_HANDLED;
++}
++
++
++static void
++phoc_dbus_grayscale_iface_init (PhocDBusGrayscaleIface *iface)
++{
++  iface->handle_set_enabled = handle_set_enabled;
++}
++
++
++static void
++on_bus_acquired (GDBusConnection *connection, const char *name, gpointer user_data)
++{
++  PhocGrayscale *self = PHOC_GRAYSCALE (user_data);
++  g_autoptr (GError) err = NULL;
++
++  if (!g_dbus_interface_skeleton_export (G_DBUS_INTERFACE_SKELETON (self), connection,
++                                         GRAYSCALE_DBUS_PATH, &err)) {
++    g_warning ("Failed to export on %s: %s", GRAYSCALE_DBUS_NAME, err->message);
++  }
++}
++
++
++static void
++phoc_grayscale_dispose (GObject *object)
++{
++  PhocGrayscale *self = PHOC_GRAYSCALE (object);
++
++  g_clear_handle_id (&self->fade_id, g_source_remove);
++  g_clear_handle_id (&self->owner_watch_id, g_bus_unwatch_name);
++  if (g_dbus_interface_skeleton_get_object_path (G_DBUS_INTERFACE_SKELETON (self)))
++    g_dbus_interface_skeleton_unexport (G_DBUS_INTERFACE_SKELETON (self));
++  g_clear_handle_id (&self->dbus_name_id, g_bus_unown_name);
++  g_clear_pointer (&self->transform, wlr_color_transform_unref);
++
++  G_OBJECT_CLASS (phoc_grayscale_parent_class)->dispose (object);
++}
++
++
++static void
++phoc_grayscale_class_init (PhocGrayscaleClass *klass)
++{
++  GObjectClass *object_class = G_OBJECT_CLASS (klass);
++
++  object_class->dispose = phoc_grayscale_dispose;
++}
++
++
++static void
++phoc_grayscale_init (PhocGrayscale *self)
++{
++}
++
++
++/**
++ * phoc_grayscale_new:
++ *
++ * Returns: (transfer full): The object, which takes its name on the session bus.
++ */
++PhocGrayscale *
++phoc_grayscale_new (void)
++{
++  PhocGrayscale *self = g_object_new (PHOC_TYPE_GRAYSCALE, NULL);
++
++  self->dbus_name_id = g_bus_own_name (G_BUS_TYPE_SESSION,
++                                       GRAYSCALE_DBUS_NAME,
++                                       G_BUS_NAME_OWNER_FLAGS_ALLOW_REPLACEMENT |
++                                       G_BUS_NAME_OWNER_FLAGS_REPLACE,
++                                       on_bus_acquired,
++                                       NULL,
++                                       NULL,
++                                       self,
++                                       NULL);
++  return self;
++}
++
++
++/**
++ * phoc_grayscale_get_transform:
++ * @self: (nullable): The grayscale
++ *
++ * Returns: (transfer none) (nullable): What to draw a new output with
++ */
++struct wlr_color_transform *
++phoc_grayscale_get_transform (PhocGrayscale *self)
++{
++  return self ? self->transform : NULL;
++}
+diff --git a/src/grayscale.h b/src/grayscale.h
+new file mode 100644
+index 00000000..81083826
+--- /dev/null
++++ b/src/grayscale.h
+@@ -0,0 +1,23 @@
++/*
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++
++#pragma once
++
++#include "phoc-dbus-grayscale.h"
++
++#include <wlr/render/color.h>
++
++#include <glib-object.h>
++
++G_BEGIN_DECLS
++
++#define PHOC_TYPE_GRAYSCALE (phoc_grayscale_get_type ())
++
++G_DECLARE_FINAL_TYPE (PhocGrayscale, phoc_grayscale, PHOC, GRAYSCALE,
++                      PhocDBusGrayscaleSkeleton)
++
++PhocGrayscale              *phoc_grayscale_new           (void);
++struct wlr_color_transform *phoc_grayscale_get_transform (PhocGrayscale *self);
++
++G_END_DECLS
+diff --git a/src/meson.build b/src/meson.build
+index 0c9dfbdf..9e207c37 100644
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -57,6 +57,8 @@ sources = files(
+   'gesture-zoom.h',
+   'gesture.c',
+   'gesture.h',
++  'grayscale.c',
++  'grayscale.h',
+   'gtk-shell.c',
+   'gtk-shell.h',
+   'idle-inhibit.c',
+diff --git a/src/output.c b/src/output.c
+index f77421bb..e0937cec 100644
+--- a/src/output.c
++++ b/src/output.c
+@@ -73,6 +73,10 @@ typedef struct _PhocOutputPrivate {
+   gboolean gamma_lut_changed;
+   /* Gamma LUT applied by the renderer when the output has none */
+   struct wlr_color_transform *color_transform;
++  /* Plinius: changes the colors before the gamma LUT, see phoc_output_set_color_filter() */
++  struct wlr_color_transform *color_filter;
++  /* What the renderer applies of the two above */
++  struct wlr_color_transform *render_transform;
+ 
+   GQueue  *layer_surfaces[ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY + 1];
+ 
+@@ -379,6 +383,29 @@ phoc_output_handle_damage (struct wl_listener *listener, void *user_data)
+ }
+ 
+ 
++/* Plinius: puts the color filter and the gamma LUT together for the renderer */
++static void
++phoc_output_update_render_transform (PhocOutput *self)
++{
++  PhocOutputPrivate *priv = phoc_output_get_instance_private (self);
++  struct wlr_color_transform *transforms[2];
++  size_t n = 0;
++
++  if (priv->color_filter)
++    transforms[n++] = priv->color_filter;
++  if (priv->color_transform)
++    transforms[n++] = priv->color_transform;
++
++  g_clear_pointer (&priv->render_transform, wlr_color_transform_unref);
++  if (n > 1)
++    priv->render_transform = wlr_color_transform_init_pipeline (transforms, n);
++  else if (n == 1)
++    priv->render_transform = wlr_color_transform_ref (transforms[0]);
++
++  phoc_output_damage_whole (self);
++}
++
++
+ static void
+ phoc_output_set_gamma_lut (PhocOutput *self, struct wlr_output_state *pending)
+ {
+@@ -399,7 +426,7 @@ phoc_output_set_gamma_lut (PhocOutput *self, struct wlr_output_state *pending)
+     }
+     if (gamma_control)
+       priv->color_transform = wlr_gamma_control_v1_get_color_transform (gamma_control);
+-    phoc_output_damage_whole (self);
++    phoc_output_update_render_transform (self);
+     return;
+   }
+ 
+@@ -670,8 +697,8 @@ phoc_output_draw (PhocOutput *self)
+   wlr_output_state_set_damage (&pending, &priv->damage_ring.current);
+ 
+   /* Check if we can delegate the fullscreen surface to the output. Not while the renderer
+-   * applies the gamma LUT, the surface's buffer would be shown without it. */
+-  if (self->fullscreen_view && !priv->color_transform)
++   * applies the gamma LUT or a color filter, the surface's buffer would be shown without it. */
++  if (self->fullscreen_view && !priv->render_transform)
+     scanned_out = scan_out_fullscreen_view (self, self->fullscreen_view, &pending);
+ 
+   if (scanned_out) {
+@@ -690,7 +717,7 @@ phoc_output_draw (PhocOutput *self)
+ 
+   render_pass = wlr_renderer_begin_buffer_pass (wlr_output->renderer, buffer,
+                                                 &(struct wlr_buffer_pass_options) {
+-                                                  .color_transform = priv->color_transform,
++                                                  .color_transform = priv->render_transform,
+                                                 });
+   if (!render_pass) {
+     wlr_buffer_unlock (buffer);
+@@ -1233,6 +1260,9 @@ phoc_output_initable_init (GInitable    *initable,
+   if (phoc_server_get_startup_logo (server))
+     phoc_output_raise_shield (self, TRUE);
+ 
++  /* Plinius: a screen that comes while the others are gray is gray as well */
++  phoc_output_set_color_filter (self, phoc_server_get_color_filter (server));
++
+   g_message ("Output '%s' added ('%s'/'%s'/'%s'), "
+              "%" PRId32 "mm x %" PRId32 "mm",
+              self->wlr_output->name,
+@@ -1275,6 +1305,8 @@ phoc_output_finalize (GObject *object)
+   g_clear_object (&priv->shield);
+   g_clear_pointer (&priv->light_sensor, phoc_light_sensor_free);
+   g_clear_pointer (&priv->color_transform, wlr_color_transform_unref);
++  g_clear_pointer (&priv->color_filter, wlr_color_transform_unref);
++  g_clear_pointer (&priv->render_transform, wlr_color_transform_unref);
+ 
+   G_OBJECT_CLASS (phoc_output_parent_class)->finalize (object);
+ }
+@@ -2297,6 +2329,32 @@ phoc_output_handle_output_power_manager_set_mode (struct wl_listener *listener,
+     phoc_output_damage_whole (self);
+ }
+ 
++/**
++ * phoc_output_set_color_filter:
++ * @self: The output
++ * @filter: (transfer none) (nullable): What to change the colors with
++ *
++ * Plinius: has the renderer change the colors of everything on the output, before the gamma
++ * LUT. A renderer without that feature shows them as they are.
++ */
++void
++phoc_output_set_color_filter (PhocOutput *self, struct wlr_color_transform *filter)
++{
++  PhocOutputPrivate *priv;
++
++  g_assert (PHOC_IS_OUTPUT (self));
++  priv = phoc_output_get_instance_private (self);
++
++  if (filter == priv->color_filter || !self->wlr_output->renderer->features.output_color_transform)
++    return;
++
++  g_clear_pointer (&priv->color_filter, wlr_color_transform_unref);
++  if (filter)
++    priv->color_filter = wlr_color_transform_ref (filter);
++  phoc_output_update_render_transform (self);
++}
++
++
+ /**
+  * phoc_output_supports_doze:
+  *
+diff --git a/src/output.h b/src/output.h
+index e0dfef4c..d4d49683 100644
+--- a/src/output.h
++++ b/src/output.h
+@@ -166,6 +166,8 @@ void        phoc_output_update_shell_reveal (PhocOutput *self);
+ void        phoc_output_force_shell_reveal (PhocOutput *self, gboolean force);
+ gboolean    phoc_output_is_builtin (PhocOutput *self);
+ void        phoc_output_set_position (PhocOutput *self, int x, int y);
++void        phoc_output_set_color_filter (PhocOutput                 *self,
++                                          struct wlr_color_transform *filter);
+ gboolean    phoc_output_supports_doze (PhocOutput *self);
+ gboolean    phoc_output_is_awake (PhocOutput *self);
+ void        phoc_output_end_doze (PhocOutput *self);
+diff --git a/src/server.c b/src/server.c
+index 53022e26..24c9dbab 100644
+--- a/src/server.c
++++ b/src/server.c
+@@ -12,6 +12,7 @@
+ #include "phoc-config.h"
+ #include "phoc-enums.h"
+ #include "debug-control.h"
++#include "grayscale.h"
+ #include "privileged-clients.h"
+ #include "render-private.h"
+ #include "seat.h"
+@@ -85,6 +86,7 @@ typedef struct _PhocServer {
+   PhocServerDebugFlags debug_flags;
+   PhocDebugControl    *debug_control;
+   PhocVirtualOutput   *virtual_output;
++  PhocGrayscale       *grayscale;
+ 
+   PhocRenderer        *renderer;
+   PhocDesktop         *desktop;
+@@ -548,6 +550,7 @@ phoc_server_initable_init (GInitable    *initable,
+ 
+   self->debug_control = phoc_debug_control_new (self);
+   phoc_debug_control_set_exported (self->debug_control, TRUE);
++  self->grayscale = phoc_grayscale_new ();
+ 
+   return TRUE;
+ }
+@@ -622,6 +625,7 @@ phoc_server_dispose (GObject *object)
+ 
+   g_clear_object (&self->debug_control);
+   g_clear_object (&self->virtual_output);
++  g_clear_object (&self->grayscale);
+ 
+   G_OBJECT_CLASS (phoc_server_parent_class)->dispose (object);
+ }
+@@ -873,6 +877,22 @@ phoc_server_get_renderer (PhocServer *self)
+   return self->renderer;
+ }
+ 
++/**
++ * phoc_server_get_color_filter:
++ * @self: The server
++ *
++ * Plinius: what every output changes its colors with, see [method@Output.set_color_filter].
++ *
++ * Returns: (transfer none) (nullable): The color filter
++ */
++struct wlr_color_transform *
++phoc_server_get_color_filter (PhocServer *self)
++{
++  g_assert (PHOC_IS_SERVER (self));
++
++  return phoc_grayscale_get_transform (self->grayscale);
++}
++
+ /**
+  * phoc_server_get_desktop:
+  * @self: The server
+diff --git a/src/server.h b/src/server.h
+index fde599df..e2308592 100644
+--- a/src/server.h
++++ b/src/server.h
+@@ -72,6 +72,8 @@ const char *const *    phoc_server_get_log_domains         (PhocServer *self);
+ const char            *phoc_server_get_session_exec        (PhocServer *self);
+ gint                   phoc_server_get_session_exit_status (PhocServer *self);
+ PhocRenderer          *phoc_server_get_renderer            (PhocServer *self);
++struct wlr_color_transform *
++                       phoc_server_get_color_filter        (PhocServer *self);
+ PhocDesktop           *phoc_server_get_desktop             (PhocServer *self);
+ PhocInput             *phoc_server_get_input               (PhocServer *self);
+ PhocConfig            *phoc_server_get_config              (PhocServer *self);
+-- 
+2.56.1
+

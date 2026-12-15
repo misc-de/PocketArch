@@ -2,7 +2,7 @@
 
 pkgname=phoc-plinius
 pkgver=0.59.0
-pkgrel=28
+pkgrel=29
 pkgdesc="Phosh compositor with embedded, patched wlroots 0.20.2 as upstream intends"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 url="https://gitlab.gnome.org/World/Phosh/phoc"
@@ -80,6 +80,8 @@ source=(
 	0051-seat-A-tap-from-a-virtual-touchscreen-wakes-a-dozing.patch
 	0052-server-Privileged-globals-only-for-clients-on-a-list.patch
 	0053-desktop-The-camera-opened-from-the-lock-screen-above-it.patch
+	0054-render-gles2-Matrices-as-output-color-transforms.patch
+	0055-server-The-screens-in-grayscale-on-request.patch
 	plinius-privileged.conf
 )
 sha256sums=('SKIP'
@@ -134,6 +136,8 @@ sha256sums=('SKIP'
 	'7d6838de307f6a8bd497166029ccf18904503f6654a564fe587167fcdb354b61'
 	'ea14249fbeb51dee42d38f7cc85fb9f4118da6523e8670766cb79f68819af0e6'
 	'50027c30ca92785d5ba9af03cd7a54ef495147e0f540e69973d59345ae863b58'
+	'3b6cfe67d8cb67a06d90dd0105324d61854929d740f26c529932d6b27884b6e2'
+	'6f3e24faa064ca436c3acaf6cbffaf0c53f33c1a1bc6ed39900bcb7c2a9bbe3d'
 	'66476a15e3f89600e85acae08d4a08e4d3f61d0479cf4e70b846fea03f364151')
 
 prepare() {
@@ -292,6 +296,12 @@ prepare() {
 	# overlay layer and get the touches there; everything else stays under the lock screen. The
 	# camera covers the whole screen: black in the strip of the top bar, no touch reaches it (-27)
 	patch -d phoc -Np1 -i "$srcdir/0053-desktop-The-camera-opened-from-the-lock-screen-above-it.patch"
+	# The screens in grayscale on request (mobi.phosh.Phoc.Grayscale on the session bus), for
+	# plinius-screentime once the daily screen time limit is reached: the GLES2 renderer takes a
+	# matrix besides the night light's gamma LUT, phoc fades the colors out and, when they are
+	# wanted again or the caller is gone, back in
+	patch -d phoc/subprojects/wlroots-0.20.x -Np1 -i "$srcdir/0054-render-gles2-Matrices-as-output-color-transforms.patch"
+	patch -d phoc -Np1 -i "$srcdir/0055-server-The-screens-in-grayscale-on-request.patch"
 }
 
 build() {

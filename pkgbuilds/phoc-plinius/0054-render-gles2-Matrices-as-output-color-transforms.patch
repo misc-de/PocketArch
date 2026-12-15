@@ -1,0 +1,258 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 16:14:02 +0100
+Subject: [PATCH] render/gles2: Matrices as output color transforms
+
+The GLES2 renderer took a gamma LUT as the output color transform, as one
+gain and one offset per channel. Take a matrix as well, and a pipeline of
+both: one 3x3 matrix and one offset for every draw. phoc shows the screen in
+grayscale with it, together with night light.
+---
+ include/render/gles2.h                 |  4 +-
+ render/gles2/pass.c                    | 88 +++++++++++++++++++-------
+ render/gles2/renderer.c                |  6 +-
+ render/gles2/shaders/tex_external.frag |  6 +-
+ render/gles2/shaders/tex_rgba.frag     |  6 +-
+ render/gles2/shaders/tex_rgbx.frag     |  6 +-
+ 6 files changed, 78 insertions(+), 38 deletions(-)
+
+diff --git a/include/render/gles2.h b/include/render/gles2.h
+index 26a7942f4..d6ebb29f6 100644
+--- a/include/render/gles2.h
++++ b/include/render/gles2.h
+@@ -34,7 +34,7 @@ struct wlr_gles2_tex_shader {
+ 	GLint tex_proj;
+ 	GLint tex;
+ 	GLint alpha;
+-	GLint color_gain;
++	GLint color_matrix;
+ 	GLint color_offset;
+ 	GLint pos_attrib;
+ };
+@@ -144,7 +144,7 @@ struct wlr_gles2_render_pass {
+ 	struct wlr_drm_syncobj_timeline *signal_timeline;
+ 	uint64_t signal_point;
+ 	// Output color transform, approximated as gain and offset per channel
+-	float color_gain[3];
++	float color_matrix[9]; // row-major
+ 	float color_offset[3];
+ };
+ 
+diff --git a/render/gles2/pass.c b/render/gles2/pass.c
+index d08033dbe..224786874 100644
+--- a/render/gles2/pass.c
++++ b/render/gles2/pass.c
+@@ -156,6 +156,16 @@ static void set_tex_matrix(GLint loc, enum wl_output_transform trans,
+ 	glUniformMatrix3fv(loc, 1, GL_FALSE, tex_matrix);
+ }
+ 
++static void set_color_matrix(GLint loc, const float matrix[static 9]) {
++	// GLES2 only takes column-major matrices
++	const float gl_matrix[9] = {
++		matrix[0], matrix[3], matrix[6],
++		matrix[1], matrix[4], matrix[7],
++		matrix[2], matrix[5], matrix[8],
++	};
++	glUniformMatrix3fv(loc, 1, GL_FALSE, gl_matrix);
++}
++
+ static void setup_blending(enum wlr_render_blend_mode mode) {
+ 	switch (mode) {
+ 	case WLR_RENDER_BLEND_MODE_PREMULTIPLIED:
+@@ -247,7 +257,7 @@ static void render_pass_add_texture(struct wlr_render_pass *wlr_pass,
+ 
+ 	glUniform1i(shader->tex, 0);
+ 	glUniform1f(shader->alpha, alpha);
+-	glUniform3fv(shader->color_gain, 1, pass->color_gain);
++	set_color_matrix(shader->color_matrix, pass->color_matrix);
+ 	glUniform3fv(shader->color_offset, 1, pass->color_offset);
+ 	set_proj_matrix(shader->proj, pass->projection_matrix, &dst_box);
+ 	set_tex_matrix(shader->tex_proj, options->transform, &src_fbox);
+@@ -267,7 +277,9 @@ static void render_pass_add_rect(struct wlr_render_pass *wlr_pass,
+ 	const struct wlr_render_color *color = &transformed;
+ 	float *channels[3] = { &transformed.r, &transformed.g, &transformed.b };
+ 	for (size_t i = 0; i < 3; i++) {
+-		*channels[i] = *channels[i] * pass->color_gain[i] + pass->color_offset[i] * transformed.a;
++		const float *row = &pass->color_matrix[i * 3];
++		*channels[i] = row[0] * options->color.r + row[1] * options->color.g +
++			row[2] * options->color.b + pass->color_offset[i] * options->color.a;
+ 	}
+ 	struct wlr_box box;
+ 	struct wlr_buffer *wlr_buffer = pass->buffer->buffer;
+@@ -294,35 +306,63 @@ static void render_pass_add_rect(struct wlr_render_pass *wlr_pass,
+ 	pop_gles2_debug(renderer);
+ }
+ 
++// Appends a color transform to the pass' matrix and offset
++static void render_pass_append_color_transform(struct wlr_gles2_render_pass *pass,
++		struct wlr_color_transform *tr) {
++	switch (tr->type) {
++	case COLOR_TRANSFORM_LUT_3X1D:;
++		struct wlr_color_transform_lut_3x1d *lut = color_transform_lut_3x1d_from_base(tr);
++		if (lut->dim < 2) {
++			return;
++		}
++		for (size_t i = 0; i < 3; i++) {
++			float first = lut->lut_3x1d[i * lut->dim] / 65535.0f;
++			float last = lut->lut_3x1d[i * lut->dim + lut->dim - 1] / 65535.0f;
++			for (size_t j = 0; j < 3; j++) {
++				pass->color_matrix[i * 3 + j] *= last - first;
++			}
++			pass->color_offset[i] = pass->color_offset[i] * (last - first) + first;
++		}
++		return;
++	case COLOR_TRANSFORM_MATRIX:;
++		struct wlr_color_transform_matrix *matrix = wl_container_of(tr, matrix, base);
++		const float *m = matrix->matrix;
++		const float o[3] = {
++			pass->color_offset[0], pass->color_offset[1], pass->color_offset[2],
++		};
++		for (size_t i = 0; i < 3; i++) {
++			pass->color_offset[i] = m[i * 3] * o[0] + m[i * 3 + 1] * o[1] + m[i * 3 + 2] * o[2];
++		}
++		wlr_matrix_multiply(pass->color_matrix, m, pass->color_matrix);
++		return;
++	case COLOR_TRANSFORM_PIPELINE:;
++		struct wlr_color_transform_pipeline *pipeline = wl_container_of(tr, pipeline, base);
++		for (size_t i = 0; i < pipeline->len; i++) {
++			render_pass_append_color_transform(pass, pipeline->transforms[i]);
++		}
++		return;
++	case COLOR_TRANSFORM_INVERSE_EOTF:
++	case COLOR_TRANSFORM_LCMS2:
++		break;
++	}
++	wlr_log(WLR_DEBUG, "GLES2 renderer: only 3x1D LUT and matrix color transforms are supported");
++}
++
+ /**
+- * The output color transform as gain and offset per channel, applied to every draw. For a gamma
+- * LUT (3x1D) that is linear per channel, as night light ramps are, the result equals the LUT on
+- * the composited frame: blending is linear and the colors are premultiplied. Other LUTs are
+- * approximated by their end points; other transform types are not supported (identity).
++ * The output color transform as one matrix and one offset, applied to every draw. For matrices
++ * and for gamma LUTs (3x1D) that are linear per channel, as night light ramps are, the result
++ * equals the transform on the composited frame: blending is linear and the colors are
++ * premultiplied. Other LUTs are approximated by their end points; other transform types are not
++ * supported (identity).
+  */
+ void gles2_render_pass_set_color_transform(struct wlr_gles2_render_pass *pass,
+ 		struct wlr_color_transform *tr) {
++	wlr_matrix_identity(pass->color_matrix);
+ 	for (size_t i = 0; i < 3; i++) {
+-		pass->color_gain[i] = 1.0f;
+ 		pass->color_offset[i] = 0.0f;
+ 	}
+-	if (tr == NULL) {
+-		return;
+-	}
+-	if (tr->type != COLOR_TRANSFORM_LUT_3X1D) {
+-		wlr_log(WLR_DEBUG, "GLES2 renderer: only 3x1D LUT color transforms are supported");
+-		return;
+-	}
+-
+-	struct wlr_color_transform_lut_3x1d *lut = color_transform_lut_3x1d_from_base(tr);
+-	if (lut->dim < 2) {
+-		return;
+-	}
+-	for (size_t i = 0; i < 3; i++) {
+-		float first = lut->lut_3x1d[i * lut->dim] / 65535.0f;
+-		float last = lut->lut_3x1d[i * lut->dim + lut->dim - 1] / 65535.0f;
+-		pass->color_offset[i] = first;
+-		pass->color_gain[i] = last - first;
++	if (tr != NULL) {
++		render_pass_append_color_transform(pass, tr);
+ 	}
+ }
+ 
+diff --git a/render/gles2/renderer.c b/render/gles2/renderer.c
+index fa7820be6..4ba06d7db 100644
+--- a/render/gles2/renderer.c
++++ b/render/gles2/renderer.c
+@@ -664,7 +664,7 @@ struct wlr_renderer *wlr_gles2_renderer_create(struct wlr_egl *egl) {
+ 	renderer->shaders.tex_rgba.tex_proj = glGetUniformLocation(prog, "tex_proj");
+ 	renderer->shaders.tex_rgba.tex = glGetUniformLocation(prog, "tex");
+ 	renderer->shaders.tex_rgba.alpha = glGetUniformLocation(prog, "alpha");
+-	renderer->shaders.tex_rgba.color_gain = glGetUniformLocation(prog, "color_gain");
++	renderer->shaders.tex_rgba.color_matrix = glGetUniformLocation(prog, "color_matrix");
+ 	renderer->shaders.tex_rgba.color_offset = glGetUniformLocation(prog, "color_offset");
+ 	renderer->shaders.tex_rgba.pos_attrib = glGetAttribLocation(prog, "pos");
+ 
+@@ -677,7 +677,7 @@ struct wlr_renderer *wlr_gles2_renderer_create(struct wlr_egl *egl) {
+ 	renderer->shaders.tex_rgbx.tex_proj = glGetUniformLocation(prog, "tex_proj");
+ 	renderer->shaders.tex_rgbx.tex = glGetUniformLocation(prog, "tex");
+ 	renderer->shaders.tex_rgbx.alpha = glGetUniformLocation(prog, "alpha");
+-	renderer->shaders.tex_rgbx.color_gain = glGetUniformLocation(prog, "color_gain");
++	renderer->shaders.tex_rgbx.color_matrix = glGetUniformLocation(prog, "color_matrix");
+ 	renderer->shaders.tex_rgbx.color_offset = glGetUniformLocation(prog, "color_offset");
+ 	renderer->shaders.tex_rgbx.pos_attrib = glGetAttribLocation(prog, "pos");
+ 
+@@ -691,7 +691,7 @@ struct wlr_renderer *wlr_gles2_renderer_create(struct wlr_egl *egl) {
+ 		renderer->shaders.tex_ext.tex_proj = glGetUniformLocation(prog, "tex_proj");
+ 		renderer->shaders.tex_ext.tex = glGetUniformLocation(prog, "tex");
+ 		renderer->shaders.tex_ext.alpha = glGetUniformLocation(prog, "alpha");
+-		renderer->shaders.tex_ext.color_gain = glGetUniformLocation(prog, "color_gain");
++		renderer->shaders.tex_ext.color_matrix = glGetUniformLocation(prog, "color_matrix");
+ 		renderer->shaders.tex_ext.color_offset = glGetUniformLocation(prog, "color_offset");
+ 		renderer->shaders.tex_ext.pos_attrib = glGetAttribLocation(prog, "pos");
+ 	}
+diff --git a/render/gles2/shaders/tex_external.frag b/render/gles2/shaders/tex_external.frag
+index 06c48f763..8a3af8f4e 100644
+--- a/render/gles2/shaders/tex_external.frag
++++ b/render/gles2/shaders/tex_external.frag
+@@ -9,11 +9,11 @@ precision mediump float;
+ varying vec2 v_texcoord;
+ uniform samplerExternalOES texture0;
+ uniform float alpha;
+-// Output color transform as gain and offset per channel (premultiplied alpha)
+-uniform vec3 color_gain;
++// Output color transform as matrix and offset (premultiplied alpha)
++uniform mat3 color_matrix;
+ uniform vec3 color_offset;
+ 
+ void main() {
+ 	vec4 c = texture2D(texture0, v_texcoord) * alpha;
+-	gl_FragColor = vec4(c.rgb * color_gain + color_offset * c.a, c.a);
++	gl_FragColor = vec4(color_matrix * c.rgb + color_offset * c.a, c.a);
+ }
+diff --git a/render/gles2/shaders/tex_rgba.frag b/render/gles2/shaders/tex_rgba.frag
+index 7c725b0f6..b789452db 100644
+--- a/render/gles2/shaders/tex_rgba.frag
++++ b/render/gles2/shaders/tex_rgba.frag
+@@ -7,11 +7,11 @@ precision mediump float;
+ varying vec2 v_texcoord;
+ uniform sampler2D tex;
+ uniform float alpha;
+-// Output color transform as gain and offset per channel (premultiplied alpha)
+-uniform vec3 color_gain;
++// Output color transform as matrix and offset (premultiplied alpha)
++uniform mat3 color_matrix;
+ uniform vec3 color_offset;
+ 
+ void main() {
+ 	vec4 c = texture2D(tex, v_texcoord) * alpha;
+-	gl_FragColor = vec4(c.rgb * color_gain + color_offset * c.a, c.a);
++	gl_FragColor = vec4(color_matrix * c.rgb + color_offset * c.a, c.a);
+ }
+diff --git a/render/gles2/shaders/tex_rgbx.frag b/render/gles2/shaders/tex_rgbx.frag
+index 51337b643..cec8f64d2 100644
+--- a/render/gles2/shaders/tex_rgbx.frag
++++ b/render/gles2/shaders/tex_rgbx.frag
+@@ -7,11 +7,11 @@ precision mediump float;
+ varying vec2 v_texcoord;
+ uniform sampler2D tex;
+ uniform float alpha;
+-// Output color transform as gain and offset per channel (premultiplied alpha)
+-uniform vec3 color_gain;
++// Output color transform as matrix and offset (premultiplied alpha)
++uniform mat3 color_matrix;
+ uniform vec3 color_offset;
+ 
+ void main() {
+ 	vec4 c = vec4(texture2D(tex, v_texcoord).rgb, 1.0) * alpha;
+-	gl_FragColor = vec4(c.rgb * color_gain + color_offset * c.a, c.a);
++	gl_FragColor = vec4(color_matrix * c.rgb + color_offset * c.a, c.a);
+ }
+-- 
+2.56.1
+

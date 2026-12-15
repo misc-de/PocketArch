@@ -232,7 +232,22 @@ def service(mod, history, clock, monkeypatch):
     s.heartbeat = 0
     s.enabled = True
     s.glib = glib
+    s.limit, s.breaks = Follower(), Follower()
     return s
+
+
+class Follower:
+    """In place of the daily limit and the breaks (test_desktop_screentime_limits.py)."""
+
+    def __init__(self):
+        self.active = []
+        self.updates = 0
+
+    def set_active(self, active):
+        self.active.append(active)
+
+    def update(self):
+        self.updates += 1
 
 
 def test_in_use_only_with_the_display_on_and_unlocked(mod, service, clock):
@@ -244,6 +259,7 @@ def test_in_use_only_with_the_display_on_and_unlocked(mod, service, clock):
     assert service.glib.sources[hb][1] == mod.HEARTBEAT_SECS
     service.glib.fire(hb)  # the heartbeat renews the file and keeps going
     assert hb in service.glib.sources
+    assert service.limit.active == service.breaks.active == [False, True]
     # A dimmed display is still on
     service.on_display(None, None, None, None, None, ("dimmed",))
     assert service.history.state() == mod.ACTIVE
@@ -299,10 +315,13 @@ def test_switching_the_history_off_deletes_it(mod, service, clock):
     service.settings.value = False
     service.on_setting(None, None)
     assert not os.path.exists(service.history.path) and service.glib.sources == {}
+    assert service.limit.updates == 1  # no history, no limit
+    service.breaks.active.clear()
     # Off: nothing is recorded any more
     clock.t += 100
     service.on_lock(None, None, None, None, None, (True,))
     assert not os.path.exists(service.history.path)
+    assert service.breaks.active == [False]  # the breaks need no history
     service.settings.value = True
     service.on_setting(None, None)
     service.on_lock(None, None, None, None, None, (False,))
@@ -362,6 +381,7 @@ def test_setting_unchanged_does_nothing(mod, service):
     service.settings = Settings(True)
     service.on_setting(None, None)
     assert service.enabled is True and not os.path.exists(service.history.path)
+    assert service.limit.updates == 1  # it was one of the limit's settings
     # Off while nothing runs: no heartbeat to stop
     service.settings.value = False
     service.on_setting(None, None)
@@ -378,8 +398,14 @@ class MainSettings:
         self.handlers = []
 
     def get_boolean(self, key):
-        assert key == "history-enabled"
-        return self.enabled
+        return self.enabled if key == "history-enabled" else False
+
+    def get_strv(self, key):
+        assert key == "selected-breaks"
+        return []
+
+    def get_child(self, _name):
+        return MainSettings(False)
 
     def connect(self, signal, handler):
         self.handlers.append((signal, handler))
@@ -437,10 +463,12 @@ def run_service(mod, tmp_path, monkeypatch, enabled, during_run):
 
 def test_program_records_a_phase_until_sigterm(mod, tmp_path, monkeypatch):
     def during_run(setup):
-        assert setup.settings.handlers[0][0] == "changed::history-enabled"
+        assert setup.settings.handlers[0][0] == "changed"
         assert [s[2] for s in setup.system.subscriptions] == ["display_status_ind"]
-        assert [s[2] for s in setup.session.subscriptions] == ["ActiveChanged"]
-        assert [w[1] for w in setup.watches] == ["com.nokia.mce", "org.gnome.ScreenSaver"]
+        assert [s[2] for s in setup.session.subscriptions] == [
+            "ActionInvoked", "NotificationClosed", "ActiveChanged"]
+        assert [w[1] for w in setup.watches] == ["com.nokia.mce", "org.gnome.ScreenSaver",
+                                                 "mobi.phosh.Phoc.Grayscale"]
         assert set(setup.signals) == {signal_module.SIGTERM, signal_module.SIGINT,
                                       signal_module.SIGHUP}
         for bus, name, up, down in setup.watches:

@@ -1,0 +1,90 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: plinius-screentime\n"
+"Language: fr\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+
+#: plinius-screentime.py
+msgid "Eyesight Break"
+msgstr "Pause pour les yeux"
+
+#: plinius-screentime.py
+msgid "Later"
+msgstr "Plus tard"
+
+#: plinius-screentime.py
+msgid "Look at something far away for {n} minute."
+msgid_plural "Look at something far away for {n} minutes."
+msgstr[0] "Regardez au loin pendant {n} minute."
+msgstr[1] "Regardez au loin pendant {n} minutes."
+
+#: plinius-screentime.py
+msgid "Look at something far away for {n} second."
+msgid_plural "Look at something far away for {n} seconds."
+msgstr[0] "Regardez au loin pendant {n} seconde."
+msgstr[1] "Regardez au loin pendant {n} secondes."
+
+#: plinius-screentime.py
+msgid "Look at something far away until the phone signals the end."
+msgstr "Regardez au loin jusqu’au signal du téléphone."
+
+#: plinius-screentime.py
+msgid "Put the phone aside and move for {n} minute."
+msgid_plural "Put the phone aside and move for {n} minutes."
+msgstr[0] "Posez le téléphone et bougez pendant {n} minute."
+msgstr[1] "Posez le téléphone et bougez pendant {n} minutes."
+
+#: plinius-screentime.py
+msgid "Put the phone aside and move for {n} second."
+msgid_plural "Put the phone aside and move for {n} seconds."
+msgstr[0] "Posez le téléphone et bougez pendant {n} seconde."
+msgstr[1] "Posez le téléphone et bougez pendant {n} secondes."
+
+#: plinius-screentime.py
+msgid "Screen Time"
+msgstr "Temps d’écran"
+
+#: plinius-screentime.py
+msgid "Screen Time Almost Used Up"
+msgstr "Temps d’écran presque écoulé"
+
+#: plinius-screentime.py
+msgid "Screen Time Limit Reached"
+msgstr "Limite de temps d’écran atteinte"
+
+#: plinius-screentime.py
+msgid "Settings"
+msgstr "Paramètres"
+
+#: plinius-screentime.py
+msgid "Skip"
+msgstr "Ignorer"
+
+#: plinius-screentime.py
+msgid "Take Break"
+msgstr "Faire la pause"
+
+#: plinius-screentime.py
+msgid "Time for a Movement Break"
+msgstr "C’est l’heure de bouger"
+
+#: plinius-screentime.py
+msgid "Time for an Eyesight Break"
+msgstr "C’est l’heure de reposer vos yeux"
+
+#: plinius-screentime.py
+msgid "Today’s screen time is used up."
+msgstr "Le temps d’écran d’aujourd’hui est écoulé."
+
+#: plinius-screentime.py
+msgid "Today’s screen time is used up. The screen stays gray until tomorrow."
+msgstr "Le temps d’écran d’aujourd’hui est écoulé. L’écran reste gris jusqu’à demain."
+
+#: plinius-screentime.py
+msgid "{n} minute left for today"
+msgid_plural "{n} minutes left for today"
+msgstr[0] "Encore {n} minute pour aujourd’hui"
+msgstr[1] "Encore {n} minutes pour aujourd’hui"

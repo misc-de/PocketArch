@@ -1,0 +1,90 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: plinius-screentime\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=INTEGER; plural=EXPRESSION;\n"
+
+#: plinius-screentime.py
+msgid "Eyesight Break"
+msgstr ""
+
+#: plinius-screentime.py
+msgid "Later"
+msgstr ""
+
+#: plinius-screentime.py
+msgid "Look at something far away for {n} minute."
+msgid_plural "Look at something far away for {n} minutes."
+msgstr[0] ""
+msgstr[1] ""
+
+#: plinius-screentime.py
+msgid "Look at something far away for {n} second."
+msgid_plural "Look at something far away for {n} seconds."
+msgstr[0] ""
+msgstr[1] ""
+
+#: plinius-screentime.py
+msgid "Look at something far away until the phone signals the end."
+msgstr ""
+
+#: plinius-screentime.py
+msgid "Put the phone aside and move for {n} minute."
+msgid_plural "Put the phone aside and move for {n} minutes."
+msgstr[0] ""
+msgstr[1] ""
+
+#: plinius-screentime.py
+msgid "Put the phone aside and move for {n} second."
+msgid_plural "Put the phone aside and move for {n} seconds."
+msgstr[0] ""
+msgstr[1] ""
+
+#: plinius-screentime.py
+msgid "Screen Time"
+msgstr ""
+
+#: plinius-screentime.py
+msgid "Screen Time Almost Used Up"
+msgstr ""
+
+#: plinius-screentime.py
+msgid "Screen Time Limit Reached"
+msgstr ""
+
+#: plinius-screentime.py
+msgid "Settings"
+msgstr ""
+
+#: plinius-screentime.py
+msgid "Skip"
+msgstr ""
+
+#: plinius-screentime.py
+msgid "Take Break"
+msgstr ""
+
+#: plinius-screentime.py
+msgid "Time for a Movement Break"
+msgstr ""
+
+#: plinius-screentime.py
+msgid "Time for an Eyesight Break"
+msgstr ""
+
+#: plinius-screentime.py
+msgid "Today’s screen time is used up."
+msgstr ""
+
+#: plinius-screentime.py
+msgid "Today’s screen time is used up. The screen stays gray until tomorrow."
+msgstr ""
+
+#: plinius-screentime.py
+msgid "{n} minute left for today"
+msgid_plural "{n} minutes left for today"
+msgstr[0] ""
+msgstr[1] ""
