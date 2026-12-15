@@ -188,8 +188,7 @@ default, so the system you have now stays on the phone.
 
 ## Where the project stands
 
-Plinius is the daily phone of its developer. It is an early project and not yet a finished system
-for everyone. Here is what that means today.
+What works, what works in part and what is still missing, at a glance.
 
 <table>
 <tr>
