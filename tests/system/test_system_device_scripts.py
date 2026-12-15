@@ -186,9 +186,10 @@ def test_nfc_power_gives_up(tmp_path, fake_bin):
 # --- plinius-drop-setuid, plinius-polkit-helper (pacman hook scripts) ---
 
 def test_drop_setuid(tmp_path, fake_bin):
-    names = ["ksu", "mount.cifs", "lxc-user-nic", "chfn", "chsh"]
+    names = ["ksu", "mount.cifs", "lxc-user-nic", "chfn", "chsh", "suexec", "libgtop_server2"]
     files = {n: tmp_path / n for n in names}
-    for n in ("ksu", "chfn", "lxc-user-nic"):
+    set_ids = ("ksu", "chfn", "lxc-user-nic", "suexec", "libgtop_server2")
+    for n in set_ids:
         files[n].write_text("")
         files[n].chmod(0o6755)
     target = tmp_path / "real-chsh"
@@ -198,13 +199,42 @@ def test_drop_setuid(tmp_path, fake_bin):
     script = copy(tmp_path, "plinius-drop-setuid", {
         "/usr/bin/ksu": files["ksu"], "/usr/bin/mount.cifs": files["mount.cifs"],
         "/usr/lib/lxc/lxc-user-nic": files["lxc-user-nic"], "/usr/bin/chfn": files["chfn"],
-        "/usr/bin/chsh": files["chsh"],
-    }, check_left=(" /usr/",))
+        "/usr/bin/chsh": files["chsh"], "/usr/bin/suexec": files["suexec"],
+        "/usr/lib/libgtop_server2": files["libgtop_server2"],
+    }, check_left=(" /usr/", "\t/usr/"))
     r = run(["sh", script], fake_bin.env(isolated=True))
     assert r.returncode == 0, r.stderr
-    for n in ("ksu", "chfn", "lxc-user-nic"):
+    for n in set_ids:
         assert stat.S_IMODE(files[n].stat().st_mode) == 0o755
     assert stat.S_IMODE(target.stat().st_mode) == 0o4755
+
+
+def test_drop_setuid_runs_for_every_package_it_changes():
+    # An update of a package brings its setuid bit back: each one has to be a target of the hook
+    owner = {"/usr/bin/ksu": "krb5", "/usr/bin/mount.cifs": "cifs-utils",
+             "/usr/lib/lxc/lxc-user-nic": "lxc", "/usr/bin/chfn": "util-linux",
+             "/usr/bin/chsh": "util-linux", "/usr/bin/suexec": "apache",
+             "/usr/lib/libgtop_server2": "libgtop"}
+    script = (DEV / "plinius-drop-setuid").read_text()
+    loop = script[script.index("\nfor f in "):script.index("; do")]
+    assert {word for word in loop.split() if word.startswith("/")} == set(owner)
+    hook = (DEV / "plinius-drop-setuid.hook").read_text()
+    targets = {line.split("=")[1].strip() for line in hook.splitlines() if line.startswith("Target")}
+    assert targets == set(owner.values()) | {"device-volla-ansuz"}
+
+
+# --- geoclue-sandbox.conf ---
+
+def test_geoclue_sandbox_keeps_what_geoclue_needs():
+    lines = (DEV / "geoclue-sandbox.conf").read_text().splitlines()
+    options = dict(line.split("=", 1) for line in lines if "=" in line and not line.startswith("#"))
+    # Which Flatpak app asks stands in /proc/<pid>/cgroup of the caller, a process of another user
+    assert "ProtectProc" not in options and "ProcSubset" not in options
+    # NMEA and D-Bus sockets, the web source, GLib's network monitor
+    assert set(options["RestrictAddressFamilies"].split()) == {"AF_UNIX", "AF_INET", "AF_INET6", "AF_NETLINK"}
+    assert "PrivateNetwork" not in options
+    assert options["CapabilityBoundingSet"] == "" and options["PrivateDevices"] == "yes"
+    assert " geoclue; do\n\t\tinstall -Dm644 $_unit-sandbox.conf" in (DEV / "PKGBUILD").read_text()
 
 
 @pytest.mark.parametrize("booted", [True, False])

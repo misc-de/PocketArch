@@ -2,7 +2,7 @@
 
 pkgname=device-volla-ansuz
 pkgver=0.5
-pkgrel=118
+pkgrel=119
 pkgdesc="Device configuration for Volla Phone Plinius (ansuz): binder, Android container, boot chain check, SSH over USB"
 arch=(any)
 license=(MIT)
@@ -135,6 +135,7 @@ source=(
 	ofono-sandbox.conf
 	cups-sandbox.conf
 	biomd-sandbox.conf
+	geoclue-sandbox.conf
 	plinius-mobile-firewall
 	plinius-drop-setuid.hook
 	plinius-drop-setuid
@@ -245,9 +246,10 @@ sha256sums=('ba5e6fb7d0b0fa1b4d69cb3aff66f8a416da2da0948a4b59e8304631d0e6753d'
 	'600fe11ecbeafbfb02075017f89cb1ac0138b4a690a374fd5800216aa919cc1b'
 	'4a8eb74a43c85ae71985d6ba788c959ba57f39f10eebd052d9989a75a3bff7f9'
 	'14f05ed9e440918e3b97ebdfe9516875d8ece9ec93fb381d872275f30a41a186'
+	'f9de00f2cb4e62a2a61a551e10935845a444b36a5702a35020bc7ecb9949c37f'
 	'e42cd59691a7222e8d36353463dd6f5dc287cf007bbac39f6b1f4132dfdb711a'
-	'e67fd41418b2fda22e3082d098f09efb037e07f563c820b16e51f4ba84288148'
-	'd7158f51d84027ce9c2bd93ff9ffe674bdb09f1bcb5b5a5161f065fb274fc32c'
+	'a4cf797d168b1935114b17be481d9b6b7f098a7e23a1dfadc99e014eecfe90a2'
+	'132da82ba621f8daba6fc738e452f885383e2e41db998ce4ad6c023ba14d8c91'
 	'868568857e79e3a9362884f0c5a0c7cae49d96282eb266d88ed7fa6286d6e123'
 	'f25d84776135779d0ad9d1a9476b275b8a3d5b04dfaaf7b620e09bc50865d7d5'
 	'2d31437ee93fa8598784e6c3752e4c8dcdb579e05a26bcf68112c690af97d895'
@@ -404,7 +406,7 @@ package() {
 	install -Dm644 nfcd-plinius.conf "$pkgdir/usr/lib/systemd/system/nfcd.service.d/plinius.conf"
 	# Sandboxes for the services that parse input from outside (docs/DIENSTE-HAERTEN.md)
 	local _unit
-	for _unit in nfcd bluebinder ofono cups biomd; do
+	for _unit in nfcd bluebinder ofono cups biomd geoclue; do
 		install -Dm644 $_unit-sandbox.conf \
 			"$pkgdir/usr/lib/systemd/system/$_unit.service.d/10-plinius-sandbox.conf"
 	done
@@ -464,7 +466,8 @@ package() {
 	ln -s /dev/null "$pkgdir/etc/systemd/system/polkit-agent-helper.socket"
 	install -Dm755 plinius-polkit-helper -t "$pkgdir/usr/share/libalpm/scripts"
 	install -Dm644 plinius-polkit-helper.hook -t "$pkgdir/usr/share/libalpm/hooks"
-	# No setuid bit on programs the phone does not use (ksu, mount.cifs, lxc-user-nic, chfn, chsh)
+	# No setuid bit on programs the phone does not use (ksu, mount.cifs, lxc-user-nic,
+	# chfn, chsh, suexec, libgtop_server2)
 	install -Dm644 plinius-drop-setuid.hook -t "$pkgdir/usr/share/libalpm/hooks"
 	install -Dm755 plinius-drop-setuid -t "$pkgdir/usr/share/libalpm/scripts"
 	# No binder for services that read the network or the radio and do not need it
