@@ -22,7 +22,8 @@ SCRIPT = PKG / "waydroid-plinius" / "waydroid-plinius-setup"
 MOUNT = r'''
 mnt="${@: -1}"
 image="${@: -2:1}"
-[ -n "$FAKE_MOUNT_FAILS" ] && exit 32
+# The images FAKE_MOUNT_FAILS (a pattern) matches cannot be mounted
+case "$image" in $FAKE_MOUNT_FAILS) echo "mount: wrong fs type" >&2; exit 32 ;; esac
 case "$image" in
 *vendor.img)
 	mkdir -p "$mnt/lib64/hw"
@@ -86,6 +87,10 @@ def setup(tmp_path, fake_bin, monkeypatch):
         (share / "vintf" / name).write_text(f"<manifest>{name}</manifest>\n")
     (share / "display_settings.xml").write_text("<display-settings/>\n")
     shutil.copyfile(PKG / "waydroid-plinius" / mod.NO_TRUST, share / mod.NO_TRUST)
+    # What the journal gets, and no waiting between the tries to mount an image
+    mod.journal = []
+    monkeypatch.setattr(mod.syslog, "syslog", lambda priority, text: mod.journal.append((priority, text)))
+    monkeypatch.setattr(mod, "MOUNT_PAUSE", 0)
     fake_bin.stub("mount", MOUNT)
     fake_bin.stub("umount")
     fake_bin.stub("systemctl", SYSTEMCTL)
@@ -189,7 +194,7 @@ def test_another_android_changes_the_protocols(setup, fake_bin, monkeypatch):
 
 
 @pytest.mark.parametrize("env,images", [
-    ({"FAKE_MOUNT_FAILS": "1"}, None),     # the image cannot be mounted
+    ({"FAKE_MOUNT_FAILS": "*"}, None),     # the image cannot be mounted
     ({"FAKE_SDK": ""}, None),              # no build.prop in it
     ({"FAKE_SDK": "thirteen"}, None),      # no number
     ({}, "missing"),                       # no system.img
@@ -631,13 +636,21 @@ def test_vendor_without_cameras_takes_them_back(setup):
     assert not os.path.exists(manifest) and not os.path.exists(metadata)
 
 
-def test_unreadable_image_keeps_halium_s_camera_library_out(setup, monkeypatch):
-    monkeypatch.setenv("FAKE_MOUNT_FAILS", "1")
+def test_without_an_image_halium_s_camera_library_stays_out(setup):
     vendor_cameras(setup)
-    write_cfg(setup, {"persist.waydroid.width": "476"})
+    write_cfg(setup, {"persist.waydroid.width": "476"}, images=setup.tmp / "missing")
     setup.main()
     manifest, metadata = camera_files(setup)
     assert os.path.exists(manifest) and not os.path.exists(metadata)
+
+
+def test_an_unreadable_image_leaves_the_cameras_as_they_are(setup, monkeypatch):
+    vendor_cameras(setup)
+    write_cfg(setup, {"persist.waydroid.width": "476"})
+    setup.main()
+    monkeypatch.setenv("FAKE_MOUNT_FAILS", "*")
+    setup.main()
+    assert all(os.path.exists(path) for path in camera_files(setup))
 
 
 # ---- what the vendor image declares for a HAL a bridge serves ----
@@ -724,7 +737,6 @@ def test_hidden_files_come_back_without_the_bridge(setup, monkeypatch):
 
 def test_nothing_hidden_without_the_vendor_image(setup, monkeypatch):
     monkeypatch.setenv("FAKE_VENDOR_TREE", str(vendor_image_tree(setup)))
-    monkeypatch.setenv("FAKE_MOUNT_FAILS", "1")
     write_cfg(setup, {"persist.waydroid.width": "476"})
     setup.main()
     assert hidden_paths(setup) == []
@@ -840,10 +852,96 @@ def test_native_mapper_of_a_missing_file(setup):
     assert setup.native_mapper(str(setup.tmp / "missing.xml")) is False
 
 
-def test_host_aidl_of_an_unreadable_image(setup, monkeypatch):
-    monkeypatch.setenv("FAKE_MOUNT_FAILS", "1")
-    write_cfg(setup, {})
+def test_host_aidl_without_an_image(setup):
+    write_cfg(setup, {}, images=setup.tmp / "missing")
     assert setup.host_aidl(setup.load_cfg()) is False
+
+
+# --- an image that cannot be mounted ---
+
+def overlay_state(setup):
+    """Everything in the overlay (the kind, and a link's target or a file's content) and the state files."""
+    state = {}
+    for d, dirs, files in os.walk(setup.OVERLAY):
+        for path in (os.path.join(d, n) for n in dirs + files):
+            st = os.lstat(path)
+            state[os.path.relpath(path, setup.OVERLAY)] = (
+                stat.S_IFMT(st.st_mode), os.readlink(path) if stat.S_ISLNK(st.st_mode)
+                else open(path, "rb").read() if stat.S_ISREG(st.st_mode) else None)
+    for path in (setup.GRAPHICS_STATE, setup.HIDDEN_STATE, setup.GBINDER_CONF, setup.WAYDROID_CFG):
+        state[path] = open(path).read()
+    return state
+
+
+@pytest.mark.parametrize("image", ["system.img", "vendor.img"])
+def test_an_unreadable_image_keeps_what_the_last_start_set_up(setup, fake_bin, monkeypatch, capsys, image):
+    """An image that cannot be mounted once passed for one without any library: every library of
+    Halium's VNDK, its older libc++ among them, went over Android's own, and no service of the
+    vendor image started any more."""
+    monkeypatch.setenv("FAKE_SYSTEM_LIBS", "libc.so liblog.so libbinder_ndk.so")
+    monkeypatch.setenv("FAKE_VENDOR_LIBS", "android.hardware.graphics.common-V4-ndk.so")
+    monkeypatch.setenv("FAKE_VENDOR_TREE", str(vendor_image_tree(setup)))
+    monkeypatch.setenv("FAKE_HOST_AIDL", "1")
+    monkeypatch.setenv("FAKE_SDK", "36")
+    (setup.images / "vendor.img").write_text("image")
+    vendor_gpu(setup)
+    write_cfg(setup, {"persist.waydroid.width": "476"})
+    setup.main()
+    before = overlay_state(setup)
+    assert overlay_libs(setup) == ["android.hardware.graphics.allocator-V2-ndk.so"]
+    assert hidden_paths(setup) and setup.journal == []
+    (fake_bin.path / "waydroid.log").unlink()
+    capsys.readouterr()
+    monkeypatch.setenv("FAKE_MOUNT_FAILS", "*/" + image)
+    assert setup.main() == 0
+    assert overlay_state(setup) == before
+    assert fake_bin.calls("waydroid") == []
+    # Said once, as an error, with what mount said
+    text = ("%s cannot be mounted: mount: wrong fs type. Android's libraries and services stay as the last "
+            "start set them up" % (setup.images / image))
+    assert setup.journal == [(setup.syslog.LOG_ERR, text)]
+    assert text in capsys.readouterr().err
+    # The devices get their modes all the same
+    assert mode(setup.dev / "ashmem") == 0o666
+
+
+def test_a_good_start_puts_a_wrong_overlay_right(setup, monkeypatch):
+    monkeypatch.setenv("FAKE_SYSTEM_LIBS", "libc.so liblog.so libbinder_ndk.so")
+    monkeypatch.setenv("FAKE_VENDOR_LIBS", "android.hardware.graphics.common-V4-ndk.so")
+    vendor_gpu(setup)
+    write_cfg(setup, {"persist.waydroid.width": "476"})
+    setup.main()
+    assert len(overlay_libs(setup)) == 2
+    (setup.images / "vendor.img").write_text("image")
+    setup.main()
+    assert overlay_libs(setup) == ["android.hardware.graphics.allocator-V2-ndk.so"]
+
+
+def test_an_image_is_tried_again(setup, fake_bin, monkeypatch, capsys):
+    pauses = []
+
+    def sleep(seconds):
+        pauses.append(seconds)
+        if len(pauses) == 2:
+            monkeypatch.delenv("FAKE_MOUNT_FAILS")
+    monkeypatch.setattr(setup.time, "sleep", sleep)
+    monkeypatch.setattr(setup, "MOUNT_PAUSE", 1)
+    monkeypatch.setenv("FAKE_MOUNT_FAILS", "*")
+    write_cfg(setup)
+    assert setup.image_api(setup.load_cfg()) == 33
+    assert pauses == [1, 1] and len(fake_bin.calls("mount")) == 3 and len(fake_bin.calls("umount")) == 1
+    assert "system.img: mounted at try 3" in capsys.readouterr().out
+
+
+def test_an_image_is_not_tried_for_ever(setup, fake_bin, monkeypatch):
+    fake_bin.stub("mount", "exit 32")
+    pauses = []
+    monkeypatch.setattr(setup.time, "sleep", pauses.append)
+    write_cfg(setup)
+    with pytest.raises(setup.Unreadable, match="system.img cannot be mounted: mount gave 32$"):
+        setup.image_api(setup.load_cfg())
+    assert len(fake_bin.calls("mount")) == setup.MOUNT_TRIES and len(pauses) == setup.MOUNT_TRIES - 1
+    assert fake_bin.calls("umount") == []
 
 
 def test_place_a_copy_where_a_link_was(setup, tmp_path):
@@ -1152,6 +1250,7 @@ def test_add_loops_asks_the_kernel_and_waits_for_udev(contained, monkeypatch, fa
 
 METADATA_PATCH = PATCHES / "0007-lxc-Give-Android-a-metadata-of-the-user-s-own.patch"
 SESSION_PATCH = PATCHES / "0011-lxc-Bind-the-session-s-paths-only-as-root-s-own-moun.patch"
+LOG_PATCH = PATCHES / "0014-lxc-Keep-the-log-writable-for-root-only.patch"
 ROOT_BIND = "/run/waydroid-plinius/session/"
 
 
@@ -1251,6 +1350,32 @@ def test_the_package_applies_the_metadata_patch():
     pkgbuild = (PATCHES / "PKGBUILD").read_text()
     assert METADATA_PATCH.name in pkgbuild.split("prepare()")[0]
     assert '-i "$srcdir/%s"' % METADATA_PATCH.name in pkgbuild.split("prepare()")[1]
+
+
+# --- the container service's log (0014) ---
+
+@pytest.mark.parametrize("there", [True, False])
+def test_the_log_is_writable_for_root_only(tmp_path, there):
+    # Upstream sets it to 0666 after every start of the container: any process could forge it
+    import textwrap
+    import types
+    from contextlib import suppress
+    log = tmp_path / "waydroid.log"
+    if there:
+        log.write_text("")
+        log.chmod(0o700)  # what lxc-start may leave
+    code = hunk_code(LOG_PATCH, "tools/helpers/lxc.py", 0, context=True)
+    code = code[code.index("    # Workaround lxc-start"):code.index("def stop")]
+    exec(textwrap.dedent(code), {"os": os, "suppress": suppress, "args": types.SimpleNamespace(log=str(log))})
+    assert log.exists() == there
+    if there:
+        assert stat.S_IMODE(log.stat().st_mode) == 0o644
+
+
+def test_the_package_applies_the_log_patch():
+    pkgbuild = (PATCHES / "PKGBUILD").read_text()
+    assert LOG_PATCH.name in pkgbuild.split("prepare()")[0]
+    assert '-i "$srcdir/%s"' % LOG_PATCH.name in pkgbuild.split("prepare()")[1]
 
 
 # --- plinius_bind (0007): the session's paths as root's own mounts ---
@@ -1360,10 +1485,10 @@ def test_the_package_applies_the_session_patch_after_those_it_builds_on():
     assert SESSION_PATCH.name in head
     applied = [line.split('$srcdir/')[1].rstrip('"') for line in body.splitlines() if "patch -d" in line]
     assert applied == sorted(p.name for p in PATCHES.glob("00*.patch"))
-    # Only the delayed freeze (0012: container and hardware manager, not lxc) and the launcher's
-    # translations (0013: data/ alone) come after it
+    # Only the delayed freeze (0012: container and hardware manager, not lxc), the launcher's
+    # translations (0013: data/ alone) and the log's mode (0014: the end of lxc's start) come after it
     later = applied[applied.index(SESSION_PATCH.name) + 1:]
-    assert [p[:4] for p in later] == ["0012", "0013"]
+    assert [p[:4] for p in later] == ["0012", "0013", "0014"]
 
 
 # --- --bind, --unbind: root's own mounts of the session's paths ---

@@ -49,6 +49,10 @@ HAL bridges):
    Android without a device manifest, so that no vendor service can register (Android 16's vendor
    image has an example IHealth, for one).
 
+What 5 and 7 do follows from what Waydroid's images hold. An image that cannot be mounted, also
+after several tries (at boot, Halium's container sets up its loop devices at the same time), says
+nothing about that: the overlay then stays as the last start left it, and the journal says so.
+
 Without an initialised Waydroid (no waydroid.cfg) it does nothing.
 
 With --containment (before every lxc-start, 0005) it does only this: Android's root is the
@@ -100,6 +104,7 @@ import subprocess
 import sys
 import syslog
 import tempfile
+import time
 
 WAYDROID_CFG = "/var/lib/waydroid/waydroid.cfg"
 OVERLAY = "/var/lib/waydroid/overlay"
@@ -126,6 +131,9 @@ HOSTHALS_NONE = '<hosthals version="1.0">\n</hosthals>\n'
 # Halium's Android system (lxc-android), its libraries and build properties
 HALIUM_SYSTEM = "/android/system"
 CAMERA_PROVIDER = "android.hardware.camera.provider"
+# How often an image of Waydroid's is mounted before it counts as unreadable, seconds in between
+MOUNT_TRIES = 10
+MOUNT_PAUSE = 1
 
 # The bridges and the VINTF entry each one serves
 BRIDGES = {
@@ -261,16 +269,33 @@ def read_prop(path, name):
     return None
 
 
+class Unreadable(Exception):
+    """An image of Waydroid's is there, but cannot be mounted."""
+
+
+def mount_image(image, mnt):
+    """Mounts image read-only at mnt, in up to MOUNT_TRIES tries; Unreadable if none works."""
+    for attempt in range(1, MOUNT_TRIES + 1):
+        r = subprocess.run(["mount", "-o", "ro,loop", image, mnt], stderr=subprocess.PIPE, text=True,
+                           errors="replace")
+        if r.returncode == 0:
+            if attempt > 1:
+                print("%s: mounted at try %d" % (image, attempt))
+            return
+        if attempt < MOUNT_TRIES:
+            time.sleep(MOUNT_PAUSE)
+    raise Unreadable("%s cannot be mounted: %s" % (image, " ".join(r.stderr.split()) or "mount gave %d" % r.returncode))
+
+
 @contextlib.contextmanager
 def mounted(image):
-    """An image of Waydroid's, mounted read-only; None if there is none or it cannot be mounted."""
+    """An image of Waydroid's, mounted read-only; None if there is none. Unreadable if it cannot be
+    mounted: that must never pass for an image that lacks what is looked for in it."""
     if not os.path.isfile(image):
         yield None
         return
     with tempfile.TemporaryDirectory(prefix="waydroid-plinius-") as mnt:
-        if subprocess.run(["mount", "-o", "ro,loop", image, mnt], stderr=subprocess.DEVNULL).returncode:
-            yield None
-            return
+        mount_image(image, mnt)
         try:
             yield mnt
         finally:
@@ -582,7 +607,7 @@ def missing_libraries(cfg, roots, vndk_dir):
 
 def host_aidl(cfg):
     """Whether the system image passes AIDL services through from the host's binder (Waydroid's
-    own images up to Android 13: /system/etc/hostaidls.conf); False if it cannot be read."""
+    own images up to Android 13: /system/etc/hostaidls.conf); False without an image."""
     with mounted(image_path(cfg, "system.img")) as mnt:
         return bool(mnt) and os.path.isfile(os.path.join(mnt, "system", "etc", "hostaidls.conf"))
 
@@ -948,8 +973,8 @@ def drop_overlay_rw():
         print("Dropped what Android wrote over its images: %s" % ", ".join(dropped))
 
 
-def refuse(text):
-    """An error that stops Android's start: on stderr, which lands in Waydroid's log, and in the
+def report(text):
+    """An error Android's start depends on: on stderr, which lands in Waydroid's log, and in the
     journal itself (the service's output does not always reach it)."""
     print(text, file=sys.stderr)
     syslog.openlog("waydroid-plinius-setup", 0, syslog.LOG_DAEMON)
@@ -974,7 +999,7 @@ def setup_containment():
         print("The container's configuration is missing: %s" % e, file=sys.stderr)
         return 1
     if APPARMOR_PROFILE not in loaded_profiles():
-        refuse("The AppArmor profile %s is not loaded: Android does not start without it "
+        report("The AppArmor profile %s is not loaded: Android does not start without it "
                "(plinius-apparmor loads it at boot)" % APPARMOR_PROFILE)
         return 1
     kept, rules = [], list(FIXED_DEVICES)
@@ -1305,6 +1330,16 @@ def session_bind(uid, kind, path):
         return bind_session(kind, fd)
 
 
+@contextlib.contextmanager
+def last_start_kept():
+    """Ends the block at an image that cannot be read. Each step in it reads the images before it
+    changes anything, so that what the last start set up stays."""
+    try:
+        yield
+    except Unreadable as e:
+        report("%s. Android's libraries and services stay as the last start set them up" % e)
+
+
 def main():
     if sys.argv[1:] == ["--containment"]:
         return setup_containment()
@@ -1336,12 +1371,17 @@ def main():
     if cfg is None:
         print("Waydroid is not initialised")
         return 0
-    api = image_api(cfg)
+    api, readable, changed = None, False, False
+    with last_start_kept():
+        api = image_api(cfg)
+        readable = True
     setup_gbinder(api)
     setup_overlay()
-    setup_camera(api)
-    setup_conflicts(cfg)
-    changed = setup_graphics(cfg, api)
+    if readable:
+        with last_start_kept():
+            setup_camera(api)
+            setup_conflicts(cfg)
+            changed = setup_graphics(cfg, api)
     changed = setup_display(cfg) or changed
     changed = setup_notices(cfg) or changed
     if changed:
