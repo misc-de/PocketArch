@@ -129,8 +129,8 @@ msgstr "8-bits gehele getallen"
 msgid "16-bit floating point"
 msgstr "16-bits drijvende komma"
 
-msgid "On the processor, for comparison"
-msgstr "Op de processor, ter vergelijking"
+msgid "8-bit integers, on the processor for comparison"
+msgstr "8-bits gehele getallen, ter vergelijking op de processor"
 
 msgid "Not enough free memory"
 msgstr "Niet genoeg vrij geheugen"

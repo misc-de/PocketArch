@@ -129,8 +129,8 @@ msgstr "Inteiros de 8 bits"
 msgid "16-bit floating point"
 msgstr "Vírgula flutuante de 16 bits"
 
-msgid "On the processor, for comparison"
-msgstr "No processador, para comparação"
+msgid "8-bit integers, on the processor for comparison"
+msgstr "Inteiros de 8 bits, no processador para comparação"
 
 msgid "Not enough free memory"
 msgstr "Memória livre insuficiente"

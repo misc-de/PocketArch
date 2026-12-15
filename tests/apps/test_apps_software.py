@@ -1575,6 +1575,7 @@ LANGS = ("de", "es", "fr", "it", "nl", "pl", "pt", "ru")
 def plinius_catalog(mod):
     md = mod.AppStream.Metadata()
     md.set_format_style(mod.AppStream.FormatStyle.CATALOG)
+    md.set_locale("ALL")  # else only the translations of the session's language are read
     md.parse_data(CATALOG.read_text(), -1, mod.AppStream.FormatKind.XML)
     box = md.get_components()
     return [box.index_safe(i) for i in range(box.get_size())]
@@ -1601,7 +1602,7 @@ def test_plinius_catalog_offers_mail_under_recommended_until_installed(mod, cata
 def test_plinius_catalog_entries_name_our_packages_in_every_language(mod):
     cpts = plinius_catalog(mod)
     assert {c.get_pkgname() for c in cpts} == {"plinius-retro-games", "salutations", "warnings-de",
-                                               "weather-radar-de"}
+                                               "weather-radar-de", "plinius-benchmark"}
     for cpt in cpts:
         assert (PKG / cpt.get_pkgname() / "PKGBUILD").is_file()
     mail = next(c for c in cpts if c.get_id() == "net.dunevent.Salutations")
@@ -1647,6 +1648,33 @@ def test_standalone_apps_offered_but_not_preinstalled(mod, catalog):
         assert mod.in_category(app, "recommended") and mod.Window.offered(window, app)
 
 
+def test_benchmark_is_offered_by_software_only(mod, catalog):
+    # Not in the image and not recommended: found under System, "All Apps" and by the search
+    listed = (PKG / "plinius-apps" / "recommended.list").read_text().splitlines()
+    assert "plinius-benchmark" not in listed
+    cpts = plinius_catalog(mod)
+    cpt = next(c for c in cpts if c.get_id() == "org.plinius.Benchmark")
+    launchable = cpt.get_launchable(mod.AppStream.LaunchableKind.DESKTOP_ID).get_entries()
+    assert launchable == ["org.plinius.Benchmark.desktop"]
+    # Name and summary are those of the app's desktop file, in every language
+    desktop = (PKG / "plinius-benchmark" / "org.plinius.Benchmark.desktop").read_text()
+    for lang in LANGS:
+        cpt.set_context_locale(lang)
+        assert f"\nName[{lang}]={cpt.get_name()}\n" in desktop
+        assert f"\nComment[{lang}]={cpt.get_summary()}\n" in desktop
+        cyrillic = re.search("[а-я]", cpt.get_description())
+        assert bool(cyrillic) == (lang == "ru"), lang
+    # The catalog's icon is the app's own
+    assert ((PKG / "plinius-software" / "org.plinius.Benchmark.svg").read_bytes()
+            == (PKG / "plinius-benchmark" / "org.plinius.Benchmark.svg").read_bytes())
+    window = types.SimpleNamespace(shown={mod.PHONE, mod.SCALED})
+    apps, _pool = catalog(cpts, sl=["plinius plinius-benchmark 0.1-1"])
+    app = next(a for a in apps if a.id == "org.plinius.Benchmark")
+    assert not app.installed and not app.recommended and app.rating == mod.PHONE
+    assert mod.in_category(app, {"System", "Settings", "Development"})
+    assert mod.Window.offered(window, app)
+
+
 def test_steps_are_no_app_but_come_with_the_device(mod):
     # The steps are a page of GNOME Settings (Health > Steps), no app: neither recommended nor in
     # the catalog, but a dependency of the device package and in the image
@@ -1665,7 +1693,8 @@ def test_plinius_catalog_icon_until_the_app_is_installed(mod, tmp_path):
     # AppStream looks for cached icons next to the catalog: icons/<origin>/<size>/ (on the phone
     # /usr/share/swcatalog/icons/plinius/), where plinius-software installs them
     pkgbuild = (PKG / "plinius-software" / "PKGBUILD").read_text()
-    for app_id in ("net.dunevent.Salutations", "de.cais.Warnings", "de.cais.WeatherRadar"):
+    for app_id in ("net.dunevent.Salutations", "de.cais.Warnings", "de.cais.WeatherRadar",
+                   "org.plinius.Benchmark"):
         assert f'"$pkgdir/usr/share/swcatalog/icons/plinius/${{s}}x$s/{app_id}.png"' in pkgbuild
     assert "for s in 64 128; do" in pkgbuild
     shutil.copy(CATALOG, tmp_path / "plinius.xml")

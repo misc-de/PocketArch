@@ -61,10 +61,10 @@ def make_areas():
             Test("memory-copy", _("Copying"), "", gigabytes, 6.48),
             Test("memory-latency", _("Access Time"), _("Lower is better"), "ns", 130, True)]),
         Area("storage", _("Storage"), "drive-harddisk-solidstate-symbolic", [
-            Test("storage-write", _("Writing"), _("One large file"), megabytes, 390),
-            Test("storage-read", _("Reading"), _("One large file"), megabytes, 770),
-            Test("storage-random-read", _("Random Reading"), _("Small blocks"), per_second, 40000),
-            Test("storage-random-write", _("Random Writing"), _("Small blocks, each one saved"), per_second, 1000)]),
+            Test("storage-write", _("Writing"), _("One large file"), megabytes, 398),
+            Test("storage-read", _("Reading"), _("One large file"), megabytes, 713),
+            Test("storage-random-read", _("Random Reading"), _("Small blocks"), per_second, 53400),
+            Test("storage-random-write", _("Random Writing"), _("Small blocks, each one saved"), per_second, 604)]),
         Area("gpu", _("Graphics"), "video-display-symbolic", [
             Test("gpu-geometry", _("Geometry"), _("921,600 triangles"), frames, 103.5),
             Test("gpu-shading", _("Lighting and Color"), _("Computed for every pixel"), frames, 41.3),
@@ -73,7 +73,7 @@ def make_areas():
         Area("npu", _("Neural Unit"), "plinius-benchmark-npu-symbolic", [
             Test("npu-int8", _("Image Recognition"), _("8-bit integers"), pictures, 830),
             Test("npu-float16", _("Image Recognition"), _("16-bit floating point"), pictures, 280),
-            Test("npu-cpu", _("Image Recognition"), _("On the processor, for comparison"), pictures, None)]),
+            Test("npu-cpu", _("Image Recognition"), _("8-bit integers, on the processor for comparison"), pictures, None)]),
     ]
 
 

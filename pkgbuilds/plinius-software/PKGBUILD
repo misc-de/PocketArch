@@ -2,12 +2,12 @@
 
 pkgname=plinius-software
 pkgver=0.12
-pkgrel=39
+pkgrel=40
 pkgdesc="Install phone-ready apps and update the whole system, without partial upgrades"
 arch=(any)
 # The app icon is GNOME Software's (GPL-2.0-or-later), renamed so it does not clash with an
 # installed gnome-software; the catalog icon of Salutations is its own (GPL-3.0-or-later), those of
-# Warnings and Weather Radar theirs (MIT)
+# Warnings, Weather Radar and Benchmark theirs (MIT)
 license=(MIT GPL-2.0-or-later GPL-3.0-or-later)
 _gs=51.1
 # Salutations' release (pkgbuilds/salutations): its icon for the catalog entry
@@ -76,6 +76,8 @@ _weather_radar=ae5dd7c087baa645dbb7fbef77fb6d2b82bd4f57
 # 0.12-38: "Recommended" lists the selection installed too ("Already installed"); its page opens the
 # app instead of installing it.
 # 0.12-39: Steps is no app any more (Settings > Health > Steps): out of plinius.xml with its icon.
+# 0.12-40: plinius.xml lists Benchmark (plinius-benchmark): not preinstalled, found under System and
+# by the search; its catalog icon is drawn from a copy of the app's own.
 depends=(python python-gobject gtk4 libadwaita appstream archlinux-appstream-data libsoup3 glycin
 	pacman pacman-contrib fakeroot polkit systemd util-linux plinius-freigabe gnupg)
 makedepends=(gettext librsvg)
@@ -97,6 +99,7 @@ source=(plinius-software
 	"net.dunevent.Salutations.svg::https://raw.githubusercontent.com/ajdunevent/Salutations/$_salutations/crates/salutations/data/icons/scalable/apps/net.dunevent.Salutations.svg"
 	"de.cais.Warnings.svg::https://raw.githubusercontent.com/misc-de/Warnings/$_warnings/data/icons/de.cais.Warnings.svg"
 	"de.cais.WeatherRadar.svg::https://raw.githubusercontent.com/misc-de/WeatherRadar/$_weather_radar/data/icons/de.cais.WeatherRadar.svg"
+	org.plinius.Benchmark.svg
 	de.po fr.po es.po it.po pt.po nl.po pl.po ru.po
 	LICENSE)
 sha256sums=('6119e7933f6eaef7b172bf1eb5d71fcd875a36881bc4f8528926dc4e3d80644d'
@@ -104,7 +107,7 @@ sha256sums=('6119e7933f6eaef7b172bf1eb5d71fcd875a36881bc4f8528926dc4e3d80644d'
 	'771e3f481a9275a17070aab914c3d7b305c22752d3c27b71b74046d36223990c'
 	'55b7a7e072599f23c658f3e8aab0d222245086bf1ae60d749067b564f5837835'
 	'4893cf382b7a6f4eea5769e82b02ff0f653ce375cd6fd2e539c69031c23ed11c'
-	'6d2848c394edc2ab752284669b16f788ce9118348f8551e3268720e7c5da1dd7'
+	'de2cb2a3f8b300c6f9698430221d0385755a1b82e1478908da3181a129b0e79c'
 	'adf3bb4d26fe431894ad431637705c653e7d59db60b76e74ef4b63daf41344a5'
 	'6ce45cbfa94718c6f7c825a85d52ead6921e94fd6364ae2663f73ea0457efd5a'
 	'ec542d7487851885d5994d0f748adc7618bfe23098ffa0971a4db891bac1b403'
@@ -116,6 +119,7 @@ sha256sums=('6119e7933f6eaef7b172bf1eb5d71fcd875a36881bc4f8528926dc4e3d80644d'
 	'6215a20596583efe7b168ced83f1a498b2b7cf280bd46a18c0b5c64d08e62f3b'
 	'9b0492c606985ebde6594cb2cfb3b5dd12c745d042fabe08b85258926cb41529'
 	'7ee70f0a990e80961280ecc7851fd49f046ba2b9993e81f3548296084fb0c966'
+	'493c20a4ae63af5d4272aa68208c73c688ae4785b892b5885803bc7473e16dc4'
 	'20c9ce24839b92c8e78810d6eb28c8854e2d17e90b7d9c9680827ca900a1e90b'
 	'46bccafc92a1097e564a06fd5e549b04a2d4340e4770fe1dd5e7b0a4e6211b89'
 	'0351460f5c8aa9e3cd70990a2882f362e1f9493702627a2de7944244dcb6819b'
@@ -137,6 +141,7 @@ build() {
 		rsvg-convert -w $s -h $s -o "salutations-$s.png" net.dunevent.Salutations.svg
 		rsvg-convert -w $s -h $s -o "warnings-$s.png" de.cais.Warnings.svg
 		rsvg-convert -w $s -h $s -o "weather-radar-$s.png" de.cais.WeatherRadar.svg
+		rsvg-convert -w $s -h $s -o "benchmark-$s.png" org.plinius.Benchmark.svg
 	done
 }
 
@@ -156,6 +161,8 @@ package() {
 			"$pkgdir/usr/share/swcatalog/icons/plinius/${s}x$s/de.cais.Warnings.png"
 		install -Dm644 "weather-radar-$s.png" \
 			"$pkgdir/usr/share/swcatalog/icons/plinius/${s}x$s/de.cais.WeatherRadar.png"
+		install -Dm644 "benchmark-$s.png" \
+			"$pkgdir/usr/share/swcatalog/icons/plinius/${s}x$s/org.plinius.Benchmark.png"
 	done
 	install -Dm644 org.plinius.Software.desktop -t "$pkgdir/usr/share/applications"
 	install -Dm644 org.plinius.Software.service -t "$pkgdir/usr/share/dbus-1/services"

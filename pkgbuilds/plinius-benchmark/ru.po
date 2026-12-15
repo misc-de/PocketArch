@@ -129,8 +129,8 @@ msgstr "8-битные целые числа"
 msgid "16-bit floating point"
 msgstr "16-битные числа с плавающей запятой"
 
-msgid "On the processor, for comparison"
-msgstr "На процессоре, для сравнения"
+msgid "8-bit integers, on the processor for comparison"
+msgstr "8-битные целые числа, для сравнения на процессоре"
 
 msgid "Not enough free memory"
 msgstr "Недостаточно свободной памяти"
