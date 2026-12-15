@@ -446,4 +446,5 @@ How the phone's hardware is reached and how to build an image yourself:
 **[TECHNICAL.md](TECHNICAL.md)** has the key facts, the full status, a comparison with
 other systems, the architecture, building, and the third-party projects and licenses.
 
-<p align="center"><sub>Plinius is an independent community project, not made by Volla.</sub></p>
+<p align="center"><sub>Plinius is an independent community project, not made by Volla.<br>
+Based on Arch Linux ARM. Not affiliated with or endorsed by Arch Linux.</sub></p>
