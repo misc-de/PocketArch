@@ -302,6 +302,12 @@ msgstr "Cartelle in basso"
 msgid "Folders in one row at the bottom edge, scrolling sideways"
 msgstr "Cartelle in una riga sul bordo inferiore, scorrimento laterale"
 
+msgid "Wobble When Shaken"
+msgstr "Oscilla quando scosso"
+
+msgid "App icons, folders and open apps swing when the phone is shaken"
+msgstr "Le icone, le cartelle e le app aperte oscillano quando si scuote il telefono"
+
 msgid "Mobile Apps Button"
 msgstr "Pulsante «App mobili»"
 

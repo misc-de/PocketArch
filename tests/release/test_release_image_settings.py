@@ -47,7 +47,8 @@ EXPECTED = {
         "'nfc-quick-setting', 'cardshare-quick-setting', 'cast-quick-setting', 'usb-quick-setting', "
         "'desktop-vnc-quick-setting', 'file-sharing-quick-setting', 'auracast-quick-setting']"),
     ("mobi.phosh.shell.plugins", "status-icons"): "['camera-status-icon', 'nfc-status-icon']",
-    ("mobi.phosh.shell.lockscreen", "shuffle-keypad"): "true",
+    # The digits in their usual order; a random one only for whoever switches it on
+    ("mobi.phosh.shell.lockscreen", "shuffle-keypad"): "false",
     ("mobi.phosh.shell", "favorites"): (
         "['org.gnome.Calls.desktop', 'sm.puri.Chatty.desktop', 'org.gnome.Contacts.desktop', "
         "'org.gnome.Calendar.desktop', 'org.gnome.Snapshot.desktop']"),

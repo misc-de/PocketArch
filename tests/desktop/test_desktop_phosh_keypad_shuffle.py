@@ -1,7 +1,6 @@
-# phosh-plinius 0134 and 91-phosh-plinius.gschema.override: the lock screen's PIN keypad in a
-# random order. The override switches Phosh's shuffle-keypad on for the Phosh session; 0134 shuffles
-# again each time the unlock page is left, not only when the lock screen is made and after a wrong
-# PIN.
+# phosh-plinius 0134: the lock screen's PIN keypad in a random order, for whoever switches Phosh's
+# shuffle-keypad on in Settings; our override leaves it off. 0134 shuffles again each time the unlock
+# page is left, not only when the lock screen is made and after a wrong PIN.
 #
 # carousel_page_changed_cb () of the prepared lockscreen.c is compiled for the host against small
 # stand-ins that count what it does; the keypad's own distribute_buttons () and swap_buttons ()
@@ -301,9 +300,9 @@ def test_without_shuffle_the_digits_keep_their_order(keypad):
 
 
 # ---------------------------------------------------------------------------------------------
-# The override: on for the Phosh session
+# The default: off, also in the Phosh session with our override
 
-def test_override_switches_shuffle_on_for_phosh(prepared, tmp_path):
+def test_the_digits_keep_their_order_by_default(prepared, tmp_path):
     if shutil.which("glib-compile-schemas") is None or shutil.which("gsettings") is None:
         pytest.skip("no glib-compile-schemas/gsettings")
     xml = (prepared / "data/mobi.phosh.shell.gschema.xml").read_text()
@@ -319,4 +318,4 @@ def test_override_switches_shuffle_on_for_phosh(prepared, tmp_path):
                "GSETTINGS_BACKEND": "memory", "XDG_CURRENT_DESKTOP": desktop}
         values[desktop] = run(shutil.which("gsettings"), "get", "mobi.phosh.shell.lockscreen",
                               "shuffle-keypad", env=env).stdout.strip()
-    assert values == {"Phosh:GNOME": "true", "GNOME": "false"}
+    assert values == {"Phosh:GNOME": "false", "GNOME": "false"}

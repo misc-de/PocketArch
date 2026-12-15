@@ -302,6 +302,12 @@ msgstr "Mappen onderaan"
 msgid "Folders in one row at the bottom edge, scrolling sideways"
 msgstr "Mappen in één rij onderaan, zijwaarts scrollend"
 
+msgid "Wobble When Shaken"
+msgstr "Wiebelen bij schudden"
+
+msgid "App icons, folders and open apps swing when the phone is shaken"
+msgstr "App-pictogrammen, mappen en open apps bewegen heen en weer als de telefoon wordt geschud"
+
 msgid "Mobile Apps Button"
 msgstr "Knop ‘Mobiele apps’"
 

@@ -18,8 +18,8 @@
  *   own settings with GNOME's strings; the first two only where Power showed them too.
  *
  * Appearance page, at the top:
- * - App overview: search, app names and the folder dock (phosh-plinius, schema
- *   org.plinius.display), and Phosh's own "mobile friendly apps" button (mobi.phosh.shell,
+ * - App overview: search, app names, the folder dock, where the running apps are and the wobble
+ *   when the phone is shaken (phosh-plinius, schema org.plinius.display), and Phosh's own "mobile friendly apps" button (mobi.phosh.shell,
  *   sm.puri.phosh before Phosh 0.59).
  *
  * Each group only shows when the service or schema behind it is there.
@@ -359,6 +359,7 @@ cc_plinius_display_setup_app_overview (AdwPreferencesPage *page)
     g_autoptr(GSettings) display = settings_if_installed (DISPLAY_SCHEMA, "app-grid-folder-dock");
     g_autoptr(GSettings) phosh = settings_if_installed (PHOSH_SCHEMA, PHOSH_FILTER_KEY);
     g_autoptr(GSettings) running = settings_if_installed (DISPLAY_SCHEMA, "overview-running-apps");
+    g_autoptr(GSettings) shake = settings_if_installed (DISPLAY_SCHEMA, "overview-shake");
     AdwPreferencesGroup *group;
     AdwSwitchRow *row;
 
@@ -377,6 +378,9 @@ cc_plinius_display_setup_app_overview (AdwPreferencesPage *page)
     /* The cards of the running apps above or below the app grid (phosh-plinius) */
     if (running)
         add_running_apps_row (group, running);
+    if (shake)
+        bind_switch (group, shake, "overview-shake", P_("Wobble When Shaken"),
+                     P_("App icons, folders and open apps swing when the phone is shaken"));
 
     if (phosh) {
         row = new_switch_row (group, P_("Mobile Apps Button"),

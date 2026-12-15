@@ -1,0 +1,1070 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 18:45:50 +0100
+Subject: [PATCH] overview: Apps, folders and cards wobble when the phone is
+ shaken
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Plinius: with org.plinius.display overview-shake the apps and folders of
+the overview hang on springs: shaken, they swing at their places, each at
+a slightly different pace, and rest about a second after. The cards of the
+running apps swing together, less and slower. Only the drawing moves, taps
+find everything at its place. Nothing wobbles while an app is dragged, a
+card is held or animations are switched off.
+
+The shake comes from sensor-proxy-bridge (the acceleration without
+gravity, 50 times a second), claimed only while the overview shows on an
+unlocked phone with its screen on. Measured: picking the phone up gives 2
+to 3.7 m/s², shaking it 7 to 8.6, so it starts at 5.
+
+A button is drawn once into a picture, which is then moved and turned with
+the nearest filter: 30 of them take 8 ms of a frame on the phone, 24 ms
+with the default filter. The carousel has the cards as pictures already;
+they are only moved (1.5 ms), turning them would take 13 ms.
+---
+ src/app-grid-base-button.c | 153 +++++++++++++++++++++++++
+ src/app-grid-base-button.h |   9 ++
+ src/app-grid.c             |  67 +++++++++++
+ src/app-grid.h             |   5 +
+ src/meson.build            |   2 +
+ src/overview.c             | 140 +++++++++++++++++++++++
+ src/plinius-shake.c        | 229 +++++++++++++++++++++++++++++++++++++
+ src/plinius-shake.h        |  22 ++++
+ src/plinius-swing.c        | 177 ++++++++++++++++++++++++++++
+ src/plinius-swing.h        |  66 +++++++++++
+ 10 files changed, 870 insertions(+)
+ create mode 100644 src/plinius-shake.c
+ create mode 100644 src/plinius-shake.h
+ create mode 100644 src/plinius-swing.c
+ create mode 100644 src/plinius-swing.h
+
+diff --git a/src/app-grid-base-button.c b/src/app-grid-base-button.c
+index ec3b08c9..8a9afe08 100644
+--- a/src/app-grid-base-button.c
++++ b/src/app-grid-base-button.c
+@@ -33,6 +33,12 @@ typedef struct {
+   GtkWidget        *button;
+   PhoshFadingLabel *label;
+   GtkWidget        *child;
++
++  /* Plinius: wobbles when the phone is shaken; the picture is the button as it is drawn then */
++  PhoshPliniusSwing     swing;
++  PhoshPliniusSwingLook swing_look;
++  gboolean              swinging;
++  cairo_surface_t      *swing_picture;
+ } PhoshAppGridBaseButtonPrivate;
+ 
+ G_DEFINE_ABSTRACT_TYPE_WITH_PRIVATE (PhoshAppGridBaseButton, phosh_app_grid_base_button,
+@@ -92,8 +98,11 @@ static void
+ phosh_app_grid_base_button_destroy (GtkWidget *widget)
+ {
+   PhoshAppGridBaseButton *self = PHOSH_APP_GRID_BASE_BUTTON (widget);
++  PhoshAppGridBaseButtonPrivate *priv = phosh_app_grid_base_button_get_instance_private (self);
+ 
+   phosh_app_grid_base_button_set_child (self, NULL);
++  priv->swinging = FALSE;
++  g_clear_pointer (&priv->swing_picture, cairo_surface_destroy);
+ 
+   GTK_WIDGET_CLASS (phosh_app_grid_base_button_parent_class)->destroy (widget);
+ }
+@@ -109,6 +118,142 @@ phosh_app_grid_base_button_grab_focus (GtkWidget *widget)
+ }
+ 
+ 
++/* Plinius wobble: */
++/* Around the button, for what swings out of it (logical px) */
++#define PLINIUS_SWING_ROOM 14
++
++/* Drawn once and then only moved and turned: turning the button itself would draw its name anew
++ * for every frame */
++static cairo_surface_t *
++plinius_take_picture (GtkWidget *widget)
++{
++  cairo_surface_t *picture;
++  cairo_t *cr;
++
++  picture = gdk_window_create_similar_surface (gtk_widget_get_window (widget),
++                                               CAIRO_CONTENT_COLOR_ALPHA,
++                                               gtk_widget_get_allocated_width (widget),
++                                               gtk_widget_get_allocated_height (widget));
++  cr = cairo_create (picture);
++  GTK_WIDGET_CLASS (phosh_app_grid_base_button_parent_class)->draw (widget, cr);
++  cairo_destroy (cr);
++
++  return picture;
++}
++
++
++static gboolean
++phosh_app_grid_base_button_draw (GtkWidget *widget, cairo_t *cr)
++{
++  PhoshAppGridBaseButton *self = PHOSH_APP_GRID_BASE_BUTTON (widget);
++  PhoshAppGridBaseButtonPrivate *priv = phosh_app_grid_base_button_get_instance_private (self);
++  double cx, cy, x, y, angle;
++
++  if (!priv->swinging)
++    return GTK_WIDGET_CLASS (phosh_app_grid_base_button_parent_class)->draw (widget, cr);
++
++  /* Scrolled out of view: no picture needed */
++  if (!gdk_cairo_get_clip_rectangle (cr, NULL))
++    return GDK_EVENT_PROPAGATE;
++
++  if (priv->swing_picture == NULL)
++    priv->swing_picture = plinius_take_picture (widget);
++
++  cx = gtk_widget_get_allocated_width (widget) / 2.0;
++  cy = gtk_widget_get_allocated_height (widget) / 2.0;
++  phosh_plinius_swing_get (&priv->swing, &priv->swing_look, &x, &y, &angle);
++
++  cairo_save (cr);
++  cairo_translate (cr, cx + x, cy + y);
++  cairo_rotate (cr, angle);
++  cairo_set_source_surface (cr, priv->swing_picture, -cx, -cy);
++  /* A third of the time of the default filter (30 buttons on the phone: 8 ms instead of 24), and
++   * in motion nothing of it is seen */
++  cairo_pattern_set_filter (cairo_get_source (cr), CAIRO_FILTER_NEAREST);
++  cairo_paint (cr);
++  cairo_restore (cr);
++
++  return GDK_EVENT_PROPAGATE;
++}
++
++
++static void
++phosh_app_grid_base_button_size_allocate (GtkWidget *widget, GtkAllocation *alloc)
++{
++  PhoshAppGridBaseButton *self = PHOSH_APP_GRID_BASE_BUTTON (widget);
++  PhoshAppGridBaseButtonPrivate *priv = phosh_app_grid_base_button_get_instance_private (self);
++  GtkAllocation clip;
++
++  GTK_WIDGET_CLASS (phosh_app_grid_base_button_parent_class)->size_allocate (widget, alloc);
++
++  /* GTK draws a widget, and draws it anew, only within its clip */
++  gtk_widget_get_clip (widget, &clip);
++  clip.x -= PLINIUS_SWING_ROOM;
++  clip.y -= PLINIUS_SWING_ROOM;
++  clip.width += 2 * PLINIUS_SWING_ROOM;
++  clip.height += 2 * PLINIUS_SWING_ROOM;
++  gtk_widget_set_clip (widget, &clip);
++
++  g_clear_pointer (&priv->swing_picture, cairo_surface_destroy);
++}
++
++
++/* Pressed or let go: the picture is of before */
++static void
++phosh_app_grid_base_button_plinius_new_picture (PhoshAppGridBaseButton *self)
++{
++  PhoshAppGridBaseButtonPrivate *priv = phosh_app_grid_base_button_get_instance_private (self);
++
++  g_clear_pointer (&priv->swing_picture, cairo_surface_destroy);
++}
++
++
++/**
++ * phosh_app_grid_base_button_plinius_wobble:
++ * @self: An app-grid base button
++ * @look: How it swings
++ * @pace: Its swings per second, as a share of an app's
++ * @drive_x: What pushes it to the right (m/s²), 0 without a shake
++ * @drive_y: What pushes it down
++ * @seconds: The time since the last frame
++ * @nth: Its place among its neighbours
++ *
++ * Plinius: the next frame of a button that wobbles when the phone is shaken. Only its drawing
++ * moves, taps find it at its place.
++ *
++ * Returns: %FALSE once it rests
++ */
++gboolean
++phosh_app_grid_base_button_plinius_wobble (PhoshAppGridBaseButton      *self,
++                                           const PhoshPliniusSwingLook *look,
++                                           double                       pace,
++                                           double                       drive_x,
++                                           double                       drive_y,
++                                           double                       seconds,
++                                           guint                        nth)
++{
++  PhoshAppGridBaseButtonPrivate *priv;
++  gboolean swung;
++
++  g_return_val_if_fail (PHOSH_IS_APP_GRID_BASE_BUTTON (self), FALSE);
++  priv = phosh_app_grid_base_button_get_instance_private (self);
++
++  swung = priv->swinging;
++  priv->swing_look = *look;
++  priv->swinging = gtk_widget_get_mapped (GTK_WIDGET (self)) &&
++    phosh_plinius_swing_step (&priv->swing, pace, drive_x, drive_y, seconds, nth);
++  if (!priv->swinging) {
++    priv->swing = (PhoshPliniusSwing) { 0 };
++    g_clear_pointer (&priv->swing_picture, cairo_surface_destroy);
++  }
++  if (priv->swinging || swung)
++    gtk_widget_queue_draw (GTK_WIDGET (self));
++
++  return priv->swinging;
++}
++/* Plinius wobble end */
++
++
+ static void
+ phosh_app_grid_base_button_class_init (PhoshAppGridBaseButtonClass *klass)
+ {
+@@ -120,6 +265,8 @@ phosh_app_grid_base_button_class_init (PhoshAppGridBaseButtonClass *klass)
+ 
+   widget_class->destroy = phosh_app_grid_base_button_destroy;
+   widget_class->grab_focus = phosh_app_grid_base_button_grab_focus;
++  widget_class->draw = phosh_app_grid_base_button_draw;
++  widget_class->size_allocate = phosh_app_grid_base_button_size_allocate;
+ 
+   /**
+    * PhoshAppGridBaseButton:label:
+@@ -160,7 +307,13 @@ phosh_app_grid_base_button_class_init (PhoshAppGridBaseButtonClass *klass)
+ static void
+ phosh_app_grid_base_button_init (PhoshAppGridBaseButton *self)
+ {
++  PhoshAppGridBaseButtonPrivate *priv = phosh_app_grid_base_button_get_instance_private (self);
++
+   gtk_widget_init_template (GTK_WIDGET (self));
++
++  g_signal_connect_object (priv->button, "state-flags-changed",
++                           G_CALLBACK (phosh_app_grid_base_button_plinius_new_picture), self,
++                           G_CONNECT_SWAPPED);
+ }
+ 
+ 
+diff --git a/src/app-grid-base-button.h b/src/app-grid-base-button.h
+index 190cef58..282af22a 100644
+--- a/src/app-grid-base-button.h
++++ b/src/app-grid-base-button.h
+@@ -6,6 +6,8 @@
+ 
+ #pragma once
+ 
++#include "plinius-swing.h"
++
+ #include <gtk/gtk.h>
+ 
+ G_BEGIN_DECLS
+@@ -24,5 +26,12 @@ const char *phosh_app_grid_base_button_get_label (PhoshAppGridBaseButton *self);
+ void        phosh_app_grid_base_button_set_child (PhoshAppGridBaseButton *self, GtkWidget *child);
+ GtkWidget  *phosh_app_grid_base_button_get_child (PhoshAppGridBaseButton *self);
+ void        phosh_app_grid_base_button_plinius_shorten_long_press (GtkGesture *gesture);
++gboolean    phosh_app_grid_base_button_plinius_wobble (PhoshAppGridBaseButton      *self,
++                                                       const PhoshPliniusSwingLook *look,
++                                                       double                       pace,
++                                                       double                       drive_x,
++                                                       double                       drive_y,
++                                                       double                       seconds,
++                                                       guint                        nth);
+ 
+ G_END_DECLS
+diff --git a/src/app-grid.c b/src/app-grid.c
+index 0d73dee7..098e425f 100644
+--- a/src/app-grid.c
++++ b/src/app-grid.c
+@@ -1287,6 +1287,73 @@ phosh_app_grid_get_plinius_dock_shown (PhoshAppGrid *self, int *height)
+ /* Plinius dock box end */
+ 
+ 
++/* Plinius wobble: */
++static const PhoshPliniusSwingLook plinius_app_swing = { .reach = 8, .angle = 7 * G_PI / 180 };
++/* A folder is a plate, and in the dock it has little room above and below: less, and lazier */
++static const PhoshPliniusSwingLook plinius_folder_swing = { .reach = 4, .angle = 4 * G_PI / 180 };
++#define PLINIUS_FOLDER_PACE 0.85
++
++/**
++ * phosh_app_grid_get_plinius_dragging:
++ * @self: The app grid
++ *
++ * Returns: Plinius: whether an app is lifted to be dragged; nothing wobbles meanwhile
++ */
++gboolean
++phosh_app_grid_get_plinius_dragging (PhoshAppGrid *self)
++{
++  PhoshAppGridPrivate *priv;
++
++  g_return_val_if_fail (PHOSH_IS_APP_GRID (self), FALSE);
++  priv = phosh_app_grid_get_instance_private (self);
++
++  return priv->drag_btn != NULL;
++}
++
++
++/**
++ * phosh_app_grid_plinius_wobble:
++ * @self: The app grid
++ * @drive_x: What the apps and folders feel of the phone being shaken, to the right (m/s²)
++ * @drive_y: The same, down
++ * @seconds: The time since the last frame
++ *
++ * Plinius: the next frame of the apps and folders that wobble when the phone is shaken.
++ *
++ * Returns: %FALSE once all of them rest
++ */
++gboolean
++phosh_app_grid_plinius_wobble (PhoshAppGrid *self, double drive_x, double drive_y, double seconds)
++{
++  PhoshAppGridPrivate *priv;
++  gboolean swinging = FALSE;
++
++  g_return_val_if_fail (PHOSH_IS_APP_GRID (self), FALSE);
++  priv = phosh_app_grid_get_instance_private (self);
++
++  GtkWidget *boxes[] = { priv->favs, priv->apps, priv->folder_apps, priv->folder_dock };
++  for (guint i = 0; i < G_N_ELEMENTS (boxes); i++) {
++    g_autoptr (GList) buttons = gtk_container_get_children (GTK_CONTAINER (boxes[i]));
++    guint nth = 0;
++
++    for (GList *l = buttons; l; l = l->next, nth++) {
++      gboolean folder = PHOSH_IS_APP_GRID_FOLDER_BUTTON (l->data);
++
++      if (!PHOSH_IS_APP_GRID_BASE_BUTTON (l->data))
++        continue;
++      swinging |= phosh_app_grid_base_button_plinius_wobble (PHOSH_APP_GRID_BASE_BUTTON (l->data),
++                                                             folder ? &plinius_folder_swing
++                                                                    : &plinius_app_swing,
++                                                             folder ? PLINIUS_FOLDER_PACE : 1,
++                                                             drive_x, drive_y, seconds, nth);
++    }
++  }
++
++  return swinging;
++}
++/* Plinius wobble end */
++
++
+ static void
+ update_folder_dock (PhoshAppGrid *self)
+ {
+diff --git a/src/app-grid.h b/src/app-grid.h
+index 9c2da09b..8dc74569 100644
+--- a/src/app-grid.h
++++ b/src/app-grid.h
+@@ -35,6 +35,11 @@ void       phosh_app_grid_set_plinius_band (PhoshAppGrid    *self,
+ void       phosh_app_grid_set_plinius_dock_box (PhoshAppGrid *self, GtkBox *box);
+ gboolean   phosh_app_grid_get_plinius_dock_shown (PhoshAppGrid *self, int *height);
+ gboolean   phosh_app_grid_get_plinius_folder_open (PhoshAppGrid *self);
++gboolean   phosh_app_grid_get_plinius_dragging (PhoshAppGrid *self);
++gboolean   phosh_app_grid_plinius_wobble (PhoshAppGrid *self,
++                                          double        drive_x,
++                                          double        drive_y,
++                                          double        seconds);
+ 
+ 
+ G_END_DECLS
+diff --git a/src/meson.build b/src/meson.build
+index a48900e0..199ab334 100644
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -273,6 +273,8 @@ phosh_tool_sources = files(
+   'overview.c',
+   'password-entry.c',
+   'plinius-force-quit.c',
++  'plinius-shake.c',
++  'plinius-swing.c',
+   'phosh-wayland.c',
+   'plugin-loader.c',
+   'power-menu-manager.c',
+diff --git a/src/overview.c b/src/overview.c
+index b20f666c..f2b751b8 100644
+--- a/src/overview.c
++++ b/src/overview.c
+@@ -16,6 +16,8 @@
+ #include "overview.h"
+ #include "phosh-wayland.h"
+ #include "plinius-force-quit.h"
++#include "plinius-shake.h"
++#include "plinius-swing.h"
+ #include "shell-priv.h"
+ #include "system-modal-dialog.h"
+ #include "toplevel-manager.h"
+@@ -94,6 +96,13 @@ typedef struct {
+   GStrv               plinius_fq_units;
+   char               *plinius_fq_package;
+   gulong              plinius_fq_locked_id;
++  /* Wobbling when the phone is shaken: the sensor (NULL while switched off), the frames of it,
++   * and the cards, which swing together */
++  PhoshPliniusShake  *plinius_shake;
++  guint               plinius_wobble_id;
++  gint64              plinius_wobble_us;
++  PhoshPliniusSwing   plinius_cards;
++  gboolean            plinius_cards_swinging;
+ } PhoshOverviewPrivate;
+ 
+ 
+@@ -1737,6 +1746,131 @@ on_page_changed (PhoshOverview *self, guint index, HdyCarousel *carousel)
+ 
+ /* Plinius: the cards of the running apps above the app grid (as shipped) or below it */
+ #define PLINIUS_DISPLAY_SCHEMA "org.plinius.display"
++/* Plinius wobble: */
++#define PLINIUS_SHAKE_KEY "overview-shake"
++
++/* The cards are large: little of it, and slowly. They don't tilt: turning a card takes 13 ms of
++ * every frame on the phone, moving it 1.5 ms. */
++static const PhoshPliniusSwingLook plinius_cards_swing = { .reach = 6 };
++#define PLINIUS_CARDS_PACE 0.7
++
++/* The carousel has each card as a picture already; here they are only moved */
++static gboolean
++on_plinius_cards_draw (PhoshOverview *self, cairo_t *cr, GtkWidget *carousel)
++{
++  PhoshOverviewPrivate *priv = phosh_overview_get_instance_private (self);
++  double x, y, angle;
++
++  if (!priv->plinius_cards_swinging)
++    return GDK_EVENT_PROPAGATE;
++
++  phosh_plinius_swing_get (&priv->plinius_cards, &plinius_cards_swing, &x, &y, &angle);
++
++  cairo_save (cr);
++  cairo_translate (cr, x, y);
++  GTK_WIDGET_GET_CLASS (carousel)->draw (carousel, cr);
++  cairo_restore (cr);
++
++  return GDK_EVENT_STOP;
++}
++
++
++/* One frame of the wobble, until everything rests again */
++static gboolean
++on_plinius_wobble_tick (GtkWidget *widget, GdkFrameClock *clock, gpointer data)
++{
++  PhoshOverview *self = PHOSH_OVERVIEW (widget);
++  PhoshOverviewPrivate *priv = phosh_overview_get_instance_private (self);
++  gint64 now = gdk_frame_clock_get_frame_time (clock);
++  double seconds = (now - priv->plinius_wobble_us) / (double) G_USEC_PER_SEC;
++  double x = 0, y = 0;
++  gboolean shaken, swinging, cards_swung = priv->plinius_cards_swinging;
++
++  priv->plinius_wobble_us = now;
++  shaken = priv->plinius_shake && phosh_plinius_shake_get_drive (priv->plinius_shake, &x, &y);
++  /* A card held to move it, or a dragged app, finds its targets at their places */
++  if (priv->plinius_moving || phosh_app_grid_get_plinius_dragging (PHOSH_APP_GRID (priv->app_grid)))
++    x = y = 0;
++
++  swinging = phosh_app_grid_plinius_wobble (PHOSH_APP_GRID (priv->app_grid), x, y, seconds);
++  priv->plinius_cards_swinging = phosh_plinius_swing_step (&priv->plinius_cards, PLINIUS_CARDS_PACE,
++                                                           x, y, seconds, 0);
++  if (priv->plinius_cards_swinging || cards_swung)
++    gtk_widget_queue_draw (GTK_WIDGET (priv->carousel_running_activities));
++
++  if (shaken || swinging || priv->plinius_cards_swinging)
++    return G_SOURCE_CONTINUE;
++
++  priv->plinius_wobble_id = 0;
++  return G_SOURCE_REMOVE;
++}
++
++
++static void
++on_plinius_shaken (PhoshOverview *self)
++{
++  PhoshOverviewPrivate *priv = phosh_overview_get_instance_private (self);
++  PhoshMonitor *monitor = phosh_shell_get_builtin_monitor (phosh_shell_get_default ());
++  GdkFrameClock *clock = gtk_widget_get_frame_clock (GTK_WIDGET (self));
++
++  /* For the samples from now on */
++  if (monitor)
++    phosh_plinius_shake_set_transform (priv->plinius_shake, phosh_monitor_get_transform (monitor));
++
++  if (priv->plinius_wobble_id || clock == NULL || !hdy_get_enable_animations (GTK_WIDGET (self)))
++    return;
++
++  priv->plinius_wobble_us = gdk_frame_clock_get_frame_time (clock);
++  priv->plinius_wobble_id = gtk_widget_add_tick_callback (GTK_WIDGET (self), on_plinius_wobble_tick,
++                                                          NULL, NULL);
++}
++
++
++/* The sensor runs only while switched on and the overview can be seen */
++static void
++plinius_update_shake (PhoshOverview *self)
++{
++  PhoshOverviewPrivate *priv = phosh_overview_get_instance_private (self);
++  PhoshShellStateFlags state = phosh_shell_get_state (phosh_shell_get_default ());
++
++  if (!g_settings_get_boolean (priv->plinius_settings, PLINIUS_SHAKE_KEY)) {
++    g_clear_object (&priv->plinius_shake);
++    return;
++  }
++
++  if (priv->plinius_shake == NULL) {
++    priv->plinius_shake = phosh_plinius_shake_new ();
++    g_signal_connect_object (priv->plinius_shake, "shaken", G_CALLBACK (on_plinius_shaken), self,
++                             G_CONNECT_SWAPPED);
++  }
++  phosh_plinius_shake_set_active (priv->plinius_shake,
++                                  (state & PHOSH_STATE_OVERVIEW) &&
++                                  !(state & (PHOSH_STATE_LOCKED | PHOSH_STATE_BLANKED)));
++}
++
++
++static void
++plinius_setup_shake (PhoshOverview *self, GSettingsSchema *schema)
++{
++  PhoshOverviewPrivate *priv = phosh_overview_get_instance_private (self);
++  PhoshShell *shell = phosh_shell_get_default ();
++
++  /* An older schema, or the tests' stub shell without a state */
++  if (!g_settings_schema_has_key (schema, PLINIUS_SHAKE_KEY) ||
++      !g_object_class_find_property (G_OBJECT_GET_CLASS (shell), "shell-state"))
++    return;
++
++  g_signal_connect_object (priv->carousel_running_activities, "draw",
++                           G_CALLBACK (on_plinius_cards_draw), self, G_CONNECT_SWAPPED);
++  g_signal_connect_object (priv->plinius_settings, "changed::" PLINIUS_SHAKE_KEY,
++                           G_CALLBACK (plinius_update_shake), self, G_CONNECT_SWAPPED);
++  g_signal_connect_object (shell, "notify::shell-state",
++                           G_CALLBACK (plinius_update_shake), self, G_CONNECT_SWAPPED);
++  plinius_update_shake (self);
++}
++/* Plinius wobble end */
++
++
+ #define PLINIUS_RUNNING_APPS_KEY "overview-running-apps"
+ 
+ static void
+@@ -1786,6 +1920,7 @@ setup_running_apps_position (PhoshOverview *self)
+                            G_CALLBACK (on_running_apps_position_changed), self,
+                            G_CONNECT_SWAPPED);
+   on_running_apps_position_changed (self);
++  plinius_setup_shake (self, schema);
+ }
+ 
+ 
+@@ -1795,6 +1930,11 @@ phosh_overview_dispose (GObject *object)
+   PhoshOverview *self = PHOSH_OVERVIEW (object);
+   PhoshOverviewPrivate *priv = phosh_overview_get_instance_private (self);
+ 
++  g_clear_object (&priv->plinius_shake);
++  if (priv->plinius_wobble_id) {
++    gtk_widget_remove_tick_callback (GTK_WIDGET (self), priv->plinius_wobble_id);
++    priv->plinius_wobble_id = 0;
++  }
+   g_clear_object (&priv->plinius_settings);
+   g_clear_handle_id (&priv->plinius_edge_id, g_source_remove);
+   g_clear_handle_id (&priv->plinius_osk_refresh_id, g_source_remove);
+diff --git a/src/plinius-shake.c b/src/plinius-shake.c
+new file mode 100644
+index 00000000..4f5457fb
+--- /dev/null
++++ b/src/plinius-shake.c
+@@ -0,0 +1,229 @@
++/*
++ * Copyright (C) 2026 misc-de
++ *
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++
++#define G_LOG_DOMAIN "phosh-plinius-shake"
++
++#include "plinius-shake.h"
++#include "plinius-swing.h"
++
++#include <gio/gio.h>
++
++/**
++ * PhoshPliniusShake:
++ *
++ * Plinius: tells when the phone is shaken, for the overview that wobbles then.
++ *
++ * The acceleration comes from sensor-proxy-bridge (ClaimMotion, 50 samples a second, gravity
++ * already taken off). The sensor only runs while the object is active; without the bridge, or
++ * on a phone without the sensor, nothing is ever told.
++ */
++
++#define SENSOR_BUS_NAME "net.hadess.SensorProxy"
++#define SENSOR_PATH "/net/hadess/SensorProxy/Gravity"
++#define SENSOR_IFACE "org.plinius.SensorProxyBridge.Gravity"
++/* No sample for this long (the bridge is gone): the shake is over */
++#define SAMPLE_STALE_US (200 * 1000)
++
++enum {
++  SHAKEN,
++  N_SIGNALS
++};
++static guint signals[N_SIGNALS];
++
++struct _PhoshPliniusShake {
++  GObject                parent;
++
++  guint                  watch_id;     /* 0 while not active */
++  GDBusConnection       *bus;          /* while the bridge is there */
++  guint                  motion_id;
++  guint                  transform;
++  PhoshPliniusShakeLevel level;
++  gint64                 sample_us;
++};
++
++G_DEFINE_TYPE (PhoshPliniusShake, phosh_plinius_shake, G_TYPE_OBJECT)
++
++
++static void
++on_motion (GDBusConnection *bus,
++           const char      *sender,
++           const char      *path,
++           const char      *iface,
++           const char      *signal,
++           GVariant        *params,
++           gpointer         data)
++{
++  PhoshPliniusShake *self = PHOSH_PLINIUS_SHAKE (data);
++  double x, y, z;
++
++  if (!g_variant_is_of_type (params, G_VARIANT_TYPE ("(ddd)")))
++    return;
++
++  g_variant_get (params, "(ddd)", &x, &y, &z);
++  phosh_plinius_shake_level_add (&self->level, x, y, z, self->transform);
++  self->sample_us = g_get_monotonic_time ();
++
++  if (self->level.drive_x != 0 || self->level.drive_y != 0)
++    g_signal_emit (self, signals[SHAKEN], 0);
++}
++
++
++static void
++on_claimed (GObject *source, GAsyncResult *res, gpointer data)
++{
++  g_autoptr (GError) err = NULL;
++  g_autoptr (GVariant) reply = NULL;
++
++  reply = g_dbus_connection_call_finish (G_DBUS_CONNECTION (source), res, &err);
++  if (!reply)
++    g_debug ("No motion sensor: %s", err->message);
++}
++
++
++static void
++call_sensor (PhoshPliniusShake *self, const char *method, GAsyncReadyCallback callback)
++{
++  g_dbus_connection_call (self->bus, SENSOR_BUS_NAME, SENSOR_PATH, SENSOR_IFACE, method, NULL, NULL,
++                          G_DBUS_CALL_FLAGS_NO_AUTO_START, -1, NULL, callback, NULL);
++}
++
++
++static void
++let_go (PhoshPliniusShake *self)
++{
++  if (self->motion_id)
++    g_dbus_connection_signal_unsubscribe (self->bus, self->motion_id);
++  self->motion_id = 0;
++  g_clear_object (&self->bus);
++  self->level = (PhoshPliniusShakeLevel) { 0 };
++}
++
++
++static void
++on_bridge_appeared (GDBusConnection *bus, const char *name, const char *owner, gpointer data)
++{
++  PhoshPliniusShake *self = PHOSH_PLINIUS_SHAKE (data);
++
++  let_go (self);
++  self->bus = g_object_ref (bus);
++  self->motion_id = g_dbus_connection_signal_subscribe (bus, SENSOR_BUS_NAME, SENSOR_IFACE, "Motion",
++                                                        SENSOR_PATH, NULL, G_DBUS_SIGNAL_FLAGS_NONE,
++                                                        on_motion, self, NULL);
++  /* Claims go with the bridge: one started anew is asked again */
++  call_sensor (self, "ClaimMotion", on_claimed);
++}
++
++
++static void
++on_bridge_vanished (GDBusConnection *bus, const char *name, gpointer data)
++{
++  let_go (PHOSH_PLINIUS_SHAKE (data));
++}
++
++
++static void
++phosh_plinius_shake_dispose (GObject *object)
++{
++  phosh_plinius_shake_set_active (PHOSH_PLINIUS_SHAKE (object), FALSE);
++
++  G_OBJECT_CLASS (phosh_plinius_shake_parent_class)->dispose (object);
++}
++
++
++static void
++phosh_plinius_shake_class_init (PhoshPliniusShakeClass *klass)
++{
++  GObjectClass *object_class = G_OBJECT_CLASS (klass);
++
++  object_class->dispose = phosh_plinius_shake_dispose;
++
++  /**
++   * PhoshPliniusShake::shaken:
++   *
++   * Emitted with every sample of the sensor while the phone is shaken.
++   */
++  signals[SHAKEN] = g_signal_new ("shaken",
++                                  G_TYPE_FROM_CLASS (klass),
++                                  G_SIGNAL_RUN_LAST, 0,
++                                  NULL, NULL, NULL,
++                                  G_TYPE_NONE, 0);
++}
++
++
++static void
++phosh_plinius_shake_init (PhoshPliniusShake *self)
++{
++}
++
++
++PhoshPliniusShake *
++phosh_plinius_shake_new (void)
++{
++  return g_object_new (PHOSH_TYPE_PLINIUS_SHAKE, NULL);
++}
++
++/**
++ * phosh_plinius_shake_set_active:
++ * @self: The shake
++ * @active: Whether to watch the sensor
++ *
++ * The sensor runs only while active.
++ */
++void
++phosh_plinius_shake_set_active (PhoshPliniusShake *self, gboolean active)
++{
++  g_return_if_fail (PHOSH_IS_PLINIUS_SHAKE (self));
++
++  if (active == (self->watch_id != 0))
++    return;
++
++  if (active) {
++    self->watch_id = g_bus_watch_name (G_BUS_TYPE_SYSTEM, SENSOR_BUS_NAME, G_BUS_NAME_WATCHER_FLAGS_NONE,
++                                       on_bridge_appeared, on_bridge_vanished, self, NULL);
++    return;
++  }
++
++  g_clear_handle_id (&self->watch_id, g_bus_unwatch_name);
++  if (self->bus)
++    call_sensor (self, "ReleaseMotion", NULL);
++  let_go (self);
++}
++
++/**
++ * phosh_plinius_shake_set_transform:
++ * @self: The shake
++ * @transform: How the phone's screen is turned, a #PhoshMonitorTransform
++ */
++void
++phosh_plinius_shake_set_transform (PhoshPliniusShake *self, guint transform)
++{
++  g_return_if_fail (PHOSH_IS_PLINIUS_SHAKE (self));
++
++  self->transform = transform;
++}
++
++/**
++ * phosh_plinius_shake_get_drive:
++ * @self: The shake
++ * @x: (out): What the things on the screen feel of the shake, to the right (m/s²)
++ * @y: (out): The same, down
++ *
++ * Returns: %FALSE, and both 0, while the phone is not shaken
++ */
++gboolean
++phosh_plinius_shake_get_drive (PhoshPliniusShake *self, double *x, double *y)
++{
++  *x = *y = 0;
++  g_return_val_if_fail (PHOSH_IS_PLINIUS_SHAKE (self), FALSE);
++
++  if (g_get_monotonic_time () - self->sample_us > SAMPLE_STALE_US)
++    return FALSE;
++
++  *x = self->level.drive_x;
++  *y = self->level.drive_y;
++
++  return *x != 0 || *y != 0;
++}
+diff --git a/src/plinius-shake.h b/src/plinius-shake.h
+new file mode 100644
+index 00000000..de385921
+--- /dev/null
++++ b/src/plinius-shake.h
+@@ -0,0 +1,22 @@
++/*
++ * Copyright (C) 2026 misc-de
++ *
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++
++#pragma once
++
++#include <glib-object.h>
++
++G_BEGIN_DECLS
++
++#define PHOSH_TYPE_PLINIUS_SHAKE (phosh_plinius_shake_get_type ())
++
++G_DECLARE_FINAL_TYPE (PhoshPliniusShake, phosh_plinius_shake, PHOSH, PLINIUS_SHAKE, GObject)
++
++PhoshPliniusShake *phosh_plinius_shake_new           (void);
++void               phosh_plinius_shake_set_active    (PhoshPliniusShake *self, gboolean active);
++void               phosh_plinius_shake_set_transform (PhoshPliniusShake *self, guint transform);
++gboolean           phosh_plinius_shake_get_drive     (PhoshPliniusShake *self, double *x, double *y);
++
++G_END_DECLS
+diff --git a/src/plinius-swing.c b/src/plinius-swing.c
+new file mode 100644
+index 00000000..277ac404
+--- /dev/null
++++ b/src/plinius-swing.c
+@@ -0,0 +1,177 @@
++/*
++ * Copyright (C) 2026 misc-de
++ *
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++
++#define G_LOG_DOMAIN "phosh-plinius-swing"
++
++#include "plinius-swing.h"
++
++#include <math.h>
++
++/*
++ * Plinius: the arithmetic of the overview that wobbles when the phone is shaken: how hard it is
++ * shaken, and the springs on which apps, folders and the cards of the running apps hang. No GTK
++ * and no D-Bus in here, see plinius-shake.c for the sensor and overview.c for the frames.
++ */
++
++/* sensor-proxy-bridge's Motion: the acceleration without gravity, 50 times a second */
++#define SAMPLE_SECONDS 0.02
++/* A knock (the phone put down on a table: up to 35 m/s²) counts no more than this */
++#define SAMPLE_MAX 12.0
++#define LEVEL_SECONDS 0.4
++/* Measured on the phone: picked up 2, hastily 3.7, shaken 7 to 8.6 m/s² (RMS). Nothing moves below
++ * the first, above the second the shake counts in full. */
++#define SHAKE_START 5.0
++#define SHAKE_FULL 7.0
++
++/* An app's spring: 4 swings a second, in the middle of the 2 to 6 of a shaken phone, and about a
++ * second until it rests */
++#define SWING_RATE (2 * G_PI * 4.0)
++#define SWING_DAMPING 0.18
++/* How far the springs give, in shares of their reach: an ordinary shake brings them near it */
++#define SWING_GAIN 37.0
++/* Neighbours swing up to this much faster or slower, so they don't move as one */
++#define PACE_SPREAD 0.12
++/* The springs are calculated in steps of at most this, a late frame counts for no more than that */
++#define STEP_SECONDS (1.0 / 240)
++#define FRAME_SECONDS_MAX 0.1
++/* At rest: swinging by less than this share of the reach */
++#define REST_SHARE 0.02
++
++
++/**
++ * phosh_plinius_shake_level_add:
++ * @self: How hard the phone is shaken
++ * @x: The acceleration without gravity, to the right of the upright phone (m/s²)
++ * @y: The same, up
++ * @z: The same, out of the screen
++ * @transform: The transform of the phone's screen (as wl_output's)
++ *
++ * Takes the next sample of the sensor.
++ */
++void
++phosh_plinius_shake_level_add (PhoshPliniusShakeLevel *self,
++                               double                  x,
++                               double                  y,
++                               double                  z,
++                               guint                   transform)
++{
++  double a = sqrt (x * x + y * y + z * z);
++  double clip = a > SAMPLE_MAX ? SAMPLE_MAX / a : 1.0;
++  double share, right, down;
++
++  a *= clip;
++  self->level += (a * a - self->level) * (1 - exp (-SAMPLE_SECONDS / LEVEL_SECONDS));
++
++  share = CLAMP ((sqrt (self->level) - SHAKE_START) / (SHAKE_FULL - SHAKE_START), 0.0, 1.0);
++  share = share * share * (3 - 2 * share);
++
++  /* The panel's axes, then the screen's as it is turned */
++  x *= clip * share;
++  y *= -clip * share;
++  switch (transform & 3) {
++  case 1:
++    right = -y;
++    down = x;
++    break;
++  case 2:
++    right = -x;
++    down = -y;
++    break;
++  case 3:
++    right = y;
++    down = -x;
++    break;
++  default:
++    right = x;
++    down = y;
++    break;
++  }
++
++  /* The phone goes one way, what hangs in it stays behind */
++  self->drive_x = -right;
++  self->drive_y = -down;
++}
++
++
++/* One step of a spring, returns how far it still swings. Positions are shares of the reach. */
++static double
++step_spring (double *pos, double *speed, double rate, double push, double seconds)
++{
++  *speed += (push * SWING_GAIN - rate * rate * *pos - 2 * SWING_DAMPING * rate * *speed) * seconds;
++  *pos += *speed * seconds;
++
++  return hypot (*pos, *speed / rate);
++}
++
++
++/**
++ * phosh_plinius_swing_step:
++ * @self: The swing
++ * @pace: Its swings per second, as a share of an app's
++ * @drive_x: What pushes it to the right (m/s²), 0 without a shake
++ * @drive_y: What pushes it down
++ * @seconds: The time since the last step
++ * @nth: Its place among its neighbours, which swing at another pace
++ *
++ * Returns: %FALSE once it rests; it is then exactly at its place
++ */
++gboolean
++phosh_plinius_swing_step (PhoshPliniusSwing *self,
++                          double             pace,
++                          double             drive_x,
++                          double             drive_y,
++                          double             seconds,
++                          guint              nth)
++{
++  /* The golden ratio spreads any number of neighbours evenly */
++  double spread = fmod (nth * 0.618034, 1.0) * 2 - 1;
++  double rate = SWING_RATE * pace * (1 + PACE_SPREAD * spread);
++  double side = nth % 2 ? 1 : -1;
++  double tilt = drive_x + 0.6 * side * drive_y;
++  double rest = 0;
++  int steps;
++
++  seconds = CLAMP (seconds, 0.0, FRAME_SECONDS_MAX);
++  if (seconds <= 0)
++    return TRUE;
++
++  steps = (int) ceil (seconds / STEP_SECONDS);
++  seconds /= steps;
++  for (int i = 0; i < steps; i++) {
++    rest = step_spring (&self->x, &self->vx, rate, drive_x, seconds);
++    rest = MAX (rest, step_spring (&self->y, &self->vy, rate, drive_y, seconds));
++    rest = MAX (rest, step_spring (&self->tilt, &self->vtilt, rate * 1.15, tilt, seconds));
++  }
++
++  if (drive_x == 0 && drive_y == 0 && rest < REST_SHARE) {
++    *self = (PhoshPliniusSwing) { 0 };
++    return FALSE;
++  }
++
++  return TRUE;
++}
++
++
++/**
++ * phosh_plinius_swing_get:
++ * @self: The swing
++ * @look: How it swings
++ * @x: (out): How far it is from its place, to the right (logical px)
++ * @y: (out): The same, down
++ * @angle: (out): How far it is turned (radians, clockwise)
++ */
++void
++phosh_plinius_swing_get (const PhoshPliniusSwing     *self,
++                         const PhoshPliniusSwingLook *look,
++                         double                      *x,
++                         double                      *y,
++                         double                      *angle)
++{
++  /* Whatever the springs do: never beyond the reach, and gently towards it */
++  *x = look->reach * tanh (self->x);
++  *y = look->reach * tanh (self->y);
++  *angle = look->angle * tanh (self->tilt);
++}
+diff --git a/src/plinius-swing.h b/src/plinius-swing.h
+new file mode 100644
+index 00000000..9d2cef94
+--- /dev/null
++++ b/src/plinius-swing.h
+@@ -0,0 +1,66 @@
++/*
++ * Copyright (C) 2026 misc-de
++ *
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++
++#pragma once
++
++#include <glib.h>
++
++G_BEGIN_DECLS
++
++/**
++ * PhoshPliniusShakeLevel:
++ * @level: The square of the acceleration, smoothed (m²/s⁴)
++ * @drive_x: What the things on the screen feel of the shake, to the right (m/s²)
++ * @drive_y: The same, down
++ *
++ * How hard the phone is shaken. All zero at rest.
++ */
++typedef struct {
++  double level;
++  double drive_x;
++  double drive_y;
++} PhoshPliniusShakeLevel;
++
++/**
++ * PhoshPliniusSwingLook:
++ * @reach: How far it swings at most (logical px)
++ * @angle: How far it tilts at most (radians)
++ *
++ * How something swings: far or only a little.
++ */
++typedef struct {
++  double reach;
++  double angle;
++} PhoshPliniusSwingLook;
++
++/**
++ * PhoshPliniusSwing:
++ *
++ * Something on the screen that hangs on a spring, in shares of its reach. All zero at rest.
++ */
++typedef struct {
++  double x, y, tilt;
++  double vx, vy, vtilt;
++} PhoshPliniusSwing;
++
++void     phosh_plinius_shake_level_add (PhoshPliniusShakeLevel *self,
++                                        double                  x,
++                                        double                  y,
++                                        double                  z,
++                                        guint                   transform);
++gboolean phosh_plinius_swing_step      (PhoshPliniusSwing      *self,
++                                        double                  pace,
++                                        double                  drive_x,
++                                        double                  drive_y,
++                                        double                  seconds,
++                                        guint                   nth);
++void     phosh_plinius_swing_get       (const PhoshPliniusSwing     *self,
++                                        const PhoshPliniusSwingLook *look,
++                                        double                      *x,
++                                        double                      *y,
++                                        double                      *angle);
++
++G_END_DECLS
+-- 
+2.56.1
+

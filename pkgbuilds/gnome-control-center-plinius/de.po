@@ -302,6 +302,12 @@ msgstr "Ordner unten"
 msgid "Folders in one row at the bottom edge, scrolling sideways"
 msgstr "Ordner in einer Reihe am unteren Rand, seitlich scrollbar"
 
+msgid "Wobble When Shaken"
+msgstr "Beim Schütteln wackeln"
+
+msgid "App icons, folders and open apps swing when the phone is shaken"
+msgstr "App-Symbole, Ordner und offene Apps schwingen, wenn das Telefon geschüttelt wird"
+
 msgid "Mobile Apps Button"
 msgstr "Knopf „Mobile Apps“"
 

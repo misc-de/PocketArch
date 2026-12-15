@@ -302,6 +302,12 @@ msgstr "Dossiers en bas"
 msgid "Folders in one row at the bottom edge, scrolling sideways"
 msgstr "Dossiers sur une ligne en bas, défilement horizontal"
 
+msgid "Wobble When Shaken"
+msgstr "Osciller quand on secoue"
+
+msgid "App icons, folders and open apps swing when the phone is shaken"
+msgstr "Les icônes, les dossiers et les applications ouvertes se balancent quand on secoue le téléphone"
+
 msgid "Mobile Apps Button"
 msgstr "Bouton « Applications mobiles »"
 

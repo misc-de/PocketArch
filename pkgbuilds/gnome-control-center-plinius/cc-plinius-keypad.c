@@ -4,8 +4,8 @@
  * Plinius: two of Phosh's lock screen settings as rows of the lock options on Lock & Unlock,
  * after "Wait After Wrong PINs":
  *
- * - "Scramble PIN Keypad" is Phosh's own setting (mobi.phosh.shell.lockscreen shuffle-keypad, on
- *   by default through phosh-plinius' schema override): the digits of the lock screen's keypad
+ * - "Scramble PIN Keypad" is Phosh's own setting (mobi.phosh.shell.lockscreen shuffle-keypad, off
+ *   by default): the digits of the lock screen's keypad
  *   in a random order, new each time the keypad shows and after every wrong PIN, so whoever
  *   watches the finger does not learn the PIN from where it taps.
  * - "Camera on Lock Screen" is phosh-plinius' setting (org.plinius.display lockscreen-camera,

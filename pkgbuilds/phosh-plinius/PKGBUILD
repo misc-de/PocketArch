@@ -3,7 +3,7 @@
 
 pkgname=phosh-plinius
 pkgver=0.59.0
-pkgrel=78
+pkgrel=79
 pkgdesc="Phosh mobile shell with a restart button, NFC, cast and USB switches and settings for the notch, the app overview and the calendar week"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # Debug symbols in a -debug package (ALARM's makepkg.conf has !debug): perf names Phosh's functions
@@ -225,6 +225,7 @@ source=(
 	0160-location-manager-Android-s-use-of-the-location-shows-as-well.patch
 	0161-notifications-Up-to-three-rows-of-action-buttons.patch
 	0162-app-grid-One-buzz-when-a-long-press-lifts-the-app.patch
+	0163-overview-Apps-folders-and-cards-wobble-when-the-phon.patch
 	phoc-ini-merge
 )
 sha256sums=('SKIP'
@@ -310,9 +311,9 @@ sha256sums=('SKIP'
 	'dc6fcf89e8c59742aec0e01143823856e8f24268991d54d21a30452fea2f0207'
 	'5006b8efedf47e753fdea49f95dd76c112fe8abd6647541a0631e09c5e14c9ea'
 	'1bd69a14176e1b6b7bdc5911fbf1058813c61cb07c3cdcaa496dafab2984c1df'
-	'a5d864147ec93381ffef4d1c7b53f4b271ca70a47aad354c885756bb9cdf02fd'
+	'28af8007a1635b0e9b3927b6f76828cb055c0c1827bc2a90df3a813a2bbf371d'
 	'a8fcd469150acadd8dec4a6c7be4821db2c23edfd14c56d5813b25d00e85b1be'
-	'7ac230491fcb4e42473be8d563e60d6c807063efb9f17be859ebf24281ee73d2'
+	'fbed6d8bc2003082190cad6eabb18e23a557711b0555f44efad3a41741a85b5f'
 	'bb14a4b48cfbad71b350f9191e76066139e5bda46ca5405de1de0becc39a27f4'
 	'2159b6fbebf5c7a153566898e0c4dc85449dad0f6f17b949654c874e9f4d1433'
 	'ed03b5628b57aa927b7568b78253afa3928ce158ce7ef41b1ee1d996bed7a26b'
@@ -394,6 +395,7 @@ sha256sums=('SKIP'
 	'2779858354a0b28b743999c556af523de787d9216cb4bd783f053224f668442d'
 	'88c2b2c3f1460062c0dba33c81ed29f473c8bb414269a4bec03d2978839e09b1'
 	'9bee3cc8fc92e306c5b5b9bd4baca87b5a556ee029dd5a8873c21074d877f463'
+	'8a76a3e82f31628f5454da6ea3c735b3403edf8d990ac8341ec25ca9c4bd98f0'
 	'38ca9adca511598de91f13da14d67fdeaf596d5ccf59693488db6cbd3e44c9f1')
 
 prepare() {
@@ -734,8 +736,9 @@ prepare() {
 	# The emergency menu's way back right below the top bar in the top left corner, at the same
 	# place on the dial pad and on the contacts
 	patch -d phosh -Np1 -i "$srcdir/0133-emergency-menu-The-way-back-in-the-top-left-corner.patch"
-	# Lock screen: with shuffle-keypad (on through 91-phosh-plinius.gschema.override) a new order
-	# of the digits each time the unlock page is left, not only per lock screen and wrong PIN
+	# Lock screen: with shuffle-keypad (off by default; Settings > Lock & Unlock > Scramble PIN
+	# Keypad) a new order of the digits each time the unlock page is left, not only per lock
+	# screen and wrong PIN
 	patch -d phosh -Np1 -i "$srcdir/0134-lockscreen-A-new-order-of-the-digits-each-time-the-k.patch"
 	# Notch search: only a tap on and around the notch opens it, not a swipe down that starts
 	# there (the bar follows the finger, so the click gesture took the swipe for a tap)
@@ -808,6 +811,9 @@ prepare() {
 	patch -d phosh -Np1 -i "$srcdir/0161-notifications-Up-to-three-rows-of-action-buttons.patch"
 	# Holding an app buzzes once when it lifts, no more for the scrolled window's own long press
 	patch -d phosh -Np1 -i "$srcdir/0162-app-grid-One-buzz-when-a-long-press-lifts-the-app.patch"
+	# Overview: apps, folders and the cards wobble when the phone is shaken (org.plinius.display
+	# overview-shake, off by default; sensor-proxy-bridge's Motion)
+	patch -d phosh -Np1 -i "$srcdir/0163-overview-Apps-folders-and-cards-wobble-when-the-phon.patch"
 	# German: "WiFi" instead of "WLAN" in Phosh's own translation (msgstr lines only)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' phosh/po/de.po
 }

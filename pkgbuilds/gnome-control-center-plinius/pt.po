@@ -302,6 +302,12 @@ msgstr "Pastas em baixo"
 msgid "Folders in one row at the bottom edge, scrolling sideways"
 msgstr "Pastas numa linha no fundo, com deslocamento lateral"
 
+msgid "Wobble When Shaken"
+msgstr "Balançar ao agitar"
+
+msgid "App icons, folders and open apps swing when the phone is shaken"
+msgstr "Os ícones, as pastas e as aplicações abertas balançam quando o telefone é agitado"
+
 msgid "Mobile Apps Button"
 msgstr "Botão «Aplicações móveis»"
 

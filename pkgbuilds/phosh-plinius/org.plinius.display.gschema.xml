@@ -62,6 +62,16 @@
         that scrolls sideways, instead of between the apps.
       </description>
     </key>
+    <key name="overview-shake" type="b">
+      <default>false</default>
+      <summary>The overview wobbles when the phone is shaken</summary>
+      <description>
+        Whether apps, folders and the cards of the running apps swing at their places while the
+        phone is shaken, and for about a second after. Needs the linear acceleration from
+        sensor-proxy-bridge, which then runs while the overview shows. Not while animations are
+        switched off.
+      </description>
+    </key>
     <key name="always-on-display" type="b">
       <default>false</default>
       <summary>Always-on display</summary>

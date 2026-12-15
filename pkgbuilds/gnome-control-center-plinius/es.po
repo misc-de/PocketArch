@@ -302,6 +302,12 @@ msgstr "Carpetas abajo"
 msgid "Folders in one row at the bottom edge, scrolling sideways"
 msgstr "Carpetas en una fila en el borde inferior, con desplazamiento lateral"
 
+msgid "Wobble When Shaken"
+msgstr "Tambalearse al agitar"
+
+msgid "App icons, folders and open apps swing when the phone is shaken"
+msgstr "Los iconos, las carpetas y las aplicaciones abiertas se balancean al agitar el teléfono"
+
 msgid "Mobile Apps Button"
 msgstr "Botón «Aplicaciones móviles»"
 

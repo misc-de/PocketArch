@@ -525,6 +525,7 @@ def test_app_overview_on_top_of_appearance(program, gcc_world):
         ("App Names", "Names under the app icons", True),
         ("Folders at the Bottom", "Folders in one row at the bottom edge, scrolling sideways", False),
         ("Open Apps at the Bottom", "The cards of the open apps below the app icons", False),
+        ("Wobble When Shaken", "App icons, folders and open apps swing when the phone is shaken", False),
         ("Mobile Apps Button", "Button that shows only the apps made for phones", True)]
 
 
@@ -534,7 +535,9 @@ def test_app_overview_switches_write_the_settings(program, gcc_world):
     r = gcc_world.run(program, [set_active(False, type="AdwSwitchRow", text="App Names"),
                                 set_active(True, type="AdwSwitchRow", text="Folders at the Bottom"),
                                 set_active(True, type="AdwSwitchRow", text="Open Apps at the Bottom"),
+                                set_active(True, type="AdwSwitchRow", text="Wobble When Shaken"),
                                 set_active(False, type="AdwSwitchRow", text="Mobile Apps Button"),
+                                gs_get(display, "overview-shake"),
                                 gs_get(display, "app-grid-app-names"), gs_get(display, "app-grid-folder-dock"),
                                 gs_get(display, "overview-running-apps", "running"),
                                 gs_get("mobi.phosh.shell", "app-filter-mode", "filter"),
@@ -546,6 +549,7 @@ def test_app_overview_switches_write_the_settings(program, gcc_world):
                                 gs_set("mobi.phosh.shell", "app-filter-mode", "@as []"), dump("after")],
                       params={"what": "appearance"})
     assert r.value("app-grid-app-names") == "false" and r.value("app-grid-folder-dock") == "true"
+    assert r.value("overview-shake") == "true"
     assert r.value("running") == "'bottom'" and r.value("filter") == "[]"
     assert r.value("running again") == "'top'" and r.value("filter again") == "['adaptive']"
     after = dict(switches(r.dump("after")))
@@ -557,7 +561,7 @@ def test_app_overview_of_an_older_phosh_plinius(program, gcc_world):
     r = gcc_world.run(program, [dump("page"), set_active(False, type="AdwSwitchRow", text="Mobile Apps Button"),
                                 gs_get("sm.puri.phosh", "app-filter-mode", "filter")],
                       params={"what": "appearance"})
-    # No running apps key; Phosh's button from the old schema
+    # No keys for the running apps and the wobble; Phosh's button from the old schema
     assert [n["text"] for n in r.dump("page").find(type="AdwSwitchRow")] == [
         "App Names", "Folders at the Bottom", "Mobile Apps Button"]
     assert r.value("filter") == "[]"
@@ -575,7 +579,7 @@ def test_app_overview_without_phosh_s_filter(program, gcc_world):
     use(gcc_world, program, "nophosh")
     r = gcc_world.run(program, [dump("page")], params={"what": "appearance"})
     assert [n["text"] for n in r.dump("page").find(type="AdwSwitchRow")] == [
-        "App Names", "Folders at the Bottom", "Open Apps at the Bottom"]
+        "App Names", "Folders at the Bottom", "Open Apps at the Bottom", "Wobble When Shaken"]
 
 
 # ----- Search page -----

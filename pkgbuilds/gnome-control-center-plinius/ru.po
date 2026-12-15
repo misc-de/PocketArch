@@ -302,6 +302,12 @@ msgstr "Папки внизу"
 msgid "Folders in one row at the bottom edge, scrolling sideways"
 msgstr "Папки в один ряд внизу, прокрутка вбок"
 
+msgid "Wobble When Shaken"
+msgstr "Покачивание при встряхивании"
+
+msgid "App icons, folders and open apps swing when the phone is shaken"
+msgstr "Значки, папки и открытые приложения покачиваются, когда телефон встряхивают"
+
 msgid "Mobile Apps Button"
 msgstr "Кнопка «Мобильные приложения»"
 

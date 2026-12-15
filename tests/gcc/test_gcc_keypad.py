@@ -2,8 +2,8 @@
 # group after GNOME's own:
 # - "Scramble PIN Keypad", bound to Phosh's own setting mobi.phosh.shell.lockscreen
 #   shuffle-keypad. Phosh's schema is a stand-in with the real id, path, key and default (the
-#   host has no Phosh); with phosh-plinius' real schema override the switch is on in the Phosh
-#   session.
+#   host has no Phosh); with phosh-plinius' real schema override the switch is off in the Phosh
+#   session as well.
 # - "Camera on Lock Screen", bound to phosh-plinius' org.plinius.display lockscreen-camera (the
 #   real schema of the package, on by default).
 
@@ -162,13 +162,13 @@ def test_a_change_elsewhere_shows(program, gcc_world, phosh):
     assert row(r.dump("after"), CAMERA)[0] is False
 
 
-def test_on_in_the_phosh_session_through_the_override(program, gcc_world, phosh):
+def test_off_by_default_in_the_phosh_session(program, gcc_world, phosh):
     shutil.copy(PKG / "phosh-plinius" / "91-phosh-plinius.gschema.override", phosh)
     subprocess.run(["glib-compile-schemas", str(phosh)], check=True, capture_output=True)
     gcc_world.extra_env["XDG_CURRENT_DESKTOP"] = "Phosh:GNOME"
     r = gcc_world.run(program, [settle(), get("value"), get("camera", DISPLAY, "lockscreen-camera"),
                                 dump("page")])
-    assert r.value("value") == "true"
+    assert r.value("value") == "false"
     assert r.value("camera") == "true"
-    assert row(r.dump("page")) == (True, True)
+    assert row(r.dump("page")) == (False, True)
     assert row(r.dump("page"), CAMERA) == (True, True)
