@@ -1,0 +1,174 @@
+From f72de8a19640c66d2d5a9986c1197942fab99022 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 08:25:16 +0100
+Subject: [PATCH 159/159] po: Android's first start with a new image in every
+ language
+
+---
+ po/de.po    | 6 ++++++
+ po/es.po    | 6 ++++++
+ po/fr.po    | 6 ++++++
+ po/it.po    | 6 ++++++
+ po/nl.po    | 6 ++++++
+ po/pl.po    | 6 ++++++
+ po/pt.po    | 6 ++++++
+ po/pt_BR.po | 6 ++++++
+ po/ru.po    | 6 ++++++
+ 9 files changed, 54 insertions(+)
+
+diff --git a/po/de.po b/po/de.po
+index 9c374e55..88d7f594 100644
+--- a/po/de.po
++++ b/po/de.po
+@@ -1778,6 +1778,12 @@ msgstr "Android-Umgebung wird gestartet …"
+ msgid "This can take up to a minute."
+ msgstr "Das kann bis zu einer Minute dauern."
+ 
++msgid "Preparing the Android environment…"
++msgstr "Android-Umgebung wird vorbereitet …"
++
++msgid "The first start after an installation or update takes longer, up to a few minutes."
++msgstr "Der erste Start nach einer Installation oder einem Update dauert länger, bis zu einigen Minuten."
++
+ msgid "File Sharing Quick Setting"
+ msgstr "Schnelleinstellung Dateifreigabe"
+ 
+diff --git a/po/es.po b/po/es.po
+index da3ab646..4c236402 100644
+--- a/po/es.po
++++ b/po/es.po
+@@ -1088,6 +1088,12 @@ msgstr "Iniciando el entorno Android…"
+ msgid "This can take up to a minute."
+ msgstr "Esto puede tardar hasta un minuto."
+ 
++msgid "Preparing the Android environment…"
++msgstr "Preparando el entorno Android…"
++
++msgid "The first start after an installation or update takes longer, up to a few minutes."
++msgstr "El primer inicio después de una instalación o actualización tarda más, hasta unos minutos."
++
+ msgid "File Sharing Quick Setting"
+ msgstr "Ajuste rápido de Compartir archivos"
+ 
+diff --git a/po/fr.po b/po/fr.po
+index 5f0f4925..dfce964d 100644
+--- a/po/fr.po
++++ b/po/fr.po
+@@ -1436,6 +1436,12 @@ msgstr "Démarrage de l’environnement Android…"
+ msgid "This can take up to a minute."
+ msgstr "Cela peut prendre jusqu’à une minute."
+ 
++msgid "Preparing the Android environment…"
++msgstr "Préparation de l’environnement Android…"
++
++msgid "The first start after an installation or update takes longer, up to a few minutes."
++msgstr "Le premier démarrage après une installation ou une mise à jour est plus long, jusqu’à quelques minutes."
++
+ msgid "File Sharing Quick Setting"
+ msgstr "Paramètre rapide Partage de fichiers"
+ 
+diff --git a/po/it.po b/po/it.po
+index 8955afd4..fcfbf20b 100644
+--- a/po/it.po
++++ b/po/it.po
+@@ -1170,6 +1170,12 @@ msgstr "Avvio dell’ambiente Android…"
+ msgid "This can take up to a minute."
+ msgstr "Può richiedere fino a un minuto."
+ 
++msgid "Preparing the Android environment…"
++msgstr "Preparazione dell’ambiente Android…"
++
++msgid "The first start after an installation or update takes longer, up to a few minutes."
++msgstr "Il primo avvio dopo un’installazione o un aggiornamento richiede più tempo, fino a qualche minuto."
++
+ msgid "File Sharing Quick Setting"
+ msgstr "Impostazione rapida Condivisione file"
+ 
+diff --git a/po/nl.po b/po/nl.po
+index 8a875a73..8f023b00 100644
+--- a/po/nl.po
++++ b/po/nl.po
+@@ -1781,6 +1781,12 @@ msgstr "Android-omgeving wordt gestart…"
+ msgid "This can take up to a minute."
+ msgstr "Dit kan tot een minuut duren."
+ 
++msgid "Preparing the Android environment…"
++msgstr "Android-omgeving wordt voorbereid…"
++
++msgid "The first start after an installation or update takes longer, up to a few minutes."
++msgstr "De eerste start na een installatie of update duurt langer, tot enkele minuten."
++
+ msgid "File Sharing Quick Setting"
+ msgstr "Snelle instelling Bestanden delen"
+ 
+diff --git a/po/pl.po b/po/pl.po
+index bdbe41ff..610bdbf6 100644
+--- a/po/pl.po
++++ b/po/pl.po
+@@ -1746,6 +1746,12 @@ msgstr "Uruchamianie środowiska Android…"
+ msgid "This can take up to a minute."
+ msgstr "Może to potrwać do minuty."
+ 
++msgid "Preparing the Android environment…"
++msgstr "Przygotowywanie środowiska Android…"
++
++msgid "The first start after an installation or update takes longer, up to a few minutes."
++msgstr "Pierwsze uruchomienie po instalacji lub aktualizacji trwa dłużej, do kilku minut."
++
+ msgid "File Sharing Quick Setting"
+ msgstr "Szybkie ustawienie Udostępnianie plików"
+ 
+diff --git a/po/pt.po b/po/pt.po
+index 3d1724d7..119aeb13 100644
+--- a/po/pt.po
++++ b/po/pt.po
+@@ -1731,6 +1731,12 @@ msgstr "A iniciar o ambiente Android…"
+ msgid "This can take up to a minute."
+ msgstr "Isto pode demorar até um minuto."
+ 
++msgid "Preparing the Android environment…"
++msgstr "A preparar o ambiente Android…"
++
++msgid "The first start after an installation or update takes longer, up to a few minutes."
++msgstr "O primeiro arranque após uma instalação ou atualização demora mais, até alguns minutos."
++
+ msgid "File Sharing Quick Setting"
+ msgstr "Definição rápida Partilha de ficheiros"
+ 
+diff --git a/po/pt_BR.po b/po/pt_BR.po
+index 4ab8660c..747fd0a5 100644
+--- a/po/pt_BR.po
++++ b/po/pt_BR.po
+@@ -1823,6 +1823,12 @@ msgstr "A iniciar o ambiente Android…"
+ msgid "This can take up to a minute."
+ msgstr "Isto pode demorar até um minuto."
+ 
++msgid "Preparing the Android environment…"
++msgstr "Preparando o ambiente Android…"
++
++msgid "The first start after an installation or update takes longer, up to a few minutes."
++msgstr "A primeira inicialização após uma instalação ou atualização demora mais, até alguns minutos."
++
+ msgid "File Sharing Quick Setting"
+ msgstr "Configuração rápida Compartilhamento de arquivos"
+ 
+diff --git a/po/ru.po b/po/ru.po
+index 2d032e32..6d0d58b9 100644
+--- a/po/ru.po
++++ b/po/ru.po
+@@ -1843,6 +1843,12 @@ msgstr "Запуск среды Android…"
+ msgid "This can take up to a minute."
+ msgstr "Это может занять до минуты."
+ 
++msgid "Preparing the Android environment…"
++msgstr "Подготовка среды Android…"
++
++msgid "The first start after an installation or update takes longer, up to a few minutes."
++msgstr "Первый запуск после установки или обновления занимает больше времени, до нескольких минут."
++
+ msgid "File Sharing Quick Setting"
+ msgstr "Быстрая настройка «Обмен файлами»"
+ 
+-- 
+2.56.1
+

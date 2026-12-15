@@ -15,6 +15,9 @@ HAL bridges):
    libnfc-nci.conf, the settings of the phone's NFC controller for Android's NFC stack, and
    plinius-no-trust.xml: without its feature, LineageOS's Trust does not run (it judges the
    container's Android, not the phone, and its "Discover Trust" notice came on the first start).
+   LineageOS's setup wizard is hidden (a whiteout): language, time zone, network and lock are the
+   phone's, and it came again at every start until somebody went through it.
+   waydroid-plinius-screen marks Android as set up in its place.
 3. Android's display in waydroid.cfg: each app in a window of its own, and the size of the
    phone's screen in logical pixels between Phosh's top bar and home bar (Waydroid multiplies it
    by the scale). A size set there already stays.
@@ -112,6 +115,8 @@ GBINDER_CONF = "/etc/gbinder.d/60-waydroid-anbox.conf"
 DATA = "/usr/share/waydroid-plinius"
 # Android's permission file that takes LineageOS's Trust away (its vendor/etc/permissions)
 NO_TRUST = "plinius-no-trust.xml"
+# LineageOS's setup wizard in the system image, hidden in the overlay
+SETUP_WIZARD = "system/system_ext/priv-app/LineageSetupWizard"
 VENDOR_ETC = "/vendor/etc"
 VENDOR = "/vendor"
 # Halium's running Android container holds the VNDK APEX of the vendor's Android version
@@ -377,6 +382,7 @@ def setup_overlay():
         target = os.path.join(OVERLAY, "vendor", "etc", "libnfc-nci.conf")
         shutil.copyfile(nfc, target)
         os.chmod(target, 0o644)
+    hide(os.path.join(OVERLAY, SETUP_WIZARD))
 
 
 def aidl_hals(path):

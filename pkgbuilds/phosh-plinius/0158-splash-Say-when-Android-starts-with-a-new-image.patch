@@ -1,0 +1,194 @@
+From 723b0a0ca04723b28eb3381ee443b8e564457473 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 08:25:16 +0100
+Subject: [PATCH 158/159] splash: Say when Android starts with a new image
+
+The first start of Android after an installation or an update of its
+image takes longer: Android prepares its apps anew. The splash spoke of
+up to a minute as at any start, and past the 90 s of the launcher
+"Application is slow or failed to start" would come.
+
+plinius-android-image leaves a note with a new image, which goes once
+Android has booted it. While it is there, the splash says that Android
+is being prepared and that this start takes longer, and the launch may
+take the longest startup timeout, 300 s.
+---
+ po/POTFILES.in        |  1 +
+ src/app-tracker.c     |  7 ++++++-
+ src/plinius-android.h | 31 +++++++++++++++++++++++++++++++
+ src/splash.c          | 17 +++++++++++++++--
+ src/ui/splash.ui      |  4 ++--
+ 5 files changed, 55 insertions(+), 5 deletions(-)
+ create mode 100644 src/plinius-android.h
+
+diff --git a/po/POTFILES.in b/po/POTFILES.in
+index f3246d8d..10f4990a 100644
+--- a/po/POTFILES.in
++++ b/po/POTFILES.in
+@@ -77,6 +77,7 @@ src/session-presence.c
+ src/settings.c
+ src/settings/audio-settings.c
+ src/shell.c
++src/splash.c
+ src/status-icon.c
+ src/system-prompt.c
+ src/system-prompter.c
+diff --git a/src/app-tracker.c b/src/app-tracker.c
+index 7e66fd04..c85d3e0e 100644
+--- a/src/app-tracker.c
++++ b/src/app-tracker.c
+@@ -14,6 +14,7 @@
+ #include "app-list-model.h"
+ #include "app-tracker.h"
+ #include "phosh-wayland.h"
++#include "plinius-android.h"
+ #include "shell-priv.h"
+ #include "toplevel-manager.h"
+ #include "phosh-marshalers.h"
+@@ -338,7 +339,8 @@ on_systemd_job_removed (GDBusConnection *connection,
+ /*
+  * How long a tracked launch may take before it counts as slow or failed. A launcher can ask for
+  * more with X-Plinius-StartupTimeout (seconds): an Android app launched while Android is not
+- * running waits for it to boot, a minute and more, all the while its launching process runs.
++ * running waits for it to boot, a minute and more, all the while its launching process runs; a
++ * new Android image sets itself up at that, which may take all the time there is.
+  */
+ static guint
+ get_startup_limit (GDesktopAppInfo *info)
+@@ -346,6 +348,9 @@ get_startup_limit (GDesktopAppInfo *info)
+   g_autofree char *value = g_desktop_app_info_get_string (info, "X-Plinius-StartupTimeout");
+   guint64 limit;
+ 
++  if (plinius_android_is_needed (info) && plinius_android_is_new ())
++    return STARTUP_MAX_TIMEOUT;
++
+   if (value && g_ascii_string_to_unsigned (value, 10, (guint) STARTUP_TRACKED_TIMEOUT,
+                                            STARTUP_MAX_TIMEOUT, &limit, NULL))
+     return (guint) limit;
+diff --git a/src/plinius-android.h b/src/plinius-android.h
+new file mode 100644
+index 00000000..9348bf24
+--- /dev/null
++++ b/src/plinius-android.h
+@@ -0,0 +1,31 @@
++/*
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++
++#pragma once
++
++#include <gio/gdesktopappinfo.h>
++
++G_BEGIN_DECLS
++
++/* Written with a new Android image (plinius-android-image), gone once Android has booted it */
++#ifndef PLINIUS_ANDROID_FIRST_START
++#define PLINIUS_ANDROID_FIRST_START "/var/lib/waydroid/plinius-first-start"
++#endif
++
++/* Whether a launcher's app runs in Android, which a launch starts where it is not running */
++static inline gboolean
++plinius_android_is_needed (GDesktopAppInfo *info)
++{
++  return g_desktop_app_info_get_boolean (info, "X-Plinius-StartsAndroid");
++}
++
++/* Whether Android's next start is the first one of a new image: it sets itself up then, which
++ * takes a few minutes instead of one */
++static inline gboolean
++plinius_android_is_new (void)
++{
++  return g_file_test (PLINIUS_ANDROID_FIRST_START, G_FILE_TEST_EXISTS);
++}
++
++G_END_DECLS
+diff --git a/src/splash.c b/src/splash.c
+index b2e3ca24..486f735c 100644
+--- a/src/splash.c
++++ b/src/splash.c
+@@ -13,10 +13,13 @@
+ #include "animation.h"
+ #include "layersurface-priv.h"
+ #include "phosh-wayland.h"
++#include "plinius-android.h"
+ #include "monitor.h"
+ #include "shell-priv.h"
+ #include "splash.h"
+ 
++#include <glib/gi18n.h>
++
+ #define PHOSH_APP_UNKNOWN_ICON "app-icon-unknown"
+ 
+ /**
+@@ -52,6 +55,8 @@ typedef struct {
+   GIcon                      *icon;
+   GtkWidget                  *img_app;
+   GtkWidget                  *box_android;
++  GtkWidget                  *lbl_android;
++  GtkWidget                  *lbl_android_time;
+   GCancellable               *cancel;
+   gboolean                    prefer_dark;
+ 
+@@ -162,12 +167,18 @@ on_android_session_checked (GObject *source, GAsyncResult *res, gpointer user_da
+ 
+   g_variant_get (reply, "(b)", &running);
+   g_debug ("Android %s for %s", running ? "runs" : "starts", g_app_info_get_id (priv->info));
++  if (!running && plinius_android_is_new ()) {
++    gtk_label_set_label (GTK_LABEL (priv->lbl_android), _("Preparing the Android environment…"));
++    gtk_label_set_label (GTK_LABEL (priv->lbl_android_time),
++                         _("The first start after an installation or update takes longer, up to a few minutes."));
++  }
+   gtk_widget_set_visible (priv->box_android, !running);
+ }
+ 
+ /*
+  * An Android app launched while Android is not running waits for Android to boot, a minute and
+- * more: the splash says so below its spinner. Its launcher has X-Plinius-StartsAndroid.
++ * more: the splash says so below its spinner, and that a new image sets itself up first. Its
++ * launcher has X-Plinius-StartsAndroid.
+  */
+ static void
+ check_android (PhoshSplash *self)
+@@ -176,7 +187,7 @@ check_android (PhoshSplash *self)
+   g_autoptr (GDBusConnection) bus = NULL;
+   g_autoptr (GError) err = NULL;
+ 
+-  if (!g_desktop_app_info_get_boolean (G_DESKTOP_APP_INFO (priv->info), "X-Plinius-StartsAndroid"))
++  if (!plinius_android_is_needed (G_DESKTOP_APP_INFO (priv->info)))
+     return;
+ 
+   bus = g_bus_get_sync (G_BUS_TYPE_SESSION, NULL, &err);
+@@ -324,6 +335,8 @@ phosh_splash_class_init (PhoshSplashClass *klass)
+   gtk_widget_class_bind_template_child_private (widget_class, PhoshSplash, img_app);
+   gtk_widget_class_bind_template_child_private (widget_class, PhoshSplash, box);
+   gtk_widget_class_bind_template_child_private (widget_class, PhoshSplash, box_android);
++  gtk_widget_class_bind_template_child_private (widget_class, PhoshSplash, lbl_android);
++  gtk_widget_class_bind_template_child_private (widget_class, PhoshSplash, lbl_android_time);
+ 
+   gtk_widget_class_set_css_name (widget_class, "phosh-splash");
+ }
+diff --git a/src/ui/splash.ui b/src/ui/splash.ui
+index 56be931a..8676dacb 100644
+--- a/src/ui/splash.ui
++++ b/src/ui/splash.ui
+@@ -45,7 +45,7 @@
+                 <property name="margin-start">24</property>
+                 <property name="margin-end">24</property>
+                 <child>
+-                  <object class="GtkLabel">
++                  <object class="GtkLabel" id="lbl_android">
+                     <property name="visible">1</property>
+                     <property name="label" translatable="yes">Starting the Android environment…</property>
+                     <property name="wrap">1</property>
+@@ -56,7 +56,7 @@
+                   </object>
+                 </child>
+                 <child>
+-                  <object class="GtkLabel">
++                  <object class="GtkLabel" id="lbl_android_time">
+                     <property name="visible">1</property>
+                     <property name="label" translatable="yes">This can take up to a minute.</property>
+                     <property name="wrap">1</property>
+-- 
+2.56.1
+

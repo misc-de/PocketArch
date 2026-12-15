@@ -5,6 +5,7 @@
 # FAKE_STATE, whose Android answers from FAKE_* variables, and which logs its calls; setpriv
 # answers gsettings from FAKE_GS_* variables; ip shows the bridge's address (FAKE_BRIDGE).
 
+import json
 import os
 import weakref
 
@@ -29,6 +30,8 @@ if [ "$1" = shell ]; then
 		printf 'api=%s\nuser=%s\nclock=%s\nnight=Night mode: %s\nlocale=%s\n' "${FAKE_API-33}" \
 			"${FAKE_USER-}" "${FAKE_CLOCK-null}" "${FAKE_NIGHT-no}" "${FAKE_LOCALE-}"
 		printf 'size=%s\ndensity=%s\nlcd=%s\n' "${FAKE_SIZE-1}" "${FAKE_DENSITY-null}" "${FAKE_LCD-480}"
+		printf 'built=%s\ndevice_provisioned=%s\nuser_setup_complete=%s\n' "${FAKE_BUILT-1797289323}" \
+			"${FAKE_PROVISIONED-1}" "${FAKE_SETUP_COMPLETE-1}"
 		printf 'ntp=%s\ncaptive_portal_mode=%s\n' "${FAKE_NTP-192.168.240.1}" "${FAKE_CP_MODE-0}"
 		printf 'captive_portal_http_url=%s\ncaptive_portal_https_url=%s\n' "${FAKE_CP_HTTP-null}" \
 			"${FAKE_CP_HTTPS-null}"
@@ -92,6 +95,7 @@ def screen(fake_bin, monkeypatch, tmp_path):
     # NetworkManager's connection check: none of ours, so Arch's (a server that answers with text)
     mod.nm_conf = tmp_path / "90-plinius-connectivity.conf"
     monkeypatch.setattr(mod, "NM_CONNECTIVITY", str(mod.nm_conf))
+    monkeypatch.setattr(mod, "FIRST_START", str(tmp_path / "plinius-first-start"))
     monkeypatch.setenv("FAKE_STATE", "RUNNING")
     # The phone's time zone: a localtime link into a zoneinfo tree of its own
     zoneinfo = tmp_path / "zoneinfo"
@@ -283,6 +287,64 @@ def test_only_the_time_zone_changes(screen, fake_bin, monkeypatch):
     assert screen.apply_settings() == ""
     assert scripts(fake_bin) == ["cmd time_zone_detector set_auto_detection_enabled false; "
                                  "cmd time_zone_detector suggest_manual_time_zone --zone_id Europe/Berlin"]
+
+
+STATISTICS_OFF = ("content insert --uri content://lineagesettings/secure "
+                  "--bind name:s:stats_collection --bind value:s:0")
+
+
+@pytest.mark.parametrize("env, expected", [
+    ({"FAKE_PROVISIONED": "0", "FAKE_SETUP_COMPLETE": "0"},
+     [STATISTICS_OFF, "settings put global device_provisioned 1", "settings put secure user_setup_complete 1"]),
+    ({"FAKE_SETUP_COMPLETE": "null"}, [STATISTICS_OFF, "settings put secure user_setup_complete 1"]),
+    # Set up already, also by the wizard: the choice about the statistics stays
+    ({}, []),
+], ids=["new", "half", "set-up"])
+def test_android_is_set_up_without_its_wizard(screen, fake_bin, monkeypatch, capsys, env, expected):
+    monkeypatch.setenv("FAKE_ICONS", "rotate")
+    monkeypatch.setenv("FAKE_ZONE", "Europe/Berlin")
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    assert screen.apply_settings() == ""
+    assert scripts(fake_bin) == (["; ".join(expected)] if expected else [])
+    assert ("set up without its wizard" in capsys.readouterr().out) == bool(expected)
+    # It is asked in the table each setting lives in
+    query = next(c[-1] for c in fake_bin.calls("waydroid") if "persist.sys.timezone" in c[-1])
+    assert "settings get global device_provisioned" in query
+    assert "settings get secure user_setup_complete" in query
+
+
+@pytest.mark.parametrize("note, built, stays", [
+    ('{"built": 1797289323}', "1797289323", False),
+    # An older image than the one Android runs
+    ('{"built": 1796500000}', "1797289323", False),
+    # It came while Android was running the old one
+    ('{"built": 1797289323}', "1796500000", True),
+    ('{"built": 1797289323}', "", False),
+    ("", "1796500000", False),
+    ("[]", "1796500000", False),
+    ('{"built": "soon"}', "1796500000", False),
+], ids=["booted", "older", "newer", "no-build-time", "empty", "no-object", "no-number"])
+def test_a_new_image_is_noted_until_android_has_booted_it(screen, monkeypatch, note, built, stays):
+    with open(screen.FIRST_START, "w") as f:
+        f.write(note)
+    monkeypatch.setenv("FAKE_BUILT", built)
+    monkeypatch.setenv("FAKE_BOOTED", "")
+    assert screen.apply_settings() is None and os.path.exists(screen.FIRST_START)
+    monkeypatch.setenv("FAKE_BOOTED", "1")
+    assert screen.apply_settings() == ""
+    assert os.path.exists(screen.FIRST_START) is stays
+
+
+def test_a_note_that_cannot_go_is_reported(screen, monkeypatch, capsys):
+    with open(screen.FIRST_START, "w") as f:
+        json.dump({"built": 1}, f)
+
+    def refuse(path):
+        raise PermissionError("not permitted")
+    monkeypatch.setattr(screen.os, "unlink", refuse)
+    screen.image_started("2")
+    assert "Android's first start stays noted: not permitted" in capsys.readouterr().err
 
 
 def test_display_size_on_androids_first_start(screen, fake_bin, monkeypatch, capsys):

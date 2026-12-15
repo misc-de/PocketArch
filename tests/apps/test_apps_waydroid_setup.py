@@ -742,6 +742,19 @@ def test_nothing_hidden_without_the_vendor_image(setup, monkeypatch):
     assert hidden_paths(setup) == []
 
 
+def test_lineageos_s_setup_wizard_is_hidden_at_every_start(setup, monkeypatch):
+    wizard = os.path.join(setup.OVERLAY, "system", "system_ext", "priv-app", "LineageSetupWizard")
+    write_cfg(setup, {"persist.waydroid.width": "476"})
+    setup.main()
+    assert stat.S_ISFIFO(os.lstat(wizard).st_mode)
+    # Not one of the files hidden for a bridge: it stays hidden without any
+    assert "Wizard" not in open(setup.HIDDEN_STATE).read()
+    monkeypatch.setenv("FAKE_ACTIVE", "")
+    setup.main()
+    assert stat.S_ISFIFO(os.lstat(wizard).st_mode)
+    assert os.listdir(os.path.dirname(wizard)) == ["LineageSetupWizard"]
+
+
 def test_hide_replaces_what_is_there(setup):
     path = os.path.join(setup.OVERLAY, "vendor", "etc", "init", "x.rc")
     os.makedirs(os.path.dirname(path))

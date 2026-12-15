@@ -53,12 +53,14 @@ class World:
         cfg.write_text(f"[waydroid]\nimages_path = {self.images}\n")
         monkeypatch.setattr(mod, "WAYDROID_CFG", str(cfg))
         monkeypatch.setattr(mod, "STATE", str(tmp / "var" / "plinius-android.json"))
+        monkeypatch.setattr(mod, "FIRST_START", str(tmp / "var" / "plinius-first-start"))
         monkeypatch.setattr(mod, "CACHE", str(tmp / "cache"))
         self.preinstalled = tmp / "etc" / "waydroid-extra" / "images"
         monkeypatch.setattr(mod, "PREINSTALLED", str(self.preinstalled))
         monkeypatch.setattr(mod, "SPARE", 0)
-        monkeypatch.setattr(mod.time, "sleep", lambda s: self.slept.append(s))
-        self.slept = []
+        # The helper's own pause is only recorded; subprocess waits for a program with short ones
+        self.slept, real_sleep = [], mod.time.sleep
+        monkeypatch.setattr(mod.time, "sleep", lambda s: self.slept.append(s) if s >= 1 else real_sleep(s))
         fake_bin.stub("plinius-repo-stamp", STAMP)
         monkeypatch.setattr(mod, "STAMP", str(fake_bin.path / "plinius-repo-stamp"))
         monkeypatch.setenv("PATH", fake_bin.env(isolated=True)["PATH"])
@@ -110,6 +112,14 @@ class World:
     def run(self, *args, capsys=None):
         rc = self.mod.main(["plinius-android-image", *args])
         return rc
+
+    def first_start(self):
+        """The note of an image Android has yet to start with, or None"""
+        try:
+            assert os.stat(self.mod.FIRST_START).st_mode & 0o777 == 0o644
+        except FileNotFoundError:
+            return None
+        return json.loads(open(self.mod.FIRST_START).read())
 
     def state(self):
         return json.loads(open(self.mod.STATE).read())
@@ -248,8 +258,12 @@ def test_upgrade_puts_the_checked_images_in_place(world, capsys):
     assert sorted(os.listdir(world.images)) == ["system.img", "vendor.img"]
     err = capsys.readouterr().err
     assert "downloading the system image" in err and "used from Android's next start" in err
-    # Then it is up to date
+    # Phosh's splash reads that Android's next start is the first one of this image
+    assert world.first_start() == {"built": 1796500000}
+    # Then it is up to date, and no start is noted again
+    os.unlink(world.mod.FIRST_START)
     assert world.run("upgrade") == 6
+    assert world.first_start() is None
 
 
 def test_upgrade_fetches_only_what_changed(world):
@@ -488,6 +502,7 @@ def test_install_puts_the_first_image_where_waydroid_init_takes_it(world, capsys
     state = world.state()
     assert state["installed"]["version"] == "23.2-20261206.1000"
     assert state["images"]["vendor"]["sha256"] == m["images"]["vendor"]["image_sha256"]
+    assert world.first_start() == {"built": 1796500000}
     out, err = capsys.readouterr()
     lines = progress_lines(out)
     assert lines[0] == "step download" and lines[-1] == "step unpack"
@@ -507,8 +522,10 @@ def test_install_keeps_an_image_that_is_the_described_one(world, capsys):
     # Both there: nothing to download, the state is written all the same
     world.calls.clear()
     os.unlink(world.mod.STATE)
+    os.unlink(world.mod.FIRST_START)
     assert world.run("install") == 0 and world.calls == []
     assert world.state()["installed"]["version"] == "23.2-20261206.1000"
+    assert world.first_start() == {"built": 1796500000}
     assert "already in place" in capsys.readouterr().err
 
 

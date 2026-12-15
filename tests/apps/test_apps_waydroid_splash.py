@@ -11,6 +11,9 @@
 # (X-Plinius-StartsAndroid, Android's session id.waydro.Session not on the session bus);
 # check_android () and on_android_session_checked () of the prepared tree (splash.c), compiled
 # against a stand-in for the splash, asking a private session bus.
+# phosh-plinius 0158/0159: with the note of a new image (plinius-android-image) the splash says
+# that this start takes longer, and the launch may take 300 s; plinius-android.h of the prepared
+# tree, with the note's path in the test's directory.
 
 import configparser
 import os
@@ -30,6 +33,11 @@ SPLASH = next(WAYDROID.glob("0009-user_manager-*.patch"))
 LIMIT = next(PHOSH.glob("0127-app-tracker-*.patch"))
 NOTICE = next(PHOSH.glob("0129-splash-*.patch"))
 WORDS = next(PHOSH.glob("0130-po-*.patch"))
+NEW_IMAGE = next(PHOSH.glob("0158-splash-*.patch"))
+NEW_IMAGE_WORDS = next(PHOSH.glob("0159-po-*.patch"))
+STARTING = ("Starting the Android environment…", "This can take up to a minute.")
+PREPARING = ("Preparing the Android environment…",
+             "The first start after an installation or update takes longer, up to a few minutes.")
 LANGS = ["de", "es", "fr", "it", "nl", "pl", "pt", "pt_BR", "ru"]
 
 
@@ -61,6 +69,13 @@ def test_phosh_applies_the_splash_s_words_after_the_virtual_screen():
     at = order.index("0128")
     assert order[at + 1:at + 3] == ["0129", "0130"]
     for patch in (NOTICE, WORDS):
+        assert patch.name in (PHOSH / "PKGBUILD").read_text()
+
+
+def test_phosh_applies_the_new_image_s_words():
+    order = applied(PHOSH, r"patch -d phosh")
+    assert order[order.index("0158") + 1] == "0159"
+    for patch in (NEW_IMAGE, NEW_IMAGE_WORDS):
         assert patch.name in (PHOSH / "PKGBUILD").read_text()
 
 
@@ -179,6 +194,9 @@ HARNESS = r"""
 #include <sys/wait.h>
 #include <unistd.h>
 
+#define PLINIUS_ANDROID_FIRST_START "first-start"
+#include "plinius-android.h"
+
 #define APP_TRACKER_MAX_INITIAL_TOPLEVEL_TIMEOUT 30
 #define STARTUP_TIMEOUT 5
 
@@ -247,24 +265,28 @@ def tracker(phosh, tmp_path_factory):
     state += "\n" + block(text, "typedef struct  {\n  gint64   pid;", "} PhoshAppState;\n")
     code = block(text, "static gboolean\non_startup_timeout (gpointer data)\n{", "\n}\n")
     code = block(text, "static guint\nget_startup_limit (GDesktopAppInfo *info)\n{", "\n}\n") + "\n" + code
+    shutil.copyfile(phosh / "src/plinius-android.h", d / "plinius-android.h")
     src = d / "harness.c"
     src.write_text(HARNESS.replace("@DEFINES@", defines).replace("@STATE@", state)
                    .replace("@CODE@", code))
     return compile_c(d / "harness", [src], pkgs=["gio-unix-2.0"])
 
 
-def launcher(tmp_path, timeout=None):
+def launcher(tmp_path, timeout=None, starts_android=False):
     path = tmp_path / "waydroid.org.example.notes.desktop"
     lines = ["[Desktop Entry]", "Type=Application", "Name=Notes", "Exec=true", "StartupNotify=true"]
     if timeout is not None:
         lines.append(f"X-Plinius-StartupTimeout={timeout}")
+    if starts_android:
+        lines.append("X-Plinius-StartsAndroid=true")
     path.write_text("\n".join(lines) + "\n")
     return path
 
 
 def run(tracker, path, process):
+    # The note of a new image is looked for next to the launcher
     r = subprocess.run([str(tracker), str(path), process], capture_output=True, text=True,
-                       timeout=30)
+                       timeout=30, cwd=path.parent)
     assert r.returncode == 0, r.stderr
     limit, waited, ticks, failed = map(int, r.stdout.split())
     assert failed == 1
@@ -301,6 +323,18 @@ def test_values_from_27_to_300_count(tracker, tmp_path, value, limit):
     assert run(tracker, launcher(tmp_path, value), "alive")[0] == limit
 
 
+def test_a_new_android_image_may_take_300_s(tracker, tmp_path):
+    (tmp_path / "first-start").write_text('{"built": 1}')
+    assert run(tracker, launcher(tmp_path, 90, starts_android=True), "alive") == (300, 300, 60)
+    # Other apps keep their time
+    assert run(tracker, launcher(tmp_path, 90), "alive") == (90, 90, 18)
+    assert run(tracker, launcher(tmp_path), "alive") == (27, 30, 6)
+
+
+def test_without_a_new_image_android_keeps_its_90_s(tracker, tmp_path):
+    assert run(tracker, launcher(tmp_path, 90, starts_android=True), "alive")[0] == 90
+
+
 # ---------------------------------------------------------------------------------------------
 # Phosh: the splash says that Android starts
 
@@ -310,15 +344,28 @@ NOTICE_HARNESS = r"""
 #include <stdio.h>
 #include <string.h>
 
+#define PLINIUS_ANDROID_FIRST_START "first-start"
+#include "plinius-android.h"
+
 /* The splash: a plain GObject; its box below the spinner: whether it is shown (-1: never set) */
 typedef GObject PhoshSplash;
 G_DEFINE_AUTOPTR_CLEANUP_FUNC (PhoshSplash, g_object_unref)
 #define PHOSH_SPLASH(o) ((PhoshSplash *) (o))
-typedef struct { GAppInfo *info; int *box_android; GCancellable *cancel; } PhoshSplashPrivate;
+typedef struct {
+  GAppInfo *info;
+  int *box_android;
+  const char **lbl_android, **lbl_android_time;
+  GCancellable *cancel;
+} PhoshSplashPrivate;
 static int shown = -1;
-static PhoshSplashPrivate priv = { NULL, &shown, NULL };
+/* The labels' words: "ui" as splash.ui has them */
+static const char *title = "ui", *detail = "ui";
+static PhoshSplashPrivate priv = { NULL, &shown, &title, &detail, NULL };
 static PhoshSplashPrivate *phosh_splash_get_instance_private (PhoshSplash *self) { return &priv; }
 #define gtk_widget_set_visible(w, v) (*(w) = (v))
+#define GTK_LABEL(l) (l)
+#define gtk_label_set_label(l, text) (*(l) = (text))
+#define _(text) (text)
 
 @CODE@
 
@@ -330,7 +377,7 @@ static void on_gone (gpointer data, GObject *was) { gone = TRUE; g_main_loop_qui
 static gboolean on_timeout (gpointer data) { g_main_loop_quit (loop); return G_SOURCE_REMOVE; }
 
 /* argv: launcher, Android (runs, off), what happens to the splash (waits, closes);
- * prints whether the box shows (-1: untouched) and whether the bus was asked */
+ * prints whether the box shows (-1: untouched), whether the bus was asked, and the words */
 int
 main (int argc, char **argv)
 {
@@ -356,7 +403,8 @@ main (int argc, char **argv)
   g_timeout_add_seconds (10, on_timeout, NULL);
   if (!gone)
     g_main_loop_run (loop);
-  printf ("%d %s %s\n", shown, priv.cancel ? "asked" : "not-asked", gone ? "freed" : "leaked");
+  printf ("%d %s %s\n%s\n%s\n", shown, priv.cancel ? "asked" : "not-asked",
+          gone ? "freed" : "leaked", title, detail);
   return 0;
 }
 """
@@ -370,12 +418,13 @@ def notice(phosh, tmp_path_factory):
     text = (phosh / "src/splash.c").read_text()
     code = block(text, "/* The D-Bus name Android's session (Waydroid) holds",
                  "                          g_object_ref (self));\n}\n")
+    shutil.copyfile(phosh / "src/plinius-android.h", d / "plinius-android.h")
     src = d / "harness.c"
     src.write_text(NOTICE_HARNESS.replace("@CODE@", code))
     return compile_c(d / "harness", [src], pkgs=["gio-unix-2.0"])
 
 
-def ask(notice, tmp_path, android, splash, starts_android=True):
+def ask(notice, tmp_path, android, splash, starts_android=True, words=("ui", "ui")):
     path = tmp_path / "waydroid.org.example.notes.desktop"
     lines = ["[Desktop Entry]", "Type=Application", "Name=Notes", "Exec=true", "StartupNotify=true"]
     if starts_android:
@@ -384,9 +433,11 @@ def ask(notice, tmp_path, android, splash, starts_android=True):
     # Every warning would end the harness: none is expected, a closed splash included
     env = dict(os.environ, G_DEBUG="fatal-warnings")
     r = subprocess.run(["dbus-run-session", "--", str(notice), str(path), android, splash],
-                       capture_output=True, text=True, timeout=60, env=env)
+                       capture_output=True, text=True, timeout=60, env=env, cwd=tmp_path)
     assert r.returncode == 0, r.stderr
-    return r.stdout.split()
+    state, *said = r.stdout.splitlines()
+    assert tuple(said) == words
+    return state.split()
 
 
 def test_while_android_is_off_the_splash_says_it_starts(notice, tmp_path):
@@ -395,6 +446,21 @@ def test_while_android_is_off_the_splash_says_it_starts(notice, tmp_path):
 
 def test_while_android_runs_the_splash_stays_as_it_was(notice, tmp_path):
     assert ask(notice, tmp_path, "runs", "waits") == ["0", "asked", "freed"]
+
+
+def test_with_a_new_image_the_splash_says_that_it_takes_longer(notice, tmp_path):
+    (tmp_path / "first-start").write_text('{"built": 1}')
+    assert ask(notice, tmp_path, "off", "waits", words=PREPARING) == ["1", "asked", "freed"]
+    # An image that waits for the next start says nothing while Android runs
+    assert ask(notice, tmp_path, "runs", "waits") == ["0", "asked", "freed"]
+
+
+def test_the_splash_looks_where_the_image_is_noted(phosh):
+    # The same path in the three programs: who writes it, who reads it, who removes it
+    path = '"/var/lib/waydroid/plinius-first-start"'
+    for name in ("plinius-android-image", "waydroid-plinius-screen"):
+        assert f"FIRST_START = {path}\n" in (WAYDROID / name).read_text()
+    assert f"PLINIUS_ANDROID_FIRST_START {path}\n" in (phosh / "src/plinius-android.h").read_text()
 
 
 def test_an_app_that_needs_no_android_does_not_ask(notice, tmp_path):
@@ -413,13 +479,17 @@ def test_the_words_sit_below_the_spinner_hidden_until_asked(phosh):
     assert '<property name="visible">0</property>' in ui[box:box + 200]
     assert 'translatable="yes">Starting the Android environment…<' in ui
     assert 'translatable="yes">This can take up to a minute.<' in ui
-    assert "src/ui/splash.ui" in (phosh / "po/POTFILES.in").read_text().split()
+    assert {"src/splash.c", "src/ui/splash.ui"} <= set((phosh / "po/POTFILES.in").read_text().split())
+    # The labels the words of a new image replace
+    for label, words in zip(("lbl_android", "lbl_android_time"), STARTING):
+        at = ui.index(f'<object class="GtkLabel" id="{label}">')
+        assert words in ui[at:ui.index("</object>", at)]
 
 
 @pytest.mark.parametrize("lang", LANGS)
 def test_the_words_are_translated(phosh, lang):
     po = (phosh / "po" / f"{lang}.po").read_text()
-    for msgid in ("Starting the Android environment…", "This can take up to a minute."):
+    for msgid in STARTING + PREPARING:
         m = re.search(r'\nmsgid "' + re.escape(msgid) + r'"\nmsgstr "([^"]+)"', po)
         assert m and m.group(1) != msgid, (lang, msgid)
     if shutil.which("msgfmt"):
@@ -432,3 +502,4 @@ def test_german_says_it_as_agreed(phosh):
     po = (phosh / "po/de.po").read_text()
     assert 'msgstr "Android-Umgebung wird gestartet …"' in po
     assert 'msgstr "Das kann bis zu einer Minute dauern."' in po
+    assert 'msgstr "Android-Umgebung wird vorbereitet …"' in po

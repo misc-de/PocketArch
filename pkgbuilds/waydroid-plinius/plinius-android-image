@@ -58,6 +58,10 @@ STAMP = "/usr/lib/plinius-software/plinius-repo-stamp"
 WAYDROID_CFG = "/var/lib/waydroid/waydroid.cfg"
 # Which image Waydroid has, written by upgrade: per image its SHA-256, size and mtime
 STATE = "/var/lib/waydroid/plinius-android.json"
+# A new image that Android has not started with yet, by its build time: Phosh's splash says that
+# this start takes longer (phosh-plinius), and waydroid-plinius-screen removes it once the image
+# has booted
+FIRST_START = "/var/lib/waydroid/plinius-first-start"
 CACHE = "/var/cache/plinius-android"
 # Where waydroid init looks for images first (Waydroid's preinstalled_images_paths)
 PREINSTALLED = "/etc/waydroid-extra/images"
@@ -127,6 +131,12 @@ def write_json(path, data):
         f.write("\n")
     os.chmod(tmp, 0o644)
     os.replace(tmp, path)
+
+
+def in_place(entries, manifest):
+    """Keeps which image Waydroid has now, and that Android has yet to start with it."""
+    write_json(STATE, {"images": entries, "installed": summary(manifest)})
+    write_json(FIRST_START, {"built": manifest["built"]})
 
 
 def user_cache():
@@ -382,7 +392,7 @@ def fetch(verdict, manifest, wanted, images, progress):
         os.replace(target, final)
         st = os.stat(final)
         entries[name] = {"sha256": manifest["images"][name]["image_sha256"], "size": st.st_size, "mtime": st.st_mtime_ns}
-    write_json(STATE, {"images": entries, "installed": summary(manifest)})
+    in_place(entries, manifest)
     return EXIT_UPDATE
 
 
@@ -434,9 +444,8 @@ def install(progress):
             wanted.append(name)
     if not wanted:
         st = {n: os.stat(os.path.join(PREINSTALLED, n + ".img")) for n in IMAGES}
-        write_json(STATE, {"images": {n: {"sha256": manifest["images"][n]["image_sha256"], "size": st[n].st_size,
-                                          "mtime": st[n].st_mtime_ns} for n in IMAGES},
-                           "installed": summary(manifest)})
+        in_place({n: {"sha256": manifest["images"][n]["image_sha256"], "size": st[n].st_size,
+                      "mtime": st[n].st_mtime_ns} for n in IMAGES}, manifest)
         log(f"Android {manifest['version']} is already in place")
         return EXIT_UPDATE
     code = fetch(verdict, manifest, wanted, PREINSTALLED, progress)

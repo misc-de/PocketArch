@@ -18,6 +18,9 @@ set where they differ):
               notifications stay. A list of hidden icons of the user's own stays.
   time zone:  the phone's (Android in Waydroid has neither telephony nor location to find its
               own and stays at GMT), set as a manual zone; again when the phone's changes.
+  set up:     Android counts as set up (device_provisioned, user_setup_complete), as its setup
+              wizard, which waydroid-plinius-setup hides, would leave it; the wizard's question
+              about LineageOS's usage statistics is answered with no.
   size:       once, on Android's first start: the display size of 432 dpi (9/10 of the phone's
               480) instead of Android's default, which shows everything larger than the phone's
               own apps; a size chosen in Android before or after stays.
@@ -41,11 +44,15 @@ made in Android gives way to Phosh's when it is applied):
   style:      dark or light.
   language:   the user's (AccountsService, else the system's); Android takes it as it starts.
 
+An image that has booted is no longer new: the note of plinius-android-image that Android's next
+start takes longer (FIRST_START, read by Phosh's splash) goes.
+
 The user's access to ~/Android, Android's internal storage (waydroid-plinius-setup
 --android-dir), is set again once Android has booted: Android's vold sets the directory anew as
 it starts.
 """
 
+import json
 import os
 import pwd
 import re
@@ -71,6 +78,12 @@ STATUS_ICONS = ("clock,battery,wifi,mobile,airplane,ethernet,volume,zen,bluetoot
 # user picks Android's default size)
 DISPLAY_SIZE = 0.9
 DISPLAY_SIZE_SET = "plinius_display_size"
+# What LineageOS's setup wizard sets as it ends, and its statistics, on unless it is told otherwise
+SET_UP = (("global", "device_provisioned"), ("secure", "user_setup_complete"))
+STATISTICS_OFF = ("content insert --uri content://lineagesettings/secure "
+                  "--bind name:s:stats_collection --bind value:s:0")
+# The build time of an image that Android has yet to start with (plinius-android-image)
+FIRST_START = "/var/lib/waydroid/plinius-first-start"
 # ~/Android, Android's internal storage, and Android's owner of it (media_rw)
 ANDROID_DIR = "Android"
 AID_MEDIA_RW = 1023
@@ -339,6 +352,24 @@ def android_dir_access(user):
     return ok
 
 
+def image_started(built):
+    """Android has booted an image built at that time: FIRST_START goes, unless it speaks of a
+    newer one, which came while Android was running and is used from its next start."""
+    try:
+        with open(FIRST_START, encoding="utf-8") as f:
+            awaited = json.load(f)["built"]
+        if built.isdigit() and int(built) < awaited:
+            return
+    except FileNotFoundError:
+        return
+    except (OSError, ValueError, KeyError, TypeError):
+        pass    # Unreadable: it says nothing about a newer image
+    try:
+        os.unlink(FIRST_START)
+    except OSError as e:
+        print("Android's first start stays noted: %s" % e, file=sys.stderr, flush=True)
+
+
 def apply_settings():
     """Android's settings as the phone's; None until Android has booted, else the user of the
     session (whose settings of Phosh were taken), or "" without one."""
@@ -358,14 +389,22 @@ def apply_settings():
                   "echo \"density=$(settings get secure display_density_forced)\"; "
                   "echo \"lcd=$(getprop ro.sf.lcd_density)\"; "
                   "echo \"ntp=$(settings get global ntp_server)\"; "
+                  "echo \"built=$(getprop ro.build.date.utc)\"; "
+                  + "".join("echo \"%s=$(settings get %s %s)\"; " % (k, table, k) for table, k in SET_UP)
                   + "".join("echo \"%s=$(settings get global %s)\"; " % (k, k)
                             for k in (CAPTIVE_MODE,) + CAPTIVE_URLS))
     if out is None:
         return None
     values = dict(line.partition("=")[::2] for line in out.splitlines() if "=" in line)
     unset = ("", "null")
+    image_started(values.get("built", ""))
     script = []
     changes = []
+    missing = [(table, key) for table, key in SET_UP if values.get(key) != "1"]
+    if missing:
+        script.append(STATISTICS_OFF)
+        script.extend("settings put %s %s 1" % entry for entry in missing)
+        changes.append("set up without its wizard")
     if values.get("icons", "") in unset:
         script.append("settings put secure icon_blacklist " + STATUS_ICONS)
         changes.append("no status icons of the phone's top bar")
