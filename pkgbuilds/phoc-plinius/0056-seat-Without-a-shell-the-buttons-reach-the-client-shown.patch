@@ -1,0 +1,87 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 17:14:01 +0100
+Subject: [PATCH] seat: Without a shell the buttons reach the client shown
+
+wl_seat offers a keyboard only for devices udev calls one. A phone's power and
+volume buttons are keys to udev, not a keyboard, so no client gets a
+wl_keyboard. Phosh does not need one, it subscribes to the keys it wants; a
+greeter running on phoc alone never heard of the power button.
+
+Without --shell any key device counts for wl_seat now. The device state
+protocol still reports a hardware keyboard only for a real one, so an
+on-screen keyboard shows as before.
+---
+ src/seat.c   | 14 +++++++++++++-
+ src/server.c | 14 ++++++++++++++
+ src/server.h |  1 +
+ 3 files changed, 28 insertions(+), 1 deletion(-)
+
+diff --git a/src/seat.c b/src/seat.c
+index a9d2e707..64470334 100644
+--- a/src/seat.c
++++ b/src/seat.c
+@@ -756,13 +756,25 @@ seat_has_keyboard (PhocSeat *self)
+ }
+ 
+ 
++/*
++ * A phone's buttons are no keyboard, so clients get none to type on. With a shell that is all there
++ * is to it: it subscribes to the keys it wants (phosh-private). Without one, the client shown (a
++ * greeter) has only wl_keyboard to hear of the power button.
++ */
++static gboolean
++seat_has_buttons_for_client (PhocSeat *self)
++{
++  return self->keyboards != NULL && !phoc_server_is_shell_mode (phoc_server_get_default ());
++}
++
++
+ static void
+ seat_update_capabilities (PhocSeat *self)
+ {
+   PhocSeatPrivate *priv = phoc_seat_get_instance_private (self);
+   uint32_t caps = 0;
+ 
+-  if (seat_has_keyboard (self))
++  if (seat_has_keyboard (self) || seat_has_buttons_for_client (self))
+     caps |= WL_SEAT_CAPABILITY_KEYBOARD;
+ 
+   if (self->pointers != NULL)
+diff --git a/src/server.c b/src/server.c
+index 24c9dbab..b689b6e0 100644
+--- a/src/server.c
++++ b/src/server.c
+@@ -861,6 +861,20 @@ phoc_server_get_session_exec (PhocServer *self)
+   return self->session_exec;
+ }
+ 
++/**
++ * phoc_server_is_shell_mode:
++ * @self: The server
++ *
++ * Returns: %TRUE if phoc was started to have a shell attach (`--shell`)
++ */
++gboolean
++phoc_server_is_shell_mode (PhocServer *self)
++{
++  g_assert (PHOC_IS_SERVER (self));
++
++  return !!(self->flags & PHOC_SERVER_FLAG_SHELL_MODE);
++}
++
+ /**
+  * phoc_server_get_renderer:
+  * @self: The server
+diff --git a/src/server.h b/src/server.h
+index e2308592..b3b71fb3 100644
+--- a/src/server.h
++++ b/src/server.h
+@@ -70,6 +70,7 @@ void                   phoc_server_set_log_domains         (PhocServer *self,
+                                                             const char * const *log_domains);
+ const char *const *    phoc_server_get_log_domains         (PhocServer *self);
+ const char            *phoc_server_get_session_exec        (PhocServer *self);
++gboolean               phoc_server_is_shell_mode           (PhocServer *self);
+ gint                   phoc_server_get_session_exit_status (PhocServer *self);
+ PhocRenderer          *phoc_server_get_renderer            (PhocServer *self);
+ struct wlr_color_transform *

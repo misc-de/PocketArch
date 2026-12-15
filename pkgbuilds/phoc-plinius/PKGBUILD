@@ -2,7 +2,7 @@
 
 pkgname=phoc-plinius
 pkgver=0.59.0
-pkgrel=29
+pkgrel=31
 pkgdesc="Phosh compositor with embedded, patched wlroots 0.20.2 as upstream intends"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 url="https://gitlab.gnome.org/World/Phosh/phoc"
@@ -82,6 +82,8 @@ source=(
 	0053-desktop-The-camera-opened-from-the-lock-screen-above-it.patch
 	0054-render-gles2-Matrices-as-output-color-transforms.patch
 	0055-server-The-screens-in-grayscale-on-request.patch
+	0056-seat-Without-a-shell-the-buttons-reach-the-client-shown.patch
+	0057-backend-drm-Take-off-a-doze-the-compositor-before-left-set.patch
 	plinius-privileged.conf
 )
 sha256sums=('SKIP'
@@ -138,6 +140,8 @@ sha256sums=('SKIP'
 	'50027c30ca92785d5ba9af03cd7a54ef495147e0f540e69973d59345ae863b58'
 	'3b6cfe67d8cb67a06d90dd0105324d61854929d740f26c529932d6b27884b6e2'
 	'6f3e24faa064ca436c3acaf6cbffaf0c53f33c1a1bc6ed39900bcb7c2a9bbe3d'
+	'612b50efd164bc6ded7aba16e305d1d7cf56cc9770638b49b5a687ae6652dfa6'
+	'c07e2df5584bd92f784f231e5c11d9fd1d749ff758881d5ae9dc19156f561cd2'
 	'66476a15e3f89600e85acae08d4a08e4d3f61d0479cf4e70b846fea03f364151')
 
 prepare() {
@@ -302,6 +306,11 @@ prepare() {
 	# wanted again or the caller is gone, back in
 	patch -d phoc/subprojects/wlroots-0.20.x -Np1 -i "$srcdir/0054-render-gles2-Matrices-as-output-color-transforms.patch"
 	patch -d phoc -Np1 -i "$srcdir/0055-server-The-screens-in-grayscale-on-request.patch"
+	# The power button in the greeter, which runs on phoc without Phosh
+	patch -d phoc -Np1 -i "$srcdir/0056-seat-Without-a-shell-the-buttons-reach-the-client-shown.patch"
+	# Phosh or the greeter started anew while the always-on display was shown came up on a frozen
+	# panel: the kernel keeps DOZE_ACTIVE over the end of the compositor that set it
+	patch -d phoc/subprojects/wlroots-0.20.x -Np1 -i "$srcdir/0057-backend-drm-Take-off-a-doze-the-compositor-before-left-set.patch"
 }
 
 build() {

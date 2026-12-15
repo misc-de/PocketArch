@@ -1,0 +1,125 @@
+From fa0762cfa776bfeece7598bd5de6081b7d20fd98 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 17:50:33 +0100
+Subject: [PATCH] backend/drm: Take off a doze the compositor before left set
+
+A compositor that ends while the always-on display is shown (a restart of
+the session, a crash) leaves the CRTC property DOZE_ACTIVE set: the kernel
+keeps it. The next one starts with connectors that do not doze, so nothing
+took it off, and MediaTek's driver skips the planes and the page-flip event
+of a modeset with DOZE_ACTIVE set. The panel stayed on the last always-on
+picture: neither the greeter nor the lock screen came up, and no key and no
+tap woke it.
+
+Read the property when the backend starts and take it off before the first
+modeset, with blocking commits of their own as for any other change of it.
+---
+ backend/drm/atomic.c      | 15 +++++++++------
+ backend/drm/drm.c         | 27 +++++++++++++++++++++++++++
+ include/backend/drm/drm.h |  2 ++
+ 3 files changed, 38 insertions(+), 6 deletions(-)
+
+diff --git a/backend/drm/atomic.c b/backend/drm/atomic.c
+index 6f2497b7c..48aa27574 100644
+--- a/backend/drm/atomic.c
++++ b/backend/drm/atomic.c
+@@ -1,4 +1,5 @@
+ #include <drm_fourcc.h>
++#include <inttypes.h>
+ #include <stdlib.h>
+ #include <stdio.h>
+ #include <string.h>
+@@ -652,10 +653,8 @@ out:
+  * With the CRTC off and DOZE_ACTIVE set, the command-mode panel goes on showing the
+  * last picture from its own memory and the SoC may suspend (Android's DOZE_SUSPEND).
+  */
+-bool drm_atomic_doze_commit(struct wlr_drm_connector *conn, bool active, bool doze) {
+-	struct wlr_drm_backend *drm = conn->backend;
+-	struct wlr_drm_crtc *crtc = conn->crtc;
+-
++bool drm_atomic_crtc_doze_commit(struct wlr_drm_backend *drm, struct wlr_drm_crtc *crtc,
++		bool active, bool doze) {
+ 	if (drm->iface != &atomic_iface || crtc == NULL || crtc->props.doze_active == 0) {
+ 		return false;
+ 	}
+@@ -667,13 +666,17 @@ bool drm_atomic_doze_commit(struct wlr_drm_connector *conn, bool active, bool do
+ 	bool ok = !atom.failed &&
+ 		drmModeAtomicCommit(drm->fd, atom.req, DRM_MODE_ATOMIC_ALLOW_MODESET, NULL) == 0;
+ 	if (!ok) {
+-		wlr_drm_conn_log_errno(conn, WLR_ERROR, "Failed to set the CRTC %s with doze %s",
+-			active ? "on" : "off", doze ? "on" : "off");
++		wlr_log_errno(WLR_ERROR, "Failed to set CRTC %" PRIu32 " %s with doze %s",
++			crtc->id, active ? "on" : "off", doze ? "on" : "off");
+ 	}
+ 	atomic_finish(&atom);
+ 	return ok;
+ }
+ 
++bool drm_atomic_doze_commit(struct wlr_drm_connector *conn, bool active, bool doze) {
++	return drm_atomic_crtc_doze_commit(conn->backend, conn->crtc, active, doze);
++}
++
+ const struct wlr_drm_interface atomic_iface = {
+ 	.commit = atomic_device_commit,
+ };
+diff --git a/backend/drm/drm.c b/backend/drm/drm.c
+index 0c5025e6a..7c0a08faf 100644
+--- a/backend/drm/drm.c
++++ b/backend/drm/drm.c
+@@ -330,6 +330,29 @@ static void probe_legacy_gamma(struct wlr_drm_backend *drm, struct wlr_drm_crtc
+ 	free(lut);
+ }
+ 
++/*
++ * Takes off a DOZE_ACTIVE that the compositor before this one left set, as it ended while
++ * the always-on display was shown: the kernel keeps the property, the new connectors start
++ * without doze, and the driver skips the planes and the page-flip event of their first
++ * modeset. The panel then stayed on the last always-on picture and nothing woke it.
++ */
++static void drm_crtc_end_left_doze(struct wlr_drm_backend *drm, struct wlr_drm_crtc *crtc) {
++	uint64_t doze = 0, active = 0;
++	if (crtc->props.doze_active == 0 ||
++			!get_drm_prop(drm->fd, crtc->id, crtc->props.doze_active, &doze) || doze == 0) {
++		return;
++	}
++	get_drm_prop(drm->fd, crtc->id, crtc->props.active, &active);
++
++	// The panel leaves its low-power mode only with the CRTC on. One without a mode any more
++	// (its last buffer is gone) cannot come on, there the first modeset switches the panel over
++	bool on = active != 0 || drm_atomic_crtc_doze_commit(drm, crtc, true, true);
++	bool ok = drm_atomic_crtc_doze_commit(drm, crtc, on, false);
++	wlr_log(ok ? WLR_INFO : WLR_ERROR, "Doze: left on CRTC %" PRIu32 " (%s) by the compositor "
++		"before, %s", crtc->id, active ? "on" : on ? "switched on" : "off",
++		ok ? "taken off" : "cannot be taken off");
++}
++
+ bool init_drm_resources(struct wlr_drm_backend *drm) {
+ 	drmModeRes *res = drmModeGetResources(drm->fd);
+ 	if (!res) {
+@@ -379,6 +402,10 @@ bool init_drm_resources(struct wlr_drm_backend *drm) {
+ 		goto error_crtcs;
+ 	}
+ 
++	for (size_t i = 0; i < drm->num_crtcs; ++i) {
++		drm_crtc_end_left_doze(drm, &drm->crtcs[i]);
++	}
++
+ 	drmModeFreeResources(res);
+ 
+ 	return true;
+diff --git a/include/backend/drm/drm.h b/include/backend/drm/drm.h
+index 6c70e501c..ca686bbef 100644
+--- a/include/backend/drm/drm.h
++++ b/include/backend/drm/drm.h
+@@ -254,6 +254,8 @@ size_t drm_crtc_get_gamma_lut_size(struct wlr_drm_backend *drm,
+ 	struct wlr_drm_crtc *crtc);
+ void drm_lease_destroy(struct wlr_drm_lease *lease);
+ void drm_page_flip_destroy(struct wlr_drm_page_flip *page_flip);
++bool drm_atomic_crtc_doze_commit(struct wlr_drm_backend *drm, struct wlr_drm_crtc *crtc,
++	bool active, bool doze);
+ bool drm_atomic_doze_commit(struct wlr_drm_connector *conn, bool active, bool doze);
+ 
+ struct wlr_drm_layer *get_drm_layer(struct wlr_drm_backend *drm,
+-- 
+2.56.1
+

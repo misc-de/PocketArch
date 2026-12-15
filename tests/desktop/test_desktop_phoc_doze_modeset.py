@@ -6,7 +6,8 @@
 #
 # drm_connector_doze_prepare() and drm_connector_doze_stop_idle() are taken from the patched
 # drm.c and built with stand-ins for the connector, the timer and the doze commit, which prints
-# every commit it is asked for.
+# every commit it is asked for. drm_crtc_end_left_doze() (patch 0057) likewise: the kernel keeps
+# DOZE_ACTIVE over the end of the compositor that set it, the next one has to take it off.
 
 import re
 import shutil
@@ -188,3 +189,96 @@ def test_both_commit_paths_pass_the_modeset_and_fail_with_the_preparation(drm_c)
                      r"output_state->base\.allow_reconfiguration, test_only\)\) \{\s*goto out;",
                      drm_c)
     assert drm_c.count("drm_connector_doze_prepare(") == 3  # definition and the two calls
+
+
+# ----- a doze left by the compositor before (0057) -----
+
+LEFT_HARNESS = r"""
+#include <inttypes.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+enum { WLR_ERROR = 1, WLR_INFO = 2 };
+struct wlr_drm_backend { int fd; };
+struct wlr_drm_crtc { uint32_t id; struct { uint32_t active, doze_active; } props; };
+
+#define wlr_log(level, fmt, ...) printf("log %d " fmt "\n", level, ##__VA_ARGS__)
+
+static uint64_t active, doze;
+static unsigned commits, fail_mask;
+
+static bool get_drm_prop(int fd, uint32_t obj, uint32_t prop, uint64_t *ret) {
+	*ret = prop == 42 ? doze : active;
+	return true;
+}
+
+static bool drm_atomic_crtc_doze_commit(struct wlr_drm_backend *drm, struct wlr_drm_crtc *crtc,
+		bool active, bool doze) {
+	bool ok = !(fail_mask & (1u << commits++));
+	printf("commit active=%d doze=%d %s\n", active, doze, ok ? "ok" : "failed");
+	return ok;
+}
+
+@FUNCTIONS@
+
+/* argv: active doze fail_mask has_prop */
+int main(int argc, char **argv) {
+	if (argc != 5) {
+		return 2;
+	}
+	active = atoi(argv[1]);
+	doze = atoi(argv[2]);
+	fail_mask = (unsigned)atoi(argv[3]);
+	struct wlr_drm_backend drm = { .fd = 3 };
+	struct wlr_drm_crtc crtc = { .id = 113, .props = { 22, atoi(argv[4]) ? 42 : 0 } };
+	drm_crtc_end_left_doze(&drm, &crtc);
+	return 0;
+}
+"""
+
+
+@pytest.fixture(scope="module")
+def left(drm_c, tmp_path_factory):
+    out = tmp_path_factory.mktemp("phoc-left-doze-bin")
+    src = out / "left_harness.c"
+    src.write_text(LEFT_HARNESS.replace("@FUNCTIONS@", extract(drm_c, "drm_crtc_end_left_doze")))
+    exe = compile_c(out / "left_harness", [src])
+
+    def run(*, active=1, doze=1, fail=0, prop=1):
+        r = subprocess.run([str(exe), *map(str, (active, doze, fail, prop))],
+                           capture_output=True, text=True, check=True)
+        return r.stdout.splitlines()
+    return run
+
+
+def test_a_left_doze_is_taken_off(left):
+    commit, log = left()
+    assert commit == "commit active=1 doze=0 ok"
+    assert log.startswith("log 2 ") and "taken off" in log
+
+
+def test_a_crtc_that_went_off_dozing_comes_on_first(left):
+    assert left(active=0)[:2] == ["commit active=1 doze=1 ok", "commit active=1 doze=0 ok"]
+
+
+def test_a_crtc_without_a_mode_only_loses_the_property(left):
+    first, second, log = left(active=0, fail=0b1)
+    assert (first, second) == ("commit active=1 doze=1 failed", "commit active=0 doze=0 ok")
+    assert "(off)" in log and "taken off" in log
+
+
+def test_a_doze_that_stays_is_an_error(left):
+    assert left(fail=0b1)[-1].startswith("log 1 ") and "cannot be taken off" in left(fail=0b1)[-1]
+
+
+@pytest.mark.parametrize("case", [dict(doze=0), dict(prop=0)])
+def test_without_a_left_doze_nothing_is_committed(left, case):
+    assert left(**case) == []
+
+
+def test_the_left_doze_goes_before_any_connector_is_set_up(drm_c):
+    init = extract(drm_c.replace("\nbool init_drm_resources(", "\nstatic bool init_drm_resources("),
+                   "init_drm_resources")
+    assert init.index("iface->init(drm)") < init.index("drm_crtc_end_left_doze(drm, &drm->crtcs[i])")
