@@ -2,12 +2,13 @@
 
 pkgname=ofono-binder-plugin
 pkgver=1.1.44
-pkgrel=1
+pkgrel=2
 pkgdesc="ofono plugin for the Android radio HAL over binder (HIDL and AIDL), with libofonobinderpluginext"
 arch=(aarch64 x86_64)
 url="https://github.com/mer-hybris/ofono-binder-plugin"
 license=(GPL-2.0-only)
-depends=(ofono-sailfish glib2 libglibutil libgbinder libgbinder-radio libmce-glib)
+# ofono-sailfish: OFONO_DISCONNECT_REASON_BUSY (0008)
+depends=("ofono-sailfish>=1.29.20261204-2" glib2 libglibutil libgbinder libgbinder-radio libmce-glib)
 provides=(libofonobinderpluginext)
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/$pkgver.tar.gz"
 	0001-ofono-binder-Finish-the-SIM-status-transaction-for-c.patch
@@ -15,14 +16,16 @@ source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/$pkgver.tar.gz"
 	0004-ofono-binder-Send-the-IMS-data-profile-with-IWLAN-allowed.patch
 	0005-ofono-binder-Set-up-emergency-numbers-with-emergencyDial.patch
 	0006-ofono-binder-Keep-the-IRadio-version-of-calls-that-the-ext-also-reports.patch
-	0007-ofono-binder-A-card-without-applications-is-no-error.patch)
+	0007-ofono-binder-A-card-without-applications-is-no-error.patch
+	0008-ofono-binder-Report-a-busy-or-refused-call-as-such.patch)
 sha256sums=('b24009e541d0f8093d4447da49ff64c8f4ec4b7f7a724387416cd0abd6be3e05'
             'f6c552b7e1031447b642751e95b0f2351ef39c703756ed8f3ff6e5df948d724a'
             '92cfac222204154bb82d394b5c465304fa85d2fb46a768e90df4dc70127daf91'
             '3538a2c5cf356c915b640d7e7f092bb35a9205668b4a9217eb9815a517370d39'
             '3f158b9d61dde7cb2a0d47def62fef5d50a59fcc743cdb405d65688694be540c'
             'a9a80480c43d41a28994f6efef09ad63194a585ed69132b1e6ab940780669a53'
-            '52e6657c23feafdc23f951f6ab228fcd0eb384192148afc3693928e102059138')
+            '52e6657c23feafdc23f951f6ab228fcd0eb384192148afc3693928e102059138'
+            '861e346cc6187ea9a419a696ded0bf18fda225625ac2ac8c65774196c70eac02')
 
 prepare() {
 	# eSIM without an enabled profile: otherwise all SIM requests of its slot wait forever
@@ -43,6 +46,8 @@ prepare() {
 	# The eSIM without an enabled profile counts as inserted since 1.1.42: reading its files is
 	# no error, otherwise "Unsupported app type 0" lands in the journal every 20 s
 	patch -d "$pkgname-$pkgver" -Np1 -i "$srcdir/0007-ofono-binder-A-card-without-applications-is-no-error.patch"
+	# A busy number ended as "remote", like a hang-up; over VoLTE nobody asked for the cause
+	patch -d "$pkgname-$pkgver" -Np1 -i "$srcdir/0008-ofono-binder-Report-a-busy-or-refused-call-as-such.patch"
 }
 
 build() {

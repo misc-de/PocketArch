@@ -1,0 +1,54 @@
+From d89e61a05c2ad1adf0aff5b949347465e4685e95 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 12:00:00 +0100
+Subject: [PATCH] voicecall: Tell when the other side is busy or refused the
+ call
+
+A call that never connected because the other side was busy ended with
+the reason "remote", as one that was hung up: no program could play a
+busy tone or say why. New reason "busy", at the end of the enum, so the
+numbers of the others stay.
+---
+ ofono/doc/voicecall-api.txt | 2 ++
+ ofono/include/types.h       | 1 +
+ ofono/src/voicecall.c       | 2 ++
+ 3 files changed, 5 insertions(+)
+
+diff --git a/ofono/doc/voicecall-api.txt b/ofono/doc/voicecall-api.txt
+index 2d715bed..97b70f1a 100644
+--- a/ofono/doc/voicecall-api.txt
++++ b/ofono/doc/voicecall-api.txt
+@@ -92,6 +92,8 @@ Signals		PropertyChanged(string property, variant value)
+ 				"local" - The call was release due to local
+ 						user action
+ 				"remote" - Remote party released the call
++				"busy" - Remote party is busy or refused the
++						call
+ 				"network" - Network released the call, most
+ 						likely due to low signal or
+ 						other network failure
+diff --git a/ofono/include/types.h b/ofono/include/types.h
+index 524b8aff..287840d4 100644
+--- a/ofono/include/types.h
++++ b/ofono/include/types.h
+@@ -131,6 +131,7 @@ enum ofono_disconnect_reason {
+ 	OFONO_DISCONNECT_REASON_LOCAL_HANGUP,
+ 	OFONO_DISCONNECT_REASON_REMOTE_HANGUP,
+ 	OFONO_DISCONNECT_REASON_ERROR,
++	OFONO_DISCONNECT_REASON_BUSY,
+ };
+ 
+ struct ofono_error {
+diff --git a/ofono/src/voicecall.c b/ofono/src/voicecall.c
+index 168c7888..90aafb77 100644
+--- a/ofono/src/voicecall.c
++++ b/ofono/src/voicecall.c
+@@ -182,6 +182,8 @@ static const char *disconnect_reason_to_string(enum ofono_disconnect_reason r)
+ 		return "local";
+ 	case OFONO_DISCONNECT_REASON_REMOTE_HANGUP:
+ 		return "remote";
++	case OFONO_DISCONNECT_REASON_BUSY:
++		return "busy";
+ 	default:
+ 		return "network";
+ 	}

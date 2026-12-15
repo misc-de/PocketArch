@@ -40,9 +40,9 @@ def harness(tmp_path_factory):
     if "exe" not in _built:
         d = tmp_path_factory.mktemp("audio")
         # The jack's input devices and the FM tuner: relative, in the directory a test runs in
-        # The jingle at a call's end: in the test directory too
+        # The sounds of a call: in the test directory too
         sandboxed_source(SRC, d, [('"/dev/input', '"input'), ('"/dev/fm"', '"fm"'),
-                                  ('"/usr/share/audio-hal-bridge/call-end.wav"', '"call-end.wav"')])
+                                  ('"/usr/share/audio-hal-bridge/call-', '"call-')])
         _built["exe"] = build_harness(d, "audio", HARNESS.read_text(),
                                       flags=[f"-I{SRC.parent}", *_cflags("libpipewire-0.3", "alsa")],
                                       pkgs=("gio-unix-2.0",))
@@ -73,7 +73,7 @@ class Audio:
     def lines(self, *cmds, **env):
         return self(*cmds, **env).splitlines()
 
-    def main(self, script, *pre, bus=None, check=True, timeout=30, **env):
+    def main(self, script, *pre, bus=None, system_bus=None, check=True, timeout=30, **env):
         """The bridge's main: pre commands first, the script in the stand-in PipeWire thread."""
         path = self.cwd / "script"
         path.write_text("\n".join(script) + "\n")
@@ -81,6 +81,8 @@ class Audio:
         extra["FAKE_SCRIPT"] = path
         if bus:
             extra["DBUS_SESSION_BUS_ADDRESS"] = bus
+        if system_bus:
+            extra["DBUS_SYSTEM_BUS_ADDRESS"] = system_bus
         return run(self.exe, "main", *pre, env=environment(self.cwd, **extra), check=check,
                    timeout=timeout, cwd=self.cwd)
 

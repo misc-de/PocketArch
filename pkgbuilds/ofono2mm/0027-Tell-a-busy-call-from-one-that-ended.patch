@@ -1,0 +1,67 @@
+From 2e4104a425a69cf7d72e15e5fd57359930d7752b Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 12:00:00 +0100
+Subject: [PATCH] Tell a busy call from one that ended
+
+Every call ended with the reason "terminated". An outgoing call that
+never connected and that oFono ends as "busy" now has the reason
+"refused or busy", from which GNOME Calls takes its text and
+audio-hal-bridge its busy tone.
+
+Start() set the state to active though the call is only being dialed, so
+StateChanged gave a wrong state before. It is "dialing" now: the step to
+active shows when the other side answered.
+---
+ ofono2mm/mm_call.py | 18 ++++++++++++++++--
+ 1 file changed, 16 insertions(+), 2 deletions(-)
+
+diff --git a/ofono2mm/mm_call.py b/ofono2mm/mm_call.py
+index ac66378..7b368ca 100644
+--- a/ofono2mm/mm_call.py
++++ b/ofono2mm/mm_call.py
+@@ -18,6 +18,7 @@ class MMCallInterface(ServiceInterface):
+         self.ofono_interface_props = ofono_interface_props
+         self.ofono_interface = None
+         self.voicecall = '/'
++        self.disconnect_reason = None # oFono's, comes just before the state "disconnected"
+         self.props = {
+             'State': Variant('i', 0), # on runtime unknown MM_CALL_STATE_UNKNOWN
+             'StateReason': Variant('i', 0), # on runtime unknown MM_CALL_STATE_REASON_UNKNOWN
+@@ -36,8 +37,12 @@ class MMCallInterface(ServiceInterface):
+         print("Connect property changes")
+         self.ofono_interface = self.ofono_client["ofono_modem"][self.voicecall]['org.ofono.VoiceCall']
+         self.ofono_interface.on_property_changed(self.update_property)
++        self.ofono_interface.on_disconnect_reason(self.set_disconnect_reason)
+         print(f"{self.ofono_interface}")
+ 
++    def set_disconnect_reason(self, reason):
++        self.disconnect_reason = reason
++
+     async def update_property(self, property, value):
+         print(f"update property: {property} value: {value} {self.ofono_interface}")
+         
+@@ -57,13 +62,22 @@ class MMCallInterface(ServiceInterface):
+             elif value.value == "disconnected":
+                 old_state = self.props['State'].value
+                 new_state = 7 # MM_CALL_STATE_TERMINATED
+-                reason = 4 # MM_CALL_STATE_REASON_TERMINATED
++                # An outgoing call that never connected (unknown, dialing, ringing out) and that
++                # the other side refused, or had no line free for
++                if self.disconnect_reason == 'busy' and old_state in (0, 1, 2):
++                    reason = 5 # MM_CALL_STATE_REASON_REFUSED_OR_BUSY
++                else:
++                    reason = 4 # MM_CALL_STATE_REASON_TERMINATED
+                 self.props['State'] = Variant('i', new_state)
++                self.props['StateReason'] = Variant('i', reason)
+                 self.StateChanged(old_state, new_state, reason)
+ 
+     @method()
+     def Start(self):
+-        self.props['State'] = Variant('i', 4) # active MM_CALL_STATE_ACTIVE
++        # Not active: StateChanged tells from the state before that the other side answered. oFono
++        # dialed in CreateCall already and may have been faster with the next state
++        if self.props['State'].value == 0: # unknown MM_CALL_STATE_UNKNOWN
++            self.props['State'] = Variant('i', 1) # dialing MM_CALL_STATE_DIALING
+         self.props['StateReason'] = Variant('i', 1) # accepted MM_CALL_STATE_REASON_OUTGOING_STARTED
+ 
+     @method()

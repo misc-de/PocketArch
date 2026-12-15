@@ -29,11 +29,15 @@
 // GNOME Calls uses. The modem's voice runs inside the device between modem and codec; the HAL
 // only has to be in call mode and routed to earpiece, speaker or headset. When a call ends
 // (SelectMode(0) after call mode; GNOME Calls asks for call mode only once a mobile call is
-// active or dialling) a short jingle sounds where the call was: the bridge stays in call mode on
+// active or dialling) a short sound plays where the call was: the bridge stays in call mode on
 // the call's route (earpiece, speaker, or a Bluetooth headset over SCO, whose hands-free link
-// stays meanwhile), mixes the jingle (/usr/share/audio-hal-bridge/call-end.wav) into its output
+// stays meanwhile), mixes the sound (/usr/share/audio-hal-bridge/call-end.wav) into its output
 // as loud as the call, and only then goes to normal mode. Not with feedbackd's profile "silent";
 // a call that starts meanwhile cuts it short. The reply to SelectMode does not wait for it.
+// What SelectMode does not tell comes from the calls' own signals (org.freedesktop.ModemManager1
+// .Call, ofono2mm): an outgoing call the other side refused or was busy for ends with the busy
+// tone instead (call-busy.wav, twice), and when the other side answers, a short sound says so
+// (call-connected.wav), on top of the call.
 //
 // Conversations in apps (VoIP, SIP, a voice chat in the browser): while the microphone feeds a
 // stream with the role "Communication" or "Phone", or a stream of a process that plays at the
@@ -141,13 +145,22 @@
 /* After the last sink stopped the output stays on this long, writing silence, so that short
  * sounds in a row (keys, a preview tapped again) do not each wait for the amplifiers */
 #define OUT_LINGER_MS 3000
-/* The jingle at the end of a call (see the top): 16 bit PCM, stereo, RATE; a longer file is not
- * taken. Call mode ends this long after the jingle's last transfer went to the HAL (it buffers
- * about 107 ms, measured), or at the latest CALL_END_SLACK_MS after the jingle's length. */
+/* The sounds of a call (see the top): 16 bit PCM, stereo, RATE; a longer file is not taken. Call
+ * mode ends this long after the last transfer of the sound at a call's end went to the HAL (it
+ * buffers about 107 ms, measured), or at the latest CALL_END_SLACK_MS after the sound's length. */
 #define CALL_END_SOUND "/usr/share/audio-hal-bridge/call-end.wav"
-#define CALL_END_MAX_S 3
+#define CALL_BUSY_SOUND "/usr/share/audio-hal-bridge/call-busy.wav"
+#define CALL_CONNECTED_SOUND "/usr/share/audio-hal-bridge/call-connected.wav"
+#define CALL_SOUND_MAX_S 3
+#define CALL_BUSY_TIMES 2
 #define CALL_END_TAIL_MS 200
 #define CALL_END_SLACK_MS 2000
+
+/* A sound of a call (load_jingle); no frames: none */
+struct jingle {
+	int16_t *pcm;
+	size_t frames;
+};
 
 struct bridge;
 
@@ -336,15 +349,18 @@ struct bridge {
 	/* CallAudio D-Bus service, main loop */
 	GMainLoop *main_loop;
 	GDBusConnection *bus;
-	/* The jingle at the end of a call (load_jingle), NULL: none */
-	int16_t *jingle;
-	size_t jingle_frames;
+	/* What the calls' signals tell (on_call_signal) */
+	GDBusConnection *system_bus;
+	bool call_busy; /* under route_lock: the call now ending found the other side busy */
+	struct jingle end_jingle, busy_jingle, connected_jingle;
 	/* Under out_lock: the playback thread mixes it while jingle_playing */
+	const struct jingle *jingle;
 	bool jingle_playing;
+	size_t jingle_frames; /* to play in all, the sound once or several times */
 	size_t jingle_pos; /* frames */
 	float jingle_gain;
 	unsigned jingle_gen;
-	/* Under route_lock: the call ended, call mode stays until the jingle is through
+	/* Under route_lock: the call ended, call mode stays until its jingle is through
 	 * (call_end_start); call_end_gen tells a later call's end from this one's */
 	bool call_ending;
 	unsigned call_end_gen;
@@ -646,13 +662,14 @@ static void *playback_thread(void *data)
 			for (uint32_t s = 0; aec_on && s < got / 2; s++)
 				unmixed[s] += buf[s] * unvolume;
 		}
-		/* The jingle at the end of a call (call_end_start), on top of what the sinks play */
+		/* A sound of a call (jingle_start), on top of what the sinks play */
 		struct jingle_played *played = NULL;
 		if (b->jingle_playing) {
 			size_t n = SPA_MIN(chunk / 4, b->jingle_frames - b->jingle_pos);
-			const int16_t *j = b->jingle + b->jingle_pos * 2;
-			for (size_t s = 0; s < n * 2; s++)
-				mix[s] = SPA_CLAMP(mix[s] + (int32_t)(j[s] * b->jingle_gain), INT16_MIN, INT16_MAX);
+			for (size_t s = 0; s < n * 2; s++) {
+				int16_t j = b->jingle->pcm[(b->jingle_pos * 2 + s) % (b->jingle->frames * 2)];
+				mix[s] = SPA_CLAMP(mix[s] + (int32_t)(j * b->jingle_gain), INT16_MIN, INT16_MAX);
+			}
 			b->jingle_pos += n;
 			if (b->jingle_pos == b->jingle_frames) {
 				b->jingle_playing = false;
@@ -2466,14 +2483,14 @@ static void select_mode(struct bridge *b, bool call)
 	call_volume_schedule(b); /* the HAL gets it at every call's start, as on Android */
 }
 
-/* Reads the jingle: a RIFF/WAVE file, 16 bit PCM, two channels at RATE, at most CALL_END_MAX_S
- * long. Without it a call ends without a sound. Returns its frames. */
-static size_t load_jingle(struct bridge *b, const char *path)
+/* Reads a sound of a call: a RIFF/WAVE file, 16 bit PCM, two channels at RATE, at most
+ * CALL_SOUND_MAX_S long. Without it the call goes on or ends without one. Returns its frames. */
+static size_t load_jingle(struct jingle *jingle, const char *path)
 {
 	gchar *data = NULL;
 	gsize size = 0;
 	if (!g_file_get_contents(path, &data, &size, NULL)) {
-		fprintf(stderr, "audio-hal-bridge: no call end sound %s\n", path);
+		fprintf(stderr, "audio-hal-bridge: no call sound %s\n", path);
 		return 0;
 	}
 	const uint8_t *p = (const uint8_t *)data;
@@ -2489,9 +2506,9 @@ static size_t load_jingle(struct bridge *b, const char *path)
 			unsigned long rate = c[4] | c[5] << 8 | c[6] << 16 | (unsigned long)c[7] << 24;
 			pcm = tag == 1 && channels == 2 && bits == 16 && rate == RATE;
 		} else if (!memcmp(p + at, "data", 4)) {
-			if (pcm && len / 4 <= (size_t)CALL_END_MAX_S * RATE) {
+			if (pcm && len / 4 <= (size_t)CALL_SOUND_MAX_S * RATE) {
 				frames = len / 4;
-				b->jingle = g_memdup2(c, frames * 4); /* little endian, as the HAL takes it */
+				jingle->pcm = g_memdup2(c, frames * 4); /* little endian, as the HAL takes it */
 			}
 			break;
 		}
@@ -2499,13 +2516,13 @@ static size_t load_jingle(struct bridge *b, const char *path)
 	}
 	g_free(data);
 	if (!frames)
-		fprintf(stderr, "audio-hal-bridge: call end sound %s is not 16 bit stereo PCM at %d Hz up to %d s\n", path,
-			RATE, CALL_END_MAX_S);
-	b->jingle_frames = frames;
+		fprintf(stderr, "audio-hal-bridge: call sound %s is not 16 bit stereo PCM at %d Hz up to %d s\n", path,
+			RATE, CALL_SOUND_MAX_S);
+	jingle->frames = frames;
 	return frames;
 }
 
-/* feedbackd's profile "silent": a call ends without the jingle ("full" and "quiet" play it).
+/* feedbackd's profile "silent": a call without the bridge's sounds ("full" and "quiet" play them).
  * Without feedbackd's schema: not silent. */
 static bool feedback_silent(void)
 {
@@ -2575,33 +2592,98 @@ static gboolean on_jingle_played(gpointer data)
 	return G_SOURCE_REMOVE;
 }
 
-/* A call ended: the jingle plays on the call's route (earpiece, speaker, or the headset over
- * SCO, whose hold stays while call mode does), call mode stays until it is through
- * (call_end_finish). As loud as the call; a headset sets its own volume. Call with route_lock
- * held, main thread. Returns false if no jingle plays: then normal mode follows at once. */
-static bool call_end_start(struct bridge *b)
+/* Plays a sound of a call, this many times in a row, on the call's route (earpiece, speaker, or
+ * the headset over SCO). As loud as the call; a headset sets its own volume. One that plays
+ * already ends here. Call with route_lock held, main thread. Returns the gain. */
+static float jingle_start(struct bridge *b, const struct jingle *jingle, unsigned times)
 {
-	if (!b->jingle_frames || feedback_silent())
-		return false;
 	float gain = 1.0f;
 	if (!atomic_load(&b->sco)) {
 		float slider = atomic_load(&b->role_phone_gain) >= 0.0f ? b->voice_applied : (float)b->call_step / CALL_STEPS;
 		slider = SPA_CLAMP(slider, 1.0f / CALL_STEPS, 1.0f);
 		gain = slider * slider * slider; /* as PipeWire turns a slider into a gain */
 	}
-	b->call_ending = true;
-	b->call_end_gen++;
 	pthread_mutex_lock(&b->out_lock);
+	b->jingle = jingle;
+	b->jingle_frames = jingle->frames * times;
 	b->jingle_pos = 0;
 	b->jingle_gain = gain;
 	b->jingle_gen = b->call_end_gen;
 	b->jingle_playing = true;
 	pthread_cond_signal(&b->out_cond); /* out of standby */
 	pthread_mutex_unlock(&b->out_lock);
-	b->call_end_timeout = g_timeout_add(b->jingle_frames * 1000 / RATE + OUT_WARMUP_MS + CALL_END_SLACK_MS,
+	return gain;
+}
+
+/* A call ended: its sound plays, the busy tone if the other side was busy, and call mode (with it
+ * a headset's hold) stays until it is through (call_end_finish). Call with route_lock held, main
+ * thread. Returns false if no sound plays: then normal mode follows at once. */
+static bool call_end_start(struct bridge *b)
+{
+	bool busy = b->call_busy && b->busy_jingle.frames;
+	const struct jingle *jingle = busy ? &b->busy_jingle : &b->end_jingle;
+	unsigned times = busy ? CALL_BUSY_TIMES : 1;
+	b->call_busy = false;
+	if (!jingle->frames || feedback_silent())
+		return false;
+	b->call_ending = true;
+	b->call_end_gen++;
+	float gain = jingle_start(b, jingle, times);
+	b->call_end_timeout = g_timeout_add(jingle->frames * times * 1000 / RATE + OUT_WARMUP_MS + CALL_END_SLACK_MS,
 					    on_call_end_timeout, b);
-	fprintf(stderr, "audio-hal-bridge: call end sound, gain %.2f\n", gain);
+	fprintf(stderr, "audio-hal-bridge: call %s sound, gain %.2f\n", busy ? "busy" : "end", gain);
 	return true;
+}
+
+/* The other side answered: the sound plays on top of the call. call_end_gen stays as it is, so
+ * the sound's end changes nothing (on_jingle_tail). Call with route_lock held, main thread. */
+static void call_connected(struct bridge *b)
+{
+	if (!b->call || b->call_ending || !b->connected_jingle.frames || feedback_silent())
+		return;
+	fprintf(stderr, "audio-hal-bridge: call connected sound, gain %.2f\n",
+		jingle_start(b, &b->connected_jingle, 1));
+}
+
+/* ModemManager's MMCallState and MMCallStateReason */
+#define MM_CALL_RINGING_OUT 2 /* below it: unknown, dialing */
+#define MM_CALL_ACTIVE 4
+#define MM_CALL_TERMINATED 7
+#define MM_CALL_REFUSED_OR_BUSY 5
+
+/* StateChanged of a mobile call. GNOME Calls gets the same signal and only then ends call mode:
+ * the busy call is known here by then (otherwise it ends with the usual sound). */
+static void on_call_signal(GDBusConnection *bus, const char *sender, const char *path, const char *iface,
+			   const char *signal, GVariant *params, gpointer user_data)
+{
+	struct bridge *b = user_data;
+	gint32 before, now;
+	guint32 reason;
+	if (!g_variant_is_of_type(params, G_VARIANT_TYPE("(iiu)")))
+		return;
+	g_variant_get(params, "(iiu)", &before, &now, &reason);
+	pthread_mutex_lock(&b->route_lock);
+	if (now == MM_CALL_TERMINATED)
+		b->call_busy = reason == MM_CALL_REFUSED_OR_BUSY;
+	else if (now == MM_CALL_ACTIVE && before <= MM_CALL_RINGING_OUT)
+		call_connected(b);
+	pthread_mutex_unlock(&b->route_lock);
+}
+
+static void on_system_bus(GObject *source, GAsyncResult *result, gpointer user_data)
+{
+	struct bridge *b = user_data;
+	GError *error = NULL;
+	b->system_bus = g_bus_get_finish(result, &error);
+	if (!b->system_bus) {
+		fprintf(stderr, "audio-hal-bridge: no busy and no connected sound: %s\n", error->message);
+		g_error_free(error);
+		return;
+	}
+	g_dbus_connection_set_exit_on_close(b->system_bus, FALSE);
+	g_dbus_connection_signal_subscribe(b->system_bus, "org.freedesktop.ModemManager1",
+					   "org.freedesktop.ModemManager1.Call", "StateChanged", NULL, NULL,
+					   G_DBUS_SIGNAL_FLAGS_NONE, on_call_signal, b, NULL);
 }
 
 /* A call again while the jingle plays: it stops, call mode stays. Call with route_lock held. */
@@ -2633,8 +2715,11 @@ static void on_call_audio_method(GDBusConnection *bus, const char *sender, const
 							      "Unknown mode %u", mode);
 			return;
 		}
-		if (mode == 1 && b->call_ending)
-			call_end_cancel(b);
+		if (mode == 1) {
+			b->call_busy = false; /* an earlier call's */
+			if (b->call_ending)
+				call_end_cancel(b);
+		}
 		/* After a call the jingle first, normal mode follows it (call_end_finish); the reply
 		 * does not wait for it */
 		if (!b->call_ending && !(mode == 0 && b->call && call_end_start(b)))
@@ -2709,7 +2794,9 @@ int main(int argc, char *argv[])
 	describe_ports(&b);
 	atomic_store(&b.volume_port, &b.speaker); /* until the "default" metadata says otherwise */
 	load_call_volume(&b);
-	load_jingle(&b, CALL_END_SOUND);
+	load_jingle(&b.end_jingle, CALL_END_SOUND);
+	load_jingle(&b.busy_jingle, CALL_BUSY_SOUND);
+	load_jingle(&b.connected_jingle, CALL_CONNECTED_SOUND);
 	if (open_hal(&b))
 		return 1;
 	b.aec = aec_new(RATE, 2, 1);
@@ -2745,10 +2832,12 @@ int main(int argc, char *argv[])
 	b.main_loop = g_main_loop_new(NULL, FALSE);
 	guint owner = g_bus_own_name(G_BUS_TYPE_SESSION, "org.mobian_project.CallAudio", G_BUS_NAME_OWNER_FLAGS_NONE,
 				     on_session_bus, NULL, NULL, &b, NULL);
+	g_bus_get(G_BUS_TYPE_SYSTEM, NULL, on_system_bus, &b);
 	g_unix_signal_add(SIGINT, on_quit_signal, &b);
 	g_unix_signal_add(SIGTERM, on_quit_signal, &b);
 	g_main_loop_run(b.main_loop);
 	g_bus_unown_name(owner);
+	g_clear_object(&b.system_bus);
 	/* The headset back in its profile, the HAL off Bluetooth */
 	pw_thread_loop_lock(b.loop);
 	if (b.sco_state != SCO_OFF)
@@ -2804,7 +2893,9 @@ int main(int argc, char *argv[])
 	b.dev->common.close(&b.dev->common);
 	if (b.aec)
 		aec_free(b.aec);
-	g_free(b.jingle);
+	g_free(b.end_jingle.pcm);
+	g_free(b.busy_jingle.pcm);
+	g_free(b.connected_jingle.pcm);
 	pw_deinit();
 	return 0;
 }

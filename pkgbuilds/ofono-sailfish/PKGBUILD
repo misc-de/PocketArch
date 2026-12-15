@@ -2,7 +2,7 @@
 
 pkgname=ofono-sailfish
 pkgver=1.29.20261204
-pkgrel=1
+pkgrel=2
 pkgdesc="Mobile telephony daemon, Sailfish OS fork (required by ofono-binder-plugin)"
 arch=(aarch64 x86_64)
 url="https://github.com/sailfishos/ofono"
@@ -17,10 +17,12 @@ _commit=791f3cf8ba55881eac597a6b1b8cccc2979deaf0
 source=("git+$url.git#commit=$_commit"
 	0001-ofono-Add-logical-channels-to-the-eUICC-s-ISD-R.patch
 	0002-cbs-Never-take-a-public-warning-for-a-base-station-I.patch
+	0003-voicecall-Tell-when-the-other-side-is-busy.patch
 	plinius-euicc.conf)
 sha256sums=('SKIP'
 	'09454db31c8e147585fff33221178c14b09d725154328068b5dce96c2e192ab6'
 	'7cf30b7b36d64bb323939abd95acd0fb6de40dab42d05b8370587ffca0cf5b54'
+	'4f462bcfd911f4cf52cea9897de935e204df2de5eefd743e8704e7bd493cbbae'
 	'e2b96c923ba48b61e17cdfe72acc8e3da73f977ac72f6723f3f606d99d714227')
 
 prepare() {
@@ -29,6 +31,8 @@ prepare() {
 	# A public warning (DE-Alert) sent with the "cell wide, immediate" scope was taken for the
 	# cell's name and never reported
 	patch -d ofono -Np1 -i "$srcdir/0002-cbs-Never-take-a-public-warning-for-a-base-station-I.patch"
+	# A call that never connected because the other side was busy ended as "remote", like a hang-up
+	patch -d ofono -Np1 -i "$srcdir/0003-voicecall-Tell-when-the-other-side-is-busy.patch"
 	cd ofono/ofono
 	autoreconf --force --install
 }

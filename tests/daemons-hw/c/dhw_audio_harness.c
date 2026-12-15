@@ -1365,7 +1365,8 @@ static bool unlocked_cmd(const char *cmd)
 					    "jack", "hal-sco", "reopen-input", "cycle", "amp", "route", "call", "deadline",
 					    "role-volume", "step-volume", "load-volume", "save-volume", "record", "play",
 					    "ring", "ref-reset", "active", "open-hal", "report-wired", "phones-update",
-					    "process", "trigger-done", "fill", "call-end", "jingle-load"};
+					    "process", "trigger-done", "fill", "call-end", "jingle-load", "call-signal",
+					    "mm-own", "mm-call"};
 	for (size_t i = 0; i < G_N_ELEMENTS(names); i++)
 		if (!strcmp(cmd, names[i]))
 			return true;
@@ -1924,18 +1925,36 @@ static void exec_locked(char **a, const char *line)
 		say("signals=%d", n_signals);
 	} else if (!strcmp(cmd, "jingle-load")) {
 		/* jingle-load:<path>: load_jingle() and what it kept */
-		g_clear_pointer(&B->jingle, g_free);
-		size_t frames = load_jingle(B, a[1]);
-		say("jingle-load frames=%zu first=%d last=%d", frames, frames ? B->jingle[0] : 0,
-		    frames ? B->jingle[frames * 2 - 1] : 0);
+		struct jingle *j = &B->end_jingle;
+		g_clear_pointer(&j->pcm, g_free);
+		size_t frames = load_jingle(j, a[1]);
+		say("jingle-load frames=%zu first=%d last=%d", frames, frames ? j->pcm[0] : 0,
+		    frames ? j->pcm[frames * 2 - 1] : 0);
 	} else if (!strcmp(cmd, "jingle")) {
-		/* jingle:<frames>:<value>: a jingle of one value */
-		size_t frames = atol(a[1]);
-		g_free(B->jingle);
-		B->jingle = g_new(int16_t, frames * 2);
-		for (size_t i = 0; i < frames * 2; i++)
-			B->jingle[i] = atoi(a[2]);
-		B->jingle_frames = frames;
+		/* jingle:<frames>:<value>[:busy|connected]: a sound of one value, the end's without a name */
+		struct jingle *j = !strcmp(ARG(3), "busy") ? &B->busy_jingle
+				   : !strcmp(ARG(3), "connected") ? &B->connected_jingle : &B->end_jingle;
+		g_free(j->pcm);
+		j->frames = atol(a[1]);
+		j->pcm = g_new(int16_t, j->frames * 2);
+		for (size_t i = 0; i < j->frames * 2; i++)
+			j->pcm[i] = atoi(a[2]);
+	} else if (!strcmp(cmd, "call-signal")) {
+		/* call-signal:<StateChanged's arguments as GVariant text>: the handler itself */
+		g_autoptr(GVariant) v = g_variant_ref_sink(g_variant_new_parsed(a[1]));
+		on_call_signal(NULL, NULL, NULL, NULL, "StateChanged", v, B);
+	} else if (!strcmp(cmd, "mm-own")) {
+		/* ModemManager's name for the script's client */
+		g_autoptr(GVariant) r = g_dbus_connection_call_sync(
+			client, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "RequestName",
+			g_variant_new("(su)", "org.freedesktop.ModemManager1", 4), NULL, 0, 5000, NULL, NULL);
+		say("mm-own=%d", r != NULL);
+	} else if (!strcmp(cmd, "mm-call")) {
+		/* mm-call:<arguments>: the signal of a mobile call, over the bus */
+		g_dbus_connection_emit_signal(client, NULL, "/org/freedesktop/ModemManager1/Call/1",
+					      "org.freedesktop.ModemManager1.Call", "StateChanged",
+					      g_variant_new_parsed(a[1]), NULL);
+		g_dbus_connection_flush_sync(client, NULL, NULL);
 	} else if (!strcmp(cmd, "feedback-silent")) {
 		say("feedback-silent=%d", feedback_silent());
 	} else if (!strcmp(cmd, "call-end")) {

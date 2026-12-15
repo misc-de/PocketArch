@@ -1,0 +1,153 @@
+From e626fd1d4d697f07ce5350f2a64e57cb5ed450af Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 12:00:00 +0100
+Subject: [PATCH] ofono-binder: Report a busy or refused call as such
+
+The causes "user busy" (17) and "call rejected" (21) became "remote
+hangup". They are oFono's new reason "busy" now.
+
+The end of a VoLTE call is reported by the extension (ext-mtk) without a
+cause. If the call was still being dialed, ask the modem for the cause
+as for any other call, and end it as "remote" when none comes within a
+second.
+---
+ src/binder_voicecall.c | 76 +++++++++++++++++++++++++++++++-----------
+ 1 file changed, 56 insertions(+), 20 deletions(-)
+
+diff --git a/src/binder_voicecall.c b/src/binder_voicecall.c
+index bad4bf1..716acc2 100644
+--- a/src/binder_voicecall.c
++++ b/src/binder_voicecall.c
+@@ -47,6 +47,8 @@
+ 
+ #define VOICECALL_BLOCK_TIMEOUT_MS (5*1000)
+ #define VOICECALL_DIAL_TIMEOUT_MS (300* 1000)
++/* The end of a call reported by the ext doesn't wait longer for its cause */
++#define EXT_LAST_CAUSE_TIMEOUT_MS (1000)
+ 
+ enum binder_voicecall_events {
+     VOICECALL_EVENT_CALL_STATE_CHANGED,
+@@ -183,6 +185,7 @@ typedef struct binder_voicecall_ext_hangup {
+ typedef struct binder_voicecall_lastcause_data {
+     BinderVoiceCall* self;
+     guint cid;
++    enum ofono_disconnect_reason unknown; /* Reason without a cause */
+ } BinderVoiceCallLastCauseData;
+ 
+ typedef struct binder_voicecall_info {
+@@ -622,13 +625,11 @@ binder_voicecall_map_cause(
+         switch (last_cause) {
+         case RADIO_LAST_CALL_FAIL_UNOBTAINABLE_NUMBER:
+         case RADIO_LAST_CALL_FAIL_NORMAL:
+-        case RADIO_LAST_CALL_FAIL_BUSY:
+         case RADIO_LAST_CALL_FAIL_NO_ROUTE_TO_DESTINATION:
+         case RADIO_LAST_CALL_FAIL_CHANNEL_UNACCEPTABLE:
+         case RADIO_LAST_CALL_FAIL_OPERATOR_DETERMINED_BARRING:
+         case RADIO_LAST_CALL_FAIL_NO_USER_RESPONDING:
+         case RADIO_LAST_CALL_FAIL_NO_ANSWER_FROM_USER:
+-        case RADIO_LAST_CALL_FAIL_CALL_REJECTED:
+         case RADIO_LAST_CALL_FAIL_NUMBER_CHANGED:
+         case RADIO_LAST_CALL_FAIL_PREEMPTION:
+         case RADIO_LAST_CALL_FAIL_DESTINATION_OUT_OF_ORDER:
+@@ -636,6 +637,10 @@ binder_voicecall_map_cause(
+         case RADIO_LAST_CALL_FAIL_FACILITY_REJECTED:
+             return OFONO_DISCONNECT_REASON_REMOTE_HANGUP;
+ 
++        case RADIO_LAST_CALL_FAIL_BUSY:
++        case RADIO_LAST_CALL_FAIL_CALL_REJECTED:
++            return OFONO_DISCONNECT_REASON_BUSY;
++
+         case RADIO_LAST_CALL_FAIL_NORMAL_UNSPECIFIED:
+             call_status = binder_voicecall_status_with_id(self, cid);
+             /* If call cid doesn't exist anymore, above method returns -1.
+@@ -710,7 +715,34 @@ binder_voicecall_lastcause_cb(
+         }
+         ofono_info("Call %d ended with unknown reason", cid);
+     }
+-    ofono_voicecall_disconnected(vc, cid, OFONO_DISCONNECT_REASON_ERROR, NULL);
++    ofono_voicecall_disconnected(vc, cid, data->unknown, NULL);
++}
++
++/*
++ * Gets the disconnect cause before informing oFono core about the end of the
++ * call. The core is told "unknown" if the modem doesn't name a cause or (with
++ * a non-zero timeout) doesn't answer in time.
++ */
++static
++void
++binder_voicecall_disconnected_with_cause(
++    BinderVoiceCall* self,
++    guint cid,
++    enum ofono_disconnect_reason unknown,
++    guint timeout_ms)
++{
++    BinderVoiceCallLastCauseData* reqdata =
++        g_new0(BinderVoiceCallLastCauseData, 1);
++    RadioRequest* req = radio_request_new2(self->voice_g,
++        self->api->voice_get_last_call_fail_cause_req, NULL,
++        binder_voicecall_lastcause_cb, g_free, reqdata);
++
++    reqdata->self = self;
++    reqdata->cid = cid;
++    reqdata->unknown = unknown;
++    radio_request_set_timeout(req, timeout_ms);
++    radio_request_submit(req);
++    radio_request_unref(req);
+ }
+ 
+ static
+@@ -742,17 +774,8 @@ binder_voicecall_set_calls(
+                 ofono_voicecall_disconnected(vc, id,
+                     OFONO_DISCONNECT_REASON_LOCAL_HANGUP, NULL);
+             } else {
+-                /* Get disconnect cause before informing oFono core */
+-                BinderVoiceCallLastCauseData* reqdata =
+-                    g_new0(BinderVoiceCallLastCauseData, 1);
+-                RadioRequest* req = radio_request_new2(self->voice_g,
+-                    self->api->voice_get_last_call_fail_cause_req, NULL,
+-                    binder_voicecall_lastcause_cb, g_free, reqdata);
+-
+-                reqdata->self = self;
+-                reqdata->cid = id;
+-                radio_request_submit(req);
+-                radio_request_unref(req);
++                binder_voicecall_disconnected_with_cause(self, id,
++                    OFONO_DISCONNECT_REASON_ERROR, 0);
+             }
+ 
+             binder_voicecall_clear_dtmf_queue(self);
+@@ -2557,15 +2580,28 @@ binder_voicecall_ext_call_disconnected(
+     BinderVoiceCall* self = user_data;
+ 
+     if (binder_voicecall_find_call_link_with_id(self, call_id)) {
++        const int status = binder_voicecall_status_with_id(self, call_id);
++        const gboolean dialing = (status == OFONO_CALL_STATUS_DIALING ||
++            status == OFONO_CALL_STATUS_ALERTING);
++
+         DBG_(self, "ext call %u disconnected", call_id);
+         binder_voicecall_remove_call_id(self, call_id);
+         binder_voicecall_clear_dtmf_queue(self);
+-        ofono_voicecall_disconnected(self->vc, call_id,
+-            gutil_int_array_remove_all_fast(self->local_release_ids, call_id) ?
+-            OFONO_DISCONNECT_REASON_LOCAL_HANGUP :
+-            (reason == BINDER_EXT_CALL_DISCONNECT_ERROR) ?
+-            OFONO_DISCONNECT_REASON_ERROR :
+-            OFONO_DISCONNECT_REASON_REMOTE_HANGUP, NULL);
++        if (gutil_int_array_remove_all_fast(self->local_release_ids, call_id)) {
++            ofono_voicecall_disconnected(self->vc, call_id,
++                OFONO_DISCONNECT_REASON_LOCAL_HANGUP, NULL);
++        } else if (reason == BINDER_EXT_CALL_DISCONNECT_ERROR) {
++            ofono_voicecall_disconnected(self->vc, call_id,
++                OFONO_DISCONNECT_REASON_ERROR, NULL);
++        } else if (dialing) {
++            /* The ext can't tell that the remote party is busy */
++            binder_voicecall_disconnected_with_cause(self, call_id,
++                OFONO_DISCONNECT_REASON_REMOTE_HANGUP,
++                EXT_LAST_CAUSE_TIMEOUT_MS);
++        } else {
++            ofono_voicecall_disconnected(self->vc, call_id,
++                OFONO_DISCONNECT_REASON_REMOTE_HANGUP, NULL);
++        }
+     } else {
+         /* We don't report multipart calls to the core */
+         DBG_(self, "ignoring ext call %u hangup (mpty?)", call_id);
