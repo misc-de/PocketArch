@@ -1,0 +1,48 @@
+/* SPDX-License-Identifier: MPL-2.0
+ *
+ * Plinius: the start page (about:home, about:newtab) in the middle of a phone's screen.
+ *
+ * Firefox 162 locks its new start page ("Nova") on; mobile-config-firefox's default that keeps it
+ * off no longer counts. Nova always lays out three columns, 150 px on each side and at least
+ * 334 px between them: with gaps and padding 706 px. On the phone's 476 px the middle column, with
+ * the logo and the search field, ran out of the screen on the right. Below that width there is now
+ * one column: the sides (logo, small widget) share the first two rows, the search field and the
+ * content follow below them.
+ */
+@namespace url("http://www.w3.org/1999/xhtml");
+
+@-moz-document url("about:home"), url("about:newtab") {
+    @media (width < 706px) {
+        .nova-enabled.container {
+            grid-template-columns: minmax(0, 1fr) !important;
+        }
+
+        .nova-enabled.container > :is(.sidebar-inline-start, .sidebar-inline-end,
+                                      .sticky-search-sentinel, .search-wrapper),
+        .nova-enabled.container .content {
+            grid-column: 1 / -1 !important;
+        }
+
+        .nova-enabled.container > .sidebar-inline-start {
+            justify-self: start !important;
+        }
+
+        .nova-enabled.container > .sidebar-inline-end {
+            justify-self: end !important;
+            inline-size: var(--side-col-width) !important;
+        }
+
+        .nova-enabled.container > .sticky-search-sentinel {
+            grid-row: 3 !important;
+        }
+
+        .nova-enabled.container > .search-wrapper,
+        .nova-enabled.container .content {
+            grid-row: 3 / span 2 !important;
+        }
+
+        .nova-enabled.container:has(> .search-wrapper) .content {
+            grid-row: 5 !important;
+        }
+    }
+}

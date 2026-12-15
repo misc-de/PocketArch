@@ -2,7 +2,7 @@
 
 pkgname=mobile-config-firefox
 pkgver=5.5.2
-pkgrel=13
+pkgrel=14
 pkgdesc="Mobile and privacy friendly configuration for Firefox (postmarketOS)"
 arch=(any)
 url="https://gitlab.postmarketos.org/postmarketOS/mobile-config-firefox"
@@ -25,6 +25,8 @@ optdepends=('firefox: the browser it configures'
 # that WebApp Manager bundles (extension/swipe-gestures.xpi).
 # plinius-fullscreen.css: no light lines at the screen's edges in fullscreen (imported by the
 # release theme).
+# plinius-home.css: Firefox 162's start page in one column, in the middle of the phone's screen
+# (imported by the release theme).
 # firefox-preload: reads Firefox into the page cache 45 s after login (user timer), so the
 # first start does not wait for the SD card: 7.1 s cold vs. 1.3-1.9 s warm until the window.
 source=("$url/-/archive/$pkgver/$pkgname-$pkgver.tar.gz"
@@ -34,7 +36,8 @@ source=("$url/-/archive/$pkgver/$pkgname-$pkgver.tar.gz"
         firefox-preload
         firefox-preload.service
         firefox-preload.timer
-        plinius-fullscreen.css)
+        plinius-fullscreen.css
+        plinius-home.css)
 noextract=(swipe-gestures-0.2.12.xpi "ublock_origin-$_ublock.xpi")
 sha256sums=('3b69740272619d74c7bdada4ffe6284c40c7535821023afc178f56d55b8dd9ec'
             '59aad5b1673a1a3ab465ae1c9bd3387298630254ae235329bba89b934015a1e6'
@@ -43,7 +46,8 @@ sha256sums=('3b69740272619d74c7bdada4ffe6284c40c7535821023afc178f56d55b8dd9ec'
             'f8a0ff883113ca254e73066e51878dfa6c7b508224ab2e11f9b9864625ca113c'
             '4a35eae7bbc5fdbdb87430282a81ec7d1e365aeb6ed582faa3594b558c554bac'
             'dc591f0dcdee802f366f9e6c84654320ab367da5f94151c0eb811a25683ee461'
-            '25074b13616c5c7eb1b4fd5b80c583fa2fc4884cf94a48292f30b289ac2ac827')
+            '25074b13616c5c7eb1b4fd5b80c583fa2fc4884cf94a48292f30b289ac2ac827'
+            '0dec7e11d164a5a0476290e06449f460f54a51ba364936a99ebbf5f042590551')
 
 package() {
 	install -Dm644 plinius-prefs.js -t "$pkgdir/usr/lib/firefox/defaults/pref"
@@ -63,12 +67,13 @@ package() {
 	cd "$pkgname-$pkgver"
 	make DESTDIR="$pkgdir" install
 
-	# Fullscreen without the content card's edges, after upstream's imports of the release theme
+	# Fullscreen without the content card's edges and the start page in one column, after
+	# upstream's imports of the release theme
 	_theme="$pkgdir/usr/lib/mobile-config-firefox/themes/release"
-	install -Dm644 "$srcdir/plinius-fullscreen.css" -t "$_theme/chrome"
+	install -Dm644 "$srcdir/plinius-fullscreen.css" "$srcdir/plinius-home.css" -t "$_theme/chrome"
 	grep -q '^@import' "$_theme/main.css"
-	printf '@import "chrome://mobileconfigfirefox/content/themes/release/chrome/plinius-fullscreen.css";\n' \
-		>>"$_theme/main.css"
+	printf '@import "chrome://mobileconfigfirefox/content/themes/release/chrome/%s";\n' \
+		plinius-fullscreen.css plinius-home.css >>"$_theme/main.css"
 
 	# uBlock Origin, the swipe gestures, Send to TV and Multimedia always on: upstream only offers
 	# uBlock (normal_installed, downloaded from AMO, can be disabled, not in private windows).
