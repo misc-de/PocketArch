@@ -1,0 +1,90 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 09:57:10 +0100
+Subject: [PATCH] network: No gap for an empty group of wired devices
+
+Plinius: the group of the wired devices and modems shows only with a
+device in it. Empty, as on a phone, it doubled the space between DNS
+Filter and Proxy.
+---
+ panels/network/cc-network-panel.blp |  4 +++-
+ panels/network/cc-network-panel.c   | 13 +++++++++++++
+ 2 files changed, 16 insertions(+), 1 deletion(-)
+
+diff --git a/panels/network/cc-network-panel.blp b/panels/network/cc-network-panel.blp
+index 8a3fe83..b520179 100644
+--- a/panels/network/cc-network-panel.blp
++++ b/panels/network/cc-network-panel.blp
+@@ -23,7 +23,9 @@ template $CcNetworkPanel: $CcPanel {
+         name: "network-page";
+ 
+         child: Adw.PreferencesPage {
+-          Adw.PreferencesGroup {
++          Adw.PreferencesGroup container_wired {
++            visible: false;
++
+             Box box_wired {
+               orientation: vertical;
+               spacing: 24;
+diff --git a/panels/network/cc-network-panel.c b/panels/network/cc-network-panel.c
+index 61906bb..69eb926 100644
+--- a/panels/network/cc-network-panel.c
++++ b/panels/network/cc-network-panel.c
+@@ -71,6 +71,7 @@ struct _CcNetworkPanel {
+     GtkWidget *box_vpn;
+     GtkWidget *box_wired;
+     GtkWidget *container_bluetooth;
++    GtkWidget *container_wired;
+     GtkWidget *proxy_row;
+     GtkWidget *save_button;
+ 
+@@ -357,6 +358,14 @@ update_bluetooth_section (CcNetworkPanel *self)
+     gtk_widget_set_visible (self->container_bluetooth, self->bluetooth_devices->len > 0);
+ }
+ 
++/* Plinius: without a wired device or a modem shown here the group is empty, but still takes the
++ * space between two groups */
++static void
++update_wired_section (CcNetworkPanel *self)
++{
++    gtk_widget_set_visible (self->container_wired, self->ethernet_devices->len + self->mobile_devices->len > 0);
++}
++
+ static gboolean
+ wwan_panel_supports_modem (GDBusObject *object)
+ {
+@@ -403,6 +412,7 @@ panel_add_device (CcNetworkPanel *self, NMDevice *device)
+         gtk_box_append (GTK_BOX (self->box_wired), GTK_WIDGET (device_ethernet));
+         g_ptr_array_add (self->ethernet_devices, device_ethernet);
+         g_hash_table_insert (self->nm_device_to_device, device, device_ethernet);
++        update_wired_section (self);
+         break;
+     case NM_DEVICE_TYPE_MODEM:
+         if (g_str_has_prefix (nm_device_get_udi (device), "/org/freedesktop/ModemManager1/Modem/")) {
+@@ -428,6 +438,7 @@ panel_add_device (CcNetworkPanel *self, NMDevice *device)
+         gtk_box_append (GTK_BOX (self->box_wired), GTK_WIDGET (device_mobile));
+         g_ptr_array_add (self->mobile_devices, device_mobile);
+         g_hash_table_insert (self->nm_device_to_device, device, device_mobile);
++        update_wired_section (self);
+         break;
+     case NM_DEVICE_TYPE_BT:
+         device_bluetooth = net_device_bluetooth_new (self->client, device);
+@@ -473,6 +484,7 @@ panel_remove_device (CcNetworkPanel *self, NMDevice *device)
+ 
+     /* update device_bluetooth widgets */
+     update_bluetooth_section (self);
++    update_wired_section (self);
+ }
+ 
+ static void
+@@ -697,6 +709,7 @@ cc_network_panel_class_init (CcNetworkPanelClass *klass)
+     gtk_widget_class_bind_template_child (widget_class, CcNetworkPanel, box_vpn);
+     gtk_widget_class_bind_template_child (widget_class, CcNetworkPanel, box_wired);
+     gtk_widget_class_bind_template_child (widget_class, CcNetworkPanel, container_bluetooth);
++    gtk_widget_class_bind_template_child (widget_class, CcNetworkPanel, container_wired);
+     gtk_widget_class_bind_template_child (widget_class, CcNetworkPanel, proxy_row);
+ 
+     gtk_widget_class_bind_template_callback (widget_class, create_connection_cb);
+-- 
+2.56.1
+
