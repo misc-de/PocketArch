@@ -1,0 +1,145 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 14:34:24 +0100
+Subject: [PATCH] app-grid: One buzz when a long press lifts the app
+
+Plinius: holding an app buzzed three times, 500 ms apart: for nothing,
+when the app lifted and for its menu. The first came from
+GtkScrolledWindow, which has a long press of its own: until then it
+keeps the touch to itself, then it hands it on to the button. Phosh's
+hook buzzes for every long press, so for that one as well; it leaves
+out those of scrolled windows now, in the whole shell.
+
+The button's long press began to count only then, the app lifted after
+a second. For a touch handed on it takes half its time now, 750 ms in
+all; the menu comes 500 ms later as before. Folders do the same.
+
+Having the scrolled window hand the touch on at once
+(gtk_scrolled_window_set_capture_button_press ()) is no way: it would
+then take the touch back with the finger's first wobble.
+---
+ src/app-grid-base-button.c   | 31 +++++++++++++++++++++++++++++++
+ src/app-grid-base-button.h   |  1 +
+ src/app-grid-button.c        |  3 ++-
+ src/app-grid-folder-button.c |  1 +
+ src/feedback-manager.c       | 14 ++++++++++++++
+ 5 files changed, 49 insertions(+), 1 deletion(-)
+
+diff --git a/src/app-grid-base-button.c b/src/app-grid-base-button.c
+index bc6b31ac..ec3b08c9 100644
+--- a/src/app-grid-base-button.c
++++ b/src/app-grid-base-button.c
+@@ -247,3 +247,34 @@ phosh_app_grid_base_button_get_child (PhoshAppGridBaseButton *self)
+ 
+   return priv->child;
+ }
++
++
++/* Plinius long press: */
++static void
++on_plinius_long_press_begin (GtkGesture *gesture, GdkEventSequence *sequence)
++{
++  const GdkEvent *event = gtk_gesture_get_last_event (gesture, sequence);
++
++  /* Runs before the gesture starts its timer, which takes the factor into account */
++  g_object_set (gesture, "delay-factor", event && event->any.send_event ? 0.5 : 1.0, NULL);
++}
++
++
++/**
++ * phosh_app_grid_base_button_plinius_shorten_long_press:
++ * @gesture: A button's #GtkGestureLongPress
++ *
++ * Plinius: a scrolled window that can scroll keeps a touch to itself until its own long press tells
++ * that the finger is held still, and only then sends the button the start of the touch. The
++ * button's long press began to count there, so it took twice as long as elsewhere. For such a touch,
++ * marked as sent, it now takes half its time, the shortest GTK allows: 750 ms in all instead of
++ * 1000. A tap comes the same way when the finger is lifted, and ends at once.
++ */
++void
++phosh_app_grid_base_button_plinius_shorten_long_press (GtkGesture *gesture)
++{
++  g_return_if_fail (GTK_IS_GESTURE_LONG_PRESS (gesture));
++
++  g_signal_connect (gesture, "begin", G_CALLBACK (on_plinius_long_press_begin), NULL);
++}
++/* Plinius long press end */
+diff --git a/src/app-grid-base-button.h b/src/app-grid-base-button.h
+index c10689d4..190cef58 100644
+--- a/src/app-grid-base-button.h
++++ b/src/app-grid-base-button.h
+@@ -23,5 +23,6 @@ void        phosh_app_grid_base_button_set_label (PhoshAppGridBaseButton *self,
+ const char *phosh_app_grid_base_button_get_label (PhoshAppGridBaseButton *self);
+ void        phosh_app_grid_base_button_set_child (PhoshAppGridBaseButton *self, GtkWidget *child);
+ GtkWidget  *phosh_app_grid_base_button_get_child (PhoshAppGridBaseButton *self);
++void        phosh_app_grid_base_button_plinius_shorten_long_press (GtkGesture *gesture);
+ 
+ G_END_DECLS
+diff --git a/src/app-grid-button.c b/src/app-grid-button.c
+index 77f1c0cd..d83e92b9 100644
+--- a/src/app-grid-button.c
++++ b/src/app-grid-button.c
+@@ -245,7 +245,7 @@ plinius_drag_held (PhoshAppGridButton *self, GtkGesture *gesture, double x, doub
+   priv->plinius_dragging = FALSE;
+   gtk_gesture_set_state (gesture, GTK_EVENT_SEQUENCE_CLAIMED);
+   gtk_popover_set_modal (GTK_POPOVER (priv->popover), FALSE);
+-  /* No buzz from here: the feedback manager's hook buzzes for every long press already */
++  /* No buzz from here: the feedback manager's hook buzzes for this long press already */
+   g_signal_emit (self, signals[PLINIUS_DRAG_BEGIN], 0, x, y);
+   g_signal_emit (self, signals[PLINIUS_DRAG_MOTION], 0, x, y);
+   g_clear_handle_id (&priv->plinius_menu_id, g_source_remove);
+@@ -867,6 +867,7 @@ phosh_app_grid_button_init (PhoshAppGridButton *self)
+                     "swapped-signal::cancel", plinius_drag_cancel, self,
+                     NULL);
+   g_signal_connect_swapped (priv->popover, "closed", G_CALLBACK (plinius_popover_closed), self);
++  phosh_app_grid_base_button_plinius_shorten_long_press (priv->long_gesture);
+ }
+ 
+ 
+diff --git a/src/app-grid-folder-button.c b/src/app-grid-folder-button.c
+index 16b99b9a..c6f17a23 100644
+--- a/src/app-grid-folder-button.c
++++ b/src/app-grid-folder-button.c
+@@ -269,6 +269,7 @@ phosh_app_grid_folder_button_init (PhoshAppGridFolderButton *self)
+   g_action_map_add_action_entries (G_ACTION_MAP (group), entries, G_N_ELEMENTS (entries), self);
+   gtk_widget_insert_action_group (GTK_WIDGET (self), "folder-btn", G_ACTION_GROUP (group));
+   gtk_popover_bind_model (GTK_POPOVER (self->popover), self->menu, NULL);
++  phosh_app_grid_base_button_plinius_shorten_long_press (self->long_gesture);
+ }
+ 
+ 
+diff --git a/src/feedback-manager.c b/src/feedback-manager.c
+index d1af9852..184e3e21 100644
+--- a/src/feedback-manager.c
++++ b/src/feedback-manager.c
+@@ -126,6 +126,16 @@ on_profile_changed (PhoshFeedbackManager *self, GParamSpec *psepc, LfbGdbusFeedb
+ }
+ 
+ 
++/* Plinius hook: GtkScrolledWindow has a long press of its own. With it the window only hands a
++ * finger held still on to the widget below, whose long press comes after that: nothing to feel. */
++static gboolean
++plinius_is_silent (gpointer instance)
++{
++  return GTK_IS_GESTURE_LONG_PRESS (instance) &&
++    GTK_IS_SCROLLED_WINDOW (gtk_event_controller_get_widget (GTK_EVENT_CONTROLLER (instance)));
++}
++
++
+ static gboolean
+ on_signal_hook (GSignalInvocationHint *ihint,
+                 guint                  n_param_values,
+@@ -136,9 +146,13 @@ on_signal_hook (GSignalInvocationHint *ihint,
+ 
+   g_return_val_if_fail (event_name, TRUE);
+ 
++  if (plinius_is_silent (g_value_peek_pointer (&param_values[0])))
++    return TRUE;
++
+   phosh_trigger_feedback (event_name, FALSE);
+   return TRUE;
+ }
++/* Plinius hook end */
+ 
+ 
+ static void

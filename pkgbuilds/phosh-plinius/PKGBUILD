@@ -3,7 +3,7 @@
 
 pkgname=phosh-plinius
 pkgver=0.59.0
-pkgrel=77
+pkgrel=78
 pkgdesc="Phosh mobile shell with a restart button, NFC, cast and USB switches and settings for the notch, the app overview and the calendar week"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # Debug symbols in a -debug package (ALARM's makepkg.conf has !debug): perf names Phosh's functions
@@ -224,6 +224,7 @@ source=(
 	0159-po-Android-s-first-start-with-a-new-image-in-every-l.patch
 	0160-location-manager-Android-s-use-of-the-location-shows-as-well.patch
 	0161-notifications-Up-to-three-rows-of-action-buttons.patch
+	0162-app-grid-One-buzz-when-a-long-press-lifts-the-app.patch
 	phoc-ini-merge
 )
 sha256sums=('SKIP'
@@ -392,6 +393,7 @@ sha256sums=('SKIP'
 	'8b21dbf00e2b547ab1e496505fe967c4a25469ef72e3bd4ddf9f06a5bb0ad43f'
 	'2779858354a0b28b743999c556af523de787d9216cb4bd783f053224f668442d'
 	'88c2b2c3f1460062c0dba33c81ed29f473c8bb414269a4bec03d2978839e09b1'
+	'9bee3cc8fc92e306c5b5b9bd4baca87b5a556ee029dd5a8873c21074d877f463'
 	'38ca9adca511598de91f13da14d67fdeaf596d5ccf59693488db6cbd3e44c9f1')
 
 prepare() {
@@ -804,6 +806,8 @@ prepare() {
 	# Notifications: the action buttons in up to three rows, so that their labels can be read
 	# (Android's notifications come with up to seven)
 	patch -d phosh -Np1 -i "$srcdir/0161-notifications-Up-to-three-rows-of-action-buttons.patch"
+	# Holding an app buzzes once when it lifts, no more for the scrolled window's own long press
+	patch -d phosh -Np1 -i "$srcdir/0162-app-grid-One-buzz-when-a-long-press-lifts-the-app.patch"
 	# German: "WiFi" instead of "WLAN" in Phosh's own translation (msgstr lines only)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' phosh/po/de.po
 }
