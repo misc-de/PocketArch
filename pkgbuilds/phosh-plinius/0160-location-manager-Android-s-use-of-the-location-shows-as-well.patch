@@ -1,0 +1,262 @@
+From 7542502e6dda540966cc04a18534ae90ccedfeeb Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 09:05:13 +0100
+Subject: [PATCH] location-manager: Android's use of the location shows as well
+
+Android in the Waydroid container gets its positions from
+gnss-nmea-bridge, not from geoclue, so geoclue's InUse stays false
+while an Android app uses the GPS receiver, and the location icon in
+the top bar did not show.
+
+The bridge tells whether the receiver runs for Android (AndroidInUse
+of org.plinius.Gnss on the system bus). The location counts as active
+while geoclue or Android uses it. Without the bridge, or with one that
+does not have the property yet, it is geoclue's InUse alone as before.
+
+Also, the icon goes when geoclue leaves the bus while in use; it stayed
+until geoclue was back.
+---
+ src/android-location.c | 64 ++++++++++++++++++++++++++++++++++++++++++
+ src/android-location.h | 20 +++++++++++++
+ src/location-manager.c | 57 +++++++++++++++++++++++++++++++------
+ src/meson.build        |  2 ++
+ 4 files changed, 135 insertions(+), 8 deletions(-)
+ create mode 100644 src/android-location.c
+ create mode 100644 src/android-location.h
+
+diff --git a/src/android-location.c b/src/android-location.c
+new file mode 100644
+index 00000000..491a7450
+--- /dev/null
++++ b/src/android-location.c
+@@ -0,0 +1,64 @@
++/*
++ * Copyright (C) 2026 misc-de
++ *
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++
++#define G_LOG_DOMAIN "phosh-android-location"
++
++#include "android-location.h"
++
++/**
++ * SECTION:android-location
++ *
++ * Plinius: whether Android in the Waydroid container uses the phone's GPS receiver. Its location
++ * service gets the positions from gnss-nmea-bridge, not from geoclue, whose InUse knows nothing
++ * of it: the bridge tells with the property AndroidInUse of org.plinius.Gnss on the system bus.
++ * The proxy follows the bridge as it comes and goes; "g-properties-changed" and
++ * "notify::g-name-owner" are when to ask phosh_android_location_in_use() again.
++ */
++#define GNSS_NAME      "org.plinius.Gnss"
++#define GNSS_PATH      "/org/plinius/Gnss"
++#define GNSS_INTERFACE "org.plinius.Gnss"
++
++
++void
++phosh_android_location_new (GCancellable *cancel, GAsyncReadyCallback callback, gpointer user_data)
++{
++  g_dbus_proxy_new_for_bus (G_BUS_TYPE_SYSTEM,
++                            G_DBUS_PROXY_FLAGS_DO_NOT_AUTO_START,
++                            NULL,
++                            GNSS_NAME,
++                            GNSS_PATH,
++                            GNSS_INTERFACE,
++                            cancel,
++                            callback,
++                            user_data);
++}
++
++
++GDBusProxy *
++phosh_android_location_new_finish (GAsyncResult *res, GError **error)
++{
++  return g_dbus_proxy_new_for_bus_finish (res, error);
++}
++
++
++gboolean
++phosh_android_location_in_use (GDBusProxy *proxy)
++{
++  g_autofree char *owner = NULL;
++  g_autoptr (GVariant) in_use = NULL;
++
++  if (proxy == NULL)
++    return FALSE;
++
++  /* A bridge that ended uses nothing, whatever it said last */
++  owner = g_dbus_proxy_get_name_owner (proxy);
++  if (owner == NULL)
++    return FALSE;
++
++  in_use = g_dbus_proxy_get_cached_property (proxy, "AndroidInUse");
++  return in_use && g_variant_is_of_type (in_use, G_VARIANT_TYPE_BOOLEAN) &&
++         g_variant_get_boolean (in_use);
++}
+diff --git a/src/android-location.h b/src/android-location.h
+new file mode 100644
+index 00000000..fd3ba903
+--- /dev/null
++++ b/src/android-location.h
+@@ -0,0 +1,20 @@
++/*
++ * Copyright (C) 2026 misc-de
++ *
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++
++#pragma once
++
++#include <gio/gio.h>
++
++G_BEGIN_DECLS
++
++void        phosh_android_location_new        (GCancellable        *cancel,
++                                               GAsyncReadyCallback  callback,
++                                               gpointer             user_data);
++GDBusProxy *phosh_android_location_new_finish (GAsyncResult        *res,
++                                               GError             **error);
++gboolean    phosh_android_location_in_use     (GDBusProxy          *proxy);
++
++G_END_DECLS
+diff --git a/src/location-manager.c b/src/location-manager.c
+index d05140a1..4070f24c 100644
+--- a/src/location-manager.c
++++ b/src/location-manager.c
+@@ -10,6 +10,7 @@
+ 
+ #include "phosh-config.h"
+ 
++#include "android-location.h"
+ #include "app-auth-prompt.h"
+ #include "geoclue-manager-dbus.h"
+ #include "location-manager.h"
+@@ -32,6 +33,7 @@
+  * Plinius: an app is asked with "Allow Once", "Always Allow" and "Don't Allow"; "Always Allow"
+  * and "Don't Allow" are remembered in the permission store as xdg-desktop-portal remembers the
+  * answers of Flatpak apps, so GNOME Settings lists and switches them (location-permission.c).
++ * The location counts as active also while Android uses the GPS receiver (android-location.c).
+  */
+ #define LOCATION_AGENT_DBUS_NAME  "org.freedesktop.GeoClue2.Agent"
+ #define LOCATION_AGENT_DBUS_PATH  "/org/freedesktop/GeoClue2/Agent"
+@@ -72,6 +74,7 @@ typedef struct _PhoshLocationManager {
+   PhoshDBusGeoClue2AgentSkeleton parent;
+ 
+   PhoshDBusGeoClue2Manager      *manager_proxy;
++  GDBusProxy                    *android_proxy;
+   guint                          dbus_name_id;
+   GSettings                     *location_settings;
+   gboolean                       enabled;
+@@ -427,21 +430,55 @@ on_add_agent_ready (GObject      *source_object,
+ 
+ 
+ static void
+-on_agent_in_use_changed (PhoshLocationManager *self)
++update_active (PhoshLocationManager *self)
+ {
+-  gboolean in_use;
++  gboolean geoclue, android, active;
++
++  geoclue = self->manager_proxy &&
++    phosh_dbus_geo_clue2_manager_get_in_use (self->manager_proxy);
++  /* Plinius: Android gets its positions past geoclue */
++  android = phosh_android_location_in_use (self->android_proxy);
++  g_debug ("In use: %d, by Android: %d", geoclue, android);
++
++  active = geoclue || android;
++  if (active == self->active)
++    return;
+ 
++  self->active = active;
++  g_object_notify_by_pspec (G_OBJECT (self), props[PROP_ACTIVE]);
++}
++
++
++static void
++on_agent_in_use_changed (PhoshLocationManager *self)
++{
+   g_return_if_fail (PHOSH_IS_LOCATION_MANAGER (self));
+-  g_return_if_fail (PHOSH_DBUS_IS_GEO_CLUE2_MANAGER (self->manager_proxy));
+ 
+-  in_use = phosh_dbus_geo_clue2_manager_get_in_use (self->manager_proxy);
+-  g_debug ("In use: %d", in_use);
++  update_active (self);
++}
++
+ 
+-  if (in_use == self->active)
++static void
++on_android_proxy_ready (GObject *source_object, GAsyncResult *res, gpointer user_data)
++{
++  PhoshLocationManager *self;
++  g_autoptr (GError) err = NULL;
++  GDBusProxy *proxy;
++
++  proxy = phosh_android_location_new_finish (res, &err);
++  if (proxy == NULL) {
++    /* Cancelled: the manager is going away, user_data is not to be touched */
++    phosh_async_error_warn (err, "Android's use of the location does not show");
+     return;
++  }
+ 
+-  self->active = in_use;
+-  g_object_notify_by_pspec (G_OBJECT (self), props[PROP_ACTIVE]);
++  self = PHOSH_LOCATION_MANAGER (user_data);
++  self->android_proxy = proxy;
++  g_object_connect (proxy,
++                    "swapped-object-signal::g-properties-changed", update_active, self,
++                    "swapped-object-signal::notify::g-name-owner", update_active, self,
++                    NULL);
++  update_active (self);
+ }
+ 
+ 
+@@ -500,6 +537,7 @@ on_manager_name_vanished (GDBusConnection      *connection,
+ 
+   g_debug ("%s vanished", name);
+   g_clear_object (&self->manager_proxy);
++  update_active (self);
+ }
+ 
+ 
+@@ -530,6 +568,7 @@ phosh_location_manager_dispose (GObject *object)
+ 
+   g_clear_object (&self->location_settings);
+   g_clear_object (&self->manager_proxy);
++  g_clear_object (&self->android_proxy);
+   g_clear_object (&self->connection);
+ 
+   G_OBJECT_CLASS (phosh_location_manager_parent_class)->dispose (object);
+@@ -557,6 +596,8 @@ phosh_location_manager_constructed (GObject *object)
+                                          (GBusNameVanishedCallback) on_manager_name_vanished,
+                                          self,
+                                          NULL);
++
++  phosh_android_location_new (self->cancel, on_android_proxy_ready, self);
+ }
+ 
+ 
+diff --git a/src/meson.build b/src/meson.build
+index 29a9b68c..a48900e0 100644
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -358,6 +358,7 @@ phosh_headers = files(
+   'location-info.h',
+   'location-manager.h',
+   'location-permission.h',
++  'android-location.h',
+   'lockscreen-bg.h',
+   'metainfo-cache.h',
+   'monitor-manager.h',
+@@ -430,6 +431,7 @@ phosh_sources = files(
+   'location-info.c',
+   'location-manager.c',
+   'location-permission.c',
++  'android-location.c',
+   'lock-camera.c',
+   'lockscreen-bg.c',
+   'lockscreen-manager.c',
+-- 
+2.56.1
+

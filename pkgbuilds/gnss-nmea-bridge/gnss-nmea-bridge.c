@@ -35,6 +35,10 @@
  * gives no app a position without an agent. The NMEA socket stays as it is: geoclue asks the
  * agent itself.
  *
+ * Whether the receiver runs for Android is the property AndroidInUse of org.plinius.Gnss on the
+ * system bus: geoclue's InUse does not know of Android, and Phosh shows its location icon for
+ * either of them.
+ *
  * SPDX-License-Identifier: MIT
  */
 
@@ -152,6 +156,7 @@ typedef struct {
   gboolean         rescan;   /* scan again once this one is done */
   guint            retry_id;
   gboolean         allowed;  /* Android gets positions */
+  gboolean         in_use;   /* and the receiver runs for it: AndroidInUse */
 } Host;
 
 static Host host;
@@ -517,9 +522,59 @@ on_retry (gpointer user_data)
   return G_SOURCE_REMOVE;
 }
 
+/* ---- Phosh's location icon ---- */
+
+#define USAGE_NAME   "org.plinius.Gnss"
+#define USAGE_PATH   "/org/plinius/Gnss"
+#define USAGE_IFACE  "org.plinius.Gnss"
+
+static const char usage_xml[] =
+  "<node><interface name='" USAGE_IFACE "'>"
+  "<property name='AndroidInUse' type='b' access='read'/>"
+  "</interface></node>";
+
+static GVariant *
+on_usage_get (GDBusConnection *bus, const char *sender, const char *path, const char *iface,
+              const char *property, GError **error, gpointer user_data)
+{
+  return g_variant_new_boolean (host.in_use);
+}
+
+static const GDBusInterfaceVTable usage_vtable = { .get_property = on_usage_get };
+
+/* On the bus before anyone can ask for the name */
+static void
+usage_publish (GDBusConnection *bus)
+{
+  g_autoptr (GDBusNodeInfo) info = g_dbus_node_info_new_for_xml (usage_xml, NULL);
+
+  g_dbus_connection_register_object (bus, USAGE_PATH, info->interfaces[0], &usage_vtable,
+                                     NULL, NULL, NULL);
+  g_bus_own_name_on_connection (bus, USAGE_NAME, G_BUS_NAME_OWNER_FLAGS_NONE, NULL, NULL, NULL,
+                                NULL);
+}
+
+static void
+usage_update (void)
+{
+  gboolean in_use = bridge.running && android.started && host.allowed;
+  GVariantBuilder changed;
+
+  if (in_use == host.in_use)
+    return;
+  host.in_use = in_use;
+  if (!host.bus)
+    return;
+  g_variant_builder_init (&changed, G_VARIANT_TYPE ("a{sv}"));
+  g_variant_builder_add (&changed, "{sv}", "AndroidInUse", g_variant_new_boolean (in_use));
+  g_dbus_connection_emit_signal (host.bus, NULL, USAGE_PATH, "org.freedesktop.DBus.Properties",
+                                 "PropertiesChanged",
+                                 g_variant_new ("(sa{sv}as)", USAGE_IFACE, &changed, NULL), NULL);
+}
+
 /* Receiver on while clients are connected, off otherwise */
 static void
-bridge_update (void)
+receiver_update (void)
 {
   gboolean want = bridge.clients != NULL || (android.started && host.allowed);
 
@@ -538,6 +593,13 @@ bridge_update (void)
     bridge.running = FALSE;
     g_message ("GNSS stopped");
   }
+}
+
+static void
+bridge_update (void)
+{
+  receiver_update ();
+  usage_update ();
 }
 
 /* Clients only read; readable means closed (or unexpected input, which is discarded) */
@@ -789,6 +851,7 @@ location_watch (GDBusConnection *bus)
   g_dbus_connection_signal_subscribe (bus, DBUS_NAME, DBUS_NAME, "NameOwnerChanged", DBUS_PATH,
                                       NULL, G_DBUS_SIGNAL_FLAGS_NONE, on_name_owner_changed,
                                       NULL, NULL);
+  usage_publish (bus);
   location_scan ();
 }
 

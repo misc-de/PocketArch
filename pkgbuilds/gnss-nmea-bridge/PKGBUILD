@@ -1,8 +1,8 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=gnss-nmea-bridge
-pkgver=0.5
-pkgrel=6
+pkgver=0.6
+pkgrel=1
 pkgdesc="Android GNSS HAL (AIDL IGnss over binder) to an NMEA socket for geoclue, and to Android apps in the Waydroid container"
 arch=(aarch64 x86_64)
 license=(MIT)
@@ -17,13 +17,13 @@ source=(gnss-nmea-bridge.c
 	91-gps-only.conf
 	gnss-nmea-bridge.dbus.conf
 	LICENSE)
-sha256sums=('adb2c0fd0bec79cd936852aefb7d67f66544498af70c835c505493a6561857e3'
+sha256sums=('8e859c20bfedf4418c61ff568777b175ca99a732a210c9ffbaa5133ce85cd28d'
 	'e3a052a49ff36d785ccf9e337021c4479ba0b25e0a0d5b9eb2bb189775b89a53'
 	'a1f7c4c28097adc39cff7139edf7aaf443dd678824d48a520cd47b44b2c60da9'
 	'64b149e1c3ee9e058ae7cad1882458ab6485e2214804d2ba2c49a21d237dd863'
 	'2a603425d3425624c12a004c151dfb77d60ea5609967a4d31afb7b62dd2acdd4'
 	'9a62d8ed4fe9de8e3cc7685f18d1ce75bd552c5eba4cb3858ee65de2228bd94c'
-	'5b20c383b97b804a167c79ddff7f19299dfbed440402571b8a600aabf18306d0'
+	'3610f7f75d457faa792c741e5fd7aad2b74bade196c4e6b99c3f0b453cb14cf5'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 build() {
@@ -39,6 +39,7 @@ package() {
 	install -Dm644 gnss-nmea-bridge.service -t "$pkgdir/usr/lib/systemd/system"
 	install -Dm644 gnss-nmea-bridge.sysusers "$pkgdir/usr/lib/sysusers.d/gnss-nmea-bridge.conf"
 	install -Dm644 90-gnss-nmea-bridge.conf 91-gps-only.conf -t "$pkgdir/etc/geoclue/conf.d"
-	# The location switch for Android: the Get of geoclue's agent (gnss-nmea-bridge.c)
+	# The location switch for Android: the Get of geoclue's agent; Android's use for Phosh's icon
+	# (gnss-nmea-bridge.c)
 	install -Dm644 gnss-nmea-bridge.dbus.conf "$pkgdir/usr/share/dbus-1/system.d/gnss-nmea-bridge.conf"
 }

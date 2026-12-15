@@ -3,7 +3,7 @@
 
 pkgname=phosh-plinius
 pkgver=0.59.0
-pkgrel=75
+pkgrel=76
 pkgdesc="Phosh mobile shell with a restart button, NFC, cast and USB switches and settings for the notch, the app overview and the calendar week"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # Debug symbols in a -debug package (ALARM's makepkg.conf has !debug): perf names Phosh's functions
@@ -222,6 +222,7 @@ source=(
 	0157-overview-An-open-folder-hides-the-running-apps.patch
 	0158-splash-Say-when-Android-starts-with-a-new-image.patch
 	0159-po-Android-s-first-start-with-a-new-image-in-every-l.patch
+	0160-location-manager-Android-s-use-of-the-location-shows-as-well.patch
 	phoc-ini-merge
 )
 sha256sums=('SKIP'
@@ -388,6 +389,7 @@ sha256sums=('SKIP'
 	'cc623c16f424ba4554c27b9d658f167927370ee95128f81027a504dab95e2f39'
 	'9b0f75ea02eea946f8328a1839c4e288768a79f66a296982d87d7e82c8ddc54b'
 	'8b21dbf00e2b547ab1e496505fe967c4a25469ef72e3bd4ddf9f06a5bb0ad43f'
+	'2779858354a0b28b743999c556af523de787d9216cb4bd783f053224f668442d'
 	'38ca9adca511598de91f13da14d67fdeaf596d5ccf59693488db6cbd3e44c9f1')
 
 prepare() {
@@ -795,6 +797,8 @@ prepare() {
 	# Splash: the first start of a new Android image takes longer (plinius-android-image's note)
 	patch -d phosh -Np1 -i "$srcdir/0158-splash-Say-when-Android-starts-with-a-new-image.patch"
 	patch -d phosh -Np1 -i "$srcdir/0159-po-Android-s-first-start-with-a-new-image-in-every-l.patch"
+	# The location icon also while Android uses the GPS receiver (gnss-nmea-bridge tells)
+	patch -d phosh -Np1 -i "$srcdir/0160-location-manager-Android-s-use-of-the-location-shows-as-well.patch"
 	# German: "WiFi" instead of "WLAN" in Phosh's own translation (msgstr lines only)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' phosh/po/de.po
 }

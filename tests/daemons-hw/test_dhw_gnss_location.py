@@ -124,6 +124,29 @@ static void android_call(guint code, int with_object)
 	flush_log();
 }
 
+/* Phosh's side of the icon: what AndroidInUse answers, and its changes */
+static void on_usage(GObject *source, GAsyncResult *res, gpointer data)
+{
+	g_autoptr (GError) err = NULL;
+	g_autoptr (GVariant) reply = g_dbus_connection_call_finish(G_DBUS_CONNECTION(source), res, &err);
+	g_autoptr (GVariant) v = NULL;
+	if (!reply)
+		g_error("no AndroidInUse: %s", err->message);
+	g_variant_get(reply, "(v)", &v);
+	printf("in-use %d\n", g_variant_get_boolean(v));
+}
+
+static void on_usage_changed(GDBusConnection *c, const char *sender, const char *path, const char *iface,
+			     const char *signal, GVariant *params, gpointer data)
+{
+	const char *changed_iface;
+	g_autoptr (GVariant) changed = NULL;
+	gboolean in_use;
+	g_variant_get(params, "(&s@a{sv}@as)", &changed_iface, &changed, NULL);
+	if (g_variant_lookup(changed, "AndroidInUse", "b", &in_use))
+		printf("changed %s %d\n", changed_iface, in_use);
+}
+
 int main(int argc, char **argv)
 {
 	setvbuf(stdout, NULL, _IOLBF, 0);
@@ -181,6 +204,24 @@ int main(int argc, char **argv)
 					      g_variant_new("(s)", ":1.1"), NULL);
 		} else if (!strcmp(a[0], "close")) {
 			g_dbus_connection_close_sync(agents[atoi(a[1])].c, NULL, NULL);
+		} else if (!strcmp(a[0], "listen")) {
+			/* listen|i: connection i follows org.plinius.Gnss */
+			g_dbus_connection_signal_subscribe(agents[atoi(a[1])].c, "org.plinius.Gnss",
+							   "org.freedesktop.DBus.Properties", "PropertiesChanged",
+							   "/org/plinius/Gnss", NULL, G_DBUS_SIGNAL_FLAGS_NONE,
+							   on_usage_changed, NULL, NULL);
+		} else if (!strcmp(a[0], "in-use")) {
+			/* in-use|i: connection i asks */
+			g_dbus_connection_call(agents[atoi(a[1])].c, "org.plinius.Gnss", "/org/plinius/Gnss",
+					       "org.freedesktop.DBus.Properties", "Get",
+					       g_variant_new("(ss)", "org.plinius.Gnss", "AndroidInUse"),
+					       G_VARIANT_TYPE("(v)"), G_DBUS_CALL_FLAGS_NO_AUTO_START, 5000, NULL,
+					       on_usage, NULL);
+			settle();
+		} else if (!strcmp(a[0], "refuse")) {
+			/* refuse|0/1: the HAL refuses every call (or no longer) */
+			static FakeGbValue ex[] = {{'i', -7}};
+			fake_gb_reply_vals = atoi(a[1]) ? ex : ok;
 		} else if (!strcmp(a[0], "settle")) {
 			settle();
 		} else if (!strcmp(a[0], "scan")) {
@@ -379,13 +420,55 @@ def test_nmea_clients_do_not_depend_on_it(gnss):
     assert forwarded(r.stdout) == [False]
 
 
+# --- AndroidInUse: Phosh's location icon for Android -----------------------------------------------
+
+def usage(out):
+    return [line for line in out.splitlines() if line.startswith(("in-use ", "changed "))]
+
+
+ON, OFF = "changed org.plinius.Gnss 1", "changed org.plinius.Gnss 0"
+
+
+def test_usage_follows_android(gnss):
+    r = gnss("agent|agent|8", "watch", "settle", "listen|0", "settle", "in-use|0", "astart", "settle", "in-use|0",
+             "astop", "settle", "in-use|0")
+    assert usage(r.stdout) == ["in-use 0", ON, "in-use 1", OFF, "in-use 0"]
+
+
+def test_usage_ends_with_the_location_switch(gnss):
+    """Location off: Android still asks, but gets nothing, so nobody uses the location."""
+    r = gnss("agent|agent|8", "watch", "settle", "listen|0", "settle", "astart", "settle", "set|0|0", "settle",
+             "in-use|0", "set|0|8", "settle", "in-use|0")
+    assert usage(r.stdout) == [ON, OFF, "in-use 0", ON, "in-use 1"]
+
+
+def test_usage_is_android_s_alone(gnss):
+    """The receiver running for geoclue is geoclue's InUse, not Android's use; Android joining and
+    leaving shows although the receiver just runs on."""
+    r = gnss("agent|agent|8", "watch", "settle", "listen|0", "settle", "client", "settle", "in-use|0", "astart",
+             "settle", "astop", "settle", "state")
+    assert usage(r.stdout) == ["in-use 0", ON, OFF]
+    assert states(r.stdout) == ["allowed=1 agents=1 running=1 retry=none"]
+
+
+def test_usage_only_once_the_receiver_runs(gnss):
+    r = gnss("agent|agent|8", "watch", "settle", "listen|0", "settle", "refuse|1", "astart", "settle",
+             "in-use|0", "state")
+    assert usage(r.stdout) == ["in-use 0"]
+    assert states(r.stdout) == ["allowed=1 agents=1 running=0 retry=none"]
+
+
 def test_policy_allows_the_bridge_only_the_get():
     conf = (PKG / "gnss-nmea-bridge" / "gnss-nmea-bridge.dbus.conf").read_text()
     import xml.etree.ElementTree as ET
     policies = ET.fromstring(conf).findall("policy")
-    assert [p.attrib for p in policies] == [{"user": "gnss-nmea-bridge"}]
+    assert [p.attrib for p in policies] == [{"user": "gnss-nmea-bridge"}, {"context": "default"}]
     assert [r.attrib for r in policies[0]] == [{"send_interface": "org.freedesktop.DBus.Properties",
                                                "send_member": "Get",
-                                               "send_path": "/org/freedesktop/GeoClue2/Agent"}]
+                                               "send_path": "/org/freedesktop/GeoClue2/Agent"},
+                                              {"own": "org.plinius.Gnss"}]
+    # Everyone else: only the property of its own object
+    assert {r.get("send_destination") for r in policies[1]} == {"org.plinius.Gnss"}
+    assert "org.freedesktop.DBus.Properties" in {r.get("send_interface") for r in policies[1]}
     pkgbuild = (PKG / "gnss-nmea-bridge" / "PKGBUILD").read_text()
     assert "usr/share/dbus-1/system.d/gnss-nmea-bridge.conf" in pkgbuild
