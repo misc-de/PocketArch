@@ -11,7 +11,9 @@
 import json
 import math
 import os
+import pathlib
 import random
+import re
 import shutil
 import stat
 import subprocess
@@ -1241,6 +1243,8 @@ def ui(mod, tmp_path, monkeypatch):
         light.append(value)
         return 120
     monkeypatch.setattr(mod, "set_backlight", set_backlight)
+    shares = []
+    monkeypatch.setattr(mod, "set_backlight_share", shares.append)
     current = []
     monkeypatch.setattr(mod.accounts, "login_users", lambda: list(current))
 
@@ -1252,7 +1256,7 @@ def ui(mod, tmp_path, monkeypatch):
             (login / "first-start").write_text(first + "\n")
         return mod.Greeter(None)
 
-    return types.SimpleNamespace(make=make, glib=glib, run=run, bus=bus, light=light, look=look, lfb=lfb,
+    return types.SimpleNamespace(make=make, glib=glib, run=run, bus=bus, light=light, shares=shares, look=look, lfb=lfb,
                                  request=run / "request", tmp=tmp_path, login=login,
                                  password=run / "password", result=login / "password-result")
 
@@ -1567,7 +1571,7 @@ def test_keys_take_no_focus_and_stay_round(mod, ui):
     assert "button.key:hover" not in css and "button.key:focus" not in css and "button.key:active {" in css
 
 
-def test_less_room_above_on_the_first_start(mod, ui, monkeypatch):
+def test_room_above_on_the_first_start(mod, ui, monkeypatch):
     margins = {}
     monkeypatch.setattr(Widget, "set_margin_top", lambda self, v: margins.__setitem__((id(self), "top"), v),
                         raising=False)
@@ -1991,6 +1995,16 @@ def test_dark_after_a_while_and_back_on_a_tap(mod, ui):
     assert ui.light == [0, 120]
 
 
+def test_first_start_is_bright(mod, ui):
+    ui.make("alice", first="alice")
+    assert ui.shares == [0.8] and ui.light == []
+
+
+def test_account_picker_keeps_the_brightness(mod, ui):
+    ui.make("alice", "bob")
+    assert ui.shares == [] and ui.light == []
+
+
 def test_any_event_restarts_the_timer(mod, ui):
     g = ui.make("alice", "bob")
     first = idle_timer(mod, ui.glib)
@@ -2387,6 +2401,17 @@ def test_set_backlight_errors(mod, sysfs, capsys, monkeypatch):
     monkeypatch.setattr(mod, "TEST", True)
     sysfs.bus.fail = False
     assert mod.set_backlight(0) is None and sysfs.bus.calls == []
+
+
+def test_set_backlight_share(mod, sysfs, capsys):
+    mod.set_backlight_share(0.8)  # no device
+    assert sysfs.bus.calls == []
+    d = sysfs.device("backlight", "panel0", "12\n")
+    mod.set_backlight_share(0.8)  # the highest is not known
+    assert sysfs.bus.calls == [] and "highest brightness" in capsys.readouterr().err
+    (d / "max_brightness").write_text("255\n")
+    mod.set_backlight_share(0.8)
+    assert [call[-1] for call in sysfs.bus.calls] == [("backlight", "panel0", 204)]
 
 
 # ----- main -----
@@ -2840,3 +2865,15 @@ def test_keyboard_args(config_mod, keyboard, args):
 def test_timezone_valid(config_mod, zoneinfo):
     assert config_mod.timezone_valid("America/Argentina/Buenos_Aires") and config_mod.timezone_valid("UTC")
     assert not config_mod.timezone_valid("Europe/Nowhere") and not config_mod.timezone_valid("Europe/../UTC")
+
+
+def test_step_dots_are_below_the_camera(mod):
+    """The dots are in the middle, where the panel's camera is, so they start below its cutout; the
+    pages start below the dots (8 px high)."""
+    device = pathlib.Path(__file__).resolve().parents[2] / "pkgbuilds" / "device-volla-ansuz"
+    (cutout,) = json.loads((device / "display-panel.json").read_text())["cutouts"]
+    depth = max(int(y) for y in re.findall(r"V (\d+)", cutout["path"]))
+    scale = float(re.search(r"^scale = ([\d.]+)", (device / "phoc.ini").read_text(), re.M).group(1))
+    assert mod.STEP_DOTS_TOP >= depth / scale + 4
+    assert min(mod.COLUMN_TOP_FIRST, mod.COLUMN_TOP_SETUP) >= mod.STEP_DOTS_TOP + 8
+    assert "set_margin_top(STEP_DOTS_TOP)" in pathlib.Path(mod.__file__).read_text()

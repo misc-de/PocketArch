@@ -394,12 +394,16 @@ KEYPAD_EXTRA = 150
 # rows can be taller: a round highlight, not an oval one
 KEY_PROPS = {"css_classes": ["key"], "focusable": False, "focus_on_click": False,
              "halign": Gtk.Align.CENTER, "valign": Gtk.Align.CENTER}
-# The column's margin at the top: room for the clock, less on the first start, where the keypad as
-# big as on the lock screen needs it
+# The column's margin at the top, the clock its first line
 COLUMN_TOP = 64
-COLUMN_TOP_FIRST = 32
-# The pages after the PIN: below the dots that say where the first start is
-COLUMN_TOP_SETUP = 56
+# The first start's dots that say where it is, below the camera: its cutout is 108 panel pixels
+# deep, 48 here at 150 %
+STEP_DOTS_TOP = 56
+# The first start's pages begin below the dots; the PIN page, which centres what it shows, right there
+COLUMN_TOP_FIRST = 72
+COLUMN_TOP_SETUP = 88
+# The panel's brightness on the first start, of its highest
+FIRST_BRIGHTNESS = 0.8
 
 
 def keypad_button_size(width, height):
@@ -1063,7 +1067,7 @@ class Greeter(Adw.ApplicationWindow):
 
         # Where the first start is: a dot per page, the current one long in the accent colour
         self.step_dots = Gtk.Box(spacing=8, halign=Gtk.Align.CENTER, valign=Gtk.Align.START, can_target=False)
-        self.step_dots.set_margin_top(18)
+        self.step_dots.set_margin_top(STEP_DOTS_TOP)
         self.dots_of_steps = [Gtk.Box(css_classes=["step-dot"], valign=Gtk.Align.CENTER) for _step in STEPS]
         for dot in self.dots_of_steps:
             self.step_dots.append(dot)
@@ -1092,6 +1096,9 @@ class Greeter(Adw.ApplicationWindow):
         GLib.timeout_add_seconds(1, self.update_clock)
         self.show_mode()
         self.load_accounts()
+        # Nobody has chosen a brightness yet; the account picker keeps the one in use
+        if self.first:
+            set_backlight_share(FIRST_BRIGHTNESS)
         self.restart_idle()
         if TEST and self.first and os.environ.get("PLINIUS_GREETER_STEP") in STEPS:
             self.pending_secret = "0000"
@@ -1974,6 +1981,20 @@ def set_backlight(value):
     except (OSError, ValueError, GLib.Error) as e:
         print(f"plinius-greeter: brightness: {e}", file=sys.stderr)
         return None
+
+
+def set_backlight_share(share):
+    """Sets the panel's brightness to this share (0 to 1) of its highest."""
+    device = backlight_device()
+    if device is None:
+        return
+    try:
+        with open("/sys/class/{}/{}/max_brightness".format(*device), encoding="ascii") as f:
+            highest = int(f.read().strip())
+    except (OSError, ValueError) as e:
+        print(f"plinius-greeter: highest brightness: {e}", file=sys.stderr)
+        return
+    set_backlight(round(highest * share))
 
 
 def main():
