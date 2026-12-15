@@ -22,6 +22,10 @@
 // set: plain, DNS over TLS (tls://) or DNS over HTTPS (https://). Their host names are looked up
 // through the network's servers, never through ourselves.
 //
+// With "AllowedOnly" the lists are out of use and the own rules are an allowlist: a name that no
+// own rule allows is blocked, except what the phone itself needs (system_allowed(),
+// allowlist_base()) and names of the local network.
+//
 // Settings, lists, own rules, statistics and the query log go through org.plinius.DnsFilter on
 // the system bus. Only root and the user of the active session may use it, and that user only if
 // it is an administrator (group wheel): the servers, lists and rules act for every account on the
@@ -147,11 +151,13 @@ typedef enum {
 	STATUS_UNFILTERED,	/* the filter is paused */
 	STATUS_FAILED,		/* no server answered */
 	STATUS_BLOCKED_SPECIAL, /* Firefox' canary domain: no DNS over HTTPS behind our back */
+	STATUS_BLOCKED_UNLISTED, /* only allowed names pass and no own rule allows it */
 } Status;
 
 static gboolean status_blocked(Status s)
 {
-	return s == STATUS_BLOCKED_LIST || s == STATUS_BLOCKED_RULE || s == STATUS_BLOCKED_SPECIAL;
+	return s == STATUS_BLOCKED_LIST || s == STATUS_BLOCKED_RULE || s == STATUS_BLOCKED_SPECIAL ||
+	       s == STATUS_BLOCKED_UNLISTED;
 }
 
 typedef enum {
@@ -399,6 +405,7 @@ typedef struct {
 
 typedef struct {
 	gboolean enabled;
+	gboolean allowed_only; /* own rules as an allowlist, the lists out of use */
 	char *block_mode; /* "null-ip", "nxdomain", "refused" */
 	gboolean custom;
 	char **servers;
@@ -573,6 +580,7 @@ static void load_settings(void)
 
 	/* Defaults without a settings file: off; when on, everything of the phone goes through it */
 	s->enabled = FALSE;
+	s->allowed_only = FALSE;
 	s->block_mode = g_strdup("null-ip");
 	s->custom = FALSE;
 	s->servers = g_new0(char *, 1);
@@ -606,6 +614,7 @@ static void load_settings(void)
 			s->field = CLAMP(v, lo, hi);                                                              \
 	} while (0)
 	GET_BOOL("enabled", enabled);
+	GET_BOOL("allowed-only", allowed_only);
 	GET_BOOL("custom-servers", custom);
 	GET_BOOL("local-via-network", local_via_network);
 	GET_BOOL("shared-clients", shared_clients);
@@ -646,6 +655,7 @@ static void save_settings(void)
 
 	g_key_file_set_comment(kf, NULL, NULL, " plinius-dnsfilter: changed through Settings (org.plinius.DnsFilter)", NULL);
 	g_key_file_set_boolean(kf, "filter", "enabled", s->enabled);
+	g_key_file_set_boolean(kf, "filter", "allowed-only", s->allowed_only);
 	g_key_file_set_string(kf, "filter", "block-mode", s->block_mode);
 	g_key_file_set_boolean(kf, "filter", "custom-servers", s->custom);
 	g_key_file_set_string_list(kf, "filter", "servers", (const char *const *)s->servers, g_strv_length(s->servers));
@@ -982,6 +992,18 @@ static gboolean has_rule(const char *rule)
 
 /* ===================================================================== decisions */
 
+/* Is @name one of @domains or below one of them? */
+static gboolean in_domains(const char *name, const char *const *domains, guint n)
+{
+	for (guint i = 0; i < n; i++) {
+		gsize nl = strlen(name), l = strlen(domains[i]);
+
+		if (nl >= l && !strcmp(name + nl - l, domains[i]) && (nl == l || name[nl - l - 1] == '.'))
+			return TRUE;
+	}
+	return FALSE;
+}
+
 /* Names the phone itself needs; no rule blocks them */
 static gboolean system_allowed(const char *name)
 {
@@ -1001,13 +1023,36 @@ static gboolean system_allowed(const char *name)
 		"adguardteam.github.io",
 	};
 
-	for (guint i = 0; i < G_N_ELEMENTS(names); i++) {
-		gsize nl = strlen(name), l = strlen(names[i]);
+	return in_domains(name, names, G_N_ELEMENTS(names));
+}
 
-		if (nl >= l && !strcmp(name + nl - l, names[i]) && (nl == l || name[nl - l - 1] == '.'))
-			return TRUE;
-	}
-	return FALSE;
+static gboolean local_name(const char *name);
+static gboolean network_domain(const char *name);
+
+/* What works with an allowlist without a rule; an own rule still blocks it. The names are what the
+ * system services of a phone asked in a week (December 2026). Not by the service that asks:
+ * every app of Android asks as waydroid-container.service */
+static gboolean allowlist_base(const char *name, const char *app)
+{
+	static const char *const names[] = {
+		/* Updates and apps: our repository (also the list of CVEs), Arch Linux ARM and its
+		 * mirrors, Flathub */
+		"plinius.cais.de",
+		"archlinuxarm.org",
+		"dl.flathub.org",
+		/* pacman's keys, Arch's security notices */
+		"openpgpkey.archlinux.org",
+		"openpgpkey.master-key.archlinux.org",
+		"security.archlinux.org",
+		/* GPS assistance (plinius-epo) */
+		"uepodownload.mediatek.com",
+		"ugepodownload.mediatek.com",
+	};
+
+	/* MMS: the provider's server, another one for each SIM card */
+	if (!g_strcmp0(app, "user/mmsd.service"))
+		return TRUE;
+	return in_domains(name, names, G_N_ELEMENTS(names)) || local_name(name) || network_domain(name);
 }
 
 static void decision_clear(Decision *d)
@@ -1060,6 +1105,10 @@ static Decision decide(const char *name, const char *app)
 	if (block.found) {
 		d.status = STATUS_BLOCKED_RULE;
 		d.reason = filter_rule_text(block.domain, block.flags);
+		return d;
+	}
+	if (self.s.allowed_only) {
+		d.status = allowlist_base(name, app) ? STATUS_ALLOWED_SYSTEM : STATUS_BLOCKED_UNLISTED;
 		return d;
 	}
 	for (guint i = 0; i < self.lists->len; i++) {
@@ -2356,7 +2405,7 @@ static void load_log(void)
 
 		g_variant_get(row, LOG_TYPE, &e.id, &e.time, &e.name, &e.type, &kind, &e.client, &status, &e.reason, &e.via,
 			      &e.answer, &e.upstream, &e.duration, &rcode, &e.cached, &e.app);
-		e.status = status <= STATUS_BLOCKED_SPECIAL ? status : STATUS_PASSED;
+		e.status = status <= STATUS_BLOCKED_UNLISTED ? status : STATUS_PASSED;
 		e.rcode = rcode;
 		for (guint k = 0; k < G_N_ELEMENTS(client_kinds); k++)
 			if (!strcmp(kind, client_kinds[k]))
@@ -4867,6 +4916,7 @@ static const char introspection[] =
 	"  <property name='Enabled' type='b' access='readwrite'/>"
 	"  <property name='Status' type='s' access='read'/>"
 	"  <property name='PausedUntil' type='x' access='read'/>"
+	"  <property name='AllowedOnly' type='b' access='readwrite'/>"
 	"  <property name='BlockMode' type='s' access='readwrite'/>"
 	"  <property name='CustomServers' type='b' access='readwrite'/>"
 	"  <property name='Servers' type='as' access='readwrite'/>"
@@ -4995,6 +5045,8 @@ static GVariant *get_property(const char *name)
 		return g_variant_new_string(self.status ? self.status : "off");
 	if (!strcmp(name, "PausedUntil"))
 		return g_variant_new_int64(paused() ? self.paused_until : 0);
+	if (!strcmp(name, "AllowedOnly"))
+		return g_variant_new_boolean(s->allowed_only);
 	if (!strcmp(name, "BlockMode"))
 		return g_variant_new_string(s->block_mode);
 	if (!strcmp(name, "CustomServers"))
@@ -5475,6 +5527,10 @@ static gboolean on_set_property(GDBusConnection *bus, const char *sender, const 
 		/* Turned on for the first time: the lists come right away */
 		if (s->enabled)
 			schedule_updates(1);
+	} else if (!strcmp(property, "AllowedOnly")) {
+		s->allowed_only = g_variant_get_boolean(value);
+		cache_flush();
+		settings_changed(property);
 	} else if (!strcmp(property, "BlockMode")) {
 		const char *mode = g_variant_get_string(value, NULL);
 

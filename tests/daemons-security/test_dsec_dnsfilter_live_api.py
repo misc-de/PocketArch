@@ -25,17 +25,17 @@ def gi_glib():
 
 def test_first_start_has_the_defaults_and_one_list(live):
     r = live.run(*[f"get {ADMIN} {p}" for p in (
-        "Enabled", "Status", "PausedUntil", "BlockMode", "CustomServers", "Servers", "NetworkServers",
+        "Enabled", "Status", "PausedUntil", "AllowedOnly", "BlockMode", "CustomServers", "Servers", "NetworkServers",
         "LocalViaNetwork", "SharedClients", "RedirectDns", "BlockEncryptedDns", "KeepLog", "LogSize",
         "StatsDays", "UpdateInterval", "UpdateOnMobileData", "RuleCount")], "get :1.5 Lists",
         "timers on_idle_exit", "show bus", sysbus=False)
-    assert [unpack(x) for x in r[:17]] == [False, "off", 0, "null-ip", False, [], [], True, True, True,
+    assert [unpack(x) for x in r[:18]] == [False, "off", 0, False, "null-ip", False, [], [], True, True, True,
                                            True, False, 5000, 7, 24, False, 0]
-    lst, = unpack(r[17])
+    lst, = unpack(r[18])
     assert (lst["id"], lst["enabled"], lst["catalog"], lst["rules"]) == ("hagezi-normal", True, True, 0)
     # Off: the service leaves after two minutes unless someone asks
-    assert r[18] == "timers 120000"
-    assert r[19] == "system"
+    assert r[19] == "timers 120000"
+    assert r[20] == "system"
     assert file_mode(live.state) == 0o700
     assert file_mode(live.state / "lists") == 0o600
     assert (live.state / "compiled").is_dir()
@@ -142,11 +142,21 @@ def test_statistics_and_log_are_saved_on_exit_and_by_the_timer(live, dns):
     assert not (live.state / "querylog").exists()
 
 
+def test_the_allowlist_is_kept_and_its_blocks_stay_in_the_saved_log(live, dns):
+    write_settings(live, enabled=True, custom_servers=True, servers=[dns.addr], keep_log=True)
+    live.run("set :1.5 AllowedOnly true", f"uq {query('a.test')}", "quit", quits=True)
+    assert "allowed-only=true" in (live.state / "settings").read_text()
+    r = live.run("get :1.5 AllowedOnly", LOG_ALL, "call :1.5 Check ('a.test',)", "quit", quits=True)
+    assert unpack(r[0]) is True
+    assert [(e["name"], e["status"]) for e in log_entries(r[1])] == [("a.test", 9)]
+    assert unpack(r[2]) == (9, "")
+
+
 # ---- Who may ----
 
 @pytest.mark.parametrize("call", [
     "call :1.9 GetRules -", "call :1.9 Pause (uint32 5,)", "get :1.9 Servers", "get :1.9 Lists",
-    "set :1.9 Enabled true", "set :1.9 BlockMode 'nxdomain'",
+    "set :1.9 Enabled true", "set :1.9 AllowedOnly false", "set :1.9 BlockMode 'nxdomain'",
 ])
 def test_only_an_administrator_in_front_of_the_phone(live, call):
     r = live.run("bus caller 1002", call, "bus caller 1001", call, system=True, path_env="")

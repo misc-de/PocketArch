@@ -80,6 +80,68 @@ def test_decide(harness, tmp_path, name, app, rules, lists, result):
     assert decide(harness, tmp_path, name, app, rules, lists) == result
 
 
+# ---- Only what is allowed (AllowedOnly) ----
+
+@pytest.mark.parametrize("name,app,rules,result", [
+    # No rule: blocked, also for an app and for a service of the system
+    ("shop.test", None, [], "BLOCKED_UNLISTED -"),
+    ("shop.test", "app/firefox", [], "BLOCKED_UNLISTED -"),
+    # All of Android asks as this service: it may not pass as a part of the system
+    ("shop.test", "system/waydroid-container.service", [], "BLOCKED_UNLISTED -"),
+    # An own rule opens it, with its subdomains or without, for all or for one app
+    ("www.shop.test", None, ["@@||shop.test^"], "ALLOWED_RULE @@||shop.test^"),
+    ("www.shop.test", None, ["@@|shop.test^"], "BLOCKED_UNLISTED -"),
+    ("shop.test", "app/firefox", ["@@||shop.test^$app=app/firefox"],
+     "ALLOWED_RULE @@||shop.test^$app=app/firefox"),
+    ("shop.test", "app/maps", ["@@||shop.test^$app=app/firefox"], "BLOCKED_UNLISTED -"),
+    ("shop.test", None, ["||shop.test^"], "BLOCKED_RULE ||shop.test^"),
+    # The phone itself: the connectivity check, updates and their keys, GPS assistance, MMS
+    ("ping.archlinux.org", None, [], "ALLOWED_SYSTEM -"),
+    ("plinius.cais.de", None, [], "ALLOWED_SYSTEM -"),
+    ("de3.mirror.archlinuxarm.org", None, [], "ALLOWED_SYSTEM -"),
+    ("openpgpkey.archlinux.org", None, [], "ALLOWED_SYSTEM -"),
+    ("ugepodownload.mediatek.com", None, [], "ALLOWED_SYSTEM -"),
+    ("mms.provider.test", "user/mmsd.service", [], "ALLOWED_SYSTEM -"),
+    ("mms.provider.test", "app/firefox", [], "BLOCKED_UNLISTED -"),
+    ("archlinux.org", None, [], "BLOCKED_UNLISTED -"),
+    ("notarchlinuxarm.org", None, [], "BLOCKED_UNLISTED -"),
+    # ... which an own rule still blocks, unlike the connectivity check
+    ("dl.flathub.org", None, ["||flathub.org^"], "BLOCKED_RULE ||flathub.org^"),
+    # The local network: it never leaves it
+    ("printer.local", None, [], "ALLOWED_SYSTEM -"),
+    ("router", None, [], "ALLOWED_SYSTEM -"),
+    ("1.2.0.10.in-addr.arpa", None, [], "ALLOWED_SYSTEM -"),
+    ("nas.home.example", None, [], "ALLOWED_SYSTEM -"),
+    ("home.example.test", None, [], "BLOCKED_UNLISTED -"),
+    ("use-application-dns.net", None, [], "BLOCKED_SPECIAL -"),
+])
+def test_only_allowed_names_pass(harness, tmp_path, name, app, rules, result):
+    assert decide(harness, tmp_path, name, app, rules,
+                  pre=["only 1", "domain ~home.example"]) == result
+
+
+def test_the_lists_have_no_say_in_an_allowlist(harness, tmp_path):
+    lists = ["@@||shop.test^", "||ads.test^"]
+    # Neither does an exception of a list open a name, nor does a block name the list as the reason
+    for name in ("shop.test", "ads.test"):
+        assert decide(harness, tmp_path, name, lists=lists, pre=["only 1"]) == "BLOCKED_UNLISTED -"
+    assert decide(harness, tmp_path, "ads.test", rules=["@@||ads.test^"], lists=["||ads.test^$important"],
+                  pre=["only 1"]) == "ALLOWED_RULE @@||ads.test^"
+    # Back with the lists: as before
+    assert decide(harness, tmp_path, "ads.test", lists=lists, pre=["only 1", "only 0"]) == "BLOCKED_LIST L1"
+
+
+def test_what_the_allowlist_opens_is_no_exception_with_the_lists(harness, tmp_path):
+    # With the blocklists the phone's update servers are names like any other
+    assert decide(harness, tmp_path, "plinius.cais.de") == "PASSED -"
+    assert decide(harness, tmp_path, "mms.provider.test", "user/mmsd.service",
+                  lists=["||provider.test^"]) == "BLOCKED_LIST L0"
+
+
+def test_a_pause_lets_everything_through_an_allowlist(harness, tmp_path):
+    assert decide(harness, tmp_path, "shop.test", pre=["only 1", "pause 600"]) == "UNFILTERED -"
+
+
 def test_filter_off_or_paused_filters_nothing(harness, tmp_path):
     assert decide(harness, tmp_path, "ads.test", rules=["||ads.test^"],
                   pre=["enable 0"]) == "UNFILTERED -"

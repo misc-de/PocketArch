@@ -29,6 +29,7 @@
 static const char *const status_names[] = {
     "PASSED", "ALLOWED_RULE", "ALLOWED_LIST", "ALLOWED_SYSTEM", "BLOCKED_LIST",
     "BLOCKED_RULE", "UNFILTERED", "FAILED", "BLOCKED_SPECIAL",
+    "BLOCKED_UNLISTED",
 };
 
 static const char *
@@ -45,6 +46,7 @@ main (void)
     setvbuf (stdout, NULL, _IOLBF, 0);
     self.rules = g_ptr_array_new_with_free_func (g_free);
     self.lists = g_ptr_array_new ();
+    self.links = g_ptr_array_new ();
     self.s.enabled = TRUE;
     self.system = TRUE;
     rebuild_own ();
@@ -58,6 +60,16 @@ main (void)
             continue;
         if (sscanf (line, "enable %ld", &n) == 1) {
             self.s.enabled = n != 0;
+            puts ("ok");
+        } else if (sscanf (line, "only %ld", &n) == 1) {
+            self.s.allowed_only = n != 0;
+            puts ("ok");
+        } else if (sscanf (line, "domain %4095s", a) == 1) {
+            NetLink *l = g_new0 (NetLink, 1);
+
+            l->domains = g_new0 (char *, 2);
+            l->domains[0] = g_strdup (a);
+            g_ptr_array_add (self.links, l);
             puts ("ok");
         } else if (sscanf (line, "pause %ld", &n) == 1) {
             self.paused_until = now_s () + n;

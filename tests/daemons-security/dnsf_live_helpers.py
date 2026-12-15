@@ -28,7 +28,8 @@ dhw = load_script(REPO / "tests" / "daemons-hw" / "dhw_harness.py", "dhw_harness
 TYPES = {"A": 1, "NS": 2, "CNAME": 5, "SOA": 6, "MX": 15, "TXT": 16, "AAAA": 28, "OPT": 41}
 NAMES = {v: k for k, v in TYPES.items()}
 STATUS = ["PASSED", "ALLOWED_RULE", "ALLOWED_LIST", "ALLOWED_SYSTEM", "BLOCKED_LIST",
-          "BLOCKED_RULE", "UNFILTERED", "FAILED", "BLOCKED_SPECIAL"]
+          "BLOCKED_RULE", "UNFILTERED", "FAILED", "BLOCKED_SPECIAL",
+          "BLOCKED_UNLISTED"]
 
 
 # ---- The harness ----

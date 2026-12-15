@@ -191,6 +191,25 @@ def test_blocked_names_get_the_block_answer_and_never_reach_a_server(live, dns, 
     assert e["answer"] == ({"A": "0.0.0.0", "AAAA": "::"}.get(qtype, "") if mode == "null-ip" else "")
 
 
+def test_only_allowed_names_reach_a_server(live, dns, zone):
+    zone.names["shop.test"] = {"cname": "edge.cdn.example", "a": ["192.0.2.10"]}
+    zone.names["other.test"] = {"a": ["192.0.2.11"]}
+    filtering(live, [dns.addr])
+    ask = [f"uq {query('shop.test')}", f"uq {query('other.test')}"]
+    r = live.run(*ask, "set :1.5 AllowedOnly true", *ask, "call :1.5 AddRule ('@@shop.test',)", *ask,
+                 LOG_ALL, "call :1.5 GetStats (uint32 1,)", "set :1.5 AllowedOnly false", ask[1])
+    assert [bool(Msg(r[i]).rcode == 0 and Msg(r[i]).answers) for i in (0, 1)] == [True, True]
+    # Switched on: also what was in the cache is blocked
+    assert [Msg(r[i]).answers for i in (3, 4)] == [[("A", 10, "0.0.0.0")]] * 2
+    # The rule opens its name, whatever CNAME it leads to
+    assert Msg(r[6]).answers == [("CNAME", 300, "edge.cdn.example"), ("A", 300, "192.0.2.10")]
+    assert Msg(r[7]).answers == [("A", 10, "0.0.0.0")]
+    assert [e["status"] for e in reversed(get_log(r[8]))] == [0, 0, 9, 9, 1, 9]
+    assert unpack(r[9])[0]["blocked"] == 3
+    # Back with the blocklists
+    assert Msg(r[11]).addrs == ["192.0.2.11"]
+
+
 def test_firefox_canary_gets_nxdomain_whatever_the_mode(live, dns, zone):
     filtering(live, [dns.addr], block_mode="refused")
     r = live.run(f"uq {query('use-application-dns.net')}")
