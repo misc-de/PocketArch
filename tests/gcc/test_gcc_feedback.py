@@ -77,7 +77,7 @@ gcc_test_call (GccTest *t, const char *name, JsonArray *args, JsonBuilder *resul
 
 CHANNELS = ["Calls", "Messages", "Email", "Other Notifications", "Alarms", "Keyboard", "Alert Sound"]
 STEREO = ["phone-incoming-call", "phone-outgoing-calling", "alarm-clock-elapsed", "message-new-instant",
-          "message", "bell", "complete", "dialog-information", "audio-volume-change", "dialog-warning",
+          "message-new-email", "message", "bell", "complete", "dialog-information", "audio-volume-change", "dialog-warning",
           "window-attention", "service-login"]
 ALERTS = ["click", "hum", "string", "swing"]
 OGG = b"OggS" + bytes(24) + b"\x01vorbis" + bytes(29)
@@ -207,7 +207,7 @@ def test_first_page_lists_every_kind_with_its_defaults(program, gcc_world, fb):
     assert summaries(s) == {
         "Calls": "Ringing · Default Vibration",
         "Messages": "New Message · Default Vibration",
-        "Email": "Message · Default Vibration",
+        "Email": "Email · Default Vibration",
         "Other Notifications": "No Sound · Default Vibration",
         "Alarms": "Alarm Clock · Default Vibration",
         "Keyboard": "No Sound · Default Vibration",
@@ -320,7 +320,7 @@ def test_choices_are_read_back_from_the_theme_file(program, gcc_world, fb):
     assert summaries(r.dump("main")) == {
         "Calls": "Bell · Continuous, 40 %",
         "Messages": "No Sound · Default Vibration",
-        "Email": "Message · Default Vibration",
+        "Email": "Email · Default Vibration",
         "Other Notifications": "No Sound · Double, 60 %",
         "Alarms": "Alarm Clock · No Vibration",
         # Weaker than the weakest strength offered: the weakest
@@ -344,7 +344,7 @@ def test_odd_entries_of_a_hand_written_theme_are_skipped(program, gcc_world, fb)
     s = summaries(r.dump("main"))
     assert s["Calls"] == "Ringing · Default Vibration"
     assert s["Messages"] == "New Message · Default Vibration"
-    assert s["Email"] == "Message · Default Vibration"
+    assert s["Email"] == "Email · Default Vibration"
     # The first quiet profile counts, the second is not read
     assert s["Other Notifications"] == "No Sound · Default Vibration"
     assert s["Alarms"] == "Alarm Clock · Default Vibration"
@@ -374,7 +374,7 @@ def test_the_theme_before_is_the_parent(program, gcc_world, fb, current, file, p
     # The file's entries are only taken while it is the theme
     email = summaries(r.dump("main"))["Email"]
     assert email == ("No Sound · Default Vibration" if current == "plinius" and isinstance(file, dict)
-                     else "Message · Default Vibration")
+                     else "Email · Default Vibration")
 
 
 def test_no_sound_previews_without_a_sound_context(program, gcc_world, fb):
@@ -397,7 +397,7 @@ def test_sound_page_offers_default_none_and_the_system_sounds(program, gcc_world
     assert s.one(type="AdwActionRow", text="Default")["subtitle"] == "Ringing"
     assert checked(s) == ["Default"]
     assert group_rows(s, "System Sounds") == [
-        "Ringing", "Calling", "Alarm Clock", "New Message", "Message", "Bell", "Complete", "Information",
+        "Ringing", "Calling", "Alarm Clock", "New Message", "Email", "Message", "Bell", "Complete", "Information",
         "Tick", "Warning", "Attention", "Click", "Hum", "String", "Swing"]
     assert group_rows(s, "Own Sounds") == []
     assert s.one(type="AdwPreferencesGroup", text="Own Sounds")["subtitle"] == (

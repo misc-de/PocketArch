@@ -266,6 +266,8 @@ check_host
 # gtk3-plinius: the same for scrolling, Phosh's app grid jumped back and forth by whole rows.
 # Named here, else pacman takes gtk3. geoclue-plinius: GNOME Maps gets every location after the
 # first. Named here, else pacman takes geoclue for gnss-nmea-bridge and the others.
+# sound-theme-freedesktop-plinius: the phone's own ringtone, alarm and other sounds. Named here,
+# else pacman takes sound-theme-freedesktop for libcanberra.
 # xdg-desktop-portal-plinius: the portals know the apps Phosh starts by D-Bus activation (Fractal),
 # which otherwise share one permission entry with every app without an id. Named here, else
 # pacman takes xdg-desktop-portal.
@@ -409,7 +411,7 @@ packages=(base openssh sudo device-volla-ansuz hybris-tls-relocate
 	networkmanager wpa_supplicant-plinius dnsmasq iptables-legacy iw bluez bluez-utils bluebinder feedbackd vibrator-ff-bridge
 	ofono-sailfish ofono-binder-plugin ofono2mm nfcd nfcd-binder-plugin gnss-nmea-bridge audio-hal-bridge
 	sensor-proxy-bridge camera-hal-bridge snapshot-plinius gnome-clocks-plinius phosh-tour-plinius gnome-usage-plinius gnome-keyring-plinius rtkit gnome-control-center-plinius
-	gnome-online-accounts-plinius chatty-plinius libhandy-plinius gtk3-plinius geoclue-plinius xdg-desktop-portal-plinius
+	gnome-online-accounts-plinius chatty-plinius libhandy-plinius gtk3-plinius geoclue-plinius xdg-desktop-portal-plinius sound-theme-freedesktop-plinius
 	plinius-kmod plinius-torch glibc-locales lpac plinius-wake plinius-assist plinius-sar plinius-datawatch plinius-datausage plinius-kmsg plinius-powerhint plinius-auracast plinius-steps cups
 	plinius-pdf-printer plinius-remote biomd biomd-fprintd biomd-session plinius-udfps plinius-charge
 	ofono-binder-plugin-ext-mtk plinius-pinguard plinius-software schwupp plinius-send-to-tv plinius-multimedia xdg-desktop-portal-wlr-plinius

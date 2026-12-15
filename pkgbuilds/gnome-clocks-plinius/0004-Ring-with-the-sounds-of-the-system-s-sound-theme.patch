@@ -1,0 +1,74 @@
+From 3d77ef2bbf4d9e6c6e381aeeb6c9ff5fd0cf57d9 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 10:53:35 +0100
+Subject: [PATCH] Ring with the sounds of the system's sound theme
+
+A new alarm rang with "Toys", one without a stored sound (set by the
+voice assistant, or before Clocks 50) with "Beep-Beep", and a timer with
+a sound built into Clocks, none of them one of the phone's own sounds.
+New alarms and those without a sound now ring with the sound theme's
+alarm, which is in the list as "AER", and timers end with its
+"complete". An alarm's chosen sound stays.
+
+The timer's own complete.oga stays in the resources, unused.
+---
+ src/alarm-item.vala        | 6 +++---
+ src/alarm-sound-model.vala | 4 +++-
+ src/timer-face.vala        | 2 +-
+ 3 files changed, 7 insertions(+), 5 deletions(-)
+
+diff --git a/src/alarm-item.vala b/src/alarm-item.vala
+index bf365745..58a94586 100644
+--- a/src/alarm-item.vala
++++ b/src/alarm-item.vala
+@@ -393,9 +393,9 @@ private class Item : Object, ContentItem {
+             alarm.days = days;
+             alarm.ring_minutes = ring_minutes;
+             alarm.snooze_minutes = snooze_minutes;
+-            // Prior to 50 alarms only had one sound. If there is no
+-            // sound stored, fall back to it.
+-            alarm.sound_file = sound_file ?? SoundModel.build_fallback_file ();
++            // No sound stored: an alarm from before 50 or one another
++            // program has set
++            alarm.sound_file = sound_file ?? SoundModel.build_default_file ();
+             return alarm;
+         } else {
+             warning ("Invalid alarm %s", name != null ? (string) name : "[unnamed]");
+diff --git a/src/alarm-sound-model.vala b/src/alarm-sound-model.vala
+index f93a724c..136965a9 100644
+--- a/src/alarm-sound-model.vala
++++ b/src/alarm-sound-model.vala
+@@ -33,6 +33,8 @@ private class SoundModel : ListModel, Object {
+         // See https://gitlab.freedesktop.org/gstreamer/gstreamer/-/issues/1200
+         // for more information.
+ 
++        // The alarm of the system's sound theme, the name of its set of sounds
++        store.append (new Sound (build_default_file (), "AER"));
+         // Translators: An alarm sound name
+         store.append (new Sound (build_fallback_file (), _("Beep-Beep")));
+         // Translators: An alarm sound name
+@@ -90,7 +92,7 @@ private class SoundModel : ListModel, Object {
+     }
+ 
+     public static File build_default_file () {
+-        return build_alarms_dir_file ().get_child ("toys.oga");
++        return File.new_build_filename (Config.DATADIR, "sounds/freedesktop/stereo/alarm-clock-elapsed.oga");
+     }
+ 
+     // Prior to 50 alarms only used the "alarm-clock-elapsed" sound,
+diff --git a/src/timer-face.vala b/src/timer-face.vala
+index 0f44d10d..a569b95b 100644
+--- a/src/timer-face.vala
++++ b/src/timer-face.vala
+@@ -73,7 +73,7 @@ public class Face : Adw.Bin, Clocks.Clock {
+             this.is_running = this.get_total_active_timers () != 0;
+         });
+ 
+-        bell = new Utils.Bell (GLib.File.new_for_uri ("resource:///org/gnome/clocks/sounds/complete.oga"));
++        bell = new Utils.Bell (GLib.File.new_build_filename (Config.DATADIR, "sounds/freedesktop/stereo/complete.oga"));
+         notification = new GLib.Notification (_("Time is up!"));
+         notification.set_body (_("Timer countdown finished"));
+         notification.set_priority (HIGH);
+-- 
+2.56.1
+
