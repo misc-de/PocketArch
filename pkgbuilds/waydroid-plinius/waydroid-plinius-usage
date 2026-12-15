@@ -8,8 +8,9 @@ only sizes. Prints JSON, in bytes on the disk:
 
   system  Android's image and Waydroid's set-up of the phone (shared by every user)
   apps    the calling user's Android: apps, their data, accounts, settings
-          (~/.local/share/waydroid)
-  files   the calling user's ~/Android, Android's internal storage (photos, downloads)
+          (~/.local/share/waydroid without files)
+  files   the calling user's ~/Android, Android's internal storage (photos, downloads): the
+          directory data/media/0 there, which ~/Android is a link to
   gsf_id  the Android ID of Google's services in the calling user's Android (null without them):
           Google asks for it to register a phone it does not know (google.com/android/uncertified)
 
@@ -200,10 +201,13 @@ def main(argv):
     except KeyError:
         print(f"waydroid-plinius-usage: no user {uid}", file=sys.stderr)
         return 1
+    android = os.path.join(home, ".local", "share", "waydroid")
+    storage = tree_size(os.path.join(android, "data", "media", "0"))
     result = {
         "system": images_size() + tree_size(WORK),
-        "apps": tree_size(os.path.join(home, ".local", "share", "waydroid")),
-        "files": tree_size(os.path.join(home, "Android")),
+        "apps": max(0, tree_size(android) - storage),
+        # A directory ~/Android: an earlier version's, until Android's next start
+        "files": storage + tree_size(os.path.join(home, "Android")),
         "gsf_id": gsf_id(home),
     }
     print(json.dumps(result))

@@ -1,4 +1,4 @@
-From f71164c9ab466d55d37d729d013025d74e640b1f Mon Sep 17 00:00:00 2001
+From 2066377530c66bed6e78c9dac57568af41d88bf3 Mon Sep 17 00:00:00 2001
 From: misc-de <misc-de@users.noreply.github.com>
 Date: Tue, 1 Dec 2026 10:00:00 +0100
 Subject: [PATCH] lxc: Bind the session's paths only as root's own mounts
@@ -42,7 +42,7 @@ index 6f67e82..3ca1ed0 100644
          with suppress(Exception):
              helpers.mount.umount_all(args, tools.config.defaults["data"])
 diff --git a/tools/helpers/lxc.py b/tools/helpers/lxc.py
-index a9566a3..9cd8985 100644
+index 13a6bee..68b819c 100644
 --- a/tools/helpers/lxc.py
 +++ b/tools/helpers/lxc.py
 @@ -199,17 +199,28 @@ def generate_session_lxc_config(args, session):
@@ -79,16 +79,16 @@ index a9566a3..9cd8985 100644
          raise OSError("Failed to bind userdata")
  
      # Android's /metadata (aconfig flags, APEX sessions, vold), next to the user's data; only a
-@@ -442,6 +453,9 @@ def plinius_bind(session, kind, path):
+@@ -438,6 +449,9 @@ def plinius_bind(session, kind, path):
          logging.warning(line)
      return bind.stdout.strip()
  
 +# Plinius: takes root's mounts of the session's paths away again (as the container stops)
 +PLINIUS_UNBIND = ["/usr/lib/waydroid-plinius/waydroid-plinius-setup", "--unbind"]
 +
- # Plinius: gives the user Android's internal storage as ~/Android and prints root's mount of it,
- # as PLINIUS_BIND does (or nothing)
+ # Plinius: gives the user Android's internal storage as ~/Android
  PLINIUS_ANDROID_DIR = ["/usr/lib/waydroid-plinius/waydroid-plinius-setup", "--android-dir"]
+ 
 -- 
 2.56.1
 

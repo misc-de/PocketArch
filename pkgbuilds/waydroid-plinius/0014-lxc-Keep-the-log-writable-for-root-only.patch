@@ -1,4 +1,4 @@
-From bbce0e81bc435631379e1b43789a6027f1462a20 Mon Sep 17 00:00:00 2001
+From 73ca2ee813bcfcc669e1b78c6ebcf06cfc34cca3 Mon Sep 17 00:00:00 2001
 From: misc-de <misc-de@users.noreply.github.com>
 Date: Tue, 15 Dec 2026 07:06:46 +0100
 Subject: [PATCH] lxc: Keep the log writable for root only
@@ -12,10 +12,10 @@ works with 0644. "waydroid log --clear-log" needs root now.
  1 file changed, 3 insertions(+), 2 deletions(-)
 
 diff --git a/tools/helpers/lxc.py b/tools/helpers/lxc.py
-index 9cd8985..e36067b 100644
+index 68b819c..c976e48 100644
 --- a/tools/helpers/lxc.py
 +++ b/tools/helpers/lxc.py
-@@ -470,9 +470,10 @@ def start(args):
+@@ -465,9 +465,10 @@ def start(args):
                 "-F", "-n", "waydroid", "--", "/init"]
      tools.helpers.run.user(args, command, output="background")
      wait_for_running(args)
@@ -28,3 +28,6 @@ index 9cd8985..e36067b 100644
  
  def stop(args):
      command = ["lxc-stop", "-P",
+-- 
+2.56.1
+

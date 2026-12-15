@@ -696,58 +696,68 @@ def setfacl_targets(fake_bin):
     return [(int(ino), path) for ino, path in (line.split(" ", 1) for line in lines)]
 
 
+def android_storage(phosh):
+    """Android's storage in the user's Waydroid data, ~/Android the link to it."""
+    storage = phosh.home / ".local" / "share" / "waydroid" / "data" / "media" / "0"
+    storage.mkdir(parents=True)
+    (phosh.home / "Android").symlink_to(".local/share/waydroid/data/media/0")
+    return storage
+
+
 def test_access_to_android_storage_after_boot(phosh, fake_bin, monkeypatch):
     fake_bin.stub("setfacl", SETFACL)
     monkeypatch.setattr(phosh, "AID_MEDIA_RW", os.getuid())
-    (phosh.home / "Android").mkdir()
+    storage = android_storage(phosh)
     assert phosh.apply_settings() == "plinius"
-    [call] = fake_bin.calls("setfacl")
-    # setfacl gets the directory opened, not its name
-    assert call[:3] == ["-m", "u:32011:rwx,d:u:32011:rwx", "--"] and call[3].startswith("/proc/self/fd/")
-    assert setfacl_targets(fake_bin) == [((phosh.home / "Android").stat().st_ino, str(phosh.home / "Android"))]
+    through, access = fake_bin.calls("setfacl")
+    # setfacl gets the directories opened, not their names: only through media, to what is in it
+    assert through[:3] == ["-m", "u:32011:x", "--"] and through[3].startswith("/proc/self/fd/")
+    assert access[:3] == ["-m", "u:32011:rwx,d:u:32011:rwx", "--"] and access[3].startswith("/proc/self/fd/")
+    assert setfacl_targets(fake_bin) == [(d.stat().st_ino, str(d)) for d in (storage.parent, storage)]
 
 
 def test_access_never_through_a_link_swapped_in(phosh, fake_bin, monkeypatch, tmp_path):
-    # The user swaps ~/Android for a link to a directory of root's between the check and setfacl:
-    # the ACL lands on the directory checked, which the user has moved away
+    # The user swaps the Waydroid data for a link to a directory of root's between the check and
+    # setfacl: the ACL lands on the directories checked, which the user has moved away
     fake_bin.stub("setfacl", SETFACL)
     monkeypatch.setattr(phosh, "AID_MEDIA_RW", os.getuid())
-    android, victim = phosh.home / "Android", tmp_path / "etc"
-    android.mkdir()
-    victim.mkdir()
-    checked = android.stat().st_ino
-    monkeypatch.setenv("FAKE_SWAP", "%s %s" % (android, victim))
+    storage, victim = android_storage(phosh), tmp_path / "etc"
+    (victim / "media" / "0").mkdir(parents=True)
+    checked = [d.stat().st_ino for d in (storage.parent, storage)]
+    data = storage.parent.parent
+    monkeypatch.setenv("FAKE_SWAP", "%s %s" % (data, victim))
     assert phosh.android_dir_access("plinius") is True
-    assert android.is_symlink()
-    assert setfacl_targets(fake_bin) == [(checked, str(phosh.home / "Android.orig"))]
-    assert victim.stat().st_ino not in [ino for ino, _ in setfacl_targets(fake_bin)]
+    assert data.is_symlink()
+    assert [ino for ino, _ in setfacl_targets(fake_bin)] == checked
 
 
 def test_access_only_to_android_own_storage(phosh, fake_bin, monkeypatch, capsys):
     fake_bin.stub("setfacl", SETFACL)
-    android = phosh.home / "Android"
-    # None there, a user's folder of that name, a symbolic link
+    # None there, no such user, not Android's, a symbolic link on the way
     assert phosh.android_dir_access("plinius") is False
     assert phosh.android_dir_access("nobody2") is False
-    android.mkdir()
+    storage = android_storage(phosh)
     assert phosh.android_dir_access("plinius") is False
-    monkeypatch.setattr(phosh, "AID_MEDIA_RW", __import__("os").getuid())
-    android.rmdir()
-    android.symlink_to(phosh.home / ".config")
+    monkeypatch.setattr(phosh, "AID_MEDIA_RW", os.getuid())
+    storage.rmdir()
+    storage.symlink_to(phosh.home / ".config")
     assert phosh.android_dir_access("plinius") is False
     assert fake_bin.calls("setfacl") == []
-    android.unlink()
-    android.mkdir()
+    storage.unlink()
+    storage.mkdir()
+    before = set(os.listdir("/proc/self/fd"))
     monkeypatch.setenv("FAKE_SETFACL_FAILS", "1")
     assert phosh.android_dir_access("plinius") is False
-    assert "No access for plinius to " + str(android) in capsys.readouterr().err
+    assert "No access for plinius to " + str(storage) in capsys.readouterr().err
+    assert set(os.listdir("/proc/self/fd")) == before
 
 
 def test_access_without_setfacl(phosh, monkeypatch, capsys):
-    monkeypatch.setattr(phosh, "AID_MEDIA_RW", __import__("os").getuid())
-    (phosh.home / "Android").mkdir()
+    monkeypatch.setattr(phosh, "AID_MEDIA_RW", os.getuid())
+    android_storage(phosh)
     monkeypatch.setenv("PATH", "/nonexistent")
     assert phosh.android_dir_access("plinius") is False
+    assert "No access for plinius" in capsys.readouterr().err
 
 
 # ---- Android's time server and connection check: the phone's ----

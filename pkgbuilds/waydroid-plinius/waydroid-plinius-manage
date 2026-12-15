@@ -10,8 +10,9 @@ called pkexec (PKEXEC_UID): reset and remove touch only that user's Android of t
                     with the first Android app. Only before Android is set up.
   reset [--files]   the user's Android as new: its apps, accounts and settings go
                     (~/.local/share/waydroid, the apps' entries in ~/.local/share/applications);
-                    with --files also ~/Android, Android's internal storage (photos, downloads).
-                    Android stops first.
+                    with --files also ~/Android, Android's internal storage (photos, downloads),
+                    which otherwise stays where it is (data/media/0 there, ~/Android is a link
+                    to it) for the new Android. Android stops first.
   remove [--files]  the same, and Android's image and Waydroid's set-up of the phone go too: the
                     container service stops and does not start again until Android is set up
                     anew. The Android data of the phone's other users stays, for a new set-up.
@@ -50,6 +51,8 @@ STOP = ["gdbus", "call", "--system", "--dest", "id.waydro.Container", "--object-
 USER_DATA = (".local", "share", "waydroid")
 USER_APPS = (".local", "share", "applications")
 USER_FILES = ("Android",)
+# Android's internal storage below USER_DATA
+USER_STORAGE = ("data", "media", "0")
 # The entries Waydroid writes for Android's apps
 APP_ENTRY = re.compile(r"waydroid\.[A-Za-z0-9_.]+\.desktop")
 TIMEOUT = 600
@@ -122,6 +125,28 @@ def delete_entry(dir_fd, name):
         os.unlink(name, dir_fd=dir_fd)
 
 
+def delete_but(dir_fd, name, keep):
+    """Deletes name in dir_fd as delete_entry does, but the directory of the path keep below it
+    stays with everything in it, and with it the directories on its way."""
+    fd = open_dir(dir_fd, name)
+    if fd is None:
+        delete_entry(dir_fd, name)
+        return
+    try:
+        for entry in os.listdir(fd):
+            if entry != keep[0]:
+                delete_entry(fd, entry)
+            elif keep[1:]:
+                delete_but(fd, entry, keep[1:])
+            elif not stat.S_ISDIR(os.lstat(entry, dir_fd=fd).st_mode):
+                delete_entry(fd, entry)
+        empty = not os.listdir(fd)
+    finally:
+        os.close(fd)
+    if empty:
+        os.rmdir(name, dir_fd=dir_fd)
+
+
 def in_home(home, parts, action):
     """action(fd, last) with fd the directory of parts[:-1] below home, opened without following
     links; nothing if one of them is no directory."""
@@ -153,8 +178,9 @@ def delete_app_entries(fd, name):
 
 
 def delete_user_android(home, files):
-    """The user's Android data, the entries of its apps and, with files, ~/Android."""
-    in_home(home, USER_DATA, delete_entry)
+    """The user's Android data, the entries of its apps and, with files, Android's storage and
+    ~/Android."""
+    in_home(home, USER_DATA, delete_entry if files else lambda fd, name: delete_but(fd, name, USER_STORAGE))
     in_home(home, USER_APPS, delete_app_entries)
     if files:
         in_home(home, USER_FILES, delete_entry)

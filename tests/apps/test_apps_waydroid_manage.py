@@ -110,12 +110,22 @@ class World:
         for name in ("waydroid.com.example.desktop", "waydroid.org.lineageos.jelly.desktop", "Waydroid.desktop",
                      "org.gnome.Maps.desktop", "waydroid.bad name.desktop"):
             (apps / name).write_text("[Desktop Entry]\n")
-        (self.home / "Android" / "DCIM").mkdir(parents=True)
-        (self.home / "Android" / "DCIM" / "photo.jpg").write_bytes(b"jpg")
+        storage = share / "waydroid" / "data" / "media" / "0"
+        (storage / "DCIM").mkdir(parents=True)
+        (storage / "DCIM" / "photo.jpg").write_bytes(b"jpg")
+        (self.home / "Android").symlink_to(".local/share/waydroid/data/media/0")
         return share
 
     def run(self, *args):
         return self.mod.main(["waydroid-plinius-manage", *args])
+
+
+# What stays of ~/.local/share/waydroid without --files: Android's storage, where ~/Android leads
+KEPT = ["data", "data/media", "data/media/0", "data/media/0/DCIM", "data/media/0/DCIM/photo.jpg"]
+
+
+def everything_below(top):
+    return sorted(str(p.relative_to(top)) for p in top.rglob("*"))
 
 
 @pytest.fixture
@@ -178,7 +188,8 @@ def test_reset_stops_android_and_deletes_the_users_android(world, capfd):
     assert steps(capfd.readouterr().out) == ["step stop", "step delete"]
     assert world.calls("gdbus") == [["call", "--system", "--dest", "id.waydro.Container", "--object-path",
                                      "/ContainerManager", "--method", "id.waydro.ContainerManager.Stop", "true"]]
-    assert not (share / "waydroid").exists()
+    # All of it but Android's storage
+    assert everything_below(share / "waydroid") == KEPT
     # Only the entries Waydroid writes for Android's apps go
     assert sorted(os.listdir(share / "applications")) == ["Waydroid.desktop", "org.gnome.Maps.desktop",
                                                           "waydroid.bad name.desktop"]
@@ -189,11 +200,41 @@ def test_reset_stops_android_and_deletes_the_users_android(world, capfd):
 
 
 def test_reset_with_files_deletes_android_s_storage_too(world):
-    world.user_android()
+    share = world.user_android()
     world.running("FROZEN")
     assert world.run("reset", "--files") == 0
-    assert not (world.home / "Android").exists()
+    assert not os.path.lexists(world.home / "Android") and not (share / "waydroid").exists()
     assert world.calls("gdbus") != []
+
+
+def test_reset_keeps_the_storage_of_an_earlier_version(world):
+    """~/Android as the directory itself, which Android's next start takes back into its data, and
+    what Android's apps have stored in the data since."""
+    share = world.user_android()
+    (world.home / "Android").unlink()
+    (world.home / "Android" / "Music").mkdir(parents=True)
+    assert world.run("reset") == 0
+    assert (world.home / "Android" / "Music").is_dir()
+    assert everything_below(share / "waydroid") == KEPT
+
+
+@pytest.mark.parametrize("storage", ["none", "link", "file"])
+def test_reset_leaves_nothing_where_there_is_no_storage(world, tmp_path, storage):
+    waydroid = world.home / ".local" / "share" / "waydroid"
+    media = waydroid / "data" / "media"
+    (waydroid / "data" / "app").mkdir(parents=True)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "keep").write_text("x")
+    if storage != "none":
+        media.mkdir()
+    if storage == "link":
+        (media / "0").symlink_to(outside)
+    elif storage == "file":
+        (media / "0").write_text("x")
+    assert world.run("reset") == 0
+    assert not waydroid.exists()
+    assert (outside / "keep").exists()
 
 
 def test_reset_of_a_stopped_android_does_not_call_waydroid(world):
@@ -201,7 +242,7 @@ def test_reset_of_a_stopped_android_does_not_call_waydroid(world):
     world.running("STOPPED")
     assert world.run("reset") == 0
     assert world.calls("gdbus") == []
-    assert not (world.home / ".local" / "share" / "waydroid").exists()
+    assert everything_below(world.home / ".local" / "share" / "waydroid") == KEPT
 
 
 def test_nothing_is_deleted_while_android_still_runs(world, monkeypatch, capfd):
@@ -296,7 +337,7 @@ def test_remove_takes_android_off_the_phone(world, capfd):
     assert world.work.is_dir() and os.listdir(world.work) == []
     assert os.listdir(world.preinstalled) == []
     assert not world.cache.exists()
-    assert not (share / "waydroid").exists()
+    assert everything_below(share / "waydroid") == KEPT
     assert (world.home / "Android" / "DCIM" / "photo.jpg").exists()
 
 
@@ -304,7 +345,8 @@ def test_remove_with_files(world):
     world.set_up()
     world.user_android()
     assert world.run("remove", "--files") == 0
-    assert not (world.home / "Android").exists()
+    assert not os.path.lexists(world.home / "Android")
+    assert not (world.home / ".local" / "share" / "waydroid").exists()
 
 
 def test_remove_keeps_images_it_did_not_put_there(world, tmp_path):
@@ -503,12 +545,20 @@ def test_usage_reports_system_apps_and_files(usage, capsys, tmp_path):
     data = usage.home / ".local" / "share" / "waydroid"
     data.mkdir(parents=True)
     (data / "app").write_bytes(b"a" * 200000)
-    (usage.home / "Android").mkdir()
+    storage = data / "data" / "media" / "0"
+    storage.mkdir(parents=True)
+    (storage / "photo.jpg").write_bytes(b"j" * 100000)
+    (usage.home / "Android").symlink_to(".local/share/waydroid/data/media/0")
     assert usage.main(["waydroid-plinius-usage"]) == 0
     result = json.loads(capsys.readouterr().out)
     assert result == {"system": blocks(images / "system.img") + usage.tree_size(str(usage.work)),
-                      "apps": blocks(data) + blocks(data / "app"),
-                      "files": blocks(usage.home / "Android"), "gsf_id": None}
+                      "apps": sum(blocks(p) for p in (data, data / "app", data / "data", data / "data" / "media")),
+                      "files": blocks(storage) + blocks(storage / "photo.jpg"), "gsf_id": None}
+    # The directory of an earlier version counts with the files
+    (usage.home / "Android").unlink()
+    (usage.home / "Android").mkdir()
+    assert usage.main(["waydroid-plinius-usage"]) == 0
+    assert json.loads(capsys.readouterr().out)["files"] == result["files"] + blocks(usage.home / "Android")
     # Images below Waydroid's own directory count with it, not twice
     (usage.work / "waydroid.cfg").write_text(f"[waydroid]\nimages_path = {usage.work}/images\n")
     assert usage.images_size() == 0

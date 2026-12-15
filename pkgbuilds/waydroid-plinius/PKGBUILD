@@ -4,7 +4,7 @@
 pkgname=waydroid-plinius
 _pkgname=waydroid
 pkgver=1.6.3
-pkgrel=31
+pkgrel=32
 pkgdesc="A container-based approach to boot a full Android system on a regular Linux system (Plinius: the phone's devices and NFC stay as they are, Android gets the phone's hardware through the HAL bridges)"
 arch=('any')
 url="https://waydro.id/"
@@ -85,19 +85,19 @@ sha256sums=('SKIP'
 	'8693dc969daacc97b1afd2154349083fca24aa13746c24f31566b9a3de32f8ac'
 	'8eeb8d7c9c9bd7d0bbc0148d8baa6501c9e3ff11ac00eef41baebb84b669148e'
 	'd96047df6e078209e3b2bd7ef9d6f034aa9c6436ba682a08e8c73f8d6a678218'
-	'abf57999b5060e65e2c7dfcd25fd25939ad5e0c2ce053e001ef5b12c32a4a408'
+	'3fef263a7d51b9aa58fdf2d843e2d19a2db2da5c39d43762c0e14e683cab5ff1'
 	'9d22c4f9f35f435721a0c778ddea7fd04f05de00d275fb43feb3551310500e5a'
 	'71497f528acbabc31d8c4903653feaf0310ef7d7cd7d64cc65c725e90836b101'
-	'2372c1443930ea2ea7a774f4cca3d5bfa8bc1550eeeea47afcfd6fcf88e88218'
+	'b965ff9c1b5c132262f08415c355813af5ce262136d40bcc60691e12a316890e'
 	'8a19c0ded5da991e89ddf21cfcbd4992620c34bb4160f37bebb1975fb2d476db'
 	'9ced37a5f3f2959a04439059da89a67799e0a07a20167133fa64a4acb774b3ba'
-	'fb2288eefe1d43300d5c5560c300d25a3053c294b99fbd5ea7ecbff32e063f8a'
-	'd55b70af79b81dd7ad95d0820782d403b0393a5d22c62daad855b0e56fce5c4a'
-	'f81c2ed4f041cfdb94fed49013c5ea219d5f9a6b048e707300fea466110183a6'
+	'3b5859a8e47193b8b33525f52cb2fa4f142d1d47dbfbaceae14274e61ec9ed54'
+	'250b1764e3040510c2fc102baf16e47ee99319cf11da6839435b4cd1982e6f48'
+	'3135408a4af429178e0a502b44e041dc4f0351c35190753c4b6230d9a16ff739'
 	'a1b70adf318961fa72cd545476a317053faaa5b3ddcbebd2b9fd299c7094c6d6'
 	'89fa3599e3d56b8264f0e3a81347d2dd6fc1bed322dec47bf2039fdfed81433d'
-	'bcb25fee58be06d3900eb35b2eb37e94380e663652f2b47e0ef334edf006bb40'
-	'dad234bcec1e6296edb0066a41d97f4a5e3a11f76c26baaa1fac9a244b676525'
+	'df27fd06676805dccca1b12dbeef46255b6d8334b8b8de04a72e57948132d816'
+	'0f15c93660172b0d0979ba772f6ebae11229ad31609d7c9b7545210ccf5f2d53'
 	'13ebd9a365264236ebc237e271266f96d69713fd24362f31b981bd2f064fd9a7'
 	'332b79edacada3121b946be5d1405b4c2aafdc861e948d0f2ef81816948d16a8'
 	'8686c140247649f878c3657b654e9cbc78cfa115baf76a5f38eeeeded88da307'
@@ -137,7 +137,8 @@ prepare() {
 	# Android's /metadata (its feature flags, Android 16 needs them) next to the user's data, bound
 	# as root's own mount of it (waydroid-plinius-setup --bind)
 	patch -d "$_pkgname" -Np1 -i "$srcdir/0007-lxc-Give-Android-a-metadata-of-the-user-s-own.patch"
-	# Android's internal storage as ~/Android of the user (waydroid-plinius-setup --android-dir)
+	# ~/Android of the user as a link to Android's internal storage in the data
+	# (waydroid-plinius-setup --android-dir)
 	patch -d "$_pkgname" -Np1 -i "$srcdir/0008-lxc-Android-s-internal-storage-as-Android-of-the-use.patch"
 	# Android apps and Waydroid start with Phosh's splash (icon and spinner) until their window is up;
 	# while Android boots the splash says so (X-Plinius-StartsAndroid)
@@ -146,7 +147,7 @@ prepare() {
 	# WayDroidService has the new window composed itself
 	patch -d "$_pkgname" -Np1 -i "$srcdir/0010-app_manager-Full-ui-without-the-status-bar-hack.patch"
 	# The session's paths (the Wayland and PulseAudio sockets, the data) only as checked and bound
-	# by waydroid-plinius-setup --bind as root's own mounts, like /metadata and ~/Android; they
+	# by waydroid-plinius-setup --bind as root's own mounts, like /metadata; they
 	# go as the container stops
 	patch -d "$_pkgname" -Np1 -i "$srcdir/0011-lxc-Bind-the-session-s-paths-only-as-root-s-own-moun.patch"
 	# The freeze Android asks for when it suspends waits two seconds, so that SurfaceFlinger finishes

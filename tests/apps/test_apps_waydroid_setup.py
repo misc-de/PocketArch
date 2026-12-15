@@ -10,6 +10,7 @@ import os
 import stat
 import shutil
 import struct
+import subprocess
 import sys
 import xml.etree.ElementTree as ET
 
@@ -1849,6 +1850,7 @@ def storage(binds, fake_bin, monkeypatch, tmp_path):
 
     class Pw:
         pw_dir = str(home)
+        pw_gid = 32012
 
     def getpwuid(uid):
         if uid != 32011:
@@ -1857,7 +1859,12 @@ def storage(binds, fake_bin, monkeypatch, tmp_path):
     monkeypatch.setattr(setup.pwd, "getpwuid", getpwuid)
     monkeypatch.setattr(setup, "AID_MEDIA_RW", os.getuid())
     chowned = []
-    monkeypatch.setattr(setup.os, "chown", lambda path, uid, gid: chowned.append((fd_path(path), uid, gid)))
+
+    def chown(path, uid, gid, dir_fd=None, follow_symlinks=True):
+        where = path if dir_fd is None else os.path.join(fd_path(dir_fd), path)
+        assert follow_symlinks or dir_fd is not None
+        chowned.append((fd_path(where), uid, gid))
+    monkeypatch.setattr(setup.os, "chown", chown)
     fake_bin.stub("setfacl", SETFACL)
     setup.home, setup.data, setup.chowned = home, data, chowned
     return setup
@@ -1877,12 +1884,24 @@ def android_storage(data):
     return media0
 
 
-def bound_storage(storage, checked):
-    """root's mount of Android's storage (SESSION_BINDS/android), which must hold the directory
-    checked (by inode, wherever it is by now); its path."""
-    target = storage.session / "android"
-    assert storage.mounts.holds(target)[0] == os.lstat(checked).st_ino
-    return str(target)
+def earlier_version(storage):
+    """The storage as an earlier version left it: moved to ~/Android, and in its place a directory
+    for a mount only vold saw, in which Android's apps have stored since. Returns both."""
+    media0 = android_storage(storage.data)
+    old = storage.home / "Android"
+    media0.rename(old)
+    (old / ".hidden").write_text("Android\n")
+    media0.mkdir(mode=0o2770)
+    return media0, old
+
+
+LINK = ".local/share/waydroid/data/media/0"
+
+
+def assert_linked(storage):
+    """~/Android is the user's link to the storage in the data, nothing is mounted."""
+    assert os.readlink(storage.home / "Android") == LINK
+    assert storage.mounts.calls == []
 
 
 def fd_path(path):
@@ -1906,24 +1925,42 @@ def setfacl_calls(fake_bin):
     return [(c[1], [next(targets)[1] for _ in c[3:]]) for c in calls]
 
 
-def test_storage_moves_to_android_once(storage, fake_bin, capsys):
+def test_storage_stays_where_android_s_apps_see_it(storage, fake_bin, capsys):
+    """Android hands its apps /data/media as a bind without the mounts below it: the storage must be
+    a directory of the data itself, with nothing mounted or linked in its place."""
     media0 = android_storage(storage.data)
-    target = storage.home / "Android"
-    assert storage.android_dir(32011, str(storage.data)) == bound_storage(storage, target)
-    assert (target / "DCIM" / "Camera" / "a.jpg").read_text() == "jpg"
-    assert (target / ".hidden").read_text() == "Android\n"
-    # The mount point stays where Android looks, as Android made it
-    assert media0.is_dir() and list(media0.iterdir()) == []
-    assert stat.S_IMODE(media0.stat().st_mode) == 0o2770
-    assert (str(media0), os.getuid(), target.stat().st_gid) in storage.chowned
+    inode = media0.stat().st_ino
+    assert storage.android_dir(32011, str(storage.data)) is True
+    assert not media0.is_symlink() and media0.stat().st_ino == inode
+    assert media0.stat().st_dev == storage.data.stat().st_dev
+    assert_linked(storage)
+    # ~/Android shows the same files
+    assert (storage.home / "Android" / "DCIM" / "Camera" / "a.jpg").read_text() == "jpg"
+    assert (storage.home / "Android" / ".hidden").read_text() == "Android\n"
+    assert (str(storage.home / "Android"), 32011, 32012) in storage.chowned
     calls = setfacl_calls(fake_bin)
+    # Only through Android's media, not into it
+    assert calls[0] == ("u:32011:x", [str(media0.parent)])
     dirs = [p for spec, paths in calls if spec.startswith("u:32011:rwx,d:") for p in paths]
     files = [p for spec, paths in calls if spec == "u:32011:rw" for p in paths]
-    assert str(target) in dirs and str(target / "DCIM" / "Camera") in dirs
-    assert str(target / "DCIM" / "Camera" / "a.jpg") in files and str(target / ".hidden") in files
+    assert str(media0) in dirs and str(media0 / "DCIM" / "Camera") in dirs
+    assert str(media0 / "DCIM" / "Camera" / "a.jpg") in files and str(media0 / ".hidden") in files
     # Android's app data and symbolic links stay as they are
-    assert not any("/Android/Android" in p or p.endswith("link") for p in dirs + files)
-    assert "Android's storage moved to " + str(target) in capsys.readouterr().err
+    assert not any("/0/Android" in p or p.endswith("link") for p in dirs + files)
+    assert capsys.readouterr().err == ""
+
+
+def test_storage_linked_before(storage, fake_bin):
+    media0 = android_storage(storage.data)
+    storage.android_dir(32011, str(storage.data))
+    before = len(setfacl_calls(fake_bin))
+    (fake_bin.path / "setfacl.targets").unlink()
+    fake_bin.stub("setfacl", SETFACL)
+    assert storage.android_dir(32011, str(storage.data)) is True
+    # Only the directories themselves again (Android sets them anew), not every file
+    assert len(fake_bin.calls("setfacl")) == before + 2
+    assert [path for _, path in setfacl_targets(fake_bin)] == [str(media0.parent), str(media0)]
+    assert_linked(storage)
 
 
 def test_storage_access_in_batches(storage, fake_bin, monkeypatch):
@@ -1933,68 +1970,141 @@ def test_storage_access_in_batches(storage, fake_bin, monkeypatch):
     assert all(len(paths) <= 2 for _, paths in setfacl_calls(fake_bin))
 
 
-def test_storage_moved_without_access_is_bound_still(storage, monkeypatch, capsys):
+def test_storage_of_an_earlier_version_returns(storage, fake_bin, capsys):
+    media0, old = earlier_version(storage)
+    inode = old.stat().st_ino
+    # What Android's apps stored since, where only they saw it
+    (media0 / "Pictures").mkdir()
+    (media0 / "Pictures" / "new.png").write_text("png")
+    (media0 / "DCIM" / "Camera").mkdir(parents=True)
+    (media0 / "DCIM" / "Camera" / "a.jpg").write_text("another")
+    (media0 / "DCIM" / "Camera" / "b.jpg").write_text("b")
+    (media0 / "DCIM" / ".nomedia").write_text("")
+    (old / "DCIM" / ".nomedia").write_text("old")
+    (media0 / "Download").write_text("a file where the other has a folder")
+    (old / "Movies").write_text("a file")
+    (media0 / "Movies").mkdir()
+    assert storage.android_dir(32011, str(storage.data)) is True
+    assert_linked(storage)
+    assert media0.stat().st_ino == inode
+    camera = media0 / "DCIM" / "Camera"
+    # Nothing replaced, nothing lost
+    assert {p.name: p.read_text() for p in camera.iterdir()} == {"a.jpg": "jpg", "a (2).jpg": "another", "b.jpg": "b"}
+    assert (media0 / "Pictures" / "new.png").read_text() == "png"
+    assert (media0 / "DCIM" / ".nomedia").read_text() == "old"
+    assert (media0 / "Download").is_dir() and (media0 / "Download (2)").is_file()
+    assert (media0 / "Movies").is_file() and (media0 / "Movies (2)").is_dir()
+    assert (media0 / "Android" / "data" / "app" / "secret").read_text() == "x"
+    # The user's access to what came from there, too
+    paths = [p for _, paths in setfacl_calls(fake_bin) for p in paths]
+    assert str(media0 / "Pictures" / "new.png") in paths
+    assert "Android's storage moved back from " + str(storage.home / "Android") in capsys.readouterr().err
+
+
+def test_storage_returns_into_data_made_anew(storage, monkeypatch):
+    # Reset by an earlier version: ~/Android kept, Android's data has no media yet. Its mode, as
+    # Android sets it, is only recorded: nobody but root could write there
+    media0, _ = earlier_version(storage)
+    modes = []
+    monkeypatch.setattr(storage.os, "chmod", lambda fd, mode: modes.append((fd_path(fd), mode)))
+    media0.rmdir()
+    media0.parent.rmdir()
+    assert storage.android_dir(32011, str(storage.data)) is True
+    assert_linked(storage)
+    assert modes == [(str(media0.parent), 0o550)]
+    assert (str(media0.parent), os.getuid(), os.getuid()) in storage.chowned
+    assert (media0 / "DCIM" / "Camera" / "a.jpg").read_text() == "jpg"
+
+
+@pytest.mark.parametrize("case", ["media-link", "media-file", "storage-link"])
+def test_storage_not_returned_into_a_place_that_is_not_android_s(storage, capsys, tmp_path, case):
+    media0, old = earlier_version(storage)
+    victim = victim_dir(tmp_path)
+    media0.rmdir()
+    if case == "storage-link":
+        media0.symlink_to(victim)
+    else:
+        media0.parent.rmdir()
+        if case == "media-link":
+            media0.parent.symlink_to(victim)
+        else:
+            media0.parent.write_text("")
+    assert storage.android_dir(32011, str(storage.data)) is False
+    assert (old / "DCIM" / "Camera" / "a.jpg").read_text() == "jpg" and not old.is_symlink()
+    assert sorted(p.name for p in victim.iterdir()) == ["shadow"]
+    assert "stays in " + str(old) in capsys.readouterr().err
+
+
+def test_storage_returned_is_the_one_checked(storage, fake_bin, monkeypatch, tmp_path):
+    # Between the check of ~/Android and the move the user puts something else in its place: it goes
+    # back to the home, and no access is given to it
+    media0, old = earlier_version(storage)
+    real_rename, swapped = os.rename, []
+
+    def swap_then_rename(src, dst, **dir_fds):
+        if src == "Android" and not swapped:
+            swapped.append(True)
+            real_rename(old, storage.home / "Android.orig")
+            old.symlink_to(tmp_path)
+        real_rename(src, dst, **dir_fds)
+    monkeypatch.setattr(storage.os, "rename", swap_then_rename)
+    assert storage.android_dir(32011, str(storage.data)) is False
+    assert os.readlink(old) == str(tmp_path) and not os.path.lexists(media0)
+    assert (storage.home / "Android.orig" / "DCIM").is_dir()
+    assert fake_bin.calls("setfacl") == []
+
+
+def test_storage_without_access_is_linked_still(storage, monkeypatch, capsys):
     android_storage(storage.data)
     monkeypatch.setenv("FAKE_SETFACL_FAILS", "1")
-    assert storage.android_dir(32011, str(storage.data)) == bound_storage(storage, storage.home / "Android")
-    assert "No access for user 32011" in capsys.readouterr().err
+    assert storage.android_dir(32011, str(storage.data)) is True
+    assert_linked(storage)
+    assert "No access for user 32011 to " + str(storage.home / "Android") in capsys.readouterr().err
 
 
 def test_storage_kept_hidden_list_of_the_user(storage):
     media0 = android_storage(storage.data)
     (media0 / ".hidden").write_text("mine\n")
     storage.android_dir(32011, str(storage.data))
-    assert (storage.home / "Android" / ".hidden").read_text() == "mine\n"
+    assert (media0 / ".hidden").read_text() == "mine\n"
 
 
 def test_android_not_started_yet(storage, fake_bin):
-    # Android makes its storage at its first start; nothing to move or bind before
-    assert storage.android_dir(32011, str(storage.data)) is None
-    assert not (storage.home / "Android").exists() and fake_bin.calls("setfacl") == []
+    # Android makes its storage at its first start; nothing to link before
+    assert storage.android_dir(32011, str(storage.data)) is False
+    storage.data.rmdir()
+    assert storage.android_dir(32011, str(storage.data)) is False
+    assert not os.path.lexists(storage.home / "Android") and fake_bin.calls("setfacl") == []
 
 
-def test_storage_moved_before_is_bound(storage, fake_bin):
+@pytest.mark.parametrize("case", ["user-folder", "user-file", "other-link"])
+def test_storage_leaves_what_the_user_named_android(storage, monkeypatch, capsys, fake_bin, case):
     media0 = android_storage(storage.data)
-    storage.android_dir(32011, str(storage.data))
-    fake_bin.stub("setfacl", SETFACL)
-    assert storage.android_dir(32011, str(storage.data)) == bound_storage(storage, storage.home / "Android")
-    # Only the directory itself again (vold sets it anew)
-    assert setfacl_calls(fake_bin)[-1] == ("u:32011:rwx,d:u:32011:rwx", [str(storage.home / "Android")])
-    assert media0.is_dir()
-
-
-def test_storage_of_reset_android_data(storage):
-    android_storage(storage.data)
-    storage.android_dir(32011, str(storage.data))
-    shutil.rmtree(storage.data / "media" / "0")
-    # Android's data made anew: the mount point again, as Android makes it
-    assert storage.android_dir(32011, str(storage.data)) == bound_storage(storage, storage.home / "Android")
-    media0 = storage.data / "media" / "0"
-    assert stat.S_IMODE(media0.stat().st_mode) == 0o2770
-    # Without Android's media directory, Android makes it at its start: nothing bound
-    shutil.rmtree(storage.data / "media")
-    assert storage.android_dir(32011, str(storage.data)) is None
-
-
-@pytest.mark.parametrize("case", ["user-folder", "symlink", "media-symlink"])
-def test_storage_only_android_own(storage, monkeypatch, capsys, case):
-    media0 = android_storage(storage.data)
-    target = storage.home / "Android"
+    mine = storage.home / "Android"
     if case == "user-folder":
-        # A folder of the user's own named Android: Android keeps its storage
-        target.mkdir()
-        monkeypatch.setattr(storage, "AID_MEDIA_RW", 1023)
-        assert storage.android_dir(32011, str(storage.data)) is None
-        assert "is not Android's storage" in capsys.readouterr().err
-    elif case == "symlink":
-        target.symlink_to(media0)
-        assert storage.android_dir(32011, str(storage.data)) is None
+        mine.mkdir()
+        (mine / "notes").write_text("mine")
+        real = storage.media_dir
+        other = mine.stat().st_ino
+        monkeypatch.setattr(storage, "media_dir",
+                            lambda fd: None if fd is not None and os.fstat(fd).st_ino == other else real(fd))
+    elif case == "user-file":
+        mine.write_text("mine")
     else:
-        storage.android_dir(32011, str(storage.data))
-        shutil.rmtree(media0)
-        media0.symlink_to("/etc")
-        assert storage.android_dir(32011, str(storage.data)) is None
-    assert (media0 / "DCIM").exists() or case == "media-symlink"
+        mine.symlink_to("/mnt")
+    before = os.lstat(mine)
+    assert storage.android_dir(32011, str(storage.data)) is False
+    assert "is not Android's storage" in capsys.readouterr().err
+    assert os.lstat(mine) == before and (media0 / "DCIM").is_dir()
+    assert fake_bin.calls("setfacl") == []
+
+
+def test_storage_only_android_s_own(storage, monkeypatch, fake_bin):
+    # A directory of another user's where Android's storage should be
+    android_storage(storage.data)
+    monkeypatch.setattr(storage, "AID_MEDIA_RW", 1023)
+    assert storage.android_dir(32011, str(storage.data)) is False
+    assert not os.path.lexists(storage.home / "Android") and fake_bin.calls("setfacl") == []
 
 
 def open_fds():
@@ -2018,177 +2128,166 @@ def tree_inodes(top):
             for root, dnames, fnames in os.walk(top) for name in dnames + fnames} | {os.lstat(top).st_ino}
 
 
-def test_storage_moved_before_never_granted_through_a_link_swapped_in(storage, fake_bin, monkeypatch, tmp_path):
-    # Between the check of ~/Android and setfacl the user swaps it for a link to /etc: the ACL
-    # lands on the directory checked (moved away by the user), never on /etc
-    android_storage(storage.data)
+def test_storage_never_granted_through_a_link_swapped_in(storage, fake_bin, monkeypatch, tmp_path):
+    # Between the checks and setfacl the user swaps the Waydroid data for a link to someone else's:
+    # the ACL lands on the directories checked, wherever they are by now
+    media0 = android_storage(storage.data)
     storage.android_dir(32011, str(storage.data))
-    android, victim = storage.home / "Android", victim_dir(tmp_path)
-    checked = android.stat().st_ino
-    monkeypatch.setenv("FAKE_SWAP", "%s %s" % (android, victim))
-    assert storage.android_dir(32011, str(storage.data)) == bound_storage(storage, storage.home / "Android.orig")
-    assert android.is_symlink()
-    assert setfacl_targets(fake_bin)[-1] == (checked, str(storage.home / "Android.orig"))
-    assert not granted_inodes(fake_bin) & tree_inodes(victim)
-
-
-def test_storage_moved_never_walked_through_a_link_swapped_in(storage, fake_bin, monkeypatch, tmp_path):
-    # Right after the move the user swaps ~/Android for a link to /etc: .hidden and every ACL go
-    # into the storage moved, wherever the user has put it, never into /etc
-    android_storage(storage.data)
-    android, victim = storage.home / "Android", victim_dir(tmp_path)
-    real_rename = os.rename
-
-    def rename_then_swap(src, dst, **dir_fds):
-        real_rename(src, dst, **dir_fds)
-        real_rename(android, storage.home / "Android.orig")
-        android.symlink_to(victim)
-    monkeypatch.setattr(storage.os, "rename", rename_then_swap)
-    assert storage.android_dir(32011, str(storage.data)) == bound_storage(storage, storage.home / "Android.orig")
-    moved = storage.home / "Android.orig"
-    assert (moved / ".hidden").read_text() == "Android\n" and not (victim / ".hidden").exists()
-    assert sorted(p.name for p in victim.iterdir()) == ["shadow"]
-    assert not granted_inodes(fake_bin) & tree_inodes(victim)
-    paths = [p for _, paths in setfacl_calls(fake_bin) for p in paths]
-    assert str(moved) in paths and str(moved / "DCIM" / "Camera" / "a.jpg") in paths
-    assert all(p == str(moved) or p.startswith(str(moved) + "/") for p in paths)
+    (fake_bin.path / "setfacl.targets").unlink()
+    victim = victim_dir(tmp_path)
+    (victim / "media" / "0").mkdir(parents=True)
+    checked = {media0.stat().st_ino, media0.parent.stat().st_ino}
+    monkeypatch.setenv("FAKE_SWAP", "%s %s" % (storage.data, victim))
+    assert storage.android_dir(32011, str(storage.data)) is True
+    assert storage.data.is_symlink()
+    assert granted_inodes(fake_bin) == checked
 
 
 def test_storage_walk_never_enters_a_folder_swapped_for_a_link(storage, fake_bin, monkeypatch, tmp_path):
     # The user swaps a folder for a link to /etc while the walk is in the storage's top: the walk
     # does not follow it
-    android_storage(storage.data)
+    media0 = android_storage(storage.data)
     victim = victim_dir(tmp_path)
     real_fwalk = os.fwalk
 
     def racing_fwalk(*args, **kwargs):
         walk = real_fwalk(*args, **kwargs)
         yield next(walk)
-        dcim = storage.home / "Android" / "DCIM"
-        os.rename(dcim, storage.home / "DCIM.away")
-        dcim.symlink_to(victim)
+        os.rename(media0 / "DCIM", storage.home / "DCIM.away")
+        (media0 / "DCIM").symlink_to(victim)
         yield from walk
     monkeypatch.setattr(storage.os, "fwalk", racing_fwalk)
-    assert storage.android_dir(32011, str(storage.data)) == bound_storage(storage, storage.home / "Android")
+    assert storage.android_dir(32011, str(storage.data)) is True
     assert not granted_inodes(fake_bin) & tree_inodes(victim)
 
 
-def test_storage_never_moved_from_data_swapped_for_a_link(storage, monkeypatch, tmp_path):
-    # The user swaps the Waydroid data for a link to someone else's after the checks: the storage
-    # checked is moved, the other one stays where it is
-    media0 = android_storage(storage.data)
-    foreign = tmp_path / "foreign"
-    foreign_media0 = foreign / "data" / "media" / "0"
-    foreign_media0.mkdir(parents=True)
-    (foreign_media0 / "theirs").write_text("x")
-    waydroid = storage.data.parent
-    real_media_dir = storage.media_dir
-
-    def media_dir_then_swap(fd):
-        st = real_media_dir(fd)
-        if not waydroid.is_symlink():
-            waydroid.rename(waydroid.parent / "waydroid.orig")
-            waydroid.symlink_to(foreign)
-        return st
-    monkeypatch.setattr(storage, "media_dir", media_dir_then_swap)
-    assert storage.android_dir(32011, str(storage.data)) == bound_storage(storage, storage.home / "Android")
-    assert (storage.home / "Android" / "DCIM" / "Camera" / "a.jpg").read_text() == "jpg"
-    assert (foreign_media0 / "theirs").read_text() == "x"
-    # The mount point made anew in the data checked
-    assert list((waydroid.parent / "waydroid.orig" / "data" / "media" / "0").iterdir()) == []
-    assert waydroid.is_symlink()
+def test_storage_merge_never_enters_a_link(storage, tmp_path):
+    # A link of the user's in ~/Android with the name of a folder Android has made since: what is in
+    # that folder does not go where the link leads
+    media0, old = earlier_version(storage)
+    victim = victim_dir(tmp_path)
+    (old / "Pictures").symlink_to(victim)
+    (media0 / "Pictures").mkdir()
+    (media0 / "Pictures" / "new.png").write_text("png")
+    assert storage.android_dir(32011, str(storage.data)) is True
+    assert sorted(p.name for p in victim.iterdir()) == ["shadow"]
+    assert (media0 / "Pictures (2)" / "new.png").read_text() == "png"
 
 
 def test_storage_closes_every_descriptor(storage, fake_bin, monkeypatch):
-    media0 = android_storage(storage.data)
+    media0, _ = earlier_version(storage)
+    (media0 / "DCIM").mkdir()
     # A pipe in the storage is neither opened for real (it would hang) nor given an ACL
-    os.mkfifo(media0 / "Download" / "pipe")
+    os.mkfifo(media0 / "DCIM" / "pipe")
     monkeypatch.setattr(storage, "SETFACL_BATCH", 2)
     before = open_fds()
-    storage.android_dir(32011, str(storage.data))
+    assert storage.android_dir(32011, str(storage.data)) is True
     assert open_fds() == before
+    assert (media0 / "DCIM" / "pipe").is_fifo()
     assert not any(p.endswith("pipe") for _, paths in setfacl_calls(fake_bin) for p in paths)
-    storage.android_dir(32011, str(storage.data))
+    assert storage.android_dir(32011, str(storage.data)) is True
     assert open_fds() == before
     # Also when setfacl fails
-    shutil.rmtree(storage.home / "Android")
-    shutil.rmtree(media0)
-    android_storage(storage.data)
+    (storage.home / "Android").unlink()
     monkeypatch.setenv("FAKE_SETFACL_FAILS", "1")
     storage.android_dir(32011, str(storage.data))
     assert open_fds() == before
-
-
-def test_storage_moved_before_without_access_is_bound_still(storage, monkeypatch, capsys):
-    android_storage(storage.data)
-    storage.android_dir(32011, str(storage.data))
-    monkeypatch.setenv("FAKE_SETFACL_FAILS", "1")
-    assert storage.android_dir(32011, str(storage.data)) == bound_storage(storage, storage.home / "Android")
-    assert "No access for user 32011 to " + str(storage.home / "Android") in capsys.readouterr().err
-
-
-def test_storage_not_bound_into_a_mount_point_of_someone_else(storage, fake_bin, monkeypatch):
-    # Android's mount point belongs to another user than media_rw: nothing bound, no access given
-    media0 = android_storage(storage.data)
-    storage.android_dir(32011, str(storage.data))
-    calls = len(fake_bin.calls("setfacl"))
-    real_fstat, other = os.fstat, media0.stat().st_ino
-
-    def fstat(fd):
-        st = real_fstat(fd)
-        if st.st_ino != other:
-            return st
-        return os.stat_result((st.st_mode, st.st_ino, st.st_dev, st.st_nlink, 4242) + tuple(st)[5:])
-    monkeypatch.setattr(storage.os, "fstat", fstat)
-    assert storage.android_dir(32011, str(storage.data)) is None
-    assert len(fake_bin.calls("setfacl")) == calls
 
 
 def test_storage_of_a_user_without_home(storage, monkeypatch):
     class Pw:
         pw_dir = str(storage.home) + "-gone"
     monkeypatch.setattr(storage.pwd, "getpwuid", lambda uid: Pw)
-    assert storage.android_dir(32011, Pw.pw_dir + "/.local/share/waydroid/data") is None
+    assert storage.android_dir(32011, Pw.pw_dir + "/.local/share/waydroid/data") is False
 
 
 def test_storage_only_from_the_users_own_data(storage, tmp_path, capsys):
     other = tmp_path / "other" / "data"
     android_storage(other)
-    assert storage.android_dir(32011, str(other)) is None
+    assert storage.android_dir(32011, str(other)) is False
     assert "Not the Waydroid data of user 32011" in capsys.readouterr().err
     # Nor through a symbolic link on the way
     shutil.rmtree(storage.data)
     storage.data.symlink_to(other)
-    assert storage.android_dir(32011, str(storage.data)) is None
-    assert storage.android_dir(4242, str(storage.data)) is None
-    assert (other / "media" / "0" / "DCIM").is_dir()
+    assert storage.android_dir(32011, str(storage.data)) is False
+    assert storage.android_dir(4242, str(storage.data)) is False
+    assert not os.path.lexists(storage.home / "Android")
 
 
 def test_android_dir_flag(storage, monkeypatch, capsys, fake_bin):
-    android_storage(storage.data)
+    _, old = earlier_version(storage)
     monkeypatch.setattr(storage.sys, "argv", ["waydroid-plinius-setup", "--android-dir", "32011", str(storage.data)])
-    assert storage.main() == 0
-    assert capsys.readouterr().out == str(storage.session / "android") + "\n"
-    assert fake_bin.calls("mount") == [] and fake_bin.calls("waydroid") == []
-    # A move that fails leaves Android its storage: nothing printed, the start goes on
-    (storage.home / "Android").rename(storage.home / "Moved")
-    shutil.rmtree(storage.data / "media" / "0")
-    android_storage(storage.data)
+    real_rename = os.rename
 
     def fails(src, dst, **dir_fds):
         raise OSError(18, "Invalid cross-device link")
+    # A move that fails leaves the storage where it is, the start goes on
     monkeypatch.setattr(storage.os, "rename", fails)
     assert storage.main() == 0
     out = capsys.readouterr()
-    assert out.out == "" and "Android keeps its storage" in out.err
-    # Not Android's storage: nothing printed either
-    monkeypatch.setattr(storage.sys, "argv", ["waydroid-plinius-setup", "--android-dir", "4242", str(storage.data)])
+    assert out.out == "" and "No ~/Android for user 32011" in out.err
+    assert (old / "DCIM").is_dir() and not old.is_symlink()
+    # The next start takes up where it was left; nothing is printed for the container to bind
+    monkeypatch.setattr(storage.os, "rename", real_rename)
     assert storage.main() == 0 and capsys.readouterr().out == ""
+    assert_linked(storage)
+    assert fake_bin.calls("mount") == [] and fake_bin.calls("waydroid") == []
 
 
-def test_waydroid_binds_the_storage_of_the_user():
+def test_nothing_is_mounted_over_android_s_storage():
+    """A mount over /data/media/0 is one Android's apps never see (their view of the storage is a
+    bind of /data/media without the mounts below it)."""
     patch = (PATCHES / "0008-lxc-Android-s-internal-storage-as-Android-of-the-use.patch").read_text()
     assert '+PLINIUS_ANDROID_DIR = ["/usr/lib/waydroid-plinius/waydroid-plinius-setup", "--android-dir"]' in patch
-    assert '+        make_entry(storage, "data/media/0", options="rbind,optional 0 0")' in patch
-    # After the bind of the data, which it sits in
+    added = [line for f in PATCHES.glob("00*.patch") for line in f.read_text().splitlines() if line.startswith("+")]
+    assert not any("make_entry" in line and "media" in line for line in added)
+    # After the bind of the data, which the storage is in
     assert patch.index("PLINIUS_ANDROID_DIR + [session") > patch.index("No metadata directory")
+
+
+# As root of a user namespace: --android-dir with the real system calls, then the mounts Android
+# makes of the data: the container's /data (rbind) and, from it, the apps' view of the storage,
+# vold's bind of /data/media without the mounts below it
+LINK_STORAGE = """
+import importlib.machinery, importlib.util, sys
+sys.dont_write_bytecode = True
+loader = importlib.machinery.SourceFileLoader("setup", sys.argv[1])
+setup = importlib.util.module_from_spec(importlib.util.spec_from_loader("setup", loader))
+loader.exec_module(setup)
+
+
+class Pw:
+    pw_dir, pw_gid = sys.argv[2], 0
+
+
+setup.pwd.getpwuid = lambda uid: Pw
+setup.AID_MEDIA_RW = 0
+assert setup.android_dir(0, sys.argv[2] + "/.local/share/waydroid/data")
+"""
+APPS_VIEW = """
+set -eu
+python3 -c "$LINK_STORAGE" "$SETUP" "$TOP/home"
+mount --rbind "$TOP/home/.local/share/waydroid/data" "$TOP/data"
+mount --bind "$TOP/data/media" "$TOP/apps"
+cat "$TOP/apps/0/DCIM/photo.jpg" "$TOP/apps/0/Download/since"
+echo stored > "$TOP/apps/0/Download/by-an-app"
+cat "$TOP/home/Android/Download/by-an-app"
+"""
+
+
+def test_android_s_apps_see_the_storage(tmp_path):
+    if subprocess.run(["unshare", "-rm", "true"], capture_output=True).returncode != 0:
+        pytest.skip("no user namespaces")
+    home = tmp_path / "home"
+    media0 = home / ".local" / "share" / "waydroid" / "data" / "media" / "0"
+    # As an earlier version left it: the storage in ~/Android, an app's file in the data
+    (media0 / "Download").mkdir(parents=True)
+    (media0 / "Download" / "since").write_text("since\n")
+    (home / "Android" / "DCIM").mkdir(parents=True)
+    (home / "Android" / "DCIM" / "photo.jpg").write_text("photo\n")
+    (tmp_path / "data").mkdir()
+    (tmp_path / "apps").mkdir()
+    env = dict(os.environ, SETUP=str(PATCHES / "waydroid-plinius-setup"), TOP=str(tmp_path),
+               LINK_STORAGE=LINK_STORAGE)
+    r = subprocess.run(["unshare", "-rm", "bash", "-c", APPS_VIEW], env=env, capture_output=True, text=True)
+    assert (r.returncode, r.stdout) == (0, "photo\nsince\nstored\n"), r.stderr

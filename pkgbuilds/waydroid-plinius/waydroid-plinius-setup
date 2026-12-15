@@ -79,17 +79,21 @@ resolved only then, the path could lead elsewhere by a link the user swapped in 
 --unbind (as the container stops) takes these mounts away again.
 
 With --android-dir UID DATA (as the container starts a session, 0008) it gives the user
-Android's internal storage (DCIM, Download, Pictures …) as ~/Android and prints root's mount of
-that directory (as with --bind), which the container binds back as Android's /data/media/0;
-without it, Android keeps its storage in the user's Waydroid data. The storage moves there once, from DATA/media/0, the first time
-Android has made it, and keeps Android's owners (media_rw, MediaProvider): the user gets read
-and write access through an ACL, again at every start (Android's vold sets the directory anew),
-except to the app data of Android in ~/Android/Android, which .hidden hides from file managers.
+Android's internal storage (DCIM, Download, Pictures …) as ~/Android, a symbolic link to where
+Android keeps it, DATA/media/0. The storage itself has to be there: Android hands its apps
+DATA/media as a bind without the mounts below it, so a directory bound over DATA/media/0 is one
+only Android's vold sees, not its apps. An earlier version had moved the storage to ~/Android
+and bound it back; it returns to DATA/media/0, together with what Android's apps have stored
+there meanwhile (a file of the same name is kept as "name (2)").
+The storage keeps Android's owners (media_rw, MediaProvider): the user gets read and write access
+through an ACL, again at every start (Android's vold sets the directory anew), except to the app
+data of Android in ~/Android/Android, which .hidden hides from file managers.
 Nothing is linked with the user's folders and nothing of Linux is scanned into Android's media.
 Only a real directory of media_rw is taken, with no symbolic link on its way, and only from the
-user's own Waydroid data. Each directory below the home is opened from the home down without
-following a link and moved and given its ACL through its descriptor (setfacl on /proc/self/fd),
-so a name the user swaps for a link meanwhile changes nothing outside.
+user's own Waydroid data; a folder of the user's own named Android stays what it is. Each
+directory below the home is opened from the home down without following a link and moved and given
+its ACL through its descriptor (setfacl on /proc/self/fd), so a name the user swaps for a link
+meanwhile changes nothing outside.
 """
 
 import configparser
@@ -210,14 +214,15 @@ DEV = "/dev"
 # The Plinius in portrait: 1080 x 2400 at Phosh's scale 2.265625 is 476 x 1059 logical pixels;
 # the top bar takes 32 and the home bar 15 (PHOSH_TOP_BAR_HEIGHT, PHOSH_HOME_BAR_HEIGHT)
 # Android's internal storage as ~/Android (--android-dir, 0008): Android's owner of it (media_rw),
-# the user's Waydroid data it comes from, and the app data of Android inside it, which stay
-# Android's own
+# the user's Waydroid data it is in, where the link ~/Android leads, and the app data of Android
+# inside it, which stay Android's own
 AID_MEDIA_RW = 1023
 ANDROID_DIR = "Android"
 WAYDROID_DATA = ".local/share/waydroid/data"
+ANDROID_LINK = WAYDROID_DATA + "/media/0"
 ANDROID_APP_DATA = "Android"
 SETFACL_BATCH = 200
-# Root's own mounts of the paths of a session (--bind, --android-dir): what lxc-start binds into
+# Root's own mounts of the paths of a session (--bind): what lxc-start binds into
 # the container instead of the user's paths. Each kind of path once, made anew for every session.
 SESSION_BINDS = "/run/waydroid-plinius/session"
 # What each kind of path must be: "dir" or "socket", and whose it must be: "own" the user's,
@@ -1075,6 +1080,14 @@ def exists(dir_fd, name):
     return True
 
 
+def is_link(dir_fd, name, target):
+    """Whether name in dir_fd is a symbolic link to target."""
+    try:
+        return os.readlink(name, dir_fd=dir_fd) == target
+    except OSError:
+        return False
+
+
 def media_dir(fd):
     """The stat of Android's storage open at fd: a directory of media_rw, else None."""
     if fd is None:
@@ -1085,15 +1098,60 @@ def media_dir(fd):
     return None
 
 
-def mount_point(parent_fd, name, uid, gid, mode):
-    """The directory name made in parent_fd with these owners and mode, set through its descriptor."""
-    os.mkdir(name, 0o700, dir_fd=parent_fd)
-    fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=parent_fd)
-    try:
-        os.chown(fd, uid, gid)
-        os.chmod(fd, mode)
-    finally:
-        os.close(fd)
+def free_name(dir_fd, name):
+    """name, or "name (2)", "name (3)" … before its extension: the first that is free in dir_fd."""
+    stem, ext = os.path.splitext(name)
+    number = 2
+    while exists(dir_fd, name):
+        name = "%s (%d)%s" % (stem, number, ext)
+        number += 1
+    return name
+
+
+def merge(src_fd, dst_fd):
+    """Moves everything in the directory src_fd to dst_fd, folders of the same name into each other.
+    Nothing is replaced: what is there already keeps its name, the other gets a free one. Only of
+    Android's notes (.nomedia, .database_uuid …) the one there is enough."""
+    for name in os.listdir(src_fd):
+        mode = os.lstat(name, dir_fd=src_fd).st_mode
+        if exists(dst_fd, name):
+            if stat.S_ISDIR(mode):
+                with contextlib.ExitStack() as fds:
+                    src, dst = open_below(fds, src_fd, name), open_below(fds, dst_fd, name)
+                    if src is not None and dst is not None:
+                        merge(src, dst)
+                        os.rmdir(name, dir_fd=src_fd)
+                        continue
+            elif name.startswith("."):
+                os.unlink(name, dir_fd=src_fd)
+                continue
+        os.rename(name, free_name(dst_fd, name), src_dir_fd=src_fd, dst_dir_fd=dst_fd)
+
+
+def storage_back(fds, home_fd, data_fd, old):
+    """Android's storage, which an earlier version had moved to ~/Android (open at old), back in
+    the data (open at data_fd) as media/0, with what Android has stored there since; whether it is."""
+    if not exists(data_fd, "media"):
+        # Android's data made anew (reset): as Android makes it
+        os.mkdir("media", 0o700, dir_fd=data_fd)
+        made = open_below(fds, data_fd, "media")
+        os.chown(made, AID_MEDIA_RW, AID_MEDIA_RW)
+        os.chmod(made, 0o550)
+    media = open_below(fds, data_fd, "media")
+    if media_dir(media) is None:
+        return False
+    if exists(media, "0"):
+        since = open_below(fds, media, "0")
+        if media_dir(since) is None:
+            return False
+        merge(since, old)
+        os.rmdir("0", dir_fd=media)
+    os.rename(ANDROID_DIR, "0", src_dir_fd=home_fd, dst_dir_fd=media)
+    # The home is the user's: what was moved must be what was checked
+    if not os.path.samestat(os.lstat("0", dir_fd=media), os.fstat(old)):
+        os.rename("0", free_name(home_fd, ANDROID_DIR), src_dir_fd=media, dst_dir_fd=home_fd)
+        return False
+    return True
 
 
 def grant(fds, spec):
@@ -1157,57 +1215,59 @@ def hide_app_data(top_fd):
 
 
 def android_dir(uid, data):
-    """~/Android of the user as Android's storage (see the top); root's mount of it to bind
-    (bind_session), or None. The home belongs to the user, who may swap any directory below it
-    for a link at any time: each one is opened from the home down without following a link and
-    used only through its descriptor, the bind too."""
+    """~/Android of the user as a link to Android's storage (see the top); whether it is one. The
+    home belongs to the user, who may swap any directory below it for a link at any time: each
+    one is opened from the home down without following a link and used only through its
+    descriptor."""
     try:
-        home = pwd.getpwuid(uid).pw_dir
+        pw = pwd.getpwuid(uid)
     except KeyError:
-        return None
+        return False
+    home = pw.pw_dir
     if os.path.normpath(data) != os.path.join(home, WAYDROID_DATA) or not real_path(data):
         print("Not the Waydroid data of user %d: %s" % (uid, data), file=sys.stderr)
-        return None
-    target = os.path.join(home, ANDROID_DIR)
+        return False
+    link = os.path.join(home, ANDROID_DIR)
     with contextlib.ExitStack() as fds:
         home_fd = open_dir(None, home)
         if home_fd is None:
-            return None
+            return False
         fds.callback(os.close, home_fd)
-        media_parent = open_below(fds, home_fd, WAYDROID_DATA + "/media")
-        media = open_below(fds, media_parent, "0")
+        data_fd = open_below(fds, home_fd, WAYDROID_DATA)
+        if data_fd is None:
+            return False
+        old = open_below(fds, home_fd, ANDROID_DIR)
+        new = False
+        if media_dir(old) is not None:
+            if not storage_back(fds, home_fd, data_fd, old):
+                print("Android's storage stays in %s, out of its apps' reach" % link, file=sys.stderr)
+                return False
+            print("Android's storage moved back from %s" % link, file=sys.stderr)
+            new = True
+        media = open_below(fds, data_fd, "media")
+        storage = open_below(fds, media, "0")
+        if media_dir(media) is None or media_dir(storage) is None:
+            # Android makes its storage at its first start; the link comes at the next one
+            return False
         if not exists(home_fd, ANDROID_DIR):
-            st = media_dir(media)
-            if st is None:
-                # Android makes its storage at its first start; it moves at the next one
-                return None
-            os.rename("0", ANDROID_DIR, src_dir_fd=media_parent, dst_dir_fd=home_fd)
-            # Where Android looks for its storage: the bind's mount point, as Android made it
-            mount_point(media_parent, "0", st.st_uid, st.st_gid, stat.S_IMODE(st.st_mode))
-            print("Android's storage moved to " + target, file=sys.stderr)
-            try:
-                # media is still the directory moved, wherever its name is by now
-                hide_app_data(media)
-                grant_tree(media, uid)
-            except (OSError, subprocess.CalledProcessError) as e:
-                print("No access for user %d to %s: %s" % (uid, target, e), file=sys.stderr)
-            return bind_session("android", media)
-        android = open_below(fds, home_fd, ANDROID_DIR)
-        if media_dir(android) is None:
-            print(target + " is not Android's storage: Android keeps its own", file=sys.stderr)
-            return None
-        if media is None:
-            # Android's data made anew (reset): the mount point in it, as Android makes it
-            if media_dir(media_parent) is None or exists(media_parent, "0"):
-                return None
-            mount_point(media_parent, "0", AID_MEDIA_RW, AID_MEDIA_RW, 0o2770)
-        elif media_dir(media) is None:
-            return None
+            os.symlink(ANDROID_LINK, ANDROID_DIR, dir_fd=home_fd)
+            os.chown(ANDROID_DIR, uid, pw.pw_gid, dir_fd=home_fd, follow_symlinks=False)
+            new = True
+        elif not is_link(home_fd, ANDROID_DIR, ANDROID_LINK):
+            print("%s is not Android's storage, which is in %s" % (link, os.path.join(home, ANDROID_LINK)),
+                  file=sys.stderr)
+            return False
         try:
-            grant([android], "u:%d:rwx,d:u:%d:rwx" % (uid, uid))
+            # Through media, which only Android may enter, to what is in it
+            grant([media], "u:%d:x" % uid)
+            if new:
+                hide_app_data(storage)
+                grant_tree(storage, uid)
+            else:
+                grant([storage], "u:%d:rwx,d:u:%d:rwx" % (uid, uid))
         except (OSError, subprocess.CalledProcessError) as e:
-            print("No access for user %d to %s: %s" % (uid, target, e), file=sys.stderr)
-        return bind_session("android", android)
+            print("No access for user %d to %s: %s" % (uid, link, e), file=sys.stderr)
+        return True
 
 
 def libc_call(name, *args):
@@ -1362,12 +1422,9 @@ def main():
         return 0
     if len(sys.argv) == 4 and sys.argv[1] == "--android-dir" and sys.argv[2].isdigit():
         try:
-            path = android_dir(int(sys.argv[2]), sys.argv[3])
+            android_dir(int(sys.argv[2]), sys.argv[3])
         except OSError as e:
-            print("Android keeps its storage: %s" % e, file=sys.stderr)
-            path = None
-        if path:
-            print(path)
+            print("No ~/Android for user %s: %s" % (sys.argv[2], e), file=sys.stderr)
         return 0
     if sys.argv[1:2] in (["--containment"], ["--unbind"], ["--bind"], ["--android-dir"]):
         print("usage: waydroid-plinius-setup [--containment | --unbind | --bind UID KIND PATH | "

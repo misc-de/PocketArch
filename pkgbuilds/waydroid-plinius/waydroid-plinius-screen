@@ -84,8 +84,9 @@ STATISTICS_OFF = ("content insert --uri content://lineagesettings/secure "
                   "--bind name:s:stats_collection --bind value:s:0")
 # The build time of an image that Android has yet to start with (plinius-android-image)
 FIRST_START = "/var/lib/waydroid/plinius-first-start"
-# ~/Android, Android's internal storage, and Android's owner of it (media_rw)
-ANDROID_DIR = "Android"
+# Android's internal storage in the user's home (~/Android is a link to it), and Android's owner of
+# it (media_rw)
+ANDROID_STORAGE = ".local/share/waydroid/data/media/0"
 AID_MEDIA_RW = 1023
 ACCOUNTS = "/var/lib/AccountsService/users"
 LOCALE_CONF = "/etc/locale.conf"
@@ -319,37 +320,38 @@ def keyboard_script(api, layout):
 
 
 def android_dir_access(user):
-    """The user's read and write access to ~/Android (only Android's storage there: a real
-    directory of media_rw); False if there is none or it failed. The user may swap ~/Android for
-    a link at any time: home and ~/Android are opened without following one, and setfacl gets the
-    open directory (/proc/self/fd)."""
+    """The user's read and write access to ~/Android, Android's storage (a real directory of
+    media_rw in the user's Waydroid data); False if there is none or it failed. The user may swap
+    a directory of the home for a link at any time: each one is opened from the home down without
+    following one, and setfacl gets the open directory (/proc/self/fd)."""
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    fds = []
     try:
         pw = pwd.getpwnam(user)
-        home = os.open(pw.pw_dir, flags)
+        fds.append(os.open(pw.pw_dir, flags))
+        for name in ANDROID_STORAGE.split("/"):
+            fds.append(os.open(name, flags, dir_fd=fds[-1]))
+        media, storage = fds[-2:]
+        if any(os.fstat(fd).st_uid != AID_MEDIA_RW for fd in (media, storage)):
+            return False
+        # Through media, which only Android may enter, to the storage in it
+        for fd, spec in ((media, "u:%d:x" % pw.pw_uid),
+                         (storage, "u:%d:rwx,d:u:%d:rwx" % (pw.pw_uid, pw.pw_uid))):
+            try:
+                ok = subprocess.run(["setfacl", "-m", spec, "--", "/proc/self/fd/%d" % fd], pass_fds=(fd,),
+                                    timeout=30).returncode == 0
+            except (OSError, subprocess.TimeoutExpired):
+                ok = False
+            if not ok:
+                print("No access for %s to %s" % (user, os.path.join(pw.pw_dir, ANDROID_STORAGE)),
+                      file=sys.stderr, flush=True)
+                return False
+        return True
     except (KeyError, OSError):
         return False
-    path = os.path.join(pw.pw_dir, ANDROID_DIR)
-    try:
-        fd = os.open(ANDROID_DIR, flags, dir_fd=home)
-    except OSError:
-        return False
     finally:
-        os.close(home)
-    try:
-        if os.fstat(fd).st_uid != AID_MEDIA_RW:
-            return False
-        spec = "u:%d:rwx,d:u:%d:rwx" % (pw.pw_uid, pw.pw_uid)
-        try:
-            ok = subprocess.run(["setfacl", "-m", spec, "--", "/proc/self/fd/%d" % fd], pass_fds=(fd,),
-                                timeout=30).returncode == 0
-        except (OSError, subprocess.TimeoutExpired):
-            ok = False
-    finally:
-        os.close(fd)
-    if not ok:
-        print("No access for %s to %s" % (user, path), file=sys.stderr, flush=True)
-    return ok
+        for fd in fds:
+            os.close(fd)
 
 
 def image_started(built):

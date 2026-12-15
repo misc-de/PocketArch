@@ -1,50 +1,46 @@
-From 5a726da4e32e65510e1d718ad24657ea8d1fb241 Mon Sep 17 00:00:00 2001
+From 1a8c969ee66d0d7530f85ca8c237ef94c82d0139 Mon Sep 17 00:00:00 2001
 From: misc-de <misc-de@users.noreply.github.com>
 Date: Sun, 29 Nov 2026 07:54:28 +0100
 Subject: [PATCH] lxc: Android's internal storage as ~/Android of the user
 
-waydroid-plinius-setup --android-dir moves Android's internal storage
-(DCIM, Download, Pictures ...) from the user's Waydroid data to ~/Android
-once, gives the user access to it and prints root's own mount of it
-(under /run/waydroid-plinius, bound through the descriptor it checked,
-as with --bind); the session binds that back as /data/media/0. If it
-prints nothing, Android keeps its storage in the data as before.
+waydroid-plinius-setup --android-dir makes ~/Android of the user a link
+to Android's internal storage (DCIM, Download, Pictures ...), which
+stays in the user's Waydroid data (media/0), and gives the user access
+to it. It runs before the container starts: a storage that an earlier
+version had moved to ~/Android returns to the data then. Nothing is
+bound over /data/media/0: Android hands its apps /data/media without
+the mounts below it, so they would never see it.
 ---
- tools/helpers/lxc.py | 19 +++++++++++++++++++
- 1 file changed, 19 insertions(+)
+ tools/helpers/lxc.py | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
 
 diff --git a/tools/helpers/lxc.py b/tools/helpers/lxc.py
-index 7507129..a9566a3 100644
+index 7507129..13a6bee 100644
 --- a/tools/helpers/lxc.py
 +++ b/tools/helpers/lxc.py
-@@ -221,6 +221,21 @@ def generate_session_lxc_config(args, session):
+@@ -221,6 +221,17 @@ def generate_session_lxc_config(args, session):
      else:
          logging.warning("No metadata directory of the user's own: " + metadata)
  
-+    # Plinius: Android's internal storage is ~/Android of the user (moved there from the data
-+    # once); without it, Android keeps it in the data
++    # Plinius: ~/Android of the user leads to Android's internal storage in the data; without it
++    # Android starts all the same
 +    try:
 +        android_dir = subprocess.run(
 +            PLINIUS_ANDROID_DIR + [session["user_id"], session["waydroid_data"]],
-+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=600)
++            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, timeout=600)
 +        for line in android_dir.stderr.splitlines():
 +            logging.info(line)
-+        storage = android_dir.stdout.strip()
 +    except (OSError, subprocess.SubprocessError) as e:
-+        logging.warning("Android keeps its storage in the data: " + str(e))
-+        storage = ""
-+    if storage:
-+        make_entry(storage, "data/media/0", options="rbind,optional 0 0")
++        logging.warning("No ~/Android for the user: " + str(e))
 +
      lxc_path = tools.config.defaults["lxc"] + "/waydroid"
      config_nodes_tmp_path = args.work + "/config_session"
      with open(config_nodes_tmp_path, "w") as f:
-@@ -427,6 +442,10 @@ def plinius_bind(session, kind, path):
+@@ -427,6 +438,9 @@ def plinius_bind(session, kind, path):
          logging.warning(line)
      return bind.stdout.strip()
  
-+# Plinius: gives the user Android's internal storage as ~/Android and prints root's mount of it,
-+# as PLINIUS_BIND does (or nothing)
++# Plinius: gives the user Android's internal storage as ~/Android
 +PLINIUS_ANDROID_DIR = ["/usr/lib/waydroid-plinius/waydroid-plinius-setup", "--android-dir"]
 +
  # Plinius: keeps Android's root inside the container (device filter, AppArmor profile, mounts
