@@ -9,7 +9,7 @@ Content-Transfer-Encoding: 8bit
 
 Plinius: with org.plinius.display overview-shake the apps and folders of
 the overview hang on springs: shaken, they swing at their places, each at
-a slightly different pace, and rest about a second after. The cards of the
+a slightly different pace, and swing on for about five seconds. The cards of the
 running apps swing together, less and slower. Only the drawing moves, taps
 find everything at its place. Nothing wobbles while an app is dragged, a
 card is held or animations are switched off.
@@ -17,7 +17,7 @@ card is held or animations are switched off.
 The shake comes from sensor-proxy-bridge (the acceleration without
 gravity, 50 times a second), claimed only while the overview shows on an
 unlocked phone with its screen on. Measured: picking the phone up gives 2
-to 3.7 m/s², shaking it 7 to 8.6, so it starts at 5.
+to 3.7 m/s², shaking it 5 to 8.6, so it starts at 4.
 
 A button is drawn once into a picture, which is then moved and turned with
 the nearest filter: 30 of them take 8 ms of a frame on the phone, 24 ms
@@ -837,26 +837,26 @@ index 00000000..277ac404
 +/* sensor-proxy-bridge's Motion: the acceleration without gravity, 50 times a second */
 +#define SAMPLE_SECONDS 0.02
 +/* A knock (the phone put down on a table: up to 35 m/s²) counts no more than this */
-+#define SAMPLE_MAX 12.0
++#define SAMPLE_MAX 10.0
 +#define LEVEL_SECONDS 0.4
-+/* Measured on the phone: picked up 2, hastily 3.7, shaken 7 to 8.6 m/s² (RMS). Nothing moves below
++/* Measured on the phone: picked up 2, hastily 3.7, shaken 5 to 8.6 m/s² (RMS). Nothing moves below
 + * the first, above the second the shake counts in full. */
-+#define SHAKE_START 5.0
-+#define SHAKE_FULL 7.0
++#define SHAKE_START 4.0
++#define SHAKE_FULL 5.5
 +
-+/* An app's spring: 4 swings a second, in the middle of the 2 to 6 of a shaken phone, and about a
-+ * second until it rests */
++/* An app's spring: 4 swings a second, in the middle of the 2 to 6 of a shaken phone, and about
++ * seven seconds until it rests, five of them plain to see */
 +#define SWING_RATE (2 * G_PI * 4.0)
-+#define SWING_DAMPING 0.18
++#define SWING_DAMPING 0.025
 +/* How far the springs give, in shares of their reach: an ordinary shake brings them near it */
-+#define SWING_GAIN 37.0
++#define SWING_GAIN 20.0
 +/* Neighbours swing up to this much faster or slower, so they don't move as one */
 +#define PACE_SPREAD 0.12
 +/* The springs are calculated in steps of at most this, a late frame counts for no more than that */
 +#define STEP_SECONDS (1.0 / 240)
 +#define FRAME_SECONDS_MAX 0.1
 +/* At rest: swinging by less than this share of the reach */
-+#define REST_SHARE 0.02
++#define REST_SHARE 0.04
 +
 +
 +/**

@@ -24,8 +24,9 @@ SCHEMA = PHOSH / "org.plinius.display.gschema.xml"
 BRIDGE = PKG / "sensor-proxy-bridge/sensor-proxy-bridge.c"
 C = Path(__file__).parent / "c"
 
-# A phone shaken (measured 7 to 8.6 m/s² RMS), picked up hastily (3.7 RMS)
+# A phone shaken (measured 7 to 8.6 m/s² RMS), shaken lightly (5.1 RMS), picked up hastily (3.7 RMS)
 SHAKE = "shake 1 0 11 4 1200"
+LIGHT_SHAKE = "shake 1 0 7.2 4 1200"
 PICK_UP = "shake 1 0 5.2 3 1200"
 
 BUS = """<busconfig><type>session</type><listen>unix:dir={dir}</listen><auth>EXTERNAL</auth>
@@ -154,7 +155,7 @@ def still(a):
 # --- Wobbling ------------------------------------------------------------------------------------
 
 def test_shaken_everything_swings_and_then_rests_at_its_place(run):
-    *_, shaken, during, _, late, after, _ = run(*ON, SHAKE, "info", "quiet 1800", "quiet 300", "info")
+    *_, shaken, during, _, late, after, _ = run(*ON, SHAKE, "info", "quiet 10000", "quiet 300", "info")
     # In hundredths of a px: apps the most, folders and cards less; along the shake
     assert 500 < abs(shaken["app"][0]) < 1400
     assert 200 < abs(shaken["folder"][0]) < abs(shaken["app"][0])
@@ -172,6 +173,19 @@ def test_it_swings_along_the_shake_also_with_the_screen_turned(run, transform, s
     *_, moved, _ = run(*ON, f"transform {transform}", f"shake {shake} 11 4 1000")
     assert abs(moved["card"][along]) > 200 and abs(moved["card"][1 - along]) < 100
     assert abs(moved["app"][along]) > 400
+
+
+def test_it_swings_on_for_a_while_after_the_shake(run):
+    *_, shaken, _, later, _ = run(*ON, SHAKE, "quiet 3000", "quiet 400")
+    # Three seconds after the shake: less, and still to be seen
+    assert 100 < abs(later["app"][0]) < abs(shaken["app"][0])
+    assert 50 < abs(later["card"][0]) < abs(shaken["card"][0])
+
+
+def test_a_light_shake_is_enough(run):
+    *_, shaken, _ = run(*ON, LIGHT_SHAKE)
+    assert abs(shaken["app"][0]) > 300
+    assert abs(shaken["folder"][0]) > 100 and abs(shaken["card"][0]) > 100
 
 
 @pytest.mark.parametrize("what", [PICK_UP, "knock 35"], ids=["picked up", "put down"])
@@ -218,7 +232,7 @@ def test_a_bridge_started_anew_is_asked_again(run):
 
 
 def test_a_bridge_that_dies_in_a_shake_ends_it(run):
-    *_, shaken, _, _, info, _ = run(*ON, SHAKE, "bridge off", "silent 2000", "info")
+    *_, shaken, _, _, info, _ = run(*ON, SHAKE, "bridge off", "silent 10000", "info")
     assert not still(shaken)
     assert info["ticking"] == [0] and info["pictures"] == [0]
 
