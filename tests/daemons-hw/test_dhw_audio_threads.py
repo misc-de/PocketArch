@@ -262,6 +262,38 @@ def test_capture_headset_zeros_on_sco_become_the_least_noise(audio):
                                                    "2048 offset=0 first=-1 last=1 stride=2"]
 
 
+SILENCE, LEAST_NOISE = "2048 offset=0 first=0 last=0 stride=2", "2048 offset=0 first=-1 last=1 stride=2"
+QUIET_HEADSET = ("set:in_low:0", "set:in_high:0", "connect-port:hal_headset_input",
+                 "at:in-standby:1:async:on:hal_headset_input")
+
+
+def test_capture_headset_on_sco_is_silent_until_its_voice_arrives(audio):
+    out = capture(audio, *QUIET_HEADSET, "set:sco_rx:0", "at:in-read:1:sync:sco:1", "at:in-read:4:sync:set:sco_rx:1",
+                  "at:in-read:6:sync:off:hal_headset_input", "at:in-standby:2:async:quit")
+    # The HAL is on SCO from the first read on, the Bluetooth chip hands over the first voice with
+    # the fourth: a recording that waits for the link asks to speak only then
+    assert delivered(out, "hal_headset_input") == [SILENCE] * 3 + [LEAST_NOISE] * 2
+
+
+def test_capture_every_link_waits_for_its_own_voice(audio):
+    out = audio("setup", *QUIET_HEADSET[:3], "on:hal_headset_input", "at:in-read:2:sync:quit", "hal-sco:1:1",
+                "run-capture", "off:hal_headset_input", "hal-sco:0:0", "hal-sco:1:1", "set:sco_rx:0", "unquit",
+                "at:in-standby:1:async:on:hal_headset_input", "at:in-read:5:sync:quit", "run-capture")
+    first, second = out.split("capture thread ended")[:2]
+    # The first link's voice says nothing about the second's, whose chip gave nothing yet
+    assert set(delivered(first, "hal_headset_input")) == {LEAST_NOISE}
+    assert set(delivered(second, "hal_headset_input")) == {SILENCE}
+
+
+@pytest.mark.parametrize("missing", ["set:sco_rx:-1", "fail:alsa_open*99"])
+def test_capture_headset_without_the_drivers_control(audio, missing):
+    out = capture(audio, *QUIET_HEADSET, missing, "at:in-read:1:sync:sco:1",
+                  "at:in-read:3:sync:off:hal_headset_input", "at:in-standby:2:async:quit")
+    # Nobody says whether the voice arrives: from SCO on it counts as there, or a quiet headset
+    # would never be heard
+    assert delivered(out, "hal_headset_input") == [LEAST_NOISE] * 2
+
+
 def test_capture_graph_that_does_not_run(audio):
     out = capture(audio, "stream:hal_input:driving:0", "at:in-standby:1:async:on:hal_input",
                   "at:in-read:2:sync:off:hal_input", "at:in-standby:2:async:quit")

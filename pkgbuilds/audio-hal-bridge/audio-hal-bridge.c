@@ -68,7 +68,7 @@
 //   2. a silent stream to the headset's hands-free sink holds the link (no stream, no link);
 //   3. the HAL learns the codec (bt_wbs=on for mSBC) and BT_SCO=on, then both HAL streams are
 //      reopened on the Bluetooth SCO devices: the HAL picks its PCM device while opening.
-// Until the link stands (a second or two) the headset's source delivers silence, never the
+// Until the headset's voice arrives (a second to three) its source delivers silence, never the
 // phone's microphone. Playback that wants the headset while it is in hands-free comes here
 // instead (WirePlumber hook sco-to-hal.lua), and the headset sets the volume. Afterwards all of
 // it is undone and the headset is back in A2DP. Measured and proven on the FuriPhone first
@@ -346,6 +346,7 @@ struct bridge {
 	/* Around the HAL calls on b->out and b->in, which hal_sco() replaces. Lock order:
 	 * route_lock, then the port locks, then these. */
 	pthread_mutex_t hal_out_lock, hal_in_lock;
+	bool sco_voice;             /* under hal_in_lock: the headset's voice arrives (sco_voice_arrives) */
 	/* CallAudio D-Bus service, main loop */
 	GMainLoop *main_loop;
 	GDBusConnection *bus;
@@ -749,10 +750,32 @@ static void add_ms(struct timespec *t, long ms)
 #define IN_RETRY_MAX_MS 16000
 #endif
 
+/* Whether the Bluetooth chip has handed over any of the headset's voice yet: the BTCVSD driver
+ * says so (read only; its count starts anew when the HAL opens the PCM device, which the first
+ * read after hal_sco() does, so ask after a read). Without that control: yes. */
+static bool sco_voice_arrives(void)
+{
+	snd_ctl_t *ctl;
+	if (snd_ctl_open(&ctl, "hw:0", SND_CTL_READONLY) < 0)
+		return true;
+	snd_ctl_elem_id_t *id;
+	snd_ctl_elem_value_t *value;
+	snd_ctl_elem_id_alloca(&id);
+	snd_ctl_elem_value_alloca(&value);
+	snd_ctl_elem_id_set_interface(id, SND_CTL_ELEM_IFACE_MIXER);
+	snd_ctl_elem_id_set_name(id, "BTCVSD Rx Irq Received Switch");
+	snd_ctl_elem_value_set_id(value, id);
+	bool arrives = snd_ctl_elem_read(ctl, value) < 0 || snd_ctl_elem_value_get_boolean(value, 0);
+	snd_ctl_close(ctl);
+	return arrives;
+}
+
 /* A headset on SCO may send exact zeros while nobody speaks (its noise suppression), the same
- * as the headset's source gives before SCO stands. Its zeros become the least noise there is
- * (±1, about -90 dBFS, inaudible): a recording can tell when the link stands (plinius-dictate
- * waits for that before the voice assistant asks to speak). */
+ * as the headset's source gives before its voice arrives. Its zeros become the least noise there
+ * is (±1, about -90 dBFS, inaudible): a recording can tell when the link stands (plinius-dictate
+ * waits for that before the voice assistant asks to speak). Only once the voice arrives: that is
+ * half a second to two seconds after the HAL went to SCO (measured), and who is asked to speak
+ * before that loses the first words. */
 static void headset_floor(int16_t *s, size_t samples)
 {
 	for (size_t i = 0; i < samples; i++)
@@ -793,6 +816,11 @@ static void *capture_thread(void *data)
 		pthread_mutex_lock(&b->hal_in_lock);
 		uint32_t channels = b->in_channels;
 		ssize_t n = b->in->read(b->in, hal, chunk * channels);
+		/* As the HAL was during this read: what it read before hal_sco() is the phone's microphone */
+		bool sco = atomic_load(&b->sco);
+		if (n > 0 && headset && sco && !b->sco_voice)
+			b->sco_voice = sco_voice_arrives();
+		bool voice = b->sco_voice;
 		pthread_mutex_unlock(&b->hal_in_lock);
 		/* One microphone of the two: the upper one in a speakerphone conversation */
 		if (n > 0) {
@@ -807,11 +835,11 @@ static void *capture_thread(void *data)
 			size = echo_cancel(b, buf, size / 2, cancelled);
 			data = cancelled;
 		}
-		if (n > 0 && headset && atomic_load(&b->sco))
+		if (n > 0 && headset && sco && voice)
 			headset_floor(buf, (size_t)n / 2);
 		/* The headset's source carries only the headset: silence until the HAL is on SCO, never
 		 * the phone's microphone */
-		const void *headset_data = atomic_load(&b->sco) ? (const void *)buf : (const void *)quiet;
+		const void *headset_data = sco ? (const void *)buf : (const void *)quiet;
 		pthread_mutex_lock(&b->in_lock);
 		if (n <= 0) {
 			if (++fails < IN_FAILS_MAX) {
@@ -2025,6 +2053,7 @@ static void hal_sco(struct bridge *b, bool on, bool wbs)
 		}
 	}
 	atomic_store(&b->sco, on);
+	b->sco_voice = false;
 	if (on)
 		atomic_store(&b->quiet_ms, 0);
 	bt_log("bluetooth sco %s%s, input %u channels\n", on ? "on" : "off", on ? (wbs ? " (wide band)" : " (narrow band)") : "",

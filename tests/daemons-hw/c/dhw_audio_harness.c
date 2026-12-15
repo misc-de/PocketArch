@@ -487,7 +487,8 @@ void aec_free(struct aec *aec) { say("aec-free"); }
 void aec_render(struct aec *aec, const int16_t *frame) { last_ref = frame[0]; }
 void aec_capture(struct aec *aec, int16_t *frame, int delay_ms) { frame[0] = last_ref; }
 
-/* ---- ALSA's control API: the amplifier switch aw87xxx_profile_switch_1 ---- */
+/* ---- ALSA's control API: the amplifier switch aw87xxx_profile_switch_1, and the BTCVSD driver's
+ * switch that says whether the headset's voice arrives ---- */
 
 struct _snd_ctl {
 	int unused;
@@ -509,6 +510,7 @@ struct _snd_ctl_elem_value {
 static char amp_items[8][32] = {"Off", "Music", "Receiver"};
 static int n_amp_items = 3; /* < 0: no such control */
 static unsigned amp_current = 1;
+static int sco_rx = 1; /* BTCVSD Rx Irq Received Switch; < 0: no such control */
 
 size_t snd_ctl_elem_id_sizeof(void) { return sizeof(struct _snd_ctl_elem_id); }
 size_t snd_ctl_elem_info_sizeof(void) { return sizeof(struct _snd_ctl_elem_info); }
@@ -555,6 +557,12 @@ void snd_ctl_elem_value_set_id(snd_ctl_elem_value_t *obj, const snd_ctl_elem_id_
 
 int snd_ctl_elem_read(snd_ctl_t *ctl, snd_ctl_elem_value_t *data)
 {
+	if (!strcmp(data->id.name, "BTCVSD Rx Irq Received Switch")) {
+		if (sco_rx < 0 || data->id.iface != SND_CTL_ELEM_IFACE_MIXER)
+			return -ENOENT;
+		data->value = sco_rx;
+		return 0;
+	}
 	if (fails("alsa_read"))
 		return -EIO;
 	data->value = amp_current;
@@ -562,6 +570,7 @@ int snd_ctl_elem_read(snd_ctl_t *ctl, snd_ctl_elem_value_t *data)
 }
 
 unsigned int snd_ctl_elem_value_get_enumerated(const snd_ctl_elem_value_t *obj, unsigned int idx) { return obj->value; }
+int snd_ctl_elem_value_get_boolean(const snd_ctl_elem_value_t *obj, unsigned int idx) { return obj->value; }
 void snd_ctl_elem_value_set_enumerated(snd_ctl_elem_value_t *obj, unsigned int idx, unsigned int val) { obj->value = val; }
 
 int snd_ctl_elem_write(snd_ctl_t *ctl, snd_ctl_elem_value_t *data)
@@ -1517,6 +1526,8 @@ static void exec_locked(char **a, const char *line)
 			in_low = v;
 		else if (!strcmp(a[1], "in_high"))
 			in_high = v;
+		else if (!strcmp(a[1], "sco_rx"))
+			sco_rx = v;
 		else if (!strcmp(a[1], "fm_value"))
 			fm_value = v;
 		else if (!strcmp(a[1], "call_step"))
