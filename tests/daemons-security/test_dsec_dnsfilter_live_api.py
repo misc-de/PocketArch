@@ -92,12 +92,16 @@ def test_settings_of_a_fresh_install_switch_the_filter_on(live):
     subprocess.run(["bash", "-c", f'. "{copy}"; _switch_on'], check=True, timeout=10)
     name = "firebaselogging-pa.googleapis.com"
     r = live.run("get :1.5 Enabled", "get :1.5 BlockMode", "call :1.5 GetRules -",
-                 f"call :1.5 Check ('{name}',)", "call :1.5 Check ('www.googleapis.com',)")
+                 f"call :1.5 Check ('{name}',)", "call :1.5 Check ('www.googleapis.com',)",
+                 "call :1.5 Check ('de3.mirror.archlinuxarm.org',)")
     assert [unpack(x) for x in r[:2]] == [True, "null-ip"]
     # Google's app telemetry is blocked by an own rule, nothing else of Google
-    assert unpack(r[2]) == ([f"||{name}^"],)
+    (rules,) = unpack(r[2])
+    assert rules[0] == f"||{name}^" and all(rule.startswith("@@||") for rule in rules[1:])
     assert unpack(r[3])[0] == 5
     assert unpack(r[4])[0] == 0
+    # The phone's own services are allowed by rules the daemon takes as they are
+    assert "@@||plinius.cais.de^" in rules and unpack(r[5])[0] == 1
     assert file_mode(live.state / "rules") == 0o600
 
 

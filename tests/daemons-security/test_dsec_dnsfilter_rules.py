@@ -3,6 +3,8 @@
 # server specs, the network domains that may see names in plain text, and who may change the
 # settings (against a scripted bus). Nothing is started.
 
+import re
+
 import pytest
 
 from conftest import PKG
@@ -82,6 +84,12 @@ def test_decide(harness, tmp_path, name, app, rules, lists, result):
 
 # ---- Only what is allowed (AllowedOnly) ----
 
+# The rules a phone starts with, in the order of plinius-dnsfilter.install
+ALLOWED = [f"@@||{name}^" for name in re.findall(
+    r"[a-z0-9-]+(?:\.[a-z0-9-]+)+", re.sub(r"#.*", "", re.search(
+        r"^_allowed=\((.*?)^\)", (PKG / "plinius-dnsfilter/plinius-dnsfilter.install").read_text(), re.M | re.S).group(1)))]
+
+
 @pytest.mark.parametrize("name,app,rules,result", [
     # No rule: blocked, also for an app and for a service of the system
     ("shop.test", None, [], "BLOCKED_UNLISTED -"),
@@ -95,18 +103,20 @@ def test_decide(harness, tmp_path, name, app, rules, lists, result):
      "ALLOWED_RULE @@||shop.test^$app=app/firefox"),
     ("shop.test", "app/maps", ["@@||shop.test^$app=app/firefox"], "BLOCKED_UNLISTED -"),
     ("shop.test", None, ["||shop.test^"], "BLOCKED_RULE ||shop.test^"),
-    # The phone itself: the connectivity check, updates and their keys, GPS assistance, MMS
+    # The phone itself: the connectivity check, location, MMS
     ("ping.archlinux.org", None, [], "ALLOWED_SYSTEM -"),
-    ("plinius.cais.de", None, [], "ALLOWED_SYSTEM -"),
-    ("de3.mirror.archlinuxarm.org", None, [], "ALLOWED_SYSTEM -"),
-    ("openpgpkey.archlinux.org", None, [], "ALLOWED_SYSTEM -"),
-    ("ugepodownload.mediatek.com", None, [], "ALLOWED_SYSTEM -"),
+    ("api.beacondb.net", None, [], "ALLOWED_SYSTEM -"),
     ("mms.provider.test", "user/mmsd.service", [], "ALLOWED_SYSTEM -"),
     ("mms.provider.test", "app/firefox", [], "BLOCKED_UNLISTED -"),
-    ("archlinux.org", None, [], "BLOCKED_UNLISTED -"),
-    ("notarchlinuxarm.org", None, [], "BLOCKED_UNLISTED -"),
     # ... which an own rule still blocks, unlike the connectivity check
-    ("dl.flathub.org", None, ["||flathub.org^"], "BLOCKED_RULE ||flathub.org^"),
+    ("mms.provider.test", "user/mmsd.service", ["||provider.test^"], "BLOCKED_RULE ||provider.test^"),
+    # Updates and GPS assistance: by the rules of plinius-dnsfilter.install, so gone with them
+    ("plinius.cais.de", None, [], "BLOCKED_UNLISTED -"),
+    ("plinius.cais.de", None, ALLOWED, "ALLOWED_RULE @@||plinius.cais.de^"),
+    ("de3.mirror.archlinuxarm.org", None, ALLOWED, "ALLOWED_RULE @@||archlinuxarm.org^"),
+    ("ugepodownload.mediatek.com", None, ALLOWED, "ALLOWED_RULE @@||ugepodownload.mediatek.com^"),
+    ("archlinux.org", None, ALLOWED, "BLOCKED_UNLISTED -"),
+    ("notarchlinuxarm.org", None, ALLOWED, "BLOCKED_UNLISTED -"),
     # The local network: it never leaves it
     ("printer.local", None, [], "ALLOWED_SYSTEM -"),
     ("router", None, [], "ALLOWED_SYSTEM -"),
@@ -132,8 +142,9 @@ def test_the_lists_have_no_say_in_an_allowlist(harness, tmp_path):
 
 
 def test_what_the_allowlist_opens_is_no_exception_with_the_lists(harness, tmp_path):
-    # With the blocklists the phone's update servers are names like any other
-    assert decide(harness, tmp_path, "plinius.cais.de") == "PASSED -"
+    # With the blocklists the rules for the phone's services hold as well, MMS is a name like any other
+    assert decide(harness, tmp_path, "plinius.cais.de", rules=ALLOWED,
+                  lists=["||cais.de^"]) == "ALLOWED_RULE @@||plinius.cais.de^"
     assert decide(harness, tmp_path, "mms.provider.test", "user/mmsd.service",
                   lists=["||provider.test^"]) == "BLOCKED_LIST L0"
 

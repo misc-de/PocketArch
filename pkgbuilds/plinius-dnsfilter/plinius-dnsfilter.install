@@ -9,6 +9,39 @@
 
 _settings=/var/lib/plinius-dnsfilter/settings
 _rules=/var/lib/plinius-dnsfilter/rules
+# What the phone's own services ask (a week's log of a phone, December 2026), allowed with own
+# rules: they show in Settings, no blocklist stops them, and they are all that the allowlist mode
+# lets through besides names the filter always allows. Not by the service that asks: every app of
+# Android asks as waydroid-container.service.
+_allowed=(
+	# Updates and apps: our repository (also the list of CVEs), Arch Linux ARM and its mirrors, Flathub
+	plinius.cais.de archlinuxarm.org dl.flathub.org
+	# pacman's keys, Arch's security notices
+	openpgpkey.archlinux.org openpgpkey.master-key.archlinux.org security.archlinux.org
+	# GPS assistance (plinius-epo)
+	uepodownload.mediatek.com ugepodownload.mediatek.com
+)
+
+# Adds the rules for _allowed. A name with a rule of the user, for itself or for a domain above it,
+# is left alone: an allowing rule would beat a blocking one.
+_allow_services() {
+	local name domain text=
+	mkdir -p "${_rules%/*}"
+	chmod 700 "${_rules%/*}"
+	for name in "${_allowed[@]}"; do
+		domain=$name
+		while [[ $domain == *.* ]]; do
+			if [[ -e $_rules ]] && grep -qxF -e "||$domain^" -e "@@||$domain^" "$_rules"; then
+				continue 2
+			fi
+			domain=${domain#*.}
+		done
+		text+="@@||$name^"$'\n'
+	done
+	# A file without a newline at its end would join its last rule with our first one
+	[[ -s $_rules && -n $(tail -c1 "$_rules") ]] && text=$'\n'$text
+	(umask 077 && printf '%s' "$text" >>"$_rules")
+}
 
 _switch_on() {
 	[[ -e $_settings ]] && return 0
@@ -19,6 +52,7 @@ _switch_on() {
 	# Google's telemetry of Android apps, which the default list lets pass. An own rule: it shows in
 	# Settings and can be removed there for good
 	[[ -e $_rules ]] || (umask 077 && printf '%s\n' '||firebaselogging-pa.googleapis.com^' >"$_rules")
+	_allow_services
 }
 
 _link() {
@@ -37,6 +71,10 @@ post_upgrade() {
 	_link
 	# Before 0.1-4 the query log and statistics were world-readable
 	chmod -R go-rwx /var/lib/plinius-dnsfilter 2>/dev/null || true
+	# Before 0.1-19 they were allowed without a rule. Only once: a rule removed in Settings stays away
+	if (($(vercmp "$2" 0.1-19) < 0)); then
+		_allow_services
+	fi
 	# A running filter gets the new version; one that is off is started on demand anyway
 	if systemctl -q is-active plinius-dnsfilter.service 2>/dev/null; then
 		# pacman's own daemon-reload hook only runs after this script

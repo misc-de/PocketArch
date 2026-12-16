@@ -274,6 +274,7 @@ def dnsfilter(tmp_path, fake_bin):
     os.chmod(state / "log", 0o644)
     fake_bin.stub("systemd-tmpfiles")
     fake_bin.stub("systemctl", 'case "$*" in *is-active*) exit "${ACTIVE:-3}" ;; esac')
+    fake_bin.stub("vercmp", VERCMP)
     tool = fake_bin.stub("plinius-dnsfilter")
     script = scriptlet("plinius-dnsfilter", tmp_path, {
         "/etc/resolv.conf": resolv,
@@ -288,7 +289,7 @@ def test_dnsfilter_links_resolv_conf(tmp_path, fake_bin):
     resolv.symlink_to("/run/NetworkManager/resolv.conf")
     call(script, "post_install", fake_bin)
     assert os.readlink(resolv) == "/run/plinius-dns/resolv.conf"
-    call(script, "post_upgrade", fake_bin)
+    call(script, "post_upgrade", fake_bin, "0.1-19", "0.1-18")
     assert os.readlink(resolv) == "/run/plinius-dns/resolv.conf"
     # The query log is no longer world-readable
     assert stat.S_IMODE((state / "log").stat().st_mode) == 0o600
@@ -307,9 +308,15 @@ def test_dnsfilter_replaces_a_plain_file(tmp_path, fake_bin):
 
 def test_dnsfilter_restarts_a_running_filter(tmp_path, fake_bin):
     script, _, _ = dnsfilter(tmp_path, fake_bin)
-    call(script, "post_upgrade", fake_bin, ACTIVE=0)
+    call(script, "post_upgrade", fake_bin, "0.1-19", "0.1-18", ACTIVE=0)
     assert fake_bin.calls("systemctl")[-2:] == [["daemon-reload"],
                                                 ["try-restart", "plinius-dnsfilter.service"]]
+
+
+ALLOWED_SERVICES = "".join(f"@@||{name}^\n" for name in (
+    "plinius.cais.de", "archlinuxarm.org", "dl.flathub.org", "openpgpkey.archlinux.org",
+    "openpgpkey.master-key.archlinux.org", "security.archlinux.org", "uepodownload.mediatek.com",
+    "ugepodownload.mediatek.com"))
 
 
 
@@ -325,6 +332,9 @@ def test_dnsfilter_is_on_after_a_fresh_install(tmp_path, fake_bin):
     # Private like everything the filter writes there
     assert stat.S_IMODE((state / "settings").stat().st_mode) == 0o600
     assert stat.S_IMODE(state.stat().st_mode) == 0o700
+    # Rules that show in Settings: Google's telemetry blocked, the phone's own services allowed
+    assert (state / "rules").read_text() == "||firebaselogging-pa.googleapis.com^\n" + ALLOWED_SERVICES
+    assert stat.S_IMODE((state / "rules").stat().st_mode) == 0o600
 
 
 def test_dnsfilter_install_keeps_existing_settings(tmp_path, fake_bin):
@@ -341,15 +351,40 @@ def test_dnsfilter_install_keeps_existing_rules(tmp_path, fake_bin):
     script, _, state = dnsfilter(tmp_path, fake_bin)
     (state / "rules").write_text("||ads.test^\n")
     call(script, "post_install", fake_bin)
-    assert (state / "rules").read_text() == "||ads.test^\n"
+    assert (state / "rules").read_text() == "||ads.test^\n" + ALLOWED_SERVICES
 
 
 def test_dnsfilter_update_never_switches_it_on(tmp_path, fake_bin):
     # A phone that had the package before keeps the filter as it was, also without settings
     script, _, state = dnsfilter(tmp_path, fake_bin)
-    call(script, "post_upgrade", fake_bin)
+    call(script, "post_upgrade", fake_bin, "0.1-19", "0.1-18")
     assert not (state / "settings").exists()
-    assert not (state / "rules").exists()
+
+
+def test_dnsfilter_update_allows_the_services_once(tmp_path, fake_bin):
+    script, _, state = dnsfilter(tmp_path, fake_bin)
+    rules = state / "rules"
+    # By hand, without a newline at the end
+    rules.write_text("! Own rules\n||ads.test^")
+    call(script, "post_upgrade", fake_bin, "0.1-19", "0.1-18")
+    assert rules.read_text() == "! Own rules\n||ads.test^\n" + ALLOWED_SERVICES
+    # Removed in Settings, they stay away
+    rules.write_text("||ads.test^\n")
+    for old in ("0.1-19", "0.1-20"):
+        call(script, "post_upgrade", fake_bin, "0.1-21", old)
+    assert rules.read_text() == "||ads.test^\n"
+
+
+def test_dnsfilter_update_never_overrules_a_rule_of_the_user(tmp_path, fake_bin):
+    # An allowing rule beats a blocking one: none for a name the user decided on, also above it
+    script, _, state = dnsfilter(tmp_path, fake_bin)
+    mine = ("||flathub.org^\n||uepodownload.mediatek.com^\n@@||plinius.cais.de^\n"
+            "||archlinuxarm.org^$app=app/firefox\n")
+    (state / "rules").write_text(mine)
+    call(script, "post_upgrade", fake_bin, "0.1-19", "0.1-16")
+    added = (state / "rules").read_text().removeprefix(mine)
+    gone = ("dl.flathub.org", "||uepodownload.mediatek.com", "plinius.cais.de")
+    assert added == "".join(line for line in ALLOWED_SERVICES.splitlines(True) if not any(g in line for g in gone))
 
 
 def test_dnsfilter_creates_a_missing_state_directory(tmp_path, fake_bin):

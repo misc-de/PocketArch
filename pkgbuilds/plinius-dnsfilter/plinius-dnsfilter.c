@@ -24,7 +24,8 @@
 //
 // With "AllowedOnly" the lists are out of use and the own rules are an allowlist: a name that no
 // own rule allows is blocked, except what the phone itself needs (system_allowed(),
-// allowlist_base()) and names of the local network.
+// allowlist_base()) and names of the local network. Updates, Flathub and GPS assistance are own
+// rules from the start (plinius-dnsfilter.install), so they show in Settings.
 //
 // Settings, lists, own rules, statistics and the query log go through org.plinius.DnsFilter on
 // the system bus. Only root and the user of the active session may use it, and that user only if
@@ -1029,30 +1030,14 @@ static gboolean system_allowed(const char *name)
 static gboolean local_name(const char *name);
 static gboolean network_domain(const char *name);
 
-/* What works with an allowlist without a rule; an own rule still blocks it. The names are what the
- * system services of a phone asked in a week (December 2026). Not by the service that asks:
- * every app of Android asks as waydroid-container.service */
+/* What works with an allowlist without a rule; an own rule still blocks it. The servers of the
+ * system services are own rules instead (plinius-dnsfilter.install) */
 static gboolean allowlist_base(const char *name, const char *app)
 {
-	static const char *const names[] = {
-		/* Updates and apps: our repository (also the list of CVEs), Arch Linux ARM and its
-		 * mirrors, Flathub */
-		"plinius.cais.de",
-		"archlinuxarm.org",
-		"dl.flathub.org",
-		/* pacman's keys, Arch's security notices */
-		"openpgpkey.archlinux.org",
-		"openpgpkey.master-key.archlinux.org",
-		"security.archlinux.org",
-		/* GPS assistance (plinius-epo) */
-		"uepodownload.mediatek.com",
-		"ugepodownload.mediatek.com",
-	};
-
 	/* MMS: the provider's server, another one for each SIM card */
 	if (!g_strcmp0(app, "user/mmsd.service"))
 		return TRUE;
-	return in_domains(name, names, G_N_ELEMENTS(names)) || local_name(name) || network_domain(name);
+	return local_name(name) || network_domain(name);
 }
 
 static void decision_clear(Decision *d)
