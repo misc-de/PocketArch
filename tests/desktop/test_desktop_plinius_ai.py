@@ -784,6 +784,37 @@ def test_letters_heard_are_asked_again_and_the_context_stays(ai, dialog, monkeyp
     assert said[-1][0] == "Morgen: ganztägig Urlaub."
 
 
+@pytest.mark.parametrize("text, model", [("Ich.", "question"), ("Hier. Gorillas.", "other"),
+                                         ("Ja, wart nur eins Jahr.", "question")])
+def test_a_few_unsure_words_that_ask_for_nothing_are_asked_again(ai, dialog, monkeypatch, text, model):
+    said, _rounds, logged = dialog
+    ai.forget()
+    asked = []
+
+    def llm(prompt, *a, **k):  # what is asked: only the first stage, no answer is made up
+        asked.append(prompt)
+        return f"{model} - - de"
+    monkeypatch.setattr(ai, "llm", llm)
+    r = ai.CURRENT = ai.Round()
+    r.unsure = True
+    r.handle(text)  # texts of 2026-12-15, none of them said
+    (reply, then), = said
+    assert reply == "Wie bitte?" and then is not None and asked == [ai.S1]
+    assert logged[-1]["intent"] == "unclear" and "text" not in logged[-1]
+
+
+@pytest.mark.parametrize("text, model, unsure", [("Wie viel Uhr haben wir?", "time", True), ("Wer bist du?", "question", False),
+                                                 ("Wie hoch ist eigentlich der Eiffelturm in Paris?", "question", True)])
+def test_words_that_are_sure_enough_are_answered(ai, dialog, monkeypatch, text, model, unsure):
+    said, _rounds, logged = dialog
+    ai.forget()
+    monkeypatch.setattr(ai, "llm", lambda prompt, *a, **k: f"{model} - - de" if prompt == ai.S1 else "Eine Antwort.")
+    r = ai.CURRENT = ai.Round()
+    r.unsure = unsure
+    r.handle(text)
+    assert said[-1][0] != "Wie bitte?" and logged[-1]["intent"] == model
+
+
 def test_letters_heard_without_context_in_the_phones_language(ai, dialog, monkeypatch):
     said, _rounds, logged = dialog
     ai.forget()
@@ -986,6 +1017,87 @@ def listening(ai, glib):
 
 def activity(r, a):
     r.on_signal(None, DICTATE, "/org/plinius/Dictate1", "org.plinius.Dictate1", "Activity", GLib.Variant("(s)", (a,)), None)
+
+
+def listen(ai, monkeypatch, kind="command"):
+    """A round that listens, what it makes of the words, and its timers."""
+    glib, taken = FakeGLib(), []
+    monkeypatch.setattr(ai, "GLib", glib)
+    for name in ("start_dictation", "call", "set_phase", "duck", "end_round"):
+        monkeypatch.setattr(ai, name, lambda *a, **k: None)
+    monkeypatch.setattr(ai, "SESSION", Proxy(None, signal_subscribe=lambda *a: 1, signal_unsubscribe=lambda s: None))
+    monkeypatch.setattr(ai, "from_owner", lambda name, sender: True)
+    monkeypatch.setattr(ai.Round, "handle", lambda self, text: taken.append(text))
+    monkeypatch.setattr(ai.Round, "finish_confirm", lambda self, text: taken.append(text))
+    return ai.Round(kind), glib, taken
+
+
+def run_heard(glib, taken):
+    for sid in glib.of_kind("idle"):
+        glib.fire(sid)
+    return taken
+
+
+def test_who_speaks_on_after_a_pause_is_heard_to_the_end(ai, monkeypatch):
+    r, glib, taken = listen(ai, monkeypatch)
+    # As on 2026-12-15: a fragment, and its text comes while the rest is being said
+    for a in ("speech", "recognizing", "speech"):
+        activity(r, a)
+    utterance(r, "Ich.")
+    assert r.listening and not run_heard(glib, taken)
+    activity(r, "recognizing")
+    utterance(r, "Möchte Musik hören.")
+    assert r.listening
+    activity(r, "listening")
+    assert not r.listening and run_heard(glib, taken) == ["Ich Möchte Musik hören."]
+
+
+def test_an_utterance_still_being_recognized_belongs_to_the_request(ai, monkeypatch):
+    r, glib, taken = listen(ai, monkeypatch, "follow")
+    for a in ("speech", "recognizing", "speech", "recognizing"):
+        activity(r, a)
+    utterance(r, "Wie viel Uhr haben wir?")  # the second one waits for the recognizer: no new activity
+    assert r.listening
+    utterance(r, "Bitte starte Spotify.")
+    activity(r, "listening")
+    assert run_heard(glib, taken) == ["Wie viel Uhr haben wir? Bitte starte Spotify."]
+
+
+def test_a_sound_without_words_after_the_request_changes_nothing(ai, monkeypatch):
+    r, glib, taken = listen(ai, monkeypatch)
+    for a in ("speech", "recognizing", "speech"):
+        activity(r, a)
+    utterance(r, "Starte Spotify.")
+    activity(r, "recognizing")
+    utterance(r, " ")
+    activity(r, "listening")
+    assert run_heard(glib, taken) == ["Starte Spotify."]
+
+
+def test_a_voice_in_the_room_keeps_the_request_waiting_only_for_a_while(ai, monkeypatch):
+    r, glib, taken = listen(ai, monkeypatch)
+    for a in ("speech", "recognizing", "speech"):
+        activity(r, a)
+    utterance(r, "Starte Spotify.")
+    (sid,) = listening(ai, glib)
+    assert glib.sources[sid][1] == ai.MORE
+    glib.fire(sid)
+    assert not r.listening and run_heard(glib, taken) == ["Starte Spotify."]
+
+
+def test_the_second_try_marks_the_request_unsure(ai, monkeypatch):
+    r, _glib, _taken = listen(ai, monkeypatch)
+    activity(r, "speech")
+    utterance(r, "Hier. Gorillas.", unsure=True)
+    assert r.unsure and r.listening
+    assert not listen(ai, monkeypatch)[0].unsure  # the next request starts anew
+
+
+def test_a_yes_does_not_wait_for_more_words(ai, monkeypatch):
+    r, glib, taken = listen(ai, monkeypatch, "confirm")
+    activity(r, "speech")
+    utterance(r, "Ja.")
+    assert not r.listening and run_heard(glib, taken) == ["Ja."]
 
 
 def test_three_quiet_seconds_end_the_request(ai, monkeypatch):
@@ -1374,8 +1486,17 @@ def bus(ai, monkeypatch):
     return session, owned, calls, said, logged
 
 
-def heard(r, text):
+def utterance(r, text, unsure=False):
+    """plinius-dictate recognized one utterance."""
+    if unsure:
+        r.on_signal(None, DICTATE, "/org/plinius/Dictate1", "org.plinius.Dictate1", "Unsure", GLib.Variant("()", ()), None)
     r.on_signal(None, DICTATE, "/org/plinius/Dictate1", "org.plinius.Dictate1", "Text", GLib.Variant("(s)", (text,)), None)
+
+
+def heard(r, text):
+    """... and nobody speaks on: the service says so right after the text."""
+    utterance(r, text)
+    activity(r, "listening")
 
 
 def run_idle(ai):
@@ -1517,7 +1638,7 @@ def test_the_microphone_that_cannot_start_leaves_no_light(ai, bus, monkeypatch):
     monkeypatch.setattr(ai, "call", start)
     with pytest.raises(GLib.Error):
         ai.Round()
-    assert session.states() == ["listening", "idle"] and session.unsubs == [1, 2, 3]
+    assert session.states() == ["listening", "idle"] and session.unsubs == [1, 2, 3, 4]
 
 
 @pytest.mark.parametrize("voice", [True, False])
@@ -1542,7 +1663,7 @@ def test_a_failing_step_frees_the_button_and_the_notch(ai, bus, monkeypatch, voi
 def test_the_microphone_level_goes_on_to_phosh(ai, bus):
     session, *_ = bus
     r = ai.CURRENT = ai.Round()
-    assert [s[2] for s in session.subs] == ["Text", "Activity", "Level"]
+    assert [s[2] for s in session.subs] == ["Text", "Unsure", "Activity", "Level"]
     r.on_signal(None, DICTATE, "/org/plinius/Dictate1", "org.plinius.Dictate1", "Level", GLib.Variant("(d)", (0.62,)), None)
     dest, path, iface, name, params = session.emitted[-1]
     assert (dest, path, iface, name) == (None, "/org/plinius/Assistant1", "org.plinius.Assistant1", "Level")
@@ -3394,11 +3515,12 @@ def test_a_new_event_is_no_question_about_the_list(ai, cal):
     assert ask(ai, "Add a meeting at 3 pm", lang="en")[0] is None
 
 
-@pytest.mark.parametrize("text", ["Verschieb das Training auf morgen", "Verschieb den Zahnarzt vom Mittwoch auf den Tag",
+@pytest.mark.parametrize("text", ["Verschieb das Training auf morgen", "Verschieb den Zahnarzt vom {day} auf den Tag",
                                   "Lösch die Probe", "Lösch den Termin übermorgen"])
 def test_changing_an_event_not_in_the_list_is_a_new_request(ai, cal, text):
     ai.calendar_list((TODAY, 1), False, "de", Rnd())
-    assert ask(ai, text)[0] is None
+    day = ai.DAYS["de"][(TODAY.weekday() + 3) % 7]  # never today's: that would mean the event in the list
+    assert ask(ai, text.format(day=day))[0] is None
 
 
 def test_changing_with_only_fillers_still_asks_which(ai, cal):

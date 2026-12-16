@@ -414,6 +414,9 @@ def test_foreign_utterance_recognized_again(dictate):
     # and an utterance with nothing recognized is not tried again
     assert texts(out) == ["'de with 11 samples?',)", "'Ruf Mama an.',)"]
     assert "canary: loads=1 freed=0 language=de" in out
+    # ... and only that one is announced as unsure, right before its text
+    signals = [line for line in out.splitlines() if "Unsure(" in line or "Text(" in line]
+    assert ["Unsure(" in line for line in signals] == [True, False, False]
 
 
 def test_canary_loaded_once_and_again_for_another_language(dictate):

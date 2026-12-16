@@ -13,6 +13,8 @@
  * now and then takes a short German one for English or Italian ("Ja." as "Yeah."). An utterance
  * whose words are plainly another language is then recognized again with NeMo Canary, which is
  * told the language (de, en, es or fr), if that model is installed (plinius-dictate-canary).
+ * Such a text is announced with the signal Unsure: Canary writes a sentence even where nothing
+ * was said clearly enough (measured with wind-like noise as loud as the voice).
  *
  * The voice assistant also passes the words it expects, StartWith({"hotwords": [...]}): the names
  * of the user's contacts, stations and apps, its command words. The service splits each into the
@@ -142,6 +144,9 @@ static const char introspection_xml[] =
   "    <method name='Stop'/>"
   "    <property name='State' type='s' access='read'/>"
   "    <signal name='Text'><arg name='text' type='s'/></signal>"
+  /* Right before a Text that is the second try in the caller's language: the words were plainly
+   * another language at first, so what was said may be something else altogether */
+  "    <signal name='Unsure'/>"
   "    <signal name='StateChanged'><arg name='state' type='s'/></signal>"
   /* idle, connecting (a headset's voice link), loading, listening, speech or recognizing */
   "    <signal name='Activity'><arg name='activity' type='s'/></signal>"
@@ -214,6 +219,7 @@ typedef struct {
   guint session;
   gboolean utterance;               /* FALSE: the job only loaded the model */
   char *text;                       /* NULL on failure */
+  gboolean unsure;                  /* Canary's second try */
 } JobResult;
 
 static void stop_session (Dictate *d);
@@ -891,8 +897,11 @@ on_job_done (gpointer data)
   if (r->utterance)
     d->utterances--;
   /* Results of an older session (the user stopped and started again) are dropped */
-  if (r->text != NULL && r->session == d->session && d->client != NULL)
+  if (r->text != NULL && r->session == d->session && d->client != NULL) {
+    if (r->unsure)
+      emit_to_client (d, "Unsure", g_variant_new ("()"));
     emit_to_client (d, "Text", g_variant_new ("(s)", r->text));
+  }
   update_activity (d);
   /* Session stopped and its last utterance delivered: release the client */
   if (d->recorder == NULL && d->pending == 0) {
@@ -934,6 +943,7 @@ run_job (gpointer data, gpointer user_data)
       if (again != NULL) {
         g_free (r->text);
         r->text = again;
+        r->unsure = TRUE;
       }
     }
     if (r->text != NULL && job->llm != NULL) {

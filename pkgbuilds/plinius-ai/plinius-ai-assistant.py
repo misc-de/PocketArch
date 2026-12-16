@@ -67,7 +67,9 @@ To hear names right, every request passes plinius-dictate the words it is likely
 open) and the apps; they are read anew after a request when older than ten minutes. While the events of a
 calendar answer can be asked about, the follow-up questions on other days ("Und morgen", "Und am Freitag") are
 among them too. What is heard as letters alone ("T S F") is asked again ("Wie bitte?"), the context kept,
-instead of taken for a request it cannot do. Contacts and calendars are read as EDS holds them, never waiting for a
+instead of taken for a request it cannot do, and so are a few words plinius-dictate is unsure of (its signal
+Unsure) that name nothing to do. Who pauses in the middle of a request and speaks on is heard to the end: the
+utterances are one request (Round.heard). Contacts and calendars are read as EDS holds them, never waiting for a
 CardDAV or CalDAV server, and right after the start the model reads its fixed prompts once in the background
 (its prompt cache): the first request after a start is as quick as the next. A contact name heard only
 roughly alike ("Christoph" for Krzysztof) is asked about ("Meinst du Krzysztof Nowak?"); what the user confirms
@@ -103,6 +105,8 @@ GAP = 600  # seconds after the last turn a new conversation starts (plinius-ai-c
 APP_ID = "org.plinius.AI"
 SYSLANG = (os.environ.get("LANG") or "de").split("_")[0] or "de"
 LANGS = ("de", "en", "fr", "es")  # the languages the assistant speaks: its templates, patterns and examples
+MORE = 5  # seconds the request stays open after its first words while somebody speaks on
+UNSURE_WORDS = 5  # a question up to this long that plinius-dictate is unsure of is asked again
 QUIET = 3  # seconds without a word after the button (or after a sound that held none): the request ends
 DRY = False
 PERSONAL = {"contact", "call", "email", "message", "calendar", "followup", "news", "maps", "emergency", "files"}
@@ -7280,19 +7284,21 @@ class Round:
     locked = None  # whether the phone was locked when the request was heard (None: not asked yet)
     quiet = 0  # the QUIET timeout of a request after the button, while no word comes
     restart = False  # ... while the model was thinking: a new round starts once this one has unwound
+    unsure = False  # words of it are plinius-dictate's second try (its signal Unsure)
 
     def __init__(self, kind="command", confirm=None, lang=None, style=None, seconds=None, touch=False):
         self.kind, self.confirm, self.lang, self.style = kind, confirm, lang, style
         self.touch = touch  # the phone's button started it: the phone is at hand
         self.t = {"press": time.monotonic()}
         self.raw2, self.silent, self.listen, self.listening = None, False, 0, True
+        self.parts = []  # what was heard so far, one text per utterance
         self.prefs = dict(PREFS)
         self.connecting = HEADSET["on"]  # the headset's voice link is not there yet
         self.headset = HEADSET["on"]  # heard through the headset's microphone
         self.seconds = seconds or (12 if kind == "command" else 7)
         duck()  # music down while the microphone is open (a song's "ok" is no answer), up again once all is done
         self.sub = [SESSION.signal_subscribe("org.plinius.Dictate1", "org.plinius.Dictate1", sig, "/org/plinius/Dictate1",
-                                             None, 0, self.on_signal, None) for sig in ("Text", "Activity", "Level")]
+                                             None, 0, self.on_signal, None) for sig in ("Text", "Unsure", "Activity", "Level")]
         set_phase("listening")
         try:
             p = prefs()
@@ -7351,6 +7357,9 @@ class Round:
             self.quiet = 0
         else:
             self.timeout = 0
+        if self.parts:  # still speaking, or still recognized: what was heard until now is the request
+            self.heard()
+            return False
         self.stop()
         set_phase("idle")
         if self.kind == "confirm":
@@ -7391,15 +7400,37 @@ class Round:
                 if self.quiet:  # words come: the request runs until the utterance is heard
                     GLib.source_remove(self.quiet)
                     self.quiet = 0
+            if a in ("listening", "idle") and self.parts:
+                self.heard()  # nobody speaks on and nothing is left to recognize
+                return
             if a == "listening" and self.kind == "command" and self.listening and "speech" in self.t \
                     and not self.quiet:
                 self.wait_quiet()  # the sound held no words: QUIET more seconds for them
             if a == "recognizing":
                 self.t["speech_end"] = time.monotonic()
             return
+        if signal == "Unsure":
+            self.unsure = True
+            return
         text = params.unpack()[0].strip()
         if not text:
             return
+        self.parts.append(text)
+        if self.kind == "confirm":  # a yes or no needs no more words
+            self.heard()
+            return
+        # A pause of half a second ends an utterance, not the request ("Ich ... möchte Musik hören"): the
+        # Activity that follows says whether somebody speaks on or more is being recognized. MORE at most,
+        # or a voice in the room would keep the request waiting
+        if len(self.parts) == 1:
+            if self.timeout:
+                GLib.source_remove(self.timeout)
+            self.timeout = GLib.timeout_add_seconds(MORE, self.give_up)
+
+    def heard(self):
+        """The request is complete: its utterances as one text."""
+        text = " ".join([re.sub(r"[.,…]+$", "", p) for p in self.parts[:-1]] + self.parts[-1:])
+        self.parts = []
         self.t["text"] = time.monotonic()
         self.stop()
         set_phase("working")  # sent before the model blocks the main loop: GDBus writes from its own thread
@@ -7510,6 +7541,13 @@ class Round:
                                                                                      es="Eso no ha funcionado.")
         return None if reply is None else (f, lang, reply)
 
+    def ask_again(self, text, model, f, lang):
+        """Heard wrong: said again, please. The context stays, the microphone opens for it."""
+        self.t["answer"] = time.monotonic()
+        self.listen = FOLLOW_ASK
+        return self.reply(text, "unclear", model, f, lang, P(lang, f, de="Wie bitte?", en="Sorry?",
+                                                             fr="Pardon ?", es=("¿Perdone?", "¿Cómo?")))
+
     def handle(self, text):
         global CURRENT, ACCESS, ONLINE, LEARN
         self.prefs = prefs()
@@ -7544,10 +7582,7 @@ class Round:
             if ctx is not None:
                 ctx.at = time.monotonic()
             f, lang = apply_prefs(self.prefs, style_of(text) == "formal", ctx.lang if ctx else home_lang())
-            self.t["answer"] = time.monotonic()
-            self.listen = FOLLOW_ASK
-            return self.reply(text, "unclear", "-", f, lang, P(lang, f, de="Wie bitte?", en="Sorry?",
-                                                               fr="Pardon ?", es=("¿Perdone?", "¿Cómo?")))
+            return self.ask_again(text, "-", f, lang)
         fu = self.follow(text, is_locked)
         record("u", text)
         if fu is None:
@@ -7568,6 +7603,8 @@ class Round:
         lang = p[3] if len(p) == 4 and len(text.split()) >= 3 else SYSLANG
         lang = lang if lang in LANGS else home_lang()
         f, lang = apply_prefs(self.prefs, f, lang)
+        if self.unsure and intent in ("question", "other") and len(text.split()) <= UNSURE_WORDS:
+            return self.ask_again(text, model, f, lang)  # "Hier. Gorillas.": no answer to what nobody said
         try:
             if is_locked and intent not in LOCKED_OK | {"setting", "music"}:
                 reply = unlock_first(f, lang)
