@@ -4,7 +4,8 @@
 # update brings every phone over. pacman then hands the files over within one transaction: the
 # owner's changes in /etc stay, and no removal script of an old package runs. With replaces= alone
 # both would go wrong. The new package has conflicts=('OLD<1:0'), so the old one with the files and
-# the new one are never installed together (tests/release/test_release_transition.py).
+# the new one are never installed together; where the old one had an epoch itself (up to 2), it is
+# '<3:0', and the epoch here is above them all (tests/system/test_system_transition.py).
 #
 # The empty packages remove themselves right after the update: while they are installed, the new
 # packages count as needed and could not be removed in Settings. Their scriptlet starts
@@ -16,7 +17,7 @@
 pkgbase=pocketarch-transition
 pkgver=1
 pkgrel=1
-epoch=1
+epoch=3
 pkgdesc="Transitional package: renamed, the new name comes in as its dependency; can be removed"
 arch=(any)
 license=(MIT)

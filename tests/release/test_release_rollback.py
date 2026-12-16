@@ -218,13 +218,14 @@ def installed(rb, name, version, conflicts=(), backup=()):
                                    + "\n".join(f"{b}\t0123" for b in backup) + "\n\n")
 
 
-RENAMING = tx("2026-12-17T06:32:11+0100", "upgraded plinius-foo (0.9-1 -> 1:1-1)",
+RENAMING = tx("2026-12-17T06:32:11+0100", "upgraded plinius-foo (0.9-1 -> 3:1-1)",
               "installed pocketarch-foo (0.9-2)", "installed newdep (1.0-1)")
 
 
-def test_a_renaming_update_is_taken_back(rb):
-    rb.log.write_text(RENAMING + tx("2026-12-17T06:33:00+0100", "removed plinius-foo (1:1-1)"))
-    installed(rb, "pocketarch-foo", "0.9-2", ["plinius-foo<1:0"], ["etc/foo.conf", "etc/same.conf"])
+@pytest.mark.parametrize("above", ["1:0", "3:0"])
+def test_a_renaming_update_is_taken_back(rb, above):
+    rb.log.write_text(RENAMING + tx("2026-12-17T06:33:00+0100", "removed plinius-foo (3:1-1)"))
+    installed(rb, "pocketarch-foo", "0.9-2", ["plinius-foo<" + above], ["etc/foo.conf", "etc/same.conf"])
     installed(rb, "newdep", "1.0-1")
     old = rb.cached("plinius-foo", "0.9-1")
     etc = rb.root / "etc"

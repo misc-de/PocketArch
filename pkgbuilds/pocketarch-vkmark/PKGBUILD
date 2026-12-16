@@ -4,7 +4,7 @@
 pkgname=pocketarch-vkmark
 _pkgname=vkmark
 pkgver=2025.01
-pkgrel=3
+pkgrel=4
 epoch=1
 pkgdesc="Vulkan benchmark, filling the screen at a fractional output scale and in portrait, with an on-screen result"
 url="https://github.com/vkmark/vkmark"
@@ -22,7 +22,7 @@ conflicts=("$_pkgname")
 # conflict with no)
 replaces=("$_pkgname")
 # Named vkmark-plinius before: pocketarch-transition brings phones over
-conflicts+=('vkmark-plinius<1:0')
+conflicts+=('vkmark-plinius<3:0')
 source=(
 	"$_pkgname-$pkgver.tar.gz::https://github.com/vkmark/vkmark/archive/refs/tags/$pkgver.tar.gz"
 	# Fullscreen took the output mode with wl_output.scale 3 at a fractional scale of 2.27:

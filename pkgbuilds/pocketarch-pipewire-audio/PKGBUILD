@@ -3,7 +3,7 @@
 pkgname=pocketarch-pipewire-audio
 pkgver=1.6.12
 _archrel=1
-pkgrel=9
+pkgrel=10
 epoch=1
 pkgdesc="Arch's pipewire-audio, with a Bluetooth plugin whose hands-free gateway knows the modem"
 arch=(aarch64)
@@ -35,7 +35,7 @@ conflicts=(pipewire-audio)
 _commit=d3069f761fe7d6e54980d55d59de22ce8cdf6bb4
 _archpkg=pipewire-audio-$pkgver-$_archrel-aarch64.pkg.tar.xz
 # Named pipewire-audio-plinius before: pocketarch-transition brings phones over
-conflicts+=('pipewire-audio-plinius<1:0')
+conflicts+=('pipewire-audio-plinius<3:0')
 source=("pipewire::git+https://gitlab.freedesktop.org/pipewire/pipewire.git#commit=$_commit"
         "$_archpkg::https://de3.mirror.archlinuxarm.org/aarch64/extra/pipewire-audio-1%3A$pkgver-$_archrel-aarch64.pkg.tar.xz"
         0001-bluez5-modemmanager-number-calls-from-1-in-CLCC.patch

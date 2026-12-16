@@ -127,7 +127,7 @@ list | summary | run)
 	for n in "${new[@]}"; do
 		for name in "${names[@]}" ""; do
 			[[ -n $name ]] || { stays+=("$n"); break; }
-			if section "$n" CONFLICTS desc | grep -qxF -- "$name<1:0"; then
+			if section "$n" CONFLICTS desc | sed -E 's/<[0-9]+:0$/</' | grep -qxF -- "$name<"; then
 				renamed+=("$n")
 				break
 			fi

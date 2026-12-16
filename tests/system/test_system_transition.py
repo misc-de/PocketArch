@@ -32,6 +32,11 @@ def relations(directory):
     return fields
 
 
+def epoch(text):
+    found = re.search(r"^epoch=(\d+)", text, re.M)
+    return int(found[1]) if found else 0
+
+
 ALL = {d.name: relations(d) for d in sorted(PKG.iterdir()) if (d / "PKGBUILD").exists()}
 
 
@@ -41,7 +46,12 @@ def test_every_old_name_leads_to_a_package_that_shuts_the_old_one_out():
     for old, new in NAMES.items():
         assert new in owner, f"{old}: there is no package {new}"
         assert old not in owner, f"{old} is still a package"
-        assert f"'{old}<1:0'" in (PKG / owner[new] / "PKGBUILD").read_text(), f"{new} needs the conflict"
+        # Above every version the old package had, whose epoch the new one carries on, and not above
+        # the empty one, which would otherwise not count as an update or be shut out as well
+        text = (PKG / owner[new] / "PKGBUILD").read_text()
+        conflict = re.search(rf"'{re.escape(old)}<(\d+):0'", text)
+        assert conflict, f"{new} needs the conflict"
+        assert epoch(text) < int(conflict[1]) <= epoch((PKG / "pocketarch-transition/PKGBUILD").read_text()), new
     assert sorted(ALL["pocketarch-transition"]["pkgname"]) == sorted(NAMES)
 
 
@@ -91,8 +101,11 @@ NEW = OLD.replace("pkgname=plinius-widevine; pkgver=0.1", "pkgname=pocketarch-wi
     + "conflicts=('plinius-widevine<1:0')\n"
 
 
-@pytest.fixture
-def phone(tmp_path):
+# gtk3, pipewire-audio and wpa_supplicant had an epoch under the old name already
+@pytest.fixture(params=[("", 1), ("2:", 3)], ids=["no-epoch", "epoch"])
+def phone(request, tmp_path):
+    ep, above = request.param
+    epoch_line = f"epoch={ep[:-1]}" if ep else ""
     root = tmp_path / "root"
     (root / "var/lib/pacman").mkdir(parents=True)
     add_shell(root, TOOLS)
@@ -129,7 +142,7 @@ def phone(tmp_path):
         (tmp_path / "out").mkdir(exist_ok=True)
         return makepkg(src, tmp_path / "out")
 
-    old = package("plinius-widevine", OLD, OLD_INSTALL, "old.install")
+    old = package("plinius-widevine", epoch_line + OLD, OLD_INSTALL, "old.install")
     shutil.copy(old, cache)
     run("pacman", "-U", str(old), str(build(tmp_path, "other", "1", "pkgname=other; pkgver=1; pkgrel=1; "
                                             "arch=(any)\npackage() { :; }\n")))
@@ -139,7 +152,7 @@ def phone(tmp_path):
     (root / "var/lib/plinius-widevine/current").write_text("cdm")
     (root / "log").write_text("")
     # The repository after: the new package, and the empty one cut down to this name
-    package("pocketarch-widevine", NEW,
+    package("pocketarch-widevine", epoch_line + NEW.replace("<1:0", f"<{above}:0"),
             (PKG / "pocketarch-widevine/pocketarch-widevine.install").read_text(), "new.install")
     pkgbuild = (PKG / "pocketarch-transition/PKGBUILD").read_text()
     pkgbuild = re.sub(r"_renamed=\(\n.*?\n\)", "_renamed=(\n\tplinius-widevine:pocketarch-widevine\n)", pkgbuild,
@@ -154,7 +167,7 @@ def phone(tmp_path):
         shutil.copy(p, repo)
     subprocess.run(["repo-add", "-q", str(repo / "sim.db.tar.gz"), *map(str, repo.glob("*.zst"))],
                    check=True, capture_output=True, timeout=60)
-    run.root, run.log, run.tmp = root, log, tmp_path
+    run.root, run.log, run.tmp, run.ep = root, log, tmp_path, ep
     run.packages = lambda: dict(line.split() for line in run("pacman", "-Q").splitlines())
     return run
 
@@ -162,25 +175,26 @@ def phone(tmp_path):
 def test_an_update_and_the_way_back_lose_nothing(phone):
     root = phone.root
     phone("pacman", "-Syu")
-    assert phone.packages() == {"plinius-widevine": "1:1-1", "pocketarch-widevine": "0.4-1", "other": "1-1"}
+    assert phone.packages() == {"plinius-widevine": "3:1-1", "pocketarch-widevine": f"{phone.ep}0.4-1", "other": "1-1"}
     assert (root / "usr/lib/plinius-widevine/program").read_text() == "new\n"
     # No script of the old package ran, and the new one's took it as an update from 0.1
     assert (root / "log").read_text() == ""
     assert (root / "etc/widevine.conf").read_text() == "mine\n"
     assert (root / "var/lib/plinius-widevine/current").read_text() == "cdm"
-    assert (root / "etc/plinius-widevine/enabled").exists()
+    # (its script compares versions, and the real package never had an epoch)
+    assert phone.ep or (root / "etc/plinius-widevine/enabled").exists()
     assert "nothing to do" in phone("pacman", "-Syu")
 
     # The empty package goes; the update stays the last one for the way back
     phone("bash", str(PKG / "pocketarch-software/plinius-renamed"), PLINIUS_RENAMED_TRIES="1",
           PLINIUS_RENAMED_PAUSE="0")
-    assert phone.packages() == {"pocketarch-widevine": "0.4-1", "other": "1-1"}
+    assert phone.packages() == {"pocketarch-widevine": f"{phone.ep}0.4-1", "other": "1-1"}
 
     marker = root / "run/plinius-rollback-renamed"
     out = phone("bash", str(PKG / "pocketarch-rollback/plinius-rollback"), "run", "--noconfirm",
                 PLINIUS_ROLLBACK_LOG=str(phone.log), PLINIUS_ROLLBACK_MARKER=str(marker))
     assert "Renamed by it, goes: pocketarch-widevine" in out
-    assert phone.packages() == {"plinius-widevine": "0.1-1", "other": "1-1"}
+    assert phone.packages() == {"plinius-widevine": f"{phone.ep}0.1-1", "other": "1-1"}
     assert (root / "usr/lib/plinius-widevine/program").read_text() == "old\n"
     assert (root / "etc/widevine.conf").read_text() == "mine\n"
     assert (root / "var/lib/plinius-widevine/current").read_text() == "cdm"
@@ -192,7 +206,7 @@ def test_the_way_back_before_the_empty_packages_are_gone(phone):
     phone("bash", str(PKG / "pocketarch-rollback/plinius-rollback"), "run", "--noconfirm",
           PLINIUS_ROLLBACK_LOG=str(phone.log),
           PLINIUS_ROLLBACK_MARKER=str(phone.root / "run/plinius-rollback-renamed"))
-    assert phone.packages() == {"plinius-widevine": "0.1-1", "other": "1-1"}
+    assert phone.packages() == {"plinius-widevine": f"{phone.ep}0.1-1", "other": "1-1"}
     assert (phone.root / "etc/widevine.conf").read_text() == "mine\n"
     assert (phone.root / "var/lib/plinius-widevine/current").exists()
 

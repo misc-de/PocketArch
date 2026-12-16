@@ -3,7 +3,7 @@
 pkgname=pocketarch-pipewire-pulse
 pkgver=1.6.12
 _archrel=1
-pkgrel=3
+pkgrel=4
 epoch=1
 pkgdesc="Arch's pipewire-pulse, whose source list holds only microphones"
 arch=(aarch64)
@@ -34,7 +34,7 @@ install=pocketarch-pipewire-pulse.install
 _commit=d3069f761fe7d6e54980d55d59de22ce8cdf6bb4
 _archpkg=pipewire-pulse-$pkgver-$_archrel-aarch64.pkg.tar.xz
 # Named pipewire-pulse-plinius before: pocketarch-transition brings phones over
-conflicts+=('pipewire-pulse-plinius<1:0')
+conflicts+=('pipewire-pulse-plinius<3:0')
 source=("pipewire::git+https://gitlab.freedesktop.org/pipewire/pipewire.git#commit=$_commit"
         "$_archpkg::https://de3.mirror.archlinuxarm.org/aarch64/extra/pipewire-pulse-1%3A$pkgver-$_archrel-aarch64.pkg.tar.xz"
         0001-pulse-server-no-monitors-and-hidden-sources-in-the-source-list.patch)

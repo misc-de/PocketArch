@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-rollback
 pkgver=0.1
-pkgrel=3
+pkgrel=4
 pkgdesc="Take back the last system update from the pacman cache"
 arch=(any)
 license=(MIT)
@@ -16,7 +16,7 @@ source=(plinius-rollback
 	plinius-rollback.hook
 	org.plinius.rollback.policy
 	LICENSE)
-sha256sums=('185bde4e64fdc286b9bb9a9b74380a2713ce9d38b2f7a2125eb2266ef3afb166'
+sha256sums=('dcf7b43c3fa6f55c1c20bacbdec2c1f0114961f8715ce3465354c226b29151c2'
 	'0599a46d718bb4c34027f1282729bfb8992e1fe15c4286a85661bbc555b1d35a'
 	'8f0ef4358c9ee966660604fd3be0b3c9d7cee0b1e5eeac7ededc3d67cbf05a7c'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')

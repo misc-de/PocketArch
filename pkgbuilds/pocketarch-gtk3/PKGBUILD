@@ -3,7 +3,7 @@
 
 pkgname=pocketarch-gtk3
 pkgver=3.24.52
-pkgrel=10
+pkgrel=11
 epoch=1
 pkgdesc="GObject-based multi-platform GUI toolkit, with touch drags that follow the finger while the content moves"
 url="https://www.gtk.org/"
@@ -76,7 +76,7 @@ conflicts=(gtk3 gtk3-print-backends)
 # which --noconfirm (plinius-pkg) answers with no, and the whole update stops
 replaces=(gtk3)
 # Named gtk3-plinius before: pocketarch-transition brings phones over
-conflicts+=('gtk3-plinius<1:0')
+conflicts+=('gtk3-plinius<3:0')
 source=(
 	"git+https://gitlab.gnome.org/GNOME/gtk.git#tag=$pkgver"
 	gtk-query-immodules-3.0.hook
