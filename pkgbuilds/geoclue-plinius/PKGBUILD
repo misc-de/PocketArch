@@ -4,7 +4,7 @@
 
 pkgname=geoclue-plinius
 pkgver=2.8.2
-pkgrel=1
+pkgrel=2
 pkgdesc="Modular geoinformation service built on the D-Bus messaging system, whose GClueSimple reports every location after the first"
 url="https://gitlab.freedesktop.org/geoclue/geoclue/-/wikis/home"
 arch=(aarch64)

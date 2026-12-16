@@ -4,7 +4,7 @@
 
 pkgname=xdg-desktop-portal-plinius
 pkgver=1.22.1
-pkgrel=2
+pkgrel=3
 pkgdesc="Desktop integration portals for sandboxed apps, which also know the apps Phosh starts by D-Bus activation and open files with the default app for their type"
 url="https://flatpak.github.io/xdg-desktop-portal/"
 arch=(aarch64)

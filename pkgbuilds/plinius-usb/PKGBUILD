@@ -2,7 +2,7 @@
 
 pkgname=plinius-usb
 pkgver=0.5
-pkgrel=2
+pkgrel=3
 pkgdesc="USB functions of the Volla Phone Plinius for a computer: file sharing, network, internet and webcam, chosen in the quick settings; USB switched off for data altogether; whether the phone charges or powers the connected device; which port is active when a pogo accessory is attached"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 license=(MIT)
