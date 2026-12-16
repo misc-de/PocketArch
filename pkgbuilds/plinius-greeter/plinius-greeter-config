@@ -80,10 +80,11 @@ NO_PASSWORD = {"!", "!!", "*", "!*"}
 # The mappings of plinius-crypt (pam_plinius_crypt.c): the root of a system with its own initramfs,
 # the data partition of the phone's Halium system
 CRYPT_MAPPINGS = ("plinius-root", "plinius-data")
-# The languages the greeter offers (Plinius Boot's): code -> LANG
+# The languages the greeter offers at first: code -> LANG; any other comes as its locale
 LANGUAGES = {"en": "en_US.UTF-8", "de": "de_DE.UTF-8", "es": "es_ES.UTF-8", "fr": "fr_FR.UTF-8",
              "it": "it_IT.UTF-8", "nl": "nl_NL.UTF-8", "pl": "pl_PL.UTF-8", "pt": "pt_PT.UTF-8",
-             "ru": "ru_RU.UTF-8"}
+             "ru": "ru_RU.UTF-8", "uk": "uk_UA.UTF-8"}
+LOCALE = re.compile(r"[a-z]{2,3}(_[A-Z]{2})?\.UTF-8(@[a-z]+)?")
 ZONEINFO = "/usr/share/zoneinfo"
 GREETER_USER = "greeter"
 GREETER_COMMAND = "/usr/lib/plinius-greeter/plinius-greeter-session"
@@ -418,8 +419,10 @@ def apply_setup(request):
     """The language, keyboard and time zone of the first start for the whole system; each one that
     is there and can be offered. A failing one is logged: the account starts all the same."""
     commands = []
-    lang = LANGUAGES.get(request.get("language")) if isinstance(request.get("language"), str) else None
-    if lang:
+    lang = request.get("language") if isinstance(request.get("language"), str) else ""
+    lang = LANGUAGES.get(lang, lang)
+    if LOCALE.fullmatch(lang):
+        # localed refuses one that is not installed
         commands.append(["localectl", "set-locale", f"LANG={lang}"])
     elif "language" in request:
         log(f"ignoring the language {request['language']!r}")

@@ -2,7 +2,7 @@
 
 pkgname=plinius-greeter
 pkgver=0.1
-pkgrel=12
+pkgrel=13
 pkgdesc="Account picker in front of Phosh for phones with more than one account (greetd)"
 arch=(any)
 license=(MIT)
@@ -23,8 +23,9 @@ license=(MIT)
 depends=(greetd phoc python python-gobject gtk4 libadwaita accountsservice systemd dbus cryptsetup shadow
 	tzdata xkeyboard-config)
 # The on-screen keyboard for a first password, its layouts; vibration on a tap; the names of
-# countries and cities on the time zone page in the language shown
-optdepends=(stevia feedbackd iso-codes gweather-locations)
+# countries and cities on the time zone page in the language shown; the names of all languages of the
+# system ("More…" on the language page)
+optdepends=(stevia feedbackd iso-codes gweather-locations gnome-control-center-plinius)
 makedepends=(gettext)
 _langs=(de es fr it nl pl pt ru)
 source=(plinius-greeter
@@ -39,9 +40,9 @@ source=(plinius-greeter
 	plinius-greeter.tmpfiles
 	"${_langs[@]/%/.po}"
 	LICENSE)
-sha256sums=('61f2422a43651fba2261b3c809033d96709921a571a3ef8bf6ca38932e13f15e'
+sha256sums=('d5bfad358493b41f098132b6efee781b32e77314bf5de918f2d54bcb54cf5dbf'
 	'f41ca1386b59edb6cadb6f9a842afe2017b9c29f77c0939201d3c1c18af3e93d'
-	'4cee26bf76dcbdd548a23feca763608090d21b1d33813a995005e75a0ffa0854'
+	'25fc79a9b6809cfc0defbcaf58c07e66ff2ac1f77c3e532a2709092a51782dce'
 	'5f4c062cffcf72c9457e22f66190ebf130330cad2930a9707b100a370091e2f8'
 	'cb03a5dde81b869dcf6c713b96b3e1b7f37ec414060f72086dd4e3d85773ea86'
 	'6ac14af0059d5378941fcd7a1a657bbe03b0cc1ddf76f773b455917c02250352'
@@ -49,14 +50,14 @@ sha256sums=('61f2422a43651fba2261b3c809033d96709921a571a3ef8bf6ca38932e13f15e'
 	'24381ae709f0cd33c43a094fd48b96f2b86b870249ac9c8deda52c0bb76a0a75'
 	'3b3baec9186415d50de36189c898c4156d8fb73fd861900f6cc25b3f8f2d2f80'
 	'1231fd46473c544b0d0e4019ec2309ccaf41b1293ef2d21e241f7c52b5e6962a'
-	'c9015663e6bded88497f13da777dd31cfeadb13bd841a048121df8a9a09635e3'
-	'69a5345673bfaade1b3dddca79468ba390d69f4560640d7a153b5d593b2dfed5'
-	'5ab07c1c67571619267866239eafe7d8e818a6b03396ad164a0dccadabdd7564'
-	'9dc2d6d119825ba391f9d5c1db4fe8985ab0fae2cf2b12a720b6399c4673e6be'
-	'c350a5366474c47db83a0ff49a12d915dd07342d140cc28b466e5a560d2f4adc'
-	'134b0632fbede51cb32476f24d2d6a2b0005d41416e090f166e9d064b31572d8'
-	'b5fe5a1006eed0dbe3924414efad6a479dfb44cfad38413df1508af357ac113a'
-	'7f22eb1f5d4dba7ec3215053acb7cf3bb55ab4517235ce1f2766eb02011ebb5b'
+	'936990b635524fbecf88786d1489502775919cb1313b9a5a5e4731793b5beb2c'
+	'65e79bc737e868f3cf4f5fc04352eb84c6496a314359ce4b61ff7ff693a73872'
+	'b168215f5b20a499daaf55a814aea204bf197c9180d66f6c3359ac589fa52716'
+	'496cac00147297495e9f7632a3b94c12e9269b0e68bfcab0cd004e4e31304d2e'
+	'fa1335af0d24749fe1afb8335e13eebac61a39609b3fc25cf7ff2f1b82e3f3e1'
+	'ceef461462836c6c7378ec31f095541b7e9c2cc38dbd0a072fe51a3004b730e1'
+	'e6246a4b28464a8591996fc3b7363e66153a75a2b09d408cff8221935a46801c'
+	'08476b1fd27206dc2db7afa38805596009ff9a263f1f4354d43273ab7fe0d980'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 build() {

@@ -25,7 +25,8 @@ live in memory only).
 After the PIN or password the first start asks how the Password Store opens (the login keyring,
 plinius-login-keyring): with that PIN or password, or with a password of its own. Then three more
 things on pages in the same look: the
-language of the system (the languages Plinius speaks, the greeter switches to it at once), the
+language of the system (the languages of Plinius and plinius.cais.de first, "More…" lists every
+other one of the system, as in Settings; the greeter switches to it at once), the
 keyboard (Stevia's layouts, those of the language first) and the time zone (those of the
 language's countries first, every city of tzdata by search). All of it goes to root together at the
 end; the language and keyboard start as Plinius Boot wrote them (/etc/locale.conf,
@@ -98,8 +99,9 @@ DUST_FPS = 30  # as plinius-ambient draws it
 STEPS = ("pin", "store", "language", "keyboard", "timezone")
 # How the Password Store opens: with the PIN or password just chosen, or with a password of its own
 STORE_MODES = ("pin", "own")
-# The languages Plinius speaks (as Plinius Boot offers them): code, own name, LANG, the countries
-# whose time zones and keyboards come first
+# The languages shown at first, those Plinius or its website speaks: code, own name, LANG, the
+# countries whose time zones come first. Any other language of the system is known by its locale
+# ("cs_CZ.UTF-8") instead of a code
 LANGUAGES = (
     ("en", "English", "en_US.UTF-8", ("US", "GB", "IE", "CA", "AU")),
     ("de", "Deutsch", "de_DE.UTF-8", ("DE", "AT", "CH")),
@@ -110,7 +112,14 @@ LANGUAGES = (
     ("pl", "Polski", "pl_PL.UTF-8", ("PL",)),
     ("pt", "Português", "pt_PT.UTF-8", ("PT", "BR")),
     ("ru", "Русский", "ru_RU.UTF-8", ("RU", "BY", "KZ")),
+    ("uk", "Українська", "uk_UA.UTF-8", ("UA",)),
 )
+LOCALE = re.compile(r"([a-z]{2,3})(?:_([A-Z]{2}))?\.UTF-8(?:@[a-z]+)?")
+# The names of every locale, one a line, in their own language and in that of LANG (the helper of
+# Settings' language list); without it there is no "More…"
+LOCALE_NAMES = "/usr/lib/cc-plinius-locale-names"
+MORE = "more"  # the value of that row
+ROWS_AT_ONCE = 12  # of the other languages: a screenful at once, the others bit by bit
 # Their names in English, translated for the line below the own name
 def N_(text):
     """Marks a text for translation (xgettext -kN_) that is translated where it is shown."""
@@ -119,7 +128,7 @@ def N_(text):
 
 LANGUAGE_NAMES = {"en": N_("English"), "de": N_("German"), "es": N_("Spanish"), "fr": N_("French"),
                   "it": N_("Italian"), "nl": N_("Dutch"), "pl": N_("Polish"), "pt": N_("Portuguese"),
-                  "ru": N_("Russian")}
+                  "ru": N_("Russian"), "uk": N_("Ukrainian")}
 LOCALE_CONF = "/etc/locale.conf"
 X11_KEYBOARD = "/etc/X11/xorg.conf.d/00-keyboard.conf"
 LOCALTIME = "/etc/localtime"
@@ -810,11 +819,45 @@ def read_key_values(path):
 
 
 def read_language(path=None):
-    """The code of the system's language among LANGUAGES (as Plinius Boot set it), else "en"."""
+    """The system's language: its code among LANGUAGES (as Plinius Boot set it), another one's
+    locale, else "en"."""
     path = path or LOCALE_CONF
     lang = read_key_values(path).get("LANG", "")
-    code = lang.split(".")[0].split("_")[0]
-    return code if any(entry[0] == code for entry in LANGUAGES) else "en"
+    code = next((entry[0] for entry in LANGUAGES if entry[2] == lang), None)
+    return code or (lang if LOCALE.fullmatch(lang) else "en")
+
+
+def locale_of(language):
+    """LANG for a language as it is chosen: a code of LANGUAGES or a locale."""
+    return next((entry[2] for entry in LANGUAGES if entry[0] == language), language)
+
+
+def font_languages():
+    """The languages the installed fonts can write (fontconfig's: "cs", "zh-cn"), empty if unknown."""
+    try:
+        done = subprocess.run(["fc-list", ":", "lang"], capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return set()
+    return {lang for line in done.stdout.splitlines() for lang in line.rpartition("=")[2].split("|") if lang}
+
+
+def other_languages(text, fonts):
+    """[(locale, own name, the line below it)] of LOCALE_NAMES' output by own name: every language
+    that is not among LANGUAGES and that a font can write."""
+    writable = {lang.split("-")[0] for lang in fonts}
+    first = {entry[2] for entry in LANGUAGES}
+    result = []
+    for line in text.splitlines():
+        fields = line.split("\t")
+        match = LOCALE.fullmatch(fields[0])
+        if len(fields) < 5 or match is None or not fields[1] or fields[0] in first:
+            continue
+        if writable and match.group(1) not in writable:
+            continue
+        _locale, own, shown, _own_country, country = fields[:5]
+        # The country tells "Deutsch" of Austria from that of Switzerland
+        result.append((fields[0], own, " · ".join(t for t in (shown if shown != own else "", country) if t)))
+    return sorted(result, key=lambda item: (item[1].casefold(), item[2]))
 
 
 def read_keyboard(path=None):
@@ -884,12 +927,17 @@ def stevia_layouts_named(path=None, rules=None):
 
 
 def keyboard_choices(code, layouts, chosen):
-    """(suggested, others) of the layouts: those of the language first (its own layout at the top,
+    """(suggested, others) of the layouts: those of the language first (its country's at the top,
     the chosen one always among them, US English last), the others by name."""
+    match = LOCALE.fullmatch(locale_of(code))
+    spoken, country = match.groups() if match else (code, None)
+
     def own(language):
-        return language == code or language.startswith(code + "-")
+        return language == spoken or language.startswith(spoken + "-")
     suggested = [item for item in layouts if own(item[1])]
-    suggested.sort(key=lambda item: (item[0] != code, item[2]))
+    # "ua" for Ukrainian, "us" for English, "ch+fr" for the French of Switzerland
+    suggested.sort(key=lambda item: (item[0] != (country or "").lower(), item[1] != f"{spoken}-{country}",
+                                     item[0] != spoken, item[2]))
     for wanted in (chosen, "us"):
         item = next((i for i in layouts if i[0] == wanted), None)
         if item is None or item in suggested:
@@ -937,7 +985,10 @@ def city_of(zone):
 
 def timezone_choices(code, zones, chosen):
     """The suggested time zones: the chosen one, then the main zone of each country of the language."""
-    countries = next((entry[3] for entry in LANGUAGES if entry[0] == code), ())
+    countries = next((entry[3] for entry in LANGUAGES if entry[0] == code), None)
+    if countries is None:
+        match = LOCALE.fullmatch(code)
+        countries = (match.group(2),) if match else ()
     result = [chosen] if chosen != "UTC" else []
     for country in countries:
         zone = next((z for c, z in zones if c == country), None)
@@ -957,7 +1008,7 @@ def zone_time(zone, time_fmt):
 
 def set_ui_language(code):
     """The greeter's own texts from now on in this language (gettext reads LANGUAGE at each call)."""
-    os.environ["LANGUAGE"] = code
+    os.environ["LANGUAGE"] = code.replace(".UTF-8", "")
 
 
 class Greeter(Adw.ApplicationWindow):
@@ -993,6 +1044,12 @@ class Greeter(Adw.ApplicationWindow):
         self.store_secret = None
         self.choice = {"store": "pin", "language": read_language(), "keyboard": read_keyboard(),
                        "timezone": read_timezone()}
+        # The languages behind "More…": None until LOCALE_NAMES has told them, the LANG of their
+        # names, whether they are shown, the source that adds their rows
+        self.languages = None
+        self.languages_in = None
+        self.all_languages = False
+        self.adding_rows = 0
         self.layouts = None
         self.zones = read_zones()
         self.countries = None
@@ -1300,12 +1357,12 @@ class Greeter(Adw.ApplicationWindow):
         return outer
 
     def make_setup_page(self, step):
-        """A page after the PIN: a search (not for the few languages), the list as a card and, for the
-        keyboard, a field to try it."""
+        """A page after the PIN: a search (for the languages only with all of them), the list as a card
+        and, for the keyboard, a field to try it."""
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, width_request=360)
         widgets = {}
-        if step not in ("store", "language"):
-            search = Gtk.SearchEntry(css_classes=["setup-search"])
+        if step != "store":
+            search = Gtk.SearchEntry(css_classes=["setup-search"], visible=step != "language")
             search.connect("search-changed", lambda _e, st=step: self.fill_setup(st))
             self.keyboard_on_focus(search)
             page.append(search)
@@ -1377,13 +1434,73 @@ class Greeter(Adw.ApplicationWindow):
         row.set_child(Gtk.Label(label=text, xalign=0, css_classes=["setup-section"]))
         return row
 
+    # The languages behind "More…"
+
+    def load_languages(self):
+        """Asks LOCALE_NAMES for them, with their names in the language shown now; on_languages() gets
+        them 0.4 s later."""
+        lang = locale_of(self.choice["language"])
+        if lang == self.languages_in:
+            return
+        self.languages_in = lang
+        launcher = Gio.SubprocessLauncher.new(Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE)
+        launcher.setenv("LANG", lang, True)
+        for name in ("LANGUAGE", "LC_ALL", "LC_MESSAGES"):
+            launcher.unsetenv(name)
+        try:
+            proc = launcher.spawnv([LOCALE_NAMES])
+        except GLib.Error:
+            self.languages = []
+            return
+        proc.communicate_utf8_async(None, None, self.on_languages, lang)
+
+    def on_languages(self, proc, result, lang):
+        try:
+            _ok, text, _err = proc.communicate_utf8_finish(result)
+        except GLib.Error:
+            text = ""
+        if lang != self.languages_in:
+            return  # the page was opened again in another language meanwhile
+        self.languages = other_languages(text or "", font_languages())
+        if self.step == "language":
+            self.fill_setup("language")
+
+    def language_rows(self, query):
+        """(rows, the languages whose rows come later) of the language page."""
+        rows = []
+        for code, own, _lang, _countries in LANGUAGES:
+            # The own name, below it the name in the language shown now if that differs
+            other = _(LANGUAGE_NAMES[code])
+            if query in own.casefold() or query in other.casefold():
+                rows.append(self.setup_row(code, own, other if other != own else ""))
+        others = [item for item in self.languages or [] if (self.all_languages or item[0] == self.choice["language"])
+                  and (query in item[1].casefold() or query in item[2].casefold())]
+        rows += [self.setup_row(*item) for item in others[:ROWS_AT_ONCE]]
+        if not self.all_languages and self.languages != []:
+            rows.append(self.setup_row(MORE, _("More…")))
+        return rows, others[ROWS_AT_ONCE:]
+
+    def add_language_rows(self, later):
+        """Idle: a few more rows; a new script's font takes its time with its first text."""
+        widgets = self.setup_pages["language"]
+        for item in later[:ROWS_AT_ONCE // 2]:
+            row = self.setup_row(*item)
+            widgets["list"].append(row)
+            widgets["rows"].append(row)
+            self.mark_row("language", row)
+        del later[:ROWS_AT_ONCE // 2]
+        if later:
+            return GLib.SOURCE_CONTINUE
+        self.adding_rows = 0
+        return GLib.SOURCE_REMOVE
+
     def fill_setup(self, step):
         widgets = self.setup_pages[step]
         listbox = widgets["list"]
         listbox.remove_all()
         query = widgets["search"].get_text().strip().casefold() if "search" in widgets else ""
         code = self.choice["language"]
-        rows = []
+        rows, later = [], []
         if step == "store":
             # The same word as on the PIN page: PIN or password
             if self.kind == "pin":
@@ -1397,10 +1514,11 @@ class Greeter(Adw.ApplicationWindow):
                                        _("Asked once after each start. Safer if copies of your files "
                                          "leave the phone."), wrap=True))
         elif step == "language":
-            for entry in LANGUAGES:
-                # The own name, below it the name in the language shown now if that differs
-                other = _(LANGUAGE_NAMES[entry[0]])
-                rows.append(self.setup_row(entry[0], entry[1], other if other != entry[1] else ""))
+            if self.adding_rows:
+                GLib.source_remove(self.adding_rows)
+                self.adding_rows = 0
+            self.load_languages()
+            rows, later = self.language_rows(query)
         elif step == "keyboard":
             if self.layouts is None:
                 self.layouts = stevia_layouts_named()
@@ -1440,22 +1558,32 @@ class Greeter(Adw.ApplicationWindow):
             listbox.append(self.section_row(_("Nothing found")))
         widgets["rows"] = rows
         self.mark_chosen(step)
+        if later:
+            self.adding_rows = GLib.idle_add(self.add_language_rows, later)
 
     def mark_chosen(self, step):
         if step == "store":
             self.setup_pages[step]["own"].set_visible(self.choice[step] == "own")
         for row in self.setup_pages[step]["rows"]:
-            chosen = row.value == self.choice[step]
-            row.check.set_opacity(1 if chosen else 0)
-            if chosen:
-                row.add_css_class("chosen")
-            else:
-                row.remove_css_class("chosen")
+            self.mark_row(step, row)
+
+    def mark_row(self, step, row):
+        chosen = row.value == self.choice[step]
+        row.check.set_opacity(1 if chosen else 0)
+        if chosen:
+            row.add_css_class("chosen")
+        else:
+            row.remove_css_class("chosen")
 
     def on_setup_row(self, step, row):
         if row.value is None:
             return
         feedback()
+        if step == "language" and row.value == MORE:
+            self.all_languages = True
+            self.setup_pages[step]["search"].set_visible(True)
+            self.fill_setup(step)
+            return
         self.choice[step] = row.value
         self.touched.add(step)
         if step == "language":
@@ -1554,6 +1682,7 @@ class Greeter(Adw.ApplicationWindow):
         self.setup_next.set_label(_("Done") if self.step == STEPS[-1] else _("Continue"))
         self.setup_back.update_property([Gtk.AccessibleProperty.LABEL], [_("Back")])
         pages = self.setup_pages
+        pages["language"]["search"].set_placeholder_text(_("Search languages"))
         pages["keyboard"]["search"].set_placeholder_text(_("Search keyboards"))
         pages["keyboard"]["try"].set_placeholder_text(_("Type here to try it"))
         pages["timezone"]["search"].set_placeholder_text(_("Search for a city or country"))

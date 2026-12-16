@@ -18,6 +18,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import time
 import tomllib
 import types
 
@@ -1323,6 +1324,8 @@ def setup_data(mod, tmp_path, monkeypatch, lang="de_DE.UTF-8", layout='"de"', zo
     (data / "evdev.xml").write_text(EVDEV)
     (data / "zone.tab").write_text(ZONE_TAB)
     (data / "iso_3166-1.json").write_text(json.dumps(COUNTRIES))
+    # No helper for the names of all languages: the tests of "More…" put one there
+    monkeypatch.setattr(mod, "LOCALE_NAMES", str(data / "locale-names"))
     for name, file in (("LOCALE_CONF", "locale.conf"), ("X11_KEYBOARD", "00-keyboard.conf"),
                        ("LOCALTIME", "localtime"), ("STEVIA_LAYOUTS", "layouts.json"), ("XKB_RULES", "evdev.xml"),
                        ("ZONE_TAB", "zone.tab"), ("ISO_COUNTRIES", "iso_3166-1.json")):
@@ -2593,11 +2596,170 @@ def test_store_problem(mod):
     assert "do not match" in mod.store_problem("123456", "123457")
 
 
+FIRST_LANGUAGES = ["en", "de", "es", "fr", "it", "nl", "pl", "pt", "ru", "uk"]
+
+
+def test_first_languages_hold_those_of_the_website_and_of_settings(mod):
+    """The website's languages that are in Settings' first list are in the greeter's too."""
+    patch = (PKG / "gnome-control-center-plinius/0126-region-Language-and-Formats-open-without-waiting.patch").read_text()
+    settings = set(re.findall(r'"(\w+\.UTF-8)"', patch[patch.index("+static const char *const initial_languages"):]
+                              .split("};")[0]))
+    website = {"en_US.UTF-8", "de_DE.UTF-8", "fr_FR.UTF-8", "it_IT.UTF-8", "es_ES.UTF-8", "ru_RU.UTF-8",
+               "uk_UA.UTF-8", "pl_PL.UTF-8"}
+    assert website <= settings and website <= {entry[2] for entry in mod.LANGUAGES}
+
+
+# As cc-plinius-locale-names prints them: locale, own name, name in LANG's language, own country, country, …
+NAMES = [("de_DE.UTF-8", "Deutsch", "German", "Deutschland", "Germany"),
+         ("de_AT.UTF-8", "Deutsch", "German", "Österreich", "Austria"),
+         ("cs_CZ.UTF-8", "Čeština", "Czech", "Česko", "Czechia"),
+         ("en_GB.UTF-8", "English", "English", "United Kingdom", "United Kingdom"),
+         ("eo.UTF-8", "Esperanto", "Esperanto", "", ""),
+         ("xx_XX.UTF-8", "Unwritable", "Unwritable", "Nowhere", "Nowhere"),
+         ("C.UTF-8", "C", "C", "", ""), ("short line",)]
+
+
+def names_helper(mod, ui, names=NAMES, code=0):
+    """The helper of Settings that prints the names, and which LANG it was asked in."""
+    table = ui.tmp / "names"
+    table.write_text("".join("\t".join(n) + "\n" for n in names))
+    helper = pathlib.Path(mod.LOCALE_NAMES)
+    helper.write_text(f'#!/bin/sh\necho "$LANG ${{LANGUAGE-unset}}" >>"{ui.tmp}/asked"\ncat "{table}"\nexit {code}\n')
+    helper.chmod(0o755)
+    return lambda: (ui.tmp / "asked").read_text().splitlines()
+
+
+def until(condition):
+    """Runs the real main loop: the helper's output comes through it."""
+    end = time.monotonic() + 10
+    while not condition():
+        assert time.monotonic() < end
+        GLib.MainContext.default().iteration(False)
+
+
+def subtitles(g):
+    return {r.value: [c.label for c in r.children[0].children[0].children[1:]] for r in g.setup_pages["language"]["rows"]}
+
+
+@pytest.fixture
+def fonts(mod, monkeypatch):
+    monkeypatch.setattr(mod, "font_languages", lambda: {"de", "cs", "en", "eo", "zh-cn"})
+
+
+def test_more_languages(mod, ui, fonts):
+    asked = names_helper(mod, ui)
+    g = ui.make("alice", first="alice")
+    g.go_to("language")
+    # The page is there at once, the names come later
+    assert setup_rows(g, "language") == FIRST_LANGUAGES + ["more"]
+    until(lambda: g.languages is not None)
+    assert asked() == ["de_DE.UTF-8 unset"]
+    assert setup_rows(g, "language") == FIRST_LANGUAGES + ["more"] and chosen(g, "language") == ["de"]
+    page = g.setup_pages["language"]
+    assert not page["search"].visible
+    tap(g, "language", "more")
+    # "More…" is no language; all that a font can write, by their own names
+    assert g.choice["language"] == "de" and "language" not in g.touched
+    assert page["search"].visible and page["search"].placeholder_text == "Search languages"
+    others = ["de_AT.UTF-8", "en_GB.UTF-8", "eo.UTF-8", "cs_CZ.UTF-8"]
+    assert setup_rows(g, "language") == FIRST_LANGUAGES + others
+    below = subtitles(g)
+    assert below["de_AT.UTF-8"] == ["German · Austria"] and below["en_GB.UTF-8"] == ["United Kingdom"]
+    assert below["eo.UTF-8"] == []
+    # Found by either name or the country, among the first ones as well
+    for text, found in (("czech", ["cs_CZ.UTF-8"]), ("češ", ["cs_CZ.UTF-8"]), ("austria", ["de_AT.UTF-8"]),
+                        ("german", ["de", "de_AT.UTF-8"]), ("klingon", [])):
+        search(g, "language", text)
+        assert setup_rows(g, "language") == found
+    search(g, "language", "czech")
+    tap(g, "language", "cs_CZ.UTF-8")
+    assert os.environ["LANGUAGE"] == "cs_CZ" and chosen(g, "language") == ["cs_CZ.UTF-8"]
+    assert g.choice["language"] == "cs_CZ.UTF-8" and g.choice["keyboard"] == "us"
+    # Opened again: the names anew, in the language chosen
+    g.go_to("keyboard")
+    g.go_to("language")
+    until(lambda: len(asked()) == 2)
+    assert asked()[1] == "cs_CZ.UTF-8 unset"
+
+
+def test_another_language_of_the_system_is_shown_without_more(mod, ui, monkeypatch, fonts):
+    names_helper(mod, ui)
+    (ui.tmp / "setup/locale.conf").write_text("LANG=de_AT.UTF-8\n")
+    g = ui.make("alice", first="alice")
+    assert g.choice["language"] == "de_AT.UTF-8" and g.choice["timezone"] == "Europe/Vienna"
+    g.go_to("language")
+    until(lambda: g.languages is not None)
+    assert setup_rows(g, "language") == FIRST_LANGUAGES + ["de_AT.UTF-8", "more"]
+    assert chosen(g, "language") == ["de_AT.UTF-8"]
+
+
+def test_many_languages_come_bit_by_bit(mod, ui, monkeypatch, fonts):
+    names_helper(mod, ui, [(f"en_A{chr(65 + i)}.UTF-8", f"Own {i:02d}", "English", "", "") for i in range(26)])
+    g = ui.make("alice", first="alice")
+    g.go_to("language")
+    until(lambda: g.languages is not None)
+    tap(g, "language", "more")
+    first = len(FIRST_LANGUAGES)
+    assert len(setup_rows(g, "language")) == first + mod.ROWS_AT_ONCE
+    (sid,) = sources(ui.glib, "idle")
+    _kind, _interval, func, args = ui.glib.sources[sid]
+    assert func(*args) == GLib.SOURCE_CONTINUE
+    assert len(setup_rows(g, "language")) == first + mod.ROWS_AT_ONCE + mod.ROWS_AT_ONCE // 2
+    # A search meanwhile: the old rows are not added to its result
+    search(g, "language", "own 2")
+    assert sid in ui.glib.removed and g.adding_rows == 0
+    assert len(setup_rows(g, "language")) == 6
+    search(g, "language", "")
+    _kind, _interval, func, args = ui.glib.sources[g.adding_rows]
+    while func(*args) == GLib.SOURCE_CONTINUE:
+        pass
+    rows_now = setup_rows(g, "language")
+    assert len(rows_now) == len(set(rows_now)) == first + 26 and g.adding_rows == 0
+    assert len(g.setup_pages["language"]["list"].children) == first + 26
+
+
+def test_names_that_do_not_come(mod, ui, fonts):
+    names_helper(mod, ui, names=[], code=3)
+    g = ui.make("alice", first="alice")
+    g.go_to("language")
+    until(lambda: g.languages is not None)
+    assert setup_rows(g, "language") == FIRST_LANGUAGES
+
+    class Broken:
+        def communicate_utf8_finish(self, result):
+            raise GLib.Error("not UTF-8")
+    # Names in a language that is no longer shown are dropped, broken ones are none
+    g.languages = ["kept"]
+    g.on_languages(Broken(), None, "fr_FR.UTF-8")
+    assert g.languages == ["kept"]
+    g.go_to("keyboard")
+    g.on_languages(Broken(), None, "de_DE.UTF-8")
+    assert g.languages == []
+
+
+def test_font_languages(mod, monkeypatch):
+    answers = [types.SimpleNamespace(stdout=":lang=de|en|zh-cn\n:lang=cs\n\n"), FileNotFoundError("fc-list")]
+
+    def run(argv, **kw):
+        assert argv == ["fc-list", ":", "lang"]
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+    monkeypatch.setattr(mod.subprocess, "run", run)
+    assert mod.font_languages() == {"de", "en", "zh-cn", "cs"}
+    assert mod.font_languages() == set()
+    # Unknown fonts hide no language
+    text = "\n".join("\t".join(n) for n in NAMES)
+    assert "xx_XX.UTF-8" in [item[0] for item in mod.other_languages(text, set())]
+
+
 def test_language_page(mod, ui, monkeypatch):
     g = ui.make("alice", first="alice")
     g.go_to("language")
-    assert setup_rows(g, "language") == ["en", "de", "es", "fr", "it", "nl", "pl", "pt", "ru"]
-    assert chosen(g, "language") == ["de"] and "search" not in g.setup_pages["language"]
+    # Without the names of the other languages there is no "More…" and nothing to search
+    assert setup_rows(g, "language") == FIRST_LANGUAGES
+    assert chosen(g, "language") == ["de"] and not g.setup_pages["language"]["search"].visible
     # Each in its own name, below it the name in the language shown (none where both are the same)
     titles = [(r.children[0].children[0].children[0].label, len(r.children[0].children[0].children))
               for r in g.setup_pages["language"]["rows"]]
@@ -2732,8 +2894,11 @@ def test_read_the_system(mod, tmp_path, monkeypatch):
                       '"XkbVariant" "fr,"', zone="America/Argentina/Buenos_Aires")
     assert mod.read_language() == "pt" and mod.read_keyboard() == "ch+fr"
     assert mod.read_timezone() == "America/Argentina/Buenos_Aires"
-    # What Plinius does not speak or cannot use: English, US, UTC
+    # A language behind "More…" by its locale
     (data / "locale.conf").write_text("LANG=tr_TR.UTF-8\n")
+    assert mod.read_language() == "tr_TR.UTF-8"
+    # What cannot be used: English, US, UTC
+    (data / "locale.conf").write_text("LANG=C\n")
     (data / "00-keyboard.conf").write_text('Option "XkbLayout" "../x"\n')
     (data / "localtime").unlink()
     (data / "localtime").symlink_to("/somewhere/else")
@@ -2767,11 +2932,17 @@ def test_keyboard_and_time_zone_choices(mod, tmp_path, monkeypatch):
     assert [i[0] for i in suggested] == ["ru", "fr", "ch+fr", "us"]
     assert [i[0] for i in others] == ["epo", "de", "ch"]
     assert [i[0] for i in mod.keyboard_choices("en", layouts, None)[0]] == ["us"]
+    # The country's layout first: no Colemak for English, "ua" for Ukrainian, Swiss French for fr_CH
+    more = [("us+colemak", "en", "English (Colemak)"), ("ua", "uk", "Ukrainian"), *layouts]
+    for code, first in (("en", "us"), ("uk", "ua"), ("fr_CH.UTF-8", "ch+fr"), ("de_CH.UTF-8", "ch"),
+                        ("de_LU.UTF-8", "de"), ("eo.UTF-8", "epo"), ("ja_JP.UTF-8", "us")):
+        assert mod.keyboard_choices(code, more, None)[0][0][0] == first, code
     zones = mod.read_zones()
     assert ("CA", "America/Blanc-Sablon") in zones and len(zones) == 8
     assert mod.timezone_choices("en", zones, "UTC") == ["America/New_York", "Europe/London", "America/Toronto"]
     assert mod.timezone_choices("fr", zones, "Europe/Zurich") == ["Europe/Zurich", "Europe/Paris", "America/Toronto"]
-    assert mod.timezone_choices("xx", zones, "UTC") == []
+    assert mod.timezone_choices("xx", zones, "UTC") == [] and mod.timezone_choices("eo.UTF-8", zones, "UTC") == []
+    assert mod.timezone_choices("de_AT.UTF-8", zones, "UTC") == ["Europe/Vienna"]
     assert mod.city_of("America/Argentina/Buenos_Aires") == "Buenos Aires"
 
 
@@ -2818,13 +2989,23 @@ def test_password_sets_language_keyboard_and_time_zone(config_mod, root, zoneinf
     assert calls.index("timedatectl") < calls.index("systemctl")
 
 
+@pytest.mark.parametrize("language, lang", [("uk", "uk_UA.UTF-8"), ("cs_CZ.UTF-8", "cs_CZ.UTF-8"),
+                                            ("eo.UTF-8", "eo.UTF-8"), ("sr_RS.UTF-8@latin", "sr_RS.UTF-8@latin")])
+def test_password_sets_every_language_of_the_system(config_mod, root, zoneinfo, language, lang):
+    without_password(root)
+    root.password.write_text(json.dumps({"user": "alice", "secret": "2580", "language": language}))
+    assert config_mod.password() == 0
+    assert setup_calls(root) == [["localectl", "set-locale", f"LANG={lang}"]]
+
+
 def test_password_without_choices_sets_none(config_mod, root, zoneinfo):
     without_password(root)
     ask(root)
     assert config_mod.password() == 0 and setup_calls(root) == []
 
 
-@pytest.mark.parametrize("field, value", [("language", "tr"), ("language", 1), ("keyboard", "../evil"),
+@pytest.mark.parametrize("field, value", [("language", "tr"), ("language", 1), ("language", "../x.UTF-8"),
+                                          ("language", "de_DE.UTF-8\nX=1"), ("keyboard", "../evil"),
                                           ("keyboard", "de+x y"), ("keyboard", None), ("timezone", "../../etc/passwd"),
                                           ("timezone", "/etc/shadow"), ("timezone", "Europe/Nowhere"),
                                           ("timezone", "Europe/Atlantis"), ("timezone", ["UTC"])])

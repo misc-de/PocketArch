@@ -1,4 +1,4 @@
-/* gnome-desktop's locale names over a small table: ten real locales, of which one has a
+/* gnome-desktop's locale names over a small table: twelve real locales, of which one has a
  * modifier and one no country, and 60 made-up ones, so that the lists are longer than the rows
  * the choosers add at once. @translation: the locale itself gives its own names, NULL and "C"
  * the English ones. */
@@ -20,9 +20,11 @@ static const Entry table[] = {
     { "eo.UTF-8", "eo", NULL, "Esperanto", NULL, "Esperanto", NULL },
     { "es_ES.UTF-8", "es", "ES", "Español", "España", "Spanish", "Spain" },
     { "fr_FR.UTF-8", "fr", "FR", "Français", "France", "French", "France" },
+    { "it_IT.UTF-8", "it", "IT", "Italiano", "Italia", "Italian", "Italy" },
     { "pl_PL.UTF-8", "pl", "PL", "Polski", "Polska", "Polish", "Poland" },
     { "ru_RU.UTF-8", "ru", "RU", "Русский", "Россия", "Russian", "Russia" },
     { "sr_RS.UTF-8@latin", "sr", "RS", "Srpski", "Srbija", "Serbian", "Serbia" },
+    { "uk_UA.UTF-8", "uk", "UA", "Українська", "Україна", "Ukrainian", "Ukraine" },
 };
 
 static const Entry *

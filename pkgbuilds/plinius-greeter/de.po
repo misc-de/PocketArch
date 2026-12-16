@@ -50,6 +50,18 @@ msgstr "Portugiesisch"
 msgid "Russian"
 msgstr "Russisch"
 
+#: plinius-greeter:131
+msgid "Ukrainian"
+msgstr "Ukrainisch"
+
+#: plinius-greeter:1480
+msgid "More…"
+msgstr "Mehr …"
+
+#: plinius-greeter:1685
+msgid "Search languages"
+msgstr "Sprachen suchen"
+
 #: plinius-greeter:760
 msgid "A PIN has 4 to 12 digits."
 msgstr "Eine PIN hat 4 bis 12 Ziffern."

@@ -196,13 +196,15 @@ exec "{real}"
 """
 
 N_MADE = 60
-N_LOCALES = 10 + N_MADE      # in c/gnome_languages_stub.c
+N_LOCALES = 12 + N_MADE      # in c/gnome_languages_stub.c
 N_FORMATS = N_LOCALES - 1    # Esperanto has no country
 LANGUAGES = "language_listbox"
 FORMATS = "region_listbox"
 COMMON = "common_region_listbox"
+# GNOME's first languages and those of plinius.cais.de, as far as the stub has them
 FIRST = ["Deutsch | Deutschland", "English | United Kingdom", "English | United States",
-         "Español | España", "Français | France", "Русский | Россия"]
+         "Español | España", "Français | France", "Italiano | Italia", "Polski | Polska", "Русский | Россия",
+         "Українська | Україна"]
 
 
 @pytest.fixture(scope="module")
@@ -382,20 +384,20 @@ def test_language_closed_before_the_names_are_there(system):
 
 def test_language_makes_the_other_rows_only_with_more(system):
     filled(system)
-    r = system.run([call("open", "language", "pl_PL.UTF-8"), call("rows", LANGUAGES, label="first"),
+    r = system.run([call("open", "language", "sr_RS.UTF-8@latin"), call("rows", LANGUAGES, label="first"),
                     call("made", LANGUAGES, label="made first"), call("activate", LANGUAGES, "more"),
                     call("made", LANGUAGES, label="made at once"), wait(1500), call("made", LANGUAGES),
                     call("rows", LANGUAGES), call("slow")])
     # The selected one is among the first, whatever it is
-    assert r.value("first") == [*FIRST[:5], "Polski * | Polska", FIRST[5], "more"]
+    assert r.value("first") == [*FIRST[:7], "Srpski — LATIN * | Srbija", *FIRST[7:], "more"]
     assert r.value("made first") == len(FIRST) + 2
     assert r.value("made at once") == len(FIRST) + 2 + 16
     assert r.value("made") == N_LOCALES + 1
     rows = r.value("rows")
     assert len(rows) == N_LOCALES and "more" not in rows
     assert len(set(rows)) == N_LOCALES
-    assert rows == sorted(rows) and rows.count("Polski * | Polska") == 1
-    assert "Srpski — LATIN | Srbija" in rows and "Esperanto" in rows
+    assert rows == sorted(rows) and rows.count("Srpski — LATIN * | Srbija") == 1
+    assert "Esperanto" in rows
     assert r.value("slow") == 0
 
 
@@ -437,7 +439,8 @@ def test_formats_show_a_spinner_until_the_names_are_there(system):
     assert r.value("rows") == ["Österreich (Deutsch)"]
     assert r.value("visible") is True
     assert r.value("common") == ["Deutschland (Deutsch) *", "España (Español)", "France (Français)",
-                                 "United Kingdom (English)", "United States (English)", "Россия (Русский)"]
+                                 "Italia (Italiano)", "Polska (Polski)", "United Kingdom (English)",
+                                 "United States (English)", "Россия (Русский)", "Україна (Українська)"]
     assert r.value("slow") == 0
 
 
