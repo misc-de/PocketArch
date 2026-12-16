@@ -3,8 +3,8 @@
 #
 # Usage: python3 -I fake_modemmanager.py SPEC.json
 # SPEC: {"log": FILE, "modems": [{"path", "state", "device", "quality"}, ...] in the order
-# GetManagedObjects lists them, "fail_later": PATH or null, "delay_ms": N}. With fail_later, that
-# modem's State turns to FAILED (PropertiesChanged) delay_ms after the first GetManagedObjects.
+# GetManagedObjects lists them, "later": [[PATH, STATE], ...], "delay_ms": N}. Each entry of later
+# turns that modem's State (PropertiesChanged), one every delay_ms after the first GetManagedObjects.
 # Every GetManagedObjects is appended to FILE as a line. Prints READY once the name is owned.
 
 import json
@@ -16,7 +16,6 @@ NAME = "org.freedesktop.ModemManager1"
 ROOT = "/org/freedesktop/ModemManager1"
 MODEM = "org.freedesktop.ModemManager1.Modem"
 MODEM3GPP = "org.freedesktop.ModemManager1.Modem.Modem3gpp"
-FAILED = -1
 XML = """<node><interface name="org.freedesktop.DBus.ObjectManager">
  <method name="GetManagedObjects"><arg type="a{oa{sa{sv}}}" direction="out"/></method>
 </interface></node>"""
@@ -38,12 +37,12 @@ def objects():
     return out
 
 
-def fail(conn, path):
+def turn(conn, path, state):
     conn.emit_signal(None, path, "org.freedesktop.DBus.Properties", "PropertiesChanged",
-                     GLib.Variant("(sa{sv}as)", (MODEM, {"State": GLib.Variant("i", FAILED)}, [])))
+                     GLib.Variant("(sa{sv}as)", (MODEM, {"State": GLib.Variant("i", state)}, [])))
     for m in spec["modems"]:
         if m["path"] == path:
-            m["state"] = FAILED
+            m["state"] = state
     return False
 
 
@@ -52,8 +51,9 @@ def on_call(conn, sender, path, iface, method, params, invocation):
     with open(spec["log"], "a") as fh:
         fh.write(method + "\n")
     invocation.return_value(GLib.Variant("(a{oa{sa{sv}}})", (objects(),)))
-    if len(calls) == 1 and spec.get("fail_later"):
-        GLib.timeout_add(spec.get("delay_ms", 300), fail, conn, spec["fail_later"])
+    if len(calls) == 1:
+        for n, (path, state) in enumerate(spec["later"], 1):
+            GLib.timeout_add(n * spec["delay_ms"], turn, conn, path, state)
 
 
 def on_bus(conn, name):

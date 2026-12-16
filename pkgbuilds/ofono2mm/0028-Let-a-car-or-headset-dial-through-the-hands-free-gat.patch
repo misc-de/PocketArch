@@ -1,0 +1,59 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 16:36:21 +0100
+Subject: [PATCH] Let a car or headset dial through the hands-free gateway
+
+A number dialed on a paired car or headset reaches ModemManager's API as
+Voice.CreateCall from WirePlumber, where PipeWire's hands-free gateway
+runs. Since calls need the app's consent that was one more unknown
+program: the phone asked whether WirePlumber may call, and refused at once
+while it was locked, as it is in a car. The person has dialed already, on
+a device they paired.
+
+WirePlumber has an AppArmor label of its own now (plinius-apparmor
+0.1-12), which no other program of the user can take. ofono2mm trusts it
+for Voice.CreateCall alone, not for SMS or USSD, and only while the
+profile is enforced: complain mode would let a preloaded library dial
+under the label.
+---
+ ofono2mm/authorization.py | 12 ++++++++++--
+ 1 file changed, 10 insertions(+), 2 deletions(-)
+
+diff --git a/ofono2mm/authorization.py b/ofono2mm/authorization.py
+index 9cd1d53..86b0ebe 100644
+--- a/ofono2mm/authorization.py
++++ b/ofono2mm/authorization.py
+@@ -246,6 +246,11 @@ class AllowCache:
+ APPACCESS = ('org.plinius.AppAccess1', '/org/plinius/AppAccess1', 'org.plinius.AppAccess1')
+ TRUSTED_LABELS = frozenset(('plinius.chatty', 'plinius.calls', 'plinius.ssh'))
+ TRUSTED_MODES = frozenset(('enforce', 'complain'))
++# WirePlumber holds PipeWire's hands-free gateway: a number dialed on a paired car or headset is
++# a CreateCall from there. It may dial, nothing else, and only with its profile enforced: in
++# complain mode a library a program of the user preloads would dial under its label
++HANDSFREE_LABEL = ('plinius.wireplumber', 'enforce')
++HANDSFREE_CALL = (PREFIX + 'Modem.Voice', 'CreateCall')
+ # plinius-appaccessd answers within 60 s (no answer from the person: refused)
+ CONSENT_TIMEOUT = 65.0
+ 
+@@ -290,8 +295,11 @@ def label_text(raw):
+     return f'{name} ({mode})' if mode else name
+ 
+ 
+-def trusted_label(raw):
++def trusted_label(raw, interface, member):
++    """Whether the sender's label alone allows this call, without a question."""
+     name, mode = parse_label(raw)
++    if (name, mode) == HANDSFREE_LABEL:
++        return (interface, member) == HANDSFREE_CALL
+     return name in TRUSTED_LABELS and mode in TRUSTED_MODES
+ 
+ 
+@@ -305,7 +313,7 @@ async def has_consent(call, uid, credentials, interface, member, body):
+     if uid == 0:
+         return True
+     label = credentials.get('LinuxSecurityLabel')
+-    if label is not None and trusted_label(label):
++    if label is not None and trusted_label(label, interface, member):
+         return True
+     pid = credentials.get('ProcessID')
+     if pid is None:

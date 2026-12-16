@@ -267,6 +267,7 @@ def rules(name):
     ("plinius.chatty", "/usr/bin/chatty"),
     ("plinius.calls", "/usr/bin/gnome-calls"),
     ("plinius.ai", "/usr/lib/plinius-ai/plinius-ai-assistant"),
+    ("plinius.wireplumber", "/usr/bin/wireplumber"),
 ])
 def test_programs_of_the_user_attach_by_path(name, path):
     # A user's service manager or Phosh may not put a process into a profile (plinius-kernel
@@ -274,7 +275,8 @@ def test_programs_of_the_user_attach_by_path(name, path):
     assert profile_head(name)[0] == path
 
 
-@pytest.mark.parametrize("name", ["plinius.chatty", "plinius.calls", "plinius.ai"])
+@pytest.mark.parametrize("name", ["plinius.chatty", "plinius.calls", "plinius.ai",
+                                  "plinius.wireplumber"])
 def test_trusted_app_labels_keep_foreign_code_out(name):
     attach, flags = profile_head(name)
     r = rules(name)

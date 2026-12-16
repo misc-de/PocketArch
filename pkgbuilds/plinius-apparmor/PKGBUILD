@@ -6,18 +6,18 @@
 # keeps a service from starting. Programs of the user (user units, apps) get theirs by attachment
 # to their path: a user's unconfined process may not choose a profile (plinius-kernel 0013).
 # Profiles start in complain mode and go to enforce one by one, once the logged accesses are in
-# their rules (tools/aa-denials.sh). ssh, chatty, calls, ai, phosh and stevia are labels rather
-# than confinements: services trust them (docs/PLAN-SANDBOX.md).
+# their rules (tools/aa-denials.sh). ssh, chatty, calls, ai, phosh, stevia and wireplumber are
+# labels rather than confinements: services trust them (docs/PLAN-SANDBOX.md).
 pkgname=plinius-apparmor
 pkgver=0.1
-pkgrel=11
+pkgrel=12
 pkgdesc="AppArmor profiles for the network and radio services of Volla Phone Plinius, and the labels of SSH, Messages, Phone and the assistant"
 arch=(any)
 license=(MIT)
 depends=(apparmor systemd)
 install=plinius-apparmor.install
 _profiles=(ai avahi-daemon bluetoothd calls chatty cupsd dnsfilter geoclue gnss-nmea-bridge mmsd netlogd nfcd
-	obexd ofono2mm ofonod phosh ssh stevia wpa_supplicant)
+	obexd ofono2mm ofonod phosh ssh stevia wireplumber wpa_supplicant)
 # systemd unit -> profile
 _units=(avahi-daemon:avahi-daemon bluetooth:bluetoothd cups:cupsd plinius-dnsfilter:dnsfilter
 	geoclue:geoclue gnss-nmea-bridge:gnss-nmea-bridge plinius-netlogd:netlogd nfcd:nfcd
@@ -31,7 +31,7 @@ source=(plinius-apparmor-load
 sha256sums=('ee75f535458a2ae8130ad49e05aa4d82ee8dd0f876a389c3246318657cfee41e'
 	'bcf7b16a1d3df228bad36fc376da30922f26a17132bd2acc0e48751f291b8114'
 	'b9cc4f8cd1300c2801a8f2228973347500413db2eaa8f92744612b6cfdb20bb9'
-	'983ec1f6c2dd93ce0e7cb027d0e2d16937c7e27c11c84da8c25eae2a484bbe1d'
+	'435ddc2ede0b2c2ae337c4619c3962e3646a09a6f3498467301a94fcbf204e0d'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
 	'11c5bbdedfa2468719b143e7af2bc1b6f1cfd5d43090ea9c2a1b71a608ebe859'
 	'192c405e21faf5ba2b3abdfd33a5a16d7c6229e31cf5e1e44256b11acc8bc4ba'
@@ -51,6 +51,7 @@ sha256sums=('ee75f535458a2ae8130ad49e05aa4d82ee8dd0f876a389c3246318657cfee41e'
 	'a05a91725c3788918adba9b37e7631d441e5ab153276fe578b088bbc6213beb1'
 	'59c15fde350e8824434c49178baf225d1fed50758119530c81300f8b18080498'
 	'e5ac6b60f9f95ce779a6aaf4eae378a7582d197bbf7bda6b4422fcd400340054'
+	'3978b6aaed8ed66a1599a51e31cf507191d2f2e4023d1bc688e2425bdf14f5b1'
 	'5e916ac255c44a4fd250fba7612bf28f8abe9e2c04d1a86e04267cee69013fa5')
 
 

@@ -345,7 +345,32 @@ def test_parse_label(auth, raw, parsed):
     (b"plinius.waydroid//&plinius.chatty (enforce)\0", False),
 ])
 def test_trusted_label(auth, raw, trusted):
-    assert auth.trusted_label(raw) is trusted
+    assert auth.trusted_label(raw, PREFIX + "Modem.Messaging", "Create") is trusted
+    assert auth.trusted_label(raw, PREFIX + "Modem.Voice", "CreateCall") is trusted
+
+
+@pytest.mark.parametrize("raw,interface,member,trusted", [
+    (b"plinius.wireplumber (enforce)\0", "Modem.Voice", "CreateCall", True),
+    # PipeWire's hands-free gateway only dials
+    (b"plinius.wireplumber (enforce)\0", "Modem.Messaging", "Create", False),
+    (b"plinius.wireplumber (enforce)\0", "Modem.Modem3gpp.Ussd", "Initiate", False),
+    (b"plinius.wireplumber (enforce)\0", "Modem.Modem3gpp.Ussd", "Respond", False),
+    # complain mode keeps no preloaded library out
+    (b"plinius.wireplumber (complain)\0", "Modem.Voice", "CreateCall", False),
+    (b"plinius.wireplumber\0", "Modem.Voice", "CreateCall", False),
+])
+def test_the_hands_free_gateway_may_dial_and_nothing_else(auth, raw, interface, member, trusted):
+    assert auth.trusted_label(raw, PREFIX + interface, member) is trusted
+
+
+def test_consent_a_car_dials_without_a_question(auth):
+    appaccess = AppAccess(answer=False)
+    label = {"LinuxSecurityLabel": b"plinius.wireplumber (enforce)\0", "ProcessID": 8}
+    assert consent(auth, appaccess, credentials=label, interface=PREFIX + "Modem.Voice",
+                   member="CreateCall", body=[{"number": V("0900 5")}]) is True
+    assert appaccess.calls == []
+    assert consent(auth, appaccess, credentials=label) is False
+    assert [c[2][2] for c in appaccess.calls] == ["sms"]
 
 
 class AppAccess:

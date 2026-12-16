@@ -2,14 +2,14 @@
 
 pkgname=ofono2mm
 pkgver=1.0.1.20260109
-pkgrel=33
+pkgrel=34
 pkgdesc="ModemManager D-Bus API on top of ofono, so gnome-calls, chatty and NetworkManager work unchanged"
 arch=(any)
 url="https://github.com/droidian/oFono2MM"
 license=(BSD-3-Clause)
 # modemmanager stays installed: its unit (redirected to ofono2mm via drop-in), libmm-glib
 depends=(python python-dbus-next python-gobject geoclue modemmanager ofono-sailfish polkit
-	"plinius-appaccess>=0.2-14" "plinius-apparmor>=0.1-11")
+	"plinius-appaccess>=0.2-14" "plinius-apparmor>=0.1-12")
 makedepends=(git)
 # Droidian original; the FuriLabs offshoot has more fixes but counts as a fork (docs/HARDWARE.md).
 # Last tag 1.0.1 is from 2023: commit pin on the droidian branch, pkgver = tag + commit date
@@ -45,7 +45,8 @@ source=("git+$url.git#commit=$_commit"
 	0024-Count-a-card-without-an-ICCID-as-no-SIM.patch
 	0025-Ask-the-person-before-an-app-sends-an-SMS-dials-or-s.patch
 	0026-Export-only-the-phone-s-own-modems-also-when-oFono-a.patch
-	0027-Tell-a-busy-call-from-one-that-ended.patch)
+	0027-Tell-a-busy-call-from-one-that-ended.patch
+	0028-Let-a-car-or-headset-dial-through-the-hands-free-gat.patch)
 sha256sums=('SKIP'
 	'6d72534a539b6bbb6547b02615a6e076f845bffc4587d6214cfa57418b31c102'
 	'bc37f95e58fdc85adf395331db238487bb788a5f09343c38b2a5d9d2ca292f3c'
@@ -77,7 +78,8 @@ sha256sums=('SKIP'
 	'c4d1f52540eff9ddd4234bceeb4a4383a2c0650dd6b9fffacc27344c82350cb0'
 	'024f8bc69b934635a16923359e6ae482aa61b604b82c9e27803892022d2ece98'
 	'95cf5dcc09ed75ab15deee8cea5891c00093657b6edeee8339442112a57eb1ab'
-	'936ef8bdc62a18fdec77ddf900d429f3775547a08b592d027fb14b3a0d108e59')
+	'936ef8bdc62a18fdec77ddf900d429f3775547a08b592d027fb14b3a0d108e59'
+	'3a2689b9bdd1c92576a92a893a3ae5f43107ed48823f6cee5bd7caad5bc761ae')
 
 prepare() {
 	# Without it Phosh shows no modem at random: a SIM came first in GetManagedObjects
@@ -159,6 +161,9 @@ prepare() {
 	# Every call ended as "terminated"; the bridge plays its busy tone for "refused or busy", and
 	# its connected sound when the state goes from dialing (not active) to active
 	patch -d oFono2MM -Np1 -i "$srcdir/0027-Tell-a-busy-call-from-one-that-ended.patch"
+	# A number dialed in a car was one more unknown program calling (WirePlumber): a question on the
+	# phone, refused at once while it was locked
+	patch -d oFono2MM -Np1 -i "$srcdir/0028-Let-a-car-or-headset-dial-through-the-hands-free-gat.patch"
 }
 
 package() {

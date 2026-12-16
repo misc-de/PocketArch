@@ -4,7 +4,8 @@
 # A phone with two SIM slots and one SIM shows the gateway two modems (ofono2mm), the empty slot's
 # in state FAILED. The gateway took whichever GetManagedObjects listed first: with the empty slot,
 # headsets and cars were told there is no network (+CIND service 0) and their commands got
-# ERROR (patch 0005). modemmanager.c runs in hfp_modem_harness against fake_modemmanager.py.
+# ERROR (patch 0005). At boot both are FAILED until the SIM is read: the gateway must take the modem
+# with the SIM then, or a car cannot dial until the next restart. modemmanager.c runs in hfp_modem_harness against fake_modemmanager.py.
 #
 # A headset's AT+BVRA=1 (patch 0004) came after the checks for a modem and its network: without
 # them it got ERROR and the voice assistant never heard of it. The gateway's AT command parser
@@ -29,7 +30,7 @@ HERE = Path(__file__).parent
 FAKE = HERE / "fake_modemmanager.py"
 ASSISTANT = HERE / "fake_assistant.py"
 HEADSET = "00:11:22:33:44:55"  # the harness's device address
-REGISTERED, INITIALIZING, FAILED = 8, 1, -1
+REGISTERED, ENABLING, INITIALIZING, UNKNOWN, FAILED = 8, 5, 1, 0, -1
 SIM = {"path": "/org/freedesktop/ModemManager1/Modem/0", "device": "/ril_0", "quality": 80}
 EMPTY = {"path": "/org/freedesktop/ModemManager1/Modem/1", "device": "/ril_1", "quality": 0}
 # What the bluez5 plugin is built with in the package (meson options of build())
@@ -104,13 +105,13 @@ class Bus:
         self.proc.wait(timeout=10)
 
 
-def run(harness, tmp_path, modems, fail_later=None, ms=800):
-    """The gateway's events while the fake ModemManager lists modems (in that order); fail_later
-    turns that modem FAILED once listed. Returns (event lines, number of GetManagedObjects)."""
+def run(harness, tmp_path, modems, later=(), ms=800):
+    """The gateway's events while the fake ModemManager lists modems (in that order); later: (path,
+    state) pairs, the changes that follow one by one. Returns (event lines, number of GetManagedObjects)."""
     bus = Bus(tmp_path)
     log = tmp_path / "calls"
     spec = tmp_path / "spec.json"
-    spec.write_text(json.dumps({"log": str(log), "modems": modems, "fail_later": fail_later,
+    spec.write_text(json.dumps({"log": str(log), "modems": modems, "later": list(later),
                                 "delay_ms": 200}))
     env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "DBUS_SESSION_BUS_ADDRESS": bus.address}
     fake = subprocess.Popen([sys.executable, "-I", str(FAKE), str(spec)], stdout=subprocess.PIPE,
@@ -152,13 +153,42 @@ def test_a_modem_that_fails_after_it_was_taken_gives_way(harness, tmp_path):
     """Found while still starting up, the empty slot is taken; once it is FAILED the gateway
     lists the modems again and takes the one with the SIM."""
     events, listed = run(harness, tmp_path, [modem(EMPTY, INITIALIZING), modem(SIM, REGISTERED)],
-                         fail_later=EMPTY["path"])
+                         later=[(EMPTY["path"], FAILED)])
     modems = [e for e in events if e.startswith("modem ")]
     assert modems == ["modem -", f"modem {EMPTY['path']}", "modem -", f"modem {SIM['path']}"]
     assert listed == 2
     let_go = len(events) - 1 - events[::-1].index("modem -")
     assert "service 1" in events[let_go:] and "service 1" not in events[:let_go]
     assert events[-1] == "available 1"
+
+
+@pytest.mark.parametrize("order", [(SIM, EMPTY), (EMPTY, SIM)], ids=["SIM first", "empty slot first"])
+def test_the_sim_slot_is_taken_once_it_is_ready(harness, tmp_path, order):
+    """The phone's boot: both slots FAILED ("SIM missing") when listed, the SIM is read a moment
+    later, and the modem registers after that."""
+    events, listed = run(harness, tmp_path, [modem(m, FAILED) for m in order],
+                         later=[(SIM["path"], ENABLING), (SIM["path"], REGISTERED)])
+    assert [e for e in events if e.startswith("modem ")] == ["modem -", f"modem {SIM['path']}"]
+    assert listed == 2
+    assert events.index("service 1") > events.index(f"modem {SIM['path']}")
+    assert events[-1] == "available 1"
+
+
+def test_the_sim_slot_is_taken_again_after_it_failed(harness, tmp_path):
+    """The radio restarts: the only working modem fails, both are FAILED, then it is back."""
+    events, _ = run(harness, tmp_path, [modem(SIM, REGISTERED), modem(EMPTY, FAILED)],
+                    later=[(SIM["path"], FAILED), (SIM["path"], REGISTERED)])
+    assert [e for e in events if e.startswith("modem ")] == [
+        "modem -", f"modem {SIM['path']}", "modem -", f"modem {SIM['path']}"]
+    assert events[-1] == "available 1"
+
+
+def test_changes_that_leave_every_modem_failed_list_nothing_again(harness, tmp_path):
+    events, listed = run(harness, tmp_path, [modem(SIM, FAILED), modem(EMPTY, FAILED)],
+                         later=[(EMPTY["path"], FAILED), (EMPTY["path"], UNKNOWN)])
+    assert [e for e in events if e.startswith("modem ")] == ["modem -"]
+    assert listed == 1
+    assert events[-1] == "available 0"
 
 
 def test_no_modem_when_the_only_one_failed(harness, tmp_path):
