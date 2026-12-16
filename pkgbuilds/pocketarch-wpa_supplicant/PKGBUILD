@@ -4,7 +4,7 @@
 
 pkgname=pocketarch-wpa_supplicant
 pkgver=2.12.2
-pkgrel=4
+pkgrel=5
 epoch=2
 pkgdesc="wpa_supplicant with a hotspot that MediaTek WLAN drivers accept"
 arch=(aarch64)
@@ -20,7 +20,7 @@ provides=("wpa_supplicant=$epoch:$pkgver")
 conflicts=(wpa_supplicant)
 # Head of the stable branch 2_12 (hostap_2_12_2 and the fixes after it, many of them for frames
 # from the air: AP, P2P, WNM, FT, DPP and NAN are built in); a commit hash, not the branch name
-_commit=14032e1ab3e0e2b972073ef3311f385dbaeb14a9
+_commit=8e2cffa31a2f9a6ca52dc8935785d857195c7993
 # Named wpa_supplicant-plinius before: pocketarch-transition brings phones over
 conflicts+=('wpa_supplicant-plinius<1:0')
 source=(
