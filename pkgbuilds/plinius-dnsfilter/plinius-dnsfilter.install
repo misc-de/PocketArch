@@ -8,6 +8,7 @@
 # was switched off keeps it off. The service reads them at its next start.
 
 _settings=/var/lib/plinius-dnsfilter/settings
+_rules=/var/lib/plinius-dnsfilter/rules
 
 _switch_on() {
 	[[ -e $_settings ]] && return 0
@@ -15,6 +16,9 @@ _switch_on() {
 	chmod 700 "${_settings%/*}"
 	(umask 077 && printf '%s\n' '# plinius-dnsfilter: on from the start (plinius-dnsfilter.install)' \
 		'[filter]' 'enabled=true' >"$_settings")
+	# Google's telemetry of Android apps, which the default list lets pass. An own rule: it shows in
+	# Settings and can be removed there for good
+	[[ -e $_rules ]] || (umask 077 && printf '%s\n' '||firebaselogging-pa.googleapis.com^' >"$_rules")
 }
 
 _link() {

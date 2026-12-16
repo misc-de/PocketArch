@@ -333,6 +333,15 @@ def test_dnsfilter_install_keeps_existing_settings(tmp_path, fake_bin):
     (state / "settings").write_text("[filter]\nenabled=false\n")
     call(script, "post_install", fake_bin)
     assert dnsfilter_settings(state) == "[filter]\nenabled=false\n"
+    # ... and a default rule the user removed does not come back
+    assert not (state / "rules").exists()
+
+
+def test_dnsfilter_install_keeps_existing_rules(tmp_path, fake_bin):
+    script, _, state = dnsfilter(tmp_path, fake_bin)
+    (state / "rules").write_text("||ads.test^\n")
+    call(script, "post_install", fake_bin)
+    assert (state / "rules").read_text() == "||ads.test^\n"
 
 
 def test_dnsfilter_update_never_switches_it_on(tmp_path, fake_bin):
@@ -340,6 +349,7 @@ def test_dnsfilter_update_never_switches_it_on(tmp_path, fake_bin):
     script, _, state = dnsfilter(tmp_path, fake_bin)
     call(script, "post_upgrade", fake_bin)
     assert not (state / "settings").exists()
+    assert not (state / "rules").exists()
 
 
 def test_dnsfilter_creates_a_missing_state_directory(tmp_path, fake_bin):

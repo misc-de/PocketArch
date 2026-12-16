@@ -90,8 +90,16 @@ def test_settings_of_a_fresh_install_switch_the_filter_on(live):
     copy = live.root / "dnsfilter.install"
     copy.write_text(script.replace("/var/lib/plinius-dnsfilter", str(live.state)))
     subprocess.run(["bash", "-c", f'. "{copy}"; _switch_on'], check=True, timeout=10)
-    r = live.run("get :1.5 Enabled", "get :1.5 BlockMode")
-    assert [unpack(x) for x in r] == [True, "null-ip"]
+    name = "firebaselogging-pa.googleapis.com"
+    r = live.run("get :1.5 Enabled", "get :1.5 BlockMode", "call :1.5 GetRules -",
+                 f"call :1.5 Check ('{name}',)", "call :1.5 Check ('www.googleapis.com',)")
+    assert [unpack(x) for x in r[:2]] == [True, "null-ip"]
+    # Google's app telemetry is blocked by an own rule, nothing else of Google
+    assert unpack(r[2]) == ([f"||{name}^"],)
+    assert unpack(r[3])[0] == 5
+    assert unpack(r[4])[0] == 0
+    assert file_mode(live.state / "rules") == 0o600
+
 
 def test_options(live):
     r = live.run("show bus", args=live.args(extra=["--session"]))
