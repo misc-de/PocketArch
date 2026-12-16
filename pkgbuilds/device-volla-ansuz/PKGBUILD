@@ -2,7 +2,7 @@
 
 pkgname=device-volla-ansuz
 pkgver=0.5
-pkgrel=121
+pkgrel=122
 pkgdesc="Device configuration for Volla Phone Plinius (ansuz): binder, Android container, boot chain check, SSH over USB"
 arch=(any)
 license=(MIT)
@@ -85,6 +85,8 @@ source=(
 	sensor-proxy-bridge-plinius.conf
 	org.mobian_project.CallAudio.service
 	50-plinius-callaudio.conf
+	plinius-callaudio
+	plinius-callaudio.hook
 	plinius-display-nfc
 	plinius-android-initrc
 	lxc-android-config-plinius.conf
@@ -198,6 +200,8 @@ sha256sums=('ba5e6fb7d0b0fa1b4d69cb3aff66f8a416da2da0948a4b59e8304631d0e6753d'
 	'1d844b576b6891040cdd6b3ae98e4a9e392f8c0446d703361bac42a45448c2bf'
 	'926221bcdd8c2248561dff07a97c3e86401c7c3db11727f02d3616b15cbb8a7b'
 	'a1a3e18d8eb6439cb06fefd52c63d908ff03bc392740a4a79486e35a55838fd2'
+	'79a24298329db013b4346868e0b935878d72e90b861245c8c94e97d638d53061'
+	'ac6d720bde7517200f26e07f309f9b9cf1ecd1f1a02762d3f1a59a3ad676b280'
 	'bfdbcbdcca1e3c3f77fe2fad07fd59daf3f62b6947e356c3d65c84df0e7cce27'
 	'd5950fe8aa004283fb1c50427b46758d5cad03f616e6cd427ebbfc19d817d7a6'
 	'71d01511545255430c1081a3f349e3e0ee328e5ece1dbcdb1d87048de6eb859c'
@@ -435,6 +439,8 @@ package() {
 	# Call audio (callaudiod's D-Bus API) from audio-hal-bridge
 	install -Dm644 org.mobian_project.CallAudio.service -t "$pkgdir/usr/share/plinius/dbus-1/services"
 	install -Dm644 50-plinius-callaudio.conf -t "$pkgdir/usr/lib/environment.d"
+	install -Dm644 plinius-callaudio.hook -t "$pkgdir/usr/share/libalpm/hooks"
+	install -Dm755 plinius-callaudio -t "$pkgdir/usr/share/libalpm/scripts"
 	# Sensors: sensor-proxy-bridge after the container
 	install -Dm644 sensor-proxy-bridge-plinius.conf \
 		"$pkgdir/usr/lib/systemd/system/sensor-proxy-bridge.service.d/plinius.conf"

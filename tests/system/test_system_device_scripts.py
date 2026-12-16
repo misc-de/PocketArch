@@ -287,6 +287,57 @@ def test_drop_setuid_runs_for_every_package_it_changes():
     assert targets == set(owner.values()) | {"device-volla-ansuz"}
 
 
+# --- plinius-callaudio (pacman hook script) ---
+
+CALLAUDIO = "dbus-1/services/org.mobian_project.CallAudio.service"
+
+
+def callaudio(tmp_path, fake_bin):
+    ours = tmp_path / "ours.service"
+    theirs = tmp_path / "theirs.service"
+    ours.write_text((DEV / "org.mobian_project.CallAudio.service").read_text())
+    script = copy(tmp_path, "plinius-callaudio", {
+        f"/usr/share/plinius/{CALLAUDIO}": ours, f"/usr/share/{CALLAUDIO}": theirs,
+    }, check_left=("=/usr/",))
+    return ours, theirs, lambda: run(["sh", script], fake_bin.env(isolated=True))
+
+
+def test_callaudio_activation_never_starts_callaudiod(tmp_path, fake_bin):
+    ours, theirs, hook = callaudio(tmp_path, fake_bin)
+    # As callaudiod ships it
+    theirs.write_text("[D-BUS Service]\nName=org.mobian_project.CallAudio\n"
+                      "Exec=/usr/bin/callaudiod\n")
+    theirs.chmod(0o644)
+    for _ in range(2):  # a second run (the next upgrade) gives the same file
+        r = hook()
+        assert r.returncode == 0 and r.stderr == ""
+        assert theirs.read_text() == ours.read_text()
+    assert stat.S_IMODE(theirs.stat().st_mode) == 0o644
+    options = [line for line in theirs.read_text().splitlines() if not line.startswith("#")]
+    assert options == ["[D-BUS Service]", "Name=org.mobian_project.CallAudio", "Exec=/bin/false",
+                       "SystemdService=audio-hal-bridge.service"]
+
+
+def test_callaudio_without_callaudiod_or_on_a_failure(tmp_path, fake_bin):
+    ours, theirs, hook = callaudio(tmp_path, fake_bin)
+    assert hook().returncode == 0
+    assert not theirs.exists()  # not ours to create, it would conflict with the package
+    theirs.write_text("theirs")
+    ours.unlink()
+    r = hook()
+    assert r.returncode == 0  # never breaks the transaction
+    assert "could not change" in r.stderr and theirs.read_text() == "theirs"
+
+
+def test_callaudio_hook_runs_for_callaudiod_and_this_package():
+    # An update of callaudiod brings its own file back
+    hook = (DEV / "plinius-callaudio.hook").read_text().splitlines()
+    assert {line.split("=")[1].strip() for line in hook if line.startswith("Target")} == {
+        "callaudiod", "device-volla-ansuz"}
+    assert "When = PostTransaction" in hook
+    assert "Exec = /usr/share/libalpm/scripts/plinius-callaudio" in hook
+
+
 # --- geoclue-sandbox.conf ---
 
 def test_geoclue_sandbox_keeps_what_geoclue_needs():
@@ -767,7 +818,7 @@ def test_all_device_shell_scripts_are_covered():
     # A new script in the package should get a test here (or a reason in this list)
     covered = {"droid-get-bt-address.sh", "keyring-prompter-wait", "plinius-android-initrc",
                "plinius-charger-boot", "plinius-dev-acl", "plinius-display-nfc", "plinius-drop-setuid", "plinius-hide-apps",
-               "plinius-nfc-power", "plinius-polkit-helper", "plinius-udev-reload",
+               "plinius-nfc-power", "plinius-polkit-helper", "plinius-callaudio", "plinius-udev-reload",
                "plinius-user-sessions-generator", "plinius-wlan", "plinius-prompt.sh",
                "plinius-aliases.sh", "plinius-mobile-firewall", "plinius-hardware-info",
                "plinius-user-agent.sh",

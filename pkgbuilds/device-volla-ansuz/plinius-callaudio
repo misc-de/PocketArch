@@ -1,0 +1,15 @@
+#!/bin/sh
+# Calls on the Plinius get their audio from audio-hal-bridge. callaudiod is installed for its
+# library only (phosh and GNOME Calls link it): its daemon finds no sound card with call profiles
+# here, takes the first output it sees for the phone's and makes it the default one, the earpiece
+# for example, and music stays there. Our D-Bus file comes first in XDG_DATA_DIRS
+# (50-plinius-callaudio.conf), but a session bus without that variable takes callaudiod's own
+# (seen 2026-12-15). So that file becomes ours as well: whichever is found starts audio-hal-bridge.
+# pacman -Qkk reports it as changed afterwards, which is expected.
+# SPDX-License-Identifier: MIT
+ours=/usr/share/plinius/dbus-1/services/org.mobian_project.CallAudio.service
+theirs=/usr/share/dbus-1/services/org.mobian_project.CallAudio.service
+if [ -f "$theirs" ]; then
+	cp "$ours" "$theirs" || echo "plinius-callaudio: could not change $theirs" >&2
+fi
+exit 0

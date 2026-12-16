@@ -1,0 +1,12 @@
+# Call audio always from audio-hal-bridge, never from callaudiod (see the script)
+[Trigger]
+Type = Package
+Operation = Install
+Operation = Upgrade
+Target = callaudiod
+Target = device-volla-ansuz
+
+[Action]
+Description = Letting audio-hal-bridge handle the call audio...
+When = PostTransaction
+Exec = /usr/share/libalpm/scripts/plinius-callaudio
