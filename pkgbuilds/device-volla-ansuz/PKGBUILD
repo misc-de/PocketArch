@@ -2,7 +2,7 @@
 
 pkgname=device-volla-ansuz
 pkgver=0.5
-pkgrel=120
+pkgrel=121
 pkgdesc="Device configuration for Volla Phone Plinius (ansuz): binder, Android container, boot chain check, SSH over USB"
 arch=(any)
 license=(MIT)
@@ -263,7 +263,7 @@ sha256sums=('ba5e6fb7d0b0fa1b4d69cb3aff66f8a416da2da0948a4b59e8304631d0e6753d'
 	'a26c066cf7290c1a4fdf37e01c5a43062d74610680b4a27f7c28657c0146f196'
 	'3dedbaff673d1f5f0bd218e00f9fe62f1cb65ddae232350636a4332bce930674'
 	'2a24700bc7e6c6968cbd5146aac1f198cee6c213b7d7ba219b7d339282ceb39c'
-	'7b4bf16ab277bb2b8456a0d5c0307ff8d204d453c5e83b2b99d1b2bbb8ba948d'
+	'8862313d73b2bb611dc0e76dc06fa5aadd8ec86324cf7eb501dd360bf40cb748'
 	'c671326e637d7481e5c779d057d1516d3b7567a200c5324a0784c57838aef2d8'
 	'ac1fdd97dbd0a08db2bba94887aff68e93501afb349cad9a953ecf6c09e9f8d6')
 
@@ -312,7 +312,7 @@ package() {
 	install -Dm644 halium-camera-service.rc "$o/system/etc/init/camera_service.rc"
 	install -Dm644 halium-neuralnetworks-shim.rc "$o/vendor/etc/init/android.hardware.neuralnetworks-shim-service-mtk.rc"
 	# powershare HAL off (plinius-charge drives the Qi chip), and the sysfs files the vendor makes
-	# writable for everyone back to root and the group system
+	# writable for everyone back to root and the group system; read-ahead of the data partition
 	install -Dm644 halium-sysfs-perms.rc "$o/vendor/etc/init/vendor.lineage.powershare-service.default.rc"
 	install -Dm644 50-plinius-powerkey.conf -t "$pkgdir/usr/lib/systemd/logind.conf.d"
 	# Phosh session: display scale, GL without Vulkan for apps

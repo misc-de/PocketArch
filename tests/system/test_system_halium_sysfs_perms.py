@@ -2,7 +2,8 @@
 # init.mt6878.rc makes sysfs files writable for everyone (Android keeps apps away with SELinux);
 # the file gives them back to root and the group system once the container's init has run its
 # boot actions. Checked here: every file found writable for everyone on the phone is covered,
-# none stays so, the files our services write as root without capabilities belong to root.
+# none stays so, the files our services write as root without capabilities belong to root. The same
+# file sets the read-ahead of the encrypted data partition, which the vendor's rc leaves at 128 KB.
 
 import re
 import stat
@@ -49,8 +50,8 @@ ROOT_WRITERS = {
 
 
 def parse():
-    """{path: (owner, group, mode)} and the triggers, from the rc file"""
-    triggers, chown, chmod = [], {}, {}
+    """The triggers, {path: (owner, group, mode)} and {path: value written}, from the rc file"""
+    triggers, chown, chmod, written = [], {}, {}, {}
     for line in RC.read_text().splitlines():
         line = line.split("#", 1)[0].strip()
         if not line:
@@ -62,20 +63,22 @@ def parse():
             chown[words[3]] = (words[1], words[2])
         elif words[0] == "chmod":
             chmod[words[2]] = int(words[1], 8)
+        elif words[0] == "write":
+            written[words[1]] = words[2]
         else:
             pytest.fail(f"unexpected command in {RC.name}: {line}")
     assert chown.keys() == chmod.keys(), "every file needs owner and mode"
-    return triggers, {p: (*chown[p], chmod[p]) for p in chmod}
+    return triggers, {p: (*chown[p], chmod[p]) for p in chmod}, written
 
 
 def test_runs_after_the_vendors_boot_actions():
-    triggers, _ = parse()
+    triggers, _, _ = parse()
     # One trigger, queued after "on post-fs-data" and "on boot", where the vendor sets 0666
     assert triggers == ["property:sys.boot_completed=1"]
 
 
 def test_no_file_stays_writable_for_everyone():
-    _, files = parse()
+    _, files, _ = parse()
     assert sorted(files) == sorted(WORLD_WRITABLE)
     for path, (owner, group, mode) in files.items():
         assert not mode & stat.S_IWOTH, path
@@ -86,7 +89,7 @@ def test_no_file_stays_writable_for_everyone():
 
 
 def test_the_hals_keep_writing_through_their_group():
-    _, files = parse()
+    _, files, _ = parse()
     # The container's HALs run as system: group write except where only root may write
     root_only = {p for p, (_, g, _) in files.items() if g == "root"}
     assert root_only == {
@@ -103,7 +106,7 @@ def test_the_hals_keep_writing_through_their_group():
 
 @pytest.mark.parametrize("path,service", sorted(ROOT_WRITERS.items()))
 def test_our_services_own_what_they_write(path, service):
-    _, files = parse()
+    _, files, _ = parse()
     owner, _, mode = files[path]
     assert owner == "root" and mode & stat.S_IWUSR
     # The service writes that path, as root, with no capability to pass file permissions
@@ -115,6 +118,13 @@ def test_our_services_own_what_they_write(path, service):
     # Whole, or as folder and name ("…/charger" "/cmd_charge_disable", "duration")
     assert any(path in t or (folder in t and f"/{name}\"" in t) or f'"{name}"' in t
                for t in (s.read_text() for s in sources))
+
+
+def test_only_the_internal_data_partition_reads_further_ahead():
+    _, _, written = parse()
+    # Through the partition's holders, not /sys/block/dm-0: with the system on a microSD card dm-0
+    # lies on the card, the path does not exist and the vendor's value stays
+    assert written == {"/sys/block/sdc/sdc76/holders/dm-0/queue/read_ahead_kb": "4096"}
 
 
 def test_powershare_hal_stays_off():

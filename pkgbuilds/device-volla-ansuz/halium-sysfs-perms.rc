@@ -9,9 +9,12 @@
 #    switch the charger's bypass, write the vibration motor's registers and calibration, the
 #    battery's stored data, the fingerprint and brightness state of the panel and the Qi chip
 #    (measured 2026-12-11: 36 files, find -perm -0002).
+# 3. The encrypted data partition reads 4 MB ahead. The vendor's rc sets it to 128 KB, on which the
+#    storage mostly waits.
 #
 # On sys.boot_completed: the container's init runs its actions in the order they were queued, so
-# this comes after the chmod lines of the vendor's "on post-fs-data" and "on boot".
+# this comes after the chmod lines of the vendor's "on post-fs-data" and "on boot", and after its
+# own "on property:sys.boot_completed=1" (init.rc imports that file before it reads this folder).
 on property:sys.boot_completed=1
     # Charger: charging off, bypass, input limit (plinius-charge writes cmd_charge_disable)
     chown root system /sys/devices/platform/charger/cmd_charge_disable
@@ -92,3 +95,8 @@ on property:sys.boot_completed=1
     chmod 0644 /sys/class/leds/vibrator/ram_cali
     chown root root /sys/class/leds/vibrator/reg
     chmod 0644 /sys/class/leds/vibrator/reg
+    # Measured 2026-12-16, 128 KB -> 4 MB: a large file 173 -> 851 MB/s, starting an app from a cold
+    # cache 1670 -> 852 ms. The path goes through the internal userdata partition (sdc76): with the
+    # system on a microSD card it does not exist and the vendor's 128 KB stay, as 4 MB would take a
+    # card some 45 ms for every mapped page that is missing.
+    write /sys/block/sdc/sdc76/holders/dm-0/queue/read_ahead_kb 4096
