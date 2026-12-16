@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The templates of the choosers of Region & Language (tests/gcc/test_gcc_locales.py) -->
+<gresources>
+  <gresource prefix="/org/gnome/control-center/common">
+    <file>cc-language-chooser.ui</file>
+    <file>cc-language-row.ui</file>
+  </gresource>
+  <gresource prefix="/org/gnome/control-center/system/region">
+    <file>cc-format-chooser.ui</file>
+    <file>cc-format-preview.ui</file>
+  </gresource>
+</gresources>

@@ -1,0 +1,885 @@
+From: misc-de <misc-de@users.noreply.github.com>
+Subject: [PATCH] region: Language and Formats open without waiting
+
+Plinius: both choosers asked gnome-desktop for the names of all 249 locales on every opening, in the
+main loop. The first name makes it check every locale with newlocale(), and the names in a locale's
+own language load that language's translations. A chosen language or format without a name in the
+page's own small cache cost the same check once more. Measured on the phone until the first frame:
+Formats 1.1-1.2 s for the first opening and 0.4 s for each further one, Language 1.0-1.1 s and
+0.25 s.
+
+- The names come from cc-plinius-locales.c: a helper process collects them once (0.5-0.7 s), they
+  are kept in ~/.cache/gnome-control-center/locale-names, valid while the installed locales,
+  iso-codes and the language of Settings stay the same. The Region & Language page asks for them
+  when it opens; a chooser opened before they are there shows a spinner. This replaces the page's
+  cache of its four names.
+- The first text in each script loads its font, 0.4-0.6 s for all rows. Formats adds a screenful of
+  rows at once and the others a few with each frame; Language makes rows for the languages it shows
+  at first, the others with "More…" in the same way.
+
+Until the first frame: Formats 0.08-0.12 s and 0.08 s, Language 0.05-0.08 s and 0.04 s.
+---
+diff --git a/panels/common/cc-common-language.c b/panels/common/cc-common-language.c
+index b19c221..2e6ed84 100644
+--- a/panels/common/cc-common-language.c
++++ b/panels/common/cc-common-language.c
+@@ -201,6 +201,18 @@ insert_language (GHashTable *ht, const char *lang)
+     }
+ }
+ 
++static const char *const initial_languages[] = {
++    "en_US.UTF-8", "en_GB.UTF-8", "de_DE.UTF-8", "fr_FR.UTF-8", "es_ES.UTF-8",
++    "zh_CN.UTF-8", "ja_JP.UTF-8", "ru_RU.UTF-8", "ar_EG.UTF-8", NULL,
++};
++
++/* Plinius: without the names, which make gnome-desktop check every locale */
++gboolean
++cc_common_language_is_initial (const gchar *locale)
++{
++    return g_strv_contains (initial_languages, locale);
++}
++
+ GHashTable *
+ cc_common_language_get_initial_languages (void)
+ {
+@@ -208,15 +220,8 @@ cc_common_language_get_initial_languages (void)
+ 
+     ht = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_free);
+ 
+-    insert_language (ht, "en_US.UTF-8");
+-    insert_language (ht, "en_GB.UTF-8");
+-    insert_language (ht, "de_DE.UTF-8");
+-    insert_language (ht, "fr_FR.UTF-8");
+-    insert_language (ht, "es_ES.UTF-8");
+-    insert_language (ht, "zh_CN.UTF-8");
+-    insert_language (ht, "ja_JP.UTF-8");
+-    insert_language (ht, "ru_RU.UTF-8");
+-    insert_language (ht, "ar_EG.UTF-8");
++    for (guint i = 0; initial_languages[i] != NULL; i++)
++        insert_language (ht, initial_languages[i]);
+ 
+     return ht;
+ }
+diff --git a/panels/common/cc-common-language.h b/panels/common/cc-common-language.h
+index 3629746..27fc948 100644
+--- a/panels/common/cc-common-language.h
++++ b/panels/common/cc-common-language.h
+@@ -37,6 +37,7 @@ gboolean cc_common_language_has_font (const gchar *locale);
+ gchar *cc_common_language_get_current_language (void);
+ 
+ GHashTable *cc_common_language_get_initial_languages (void);
++gboolean cc_common_language_is_initial (const gchar *locale);
+ 
+ void cc_common_language_add_user_languages (GtkTreeModel *model);
+ 
+diff --git a/panels/common/cc-language-chooser.c b/panels/common/cc-language-chooser.c
+index 6576e07..86f1651 100644
+--- a/panels/common/cc-language-chooser.c
++++ b/panels/common/cc-language-chooser.c
+@@ -31,11 +31,9 @@
+ #include <string.h>
+ 
+ #include "cc-common-language.h"
++#include "cc-plinius-locales.h"
+ #include "cc-util.h"
+ 
+-#define GNOME_DESKTOP_USE_UNSTABLE_API
+-#include <libgnome-desktop/gnome-languages.h>
+-
+ struct _CcLanguageChooser {
+     AdwDialog parent_instance;
+ 
+@@ -45,6 +43,12 @@ struct _CcLanguageChooser {
+     GtkSearchBar *search_bar;
+     GtkButton *select_button;
+ 
++    GPtrArray *locales;         /* of CcPliniusLocale; NULL until they are there */
++    GtkListBoxRow *loading_row; /* until then */
++    GPtrArray *extra;           /* after "More…": those not among the first, in the order of the list */
++    guint next_extra;           /* the first in extra without a row */
++    guint tick_id;
++
+     gboolean showing_extra;
+     gchar *language;
+     gchar **filter_words;
+@@ -61,26 +65,101 @@ static guint signals[LAST_SIGNAL] = {
+ 
+ G_DEFINE_FINAL_TYPE (CcLanguageChooser, cc_language_chooser, ADW_TYPE_DIALOG)
+ 
++static CcLanguageRow *
++find_row (CcLanguageChooser *self, const gchar *locale_id)
++{
++    GtkWidget *child;
++
++    for (child = gtk_widget_get_first_child (GTK_WIDGET (self->language_listbox)); child;
++         child = gtk_widget_get_next_sibling (child))
++        if (CC_IS_LANGUAGE_ROW (child)
++            && g_strcmp0 (cc_language_row_get_locale_id (CC_LANGUAGE_ROW (child)), locale_id) == 0)
++            return CC_LANGUAGE_ROW (child);
++
++    return NULL;
++}
++
++/*
++ * Plinius: the names come from cc-plinius-locales.c, and only the few languages shown at first get
++ * their rows when the dialog opens. The others (more than 200) get theirs with "More…": a screenful
++ * at once, then a few with each frame, as the first text in a script loads its font.
++ */
++#define FIRST_ROWS 16
++#define ROWS_PER_FRAME 6
++
+ static void
+-add_all_languages (CcLanguageChooser *self)
++add_language (CcLanguageChooser *self, const CcPliniusLocale *locale, gboolean extra)
+ {
+-    g_auto(GStrv) locale_ids = NULL;
+-    g_autoptr(GHashTable) initial = NULL;
++    CcLanguageRow *row = cc_language_row_new (locale);
+ 
+-    locale_ids = gnome_get_all_locales ();
+-    initial = cc_common_language_get_initial_languages ();
+-    for (int i = 0; locale_ids[i] != NULL; i++) {
+-        CcLanguageRow *row;
+-        gboolean is_initial;
++    cc_language_row_set_is_extra (row, extra);
++    gtk_list_box_append (self->language_listbox, GTK_WIDGET (row));
++}
++
++static void
++add_initial_languages (CcLanguageChooser *self)
++{
++    for (guint i = 0; i < self->locales->len; i++) {
++        const CcPliniusLocale *locale = self->locales->pdata[i];
++
++        if (cc_common_language_is_initial (locale->id) && cc_common_language_has_font (locale->id))
++            add_language (self, locale, FALSE);
++    }
++}
++
++static gint
++compare_languages (gconstpointer a, gconstpointer b)
++{
++    const CcPliniusLocale *la = *(CcPliniusLocale *const *) a;
++    const CcPliniusLocale *lb = *(CcPliniusLocale *const *) b;
++    int d = g_strcmp0 (la->language, lb->language);
++
++    return d != 0 ? d : g_strcmp0 (la->country, lb->country);
++}
++
++/* FALSE when all rows are there */
++static gboolean
++add_extra_languages (CcLanguageChooser *self, guint n)
++{
++    for (; n > 0 && self->next_extra < self->extra->len; self->next_extra++) {
++        const CcPliniusLocale *locale = self->extra->pdata[self->next_extra];
+ 
+-        if (!cc_common_language_has_font (locale_ids[i]))
++        /* The language selected at first already has its row */
++        if (!cc_common_language_has_font (locale->id) || find_row (self, locale->id))
+             continue;
++        add_language (self, locale, TRUE);
++        n--;
++    }
++
++    return self->next_extra < self->extra->len;
++}
++
++static gboolean
++add_extra_tick_cb (GtkWidget *widget, GdkFrameClock *clock, gpointer user_data)
++{
++    CcLanguageChooser *self = user_data;
++
++    if (add_extra_languages (self, ROWS_PER_FRAME))
++        return G_SOURCE_CONTINUE;
++
++    self->tick_id = 0;
++    return G_SOURCE_REMOVE;
++}
++
++static void
++start_extra_languages (CcLanguageChooser *self)
++{
++    self->extra = g_ptr_array_new ();
++    for (guint i = 0; i < self->locales->len; i++) {
++        CcPliniusLocale *locale = self->locales->pdata[i];
+ 
+-        row = cc_language_row_new (locale_ids[i]);
+-        is_initial = (g_hash_table_lookup (initial, locale_ids[i]) != NULL);
+-        cc_language_row_set_is_extra (row, !is_initial);
+-        gtk_list_box_prepend (self->language_listbox, GTK_WIDGET (row));
++        if (!cc_common_language_is_initial (locale->id))
++            g_ptr_array_add (self->extra, locale);
+     }
++    g_ptr_array_sort (self->extra, compare_languages);
++    if (add_extra_languages (self, FIRST_ROWS))
++        self->tick_id = gtk_widget_add_tick_callback (GTK_WIDGET (self->language_listbox), add_extra_tick_cb, self,
++                                                      NULL);
+ }
+ 
+ static gboolean
+@@ -109,7 +188,7 @@ language_visible (GtkListBoxRow *row, gpointer user_data)
+     gboolean visible;
+ 
+     if (row == self->more_row)
+-        return !self->showing_extra;
++        return self->locales != NULL && !self->showing_extra;
+ 
+     if (!CC_IS_LANGUAGE_ROW (row))
+         return TRUE;
+@@ -183,6 +262,8 @@ show_more (CcLanguageChooser *self, gboolean visible)
+     gtk_widget_grab_focus (visible ? GTK_WIDGET (self->language_filter_entry) : GTK_WIDGET (self->language_listbox));
+ 
+     self->showing_extra = visible;
++    if (visible && self->extra == NULL && self->locales != NULL)
++        start_extra_languages (self);
+ 
+     gtk_list_box_invalidate_filter (self->language_listbox);
+ }
+@@ -190,10 +271,16 @@ show_more (CcLanguageChooser *self, gboolean visible)
+ static void
+ set_locale_id (CcLanguageChooser *self, const gchar *locale_id)
+ {
++    const CcPliniusLocale *locale = cc_plinius_locales_find (locale_id);
+     GtkWidget *child;
+ 
+     gtk_widget_set_sensitive (GTK_WIDGET (self->select_button), FALSE);
+ 
++    /* Plinius: a selected language that is not among the first ones gets its row here */
++    if (self->locales != NULL && self->extra == NULL && locale != NULL && !find_row (self, locale_id)
++        && g_strcmp0 (locale->id, locale_id) == 0 && cc_common_language_has_font (locale_id))
++        add_language (self, locale, FALSE);
++
+     for (child = gtk_widget_get_first_child (GTK_WIDGET (self->language_listbox)); child;
+          child = gtk_widget_get_next_sibling (child)) {
+         CcLanguageRow *row;
+@@ -246,6 +333,25 @@ select_button_clicked_cb (CcLanguageChooser *self)
+     g_signal_emit (self, signals[LANGUAGE_SELECTED], 0);
+ }
+ 
++static void
++locales_ready_cb (GObject *object, GPtrArray *locales)
++{
++    CcLanguageChooser *self = CC_LANGUAGE_CHOOSER (object);
++
++    self->locales = g_ptr_array_ref (locales);
++    if (self->loading_row != NULL) {
++        gtk_list_box_remove (self->language_listbox, GTK_WIDGET (self->loading_row));
++        self->loading_row = NULL;
++    }
++    add_initial_languages (self);
++    if (self->language != NULL) {
++        g_autofree gchar *language = g_strdup (self->language);
++
++        set_locale_id (self, language);
++    }
++    gtk_list_box_invalidate_filter (self->language_listbox);
++}
++
+ void
+ cc_language_chooser_init (CcLanguageChooser *self)
+ {
+@@ -255,7 +361,19 @@ cc_language_chooser_init (CcLanguageChooser *self)
+ 
+     gtk_list_box_set_sort_func (self->language_listbox, sort_languages, self, NULL);
+     gtk_list_box_set_filter_func (self->language_listbox, language_visible, self, NULL);
+-    add_all_languages (self);
++
++    cc_plinius_locales_load (G_OBJECT (self), locales_ready_cb);
++    if (self->locales == NULL) {
++        GtkWidget *spinner = adw_spinner_new ();
++
++        gtk_widget_set_size_request (spinner, 32, 32);
++        gtk_widget_set_margin_top (spinner, 24);
++        gtk_widget_set_margin_bottom (spinner, 24);
++        self->loading_row = GTK_LIST_BOX_ROW (gtk_list_box_row_new ());
++        gtk_list_box_row_set_activatable (self->loading_row, FALSE);
++        gtk_list_box_row_set_child (self->loading_row, spinner);
++        gtk_list_box_append (self->language_listbox, GTK_WIDGET (self->loading_row));
++    }
+ 
+     gtk_list_box_invalidate_filter (self->language_listbox);
+ }
+@@ -265,8 +383,13 @@ cc_language_chooser_dispose (GObject *object)
+ {
+     CcLanguageChooser *self = CC_LANGUAGE_CHOOSER (object);
+ 
++    if (self->tick_id != 0)
++        gtk_widget_remove_tick_callback (GTK_WIDGET (self->language_listbox), self->tick_id);
++    self->tick_id = 0;
++    g_clear_pointer (&self->extra, g_ptr_array_unref);
+     g_clear_pointer (&self->filter_words, g_strfreev);
+     g_clear_pointer (&self->language, g_free);
++    g_clear_pointer (&self->locales, g_ptr_array_unref);
+ 
+     G_OBJECT_CLASS (cc_language_chooser_parent_class)->dispose (object);
+ }
+diff --git a/panels/common/cc-language-row.c b/panels/common/cc-language-row.c
+index ca7c395..8977598 100644
+--- a/panels/common/cc-language-row.c
++++ b/panels/common/cc-language-row.c
+@@ -19,9 +19,6 @@
+ #include "cc-language-row.h"
+ #include "cc-common-resources.h"
+ 
+-#define GNOME_DESKTOP_USE_UNSTABLE_API
+-#include <libgnome-desktop/gnome-languages.h>
+-
+ struct _CcLanguageRow {
+     GtkListBoxRow parent_instance;
+ 
+@@ -40,21 +37,6 @@ struct _CcLanguageRow {
+ 
+ G_DEFINE_FINAL_TYPE (CcLanguageRow, cc_language_row, GTK_TYPE_LIST_BOX_ROW)
+ 
+-static gchar *
+-get_language_label (const gchar *language_code, const gchar *modifier, const gchar *locale_id)
+-{
+-    g_autofree gchar *language = NULL;
+-
+-    language = gnome_get_language_from_code (language_code, locale_id);
+-
+-    if (modifier == NULL)
+-        return g_steal_pointer (&language);
+-    else {
+-        g_autofree gchar *t_mod = gnome_get_translated_modifier (modifier, locale_id);
+-        return g_strdup_printf ("%s — %s", language, t_mod);
+-    }
+-}
+-
+ static void
+ cc_language_row_dispose (GObject *object)
+ {
+@@ -92,31 +74,22 @@ cc_language_row_init (CcLanguageRow *self)
+     gtk_widget_init_template (GTK_WIDGET (self));
+ }
+ 
++/* Plinius: the names come with the locale (cc-plinius-locales.c) */
+ CcLanguageRow *
+-cc_language_row_new (const gchar *locale_id)
++cc_language_row_new (const CcPliniusLocale *locale)
+ {
+     CcLanguageRow *self;
+-    g_autofree gchar *language_code = NULL;
+-    g_autofree gchar *country_code = NULL;
+-    g_autofree gchar *modifier = NULL;
+ 
+     self = g_object_new (CC_TYPE_LANGUAGE_ROW, NULL);
+-    self->locale_id = g_strdup (locale_id);
+-
+-    gnome_parse_locale (locale_id, &language_code, &country_code, NULL, &modifier);
+-
+-    self->language = get_language_label (language_code, modifier, locale_id);
+-    self->language_local = get_language_label (language_code, modifier, NULL);
+-    gtk_label_set_label (self->language_label, self->language);
+-
+-    if (country_code == NULL) {
+-        self->country = NULL;
+-        self->country_local = NULL;
+-    } else {
+-        self->country = gnome_get_country_from_code (country_code, locale_id);
+-        self->country_local = gnome_get_country_from_code (country_code, NULL);
++    self->locale_id = g_strdup (locale->id);
++    self->language = g_strdup (locale->language);
++    self->language_local = g_strdup (locale->language_local);
++    self->country = g_strdup (locale->country);
++    self->country_local = g_strdup (locale->country_local);
++
++    gtk_label_set_label (self->language_label, self->language ? self->language : "");
++    if (self->country != NULL)
+         gtk_label_set_label (self->country_label, self->country);
+-    }
+ 
+     return self;
+ }
+diff --git a/panels/common/cc-language-row.h b/panels/common/cc-language-row.h
+index 76be441..01bc711 100644
+--- a/panels/common/cc-language-row.h
++++ b/panels/common/cc-language-row.h
+@@ -20,11 +20,13 @@
+ 
+ #include <gtk/gtk.h>
+ 
++#include "cc-plinius-locales.h"
++
+ G_BEGIN_DECLS
+ 
+ #define CC_TYPE_LANGUAGE_ROW (cc_language_row_get_type ())
+ G_DECLARE_FINAL_TYPE (CcLanguageRow, cc_language_row, CC, LANGUAGE_ROW, GtkListBoxRow);
+-CcLanguageRow *cc_language_row_new (const gchar *locale_id);
++CcLanguageRow *cc_language_row_new (const CcPliniusLocale *locale);
+ 
+ const gchar *cc_language_row_get_locale_id (CcLanguageRow *row);
+ 
+diff --git a/panels/common/meson.build b/panels/common/meson.build
+index 6a26c4f..9b7055d 100644
+--- a/panels/common/meson.build
++++ b/panels/common/meson.build
+@@ -85,6 +85,7 @@ sources = common_sources + files(
+   'cc-plinius-buttons.c',
+   'cc-plinius-device.c',
+   'cc-plinius-display.c',
++  'cc-plinius-locales.c',
+   'cc-plinius-pkg.c',
+   'cc-plinius-widgets.c',
+   'cc-split-row.c',
+@@ -101,11 +102,25 @@ deps = common_deps + [
+   dependency('fontconfig')
+ ]
+ 
++# Plinius: collects the names of the locales for cc-plinius-locales.c
++locale_names = join_paths(control_center_libexecdir, 'cc-plinius-locale-names')
++locale_names_args = '-DPLINIUS_LOCALE_NAMES="@0@"'.format(locale_names)
++
++executable(
++  'cc-plinius-locale-names',
++  sources: files('cc-plinius-locale-names.c', 'cc-plinius-locales.c'),
++  dependencies: [ dependency('gio-2.0'), gnome_desktop_dep ],
++  c_args: locale_names_args,
++  install: true,
++  install_dir: control_center_libexecdir
++)
++
+ liblanguage = static_library(
+   'language',
+   sources: sources,
+   include_directories: top_inc,
+-  dependencies: deps
++  dependencies: deps,
++  c_args: locale_names_args
+ )
+ 
+ liblanguage_dep = declare_dependency(
+diff --git a/panels/system/region/cc-format-chooser.c b/panels/system/region/cc-format-chooser.c
+index a183cea..0c77606 100644
+--- a/panels/system/region/cc-format-chooser.c
++++ b/panels/system/region/cc-format-chooser.c
+@@ -31,11 +31,9 @@
+ 
+ #include "cc-common-language.h"
+ #include "cc-format-preview.h"
++#include "cc-plinius-locales.h"
+ #include "cc-util.h"
+ 
+-#define GNOME_DESKTOP_USE_UNSTABLE_API
+-#include <libgnome-desktop/gnome-languages.h>
+-
+ struct _CcFormatChooser {
+     AdwDialog parent_instance;
+ 
+@@ -49,6 +47,11 @@ struct _CcFormatChooser {
+     GtkWidget *close_sidebar_button;
+     GtkLabel *preview_title_label;
+     CcFormatPreview *format_preview;
++    GtkWidget *loading_row; /* Plinius: until the names of the locales are there */
++    GPtrArray *locales;     /* of CcPliniusLocale; NULL until then */
++    GPtrArray *regions;     /* those with a format, in the order of the list */
++    guint next_region;      /* the first in regions without a row */
++    guint tick_id;
+     gboolean adding;
+     gboolean showing_extra;
+     gboolean no_results;
+@@ -97,7 +100,11 @@ set_locale_id (CcFormatChooser *self, const gchar *locale_id)
+     update_check_button_for_list (self->common_region_listbox, locale_id);
+     cc_format_preview_set_region (self->format_preview, locale_id);
+ 
+-    locale_name = gnome_get_country_from_locale (locale_id, locale_id);
++    /* Plinius: without the names only the selection is kept, locales_ready_cb() comes back here */
++    if (!self->locales)
++        return;
++
++    locale_name = cc_plinius_locales_format (locale_id);
+     gtk_label_set_label (self->preview_title_label, locale_name);
+ }
+ 
+@@ -151,14 +158,14 @@ on_stop_search (CcFormatChooser *self)
+ static void
+ collapsed_cb (CcFormatChooser *self)
+ {
+-    if (!self->region)
++    if (!self->region || !self->locales)
+         return;
+ 
+     if (!adw_overlay_split_view_get_collapsed (self->split_view)) {
+         g_autofree gchar *locale_name = NULL;
+ 
+         cc_format_preview_set_region (self->format_preview, self->region);
+-        locale_name = gnome_get_country_from_locale (self->region, self->region);
++        locale_name = cc_plinius_locales_format (self->region);
+         gtk_label_set_label (self->preview_title_label, locale_name);
+     }
+ }
+@@ -191,28 +198,18 @@ preview_button_clicked_cb (CcFormatChooser *self, GtkWidget *button)
+ }
+ 
+ static GtkWidget *
+-region_widget_new (CcFormatChooser *self, const gchar *locale_id)
++region_widget_new (CcFormatChooser *self, const CcPliniusLocale *locale)
+ {
+-    gchar *locale_name;
+-    gchar *locale_current_name;
+-    gchar *locale_untranslated_name;
+     GtkWidget *row, *check, *box, *button;
+ 
+-    locale_name = gnome_get_country_from_locale (locale_id, locale_id);
+-    if (!locale_name)
+-        return NULL;
+-
+-    locale_current_name = gnome_get_country_from_locale (locale_id, NULL);
+-    locale_untranslated_name = gnome_get_country_from_locale (locale_id, "C");
+-
+     row = gtk_list_box_row_new ();
+-    box = padded_label_new (locale_name);
++    box = padded_label_new (locale->format);
+     gtk_list_box_row_set_child (GTK_LIST_BOX_ROW (row), box);
+ 
+     check = gtk_image_new_from_icon_name ("object-select-symbolic");
+     gtk_widget_set_halign (check, GTK_ALIGN_START);
+     gtk_widget_set_hexpand (check, TRUE);
+-    gtk_widget_set_visible (check, FALSE);
++    gtk_widget_set_visible (check, g_strcmp0 (locale->id, self->region) == 0);
+     gtk_box_append (GTK_BOX (box), check);
+ 
+     button = gtk_button_new_from_icon_name ("view-reveal-symbolic");
+@@ -226,65 +223,74 @@ region_widget_new (CcFormatChooser *self, const gchar *locale_id)
+     gtk_box_append (GTK_BOX (box), button);
+ 
+     g_object_set_data (G_OBJECT (row), "check", check);
+-    g_object_set_data_full (G_OBJECT (row), "locale-id", g_strdup (locale_id), g_free);
+-    g_object_set_data_full (G_OBJECT (row), "locale-name", locale_name, g_free);
+-    g_object_set_data_full (G_OBJECT (row), "locale-current-name", locale_current_name, g_free);
+-    g_object_set_data_full (G_OBJECT (row), "locale-untranslated-name", locale_untranslated_name, g_free);
++    g_object_set_data_full (G_OBJECT (row), "locale-id", g_strdup (locale->id), g_free);
++    g_object_set_data_full (G_OBJECT (row), "locale-name", g_strdup (locale->format), g_free);
++    g_object_set_data_full (G_OBJECT (row), "locale-current-name", g_strdup (locale->format_local), g_free);
++    g_object_set_data_full (G_OBJECT (row), "locale-untranslated-name", g_strdup (locale->format_c), g_free);
+ 
+     return row;
+ }
+ 
+-static void
+-add_regions (CcFormatChooser *self, gchar **locale_ids, GHashTable *initial)
+-{
+-    g_autoptr(GList) initial_locales = NULL;
+-    GtkWidget *widget;
+-    GList *l;
+-
+-    self->adding = TRUE;
+-    initial_locales = g_hash_table_get_keys (initial);
+-
+-    /* Populate Common Locales */
+-    for (l = initial_locales; l != NULL; l = l->next) {
+-        if (!cc_common_language_has_font (l->data))
+-            continue;
+-
+-        widget = region_widget_new (self, l->data);
+-        if (!widget)
+-            continue;
++/*
++ * Plinius: the names come in as many scripts as there are locales, and the first text in a script
++ * loads its font: all rows at once kept the dialog from opening for 0.4 s. The first screenful comes
++ * at once, the others a few with each frame, in the order of the list.
++ */
++#define FIRST_ROWS 16
++#define ROWS_PER_FRAME 6
+ 
+-        gtk_list_box_append (self->common_region_listbox, widget);
+-    }
++static gint
++compare_formats (gconstpointer a, gconstpointer b)
++{
++    const CcPliniusLocale *la = *(CcPliniusLocale *const *) a;
++    const CcPliniusLocale *lb = *(CcPliniusLocale *const *) b;
+ 
+-    /* Populate All locales */
+-    while (*locale_ids) {
+-        gchar *locale_id;
++    return g_strcmp0 (la->format, lb->format);
++}
+ 
+-        locale_id = *locale_ids;
+-        locale_ids++;
++/* FALSE when all rows are there */
++static gboolean
++add_regions (CcFormatChooser *self, guint n)
++{
++    self->adding = TRUE;
+ 
+-        if (!cc_common_language_has_font (locale_id))
+-            continue;
++    for (; n > 0 && self->next_region < self->regions->len; self->next_region++) {
++        const CcPliniusLocale *locale = self->regions->pdata[self->next_region];
+ 
+-        widget = region_widget_new (self, locale_id);
+-        if (!widget)
++        if (!cc_common_language_has_font (locale->id))
+             continue;
+-
+-        gtk_list_box_append (self->region_listbox, widget);
++        gtk_list_box_append (self->region_listbox, region_widget_new (self, locale));
++        n--;
+     }
+ 
+     self->adding = FALSE;
++    return self->next_region < self->regions->len;
+ }
+ 
+ static void
+-add_all_regions (CcFormatChooser *self)
++update_results_page (CcFormatChooser *self)
++{
++    /* Rows still to come may match */
++    gboolean complete = self->regions != NULL && self->next_region == self->regions->len;
++
++    if (self->no_results && complete)
++        gtk_stack_set_visible_child_name (self->region_list_stack, "empty_results_page");
++    else
++        gtk_stack_set_visible_child_name (self->region_list_stack, "region_list_page");
++}
++
++static gboolean
++add_regions_tick_cb (GtkWidget *widget, GdkFrameClock *clock, gpointer user_data)
+ {
+-    g_auto(GStrv) locale_ids = NULL;
+-    g_autoptr(GHashTable) initial = NULL;
++    CcFormatChooser *self = user_data;
++
++    if (add_regions (self, ROWS_PER_FRAME))
++        return G_SOURCE_CONTINUE;
+ 
+-    locale_ids = gnome_get_all_locales ();
+-    initial = cc_common_language_get_initial_languages ();
+-    add_regions (self, locale_ids, initial);
++    self->tick_id = 0;
++    if (self->filter_words)
++        update_results_page (self);
++    return G_SOURCE_REMOVE;
+ }
+ 
+ static gboolean
+@@ -308,7 +314,7 @@ region_visible (GtkListBoxRow *row, gpointer user_data)
+     g_autofree gchar *locale_untranslated_name = NULL;
+     gboolean match = TRUE;
+ 
+-    if (!self->filter_words)
++    if (!self->filter_words || GTK_WIDGET (row) == self->loading_row)
+         goto end;
+ 
+     locale_name = cc_util_normalize_casefold_and_unaccent (g_object_get_data (G_OBJECT (row), "locale-name"));
+@@ -344,7 +350,7 @@ filter_changed (CcFormatChooser *self)
+ 
+     /* The popular listbox and the region group title are shown only if search is empty */
+     search_is_empty = filter_contents == NULL || *filter_contents == '\0';
+-    gtk_widget_set_visible (GTK_WIDGET (self->common_region_group), search_is_empty);
++    gtk_widget_set_visible (GTK_WIDGET (self->common_region_group), search_is_empty && self->locales);
+     if (search_is_empty)
+         adw_preferences_group_set_title (self->region_group, self->region_group_title);
+     else
+@@ -361,10 +367,7 @@ filter_changed (CcFormatChooser *self)
+     self->filter_words = g_strsplit_set (g_strstrip (filter_contents), " ", 0);
+     gtk_list_box_invalidate_filter (self->region_listbox);
+ 
+-    if (self->no_results)
+-        gtk_stack_set_visible_child_name (self->region_list_stack, "empty_results_page");
+-    else
+-        gtk_stack_set_visible_child_name (self->region_list_stack, "region_list_page");
++    update_results_page (self);
+ }
+ 
+ static void
+@@ -393,6 +396,11 @@ cc_format_chooser_dispose (GObject *object)
+ {
+     CcFormatChooser *self = CC_FORMAT_CHOOSER (object);
+ 
++    if (self->tick_id != 0)
++        gtk_widget_remove_tick_callback (GTK_WIDGET (self->region_listbox), self->tick_id);
++    self->tick_id = 0;
++    g_clear_pointer (&self->regions, g_ptr_array_unref);
++    g_clear_pointer (&self->locales, g_ptr_array_unref);
+     g_clear_pointer (&self->filter_words, g_strfreev);
+     g_clear_pointer (&self->region, g_free);
+     g_clear_pointer (&self->region_group_title, g_free);
+@@ -434,6 +442,42 @@ cc_format_chooser_class_init (CcFormatChooserClass *klass)
+     gtk_widget_class_bind_template_callback (widget_class, collapsed_cb);
+ }
+ 
++/* Plinius: the names come from cc-plinius-locales.c, at once or when its helper has them */
++static void
++locales_ready_cb (GObject *object, GPtrArray *locales)
++{
++    CcFormatChooser *self = CC_FORMAT_CHOOSER (object);
++
++    self->locales = g_ptr_array_ref (locales);
++    if (self->loading_row != NULL) {
++        gtk_list_box_remove (self->region_listbox, self->loading_row);
++        self->loading_row = NULL;
++    }
++
++    self->regions = g_ptr_array_new ();
++    for (guint i = 0; i < locales->len; i++) {
++        CcPliniusLocale *locale = locales->pdata[i];
++
++        if (locale->format != NULL)
++            g_ptr_array_add (self->regions, locale);
++        if (locale->format != NULL && cc_common_language_is_initial (locale->id)
++            && cc_common_language_has_font (locale->id))
++            gtk_list_box_append (self->common_region_listbox, region_widget_new (self, locale));
++    }
++    g_ptr_array_sort (self->regions, compare_formats);
++    if (add_regions (self, FIRST_ROWS))
++        self->tick_id = gtk_widget_add_tick_callback (GTK_WIDGET (self->region_listbox), add_regions_tick_cb, self,
++                                                      NULL);
++
++    if (self->region != NULL) {
++        g_autofree gchar *region = g_strdup (self->region);
++
++        set_locale_id (self, region);
++    }
++    /* What was typed meanwhile */
++    filter_changed (self);
++}
++
+ void
+ cc_format_chooser_init (CcFormatChooser *self)
+ {
+@@ -443,11 +487,22 @@ cc_format_chooser_init (CcFormatChooser *self)
+     gtk_list_box_set_sort_func (self->region_listbox, sort_regions, self, NULL);
+     gtk_list_box_set_filter_func (self->region_listbox, region_visible, self, NULL);
+ 
+-    add_all_regions (self);
+-    gtk_list_box_invalidate_filter (self->region_listbox);
+-
+     /* Store group title so we can hide it during search */
+     g_set_str (&self->region_group_title, adw_preferences_group_get_title (self->region_group));
++
++    cc_plinius_locales_load (G_OBJECT (self), locales_ready_cb);
++    if (!self->locales) {
++        GtkWidget *spinner = adw_spinner_new ();
++
++        gtk_widget_set_size_request (spinner, 32, 32);
++        gtk_widget_set_margin_top (spinner, 24);
++        gtk_widget_set_margin_bottom (spinner, 24);
++        self->loading_row = gtk_list_box_row_new ();
++        gtk_list_box_row_set_activatable (GTK_LIST_BOX_ROW (self->loading_row), FALSE);
++        gtk_list_box_row_set_child (GTK_LIST_BOX_ROW (self->loading_row), spinner);
++        gtk_list_box_append (self->region_listbox, self->loading_row);
++        gtk_widget_set_visible (GTK_WIDGET (self->common_region_group), FALSE);
++    }
+ }
+ 
+ CcFormatChooser *
+diff --git a/panels/system/region/cc-region-page.c b/panels/system/region/cc-region-page.c
+index 7a9c6a6..8475abf 100644
+--- a/panels/system/region/cc-region-page.c
++++ b/panels/system/region/cc-region-page.c
+@@ -32,6 +32,7 @@
+ #include "cc-format-chooser.h"
+ #include "cc-language-chooser.h"
+ #include "cc-list-row.h"
++#include "cc-plinius-locales.h"
+ #include "cc-region-page.h"
+ 
+ #include <act/act.h>
+@@ -458,17 +459,25 @@ choose_region_permission_cb (GObject *source, GAsyncResult *res, gpointer user_d
+         show_format_chooser (self, SYSTEM);
+ }
+ 
++/*
++ * Plinius: the names of the locales come from cc-plinius-locales.c, so that neither this page nor a
++ * choice in its dialogs waits for gnome-desktop's check of every locale. The rows have no name
++ * until the names are there, locales_ready_cb() fills them then.
++ */
+ static void
+ update_user_region_row (CcRegionPage *self)
+ {
+     const gchar *region = get_effective_region (self, USER);
+     g_autofree gchar *name = NULL;
+ 
++    if (!cc_plinius_locales_loaded ())
++        return;
++
+     if (region)
+-        name = gnome_get_country_from_locale (region, region);
++        name = cc_plinius_locales_format (region);
+ 
+     if (!name)
+-        name = gnome_get_country_from_locale (DEFAULT_LOCALE, DEFAULT_LOCALE);
++        name = cc_plinius_locales_format (DEFAULT_LOCALE);
+ 
+     cc_list_row_set_secondary_label (self->formats_row, name);
+ }
+@@ -478,11 +487,14 @@ update_user_language_row (CcRegionPage *self)
+ {
+     g_autofree gchar *name = NULL;
+ 
++    if (!cc_plinius_locales_loaded ())
++        return;
++
+     if (self->language)
+-        name = gnome_get_language_from_locale (self->language, self->language);
++        name = cc_plinius_locales_title (self->language);
+ 
+     if (!name)
+-        name = gnome_get_language_from_locale (DEFAULT_LOCALE, DEFAULT_LOCALE);
++        name = cc_plinius_locales_title (DEFAULT_LOCALE);
+ 
+     cc_list_row_set_secondary_label (self->language_row, name);
+ 
+@@ -536,11 +548,14 @@ update_login_region (CcRegionPage *self)
+     const gchar *region = get_effective_region (self, SYSTEM);
+     g_autofree gchar *name = NULL;
+ 
++    if (!cc_plinius_locales_loaded ())
++        return;
++
+     if (region)
+-        name = gnome_get_country_from_locale (region, region);
++        name = cc_plinius_locales_format (region);
+ 
+     if (!name)
+-        name = gnome_get_country_from_locale (DEFAULT_LOCALE, DEFAULT_LOCALE);
++        name = cc_plinius_locales_format (DEFAULT_LOCALE);
+ 
+     cc_list_row_set_secondary_label (self->login_formats_row, name);
+ }
+@@ -550,16 +565,31 @@ update_login_language (CcRegionPage *self)
+ {
+     g_autofree gchar *name = NULL;
+ 
++    if (!cc_plinius_locales_loaded ())
++        return;
++
+     if (self->system_language)
+-        name = gnome_get_language_from_locale (self->system_language, self->system_language);
++        name = cc_plinius_locales_title (self->system_language);
+ 
+     if (!name)
+-        name = gnome_get_language_from_locale (DEFAULT_LOCALE, DEFAULT_LOCALE);
++        name = cc_plinius_locales_title (DEFAULT_LOCALE);
+ 
+     cc_list_row_set_secondary_label (self->login_language_row, name);
+     update_login_region (self);
+ }
+ 
++static void
++locales_ready_cb (GObject *object, GPtrArray *locales)
++{
++    CcRegionPage *self = CC_REGION_PAGE (object);
++
++    /* At once when the page is made: setup_language_section() fills the rows */
++    if (self->user == NULL)
++        return;
++    update_user_language_row (self);
++    update_login_language (self);
++}
++
+ static void
+ set_login_button_visibility (CcRegionPage *self)
+ {
+@@ -815,6 +845,7 @@ cc_region_page_init (CcRegionPage *self)
+                               "/org/gnome/SessionManager", "org.gnome.SessionManager", self->cancellable,
+                               session_proxy_ready, self);
+ 
++    cc_plinius_locales_load (G_OBJECT (self), locales_ready_cb);
+     setup_login_permission (self);
+     setup_language_section (self);
+ 

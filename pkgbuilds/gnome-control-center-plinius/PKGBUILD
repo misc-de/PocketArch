@@ -3,7 +3,7 @@
 
 pkgname=gnome-control-center-plinius
 pkgver=51.2.1
-pkgrel=58
+pkgrel=59
 pkgdesc="GNOME Settings with the Plinius settings built in"
 url="https://apps.gnome.org/Settings/"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
@@ -21,7 +21,7 @@ arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # cc-plinius-connections.*, cc-plinius-file-sharing.*,
 # cc-plinius-bt-contacts.*, cc-plinius-auracast.*, cc-feedback-panel.*, cc-plinius-appaccess.*, cc-plinius-selftest.*,
 # cc-speech-panel.*, cc-android-panel.*, cc-plinius-datausage.*, cc-password-store-dialog.*,
-# cc-ai-panel.*, cc-plinius-pkg.*, cc-plinius-widgets.*, cc-steps-panel.*, *.ogg) are MIT; ce-plinius-ip-row.* (from ce-netmask-entry.c) GPL-2.0-or-later
+# cc-ai-panel.*, cc-plinius-pkg.*, cc-plinius-widgets.*, cc-plinius-locale*, cc-steps-panel.*, *.ogg) are MIT; ce-plinius-ip-row.* (from ce-netmask-entry.c) GPL-2.0-or-later
 license=(GPL-2.0-or-later MIT)
 # Why a custom build: GNOME Settings has no plugins, all pages are compiled in.
 # Our own settings should still live here, not in separate apps.
@@ -146,7 +146,6 @@ source=(
 	0044-datetime-Time-zones-and-permissions-without-waiting.patch
 	0045-region-Login-permission-without-waiting.patch
 	0046-keyboard-Login-permission-without-waiting.patch
-	0047-region-Locale-names-from-a-cache.patch
 	0048-location-Contribute-to-beaconDB-below-the-location-switch.patch
 	0049-keyboard-Speech-to-text-below-the-input-sources.patch
 	0050-privacy-screen-Wait-after-wrong-PINs-below-the-lock-options.patch
@@ -304,6 +303,9 @@ source=(
 	plinius-health-symbolic.svg plinius-steps-symbolic.svg
 	0124-Health-as-a-hub-with-Screen-Time-and-Steps.patch
 	0125-network-No-gap-for-an-empty-group-of-wired-devices.patch
+	# Region & Language: the names of all locales from a helper's cache, the choosers open at once
+	cc-plinius-locales.c cc-plinius-locales.h cc-plinius-locale-names.c
+	0126-region-Language-and-Formats-open-without-waiting.patch
 	click.ogg hum.ogg string.ogg swing.ogg
 )
 sha256sums=('SKIP'
@@ -354,7 +356,6 @@ sha256sums=('SKIP'
 	'9d40b24e2341ea5a50ac8517f5f155695ad579d944cbca38806c97655a7e570f'
 	'd4445e7ae25ae552a269cbc65526de00f8bbd4125041615d143e7479728ddb6e'
 	'0afa6ca777ce76620c3c73fe20c7b9e0d57fa14a01d0eceadc0c3afac5eb479b'
-	'72a32a2c0791753a9645feea1ae1d8cad93444d9821173740b52a2b11b9b99f3'
 	'eeaa24ca8358904e61a16c694606a4b0b6d44abe56ced42b9fb0438d1f96af43'
 	'c2c3ba227c3a17f4591cff246ce484683aec7ba4d16e2ecfc8b41323e08afe3c'
 	'9e1f4bdd78533f47966b32381a091983bba4d478809a6ae0a7d80197d3a8706d'
@@ -582,6 +583,10 @@ sha256sums=('SKIP'
 	'62fc465446bcb42a8226390a8b0c99f1ca6416aca388b66194628d6dc3cab0de'
 	'7f3c643c7aa3701613cf2c579bcffea0a1cdd8bf48a42c80015871bab6b4b82b'
 	'7d2da5ff6a13ae5470c279b5c89b89b2430334757e09e8fcf60d9b0e93662b91'
+	'85c5ed75a4ff0b86f7ac0124ce993a6a09bc2c2b0ad30bd40216b231574f856e'
+	'25df87a90f818e307a5143ca553c458714d652ddba5117d99a1eb43a75e0c872'
+	'6f2327de767a5afdc2e55181edd2f85dd23cf0d5074ca31b43182144b35d7385'
+	'ba554e53294144979122703e8374eadad1e2d4ced636554cd5c666be28d34d75'
 	'd0d4b1211d055e397174def66dd3cda081143cbe40942dc1b5d4b439aaca7f0e'
 	'31f325f15d48f53fad46e2b2f31900909c64729d5c8d9999713a0766d57807b4'
 	'f2417266f9905245871121e410dcae026a723dc2d99321129c49f270f5f52da2'
@@ -718,8 +723,6 @@ prepare() {
 	patch -Np1 -i "$srcdir/0045-region-Login-permission-without-waiting.patch"
 	# Keyboard: the login permission without waiting
 	patch -Np1 -i "$srcdir/0046-keyboard-Login-permission-without-waiting.patch"
-	# Region & Language: its four locale names from a cache, not a check of every locale
-	patch -Np1 -i "$srcdir/0047-region-Locale-names-from-a-cache.patch"
 	# Location: "Contribute to beaconDB" below the location switch (furios-gps-contribute)
 	cp "$srcdir"/cc-plinius-beacondb.{c,h} panels/privacy/location/
 	patch -Np1 -i "$srcdir/0048-location-Contribute-to-beaconDB-below-the-location-switch.patch"
@@ -1007,6 +1010,10 @@ prepare() {
 	patch -Np1 -i "$srcdir/0124-Health-as-a-hub-with-Screen-Time-and-Steps.patch"
 	# Network: no empty group (and its space) between DNS Filter and Proxy without a wired device
 	patch -Np1 -i "$srcdir/0125-network-No-gap-for-an-empty-group-of-wired-devices.patch"
+	# Region & Language: Language and Formats open at once; a helper collects the names of all
+	# locales in the background, kept in ~/.cache, and the rows come a screenful at a time
+	cp "$srcdir"/cc-plinius-locales.{c,h} "$srcdir"/cc-plinius-locale-names.c panels/common/
+	patch -Np1 -i "$srcdir/0126-region-Language-and-Formats-open-without-waiting.patch"
 	sed -i 's/^Icon=org\.gnome\.Settings-wellbeing-symbolic$/Icon=org.gnome.Settings-screen-time-symbolic/' \
 		panels/wellbeing/gnome-wellbeing-panel.desktop.in
 	grep -qx 'Icon=org.gnome.Settings-screen-time-symbolic' panels/wellbeing/gnome-wellbeing-panel.desktop.in
