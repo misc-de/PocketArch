@@ -46,9 +46,10 @@ mkdir -p "$work"/{upper,ovl,merged}
 # Newest version of each of our packages, without debug packages and the approval itself
 mapfile -t ours < <(bsdtar -xOf "$LOCALREPO/plinius-local.db.tar.gz" '*/desc' |
 	awk '/^%NAME%/ { getline; print }' | sort -u | grep -vxE '.*-debug|plinius-freigabe')
-# The rest of the image (image/mkimage.sh) comes from ALARM and pulls in what users have
+# The rest of the image (image/mkimage.sh, devices/DEVICE/packages) comes from ALARM and pulls in what users have
+load_supported_device
 image_pkgs=$(sed -n '/^packages=(/,/)$/p' "$VOLLA_DIR/image/mkimage.sh" | tr -d '()' |
-	sed 's/^packages=//' | tr -s ' \t\n' '\n' | grep -v '^$')
+	sed 's/^packages=//' | tr -s ' \t\n' '\n' | grep -v '^$'; device_packages)
 # snapshot, phosh-tour and gnome-clocks come as our -plinius builds of them (replaces=)
 recommended=$(grep -v '^#' "$PKGBUILDS/plinius-apps/recommended.list" | grep -vxE 'snapshot|phosh-tour|gnome-clocks' || true)
 

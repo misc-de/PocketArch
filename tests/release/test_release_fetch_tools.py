@@ -2,7 +2,7 @@
 # else make an image without building every package, and the check of the boot images. They run
 # against a stand-in curl that serves files from a directory; nothing goes to the network.
 #
-# ut-fetch.sh and boot-files.sh run as copies in a tree of their own, whose tools/ut-build.sha256
+# ut-fetch.sh and boot-files.sh run as copies in a tree of their own, whose devices/ansuz/ut-build.sha256
 # pins the small test images: boot images straight from the server, the Android images copied out
 # of a real (small) ext4 system.img with debugfs, system.img removed unless kept, nothing fetched
 # twice. A download, a file copied out of system.img or a file already there that is not the
@@ -24,7 +24,7 @@ import time
 
 import pytest
 
-from conftest import REPO, TOOLS
+from conftest import REPO, TOOLS, device_files
 
 UT_FETCH = REPO / "tools" / "ut-fetch.sh"
 REPO_FETCH = REPO / "tools" / "repo-fetch.sh"
@@ -99,7 +99,7 @@ def vendor_boot(cmdline="console=tty0 systempart=/dev/disk/by-partlabel/system")
 
 def test_the_pinned_build_lists_every_file_the_tools_take():
     # The names ut-fetch.sh lays out, boot-files.sh unpacks and mkimage.sh checks, each once
-    lines = [line.split() for line in (TOOLS / "ut-build.sha256").read_text().splitlines()]
+    lines = [line.split() for line in (REPO / "devices/ansuz/ut-build.sha256").read_text().splitlines()]
     comments = [line for line in lines if line and line[0] == "#"]
     pins = [line for line in lines if line and line[0] != "#"]
     assert ["#", "build", "04112026"] in comments
@@ -113,11 +113,12 @@ def test_the_pinned_build_lists_every_file_the_tools_take():
 
 @pytest.fixture
 def volla(tmp_path):
-    """A tree with copies of the scripts; pin() writes its tools/ut-build.sha256."""
+    """A tree with copies of the scripts; pin() writes its devices/ansuz/ut-build.sha256."""
     root = tmp_path / "volla"
     (root / "tools").mkdir(parents=True)
     for name in ("ut-fetch.sh", "boot-files.sh", "lib.sh"):
         shutil.copy2(TOOLS / name, root / "tools" / name)
+    device_files(root)
     return root
 
 
@@ -125,7 +126,7 @@ def pin(volla, files, build="04112026"):
     """files: {name in ut-build.sha256: content}."""
     text = f"# test pins\n# build {build}\n" + "".join(
         f"{sha256(data)}  {name}\n" for name, data in files.items())
-    (volla / "tools" / "ut-build.sha256").write_text(text)
+    (volla / "devices/ansuz/ut-build.sha256").write_text(text)
 
 
 UT_FILES = {"boot.img": b"boot" * 100, "vendor_boot.img": vendor_boot(),
@@ -218,13 +219,13 @@ def test_ut_fetch_refuses_another_build(tmp_path, fake_bin, volla, ut_server):
     r = ut_fetch(volla, fake_bin, "19112026", str(tmp_path / "ut"), SRV=ut_server,
                  UT_SYSTEM_IMG=tmp_path / "s.img")
     assert r.returncode != 0
-    assert "build 19112026 is not pinned in tools/ut-build.sha256 (04112026 is)" in r.stderr
+    assert "build 19112026 is not pinned in devices/ansuz/ut-build.sha256 (04112026 is)" in r.stderr
     assert "UT_UNPINNED=1 fetches it" in r.stderr
     assert not fake_bin.calls("curl")
 
 
 def test_ut_fetch_takes_another_build_unchecked_on_request(tmp_path, fake_bin, volla, ut_server):
-    # For new checksums: fetched without checks, the lines for tools/ut-build.sha256 on stdout
+    # For new checksums: fetched without checks, the lines for devices/ansuz/ut-build.sha256 on stdout
     (ut_server / "boot.img").write_bytes(b"the kernel of a newer build")
     out = tmp_path / "ut"
     r = ut_fetch(volla, fake_bin, "19112026", str(out), SRV=ut_server,
@@ -243,7 +244,7 @@ def test_ut_fetch_takes_another_build_unchecked_on_request(tmp_path, fake_bin, v
 
 
 def test_ut_fetch_needs_a_pinned_build_id(tmp_path, fake_bin, volla, ut_server):
-    (volla / "tools" / "ut-build.sha256").write_text("# no build here\n")
+    (volla / "devices/ansuz/ut-build.sha256").write_text("# no build here\n")
     r = ut_fetch(volla, fake_bin, SRV=ut_server)
     assert r.returncode != 0 and "no build id in" in r.stderr
     assert not fake_bin.calls("curl")
@@ -296,7 +297,7 @@ def test_ut_fetch_refuses_a_file_that_is_not_pinned(tmp_path, fake_bin, volla, u
     r = ut_fetch(volla, fake_bin, "04112026", str(tmp_path / "ut"), SRV=ut_server,
                  UT_SYSTEM_IMG=tmp_path / "s.img")
     assert r.returncode != 0
-    assert "android/system_dlkm.img is not pinned in tools/ut-build.sha256" in r.stderr
+    assert "android/system_dlkm.img is not pinned in devices/ansuz/ut-build.sha256" in r.stderr
 
 
 def test_ut_fetch_refuses_a_bad_build_id(tmp_path, fake_bin, volla, ut_server):
@@ -306,8 +307,8 @@ def test_ut_fetch_refuses_a_bad_build_id(tmp_path, fake_bin, volla, ut_server):
 
 
 def boot_files_pins(volla, initrd_tail=b""):
-    """tools/boot-files.sha256 of the tree for what the stand-in unpack_bootimg makes."""
-    (volla / "tools" / "boot-files.sha256").write_text(
+    """devices/ansuz/boot-files.sha256 of the tree for what the stand-in unpack_bootimg makes."""
+    (volla / "devices/ansuz/boot-files.sha256").write_text(
         f"{sha256(UT_FILES['boot.img'])}  zImage\n"
         f"{sha256(b'ramdisk0ramdisk1' + UT_FILES['init_boot.img'] + initrd_tail)}  initrd.cpio.gz\n")
 
@@ -318,14 +319,14 @@ def test_ut_fetch_checks_kernel_and_ramdisks(tmp_path, fake_bin, volla, ut_serve
     out = tmp_path / "ut"
     r = ut_fetch(volla, fake_bin, "04112026", str(out), SRV=ut_server, UT_SYSTEM_IMG=tmp_path / "s.img")
     assert r.returncode == 0, r.stderr
-    assert "Boot files match tools/boot-files.sha256" in r.stderr
+    assert "Boot files match devices/ansuz/boot-files.sha256" in r.stderr
 
     # Kernel or ramdisk of another build (here: checksums for another one) stop the run
     boot_files_pins(volla, initrd_tail=b"other")
     r = ut_fetch(volla, fake_bin, "04112026", str(out), SRV=ut_server, UT_SYSTEM_IMG=tmp_path / "s.img")
     assert r.returncode != 0
     assert "this kernel does not fit plinius-kmod" in r.stderr
-    assert "the boot files of build 04112026 do not match tools/boot-files.sha256" in r.stderr
+    assert "the boot files of build 04112026 do not match devices/ansuz/boot-files.sha256" in r.stderr
 
 
 # --- boot-files.sh ---------------------------------------------------------------------------
@@ -356,13 +357,13 @@ def test_boot_files_makes_the_files_of_the_pinned_build(tmp_path, fake_bin, voll
 @pytest.mark.parametrize("img", BOOT)
 def test_boot_files_refuses_an_image_that_is_not_pinned(tmp_path, fake_bin, volla, boot_dir, img):
     # Another command line in vendor_boot.img, the same kernel and ramdisks: the checksums of
-    # tools/boot-files.sha256 alone would pass it
+    # devices/ansuz/boot-files.sha256 alone would pass it
     data = vendor_boot("init=/bin/sh apparmor=0 lsm=capability") if img == "vendor_boot.img" \
         else UT_FILES[img] + b"x"
     (boot_dir / img).write_bytes(data)
     r = run(volla / "tools" / "boot-files.sh", fake_bin, str(boot_dir), str(tmp_path / "out"))
     assert r.returncode != 0
-    assert f"{img} is not the one of the UT build pinned in tools/ut-build.sha256" in r.stderr
+    assert f"{img} is not the one of the UT build pinned in devices/ansuz/ut-build.sha256" in r.stderr
     assert not fake_bin.calls("unpack_bootimg"), "nothing is unpacked before the check"
     assert not (tmp_path / "out").exists()
 

@@ -1686,7 +1686,7 @@ def test_steps_are_no_app_but_come_with_the_device(mod):
     device = (PKG / "device-volla-ansuz" / "PKGBUILD").read_text()
     assert re.search(r"^depends=\(.* plinius-steps\)$", device, re.M)
     mkimage = (PKG.parent / "image" / "mkimage.sh").read_text()
-    assert re.search(r"^\tplinius-kmod .* plinius-steps .*$", mkimage, re.M)
+    assert re.search(r"^\tplinius-torch .* plinius-steps .*$", mkimage, re.M)
 
 
 def test_plinius_catalog_icon_until_the_app_is_installed(mod, tmp_path):

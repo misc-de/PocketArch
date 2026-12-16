@@ -197,6 +197,19 @@ def compile_c(out, sources, *, flags=(), pkgs=(), cc=None, counted=True):
     return Path(out)
 
 
+def device_files(root, device="ansuz", packages=None):
+    """devices/DEVICE/device.conf, its packages and halium/ in a copied tree, as load_device of
+    tools/lib.sh reads them; the pin files are the test's own. packages: another list."""
+    there = Path(root) / "devices" / device
+    there.mkdir(parents=True)
+    shutil.copy2(REPO / "devices" / device / "device.conf", there)
+    if packages is None:
+        shutil.copy2(REPO / "devices" / device / "packages", there)
+    else:
+        (there / "packages").write_text(packages)
+    shutil.copytree(REPO / "halium", Path(root) / "halium")
+
+
 def bash_functions(script, *names):
     """Source only the named function definitions of a bash script (for unit tests of scripts
     whose top level does real work). Returns bash code to put before the test commands."""

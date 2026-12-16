@@ -2,9 +2,9 @@
 # them out (build/ut/<build>/, the Android images in android/). tools/ut-fetch.sh checks each file
 # before it uses it (also one that is already there), tools/boot-files.sh the three boot images
 # and image/mkimage.sh the images it is given; a file that differs stops the run. The boot images
-# whole, not only the kernel and ramdisks tools/boot-files.sha256 compares: their headers carry
+# whole, not only the kernel and ramdisks devices/ansuz/boot-files.sha256 compares: their headers carry
 # the kernel command line, the DTB and the bootconfig.
-# A new UT build needs a new plinius-kmod and new lines in tools/boot-files.sha256 first, then the
+# A new UT build needs a new plinius-kmod and new lines in devices/ansuz/boot-files.sha256 first, then the
 # build id and the lines here.
 # build 04112026
 0db769e5b634fb4dd4bccd6accbc02d5d642d306ea78c9aa5593d33b8966c71b  boot.img

@@ -1,5 +1,5 @@
 # image/mkimage.sh before it builds anything: the UT files it is given must be the ones pinned in
-# tools/ut-build.sha256, and the PIN of -P follows the greeter's rule and reaches the image only as
+# devices/ansuz/ut-build.sha256, and the PIN of -P follows the greeter's rule and reaches the image only as
 # a yescrypt hash, through stdin and a file, never on a command line.
 #
 # The build itself (namespaces, the aarch64 chroot, an hour of package installs) does not run
@@ -18,7 +18,7 @@ import types
 
 import pytest
 
-from conftest import REPO, TOOLS, bash_functions
+from conftest import REPO, TOOLS, bash_functions, device_files
 
 MKIMAGE = REPO / "image" / "mkimage.sh"
 ANDROID = ["android-rootfs.img", "vendor.img", "vendor_dlkm.img", "system_dlkm.img"]
@@ -34,7 +34,8 @@ def tree(tmp_path):
     (root / "image").mkdir()
     shutil.copy2(MKIMAGE, root / "image" / "mkimage.sh")
     shutil.copy2(TOOLS / "lib.sh", root / "tools" / "lib.sh")
-    (root / "tools" / "ut-build.sha256").write_text("# build 04112026\n" + "".join(
+    device_files(root)
+    (root / "devices/ansuz/ut-build.sha256").write_text("# build 04112026\n" + "".join(
         f"{hashlib.sha256(data).hexdigest()}  {name}\n" for name, data in FILES.items()))
     ut = tmp_path / "ut"
     (ut / "android").mkdir(parents=True)
@@ -52,7 +53,7 @@ def mkimage(tree, fake_bin, *args):
 def test_mkimage_takes_the_pinned_ut_files(tree, fake_bin):
     _, ut = tree
     r = mkimage(tree, fake_bin, "-a", str(ut / "android" / "android-rootfs.img"))
-    assert "UT files as pinned in tools/ut-build.sha256" in r.stderr
+    assert "UT files as pinned in devices/ansuz/ut-build.sha256" in r.stderr
     # ... and goes on to the next check (no chroot in this tree)
     assert r.returncode != 0 and "build chroot missing" in r.stderr
 
@@ -63,7 +64,7 @@ def test_mkimage_refuses_a_ut_file_that_differs(tree, fake_bin, name):
     (ut / name).write_bytes(b"from a server in other hands")
     r = mkimage(tree, fake_bin, "-a", str(ut / "android" / "android-rootfs.img"))
     assert r.returncode != 0
-    assert f"{ut / name} is not {name} of the UT build pinned in tools/ut-build.sha256" in r.stderr
+    assert f"{ut / name} is not {name} of the UT build pinned in devices/ansuz/ut-build.sha256" in r.stderr
     assert "build chroot missing" not in r.stderr, "the check comes before everything else"
 
 
@@ -94,7 +95,7 @@ def test_mkimage_needs_the_boot_images(tree, fake_bin):
 
 def test_mkimage_refuses_a_file_that_is_not_pinned(tree, fake_bin):
     root, ut = tree
-    sums = root / "tools" / "ut-build.sha256"
+    sums = root / "devices/ansuz/ut-build.sha256"
     sums.write_text("".join(line + "\n" for line in sums.read_text().splitlines()
                             if not line.endswith("boot.img") or "vendor" in line or "init" in line))
     r = mkimage(tree, fake_bin, "-a", str(ut / "android" / "android-rootfs.img"))
@@ -240,7 +241,7 @@ def test_mkimage_vendor_from_the_phone_needs_the_ut_build(tree, fake_bin):
 def test_mkimage_vendor_from_the_phone_goes_on_with_the_ut_build(tree, fake_bin):
     _, ut = tree
     r = mkimage(tree, fake_bin, "-V", "-a", str(ut / "android" / "android-rootfs.img"))
-    assert "UT files as pinned in tools/ut-build.sha256" in r.stderr
+    assert "UT files as pinned in devices/ansuz/ut-build.sha256" in r.stderr
     assert r.returncode != 0 and "build chroot missing" in r.stderr
 
 
@@ -305,14 +306,14 @@ def local_repo(repo, entries):
 @pytest.fixture
 def kernel_tree(tmp_path):
     root = tmp_path / "volla"
-    (root / "image").mkdir(parents=True)
+    device_files(root)
     repo = tmp_path / "repo"
     kfile = "plinius-kernel-6.1.193-103-aarch64.pkg.tar.zst"
     ofile = "plinius-kernel-6.1.192-23-aarch64.pkg.tar.zst"
     local_repo(repo, [("plinius-kernel-tools", "other.pkg.tar.zst"), ("plinius-kernel", kfile)])
     kernel_package(repo / kfile, KREL)
     old = kernel_package(repo / ofile, OLDREL)
-    (root / "image" / "fallback-kernel.sha256").write_text(
+    (root / "devices/ansuz/fallback-kernel.sha256").write_text(
         f"# pin\n{hashlib.sha256(old.read_bytes()).hexdigest()}  {ofile}\n")
     files = tmp_path / "boot-files"
     files.mkdir()
@@ -327,7 +328,7 @@ def kernel_tree(tmp_path):
 def image_kernel(kernel_tree, fake_bin):
     root, repo, files, work, _ = kernel_tree
     script = (f'set -euo pipefail\n. "{TOOLS / "lib.sh"}"\n'
-              f'LOCALREPO="{repo}" VOLLA_DIR="{root}" PKGBUILDS="{REPO / "pkgbuilds"}"\n'
+              f'LOCALREPO="{repo}" VOLLA_DIR="{root}" PKGBUILDS="{REPO / "pkgbuilds"}"\nload_device\n'
               + bash_functions(MKIMAGE, "db_file", "fallback_kernel", "image_kernel")
               + f'image_kernel "{files}" "{work}"\n')
     # bsdtar (libarchive) is no basic tool of the isolated PATH
@@ -367,7 +368,7 @@ def test_image_kernel_refuses_a_fallback_that_differs(kernel_tree, fake_bin):
     old.write_bytes(b"from a server in other hands")
     r = image_kernel(kernel_tree, fake_bin)
     assert r.returncode != 0
-    assert "is not the fallback kernel pinned in image/fallback-kernel.sha256" in r.stderr
+    assert "is not the fallback kernel pinned in devices/ansuz/fallback-kernel.sha256" in r.stderr
 
 
 def test_image_kernel_needs_the_kernel_package(kernel_tree, fake_bin):

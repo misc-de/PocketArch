@@ -17,7 +17,7 @@ volla-os volla-17.0-20261211-beta
 # driver still r44p1
 volla-os volla-17.0-20261212-beta
 # ubports: the Ubuntu Touch build that the image takes its boot and Android images from
-# (tools/ut-build.sha256)
+# (devices/ansuz/ut-build.sha256)
 ubports 04112026
 # compared with 04112026: boot, init_boot, vendor_boot and the four Android images in system.img
 # bit-identical, only the Ubuntu Touch userspace changed

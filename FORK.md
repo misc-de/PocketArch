@@ -62,7 +62,7 @@ tools/ut-fetch.sh                   # UT build 04112026 from Volla's server → 
 ```
 
 The UT build provides the Android vendor side (Halium) and the boot images.
-`tools/ut-build.sha256` pins every one of its files, and `ut-fetch.sh` stops on any file that
+`devices/ansuz/ut-build.sha256` pins every one of its files, and `ut-fetch.sh` stops on any file that
 differs.
 
 ## 3. Your signing key

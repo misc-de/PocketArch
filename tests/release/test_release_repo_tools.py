@@ -17,7 +17,7 @@ import types
 
 import pytest
 
-from conftest import PKG, TOOLS, load_script
+from conftest import PKG, TOOLS, device_files, load_script
 from release_sim import write_db, write_tar
 
 FPR = "0123456789ABCDEF0123456789ABCDEF01234567"
@@ -783,6 +783,7 @@ def candidate_world(repo):
     (repo.build / "chroot/root/usr").mkdir(parents=True)
     repo.local_repo({"foo": "1.2-3"})
     (repo.local / "plinius-local.db").symlink_to("plinius-local.db.tar.gz")
+    device_files(repo.volla, packages="# chip\ndevice-foo  # its own\n")
     (repo.volla / "image").mkdir()
     (repo.volla / "image/mkimage.sh").write_text("packages=(\n\tbase phosh\n\tmodemmanager\n)\n")
     (repo.volla / "pkgbuilds/plinius-apps").mkdir(parents=True)
@@ -821,7 +822,8 @@ def test_candidate_result_new_findings_then_accepted(repo):
     assert len(ns) == 1
     args = ns[0][ns[0].index("ns_run") + 1:]
     assert args[0] == str(repo.build / "chroot/root") and args[2] == str(repo.local)
-    assert args[6:] == ["foo", "plinius-keyring", "--", "base", "phosh", "modemmanager", "firefox"]
+    assert args[6:] == ["foo", "plinius-keyring", "--", "base", "phosh", "modemmanager", "device-foo",
+                        "firefox"]
     report = sorted((repo.build / "candidate").glob("*-aarch64.txt"))[-1].read_text()
     assert "== 2. File conflicts" in report and "== Result" in report
     # Accepting makes the same findings known: the next run is green

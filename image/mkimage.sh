@@ -2,11 +2,12 @@
 # Builds the ext4 image for the Arch partition (SD card via multi-boot, later system_a).
 # With -a it carries everything a start needs, kernel and ramdisk included: no other system has to
 # be on the card (docs/PLAN-IMAGE.md).
+# DEVICE=<a directory in devices/> selects the phone (default: ansuz, the Plinius).
 #
 # Usage: image/mkimage.sh [-a android-rootfs.img] [-V] [-k ssh-pubkey] [-P] [-r repo-url] [-s size] [-o output.img]
 #   -a  Android image from the UT installation (/var/lib/lxc/android/android-rootfs.img), as
 #       tools/ut-fetch.sh lays it out. Each UT file used must be the one pinned in
-#       tools/ut-build.sha256, checked before anything is unpacked or installed.
+#       devices/DEVICE/ut-build.sha256, checked before anything is unpacked or installed.
 #       vendor.img, vendor_dlkm.img and system_dlkm.img next to it are taken along: UT keeps
 #       them there, and without them mount-android-partitions would use the partitions of the
 #       internal storage (Volla OS). Without -a the system still boots up to SSH, just without
@@ -16,7 +17,7 @@
 #       kernel in zImage and boot.img is plinius-kernel's, not UT's 6.1.145 (it lacks Landlock
 #       and what the AppArmor profiles need): its boot.img inside UT's partition content with the
 #       AVB data moved behind it (plinius-kernel-avb). The fallback is the older plinius-kernel
-#       pinned in image/fallback-kernel.sha256, taken from the local repo and kept in
+#       pinned in devices/DEVICE/fallback-kernel.sha256, taken from the local repo and kept in
 #       /var/lib/plinius-kernel; the first start gives it its boot image and boot menu entry.
 #       Without that file the image has no fallback kernel. The
 #       ramdisks there carry the password prompt of the optional encryption
@@ -43,13 +44,14 @@
 #       (tools/keygen.sh). Without -r our packages on the device get no updates, not even a new
 #       approval (plinius-freigabe).
 #   -s  image size (default: 8G; grown to the partition after writing)
-#   -o  output file (default: build/plinius-arch.img); only the builder can read it (0600), it
+#   -o  output file (default: build/ and DEVICE_IMAGE of the device); only the builder can read it (0600), it
 #       holds /etc/shadow
 set -euo pipefail
 . "$(dirname "$0")/../tools/lib.sh"
+load_supported_device
 
 # check_ut_files ANDROID_IMG: dies unless every UT file -a takes is the one pinned in
-# tools/ut-build.sha256: the Android images next to ANDROID_IMG that are there and the three boot
+# devices/DEVICE/ut-build.sha256: the Android images next to ANDROID_IMG that are there and the three boot
 # images one directory above (tools/boot-files.sh checks those again)
 check_ut_files() {
 	local dir=${1%/*} name f want got
@@ -60,12 +62,12 @@ check_ut_files() {
 			android/*) f=$dir/${name#android/}; [[ -f $f ]] || continue ;;
 			*) f=${dir%/*}/$name; [[ -f $f ]] || die "$f missing (-a takes the boot images from there)" ;;
 		esac
-		want=$(awk -v n="$name" '$1 !~ /^#/ && $2 == n { print $1 }' "$VOLLA_DIR/tools/ut-build.sha256")
+		want=$(awk -v n="$name" '$1 !~ /^#/ && $2 == n { print $1 }' "$DEVICE_DIR/ut-build.sha256")
 		got=$(sha256sum < "$f")
 		[[ $want =~ ^[0-9a-f]{64}$ && ${got%% *} == "$want" ]] ||
-			die "$f is not $name of the UT build pinned in tools/ut-build.sha256 (SHA-256 differs)"
+			die "$f is not $name of the UT build pinned in devices/$DEVICE/ut-build.sha256 (SHA-256 differs)"
 	done
-	msg "UT files as pinned in tools/ut-build.sha256"
+	msg "UT files as pinned in devices/$DEVICE/ut-build.sha256"
 }
 
 # Prints the /etc/shadow hash of the PIN read from stdin: yescrypt with libxcrypt's default cost,
@@ -153,15 +155,15 @@ check_ours() {
   or everything: tools/build-all.sh (a project of your own, FORK.md)"
 }
 
-# fallback_kernel: the package file pinned in image/fallback-kernel.sha256, checked; nothing if it
+# fallback_kernel: the package file pinned in devices/DEVICE/fallback-kernel.sha256, checked; nothing if it
 # is not in the local repo
 fallback_kernel() {
 	local want name f got
-	read -r want name < <(grep -v '^#' "$VOLLA_DIR/image/fallback-kernel.sha256")
+	read -r want name < <(grep -v '^#' "$DEVICE_DIR/fallback-kernel.sha256")
 	f=$LOCALREPO/$name
 	[[ -f $f ]] || return 0
 	got=$(sha256sum < "$f")
-	[[ ${got%% *} == "$want" ]] || die "$f is not the fallback kernel pinned in image/fallback-kernel.sha256"
+	[[ ${got%% *} == "$want" ]] || die "$f is not the fallback kernel pinned in devices/$DEVICE/fallback-kernel.sha256"
 	echo "$f"
 }
 
@@ -190,7 +192,7 @@ image_kernel() {
 		ln -sf "$fallback" "$work/fallback-kernel.pkg"
 		msg "Fallback kernel: ${fallback##*/}"
 	else
-		msg "Note: no fallback kernel ($(grep -v '^#' "$VOLLA_DIR/image/fallback-kernel.sha256" |
+		msg "Note: no fallback kernel ($(grep -v '^#' "$DEVICE_DIR/fallback-kernel.sha256" |
 			awk '{ print $2 }') is not in $LOCALREPO)"
 	fi
 }
@@ -202,7 +204,7 @@ ask_pin=0
 vendor_from_phone=0
 pin_hash=
 repo_url=
-out=$BUILD/plinius-arch.img
+out=$BUILD/$DEVICE_IMAGE
 while getopts a:Vk:Pr:s:o: opt; do
 	case $opt in
 		a) android_img=$(realpath "$OPTARG") ;;
@@ -275,13 +277,11 @@ check_host
 # WLAN password prompt first looks into the Secret Service and gives up without it ("No agents were
 # available"). Named here, else pacman takes gnome-keyring. rtkit: realtime priority for PipeWire.
 # gnome-control-center-plinius: GNOME Settings with our own pages; Phosh's "Sound Settings"
-# and the Bluetooth/WLAN long press open its panels. plinius-kmod: backlight device for Phosh's
-# brightness slider and uleds, through which plinius-torch offers the flash LEDs as torch.
+# and the Bluetooth/WLAN long press open its panels. plinius-torch: the flash LEDs as torch.
 # glibc-locales: all languages and formats precompiled, otherwise Settings offers none to choose.
 # lpac: eSIM profiles (Settings > Mobile Network), through oFono's eUICC channels.
 # plinius-wake: double tap and tilt to wake (off until switched on in Settings > Display).
 # plinius-assist: actions for the assistant button (chosen in Settings > Power).
-# plinius-sar: SAR back-off, lowers the modem's transmit power while a body is near (docs/MTKRADIOEX.md).
 # plinius-datawatch: reconnects mobile data that is up but carries nothing (after a cell change).
 # plinius-datausage: mobile data per SIM card and billing period, data warning and data limit.
 # plinius-powerhint: tells the power HAL when an app starts (Android's LAUNCH mode, higher clocks
@@ -303,13 +303,10 @@ check_host
 # Fingerprint: biomd talks to the fingerprint HAL (enabled below), biomd-fprintd gives Settings the
 #   fprintd interface, biomd-session unlocks Phosh after a match, plinius-udfps shows the touch
 #   target over the sensor under the display.
-# plinius-charge: charges without a limit and fast from the start; stopping at 80 % and slow
-#   charging are choices in Settings > Power. Enables itself.
 # plinius-energy: estimated battery use per app (Settings > Battery > Battery Usage), enables itself.
 # plinius-dnsfilter: DNS filter for the phone, its hotspot and USB clients (Settings > Network >
 #   DNS Filter); on from the start (its install script), /etc/resolv.conf links to
 #   NetworkManager's file through it.
-# ofono-binder-plugin-ext-mtk: MediaTek's IMS/VoLTE extension for the binder plugin.
 # plinius-pinguard: growing wait after wrong PINs for the lock screen, sudo and polkit, on from
 #   the start (its install script; socket enables itself).
 # plinius-software: installing apps and whole-system updates, shown in Settings (Apps, Updates);
@@ -321,9 +318,6 @@ check_host
 # plinius-multimedia: Firefox hands web videos to Muga, the video player (long press on a video or
 #   a link to one, button in the address bar). Also a dependency of plinius-apps.
 # plinius-usb: what a computer gets over USB (USB quick setting), umtp-responder its file sharing.
-# plinius-epo: GPS orbit predictions every 6 hours, a fix in seconds instead of a minute (off by
-#   default: they come from MediaTek's servers; Settings > Privacy > Location > Faster GPS Fix). Also
-#   a dependency of the device package.
 # plinius-ssh: the networks SSH answers on (USB only by default; Settings > System > Secure Shell).
 # plinius-forward: no forwarding between the phone's networks unless switched on (Settings >
 #   Security > Forward Between Networks); hotspot, USB network and Android have rules of their own.
@@ -355,7 +349,6 @@ check_host
 # plinius-health: self-test after each boot (timer); plinius-rollback: take back the last update.
 # plinius-mce: tells the modem and Wi-Fi when the display is off (suspend modes).
 # plinius-suspend: puts the phone to sleep whenever the display is off (docs/STANDBY.md).
-# plinius-face: face unlock on the NPU (with plinius-tflite), set up in Settings.
 # plinius-security, plinius-netlog: the Device Security page (CVE list, which app connects where).
 # plinius-ambient: the moving wallpaper.
 # plinius-dictate: speech to text behind the keyboard's microphone key (started on demand), with
@@ -368,12 +361,8 @@ check_host
 # pipewire-pulse-plinius: Arch's pipewire-pulse whose source list holds only microphones (no
 #   monitors of the sinks, not the FM tuner), so that an app's microphone choice is short; named
 #   here, else pacman takes ALARM's pipewire-pulse. Same PipeWire release as above.
-# plinius-vdec: hardware video decoding (H.264, H.265, VP9) for GStreamer apps such as Muga.
 # plinius-apparmor: AppArmor profiles of the network and radio services, loaded by its own
 #   service (Arch's apparmor.service with its untried profiles stays off).
-# plinius-kernel: our kernel and its modules. The image starts with the kernel of the boot files
-#   (-a); its hook cannot run while the image is built (no active slot there, nothing is written)
-#   and puts the kernel in place with its first update on the device.
 # furios-audio-bt-reconnect: calls Bluetooth headphones back after a restart or when they come
 #   into range again.
 # biomd-pam (PAM module only, no PAM file uses it), libgbinder-tools (binder-list/-ping/-call),
@@ -406,24 +395,25 @@ check_host
 # exfatprogs, dosfstools: checking and formatting SD cards and USB sticks (the kernel reads both).
 # less: the pager of journalctl, git and man; without it they print everything at once.
 # wf-recorder: records the screen to a video file from the terminal (wlr-screencopy of phoc).
-# All of them enable their services themselves.
-packages=(base openssh sudo device-volla-ansuz hybris-tls-relocate
+# All of them enable their services themselves. These are the packages of every phone; what only one
+# model gets (device configuration, kernel, its chip's drivers) is in devices/DEVICE/packages.
+packages=(base openssh sudo hybris-tls-relocate
 	phosh-plinius phoc-plinius stevia-plinius greetd which gnome-backgrounds gnome-console noto-fonts noto-fonts-emoji adwaita-fonts
 	networkmanager wpa_supplicant-plinius dnsmasq iptables-legacy iw bluez bluez-utils bluebinder feedbackd vibrator-ff-bridge
 	ofono-sailfish ofono-binder-plugin ofono2mm nfcd nfcd-binder-plugin gnss-nmea-bridge audio-hal-bridge
 	sensor-proxy-bridge camera-hal-bridge snapshot-plinius gnome-clocks-plinius phosh-tour-plinius gnome-usage-plinius gnome-keyring-plinius rtkit gnome-control-center-plinius
 	gnome-online-accounts-plinius chatty-plinius libhandy-plinius gtk3-plinius geoclue-plinius xdg-desktop-portal-plinius sound-theme-freedesktop-plinius
-	plinius-kmod plinius-torch glibc-locales lpac plinius-wake plinius-assist plinius-sar plinius-datawatch plinius-datausage plinius-kmsg plinius-powerhint plinius-auracast plinius-steps cups
-	plinius-pdf-printer plinius-remote biomd biomd-fprintd biomd-session plinius-udfps plinius-charge
-	ofono-binder-plugin-ext-mtk plinius-pinguard plinius-software schwupp plinius-send-to-tv plinius-multimedia xdg-desktop-portal-wlr-plinius
+	plinius-torch glibc-locales lpac plinius-wake plinius-assist plinius-datawatch plinius-datausage plinius-kmsg plinius-powerhint plinius-auracast plinius-steps cups
+	plinius-pdf-printer plinius-remote biomd biomd-fprintd biomd-session plinius-udfps
+	plinius-pinguard plinius-software schwupp plinius-send-to-tv plinius-multimedia xdg-desktop-portal-wlr-plinius
 	networkmanager-openvpn plinius-usb umtp-responder furios-gps-contribute
-	plinius-health plinius-rollback plinius-mce plinius-face plinius-tflite plinius-security plinius-netlog
+	plinius-health plinius-rollback plinius-mce plinius-security plinius-netlog
 	plinius-ambient plinius-suspend plinius-dictate bluez-obex-plinius plinius-callfocus plinius-screentime plinius-satellite
 	pipewire-audio-plinius pipewire-pulse-plinius plinius-ssh plinius-forward plinius-desktop plinius-cardshare plinius-swap plinius-login-keyring vim gnome-calls-plinius plinius-home flatpak
-	plinius-crypt plinius-crypt-ramdisk plinius-vdec plinius-energy plinius-dnsfilter plinius-apparmor
+	plinius-crypt plinius-crypt-ramdisk plinius-energy plinius-dnsfilter plinius-apparmor
 	hybris-vulkan vkmark-plinius
-	plinius-dictate-models plinius-kernel furios-audio-bt-reconnect biomd-pam libgbinder-tools
-	android-headers mce-dev python-evdev plinius-greeter plinius-appaccess plinius-epo
+	plinius-dictate-models furios-audio-bt-reconnect biomd-pam libgbinder-tools
+	android-headers mce-dev python-evdev plinius-greeter plinius-appaccess
 	plinius-speech plinius-speech-voice-en-us-joe plinius-headset gnome-bluetooth-plinius openscq30-cli
 	noto-fonts-cjk gvfs-mtp gvfs-smb gnome-user-share-plinius exfatprogs dosfstools less wf-recorder)
 # App selection as in the preview (image/mkpreview.sh): plinius-apps (calls, SMS, contacts; fixed)
@@ -436,6 +426,7 @@ while read -r app; do
 	[[ $app == "# Not preinstalled"* ]] && break
 	[[ -n $app && $app != \#* && $app != snapshot && $app != gnome-clocks && $app != phosh-tour && $app != gnome-usage && " ${packages[*]} " != *" $app "* ]] && packages+=("$app")
 done < "$PKGBUILDS/plinius-apps/recommended.list"
+mapfile -t -O "${#packages[@]}" packages < <(device_packages)
 # Without the key in the image the device could not verify any update from [plinius]
 if [[ -n $repo_url ]]; then
 	descs=$(bsdtar -xOf "$LOCALREPO/plinius-local.db.tar.gz" '*/desc')
@@ -462,7 +453,7 @@ if [[ -n $android_img ]]; then
 		src=$(dirname "$android_img")/$img.img
 		[[ -f $src ]] || continue
 		printf '%s %s %s\n' "$(awk -v n="android/$img.img" '$1 !~ /^#/ && $2 == n { print $1 }' \
-			"$VOLLA_DIR/tools/ut-build.sha256")" "$(stat -c %s "$src")" "$img"
+			"$DEVICE_DIR/ut-build.sha256")" "$(stat -c %s "$src")" "$img"
 	done > "$work/vendor.sha256"
 	"$VOLLA_DIR/tools/boot-files.sh" "$(dirname "$(dirname "$android_img")")" "$work/boot-files"
 	# The same boot files with the password prompt of plinius-crypt (docs/PLAN-VERSCHLUESSELUNG.md):
@@ -480,7 +471,7 @@ fi
 
 msg "Installing ${packages[*]}"
 ns_run '
-	lower=$1 work=$2 repo=$3 key=$4 android=$5 size=$6 out=$7 repo_url=$8 vendor_phone=$9; shift 9
+	lower=$1 work=$2 repo=$3 key=$4 android=$5 size=$6 out=$7 repo_url=$8 vendor_phone=$9 device_hostname=${10}; shift 10
 	r=$work/merged t=$work/target
 	overlay_mount "$lower" "$work/upper" "$work/ovl" "$r"
 	chroot_mounts "$r"
@@ -516,7 +507,7 @@ ns_run '
 
 	# Device specific, not part of any package
 	touch "$t/.writable_image"          # otherwise the Halium ramdisk mounts / read-only
-	echo plinius > "$t/etc/hostname"
+	echo "$device_hostname" > "$t/etc/hostname"
 	# English (US) until the user picks a language in Settings
 	echo LANG=en_US.UTF-8 > "$t/etc/locale.conf"
 	# hostnamed does not detect the chassis under Halium; Phosh adapts to it
@@ -622,7 +613,7 @@ ns_run '
 	rm -f "$out"
 	umask 077
 	mkfs.ext4 -q -L plinius-arch -d "$t" "$out" "$size"
-' "$CHROOT" "$work" "$LOCALREPO" "$ssh_key" "$android_img" "$size" "$out" "$repo_url" "$vendor_from_phone" "${packages[@]}"
+' "$CHROOT" "$work" "$LOCALREPO" "$ssh_key" "$android_img" "$size" "$out" "$repo_url" "$vendor_from_phone" "$DEVICE_HOSTNAME" "${packages[@]}"
 
 msg "Image done: $out"
 [[ -n $repo_url ]] || msg "Note: without a repo (-r) our packages on the device get no updates"

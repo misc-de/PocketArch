@@ -17,7 +17,7 @@ import tarfile
 
 import pytest
 
-from conftest import TOOLS
+from conftest import TOOLS, device_files
 from release_sim import avb_partition, boot_img, kernel_blob
 
 pytestmark = pytest.mark.skipif(not (shutil.which("mkfs.ext4") and shutil.which("debugfs")),
@@ -116,10 +116,11 @@ def volla(tmp_path, fake_bin):
     (root / "tools").mkdir(parents=True)
     for script in ("lib.sh", "image-check.sh", "downloads.sh", "unit-paths.py"):
         shutil.copy2(TOOLS / script, root / "tools" / script)
-    (root / "tools" / "ut-build.sha256").write_text("# build 04112026\n" + "".join(
+    device_files(root)
+    (root / "devices/ansuz/ut-build.sha256").write_text("# build 04112026\n" + "".join(
         f"{sha('content of ' + name)}  {name}\n" for name in UT_FILES) +
         f"{sha('ut vendor_boot as published')}  vendor_boot.img\n")
-    (root / "tools" / "boot-files.sha256").write_text(f"{sha('kernel')}  zImage\n{sha('ut ramdisk')}  initrd.cpio.gz\n")
+    (root / "devices/ansuz/boot-files.sha256").write_text(f"{sha('kernel')}  zImage\n{sha('ut ramdisk')}  initrd.cpio.gz\n")
     (fake_bin.path / "debugfs").symlink_to(shutil.which("debugfs"))
     fake_bin.stub("rsync")
     # The server's latest.json: the file server-latest.json in tmp_path, none if it is missing;

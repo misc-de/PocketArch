@@ -106,6 +106,34 @@ sign_key() {
 		awk -F: '$1 == "fpr" { print $10; exit }'
 }
 
+# The phone an image is made for: a directory in devices/ (devices/README.md). Only the tools that
+# depend on the phone read it, with load_device.
+DEVICE=${DEVICE:-ansuz}
+
+# load_device: the description of $DEVICE: DEVICE_DIR (its directory), what its device.conf sets and
+# what halium/ says about its Halium generation
+load_device() {
+	[[ $DEVICE =~ ^[a-z0-9]+$ && -f $VOLLA_DIR/devices/$DEVICE/device.conf ]] ||
+		die "unknown device: $DEVICE (tools/devices.sh lists them)"
+	DEVICE_DIR=$VOLLA_DIR/devices/$DEVICE
+	. "$DEVICE_DIR/device.conf"
+	[[ -f $VOLLA_DIR/halium/$DEVICE_HALIUM.conf ]] ||
+		die "devices/$DEVICE/device.conf: no halium/$DEVICE_HALIUM.conf"
+	. "$VOLLA_DIR/halium/$DEVICE_HALIUM.conf"
+}
+
+# load_supported_device: load_device for what needs a finished port (files pinned, packages named)
+load_supported_device() {
+	load_device
+	[[ $DEVICE_STATUS == supported ]] || die "$DEVICE_NAME ($DEVICE) is $DEVICE_STATUS, there is no image for it yet"
+	[[ -f $DEVICE_DIR/packages ]] || die "devices/$DEVICE/packages missing"
+}
+
+# device_packages: the packages only $DEVICE gets (devices/$DEVICE/packages), one per line
+device_packages() {
+	sed 's/#.*//' "$DEVICE_DIR/packages" | awk 'NF { print $1 }'
+}
+
 # Target architecture: aarch64 (device, default) or x86_64 (fast KVM preview only).
 # Each architecture has its own build chroot, local repo and pacman cache.
 ARCH=${ARCH:-aarch64}

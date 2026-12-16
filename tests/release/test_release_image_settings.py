@@ -72,13 +72,15 @@ EXPECTED = {
 
 
 def image_packages():
-    """The package names image/mkimage.sh installs (its packages=(…) and packages+=(…))."""
+    """The package names image/mkimage.sh installs on a Plinius: its packages=(…) and packages+=(…)
+    and those of devices/ansuz/packages."""
     text = MKIMAGE.read_text()
     names = []
     for m in re.finditer(r"^packages\+?=\((.*?)\)", text, re.S | re.M):
         body = re.sub(r"#[^\n]*", "", m.group(1))
         names += body.split()
-    return names
+    device = (REPO / "devices" / "ansuz" / "packages").read_text()
+    return names + re.sub(r"#[^\n]*", "", device).split()
 
 
 def own_schema_files(packages=None):

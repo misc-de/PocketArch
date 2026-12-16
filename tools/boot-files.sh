@@ -9,23 +9,24 @@
 #
 # Usage: tools/boot-files.sh <dir with boot.img, vendor_boot.img, init_boot.img> <output dir>
 #
-# The three images must be those of the UT build pinned in tools/ut-build.sha256 (whole, headers
+# The three images must be those of the UT build pinned in devices/DEVICE/ut-build.sha256 (whole, headers
 # with the kernel command line, DTB and bootconfig included), checked before anything is unpacked.
-# The result must match tools/boot-files.sha256, measured on the device. This is no mere check of
+# The result must match devices/DEVICE/boot-files.sha256, measured on the device. This is no mere check of
 # the download: plinius-kmod is built against the symbol CRCs of exactly this kernel. A new kernel
 # needs a new plinius-kmod first, and only then new checksums in both files.
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
+load_supported_device
 
 src=${1:?usage: tools/boot-files.sh <dir with boot images> <output dir>}
 out=${2:?usage: tools/boot-files.sh <dir with boot images> <output dir>}
 command -v unpack_bootimg >/dev/null || die "unpack_bootimg missing (package android-tools)"
 for img in boot vendor_boot init_boot; do
 	[[ -f $src/$img.img ]] || die "$src/$img.img missing"
-	want=$(awk -v n="$img.img" '$1 !~ /^#/ && $2 == n { print $1 }' "$VOLLA_DIR/tools/ut-build.sha256")
+	want=$(awk -v n="$img.img" '$1 !~ /^#/ && $2 == n { print $1 }' "$DEVICE_DIR/ut-build.sha256")
 	got=$(sha256sum < "$src/$img.img")
 	[[ $want =~ ^[0-9a-f]{64}$ && ${got%% *} == "$want" ]] ||
-		die "$src/$img.img is not the one of the UT build pinned in tools/ut-build.sha256 (SHA-256 differs)"
+		die "$src/$img.img is not the one of the UT build pinned in devices/$DEVICE/ut-build.sha256 (SHA-256 differs)"
 done
 
 tmp=$(mktemp -d)
@@ -40,8 +41,8 @@ install -m644 "$tmp/boot/kernel" "$out/zImage"
 cat "$tmp"/vendor_boot/vendor_ramdisk* "$tmp/init_boot/ramdisk" > "$out/initrd.cpio.gz"
 chmod 644 "$out/initrd.cpio.gz"
 
-(cd "$out" && sha256sum --quiet -c "$VOLLA_DIR/tools/boot-files.sha256") ||
-	die "boot files differ from tools/boot-files.sha256, this kernel does not fit plinius-kmod"
+(cd "$out" && sha256sum --quiet -c "$DEVICE_DIR/boot-files.sha256") ||
+	die "boot files differ from devices/$DEVICE/boot-files.sha256, this kernel does not fit plinius-kmod"
 
 install -m644 "$src/boot.img" "$src/init_boot.img" "$out/"
 python3 -I - "$src/vendor_boot.img" "$out/vendor_boot.img" <<-'EOF'

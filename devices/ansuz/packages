@@ -1,0 +1,25 @@
+# What only the Plinius gets, next to the packages every phone gets (image/mkimage.sh)
+# Device configuration: udev, systemd units, firmware paths
+device-volla-ansuz
+# Our kernel. The image starts with the kernel of the boot files (mkimage.sh -a); its hook cannot run
+# while the image is built (no active slot there, nothing is written) and puts the kernel in place
+# with its first update on the device.
+plinius-kernel
+# Backlight device for Phosh's brightness slider and uleds, through which plinius-torch offers the
+# flash LEDs as torch
+plinius-kmod
+# MediaTek's IMS/VoLTE extension for the binder plugin of ofono
+ofono-binder-plugin-ext-mtk
+# SAR back-off, lowers the modem's transmit power while a body is near (docs/MTKRADIOEX.md)
+plinius-sar
+# GPS orbit predictions for MediaTek's GNSS daemon, a fix in seconds instead of a minute (Settings >
+# Privacy > Location > Faster GPS Fix). Also a dependency of the device package.
+plinius-epo
+# Hardware video decoding (H.264, H.265, VP9) for GStreamer apps such as Muga
+plinius-vdec
+# TensorFlow Lite on the phone's NPU, and face unlock with it, set up in Settings
+plinius-tflite
+plinius-face
+# Charges without a limit and fast from the start; stopping at 80 % and slow charging are choices in
+# Settings > Power. Enables itself.
+plinius-charge

@@ -219,6 +219,8 @@ IMEI and calibration data to the drivers.
 | Directory | Content |
 |---|---|
 | [`pkgbuilds/`](pkgbuilds) | one PKGBUILD per package, with its patches and own sources |
+| [`devices/`](devices) | one directory per phone: Halium generation, its own packages, pinned files ([how it works](devices/README.md)) |
+| [`halium/`](halium) | what a Halium generation (14, 16) means for every phone of it |
 | [`image/`](image) | the Arch image for the internal storage or the SD card (`mkimage.sh`), QEMU preview and tests |
 | [`tools/`](tools) | build chroot, package builds, boot files, signing, publishing and approval of the repository, probes |
 | [`assets/`](assets) | the diagrams of this page |
@@ -264,12 +266,12 @@ start needs: Android images, kernel, ramdisk and the boot images.
 A new system starts with the kernel of `plinius-kernel`, not UT's 6.1.145: `mkimage.sh` puts its
 `boot.img` into UT's boot partition content with the AVB data moved behind it (`plinius-kernel-avb`)
 and its `Image.gz` into the boot entry. The older `plinius-kernel` pinned in
-`image/fallback-kernel.sha256` (6.1.192) is kept in the image as the fallback; at the first start
+`devices/ansuz/fallback-kernel.sha256` (6.1.192) is kept in the image as the fallback; at the first start
 `plinius-kernel-install` gives it its boot image and boot menu entry.
 
-`tools/ut-build.sha256` pins every file of the UT build; `ut-fetch.sh`, `tools/boot-files.sh` and
+`devices/ansuz/ut-build.sha256` pins every file of the UT build; `ut-fetch.sh`, `tools/boot-files.sh` and
 `mkimage.sh` refuse a file that differs, a download or one already there. `tools/boot-files.sh` also
-checks kernel and ramdisks against `tools/boot-files.sha256`, because `plinius-kmod` is built for
+checks kernel and ramdisks against `devices/ansuz/boot-files.sha256`, because `plinius-kmod` is built for
 exactly that kernel. `tools/repo-fetch.sh` takes a channel only with its signed, current stamp
 naming exactly the database it hands out, and each package only with the SHA-256, name and version
 of its entry in that database.

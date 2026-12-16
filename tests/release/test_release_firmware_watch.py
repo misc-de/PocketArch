@@ -255,8 +255,8 @@ def test_check_fetches_json_from_the_project_server(check, monkeypatch):
 def test_the_examined_file_of_the_tree_reads(check):
     examined = check.read_examined(check.EXAMINED)
     assert ("volla-os", "volla-16.0-20261014-stable") in examined
-    # The Ubuntu Touch build the image is made from (tools/ut-build.sha256) counts as examined
-    pinned = (TOOLS / "ut-build.sha256").read_text()
+    # The Ubuntu Touch build the image is made from (devices/ansuz/ut-build.sha256) counts as examined
+    pinned = (TOOLS.parent / "devices/ansuz/ut-build.sha256").read_text()
     assert any(f"# build {b}\n" in pinned for src, b in examined if src == "ubports")
 
 

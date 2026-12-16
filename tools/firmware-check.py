@@ -4,7 +4,7 @@
 The project server lists them twice a day (tools/firmware-watch/plinius-firmware-watch); this
 compares that list with tools/firmware-watch/examined. A new build may carry fixes of the
 manufacturer's drivers (the Mali GPU driver, the modem): it is worth comparing with what the
-phone has (and, for Ubuntu Touch, with tools/ut-build.sha256), and then adding to examined.
+phone has (and, for Ubuntu Touch, with devices/ansuz/ut-build.sha256), and then adding to examined.
 
 Usage: tools/firmware-check.py [--quiet] [--url URL] [--examined FILE]
   --quiet  print nothing when there is nothing new and no error (for a session start hook)

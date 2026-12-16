@@ -46,10 +46,10 @@ image/mkimage.sh -a build/ut/04112026/android/android-rootfs.img -P -k ~/.ssh/id
   dependencies; the system bus); `tools/downloads.sh image` runs it before an image is offered.
 - The image is written to the phone with Plinius Boot, a separate PC app (microSD card by default,
   internal storage optional). Never write to the phone's partitions without the owner's consent.
-- `tools/ut-build.sha256` pins every file of that UT build (boot images, Android images).
+- `devices/ansuz/ut-build.sha256` pins every file of that UT build (boot images, Android images).
   `ut-fetch.sh` checks each file against it before use, files already there included,
   `boot-files.sh` and `mkimage.sh` check what they are given; a file that differs stops the run.
-  `tools/boot-files.sha256` pins kernel and ramdisks besides: `plinius-kmod` is built against
+  `devices/ansuz/boot-files.sha256` pins kernel and ramdisks besides: `plinius-kmod` is built against
   exactly that kernel's symbol CRCs. A new UT build needs a new `plinius-kmod` and both files anew.
 - `tools/repo-fetch.sh` checks every file against `pkgbuilds/plinius-keyring`, the channel's
   signed stamp as a phone does (channel, at most 30 days old, SHA-256 of the database) and each
@@ -66,6 +66,8 @@ image/mkimage.sh -a build/ut/04112026/android/android-rootfs.img -P -k ~/.ssh/id
 | `pkgbuilds/<pkg>/` | one PKGBUILD per package with its patches and own sources (C, Python, shell) |
 | `pkgbuilds/*-plinius/` | patched upstream apps (phoc, Phosh, GNOME Settings, Snapshot, Stevia, …), rebased on each upstream release |
 | `pkgbuilds/device-volla-ansuz/` | device configuration: udev, systemd units, firmware paths |
+| `devices/<codename>/` | one directory per phone: Halium generation, its own packages, pinned files ([devices/README.md](devices/README.md)) |
+| `halium/` | what a Halium generation (14, 16) means for every phone of it |
 | `image/` | `mkimage.sh` (the image), QEMU preview and its tests |
 | `tools/` | build chroot, package builds, boot files, signing, publishing, probes; `lib.sh` holds the shared paths |
 | `tests/` | host-side tests (pytest, C harnesses); `tests/README.md` explains the areas |

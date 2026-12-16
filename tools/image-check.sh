@@ -12,7 +12,7 @@
 # the file system keeps room for them.
 # Everything a phone needs: [plinius] with signed packages only from an https server and
 # plinius-keyring to check them, android-rootfs.img and system_dlkm.img and UT's init_boot.img as
-# pinned in tools/ut-build.sha256, plinius-kernel's kernel in zImage and boot.img (there inside
+# pinned in devices/DEVICE/ut-build.sha256, plinius-kernel's kernel in zImage and boot.img (there inside
 # valid AVB data) with an older plinius-kernel kept as the fallback, and the boot images and
 # ramdisk with the password prompt that Plinius Boot writes.
 #
@@ -20,6 +20,7 @@
 # Prints one line per check and exits 1 if any fails.
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
+load_supported_device
 
 img=${1:?usage: tools/image-check.sh IMAGE.img}
 [[ -f $img ]] || die "$img missing"
@@ -107,7 +108,7 @@ boot_holds() {
 	return "$ok"
 }
 # kept_fallback REL KERNEL: the release REL (not KERNEL) is kept with its files and modules, as
-# image/mkimage.sh puts the fallback of image/fallback-kernel.sha256 there
+# image/mkimage.sh puts the fallback of devices/DEVICE/fallback-kernel.sha256 there
 kept_fallback() {
 	local d=/var/lib/plinius-kernel/kept/$1 f
 	[[ -n $1 && $1 != "$2" ]] || return 1
@@ -141,10 +142,10 @@ pins=$(content /usr/share/plinius-boot/vendor.sha256)
 need=0
 for name in vendor vendor_dlkm; do
 	check absent "/var/lib/lxc/android/$name.img" -- "no $name.img (Plinius Boot copies it from the phone)"
-	want=$(awk -v n="android/$name.img" '$1 !~ /^#/ && $2 == n { print $1 }' "$VOLLA_DIR/tools/ut-build.sha256")
+	want=$(awk -v n="android/$name.img" '$1 !~ /^#/ && $2 == n { print $1 }' "$DEVICE_DIR/ut-build.sha256")
 	line=$(awk -v n="$name" '$3 == n' <<< "$pins")
 	check eval '[[ $want =~ ^[0-9a-f]{64}$ && ${line%% *} == "$want" && $line =~ ^[0-9a-f]{64}\ [0-9]+\ [a-z_]+$ ]]' \
-		-- "vendor.sha256 names $name.img as pinned in tools/ut-build.sha256"
+		-- "vendor.sha256 names $name.img as pinned in devices/$DEVICE/ut-build.sha256"
 	size=$(awk '{ print $2 }' <<< "$line")
 	need=$((need + ${size:-0}))
 done
@@ -162,11 +163,11 @@ installed=$(entries /var/lib/pacman/local)
 check eval 'grep -Eq " plinius-keyring-[^ ]+-[^ ]+ " <<< "$installed"' \
 	-- "plinius-keyring is installed"
 for name in android-rootfs system_dlkm; do
-	check matches "/var/lib/lxc/android/$name.img" "$VOLLA_DIR/tools/ut-build.sha256" "android/$name.img" \
-		-- "$name.img as pinned in tools/ut-build.sha256"
+	check matches "/var/lib/lxc/android/$name.img" "$DEVICE_DIR/ut-build.sha256" "android/$name.img" \
+		-- "$name.img as pinned in devices/$DEVICE/ut-build.sha256"
 done
-check matches /usr/share/plinius-boot/ut/init_boot.img "$VOLLA_DIR/tools/ut-build.sha256" init_boot.img \
-	-- "UT's init_boot.img as pinned in tools/ut-build.sha256"
+check matches /usr/share/plinius-boot/ut/init_boot.img "$DEVICE_DIR/ut-build.sha256" init_boot.img \
+	-- "UT's init_boot.img as pinned in devices/$DEVICE/ut-build.sha256"
 # UT's vendor_boot.img without systempart= on its command line (tools/boot-files.sh), so no pin
 check exists /usr/share/plinius-boot/ut/vendor_boot.img -- "UT's vendor_boot.img for halium-rebuild"
 for name in vendor_boot init_boot; do
