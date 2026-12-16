@@ -28,6 +28,7 @@ with no show named the newest episode of them all),
 the first YouTube hit for a song, tells what is new in the subscriptions (episodes not started, videos not
 played, from the last week) and records a voice memo: announced first, then recorded until the assistant
 button (any press set for the assistant, or a long press at "Nothing") ends and saves it.
+"Bildschirm aus" turns the screen off as the power button does, locking as set for that; on the locked phone too.
 Apps, Android's too, start by name ("Starte Spotify", "Kannst du die Kamera öffnen?"); a name Emilia finds
 nothing for starts the app called exactly so.
 Which data it may use is set in GNOME Settings > Assistant > Access to Your Data (data-access in org.plinius.ai): contacts,
@@ -2035,6 +2036,49 @@ def on_off_text(name, on, f, lang):
 
 KEEP_ON = re.compile(r"(lass|halt)\w*\s+(den |das )?(bildschirm|display)\s+an\b|(bildschirm|display)\s+an\s?lassen|"
                      r"keep (the )?screen on|écran allumé|(deja|mantén|mantener)\w* (la )?pantalla encendida", re.I)
+
+
+# "(Bitte / Mach den) Bildschirm aus": per language the screen, off, and what may stand around them. Any other word
+# makes it another request ("Wann geht der Bildschirm aus?", "Mach den Bildschirm nicht aus", "Bildschirm darf
+# wieder ausgehen")
+SCREEN_OFF = (
+    ({"bildschirm", "display"},
+     {"aus", "ab", "ausmachen", "ausschalten", "abschalten", "ausstellen"},
+     {"bitte", "mal", "doch", "jetzt", "kurz", "gleich", "sofort", "wieder", "und", "hey", "den", "das", "mir", "mach",
+      "mache", "machst", "machen", "schalt", "schalte", "schaltest", "schalten", "stell", "stelle", "kannst", "könntest",
+      "können", "könnten", "würdest", "würden", "du", "sie"}),
+    ({"screen", "display"},
+     {"off"},
+     {"please", "now", "just", "and", "hey", "the", "my", "turn", "switch", "can", "could", "would", "you"}),
+    ({"écran"},
+     {"éteins", "éteint", "éteindre", "éteignez"},
+     {"l", "s", "il", "te", "vous", "plaît", "plait", "maintenant", "et", "peux", "tu", "pouvez", "pourriez", "pourrais"}),
+    ({"pantalla"},
+     {"apaga", "apague", "apagar", "apágame"},
+     {"la", "por", "favor", "ahora", "y", "me", "puedes", "puede", "podrías", "podría"}),
+)
+
+
+def screen_off(text):
+    """Whether the text asks to turn the screen off, and nothing else."""
+    words = set(re.findall(r"\w+", text.lower()))
+    return any(words & screen and words & off and words <= screen | off | around for screen, off, around in SCREEN_OFF)
+
+
+def blank_screen(f, lang, rnd):
+    """The screen off through Phosh, as closing a flip cover does: it locks as set for that, and a screen that is
+    off or shows the always-on display stays as it is."""
+    try:
+        if not DRY:
+            call(SESSION, "org.gnome.ScreenSaver", "/org/gnome/ScreenSaver", "org.gnome.ScreenSaver", "SetActive",
+                 GLib.Variant("(b)", (True,)))
+    except GLib.Error as e:
+        rnd.error = f"{type(e).__name__}: {e}"
+        return P(lang, f, de="Das hat nicht geklappt.", en="That didn't work.", fr="Ça n'a pas marché.",
+                 es="Eso no ha funcionado.")
+    rnd.silent = True
+    return P(lang, f, de="Der Bildschirm ist aus.", en="The screen is off.", fr="L'écran est éteint.",
+             es="La pantalla está apagada.")
 
 
 def do_setting(text, f, lang, rnd):
@@ -7576,6 +7620,11 @@ class Round:
             self.t["answer"] = time.monotonic()
             record("u", text)
             return self.reply(text, "locked", "-", f, lang, unlock_first(f, lang))
+        if screen_off(text):  # no model needed, and whatever was talked about before
+            record("u", text)
+            f, lang = apply_prefs(self.prefs, style_of(text) == "formal", home_lang())
+            self.t["answer"] = time.monotonic()
+            return self.reply(text, "setting", "-", f, lang, blank_screen(f, lang, self))
         if unclear(text):  # heard wrong ("T S F" for "Und morgen?"): asked again, what the last answer named stays
             record("u", text)
             ctx = None if is_locked else context()

@@ -577,8 +577,76 @@ def test_a_level_is_said_with_its_percent(ai, phone, monkeypatch):
     answer(ai, monkeypatch, "volume up")
     assert ai.do_setting("Lauter", False, "en", Rnd()) == "Volume is at 60 percent."
     answer(ai, monkeypatch, "brightness off")
-    assert ai.do_setting("Bildschirm aus", False, "de", Rnd()) == "Ganz dunkel geht nicht."
+    assert ai.do_setting("Helligkeit aus", False, "de", Rnd()) == "Ganz dunkel geht nicht."
     assert len(phone.system.made("SetBrightness")) == 1
+
+
+@pytest.mark.parametrize("text", [
+    "Bildschirm aus", "Bitte Bildschirm aus.", "Mach den Bildschirm aus.", "Mach bitte den Bildschirm aus!",
+    "Schalte das Display ab", "Könnten Sie bitte den Bildschirm ausschalten?", "Display off",
+    "Turn off the screen, please.", "Éteins l'écran s'il te plaît", "Apaga la pantalla, por favor",
+])
+def test_screen_off_is_recognized(ai, text):
+    assert ai.screen_off(text)
+
+
+@pytest.mark.parametrize("text", [
+    "Bildschirm an", "Lass den Bildschirm an", "Mach den Bildschirm nicht aus", "Geht der Bildschirm gleich aus?",
+    "Bildschirm darf wieder ausgehen", "Mach ein Bildschirmfoto", "Mach das Licht aus", "Bildschirmzeit",
+    "Mach den Bildschirm dunkler", "Turn the screen on", "Schreib Tom, er soll den Bildschirm ausschalten", "Aus", "",
+])
+def test_other_requests_leave_the_screen_on(ai, text):
+    assert not ai.screen_off(text)
+
+
+@pytest.fixture
+def heard(ai, phone, monkeypatch):
+    """A request as heard, through the round: what was said, logged and kept in the history."""
+    out = types.SimpleNamespace(said=[], logged=[], turns=[], prefs=dict(ai.PREFS, language="de", address="informal"))
+    monkeypatch.setattr(ai, "llm", lambda *a, **k: pytest.fail("the screen goes off without the model"))
+    monkeypatch.setattr(ai, "prefs", lambda: out.prefs)
+    monkeypatch.setattr(ai, "log", out.logged.append)
+    monkeypatch.setattr(ai, "record", lambda kind, text="": out.turns.append((kind, text)))
+    monkeypatch.setattr(ai, "speak", lambda text, lang, then=None: out.said.append(text))
+    monkeypatch.setattr(ai, "end_round", lambda: setattr(ai, "CURRENT", None))
+
+    def say(text):
+        r = ai.Round.__new__(ai.Round)
+        r.t, r.kind, r.raw2, r.silent, r.listen = {"press": 0.0}, "command", None, False, 0
+        ai.CURRENT = r
+        r.handle(text)
+    out.say = say
+    return out
+
+
+@pytest.mark.parametrize("is_locked", [False, True])
+def test_screen_off_without_a_word(ai, phone, heard, monkeypatch, is_locked):
+    monkeypatch.setattr(ai, "locked", lambda: is_locked)
+    heard.say("Mach den Bildschirm aus.")
+    assert phone.session.made("SetActive") == [(True,)] and heard.said == [] and ai.CURRENT is None
+    assert heard.turns == [("u", "Mach den Bildschirm aus."), ("d", "Der Bildschirm ist aus.")]
+    assert heard.logged[-1]["silent"] and ("text" in heard.logged[-1]) is not is_locked
+
+
+def test_screen_off_keeps_to_the_lock_screen_setting(ai, phone, heard, monkeypatch):
+    monkeypatch.setattr(ai, "locked", lambda: True)
+    heard.prefs["lock-screen"] = False
+    heard.say("Bildschirm aus")
+    assert phone.session.made("SetActive") == [] and len(heard.said) == 1
+
+
+def test_screen_off_that_fails_is_said(ai, phone, heard, monkeypatch):
+    monkeypatch.setattr(ai, "locked", lambda: False)
+    phone.session.methods["SetActive"] = GLib.Error("no Phosh")
+    heard.say("Bildschirm aus")
+    assert heard.said == ["Das hat nicht geklappt."] and "no Phosh" in heard.logged[-1]["error"]
+
+
+def test_screen_off_in_a_dry_run_does_nothing(ai, phone, monkeypatch):
+    monkeypatch.setattr(ai, "DRY", True)
+    rnd = Rnd()
+    assert ai.blank_screen(False, "en", rnd) == "The screen is off." and rnd.silent
+    assert phone.session.made("SetActive") == []
 
 
 def test_keep_the_screen_on_is_no_brightness(ai, phone, monkeypatch):
