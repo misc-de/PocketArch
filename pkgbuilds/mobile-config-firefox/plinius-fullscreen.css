@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MPL-2.0
  *
- * Plinius: no light lines at the top and bottom of the screen in fullscreen.
+ * Plinius: no light lines at the top and bottom of the screen, in fullscreen and above a page
+ * with the toolbars below it.
  *
  * Firefox draws the web content as a card (rounded, with a margin, an outline and a separator
  * line towards the toolbars) on the toolbar colour. It takes that back only in DOM fullscreen and
@@ -17,4 +18,16 @@
     outline: none !important;
     box-shadow: none !important;
     --content-area-start-radius: 0 !important;
+}
+
+/* Firefox 162 rounds each page at the top and draws a line there, towards the toolbars above it.
+ * In the phone's layout (the condition of mobile-config-firefox's browser.css) the toolbars are
+ * below the page, so the line lay under the phone's status bar: 2 px of #5e5e62. */
+@media (max-width: 700px) {
+    @media not (-moz-pref("mcf.toolbar.positionOnTop")) {
+        #tabbrowser-tabpanels > :not(.split-view-panel) .browserContainer {
+            border-block-start: none !important;
+            --content-area-start-radius: 0 !important;
+        }
+    }
 }

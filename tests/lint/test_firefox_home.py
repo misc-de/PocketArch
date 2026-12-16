@@ -48,3 +48,14 @@ def test_release_theme_imports_it():
     assert out.splitlines() == [f'@import "{base}{name}";'
                                 for name in ("plinius-fullscreen.css", "plinius-home.css")]
     assert '"$srcdir/plinius-home.css" -t "$_theme/chrome"' in text
+
+
+def test_no_line_above_a_page_with_the_toolbars_below():
+    css = re.sub(r"/\*.*?\*/", "", (DIR / "plinius-fullscreen.css").read_text(), flags=re.S)
+    assert css.count("{") == css.count("}")
+    # Only in the phone's layout, where mobile-config-firefox puts the toolbars below the page
+    phone = css[css.index("@media (max-width: 700px)"):]
+    assert '@media not (-moz-pref("mcf.toolbar.positionOnTop"))' in phone
+    body = re.search(r"#tabbrowser-tabpanels > :not\(\.split-view-panel\) \.browserContainer \{([^{}]*)\}", phone).group(1)
+    assert "border-block-start: none !important;" in body
+    assert "--content-area-start-radius: 0 !important;" in body
