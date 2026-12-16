@@ -21,8 +21,8 @@ set where they differ):
   set up:     Android counts as set up (device_provisioned, user_setup_complete), as its setup
               wizard, which waydroid-plinius-setup hides, would leave it; the wizard's question
               about LineageOS's usage statistics is answered with no.
-  size:       once, on Android's first start: the display size of 384 dpi (8/10 of the phone's
-              480, the second of the five steps in Android's settings) instead of Android's
+  size:       once, on Android's first start: the display size of 432 dpi (9/10 of the phone's
+              480, the third of the five steps in Android's settings) instead of Android's
               default, the fourth, which shows everything larger than the phone's own apps; a
               size chosen in Android before or after stays. The font size needs nothing:
               Android's default is the second step of its own.
@@ -75,11 +75,11 @@ BOOT_POLL = 10
 STATUS_ICONS = ("clock,battery,wifi,mobile,airplane,ethernet,volume,zen,bluetooth,location,"
                 "hotspot,vpn,nfc,data_saver,rotate,headset,alarm_clock")
 # Android's display size on its first start, as a share of the phone's density (ro.sf.lcd_density
-# 480 → 384). It has to meet a step of Android's slider (SettingsLib's DisplayDensityUtils: 336,
+# 480 → 432). It has to meet a step of Android's slider (SettingsLib's DisplayDensityUtils: 336,
 # 384, 432, 480 and 538 on the phone's display), or Android lists it as a custom size. And the
 # global setting that says it was set once (Android's own display_density_forced goes away when
 # the user picks Android's default size)
-DISPLAY_SIZE = 0.8
+DISPLAY_SIZE = 0.9
 DISPLAY_SIZE_SET = "plinius_display_size"
 # What LineageOS's setup wizard sets as it ends, and its statistics, on unless it is told otherwise
 SET_UP = (("global", "device_provisioned"), ("secure", "user_setup_complete"))
