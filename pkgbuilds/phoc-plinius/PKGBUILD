@@ -2,7 +2,7 @@
 
 pkgname=phoc-plinius
 pkgver=0.59.0
-pkgrel=32
+pkgrel=33
 pkgdesc="Phosh compositor with embedded, patched wlroots 0.20.2 as upstream intends"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 url="https://gitlab.gnome.org/World/Phosh/phoc"
@@ -85,6 +85,7 @@ source=(
 	0056-seat-Without-a-shell-the-buttons-reach-the-client-shown.patch
 	0057-backend-drm-Take-off-a-doze-the-compositor-before-left-set.patch
 	0058-render-Red-while-a-change-of-the-start-system-is-not-accepted.patch
+	0059-backend-libinput-Build-with-switch-types-newer-than-.patch
 	plinius-privileged.conf
 )
 sha256sums=('SKIP'
@@ -144,6 +145,7 @@ sha256sums=('SKIP'
 	'612b50efd164bc6ded7aba16e305d1d7cf56cc9770638b49b5a687ae6652dfa6'
 	'c07e2df5584bd92f784f231e5c11d9fd1d749ff758881d5ae9dc19156f561cd2'
 	'b23d5a9a32e8c2b320387d25082a44616761840352f6e50adbed32b92c1f619b'
+	'd67755e5ceff9a4eb8f1020131831da57f6f159542ce8a6994f17d39687fcec0'
 	'66476a15e3f89600e85acae08d4a08e4d3f61d0479cf4e70b846fea03f364151')
 
 prepare() {
@@ -316,6 +318,8 @@ prepare() {
 	# Red start-up logo and plain red backgrounds, no effects, while a change of the start system
 	# (plinius-bootcheck) is not accepted, as the password prompt before
 	patch -d phoc -Np1 -i "$srcdir/0058-render-Red-while-a-change-of-the-start-system-is-not-accepted.patch"
+	# libinput 1.33 knows a switch (a lens cover) that wlroots 0.20.2 does not: ignored, no build error
+	patch -d phoc/subprojects/wlroots-0.20.x -Np1 -i "$srcdir/0059-backend-libinput-Build-with-switch-types-newer-than-.patch"
 }
 
 build() {

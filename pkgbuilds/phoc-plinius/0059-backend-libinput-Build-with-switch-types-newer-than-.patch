@@ -1,0 +1,47 @@
+From a070510cc485a37a1564d1c3c6d4f40e7d2481ae Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 07:20:47 +0100
+Subject: [PATCH] backend/libinput: Build with switch types newer than this
+ wlroots
+
+libinput 1.33 adds LIBINPUT_SWITCH_CAMERA_LENS_COVER, and the build stops
+at -Werror=switch, as it did with the keypad slide of libinput 1.31. The
+caller already logs and skips a type it does not know, so leave the
+unknown ones to it instead of listing each new one.
+---
+ backend/libinput/switch.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/backend/libinput/switch.c b/backend/libinput/switch.c
+index 2055d88f5..37c4bb563 100644
+--- a/backend/libinput/switch.c
++++ b/backend/libinput/switch.c
+@@ -27,26 +27,28 @@
+ static bool switch_type_from_libinput(enum libinput_switch type, enum wlr_switch_type *out) {
+ 	switch (type) {
+ 	case LIBINPUT_SWITCH_LID:
+ 		*out = WLR_SWITCH_TYPE_LID;
+ 		return true;
+ 	case LIBINPUT_SWITCH_TABLET_MODE:
+ 		*out = WLR_SWITCH_TYPE_TABLET_MODE;
+ 		return true;
+ #if HAVE_LIBINPUT_SWITCH_KEYPAD_SLIDE
+ 	case LIBINPUT_SWITCH_KEYPAD_SLIDE:
+ 		*out = WLR_SWITCH_TYPE_KEYPAD_SLIDE;
+ 		return true;
+ #endif
++	default: // newer than this wlroots, e.g. LIBINPUT_SWITCH_CAMERA_LENS_COVER
++		break;
+ 	}
+ 	return false;
+ }
+ 
+ static bool switch_state_from_libinput(enum libinput_switch_state state, enum wlr_switch_state *out) {
+ 	switch (state) {
+ 	case LIBINPUT_SWITCH_STATE_OFF:
+ 		*out = WLR_SWITCH_STATE_OFF;
+ 		return true;
+ 	case LIBINPUT_SWITCH_STATE_ON:
+ 		*out = WLR_SWITCH_STATE_ON;
+ 		return true;
+ 	}
