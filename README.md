@@ -4,7 +4,7 @@
   <img src="https://plinius.cais.de/images/5_plinius_quickmenue-720.webp?v=2026120803" width="250" alt="Quick settings with Wi-Fi, Bluetooth, hotspot and VNC desktop">
 </p>
 
-<p align="center"><sub><b>VOLLA PHONE PLINIUS &amp; PLINIUS PLUS</b></sub></p>
+<p align="center"><sub><b>POCKETARCH</b></sub></p>
 
 <h1 align="center">A real Linux phone,<br><em>always up to date.</em></h1>
 
@@ -26,6 +26,20 @@
   <code>Fully encrypted Linux installation</code> <code>Android apps</code> <code>Desktop mode</code>
   <code>Open source</code>
 </p>
+
+<sub><b>PHONES</b></sub>
+
+## One project, several phones
+
+PocketArch is the project, and each phone it runs on has a directory of its own in
+[devices/](devices/README.md). Packages, image builder and tests are shared.
+
+| Phone | Chip | Halium | State |
+|---|---|---|---|
+| **Volla Phone Plinius & Plinius Plus** | MediaTek Dimensity 7300 | 14 | ✅ Supported, [image to download](https://plinius.cais.de/#get) |
+| **Motorola Edge 50 Ultra** | Qualcomm Snapdragon 8s Gen 3 | 16 | ⏳ Planned, nothing to install yet |
+
+Everything below describes the Volla Phone Plinius.
 
 <sub><b>WHY PLINIUS</b></sub>
 
@@ -444,5 +458,5 @@ How the phone's hardware is reached and how to build an image yourself:
 **[TECHNICAL.md](TECHNICAL.md)** has the key facts, the full status, the architecture,
 building, and the third-party projects and licenses.
 
-<p align="center"><sub>Plinius is an independent community project, not made by Volla.<br>
+<p align="center"><sub>PocketArch is an independent community project, not made by Volla or Motorola.<br>
 Based on Arch Linux ARM. Not affiliated with or endorsed by Arch Linux.</sub></p>

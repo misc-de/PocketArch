@@ -1,4 +1,7 @@
-# Volla Plinius – Arch Linux ARM + Phosh via Halium
+# PocketArch – Arch Linux ARM + Phosh via Halium
+
+This page describes the Volla Phone Plinius, the phone PocketArch supports today. The phones and
+their files are in [devices/](devices/README.md).
 
 Goal: run a native **Arch Linux ARM** with **Phosh** as the user interface on the
 **Volla Phone Plinius** (codename `ansuz`). The hardware is reached through **Halium 14**

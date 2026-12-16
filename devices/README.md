@@ -1,7 +1,8 @@
 # Devices
 
-One directory per phone, named after its codename, all side by side. A phone names its Halium
-generation in `device.conf`; what is the same for every phone of a generation is in `halium/`.
+PocketArch is made for several phones: one directory per phone, named after its codename, all side
+by side. A phone names its Halium generation in `device.conf`; what is the same for every phone of
+a generation is in `halium/`.
 
 ```
 devices/ansuz/        Volla Phone Plinius       Halium 14

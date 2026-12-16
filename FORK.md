@@ -6,7 +6,7 @@ images for your phones. Nothing prebuilt is taken from plinius.cais.de, and your
 only your key. If you only want an image for your own phone with the published packages,
 [AGENTS.md](AGENTS.md#make-an-image-for-your-own-phone) is the shorter way.
 
-The phone is the Volla Phone Plinius (`ansuz`) with an unlocked bootloader. Images are written to
+The phone here is the Volla Phone Plinius (`ansuz`) with an unlocked bootloader. Images are written to
 it with Plinius Boot, a separate PC app with a repository of its own.
 
 ## What you need
@@ -31,8 +31,8 @@ it with Plinius Boot, a separate PC app with a repository of its own.
 ## 1. Clone and make the server yours
 
 ```
-git clone https://github.com/misc-de/Volla-Arch.git my-plinius
-cd my-plinius
+git clone https://github.com/misc-de/PocketArch.git my-pocketarch
+cd my-pocketarch
 ```
 
 Three packages fetch signed data from plinius.cais.de on the phone: the web app catalog
@@ -161,8 +161,8 @@ their channel is older than 30 days. When you publish nothing for a while, run
 
 ```
 image/mkimage.sh -a build/ut/04112026/android/android-rootfs.img -P -k ~/.ssh/id_ed25519.pub \
-    -r https://your.host/repo/aarch64 -o build/my-plinius.img
-image/test-image.sh build/my-plinius.img    # boots it in QEMU and checks what came up
+    -r https://your.host/repo/aarch64 -o build/my-phone.img
+image/test-image.sh build/my-phone.img    # boots it in QEMU and checks what came up
 ```
 
 - `-r` makes the phone take its updates from your server and trust your key.
