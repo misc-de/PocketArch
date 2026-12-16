@@ -898,7 +898,7 @@ def test_install_shows_the_progress_and_opens_the_new_app(program, gcc_world, ph
 
 def test_our_build_of_an_app_is_offered_and_installed_instead_of_arch_s(program, gcc_world, phone):
     software(phone)
-    phone.write("/usr/share/plinius-apps/recommended.list", "# Not preinstalled\nwaydroid-plinius\n")
+    phone.write("/usr/share/plinius-apps/recommended.list", "# Not preinstalled\npocketarch-waydroid\n")
     # Arch's catalog names its own package; ALARM has it, [plinius] has our build of it
     phone.app(component("id.waydro.waydroid", "Waydroid", "Android apps", pkg="waydroid",
                         categories=["System"], form_factor="mobile"),
@@ -908,20 +908,20 @@ def test_our_build_of_an_app_is_offered_and_installed_instead_of_arch_s(program,
               # Installed by hand as Arch's package: that one stays
               component("org.gnome.Snapshot", "Snapshot", "Camera", pkg="snapshot", categories=["System"],
                         form_factor="mobile"))
-    phone.package("waydroid-plinius", "1.6.3-26", repo="plinius")
-    phone.package("only-plinius", "1-1", repo="plinius")
-    phone.package("snapshot-plinius", "50-2", repo="plinius")
+    phone.package("pocketarch-waydroid", "1.6.3-26", repo="plinius")
+    phone.package("pocketarch-only", "1-1", repo="plinius")
+    phone.package("pocketarch-snapshot", "50-2", repo="plinius")
     phone.package("waydroid", "1.6.3-1")
     phone.package("snapshot", "50-1", installed=True)
-    phone.helper(["install", "waydroid-plinius"])
+    phone.helper(["install", "pocketarch-waydroid"])
     r = gcc_world.run(program, [CATALOG_READY, dump("explore")] + details_of("Waydroid", "Recommended") + [
         dump("details"), click(type="GtkButton", text="Install"),
         wait_for(type="GtkLabel", text="Waydroid is installed", timeout=10000)])
     rows = category_rows(r.dump("explore"))
     assert (rows["Recommended"], rows["System"]) == ("1 app", "2 apps")
     page = r.dump("details").within(type="AdwNavigationPage", text="Waydroid")
-    assert page.within(type="AdwPreferencesGroup", text="Details").rows() == [("Package", "waydroid-plinius 1.6.3-26")]
-    assert phone.progs.calls("pkexec") == [[str(phone.path(HELPER)), "install", "waydroid-plinius"]]
+    assert page.within(type="AdwPreferencesGroup", text="Details").rows() == [("Package", "pocketarch-waydroid 1.6.3-26")]
+    assert phone.progs.calls("pkexec") == [[str(phone.path(HELPER)), "install", "pocketarch-waydroid"]]
     assert not r.warnings()
 
 
@@ -1084,8 +1084,8 @@ def test_what_another_package_needs_is_part_of_the_system(program, gcc_world, ph
     f = phone.desktop("org.gnome.Calls", "Calls")
     phone.owns(f, "gnome-calls")
     # Needed by plinius-apps; and an add-on that is itself needed
-    phone.package("gnome-calls", "48-1", installed=True, required_by=["plinius-apps"])
-    phone.package("plinius-apps", "1-1", installed=True)
+    phone.package("gnome-calls", "48-1", installed=True, required_by=["pocketarch-apps"])
+    phone.package("pocketarch-apps", "1-1", installed=True)
     g = phone.desktop("org.gnome.Clocks", "Clocks")
     phone.owns(g, "gnome-clocks")
     phone.package("gnome-clocks", "48-1", installed=True, required_by=["gnome-clocks-extra"])
@@ -1171,8 +1171,8 @@ def test_each_installed_app_shows_where_it_comes_from(program, gcc_world, phone)
     gcc_world.extra_env["XDG_DATA_DIRS"] = f"{gcc_world.data_dir}:{exports}"
     phone.owns(phone.desktop("org.mozilla.firefox", "Firefox"), "firefox")
     phone.package("firefox", "140.0-1", installed=True)
-    phone.owns(phone.desktop("org.gnome.Calls", "Calls"), "gnome-calls-plinius")
-    phone.package("gnome-calls-plinius", "48-2", installed=True, repo="plinius")
+    phone.owns(phone.desktop("org.gnome.Calls", "Calls"), "pocketarch-gnome-calls")
+    phone.package("pocketarch-gnome-calls", "48-2", installed=True, repo="plinius")
     # Installed from a file (pacman -U): in no repo
     phone.owns(phone.desktop("org.own.Tool", "Tool"), "own-tool")
     # A repo added by hand keeps its name
@@ -1182,8 +1182,8 @@ def test_each_installed_app_shows_where_it_comes_from(program, gcc_world, phone)
     phone.desktop("org.local.Script", "Script")
     phone.desktop("waydroid.org.fdroid.fdroid", "F-Droid", extra="Categories=X-WayDroid-App;\n")
     # Waydroid itself has the category of its apps, but is a package of ours
-    phone.owns(phone.desktop("Waydroid", "Waydroid", extra="Categories=X-WayDroid-App;Utility;\n"), "waydroid-plinius")
-    phone.package("waydroid-plinius", "1.6.3-34", installed=True, repo="plinius")
+    phone.owns(phone.desktop("Waydroid", "Waydroid", extra="Categories=X-WayDroid-App;Utility;\n"), "pocketarch-waydroid")
+    phone.package("pocketarch-waydroid", "1.6.3-34", installed=True, repo="plinius")
     phone.desktop("plinius-webapp-0123abcd", "News")
     phone.desktop("org.plinius.DOSGame.Doom_1a2b", "Doom", extra="Categories=Game;\nX-Plinius-DOS-Game=Doom\n")
     phone.desktop("org.example.Flat", "Flat", where=exports / "applications")
@@ -1313,7 +1313,7 @@ def flatpak_catalog(phone, furihub=False):
     phone.package("gnome-maps")
     phone.package("gnome-music")
     phone.package("gnome-control-center", "51.1-1")
-    phone.package("gnome-control-center-plinius", "51.1-96", installed=True, provides=["gnome-control-center=51.1"],
+    phone.package("pocketarch-gnome-control-center", "51.1-96", installed=True, provides=["gnome-control-center=51.1"],
                   repo="plinius")
     phone.flatpak(installed=[("org.gnome.Music", "flathub")],
                   furihub=["app/org.example.Furi/aarch64/stable"] if furihub else [])
@@ -1597,7 +1597,7 @@ UPDATE_NOW = [settle(), CHECKED, click(type="GtkButton", text="Update Now")]
                                                      (True, True, 7)])
 def test_update_steps_with_and_without_flathub(program, gcc_world, phone, flathub, android, steps):
     phone.flatpak(remotes=["flathub"] if flathub else [])
-    # With waydroid-plinius, Android's image is a step of its own (plinius-pkg: "::plinius:: android")
+    # With pocketarch-waydroid, Android's image is a step of its own (plinius-pkg: "::plinius:: android")
     if android:
         phone.write(ANDROID_IMAGE, "#!/bin/sh\n", mode=0o755)
     release = gcc_world.tmp / "release"

@@ -13,12 +13,12 @@ import pytest
 from conftest import PKG
 from system_helpers import call_scriptlet, rewritten_copy, run, scriptlet
 
-SRC = PKG / "plinius-ssh" / "plinius-ssh-set"
-HOSTKEYS = PKG / "plinius-ssh" / "plinius-ssh-hostkeys"
-SHIPPED_CONF = (PKG / "plinius-ssh" / "plinius-ssh.conf").read_text()
-HOSTKEYS_CONF = (PKG / "plinius-ssh" / "30-plinius-hostkeys.conf").read_text()
-CRYPTO_CONF = (PKG / "plinius-ssh" / "20-plinius-crypto.conf").read_text()
-DEVICE_CONF = (PKG / "device-volla-ansuz" / "50-plinius.conf").read_text()
+SRC = PKG / "pocketarch-ssh" / "plinius-ssh-set"
+HOSTKEYS = PKG / "pocketarch-ssh" / "plinius-ssh-hostkeys"
+SHIPPED_CONF = (PKG / "pocketarch-ssh" / "plinius-ssh.conf").read_text()
+HOSTKEYS_CONF = (PKG / "pocketarch-ssh" / "30-plinius-hostkeys.conf").read_text()
+CRYPTO_CONF = (PKG / "pocketarch-ssh" / "20-plinius-crypto.conf").read_text()
+DEVICE_CONF = (PKG / "plinius-device" / "50-plinius.conf").read_text()
 # /etc/pam.d/sshd and /etc/ssh/sshd_config.d/99-archlinux.conf as openssh ships them
 ARCH_PAM = ("#%PAM-1.0\n\nauth      include   system-remote-login\n"
             "account   include   system-remote-login\npassword  include   system-remote-login\n"
@@ -228,7 +228,7 @@ def test_pre_remove_deletes_every_jump_and_the_chain(tmp_path, fake_bin):
     sshd_conf.write_text("x")
     pam = tmp_path / "pam.sshd"
     pam.write_text(ARCH_PAM.replace("\nauth ", f"\n{PAM_NOTE}\n{PAM_LINE}\nauth ", 1))
-    script = scriptlet("plinius-ssh", tmp_path, scriptlet_paths(tmp_path, fake_bin, {
+    script = scriptlet("pocketarch-ssh", tmp_path, scriptlet_paths(tmp_path, fake_bin, {
         "/etc/ssh/sshd_config.d/40-plinius-ssh.conf": sshd_conf, "/etc/pam.d/sshd": pam}),
         check_left=("rm -f /etc/", "/etc/pam.d"))
     for tool in ("iptables-legacy", "ip6tables-legacy"):
@@ -256,7 +256,7 @@ def test_pre_remove_deletes_every_jump_and_the_chain(tmp_path, fake_bin):
 
 
 def test_pre_remove_stops_if_a_jump_cannot_be_deleted(tmp_path, fake_bin):
-    script = scriptlet("plinius-ssh", tmp_path, scriptlet_paths(tmp_path, fake_bin))
+    script = scriptlet("pocketarch-ssh", tmp_path, scriptlet_paths(tmp_path, fake_bin))
     for tool in ("iptables-legacy", "ip6tables-legacy"):
         fake_bin.stub(tool, 'case $2 in -S) echo "-A INPUT -p tcp --dport 22 -j plinius-ssh" ;; '
                       '-D) exit 1 ;; esac')
@@ -267,7 +267,7 @@ def test_pre_remove_stops_if_a_jump_cannot_be_deleted(tmp_path, fake_bin):
 
 
 def scriptlet_paths(tmp_path, fake_bin, extra=None):
-    """Every path of plinius-ssh.install, in tmp_path or as stubs."""
+    """Every path of pocketarch-ssh.install, in tmp_path or as stubs."""
     (tmp_path / "ssh").mkdir(exist_ok=True)
     return {"/etc/ssh/sshd_config.d/40-plinius-ssh.conf": tmp_path / "none.conf",
             "/etc/pam.d/sshd": tmp_path / "none.pam",
@@ -281,7 +281,7 @@ def scriptlet_paths(tmp_path, fake_bin, extra=None):
 def test_post_install_applies_and_stops_the_local_socket(tmp_path, fake_bin, func):
     paths = scriptlet_paths(tmp_path, fake_bin)
     fake_bin.stub("plinius-ssh-set", "exit 1")
-    script = scriptlet("plinius-ssh", tmp_path, paths)
+    script = scriptlet("pocketarch-ssh", tmp_path, paths)
     fake_bin.stub("systemctl")
     r = call_scriptlet(script, func, fake_bin.env(isolated=True))
     assert r.returncode == 0
@@ -298,7 +298,7 @@ def test_post_upgrade_brings_existing_host_keys_in_line(tmp_path, fake_bin):
     # A failing key tool does not stop the update
     fake_bin.stub("plinius-ssh-hostkeys", f'echo hostkeys >> "{order}"; exit 1')
     fake_bin.stub("plinius-ssh-set", f'echo set >> "{order}"')
-    script = scriptlet("plinius-ssh", tmp_path, paths)
+    script = scriptlet("pocketarch-ssh", tmp_path, paths)
     fake_bin.stub("systemctl")
     r = call_scriptlet(script, "post_upgrade", fake_bin.env(isolated=True))
     assert r.returncode == 0
@@ -463,7 +463,7 @@ def test_real_sshd_keeps_the_algorithms_when_the_host_key_file_was_changed(ssh, 
 
 def test_the_algorithms_are_no_backup_file_and_come_first():
     import re
-    pkgbuild = (PKG / "plinius-ssh" / "PKGBUILD").read_text()
+    pkgbuild = (PKG / "pocketarch-ssh" / "PKGBUILD").read_text()
     backup = re.search(r"^backup=\(([^)]*)\)", pkgbuild, re.M).group(1).split()
     assert "etc/ssh/sshd_config.d/30-plinius-hostkeys.conf" in backup
     assert not [f for f in backup if "crypto" in f]
@@ -588,11 +588,11 @@ def test_hostkeys_failing_keygen_leaves_no_half_key(tmp_path, fake_bin):
 
 
 def test_sshdgenkeys_dropin_runs_the_script_every_start():
-    unit = unit_settings((PKG / "plinius-ssh" / "sshdgenkeys.conf").read_text())
+    unit = unit_settings((PKG / "pocketarch-ssh" / "sshdgenkeys.conf").read_text())
     # Empty first: the lists of openssh's unit are reset (its conditions ask for missing files only)
     assert unit["Unit"]["ConditionPathExists"] == [""]
     assert unit["Service"]["ExecStart"] == ["", "/usr/lib/plinius-ssh/plinius-ssh-hostkeys"]
-    pkgbuild = (PKG / "plinius-ssh" / "PKGBUILD").read_text()
+    pkgbuild = (PKG / "pocketarch-ssh" / "PKGBUILD").read_text()
     assert ('"$pkgdir/usr/lib/systemd/system/sshdgenkeys.service.d/plinius-ssh.conf"'
             in pkgbuild)
     assert ("plinius-ssh-set plinius-ssh-hostkeys plinius-ssh-userkey"
@@ -628,8 +628,8 @@ def unit_settings(text):
 
 # ---- plinius-ssh-userkey: ~/.ssh/authorized_keys and an Ed25519 key for every user ----
 
-USERKEY = PKG / "plinius-ssh" / "plinius-ssh-userkey"
-USERKEY_UNIT = PKG / "plinius-ssh" / "plinius-ssh-userkey.service"
+USERKEY = PKG / "pocketarch-ssh" / "plinius-ssh-userkey"
+USERKEY_UNIT = PKG / "pocketarch-ssh" / "plinius-ssh-userkey.service"
 
 
 @pytest.fixture
@@ -708,7 +708,7 @@ def test_userkey_unit_runs_for_people_only_and_while_something_is_missing():
     assert unit["Service"] == {"Type": ["oneshot"],
                                "ExecStart": ["/usr/lib/plinius-ssh/plinius-ssh-userkey"]}
     assert unit["Install"]["WantedBy"] == ["default.target"]
-    pkgbuild = (PKG / "plinius-ssh" / "PKGBUILD").read_text()
+    pkgbuild = (PKG / "pocketarch-ssh" / "PKGBUILD").read_text()
     assert ('install -Dm644 plinius-ssh-userkey.service -t "$pkgdir/usr/lib/systemd/user"'
             in pkgbuild)
     # Enabled by the package, for every user at once

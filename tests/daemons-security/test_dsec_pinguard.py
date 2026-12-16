@@ -15,7 +15,7 @@ import pytest
 from conftest import PKG
 from dsec_helpers import CDIR, FakeUnixServer, build, run_harness, san_env
 
-PINGUARD = PKG / "plinius-pinguard"
+PINGUARD = PKG / "pocketarch-pinguard"
 ALICE, BOB, ROOT = 1001, 1002, 0
 
 

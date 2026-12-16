@@ -10,7 +10,7 @@ import pytest
 
 from dhw_harness import PKG, build_harness, run, sandboxed_source
 
-SRC = PKG / "plinius-mce" / "plinius-mce.c"
+SRC = PKG / "pocketarch-mce" / "plinius-mce.c"
 
 HARNESS = r"""
 #include <glib.h>

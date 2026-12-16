@@ -1,0 +1,100 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+
+pkgname=pocketarch-appaccess
+pkgver=0.2
+pkgrel=16
+pkgdesc="Per app: cameras, FIDO keys, network, microphone, SMS and calls allowed, refused or asked for, with the attempts counted (cgroup BPF, WirePlumber, ofono2mm), for GNOME Settings"
+arch=(aarch64 x86_64)
+# The daemon and the agent are MIT; the BPF programs are GPL-2.0-only (the kernel's helpers ask for it)
+license=(MIT GPL-2.0-only)
+# Kernel: CONFIG_CGROUP_BPF, CONFIG_BPF_SYSCALL, ring buffers (5.8), cgroup v2; no BPF LSM (on
+# arm64, 6.1 cannot attach BPF to kernel functions). The app pages of pocketarch-gnome-control-center
+# ask over D-Bus (org.plinius.AppAccess1); the agent asks the user in the session. The microphone
+# is decided in WirePlumber (find-plinius-microphone-access.lua: permission managers, ProcUtils,
+# Conf of a single file, file-monitor-api); PipeWire makes the stand-in an asked app sees
+# (60-plinius-microphone-ask.conf).
+depends=(glib2 libbpf systemd)
+# The questions in Phosh's access dialog with its three buttons (0109); without it notifications
+optdepends=("pocketarch-phosh>=0.59.0-21: the questions in Phosh's access dialog"
+	"wireplumber>=0.5.19: the microphone per app")
+makedepends=(clang llvm)
+_langs=(de es fr it nl pl pt ru)
+# Named plinius-appaccess before: pocketarch-transition brings phones over
+conflicts+=('plinius-appaccess<1:0')
+source=(appaccess.h
+	appaccess.bpf.c
+	plinius-appaccessd.c
+	plinius-appaccess-agent.c
+	plinius-appaccessd.service
+	plinius-appaccess-agent.service
+	org.plinius.AppAccess1.conf
+	org.plinius.AppAccess1.service
+	plinius-appaccess-microphone.lua
+	find-plinius-microphone-access.lua
+	70-plinius-microphone-access.conf
+	60-plinius-microphone-ask.conf
+	LICENSE
+	"${_langs[@]/%/.po}")
+sha256sums=('032858997d14510200c52add27e5d065c08342a3ee83d587e316f347c4af451a'
+	'09cb4e0cb3a27e2f76c216d26d61f6e6ba2d9e59873255542df1d349f1a27b0c'
+	'ff0242012d766808cbebda30f3782eb8655fe347882e34218ae0e99e04834d10'
+	'5dbd2568b5ededbb0162f616f7a17fa3fdd2004e91e6849a2aaf62518f9c2c28'
+	'59b6e7211aa8859fa6e686fbca442db86bc121fb68aa2f2be5e976f5cd7522c9'
+	'eb0babe5d6011e68c4d64ef7aee063edb34f9763db76fb9c2e88f7cc57a499d8'
+	'9a2d317ba5fee917ef4af03a2c3b6a91d0ca95de03ca555ab36c701c0691da71'
+	'd70007d74bf1885397cb1e4994fd5a07ce70996045f7db79825b7ad5cd8e3e41'
+	'fa7ceca165818b58fd7c8989ac83838cb2d3d493940207f02e197b9dca598d0c'
+	'e4a85409c0d84faa96b4c26d4bbd076c6c096e1a34b07a869b532af0eb2e7a0d'
+	'92afd5acca56fdbeb243da3b6a0cb48480039cc3c5c9232391cb4895e608ad27'
+	'ef1da4ab76a4eaa88c3a1e5c9fc518e63b4a831bdcec509bdab6533ee22e2636'
+	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
+	'4470a14101a6263bbb6bd196a0caa68f03f442bfce7c3348ddaceeae955566ef'
+	'1cd40563a1a6202f17e2060eb87b9e455d0e712ed45ca98dbbbdb131f0404093'
+	'6533dcd1fc4aedc9660dcecd14eae33bc8810af87dc6f43b6b2f409c48dc947f'
+	'9414c0928ecc6798adcc0fe22bba895165387b4a8440b87a01329aee199d8411'
+	'57f2ff29911a5f02362381198fb1164d1d596716e27803f97628b811a0061dca'
+	'97220808840bcb948b346e504371229a863b2ad9205cf8e3c7e4b85892c9ee96'
+	'5ccdcf47a3bbaafe14f6b00770f498a8cfc5d59748a86c2bb3c298b50be852bb'
+	'15e1266223883c12c411957ca4b8f5882b4bd1764d8e963e0713d6e255134030')
+
+build() {
+	# -g: libbpf reads the map definitions from the BTF
+	# The BTF's line info names the source without the build directory
+	clang -target bpf -O2 -g -fdebug-prefix-map="$srcdir"=. -Wall -I. \
+		-c appaccess.bpf.c -o appaccess.bpf.o
+	# Without DWARF, only the BTF is needed
+	llvm-strip -g appaccess.bpf.o
+	# shellcheck disable=SC2086,SC2046
+	${CC:-cc} $CPPFLAGS $CFLAGS -std=gnu11 -Wall -Wextra -Wno-unused-parameter -I. \
+		-o plinius-appaccessd plinius-appaccessd.c $(pkg-config --cflags --libs gio-unix-2.0 libbpf) $LDFLAGS
+	# shellcheck disable=SC2086,SC2046
+	${CC:-cc} $CPPFLAGS $CFLAGS -std=gnu11 -Wall -Wextra -Wno-unused-parameter \
+		-o plinius-appaccess-agent plinius-appaccess-agent.c $(pkg-config --cflags --libs gio-unix-2.0) $LDFLAGS
+	for l in "${_langs[@]}"; do
+		msgfmt --check -o "$l.mo" "$l.po"
+	done
+}
+
+package() {
+	install -Dm755 plinius-appaccessd plinius-appaccess-agent -t "$pkgdir/usr/lib/plinius-appaccess"
+	install -Dm644 appaccess.bpf.o -t "$pkgdir/usr/lib/plinius-appaccess"
+	install -Dm644 plinius-appaccessd.service -t "$pkgdir/usr/lib/systemd/system"
+	install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
+	ln -s ../plinius-appaccessd.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
+	# The question, in the session of whoever is signed in
+	install -Dm644 plinius-appaccess-agent.service -t "$pkgdir/usr/lib/systemd/user"
+	install -d "$pkgdir/usr/lib/systemd/user/graphical-session.target.wants"
+	ln -s ../plinius-appaccess-agent.service "$pkgdir/usr/lib/systemd/user/graphical-session.target.wants/"
+	install -Dm644 org.plinius.AppAccess1.conf -t "$pkgdir/usr/share/dbus-1/system.d"
+	install -Dm644 org.plinius.AppAccess1.service -t "$pkgdir/usr/share/dbus-1/system-services"
+	install -d -m755 "$pkgdir/etc/plinius-appaccess"
+	# The microphone: the hook in WirePlumber, its decisions as a library (require)
+	install -Dm644 plinius-appaccess-microphone.lua -t "$pkgdir/usr/share/wireplumber/scripts/lib"
+	install -Dm644 find-plinius-microphone-access.lua -t "$pkgdir/usr/share/wireplumber/scripts/plinius"
+	install -Dm644 70-plinius-microphone-access.conf -t "$pkgdir/usr/share/wireplumber/wireplumber.conf.d"
+	install -Dm644 60-plinius-microphone-ask.conf -t "$pkgdir/usr/share/pipewire/pipewire.conf.d"
+	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
+	for l in "${_langs[@]}"; do
+		install -Dm644 "$l.mo" "$pkgdir/usr/share/locale/$l/LC_MESSAGES/plinius-appaccess.mo"
+	done
+}

@@ -1,4 +1,4 @@
-# plinius-login-keyring (pkgbuilds/plinius-login-keyring): the Password Store opens with the PIN
+# plinius-login-keyring (pkgbuilds/pocketarch-login-keyring): the Password Store opens with the PIN
 # or a password of its own. Tested here: the session start (the greeter's first-start choice,
 # version 0.1's device key until the first PIN, the hold for unlock prompts until the lock screen
 # was unlocked), the lock screen's step (lock-screen-hook and "lock-screen"), the mode for
@@ -19,7 +19,7 @@ import pytest
 
 from conftest import PKG, load_script
 
-DIR = PKG / "plinius-login-keyring"
+DIR = PKG / "pocketarch-login-keyring"
 SCRIPT = DIR / "plinius-login-keyring"
 BASE = "/org/freedesktop/secrets/collection/"
 DUMMY_KEY = b"k" * 40
@@ -930,7 +930,7 @@ def keyring_file(tmp_path, hash_byte, name="login.keyring"):
 
 def test_lock_screen_writes_an_old_keyring_anew_with_scrypt(mod, lock, tmp_path):
     """A keyring file with SHA-256 rounds gets the same PIN once more: gnome-keyring writes it
-    anew, with scrypt (gnome-keyring-plinius 0003)."""
+    anew, with scrypt (pocketarch-gnome-keyring 0003)."""
     keyring_file(tmp_path, 0)
     code, s = lock({BASE + "login": login(password=PIN)})
     assert code == 0 and ("change", BASE + "login", PIN, PIN) in s.log
@@ -1175,7 +1175,7 @@ def test_hook_is_listed_after_the_pin_and_the_pattern():
     (with the PIN) or a right pattern, and the result is the same as before it was there."""
     rule = re.compile(r"^(auth)\s+(\[[^]]*\]|\S+)\s+(\S+)\s*(.*)$")
     lines = [list(rule.match(line).groups())
-             for line in (PKG / "phosh-plinius" / "phosh.pam").read_text().splitlines()
+             for line in (PKG / "pocketarch-phosh" / "phosh.pam").read_text().splitlines()
              if line.startswith("auth")]
 
     def controls(text):
@@ -1230,14 +1230,14 @@ def test_hook_is_listed_after_the_pin_and_the_pattern():
 
 def test_gnome_keyring_waits_for_the_same_marker(mod):
     """gnome-keyring-plinius holds unlock prompts while this program's "hold" exists."""
-    patch = (PKG / "gnome-keyring-plinius" /
+    patch = (PKG / "pocketarch-gnome-keyring" /
              "0002-secret-unlock-Wait-for-the-lock-screen-instead-of-pr.patch").read_text()
     assert ('g_build_filename (g_get_user_runtime_dir (), "plinius-login-keyring", "hold", NULL)'
             in patch)
     assert mod.marker("hold").endswith("/plinius-login-keyring/hold")
-    pkgbuild = (PKG / "gnome-keyring-plinius" / "PKGBUILD").read_text()
+    pkgbuild = (PKG / "pocketarch-gnome-keyring" / "PKGBUILD").read_text()
     assert "replaces=(gnome-keyring)" in pkgbuild
-    assert "gnome-keyring-plinius" in (DIR / "PKGBUILD").read_text()
+    assert "pocketarch-gnome-keyring" in (DIR / "PKGBUILD").read_text()
 
 
 # --- The install script: pam_gnome_keyring in /etc/pam.d/passwd -------------------------------
@@ -1249,7 +1249,7 @@ PASSWD = ("#%PAM-1.0\nauth\t\tinclude\t\tsystem-auth\naccount\t\tinclude\t\tsyst
 
 def install_script(tmp_path, *calls):
     f = tmp_path / "passwd"
-    script = (DIR / "plinius-login-keyring.install").read_text().replace("/etc/pam.d/passwd", str(f))
+    script = (DIR / "pocketarch-login-keyring.install").read_text().replace("/etc/pam.d/passwd", str(f))
     (tmp_path / "install.sh").write_text(script + "\n" + "\n".join(calls) + "\n")
     subprocess.run(["bash", str(tmp_path / "install.sh")], check=True)
     return f

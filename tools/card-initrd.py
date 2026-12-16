@@ -28,7 +28,7 @@ def fail(text):
 
 def zstd_window(data):
     """The window size of the zstd frame at the start of DATA (RFC 8878, 3.1.1.1), as boot-image
-    of plinius-crypt reads it."""
+    of pocketarch-crypt reads it."""
     if data[:4] != ZSTD_MAGIC:
         fail("no zstd frame")
     descriptor = data[4]

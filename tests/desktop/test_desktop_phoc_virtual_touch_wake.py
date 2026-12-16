@@ -1,4 +1,4 @@
-# phoc-plinius 0051: the phone's screen shown on a PC (PhoneBridge) taps through a virtual
+# pocketarch-phoc 0051: the phone's screen shown on a PC (PhoneBridge) taps through a virtual
 # touchscreen (uinput). While the always-on display dozed, phoc dropped those taps like the panel's
 # own (0016), and the PC showed the clock with no way to wake the phone.
 #
@@ -16,7 +16,7 @@ import pytest
 from conftest import PKG, compile_c
 from prepare_helper import Unavailable, run_prepare
 
-PHOC = PKG / "phoc-plinius"
+PHOC = PKG / "pocketarch-phoc"
 PATCH = next(PHOC.glob("0051-seat-*.patch"))
 
 PANEL = "/sys/devices/platform/soc/11013000.spi3/spi_master/spi3/spi3.0/input/input4/event4"
@@ -41,7 +41,7 @@ def test_pkgbuild_applies_it_after_0050_and_bumps_pkgrel():
 def prepared(tmp_path_factory):
     work = tmp_path_factory.mktemp("phoc-virtual-touch")
     try:
-        r = run_prepare("phoc-plinius", work)
+        r = run_prepare("pocketarch-phoc", work)
     except Unavailable as e:
         pytest.skip(str(e))
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]

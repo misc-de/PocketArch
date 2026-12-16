@@ -19,7 +19,7 @@ import desktop_fakes as fakes
 from conftest import PKG, load_script
 from desktop_mainrun import run_as_main
 
-TOUCH = PKG / "plinius-touch-controls" / "plinius-touch-controls.py"
+TOUCH = PKG / "pocketarch-touch-controls" / "plinius-touch-controls.py"
 
 
 @pytest.fixture(scope="module")
@@ -174,7 +174,7 @@ def test_key_table(mod):
 def test_the_dos_installers_games_get_keys_the_controls_have(mod):
     """Each game's controls in the DOS Installer (presets.TOUCH_GAMES) fit: known keys, no list
     longer than the controls take, the same limits."""
-    presets = load_script(PKG / "plinius-dos-installer" / "presets.py", "presets_for_touch")
+    presets = load_script(PKG / "pocketarch-dos-installer" / "presets.py", "presets_for_touch")
     assert presets.TOUCH_LISTS == {"buttons": mod.MAX_BUTTONS, "small": mod.MAX_SMALL,
                                    "keys": mod.MAX_KEYS}
     assert set(presets.TOUCH_STICKS) == set(mod.STICKS)

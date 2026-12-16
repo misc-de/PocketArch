@@ -8,7 +8,7 @@ import pytest
 
 from conftest import PKG, load_script
 
-DIR = PKG / "waydroid-plinius"
+DIR = PKG / "pocketarch-waydroid"
 SCRIPT = DIR / "waydroid-plinius-stop-app"
 HELPER = "/usr/lib/waydroid-plinius/waydroid-plinius-stop-app"
 
@@ -129,7 +129,7 @@ def test_package_installs_helper_and_policy():
 
 
 def test_usage_calls_this_helper_through_pkexec():
-    patch = (PKG / "gnome-usage-plinius" / "0004-app-item-Let-Android-apps-be-quit.patch").read_text()
+    patch = (PKG / "pocketarch-gnome-usage" / "0004-app-item-Let-Android-apps-be-quit.patch").read_text()
     assert f'ANDROID_STOP_HELPER = "{HELPER}"' in patch
     assert '"pkexec", ANDROID_STOP_HELPER, (!) package' in patch
     # Android itself: the session ends, as the launcher's own "Stop session" action does

@@ -19,7 +19,7 @@ from boot_helpers import (PAGE, BootImageServer, boot_image_namespace, init_boot
                           write, zstd_pipe)
 from conftest import PKG
 
-SCRIPT = PKG / "plinius-crypt" / "halium-rebuild"
+SCRIPT = PKG / "pocketarch-crypt" / "halium-rebuild"
 MiB = 1 << 20
 # Small partitions: vendor_boot keeps 1 MiB at its end free, the images here are some 60 kB
 VENDOR_PART = MiB + 512 * 1024
@@ -72,7 +72,7 @@ class Rig:
               b'[[ -z ${FAKE_WALLPAPER:-} ]] || install -D -m644 "$FAKE_WALLPAPER" '
               b'"$1/usr/share/plinius-crypt/glass-background.bin"\n')
         # card-initrd: tools/card-initrd.py, as the package installs it
-        shutil.copy(PKG / "plinius-crypt" / "card-initrd", self.lib / "card-initrd")
+        shutil.copy(PKG / "pocketarch-crypt" / "card-initrd", self.lib / "card-initrd")
         for f in ("halium-rebuild", "boot-image", "look-files"):
             (self.lib / f).chmod(0o755)
         self.conf, self.boot, self.offered = t / "conf", t / "boot", t / "offered"
@@ -946,6 +946,6 @@ def test_trial_needs_the_images_in_the_partitions(rig):
 # --- the scripts hook: a new halium-rebuild puts the ramdisk together anew -------------------------
 
 def test_scripts_hook_also_follows_halium_rebuild():
-    hook = (PKG / "plinius-crypt" / "96-plinius-crypt-scripts.hook").read_text()
+    hook = (PKG / "pocketarch-crypt" / "96-plinius-crypt-scripts.hook").read_text()
     targets = re.findall(r"^Target = (\S+)$", hook, re.M)
     assert targets == ["usr/lib/plinius-crypt/boot-image", "usr/lib/plinius-crypt/halium-rebuild"]

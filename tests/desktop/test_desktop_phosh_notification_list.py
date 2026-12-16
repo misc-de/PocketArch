@@ -1,4 +1,4 @@
-# phosh-plinius 0143: Phosh's notification list on org.plinius.Notifications1 for the voice assistant
+# pocketarch-phosh 0143: Phosh's notification list on org.plinius.Notifications1 for the voice assistant
 # ("Gibt's was Neues?"). plinius_reader_allowed() runs here as it is in the patch, compiled against GLib
 # with /proc/PID/cgroup moved to tmp_path (a pidfd's fdinfo stays the real one); the rest is checked in
 # the patch text.
@@ -10,7 +10,7 @@ import pytest
 
 from conftest import PKG, compile_c
 
-PHOSH_PATCH = next((PKG / "phosh-plinius").glob("0143-notify-manager-*.patch"))
+PHOSH_PATCH = next((PKG / "pocketarch-phosh").glob("0143-notify-manager-*.patch"))
 
 HARNESS = r"""
 #define _GNU_SOURCE
@@ -181,6 +181,6 @@ def test_phosh_lists_nothing_while_locked_and_no_bodies():
 
 
 def test_phosh_pkgbuild_applies_0143():
-    pkgbuild = (PKG / "phosh-plinius" / "PKGBUILD").read_text()
+    pkgbuild = (PKG / "pocketarch-phosh" / "PKGBUILD").read_text()
     assert pkgbuild.count(PHOSH_PATCH.name) == 2
     assert f'patch -d phosh -Np1 -i "$srcdir/{PHOSH_PATCH.name}"' in pkgbuild

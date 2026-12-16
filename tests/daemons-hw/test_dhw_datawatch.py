@@ -9,7 +9,7 @@ import pytest
 from dhw_harness import PKG, build_harness, run, sandboxed_source
 from test_dhw_satellite_bus import FAKEBUS, HARNESS_MAIN
 
-DW = PKG / "plinius-datawatch"
+DW = PKG / "pocketarch-datawatch"
 
 HARNESS = FAKEBUS + r"""
 static GBusNameAppearedCallback nm_appeared;

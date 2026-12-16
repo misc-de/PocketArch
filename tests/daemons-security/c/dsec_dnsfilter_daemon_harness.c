@@ -23,7 +23,7 @@
 #include "dsec_fakebus.h"
 
 #define main dnsfilter_main
-#include "plinius-dnsfilter/plinius-dnsfilter.c"
+#include "pocketarch-dnsfilter/plinius-dnsfilter.c"
 #undef main
 
 static const char *const status_names[] = {

@@ -1,4 +1,4 @@
-# phosh-plinius 0112: native apps (geoclue's AuthorizeApp) ask for the location with Allow Once,
+# pocketarch-phosh 0112: native apps (geoclue's AuthorizeApp) ask for the location with Allow Once,
 # Always Allow and Don't Allow, and the answer is remembered in the permission store as
 # xdg-desktop-portal remembers it for Flatpak apps: table and id "location", the app's entry
 # [accuracy, last use]. location-permission.c of the patch looks the entry up, decides whether
@@ -15,7 +15,7 @@ import pytest
 
 from conftest import PKG, REPO, compile_c, load_script
 
-PHOSH = PKG / "phosh-plinius"
+PHOSH = PKG / "pocketarch-phosh"
 PATCH = next(PHOSH.glob("0112-location-manager-*.patch"))
 ONCE_PATCH = next(PHOSH.glob("0109-portal-access-manager-*.patch"))
 HARNESS = Path(__file__).parent / "c/phosh_location_permission_harness.c"

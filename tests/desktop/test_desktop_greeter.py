@@ -32,7 +32,7 @@ from gi.repository import Gio, GLib, Graphene  # noqa: E402
 import desktop_fakes as fakes  # noqa: E402
 from conftest import PKG, load_script  # noqa: E402
 
-GREETER = PKG / "plinius-greeter"
+GREETER = PKG / "pocketarch-greeter"
 POWER_KEY = 0x1008FF2A
 ESCAPE_KEY = 0xFF1B
 
@@ -901,7 +901,7 @@ def test_password_request_of_another_user(config_mod, root):
 
 
 def test_password_service_lets_the_first_pin_be_rated(tmp_path):
-    # chpasswd runs pam_plinius_secstate.so (plinius-security.install lists it in
+    # chpasswd runs pam_plinius_secstate.so (pocketarch-security.install lists it in
     # /etc/pam.d/chpasswd), which writes the rating to /var/lib/plinius-security/lock. With
     # ProtectSystem=strict that directory must be writable, and StateDirectory= also makes it on
     # a new system, where the first PIN is the first password ever set.
@@ -2119,14 +2119,14 @@ BACKGROUND_SCHEMA = """<schemalist>
 
 @pytest.fixture
 def schemas(tmp_path, monkeypatch):
-    """The schemas the greeter reads with the installation's override (device-volla-ansuz), compiled
+    """The schemas the greeter reads with the installation's override (plinius-device), compiled
     in tmp_path; schemas(extra) adds an override of its own after it."""
     monkeypatch.setenv("XDG_CURRENT_DESKTOP", "Phosh:GNOME")
     d = tmp_path / "schemas"
     d.mkdir()
-    shutil.copy(PKG / "plinius-ambient/org.plinius.ambient.gschema.xml", d)
-    shutil.copy(PKG / "phosh-plinius/org.plinius.appearance.gschema.xml", d)
-    shutil.copy(PKG / "device-volla-ansuz/90-plinius.gschema.override", d)
+    shutil.copy(PKG / "pocketarch-ambient/org.plinius.ambient.gschema.xml", d)
+    shutil.copy(PKG / "pocketarch-phosh/org.plinius.appearance.gschema.xml", d)
+    shutil.copy(PKG / "plinius-device/90-plinius.gschema.override", d)
     (d / "org.gnome.desktop.background.gschema.xml").write_text(BACKGROUND_SCHEMA)
 
     def compile_(extra=None, without=()):
@@ -2140,7 +2140,7 @@ def schemas(tmp_path, monkeypatch):
 
 
 def test_installation_look_of_the_phone(mod, schemas):
-    # What device-volla-ansuz sets: black, no picture, Arch blue, dust
+    # What plinius-device sets: black, no picture, Arch blue, dust
     assert mod.installation_look(schemas()) == mod.Look("#000000", None, "#1793d1", "dust", "medium")
 
 
@@ -2601,7 +2601,7 @@ FIRST_LANGUAGES = ["en", "de", "es", "fr", "it", "nl", "pl", "pt", "ru", "uk"]
 
 def test_first_languages_hold_those_of_the_website_and_of_settings(mod):
     """The website's languages that are in Settings' first list are in the greeter's too."""
-    patch = (PKG / "gnome-control-center-plinius/0126-region-Language-and-Formats-open-without-waiting.patch").read_text()
+    patch = (PKG / "pocketarch-gnome-control-center/0126-region-Language-and-Formats-open-without-waiting.patch").read_text()
     settings = set(re.findall(r'"(\w+\.UTF-8)"', patch[patch.index("+static const char *const initial_languages"):]
                               .split("};")[0]))
     website = {"en_US.UTF-8", "de_DE.UTF-8", "fr_FR.UTF-8", "it_IT.UTF-8", "es_ES.UTF-8", "ru_RU.UTF-8",
@@ -3051,7 +3051,7 @@ def test_timezone_valid(config_mod, zoneinfo):
 def test_step_dots_are_below_the_camera(mod):
     """The dots are in the middle, where the panel's camera is, so they start below its cutout; the
     pages start below the dots (8 px high)."""
-    device = pathlib.Path(__file__).resolve().parents[2] / "pkgbuilds" / "device-volla-ansuz"
+    device = pathlib.Path(__file__).resolve().parents[2] / "pkgbuilds" / "plinius-device"
     (cutout,) = json.loads((device / "display-panel.json").read_text())["cutouts"]
     depth = max(int(y) for y in re.findall(r"V (\d+)", cutout["path"]))
     scale = float(re.search(r"^scale = ([\d.]+)", (device / "phoc.ini").read_text(), re.M).group(1))

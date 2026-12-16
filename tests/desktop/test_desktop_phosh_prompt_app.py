@@ -1,4 +1,4 @@
-# phosh-plinius 0107: a prompt (a PIN for polkit) shows on the screen of the app that asks. polkit
+# pocketarch-phosh 0107: a prompt (a PIN for polkit) shows on the screen of the app that asks. polkit
 # names the process, its unit in /proc/<pid>/cgroup names the app. app_id_of_pid() and the
 # unescaping run here as they are in the patch, compiled against GLib with /proc moved to tmp_path.
 
@@ -9,7 +9,7 @@ import pytest
 
 from conftest import PKG, compile_c
 
-PHOSH = PKG / "phosh-plinius"
+PHOSH = PKG / "pocketarch-phosh"
 PATCH = next(PHOSH.glob("0107-shell-*.patch"))
 
 HARNESS = r"""

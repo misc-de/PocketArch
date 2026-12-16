@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Fetches the icons of the catalog of web apps (pkgbuilds/plinius-webapps/catalog.json) and packs
-them into pkgbuilds/plinius-webapps/webapps-icons.tar: icons/<id>.png, 128 x 128 pixels, square
+"""Fetches the icons of the catalog of web apps (pkgbuilds/pocketarch-webapps/catalog.json) and packs
+them into pkgbuilds/pocketarch-webapps/webapps-icons.tar: icons/<id>.png, 128 x 128 pixels, square
 on a transparent ground. Settings shows them in front of the names in Apps > Web Apps > Add; the
 package brings the archive, tools/publish-webapps.sh puts the icons next to the published catalog
 with their SHA-256 in it, so a phone takes a new icon only when it matches.
@@ -33,7 +33,7 @@ from pathlib import Path
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
-PKG = ROOT / "pkgbuilds" / "plinius-webapps"
+PKG = ROOT / "pkgbuilds" / "pocketarch-webapps"
 CATALOG = PKG / "catalog.json"
 ARCHIVE = PKG / "webapps-icons.tar"
 SIZE = 128

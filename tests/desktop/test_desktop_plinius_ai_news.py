@@ -1,5 +1,5 @@
 # plinius-ai: "Gibt's was Neues?" - missed calls from Calls' records.db, unread messages from Chatty's
-# history, the other notifications from Phosh (phosh-plinius 0143) and the rest of today, and the follow-ups
+# history, the other notifications from Phosh (pocketarch-phosh 0143) and the rest of today, and the follow-ups
 # "Ruf zurück" and "Lies sie vor". The databases are built here with the tables of Calls and Chatty; the
 # Evolution namespaces and the session bus are faked.
 
@@ -14,7 +14,7 @@ from gi.repository import Gio, GLib
 from conftest import PKG
 from desktop_fakes import Proxy, Stub, load_gui
 
-DIR = PKG / "plinius-ai"
+DIR = PKG / "pocketarch-ai"
 SCRIPT = DIR / "plinius-ai-assistant.py"
 EVOLUTION = ("EDataServer", "EBook", "EBookContacts", "ECal", "ICalGLib")
 

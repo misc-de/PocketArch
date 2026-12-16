@@ -1,0 +1,28 @@
+#!/bin/bash
+# Removes the empty packages with the names our packages had before (pocketarch-transition): as long
+# as they are installed, the new packages count as needed and could not be removed in Settings.
+# Started by their install script and at every start of the phone while they are there
+# (plinius-renamed.service). Waits for the pacman that is running; a lock nobody holds any more is
+# for plinius-pkg to clear, then the next start tries again.
+#
+# Usage: plinius-renamed (as root)
+set -euo pipefail
+
+DB=$(pacman-conf DBPath)
+DB=${DB%/}/
+TRIES=${PLINIUS_RENAMED_TRIES:-180}
+PAUSE=${PLINIUS_RENAMED_PAUSE:-5}
+
+for ((i = 0; i < TRIES; i++)); do
+	if [[ ! -e ${DB}db.lck ]] && ! pgrep -x plinius-pkg >/dev/null; then
+		mapfile -t old < <(pacman -Qgq pocketarch-transition 2>/dev/null || true)
+		((${#old[@]})) || exit 0
+		# All in one transaction. Nothing else can depend on them: their names are our own
+		if pacman --noconfirm -R "${old[@]}"; then
+			exit 0
+		fi
+	fi
+	sleep "$PAUSE"
+done
+echo "plinius-renamed: pacman stayed busy, the next start tries again" >&2
+exit 1

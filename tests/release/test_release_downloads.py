@@ -45,7 +45,7 @@ def good_tree(root):
         "etc/shadow": SHADOW,
         "etc/pacman.conf": PACMAN_CONF,
         "etc/ssh/sshd_config": "PasswordAuthentication no\n",
-        "var/lib/pacman/local/plinius-keyring-1-1/desc": "%NAME%\nplinius-keyring\n",
+        "var/lib/pacman/local/pocketarch-keyring-1-1/desc": "%NAME%\npocketarch-keyring\n",
         "usr/lib/systemd/system/plinius-greeter-password.path": "[Path]\n",
         # Sandbox paths a newly installed phone has: in the image, made by systemd for the unit
         # or by tmpfiles.d, allowed to be missing, or a condition skips the unit without it
@@ -224,7 +224,7 @@ def spoil_http(t):
 
 
 def spoil_no_keyring(t):
-    shutil.rmtree(t / "var/lib/pacman/local/plinius-keyring-1-1")
+    shutil.rmtree(t / "var/lib/pacman/local/pocketarch-keyring-1-1")
 
 
 def spoil_vendor(t):
@@ -312,7 +312,7 @@ def spoil_sandbox_path(t):
     (spoil_no_greeter, "the phone asks for a PIN at its first start"),
     (spoil_optional_sig, "[plinius] takes signed packages only"),
     (spoil_http, "[plinius] comes from an https server"),
-    (spoil_no_keyring, "plinius-keyring is installed"),
+    (spoil_no_keyring, "pocketarch-keyring is installed"),
     (spoil_vendor, "no vendor.img"),
     (spoil_vendor_dlkm, "no vendor_dlkm.img"),
     (spoil_pins, "vendor.sha256 names vendor.img"),
@@ -341,7 +341,7 @@ def test_an_image_with_a_flaw_is_refused(tmp_path, volla, fake_bin, spoil, line)
 
 
 def test_a_large_package_database_is_read_whole(tmp_path, volla, fake_bin):
-    # A real image lists about 900 packages, plinius-keyring somewhere in between. grep -q stops at
+    # A real image lists about 900 packages, pocketarch-keyring somewhere in between. grep -q stops at
     # the first match; if the listing goes on writing after that, its SIGPIPE must not turn the check
     # into a failure (pipefail). debugfs here prints that line first and the rest a moment later,
     # which makes the race of a real image certain.
@@ -349,7 +349,7 @@ def test_a_large_package_database_is_read_whole(tmp_path, volla, fake_bin):
     (fake_bin.path / "debugfs").unlink()
     fake_bin.stub("debugfs", f"""
 if [[ $2 == 'ls -p "/var/lib/pacman/local"' ]]; then
-	"{real}" "$@" 2>/dev/null | grep plinius-keyring
+	"{real}" "$@" 2>/dev/null | grep pocketarch-keyring
 	sleep 0.3
 	for i in $(seq 3000); do echo "/1/040755/0/0/package-$i-1.0-1//"; done
 	exit 0

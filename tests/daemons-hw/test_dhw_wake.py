@@ -11,7 +11,7 @@ import pytest
 
 from dhw_harness import PKG, build_harness, kv, run, sandboxed_source
 
-SRC = PKG / "plinius-wake" / "plinius-wake.c"
+SRC = PKG / "pocketarch-wake" / "plinius-wake.c"
 
 HARNESS = r"""
 #define _GNU_SOURCE

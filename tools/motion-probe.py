@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Probe: logs sensor-proxy-bridge's Motion (linear acceleration) and Gravity signals at 50 Hz
-# into a CSV, for telling a shake from a pick-up or a tilt (plinius-ambient's snow globe).
+# into a CSV, for telling a shake from a pick-up or a tilt (pocketarch-ambient's snow globe).
 #
 # Usage on the phone: motion-probe.py OUT.csv SECONDS
 # Columns: t (s since start), source (m = motion, g = gravity), x, y, z (m/s²).

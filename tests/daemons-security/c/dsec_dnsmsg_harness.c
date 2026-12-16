@@ -27,8 +27,8 @@
 #include <string.h>
 #include <sys/resource.h>
 
-#include "plinius-dnsfilter/dnsmsg.h"
-#include "plinius-dnsfilter/filter.h"
+#include "pocketarch-dnsfilter/dnsmsg.h"
+#include "pocketarch-dnsfilter/filter.h"
 
 static GByteArray *
 unhex (const char *hex)

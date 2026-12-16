@@ -1,0 +1,52 @@
+# Recommended apps: the image preinstalls them, but they can be removed in plinius-software.
+# pocketarch-software lists missing ones under "Explore -> Recommended", so apps recommended
+# later also reach existing devices. Only what plinius-apps/PKGBUILD lists under depends is
+# fixed (cannot be removed).
+# One package per line; lines starting with "#" are comments.
+# Apps below the line "# Not preinstalled" are recommended as well, but the image builders
+# (image/mkimage.sh, image/mkpreview.sh) stop there: they come only when the user installs them.
+
+# First start
+phosh-tour
+# Everyday
+gnome-clocks
+gnome-weather
+gnome-calendar
+gnome-calculator
+gnome-maps
+gnome-text-editor
+gnome-console
+# Resource use: CPU, memory, storage per app
+gnome-usage
+nautilus
+# Media: Muga is the gallery, the image viewer and the video player (instead of Loupe and
+# Showtime)
+muga
+snapshot
+# Music, podcasts, audiobooks, radio and voice memos; the default for audio files (instead of
+# Decibels, Amberol and Sound Recorder)
+emilia
+# Printing (printer page in Settings; printer discovery via avahi; cups-plinius is Arch's cups
+# with the fix for printers found on the network)
+cups-plinius
+cups-pk-helper
+system-config-printer
+# Web and documents
+firefox
+papers
+# Mail from the accounts in Settings > Online Accounts; the default for mailto links and saved
+# messages (salutations' /etc/xdg/phosh-mimeapps.list)
+salutations
+# Passwords: KeePass databases (.kdbx), adaptive for the phone
+secrets
+
+# Not preinstalled
+# Game emulators: RetroArch and the DOS Installer, only as this one metapackage
+pocketarch-retro-games
+# Android apps in a container; Settings > Apps > Android sets it up
+pocketarch-waydroid
+# Warnings of civil protection, weather, flood centers and police for saved places in Germany
+# (NINA); adds to cell broadcast, which warns only where the phone is
+warnings-de
+# Rain radar with forecast, weather warnings and pollen for Germany (DWD), next to GNOME Weather
+weather-radar-de

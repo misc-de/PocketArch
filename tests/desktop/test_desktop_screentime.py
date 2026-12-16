@@ -15,7 +15,7 @@ import desktop_fakes as fakes
 from conftest import PKG, load_script
 from desktop_mainrun import run_as_main
 
-SCREENTIME = PKG / "plinius-screentime" / "plinius-screentime.py"
+SCREENTIME = PKG / "pocketarch-screentime" / "plinius-screentime.py"
 DAY = 24 * 3600
 
 

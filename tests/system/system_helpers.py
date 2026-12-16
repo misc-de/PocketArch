@@ -29,8 +29,15 @@ def rewritten_copy(src, dst, mapping, *, check_left=(), allow_left=()):
     pointing at the real system. check_left lists prefixes that must not remain afterwards;
     STATE_PREFIXES are checked on top, except for the strings in allow_left (each must occur).
     """
-    src = Path(src)
+    src, dst = Path(src), Path(dst)
     text = src.read_text()
+    # A renamed package looks for its old name in pacman's database (pocketarch-transition): here
+    # in one that does not exist, so it is a fresh installation (test_system_transition.py), and no
+    # plinius-rollback runs
+    for path, name in (("/var/lib/pacman/local", "pacman-local"),
+                       ("/run/plinius-rollback-renamed", "rollback-renamed")):
+        if path in text and not any(path in key for key in mapping):
+            mapping = {**mapping, path: dst.parent / name}
     # Placeholders first: tmp_path itself may contain a prefix of check_left (/tmp/.../proc/...)
     marks = {}
     for i, old in enumerate(mapping):
@@ -48,7 +55,6 @@ def rewritten_copy(src, dst, mapping, *, check_left=(), allow_left=()):
     assert not left, f"system paths still in the copy of {src}: {left}"
     for mark, new in marks.items():
         text = text.replace(mark, new)
-    dst = Path(dst)
     dst.parent.mkdir(parents=True, exist_ok=True)
     dst.write_text(text)
     dst.chmod(0o755)

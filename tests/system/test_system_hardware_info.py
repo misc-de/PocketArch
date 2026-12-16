@@ -9,7 +9,7 @@ import pytest
 from conftest import PKG
 from system_helpers import rewritten_copy, run
 
-SRC = PKG / "device-volla-ansuz" / "plinius-hardware-info"
+SRC = PKG / "plinius-device" / "plinius-hardware-info"
 
 
 def w(path, data):

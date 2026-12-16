@@ -13,7 +13,7 @@ import pytest
 from conftest import PKG
 from dsec_helpers import CDIR, build, run_harness
 
-NETLOG = PKG / "plinius-netlog"
+NETLOG = PKG / "pocketarch-netlog"
 NOW = 1800000000
 
 

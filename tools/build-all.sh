@@ -5,9 +5,9 @@
 #
 # Before the first build it checks what would otherwise stop the run hours later:
 # - the build chroot of $ARCH, and the x86_64 one when a package is cross built (plinius-kernel)
-# - pkgbuilds/plinius-keyring carries your signing key (tools/keygen.sh): phones trust only the
+# - pkgbuilds/pocketarch-keyring carries your signing key (tools/keygen.sh): phones trust only the
 #   key in that package, so an image with another one would refuse every update you publish
-# - every local file a PKGBUILD lists in source=() is there (the face models of plinius-face come
+# - every local file a PKGBUILD lists in source=() is there (the face models of mt6878-face come
 #   from tools/face-models.sh, they are too large for git)
 #
 # The order comes from depends, makedepends and checkdepends, those of split packages included.
@@ -113,14 +113,14 @@ for dir in "${!cross[@]}"; do
 done
 if ((${#missing[@]})); then
 	die "source files missing: ${missing[*]}
-  (the face models of plinius-face come from tools/face-models.sh)"
+  (the face models of mt6878-face come from tools/face-models.sh)"
 fi
-if [[ -n ${owner[plinius-keyring]:-} ]]; then
+if [[ -n ${owner[pocketarch-keyring]:-} ]]; then
 	fpr=$(sign_key)
 	[[ -n $fpr ]] || die "no signing key in $SIGN_GNUPG: run tools/keygen.sh first (FORK.md)"
-	trusted=$(cut -d: -f1 "$PKGBUILDS/plinius-keyring/plinius-trusted" 2>/dev/null | head -n1)
+	trusted=$(cut -d: -f1 "$PKGBUILDS/pocketarch-keyring/plinius-trusted" 2>/dev/null | head -n1)
 	[[ ${trusted^^} == "${fpr^^}" ]] ||
-		die "pkgbuilds/plinius-keyring carries another key than yours ($fpr): run tools/keygen.sh"
+		die "pkgbuilds/pocketarch-keyring carries another key than yours ($fpr): run tools/keygen.sh"
 fi
 
 total=$(wc -w <<< "$order")

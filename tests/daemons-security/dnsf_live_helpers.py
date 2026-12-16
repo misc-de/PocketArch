@@ -22,7 +22,7 @@ import pytest
 from conftest import GCOV_DIR, PKG, REPO, load_script
 from dsec_helpers import CDIR, build, san_env
 
-DNSFILTER = PKG / "plinius-dnsfilter"
+DNSFILTER = PKG / "pocketarch-dnsfilter"
 dhw = load_script(REPO / "tests" / "daemons-hw" / "dhw_harness.py", "dhw_harness")
 
 TYPES = {"A": 1, "NS": 2, "CNAME": 5, "SOA": 6, "MX": 15, "TXT": 16, "AAAA": 28, "OPT": 41}

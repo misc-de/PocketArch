@@ -1,4 +1,4 @@
-# phosh-plinius 0153: the search from the notch in the colors of GNOME Settings, light or dark as
+# pocketarch-phosh 0153: the search from the notch in the colors of GNOME Settings, light or dark as
 # org.gnome.desktop.interface color-scheme says ("default" is light, as for the apps): the card
 # in the background of its window, the results as rows of boxed lists, the stem in the card's
 # color.
@@ -8,7 +8,7 @@
 # prepared common.css, on GTK 3 in an offscreen window (gtk3's broadwayd, no screen). It asks GTK
 # for the colors, corners and lines it computes.
 #
-# phosh-plinius 0156 (at the end): the stem is a round cap over the camera hole with straight sides
+# pocketarch-phosh 0156 (at the end): the stem is a round cap over the camera hole with straight sides
 # down to the card, not a strip from the screen's top edge.
 
 import os
@@ -24,7 +24,7 @@ import pytest
 from conftest import PKG, compile_c
 from prepare_helper import Unavailable, run_prepare
 
-PHOSH = PKG / "phosh-plinius"
+PHOSH = PKG / "pocketarch-phosh"
 PATCH = next(PHOSH.glob("0153-notch-search-*.patch"))
 C = Path(__file__).parent / "c"
 
@@ -43,7 +43,7 @@ def test_pkgbuild_applies_the_patch_after_the_folders_below_the_cards():
 def phosh(tmp_path_factory):
     work = tmp_path_factory.mktemp("phosh-notch-search-colors")
     try:
-        r = run_prepare("phosh-plinius", work)
+        r = run_prepare("pocketarch-phosh", work)
     except Unavailable as e:
         pytest.skip(str(e))
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]
@@ -279,7 +279,7 @@ def test_no_black_left_in_the_search(phosh):
     assert "background-color: black" not in part and "color: black" not in part
 
 
-# --- phosh-plinius 0156: the stem rounds over the camera hole -------------------------------------
+# --- pocketarch-phosh 0156: the stem rounds over the camera hole -------------------------------------
 
 STEM_PATCH = next(PHOSH.glob("0156-notch-search-*.patch"))
 

@@ -18,7 +18,7 @@ from gi.repository import Gio, GLib
 from conftest import PKG, load_script
 from desktop_mainrun import run_as_main
 
-DIR = PKG / "plinius-auracast"
+DIR = PKG / "pocketarch-auracast"
 DAEMON = DIR / "plinius-auracast-daemon.py"
 ISO = "6fbaf188-05e0-496a-9885-d6ddfdb4e03e"
 
@@ -208,7 +208,7 @@ def test_fragment_text(mod, quality, preset, allocation):
 
 
 def test_roles_are_the_device_roles_and_the_broadcast_source(mod):
-    conf = (PKG / "device-volla-ansuz/50-plinius-audio.conf").read_text()
+    conf = (PKG / "plinius-device/50-plinius-audio.conf").read_text()
     roles = re.search(r"^\s*bluez5\.roles = \[ ([^\]]*) \]", conf, re.M).group(1).split()
     assert mod.ROLES == roles + ["bap_bcast_source"]
 

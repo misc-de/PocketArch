@@ -1,0 +1,36 @@
+# pacman install script of pocketarch-swap. In an image build (chroot) nothing runs: /proc/swaps and
+# swapon would be those of the build host. There the service makes the file at the first boot on
+# the phone, so the image stays small.
+
+running_system() {
+	[ -d /run/systemd/system ] && ! systemd-detect-virt -q --chroot
+}
+
+post_install() {
+	# Renamed from plinius-swap: on a phone that has it this is an update (pocketarch-transition)
+	local renamed
+	for renamed in /var/lib/pacman/local/plinius-swap-[0-9]*; do
+		[ -d "$renamed" ] && [[ $renamed != */plinius-swap-1:1-* ]] || continue
+		post_upgrade "$1" "${renamed##*/plinius-swap-}"
+		return 0
+	done
+	running_system || return 0
+	systemctl daemon-reload
+	systemctl start --no-block plinius-swap.service || true
+}
+
+# A new default in plinius-swap.conf (taken over by pacman when the file was never changed) applies
+# at once, not only at the next boot. try-restart: only what is already running; apply does again
+# what is already so (file on or off) and sets the swappiness of the file.
+post_upgrade() {
+	running_system || return 0
+	systemctl daemon-reload
+	systemctl try-restart --no-block plinius-swap.service || true
+}
+
+pre_remove() {
+	# The way back to plinius-swap (plinius-rollback): nothing is taken down, it goes on with it
+	[ ! -e /run/plinius-rollback-renamed ] || return 0
+	running_system || return 0
+	/usr/lib/plinius-swap/plinius-swap-set remove || true
+}

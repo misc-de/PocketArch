@@ -1,4 +1,4 @@
-# phoc-plinius 0054 and 0055: the screens in grayscale on request (mobi.phosh.Phoc.Grayscale), for
+# pocketarch-phoc 0054 and 0055: the screens in grayscale on request (mobi.phosh.Phoc.Grayscale), for
 # plinius-screentime once the daily screen time limit is reached. The renderer's GLES2 pass takes
 # matrices besides gamma LUTs, phoc fades the colors out and back in.
 #
@@ -15,9 +15,9 @@ import pytest
 from conftest import PKG, compile_c
 from prepare_helper import Unavailable, run_prepare
 
-PHOC = PKG / "phoc-plinius"
+PHOC = PKG / "pocketarch-phoc"
 PATCH = next(PHOC.glob("0055-server-*.patch"))
-SCREENTIME = PKG / "plinius-screentime" / "plinius-screentime.py"
+SCREENTIME = PKG / "pocketarch-screentime" / "plinius-screentime.py"
 
 
 def new_file(path):
@@ -343,7 +343,7 @@ def test_fading_the_colors(tmp_path):
 def prepared(tmp_path_factory):
     work = tmp_path_factory.mktemp("phoc-grayscale-prepare")
     try:
-        r = run_prepare("phoc-plinius", work)
+        r = run_prepare("pocketarch-phoc", work)
     except Unavailable as e:
         pytest.skip(str(e))
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]

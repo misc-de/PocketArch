@@ -62,7 +62,7 @@ def build(tmp_path, name, ver, pkgbuild):
     return makepkg(src, dest)
 
 
-def add_shell(root):
+def add_shell(root, tools=SCRIPT_TOOLS):
     (root / "usr/bin").mkdir(parents=True)
     (root / "usr/lib").mkdir(parents=True)
     for link, target in (("bin", "usr/bin"), ("lib", "usr/lib"), ("lib64", "usr/lib"),
@@ -70,7 +70,7 @@ def add_shell(root):
         (root / link).symlink_to(target)
     for d in ("tmp", "dev"):  # the script's 2>/dev/null lands in a file of the root
         (root / d).mkdir()
-    for tool in SCRIPT_TOOLS:
+    for tool in tools:
         path = shutil.which(tool)
         shutil.copy(path, root / "usr/bin" / tool)
         ldd = subprocess.run(["ldd", path], capture_output=True, text=True, check=True).stdout

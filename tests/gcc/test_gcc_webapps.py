@@ -2301,7 +2301,7 @@ def phone_access(world, refuse=False):
     """plinius-appaccessd (SetPolicy refused with refuse) and the portal's permission store."""
     replies = {"SetPolicy": {"error": "org.freedesktop.DBus.Error.AccessDenied", "message": "Not allowed"}} \
         if refuse else {}
-    world.service("system", AA, AA_PATH, interface_xml(PKG / "plinius-appaccess" / "plinius-appaccessd.c", AA),
+    world.service("system", AA, AA_PATH, interface_xml(PKG / "pocketarch-appaccess" / "plinius-appaccessd.c", AA),
                   replies=replies)
     world.service("session", PS, PS_PATH, PS_XML)
 

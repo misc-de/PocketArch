@@ -1,4 +1,4 @@
-# phosh-plinius 0135: only a tap on and around the notch opens the notch search, not a swipe down
+# pocketarch-phosh 0135: only a tap on and around the notch opens the notch search, not a swipe down
 # that starts there. The folded bar follows the finger while it is pulled down, so the click
 # gesture alone took such a swipe for a tap.
 #
@@ -14,7 +14,7 @@ import pytest
 from conftest import PKG, compile_c
 from prepare_helper import SRCDEST, Unavailable, run_prepare
 
-PHOSH = PKG / "phosh-plinius"
+PHOSH = PKG / "pocketarch-phosh"
 PATCH = next(PHOSH.glob("0135-top-panel-*.patch"))
 
 
@@ -30,7 +30,7 @@ def prepared(tmp_path_factory):
         pytest.skip("no source cache (build/cache/sources)")
     work = tmp_path_factory.mktemp("prepared")
     try:
-        r = run_prepare("phosh-plinius", work)
+        r = run_prepare("pocketarch-phosh", work)
     except Unavailable as e:
         pytest.skip(str(e))
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]

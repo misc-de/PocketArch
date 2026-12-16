@@ -1,4 +1,4 @@
-# The small shell scripts of device-volla-ansuz (boot helpers, pacman hook scripts, bash
+# The small shell scripts of plinius-device (boot helpers, pacman hook scripts, bash
 # snippets) and its install script. Each runs as a copy whose /dev, /sys, /run, /usr, /etc and
 # /android paths point into tmp_path; programs that change state are stubs.
 
@@ -12,7 +12,7 @@ import pytest
 from conftest import PKG
 from system_helpers import call_scriptlet, rewritten_copy, run, run_bash, scriptlet
 
-DEV = PKG / "device-volla-ansuz"
+DEV = PKG / "plinius-device"
 
 
 def copy(tmp_path, name, mapping, check_left=()):
@@ -284,7 +284,7 @@ def test_drop_setuid_runs_for_every_package_it_changes():
     assert {word for word in loop.split() if word.startswith("/")} == set(owner)
     hook = (DEV / "plinius-drop-setuid.hook").read_text()
     targets = {line.split("=")[1].strip() for line in hook.splitlines() if line.startswith("Target")}
-    assert targets == set(owner.values()) | {"device-volla-ansuz"}
+    assert targets == set(owner.values()) | {"plinius-device"}
 
 
 # --- plinius-callaudio (pacman hook script) ---
@@ -333,7 +333,7 @@ def test_callaudio_hook_runs_for_callaudiod_and_this_package():
     # An update of callaudiod brings its own file back
     hook = (DEV / "plinius-callaudio.hook").read_text().splitlines()
     assert {line.split("=")[1].strip() for line in hook if line.startswith("Target")} == {
-        "callaudiod", "device-volla-ansuz"}
+        "callaudiod", "plinius-device"}
     assert "When = PostTransaction" in hook
     assert "Exec = /usr/share/libalpm/scripts/plinius-callaudio" in hook
 
@@ -660,7 +660,7 @@ def test_user_agent_for_pacman_in_a_terminal(fake_bin):
         assert r.returncode == 0, r.stdout + r.stderr
 
 
-# --- device-volla-ansuz.install ---
+# --- plinius-device.install ---
 
 class DeviceInstall:
     def __init__(self, tmp_path, fake_bin):
@@ -683,7 +683,7 @@ class DeviceInstall:
         (self.dev / "video0").symlink_to("/dev/null")
         (self.dev / "video9").symlink_to("/dev/null")
         self.firewall = fake_bin.stub("mobile-firewall")
-        self.script = scriptlet("device-volla-ansuz", tmp_path, {
+        self.script = scriptlet("plinius-device", tmp_path, {
             "/etc/sudoers.d/wheel": self.sudoers,
             "/usr/lib/NetworkManager/dispatcher.d/10-plinius-mobile-firewall": self.firewall,
             "/sys/class/video4linux/* /sys/bus/media/devices/*":

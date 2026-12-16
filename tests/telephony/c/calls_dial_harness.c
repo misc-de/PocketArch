@@ -1,4 +1,4 @@
-/* GNOME Calls' application as built (gnome-calls-plinius 0006): what other programs may ask it to
+/* GNOME Calls' application as built (pocketarch-gnome-calls 0006): what other programs may ask it to
  * dial. The functions of calls-application.c and on_dial_protocol_activated () of calls-manager.c
  * come from the prepared tree (calls_dial_code.c, written by the test) and run in a GApplication
  * on the session bus (DBUS_SESSION_BUS_ADDRESS) under the application id of the test. The main

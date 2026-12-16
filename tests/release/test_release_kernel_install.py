@@ -1136,7 +1136,7 @@ def test_kernel_update_raises_no_boot_chain_alarm(phone, tmp_path):
     lists.mkdir(parents=True)
     (lists / "device.list").write_text(f"{phone.parts}/boot@slot\n{phone.parts}/vendor_boot@slot\n"
                                        f"abm {phone.card_dev}\n")
-    bootcheck = bootcheck_copy(PKG / "plinius-bootcheck" / "plinius-bootcheck",
+    bootcheck = bootcheck_copy(PKG / "pocketarch-bootcheck" / "plinius-bootcheck",
                                phone.fake_bin.path / "plinius-bootcheck", phone.root)
     phone.fake_bin.stub("id", "echo 0")
 
@@ -1219,7 +1219,7 @@ def test_card_system_kernel_update_raises_no_boot_chain_alarm(phone, tmp_path):
     lists = phone.root / "usr/lib/plinius-bootcheck.d"
     lists.mkdir(parents=True)
     (lists / "device.list").write_text(f"{phone.parts}/boot@slot\nabm {phone.card_dev}\n")
-    bootcheck = bootcheck_copy(PKG / "plinius-bootcheck" / "plinius-bootcheck",
+    bootcheck = bootcheck_copy(PKG / "pocketarch-bootcheck" / "plinius-bootcheck",
                                phone.fake_bin.path / "plinius-bootcheck", phone.root)
     phone.fake_bin.stub("id", "echo 0")
 
@@ -1570,7 +1570,7 @@ def test_changed_boot_partition_keeps_the_alarm_on_its_fallback(phone, tmp_path)
     lists.mkdir(parents=True)
     (lists / "device.list").write_text(f"{phone.parts}/boot@slot\n{phone.parts}/vendor_boot@slot\n"
                                        f"{phone.parts}/init_boot@slot\nabm {phone.card_dev}\n")
-    bootcheck = bootcheck_copy(PKG / "plinius-bootcheck" / "plinius-bootcheck",
+    bootcheck = bootcheck_copy(PKG / "pocketarch-bootcheck" / "plinius-bootcheck",
                                phone.fake_bin.path / "plinius-bootcheck", phone.root)
     phone.fake_bin.stub("id", "echo 0")
 
@@ -1632,7 +1632,7 @@ def test_boot_unit_runs_only_while_no_kernel_is_set_up():
 
 
 def test_rollback_hook_keeps_the_previous_version_in_the_cache():
-    h = hook_fields(PKG / "plinius-rollback" / "plinius-rollback.hook")
+    h = hook_fields(PKG / "pocketarch-rollback" / "plinius-rollback.hook")
     assert h["When"] == ["PostTransaction"]
     exe = h["Exec"][0].split()
     assert exe[0] == "/usr/bin/paccache" and "--remove" in exe

@@ -1,4 +1,4 @@
-# phosh-plinius 0109: every access dialog asks with "Allow Once", "Always Allow" and "Don't Allow".
+# pocketarch-phosh 0109: every access dialog asks with "Allow Once", "Always Allow" and "Don't Allow".
 # access-once.c of the patch answers the dialog and, for "Allow Once" and a dialog swiped away,
 # deletes the entry xdg-desktop-portal then writes into its permission store. 0138: the camera
 # allowed once keeps its entry while the app has a window with exactly its app id
@@ -19,7 +19,7 @@ import pytest
 
 from conftest import PKG, REPO, compile_c, load_script
 
-PHOSH = PKG / "phosh-plinius"
+PHOSH = PKG / "pocketarch-phosh"
 PATCH = next(PHOSH.glob("0109-portal-access-manager-*.patch"))
 KEEP_PATCH = next(PHOSH.glob("0138-access-once-*.patch"))
 HARNESS = Path(__file__).parent / "c/phosh_access_once_harness.c"

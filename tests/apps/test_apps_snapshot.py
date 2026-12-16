@@ -1,4 +1,4 @@
-# snapshot-plinius: the patches are Rust and only built in the package. These tests check that the
+# pocketarch-snapshot: the patches are Rust and only built in the package. These tests check that the
 # PKGBUILD applies them in order with matching checksums, that the place Snapshot hands to
 # camera-hal-bridge is what the bridge reads, that the locked mode is the one Phosh starts from its
 # lock screen, and that every new string is translated.
@@ -11,7 +11,7 @@ import pytest
 
 from conftest import PKG
 
-DIR = PKG / "snapshot-plinius"
+DIR = PKG / "pocketarch-snapshot"
 BRIDGE = PKG / "camera-hal-bridge" / "camera-hal-bridge.c"
 LOCATION = DIR / "0009-camera-Location-in-photos-and-a-hint-to-hold-still-t.patch"
 LANGS = ("de", "es", "fr", "it", "nl", "pl", "pt", "ru")
@@ -197,11 +197,11 @@ def test_tap_to_focus_adds_no_strings():
 
 
 LOCKED = DIR / "0012-window-A-locked-mode-for-the-camera-over-the-lock-sc.patch"
-PHOSH_CAMERA = next((PKG / "phosh-plinius").glob("0144-lockscreen-*.patch"))
+PHOSH_CAMERA = next((PKG / "pocketarch-phosh").glob("0144-lockscreen-*.patch"))
 
 
 def phosh_lock_camera():
-    """lock-camera.c of phosh-plinius 0144, the side that starts and ends the locked mode"""
+    """lock-camera.c of pocketarch-phosh 0144, the side that starts and ends the locked mode"""
     return "\n".join(files(PHOSH_CAMERA)["src/lock-camera.c"])
 
 
@@ -286,7 +286,7 @@ def test_the_locked_mode_s_close_button_is_translated(lang, tmp_path):
 
 
 H265 = DIR / "0013-camera-Smaller-videos-in-H.265-with-a-hardware-encod.patch"
-VENC = PKG / "plinius-vdec" / "gstpliniusvenc.c"
+VENC = PKG / "mt6878-vdec" / "gstpliniusvenc.c"
 
 
 def test_smaller_videos_are_off_by_default_and_offered_only_with_a_hardware_encoder():

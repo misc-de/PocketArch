@@ -13,7 +13,7 @@ import desktop_fakes as fakes
 from conftest import PKG, load_script
 from desktop_mainrun import run_as_main
 
-CALLFOCUS = PKG / "plinius-callfocus" / "plinius-callfocus.py"
+CALLFOCUS = PKG / "pocketarch-callfocus" / "plinius-callfocus.py"
 
 
 @pytest.fixture(scope="module")

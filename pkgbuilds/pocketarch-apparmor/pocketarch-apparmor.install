@@ -1,0 +1,41 @@
+# pacman install script of pocketarch-apparmor: loads the profiles at once. A service enters its
+# profile at its next start (systemd's AppArmorProfile=), a program with an attached profile at
+# its next start, so nothing running changes now.
+#
+# Loaded through plinius-apparmor.service, i.e. by systemd: pacman may run in an SSH session,
+# which has a profile of its own (plinius.ssh), and a confined process may not load policy. Only
+# where systemd is not running (the image build's chroot) the loader runs directly.
+
+_setup() {
+	systemctl daemon-reload 2>/dev/null || true
+	if [ -d /run/systemd/system ] && systemctl restart plinius-apparmor.service 2>/dev/null; then
+		return 0
+	fi
+	/usr/lib/plinius-apparmor/plinius-apparmor-load || true
+}
+
+post_install() {
+	# Renamed from plinius-apparmor: on a phone that has it this is an update (pocketarch-transition)
+	local renamed
+	for renamed in /var/lib/pacman/local/plinius-apparmor-[0-9]*; do
+		[ -d "$renamed" ] && [[ $renamed != */plinius-apparmor-1:1-* ]] || continue
+		post_upgrade "$1" "${renamed##*/plinius-apparmor-}"
+		return 0
+	done
+	_setup
+}
+
+post_upgrade() {
+	_setup
+}
+
+pre_remove() {
+	# The way back to plinius-apparmor (plinius-rollback): nothing is taken down, it goes on with it
+	[ ! -e /run/plinius-rollback-renamed ] || return 0
+	# Unload the profiles; services already in one keep it until they restart
+	local p
+	for p in /usr/share/plinius-apparmor/profiles/*; do
+		[ -f "$p" ] && apparmor_parser --remove "$p" 2>/dev/null
+	done
+	return 0
+}

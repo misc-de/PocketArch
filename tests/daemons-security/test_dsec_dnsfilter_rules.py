@@ -10,7 +10,7 @@ import pytest
 from conftest import PKG
 from dsec_helpers import CDIR, build, run_harness
 
-DNSFILTER = PKG / "plinius-dnsfilter"
+DNSFILTER = PKG / "pocketarch-dnsfilter"
 
 
 @pytest.fixture(scope="module")
@@ -84,10 +84,10 @@ def test_decide(harness, tmp_path, name, app, rules, lists, result):
 
 # ---- Only what is allowed (AllowedOnly) ----
 
-# The rules a phone starts with, in the order of plinius-dnsfilter.install
+# The rules a phone starts with, in the order of pocketarch-dnsfilter.install
 ALLOWED = [f"@@||{name}^" for name in re.findall(
     r"[a-z0-9-]+(?:\.[a-z0-9-]+)+", re.sub(r"#.*", "", re.search(
-        r"^_allowed=\((.*?)^\)", (PKG / "plinius-dnsfilter/plinius-dnsfilter.install").read_text(), re.M | re.S).group(1)))]
+        r"^_allowed=\((.*?)^\)", (PKG / "pocketarch-dnsfilter/pocketarch-dnsfilter.install").read_text(), re.M | re.S).group(1)))]
 
 
 @pytest.mark.parametrize("name,app,rules,result", [
@@ -110,7 +110,7 @@ ALLOWED = [f"@@||{name}^" for name in re.findall(
     ("mms.provider.test", "app/firefox", [], "BLOCKED_UNLISTED -"),
     # ... which an own rule still blocks, unlike the connectivity check
     ("mms.provider.test", "user/mmsd.service", ["||provider.test^"], "BLOCKED_RULE ||provider.test^"),
-    # Updates and GPS assistance: by the rules of plinius-dnsfilter.install, so gone with them
+    # Updates and GPS assistance: by the rules of pocketarch-dnsfilter.install, so gone with them
     ("plinius.cais.de", None, [], "BLOCKED_UNLISTED -"),
     ("plinius.cais.de", None, ALLOWED, "ALLOWED_RULE @@||plinius.cais.de^"),
     ("de3.mirror.archlinuxarm.org", None, ALLOWED, "ALLOWED_RULE @@||archlinuxarm.org^"),

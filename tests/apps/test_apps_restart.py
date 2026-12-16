@@ -1,4 +1,4 @@
-# plinius-restart (pkgbuilds/plinius-software): which restart an update needs (sorting of
+# plinius-restart (pkgbuilds/pocketarch-software): which restart an update needs (sorting of
 # processes with outdated files into apps / ui / reboot) and what "apply" restarts.
 #
 # /proc is never read for real: the process table is a dict served through the module's own
@@ -15,7 +15,7 @@ import pytest
 
 from conftest import PKG, load_script
 
-SCRIPT = PKG / "plinius-software" / "plinius-restart"
+SCRIPT = PKG / "pocketarch-software" / "plinius-restart"
 UID = 54321  # no such user on the host: find_desktop does not look into a real home
 
 

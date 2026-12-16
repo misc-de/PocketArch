@@ -1,5 +1,5 @@
 /*
- * Harness for phosh-plinius 0057 and 0154 (src/camera-glow.c): the drawing of the ring around the
+ * Harness for pocketarch-phosh 0057 and 0154 (src/camera-glow.c): the drawing of the ring around the
  * camera with the waves out of it, and the step from one frame to the next, taken from the
  * prepared tree as they are (GLOW_DEFINES: the #defines, GLOW_PAINT: add_sector … paint_glow,
  * GLOW_STEP: step_glow).

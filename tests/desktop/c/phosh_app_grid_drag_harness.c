@@ -1,5 +1,5 @@
 /*
- * Harness for the drag of app-grid-button.c of phosh-plinius 0150 (the block between
+ * Harness for the drag of app-grid-button.c of pocketarch-phosh 0150 (the block between
  * "Plinius drag:" and "Plinius drag end", taken from the patch, see
  * test_desktop_phosh_app_grid_drag.py): a long press on an app of the main grid buzzes and lifts
  * the app, the button reports the finger; held still, it buzzes again after a while and shows the

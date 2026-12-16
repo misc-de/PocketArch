@@ -1,6 +1,6 @@
 # Waydroid's full ui ("waydroid", "waydroid show-full-ui") without the status bar hack.
 #
-# waydroid-plinius 0010: showFullUI () no longer opens and closes Android's status bar to have a
+# pocketarch-waydroid 0010: showFullUI () no longer opens and closes Android's status bar to have a
 # frame composed; the status bar is closed to the host's uid (SecurityException), and Android's
 # WayDroidService wakes Android and has the screen composed itself once active_apps is Waydroid.
 # app_manager.py of the prepared tree runs against stand-ins for Waydroid's D-Bus session, its
@@ -18,7 +18,7 @@ import pytest
 from conftest import PKG
 from prepare_helper import Unavailable, run_prepare
 
-WAYDROID = PKG / "waydroid-plinius"
+WAYDROID = PKG / "pocketarch-waydroid"
 FULL_UI = next(WAYDROID.glob("0010-app_manager-*.patch"))
 
 
@@ -33,7 +33,7 @@ def test_waydroid_applies_its_patch_after_the_splash():
 def tree(tmp_path_factory):
     work = tmp_path_factory.mktemp("waydroid-full-ui")
     try:
-        r = run_prepare("waydroid-plinius", work)
+        r = run_prepare("pocketarch-waydroid", work)
     except Unavailable as e:
         pytest.skip(str(e))
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]

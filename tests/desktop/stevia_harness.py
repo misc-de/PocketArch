@@ -1,4 +1,4 @@
-# Host build of the on-screen keyboard Stevia with our patches (pkgbuilds/stevia-plinius), for
+# Host build of the on-screen keyboard Stevia with our patches (pkgbuilds/pocketarch-stevia), for
 # tests that drive its own code, and the run of such a test program.
 #
 # - The source tree is Stevia at the pinned commit with our prepare() applied, configured and
@@ -34,9 +34,9 @@ from conftest import PKG, REPO, compile_c
 
 HERE = Path(__file__).resolve().parent
 CDIR = HERE / "c"
-NAME = "stevia-plinius"
+NAME = "pocketarch-stevia"
 STEVIA = PKG / NAME
-DICTATE = PKG / "plinius-dictate"
+DICTATE = PKG / "pocketarch-dictate"
 CACHE = REPO / "build" / "test-cache" / "stevia"
 DEPS_CACHE = REPO / "build" / "test-cache" / "stevia-deps"
 PACMAN = REPO / "build" / "cache" / "pacman"

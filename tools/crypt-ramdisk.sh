@@ -13,13 +13,13 @@
 #    scripts/halium by a copy with the call of the unlock script, and add that script.
 #    On a plain data partition without a request the result starts like the original.
 # The parts are those of the package plinius-crypt-ramdisk (programs.zst, init.lz4), put together
-# by boot-image of plinius-crypt the same way the phone does it after an update (halium-rebuild).
+# by boot-image of pocketarch-crypt the same way the phone does it after an update (halium-rebuild).
 # Without that package in PKGS they are made here from the packages (its make-parts).
 #
 # Usage: tools/crypt-ramdisk.sh <dir from tools/boot-files.sh> <output dir>
 #   PKGS   directory with our aarch64 packages (default: the local repo)
 #   CACHE  pacman cache with the Arch packages (default: build/cache/pacman), without the package
-#   UNLOCK_SCRIPT  a file to run instead of plinius-crypt's halium-unlock, for tests on the device
+#   UNLOCK_SCRIPT  a file to run instead of pocketarch-crypt's halium-unlock, for tests on the device
 #                  (always makes the parts here)
 #   VENDOR_IMG  vendor.img of the UT build, for the firmware of the vibration motor (default: the
 #               newest build/ut/*/android/vendor.img; needs dump.erofs from erofs-utils)
@@ -35,7 +35,7 @@ src=${1:?usage: tools/crypt-ramdisk.sh <boot files dir> <output dir>}
 out=${2:?usage: tools/crypt-ramdisk.sh <boot files dir> <output dir>}
 PKGS=${PKGS:-$VOLLA_DIR/build/repo/plinius/aarch64}
 CACHE=${CACHE:-$VOLLA_DIR/build/cache/pacman}
-crypt_src=$VOLLA_DIR/pkgbuilds/plinius-crypt
+crypt_src=$VOLLA_DIR/pkgbuilds/pocketarch-crypt
 
 for f in vendor_boot.img init_boot.img; do
 	[[ -f $src/$f ]] || die "$src/$f missing"
@@ -77,7 +77,7 @@ else
 		[[ -n $f ]] || die "no package $2 in $1"
 		bsdtar -xf "$f" -C "$sysroot" --exclude '.*'
 	}
-	for p in buffybox plinius-progress plinius-crypt plinius-security device-volla-ansuz; do
+	for p in buffybox pocketarch-progress pocketarch-crypt pocketarch-security plinius-device; do
 		extract_pkg "$PKGS" "$p"
 	done
 	# Whatever make-parts reports as missing belongs in this list (and in the makedepends of

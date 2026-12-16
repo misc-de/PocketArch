@@ -1,0 +1,47 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+
+pkgname=pocketarch-screentime
+pkgver=0.2
+pkgrel=2
+pkgdesc="Screen time, daily limit and break reminders of the Wellbeing page of the Settings, which GNOME Shell does elsewhere"
+arch=(any)
+license=(MIT)
+# Display state from pocketarch-mce; lock state and notifications from Phosh; the switches from
+# gsettings-desktop-schemas; the end of a break is told by feedbackd. The grayscale needs pocketarch-phoc
+# 0.59.0-29 (mobi.phosh.Phoc.Grayscale), without it the screen keeps its colors.
+depends=(python python-gobject pocketarch-mce phosh gsettings-desktop-schemas feedbackd)
+makedepends=(gettext)
+_langs=(de es fr it nl pl pt ru)
+# Named plinius-screentime before: pocketarch-transition brings phones over
+conflicts+=('plinius-screentime<1:0')
+source=(plinius-screentime.py
+	plinius-screentime.desktop
+	LICENSE
+	"${_langs[@]/%/.po}")
+sha256sums=('a2df861d46fe181ff49fd676d466da29d865442a224ef1edb0fd4d377c255988'
+	'72beabfe89868b2d2480c548a7156b7629755ccad23612ebc9725de09577337c'
+	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
+	'3c7bc5bf3e18de7944bbe6afee8b4495e00deb67eb6c8bdd0ea7e276082ad68f'
+	'45dd092e349cbee1e27e0f5b45607ed8fbe6f8eb89a32994923ec829e44641c7'
+	'1bb5ff55ba980edd70b1479e0dd83a3a59b6dffae37ed9feb1d7356b5f4b9fbc'
+	'e17c3e94e5ec1975bd4833f8f6ebb75d94b0f689628acd9b61deed09a2c65ca8'
+	'86aa30f5b334fed8825bd477da7a15f3e42069069bfc78a22c78e8fa5da60c54'
+	'934476dc84642dca601ee1ed2c0659af07fcd2a0248f3028477f842139383b83'
+	'8b0934c2ed51f6b40d4c1000f742b2ecbb32b7fdae1ad863a353ffdf69d75f5e'
+	'5b537aab8d3b0c78127c1ba2ed3c1f419a5d0bea906c1a226901eea8ec6b25dc')
+
+build() {
+	for l in "${_langs[@]}"; do
+		msgfmt --check -o "$l.mo" "$l.po"
+	done
+}
+
+package() {
+	install -Dm755 plinius-screentime.py "$pkgdir/usr/bin/plinius-screentime"
+	# Runs in the session: it needs the session's lock state and the user's data directory
+	install -Dm644 plinius-screentime.desktop -t "$pkgdir/etc/xdg/autostart"
+	for l in "${_langs[@]}"; do
+		install -Dm644 "$l.mo" "$pkgdir/usr/share/locale/$l/LC_MESSAGES/plinius-screentime.mo"
+	done
+	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
+}

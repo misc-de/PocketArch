@@ -84,7 +84,7 @@ def test_a_supported_phone_has_all_its_files(device, fake_bin):
 def test_the_device_package_speaks_the_binder_protocol_of_its_halium(device, fake_bin):
     if conf(device, "DEVICE_STATUS", fake_bin) != "supported":
         pytest.skip("planned")
-    confs = [c for p in package_list(device) if p.startswith("device-")
+    confs = [c for p in package_list(device)
              for c in (PKG / p).glob("*.gbinder.conf")]
     levels = [level for c in confs for level in re.findall(r"^ApiLevel=(\d+)$", c.read_text(), re.M)]
     assert levels == [conf(device, "HALIUM_API", fake_bin)]

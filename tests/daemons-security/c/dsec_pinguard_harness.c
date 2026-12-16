@@ -245,7 +245,7 @@ fake_calloc (size_t n, size_t size)
 #define getpwnam(name) fake_getpwnam (name)
 #define getspnam(name) fake_getspnam (name)
 #define main pinguard_main
-#include "plinius-pinguard/plinius-pinguard.c"
+#include "pocketarch-pinguard/plinius-pinguard.c"
 #undef main
 #undef clock_gettime
 #undef accept4
@@ -283,7 +283,7 @@ client_malloc (size_t size)
 #define socket client_socket
 #define malloc client_malloc
 
-#include "plinius-pinguard/plinius-pinguard-client.h"
+#include "pocketarch-pinguard/plinius-pinguard-client.h"
 #undef socket
 #undef malloc
 

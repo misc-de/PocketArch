@@ -1,11 +1,11 @@
-# phosh-plinius 0155: Log Out in the power menu and in the quick settings' system menu with a
+# pocketarch-phosh 0155: Log Out in the power menu and in the quick settings' system menu with a
 # single account too, instead of only with a second account (0088).
 
 import re
 
 from conftest import PKG
 
-PHOSH = PKG / "phosh-plinius"
+PHOSH = PKG / "pocketarch-phosh"
 PATCH = next(PHOSH.glob("0155-shell-Log-Out-*.patch"))
 
 

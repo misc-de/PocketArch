@@ -1,0 +1,353 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Apps from the [plinius] repository. Arch's catalog (archlinux-appstream-data) does not know
+     them; plinius-software shows an entry only while the repository has its package.
+     pocketarch-games and pocketarch-dos-installer come only through pocketarch-retro-games.
+     Cached icons are in /usr/share/swcatalog/icons/plinius/<size>/. -->
+<components version="1.0" origin="plinius">
+  <component type="desktop-application">
+    <id>org.plinius.RetroGames</id>
+    <pkgname>pocketarch-retro-games</pkgname>
+    <name>Retro Games</name>
+    <name xml:lang="de">Retro-Spiele</name>
+    <summary>Classic console and MS-DOS games with touch controls or a controller</summary>
+    <summary xml:lang="de">Klassische Konsolen- und MS-DOS-Spiele mit Touch-Steuerung oder Controller</summary>
+    <description>
+      <p>RetroArch, set up for the phone: a touch menu, an on-screen gamepad that hides when a controller is connected, and emulators for NES, SNES, Mega Drive, Game Boy, Game Boy Advance, PlayStation, Nintendo 64, Nintendo DS and Dreamcast. PPSSPP for the PSP comes along.</p>
+      <p>The DOS Installer comes with it: pick the game's floppy disk images, a CD image, a ZIP archive, a GOG installer or a folder, and it runs the game's installer in DOSBox, changes the disks by itself and puts the game into the app grid with its own icon. Adventures that ScummVM knows, such as Day of the Tentacle or Monkey Island, run in ScummVM with touch controls.</p>
+      <p>No games are included. Put your own game files in the Games folder in your home folder, and BIOS files in Games/bios.</p>
+    </description>
+    <description xml:lang="de">
+      <p>RetroArch, eingerichtet für das Telefon: ein Menü für Touch, ein Bildschirm-Gamepad, das sich bei verbundenem Controller ausblendet, und Emulatoren für NES, SNES, Mega Drive, Game Boy, Game Boy Advance, PlayStation, Nintendo 64, Nintendo DS und Dreamcast. PPSSPP für die PSP kommt mit.</p>
+      <p>Der DOS Installer ist dabei: Wähle die Diskettenabbilder des Spiels, ein CD-Abbild, ein ZIP-Archiv, einen GOG-Installer oder einen Ordner, dann startet er den Installer des Spiels in DOSBox, wechselt die Disketten von selbst und legt das Spiel mit seinem eigenen Icon in die App-Übersicht. Adventures, die ScummVM kennt, etwa Day of the Tentacle oder Monkey Island, laufen in ScummVM mit Touch-Bedienung.</p>
+      <p>Spiele sind nicht enthalten. Eigene Spieldateien gehören in den Ordner Games im persönlichen Ordner, BIOS-Dateien in Games/bios.</p>
+    </description>
+    <icon type="stock">applications-games-symbolic</icon>
+    <categories>
+      <category>Game</category>
+      <category>Emulator</category>
+    </categories>
+    <launchable type="desktop-id">org.plinius.Games.desktop</launchable>
+    <project_license>MIT</project_license>
+    <url type="homepage">https://plinius.cais.de</url>
+    <developer id="de.cais.plinius">
+      <name>misc-de</name>
+    </developer>
+    <content_rating type="oars-1.1"/>
+  </component>
+  <component type="desktop-application">
+    <id>net.dunevent.Salutations</id>
+    <pkgname>salutations</pkgname>
+    <!-- As in the app grid (salutations' launcher): named for what it does -->
+    <name>Mail</name>
+    <name xml:lang="de">Mail</name>
+    <name xml:lang="es">Correo</name>
+    <name xml:lang="fr">Courriel</name>
+    <name xml:lang="it">Posta</name>
+    <name xml:lang="nl">Mail</name>
+    <name xml:lang="pl">Poczta</name>
+    <name xml:lang="pt">Correio</name>
+    <name xml:lang="ru">Почта</name>
+    <summary>Mail from the accounts in Online Accounts, adaptive for the phone</summary>
+    <summary xml:lang="de">E-Mails der Online-Konten, angepasst an das Telefon</summary>
+    <summary xml:lang="es">Correo de las cuentas en línea, adaptado al teléfono</summary>
+    <summary xml:lang="fr">Les courriels des comptes en ligne, adaptés au téléphone</summary>
+    <summary xml:lang="it">La posta degli account online, adattata al telefono</summary>
+    <summary xml:lang="nl">E-mail van de online accounts, aangepast aan de telefoon</summary>
+    <summary xml:lang="pl">Poczta z kont online, dopasowana do telefonu</summary>
+    <summary xml:lang="pt">Correio das contas online, adaptado ao telefone</summary>
+    <summary xml:lang="ru">Почта из сетевых учётных записей, адаптированная для телефона</summary>
+    <description>
+      <p>Salutations reads and sends the mail of the accounts added in Settings › Online Accounts, with nothing else to set up. Mail links and saved messages open in it.</p>
+      <p>Remote content stays blocked until you allow it, forged senders are flagged, and OpenPGP signing and encryption use your own GnuPG keys.</p>
+    </description>
+    <description xml:lang="de">
+      <p>Salutations liest und sendet die E-Mails der Konten aus Einstellungen › Online-Konten, ohne weitere Einrichtung. Mail-Links und gespeicherte Nachrichten öffnen sich darin.</p>
+      <p>Externe Inhalte bleiben blockiert, bis du sie erlaubst, gefälschte Absender werden markiert, und OpenPGP-Signaturen und -Verschlüsselung nutzen deine eigenen GnuPG-Schlüssel.</p>
+    </description>
+    <description xml:lang="es">
+      <p>Salutations lee y envía el correo de las cuentas añadidas en Configuración › Cuentas en línea, sin nada más que configurar. Los enlaces de correo y los mensajes guardados se abren en ella.</p>
+      <p>El contenido remoto queda bloqueado hasta que lo permitas, los remitentes falsificados se marcan, y la firma y el cifrado OpenPGP usan tus propias claves GnuPG.</p>
+    </description>
+    <description xml:lang="fr">
+      <p>Salutations lit et envoie les courriels des comptes ajoutés dans Paramètres › Comptes en ligne, sans autre configuration. Les liens de courriel et les messages enregistrés s’y ouvrent.</p>
+      <p>Le contenu distant reste bloqué jusqu’à ce que vous l’autorisiez, les expéditeurs falsifiés sont signalés, et la signature et le chiffrement OpenPGP utilisent vos propres clés GnuPG.</p>
+    </description>
+    <description xml:lang="it">
+      <p>Salutations legge e invia la posta degli account aggiunti in Impostazioni › Account online, senza altro da configurare. I link di posta e i messaggi salvati si aprono qui.</p>
+      <p>I contenuti remoti restano bloccati finché non li consenti, i mittenti falsificati vengono segnalati, e la firma e la cifratura OpenPGP usano le tue chiavi GnuPG.</p>
+    </description>
+    <description xml:lang="nl">
+      <p>Salutations leest en verstuurt de e-mail van de accounts die in Instellingen › Online-accounts zijn toegevoegd, zonder verdere instellingen. Maillinks en opgeslagen berichten openen erin.</p>
+      <p>Externe inhoud blijft geblokkeerd totdat je die toestaat, vervalste afzenders worden gemarkeerd, en OpenPGP-ondertekening en -versleuteling gebruiken je eigen GnuPG-sleutels.</p>
+    </description>
+    <description xml:lang="pl">
+      <p>Salutations odczytuje i wysyła pocztę kont dodanych w Ustawienia › Konta online, bez dodatkowej konfiguracji. Odnośniki pocztowe i zapisane wiadomości otwierają się w niej.</p>
+      <p>Treści zdalne pozostają zablokowane, dopóki na nie nie zezwolisz, sfałszowani nadawcy są oznaczani, a podpisywanie i szyfrowanie OpenPGP używa twoich własnych kluczy GnuPG.</p>
+    </description>
+    <description xml:lang="pt">
+      <p>O Salutations lê e envia o correio das contas adicionadas em Definições › Contas online, sem mais nada para configurar. Ligações de correio e mensagens guardadas abrem nele.</p>
+      <p>O conteúdo remoto fica bloqueado até o permitir, remetentes falsificados são assinalados, e a assinatura e a cifragem OpenPGP usam as suas próprias chaves GnuPG.</p>
+    </description>
+    <description xml:lang="ru">
+      <p>Salutations читает и отправляет почту учётных записей, добавленных в Настройки › Сетевые учётные записи, без дополнительной настройки. Почтовые ссылки и сохранённые письма открываются в нём.</p>
+      <p>Внешнее содержимое заблокировано, пока вы его не разрешите, поддельные отправители помечаются, а подпись и шифрование OpenPGP используют ваши собственные ключи GnuPG.</p>
+    </description>
+    <!-- The theme's icon exists only once the app is installed; until then the catalog's own,
+         drawn from the same file when plinius-software is built -->
+    <icon type="stock">net.dunevent.Salutations</icon>
+    <icon type="cached" width="64" height="64">net.dunevent.Salutations.png</icon>
+    <icon type="cached" width="128" height="128">net.dunevent.Salutations.png</icon>
+    <categories>
+      <category>Network</category>
+      <category>Email</category>
+    </categories>
+    <launchable type="desktop-id">net.dunevent.Salutations.desktop</launchable>
+    <project_license>GPL-3.0-or-later</project_license>
+    <url type="homepage">https://github.com/ajdunevent/Salutations</url>
+    <developer id="net.dunevent">
+      <name>Salutations contributors</name>
+    </developer>
+    <requires>
+      <display_length compare="ge">360</display_length>
+    </requires>
+    <screenshots>
+      <screenshot type="default">
+        <caption>The inbox and a message on a phone, in light and dark styles</caption>
+        <image>https://raw.githubusercontent.com/ajdunevent/Salutations/cfbb58cd9d71df3aa7454a7dcb6dfcc0c7881633/data/screenshots/mobile.png</image>
+      </screenshot>
+    </screenshots>
+    <content_rating type="oars-1.1">
+      <content_attribute id="social-chat">intense</content_attribute>
+    </content_rating>
+  </component>
+  <component type="desktop-application">
+    <id>de.cais.Warnings</id>
+    <pkgname>warnings-de</pkgname>
+    <!-- NINA's warnings for saved places; adds to cell broadcast, which warns only where the
+         phone is -->
+    <name>Warnings</name>
+    <name xml:lang="de">Warnungen</name>
+    <name xml:lang="es">Avisos</name>
+    <name xml:lang="fr">Alertes</name>
+    <name xml:lang="it">Allerte</name>
+    <name xml:lang="nl">Waarschuwingen</name>
+    <name xml:lang="pl">Ostrzeżenia</name>
+    <name xml:lang="pt">Alertas</name>
+    <name xml:lang="ru">Предупреждения</name>
+    <summary>Civil protection, weather, flood and police warnings for your places</summary>
+    <summary xml:lang="de">Warnungen von Bevölkerungsschutz, Wetterdienst, Hochwasser und Polizei für deine Orte</summary>
+    <summary xml:lang="es">Avisos de protección civil, tiempo, inundaciones y policía para tus lugares</summary>
+    <summary xml:lang="fr">Alertes de protection civile, météo, crues et police pour vos lieux</summary>
+    <summary xml:lang="it">Allerte di protezione civile, meteo, piene e polizia per i tuoi luoghi</summary>
+    <summary xml:lang="nl">Waarschuwingen van civiele bescherming, weer, hoogwater en politie voor jouw plaatsen</summary>
+    <summary xml:lang="pl">Ostrzeżenia ochrony ludności, pogodowe, powodziowe i policji dla twoich miejsc</summary>
+    <summary xml:lang="pt">Alertas de proteção civil, meteorologia, cheias e polícia para os teus lugares</summary>
+    <summary xml:lang="ru">Предупреждения гражданской защиты, о погоде, паводках и от полиции для ваших мест</summary>
+    <description>
+      <p>Warnings shows what is in force where you are and at places you care about, such as where your parents live: warnings of civil protection, KATWARN, BIWAPP, the German Weather Service, the flood centers and the police, from the NINA service of the federal government.</p>
+      <p>New warnings come as notifications, also while the app is closed; weather warnings only from the level you choose. For places in Germany.</p>
+    </description>
+    <description xml:lang="de">
+      <p>Warnungen zeigt, was dort gilt, wo du bist, und an Orten, die dir wichtig sind, etwa wo deine Eltern wohnen: Warnungen des Bevölkerungsschutzes, KATWARN, BIWAPP, des Deutschen Wetterdienstes, der Hochwasserzentralen und der Polizei, aus dem NINA-Dienst des Bundes.</p>
+      <p>Neue Warnungen kommen als Benachrichtigung, auch wenn die App geschlossen ist; Wetterwarnungen erst ab der gewählten Stufe. Für Orte in Deutschland.</p>
+    </description>
+    <description xml:lang="es">
+      <p>Avisos muestra lo que está vigente donde estás y en los lugares que te importan, como donde viven tus padres: avisos de protección civil, KATWARN, BIWAPP, del Servicio Meteorológico Alemán, de los centros de inundaciones y de la policía, del servicio NINA del gobierno federal.</p>
+      <p>Los avisos nuevos llegan como notificaciones, también con la aplicación cerrada; los avisos meteorológicos solo a partir del nivel que elijas. Para lugares en Alemania.</p>
+    </description>
+    <description xml:lang="fr">
+      <p>Alertes montre ce qui est en vigueur là où vous êtes et dans les lieux qui comptent pour vous, comme là où vivent vos parents : alertes de la protection civile, KATWARN, BIWAPP, du service météorologique allemand, des centres de crues et de la police, issues du service NINA de l’État fédéral.</p>
+      <p>Les nouvelles alertes arrivent en notification, même lorsque l’application est fermée ; les alertes météo seulement à partir du niveau choisi. Pour des lieux en Allemagne.</p>
+    </description>
+    <description xml:lang="it">
+      <p>Allerte mostra ciò che è in vigore dove ti trovi e nei luoghi che ti stanno a cuore, come dove vivono i tuoi genitori: allerte della protezione civile, KATWARN, BIWAPP, del servizio meteorologico tedesco, dei centri piene e della polizia, dal servizio NINA del governo federale.</p>
+      <p>Le nuove allerte arrivano come notifiche, anche ad app chiusa; le allerte meteo solo dal livello scelto. Per luoghi in Germania.</p>
+    </description>
+    <description xml:lang="nl">
+      <p>Waarschuwingen toont wat er geldt waar je bent en op plaatsen die je belangrijk vindt, zoals waar je ouders wonen: waarschuwingen van de civiele bescherming, KATWARN, BIWAPP, de Duitse weerdienst, de hoogwatercentra en de politie, uit de NINA-dienst van de Duitse overheid.</p>
+      <p>Nieuwe waarschuwingen komen als melding, ook als de app gesloten is; weerwaarschuwingen pas vanaf het gekozen niveau. Voor plaatsen in Duitsland.</p>
+    </description>
+    <description xml:lang="pl">
+      <p>Ostrzeżenia pokazują, co obowiązuje tam, gdzie jesteś, i w miejscach, na których ci zależy, na przykład tam, gdzie mieszkają twoi rodzice: ostrzeżenia ochrony ludności, KATWARN, BIWAPP, niemieckiej służby meteorologicznej, centrów powodziowych i policji, z serwisu NINA rządu federalnego.</p>
+      <p>Nowe ostrzeżenia przychodzą jako powiadomienia, także gdy aplikacja jest zamknięta; ostrzeżenia pogodowe dopiero od wybranego poziomu. Dla miejsc w Niemczech.</p>
+    </description>
+    <description xml:lang="pt">
+      <p>Alertas mostra o que está em vigor onde estás e nos lugares que te importam, como onde vivem os teus pais: alertas da proteção civil, KATWARN, BIWAPP, do serviço meteorológico alemão, dos centros de cheias e da polícia, do serviço NINA do governo federal.</p>
+      <p>Os novos alertas chegam como notificações, também com a aplicação fechada; os alertas meteorológicos só a partir do nível escolhido. Para lugares na Alemanha.</p>
+    </description>
+    <description xml:lang="ru">
+      <p>«Предупреждения» показывают, что действует там, где вы находитесь, и в важных для вас местах, например там, где живут ваши родители: предупреждения гражданской защиты, KATWARN, BIWAPP, Немецкой метеослужбы, паводковых центров и полиции из службы NINA федерального правительства.</p>
+      <p>Новые предупреждения приходят уведомлениями, даже когда приложение закрыто; предупреждения о погоде — только начиная с выбранного уровня. Для мест в Германии.</p>
+    </description>
+    <!-- The theme's icon exists only once the app is installed; until then the catalog's own,
+         drawn from the same file when plinius-software is built -->
+    <icon type="stock">de.cais.Warnings</icon>
+    <icon type="cached" width="64" height="64">de.cais.Warnings.png</icon>
+    <icon type="cached" width="128" height="128">de.cais.Warnings.png</icon>
+    <categories>
+      <category>Utility</category>
+    </categories>
+    <launchable type="desktop-id">de.cais.Warnings.desktop</launchable>
+    <project_license>MIT</project_license>
+    <url type="homepage">https://github.com/misc-de/Warnings</url>
+    <developer id="de.cais">
+      <name>misc-de</name>
+    </developer>
+    <requires>
+      <display_length compare="ge">360</display_length>
+    </requires>
+    <content_rating type="oars-1.1"/>
+  </component>
+  <component type="desktop-application">
+    <id>de.cais.WeatherRadar</id>
+    <pkgname>weather-radar-de</pkgname>
+    <!-- The DWD's rain radar with forecast, weather warnings and pollen, next to GNOME Weather -->
+    <name>Weather Radar</name>
+    <name xml:lang="de">Wetterradar</name>
+    <name xml:lang="es">Radar meteorológico</name>
+    <name xml:lang="fr">Radar météo</name>
+    <name xml:lang="it">Radar meteo</name>
+    <name xml:lang="nl">Weerradar</name>
+    <name xml:lang="pl">Radar pogodowy</name>
+    <name xml:lang="pt">Radar meteorológico</name>
+    <name xml:lang="ru">Метеорадар</name>
+    <summary>Rain radar with forecast, weather warnings and pollen for Germany</summary>
+    <summary xml:lang="de">Regenradar mit Vorhersage, Wetterwarnungen und Pollenflug für Deutschland</summary>
+    <summary xml:lang="es">Radar de lluvia con previsión, avisos meteorológicos y polen para Alemania</summary>
+    <summary xml:lang="fr">Radar de pluie avec prévision, alertes météo et pollen pour l'Allemagne</summary>
+    <summary xml:lang="it">Radar della pioggia con previsione, allerte meteo e pollini per la Germania</summary>
+    <summary xml:lang="nl">Regenradar met verwachting, weerwaarschuwingen en pollen voor Duitsland</summary>
+    <summary xml:lang="pl">Radar opadów z prognozą, ostrzeżenia pogodowe i pyłki dla Niemiec</summary>
+    <summary xml:lang="pt">Radar de chuva com previsão, alertas meteorológicos e pólen para a Alemanha</summary>
+    <summary xml:lang="ru">Радар осадков с прогнозом, предупреждения о погоде и пыльца для Германии</summary>
+    <description>
+      <p>The rain radar of the German Weather Service on a map of Germany: the last hour and almost two hours of forecast, to step through or play as an animation.</p>
+      <p>Also the weather warnings for your place and the pollen forecast of the next days, with a notification in the morning when your pollen are expected.</p>
+    </description>
+    <description xml:lang="de">
+      <p>Das Regenradar des Deutschen Wetterdienstes auf einer Deutschlandkarte: die letzte Stunde und knapp zwei Stunden Vorhersage, Bild für Bild oder als Animation.</p>
+      <p>Dazu die Wetterwarnungen für deinen Ort und der Pollenflug der nächsten Tage, mit einer Benachrichtigung am Morgen, wenn deine Pollen erwartet werden.</p>
+    </description>
+    <description xml:lang="es">
+      <p>El radar de lluvia del Servicio Meteorológico Alemán en un mapa de Alemania: la última hora y casi dos horas de previsión, imagen a imagen o como animación.</p>
+      <p>Además, los avisos meteorológicos de tu lugar y la previsión de polen de los próximos días, con una notificación por la mañana cuando se espera tu polen.</p>
+    </description>
+    <description xml:lang="fr">
+      <p>Le radar de pluie du service météorologique allemand sur une carte de l’Allemagne : la dernière heure et près de deux heures de prévision, image par image ou en animation.</p>
+      <p>Ainsi que les alertes météo de votre lieu et la prévision des pollens des prochains jours, avec une notification le matin quand vos pollens sont attendus.</p>
+    </description>
+    <description xml:lang="it">
+      <p>Il radar della pioggia del servizio meteorologico tedesco su una mappa della Germania: l’ultima ora e quasi due ore di previsione, immagine per immagine o come animazione.</p>
+      <p>Inoltre le allerte meteo del tuo luogo e la previsione dei pollini dei prossimi giorni, con una notifica al mattino quando sono attesi i tuoi pollini.</p>
+    </description>
+    <description xml:lang="nl">
+      <p>De regenradar van de Duitse weerdienst op een kaart van Duitsland: het laatste uur en bijna twee uur verwachting, beeld voor beeld of als animatie.</p>
+      <p>Daarbij de weerwaarschuwingen voor jouw plaats en de pollenverwachting voor de komende dagen, met een melding in de ochtend als jouw pollen verwacht worden.</p>
+    </description>
+    <description xml:lang="pl">
+      <p>Radar opadów niemieckiej służby meteorologicznej na mapie Niemiec: ostatnia godzina i prawie dwie godziny prognozy, klatka po klatce lub jako animacja.</p>
+      <p>Do tego ostrzeżenia pogodowe dla twojego miejsca i prognoza pylenia na najbliższe dni, z powiadomieniem rano, gdy spodziewane są twoje pyłki.</p>
+    </description>
+    <description xml:lang="pt">
+      <p>O radar de chuva do serviço meteorológico alemão num mapa da Alemanha: a última hora e quase duas horas de previsão, imagem a imagem ou em animação.</p>
+      <p>E ainda os alertas meteorológicos do teu lugar e a previsão de pólen dos próximos dias, com uma notificação de manhã quando o teu pólen é esperado.</p>
+    </description>
+    <description xml:lang="ru">
+      <p>Радар осадков Немецкой метеослужбы на карте Германии: последний час и почти два часа прогноза, по кадрам или в виде анимации.</p>
+      <p>А также предупреждения о погоде для вашего места и прогноз пыльцы на ближайшие дни с уведомлением утром, когда ожидается ваша пыльца.</p>
+    </description>
+    <!-- The theme's icon exists only once the app is installed; until then the catalog's own,
+         drawn from the same file when plinius-software is built -->
+    <icon type="stock">de.cais.WeatherRadar</icon>
+    <icon type="cached" width="64" height="64">de.cais.WeatherRadar.png</icon>
+    <icon type="cached" width="128" height="128">de.cais.WeatherRadar.png</icon>
+    <categories>
+      <category>Utility</category>
+    </categories>
+    <launchable type="desktop-id">de.cais.WeatherRadar.desktop</launchable>
+    <project_license>MIT</project_license>
+    <url type="homepage">https://github.com/misc-de/WeatherRadar</url>
+    <developer id="de.cais">
+      <name>misc-de</name>
+    </developer>
+    <requires>
+      <display_length compare="ge">360</display_length>
+    </requires>
+    <content_rating type="oars-1.1"/>
+  </component>
+  <component type="desktop-application">
+    <id>org.plinius.Benchmark</id>
+    <pkgname>pocketarch-benchmark</pkgname>
+    <name>Benchmark</name>
+    <name xml:lang="de">Benchmark</name>
+    <name xml:lang="es">Prueba de rendimiento</name>
+    <name xml:lang="fr">Test de performances</name>
+    <name xml:lang="it">Test delle prestazioni</name>
+    <name xml:lang="nl">Prestatietest</name>
+    <name xml:lang="pl">Test wydajności</name>
+    <name xml:lang="pt">Teste de desempenho</name>
+    <name xml:lang="ru">Тест производительности</name>
+    <summary>How fast the processor, memory, storage, graphics and neural unit are</summary>
+    <summary xml:lang="de">Wie schnell Prozessor, Arbeitsspeicher, Speicher, Grafik und KI-Einheit sind</summary>
+    <summary xml:lang="es">Lo rápidos que son el procesador, la memoria, el almacenamiento, los gráficos y la unidad neuronal</summary>
+    <summary xml:lang="fr">La vitesse du processeur, de la mémoire, du stockage, du processeur graphique et de l’unité neuronale</summary>
+    <summary xml:lang="it">Quanto sono veloci processore, memoria, archiviazione, grafica e unità neurale</summary>
+    <summary xml:lang="nl">Hoe snel de processor, het geheugen, de opslag, de grafische chip en de neurale eenheid zijn</summary>
+    <summary xml:lang="pl">Jak szybkie są procesor, pamięć, dysk, grafika i jednostka neuronowa</summary>
+    <summary xml:lang="pt">A velocidade do processador, da memória, do armazenamento, dos gráficos e da unidade neural</summary>
+    <summary xml:lang="ru">Насколько быстры процессор, память, накопитель, графика и нейронный блок</summary>
+    <description>
+      <p>Measures the processor with one core and with all of them, the memory, the internal storage, the graphics and the neural unit (NPU), and gives points for each and for the whole phone.</p>
+      <p>The results stay on the phone: earlier runs are kept to compare with. A run takes about a minute; for comparable values, let the phone cool down first.</p>
+    </description>
+    <description xml:lang="de">
+      <p>Misst den Prozessor mit einem Kern und mit allen, den Arbeitsspeicher, den internen Speicher, die Grafik und die KI-Einheit (NPU) und vergibt Punkte für jeden Bereich und das ganze Telefon.</p>
+      <p>Die Ergebnisse bleiben auf dem Telefon: Frühere Läufe werden zum Vergleichen aufgehoben. Ein Lauf dauert etwa eine Minute; für vergleichbare Werte das Telefon vorher abkühlen lassen.</p>
+    </description>
+    <description xml:lang="es">
+      <p>Mide el procesador con un núcleo y con todos, la memoria, el almacenamiento interno, los gráficos y la unidad neuronal (NPU), y da puntos a cada parte y a todo el teléfono.</p>
+      <p>Los resultados se quedan en el teléfono: las mediciones anteriores se guardan para comparar. Una medición tarda alrededor de un minuto; para obtener valores comparables, deja que el teléfono se enfríe antes.</p>
+    </description>
+    <description xml:lang="fr">
+      <p>Mesure le processeur avec un cœur puis avec tous, la mémoire, le stockage interne, le processeur graphique et l’unité neuronale (NPU), et donne des points à chaque partie et à l’ensemble du téléphone.</p>
+      <p>Les résultats restent sur le téléphone : les mesures précédentes sont conservées pour comparer. Une mesure prend environ une minute ; pour des valeurs comparables, laissez d’abord le téléphone refroidir.</p>
+    </description>
+    <description xml:lang="it">
+      <p>Misura il processore con un core e con tutti, la memoria, l’archiviazione interna, la grafica e l’unità neurale (NPU), e assegna punti a ogni parte e all’intero telefono.</p>
+      <p>I risultati restano sul telefono: le misurazioni precedenti vengono conservate per il confronto. Una misurazione richiede circa un minuto; per valori confrontabili, lascia prima raffreddare il telefono.</p>
+    </description>
+    <description xml:lang="nl">
+      <p>Meet de processor met één kern en met alle kernen, het geheugen, de interne opslag, de grafische chip en de neurale eenheid (NPU), en geeft punten voor elk onderdeel en voor de hele telefoon.</p>
+      <p>De resultaten blijven op de telefoon: eerdere metingen worden bewaard om te vergelijken. Een meting duurt ongeveer een minuut; laat de telefoon voor vergelijkbare waarden eerst afkoelen.</p>
+    </description>
+    <description xml:lang="pl">
+      <p>Mierzy procesor na jednym rdzeniu i na wszystkich, pamięć, pamięć wewnętrzną na dane, grafikę i jednostkę neuronową (NPU) oraz przyznaje punkty każdej części i całemu telefonowi.</p>
+      <p>Wyniki pozostają w telefonie: wcześniejsze pomiary są zachowywane do porównania. Pomiar trwa około minuty; aby wartości były porównywalne, najpierw pozwól telefonowi ostygnąć.</p>
+    </description>
+    <description xml:lang="pt">
+      <p>Mede o processador com um núcleo e com todos, a memória, o armazenamento interno, os gráficos e a unidade neural (NPU), e dá pontos a cada parte e a todo o telemóvel.</p>
+      <p>Os resultados ficam no telemóvel: as medições anteriores são guardadas para comparar. Uma medição demora cerca de um minuto; para valores comparáveis, deixa primeiro o telemóvel arrefecer.</p>
+    </description>
+    <description xml:lang="ru">
+      <p>Измеряет процессор на одном ядре и на всех, оперативную память, внутренний накопитель, графику и нейронный блок (NPU) и выставляет баллы каждой части и всему телефону.</p>
+      <p>Результаты остаются на телефоне: прежние замеры сохраняются для сравнения. Замер занимает около минуты; чтобы значения были сопоставимы, сначала дайте телефону остыть.</p>
+    </description>
+    <icon type="stock">org.plinius.Benchmark</icon>
+    <icon type="cached" width="64" height="64">org.plinius.Benchmark.png</icon>
+    <icon type="cached" width="128" height="128">org.plinius.Benchmark.png</icon>
+    <categories>
+      <category>System</category>
+      <category>Monitor</category>
+    </categories>
+    <launchable type="desktop-id">org.plinius.Benchmark.desktop</launchable>
+    <project_license>MIT</project_license>
+    <url type="homepage">https://plinius.cais.de</url>
+    <developer id="de.cais.plinius">
+      <name>misc-de</name>
+    </developer>
+    <requires>
+      <display_length compare="ge">360</display_length>
+    </requires>
+    <content_rating type="oars-1.1"/>
+  </component>
+</components>

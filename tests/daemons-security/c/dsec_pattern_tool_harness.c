@@ -10,7 +10,7 @@
 #include <string.h>
 #include <unistd.h>
 
-#include "plinius-pinguard/plinius-pinguard-client.h"
+#include "pocketarch-pinguard/plinius-pinguard-client.h"
 
 static struct passwd *
 dsec_getpwuid (uid_t uid)
@@ -30,4 +30,4 @@ dsec_getpwuid (uid_t uid)
 #define getpwuid dsec_getpwuid
 #define calloc(n, size) (getenv ("DSEC_NO_MEMORY") ? NULL : calloc (n, size))
 
-#include "plinius-pattern/plinius-pattern.c"
+#include "pocketarch-pattern/plinius-pattern.c"

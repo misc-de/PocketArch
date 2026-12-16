@@ -14,7 +14,7 @@ import pytest
 from dhw_daemon_bus import Daemon, FakeService, PrivateBus, poll, sanitized_env
 from dhw_harness import PKG, build_harness, kv, run, sandboxed_source
 
-SRC = PKG / "plinius-torch" / "plinius-torch.c"
+SRC = PKG / "pocketarch-torch" / "plinius-torch.c"
 
 HARNESS = r"""
 #define _GNU_SOURCE
@@ -455,12 +455,12 @@ def test_feedbackd_does_not_take_the_torch_as_notification_led():
     assert fnmatch.fnmatchcase(f"/devices/virtual/misc/uleds/{name}", "*/*:torch")
     rules_name = "73-plinius-torch.rules"
     assert rules_name > "72-feedbackd.rules"
-    rules = (PKG / "plinius-torch" / rules_name).read_text()
+    rules = (PKG / "pocketarch-torch" / rules_name).read_text()
     rule = [line for line in rules.splitlines() if line and not line.startswith("#")]
     assert rule == [
         'ACTION=="remove", GOTO="plinius_torch_end"',
         f'SUBSYSTEM=="leds", KERNEL=="{name}", ENV{{FEEDBACKD_TYPE}}="", RUN="/usr/bin/true"',
         'LABEL="plinius_torch_end"']
-    pkgbuild = (PKG / "plinius-torch" / "PKGBUILD").read_text()
+    pkgbuild = (PKG / "pocketarch-torch" / "PKGBUILD").read_text()
     assert re.search(rf"^\s+{re.escape(rules_name)}$", pkgbuild, re.M)
     assert f'install -Dm644 {rules_name} -t "$pkgdir/usr/lib/udev/rules.d"' in pkgbuild

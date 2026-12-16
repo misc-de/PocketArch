@@ -12,8 +12,8 @@ import pytest
 
 from dhw_harness import PKG, build_harness, run, sandboxed_source
 
-SRC = PKG / "plinius-assist" / "plinius-assist.c"
-SCHEMA = PKG / "plinius-assist" / "org.plinius.assistant-button.gschema.xml"
+SRC = PKG / "pocketarch-assist" / "plinius-assist.c"
+SCHEMA = PKG / "pocketarch-assist" / "org.plinius.assistant-button.gschema.xml"
 
 HARNESS = r"""
 #define _GNU_SOURCE
@@ -306,7 +306,7 @@ def test_torch_toggle(assist):
 
 @pytest.mark.parametrize("maximum, level", [(1, 1), (2, 1), (4, 2), (10, 4), (20, 7), (255, 92)])
 def test_torch_starts_at_a_third_of_phosh_s_slider(assist, maximum, level):
-    # Phosh (phosh-plinius 0136): round(min + 0.33 * (max - min)), min = 5 % of max, at least 1
+    # Phosh (pocketarch-phosh 0136): round(min + 0.33 * (max - min)), min = 5 % of max, at least 1
     d, binary = assist
     phosh_min = max(int(maximum * 0.05), 1)
     assert level == int(phosh_min + 0.33 * (maximum - phosh_min) + 0.5)
@@ -557,7 +557,7 @@ int main(int argc, char **argv)
 }
 """
 
-TORCH_SCHEMA = PKG / "plinius-torch" / "org.plinius.torch.gschema.xml"
+TORCH_SCHEMA = PKG / "pocketarch-torch" / "org.plinius.torch.gschema.xml"
 
 
 @pytest.fixture(scope="module")

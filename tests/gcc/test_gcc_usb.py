@@ -14,7 +14,7 @@ from gcc_harness import (build_panel, call, dump, gcc_session, gcc_world, interf
 
 USB = "org.plinius.Usb"
 USB_PATH = "/org/plinius/Usb"
-USB_XML = interface_xml(PKG / "plinius-usb" / "plinius-usb.c", USB)
+USB_XML = interface_xml(PKG / "pocketarch-usb" / "plinius-usb.c", USB)
 POLICY = "/usr/share/dbus-1/system.d/org.plinius.Usb.conf"
 # plinius-usb before 0.4: no power properties
 OLD_PROPS = ("PowerRole", "PowerRoleSwappable", "SupplyPowerOnConnect", "NetworkOnConnect")

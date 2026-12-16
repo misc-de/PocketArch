@@ -10,8 +10,8 @@ import pytest
 from conftest import PKG
 from system_helpers import call_scriptlet, rewritten_copy, run, scriptlet
 
-PDF = PKG / "plinius-pdf-printer"
-AA = PKG / "plinius-apparmor"
+PDF = PKG / "pocketarch-pdf-printer"
+AA = PKG / "pocketarch-apparmor"
 
 
 # --- plinius-pdf-printer ---
@@ -66,7 +66,7 @@ def test_pdf_similar_name_is_a_real_printer(fake_bin):
 def test_pdf_install_enables_and_starts_only_on_running_system(tmp_path, fake_bin):
     fake_bin.stub("systemctl")
     run_dir = tmp_path / "run-systemd"
-    script = scriptlet("plinius-pdf-printer", tmp_path, {"/run/systemd/system": run_dir})
+    script = scriptlet("pocketarch-pdf-printer", tmp_path, {"/run/systemd/system": run_dir})
     env = fake_bin.env(isolated=True)
     assert call_scriptlet(script, "post_install", env).returncode == 0
     assert fake_bin.calls("systemctl") == [
@@ -171,7 +171,7 @@ def test_apparmor_pre_remove_unloads_every_profile(tmp_path, fake_bin):
     (profiles / "plinius.x").write_text("")
     (profiles / "plinius.y").write_text("")
     fake_bin.stub("apparmor_parser", "exit 1")  # not loaded: still no failure
-    script = scriptlet("plinius-apparmor", tmp_path, {
+    script = scriptlet("pocketarch-apparmor", tmp_path, {
         "/usr/share/plinius-apparmor/profiles": profiles,
         "/usr/lib/plinius-apparmor/plinius-apparmor-load": fake_bin.stub("load"),
         "/run/systemd/system": tmp_path / "no-systemd",
@@ -186,7 +186,7 @@ def install_script(tmp_path, fake_bin, *, systemd):
     run_dir = tmp_path / "run-systemd"
     if systemd:
         run_dir.mkdir()
-    return scriptlet("plinius-apparmor", tmp_path, {
+    return scriptlet("pocketarch-apparmor", tmp_path, {
         "/usr/lib/plinius-apparmor/plinius-apparmor-load": fake_bin.stub("load", "exit 1"),
         "/run/systemd/system": run_dir,
     })

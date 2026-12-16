@@ -17,9 +17,9 @@ import pytest
 
 from conftest import PKG, compile_c
 
-NETLOG = PKG / "plinius-netlog"
-APPACCESS = PKG / "plinius-appaccess"
-DATAUSAGE = PKG / "plinius-datausage"
+NETLOG = PKG / "pocketarch-netlog"
+APPACCESS = PKG / "pocketarch-appaccess"
+DATAUSAGE = PKG / "pocketarch-datausage"
 
 HASH, LRU_HASH, SK_STORAGE, RINGBUF = 1, 9, 24, 27
 BPF_F_NO_PREALLOC = 1

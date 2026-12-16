@@ -1,0 +1,27 @@
+# pacman install script of mt6878-epo: the first download right away (on a running phone),
+# not only two minutes after the next boot. In the image build nothing runs (no systemd).
+
+post_install() {
+	# Renamed from plinius-epo: on a phone that has it this is an update (pocketarch-transition)
+	local renamed
+	for renamed in /var/lib/pacman/local/plinius-epo-[0-9]*; do
+		[ -d "$renamed" ] && [[ $renamed != */plinius-epo-1:1-* ]] || continue
+		post_upgrade "$1" "${renamed##*/plinius-epo-}"
+		return 0
+	done
+	systemctl daemon-reload 2>/dev/null || true
+	systemctl start --no-block plinius-epo.timer plinius-epo.service 2>/dev/null || true
+}
+
+post_upgrade() {
+	systemctl daemon-reload 2>/dev/null || true
+}
+
+# The files and EPO in mnl.prop go with the package; mnld then starts as it came
+pre_remove() {
+	# The way back to plinius-epo (plinius-rollback): nothing is taken down, it goes on with it
+	[ ! -e /run/plinius-rollback-renamed ] || return 0
+	systemctl stop plinius-epo.timer 2>/dev/null || true
+	/usr/lib/plinius-epo/plinius-epo clear 2>/dev/null || true
+	return 0
+}

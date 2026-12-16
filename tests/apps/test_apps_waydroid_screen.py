@@ -13,7 +13,7 @@ import pytest
 
 from conftest import PKG, load_script
 
-SCRIPT = PKG / "waydroid-plinius" / "waydroid-plinius-screen"
+SCRIPT = PKG / "pocketarch-waydroid" / "waydroid-plinius-screen"
 
 WAYDROID = r'''
 if [ "$1" = status ]; then

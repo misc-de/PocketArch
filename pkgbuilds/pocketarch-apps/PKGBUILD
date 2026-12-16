@@ -1,0 +1,82 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+
+pkgname=pocketarch-apps
+pkgver=0.11
+pkgrel=29
+pkgdesc="Plinius app selection: adaptive GNOME/Phosh apps for phone use"
+arch=(any)
+license=(MIT)
+# Metapackage with what Phosh and the phone need; these apps cannot be removed.
+# All other apps of the selection are listed in recommended.list: the image preinstalls them,
+# pocketarch-software can remove them and offers missing ones under "Recommended".
+# Since 0.11-18 the apps below "# Not preinstalled" there are only offered, not preinstalled;
+# first pocketarch-retro-games (game emulators), since 0.11-21 pocketarch-waydroid (Android apps),
+# since 0.11-25 warnings-de (NINA warnings) and weather-radar-de (rain radar and pollen).
+# Since 0.11-26 Showtime is no longer recommended: Muga plays the videos (muga replaces showtime on
+# existing devices). Since 0.11-27 the steps are no app but Settings > Health > Steps, and
+# pocketarch-steps comes with plinius-device.
+# The browser is Firefox (maintainer's choice), not GNOME Web. Deliberately not included:
+# gnome-software with PackageKit (does not fit the update model with approved channels,
+# docs/PAKETIERUNG.md); apps and system updates are handled by pocketarch-software.
+depends=(
+	# System
+	gnome-control-center phosh-mobile-settings gnome-keyring xdg-user-dirs-gtk
+	# Install apps and update the system
+	pocketarch-software
+	# Phone; cellbroadcastd sets the warning channels (DE-Alert/EU-Alert) and keeps the warnings;
+	# pocketarch-aml sends the position of an emergency call (AML) where a destination is agreed
+	gnome-calls chatty gnome-contacts cellbroadcastd pocketarch-aml
+	# MMS for Chatty, straight on oFono (docs/HARDWARE.md, MMS). Switched off in Germany since
+	# 2026-06-30, still there with many foreign SIMs; idle without a notification or a send
+	mmsd4ofono
+	# Makes Firefox phone-ready once it is installed (recommended.list)
+	mobile-config-firefox
+	# Web videos from Firefox in Muga (0.11-28): the add-on that mobile-config-firefox forces on in
+	# every profile, here so that phones installed before it get it with an update. Muga stays
+	# removable (only an optdepend of pocketarch-multimedia)
+	pocketarch-multimedia
+	# Protected Content (DRM): idle until switched on in Settings > Apps > Settings
+	pocketarch-widevine
+	# The catalog behind Settings > Apps > Web Apps > Add > Search (0.11-20)
+	pocketarch-webapps
+)
+# Named plinius-apps before: pocketarch-transition brings phones over
+conflicts+=('plinius-apps<1:0')
+source=(90-plinius-apps.gschema.override
+	recommended.list
+	plinius-printing.hook
+	plinius-printing
+	thunderbird-plinius-prefs.js
+	LICENSE)
+sha256sums=('f99ff1e0d2a1f07bb3a33a5d843a061cd2ffcdad9223f2e49a87f7ef635d44d7'
+	'3b89cbacef0751f2992d6ff468d6a57efeebf079148bfd106bd05076c8ce0c80'
+	'54d070e196ad83fdd6355305ad86efe8da8ed59aac6a19e8c885ba81877d57f3'
+	'f36c298ba7364a4e2a3b2ac6084168d845c6f206d30bb3f6c0a85415a95a1396'
+	'39b74c546b81e18590d8397a4393a70440af2f793237a55a566541e75f22c1a1'
+	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
+
+# The gschema override is compiled by the glib2 pacman hook; pocketarch-software reads the list.
+# The override also turns Phosh's emergency call menu on (off upstream).
+# The own hook enables the printing service once CUPS is installed. Hiding pulled-in launchers
+# moved to plinius-device (0.5-38), which is always installed.
+# Thunderbird has no package of its own here, so its defaults are installed with this package; the
+# file does nothing while Thunderbird is not installed.
+# Chatty and Calls ship user units for gnome-session.target and hide their XDG autostart entries
+# under systemd (X-GNOME-HiddenUnderSystemd), but Arch does not enable those units. Without the
+# links Chatty never runs, so received SMS stay in ModemManager and nobody shows them.
+# cellbroadcastd (WantedBy=default.target, also not enabled) only ran once phosh-mobile-settings
+# asked for it: until then no one set the warning channels of the country.
+package() {
+	local wants="$pkgdir/usr/lib/systemd/user/gnome-session.target.wants"
+	install -dm755 "$wants"
+	ln -s ../sm.puri.Chatty-daemon.service "$wants/sm.puri.Chatty-daemon.service"
+	ln -s ../calls-daemon.service "$wants/calls-daemon.service"
+	ln -s ../cellbroadcastd.service "$wants/cellbroadcastd.service"
+
+	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
+	install -Dm644 90-plinius-apps.gschema.override -t "$pkgdir/usr/share/glib-2.0/schemas"
+	install -Dm644 recommended.list -t "$pkgdir/usr/share/plinius-apps"
+	install -Dm644 plinius-printing.hook -t "$pkgdir/usr/share/libalpm/hooks"
+	install -Dm755 plinius-printing -t "$pkgdir/usr/share/libalpm/scripts"
+	install -Dm644 thunderbird-plinius-prefs.js "$pkgdir/usr/lib/thunderbird/defaults/pref/plinius-prefs.js"
+}

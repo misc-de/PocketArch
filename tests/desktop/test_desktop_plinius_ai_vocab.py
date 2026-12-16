@@ -15,7 +15,7 @@ from conftest import PKG
 from desktop_fakes import FakeGLib, Proxy, Stub, load_gui
 from test_desktop_plinius_ai import Rnd, Session, bus, heard, run_idle  # noqa: F401 (bus: a fixture)
 
-SCRIPT = PKG / "plinius-ai" / "plinius-ai-assistant.py"
+SCRIPT = PKG / "pocketarch-ai" / "plinius-ai-assistant.py"
 EVOLUTION = ("EDataServer", "EBook", "EBookContacts", "ECal", "ICalGLib")
 ALL = ["contacts", "calls", "messages", "email", "calendar", "notifications", "media", "files"]
 

@@ -26,7 +26,7 @@ POLICY = "/usr/share/dbus-1/system.d/org.sailfishos.nfc.settings.conf"
 CARD = "org.plinius.CardShare"
 CARD_PATH = "/org/plinius/CardShare"
 CARD_XML = re.search(r'INTERFACE_XML = """(.*?)"""',
-                     (PKG / "plinius-cardshare" / "plinius-cardshare.py").read_text(), re.S).group(1)
+                     (PKG / "pocketarch-cardshare" / "plinius-cardshare.py").read_text(), re.S).group(1)
 SCHEMA = "org.plinius.cardshare"
 
 GLUE = r'''

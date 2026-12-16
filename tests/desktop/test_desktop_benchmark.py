@@ -19,7 +19,7 @@ import pytest
 import desktop_fakes as fakes
 from conftest import PKG
 
-DIR = PKG / "plinius-benchmark"
+DIR = PKG / "pocketarch-benchmark"
 APP = DIR / "plinius-benchmark.py"
 LANGS = ("de", "es", "fr", "it", "nl", "pl", "pt", "ru")
 

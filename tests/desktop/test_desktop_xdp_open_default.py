@@ -1,4 +1,4 @@
-# xdg-desktop-portal-plinius 0002: a file opens with the default app for its type (a photo from
+# pocketarch-xdg-desktop-portal 0002: a file opens with the default app for its type (a photo from
 # Snapshot in the gallery) instead of the app chooser, which upstream shows for files until the
 # same app was chosen three times. The patched should_use_default_app is taken from the patch,
 # compiled with GLib and asked for files, Internet URIs and directories; the code that still
@@ -12,7 +12,7 @@ import pytest
 
 from conftest import PKG
 
-PATCH = PKG / "xdg-desktop-portal-plinius" / "0002-open-uri-Open-files-with-the-default-app-for-their-t.patch"
+PATCH = PKG / "pocketarch-xdg-desktop-portal" / "0002-open-uri-Open-files-with-the-default-app-for-their-t.patch"
 
 MAIN = r"""
 #include <stdio.h>

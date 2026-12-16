@@ -70,7 +70,7 @@ compile and run them.
 
 ## GNOME Control Center panels (`gcc/gcc_harness.py`)
 
-Our panel files in `pkgbuilds/gnome-control-center-plinius/` are tested one at a time, without
+Our panel files in `pkgbuilds/pocketarch-gnome-control-center/` are tested one at a time, without
 building GNOME Settings:
 
 - **Source tree:** GNOME Settings at the pinned commit with our `prepare()` applied, made once in

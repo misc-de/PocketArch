@@ -1,9 +1,9 @@
-# phosh-plinius 0133: the emergency menu's way back in the top left corner.
+# pocketarch-phosh 0133: the emergency menu's way back in the top left corner.
 #
 # From the prepared tree (source cache): both "go-back" buttons of emergency-menu.ui sit the same
 # distance from the left edge, the menu's padding puts them right below the top bar
 # (PHOSH_TOP_BAR_HEIGHT of top-panel.h), and what comes below them starts below the camera of
-# device-volla-ansuz's display-panel.json at the phone's scale.
+# plinius-device's display-panel.json at the phone's scale.
 
 import json
 import re
@@ -14,9 +14,9 @@ import pytest
 from conftest import PKG
 from prepare_helper import SRCDEST, Unavailable, run_prepare
 
-PHOSH = PKG / "phosh-plinius"
+PHOSH = PKG / "pocketarch-phosh"
 PATCH = next(PHOSH.glob("0133-emergency-menu-*.patch"))
-PANEL = PKG / "device-volla-ansuz" / "display-panel.json"
+PANEL = PKG / "plinius-device" / "display-panel.json"
 # phoc's scale on the phone (150 % in Settings), as /etc/phosh/phoc.ini has it for DSI-1
 SCALE = 2.265625
 # The arrow's icon (go-previous-symbolic) is 16px; the button is at least that tall
@@ -29,7 +29,7 @@ def prepared(tmp_path_factory):
         pytest.skip("no source cache (build/cache/sources)")
     work = tmp_path_factory.mktemp("prepared")
     try:
-        r = run_prepare("phosh-plinius", work)
+        r = run_prepare("pocketarch-phosh", work)
     except Unavailable as e:
         pytest.skip(str(e))
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]

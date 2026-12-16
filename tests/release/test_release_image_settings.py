@@ -5,7 +5,7 @@
 # someone sees after the first start.
 #
 # A feature that the image ships but whose setting is off by default is invisible: the
-# keyboard's microphone key (stevia-plinius) disappeared after a fresh install that way while
+# keyboard's microphone key (pocketarch-stevia) disappeared after a fresh install that way while
 # every test of dictation set "enabled" itself. EXPECTED names what the image must start with.
 
 import re
@@ -21,9 +21,9 @@ LOCAL = REPO / "build" / "repo" / "local"
 CACHE = REPO / "build" / "cache" / "pacman"
 # Packages whose schemas our overrides change; our own builds come from the local repo
 SCHEMA_PACKAGES = {
-    "phosh-plinius": LOCAL, "phoc-plinius": LOCAL, "stevia-plinius": LOCAL,
+    "pocketarch-phosh": LOCAL, "pocketarch-phoc": LOCAL, "pocketarch-stevia": LOCAL,
     "gsettings-desktop-schemas": CACHE, "gsettings-system-schemas": CACHE,
-    "gnome-settings-daemon": CACHE, "gnome-user-share-plinius": LOCAL,
+    "gnome-settings-daemon": CACHE, "pocketarch-gnome-user-share": LOCAL,
 }
 
 # Settings the image must start with: (schema, key) -> value as gsettings prints it. Each one
@@ -33,7 +33,7 @@ EXPECTED = {
     # README: "Hold the microphone key on the on-screen keyboard and speak"; the image brings the
     # model, so the key is there from the start
     ("org.plinius.dictate", "enabled"): "true",
-    # Word suggestions from plinius-words' lists (stevia-plinius 0015)
+    # Word suggestions from plinius-words' lists (pocketarch-stevia 0015)
     ("mobi.phosh.osk.Completers", "default"): "'words'",
     # Without it Phosh shows no on-screen keyboard at all
     ("org.gnome.desktop.a11y.applications", "screen-keyboard-enabled"): "true",
@@ -41,7 +41,7 @@ EXPECTED = {
     ("org.gnome.system.location", "enabled"): "true",
     # Emergency button on the lock screen and in the power menu
     ("mobi.phosh.shell.emergency-calls", "enabled"): "true",
-    # Our tiles (phosh-plinius' override comes after device-volla-ansuz' and wins)
+    # Our tiles (pocketarch-phosh' override comes after plinius-device' and wins)
     ("mobi.phosh.shell.plugins", "quick-settings"): (
         "['wifi-hotspot-quick-setting', 'mobile-data-quick-setting', 'location-quick-setting', "
         "'nfc-quick-setting', 'cardshare-quick-setting', 'cast-quick-setting', 'usb-quick-setting', "
@@ -53,7 +53,7 @@ EXPECTED = {
         "['org.gnome.Calls.desktop', 'sm.puri.Chatty.desktop', 'org.gnome.Contacts.desktop', "
         "'org.gnome.Calendar.desktop', 'org.gnome.Snapshot.desktop']"),
     ("mobi.phosh.shell", "app-filter-mode"): "@as []",
-    # The keyboard remembers the layout per app (stevia-plinius 0011)
+    # The keyboard remembers the layout per app (pocketarch-stevia 0011)
     ("org.gnome.desktop.input-sources", "per-window"): "true",
     # Shared files only with a password
     ("org.gnome.desktop.file-sharing", "require-password"): "'always'",
@@ -146,7 +146,7 @@ def defaults(d, *pairs):
 
 def test_mkimage_package_list_is_read():
     names = image_packages()
-    assert "base" in names and "less" in names and "plinius-apps" in names
+    assert "base" in names and "less" in names and "pocketarch-apps" in names
     assert not any(n.startswith("#") or "(" in n or ")" in n for n in names)
 
 
@@ -190,16 +190,16 @@ def test_image_starts_with_the_expected_settings(tmp_path, upstream_schemas):
 
 def test_image_brings_dictation_with_its_model():
     names = image_packages()
-    for pkg in ("stevia-plinius", "plinius-dictate", "plinius-dictate-models"):
+    for pkg in ("pocketarch-stevia", "pocketarch-dictate", "pocketarch-dictate-models"):
         assert pkg in names
-    models = (PKG / "plinius-dictate-models" / "PKGBUILD").read_text()
-    assert re.search(r"^depends=\([^)]*\bplinius-dictate\b", models, re.M)
+    models = (PKG / "pocketarch-dictate-models" / "PKGBUILD").read_text()
+    assert re.search(r"^depends=\([^)]*\bpocketarch-dictate\b", models, re.M)
 
 
 def test_without_the_model_dictation_stays_off(tmp_path, upstream_schemas):
     # GNOME Settings offers the download only while the switch is off; a key without a model
     # would do nothing
-    files = [f for f in own_schema_files(set(image_packages())) if f.parent.name != "plinius-dictate-models"]
+    files = [f for f in own_schema_files(set(image_packages())) if f.parent.name != "pocketarch-dictate-models"]
     d = compile_schemas(tmp_path, upstream_schemas, files)
     assert defaults(d, ("org.plinius.dictate", "enabled")) == {("org.plinius.dictate", "enabled"): "false"}
 

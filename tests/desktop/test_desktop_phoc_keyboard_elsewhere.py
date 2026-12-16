@@ -1,4 +1,4 @@
-# phoc-plinius 0040: plinius-remote's touchpad and keyboard for the desktop on a TV (or over VNC)
+# pocketarch-phoc 0040: plinius-remote's touchpad and keyboard for the desktop on a TV (or over VNC)
 # is an ordinary window on the phone. It comes to the front when tapped, but the keyboard stays
 # with the most recently focused window on another screen, so what its virtual keyboard types
 # reaches the desktop. The lines 0040 adds to seat.c and server.c run here as they are in the
@@ -12,8 +12,8 @@ import pytest
 
 from conftest import PKG, compile_c
 
-PATCH = next((PKG / "phoc-plinius").glob("0040-seat-*.patch"))
-REMOTE = PKG / "plinius-remote" / "plinius-remote.py"
+PATCH = next((PKG / "pocketarch-phoc").glob("0040-seat-*.patch"))
+REMOTE = PKG / "pocketarch-remote" / "plinius-remote.py"
 
 HARNESS = r"""
 #include <glib.h>

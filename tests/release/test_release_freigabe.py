@@ -16,7 +16,7 @@ from conftest import TOOLS, load_script
 from release_sim import write_db, write_tar
 
 PKGBUILD = """# Maintainer: misc-de
-pkgname=plinius-freigabe
+pkgname=pocketarch-freigabe
 pkgver=20260101.0000
 pkgrel=1
 conflicts_aarch64=(
@@ -239,7 +239,7 @@ def test_writing_the_approval(world, monkeypatch, capsys):
     assert block.splitlines() == ["\t" + l for l in GOOD]
     # The other architecture's block and everything else stays
     assert 'conflicts_x86_64=(\n\t"glibc>2.40-1"  # core list\n)\n' in text
-    assert "pkgname=plinius-freigabe\n" in text
+    assert "pkgname=pocketarch-freigabe\n" in text
     pkgver = [l for l in text.splitlines() if l.startswith("pkgver=")]
     assert len(pkgver) == 1 and pkgver[0] != "pkgver=20260101.0000"
     assert pkgver[0][len("pkgver="):].replace(".", "").isdigit()
@@ -264,7 +264,7 @@ def test_stale_build_writes_no_approval_without_force(world, monkeypatch, capsys
 
 
 def test_stale_build_names_the_pkgbase(world, monkeypatch, capsys):
-    world.package("pipewire-audio-plinius", "1.4-1", base="pipewire-plinius",
+    world.package("pocketarch-pipewire-audio", "1.4-1", base="pipewire-plinius",
                   files={"usr/lib/x.so": elf("libasound.so.2")},
                   built=("alsa-lib-1.2.15-1-aarch64",))
     world.approval([])
@@ -343,9 +343,9 @@ def our_parts(w, unl0kr=UNL0KR, buffybox="3.6.0-19", conf=True):
         files["etc/unl0kr.conf"] = "[general]\n"
     w.package("buffybox", buffybox, files=files)
     # Rebuilt for its CVE notes since, plinius-pwrate the same: no new build of the ramdisk
-    w.package("plinius-security", "0.1-29", files={"usr/lib/plinius-security/plinius-pwrate": PWRATE})
+    w.package("pocketarch-security", "0.1-29", files={"usr/lib/plinius-security/plinius-pwrate": PWRATE})
     # Not installed when the ramdisk was built: its background there came from the PKGBUILD
-    w.package("plinius-crypt", "0.13-24",
+    w.package("pocketarch-crypt", "0.13-24",
               files={"usr/share/plinius-crypt/glass-background.bin": "full size\n"})
 
 

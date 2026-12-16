@@ -1,5 +1,5 @@
 /*
- * Harness for location-permission.c of phosh-plinius 0112 (included from the patch, see
+ * Harness for location-permission.c of pocketarch-phosh 0112 (included from the patch, see
  * test_desktop_phosh_location_permission.py): what the permission store remembers of the
  * location answers of native apps. One call per run, on the session bus of the environment
  * (a private dbus-daemon with a fake permission store, or none):

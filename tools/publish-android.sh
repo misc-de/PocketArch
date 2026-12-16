@@ -5,7 +5,7 @@
 # update, the build time, and per image its file, sizes and the SHA-256 of the file and of the
 # image), and the stamp of beta signed anew, which names android.json by its SHA-256
 # (write_stamp in lib.sh). Phones check the stamp and android.json (plinius-repo-stamp android)
-# and each image against it (plinius-android-image in waydroid-plinius) before Waydroid gets it.
+# and each image against it (plinius-android-image in pocketarch-waydroid) before Waydroid gets it.
 # The version and dates come from the system image's build.prop files. Needs the passphrase.
 # Then tools/upload-repo.sh; after the test on a phone tools/release.sh takes the image over to
 # stable with the packages.

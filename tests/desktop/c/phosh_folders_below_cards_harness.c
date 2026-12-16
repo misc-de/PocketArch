@@ -1,5 +1,5 @@
 /*
- * Harness for phosh-plinius 0152: with the cards of the running apps below the app grid the
+ * Harness for pocketarch-phosh 0152: with the cards of the running apps below the app grid the
  * overview puts the folder dock below the cards. Taken as they are built:
  *   - the blocks "Plinius dock box" and "Plinius drag canvas" of app-grid.c from the patch
  *     (FOLDERS_DOCK_BOX_SOURCE, FOLDERS_DRAG_CANVAS_SOURCE),

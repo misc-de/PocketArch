@@ -147,7 +147,7 @@ def read(path, default=None):
 def check_selftest(phone):
     rc, out = phone.run(["plinius-health", "status"])
     if rc == 127:
-        return SKIP, "plinius-health not installed"
+        return SKIP, "pocketarch-health not installed"
     if out.strip() == "not checked yet":
         return SKIP, "self-test after boot has not run yet"
     failed = [line.split(" ", 1)[1] for line in out.splitlines() if line.startswith("fail ")]
@@ -822,7 +822,7 @@ def check_vibration(phone):
     return OK, "motor present, feedbackd running"
 
 
-# The speech model of plinius-dictate-models, below USR
+# The speech model of pocketarch-dictate-models, below USR
 DICTATE_MODEL = ("/share/plinius-dictate/parakeet-tdt-0.6b-v3-int8/encoder.int8.onnx",
                  "/share/plinius-dictate/silero_vad_v5.onnx")
 
@@ -835,9 +835,9 @@ def check_keyboard(phone):
         return FAIL, "on-screen keyboard not running (stevia, sm.puri.OSK0)"
     rc, out = phone.run(["gsettings", "get", "org.plinius.dictate", "enabled"], user=True)
     if rc != 0:
-        return WARN, "keyboard running, no speech to text (plinius-dictate not installed)"
+        return WARN, "keyboard running, no speech to text (pocketarch-dictate not installed)"
     if not all(os.path.exists(USR + f) for f in DICTATE_MODEL):
-        return WARN, "keyboard running, speech model missing (plinius-dictate-models)"
+        return WARN, "keyboard running, speech model missing (pocketarch-dictate-models)"
     if out.strip() != "true":
         return WARN, ("keyboard running, microphone key switched off "
                       "(Settings > Keyboard > On-Screen Keyboard)")
@@ -868,7 +868,7 @@ def check_storage(phone):
     return status, ", ".join(parts)
 
 
-# plinius-android-image of waydroid-plinius, below USR
+# plinius-android-image of pocketarch-waydroid, below USR
 ANDROID_IMAGE = "/lib/waydroid-plinius/plinius-android-image"
 # What plinius-android-image available reports when the update server did not answer
 UNREACHABLE = ("android_unreachable", "unreachable", "http", "missing")
@@ -877,7 +877,7 @@ UNREACHABLE = ("android_unreachable", "unreachable", "http", "missing")
 def check_android(phone):
     """The update channel's Android image: without one Settings cannot set Android up."""
     if not os.path.exists(USR + ANDROID_IMAGE):
-        return SKIP, "Android not installed (waydroid-plinius)"
+        return SKIP, "Android not installed (pocketarch-waydroid)"
     rc, out = phone.run([USR + ANDROID_IMAGE, "available", "--json"], timeout=60)
     if rc == 124:
         return WARN, "the update channel did not answer within 60 s"

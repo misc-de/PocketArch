@@ -17,7 +17,7 @@ import pytest
 from conftest import REPO, compile_c
 from dhw_harness import PKG, build_harness, run
 
-DIR = PKG / "plinius-benchmark"
+DIR = PKG / "pocketarch-benchmark"
 PARTS = ["bench-cpu.c", "bench-memory.c", "bench-storage.c", "bench-gpu.c"]
 
 
@@ -353,7 +353,7 @@ def npu(tmp_path_factory):
     out = tmp_path_factory.mktemp("bench-npu")
     inc = out / "include"
     inc.mkdir()
-    (inc / "plinius-tflite.h").symlink_to(PKG / "plinius-tflite" / "plinius-tflite.h")
+    (inc / "plinius-tflite.h").symlink_to(PKG / "mt6878-tflite" / "plinius-tflite.h")
     (out / "fake.c").write_text(FAKE_TFLITE)
     return compile_c(out / "npu", [DIR / "plinius-benchmark-npu.c", out / "fake.c"], flags=[f"-I{inc}"])
 

@@ -10,9 +10,9 @@ import pytest
 
 from dhw_harness import PKG, build_harness, run, sandboxed_source
 
-SRC = PKG / "plinius-powerhint" / "plinius-powerhint.c"
-UNIT = PKG / "plinius-powerhint" / "plinius-powerhint.service"
-PKGBUILD = PKG / "plinius-powerhint" / "PKGBUILD"
+SRC = PKG / "pocketarch-powerhint" / "plinius-powerhint.c"
+UNIT = PKG / "pocketarch-powerhint" / "plinius-powerhint.service"
+PKGBUILD = PKG / "pocketarch-powerhint" / "PKGBUILD"
 LAUNCH_MS = 300
 LAUNCH_MAX_MS = 1000
 

@@ -1,0 +1,191 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+
+pkgname=pocketarch-software
+pkgver=0.12
+pkgrel=42
+pkgdesc="Install phone-ready apps and update the whole system, without partial upgrades"
+arch=(any)
+# The app icon is GNOME Software's (GPL-2.0-or-later), renamed so it does not clash with an
+# installed gnome-software; the catalog icon of Salutations is its own (GPL-3.0-or-later), those of
+# Warnings, Weather Radar and Benchmark theirs (MIT)
+license=(MIT GPL-2.0-or-later GPL-3.0-or-later)
+_gs=51.1
+# Salutations' release (pkgbuilds/salutations): its icon for the catalog entry
+_salutations=cfbb58cd9d71df3aa7454a7dcb6dfcc0c7881633
+# The releases of Warnings and Weather Radar (pkgbuilds/warnings-de, weather-radar-de): their icons
+_warnings=ebd63545c7e84af9bce7fc7ba841a73c88e98c6a
+_weather_radar=ae5dd7c087baa645dbb7fbef77fb6d2b82bd4f57
+# Catalog: Arch's AppStream data (archlinux-appstream-data), filtered to the packages in the
+# installed sync database; its icons are JPEG XL (glycin). Screenshots via libsoup3.
+# Update check: checkupdates (pacman-contrib, needs fakeroot). No PackageKit,
+# see docs/PAKETIERUNG.md. UI strings are English, translated in *.po (template
+# plinius-software.pot; gettext).
+# Since 0.12-8 Settings (pocketarch-gnome-control-center 51.1-43) has the same pages: Apps with
+# Explore, Installed and Settings, Updates on System and Security. The app is no longer in the
+# app grid (NoDisplay); Settings uses its root helper and "pocketarch-software --updates-json", the
+# update notification opens Settings.
+# Since 0.12-9 an update ends with the restart it needs: plinius-restart finds the running
+# programs that still use replaced files and sorts them by their control group (nothing, apps,
+# the user interface in place, or a reboot); Settings and the app offer that restart.
+# Since 0.12-15 plinius-pkg switches [plinius] between the channels stable and beta
+# (channel-beta, channel-stable); Settings → Apps → Settings has the switch.
+# Since 0.12-16 FuriHub (https://furihub.github.io/repo/, Flatpak apps of the FuriLabs user
+# community) can be turned on next to Flathub (furihub-enable, furihub-disable). It has no
+# runtimes, so Flathub comes with it and stays on while FuriHub is; flatpak-install takes an app
+# from FuriHub if it has it. --updates-json names the remote of each Flatpak update.
+# Since 0.12-20 plinius.xml adds the apps of [plinius] to the catalog (Arch's data does not know
+# them), first pocketarch-games and pocketarch-dos-installer; an entry only shows while the repository
+# has its package.
+# 0.12-21: the catalog names RetroArch by its name and lists the DOS Installer.
+# 0.12-22: RetroArch and the DOS Installer are one entry, pocketarch-retro-games, which pulls in
+# both and is rated for phones (apps.conf); it is offered under "Recommended", not preinstalled.
+# Also since 0.12-16 updates waiting for approval (pocketarch-freigabe) are no longer shown: the
+# list then has no system packages, and upgrade puts the sync databases back and only updates
+# the Flatpak apps instead of failing with exit 8.
+# Since 0.12-17 an upgrade that pacman refuses only because of files no package owns, each
+# brought by a package of [plinius], is repeated with --overwrite for exactly those files (copy
+# in /var/lib/plinius-pkg/overwritten); otherwise such leftovers would block every update.
+# 0.12-23: the stamp names the database
+# (db_sha256, sig_sha256, tools/lib.sh write_stamp). plinius-repo-stamp compares it with the
+# database pacman fetched, in the update check and in plinius-pkg upgrade between -Sy and -Su
+# (exit 12 if it does not match; the sync databases are put back). The stamps seen are kept
+# system-wide in /var/lib/plinius-pkg (by root). A stamp that cannot be had (no answer, HTTP
+# error, none on the server) is a warning and the upgrade goes on; a wrong or badly signed one
+# also stops plinius-pkg upgrade (exit 12), plinius-revoked counts. Updates held back by pocketarch-freigabe are reported again:
+# "held" in --updates-json and a notification, at the start and after 7 days.
+# 0.12-24: a database plinius-repo-stamp cannot read here is "unreadable" (exit 1), no longer
+# a "mismatch" with the server.
+# 0.12-25: when fetching once more after a stamp that did not match yet fails, plinius-pkg
+# upgrade says so and ends as a failed sync (exit 1, or 4 for a 404), not as exit 12. Closing
+# the window while an operation runs keeps it open with a toast again (the close handler's
+# arguments hid gettext's _).
+# 0.12-32: Android's image for Waydroid comes with the system updates: plinius-repo-stamp
+# android checks the description of the channel's image (android.json, named in the stamp),
+# --updates-json lists a new image as one more package (plinius-android-image check of
+# pocketarch-waydroid), plinius-pkg upgrade puts it in place after the packages (exit 13 when only
+# it changed).
+# 0.12-34: an Arch app that [plinius] has a build of (pocketarch-waydroid, pocketarch-snapshot) is
+# offered and installed as ours: pacman would take the Arch package of the catalog's name.
+# Waydroid is rated for phones (apps.conf).
+# 0.12-35: plinius.xml lists Salutations (salutations, "Mail"), so that it is offered under
+# "Recommended" where it is not installed; its icon is drawn at 64 and 128 px for the catalog.
+# 0.12-36: plinius.xml lists Warnings (warnings-de) and Weather Radar (weather-radar-de) the same
+# way: offered under "Recommended", not preinstalled.
+# 0.12-37: plinius.xml lists Steps (pocketarch-steps): preinstalled, offered under "Recommended"
+# once removed; its catalog icon is drawn from a copy of the app's own.
+# 0.12-38: "Recommended" lists the selection installed too ("Already installed"); its page opens the
+# app instead of installing it.
+# 0.12-39: Steps is no app any more (Settings > Health > Steps): out of plinius.xml with its icon.
+# 0.12-40: plinius.xml lists Benchmark (pocketarch-benchmark): not preinstalled, found under System and
+# by the search; its catalog icon is drawn from a copy of the app's own.
+# 0.12-43: our builds are named pocketarch-NAME; plinius-renamed removes the empty packages with the
+# old names after the update that brings the new ones (pocketarch-transition).
+# 0.12-41: "Recommended" lists only what is not installed, as the other groups do.
+depends=(python python-gobject gtk4 libadwaita appstream archlinux-appstream-data libsoup3 glycin
+	pacman pacman-contrib fakeroot polkit systemd util-linux pocketarch-freigabe gnupg)
+makedepends=(gettext librsvg)
+_langs=(de fr es it pt nl pl ru)
+# Named plinius-software before: pocketarch-transition brings phones over
+conflicts+=('plinius-software<1:0')
+source=(plinius-software
+	plinius-pkg
+	plinius-restart
+	plinius-repo-stamp
+	plinius-renamed
+	plinius-renamed.service
+	apps.conf
+	plinius.xml
+	org.plinius.Software.desktop
+	org.plinius.Software.service
+	org.plinius.software.policy
+	plinius-software-check.service
+	plinius-software-check.timer
+	90-plinius-software-check
+	"org.plinius.Software.svg::https://gitlab.gnome.org/GNOME/gnome-software/-/raw/$_gs/data/icons/hicolor/scalable/org.gnome.Software.svg"
+	"org.plinius.Software-symbolic.svg::https://gitlab.gnome.org/GNOME/gnome-software/-/raw/$_gs/data/icons/hicolor/symbolic/org.gnome.Software-symbolic.svg"
+	"net.dunevent.Salutations.svg::https://raw.githubusercontent.com/ajdunevent/Salutations/$_salutations/crates/salutations/data/icons/scalable/apps/net.dunevent.Salutations.svg"
+	"de.cais.Warnings.svg::https://raw.githubusercontent.com/misc-de/Warnings/$_warnings/data/icons/de.cais.Warnings.svg"
+	"de.cais.WeatherRadar.svg::https://raw.githubusercontent.com/misc-de/WeatherRadar/$_weather_radar/data/icons/de.cais.WeatherRadar.svg"
+	org.plinius.Benchmark.svg
+	de.po fr.po es.po it.po pt.po nl.po pl.po ru.po
+	LICENSE)
+sha256sums=('18bab40e73db5fc541a9705a08bf8c7b8eb0b0ea4096e05f4bd8f1f0aaf58a4a'
+	'de1d337071d0523d82be367f97bf6bbc6696a3f386b9039db93c9820aa0c5341'
+	'771e3f481a9275a17070aab914c3d7b305c22752d3c27b71b74046d36223990c'
+	'55b7a7e072599f23c658f3e8aab0d222245086bf1ae60d749067b564f5837835'
+	'091a2cd228d696eb6783d206e7189f8ff2661c2187c94062aa1655b64c14ebc0'
+	'98a214ddbe57a334ff2e552062ee392c8172e5732b4200a5fd0eae3b5e7b0a32'
+	'68accc620ff01a76f75d39006043a67e44d24ba3f0837f2b5dec2a8dceb73073'
+	'a68f37e644b1f3e16c1cf379a13f3e4f1c5493e7f554b8ac3c83806e49ca4f3f'
+	'adf3bb4d26fe431894ad431637705c653e7d59db60b76e74ef4b63daf41344a5'
+	'6ce45cbfa94718c6f7c825a85d52ead6921e94fd6364ae2663f73ea0457efd5a'
+	'ec542d7487851885d5994d0f748adc7618bfe23098ffa0971a4db891bac1b403'
+	'fb56026da2b864ff737699129e508779d185d02d30f8fdc116789b320f1502cf'
+	'2e1f1b3bd0e58c9c7ae3f7e790fec672e88eed49fd8143edfca3b748018185c8'
+	'bd7f2e601bdcb1463f150564f12224a545cbcac378e03615bf389c6200a47e86'
+	'e51489d0fb7c722b0b52d089a34948ca15da693e3a80e7395ecd572cf68beaef'
+	'f2bad571f9c24491f863bec1b32f95a9be5eb0fd85d250af975a75bb7c185c3c'
+	'6215a20596583efe7b168ced83f1a498b2b7cf280bd46a18c0b5c64d08e62f3b'
+	'9b0492c606985ebde6594cb2cfb3b5dd12c745d042fabe08b85258926cb41529'
+	'7ee70f0a990e80961280ecc7851fd49f046ba2b9993e81f3548296084fb0c966'
+	'493c20a4ae63af5d4272aa68208c73c688ae4785b892b5885803bc7473e16dc4'
+	'775fa01f24f8284ffcaa3ce3188f40a484add8a99a92d3fec1d4a15eb7f1db33'
+	'e3015449422dea73bc2db5924ed94e9a30db0c2bed2b34a17a4492a184d769df'
+	'31bf9d96195ed559134a822b81a0a29cfb1e8d8324f96acc35b431d16c0fa984'
+	'21908af1be7f4c5a07f31c6d2a3c96c492c4709cd969509f5847d0e92b4d301b'
+	'c7f9b61992e5d7b9dbd7869cd63b6d8dd1a9ade3f67e90d4b7b245a96220d50e'
+	'cc97d86f334d6eaf6f88363833a702f7803bfb940de3440dc76e2adfbe7a7b87'
+	'3c7d0ec02207f6b2fef19724c8ad8b9fd20d050d422379dec5e464b8f3891703'
+	'a477154d52cec76100ee6ebf9705ff7361fac6349bd5df28ced4fbbd450c405f'
+	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
+
+# Compile the translations; --check catches broken format strings in *.po
+build() {
+	for l in "${_langs[@]}"; do
+		msgfmt --check -o "$l.mo" "$l.po"
+	done
+	# Catalog icons of plinius.xml, for apps whose own icon exists only once they are installed
+	local s
+	for s in 64 128; do
+		rsvg-convert -w $s -h $s -o "salutations-$s.png" net.dunevent.Salutations.svg
+		rsvg-convert -w $s -h $s -o "warnings-$s.png" de.cais.Warnings.svg
+		rsvg-convert -w $s -h $s -o "weather-radar-$s.png" de.cais.WeatherRadar.svg
+		rsvg-convert -w $s -h $s -o "benchmark-$s.png" org.plinius.Benchmark.svg
+	done
+}
+
+package() {
+	# Due at the first connection, not only by the daily timer
+	install -Dm755 90-plinius-software-check -t "$pkgdir/usr/lib/NetworkManager/dispatcher.d"
+	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
+	install -Dm755 plinius-software -t "$pkgdir/usr/bin"
+	install -Dm755 plinius-pkg plinius-restart plinius-repo-stamp plinius-renamed -t "$pkgdir/usr/lib/plinius-software"
+	install -Dm644 apps.conf -t "$pkgdir/usr/share/plinius-software"
+	install -Dm644 plinius.xml -t "$pkgdir/usr/share/swcatalog/xml"
+	local s
+	for s in 64 128; do
+		install -Dm644 "salutations-$s.png" \
+			"$pkgdir/usr/share/swcatalog/icons/plinius/${s}x$s/net.dunevent.Salutations.png"
+		install -Dm644 "warnings-$s.png" \
+			"$pkgdir/usr/share/swcatalog/icons/plinius/${s}x$s/de.cais.Warnings.png"
+		install -Dm644 "weather-radar-$s.png" \
+			"$pkgdir/usr/share/swcatalog/icons/plinius/${s}x$s/de.cais.WeatherRadar.png"
+		install -Dm644 "benchmark-$s.png" \
+			"$pkgdir/usr/share/swcatalog/icons/plinius/${s}x$s/org.plinius.Benchmark.png"
+	done
+	install -Dm644 org.plinius.Software.desktop -t "$pkgdir/usr/share/applications"
+	install -Dm644 org.plinius.Software.service -t "$pkgdir/usr/share/dbus-1/services"
+	install -Dm644 org.plinius.Software.svg -t "$pkgdir/usr/share/icons/hicolor/scalable/apps"
+	install -Dm644 org.plinius.Software-symbolic.svg -t "$pkgdir/usr/share/icons/hicolor/symbolic/apps"
+	install -Dm644 org.plinius.software.policy -t "$pkgdir/usr/share/polkit-1/actions"
+	install -Dm644 plinius-software-check.service plinius-software-check.timer \
+		-t "$pkgdir/usr/lib/systemd/user"
+	install -Dm644 plinius-renamed.service -t "$pkgdir/usr/lib/systemd/system"
+	install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
+	ln -s ../plinius-renamed.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
+	install -d "$pkgdir/usr/lib/systemd/user/timers.target.wants"
+	ln -s ../plinius-software-check.timer "$pkgdir/usr/lib/systemd/user/timers.target.wants/"
+	for l in "${_langs[@]}"; do
+		install -Dm644 "$l.mo" "$pkgdir/usr/share/locale/$l/LC_MESSAGES/plinius-software.mo"
+	done
+}

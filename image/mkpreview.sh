@@ -27,7 +27,7 @@ while getopts s:o:d opt; do
 	esac
 done
 [[ -d $CHROOT/usr ]] || die "build chroot missing, run tools/chroot-init.sh first"
-[[ -e $LOCALREPO/plinius-local.db ]] || die "local repo empty, run tools/build.sh phoc-plinius first"
+[[ -e $LOCALREPO/plinius-local.db ]] || die "local repo empty, run tools/build.sh pocketarch-phoc first"
 check_host
 
 mkdir -p "$out"
@@ -40,21 +40,21 @@ esac
 packages=(
 	base "$kernel_pkg" mkinitcpio sudo networkmanager greetd
 	# Stevia instead of squeekboard: actively developed, word suggestions, per-app ignore-activation;
-	# in the glass look of the password prompt (pkgbuilds/stevia-plinius)
-	phosh phosh-mobile-settings stevia-plinius
-	# phoc with embedded, patched wlroots (pkgbuilds/phoc-plinius) instead of the ALARM phoc
-	phoc-plinius
-	# GNOME Settings including the Plinius settings (pkgbuilds/gnome-control-center-plinius)
-	gnome-control-center-plinius
+	# in the glass look of the password prompt (pkgbuilds/pocketarch-stevia)
+	phosh phosh-mobile-settings pocketarch-stevia
+	# phoc with embedded, patched wlroots (pkgbuilds/pocketarch-phoc) instead of the ALARM phoc
+	pocketarch-phoc
+	# GNOME Settings including the Plinius settings (pkgbuilds/pocketarch-gnome-control-center)
+	pocketarch-gnome-control-center
 	# phosh-session calls "which systemd-cat", but the phosh package does not depend on
 	# which; without which the phoc output is lost. Wallpaper from gnome-backgrounds.
 	which gnome-backgrounds
-	# Optional full-disk encryption (pkgbuilds/plinius-crypt, buffybox)
-	plinius-crypt buffybox
-	# App selection as on the device: plinius-apps (fixed) and recommended.list (recommended, removable)
-	plinius-apps
+	# Optional full-disk encryption (pkgbuilds/pocketarch-crypt, buffybox)
+	pocketarch-crypt buffybox
+	# App selection as on the device: pocketarch-apps (fixed) and recommended.list (recommended, removable)
+	pocketarch-apps
 	# (without the apps below "# Not preinstalled", which are only offered)
-	$(sed '/^# Not preinstalled/q' "$PKGBUILDS/plinius-apps/recommended.list" | grep -v -e "^#" -e "^$")
+	$(sed '/^# Not preinstalled/q' "$PKGBUILDS/pocketarch-apps/recommended.list" | grep -v -e "^#" -e "^$")
 	# German, matching locale and keyboard below; Arch ships Firefox languages separately
 	firefox-i18n-de
 	mesa noto-fonts noto-fonts-emoji adwaita-fonts
@@ -78,7 +78,7 @@ ns_run '
 
 	install_root "$r" /target "$@"
 	cp "$r/etc/pacman.d/mirrorlist" "$t/etc/pacman.d/mirrorlist"
-	# Our packages (including new approvals, plinius-freigabe) arrive via pacman as on the device:
+	# Our packages (including new approvals, pocketarch-freigabe) arrive via pacman as on the device:
 	# run-preview.sh serves the local repo over HTTP, 10.0.2.2 is the host in the QEMU network.
 	sed -i "0,/^\\[core\\]/s//[plinius-local]\\nSigLevel = Optional TrustAll\\nServer = http:\\/\\/10.0.2.2:${PREVIEW_REPO_PORT:-45461}\\n\\n[core]/" \
 		"$t/etc/pacman.conf"
@@ -173,7 +173,7 @@ ns_run '
 		printf "[Journal]\nRateLimitBurst=0\n" > "$t/etc/systemd/journald.conf.d/50-debug.conf"
 	fi
 
-	# initramfs with busybox init and the plinius-crypt hook (configuration from the package);
+	# initramfs with busybox init and the pocketarch-crypt hook (configuration from the package);
 	# without autodetect, which in the build chroot would pick the modules of the build host
 	kver=$(ls "$t/usr/lib/modules" | head -n 1)
 	in_chroot "$r/target" mkinitcpio -c /usr/share/plinius-crypt/mkinitcpio.conf \

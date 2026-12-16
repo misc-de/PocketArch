@@ -1,5 +1,5 @@
 /*
- * Harness for access-once.c of phosh-plinius 0109 with 0138 (built from the patches, see
+ * Harness for access-once.c of pocketarch-phosh 0109 with 0138 (built from the patches, see
  * test_desktop_phosh_access_once.py): the answers of the access dialog and what "Allow Once"
  * does to xdg-desktop-portal's permission store. On the session bus of the test (a private
  * dbus-daemon with a fake permission store) it owns org.plinius.Test and serves at /test:

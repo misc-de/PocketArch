@@ -1,4 +1,4 @@
-# phosh-plinius 0162: a long press in the app grid buzzes once, when the app lifts. GTK's scrolled
+# pocketarch-phosh 0162: a long press in the app grid buzzes once, when the app lifts. GTK's scrolled
 # window has a long press of its own, after which it only hands the touch on to the button: Phosh
 # buzzed for that one too, 500 ms before anything happened, and the button began to count there.
 #
@@ -22,7 +22,7 @@ C = Path(__file__).parent / "c"
 def phosh(tmp_path_factory):
     work = tmp_path_factory.mktemp("phosh-long-press")
     try:
-        r = run_prepare("phosh-plinius", work)
+        r = run_prepare("pocketarch-phosh", work)
     except Unavailable as e:
         pytest.skip(str(e))
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]

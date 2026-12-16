@@ -64,7 +64,7 @@ fake_key_file_save (GKeyFile *file, const char *path, GError **error)
 #define g_spawn_sync fake_spawn_sync
 #define g_key_file_save_to_file fake_key_file_save
 #define main usb_main
-#include "plinius-usb/plinius-usb.c"
+#include "pocketarch-usb/plinius-usb.c"
 #undef main
 
 static void

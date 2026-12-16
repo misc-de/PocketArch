@@ -1,4 +1,4 @@
-# phosh-plinius 0136: the torch in the quick settings starts at a third of its slider (33 %) as
+# pocketarch-phosh 0136: the torch in the quick settings starts at a third of its slider (33 %) as
 # long as no brightness was picked (org.plinius.torch brightness = 0), then at the last one.
 #
 # get_torch_brightness () and phosh_torch_manager_get_scaled_brightness () of the prepared
@@ -13,7 +13,7 @@ import pytest
 from conftest import PKG, compile_c
 from prepare_helper import SRCDEST, Unavailable, run_prepare
 
-PHOSH = PKG / "phosh-plinius"
+PHOSH = PKG / "pocketarch-phosh"
 PATCH = next(PHOSH.glob("0136-torch-manager-*.patch"))
 
 
@@ -29,7 +29,7 @@ def prepared(tmp_path_factory):
         pytest.skip("no source cache (build/cache/sources)")
     work = tmp_path_factory.mktemp("prepared")
     try:
-        r = run_prepare("phosh-plinius", work)
+        r = run_prepare("pocketarch-phosh", work)
     except Unavailable as e:
         pytest.skip(str(e))
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]

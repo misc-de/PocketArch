@@ -15,7 +15,7 @@ import desktop_fakes as fakes
 from conftest import PKG
 from desktop_mainrun import run_as_main
 
-CARDSHARE = PKG / "plinius-cardshare" / "plinius-cardshare.py"
+CARDSHARE = PKG / "pocketarch-cardshare" / "plinius-cardshare.py"
 
 
 # ----- a vCard stand-in for EBookContacts.VCard -----

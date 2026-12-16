@@ -19,7 +19,7 @@ PKGBUILDS = Path(REPO) / "pkgbuilds"
 SALUTATIONS = PKGBUILDS / "salutations"
 OUR_LIST = SALUTATIONS / "phosh-mimeapps.list"
 PKGBUILD = SALUTATIONS / "PKGBUILD"
-RECOMMENDED = PKGBUILDS / "plinius-apps" / "recommended.list"
+RECOMMENDED = PKGBUILDS / "pocketarch-apps" / "recommended.list"
 APP = "net.dunevent.Salutations.desktop"
 # The types the launcher of Salutations 0.6.0 names (crates/salutations/data/*.desktop)
 LAUNCHER_TYPES = ["x-scheme-handler/mailto", "message/rfc822"]

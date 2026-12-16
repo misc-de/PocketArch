@@ -14,7 +14,7 @@ import pytest
 
 from conftest import PKG, load_script
 
-PKGDIR = PKG / "plinius-send-to-tv"
+PKGDIR = PKG / "pocketarch-send-to-tv"
 BACKGROUND = PKGDIR / "background.js"
 HARNESS = Path(__file__).with_name("send_to_tv_harness.js")
 LANGS = ("de", "es", "fr", "it", "nl", "pl", "pt", "ru")

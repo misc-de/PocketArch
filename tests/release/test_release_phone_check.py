@@ -342,7 +342,7 @@ def test_a_broken_check_does_not_hide_the_others(pc, phone, monkeypatch):
 # --- self-test, SIM, network ------------------------------------------------------------------
 
 @pytest.mark.parametrize("answer, expect", [
-    ((127, ""), ("skip", "plinius-health not installed")),
+    ((127, ""), ("skip", "pocketarch-health not installed")),
     ((0, "not checked yet\n"), ("skip", "self-test after boot has not run yet")),
     ((2, "ok units: fine\nfail modem: no modem in ModemManager\nfail wifi: no wlan0\n"),
      ("fail", "modem: no modem in ModemManager; wifi: no wlan0")),
@@ -1027,10 +1027,10 @@ def test_keyboard_and_its_microphone_key(pc, phone, tmp_path):
     phone.answers[key] = (0, "true\n")
     (tmp_path / DICTATE_MODEL[1]).unlink()
     assert pc.check_keyboard(phone) == ("warn", "keyboard running, speech model missing "
-                                                "(plinius-dictate-models)")
+                                                "(pocketarch-dictate-models)")
     phone.answers[key] = (1, "")  # no schema org.plinius.dictate
     assert pc.check_keyboard(phone) == ("warn", "keyboard running, no speech to text "
-                                                "(plinius-dictate not installed)")
+                                                "(pocketarch-dictate not installed)")
     phone.session_names.remove("sm.puri.OSK0")
     assert pc.check_keyboard(phone) == ("fail", "on-screen keyboard not running (stevia, sm.puri.OSK0)")
     phone.user = ""
@@ -1069,7 +1069,7 @@ def test_android_image_of_the_update_channel(pc, phone, tmp_path, answer, expect
 def test_android_skipped_without_waydroid(pc, phone, tmp_path):
     (tmp_path / ("usr" + ANDROID_IMAGE)).unlink()
     phone.calls.clear()
-    assert pc.check_android(phone) == ("skip", "Android not installed (waydroid-plinius)")
+    assert pc.check_android(phone) == ("skip", "Android not installed (pocketarch-waydroid)")
     assert phone.calls == []
 
 

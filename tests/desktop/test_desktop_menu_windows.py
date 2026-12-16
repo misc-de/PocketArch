@@ -18,7 +18,7 @@ from conftest import PKG, load_script
 from desk_fake_gtk3 import (Button, ComboBoxText, Grid, Label, Scale, Switch, ToggleButton,
                             Toolkit, spawn_marked)
 
-DESK = PKG / "plinius-desktop"
+DESK = PKG / "pocketarch-desktop"
 
 
 @pytest.fixture

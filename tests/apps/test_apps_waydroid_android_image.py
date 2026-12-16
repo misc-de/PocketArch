@@ -1,4 +1,4 @@
-# plinius-android-image (waydroid-plinius): Android's image for Waydroid from the update channel.
+# plinius-android-image (pocketarch-waydroid): Android's image for Waydroid from the update channel.
 # check compares what the channel describes (android.json, vouched for by plinius-repo-stamp
 # android) with Waydroid's images; available says what the channel has, also before a set-up;
 # upgrade downloads, checks each file and image against the description and puts them in place;
@@ -18,7 +18,7 @@ import pytest
 
 from conftest import PKG, load_script
 
-SCRIPT = PKG / "waydroid-plinius" / "plinius-android-image"
+SCRIPT = PKG / "pocketarch-waydroid" / "plinius-android-image"
 SERVER = "https://plinius.example/repo/beta/aarch64"
 
 STAMP = r'''

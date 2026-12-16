@@ -1,4 +1,4 @@
-# sound-theme-freedesktop-plinius and the AER sounds elsewhere: the package takes the place of
+# pocketarch-sound-theme-freedesktop and the AER sounds elsewhere: the package takes the place of
 # sound-theme-freedesktop with every sound of it, our own sounds over them in the format
 # libcanberra reads, and nothing that would sound twice or at every key.
 
@@ -10,8 +10,8 @@ import pytest
 
 from conftest import PKG
 
-THEME = PKG / "sound-theme-freedesktop-plinius"
-GCC = PKG / "gnome-control-center-plinius"
+THEME = PKG / "pocketarch-sound-theme-freedesktop"
+GCC = PKG / "pocketarch-gnome-control-center"
 STEREO = "usr/share/sounds/freedesktop/stereo"
 AER = sorted(p.name for p in THEME.glob("*.oga"))
 # What freedesktop's theme 0.8 ships, without the links its Makefile makes

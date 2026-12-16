@@ -14,7 +14,7 @@ import pytest
 from dhw_harness import PKG, build_harness, run, sandboxed_source
 from test_dhw_satellite_bus import FAKEBUS, HARNESS_MAIN
 
-DU = PKG / "plinius-datausage"
+DU = PKG / "pocketarch-datausage"
 
 # Real GLib keeps a source that returns G_SOURCE_CONTINUE; the shared fake fires every timer once
 FAKEBUS_REPEATING = FAKEBUS.replace("\t\tt->fn(t->data);\n",

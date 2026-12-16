@@ -1,6 +1,6 @@
 # The on-screen keyboard of unl0kr as built (pinned buffybox + our patches, from the source cache):
 # a copy of Phosh's keyboard Stevia. prepare() writes its layouts with stevia2lv.py from Stevia's,
-# at the commit stevia-plinius builds. Checked here on that tree: Stevia's keys of every layout and
+# at the commit pocketarch-stevia builds. Checked here on that tree: Stevia's keys of every layout and
 # layer with their popups, no character the earlier keyboard could type lost (a password made with
 # it still opens the disk), every character and pictogram in the fonts of the keys, and the C of
 # unl0kr, buffyboard and f0rmz still compiles (syntax only, against the pinned LVGL).
@@ -31,7 +31,7 @@ def pkgbuild_var(name, var):
 
 
 def test_stevia_of_the_keyboard_is_the_one_of_the_session():
-    assert pkgbuild_var("buffybox", "_stevia_commit") == pkgbuild_var("stevia-plinius", "_commit")
+    assert pkgbuild_var("buffybox", "_stevia_commit") == pkgbuild_var("pocketarch-stevia", "_commit")
 
 
 @pytest.fixture(scope="module")

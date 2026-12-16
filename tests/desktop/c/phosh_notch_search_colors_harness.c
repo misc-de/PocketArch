@@ -1,5 +1,5 @@
 /*
- * Harness for phosh-plinius 0153 and 0156: the notch search in the colors of GNOME Settings, light or
+ * Harness for pocketarch-phosh 0153 and 0156: the notch search in the colors of GNOME Settings, light or
  * dark as org.gnome.desktop.interface color-scheme says. Taken as they are built, from the
  * prepared tree:
  *   - create_row (), on_stem_draw () and on_color_scheme_changed () of notch-search.c with its

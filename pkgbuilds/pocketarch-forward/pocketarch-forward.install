@@ -1,0 +1,37 @@
+# pacman install script of pocketarch-forward: applies /etc/plinius-forward.conf right away (the
+# firewall's policy for forwarded traffic). On removal the policy goes back to the kernel's
+# default (accept everything) and the chain "plinius-forward" leaves the mangle table, as it was
+# without the package.
+
+_setup() {
+	/usr/lib/plinius-forward/plinius-forward-set apply || true
+}
+
+post_install() {
+	# Renamed from plinius-forward: on a phone that has it this is an update (pocketarch-transition)
+	local renamed
+	for renamed in /var/lib/pacman/local/plinius-forward-[0-9]*; do
+		[ -d "$renamed" ] && [[ $renamed != */plinius-forward-1:1-* ]] || continue
+		post_upgrade "$1" "${renamed##*/plinius-forward-}"
+		return 0
+	done
+	_setup
+}
+
+post_upgrade() {
+	_setup
+}
+
+pre_remove() {
+	# The way back to plinius-forward (plinius-rollback): nothing is taken down, it goes on with it
+	[ ! -e /run/plinius-rollback-renamed ] || return 0
+	local t
+	for t in iptables-legacy ip6tables-legacy; do
+		command -v "$t" >/dev/null || continue
+		"$t" -w -P FORWARD ACCEPT 2>/dev/null || true
+		while "$t" -w -t mangle -D FORWARD -j plinius-forward 2>/dev/null; do :; done
+		"$t" -w -t mangle -F plinius-forward 2>/dev/null || true
+		"$t" -w -t mangle -X plinius-forward 2>/dev/null || true
+	done
+	return 0
+}

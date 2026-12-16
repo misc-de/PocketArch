@@ -1,4 +1,4 @@
-# The screencast chooser of xdg-desktop-portal-wlr-plinius (pkgbuilds/xdg-desktop-portal-wlr-plinius/
+# The screencast chooser of pocketarch-xdg-desktop-portal-wlr (pkgbuilds/pocketarch-xdg-desktop-portal-wlr/
 # chooser): reading the sources xdpw offers, the quick setting's consent stamp, the rows of the
 # question and its answers (a row, Cancel, closing, the timeout). GTK and libadwaita are recording
 # fakes; GLib's timeouts are driven by hand. Nothing opens a window.
@@ -16,7 +16,7 @@ from gi.repository import Gio
 import desktop_fakes as fakes
 from conftest import PKG, load_script
 
-CHOOSER = PKG / "xdg-desktop-portal-wlr-plinius" / "chooser"
+CHOOSER = PKG / "pocketarch-xdg-desktop-portal-wlr" / "chooser"
 
 DSI = "Monitor: DSI-1 Unknown Unknown"
 VNC = "Monitor: HEADLESS-1 Headless output 1"

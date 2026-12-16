@@ -63,7 +63,12 @@ def san_env(**extra):
 def build(tmp_dir, name, sources, flags=(), pkgs=(), sanitize=True):
     """compile_c with the harness directory on the include path and sanitizers if asked."""
     out = Path(tmp_dir) / name
-    all_flags = [f"-I{CDIR}", f"-I{PKG}", *(san_flags() if sanitize else []), *flags]
+    # The headers as pocketarch-pinguard installs them: <plinius-pinguard/...>
+    include = Path(tmp_dir) / "include"
+    include.mkdir(exist_ok=True)
+    if not (include / "plinius-pinguard").is_symlink():
+        (include / "plinius-pinguard").symlink_to(PKG / "pocketarch-pinguard")
+    all_flags = [f"-I{CDIR}", f"-I{PKG}", f"-I{include}", *(san_flags() if sanitize else []), *flags]
     return compile_c(out, sources, flags=all_flags, pkgs=pkgs)
 
 

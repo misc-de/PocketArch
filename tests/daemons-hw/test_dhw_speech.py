@@ -22,7 +22,7 @@ import pytest
 from conftest import compile_c
 from dhw_harness import PKG, build_harness, kv, run, sandboxed_source
 
-SRC = PKG / "plinius-speech" / "plinius-speechd.c"
+SRC = PKG / "pocketarch-speech" / "plinius-speechd.c"
 PKGS = ("gio-unix-2.0", "json-glib-1.0", "espeak-ng")
 FLAGS = ("-ldl", "-lpthread")
 
@@ -837,7 +837,7 @@ def service_built(tmp_path_factory):
     if shutil.which("glib-compile-schemas") is None:
         pytest.skip("no glib-compile-schemas")
     (d / "schemas").mkdir()
-    shutil.copy(PKG / "plinius-speech" / "org.plinius.speech.gschema.xml", d / "schemas")
+    shutil.copy(PKG / "pocketarch-speech" / "org.plinius.speech.gschema.xml", d / "schemas")
     subprocess.run(["glib-compile-schemas", str(d / "schemas")], check=True)
     (d / "no-schemas").mkdir()
     (d / "bin").mkdir()
@@ -1295,12 +1295,13 @@ def test_phonon_comes_with_its_library_and_pocket_tts_leaves():
     """Phonon voices come from GNOME Settings, which installs no package: the service brings ptts.
     Pocket TTS is gone: its library and voice packages are replaced on the next update. Read as
     text: a package function is never run here."""
-    pkgbuild = (PKG / "plinius-speech" / "PKGBUILD").read_text()
+    pkgbuild = (PKG / "pocketarch-speech" / "PKGBUILD").read_text()
     assert "ptts" in depends_in(pkgbuild)
     pocket = subprocess.run(["bash", "-c", 'source "$1" >/dev/null; printf "%s\\n" "${replaces[@]}"; echo --; '
-                             'printf "%s\\n" "${conflicts[@]}"', "_", str(PKG / "plinius-speech" / "PKGBUILD")],
+                             'printf "%s\\n" "${conflicts[@]}"', "_", str(PKG / "pocketarch-speech" / "PKGBUILD")],
                             capture_output=True, text=True, check=True).stdout.split("--\n")
     names = ["pocket-tts-plinius"] + [f"plinius-speech-pocket-{lang}" for lang in ("de", "en", "es", "fr", "it",
                                                                                    "nl", "pt")]
-    assert pocket[0].split() == names and pocket[1].split() == names
+    # The transitional package of its old name (pocketarch-transition) may stay
+    assert pocket[0].split() == names and pocket[1].split() == [*names, "plinius-speech<1:0"]
     assert not (PKG / "plinius-speech-pocket").exists() and not (PKG / "pocket-tts-plinius").exists()

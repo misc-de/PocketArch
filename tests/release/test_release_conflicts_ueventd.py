@@ -55,9 +55,9 @@ def test_conflict_reported(dbdir, tmp_path):
 
 
 def test_declared_conflicts_are_replaced_on_purpose(dbdir, tmp_path):
-    p = pkg(tmp_path, "gnome-control-center-plinius", ["usr/bin/gnome-control-center"],
+    p = pkg(tmp_path, "pocketarch-gnome-control-center", ["usr/bin/gnome-control-center"],
             conflicts=["gnome-control-center>=1", "phosh<1:9"])
-    q = pkg(tmp_path, "phosh-plinius", ["usr/bin/phosh"], conflicts=["phosh"])
+    q = pkg(tmp_path, "pocketarch-phosh", ["usr/bin/phosh"], conflicts=["phosh"])
     r = run(dbdir, p, q)
     assert r.returncode == 0, r.stdout
     assert r.stdout.strip() == "0 conflict(s)"

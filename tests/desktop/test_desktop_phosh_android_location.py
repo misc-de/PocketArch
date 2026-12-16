@@ -1,4 +1,4 @@
-# phosh-plinius 0160: the top bar's location icon also while Android uses the GPS receiver. Android
+# pocketarch-phosh 0160: the top bar's location icon also while Android uses the GPS receiver. Android
 # gets its positions from gnss-nmea-bridge, past geoclue; the bridge tells with the property
 # AndroidInUse of org.plinius.Gnss on the system bus. android-location.c of the patch follows it;
 # it is taken from the patch as it is and compiled into c/phosh_android_location_harness.c, run
@@ -13,7 +13,7 @@ import pytest
 
 from conftest import PKG, REPO, compile_c, load_script
 
-PATCH = next((PKG / "phosh-plinius").glob("0160-location-manager-*.patch"))
+PATCH = next((PKG / "pocketarch-phosh").glob("0160-location-manager-*.patch"))
 BRIDGE = PKG / "gnss-nmea-bridge" / "gnss-nmea-bridge.c"
 HARNESS = Path(__file__).parent / "c/phosh_android_location_harness.c"
 DHW = REPO / "tests/daemons-hw/dhw_daemon_bus.py"

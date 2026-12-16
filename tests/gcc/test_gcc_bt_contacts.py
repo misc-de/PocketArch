@@ -1,5 +1,5 @@
 # "Contacts" on the Bluetooth panel and on the Privacy page (cc-plinius-bt-contacts.c): the row
-# shows only with bluez-obex-plinius' plinius-pbap-ask (in the program's root), its page lists the
+# shows only with pocketarch-bluez-obex' plinius-pbap-ask (in the program's root), its page lists the
 # devices of $XDG_DATA_HOME/plinius/bluetooth-contacts named after BlueZ' devices (a fake
 # org.bluez ObjectManager on the private system bus), and each switch writes its single entry
 # into the file as it is at that moment.

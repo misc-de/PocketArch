@@ -1,4 +1,4 @@
-# The kernel settings of device-volla-ansuz (/usr/lib/sysctl.d): systemd-sysctl skips a line it
+# The kernel settings of plinius-device (/usr/lib/sysctl.d): systemd-sysctl skips a line it
 # cannot parse with only a warning in the journal, so a typo would silently leave the kernel's
 # default. Every line is "key = value" (or a comment), no key is set twice, and the hardening the
 # phone relies on is there.
@@ -9,7 +9,7 @@ import pytest
 
 from conftest import PKG
 
-DEVICE = PKG / "device-volla-ansuz"
+DEVICE = PKG / "plinius-device"
 FILES = [DEVICE / "60-plinius-hardening.conf", DEVICE / "60-plinius-memory.conf"]
 
 

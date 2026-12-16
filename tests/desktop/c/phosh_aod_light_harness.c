@@ -1,5 +1,5 @@
 /*
- * Harness for the light sensor part of aod.c of phosh-plinius 0116 (taken from the patch, see
+ * Harness for the light sensor part of aod.c of pocketarch-phosh 0116 (taken from the patch, see
  * test_desktop_phosh_aod_light.py): the always-on display with half the light in the dark. A
  * PhoshAod here is a plain GObject with the fields that part uses; its content box only records
  * its opacity. On the system bus of the test (a private dbus-daemon with a fake sensor proxy):

@@ -21,7 +21,7 @@ dsec_uid (const char *var, uid_t real)
 #define geteuid() dsec_uid ("DSEC_EUID", geteuid ())
 #define getuid() dsec_uid ("DSEC_RUID", getuid ())
 
-#include "plinius-pinguard/pam_plinius_pinguard.c"
+#include "pocketarch-pinguard/pam_plinius_pinguard.c"
 
 int
 main (int argc, char **argv)

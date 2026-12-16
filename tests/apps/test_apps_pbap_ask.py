@@ -1,4 +1,4 @@
-# plinius-pbap-ask (pkgbuilds/bluez-obex-plinius): who may read the contacts over Bluetooth.
+# plinius-pbap-ask (pkgbuilds/pocketarch-bluez-obex): who may read the contacts over Bluetooth.
 # The address check, the first start (paired devices keep their access), and what an answer
 # to the notification writes into the list obexd reads.
 #
@@ -11,7 +11,7 @@ import pytest
 
 from conftest import PKG, load_script
 
-SCRIPT = PKG / "bluez-obex-plinius" / "plinius-pbap-ask"
+SCRIPT = PKG / "pocketarch-bluez-obex" / "plinius-pbap-ask"
 CAR = "AA:BB:CC:DD:EE:FF"
 
 

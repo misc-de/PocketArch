@@ -13,8 +13,8 @@ import pytest
 from conftest import REPO
 from dhw_harness import PKG, build_harness, run, sandboxed_source
 
-SRC = PKG / "plinius-kmsg" / "plinius-kmsg.c"
-DROP = PKG / "plinius-kmsg" / "drop.list"
+SRC = PKG / "pocketarch-kmsg" / "plinius-kmsg.c"
+DROP = PKG / "pocketarch-kmsg" / "drop.list"
 
 HARNESS = r"""
 #include <errno.h>
@@ -391,27 +391,27 @@ def test_the_shipped_list_is_well_formed():
 # ---- Wiring ----
 
 def test_journald_leaves_the_kernel_log_to_the_service():
-    conf = (PKG / "device-volla-ansuz" / "50-plinius-journald.conf").read_text()
+    conf = (PKG / "plinius-device" / "50-plinius-journald.conf").read_text()
     assert re.search(r"^ReadKMsg=no$", conf, re.M)
     # The vendor drivers' emerg status lines must not reach every open terminal through wall
     assert re.search(r"^ForwardToWall=no$", conf, re.M)
-    device = (PKG / "device-volla-ansuz" / "PKGBUILD").read_text()
-    assert re.search(r"^depends=\(.*\bplinius-kmsg\b", device, re.M)
-    unit = (PKG / "plinius-kmsg" / "plinius-kmsg.service").read_text()
+    device = (PKG / "plinius-device" / "PKGBUILD").read_text()
+    assert re.search(r"^depends=\(.*\bpocketarch-kmsg\b", device, re.M)
+    unit = (PKG / "pocketarch-kmsg" / "plinius-kmsg.service").read_text()
     for line in ("DefaultDependencies=no", "After=systemd-journald.socket", "Before=sysinit.target",
                  "LogRateLimitIntervalSec=0", "CapabilityBoundingSet=CAP_SYSLOG",
                  "DeviceAllow=/dev/kmsg r", "RuntimeDirectoryPreserve=yes"):
         assert re.search(rf"^{re.escape(line)}$", unit, re.M), line
     # ProtectKernelLogs= would take /dev/kmsg away
     assert "ProtectKernelLogs" not in unit
-    pkgbuild = (PKG / "plinius-kmsg" / "PKGBUILD").read_text()
+    pkgbuild = (PKG / "pocketarch-kmsg" / "PKGBUILD").read_text()
     assert "sysinit.target.wants" in pkgbuild
 
 
 def test_readers_of_the_kernel_log_find_it_without_the_kernel_transport():
     # `journalctl -k` sees only what journald read itself; the service's lines are -t kernel
     for path in (REPO / "tools" / "aa-denials.sh",
-                 PKG / "device-volla-ansuz" / "plinius-hardware-info"):
+                 PKG / "plinius-device" / "plinius-hardware-info"):
         text = path.read_text()
         assert not re.search(r"journalctl[^|;\n]*\s-k\b", text), path
         # -t kernel, or its match SYSLOG_IDENTIFIER=kernel (aa-denials.sh ORs it with the audit socket)

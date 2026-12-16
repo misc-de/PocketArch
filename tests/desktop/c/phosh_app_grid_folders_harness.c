@@ -1,5 +1,5 @@
 /*
- * Harness for the folders made by dragging in app-grid.c of phosh-plinius 0150: the blocks
+ * Harness for the folders made by dragging in app-grid.c of pocketarch-phosh 0150: the blocks
  * "Plinius folder name", "Plinius autoscroll" and "Plinius drop" are taken from the patch,
  * folder-info.c (with the gtk-list-models it uses) from the prepared tree; see
  * test_desktop_phosh_app_grid_drag.py. The settings live in GSettings' memory backend, the apps

@@ -1,5 +1,5 @@
 /*
- * Harness for a notification's action buttons (phosh-plinius 0161, see
+ * Harness for a notification's action buttons (pocketarch-phosh 0161, see
  * test_desktop_phosh_notification_actions.py): notification-content.c and notification-actions.c
  * of the prepared tree with their .ui file and Phosh's stylesheet, in an offscreen window. Only
  * PhoshNotification is a stand-in with the properties the widget reads.

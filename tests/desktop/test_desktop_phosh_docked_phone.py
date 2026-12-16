@@ -1,4 +1,4 @@
-# phosh-plinius 0122/0123: while a second screen shows the desktop (TV, VNC) Phosh is docked, and the
+# pocketarch-phosh 0122/0123: while a second screen shows the desktop (TV, VNC) Phosh is docked, and the
 # phone stays a phone.
 #
 # 0122: a start from the phone's app grid gets its splash: phosh_shell_get_show_splash () of the
@@ -16,7 +16,7 @@ import pytest
 from conftest import PKG, compile_c
 from prepare_helper import Unavailable, run_prepare
 
-PHOSH = PKG / "phosh-plinius"
+PHOSH = PKG / "pocketarch-phosh"
 SPLASH = next(PHOSH.glob("0122-shell-*.patch"))
 RAISE = next(PHOSH.glob("0123-overview-*.patch"))
 
@@ -46,7 +46,7 @@ def test_pkgbuild_applies_both_patches_after_the_lock_screen_s_content():
 def prepared(tmp_path_factory):
     work = tmp_path_factory.mktemp("phosh-docked")
     try:
-        r = run_prepare("phosh-plinius", work)
+        r = run_prepare("pocketarch-phosh", work)
     except Unavailable as e:
         pytest.skip(str(e))
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]

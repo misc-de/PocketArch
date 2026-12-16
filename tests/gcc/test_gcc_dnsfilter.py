@@ -12,7 +12,7 @@ from gcc_harness import (apply, back, build_panel, call, click, dump, enter, gcc
 
 NAME = "org.plinius.DnsFilter"
 PATH = "/org/plinius/DnsFilter"
-XML = interface_xml(PKG / "plinius-dnsfilter" / "plinius-dnsfilter.c", NAME)
+XML = interface_xml(PKG / "pocketarch-dnsfilter" / "plinius-dnsfilter.c", NAME)
 PROPS = "org.freedesktop.DBus.Properties"
 
 # A day long ago (UTC, the program's zone): 2026-01-02 03:04:00

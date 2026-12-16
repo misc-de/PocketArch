@@ -1,5 +1,5 @@
 # The word lists of the keyboard's completion (plinius-words, make-words.py) and how
-# stevia-plinius takes them in: case from hunspell, one list per language of the phone, the
+# pocketarch-stevia takes them in: case from hunspell, one list per language of the phone, the
 # words completer as Stevia's default.
 
 import re
@@ -10,7 +10,7 @@ import pytest
 
 from conftest import PKG, load_script
 
-WORDS = PKG / "plinius-words"
+WORDS = PKG / "pocketarch-words"
 SCRIPT = WORDS / "make-words.py"
 mw = load_script(SCRIPT)
 
@@ -103,7 +103,7 @@ def test_main_in_process(tmp_path, fake_bin, monkeypatch):
 
 
 def test_a_list_for_every_language_of_the_phone():
-    phone = re.search(r"^_langs=\(([^)]*)\)", (PKG / "plinius-desktop" / "PKGBUILD").read_text(),
+    phone = re.search(r"^_langs=\(([^)]*)\)", (PKG / "pocketarch-desktop" / "PKGBUILD").read_text(),
                       re.M).group(1).split()
     langs = dict(entry.split(":") for entry in pkgbuild_array(WORDS / "PKGBUILD", "_langs"))
     assert set(phone) | {"en"} == set(langs)
@@ -128,8 +128,8 @@ def test_the_lists_are_pinned():
 
 
 def test_stevia_completes_from_the_lists():
-    stevia = PKG / "stevia-plinius"
-    assert "plinius-words" in pkgbuild_array(stevia / "PKGBUILD", "depends")
+    stevia = PKG / "pocketarch-stevia"
+    assert "pocketarch-words" in pkgbuild_array(stevia / "PKGBUILD", "depends")
     override = (stevia / "50_stevia-plinius.gschema.override").read_text()
     assert "[mobi.phosh.osk.Completers]\ndefault='words'" in override
     text = (stevia / "PKGBUILD").read_text()

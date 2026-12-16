@@ -1,0 +1,65 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+
+pkgname=pocketarch-bootcheck
+pkgver=0.2
+pkgrel=7
+pkgdesc="Detect changes to the boot chain (kernel, ramdisk, bootloader) and warn in the session"
+arch=(any)
+license=(MIT)
+# What gets checked is supplied by the device package (/usr/lib/plinius-bootcheck.d/*.list): only
+# what starts this installation. e2fsprogs: debugfs reads the boot menu card without mounting it.
+# Notification via org.freedesktop.Notifications using gdbus (glib2). Strings English, translated in *.po.
+# polkit: GNOME Settings accepts a change through pkexec (org.plinius.bootcheck.policy).
+# cryptsetup only on an encrypted system, which has it through pocketarch-crypt: the copy of the
+# reference in the LUKS2 header for the password prompt. Without it nothing of that is done.
+depends=(bash coreutils gawk grep sed findutils systemd glib2 gettext e2fsprogs polkit)
+makedepends=(gettext)
+_langs=(de es fr it nl pl pt ru)
+# Named plinius-bootcheck before: pocketarch-transition brings phones over
+conflicts+=('plinius-bootcheck<1:0')
+source=(plinius-bootcheck
+	notify
+	plinius-bootcheck.service
+	plinius-bootcheck-notify.service
+	org.plinius.bootcheck.policy
+	"${_langs[@]/%/.po}"
+	LICENSE)
+sha256sums=('fb04fcae2623e16d335dd70b9f4a5c9d6aa425f0319b8cbd419f0d13da7b2437'
+	'30a1967d4ba930501afc5e0f8d0c0ee06c44745a1a640094a8159711b015b286'
+	'28e88866f41cb983f10f955853abe572af8e801f269f1b11e0b18d8d1d7b1744'
+	'a9b3c01b8dd97fd07eafe63033cd8fedcc9ada4ce52d785a79ecc6022481bdd0'
+	'969da6214060dfa765a3cc2c4c7fc83311b5c0bdf9d2a4cb7b9b689dd1cb6691'
+	'c5bae2a41f6404f83de624b4d8923ed3320f277d889a2a07f1fe5110b2f92f06'
+	'e97d78d1d1e77f369d5b5fec3310691f5759f75f976623ad4660399ec1eae6cc'
+	'998f70bd201533f2ddaee738ae451316fbfc7c16e381f4759f527d900f29f510'
+	'c4272f359a52bd7797db86bcf3d3ace22693e73da9f2f45d2291d52ceb1a32a1'
+	'88f4ec3d56c17e754f02f1018a5846838292e5509f0aee8b14017b17450bda91'
+	'da82c48c586f7ddae53b9e11047047884a8555160a39cfad61cd6f79b7984761'
+	'e1b02c7cd0754d6b9d8a45b65d9a306e31680b904a2ecea6a6e1fb882253450c'
+	'e04971c79864c160d03905b225c48ad76924ebfb40667d4b5f583af388b6e6f8'
+	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
+
+build() {
+	for l in "${_langs[@]}"; do
+		msgfmt --check -o "$l.mo" "$l.po"
+	done
+}
+
+package() {
+	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
+	install -Dm755 plinius-bootcheck -t "$pkgdir/usr/bin"
+	install -Dm755 notify -t "$pkgdir/usr/lib/plinius-bootcheck"
+	install -Dm644 org.plinius.bootcheck.policy -t "$pkgdir/usr/share/polkit-1/actions"
+	install -d "$pkgdir/usr/lib/plinius-bootcheck.d"
+	install -Dm644 plinius-bootcheck.service -t "$pkgdir/usr/lib/systemd/system"
+	install -Dm644 plinius-bootcheck-notify.service -t "$pkgdir/usr/lib/systemd/user"
+	# Without lists the check does nothing, so always enabled
+	install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants" \
+		"$pkgdir/usr/lib/systemd/user/graphical-session.target.wants"
+	ln -s ../plinius-bootcheck.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
+	ln -s ../plinius-bootcheck-notify.service \
+		"$pkgdir/usr/lib/systemd/user/graphical-session.target.wants/"
+	for l in "${_langs[@]}"; do
+		install -Dm644 "$l.mo" "$pkgdir/usr/share/locale/$l/LC_MESSAGES/plinius-bootcheck.mo"
+	done
+}

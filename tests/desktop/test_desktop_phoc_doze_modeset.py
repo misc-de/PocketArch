@@ -1,4 +1,4 @@
-# phoc-plinius as built (pinned phoc + wlroots, our patches, from the source cache): the doze
+# pocketarch-phoc as built (pinned phoc + wlroots, our patches, from the source cache): the doze
 # preparation of wlroots' DRM backend (patches 0015 and 0039). MediaTek's driver skips the planes
 # and the page-flip event of a modeset that reaches it with DOZE_ACTIVE set; wlroots then waited
 # for that event forever and the always-on display froze. A modeset must therefore leave doze
@@ -95,7 +95,7 @@ def extract(source, name):
 def drm_c(tmp_path_factory):
     work = tmp_path_factory.mktemp("phoc-doze")
     try:
-        r = run_prepare("phoc-plinius", work)
+        r = run_prepare("pocketarch-phoc", work)
     except Unavailable as e:
         shutil.rmtree(work, ignore_errors=True)
         pytest.skip(str(e))

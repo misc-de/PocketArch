@@ -12,8 +12,8 @@ import pytest
 
 from conftest import PKG, compile_c, load_script
 
-CHECK = PKG / "plinius-crypt" / "login-password-check"
-PAM = PKG / "plinius-crypt" / "pam_plinius_crypt.c"
+CHECK = PKG / "pocketarch-crypt" / "login-password-check"
+PAM = PKG / "pocketarch-crypt" / "pam_plinius_crypt.c"
 
 
 def libcrypt():

@@ -1,5 +1,5 @@
 /*
- * Harness for the long presses in the app grid of phosh-plinius 0162 (the blocks "Plinius hook:" of
+ * Harness for the long presses in the app grid of pocketarch-phosh 0162 (the blocks "Plinius hook:" of
  * feedback-manager.c and "Plinius long press:" of app-grid-base-button.c of the prepared tree, see
  * test_desktop_phosh_long_press.py): GTK's own scrolled window and gestures, with a button in it
  * built as PhoshAppGridBaseButton's, and touches put together here.

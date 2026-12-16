@@ -16,7 +16,7 @@ import pytest
 from conftest import PKG
 from dsec_helpers import CDIR, build, san_env
 
-VDEC = PKG / "plinius-vdec"
+VDEC = PKG / "mt6878-vdec"
 MAGIC = 0x504D4431
 REPLY = struct.Struct("<i124s")
 

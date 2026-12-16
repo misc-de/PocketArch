@@ -1,4 +1,4 @@
-# phoc-plinius 0049: a floating window on a second screen (the desktop on a TV) that sizes itself
+# pocketarch-phoc 0049: a floating window on a second screen (the desktop on a TV) that sizes itself
 # below a desktop's size or beyond the usable area is asked for a size in between. Firefox
 # restoring a session opened its windows in the phone's size it keeps, or larger than the screen,
 # and ignored the first configure. The user's own resizing stays, dialogs keep their size, and
@@ -12,7 +12,7 @@ import pytest
 
 from conftest import PKG, compile_c
 
-PATCH = next((PKG / "phoc-plinius").glob("0049-view-*.patch"))
+PATCH = next((PKG / "pocketarch-phoc").glob("0049-view-*.patch"))
 
 HARNESS = r"""
 #include <glib.h>

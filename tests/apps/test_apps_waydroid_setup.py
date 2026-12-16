@@ -18,7 +18,7 @@ import pytest
 
 from conftest import PKG, load_script
 
-SCRIPT = PKG / "waydroid-plinius" / "waydroid-plinius-setup"
+SCRIPT = PKG / "pocketarch-waydroid" / "waydroid-plinius-setup"
 
 MOUNT = r'''
 mnt="${@: -1}"
@@ -87,7 +87,7 @@ def setup(tmp_path, fake_bin, monkeypatch):
     for name in mod.BRIDGES.values():
         (share / "vintf" / name).write_text(f"<manifest>{name}</manifest>\n")
     (share / "display_settings.xml").write_text("<display-settings/>\n")
-    shutil.copyfile(PKG / "waydroid-plinius" / mod.NO_TRUST, share / mod.NO_TRUST)
+    shutil.copyfile(PKG / "pocketarch-waydroid" / mod.NO_TRUST, share / mod.NO_TRUST)
     # What the journal gets, and no waiting between the tries to mount an image
     mod.journal = []
     monkeypatch.setattr(mod.syslog, "syslog", lambda priority, text: mod.journal.append((priority, text)))
@@ -682,7 +682,7 @@ def vendor_image_tree(setup):
         "</manifest>")
     (vintf / "broken.xml").write_text("<manifest")
     # The bridge's real manifest
-    shutil.copyfile(PKG / "waydroid-plinius" / "plinius-health.xml", setup.tmp / "share" / "vintf" / "plinius-health.xml")
+    shutil.copyfile(PKG / "pocketarch-waydroid" / "plinius-health.xml", setup.tmp / "share" / "vintf" / "plinius-health.xml")
     init = tree / "etc" / "init"
     # As Android 16's: named as its manifest, without an interface line
     (init / "android.hardware.health-service.example.rc").write_text(
@@ -971,7 +971,7 @@ def test_place_a_copy_where_a_link_was(setup, tmp_path):
 
 # --- containment: device filter, AppArmor profile, mounts and capabilities (before every start) ---
 
-PATCHES = PKG / "waydroid-plinius"
+PATCHES = PKG / "pocketarch-waydroid"
 WAYDROID_CONFIG = """# Waydroid LXC Config
 lxc.rootfs.path = /var/lib/waydroid/rootfs
 lxc.cap.keep = audit_control sys_nice sys_admin sys_time net_admin syslog mknod chown
@@ -1549,11 +1549,11 @@ class FakeMounts:
 @pytest.fixture
 def binds(setup, monkeypatch, tmp_path):
     (tmp_path / "run").mkdir()
-    monkeypatch.setattr(setup, "SESSION_BINDS", str(tmp_path / "run" / "waydroid-plinius" / "session"))
+    monkeypatch.setattr(setup, "SESSION_BINDS", str(tmp_path / "run" / "pocketarch-waydroid" / "session"))
     mounts = FakeMounts()
     monkeypatch.setattr(setup, "libc_call", mounts)
     setup.mounts = mounts
-    setup.session = tmp_path / "run" / "waydroid-plinius" / "session"
+    setup.session = tmp_path / "run" / "pocketarch-waydroid" / "session"
     return setup
 
 
@@ -1785,7 +1785,7 @@ loader = importlib.machinery.SourceFileLoader("waydroid_plinius_setup", sys.argv
 mod = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
 loader.exec_module(mod)
 tmp = sys.argv[2]
-mod.SESSION_BINDS = os.path.join(tmp, "run", "waydroid-plinius", "session")
+mod.SESSION_BINDS = os.path.join(tmp, "run", "pocketarch-waydroid", "session")
 metadata = os.path.join(tmp, "home", "metadata")
 real_mount = mod.mount_fd
 
@@ -1817,7 +1817,7 @@ def test_bind_for_real_in_a_namespace_of_its_own(tmp_path):
                        capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stderr
     result = json.loads(r.stdout)
-    assert result == {"target": str(tmp_path / "run" / "waydroid-plinius" / "session" / "metadata"),
+    assert result == {"target": str(tmp_path / "run" / "pocketarch-waydroid" / "session" / "metadata"),
                       "seen": ["flags.pb"], "unbound": 0, "left": []}
 
 

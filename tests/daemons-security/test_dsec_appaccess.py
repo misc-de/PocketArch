@@ -28,7 +28,7 @@ import pytest
 from conftest import GCOV_DIR, PKG, REPO, load_script
 from dsec_helpers import CDIR, build, san_env
 
-APPACCESS = PKG / "plinius-appaccess"
+APPACCESS = PKG / "pocketarch-appaccess"
 DAEMON = APPACCESS / "plinius-appaccessd.c"
 AGENT = APPACCESS / "plinius-appaccess-agent.c"
 
@@ -2644,7 +2644,7 @@ AA_XML = """<node><interface name='org.plinius.AppAccess1'>
   <method name='RegisterAgent'/>
   <method name='Answer'><arg direction='in' type='u'/><arg direction='in' type='u'/></method>
 </interface></node>"""
-# Phosh's access dialog as phosh-plinius 0109 serves it (data/phosh-shell.portal, src/dbus)
+# Phosh's access dialog as pocketarch-phosh 0109 serves it (data/phosh-shell.portal, src/dbus)
 PHOSH_XML = """<node><interface name='org.freedesktop.impl.portal.Access'>
   <method name='AccessDialog'><arg direction='in' type='o'/><arg direction='in' type='s'/>
     <arg direction='in' type='s'/><arg direction='in' type='s'/><arg direction='in' type='s'/>

@@ -1,5 +1,5 @@
 /*
- * Host harness for the microphone key of the on-screen keyboard (stevia-plinius 0002, 0008,
+ * Host harness for the microphone key of the on-screen keyboard (pocketarch-stevia 0002, 0008,
  * 0009, 0012, 0013): Stevia's PosInputSurface (src/pos-input-surface.c of the prepared tree) is
  * included here and driven by a script of steps given as arguments; PosOskWidget comes from
  * stevia_osk_access.c, PosEmojiPicker from stevia_emoji_access.c (both with a few accessors),
@@ -14,7 +14,7 @@
  *   xkbcommon and every key press is decoded with them, so "typed" is the text an app would get.
  * Feedback (libfeedback) is caught where Stevia triggers it ("feedback <event>").
  *
- * Typing with word suggestions (stevia-plinius 0015) runs through the same surface: "key" feeds
+ * Typing with word suggestions (pocketarch-stevia 0015) runs through the same surface: "key" feeds
  * a symbol as a key of the keyboard does, "pick" taps a suggestion of the bar, "completions"
  * prints the bar. The words completer is compiled into the program from the tree with its
  * lists taken from $PLINIUS_TEST_WORDS_DIR (stevia_harness.harness_program()).

@@ -7,10 +7,10 @@
 #include <pwd.h>
 #include <stdlib.h>
 
-#include "plinius-pinguard/plinius-pinguard-client.h"
+#include "pocketarch-pinguard/plinius-pinguard-client.h"
 
 #undef PINGUARD_SOCKET
 #define PINGUARD_SOCKET (getenv ("DSEC_SOCKET"))
 #define getpwuid(uid) (getenv ("DSEC_NO_USER") ? NULL : getpwuid (uid))
 
-#include "plinius-pinguard/plinius-pinguard-check.c"
+#include "pocketarch-pinguard/plinius-pinguard-check.c"

@@ -1,4 +1,4 @@
-# PipeWire's hands-free gateway as built (pipewire-audio-plinius: pinned commit + our patches, from
+# PipeWire's hands-free gateway as built (pocketarch-pipewire-audio: pinned commit + our patches, from
 # the source cache), with a headset's voice assistant key in mind.
 #
 # A phone with two SIM slots and one SIM shows the gateway two modems (ofono2mm), the empty slot's
@@ -46,7 +46,7 @@ CONFIG_H = """\
 def tree(tmp_path_factory):
     work = tmp_path_factory.mktemp("pipewire-hfp")
     try:
-        r = run_prepare("pipewire-audio-plinius", work)
+        r = run_prepare("pocketarch-pipewire-audio", work)
     except Unavailable as e:
         shutil.rmtree(work, ignore_errors=True)
         pytest.skip(str(e))

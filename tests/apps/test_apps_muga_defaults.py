@@ -18,7 +18,7 @@ from conftest import REPO
 MUGA = Path(REPO) / "pkgbuilds" / "muga"
 LIST = MUGA / "mimeapps.list"
 DESKTOP = MUGA / "de.cais.Muga.desktop"
-RECOMMENDED = Path(REPO) / "pkgbuilds" / "plinius-apps" / "recommended.list"
+RECOMMENDED = Path(REPO) / "pkgbuilds" / "pocketarch-apps" / "recommended.list"
 
 # What Showtime 50's launcher opens (org.gnome.Showtime.desktop, MimeType)
 SHOWTIME_VIDEO = """video/3gp video/3gpp video/3gpp2 video/dv video/divx video/fli video/flv video/mp2t

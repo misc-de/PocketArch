@@ -15,7 +15,7 @@ import pytest
 from conftest import PKG
 from dsec_helpers import HERE
 
-APPACCESS = PKG / "plinius-appaccess"
+APPACCESS = PKG / "pocketarch-appaccess"
 FAKE = HERE / "lua" / "dsec_wireplumber_fake.lua"
 HOOK = APPACCESS / "find-plinius-microphone-access.lua"
 LUA = next((shutil.which(x) for x in ("lua5.4", "lua") if shutil.which(x)), None)
@@ -580,7 +580,7 @@ print (W.json (list))''')
 
 
 def test_android_s_address_is_the_one_waydroid_plinius_gives_pipewire_pulse():
-    conf = (PKG / "waydroid-plinius" / "pipewire-pulse-android.conf").read_text()
+    conf = (PKG / "pocketarch-waydroid" / "pipewire-pulse-android.conf").read_text()
     assert lua('print (W.json ({ mic.ANDROID_ACCESS }))') == ["plinius-android"]
     assert '{ address = "unix:android" client.access = "plinius-android" }' in conf
 

@@ -22,7 +22,7 @@ import time  # noqa: E402
 
 from conftest import PKG, load_script  # noqa: E402
 
-SCRIPT = PKG / "plinius-software" / "plinius-software"
+SCRIPT = PKG / "pocketarch-software" / "plinius-software"
 LAUNCHED = os.environ["PLINIUS_UI_LAUNCHED"]
 # Found before a case's PATH has only the stubs
 COMPILE_SCHEMAS = shutil.which("glib-compile-schemas")

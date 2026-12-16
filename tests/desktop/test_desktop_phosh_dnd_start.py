@@ -1,4 +1,4 @@
-# phosh-plinius 0149: Do Not Disturb that is already on when Phosh starts keeps the feedback
+# pocketarch-phosh 0149: Do Not Disturb that is already on when Phosh starts keeps the feedback
 # profile. Binding org.gnome.desktop.notifications show-banners to the status page used to switch
 # feedbackd to "silent" on every start, so sound turned back on by hand was off after a restart.
 #
@@ -15,7 +15,7 @@ import pytest
 from conftest import PKG, compile_c
 from prepare_helper import SRCDEST, Unavailable, run_prepare
 
-PHOSH = PKG / "phosh-plinius"
+PHOSH = PKG / "pocketarch-phosh"
 PATCH = next(PHOSH.glob("0149-feedback-status-page-*.patch"))
 
 
@@ -31,7 +31,7 @@ def prepared(tmp_path_factory):
         pytest.skip("no source cache (build/cache/sources)")
     work = tmp_path_factory.mktemp("prepared")
     try:
-        r = run_prepare("phosh-plinius", work)
+        r = run_prepare("pocketarch-phosh", work)
     except Unavailable as e:
         pytest.skip(str(e))
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]

@@ -2,7 +2,7 @@
 # the speech rate and the caller announcement. The voices lie in the program's root as
 # plinius-speech installs them (voices/<id>/voice.json) and its index voices.json names the ones
 # to download; plinius-speechd is a fake on the test's session bus with the interface of
-# pkgbuilds/plinius-speech/plinius-speechd.c; downloading and removing go through a fake
+# pkgbuilds/pocketarch-speech/plinius-speechd.c; downloading and removing go through a fake
 # "pkexec plinius-pkg" with the progress from the package file growing in pacman's cache, as on
 # the Keyboard page.
 
@@ -59,7 +59,7 @@ MB63 = 63221984
 
 def voice(vid, name, locale, size=MB63, default=False, package=None):
     v = {"id": vid, "name": name, "language": locale[:2], "locale": locale,
-         "package": package or f"plinius-speech-voice-{locale.lower().replace('_', '-')}-{name.lower()}",
+         "package": package or f"pocketarch-speech-voice-{locale.lower().replace('_', '-')}-{name.lower()}",
          "size": size, "license": "CC0-1.0"}
     if default:
         v["default"] = True
@@ -73,7 +73,7 @@ KATHLEEN = voice("en_US-kathleen-low", "Kathleen", "en_US", size=20000000)
 CORI = voice("en_GB-cori-medium", "Cori", "en_GB", default=True)
 PIM = voice("nl_NL-pim-medium", "Pim", "nl_NL", default=True)
 NATHALIE = voice("nl_BE-nathalie-medium", "Nathalie", "nl_BE", default=True)
-TUGAO = voice("pt_PT-tugão-medium", "Tugão", "pt_PT", default=True, package="plinius-speech-voice-pt-pt-tugao")
+TUGAO = voice("pt_PT-tugão-medium", "Tugão", "pt_PT", default=True, package="pocketarch-speech-voice-pt-pt-tugao")
 FABER = voice("pt_BR-faber-medium", "Faber", "pt_BR", default=True)
 INDEX = [THORSTEN, KERSTIN, JOE, KATHLEEN, CORI, PIM, NATHALIE, TUGAO, FABER]
 
@@ -134,12 +134,12 @@ class Phone:
         (d / "voice.json").write_text(json.dumps(data))
 
     def speechd(self, **replies):
-        xml = interface_xml(PKG / "plinius-speech" / "plinius-speechd.c", SPEECH)
+        xml = interface_xml(PKG / "pocketarch-speech" / "plinius-speechd.c", SPEECH)
         self.world.service("session", SPEECH, SPEECH_PATH, xml, replies=replies,
                            properties={"Language": "'de'", "Voice": "''"})
 
     def pacman(self, size_line="Download Size   : 1.50 MiB"):
-        out = f"Name            : plinius-speech-voice-de-de-kerstin\\n{size_line}\\nInstalled Size  : 19.00 MiB\\n"
+        out = f"Name            : pocketarch-speech-voice-de-de-kerstin\\n{size_line}\\nInstalled Size  : 19.00 MiB\\n"
         self.bin.stub("pacman", f'[ "$LC_ALL" = C ] || exit 7\nprintf "{out}"')
 
     def pkexec(self, code=0, output="", voice=None, wait_for=None):
@@ -344,7 +344,7 @@ def test_broken_entries_are_left_out(program, gcc_world, phone):
     phone.index([
         "not an object", {"name": "No Id", "language": "de"}, {"id": "a/b", "language": "de", "package": "p"},
         {"id": "..", "language": "de", "package": "p"}, {"id": ".", "language": "de", "package": "p"},
-        {"id": "de-noname", "language": "de", "package": "plinius-speech-voice-de-noname", "size": "big",
+        {"id": "de-noname", "language": "de", "package": "pocketarch-speech-voice-de-noname", "size": "big",
          "default": "yes"},
         {"id": "de-noname", "language": "de", "name": "Twice", "package": "x"},
         {"id": 7, "language": "de"},
@@ -606,7 +606,7 @@ def test_download_asks_with_the_size_then_installs_and_chooses(program, gcc_worl
     cache = german.path(CACHE)
     cache.mkdir(parents=True)
     big = 1024 * 1024
-    pkg = "plinius-speech-voice-de-de-kerstin"
+    pkg = "pocketarch-speech-voice-de-de-kerstin"
     r = gcc_world.run(program, [
         click(type="GtkButton", tooltip="Download"), wait_for(type="AdwAlertDialog"), dump("asked"),
         click(type="GtkButton", text="Download"), settle(), dump("preparing"),
@@ -792,7 +792,7 @@ def test_remove_asks_then_removes(program, gcc_world, voices):
     assert row(rem, "Kerstin").get("sensitive") is False
     done = r.dump("done")
     assert row(done, "Kerstin")["subtitle"] == "Not installed, 20.0\xa0MB"
-    assert voices.pkexec_calls() == [[str(voices.path(PKG_TOOL)), "remove", "plinius-speech-voice-de-de-kerstin"]]
+    assert voices.pkexec_calls() == [[str(voices.path(PKG_TOOL)), "remove", "pocketarch-speech-voice-de-de-kerstin"]]
     assert not voices.voice_dir(KERSTIN["id"]).exists()
     assert not r.warnings()
 

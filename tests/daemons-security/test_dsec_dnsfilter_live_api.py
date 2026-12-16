@@ -82,9 +82,9 @@ def test_broken_settings_give_the_defaults(live, content):
 
 
 def test_settings_of_a_fresh_install_switch_the_filter_on(live):
-    # What plinius-dnsfilter.install writes on a fresh install (also every new image), read by the
+    # What pocketarch-dnsfilter.install writes on a fresh install (also every new image), read by the
     # daemon itself. Only _switch_on runs, on a copy whose state path is in tmp
-    script = (PKG / "plinius-dnsfilter" / "plinius-dnsfilter.install").read_text()
+    script = (PKG / "pocketarch-dnsfilter" / "pocketarch-dnsfilter.install").read_text()
     body = script.split("_switch_on() {", 1)[1].split("\n}\n", 1)[0]
     assert "/etc/" not in body and "/run/" not in body
     copy = live.root / "dnsfilter.install"

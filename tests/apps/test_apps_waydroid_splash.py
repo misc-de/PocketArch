@@ -1,17 +1,17 @@
 # Android apps start with Phosh's splash (icon and spinner) until their window is up.
 #
-# waydroid-plinius 0009: Waydroid's launcher and the launchers the session writes for the Android
+# pocketarch-waydroid 0009: Waydroid's launcher and the launchers the session writes for the Android
 # apps have StartupNotify (Phosh shows a splash only then) and X-Plinius-StartupTimeout=90. The
 # launchers come from updateDesktopFile () of the prepared tree, run against a stand-in session.
-# phosh-plinius 0127: X-Plinius-StartupTimeout gives a launch more time before it counts as slow
+# pocketarch-phosh 0127: X-Plinius-StartupTimeout gives a launch more time before it counts as slow
 # or failed; on_startup_timeout () and get_startup_limit () of the prepared tree (app-tracker.c),
 # compiled for the host against stand-ins for the tracker and its signals, with real
 # GDesktopAppInfo.
-# phosh-plinius 0129/0130: while Android boots for the app, the splash says so below its spinner
+# pocketarch-phosh 0129/0130: while Android boots for the app, the splash says so below its spinner
 # (X-Plinius-StartsAndroid, Android's session id.waydro.Session not on the session bus);
 # check_android () and on_android_session_checked () of the prepared tree (splash.c), compiled
 # against a stand-in for the splash, asking a private session bus.
-# phosh-plinius 0158/0159: with the note of a new image (plinius-android-image) the splash says
+# pocketarch-phosh 0158/0159: with the note of a new image (plinius-android-image) the splash says
 # that this start takes longer, and the launch may take 300 s; plinius-android.h of the prepared
 # tree, with the note's path in the test's directory.
 
@@ -27,8 +27,8 @@ import pytest
 from conftest import PKG, compile_c
 from prepare_helper import Unavailable, run_prepare
 
-WAYDROID = PKG / "waydroid-plinius"
-PHOSH = PKG / "phosh-plinius"
+WAYDROID = PKG / "pocketarch-waydroid"
+PHOSH = PKG / "pocketarch-phosh"
 SPLASH = next(WAYDROID.glob("0009-user_manager-*.patch"))
 LIMIT = next(PHOSH.glob("0127-app-tracker-*.patch"))
 NOTICE = next(PHOSH.glob("0129-splash-*.patch"))
@@ -86,7 +86,7 @@ def test_phosh_applies_the_new_image_s_words():
 def waydroid(tmp_path_factory):
     work = tmp_path_factory.mktemp("waydroid-splash")
     try:
-        r = run_prepare("waydroid-plinius", work)
+        r = run_prepare("pocketarch-waydroid", work)
     except Unavailable as e:
         pytest.skip(str(e))
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]
@@ -176,7 +176,7 @@ def test_the_patch_says_why_the_splash_ends():
 def phosh(tmp_path_factory):
     work = tmp_path_factory.mktemp("phosh-splash")
     try:
-        r = run_prepare("phosh-plinius", work)
+        r = run_prepare("pocketarch-phosh", work)
     except Unavailable as e:
         pytest.skip(str(e))
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]

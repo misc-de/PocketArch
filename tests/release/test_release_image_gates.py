@@ -16,33 +16,33 @@ from test_release_image_settings import LOCAL, image_packages, newest
 
 # (what appears, where our code looks for it, path the package must bring, package)
 GATES = [
-    ("Desktop over VNC tile (phosh-plinius 0054)", "phosh-plinius/0054-*.patch",
-     "usr/lib/plinius-desktop/plinius-desktop-set", "plinius-desktop"),
-    ("file sharing tile (phosh-plinius 0131)", "phosh-plinius/0131-*.patch",
-     "usr/lib/gnome-user-share-webdav", "gnome-user-share-plinius"),
+    ("Desktop over VNC tile (pocketarch-phosh 0054)", "pocketarch-phosh/0054-*.patch",
+     "usr/lib/plinius-desktop/plinius-desktop-set", "pocketarch-desktop"),
+    ("file sharing tile (pocketarch-phosh 0131)", "pocketarch-phosh/0131-*.patch",
+     "usr/lib/gnome-user-share-webdav", "pocketarch-gnome-user-share"),
     # 0004 joins the directory and the file names
-    ("boot logo instead of the spinner (phoc-plinius 0004)", "phoc-plinius/0004-*.patch",
-     "usr/share/plinius/boot-logo/mark.png", "device-volla-ansuz"),
-    ("boot logo's word mark (phoc-plinius 0004)", "phoc-plinius/0004-*.patch",
-     "usr/share/plinius/boot-logo/wordmark.png", "device-volla-ansuz"),
-    ("speech to text switch on (GNOME Settings)", "gnome-control-center-plinius/cc-plinius-dictate.c",
-     "usr/share/plinius-dictate/parakeet-tdt-0.6b-v3-int8/encoder.int8.onnx", "plinius-dictate-models"),
-    ("microphone key (stevia-plinius 0002)", "stevia-plinius/0002-*.patch",
-     "usr/share/glib-2.0/schemas/org.plinius.dictate.gschema.xml", "plinius-dictate"),
+    ("boot logo instead of the spinner (pocketarch-phoc 0004)", "pocketarch-phoc/0004-*.patch",
+     "usr/share/plinius/boot-logo/mark.png", "plinius-device"),
+    ("boot logo's word mark (pocketarch-phoc 0004)", "pocketarch-phoc/0004-*.patch",
+     "usr/share/plinius/boot-logo/wordmark.png", "plinius-device"),
+    ("speech to text switch on (GNOME Settings)", "pocketarch-gnome-control-center/cc-plinius-dictate.c",
+     "usr/share/plinius-dictate/parakeet-tdt-0.6b-v3-int8/encoder.int8.onnx", "pocketarch-dictate-models"),
+    ("microphone key (pocketarch-stevia 0002)", "pocketarch-stevia/0002-*.patch",
+     "usr/share/glib-2.0/schemas/org.plinius.dictate.gschema.xml", "pocketarch-dictate"),
     ("microphone key on by default", None,
-     "usr/share/glib-2.0/schemas/60_plinius-dictate-models.gschema.override", "plinius-dictate-models"),
-    ("glass keyboard look as a setting (stevia-plinius 0003)", "stevia-plinius/0003-*.patch",
-     "usr/share/glib-2.0/schemas/org.plinius.keyboard.gschema.xml", "stevia-plinius"),
-    ("torch brightness (phosh-plinius 0029)", "phosh-plinius/0029-*.patch",
-     "usr/share/glib-2.0/schemas/org.plinius.torch.gschema.xml", "plinius-torch"),
-    ("SIM names in the top bar (phosh-plinius 0089)", "phosh-plinius/0089-*.patch",
-     "usr/share/glib-2.0/schemas/org.plinius.sim.gschema.xml", "gnome-control-center-plinius"),
-    ("MMS per SIM (gnome-control-center-plinius 0078)", "gnome-control-center-plinius/0078-*.patch",
+     "usr/share/glib-2.0/schemas/60_plinius-dictate-models.gschema.override", "pocketarch-dictate-models"),
+    ("glass keyboard look as a setting (pocketarch-stevia 0003)", "pocketarch-stevia/0003-*.patch",
+     "usr/share/glib-2.0/schemas/org.plinius.keyboard.gschema.xml", "pocketarch-stevia"),
+    ("torch brightness (pocketarch-phosh 0029)", "pocketarch-phosh/0029-*.patch",
+     "usr/share/glib-2.0/schemas/org.plinius.torch.gschema.xml", "pocketarch-torch"),
+    ("SIM names in the top bar (pocketarch-phosh 0089)", "pocketarch-phosh/0089-*.patch",
+     "usr/share/glib-2.0/schemas/org.plinius.sim.gschema.xml", "pocketarch-gnome-control-center"),
+    ("MMS per SIM (pocketarch-gnome-control-center 0078)", "pocketarch-gnome-control-center/0078-*.patch",
      "usr/share/glib-2.0/schemas/org.plinius.mms.gschema.xml", "mmsd4ofono"),
-    ("notch search, app grid (phosh-plinius)", "phosh-plinius/0018-*.patch",
-     "usr/share/glib-2.0/schemas/org.plinius.display.gschema.xml", "phosh-plinius"),
+    ("notch search, app grid (pocketarch-phosh)", "pocketarch-phosh/0018-*.patch",
+     "usr/share/glib-2.0/schemas/org.plinius.display.gschema.xml", "pocketarch-phosh"),
     ("accent color", None,
-     "usr/share/glib-2.0/schemas/org.plinius.appearance.gschema.xml", "phosh-plinius"),
+     "usr/share/glib-2.0/schemas/org.plinius.appearance.gschema.xml", "pocketarch-phosh"),
 ]
 
 
@@ -63,7 +63,7 @@ def looks_for(text, path):
 
 def plinius_apps_depends():
     # comments first: they hold brackets of their own
-    text = re.sub(r"#[^\n]*", "", (PKG / "plinius-apps" / "PKGBUILD").read_text())
+    text = re.sub(r"#[^\n]*", "", (PKG / "pocketarch-apps" / "PKGBUILD").read_text())
     return re.search(r"^depends=\((.*?)\)", text, re.S | re.M).group(1).split()
 
 
@@ -135,5 +135,5 @@ def test_looks_for():
 
 
 def test_tree_version():
-    assert re.fullmatch(r"(\d+:)?[^-]+-[0-9.]+", tree_version("plinius-dictate-models"))
+    assert re.fullmatch(r"(\d+:)?[^-]+-[0-9.]+", tree_version("pocketarch-dictate-models"))
     assert REPO.is_dir()

@@ -2,27 +2,27 @@
 
 pkgname=plinius-crypt-ramdisk
 pkgver=0.1
-pkgrel=14
+pkgrel=15
 pkgdesc="Password prompt of plinius-crypt for the phone's Halium ramdisk: programs and scripts, put into vendor_boot and init_boot by the phone after a trial start"
 # The programs run on the phone only
 arch=(aarch64)
 # Own scripts MIT; the archives hold the programs and libraries of the packages below, each under
 # its own license (cryptsetup, e2fsprogs, util-linux, glibc: GPL/LGPL; buffybox: GPL-3.0-or-later)
 license=(MIT GPL-2.0-or-later GPL-3.0-or-later LGPL-2.1-or-later)
-# halium-rebuild (plinius-crypt 0.13 or later) puts the parts together with UT's ramdisks of the
-# phone and writes them, after a trial start from the memory card where it has one. plinius-crypt
+# halium-rebuild (pocketarch-crypt 0.13 or later) puts the parts together with UT's ramdisks of the
+# phone and writes them, after a trial start from the memory card where it has one. pocketarch-crypt
 # depends on this package on aarch64 (so an update brings it); no dependency back, which would be
 # a cycle: the hook only runs halium-rebuild if it is there.
 # Everything the archives are made of. A new version of one of these, or of hook and halium-unlock
-# of plinius-crypt, needs a new build of this package: the archives hold copies, pacman does not
+# of pocketarch-crypt, needs a new build of this package: the archives hold copies, pacman does not
 # see them as files of those packages.
-makedepends=("buffybox>=3.6.0-21" "plinius-progress>=0.1-20" plinius-security
+makedepends=("buffybox>=3.6.0-21" "pocketarch-progress>=0.1-20" pocketarch-security
 	cryptsetup e2fsprogs util-linux glibc libgcc openssl device-mapper json-c popt zlib brotli zstd
 	libinih libinput systemd-libs libxkbcommon libdrm libevdev mtdev libcap xz lz4 libgudev glib2
 	pcre2 libffi libwacom lua54 xkeyboard-config
 	binutils cpio zstd python-pillow)
-# The PNGs phoc shows at its start (links into device-volla-ansuz) and the scripts of plinius-crypt
-# that run in the ramdisk or make its background small (links into plinius-crypt); tools/build.sh
+# The PNGs phoc shows at its start (links into plinius-device) and the scripts of pocketarch-crypt
+# that run in the ramdisk or make its background small (links into pocketarch-crypt); tools/build.sh
 # copies what they point to
 source=(make-parts 95-plinius-crypt-ramdisk.hook boot-logo-mark.png boot-logo-wordmark.png
 	hook halium-unlock 50-plinius.conf glass-background.py boot-image)
@@ -31,15 +31,15 @@ sha256sums=('75adc6d905d47a93b5e61a56956895bcbbec64edff5465fd6e37367d3f25e1ce'
             '34075e83a93029c4a3c1caf582a63bb55db96e177c37d107b3731ea646d66ba3'
             'b6c4b6de424d46cb7197e794429733476176a40da27a7d09821490b4822bea0c'
             '111bf0f164987770d2a3849e8c80556226977e0aa1c577969fc0d9e70edcf7bc'
-            '3d12a93ee4131582c60ced0e8cb8977b8d7f48f96cba70bf042ff94253e111f8'
-            '9bf3784ca181735eb32a6cab58ce16ff4b1e2a8f939934eedb2fdc548d9b5941'
+            '698d9a197ff1a6d695df5af012b63aeab0dcb55d5d805565d64882a43e62ae56'
+            '5c4de1975e31330315c88f463b4d4d7c66d87803488dcc4f7b0f12ba04579bd6'
             'd79037b58587fac40b50da1f7e2253167b7afa6b84799730d0746c361d2c6335'
             'd54626b004b1820e8525aca730dd94c0ba4c43185732e9df8c2a83e4d9cbe497')
 # Nothing to strip or compress: the archives are packed already
 options=(!strip !debug)
 
 build() {
-	# The default background of the prompt, black as plinius-crypt makes it
+	# The default background of the prompt, black as pocketarch-crypt makes it
 	python3 glass-background.py --solid '#000000' glass-background.bin
 	PLINIUS_CRYPT_HOOK="$srcdir/hook" UNLOCK_SCRIPT="$srcdir/halium-unlock" \
 		PLINIUS_CRYPT_CONF="$srcdir/50-plinius.conf" PLINIUS_CRYPT_BACKGROUND="$srcdir/glass-background.bin" \

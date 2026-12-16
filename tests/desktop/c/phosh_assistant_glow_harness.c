@@ -1,5 +1,5 @@
 /*
- * Harness for phosh-plinius 0142 (src/assistant-glow.c): the drawing of the light at the notch,
+ * Harness for pocketarch-phosh 0142 (src/assistant-glow.c): the drawing of the light at the notch,
  * the fading between the looks, the loudness the bars follow and the beam's length, taken from
  * the patch as they are (GLOW_DEFINES: the #defines, GLOW_PAINT: glow_color … paint_glow,
  * GLOW_FADE: fade).

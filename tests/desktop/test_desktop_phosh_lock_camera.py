@@ -1,7 +1,7 @@
-# phosh-plinius 0144: the camera button of the lock screen. lock-camera.c of the patch, taken as it
+# pocketarch-phosh 0144: the camera button of the lock screen. lock-camera.c of the patch, taken as it
 # is, is compiled into c/phosh_lock_camera_harness.c with stand-ins for the shell, the calls
 # manager, the lock screen, the app tracker, the compositor's plinius_lock_camera_manager_v1
-# (phoc-plinius 0053) and gnome_start_systemd_scope(); a fake permission store answers on a
+# (pocketarch-phoc 0053) and gnome_start_systemd_scope(); a fake permission store answers on a
 # private session bus, a shell script stands in for Snapshot. Checked: when the action (and so
 # the button) is there; the camera allowed for good opens over the lock screen in Snapshot's
 # locked mode, named to the compositor; otherwise the PIN first and the camera as usual after
@@ -21,7 +21,7 @@ import pytest
 from conftest import PKG, REPO, compile_c, load_script
 from prepare_helper import SRCDEST, Unavailable, run_prepare
 
-PHOSH = PKG / "phosh-plinius"
+PHOSH = PKG / "pocketarch-phosh"
 PATCH = next(PHOSH.glob("0144-lockscreen-*.patch"))
 PO_PATCH = next(PHOSH.glob("0145-po-*.patch"))
 HARNESS = Path(__file__).parent / "c/phosh_lock_camera_harness.c"
@@ -545,7 +545,7 @@ def prepared(tmp_path_factory):
         pytest.skip("no source cache (build/cache/sources)")
     work = tmp_path_factory.mktemp("prepared")
     try:
-        r = run_prepare("phosh-plinius", work)
+        r = run_prepare("pocketarch-phosh", work)
     except Unavailable as e:
         pytest.skip(str(e))
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]
@@ -594,7 +594,7 @@ def test_the_compositor_global_is_bound_by_phosh_wayland():
     header = added_lines("src/phosh-wayland.h")
     assert "phosh_wayland_get_plinius_lock_camera_manager_v1" in header
     # The same protocol as phoc's
-    phoc = next((PKG / "phoc-plinius").glob("0053-*.patch")).read_text()
+    phoc = next((PKG / "pocketarch-phoc").glob("0053-*.patch")).read_text()
     xml = new_file("protocol/plinius-lock-camera-v1.xml")
     phoc_xml = phoc.split("+++ b/protocols/plinius-lock-camera-v1.xml\n", 1)[1].split("\ndiff --git", 1)[0]
     phoc_xml = "\n".join(l[1:] for l in phoc_xml.splitlines()[1:] if l.startswith("+")) + "\n"

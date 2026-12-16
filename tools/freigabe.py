@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Writes the approval (Freigabe) for ARCH into pkgbuilds/plinius-freigabe/PKGBUILD
+"""Writes the approval (Freigabe) for ARCH into pkgbuilds/pocketarch-freigabe/PKGBUILD
 (docs/PAKETIERUNG.md).
 
 Coupled packages are
   - the packages of the libraries our compiled packages are linked against
     (ELF NEEDED of the packages in the local repo, mapped to a package via the .files database),
-  - the core list pkgbuilds/plinius-freigabe/kern.list.
+  - the core list pkgbuilds/pocketarch-freigabe/kern.list.
 Each is approved at the version on the mirrors at the time of approval:
 conflicts=("package>version"). pacman rejects newer versions on -Syu, and with them the whole
-update; plinius-software then shows "Update waiting for approval".
+update; pocketarch-software then shows "Update waiting for approval".
 
 Only what was built together is approved: for every linked library, the version on the mirrors
 must be the one our package was built against (.BUILDINFO; tools/build.sh builds with
@@ -38,8 +38,8 @@ import urllib.request
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ARCH = os.environ.get("ARCH", "aarch64")
 BUILD = os.path.join(ROOT, "build")
-PKGBUILD = os.path.join(ROOT, "pkgbuilds", "plinius-freigabe", "PKGBUILD")
-KERN = os.path.join(ROOT, "pkgbuilds", "plinius-freigabe", "kern.list")
+PKGBUILD = os.path.join(ROOT, "pkgbuilds", "pocketarch-freigabe", "PKGBUILD")
+KERN = os.path.join(ROOT, "pkgbuilds", "pocketarch-freigabe", "kern.list")
 if ARCH == "aarch64":
     REPO = f"{BUILD}/repo/local"
     REPOS = ("core", "extra", "alarm")
@@ -212,7 +212,7 @@ def path_owners(wanted):
 
 # Our packages that carry copies of other packages' files packed into an archive, where neither
 # pacman nor needed() sees them: package → the archive. A newer version of what was copied
-# (cryptsetup, unl0kr of buffybox, plinius-progress, plinius-pwrate of plinius-security, ...)
+# (cryptsetup, unl0kr of buffybox, pocketarch-progress, plinius-pwrate of pocketarch-security, ...)
 # reaches the phone only with a new build of the package.
 ARCHIVES = {"plinius-crypt-ramdisk": "usr/lib/plinius-crypt/ramdisk/programs.zst"}
 
@@ -236,7 +236,7 @@ def stale_copies(ours, have):
                 continue  # made by the build itself (wrappers, configuration, pictures)
             owner, file = found
             # Only what was installed at build time: the rest the build made from its own sources
-            # (plinius-crypt's background, from gnome-backgrounds)
+            # (pocketarch-crypt's background, from gnome-backgrounds)
             if owner not in built:
                 continue
             if owner in ours:

@@ -40,9 +40,9 @@
 #       the password stays locked; set it later over SSH (passwd plinius).
 #   -r  server of our own repo [plinius] for updates of our packages (docs/PAKETIERUNG.md,
 #       hosting; tools/publish.sh), e.g. http://10.15.19.100:45461/aarch64 for the build host on
-#       the USB network. The image trusts only packages signed with the key from plinius-keyring
+#       the USB network. The image trusts only packages signed with the key from pocketarch-keyring
 #       (tools/keygen.sh). Without -r our packages on the device get no updates, not even a new
-#       approval (plinius-freigabe).
+#       approval (pocketarch-freigabe).
 #   -s  image size (default: 8G; grown to the partition after writing)
 #   -o  output file (default: build/ and DEVICE_IMAGE of the device); only the builder can read it (0600), it
 #       holds /etc/shadow
@@ -107,7 +107,7 @@ read_pin() {
 }
 
 # channel_db WORK: the database of [plinius] as the device fetches it from $repo_url (plinius.db
-# with its signature) into WORK/sync, signed by the repository key of pkgbuilds/plinius-keyring.
+# with its signature) into WORK/sync, signed by the repository key of pkgbuilds/pocketarch-keyring.
 # It becomes the device's sync database: the build installs from [plinius-local] instead, and
 # without a database of [plinius] pacman would know none of our packages until the first update
 # (plinius-pkg refreshes the databases only then). Settings > Apps would offer none of them, its
@@ -116,14 +116,14 @@ channel_db() {
 	local work=$1 fpr f
 	mkdir -p "$work/sync" "$work/repo-key"
 	mkdir -m700 "$work/repo-key/gnupg"
-	fpr=$(GNUPGHOME=$work/repo-key/gnupg repo_key "$PKGBUILDS/plinius-keyring" "$work/repo-key/plinius.kbx")
+	fpr=$(GNUPGHOME=$work/repo-key/gnupg repo_key "$PKGBUILDS/pocketarch-keyring" "$work/repo-key/plinius.kbx")
 	for f in plinius.db plinius.db.sig; do
 		# -R: the server's time, which pacman sends as If-Modified-Since at the first update
 		curl -fsSLR -A "$USER_AGENT" --retry 5 --retry-all-errors --retry-delay 2 -o "$work/sync/$f" \
 			"$repo_url/$f" || die "cannot fetch $repo_url/$f (-r): the device would fetch it from there"
 	done
 	repo_verify "$work/sync/plinius.db" "$work/repo-key/plinius.kbx" "$fpr" ||
-		die "the database at $repo_url (-r) is not signed by the key in pkgbuilds/plinius-keyring"
+		die "the database at $repo_url (-r) is not signed by the key in pkgbuilds/pocketarch-keyring"
 	msg "Database of [plinius] from $repo_url"
 }
 
@@ -218,7 +218,7 @@ while getopts a:Vk:Pr:s:o: opt; do
 	esac
 done
 [[ -z $ssh_key || -f $ssh_key ]] || die "SSH key $ssh_key missing (-k)"
-# sshd on the phone takes neither RSA nor ECDSA keys (20-plinius-crypto.conf of plinius-ssh):
+# sshd on the phone takes neither RSA nor ECDSA keys (20-plinius-crypto.conf of pocketarch-ssh):
 # with one of them nobody could log in to the image
 if [[ -n $ssh_key ]]; then
 	while read -r type _; do
@@ -236,13 +236,13 @@ done
 [[ -z $android_img ]] || check_ut_files "$android_img"
 (( ! vendor_from_phone )) || [[ -n $android_img ]] || die "-V needs -a: the pins of vendor.img come from the UT build"
 [[ -d $CHROOT/usr ]] || die "build chroot missing, run tools/chroot-init.sh first"
-[[ -e $LOCALREPO/plinius-local.db ]] || die "local repo empty, run tools/build.sh device-volla-ansuz first"
+[[ -e $LOCALREPO/plinius-local.db ]] || die "local repo empty, run tools/build.sh plinius-device first"
 check_host
 (( ! ask_pin )) || pin_hash=$(read_pin)
 
-# Base system, SSH over USB (phase 2) and Phosh (phase 5): phosh-plinius (restart in the power
+# Base system, SSH over USB (phase 2) and Phosh (phase 5): pocketarch-phosh (restart in the power
 # menu), phoc with embedded, patched wlroots
-# (pkgbuilds/phoc-plinius), Stevia as on-screen keyboard (stevia-plinius: glass look of the
+# (pkgbuilds/pocketarch-phoc), Stevia as on-screen keyboard (pocketarch-stevia: glass look of the
 # password prompt), greetd for the automatic login. which:
 # phosh-session needs it for systemd-cat, otherwise the phoc output is lost. WLAN (phase 6):
 # NetworkManager with wpa_supplicant; plinius-wlan.service (device package) powers it on.
@@ -254,143 +254,143 @@ check_host
 # Audio: audio-hal-bridge puts the vendor audio HAL into PipeWire (user service). Sensors:
 # sensor-proxy-bridge serves the sensors HAL as iio-sensor-proxy (rotation, proximity, light, compass).
 # Cameras: camera-hal-bridge offers them as PipeWire camera nodes (user service), Snapshot as app
-# (snapshot-plinius: pictures in the gallery can be zoomed). phosh-tour-plinius: the tour of the
-# first login also explains what phosh-plinius adds. gnome-usage-plinius: Usage without
-# system services in the app list (cupsd was "Manage Printing"). gnome-clocks-plinius: Clocks whose
-# alarms ring from suspend (plinius-alarm-wake, plinius-suspend). gnome-calls-plinius: Calls that
-# doesn't lose an emergency call (docs/NOTRUF.md), plinius-apps takes it for gnome-calls.
-# gnome-online-accounts-plinius: Refresh button; apps get an account's data after a start without
+# (pocketarch-snapshot: pictures in the gallery can be zoomed). pocketarch-phosh-tour: the tour of the
+# first login also explains what pocketarch-phosh adds. pocketarch-gnome-usage: Usage without
+# system services in the app list (cupsd was "Manage Printing"). pocketarch-gnome-clocks: Clocks whose
+# alarms ring from suspend (plinius-alarm-wake, plinius-suspend). pocketarch-gnome-calls: Calls that
+# doesn't lose an emergency call (docs/NOTRUF.md), pocketarch-apps takes it for gnome-calls.
+# pocketarch-gnome-online-accounts: Refresh button; apps get an account's data after a start without
 # network; brings the file backends. Named here, else pacman takes gnome-online-accounts.
-# chatty-plinius: Chatty that sees address books arriving after its start, as those of an online
-# account do. Named here, else plinius-apps pulls in chatty.
-# libhandy-plinius: swipes follow the finger, a slow one on the lock screen made the page jump by
+# pocketarch-chatty: Chatty that sees address books arriving after its start, as those of an online
+# account do. Named here, else pocketarch-apps pulls in chatty.
+# pocketarch-libhandy: swipes follow the finger, a slow one on the lock screen made the page jump by
 # whole screens. Named here, else pacman takes libhandy for Phosh and Stevia.
-# gtk3-plinius: the same for scrolling, Phosh's app grid jumped back and forth by whole rows.
-# Named here, else pacman takes gtk3. geoclue-plinius: GNOME Maps gets every location after the
+# pocketarch-gtk3: the same for scrolling, Phosh's app grid jumped back and forth by whole rows.
+# Named here, else pacman takes gtk3. pocketarch-geoclue: GNOME Maps gets every location after the
 # first. Named here, else pacman takes geoclue for gnss-nmea-bridge and the others.
-# sound-theme-freedesktop-plinius: the phone's own ringtone, alarm and other sounds. Named here,
+# pocketarch-sound-theme-freedesktop: the phone's own ringtone, alarm and other sounds. Named here,
 # else pacman takes sound-theme-freedesktop for libcanberra.
-# xdg-desktop-portal-plinius: the portals know the apps Phosh starts by D-Bus activation (Fractal),
+# pocketarch-xdg-desktop-portal: the portals know the apps Phosh starts by D-Bus activation (Fractal),
 # which otherwise share one permission entry with every app without an id. Named here, else
 # pacman takes xdg-desktop-portal.
-# gnome-keyring-plinius: gnome-keyring, whose unlock prompts wait for the lock screen's PIN; Phosh's
+# pocketarch-gnome-keyring: gnome-keyring, whose unlock prompts wait for the lock screen's PIN; Phosh's
 # WLAN password prompt first looks into the Secret Service and gives up without it ("No agents were
 # available"). Named here, else pacman takes gnome-keyring. rtkit: realtime priority for PipeWire.
-# gnome-control-center-plinius: GNOME Settings with our own pages; Phosh's "Sound Settings"
-# and the Bluetooth/WLAN long press open its panels. plinius-torch: the flash LEDs as torch.
+# pocketarch-gnome-control-center: GNOME Settings with our own pages; Phosh's "Sound Settings"
+# and the Bluetooth/WLAN long press open its panels. pocketarch-torch: the flash LEDs as torch.
 # glibc-locales: all languages and formats precompiled, otherwise Settings offers none to choose.
 # lpac: eSIM profiles (Settings > Mobile Network), through oFono's eUICC channels.
-# plinius-wake: double tap and tilt to wake (off until switched on in Settings > Display).
-# plinius-assist: actions for the assistant button (chosen in Settings > Power).
-# plinius-datawatch: reconnects mobile data that is up but carries nothing (after a cell change).
-# plinius-datausage: mobile data per SIM card and billing period, data warning and data limit.
-# plinius-powerhint: tells the power HAL when an app starts (Android's LAUNCH mode, higher clocks
+# pocketarch-wake: double tap and tilt to wake (off until switched on in Settings > Display).
+# pocketarch-assist: actions for the assistant button (chosen in Settings > Power).
+# pocketarch-datawatch: reconnects mobile data that is up but carries nothing (after a cell change).
+# pocketarch-datausage: mobile data per SIM card and billing period, data warning and data limit.
+# pocketarch-powerhint: tells the power HAL when an app starts (Android's LAUNCH mode, higher clocks
 #   for the start).
-# plinius-steps: counts the steps of each day with the sensor hub's step counter, stored in the
+# pocketarch-steps: counts the steps of each day with the sensor hub's step counter, stored in the
 #   user's home only (Settings > Health > Steps).
-# plinius-auracast: Share Audio, the phone as an Auracast broadcast for LE Audio receivers nearby.
-# plinius-kmsg: the kernel log into the journal without the vendor drivers' status lines
-#   (journald itself does not read it, ReadKMsg=no in device-volla-ansuz).
+# pocketarch-auracast: Share Audio, the phone as an Auracast broadcast for LE Audio receivers nearby.
+# pocketarch-kmsg: the kernel log into the journal without the vendor drivers' status lines
+#   (journald itself does not read it, ReadKMsg=no in plinius-device).
 # cups: printing (Settings > Printers); avahi (its dependency) finds network printers, nss-mdns
-#   (from device-volla-ansuz) resolves their .local names, cups-pk-helper comes with Settings.
+#   (from plinius-device) resolves their .local names, cups-pk-helper comes with Settings.
 #   Both services are enabled below.
-# plinius-pdf-printer: "Print to PDF" (cups-pdf), never the default next to a real printer.
-# plinius-remote: the phone as Bluetooth touchpad and keyboard for another computer
+# pocketarch-pdf-printer: "Print to PDF" (cups-pdf), never the default next to a real printer.
+# pocketarch-remote: the phone as Bluetooth touchpad and keyboard for another computer
 #   (Settings > Mouse/Keyboard), and for its own desktop on a TV or over VNC (a virtual mouse and
 #   keyboard through python-evdev and uinput; phoc leaves the keyboard on the desktop's screen).
 # Hotspot: NetworkManager shares through dnsmasq and iptables-legacy (the kernel has no nf_tables);
-#   wpa_supplicant-plinius offers WPA2-PSK the WLAN driver accepts (docs/HARDWARE.md, Hotspot).
+#   pocketarch-wpa_supplicant offers WPA2-PSK the WLAN driver accepts (docs/HARDWARE.md, Hotspot).
 # Fingerprint: biomd talks to the fingerprint HAL (enabled below), biomd-fprintd gives Settings the
-#   fprintd interface, biomd-session unlocks Phosh after a match, plinius-udfps shows the touch
+#   fprintd interface, biomd-session unlocks Phosh after a match, pocketarch-udfps shows the touch
 #   target over the sensor under the display.
-# plinius-energy: estimated battery use per app (Settings > Battery > Battery Usage), enables itself.
-# plinius-dnsfilter: DNS filter for the phone, its hotspot and USB clients (Settings > Network >
+# pocketarch-energy: estimated battery use per app (Settings > Battery > Battery Usage), enables itself.
+# pocketarch-dnsfilter: DNS filter for the phone, its hotspot and USB clients (Settings > Network >
 #   DNS Filter); on from the start (its install script), /etc/resolv.conf links to
 #   NetworkManager's file through it.
-# plinius-pinguard: growing wait after wrong PINs for the lock screen, sudo and polkit, on from
+# pocketarch-pinguard: growing wait after wrong PINs for the lock screen, sudo and polkit, on from
 #   the start (its install script; socket enables itself).
-# plinius-software: installing apps and whole-system updates, shown in Settings (Apps, Updates);
-#   brings plinius-freigabe.
+# pocketarch-software: installing apps and whole-system updates, shown in Settings (Apps, Updates);
+#   brings pocketarch-freigabe.
 # schwupp: casting to TVs, behind Phosh's cast quick setting; the screen comes from
-# xdg-desktop-portal-wlr-plinius (named here, else pacman takes ALARM's portal for phosh's dependency).
-# plinius-send-to-tv: Firefox hands YouTube links to the TV Schwupp casts to (long press on a link,
+# pocketarch-xdg-desktop-portal-wlr (named here, else pacman takes ALARM's portal for phosh's dependency).
+# pocketarch-send-to-tv: Firefox hands YouTube links to the TV Schwupp casts to (long press on a link,
 #   button in the address bar).
-# plinius-multimedia: Firefox hands web videos to Muga, the video player (long press on a video or
-#   a link to one, button in the address bar). Also a dependency of plinius-apps.
-# plinius-usb: what a computer gets over USB (USB quick setting), umtp-responder its file sharing.
-# plinius-ssh: the networks SSH answers on (USB only by default; Settings > System > Secure Shell).
-# plinius-forward: no forwarding between the phone's networks unless switched on (Settings >
+# pocketarch-multimedia: Firefox hands web videos to Muga, the video player (long press on a video or
+#   a link to one, button in the address bar). Also a dependency of pocketarch-apps.
+# pocketarch-usb: what a computer gets over USB (USB quick setting), umtp-responder its file sharing.
+# pocketarch-ssh: the networks SSH answers on (USB only by default; Settings > System > Secure Shell).
+# pocketarch-forward: no forwarding between the phone's networks unless switched on (Settings >
 #   Security > Forward Between Networks); hotspot, USB network and Android have rules of their own.
-# plinius-desktop: a desktop on another computer's screen over VNC (off by default; Settings > Desktop
-#   over VNC), brings wayvnc-plinius.
-# plinius-cardshare: the contact card over NFC, a QR code and Bluetooth (quick setting My Card;
+# pocketarch-desktop: a desktop on another computer's screen over VNC (off by default; Settings > Desktop
+#   over VNC), brings pocketarch-wayvnc.
+# pocketarch-cardshare: the contact card over NFC, a QR code and Bluetooth (quick setting My Card;
 #   Settings > NFC > Contact Card).
-# plinius-swap: 8 GiB swap file behind zram, used only when memory runs short (Settings > System > Memory
+# pocketarch-swap: 8 GiB swap file behind zram, used only when memory runs short (Settings > System > Memory
 #   and Swap); the file is made at the first boot on the phone, not in the image.
-# plinius-login-keyring: the login keyring (Password Store) opens with the PIN on the lock screen,
+# pocketarch-login-keyring: the login keyring (Password Store) opens with the PIN on the lock screen,
 #   or with a password of its own, as the user chose at the first start (Settings > Lock & Unlock).
-# plinius-crypt: optional encryption of the data partition (Settings > Device Security), with the
+# pocketarch-crypt: optional encryption of the data partition (Settings > Device Security), with the
 #   password prompt in the ramdisk; keeps the prompt's look in line with the session.
 # plinius-crypt-ramdisk: the programs of that prompt; an update reaches the ramdisk through a trial start.
-# plinius-satellite: tells when the phone is on a satellite network (Starlink Direct to Cell and
+# pocketarch-satellite: tells when the phone is on a satellite network (Starlink Direct to Cell and
 #   alike), meters the connection meanwhile and says what works; Phosh shows a satellite then.
-# vim: the editor in the terminal ("vi" starts it, alias of device-volla-ansuz).
-# plinius-greeter: with more than one account (Settings > Accounts > Local Accounts > Add) the phone
+# vim: the editor in the terminal ("vi" starts it, alias of plinius-device).
+# pocketarch-greeter: with more than one account (Settings > Accounts > Local Accounts > Add) the phone
 #   starts with an account picker in front of Phosh; with one it logs in at once as before.
 # flatpak: apps from outside the Arch repositories; no remote is set up by default.
-# plinius-home: /home on the data partition. The only package here that is enabled below instead of
+# pocketarch-home: /home on the data partition. The only package here that is enabled below instead of
 #   by itself: on a phone that already runs, plinius-home-move has to copy the data first.
 # VPN: WireGuard is part of NetworkManager; networkmanager-openvpn covers nearly every commercial
 #   provider (.ovpn import in Settings). networkmanager-openconnect (company and university VPNs)
-#   is not in the image but can be installed; its login window runs from Phosh (phosh-plinius
+#   is not in the image but can be installed; its login window runs from Phosh (pocketarch-phosh
 #   patch 0020).
 # hybris-tls-relocate: moves Firefox's own TLS off bionic's TLS slots, else Mali's GL driver
 #   crashes it (pacman hook, also after Firefox updates).
-# plinius-health: self-test after each boot (timer); plinius-rollback: take back the last update.
-# plinius-mce: tells the modem and Wi-Fi when the display is off (suspend modes).
+# pocketarch-health: self-test after each boot (timer); pocketarch-rollback: take back the last update.
+# pocketarch-mce: tells the modem and Wi-Fi when the display is off (suspend modes).
 # plinius-suspend: puts the phone to sleep whenever the display is off (docs/STANDBY.md).
-# plinius-security, plinius-netlog: the Device Security page (CVE list, which app connects where).
-# plinius-ambient: the moving wallpaper.
-# plinius-dictate: speech to text behind the keyboard's microphone key (started on demand), with
-#   its model (plinius-dictate-models, ~0.5 GB) so that dictation works without a download.
-# bluez-obex-plinius: obexd with the phone book from evolution-data-server, so that a car gets
+# pocketarch-security, pocketarch-netlog: the Device Security page (CVE list, which app connects where).
+# pocketarch-ambient: the moving wallpaper.
+# pocketarch-dictate: speech to text behind the keyboard's microphone key (started on demand), with
+#   its model (pocketarch-dictate-models, ~0.5 GB) so that dictation works without a download.
+# pocketarch-bluez-obex: obexd with the phone book from evolution-data-server, so that a car gets
 #   the contacts over Bluetooth (PBAP); named here, else pacman takes ALARM's bluez-obex.
-# pipewire-audio-plinius: Arch's pipewire-audio with a Bluetooth plugin whose hands-free gateway
+# pocketarch-pipewire-audio: Arch's pipewire-audio with a Bluetooth plugin whose hands-free gateway
 #   asks ofono2mm for network and calls, so that a car can call; named here, else pacman takes
 #   ALARM's pipewire-audio. It needs ALARM's PipeWire of the same release (see its PKGBUILD).
-# pipewire-pulse-plinius: Arch's pipewire-pulse whose source list holds only microphones (no
+# pocketarch-pipewire-pulse: Arch's pipewire-pulse whose source list holds only microphones (no
 #   monitors of the sinks, not the FM tuner), so that an app's microphone choice is short; named
 #   here, else pacman takes ALARM's pipewire-pulse. Same PipeWire release as above.
-# plinius-apparmor: AppArmor profiles of the network and radio services, loaded by its own
+# pocketarch-apparmor: AppArmor profiles of the network and radio services, loaded by its own
 #   service (Arch's apparmor.service with its untried profiles stays off).
 # furios-audio-bt-reconnect: calls Bluetooth headphones back after a restart or when they come
 #   into range again.
 # biomd-pam (PAM module only, no PAM file uses it), libgbinder-tools (binder-list/-ping/-call),
 #   android-headers and mce-dev (headers, for building on the device): every package of ours is
-#   in the image, except the game emulators (plinius-retro-games with plinius-games and
-#   plinius-dos-installer) and Waydroid (waydroid-plinius), which Software only offers under
-#   "Recommended", and the tools plinius-nfc-lab (NFC tags and cards) and plinius-benchmark (the
+#   in the image, except the game emulators (pocketarch-retro-games with pocketarch-games and
+#   pocketarch-dos-installer) and Waydroid (pocketarch-waydroid), which Software only offers under
+#   "Recommended", and the tools pocketarch-nfc-lab (NFC tags and cards) and pocketarch-benchmark (the
 #   speed of CPU, memory, storage, GPU and NPU), to install from Software.
-# plinius-speech: the speech output of the system and the caller announcement in a Bluetooth
+# pocketarch-speech: the speech output of the system and the caller announcement in a Bluetooth
 #   headset (Settings > Sound > Speech Output), with the default voice of the image's language
-#   (plinius-speech-voice-en-us-joe, ~63 MB); the other voices (about 63 MB each) are installed
+#   (pocketarch-speech-voice-en-us-joe, ~63 MB); the other voices (about 63 MB each) are installed
 #   in Settings, like the emulators they are not in the image.
-# plinius-appaccess: which app may use the cameras, security keys and network (Settings > Privacy);
+# pocketarch-appaccess: which app may use the cameras, security keys and network (Settings > Privacy);
 #   only an optional dependency of Settings, so it is named here.
 # python-evdev: touch gestures in phonebridge (installed by the user, needs the module).
 # hybris-vulkan: Vulkan for the apps (the Android driver through libhybris; phoc and GTK stay on
-#   GLES), vkmark-plinius the Vulkan Benchmark in the app list to try it, full screen with its
+#   GLES), pocketarch-vkmark the Vulkan Benchmark in the app list to try it, full screen with its
 #   result on the screen.
 # noto-fonts-cjk: Chinese, Japanese and Korean characters (web pages, messages, contact names)
 #   instead of empty boxes; about 310 MB installed.
 # gvfs-mtp, gvfs-smb: cameras and phones on USB, Windows and NAS shares in Files (Nautilus).
-# gnome-user-share-plinius: File Sharing in Settings > Remote Access (and its quick setting), the
+# pocketarch-gnome-user-share: File Sharing in Settings > Remote Access (and its quick setting), the
 #   Public folder over WebDAV for computers on the networks chosen there (gsd-sharing starts it
-#   only on those), off until switched on, only with a password (device-volla-ansuz) and only from
+#   only on those), off until switched on, only with a password (plinius-device) and only from
 #   local addresses; Apache with mod_dnssd, about 13 MB.
-# plinius-headset, gnome-bluetooth-plinius, openscq30-cli: the settings of Bluetooth headphones on
+# pocketarch-headset, pocketarch-gnome-bluetooth, openscq30-cli: the settings of Bluetooth headphones on
 #   their device page in Settings (codec, an equalizer per device on the phone, the headphones' own
-#   settings such as noise canceling and LDAC for Soundcore); gnome-bluetooth-plinius is named
+#   settings such as noise canceling and LDAC for Soundcore); pocketarch-gnome-bluetooth is named
 #   here, else pacman takes ALARM's gnome-bluetooth-3.0.
 # exfatprogs, dosfstools: checking and formatting SD cards and USB sticks (the kernel reads both).
 # less: the pager of journalctl, git and man; without it they print everything at once.
@@ -398,41 +398,41 @@ check_host
 # All of them enable their services themselves. These are the packages of every phone; what only one
 # model gets (device configuration, kernel, its chip's drivers) is in devices/DEVICE/packages.
 packages=(base openssh sudo hybris-tls-relocate
-	phosh-plinius phoc-plinius stevia-plinius greetd which gnome-backgrounds gnome-console noto-fonts noto-fonts-emoji adwaita-fonts
-	networkmanager wpa_supplicant-plinius dnsmasq iptables-legacy iw bluez bluez-utils bluebinder feedbackd vibrator-ff-bridge
+	pocketarch-phosh pocketarch-phoc pocketarch-stevia greetd which gnome-backgrounds gnome-console noto-fonts noto-fonts-emoji adwaita-fonts
+	networkmanager pocketarch-wpa_supplicant dnsmasq iptables-legacy iw bluez bluez-utils bluebinder feedbackd vibrator-ff-bridge
 	ofono-sailfish ofono-binder-plugin ofono2mm nfcd nfcd-binder-plugin gnss-nmea-bridge audio-hal-bridge
-	sensor-proxy-bridge camera-hal-bridge snapshot-plinius gnome-clocks-plinius phosh-tour-plinius gnome-usage-plinius gnome-keyring-plinius rtkit gnome-control-center-plinius
-	gnome-online-accounts-plinius chatty-plinius libhandy-plinius gtk3-plinius geoclue-plinius xdg-desktop-portal-plinius sound-theme-freedesktop-plinius
-	plinius-torch glibc-locales lpac plinius-wake plinius-assist plinius-datawatch plinius-datausage plinius-kmsg plinius-powerhint plinius-auracast plinius-steps cups
-	plinius-pdf-printer plinius-remote biomd biomd-fprintd biomd-session plinius-udfps
-	plinius-pinguard plinius-software schwupp plinius-send-to-tv plinius-multimedia xdg-desktop-portal-wlr-plinius
-	networkmanager-openvpn plinius-usb umtp-responder furios-gps-contribute
-	plinius-health plinius-rollback plinius-mce plinius-security plinius-netlog
-	plinius-ambient plinius-suspend plinius-dictate bluez-obex-plinius plinius-callfocus plinius-screentime plinius-satellite
-	pipewire-audio-plinius pipewire-pulse-plinius plinius-ssh plinius-forward plinius-desktop plinius-cardshare plinius-swap plinius-login-keyring vim gnome-calls-plinius plinius-home flatpak
-	plinius-crypt plinius-crypt-ramdisk plinius-energy plinius-dnsfilter plinius-apparmor
-	hybris-vulkan vkmark-plinius
-	plinius-dictate-models furios-audio-bt-reconnect biomd-pam libgbinder-tools
-	android-headers mce-dev python-evdev plinius-greeter plinius-appaccess
-	plinius-speech plinius-speech-voice-en-us-joe plinius-headset gnome-bluetooth-plinius openscq30-cli
-	noto-fonts-cjk gvfs-mtp gvfs-smb gnome-user-share-plinius exfatprogs dosfstools less wf-recorder)
-# App selection as in the preview (image/mkpreview.sh): plinius-apps (calls, SMS, contacts; fixed)
+	sensor-proxy-bridge camera-hal-bridge pocketarch-snapshot pocketarch-gnome-clocks pocketarch-phosh-tour pocketarch-gnome-usage pocketarch-gnome-keyring rtkit pocketarch-gnome-control-center
+	pocketarch-gnome-online-accounts pocketarch-chatty pocketarch-libhandy pocketarch-gtk3 pocketarch-geoclue pocketarch-xdg-desktop-portal pocketarch-sound-theme-freedesktop
+	pocketarch-torch glibc-locales lpac pocketarch-wake pocketarch-assist pocketarch-datawatch pocketarch-datausage pocketarch-kmsg pocketarch-powerhint pocketarch-auracast pocketarch-steps cups
+	pocketarch-pdf-printer pocketarch-remote biomd biomd-fprintd biomd-session pocketarch-udfps
+	pocketarch-pinguard pocketarch-software schwupp pocketarch-send-to-tv pocketarch-multimedia pocketarch-xdg-desktop-portal-wlr
+	networkmanager-openvpn pocketarch-usb umtp-responder furios-gps-contribute
+	pocketarch-health pocketarch-rollback pocketarch-mce pocketarch-security pocketarch-netlog
+	pocketarch-ambient plinius-suspend pocketarch-dictate pocketarch-bluez-obex pocketarch-callfocus pocketarch-screentime pocketarch-satellite
+	pocketarch-pipewire-audio pocketarch-pipewire-pulse pocketarch-ssh pocketarch-forward pocketarch-desktop pocketarch-cardshare pocketarch-swap pocketarch-login-keyring vim pocketarch-gnome-calls pocketarch-home flatpak
+	pocketarch-crypt plinius-crypt-ramdisk pocketarch-energy pocketarch-dnsfilter pocketarch-apparmor
+	hybris-vulkan pocketarch-vkmark
+	pocketarch-dictate-models furios-audio-bt-reconnect biomd-pam libgbinder-tools
+	android-headers mce-dev python-evdev pocketarch-greeter pocketarch-appaccess
+	pocketarch-speech pocketarch-speech-voice-en-us-joe pocketarch-headset pocketarch-gnome-bluetooth openscq30-cli
+	noto-fonts-cjk gvfs-mtp gvfs-smb pocketarch-gnome-user-share exfatprogs dosfstools less wf-recorder)
+# App selection as in the preview (image/mkpreview.sh): pocketarch-apps (calls, SMS, contacts; fixed)
 # and recommended.list (removable in Software). snapshot, gnome-clocks, phosh-tour and gnome-usage
 # come as their -plinius builds above, which conflict with them;
 # names already listed are skipped.
 # Apps below "# Not preinstalled" are only offered in Software, the image leaves them out.
-packages+=(plinius-apps)
+packages+=(pocketarch-apps)
 while read -r app; do
 	[[ $app == "# Not preinstalled"* ]] && break
 	[[ -n $app && $app != \#* && $app != snapshot && $app != gnome-clocks && $app != phosh-tour && $app != gnome-usage && " ${packages[*]} " != *" $app "* ]] && packages+=("$app")
-done < "$PKGBUILDS/plinius-apps/recommended.list"
+done < "$PKGBUILDS/pocketarch-apps/recommended.list"
 mapfile -t -O "${#packages[@]}" packages < <(device_packages)
 # Without the key in the image the device could not verify any update from [plinius]
 if [[ -n $repo_url ]]; then
 	descs=$(bsdtar -xOf "$LOCALREPO/plinius-local.db.tar.gz" '*/desc')
-	grep -qx plinius-keyring <<< "$descs" ||
-		die "plinius-keyring missing in the local repo (-r): run tools/keygen.sh, then tools/build.sh plinius-keyring"
-	packages+=(plinius-keyring)
+	grep -qx pocketarch-keyring <<< "$descs" ||
+		die "pocketarch-keyring missing in the local repo (-r): run tools/keygen.sh, then tools/build.sh pocketarch-keyring"
+	packages+=(pocketarch-keyring)
 fi
 check_ours "${packages[@]}"
 
@@ -442,8 +442,8 @@ mkdir -p "$work"/{upper,ovl,merged,target}
 # The PIN's hash for chpasswd, readable only by the builder ($work is 0700 as well)
 [[ -z $pin_hash ]] || (umask 077; printf 'plinius:%s\n' "$pin_hash" > "$work/pin-hash")
 # Packages fetched from [plinius] (tools/repo-fetch.sh) come with signatures, which pacman checks
-# against the keyring of the build chroot; it gets the key of plinius-keyring in the overlay only
-cp "$PKGBUILDS/plinius-keyring/plinius.gpg" "$PKGBUILDS/plinius-keyring/plinius-trusted" "$work/"
+# against the keyring of the build chroot; it gets the key of pocketarch-keyring in the overlay only
+cp "$PKGBUILDS/pocketarch-keyring/plinius.gpg" "$PKGBUILDS/pocketarch-keyring/plinius-trusted" "$work/"
 # Fetched before the hour of installs: a server without a signed database stops the run early
 [[ -z $repo_url ]] || channel_db "$work"
 # Before anything is installed: a kernel that does not fit should not cost a whole run
@@ -456,7 +456,7 @@ if [[ -n $android_img ]]; then
 			"$DEVICE_DIR/ut-build.sha256")" "$(stat -c %s "$src")" "$img"
 	done > "$work/vendor.sha256"
 	"$VOLLA_DIR/tools/boot-files.sh" "$(dirname "$(dirname "$android_img")")" "$work/boot-files"
-	# The same boot files with the password prompt of plinius-crypt (docs/PLAN-VERSCHLUESSELUNG.md):
+	# The same boot files with the password prompt of pocketarch-crypt (docs/PLAN-VERSCHLUESSELUNG.md):
 	# its ramdisks replace UT's, kernel and boot.img stay. halium-rebuild in the system takes them as
 	# the base for the prompt's look.
 	[[ -n ${HAPTIC_FW:-} ]] || export VENDOR_IMG=$(dirname "$android_img")/vendor.img
@@ -491,7 +491,7 @@ ns_run '
 	install_root "$r" /target "$@"
 	cp "$r/etc/pacman.d/mirrorlist" "$t/etc/pacman.d/mirrorlist"
 	# Our repo before the ALARM repos (rule 5), signed only (rule 6). The key comes from
-	# plinius-keyring; the device takes it into its keyring on the first start (image_first_boot).
+	# pocketarch-keyring; the device takes it into its keyring on the first start (image_first_boot).
 	if [[ -n $repo_url ]]; then
 		sed -i "0,/^\[core\]/s##[plinius]\nSigLevel = Required\nServer = $repo_url\n\n[core]#" \
 			"$t/etc/pacman.conf"
@@ -555,7 +555,7 @@ ns_run '
 	fi
 	in_chroot "$r" systemctl --root=/target enable sshd systemd-networkd NetworkManager \
 		bluebinder bluetooth vibrator-ff-bridge ofono ModemManager nfcd \
-		gnss-nmea-bridge sensor-proxy-bridge plinius-wake biomd systemd-timesyncd
+		gnss-nmea-bridge sensor-proxy-bridge pocketarch-wake biomd systemd-timesyncd
 	in_chroot "$r" systemctl --root=/target --global enable audio-hal-bridge camera-hal-bridge
 	# Printing: CUPS starts on demand through its socket. avahi finds network printers and is
 	# enabled as a service (not only its socket): CUPS reaches it over D-Bus, which activates the
@@ -584,7 +584,7 @@ ns_run '
 	# greetd logs plinius straight into Phosh, which locks itself with the PIN. The variables a
 	# display manager would take from phosh.desktop (without XDG_CURRENT_DESKTOP, apps with
 	# OnlyShowIn=GNOME are missing). phoc renders on the GPU; its EGL setup comes from
-	# device-volla-ansuz (system.conf.d, ld.so.preload).
+	# plinius-device (system.conf.d, ld.so.preload).
 	cat > "$t/etc/greetd/config.toml" <<-EOF
 		[terminal]
 		vt = 1

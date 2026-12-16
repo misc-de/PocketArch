@@ -10,7 +10,7 @@
 #   REPO_URL      compare first: the beta database on the server must be the local one, else the
 #                 tested state is not the one being released
 #   --dry-run     only list what changes in stable
-#   --no-android  release waydroid-plinius even though beta has no Android image (stable then
+#   --no-android  release pocketarch-waydroid even though beta has no Android image (stable then
 #                 has none either, and its phones cannot set Android up)
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
@@ -47,8 +47,8 @@ for f in "${files[@]}"; do
 done
 
 if android_image_missing "$src/plinius.db.tar.gz" "$src"; then
-	[[ -n $no_android ]] || die "waydroid-plinius goes to stable, but beta has no Android image: phones cannot set Android up; run tools/publish-android.sh IMAGES first, or use --no-android"
-	msg "releasing waydroid-plinius without an Android image (--no-android)"
+	[[ -n $no_android ]] || die "pocketarch-waydroid goes to stable, but beta has no Android image: phones cannot set Android up; run tools/publish-android.sh IMAGES first, or use --no-android"
+	msg "releasing pocketarch-waydroid without an Android image (--no-android)"
 fi
 
 # What changes in stable

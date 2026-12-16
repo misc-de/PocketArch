@@ -11,7 +11,7 @@ from gi.repository import GLib
 import desktop_fakes as fakes
 from conftest import PKG
 
-REMOTE = PKG / "plinius-remote" / "plinius-remote.py"
+REMOTE = PKG / "pocketarch-remote" / "plinius-remote.py"
 
 
 @pytest.fixture(scope="module")

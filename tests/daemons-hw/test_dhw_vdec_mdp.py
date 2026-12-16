@@ -12,7 +12,7 @@ import pytest
 from conftest import compile_c
 from dhw_harness import PKG, build_harness, run
 
-VDEC = PKG / "plinius-vdec"
+VDEC = PKG / "mt6878-vdec"
 
 FAKE_HYBRIS = r"""
 #define _GNU_SOURCE

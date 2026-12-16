@@ -1,5 +1,5 @@
 /*
- * Harness for android-location.c of phosh-plinius 0160 (included from the patch, see
+ * Harness for android-location.c of pocketarch-phosh 0160 (included from the patch, see
  * test_desktop_phosh_android_location.py): whether Android uses the location, as
  * gnss-nmea-bridge tells on the system bus of the environment (a private dbus-daemon).
  *

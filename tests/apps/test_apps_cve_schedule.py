@@ -16,9 +16,9 @@ import pytest
 
 from conftest import PKG, REPO
 
-PHONE_TIMER = PKG / "plinius-security" / "plinius-cve-update.timer"
+PHONE_TIMER = PKG / "pocketarch-security" / "plinius-cve-update.timer"
 SERVER_TIMER = REPO / "tools" / "kernel-cves" / "plinius-kernel-cves.timer"
-DISPATCHER = PKG / "plinius-security" / "90-plinius-cve"
+DISPATCHER = PKG / "pocketarch-security" / "90-plinius-cve"
 # How long the server needs for one run after its timer fired (measured 24.11.2026: under a minute)
 SERVER_RUN = 15 * 60
 

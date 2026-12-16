@@ -30,7 +30,7 @@ pam_modutil_getpwnam (pam_handle_t *pamh, const char *user)
 }
 
 #define calloc(n, size) (getenv ("DSEC_NO_MEMORY") ? NULL : calloc (n, size))
-#include "plinius-pattern/pam_plinius_pattern.c"
+#include "pocketarch-pattern/pam_plinius_pattern.c"
 #undef calloc
 
 int

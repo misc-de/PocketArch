@@ -1,0 +1,13 @@
+# Plinius: NFC in the quick settings and, while it is on, in the top bar, casting to a TV
+# through Schwupp, the contact card, the USB functions for an attached computer and Share Audio
+# (plugins of pocketarch-phosh).
+# This replaces the quick settings list of plinius-device (90-plinius.gschema.override) and
+# Phosh's own, so their entries are kept. The camera icon is Phosh's default since 0.59.
+[mobi.phosh.shell.plugins:Phosh]
+quick-settings=['wifi-hotspot-quick-setting', 'mobile-data-quick-setting', 'location-quick-setting', 'nfc-quick-setting', 'cardshare-quick-setting', 'cast-quick-setting', 'usb-quick-setting', 'desktop-vnc-quick-setting', 'file-sharing-quick-setting', 'auracast-quick-setting']
+status-icons=['camera-status-icon', 'nfc-status-icon']
+
+# The always-on display from the start: time, date, battery and the apps with notifications in
+# the OLED's low-power mode instead of a dark screen; GNOME Settings › Display switches it off.
+[org.plinius.display]
+always-on-display=true

@@ -1,4 +1,4 @@
-# phoc-plinius 0052: every native Wayland client could bind phoc's privileged globals (virtual
+# pocketarch-phoc 0052: every native Wayland client could bind phoc's privileged globals (virtual
 # pointer and keyboard, screen capture, clipboard, input method, layer shell, window lists), so
 # an app could record the screen, read the clipboard or press "Allow" in a consent dialog. Only
 # Flatpak apps were kept out (security-context).
@@ -22,7 +22,7 @@ import pytest
 from conftest import PKG, compile_c
 from prepare_helper import Unavailable, run_prepare
 
-PHOC = PKG / "phoc-plinius"
+PHOC = PKG / "pocketarch-phoc"
 PATCH = next(PHOC.glob("0052-server-*.patch"))
 CONF = PHOC / "plinius-privileged.conf"
 
@@ -580,7 +580,7 @@ def test_pkgbuild_applies_it_after_0051_and_installs_the_file():
 def prepared(tmp_path_factory):
     work = tmp_path_factory.mktemp("phoc-privileged-prepare")
     try:
-        r = run_prepare("phoc-plinius", work)
+        r = run_prepare("pocketarch-phoc", work)
     except Unavailable as e:
         pytest.skip(str(e))
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]

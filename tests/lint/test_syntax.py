@@ -235,7 +235,7 @@ def test_pacman_hook(f):
 
 
 # The phone's profiles, plinius-apparmor's and the ones other packages add to its directory
-APPARMOR = [f for f in FILES if f.parent.name in ("plinius-apparmor", "waydroid-plinius")
+APPARMOR = [f for f in FILES if f.parent.name in ("pocketarch-apparmor", "pocketarch-waydroid")
             and f.name.startswith("plinius.")]
 
 

@@ -1,4 +1,4 @@
-# pipewire-pulse-plinius 0001: the Pulse source list holds only microphones.
+# pocketarch-pipewire-pulse 0001: the Pulse source list holds only microphones.
 #
 # Firefox's microphone choice showed "Monitor of ..." for every sink (Speaker, Earpiece and the
 # role sinks Multimedia, Phone Calls, Ringtones, ...) and audio-hal-bridge's FM tuner source
@@ -19,7 +19,7 @@ import pytest
 from conftest import PKG, compile_c
 from prepare_helper import SRCDEST, Unavailable, run_prepare
 
-PULSE = PKG / "pipewire-pulse-plinius"
+PULSE = PKG / "pocketarch-pipewire-pulse"
 PATCH = next(PULSE.glob("0001-pulse-server-no-monitors-and-hidden-sources-*.patch"))
 
 HARNESS = r"""
@@ -168,7 +168,7 @@ int main(int argc, char *argv[])
 }
 """
 
-# What the phone has: audio-hal-bridge's devices, the role sinks of device-volla-ansuz, a
+# What the phone has: audio-hal-bridge's devices, the role sinks of plinius-device, a
 # Bluetooth headset's microphone
 PHONE = [
     "Audio/Sink hal_output", "Audio/Sink hal_earpiece", "Audio/Source hal_input",
@@ -189,7 +189,7 @@ def prepared(tmp_path_factory):
         pytest.skip("no source cache (build/cache/sources)")
     work = tmp_path_factory.mktemp("prepared")
     try:
-        r = run_prepare("pipewire-pulse-plinius", work)
+        r = run_prepare("pocketarch-pipewire-pulse", work)
     except Unavailable as e:
         pytest.skip(str(e))
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]

@@ -13,7 +13,7 @@ from gi.repository import GLib
 
 from conftest import PKG, load_script
 
-HEADSET = PKG / "plinius-headset" / "plinius-headset.py"
+HEADSET = PKG / "pocketarch-headset" / "plinius-headset.py"
 ADDR = "F4:9D:8A:7C:5C:66"
 SINK = "0000110b-0000-1000-8000-00805f9b34fb"
 SOUNDCORE = "0cf12d31-fac3-4553-bd80-d6832e7b3954"
@@ -150,7 +150,7 @@ def test_vendor_settings_translates_option_labels(hs, tmp_path):
 
 @pytest.mark.parametrize("lang", ["de", "es", "fr", "it", "nl", "pl", "pt", "ru"])
 def test_shipped_openscq30_translations_are_plain_messages(hs, lang):
-    path = PKG / "plinius-headset" / f"openscq30-{lang}.ftl"
+    path = PKG / "pocketarch-headset" / f"openscq30-{lang}.ftl"
     lines = [x for x in path.read_text(encoding="utf-8").splitlines()
              if x and not x.startswith("#")]
     messages = hs.parse_ftl(path.read_text(encoding="utf-8"))
@@ -260,7 +260,7 @@ def test_the_filter_host_writes_the_drop_ins_anew_before_it_starts(hs, tmp_path)
 
 
 def test_the_filter_host_service_writes_them_first():
-    unit = (PKG / "plinius-headset" / "plinius-eq.service").read_text()
+    unit = (PKG / "pocketarch-headset" / "plinius-eq.service").read_text()
     assert unit.index("ExecStartPre=/usr/bin/plinius-headset --write-equalizers") < unit.index("ExecStart=")
 
 def test_equalizer_switched_on_writes_a_smart_filter(hs, tmp_path):

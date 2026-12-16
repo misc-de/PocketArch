@@ -1,0 +1,38 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+
+pkgname=pocketarch-steps
+pkgver=0.1
+pkgrel=3
+pkgdesc="Counts the steps of each day with the sensor hub's step counter, on the phone only (Settings > Health > Steps)"
+arch=(any)
+license=(MIT)
+# plinius-steps-daemon (a user service, on for every user) keeps the step counter of
+# sensor-proxy-bridge claimed (ClaimSteps, the hub counts while the phone sleeps) and stores the
+# steps of each day in ~/.local/share/plinius-steps/steps.json (0600, a year), on the session bus as
+# org.plinius.Steps1. GNOME Settings shows them on Health > Steps (pocketarch-gnome-control-center
+# 51.2.1-53: today against a daily goal, the last seven days); the switch and the goal are
+# org.plinius.steps. Up to 0.1-1 there was a Steps app of its own.
+depends=(python python-gobject glib2 'sensor-proxy-bridge>=0.10-7' systemd)
+# Named plinius-steps before: pocketarch-transition brings phones over
+conflicts+=('plinius-steps<1:0')
+source=(plinius-steps-daemon.py
+	plinius-steps.service
+	org.plinius.Steps1.service
+	org.plinius.steps.gschema.xml
+	LICENSE)
+sha256sums=('21ebcfaa50ff846013e558108c428340b2e626ad0d56bb25a8d12702c07f07c0'
+	'd969dcd84ae5ac5df4a4e02528072b5855c90d165f7921f45e2142cd5d2a3439'
+	'9966913f556e9ceb744e88d2113a30f9b6ae11a1f19b9959553790599901223e'
+	'df552c1f371fa5aa93316d5c120ecc2204f4467d924fa2be7cb04a7f710ecc13'
+	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
+
+package() {
+	install -Dm755 plinius-steps-daemon.py "$pkgdir/usr/lib/plinius-steps/plinius-steps-daemon"
+	install -Dm644 plinius-steps.service -t "$pkgdir/usr/lib/systemd/user"
+	# Counting from the first login on: on for every user
+	install -dm755 "$pkgdir/usr/lib/systemd/user/default.target.wants"
+	ln -s ../plinius-steps.service "$pkgdir/usr/lib/systemd/user/default.target.wants/plinius-steps.service"
+	install -Dm644 org.plinius.Steps1.service -t "$pkgdir/usr/share/dbus-1/services"
+	install -Dm644 org.plinius.steps.gschema.xml -t "$pkgdir/usr/share/glib-2.0/schemas"
+	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
+}

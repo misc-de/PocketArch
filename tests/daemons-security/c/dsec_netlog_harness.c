@@ -37,7 +37,7 @@ fake_get_real_time (void)
 
 #define g_get_real_time fake_get_real_time
 #define main netlogd_main
-#include "plinius-netlog/plinius-netlogd.c"
+#include "pocketarch-netlog/plinius-netlogd.c"
 #undef main
 
 static int

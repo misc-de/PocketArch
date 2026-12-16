@@ -104,4 +104,4 @@ msg "Done: $pkg (repo: $out)"
 [[ -z ${PKGOUT:-} ]] || exit 0
 # Coupled libraries may have changed along with this package
 ARCH=$ARCH "$VOLLA_DIR/tools/freigabe.py" --check ||
-	msg "The approval (plinius-freigabe) no longer matches the packages; run tools/freigabe.py after testing"
+	msg "The approval (pocketarch-freigabe) no longer matches the packages; run tools/freigabe.py after testing"

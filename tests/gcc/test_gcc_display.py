@@ -2,11 +2,11 @@
 # Speed (sensor-proxy-bridge's OrientationSettleTime), Wake Up (plinius-wake), Brightness and Screen
 # Off (GNOME's power and session settings, shown as GNOME's Power page decides from the Shell's
 # brightness control and the light sensor), Always-On Display (no Flip Cover yet), the App Overview and
-# Home Screen groups (phosh-plinius' org.plinius.display, Phosh's app filter).
+# Home Screen groups (pocketarch-phosh' org.plinius.display, Phosh's app filter).
 #
 # The settings come from schema directories of the test's own: the host's schemas, ours from
 # pkgbuilds/, and stand-ins for the schemas the host lacks (gnome-settings-daemon's power plugin,
-# Phosh's shell); a second directory has what an older phosh-plinius and Phosh install.
+# Phosh's shell); a second directory has what an older pocketarch-phosh and Phosh install.
 # panels/common/cc-number-row.c needs cc-number-row-enums.h, which meson makes with glib-mkenums
 # (not on the host): it is written by hand in c/number-row/, and a test checks it against the
 # enums of the tree's cc-number-row.h.
@@ -28,7 +28,7 @@ SENSORS_PATH = "/net/hadess/SensorProxy"
 SENSORS_XML = interface_xml(PKG / "sensor-proxy-bridge" / "sensor-proxy-bridge.c", "org.plinius.SensorProxyBridge")
 WAKE = "org.plinius.Wake"
 WAKE_PATH = "/org/plinius/Wake"
-WAKE_XML = interface_xml(PKG / "plinius-wake" / "plinius-wake.c", WAKE)
+WAKE_XML = interface_xml(PKG / "pocketarch-wake" / "plinius-wake.c", WAKE)
 # plinius-wake before 0.3
 OLD_WAKE_XML = re.sub(r"<property name='PickUpBrighten'[^>]*/>", "", WAKE_XML)
 BRIGHTNESS = "org.gnome.Shell.Brightness"
@@ -165,12 +165,12 @@ def program(gcc_session, tmp_path_factory):
     base.mkdir()
     prog.schemas = {
         "full": schema_dir(base, "full", power=True, phosh="mobi.phosh.shell", display_keys=None, assist=True),
-        # phosh-plinius before 0.57.0-24 and Phosh before 0.59; no power plugin, no plinius-assist
+        # pocketarch-phosh before 0.57.0-24 and Phosh before 0.59; no power plugin, no plinius-assist
         "old": schema_dir(base, "old", power=False, phosh="sm.puri.phosh", assist=False,
                           display_keys=("app-grid-search", "app-grid-app-names", "app-grid-folder-dock")),
-        # No phosh-plinius at all, no Phosh filter
+        # No pocketarch-phosh at all, no Phosh filter
         "bare": schema_dir(base, "bare", power=False, phosh=None, display_keys=(), assist=False),
-        # phosh-plinius without the folder dock key yet: the overview group does not show
+        # pocketarch-phosh without the folder dock key yet: the overview group does not show
         "nodock": schema_dir(base, "nodock", power=True, phosh=None, assist=True,
                              display_keys=("app-grid-search", "app-grid-app-names")),
         "nophosh": schema_dir(base, "nophosh", power=False, phosh=None, display_keys=None, assist=False),

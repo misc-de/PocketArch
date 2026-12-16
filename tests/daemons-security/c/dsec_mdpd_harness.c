@@ -14,7 +14,7 @@
 #include <glib.h>
 #include <gio/gio.h>
 
-#include "plinius-vdec/mdp.h"
+#include "mt6878-vdec/mdp.h"
 
 struct PvMdp {
     int unused;
@@ -79,4 +79,4 @@ fake_readlink (const char *path, char *buf, size_t size)
 }
 
 #define readlink fake_readlink
-#include "plinius-vdec/mdpd.c"
+#include "mt6878-vdec/mdpd.c"

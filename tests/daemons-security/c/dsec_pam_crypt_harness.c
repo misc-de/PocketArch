@@ -65,7 +65,7 @@ crypt_free (struct crypt_device *cd)
     (void) cd;
 }
 
-#include "plinius-crypt/pam_plinius_crypt.c"
+#include "pocketarch-crypt/pam_plinius_crypt.c"
 
 int
 main (int argc, char **argv)

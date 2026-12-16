@@ -1,4 +1,4 @@
-# Typing with word suggestions (stevia-plinius 0015), through Stevia's own input surface and its
+# Typing with word suggestions (pocketarch-stevia 0015), through Stevia's own input surface and its
 # words completer (stevia_harness.py): what a text field gets for each key and for a suggestion
 # picked from the bar. Every letter reaches the field at once, so a search finds as it is typed;
 # a suggestion replaces the word typed so far.

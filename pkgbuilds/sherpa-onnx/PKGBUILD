@@ -2,7 +2,7 @@
 
 pkgname=sherpa-onnx
 pkgver=2.0.4
-pkgrel=1
+pkgrel=2
 pkgdesc="Offline speech recognition and voice activity detection with ONNX Runtime (C API and tools)"
 arch=(aarch64 x86_64)  # x86_64 for the KVM preview
 url="https://github.com/k2-fsa/sherpa-onnx"
@@ -11,19 +11,19 @@ url="https://github.com/k2-fsa/sherpa-onnx"
 # nlohmann-json (MIT), utf8proc (MIT, its Unicode tables Unicode-DFS-2015)
 license=(Apache-2.0 BSD-3-Clause MIT Unicode-DFS-2015)
 # Built against the ONNX Runtime headers, it requests that C API version at runtime
-depends=(gcc-libs glibc 'onnxruntime-plinius>=1.32.0')
+depends=(gcc-libs glibc 'pocketarch-onnxruntime>=1.32.0')
 makedepends=(cmake ninja python)
 # The CMake build fetches its small dependencies at configure time (FetchContent with SHA256
-# in cmake/*.cmake); ONNX Runtime comes from onnxruntime-plinius instead of a prebuilt download.
+# in cmake/*.cmake); ONNX Runtime comes from pocketarch-onnxruntime instead of a prebuilt download.
 # Without TTS and speaker diarization for now: the keyboard only needs recognition and the VAD.
 # 2.0 changed the C ABI (new field in SherpaOnnxOfflineRecognizerConfig, 64-bit VAD positions)
-# without a soname: everything linking the C API (plinius-dictate) has to be rebuilt with it.
+# without a soname: everything linking the C API (pocketarch-dictate) has to be rebuilt with it.
 options=(!lto)
 source=("sherpa-onnx-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
 sha256sums=('f3688e5c97c6f2bf8cfd2bcfb4740005373a281054663162c52b026eebca2de1')
 
 build() {
-	# onnxruntime-plinius installs its headers to /usr/include/onnxruntime
+	# pocketarch-onnxruntime installs its headers to /usr/include/onnxruntime
 	SHERPA_ONNXRUNTIME_INCLUDE_DIR=/usr/include/onnxruntime \
 	SHERPA_ONNXRUNTIME_LIB_DIR=/usr/lib \
 	cmake -B build -S "sherpa-onnx-$pkgver" -G Ninja \
@@ -49,7 +49,7 @@ package() {
 	# Upstream installs the pkg-config file to the prefix itself
 	install -Dm644 "$pkgdir/usr/sherpa-onnx.pc" -t "$pkgdir/usr/lib/pkgconfig"
 	rm "$pkgdir/usr/sherpa-onnx.pc"
-	# onnxruntime belongs to onnxruntime-plinius; CMake copies it next to the libraries
+	# onnxruntime belongs to pocketarch-onnxruntime; CMake copies it next to the libraries
 	rm -f "$pkgdir"/usr/lib/libonnxruntime*.so*
 	install -Dm644 "sherpa-onnx-$pkgver/LICENSE" -t "$pkgdir/usr/share/licenses/$pkgname"
 	# The Unicode data license asks for its notice next to every copy of the tables

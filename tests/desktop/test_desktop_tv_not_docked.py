@@ -1,9 +1,9 @@
 # The desktop on a TV or over VNC no longer docks the phone: the phone stays a phone.
 #
-# phosh-plinius 0128: the mode manager counts a screen as external hardware only if it is neither
+# pocketarch-phosh 0128: the mode manager counts a screen as external hardware only if it is neither
 # built in nor virtual (has_external_display () of the prepared tree, compiled for the host
 # against GLib with stand-ins for the shell and its monitors).
-# phoc-plinius 0046: phoc keeps auto-maximize off itself while a screen in the layout lies beside
+# pocketarch-phoc 0046: phoc keeps auto-maximize off itself while a screen in the layout lies beside
 # the built-in panel, and back as asked for once it goes (has_screen_beside_builtin (),
 # apply_auto_maximize (), update_auto_maximize () and phoc_desktop_set_auto_maximize () of the
 # prepared tree, compiled against GLib and wayland-util with stand-ins for the desktop).
@@ -16,8 +16,8 @@ import pytest
 from conftest import PKG, compile_c
 from prepare_helper import SRCDEST, Unavailable, run_prepare
 
-PHOSH = PKG / "phosh-plinius"
-PHOC = PKG / "phoc-plinius"
+PHOSH = PKG / "pocketarch-phosh"
+PHOC = PKG / "pocketarch-phoc"
 MODE = next(PHOSH.glob("0128-mode-manager-*.patch"))
 BESIDE = next(PHOC.glob("0046-desktop-*.patch"))
 
@@ -116,7 +116,7 @@ main (int argc, char **argv)
 
 @pytest.fixture(scope="module")
 def mode(tmp_path_factory):
-    src = prepared_tree("phosh-plinius", tmp_path_factory) / "phosh/src/mode-manager.c"
+    src = prepared_tree("pocketarch-phosh", tmp_path_factory) / "phosh/src/mode-manager.c"
     code = block(src.read_text(), "static gboolean\nhas_external_display (PhoshModeManager *self)",
                  "\n}\n")
     d = tmp_path_factory.mktemp("mode")
@@ -244,7 +244,7 @@ main (int argc, char **argv)
 
 @pytest.fixture(scope="module")
 def beside(tmp_path_factory):
-    text = (prepared_tree("phoc-plinius", tmp_path_factory) / "phoc/src/desktop.c").read_text()
+    text = (prepared_tree("pocketarch-phoc", tmp_path_factory) / "phoc/src/desktop.c").read_text()
     code = "\n".join([
         "static void update_auto_maximize (PhocDesktop *self, gboolean force);",
         block(text, "static gboolean\nhas_screen_beside_builtin (PhocDesktop *self)", "\n}\n"),

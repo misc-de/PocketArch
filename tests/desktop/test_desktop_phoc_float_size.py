@@ -1,4 +1,4 @@
-# phoc-plinius 0043: a window brought from the phone to the desktop on a TV is asked for the size
+# pocketarch-phoc 0043: a window brought from the phone to the desktop on a TV is asked for the size
 # it had there; Firefox answers the end of its maximized state with the size it keeps as its
 # normal one (the phone's) and stayed in its phone layout without a title bar. After the client
 # answered, phoc asks once more. The function 0043 adds to view.c runs here as it is in the
@@ -11,7 +11,7 @@ import pytest
 
 from conftest import PKG, compile_c
 
-PATCH = next((PKG / "phoc-plinius").glob("0043-view-*.patch"))
+PATCH = next((PKG / "pocketarch-phoc").glob("0043-view-*.patch"))
 
 HARNESS = r"""
 #include <glib.h>
@@ -120,4 +120,4 @@ def test_the_ask_is_noted_where_the_window_floats_and_checked_after_each_commit(
     assert "+void             view_ask_float_size_again           (PhocView *self);" in \
         file_part("src/view-private.h")
     assert "Co-Authored-By" in PATCH.read_text()
-    assert (PKG / "phoc-plinius" / "PKGBUILD").read_text().count(PATCH.name) == 2
+    assert (PKG / "pocketarch-phoc" / "PKGBUILD").read_text().count(PATCH.name) == 2

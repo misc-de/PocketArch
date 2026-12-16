@@ -1,4 +1,4 @@
-# plinius-widevine (pkgbuilds/plinius-widevine): the CDM download and its checks in
+# plinius-widevine (pkgbuilds/pocketarch-widevine): the CDM download and its checks in
 # plinius-widevine-update (update server answer, SHA-256, CRX3 signature, ZIP contents, ELF
 # header, the ChromeOS image), the installed layout, and the shell parts (plinius-widevine-set,
 # profile.d snippet).
@@ -21,7 +21,7 @@ import pytest
 
 from conftest import PKG, load_script
 
-DIR = PKG / "plinius-widevine"
+DIR = PKG / "pocketarch-widevine"
 SCRIPT = DIR / "plinius-widevine-update"
 needs_openssl = pytest.mark.skipif(shutil.which("openssl") is None, reason="no openssl")
 

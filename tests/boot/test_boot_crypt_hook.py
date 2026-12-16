@@ -15,9 +15,9 @@ import pytest
 
 from conftest import PKG, bash_functions
 
-HOOK = PKG / "plinius-crypt" / "hook"
-UNLOCK = PKG / "plinius-crypt" / "halium-unlock"
-INSTALL = PKG / "plinius-crypt" / "install"
+HOOK = PKG / "pocketarch-crypt" / "hook"
+UNLOCK = PKG / "pocketarch-crypt" / "halium-unlock"
+INSTALL = PKG / "pocketarch-crypt" / "install"
 HEADER = 32 * 1024 * 1024
 
 
@@ -26,7 +26,7 @@ def test_ramdisk_package_carries_the_same_scripts():
     # prompt into the phone's ramdisk than into mkinitcpio's
     for name in ("hook", "halium-unlock"):
         assert (PKG / "plinius-crypt-ramdisk" / name).read_bytes() == \
-            (PKG / "plinius-crypt" / name).read_bytes()
+            (PKG / "pocketarch-crypt" / name).read_bytes()
 
 
 def check_paths(text, allowed):
@@ -552,7 +552,7 @@ def test_boot_chain_names_as_settings_has_them(tmp_path, path, name):
     r = subprocess.run(["bash", "-c", code], capture_output=True, text=True)
     assert r.stdout == name + "\n"
     # The same names, so the same translations (cc-plinius-security.c)
-    gcc = (PKG / "gnome-control-center-plinius/cc-plinius-security.c").read_text()
+    gcc = (PKG / "pocketarch-gnome-control-center/cc-plinius-security.c").read_text()
     english = re.sub(r" \(.*\)$", "", name.replace("“plinius-trial”", "“%s”"))
     english = re.sub(r": /.*", ": %s", english)
     if not english.startswith("/"):
@@ -574,7 +574,7 @@ def test_boot_chain_texts_are_translated():
              "Boot menu card: %s"]
     long = re.search(r'tr_msg "(Since the last accepted state[^"]*)"', hook).group(1)
     for lang in ("de", "es", "fr", "it", "nl", "pl", "pt", "ru"):
-        po = subprocess.run(["msgcat", "--no-wrap", str(PKG / "plinius-crypt" / f"{lang}.po")],
+        po = subprocess.run(["msgcat", "--no-wrap", str(PKG / "pocketarch-crypt" / f"{lang}.po")],
                             capture_output=True, text=True, check=True).stdout
         for text in texts + [long]:
             assert f'tr_msg "{text}"' in hook
@@ -791,10 +791,10 @@ def test_unlock_hashes_the_boot_chain_while_the_display_comes_up(crypt, unlock):
 
 
 def test_request_and_mapping_names_agree():
-    encrypt = (PKG / "plinius-crypt/plinius-encrypt").read_text()
+    encrypt = (PKG / "pocketarch-crypt/plinius-encrypt").read_text()
     hook = HOOK.read_text()
     unlock = UNLOCK.read_text()
-    pam = (PKG / "plinius-crypt/pam_plinius_crypt.c").read_text()
+    pam = (PKG / "pocketarch-crypt/pam_plinius_crypt.c").read_text()
     assert "req=/var/lib/plinius-crypt/request" in encrypt
     assert "PLINIUS_CRYPT_REQUEST=var/lib/plinius-crypt/request" in hook
     assert "req=/userdata/.plinius-crypt-request" in encrypt

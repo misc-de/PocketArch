@@ -21,7 +21,7 @@ from gi.repository import Gio, GLib
 import desktop_fakes as fakes
 from conftest import PKG, load_script
 
-DOS = PKG / "plinius-dos-installer"
+DOS = PKG / "pocketarch-dos-installer"
 
 
 # ----- recording stand-ins for GTK and libadwaita -----

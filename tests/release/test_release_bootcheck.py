@@ -14,8 +14,8 @@ import pytest
 from conftest import PKG
 from release_sim import DEBUGFS, bootcheck_copy, copy_script
 
-SRC = PKG / "plinius-bootcheck" / "plinius-bootcheck"
-NOTIFY = PKG / "plinius-bootcheck" / "notify"
+SRC = PKG / "pocketarch-bootcheck" / "plinius-bootcheck"
+NOTIFY = PKG / "pocketarch-bootcheck" / "notify"
 
 
 class Check:
@@ -668,13 +668,13 @@ def test_a_package_cannot_accept_a_finding(check, luks):
 
 
 def test_service_may_lock_for_cryptsetup():
-    unit = (PKG / "plinius-bootcheck" / "plinius-bootcheck.service").read_text()
+    unit = (PKG / "pocketarch-bootcheck" / "plinius-bootcheck.service").read_text()
     assert "ProtectSystem=strict" in unit and "ReadWritePaths=-/run/cryptsetup" in unit
 
 
 def test_prompt_and_bootcheck_agree():
     # The same token place and mark on both sides
-    hook = (PKG / "plinius-crypt" / "hook").read_text()
+    hook = (PKG / "pocketarch-crypt" / "hook").read_text()
     tool = SRC.read_text()
     assert "PLINIUS_BOOTCHECK_TOKEN=31" in hook and "TOKEN_ID=31" in tool
     assert "PLINIUS_BOOTCHECK_MARK=/run/plinius-crypt/prompt-check" in hook

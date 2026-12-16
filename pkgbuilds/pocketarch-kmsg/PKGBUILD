@@ -1,0 +1,35 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+
+pkgname=pocketarch-kmsg
+pkgver=0.1
+pkgrel=4
+pkgdesc="Kernel log into the journal without the vendor drivers' status lines"
+arch=(aarch64 x86_64)
+license=(MIT)
+depends=(systemd-libs)
+# Named plinius-kmsg before: pocketarch-transition brings phones over
+conflicts+=('plinius-kmsg<1:0')
+source=(plinius-kmsg.c
+	plinius-kmsg.service
+	drop.list
+	LICENSE)
+sha256sums=('f2f8a378be4436ee3cff490a2276fb8f360530c978520f4d3281f2ef41723dab'
+	'0a87e17a2f1059dbf5827a2210699dc70f8fd558b7d6f3739066d1127668cb38'
+	'a83ad910fcc0806866b0679f9da230f54ecc9abd1b5a701feb40a55dae047ecf'
+	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
+
+build() {
+	# shellcheck disable=SC2046
+	${CC:-cc} $CFLAGS $CPPFLAGS -std=gnu11 -Wall -Wextra \
+		-o plinius-kmsg plinius-kmsg.c $(pkg-config --cflags --libs libsystemd) $LDFLAGS
+}
+
+package() {
+	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
+	install -Dm755 plinius-kmsg -t "$pkgdir/usr/bin"
+	install -Dm644 drop.list -t "$pkgdir/usr/lib/plinius-kmsg"
+	install -Dm644 plinius-kmsg.service -t "$pkgdir/usr/lib/systemd/system"
+	# From the start: journald no longer reads the kernel log itself (plinius-device)
+	install -d "$pkgdir/usr/lib/systemd/system/sysinit.target.wants"
+	ln -s ../plinius-kmsg.service "$pkgdir/usr/lib/systemd/system/sysinit.target.wants/"
+}

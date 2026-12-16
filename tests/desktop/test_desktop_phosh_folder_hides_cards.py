@@ -1,4 +1,4 @@
-# phosh-plinius 0157: an open folder hides the cards of the running apps, above or below the
+# pocketarch-phosh 0157: an open folder hides the cards of the running apps, above or below the
 # grid, and the folder gets their room; closed, the cards come back. 0074 no longer closes the
 # cards below the grid with a swipe down: they go up when swiped away, as above the grid.
 #
@@ -20,7 +20,7 @@ import pytest
 from conftest import PKG, compile_c
 from prepare_helper import Unavailable, run_prepare
 
-PHOSH = PKG / "phosh-plinius"
+PHOSH = PKG / "pocketarch-phosh"
 PATCH = next(PHOSH.glob("0157-overview-*.patch"))
 KEEP_SIZE = next(PHOSH.glob("0074-overview-*.patch"))
 C = Path(__file__).parent / "c"
@@ -48,7 +48,7 @@ def test_pkgbuild_applies_the_patch_after_the_stem():
 def phosh(tmp_path_factory):
     work = tmp_path_factory.mktemp("phosh-folder-hides-cards")
     try:
-        r = run_prepare("phosh-plinius", work)
+        r = run_prepare("pocketarch-phosh", work)
     except Unavailable as e:
         pytest.skip(str(e))
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]

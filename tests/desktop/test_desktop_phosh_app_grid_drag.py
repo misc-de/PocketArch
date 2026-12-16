@@ -1,4 +1,4 @@
-# phosh-plinius 0150/0151: a long press lifts an app of the main grid; held still, it buzzes again
+# pocketarch-phosh 0150/0151: a long press lifts an app of the main grid; held still, it buzzes again
 # and shows its menu, moved on, it is dragged. Dropped on another app the two make a new folder
 # named after their common category, dropped on a folder the app joins it; a folder's long-press
 # menu offers "Rename Folder".
@@ -20,7 +20,7 @@ import pytest
 from conftest import PKG, compile_c
 from prepare_helper import Unavailable, run_prepare
 
-PHOSH = PKG / "phosh-plinius"
+PHOSH = PKG / "pocketarch-phosh"
 PATCH = next(PHOSH.glob("0150-app-grid-*.patch"))
 PO_PATCH = next(PHOSH.glob("0151-po-*.patch"))
 C = Path(__file__).parent / "c"
@@ -216,7 +216,7 @@ APPS = {
 def phosh(tmp_path_factory):
     work = tmp_path_factory.mktemp("phosh-app-grid-drag")
     try:
-        r = run_prepare("phosh-plinius", work)
+        r = run_prepare("pocketarch-phosh", work)
     except Unavailable as e:
         pytest.skip(str(e))
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]

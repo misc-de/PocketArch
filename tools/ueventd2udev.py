@@ -7,8 +7,8 @@ Halium ports generate udev rules from ueventd.rc for this; this does the same, w
 the Android IDs as host users aid_<name> (udev only takes names) and without the nodes
 Linux itself uses (block devices, DRM, USB, hidraw, serial adapters).
 
-Usage: tools/ueventd2udev.py VENDOR-UEVENTD.RC > pkgbuilds/device-volla-ansuz/70-plinius-android.rules
-       tools/ueventd2udev.py --sysusers > pkgbuilds/device-volla-ansuz/plinius-android.sysusers
+Usage: tools/ueventd2udev.py VENDOR-UEVENTD.RC > pkgbuilds/plinius-device/70-plinius-android.rules
+       tools/ueventd2udev.py --sysusers > pkgbuilds/plinius-device/plinius-android.sysusers
 """
 import sys
 

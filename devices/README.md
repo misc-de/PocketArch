@@ -41,10 +41,29 @@ DEVICE=ansuz image/mkimage.sh -a ... -P -k ...
 
 A planned phone has only `device.conf`, with the first four variables.
 
+## Names of packages
+
+The prefix of a package says which phones can use it:
+
+| Prefix | Who gets it | Examples |
+|---|---|---|
+| `pocketarch-` | every phone | `pocketarch-phosh`, `pocketarch-software` |
+| the chip | phones with this chip | `mt6878-vdec`, `mt6878-tflite` |
+| the phone's short name | this phone only | `plinius-device`, `plinius-kernel` |
+
+Projects of their own and packages that only follow an upstream project keep its name
+(`libhybris`, `ofono2mm`, `emilia`). The prefix is the package's alone: programs, services, D-Bus
+names, settings and paths in the packages say `plinius` on every phone, since the users' settings
+and data hang on them.
+
+`pocketarch-transition` takes installed phones from the names before to these: an empty package
+under each old name that depends on the new one. The phone removes them by itself
+(`plinius-renamed.service`). A new package never takes an old name again.
+
 ## Adding a phone
 
 1. `devices/<codename>/device.conf` with `DEVICE_STATUS=planned`.
-2. A device package `device-<maker>-<codename>` in `pkgbuilds/` (udev rules, systemd units, firmware
+2. A device package `<short name>-device` in `pkgbuilds/` (udev rules, systemd units, firmware
    paths, binder configuration), its kernel, and the drivers' extensions its chip needs.
 3. `packages` with these, and the pin files.
 4. `DEVICE_STATUS=supported` once an image starts on the phone and passes `tools/phone-check.py`.
@@ -56,8 +75,8 @@ out of its image.
 
 These have to be solved before a second phone can become `supported`:
 
-- `health-hal-bridge`, `plinius-games` and `plinius-dos-installer` depend on `device-volla-ansuz` by name.
-- `plinius-suspend` depends on `plinius-kmod`, `plinius-auracast` on `plinius-kernel`.
+- `health-hal-bridge`, `pocketarch-games` and `pocketarch-dos-installer` depend on `plinius-device` by name.
+- `plinius-suspend` depends on `plinius-kmod`, `pocketarch-auracast` on `plinius-kernel`.
 - `image/mkimage.sh` puts the kernel into the boot images the way the Plinius needs it
   (`image_kernel`, `tools/boot-files.sh`, `tools/crypt-ramdisk.sh`), and `tools/ut-fetch.sh` knows only
   Ubuntu Touch builds as source of the Android images.

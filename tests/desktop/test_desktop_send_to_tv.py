@@ -16,7 +16,7 @@ from gi.repository import Gio, GLib
 
 from conftest import PKG, REPO, load_script
 
-PKGDIR = PKG / "plinius-send-to-tv"
+PKGDIR = PKG / "pocketarch-send-to-tv"
 HOST = PKGDIR / "send-to-tv-host"
 bus_helpers = load_script(REPO / "tests" / "daemons-hw" / "dhw_daemon_bus.py", "send_to_tv_bus")
 

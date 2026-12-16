@@ -1,4 +1,4 @@
-# waydroid-plinius: how Android starts. The container service runs from boot on once Waydroid is
+# pocketarch-waydroid: how Android starts. The container service runs from boot on once Waydroid is
 # initialised, the battery and NFC bridges start with it, and the install script enables the
 # container service once (systemctl and vercmp are stubs).
 
@@ -8,7 +8,7 @@ import pytest
 
 from conftest import PKG
 
-INSTALL = PKG / "waydroid-plinius" / "waydroid-plinius.install"
+INSTALL = PKG / "pocketarch-waydroid" / "pocketarch-waydroid.install"
 # vercmp as pacman's for the versions used here: older than 1.6.3-6 gives -1
 VERCMP = r'''
 case "$1" in 1.6.3-[1-5]) echo -1 ;; 1.6.3-6) echo 0 ;; *) echo 1 ;; esac
@@ -44,7 +44,7 @@ def scriptlet(fake_bin, func, *args, active=False, container="STOPPED"):
 
 
 def test_bridges_for_android_only_start_with_the_container():
-    dropin = unit(PKG / "waydroid-plinius" / "50-plinius.conf")["Unit"]
+    dropin = unit(PKG / "pocketarch-waydroid" / "50-plinius.conf")["Unit"]
     for bridge in ("health-hal-bridge.service", "nfc-hal-bridge.service"):
         assert bridge in dropin["Wants"].split() and bridge in dropin["After"].split()
         service = unit(PKG / bridge.removesuffix(".service") / bridge)
@@ -56,7 +56,7 @@ def test_bridges_for_android_only_start_with_the_container():
 
 
 def test_container_needs_an_initialised_waydroid():
-    dropin = unit(PKG / "waydroid-plinius" / "50-plinius.conf")["Unit"]
+    dropin = unit(PKG / "pocketarch-waydroid" / "50-plinius.conf")["Unit"]
     assert dropin["ConditionPathExists"] == "/var/lib/waydroid/waydroid.cfg"
 
 
@@ -117,10 +117,10 @@ def test_profile_load_never_fails_the_install(fake_bin):
 
 
 def test_profile_is_installed_where_plinius_apparmor_loads_it():
-    pkgbuild = (PKG / "waydroid-plinius" / "PKGBUILD").read_text()
+    pkgbuild = (PKG / "pocketarch-waydroid" / "PKGBUILD").read_text()
     assert 'install -Dm644 plinius.waydroid -t "$pkgdir/usr/share/plinius-apparmor/profiles"' in pkgbuild
-    assert "'plinius-apparmor'" in pkgbuild
-    loader = (PKG / "plinius-apparmor" / "plinius-apparmor-load").read_text()
+    assert "'pocketarch-apparmor'" in pkgbuild
+    loader = (PKG / "pocketarch-apparmor" / "plinius-apparmor-load").read_text()
     assert "profiles=/usr/share/plinius-apparmor/profiles" in loader
 
 

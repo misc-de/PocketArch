@@ -15,7 +15,7 @@
 # CRYPT_APPEND appends kernel parameters.
 #
 # The serial log patterns awaited below are printed by the initramfs hook
-# (pkgbuilds/plinius-crypt/hook; it logs the English prompt text, the screen shows the
+# (pkgbuilds/pocketarch-crypt/hook; it logs the English prompt text, the screen shows the
 # translation) and by Phosh; keep both sides in sync.
 set -euo pipefail
 . "$(dirname "$0")/../tools/lib.sh"

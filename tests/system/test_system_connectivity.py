@@ -1,4 +1,4 @@
-# plinius-connectivity-set (device-volla-ansuz): NetworkManager's connection check from Settings >
+# plinius-connectivity-set (plinius-device): NetworkManager's connection check from Settings >
 # Privacy > Automatic Connections, run through pkexec. Only a copy with its config path in
 # tmp_path runs; nmcli is a stub that records the reload. The policy lets the active user run
 # exactly this tool without a password.
@@ -10,8 +10,8 @@ import pytest
 from conftest import PKG
 from system_helpers import rewritten_copy, run
 
-TOOL = PKG / "device-volla-ansuz" / "plinius-connectivity-set"
-POLICY = PKG / "device-volla-ansuz" / "org.plinius.connectivity.policy"
+TOOL = PKG / "plinius-device" / "plinius-connectivity-set"
+POLICY = PKG / "plinius-device" / "org.plinius.connectivity.policy"
 HEADER = "# Written by plinius-connectivity-set (GNOME Settings > Privacy > Automatic Connections)\n"
 
 
@@ -110,9 +110,9 @@ def test_policy_lets_the_active_user_run_only_this_tool():
     assert (d.findtext("allow_any"), d.findtext("allow_inactive"), d.findtext("allow_active")) == ("no", "no", "yes")
     path = action.find("annotate[@key='org.freedesktop.policykit.exec.path']").text
     assert path == "/usr/lib/plinius/plinius-connectivity-set"
-    pkgbuild = (PKG / "device-volla-ansuz" / "PKGBUILD").read_text()
+    pkgbuild = (PKG / "plinius-device" / "PKGBUILD").read_text()
     assert 'install -Dm755 plinius-connectivity-set -t "$pkgdir/usr/lib/plinius"' in pkgbuild
     assert 'install -Dm644 org.plinius.connectivity.policy -t "$pkgdir/usr/share/polkit-1/actions"' in pkgbuild
     # the GNOME Settings page calls it there
-    gcc = (PKG / "gnome-control-center-plinius" / "cc-plinius-connections.c").read_text()
+    gcc = (PKG / "pocketarch-gnome-control-center" / "cc-plinius-connections.c").read_text()
     assert f'#define SET_TOOL   "{path}"' in gcc

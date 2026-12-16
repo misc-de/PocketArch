@@ -13,7 +13,7 @@ import pytest
 from dhw_harness import PKG, build_harness, run, sandboxed_source
 
 HERE = Path(__file__).resolve().parent
-VDEC = PKG / "plinius-vdec"
+VDEC = PKG / "mt6878-vdec"
 
 
 @pytest.fixture(scope="module")

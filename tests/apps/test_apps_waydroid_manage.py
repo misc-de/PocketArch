@@ -1,4 +1,4 @@
-# waydroid-plinius-manage and waydroid-plinius-usage (waydroid-plinius): what Settings' Android
+# waydroid-plinius-manage and waydroid-plinius-usage (pocketarch-waydroid): what Settings' Android
 # page runs through pkexec. manage sets Android up (plinius-android-image install, waydroid init,
 # the container service), resets the calling user's Android and removes Android from the phone;
 # usage tells the sizes. Every program it runs is a stub (lxc-info answers from a state file that
@@ -15,7 +15,7 @@ import pytest
 
 from conftest import PKG, load_script
 
-DIR = PKG / "waydroid-plinius"
+DIR = PKG / "pocketarch-waydroid"
 MANAGE = DIR / "waydroid-plinius-manage"
 USAGE = DIR / "waydroid-plinius-usage"
 UID = 32011
@@ -450,7 +450,7 @@ def test_policy_and_package():
     pkgbuild = (DIR / "PKGBUILD").read_text()
     assert "\twaydroid-plinius-manage\n\twaydroid-plinius-usage\n" in pkgbuild
     # The panel and the helpers name the same paths
-    panel = (PKG / "gnome-control-center-plinius" / "cc-android-panel.c").read_text()
+    panel = (PKG / "pocketarch-gnome-control-center" / "cc-android-panel.c").read_text()
     for path in ("/usr/lib/waydroid-plinius/waydroid-plinius-manage", "/usr/lib/waydroid-plinius/waydroid-plinius-usage",
                  "/usr/lib/waydroid-plinius/plinius-android-image", "/usr/share/polkit-1/actions/org.plinius.waydroid.policy"):
         assert f'"{path}"' in panel

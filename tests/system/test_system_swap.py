@@ -7,10 +7,10 @@ import pytest
 from conftest import PKG
 from system_helpers import call_scriptlet, rewritten_copy, run, scriptlet
 
-SRC = PKG / "plinius-swap" / "plinius-swap-set"
+SRC = PKG / "pocketarch-swap" / "plinius-swap-set"
 GIB = 1024 ** 3
 
-SHIPPED_CONF = (PKG / "plinius-swap" / "plinius-swap.conf").read_text()
+SHIPPED_CONF = (PKG / "pocketarch-swap" / "plinius-swap.conf").read_text()
 
 
 class Swap:
@@ -346,7 +346,7 @@ def test_size_with_leading_zero_is_consistent(swap):
 
 def unit_settings():
     out = {}
-    for line in (PKG / "plinius-swap" / "plinius-swap.service").read_text().splitlines():
+    for line in (PKG / "pocketarch-swap" / "plinius-swap.service").read_text().splitlines():
         if "=" in line and not line.startswith("#"):
             key, value = line.split("=", 1)
             out.setdefault(key, []).append(value)
@@ -391,7 +391,7 @@ def install_env(tmp_path, fake_bin, booted=True, chroot=False):
     if booted:
         run_dir.mkdir(exist_ok=True)
     tool = fake_bin.stub("plinius-swap-set-stub")
-    script = scriptlet("plinius-swap", tmp_path, {
+    script = scriptlet("pocketarch-swap", tmp_path, {
         "/run/systemd/system": run_dir,
         "/usr/lib/plinius-swap/plinius-swap-set": tool,
     })
@@ -438,7 +438,7 @@ def test_shipped_swappiness_matches_the_tool_and_the_page():
     # one default in three places: the shipped file, the tool without the key, GNOME Settings without the file
     shipped = dict(line.split("=", 1) for line in SHIPPED_CONF.splitlines() if line and not line.startswith("#"))
     tool = SRC.read_text()
-    page = (PKG / "gnome-control-center-plinius" / "cc-plinius-swap.c").read_text()
+    page = (PKG / "pocketarch-gnome-control-center" / "cc-plinius-swap.c").read_text()
     assert shipped["swappiness"] == "80"
     assert "default_swappiness=80\n" in tool
     assert "#define DEFAULT_SWAPPINESS 80\n" in page

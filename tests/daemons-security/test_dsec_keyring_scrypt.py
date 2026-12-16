@@ -1,4 +1,4 @@
-# gnome-keyring-plinius 0003: the key of a keyring file comes from its password through scrypt.
+# pocketarch-gnome-keyring 0003: the key of a keyring file comes from its password through scrypt.
 #
 # The login keyring opens with the lock screen's PIN; with upstream's 1000 to 4096 rounds of
 # SHA-256 a copied file gives up a six-digit PIN within seconds. Patched, keyrings are written
@@ -19,7 +19,7 @@ import pytest
 from conftest import PKG, compile_c
 from prepare_helper import SRCDEST, Unavailable, run_prepare
 
-KEYRING = PKG / "gnome-keyring-plinius"
+KEYRING = PKG / "pocketarch-gnome-keyring"
 PATCH = next(KEYRING.glob("0003-secret-store-Derive-the-keyring-s-key-with-scrypt.patch"))
 SALT = b"\x01\x02\x03\x04\x05\x06\x07\x08"
 
@@ -115,7 +115,7 @@ def prepared(tmp_path_factory):
         pytest.skip("no source cache (build/cache/sources)")
     work = tmp_path_factory.mktemp("prepared")
     try:
-        r = run_prepare("gnome-keyring-plinius", work)
+        r = run_prepare("pocketarch-gnome-keyring", work)
     except Unavailable as e:
         pytest.skip(str(e))
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]

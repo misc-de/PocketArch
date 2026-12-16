@@ -11,7 +11,7 @@ import pytest
 from dhw_harness import PKG, SANITIZE, sandboxed_source
 from conftest import compile_c
 
-DIR = PKG / "plinius-ambient"
+DIR = PKG / "pocketarch-ambient"
 HERE = Path(__file__).resolve().parent
 AMBIENT_FAKES = HERE / "ambient"
 

@@ -1,4 +1,4 @@
-# phoc-plinius 0044: with the desktop on a TV, plinius-remote is a touchpad on the phone. Its finger
+# pocketarch-phoc 0044: with the desktop on a TV, plinius-remote is a touchpad on the phone. Its finger
 # stays on the phone's screen while the button it makes drags a window on the TV. phoc took that
 # finger for the one moving the window, so the window followed the pointer and the finger in turn
 # and jumped between two places with every frame.
@@ -16,7 +16,7 @@ import pytest
 from conftest import PKG, compile_c
 from prepare_helper import Unavailable, run_prepare
 
-PHOC = PKG / "phoc-plinius"
+PHOC = PKG / "pocketarch-phoc"
 PATCH = next(PHOC.glob("0044-seat-cursor-*.patch"))
 
 
@@ -44,7 +44,7 @@ def test_pkgbuild_applies_it_after_0043_and_bumps_pkgrel():
 def prepared(tmp_path_factory):
     work = tmp_path_factory.mktemp("phoc-drag")
     try:
-        r = run_prepare("phoc-plinius", work)
+        r = run_prepare("pocketarch-phoc", work)
     except Unavailable as e:
         pytest.skip(str(e))
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]

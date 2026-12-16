@@ -17,10 +17,10 @@ from gcc_harness import (ROW_TYPES, build_panel, call, click, dump, gcc_session,
 
 AA = "org.plinius.AppAccess1"
 AA_PATH = "/org/plinius/AppAccess1"
-AA_XML = interface_xml(PKG / "plinius-appaccess" / "plinius-appaccessd.c", AA)
+AA_XML = interface_xml(PKG / "pocketarch-appaccess" / "plinius-appaccessd.c", AA)
 NL = "org.plinius.NetLog1"
 NL_PATH = "/org/plinius/NetLog1"
-NL_XML = interface_xml(PKG / "plinius-netlog" / "plinius-netlogd.c", NL)
+NL_XML = interface_xml(PKG / "pocketarch-netlog" / "plinius-netlogd.c", NL)
 PS = "org.freedesktop.impl.portal.PermissionStore"
 PS_PATH = "/org/freedesktop/impl/portal/PermissionStore"
 # The methods the group uses, as xdg-desktop-portal's interface file has them
@@ -679,7 +679,7 @@ def test_android_app_gets_androids_sandbox_and_its_permissions(program, gcc_worl
     access = screen.one(type="AdwPreferencesGroup", text="Access")
     assert access["subtitle"] == ("Android keeps this app in a sandbox of its own: it runs as a user of its own, "
                                   "with data of its own, and only uses what Android allows it.")
-    # Our rows never reach the Waydroid container (Android's own switches need waydroid-plinius)
+    # Our rows never reach the Waydroid container (Android's own switches need pocketarch-waydroid)
     assert group_rows(screen, "Access") == ["Required Permissions"]
     assert not combo_rows(access)
     # No way out to Android's own settings: the page is the place

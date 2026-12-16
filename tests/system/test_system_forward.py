@@ -11,8 +11,8 @@ import pytest
 from conftest import PKG
 from system_helpers import call_scriptlet, rewritten_copy, run, scriptlet
 
-SRC = PKG / "plinius-forward" / "plinius-forward-set"
-SHIPPED_CONF = (PKG / "plinius-forward" / "plinius-forward.conf").read_text()
+SRC = PKG / "pocketarch-forward" / "plinius-forward-set"
+SHIPPED_CONF = (PKG / "pocketarch-forward" / "plinius-forward.conf").read_text()
 TOOLS = ("iptables-legacy", "ip6tables-legacy")
 CHAIN = "plinius-forward"
 
@@ -278,7 +278,7 @@ def test_firewall_failure_fails_before_forwarding(fwd, fake_bin):
 
 def test_install_applies_and_never_fails(tmp_path, fake_bin):
     tool = fake_bin.stub("plinius-forward-set", "exit 1")
-    script = scriptlet("plinius-forward", tmp_path, {"/usr/lib/plinius-forward/plinius-forward-set": tool})
+    script = scriptlet("pocketarch-forward", tmp_path, {"/usr/lib/plinius-forward/plinius-forward-set": tool})
     for func in ("post_install", "post_upgrade"):
         r = call_scriptlet(script, func, fake_bin.env(isolated=True))
         assert r.returncode == 0, r.stderr
@@ -286,7 +286,7 @@ def test_install_applies_and_never_fails(tmp_path, fake_bin):
 
 
 def test_remove_accepts_again(tmp_path, fake_bin):
-    script = scriptlet("plinius-forward", tmp_path, {
+    script = scriptlet("pocketarch-forward", tmp_path, {
         "/usr/lib/plinius-forward/plinius-forward-set": fake_bin.stub("plinius-forward-set")})
     for tool in TOOLS:
         fake_bin.stub(tool, "exit 1")
@@ -304,7 +304,7 @@ def test_remove_takes_the_chain_out_of_mangle(tmp_path, fake_bin):
     fwd = Forward(tmp_path, fake_bin)
     assert fwd.run("deny").returncode == 0
     fwd.set_mangle(["-j " + CHAIN, "-j MARK", "-j " + CHAIN], fwd.mangle()["chains"])
-    script = scriptlet("plinius-forward", tmp_path, {
+    script = scriptlet("pocketarch-forward", tmp_path, {
         "/usr/lib/plinius-forward/plinius-forward-set": fake_bin.stub("plinius-forward-set")})
     r = call_scriptlet(script, "pre_remove", fwd.env)
     assert r.returncode == 0, r.stderr
@@ -313,22 +313,22 @@ def test_remove_takes_the_chain_out_of_mangle(tmp_path, fake_bin):
 
 
 def test_remove_without_the_tools(tmp_path, fake_bin):
-    script = scriptlet("plinius-forward", tmp_path, {
+    script = scriptlet("pocketarch-forward", tmp_path, {
         "/usr/lib/plinius-forward/plinius-forward-set": fake_bin.stub("plinius-forward-set")})
     r = call_scriptlet(script, "pre_remove", fake_bin.env(isolated=True))
     assert r.returncode == 0, r.stderr
 
 
 def test_applied_at_boot_before_any_network():
-    unit = (PKG / "plinius-forward" / "plinius-forward.service").read_text()
+    unit = (PKG / "pocketarch-forward" / "plinius-forward.service").read_text()
     assert "Before=network-pre.target" in unit and "DefaultDependencies=no" in unit
     assert "ExecStart=/usr/lib/plinius-forward/plinius-forward-set apply" in unit
-    pkgbuild = (PKG / "plinius-forward" / "PKGBUILD").read_text()
+    pkgbuild = (PKG / "pocketarch-forward" / "PKGBUILD").read_text()
     assert 'ln -s ../plinius-forward.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"' in pkgbuild
 
 
 def test_polkit_asks_only_to_open():
-    policy = (PKG / "plinius-forward" / "org.plinius.forward.policy").read_text()
+    policy = (PKG / "pocketarch-forward" / "org.plinius.forward.policy").read_text()
     allow = policy.split('id="org.plinius.forward.allow"')[1].split("</action>")[0]
     deny = policy.split('id="org.plinius.forward.deny"')[1].split("</action>")[0]
     assert "<allow_active>auth_admin</allow_active>" in allow and ">allow</annotate>" in allow

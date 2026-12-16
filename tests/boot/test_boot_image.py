@@ -453,7 +453,7 @@ def zeros_packed(n, tool):
 
 def test_limits_lie_above_the_real_ramdisks(bi):
     # lk loads at most MAX_RAMDISK (halium-rebuild); a larger file is no ramdisk of a start
-    rebuild = (PKG / "plinius-crypt" / "halium-rebuild").read_text()
+    rebuild = (PKG / "pocketarch-crypt" / "halium-rebuild").read_text()
     max_ramdisk = int(rebuild.split("\nMAX_RAMDISK=", 1)[1].split("\n", 1)[0])
     assert max_ramdisk < bi["PACKED_MAX"]
     # Unpacked a Plinius ramdisk came to some 67 MB (UT 04.11.2026 and the programs)
@@ -601,8 +601,8 @@ def test_slim_keeps_the_real_hook_working(tmp_path):
     # The hook of plinius-crypt goes into init.lz4 and is slimmed there: its functions and
     # settings must stay exactly the same
     need("lz4")
-    hook = (PKG / "plinius-crypt/hook").read_bytes()
-    unlock = (PKG / "plinius-crypt/halium-unlock").read_bytes()
+    hook = (PKG / "pocketarch-crypt/hook").read_bytes()
+    unlock = (PKG / "pocketarch-crypt/halium-unlock").read_bytes()
     src = write(tmp_path / "init.lz4", lz4_legacy(newc([("plinius/hook", 0o100755, hook),
                                                         ("plinius/unlock", 0o100755, unlock)])))
     ok(run_boot_image("slim", src, tmp_path / "out.lz4"))
@@ -611,7 +611,7 @@ def test_slim_keeps_the_real_hook_working(tmp_path):
     # halium-unlock has here-documents: left as it is
     assert bodies["plinius/unlock"] == unlock
     slim = write(tmp_path / "slim-hook", bodies["plinius/hook"])
-    orig = PKG / "plinius-crypt/hook"
+    orig = PKG / "pocketarch-crypt/hook"
     show = 'set -e; . "$1"; declare -f; declare -p | grep "^declare -- PLINIUS_"'
     a = subprocess.run(["bash", "-c", show, "x", str(orig)], capture_output=True, text=True)
     b = subprocess.run(["bash", "-c", show, "x", str(slim)], capture_output=True, text=True)

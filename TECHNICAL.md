@@ -31,7 +31,7 @@ Goal: run a native **Arch Linux ARM** with **Phosh** as the user interface on th
    Ubuntu Touch port, so fixes of the manufacturer's drivers (GPU, modem) arrive only with a newer
    build from Volla: the project server watches Volla's servers for them twice a day
    (`tools/firmware-watch`); `vendor_boot` loses `systempart=` from its command line. The Halium ramdisk is
-   UT's with our LUKS step added (`plinius-crypt`). The kernel is our own (`plinius-kernel`): UT's
+   UT's with our LUKS step added (`pocketarch-crypt`). The kernel is our own (`plinius-kernel`): UT's
    Halium kernel on the current 6.1 stable release, delivered as a normal package update that
    becomes the default at once and keeps the previous kernel as a fallback in the boot menu. What
    the kernel lacks (backlight device, userspace LEDs) comes as out-of-tree modules (`plinius-kmod`).
@@ -104,13 +104,13 @@ network.
 - **Voice assistant:** in German, English, French and Spanish; off by default and not in the image
     - **Start:** the assistant button (the press chosen in Settings > Assistant Button, a short one
       at first) or a long press on a Bluetooth headset; thanks or a goodbye end the conversation
-    - **Hearing:** speech recognition on the phone with Parakeet (plinius-dictate), which prefers the
+    - **Hearing:** speech recognition on the phone with Parakeet (pocketarch-dictate), which prefers the
       words the assistant expects: commands and the names of contacts, stations, podcasts, artists
       and apps; with a language set, NeMo Canary recognizes again what Parakeet took for another
       language
     - **Thinking:** a local language model with llama.cpp: Gemma 4 E2B by default, Gemma 4 E4B,
       Qwen3.5 2B or 4B to choose, downloaded from Hugging Face in Settings, not packaged
-    - **Speaking:** spoken answers with plinius-speech; a request that heard nothing ends with two
+    - **Speaking:** spoken answers with pocketarch-speech; a request that heard nothing ends with two
       short pulses and a falling tone
     - **Calls and messages:** calls (asked which number when there are several), mail (sent from the
       online account, a copy in Sent) and SMS (through Chatty); an incoming call answered, declined
@@ -156,10 +156,10 @@ network.
 - Advanced Mobile Location (AML): the position of an emergency call by SMS, nothing is sent until
   a country's destination is known (Germany's is not public)
 - the kernel log in the journal without the vendor drivers' status lines: a sixth of the lines remain
-  (plinius-kmsg; all of them stay in dmesg)
+  (pocketarch-kmsg; all of them stay in dmesg)
 - mobile data per SIM card and billing period, per app and service (Android apps and the hotspot each
   as a whole), with a data warning and a data limit that pauses mobile data until the next period or
-  "Turn On Again" (plinius-datausage, Settings > Mobile Network > Data Usage)
+  "Turn On Again" (pocketarch-datausage, Settings > Mobile Network > Data Usage)
 - background downloads on a metered connection (mobile data): the update check once a week, the
   vulnerability lists and the GPS orbit predictions once a day, Widevine only on another network
   unless it was just switched on
@@ -173,7 +173,7 @@ network.
 ### Boot flow
 
 On an internal installation, kernel (`plinius-kernel`) and Halium ramdisk (UT's, with the
-`plinius-crypt` step added) lie in the active slot of the internal storage, the whole ramdisk as one
+`pocketarch-crypt` step added) lie in the active slot of the internal storage, the whole ramdisk as one
 zstd archive in `vendor_boot`, filled up with zeros to 20 MB (some 16.4 MB of it are the ramdisk;
 the bootloader gives a trial start from the memory card only as much room as these partitions hold),
 and only an empty one in `init_boot`.
@@ -182,7 +182,7 @@ The ramdisk asks for the password, opens `userdata` (LUKS2) as `plinius-data` an
 `systempart=` on the command line, finds the system in `rootfs.img` there; it mounts it, the data
 partition and the Android image, then hands over to systemd.
 
-Before the password it compares the boot chain with the copy of plinius-bootcheck's reference in the
+Before the password it compares the boot chain with the copy of pocketarch-bootcheck's reference in the
 LUKS2 header and warns full screen, with the prompt in red, if something changed. It never shows an
 all-clear, since a swapped ramdisk could show one too; the system compares that copy with its
 encrypted reference after the start. Until the change is accepted in Settings, the start-up logo stays
@@ -195,7 +195,7 @@ With an SD card in the phone, the bootloader shows its boot menu first; it also 
 kernel as a fallback, trial starts of a new ramdisk and a rescue system. An installation on the SD
 card starts from this menu: kernel and ramdisk come from the card. The system lies as `rootfs.img`
 on the card's data partition, as on the internal storage, so that the encryption covers it too; the
-entry names only that partition (`datapart=`), and plinius-bootcheck judges the entry.
+entry names only that partition (`datapart=`), and pocketarch-bootcheck judges the entry.
 
 Installations from older images keep their system on a plain partition of its own (`systempart=`).
 
@@ -291,7 +291,7 @@ stopping, if they differ from the pins in `/usr/share/plinius-boot/vendor.sha256
 
 `tools/image-check.sh` reads the image with `debugfs` and refuses anything of the builder (SSH keys,
 host keys, machine-id, pacman keyring, package cache, shell history, a password), the two vendor
-images, and anything missing (`[plinius]` signed over https, `plinius-keyring`, the pinned Android
+images, and anything missing (`[plinius]` signed over https, `pocketarch-keyring`, the pinned Android
 and boot files, the kernel of `plinius-kernel` in `zImage` and in `boot.img` with valid AVB data,
 the kept fallback kernel, the pins of the vendor images and room for them, the first-start PIN,
 every path a service's sandbox needs that neither systemd nor tmpfiles.d makes, from
@@ -321,7 +321,7 @@ tools/candidate.sh            # check all packages against the current mirrors b
 tools/freigabe.py             # approve the tested state of the repo
 tools/publish.sh              # sign the local repo into the channel beta → build/repo/plinius/beta;
                               # only packages whose sources passed a full green tools/run-tests.sh;
-                              # waydroid-plinius only where the channel has an Android image
+                              # pocketarch-waydroid only where the channel has an Android image
 tools/release.sh              # after testing: the signed beta state 1:1 to stable, nothing re-signed
 tools/publish-android.sh IMAGES  # the Android image for Waydroid (system.img, vendor.img) to beta, named in its stamp
 REPO_TARGET=user@host:/path tools/upload-repo.sh   # beta, then stable: packages, database, old packages last
@@ -351,12 +351,12 @@ builds.
 
 Own code in this repository (own files in `pkgbuilds/`, `tools/`, `image/` and the diagrams) is
 licensed under the **MIT License**, see [LICENSE](LICENSE). Exceptions are code that has to be GPL
-for the kernel: the modules of `plinius-kmod` and the BPF programs of `plinius-netlog`
+for the kernel: the modules of `plinius-kmod` and the BPF programs of `pocketarch-netlog`
 (GPL-2.0-only).
 
 Patches in `pkgbuilds/` are under the license of the project they patch. Packages that combine our
-code with third-party code carry both licenses, e.g. `plinius-progress` (BuffyBox, GPL-3.0-or-later)
-and `gnome-control-center-plinius` (GNOME Settings, GPL-2.0-or-later). The licenses of each package
+code with third-party code carry both licenses, e.g. `pocketarch-progress` (BuffyBox, GPL-3.0-or-later)
+and `pocketarch-gnome-control-center` (GNOME Settings, GPL-2.0-or-later). The licenses of each package
 are recorded in its `PKGBUILD` (`license=`).
 
 ### Upstream projects built from source
@@ -367,21 +367,21 @@ are recorded in its `PKGBUILD` (`license=`).
 | `libhybris` | [libhybris/libhybris](https://github.com/libhybris/libhybris) | Apache-2.0, BSD-2-Clause | patches: rename libcamera to libcamera-hybris, GBM platform and dma-buf import, linux-dmabuf buffers for Wayland clients, swap with damage through the window system, the driver's shader cache on disk, windows of the surfaces that eglTerminate ends released, no window configs in formats that cannot go out as dma-bufs (FP16, 10 bit); own TLS padding for executables with TLS of their own (Firefox) |
 | `hybris-gbm` | libgbm-hybris by D0gg0Man and Bardia Moshiri (FuriLabs) | BSD-2-Clause | reworked for linear gralloc buffers on real KMS, see `hybris_gbm.c` |
 | `gl4es` | [ptitSeb/gl4es](https://github.com/ptitSeb/gl4es) | MIT | patches: builds with GCC 14, the EGL wrapper asks a GLES driver for a GLES config, a deleted program no longer stays the current one; a starter `gl4es <program>` |
-| `vkmark-plinius` | [vkmark/vkmark](https://github.com/vkmark/vkmark) | LGPL-2.1-only | patches: fills the screen at a fractional output scale and in portrait, shows the scene and the score on screen |
+| `pocketarch-vkmark` | [vkmark/vkmark](https://github.com/vkmark/vkmark) | LGPL-2.1-only | patches: fills the screen at a fractional output scale and in portrait, shows the scene and the score on screen |
 | `lxc-android-halium` | [UBports lxc-android-config](https://gitlab.com/ubports/development/core/hybris-support/lxc-android-config) | GPL-3.0-or-later | the subset the Plinius uses under UT |
-| `phoc-plinius` | [Phosh/phoc](https://gitlab.gnome.org/World/Phosh/phoc) | GPL-3.0-or-later | patches: GPU sync, keyboard only after a tap and unfolded by a tap into the field, 90/120 Hz, boot logo in the accent color, night light without CRTC gamma, custom accent color, animated background effect, outputs kept over a session pause, doze for an always-on display (also across a change of mode), virtual output on request and windows that follow the screen they were picked on, window scale that starts over when arranged anew, the camera opened from the lock screen shown above it (`plinius_lock_camera_manager_v1`, for Phosh only), the screen in grayscale on request, for the daily screen time limit (`mobi.phosh.Phoc.Grayscale`), a crash fix (built with embedded wlroots, see below) |
-| `phosh-plinius` | [Phosh/phosh](https://gitlab.gnome.org/World/Phosh/phosh), PKGBUILD based on Arch's | GPL-3.0-or-later | patches: restart and Restart UI in the power menu, top bar from the panel data, notch search across apps, settings, contacts and events (GNOME search providers) in the colors of GNOME Settings, light or dark, camera light: a ring that runs around the camera and sends soft waves outward while it is on, following a turned screen, unlock pattern, PIN keypad on request in a new random order each time, a camera button on the lock screen that opens the camera without unlocking (only with the camera always allowed, otherwise after the PIN), NFC, cast, USB, desktop-over-VNC and Share Audio quick settings, hotspot on `ap0`, accent color, dimming fade, brightness without visible steps, brightness slider in auto mode, flashlight tile follows the button, lock state to logind at startup, Bluetooth headset as one device per direction, each sound device listed once (no FM tuner, equalizer or stand-in microphone), modem with a SIM first, always-on display (half as bright in the dark), emergency button in the middle of the lock screen and a full-screen emergency menu on the lock screen's background, the lock screen's content at startup only once the top bar shows its status icons, unlocking on a second screen, folders sorted by name, "Remove from Folder" and "Dissolve Folder" in the folder menus, gradual automatic brightness, a swipe up closes the panel even while an open quick setting's page scrolls, a notification's action buttons in up to three rows so that their labels can be read, icons, folders and app cards that wobble when the phone is shaken (on request); libical 4 patch from Arch |
-| `phosh-tour-plinius` | [Phosh/phosh-tour](https://gitlab.gnome.org/World/Phosh/phosh-tour), PKGBUILD based on Arch's | GPL-3.0-or-later | patch and own pictures: pages for what `phosh-plinius` adds (long press on a tile, pattern, fingerprint and face, emergency button, force quit, app order, notch search, volume per sound, camera light, always-on display), the power menu page as our list; Spanish translation of the whole tour |
-| `stevia-plinius` | [Phosh/stevia](https://gitlab.gnome.org/World/Phosh/stevia) | GPL-3.0-or-later | patches: glass look of the password prompt at startup, glass or original look as a setting, microphone key for speech to text, word completion from frequency lists in every text field, symbol rows at full width, keys keep their height with a virtual output, starts along with Phosh |
-| `gnome-control-center-plinius` | [GNOME/gnome-control-center](https://gitlab.gnome.org/GNOME/gnome-control-center), PKGBUILD based on Arch's | GPL-2.0-or-later | patches and own panels: phone display and notch, users with pattern, fingerprint and face unlock, encryption, Device Security, charging, eSIM, hotspot, NFC, VPN editors and dialogs as pages, accent color, Hardware page, beaconDB contribution, speech to text with spoken corrections, Streaming, USB and Desktop over VNC panels, Memory and Swap, networks and password login allowed for SSH, scrambled PIN keypad, Password Store, forwarding between networks, always-on display, look of the on-screen keyboard, no automatic focus into text fields, panels that open without waiting, battery use per app, DNS Filter, Web Apps, Access Control, each sound device listed once, Share Audio (Auracast) on the Bluetooth panel |
-| `snapshot-plinius` | [GNOME/snapshot](https://gitlab.gnome.org/GNOME/snapshot) | GPL-3.0-or-later | patches: the thumbnail opens the default app for pictures and videos, flash button, keep the camera used last, real photos with noise reduction, exposure and scene settings through camera-hal-bridge, tap to focus, top bar below the front camera, a locked mode over the lock screen that shows only the pictures taken then and opens no other app, smaller videos in H.265 with the hardware encoder (a switch, off by default) |
-| `gnome-clocks-plinius` | [GNOME/gnome-clocks](https://gitlab.gnome.org/GNOME/gnome-clocks), PKGBUILD based on Arch's | GPL-2.0-or-later, MIT (plinius-alarm-wake) | patches: alarms ring with the window hidden (started in the background while an alarm is set), alarms another program sets are taken over, a ringing alarm turns the screen on, alarms and timers ring with the sound theme's sounds; plinius-alarm-wake tells plinius-suspend when to wake the phone for an alarm |
-| `gnome-user-share-plinius` | [GNOME/gnome-user-share](https://gitlab.gnome.org/GNOME/gnome-user-share), PKGBUILD based on Arch's | GPL-2.0-or-later | patch: the WebDAV server of File Sharing (Settings > Remote Access, its quick setting) takes requests only from local addresses (private IPv4, IPv6 link-local and unique local), never from the internet |
-| `xdg-desktop-portal-plinius` | [flatpak/xdg-desktop-portal](https://github.com/flatpak/xdg-desktop-portal), PKGBUILD based on Arch's | LGPL-2.1-or-later | Arch's patch, own patch: an app started by D-Bus activation (Fractal) is known by its app id, so its permissions are its own |
-| `xdg-desktop-portal-wlr-plinius` | [emersion/xdg-desktop-portal-wlr](https://github.com/emersion/xdg-desktop-portal-wlr) | MIT | patches: screencasts with shm buffers without a render node; own chooser: a window to pick the screen, Cancel, ends itself after a minute |
-| `wpa_supplicant-plinius` | [hostap](https://w1.fi/wpa_supplicant/), PKGBUILD based on Arch's | BSD-3-Clause | Arch's patches, own patches: no PSK-SHA256 for a hotspot without PMF, the same scan failure only once in the log |
-| `buffybox` | [postmarketOS/buffybox](https://gitlab.postmarketos.org/postmarketOS/buffybox) | GPL-3.0-or-later | patches: glass theme with wider keys, Cyrillic font, placeholder, texts of the shutdown dialog; the keys of `stevia-plinius` in the password prompt (layouts us, de, es, fr, it, nl, pl, pt, ru generated from Stevia's by `stevia2lv.py`, popups of accented letters, shift for one letter and caps lock, cursor on the space bar, Stevia's icons) |
-| `plinius-progress` | own program on top of [postmarketOS/buffybox](https://gitlab.postmarketos.org/postmarketOS/buffybox) | GPL-3.0-or-later | the patches of `buffybox` for its look |
+| `pocketarch-phoc` | [Phosh/phoc](https://gitlab.gnome.org/World/Phosh/phoc) | GPL-3.0-or-later | patches: GPU sync, keyboard only after a tap and unfolded by a tap into the field, 90/120 Hz, boot logo in the accent color, night light without CRTC gamma, custom accent color, animated background effect, outputs kept over a session pause, doze for an always-on display (also across a change of mode), virtual output on request and windows that follow the screen they were picked on, window scale that starts over when arranged anew, the camera opened from the lock screen shown above it (`plinius_lock_camera_manager_v1`, for Phosh only), the screen in grayscale on request, for the daily screen time limit (`mobi.phosh.Phoc.Grayscale`), a crash fix (built with embedded wlroots, see below) |
+| `pocketarch-phosh` | [Phosh/phosh](https://gitlab.gnome.org/World/Phosh/phosh), PKGBUILD based on Arch's | GPL-3.0-or-later | patches: restart and Restart UI in the power menu, top bar from the panel data, notch search across apps, settings, contacts and events (GNOME search providers) in the colors of GNOME Settings, light or dark, camera light: a ring that runs around the camera and sends soft waves outward while it is on, following a turned screen, unlock pattern, PIN keypad on request in a new random order each time, a camera button on the lock screen that opens the camera without unlocking (only with the camera always allowed, otherwise after the PIN), NFC, cast, USB, desktop-over-VNC and Share Audio quick settings, hotspot on `ap0`, accent color, dimming fade, brightness without visible steps, brightness slider in auto mode, flashlight tile follows the button, lock state to logind at startup, Bluetooth headset as one device per direction, each sound device listed once (no FM tuner, equalizer or stand-in microphone), modem with a SIM first, always-on display (half as bright in the dark), emergency button in the middle of the lock screen and a full-screen emergency menu on the lock screen's background, the lock screen's content at startup only once the top bar shows its status icons, unlocking on a second screen, folders sorted by name, "Remove from Folder" and "Dissolve Folder" in the folder menus, gradual automatic brightness, a swipe up closes the panel even while an open quick setting's page scrolls, a notification's action buttons in up to three rows so that their labels can be read, icons, folders and app cards that wobble when the phone is shaken (on request); libical 4 patch from Arch |
+| `pocketarch-phosh-tour` | [Phosh/phosh-tour](https://gitlab.gnome.org/World/Phosh/phosh-tour), PKGBUILD based on Arch's | GPL-3.0-or-later | patch and own pictures: pages for what `pocketarch-phosh` adds (long press on a tile, pattern, fingerprint and face, emergency button, force quit, app order, notch search, volume per sound, camera light, always-on display), the power menu page as our list; Spanish translation of the whole tour |
+| `pocketarch-stevia` | [Phosh/stevia](https://gitlab.gnome.org/World/Phosh/stevia) | GPL-3.0-or-later | patches: glass look of the password prompt at startup, glass or original look as a setting, microphone key for speech to text, word completion from frequency lists in every text field, symbol rows at full width, keys keep their height with a virtual output, starts along with Phosh |
+| `pocketarch-gnome-control-center` | [GNOME/gnome-control-center](https://gitlab.gnome.org/GNOME/gnome-control-center), PKGBUILD based on Arch's | GPL-2.0-or-later | patches and own panels: phone display and notch, users with pattern, fingerprint and face unlock, encryption, Device Security, charging, eSIM, hotspot, NFC, VPN editors and dialogs as pages, accent color, Hardware page, beaconDB contribution, speech to text with spoken corrections, Streaming, USB and Desktop over VNC panels, Memory and Swap, networks and password login allowed for SSH, scrambled PIN keypad, Password Store, forwarding between networks, always-on display, look of the on-screen keyboard, no automatic focus into text fields, panels that open without waiting, battery use per app, DNS Filter, Web Apps, Access Control, each sound device listed once, Share Audio (Auracast) on the Bluetooth panel |
+| `pocketarch-snapshot` | [GNOME/snapshot](https://gitlab.gnome.org/GNOME/snapshot) | GPL-3.0-or-later | patches: the thumbnail opens the default app for pictures and videos, flash button, keep the camera used last, real photos with noise reduction, exposure and scene settings through camera-hal-bridge, tap to focus, top bar below the front camera, a locked mode over the lock screen that shows only the pictures taken then and opens no other app, smaller videos in H.265 with the hardware encoder (a switch, off by default) |
+| `pocketarch-gnome-clocks` | [GNOME/gnome-clocks](https://gitlab.gnome.org/GNOME/gnome-clocks), PKGBUILD based on Arch's | GPL-2.0-or-later, MIT (plinius-alarm-wake) | patches: alarms ring with the window hidden (started in the background while an alarm is set), alarms another program sets are taken over, a ringing alarm turns the screen on, alarms and timers ring with the sound theme's sounds; plinius-alarm-wake tells plinius-suspend when to wake the phone for an alarm |
+| `pocketarch-gnome-user-share` | [GNOME/gnome-user-share](https://gitlab.gnome.org/GNOME/gnome-user-share), PKGBUILD based on Arch's | GPL-2.0-or-later | patch: the WebDAV server of File Sharing (Settings > Remote Access, its quick setting) takes requests only from local addresses (private IPv4, IPv6 link-local and unique local), never from the internet |
+| `pocketarch-xdg-desktop-portal` | [flatpak/xdg-desktop-portal](https://github.com/flatpak/xdg-desktop-portal), PKGBUILD based on Arch's | LGPL-2.1-or-later | Arch's patch, own patch: an app started by D-Bus activation (Fractal) is known by its app id, so its permissions are its own |
+| `pocketarch-xdg-desktop-portal-wlr` | [emersion/xdg-desktop-portal-wlr](https://github.com/emersion/xdg-desktop-portal-wlr) | MIT | patches: screencasts with shm buffers without a render node; own chooser: a window to pick the screen, Cancel, ends itself after a minute |
+| `pocketarch-wpa_supplicant` | [hostap](https://w1.fi/wpa_supplicant/), PKGBUILD based on Arch's | BSD-3-Clause | Arch's patches, own patches: no PSK-SHA256 for a hotspot without PMF, the same scan failure only once in the log |
+| `buffybox` | [postmarketOS/buffybox](https://gitlab.postmarketos.org/postmarketOS/buffybox) | GPL-3.0-or-later | patches: glass theme with wider keys, Cyrillic font, placeholder, texts of the shutdown dialog; the keys of `pocketarch-stevia` in the password prompt (layouts us, de, es, fr, it, nl, pl, pt, ru generated from Stevia's by `stevia2lv.py`, popups of accented letters, shift for one letter and caps lock, cursor on the space bar, Stevia's icons) |
+| `pocketarch-progress` | own program on top of [postmarketOS/buffybox](https://gitlab.postmarketos.org/postmarketOS/buffybox) | GPL-3.0-or-later | the patches of `buffybox` for its look |
 | `mobile-config-firefox` | [postmarketOS/mobile-config-firefox](https://gitlab.postmarketos.org/postmarketOS/mobile-config-firefox) | MPL-2.0 | own defaults, signed uBlock Origin and swipe gestures included, preloaded after login for a fast first start |
 | `biomd` | [FuriLabs/biomd](https://github.com/FuriLabs/biomd) | GPL-2.0-only | patches from LuneOS (see below) and our own: AIDL wire format, sensor under the display, session handling, no fingerprint before the first PIN, real enrollment progress |
 | `bluebinder` | [mer-hybris/bluebinder](https://github.com/mer-hybris/bluebinder) | GPL-2.0-or-later | patches: poll the device state, HAL before the vhci device, drop a stray Command Status |
@@ -399,32 +399,32 @@ are recorded in its `PKGBUILD` (`license=`).
 | `nfcd` | [sailfishos/nfcd](https://github.com/sailfishos/nfcd) | BSD-3-Clause | own sysusers/tmpfiles |
 | `ofono-binder-plugin-ext-mtk` | [UBports hybris-support/ofono-binder-plugin-ext-mtk](https://gitlab.com/ubports/development/core/hybris-support/ofono-binder-plugin-ext-mtk) | GPL-2.0-only AND BSD-3-Clause | patches: voice domains per SIM (GSM, LTE, 5G, Wi-Fi), emergency calls through emergencyDial on the IMS slot and when the modem wants to redial |
 | `ofono2mm` | [droidian/oFono2MM](https://github.com/droidian/oFono2MM) | BSD-3-Clause | patches: modems that appear later, SIM locks, online once a SIM is inserted, a data SIM if oFono has none, call waiting through oFono, ModemManager's CellBroadcast interface, radio on for an emergency call, busy calls told from ended ones; own udev rule and sysusers |
-| `gnome-calls-plinius` | [GNOME/calls](https://gitlab.gnome.org/GNOME/calls) | GPL-3.0-or-later | patch: an emergency call ends other calls first, tries again and reports failure |
-| `chatty-plinius` | [World/Chatty](https://gitlab.gnome.org/World/Chatty) | GPL-3.0-or-later | patches: upstream's vCard fix for evolution-data-server 3.60, follows address books that appear later |
-| `gnome-keyring-plinius` | [GNOME/gnome-keyring](https://gitlab.gnome.org/GNOME/gnome-keyring), PKGBUILD based on Arch's | GPL-2.0-or-later, LGPL-2.1-or-later | patches: unlock prompts wait until the lock screen was unlocked (`plinius-login-keyring`), keyring files keyed with scrypt (128 MiB per attempt) instead of SHA-256 rounds; Cinnamon autostart patch from Arch |
-| `gnome-online-accounts-plinius` | [GNOME/gnome-online-accounts](https://gitlab.gnome.org/GNOME/gnome-online-accounts) | LGPL-2.0-or-later | patch: Refresh button; own helper so that apps get an account's data after a start |
-| `libhandy-plinius` | [GNOME/libhandy](https://gitlab.gnome.org/GNOME/libhandy) | LGPL-2.1-or-later | patch: a slow swipe no longer makes the page jump |
-| `geoclue-plinius` | [geoclue/geoclue](https://gitlab.freedesktop.org/geoclue/geoclue), PKGBUILD based on Arch's | LGPL-2.1-or-later (library), GPL-2.0-or-later (service) | Arch's patch, own patch: apps using its simple API (GNOME Maps) get every location after the first |
-| `sound-theme-freedesktop-plinius` | [sound-theme-freedesktop](https://freedesktop.org/wiki/Specifications/sound-theme-spec) 0.8 (in place of Arch's `sound-theme-freedesktop`), PKGBUILD based on Arch's | GPL-2.0-or-later, LGPL-2.0-or-later, CC-BY-SA-3.0, CC-BY-3.0, CC-BY-4.0 (per sound); own sounds MIT | none; 14 own sounds (AER) in place of its ringtone, alarm, message, call and alert sounds |
-| `gnome-bluetooth-plinius` | [GNOME/gnome-bluetooth](https://gitlab.gnome.org/GNOME/gnome-bluetooth) (in place of Arch's `gnome-bluetooth-3.0`), PKGBUILD based on Arch's | LGPL-2.1-or-later | patch: headphone settings on the device page (codec, battery, the phone's equalizer, the headphones' own settings from `plinius-headset`), categories as pages of their own |
-| `openscq30-cli` | [Oppzippy/OpenSCQ30](https://github.com/Oppzippy/OpenSCQ30), only the command line program | GPL-3.0-or-later | none; its translations of the settings' names installed for `plinius-headset` |
-| `pipewire-audio-plinius` | [PipeWire](https://gitlab.freedesktop.org/pipewire/pipewire) (in place of Arch's `pipewire-audio`), PKGBUILD based on Arch's | MIT | patches: calls numbered from 1 for car kits, AT commands answered when their call goes away, in-band ringing for headsets and headphones, voice recognition (a headset's long press) for the voice assistant |
-| `pipewire-pulse-plinius` | [PipeWire](https://gitlab.freedesktop.org/pipewire/pipewire) (in place of Arch's `pipewire-pulse`), PKGBUILD based on Arch's | MIT | patch: the source list holds only microphones (no monitors of the sinks, not the FM tuner); named, they are still there |
-| `wayvnc-plinius` | [any1/wayvnc](https://github.com/any1/wayvnc) | ISC | patch: a resize keeps the output where it is; own PAM service |
+| `pocketarch-gnome-calls` | [GNOME/calls](https://gitlab.gnome.org/GNOME/calls) | GPL-3.0-or-later | patch: an emergency call ends other calls first, tries again and reports failure |
+| `pocketarch-chatty` | [World/Chatty](https://gitlab.gnome.org/World/Chatty) | GPL-3.0-or-later | patches: upstream's vCard fix for evolution-data-server 3.60, follows address books that appear later |
+| `pocketarch-gnome-keyring` | [GNOME/gnome-keyring](https://gitlab.gnome.org/GNOME/gnome-keyring), PKGBUILD based on Arch's | GPL-2.0-or-later, LGPL-2.1-or-later | patches: unlock prompts wait until the lock screen was unlocked (`pocketarch-login-keyring`), keyring files keyed with scrypt (128 MiB per attempt) instead of SHA-256 rounds; Cinnamon autostart patch from Arch |
+| `pocketarch-gnome-online-accounts` | [GNOME/gnome-online-accounts](https://gitlab.gnome.org/GNOME/gnome-online-accounts) | LGPL-2.0-or-later | patch: Refresh button; own helper so that apps get an account's data after a start |
+| `pocketarch-libhandy` | [GNOME/libhandy](https://gitlab.gnome.org/GNOME/libhandy) | LGPL-2.1-or-later | patch: a slow swipe no longer makes the page jump |
+| `pocketarch-geoclue` | [geoclue/geoclue](https://gitlab.freedesktop.org/geoclue/geoclue), PKGBUILD based on Arch's | LGPL-2.1-or-later (library), GPL-2.0-or-later (service) | Arch's patch, own patch: apps using its simple API (GNOME Maps) get every location after the first |
+| `pocketarch-sound-theme-freedesktop` | [sound-theme-freedesktop](https://freedesktop.org/wiki/Specifications/sound-theme-spec) 0.8 (in place of Arch's `sound-theme-freedesktop`), PKGBUILD based on Arch's | GPL-2.0-or-later, LGPL-2.0-or-later, CC-BY-SA-3.0, CC-BY-3.0, CC-BY-4.0 (per sound); own sounds MIT | none; 14 own sounds (AER) in place of its ringtone, alarm, message, call and alert sounds |
+| `pocketarch-gnome-bluetooth` | [GNOME/gnome-bluetooth](https://gitlab.gnome.org/GNOME/gnome-bluetooth) (in place of Arch's `gnome-bluetooth-3.0`), PKGBUILD based on Arch's | LGPL-2.1-or-later | patch: headphone settings on the device page (codec, battery, the phone's equalizer, the headphones' own settings from `pocketarch-headset`), categories as pages of their own |
+| `openscq30-cli` | [Oppzippy/OpenSCQ30](https://github.com/Oppzippy/OpenSCQ30), only the command line program | GPL-3.0-or-later | none; its translations of the settings' names installed for `pocketarch-headset` |
+| `pocketarch-pipewire-audio` | [PipeWire](https://gitlab.freedesktop.org/pipewire/pipewire) (in place of Arch's `pipewire-audio`), PKGBUILD based on Arch's | MIT | patches: calls numbered from 1 for car kits, AT commands answered when their call goes away, in-band ringing for headsets and headphones, voice recognition (a headset's long press) for the voice assistant |
+| `pocketarch-pipewire-pulse` | [PipeWire](https://gitlab.freedesktop.org/pipewire/pipewire) (in place of Arch's `pipewire-pulse`), PKGBUILD based on Arch's | MIT | patch: the source list holds only microphones (no monitors of the sinks, not the FM tuner); named, they are still there |
+| `pocketarch-wayvnc` | [any1/wayvnc](https://github.com/any1/wayvnc) | ISC | patch: a resize keeps the output where it is; own PAM service |
 | `lpac` | [estkme-group/lpac](https://github.com/estkme-group/lpac) | AGPL-3.0-only, LGPL-2.1-only | patch: APDU backend for oFono |
 | `umtp-responder` | [viveris/uMTP-Responder](https://github.com/viveris/uMTP-Responder) | GPL-3.0-or-later | none (master after 1.8.1, for its path traversal fixes) |
-| `bluez-obex-plinius` | [BlueZ](http://www.bluez.org/) (obexd only), PKGBUILD based on Arch's | GPL-2.0-only | patches: the phone book from evolution-data-server (for cars over PBAP), names for contacts that only have a display name, contacts of all address books |
-| `gnome-usage-plinius` | [GNOME/gnome-usage](https://gitlab.gnome.org/GNOME/gnome-usage), PKGBUILD based on Arch's | GPL-3.0-or-later | patch: system services are not matched to apps |
-| `onnxruntime-plinius` | [microsoft/onnxruntime](https://github.com/microsoft/onnxruntime) | MIT and others, see below | none (own build for aarch64) |
-| `sherpa-onnx` | [k2-fsa/sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) | Apache-2.0 | none (speech recognition and VAD only, against `onnxruntime-plinius`) |
+| `pocketarch-bluez-obex` | [BlueZ](http://www.bluez.org/) (obexd only), PKGBUILD based on Arch's | GPL-2.0-only | patches: the phone book from evolution-data-server (for cars over PBAP), names for contacts that only have a display name, contacts of all address books |
+| `pocketarch-gnome-usage` | [GNOME/gnome-usage](https://gitlab.gnome.org/GNOME/gnome-usage), PKGBUILD based on Arch's | GPL-3.0-or-later | patch: system services are not matched to apps |
+| `pocketarch-onnxruntime` | [microsoft/onnxruntime](https://github.com/microsoft/onnxruntime) | MIT and others, see below | none (own build for aarch64) |
+| `sherpa-onnx` | [k2-fsa/sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) | Apache-2.0 | none (speech recognition and VAD only, against `pocketarch-onnxruntime`) |
 | `llama.cpp` | [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) | MIT | none (CPU only, for the Plinius' cores; without the web UI) |
 | `ptts` | [gradium-ai/xn-ptts](https://github.com/gradium-ai/xn-ptts) | MIT OR Apache-2.0 | none (its C interface, for Phonon voices) |
-| `plinius-tflite` | [tensorflow/tensorflow](https://github.com/tensorflow/tensorflow) (TensorFlow Lite) | Apache-2.0 and others, see below | patch: NNAPI delegate outside of Android; own C interface |
+| `mt6878-tflite` | [tensorflow/tensorflow](https://github.com/tensorflow/tensorflow) (TensorFlow Lite) | Apache-2.0 and others, see below | patch: NNAPI delegate outside of Android; own C interface |
 | `plinius-kernel` | UT's Halium kernel [`android14-6.1-halium`](https://gitlab.com/ubports/porting/community-ports/android12/generic/kernel-android-common), merged with Google's [ACK `android14-6.1`](https://android.googlesource.com/kernel/common/) and [linux-6.1.y](https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git); source in [misc-de/plinius-kernel](https://github.com/misc-de/plinius-kernel) | GPL-2.0-only | the interface of the prebuilt MediaTek modules kept (KMI, every imported CRC checked at build), stable fixes ported where 6.1.y lacks them, a fix for a NULL folio in the ext4 buddy cache of 6.1.y, the ISO socket takes an Auracast broadcast's password (Broadcast Code) as 6.4 does, no f2fs; a pacman hook writes each new kernel as the default and keeps the previous one as a fallback entry in the boot menu |
 | `plinius-kmod` | `uleds` from the [UBports kernel](https://gitlab.com/ubports/porting/community-ports/android12/generic/kernel-android-common) | GPL-2.0-only | none; next to our own modules `plinius-backlight`, `plinius-novt` and `plinius-btsuspend` |
 | `furios-gps-contribute` | [misc-de/furios_gps](https://github.com/misc-de/furios_gps), only the beaconDB contribution tool | MIT | patches: wait past geoclue's cached location for a fresh fix, time for a cold start |
 | `furios-audio-bt-reconnect` | [misc-de/furios_audio](https://github.com/misc-de/furios_audio), only the Bluetooth reconnect watcher | MIT | patch: also dials when the display comes on, when music starts and after a reboot; headphones only, no car kits |
-| `waydroid-plinius` | [waydroid/waydroid](https://github.com/waydroid/waydroid), PKGBUILD based on Arch's | GPL-3.0-or-later | patches: on Halium the devices keep the vendor's permissions and the host's nfcd keeps running, an option to keep the image's EGL libraries, Android's /metadata and internal storage (~/Android) of the user's own; own set-up of the container (VINTF entries of the HAL bridges, display size, devices), Android's screen following the phone's lock, the container frozen two seconds after Android sleeps (so that its last frame is done), and the helpers of Settings' Android page (set up, reset, remove, storage) |
+| `pocketarch-waydroid` | [waydroid/waydroid](https://github.com/waydroid/waydroid), PKGBUILD based on Arch's | GPL-3.0-or-later | patches: on Halium the devices keep the vendor's permissions and the host's nfcd keeps running, an option to keep the image's EGL libraries, Android's /metadata and internal storage (~/Android) of the user's own; own set-up of the container (VINTF entries of the HAL bridges, display size, devices), Android's screen following the phone's lock, the container frozen two seconds after Android sleeps (so that its last frame is done), and the helpers of Settings' Android page (set up, reset, remove, storage) |
 | `schwupp` | [misc-de/Schwupp](https://github.com/misc-de/Schwupp) (own project) | MIT | none |
 | `muga` | [misc-de/Muga](https://github.com/misc-de/Muga) (own project) | MIT | none |
 | `emilia` | [misc-de/emilia](https://github.com/misc-de/emilia) (own project) | GPL-3.0-or-later | none |
@@ -436,15 +436,15 @@ are recorded in its `PKGBUILD` (`license=`).
 
 | Component | Used in | License |
 |---|---|---|
-| [wlroots](https://gitlab.freedesktop.org/wlroots/wlroots) 0.20.2 | `phoc-plinius` (statically embedded, as upstream phoc does) | MIT |
-| [gvdb](https://gitlab.gnome.org/GNOME/gvdb) | `phoc-plinius` | LGPL-2.1-or-later |
-| [libcall-ui](https://gitlab.gnome.org/World/Phosh/libcall-ui) | `phosh-plinius`, `gnome-calls-plinius` | LGPL-2.1-or-later |
-| [libgnome-volume-control](https://gitlab.gnome.org/GNOME/libgnome-volume-control) | `phosh-plinius`, `gnome-control-center-plinius` | GPL-2.0-or-later |
-| [libgxdp](https://gitlab.gnome.org/GNOME/libgxdp) | `gnome-control-center-plinius` | LGPL-2.1-or-later |
-| [LVGL](https://github.com/lvgl/lvgl) | `buffybox`, `plinius-progress` | MIT |
+| [wlroots](https://gitlab.freedesktop.org/wlroots/wlroots) 0.20.2 | `pocketarch-phoc` (statically embedded, as upstream phoc does) | MIT |
+| [gvdb](https://gitlab.gnome.org/GNOME/gvdb) | `pocketarch-phoc` | LGPL-2.1-or-later |
+| [libcall-ui](https://gitlab.gnome.org/World/Phosh/libcall-ui) | `pocketarch-phosh`, `pocketarch-gnome-calls` | LGPL-2.1-or-later |
+| [libgnome-volume-control](https://gitlab.gnome.org/GNOME/libgnome-volume-control) | `pocketarch-phosh`, `pocketarch-gnome-control-center` | GPL-2.0-or-later |
+| [libgxdp](https://gitlab.gnome.org/GNOME/libgxdp) | `pocketarch-gnome-control-center` | LGPL-2.1-or-later |
+| [LVGL](https://github.com/lvgl/lvgl) | `buffybox`, `pocketarch-progress` | MIT |
 | `fart_enums.h` from [FuriLabs/face-analysis-recognition-toolkit](https://github.com/FuriLabs/face-analysis-recognition-toolkit) | `biomd` (header only, libfart is not linked) | GPL-2.0-only |
-| abseil, flatbuffers, gemmlowp, ruy, ml_dtypes, KleidiAI; XNNPACK; cpuinfo, pthreadpool; FP16, FXdiv, farmhash; Eigen; OouraFFT | `plinius-tflite` (statically linked) | Apache-2.0; BSD-3-Clause; BSD-2-Clause; MIT; MPL-2.0; own permissive license |
-| ONNX Runtime's dependencies: onnx, protobuf (lite), abseil, re2, flatbuffers, Eigen, cpuinfo, pthreadpool, nlohmann-json, GSL, SafeInt, date, Boost.Mp11 and others (`cmake/deps.txt`) | `onnxruntime-plinius` (statically linked) | MIT; Apache-2.0; BSD-3-Clause; BSD-2-Clause; MPL-2.0; BSL-1.0 |
+| abseil, flatbuffers, gemmlowp, ruy, ml_dtypes, KleidiAI; XNNPACK; cpuinfo, pthreadpool; FP16, FXdiv, farmhash; Eigen; OouraFFT | `mt6878-tflite` (statically linked) | Apache-2.0; BSD-3-Clause; BSD-2-Clause; MIT; MPL-2.0; own permissive license |
+| ONNX Runtime's dependencies: onnx, protobuf (lite), abseil, re2, flatbuffers, Eigen, cpuinfo, pthreadpool, nlohmann-json, GSL, SafeInt, date, Boost.Mp11 and others (`cmake/deps.txt`) | `pocketarch-onnxruntime` (statically linked) | MIT; Apache-2.0; BSD-3-Clause; BSD-2-Clause; MPL-2.0; BSL-1.0 |
 | kaldi-native-fbank, kaldi-decoder, OpenFst, simple-sentencepiece; nlohmann-json | `sherpa-onnx` (statically linked) | Apache-2.0; MIT |
 | ggml, nlohmann-json, cpp-httplib, rotate-bits; xxhash; sha1, sha256, subprocess.h; miniaudio, stb | `llama.cpp` (vendored) | MIT; BSD-2-Clause; public domain; MIT or public domain |
 | pyatv, pywebostv, miniaudio, tinytag; srptools | `schwupp` (vendored Python packages) | MIT; BSD-3-Clause |
@@ -454,19 +454,19 @@ are recorded in its `PKGBUILD` (`license=`).
 | What | Origin | License | Used in |
 |---|---|---|---|
 | biomd patches `0001`–`0004` (build options, free-form finger names, AIDL backend) | Herman van Hazendonk, [LuneOS meta-webos-ports](https://github.com/webOS-ports/meta-webos-ports) | GPL-2.0-only (as biomd) | `biomd` |
-| wpa_supplicant patches `0001`–`0008` and `wpa_supplicant_config` | Arch Linux package `wpa_supplicant` 2:2.12-2 | BSD-3-Clause (as wpa_supplicant) | `wpa_supplicant-plinius` |
-| xdg-desktop-portal patch `allow-no-graphical-session-target.patch` | Arch Linux package `xdg-desktop-portal` 1.22.1-2 (by Alessandro Astone) | LGPL-2.1-or-later (as xdg-desktop-portal) | `xdg-desktop-portal-plinius` |
-| geoclue patch `0001` (locked user account) | Arch Linux package `geoclue` 2.8.2-2 | GPL-2.0-or-later (as geoclue) | `geoclue-plinius` |
-| Face detection YuNet, face recognition SFace (converted from ONNX to TFLite by `tools/face-models.sh`) | [OpenCV Zoo](https://github.com/opencv/opencv_zoo) | YuNet MIT, SFace Apache-2.0 | `plinius-face` |
-| Speech recognition NeMo Parakeet TDT 0.6B v3 (int8) and Silero VAD v5, as converted to ONNX by sherpa-onnx | [NVIDIA NeMo](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), [Silero VAD](https://github.com/snakers4/silero-vad) | Parakeet CC-BY-4.0, Silero VAD MIT | `plinius-dictate-models` |
-| Speech recognition in a set language: NeMo Canary 180M Flash (int8), as converted to ONNX by sherpa-onnx | [NVIDIA NeMo](https://huggingface.co/nvidia/canary-180m-flash) | CC-BY-4.0 | `plinius-dictate-canary` |
+| wpa_supplicant patches `0001`–`0008` and `wpa_supplicant_config` | Arch Linux package `wpa_supplicant` 2:2.12-2 | BSD-3-Clause (as wpa_supplicant) | `pocketarch-wpa_supplicant` |
+| xdg-desktop-portal patch `allow-no-graphical-session-target.patch` | Arch Linux package `xdg-desktop-portal` 1.22.1-2 (by Alessandro Astone) | LGPL-2.1-or-later (as xdg-desktop-portal) | `pocketarch-xdg-desktop-portal` |
+| geoclue patch `0001` (locked user account) | Arch Linux package `geoclue` 2.8.2-2 | GPL-2.0-or-later (as geoclue) | `pocketarch-geoclue` |
+| Face detection YuNet, face recognition SFace (converted from ONNX to TFLite by `tools/face-models.sh`) | [OpenCV Zoo](https://github.com/opencv/opencv_zoo) | YuNet MIT, SFace Apache-2.0 | `mt6878-face` |
+| Speech recognition NeMo Parakeet TDT 0.6B v3 (int8) and Silero VAD v5, as converted to ONNX by sherpa-onnx | [NVIDIA NeMo](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), [Silero VAD](https://github.com/snakers4/silero-vad) | Parakeet CC-BY-4.0, Silero VAD MIT | `pocketarch-dictate-models` |
+| Speech recognition in a set language: NeMo Canary 180M Flash (int8), as converted to ONNX by sherpa-onnx | [NVIDIA NeMo](https://huggingface.co/nvidia/canary-180m-flash) | CC-BY-4.0 | `pocketarch-dictate-canary` |
 | Language models of the voice assistant, not packaged: GNOME Settings downloads the one chosen into the user's folder (fixed revision, checked against its SHA-256): Gemma 4 E2B and E4B (QAT Q4_0, by Google), Qwen3.5 2B and 4B (GGUF by Unsloth) | [Google](https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf), [Unsloth](https://huggingface.co/unsloth/Qwen3.5-2B-GGUF) | Apache-2.0 | none |
 | Phonon 40m models and voices, not packaged: GNOME Settings downloads all voices of a language with the model into the user's folder after saying they are for personal use only | [Gradium](https://huggingface.co/gradium), from public mirrors of its models | weights CC-BY-NC-4.0, voices Apache-2.0 | none |
-| Word lists by frequency (OpenSubtitles 2018) for the keyboard's word completion, cased and filtered with Arch's hunspell dictionaries by `make-words.py` | [FrequencyWords](https://github.com/hermitdave/FrequencyWords), Hermit Dave | CC-BY-SA-4.0 | `plinius-words` |
-| Face Mesh (face landmarker v2) | [Google MediaPipe](https://github.com/google-ai-edge/mediapipe) | Apache-2.0 | `plinius-face` |
-| EfficientNet-Lite0 (int8 and float32, for measuring the NPU) | [Google MediaPipe](https://github.com/google-ai-edge/mediapipe) | Apache-2.0 | `plinius-benchmark` |
+| Word lists by frequency (OpenSubtitles 2018) for the keyboard's word completion, cased and filtered with Arch's hunspell dictionaries by `make-words.py` | [FrequencyWords](https://github.com/hermitdave/FrequencyWords), Hermit Dave | CC-BY-SA-4.0 | `pocketarch-words` |
+| Face Mesh (face landmarker v2) | [Google MediaPipe](https://github.com/google-ai-edge/mediapipe) | Apache-2.0 | `mt6878-face` |
+| EfficientNet-Lite0 (int8 and float32, for measuring the NPU) | [Google MediaPipe](https://github.com/google-ai-edge/mediapipe) | Apache-2.0 | `pocketarch-benchmark` |
 | Fonts and icons of the password prompt's keys: Adwaita Sans, ♠ ♣ ♦ from Noto Sans Symbols 2, Stevia's key icons, Adwaita's `edit-clear-symbolic` | [adwaita-fonts](https://gitlab.gnome.org/GNOME/adwaita-fonts), [Noto](https://github.com/notofonts/symbols), [Phosh/stevia](https://gitlab.gnome.org/World/Phosh/stevia), [adwaita-icon-theme](https://gitlab.gnome.org/GNOME/adwaita-icon-theme) | OFL-1.1; OFL-1.1; GPL-3.0-or-later; LGPL-3.0-or-later or CC-BY-SA-3.0 | `buffybox` |
-| App icon | [GNOME Software](https://gitlab.gnome.org/GNOME/gnome-software) 51.1, renamed | GPL-2.0-or-later | `plinius-software` |
+| App icon | [GNOME Software](https://gitlab.gnome.org/GNOME/gnome-software) 51.1, renamed | GPL-2.0-or-later | `pocketarch-software` |
 
 ### Used unchanged, not part of this repository
 

@@ -1,0 +1,25 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+
+pkgname=pocketarch-udfps
+pkgver=0.1
+pkgrel=11
+pkgdesc="Touch target and light for a fingerprint sensor under the display (biomd)"
+arch=(any)
+license=(MIT)
+# biomd 1.4.0.20260508-3 brings the SensorLocation property and the PointerDown/UiReady methods
+depends=(python python-gobject python-cairo gtk3 gtk-layer-shell 'biomd>=1.4.0.20260508-3')
+# Named plinius-udfps before: pocketarch-transition brings phones over
+conflicts+=('plinius-udfps<1:0')
+source=(plinius-udfps.py
+	plinius-udfps.desktop
+	LICENSE)
+sha256sums=('f679117644d62e66e5bed80f2e9efee8d40a84a55fd7a5c922e27eec8b3f85d9'
+	'f30e609b28afde0e8491d86c6d60945ff9948c2085ef124803f699374bb1f5e5'
+	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
+
+package() {
+	install -Dm755 plinius-udfps.py "$pkgdir/usr/bin/plinius-udfps"
+	# Runs in the session: a layer-shell surface over the sensor while biomd is busy
+	install -Dm644 plinius-udfps.desktop -t "$pkgdir/etc/xdg/autostart"
+	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
+}

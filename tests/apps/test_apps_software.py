@@ -1,5 +1,5 @@
-# plinius-software (pkgbuilds/plinius-software): the logic behind the Software app and the
-# update check, without opening a window: which updates are held by plinius-freigabe and how
+# plinius-software (pkgbuilds/pocketarch-software): the logic behind the Software app and the
+# update check, without opening a window: which updates are held by pocketarch-freigabe and how
 # that is reported, the checkupdates parsing, what the stamp check (plinius-repo-stamp, tested in
 # test_apps_repo_stamp.py) tells the user, the notifications' bookkeeping, the restart offer and
 # the progress parsing.
@@ -24,8 +24,8 @@ import pytest
 
 from conftest import PKG, load_script
 
-SCRIPT = PKG / "plinius-software" / "plinius-software"
-STAMP_SCRIPT = PKG / "plinius-software" / "plinius-repo-stamp"
+SCRIPT = PKG / "pocketarch-software" / "plinius-software"
+STAMP_SCRIPT = PKG / "pocketarch-software" / "plinius-repo-stamp"
 needs_vercmp = pytest.mark.skipif(shutil.which("vercmp") is None, reason="no vercmp (pacman)")
 
 
@@ -87,7 +87,7 @@ Required By     : bash  coreutils
                   util-linux
 Optional For    : None
 
-Name            : gnome-control-center-plinius
+Name            : pocketarch-gnome-control-center
 Version         : 49.0-80
 Provides        : gnome-control-center=49.0  gnome-settings
 Required By     : None
@@ -98,9 +98,9 @@ def test_package_info_reads_required_by_and_provides(mod, monkeypatch):
     monkeypatch.setattr(mod, "lines", lambda *cmd: QI.splitlines())
     required, provider = mod.package_info()
     assert required == {"glibc": ["bash", "coreutils", "util-linux"],
-                        "gnome-control-center-plinius": []}
-    assert provider == {"gnome-control-center": "gnome-control-center-plinius",
-                        "gnome-settings": "gnome-control-center-plinius"}
+                        "pocketarch-gnome-control-center": []}
+    assert provider == {"gnome-control-center": "pocketarch-gnome-control-center",
+                        "gnome-settings": "pocketarch-gnome-control-center"}
 
 
 def test_load_ratings_skips_invalid_lines(mod, sw):
@@ -143,16 +143,16 @@ def test_remote_title(mod):
     assert mod.remote_title("") == "Flatpak"
 
 
-# --- Approval limits (plinius-freigabe) ------------------------------------------------------
+# --- Approval limits (pocketarch-freigabe) ------------------------------------------------------
 
 def freigabe(version, conflicts):
-    return ["Name            : plinius-freigabe", f"Version         : {version}",
+    return ["Name            : pocketarch-freigabe", f"Version         : {version}",
             f"Conflicts With  : {conflicts}", "Replaces        : None"]
 
 
 @pytest.fixture
 def approval(mod, monkeypatch):
-    """Canned pacman answers: -Qi/-Si of plinius-freigabe and -Q of the limited packages."""
+    """Canned pacman answers: -Qi/-Si of pocketarch-freigabe and -Q of the limited packages."""
     setup = {"Qi": freigabe("5-1", "glibc>2.44-1  mesa>=26.0-1  kernel<6.1.190-1"),
              "Si": [], "installed": {"glibc": "2.44-1", "mesa": "25.9-1", "kernel": "6.1.192-1"}}
 
@@ -180,7 +180,7 @@ def test_approval_limits_parse_conflicts(mod, approval):
 
 @needs_vercmp
 def test_approval_limits_come_from_the_newer_freigabe(mod, approval):
-    # After the -Syu the newer plinius-freigabe from the sync database applies
+    # After the -Syu the newer pocketarch-freigabe from the sync database applies
     approval["Si"] = freigabe("6-1", "None")
     assert mod.approval_limits("/db") == []
     approval["Si"] = freigabe("4-1", "None")
@@ -210,7 +210,7 @@ def test_held_by_approval_lower_limit_and_missing_packages(mod, approval):
         ("kernel", "6.1.180-1", "<", "6.1.190-1")]
     approval["Qi"] = freigabe("5-1", "None")
     assert mod.held_by_approval([("glibc", "1", "99")], "/db") == []
-    approval["Qi"] = []  # plinius-freigabe not installed at all
+    approval["Qi"] = []  # pocketarch-freigabe not installed at all
     assert mod.held_by_approval([("glibc", "1", "99")], "/db") == []
 
 
@@ -351,7 +351,7 @@ def test_find_updates_asks_flathub_while_checkupdates_runs(mod, sw, monkeypatch)
     assert mod.find_updates() == (2, [], [("org.a", "1.2", "flathub")], None)
 
 
-# --- Holds by plinius-freigabe, as the user sees them ----------------------------------------
+# --- Holds by pocketarch-freigabe, as the user sees them ----------------------------------------
 
 HOLD = {"limits": [("glibc", "2.45-1", ">", "2.44-1"), ("mesa", "26.0-1", ">=", "26.0-1")],
         "packages": [("glibc", "2.44-1", "2.45-1"), ("mesa", "25.9-1", "26.0-1"), ("zlib", "1-1", "1-2")],
@@ -509,7 +509,7 @@ def checks(mod, sw, clock, monkeypatch):
         return setup["verdicts"].pop(0)
     monkeypatch.setattr(mod, "find_updates", find_updates)
     monkeypatch.setattr(mod, "check_repo_stamp", check_repo_stamp)
-    # No waydroid-plinius unless a test puts one there
+    # No pocketarch-waydroid unless a test puts one there
     monkeypatch.setattr(mod, "ANDROID_IMAGE", "/nonexistent/plinius-android-image")
     setup["slept"] = clock["slept"]
     return setup
@@ -1172,10 +1172,10 @@ def test_load_catalog_only_what_the_repositories_have(mod, catalog):
                       "<id>org.fox</id><name>Firefox</name><pkgname>firefox</pkgname>")
     apps, pool = catalog(
         cpts,
-        sl=["extra zed 1-1", "extra alpha 2-1 [installed]", "core alpha 9-9", "plinius gnome-control-center-plinius 51-1",
+        sl=["extra zed 1-1", "extra alpha 2-1 [installed]", "core alpha 9-9", "plinius pocketarch-gnome-control-center 51-1",
             "extra gnome-control-center 50-1", "extra firefox 140-1", "broken"],
-        qq=["alpha", "gnome-control-center-plinius", "firefox", "firefox-i18n-de"],
-        qi="Name : gnome-control-center-plinius\nProvides : gnome-control-center=51\nRequired By : plinius-apps\n"
+        qq=["alpha", "pocketarch-gnome-control-center", "firefox", "firefox-i18n-de"],
+        qi="Name : pocketarch-gnome-control-center\nProvides : gnome-control-center=51\nRequired By : pocketarch-apps\n"
            "Name : firefox\nRequired By : firefox-i18n-de\nName : firefox-i18n-de\nRequired By : None\n"
            "Name : alpha\nRequired By : None\n",
         ratings="org.zed desktop\n", recommended=["zed", "firefox"])
@@ -1185,7 +1185,7 @@ def test_load_catalog_only_what_the_repositories_have(mod, catalog):
     alpha, fox, gcc, zed = apps
     assert (alpha.pkg, alpha.version, alpha.installed, alpha.removal) == ("alpha", "2-1", True, ["alpha"])
     # The custom build that provides the Arch package is the one installed, and it is needed
-    assert (gcc.pkg, gcc.version, gcc.installed, gcc.removal) == ("gnome-control-center-plinius", "51-1", True, None)
+    assert (gcc.pkg, gcc.version, gcc.installed, gcc.removal) == ("pocketarch-gnome-control-center", "51-1", True, None)
     assert fox.removal == ["firefox", "firefox-i18n-de"] and fox.recommended
     assert (zed.installed, zed.removal, zed.recommended, zed.rating) == (False, None, True, "desktop")
 
@@ -1199,17 +1199,17 @@ def test_load_catalog_offers_our_build_instead_of_the_arch_package(mod, catalog)
     apps, _pool = catalog(
         cpts,
         # [plinius] comes first in pacman.conf, ALARM has the Arch package of the same app
-        sl=["plinius waydroid-plinius 1.6.3-26", "plinius snapshot-plinius 50-2", "plinius only-plinius 1-1",
+        sl=["plinius pocketarch-waydroid 1.6.3-26", "plinius pocketarch-snapshot 50-2", "plinius pocketarch-only 1-1",
             "extra waydroid 1.6.3-1", "extra snapshot 50-1", "extra plain 1-1"],
-        qq=["snapshot"], qi="Name : snapshot\nRequired By : None\n", recommended=["waydroid-plinius"])
+        qq=["snapshot"], qi="Name : snapshot\nRequired By : None\n", recommended=["pocketarch-waydroid"])
     got = {a.id: (a.pkg, a.version, a.installed, a.recommended) for a in apps}
     assert got == {
         # Not installed: ours is the one offered, and recommended.list names it so
-        "id.waydro.waydroid": ("waydroid-plinius", "1.6.3-26", False, True),
+        "id.waydro.waydroid": ("pocketarch-waydroid", "1.6.3-26", False, True),
         # The Arch package someone installed by hand stays what is shown and removed
         "org.snap": ("snapshot", "50-1", True, False),
         # ALARM lacks the app, our build has it
-        "org.ours": ("only-plinius", "1-1", False, False),
+        "org.ours": ("pocketarch-only", "1-1", False, False),
         "org.plain": ("plain", "1-1", False, False),
     }
 
@@ -1501,7 +1501,7 @@ def test_progress_hook_lines_without_a_counter(mod):
 @pytest.fixture
 def program(tmp_path, fake_bin):
     """Runs plinius-software as the timer or Settings do: checkupdates finds one update,
-    plinius-freigabe and Flathub are not there, no display, no bus."""
+    pocketarch-freigabe and Flathub are not there, no display, no bus."""
     if os.path.exists("/usr/lib/plinius-software/plinius-repo-stamp"):
         pytest.skip("the host has plinius-repo-stamp installed; it would be run for real")
     fake_bin.stub("checkupdates", '[ -n "$CHECKUPDATES_DB" ] && echo "glibc 2.43-1 -> 2.44-1"')
@@ -1542,7 +1542,7 @@ def test_check_updates_on_the_command_line_tells_nothing_twice(program):
     # that could show one) is needed
     (state / "notified").write_text("glibc 2.44-1")
     (state / "repo-warning").write_text("The update server gives no proof of how current its updates are.")
-    (state / "held-notified").write_text("new plinius-freigabe")
+    (state / "held-notified").write_text("new pocketarch-freigabe")
     r = run("--check-updates")
     assert r.returncode == 0, r.stderr
     assert (state / "notified").read_text() == "glibc 2.44-1"
@@ -1551,7 +1551,7 @@ def test_check_updates_on_the_command_line_tells_nothing_twice(program):
 
 def test_update_check_runs_every_four_hours_and_catches_up():
     # Daily was too rare: updates should be reported within hours of their release.
-    timer = (PKG / "plinius-software" / "plinius-software-check.timer").read_text()
+    timer = (PKG / "pocketarch-software" / "plinius-software-check.timer").read_text()
     section = timer.split("[Timer]", 1)[1].split("[", 1)[0]
     keys = dict(line.split("=", 1) for line in section.split() if "=" in line)
     assert keys["OnCalendar"] == "00/4:00"
@@ -1568,7 +1568,7 @@ def test_update_check_runs_every_four_hours_and_catches_up():
 
 
 # The catalog of [plinius] (plinius.xml) as plinius-software and Settings read it
-CATALOG = PKG / "plinius-software" / "plinius.xml"
+CATALOG = PKG / "pocketarch-software" / "plinius.xml"
 LANGS = ("de", "es", "fr", "it", "nl", "pl", "pt", "ru")
 
 
@@ -1582,10 +1582,10 @@ def plinius_catalog(mod):
 
 
 def test_plinius_catalog_offers_mail_under_recommended_until_installed(mod, catalog):
-    sl = ["plinius salutations 0.6.0-2", "plinius plinius-retro-games 1-1"]
+    sl = ["plinius salutations 0.6.0-2", "plinius pocketarch-retro-games 1-1"]
     window = types.SimpleNamespace(shown={mod.PHONE, mod.SCALED})
     cpts = plinius_catalog(mod)  # before catalog() puts its own AppStream in place
-    apps, _pool = catalog(cpts, sl=sl, recommended=["salutations", "plinius-retro-games"])
+    apps, _pool = catalog(cpts, sl=sl, recommended=["salutations", "pocketarch-retro-games"])
     mail = next(a for a in apps if a.id == "net.dunevent.Salutations")
     assert (mail.name, mail.pkg, mail.version, mail.installed) == ("Mail", "salutations", "0.6.0-2", False)
     # Its own display_length (360) rates it for phones, so "Explore" shows it without a menu choice
@@ -1601,8 +1601,8 @@ def test_plinius_catalog_offers_mail_under_recommended_until_installed(mod, cata
 
 def test_plinius_catalog_entries_name_our_packages_in_every_language(mod):
     cpts = plinius_catalog(mod)
-    assert {c.get_pkgname() for c in cpts} == {"plinius-retro-games", "salutations", "warnings-de",
-                                               "weather-radar-de", "plinius-benchmark"}
+    assert {c.get_pkgname() for c in cpts} == {"pocketarch-retro-games", "salutations", "warnings-de",
+                                               "weather-radar-de", "pocketarch-benchmark"}
     for cpt in cpts:
         assert (PKG / cpt.get_pkgname() / "PKGBUILD").is_file()
     mail = next(c for c in cpts if c.get_id() == "net.dunevent.Salutations")
@@ -1634,7 +1634,7 @@ def test_plinius_catalog_entries_name_our_packages_in_every_language(mod):
 
 def test_standalone_apps_offered_but_not_preinstalled(mod, catalog):
     # Below "# Not preinstalled": the image builders stop there, plinius-software offers them
-    listed = (PKG / "plinius-apps" / "recommended.list").read_text().splitlines()
+    listed = (PKG / "pocketarch-apps" / "recommended.list").read_text().splitlines()
     offered = listed[listed.index("# Not preinstalled"):]
     for pkg in ("warnings-de", "weather-radar-de"):
         assert pkg in offered and listed.count(pkg) == 1
@@ -1650,14 +1650,14 @@ def test_standalone_apps_offered_but_not_preinstalled(mod, catalog):
 
 def test_benchmark_is_offered_by_software_only(mod, catalog):
     # Not in the image and not recommended: found under System, "All Apps" and by the search
-    listed = (PKG / "plinius-apps" / "recommended.list").read_text().splitlines()
-    assert "plinius-benchmark" not in listed
+    listed = (PKG / "pocketarch-apps" / "recommended.list").read_text().splitlines()
+    assert "pocketarch-benchmark" not in listed
     cpts = plinius_catalog(mod)
     cpt = next(c for c in cpts if c.get_id() == "org.plinius.Benchmark")
     launchable = cpt.get_launchable(mod.AppStream.LaunchableKind.DESKTOP_ID).get_entries()
     assert launchable == ["org.plinius.Benchmark.desktop"]
     # Name and summary are those of the app's desktop file, in every language
-    desktop = (PKG / "plinius-benchmark" / "org.plinius.Benchmark.desktop").read_text()
+    desktop = (PKG / "pocketarch-benchmark" / "org.plinius.Benchmark.desktop").read_text()
     for lang in LANGS:
         cpt.set_context_locale(lang)
         assert f"\nName[{lang}]={cpt.get_name()}\n" in desktop
@@ -1665,10 +1665,10 @@ def test_benchmark_is_offered_by_software_only(mod, catalog):
         cyrillic = re.search("[а-я]", cpt.get_description())
         assert bool(cyrillic) == (lang == "ru"), lang
     # The catalog's icon is the app's own
-    assert ((PKG / "plinius-software" / "org.plinius.Benchmark.svg").read_bytes()
-            == (PKG / "plinius-benchmark" / "org.plinius.Benchmark.svg").read_bytes())
+    assert ((PKG / "pocketarch-software" / "org.plinius.Benchmark.svg").read_bytes()
+            == (PKG / "pocketarch-benchmark" / "org.plinius.Benchmark.svg").read_bytes())
     window = types.SimpleNamespace(shown={mod.PHONE, mod.SCALED})
-    apps, _pool = catalog(cpts, sl=["plinius plinius-benchmark 0.1-1"])
+    apps, _pool = catalog(cpts, sl=["plinius pocketarch-benchmark 0.1-1"])
     app = next(a for a in apps if a.id == "org.plinius.Benchmark")
     assert not app.installed and not app.recommended and app.rating == mod.PHONE
     assert mod.in_category(app, {"System", "Settings", "Development"})
@@ -1678,21 +1678,21 @@ def test_benchmark_is_offered_by_software_only(mod, catalog):
 def test_steps_are_no_app_but_come_with_the_device(mod):
     # The steps are a page of GNOME Settings (Health > Steps), no app: neither recommended nor in
     # the catalog, but a dependency of the device package and in the image
-    listed = (PKG / "plinius-apps" / "recommended.list").read_text().splitlines()
-    assert "plinius-steps" not in listed
-    assert all(c.get_pkgname() != "plinius-steps" for c in plinius_catalog(mod))
-    assert not (PKG / "plinius-software" / "org.plinius.Steps.svg").exists()
-    assert "org.plinius.Steps" not in (PKG / "plinius-software" / "PKGBUILD").read_text()
-    device = (PKG / "device-volla-ansuz" / "PKGBUILD").read_text()
-    assert re.search(r"^depends=\(.* plinius-steps\)$", device, re.M)
+    listed = (PKG / "pocketarch-apps" / "recommended.list").read_text().splitlines()
+    assert "pocketarch-steps" not in listed
+    assert all(c.get_pkgname() != "pocketarch-steps" for c in plinius_catalog(mod))
+    assert not (PKG / "pocketarch-software" / "org.plinius.Steps.svg").exists()
+    assert "org.plinius.Steps" not in (PKG / "pocketarch-software" / "PKGBUILD").read_text()
+    device = (PKG / "plinius-device" / "PKGBUILD").read_text()
+    assert re.search(r"^depends=\(.* pocketarch-steps\)$", device, re.M)
     mkimage = (PKG.parent / "image" / "mkimage.sh").read_text()
-    assert re.search(r"^\tplinius-torch .* plinius-steps .*$", mkimage, re.M)
+    assert re.search(r"^\tpocketarch-torch .* pocketarch-steps .*$", mkimage, re.M)
 
 
 def test_plinius_catalog_icon_until_the_app_is_installed(mod, tmp_path):
     # AppStream looks for cached icons next to the catalog: icons/<origin>/<size>/ (on the phone
     # /usr/share/swcatalog/icons/plinius/), where plinius-software installs them
-    pkgbuild = (PKG / "plinius-software" / "PKGBUILD").read_text()
+    pkgbuild = (PKG / "pocketarch-software" / "PKGBUILD").read_text()
     for app_id in ("net.dunevent.Salutations", "de.cais.Warnings", "de.cais.WeatherRadar",
                    "org.plinius.Benchmark"):
         assert f'"$pkgdir/usr/share/swcatalog/icons/plinius/${{s}}x$s/{app_id}.png"' in pkgbuild

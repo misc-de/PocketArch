@@ -64,9 +64,9 @@ def make_parts(sysroot, out, fake_bin, **env):
     real_readelf = shutil.which("readelf")
     fake_bin.stub("readelf", f'exec "{real_readelf}" "$@"')
     e = fake_bin.env(isolated=True, TMPDIR=out.parent,
-                     PLINIUS_CRYPT_HOOK=PKG / "plinius-crypt/hook",
-                     UNLOCK_SCRIPT=PKG / "plinius-crypt/halium-unlock",
-                     PLINIUS_CRYPT_CONF=PKG / "plinius-crypt/50-plinius.conf", **env)
+                     PLINIUS_CRYPT_HOOK=PKG / "pocketarch-crypt/hook",
+                     UNLOCK_SCRIPT=PKG / "pocketarch-crypt/halium-unlock",
+                     PLINIUS_CRYPT_CONF=PKG / "pocketarch-crypt/50-plinius.conf", **env)
     return subprocess.run(["bash", str(MAKE_PARTS), str(sysroot), str(out)], env=e,
                           capture_output=True, text=True, timeout=120)
 
@@ -127,7 +127,7 @@ def test_programs_contents(parts):
     # Only the package's configuration: a look of the build system does not go in
     assert "etc/unl0kr.conf.d/60-plinius-look.conf" not in names
     assert files["etc/unl0kr.conf.d/50-plinius.conf"][1] == \
-        (PKG / "plinius-crypt/50-plinius.conf").read_bytes()
+        (PKG / "pocketarch-crypt/50-plinius.conf").read_bytes()
     assert files["etc/unl0kr.conf.d/10-plinius-drm.conf"][1] == b"[general]\nbackend=drm\n"
     assert files["etc/unl0kr.conf.d/55-plinius-first-accent.conf"][1] == b"[theme]\naccent=#1793d1\n"
     # The background at the ramdisk's small size
@@ -154,8 +154,8 @@ def test_init_holds_the_hook_and_the_unlock_script(parts):
     data = (parts[0] / "init.lz4").read_bytes()
     assert data[:4] == b"\x02\x21\x4c\x18", "lz4 legacy, as UT's ramdisk"
     files = {n.lstrip("./"): (m, b) for n, m, b in parse_newc(unlz4(data))}
-    assert files["plinius/hook"] == (0o100755, (PKG / "plinius-crypt/hook").read_bytes())
-    assert files["plinius/unlock"] == (0o100755, (PKG / "plinius-crypt/halium-unlock").read_bytes())
+    assert files["plinius/hook"] == (0o100755, (PKG / "pocketarch-crypt/hook").read_bytes())
+    assert files["plinius/unlock"] == (0o100755, (PKG / "pocketarch-crypt/halium-unlock").read_bytes())
 
 
 def test_versions(parts):

@@ -1,4 +1,4 @@
-# gnome-user-share-plinius 0002: gnome-user-share's Apache takes requests only from local networks.
+# pocketarch-gnome-user-share 0002: gnome-user-share's Apache takes requests only from local networks.
 # The <If> it adds to <Location /> refuses everything from anywhere but the local addresses, with or
 # without a password (it is merged after the section and replaces its Require lines). Local means
 # what Secure Shell's firewall takes (plinius-ssh-set: private IPv4, IPv6 link-local and unique
@@ -11,7 +11,7 @@ import re
 
 from conftest import PKG
 
-PACKAGE = PKG / "gnome-user-share-plinius"
+PACKAGE = PKG / "pocketarch-gnome-user-share"
 PATCH = PACKAGE / "0002-data-Only-computers-on-local-networks.patch"
 NAME_PATCH = PACKAGE / "0003-data-A-server-name-no-lookup-of-the-phone-s-name-at-the-start.patch"
 ROOT = PKG.parent
@@ -34,7 +34,7 @@ def ranges():
 
 
 def ssh_ranges():
-    text = (PKG / "plinius-ssh" / "plinius-ssh-set").read_text()
+    text = (PKG / "pocketarch-ssh" / "plinius-ssh-set").read_text()
     out = []
     for name in ("local_v4", "local_v6"):
         out += re.search(rf"^{name}=\((.*)\)$", text, re.M).group(1).split()
@@ -81,7 +81,7 @@ def test_the_package_takes_gnome_user_shares_place():
     assert re.search(r"^conflicts=\(gnome-user-share\)$", pkgbuild, re.M)
     assert "0002-data-Only-computers-on-local-networks.patch" in pkgbuild
     image = (ROOT / "image" / "mkimage.sh").read_text()
-    assert re.search(r"\sgnome-user-share-plinius\s", image)
+    assert re.search(r"\spocketarch-gnome-user-share\s", image)
     assert not re.search(r"\sgnome-user-share\s", image)
 
 

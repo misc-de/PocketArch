@@ -1,4 +1,4 @@
-# phosh-plinius 0108: the power menu stands in two columns while its monitor is wider than high.
+# pocketarch-phosh 0108: the power menu stands in two columns while its monitor is wider than high.
 # set_landscape () and on_monitor_configured () run here as they are in the patch, compiled
 # against GLib with a grid that only records where each button is attached.
 
@@ -9,7 +9,7 @@ import pytest
 
 from conftest import PKG, compile_c
 
-PHOSH = PKG / "phosh-plinius"
+PHOSH = PKG / "pocketarch-phosh"
 PATCH = next(PHOSH.glob("0108-power-menu-*.patch"))
 ONE_COLUMN = next(PHOSH.glob("0092-power-menu-*.patch"))
 

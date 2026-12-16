@@ -445,7 +445,7 @@ def test_desktop_instance_is_its_own_app(mod, monkeypatch):  # noqa: F811
 def test_the_desktop_window_has_a_hidden_entry_for_the_overview(mod):  # noqa: F811
     from conftest import PKG
     from gi.repository import GLib as RealGLib
-    pkg = PKG / "plinius-remote"
+    pkg = PKG / "pocketarch-remote"
     kf = RealGLib.KeyFile()
     kf.load_from_file(str(pkg / "org.plinius.Remote.Desktop.desktop"), RealGLib.KeyFileFlags.NONE)
     entry = "Desktop Entry"

@@ -8,7 +8,7 @@
 #include <stdlib.h>
 #include <unistd.h>
 
-#include "plinius-vdec/mdp.h"
+#include "mt6878-vdec/mdp.h"
 
 int
 main (int argc, char **argv)

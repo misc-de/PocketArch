@@ -150,7 +150,7 @@ fake_getspnam (const char *name)
 #define fdopen fake_fdopen
 #define getpwnam fake_getpwnam
 #define getspnam fake_getspnam
-#include "plinius-security/pam_plinius_secstate.c"
+#include "pocketarch-security/pam_plinius_secstate.c"
 
 int
 main (int argc, char **argv)

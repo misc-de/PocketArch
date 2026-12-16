@@ -1,4 +1,4 @@
-# plinius-alarm-wake (gnome-clocks-plinius): the alarms of GNOME Clocks as lines "START END" for
+# plinius-alarm-wake (pocketarch-gnome-clocks): the alarms of GNOME Clocks as lines "START END" for
 # plinius-suspend, and Clocks started in the background while one is set. GSettings runs on the
 # memory backend with a compiled org.gnome.clocks schema of its own, the session bus is
 # fakes/dhw_scripted_gdbus.h, the runtime directory a tmp directory.
@@ -11,7 +11,7 @@ import pytest
 
 from dhw_harness import PKG, build_harness, run, sandboxed_source
 
-SRC = PKG / "gnome-clocks-plinius" / "plinius-alarm-wake.c"
+SRC = PKG / "pocketarch-gnome-clocks" / "plinius-alarm-wake.c"
 
 SCHEMA = """<?xml version="1.0" encoding="UTF-8"?>
 <schemalist>

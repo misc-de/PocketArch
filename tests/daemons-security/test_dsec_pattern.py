@@ -12,8 +12,8 @@ import pytest
 from conftest import PKG
 from dsec_helpers import CDIR, FakeUnixServer, build, san_env
 
-PATTERN = PKG / "plinius-pattern"
-PINGUARD = PKG / "plinius-pinguard"
+PATTERN = PKG / "pocketarch-pattern"
+PINGUARD = PKG / "pocketarch-pinguard"
 PREFIX = "\x01plinius-pattern:"
 RIGHT = "3:0.1.2.5.8.7"
 WRONG = "3:0.1.2.5.8.6"

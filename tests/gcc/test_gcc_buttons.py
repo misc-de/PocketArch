@@ -241,7 +241,7 @@ def test_without_plinius_ai_a_press_on_the_assistant_shows_nothing_chosen(progra
 
 def test_a_plinius_assist_without_the_assistant_does_not_offer_it(program, gcc_world, tmp_path):
     """plinius-ai installed, but plinius-assist older than 0.3-4: its schema has no "assistant"."""
-    xml = (PKG / "plinius-assist" / f"{SCHEMA}.gschema.xml").read_text()
+    xml = (PKG / "pocketarch-assist" / f"{SCHEMA}.gschema.xml").read_text()
     old = xml.replace('<value nick="assistant" value="7"/>', "")
     assert old != xml
     gcc_world.extra_env["GSETTINGS_SCHEMA_DIR"] = str(

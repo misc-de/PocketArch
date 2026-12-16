@@ -1,5 +1,5 @@
 /*
- * Harness for the folder dock of phosh-plinius (app-grid.ui's folder_dock_revealer, cut out of the
+ * Harness for the folder dock of pocketarch-phosh (app-grid.ui's folder_dock_revealer, cut out of the
  * prepared tree, see test_desktop_phosh_folders_below_cards.py): the real widgets in an offscreen
  * window, with buttons of a fixed size in place of the folders.
  *

@@ -15,7 +15,7 @@ import pytest
 
 from conftest import PKG, load_script
 
-DIR = PKG / "waydroid-plinius"
+DIR = PKG / "pocketarch-waydroid"
 SCRIPT = DIR / "waydroid-plinius-app"
 HELPER = "/usr/lib/waydroid-plinius/waydroid-plinius-app"
 A = "android.permission."
@@ -344,7 +344,7 @@ def test_bad_arguments_are_refused(tool, android, argv, capsys):
 
 
 def test_every_group_is_one_settings_shows():
-    gcc = (PKG / "gnome-control-center-plinius" / "cc-plinius-appaccess.c").read_text()
+    gcc = (PKG / "pocketarch-gnome-control-center" / "cc-plinius-appaccess.c").read_text()
     tool = load_script(SCRIPT)
     for group, _ in tool.GROUPS:
         assert f'{{ "{group}", N_(' in gcc
@@ -359,7 +359,7 @@ def test_policy_lets_the_active_user_run_only_this_helper():
 
 
 def test_settings_calls_this_helper_through_pkexec():
-    gcc = (PKG / "gnome-control-center-plinius" / "cc-plinius-appaccess.c").read_text()
+    gcc = (PKG / "pocketarch-gnome-control-center" / "cc-plinius-appaccess.c").read_text()
     assert re.search(r'#define ANDROID_APP_HELPER +"%s"' % re.escape(HELPER), gcc)
     assert '"pkexec", ANDROID_APP_HELPER, "list"' in gcc
     assert '"pkexec", ANDROID_APP_HELPER, "set"' in gcc

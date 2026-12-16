@@ -23,7 +23,7 @@ import pytest
 from conftest import GCOV_DIR
 from dhw_harness import HERE, PKG, build_harness, sandboxed_source
 
-SRC = PKG / "plinius-progress" / "plinius-progress.c"
+SRC = PKG / "pocketarch-progress" / "plinius-progress.c"
 FAKES = HERE / "progress"
 
 FORWARDED = ["unl0kr/config.h", "lvgl/lvgl.h"] + [f"shared/{n}.h" for n in (

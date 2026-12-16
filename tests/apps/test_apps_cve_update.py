@@ -1,4 +1,4 @@
-# plinius-cve-update (pkgbuilds/plinius-security): signature and age checks of the central
+# plinius-cve-update (pkgbuilds/pocketarch-security): signature and age checks of the central
 # assessments, the kernel list, matching the tracker list against the pacman database.
 #
 # Nothing reaches the network (urllib.request.urlopen is replaced), every path the program
@@ -16,7 +16,7 @@ import pytest
 from apps_gpgkeys import gpg_keys  # noqa: F401  (fixture)
 from conftest import PKG, load_script
 
-SCRIPT = PKG / "plinius-security" / "plinius-cve-update"
+SCRIPT = PKG / "pocketarch-security" / "plinius-cve-update"
 needs_vercmp = pytest.mark.skipif(shutil.which("vercmp") is None, reason="no vercmp (pacman)")
 
 
@@ -314,13 +314,13 @@ def test_installed_packages_reads_versions_and_provides(mod, env):
     tmp, _net = env
     local = tmp / "local"
     write_desc(local, "openssl", "3.5.0-1")
-    write_desc(local, "phosh-plinius", "0.57.0-98", provides=["phosh=0.57.0", "libphosh.so=0-64"])
+    write_desc(local, "pocketarch-phosh", "0.57.0-98", provides=["phosh=0.57.0", "libphosh.so=0-64"])
     write_desc(local, "foo-git", "1.0-1", provides=["foo"], replaces=["oldfoo"])
     (local / "ALPM_DB_VERSION").write_text("9\n")  # a file, not a package directory
     (local / "broken").mkdir()                       # no desc
     versions, provides = mod.installed_packages()
-    assert versions == {"openssl": "3.5.0-1", "phosh-plinius": "0.57.0-98", "foo-git": "1.0-1"}
-    assert provides["phosh"] == ("phosh-plinius", "0.57.0")
+    assert versions == {"openssl": "3.5.0-1", "pocketarch-phosh": "0.57.0-98", "foo-git": "1.0-1"}
+    assert provides["phosh"] == ("pocketarch-phosh", "0.57.0")
     assert provides["foo"] == ("foo-git", "1.0-1")
     assert provides["oldfoo"] == ("foo-git", "1.0-1")
 
@@ -342,8 +342,8 @@ TRACKER = [
 
 @needs_vercmp
 def test_match_lists_unfixed_issues_of_installed_and_provided_packages(mod):
-    versions = {"openssl": "3.5.0-1", "phosh-plinius": "0.57.0-98"}
-    provides = {"phosh": ("phosh-plinius", "0.57.0")}
+    versions = {"openssl": "3.5.0-1", "pocketarch-phosh": "0.57.0-98"}
+    provides = {"phosh": ("pocketarch-phosh", "0.57.0")}
     assessments = {"CVE-B": {"status": "not_affected"}, "AVG-6": {"status": "fixed"},
                    "CVE-A": {"status": "mitigated", "note": "n"}}
     issues = mod.match(TRACKER, versions, provides, assessments)
@@ -352,7 +352,7 @@ def test_match_lists_unfixed_issues_of_installed_and_provided_packages(mod):
     # AVG-5 not affected
     assert set(by_cve) == {"CVE-A", "CVE-P"}
     assert by_cve["CVE-A"]["assessment"]["status"] == "mitigated"
-    assert by_cve["CVE-P"]["package"] == "phosh-plinius"
+    assert by_cve["CVE-P"]["package"] == "pocketarch-phosh"
     assert by_cve["CVE-P"]["installed"] == "0.57.0"
 
 
@@ -840,7 +840,7 @@ def test_newer_central_list_replaces_the_kept_one(mod, env, signed):
 def test_tmpfs_gets_no_large_pages():
     """CVE-2026-143557/-143558/-143559 need large pages in tmpfs: plinius-security denies them
     for every mount, also one asking for huge= in a user namespace of its own."""
-    pkg = PKG / "plinius-security"
+    pkg = PKG / "pocketarch-security"
     lines = [line.split() for line in (pkg / "plinius-security.tmpfiles").read_text().splitlines()
              if line.strip() and not line.startswith("#")]
     assert lines == [["w-", "/sys/kernel/mm/transparent_hugepage/shmem_enabled",

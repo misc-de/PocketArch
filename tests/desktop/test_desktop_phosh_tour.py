@@ -1,4 +1,4 @@
-# phosh-tour-plinius: the tour's pages for what phosh-plinius adds. The pictures are what the tour
+# pocketarch-phosh-tour: the tour's pages for what pocketarch-phosh adds. The pictures are what the tour
 # shows (SVG of 240x400 like phosh-tour's own, nothing loaded from elsewhere), every page the
 # patch adds has its picture and every picture a page, and every string the patch adds is
 # translated in all languages of the package. With the source cache, prepare() runs on the pinned
@@ -15,7 +15,7 @@ import pytest
 from conftest import PKG
 from prepare_helper import SRCDEST, Unavailable, run_prepare
 
-TOUR = PKG / "phosh-tour-plinius"
+TOUR = PKG / "pocketarch-phosh-tour"
 PATCH = next(TOUR.glob("0001-*.patch"))
 SVG = "{http://www.w3.org/2000/svg}"
 XGETTEXT = ["xgettext", "--from-code=UTF-8", "-k_", "-kN_", "-kC_:1c,2", "-kNC_:1c,2"]
@@ -139,17 +139,17 @@ def test_image_takes_the_tour_from_us(tmp_path):
     # The package selection of image/mkimage.sh, run as it is with a recommended.list of our own
     script = (PKG.parent / "image" / "mkimage.sh").read_text()
     start = script.index("packages=(base ")
-    end = script.index('done < "$PKGBUILDS/plinius-apps/recommended.list"')
-    part = (script[start:end] + 'done < "$PKGBUILDS/plinius-apps/recommended.list"\n'
+    end = script.index('done < "$PKGBUILDS/pocketarch-apps/recommended.list"')
+    part = (script[start:end] + 'done < "$PKGBUILDS/pocketarch-apps/recommended.list"\n'
             'printf "%s\\n" "${packages[@]}"\n')
-    (tmp_path / "plinius-apps").mkdir()
-    (tmp_path / "plinius-apps" / "recommended.list").write_text(
+    (tmp_path / "pocketarch-apps").mkdir()
+    (tmp_path / "pocketarch-apps" / "recommended.list").write_text(
         "# First start\nphosh-tour\nsnapshot\ngnome-clocks\ngnome-weather\n# Not preinstalled\nfoo\n")
     out = subprocess.run(["bash", "-c", part], capture_output=True, text=True, check=True,
                          env={"PATH": "/usr/bin:/bin", "PKGBUILDS": str(tmp_path)}).stdout.split()
-    assert "phosh-tour-plinius" in out and "phosh-tour" not in out
+    assert "pocketarch-phosh-tour" in out and "phosh-tour" not in out
     # Clocks as ours too (alarms from suspend); an app we do not build comes from ALARM
-    assert "gnome-clocks-plinius" in out and "gnome-clocks" not in out
+    assert "pocketarch-gnome-clocks" in out and "gnome-clocks" not in out
     assert "gnome-weather" in out and "foo" not in out
 
 
@@ -163,7 +163,7 @@ def test_languages_are_the_projects_ones():
                     reason="glib-compile-resources missing")
 def test_prepared_tour_is_complete(tmp_path):
     try:
-        r = run_prepare("phosh-tour-plinius", tmp_path)
+        r = run_prepare("pocketarch-phosh-tour", tmp_path)
     except Unavailable as e:
         pytest.skip(str(e))
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]

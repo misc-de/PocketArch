@@ -1,4 +1,4 @@
-# waydroid-plinius-google (waydroid-plinius): Google's services in Android (none, microG, Google)
+# waydroid-plinius-google (pocketarch-waydroid): Google's services in Android (none, microG, Google)
 # through Waydroid's overlay. The net is a stand-in for urlopen that answers HEAD and ranges (the
 # "Google" zip is a small one of the test's), lxc-info and gdbus are stubs (gdbus' Stop sets the
 # container's state file to STOPPED), the users' homes and every path are in tmp.
@@ -17,7 +17,7 @@ import pytest
 
 from conftest import PKG, load_script
 
-DIR = PKG / "waydroid-plinius"
+DIR = PKG / "pocketarch-waydroid"
 SCRIPT = DIR / "waydroid-plinius-google"
 LIST = DIR / "google.json"
 

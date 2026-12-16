@@ -7,7 +7,7 @@
 # (with version constraints); packages already built at their version are skipped and a run goes
 # on after a failure; the first failure stops the run; arch=() filters; only directories git
 # knows; a circle of dependencies; the checks before the first build: build chroots (x86_64 for a
-# cross build), local source files, and the key in plinius-keyring against the signing key.
+# cross build), local source files, and the key in pocketarch-keyring against the signing key.
 
 import shutil
 import subprocess
@@ -79,7 +79,7 @@ class Tree:
         return d
 
     def keyring(self, fpr=FPR):
-        d = self.pkg("plinius-keyring", files=["plinius.gpg"])
+        d = self.pkg("pocketarch-keyring", files=["plinius.gpg"])
         (d / "plinius-trusted").write_text(f"{fpr}:4:\n")
 
     def run(self, *args, **env):
@@ -243,7 +243,7 @@ def test_the_keyring_with_the_own_key_is_built(tree):
     tree.keyring(fpr=FPR.lower())
     r = tree.run()
     assert r.returncode == 0, r.stderr
-    assert tree.built_list() == {"plinius-keyring": "1-1"}
+    assert tree.built_list() == {"pocketarch-keyring": "1-1"}
 
 
 def test_without_a_signing_key_keygen_comes_first(tree):
@@ -257,7 +257,7 @@ def test_list_needs_no_chroot_and_no_key(tree):
     tree.keyring(fpr="FEDCBA9876543210FEDCBA9876543210FEDCBA98")
     shutil.rmtree(tree.root / "build" / "chroot")
     r = tree.run("--list")
-    assert r.returncode == 0 and order(r) == ["plinius-keyring"]
+    assert r.returncode == 0 and order(r) == ["pocketarch-keyring"]
 
 
 def test_unknown_arguments_are_refused(tree):

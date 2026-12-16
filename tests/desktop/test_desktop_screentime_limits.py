@@ -12,7 +12,7 @@ import pytest
 import desktop_fakes as fakes
 from conftest import PKG, load_script
 
-SCREENTIME = PKG / "plinius-screentime" / "plinius-screentime.py"
+SCREENTIME = PKG / "pocketarch-screentime" / "plinius-screentime.py"
 MIN = 60
 HOUR = 3600
 

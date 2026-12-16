@@ -1,6 +1,6 @@
 # The on-screen keyboard on the Keyboard page (cc-plinius-osk-style.c): a group right below the
 # input sources, first the microphone key (cc-plinius-dictate.c, its own tests in
-# test_gcc_dictate.py), then a combo row bound to org.plinius.keyboard style (stevia-plinius'
+# test_gcc_dictate.py), then a combo row bound to org.plinius.keyboard style (pocketarch-stevia'
 # schema, in memory here), the word suggestions' switch and the row that forgets the learned words.
 
 import re
@@ -81,7 +81,7 @@ def without_stevia(gcc_session, tmp_path_factory):
 
 @pytest.fixture(scope="module")
 def newer_stevia(gcc_session, tmp_path_factory):
-    """A newer stevia-plinius with a look this Settings does not know."""
+    """A newer pocketarch-stevia with a look this Settings does not know."""
     def change(text):
         assert '<choice value="original"/>' in text
         return text.replace('<choice value="original"/>', '<choice value="original"/>\n        <choice value="pill"/>')
@@ -168,11 +168,11 @@ def test_nothing_without_stevia(program, gcc_world, without_stevia):
     assert not r.dump("main").has(type="AdwSwitchRow", text=MIC)
 
 
-# ---- Word suggestions (stevia-plinius 0015): a switch and a row that forgets learned words ----
+# ---- Word suggestions (pocketarch-stevia 0015): a switch and a row that forgets learned words ----
 
 @pytest.fixture(scope="module")
 def older_stevia(gcc_session, tmp_path_factory):
-    """A stevia-plinius from before the word suggestions: only the style."""
+    """A pocketarch-stevia from before the word suggestions: only the style."""
     def change(text):
         for key in ("word-suggestions", "forget-learned-words"):
             text, n = re.subn(rf'\s*<key name="{key}".*?</key>', "", text, flags=re.S)

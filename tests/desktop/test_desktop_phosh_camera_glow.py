@@ -1,4 +1,4 @@
-# phosh-plinius 0057 + 0154: a white ring around the front camera while a camera is on. It runs
+# pocketarch-phosh 0057 + 0154: a white ring around the front camera while a camera is on. It runs
 # around the hole once when the camera goes on; while it is closed a soft round wave leaves it on
 # a steady beat and runs outward (unlike the voice assistant's wobbling rim, 0142); when the
 # camera goes off the waves fade and the ring runs back. The drawing and the step from frame to
@@ -29,7 +29,7 @@ FRAME = 16667
 def source(tmp_path_factory):
     work = tmp_path_factory.mktemp("phosh-camera-glow")
     try:
-        r = run_prepare("phosh-plinius", work)
+        r = run_prepare("pocketarch-phosh", work)
     except Unavailable as e:
         pytest.skip(str(e))
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]

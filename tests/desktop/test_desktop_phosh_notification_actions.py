@@ -1,4 +1,4 @@
-# phosh-plinius 0161: the action buttons of a notification stand in up to three rows, so that their
+# pocketarch-phosh 0161: the action buttons of a notification stand in up to three rows, so that their
 # labels can be read; Android's notifications come with up to seven of them. Labels that fit share
 # one row as before.
 #
@@ -17,7 +17,7 @@ from broadway_helper import display  # noqa: F401 (a fixture)
 from conftest import PKG, compile_c
 from prepare_helper import Unavailable, run_prepare
 
-PHOSH = PKG / "phosh-plinius"
+PHOSH = PKG / "pocketarch-phosh"
 C = Path(__file__).parent / "c"
 # The banner's width on the phone (450 at most) less its margins
 WIDTH = 438
@@ -51,7 +51,7 @@ gm_str_is_null_or_empty (const char *str)
 def phosh(tmp_path_factory):
     work = tmp_path_factory.mktemp("phosh-notification-actions")
     try:
-        r = run_prepare("phosh-plinius", work)
+        r = run_prepare("pocketarch-phosh", work)
     except Unavailable as e:
         pytest.skip(str(e))
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]

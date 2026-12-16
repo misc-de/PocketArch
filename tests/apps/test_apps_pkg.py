@@ -1,4 +1,4 @@
-# plinius-pkg (pkgbuilds/plinius-software): the root helper's checks and decisions, tested as
+# plinius-pkg (pkgbuilds/pocketarch-software): the root helper's checks and decisions, tested as
 # single functions (its top level needs root and starts a system unit): package name check,
 # exit code mapping of failed pacman runs, the --overwrite rule for stray files, the channel
 # switch in pacman.conf, the battery rule, the lock and the install order.
@@ -13,7 +13,7 @@ import pytest
 
 from conftest import PKG, bash_functions
 
-SCRIPT = PKG / "plinius-software" / "plinius-pkg"
+SCRIPT = PKG / "pocketarch-software" / "plinius-pkg"
 
 
 def functions(*names, replace=None):
@@ -53,8 +53,8 @@ def test_invalid_package_names_are_refused(bash, name):
 # --- Exit code of a failed pacman run --------------------------------------------------------
 
 @pytest.mark.parametrize("output, code", [
-    (":: plinius-freigabe-5-1 and glibc-2.45-1 are in conflict\n", 8),
-    (":: glibc-2.45-1 and plinius-freigabe-5-1 are in conflict\n", 8),
+    (":: pocketarch-freigabe-5-1 and glibc-2.45-1 are in conflict\n", 8),
+    (":: glibc-2.45-1 and pocketarch-freigabe-5-1 are in conflict\n", 8),
     (":: foo-1-1 and bar-2-1 are in conflict\n", 1),
     ("error: failed retrieving file 'x.pkg.tar.zst' from mirror : The requested URL returned error: 404\n", 4),
     ("error: failed to commit transaction (conflicting files)\n", 1),
@@ -70,7 +70,7 @@ def test_classify(bash, tmp_path, output, code):
 
 PACMAN_FILES = """
 case "$1" in
-	-Slq) [ "$2" = plinius ] && printf '%s\\n' muga plinius-software; exit 0 ;;
+	-Slq) [ "$2" = plinius ] && printf '%s\\n' muga pocketarch-software; exit 0 ;;
 	-Qqo) case "$2" in /usr/owned*) echo other; exit 0 ;; esac; exit 1 ;;
 esac
 exit 2
@@ -90,7 +90,7 @@ def stray(bash, fake_bin, tmp_path):
 def test_stray_files_of_our_packages_get_overwrite_options(stray):
     r = stray("error: failed to commit transaction (conflicting files)\n"
               "muga: /usr/lib/python3.14/site-packages/muga/panorama.py exists in filesystem\n"
-              "plinius-software: /usr/share/plinius-software/old file.txt exists in filesystem\n"
+              "pocketarch-software: /usr/share/plinius-software/old file.txt exists in filesystem\n"
               "Errors occurred, no packages were upgraded.\n")
     assert r.returncode == 0
     assert r.stdout.splitlines() == ["--overwrite=usr/lib/python3.14/site-packages/muga/panorama.py",
@@ -300,10 +300,10 @@ def test_install_missing_file_on_the_server_leaves_the_system_alone(install, fak
 
 
 def test_install_held_by_approval(install):
-    r = install("glibc", S_RC=1, S_OUT=":: plinius-freigabe-5-1 and glibc-2.45-1 are in conflict")
+    r = install("glibc", S_RC=1, S_OUT=":: pocketarch-freigabe-5-1 and glibc-2.45-1 are in conflict")
     assert r.returncode == 8 and "held back" in r.stderr
     # Also when the download run already stops there
-    r = install("glibc", SW_RC=1, SW_OUT=":: glibc-2.45-1 and plinius-freigabe-5-1 are in conflict")
+    r = install("glibc", SW_RC=1, SW_OUT=":: glibc-2.45-1 and pocketarch-freigabe-5-1 are in conflict")
     assert r.returncode == 8
 
 

@@ -19,7 +19,7 @@ import pytest
 
 from dhw_harness import PKG, build_harness, kv, run, sandboxed_source
 
-SRC = PKG / "plinius-dictate" / "plinius-dictated.c"
+SRC = PKG / "pocketarch-dictate" / "plinius-dictated.c"
 
 HARNESS = r"""
 #define _GNU_SOURCE
@@ -1070,7 +1070,7 @@ def service_built(tmp_path_factory):
     if shutil.which("glib-compile-schemas") is None:
         pytest.skip("no glib-compile-schemas")
     (d / "schemas").mkdir()
-    shutil.copy(PKG / "plinius-dictate" / "org.plinius.dictate.gschema.xml", d / "schemas")
+    shutil.copy(PKG / "pocketarch-dictate" / "org.plinius.dictate.gschema.xml", d / "schemas")
     subprocess.run(["glib-compile-schemas", str(d / "schemas")], check=True)
     (d / "no-schemas").mkdir()
     (d / "bin").mkdir()

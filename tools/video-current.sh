@@ -1,5 +1,5 @@
 #!/bin/bash
-# Battery current of video decoding: alternates idle, hardware decoding (GStreamer, plinius-vdec)
+# Battery current of video decoding: alternates idle, hardware decoding (GStreamer, mt6878-vdec)
 # and software decoding (FFmpeg) of the same file in real time, logging the battery current.
 # Display off during the run, so that only the decoding differs between the phases.
 # Run on the phone as root:

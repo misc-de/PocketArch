@@ -14,7 +14,7 @@ from gi.repository import Gio
 from conftest import PKG
 from desktop_fakes import FakeGLib, Proxy, Stub, load_gui
 
-DIR = PKG / "plinius-ai"
+DIR = PKG / "pocketarch-ai"
 SCRIPT = DIR / "plinius-ai-assistant.py"
 EVOLUTION = ("EDataServer", "EBook", "EBookContacts", "ECal", "ICalGLib")
 NOW = datetime.datetime.now(datetime.timezone.utc)

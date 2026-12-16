@@ -1,4 +1,4 @@
-# gnome-calls-plinius 0005: the emergency contacts phosh shows on the lock screen.
+# pocketarch-gnome-calls 0005: the emergency contacts phosh shows on the lock screen.
 #
 # handle_get_emergency_contacts () of the prepared tree (from the source cache) is compiled for the
 # host with add_emergency_contact () and add_country_contacts (), against GLib and small stand-ins
@@ -14,7 +14,7 @@ import pytest
 from conftest import PKG, compile_c
 from prepare_helper import SRCDEST, Unavailable, run_prepare
 
-CALLS = PKG / "gnome-calls-plinius"
+CALLS = PKG / "pocketarch-gnome-calls"
 PATCH = next(CALLS.glob("0005-emergency-calls-*.patch"))
 
 HARNESS = r"""
@@ -145,7 +145,7 @@ def prepared(tmp_path_factory):
         pytest.skip("no source cache (build/cache/sources)")
     work = tmp_path_factory.mktemp("prepared")
     try:
-        r = run_prepare("gnome-calls-plinius", work)
+        r = run_prepare("pocketarch-gnome-calls", work)
     except Unavailable as e:
         pytest.skip(str(e))
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]

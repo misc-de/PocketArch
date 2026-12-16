@@ -1,7 +1,7 @@
 # Steps (cc-steps-panel.c), a page of Health: today's steps against the daily goal, the last seven
 # days with their total and average, the switch and the goal (org.plinius.steps), clearing the
 # history. plinius-steps-daemon is a fake on the test's session bus with the interface of
-# pkgbuilds/plinius-steps/plinius-steps-daemon.py. The panel is listed only with plinius-steps.
+# pkgbuilds/pocketarch-steps/plinius-steps-daemon.py. The panel is listed only with plinius-steps.
 
 import datetime
 import re
@@ -16,7 +16,7 @@ from gcc_harness import (build_panel, call, click, dump, gcc_session, gcc_world,
 NAME = "org.plinius.Steps1"
 PATH = "/org/plinius/Steps1"
 SCHEMA = "org.plinius.steps"
-XML = re.search(r'XML = """(.*?)"""', (PKG / "plinius-steps" / "plinius-steps-daemon.py").read_text(), re.S).group(1)
+XML = re.search(r'XML = """(.*?)"""', (PKG / "pocketarch-steps" / "plinius-steps-daemon.py").read_text(), re.S).group(1)
 
 GLUE = r'''
 #include "gcc_driver.h"

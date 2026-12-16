@@ -1,6 +1,6 @@
 # The USB quick setting of Phosh speaks the phone's languages.
 #
-# phosh-plinius 0141: every string of the USB tile (plugins/usb-quick-setting: its state, the rows
+# pocketarch-phosh 0141: every string of the USB tile (plugins/usb-quick-setting: its state, the rows
 # and notices of its page, "USB Settings", the plugin's name) is translated in every language of
 # the phone and not fuzzy; 0082 had already brought the webcam and power texts. "USB" stays as it
 # is. Without the source cache only the patch is checked; with it prepare() runs on the pinned
@@ -15,7 +15,7 @@ from conftest import PKG
 from prepare_helper import SRCDEST, Unavailable, run_prepare
 from test_desktop_app_menu_languages import LANGS, XGETTEXT, added_to, applied, entries, translations
 
-PHOSH = PKG / "phosh-plinius"
+PHOSH = PKG / "pocketarch-phosh"
 TILE = next(PHOSH.glob("0141-po-*.patch"))
 OFF = next(PHOSH.glob("0140-plugins-USB-*.patch"))
 PLUGIN = "plugins/usb-quick-setting"
@@ -54,7 +54,7 @@ def test_the_new_notice_is_the_one_0140_shows():
 def phosh(tmp_path_factory):
     work = tmp_path_factory.mktemp("phosh-usb-tile")
     try:
-        r = run_prepare("phosh-plinius", work)
+        r = run_prepare("pocketarch-phosh", work)
     except Unavailable as e:
         pytest.skip(str(e))
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]

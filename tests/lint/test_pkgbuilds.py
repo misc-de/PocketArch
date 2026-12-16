@@ -14,7 +14,7 @@ ARCHES = ("", "_aarch64", "_x86_64")
 # Files that are versioned next to a PKGBUILD on purpose without being a source
 NOT_SOURCES = {
     "PKGBUILD", ".gitignore", "README.md", "LICENSE.upstream",
-    "plinius-freigabe/kern.list",       # written and read by tools/freigabe.py
+    "pocketarch-freigabe/kern.list",    # written and read by tools/freigabe.py
     "plinius-kernel/not-taken.txt",     # read by tools/publish-kernel-cves.sh
 }
 
@@ -84,7 +84,7 @@ def local_name(entry):
     return name if url else target.rsplit("/", 1)[-1]
 
 
-# The checksum arrays makepkg checks; a package may use any of them (gtk3-plinius keeps Arch's
+# The checksum arrays makepkg checks; a package may use any of them (pocketarch-gtk3 keeps Arch's
 # b2sums), with the hash to compare local files against
 SUMS = {"sha256sums": hashlib.sha256, "b2sums": hashlib.blake2b}
 

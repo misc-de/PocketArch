@@ -1,10 +1,10 @@
-# phosh-plinius 0147: the Share Audio quick setting. It is on while plinius-auracast's broadcast
+# pocketarch-phosh 0147: the Share Audio quick setting. It is on while plinius-auracast's broadcast
 # runs and then shows the password (if there is one) in place of its name; without the daemon on
 # the bus it is off. A tap stops a running broadcast (also from the lock screen) or starts one
 # (only unlocked), one call at a time, with a timeout that covers WirePlumber's restart; a long
 # press opens Settings > Bluetooth > Share Audio. update () and on_clicked () run as they are,
 # compiled against GLib with a proxy and a shell that only record what is done; 0148 translates
-# the tile's words in every language, and the tile is among the quick settings of phosh-plinius'
+# the tile's words in every language, and the tile is among the quick settings of pocketarch-phosh'
 # defaults.
 
 import re
@@ -14,7 +14,7 @@ import pytest
 
 from conftest import PKG, compile_c
 
-PHOSH = PKG / "phosh-plinius"
+PHOSH = PKG / "pocketarch-phosh"
 DIR = "plugins/auracast-quick-setting"
 SOURCE = f"{DIR}/auracast-quick-setting.c"
 TILE_PATCH = next(PHOSH.glob("0147-plugins-Share-Audio-quick-setting.patch"))
@@ -184,7 +184,7 @@ def test_the_tiles_page_and_defaults(tree):
     # Hidden without the daemon, which the tile does not start by itself
     assert '#define DAEMON "/usr/lib/plinius-auracast/plinius-auracast-daemon"' in source
     assert "G_DBUS_PROXY_FLAGS_DO_NOT_AUTO_START_AT_CONSTRUCTION" in source
-    pkgbuild = (PKG / "plinius-auracast" / "PKGBUILD").read_text()
+    pkgbuild = (PKG / "pocketarch-auracast" / "PKGBUILD").read_text()
     assert '"$pkgdir/usr/lib/plinius-auracast/plinius-auracast-daemon"' in pkgbuild
 
 

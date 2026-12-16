@@ -1,5 +1,5 @@
 /*
- * Harness for access-request.c of phosh-plinius 0111 (included from the patch, see
+ * Harness for access-request.c of pocketarch-phosh 0111 (included from the patch, see
  * test_desktop_phosh_access_request.py): the request of an open access dialog, which goes away
  * when xdg-desktop-portal closes it or its caller leaves the bus. On the session bus of the
  * test (a private dbus-daemon) it owns org.plinius.Test and serves at /test:

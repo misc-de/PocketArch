@@ -12,7 +12,7 @@ import pytest
 
 from dhw_harness import PKG, build_harness, kv, run, sandboxed_source
 
-SRC = PKG / "plinius-backlight-wake" / "plinius-backlight-wake.c"
+SRC = PKG / "pocketarch-backlight-wake" / "plinius-backlight-wake.c"
 
 HARNESS = r"""
 #include <signal.h>

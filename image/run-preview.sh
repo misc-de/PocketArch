@@ -72,7 +72,7 @@ case $ARCH in
 esac
 
 # Local repo for the VM (server line of [plinius-local] in mkpreview.sh): new packages of ours
-# and approvals (plinius-freigabe) arrive via pacman -Syu, as later from the server to the device.
+# and approvals (pocketarch-freigabe) arrive via pacman -Syu, as later from the server to the device.
 # Only on 127.0.0.1, which the VM reaches as 10.0.2.2. If one is already running, keep using it.
 repo_port=${PREVIEW_REPO_PORT:-45461}
 if ! (exec 3<>"/dev/tcp/127.0.0.1/$repo_port") 2>/dev/null; then

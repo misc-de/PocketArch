@@ -1,4 +1,4 @@
-"""bluetoothd with LE Audio (device-volla-ansuz, bluetooth-le-audio.conf, docs/PLAN-AURACAST.md).
+"""bluetoothd with LE Audio (plinius-device, bluetooth-le-audio.conf, docs/PLAN-AURACAST.md).
 
 BlueZ offers BAP, BASS and its other LE Audio profiles only with its experimental interfaces, and
 a broadcast source only with the kernel's ISO socket, an experimental kernel feature bluetoothd
@@ -7,8 +7,8 @@ switches on at start (--kernel=UUID). The drop-in replaces the start line of Arc
 import pathlib
 import re
 
-DEVICE = pathlib.Path(__file__).resolve().parents[2] / "pkgbuilds" / "device-volla-ansuz"
-APPARMOR = DEVICE.parent / "plinius-apparmor"
+DEVICE = pathlib.Path(__file__).resolve().parents[2] / "pkgbuilds" / "plinius-device"
+APPARMOR = DEVICE.parent / "pocketarch-apparmor"
 DROPIN = DEVICE / "bluetooth-le-audio.conf"
 
 # The kernel's ISO socket feature (net/bluetooth/mgmt.c iso_socket_uuid, BlueZ's

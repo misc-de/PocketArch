@@ -114,7 +114,7 @@ class Repo:
         return log.read_text().splitlines() if log.exists() else []
 
     def local_repo(self, packages, keyring_fpr=FPR):
-        """packages: {name: version}; plinius-keyring is added with keyring_fpr (None: left out)."""
+        """packages: {name: version}; pocketarch-keyring is added with keyring_fpr (None: left out)."""
         self.local.mkdir(parents=True, exist_ok=True)
         entries = {}
         for name, version in packages.items():
@@ -122,11 +122,11 @@ class Repo:
             (self.local / fn).write_bytes(f"package {name} {version}".encode())
             entries[f"{name}-{version}"] = {"FILENAME": fn, "NAME": name, "VERSION": version}
         if keyring_fpr is not None:
-            fn = "plinius-keyring-1-1-any.pkg.tar.zst"
-            write_tar(self.local / fn, {".PKGINFO": "pkgname = plinius-keyring\n",
+            fn = "pocketarch-keyring-1-1-any.pkg.tar.zst"
+            write_tar(self.local / fn, {".PKGINFO": "pkgname = pocketarch-keyring\n",
                                         "usr/share/pacman/keyrings/plinius-trusted":
                                             f"{keyring_fpr}:4:\n"})
-            entries["plinius-keyring-1-1"] = {"FILENAME": fn, "NAME": "plinius-keyring",
+            entries["pocketarch-keyring-1-1"] = {"FILENAME": fn, "NAME": "pocketarch-keyring",
                                               "VERSION": "1-1"}
         write_db(self.local / "plinius-local.db.tar.gz", entries)
         return entries
@@ -258,7 +258,7 @@ def test_stamp_of_write_stamp_passes_the_device_check(repo, tmp_path, monkeypatc
     # real, so only the signature check is left out.
     out = channel_with_database(tmp_path)
     ok(repo.lib(f'write_stamp stable "{out}" {FPR}'))
-    stamp = load_script(PKG / "plinius-software" / "plinius-repo-stamp", "repo_stamp_for_tools")
+    stamp = load_script(PKG / "pocketarch-software" / "plinius-repo-stamp", "repo_stamp_for_tools")
     conf = tmp_path / "pacman.conf"
     conf.write_text("[plinius]\nServer = https://plinius.example/repo/$arch\n")
     files = {"plinius.stamp": (out / "plinius.stamp").read_bytes(), "plinius.stamp.sig": b"sig"}
@@ -519,7 +519,7 @@ def test_publish_needs_a_local_repo(repo):
 
 def test_publish_needs_the_keyring_package_with_this_key(repo):
     repo.local_repo({"foo": "1-1"}, keyring_fpr=None)
-    fails(repo.run("publish.sh"), "plinius-keyring missing")
+    fails(repo.run("publish.sh"), "pocketarch-keyring missing")
     repo.local_repo({"foo": "1-1"}, keyring_fpr="F" * 40)
     fails(repo.run("publish.sh"), "does not contain the key")
     assert not repo.pub.exists()
@@ -572,7 +572,7 @@ def test_publish_to_beta(repo):
     (repo.beta / "old-0-1-aarch64.pkg.tar.zst.sig").write_text("old sig")
     r = ok(repo.run("publish.sh"))
     pkgs = ["bar-2-1-aarch64.pkg.tar.zst", "foo-1-1-aarch64.pkg.tar.zst",
-            "plinius-keyring-1-1-any.pkg.tar.zst"]
+            "pocketarch-keyring-1-1-any.pkg.tar.zst"]
     for p in pkgs:
         assert (repo.beta / p).read_bytes() == (repo.local / p).read_bytes()
         assert (repo.beta / (p + ".sig")).read_text() == sig(repo.beta / p)
@@ -786,9 +786,9 @@ def candidate_world(repo):
     device_files(repo.volla, packages="# chip\ndevice-foo  # its own\n")
     (repo.volla / "image").mkdir()
     (repo.volla / "image/mkimage.sh").write_text("packages=(\n\tbase phosh\n\tmodemmanager\n)\n")
-    (repo.volla / "pkgbuilds/plinius-apps").mkdir(parents=True)
+    (repo.volla / "pkgbuilds/pocketarch-apps").mkdir(parents=True)
     # snapshot and phosh-tour come as our -plinius packages, not from ALARM
-    (repo.volla / "pkgbuilds/plinius-apps/recommended.list").write_text(
+    (repo.volla / "pkgbuilds/pocketarch-apps/recommended.list").write_text(
         "# apps\nsnapshot\nphosh-tour\nfirefox\n")
     # freigabe as a module (the file conflicts step imports it) and a fixed conflict report
     (repo.tools / "freigabe.py").write_text(f'''
@@ -822,7 +822,7 @@ def test_candidate_result_new_findings_then_accepted(repo):
     assert len(ns) == 1
     args = ns[0][ns[0].index("ns_run") + 1:]
     assert args[0] == str(repo.build / "chroot/root") and args[2] == str(repo.local)
-    assert args[6:] == ["foo", "plinius-keyring", "--", "base", "phosh", "modemmanager", "device-foo",
+    assert args[6:] == ["foo", "pocketarch-keyring", "--", "base", "phosh", "modemmanager", "device-foo",
                         "firefox"]
     report = sorted((repo.build / "candidate").glob("*-aarch64.txt"))[-1].read_text()
     assert "== 2. File conflicts" in report and "== Result" in report
@@ -978,21 +978,21 @@ def test_android_image_missing(repo, tmp_path):
     out.mkdir()
     db = tmp_path / "plinius.db.tar.gz"
     entries = {"waydroid-plinius-1.6.3-26": {"FILENAME": "waydroid-plinius-1.6.3-26-any.pkg.tar.zst",
-                                             "NAME": "waydroid-plinius", "VERSION": "1.6.3-26"}}
+                                             "NAME": "pocketarch-waydroid", "VERSION": "1.6.3-26"}}
     write_db(db, entries)
     ok(repo.lib(f'android_image_missing "{db}" "{out}"'))
     (out / "android.json").write_text("{}\n")
     assert repo.lib(f'android_image_missing "{db}" "{out}"').returncode == 1
     (out / "android.json").unlink()
-    # Only waydroid-plinius itself asks for the image, not a package named alike
+    # Only pocketarch-waydroid itself asks for the image, not a package named alike
     write_db(db, {"waydroid-plinius-extra-1-1": {"FILENAME": "waydroid-plinius-extra-1-1-any.pkg.tar.zst",
                                                  "NAME": "waydroid-plinius-extra", "VERSION": "1-1"}})
     assert repo.lib(f'android_image_missing "{db}" "{out}"').returncode == 1
 
 
 def test_publish_stops_waydroid_without_an_android_image(repo):
-    repo.local_repo({"foo": "1-1", "waydroid-plinius": "1.6.3-26"})
-    fails(repo.run("publish.sh"), "waydroid-plinius goes to beta, but beta has no Android image")
+    repo.local_repo({"foo": "1-1", "pocketarch-waydroid": "1.6.3-26"})
+    fails(repo.run("publish.sh"), "pocketarch-waydroid goes to beta, but beta has no Android image")
     assert not repo.beta.exists()  # stopped before anything changed
     fails(repo.run("publish.sh", "--stable"), "run tools/publish-android.sh IMAGES first")
     # The very first state of a channel: publish-android.sh needs beta's database
@@ -1004,18 +1004,18 @@ def test_publish_stops_waydroid_without_an_android_image(repo):
 
 
 def test_release_stops_waydroid_without_an_android_image(repo):
-    repo.local_repo({"foo": "1-1", "waydroid-plinius": "1.6.3-26"})
+    repo.local_repo({"foo": "1-1", "pocketarch-waydroid": "1.6.3-26"})
     ok(repo.run("publish.sh", "--no-android"))
-    fails(repo.run("release.sh"), "waydroid-plinius goes to stable, but beta has no Android image")
+    fails(repo.run("release.sh"), "pocketarch-waydroid goes to stable, but beta has no Android image")
     fails(repo.run("release.sh", "--dry-run"), "run tools/publish-android.sh IMAGES first")
     assert not repo.stable.exists()
     fails(repo.run("release.sh", "--later"), "usage: tools/release.sh [--dry-run] [--no-android]")
     r = ok(repo.run("release.sh", "--no-android"))
-    assert "releasing waydroid-plinius without an Android image (--no-android)" in r.stderr
+    assert "releasing pocketarch-waydroid without an Android image (--no-android)" in r.stderr
     assert not (repo.stable / "android.json").exists()
     # publish.sh --stable hands --no-android on to release.sh
     r = ok(repo.run("publish.sh", "--stable", "--no-android"))
-    assert "releasing waydroid-plinius without an Android image (--no-android)" in r.stderr
+    assert "releasing pocketarch-waydroid without an Android image (--no-android)" in r.stderr
     ok(repo.run("publish-android.sh", str(android_images(repo)), **PROPS))
     r = ok(repo.run("release.sh"))
     assert (repo.stable / "android.json").exists()
@@ -1034,7 +1034,7 @@ def test_stamp_with_android_passes_the_device_check(repo, tmp_path, monkeypatch)
     out = channel_with_database(tmp_path)
     (out / "android.json").write_bytes(b'{"version": "23.2"}\n')
     ok(repo.lib(f'write_stamp stable "{out}" {FPR}'))
-    stamp = load_script(PKG / "plinius-software" / "plinius-repo-stamp", "repo_stamp_android_for_tools")
+    stamp = load_script(PKG / "pocketarch-software" / "plinius-repo-stamp", "repo_stamp_android_for_tools")
     files = {n: (out / n).read_bytes() for n in ("plinius.stamp", "plinius.stamp.sig", "android.json")}
     monkeypatch.setattr(stamp, "plinius_server", lambda: "https://plinius.example/repo/aarch64")
     monkeypatch.setattr(stamp, "signed", lambda data, signature: True)

@@ -6,12 +6,12 @@
 # Nothing of the builder: no SSH key for root or plinius, no SSH host keys, an empty machine-id,
 # no pacman keyring (each phone makes its own), no package cache, no shell history, and no
 # password: root and plinius stay locked, the phone asks for a PIN at its first start
-# (plinius-greeter, the mark Plinius Boot looks for).
+# (pocketarch-greeter, the mark Plinius Boot looks for).
 # Nothing that is Volla's and MediaTek's alone: vendor.img and vendor_dlkm.img stay out (mkimage.sh
 # -V); vendor.sha256 names them as pinned, Plinius Boot copies them from Volla OS on the phone, and
 # the file system keeps room for them.
 # Everything a phone needs: [plinius] with signed packages only from an https server and
-# plinius-keyring to check them, android-rootfs.img and system_dlkm.img and UT's init_boot.img as
+# pocketarch-keyring to check them, android-rootfs.img and system_dlkm.img and UT's init_boot.img as
 # pinned in devices/DEVICE/ut-build.sha256, plinius-kernel's kernel in zImage and boot.img (there inside
 # valid AVB data) with an older plinius-kernel kept as the fallback, and the boot images and
 # ramdisk with the password prompt that Plinius Boot writes.
@@ -135,7 +135,7 @@ for user in root plinius; do
 	check eval "grep -Eq '^$user:[!*][^:\$]*:' <<< \"\$shadow\"" -- "$user has no password"
 done
 check exists /usr/lib/systemd/system/plinius-greeter-password.path \
-	-- "the phone asks for a PIN at its first start (plinius-greeter)"
+	-- "the phone asks for a PIN at its first start (pocketarch-greeter)"
 
 # --- nothing of Volla's and MediaTek's alone ---
 pins=$(content /usr/share/plinius-boot/vendor.sha256)
@@ -160,8 +160,8 @@ plinius=$(awk '/^\[/ { on = ($0 == "[plinius]") } on' <<< "$pacman_conf")
 check eval 'grep -qx "SigLevel = Required" <<< "$plinius"' -- "[plinius] takes signed packages only"
 check eval 'grep -Eqx "Server = https://[A-Za-z0-9._:/-]+" <<< "$plinius"' -- "[plinius] comes from an https server"
 installed=$(entries /var/lib/pacman/local)
-check eval 'grep -Eq " plinius-keyring-[^ ]+-[^ ]+ " <<< "$installed"' \
-	-- "plinius-keyring is installed"
+check eval 'grep -Eq " pocketarch-keyring-[^ ]+-[^ ]+ " <<< "$installed"' \
+	-- "pocketarch-keyring is installed"
 for name in android-rootfs system_dlkm; do
 	check matches "/var/lib/lxc/android/$name.img" "$DEVICE_DIR/ut-build.sha256" "android/$name.img" \
 		-- "$name.img as pinned in devices/$DEVICE/ut-build.sha256"
@@ -171,7 +171,7 @@ check matches /usr/share/plinius-boot/ut/init_boot.img "$DEVICE_DIR/ut-build.sha
 # UT's vendor_boot.img without systempart= on its command line (tools/boot-files.sh), so no pin
 check exists /usr/share/plinius-boot/ut/vendor_boot.img -- "UT's vendor_boot.img for halium-rebuild"
 for name in vendor_boot init_boot; do
-	# The ones with the password prompt of plinius-crypt, which Plinius Boot writes
+	# The ones with the password prompt of pocketarch-crypt, which Plinius Boot writes
 	check exists "/usr/share/plinius-boot/$name.img" -- "$name.img with the password prompt"
 done
 # The kernel: plinius-kernel's, the one release installed (image/mkimage.sh, image_kernel)

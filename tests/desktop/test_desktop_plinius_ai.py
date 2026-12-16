@@ -18,7 +18,7 @@ from gi.repository import Gio, GLib
 from conftest import PKG
 from desktop_fakes import FakeGLib, Proxy, Stub, load_gui
 
-DIR = PKG / "plinius-ai"
+DIR = PKG / "pocketarch-ai"
 SCRIPT = DIR / "plinius-ai-assistant.py"
 EVOLUTION = ("EDataServer", "EBook", "EBookContacts", "ECal", "ICalGLib")
 
@@ -78,7 +78,7 @@ def test_log_without_xdg_state_home(monkeypatch, tmp_path):
 
 
 # --- the assistant button: plinius-assist's press set for it (org.plinius.assistant-button) ------------------
-BUTTON_SCHEMA = PKG / "plinius-assist" / "org.plinius.assistant-button.gschema.xml"
+BUTTON_SCHEMA = PKG / "pocketarch-assist" / "org.plinius.assistant-button.gschema.xml"
 AI_SCHEMA = DIR / "org.plinius.ai.gschema.xml"
 
 
@@ -406,7 +406,7 @@ def test_units_match_the_package(ai):
     assert not (DIR / "50-plinius-ai-memlock.conf").exists()
     # enabled by the user only: no install script that enables it, the image does not name it
     assert "install=" not in pkgbuild
-    assert "plinius-ai" not in (PKG.parent / "image" / "mkimage.sh").read_text()
+    assert "pocketarch-ai" not in (PKG.parent / "image" / "mkimage.sh").read_text()
     assert "plinius-ai-llm.service" in assistant["Unit"]["Wants"]
 
 
@@ -1439,7 +1439,7 @@ def test_schema_matches_the_assistant(ai):
     assert 'install -Dm644 org.plinius.ai.gschema.xml -t "$pkgdir/usr/share/glib-2.0/schemas"' in (DIR / "PKGBUILD").read_text()
 
 
-# --- the state on the bus: Phosh lights the notch from it (phosh-plinius 0142) -------------------------------
+# --- the state on the bus: Phosh lights the notch from it (pocketarch-phosh 0142) -------------------------------
 class Session:
     """The session bus as the assistant uses it: what it exports, owns, emits and subscribes."""
 
@@ -1583,10 +1583,10 @@ def test_dictation_starts_in_the_language_set(ai, bus, monkeypatch, language, st
 
 
 def test_dictation_depends_on_the_second_try():
-    pkgbuild = (PKG / "plinius-ai" / "PKGBUILD").read_text()
-    assert "'plinius-dictate>=0.5'" in pkgbuild and " plinius-dictate-canary " in pkgbuild
+    pkgbuild = (PKG / "pocketarch-ai" / "PKGBUILD").read_text()
+    assert "'pocketarch-dictate>=0.5'" in pkgbuild and " pocketarch-dictate-canary " in pkgbuild
     # The tokenizer for the hotwords comes with the model
-    assert "'plinius-dictate-models>=1-3'" in pkgbuild
+    assert "'pocketarch-dictate-models>=1-3'" in pkgbuild
 
 
 def test_nothing_heard_ends_the_light(ai, bus):
@@ -4573,7 +4573,7 @@ def test_each_new_kind_goes_to_its_handler(ai, closing, monkeypatch, intent, han
     assert said[-1][0] == "Erledigt."
 
 
-# --- alarms of GNOME Clocks (gnome-clocks-plinius rings them, from suspend too) -----------------------------------
+# --- alarms of GNOME Clocks (pocketarch-gnome-clocks rings them, from suspend too) -----------------------------------
 CLOCKS_XML = """<schemalist><schema id="org.gnome.clocks" path="/org/gnome/clocks/">
 <key name="alarms" type="aa{sv}"><default>[]</default></key></schema></schemalist>"""
 NOW = datetime.datetime(2026, 12, 7, 22, 15, 30).astimezone()  # a Monday evening

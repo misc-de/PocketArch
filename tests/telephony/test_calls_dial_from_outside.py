@@ -1,4 +1,4 @@
-# gnome-calls-plinius 0006: what other programs may make GNOME Calls dial.
+# pocketarch-gnome-calls 0006: what other programs may make GNOME Calls dial.
 #
 # Any program on the session bus could make Calls dial or send a USSD code: a tel: URI, app.dial
 # and app.dial-tel over org.gtk.Actions or org.freedesktop.Application, --dial. Now such a request
@@ -23,7 +23,7 @@ from conftest import PKG, compile_c
 from prepare_helper import SRCDEST, Unavailable, run_prepare
 
 HERE = Path(__file__).resolve().parent
-CALLS = PKG / "gnome-calls-plinius"
+CALLS = PKG / "pocketarch-gnome-calls"
 APP_ID = "org.plinius.TestCalls"
 ACTIONS, FDO_APP = "org.gtk.Actions", "org.freedesktop.Application"
 DIAL_IF = "org.plinius.Calls1"
@@ -48,7 +48,7 @@ def prepared(tmp_path_factory):
         pytest.skip("no source cache (build/cache/sources)")
     work = tmp_path_factory.mktemp("prepared")
     try:
-        r = run_prepare("gnome-calls-plinius", work)
+        r = run_prepare("pocketarch-gnome-calls", work)
     except Unavailable as e:
         pytest.skip(str(e))
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]

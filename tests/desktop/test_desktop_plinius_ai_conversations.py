@@ -12,7 +12,7 @@ from gi.repository import Gio, GLib
 from conftest import PKG
 from desktop_fakes import FakeGLib, Proxy, load_gui
 
-DIR = PKG / "plinius-ai"
+DIR = PKG / "pocketarch-ai"
 SCRIPT = DIR / "plinius-ai-conversations.py"
 ASSISTANT = DIR / "plinius-ai-assistant.py"
 

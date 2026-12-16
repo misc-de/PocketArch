@@ -1,4 +1,4 @@
-# plinius-upower-gauge.service (device-volla-ansuz): the vendor's battery gauge mtk-gauge is a
+# plinius-upower-gauge.service (plinius-device): the vendor's battery gauge mtk-gauge is a
 # power_supply of type Unknown with online=1, which UPower took for an always connected power
 # adapter (OnBattery false while discharging). The unit takes the permission bits of its online
 # attribute before upowerd starts; upowerd runs as root without capabilities and then cannot
@@ -14,7 +14,7 @@ import pytest
 
 from conftest import PKG
 
-DEVICE = PKG / "device-volla-ansuz"
+DEVICE = PKG / "plinius-device"
 UNIT = DEVICE / "plinius-upower-gauge.service"
 ONLINE = "/sys/class/power_supply/mtk-gauge/online"
 

@@ -15,7 +15,7 @@ import pytest
 
 from dhw_harness import PKG, build_harness, run, sandboxed_source
 
-VDEC = PKG / "plinius-vdec"
+VDEC = PKG / "mt6878-vdec"
 HERE = Path(__file__).resolve().parent
 MIB4 = 4 * 1024 * 1024
 H264 = "video/x-h264, stream-format=byte-stream, alignment=au, profile=high"

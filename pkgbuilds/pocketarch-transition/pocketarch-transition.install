@@ -1,0 +1,17 @@
+# pacman install script of the transitional packages: once per transaction it starts the service
+# that removes them all (pocketarch-software's plinius-renamed), which waits for the transaction to
+# end. Without a running system (image build) nothing runs.
+
+post_install() {
+	[ -d /run/systemd/system ] && [ ! -e /run/plinius-renamed ] || return 0
+	# Only once pocketarch-software is there (the first names may come before it)
+	[ -e /usr/lib/systemd/system/plinius-renamed.service ] || return 0
+	[ -d /var/lib/pacman/local/plinius-software-1:1-* ] 2>/dev/null || return 0
+	: >/run/plinius-renamed
+	systemctl daemon-reload 2>/dev/null || true
+	systemctl start --no-block plinius-renamed.service 2>/dev/null || true
+}
+
+post_upgrade() {
+	post_install
+}

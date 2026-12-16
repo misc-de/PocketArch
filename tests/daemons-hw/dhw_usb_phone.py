@@ -14,7 +14,7 @@ from conftest import GCOV_DIR, FakeBin
 from dhw_harness import PKG, build_harness, run, sandboxed_source
 
 HERE = Path(__file__).resolve().parent
-USB = PKG / "plinius-usb"
+USB = PKG / "pocketarch-usb"
 SRC = USB / "plinius-usb.c"
 
 LAYOUT = ("cfg", "run", "var", "udc", "power_supply", "typec", "v4l", "dev", "proc", "etc", "bin",

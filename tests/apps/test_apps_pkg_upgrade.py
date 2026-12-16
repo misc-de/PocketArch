@@ -1,8 +1,8 @@
-# plinius-pkg upgrade (pkgbuilds/plinius-software): the system update as two pacman runs with the
+# plinius-pkg upgrade (pkgbuilds/pocketarch-software): the system update as two pacman runs with the
 # stamp check of [plinius] in between (plinius-repo-stamp, verify_repo): what each exit code of
 # the check does to the update (install, fetch again, warn and install, stop with exit 12), that
 # the sync databases are put back whenever nothing is installed (restore_sync), and that a hold
-# by plinius-freigabe still leaves the system alone.
+# by pocketarch-freigabe still leaves the system alone.
 #
 # The whole script runs, as a copy in tmp_path whose system paths all point into tmp_path, as
 # the unit's inner invocation (PLINIUS_PKG_UNIT=1). pacman, pacman-conf, plinius-repo-stamp,
@@ -15,7 +15,7 @@ import pytest
 
 from conftest import PKG, bash_functions
 
-SCRIPT = PKG / "plinius-software" / "plinius-pkg"
+SCRIPT = PKG / "pocketarch-software" / "plinius-pkg"
 # An absolute path into the running system, outside comments (as in tests/release/release_sim.py)
 SYSTEM_PATH = re.compile(r"(?<![\w.$}/@-])/(dev|proc|sys|usr|var|run|etc|boot)(/|\b)")
 
@@ -235,7 +235,7 @@ def test_failed_sync_puts_the_databases_back_without_a_stamp_check(upgrade):
 
 
 def test_hold_by_approval_puts_the_databases_back(upgrade):
-    r = upgrade(SU_RC=1, SU_OUT=":: plinius-freigabe-5-1 and glibc-2.45-1 are in conflict")
+    r = upgrade(SU_RC=1, SU_OUT=":: pocketarch-freigabe-5-1 and glibc-2.45-1 are in conflict")
     # Nothing changed on the system: "nothing to do" (no Flatpak here)
     assert r.returncode == 6
     assert "system packages wait for approval" in r.stderr

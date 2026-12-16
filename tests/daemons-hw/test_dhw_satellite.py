@@ -10,8 +10,8 @@ import pytest
 
 from dhw_harness import PKG, build_harness, kv, run, sandboxed_source
 
-SRC = PKG / "plinius-satellite" / "plinius-satellite.c"
-PROVIDERS = PKG / "plinius-satellite" / "providers.conf"
+SRC = PKG / "pocketarch-satellite" / "plinius-satellite.c"
+PROVIDERS = PKG / "pocketarch-satellite" / "providers.conf"
 
 HARNESS = r"""
 #include <glib.h>

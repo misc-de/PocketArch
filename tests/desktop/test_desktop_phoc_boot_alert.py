@@ -1,4 +1,4 @@
-# phoc-plinius 0058: while plinius-bootcheck reports a change of the start system that nobody
+# pocketarch-phoc 0058: while plinius-bootcheck reports a change of the start system that nobody
 # accepted, the start-up logo and Phosh's backgrounds are red, without plinius-ambient's effect.
 #
 # src/boot-alert.c runs here as the patch adds it, on files in a directory of the test; how the
@@ -12,10 +12,10 @@ import pytest
 from conftest import PKG, compile_c
 from prepare_helper import Unavailable, run_prepare
 
-PHOC = PKG / "phoc-plinius"
+PHOC = PKG / "pocketarch-phoc"
 PATCH = next(PHOC.glob("0058-render-*.patch"))
-HOOK = (PKG / "plinius-crypt" / "hook").read_text()
-BOOTCHECK = (PKG / "plinius-bootcheck" / "plinius-bootcheck").read_text()
+HOOK = (PKG / "pocketarch-crypt" / "hook").read_text()
+BOOTCHECK = (PKG / "pocketarch-bootcheck" / "plinius-bootcheck").read_text()
 
 
 def new_file(path):
@@ -174,7 +174,7 @@ def test_paths_words_and_color_are_those_of_the_others():
 def prepared(tmp_path_factory):
     work = tmp_path_factory.mktemp("phoc-boot-alert")
     try:
-        r = run_prepare("phoc-plinius", work)
+        r = run_prepare("pocketarch-phoc", work)
     except Unavailable as e:
         pytest.skip(str(e))
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]

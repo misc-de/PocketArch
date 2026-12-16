@@ -36,8 +36,8 @@ cd my-pocketarch
 ```
 
 Three packages fetch signed data from plinius.cais.de on the phone: the web app catalog
-(`plinius-webapps`), the security assessments (`plinius-security`) and the DOS game presets
-(`plinius-dos-installer`). They check the signature against the repository key, which will be
+(`pocketarch-webapps`), the security assessments (`pocketarch-security`) and the DOS game presets
+(`pocketarch-dos-installer`). They check the signature against the repository key, which will be
 yours. With your key, data signed by plinius.cais.de is refused and these three features stay
 empty. Point them at your server:
 
@@ -72,12 +72,12 @@ tools/keygen.sh
 ```
 
 This creates the key in `~/.local/share/plinius/gnupg` (`SIGN_GNUPG` sets another place) and
-writes `pkgbuilds/plinius-keyring` with your key. gpg asks for a passphrase, which
+writes `pkgbuilds/pocketarch-keyring` with your key. gpg asks for a passphrase, which
 `tools/publish.sh` asks for again when it signs. `--no-passphrase` is meant for a dedicated
-build machine only. Commit `pkgbuilds/plinius-keyring`.
+build machine only. Commit `pkgbuilds/pocketarch-keyring`.
 
 Back up the key directory. Store the revocation certificate in `openpgp-revocs.d/` separately.
-Phones trust only the key in `plinius-keyring`. If you lose the key, no phone accepts another
+Phones trust only the key in `pocketarch-keyring`. If you lose the key, no phone accepts another
 update from you until a new keyring reaches it by other means (a new image, or by hand).
 
 ## 4. Face models
@@ -86,7 +86,7 @@ update from you until a new keyring reaches it by other means (a new image, or b
 tools/face-models.sh
 ```
 
-This converts the face models of `plinius-face`, reproducibly and pinned by the PKGBUILD's
+This converts the face models of `mt6878-face`, reproducibly and pinned by the PKGBUILD's
 checksums. They are too large for git.
 
 ## 5. Build every package
@@ -98,20 +98,20 @@ tools/build-all.sh
 
 `build-all.sh` builds every package directory git knows into `build/repo/local`. Each package
 comes after the packages of ours it needs. Before the first build it checks the build chroots,
-the local source files of every PKGBUILD, and that `plinius-keyring` carries your signing key.
+the local source files of every PKGBUILD, and that `pocketarch-keyring` carries your signing key.
 It stops at the first failure. Run it again after a fix, and it goes on where it stopped: packages
 already built at their PKGBUILD's version are skipped. To build one package on its own, use
 `tools/build.sh NAME`.
 
 ## 6. Approve the ALARM versions
 
-The phone takes every package that is not ours from Arch Linux ARM (ALARM). `plinius-freigabe`
+The phone takes every package that is not ours from Arch Linux ARM (ALARM). `pocketarch-freigabe`
 holds back ALARM updates that could break our packages until you have approved them:
 
 ```
 tools/candidate.sh       # does everything install together and link against the mirrors? (green = 0)
-tools/freigabe.py        # writes the approval into pkgbuilds/plinius-freigabe/PKGBUILD
-tools/build-all.sh       # builds the new plinius-freigabe
+tools/freigabe.py        # writes the approval into pkgbuilds/pocketarch-freigabe/PKGBUILD
+tools/build-all.sh       # builds the new pocketarch-freigabe
 ```
 
 If the mirrors moved on while you were building, `freigabe.py` names the packages that were built
@@ -134,7 +134,7 @@ tools/publish.sh --stable --no-android                  # sign everything → bu
 REPO_TARGET=you@your.host:/srv/http/repo tools/upload-repo.sh
 ```
 
-`--no-android` is needed while your channels have no Android image: `waydroid-plinius` sets
+`--no-android` is needed while your channels have no Android image: `pocketarch-waydroid` sets
 Android up only from the image of the phone's channel, so `publish.sh` and `release.sh` stop
 without one. With your own LineageOS build for Waydroid (`system.img`, `vendor.img`),
 `tools/publish-android.sh IMAGES` puts it into beta and `tools/release.sh` takes it to stable;

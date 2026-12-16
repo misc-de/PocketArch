@@ -1,4 +1,4 @@
-# Host tests of our GNOME Control Center panel files (pkgbuilds/gnome-control-center-plinius/
+# Host tests of our GNOME Control Center panel files (pkgbuilds/pocketarch-gnome-control-center/
 # cc-*.c): one file at a time, compiled with the parts of GNOME Settings it needs into a small
 # GTK program (c/gcc_driver.c) that shows the panel in a headless display and runs a script of
 # actions against it, while fake D-Bus services answer and record what the panel asks.
@@ -37,8 +37,8 @@ HERE = Path(__file__).resolve().parent
 CDIR = HERE / "c"
 STUBS = CDIR / "stubs"
 UI = HERE / "ui"
-GCC = PKG / "gnome-control-center-plinius"
-NAME = "gnome-control-center-plinius"
+GCC = PKG / "pocketarch-gnome-control-center"
+NAME = "pocketarch-gnome-control-center"
 CACHE = REPO / "build" / "test-cache" / "gcc"
 # The stable branch the pinned commit is on (PKGBUILD); its newest commit in the mirror stands in
 # when the mirror lacks the pinned one (fetched on the build server only): the difference is
@@ -326,7 +326,7 @@ class Program:
 
 def build_panel(session, out_dir, name, files, glue, *, replacements=None, allow=(), pkgs=(),
                 flags=(), upstream=(), sources=()):
-    """Compile files (our panel files, names in pkgbuilds/gnome-control-center-plinius) with the
+    """Compile files (our panel files, names in pkgbuilds/pocketarch-gnome-control-center) with the
     glue into the test program out_dir/name. replacements: {file: [(old, new)]}, new may use
     {root}, the directory that stands for / of the system. upstream: more files of the tree
     (relative to its root) to compile. sources: more C files (paths) compiled as they are, e.g.

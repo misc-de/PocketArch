@@ -1,4 +1,4 @@
-# The microphone key of the on-screen keyboard (stevia-plinius 0002, 0008, 0009, 0012, 0013):
+# The microphone key of the on-screen keyboard (pocketarch-stevia 0002, 0008, 0009, 0012, 0013):
 # Stevia's own code with our patches, built on the host (stevia_harness.py), driven by
 # c/stevia_dictation_harness.c:
 #

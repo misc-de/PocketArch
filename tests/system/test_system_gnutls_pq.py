@@ -35,7 +35,7 @@ LINE = ("default-priority-string = NORMAL:-GROUP-ALL:+GROUP-X25519-MLKEM768:+GRO
         "+GROUP-FFDHE8192")
 
 
-SCRIPT = PKG / "plinius-security" / "plinius-gnutls-pq"
+SCRIPT = PKG / "pocketarch-security" / "plinius-gnutls-pq"
 
 
 class Result:
@@ -195,11 +195,11 @@ def test_usage(pq, args):
 
 
 def test_hook_runs_after_gnutls_changes():
-    hook = (PKG / "plinius-security" / "plinius-gnutls-pq.hook").read_text()
+    hook = (PKG / "pocketarch-security" / "plinius-gnutls-pq.hook").read_text()
     assert "Type = Package\nTarget = gnutls\n" in hook
     assert "Operation = Install\nOperation = Upgrade\n" in hook
     assert "Exec = /usr/lib/plinius-security/plinius-gnutls-pq add\n" in hook
-    pkgbuild = (PKG / "plinius-security" / "PKGBUILD").read_text()
+    pkgbuild = (PKG / "pocketarch-security" / "PKGBUILD").read_text()
     assert "plinius-gnutls-pq -t \"$pkgdir/usr/lib/plinius-security\"" in pkgbuild
     assert "plinius-gnutls-pq.hook -t \"$pkgdir/usr/share/libalpm/hooks\"" in pkgbuild
 

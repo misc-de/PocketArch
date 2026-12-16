@@ -1,4 +1,4 @@
-# phoc-plinius 0048: a fullscreen window on the desktop's screen (a TV) fills it from the top.
+# pocketarch-phoc 0048: a fullscreen window on the desktop's screen (a TV) fills it from the top.
 # phoc_view_set_fullscreen() moved the window before marking it fullscreen, so 0041 still took
 # it for a floating one and kept its top below the taskbar: a video sat 48 pixels too low.
 # The fullscreen branch runs here as 0048 leaves it, and as it was before, together with
@@ -11,7 +11,7 @@ import pytest
 from conftest import PKG, compile_c
 from test_desktop_phoc_bar_clearance import helper as keep_helper
 
-PATCH = next((PKG / "phoc-plinius").glob("0048-view-*.patch"))
+PATCH = next((PKG / "pocketarch-phoc").glob("0048-view-*.patch"))
 
 HARNESS = r"""
 #include <glib.h>

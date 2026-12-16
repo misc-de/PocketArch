@@ -17,7 +17,7 @@ import pytest
 from apps_gpgkeys import gpg_keys  # noqa: F401  (fixture)
 from conftest import PKG, load_script
 
-DIR = PKG / "plinius-webapps"
+DIR = PKG / "pocketarch-webapps"
 SCRIPT = DIR / "plinius-webapps-catalog"
 
 

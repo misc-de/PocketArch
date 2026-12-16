@@ -1,4 +1,4 @@
-# phoc-plinius 0047: a window brought from the phone to the desktop on a TV (or an app's first window
+# pocketarch-phoc 0047: a window brought from the phone to the desktop on a TV (or an app's first window
 # there) comes in at least a desktop's size: two thirds of the usable width, three quarters of the
 # usable height. A remembered size counts above that, a smaller one (an app's minimal size, its
 # phone size) grows to it; without one the window comes in that size, centered.
@@ -14,7 +14,7 @@ import pytest
 from conftest import PKG, compile_c
 from prepare_helper import Unavailable, run_prepare
 
-PHOC = PKG / "phoc-plinius"
+PHOC = PKG / "pocketarch-phoc"
 PATCH = next(PHOC.glob("0047-view-*.patch"))
 
 
@@ -41,7 +41,7 @@ def test_pkgbuild_applies_it_and_bumps_pkgrel():
 def prepared(tmp_path_factory):
     work = tmp_path_factory.mktemp("phoc-size")
     try:
-        r = run_prepare("phoc-plinius", work)
+        r = run_prepare("pocketarch-phoc", work)
     except Unavailable as e:
         pytest.skip(str(e))
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]

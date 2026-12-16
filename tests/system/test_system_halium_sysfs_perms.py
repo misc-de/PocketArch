@@ -1,4 +1,4 @@
-# device-volla-ansuz: halium-sysfs-perms.rc, bound over the powershare HAL's rc file. The vendor's
+# plinius-device: halium-sysfs-perms.rc, bound over the powershare HAL's rc file. The vendor's
 # init.mt6878.rc makes sysfs files writable for everyone (Android keeps apps away with SELinux);
 # the file gives them back to root and the group system once the container's init has run its
 # boot actions. Checked here: every file found writable for everyone on the phone is covered,
@@ -12,8 +12,8 @@ import pytest
 
 from conftest import PKG
 
-RC = PKG / "device-volla-ansuz" / "halium-sysfs-perms.rc"
-PKGBUILD = PKG / "device-volla-ansuz" / "PKGBUILD"
+RC = PKG / "plinius-device" / "halium-sysfs-perms.rc"
+PKGBUILD = PKG / "plinius-device" / "PKGBUILD"
 
 # find /sys/devices /sys/kernel /sys/module /sys/class /sys/power /sys/fs -type f -perm -0002 on
 # the phone, 2026-12-11 (container running, after boot). /sys/class links resolved to the path

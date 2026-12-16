@@ -1,4 +1,4 @@
-# phosh-plinius 0117/0118: a card of a running app swiped at least halfway away and held there for
+# pocketarch-phosh 0117/0118: a card of a running app swiped at least halfway away and held there for
 # a second asks whether to force quit the app. Two parts of the patch are compiled for the host as
 # they are: plinius-force-quit.c (c/phosh_force_quit_harness.c), which finds the app's units on
 # the user's systemd and kills them, against a fake systemd manager on a private session bus; and
@@ -16,7 +16,7 @@ import pytest
 
 from conftest import PKG, REPO, compile_c, load_script
 
-PHOSH = PKG / "phosh-plinius"
+PHOSH = PKG / "pocketarch-phosh"
 PATCH = next(PHOSH.glob("0117-overview-*.patch"))
 PO_PATCH = next(PHOSH.glob("0118-po-*.patch"))
 C = Path(__file__).parent / "c"

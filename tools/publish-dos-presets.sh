@@ -1,9 +1,9 @@
 #!/bin/bash
-# Publishes the DOS Installer's list of games (pkgbuilds/plinius-dos-installer/presets.json)
+# Publishes the DOS Installer's list of games (pkgbuilds/pocketarch-dos-installer/presets.json)
 # as the list the app fetches before an installation, so that a new game needs no package
 # update. The published copy carries its publication time ("updated": the app refuses a list
 # older than the one it keeps) and a detached signature made with the repository key
-# (tools/keygen.sh), which the app checks against plinius-keyring, as for the CVE assessments.
+# (tools/keygen.sh), which the app checks against pocketarch-keyring, as for the CVE assessments.
 #
 # Usage: PRESETS_TARGET=user@host:/path/to/dos [PRESETS_SSH_PORT=22]
 #        [PRESETS_SSH_OPTS="-o ..."] tools/publish-dos-presets.sh
@@ -11,13 +11,13 @@ set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 
 target=${PRESETS_TARGET:?set PRESETS_TARGET=user@host:/path/to/dos}
-src=$PKGBUILDS/plinius-dos-installer/presets.json
-keyring=$PKGBUILDS/plinius-keyring/plinius.gpg
+src=$PKGBUILDS/pocketarch-dos-installer/presets.json
+keyring=$PKGBUILDS/pocketarch-keyring/plinius.gpg
 out=$BUILD/dos-presets
 fpr=$(sign_key)
 [[ -n $fpr ]] || die "no signing key in $SIGN_GNUPG, run tools/keygen.sh first"
-grep -q "^$fpr:" "$PKGBUILDS/plinius-keyring/plinius-trusted" ||
-	die "plinius-keyring does not contain the key $fpr"
+grep -q "^$fpr:" "$PKGBUILDS/pocketarch-keyring/plinius-trusted" ||
+	die "pocketarch-keyring does not contain the key $fpr"
 
 mkdir -p "$out"
 tmp=$(mktemp -d)
@@ -25,7 +25,7 @@ trap 'command rm -rf "$tmp"' EXIT
 
 msg "Checking and stamping $src"
 # The checks the app makes on what a preset asks for, and the publication time
-PYTHONPATH=$PKGBUILDS python3 -I - "$src" "$tmp/presets.json" "$PKGBUILDS/plinius-dos-installer" <<'EOF'
+PYTHONPATH=$PKGBUILDS python3 -I - "$src" "$tmp/presets.json" "$PKGBUILDS/pocketarch-dos-installer" <<'EOF'
 import json, sys, time, types
 pkg = types.ModuleType("dosinstall")
 pkg.__path__ = [sys.argv[3]]
@@ -66,12 +66,12 @@ EOF
 msg "Signing with $fpr"
 GNUPGHOME=$SIGN_GNUPG gpg --batch --yes --quiet --local-user "$fpr" --detach-sign --no-armor \
 	-o "$tmp/presets.json.sig" "$tmp/presets.json"
-# The same check the app makes: gpgv with nothing but the key from plinius-keyring
+# The same check the app makes: gpgv with nothing but the key from pocketarch-keyring
 mkdir -m 700 "$tmp/home"
 gpg --batch --quiet --homedir "$tmp/home" --dearmor -o "$tmp/keyring.gpg" "$keyring"
 status=$(gpgv --homedir "$tmp/home" --status-fd 1 --keyring "$tmp/keyring.gpg" \
 	"$tmp/presets.json.sig" "$tmp/presets.json" 2>/dev/null) || true
-[[ $status == *"VALIDSIG $fpr"* ]] || die "the signature does not verify against plinius-keyring"
+[[ $status == *"VALIDSIG $fpr"* ]] || die "the signature does not verify against pocketarch-keyring"
 install -m644 "$tmp/presets.json" "$tmp/presets.json.sig" "$out/"
 
 msg "Uploading to $target"

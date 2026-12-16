@@ -1,7 +1,7 @@
 # Device facts and phone settings (cc-plinius-device.c): the processor name and the scale base
 # from the device package's /usr/share/plinius/device.conf, the installed RAM from the device
 # tree's memory nodes (/proc/device-tree), the virtualization row About leaves out, the scale
-# steps of the built-in panel with their labels, and the "Notch" row bound to phosh-plinius'
+# steps of the built-in panel with their labels, and the "Notch" row bound to pocketarch-phosh'
 # org.plinius.display. Every path is in the program's root in tmp.
 
 import pytest

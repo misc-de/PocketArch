@@ -1,4 +1,4 @@
-# phosh-plinius 0119-0121: the lock screen at startup and its emergency parts.
+# pocketarch-phosh 0119-0121: the lock screen at startup and its emergency parts.
 #
 # 0121: Phosh locks before it has a top bar. The lock screen's content waits until the top bar
 # shows the status icons it showed the last time and stayed unchanged for a moment (top-panel.c),
@@ -26,7 +26,7 @@ import pytest
 from conftest import PKG, compile_c
 from prepare_helper import SRCDEST, Unavailable, run_prepare
 
-PHOSH = PKG / "phosh-plinius"
+PHOSH = PKG / "pocketarch-phosh"
 CENTER = next(PHOSH.glob("0119-lockscreen-*.patch"))
 LOOK = next(PHOSH.glob("0120-emergency-menu-*.patch"))
 REVEAL = next(PHOSH.glob("0121-shell-*.patch"))
@@ -911,7 +911,7 @@ def prepared(tmp_path_factory):
         pytest.skip("no source cache (build/cache/sources)")
     work = tmp_path_factory.mktemp("prepared")
     try:
-        r = run_prepare("phosh-plinius", work)
+        r = run_prepare("pocketarch-phosh", work)
     except Unavailable as e:
         pytest.skip(str(e))
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]

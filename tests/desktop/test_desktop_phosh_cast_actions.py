@@ -1,4 +1,4 @@
-# phosh-plinius 0113: a TV's row in the cast quick setting gets a button for each thing Schwupp
+# pocketarch-phosh 0113: a TV's row in the cast quick setting gets a button for each thing Schwupp
 # offers for it (its Actions property: the phone's screen, a YouTube link, a video from the phone,
 # the desktop); speakers get none, the active row says what the TV gets. cast-quick-setting.c is
 # rebuilt from the patches that touch it (0019 makes it) and its get_actions (),
@@ -13,7 +13,7 @@ import pytest
 
 from conftest import PKG, compile_c
 
-PHOSH = PKG / "phosh-plinius"
+PHOSH = PKG / "pocketarch-phosh"
 SOURCE = "plugins/cast-quick-setting/cast-quick-setting.c"
 PO_PATCH = next(PHOSH.glob("0114-po-The-cast-quick-setting.patch"))
 CAST_PATCH = next(PHOSH.glob("0113-cast-quick-setting-*.patch"))

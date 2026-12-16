@@ -13,7 +13,7 @@ import desktop_fakes as fakes
 from conftest import PKG
 from desktop_mainrun import run_as_main
 
-UDFPS = PKG / "plinius-udfps" / "plinius-udfps.py"
+UDFPS = PKG / "pocketarch-udfps" / "plinius-udfps.py"
 
 
 @pytest.fixture(scope="module")

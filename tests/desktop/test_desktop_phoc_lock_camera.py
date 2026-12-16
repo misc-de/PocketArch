@@ -1,4 +1,4 @@
-# phoc-plinius 0053: the camera Phosh opens from its lock screen shows over it. The lock screen is
+# pocketarch-phoc 0053: the camera Phosh opens from its lock screen shows over it. The lock screen is
 # a layer surface on the overlay layer, every window lies below it; a new privileged global,
 # plinius_lock_camera_manager_v1, lets the shell name the process of the camera, whose windows
 # are then drawn above the overlay layer and get the touches there.
@@ -18,7 +18,7 @@ import pytest
 from conftest import PKG, compile_c
 from prepare_helper import Unavailable, run_prepare
 
-PHOC = PKG / "phoc-plinius"
+PHOC = PKG / "pocketarch-phoc"
 PATCH = next(PHOC.glob("0053-desktop-*.patch"))
 XML = "protocols/plinius-lock-camera-v1.xml"
 
@@ -445,7 +445,7 @@ def test_the_camera_covers_the_whole_output():
 def prepared(tmp_path_factory):
     work = tmp_path_factory.mktemp("phoc-lock-camera-prepare")
     try:
-        r = run_prepare("phoc-plinius", work)
+        r = run_prepare("pocketarch-phoc", work)
     except Unavailable as e:
         pytest.skip(str(e))
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]

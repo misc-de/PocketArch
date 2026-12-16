@@ -6,7 +6,7 @@ import pytest
 from conftest import PKG
 from system_helpers import rewritten_copy, run
 
-SRC = PKG / "plinius-health"
+SRC = PKG / "pocketarch-health"
 
 
 class Health:

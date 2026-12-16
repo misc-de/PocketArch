@@ -12,7 +12,7 @@ import pytest
 
 from conftest import PKG, load_script
 
-CRYPT = PKG / "plinius-crypt"
+CRYPT = PKG / "pocketarch-crypt"
 # PyGObject of the host warns about its own GLib bindings
 pytestmark = pytest.mark.filterwarnings("ignore::DeprecationWarning")
 LV_HEADER = bytes.fromhex("191100006c00f000b0010000")
@@ -567,7 +567,7 @@ def test_glass_background_solid_is_the_packages_black_default(tmp_path):
     hook = (CRYPT / "hook").read_text()
     assert r"printf '\031\021\000\000\001\000\001\000\004\000\000\000\000\000\000\377'" in hook
     # Both packages make their default that way, without a wallpaper to derive it from
-    for pkg in ("plinius-crypt", "plinius-crypt-ramdisk"):
+    for pkg in ("pocketarch-crypt", "plinius-crypt-ramdisk"):
         pkgbuild = (CRYPT.parent / pkg / "PKGBUILD").read_text()
         assert "python3 glass-background.py --solid '#000000' glass-background.bin" in pkgbuild, pkg
         assert "blobs" not in pkgbuild and "gnome-backgrounds" not in pkgbuild, pkg

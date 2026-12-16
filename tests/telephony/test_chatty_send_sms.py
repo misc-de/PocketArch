@@ -1,4 +1,4 @@
-# chatty-plinius 0003: the voice assistant sends an SMS through Chatty, nobody else may.
+# pocketarch-chatty 0003: the voice assistant sends an SMS through Chatty, nobody else may.
 #
 # Chatty used to export app.send-sms, so every program on the session bus could send an SMS
 # through it (org.gtk.Actions.Activate). Now org.plinius.Chatty1.SendSms (number, text) does it,
@@ -22,7 +22,7 @@ from conftest import PKG, compile_c
 from prepare_helper import SRCDEST, Unavailable, run_prepare
 
 HERE = Path(__file__).resolve().parent
-CHATTY = PKG / "chatty-plinius"
+CHATTY = PKG / "pocketarch-chatty"
 APP_ID = "org.plinius.TestChatty"
 SMS_IF = "org.plinius.Chatty1"
 
@@ -38,7 +38,7 @@ def source(tmp_path_factory):
         pytest.skip("no source cache (build/cache/sources)")
     work = tmp_path_factory.mktemp("prepared")
     try:
-        r = run_prepare("chatty-plinius", work)
+        r = run_prepare("pocketarch-chatty", work)
     except Unavailable as e:
         pytest.skip(str(e))
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]

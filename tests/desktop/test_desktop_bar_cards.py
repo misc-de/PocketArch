@@ -15,7 +15,7 @@ from conftest import PKG, load_script
 from desk_fake_gtk3 import Button, Grid, Label, Scale, Switch, ToggleButton
 from test_desktop_menu_windows import by_namespace, common, pactl_stub, tk  # noqa: F401
 
-DESK = PKG / "plinius-desktop"
+DESK = PKG / "pocketarch-desktop"
 
 
 def labels(widget):

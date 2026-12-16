@@ -32,7 +32,7 @@ import pytest
 
 from conftest import PKG
 
-DOS = PKG / "plinius-dos-installer"
+DOS = PKG / "pocketarch-dos-installer"
 SECURITY_CONTEXT = "wp_security_context_manager_v1"
 # The session's runtime folder, before the tests point XDG_RUNTIME_DIR elsewhere
 SESSION_RUNTIME = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"

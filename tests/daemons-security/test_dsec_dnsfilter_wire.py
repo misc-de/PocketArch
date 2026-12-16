@@ -11,7 +11,7 @@ import pytest
 from conftest import PKG
 from dsec_helpers import CDIR, build, run_harness
 
-DNSFILTER = PKG / "plinius-dnsfilter"
+DNSFILTER = PKG / "pocketarch-dnsfilter"
 CFLAGS = ["-Wno-unused-parameter", "-Wno-missing-field-initializers"]
 
 

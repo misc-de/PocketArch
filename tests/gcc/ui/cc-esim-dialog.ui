@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- pkgbuilds/gnome-control-center-plinius/cc-esim-dialog.blp as GtkBuilder XML, written by hand
+<!-- pkgbuilds/pocketarch-gnome-control-center/cc-esim-dialog.blp as GtkBuilder XML, written by hand
      (tests/gcc: the host has no blueprint-compiler; test_gcc_blp_ui_match.py checks that the ids,
      classes and signal handlers still match the .blp) -->
 <interface domain="plinius-control-center">

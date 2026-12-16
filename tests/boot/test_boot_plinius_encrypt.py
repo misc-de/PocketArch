@@ -11,8 +11,8 @@ import pytest
 
 from conftest import PKG
 
-ENCRYPT = PKG / "plinius-crypt" / "plinius-encrypt"
-REBUILD = PKG / "plinius-crypt" / "rebuild-initramfs"
+ENCRYPT = PKG / "pocketarch-crypt" / "plinius-encrypt"
+REBUILD = PKG / "pocketarch-crypt" / "rebuild-initramfs"
 
 
 def check_paths(text, allowed):

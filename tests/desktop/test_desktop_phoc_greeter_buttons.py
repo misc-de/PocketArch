@@ -1,4 +1,4 @@
-# phoc-plinius 0056: the power button in the greeter. phoc offers clients a keyboard only for
+# pocketarch-phoc 0056: the power button in the greeter. phoc offers clients a keyboard only for
 # devices udev calls one; the phone's buttons are keys to udev (ID_INPUT_KEY), not a keyboard. Phosh
 # subscribes to the keys it wants, but plinius-greeter runs on phoc alone and has only wl_keyboard:
 # the power button did nothing there.
@@ -15,7 +15,7 @@ import pytest
 from conftest import PKG, compile_c
 from prepare_helper import Unavailable, run_prepare
 
-PHOC = PKG / "phoc-plinius"
+PHOC = PKG / "pocketarch-phoc"
 PATCH = next(PHOC.glob("0056-seat-*.patch"))
 
 
@@ -35,7 +35,7 @@ def test_pkgbuild_applies_it_after_0055_and_bumps_pkgrel():
 
 def test_only_the_phone_session_starts_phoc_with_a_shell():
     """The greeter's phoc has no shell, which is what 0056 goes by"""
-    session = (PKG / "plinius-greeter" / "plinius-greeter-session").read_text()
+    session = (PKG / "pocketarch-greeter" / "plinius-greeter-session").read_text()
     (start,) = re.findall(r"^systemd-cat .* phoc (.*)$", session, re.M)
     assert "-S" not in start.split() and "--shell" not in start
 
@@ -44,7 +44,7 @@ def test_only_the_phone_session_starts_phoc_with_a_shell():
 def prepared(tmp_path_factory):
     work = tmp_path_factory.mktemp("phoc-greeter-buttons")
     try:
-        r = run_prepare("phoc-plinius", work)
+        r = run_prepare("pocketarch-phoc", work)
     except Unavailable as e:
         pytest.skip(str(e))
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]

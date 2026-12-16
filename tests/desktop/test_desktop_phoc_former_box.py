@@ -1,4 +1,4 @@
-# phoc-plinius 0050: the area a window left is drawn anew on every screen it covered.
+# pocketarch-phoc 0050: the area a window left is drawn anew on every screen it covered.
 # view_update_position () and view_update_size () damaged the view before a change through its
 # surfaces only, which already have the new size when the client's answer comes in. Firefox
 # brought from the desktop on a TV to the phone had its desktop width (1280 px from x 0) for a
@@ -14,7 +14,7 @@ import pytest
 
 from conftest import PKG, compile_c
 
-PHOC = PKG / "phoc-plinius"
+PHOC = PKG / "pocketarch-phoc"
 PATCH = next(PHOC.glob("0050-view-*.patch"))
 
 HARNESS = r"""

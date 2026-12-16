@@ -1,4 +1,4 @@
-# phoc-plinius 0042, with the desktop on a TV and plinius-remote as its touchpad on the phone:
+# pocketarch-phoc 0042, with the desktop on a TV and plinius-remote as its touchpad on the phone:
 # - a touch on the remote's window does not count as the user being on the phone, so a window
 #   opened meanwhile from the desktop opens on the TV (the click the touchpad makes counts);
 # - a floating window that answers with another size than asked for stays below the TV's bar
@@ -12,7 +12,7 @@ import pytest
 
 from conftest import PKG, compile_c
 
-PATCH = next((PKG / "phoc-plinius").glob("0042-cursor-view-*.patch"))
+PATCH = next((PKG / "pocketarch-phoc").glob("0042-cursor-view-*.patch"))
 
 PRESS_HARNESS = r"""
 #include <glib.h>
@@ -201,5 +201,5 @@ def test_the_setting_says_so_and_the_patch_is_complete():
     assert re.search(r"\+#include <math.h>\n #include <wlr/types/wlr_subcompositor.h>",
                      file_part("src/view.c"))
     assert "Co-Authored-By" in text
-    pkgbuild = (PKG / "phoc-plinius" / "PKGBUILD").read_text()
+    pkgbuild = (PKG / "pocketarch-phoc" / "PKGBUILD").read_text()
     assert pkgbuild.count(PATCH.name) == 2       # in source=() and applied in prepare()

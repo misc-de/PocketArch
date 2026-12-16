@@ -1,0 +1,13 @@
+[Unit]
+Description=Remove the empty packages left from renaming
+# One of them stands for all: they are removed together
+ConditionPathExistsGlob=/var/lib/pacman/local/plinius-software-1:1-*
+After=multi-user.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemd-inhibit --what=shutdown:sleep --who=plinius-renamed --why="Removing empty packages" /usr/lib/plinius-software/plinius-renamed
+TimeoutStartSec=20min
+
+[Install]
+WantedBy=multi-user.target

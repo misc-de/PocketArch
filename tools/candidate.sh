@@ -2,7 +2,7 @@
 # Checks whether our packages still work with the current state of the mirrors, before an
 # approval (docs/PAKETIERUNG.md, "Prüf-Pipeline"). Runs without the device, in a fresh overlay
 # copy of the build chroot:
-#   1. resolution: every package of the local repo (except plinius-freigabe) installs together
+#   1. resolution: every package of the local repo (except pocketarch-freigabe) installs together
 #      with the current mirror state, the image selection included
 #   2. file conflicts with ALARM (tools/check-conflicts.py)
 #   3. ABI: ldd -r on every ELF file of our packages (missing libraries, undefined symbols)
@@ -45,13 +45,13 @@ mkdir -p "$work"/{upper,ovl,merged}
 
 # Newest version of each of our packages, without debug packages and the approval itself
 mapfile -t ours < <(bsdtar -xOf "$LOCALREPO/plinius-local.db.tar.gz" '*/desc' |
-	awk '/^%NAME%/ { getline; print }' | sort -u | grep -vxE '.*-debug|plinius-freigabe')
+	awk '/^%NAME%/ { getline; print }' | sort -u | grep -vxE '.*-debug|pocketarch-freigabe')
 # The rest of the image (image/mkimage.sh, devices/DEVICE/packages) comes from ALARM and pulls in what users have
 load_supported_device
 image_pkgs=$(sed -n '/^packages=(/,/)$/p' "$VOLLA_DIR/image/mkimage.sh" | tr -d '()' |
 	sed 's/^packages=//' | tr -s ' \t\n' '\n' | grep -v '^$'; device_packages)
 # snapshot, phosh-tour and gnome-clocks come as our -plinius builds of them (replaces=)
-recommended=$(grep -v '^#' "$PKGBUILDS/plinius-apps/recommended.list" | grep -vxE 'snapshot|phosh-tour|gnome-clocks' || true)
+recommended=$(grep -v '^#' "$PKGBUILDS/pocketarch-apps/recommended.list" | grep -vxE 'snapshot|phosh-tour|gnome-clocks' || true)
 
 {
 	echo "Candidate check $stamp, $ARCH"
@@ -105,7 +105,7 @@ ns_run '
 	image=("$@")
 	# The approval holds back exactly what is being checked here. Software and the device package
 	# depend on it: count it as installed without installing it, as a new approval would be.
-	free=(--assume-installed "plinius-freigabe=$(date +%Y%m%d.%H%M)-1")
+	free=(--assume-installed "pocketarch-freigabe=$(date +%Y%m%d.%H%M)-1")
 	# The build chroot already has packages a fresh device does not (iptables, which the image
 	# replaces with iptables-legacy): answer "remove" to such conflicts (ALPM_QUESTION_CONFLICT_PKG)
 	free+=(--ask=4)

@@ -1,4 +1,4 @@
-# phosh-plinius 0142: light at the notch while the voice assistant (plinius-ai) listens (a beam
+# pocketarch-phosh 0142: light at the notch while the voice assistant (plinius-ai) listens (a beam
 # to both sides that moves with the voice like an equalizer) or works out the answer (a wobbling
 # rim); white in dark mode. The drawing, the fading, the loudness the bars follow and the beam's
 # length of src/assistant-glow.c are taken from the patch as they are and compiled into
@@ -15,10 +15,10 @@ import pytest
 
 from conftest import PKG, compile_c
 
-PHOSH = PKG / "phosh-plinius"
+PHOSH = PKG / "pocketarch-phosh"
 PATCH = next(PHOSH.glob("0142-assistant-glow-*.patch"))
 HARNESS = Path(__file__).parent / "c/phosh_assistant_glow_harness.c"
-ASSISTANT = PKG / "plinius-ai/plinius-ai-assistant.py"
+ASSISTANT = PKG / "pocketarch-ai/plinius-ai-assistant.py"
 
 # The notch as on the phone: a hole of 15 logical px radius, the rim reaching 18 px beyond it, the
 # beam 37 px (half a centimetre) to each side. The centre sits on a pixel corner.

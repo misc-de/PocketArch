@@ -10,7 +10,7 @@ from gi.repository import Gio, GLib
 import desktop_fakes as fakes
 from conftest import PKG, load_script
 
-SPEAK = PKG / "plinius-speech" / "plinius-speak"
+SPEAK = PKG / "pocketarch-speech" / "plinius-speak"
 
 
 @pytest.fixture(scope="module")

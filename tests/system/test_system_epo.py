@@ -12,9 +12,9 @@ import pytest
 from conftest import PKG
 from system_helpers import rewritten_copy, run
 
-EPO = PKG / "plinius-epo" / "plinius-epo"
-EPO_SET = PKG / "plinius-epo" / "plinius-epo-set"
-SHIPPED_CONF = (PKG / "plinius-epo" / "plinius-epo.conf").read_text()
+EPO = PKG / "mt6878-epo" / "plinius-epo"
+EPO_SET = PKG / "mt6878-epo" / "plinius-epo-set"
+SHIPPED_CONF = (PKG / "mt6878-epo" / "plinius-epo.conf").read_text()
 # The file ships switched off; most tests start from it switched on
 CONF_ON = SHIPPED_CONF.replace("\nenabled=no\n", "\nenabled=yes\n")
 CONF_OFF = SHIPPED_CONF

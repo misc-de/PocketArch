@@ -1,4 +1,4 @@
-# gnome-usage-plinius: which processes Usage lists as an app of their own. The patches are Vala and
+# pocketarch-gnome-usage: which processes Usage lists as an app of their own. The patches are Vala and
 # only built in the package; these tests check that each one replaces what it must and that the
 # PKGBUILD applies them in order with matching checksums.
 
@@ -11,14 +11,14 @@ import pytest
 
 from conftest import PKG
 
-DIR = PKG / "gnome-usage-plinius"
+DIR = PKG / "pocketarch-gnome-usage"
 WAYDROID = DIR / "0005-app-item-Count-Waydroid-s-nested-cgroups-as-Waydroid.patch"
 HIDDEN = DIR / "0006-app-item-Keep-services-with-a-hidden-launcher-under-.patch"
 NO_USER = DIR / "0007-app-item-Show-no-user-for-Waydroid-s-items.patch"
 CACHED = DIR / "0008-app-item-Count-the-processes-Android-only-caches-as-.patch"
 MEMORY = DIR / "0009-memory-Charge-apps-their-GPU-memory-list-the-rest-un.patch"
 SERVICES = DIR / "0010-app-item-Count-the-services-an-app-s-launcher-names-.patch"
-ASSISTANT = PKG / "plinius-ai" / "org.plinius.Assistant.desktop"
+ASSISTANT = PKG / "pocketarch-ai" / "org.plinius.Assistant.desktop"
 
 
 def lines(patch, sign):
@@ -261,8 +261,8 @@ def test_services_a_launcher_names_count_for_its_app(app_services, tmp_path):
 def test_the_assistant_and_its_services_are_one_entry(app_services, tmp_path):
     # The real launcher: the assistant and its language model, each a user service of plinius-ai,
     # count for "Assistant" with its icon
-    units = {"plinius-ai-assistant.service": PKG / "plinius-ai",
-             "plinius-ai-llm.service": PKG / "plinius-ai"}
+    units = {"plinius-ai-assistant.service": PKG / "pocketarch-ai",
+             "plinius-ai-llm.service": PKG / "pocketarch-ai"}
     for unit, pkg in units.items():
         assert (pkg / unit).is_file(), unit
         assert unit in (pkg / "PKGBUILD").read_text()

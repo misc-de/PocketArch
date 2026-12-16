@@ -1,4 +1,4 @@
-# Word completion of the on-screen keyboard (stevia-plinius 0015): the core pos-words.c, built
+# Word completion of the on-screen keyboard (pocketarch-stevia 0015): the core pos-words.c, built
 # on the host with a harness that drives it command by command. What it completes from, how
 # learned words rank and are kept, and which language's list a layout gets.
 
@@ -10,7 +10,7 @@ import pytest
 
 from conftest import PKG, compile_c
 
-STEVIA = PKG / "stevia-plinius"
+STEVIA = PKG / "pocketarch-stevia"
 
 HARNESS = r"""
 #include "pos-words.h"

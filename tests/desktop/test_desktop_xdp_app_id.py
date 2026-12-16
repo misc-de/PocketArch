@@ -1,4 +1,4 @@
-# xdg-desktop-portal-plinius 0001: an app Phosh starts by D-Bus activation runs in the unit
+# pocketarch-xdg-desktop-portal 0001: an app Phosh starts by D-Bus activation runs in the unit
 # dbus-broker has systemd start for it (dbus-:1.2-org.gnome.Fractal@0.service); the portal reads
 # its app id from there instead of giving it "" (then every app without an id shared one entry of
 # the permission store, e.g. the camera). The pattern is taken from the patch and run with GLib's
@@ -11,7 +11,7 @@ import pytest
 
 from conftest import PKG
 
-DIR = PKG / "xdg-desktop-portal-plinius"
+DIR = PKG / "pocketarch-xdg-desktop-portal"
 PATCH = DIR / "0001-app-info-host-Take-the-app-id-of-an-app-started-by-D-Bus-activation.patch"
 
 

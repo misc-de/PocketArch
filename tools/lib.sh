@@ -50,11 +50,11 @@ repo_send_filter() {
 	echo "- *"
 }
 
-# android_image_missing DB DIR: true when the database DB holds waydroid-plinius, which sets
+# android_image_missing DB DIR: true when the database DB holds pocketarch-waydroid, which sets
 # Android up from the channel's image only, but the channel DIR has no Android image
 # (android.json, tools/publish-android.sh): phones of that channel could not set Android up
 android_image_missing() {
-	[[ ! -f $2/android.json ]] && db_versions "$1" | grep -q '^waydroid-plinius '
+	[[ ! -f $2/android.json ]] && db_versions "$1" | grep -q '^pocketarch-waydroid '
 }
 
 # Prints the number of parallel compile jobs. A machine with a battery is a notebook: from 20:00
@@ -77,7 +77,7 @@ build_jobs() {
 # says which channel this is, since when, and which database it vouches for: the SHA-256 of the
 # file plinius.db links to (plinius.db.tar.gz, what pacman downloads as plinius.db) and of its
 # signature. plinius.stamp.sig is signed with the repo key. Devices (plinius-repo-stamp in
-# plinius-software) compare it with the database pacman fetched: a server that hands out an old
+# pocketarch-software) compare it with the database pacman fetched: a server that hands out an old
 # database (devices would never hear of updates again), beta's on the stable path, or a stamp
 # without its database is noticed. A channel with an Android image (android.json, see
 # tools/publish-android.sh) has it named too, by its SHA-256 (plinius-repo-stamp android). Run it

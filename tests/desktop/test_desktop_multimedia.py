@@ -15,7 +15,7 @@ import pytest
 
 from conftest import PKG, load_script
 
-PKGDIR = PKG / "plinius-multimedia"
+PKGDIR = PKG / "pocketarch-multimedia"
 HOST = PKGDIR / "multimedia-host"
 VIDEO = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
 

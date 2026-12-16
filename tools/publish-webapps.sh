@@ -1,9 +1,9 @@
 #!/bin/bash
-# Publishes the catalog of web apps (pkgbuilds/plinius-webapps/catalog.json) as the catalog that
+# Publishes the catalog of web apps (pkgbuilds/pocketarch-webapps/catalog.json) as the catalog that
 # Settings > Apps > Web Apps > Add > Search fetches, so that a new entry needs no package update.
 # The published copy carries its publication time ("updated": the phone refuses a catalog older
 # than the one it keeps) and a detached signature made with the repository key (tools/keygen.sh),
-# which the phone checks against plinius-keyring, as for the DOS Installer's list of games.
+# which the phone checks against pocketarch-keyring, as for the DOS Installer's list of games.
 # The icons (webapps-icons.tar, tools/webapps-icons.py) go to icons/<id>.png next to it, each
 # named in the catalog by its SHA-256 ("icon"): a phone takes an icon only with that checksum.
 # The readable list on the website (webapps.html) comes from the same file with site/publish.sh.
@@ -14,15 +14,15 @@ set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 
 target=${WEBAPPS_TARGET:?set WEBAPPS_TARGET=user@host:/path/to/webapps}
-src=$PKGBUILDS/plinius-webapps/catalog.json
-icons=$PKGBUILDS/plinius-webapps/webapps-icons.tar
-helper=$PKGBUILDS/plinius-webapps/plinius-webapps-catalog
-keyring=$PKGBUILDS/plinius-keyring/plinius.gpg
+src=$PKGBUILDS/pocketarch-webapps/catalog.json
+icons=$PKGBUILDS/pocketarch-webapps/webapps-icons.tar
+helper=$PKGBUILDS/pocketarch-webapps/plinius-webapps-catalog
+keyring=$PKGBUILDS/pocketarch-keyring/plinius.gpg
 out=$BUILD/webapps
 fpr=$(sign_key)
 [[ -n $fpr ]] || die "no signing key in $SIGN_GNUPG, run tools/keygen.sh first"
-grep -q "^$fpr:" "$PKGBUILDS/plinius-keyring/plinius-trusted" ||
-	die "plinius-keyring does not contain the key $fpr"
+grep -q "^$fpr:" "$PKGBUILDS/pocketarch-keyring/plinius-trusted" ||
+	die "pocketarch-keyring does not contain the key $fpr"
 
 mkdir -p "$out"
 tmp=$(mktemp -d)
@@ -52,12 +52,12 @@ python3 -I "$helper" --check "$tmp/catalog.json" >/dev/null
 msg "Signing with $fpr"
 GNUPGHOME=$SIGN_GNUPG gpg --batch --yes --quiet --local-user "$fpr" --detach-sign --no-armor \
 	-o "$tmp/catalog.json.sig" "$tmp/catalog.json"
-# The same check the phone makes: gpgv with nothing but the key from plinius-keyring
+# The same check the phone makes: gpgv with nothing but the key from pocketarch-keyring
 mkdir -m 700 "$tmp/home"
 gpg --batch --quiet --homedir "$tmp/home" --dearmor -o "$tmp/keyring.gpg" "$keyring"
 status=$(gpgv --homedir "$tmp/home" --status-fd 1 --keyring "$tmp/keyring.gpg" \
 	"$tmp/catalog.json.sig" "$tmp/catalog.json" 2>/dev/null) || true
-[[ $status == *"VALIDSIG $fpr"* ]] || die "the signature does not verify against plinius-keyring"
+[[ $status == *"VALIDSIG $fpr"* ]] || die "the signature does not verify against pocketarch-keyring"
 install -m644 "$tmp/catalog.json" "$tmp/catalog.json.sig" "$out/"
 command rm -rf "$out/icons"
 mkdir -p "$out/icons"

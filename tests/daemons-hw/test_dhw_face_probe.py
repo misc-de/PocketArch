@@ -13,8 +13,8 @@ import pytest
 
 from dhw_harness import PKG, build_harness, run
 
-FACE = PKG / "plinius-face"
-TFLITE = PKG / "plinius-tflite"
+FACE = PKG / "mt6878-face"
+TFLITE = PKG / "mt6878-tflite"
 
 HARNESS = r"""
 #include <math.h>

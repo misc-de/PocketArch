@@ -11,7 +11,7 @@ from pathlib import Path
 
 from conftest import PKG
 
-BOOT_IMAGE = PKG / "plinius-crypt" / "boot-image"
+BOOT_IMAGE = PKG / "pocketarch-crypt" / "boot-image"
 PAGE = 4096
 VENDOR_HEADER_SIZE = 2128   # AOSP vendor_boot_img_hdr_v4
 BOOT_HEADER_SIZE = 1584     # AOSP boot_img_hdr_v4

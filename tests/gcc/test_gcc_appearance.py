@@ -72,7 +72,7 @@ def program(gcc_session, tmp_path_factory):
 
 @pytest.fixture(scope="module")
 def schemas_without(gcc_session, tmp_path_factory):
-    """A schema directory without phosh-plinius' and plinius-ambient's schemas."""
+    """A schema directory without pocketarch-phosh' and plinius-ambient's schemas."""
     d = tmp_path_factory.mktemp("schemas-without-ours")
     for f in gcc_session.schemas.glob("*.xml"):
         if f.name not in (f"{APPEARANCE}.gschema.xml", f"{AMBIENT}.gschema.xml"):

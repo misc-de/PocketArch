@@ -17,7 +17,7 @@ EMILIA = Path(REPO) / "pkgbuilds" / "emilia"
 OUR_LIST = EMILIA / "gnome-mimeapps.list"
 DESKTOP = EMILIA / "de.cais.Emilia.desktop"
 MUGA_LIST = Path(REPO) / "pkgbuilds" / "muga" / "mimeapps.list"
-RECOMMENDED = Path(REPO) / "pkgbuilds" / "plinius-apps" / "recommended.list"
+RECOMMENDED = Path(REPO) / "pkgbuilds" / "pocketarch-apps" / "recommended.list"
 
 # The audio types gnome-session 49's gnome-mimeapps.list gives to Decibels
 GNOME_AUDIO = """audio/mpeg audio/wav audio/x-aac audio/x-aiff audio/x-ape audio/x-flac audio/x-m4a

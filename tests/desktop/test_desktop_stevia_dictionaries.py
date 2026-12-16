@@ -1,4 +1,4 @@
-# The word suggestions of the on-screen keyboard (stevia-plinius): Stevia's default completer is
+# The word suggestions of the on-screen keyboard (pocketarch-stevia): Stevia's default completer is
 # hunspell in en_US and finds a dictionary by language and region (<lang>_<REGION>.dic in
 # /usr/share/hunspell). Without one it has no completer at all, also with completion-mode on.
 
@@ -6,7 +6,7 @@ import re
 
 from conftest import PKG
 
-PKGBUILD = (PKG / "stevia-plinius" / "PKGBUILD").read_text()
+PKGBUILD = (PKG / "pocketarch-stevia" / "PKGBUILD").read_text()
 
 
 def array(name):
@@ -21,7 +21,7 @@ def test_the_default_dictionary_comes_along():
 
 
 def test_a_dictionary_is_offered_for_every_language_of_the_phone():
-    langs = re.search(r"^_langs=\(([^)]*)\)", (PKG / "plinius-desktop" / "PKGBUILD").read_text(),
+    langs = re.search(r"^_langs=\(([^)]*)\)", (PKG / "pocketarch-desktop" / "PKGBUILD").read_text(),
                       re.M).group(1).split()
     offered = {entry.strip("'").split(":", 1)[0] for entry in array("optdepends")}
     assert all(":" in entry for entry in array("optdepends"))

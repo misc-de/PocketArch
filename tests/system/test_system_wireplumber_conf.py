@@ -5,7 +5,7 @@ import re
 
 from conftest import PKG
 
-AUDIO_CONF = PKG / "device-volla-ansuz" / "50-plinius-audio.conf"
+AUDIO_CONF = PKG / "plinius-device" / "50-plinius-audio.conf"
 
 # The roles of a remote device: what a headset or car kit offers to the phone
 REMOTE_ROLES = {"a2dp_sink", "hfp_hf", "hsp_hs"}

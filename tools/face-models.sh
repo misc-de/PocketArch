@@ -1,6 +1,6 @@
 #!/bin/bash
 # Converts the face models of OpenCV Zoo that are only published as ONNX to TensorFlow Lite for
-# plinius-face: YuNet (finds the face and five points) and SFace (embedding). SFace is too large
+# mt6878-face: YuNet (finds the face and five points) and SFace (embedding). SFace is too large
 # for the repository (38 MB), so both go next to the PKGBUILD (ignored by git), whose checksums
 # pin them. With the tool versions below the conversion is reproducible bit for bit.
 #
@@ -10,7 +10,7 @@
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 
-out=$PKGBUILDS/plinius-face
+out=$PKGBUILDS/mt6878-face
 venv=$BUILD/face-models-venv
 work=$BUILD/face-models
 # OpenCV Zoo at a fixed commit (the model files are in Git LFS)

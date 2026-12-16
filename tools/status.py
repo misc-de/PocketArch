@@ -7,9 +7,9 @@ Three questions, one report:
      follows the stable branch of that release, if there is one: the default branch holds the next
      version, not an update. Also: point releases of further git sources that are pinned on a
      release (wlroots in phoc), newer versions and known vulnerabilities of vendored PyPI packages.
-  2. ALARM: is a package we fork (provides=, e.g. gnome-control-center-plinius → gnome-control-center)
+  2. ALARM: is a package we fork (provides=, e.g. pocketarch-gnome-control-center → gnome-control-center)
      newer on the mirrors than our pkgver? Has ALARM started shipping a package under our name?
-  3. Approval: which coupled packages are newer on the mirrors than plinius-freigabe allows?
+  3. Approval: which coupled packages are newer on the mirrors than pocketarch-freigabe allows?
      Devices hold back every -Syu until they are approved; this is the trigger for tools/candidate.sh.
 
 Usage: [ARCH=x86_64] tools/status.py [--upstream] [--alarm] [--waiting] [PACKAGE...]
@@ -39,7 +39,7 @@ UPSTREAM = {
 }
 
 # Own programs built on an upstream tree: compare upstream against the version of this package
-SAME_UPSTREAM = {"plinius-progress": "buffybox"}
+SAME_UPSTREAM = {"pocketarch-progress": "buffybox"}
 
 # Commit pins on a branch that is neither the default branch nor named after a release
 FOLLOW_BRANCH = {"android-headers": "halium-14.0"}
@@ -49,8 +49,8 @@ FOLLOW_BRANCH = {"android-headers": "halium-14.0"}
 NO_RELEASES = {"ofono2mm"}
 
 # Packages that follow one release series of a project whose repository also holds the next one:
-# gtk3-plinius builds GTK 3.24, the tags of GTK 4 (and its 3.9x previews) are no update for it
-RELEASE_SERIES = {"gtk3-plinius": "3.24"}
+# pocketarch-gtk3 builds GTK 3.24, the tags of GTK 4 (and its 3.9x previews) are no update for it
+RELEASE_SERIES = {"pocketarch-gtk3": "3.24"}
 
 # Tags that are releases: digits separated by dots or underscores, optionally behind a
 # prefix like "v", "release-" or "hostap_". Pre-releases (alpha, beta, rc, dev) are ignored.

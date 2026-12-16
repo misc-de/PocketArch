@@ -152,7 +152,7 @@ def test_read_pin_takes_only_4_to_12_digits(fake_bin, pin):
 
 def test_read_pin_has_the_greeters_bounds(fake_bin):
     # The same rule as the greeter, read from it: a change there shows here
-    text = (REPO / "pkgbuilds/plinius-greeter/plinius-greeter").read_text()
+    text = (REPO / "pkgbuilds/pocketarch-greeter/plinius-greeter").read_text()
     low, high = map(int, re.search(r"^PIN_DIGITS = \((\d+), (\d+)\)$", text, re.M).groups())
     libcrypt()
     for length, ok in ((low - 1, False), (low, True), (high, True), (high + 1, False)):
@@ -410,7 +410,7 @@ def channel(tmp_path, fake_bin):
     keys = Keys(tmp_path, "repo")
     pkgbuilds = tmp_path / "pkgbuilds"
     pkgbuilds.mkdir()
-    (pkgbuilds / "plinius-keyring").symlink_to(keys.dir)
+    (pkgbuilds / "pocketarch-keyring").symlink_to(keys.dir)
     srv = tmp_path / "srv"
     srv.mkdir()
     (srv / "plinius.db").write_bytes(b"the channel's database" * 20)
@@ -447,7 +447,7 @@ def test_channel_db_refuses_a_database_signed_by_another_key(tmp_path, channel):
     Keys(tmp_path, "other").sign(channel.srv / "plinius.db")
     r = channel.run()
     assert r.returncode != 0
-    assert "is not signed by the key in pkgbuilds/plinius-keyring" in r.stderr
+    assert "is not signed by the key in pkgbuilds/pocketarch-keyring" in r.stderr
 
 
 def test_channel_db_refuses_a_tampered_database(channel):
@@ -537,5 +537,5 @@ def test_check_ours_takes_whole_names_only(tmp_path, fake_bin):
 def test_check_ours_runs_on_the_whole_list_before_the_work_starts():
     text = MKIMAGE.read_text()
     call = text.index('check_ours "${packages[@]}"')
-    assert text.index("packages+=(plinius-keyring)") < call
+    assert text.index("packages+=(pocketarch-keyring)") < call
     assert call < text.index('work=$(mktemp -d "$BUILD/work-image.XXXXXX")')

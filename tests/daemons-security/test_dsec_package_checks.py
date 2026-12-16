@@ -9,10 +9,10 @@ import pytest
 from conftest import PKG
 from dsec_helpers import CDIR, build, san_env
 
-DNSFILTER = PKG / "plinius-dnsfilter"
-PINGUARD = PKG / "plinius-pinguard"
-USB = PKG / "plinius-usb"
-SECURITY = PKG / "plinius-security"
+DNSFILTER = PKG / "pocketarch-dnsfilter"
+PINGUARD = PKG / "pocketarch-pinguard"
+USB = PKG / "pocketarch-usb"
+SECURITY = PKG / "pocketarch-security"
 
 # As _cflags() in plinius-dnsfilter's PKGBUILD
 DNSFILTER_CFLAGS = ["-std=gnu11", "-Wall", "-Wextra", "-Wno-unused-parameter",

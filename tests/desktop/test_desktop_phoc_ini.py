@@ -1,7 +1,7 @@
-# phosh-plinius: the phoc.ini a session starts with. Phosh saves mode and scale from Settings with
+# pocketarch-phosh: the phoc.ini a session starts with. Phosh saves mode and scale from Settings with
 # a copy of the whole system phoc.ini (0009); phoc-ini-merge takes the current system file and
 # only mode and scale of each output from that copy, so a device update of the system file (the
-# light sensor's box for phoc-plinius 0034) reaches the user too. phosh-session's part (0104) runs
+# light sensor's box for pocketarch-phoc 0034) reaches the user too. phosh-session's part (0104) runs
 # here as it is in the patch, with the merge script from the package folder.
 
 import os
@@ -12,7 +12,7 @@ import pytest
 
 from conftest import PKG
 
-PHOSH = PKG / "phosh-plinius"
+PHOSH = PKG / "pocketarch-phosh"
 MERGE = PHOSH / "phoc-ini-merge"
 PATCH = next(PHOSH.glob("0104-phosh-session-*.patch"))
 
@@ -161,8 +161,8 @@ def test_session_falls_back_to_the_copy(tmp_path, case):
         assert not (run / "phoc.ini").exists()
 
 
-DEVICE_INI = PKG / "device-volla-ansuz" / "phoc.ini"
-DESKTOP_SESSION = PKG / "plinius-desktop" / "plinius-desktop-session"
+DEVICE_INI = PKG / "plinius-device" / "phoc.ini"
+DESKTOP_SESSION = PKG / "pocketarch-desktop" / "plinius-desktop-session"
 
 
 def device_panel():

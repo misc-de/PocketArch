@@ -482,7 +482,7 @@ def schema_dir(gcc_session, base, variant):
     # GNOME's enums, which the background schemas need (the session's directory lacks them)
     for f in Path("/usr/share/glib-2.0/schemas").glob("org.gnome.desktop.enums.xml"):
         shutil.copy(f, d / f.name)
-    text = (PKG / "plinius-ambient" / f"{AMBIENT}.gschema.xml").read_text()
+    text = (PKG / "pocketarch-ambient" / f"{AMBIENT}.gschema.xml").read_text()
     if variant == "0.5":
         (d / f"{AMBIENT}.gschema.xml").write_text(text)
     elif variant == "0.4":

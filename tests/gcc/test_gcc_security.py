@@ -18,7 +18,7 @@ from gcc_harness import (build_panel, click, dump, gcc_session, gcc_world, inter
 
 NETLOG = "org.plinius.NetLog1"
 NETLOG_PATH = "/org/plinius/NetLog1"
-NETLOG_XML = interface_xml(PKG / "plinius-netlog" / "plinius-netlogd.c", NETLOG)
+NETLOG_XML = interface_xml(PKG / "pocketarch-netlog" / "plinius-netlogd.c", NETLOG)
 PORTAL = "org.freedesktop.portal.Desktop"
 PORTAL_PATH = "/org/freedesktop/portal/desktop"
 PORTAL_XML = """<node><interface name="org.freedesktop.portal.OpenURI">
@@ -236,7 +236,7 @@ def test_screen_lock(program, gcc_world, system, files, subtitle, icon):
 
 
 @pytest.mark.parametrize("state, strength, subtitle, icon", [
-    (None, None, "Not available: plinius-crypt is not installed. Whoever has the phone in hand can "
+    (None, None, "Not available: pocketarch-crypt is not installed. Whoever has the phone in hand can "
      "read its data.", BAD),
     ("off", None, "Not encrypted. Whoever has the phone in hand can read its data.", BAD),
     ("requested", None, "Encryption at the next restart. Until then the data can be read.", WARN),
@@ -976,7 +976,7 @@ def test_times_of_today_and_out_of_range(program, gcc_world, system):
 
 FORWARD_TOOL = "/usr/lib/plinius-forward/plinius-forward-set"
 FORWARD_CONF = "/etc/plinius-forward.conf"
-REAL_FORWARD_TOOL = PKG / "plinius-forward" / "plinius-forward-set"
+REAL_FORWARD_TOOL = PKG / "pocketarch-forward" / "plinius-forward-set"
 FORWARD = "Forward Between Networks"
 
 

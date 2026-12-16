@@ -1,4 +1,4 @@
-# phosh-plinius 0152: with the cards of the running apps below the app grid (overview-running-apps
+# pocketarch-phosh 0152: with the cards of the running apps below the app grid (overview-running-apps
 # "bottom") the folders at the bottom (app-grid-folder-dock) stay at the bottom edge, the cards go
 # between the grid and the folders.
 #
@@ -17,7 +17,7 @@ from broadway_helper import display  # noqa: F401 (a fixture)
 from conftest import PKG, compile_c
 from prepare_helper import Unavailable, run_prepare
 
-PHOSH = PKG / "phosh-plinius"
+PHOSH = PKG / "pocketarch-phosh"
 PATCH = next(PHOSH.glob("0152-overview-*.patch"))
 C = Path(__file__).parent / "c"
 
@@ -43,7 +43,7 @@ def function(code, name):
 def phosh(tmp_path_factory):
     work = tmp_path_factory.mktemp("phosh-folders-below-cards")
     try:
-        r = run_prepare("phosh-plinius", work)
+        r = run_prepare("pocketarch-phosh", work)
     except Unavailable as e:
         pytest.skip(str(e))
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]

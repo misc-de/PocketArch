@@ -1,4 +1,4 @@
-# phoc-plinius 0041: on the desktop on a TV or over VNC a floating window keeps its top inside
+# pocketarch-phoc 0041: on the desktop on a TV or over VNC a floating window keeps its top inside
 # the virtual screen's usable area, so it neither opens nor slides under the taskbar and its
 # title bar stays in reach. The function 0041 adds to view.c runs here as it is in the patch,
 # compiled against GLib with stand-ins for the layout, the outputs and the view.
@@ -10,7 +10,7 @@ import pytest
 
 from conftest import PKG, compile_c
 
-PATCH = next((PKG / "phoc-plinius").glob("0041-view-*.patch"))
+PATCH = next((PKG / "pocketarch-phoc").glob("0041-view-*.patch"))
 
 HARNESS = r"""
 #include <glib.h>

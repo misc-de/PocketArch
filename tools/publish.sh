@@ -9,9 +9,9 @@
 #   --stable      release the new state to stable right away (tools/release.sh), for urgent fixes
 #   --force       publish even if the approval does not match the repo (tools/freigabe.py)
 #   --untested    publish even if a package new for beta has not passed the test gate
-#   --no-android  publish waydroid-plinius even though beta has no Android image yet
+#   --no-android  publish pocketarch-waydroid even though beta has no Android image yet
 #
-# waydroid-plinius sets Android up only from the channel's image (tools/publish-android.sh), so
+# pocketarch-waydroid sets Android up only from the channel's image (tools/publish-android.sh), so
 # without one in beta the state stops here: publish the image first. The very first state of a
 # channel needs --no-android once, as publish-android.sh needs beta's database.
 #
@@ -46,14 +46,14 @@ db=$LOCALREPO/plinius-local.db.tar.gz
 mapfile -t files < <(bsdtar -xOf "$db" '*/desc' | awk '/^%FILENAME%$/ { getline; print }' | sort)
 ((${#files[@]})) || die "no packages in $db"
 
-# Devices verify against plinius-keyring: without a package carrying this key no device can
+# Devices verify against pocketarch-keyring: without a package carrying this key no device can
 # verify the signatures, and an outdated key in the package locks them out
 list=$(printf '%s\n' "${files[@]}")
-keyring=$(grep '^plinius-keyring-' <<< "$list" || true)
-[[ -n $keyring ]] || die "plinius-keyring missing in the local repo, run tools/build.sh plinius-keyring first"
+keyring=$(grep '^pocketarch-keyring-' <<< "$list" || true)
+[[ -n $keyring ]] || die "pocketarch-keyring missing in the local repo, run tools/build.sh pocketarch-keyring first"
 trusted=$(bsdtar -xOf "$LOCALREPO/$keyring" usr/share/pacman/keyrings/plinius-trusted)
 grep -q "^$fpr:" <<< "$trusted" ||
-	die "$keyring does not contain the key $fpr, run tools/keygen.sh and tools/build.sh plinius-keyring"
+	die "$keyring does not contain the key $fpr, run tools/keygen.sh and tools/build.sh pocketarch-keyring"
 
 if ! ARCH=$ARCH "$VOLLA_DIR/tools/freigabe.py" --check; then
 	[[ -n $force ]] || die "approval does not match the repo (tools/freigabe.py), or use --force"
@@ -67,8 +67,8 @@ if ! "$VOLLA_DIR/tools/test-gate.py" check "$db" "$out"; then
 	msg "publishing packages that have not passed the test gate (--untested)"
 fi
 if android_image_missing "$db" "$out"; then
-	[[ -n $no_android ]] || die "waydroid-plinius goes to beta, but beta has no Android image: phones cannot set Android up; run tools/publish-android.sh IMAGES first, or use --no-android"
-	msg "publishing waydroid-plinius without an Android image in beta (--no-android)"
+	[[ -n $no_android ]] || die "pocketarch-waydroid goes to beta, but beta has no Android image: phones cannot set Android up; run tools/publish-android.sh IMAGES first, or use --no-android"
+	msg "publishing pocketarch-waydroid without an Android image in beta (--no-android)"
 fi
 mkdir -p "$out"
 # Copy changed packages (via .part, so no half-written file is ever served; a stale .sig goes

@@ -1,0 +1,38 @@
+# pacman install script of mt6878-vdec: the MDP moves from the session to plinius-vdec-mdpd.
+# From boot on 73-plinius-vdec.rules gives /dev/mtk_mdp and /dev/mdp_sync to the group
+# plinius-vdec. Right after the install udevd does not know that group yet (it learns new
+# groups only when it restarts, and this script runs before pacman's sysusers hook), so the
+# group is made here and given to both nodes directly. The socket listens without a restart
+# (the package's link in sockets.target.wants does it at boot).
+
+_apply() {
+	systemd-sysusers plinius-vdec.conf 2>/dev/null || true
+	if getent group plinius-vdec >/dev/null; then
+		for dev in /dev/mtk_mdp /dev/mdp_sync; do
+			[ -c "$dev" ] && chgrp plinius-vdec "$dev" && chmod 0660 "$dev"
+		done
+	fi
+	systemctl daemon-reload 2>/dev/null || true
+	systemctl start plinius-vdec-mdpd.socket 2>/dev/null || true
+}
+
+post_install() {
+	# Renamed from plinius-vdec: on a phone that has it this is an update (pocketarch-transition)
+	local renamed
+	for renamed in /var/lib/pacman/local/plinius-vdec-[0-9]*; do
+		[ -d "$renamed" ] && [[ $renamed != */plinius-vdec-1:1-* ]] || continue
+		post_upgrade "$1" "${renamed##*/plinius-vdec-}"
+		return 0
+	done
+	_apply
+}
+
+post_upgrade() {
+	_apply
+}
+
+pre_remove() {
+	# The way back to plinius-vdec (plinius-rollback): nothing is taken down, it goes on with it
+	[ ! -e /run/plinius-rollback-renamed ] || return 0
+	systemctl stop plinius-vdec-mdpd.socket plinius-vdec-mdpd.service 2>/dev/null || true
+}

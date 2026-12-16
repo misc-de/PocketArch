@@ -1,0 +1,218 @@
+# The packages' new names (pocketarch-transition), played through with the real pacman in a root of
+# its own (user namespace, no network): a phone with the old packages updates with -Syu, the empty
+# packages remove themselves (plinius-renamed), and plinius-rollback takes the update back. The old
+# package is a stand-in, the new one has the real install script of pocketarch-widevine: removing
+# that package deletes the module it downloaded, which neither way may do.
+
+import re
+import shutil
+import subprocess
+
+import pytest
+
+from conftest import PKG
+from test_system_cups_transition import add_shell, build, makepkg, pytestmark  # noqa: F401
+
+TOOLS = ("bash", "mkdir", "rm", "vercmp")
+NAMES = dict(re.findall(r"^\t(\S+):(\S+)$", (PKG / "pocketarch-transition/PKGBUILD").read_text(), re.M))
+
+
+def relations(directory):
+    """(package names, {field: values}) of a PKGBUILD, split packages' conflicts included."""
+    script = '''source "$1" >/dev/null 2>&1
+        for n in "${pkgname[@]}"; do echo "pkgname $n"; done
+        for f in depends makedepends checkdepends optdepends provides replaces conflicts; do
+            declare -n a=$f; for v in "${a[@]}"; do echo "$f $v"; done; done'''
+    out = subprocess.run(["bash", "-c", script, "_", str(directory / "PKGBUILD")],
+                         capture_output=True, text=True, check=False).stdout
+    fields = {}
+    for line in out.splitlines():
+        key, value = line.split(" ", 1)
+        fields.setdefault(key, []).append(value)
+    return fields
+
+
+ALL = {d.name: relations(d) for d in sorted(PKG.iterdir()) if (d / "PKGBUILD").exists()}
+
+
+def test_every_old_name_leads_to_a_package_that_shuts_the_old_one_out():
+    owner = {n: d for d, f in ALL.items() for n in f.get("pkgname", [])
+             if d not in ("pocketarch-transition", "phoc-plinius-test058")}
+    for old, new in NAMES.items():
+        assert new in owner, f"{old}: there is no package {new}"
+        assert old not in owner, f"{old} is still a package"
+        assert f"'{old}<1:0'" in (PKG / owner[new] / "PKGBUILD").read_text(), f"{new} needs the conflict"
+    assert sorted(ALL["pocketarch-transition"]["pkgname"]) == sorted(NAMES)
+
+
+def test_nothing_refers_to_an_old_name():
+    wrong = []
+    for d, fields in ALL.items():
+        if d in ("pocketarch-transition", "phoc-plinius-test058"):
+            continue
+        for field in ("depends", "makedepends", "checkdepends", "optdepends", "provides", "replaces"):
+            for value in fields.get(field, []):
+                if re.split(r"[<>=:]", value)[0] in NAMES:
+                    wrong.append(f"{d}: {field} {value}")
+    assert not wrong
+
+
+def test_the_names_follow_the_scheme():
+    for new in NAMES.values():
+        assert new.startswith(("pocketarch-", "mt6878-", "plinius-"))
+
+
+@pytest.mark.parametrize("old,new", sorted(NAMES.items()))
+def test_install_scripts_know_the_old_name(old, new):
+    script = PKG / new / f"{new}.install"
+    if not script.exists() or new == "pocketarch-keyring":
+        return
+    text = script.read_text()
+    subprocess.run(["bash", "-n", str(script)], check=True)
+    if "post_install()" in text:
+        assert f"/var/lib/pacman/local/{old}-[0-9]*" in text
+    for name in re.findall(r"^(p\w+_remove)\(\)", text, re.M):
+        body = text.split(f"{name}() {{\n", 1)[1]
+        assert body.splitlines()[1].strip() == "[ ! -e /run/plinius-rollback-renamed ] || return 0", name
+
+
+OLD = """
+pkgname=plinius-widevine; pkgver=0.1; pkgrel=1; arch=(any)
+backup=(etc/widevine.conf etc/untouched.conf)
+install=old.install
+package() { install -d "$pkgdir"/etc "$pkgdir"/usr/lib/plinius-widevine
+  echo stock > "$pkgdir"/etc/widevine.conf; echo stock > "$pkgdir"/etc/untouched.conf
+  echo old > "$pkgdir"/usr/lib/plinius-widevine/program; }
+"""
+OLD_INSTALL = "post_install() { echo old-install >> /log; }\npost_upgrade() { echo old-upgrade >> /log; }\n" \
+              "pre_remove() { echo old-remove >> /log; }\npost_remove() { rm -rf /var/lib/plinius-widevine; }\n"
+NEW = OLD.replace("pkgname=plinius-widevine; pkgver=0.1", "pkgname=pocketarch-widevine; pkgver=0.4") \
+    .replace("old.install", "new.install").replace("echo old", "echo new") \
+    + "conflicts=('plinius-widevine<1:0')\n"
+
+
+@pytest.fixture
+def phone(tmp_path):
+    root = tmp_path / "root"
+    (root / "var/lib/pacman").mkdir(parents=True)
+    add_shell(root, TOOLS)
+    (root / "run").mkdir()
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    log = root / "pacman.log"
+    conf = tmp_path / "pacman.conf"
+    conf.write_text("[options]\nArchitecture = auto\nSigLevel = Never\nDisableSandbox\n"
+                    f"RootDir = {root}\nDBPath = {root}/var/lib/pacman/\nCacheDir = {cache}/\n"
+                    f"LogFile = {log}\nHookDir = {root}/hooks/\n[sim]\nServer = file://{repo}\n")
+    # The programs of the phone under test run the same pacman
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    for name, line in (("pacman", f'exec /usr/bin/pacman --config {conf} --noconfirm "$@"'),
+                       ("pacman-conf", f'exec /usr/bin/pacman-conf --config {conf} "$@"')):
+        (bin_ / name).write_text(f"#!/bin/bash\n{line}\n")
+        (bin_ / name).chmod(0o755)
+
+    def run(*args, check=True, **env):
+        r = subprocess.run(["unshare", "-r", *args], capture_output=True, text=True, timeout=120,
+                           env={"PATH": f"{bin_}:/usr/bin:/bin", "LANG": "C", "LC_ALL": "C", **env})
+        assert not check or r.returncode == 0, r.stdout + r.stderr
+        return r.stdout
+
+    def package(name, text, install=None, installname=None):
+        src = tmp_path / "src" / f"{name}-0"
+        src.mkdir(parents=True)
+        (src / "PKGBUILD").write_text(text)
+        if install:
+            (src / installname).write_text(install)
+        (tmp_path / "out").mkdir(exist_ok=True)
+        return makepkg(src, tmp_path / "out")
+
+    old = package("plinius-widevine", OLD, OLD_INSTALL, "old.install")
+    shutil.copy(old, cache)
+    run("pacman", "-U", str(old), str(build(tmp_path, "other", "1", "pkgname=other; pkgver=1; pkgrel=1; "
+                                            "arch=(any)\npackage() { :; }\n")))
+    # The phone as its owner has it: a changed setting, the module downloaded
+    (root / "etc/widevine.conf").write_text("mine\n")
+    (root / "var/lib/plinius-widevine").mkdir(parents=True)
+    (root / "var/lib/plinius-widevine/current").write_text("cdm")
+    (root / "log").write_text("")
+    # The repository after: the new package, and the empty one cut down to this name
+    package("pocketarch-widevine", NEW,
+            (PKG / "pocketarch-widevine/pocketarch-widevine.install").read_text(), "new.install")
+    pkgbuild = (PKG / "pocketarch-transition/PKGBUILD").read_text()
+    pkgbuild = re.sub(r"_renamed=\(\n.*?\n\)", "_renamed=(\n\tplinius-widevine:pocketarch-widevine\n)", pkgbuild,
+                      flags=re.S)
+    src = tmp_path / "src" / "plinius-widevine-1"
+    shutil.copytree(PKG / "pocketarch-transition", src)
+    (src / "PKGBUILD").write_text(pkgbuild)
+    dest = tmp_path / "transition"
+    dest.mkdir()
+    makepkg(src, dest)
+    for p in [*dest.glob("*.zst"), *(tmp_path / "out").glob("pocketarch-widevine-*.zst")]:
+        shutil.copy(p, repo)
+    subprocess.run(["repo-add", "-q", str(repo / "sim.db.tar.gz"), *map(str, repo.glob("*.zst"))],
+                   check=True, capture_output=True, timeout=60)
+    run.root, run.log, run.tmp = root, log, tmp_path
+    run.packages = lambda: dict(line.split() for line in run("pacman", "-Q").splitlines())
+    return run
+
+
+def test_an_update_and_the_way_back_lose_nothing(phone):
+    root = phone.root
+    phone("pacman", "-Syu")
+    assert phone.packages() == {"plinius-widevine": "1:1-1", "pocketarch-widevine": "0.4-1", "other": "1-1"}
+    assert (root / "usr/lib/plinius-widevine/program").read_text() == "new\n"
+    # No script of the old package ran, and the new one's took it as an update from 0.1
+    assert (root / "log").read_text() == ""
+    assert (root / "etc/widevine.conf").read_text() == "mine\n"
+    assert (root / "var/lib/plinius-widevine/current").read_text() == "cdm"
+    assert (root / "etc/plinius-widevine/enabled").exists()
+    assert "nothing to do" in phone("pacman", "-Syu")
+
+    # The empty package goes; the update stays the last one for the way back
+    phone("bash", str(PKG / "pocketarch-software/plinius-renamed"), PLINIUS_RENAMED_TRIES="1",
+          PLINIUS_RENAMED_PAUSE="0")
+    assert phone.packages() == {"pocketarch-widevine": "0.4-1", "other": "1-1"}
+
+    marker = root / "run/plinius-rollback-renamed"
+    out = phone("bash", str(PKG / "pocketarch-rollback/plinius-rollback"), "run", "--noconfirm",
+                PLINIUS_ROLLBACK_LOG=str(phone.log), PLINIUS_ROLLBACK_MARKER=str(marker))
+    assert "Renamed by it, goes: pocketarch-widevine" in out
+    assert phone.packages() == {"plinius-widevine": "0.1-1", "other": "1-1"}
+    assert (root / "usr/lib/plinius-widevine/program").read_text() == "old\n"
+    assert (root / "etc/widevine.conf").read_text() == "mine\n"
+    assert (root / "var/lib/plinius-widevine/current").read_text() == "cdm"
+    assert not marker.exists()
+
+
+def test_the_way_back_before_the_empty_packages_are_gone(phone):
+    phone("pacman", "-Syu")
+    phone("bash", str(PKG / "pocketarch-rollback/plinius-rollback"), "run", "--noconfirm",
+          PLINIUS_ROLLBACK_LOG=str(phone.log),
+          PLINIUS_ROLLBACK_MARKER=str(phone.root / "run/plinius-rollback-renamed"))
+    assert phone.packages() == {"plinius-widevine": "0.1-1", "other": "1-1"}
+    assert (phone.root / "etc/widevine.conf").read_text() == "mine\n"
+    assert (phone.root / "var/lib/plinius-widevine/current").exists()
+
+
+def test_removing_the_new_package_still_cleans_up(phone):
+    phone("pacman", "-Syu")
+    phone("pacman", "-R", "plinius-widevine")
+    phone("pacman", "-R", "pocketarch-widevine")
+    assert not (phone.root / "var/lib/plinius-widevine").exists()
+
+
+def test_the_cleanup_waits_for_pacman_and_gives_up(phone):
+    phone("pacman", "-Syu")
+    lock = phone.root / "var/lib/pacman/db.lck"
+    lock.write_text("")
+    script = ["bash", str(PKG / "pocketarch-software/plinius-renamed")]
+    env = {"PLINIUS_RENAMED_TRIES": "2", "PLINIUS_RENAMED_PAUSE": "0"}
+    assert phone(*script, check=False, **env) == ""
+    assert "plinius-widevine" in phone.packages()
+    lock.unlink()
+    phone(*script, **env)
+    assert "plinius-widevine" not in phone.packages()
+    assert phone(*script, **env) == ""  # nothing left to remove

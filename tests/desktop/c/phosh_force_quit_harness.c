@@ -1,5 +1,5 @@
 /*
- * Harness for plinius-force-quit.c of phosh-plinius 0117 (taken from the patch, see
+ * Harness for plinius-force-quit.c of pocketarch-phosh 0117 (taken from the patch, see
  * test_desktop_phosh_force_quit.py): finding the units of an app and killing them through the
  * user's systemd, the Android packages of Waydroid's windows. On the session bus of the test (a
  * private dbus-daemon with a fake systemd manager):

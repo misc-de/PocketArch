@@ -9,7 +9,7 @@ import pytest
 
 from dhw_harness import PKG, build_harness, kv, run, sandboxed_source
 
-DIR = PKG / "plinius-ambient"
+DIR = PKG / "pocketarch-ambient"
 EFFECTS = ["snow", "dust", "fireflies", "rain", "balls", "water"]
 CONTAINED = {"balls", "water"}
 

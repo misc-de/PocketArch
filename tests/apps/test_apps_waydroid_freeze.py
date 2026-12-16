@@ -1,6 +1,6 @@
 # Waydroid freezes the container two seconds after Android asks to suspend.
 #
-# waydroid-plinius 0012: frozen right as Android suspends, SurfaceFlinger may still draw its last
+# pocketarch-waydroid 0012: frozen right as Android suspends, SurfaceFlinger may still draw its last
 # frame; its GPU queue then waits on a frozen thread and the Mali driver resets the whole GPU.
 # The freeze Android asks for (hardware_manager suspend) now waits FREEZE_DELAY; any unfreeze
 # meanwhile, also from another process through the pending file, cancels it. container_manager.py
@@ -18,7 +18,7 @@ import pytest
 from conftest import PKG
 from prepare_helper import Unavailable, run_prepare
 
-WAYDROID = PKG / "waydroid-plinius"
+WAYDROID = PKG / "pocketarch-waydroid"
 DELAY = 0.05
 
 
@@ -33,7 +33,7 @@ def test_waydroid_applies_the_delayed_freeze_after_the_session_paths():
 def tree(tmp_path_factory):
     work = tmp_path_factory.mktemp("waydroid-freeze")
     try:
-        r = run_prepare("waydroid-plinius", work)
+        r = run_prepare("pocketarch-waydroid", work)
     except Unavailable as e:
         pytest.skip(str(e))
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]

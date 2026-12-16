@@ -1,0 +1,42 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+
+pkgname=pocketarch-assist
+pkgver=0.3
+pkgrel=5
+pkgdesc="Actions for the assistant button of the Volla Phone Plinius (short, double, long press), flip cover"
+arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
+license=(MIT)
+# The actions use logind (torch), Phosh (screenshot, lock), feedbackd (silent), Snapshot (camera)
+# and pocketarch-ai's voice assistant (org.plinius.Assistant1) when they are there; the choice is made
+# in GNOME Settings > Assistant Button. The flip cover blanks and unblanks through Phosh.
+depends=(glib2)
+optdepends=('pocketarch-gnome-control-center: choosing the actions'
+	'pocketarch-torch>=0.5: the torch at the brightness picked in the quick settings'
+	'snapshot: camera action'
+	'feedbackd: silent mode action'
+	'pocketarch-ai>=0.1-14: voice assistant action')
+# Named plinius-assist before: pocketarch-transition brings phones over
+conflicts+=('plinius-assist<1:0')
+source=(plinius-assist.c
+	plinius-assist.desktop
+	org.plinius.assistant-button.gschema.xml
+	LICENSE)
+sha256sums=('f61e3a76951cca15fb1b2def79bad1e6e49ffe2dc8853c094529a6836e3c7784'
+	'efa5111bcb713c6e12a665bbef8ccbedca7020ea7f626da6ed75adef45dad31e'
+	'fbf4db1ccba851c333e2e4ee8202e2a7e1457b3d5d42ce63abf4838343dc8227'
+	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
+
+build() {
+	# shellcheck disable=SC2046
+	${CC:-cc} $CFLAGS $CPPFLAGS -std=gnu11 -Wall -Wextra -Wno-unused-parameter \
+		-o plinius-assist plinius-assist.c \
+		$(pkg-config --cflags --libs gio-unix-2.0) $LDFLAGS
+}
+
+package() {
+	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
+	install -Dm755 plinius-assist -t "$pkgdir/usr/bin"
+	# Runs in the session (needs its environment for apps and custom commands)
+	install -Dm644 plinius-assist.desktop -t "$pkgdir/etc/xdg/autostart"
+	install -Dm644 org.plinius.assistant-button.gschema.xml -t "$pkgdir/usr/share/glib-2.0/schemas"
+}

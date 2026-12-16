@@ -49,7 +49,7 @@ gcc_test_call (GccTest *t, const char *name, JsonArray *args, JsonBuilder *resul
 
 TOOL = "/usr/lib/plinius-ssh/plinius-ssh-set"
 CONF = "/etc/plinius-ssh.conf"
-REAL_TOOL = PKG / "plinius-ssh" / "plinius-ssh-set"
+REAL_TOOL = PKG / "pocketarch-ssh" / "plinius-ssh-set"
 
 ROWS = ("USB Network", "Local Networks", "All Networks", "Password Login")
 KEYS = ("usb", "local", "all", "password")

@@ -18,7 +18,7 @@ import pytest
 from dhw_daemon_bus import Daemon, PrivateBus, poll, sanitized_env
 from dhw_harness import PKG, build_harness, run, sandboxed_source
 
-AML = PKG / "plinius-aml"
+AML = PKG / "pocketarch-aml"
 SRC = AML / "plinius-aml.c"
 
 HARNESS = r"""

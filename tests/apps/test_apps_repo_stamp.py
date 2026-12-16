@@ -1,4 +1,4 @@
-# plinius-repo-stamp (pkgbuilds/plinius-software): the freshness stamp of [plinius] checked
+# plinius-repo-stamp (pkgbuilds/pocketarch-software): the freshness stamp of [plinius] checked
 # against the database pacman fetched: signature (trusted, not revoked), channel, replay against
 # the user's and the system-wide state, age, the database and signature hashes the stamp names,
 # the grace period before HASH_REQUIRED_FROM, the answers of the server, and the exit codes that
@@ -23,7 +23,7 @@ import pytest
 from apps_gpgkeys import TestKeys, gpg_keys  # noqa: F401  (fixture)
 from conftest import PKG, load_script
 
-SCRIPT = PKG / "plinius-software" / "plinius-repo-stamp"
+SCRIPT = PKG / "pocketarch-software" / "plinius-repo-stamp"
 STABLE = "https://plinius.example/repo/$arch"
 BETA = "https://plinius.example/repo/beta/aarch64"
 

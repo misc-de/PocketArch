@@ -10,7 +10,7 @@ import desktop_fakes as fakes
 from conftest import PKG
 from desktop_mainrun import run_as_main
 
-NFCLAB = PKG / "plinius-nfc-lab" / "nfc-lab.py"
+NFCLAB = PKG / "pocketarch-nfc-lab" / "nfc-lab.py"
 
 
 @pytest.fixture(scope="module")

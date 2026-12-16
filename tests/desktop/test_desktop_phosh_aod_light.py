@@ -1,4 +1,4 @@
-# phosh-plinius 0116: the always-on display has half its light in the dark. While it is shown it
+# pocketarch-phosh 0116: the always-on display has half its light in the dark. While it is shown it
 # claims the light sensor on a system bus connection of its own (Phosh's own claim ends when the
 # screen blanks, and sensor-proxy-bridge counts claims per connection). The light sensor part of
 # aod.c is taken from the patch as it is and compiled into c/phosh_aod_light_harness.c; a fake
@@ -16,7 +16,7 @@ import pytest
 
 from conftest import PKG, REPO, compile_c, load_script
 
-PHOSH = PKG / "phosh-plinius"
+PHOSH = PKG / "pocketarch-phosh"
 PATCH = next(PHOSH.glob("0116-aod-*.patch"))
 HARNESS = Path(__file__).parent / "c/phosh_aod_light_harness.c"
 DHW = REPO / "tests/daemons-hw/dhw_daemon_bus.py"

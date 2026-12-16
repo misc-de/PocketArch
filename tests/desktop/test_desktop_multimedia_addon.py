@@ -14,7 +14,7 @@ import pytest
 
 from conftest import PKG, load_script
 
-PKGDIR = PKG / "plinius-multimedia"
+PKGDIR = PKG / "pocketarch-multimedia"
 BACKGROUND = PKGDIR / "background.js"
 HARNESS = Path(__file__).with_name("send_to_tv_harness.js")
 LANGS = ("de", "es", "fr", "it", "nl", "pl", "pt", "ru")
@@ -192,7 +192,7 @@ def test_versions_and_ids_agree():
     # mobile-config-firefox forces it on from that very path, the image has the package
     policy = (PKG / "mobile-config-firefox" / "PKGBUILD").read_text()
     assert f'"{addon_id}": "/usr/lib/firefox/browser/extensions",' in policy
-    assert re.search(r"\splinius-multimedia\s", (PKG.parent / "image" / "mkimage.sh").read_text())
+    assert re.search(r"\spocketarch-multimedia\s", (PKG.parent / "image" / "mkimage.sh").read_text())
 
 
 def pkgbuild_array(pkgdir, name):
@@ -201,8 +201,8 @@ def pkgbuild_array(pkgdir, name):
 
 
 def test_every_phone_gets_it_and_muga_stays_removable():
-    # plinius-apps cannot be removed: through it the add-on reaches phones installed before it
-    assert "plinius-multimedia" in pkgbuild_array(PKG / "plinius-apps", "depends")
+    # pocketarch-apps cannot be removed: through it the add-on reaches phones installed before it
+    assert "pocketarch-multimedia" in pkgbuild_array(PKG / "pocketarch-apps", "depends")
     # Muga, the player of the links (from 0.5.24 on), is only optional, so it stays removable;
     # yt-dlp comes with Muga
     assert pkgbuild_array(PKGDIR, "depends") == ["python"]
@@ -210,7 +210,7 @@ def test_every_phone_gets_it_and_muga_stays_removable():
     assert "yt-dlp" in pkgbuild_array(PKG / "muga", "depends")
     # Muga remains a recommended app (removable, offered again); without it the add-on says so
     # (noPlayer, tested above)
-    assert "muga" in (PKG / "plinius-apps" / "recommended.list").read_text().split()
+    assert "muga" in (PKG / "pocketarch-apps" / "recommended.list").read_text().split()
 
 
 def test_the_manifest_asks_for_no_more_than_it_uses():
@@ -342,7 +342,7 @@ def test_every_firefox_profile_gets_it_web_apps_too():
     policy = (PKG / "mobile-config-firefox" / "PKGBUILD").read_text()
     assert '"installation_mode": "force_installed"' in policy
     assert '"private_browsing": True' in policy
-    webapps = (PKG / "gnome-control-center-plinius" / "cc-plinius-webapps.c").read_text()
+    webapps = (PKG / "pocketarch-gnome-control-center" / "cc-plinius-webapps.c").read_text()
     assert '{ "--name", app_id, "--profile", profile, app->url, NULL }' in webapps
 
 

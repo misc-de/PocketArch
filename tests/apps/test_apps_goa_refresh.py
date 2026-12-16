@@ -1,4 +1,4 @@
-# plinius-goa-refresh (pkgbuilds/gnome-online-accounts-plinius): when the password of an online
+# plinius-goa-refresh (pkgbuilds/pocketarch-gnome-online-accounts): when the password of an online
 # account is handed to evolution-data-server, how often (a rejecting server must not be
 # guessed against), retries, waiting for the keyring, and the refresh of one account.
 #
@@ -13,7 +13,7 @@ import pytest
 
 from conftest import PKG, load_script
 
-SCRIPT = PKG / "gnome-online-accounts-plinius" / "plinius-goa-refresh"
+SCRIPT = PKG / "pocketarch-gnome-online-accounts" / "plinius-goa-refresh"
 
 
 class Reason:

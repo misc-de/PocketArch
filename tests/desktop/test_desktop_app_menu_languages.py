@@ -1,10 +1,10 @@
 # The long-press menu of an app or folder in the app grid speaks one language.
 #
-# phosh-plinius 0139: every string of the menu (app-grid-button.ui, app-grid-folder-button.ui)
+# pocketarch-phosh 0139: every string of the menu (app-grid-button.ui, app-grid-folder-button.ui)
 # and of what it says around it (app-grid-button.c: the folder submenu, the notices after hiding
 # or failing to uninstall) is translated in every language of the phone, not fuzzy, and keeps
 # its mnemonic. A later patch that adds to the menu (0150: "Rename Folder") brings the words in
-# every language in a po patch of its own and leaves those of 0139 alone. waydroid-plinius 0013: the actions of Waydroid's launcher, which Phosh puts at
+# every language in a po patch of its own and leaves those of 0139 alone. pocketarch-waydroid 0013: the actions of Waydroid's launcher, which Phosh puts at
 # the top of that menu, and its generic name and comment come in the same languages.
 # Without the source cache only the patches themselves are checked; with it prepare() runs on
 # the pinned commits and the prepared trees are checked as they would be built.
@@ -19,8 +19,8 @@ import pytest
 from conftest import PKG
 from prepare_helper import SRCDEST, Unavailable, run_prepare
 
-PHOSH = PKG / "phosh-plinius"
-WAYDROID = PKG / "waydroid-plinius"
+PHOSH = PKG / "pocketarch-phosh"
+WAYDROID = PKG / "pocketarch-waydroid"
 MENU = next(PHOSH.glob("0139-po-*.patch"))
 LAUNCHER = next(WAYDROID.glob("0013-data-*.patch"))
 LANGS = ["de", "es", "fr", "it", "nl", "pl", "pt", "pt_BR", "ru"]
@@ -180,7 +180,7 @@ def test_entries_sees_fuzzy_and_skips_the_header():
 def phosh(tmp_path_factory):
     work = tmp_path_factory.mktemp("phosh-menu")
     try:
-        r = run_prepare("phosh-plinius", work)
+        r = run_prepare("pocketarch-phosh", work)
     except Unavailable as e:
         pytest.skip(str(e))
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]
@@ -191,7 +191,7 @@ def phosh(tmp_path_factory):
 def waydroid(tmp_path_factory):
     work = tmp_path_factory.mktemp("waydroid-menu")
     try:
-        r = run_prepare("waydroid-plinius", work)
+        r = run_prepare("pocketarch-waydroid", work)
     except Unavailable as e:
         pytest.skip(str(e))
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]

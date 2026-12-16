@@ -1,5 +1,5 @@
 /*
- * Harness for lock-camera.c of phosh-plinius 0144 (taken from the patch as it is, see
+ * Harness for lock-camera.c of pocketarch-phosh 0144 (taken from the patch as it is, see
  * test_desktop_phosh_lock_camera.py): the camera opened from the lock screen. Stand-ins for
  * the shell (locked, shell-state, its action map), the calls manager (active-call), the lock
  * screen (its page), the app tracker, the compositor's plinius_lock_camera_manager_v1 and

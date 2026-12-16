@@ -14,7 +14,7 @@ from gi.repository import Gio, GLib
 import desktop_fakes as fakes
 from conftest import PKG, load_script
 
-ANNOUNCE = PKG / "plinius-speech" / "plinius-callannounce"
+ANNOUNCE = PKG / "pocketarch-speech" / "plinius-callannounce"
 
 HEADSET = 0x240404   # Audio/Video, wearable headset
 PBAP_PCE = "0000112e-0000-1000-8000-00805f9b34fb"

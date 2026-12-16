@@ -8,7 +8,7 @@ import pytest
 from conftest import PKG
 from dsec_helpers import CDIR, build, run_harness
 
-USB = PKG / "plinius-usb"
+USB = PKG / "pocketarch-usb"
 NCM, GATEWAY = 2, 4
 DENIED = "error g-dbus-error-quark:9: "
 

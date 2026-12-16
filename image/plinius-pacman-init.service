@@ -14,7 +14,7 @@ RemainAfterExit=yes
 # A start cut off (power loss) leaves half a keyring behind: start over
 ExecStart=/usr/bin/rm -rf /etc/pacman.d/gnupg
 ExecStart=/usr/bin/pacman-key --init
-# Every installed keyring: the distribution's and plinius-keyring (mkimage.sh -r)
+# Every installed keyring: the distribution's and pocketarch-keyring (mkimage.sh -r)
 ExecStart=/usr/bin/pacman-key --populate
 ExecStart=/usr/bin/touch /etc/pacman.d/gnupg/plinius-initialized
 

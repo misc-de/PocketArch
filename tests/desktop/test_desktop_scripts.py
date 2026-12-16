@@ -11,7 +11,7 @@ import pytest
 
 from conftest import PKG
 
-DESK = PKG / "plinius-desktop"
+DESK = PKG / "pocketarch-desktop"
 
 
 # ----- plinius-desktop-set -----

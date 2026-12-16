@@ -1,5 +1,5 @@
 /*
- * Harness for phosh-plinius 0163: apps, folders and the cards of the running apps wobble when the
+ * Harness for pocketarch-phosh 0163: apps, folders and the cards of the running apps wobble when the
  * phone is shaken. Taken as they are built, from the prepared tree:
  *   - src/plinius-shake.c, src/plinius-swing.c, src/app-grid-base-button.c with its template, and
  *     what that needs (linked),

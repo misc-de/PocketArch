@@ -15,11 +15,11 @@ from gi.repository import Gio, GLib
 from conftest import PKG
 from desktop_fakes import FakeGLib, Proxy, Stub, load_gui
 
-DIR = PKG / "plinius-ai"
+DIR = PKG / "pocketarch-ai"
 SCRIPT = DIR / "plinius-ai-assistant.py"
 EVOLUTION = ("EDataServer", "EBook", "EBookContacts", "ECal", "ICalGLib")
-FOUND = {"code": 0, "packages": [["gnome-control-center-plinius", "51.2.1-45", "51.2.1-46"],
-                                 ["muga", "0.5.22-3", "0.5.24-1"], ["plinius-software", "0.12-37", "0.12-38"],
+FOUND = {"code": 0, "packages": [["pocketarch-gnome-control-center", "51.2.1-45", "51.2.1-46"],
+                                 ["muga", "0.5.22-3", "0.5.24-1"], ["pocketarch-software", "0.12-37", "0.12-38"],
                                  ["glibc", "2.44-1", "2.44-2"]],
          "flatpaks": [], "last_check": "today at 08:24", "repo_warning": None, "held": None}
 NAMES = {"org.gnome.Settings.desktop": "Einstellungen", "io.github.muga.desktop": "Muga",
@@ -327,16 +327,16 @@ def test_names_from_the_apps_packages_bring(ai, monkeypatch):
 
     def run(args, **kw):
         ran.append(args)
-        return types.SimpleNamespace(stdout="gnome-control-center-plinius /usr/share/applications/\n"
-                                            "gnome-control-center-plinius /usr/share/applications/gnome-wifi-panel.desktop\n"
-                                            "gnome-control-center-plinius /usr/share/applications/org.gnome.Settings.desktop\n"
+        return types.SimpleNamespace(stdout="pocketarch-gnome-control-center /usr/share/applications/\n"
+                                            "pocketarch-gnome-control-center /usr/share/applications/gnome-wifi-panel.desktop\n"
+                                            "pocketarch-gnome-control-center /usr/share/applications/org.gnome.Settings.desktop\n"
                                             "muga /usr/share/applications/io.github.muga.desktop\n"
                                             "muga /usr/bin/muga\n"
-                                            "plinius-software /usr/share/applications/org.plinius.Software.desktop\n")
+                                            "pocketarch-software /usr/share/applications/org.plinius.Software.desktop\n")
     monkeypatch.setattr(ai.subprocess, "run", run)
     monkeypatch.setattr(ai, "app_name", lambda ids: next((NAMES[i] for i in ids if i in NAMES), None))
-    found = {"packages": [["glibc", "1", "2"], ["phosh-plinius", "1", "2"], ["gnome-control-center-plinius", "1", "2"],
-                          ["muga", "1", "2"], ["plinius-software", "1", "2"], ["muga-data", "1", "2"],
+    found = {"packages": [["glibc", "1", "2"], ["pocketarch-phosh", "1", "2"], ["pocketarch-gnome-control-center", "1", "2"],
+                          ["muga", "1", "2"], ["pocketarch-software", "1", "2"], ["muga-data", "1", "2"],
                           ["Android 16 (LineageOS 23.2)", "23.2-1", "23.2-2"]],
              "flatpaks": [["org.example.Notes", "2", "flathub"], ["org.example.Muga", "1", "flathub"],
                           ["org.example.Unknown", "1", "flathub"]]}
@@ -350,7 +350,7 @@ def test_names_without_pacman(ai, monkeypatch):
         raise OSError("no pacman")
     monkeypatch.setattr(ai.subprocess, "run", run)
     monkeypatch.setattr(ai, "app_name", lambda ids: None)
-    assert ai.update_names({"packages": [["gnome-calls-plinius", "1", "2"]], "flatpaks": None}) == ["gnome calls"]
+    assert ai.update_names({"packages": [["pocketarch-gnome-calls", "1", "2"]], "flatpaks": None}) == ["gnome calls"]
     assert ai.update_names({"packages": [["Android 16", "1", "2"]]}) == ["Android 16"]
 
 
@@ -376,7 +376,7 @@ def test_app_name_from_the_launcher(ai, monkeypatch):
 
 
 @pytest.mark.parametrize("pkg, said", [
-    ("gnome-control-center-plinius", "gnome control center"), ("plinius-ai", "plinius ai"),
+    ("pocketarch-gnome-control-center", "gnome control center"), ("plinius-ai", "plinius ai"),
     ("python_foo", "python foo"), ("Android 16 (LineageOS 23.2)", "Android 16 (LineageOS 23.2)"),
 ])
 def test_spoken_package(ai, pkg, said):

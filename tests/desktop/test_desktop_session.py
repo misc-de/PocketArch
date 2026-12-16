@@ -17,7 +17,7 @@ from gi.repository import GLib
 import desktop_fakes as fakes
 from conftest import PKG, load_script
 
-DESK = PKG / "plinius-desktop"
+DESK = PKG / "pocketarch-desktop"
 
 
 @pytest.fixture(scope="module")
@@ -227,15 +227,15 @@ def test_start_bar_fills_in_output_and_edge(session, mod, monkeypatch):
     config = json.loads(re.sub(r"^\s*//.*$", "", text, flags=re.M))
     assert config["output"] == "HEADLESS-4" and config["position"] == "bottom"
     # A click minimizes the active window and brings any other to the desktop; one active on the
-    # phone phoc brings over instead of minimizing it (phoc-plinius 0045). Right click minimizes,
+    # phone phoc brings over instead of minimizing it (pocketarch-phoc 0045). Right click minimizes,
     # middle click closes
     taskbar = config["wlr/taskbar"]
     assert (taskbar["on-click"], taskbar["on-click-right"], taskbar["on-click-middle"]) == (
         "minimize-raise", "minimize", "close")
     assert any(p.name.startswith("0045-view-The-desktop-s-task-bar")
-               for p in (DESK.parent / "phoc-plinius").glob("0045-*.patch"))
+               for p in (DESK.parent / "pocketarch-phoc").glob("0045-*.patch"))
     # The touchpad and keyboard on the phone is no window of the desktop
-    remote = (DESK.parent / "plinius-remote" / "plinius-remote.py").read_text()
+    remote = (DESK.parent / "pocketarch-remote" / "plinius-remote.py").read_text()
     app_id = re.search(r'^APP_ID = "([^"]+)"', remote, re.M).group(1)
     assert set(taskbar["ignore-list"]) == {app_id, app_id + ".Desktop"}
     assert 'DESKTOP_APP_ID = APP_ID + ".Desktop"' in remote

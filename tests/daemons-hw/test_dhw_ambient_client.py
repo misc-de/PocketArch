@@ -1,7 +1,7 @@
 # plinius-ambient, the client (plinius-ambient.c) with its main, against stand-ins for the
 # compositor and EGL (ambient/fakewl.c), GL (ambient/fakegl.c) and the system bus (in
 # ambient/client_harness.c), the settings in GSettings' memory backend. Covered: the surface
-# phoc-plinius draws under everything (bottom layer, no input, the whole screen), drawn at the
+# pocketarch-phoc draws under everything (bottom layer, no input, the whole screen), drawn at the
 # panel's own pixels or half of them, the frame pacing by frame callbacks, the stop when they
 # stay away and the one frame a second at rest, the sensors claimed only while an effect that
 # follows them is on screen (gravity, motion, the game rotation vector with the fallback to the
@@ -112,7 +112,7 @@ def test_a_second_output_is_ignored(client):
 
 def test_surface_for_an_effect(client):
     out = client("set:effect:snow", "run", "configure:360x800", "state", "quit").stdout
-    # Bottom layer, phoc-plinius's namespace, no input, anchored all round over the panels
+    # Bottom layer, pocketarch-phoc's namespace, no input, anchored all round over the panels
     assert lines(out, "wl layer surface")[0].endswith("layer 1 namespace plinius-ambient output any")
     assert "wl input region empty" in out and "wl anchor 15" in out
     assert "wl exclusive zone -1" in out and "wl size 0x0" in out

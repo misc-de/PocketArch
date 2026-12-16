@@ -1,4 +1,4 @@
-# The headphone settings on the Bluetooth device page (gnome-bluetooth-plinius,
+# The headphone settings on the Bluetooth device page (pocketarch-gnome-bluetooth,
 # bluetooth-plinius-headset.c): the audio group (codec, battery, a row for the phone's
 # equalizer), the maker's group with one row per category, the pages of the categories, what
 # goes to plinius-headset (a fake org.plinius.Headset on the private session bus) and how the
@@ -12,10 +12,10 @@ from conftest import PKG, load_script
 from gcc_harness import (back, build_panel, call, click, dump, gcc_session, gcc_world,  # noqa: F401
                          sandboxed_copy, select, set_active, settle, wait, wait_for)
 
-GB = PKG / "gnome-bluetooth-plinius"
+GB = PKG / "pocketarch-gnome-bluetooth"
 ADDR = "F4:9D:8A:7C:5C:66"
 NAME, PATH = "org.plinius.Headset", "/org/plinius/Headset"
-XML = load_script(PKG / "plinius-headset" / "plinius-headset.py", "headset_for_gcc").INTERFACE_XML
+XML = load_script(PKG / "pocketarch-headset" / "plinius-headset.py", "headset_for_gcc").INTERFACE_XML
 
 GLUE = r'''
 #include "gcc_driver.h"

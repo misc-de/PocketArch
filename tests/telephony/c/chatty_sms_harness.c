@@ -1,4 +1,4 @@
-/* Chatty's org.plinius.Chatty1.SendSms as built (chatty-plinius 0003): the voice assistant sends
+/* Chatty's org.plinius.Chatty1.SendSms as built (pocketarch-chatty 0003): the voice assistant sends
  * an SMS through Chatty, nobody else may. The interface and the dbus_register/dbus_unregister of
  * chatty-application.c come from the prepared tree (chatty_sms_code.c, written by the test) and
  * run in a GApplication on the session bus (DBUS_SESSION_BUS_ADDRESS) under the application id of

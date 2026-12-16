@@ -1,7 +1,7 @@
 # pacman install scripts (*.install) that edit shared system files (PAM stacks, resolv.conf,
 # CUPS configuration) or start and stop units. Sourced from a copy whose paths are
-# in tmp_path; systemctl and the other programs are stubs. The scripts of plinius-swap,
-# plinius-ssh, plinius-pdf-printer, plinius-apparmor and device-volla-ansuz are tested next to
+# in tmp_path; systemctl and the other programs are stubs. The scripts of pocketarch-swap,
+# pocketarch-ssh, pocketarch-pdf-printer, pocketarch-apparmor and plinius-device are tested next to
 # their programs.
 
 import os
@@ -58,18 +58,18 @@ def pam(tmp_path):
 
 
 def pam_scripts(tmp_path, pam):
-    crypt = scriptlet("plinius-crypt", tmp_path, {"/etc/pam.d/passwd": pam / "passwd",
+    crypt = scriptlet("pocketarch-crypt", tmp_path, {"/etc/pam.d/passwd": pam / "passwd",
                                                   "/var/lib/plinius-crypt/halium": tmp_path / "halium"})
     # plinius-security also runs plinius-gnutls-pq (tested in test_system_gnutls_pq.py), here
     # on tmp_path/gnutls/config
-    gnutls_pq = rewritten_copy(PKG / "plinius-security" / "plinius-gnutls-pq", tmp_path / "plinius-gnutls-pq",
+    gnutls_pq = rewritten_copy(PKG / "pocketarch-security" / "plinius-gnutls-pq", tmp_path / "plinius-gnutls-pq",
                                {"/etc/gnutls/config": tmp_path / "gnutls" / "config"})
-    sec = scriptlet("plinius-security", tmp_path, {
+    sec = scriptlet("pocketarch-security", tmp_path, {
         "/etc/pam.d/passwd": pam / "passwd",
         "/etc/pam.d/chpasswd": pam / "chpasswd",
         "d=/var/lib/plinius-security": f"d={tmp_path}/secstate",
         "/usr/lib/plinius-security/plinius-gnutls-pq": gnutls_pq})
-    guard = scriptlet("plinius-pinguard", tmp_path, {
+    guard = scriptlet("pocketarch-pinguard", tmp_path, {
         "/etc/pam.d/sudo": pam / "sudo",
         "/etc/pam.d/su-l": pam / "su-l",  # before su: it is a prefix
         "/etc/pam.d/su": pam / "su",
@@ -276,7 +276,7 @@ def dnsfilter(tmp_path, fake_bin):
     fake_bin.stub("systemctl", 'case "$*" in *is-active*) exit "${ACTIVE:-3}" ;; esac')
     fake_bin.stub("vercmp", VERCMP)
     tool = fake_bin.stub("plinius-dnsfilter")
-    script = scriptlet("plinius-dnsfilter", tmp_path, {
+    script = scriptlet("pocketarch-dnsfilter", tmp_path, {
         "/etc/resolv.conf": resolv,
         "/var/lib/plinius-dnsfilter": state,
         "/usr/bin/plinius-dnsfilter": tool,
@@ -401,7 +401,7 @@ def test_desktop_install_and_remove(tmp_path, fake_bin):
     marker = tmp_path / "plinius-desktop-firewall"
     marker.touch()
     tool = fake_bin.stub("plinius-desktop-set", "exit 1")
-    script = scriptlet("plinius-desktop", tmp_path, {
+    script = scriptlet("pocketarch-desktop", tmp_path, {
         "/usr/lib/plinius-desktop/plinius-desktop-set": tool,
         "/run/plinius-desktop-firewall": marker,
     }, check_left=("/run/", "/usr/"))
@@ -425,7 +425,7 @@ def test_desktop_install_and_remove(tmp_path, fake_bin):
 def test_keyring_populates_only_an_initialized_keyring(tmp_path, initialized):
     keys = FakeBin(tmp_path / "usr" / "bin")
     keys.stub("pacman-key", f'[ "$1" = -l ] && exit {0 if initialized else 1}; exit 0')
-    script = scriptlet("plinius-keyring", tmp_path, {})
+    script = scriptlet("pocketarch-keyring", tmp_path, {})
     r = call_scriptlet(script, "post_install", keys.env(isolated=True), cwd=tmp_path)
     assert r.returncode == 0
     expected = [["-l"], ["--populate", "plinius"]] if initialized else [["-l"]]
@@ -433,7 +433,7 @@ def test_keyring_populates_only_an_initialized_keyring(tmp_path, initialized):
 
 
 def test_keyring_without_pacman_key(tmp_path, fake_bin):
-    script = scriptlet("plinius-keyring", tmp_path, {})
+    script = scriptlet("pocketarch-keyring", tmp_path, {})
     r = call_scriptlet(script, "post_install", fake_bin.env(isolated=True), cwd=tmp_path)
     assert r.returncode == 0
 
@@ -452,7 +452,7 @@ class Widevine:
         fake_bin.stub("vercmp", '[ "$1" = "$2" ] && { echo 0; exit; }; '
                       'first=$(printf "%s\\n%s\\n" "$1" "$2" | sort -V | head -n1); '
                       '[ "$first" = "$1" ] && echo -1 || echo 1')
-        self.script = scriptlet("plinius-widevine", tmp_path, {
+        self.script = scriptlet("pocketarch-widevine", tmp_path, {
             "/var/lib/plinius-widevine": self.var,
             "/etc/plinius-widevine": self.etc,
             "/run/systemd/system": self.run_dir,
@@ -515,7 +515,7 @@ def test_vdec_gives_the_nodes_to_its_group(tmp_path, fake_bin, group):
     dev.mkdir()
     # Links to /dev/null pass the -c test; chgrp and chmod are stubs, nothing reaches it
     (dev / "mtk_mdp").symlink_to("/dev/null")
-    script = scriptlet("plinius-vdec", tmp_path, {
+    script = scriptlet("mt6878-vdec", tmp_path, {
         "/dev/mtk_mdp /dev/mdp_sync": f"{dev}/mtk_mdp {dev}/mdp_sync",
     }, check_left=("dev in /dev",))
     for tool in ("systemd-sysusers", "chgrp", "chmod", "systemctl"):
@@ -601,7 +601,7 @@ def account(tmp_path, fake_bin):
                         '*) exit 1;;\nesac')
     fake_bin.stub("gpasswd")
     fake_bin.stub("vercmp", VERCMP)
-    return scriptlet("plinius-account", tmp_path, {})
+    return scriptlet("pocketarch-account", tmp_path, {})
 
 
 @pytest.mark.parametrize("old", ["0.5-3", "0.6-1"])
@@ -630,11 +630,11 @@ def test_account_failed_gpasswd_is_not_reported_as_done(tmp_path, fake_bin):
     assert len(fake_bin.calls("gpasswd")) == 4  # one failure does not stop the others
 
 
-# --- plinius-games, plinius-dos-installer: emulator launchers hidden, back on removal ---
+# --- pocketarch-games, pocketarch-dos-installer: emulator launchers hidden, back on removal ---
 
 LAUNCHERS = {
-    "plinius-games": ["com.libretro.RetroArch.desktop"],
-    "plinius-dos-installer": ["org.scummvm.scummvm.desktop", "dosbox.desktop"],
+    "pocketarch-games": ["com.libretro.RetroArch.desktop"],
+    "pocketarch-dos-installer": ["org.scummvm.scummvm.desktop", "dosbox.desktop"],
 }
 
 
@@ -675,7 +675,7 @@ def test_launchers_shown_again_on_removal(tmp_path, fake_bin, pkg):
 
 def test_epo_units(tmp_path, fake_bin):
     tool = fake_bin.stub("plinius-epo")
-    script = scriptlet("plinius-epo", tmp_path, {"/usr/lib/plinius-epo/plinius-epo": tool})
+    script = scriptlet("mt6878-epo", tmp_path, {"/usr/lib/plinius-epo/plinius-epo": tool})
     fake_bin.stub("systemctl")
     call(script, "post_install", fake_bin)
     assert fake_bin.calls("systemctl") == [
@@ -689,19 +689,19 @@ def test_epo_units(tmp_path, fake_bin):
 
 def test_epo_image_build_without_systemd(tmp_path, fake_bin):
     # In the image build systemctl fails and the tool may be missing: the scriptlet never does
-    script = scriptlet("plinius-epo", tmp_path, {
+    script = scriptlet("mt6878-epo", tmp_path, {
         "/usr/lib/plinius-epo/plinius-epo": tmp_path / "missing"})
     fake_bin.stub("systemctl", "exit 1")
     for func in ("post_install", "post_upgrade", "pre_remove"):
         call(script, func, fake_bin)
 
 
-# --- pipewire-pulse-plinius: Arch's socket for every user, as pipewire-pulse.install ---
+# --- pocketarch-pipewire-pulse: Arch's socket for every user, as pipewire-pulse.install ---
 
 def test_pipewire_pulse_socket_for_every_user(tmp_path, fake_bin):
     # In place of pipewire-pulse: pacman runs its pre_remove (socket off), then this post_install
     # (socket on again), so the socket stays on
-    script = scriptlet("pipewire-pulse-plinius", tmp_path, {})
+    script = scriptlet("pocketarch-pipewire-pulse", tmp_path, {})
     fake_bin.stub("systemctl")
     call(script, "post_install", fake_bin)
     call(script, "pre_remove", fake_bin)
@@ -712,7 +712,7 @@ def test_pipewire_pulse_socket_for_every_user(tmp_path, fake_bin):
 def test_pipewire_pulse_upgrade_leaves_the_socket(tmp_path, fake_bin):
     # The user's choice stays: an upgrade does not enable the socket again
     # (pacman runs only the functions a script defines)
-    script = scriptlet("pipewire-pulse-plinius", tmp_path, {})
+    script = scriptlet("pocketarch-pipewire-pulse", tmp_path, {})
     r = call(script, "declare -F", fake_bin)
     assert r.stdout.split() == ["declare", "-f", "post_install", "declare", "-f", "pre_remove"]
 
@@ -720,7 +720,7 @@ def test_pipewire_pulse_upgrade_leaves_the_socket(tmp_path, fake_bin):
 def test_gnome_keyring_socket_for_every_user_session(tmp_path, fake_bin):
     # As Arch's gnome-keyring: the daemon starts through its socket; also when the package
     # replaces gnome-keyring (pacman runs post_install then) and after an upgrade
-    script = scriptlet("gnome-keyring-plinius", tmp_path, {})
+    script = scriptlet("pocketarch-gnome-keyring", tmp_path, {})
     fake_bin.stub("systemctl")
     for func in ("post_install", "post_upgrade", "pre_remove"):
         call(script, func, fake_bin)
@@ -734,7 +734,7 @@ def test_benchmark_socket_right_after_the_installation(tmp_path, fake_bin, runni
     # Without a running systemd (an image is being built) nothing is started
     if running:
         (tmp_path / "systemd").mkdir()
-    script = scriptlet("plinius-benchmark", tmp_path, {"/run/systemd/system": tmp_path / "systemd"},
+    script = scriptlet("pocketarch-benchmark", tmp_path, {"/run/systemd/system": tmp_path / "systemd"},
                        check_left=("/run/",))
     # A failure does not fail the transaction
     fake_bin.stub("systemctl", "exit 1")
@@ -746,19 +746,21 @@ def test_benchmark_socket_right_after_the_installation(tmp_path, fake_bin, runni
 
 
 def test_every_install_script_is_tested():
-    tested = {"cups-plinius", "device-volla-ansuz", "hybris-tls-relocate", "mmsd4ofono",
-              "plinius-apparmor", "plinius-crypt", "plinius-desktop", "plinius-dnsfilter",
-              "plinius-keyring", "plinius-pdf-printer", "plinius-pinguard", "plinius-security",
-              "plinius-ssh", "plinius-swap", "plinius-vdec", "plinius-widevine",
-              "plinius-account", "plinius-games", "plinius-dos-installer", "plinius-epo",
-              "pipewire-pulse-plinius", "plinius-benchmark",
+    tested = {"cups-plinius", "plinius-device", "hybris-tls-relocate", "mmsd4ofono",
+              "pocketarch-apparmor", "pocketarch-crypt", "pocketarch-desktop", "pocketarch-dnsfilter",
+              "pocketarch-keyring", "pocketarch-pdf-printer", "pocketarch-pinguard", "pocketarch-security",
+              "pocketarch-ssh", "pocketarch-swap", "mt6878-vdec", "pocketarch-widevine",
+              "pocketarch-account", "pocketarch-games", "pocketarch-dos-installer", "mt6878-epo",
+              "pocketarch-pipewire-pulse", "pocketarch-benchmark",
               # tests/system/test_system_forward.py
-              "plinius-forward",
+              "pocketarch-forward",
+              # tests/system/test_system_transition.py
+              "pocketarch-transition",
               # tests/apps/test_apps_waydroid_units.py
-              "waydroid-plinius",
-              "gnome-keyring-plinius",
+              "pocketarch-waydroid",
+              "pocketarch-gnome-keyring",
               # tests/apps/test_apps_login_keyring.py
-              "plinius-login-keyring"}
+              "pocketarch-login-keyring"}
     found = {p.stem for p in PKG.glob("*/*.install")}
     assert found - tested == set()
 
@@ -770,7 +772,7 @@ def desktop_install(tmp_path, fake_bin):
     """The install script, its tool a stub; getent names users whose homes are in tmp_path, and
     runuser runs the command after "--" (as the test's user, logging who it should have been)."""
     tool = fake_bin.stub("plinius-desktop-set")
-    script = scriptlet("plinius-desktop", tmp_path, {"/usr/lib/plinius-desktop/plinius-desktop-set": tool})
+    script = scriptlet("pocketarch-desktop", tmp_path, {"/usr/lib/plinius-desktop/plinius-desktop-set": tool})
     homes = tmp_path / "home"
     passwd = [f"root:x:0:0::{homes}/root:/bin/bash", f"plinius:x:1000:1000::{homes}/plinius:/bin/bash",
               f"guest:x:1001:1001::{homes}/guest:/bin/bash", f"nobody:x:65534:65534::{homes}/nobody:/usr/bin/nologin",

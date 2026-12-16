@@ -2,9 +2,9 @@
 # group after GNOME's own:
 # - "Scramble PIN Keypad", bound to Phosh's own setting mobi.phosh.shell.lockscreen
 #   shuffle-keypad. Phosh's schema is a stand-in with the real id, path, key and default (the
-#   host has no Phosh); with phosh-plinius' real schema override the switch is off in the Phosh
+#   host has no Phosh); with pocketarch-phosh' real schema override the switch is off in the Phosh
 #   session as well.
-# - "Camera on Lock Screen", bound to phosh-plinius' org.plinius.display lockscreen-camera (the
+# - "Camera on Lock Screen", bound to pocketarch-phosh' org.plinius.display lockscreen-camera (the
 #   real schema of the package, on by default).
 
 import shutil
@@ -97,7 +97,7 @@ def test_nothing_without_phosh(program, gcc_session, gcc_world, tmp_path):
 
 
 def test_only_the_camera_without_phoshs_own_schema(program, gcc_world):
-    # phosh-plinius' schema is there (the session's), Phosh's stand-in is not
+    # pocketarch-phosh' schema is there (the session's), Phosh's stand-in is not
     r = gcc_world.run(program, [settle(), call("added"), dump("page")])
     assert r.value("added") is True
     assert titles(r.dump("page")) == ["Automatic Screen Lock", CAMERA]
@@ -163,7 +163,7 @@ def test_a_change_elsewhere_shows(program, gcc_world, phosh):
 
 
 def test_off_by_default_in_the_phosh_session(program, gcc_world, phosh):
-    shutil.copy(PKG / "phosh-plinius" / "91-phosh-plinius.gschema.override", phosh)
+    shutil.copy(PKG / "pocketarch-phosh" / "91-phosh-plinius.gschema.override", phosh)
     subprocess.run(["glib-compile-schemas", str(phosh)], check=True, capture_output=True)
     gcc_world.extra_env["XDG_CURRENT_DESKTOP"] = "Phosh:GNOME"
     r = gcc_world.run(program, [settle(), get("value"), get("camera", DISPLAY, "lockscreen-camera"),

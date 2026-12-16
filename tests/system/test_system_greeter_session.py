@@ -9,7 +9,7 @@ import pytest
 from conftest import PKG
 from system_helpers import rewritten_copy, run
 
-SRC = PKG / "plinius-greeter" / "plinius-greeter-session"
+SRC = PKG / "pocketarch-greeter" / "plinius-greeter-session"
 
 FAKE_ACCOUNTS = '''\
 import os

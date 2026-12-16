@@ -2,15 +2,15 @@
 
 pkgname=mobile-config-firefox
 pkgver=5.5.2
-pkgrel=15
+pkgrel=16
 pkgdesc="Mobile and privacy friendly configuration for Firefox (postmarketOS)"
 arch=(any)
 url="https://gitlab.postmarketos.org/postmarketOS/mobile-config-firefox"
 license=(MPL-2.0 MIT)
 # Not an add-on: autoconfig, UI CSS and policies.json in /usr/lib/firefox. Upstream's defaults
 # stay (DuckDuckGo, no telemetry). The AUR is stuck at 4.6.0.
-# Firefox only optional: otherwise Firefox could not be removed in plinius-software while
-# this configuration (part of plinius-apps) is installed. Without Firefox it just lies idle.
+# Firefox only optional: otherwise Firefox could not be removed in pocketarch-software while
+# this configuration (part of pocketarch-apps) is installed. Without Firefox it just lies idle.
 # uBlock Origin: the add-on signed by Mozilla (AMO) as a local file, so it is there offline on
 # the first start; Firefox updates it from AMO afterwards. Not firefox-ublock-origin: Arch
 # builds it unsigned, Firefox refuses it ("ERROR_SIGNEDSTATE_REQUIRED") and a new profile had
@@ -18,8 +18,8 @@ license=(MPL-2.0 MIT)
 _ublock=1.75.4
 makedepends=(python)
 optdepends=('firefox: the browser it configures'
-	'plinius-send-to-tv: YouTube links to the TV (forced on below once it is installed)'
-	'plinius-multimedia: web videos in the video player (forced on below once it is installed)')
+	'pocketarch-send-to-tv: YouTube links to the TV (forced on below once it is installed)'
+	'pocketarch-multimedia: web videos in the video player (forced on below once it is installed)')
 # plinius-prefs.js: own defaults for start time, security and privacy.
 # swipe-gestures: edge swipes for back/forward (own add-on, signed by Mozilla), the copy
 # that WebApp Manager bundles (extension/swipe-gestures.xpi).
@@ -78,8 +78,8 @@ package() {
 	# uBlock Origin, the swipe gestures, Send to TV and Multimedia always on: upstream only offers
 	# uBlock (normal_installed, downloaded from AMO, can be disabled, not in private windows).
 	# Here all four are forced, from the local files, and run in private windows too.
-	# Send to TV comes with plinius-send-to-tv (it needs Schwupp), Multimedia with
-	# plinius-multimedia (it needs Muga); without the package Firefox finds no file at its path
+	# Send to TV comes with pocketarch-send-to-tv (it needs Schwupp), Multimedia with
+	# pocketarch-multimedia (it needs Muga); without the package Firefox finds no file at its path
 	# and installs nothing.
 	# Enhanced Tracking Protection "Strict", not locked (Settings can lower it).
 	# The rest of the policies stays as upstream has it.

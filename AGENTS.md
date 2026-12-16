@@ -52,21 +52,22 @@ image/mkimage.sh -a build/ut/04112026/android/android-rootfs.img -P -k ~/.ssh/id
   `boot-files.sh` and `mkimage.sh` check what they are given; a file that differs stops the run.
   `devices/ansuz/boot-files.sha256` pins kernel and ramdisks besides: `plinius-kmod` is built against
   exactly that kernel's symbol CRCs. A new UT build needs a new `plinius-kmod` and both files anew.
-- `tools/repo-fetch.sh` checks every file against `pkgbuilds/plinius-keyring`, the channel's
+- `tools/repo-fetch.sh` checks every file against `pkgbuilds/pocketarch-keyring`, the channel's
   signed stamp as a phone does (channel, at most 30 days old, SHA-256 of the database) and each
   package, also one already in `build/repo/local`, against name, version and SHA-256 of its
   database entry. Without `CHANNEL` it takes stable.
-- `mkimage.sh` installs ALARM packages at the versions approved by `plinius-freigabe`. If ALARM has
+- `mkimage.sh` installs ALARM packages at the versions approved by `pocketarch-freigabe`. If ALARM has
   moved past an approved version, the run stops with a version conflict; that needs a new approval
-  (`tools/candidate.sh`, `tools/freigabe.py`, rebuild `plinius-freigabe`), not a forced install.
+  (`tools/candidate.sh`, `tools/freigabe.py`, rebuild `pocketarch-freigabe`), not a forced install.
 
 ## Repository map
 
 | Path | Content |
 |---|---|
 | `pkgbuilds/<pkg>/` | one PKGBUILD per package with its patches and own sources (C, Python, shell) |
-| `pkgbuilds/*-plinius/` | patched upstream apps (phoc, Phosh, GNOME Settings, Snapshot, Stevia, …), rebased on each upstream release |
-| `pkgbuilds/device-volla-ansuz/` | device configuration: udev, systemd units, firmware paths |
+| `pkgbuilds/pocketarch-*/` | what every phone gets: our own programs, and patched upstream apps (phoc, Phosh, GNOME Settings, Snapshot, Stevia, …), rebased on each upstream release |
+| `pkgbuilds/mt6878-*/`, `pkgbuilds/plinius-*/` | what only this chip or only this phone gets (names: [devices/README.md](devices/README.md#names-of-packages)) |
+| `pkgbuilds/plinius-device/` | device configuration: udev, systemd units, firmware paths |
 | `devices/<codename>/` | one directory per phone: Halium generation, its own packages, pinned files ([devices/README.md](devices/README.md)) |
 | `halium/` | what a Halium generation (14, 16) means for every phone of it |
 | `image/` | `mkimage.sh` (the image), QEMU preview and its tests |
@@ -92,7 +93,7 @@ it must be built from the version its PKGBUILD has in the tree, and its director
 unchanged since the last full green run of `tools/run-tests.sh` (no paths, no pytest arguments;
 a red full run takes every package back). So after the last change to a package: build it, run
 the full suite, then publish. `--untested` overrides the gate for an emergency and says so.
-`publish.sh` and `release.sh` also stop when the channel would get `waydroid-plinius` but has no
+`publish.sh` and `release.sh` also stop when the channel would get `pocketarch-waydroid` but has no
 Android image (`android.json`): Android is set up only from that image, so publish it first with
 `tools/publish-android.sh IMAGES`; `--no-android` publishes without one and says so.
 

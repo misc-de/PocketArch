@@ -14,7 +14,7 @@ import desktop_fakes as fakes
 from desk_fake_gtk3 import spawn_marked
 from conftest import PKG, load_script
 
-DESK = PKG / "plinius-desktop"
+DESK = PKG / "pocketarch-desktop"
 
 
 @pytest.fixture(scope="module")

@@ -1,4 +1,4 @@
-# phosh-plinius 0111: an access dialog whose request goes away closes, so the next question can
+# pocketarch-phosh 0111: an access dialog whose request goes away closes, so the next question can
 # show. access-request.c of the patch exports org.freedesktop.impl.portal.Request at the
 # request's handle and watches the caller; Close (as xdg-desktop-portal calls it when the app
 # closes its request) or the caller leaving the bus (a direct caller such as
@@ -14,7 +14,7 @@ import pytest
 
 from conftest import PKG, REPO, compile_c, load_script
 
-PHOSH = PKG / "phosh-plinius"
+PHOSH = PKG / "pocketarch-phosh"
 PATCH = next(PHOSH.glob("0111-portal-access-manager-*.patch"))
 HARNESS = Path(__file__).parent / "c/phosh_access_request_harness.c"
 DHW = REPO / "tests/daemons-hw/dhw_daemon_bus.py"

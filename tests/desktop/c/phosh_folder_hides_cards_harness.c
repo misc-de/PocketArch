@@ -1,5 +1,5 @@
 /*
- * Harness for phosh-plinius 0155: an open folder hides the cards of the running apps. Taken as
+ * Harness for pocketarch-phosh 0155: an open folder hides the cards of the running apps. Taken as
  * they are built:
  *   - the block "Plinius folder open" of app-grid.c from the patch (FOLDER_OPEN_SOURCE):
  *     phosh_app_grid_get_plinius_folder_open () and plinius_notify_folder_open (),

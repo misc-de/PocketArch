@@ -1,4 +1,4 @@
-# phosh-plinius 0146: with a quick setting's status page open (or many notifications) the
+# pocketarch-phosh 0146: with a quick setting's status page open (or many notifications) the
 # content of the unfolded panel scrolls, and only the handle at the very bottom drags the panel
 # (calc_drag_handle_offset () gives 0). A swipe up that starts with the content already scrolled
 # to its end closes the panel ("setting-done", which the top panel folds on).
@@ -15,7 +15,7 @@ import pytest
 from conftest import PKG, compile_c
 from prepare_helper import SRCDEST, Unavailable, run_prepare
 
-PHOSH = PKG / "phosh-plinius"
+PHOSH = PKG / "pocketarch-phosh"
 PATCH = next(PHOSH.glob("0146-settings-*.patch"))
 
 
@@ -31,7 +31,7 @@ def prepared(tmp_path_factory):
         pytest.skip("no source cache (build/cache/sources)")
     work = tmp_path_factory.mktemp("prepared")
     try:
-        r = run_prepare("phosh-plinius", work)
+        r = run_prepare("pocketarch-phosh", work)
     except Unavailable as e:
         pytest.skip(str(e))
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]

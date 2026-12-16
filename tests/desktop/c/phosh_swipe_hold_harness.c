@@ -1,5 +1,5 @@
 /*
- * Harness for the hold of swipe-away-bin.c of phosh-plinius 0117 (taken from the patch, see
+ * Harness for the hold of swipe-away-bin.c of pocketarch-phosh 0117 (taken from the patch, see
  * test_desktop_phosh_force_quit.py): a card swiped at least halfway away and held there for a
  * second asks whether to force quit its app. A PhoshSwipeAwayBin here is a plain struct with the
  * fields that part uses; the callers of the swipe tracker do what the bin's callbacks do.

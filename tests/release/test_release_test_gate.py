@@ -346,7 +346,7 @@ def test_command_line_on_the_repository(tmp_path):
     r = subprocess.run(["python3", str(SCRIPT), "snapshot", str(snap)], env=env,
                        capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stderr
-    assert "plinius-keyring" in json.loads(snap.read_text())["packages"]
+    assert "pocketarch-keyring" in json.loads(snap.read_text())["packages"]
     r = subprocess.run(["python3", str(SCRIPT)], env=env, capture_output=True, text=True,
                        timeout=60)
     assert r.returncode == 2

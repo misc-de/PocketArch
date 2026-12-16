@@ -2,14 +2,14 @@
 
 pkgname=ofono2mm
 pkgver=1.0.1.20260109
-pkgrel=34
+pkgrel=35
 pkgdesc="ModemManager D-Bus API on top of ofono, so gnome-calls, chatty and NetworkManager work unchanged"
 arch=(any)
 url="https://github.com/droidian/oFono2MM"
 license=(BSD-3-Clause)
 # modemmanager stays installed: its unit (redirected to ofono2mm via drop-in), libmm-glib
 depends=(python python-dbus-next python-gobject geoclue modemmanager ofono-sailfish polkit
-	"plinius-appaccess>=0.2-14" "plinius-apparmor>=0.1-12")
+	"pocketarch-appaccess>=0.2-14" "pocketarch-apparmor>=0.1-12")
 makedepends=(git)
 # Droidian original; the FuriLabs offshoot has more fixes but counts as a fork (docs/HARDWARE.md).
 # Last tag 1.0.1 is from 2023: commit pin on the droidian branch, pkgver = tag + commit date
@@ -154,7 +154,7 @@ prepare() {
 	# data went to its modem and timed out every 400 s, the modem with the real SIM stayed unused
 	patch -d oFono2MM -Np1 -i "$srcdir/0024-Count-a-card-without-an-ICCID-as-no-SIM.patch"
 	# An app sends an SMS, dials or sends USSD only with the person's consent, asked through
-	# plinius-appaccess; Messages, Phone and SSH sessions are trusted by their AppArmor label
+	# pocketarch-appaccess; Messages, Phone and SSH sessions are trusted by their AppArmor label
 	patch -d oFono2MM -Np1 -i "$srcdir/0025-Ask-the-person-before-an-app-sends-an-SMS-dials-or-s.patch"
 	# Only the phone's own modems: oFono's hands-free modem of each paired phone showed as a SIM
 	patch -d oFono2MM -Np1 -i "$srcdir/0026-Export-only-the-phone-s-own-modems-also-when-oFono-a.patch"

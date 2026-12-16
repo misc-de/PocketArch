@@ -15,7 +15,7 @@ from conftest import PKG, load_script
 from desktop_fakes import FakeGLib, Proxy
 from desktop_mainrun import run_as_main
 
-DIR = PKG / "plinius-steps"
+DIR = PKG / "pocketarch-steps"
 DAEMON = DIR / "plinius-steps-daemon.py"
 BOOT = "11111111-2222-3333-4444-555555555555"
 
@@ -463,4 +463,4 @@ def test_units_and_activation():
     # GNOME Usage
     assert not list(DIR.glob("*.desktop")) and not list(DIR.glob("*.po"))
     assert "X-Usage-Services=plinius-steps.service;" in (
-        PKG / "gnome-control-center-plinius" / "gnome-steps-panel.desktop").read_text()
+        PKG / "pocketarch-gnome-control-center" / "gnome-steps-panel.desktop").read_text()

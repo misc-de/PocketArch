@@ -9,8 +9,8 @@ import pytest
 from conftest import PKG
 from system_helpers import rewritten_copy, run
 
-ACCOUNT = PKG / "plinius-account"
-HOME = PKG / "plinius-home"
+ACCOUNT = PKG / "pocketarch-account"
+HOME = PKG / "pocketarch-home"
 
 # Name -> (uid, primary group). The id and getent stubs answer from this table.
 USERS = "root:0:root daemon:2:daemon anna:1000:anna carl:1001:users"

@@ -1,4 +1,4 @@
-# phosh-plinius 0125: when the phone locked, Phosh switched every monitor off and let only the
+# pocketarch-phosh 0125: when the phone locked, Phosh switched every monitor off and let only the
 # built-in panel doze. The virtual screen of the desktop on a TV (or over VNC) went off as well and
 # got no frame any more, so the TV kept showing the desktop's last picture while the phone was
 # locked. A virtual screen next to the built-in panel now stays on and shows the lock shield.
@@ -14,7 +14,7 @@ import pytest
 from conftest import PKG, compile_c
 from prepare_helper import Unavailable, run_prepare
 
-PHOSH = PKG / "phosh-plinius"
+PHOSH = PKG / "pocketarch-phosh"
 PATCH = next(PHOSH.glob("0125-monitor-manager-*.patch"))
 
 
@@ -41,7 +41,7 @@ def test_pkgbuild_applies_it_after_the_unlock_page():
 def prepared(tmp_path_factory):
     work = tmp_path_factory.mktemp("phosh-tv-lock")
     try:
-        r = run_prepare("phosh-plinius", work)
+        r = run_prepare("pocketarch-phosh", work)
     except Unavailable as e:
         pytest.skip(str(e))
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]

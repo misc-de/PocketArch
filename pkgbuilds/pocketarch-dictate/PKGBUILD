@@ -1,0 +1,40 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+
+pkgname=pocketarch-dictate
+pkgver=0.6
+pkgrel=4
+pkgdesc="Speech to text for the on-screen keyboard: session service on sherpa-onnx, on the phone only"
+arch=(aarch64 x86_64)  # x86_64 for the KVM preview
+license=(MIT)
+# The C API's config structs grow from release to release (2.0.4: Kaldi and w2v-BERT models) while
+# the soname stays: built against exactly this release, rebuilt with each new one
+depends=(glib2 glibc json-glib pipewire 'sherpa-onnx=2.0.4')
+# The model (about 640 MB) is not in the image: GNOME Settings (Keyboard > Speech to Text)
+# installs it through pocketarch-software when dictation is switched on
+optdepends=('pocketarch-dictate-models: the speech model, required to dictate'
+	'pocketarch-dictate-canary: a second try in the language the caller expects (voice assistant; de, en, es, fr)'
+	"pocketarch-ai: spoken corrections (\"two cucumbers, no, two peppers\") with the voice assistant's language model")
+makedepends=(gcc pkgconf)
+# Named plinius-dictate before: pocketarch-transition brings phones over
+conflicts+=('plinius-dictate<1:0')
+source=(plinius-dictated.c
+	org.plinius.Dictate1.service
+	org.plinius.dictate.gschema.xml
+	LICENSE)
+sha256sums=('SKIP'
+	'SKIP'
+	'SKIP'
+	'SKIP')
+
+build() {
+	# sherpa-onnx.pc adds an rpath and libraries we do not use; link the C API directly
+	gcc $CPPFLAGS $CFLAGS -Wall -o plinius-dictated plinius-dictated.c \
+		$(pkg-config --cflags --libs gio-unix-2.0 json-glib-1.0) -lsherpa-onnx-c-api -lm $LDFLAGS
+}
+
+package() {
+	install -Dm755 plinius-dictated -t "$pkgdir/usr/lib/plinius-dictate"
+	install -Dm644 org.plinius.Dictate1.service -t "$pkgdir/usr/share/dbus-1/services"
+	install -Dm644 org.plinius.dictate.gschema.xml -t "$pkgdir/usr/share/glib-2.0/schemas"
+	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
+}

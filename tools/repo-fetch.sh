@@ -3,7 +3,7 @@
 # [plinius] instead of building them all from pkgbuilds/. image/mkimage.sh takes our own packages
 # from that repo, so with this an image can be made within an hour instead of a day of builds.
 #
-# Every file is checked against the repository key in pkgbuilds/plinius-keyring (the same key the
+# Every file is checked against the repository key in pkgbuilds/pocketarch-keyring (the same key the
 # phones trust), and against more than its signature, as a phone does it (plinius-repo-stamp):
 # - the database must be signed, and so must the channel's freshness stamp (tools/lib.sh
 #   write_stamp). The stamp must name this channel, be at most 30 days old and carry the SHA-256
@@ -18,14 +18,14 @@
 #
 # Usage: [CHANNEL=stable|beta] [REPO_URL=https://plinius.cais.de/repo] tools/repo-fetch.sh
 #        [REPO_FETCH_DEST=dir] (default: build/repo/local)
-#        [REPO_FETCH_KEYDIR=dir with plinius.gpg and plinius-trusted] (default: pkgbuilds/plinius-keyring)
+#        [REPO_FETCH_KEYDIR=dir with plinius.gpg and plinius-trusted] (default: pkgbuilds/pocketarch-keyring)
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 
 channel=${CHANNEL:-stable}
 url=$(channel_dir "$channel" "${REPO_URL:-https://plinius.cais.de/repo}")
 dest=${REPO_FETCH_DEST:-$LOCALREPO}
-keydir=${REPO_FETCH_KEYDIR:-$PKGBUILDS/plinius-keyring}
+keydir=${REPO_FETCH_KEYDIR:-$PKGBUILDS/pocketarch-keyring}
 # As plinius-repo-stamp on the phone: an older stamp is a warning there
 MAX_AGE_DAYS=30
 

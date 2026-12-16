@@ -12,7 +12,7 @@ import pytest
 
 from dhw_harness import PKG, build_harness, run, sandboxed_source
 
-SAT = PKG / "plinius-satellite"
+SAT = PKG / "pocketarch-satellite"
 
 # ---- the fake bus, shared by both programs ----
 FAKEBUS = r"""

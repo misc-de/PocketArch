@@ -11,7 +11,7 @@ import pytest
 from dhw_daemon_bus import Daemon, FakeService, PrivateBus, poll, sanitized_env
 from dhw_harness import PKG, build_harness, kv, run, sandboxed_source
 
-SRC = PKG / "plinius-energy" / "plinius-energy.c"
+SRC = PKG / "pocketarch-energy" / "plinius-energy.c"
 
 HARNESS = r"""
 #include <glib.h>

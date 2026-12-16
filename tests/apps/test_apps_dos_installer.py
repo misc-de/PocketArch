@@ -33,7 +33,7 @@ import pytest
 from apps_gpgkeys import gpg_keys  # noqa: F401  (fixture)
 from conftest import PKG, load_script
 
-DOS = PKG / "plinius-dos-installer"
+DOS = PKG / "pocketarch-dos-installer"
 
 
 # ----- the package -----

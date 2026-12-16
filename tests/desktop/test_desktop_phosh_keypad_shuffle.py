@@ -1,4 +1,4 @@
-# phosh-plinius 0134: the lock screen's PIN keypad in a random order, for whoever switches Phosh's
+# pocketarch-phosh 0134: the lock screen's PIN keypad in a random order, for whoever switches Phosh's
 # shuffle-keypad on in Settings; our override leaves it off. 0134 shuffles again each time the unlock
 # page is left, not only when the lock screen is made and after a wrong PIN.
 #
@@ -16,7 +16,7 @@ import pytest
 from conftest import PKG, compile_c
 from prepare_helper import SRCDEST, Unavailable, run_prepare
 
-PHOSH = PKG / "phosh-plinius"
+PHOSH = PKG / "pocketarch-phosh"
 SHUFFLE = next(PHOSH.glob("0134-lockscreen-*.patch"))
 OVERRIDE = PHOSH / "91-phosh-plinius.gschema.override"
 SORTED = "0:1,3 1:0,0 2:1,0 3:2,0 4:0,1 5:1,1 6:2,1 7:0,2 8:1,2 9:2,2"
@@ -39,7 +39,7 @@ def prepared(tmp_path_factory):
         pytest.skip("no source cache (build/cache/sources)")
     work = tmp_path_factory.mktemp("prepared")
     try:
-        r = run_prepare("phosh-plinius", work)
+        r = run_prepare("pocketarch-phosh", work)
     except Unavailable as e:
         pytest.skip(str(e))
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]

@@ -1,0 +1,125 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+
+pkgname=pocketarch-desktop
+pkgver=0.1
+pkgrel=26
+pkgdesc="A desktop on another computer's screen over VNC or on a TV, in the phone's own session: Phosh stays on the phone"
+arch=(any)
+license=(MIT)
+# phoc makes the screen on request (0024), wayvnc checks the login through pocketarch-pinguard.
+# The switches are in pocketarch-gnome-control-center (the panel Desktop over VNC).
+# The desktop on a TV (0.1-17): plinius-desktop-cast.service makes the same screen without a VNC
+# server; Schwupp starts it from the cast quick setting and shares the screen with the TV. VNC
+# and TV show one desktop, the first session to end ends it for both (phoc has one virtual
+# screen). The screen's name moved to $XDG_RUNTIME_DIR/plinius-desktop-screen, which outlives
+# the VNC session's runtime directory.
+# The bar's Bluetooth icon asks bluetoothctl, its network icon oFono over busctl (systemd)
+depends=(bash bluez-utils glib2 gtk-layer-shell gtk3 iptables libpulse networkmanager openssl
+	'pocketarch-phoc>=0.59.0-7' python python-cairo python-gobject systemd upower waybar
+	'pocketarch-wayvnc>=0.10.2-1' wlr-randr wtype)
+makedepends=(gettext)
+backup=(etc/plinius-desktop.conf)
+install=pocketarch-desktop.install
+_langs=(de es fr it nl pl pt ru)
+# Named plinius-desktop before: pocketarch-transition brings phones over
+conflicts+=('plinius-desktop<1:0')
+source=(plinius-desktop-session
+	plinius-desktop-keys
+	plinius-desktop-set
+	desk_common.py
+	desk-apps.py
+	desk-apps-toggle
+	desk-battery.py
+	desk-network.py
+	desk-settings.py
+	desk-sound.py
+	desk-bluetooth.py
+	desk-notifications.py
+	battery-status.sh
+	wifi-status.sh
+	sound-status.sh
+	volume.sh
+	bluetooth-status.sh
+	notifications-status.sh
+	tick.sh
+	waybar.jsonc
+	waybar.css
+	plinius-desktop.socket
+	plinius-desktop.service
+	plinius-desktop-cast.service
+	plinius-desktop-firewall.service
+	plinius-desktop.conf
+	org.plinius.desktop.policy
+	50-plinius-desktop.gschema.override
+	org.plinius.desktop.gschema.xml
+	"${_langs[@]/%/.po}"
+	LICENSE)
+sha256sums=('ba2f7c14b75b360eab8860e58b759aeb42e58fcda97664395ea5dadf7884d71f'
+	'8392839d0aaace5ca82c2d6b71f26dbdd7318096ce5fc870148fd6eed2adf3fb'
+	'017fd376a229af469e731f2cbb80db1e461f3bf404a19ea2b67996a731c8c599'
+	'da1977c4b024f0db7a3c0da90d1ed3fa3a3b47f645eff7d25beaddb520ebac27'
+	'e573e5c30190be859b3106f97402be02b833deb796fc96bb64e1199edebe6a6c'
+	'f77faa29335da93200775b8b346d7690d0e5c090f5e20344f1eecd9dad261148'
+	'f51b896e7a87b53054608acd8ce864655673723e395b5f4b0d33d9c9477b2ffe'
+	'8a4e94da80bfb29e5d54381ede4015a7804c6187ffd414b90566ce78a6ba4623'
+	'ddd83e85a5eb9c1101cd1adab97b3fb316f62bfc97b71508f99d6df579391c11'
+	'904eecfd7d546928bea8a84fd09e24f1bf5d92eeee226dc8a25f9a8e95c745a1'
+	'fb80ac5c15250fe30609eedf6b26277657e7f800eb09a68576135eb7f6a3d323'
+	'0fb948fed4afc3ae5578975b0ec79b0841c061a4444e9f2a1a4bb42a7c4a9dd5'
+	'2a97408cd8063649acf4d1d45972c9127faf2858b3fddd5c4c432a436c797c74'
+	'1f2ceb91b0f974b890285b74eae1a3a409ea2c1024edc867bde9c64a0dee08ba'
+	'8dd705ac727e54601339584ffe0708a264b6dfebb11cf7e7467a1740793af9d3'
+	'feef13d7c75d422c6792b8bc3824ede296fa357b3a7f46dbcc5d6420e8becb83'
+	'2f394acabac445393b1b7b21f21e4ff4537d2187e88a2910ad610fb7a7d3d3f2'
+	'0be7584f03e55d7a3fa46aa7a59c5fa4f5cfef1b5598fdca76748ec6dff36ad2'
+	'8e186ad39c2b19ac209edbbc84f3e508364a887f1452e0e505c6cffa88ad20f6'
+	'293c5f4e6fba700d78eef598f18e25abbf84a239db398c7e2eac02ab58797bc5'
+	'fc12305b8ed9e904c838298094db49ebab298f4bf480caa6f54ae42f1fe4aeb2'
+	'ed17e7f0a9414faa56ba9e44865d280c9eca9eee442e71322b479f8f732f216f'
+	'3709e9f56c6de363e5eb0d35666b52bf1203733409b5818a9ea1eddea04299d5'
+	'3f89344e2a0c7480fb9919f8f78d8f26a1a62b50a1614274bc24d48f9063c4f2'
+	'34cb1db108b6f4a2fef4dabdc775b101f6069033f62ae06e9ddfb39e18436af0'
+	'421257ac2f9833ca652e11db676cddfb6b8fdf55b314cfc19761fbbb54afd4bf'
+	'1cb5235f7c8b567e7ee840e665a5ff72b095f041a13bea34f5b5c08f04d4fddd'
+	'd919ae4bebd48264999ab94384024564f851eec6c94badd017d64b9f99370219'
+	'b49933a18d391cf055451138277b10bc30a1023fe71fd6d450b895d251a5aee4'
+	'f4dd5f6bcdba87b60a26618098831f52bff55b3653b657f75000dd045121e5aa'
+	'1720df026b2ffe7ee410a531f2710fa44a496ac558887a22ea00ded329d635be'
+	'972aa3358666966c17cb86b3d9d27abeb8ab1a52c6c6e955e1f9e245e3e63bea'
+	'6c40e7152223b071b52a7c284ba5c2f4aca3719577d46a79de012246eef372e4'
+	'64c56153c65a4efd53d06f97af247cb907383ac4a3f5322ae3486ace85859ceb'
+	'ce114cdbc3d1d12287f09516ea95f27b0ec4e0b6576f99661091aeebb5023c6f'
+	'f7f5bb0162508a5b62629c8d3d1881470929d0c04dd159734058290435eacfd4'
+	'61b2a69a09c1c2d378d1c4106c494dc31ca5050ef22064e04c32e14c86631bae'
+	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
+
+build() {
+	for l in "${_langs[@]}"; do
+		msgfmt --check -o "$l.mo" "$l.po"
+	done
+}
+
+package() {
+	local lib=$pkgdir/usr/lib/plinius-desktop
+	install -Dm755 -t "$lib" plinius-desktop-session plinius-desktop-keys plinius-desktop-set \
+		desk-apps.py desk-apps-toggle desk-battery.py desk-network.py desk-settings.py \
+		desk-sound.py desk-bluetooth.py desk-notifications.py battery-status.sh wifi-status.sh \
+		sound-status.sh volume.sh bluetooth-status.sh notifications-status.sh tick.sh
+	install -Dm644 -t "$lib" desk_common.py
+	install -Dm644 -t "$pkgdir/usr/share/plinius-desktop" waybar.jsonc waybar.css
+	install -Dm644 -t "$pkgdir/usr/lib/systemd/user" plinius-desktop.socket plinius-desktop.service \
+		plinius-desktop-cast.service
+	install -Dm644 -t "$pkgdir/usr/lib/systemd/system" plinius-desktop-firewall.service
+	# Enabled by the package: without it, a reboot would leave the port without firewall rules
+	install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
+	ln -s ../plinius-desktop-firewall.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
+	install -Dm644 plinius-desktop.conf "$pkgdir/etc/plinius-desktop.conf"
+	install -Dm644 -t "$pkgdir/usr/share/polkit-1/actions" org.plinius.desktop.policy
+	# The bar's edge (org.plinius.desktop), set in GNOME Settings › Remote Access
+	install -Dm644 -t "$pkgdir/usr/share/glib-2.0/schemas" 50-plinius-desktop.gschema.override \
+		org.plinius.desktop.gschema.xml
+	for l in "${_langs[@]}"; do
+		install -Dm644 "$l.mo" "$pkgdir/usr/share/locale/$l/LC_MESSAGES/plinius-desktop.mo"
+	done
+	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
+}

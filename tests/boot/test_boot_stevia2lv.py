@@ -137,7 +137,7 @@ def test_symbol_rows_fill_the_width(out):
         ["={<", "*", '"', "\\", "SQ2LV_SYMBOL_BACKSPACE"],
         ["A\nB\nC", "SQ2LV_SYMBOL_MENU", "_", "/", " ", ",", ".", "SQ2LV_SYMBOL_ENTER"],
     ]
-    # No hidden keys at the sides: LVGL stretches the shorter rows (stevia-plinius 0004)
+    # No hidden keys at the sides: LVGL stretches the shorter rows (pocketarch-stevia 0004)
     assert S.HIDDEN not in array(source, "attributes_numbers_de")
     assert caps(source, "symbols", "de")[2][0] == "123"
 

@@ -7,7 +7,7 @@ import pytest
 
 from conftest import PKG
 
-SRC = PKG / "plinius-rollback" / "plinius-rollback"
+SRC = PKG / "pocketarch-rollback" / "plinius-rollback"
 
 
 def tx(time, *lines, completed=True):
@@ -25,7 +25,15 @@ class Rollback:
         self.cache = tmp_path / "cache"
         self.cache.mkdir()
         self.fake_bin = fake_bin
-        fake_bin.stub("pacman-conf", f'[[ $1 == CacheDir ]] && echo "{self.cache}/"')
+        self.root = tmp_path / "root"
+        self.local = self.root / "var/lib/pacman/local"
+        self.local.mkdir(parents=True)
+        self.marker = tmp_path / "renamed"
+        fake_bin.stub("pacman-conf", f'''case $1 in
+            CacheDir) echo "{self.cache}/" ;;
+            DBPath) echo "{self.root}/var/lib/pacman/" ;;
+            RootDir) echo "{self.root}/" ;;
+            esac''')
         # A cache "package" is a text file holding its .PKGINFO
         fake_bin.stub("bsdtar", '[[ $1 == -xOf && $3 == .PKGINFO ]] && cat "$2"')
         fake_bin.stub("pacman")
@@ -37,7 +45,8 @@ class Rollback:
         return f
 
     def run(self, *args, uid=0):
-        env = self.fake_bin.env(isolated=True, PLINIUS_ROLLBACK_LOG=self.log, FAKE_UID=uid)
+        env = self.fake_bin.env(isolated=True, PLINIUS_ROLLBACK_LOG=self.log,
+                                PLINIUS_ROLLBACK_MARKER=self.marker, FAKE_UID=uid)
         return subprocess.run(["bash", str(SRC), *args], env=env, capture_output=True, text=True,
                               timeout=30)
 
@@ -197,3 +206,59 @@ def test_unknown_option(rb):
     rb.log.write_text("")
     r = rb.run("run", "--yes")
     assert r.returncode == 1 and "unknown option: --yes" in r.stderr
+
+
+# --- an update that renamed packages (pocketarch-transition) ---
+
+def installed(rb, name, version, conflicts=(), backup=()):
+    d = rb.local / f"{name}-{version}"
+    d.mkdir()
+    d.joinpath("desc").write_text(f"%NAME%\n{name}\n\n%CONFLICTS%\n" + "\n".join(conflicts) + "\n\n%DEPENDS%\nbash\n\n")
+    d.joinpath("files").write_text("%FILES%\netc/\n\n%BACKUP%\n"
+                                   + "\n".join(f"{b}\t0123" for b in backup) + "\n\n")
+
+
+RENAMING = tx("2026-12-17T06:32:11+0100", "upgraded plinius-foo (0.9-1 -> 1:1-1)",
+              "installed pocketarch-foo (0.9-2)", "installed newdep (1.0-1)")
+
+
+def test_a_renaming_update_is_taken_back(rb):
+    rb.log.write_text(RENAMING + tx("2026-12-17T06:33:00+0100", "removed plinius-foo (1:1-1)"))
+    installed(rb, "pocketarch-foo", "0.9-2", ["plinius-foo<1:0"], ["etc/foo.conf", "etc/same.conf"])
+    installed(rb, "newdep", "1.0-1")
+    old = rb.cached("plinius-foo", "0.9-1")
+    etc = rb.root / "etc"
+    etc.mkdir()
+    (etc / "same.conf.pacsave").write_text("left from long ago")
+    # pacman puts the owner's file aside and installs the old package's default; the new package's
+    # removal script runs in between and must see the marker
+    rb.fake_bin.stub("pacman", f'''[[ -e "{rb.marker}" ]] && : > "{rb.root}/marker-seen"
+        sleep 0.05; echo mine > "{etc}/x"; mv "{etc}/x" "{etc}/foo.conf.pacsave"; echo stock > "{etc}/foo.conf"''')
+    r = rb.run("run", "--noconfirm")
+    assert r.returncode == 0, r.stderr
+    assert rb.pacman() == [["--ask", "4", "-U", "--noconfirm", str(old)]]
+    assert "Renamed by it, goes: pocketarch-foo" in r.stdout
+    assert "Installed new by it, stays: newdep" in r.stdout
+    assert (rb.root / "marker-seen").exists() and not rb.marker.exists()
+    assert (etc / "foo.conf").read_text() == "mine\n"
+    assert sorted(p.name for p in etc.iterdir()) == ["foo.conf", "same.conf.pacsave"]
+
+
+def test_the_marker_goes_when_pacman_fails(rb):
+    rb.log.write_text(RENAMING)
+    installed(rb, "pocketarch-foo", "0.9-2", ["plinius-foo<1:0"])
+    rb.cached("plinius-foo", "0.9-1")
+    rb.fake_bin.stub("pacman", "exit 1")
+    assert rb.run("run").returncode == 1
+    assert not rb.marker.exists()
+
+
+def test_a_new_package_of_a_similar_name_is_not_taken_for_the_renamed_one(rb):
+    # pocketarch-foo is gone again; pocketarch-foo-extra conflicts with a name that does not come back
+    rb.log.write_text(RENAMING + "")
+    installed(rb, "pocketarch-foo-extra", "0.9-2", ["plinius-foo<1:0"])
+    old = rb.cached("plinius-foo", "0.9-1")
+    r = rb.run("run")
+    assert r.returncode == 0, r.stderr
+    assert rb.pacman() == [["-U", str(old)]]
+    assert "stays: pocketarch-foo newdep" in r.stdout

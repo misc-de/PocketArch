@@ -1,4 +1,4 @@
-# waydroid-plinius-stores (waydroid-plinius): the app stores in the user's Android, for Settings'
+# waydroid-plinius-stores (pocketarch-waydroid): the app stores in the user's Android, for Settings'
 # Android page. waydroid is a stub that keeps Android's packages in a file (status, session
 # start, app list/install/remove/intent); an APK of the tests is "APK-<package>", so the stub knows
 # what it installs. Downloads come from a stand-in for urlopen, every path is in tmp.
@@ -15,7 +15,7 @@ import pytest
 
 from conftest import PKG, load_script
 
-DIR = PKG / "waydroid-plinius"
+DIR = PKG / "pocketarch-waydroid"
 STORES = DIR / "waydroid-plinius-stores"
 LIST = DIR / "stores.json"
 

@@ -135,7 +135,7 @@ printf '%s\\tHEAD\\n{C1}\\trefs/heads/main\\n{C2}\\trefs/tags/v1.0\\n{C3}\\trefs
 
 def test_srcinfo_reads_names_provides_and_architecture_sources(st, fake_bin, monkeypatch, tmp_path):
     fake_bin.stub("makepkg", '''cat <<'EOF'
-pkgbase = gnome-control-center-plinius
+pkgbase = pocketarch-gnome-control-center
 	pkgdesc = Settings
 	pkgver = 51.1
 	pkgrel = 83
@@ -144,7 +144,7 @@ pkgbase = gnome-control-center-plinius
 	source_aarch64 = arm.patch
 	sha256sums = SKIP
 
-pkgname = gnome-control-center-plinius
+pkgname = pocketarch-gnome-control-center
 	provides = gnome-control-center=51.1
 	provides = gnome-control-center=51.1
 
@@ -152,8 +152,8 @@ pkgname = gnome-control-center-plinius-debug
 EOF''')
     monkeypatch.setenv("PATH", f"{fake_bin.path}:{os.environ['PATH']}")
     info = st.srcinfo(str(tmp_path))
-    assert info["pkgbase"] == "gnome-control-center-plinius" and info["pkgver"] == "51.1"
-    assert info["pkgname"] == ["gnome-control-center-plinius", "gnome-control-center-plinius-debug"]
+    assert info["pkgbase"] == "pocketarch-gnome-control-center" and info["pkgver"] == "51.1"
+    assert info["pkgname"] == ["pocketarch-gnome-control-center", "gnome-control-center-plinius-debug"]
     assert info["provides"] == ["gnome-control-center=51.1"]
     assert info["source"][1:] == ["0001.patch", "arm.patch"]
 
@@ -214,9 +214,9 @@ def test_unreachable_upstream(st, monkeypatch):
 
 def test_same_upstream_compares_against_the_other_package(st, monkeypatch):
     r = refs(tags={"3.2.0": C1, "3.3.0": C2}, head=C2)
-    line = upstream(st, monkeypatch, "plinius-progress", ["git+https://h/buffybox.git#commit=" + C1],
+    line = upstream(st, monkeypatch, "pocketarch-progress", ["git+https://h/buffybox.git#commit=" + C1],
                     r, pkgver="0.1", infos={"buffybox": {"pkgver": "3.2.0"}})
-    assert line == "plinius-progress: release 3.3.0 (we have 3.2.0)"
+    assert line == "pocketarch-progress: release 3.3.0 (we have 3.2.0)"
 
 
 def bundled(st, monkeypatch, r, pin):
@@ -260,21 +260,21 @@ def test_pypi(st, monkeypatch):
 # --- ALARM and approval ---------------------------------------------------------------------------
 
 def test_alarm_fork_behind_and_ours_shipped_by_alarm(st):
-    info = {"pkgver": "51.1", "pkgname": ["gnome-control-center-plinius", "plinius-x-debug"],
+    info = {"pkgver": "51.1", "pkgname": ["pocketarch-gnome-control-center", "plinius-x-debug"],
             "provides": ["gnome-control-center=51.1", "libfoo=1:2.0-1", "virtual"]}
     mirror = {"gnome-control-center": "51.2-1", "libfoo": "1:2.0-3", "virtual": "60-1",
               "plinius-x-debug": "1-1"}
     assert st.check_alarm("gcc", info, mirror) == [
         "gcc: ALARM has gnome-control-center 51.2-1, our fork is at 51.1",
         "gcc: ALARM has virtual 60-1, our fork is at 51.1"]
-    mirror["gnome-control-center-plinius"] = "1-1"
+    mirror["pocketarch-gnome-control-center"] = "1-1"
     assert st.check_alarm("gcc", info, mirror)[0].startswith(
-        "gnome-control-center-plinius: ALARM now ships gnome-control-center-plinius 1-1 itself")
+        "pocketarch-gnome-control-center: ALARM now ships pocketarch-gnome-control-center 1-1 itself")
 
 
 def test_waiting_for_approval(st, monkeypatch, tmp_path):
     pkgbuild = tmp_path / "PKGBUILD"
-    pkgbuild.write_text('pkgname=plinius-freigabe\nconflicts_aarch64=(\n'
+    pkgbuild.write_text('pkgname=pocketarch-freigabe\nconflicts_aarch64=(\n'
                         '\t"glibc>2.42-1"  # core list\n\t"avahi>1:0.9rc5-2"  # linked\n'
                         '\t"mesa>26.0-1"  # core list\n)\nconflicts_x86_64=(\n\t"zlib>1-1"\n)\n')
     monkeypatch.setattr(st.freigabe, "PKGBUILD", str(pkgbuild))
@@ -439,10 +439,10 @@ def test_commit_pin_follows_the_stable_branch_named_after_the_project(st, monkey
     # libhandy 1.8.3 pinned on libhandy-1-8; the moved msvc-1-8 of a Windows port is no update
     r = refs(tags={"1.8.3": C1}, heads={"libhandy-1-8": C2, "msvc-1-8": C4, "main": C3}, head=C3)
     src = [f"git+https://gitlab.gnome.org/GNOME/libhandy.git#commit={C2}"]
-    assert upstream(st, monkeypatch, "libhandy-plinius", src, r, pkgver="1.8.3") is None
+    assert upstream(st, monkeypatch, "pocketarch-libhandy", src, r, pkgver="1.8.3") is None
     r = refs(tags={"1.8.3": C1}, heads={"libhandy-1-8": C5, "msvc-1-8": C4, "main": C3}, head=C3)
-    line = upstream(st, monkeypatch, "libhandy-plinius", src, r, pkgver="1.8.3")
-    assert line == f"libhandy-plinius: libhandy-1-8 {C5[:10]} past pin {C2[:10]}"
+    line = upstream(st, monkeypatch, "pocketarch-libhandy", src, r, pkgver="1.8.3")
+    assert line == f"pocketarch-libhandy: libhandy-1-8 {C5[:10]} past pin {C2[:10]}"
 
 
 def test_commit_pin_after_a_release_without_stable_branch_compares_the_default_branch(
@@ -456,7 +456,7 @@ def test_release_series_ignores_the_next_major_version(st, monkeypatch):
     r = refs(tags={"3.24.52": C1, "3.24.53": C2, "3.99.5.1": C4, "4.25.1": C3},
              heads={"main": C3}, head=C3)
     src = ["git+https://h/gtk.git#tag=3.24.52"]
-    line = upstream(st, monkeypatch, "gtk3-plinius", src, r, pkgver="3.24.52")
-    assert line == "gtk3-plinius: release 3.24.53 (we have 3.24.52)"
+    line = upstream(st, monkeypatch, "pocketarch-gtk3", src, r, pkgver="3.24.52")
+    assert line == "pocketarch-gtk3: release 3.24.53 (we have 3.24.52)"
     r = refs(tags={"3.24.52": C1, "4.25.1": C3}, heads={"main": C3}, head=C3)
-    assert upstream(st, monkeypatch, "gtk3-plinius", src, r, pkgver="3.24.52") is None
+    assert upstream(st, monkeypatch, "pocketarch-gtk3", src, r, pkgver="3.24.52") is None

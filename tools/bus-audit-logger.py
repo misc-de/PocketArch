@@ -45,7 +45,7 @@ FLUSH = float(os.environ.get("BUSAUDIT_FLUSH", "3600"))
 CHECK = float(os.environ.get("BUSAUDIT_CHECK", "60"))
 PROC = os.environ.get("BUSAUDIT_PROC", "/proc")
 
-# phoc-plinius 0052 in mode log: "Client not on the list binds <global>: pid N, exe E, label L"
+# pocketarch-phoc 0052 in mode log: "Client not on the list binds <global>: pid N, exe E, label L"
 PHOC = re.compile(r"Client not on the list binds (\S+): pid -?\d+, exe (.*), label (.*?)\s*$")
 
 

@@ -86,7 +86,7 @@ class Phone:
         (d / name).write_bytes(b"\0" * size)
 
     def pacman(self, size_line="Download Size   : 1.50 MiB"):
-        out = f"Name            : plinius-dictate-models\\n{size_line}\\nInstalled Size  : 640.00 MiB\\n"
+        out = f"Name            : pocketarch-dictate-models\\n{size_line}\\nInstalled Size  : 640.00 MiB\\n"
         self.bin.stub("pacman", f'[ "$LC_ALL" = C ] || exit 7\nprintf "{out}"')
 
     def pkexec(self, code=0, output="", install=True, wait_for=None):
@@ -213,7 +213,7 @@ def test_switch_without_the_model_asks_with_the_download_size(program, gcc_world
     # The switch stays off until the model is there
     assert switch(r.dump("asked"))["active"] is False
     assert r.value("enabled") == "false"
-    assert phone.bin.calls("pacman") == [["-Si", "plinius-dictate-models"]]
+    assert phone.bin.calls("pacman") == [["-Si", "pocketarch-dictate-models"]]
 
 
 def test_cancel_downloads_nothing(program, gcc_world, phone):
@@ -252,16 +252,16 @@ def test_download_progress_and_install(program, gcc_world, phone):
         set_active(True, type="AdwSwitchRow", text="Microphone Key"), wait_for(type="AdwAlertDialog"),
         click(type="GtkButton", text="Download"), settle(), dump("preparing"),
         wait(700), dump("waiting"),
-        {"op": "write_file", "path": str(cache / "plinius-dictate-models-1-1-any.pkg.tar.zst.part"),
+        {"op": "write_file", "path": str(cache / "pocketarch-dictate-models-1-1-any.pkg.tar.zst.part"),
          "text": "x" * (big // 4)},
         # Signatures and other packages do not count
-        {"op": "write_file", "path": str(cache / "plinius-dictate-models-1-1-any.pkg.tar.zst.sig"),
+        {"op": "write_file", "path": str(cache / "pocketarch-dictate-models-1-1-any.pkg.tar.zst.sig"),
          "text": "x" * big},
-        {"op": "write_file", "path": str(cache / "plinius-dictate-models-1-1-any.pkg.tar.zst.sig.part"),
+        {"op": "write_file", "path": str(cache / "pocketarch-dictate-models-1-1-any.pkg.tar.zst.sig.part"),
          "text": "x" * big},
-        {"op": "write_file", "path": str(cache / "plinius-dictate-1-1-any.pkg.tar.zst"), "text": "x" * big},
+        {"op": "write_file", "path": str(cache / "pocketarch-dictate-1-1-any.pkg.tar.zst"), "text": "x" * big},
         wait(700), dump("downloading"),
-        {"op": "write_file", "path": str(cache / "plinius-dictate-models-1-1-any.pkg.tar.zst"),
+        {"op": "write_file", "path": str(cache / "pocketarch-dictate-models-1-1-any.pkg.tar.zst"),
          "text": "x" * big},
         wait(700), dump("installing"),
         {"op": "write_file", "path": str(go), "text": ""},
@@ -282,7 +282,7 @@ def test_download_progress_and_install(program, gcc_world, phone):
     assert switch(done)["active"] is True and switch(done).get("sensitive") is None
     assert not done.has(type="AdwActionRow", text="Installing Speech Model…")
     assert r.value("enabled") == "true"
-    assert phone.pkexec_calls() == [[str(phone.path(PKG_TOOL)), "install", "plinius-dictate-models"]]
+    assert phone.pkexec_calls() == [[str(phone.path(PKG_TOOL)), "install", "pocketarch-dictate-models"]]
     assert not r.warnings()
 
 
@@ -352,7 +352,7 @@ def test_remove_asks_then_removes(program, gcc_world, phone):
     assert not rem.has(type="AdwButtonRow")
     done = r.dump("done")
     assert not done.has(type="AdwButtonRow") and not done.has(type="AdwAlertDialog")
-    assert phone.pkexec_calls() == [[str(phone.path(PKG_TOOL)), "remove", "plinius-dictate-models"]]
+    assert phone.pkexec_calls() == [[str(phone.path(PKG_TOOL)), "remove", "pocketarch-dictate-models"]]
     assert not phone.path(MODEL).exists()
 
 

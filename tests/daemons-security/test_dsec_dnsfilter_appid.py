@@ -11,7 +11,7 @@ import pytest
 from conftest import PKG, REPO, load_script
 from dsec_helpers import CDIR, build, run_harness
 
-DNSFILTER = PKG / "plinius-dnsfilter"
+DNSFILTER = PKG / "pocketarch-dnsfilter"
 dhw = load_script(REPO / "tests" / "daemons-hw" / "dhw_harness.py", "dhw_harness")
 
 APP = "user.slice/user-1000.slice/user@1000.service/app.slice/app-gnome-org.gnome.Maps-4242.scope"

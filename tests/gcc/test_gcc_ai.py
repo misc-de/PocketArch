@@ -2,7 +2,7 @@
 # fake systemctl that makes or removes the link "systemctl enable" makes), the language model's
 # page (the catalog, downloads through a fake curl that serves fetched(url), the link
 # assistant.gguf in the test's home), how it talks and which data it may use: the settings
-# org.plinius.ai (pkgbuilds/plinius-ai/org.plinius.ai.gschema.xml, compiled into the session's
+# org.plinius.ai (pkgbuilds/pocketarch-ai/org.plinius.ai.gschema.xml, compiled into the session's
 # schemas). The catalog is compiled with small downloads: each model
 # fetched(url) of 1000 bytes with its SHA-256, but Qwen3.5 2B with a SHA-256 no download has and
 # Qwen3.5 4B too big for any storage. The hubs' rows (cc-plinius-hubs.c, tested in
@@ -24,7 +24,7 @@ from gcc_harness import (apply, build_panel, call, click, dump, gcc_session, gcc
 SCHEMA = "org.plinius.ai"
 UNIT = "plinius-ai-assistant.service"
 GB = 1000 * 1000 * 1000
-SRC = REPO / "pkgbuilds/gnome-control-center-plinius/cc-ai-panel.c"
+SRC = REPO / "pkgbuilds/pocketarch-gnome-control-center/cc-ai-panel.c"
 LLM = "plinius-ai-llm.service"
 ENTRY = re.compile(r'\{ "([^"]+)", "([^"]+)",\s*"([^"]+)"\s*"([^"]+)",\s*"([0-9a-f]{64})", '
                    r'G_GUINT64_CONSTANT \((\d+)\),\s*N_\("([^"]+)"\) \}')
@@ -774,7 +774,7 @@ def test_a_model_too_big_for_the_storage(program, gcc_world, phone):
 
 def test_the_panel_is_called_assistant():
     """In the sidebar as "Assistant" in every language of the phone; the old name stays a search word"""
-    desktop = (REPO / "pkgbuilds/gnome-control-center-plinius/gnome-ai-panel.desktop").read_text()
+    desktop = (REPO / "pkgbuilds/pocketarch-gnome-control-center/gnome-ai-panel.desktop").read_text()
     keys = dict(line.split("=", 1) for line in desktop.splitlines() if "=" in line)
     names = {k[5:-1]: v for k, v in keys.items() if k.startswith("Name[")}
     assert keys["Name"] == "Assistant"

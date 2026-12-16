@@ -18,7 +18,7 @@ from conftest import PKG
 gi.require_version("Graphene", "1.0")
 from gi.repository import Gio, GLib, Graphene  # noqa: E402
 
-REMOTE = PKG / "plinius-remote" / "plinius-remote.py"
+REMOTE = PKG / "pocketarch-remote" / "plinius-remote.py"
 
 
 # ----- recording widgets -----

@@ -1,4 +1,4 @@
-"""Sandbox drop-ins of device-volla-ansuz and the directories they need writable.
+"""Sandbox drop-ins of plinius-device and the directories they need writable.
 
 ReadWritePaths= of a path that does not exist stops the service at the NAMESPACE step (status
 226), every time it starts. A state directory the service's own package does not ship has to
@@ -9,7 +9,7 @@ import re
 
 import pytest
 
-DEVICE = pathlib.Path(__file__).resolve().parents[2] / "pkgbuilds" / "device-volla-ansuz"
+DEVICE = pathlib.Path(__file__).resolve().parents[2] / "pkgbuilds" / "plinius-device"
 
 # Directories under /var/lib that are there before the service starts (checked with pacman -Qo on a
 # newly installed phone, 26.11.2026): ofono-sailfish ships /var/lib/ofono, nfcd's tmpfiles.d makes

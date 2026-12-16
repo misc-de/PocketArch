@@ -1,10 +1,10 @@
-# phosh-plinius 0131: the File Sharing quick setting. It is on while gsd-sharing lists the current
+# pocketarch-phosh 0131: the File Sharing quick setting. It is on while gsd-sharing lists the current
 # network for gnome-user-share's WebDAV service; a tap switches it off (DisableService for the
 # current network, also from the lock screen) or on (EnableService, only unlocked and only where
 # gsd-sharing allows it); a long press opens Settings > Remote Access > File Sharing. The tile's
 # is_on (), update () and on_clicked () run as they are, compiled against GLib with a proxy and a
 # shell that only record what is done; 0132 translates its words in every language, and the tile
-# is among the quick settings of phosh-plinius' defaults.
+# is among the quick settings of pocketarch-phosh' defaults.
 
 import re
 import subprocess
@@ -13,7 +13,7 @@ import pytest
 
 from conftest import PKG, compile_c
 
-PHOSH = PKG / "phosh-plinius"
+PHOSH = PKG / "pocketarch-phosh"
 DIR = "plugins/file-sharing-quick-setting"
 SOURCE = f"{DIR}/file-sharing-quick-setting.c"
 TILE_PATCH = next(PHOSH.glob("0131-plugins-File-Sharing-quick-setting.patch"))
@@ -188,8 +188,8 @@ def test_the_tiles_page_and_defaults(tree):
     assert "+  'file-sharing-quick-setting',\n" in TILE_PATCH.read_text()
     override = (PHOSH / "91-phosh-plinius.gschema.override").read_text()
     assert "'file-sharing-quick-setting'" in re.search(r"^quick-settings=.*$", override, re.M).group(0)
-    # The page it opens is the one of gnome-control-center-plinius
-    vnc = (PKG / "gnome-control-center-plinius" / "cc-desktop-vnc-panel.c").read_text()
+    # The page it opens is the one of pocketarch-gnome-control-center
+    vnc = (PKG / "pocketarch-gnome-control-center" / "cc-desktop-vnc-panel.c").read_text()
     assert '#define TAG_FILES "plinius-files"' in vnc
 
 

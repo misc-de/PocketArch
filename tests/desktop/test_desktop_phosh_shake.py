@@ -1,4 +1,4 @@
-# phosh-plinius 0163: with org.plinius.display overview-shake the apps, folders and the cards of the
+# pocketarch-phosh 0163: with org.plinius.display overview-shake the apps, folders and the cards of the
 # running apps wobble in the overview when the phone is shaken (sensor-proxy-bridge's Motion).
 #
 # c/phosh_shake_harness.c links the patch's files from the prepared tree (plinius-shake.c,
@@ -19,7 +19,7 @@ import pytest
 from conftest import PKG, compile_c
 from prepare_helper import Unavailable, run_prepare
 
-PHOSH = PKG / "phosh-plinius"
+PHOSH = PKG / "pocketarch-phosh"
 SCHEMA = PHOSH / "org.plinius.display.gschema.xml"
 BRIDGE = PKG / "sensor-proxy-bridge/sensor-proxy-bridge.c"
 C = Path(__file__).parent / "c"
@@ -43,7 +43,7 @@ def block(code):
 def phosh(tmp_path_factory):
     work = tmp_path_factory.mktemp("phosh-shake")
     try:
-        r = run_prepare("phosh-plinius", work)
+        r = run_prepare("pocketarch-phosh", work)
     except Unavailable as e:
         pytest.skip(str(e))
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]

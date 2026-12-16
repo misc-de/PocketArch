@@ -15,7 +15,7 @@ import pytest
 from conftest import PKG
 from dsec_helpers import CDIR, FakeUnixServer, build, san_env
 
-PINGUARD = PKG / "plinius-pinguard"
+PINGUARD = PKG / "pocketarch-pinguard"
 PIN = "123456"
 ME = __import__("pwd").getpwuid(os.getuid()).pw_name
 

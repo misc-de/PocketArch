@@ -22,7 +22,7 @@ from conftest import PKG
 from desktop_fakes import FakeGLib, Proxy, Stub, load_gui, namespace
 from desktop_mainrun import run_as_main
 
-DIR = PKG / "plinius-ai"
+DIR = PKG / "pocketarch-ai"
 SCRIPT = DIR / "plinius-ai-assistant.py"
 EVOLUTION = ("EDataServer", "EBook", "EBookContacts", "ECal", "ICalGLib")
 PROPS = "org.freedesktop.DBus.Properties"

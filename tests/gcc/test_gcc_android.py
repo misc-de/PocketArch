@@ -1,4 +1,4 @@
-# The Android panel (cc-android-panel.c): Android in Waydroid's container (waydroid-plinius).
+# The Android panel (cc-android-panel.c): Android in Waydroid's container (pocketarch-waydroid).
 # Waydroid's container manager is a fake on the test's system bus (id.waydro.Container, its
 # interface written out below: Waydroid is Python, its methods are in container_manager.py).
 # plinius-android-image, waydroid-plinius-manage and waydroid-plinius-usage are scripts in the
@@ -103,7 +103,7 @@ class Android:
         self.tmp = world.tmp
         for p in (IMAGE, CFG, POLICY):
             self.path(p).parent.mkdir(parents=True, exist_ok=True)
-        # waydroid-plinius is installed
+        # pocketarch-waydroid is installed
         self.path(POLICY).write_text("<policyconfig/>\n")
         log = self.tmp / "calls"
         # Each helper: its arguments to the log; stdout from <name>.out, the exit code from
@@ -627,7 +627,7 @@ def test_remove_that_fails(program, gcc_world, android):
     assert not r.warnings()
 
 
-# --- listed only with waydroid-plinius -------------------------------------------------------------
+# --- listed only with pocketarch-waydroid -------------------------------------------------------------
 
 def test_listed_only_with_waydroid_plinius(program, gcc_world, android):
     policy = android.path(POLICY)

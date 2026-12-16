@@ -1,0 +1,152 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+# The names our packages had until they were named after the project (pocketarch-), a chip
+# (mt6878-) or a phone (plinius-): each is an empty package that depends on the new name, so an
+# update brings every phone over. pacman then hands the files over within one transaction: the
+# owner's changes in /etc stay, and no removal script of an old package runs. With replaces= alone
+# both would go wrong. The new package has conflicts=('OLD<1:0'), so the old one with the files and
+# the new one are never installed together (tests/release/test_release_transition.py).
+#
+# The empty packages remove themselves right after the update: while they are installed, the new
+# packages count as needed and could not be removed in Settings. Their scriptlet starts
+# plinius-renamed.service of pocketarch-software, which also runs at the next start.
+#
+# This package can go once no phone has the old names any more; a phone that still has them then
+# keeps its old packages until it is installed anew.
+
+pkgbase=pocketarch-transition
+pkgver=1
+pkgrel=1
+epoch=1
+pkgdesc="Transitional package: renamed, the new name comes in as its dependency; can be removed"
+arch=(any)
+license=(MIT)
+install=pocketarch-transition.install
+# old name:new name
+_renamed=(
+	bluez-obex-plinius:pocketarch-bluez-obex
+	chatty-plinius:pocketarch-chatty
+	device-volla-ansuz:plinius-device
+	geoclue-plinius:pocketarch-geoclue
+	gnome-bluetooth-plinius:pocketarch-gnome-bluetooth
+	gnome-calls-plinius:pocketarch-gnome-calls
+	gnome-clocks-plinius:pocketarch-gnome-clocks
+	gnome-control-center-plinius:pocketarch-gnome-control-center
+	gnome-keyring-plinius:pocketarch-gnome-keyring
+	gnome-online-accounts-plinius:pocketarch-gnome-online-accounts
+	gnome-usage-plinius:pocketarch-gnome-usage
+	gnome-user-share-plinius:pocketarch-gnome-user-share
+	gtk3-plinius:pocketarch-gtk3
+	libhandy-plinius:pocketarch-libhandy
+	onnxruntime-plinius:pocketarch-onnxruntime
+	phoc-plinius:pocketarch-phoc
+	phosh-plinius:pocketarch-phosh
+	phosh-tour-plinius:pocketarch-phosh-tour
+	pipewire-audio-plinius:pocketarch-pipewire-audio
+	pipewire-pulse-plinius:pocketarch-pipewire-pulse
+	plinius-account:pocketarch-account
+	plinius-ai:pocketarch-ai
+	plinius-ambient:pocketarch-ambient
+	plinius-aml:pocketarch-aml
+	plinius-appaccess:pocketarch-appaccess
+	plinius-apparmor:pocketarch-apparmor
+	plinius-apps:pocketarch-apps
+	plinius-assist:pocketarch-assist
+	plinius-auracast:pocketarch-auracast
+	plinius-backlight-wake:pocketarch-backlight-wake
+	plinius-benchmark:pocketarch-benchmark
+	plinius-bootcheck:pocketarch-bootcheck
+	plinius-callfocus:pocketarch-callfocus
+	plinius-cardshare:pocketarch-cardshare
+	plinius-crypt:pocketarch-crypt
+	plinius-datausage:pocketarch-datausage
+	plinius-datawatch:pocketarch-datawatch
+	plinius-desktop:pocketarch-desktop
+	plinius-dictate:pocketarch-dictate
+	plinius-dictate-canary:pocketarch-dictate-canary
+	plinius-dictate-models:pocketarch-dictate-models
+	plinius-dnsfilter:pocketarch-dnsfilter
+	plinius-dos-installer:pocketarch-dos-installer
+	plinius-energy:pocketarch-energy
+	plinius-epo:mt6878-epo
+	plinius-face:mt6878-face
+	plinius-forward:pocketarch-forward
+	plinius-freigabe:pocketarch-freigabe
+	plinius-games:pocketarch-games
+	plinius-greeter:pocketarch-greeter
+	plinius-headset:pocketarch-headset
+	plinius-health:pocketarch-health
+	plinius-home:pocketarch-home
+	plinius-keyring:pocketarch-keyring
+	plinius-kmsg:pocketarch-kmsg
+	plinius-login-keyring:pocketarch-login-keyring
+	plinius-mce:pocketarch-mce
+	plinius-multimedia:pocketarch-multimedia
+	plinius-netlog:pocketarch-netlog
+	plinius-nfc-lab:pocketarch-nfc-lab
+	plinius-pattern:pocketarch-pattern
+	plinius-pdf-printer:pocketarch-pdf-printer
+	plinius-pinguard:pocketarch-pinguard
+	plinius-powerhint:pocketarch-powerhint
+	plinius-progress:pocketarch-progress
+	plinius-remote:pocketarch-remote
+	plinius-retro-games:pocketarch-retro-games
+	plinius-rollback:pocketarch-rollback
+	plinius-satellite:pocketarch-satellite
+	plinius-screentime:pocketarch-screentime
+	plinius-security:pocketarch-security
+	plinius-send-to-tv:pocketarch-send-to-tv
+	plinius-software:pocketarch-software
+	plinius-speech:pocketarch-speech
+	plinius-speech-voice-de-de-kerstin:pocketarch-speech-voice-de-de-kerstin
+	plinius-speech-voice-de-de-thorsten:pocketarch-speech-voice-de-de-thorsten
+	plinius-speech-voice-en-gb-cori:pocketarch-speech-voice-en-gb-cori
+	plinius-speech-voice-en-us-joe:pocketarch-speech-voice-en-us-joe
+	plinius-speech-voice-en-us-kathleen:pocketarch-speech-voice-en-us-kathleen
+	plinius-speech-voice-es-es-davefx:pocketarch-speech-voice-es-es-davefx
+	plinius-speech-voice-fr-fr-siwis:pocketarch-speech-voice-fr-fr-siwis
+	plinius-speech-voice-it-it-paola:pocketarch-speech-voice-it-it-paola
+	plinius-speech-voice-nl-be-nathalie:pocketarch-speech-voice-nl-be-nathalie
+	plinius-speech-voice-nl-nl-pim:pocketarch-speech-voice-nl-nl-pim
+	plinius-speech-voice-pl-pl-darkman:pocketarch-speech-voice-pl-pl-darkman
+	plinius-speech-voice-pl-pl-gosia:pocketarch-speech-voice-pl-pl-gosia
+	plinius-speech-voice-pt-br-faber:pocketarch-speech-voice-pt-br-faber
+	plinius-speech-voice-pt-pt-tugao:pocketarch-speech-voice-pt-pt-tugao
+	plinius-speech-voice-ru-ru-denis:pocketarch-speech-voice-ru-ru-denis
+	plinius-speech-voice-ru-ru-dmitri:pocketarch-speech-voice-ru-ru-dmitri
+	plinius-ssh:pocketarch-ssh
+	plinius-steps:pocketarch-steps
+	plinius-swap:pocketarch-swap
+	plinius-tflite:mt6878-tflite
+	plinius-torch:pocketarch-torch
+	plinius-touch-controls:pocketarch-touch-controls
+	plinius-udfps:pocketarch-udfps
+	plinius-usb:pocketarch-usb
+	plinius-vdec:mt6878-vdec
+	plinius-wake:pocketarch-wake
+	plinius-webapps:pocketarch-webapps
+	plinius-widevine:pocketarch-widevine
+	plinius-words:pocketarch-words
+	snapshot-plinius:pocketarch-snapshot
+	sound-theme-freedesktop-plinius:pocketarch-sound-theme-freedesktop
+	stevia-plinius:pocketarch-stevia
+	vkmark-plinius:pocketarch-vkmark
+	waydroid-plinius:pocketarch-waydroid
+	wayvnc-plinius:pocketarch-wayvnc
+	wpa_supplicant-plinius:pocketarch-wpa_supplicant
+	xdg-desktop-portal-plinius:pocketarch-xdg-desktop-portal
+	xdg-desktop-portal-wlr-plinius:pocketarch-xdg-desktop-portal-wlr
+)
+pkgname=("${_renamed[@]%%:*}")
+groups=(pocketarch-transition)
+source=(LICENSE)
+sha256sums=('1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
+
+_package() {
+	depends=("$1")
+	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
+}
+
+for _pair in "${_renamed[@]}"; do
+	eval "package_${_pair%%:*}() { _package '${_pair#*:}'; }"
+done
+unset _pair
