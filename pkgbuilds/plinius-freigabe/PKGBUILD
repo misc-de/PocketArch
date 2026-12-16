@@ -1,7 +1,7 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=plinius-freigabe
-pkgver=20261216.0853
+pkgver=20261216.1318
 pkgrel=1
 pkgdesc="Approved versions of the packages the Plinius adaptations depend on"
 arch=(aarch64 x86_64)
@@ -115,7 +115,7 @@ conflicts_aarch64=(
 	"libpulse>17.0+r134+g77d25a1e6-2"  # linked by gnome-control-center-plinius
 	"libpwquality>1.4.5-7"  # linked by gnome-control-center-plinius
 	"librest>0.10.2-2"  # linked by gnome-online-accounts-plinius
-	"librsvg>2:2.63.4-1"  # linked by salutations
+	"librsvg>2:2.63.5-1"  # linked by salutations
 	"libsecret>0.21.8.2-1"  # linked by gnome-calls-plinius
 	"libsndfile>1.2.2-4"  # linked by pipewire-audio-plinius
 	"libsoup3>3.8.2-1"  # linked by geoclue-plinius
