@@ -887,7 +887,8 @@ def test_what_the_player_cannot(ai, player, monkeypatch, raw):
 
 def test_locked_only_the_plain_player(ai, player, monkeypatch):
     player.session.methods["GetActive"] = v("(b)", (True,))
-    assert music(ai, monkeypatch, "shuffle_on")[0] == "Entsperr erst mal das Handy."
+    monkeypatch.setattr(ai, "name_owner", lambda name: None)  # Emilia is closed
+    assert music(ai, monkeypatch, "play_artist | Queen")[0] == "Entsperr erst mal das Handy."
     assert music(ai, monkeypatch, "next")[0] == "Nächstes."
 
 

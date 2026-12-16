@@ -508,6 +508,7 @@ def test_music_found_in_emilia_goes_before_an_app_of_that_name(ai, music, spotif
 def test_no_app_from_music_on_the_locked_phone_or_with_media_closed(ai, music, spotify, monkeypatch, setup):
     if setup == "locked":
         monkeypatch.setattr(ai, "locked", lambda: True)
+        monkeypatch.setattr(ai, "name_owner", lambda name: None)
     else:
         monkeypatch.setattr(ai, "ACCESS", set(ai.AREAS) - {"media"})
     monkeypatch.setattr(ai, "play_by_name", lambda kind, q: pytest.fail("not asked"))
@@ -547,8 +548,33 @@ def test_do_music_dry(ai, emilia, music, monkeypatch):
     assert music("play_genre | Reggae")[0] == "[MCP play_genre Reggae]"
 
 
+def test_music_on_the_locked_phone_once_emilia_runs(ai, emilia, music, spotify, monkeypatch):
+    asked = []
+    monkeypatch.setattr(ai, "locked", lambda: True)
+    monkeypatch.setattr(ai, "name_owner", lambda name: asked.append(name) or ":1.7")
+    monkeypatch.setattr(ai, "play_by_name", lambda kind, q: ("artist", "Queen", "") if q == "Queen" else None)
+    monkeypatch.setattr(ai, "play_genre", lambda q: None)
+    assert music("play_artist | Queen", "Spiel Queen")[0] == "Ich spiele Queen."
+    assert asked == ["de.cais.Emilia"]
+    # Not in Emilia, but the name of an app: no app starts behind the lock screen
+    assert music("play_any | Spotify", "Spiel Spotify")[0] == "Entsperr erst mal das Handy." and spotify == []
+    # What is new in the subscriptions is personal, with Emilia running too
+    assert music("subscriptions | -")[0] == "Entsperr erst mal das Handy."
+
+
+def test_shuffle_on_the_locked_phone_whatever_plays(ai, music, monkeypatch):
+    done = []
+    monkeypatch.setattr(ai, "locked", lambda: True)
+    monkeypatch.setattr(ai, "name_owner", lambda name: None)
+    monkeypatch.setattr(ai, "player", lambda: "Playing")
+    monkeypatch.setattr(ai, "prop_set", lambda *a: done.append((a[-2], a[-1].unpack())))
+    assert music("shuffle_on | -")[0] == "Zufall an." and music("repeat_off | -")[0] == "Wiederholen aus."
+    assert done == [("Shuffle", True), ("LoopStatus", "None")]
+
+
 def test_a_memo_on_the_locked_phone_but_no_music_by_name(ai, emilia, music, monkeypatch):
     monkeypatch.setattr(ai, "locked", lambda: True)
+    monkeypatch.setattr(ai, "name_owner", lambda name: None)  # Emilia is closed
     emilia.answers["record_memo"] = {"recording": False}
     assert isinstance(music("memo | -")[0], ai.SpeakThen)
     assert music("play_genre | Rock")[0] == "Entsperr erst mal das Handy."

@@ -117,7 +117,8 @@ PERSONAL = {"contact", "call", "email", "message", "calendar", "followup", "news
 LOGGED_TEXT = {"time", "date", "battery", "timer", "alarm", "setting", "update"}
 LOCKED_OK = {"time", "date", "battery", "timer", "alarm", "weather", "translate", "question", "other", "update"}
 LOCKED_SETTINGS = {"torch", "silent", "volume", "brightness"}
-LOCKED_MUSIC = {"pause", "resume", "next", "previous", "now_playing", "seek", "sleep", "memo"}
+LOCKED_MUSIC = {"pause", "resume", "next", "previous", "now_playing", "seek", "sleep", "memo", "shuffle_on",
+                "shuffle_off", "repeat_on", "repeat_off"}  # and playing something once Emilia runs (music_locked())
 
 G1 = (
     'root ::= intent " " minutes " " style " " lang\n'
@@ -6630,6 +6631,15 @@ def emilia_reply(hit, arg, f, lang):
              fr=f"Je joue {w} de {show} : {title}.", es=f"Reproduciendo {w} de {show}: {title}.")
 
 
+def music_locked(tool):
+    """Whether tool has to wait for unlocking on the locked phone: what controls the player does not, and playing
+    something (play_*) only while Emilia is closed, as no app starts behind the lock screen. What is new in the
+    subscriptions is personal."""
+    if tool in LOCKED_MUSIC:
+        return False
+    return not (tool.startswith("play_") and name_owner("de.cais.Emilia"))
+
+
 def do_music(text, f, lang, rnd):
     raw = llm(S2["music"], text, G2["music"], 24)
     tool, _, arg = raw.partition(" | ")
@@ -6638,7 +6648,8 @@ def do_music(text, f, lang, rnd):
     if HOLD:
         GLib.source_remove(HOLD)
         HOLD = 0
-    if locked() and tool not in LOCKED_MUSIC:
+    held = locked()
+    if held and music_locked(tool):
         return unlock_first(f, lang)
     if (tool.startswith("play_") or tool in ("subscriptions", "memo")) and "media" not in ACCESS:
         return no_access("media", f, lang)  # Emilia: library, stations, subscriptions, memos; the player stays
@@ -6693,6 +6704,8 @@ def do_music(text, f, lang, rnd):
                                                                      es="Para eso hay que activar YouTube en Emilia.")
         if hit is None:
             info = app_named(arg)
+            if info is not None and held:
+                return unlock_first(f, lang)
             if info is not None:  # "Bitte starte Spotify" heard as "Die Stadt ist Spotify": no music, the app
                 return start_app(info, f, lang, rnd)
             if tool == "play_youtube":
