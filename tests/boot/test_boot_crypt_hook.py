@@ -188,6 +188,20 @@ def test_luks_root_is_opened_after_a_wrong_password(crypt):
     assert crypt.calls("cryptsetup", "reencrypt") == []
 
 
+def test_the_power_menu_of_the_prompt_speaks_the_system_language(crypt):
+    crypt.luks("pw")
+    crypt.answers("pw", "pw")
+    crypt.run_hook()
+    (crypt.t / "l10n").write_text("Switch off\tAusschalten\nRestart\tNeustart\n")
+    crypt.run_hook()
+    english, german = crypt.calls("unl0kr")
+
+    def labels(call):
+        return [call[call.index(o) + 1] for o in ("--power-off-label", "--restart-label")]
+    assert labels(english) == ["Switch off", "Restart"]
+    assert labels(german) == ["Ausschalten", "Neustart"]
+
+
 def test_interrupted_encryption_is_resumed_before_opening(crypt):
     crypt.luks("pw")
     (crypt.state / "reencrypt").touch()

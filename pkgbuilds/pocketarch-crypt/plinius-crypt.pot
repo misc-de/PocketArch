@@ -120,16 +120,8 @@ msgstr ""
 msgid "Enter password..."
 msgstr ""
 
-#: hook:67
-msgid "Switch off?"
-msgstr ""
-
-#: hook:68
-msgid "Yes"
-msgstr ""
-
-#: hook:68
-msgid "No"
+#: hook
+msgid "Restart"
 msgstr ""
 
 #: hook:87

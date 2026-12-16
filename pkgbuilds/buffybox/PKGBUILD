@@ -2,15 +2,18 @@
 
 pkgname=buffybox
 pkgver=3.6.0
-pkgrel=21
+pkgrel=22
 pkgdesc="Framebuffer/DRM tools from postmarketOS: unl0kr (disk unlocker with on-screen keyboard), buffyboard"
 arch=(aarch64 x86_64)
 url="https://gitlab.postmarketos.org/postmarketOS/buffybox"
 # Adwaita Sans and Noto Sans Symbols 2 (OFL-1.1) in the fonts of the on-screen keys, with Stevia's
-# (GPL-3.0-or-later) and Adwaita's icons (LGPL-3.0-or-later OR CC-BY-SA-3.0)
+# (GPL-3.0-or-later) and Adwaita's icons (LGPL-3.0-or-later OR CC-BY-SA-3.0); Adwaita's icons and
+# Phosh's (GPL-3.0-or-later) in the power menu
 license=(GPL-3.0-or-later OFL-1.1 'LGPL-3.0-or-later OR CC-BY-SA-3.0')
 depends=(glibc libinih libinput systemd-libs libxkbcommon libdrm libevdev)
 makedepends=(git meson scdoc python)
+# Its hook passes options that unl0kr no longer knows since 0019: the prompt would not start
+conflicts=('pocketarch-crypt<0.13-28')
 # Commit of tag $pkgver: a tag can be moved later, a commit hash cannot
 _commit=d0f52495f7f3afa8839eef4b19f43f4ca1243107
 # lvgl is a git submodule; commit pinned as in tag 3.6.0
@@ -38,6 +41,7 @@ source=(
 	0015-unl0kr-no-theme-toggle-in-the-header.patch
 	0017-fonts-Stevia-s-pictograms-and-the-characters-of-its-.patch
 	0018-unl0kr-the-keys-of-Phosh-s-keyboard-Stevia-with-its-.patch
+	0019-unl0kr-a-power-menu-that-also-restarts-in-the-look-.patch
 	stevia2lv.py
 	unl0kr-keycaps.py
 )
@@ -60,6 +64,7 @@ sha256sums=('SKIP'
             '549ef7df1b8a0c85581e565fb8fa416407cef2d60d44e81cee4aac0ab90e5f24'
             '6c50a3055fb4fa764d2241e102c5ca7bf8ef9f9c706b227b20713455a6c651d5'
             'c6c417e018abc650296570eaab22fe7c9de21a94005a7f16980e4352f3d45582'
+            '08adafb000242bf63baad33eedb01f52b8cc19e16b9ad69a2877e767587ed374'
             'f2dd627040f582f124348f33e6f695a0a1ad212a7a9914b46e784accfe1d20c5'
             '16dde467bd962c407ebc93029a4b19c2b5a3df87f03f178180989ab49ed86ac5')
 
@@ -76,8 +81,8 @@ prepare() {
 	git apply "$srcdir/0003-fonts-add-Cyrillic-U-0400-U-04FF-to-the-built-in-fon.patch"
 	# Glass look: theme plinius-glass and [theme] background (same patches in plinius-progress)
 	git apply "$srcdir/0005-themes-add-a-glass-look-and-a-background-image.patch"
-	# Translatable shutdown confirmation (--shutdown-title/-yes/-no, used by plinius-crypt;
-	# same patch in plinius-progress)
+	# Translatable shutdown confirmation, replaced by the power menu of 0019 (same patch in
+	# plinius-progress)
 	git apply "$srcdir/0006-unl0kr-add-options-for-the-texts-of-the-shutdown-con.patch"
 	# Wider keys in plinius-glass, less space beside them (same patch in plinius-progress)
 	git apply "$srcdir/0007-themes-wider-keys-in-plinius-glass.patch"
@@ -110,6 +115,9 @@ prepare() {
 	# Stevia's keys and long presses: shift for one character, popups of accented letters, the
 	# cursor on the space bar, the name of the layout on it, menu and enter keys
 	git apply "$srcdir/0018-unl0kr-the-keys-of-Phosh-s-keyboard-Stevia-with-its-.patch"
+	# The power button opens a menu that switches off or restarts, in the look of Phosh's
+	# (--power-off-label, --restart-label, used by pocketarch-crypt; only unl0kr)
+	git apply "$srcdir/0019-unl0kr-a-power-menu-that-also-restarts-in-the-look-.patch"
 	# The layouts of the keyboard from Stevia's (us de es fr it nl pl pt ru), in place of the ones
 	# squeek2lvgl made from squeekboard
 	python3 "$srcdir/stevia2lv.py" "$srcdir/stevia/src/layouts" unl0kr

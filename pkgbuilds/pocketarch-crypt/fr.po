@@ -108,17 +108,9 @@ msgstr "Redémarrez maintenant avec : systemctl reboot   (pour annuler : plinius
 msgid "Enter password..."
 msgstr "Saisissez le mot de passe..."
 
-#: hook:67
-msgid "Switch off?"
-msgstr "Éteindre ?"
-
-#: hook:68
-msgid "Yes"
-msgstr "Oui"
-
-#: hook:68
-msgid "No"
-msgstr "Non"
+#: hook
+msgid "Restart"
+msgstr "Redémarrer"
 
 #: hook:87
 msgid "Continue"

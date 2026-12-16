@@ -108,17 +108,9 @@ msgstr "Перезагрузите сейчас: systemctl reboot   (отмен�
 msgid "Enter password..."
 msgstr "Введите пароль..."
 
-#: hook:67
-msgid "Switch off?"
-msgstr "Выключить?"
-
-#: hook:68
-msgid "Yes"
-msgstr "Да"
-
-#: hook:68
-msgid "No"
-msgstr "Нет"
+#: hook
+msgid "Restart"
+msgstr "Перезапустить"
 
 #: hook:87
 msgid "Continue"

@@ -63,11 +63,9 @@ $text"
     [ -n "$3" ] && text="$text
 $3"
     # All texts of unl0kr in the system language: message, placeholder of the password field and
-    # the confirmation of its shutdown button. That title stays short: unl0kr's dialog is 400 px
-    # wide with a header of fixed height, a second line would be cut off.
+    # the buttons of its power menu
     unl0kr -n -m "$text" -p "$(tr_msg "Enter password...")" \
-        --shutdown-title "$(tr_msg "Switch off?")" \
-        --shutdown-yes "$(tr_msg "Yes")" --shutdown-no "$(tr_msg "No")" \
+        --power-off-label "$(tr_msg "Switch off")" --restart-label "$(tr_msg "Restart")" \
         2>/dev/null && return 0
     # Without a pause the caller's loop would spin
     sleep 1

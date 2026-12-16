@@ -3,7 +3,7 @@
 pkgname=pocketarch-crypt
 pkgver=0.13
 # 16 was built against cryptsetup 2.8.9 and held back (it would rebuild old card ramdisks)
-pkgrel=27
+pkgrel=28
 pkgdesc="Optional full-disk encryption for Plinius: initramfs hook with unl0kr and plinius-progress, offline in-place encryption on request"
 # Native for pam_plinius_crypt.so (a new PIN must differ from the encryption password)
 arch=(aarch64 x86_64)
@@ -23,10 +23,11 @@ license=(MIT)
 # buffybox 3.6.0-17: no theme button in the prompt (the mkinitcpio initramfs takes unl0kr from it)
 # buffybox 3.6.0-19: the keys of Phosh's keyboard Stevia (layouts us de es fr it nl pl pt ru), the
 # names of the layouts on the space bar (name_<layout>, look-files writes them translated)
+# buffybox 3.6.0-22: the power menu with a restart (--power-off-label, --restart-label)
 # gettext: msgunfmt reads xkeyboard-config's translations of those names (look-files)
 # lz4: halium-rebuild packs the prompt's part of the phone's Halium ramdisk; zstd: card-initrd packs
 # the whole ramdisk (vendor_boot's, a card entry's) as one zstd archive
-depends=(cryptsetup "buffybox>=3.6.0-19" "pocketarch-progress>=0.1-18" e2fsprogs mkinitcpio util-linux gettext
+depends=(cryptsetup "buffybox>=3.6.0-22" "pocketarch-progress>=0.1-18" e2fsprogs mkinitcpio util-linux gettext
 	python python-gobject gdk-pixbuf2 polkit libxcrypt pam lz4 zstd)
 makedepends=(gettext)
 _langs=(de es fr it nl pl pt ru)
@@ -48,7 +49,7 @@ source=(hook install mkinitcpio.conf 50-plinius.conf plinius-encrypt glass-backg
 	"${_langs[@]/%/.po}"
 	LICENSE
 	96-plinius-crypt-scripts.hook)
-sha256sums=('111bf0f164987770d2a3849e8c80556226977e0aa1c577969fc0d9e70edcf7bc'
+sha256sums=('0e3b696ceefd68ae8cb9086531701531361caec734e1034bbff51d4cab03276b'
             '4cbee7a52fc6aa8385df6bfa4fbb08ab0580d08b2d79c717622cdc2bbc848805'
             'b6ec0041aa3d508b50416de60ca77eb83570703c4910fbe453d0eb3469d1fd72'
             '9bf3784ca181735eb32a6cab58ce16ff4b1e2a8f939934eedb2fdc548d9b5941'
@@ -72,14 +73,14 @@ sha256sums=('111bf0f164987770d2a3849e8c80556226977e0aa1c577969fc0d9e70edcf7bc'
             '698d9a197ff1a6d695df5af012b63aeab0dcb55d5d805565d64882a43e62ae56'
             '3e80bc6fd812a28272b161cbe9af766028b72246f85e4f760614a20186fdd9a7'
             '3593839829ec10105a6dddb7e753b0291852401d4aab92eb20eae4f99d9363b4'
-            '64fe2039b37f32e03f19a68cacf7c8f16079c93e1b92905e9169710ed1501544'
-            '51dac9c94a72f976281c9b9ce99e44a174bd832204a4e3d3a5b33cacdcc9bf83'
-            'de4e5d153756ad0a05711a59029a2c0c42662d72e1b35953bb41b74a63af1a32'
-            '3b74065e5bcd5b8b5c35ec13ad86afc3a2a62c08e15a853a2e25b095801a82e9'
-            'da5671dc2f2ec99d646c07cbfe830c1a1de08b6f4cd4418f27e5e52f6ea2ea11'
-            '1a1fdcdc864bd58a03e2234cd7770e80397c2f46a8dd79e121f46fa7f61fd9dd'
-            '5f65d7aabb25a30d59d4a786c991763b0326a0f3f3394d3121e59616295b0930'
-            '3f5fdd05bf9e033da755e2be8d5f0ac99afcaa67e745578896455b47017869a6'
+            '2d4da0e8e6464ac29952f5441566eb5844b9b4601b723a3385b1899a40b20d81'
+            '6cd220f45bff97c5422806580f2534196c38c4c2c6279b0a6259a504f272a2dd'
+            'c01c651154ef7330a287ad17c6512686ab623190f28d1270f1265d05c51abbb0'
+            '93b13e9fa92af1187d0c503d20c47bd80e9c862fb5b4d1f13a616d472db32e4f'
+            '72117d69e434599f0dba19a143ab61c4e0a801b9060082257bf0461309612e36'
+            '8354a37b2bdb2f24117f25f6256bfc9b1f06edf2deebcb098602b3ae803dd148'
+            '18942e411e5ccc11ee3354ee56f1319277f757f33824974a68f7eae86c3e1eee'
+            '79d77838f70dddb60f825b77121dc8f3b4b84a7ce1e0c5ff32b4ee175bdaf2e6'
             '1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
             '725107db8c3f2d15d1107fa1ce53ac687315c331e877463cc7d90cf19c96850c')
 

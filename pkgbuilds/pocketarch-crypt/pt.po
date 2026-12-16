@@ -108,17 +108,9 @@ msgstr "Reinicie agora com: systemctl reboot   (para cancelar: plinius-encrypt -
 msgid "Enter password..."
 msgstr "Introduza a palavra-passe..."
 
-#: hook:67
-msgid "Switch off?"
-msgstr "Desligar?"
-
-#: hook:68
-msgid "Yes"
-msgstr "Sim"
-
-#: hook:68
-msgid "No"
-msgstr "Não"
+#: hook
+msgid "Restart"
+msgstr "Reiniciar"
 
 #: hook:87
 msgid "Continue"

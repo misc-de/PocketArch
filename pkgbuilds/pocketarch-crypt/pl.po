@@ -108,17 +108,9 @@ msgstr "Uruchom ponownie teraz: systemctl reboot   (anulowanie: plinius-encrypt 
 msgid "Enter password..."
 msgstr "Wprowadź hasło..."
 
-#: hook:67
-msgid "Switch off?"
-msgstr "Wyłączyć?"
-
-#: hook:68
-msgid "Yes"
-msgstr "Tak"
-
-#: hook:68
-msgid "No"
-msgstr "Nie"
+#: hook
+msgid "Restart"
+msgstr "Uruchom ponownie"
 
 #: hook:87
 msgid "Continue"
