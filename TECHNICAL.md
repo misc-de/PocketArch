@@ -440,7 +440,7 @@ are recorded in its `PKGBUILD` (`license=`).
 
 | Component | Used in | License |
 |---|---|---|
-| [wlroots](https://gitlab.freedesktop.org/wlroots/wlroots) 0.20.2 | `pocketarch-phoc` (statically embedded, as upstream phoc does) | MIT |
+| [wlroots](https://gitlab.freedesktop.org/wlroots/wlroots) 0.20.3 | `pocketarch-phoc` (statically embedded, as upstream phoc does) | MIT |
 | [gvdb](https://gitlab.gnome.org/GNOME/gvdb) | `pocketarch-phoc` | LGPL-2.1-or-later |
 | [libcall-ui](https://gitlab.gnome.org/World/Phosh/libcall-ui) | `pocketarch-phosh`, `pocketarch-gnome-calls` | LGPL-2.1-or-later |
 | [libgnome-volume-control](https://gitlab.gnome.org/GNOME/libgnome-volume-control) | `pocketarch-phosh`, `pocketarch-gnome-control-center` | GPL-2.0-or-later |

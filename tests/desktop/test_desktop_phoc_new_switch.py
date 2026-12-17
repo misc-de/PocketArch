@@ -1,5 +1,5 @@
 # pocketarch-phoc 0059: libinput 1.33 knows a switch (a camera's lens cover) the embedded wlroots
-# 0.20.2 does not, and its build stopped at -Werror=switch. switch_type_from_libinput () runs here
+# 0.20.3 does not, and its build stopped at -Werror=switch. switch_type_from_libinput () runs here
 # as the patch leaves it, built as wlroots builds it, against a libinput with the new switch.
 
 import subprocess

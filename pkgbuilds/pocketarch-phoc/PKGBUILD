@@ -2,8 +2,8 @@
 
 pkgname=pocketarch-phoc
 pkgver=0.59.0
-pkgrel=34
-pkgdesc="Phosh compositor with embedded, patched wlroots 0.20.2 as upstream intends"
+pkgrel=35
+pkgdesc="Phosh compositor with embedded, patched wlroots 0.20.3 as upstream intends"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 url="https://gitlab.gnome.org/World/Phosh/phoc"
 license=(GPL-3.0-or-later MIT)
@@ -23,9 +23,9 @@ makedepends=(git meson glib2-devel wayland-protocols xorgproto hwdata glslang vu
 # error on 0 dimension without anchors" and text-input-v3 version 2); same here.
 provides=("phoc=$pkgver")
 conflicts=(phoc)
-# Commits of tag v$pkgver and of wlroots tag 0.20.2: a tag can be moved later, a commit hash cannot
+# Commits of tag v$pkgver and of wlroots tag 0.20.3: a tag can be moved later, a commit hash cannot
 _commit=caebbe49fc18ae34af73e8517ced4313000ab65c
-_wlroots_commit=d783533489e1f75d6886c2ab5c5960090ef268f8
+_wlroots_commit=4748d7d6088bf598e8f0858f128b9d2c99f3f6e0
 _gvdb_commit=4758f6fb7f889e074e13df3f914328f3eecb1fd3
 # Named phoc-plinius before: pocketarch-transition brings phones over
 conflicts+=('phoc-plinius<1:0')
@@ -47,7 +47,6 @@ source=(
 	0015-backend-drm-Doze-for-an-always-on-display.patch
 	0016-output-Doze-as-an-always-on-display.patch
 	0018-view-Windows-open-and-come-to-the-screen-they-were-picked-on.patch
-	0019-output-management-A-virtual-mode-for-every-client-of-a-head.patch
 	0020-view-The-phone-stays-a-phone-a-second-screen-floats-as-last-time.patch
 	0021-view-An-app-picked-in-the-app-grid-comes-to-that-screen-too.patch
 	0022-output-Only-the-always-on-display-draws-while-dozing.patch
@@ -107,7 +106,6 @@ sha256sums=('SKIP'
 	'24b617b69efeba1a2da6d0a28564b866808f20fbd6e85ca406d7b4132afad8d4'
 	'2b8ba13ed7cee46304628be77b1feb353c736f99626f794ac77616e1d0dc1862'
 	'18dfc5e2e6f8c6e275bf5f72103ebbde706360624277ef500dd6bc439e354657'
-	'3fada86559621ddcf12861d7e93e33bcc14f155136f476711b59ecbc706c51e6'
 	'fab692be8b43bba86331942a056609cfe59500b03da9631aaa04b00aefe4247e'
 	'7b10ca1bfdbc46bc5c99c1b4e27c225b6cca415e515729f15d48d19aa5ba8ba4'
 	'840ced8341bf956725301a746a053e12900243fddfc471ddbc2d7e0565bdc93d'
@@ -206,9 +204,8 @@ prepare() {
 	# A second screen (e.g. virtual over VNC): new windows open on the screen of the last click or
 	# tap, a window picked in a task bar there or in Phosh's overview on the phone comes to it
 	patch -d phoc -Np1 -i "$srcdir/0018-view-Windows-open-and-come-to-the-screen-they-were-picked-on.patch"
-	# Switching a headless output on again (wlr-randr --on) aborted phoc on assert(found): the
-	# client had bound while it was off and got no virtual mode
-	patch -d phoc/subprojects/wlroots-0.20.x -Np1 -i "$srcdir/0019-output-management-A-virtual-mode-for-every-client-of-a-head.patch"
+	# 0019 (a virtual mode for every client of a head: wlr-randr --on aborted phoc on
+	# assert(found)) is gone: wlroots 0.20.3 checks the modes per client itself (0866c182e)
 	# With a second screen the phone still shows windows maximized; on the second screen an app
 	# floats with the size and position it had there the last time (per app id, kept on disk)
 	patch -d phoc -Np1 -i "$srcdir/0020-view-The-phone-stays-a-phone-a-second-screen-floats-as-last-time.patch"
@@ -320,7 +317,7 @@ prepare() {
 	# Red start-up logo and plain red backgrounds, no effects, while a change of the start system
 	# (pocketarch-bootcheck) is not accepted, as the password prompt before
 	patch -d phoc -Np1 -i "$srcdir/0058-render-Red-while-a-change-of-the-start-system-is-not-accepted.patch"
-	# libinput 1.33 knows a switch (a lens cover) that wlroots 0.20.2 does not: ignored, no build error
+	# libinput 1.33 knows a switch (a lens cover) that wlroots 0.20.3 does not: ignored, no build error
 	patch -d phoc/subprojects/wlroots-0.20.x -Np1 -i "$srcdir/0059-backend-libinput-Build-with-switch-types-newer-than-.patch"
 }
 
