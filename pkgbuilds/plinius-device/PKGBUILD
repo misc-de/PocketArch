@@ -2,7 +2,7 @@
 
 pkgname=plinius-device
 pkgver=0.5
-pkgrel=124
+pkgrel=125
 pkgdesc="Device configuration for Volla Phone Plinius (ansuz): binder, Android container, boot chain check, SSH over USB"
 arch=(any)
 license=(MIT)
@@ -33,7 +33,9 @@ license=(MIT)
 # pocketarch-steps: the step counter's service, shown in Settings > Health > Steps (no app of its own
 #   any more, so no longer one of the recommended apps); here, so updated phones keep it
 # libhybris >= 5: TLS padding preloaded below. hybris-gbm: GBM backend for wlroots on the GPU (linked below under the DRM driver's name)
-depends=(systemd openssh python networkmanager modemmanager 'libhybris>=0.1.0.20260624-5' pocketarch-freigabe 'pocketarch-bootcheck>=0.2' lxc-android-halium 'pocketarch-backlight-wake>=0.3' hybris-gbm pocketarch-usb bluez-utils ccid mt6878-epo pocketarch-greeter pocketarch-datawatch pocketarch-datausage pocketarch-speech pocketarch-kmsg nss-mdns pocketarch-powerhint pocketarch-auracast pocketarch-steps)
+# pocketarch-fido-nfc: FIDO keys held to the phone (NFC) work in Firefox and ssh like ones on USB;
+#   image/mkimage.sh installs it, here for updated phones
+depends=(systemd openssh python networkmanager modemmanager 'libhybris>=0.1.0.20260624-5' pocketarch-freigabe 'pocketarch-bootcheck>=0.2' lxc-android-halium 'pocketarch-backlight-wake>=0.3' hybris-gbm pocketarch-usb bluez-utils ccid mt6878-epo pocketarch-greeter pocketarch-datawatch pocketarch-datausage pocketarch-speech pocketarch-kmsg nss-mdns pocketarch-powerhint pocketarch-auracast pocketarch-steps pocketarch-fido-nfc)
 # The hook that hides pulled-in launchers came from pocketarch-apps up to 0.11-5
 conflicts=('pocketarch-apps<0.11-6')
 # Adds the lines to /etc/bash.bashrc that source the prompt and the aliases
