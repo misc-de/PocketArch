@@ -1,5 +1,5 @@
 #!/bin/bash
-# Prepares and uploads the downloads of the web server (docs/PLAN-IMAGE.md, part B): the image
+# Prepares and uploads the downloads of the web server (doc/image.md, download): the image
 # under images/, which Plinius Boot finds through images/latest.json, and Plinius Boot itself under
 # downloads/. Everything is put together in build/downloads first, as the server will have it.
 #

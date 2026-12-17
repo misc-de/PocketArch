@@ -5,7 +5,7 @@
 #   init_boot.img (doc/boot-chain.md)
 # - for the phone's own storage: the three images themselves. In vendor_boot.img the kernel command
 #   line loses systempart=, which would take precedence over the system in rootfs.img on the data
-#   partition (docs/PLAN-IMAGE.md). Only those bytes of the header change.
+#   partition (doc/image.md). Only those bytes of the header change.
 #
 # Usage: tools/boot-files.sh <dir with boot.img, vendor_boot.img, init_boot.img> <output dir>
 #

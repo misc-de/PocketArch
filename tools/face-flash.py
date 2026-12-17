@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Measuring tool for liveness check A of mt6878-face (docs/HARDWARE.md, Gesichtserkennung): shows
+# Measuring tool for a liveness check of mt6878-face (doc/hardware.md, face unlock): shows
 # a random sequence of light patterns full screen, the screen as the light source on the face,
 # and logs when each pattern was really painted (GTK frame clock, CLOCK_MONOTONIC like the
 # camera's frame times). Runs on the phone in the user's session, while plinius-face-probe -s

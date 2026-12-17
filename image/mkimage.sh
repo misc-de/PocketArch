@@ -1,7 +1,7 @@
 #!/bin/bash
-# Builds the ext4 image for the Arch partition (SD card via multi-boot, later system_a).
+# Builds the ext4 image of the system, which Plinius Boot writes as rootfs.img (doc/image.md).
 # With -a it carries everything a start needs, kernel and ramdisk included: no other system has to
-# be on the card (docs/PLAN-IMAGE.md).
+# be on the card (doc/image.md).
 # DEVICE=<a directory in devices/> selects the phone (default: ansuz, the Plinius).
 #
 # Usage: image/mkimage.sh [-a android-rootfs.img] [-V] [-k ssh-pubkey] [-P] [-r repo-url] [-s size] [-o output.img]
@@ -302,7 +302,7 @@ check_host
 #   (Settings > Mouse/Keyboard), and for its own desktop on a TV or over VNC (a virtual mouse and
 #   keyboard through python-evdev and uinput; phoc leaves the keyboard on the desktop's screen).
 # Hotspot: NetworkManager shares through dnsmasq and iptables-legacy (the kernel has no nf_tables);
-#   pocketarch-wpa_supplicant offers WPA2-PSK the WLAN driver accepts (docs/HARDWARE.md, Hotspot).
+#   pocketarch-wpa_supplicant offers WPA2-PSK the WLAN driver accepts (doc/hardware.md, "Hotspot").
 # Fingerprint: biomd talks to the fingerprint HAL (enabled below), biomd-fprintd gives Settings the
 #   fprintd interface, biomd-session unlocks Phosh after a match, pocketarch-udfps shows the touch
 #   target over the sensor under the display.
@@ -460,7 +460,7 @@ if [[ -n $android_img ]]; then
 			"$DEVICE_DIR/ut-build.sha256")" "$(stat -c %s "$src")" "$img"
 	done > "$work/vendor.sha256"
 	"$VOLLA_DIR/tools/boot-files.sh" "$(dirname "$(dirname "$android_img")")" "$work/boot-files"
-	# The same boot files with the password prompt of pocketarch-crypt (docs/PLAN-VERSCHLUESSELUNG.md):
+	# The same boot files with the password prompt of pocketarch-crypt (doc/encryption.md):
 	# its ramdisks replace UT's, kernel and boot.img stay. halium-rebuild in the system takes them as
 	# the base for the prompt's look.
 	[[ -n ${HAPTIC_FW:-} ]] || export VENDOR_IMG=$(dirname "$android_img")/vendor.img

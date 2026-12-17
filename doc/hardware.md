@@ -1,0 +1,592 @@
+# Hardware
+
+How each part of the Volla Phone Plinius (Halium 14, MediaTek MT6878) is reached from Arch Linux:
+which Android HAL or kernel interface sits underneath, which package and service of ours bridges
+it, and what a contributor needs to know before touching it. What works and what does not is in
+[TECHNICAL.md](../TECHNICAL.md#state); the code and its comments have the details.
+
+## Three ways down
+
+The drivers of the phone are Android drivers. Linux reaches them in one of three ways:
+
+| Way | Used for | How |
+|---|---|---|
+| Binder to a HAL in the Android container | telephony, Bluetooth, GPS, NFC, fingerprint, sensors, power hints | libgbinder talks to the vendor HAL on `/dev/binder`; a bridge of ours turns it into a Linux interface (D-Bus, a socket, vhci) |
+| libhybris in our own process | audio, camera, face unlock and NPU, the MDP of the video decoder, the GPU | the vendor libraries are loaded into a glibc process |
+| Kernel interfaces directly | Wi-Fi, vibration, flashlight, brightness, charging, double tap, video codecs | sysfs, V4L2, input and LED devices of the vendor modules |
+
+Most vendor HALs are AIDL. Where no existing bridge of another Halium distribution speaks AIDL
+(GPS, sensors, vibration), or none exists at all (audio to PipeWire, cameras to PipeWire), the
+project has one of its own.
+
+| Part | Interface underneath | Our package (service) |
+|---|---|---|
+| Modem, SMS, data | AIDL radio HAL `slot1`/`slot2`, MediaTek's `mtkradioex` | `ofono-sailfish`, `ofono-binder-plugin`, `ofono-binder-plugin-ext-mtk`, `ofono2mm` |
+| eSIM | the eUICC behind the radio HAL | `lpac`, patch 0001 of `ofono-sailfish` |
+| NFC | AIDL `INfc` | `nfcd`, `nfcd-binder-plugin`, `libncicore` |
+| Bluetooth | AIDL Bluetooth HAL | `bluebinder` (to BlueZ through vhci) |
+| GPS | AIDL `IGnss` v3, MediaTek's `mnld` | `gnss-nmea-bridge`, `mt6878-epo`, `pocketarch-geoclue` |
+| Fingerprint | AIDL `IFingerprint` (Goodix, optical, under the display) | `biomd`, `pocketarch-udfps` |
+| Sensors | AIDL `ISensors` (sensor hub) | `sensor-proxy-bridge` |
+| Audio | legacy HAL `audio.primary.mediatek.so` | `audio-hal-bridge` |
+| Cameras | Camera2 NDK, `media.camera` in the container | `camera-hal-bridge` |
+| NPU | NNAPI support library of the vendor | `mt6878-tflite`, `mt6878-face` |
+| Vibration | Awinic force-feedback device `aw-haptic-hv` | `vibrator-ff-bridge` |
+| Flashlight | V4L2 flash subdevices `ocp81378-led0/1` | `pocketarch-torch`, uleds from `plinius-kmod` |
+| Brightness | LED class device `lcd-backlight` | `plinius-backlight` module, `pocketarch-backlight-wake` |
+| Double tap, glove mode | sysfs of the FocalTech touch driver | `pocketarch-wake` |
+| Wi-Fi, hotspot | `wlan_drv_gen4m_6878`, `/dev/wmtWifi` | `plinius-device` (`plinius-wlan.service`), `pocketarch-wpa_supplicant` |
+| USB functions | configfs gadget on `mtu3`, Type-C class | `pocketarch-usb` |
+| Charging | sysfs of MediaTek's charger and the Qi chip | `plinius-charge` |
+| Video | V4L2 `mtk-vcodec-dec`/`-enc`, the MDP | `mt6878-vdec` |
+| Power hints | AIDL `IPower` v4 | `pocketarch-powerhint` |
+
+## The Android container
+
+`lxc-android-config.service` (`lxc-android-halium`) starts Android's init with the vendor
+partitions in a container. Every bridge to a HAL is ordered after it in a drop-in of
+`plinius-device` (`After=`/`Requires=`, `BindsTo=` for biomd, which does not notice a restart of the
+container otherwise).
+
+- **Binder.** `/etc/gbinder.d/50-plinius.conf` sets `ApiLevel=34`, so libgbinder speaks Android 14's
+  protocol. Transaction codes of the AIDL interfaces follow their frozen definitions (the n-th
+  method has code n); each bridge names the version it uses.
+- **Device nodes.** The container's ueventd cannot set owners under Halium. `tools/ueventd2udev.py`
+  turns the vendor's `ueventd.rc` into `70-plinius-android.rules`, with the Android IDs as host
+  users `aid_<name>` (`plinius-android.sysusers`). Nodes that Android sets up in an init script
+  instead have rules of their own (`71-plinius-audio.rules`, for example `/dev/usip`).
+- **NVRAM.** Wi-Fi and the modem get their calibration, MAC addresses and IMEI from the
+  container's NVRAM services. The container works on copies of `nvcfg`, `nvdata`, `persist`,
+  `protect1` and `protect2` in `/userdata`, made once (drop-in of `mount-android-partitions`).
+- **Overlays.** `plinius-device` binds its own init scripts over some of the Android image's:
+  - off: the hardware composer (phoc drives the display through KMS), the USB gadget HAL, the
+    HIDL Bluetooth HAL, LineageOS' LiveDisplay and powershare HALs, the NNAPI HAL service, the codec
+    HAL, `camera_service` (`media.camera` comes from `minimediaservice`) and services without a
+    client on the Linux side (`halium-android-off.rc`);
+  - changed: the graphics allocator starts early, `vndservicemanager` gets the SELinux stubs, and
+    `halium-sysfs-perms.rc` gives the sysfs files that the vendor makes writable for everyone (charger,
+    battery data, vibration motor, touch, Qi chip) back to root and the group system.
+- **Firmware.** Drivers load firmware from `/vendor/firmware` (`firmware_class.path` on the
+  command line); `/vendor` and the other Android paths at the root are links into `/android`. The
+  ramdisk carries `haptic_ram.bin` in `/lib/firmware` itself, so that the keys of the password
+  prompt vibrate.
+- **libhybris.** The environment for processes that load vendor libraries comes from
+  `/etc/profile.d/plinius-hybris.sh` and `environment.d`. Services set their own
+  `HYBRIS_LD_LIBRARY_PATH`; libraries in `/vendor/lib64/mt6878` load for a user other than root only
+  with that directory in the path.
+- **Charger mode.** Switched off and on USB power, the bootloader starts the phone in charger
+  mode, in which the container starts hardly any HAL. `plinius-charger-boot` restarts once into
+  the normal mode.
+
+Settings > System > Hardware shows the chips and their firmware versions, collected at boot by
+`plinius-hardware-info`.
+
+## Telephony and the modem
+
+- **oFono** is the Sailfish OS fork (`ofono-sailfish`): `ofono-binder-plugin` needs its headers,
+  and Arch has no oFono. The plugin talks to the AIDL radio HAL as `aid_radio`
+  (`/etc/ofono/binder.conf`: `InterfaceType=aidl`, slots `/ril_0` and `/ril_1`). The network list
+  uses `startNetworkScan` (`useNetworkScan=true`): the old `getAvailableNetworks` finds only the
+  network in use.
+- **oFono2MM** offers ModemManager's D-Bus API on top of oFono and starts in its place. GNOME Calls,
+  Chatty, NetworkManager and GNOME Settings use it unchanged. Its 28 patches cover modems that come
+  later, SIM PIN states, cell broadcast, call waiting, emergency calls, polkit and the consent
+  before an app sends an SMS or dials ([confinement.md](confinement.md)).
+- **VoLTE** needs MediaTek's radio extension: `extPlugin=mtk` loads `ofono-binder-plugin-ext-mtk`,
+  which registers the IMS callbacks with `vendor.mediatek.hardware.mtkradioex`. Without them the RIL
+  waits in vain for the approval of an incoming VoLTE call. The interface, its transaction codes and
+  SAR: [mediatek-radio-extension.md](mediatek-radio-extension.md). Wi-Fi calling:
+  [wifi-calling.md](wifi-calling.md). Emergency calls: [emergency-calls.md](emergency-calls.md).
+- **Call progress.** Patches report a busy or refused call as such (`ofono-sailfish` 0003,
+  `ofono-binder-plugin` 0008, `ofono2mm` 0027); `audio-hal-bridge` plays the busy tone.
+- **Hands-free in cars.** oFono's HFP gateway plugin is off (`--noplugin=hfp_ag_bluez5`); PipeWire's
+  native backend holds the hands-free link (`pocketarch-pipewire-audio`, whose hands-free gateway
+  takes the calls from the modem).
+- **Standby.** With the display off and no charger, the modem reports only registration failures
+  (`ofono-binder-plugin` 0003), see [standby.md](standby.md#the-modem).
+
+### Mobile data
+
+- With two slots oFono picks no SIM for data unless one is chosen. `/etc/ofono/main.conf` sets
+  `AutoSelectDataSim=on`; it still waits for an IMSI on every card, and an eUICC without a profile
+  has none, so `ofono2mm` 0017 picks the SIM of the modem that connects.
+- `plinius-mobile-data` creates the NetworkManager connection of a new SIM once, from the internet
+  context oFono provisioned for it, with roaming off. A stamp per SIM (a hash of its ICCID) keeps it
+  from coming back after the user changed or deleted it.
+- `pocketarch-datawatch` reconnects mobile data that is up but carries nothing.
+  `plinius-mobile-firewall` drops new connections from outside on the data interfaces
+  (`ccmni*` brought up by NetworkManager); the IMS interface for VoLTE stays open.
+
+### MMS
+
+`mmsd4ofono` speaks to oFono directly: it is the `PushNotificationAgent` for WAP push SMS, uses the
+MMS context and offers Chatty mmsd-tng's session bus API (`org.ofono.mms`). `routectld` (root, socket
+activated) routes the MMSC's addresses over the MMS context for each transfer, host routes only.
+`mmsd-sim-gate` runs mmsd only while the data SIM has MMS switched on in Settings > Mobile Network;
+MMS goes over the data SIM. It is of use only with a SIM from a country whose networks still carry
+MMS. `tools/mms-standin.py` runs the installed mmsd against a stand-in oFono and MMSC.
+
+## eSIM
+
+The phone has an eUICC in the second slot. An active profile is a normal SIM for the modem. Profiles are managed
+with `lpac`, whose oFono backend (patch 0001) sends APDUs through `org.plinius.ofono.EuiccChannel`,
+an interface `ofono-sailfish` adds (patch 0001). It opens logical channels only to the ISD-R, one
+client at a time, and gives up on a request after 30 s (the card restarts after a profile switch). A
+card without applications counts as inserted without errors (`ofono-binder-plugin` 0007).
+
+GNOME Settings > Mobile Network shows eSIM management for a modem whose card is an eUICC
+(`pocketarch-gnome-control-center` 0003, `cc-esim-dialog.c`). It hands lpac the GSMA CI roots and the
+system's CAs, so lpac checks the SM-DP+.
+
+## NFC
+
+- Chip: STMicroelectronics ST54L (kernel driver `st21nfc`), NCI 2.0, AIDL HAL `INfc/default`.
+- `nfcd` from Sailfish OS with `nfcd-binder-plugin`. nfcd also offers neard's D-Bus API
+  (`org.neard`), so apps written for neard work.
+- `libncicore` 0001 polls only passively in reader mode: the controller rejects `RF_DISCOVER_CMD`
+  with the active modes, and no tag was ever found.
+- The adapter polls only while the display is on, as on Sailfish OS: `plinius-nfc-power` at the start
+  of nfcd and the display hook `/usr/lib/plinius/display.d/50-nfc` set `Powered`.
+- Tags and cards are read; `pocketarch-nfc-lab` shows their NDEF, memory and APDUs. Card
+  emulation (NFC Type 4) is used by `pocketarch-cardshare` to hand out a contact card.
+- The controller has one user at a time. `nfc-hal-bridge` serves `INfc` to Android in the Waydroid
+  container while NFC is off for Linux.
+
+## Bluetooth
+
+- `bluebinder` waits for the AIDL Bluetooth HAL and passes it to BlueZ through `/dev/vhci`. Its
+  patches retry the power-on, initialize the HAL before the vhci device exists (the HAL needs up to
+  10 s at boot) and drop a stray Command Status: the controller answers some failing commands twice,
+  and the extra event could abort the kernel's setup of `hci0`.
+- **Address.** The HAL cannot read the NVRAM file itself and would make up an address at every
+  start. `droid-get-bt-address.sh` sets `persist.service.bdroid.bdaddr` from
+  `nvdata/APCFG/APRDEB/BT_Addr` before bluebinder starts.
+- The upstream unit allows only `AF_BLUETOOTH`; the package adds `AF_UNIX` for `sd_notify` and
+  `CAP_NET_ADMIN` for the power-on retry.
+- **Standby.** The Bluetooth core's suspend notifier is skipped by the `plinius-btsuspend` module
+  ([standby.md](standby.md#what-else-has-to-be-in-place)).
+- **Voice over SCO** never crosses HCI on this chip: it reaches the application processor as the ALSA
+  device BTCVSD, and only the audio HAL codes it. Headset microphones and calls therefore go through
+  `audio-hal-bridge` (see [Audio](#bluetooth-headsets)).
+- `mpris-proxy` runs in the session, so play, pause and next from a car or headset reach the players.
+
+### LE Audio and Auracast
+
+The controller takes ISO data over HCI. bluetoothd runs with `-E` and the kernel's experimental ISO
+socket (`bluetooth-le-audio.conf`); the kernel sets the ISO broadcaster and sync receiver settings
+from the LE features and passes a Broadcast Code to LE Create BIG. `pocketarch-auracast`
+(`org.plinius.Auracast`) makes the phone an Auracast broadcast source through WirePlumber's
+`bap_bcast_source`: LC3, 24 kHz mono or 48 kHz stereo in one BIS (6.1 creates one BIS per BIG), a
+new 8-character password at every start unless set public, and an end after five minutes of silence.
+
+## GPS
+
+- `gnss-nmea-bridge` registers a callback with the AIDL `IGnss` (version 3) and writes NMEA to
+  `/run/gnss-nmea-bridge/nmea.sock`. Arch's geoclue reads it through `[network-nmea]`, unchanged.
+  The receiver runs only while a client is connected.
+- GGA and RMC sentences without a real fix are not passed on, so apps see GPS fixes only. Without
+  NMEA from the HAL the bridge makes `$GPRMC` and `$GPGGA` from its location callback.
+- `91-gps-only.conf` switches off every other geoclue source (IP, Wi-Fi, cell, static, modem). Apps
+  get GPS fixes only; the compass adds the heading.
+- **EPO.** `mt6878-epo` downloads MediaTek's orbit predictions for `mnld` in the container, which
+  cannot fetch them itself (the container has no DNS). It runs as `aid_gps`, every 6 hours
+  (24 on a metered connection), switched in Settings > Privacy > Location > Faster GPS Fix. With
+  them a fix takes seconds instead of about a minute.
+- `pocketarch-geoclue` reports every location after the first to `GClueSimple`. The location switch
+  is `org.gnome.system.location enabled`.
+- `furios-gps-contribute` sends Wi-Fi observations with a GPS fix to beaconDB, only when switched on.
+- Android apps get `IGnss` version 2 from the bridge, only while location is on for the user
+  (`AndroidInUse` of `org.plinius.Gnss` tells Phosh to show the icon).
+
+## Fingerprint
+
+- `biomd` (FuriLabs) talks to the AIDL fingerprint HAL. `biomd-fprintd` offers
+  `net.reactivated.Fprint`, so `fprintd` tools and `pam_fprintd` work; `biomd-session` unlocks Phosh
+  through logind's `UnlockSession`.
+- The sensor is optical, under the display. The HAL captures only after `onPointerDown` and
+  `onUiReady`; patch 0002 reads the sensor location from `getSensorProps` and forwards these calls.
+  `pocketarch-udfps` draws the target circle over the sensor while biomd enrolls or identifies,
+  veils the rest of the screen and raises the backlight while a finger is on it.
+- Other patches: the AIDL parcelables' non-null marker (without it no enrollment), waiting up to
+  60 s for the HAL, a rejected finger keeps identifying, the states fprintd clients expect, and no
+  biometrics before the first PIN or pattern unlock.
+
+## Face unlock and the NPU
+
+The APU (MDLA and MVPU) is reached through the vendor's NNAPI support library
+`libneuralnetworks_sl_driver_mtk_prebuilt.so` in `/vendor/lib64/mt6878`, loaded through libhybris into
+our own process. The NNAPI HAL service of the container stays off.
+
+- `mt6878-tflite` is TensorFlow Lite with the NNAPI delegate on that library (patch 0001 allows the
+  delegate outside Android), then XNNPACK, then TFLite's own kernels. The support library starts
+  ArmNN with OpenCL and aborts without the vendor's EGL directories in `HYBRIS_LD_LIBRARY_PATH`. Its
+  exit handlers crash, so programs end through `pltfl_exit()`.
+- `mt6878-face` (`plinius-faced`, `org.plinius.Face` on the system bus) finds faces with YuNet and
+  compares them with SFace on the NPU, from the front camera through libhybris' camera compatibility
+  layer. Templates (no pictures) are in `/var/lib/plinius-face`, root only. Enrolling and switching
+  it on need the user's PIN (polkit). It unlocks only after one unlock without it since boot, and not
+  after five failed tries. There is no liveness check: a photo may unlock
+  ([TECHNICAL.md](../TECHNICAL.md#partly-working)).
+
+## Cameras
+
+Four cameras, all through `camera-hal-bridge`, a user service next to PipeWire:
+
+| HAL ID | Node name | Sensor | Photo size |
+|---|---|---|---|
+| 0 | Back Camera 64MP | ov64b40 (autofocus) | 4608×3456 |
+| 1 | Front Camera 32MP | gc32e1 | 3264×2448 |
+| 2 | Back Camera 8MP | gc08a3 | 3264×2448 |
+| 3 | Back Camera 2MP Macro | gc02m1 | 1280×960 |
+
+Every sensor mode reads out less than the largest JPEG the HAL offers, so photos take the largest
+size up to the readout; larger ones would only be scaled up.
+
+- The bridge runs the Camera2 NDK in its own process through libhybris, with a binder thread pool
+  (without it no frames arrive and closing a camera aborts the camera service). Each camera is a
+  PipeWire node (`hal_camera_<id>`), opened only while it streams; apps find it through the camera
+  portal. Frames go out as NV21, 1280×720 by default; 1920×1080 and 3840×2160 where the HAL offers
+  them.
+- Metadata over 16 KB comes as ashmem, checked against `/dev/ashmem<boot id>`:
+  `73-camera-hal-bridge.rules` creates that link and gives the node to the session.
+- **Orientation.** Frames are turned upright for portrait from the HAL's sensor orientation; the
+  accelerometer adds the hold of the phone as a video transform, which becomes the EXIF orientation.
+- **Photos** come from the HAL's capture pipeline through `TakePicture` on `org.plinius.CameraBridge`
+  (session bus), only for a client the camera streams to. JPEG quality 88.
+  - Noise reduction is MediaTek's multi-frame noise reduction (MFNR, vendor tag
+    `com.mediatek.mfnrfeature.mfbmode`, auto by default); the night scene does the same.
+  - The HAL's own HDR changes nothing on this phone. With the scene hdr the bridge takes three stills
+    at −2, 0 and +2 EV and fuses them itself (`hdr.c`).
+  - Tap to focus (`FocusAt`), exposure compensation, white balance and the location in the EXIF
+    (`TakePictureWithOptions`).
+- The property `Active` tells whether the front camera runs (also when opened past the bridge,
+  from the runtime state of its CSI port); Phosh lights the notch.
+- `pocketarch-snapshot` uses all of it: real photos, scene and noise reduction, tap to focus, the
+  flash button and H.265 videos.
+- `60-persistent-v4l.rules` is masked: udev's `v4l_id` opens every video node, and opening the
+  camera's imgsys node while the HAL uses it panics the kernel.
+
+## Flashlight
+
+The flash driver (OCP81378, two LEDs) offers only V4L2 flash subdevices, no LED class device, and
+Phosh looks for an LED named `*:torch`. `pocketarch-torch` (`plinius-torch`) creates `white:torch`
+through uleds (`uleds.ko`, built by `plinius-kmod`, as the kernel's `CONFIG_LEDS_USER` is off) and
+turns its 10 levels into the torch current of both subdevices.
+
+- Torch mode only, never flash mode. At most 98.9 mA per LED, the current Volla OS's camera HAL
+  gives its torch.
+- Off after 15 minutes and before suspend. The driver keeps the LEDs on when the subdevices close,
+  also after a crash: `ExecStopPost=plinius-torch --off`, and off at start.
+- After every change the daemon sends a `change` uevent, so Phosh's quick setting follows changes
+  made by others (`pocketarch-phosh` 0023).
+- Snapshot's flash button lights the same LED through logind's `Session.SetBrightness`: a lamp while
+  a back camera is shown, or full light shortly before a photo. No high-current flash pulse.
+
+## Video decoding and encoding
+
+`mt6878-vdec` adds GStreamer elements of rank primary + 2, which `playbin` picks by itself:
+`pliniush264dec`, `pliniush265dec`, `pliniusvp9dec`, `pliniush264enc` and `pliniush265enc`.
+
+- The decoder `mtk-vcodec-dec` is a stateful V4L2 memory-to-memory device that differs from the
+  standard: OUTPUT buffers must be dma-bufs, every CAPTURE buffer carries the fd of a metadata
+  dma-buf in `reserved2` (−1 for none), HEVC is called `H265`, and the firmware always writes
+  MediaTek's compressed HyFBC (N12H), whatever `S_FMT` asks for.
+- The MDP turns HyFBC into NV12, through `libdpframework` in libhybris. Only `plinius-vdec-mdpd`
+  (socket activated, its own user) may open `/dev/mtk_mdp` and `/dev/mdp_sync`; it converts between
+  two dma-bufs a client sends and checks their sizes itself. The decoder runs in the app (group
+  `video`).
+- The result is bit-exact against FFmpeg's software decoder.
+- The encoder `mtk-vcodec-enc` takes raw frames from dma-bufs of the `mtk_mm` heap. H.264 High up to
+  level 5.1, H.265 Main only; up to 3840×2160. H.264 bit rates follow Android's camcorder profiles
+  of this phone, H.265 takes half of them.
+
+## Audio
+
+The vendor's legacy HAL `audio.primary.mediatek.so` runs inside `audio-hal-bridge`, a user service
+next to PipeWire, through libhybris.
+
+- It loads only in the vendor linker namespace (`HYBRIS_USE_VENDOR_NAMESPACE=1`, VNDK first in the
+  path; drop-in of `plinius-device`). The user needs the groups `aid_audio` and `aid_media`.
+- The HAL paces both directions: a thread per direction blocks in its `write()`/`read()` and drives
+  the PipeWire graph, one cycle per HAL block. A stream without a client goes to standby, which
+  switches its amplifier or microphone path off.
+- The user sees only the built-in devices: sinks **Speaker** and **Earpiece**, source
+  **Microphone**, and **Headphones** while something is plugged in. All sinks feed the HAL's one
+  output; it goes to the earpiece only while the earpiece sink plays alone.
+- The raw ALSA card is hidden (`50-plinius-audio.conf`); it works only under the HAL's control.
+- Amplifiers: Awinic AW87565 (`aw87xxx`), one for the earpiece and one for the speaker; the
+  speaker path plays on both.
+- WirePlumber: a new Bluetooth or USB device becomes the default (`plinius/new-device-default.lua`);
+  ringtones, alarms and notifications never go to the earpiece (`alerts-to-speaker.lua`); volumes per
+  role (`55-plinius-media-roles.conf`).
+- `pocketarch-callfocus` pauses players while a call rings or runs and resumes them afterwards.
+
+### Calls
+
+The voice of a mobile call runs inside the device between modem and codec, past PipeWire. The HAL
+only has to be in call mode and routed. `audio-hal-bridge` serves callaudiod's D-Bus API
+(`org.mobian_project.CallAudio`: `SelectMode`, `EnableSpeaker`, `MuteMic`), which GNOME Calls uses;
+`plinius-device` makes every activation of that name start the bridge.
+
+- The call volume is MediaTek's speech downlink gain (`set_voice_volume`), 7 steps, stored in
+  `~/.local/state/audio-hal-bridge/call-volume` (step 6 by default). During a call the volume keys
+  change it a whole step at a time.
+- After a call the bridge opens its input again: the HAL counts the pauses of `setMode()` unevenly,
+  and its input stream stays silent otherwise.
+- The sounds of a call (busy, connected, end) are mixed into the output as loud as the call.
+
+### Bluetooth headsets
+
+Music goes to the headset's A2DP sink in PipeWire, without the HAL. Its microphone and the voice of a
+call go over SCO, which reaches the HAL only (BTCVSD). So the bridge offers the headset's microphone
+as a source of its own, switches the headset to hands-free while it is used, holds the SCO link with
+a silent stream and reopens both HAL streams on the SCO devices (`bt_wbs=on` for mSBC). Ringing is
+in-band. WirePlumber's own switch to the headset profile is off, and playback meant for the headset
+while it is in hands-free goes to the bridge (`sco-to-hal.lua`).
+
+### Echo cancellation in apps
+
+While the microphone feeds a stream with the role Communication or Phone, or a process that also
+plays, the bridge cancels the echo with WebRTC's AEC3 (`aec.cpp`). The reference is the exact mix it
+hands to the HAL. On the speaker the earpiece's amplifier is off and the upper microphone is used
+during such a conversation. The vendor's VoIP path through the legacy HAL cancels nothing.
+
+### FM radio
+
+The tuner (`/dev/fm`, MediaTek connsys) is switched and tuned by the app that plays it (Emilia). Its
+sound reaches the audio front end over I2S, and the bridge offers it as the source "FM Radio" (a HAL
+input on `AUDIO_DEVICE_IN_FM_TUNER`). The cable of wired headphones is the antenna.
+
+## Headphones
+
+There is no jack: analog headphones use USB-C. The kernel reports them on the input device
+"… Headset Jack" (`SW_HEADPHONE_INSERT`, `SW_MICROPHONE_INSERT`, `SW_LINEOUT_INSERT`), and headset
+keys arrive there as normal keys. `audio-hal-bridge` follows the switches, tells the HAL of the plug
+(`connect=`, without it the HAL opens no PCM) and adds the Headphones sink. While something is
+plugged in, all output goes to it. USB audio devices work through `snd-usb-audio`.
+
+## Vibration
+
+The Awinic haptics driver (aw86927) creates the force-feedback device `aw-haptic-hv`, which
+feedbackd cannot use: it plays only `FF_CONSTANT` and waveform ids. `vibrator-ff-bridge` offers
+feedbackd a uinput force-feedback device (tagged `FEEDBACKD_TYPE=vibra`) and plays every effect as
+`FF_CONSTANT` on the vendor device, the strength through `FF_GAIN`. Pulses under 20 ms become a
+20 ms tap at full strength, longer ones start at 40 %. Without the vendor device it falls back to
+`/sys/class/leds/vibrator` or the AIDL `IVibrator`. The driver needs `haptic_ram.bin`; without it
+nothing vibrates. Android in Waydroid gets `IVibrator` version 2 from the same bridge.
+
+## Sensors
+
+The sensors sit on the sensor hub (SCP) and are reached only through the AIDL `ISensors` HAL;
+iio-sensor-proxy finds nothing and is masked. `sensor-proxy-bridge` initializes the HAL with two fast
+message queues and offers iio-sensor-proxy's D-Bus API (`net.hadess.SensorProxy`), so Phosh and GNOME
+stay unchanged. A sensor runs only while a client claims it.
+
+| Sensor | Use |
+|---|---|
+| accelerometer | screen rotation (settle time set in Settings > Display), camera orientation |
+| light (behind the panel) | automatic brightness (Phosh) |
+| proximity (wakeup sensor) | display off in calls, no wake-up in a pocket |
+| geomagnetic rotation vector | compass heading (geoclue); follows a turn at once |
+| pick-up gesture (wakeup sensor) | `pocketarch-wake` (Tilt, Brighten When Picked Up) |
+| step counter | `pocketarch-steps`, counted on the hub also while the phone sleeps (Settings > Health > Steps) |
+| gravity, linear acceleration, rotation vectors | `/net/hadess/SensorProxy/Gravity` for `pocketarch-ambient` and 360° views |
+| SAR (Awinic AW963xx) | `plinius-sar`, [mediatek-radio-extension.md](mediatek-radio-extension.md#sar) |
+
+The step counter's signal goes only to those who claimed it. Android in Waydroid gets `ISensors`
+version 1 from the same bridge.
+
+The light sensor's firmware subtracts the panel's own light and needs the colour shown over it.
+`pocketarch-phoc` (patch 0034) reads that part of the screen, and `pocketarch-backlight-wake` writes
+the colour to `/sys/kernel/pix_manager/als_color`; the driver forgets it each time the display goes
+off.
+
+## Touch screen
+
+FocalTech FT3681 on SPI (`focaltech_ft3681_spi`). `pocketarch-wake` (`org.plinius.Wake`, switches in
+Settings > Display) uses its sysfs files:
+
+- **Double tap.** With `fts_gesture_mode` = 1 the chip stays in gesture mode while the display is
+  off and wakes the SoC. The driver reports a double tap only by setting `double_tap_pressed`
+  (`sysfs_notify`), not as an input event. The daemon then sends `KEY_WAKEUP` from a uinput device:
+  phoc takes every key as activity, logind and Phosh ignore this one. Not `KEY_POWER`, which Phosh
+  toggles.
+- **Tilt and Brighten When Picked Up** use the sensor hub's pick-up gesture. Nothing wakes while the
+  proximity sensor is covered.
+- **Glove mode** (Higher Sensitivity) writes `fts_glove_mode`, again each time the display comes on.
+- The driver logs every touch with its coordinates at its default log level; a udev rule (and the
+  ramdisk for the password prompt) sets `fts_log_level` to 0.
+- The driver registers a pen input (`fts_ts,pen`) on which no pen reports anything; a udev rule
+  makes libinput ignore it and keeps it off Graphics Tablets.
+
+## Keys
+
+| Key | Device | Code | Handled by |
+|---|---|---|---|
+| Power | `mtk-pmic-keys` | `KEY_POWER` | Phosh; logind only for a long press (`HandlePowerKeyLongPress=poweroff`) |
+| Volume down / up | `mtk-pmic-keys` / `gpio-keys` | `KEY_VOLUMEDOWN` / `KEY_VOLUMEUP` | Phosh |
+| Assistant button | `gpio-keys` | `KEY_ASSISTANT` | `pocketarch-assist`: short, double and long press, actions set in Settings > Assistant Button |
+| Hall sensor (flip cover) | `gpio-keys` | `KEY_F2` → `KEY_MACRO1` | `61-plinius-keys.hwdb` (no app sees it, phoc does not wake); `pocketarch-assist` blanks or wakes the screen |
+
+There is no notification LED.
+
+## Display and brightness
+
+phoc drives the panel (`card0-DSI-1`) through KMS; Android's composer stays off. The always-on
+display and the panel's doze mode: [standby.md](standby.md#always-on-display).
+
+- The panel brightness is only the LED class device `lcd-backlight` (`CONFIG_BACKLIGHT_LED` is off),
+  and Phosh looks only for a backlight class device. The `plinius-backlight` module (from
+  `plinius-kmod` for UT's kernel, from `plinius-kernel` for ours) registers one of type `platform`
+  and forwards its brightness: 0…255 on LED values from 4 up, so 0 is the dimmest visible level and
+  never off. It loads before `sysinit.target`, because Phosh looks for the device only when it starts.
+- The panel driver leaves the backlight dark when the display comes back from off.
+  `pocketarch-backlight-wake` watches the connector's `dpms` and sets the LED again; it also runs the
+  display hooks in `/usr/lib/plinius/display.d` with `on` or `off`.
+- `plinius-kmod` is built against exactly one kernel release: its symbol CRCs come from the kernel
+  image (`tools/kernel-crcs.py`), and the build checks the shared structures against the kernel's
+  BTF (`tools/kernel-abi.py`).
+
+## Wi-Fi
+
+- Driver `wlan_drv_gen4m_6878` (CONNAC2) from `/android/vendor_dlkm/lib/modules`, with `cfg80211`
+  and `mac80211` from there. The container's `wlan_assistant` hands the NVRAM data to the driver
+  through `/dev/wmtWifi`; without it there is no calibration and no fixed MAC address.
+- `plinius-wlan.service` waits for `vendor.service.nvram_init=Ready`, loads the modules, waits for
+  `vendor.mtk.nvram.ready` (restarting `wlan_assistant` once if needed), then writes `C` and `P` to
+  `/dev/wmtWifi`: the concurrent mode with `wlan0` (client), `p2p0` and `ap0`. It also lowers the
+  driver's log level and hands `wlan0` to NetworkManager again.
+- NetworkManager leaves `p2p*` and `usb0` alone, uses Wake on WLAN on `wlan0`
+  (`wifi.wake-on-wlan=2`) and no random MAC per scan on `ap0` (`50-plinius-nm.conf`). The driver's
+  suspend mode is switched with the display by `plinius-mce` ([standby.md](standby.md#wi-fi)).
+- wpa_supplicant runs in a sandbox (`pocketarch-wpa_supplicant`, [service-sandboxes.md](service-sandboxes.md)).
+
+## Hotspot
+
+- `wlan0` cannot become an access point (no free P2P role); the hotspot runs on `ap0`, as on
+  Android, next to the client connection. `ap0` cannot scan.
+- `pocketarch-phosh` 0011 and `pocketarch-gnome-control-center` 0020 start the hotspot on `ap0` and
+  never take it for the Wi-Fi device. They pick channel 1, 6 or 11: the driver manages its
+  regulatory domain itself and offers 12 and 13, on which many stations do not see the hotspot.
+- The driver rejects stations that associate with PSK-SHA256 (status 43). NetworkManager sets
+  `wifi-sec.pmf=1` for `ap0`, and `pocketarch-wpa_supplicant` offers no PSK-SHA256 without PMF:
+  plain WPA2-PSK.
+- The kernel has no nf_tables: `iptables-legacy`, NetworkManager's `firewall-backend=iptables`, and
+  dnsmasq for DHCP. The uplink is the default route, Wi-Fi or mobile data.
+
+## USB
+
+### Functions for a computer
+
+`pocketarch-usb` (`plinius-usb`, `org.plinius.Usb` on the system bus) builds the configfs gadget
+`plinius` on the `mtu3` controller anew for every change; Android's USB gadget HAL stays off. The USB
+quick setting and Settings > USB choose:
+
+| Function | How |
+|---|---|
+| none | charging only, the gadget is unbound |
+| File Sharing (`mtp`) | the home folder over MTP, `umtprd` on FunctionFS (`umtp-responder`) |
+| Network (`ncm`) | NCM with a fixed address for the phone and DHCP for the computer (`40-plinius-usb.network`); no RNDIS |
+| Internet (`gateway`) | NCM plus NAT through the phone's connection, dnsmasq as DNS |
+| Webcam (`webcam`) | UVC with MJPEG; `plinius-usb-webcam` in the session streams the chosen camera into it |
+
+- A computer counts as attached when the charger detection sees SDP or CDP on a USB supply, or the
+  UDC is configured. Functions are switched on only by the user of the unlocked session on seat0 or
+  by root; switching off always works. Unplugging resets everything; `NetworkOnConnect` brings NCM
+  up at every plug-in.
+- File sharing and the webcam do not run together. `f_uvc` keeps the whole gadget off the bus until
+  the webcam's node is opened, so the service removes the webcam again when its helper does not open
+  it within 5 s. The kernel's `f_uvc` queues the data stage of a control request at once, as
+  `mtu3` needs.
+- The gadget directory is never removed, only its functions.
+
+### Devices on the phone
+
+USB host mode needs no HAL: Type-C role switching, xHCI, storage, HID and audio are in the kernel.
+"Enabled" off in Settings > USB keeps new devices out (`authorized_default`). Smart cards and the
+smart card part of security keys use `ccid` with `pcscd`, started through its socket; FIDO keys use
+`hidraw`. Which app may use a security key or a USB camera is set per app
+([confinement.md](confinement.md)).
+
+`SetPowerRole` asks a USB Power Delivery partner for a power role swap, so the phone powers it; the
+phone stops at 10 % battery.
+
+### Pogo pins (Plinius Plus)
+
+The pogo pins share the one USB controller with USB-C. The driver `mtk_pogo_usb` reports its state
+in `/sys/usb/pogo_state` and, with both attached, takes the pogo pins after 10 s unless told
+otherwise. When a pogo accessory meets a computer or a powered device on USB-C, `plinius-usb` asks
+which port stays active (`PortQuestion`, `ChoosePort`, shown by `plinius-usb-prompt`); a wall charger
+is no reason to ask. The decisions are in `pogo-port.h`, tested by `test-pogo-port.c`.
+
+## Charging and battery
+
+- Charger MT6375; Qi chip MT5706, which receives and sends. Power supplies: `primary_chg`,
+  `battery`, the fuel gauge `mtk-gauge` and `wpc` for Qi.
+- UPower took `mtk-gauge` (type Unknown, `online=1`) for a power adapter that is always connected.
+  `plinius-upower-gauge.service` removes the permission bits of its `online` before upowerd starts.
+- The kernel has no `charge_control_end_threshold`. `plinius-charge` (`org.plinius.Charge`,
+  Settings > Power) does it itself:
+  - **Limit:** stops charging at 80 % and starts again at 75 % through
+    `/sys/devices/platform/charger/cmd_charge_disable`; the phone runs from USB meanwhile. Allowed
+    again when the service stops.
+  - **Fast charging:** `user_fast_charge_enabled` of the same driver.
+  - **Battery Share:** reverse Qi charging through `enabletx` of the Qi chip, off at every start and
+    at 30 %. LineageOS' powershare HAL stays off, so nothing else writes it.
+- `charge_counter` is derived from the percentage, no real coulomb counter
+  ([standby.md](standby.md#battery-readings)).
+- Android in Waydroid reads the battery through `health-hal-bridge`, which passes `IHealth` calls to
+  the vendor HAL.
+- `pocketarch-energy` estimates the battery use per app from processor time and the energy model.
+
+## Power hints
+
+The vendor serves `android.hardware.power.IPower` (AIDL version 4). Its LAUNCH scenario raises the
+minimum clock of both CPU clusters, the DRAM operating point and the foreground's uclamp.
+`pocketarch-powerhint` sets `Mode::LAUNCH` when an app starts, seen as a new `app-*.scope` or
+`app-*.slice` in a user's `app.slice` (inotify), and limits how long starts in a row keep it on.
+Loading GTK 4 and libadwaita, as an app does when it starts, takes about a fifth less with it.
+
+The vendor's init scripts pin CPU and memory clocks to their maximum until `sys.boot_completed`;
+`lxc-android-halium` sets that property once the display manager runs.
+
+## IR transmitter
+
+The device tree and the vendor module `mtk_irtx_pwm` provide an IR transmitter (`/dev/lirc0`), but
+no IR LED is fitted. Nothing uses it.
+
+## TEE
+
+The secure world runs Trustonic Kinibi next to MediaTek's GenieZone hypervisor and its Trusty-based
+TEE; the versions are in Settings > System > Hardware. Fingerprint, KeyMint and Gatekeeper reach their
+trusted apps through the HALs in the container. During the first minutes after each boot the kernel
+logs `Trustonic TEE: ERROR -2 mcp_cmd: open session: res 2` every few seconds: the firmware asks for a
+trusted app that the vendor image does not contain. It is harmless and stops by itself.
+
+## Standby and alarms
+
+Suspend, wake-up sources (modem, Wi-Fi, RTC, double tap, charger), the always-on display, alarms
+from GNOME Clocks and battery figures: [standby.md](standby.md).
+
+## Android apps
+
+Android in the Waydroid container (`pocketarch-waydroid`) gets the hardware through the same bridges,
+served on `/dev/anbox-binder`. Each bridge stays the only client of the vendor HAL and accepts calls
+only from Android's system UIDs.
+
+| Bridge | Serves Android |
+|---|---|
+| `sensor-proxy-bridge` | `ISensors` v1 |
+| `gnss-nmea-bridge` | `IGnss` v2, only while location is on |
+| `vibrator-ff-bridge` | `IVibrator` v2 |
+| `nfc-hal-bridge` | `INfc` v1, only while NFC is off for Linux |
+| `health-hal-bridge` | `IHealth` |
+
+## Checking on the phone
+
+- `tools/phone-check.py` reads the everyday functions live over USB or Wi-Fi: SIM, network, calls,
+  SMS, data, Wi-Fi, Bluetooth, GPS, sensors, cameras, audio, OpenGL, Vulkan and more. It calls, sends,
+  pairs, plays and lights nothing.
+- Host tests of the daemons and their hardware logic are under `tests/daemons-hw`, those of
+  telephony under `tests/telephony` ([tests/README.md](../tests/README.md)).
+- `tools/lpm-night.sh` logs the SoC's low-power state over a night ([standby.md](standby.md#measuring)).

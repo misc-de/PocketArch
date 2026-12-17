@@ -1,5 +1,5 @@
 #!/bin/bash
-# Adds full-disk encryption to the boot files of the phone (docs/PLAN-VERSCHLUESSELUNG.md).
+# Adds full-disk encryption to the boot files of the phone (doc/encryption.md).
 #
 # The bootloader loads vendor_boot's ramdisks and then init_boot's. vendor_boot has a second,
 # "recovery" ramdisk with nothing but ramdisk-recovery.img, of no use here. So:

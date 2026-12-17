@@ -8,8 +8,12 @@ current state.
 | [boot-chain.md](boot-chain.md) | from power-on to systemd, new kernels and ramdisks on trial, the boot menu, failed starts |
 | [confinement.md](confinement.md) | how apps and the session are kept apart: AppArmor labels, the kernel rule, consent for SMS and calls, phoc's privileged globals |
 | [emergency-calls.md](emergency-calls.md) | the way of an emergency call, retries, Advanced Mobile Location |
+| [encryption.md](encryption.md) | LUKS2 on the data partition, the password prompt in the Halium ramdisk, encrypting, recovery |
+| [hardware.md](hardware.md) | every part of the phone: which Android HAL or kernel interface reaches it, and which package of ours |
+| [image.md](image.md) | what `image/mkimage.sh` builds and checks, images for download, Plinius Boot, the first start, the QEMU preview |
 | [mediatek-radio-extension.md](mediatek-radio-extension.md) | MediaTek's radio HAL extension, its transaction codes ([table](mtkradioex-aidl-codes.txt)), SAR |
 | [packaging.md](packaging.md) | building, the approval of ALARM versions, signing, the channels beta and stable, updates and rollback on the phone |
+| [security.md](security.md) | what protects the phone: boot chain check, waits after wrong PINs, SSH, network, known vulnerabilities, the Security panel |
 | [service-sandboxes.md](service-sandboxes.md) | the systemd sandbox of each service, how to narrow one down, pitfalls on this phone |
 | [standby.md](standby.md) | suspend with the display off, what wakes the phone, the always-on display, battery |
 | [wifi-calling.md](wifi-calling.md) | Wi-Fi calling: MediaTek's interface and where the hand-over stops |
@@ -29,5 +33,9 @@ not part of the repository. They are replaced when a package changes next. Until
 | `docs/STANDBY.md` | [standby.md](standby.md) |
 | `docs/PAKETIERUNG.md` | [packaging.md](packaging.md) |
 | `docs/PLAN-SANDBOX.md` | [confinement.md](confinement.md) (what is built of it) |
+| `docs/HARDWARE.md` | [hardware.md](hardware.md) |
+| `docs/SICHERHEIT.md` | [security.md](security.md) |
+| `docs/PLAN-VERSCHLUESSELUNG.md` | [encryption.md](encryption.md) (what is built of it) |
+| `docs/PLAN-IMAGE.md` | [image.md](image.md) (what is built of it) |
 
 Other `docs/` names have no public page yet; the code and its comments are the reference there.

@@ -1,6 +1,6 @@
 #!/bin/bash
-# Checks an image from image/mkimage.sh before it is offered for download (docs/PLAN-IMAGE.md,
-# part B1): it must carry nothing of its builder and everything a stranger's phone needs.
+# Checks an image from image/mkimage.sh before it is offered for download (doc/image.md,
+# "An image for download"): it must carry nothing of its builder and everything a stranger's phone needs.
 # Reads the ext4 file system with debugfs, mounts nothing and changes nothing.
 #
 # Nothing of the builder: no SSH key for root or plinius, no SSH host keys, an empty machine-id,
