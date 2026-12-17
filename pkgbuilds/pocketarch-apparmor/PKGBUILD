@@ -10,7 +10,7 @@
 # labels rather than confinements: services trust them (docs/PLAN-SANDBOX.md).
 pkgname=pocketarch-apparmor
 pkgver=0.1
-pkgrel=13
+pkgrel=14
 pkgdesc="AppArmor profiles for the network and radio services of Volla Phone Plinius, and the labels of SSH, Messages, Phone and the assistant"
 arch=(any)
 license=(MIT)
@@ -51,7 +51,7 @@ sha256sums=('ee75f535458a2ae8130ad49e05aa4d82ee8dd0f876a389c3246318657cfee41e'
 	'fa8345aebc4705c4200f18f1c06afe3e3472e0962c3669902c3f6a4c23e2cd87'
 	'44ab36010362450096f1ac29b40f6cb3fb1bb22bb5d2d4b0a1dacb28ab0c5712'
 	'a119e00fbc44ca3798a70574f702fe3c27088a0301b50eda0b76dd1d57cb16f7'
-	'59c15fde350e8824434c49178baf225d1fed50758119530c81300f8b18080498'
+	'7d5220185c4fe5d78466bcb23649a1ed4e60cd492fee142dc3458a4aed3119b0'
 	'9d3c297a2b7b2c8e6060be90dfdd13c73a65f295085d81514b579457b96b21ea'
 	'3978b6aaed8ed66a1599a51e31cf507191d2f2e4023d1bc688e2425bdf14f5b1'
 	'5e916ac255c44a4fd250fba7612bf28f8abe9e2c04d1a86e04267cee69013fa5')

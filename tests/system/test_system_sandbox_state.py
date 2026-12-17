@@ -79,3 +79,13 @@ def test_preload_sandbox_does_not_delay_it():
     assert "DefaultDependencies=no" in text and "After=local-fs.target" in text
     assert conf["PrivateTmp"] == ["disconnected"]
     assert conf["Type"] == ["exec"]
+
+
+def test_ofono_sailfish_ships_its_directory_as_ofono_leaves_it():
+    # aid_radio (plinius-android.sysusers) and 700, as on the phone once oFono has run; with
+    # root and 755 pacman warns about the difference at every update
+    sysusers = (DEVICE / "plinius-android.sysusers").read_text().split()
+    assert sysusers[sysusers.index("aid_radio") + 1] == "1001"
+    pkgbuild = (DEVICE.parent / "ofono-sailfish" / "PKGBUILD").read_text()
+    assert 'install -dm700 -o 1001 -g 1001 "$pkgdir/var/lib/ofono"' in pkgbuild
+    assert pkgbuild.index("make DESTDIR") < pkgbuild.index('"$pkgdir/var/lib/ofono"')

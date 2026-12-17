@@ -2,7 +2,7 @@
 
 pkgname=plinius-device
 pkgver=0.5
-pkgrel=125
+pkgrel=126
 pkgdesc="Device configuration for Volla Phone Plinius (ansuz): binder, Android container, boot chain check, SSH over USB"
 arch=(any)
 license=(MIT)
@@ -453,6 +453,9 @@ package() {
 	install -Dm644 plinius-hybris.sh -t "$pkgdir/etc/profile.d"
 	# pacman in a terminal, also under sudo, sends User-Agent "Plinius Arch Linux"
 	install -Dm644 plinius-user-agent.sh -t "$pkgdir/etc/profile.d"
+	# sudoers.d with sudo's own mode 750: install -D would make it 755, and pacman warns about
+	# the difference at every update
+	install -dm750 "$pkgdir/etc/sudoers.d"
 	install -Dm440 plinius-user-agent.sudoers "$pkgdir/etc/sudoers.d/plinius-user-agent"
 	# Bash prompt: the user name in the accent color, sourced by /etc/bash.bashrc (see .install)
 	install -Dm644 plinius-prompt.sh "$pkgdir/usr/lib/plinius/bash-prompt.sh"

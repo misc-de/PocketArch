@@ -16,7 +16,10 @@ include <tunables/global>
 # (unconfined) or enter a container's (lxc-attach into Waydroid as root). Programs with a profile
 # of their own get it when the session starts them (pix); the rest keep this label.
 # Complain mode first: a rule class missing here must not lock anyone out of SSH.
-profile plinius.ssh flags=(complain, attach_disconnected) {
+# mediate_deleted: without it AppArmor refuses every file without a name with ENOENT, complain
+# mode or not, so a session could not link an O_TMPFILE file into place (systemd-hwdb writes
+# hwdb.bin that way, during `pacman -Syu` too); with it such a file is checked like any other.
+profile plinius.ssh flags=(complain, attach_disconnected, mediate_deleted) {
   /{,**} rwlkm,
   /** pix,
   capability,

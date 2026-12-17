@@ -2,7 +2,7 @@
 
 pkgname=ofono-sailfish
 pkgver=1.29.20261204
-pkgrel=3
+pkgrel=4
 pkgdesc="Mobile telephony daemon, Sailfish OS fork (required by ofono-binder-plugin)"
 arch=(aarch64 x86_64)
 url="https://github.com/sailfishos/ofono"
@@ -56,7 +56,10 @@ build() {
 package() {
 	cd ofono/ofono
 	make DESTDIR="$pkgdir" install
-	install -d "$pkgdir/var/lib/ofono"
+	# As it is on the phone once oFono has run (the binder plugin hands it to Android's radio user):
+	# aid_radio, UID/GID 1001 (plinius-android.sysusers), mode 700. With root and 755 here pacman
+	# warns about the difference at every update.
+	install -dm700 -o 1001 -g 1001 "$pkgdir/var/lib/ofono"
 	# The phone's user (group radio) may list the modems, nothing else of oFono; the eUICC channels
 	# are for plinius-esim (lpac)
 	install -Dm644 "$srcdir/plinius-euicc.conf" -t "$pkgdir/usr/share/dbus-1/system.d"

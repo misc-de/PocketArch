@@ -299,6 +299,14 @@ def test_ssh_sessions_keep_their_label_and_may_only_drop_it():
         "change_profile -> unconfined,", "change_profile -> plinius.waydroid,"]
 
 
+def test_ssh_sessions_may_link_files_without_a_name():
+    # An O_TMPFILE file has no name: without mediate_deleted AppArmor refuses its linkat() with
+    # ENOENT even in complain mode, and `sudo pacman -Syu` over SSH could not write hwdb.bin
+    _, flags = profile_head("plinius.ssh")
+    assert "mediate_deleted" in flags
+    assert "l" in next(l for l in rules("plinius.ssh") if l.startswith("/{,**} "))
+
+
 def test_package_puts_sshd_and_no_user_unit_into_a_profile(tmp_path):
     subprocess.run(["bash", "-c", f'set -e; cd "{AA}"; source PKGBUILD; pkgdir="{tmp_path}"; package'],
                    check=True, capture_output=True, env={"PATH": "/usr/bin:/bin"})

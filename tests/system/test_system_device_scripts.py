@@ -653,6 +653,9 @@ def test_user_agent_for_pacman_in_a_terminal(fake_bin):
     # sudo reads only files in sudoers.d without a dot in the name, and refuses writable ones
     pkgbuild = (DEV / "PKGBUILD").read_text()
     assert 'install -Dm440 plinius-user-agent.sudoers "$pkgdir/etc/sudoers.d/plinius-user-agent"' in pkgbuild
+    # the directory keeps sudo's own mode, made before install -D could make it 755
+    assert pkgbuild.index('install -dm750 "$pkgdir/etc/sudoers.d"') < pkgbuild.index(
+        'install -Dm440 plinius-user-agent.sudoers')
     assert 'install -Dm644 plinius-user-agent.sh -t "$pkgdir/etc/profile.d"' in pkgbuild
     visudo = shutil.which("visudo") or ("/usr/sbin/visudo" if os.path.exists("/usr/sbin/visudo") else None)
     if visudo:
