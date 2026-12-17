@@ -499,6 +499,36 @@ def test_remote_build_sends_only_what_the_database_names(repo, tmp_path):
     assert [c for c in repo.fake_bin.calls("ssh") if "tools/build.sh foo" in c[-1]]
 
 
+@pytest.mark.skipif(not shutil.which("rsync"), reason="needs rsync")
+def test_remote_build_from_a_worktree_keeps_the_host_s_build_directory(repo, tmp_path):
+    """A git worktree has build/ as a link to the main tree's and .git as a file: the tree sent
+    from there must neither replace the host's build directory (its chroot and repo) nor its .git."""
+    repo.fake_bin.stub("rsync")
+    ok(repo.run("remote-build.sh", "foo", REMOTE="builder@host.example"))
+    tree = [c for c in repo.fake_bin.calls("rsync") if c[-1] == "builder@host.example:volla/"]
+    assert len(tree) == 1
+    # The same options with the real rsync, from a worktree to the host's directory
+    args = [a for a in tree[0][:-2] if not a.startswith("--exclude-from=")]
+    args = [a for i, a in enumerate(args) if a != "-e" and (i == 0 or args[i - 1] != "-e")]
+    worktree, host = tmp_path / "worktree", tmp_path / "host"
+    (worktree / "pkgbuilds" / "foo").mkdir(parents=True)
+    (worktree / "pkgbuilds" / "foo" / "PKGBUILD").write_text("pkgname=foo\n")
+    (worktree / ".git").write_text("gitdir: /elsewhere/.git/worktrees/w\n")
+    (tmp_path / "main-build").mkdir()
+    (worktree / "build").symlink_to(tmp_path / "main-build")
+    (host / "build" / "chroot").mkdir(parents=True)
+    (host / "build" / "chroot" / "keep").write_text("x")
+    (host / ".git").mkdir()
+    (host / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
+    (host / "gone.txt").write_text("old")
+    subprocess.run([shutil.which("rsync"), *args, f"{worktree}/", f"{host}/"], check=True)
+    assert (host / "build" / "chroot" / "keep").read_text() == "x"
+    assert (host / ".git" / "HEAD").is_file()
+    assert (host / "pkgbuilds" / "foo" / "PKGBUILD").is_file()
+    # The rest of the tree follows the sender's
+    assert not (host / "gone.txt").exists()
+
+
 def test_pkg_info_takes_a_path(repo, tmp_path):
     d = package_checkout(repo, tmp_path)
     r = ok(repo.lib(f'pkg_info "{d}"'))

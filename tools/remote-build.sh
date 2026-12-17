@@ -33,12 +33,14 @@ repo_rel=${LOCALREPO#"$VOLLA_DIR"/}
 msg "Sending the working tree to $remote:$dir"
 # docs/ and site/ are kept local only (each has its own repository) and no build needs them;
 # what makepkg left next to a PKGBUILD (old source archives, bare mirrors) neither: tools/build.sh
-# leaves it out of its copy, and the host's makepkg fetches sources into its own SRCDEST
+# leaves it out of its copy, and the host's makepkg fetches sources into its own SRCDEST. Without
+# a trailing slash: in a git worktree build/ is a link to the main tree's and .git a file, which a
+# directory pattern misses, and --delete would put them in place of the host's build directory
 excludes=$(mktemp)
 repo_filter=$(mktemp)
 trap 'rm -f "$excludes" "$repo_filter"' EXIT
 tree_copy_excludes > "$excludes"
-rsync -a --delete --exclude=/build/ --exclude=/.git/ --exclude=/docs/ --exclude=/site/ --exclude=__pycache__ \
+rsync -a --delete --exclude=/build --exclude=/.git --exclude=/docs --exclude=/site --exclude=__pycache__ \
 	--exclude-from="$excludes" -e "$rsync_ssh" "$VOLLA_DIR/" "$remote:$dir/"
 # Own packages other builds depend on; the host's database is replaced by ours. Only what the
 # database names: older builds would cost the transfer (over Wi-Fi to a phone) and no build
