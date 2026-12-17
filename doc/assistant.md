@@ -1,0 +1,375 @@
+# Voice assistant, dictation and speech output
+
+The phone has three speech services of its own: dictation behind the on-screen keyboard's
+microphone key, a speech output that every part of the system speaks through, and a voice
+assistant on the assistant button that uses both. Speech recognition, the language model and the
+voices run on the phone's CPU. The assistant has no account and no server of its own; what goes
+out to the internet is listed under [What leaves the phone](#what-leaves-the-phone).
+
+The assistant is optional: it is not in the image and is off until it is switched on in Settings.
+Dictation and speech output are in the image.
+
+## The parts
+
+| Part | Package | What it does |
+|---|---|---|
+| Voice assistant | `pocketarch-ai` | `plinius-ai-assistant` (user unit `plinius-ai-assistant.service`), D-Bus `org.plinius.Assistant1`; the app Assistant (`plinius-ai-conversations`) |
+| Language model server | `pocketarch-ai`, `llama.cpp` | `llama-server` as user unit `plinius-ai-llm.service`, part of the assistant's unit |
+| Speech recognition | `pocketarch-dictate`, `pocketarch-dictate-models`, `pocketarch-dictate-canary`, `sherpa-onnx` | `plinius-dictated`, D-Bus `org.plinius.Dictate1`, started on demand |
+| Speech output | `pocketarch-speech`, `pocketarch-speech-voice-*`, `ptts` | `plinius-speechd`, D-Bus `org.plinius.Speech1`, started on demand |
+| Assistant button | `pocketarch-assist` | short, double and long press; one of the actions is the voice assistant |
+| Settings | `pocketarch-gnome-control-center` | the panels Assistant and Speech Output, Speech to Text on the Keyboard page |
+| Light at the notch, notification list | `pocketarch-phosh` (0142, 0143) | shows what the assistant does; hands it the notifications for "Anything new?" |
+| Headset button | `pocketarch-pipewire-audio` (0004) | a Bluetooth headset's long press starts a request |
+| Sending SMS, dialling | `pocketarch-chatty` (0003), `pocketarch-gnome-calls` (0006), `pocketarch-apparmor` (`plinius.ai`) | Messages and Phone take these requests only from the assistant's AppArmor label ([confinement.md](confinement.md#sms-calls-and-ussd)) |
+
+## What leaves the phone
+
+| What | Where it runs or goes |
+|---|---|
+| Speech recognition, voice activity detection | on the phone (sherpa-onnx, ONNX models) |
+| Understanding a request, writing an SMS or mail, translating, free answers | on the phone (`llama-server`) |
+| Speech output | on the phone (ONNX Runtime with espeak-ng, or ptts) |
+| Contacts, calendar, messages, call history, files | read on the phone, as evolution-data-server, Messages and Phone hold them; the assistant never waits for a CardDAV or CalDAV server |
+| Weather | Open-Meteo (`api.open-meteo.com`, its geocoding for a named place), only when switched on under Online Sources; the phone's location is rounded to two decimal places, about a kilometer |
+| Mail | the user's own account in GNOME Online Accounts: SMTP to send, IMAP to read and to file a copy in the Sent folder |
+| Language model download | Hugging Face, once, when the user downloads a model in Settings |
+| Update check and installation | the project's package server, as in the Software app |
+| Music, radio, podcasts, YouTube, maps | the apps the assistant hands the request to (Emilia, the maps app) use the network as they always do |
+
+The language model server has no network at all (see [below](#the-language-model)). Audio is never
+written anywhere.
+
+## Switching it on
+
+1. Install `pocketarch-ai`; it brings `llama.cpp`, the recognition models and the speech output.
+2. Settings › Assistant › Voice Assistant. The switch enables and starts
+   `plinius-ai-assistant.service` (`systemctl --user enable --now`); the model server goes with it.
+   Without a language model the switch first offers the recommended one for download.
+3. At its first start the assistant puts itself on a short press of the assistant button, unless a
+   press has it already. From then on only Settings › Assistant Button changes the presses.
+
+The first row of the Assistant panel leads to the button's page. Without `pocketarch-ai` that page
+sits on the Keyboard page and the Assistant panel is not listed.
+
+## A request
+
+```
+button ─► plinius-assist ─► Assistant1.Press
+            music turned down, a click, the notch lights up
+            Dictate1.StartWith(language, hotwords, microphone)
+            utterance (Silero VAD) ─► text (Parakeet)
+            rules of the service; stage 1: category, form of address, language (model, grammar)
+            stage 2: the details of the category (model, grammar of its own)
+            action ─► reply from a template ─► Speech1.Speak(voice of the language)
+            microphone open a few seconds for the next request
+```
+
+- **Listening.** The request ends three seconds after the button if no word comes. A pause of
+  half a second ends an utterance, not the request: whoever speaks on within five seconds is heard
+  to the end, and the utterances are one request.
+- **Stage 1** asks the model for four short words: one of 13 categories (time, date, battery,
+  timer, setting, contact, call, email, message, calendar, music, question, other), how formal the
+  request was, and its language. A grammar in llama.cpp allows nothing else.
+- **Rules of the service** correct the model where it is known to slip: a question ("Is Wi-Fi
+  on?") never switches, sends or calls; "wake me" is an alarm, not a timer; dates come from the
+  clock, never from the model. Some kinds of request are recognized by rules alone: news, updates,
+  apps, photos, maps, the phone's figures, mail and SMS to read, translation, files, weather.
+- **Stage 2** runs only for the categories that need details: which setting and value, which
+  person and field, whom to call on which line, recipient and text of an SMS or mail, the calendar
+  action with the time words as said, the music action and its name.
+- **Answers.** Times, dates, percentages and names are put into templates by the service, per
+  language and form of address; the model never rewrites a number. Time words ("next Friday at
+  three") are worked out by the service too. Only open questions get a free answer from the model,
+  in one or two sentences, told to say when it is unsure.
+- **Commands** that just happen (torch on, volume down) are carried out without a word; answers,
+  questions and failures are spoken.
+- **Ending.** Thanks or a goodbye end the conversation; thanks get a short reply.
+
+### The button during a request
+
+| When | The assistant button |
+|---|---|
+| it listens | ends the request |
+| it thinks or speaks | stops it, drops what it heard or worked on, and listens anew |
+| it asked a question | counts as "no", then listens anew |
+| a voice memo it started records | ends and saves the memo |
+| long press set to "Nothing" | only stops, starts nothing |
+
+Music stays at 30 % of its volume from the button until the request is done; the volume to go
+back to is kept in a file, so a restart after a crash restores it.
+
+## The language model
+
+`llama.cpp` is built from the release tag for the phone's Cortex-A78/A55
+(`armv8.2-a+dotprod+fp16`), as shared libraries, without OpenMP, web UI or OpenSSL. It runs on the
+CPU only.
+
+`plinius-ai-llm.service` starts `llama-server` with the model at
+`~/.local/share/plinius-ai/models/assistant.gguf`:
+
+- 4 threads on the four big cores (`CPUAffinity=4-7`), context 2048, one slot;
+- it listens on a Unix socket in its runtime directory (mode 0700), so no other account and
+  nothing from the network can ask it; `RestrictAddressFamilies=AF_UNIX`;
+- the home directory is read-only to it, `ProtectSystem=strict`, `MemoryDenyWriteExecute`, a
+  system call filter;
+- the model is mapped, not locked in memory: when memory runs short the kernel may drop its pages,
+  and the next request reads them again (about 14 s once). `OOMScoreAdjust=500` makes the model
+  server the first to go when memory runs out; it restarts by itself;
+- without a model file the unit does not start (`ConditionPathExists`).
+
+Right after a start the assistant has the model read its fixed prompts once, so the first request
+is as quick as the next.
+
+### Models
+
+Settings › Assistant › Language Model lists four models and any GGUF file the user put into
+`~/.local/share/plinius-ai/models`. The chosen one is where the link `assistant.gguf` leads;
+choosing another sets the link and restarts the model server. A catalog model is downloaded with
+curl from Hugging Face at a fixed revision, resumed where a download stopped, checked against its
+SHA-256 and only then put in place. A model that is not chosen can be removed.
+
+| Model | File | In Settings |
+|---|---|---|
+| Gemma 4 E2B (Q4_0) | 3.3 GB | recommended, offered when the assistant is switched on without a model |
+| Gemma 4 E4B (Q4_0) | 5.2 GB | larger, answers more slowly |
+| Qwen3.5 2B (Q4_K_M) | 1.3 GB | smaller, misunderstands more often |
+| Qwen3.5 4B (Q4_0) | 2.6 GB | larger, answers more slowly |
+
+The prompts, grammars and rules are made and measured for Gemma 4 E2B: on the phone it found the
+category and form of address most reliably, in about a second per stage. Settings shows each
+model's memory as its file size plus about 2.7 GB for context, speech recognition and the voice.
+
+## Speech recognition
+
+`plinius-dictated` records the microphone through PipeWire, cuts the audio into utterances with
+Silero VAD v5 and recognizes each with NVIDIA's Parakeet TDT 0.6B v3 (int8, 25 European languages,
+with punctuation), through sherpa-onnx. Each utterance goes to the caller as the signal `Text`;
+`Activity` and `Level` tell what it does and how loud the microphone is. Signals go to the caller
+only.
+
+- **Memory.** The recognizer needs about 1 GB. It loads on the first `Start()` while the user
+  already speaks (the audio is buffered) and the process exits `keep-model` seconds (default 60)
+  after the last dictation.
+- **A set language.** A caller that knows the language (the assistant, with a language set) starts
+  with `StartWith({"language": …})`. An utterance Parakeet took for another language is recognized
+  once more with NeMo Canary 180M Flash (de, en, es, fr; about 0.5 GB while loaded); such a text
+  comes with the signal `Unsure`.
+- **Hotwords.** The assistant passes the words it expects: its command words, the names of the
+  contacts, of Emilia's stations, podcasts and artists, and of the apps, each only with its data
+  area open (at most 600, read anew after a request when older than ten minutes). Parakeet's beam
+  search prefers them a little. Measured on the phone with 20 spoken requests: 11 heard right
+  instead of 4.
+- **Headset.** `StartWith({"microphone": "headset"})` records from audio-hal-bridge's
+  `hal_headset_input` ([hardware.md](hardware.md)); without a voice link after a few seconds the
+  phone's microphone takes over.
+- **Who may dictate.** The service holds the microphone itself and hands out text only as the
+  caller's own microphone permission (`pocketarch-appaccess`) allows.
+
+**On the keyboard.** Settings › Keyboard › Speech to Text shows a microphone key left of the space
+bar in Stevia; tapping it types what one says until it is tapped again. The image brings the model;
+without it, switching dictation on installs `pocketarch-dictate-models` first.
+**Spoken corrections** ("two cucumbers, no, two peppers" types "two peppers") are a second switch:
+only an utterance with a word of correction goes to the assistant's language model, and its answer
+is taken only if it consists of the utterance's own words with a few left out. They work only while
+the assistant runs.
+
+## Speech output
+
+`plinius-speechd` speaks for the whole system: the assistant, the caller announcement in a
+Bluetooth headset, the preview in Settings, and apps through speech-dispatcher (module `plinius`).
+`Speak(text, options)` takes `voice`, `rate`, `role` and `target`; `Stop(id)` ends one utterance at
+once; `Prepare()` loads the voice ahead. Requests queue in order; text is never logged.
+
+- **Piper** voices run on ONNX Runtime, with espeak-ng turning each clause into phonemes. One
+  package per voice (`pocketarch-speech-voice-*`, about 63 MB each, medium quality), 16 voices in
+  de, en (US and GB), es, fr, it, nl (NL and BE), pl, pt (PT and BR) and ru, all trained on freely
+  usable data. The image has the US English voice; Settings › Speech Output installs others.
+- **Phonon** voices (Gradium, through `ptts`) are downloaded by Settings into
+  `~/.local/share/plinius-speech/voices` after saying that they are free for personal use only.
+- The voice stays loaded `keep-voice` seconds (default 600). The rate (default 1.2) applies to
+  every speech output.
+- The system speaks in the system language. The assistant asks for the voice of the language it
+  answers in, the one chosen in Settings for that language, else its default voice.
+
+## What the assistant can do
+
+**Locked** says whether it works on the locked phone (with "On the Lock Screen" on); **Asks** marks
+what waits for a spoken yes.
+
+| Area | Requests (examples) | Locked | Asks |
+|---|---|---|---|
+| Time, date, battery | "What time is it?", "What's the date?" | yes | |
+| Timer | "Timer ten minutes", "How long is left?", "Cancel the timer" | yes | |
+| Alarms (Clocks) | set once or on days, list, switch off, delete, snooze or stop while one rings | yes | switching off, deleting |
+| Settings | torch, silent, volume, brightness, Wi-Fi, Bluetooth, mobile data, mobile network, airplane mode, location, hotspot, do not disturb, dark style, night light, rotation, NFC, USB functions, file sharing, VNC desktop, streaming, business card, VPN, keeping the screen on, screenshot | torch, silent, volume, brightness | Wi-Fi off, mobile network off, airplane mode on, hotspot on, file sharing on, VNC on, USB file, network or internet sharing on |
+| State | "Is Bluetooth on?", "How bright is the screen?": answered from the phone | yes | |
+| Screen off | "Turn the screen off", as the power button does | yes | |
+| The phone's figures | mobile data used, screen time, battery use per app | no | |
+| Updates | "Are there updates?", "Which?", "Install them", "Restart the phone" | checking only | installing takes the PIN; restarts ask |
+| Apps | "Open the camera", "Start Firefox", Android apps too | no | |
+| Photo | "Take a photo", "Take a photo in five seconds" (Snapshot) | no | |
+| Contacts | number, mail address, address, birthday | no | |
+| Calls | by name or digits, a line if named ("at work"); missed calls, "call back" | no | yes |
+| Ringing phone | answer, decline, silence, "Who is calling?" | yes | |
+| Emergency call | "Emergency call", "Call the police", "Dial 112" | yes | yes |
+| SMS | write and send; read unread ones, "Who wrote?", "Reply: …" | no | sending, replying |
+| Mail | write and send; "Any new mail?", read the newest three (they stay unread) | no | sending |
+| Calendar | a day, a week, a month, "the next three days", "until Friday", the next event, "Am I free tomorrow at ten?"; add, move, delete | no | moving, deleting |
+| News | "Anything new?": missed calls, unread messages, other notifications, the rest of today | no | |
+| Music | Emilia: by name, genre, station, podcast episode, YouTube, new in subscriptions, voice memo; any player: pause, resume, next, previous, seek, shuffle, repeat, sleep timer, what is playing | player, memo; playing only while Emilia runs | |
+| Maps | "Navigate to the station", to a contact's address, "Where am I?" (the maps app) | no | |
+| Files and photos | a file by name in Documents, Downloads, Pictures, Music, Videos and Desktop; the photos of a day | no | opening a file found |
+| Weather | today and the next six days, here or at a named place | yes | |
+| Translation | "How do you say thank you in Polish?", spoken by a voice of that language if installed | yes | |
+| Free questions | anything else, answered by the model | yes | |
+
+Notes on some of them:
+
+- **Calendar.** Events are read from every calendar evolution-data-server holds. A new event goes
+  into the local calendar at once and is said back ("Added … on Friday at 3 pm"); what is missing
+  of title, day and time is asked for one at a time, and "delete it again" takes it back. Moving or
+  deleting an event of a series changes only that one. A span the assistant does not understand is
+  asked for, never taken for today. Weeks start as Settings › Region › Formats says.
+- **Alarms** are those of the Clocks app (`pocketarch-gnome-clocks`, which wakes the phone from
+  suspend for them). Without it the assistant says to install Clocks.
+- **Contacts by sound.** A name heard only roughly alike is asked about ("Did you mean …?"). A
+  name confirmed there, or by the yes before a call or message, is learned and found at once the
+  next time (at most 200).
+- **Music.** Emilia is reached through her MCP interface on the loopback address, with her token
+  from the keyring, and only when the MCP interface is switched on in Emilia; the assistant starts
+  her if she is closed. Pause, resume and skip go to any player through `playerctl`.
+- **Updates** are checked and installed the way Settings does it: `pocketarch-software` checks,
+  `plinius-pkg upgrade` installs through pkexec, and Phosh asks for the PIN. While the PIN is asked
+  for, "cancel" closes the dialog. The restart an update needs (apps, Phosh or the phone) follows a
+  spoken yes.
+
+### Follow-up questions
+
+What the last answer named (events, contacts, numbers, files, alarms, missed calls and chats,
+updates) stays in memory for two minutes and is dropped when the phone locks. "Where is the second
+one?", "And tomorrow?", "And after that?", "The second one" refer to it, resolved by rules without
+the model. After a spoken answer the microphone stays open five seconds for the next request, seven
+after a question the assistant asked ("Which one do you mean?"); never on the locked phone. A short
+"Sorry?" answers what was heard as letters alone or as a few unsure words, and the context stays.
+
+## Settings › Assistant
+
+| Row | Setting (`org.plinius.ai`) | Default |
+|---|---|---|
+| Assistant Button | the button's page | |
+| Voice Assistant | the user unit, enabled or not | off |
+| Language Model | the link `assistant.gguf` | none |
+| Wait for Follow-up Questions | `follow-up-listening` | on |
+| Form of Address | `address`: Automatic, Formal, Informal | Automatic |
+| Language | `language`: Automatic, Deutsch, English, Français, Español | Automatic |
+| Read Out New Messages | `read-messages`: Off, Only with a Headset, Always | Only with a Headset |
+| On the Lock Screen | `lock-screen` | on |
+| Access to Your Data | `data-access`, one switch per area | all on |
+| Online Sources | `online-sources`: Weather | off |
+
+`history-days` (default 30) sets how long the Assistant app keeps conversations. The assistant
+reads all of these at every press of the button.
+
+### Access to your data
+
+| Area | What it covers |
+|---|---|
+| Contacts | numbers, addresses and birthdays; names for calls and messages |
+| Calls | calling, missed calls, who is calling |
+| Messages | unread SMS, reading them out, sending SMS |
+| Email | reading and sending mail, notifications of mail apps |
+| Calendar | reading, adding, moving and deleting events |
+| Notifications | what other apps report, for "Anything new?" |
+| Music and Podcasts | library, stations, podcasts, YouTube and voice memos in Emilia |
+| Files and Photos | finding files and showing photos in the user's folders |
+
+An area switched off is neither read nor used, and a request into it gets "No access to … allowed."
+Without Contacts, callers and senders are not looked up in the address book. A follow-up into an area switched off
+since is dropped. Pausing and skipping music always work.
+
+## Languages
+
+The assistant speaks German, English, French and Spanish: its templates, rules and examples cover
+these four. With Language at Automatic it answers in the language of the request, as stage 1 names
+it, when the request has three words or more; a shorter one, or one in another language, is
+answered in the system language if it is one of the four, else in English. A language set in
+Settings wins; dictation then recognizes again in that language an utterance Parakeet took for
+another one.
+
+The form of address follows the request (Sie, vous, usted, "please", "could you" are formal),
+unless Settings sets it; without any cue the last one stays. Parakeet recognizes 25 European
+languages for dictation, the voices cover nine, and the Assistant app, the speech output and
+Settings are translated into de, es, fr, it, nl, pl, pt and ru.
+
+## On the lock screen and in confirmations
+
+- **Locked.** Whether the phone is locked is asked of Phosh at every request; without an answer it
+  counts as locked. Requests outside the "Locked" column above get "Please unlock the phone
+  first." With On the Lock Screen off, every request gets that answer, except an emergency call and
+  answering a ringing phone.
+- **Emergency calls** come before the lock and the data areas: "Call the emergency number 1 1 2?";
+  after a yes, Phone dials it through `org.gnome.Calls.EmergencyCalls`, with the number Phone
+  offers for the country the phone is in. If Phone does not take it as an emergency number, an
+  ordinary call goes out. The way of the call itself is on
+  [emergency-calls.md](emergency-calls.md).
+- **A yes** is an answer of its own: at most four words, a yes word ("yes", "ja", "oui", "sí",
+  "okay" …) among them and nothing else. A "sure" inside a longer sentence (someone talking nearby,
+  a song) confirms nothing. Silence or anything else counts as no, and so does the button.
+- **What is read back.** Before a call it names the person and the line; before an SMS or mail the
+  recipient and the whole text the model wrote; before a calendar change the event and its old and
+  new time.
+- **SMS and calls** go through Messages and Phone, which take `SendSms` and `Dial` only from the
+  assistant's AppArmor label; the assistant never talks to ModemManager itself
+  ([confinement.md](confinement.md#sms-calls-and-ussd)).
+- **New SMS read aloud** (Read Out New Messages): not during a call or a conversation with the
+  assistant, only with the Messages area allowed, and on the locked phone only with On the Lock
+  Screen on. Through the loudspeaker of the locked phone only who wrote is said, never the text.
+
+## Headset
+
+With a Bluetooth headset or car kit as the input, the assistant listens through its microphone.
+A long press on the headset sends `AT+BVRA`; `pocketarch-pipewire-audio` 0004 turns it into the
+signal `org.plinius.HandsFree1.VoiceRecognition`, and the assistant starts a request as the button
+does; pressed again, it ends it. The conversation stays in hands-free until it is over, two rising
+notes in the headset say "speak now", two falling ones "nothing heard". A request started from the
+phone's button that hears nothing through the headset is listened for once more through the
+phone's microphone and answered through the loudspeaker. Music the headset played goes on
+afterwards.
+
+## What shows
+
+- **The notch.** The property `State` of `org.plinius.Assistant1` (`idle`, `listening`, `working`)
+  and the signal `Level` drive Phosh's light at the camera (0142): a rim that wobbles with the
+  voice while it listens, pulsing waves while it works.
+- **The app Assistant** shows the conversations as speech bubbles, the current one live: what was
+  heard, what was said, a command carried out without a word as a small mark. A turn more than ten
+  minutes after the last starts a new conversation. Conversations can be deleted one by one or all
+  at once. The assistant sends each turn (signal `Turn`) to this app alone.
+
+## Files
+
+| Path | Content |
+|---|---|
+| `~/.local/share/plinius-ai/models/` | language models; `assistant.gguf` is the link to the chosen one |
+| `~/.local/share/plinius-ai/conversations.sqlite` | the conversation history, kept `history-days` days, nothing at 0 |
+| `~/.local/share/plinius-ai/learned.json` | contact names learned by sound |
+| `~/.local/state/plinius-ai/assistant.log` | the log |
+| `/usr/share/plinius-dictate/` | Parakeet, Silero VAD, Canary |
+| `/usr/share/plinius-speech/voices/`, `~/.local/share/plinius-speech/voices/` | voices from packages, voices downloaded in Settings |
+
+The log holds categories and timings. What was heard and said is written there only for requests
+to the phone itself (time, date, battery, timer, alarm, settings, updates) on the unlocked phone;
+never for contacts, calls, messages, mail, calendar, files, music or free questions, and never on
+the locked phone. The log is the file alone, not the journal. The history, unlike the log, holds
+what was said, personal data included; it stays in the home directory.
+
+## Tests
+
+`tests/desktop/test_desktop_plinius_ai*.py` (requests, data areas, news, SMS, Emilia, updates,
+hotwords, Spanish, the Assistant app), `tests/desktop/test_desktop_phosh_assistant_glow.py`,
+`tests/gcc/test_gcc_ai.py`, `tests/gcc/test_gcc_dictate.py`, `tests/gcc/test_gcc_speech.py`,
+`tests/daemons-hw/test_dhw_dictate.py`, `tests/daemons-hw/test_dhw_speech.py`,
+`tests/desktop/test_desktop_stevia_dictation.py`. The assistant also has a dry run,
+`plinius-ai-assistant --dry "TEXT" …`, which reads contacts and calendar but switches, calls, writes
+and sends nothing.

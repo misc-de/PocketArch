@@ -5,10 +5,16 @@ current state.
 
 | Page | Topic |
 |---|---|
+| [android.md](android.md) | Android apps in Waydroid: the container, the image, windows, hardware, app stores, the Settings panel, containment |
+| [app-permissions.md](app-permissions.md) | Ask, Allow or Don't Allow per app for cameras, microphone, FIDO keys, network, SMS and calls, and how it is enforced |
+| [assistant.md](assistant.md) | dictation, speech output and the voice assistant: models, services, what the assistant can do, its settings |
+| [auracast.md](auracast.md) | Share Audio: the phone as an Auracast broadcast source over Bluetooth LE Audio |
 | [boot-chain.md](boot-chain.md) | from power-on to systemd, new kernels and ramdisks on trial, the boot menu, failed starts |
+| [components.md](components.md) | the parts between Arch Linux ARM and the Android vendor side, where each comes from, the rule for its version |
 | [confinement.md](confinement.md) | how apps and the session are kept apart: AppArmor labels, the kernel rule, consent for SMS and calls, phoc's privileged globals |
 | [emergency-calls.md](emergency-calls.md) | the way of an emergency call, retries, Advanced Mobile Location |
 | [encryption.md](encryption.md) | LUKS2 on the data partition, the password prompt in the Halium ramdisk, encrypting, recovery |
+| [graphics.md](graphics.md) | from an app to the panel: Mali through libhybris, gralloc buffers, phoc on real KMS |
 | [hardware.md](hardware.md) | every part of the phone: which Android HAL or kernel interface reaches it, and which package of ours |
 | [image.md](image.md) | what `image/mkimage.sh` builds and checks, images for download, Plinius Boot, the first start, the QEMU preview |
 | [mediatek-radio-extension.md](mediatek-radio-extension.md) | MediaTek's radio HAL extension, its transaction codes ([table](mtkradioex-aidl-codes.txt)), SAR |
@@ -37,5 +43,11 @@ not part of the repository. They are replaced when a package changes next. Until
 | `docs/SICHERHEIT.md` | [security.md](security.md) |
 | `docs/PLAN-VERSCHLUESSELUNG.md` | [encryption.md](encryption.md) (what is built of it) |
 | `docs/PLAN-IMAGE.md` | [image.md](image.md) (what is built of it) |
+| `docs/GRAFIK.md` | [graphics.md](graphics.md) |
+| `docs/KOMPONENTEN.md` | [components.md](components.md) |
+| `docs/PLAN-FREIGABE.md` | [app-permissions.md](app-permissions.md) (what is built of it) |
+| `docs/PLAN-KI.md` | [assistant.md](assistant.md) (what is built of it) |
+| `docs/PLAN-ANDROID.md` | [android.md](android.md) (what is built of it) |
+| `docs/PLAN-AURACAST.md` | [auracast.md](auracast.md) (what is built of it) |
 
 Other `docs/` names have no public page yet; the code and its comments are the reference there.

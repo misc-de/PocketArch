@@ -1,6 +1,6 @@
 #!/bin/bash
 # Publishes the Android image for Waydroid (system.img and vendor.img of our LineageOS build,
-# docs/PLAN-ANDROID.md) to the channel beta, next to the packages: each image compressed with
+# doc/android.md) to the channel beta, next to the packages: each image compressed with
 # zstd under android/, described by android.json (the version, Android's version and security
 # update, the build time, and per image its file, sizes and the SHA-256 of the file and of the
 # image), and the stamp of beta signed anew, which names android.json by its SHA-256

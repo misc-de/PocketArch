@@ -9,7 +9,7 @@
 # absolute tablet. Without an absolute pointing device the GTK window grabs the mouse on click
 # (released only with Ctrl+Alt+G); PREVIEW_MOUSE=off leaves out the tablet anyway. The mouse
 # switches Phosh into docked mode, so the preview pins the phone settings via dconf
-# (docs/GRAFIK.md).
+# (doc/graphics.md).
 # Window: QEMU GTK stays at its initial size of 640x480 and does not follow the guest's
 # 720x1440 mode. Under X11, xdotool sets the window to 720x1440 once; zoom-to-fit then scales
 # any window size with the correct aspect ratio (without zoom-to-fit QEMU crops).

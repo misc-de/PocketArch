@@ -96,7 +96,7 @@ ns_run '
 	# VM only: phoc reports every input device you can type or click with in QEMU (tablet,
 	# multitouch) as a pointer, and Phosh takes the output "Virtual-1" for an external monitor.
 	# Phosh then switches to docked mode (windows not maximized, no on-screen keyboard,
-	# docs/GRAFIK.md). So the phone settings are pinned via a dconf lockdown.
+	# doc/graphics.md). So the phone settings are pinned via a dconf lockdown.
 	mkdir -p "$t/etc/dconf/profile" "$t/etc/dconf/db/local.d/locks"
 	printf "user-db:user\nsystem-db:local\n" > "$t/etc/dconf/profile/user"
 	printf "%s\n" "[sm/puri/phoc]" "auto-maximize=true" "" \

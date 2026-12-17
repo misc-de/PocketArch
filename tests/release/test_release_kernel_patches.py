@@ -52,11 +52,11 @@
 # (uid 1000-60000) without CAP_MAC_ADMIN may not change its AppArmor profile, so a label names a
 # program; system accounts (systemd's AppArmorProfile= after User=) and queries keep it.
 #
-# 6.1.194-5, patch 0014 (no CVE, docs/PLAN-AURACAST.md): the management interface reports the
+# 6.1.194-5, patch 0014 (no CVE, doc/auracast.md): the management interface reports the
 # controller's ISO Broadcaster and Sync Receiver LE features as the settings BlueZ checks before it
 # offers a broadcast source or sink endpoint (Auracast), with the bits BlueZ's lib/mgmt.h has.
 #
-# 6.1.194-6, patch 0015 (no CVE, docs/PLAN-AURACAST.md): BT_ISO_QOS takes the encryption flag and
+# 6.1.194-6, patch 0015 (no CVE, doc/auracast.md): BT_ISO_QOS takes the encryption flag and
 # Broadcast Code from 6.4's longer layout (BlueZ's struct bt_iso_bcast_qos) and hands them to LE
 # Create BIG and LE BIG Create Sync, so an Auracast broadcast can have a password. They stay out of
 # struct hci_conn and struct bt_iso_qos; the code is wiped after use.

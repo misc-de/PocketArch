@@ -1,4 +1,4 @@
-"""bluetoothd with LE Audio (plinius-device, bluetooth-le-audio.conf, docs/PLAN-AURACAST.md).
+"""bluetoothd with LE Audio (plinius-device, bluetooth-le-audio.conf, doc/auracast.md).
 
 BlueZ offers BAP, BASS and its other LE Audio profiles only with its experimental interfaces, and
 a broadcast source only with the kernel's ISO socket, an experimental kernel feature bluetoothd
