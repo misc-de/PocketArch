@@ -183,6 +183,9 @@ msgstr ""
 msgid "Connected"
 msgstr ""
 
+msgid "Not available"
+msgstr ""
+
 msgid "Not connected"
 msgstr ""
 

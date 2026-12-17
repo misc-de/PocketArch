@@ -51,6 +51,15 @@ def details():
     return [(k, v) for k, v in rows if v]
 
 
+TITLE = _("Battery")
+BUTTON = (_("Power Settings"), ["gnome-control-center", "power"])
+
+
+def build(card, _header):
+    """The card in the resident menus (desk-apps.py --resident): there at once, the details
+    follow."""
+    common.gather(details, common.info_rows(card, None, *BUTTON))
+
+
 if __name__ == "__main__":
-    sys.exit(common.info_popup("plinius-desk-battery.pid", _("Battery"), details,
-                               _("Power Settings"), ["gnome-control-center", "power"]))
+    sys.exit(common.info_popup("plinius-desk-battery.pid", TITLE, details, *BUTTON))

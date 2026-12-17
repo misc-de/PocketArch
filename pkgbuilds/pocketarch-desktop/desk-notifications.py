@@ -359,7 +359,19 @@ class NotificationsCard:
         self.call("MarkRead", item["id"])
         if item["entry"]:
             common.start_in_scope(item["entry"], ["gtk-launch", item["entry"]])
-        self.Gtk.main_quit()
+        common.close_menu()
+
+
+TITLE = _("Notifications")
+
+
+def build(card, _header):
+    """The card's content, in a process of its own or in the resident menus."""
+    from gi.repository import Gio, GLib, Gtk
+    NotificationsCard(Gtk, Gio, GLib, Gio.bus_get_sync(Gio.BusType.SESSION, None),
+                      desktop_app_info()).build(card)
+    common.settings_buttons(card, [(_("Notification Settings"),
+                                    ["gnome-control-center", "notifications"])])
 
 
 def main(argv=None):
@@ -368,15 +380,11 @@ def main(argv=None):
     if argv == ["--daemon"]:
         Daemon(Gio, GLib).run()
         return 0
-    opened = common.open_card(PIDFILE, _("Notifications"))
+    opened = common.open_card(PIDFILE, TITLE)
     if opened is None:
         return 0
-    window, card, _header, pidfile = opened
-    from gi.repository import Gtk
-    NotificationsCard(Gtk, Gio, GLib, Gio.bus_get_sync(Gio.BusType.SESSION, None),
-                      desktop_app_info()).build(card)
-    common.settings_buttons(card, [(_("Notification Settings"),
-                                    ["gnome-control-center", "notifications"])])
+    window, card, header, pidfile = opened
+    build(card, header)
     common.run_card(window, pidfile)
     return 0
 

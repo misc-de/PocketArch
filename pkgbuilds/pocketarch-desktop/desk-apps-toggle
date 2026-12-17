@@ -1,13 +1,30 @@
 #!/bin/bash
-# The bar's app button: shows or hides the menu that waits hidden for the whole session
-# (desk-apps.py --resident), in milliseconds instead of starting Python and GTK on each click.
-# Without it (not started yet, or gone) the menu starts as a program of its own.
+# A button of the bar (desk-apps-toggle [NAME], the app menu without a name): shows or hides
+# its menu in the process that waits hidden for the whole session (desk-apps.py --resident),
+# in milliseconds instead of starting Python and GTK on each click. Without it (not started
+# yet, or gone) the menu starts as a program of its own.
 set -euo pipefail
 
-pidfile=${XDG_RUNTIME_DIR:-/tmp}/plinius-desk-apps.resident
+name=${1:-apps}
+case $name in
+apps | notifications | sound | network | bluetooth | settings | battery) ;;
+*)
+	echo "desk-apps-toggle: no menu $name" >&2
+	exit 2
+	;;
+esac
+runtime=${XDG_RUNTIME_DIR:-/tmp}
+pidfile=$runtime/plinius-desk-apps.resident
 if pid=$(cat "$pidfile" 2>/dev/null) && [[ $pid =~ ^[0-9]+$ ]] &&
-	tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null | grep -q -- 'desk-apps.py --resident' &&
-	kill -USR1 "$pid" 2>/dev/null; then
-	exit 0
+	tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null | grep -q -- 'desk-apps.py --resident'; then
+	# The name first: the signal makes it read it
+	printf '%s\n' "$name" >"$runtime/plinius-desk-menu.request"
+	if kill -USR1 "$pid" 2>/dev/null; then
+		exit 0
+	fi
+	rm -f "$runtime/plinius-desk-menu.request"
 fi
-exec "${DESK_APPS:-/usr/lib/plinius-desktop/desk-apps.py}"
+if [[ $name == apps ]]; then
+	exec "${DESK_APPS:-/usr/lib/plinius-desktop/desk-apps.py}"
+fi
+exec "${DESK_DIR:-/usr/lib/plinius-desktop}/desk-$name.py"

@@ -4,6 +4,7 @@
 # Session object is made without __init__ (that one connects to the buses); its programs, buses
 # and clock are fakes.
 
+import ast
 import json
 import os
 import queue
@@ -278,14 +279,22 @@ def test_the_bar_s_icons_in_their_order(session, mod, monkeypatch):
                                        "clock"]
     assert "custom/fullscreen" not in config and "custom/tick" not in config
     lib = "/usr/lib/plinius-desktop/"
-    # Each icon opens its card; the menus' changes refresh it through its signal
-    for module, card, signal in (("notifications", "desk-notifications.py", 9),
-                                 ("sound", "desk-sound.py", 8),
-                                 ("bluetooth", "desk-bluetooth.py", 10)):
+    # Each icon opens its card in the menus' resident process; the menus' changes refresh it
+    # through its signal
+    for module, signal in (("notifications", 9), ("sound", 8), ("bluetooth", 10)):
         entry = config["custom/" + module]
-        assert entry["on-click"] == lib + card and entry["signal"] == signal
-        assert mod.common.BAR_SIGNALS[module] == signal
+        assert entry["on-click"] == lib + "desk-apps-toggle " + module
+        assert entry["signal"] == signal and mod.common.BAR_SIGNALS[module] == signal
         assert os.path.exists(DESK / os.path.basename(entry["exec"]))
+    for module, name in (("wifi", "network"), ("settings", "settings"), ("battery", "battery")):
+        assert config["custom/" + module]["on-click"] == lib + "desk-apps-toggle " + name
+    # Every name the bar gives is a menu of the resident process, with its script beside it
+    names = [config[m]["on-click"].split()[1] for m in config["modules-right"]
+             if m.startswith("custom/")]
+    source = (DESK / "desk-apps.py").read_text()
+    cards = ast.literal_eval(re.search(r"^CARDS = (\{.*?\})$", source, re.M | re.S).group(1))
+    assert sorted(names) == sorted(cards)
+    assert all(os.path.exists(DESK / f"desk-{n}.py") for n in names)
     assert config["custom/sound"]["on-scroll-up"] == lib + "volume.sh up"
     assert config["custom/sound"]["on-scroll-down"] == lib + "volume.sh down"
 

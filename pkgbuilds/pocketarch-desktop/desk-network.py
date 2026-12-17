@@ -130,10 +130,19 @@ def content():
     return rows
 
 
+TITLE = _("Network")
+BUTTONS = (_("Wi-Fi Settings"), ["gnome-control-center", "wifi"],
+           [(_("Mobile Network"), ["gnome-control-center", "wwan"])])
+
+
+def build(card, _header):
+    """The card in the resident menus (desk-apps.py --resident): there at once, the details
+    follow (nmcli takes 0.3 s)."""
+    common.gather(content, common.info_rows(card, None, *BUTTONS))
+
+
 def main():
-    common.info_popup("plinius-desk-network.pid", _("Network"), content, _("Wi-Fi Settings"),
-                      ["gnome-control-center", "wifi"],
-                      [(_("Mobile Network"), ["gnome-control-center", "wwan"])])
+    common.info_popup("plinius-desk-network.pid", TITLE, content, *BUTTONS)
 
 
 if __name__ == "__main__":

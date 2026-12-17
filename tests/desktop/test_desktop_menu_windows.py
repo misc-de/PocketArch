@@ -633,7 +633,7 @@ def test_serve_waits_hidden_for_its_signals(resident_mod, common, tk, monkeypatc
     (p1, usr1, toggle), (p2, usr2, hide), (p3, term, quit) = tk.signals.calls
     assert (usr1, usr2, term) == (10, 12, 15)
     assert p1 == p2 == p3 == GLib.PRIORITY_DEFAULT and quit is tk.gtk.main_quit
-    assert toggle.__self__ is hide.__self__ and toggle.__name__ == "toggle"
+    assert toggle.__self__ is hide.__self__ and toggle.__name__ == "on_request"
     assert hide.__name__ == "hide" and hides == [hide]
     # The warm-up waits for the main loop
     (warm,), = resident_mod.idles.calls

@@ -1,5 +1,6 @@
 // The bar of the desktop over VNC, on the virtual screen only (the session fills in its name and
-// the edge from org.plinius.desktop bar-position)
+// the edge from org.plinius.desktop bar-position). Its menus open through desk-apps-toggle in
+// the process that waits for them (desk-apps.py --resident)
 {
   "output": "@OUTPUT@",
   "layer": "top",
@@ -35,7 +36,7 @@
     "interval": 30,
     "signal": 9,
     "tooltip": false,
-    "on-click": "/usr/lib/plinius-desktop/desk-notifications.py"
+    "on-click": "/usr/lib/plinius-desktop/desk-apps-toggle notifications"
   },
   // The volume of the output in use; scrolling over it changes it
   "custom/sound": {
@@ -44,7 +45,7 @@
     "interval": 5,
     "signal": 8,
     "tooltip": false,
-    "on-click": "/usr/lib/plinius-desktop/desk-sound.py",
+    "on-click": "/usr/lib/plinius-desktop/desk-apps-toggle sound",
     "on-scroll-up": "/usr/lib/plinius-desktop/volume.sh up",
     "on-scroll-down": "/usr/lib/plinius-desktop/volume.sh down"
   },
@@ -54,26 +55,26 @@
     "interval": 10,
     "signal": 10,
     "tooltip": false,
-    "on-click": "/usr/lib/plinius-desktop/desk-bluetooth.py"
+    "on-click": "/usr/lib/plinius-desktop/desk-apps-toggle bluetooth"
   },
   "custom/settings": {
     "format": "⚙",
     "tooltip": false,
-    "on-click": "/usr/lib/plinius-desktop/desk-settings.py"
+    "on-click": "/usr/lib/plinius-desktop/desk-apps-toggle settings"
   },
   "custom/wifi": {
     "exec": "/usr/lib/plinius-desktop/wifi-status.sh",
     "return-type": "json",
     "interval": 5,
     "tooltip": false,
-    "on-click": "/usr/lib/plinius-desktop/desk-network.py"
+    "on-click": "/usr/lib/plinius-desktop/desk-apps-toggle network"
   },
   "custom/battery": {
     "exec": "/usr/lib/plinius-desktop/battery-status.sh",
     "return-type": "json",
     "interval": 30,
     "tooltip": false,
-    "on-click": "/usr/lib/plinius-desktop/desk-battery.py"
+    "on-click": "/usr/lib/plinius-desktop/desk-apps-toggle battery"
   },
   "clock": { "format": "{:%a %d %b  %H:%M}", "tooltip": false }
 }

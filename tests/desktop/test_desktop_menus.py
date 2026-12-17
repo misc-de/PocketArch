@@ -257,18 +257,26 @@ def ids(apps):
 def test_categories_favorites_folders_and_the_rest(fake_apps):
     categories, all_apps = fake_apps.load_categories()
     names = [(name, icon) for name, icon, _ in categories]
-    assert names == [("Favorites", "starred-symbolic"), ("Tools", "folder-symbolic"),
-                     ("Media", "folder-symbolic"), ("Other", "view-app-grid-symbolic")]
+    # The folders by name (Phosh's order was Tools, Media), favorites first, the rest last
+    assert names == [("Favorites", "starred-symbolic"), ("Media", "folder-symbolic"),
+                     ("Tools", "folder-symbolic"), ("Other", "view-app-grid-symbolic")]
     # Favorites keep Phosh's order and skip apps that are gone or hidden
     assert ids(categories[0][2]) == ["firefox.desktop", "org.gnome.Calls.desktop"]
     # A folder takes its listed apps and those of its categories, sorted by name
-    assert ids(categories[1][2]) == ["ark.desktop", "org.gnome.Settings.desktop"]
-    assert ids(categories[2][2]) == ["emilia.desktop"]
+    assert ids(categories[2][2]) == ["ark.desktop", "org.gnome.Settings.desktop"]
+    assert ids(categories[1][2]) == ["emilia.desktop"]
     # "Other": in no folder (favorites are no folder)
     assert ids(categories[3][2]) == ["org.gnome.Calls.desktop", "firefox.desktop"]
     # All apps sorted by name, ignoring case (collation of accents depends on the locale)
     assert [i for i in ids(all_apps) if i != "emilia.desktop"] == [
         "ark.desktop", "org.gnome.Calls.desktop", "firefox.desktop", "org.gnome.Settings.desktop"]
+
+
+def test_folders_sorted_ignoring_case(fake_apps):
+    FolderSettings.db["org.gnome.desktop.app-folders"]["folder-children"] = ["Tools", "Media", "games"]
+    FolderSettings.db["/org/gnome/desktop/app-folders/folders/games/"] = {"name": "games"}
+    names = [name for name, _icon, _apps in fake_apps.load_categories()[0]]
+    assert names == ["Favorites", "games", "Media", "Tools", "Other"]
 
 
 def test_folder_name_from_a_directory_file(mods, tmp_path, monkeypatch):
@@ -328,7 +336,7 @@ def test_search_looks_through_all_apps(fake_apps, text, found):
     assert m.shown == [found]
 
 
-@pytest.mark.parametrize("selected, shown", [(2, ["emilia.desktop"]),
+@pytest.mark.parametrize("selected, shown", [(1, ["emilia.desktop"]),
                                              (None, ["firefox.desktop", "org.gnome.Calls.desktop"])])
 def test_empty_search_shows_the_category_again(fake_apps, selected, shown):
     m = menu(fake_apps, "  ", selected)
@@ -338,7 +346,7 @@ def test_empty_search_shows_the_category_again(fake_apps, selected, shown):
 
 def test_picking_a_category_clears_the_search(fake_apps):
     m = menu(fake_apps, "fire")
-    fake_apps.Menu.on_category(m, None, Row(1))
+    fake_apps.Menu.on_category(m, None, Row(2))
     assert m.search.text == "" and m.shown == [["ark.desktop", "org.gnome.Settings.desktop"]]
     fake_apps.Menu.on_category(m, None, None)
     assert len(m.shown) == 1

@@ -21,19 +21,20 @@ _ = common._
 
 PIDNAME = "plinius-desk-settings.pid"
 
+# Scoped to its window: the resident menus (desk-apps.py --resident) load every menu's style
 CSS = b"""
 window.desk-settings { background: transparent; }
-.desk-card {
+.desk-settings .desk-card {
   background-color: rgba(20, 22, 28, 0.94);
   border: 1px solid rgba(255, 255, 255, 0.10);
   border-radius: 16px;
   padding: 18px 20px;
   color: #eeeeee;
 }
-.desk-title { font-size: 16px; font-weight: bold; }
-.desk-label { opacity: 0.75; font-size: 12px; }
-.desk-note { opacity: 0.6; font-size: 11px; }
-.desk-card button.toggle:checked { background: #1793d1; color: #ffffff; }
+.desk-settings .desk-title { font-size: 16px; font-weight: bold; }
+.desk-settings .desk-label { opacity: 0.75; font-size: 12px; }
+.desk-settings .desk-note { opacity: 0.6; font-size: 11px; }
+.desk-settings .desk-card button.toggle:checked { background: #1793d1; color: #ffffff; }
 """
 
 
@@ -126,7 +127,21 @@ class Menu(Gtk.Window):
     def on_reconnect(self, button):
         # The viewer has to connect again, wayvnc reads the layout when it starts
         subprocess.Popen(["systemctl", "--user", "restart", "plinius-desktop.service"])
-        Gtk.main_quit()
+        common.close_menu()
+
+
+def style():
+    """Dark like the bar, also for the drop-downs; once per process."""
+    Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme", True)
+    provider = Gtk.CssProvider()
+    provider.load_from_data(CSS)
+    Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), provider,
+                                             Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+
+def build_window(_monitor):
+    """The menu in the resident menus (desk-apps.py --resident)."""
+    return Menu()
 
 
 def main():
@@ -134,12 +149,7 @@ def main():
     if claimed is None:
         return
     monitor, pidfile = claimed
-    # Dark like the bar, also for the drop-downs
-    Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme", True)
-    provider = Gtk.CssProvider()
-    provider.load_from_data(CSS)
-    Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), provider,
-                                             Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+    style()
     # A click next to the menu closes it
     common.click_catcher(monitor, Gtk.main_quit)
     menu = Menu()

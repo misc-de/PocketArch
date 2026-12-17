@@ -341,25 +341,39 @@ def outputs():
     return result
 
 
+# Scoped to its window: the resident menus (desk-apps.py --resident) load every menu's style
 INFO_CSS = b"""
 window.desk-info { background: transparent; }
-.desk-card {
+.desk-info .desk-card {
   background-color: rgba(20, 22, 28, 0.94);
   border: 1px solid rgba(255, 255, 255, 0.10);
   border-radius: 16px;
   padding: 18px 20px;
   color: #eeeeee;
 }
-.desk-title { font-size: 16px; font-weight: bold; }
-.desk-key { opacity: 0.65; }
-.desk-section { font-weight: bold; margin-top: 8px; }
-.desk-dim { opacity: 0.65; font-size: 12px; }
-.desk-unread { font-weight: bold; }
-.desk-card button.toggle:checked { background: #1793d1; color: #ffffff; }
-.desk-card button.flat { padding: 2px 6px; min-height: 0; min-width: 0; }
-.desk-card scale { min-width: 200px; }
-.desk-item { padding: 4px 0; }
+.desk-info .desk-title { font-size: 16px; font-weight: bold; }
+.desk-info .desk-key { opacity: 0.65; }
+.desk-info .desk-section { font-weight: bold; margin-top: 8px; }
+.desk-info .desk-dim { opacity: 0.65; font-size: 12px; }
+.desk-info .desk-unread { font-weight: bold; }
+.desk-info .desk-card button.toggle:checked { background: #1793d1; color: #ffffff; }
+.desk-info .desk-card button.flat { padding: 2px 6px; min-height: 0; min-width: 0; }
+.desk-info .desk-card scale { min-width: 200px; }
+.desk-info .desk-item { padding: 4px 0; }
 """
+
+# How an open menu closes: None ends the menu's own process (Gtk.main_quit); the resident
+# menus set their own, which only takes the menu away
+CLOSE = None
+
+
+def close_menu():
+    """Closes the open menu: a button that started something, a click next to it."""
+    if CLOSE is not None:
+        CLOSE()
+        return
+    from gi.repository import Gtk
+    Gtk.main_quit()
 
 # The bar's modules that a menu changes: waybar refreshes one on SIGRTMIN + its "signal"
 BAR_SIGNALS = {"sound": 8, "notifications": 9, "bluetooth": 10}
@@ -417,30 +431,27 @@ def claim_menu(pidname):
     return monitor, pidfile
 
 
-def open_card(pidname, title):
-    """The window of a bar menu at the bar's right end: a card with the title on top.
-
-    Returns (window, card, header, pidfile), or None when nothing opens: a click on the
-    icon again closes the open card, and no card opens above the lock screen or without the
-    virtual screen. header is the title's row, for a switch next to it. A click next to the
-    card or another menu closes it (run_card shows it)."""
+def style_cards():
+    """The cards' style for the whole screen (dark like the bar), once per process."""
     import gi
     gi.require_version("Gdk", "3.0")
     gi.require_version("Gtk", "3.0")
-    gi.require_version("GtkLayerShell", "0.1")
-    from gi.repository import Gdk, Gtk, GtkLayerShell
-
-    claimed = claim_menu(pidname)
-    if claimed is None:
-        return None
-    monitor, pidfile = claimed
+    from gi.repository import Gdk, Gtk
 
     Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme", True)
     provider = Gtk.CssProvider()
     provider.load_from_data(INFO_CSS)
     Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), provider,
                                              Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-    click_catcher(monitor, Gtk.main_quit)
+
+
+def card_window(monitor, title):
+    """The window of a card at the bar's right end on monitor, the title on top: (window,
+    card, header); header is the title's row, for a switch next to it."""
+    import gi
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("GtkLayerShell", "0.1")
+    from gi.repository import Gtk, GtkLayerShell
 
     window = Gtk.Window()
     window.get_style_context().add_class("desk-info")
@@ -463,7 +474,22 @@ def open_card(pidname, title):
     label.get_style_context().add_class("desk-title")
     header.pack_start(label, True, True, 0)
     card.pack_start(header, False, False, 0)
-    return window, card, header, pidfile
+    return window, card, header
+
+
+def open_card(pidname, title):
+    """The window of a bar menu in a process of its own: a card with the title on top.
+
+    Returns (window, card, header, pidfile), or None when nothing opens: a click on the
+    icon again closes the open card, and no card opens above the lock screen or without the
+    virtual screen. A click next to the card or another menu closes it (run_card shows it)."""
+    claimed = claim_menu(pidname)
+    if claimed is None:
+        return None
+    monitor, pidfile = claimed
+    style_cards()
+    click_catcher(monitor, close_menu)
+    return (*card_window(monitor, title), pidfile)
 
 
 def settings_buttons(card, buttons):
@@ -475,7 +501,7 @@ def settings_buttons(card, buttons):
     for label, argv in buttons:
         def on_button(_button, argv=argv):
             start_in_scope(os.path.basename(argv[0]), argv)
-            Gtk.main_quit()
+            close_menu()
 
         button = Gtk.Button(label=label)
         button.connect("clicked", on_button)
@@ -499,32 +525,79 @@ def run_card(window, pidfile):
 
 
 def info_popup(pidname, title, rows, button_label, button_cmd, more_buttons=()):
-    """A card with details at the bar's right end: rows() gives [(label, value)] or a
-    text; a row with the value None heads a section. A click on the icon again, next to
-    the card or another menu closes it."""
+    """A card with details at the bar's right end, in a process of its own: rows() gives
+    [(label, value)] or a text; a row with the value None heads a section. A click on the
+    icon again, next to the card or another menu closes it."""
     opened = open_card(pidname, title)
     if opened is None:
         return
     window, card, _header, pidfile = opened
+    info_rows(card, rows(), button_label, button_cmd, more_buttons)
+    run_card(window, pidfile)
+
+
+def info_rows(card, content, button_label, button_cmd, more_buttons=()):
+    """Fills a card with details (content as rows() of info_popup gives it, None while they
+    are still being gathered) and its buttons. Returns a function that puts other details in
+    place of these."""
     from gi.repository import Gtk
 
-    content = rows()
-    if isinstance(content, str):
-        card.pack_start(Gtk.Label(label=content, xalign=0), False, False, 0)
-    else:
-        grid = Gtk.Grid(column_spacing=16, row_spacing=6)
-        for i, (key, value) in enumerate(content):
-            k = Gtk.Label(label=key, xalign=0)
-            if value is None:
-                k.get_style_context().add_class("desk-section")
-                grid.attach(k, 0, i, 2, 1)
-                continue
-            k.get_style_context().add_class("desk-key")
-            v = Gtk.Label(label=value, xalign=0)
-            v.set_line_wrap(True)
-            grid.attach(k, 0, i, 1, 1)
-            grid.attach(v, 1, i, 1, 1)
-        card.pack_start(grid, False, False, 0)
+    holder = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+    card.pack_start(holder, False, False, 0)
+    gone = []
+    holder.connect("destroy", lambda _w: gone.append(True))
 
+    def show(content):
+        if gone:
+            return  # Closed before the details came
+        for child in holder.get_children():
+            holder.remove(child)
+        if content is None:
+            # Being gathered: the card is there at once, the details follow
+            spinner = Gtk.Spinner()
+            spinner.start()
+            holder.pack_start(spinner, False, False, 8)
+        elif isinstance(content, str):
+            holder.pack_start(Gtk.Label(label=content, xalign=0), False, False, 0)
+        else:
+            grid = Gtk.Grid(column_spacing=16, row_spacing=6)
+            for i, (key, value) in enumerate(content):
+                k = Gtk.Label(label=key, xalign=0)
+                if value is None:
+                    k.get_style_context().add_class("desk-section")
+                    grid.attach(k, 0, i, 2, 1)
+                    continue
+                k.get_style_context().add_class("desk-key")
+                v = Gtk.Label(label=value, xalign=0)
+                v.set_line_wrap(True)
+                grid.attach(k, 0, i, 1, 1)
+                grid.attach(v, 1, i, 1, 1)
+            holder.pack_start(grid, False, False, 0)
+        holder.show_all()
+
+    show(content)
     settings_buttons(card, [(button_label, button_cmd), *more_buttons])
-    run_card(window, pidfile)
+    return show
+
+
+def gather(rows, show):
+    """rows() in a thread of its own (nmcli and upower take up to 0.3 s), then show(result)
+    in the main loop: the card is there at once."""
+    import threading
+    from gi.repository import GLib
+
+    def work():
+        try:
+            content = rows()
+        except Exception as error:  # Whatever went wrong, the card says so instead of spinning
+            print("details:", error, flush=True)
+            content = _("Not available")
+
+        def present():
+            show(content)
+            return False
+        GLib.idle_add(present)
+
+    thread = threading.Thread(target=work, daemon=True)
+    thread.start()
+    return thread

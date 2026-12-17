@@ -24,9 +24,10 @@ _ = common._
 PIDNAME = "plinius-desk-apps.pid"
 FOLDERS_PATH = "/org/gnome/desktop/app-folders/folders/"
 
+# Scoped to its window: this process shows the other menus' windows too
 CSS = b"""
 window.desk-apps { background: transparent; }
-.desk-card {
+.desk-apps .desk-card {
   background-color: rgba(20, 22, 28, 0.96);
   border: 1px solid rgba(255, 255, 255, 0.10);
   border-radius: 16px;
@@ -38,7 +39,7 @@ window.desk-apps { background: transparent; }
 .desk-categories row { padding: 9px 12px; border-radius: 10px; }
 .desk-categories row:selected { background-color: #1793d1; color: #ffffff; }
 .desk-apps-list row { padding: 6px 10px; border-radius: 10px; }
-.desk-apps-list row:hover, .desk-categories row:hover { background-color: rgba(255, 255, 255, 0.08); }
+.desk-apps-list row:hover, .desk-categories row:hover { background-color: rgba(255, 255, 255, 0.16); }
 .desk-apps-list row:selected { background-color: rgba(23, 147, 209, 0.45); }
 .desk-app-name { font-size: 14px; }
 .desk-app-desc { font-size: 11px; opacity: 0.6; }
@@ -46,8 +47,12 @@ window.desk-apps { background: transparent; }
 """
 
 
+def name_key(name):
+    return GLib.utf8_collate_key(GLib.utf8_casefold(name or "", -1), -1)
+
+
 def sort_key(app):
-    return GLib.utf8_collate_key(GLib.utf8_casefold(app.get_display_name() or "", -1), -1)
+    return name_key(app.get_display_name())
 
 
 def folder_name(name, translate):
@@ -84,6 +89,7 @@ def load_categories():
                        [apps[i] for i in favorites if i in apps]))
 
     in_folder = set()
+    folders = []
     for folder in Gio.Settings.new("org.gnome.desktop.app-folders").get_strv("folder-children"):
         settings = Gio.Settings.new_with_path("org.gnome.desktop.app-folders.folder",
                                               FOLDERS_PATH + folder + "/")
@@ -95,12 +101,19 @@ def load_categories():
                 if cats & wanted and app not in members:
                     members.append(app)
         in_folder.update(app.get_id() for app in members)
-        categories.append((folder_name(settings.get_string("name"), settings.get_boolean("translate")),
-                           "folder-symbolic", sorted(members, key=sort_key)))
+        folders.append((folder_name(settings.get_string("name"), settings.get_boolean("translate")),
+                        "folder-symbolic", sorted(members, key=sort_key)))
+    # The folders by name, between the favorites and the rest
+    categories += sorted(folders, key=lambda c: name_key(c[0]))
 
     others = [app for i, app in apps.items() if i not in in_folder]
     categories.append((_("Other"), "view-app-grid-symbolic", sorted(others, key=sort_key)))
     return categories, sorted(apps.values(), key=sort_key)
+
+
+def pointing_hand(widget):
+    """The pointer over a list is a hand, as over a link: its rows start or show something."""
+    widget.get_window().set_cursor(Gdk.Cursor.new_from_name(widget.get_display(), "pointer"))
 
 
 class Menu(Gtk.Window):
@@ -143,6 +156,7 @@ class Menu(Gtk.Window):
         self.category_list.get_style_context().add_class("desk-categories")
         self.category_list.set_size_request(200, -1)
         self.category_list.connect("row-selected", self.on_category)
+        self.category_list.connect("realize", pointing_hand)
         body.pack_start(self.category_list, False, False, 0)
 
         sep = Gtk.Box()
@@ -155,6 +169,7 @@ class Menu(Gtk.Window):
         self.app_list.get_style_context().add_class("desk-apps-list")
         self.app_list.set_activate_on_single_click(True)
         self.app_list.connect("row-activated", self.on_app)
+        self.app_list.connect("realize", pointing_hand)
         scrolled.add(self.app_list)
         body.pack_start(scrolled, True, True, 0)
 
@@ -255,18 +270,44 @@ class Menu(Gtk.Window):
         return False
 
 
-class Resident:
-    """The menu of the whole session, built once and then only shown and hidden: a new process
-    per click took 0.7 s to the first picture over VNC, showing the built menu 0.04 s.
+# The bar's other menus, shown by this process too: {name: script}; the name comes with the
+# signal through REQUEST (desk-apps-toggle NAME)
+CARDS = {"notifications": "desk-notifications.py", "sound": "desk-sound.py",
+         "network": "desk-network.py", "bluetooth": "desk-bluetooth.py",
+         "settings": "desk-settings.py", "battery": "desk-battery.py"}
+REQUEST = "plinius-desk-menu.request"
 
-    SIGUSR1 (the bar's button, desk-apps-toggle) shows or hides it, SIGUSR2 (another menu
-    opens) hides it, SIGTERM (the session ends) ends it.
+
+def load_card(name):
+    """The module of a bar menu, from the script next to this one."""
+    import importlib.util
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), CARDS[name])
+    spec = importlib.util.spec_from_file_location("desk_card_" + name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class Resident:
+    """The bar's menus for the whole session, in one process that is there before the first
+    click: a new process per click took 0.45 s for Python and GTK alone, 0.7 s to the first
+    picture over VNC. The app menu is built once and then only shown and hidden, the cards
+    are built anew (what they show is current) in a moment.
+
+    SIGUSR1 (a button of the bar, desk-apps-toggle) shows or hides the menu named in REQUEST,
+    SIGUSR2 (a menu of its own process opens) hides it, SIGTERM (the session ends) ends it.
     """
 
     def __init__(self, monitor):
         self.monitor = monitor
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
         self.menu = Menu(close=self.hide)
+        # The cards' buttons close the menu here instead of ending the process
+        common.CLOSE = self.hide
+        self.cards = {}
+        self.cards_styled = False
+        self.window = None    # the open card
+        self.current = None   # the name of the open menu
         self.catcher = None
         self.open = False
         self.warming = False
@@ -274,8 +315,11 @@ class Resident:
 
     def warm_up(self):
         """Shows both windows once, invisible and not in the way: a window's first appearance
-        costs 0.7 s, after this warm-up even the first click shows the menu in 0.08 s."""
+        costs 0.7 s, after this warm-up even the first click shows the menu in 0.08 s. The
+        cards' code is loaded and their style set as well."""
         self.warming = True
+        for name in CARDS:
+            self.card_module(name)
         self.catcher = common.click_catcher(self.monitor, self.hide)
         for window in (self.catcher, self.menu):
             # Clicks go through to the desktop below
@@ -284,6 +328,16 @@ class Resident:
         GtkLayerShell.set_keyboard_mode(self.menu, GtkLayerShell.KeyboardMode.NONE)
         self.menu.show_all()
         return False
+
+    def card_module(self, name):
+        if name not in self.cards:
+            module = self.cards[name] = load_card(name)
+            if hasattr(module, "style"):
+                module.style()  # the settings menu's own
+            elif not self.cards_styled:
+                common.style_cards()
+                self.cards_styled = True
+        return self.cards[name]
 
     def on_draw(self, _widget, _cr):
         if self.warming:
@@ -303,39 +357,70 @@ class Resident:
         GtkLayerShell.set_keyboard_mode(self.menu, GtkLayerShell.KeyboardMode.EXCLUSIVE)
         return False
 
-    def toggle(self):
-        if self.open:
+    def on_request(self):
+        """SIGUSR1: the menu named in REQUEST, the app menu without one (or an unknown name)."""
+        path = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), REQUEST)
+        try:
+            with open(path) as f:
+                name = f.read().strip()
+            os.unlink(path)
+        except OSError:
+            name = "apps"
+        return self.toggle(name if name in CARDS else "apps")
+
+    def toggle(self, name="apps"):
+        if self.open and self.current == name:
             self.hide()
         else:
-            self.show()
+            self.show(name)
         return True
 
-    def show(self):
+    def show(self, name="apps"):
         if common.screen_locked(self.bus):
             return
-        # A click during the warm-up: the menu is up already, it only has to become visible
-        self.end_warm_up(hide=False)
+        # A click during the warm-up: the app menu is up already, it only has to become visible
+        self.end_warm_up(hide=name != "apps")
+        if self.open:
+            self.hide()
         common.close_other_menus("plinius-desk-apps.pid")
-        self.menu.refresh()
         # The catcher first, so the menu stays above it
         if self.catcher is None:
             self.catcher = common.click_catcher(self.monitor, self.hide)
         else:
             self.catcher.show_all()
-        self.menu.show_all()
-        self.menu.search.grab_focus()
+        if name == "apps":
+            self.menu.refresh()
+            self.menu.show_all()
+            self.menu.search.grab_focus()
+        else:
+            self.window = self.card_window(name)
+            self.window.show_all()
+        self.current = name
         self.open = True
+
+    def card_window(self, name):
+        module = self.card_module(name)
+        if hasattr(module, "build_window"):
+            return module.build_window(self.monitor)
+        window, card, header = common.card_window(self.monitor, module.TITLE)
+        module.build(card, header)
+        return window
 
     def hide(self):
         self.menu.hide()
+        if self.window is not None:
+            # Built anew next time; destroying it ends what the card watched
+            self.window.destroy()
+            self.window = None
         if self.catcher is not None:
             self.catcher.hide()
         self.open = False
+        self.current = None
         return True
 
 
 def serve():
-    """desk-apps.py --resident: started with the bar, waits hidden for its button."""
+    """desk-apps.py --resident: started with the bar, waits hidden for its buttons."""
     monitor = common.virtual_monitor(Gdk.Display.get_default())
     if monitor is None:
         return
@@ -346,7 +431,7 @@ def serve():
     path = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), common.RESIDENT_APPS_PIDFILE)
     with open(path, "w") as f:
         f.write(str(os.getpid()))
-    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, resident.toggle)
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, resident.on_request)
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR2, resident.hide)
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, Gtk.main_quit)
     GLib.idle_add(resident.warm_up)

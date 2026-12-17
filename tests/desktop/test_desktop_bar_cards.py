@@ -170,6 +170,7 @@ class BlueZ:
         self.objects = objects
         self.fail = set(fail)
         self.subscriptions = []
+        self.unsubscribed = []
         self.calls = []
         self.pending = []
 
@@ -190,6 +191,10 @@ class BlueZ:
 
     def signal_subscribe(self, *args):
         self.subscriptions.append(args)
+        return len(self.subscriptions)
+
+    def signal_unsubscribe(self, subscription):
+        self.unsubscribed.append(subscription)
 
 
 def bt_objects(powered=True):
@@ -216,6 +221,15 @@ def bt_card(mod, tk, bus):
     box, header = tk.gtk.Box(), tk.gtk.Box()
     card.build(box, header)
     return card, box, header
+
+
+def test_bluetooth_card_stops_watching_when_it_goes(bluetooth, tk):
+    """In the resident menus the process stays: the card's signals must go with the card."""
+    bus = BlueZ(bt_objects())
+    _card, box, _header = bt_card(bluetooth, tk, bus)
+    assert len(bus.subscriptions) == 2 and bus.unsubscribed == []
+    box.destroy()
+    assert bus.unsubscribed == [1, 2]
 
 
 def test_bluetooth_card_lists_the_known_devices(bluetooth, tk):

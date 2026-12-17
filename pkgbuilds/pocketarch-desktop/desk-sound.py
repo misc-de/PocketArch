@@ -4,6 +4,7 @@ and where the sound plays, on the phone or on the desktop (the viewer's PC or th
 on the icon again or next to the card closes it."""
 import re
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 import desk_common as common  # noqa: E402
 
@@ -15,9 +16,12 @@ STEP = 5
 
 def volume():
     """The output's volume in percent (its first channel) and whether it is muted."""
-    out = common.run(["pactl", "get-sink-volume", "@DEFAULT_SINK@"]).stdout
+    # Both questions at once: each pactl takes up to 0.1 s, and the card waits for them
+    with ThreadPoolExecutor(2) as pool:
+        out, mute = pool.map(lambda what: common.run(["pactl", what, "@DEFAULT_SINK@"]).stdout,
+                             ("get-sink-volume", "get-sink-mute"))
     match = re.search(r"^Volume:[^/]*/\s*(\d+)%", out, re.M)
-    muted = common.run(["pactl", "get-sink-mute", "@DEFAULT_SINK@"]).stdout.strip() == "Mute: yes"
+    muted = mute.strip() == "Mute: yes"
     return (int(match.group(1)) if match else 0), muted
 
 
@@ -132,14 +136,22 @@ class SoundCard:
             common.refresh_bar("sound")
 
 
-def main():
-    opened = common.open_card(PIDFILE, _("Sound"))
-    if opened is None:
-        return
-    window, card, _header, pidfile = opened
+TITLE = _("Sound")
+
+
+def build(card, _header):
+    """The card's content, in a process of its own or in the resident menus."""
     from gi.repository import Gtk
     SoundCard(Gtk).build(card)
     common.settings_buttons(card, [(_("Sound Settings"), ["gnome-control-center", "sound"])])
+
+
+def main():
+    opened = common.open_card(PIDFILE, TITLE)
+    if opened is None:
+        return
+    window, card, header, pidfile = opened
+    build(card, header)
     common.run_card(window, pidfile)
 
 

@@ -58,9 +58,9 @@ class FakeBin:
     """A directory of stand-in programs that log their arguments.
 
     stub(name, script) writes a shell stub; every call appends its arguments (each ended by NUL,
-    the call by \\036) to <dir>/<name>.log. env() is os.environ with the stubs first in PATH, or
-    with only the stubs and the basic tools (isolated=True, so nothing real is reached by
-    accident).
+    the call by \\036 and NUL, all in one write) to <dir>/<name>.log. env() is os.environ with
+    the stubs first in PATH, or with only the stubs and the basic tools (isolated=True, so
+    nothing real is reached by accident).
     """
 
     BASIC = ("sh", "bash", "cat", "printf", "echo", "sed", "awk", "grep", "tr", "cut", "head",
@@ -79,7 +79,8 @@ class FakeBin:
         f = self.path / name
         log = self.path / (name + ".log")
         f.write_text("#!/bin/bash\n"
-                     f'{{ [ $# -eq 0 ] || printf "%s\\0" "$@"; printf "\\036"; }} >> "{log}"\n'
+                     # One printf, one write: calls at the same time do not mix
+                     f'printf "%s\\0" "$@" $\'\\036\' >> "{log}"\n'
                      + script + "\n")
         f.chmod(f.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
         return f
@@ -88,7 +89,7 @@ class FakeBin:
         log = self.path / (name + ".log")
         if not log.exists():
             return []
-        records = log.read_text().split("\036")[:-1]
+        records = log.read_text().split("\036\0")[:-1]
         return [r.split("\0")[:-1] for r in records]
 
     def env(self, isolated=False, **extra):

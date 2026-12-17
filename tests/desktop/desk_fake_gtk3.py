@@ -84,6 +84,7 @@ class Toolkit:
             Window=Window, Box=Widget, Label=Label, Button=Button, ToggleButton=ToggleButton,
             ComboBoxText=ComboBoxText, ListBox=ListBox, ListBoxRow=ListBoxRow,
             SearchEntry=Entry, ScrolledWindow=Widget, Grid=Grid, Image=Image, Scale=Scale,
+            Spinner=Widget,
             Switch=Switch, Align=types.SimpleNamespace(CENTER="center"),
             ReliefStyle=types.SimpleNamespace(NONE="none"),
             CssProvider=CssProvider, Settings=Settings, StyleContext=StyleContext,
@@ -106,8 +107,14 @@ class Toolkit:
             def get_default():
                 return Screen(tk)
 
+        class Cursor:
+            @staticmethod
+            def new_from_name(display, name):
+                return ("cursor", name)
+
         return types.SimpleNamespace(
-            Display=DisplayClass, Screen=ScreenClass, KEY_Escape=0xff1b, KEY_Return=0xff0d,
+            Display=DisplayClass, Screen=ScreenClass, Cursor=Cursor,
+            KEY_Escape=0xff1b, KEY_Return=0xff0d,
             EventMask=types.SimpleNamespace(BUTTON_PRESS_MASK=1 << 8, TOUCH_MASK=1 << 22))
 
     def _shell(self):
@@ -280,6 +287,21 @@ class Widget:
 
     def show_all(self):
         self.shown = True
+
+    def destroy(self):
+        """Like GTK: the children go with it, each telling its "destroy" handlers."""
+        self.calls.append(("destroy", ()))
+        for child in self.children:
+            child.destroy()
+        self.emit("destroy")
+
+    def get_window(self):
+        """The widget's own GdkWindow: records its calls (set_cursor) on the widget."""
+        widget = self
+        return types.SimpleNamespace(set_cursor=lambda c: widget.calls.append(("set_cursor", (c,))))
+
+    def get_display(self):
+        return "display"
 
     def called(self, name):
         return [args for n, args in self.calls if n == name]

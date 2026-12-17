@@ -81,11 +81,14 @@ class BluetoothCard:
         header.pack_start(self.switch, False, False, 0)
         self.list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         card.pack_start(self.list, False, False, 0)
-        # Connections, batteries and the switch as they change
-        self.bus.signal_subscribe(BLUEZ, PROPERTIES, "PropertiesChanged", None, None,
-                                  self.Gio.DBusSignalFlags.NONE, self.on_changed)
-        self.bus.signal_subscribe(BLUEZ, "org.freedesktop.DBus.ObjectManager", None, "/", None,
-                                  self.Gio.DBusSignalFlags.NONE, self.on_changed)
+        # Connections, batteries and the switch as they change, while the card is there (the
+        # resident menus stay when it goes)
+        subscriptions = [
+            self.bus.signal_subscribe(BLUEZ, PROPERTIES, "PropertiesChanged", None, None,
+                                      self.Gio.DBusSignalFlags.NONE, self.on_changed),
+            self.bus.signal_subscribe(BLUEZ, "org.freedesktop.DBus.ObjectManager", None, "/",
+                                      None, self.Gio.DBusSignalFlags.NONE, self.on_changed)]
+        card.connect("destroy", lambda _card: [self.bus.signal_unsubscribe(s) for s in subscriptions])
         self.refresh()
 
     def on_changed(self, _bus, _sender, _path, _interface, signal, params):
@@ -183,14 +186,22 @@ class BluetoothCard:
         common.refresh_bar("bluetooth")
 
 
-def main():
-    opened = common.open_card(PIDFILE, _("Bluetooth"))
-    if opened is None:
-        return
-    window, card, header, pidfile = opened
+TITLE = _("Bluetooth")
+
+
+def build(card, header):
+    """The card's content, in a process of its own or in the resident menus."""
     from gi.repository import Gio, GLib, Gtk
     BluetoothCard(Gtk, Gio, GLib, Gio.bus_get_sync(Gio.BusType.SYSTEM, None)).build(card, header)
     common.settings_buttons(card, [(_("Bluetooth Settings"), ["gnome-control-center", "bluetooth"])])
+
+
+def main():
+    opened = common.open_card(PIDFILE, TITLE)
+    if opened is None:
+        return
+    window, card, header, pidfile = opened
+    build(card, header)
     common.run_card(window, pidfile)
 
 
