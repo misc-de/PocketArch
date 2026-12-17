@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://plinius.cais.de/images/2_plinius_phosh-720.webp?v=2026120803" width="250" alt="Home screen: open apps above, favorites and every app below, on black with drifting dust">
+  <img src="https://plinius.cais.de/images/2_plinius_phosh-720.webp?v=2026121701" width="250" alt="Home screen: open apps above, favorites and every app below, on black with drifting dust">
   &nbsp;&nbsp;
   <img src="https://plinius.cais.de/images/5_plinius_quickmenue-720.webp?v=2026120803" width="250" alt="Quick settings with Wi-Fi, Bluetooth, hotspot and VNC desktop">
 </p>
@@ -113,7 +113,7 @@ for the phone, and a quick menu with everything a phone needs.
 
 <table>
 <tr>
-<td align="center" width="25%"><img src="https://plinius.cais.de/images/2_plinius_phosh-720.webp?v=2026120803" width="180" alt="Home screen: open apps above, favorites and every app below, on black with drifting dust"><br><sub>Home screen with open apps</sub></td>
+<td align="center" width="25%"><img src="https://plinius.cais.de/images/2_plinius_phosh-720.webp?v=2026121701" width="180" alt="Home screen: open apps above, favorites and every app below, on black with drifting dust"><br><sub>Home screen with open apps</sub></td>
 <td align="center" width="25%"><img src="https://plinius.cais.de/images/5_plinius_quickmenue-720.webp?v=2026120803" width="180" alt="Quick settings with Wi-Fi, Bluetooth, hotspot and VNC desktop"><br><sub>Quick settings</sub></td>
 <td align="center" width="25%"><img src="https://plinius.cais.de/images/14_plinius_mail-720.webp?v=2026120803" width="180" alt="Mail app: inbox with conversations, previews and attachments"><br><sub>Mail app</sub></td>
 <td align="center" width="25%"><img src="https://plinius.cais.de/images/15_plinius_emilia-720.webp?v=2026120803" width="180" alt="Media player Emilia: artists with portraits, the player bar at the bottom"><br><sub>Media player</sub></td>
