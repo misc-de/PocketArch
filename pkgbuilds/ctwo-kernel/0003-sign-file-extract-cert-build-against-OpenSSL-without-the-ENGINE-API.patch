@@ -1,0 +1,138 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 13:17:28 +0100
+Subject: [PATCH] sign-file, extract-cert: build against OpenSSL without the
+ ENGINE API
+
+OpenSSL 3 deprecates the ENGINE API and current builds (Arch's 3.6 and
+4.x) leave it out of libcrypto: the header is still there, linking the
+host tools fails. Use the ENGINE API for PKCS#11 only before OpenSSL 3;
+from 3 on a pkcs11: URI is refused (upstream moved to the pkcs11
+provider in 558bdc45dfb2, v6.13). Keys and certificates from files,
+which the kernel build uses, are not affected.
+
+The same change as in plinius-kernel's tree.
+---
+ certs/extract-cert.c | 25 +++++++++++++++++++++----
+ scripts/sign-file.c  | 15 +++++++++++++--
+ 2 files changed, 34 insertions(+), 6 deletions(-)
+
+diff --git a/certs/extract-cert.c b/certs/extract-cert.c
+index 5c66eda..87478f2 100644
+--- a/certs/extract-cert.c
++++ b/certs/extract-cert.c
+@@ -21,7 +21,18 @@
+ #include <openssl/bio.h>
+ #include <openssl/pem.h>
+ #include <openssl/err.h>
++#include <openssl/opensslv.h>
++
++/*
++ * PKCS#11 through OpenSSL's ENGINE API only before OpenSSL 3: 3.0 deprecates that API and newer
++ * builds leave it out of libcrypto (the header stays, linking fails). Upstream moved to the
++ * pkcs11 provider for OpenSSL 3 (558bdc45dfb2, v6.13); without it here, a pkcs11: URI is refused
++ * with OpenSSL 3 and later. Keys and certificates from files are not affected.
++ */
++#if OPENSSL_VERSION_MAJOR < 3 && !defined(OPENSSL_NO_ENGINE) && !defined(OPENSSL_IS_BORINGSSL)
++#define USE_PKCS11_ENGINE_API
+ #include <openssl/engine.h>
++#endif
+ 
+ /*
+  * OpenSSL 3.0 deprecates the OpenSSL's ENGINE API.
+@@ -56,7 +67,7 @@ static void display_openssl_errors(int l)
+ 	}
+ }
+ 
+-#ifndef OPENSSL_IS_BORINGSSL
++#ifdef USE_PKCS11_ENGINE_API
+ static void drain_openssl_errors(void)
+ {
+ 	const char *file;
+@@ -77,7 +88,9 @@ static void drain_openssl_errors(void)
+ 		}					\
+ 	} while(0)
+ 
++#ifdef USE_PKCS11_ENGINE
+ static const char *key_pass;
++#endif
+ static BIO *wb;
+ static char *cert_dst;
+ static int kbuild_verbose;
+@@ -106,7 +119,9 @@ int main(int argc, char **argv)
+ 
+ 	kbuild_verbose = atoi(getenv("KBUILD_VERBOSE")?:"0");
+ 
+-        key_pass = getenv("KBUILD_SIGN_PIN");
++#ifdef USE_PKCS11_ENGINE
++	key_pass = getenv("KBUILD_SIGN_PIN");
++#endif
+ 
+ 	if (argc != 3)
+ 		format();
+@@ -121,8 +136,8 @@ int main(int argc, char **argv)
+ 		fclose(f);
+ 		exit(0);
+ 	} else if (!strncmp(cert_src, "pkcs11:", 7)) {
+-#ifdef OPENSSL_IS_BORINGSSL
+-		ERR(1, "BoringSSL does not support extracting from PKCS#11");
++#ifndef USE_PKCS11_ENGINE_API
++		ERR(1, "This OpenSSL does not support extracting from PKCS#11");
+ 		exit(1);
+ #else
+ 		ENGINE *e;
+@@ -142,8 +157,10 @@ int main(int argc, char **argv)
+ 			drain_openssl_errors();
+ 		else
+ 			ERR(1, "ENGINE_init");
++#ifdef USE_PKCS11_ENGINE
+ 		if (key_pass)
+ 			ERR(!ENGINE_ctrl_cmd_string(e, "PIN", key_pass, 0), "Set PKCS#11 PIN");
++#endif
+ 		ENGINE_ctrl_cmd(e, "LOAD_CERT_CTRL", 0, &parms, NULL, 1);
+ 		ERR(!parms.cert, "Get X.509 from PKCS#11");
+ 		write_cert(parms.cert);
+diff --git a/scripts/sign-file.c b/scripts/sign-file.c
+index 93816c7..e7c75d2 100644
+--- a/scripts/sign-file.c
++++ b/scripts/sign-file.c
+@@ -27,7 +27,18 @@
+ #include <openssl/evp.h>
+ #include <openssl/pem.h>
+ #include <openssl/err.h>
++#include <openssl/opensslv.h>
++
++/*
++ * PKCS#11 through OpenSSL's ENGINE API only before OpenSSL 3: 3.0 deprecates that API and newer
++ * builds leave it out of libcrypto (the header stays, linking fails). Upstream moved to the
++ * pkcs11 provider for OpenSSL 3 (558bdc45dfb2, v6.13); without it here, a pkcs11: URI is refused
++ * with OpenSSL 3 and later. Keys and certificates from files are not affected.
++ */
++#if OPENSSL_VERSION_MAJOR < 3 && !defined(OPENSSL_NO_ENGINE) && !defined(OPENSSL_IS_BORINGSSL)
++#define USE_PKCS11_ENGINE_API
+ #include <openssl/engine.h>
++#endif
+ 
+ /*
+  * OpenSSL 3.0 deprecates the OpenSSL's ENGINE API.
+@@ -99,7 +110,7 @@ static void display_openssl_errors(int l)
+ 	}
+ }
+ 
+-#ifndef OPENSSL_NO_ENGINE
++#ifdef USE_PKCS11_ENGINE_API
+ static void drain_openssl_errors(void)
+ {
+ 	const char *file;
+@@ -146,7 +157,7 @@ static EVP_PKEY *read_private_key(const char *private_key_name)
+ 	EVP_PKEY *private_key;
+ 	BIO *b;
+ 
+-#ifndef OPENSSL_NO_ENGINE
++#ifdef USE_PKCS11_ENGINE_API
+ 	if (!strncmp(private_key_name, "pkcs11:", 7)) {
+ 		ENGINE *e;
+ 
+-- 
+2.56.1
+

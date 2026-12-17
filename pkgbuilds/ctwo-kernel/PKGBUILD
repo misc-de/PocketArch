@@ -1,0 +1,127 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+# plinius-build: cross
+
+# DRAFT, not for publishing: kernel for the Motorola Edge 50 Ultra (ctwo, SM8635), a phone that is
+# still planned (devices/ctwo). Not yet started on a phone.
+#
+# Motorola's published GKI kernel (kernel-msm, android14-6.1) with what the Arch system, the
+# Halium container and our packages need on top of gki_defconfig (ctwo.config). The firmware's
+# boot.img holds Google's GKI build of the same version; the vendor modules of vendor_boot and
+# vendor_dlkm were built against its interface (KMI). Ours has to keep it: build() checks every CRC
+# they import (vendor-needs.txt, read from those modules with modprobe --dump-modversions) and
+# fails on any difference, and every option of ctwo.config must keep the layouts they reach.
+#
+# Source: github.com/MotorolaMobilityLLC/kernel-msm, tag MMI-W1UVS36H.61-15-5 ("Merge source code
+# with GKI android14-6.1-2025-09_r28"), 6.1.145. The firmware the phone gets
+# (firmware.sha256) runs 6.1.145-android14-11 of GKI build ab14763719 from 22 Jan 2026, which is
+# that GKI release; the other tag of Android 16 for ctwo, MMI-W1UV36H.61-25, is still 6.1.128.
+# Patches (git format-patch), applied in prepare() in source order:
+#   0001 Halium's: the SysV IPC fields of task_struct in its reserved KMI padding (6 to 8), so
+#        CONFIG_SYSVIPC keeps the layout and the CRCs (UBports' kernel-android-common)
+#   0002 libbpf of resolve_btfids builds against glibc 2.42 headers (host tool only)
+#   0003 sign-file and extract-cert build against an OpenSSL without the ENGINE API (host tools
+#        only; the same change as in plinius-kernel's tree)
+#
+# Built as a cross build in the x86_64 chroot (tools/build.sh, "plinius-build: cross" above).
+#
+# In /usr/lib/plinius/kernel/<release>: boot.img for the boot partition (header v4, kernel only,
+# as the firmware's GKI boot.img; no AVB footer), Image, and system_dlkm.img, the GKI modules of
+# this build in place of the firmware's (whose signatures and CRCs belong to Google's build), in
+# its layout (lib/modules/<release>) and with its modules.load (system_dlkm-modules.load).
+# How the boot partition gets it and where the ramdisk goes is still open (devices/README.md).
+pkgname=ctwo-kernel
+_tag=MMI-W1UVS36H.61-15-5
+_kcommit=7ad3e985942830e97946b7f275133f7583e28133
+pkgver=6.1.145
+pkgrel=1
+_krelease=$pkgver-ctwo$pkgrel
+pkgdesc="Kernel for Motorola Edge 50 Ultra: Motorola's GKI kernel android14-6.1 with the firmware's vendor module interface (draft)"
+arch=(aarch64)
+url="https://github.com/MotorolaMobilityLLC/kernel-msm"
+license=(GPL-2.0-only)
+makedepends=(clang lld llvm bc bison flex python perl openssl pahole cpio xz kmod erofs-utils android-tools)
+options=(!strip !debug)
+source=("kernel-msm-$_kcommit.tar.gz::$url/archive/$_kcommit.tar.gz"
+        0001-halium-GKI-use-Android-ABI-padding-for-SYSVIPC-task_struct-fields.patch
+        0002-BACKPORT-libbpf-Fix-Wdiscarded-qualifiers-under-C23.patch
+        0003-sign-file-extract-cert-build-against-OpenSSL-without-the-ENGINE-API.patch
+        ctwo.config
+        vendor-needs.txt
+        system_dlkm-modules.load)
+sha256sums=('d7bd3c11444c2c5659e4d71f49f58d2ad8ab9b36007e36cc9c8dea772743aa03'
+            'd5105edebbdac95314335911ede543fc96da75a69c93376fab764037c80d4032'
+            'ef07d0f2c67a6aedfd3e3189c3a494883a0e8198f84ab77e50e28132b95092b4'
+            '1786f1b68c6d0a9d00e8c93ff17076572075d9598c9e3be5ba62196af79627d8'
+            '14c781e29f1cc5d3dee91538eb899a3f43682e7ab80261f3a017ea12b8802354'
+            '7f6774ee52e3f4bc0e61a7558eaa9521e3d7a04474f21362e0d56605899675ef'
+            '239ca0a8cefc2bae38d5c3f9212417fe27940547806190ab383df4282ed87bee')
+
+_make() {
+	make -C "$srcdir/kernel-msm-$_kcommit" O="$srcdir/obj" ARCH=arm64 LLVM=1 \
+		LOCALVERSION=-ctwo$pkgrel KBUILD_BUILD_USER=misc-de KBUILD_BUILD_HOST=pocketarch "$@"
+}
+
+prepare() {
+	local src
+	for src in "${source[@]}"; do
+		[[ $src == *.patch ]] || continue
+		echo "Applying patch $src..."
+		patch -d "kernel-msm-$_kcommit" -Np1 -i "$srcdir/$src"
+	done
+	install -d obj
+	_make gki_defconfig
+	# -m: only merge, olddefconfig follows in build()
+	"kernel-msm-$_kcommit/scripts/kconfig/merge_config.sh" -m -O obj obj/.config ctwo.config
+}
+
+build() {
+	_make olddefconfig
+	# include/config/auto.conf anew: gki_defconfig left one with LOCALVERSION_AUTO, which
+	# kernelrelease would read
+	_make syncconfig
+	# Every line of ctwo.config must have taken: kconfig drops a value whose dependencies fail
+	local line bad=0
+	while read -r line; do
+		[[ $line == CONFIG_* || $line == "# CONFIG_"*" is not set" ]] || continue
+		grep -qxF -- "$line" obj/.config || { echo "not taken: $line" >&2; bad=1; }
+	done < ctwo.config
+	((bad == 0)) || return 1
+	local release
+	release=$(_make -s --no-print-directory kernelrelease)
+	[[ $release == "$_krelease" ]] || { echo "kernel release $release, expected $_krelease" >&2; return 1; }
+	_make -j"$(nproc)" -k Image modules
+	# The interface of the prebuilt vendor modules: every symbol they import from the kernel and
+	# its GKI modules must be exported by this build with the same CRC.
+	# vendor-needs.txt: "crc symbol"; Module.symvers: crc, symbol, module, export type
+	awk 'NR == FNR { if ($1 !~ /^#/) crc[$2] = $1; next }
+		($2 in crc) && strtonum(crc[$2]) != strtonum($1) { print "CRC changed: " $2; bad++ }
+		($2 in crc) { n++; delete crc[$2] }
+		END { for (s in crc) { print "not exported: " s; bad++ }
+			printf "vendor modules: %d imported symbols found, %d changed or missing\n", n, bad
+			exit bad > 0 }' \
+		vendor-needs.txt obj/Module.symvers
+}
+
+package() {
+	local d="$pkgdir/usr/lib/plinius/kernel/$_krelease" stage="$srcdir/system_dlkm" inst="$srcdir/modinst"
+	install -Dm644 obj/arch/arm64/boot/Image -t "$d"
+	install -Dm644 obj/System.map obj/Module.symvers -t "$d"
+	install -Dm644 obj/.config "$d/config"
+	# As the firmware's boot.img: header v4, the uncompressed Image, no ramdisk, no command line
+	mkbootimg --header_version 4 --kernel obj/arch/arm64/boot/Image --output "$d/boot.img"
+
+	# system_dlkm.img in the layout of the firmware's: lib/modules/<release> as modules_install
+	# leaves it, with depmod's files, and the firmware's modules.load (paths below kernel/)
+	rm -rf "$inst" "$stage"
+	_make INSTALL_MOD_PATH="$inst" INSTALL_MOD_STRIP=1 modules_install
+	install -d "$stage/lib/modules"
+	cp -a "$inst/lib/modules/$_krelease" "$stage/lib/modules/"
+	rm -f "$stage/lib/modules/$_krelease"/{build,source}
+	# The firmware's list, without modules this kernel has built in (Bluetooth, rfkill), with the
+	# USB serial and RNDIS modules of ctwo.config added at its end
+	local m
+	while read -r m; do
+		if [[ -e $stage/lib/modules/$_krelease/$m ]]; then echo "$m"; fi
+	done < system_dlkm-modules.load > "$stage/lib/modules/$_krelease/modules.load"
+	mkfs.erofs -T "${SOURCE_DATE_EPOCH:-0}" --all-root "$d/system_dlkm.img" "$stage" >/dev/null
+}
