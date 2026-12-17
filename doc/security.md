@@ -264,7 +264,7 @@ blocklists; CNAMEs in answers are checked too. "Allowed only" turns the own rule
 allowlist. Allowed names go to the network's servers or to servers the user set (plain, DNS over
 TLS, DNS over HTTPS). Optionally DNS over TLS/QUIC of apps and clients is refused, so they fall
 back to DNS the filter sees. Its settings, statistics and query log on `org.plinius.DnsFilter`
-are open only to root and to an administrator in the active session.
+are open only to root and to an administrator in the active session. More: [dns-filter.md](dns-filter.md).
 
 ### Connections
 

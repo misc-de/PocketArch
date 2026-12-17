@@ -136,7 +136,7 @@ card without applications counts as inserted without errors (`ofono-binder-plugi
 
 GNOME Settings > Mobile Network shows eSIM management for a modem whose card is an eUICC
 (`pocketarch-gnome-control-center` 0003, `cc-esim-dialog.c`). It hands lpac the GSMA CI roots and the
-system's CAs, so lpac checks the SM-DP+.
+system's CAs, so lpac checks the SM-DP+. More on PIN, PUK and profiles: [sim.md](sim.md).
 
 ## NFC
 

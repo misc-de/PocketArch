@@ -12,15 +12,20 @@ current state.
 | [boot-chain.md](boot-chain.md) | from power-on to systemd, new kernels and ramdisks on trial, the boot menu, failed starts |
 | [components.md](components.md) | the parts between Arch Linux ARM and the Android vendor side, where each comes from, the rule for its version |
 | [confinement.md](confinement.md) | how apps and the session are kept apart: AppArmor labels, the kernel rule, consent for SMS and calls, phoc's privileged globals |
+| [dns-filter.md](dns-filter.md) | the DNS filter: how lookups reach it, rules and blocklists, upstream servers, the query log, the Settings pages |
 | [emergency-calls.md](emergency-calls.md) | the way of an emergency call, retries, Advanced Mobile Location |
 | [encryption.md](encryption.md) | LUKS2 on the data partition, the password prompt in the Halium ramdisk, encrypting, recovery |
 | [graphics.md](graphics.md) | from an app to the panel: Mali through libhybris, gralloc buffers, phoc on real KMS |
 | [hardware.md](hardware.md) | every part of the phone: which Android HAL or kernel interface reaches it, and which package of ours |
 | [image.md](image.md) | what `image/mkimage.sh` builds and checks, images for download, Plinius Boot, the first start, the QEMU preview |
 | [mediatek-radio-extension.md](mediatek-radio-extension.md) | MediaTek's radio HAL extension, its transaction codes ([table](mtkradioex-aidl-codes.txt)), SAR |
+| [memory.md](memory.md) | zram and the swap file, the threshold, moving swap back to RAM, Settings › System › Memory and Swap |
 | [packaging.md](packaging.md) | building, the approval of ALARM versions, signing, the channels beta and stable, updates and rollback on the phone |
+| [satellite.md](satellite.md) | what the phone can do with satellite networks for ordinary phones, and how `pocketarch-satellite` detects and treats them |
 | [security.md](security.md) | what protects the phone: boot chain check, waits after wrong PINs, SSH, network, known vulnerabilities, the Security panel |
 | [service-sandboxes.md](service-sandboxes.md) | the systemd sandbox of each service, how to narrow one down, pitfalls on this phone |
+| [sim.md](sim.md) | SIM PIN and PUK, eSIM profiles through lpac and oFono, the Settings pages |
+| [sources.md](sources.md) | public sources for the device, the hybris stack, and projects for comparison |
 | [standby.md](standby.md) | suspend with the display off, what wakes the phone, the always-on display, battery |
 | [wifi-calling.md](wifi-calling.md) | Wi-Fi calling: MediaTek's interface and where the hand-over stops |
 
