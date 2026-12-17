@@ -410,11 +410,16 @@ def test_check_repo_stamp_asks_the_helper_about_checkupdates_database(mod, sw, m
         return subprocess.CompletedProcess(cmd, 3, '{"result": "mismatch", "channel": "stable"}\n', "")
     monkeypatch.setattr(mod.subprocess, "run", run)
     assert mod.check_repo_stamp() == {"result": "mismatch", "channel": "stable"}
-    (cmd, kwargs), = calls
-    assert cmd == [mod.STAMP_CHECK, "check", "--db",
-                   str(sw / "run" / "plinius-software" / "db" / "sync" / "plinius.db"),
-                   "--user-state", mod.STAMP_STATE]
-    assert kwargs["capture_output"] and kwargs["timeout"] >= 2 * 30  # two fetches with their timeout
+    sync = sw / "run" / "plinius-software" / "db" / "sync"
+    # As long as pacman.conf has the old section name [plinius], checkupdates fetched plinius.db
+    sync.mkdir(parents=True)
+    mod.check_repo_stamp()
+    (sync / "pocketarch.db").write_text("the database")
+    mod.check_repo_stamp()
+    assert [c[0] for c in calls] == [[mod.STAMP_CHECK, "check", "--db", str(sync / name),
+                                      "--user-state", mod.STAMP_STATE]
+                                     for name in ("plinius.db", "plinius.db", "pocketarch.db")]
+    assert all(kw["capture_output"] and kw["timeout"] >= 2 * 30 for _, kw in calls)  # two fetches
 
 
 @pytest.mark.parametrize("answer", [FileNotFoundError("plinius-repo-stamp"),
@@ -435,7 +440,7 @@ def test_check_repo_stamp_without_the_helper_installed(mod, sw):
 
 
 def test_check_repo_stamp_with_the_real_helper(mod, sw, monkeypatch):
-    # A copy of plinius-repo-stamp with its paths in tmp_path; [plinius] has no https server, so
+    # A copy of plinius-repo-stamp with its paths in tmp_path; [pocketarch] has no https server, so
     # it answers without the network
     text = STAMP_SCRIPT.read_text()
     for name in ("/etc/pacman.conf", "/usr/share/pacman/keyrings/plinius.gpg",
@@ -448,10 +453,10 @@ def test_check_repo_stamp_with_the_real_helper(mod, sw, monkeypatch):
     helper.write_text(text)
     helper.chmod(0o755)
     (sw / "system").mkdir()
-    (sw / "system" / "etc_pacman.conf").write_text("[plinius]\nServer = file:///srv/repo/$arch\n")
+    (sw / "system" / "etc_pacman.conf").write_text("[pocketarch]\nServer = file:///srv/repo/$arch\n")
     monkeypatch.setattr(mod, "STAMP_CHECK", str(helper))
     verdict = mod.check_repo_stamp()
-    assert verdict == {"result": "skip", "message": "no https server for [plinius], nothing to check"}
+    assert verdict == {"result": "skip", "message": "no https server for [pocketarch], nothing to check"}
     assert mod.stamp_warning(verdict) is None
 
 

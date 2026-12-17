@@ -84,8 +84,10 @@
 #define RECOMMENDED_FILE "/usr/share/plinius-apps/recommended.list"
 /* Where pacman puts the launchers of the system's packages (Arch Linux ARM's and ours) */
 #define SYSTEM_APPS_DIR "/usr/share/applications/"
-/* Our repo in pacman.conf; core, extra, alarm and aur are Arch Linux ARM's */
-#define OWN_REPO "plinius"
+/* Our repo in pacman.conf, and its name until plinius-repo-rename (pocketarch-software) renamed its
+ * section; core, extra and alarm are Arch Linux ARM's */
+#define OWN_REPO "pocketarch"
+#define OWN_REPO_OLD "plinius"
 /* Waydroid's launchers of Android apps: waydroid.PACKAGE.desktop with this category. Waydroid's own
  * launcher (Waydroid.desktop) has the category too, but is an app of a package like any other. */
 #define ANDROID_CATEGORY "X-WayDroid-App"
@@ -187,8 +189,9 @@ rating_shown (Rating rating)
     return g_key_file_get_boolean (keyfile, SETTINGS_GROUP, ratings[rating].extra, NULL);
 }
 
+/* Sets @key in settings.ini, keeping the rest */
 static void
-set_rating_shown (Rating rating, gboolean shown)
+set_setting (const char *key, gboolean value)
 {
     g_autoptr(GKeyFile) keyfile = g_key_file_new ();
     g_autoptr(GError) error = NULL;
@@ -196,10 +199,29 @@ set_rating_shown (Rating rating, gboolean shown)
     g_autofree char *dir = g_path_get_dirname (path);
 
     g_key_file_load_from_file (keyfile, path, G_KEY_FILE_KEEP_COMMENTS, NULL);
-    g_key_file_set_boolean (keyfile, SETTINGS_GROUP, ratings[rating].extra, shown);
+    g_key_file_set_boolean (keyfile, SETTINGS_GROUP, key, value);
     g_mkdir_with_parents (dir, 0700);
     if (!g_key_file_save_to_file (keyfile, path, &error))
         g_warning ("Could not save %s: %s", path, error->message);
+}
+
+static void
+set_rating_shown (Rating rating, gboolean shown)
+{
+    set_setting (ratings[rating].extra, shown);
+}
+
+/* Whether the owner has seen the warning about the AUR and turned it on anyway: it comes once */
+#define AUR_WARNED_KEY "aur-warned"
+
+static gboolean
+aur_warned (void)
+{
+    g_autoptr(GKeyFile) keyfile = g_key_file_new ();
+    g_autofree char *path = settings_path ();
+
+    return g_key_file_load_from_file (keyfile, path, G_KEY_FILE_NONE, NULL) &&
+           g_key_file_get_boolean (keyfile, SETTINGS_GROUP, AUR_WARNED_KEY, NULL);
 }
 
 /* ----- Small helpers ----- */
@@ -254,9 +276,10 @@ remote_title (const char *remote)
     return remote;
 }
 
-/* Channel of our repo [plinius] (docs/PAKETIERUNG.md, hosting), from the Server lines of its
- * section in pacman.conf, which plinius-pkg channel-beta / channel-stable rewrites: stable at
- * <repo>/<arch>, beta at <repo>/beta/<arch>. 1 beta, 0 stable, -1 no [plinius] (no switch). */
+/* Channel of our repo [pocketarch] (docs/PAKETIERUNG.md, hosting), from the Server lines of its
+ * section in pacman.conf (or of [plinius], its old name), which plinius-pkg channel-beta /
+ * channel-stable rewrites: stable at <repo>/<arch>, beta at <repo>/beta/<arch>. 1 beta, 0 stable,
+ * -1 no such section (no switch). */
 static int
 plinius_channel (void)
 {
@@ -271,13 +294,30 @@ plinius_channel (void)
         const char *line = g_strstrip (lines[i]);
 
         if (line[0] == '[') {
-            section = g_str_equal (line, "[plinius]");
+            section = g_str_equal (line, "[" OWN_REPO "]") || g_str_equal (line, "[" OWN_REPO_OLD "]");
             found |= section;
         } else if (section && g_str_has_prefix (line, "Server") && strstr (line, "/beta/")) {
             return 1;
         }
     }
     return found ? 0 : -1;
+}
+
+/* Whether pacman.conf has ALARM's [aur]: its builds of packages from the Arch User Repository,
+ * off unless the owner turns them on (plinius-pkg aur-enable) */
+static gboolean
+aur_enabled (void)
+{
+    g_autofree char *text = NULL;
+    g_auto(GStrv) lines = NULL;
+
+    if (!g_file_get_contents ("/etc/pacman.conf", &text, NULL, NULL))
+        return FALSE;
+    lines = g_strsplit (text, "\n", -1);
+    for (guint i = 0; lines[i]; i++)
+        if (g_str_equal (g_strstrip (lines[i]), "[aur]"))
+            return TRUE;
+    return FALSE;
 }
 
 /* Adw.ActionRow without markup, so "Music & Video" or URLs with & stay readable */
@@ -1827,9 +1867,12 @@ typedef struct {
     gboolean flathub_guard;
     AdwSwitchRow *furihub_row;
     gboolean furihub_guard;
-    /* Beta updates: the channel of [plinius] */
+    /* Beta updates: the channel of [pocketarch] */
     AdwSwitchRow *beta_row;
     gboolean beta_guard;
+    /* ALARM's [aur] */
+    AdwSwitchRow *aur_row;
+    gboolean aur_guard;
     /* An installed app's page */
     GtkWidget *remove_button;
     GtkWidget *system_hint;
@@ -2531,7 +2574,7 @@ furihub_row_changed (AdwSwitchRow *row, GParamSpec *pspec, Software *sw)
     }
 }
 
-/* --- Beta updates: the channel of [plinius] --- */
+/* --- Beta updates: the channel of [pocketarch] --- */
 
 static void
 set_beta_row (Software *sw, gboolean active)
@@ -2606,6 +2649,85 @@ beta_row_changed (AdwSwitchRow *row, GParamSpec *pspec, Software *sw)
     adw_dialog_present (dialog, GTK_WIDGET (sw->panel));
 }
 
+/* --- The AUR: ALARM's [aur], Arch Linux ARM's builds of packages from the Arch User Repository --- */
+
+static void
+set_aur_row (Software *sw, gboolean active)
+{
+    sw->aur_guard = TRUE;
+    adw_switch_row_set_active (sw->aur_row, active);
+    sw->aur_guard = FALSE;
+}
+
+/* The switch follows pacman.conf, whatever plinius-pkg did */
+static gboolean
+aur_done (Operation *op, gint code)
+{
+    CcPanel *panel = g_weak_ref_get (&op->home);
+    Software *sw = panel ? software_of (panel) : NULL;
+    gboolean on = aur_enabled ();
+
+    if (sw && sw->aur_row)
+        set_aur_row (sw, on);
+    g_clear_object (&panel);
+    if (code == 0 && on)
+        operation_finish (op, TRUE, P_("The AUR is on"), P_("Its packages can be installed after the next system update."));
+    else if (code == 0)
+        operation_finish (op, TRUE, P_("The AUR is off"),
+                          P_("Packages installed from it stay installed, but get no more updates."));
+    else if (!common_failure (op, code))
+        operation_finish (op, FALSE, on ? P_("Could not turn off the AUR") : P_("Could not turn on the AUR"),
+                          P_("See “Details” for more information"));
+    return FALSE;
+}
+
+static void
+aur_start (Software *sw, gboolean on)
+{
+    const char *args[] = { on ? "aur-enable" : "aur-disable", NULL };
+
+    operation_start (operation_new (sw->panel, on ? P_("Turning on the AUR") : P_("Turning off the AUR"), NULL),
+                     sw->panel, args, aur_done);
+}
+
+static void
+aur_response (AdwAlertDialog *dialog, const char *response, Software *sw)
+{
+    if (g_strcmp0 (response, "enable") != 0) {
+        set_aur_row (sw, FALSE);
+        return;
+    }
+    /* Accepted once, the warning does not come again */
+    set_setting (AUR_WARNED_KEY, TRUE);
+    aur_start (sw, TRUE);
+}
+
+static void
+aur_row_changed (AdwSwitchRow *row, GParamSpec *pspec, Software *sw)
+{
+    AdwDialog *dialog;
+
+    if (sw->aur_guard)
+        return;
+    if (!adw_switch_row_get_active (row) || aur_warned ()) {
+        aur_start (sw, adw_switch_row_get_active (row));
+        return;
+    }
+    dialog = adw_alert_dialog_new (P_("Turn On the AUR?"),
+                                   P_("The packages of the Arch User Repository (AUR) are written by its users and "
+                                      "reviewed by no one: neither by Arch Linux nor by Arch Linux ARM nor by PocketArch. "
+                                      "They are rightly considered unsafe: while it is installed, a package can do "
+                                      "anything on the phone.\n\nBe extremely careful when using them, and install only "
+                                      "packages whose source you trust."));
+    adw_alert_dialog_add_response (ADW_ALERT_DIALOG (dialog), "cancel", P_("Cancel"));
+    adw_alert_dialog_add_response (ADW_ALERT_DIALOG (dialog), "enable", P_("Turn On"));
+    adw_alert_dialog_set_response_appearance (ADW_ALERT_DIALOG (dialog), "enable", ADW_RESPONSE_DESTRUCTIVE);
+    adw_alert_dialog_set_default_response (ADW_ALERT_DIALOG (dialog), "cancel");
+    adw_alert_dialog_set_close_response (ADW_ALERT_DIALOG (dialog), "cancel");
+    g_signal_connect (dialog, "response", G_CALLBACK (aur_response), sw);
+    adw_dialog_present (dialog, GTK_WIDGET (sw->panel));
+}
+
 static GtkWidget *
 build_settings (Software *sw, GtkWidget *default_apps_group, gboolean software)
 {
@@ -2653,7 +2775,8 @@ build_settings (Software *sw, GtkWidget *default_apps_group, gboolean software)
     set_furihub_row (sw, furihub_enabled ());
     g_signal_connect (sw->furihub_row, "notify::active", G_CALLBACK (furihub_row_changed), sw);
     adw_preferences_group_add (ADW_PREFERENCES_GROUP (sources), GTK_WIDGET (sw->furihub_row));
-    /* Only with our repo [plinius] in pacman.conf (not in the preview, which has plinius-local) */
+    /* Beta and the AUR only with our repo [pocketarch] in pacman.conf (not in the preview, which
+     * has plinius-local and Arch's repos, which have no [aur]) */
     if (plinius_channel () >= 0) {
         sw->beta_row = ADW_SWITCH_ROW (adw_switch_row_new ());
         adw_preferences_row_set_title (ADW_PREFERENCES_ROW (sw->beta_row), P_("Beta Updates"));
@@ -2661,6 +2784,13 @@ build_settings (Software *sw, GtkWidget *default_apps_group, gboolean software)
         set_beta_row (sw, plinius_channel () == 1);
         g_signal_connect (sw->beta_row, "notify::active", G_CALLBACK (beta_row_changed), sw);
         adw_preferences_group_add (ADW_PREFERENCES_GROUP (sources), GTK_WIDGET (sw->beta_row));
+        sw->aur_row = ADW_SWITCH_ROW (adw_switch_row_new ());
+        adw_preferences_row_set_title (ADW_PREFERENCES_ROW (sw->aur_row), "AUR");
+        adw_action_row_set_subtitle (ADW_ACTION_ROW (sw->aur_row),
+                                     P_("Arch Linux ARM’s builds from the Arch User Repository, unreviewed"));
+        set_aur_row (sw, aur_enabled ());
+        g_signal_connect (sw->aur_row, "notify::active", G_CALLBACK (aur_row_changed), sw);
+        adw_preferences_group_add (ADW_PREFERENCES_GROUP (sources), GTK_WIDGET (sw->aur_row));
     }
     adw_preferences_page_add (ADW_PREFERENCES_PAGE (page), ADW_PREFERENCES_GROUP (sources));
     return page;
@@ -2813,10 +2943,12 @@ repo_title (const char *repo)
 {
     if (repo == NULL)
         return g_strdup (P_("Installed manually"));
-    if (g_str_equal (repo, OWN_REPO))
-        return g_strdup ("Plinius");
-    if (g_strv_contains ((const char *const[]) { "core", "extra", "alarm", "aur", NULL }, repo))
+    if (g_str_equal (repo, OWN_REPO) || g_str_equal (repo, OWN_REPO_OLD))
+        return g_strdup ("PocketArch");
+    if (g_strv_contains ((const char *const[]) { "core", "extra", "alarm", NULL }, repo))
         return g_strdup ("Arch Linux ARM");
+    if (g_str_equal (repo, "aur"))
+        return g_strdup ("AUR");
     return g_strdup (repo);
 }
 

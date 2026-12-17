@@ -899,7 +899,7 @@ def test_install_shows_the_progress_and_opens_the_new_app(program, gcc_world, ph
 def test_our_build_of_an_app_is_offered_and_installed_instead_of_arch_s(program, gcc_world, phone):
     software(phone)
     phone.write("/usr/share/plinius-apps/recommended.list", "# Not preinstalled\npocketarch-waydroid\n")
-    # Arch's catalog names its own package; ALARM has it, [plinius] has our build of it
+    # Arch's catalog names its own package; ALARM has it, [pocketarch] has our build of it
     phone.app(component("id.waydro.waydroid", "Waydroid", "Android apps", pkg="waydroid",
                         categories=["System"], form_factor="mobile"),
               # Only our build exists here
@@ -908,9 +908,9 @@ def test_our_build_of_an_app_is_offered_and_installed_instead_of_arch_s(program,
               # Installed by hand as Arch's package: that one stays
               component("org.gnome.Snapshot", "Snapshot", "Camera", pkg="snapshot", categories=["System"],
                         form_factor="mobile"))
-    phone.package("pocketarch-waydroid", "1.6.3-26", repo="plinius")
-    phone.package("pocketarch-only", "1-1", repo="plinius")
-    phone.package("pocketarch-snapshot", "50-2", repo="plinius")
+    phone.package("pocketarch-waydroid", "1.6.3-26", repo="pocketarch")
+    phone.package("pocketarch-only", "1-1", repo="pocketarch")
+    phone.package("pocketarch-snapshot", "50-2", repo="pocketarch")
     phone.package("waydroid", "1.6.3-1")
     phone.package("snapshot", "50-1", installed=True)
     phone.helper(["install", "pocketarch-waydroid"])
@@ -1172,17 +1172,21 @@ def test_each_installed_app_shows_where_it_comes_from(program, gcc_world, phone)
     phone.owns(phone.desktop("org.mozilla.firefox", "Firefox"), "firefox")
     phone.package("firefox", "140.0-1", installed=True)
     phone.owns(phone.desktop("org.gnome.Calls", "Calls"), "pocketarch-gnome-calls")
-    phone.package("pocketarch-gnome-calls", "48-2", installed=True, repo="plinius")
+    phone.package("pocketarch-gnome-calls", "48-2", installed=True, repo="pocketarch")
     # Installed from a file (pacman -U): in no repo
     phone.owns(phone.desktop("org.own.Tool", "Tool"), "own-tool")
     # A repo added by hand keeps its name
     phone.owns(phone.desktop("org.extra.Repo", "Other Repo"), "other")
     phone.package("other", "1-1", installed=True, repo="myrepo")
+    # ALARM's builds from the Arch User Repository, once turned on
+    phone.owns(phone.desktop("org.browsh.Browsh", "Browsh"), "browsh")
+    phone.package("browsh", "1.8.3-1", installed=True, repo="aur")
     # Not from a package: a script in ~/.local, Android apps, web apps, a DOS game
     phone.desktop("org.local.Script", "Script")
     phone.desktop("waydroid.org.fdroid.fdroid", "F-Droid", extra="Categories=X-WayDroid-App;\n")
     # Waydroid itself has the category of its apps, but is a package of ours
     phone.owns(phone.desktop("Waydroid", "Waydroid", extra="Categories=X-WayDroid-App;Utility;\n"), "pocketarch-waydroid")
+    # Our repo under its old name, until plinius-repo-rename renamed the section
     phone.package("pocketarch-waydroid", "1.6.3-34", installed=True, repo="plinius")
     phone.desktop("plinius-webapp-0123abcd", "News")
     phone.desktop("org.plinius.DOSGame.Doom_1a2b", "Doom", extra="Categories=Game;\nX-Plinius-DOS-Game=Doom\n")
@@ -1191,15 +1195,15 @@ def test_each_installed_app_shows_where_it_comes_from(program, gcc_world, phone)
     phone.desktop("org.example.Gone", "Gone", where=exports / "applications")
     phone.flatpak(installed=[("org.example.Flat", "flathub"), ("org.example.Furi", "furihub")])
     apps = ["org.mozilla.firefox.desktop", "org.gnome.Calls.desktop", "org.own.Tool.desktop",
-            "org.extra.Repo.desktop", "org.local.Script.desktop", "waydroid.org.fdroid.fdroid.desktop", "Waydroid.desktop",
+            "org.extra.Repo.desktop", "org.browsh.Browsh.desktop", "org.local.Script.desktop", "waydroid.org.fdroid.fdroid.desktop", "Waydroid.desktop",
             "plinius-webapp-0123abcd.desktop", "org.plinius.DOSGame.Doom_1a2b.desktop",
             "org.example.Flat.desktop", "org.example.Furi.desktop", "org.example.Gone.desktop", "/bin/true --loose"]
     r = gcc_world.run(program, [settle(), call("tab", "installed"), call("list_apps", *apps),
                                 wait_for(type="AdwActionRow", text="Firefox", subtitle="Arch Linux ARM"),
                                 dump("list")])
     assert list_sources(r.dump("list")) == {
-        "Firefox": "Arch Linux ARM", "Calls": "Plinius", "Tool": "Installed manually", "Other Repo": "myrepo",
-        "Script": "Installed manually", "F-Droid": "Android", "Waydroid": "Plinius", "News": "Web App", "Doom": "DOS Installer",
+        "Firefox": "Arch Linux ARM", "Calls": "PocketArch", "Tool": "Installed manually", "Other Repo": "myrepo", "Browsh": "AUR",
+        "Script": "Installed manually", "F-Droid": "Android", "Waydroid": "PocketArch", "News": "Web App", "Doom": "DOS Installer",
         "Flat": "Flathub", "Furi": "FuriHub", "Gone": "Flatpak", "Loose": None}
     # One pacman call for all files outside Flatpak; Android apps, web apps and games not asked
     qo = [c for c in phone.progs.calls("pacman") if c[0] == "-Qo"]
@@ -1213,9 +1217,9 @@ def test_the_repo_an_installed_version_came_from(program, gcc_world, phone):
     phone.owns(phone.desktop("org.a.Newer", "Newer"), "newer")
     phone.owns(phone.desktop("org.a.Both", "Both"), "both")
     # Ours has a newer version waiting (marker translated, colon not), Arch's has the installed one
-    phone.sync += ["plinius newer 2-1 [installiert: 1-1]", "extra newer 1-1 [installiert]",
+    phone.sync += ["pocketarch newer 2-1 [installiert: 1-1]", "extra newer 1-1 [installiert]",
                    # The same version in both: the first repo, as pacman takes it
-                   "plinius both 3-1 [installed]", "extra both 3-1 [installed]",
+                   "pocketarch both 3-1 [installed]", "extra both 3-1 [installed]",
                    "extra notinstalled 1-1", "broken"]
     phone._pacman()
     # pacman's warnings among the owners are no owners
@@ -1224,8 +1228,8 @@ def test_the_repo_an_installed_version_came_from(program, gcc_world, phone):
                          f"{gcc_world.data_dir}/applications/org.a.Newer.desktop is owned by newer 1-1\n"
                          f"{gcc_world.data_dir}/applications/org.a.Both.desktop is owned by both 3-1\n")
     r = gcc_world.run(program, [settle(), call("tab", "installed"), call("list_apps", "org.a.Newer.desktop", "org.a.Both.desktop"),
-                                wait_for(type="AdwActionRow", text="Both", subtitle="Plinius"), dump("list")])
-    assert list_sources(r.dump("list")) == {"Newer": "Arch Linux ARM", "Both": "Plinius"}
+                                wait_for(type="AdwActionRow", text="Both", subtitle="PocketArch"), dump("list")])
+    assert list_sources(r.dump("list")) == {"Newer": "Arch Linux ARM", "Both": "PocketArch"}
 
 
 def test_only_flatpak_apps_ask_only_flatpak(program, gcc_world, phone):
@@ -1314,7 +1318,7 @@ def flatpak_catalog(phone, furihub=False):
     phone.package("gnome-music")
     phone.package("gnome-control-center", "51.1-1")
     phone.package("pocketarch-gnome-control-center", "51.1-96", installed=True, provides=["gnome-control-center=51.1"],
-                  repo="plinius")
+                  repo="pocketarch")
     phone.flatpak(installed=[("org.gnome.Music", "flathub")],
                   furihub=["app/org.example.Furi/aarch64/stable"] if furihub else [])
 
@@ -1376,19 +1380,27 @@ def Screen_nodes(node):
     return list(Node(node).walk())
 
 
-PLINIUS_STABLE = "[options]\nArchitecture = aarch64\n\n[core]\nInclude = mirrorlist\n\n[plinius]\n" \
+PLINIUS_STABLE = "[options]\nArchitecture = aarch64\n\n[core]\nInclude = mirrorlist\n\n[pocketarch]\n" \
                  "Server = https://plinius.example.org/repo/$arch\n"
-PLINIUS_BETA = "[options]\n[plinius]\n  Server = https://plinius.example.org/repo/beta/$arch  \n[extra]\n"
+PLINIUS_BETA = "[options]\n[pocketarch]\n  Server = https://plinius.example.org/repo/beta/$arch  \n[extra]\n"
+AUR = "\n[aur]\nInclude = /etc/pacman.d/mirrorlist\n"
+AUR_SUBTITLE = "Arch Linux ARM’s builds from the Arch User Repository, unreviewed"
 
 
-def test_settings_tab_shows_the_sources(program, gcc_world, phone):
+@pytest.mark.parametrize("name", ["pocketarch", "plinius"])
+def test_settings_tab_shows_the_sources(program, gcc_world, phone, name):
+    # plinius: the section's old name, until plinius-repo-rename renamed it
     software(phone, flathub=True)
-    phone.write("/etc/pacman.conf", PLINIUS_BETA)
+    phone.write("/etc/pacman.conf", PLINIUS_BETA.replace("[pocketarch]", f"[{name}]"))
     r = gcc_world.run(program, [settle(), select_tab("settings"), dump("settings")])
     assert sources(r.dump("settings")) == [
         ("Flathub", "Flatpak apps, independent of system updates", True),
         ("FuriHub", "Phone apps from the FuriLabs community, needs Flathub", False),
-        ("Beta Updates", "New Plinius versions before their release", True)]
+        ("Beta Updates", "New Plinius versions before their release", True),
+        ("AUR", AUR_SUBTITLE, False)]
+    phone.write("/etc/pacman.conf", PLINIUS_BETA + AUR)
+    r = gcc_world.run(program, [settle(), select_tab("settings"), dump("settings")])
+    assert sources(r.dump("settings"))[-1] == ("AUR", AUR_SUBTITLE, True)
 
 
 @pytest.mark.parametrize("conf", [None, "[options]\n[core]\nServer = https://example.org/beta/x\n"])
@@ -1432,6 +1444,10 @@ SOURCE_CASES = [
     ("Beta Updates", True, "Turn On Beta Updates?", ["channel-beta"], 1, "Could not change the update channel", False),
     ("Beta Updates", False, None, ["channel-stable"], 0, "Beta updates are off", False),
     ("Beta Updates", False, None, ["channel-stable"], 9, "Another operation is running", True),
+    ("AUR", True, "Turn On the AUR?", ["aur-enable"], 0, "The AUR is on", True),
+    ("AUR", True, "Turn On the AUR?", ["aur-enable"], 1, "Could not turn on the AUR", False),
+    ("AUR", False, None, ["aur-disable"], 0, "The AUR is off", False),
+    ("AUR", False, None, ["aur-disable"], 1, "Could not turn off the AUR", True),
 ]
 
 
@@ -1441,11 +1457,14 @@ def test_source_switches_follow_plinius_pkg(program, gcc_world, phone, row, on, 
     furihub = row == "FuriHub" and not on
     software(phone, flathub=flathub, furihub=furihub)
     beta = row == "Beta Updates" and not on
-    phone.write("/etc/pacman.conf", PLINIUS_BETA if beta else PLINIUS_STABLE)
+    aur = row == "AUR" and not on
+    phone.write("/etc/pacman.conf", (PLINIUS_BETA if beta else PLINIUS_STABLE) + (AUR if aur else ""))
     # What plinius-pkg changes on success
     write = {}
     if code == 0 and row == "Beta Updates":
         write = {str(phone.path("/etc/pacman.conf")): PLINIUS_STABLE if beta else PLINIUS_BETA}
+    if code == 0 and row == "AUR":
+        write = {str(phone.path("/etc/pacman.conf")): PLINIUS_STABLE + ("" if aur else AUR)}
     phone.helper(args, lines=["::plinius:: flathub"], code=code, write=write)
     if code == 0 and row in ("Flathub", "FuriHub"):
         remotes = (["flathub"] if (row == "Flathub" and on) or row == "FuriHub" else []) + \
@@ -1468,7 +1487,7 @@ def test_source_switches_follow_plinius_pkg(program, gcc_world, phone, row, on, 
         assert r.dump("result").has(type="GtkButton", text="Go to Updates")
 
 
-@pytest.mark.parametrize("row", ["Flathub", "FuriHub", "Beta Updates"])
+@pytest.mark.parametrize("row", ["Flathub", "FuriHub", "Beta Updates", "AUR"])
 def test_cancelled_turn_on_leaves_the_switch_off(program, gcc_world, phone, row):
     software(phone)
     phone.write("/etc/pacman.conf", PLINIUS_STABLE)
@@ -1476,6 +1495,31 @@ def test_cancelled_turn_on_leaves_the_switch_off(program, gcc_world, phone, row)
                                 wait_for(type="AdwAlertDialog"), answer("Cancel"), settle(), dump("after")])
     assert {n: a for n, _s, a in sources(r.dump("after"))}[row] is False
     assert phone.helper_calls() == []
+    # A warning not accepted comes again next time
+    settings = gcc_world.home / ".config/plinius-software/settings.ini"
+    assert "aur-warned" not in (settings.read_text() if settings.exists() else "")
+
+
+def test_aur_warning_comes_once(program, gcc_world, phone):
+    # Accepted once, it is remembered (settings.ini, shared with the app) and not asked again
+    software(phone)
+    phone.write("/etc/pacman.conf", PLINIUS_STABLE)
+    phone.helper(["aur-enable"], code=1)
+    r = gcc_world.run(program, [settle(), select_tab("settings"), set_active(True, type="AdwSwitchRow", text="AUR"),
+                                wait_for(type="AdwAlertDialog"), dump("ask"), answer("Turn On"),
+                                wait_for(type="GtkLabel", text="Could not turn on the AUR", timeout=10000)])
+    dialog = r.dump("ask").one(type="AdwAlertDialog")
+    assert dialog["text"] == "Turn On the AUR?"
+    assert "rightly considered unsafe" in dialog["subtitle"] and "extremely careful" in dialog["subtitle"]
+    settings = gcc_world.home / ".config/plinius-software/settings.ini"
+    assert "aur-warned=true" in settings.read_text()
+    phone.helper(["aur-enable"], code=0, write={str(phone.path("/etc/pacman.conf")): PLINIUS_STABLE + AUR})
+    r = gcc_world.run(program, [settle(), select_tab("settings"), set_active(True, type="AdwSwitchRow", text="AUR"),
+                                wait_for(type="GtkLabel", text="The AUR is on", timeout=10000), dump("result"),
+                                click(type="GtkButton", text="Done"), settle(), dump("after")])
+    assert not r.dump("result").has(type="AdwAlertDialog")
+    assert phone.helper_calls()[-1] == ["aur-enable"]
+    assert {n: a for n, _s, a in sources(r.dump("after"))}["AUR"] is True
 
 
 def test_furihub_on_turns_flathub_on_too(program, gcc_world, phone):

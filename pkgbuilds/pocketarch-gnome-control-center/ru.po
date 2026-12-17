@@ -5920,3 +5920,36 @@ msgstr "Ежедневное использование телефона, лим
 
 msgid "Screen Time;Usage;Limit;Break;"
 msgstr "Экранное время;Использование;Лимит;Перерыв;"
+
+msgid "Arch Linux ARM’s builds from the Arch User Repository, unreviewed"
+msgstr "Пакеты из Arch User Repository, собранные Arch Linux ARM, без проверки"
+
+msgid "Turn On the AUR?"
+msgstr "Включить AUR?"
+
+msgid "The packages of the Arch User Repository (AUR) are written by its users and reviewed by no one: neither by Arch Linux nor by Arch Linux ARM nor by PocketArch. They are rightly considered unsafe: while it is installed, a package can do anything on the phone.\n\nBe extremely careful when using them, and install only packages whose source you trust."
+msgstr "Пакеты Arch User Repository (AUR) пишут его пользователи, и никто их не проверяет: ни Arch Linux, ни Arch Linux ARM, ни PocketArch. Их справедливо считают небезопасными: пока пакет установлен, он может делать на телефоне что угодно.\n\nПользуйтесь ими с крайней осторожностью и устанавливайте только пакеты, источнику которых доверяете."
+
+msgid "The AUR is on"
+msgstr "AUR включён"
+
+msgid "Its packages can be installed after the next system update."
+msgstr "Его пакеты можно будет установить после следующего обновления системы."
+
+msgid "The AUR is off"
+msgstr "AUR отключён"
+
+msgid "Packages installed from it stay installed, but get no more updates."
+msgstr "Установленные из него пакеты остаются, но больше не получают обновлений."
+
+msgid "Could not turn off the AUR"
+msgstr "Не удалось отключить AUR"
+
+msgid "Could not turn on the AUR"
+msgstr "Не удалось включить AUR"
+
+msgid "Turning on the AUR"
+msgstr "Включение AUR"
+
+msgid "Turning off the AUR"
+msgstr "Отключение AUR"

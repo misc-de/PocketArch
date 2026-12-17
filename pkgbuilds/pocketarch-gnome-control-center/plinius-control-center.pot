@@ -6344,3 +6344,36 @@ msgstr ""
 
 msgid "Screen Time;Usage;Limit;Break;"
 msgstr ""
+
+msgid "Arch Linux ARM’s builds from the Arch User Repository, unreviewed"
+msgstr ""
+
+msgid "Turn On the AUR?"
+msgstr ""
+
+msgid "The packages of the Arch User Repository (AUR) are written by its users and reviewed by no one: neither by Arch Linux nor by Arch Linux ARM nor by PocketArch. They are rightly considered unsafe: while it is installed, a package can do anything on the phone.\n\nBe extremely careful when using them, and install only packages whose source you trust."
+msgstr ""
+
+msgid "The AUR is on"
+msgstr ""
+
+msgid "Its packages can be installed after the next system update."
+msgstr ""
+
+msgid "The AUR is off"
+msgstr ""
+
+msgid "Packages installed from it stay installed, but get no more updates."
+msgstr ""
+
+msgid "Could not turn off the AUR"
+msgstr ""
+
+msgid "Could not turn on the AUR"
+msgstr ""
+
+msgid "Turning on the AUR"
+msgstr ""
+
+msgid "Turning off the AUR"
+msgstr ""

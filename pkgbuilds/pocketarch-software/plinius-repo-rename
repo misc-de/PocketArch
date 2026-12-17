@@ -1,0 +1,55 @@
+#!/bin/bash
+# Our repo is [pocketarch] (it was [plinius]): renames the section in pacman.conf and moves the
+# sync database along (the same file under the new name, its signature is over the content), so
+# pacman knows our packages under the new name before the next update. The server has the
+# database under both names (tools/lib.sh repo_names). Only the section header changes: its
+# Server and SigLevel lines stay as they are. With --drop-aur it also drops the [aur] section
+# ALARM's pacman brings, and its database: the AUR is off unless the owner turns it on in
+# Settings (plinius-pkg aur-enable), so the install script passes it once, on the update to the
+# first version with the switch and on a new installation. A second run changes nothing.
+#
+# Usage: plinius-repo-rename [--drop-aur] (as root)
+#        PLINIUS_PACMAN_CONF and PLINIUS_PACMAN_DB override /etc/pacman.conf and its DBPath
+set -euo pipefail
+
+drop_aur=0
+case ${1:-} in
+	--drop-aur) drop_aur=1 ;;
+	"") ;;
+	*) echo "usage: plinius-repo-rename [--drop-aur]" >&2; exit 2 ;;
+esac
+conf=${PLINIUS_PACMAN_CONF:-/etc/pacman.conf}
+[[ -f $conf ]] || exit 0
+db=${PLINIUS_PACMAN_DB:-$(pacman-conf --config "$conf" DBPath 2>/dev/null || echo /var/lib/pacman/)}
+syncdir=${db%/}/sync
+
+renamed=0 dropped=0
+grep -qx '\[plinius\]' "$conf" && renamed=1
+((drop_aur)) && grep -qx '\[aur\]' "$conf" && dropped=1
+if ((renamed || dropped)); then
+	tmp=$(mktemp "$(dirname "$conf")/.pacman.conf.XXXXXX")
+	trap 'rm -f "$tmp"' EXIT
+	# A [pocketarch] section already there wins: pacman refuses a repo named twice
+	awk -v have="$(grep -cx '\[pocketarch\]' "$conf" || true)" -v drop_aur=$drop_aur '
+		/^\[/ { skip = (($0 == "[aur]" && drop_aur) || ($0 == "[plinius]" && have > 0)) }
+		skip { next }
+		$0 == "[plinius]" { print "[pocketarch]"; next }
+		{ print }' "$conf" > "$tmp"
+	chmod --reference="$conf" "$tmp"
+	chown --reference="$conf" "$tmp"
+	sync "$tmp"
+	mv -f "$tmp" "$conf"
+	trap - EXIT
+	((renamed == 0)) || echo "plinius-repo-rename: $conf: [plinius] is [pocketarch] now"
+	((dropped == 0)) || echo "plinius-repo-rename: $conf: [aur] dropped"
+fi
+
+# A database and its signature move together: a pocketarch.db already there keeps its own
+for f in db files; do
+	if [[ -e $syncdir/plinius.$f && ! -e $syncdir/pocketarch.$f && ! -e $syncdir/pocketarch.$f.sig ]]; then
+		mv -f "$syncdir/plinius.$f" "$syncdir/pocketarch.$f"
+		[[ ! -e $syncdir/plinius.$f.sig ]] || mv -f "$syncdir/plinius.$f.sig" "$syncdir/pocketarch.$f.sig"
+	fi
+	rm -f "$syncdir/plinius.$f" "$syncdir/plinius.$f.sig"
+	((drop_aur == 0)) || rm -f "$syncdir/aur.$f" "$syncdir/aur.$f.sig"
+done

@@ -5894,3 +5894,36 @@ msgstr "Utilização diária do telefone, limites e pausas"
 
 msgid "Screen Time;Usage;Limit;Break;"
 msgstr "Tempo de ecrã;Utilização;Limite;Pausa;"
+
+msgid "Arch Linux ARM’s builds from the Arch User Repository, unreviewed"
+msgstr "Pacotes do Arch User Repository compilados pelo Arch Linux ARM, não verificados"
+
+msgid "Turn On the AUR?"
+msgstr "Ativar o AUR?"
+
+msgid "The packages of the Arch User Repository (AUR) are written by its users and reviewed by no one: neither by Arch Linux nor by Arch Linux ARM nor by PocketArch. They are rightly considered unsafe: while it is installed, a package can do anything on the phone.\n\nBe extremely careful when using them, and install only packages whose source you trust."
+msgstr "Os pacotes do Arch User Repository (AUR) são escritos pelos seus utilizadores e ninguém os verifica: nem o Arch Linux, nem o Arch Linux ARM, nem o PocketArch. São, com razão, considerados inseguros: enquanto estiver instalado, um pacote pode fazer tudo no telefone.\n\nTenha extremo cuidado ao usá-los e instale apenas pacotes cuja origem seja de confiança."
+
+msgid "The AUR is on"
+msgstr "O AUR está ativado"
+
+msgid "Its packages can be installed after the next system update."
+msgstr "Os seus pacotes poderão ser instalados após a próxima atualização do sistema."
+
+msgid "The AUR is off"
+msgstr "O AUR está desativado"
+
+msgid "Packages installed from it stay installed, but get no more updates."
+msgstr "Os pacotes instalados a partir dele continuam instalados, mas deixam de receber atualizações."
+
+msgid "Could not turn off the AUR"
+msgstr "Não foi possível desativar o AUR"
+
+msgid "Could not turn on the AUR"
+msgstr "Não foi possível ativar o AUR"
+
+msgid "Turning on the AUR"
+msgstr "A ativar o AUR"
+
+msgid "Turning off the AUR"
+msgstr "A desativar o AUR"

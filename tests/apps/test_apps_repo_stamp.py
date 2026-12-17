@@ -1,4 +1,4 @@
-# plinius-repo-stamp (pkgbuilds/pocketarch-software): the freshness stamp of [plinius] checked
+# plinius-repo-stamp (pkgbuilds/pocketarch-software): the freshness stamp of [pocketarch] checked
 # against the database pacman fetched: signature (trusted, not revoked), channel, replay against
 # the user's and the system-wide state, age, the database and signature hashes the stamp names,
 # the grace period before HASH_REQUIRED_FROM, the answers of the server, and the exit codes that
@@ -52,7 +52,7 @@ class Clock:
 
 @pytest.fixture
 def stamp(mod, gpg_keys, tmp_path, monkeypatch, capsys):
-    """A [plinius] server with a signed stamp naming the local database; returns helpers."""
+    """A [pocketarch] server with a signed stamp naming the local database; returns helpers."""
     keys, trusted, attacker = gpg_keys
     keyring = tmp_path / "keyrings"
     keyring.mkdir()
@@ -60,7 +60,7 @@ def stamp(mod, gpg_keys, tmp_path, monkeypatch, capsys):
     (keyring / "plinius-trusted").write_text(f"{trusted}:4:\n")
     (keyring / "plinius-revoked").write_text("")
     conf = tmp_path / "pacman.conf"
-    conf.write_text(f"[options]\nArchitecture = auto\n[plinius]\nServer = {STABLE}\n")
+    conf.write_text(f"[options]\nArchitecture = auto\n[pocketarch]\nServer = {STABLE}\n")
     monkeypatch.setattr(mod, "PACMAN_CONF", str(conf))
     monkeypatch.setattr(mod, "KEYRING", str(keyring / "plinius.gpg"))
     monkeypatch.setattr(mod, "TRUSTED", str(keyring / "plinius-trusted"))
@@ -74,9 +74,9 @@ def stamp(mod, gpg_keys, tmp_path, monkeypatch, capsys):
 
     sync = tmp_path / "sync"
     sync.mkdir()
-    db = sync / "plinius.db"
+    db = sync / "pocketarch.db"
     db.write_bytes(b"the database pacman fetched")
-    (sync / "plinius.db.sig").write_bytes(b"its signature")
+    (sync / "pocketarch.db.sig").write_bytes(b"its signature")
     server = {"files": {}, "calls": []}
 
     def urlopen(req, timeout=None):
@@ -100,7 +100,7 @@ def stamp(mod, gpg_keys, tmp_path, monkeypatch, capsys):
     class Stamp:
         @staticmethod
         def use_server(url):
-            conf.write_text(f"[plinius]\nServer = {url}\n")
+            conf.write_text(f"[pocketarch]\nServer = {url}\n")
 
         @staticmethod
         def serve(channel="stable", when=None, by=trusted, db_hash=True, sig_hash=True, text=None):
@@ -108,12 +108,12 @@ def stamp(mod, gpg_keys, tmp_path, monkeypatch, capsys):
             if text is None:
                 text = f"channel={channel}\ntime={int(time.time()) - 3600 if when is None else when}\n"
                 if db_hash is not None:
-                    text += f"db=plinius.db.tar.gz\ndb_sha256={sha(db) if db_hash is True else db_hash}\n"
+                    text += f"db=pocketarch.db.tar.gz\ndb_sha256={sha(db) if db_hash is True else db_hash}\n"
                 if sig_hash is not None:
-                    text += f"sig_sha256={sha(sync / 'plinius.db.sig') if sig_hash is True else sig_hash}\n"
+                    text += f"sig_sha256={sha(sync / 'pocketarch.db.sig') if sig_hash is True else sig_hash}\n"
             data = text.encode()
-            server["files"]["plinius.stamp"] = data
-            server["files"]["plinius.stamp.sig"] = keys.sign(by, data)
+            server["files"]["pocketarch.stamp"] = data
+            server["files"]["pocketarch.stamp.sig"] = keys.sign(by, data)
             return data
 
         @staticmethod
@@ -142,18 +142,35 @@ def stamp(mod, gpg_keys, tmp_path, monkeypatch, capsys):
     return Stamp
 
 
-# --- Server of [plinius] -------------------------------------------------------------------------
+# --- Server of our repo --------------------------------------------------------------------------
 
-def test_plinius_server(mod, tmp_path, monkeypatch):
+def test_own_server(mod, tmp_path, monkeypatch):
     conf = tmp_path / "pacman.conf"
     monkeypatch.setattr(mod, "PACMAN_CONF", str(conf))
-    assert mod.plinius_server() is None  # no file
+    assert mod.own_server() == (None, None)  # no file
     conf.write_text("[options]\nArchitecture = auto\n[core]\nServer = https://other/core\n"
-                    "[plinius]\nSigLevel = Required\nServer=https://plinius.example/repo/beta/$arch\n"
+                    "[pocketarch]\nSigLevel = Required\nServer=https://plinius.example/repo/beta/$arch\n"
                     "Server = https://second/\n")
-    assert mod.plinius_server() == "https://plinius.example/repo/beta/$arch"
-    conf.write_text("[core]\nServer = https://other/core\n[plinius]\nSigLevel = Never\n")
-    assert mod.plinius_server() is None
+    assert mod.own_server() == ("https://plinius.example/repo/beta/$arch", "pocketarch")
+    conf.write_text("[core]\nServer = https://other/core\n[pocketarch]\nSigLevel = Never\n")
+    assert mod.own_server() == (None, None)
+    # The section's old name, until plinius-repo-rename renamed it; the new one wins
+    conf.write_text("[plinius]\nServer = https://old.example/repo/$arch\n")
+    assert mod.own_server() == ("https://old.example/repo/$arch", "plinius")
+    conf.write_text("[plinius]\nServer = https://old.example/repo/$arch\n[broken\n"
+                    "[pocketarch]\nServer = https://new.example/repo/$arch\n")
+    assert mod.own_server() == ("https://new.example/repo/$arch", "pocketarch")
+
+
+def test_stamp_under_the_old_name_until_renamed(stamp, tmp_path):
+    # pacman.conf still has [plinius]: the server has the same stamp as plinius.stamp too
+    data = stamp.serve()
+    stamp.state["files"]["plinius.stamp"] = data
+    stamp.state["files"]["plinius.stamp.sig"] = stamp.state["files"].pop("pocketarch.stamp.sig")
+    del stamp.state["files"]["pocketarch.stamp"]
+    (tmp_path / "pacman.conf").write_text(f"[plinius]\nServer = {STABLE}\n")
+    assert stamp.check()[1]["result"] == "ok"
+    assert [u.rsplit("/", 1)[1] for u in stamp.state["calls"]] == ["plinius.stamp", "plinius.stamp.sig"]
 
 
 def test_no_check_without_https_server(stamp, tmp_path):
@@ -162,7 +179,7 @@ def test_no_check_without_https_server(stamp, tmp_path):
     for url in ("file:///srv/repo/$arch", "http://plinius.example/repo/$arch"):
         stamp.use_server(url)
         assert stamp.check() == (0, {"result": "skip",
-                                     "message": "no https server for [plinius], nothing to check"})
+                                     "message": "no https server for [pocketarch], nothing to check"})
     assert stamp.state["calls"] == []
 
 
@@ -175,7 +192,7 @@ def test_fresh_stamp_matching_the_database_passes_and_is_remembered(stamp, mod):
     assert rc == 0
     assert verdict == {"result": "ok", "channel": "stable", "time": when, "days": 0,
                        "message": "the stamp of stable matches the database"}
-    assert stamp.state["calls"] == [STABLE + "/plinius.stamp", STABLE + "/plinius.stamp.sig"]
+    assert stamp.state["calls"] == [STABLE + "/pocketarch.stamp", STABLE + "/pocketarch.stamp.sig"]
     seen = stamp.seen()
     assert seen["time"] == when and seen["hashed"] is True and abs(seen["checked"] - time.time()) < 60
     # As a user, the system-wide state is only read
@@ -312,17 +329,17 @@ def test_unsigned_or_badly_signed_stamp(stamp, change):
     data = stamp.serve(when=when)
     files = stamp.state["files"]
     if change == "tampered":
-        files["plinius.stamp"] = data.replace(f"time={when}".encode(), f"time={when + 10 ** 6}".encode())
+        files["pocketarch.stamp"] = data.replace(f"time={when}".encode(), f"time={when + 10 ** 6}".encode())
     elif change == "attacker":
         stamp.serve(when=when, by=stamp.attacker_fpr)
     elif change == "garbage":
-        files["plinius.stamp.sig"] = b"\x89not a signature"
+        files["pocketarch.stamp.sig"] = b"\x89not a signature"
     elif change == "truncated":
-        files["plinius.stamp.sig"] = files["plinius.stamp.sig"][:20]
+        files["pocketarch.stamp.sig"] = files["pocketarch.stamp.sig"][:20]
     elif change == "swapped":
-        files["plinius.stamp"], files["plinius.stamp.sig"] = files["plinius.stamp.sig"], files["plinius.stamp"]
+        files["pocketarch.stamp"], files["pocketarch.stamp.sig"] = files["pocketarch.stamp.sig"], files["pocketarch.stamp"]
     else:
-        files["plinius.stamp.sig"] = b""
+        files["pocketarch.stamp.sig"] = b""
     rc, verdict = stamp.check()
     assert (rc, verdict["result"]) == (1, "unsigned")
     assert verdict["message"] == "the stamp is not signed by a trusted Plinius key"
@@ -376,7 +393,7 @@ def test_broken_armored_keyring_is_no_trust(stamp, keyring):
 
 def test_signature_needs_trusted_list_and_keyring(stamp, mod):
     data = stamp.serve()
-    sig = stamp.state["files"]["plinius.stamp.sig"]
+    sig = stamp.state["files"]["pocketarch.stamp.sig"]
     assert mod.signed(data, sig)
     os.remove(stamp.keyrings / "plinius-trusted")
     assert not mod.signed(data, sig)
@@ -389,7 +406,7 @@ def test_signature_needs_trusted_list_and_keyring(stamp, mod):
 def test_signature_with_only_the_attacker_trusted(stamp, mod):
     data = stamp.serve()
     (stamp.keyrings / "plinius-trusted").write_text(f"{stamp.attacker_fpr}:4:\n")
-    assert not mod.signed(data, stamp.state["files"]["plinius.stamp.sig"])
+    assert not mod.signed(data, stamp.state["files"]["pocketarch.stamp.sig"])
 
 
 @pytest.mark.parametrize("error", [FileNotFoundError("gpgv"), subprocess.TimeoutExpired("gpgv", 30)])
@@ -399,7 +416,7 @@ def test_signature_without_a_working_gpgv(stamp, mod, monkeypatch, error):
     def run(cmd, **kwargs):
         raise error
     monkeypatch.setattr(mod.subprocess, "run", run)
-    assert not mod.signed(data, stamp.state["files"]["plinius.stamp.sig"])
+    assert not mod.signed(data, stamp.state["files"]["pocketarch.stamp.sig"])
 
 
 def test_gpgv_success_without_a_valid_signature_line(stamp, mod, monkeypatch):
@@ -447,17 +464,17 @@ def test_database_other_than_the_stamped_one_is_a_mismatch(stamp):
 
 def test_signature_other_than_the_stamped_one_is_a_mismatch(stamp):
     stamp.serve()
-    (stamp.db.parent / "plinius.db.sig").write_bytes(b"another signature")
+    (stamp.db.parent / "pocketarch.db.sig").write_bytes(b"another signature")
     assert stamp.check()[:1] == (3,)
 
 
 def test_signature_hash_only_compared_when_the_signature_is_there(stamp):
-    # SigLevel DatabaseOptional: pacman may have fetched no plinius.db.sig
+    # SigLevel DatabaseOptional: pacman may have fetched no pocketarch.db.sig
     stamp.serve()
-    os.remove(stamp.db.parent / "plinius.db.sig")
+    os.remove(stamp.db.parent / "pocketarch.db.sig")
     assert stamp.check()[1]["result"] == "ok"
     # A stamp without sig_sha256 checks the database alone
-    (stamp.db.parent / "plinius.db.sig").write_bytes(b"whatever")
+    (stamp.db.parent / "pocketarch.db.sig").write_bytes(b"whatever")
     stamp.serve(sig_hash=None)
     assert stamp.check()[1]["result"] == "ok"
 
@@ -549,7 +566,7 @@ def test_missing_stamp_before_and_after_the_first_one(stamp):
 def test_missing_signature_counts_as_missing_stamp(stamp):
     stamp.serve()
     stamp.check()
-    del stamp.state["files"]["plinius.stamp.sig"]
+    del stamp.state["files"]["pocketarch.stamp.sig"]
     assert stamp.check()[1]["result"] == "missing"
 
 
@@ -559,7 +576,7 @@ def test_missing_stamp_after_the_deadline_is_a_warning_on_a_new_device(stamp, mo
 
 
 def test_http_error(stamp):
-    stamp.state["files"]["plinius.stamp"] = urllib.error.HTTPError("u", 500, "x", {}, None)
+    stamp.state["files"]["pocketarch.stamp"] = urllib.error.HTTPError("u", 500, "x", {}, None)
     rc, verdict = stamp.check()
     assert (rc, verdict["result"], verdict["status"]) == (4, "http", 500)
     assert verdict["message"] == "the update server refused its stamp (HTTP 500)"
@@ -569,25 +586,25 @@ def test_http_error(stamp):
 @pytest.mark.parametrize("error", [urllib.error.URLError("offline"), TimeoutError(), ConnectionResetError(),
                                    ValueError("bad URL")])
 def test_unreachable_after_one_retry(stamp, mod, error):
-    stamp.state["files"]["plinius.stamp"] = error
+    stamp.state["files"]["pocketarch.stamp"] = error
     rc, verdict = stamp.check()
     assert (rc, verdict["result"]) == (4, "unreachable")
     assert verdict["message"] == "the update server did not hand out its stamp"
     assert stamp.clock.slept == [mod.RETRY_DELAY]
-    assert stamp.state["calls"] == [STABLE + "/plinius.stamp"] * 2
+    assert stamp.state["calls"] == [STABLE + "/pocketarch.stamp"] * 2
 
 
 def test_a_second_try_that_works_is_checked_as_usual(stamp, mod):
     data = stamp.serve()
     answers = [ConnectionResetError(), data]
-    stamp.state["files"]["plinius.stamp"] = lambda: answers.pop(0)
+    stamp.state["files"]["pocketarch.stamp"] = lambda: answers.pop(0)
     assert stamp.check()[1]["result"] == "ok"
     assert stamp.clock.slept == [mod.RETRY_DELAY]
 
 
 def test_stamp_is_read_up_to_its_size_limit(stamp, mod):
     stamp.serve()
-    stamp.state["files"]["plinius.stamp"] += b"x" * (2 * mod.MAX_SIZE)
+    stamp.state["files"]["pocketarch.stamp"] += b"x" * (2 * mod.MAX_SIZE)
     # Only the first MAX_SIZE bytes are read: the signature no longer matches them
     assert stamp.check()[1]["result"] == "unsigned"
 
@@ -630,13 +647,13 @@ def test_command_line_errors(mod, capsys, monkeypatch, argv, error):
 def test_user_state_without_a_value_is_none(mod, monkeypatch, capsys):
     calls = []
     monkeypatch.setattr(mod, "check", lambda db, user_state: calls.append((db, user_state)) or {"result": "skip"})
-    assert mod.main(["plinius-repo-stamp", "check", "--db", "/x/plinius.db", "--user-state"]) == 0
-    assert calls == [("/x/plinius.db", None)]
+    assert mod.main(["plinius-repo-stamp", "check", "--db", "/x/pocketarch.db", "--user-state"]) == 0
+    assert calls == [("/x/pocketarch.db", None)]
 
 
 @pytest.mark.parametrize("verdict, code, message", [
     ({"result": "ok", "channel": "beta"}, 0, "the stamp of beta matches the database"),
-    ({"result": "skip"}, 0, "no https server for [plinius], nothing to check"),
+    ({"result": "skip"}, 0, "no https server for [pocketarch], nothing to check"),
     ({"result": "none"}, 0, "the update server has no stamp yet"),
     ({"result": "stale", "days": 40}, 2, "the stamp is 40 days old"),
     ({"result": "mismatch"}, 3, "the database does not match the stamp"),
@@ -685,7 +702,7 @@ ANDROID = b'{"version": "23.2-20261128"}\n'
 def serve_android(stamp, data=ANDROID, named=None, channel="stable", when=None):
     """A stamp naming android.json by its SHA-256 (named: another hash, False: none), and the file."""
     text = f"channel={channel}\ntime={int(time.time()) - 3600 if when is None else when}\n"
-    text += f"db=plinius.db.tar.gz\ndb_sha256={hashlib.sha256(stamp.db.read_bytes()).hexdigest()}\n"
+    text += f"db=pocketarch.db.tar.gz\ndb_sha256={hashlib.sha256(stamp.db.read_bytes()).hexdigest()}\n"
     if named is not False:
         text += f"android=android.json\nandroid_sha256={named or hashlib.sha256(ANDROID).hexdigest()}\n"
     stamp.serve(text=text)

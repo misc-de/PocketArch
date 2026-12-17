@@ -12,6 +12,7 @@
 #         plinius-pkg flathub-enable | flathub-disable | furihub-enable | furihub-disable
 #         plinius-pkg flatpak-install REF | flatpak-remove APP-ID
 #         plinius-pkg channel-beta | channel-stable
+#         plinius-pkg aur-enable | aur-disable
 # Exit:   0 ok (upgrade: system packages changed; /run/plinius-pkg/restart.json says which
 #         restart brings them into use, see plinius-restart), 1 error,
 #         3 database newer than the system (upgrade first),
@@ -22,7 +23,7 @@
 #         upgrade, which then leaves the system packages alone and only updates Flatpak apps),
 #         9 another package operation is running, 10 upgrade: battery too low, no charger,
 #         11 cannot disable Flathub, FuriHub is on and needs its runtimes,
-#         12 upgrade: the database of [plinius] does not match the signed stamp of its server
+#         12 upgrade: the database of [pocketarch] does not match the signed stamp of its server
 #         (plinius-repo-stamp); the sync databases are put back, nothing is installed,
 #         13 upgrade: only the Android image for Waydroid changed (plinius-android-image)
 #
@@ -42,7 +43,7 @@ UNIT=plinius-pkg.service
 RUN=/run/plinius-pkg
 # Which running programs still use replaced files (see there)
 RESTART=/usr/lib/plinius-software/plinius-restart
-# Checks the freshness stamp of [plinius] against the database pacman fetched (see there)
+# Checks the freshness stamp of [pocketarch] against the database pacman fetched (see there)
 STAMP=/usr/lib/plinius-software/plinius-repo-stamp
 # Android's image for Waydroid from the update channel (in pocketarch-waydroid, absent without it)
 ANDROID_IMAGE=/usr/lib/waydroid-plinius/plinius-android-image
@@ -51,7 +52,7 @@ ANDROID_IMAGE=/usr/lib/waydroid-plinius/plinius-android-image
 MIN_BATTERY=10
 
 die() { echo "plinius-pkg: $*" >&2; exit 1; }
-usage() { die "usage: plinius-pkg install PACKAGE... | remove PACKAGE... | upgrade | flathub-enable | flathub-disable | furihub-enable | furihub-disable | flatpak-install REF | flatpak-remove APP-ID | channel-beta | channel-stable"; }
+usage() { die "usage: plinius-pkg install PACKAGE... | remove PACKAGE... | upgrade | flathub-enable | flathub-disable | furihub-enable | furihub-disable | flatpak-install REF | flatpak-remove APP-ID | channel-beta | channel-stable | aur-enable | aur-disable"; }
 
 [[ $(id -u) -eq 0 ]] || die "must run as root"
 # pkexec passes the caller's umask on; with umask 0 $RUN would become world-writable and its
@@ -69,7 +70,7 @@ shift || true
 # --- Outer invocation: start the unit and follow it ---------------------------------------
 if [[ -z ${PLINIUS_PKG_UNIT:-} ]]; then
 	case $cmd in
-		install|remove|upgrade|flathub-enable|flathub-disable|furihub-enable|furihub-disable|flatpak-install|flatpak-remove|channel-beta|channel-stable) ;;
+		install|remove|upgrade|flathub-enable|flathub-disable|furihub-enable|furihub-disable|flatpak-install|flatpak-remove|channel-beta|channel-stable|aur-enable|aur-disable) ;;
 		*) usage ;;
 	esac
 	# Held until this invocation ends: two starts at the same moment cannot both pass the
@@ -137,8 +138,19 @@ held() {
 	grep -qE '(pocketarch-freigabe-[^ ]+ and .* are in conflict| and pocketarch-freigabe-[^ ]+ are in conflict)' "$OUT"
 }
 
+# Our repo's section in pacman.conf CONF (default /etc/pacman.conf): pocketarch, or plinius until
+# plinius-repo-rename (the install script of this package) renamed it
+own_repo() {
+	local conf=${1:-/etc/pacman.conf}
+	if grep -qx '\[plinius\]' "$conf" && ! grep -qx '\[pocketarch\]' "$conf"; then
+		echo plinius
+	else
+		echo pocketarch
+	fi
+}
+
 # Did pacman refuse only because of files that no package owns, each brought by a package of
-# our repo [plinius]? Then prints one --overwrite option per file (pacman matches them without
+# our repo [pocketarch]? Then prints one --overwrite option per file (pacman matches them without
 # the leading /). Such a file is left over from an earlier version of ours (or a test); a user
 # could not remove it, and the update would stay stuck. Prints nothing and fails as soon as one
 # conflict is anything else: a file another package owns ("(owned by …)"), a file an Arch
@@ -147,7 +159,7 @@ held() {
 stray_overwrites() {
 	local line pkg path ours opts=()
 	grep -q ' exists in filesystem' "$OUT" || return 1
-	ours=$(pacman -Slq plinius 2>/dev/null) || return 1
+	ours=$(pacman -Slq "$(own_repo)" 2>/dev/null) || return 1
 	while IFS= read -r line; do
 		[[ $line =~ ^([^:\ ]+):\ (/.+)\ exists\ in\ filesystem$ ]] || return 1
 		pkg=${BASH_REMATCH[1]} path=${BASH_REMATCH[2]}
@@ -180,7 +192,7 @@ restore_sync() {
 	cp -a --remove-destination "$RUN/sync.before/." "$sync/"
 }
 
-# The freshness stamp of [plinius] against the database pacman just fetched (plinius-repo-stamp,
+# The freshness stamp of [pocketarch] against the database pacman just fetched (plinius-repo-stamp,
 # as root it also keeps the system-wide state of the stamps seen). Exit 0 there is ok, 2 is a
 # genuine but old stamp: the database is the signed one, installing from it does no harm. 3 can be
 # an upload switching database and stamp over: both are fetched once more. 4 means no stamp
@@ -190,16 +202,17 @@ restore_sync() {
 # one) stops the upgrade: returns 1. Returns 2 when fetching once more failed (pacman's output in
 # $OUT): then nothing could be checked, which is no mismatch.
 verify_repo() {
-	local rc=0
-	"$STAMP" check --db "$sync/plinius.db" --text || rc=$?
+	local rc=0 db
+	db=$sync/$(own_repo).db
+	"$STAMP" check --db "$db" --text || rc=$?
 	if ((rc == 3)); then
 		sleep 15
 		run -Sy || return 2
 		rc=0
-		"$STAMP" check --db "$sync/plinius.db" --text || rc=$?
+		"$STAMP" check --db "$db" --text || rc=$?
 	fi
 	if ((rc == 4)); then
-		echo "plinius-pkg: warning: the stamp of [plinius] could not be checked, updating anyway"
+		echo "plinius-pkg: warning: the stamp of [pocketarch] could not be checked, updating anyway"
 		rc=0
 	fi
 	((rc == 0 || rc == 2))
@@ -216,18 +229,19 @@ classify() {
 	exit 1
 }
 
-# Channel of our repo [plinius] (docs/PAKETIERUNG.md, hosting): stable at <repo>/<arch>, beta
+# Channel of our repo [pocketarch] (docs/PAKETIERUNG.md, hosting): stable at <repo>/<arch>, beta
 # at <repo>/beta/<arch>, both under the same repo name. Switching rewrites only the Server lines
-# of the [plinius] section; nothing is synced or installed here. The next update brings the
+# of its section; nothing is synced or installed here. The next update brings the
 # channel's versions; going back to stable keeps newer beta versions until stable catches up
 # (pacman does not downgrade on -Syu).
 set_channel() {
-	local conf=/etc/pacman.conf tmp
-	grep -qx '\[plinius\]' "$conf" || die "no repo [plinius] in $conf"
+	local conf=/etc/pacman.conf tmp repo
+	repo=$(own_repo "$conf")
+	grep -qx "\\[$repo\\]" "$conf" || die "no repo [pocketarch] in $conf"
 	tmp=$(mktemp /etc/.pacman.conf.XXXXXX)
-	if ! awk -v want="$1" '
+	if ! awk -v want="$1" -v repo="[$repo]" '
 		/^\[/ { section = $0 }
-		section == "[plinius]" && /^[ \t]*Server[ \t]*=/ {
+		section == repo && /^[ \t]*Server[ \t]*=/ {
 			url = $0
 			sub(/^[ \t]*Server[ \t]*=[ \t]*/, "", url)
 			sub(/[ \t]+$/, "", url)
@@ -242,13 +256,40 @@ set_channel() {
 		{ print }
 		END { exit !found }' "$conf" > "$tmp"; then
 		rm -f "$tmp"
-		die "no Server line in the [plinius] section of $conf"
+		die "no Server line in the [$repo] section of $conf"
 	fi
 	chmod --reference="$conf" "$tmp"
 	chown --reference="$conf" "$tmp"
 	sync "$tmp"
 	mv -f "$tmp" "$conf"
-	grep -A3 -x '\[plinius\]' "$conf" | grep '^Server' || true
+	grep -A3 -x "\\[$repo\\]" "$conf" | grep '^Server' || true
+}
+
+# ALARM's [aur]: Arch Linux ARM's builds of packages from the Arch User Repository, which nobody
+# reviews. Off unless the owner turns it on in Settings (after a warning). Only the section in
+# pacman.conf changes; its database comes with the next update (no -Sy without -u). Turning it off
+# drops the section and its database; packages installed from it stay, without updates.
+set_aur() {
+	local conf=/etc/pacman.conf tmp db
+	tmp=$(mktemp /etc/.pacman.conf.XXXXXX)
+	# Blank lines only between sections: none pile up at the end when it is turned on and off
+	if ! awk -v on="$1" '
+		/^\[/ { skip = ($0 == "[aur]") }
+		skip { next }
+		/^[ \t]*$/ { blank++; next }
+		{ while (blank) { print ""; blank-- } print }
+		END { if (on == "on") printf "\n[aur]\nInclude = /etc/pacman.d/mirrorlist\n" }' "$conf" > "$tmp"; then
+		rm -f "$tmp"
+		die "cannot read $conf"
+	fi
+	chmod --reference="$conf" "$tmp"
+	chown --reference="$conf" "$tmp"
+	sync "$tmp"
+	mv -f "$tmp" "$conf"
+	if [[ $1 == off ]]; then
+		db=$(pacman-conf DBPath)
+		rm -f "${db%/}/sync/aur.db" "${db%/}/sync/aur.db.sig"
+	fi
 }
 
 remote_enabled() {
@@ -353,7 +394,7 @@ upgrade)
 	# refreshed the sync databases; installing would then be refused (pacman_install, exit 3).
 	# The databases are put back in that case, the Flatpak apps are still updated, and the
 	# result is "nothing to do" for the system: Software names such updates as held back.
-	# Sync and upgrade are two runs: between them the stamp of [plinius] is checked against the
+	# Sync and upgrade are two runs: between them the stamp of [pocketarch] is checked against the
 	# database just fetched (verify_repo); if it does not match, the databases are put back too
 	# and nothing is installed (exit 12).
 	sync="$(pacman-conf DBPath)sync"
@@ -373,7 +414,7 @@ upgrade)
 			echo "plinius-pkg: fetching the package lists once more (after a stamp that did not match yet) failed; nothing was installed" >&2
 			classify
 		fi
-		echo "plinius-pkg: the package list of [plinius] does not match the signed stamp of its server; nothing was installed" >&2
+		echo "plinius-pkg: the package list of [pocketarch] does not match the signed stamp of its server; nothing was installed" >&2
 		exit 12
 	fi
 	if ! run -Su; then
@@ -480,6 +521,11 @@ channel-stable)
 	(($# == 0)) || usage
 	check_lock
 	set_channel stable
+	;;
+aur-enable | aur-disable)
+	(($# == 0)) || usage
+	check_lock
+	if [[ $cmd == aur-enable ]]; then set_aur on; else set_aur off; fi
 	;;
 *)
 	usage

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Fills the local repo build/repo/local ([plinius-local]) with the published, signed packages of
-# [plinius] instead of building them all from pkgbuilds/. image/mkimage.sh takes our own packages
+# [pocketarch] instead of building them all from pkgbuilds/. image/mkimage.sh takes our own packages
 # from that repo, so with this an image can be made within an hour instead of a day of builds.
 #
 # Every file is checked against the repository key in pkgbuilds/pocketarch-keyring (the same key the
@@ -60,16 +60,22 @@ fetch() {
 
 # stamp KEY: the value of KEY in the fetched stamp (the last one, as plinius-repo-stamp reads it)
 stamp() {
-	awk -v k="$1=" 'index($0, k) == 1 { v = substr($0, length(k) + 1) } END { print v }' "$tmp/plinius.stamp"
+	awk -v k="$1=" 'index($0, k) == 1 { v = substr($0, length(k) + 1) } END { print v }' "$tmp/repo.stamp"
 }
 
 msg "Reading the $channel database from $url"
-db=$tmp/plinius.db.tar.gz
-fetch plinius.db.tar.gz "$tmp"
+# pocketarch, or plinius on a server not published since the repo was renamed
+name=$(repo_db_name "$url")
+db=$tmp/repo.db.tar.gz
+fetch "$name.db.tar.gz" "$tmp"
+mv "$tmp/$name.db.tar.gz" "$db"
+mv "$tmp/$name.db.tar.gz.sig" "$db.sig"
 verify "$db" || die "the database is not signed by the repository key"
 
-fetch plinius.stamp "$tmp" || die "the server hands out no stamp (plinius.stamp) for $channel"
-verify "$tmp/plinius.stamp" || die "the stamp is not signed by the repository key"
+fetch "$name.stamp" "$tmp" || die "the server hands out no stamp ($name.stamp) for $channel"
+mv "$tmp/$name.stamp" "$tmp/repo.stamp"
+mv "$tmp/$name.stamp.sig" "$tmp/repo.stamp.sig"
+verify "$tmp/repo.stamp" || die "the stamp is not signed by the repository key"
 when=$(stamp time) db_sum=$(stamp db_sha256) sig_sum=$(stamp sig_sha256)
 [[ $when =~ ^[0-9]{1,12}$ && $sig_sum =~ ^([0-9a-f]{64})?$ ]] || die "the stamp is malformed"
 [[ $(stamp channel) == "$channel" ]] ||

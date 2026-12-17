@@ -1,5 +1,5 @@
 #!/bin/bash
-# Creates the signing key of the [plinius] repo (docs/PAKETIERUNG.md, rule 6) and generates
+# Creates the signing key of the [pocketarch] repo (docs/PAKETIERUNG.md, rule 6) and generates
 # pkgbuilds/pocketarch-keyring from it. If the key already exists, only the package is regenerated.
 #
 # Usage: tools/keygen.sh [--no-passphrase]

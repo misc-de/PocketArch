@@ -9,18 +9,18 @@ BUILD=$VOLLA_DIR/build
 DOWNLOADS=$BUILD/downloads
 # Sources (git clones, tarballs) of all PKGBUILDs, architecture independent (makepkg SRCDEST)
 SRCCACHE=$BUILD/cache/sources
-# Signing key of the [plinius] repo (tools/keygen.sh), deliberately outside build/:
+# Signing key of the [pocketarch] repo (tools/keygen.sh), deliberately outside build/:
 # build/ can be deleted, the key cannot be replaced (devices trust only this key)
 SIGN_GNUPG=${SIGN_GNUPG:-$HOME/.local/share/plinius/gnupg}
-# Published repo [plinius], one subdirectory per architecture (tools/publish.sh)
+# Published repo [pocketarch], one subdirectory per architecture (tools/publish.sh)
 PUBREPO=$BUILD/repo/plinius
 # What every download from these scripts says it is (curl -A; pacman in the chroots through
 # HTTP_USER_AGENT, see in_chroot)
 USER_AGENT="Plinius Arch Linux"
 
-# Channels of [plinius] (docs/PAKETIERUNG.md, hosting): beta gets every published state,
+# Channels of [pocketarch] (docs/PAKETIERUNG.md, hosting): beta gets every published state,
 # stable only what tools/release.sh takes over from beta after testing. Both carry the repo
-# name [plinius], so a device switches by its Server line alone. Stable stays at the top level,
+# name [pocketarch], so a device switches by its Server line alone. Stable stays at the top level,
 # where the devices installed before the channels point.
 # Prints the directory of channel $1 below the repo root $2 (local $PUBREPO or the server path)
 channel_dir() {
@@ -74,20 +74,65 @@ build_jobs() {
 	echo $(( threads > 0 ? threads : 1 ))
 }
 
-# Signs the freshness stamp of a published channel (docs/PAKETIERUNG.md, hosting): DIR/plinius.stamp
+# Our repo is [pocketarch]: a published channel DIR holds its database as pocketarch.db.tar.gz and
+# pocketarch.files.tar.gz with their signatures, and the links pacman fetches (pocketarch.db, …).
+# Phones set up while the repo was [plinius] ask for plinius.db and plinius.stamp until their
+# update renames the section (plinius-repo-rename in pocketarch-software): those names link to the
+# same files, a channel still published under the old names is converted. Only files that are
+# there get links. Run it once the database is in place (write_stamp runs it too).
+# Usage: repo_names DIR
+repo_names() {
+	local d=$1 f
+	[[ -d $d ]] || return 0
+	for f in db.tar.gz db.tar.gz.sig files.tar.gz files.tar.gz.sig stamp stamp.sig; do
+		[[ -f $d/plinius.$f && ! -L $d/plinius.$f ]] || continue
+		if [[ -e $d/pocketarch.$f ]]; then
+			rm -f -- "$d/plinius.$f"
+		else
+			mv -f -- "$d/plinius.$f" "$d/pocketarch.$f"
+		fi
+	done
+	# The links of the old layout (plinius.db → plinius.db.tar.gz) point to the new files from here
+	local link
+	for link in db db.sig files files.sig; do
+		f=${link/db/db.tar.gz}
+		f=${f/files/files.tar.gz}
+		[[ -e $d/pocketarch.$f ]] || continue
+		ln -sfn "pocketarch.$f" "$d/pocketarch.$link"
+		ln -sfn "pocketarch.$f" "$d/plinius.$link"
+	done
+	for f in stamp stamp.sig; do
+		[[ ! -e $d/pocketarch.$f ]] || ln -sfn "pocketarch.$f" "$d/plinius.$f"
+	done
+}
+
+# published_db DIR: the database file of the channel DIR, under its new name or, before repo_names
+# converted DIR, under the old one; prints nothing when DIR has none
+published_db() {
+	local f
+	for f in "$1/pocketarch.db.tar.gz" "$1/plinius.db.tar.gz"; do
+		if [[ -f $f ]]; then
+			echo "$f"
+			return
+		fi
+	done
+}
+
+# Signs the freshness stamp of a published channel (docs/PAKETIERUNG.md, hosting): DIR/pocketarch.stamp
 # says which channel this is, since when, and which database it vouches for: the SHA-256 of the
-# file plinius.db links to (plinius.db.tar.gz, what pacman downloads as plinius.db) and of its
-# signature. plinius.stamp.sig is signed with the repo key. Devices (plinius-repo-stamp in
-# pocketarch-software) compare it with the database pacman fetched: a server that hands out an old
-# database (devices would never hear of updates again), beta's on the stable path, or a stamp
-# without its database is noticed. A channel with an Android image (android.json, see
-# tools/publish-android.sh) has it named too, by its SHA-256 (plinius-repo-stamp android). Run it
-# after the database is in place. Needs the passphrase.
+# file pocketarch.db links to (pocketarch.db.tar.gz, what pacman downloads as pocketarch.db) and of
+# its signature. pocketarch.stamp.sig is signed with the repo key; plinius.stamp links to it
+# (repo_names). Devices (plinius-repo-stamp in pocketarch-software) compare it with the database
+# pacman fetched: a server that hands out an old database (devices would never hear of updates
+# again), beta's on the stable path, or a stamp without its database is noticed. A channel with an
+# Android image (android.json, see tools/publish-android.sh) has it named too, by its SHA-256
+# (plinius-repo-stamp android). Run it after the database is in place. Needs the passphrase.
 # Usage: write_stamp CHANNEL DIR FINGERPRINT
 write_stamp() {
-	local stamp=$2/plinius.stamp db sig
-	db=$(readlink -f -- "$2/plinius.db") && [[ -f $db ]] || die "write_stamp: no database $2/plinius.db"
-	sig=$(readlink -f -- "$2/plinius.db.sig") && [[ -f $sig ]] || die "write_stamp: no signature $2/plinius.db.sig"
+	local stamp=$2/pocketarch.stamp db sig
+	repo_names "$2"
+	db=$(readlink -f -- "$2/pocketarch.db") && [[ -f $db ]] || die "write_stamp: no database $2/pocketarch.db"
+	sig=$(readlink -f -- "$2/pocketarch.db.sig") && [[ -f $sig ]] || die "write_stamp: no signature $2/pocketarch.db.sig"
 	printf 'channel=%s\ntime=%s\ndb=%s\ndb_sha256=%s\nsig_sha256=%s\n' "$1" "$(date +%s)" "${db##*/}" \
 		"$(sha256sum < "$db" | cut -d' ' -f1)" "$(sha256sum < "$sig" | cut -d' ' -f1)" > "$stamp.part"
 	if [[ -f $2/android.json ]]; then
@@ -98,6 +143,7 @@ write_stamp() {
 		-o "$stamp.sig.part" "$stamp.part"
 	mv -f "$stamp.sig.part" "$stamp.sig"
 	mv -f "$stamp.part" "$stamp"
+	repo_names "$2"
 }
 
 # Prints the fingerprint of the signing key; prints nothing if there is no key
@@ -173,6 +219,23 @@ mirrorlist() {
 	for m in $MIRRORS; do echo "Server = $m/$MIRROR_PATH"; done
 }
 
+# drop_aur CONF: the pacman.conf CONF without the [aur] section ALARM's pacman brings: nothing of a
+# build or an image comes from the AUR; on the phone it stays off until the owner turns it on in
+# Settings (plinius-pkg aur-enable)
+drop_aur() {
+	sed -i '/^\[aur\]/,/^\[/{/^\[aur\]/d;/^\[/!d}' "$1"
+}
+
+# repo_db_name URL: the name of our repo's database at the channel URL: pocketarch, or plinius on
+# a server where nothing was published since the repo was renamed (only plinius.db there)
+repo_db_name() {
+	if curl -fsSI -A "$USER_AGENT" --retry 3 --retry-delay 2 -o /dev/null "$1/pocketarch.db" 2>/dev/null; then
+		echo pocketarch
+	else
+		echo plinius
+	fi
+}
+
 # die: print an error and exit; msg: progress message (both to stderr)
 die() { echo "Error: $*" >&2; exit 1; }
 msg() { echo "==> $*" >&2; }
@@ -227,14 +290,14 @@ overlay_mount() {
 # ns_run SCRIPT [ARGS...]
 # Runs a bash script as namespace root (own mount and PID namespace; everything mounted
 # disappears with it). ARGS become $1... of the script. The script can use the helpers
-# chroot_mounts, install_root, image_first_boot and in_chroot defined below, and die, msg and
-# overlay_mount from this file.
+# chroot_mounts, install_root, image_first_boot and in_chroot defined below, and die, msg,
+# overlay_mount and drop_aur from this file.
 ns_run() {
 	local script=$1; shift
 	mkdir -p "$PKGCACHE"
 	PKGCACHE=$PKGCACHE KEYRING=$KEYRING unshare --map-auto --map-root-user --mount --pid --fork --kill-child -- \
 		/bin/bash -euo pipefail -c "
-			$(declare -f die msg overlay_mount)
+			$(declare -f die msg overlay_mount drop_aur)
 			# Prepares \$r as a chroot: dev/proc/sys/tmp, shared pacman cache, host resolv.conf
 			chroot_mounts() {
 				local r=\$1

@@ -58,6 +58,7 @@ ns_run '
 	case $cmd in
 	setup)
 		# Same chroot preparation as tools/build.sh, done once
+		drop_aur "$r/etc/pacman.conf"
 		if ! grep -q "^\[plinius-local\]" "$r/etc/pacman.conf"; then
 			sed -i "0,/^\[core\]/s//[plinius-local]\nSigLevel = Optional TrustAll\nServer = file:\/\/\/repo\n\n[core]/" \
 				"$r/etc/pacman.conf"

@@ -38,7 +38,7 @@
 #       greeter takes it. It is hashed with yescrypt like every password on the phone and reaches
 #       the image through a file only the builder can read, never on a command line. Without -P
 #       the password stays locked; set it later over SSH (passwd plinius).
-#   -r  server of our own repo [plinius] for updates of our packages (docs/PAKETIERUNG.md,
+#   -r  server of our own repo [pocketarch] for updates of our packages (docs/PAKETIERUNG.md,
 #       hosting; tools/publish.sh), e.g. http://10.15.19.100:45461/aarch64 for the build host on
 #       the USB network. The image trusts only packages signed with the key from pocketarch-keyring
 #       (tools/keygen.sh). Without -r our packages on the device get no updates, not even a new
@@ -106,25 +106,27 @@ read_pin() {
 	echo "$hashed"
 }
 
-# channel_db WORK: the database of [plinius] as the device fetches it from $repo_url (plinius.db
+# channel_db WORK: the database of [pocketarch] as the device fetches it from $repo_url (pocketarch.db
 # with its signature) into WORK/sync, signed by the repository key of pkgbuilds/pocketarch-keyring.
 # It becomes the device's sync database: the build installs from [plinius-local] instead, and
-# without a database of [plinius] pacman would know none of our packages until the first update
+# without a database of [pocketarch] pacman would know none of our packages until the first update
 # (plinius-pkg refreshes the databases only then). Settings > Apps would offer none of them, its
-# "Recommended" (Waydroid, the retro games) would stay empty.
+# "Recommended" (Waydroid, the retro games) would stay empty. A server not published since the
+# repo was renamed has the same database as plinius.db only.
 channel_db() {
-	local work=$1 fpr f
+	local work=$1 fpr f name
 	mkdir -p "$work/sync" "$work/repo-key"
 	mkdir -m700 "$work/repo-key/gnupg"
 	fpr=$(GNUPGHOME=$work/repo-key/gnupg repo_key "$PKGBUILDS/pocketarch-keyring" "$work/repo-key/plinius.kbx")
-	for f in plinius.db plinius.db.sig; do
+	name=$(repo_db_name "$repo_url")
+	for f in db db.sig; do
 		# -R: the server's time, which pacman sends as If-Modified-Since at the first update
-		curl -fsSLR -A "$USER_AGENT" --retry 5 --retry-all-errors --retry-delay 2 -o "$work/sync/$f" \
-			"$repo_url/$f" || die "cannot fetch $repo_url/$f (-r): the device would fetch it from there"
+		curl -fsSLR -A "$USER_AGENT" --retry 5 --retry-all-errors --retry-delay 2 -o "$work/sync/pocketarch.$f" \
+			"$repo_url/$name.$f" || die "cannot fetch $repo_url/$name.$f (-r): the device would fetch it from there"
 	done
-	repo_verify "$work/sync/plinius.db" "$work/repo-key/plinius.kbx" "$fpr" ||
+	repo_verify "$work/sync/pocketarch.db" "$work/repo-key/plinius.kbx" "$fpr" ||
 		die "the database at $repo_url (-r) is not signed by the key in pkgbuilds/pocketarch-keyring"
-	msg "Database of [plinius] from $repo_url"
+	msg "Database of [pocketarch] from $repo_url"
 }
 
 # db_file NAME: the package file the database of the local repo names for package NAME
@@ -428,7 +430,7 @@ while read -r app; do
 	[[ -n $app && $app != \#* && $app != snapshot && $app != gnome-clocks && $app != phosh-tour && $app != gnome-usage && " ${packages[*]} " != *" $app "* ]] && packages+=("$app")
 done < "$PKGBUILDS/pocketarch-apps/recommended.list"
 mapfile -t -O "${#packages[@]}" packages < <(device_packages)
-# Without the key in the image the device could not verify any update from [plinius]
+# Without the key in the image the device could not verify any update from [pocketarch]
 if [[ -n $repo_url ]]; then
 	descs=$(bsdtar -xOf "$LOCALREPO/plinius-local.db.tar.gz" '*/desc')
 	grep -qx pocketarch-keyring <<< "$descs" ||
@@ -442,7 +444,7 @@ trap 'ns_rm "$work"' EXIT
 mkdir -p "$work"/{upper,ovl,merged,target}
 # The PIN's hash for chpasswd, readable only by the builder ($work is 0700 as well)
 [[ -z $pin_hash ]] || (umask 077; printf 'plinius:%s\n' "$pin_hash" > "$work/pin-hash")
-# Packages fetched from [plinius] (tools/repo-fetch.sh) come with signatures, which pacman checks
+# Packages fetched from [pocketarch] (tools/repo-fetch.sh) come with signatures, which pacman checks
 # against the keyring of the build chroot; it gets the key of pocketarch-keyring in the overlay only
 cp "$PKGBUILDS/pocketarch-keyring/plinius.gpg" "$PKGBUILDS/pocketarch-keyring/plinius-trusted" "$work/"
 # Fetched before the hour of installs: a server without a signed database stops the run early
@@ -481,6 +483,7 @@ ns_run '
 	mount --bind "$t" "$r/target"
 	sed -i "0,/^\[core\]/s//[plinius-local]\nSigLevel = Optional TrustAll\nServer = file:\/\/\/repo\n\n[core]/" \
 		"$r/etc/pacman.conf"
+	drop_aur "$r/etc/pacman.conf"
 
 	if compgen -G "$repo/*.sig" > /dev/null; then
 		cp "$work/plinius.gpg" "$r/tmp/plinius.gpg"
@@ -494,17 +497,21 @@ ns_run '
 	# Our repo before the ALARM repos (rule 5), signed only (rule 6). The key comes from
 	# pocketarch-keyring; the device takes it into its keyring on the first start (image_first_boot).
 	if [[ -n $repo_url ]]; then
-		sed -i "0,/^\[core\]/s##[plinius]\nSigLevel = Required\nServer = $repo_url\n\n[core]#" \
+		sed -i "0,/^\[core\]/s##[pocketarch]\nSigLevel = Required\nServer = $repo_url\n\n[core]#" \
 			"$t/etc/pacman.conf"
 	fi
+	# The AUR is off until the owner turns it on in Settings (plinius-pkg aur-enable): core, extra
+	# and alarm of ALARM besides ours
+	drop_aur "$t/etc/pacman.conf"
 	# Up to 10 downloads at once instead of the default 5
 	sed -i "s/^#\?ParallelDownloads.*/ParallelDownloads = 10/" "$t/etc/pacman.conf"
 	# The Halium kernel has no Landlock, so every pacman download would fail. Drop only the
 	# filesystem part of the sandbox: the switch to the alpm user and the syscall filter stay.
 	sed -i "s/^\[options\]/[options]\nDisableSandboxFilesystem/" "$t/etc/pacman.conf"
-	# The sync database of [plinius] the device starts with (channel_db), not [plinius-local] of the build
-	rm -f "$t/var/lib/pacman/sync/plinius-local.db"
-	[[ -z $repo_url ]] || cp -p "$work/sync/plinius.db" "$work/sync/plinius.db.sig" "$t/var/lib/pacman/sync/"
+	# The sync database of [pocketarch] the device starts with (channel_db), not [plinius-local] of
+	# the build, and none of the AUR
+	rm -f "$t/var/lib/pacman/sync/plinius-local.db" "$t/var/lib/pacman/sync/aur.db"
+	[[ -z $repo_url ]] || cp -p "$work/sync/pocketarch.db" "$work/sync/pocketarch.db.sig" "$t/var/lib/pacman/sync/"
 
 	# Device specific, not part of any package
 	touch "$t/.writable_image"          # otherwise the Halium ramdisk mounts / read-only

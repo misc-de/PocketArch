@@ -34,7 +34,7 @@ UT_FILES = {
 # Not in an image for download: Plinius Boot copies them from Volla OS on the phone
 FROM_PHONE = {"android/vendor.img", "android/vendor_dlkm.img"}
 SHADOW = "root:*:20000::::::\nbin:!*:20000::::::\nplinius:!:20000:0:99999:7:::\n"
-PACMAN_CONF = ("[options]\nDisableSandboxFilesystem\n\n[plinius]\nSigLevel = Required\n"
+PACMAN_CONF = ("[options]\nDisableSandboxFilesystem\n\n[pocketarch]\nSigLevel = Required\n"
                "Server = https://repo.example.org/repo/aarch64\n\n[core]\nInclude = /etc/pacman.d/mirrorlist\n")
 
 
@@ -162,7 +162,7 @@ def test_a_clean_image_passes_every_check(tmp_path, volla, fake_bin):
     r = check(volla, fake_bin, make_image(good_tree(tmp_path / "t"), tmp_path / "a.img"))
     assert r.returncode == 0, r.stdout + r.stderr
     assert "FAIL" not in r.stdout
-    assert r.stdout.count("ok: ") == 37
+    assert r.stdout.count("ok: ") == 38
     assert "can be offered for download" in r.stderr
 
 
@@ -221,6 +221,10 @@ def spoil_optional_sig(t):
 
 def spoil_http(t):
     (t / "etc/pacman.conf").write_text(PACMAN_CONF.replace("https://", "http://"))
+
+
+def spoil_aur(t):
+    (t / "etc/pacman.conf").write_text(PACMAN_CONF + "\n[aur]\nInclude = /etc/pacman.d/mirrorlist\n")
 
 
 def spoil_no_keyring(t):
@@ -310,8 +314,9 @@ def spoil_sandbox_path(t):
     (spoil_pin, "plinius has no password"),
     (spoil_root_password, "root has no password"),
     (spoil_no_greeter, "the phone asks for a PIN at its first start"),
-    (spoil_optional_sig, "[plinius] takes signed packages only"),
-    (spoil_http, "[plinius] comes from an https server"),
+    (spoil_optional_sig, "[pocketarch] takes signed packages only"),
+    (spoil_http, "[pocketarch] comes from an https server"),
+    (spoil_aur, "nothing from the AUR"),
     (spoil_no_keyring, "pocketarch-keyring is installed"),
     (spoil_vendor, "no vendor.img"),
     (spoil_vendor_dlkm, "no vendor_dlkm.img"),
@@ -366,7 +371,7 @@ def test_an_image_without_our_repo_gets_no_updates_and_is_refused(tmp_path, voll
     r = check(volla, fake_bin, make_image(tree, tmp_path / "a.img"))
     assert r.returncode == 1
     assert [l for l in r.stdout.splitlines() if l.startswith("FAIL: ")] == [
-        "FAIL: [plinius] takes signed packages only", "FAIL: [plinius] comes from an https server"]
+        "FAIL: [pocketarch] takes signed packages only", "FAIL: [pocketarch] comes from an https server"]
 
 
 def test_an_image_without_room_for_the_vendor_files_is_refused(tmp_path, volla, fake_bin):

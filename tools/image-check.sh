@@ -10,7 +10,7 @@
 # Nothing that is Volla's and MediaTek's alone: vendor.img and vendor_dlkm.img stay out (mkimage.sh
 # -V); vendor.sha256 names them as pinned, Plinius Boot copies them from Volla OS on the phone, and
 # the file system keeps room for them.
-# Everything a phone needs: [plinius] with signed packages only from an https server and
+# Everything a phone needs: [pocketarch] with signed packages only from an https server, no [aur],
 # pocketarch-keyring to check them, android-rootfs.img and system_dlkm.img and UT's init_boot.img as
 # pinned in devices/DEVICE/ut-build.sha256, plinius-kernel's kernel in zImage and boot.img (there inside
 # valid AVB data) with an older plinius-kernel kept as the fallback, and the boot images and
@@ -156,9 +156,10 @@ check eval '(( free >= need + need / 50 + (64 << 20) ))' -- "room for vendor.img
 
 # --- everything a phone needs ---
 pacman_conf=$(content /etc/pacman.conf)
-plinius=$(awk '/^\[/ { on = ($0 == "[plinius]") } on' <<< "$pacman_conf")
-check eval 'grep -qx "SigLevel = Required" <<< "$plinius"' -- "[plinius] takes signed packages only"
-check eval 'grep -Eqx "Server = https://[A-Za-z0-9._:/-]+" <<< "$plinius"' -- "[plinius] comes from an https server"
+ours=$(awk '/^\[/ { on = ($0 == "[pocketarch]") } on' <<< "$pacman_conf")
+check eval 'grep -qx "SigLevel = Required" <<< "$ours"' -- "[pocketarch] takes signed packages only"
+check eval 'grep -Eqx "Server = https://[A-Za-z0-9._:/-]+" <<< "$ours"' -- "[pocketarch] comes from an https server"
+check eval '! grep -qx "\[aur\]" <<< "$pacman_conf"' -- "nothing from the AUR"
 installed=$(entries /var/lib/pacman/local)
 check eval 'grep -Eq " pocketarch-keyring-[^ ]+-[^ ]+ " <<< "$installed"' \
 	-- "pocketarch-keyring is installed"

@@ -430,15 +430,15 @@ def name_version(f):
 
 
 def write_stamp(srv, keys, **fields):
-    """plinius.stamp as tools/lib.sh write_stamp makes it, signed by keys; a field given as None
+    """pocketarch.stamp as tools/lib.sh write_stamp makes it, signed by keys; a field given as None
     is left out."""
-    db = srv / "plinius.db.tar.gz"
+    db = srv / "pocketarch.db.tar.gz"
     stamp = {"channel": "stable", "time": int(time.time()), "db": db.name,
              "db_sha256": sha256(db.read_bytes()),
-             "sig_sha256": sha256((srv / "plinius.db.tar.gz.sig").read_bytes())}
+             "sig_sha256": sha256((srv / "pocketarch.db.tar.gz.sig").read_bytes())}
     stamp.update(fields)
-    (srv / "plinius.stamp").write_text("".join(f"{k}={v}\n" for k, v in stamp.items() if v is not None))
-    keys.sign(srv / "plinius.stamp")
+    (srv / "pocketarch.stamp").write_text("".join(f"{k}={v}\n" for k, v in stamp.items() if v is not None))
+    keys.sign(srv / "pocketarch.stamp")
 
 
 def make_repo(srv, keys, files, entries=None, **stamp):
@@ -461,8 +461,9 @@ def make_repo(srv, keys, files, entries=None, **stamp):
         (db / f"pkg{i}").mkdir(parents=True)
         (db / f"pkg{i}" / "desc").write_text(
             "".join(f"%{k}%\n{v}\n\n" for k, v in fields.items() if v is not None))
-    subprocess.run(["bsdtar", "-czf", str(srv / "plinius.db.tar.gz"), "-C", str(db), "."], check=True)
-    keys.sign(srv / "plinius.db.tar.gz")
+    subprocess.run(["bsdtar", "-czf", str(srv / "pocketarch.db.tar.gz"), "-C", str(db), "."], check=True)
+    keys.sign(srv / "pocketarch.db.tar.gz")
+    (srv / "pocketarch.db").symlink_to("pocketarch.db.tar.gz")  # what the server has, tools/lib.sh repo_names
     write_stamp(srv, keys, **stamp)
 
 
@@ -502,12 +503,28 @@ def test_repo_fetch_checks_and_adds_every_package(tmp_path, fake_bin, keys, repo
     # stable is the top level of the repo
     assert all("/repo/aarch64/" in c[-1] for c in fake_bin.calls("curl"))
 
-    # A second run only reads the database and the stamp again
+    # A second run only asks for the database's name and reads the database and the stamp again
     calls = len(fake_bin.calls("curl"))
     r = run(REPO_FETCH, fake_bin, SRV=srv, **repo_env)
     assert r.returncode == 0, r.stderr
-    assert len(fake_bin.calls("curl")) == calls + 4
+    assert len(fake_bin.calls("curl")) == calls + 5
+    assert [c[-1].rsplit("/", 1)[1] for c in fake_bin.calls("curl")[calls:]] == [
+        "pocketarch.db", "pocketarch.db.tar.gz", "pocketarch.db.tar.gz.sig", "pocketarch.stamp", "pocketarch.stamp.sig"]
     assert "0 of 3 packages downloaded" in r.stderr
+
+
+def test_repo_fetch_from_a_server_with_the_old_names(tmp_path, fake_bin, keys, repo_env):
+    # A server where nothing was published since the repo was renamed has plinius.* only
+    srv = tmp_path / "srv"
+    make_repo(srv, keys, FILES[:1])
+    (srv / "pocketarch.db").unlink()
+    for f in ("db.tar.gz", "db.tar.gz.sig", "stamp", "stamp.sig"):
+        (srv / f"pocketarch.{f}").rename(srv / f"plinius.{f}")
+    r = run(REPO_FETCH, fake_bin, SRV=srv, **repo_env)
+    assert r.returncode == 0, r.stderr
+    assert (tmp_path / "local" / FILES[0]).is_file()
+    assert [c[-1].rsplit("/", 1)[1] for c in fake_bin.calls("curl")[:5]] == [
+        "pocketarch.db", "plinius.db.tar.gz", "plinius.db.tar.gz.sig", "plinius.stamp", "plinius.stamp.sig"]
 
 
 def test_repo_fetch_beta_channel(tmp_path, fake_bin, keys, repo_env):
@@ -595,7 +612,7 @@ def test_repo_fetch_stops_at_a_database_of_another_key(tmp_path, fake_bin, keys,
     srv = tmp_path / "srv"
     make_repo(srv, keys, FILES)
     with Keys(tmp_path, "other") as other:
-        other.sign(srv / "plinius.db.tar.gz")
+        other.sign(srv / "pocketarch.db.tar.gz")
     fetch_refused(tmp_path, fake_bin, repo_env, srv, "the database is not signed by the repository key")
 
 
@@ -638,11 +655,11 @@ def test_repo_fetch_stops_at_an_old_database_under_a_fresh_stamp(tmp_path, fake_
     # The stamp is current, the database an old signed one
     srv = tmp_path / "srv"
     make_repo(srv, keys, FILES)
-    stamp, sig = (srv / "plinius.stamp").read_bytes(), (srv / "plinius.stamp.sig").read_bytes()
+    stamp, sig = (srv / "pocketarch.stamp").read_bytes(), (srv / "pocketarch.stamp.sig").read_bytes()
     shutil.rmtree(srv)
     make_repo(srv, keys, FILES[:1])
-    (srv / "plinius.stamp").write_bytes(stamp)
-    (srv / "plinius.stamp.sig").write_bytes(sig)
+    (srv / "pocketarch.stamp").write_bytes(stamp)
+    (srv / "pocketarch.stamp.sig").write_bytes(sig)
     fetch_refused(tmp_path, fake_bin, repo_env, srv, "the database does not match the stamp")
 
 
@@ -672,16 +689,16 @@ def test_repo_fetch_refuses_a_malformed_stamp(tmp_path, fake_bin, keys, repo_env
 def test_repo_fetch_stops_at_a_stamp_of_another_key(tmp_path, fake_bin, keys, repo_env):
     make_repo(tmp_path / "srv", keys, FILES)
     with Keys(tmp_path, "other") as other:
-        other.sign(tmp_path / "srv" / "plinius.stamp")
+        other.sign(tmp_path / "srv" / "pocketarch.stamp")
     fetch_refused(tmp_path, fake_bin, repo_env, tmp_path / "srv",
                   "the stamp is not signed by the repository key")
 
 
 def test_repo_fetch_needs_a_stamp(tmp_path, fake_bin, keys, repo_env):
     make_repo(tmp_path / "srv", keys, FILES)
-    (tmp_path / "srv" / "plinius.stamp").unlink()
+    (tmp_path / "srv" / "pocketarch.stamp").unlink()
     fetch_refused(tmp_path, fake_bin, repo_env, tmp_path / "srv",
-                  "the server hands out no stamp (plinius.stamp) for stable")
+                  "the server hands out no stamp (pocketarch.stamp) for stable")
 
 
 @pytest.mark.parametrize("bad", ["../evil.pkg.tar.xz", "a b.pkg.tar.xz", "x..y.pkg.tar.xz"])

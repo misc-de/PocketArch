@@ -8,6 +8,7 @@
 
 import re
 import subprocess
+import xml.etree.ElementTree as ET
 
 import pytest
 
@@ -70,7 +71,7 @@ def test_classify(bash, tmp_path, output, code):
 
 PACMAN_FILES = """
 case "$1" in
-	-Slq) [ "$2" = plinius ] && printf '%s\\n' muga pocketarch-software; exit 0 ;;
+	-Slq) [ "$2" = "$REPO" ] && printf '%s\\n' muga pocketarch-software; exit 0 ;;
 	-Qqo) case "$2" in /usr/owned*) echo other; exit 0 ;; esac; exit 1 ;;
 esac
 exit 2
@@ -80,18 +81,24 @@ exit 2
 @pytest.fixture
 def stray(bash, fake_bin, tmp_path):
     fake_bin.stub("pacman", PACMAN_FILES)
+    conf = tmp_path / "pacman.conf"
+    conf.write_text("[pocketarch]\nServer = https://plinius.example/repo/$arch\n")
 
-    def run(output):
+    def run(output, repo="pocketarch"):
         (tmp_path / "pacman.out").write_text(output)
-        return bash(functions("stray_overwrites") + "stray_overwrites")
+        return bash(functions("own_repo", "stray_overwrites", replace={"/etc/pacman.conf": conf})
+                    + "stray_overwrites", REPO=repo)
     return run
 
 
-def test_stray_files_of_our_packages_get_overwrite_options(stray):
+@pytest.mark.parametrize("old_name", [False, True])
+def test_stray_files_of_our_packages_get_overwrite_options(stray, tmp_path, old_name):
+    if old_name:  # before plinius-repo-rename: the packages of our repo under its old name
+        (tmp_path / "pacman.conf").write_text("[plinius]\nServer = https://plinius.example/repo/$arch\n")
     r = stray("error: failed to commit transaction (conflicting files)\n"
               "muga: /usr/lib/python3.14/site-packages/muga/panorama.py exists in filesystem\n"
               "pocketarch-software: /usr/share/plinius-software/old file.txt exists in filesystem\n"
-              "Errors occurred, no packages were upgraded.\n")
+              "Errors occurred, no packages were upgraded.\n", "plinius" if old_name else "pocketarch")
     assert r.returncode == 0
     assert r.stdout.splitlines() == ["--overwrite=usr/lib/python3.14/site-packages/muga/panorama.py",
                                      "--overwrite=usr/share/plinius-software/old file.txt"]
@@ -121,7 +128,7 @@ CONF = """\
 HoldPkg = pacman glibc
 [core]
 Server = https://mirror.example/core/beta/aarch64
-[plinius]
+[pocketarch]
 SigLevel = Required DatabaseOptional
 Server = https://plinius.example/repo/$arch
 #Server = https://old.example/repo/$arch
@@ -137,7 +144,7 @@ def channel(bash, fake_bin, tmp_path):
     conf.parent.mkdir()
     conf.write_text(CONF)
     conf.chmod(0o640)
-    code = functions("set_channel", replace={"/etc/.pacman.conf.XXXXXX": tmp_path / "etc" / ".pacman.conf.XXXXXX",
+    code = functions("own_repo", "set_channel", replace={"/etc/.pacman.conf.XXXXXX": tmp_path / "etc" / ".pacman.conf.XXXXXX",
                                              "/etc/pacman.conf": conf})
 
     def run(want):
@@ -163,26 +170,102 @@ def test_channel_beta_and_back(channel):
     assert not list(conf.parent.glob(".pacman.conf.*"))
 
 
-def test_channel_rewrites_every_server_line_of_plinius_only(channel):
+@pytest.mark.parametrize("name", ["pocketarch", "plinius"])
+def test_channel_rewrites_every_server_line_of_our_repo_only(channel, name):
+    # plinius: the section's old name, until plinius-repo-rename renamed it
     conf, run = channel
-    conf.write_text("[plinius]\n  Server=https://a.example/r/aarch64  \nServer = https://b.example/r/$arch\n"
+    conf.write_text(f"[{name}]\n  Server=https://a.example/r/aarch64  \nServer = https://b.example/r/$arch\n"
                     "Include = /etc/pacman.d/mirrorlist\n[other]\nServer = https://c.example/x/$arch\n")
-    assert run("beta").returncode == 0
-    assert conf.read_text() == ("[plinius]\nServer = https://a.example/r/beta/aarch64\n"
+    r = run("beta")
+    assert r.returncode == 0
+    assert r.stdout == "Server = https://a.example/r/beta/aarch64\nServer = https://b.example/r/beta/$arch\n"
+    assert conf.read_text() == (f"[{name}]\nServer = https://a.example/r/beta/aarch64\n"
                                 "Server = https://b.example/r/beta/$arch\n"
                                 "Include = /etc/pacman.d/mirrorlist\n[other]\nServer = https://c.example/x/$arch\n")
 
 
-def test_channel_without_plinius_section_or_server_changes_nothing(channel):
+def test_channel_without_our_section_or_server_changes_nothing(channel):
     conf, run = channel
     conf.write_text("[core]\nServer = https://x/$arch\n")
     r = run("beta")
-    assert r.returncode == 1 and "no repo [plinius]" in r.stderr
-    conf.write_text("[plinius]\nSigLevel = Never\n[core]\nServer = https://x/$arch\n")
+    assert r.returncode == 1 and "no repo [pocketarch]" in r.stderr
+    conf.write_text("[pocketarch]\nSigLevel = Never\n[core]\nServer = https://x/$arch\n")
     r = run("beta")
-    assert r.returncode == 1 and "no Server line" in r.stderr
-    assert conf.read_text() == "[plinius]\nSigLevel = Never\n[core]\nServer = https://x/$arch\n"
+    assert r.returncode == 1 and "no Server line in the [pocketarch] section" in r.stderr
+    assert conf.read_text() == "[pocketarch]\nSigLevel = Never\n[core]\nServer = https://x/$arch\n"
     assert not list(conf.parent.glob(".pacman.conf.*"))
+
+
+# --- The AUR on and off in pacman.conf ------------------------------------------------------------
+
+@pytest.fixture
+def aur(bash, fake_bin, tmp_path):
+    fake_bin.stub("chown")
+    conf = tmp_path / "etc" / "pacman.conf"
+    conf.parent.mkdir()
+    conf.write_text(CONF)
+    conf.chmod(0o640)
+    sync = tmp_path / "db" / "sync"
+    sync.mkdir(parents=True)
+    fake_bin.stub("pacman-conf", f'[ "$1" = DBPath ] && echo "{tmp_path}/db/"')
+    code = functions("set_aur", replace={"/etc/.pacman.conf.XXXXXX": tmp_path / "etc" / ".pacman.conf.XXXXXX",
+                                         "/etc/pacman.conf": conf})
+
+    def run(state):
+        r = bash(code + f"set_aur {state}")
+        assert r.returncode == 0, r.stderr
+        return r
+    run.conf, run.sync = conf, sync
+    return run
+
+
+def test_aur_on_and_off(aur):
+    aur("on")
+    assert aur.conf.read_text() == CONF + "\n[aur]\nInclude = /etc/pacman.d/mirrorlist\n"
+    assert aur.conf.stat().st_mode & 0o777 == 0o640
+    # Twice on is once on
+    aur("on")
+    assert aur.conf.read_text().count("[aur]") == 1
+    (aur.sync / "aur.db").write_text("its database")
+    (aur.sync / "core.db").write_text("core")
+    aur("off")
+    assert aur.conf.read_text() == CONF
+    assert sorted(p.name for p in aur.sync.iterdir()) == ["core.db"]
+    assert not list(aur.conf.parent.glob(".pacman.conf.*"))
+
+
+def test_aur_off_and_on_again_piles_up_no_blank_lines(aur):
+    # As in ALARM's pacman.conf: a blank line between the sections, [aur] last
+    aur.conf.write_text("[core]\nInclude = m\n\n[alarm]\nInclude = m\n\n[aur]\nInclude = m\n\n")
+    aur("off")
+    assert aur.conf.read_text() == "[core]\nInclude = m\n\n[alarm]\nInclude = m\n"
+    for _ in range(3):
+        aur("on")
+        aur("off")
+    assert aur.conf.read_text() == "[core]\nInclude = m\n\n[alarm]\nInclude = m\n"
+    aur("on")
+    assert aur.conf.read_text() == "[core]\nInclude = m\n\n[alarm]\nInclude = m\n\n[aur]\nInclude = /etc/pacman.d/mirrorlist\n"
+
+
+def test_aur_without_pacman_conf(bash, fake_bin, tmp_path):
+    code = functions("set_aur", replace={"/etc/.pacman.conf.XXXXXX": tmp_path / ".pacman.conf.XXXXXX",
+                                         "/etc/pacman.conf": tmp_path / "none"})
+    r = bash(code + "set_aur on")
+    assert r.returncode == 1 and "cannot read" in r.stderr
+    assert not list(tmp_path.glob(".pacman.conf.*"))
+
+
+@pytest.mark.parametrize("text, name", [
+    ("[pocketarch]\nServer = x\n", "pocketarch"),
+    ("[plinius]\nServer = x\n", "plinius"),                       # not renamed yet
+    ("[plinius]\nServer = x\n[pocketarch]\nServer = x\n", "pocketarch"),
+    ("[core]\nServer = x\n", "pocketarch"),                       # none: the name it should have
+])
+def test_own_repo(bash, tmp_path, text, name):
+    conf = tmp_path / "pacman.conf"
+    conf.write_text(text)
+    r = bash(functions("own_repo", replace={"/etc/pacman.conf": conf}) + "own_repo")
+    assert r.returncode == 0 and r.stdout == name + "\n"
 
 
 # --- Battery rule ------------------------------------------------------------------------------
@@ -327,3 +410,23 @@ def test_remote_disable_only_without_its_apps(bash, fake_bin, origins, code, del
              + "remote_disable flathub", ORIGINS=origins)
     assert r.returncode == code
     assert (["remote-delete", "--system", "flathub"] in fake_bin.calls("flatpak")) is deleted
+
+
+# --- polkit: which commands Settings may run, each with the owner's password ---------------------
+
+def test_polkit_actions_name_commands_of_plinius_pkg():
+    actions = ET.parse(SCRIPT.parent / "org.plinius.software.policy").getroot().findall("action")
+    outer = re.search(r"^\t\t(install\|remove\|.*)\) ;;$", SCRIPT.read_text(), re.M).group(1).split("|")
+    langs = {"de", "es", "fr", "it", "nl", "pl", "pt", "ru"}
+    argv1 = []
+    for a in actions:
+        cmd = a.find("annotate[@key='org.freedesktop.policykit.exec.argv1']").text
+        argv1.append(cmd)
+        assert a.get("id") == f"org.plinius.software.{cmd}"
+        assert a.find("annotate[@key='org.freedesktop.policykit.exec.path']").text == \
+            "/usr/lib/plinius-software/plinius-pkg"
+        assert a.find("defaults/allow_active").text in ("auth_admin", "auth_admin_keep")
+        for tag in ("description", "message"):
+            assert {e.get("{http://www.w3.org/XML/1998/namespace}lang") for e in a.findall(tag)} == langs | {None}
+    assert set(argv1) <= set(outer)
+    assert {"aur-enable", "aur-disable"} <= set(argv1)

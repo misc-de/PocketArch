@@ -75,6 +75,7 @@ ns_run '
 	mount --bind "$repo" "$r/repo"
 	sed -i "0,/^\[core\]/s//[plinius-local]\nSigLevel = Optional TrustAll\nServer = file:\/\/\/repo\n\n[core]/" \
 		"$r/etc/pacman.conf"
+	drop_aur "$r/etc/pacman.conf"
 
 	install_root "$r" /target "$@"
 	cp "$r/etc/pacman.d/mirrorlist" "$t/etc/pacman.d/mirrorlist"
@@ -82,6 +83,7 @@ ns_run '
 	# run-preview.sh serves the local repo over HTTP, 10.0.2.2 is the host in the QEMU network.
 	sed -i "0,/^\\[core\\]/s//[plinius-local]\\nSigLevel = Optional TrustAll\\nServer = http:\\/\\/10.0.2.2:${PREVIEW_REPO_PORT:-45461}\\n\\n[core]/" \
 		"$t/etc/pacman.conf"
+	drop_aur "$t/etc/pacman.conf"
 	# Up to 10 downloads at once instead of the default 5, as in image/mkimage.sh
 	sed -i "s/^#\?ParallelDownloads.*/ParallelDownloads = 10/" "$t/etc/pacman.conf"
 

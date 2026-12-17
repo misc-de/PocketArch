@@ -1,7 +1,7 @@
 #!/bin/bash
-# Takes the published beta state of [plinius] over to stable (docs/PAKETIERUNG.md, hosting):
+# Takes the published beta state of [pocketarch] over to stable (docs/PAKETIERUNG.md, hosting):
 # the same signed packages and the same signed database, so no package is signed again. Only the
-# freshness stamp of stable (plinius.stamp, see write_stamp in lib.sh) is signed anew, which
+# freshness stamp of stable (pocketarch.stamp, see write_stamp in lib.sh) is signed anew, which
 # takes the passphrase. The Android image of beta (android.json and its files, see
 # tools/publish-android.sh) goes along. Run after the beta state has been tested on a phone, then
 # tools/upload-repo.sh.
@@ -26,40 +26,45 @@ done
 
 src=$(channel_dir beta "$PUBREPO")
 out=$(channel_dir stable "$PUBREPO")
-[[ -e $src/plinius.db.tar.gz ]] || die "nothing published to beta in $src, run tools/publish.sh first"
+# Either channel may still be published under the old names (tools/lib.sh repo_names), which
+# change only once something is released
+srcdb=$(published_db "$src")
+outdb=$(published_db "$out")
+[[ -n $srcdb ]] || die "nothing published to beta in $src, run tools/publish.sh first"
 
 if [[ -n ${REPO_URL:-} ]]; then
-	url=$(channel_dir beta "${REPO_URL%/}")/plinius.db.tar.gz
+	url=$(channel_dir beta "${REPO_URL%/}")/${srcdb##*/}
 	remote=$(curl -fsS -A "$USER_AGENT" --max-time 60 "$url" | sha256sum | cut -d' ' -f1) || die "cannot fetch $url"
-	[[ $remote == $(sha256sum < "$src/plinius.db.tar.gz" | cut -d' ' -f1) ]] ||
+	[[ $remote == $(sha256sum < "$srcdb" | cut -d' ' -f1) ]] ||
 		die "the beta database on the server differs from $src: release only what was tested"
 fi
 
 # Everything must already carry a valid signature: devices accept nothing else (SigLevel = Required)
 export GNUPGHOME=$SIGN_GNUPG
-gpg --batch --quiet --verify "$src/plinius.db.tar.gz.sig" "$src/plinius.db.tar.gz" 2>/dev/null ||
+gpg --batch --quiet --verify "$srcdb.sig" "$srcdb" 2>/dev/null ||
 	die "beta database without a valid signature, run tools/publish.sh again"
-mapfile -t files < <(bsdtar -xOf "$src/plinius.db.tar.gz" '*/desc' | awk '/^%FILENAME%$/ { getline; print }' | sort)
+mapfile -t files < <(bsdtar -xOf "$srcdb" '*/desc' | awk '/^%FILENAME%$/ { getline; print }' | sort)
 ((${#files[@]})) || die "no packages in the beta database"
 for f in "${files[@]}"; do
 	gpg --batch --quiet --verify "$src/$f.sig" "$src/$f" 2>/dev/null ||
 		die "$f in beta without a valid signature, run tools/publish.sh again"
 done
 
-if android_image_missing "$src/plinius.db.tar.gz" "$src"; then
+if android_image_missing "$srcdb" "$src"; then
 	[[ -n $no_android ]] || die "pocketarch-waydroid goes to stable, but beta has no Android image: phones cannot set Android up; run tools/publish-android.sh IMAGES first, or use --no-android"
 	msg "releasing pocketarch-waydroid without an Android image (--no-android)"
 fi
 
 # What changes in stable
-if [[ -e $out/plinius.db.tar.gz ]]; then
-	LC_ALL=C join -a1 -a2 -e - -o 0,1.2,2.2 <(db_versions "$out/plinius.db.tar.gz") <(db_versions "$src/plinius.db.tar.gz") |
+if [[ -n $outdb ]]; then
+	LC_ALL=C join -a1 -a2 -e - -o 0,1.2,2.2 <(db_versions "$outdb") <(db_versions "$srcdb") |
 		awk '$2 != $3 { print "    " $1 ": " $2 " → " $3; n++ } END { if (!n) print "    (no changes)" }' >&2
 else
 	msg "stable is new: ${#files[@]} packages"
 fi
 [[ -z $dry ]] || exit 0
 
+repo_names "$src"
 mkdir -p "$out"
 # Packages first, each linked in via a temporary name and renamed (atomic), the database after
 # them, old packages last: a device downloading at that moment finds every package its database
@@ -71,7 +76,7 @@ for f in "${files[@]}"; do
 		mv -f "$out/.$g.part" "$out/$g"
 	done
 done
-for f in plinius.db.tar.gz plinius.db.tar.gz.sig plinius.files.tar.gz plinius.files.tar.gz.sig; do
+for f in pocketarch.db.tar.gz pocketarch.db.tar.gz.sig pocketarch.files.tar.gz pocketarch.files.tar.gz.sig; do
 	cp "$src/$f" "$out/.$f.part"
 	mv -f "$out/.$f.part" "$out/$f"
 done
@@ -93,10 +98,6 @@ for image in json.load(open(sys.argv[1]))["images"].values():
 else
 	rm -f "$out/android.json"
 fi
-ln -sfn plinius.db.tar.gz "$out/plinius.db"
-ln -sfn plinius.db.tar.gz.sig "$out/plinius.db.sig"
-ln -sfn plinius.files.tar.gz "$out/plinius.files"
-ln -sfn plinius.files.tar.gz.sig "$out/plinius.files.sig"
 fpr=$(sign_key)
 [[ -n $fpr ]] || die "no signing key in $SIGN_GNUPG for the stamp of stable"
 write_stamp stable "$out" "$fpr"

@@ -5894,3 +5894,36 @@ msgstr "Dagelijks gebruik van de telefoon, limieten en pauzes"
 
 msgid "Screen Time;Usage;Limit;Break;"
 msgstr "Schermtijd;Gebruik;Limiet;Pauze;"
+
+msgid "Arch Linux ARM’s builds from the Arch User Repository, unreviewed"
+msgstr "Door Arch Linux ARM gebouwde pakketten uit de Arch User Repository, ongecontroleerd"
+
+msgid "Turn On the AUR?"
+msgstr "AUR inschakelen?"
+
+msgid "The packages of the Arch User Repository (AUR) are written by its users and reviewed by no one: neither by Arch Linux nor by Arch Linux ARM nor by PocketArch. They are rightly considered unsafe: while it is installed, a package can do anything on the phone.\n\nBe extremely careful when using them, and install only packages whose source you trust."
+msgstr "De pakketten van de Arch User Repository (AUR) worden door de gebruikers geschreven en door niemand gecontroleerd: niet door Arch Linux, niet door Arch Linux ARM en niet door PocketArch. Ze gelden terecht als onveilig: zolang het geïnstalleerd is, kan een pakket alles op de telefoon doen.\n\nWees uiterst voorzichtig bij het gebruik ervan en installeer alleen pakketten waarvan je de bron vertrouwt."
+
+msgid "The AUR is on"
+msgstr "De AUR is ingeschakeld"
+
+msgid "Its packages can be installed after the next system update."
+msgstr "De pakketten ervan kunnen na de volgende systeemupdate worden geïnstalleerd."
+
+msgid "The AUR is off"
+msgstr "De AUR is uitgeschakeld"
+
+msgid "Packages installed from it stay installed, but get no more updates."
+msgstr "Pakketten die eruit zijn geïnstalleerd blijven geïnstalleerd, maar krijgen geen updates meer."
+
+msgid "Could not turn off the AUR"
+msgstr "Kon de AUR niet uitschakelen"
+
+msgid "Could not turn on the AUR"
+msgstr "Kon de AUR niet inschakelen"
+
+msgid "Turning on the AUR"
+msgstr "AUR wordt ingeschakeld"
+
+msgid "Turning off the AUR"
+msgstr "AUR wordt uitgeschakeld"

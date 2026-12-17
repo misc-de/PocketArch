@@ -760,7 +760,9 @@ def test_every_install_script_is_tested():
               "pocketarch-waydroid",
               "pocketarch-gnome-keyring",
               # tests/apps/test_apps_login_keyring.py
-              "pocketarch-login-keyring"}
+              "pocketarch-login-keyring",
+              # tests/apps/test_apps_repo_rename.py
+              "pocketarch-software"}
     found = {p.stem for p in PKG.glob("*/*.install")}
     assert found - tested == set()
 

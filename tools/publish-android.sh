@@ -19,7 +19,8 @@ set -euo pipefail
 (($# == 1)) || die "usage: tools/publish-android.sh IMAGES"
 images=$1
 out=$(channel_dir beta "$PUBREPO")
-[[ -e $out/plinius.db ]] || die "nothing published to beta in $out, run tools/publish.sh first: the stamp names the database"
+repo_names "$out"
+[[ -e $out/pocketarch.db ]] || die "nothing published to beta in $out, run tools/publish.sh first: the stamp names the database"
 fpr=$(sign_key)
 [[ -n $fpr ]] || die "no signing key in $SIGN_GNUPG, run tools/keygen.sh first"
 

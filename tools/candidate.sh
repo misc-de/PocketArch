@@ -92,6 +92,7 @@ ns_run '
 	mount --bind "$repo" "$r/repo"
 	sed -i "0,/^\[core\]/s//[plinius-local]\nSigLevel = Optional TrustAll\nServer = file:\/\/\/repo\n\n[core]/" \
 		"$r/etc/pacman.conf"
+	drop_aur "$r/etc/pacman.conf"
 	# Deleting files of the lower layer fails in an unprivileged overlay; pacman then keeps two
 	# database entries of a package. Only a current base chroot avoids that.
 	if ! out=$(in_chroot "$r" pacman -Syu --noconfirm 2>&1 >/dev/null) || grep -q "could not remove" <<< "$out"; then

@@ -49,8 +49,10 @@ ns_run '
 		bsdtar -czf "$repo/plinius-local.db.tar.gz" -T /dev/null
 		ln -sf plinius-local.db.tar.gz "$repo/plinius-local.db"
 	fi
-	# Local repo before the ALARM repos, as [plinius] will be on the device later.
+	# Local repo before the ALARM repos, as [pocketarch] will be on the device later, and
+	# nothing from the AUR (a chroot made before chroot-init.sh dropped it still has it).
 	# Not for a cross build: the x86_64 chroot cannot install its aarch64 packages.
+	drop_aur "$r/etc/pacman.conf"
 	if [[ $cross == 0 ]]; then
 		sed -i "0,/^\[core\]/s//[plinius-local]\nSigLevel = Optional TrustAll\nServer = file:\/\/\/repo\n\n[core]/" \
 			"$r/etc/pacman.conf"

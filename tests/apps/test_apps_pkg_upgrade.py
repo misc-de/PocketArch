@@ -1,5 +1,5 @@
 # plinius-pkg upgrade (pkgbuilds/pocketarch-software): the system update as two pacman runs with the
-# stamp check of [plinius] in between (plinius-repo-stamp, verify_repo): what each exit code of
+# stamp check of [pocketarch] in between (plinius-repo-stamp, verify_repo): what each exit code of
 # the check does to the update (install, fetch again, warn and install, stop with exit 12), that
 # the sync databases are put back whenever nothing is installed (restore_sync), and that a hold
 # by pocketarch-freigabe still leaves the system alone.
@@ -17,9 +17,11 @@ from conftest import PKG, bash_functions
 
 SCRIPT = PKG / "pocketarch-software" / "plinius-pkg"
 # An absolute path into the running system, outside comments (as in tests/release/release_sim.py)
+# Written into pacman.conf by aur-enable, never opened by plinius-pkg
+MIRRORLIST = "Include = /etc/pacman.d/mirrorlist"
 SYSTEM_PATH = re.compile(r"(?<![\w.$}/@-])/(dev|proc|sys|usr|var|run|etc|boot)(/|\b)")
 
-# -Sy writes a new plinius.db (numbered per run), adds new.db and drops gone.db; -Su "updates"
+# -Sy writes a new pocketarch.db (numbered per run), adds new.db and drops gone.db; -Su "updates"
 # glibc. SY_RCS / STAMP_RCS: the exit codes of the n-th run, 0 when not given.
 PACMAN = r'''
 mode=$1
@@ -34,7 +36,7 @@ case $mode in
 	echo "pacman -Sy" >> "$ORDER"
 	rc=$(echo "${SY_RCS:-0} " | cut -d' ' -f$n)
 	if [[ ${rc:-0} == 0 ]]; then
-		printf 'database of sync %s' $n > "$SYNC/plinius.db"
+		printf 'database of sync %s' $n > "$SYNC/${DBNAME:-pocketarch}.db"
 		echo added > "$SYNC/new.db"
 		rm -f "$SYNC/gone.db"
 	else
@@ -92,15 +94,16 @@ def upgrade(fake_bin, tmp_path):
         text = text.replace(old, new)
     for n, line in enumerate(text.splitlines(), 1):
         if not line.lstrip().startswith("#"):
-            assert not SYSTEM_PATH.search(line.replace("/dev/null", "")), f"line {n}: {line.strip()}"
+            assert not SYSTEM_PATH.search(line.replace("/dev/null", "").replace(MIRRORLIST, "")), f"line {n}: {line.strip()}"
     script = tmp_path / "plinius-pkg"
     script.write_text(text)
     (root / "run").mkdir(parents=True)
     (root / "power_supply").mkdir()
     (root / "lsm").write_text("capability,landlock,yama\n")
+    (root / "pacman.conf").write_text("[pocketarch]\nServer = https://plinius.example/repo/$arch\n")
     sync = root / "dbpath" / "sync"
     sync.mkdir(parents=True)
-    before = {"plinius.db": "database before", "core.db": "core before", "gone.db": "only before"}
+    before = {"pocketarch.db": "database before", "core.db": "core before", "gone.db": "only before"}
     for name, content in before.items():
         (sync / name).write_text(content)
     state = tmp_path / "state"
@@ -153,11 +156,20 @@ def test_stamp_checked_between_sync_and_upgrade(upgrade):
     assert upgrade.order == ["pacman -Sy", "stamp: database of sync 1",
                              "pacman --noconfirm --noprogressbar -Su"]
     assert "plinius-repo-stamp: verdict 1" in r.stdout
-    assert upgrade.sync_dir()["plinius.db"] == "database of sync 1"
+    assert upgrade.sync_dir()["pocketarch.db"] == "database of sync 1"
     assert not (upgrade.run_dir / "sync.before").exists()
     assert (upgrade.run_dir / "restart.json").read_text() == '{"level": "none"}\n'
     assert (upgrade.run_dir / "packages.changed").read_text() == "glibc\n"
     assert upgrade.sleeps() == []
+
+
+def test_stamp_checked_under_the_old_name_until_renamed(upgrade, tmp_path):
+    # pacman.conf still has [plinius] (plinius-repo-rename has not run): pacman fetched plinius.db
+    (tmp_path / "root" / "pacman.conf").write_text("[plinius]\nServer = https://plinius.example/repo/$arch\n")
+    r = upgrade(DBNAME="plinius")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert upgrade.order[1] == "stamp: database of sync 1"
+    assert upgrade.sync_dir()["plinius.db"] == "database of sync 1"
 
 
 def test_genuine_but_old_stamp_still_updates(upgrade):
@@ -223,7 +235,7 @@ def test_no_stamp_to_be_had_warns_and_updates(upgrade, rcs):
     # A server problem never holds back security updates (for now)
     r = upgrade(STAMP_RCS=rcs)
     assert r.returncode == 0
-    assert "plinius-pkg: warning: the stamp of [plinius] could not be checked, updating anyway" in r.stdout
+    assert "plinius-pkg: warning: the stamp of [pocketarch] could not be checked, updating anyway" in r.stdout
     assert upgrade.order[-1].endswith("-Su")
 
 
@@ -248,7 +260,7 @@ def test_failed_upgrade_keeps_the_new_databases(upgrade):
     # for its own reason (classify)
     r = upgrade(SU_RC=1, SU_OUT="error: The requested URL returned error: 404")
     assert r.returncode == 4
-    assert upgrade.sync_dir()["plinius.db"] == "database of sync 1"
+    assert upgrade.sync_dir()["pocketarch.db"] == "database of sync 1"
 
 
 # --- restore_sync on its own ---------------------------------------------------------------------
@@ -257,10 +269,10 @@ def test_restore_sync_also_removes_what_the_sync_added(fake_bin, tmp_path):
     sync, before = tmp_path / "sync", tmp_path / "run" / "sync.before"
     sync.mkdir()
     before.mkdir(parents=True)
-    (before / "plinius.db").write_text("old")
-    (before / "plinius.db.sig").symlink_to("elsewhere")
+    (before / "pocketarch.db").write_text("old")
+    (before / "pocketarch.db.sig").symlink_to("elsewhere")
     (before / "core.db").write_text("old core")
-    (sync / "plinius.db").write_text("new")
+    (sync / "pocketarch.db").write_text("new")
     (sync / "extra.db").write_text("added")
     # A link the sync left is replaced, not written through
     (tmp_path / "outside").write_text("must stay")
@@ -269,10 +281,10 @@ def test_restore_sync_also_removes_what_the_sync_added(fake_bin, tmp_path):
     r = subprocess.run(["bash", "-c", "set -euo pipefail\n" + code], env=fake_bin.env(isolated=True),
                        capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
-    assert sorted(p.name for p in sync.iterdir()) == ["core.db", "plinius.db", "plinius.db.sig"]
-    assert (sync / "plinius.db").read_text() == "old" and (sync / "core.db").read_text() == "old core"
+    assert sorted(p.name for p in sync.iterdir()) == ["core.db", "pocketarch.db", "pocketarch.db.sig"]
+    assert (sync / "pocketarch.db").read_text() == "old" and (sync / "core.db").read_text() == "old core"
     assert not (sync / "core.db").is_symlink() and (tmp_path / "outside").read_text() == "must stay"
-    assert (sync / "plinius.db.sig").readlink().name == "elsewhere"
+    assert (sync / "pocketarch.db.sig").readlink().name == "elsewhere"
 
 
 

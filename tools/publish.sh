@@ -1,5 +1,5 @@
 #!/bin/bash
-# Publishes the current state of the local repo as the signed repo [plinius] (docs/PAKETIERUNG.md,
+# Publishes the current state of the local repo as the signed repo [pocketarch] (docs/PAKETIERUNG.md,
 # hosting), into the channel beta: build/repo/plinius/beta/<arch>/. After testing on a phone,
 # tools/release.sh takes that state over to stable (build/repo/plinius/<arch>/), then
 # tools/upload-repo.sh brings both to the web server. Devices get stable configured via
@@ -101,15 +101,14 @@ done
 # a device downloading at that moment sees either the old or the new state.
 tmp=$(mktemp -d "$out/.db.XXXXXX")
 trap 'rm -f "$tmp"/*; rmdir "$tmp"' EXIT
-(cd "$out" && repo-add -q --sign --key "$fpr" --verify "$tmp/plinius.db.tar.gz" "${files[@]}")
-for f in plinius.db.tar.gz plinius.db.tar.gz.sig plinius.files.tar.gz plinius.files.tar.gz.sig; do
+(cd "$out" && repo-add -q --sign --key "$fpr" --verify "$tmp/pocketarch.db.tar.gz" "${files[@]}")
+for f in pocketarch.db.tar.gz pocketarch.db.tar.gz.sig pocketarch.files.tar.gz pocketarch.files.tar.gz.sig; do
 	mv -f "$tmp/$f" "$out/$f"
 done
-ln -sfn plinius.db.tar.gz "$out/plinius.db"
-ln -sfn plinius.db.tar.gz.sig "$out/plinius.db.sig"
-ln -sfn plinius.files.tar.gz "$out/plinius.files"
-ln -sfn plinius.files.tar.gz.sig "$out/plinius.files.sig"
 write_stamp beta "$out" "$fpr"
+# Stable under the names of beta too, should it still have the old ones: a phone whose update
+# renamed the section to [pocketarch] can switch to stable before the next release
+repo_names "$released"
 
 # Remove packages the new state no longer lists
 for f in "$out"/*.pkg.tar.*; do

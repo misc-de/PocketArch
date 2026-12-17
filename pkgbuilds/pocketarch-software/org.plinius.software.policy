@@ -253,4 +253,58 @@
     <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/plinius-software/plinius-pkg</annotate>
     <annotate key="org.freedesktop.policykit.exec.argv1">channel-stable</annotate>
   </action>
+  <action id="org.plinius.software.aur-enable">
+    <description>Turn the AUR packages of Arch Linux ARM on or off</description>
+    <description xml:lang="de">AUR-Pakete von Arch Linux ARM ein- oder ausschalten</description>
+    <description xml:lang="fr">Activer ou désactiver les paquets AUR d’Arch Linux ARM</description>
+    <description xml:lang="es">Activar o desactivar los paquetes AUR de Arch Linux ARM</description>
+    <description xml:lang="it">Attivare o disattivare i pacchetti AUR di Arch Linux ARM</description>
+    <description xml:lang="pt">Ativar ou desativar os pacotes AUR do Arch Linux ARM</description>
+    <description xml:lang="nl">De AUR-pakketten van Arch Linux ARM in- of uitschakelen</description>
+    <description xml:lang="pl">Włączanie lub wyłączanie pakietów AUR Arch Linux ARM</description>
+    <description xml:lang="ru">Включение или отключение пакетов AUR из Arch Linux ARM</description>
+    <message>Authentication is required to turn the AUR packages on or off</message>
+    <message xml:lang="de">Zum Ein- oder Ausschalten der AUR-Pakete ist eine Legitimierung erforderlich</message>
+    <message xml:lang="fr">Une authentification est nécessaire pour activer ou désactiver les paquets AUR</message>
+    <message xml:lang="es">Se requiere autenticación para activar o desactivar los paquetes AUR</message>
+    <message xml:lang="it">È richiesta l'autenticazione per attivare o disattivare i pacchetti AUR</message>
+    <message xml:lang="pt">É necessária autenticação para ativar ou desativar os pacotes AUR</message>
+    <message xml:lang="nl">Authenticatie is vereist om de AUR-pakketten in of uit te schakelen</message>
+    <message xml:lang="pl">Wymagane jest uwierzytelnienie, aby włączyć lub wyłączyć pakiety AUR</message>
+    <message xml:lang="ru">Для включения или отключения пакетов AUR требуется аутентификация</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/plinius-software/plinius-pkg</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">aur-enable</annotate>
+  </action>
+  <action id="org.plinius.software.aur-disable">
+    <description>Turn the AUR packages of Arch Linux ARM on or off</description>
+    <description xml:lang="de">AUR-Pakete von Arch Linux ARM ein- oder ausschalten</description>
+    <description xml:lang="fr">Activer ou désactiver les paquets AUR d’Arch Linux ARM</description>
+    <description xml:lang="es">Activar o desactivar los paquetes AUR de Arch Linux ARM</description>
+    <description xml:lang="it">Attivare o disattivare i pacchetti AUR di Arch Linux ARM</description>
+    <description xml:lang="pt">Ativar ou desativar os pacotes AUR do Arch Linux ARM</description>
+    <description xml:lang="nl">De AUR-pakketten van Arch Linux ARM in- of uitschakelen</description>
+    <description xml:lang="pl">Włączanie lub wyłączanie pakietów AUR Arch Linux ARM</description>
+    <description xml:lang="ru">Включение или отключение пакетов AUR из Arch Linux ARM</description>
+    <message>Authentication is required to turn the AUR packages on or off</message>
+    <message xml:lang="de">Zum Ein- oder Ausschalten der AUR-Pakete ist eine Legitimierung erforderlich</message>
+    <message xml:lang="fr">Une authentification est nécessaire pour activer ou désactiver les paquets AUR</message>
+    <message xml:lang="es">Se requiere autenticación para activar o desactivar los paquetes AUR</message>
+    <message xml:lang="it">È richiesta l'autenticazione per attivare o disattivare i pacchetti AUR</message>
+    <message xml:lang="pt">É necessária autenticação para ativar ou desativar os pacotes AUR</message>
+    <message xml:lang="nl">Authenticatie is vereist om de AUR-pakketten in of uit te schakelen</message>
+    <message xml:lang="pl">Wymagane jest uwierzytelnienie, aby włączyć lub wyłączyć pakiety AUR</message>
+    <message xml:lang="ru">Для включения или отключения пакетов AUR требуется аутентификация</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/plinius-software/plinius-pkg</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">aur-disable</annotate>
+  </action>
 </policyconfig>

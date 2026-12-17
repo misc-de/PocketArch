@@ -159,8 +159,10 @@ package):
 REPO_URL=https://your.host/repo REPO_FETCH_DEST=build/check tools/repo-fetch.sh
 ```
 
-Every published state carries a signed stamp (`plinius.stamp`). Phones warn once the stamp of
-their channel is older than 30 days. When you publish nothing for a while, run
+Every published state carries a signed stamp (`pocketarch.stamp`). Phones warn once the stamp of
+their channel is older than 30 days. The repo's section in a phone's `pacman.conf` is
+`[pocketarch]`; database and stamp are served as `plinius.db` and `plinius.stamp` too (links), for
+phones whose section still has its older name until their update renames it. When you publish nothing for a while, run
 `tools/stamp.sh` and then `tools/upload-repo.sh`.
 
 ## 9. The image

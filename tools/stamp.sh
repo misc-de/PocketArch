@@ -1,5 +1,5 @@
 #!/bin/bash
-# Signs the freshness stamps of the published channels anew (plinius.stamp, see write_stamp in
+# Signs the freshness stamps of the published channels anew (pocketarch.stamp, see write_stamp in
 # lib.sh), without publishing anything: devices warn under Updates once the stamp of their
 # channel is older than 30 days, as a server handing out an old state would look. Each stamp
 # names the local database of its channel; tools/upload-repo.sh brings both to the server
@@ -14,9 +14,10 @@ fpr=$(sign_key)
 stamped=
 for channel in beta stable; do
 	out=$(channel_dir "$channel" "$PUBREPO")
-	[[ -e $out/plinius.db ]] || continue
+	repo_names "$out"
+	[[ -e $out/pocketarch.db ]] || continue
 	write_stamp "$channel" "$out" "$fpr"
-	msg "$channel: stamped ($(cat "$out/plinius.stamp" | tr '\n' ' '))"
+	msg "$channel: stamped ($(cat "$out/pocketarch.stamp" | tr '\n' ' '))"
 	stamped=1
 done
 [[ -n $stamped ]] || die "nothing published in $PUBREPO, run tools/publish.sh first"

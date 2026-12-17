@@ -1,0 +1,26 @@
+# pacman install script of pocketarch-software.
+#
+# From 0.12-45 on our repo is [pocketarch] (it was [plinius]): plinius-repo-rename renames the
+# section in pacman.conf and moves the sync database along. The AUR ([aur], which ALARM's
+# pacman.conf brings) is off unless the owner turns it on under Settings > Apps > Settings: it
+# is dropped once, on the update to 0.12-45 and on a new installation, never again later. A
+# failure there holds no update back: plinius-pkg reads the old name as well.
+
+post_install() {
+	# Renamed from plinius-software: on a phone that has it this is an update (pocketarch-transition)
+	local renamed
+	for renamed in /var/lib/pacman/local/plinius-software-[0-9]*; do
+		[ -d "$renamed" ] && [[ $renamed != */plinius-software-1:1-* ]] || continue
+		post_upgrade "$1" "${renamed##*/plinius-software-}"
+		return 0
+	done
+	/usr/lib/plinius-software/plinius-repo-rename --drop-aur || true
+}
+
+post_upgrade() {
+	if (($(vercmp "$2" 0.12-45) < 0)); then
+		/usr/lib/plinius-software/plinius-repo-rename --drop-aur || true
+	else
+		/usr/lib/plinius-software/plinius-repo-rename || true
+	fi
+}

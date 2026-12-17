@@ -291,11 +291,12 @@ stopping, if they differ from the pins in `/usr/share/plinius-boot/vendor.sha256
 
 `tools/image-check.sh` reads the image with `debugfs` and refuses anything of the builder (SSH keys,
 host keys, machine-id, pacman keyring, package cache, shell history, a password), the two vendor
-images, and anything missing (`[plinius]` signed over https, `pocketarch-keyring`, the pinned Android
-and boot files, the kernel of `plinius-kernel` in `zImage` and in `boot.img` with valid AVB data,
-the kept fallback kernel, the pins of the vendor images and room for them, the first-start PIN,
-every path a service's sandbox needs that neither systemd nor tmpfiles.d makes, from
-`tools/unit-paths.py`).
+images, the `[aur]` section ALARM's `pacman.conf` brings (the AUR is off until the owner turns it
+on under Settings › Apps › Settings, after a warning), and anything missing (`[pocketarch]` signed
+over https, `pocketarch-keyring`, the pinned Android and boot files, the kernel of `plinius-kernel`
+in `zImage` and in `boot.img` with valid AVB data, the kept fallback kernel, the pins of the vendor
+images and room for them, the first-start PIN, every path a service's sandbox needs that neither
+systemd nor tmpfiles.d makes, from `tools/unit-paths.py`).
 
 Then `image/test-image.sh` boots the image itself in QEMU (snapshot, the image stays unchanged) with
 ALARM's generic kernel and its modules, up to `graphical.target`: every unit that fails or keeps

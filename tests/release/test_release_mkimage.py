@@ -418,11 +418,11 @@ def test_the_build_keeps_the_fallback_as_plinius_kernel_install_does():
     assert "'" not in part, "inside the single-quoted script of ns_run"
 
 
-# --- the database of [plinius] (-r) -----------------------------------------------------------
+# --- the database of [pocketarch] (-r) -----------------------------------------------------------
 
 @pytest.fixture
 def channel(tmp_path, fake_bin):
-    """A server with a signed plinius.db, the keyring of the build tree (PKGBUILDS) and a work
+    """A server with a signed pocketarch.db, the keyring of the build tree (PKGBUILDS) and a work
     directory; run() calls channel_db as mkimage.sh does with -r."""
     from test_release_fetch_tools import CURL, Keys, link_tools
     if not shutil.which("gpg") or not shutil.which("gpgv"):
@@ -433,8 +433,8 @@ def channel(tmp_path, fake_bin):
     (pkgbuilds / "pocketarch-keyring").symlink_to(keys.dir)
     srv = tmp_path / "srv"
     srv.mkdir()
-    (srv / "plinius.db").write_bytes(b"the channel's database" * 20)
-    keys.sign(srv / "plinius.db")
+    (srv / "pocketarch.db").write_bytes(b"the channel's database" * 20)
+    keys.sign(srv / "pocketarch.db")
     fake_bin.stub("curl", CURL)
     link_tools(fake_bin, "gpg", "gpgv", "gpg-agent", "gpgconf")
     work = tmp_path / "work"
@@ -452,36 +452,51 @@ def channel(tmp_path, fake_bin):
 def test_channel_db_fetches_the_signed_database_the_device_uses(channel, fake_bin):
     r = channel.run()
     assert r.returncode == 0, r.stderr
-    for f in ("plinius.db", "plinius.db.sig"):
+    for f in ("pocketarch.db", "pocketarch.db.sig"):
         assert (channel.work / "sync" / f).read_bytes() == (channel.srv / f).read_bytes()
     urls = [c[-1] for c in fake_bin.calls("curl")]
-    assert urls == ["https://repo.example.org/repo/aarch64/plinius.db",
-                    "https://repo.example.org/repo/aarch64/plinius.db.sig"]
+    # First the name of the database (repo_db_name), then the database and its signature
+    assert urls == ["https://repo.example.org/repo/aarch64/pocketarch.db",
+                    "https://repo.example.org/repo/aarch64/pocketarch.db",
+                    "https://repo.example.org/repo/aarch64/pocketarch.db.sig"]
     # The server's time, as pacman compares it at the first update
-    assert all("-fsSLR" in c for c in fake_bin.calls("curl"))
-    assert "Database of [plinius] from https://repo.example.org/repo/aarch64" in r.stderr
+    assert all("-fsSLR" in c for c in fake_bin.calls("curl")[1:])
+    assert "Database of [pocketarch] from https://repo.example.org/repo/aarch64" in r.stderr
 
 
 def test_channel_db_refuses_a_database_signed_by_another_key(tmp_path, channel):
     from test_release_fetch_tools import Keys
-    Keys(tmp_path, "other").sign(channel.srv / "plinius.db")
+    Keys(tmp_path, "other").sign(channel.srv / "pocketarch.db")
     r = channel.run()
     assert r.returncode != 0
     assert "is not signed by the key in pkgbuilds/pocketarch-keyring" in r.stderr
 
 
 def test_channel_db_refuses_a_tampered_database(channel):
-    (channel.srv / "plinius.db").write_bytes(b"something else")
+    (channel.srv / "pocketarch.db").write_bytes(b"something else")
     r = channel.run()
     assert r.returncode != 0 and "is not signed by the key" in r.stderr
 
 
-@pytest.mark.parametrize("missing", ["plinius.db", "plinius.db.sig"])
+def test_channel_db_from_a_server_with_the_old_name(channel, fake_bin):
+    # Nothing published there since the repo was renamed: the same database as plinius.db only
+    for f in ("pocketarch.db", "pocketarch.db.sig"):
+        (channel.srv / f).rename(channel.srv / f.replace("pocketarch", "plinius"))
+    r = channel.run()
+    assert r.returncode == 0, r.stderr
+    assert (channel.work / "sync" / "pocketarch.db").read_bytes() == (channel.srv / "plinius.db").read_bytes()
+    assert [c[-1].rsplit("/", 1)[1] for c in fake_bin.calls("curl")] == ["pocketarch.db", "plinius.db",
+                                                                         "plinius.db.sig"]
+
+
+@pytest.mark.parametrize("missing", ["pocketarch.db", "pocketarch.db.sig"])
 def test_channel_db_needs_database_and_signature(channel, missing):
     (channel.srv / missing).unlink()
     r = channel.run()
     assert r.returncode != 0
-    assert f"cannot fetch https://repo.example.org/repo/aarch64/{missing} (-r)" in r.stderr
+    # Without pocketarch.db the server counts as one of the old names
+    name = missing if missing.endswith(".sig") else "plinius.db"
+    assert f"cannot fetch https://repo.example.org/repo/aarch64/{name} (-r)" in r.stderr
 
 
 @pytest.mark.parametrize("trusted, revoked, message", [
@@ -495,7 +510,7 @@ def test_channel_db_takes_only_the_trusted_key(channel, trusted, revoked, messag
     (keydir / "plinius-revoked").write_text(revoked.format(fpr=channel.keys.fpr.lower()))
     r = channel.run()
     assert r.returncode != 0 and message in r.stderr
-    assert not (channel.work / "sync" / "plinius.db").exists()
+    assert not (channel.work / "sync" / "pocketarch.db").exists()
 
 
 def test_channel_db_comes_before_the_installs_and_into_the_image():
@@ -505,14 +520,29 @@ def test_channel_db_comes_before_the_installs_and_into_the_image():
     assert fetch < text.index('msg "Installing ${packages[*]}"')
     part = text[text.index("ns_run '\n"):]
     part = part[:part.index("\n' \"$CHROOT\"")]
-    assert 'rm -f "$t/var/lib/pacman/sync/plinius-local.db"' in part
-    assert ('[[ -z $repo_url ]] || cp -p "$work/sync/plinius.db" "$work/sync/plinius.db.sig" '
+    assert 'rm -f "$t/var/lib/pacman/sync/plinius-local.db" "$t/var/lib/pacman/sync/aur.db"' in part
+    assert ('[[ -z $repo_url ]] || cp -p "$work/sync/pocketarch.db" "$work/sync/pocketarch.db.sig" '
             '"$t/var/lib/pacman/sync/"') in part
     # After the installs, which leave their own databases there
-    assert part.index("install_root ") < part.index('cp -p "$work/sync/plinius.db"')
-    block = part[part.index("# The sync database of [plinius]"):part.index('"$t/var/lib/pacman/sync/"\n')]
+    assert part.index("install_root ") < part.index('cp -p "$work/sync/pocketarch.db"')
+    block = part[part.index("# The sync database of [pocketarch]"):part.index('"$t/var/lib/pacman/sync/"\n')]
     assert "'" not in block, "inside the single-quoted script of ns_run"
     assert subprocess.run(["bash", "-n", str(MKIMAGE)]).returncode == 0
+
+
+def test_image_has_our_repo_and_nothing_from_the_aur():
+    # What cannot run here: the namespace part that writes the image's pacman.conf. drop_aur
+    # itself is tested with tools/lib.sh (test_release_repo_tools.py).
+    text = MKIMAGE.read_text()
+    part = text[text.index("ns_run '\n"):]
+    part = part[:part.index("\n' \"$CHROOT\"")]
+    assert ('sed -i "0,/^\\[core\\]/s##[pocketarch]\\nSigLevel = Required\\nServer = $repo_url\\n\\n[core]#"'
+            in part)
+    assert "[plinius]" not in part
+    # In the image, and in the build chroot that installs it
+    assert part.count('drop_aur "$t/etc/pacman.conf"') == 1
+    assert part.count('drop_aur "$r/etc/pacman.conf"') == 1
+    assert "overlay_mount drop_aur" in (TOOLS / "lib.sh").read_text()  # known inside ns_run
 
 
 # check_ours: a package of ours that the local repo lacks stops the run before the chroot is set

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-# Checks the freshness stamp of [plinius] (tools/lib.sh write_stamp) against the database pacman
+# Checks the freshness stamp of [pocketarch] (tools/lib.sh write_stamp) against the database pacman
 # just fetched. The stamp names the channel, the time it was signed and the SHA-256 of the
-# channel's database (the file plinius.db links to) and of its signature, signed with the repo
+# channel's database (the file pocketarch.db links to) and of its signature, signed with the repo
 # key. A server in someone else's hands could otherwise hand out an old, correctly signed database
 # (no updates ever again, without a word) or beta's under stable (same key). Used by
 # plinius-software (the update check, as the user, on the database copy of checkupdates) and by
@@ -9,7 +9,7 @@
 #
 # Usage: plinius-repo-stamp check --db FILE [--user-state PREFIX] [--text]
 #        plinius-repo-stamp android --out FILE [--user-state PREFIX] [--text]
-#   --db          the database pacman fetched for [plinius] (…/sync/plinius.db; its signature
+#   --db          the database pacman fetched for [pocketarch] (…/sync/pocketarch.db; its signature
 #                 FILE.sig is compared too when it is there)
 #   --user-state  as a user: PREFIX-<channel> keeps the newest stamp this user has seen, next to
 #                 the system-wide state (SYSTEM_STATE, written only by root)
@@ -18,7 +18,7 @@
 #                 (android.json next to the database, which the stamp names by its SHA-256):
 #                 written to --out when it matches; "noandroid" when the channel has none
 # Output: {"result": …, "message": English text, "channel": …, "time": …, "days": …}
-# Exit:   0 ok, or nothing to check (no https Server for [plinius], or no stamp yet before
+# Exit:   0 ok, or nothing to check (no https Server for [pocketarch], or no stamp yet before
 #         HASH_REQUIRED_FROM on a device that never saw one), 2 genuine and matching, but older
 #         than MAX_AGE_DAYS, 3 the database does not match the stamp (an upload may be switching
 #         them over: fetch both again, then check once more), 4 no stamp could be had (no
@@ -41,6 +41,9 @@ import urllib.error
 import urllib.request
 
 PACMAN_CONF = "/etc/pacman.conf"
+# Our repo's section, and the one it had before (tools/lib.sh repo_names): the stamp is under both
+# names on the server, pocketarch.stamp and plinius.stamp
+REPO_NAMES = ("pocketarch", "plinius")
 KEYRING = "/usr/share/pacman/keyrings/plinius.gpg"
 TRUSTED = "/usr/share/pacman/keyrings/plinius-trusted"
 REVOKED = "/usr/share/pacman/keyrings/plinius-revoked"
@@ -66,7 +69,7 @@ HEX64 = re.compile(r"^[0-9a-f]{64}$")
 
 MESSAGES = {
     "ok": "the stamp of {channel} matches the database",
-    "skip": "no https server for [plinius], nothing to check",
+    "skip": "no https server for [pocketarch], nothing to check",
     "none": "the update server has no stamp yet",
     "unreachable": "the update server did not hand out its stamp",
     "missing": "the update server has no stamp",
@@ -88,20 +91,26 @@ EXIT = {"ok": 0, "skip": 0, "none": 0, "noandroid": 0, "stale": 2, "mismatch": 3
         "android_mismatch": 3, "unreachable": 4, "http": 4, "missing": 4, "android_unreachable": 4}
 
 
-def plinius_server():
-    """The Server of [plinius] in pacman.conf (stable: <repo>/<arch>, beta: <repo>/beta/<arch>)."""
+def own_server():
+    """The Server of our repo in pacman.conf (stable: <repo>/<arch>, beta: <repo>/beta/<arch>):
+    of [pocketarch], or of [plinius] until plinius-repo-rename renamed the section. Returns
+    (server, repo name), (None, None) without one."""
+    servers = {}
     section = None
     try:
         with open(PACMAN_CONF, encoding="utf-8") as f:
             for line in f:
                 line = line.strip()
                 if line.startswith("["):
-                    section = line
-                elif section == "[plinius]" and re.match(r"Server\s*=", line):
-                    return line.split("=", 1)[1].strip()
+                    section = line[1:-1] if line.endswith("]") else None
+                elif section in REPO_NAMES and re.match(r"Server\s*=", line):
+                    servers.setdefault(section, line.split("=", 1)[1].strip())
     except OSError:
         pass
-    return None
+    for name in REPO_NAMES:
+        if name in servers:
+            return servers[name], name
+    return None, None
 
 
 def fingerprints(path):
@@ -170,9 +179,10 @@ def download(server, name, size=MAX_SIZE):
         return response.read(size)
 
 
-def fetch(server):
-    """(stamp, signature); raises urllib.error.HTTPError, OSError or ValueError."""
-    return [download(server, name) for name in ("plinius.stamp", "plinius.stamp.sig")]
+def fetch(server, repo):
+    """(stamp, signature) of the repo named repo; raises urllib.error.HTTPError, OSError or
+    ValueError."""
+    return [download(server, f"{repo}.{name}") for name in ("stamp", "stamp.sig")]
 
 
 def read_state(path):
@@ -216,7 +226,7 @@ def verified_stamp(user_state=None):
     """The stamp of the configured channel, fetched and checked as far as it goes without the
     database: (verdict, None) when that already decides, else (verdict, details) with the
     stamp's fields, the server, the state paths and what was seen before."""
-    server = plinius_server()
+    server, repo = own_server()
     if not server or not server.startswith("https://"):
         return {"result": "skip"}, None
     want = "beta" if re.search(r"/beta/[^/]+$", server) else "stable"
@@ -231,7 +241,7 @@ def verified_stamp(user_state=None):
 
     for attempt in range(2):
         try:
-            stamp, signature = fetch(server)
+            stamp, signature = fetch(server, repo)
             break
         except urllib.error.HTTPError as e:
             # Before the first stamped publication there was none; once one was seen (on this

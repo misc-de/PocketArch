@@ -388,8 +388,9 @@ from the Arch Linux time servers of pool.ntp.org. NetworkManager regularly asks 
 whether the internet is reachable; that is how it recognises Wi-Fi networks with a login page. The
 DNS filter loads its block lists from their authors.
 
-Only when you switch them on: the GPS orbit data from MediaTek, Flathub, the Widevine module for
-streaming services and contributions to beaconDB. The system itself sends no usage data and needs no
+Only when you switch them on: the GPS orbit data from MediaTek, Flathub, the AUR packages of Arch
+Linux ARM (after a warning: nobody reviews them), the Widevine module for streaming services and
+contributions to beaconDB. The system itself sends no usage data and needs no
 account.
 
 </details>

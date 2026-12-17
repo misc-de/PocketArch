@@ -1,4 +1,4 @@
-# The release tooling around the signed repo [plinius]: tools/lib.sh (helpers), publish.sh
+# The release tooling around the signed repo [pocketarch]: tools/lib.sh (helpers), publish.sh
 # (local repo -> beta), release.sh (beta -> stable), upload-repo.sh (to the server), stamp.sh
 # (freshness stamps) and candidate.sh (argument handling and the result step).
 #
@@ -55,7 +55,7 @@ while (($#)); do
 done
 for f in "${files[@]}"; do [[ -e $f ]] || { echo "repo-add: $f missing" >&2; exit 1; }; done
 cp "$FAKE_DB" "$db"
-fdb=${db%/*}/plinius.files.tar.gz
+fdb=${db%/*}/pocketarch.files.tar.gz
 cp "$FAKE_DB" "$fdb"
 for f in "$db" "$fdb"; do echo "sig:$(sha256sum < "$f" | cut -c1-64)" > "$f.sig"; done
 '''
@@ -212,13 +212,13 @@ def sha256(path):
 
 
 def channel_with_database(tmp_path):
-    """A channel directory as publish.sh leaves it: plinius.db(.sig) link to the tar.gz files."""
+    """A channel directory as publish.sh leaves it: pocketarch.db(.sig) link to the tar.gz files."""
     out = tmp_path / "chan"
     out.mkdir()
-    (out / "plinius.db.tar.gz").write_bytes(b"the database")
-    (out / "plinius.db.tar.gz.sig").write_bytes(b"its signature")
-    os.symlink("plinius.db.tar.gz", out / "plinius.db")
-    os.symlink("plinius.db.tar.gz.sig", out / "plinius.db.sig")
+    (out / "pocketarch.db.tar.gz").write_bytes(b"the database")
+    (out / "pocketarch.db.tar.gz.sig").write_bytes(b"its signature")
+    os.symlink("pocketarch.db.tar.gz", out / "pocketarch.db")
+    os.symlink("pocketarch.db.tar.gz.sig", out / "pocketarch.db.sig")
     return out
 
 
@@ -226,56 +226,61 @@ def test_write_stamp(repo, tmp_path):
     out = channel_with_database(tmp_path)
     before = int(time.time())
     ok(repo.lib(f'write_stamp beta "{out}" {FPR}', ))
-    fields = dict(line.split("=", 1) for line in (out / "plinius.stamp").read_text().splitlines())
+    fields = dict(line.split("=", 1) for line in (out / "pocketarch.stamp").read_text().splitlines())
     assert list(fields) == ["channel", "time", "db", "db_sha256", "sig_sha256"]
     assert fields["channel"] == "beta" and before <= int(fields["time"]) <= time.time()
-    # It names the file plinius.db links to, what pacman downloads as plinius.db
-    assert fields["db"] == "plinius.db.tar.gz"
-    assert fields["db_sha256"] == sha256(out / "plinius.db.tar.gz")
-    assert fields["sig_sha256"] == sha256(out / "plinius.db.tar.gz.sig")
-    assert (out / "plinius.stamp.sig").read_text() == sig(out / "plinius.stamp")
-    assert sorted(p.name for p in out.iterdir()) == ["plinius.db", "plinius.db.sig", "plinius.db.tar.gz",
-                                                    "plinius.db.tar.gz.sig", "plinius.stamp",
-                                                    "plinius.stamp.sig"]
+    # It names the file pocketarch.db links to, what pacman downloads as pocketarch.db
+    assert fields["db"] == "pocketarch.db.tar.gz"
+    assert fields["db_sha256"] == sha256(out / "pocketarch.db.tar.gz")
+    assert fields["sig_sha256"] == sha256(out / "pocketarch.db.tar.gz.sig")
+    assert (out / "pocketarch.stamp.sig").read_text() == sig(out / "pocketarch.stamp")
+    assert sorted(p.name for p in out.iterdir()) == ["plinius.db", "plinius.db.sig", "plinius.stamp",
+                                                    "plinius.stamp.sig", "pocketarch.db",
+                                                    "pocketarch.db.sig", "pocketarch.db.tar.gz",
+                                                    "pocketarch.db.tar.gz.sig", "pocketarch.stamp",
+                                                    "pocketarch.stamp.sig"]
+    # The phones not yet renamed to [pocketarch] fetch the same files under the old names
+    for old, new in (("plinius.db", "pocketarch.db.tar.gz"), ("plinius.db.sig", "pocketarch.db.tar.gz.sig"),
+                     ("plinius.stamp", "pocketarch.stamp"), ("plinius.stamp.sig", "pocketarch.stamp.sig")):
+        assert os.readlink(out / old) == new
 
 
-@pytest.mark.parametrize("missing, error", [("plinius.db.tar.gz", "write_stamp: no database"),
-                                            ("plinius.db", "write_stamp: no database"),
-                                            ("plinius.db.tar.gz.sig", "write_stamp: no signature"),
-                                            ("plinius.db.sig", "write_stamp: no signature")])
+@pytest.mark.parametrize("missing, error", [("pocketarch.db.tar.gz", "write_stamp: no database"),
+                                            ("pocketarch.db.tar.gz.sig", "write_stamp: no signature")])
 def test_write_stamp_needs_the_database_and_its_signature(repo, tmp_path, missing, error):
-    # A stamp without its database would warn on every device; a dangling link counts as missing
+    # A stamp without its database would warn on every device; the dangling link left counts as
+    # missing
     out = channel_with_database(tmp_path)
     (out / missing).unlink()
     fails(repo.lib(f'write_stamp stable "{out}" {FPR}'), error)
-    assert not (out / "plinius.stamp").exists() and not (out / "plinius.stamp.sig").exists()
+    assert not (out / "pocketarch.stamp").exists() and not (out / "pocketarch.stamp.sig").exists()
     assert repo.signed() == []
 
 
 def test_stamp_of_write_stamp_passes_the_device_check(repo, tmp_path, monkeypatch):
     # What tools/lib.sh writes is what plinius-repo-stamp (plinius-software) reads: the database
-    # pacman fetched as sync/plinius.db matches, another one does not. The fake gpg signs nothing
+    # pacman fetched as sync/pocketarch.db matches, another one does not. The fake gpg signs nothing
     # real, so only the signature check is left out.
     out = channel_with_database(tmp_path)
     ok(repo.lib(f'write_stamp stable "{out}" {FPR}'))
     stamp = load_script(PKG / "pocketarch-software" / "plinius-repo-stamp", "repo_stamp_for_tools")
     conf = tmp_path / "pacman.conf"
-    conf.write_text("[plinius]\nServer = https://plinius.example/repo/$arch\n")
-    files = {"plinius.stamp": (out / "plinius.stamp").read_bytes(), "plinius.stamp.sig": b"sig"}
+    conf.write_text("[pocketarch]\nServer = https://plinius.example/repo/$arch\n")
+    files = {"pocketarch.stamp": (out / "pocketarch.stamp").read_bytes(), "pocketarch.stamp.sig": b"sig"}
     monkeypatch.setattr(stamp, "PACMAN_CONF", str(conf))
     monkeypatch.setattr(stamp, "SYSTEM_STATE", str(tmp_path / "state" / "repo-stamp"))
-    monkeypatch.setattr(stamp, "signed", lambda data, signature: data == files["plinius.stamp"])
-    monkeypatch.setattr(stamp, "fetch", lambda server: [files["plinius.stamp"], files["plinius.stamp.sig"]])
+    monkeypatch.setattr(stamp, "signed", lambda data, signature: data == files["pocketarch.stamp"])
+    monkeypatch.setattr(stamp, "fetch", lambda server, repo: [files[f"{repo}.stamp"], files[f"{repo}.stamp.sig"]])
     monkeypatch.setattr(stamp, "time", types.SimpleNamespace(time=time.time, sleep=lambda s: None))
     monkeypatch.setattr(stamp.os, "geteuid", lambda: 1000)
     sync = tmp_path / "sync"
     sync.mkdir()
-    shutil.copy(out / "plinius.db.tar.gz", sync / "plinius.db")
-    shutil.copy(out / "plinius.db.tar.gz.sig", sync / "plinius.db.sig")
-    assert stamp.check(str(sync / "plinius.db"))["result"] == "ok"
-    (sync / "plinius.db").write_bytes(b"an older database")
-    assert stamp.check(str(sync / "plinius.db"))["result"] == "mismatch"
-    assert json.dumps(stamp.check(str(sync / "plinius.db")))  # the verdict is JSON for plinius-software
+    shutil.copy(out / "pocketarch.db.tar.gz", sync / "pocketarch.db")
+    shutil.copy(out / "pocketarch.db.tar.gz.sig", sync / "pocketarch.db.sig")
+    assert stamp.check(str(sync / "pocketarch.db"))["result"] == "ok"
+    (sync / "pocketarch.db").write_bytes(b"an older database")
+    assert stamp.check(str(sync / "pocketarch.db"))["result"] == "mismatch"
+    assert json.dumps(stamp.check(str(sync / "pocketarch.db")))  # the verdict is JSON for plinius-software
 
 
 @pytest.mark.parametrize("hour,battery,jobs", [("21", True, 6), ("05", True, 6), ("12", True, 8),
@@ -532,7 +537,7 @@ def test_publish_refuses_when_the_approval_does_not_match(repo):
     assert not repo.pub.exists()
     r = ok(repo.run("publish.sh", "--force"))
     assert "publishing anyway" in r.stderr
-    assert (repo.beta / "plinius.db").exists()
+    assert (repo.beta / "pocketarch.db").exists()
 
 
 def test_publish_asks_the_test_gate_about_beta(repo):
@@ -560,7 +565,7 @@ def test_publish_untested_on_purpose(repo):
     repo.gate(1)
     r = ok(repo.run("publish.sh", "--untested"))
     assert "have not passed the test gate (--untested)" in r.stderr
-    assert (repo.beta / "plinius.db").exists()
+    assert (repo.beta / "pocketarch.db").exists()
     # --force covers the approval only, not the gate
     fails(repo.run("publish.sh", "--force"), "have not passed the test gate")
 
@@ -578,20 +583,20 @@ def test_publish_to_beta(repo):
         assert (repo.beta / (p + ".sig")).read_text() == sig(repo.beta / p)
     assert not (repo.beta / "old-0-1-aarch64.pkg.tar.zst").exists()
     assert not (repo.beta / "old-0-1-aarch64.pkg.tar.zst.sig").exists()
-    for f in ("plinius.db.tar.gz", "plinius.files.tar.gz"):
+    for f in ("pocketarch.db.tar.gz", "pocketarch.files.tar.gz"):
         assert (repo.beta / (f + ".sig")).read_text() == sig(repo.beta / f)
-    assert os.readlink(repo.beta / "plinius.db") == "plinius.db.tar.gz"
-    assert os.readlink(repo.beta / "plinius.files.sig") == "plinius.files.tar.gz.sig"
-    assert (repo.beta / "plinius.stamp").read_text().startswith("channel=beta\n")
+    assert os.readlink(repo.beta / "pocketarch.db") == "pocketarch.db.tar.gz"
+    assert os.readlink(repo.beta / "pocketarch.files.sig") == "pocketarch.files.tar.gz.sig"
+    assert (repo.beta / "pocketarch.stamp").read_text().startswith("channel=beta\n")
     assert not [p for p in repo.beta.iterdir() if p.name.startswith(".db.") or p.name.endswith(".part")]
     assert sorted(os.path.basename(s) for s in repo.signed()) == sorted(
-        [p + ".sig" for p in pkgs] + ["plinius.stamp.sig.part"])
+        [p + ".sig" for p in pkgs] + ["pocketarch.stamp.sig.part"])
     assert not repo.stable.exists()
     assert "Published to beta: 3 packages" in r.stderr
     # A second run signs no package again
     repo.fake_bin.path.joinpath("gpg.log").unlink()
     ok(repo.run("publish.sh"))
-    assert [os.path.basename(s) for s in repo.signed()] == ["plinius.stamp.sig.part"]
+    assert [os.path.basename(s) for s in repo.signed()] == ["pocketarch.stamp.sig.part"]
 
 
 def test_publish_resigns_a_changed_package(repo):
@@ -616,14 +621,14 @@ def test_publish_links_a_package_stable_already_has(repo):
     p = "foo-1-1-aarch64.pkg.tar.zst"
     assert (repo.beta / p).samefile(repo.stable / p)
     assert (repo.beta / (p + ".sig")).samefile(repo.stable / (p + ".sig"))
-    assert [os.path.basename(s) for s in repo.signed()] == ["plinius.stamp.sig.part"]
+    assert [os.path.basename(s) for s in repo.signed()] == ["pocketarch.stamp.sig.part"]
 
 
 def test_publish_stable_releases_right_away(repo):
     repo.local_repo({"foo": "1-1"})
     r = ok(repo.run("publish.sh", "--stable"))
     assert "Released to stable: 2 packages" in r.stderr
-    assert (repo.stable / "plinius.stamp").read_text().startswith("channel=stable\n")
+    assert (repo.stable / "pocketarch.stamp").read_text().startswith("channel=stable\n")
 
 
 # --- release.sh ---------------------------------------------------------------------------------
@@ -649,20 +654,20 @@ def test_release_takes_beta_over_to_stable(repo):
     assert "    foo: 1-1 → 2-1" in r.stderr
     assert (repo.stable / "foo-1-1-aarch64.pkg.tar.zst").exists()  # dry run changed nothing
     assert not (repo.stable / "foo-2-1-aarch64.pkg.tar.zst").exists()
-    (repo.stable / "plinius.stamp").read_text()  # the stamp exists before the release
+    (repo.stable / "pocketarch.stamp").read_text()  # the stamp exists before the release
     r = ok(repo.run("release.sh"))
     p = "foo-2-1-aarch64.pkg.tar.zst"
     assert (repo.stable / p).samefile(repo.beta / p)
     assert (repo.stable / (p + ".sig")).samefile(repo.beta / (p + ".sig"))
     assert not (repo.stable / "foo-1-1-aarch64.pkg.tar.zst").exists()
     # The database is a copy, not a link: publish.sh rebuilds beta's next time
-    db = repo.stable / "plinius.db.tar.gz"
-    assert db.read_bytes() == (repo.beta / "plinius.db.tar.gz").read_bytes()
-    assert not db.samefile(repo.beta / "plinius.db.tar.gz")
-    assert os.readlink(repo.stable / "plinius.db") == "plinius.db.tar.gz"
-    new_stamp = (repo.stable / "plinius.stamp").read_text()
+    db = repo.stable / "pocketarch.db.tar.gz"
+    assert db.read_bytes() == (repo.beta / "pocketarch.db.tar.gz").read_bytes()
+    assert not db.samefile(repo.beta / "pocketarch.db.tar.gz")
+    assert os.readlink(repo.stable / "pocketarch.db") == "pocketarch.db.tar.gz"
+    new_stamp = (repo.stable / "pocketarch.stamp").read_text()
     assert new_stamp.startswith("channel=stable\n")
-    assert (repo.stable / "plinius.stamp.sig").read_text() == sig(repo.stable / "plinius.stamp")
+    assert (repo.stable / "pocketarch.stamp.sig").read_text() == sig(repo.stable / "pocketarch.stamp")
     assert not [x for x in repo.stable.iterdir() if x.name.startswith(".")]
     r = ok(repo.run("release.sh", "--dry-run"))
     assert "(no changes)" in r.stderr
@@ -679,7 +684,7 @@ def test_release_refuses_unsigned_beta(repo):
     published(repo, {"foo": "1-1"})
     (repo.beta / "foo-1-1-aarch64.pkg.tar.zst.sig").write_text("broken")
     fails(repo.run("release.sh"), "foo-1-1-aarch64.pkg.tar.zst in beta without a valid signature")
-    (repo.beta / "plinius.db.tar.gz.sig").unlink()
+    (repo.beta / "pocketarch.db.tar.gz.sig").unlink()
     fails(repo.run("release.sh"), "beta database without a valid signature")
     assert not repo.stable.exists()
 
@@ -691,17 +696,165 @@ def test_release_compares_with_the_server(repo, tmp_path):
     fails(repo.run("release.sh", REPO_URL="https://h/repo/", FAKE_REMOTE=other),
           "differs from")
     assert not repo.stable.exists()
-    ok(repo.run("release.sh", REPO_URL="https://h/repo/", FAKE_REMOTE=repo.beta / "plinius.db.tar.gz"))
+    ok(repo.run("release.sh", REPO_URL="https://h/repo/", FAKE_REMOTE=repo.beta / "pocketarch.db.tar.gz"))
     curl = repo.fake_bin.calls("curl")[-1]
-    assert curl[-1] == "https://h/repo/beta/aarch64/plinius.db.tar.gz"
+    assert curl[-1] == "https://h/repo/beta/aarch64/pocketarch.db.tar.gz"
     assert curl[curl.index("-A") + 1] == "Plinius Arch Linux"
-    assert (repo.stable / "plinius.db").exists()
+    assert (repo.stable / "pocketarch.db").exists()
 
 
 def test_release_needs_the_key_for_the_stamp(repo):
     published(repo, {"foo": "1-1"})
     (repo.gnupg / "secret").unlink()
     fails(repo.run("release.sh"), "no signing key")
+
+
+# --- the repo's names: [pocketarch], before [plinius] ------------------------------------------
+
+# A channel as tools/lib.sh repo_names leaves it: the files under the new name, the names pacman
+# fetches as links to them, and the old names for the phones not renamed yet
+NEW_LAYOUT = {
+    "pocketarch.db.tar.gz": "file", "pocketarch.db.tar.gz.sig": "file", "pocketarch.files.tar.gz": "file",
+    "pocketarch.files.tar.gz.sig": "file", "pocketarch.stamp": "file", "pocketarch.stamp.sig": "file",
+    "pocketarch.db": "pocketarch.db.tar.gz", "pocketarch.db.sig": "pocketarch.db.tar.gz.sig",
+    "pocketarch.files": "pocketarch.files.tar.gz", "pocketarch.files.sig": "pocketarch.files.tar.gz.sig",
+    "plinius.db": "pocketarch.db.tar.gz", "plinius.db.sig": "pocketarch.db.tar.gz.sig",
+    "plinius.files": "pocketarch.files.tar.gz", "plinius.files.sig": "pocketarch.files.tar.gz.sig",
+    "plinius.stamp": "pocketarch.stamp", "plinius.stamp.sig": "pocketarch.stamp.sig"}
+
+
+def names(out):
+    """The repo's files and links in the channel out: {name: link target or "file"}."""
+    return {p.name: os.readlink(p) if p.is_symlink() else "file" for p in out.iterdir()
+            if p.name.startswith(("plinius.", "pocketarch."))}
+
+
+def to_old_layout(out):
+    """The channel out as publish.sh left it while the repo was [plinius]."""
+    for p in out.iterdir():
+        if p.is_symlink() and p.name.startswith(("plinius.", "pocketarch.")):
+            p.unlink()
+    for f in ("db.tar.gz", "db.tar.gz.sig", "files.tar.gz", "files.tar.gz.sig", "stamp", "stamp.sig"):
+        (out / f"pocketarch.{f}").rename(out / f"plinius.{f}")
+    for link in ("db", "db.sig", "files", "files.sig"):
+        os.symlink(f"plinius.{link.replace('db', 'db.tar.gz').replace('files', 'files.tar.gz')}",
+                   out / f"plinius.{link}")
+
+
+def contents(out):
+    return {n: (out / n).read_bytes() for n, kind in names(out).items() if kind == "file"}
+
+
+def test_publish_to_beta_under_both_names(repo):
+    published(repo, {"foo": "1-1"})
+    assert names(repo.beta) == NEW_LAYOUT
+
+
+def test_repo_names_converts_a_channel_of_the_old_layout(repo):
+    published(repo, {"foo": "1-1"})
+    before = contents(repo.beta)
+    to_old_layout(repo.beta)
+    assert names(repo.beta)["plinius.db"] == "plinius.db.tar.gz"
+    for _ in range(2):  # a second run changes nothing
+        ok(repo.lib(f'repo_names "{repo.beta}"'))
+        assert names(repo.beta) == NEW_LAYOUT
+        assert contents(repo.beta) == before
+
+
+def test_repo_names_keeps_the_new_file_over_an_old_one(repo, tmp_path):
+    out = channel_with_database(tmp_path)
+    (out / "plinius.db.tar.gz").write_bytes(b"an old database")
+    ok(repo.lib(f'repo_names "{out}"'))
+    assert (out / "pocketarch.db.tar.gz").read_bytes() == b"the database"
+    assert not (out / "plinius.db.tar.gz").exists()
+    # Only what is there gets a link: no files database, no stamp yet
+    assert names(out) == {"pocketarch.db.tar.gz": "file", "pocketarch.db.tar.gz.sig": "file",
+                          "pocketarch.db": "pocketarch.db.tar.gz", "pocketarch.db.sig": "pocketarch.db.tar.gz.sig",
+                          "plinius.db": "pocketarch.db.tar.gz", "plinius.db.sig": "pocketarch.db.tar.gz.sig"}
+
+
+def test_repo_names_without_a_channel(repo, tmp_path):
+    ok(repo.lib(f'repo_names "{tmp_path / "none"}"'))
+    assert not (tmp_path / "none").exists()
+
+
+def test_published_db(repo, tmp_path):
+    assert ok(repo.lib(f'published_db "{tmp_path}"')).stdout == ""
+    (tmp_path / "plinius.db.tar.gz").write_text("old")
+    assert ok(repo.lib(f'published_db "{tmp_path}"')).stdout.strip() == f"{tmp_path}/plinius.db.tar.gz"
+    (tmp_path / "pocketarch.db.tar.gz").write_text("new")
+    assert ok(repo.lib(f'published_db "{tmp_path}"')).stdout.strip() == f"{tmp_path}/pocketarch.db.tar.gz"
+
+
+def test_publish_converts_stable_of_the_old_layout(repo):
+    # A phone renamed to [pocketarch] can switch to stable before the next release
+    published(repo, {"foo": "1-1"})
+    ok(repo.run("release.sh"))
+    to_old_layout(repo.stable)
+    stamp = (repo.stable / "plinius.stamp").read_bytes()
+    published(repo, {"foo": "2-1"})
+    assert names(repo.stable) == NEW_LAYOUT
+    assert (repo.stable / "pocketarch.stamp").read_bytes() == stamp  # not signed anew
+    assert (repo.stable / "foo-1-1-aarch64.pkg.tar.zst").exists()
+
+
+def test_release_from_channels_of_the_old_layout(repo):
+    published(repo, {"foo": "1-1"})
+    ok(repo.run("release.sh"))
+    published(repo, {"foo": "2-1"})
+    to_old_layout(repo.beta)
+    to_old_layout(repo.stable)
+    r = ok(repo.run("release.sh", "--dry-run"))
+    assert "    foo: 1-1 → 2-1" in r.stderr
+    # The dry run renamed nothing
+    assert (repo.beta / "plinius.db.tar.gz").exists() and (repo.stable / "plinius.db.tar.gz").exists()
+    ok(repo.run("release.sh"))
+    assert names(repo.beta) == NEW_LAYOUT and names(repo.stable) == NEW_LAYOUT
+    assert (repo.stable / "pocketarch.db.tar.gz").read_bytes() == (repo.beta / "pocketarch.db.tar.gz").read_bytes()
+    assert (repo.stable / "pocketarch.stamp").read_text().startswith("channel=stable\n")
+
+
+def test_release_compares_the_old_name_with_the_server(repo):
+    # Until beta is published again, the server has its database under the old name only
+    published(repo, {"foo": "1-1"})
+    to_old_layout(repo.beta)
+    ok(repo.run("release.sh", REPO_URL="https://h/repo", FAKE_REMOTE=repo.beta / "plinius.db.tar.gz"))
+    assert repo.fake_bin.calls("curl")[-1][-1] == "https://h/repo/beta/aarch64/plinius.db.tar.gz"
+    assert names(repo.stable) == NEW_LAYOUT
+
+
+def test_upload_and_stamp_convert_a_channel_of_the_old_layout(repo):
+    published(repo, {"foo": "1-1"})
+    to_old_layout(repo.beta)
+    ok(repo.run("upload-repo.sh", REPO_TARGET="u@h:/r"))
+    assert names(repo.beta) == NEW_LAYOUT
+    to_old_layout(repo.beta)
+    ok(repo.run("stamp.sh"))
+    assert names(repo.beta) == NEW_LAYOUT
+    assert (repo.beta / "pocketarch.stamp").read_text().startswith("channel=beta\n")
+
+
+def test_drop_aur(repo, tmp_path):
+    conf = tmp_path / "pacman.conf"
+    conf.write_text("[options]\nArchitecture = auto\n\n[core]\nInclude = /etc/pacman.d/mirrorlist\n\n"
+                    "[aur]\nInclude = /etc/pacman.d/mirrorlist\n\n[extra]\nInclude = /etc/pacman.d/mirrorlist\n")
+    ok(repo.lib(f'drop_aur "{conf}"'))
+    assert conf.read_text() == ("[options]\nArchitecture = auto\n\n[core]\nInclude = /etc/pacman.d/mirrorlist\n\n"
+                                "[extra]\nInclude = /etc/pacman.d/mirrorlist\n")
+    # As the last section too, as ALARM's pacman.conf has it
+    conf.write_text("[alarm]\nInclude = m\n\n[aur]\nInclude = m\n")
+    ok(repo.lib(f'drop_aur "{conf}"'))
+    assert conf.read_text() == "[alarm]\nInclude = m\n\n"
+
+
+@pytest.mark.parametrize("status, name", [(0, "pocketarch"), (22, "plinius")])
+def test_repo_db_name(repo, status, name):
+    repo.fake_bin.stub("curl", f"exit {status}")
+    assert ok(repo.lib('repo_db_name https://h/repo/beta/aarch64')).stdout.strip() == name
+    call = repo.fake_bin.calls("curl")[-1]
+    assert "-fsSI" in call  # only asks, downloads nothing
+    assert call[-1] == "https://h/repo/beta/aarch64/pocketarch.db"
+    assert call[call.index("-A") + 1] == "Plinius Arch Linux"
 
 
 # --- upload-repo.sh -----------------------------------------------------------------------------
@@ -723,8 +876,9 @@ def test_upload_both_channels_packages_first_database_last(repo):
                          "--partial-dir=.upload", "-e"]
         assert c[7] == "ssh -p 2222 -o BatchMode=yes"
     beta, stable = calls[:3], calls[3:]
-    assert beta[0][8:] == ["--link-dest=../../aarch64", "--exclude=plinius.db*",
-                           "--exclude=plinius.files*", "--exclude=plinius.stamp*",
+    assert beta[0][8:] == ["--link-dest=../../aarch64", "--exclude=pocketarch.db*",
+                           "--exclude=pocketarch.files*", "--exclude=pocketarch.stamp*",
+                           "--exclude=plinius.db*", "--exclude=plinius.files*", "--exclude=plinius.stamp*",
                            "--exclude=android.json", f"{repo.beta}/", "u@h:/srv/repo/beta/aarch64/"]
     # Database, its signature and the stamp naming it switch over together (--delay-updates)
     assert beta[1][8:] == ["--delay-updates", f"{repo.beta}/", "u@h:/srv/repo/beta/aarch64/"]
@@ -754,14 +908,14 @@ def test_stamp_renews_every_published_channel(repo):
     published(repo, {"foo": "1-1"})
     ok(repo.run("release.sh"))
     for d in (repo.beta, repo.stable):
-        (d / "plinius.stamp").write_text("channel=x\ntime=1\n")
+        (d / "pocketarch.stamp").write_text("channel=x\ntime=1\n")
     r = ok(repo.run("stamp.sh"))
-    assert (repo.beta / "plinius.stamp").read_text().startswith("channel=beta\ntime=")
-    assert (repo.stable / "plinius.stamp").read_text().startswith("channel=stable\ntime=")
-    assert (repo.stable / "plinius.stamp.sig").read_text() == sig(repo.stable / "plinius.stamp")
+    assert (repo.beta / "pocketarch.stamp").read_text().startswith("channel=beta\ntime=")
+    assert (repo.stable / "pocketarch.stamp").read_text().startswith("channel=stable\ntime=")
+    assert (repo.stable / "pocketarch.stamp.sig").read_text() == sig(repo.stable / "pocketarch.stamp")
     # Each stamp names the database of its own channel
     for d in (repo.beta, repo.stable):
-        assert f"db_sha256={sha256(d / 'plinius.db.tar.gz')}\n" in (d / "plinius.stamp").read_text()
+        assert f"db_sha256={sha256(d / 'pocketarch.db.tar.gz')}\n" in (d / "pocketarch.stamp").read_text()
     assert "Next: tools/upload-repo.sh" in r.stderr
 
 
@@ -901,9 +1055,9 @@ def test_publish_android_to_beta(repo):
         assert subprocess.run(["zstd", "-dc", "--long=27", str(f)], capture_output=True).stdout == raw
         assert image["image_size"] == len(raw) and image["image_sha256"] == hashlib.sha256(raw).hexdigest()
     # The stamp of beta names the description, signed anew; nothing left behind
-    fields = stamp_fields(repo.beta / "plinius.stamp")
+    fields = stamp_fields(repo.beta / "pocketarch.stamp")
     assert fields["android"] == "android.json" and fields["android_sha256"] == sha256(repo.beta / "android.json")
-    assert (repo.beta / "plinius.stamp.sig").read_text() == sig(repo.beta / "plinius.stamp")
+    assert (repo.beta / "pocketarch.stamp.sig").read_text() == sig(repo.beta / "pocketarch.stamp")
     assert not list(repo.build.glob("android-publish.*"))
     assert not [x for x in repo.beta.iterdir() if x.name.startswith(".")]
 
@@ -920,7 +1074,7 @@ def test_publish_android_from_the_build_archive_replaces_the_old_image(repo):
         "system-23.2-20261205.1558.img.zst", "vendor-23.2-20261205.1558.img.zst"]
     # publish.sh keeps the description named in the stamp
     published(repo, {"foo": "2-1"})
-    assert stamp_fields(repo.beta / "plinius.stamp")["android_sha256"] == sha256(repo.beta / "android.json")
+    assert stamp_fields(repo.beta / "pocketarch.stamp")["android_sha256"] == sha256(repo.beta / "android.json")
 
 
 @pytest.mark.parametrize("change, error", [
@@ -957,7 +1111,7 @@ def test_release_takes_the_android_image_over_to_stable(repo):
     for image in manifest["images"].values():
         assert (repo.stable / image["file"]).samefile(repo.beta / image["file"])
     assert (repo.stable / "android.json").read_bytes() == (repo.beta / "android.json").read_bytes()
-    assert stamp_fields(repo.stable / "plinius.stamp")["android_sha256"] == sha256(repo.stable / "android.json")
+    assert stamp_fields(repo.stable / "pocketarch.stamp")["android_sha256"] == sha256(repo.stable / "android.json")
     # A newer image in beta replaces the old one in stable at the next release
     newer = dict(PROPS, FAKE_PROPS_SYSTEM=PROPS["FAKE_PROPS_SYSTEM"].replace("1795881501", "1796486301"))
     ok(repo.run("publish-android.sh", str(android_images(repo, system=b"newer")), **newer))
@@ -969,14 +1123,14 @@ def test_release_takes_the_android_image_over_to_stable(repo):
     (repo.beta / "android.json").unlink()
     ok(repo.run("release.sh"))
     assert not (repo.stable / "android.json").exists()
-    assert "android" not in stamp_fields(repo.stable / "plinius.stamp")
+    assert "android" not in stamp_fields(repo.stable / "pocketarch.stamp")
     assert list((repo.stable / "android").iterdir()) == []
 
 
 def test_android_image_missing(repo, tmp_path):
     out = tmp_path / "channel"
     out.mkdir()
-    db = tmp_path / "plinius.db.tar.gz"
+    db = tmp_path / "pocketarch.db.tar.gz"
     entries = {"waydroid-plinius-1.6.3-26": {"FILENAME": "waydroid-plinius-1.6.3-26-any.pkg.tar.zst",
                                              "NAME": "pocketarch-waydroid", "VERSION": "1.6.3-26"}}
     write_db(db, entries)
@@ -1039,8 +1193,8 @@ def test_stamp_with_android_passes_the_device_check(repo, tmp_path, monkeypatch)
     (out / "android.json").write_bytes(b'{"version": "23.2"}\n')
     ok(repo.lib(f'write_stamp stable "{out}" {FPR}'))
     stamp = load_script(PKG / "pocketarch-software" / "plinius-repo-stamp", "repo_stamp_android_for_tools")
-    files = {n: (out / n).read_bytes() for n in ("plinius.stamp", "plinius.stamp.sig", "android.json")}
-    monkeypatch.setattr(stamp, "plinius_server", lambda: "https://plinius.example/repo/aarch64")
+    files = {n: (out / n).read_bytes() for n in ("pocketarch.stamp", "pocketarch.stamp.sig", "android.json")}
+    monkeypatch.setattr(stamp, "own_server", lambda: ("https://plinius.example/repo/aarch64", "pocketarch"))
     monkeypatch.setattr(stamp, "signed", lambda data, signature: True)
     monkeypatch.setattr(stamp, "download", lambda server, name, size=4096: files[name][:size])
     monkeypatch.setattr(stamp, "SYSTEM_STATE", str(tmp_path / "state"))

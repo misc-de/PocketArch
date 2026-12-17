@@ -91,6 +91,7 @@ ns_run '
 		sed -i "s/^\[options\]/[options]\nDisableSandbox/" "$r/etc/pacman.conf"
 	# Up to 10 downloads at once instead of the default 5
 	sed -i "s/^#\?ParallelDownloads.*/ParallelDownloads = 10/" "$r/etc/pacman.conf"
+	drop_aur "$r/etc/pacman.conf"
 	printf "%s\n" "$mirrorlist" > "$r/etc/pacman.d/mirrorlist"
 
 	chroot_mounts "$r"
