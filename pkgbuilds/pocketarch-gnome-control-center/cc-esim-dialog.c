@@ -6,11 +6,17 @@
  * modem and passes the APDUs to the eUICC (org.plinius.ofono.EuiccChannel, package
  * ofono-sailfish). Every lpac call prints one JSON result line; this dialog is only the UI.
  *
- * lpac checks the TLS certificate and the name of the SM-DP+ only with a trust store: each call
- * gets one of the system's CAs and the GSMA CI roots of the lpac package (TRUST_STORE_SOURCES,
- * written to the runtime directory). When the check fails, the dialog asks before it runs the
- * call again without it: someone on the network could otherwise read and change the exchange
- * with the server (the EID, the matching ID; the eUICC still checks the profile itself).
+ * Only root and the system user plinius-esim may use the eUICC channel, so no app changes the
+ * profiles unseen. lpac runs through pkexec and one of the lpac package's two helpers, as
+ * plinius-esim: ESIM_READ (chip info, profile list) without a question, ESIM_MANAGE (everything
+ * that changes the card) after polkit asked for the person's PIN or password, once in five
+ * minutes for this process.
+ *
+ * lpac checks the TLS certificate and the name of the SM-DP+ only with a trust store, which the
+ * helper writes from the system's CAs and the GSMA CI roots. When the check fails, the dialog
+ * asks before it runs the call again without it (--unverified): someone on the network could
+ * otherwise read and change the exchange with the server (the EID, the matching ID; the eUICC
+ * still checks the profile itself).
  * Our own strings use the gettext domain plinius-control-center (not GNOME's po/).
  *
  * SPDX-License-Identifier: MIT
@@ -33,16 +39,15 @@
 #define PLINIUS_DOMAIN "plinius-control-center"
 #define P_(String) g_dgettext (PLINIUS_DOMAIN, String)
 
-#define LPAC "lpac"
+#define PKEXEC "pkexec"
+#define ESIM_READ "/usr/lib/plinius-esim/plinius-esim-read"
+#define ESIM_MANAGE "/usr/lib/plinius-esim/plinius-esim-manage"
+#define EXIT_PKEXEC_DISMISSED 126
+#define EXIT_PKEXEC_NOT_AUTHORIZED 127
 #define OFONO_SERVICE "org.ofono"
 #define OFONO_MANAGER_INTERFACE "org.ofono.Manager"
 #define EUICC_CHANNEL_INTERFACE "org.plinius.ofono.EuiccChannel"
 #define ACTIVATION_CODE_PREFIX "LPA:1$"
-/* Concatenated into TRUST_STORE_NAME in the runtime directory: lpac takes one PEM file, which
- * replaces the system's trust store; SM-DP+ servers have certificates below a GSMA CI */
-#define SYSTEM_CA_BUNDLE "/etc/ssl/certs/ca-certificates.crt"
-#define GSMA_CI_BUNDLE "/usr/share/lpac/gsma-ci-bundle.pem"
-#define TRUST_STORE_NAME "plinius-lpac-trust.pem"
 
 typedef void (*EsimDoneFunc) (CcEsimDialog *self, JsonNode *data, const char *error);
 
@@ -87,51 +92,37 @@ G_DEFINE_TYPE (CcEsimDialog, cc_esim_dialog, ADW_TYPE_DIALOG)
 
 /* ----- Running lpac ----- */
 
-/* The system's CAs and the GSMA CI roots in one file, or NULL (then lpac verifies against the
- * system's store, which SM-DP+ certificates below a GSMA CI do not pass) */
-static char *
-trust_store (void)
+/* Whether lpac @args (without "lpac") only read the card: ESIM_READ, which needs no question */
+static gboolean
+reads_only (const char * const *args)
 {
-    g_autofree char *path = g_build_filename (g_get_user_runtime_dir (), TRUST_STORE_NAME, NULL);
-    g_autofree char *system = NULL;
-    g_autofree char *gsma = NULL;
-    g_autofree char *both = NULL;
-    g_autoptr(GError) error = NULL;
-
-    if (!g_file_get_contents (GSMA_CI_BUNDLE, &gsma, NULL, NULL))
-        return NULL;
-    if (!g_file_get_contents (SYSTEM_CA_BUNDLE, &system, NULL, NULL))
-        system = g_strdup ("");
-    both = g_strconcat (system, "\n", gsma, NULL);
-    if (!g_file_set_contents_full (path, both, -1, G_FILE_SET_CONTENTS_CONSISTENT, 0644, &error)) {
-        g_warning ("Could not write %s: %s", path, error->message);
-        return NULL;
-    }
-    return g_steal_pointer (&path);
+    return args[0] != NULL && args[1] != NULL && args[2] == NULL &&
+           ((g_str_equal (args[0], "chip") && g_str_equal (args[1], "info")) ||
+            (g_str_equal (args[0], "profile") && g_str_equal (args[1], "list")));
 }
 
-/* @verify: check the server's certificate and name (see above); FALSE only after the user
- * agreed to go on without */
+/* Runs lpac @args (NULL-terminated, without "lpac") for @modem through pkexec and the helper that
+ * takes them. @verify: check the server's certificate and name (see above); FALSE only after the
+ * user agreed to go on without */
 static GSubprocess *
-esim_spawn (const char  *modem,
-            GPtrArray   *argv,
-            gboolean     verify,
-            GError     **error)
+esim_spawn (const char          *modem,
+            const char * const  *args,
+            gboolean             verify,
+            GError             **error)
 {
-    g_autoptr(GSubprocessLauncher) launcher = NULL;
-    g_autofree char *store = verify ? trust_store () : NULL;
+    g_autoptr(GPtrArray) argv = g_ptr_array_new ();
+    gboolean read = reads_only (args);
 
-    launcher = g_subprocess_launcher_new (G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_PIPE);
-    g_subprocess_launcher_unsetenv (launcher, "LPAC_HTTP_TRUST_STORE");
-    if (store)
-        g_subprocess_launcher_setenv (launcher, "LPAC_HTTP_TRUST_STORE", store, TRUE);
-    g_subprocess_launcher_setenv (launcher, "LPAC_HTTP_SSL_VERIFY", verify ? "1" : "0", TRUE);
-    g_subprocess_launcher_setenv (launcher, "LPAC_APDU", "ofono", TRUE);
-    g_subprocess_launcher_setenv (launcher, "LPAC_APDU_OFONO_MODEM", modem, TRUE);
-    /* lpac's messages are English identifiers anyway */
-    g_subprocess_launcher_setenv (launcher, "LC_ALL", "C.UTF-8", TRUE);
+    g_ptr_array_add (argv, (gpointer) PKEXEC);
+    g_ptr_array_add (argv, (gpointer) (read ? ESIM_READ : ESIM_MANAGE));
+    g_ptr_array_add (argv, (gpointer) modem);
+    if (!verify && !read)
+        g_ptr_array_add (argv, (gpointer) "--unverified");
+    for (guint i = 0; args[i]; i++)
+        g_ptr_array_add (argv, (gpointer) args[i]);
     g_ptr_array_add (argv, NULL);
-    return g_subprocess_launcher_spawnv (launcher, (const char * const *) argv->pdata, error);
+    return g_subprocess_newv ((const char * const *) argv->pdata,
+                              G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_PIPE, error);
 }
 
 /* @name of @object if it is an object; NULL if it is missing or something else (where
@@ -281,6 +272,13 @@ esim_run_finished_cb (GObject      *source,
         if (g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
             return;
         failure = g_strdup (error->message);
+    } else if (g_subprocess_get_if_exited (G_SUBPROCESS (source)) &&
+               (g_subprocess_get_exit_status (G_SUBPROCESS (source)) == EXIT_PKEXEC_DISMISSED ||
+                g_subprocess_get_exit_status (G_SUBPROCESS (source)) == EXIT_PKEXEC_NOT_AUTHORIZED)) {
+        /* polkit's question was dismissed or refused: lpac did not run */
+        set_busy (run->self, FALSE);
+        run->done (run->self, NULL, P_("Not authorized"));
+        return;
     } else {
         data = esim_parse (output, &failure);
     }
@@ -301,16 +299,11 @@ esim_run_argv (CcEsimDialog       *self,
                const char * const *args,
                gboolean            verify)
 {
-    g_autoptr(GPtrArray) argv = g_ptr_array_new ();
     g_autoptr(GSubprocess) process = NULL;
     g_autoptr(GError) error = NULL;
     RunData *run;
 
-    g_ptr_array_add (argv, (gpointer) LPAC);
-    for (guint i = 0; args[i]; i++)
-        g_ptr_array_add (argv, (gpointer) args[i]);
-
-    process = esim_spawn (self->modem, argv, verify, &error);
+    process = esim_spawn (self->modem, args, verify, &error);
     if (process == NULL) {
         done (self, NULL, error->message);
         return;
@@ -381,7 +374,7 @@ probe_modems_cb (GObject      *source,
     const char *imei = g_object_get_data (G_OBJECT (task), "imei");
     g_autoptr(GVariant) reply = NULL;
     g_autoptr(GVariantIter) modems = NULL;
-    g_autoptr(GPtrArray) argv = NULL;
+    static const char * const chip_info[] = { "chip", "info", NULL };
     g_autoptr(GSubprocess) process = NULL;
     g_autoptr(GError) error = NULL;
     g_autofree char *found = NULL;
@@ -412,11 +405,7 @@ probe_modems_cb (GObject      *source,
         return;
     }
 
-    argv = g_ptr_array_new ();
-    g_ptr_array_add (argv, (gpointer) LPAC);
-    g_ptr_array_add (argv, (gpointer) "chip");
-    g_ptr_array_add (argv, (gpointer) "info");
-    process = esim_spawn (found, argv, TRUE, &error);
+    process = esim_spawn (found, chip_info, TRUE, &error);
     if (process == NULL) {
         g_task_return_error (task, g_steal_pointer (&error));
         return;
@@ -443,10 +432,8 @@ cc_esim_probe_async (const char          *imei,
     g_autoptr(GTask) task = g_task_new (NULL, cancellable, callback, user_data);
     g_autoptr(GDBusConnection) bus = NULL;
     g_autoptr(GError) error = NULL;
-    g_autofree char *lpac = NULL;
 
-    lpac = g_find_program_in_path (LPAC);
-    if (lpac == NULL || imei == NULL || *imei == '\0') {
+    if (!g_file_test (ESIM_READ, G_FILE_TEST_IS_EXECUTABLE) || imei == NULL || *imei == '\0') {
         g_task_return_pointer (task, NULL, NULL);
         return;
     }

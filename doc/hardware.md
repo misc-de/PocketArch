@@ -135,8 +135,9 @@ client at a time, and gives up on a request after 30 s (the card restarts after 
 card without applications counts as inserted without errors (`ofono-binder-plugin` 0007).
 
 GNOME Settings > Mobile Network shows eSIM management for a modem whose card is an eUICC
-(`pocketarch-gnome-control-center` 0003, `cc-esim-dialog.c`). It hands lpac the GSMA CI roots and the
-system's CAs, so lpac checks the SM-DP+. More on PIN, PUK and profiles: [sim.md](sim.md).
+(`pocketarch-gnome-control-center` 0003, `cc-esim-dialog.c`). It runs lpac through pkexec as the system
+user `plinius-esim`, the only one besides root that may use the channel; a change to the profiles
+asks for the user's PIN. lpac gets the GSMA CI roots and the system's CAs, so it checks the SM-DP+. More on PIN, PUK and profiles: [sim.md](sim.md).
 
 ## NFC
 

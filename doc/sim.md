@@ -93,12 +93,24 @@ eUICC's management application, not the USIM), serves one client at a time, clos
 when that client leaves the bus, and gives up on a request after 30 s, since the card restarts
 after a profile switch and the request can get lost.
 
+Only root and the system user `plinius-esim` may use the interface (`plinius-esim.conf` of the
+`lpac` package); the phone's user may only list the modems. Settings runs lpac through `pkexec`
+and one of two helpers of the `lpac` package, which start it as `plinius-esim`:
+
+| Helper | Takes | polkit |
+|---|---|---|
+| `/usr/lib/plinius-esim/plinius-esim-read` | `chip info`, `profile list` | `org.plinius.esim.read`: allowed in the active session |
+| `/usr/lib/plinius-esim/plinius-esim-manage` | `profile enable`, `disable`, `delete`, `nickname`, `download`; `notification process` | `org.plinius.esim.manage`: asks for the PIN or password of the phone's user, then keeps the answer for five minutes for Settings |
+
+Both take the oFono modem path first and refuse any other arguments. So reading needs no
+question, and no app changes the profiles without the person's PIN.
+
 ### In Settings
 
 On a tab whose card is an eUICC, *Advanced* has the row *eSIM* (*Add, switch and delete
 profiles*); the *No SIM* page has the button *Manage eSIM*. Settings finds the eUICC by asking oFono
-for the modem with the same IMEI that has `EuiccChannel`, then running `lpac chip info` on it; a
-plain card or an empty slot gets neither.
+for the modem with the same IMEI that has `EuiccChannel`, then running `chip info` on it through
+`plinius-esim-read`; a plain card or an empty slot gets neither.
 
 | Part | Content |
 |---|---|
@@ -118,31 +130,40 @@ plain card or an empty slot gets neither.
   provider's name, and goes to the eUICC as the profile's nickname. A nickname set on another
   device is taken over as the label. A physical card gets the same through the field *Label* on
   its *Network* page. The labels are kept by ICCID in the key `labels` of `org.plinius.sim`.
-- **Errors** show as a short message with lpac's reason. If the chip cannot be read, the dialog
-  shows *eSIM Not Available* with *Try Again*.
+- **Errors** show as a short message with lpac's reason, *Not authorized* when the PIN question
+  was cancelled. If the chip cannot be read, the dialog shows *eSIM Not Available* with *Try
+  Again*.
 
 ### Checking the server
 
 Downloads talk to the provider's SM-DP+ server over TLS. Its certificates are issued below the
 GSMA's own root certificates, which are not in the system's trust store. The `lpac` package brings
-them (`/usr/share/lpac/gsma-ci-bundle.pem`); for each call Settings writes them together with the
-system's CAs to one file in the runtime directory and hands it to lpac (`LPAC_HTTP_TRUST_STORE`,
+them (`/usr/share/lpac/gsma-ci-bundle.pem`); for each call the helper writes them together with
+the system's CAs to a file of its own and hands it to lpac (`LPAC_HTTP_TRUST_STORE`,
 `LPAC_HTTP_SSL_VERIFY=1`). If the server's certificate or name does not check out, Settings asks
-first (*Server Not Verified*, default *Cancel*) and repeats the call without the check only on
-*Continue Unverified*. The eUICC checks the profile's own signature either way.
+first (*Server Not Verified*, default *Cancel*) and repeats the call without the check
+(`--unverified`) only on *Continue Unverified*. The eUICC checks the profile's own signature
+either way.
 
 ### lpac in a terminal
 
 ```
-LPAC_APDU=ofono LPAC_APDU_OFONO_MODEM=/ril_1 lpac chip info
-LPAC_APDU=ofono LPAC_APDU_OFONO_MODEM=/ril_1 lpac profile list
+pkexec /usr/lib/plinius-esim/plinius-esim-read /ril_1 chip info
+pkexec /usr/lib/plinius-esim/plinius-esim-read /ril_1 profile list
+```
+
+The helpers take the same commands as for Settings. Any other lpac command needs root, for
+instance over SSH:
+
+```
+LPAC_APDU=ofono LPAC_APDU_OFONO_MODEM=/ril_1 lpac notification list
 ```
 
 Without `LPAC_APDU_OFONO_MODEM` the backend takes the first modem on which the ISD-R opens. Every
 call prints one JSON result line. Only one client can hold the channels at a time, so a call fails
-while Settings is busy with the chip. For a download outside Settings, give lpac the same trust
-store as above (`LPAC_HTTP_TRUST_STORE` with the system's CAs and the GSMA roots), so that it
-checks the server.
+while Settings is busy with the chip. For a download outside the helpers, give lpac the same trust
+store (`LPAC_HTTP_TRUST_STORE` with the system's CAs and the GSMA roots), so that it checks the
+server.
 
 ## Testing
 

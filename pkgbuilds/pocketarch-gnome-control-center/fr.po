@@ -1087,7 +1087,7 @@ msgstr "Le déverrouillage par le visage ne fonctionnera plus tant que le visage
 msgid "Remove"
 msgstr "Supprimer"
 
-#: cc-face-dialog.c
+#: cc-esim-dialog.c cc-face-dialog.c
 msgid "Not authorized"
 msgstr "Non autorisé"
 

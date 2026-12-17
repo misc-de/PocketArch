@@ -1093,7 +1093,7 @@ msgstr "Разблокировка по лицу перестанет работ
 msgid "Remove"
 msgstr "Удалить"
 
-#: cc-face-dialog.c
+#: cc-esim-dialog.c cc-face-dialog.c
 msgid "Not authorized"
 msgstr "Нет прав"
 

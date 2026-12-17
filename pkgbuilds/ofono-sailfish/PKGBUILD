@@ -2,7 +2,7 @@
 
 pkgname=ofono-sailfish
 pkgver=1.29.20261204
-pkgrel=2
+pkgrel=3
 pkgdesc="Mobile telephony daemon, Sailfish OS fork (required by ofono-binder-plugin)"
 arch=(aarch64 x86_64)
 url="https://github.com/sailfishos/ofono"
@@ -23,7 +23,7 @@ sha256sums=('SKIP'
 	'09454db31c8e147585fff33221178c14b09d725154328068b5dce96c2e192ab6'
 	'7cf30b7b36d64bb323939abd95acd0fb6de40dab42d05b8370587ffca0cf5b54'
 	'4f462bcfd911f4cf52cea9897de935e204df2de5eefd743e8704e7bd493cbbae'
-	'e2b96c923ba48b61e17cdfe72acc8e3da73f977ac72f6723f3f606d99d714227')
+	'8a22bc2b53c3d9b6bc339630b8e8d5f593875ac571544bfb2089f05383636b1f')
 
 prepare() {
 	# eSIM management: lpac sends its APDUs through oFono (org.plinius.ofono.EuiccChannel)
@@ -57,6 +57,7 @@ package() {
 	cd ofono/ofono
 	make DESTDIR="$pkgdir" install
 	install -d "$pkgdir/var/lib/ofono"
-	# The phone's user (group radio) may use the eUICC channels, nothing else of oFono
+	# The phone's user (group radio) may list the modems, nothing else of oFono; the eUICC channels
+	# are for plinius-esim (lpac)
 	install -Dm644 "$srcdir/plinius-euicc.conf" -t "$pkgdir/usr/share/dbus-1/system.d"
 }

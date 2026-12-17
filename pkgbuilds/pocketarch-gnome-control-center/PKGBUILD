@@ -3,7 +3,7 @@
 
 pkgname=pocketarch-gnome-control-center
 pkgver=51.2.1
-pkgrel=62
+pkgrel=63
 pkgdesc="GNOME Settings with the Plinius settings built in"
 url="https://apps.gnome.org/Settings/"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
@@ -55,7 +55,7 @@ optdepends=(
 	'power-profiles-daemon: power profiles'
 	'rygel: media sharing'
 	'system-config-printer: printer settings'
-	'lpac>=2.3.0.r121.654215e-3: eSIM management in Mobile Network (with ofono-sailfish; -3 brings the GSMA CI roots for checking the server)'
+	'lpac>=2.3.0.r122.2b8cfbc-2: eSIM management in Mobile Network (with ofono-sailfish; -2 brings the helpers plinius-esim-read and plinius-esim-manage, which Settings runs through pkexec)'
 	'pocketarch-assist: assistant button panel'
 	'pocketarch-wake: wake up by double tap or tilt, brighten when picked up, on the Display page'
 	'plinius-charge: charge limit and fast charging on the Power page'
@@ -400,7 +400,7 @@ sha256sums=('SKIP'
 	'a436c952f40e705b77bc870b047ae2d36ec736f72f4c5efe8945460da9e0eb86'
 	'565919687923151a9ee7e2021d52660f8ece06751d005064b2afb1b431fbdd3d'
 	'd4e611ead698bfd229ac67d67516260a19850c52b2e2ffc02243f22ccc0523fc'
-	'69df2104be9620beba2727822aa9f0b2e9f1fa8c99108cfd120dcc06fbe409b1'
+	'265095baf41ab24262e4dd1907ccc55e5975c5818543ba3c765d4cb469128c23'
 	'3e02532ea5db08b9884106d5fcd4a8b41bf070c9cb27d6e02ec980f17a805282'
 	'a9de78616ad185fc3d5529c36f92c292a9eac31857e96da58f5e0ced6fb792f0'
 	'62fd0c47f4f5fe0761ae2e6dece132300690a796b34e3ad1fda921cea3e2c0b6'
@@ -470,14 +470,14 @@ sha256sums=('SKIP'
 	'ba916bba4c8ad3a428904544d162a979f31f2f3a4582b1c769e3d59aeec4fa18'
 	'cf2e15228ce733f39c1a4134512a8ba3830da222d63093e52341838670009deb'
 	'122f061952866892f077395ac086969715678980fc439ee1cb8a5852a33091ce'
-	'2af9b6dfe7f2e56e370ee178b99c62d825eb293a17f8f55770ff07a82ef9d363'
-	'74ce772a4f71d8b09b35ef2921ea82bb75233a0718d18ce9966263d55dcd3bf0'
-	'4eaeaef28dd9ea8a91981d61a610b2a08cd7ffd7699390a98ac89e10f0fe06e3'
-	'f4dabcfea249466db542f460a7afce2d4883ff9754525ed5288a25ee2dbecaba'
-	'edae3c829a7e429b51403c54477a4e3982c8fc43cbf96343a6bc6c8e48cf85fd'
-	'8885133cabf9eea61149855ab46228fc26716cc3577d00c436eeb02811ea815d'
-	'999b38afa07bb0bdd45f2c0b828a37becfab9ad9f96fdc24b9d0c6dda97a9deb'
-	'6fc52b7958799ef5305aa5d8c6813164c9fcaf68af7e7d3e6c048ccb3ff3305f'
+	'f18e28df7a79e76e389304a7cef45b040554f9bbfb31fa55648267984defcaa4'
+	'601216361b45d770d8c5d3c2f24f24491a8c6f6482f3242cb451d795d80233af'
+	'669f153b7ebc999957948c5bd1da08464eeff3999e71d72ef2e664f81111b97e'
+	'79ab93b891b2cc2a0e00a8f3cfd33d5d23bb1445cfae4866d440c0e6b9a39337'
+	'5458d38cd51f33be8411130db14f7b3b49cbb3142456b9410672ca444d69fe3d'
+	'b599f32e1eeed8c64f5b38c60b437b990a845fc8d050addbe96b1dee05b72117'
+	'21289e1fe7611a8de3bef3ad2367b7a6fbbd34a30747bb95bc6476a969350f30'
+	'4f6a85afb4180d7a858528b0a952ada116b165a9677f57ad435c034e6966d706'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
 	'cd363ab9e113fd69f654a4a4805dffd09dbbbcf6a08f0df78bb337305653cafa'
 	'38e2196c771566c58cf1306a3670f5393f3a359ea90738218e2da50c1accb768'
@@ -607,7 +607,8 @@ prepare() {
 	# Phone: processor, RAM, scale steps, notch, no Multitasking (device facts in the device package)
 	cp "$srcdir"/cc-plinius-device.{c,h} panels/common/
 	patch -Np1 -i "$srcdir/0002-phone-device-facts-scale-steps-notch.patch"
-	# Mobile Network: eSIM profiles for a modem with an eUICC (lpac through oFono)
+	# Mobile Network: eSIM profiles for a modem with an eUICC (lpac through oFono, run by pkexec and
+	# the lpac package's helpers as plinius-esim; a change asks for the person's PIN)
 	cp "$srcdir"/cc-esim-dialog.{c,h,blp} panels/wwan/
 	patch -Np1 -i "$srcdir/0003-wwan-eSIM-management-for-modems-with-an-eUICC.patch"
 	# Phone: rotation speed, wake up and app overview on the Display page, no Color,

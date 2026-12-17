@@ -1,0 +1,3 @@
+# lpac for GNOME Settings' eSIM page (plinius-esim): the only account besides root that may use
+# oFono's eUICC channel (plinius-esim.conf)
+u plinius-esim - "eSIM management (lpac)" - -

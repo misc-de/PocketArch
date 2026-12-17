@@ -1087,7 +1087,7 @@ msgstr "Ontgrendelen met gezicht werkt pas weer als het gezicht opnieuw is inges
 msgid "Remove"
 msgstr "Verwijderen"
 
-#: cc-face-dialog.c
+#: cc-esim-dialog.c cc-face-dialog.c
 msgid "Not authorized"
 msgstr "Niet gemachtigd"
 

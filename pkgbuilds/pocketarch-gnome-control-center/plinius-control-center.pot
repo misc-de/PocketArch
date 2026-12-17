@@ -1229,7 +1229,7 @@ msgstr ""
 msgid "Remove"
 msgstr ""
 
-#: cc-face-dialog.c
+#: cc-esim-dialog.c cc-face-dialog.c
 msgid "Not authorized"
 msgstr ""
 

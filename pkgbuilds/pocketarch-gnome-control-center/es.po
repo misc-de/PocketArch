@@ -1087,7 +1087,7 @@ msgstr "El desbloqueo facial deja de funcionar hasta que se vuelva a configurar 
 msgid "Remove"
 msgstr "Quitar"
 
-#: cc-face-dialog.c
+#: cc-esim-dialog.c cc-face-dialog.c
 msgid "Not authorized"
 msgstr "No autorizado"
 

@@ -1087,7 +1087,7 @@ msgstr "Die Gesichtsentsperrung funktioniert erst wieder, wenn das Gesicht neu e
 msgid "Remove"
 msgstr "Entfernen"
 
-#: cc-face-dialog.c
+#: cc-esim-dialog.c cc-face-dialog.c
 msgid "Not authorized"
 msgstr "Nicht berechtigt"
 

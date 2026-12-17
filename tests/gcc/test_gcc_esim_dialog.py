@@ -1,11 +1,14 @@
 # eSIM (cc-esim-dialog.c): the dialog of the Mobile Network panel that manages the profiles of an
 # eUICC through lpac, the probe that finds an oFono modem with an eUICC, and the labels of one's
-# own for SIM cards (org.plinius.sim). lpac is tests/gcc/fake_lpac.py (answers per call, records
-# argv, the LPAC_* environment and the trust store it was given); oFono's manager is a fake on the
-# private system bus. The template is tests/gcc/ui/cc-esim-dialog.ui, written by hand from the
+# own for SIM cards (org.plinius.sim). The dialog runs lpac through pkexec and the lpac package's
+# helper plinius-esim (the real script, as plinius-esim-read and plinius-esim-manage below the
+# program's root); pkexec and setpriv are stand-ins that log and run their command, lpac is
+# tests/gcc/fake_lpac.py (answers per call, records argv, the LPAC_* environment and the trust
+# store it was given); oFono's manager is a fake on the private system bus. The template is tests/gcc/ui/cc-esim-dialog.ui, written by hand from the
 # .blp (see test_gcc_blp_ui_match.py).
 
 import base64
+from pathlib import Path
 import json
 import struct
 import zlib
@@ -23,6 +26,9 @@ OFONO_XML = """<node><interface name="org.ofono.Manager">
 EUICC = "org.plinius.ofono.EuiccChannel"
 SYSTEM_CA = "/etc/ssl/certs/ca-certificates.crt"
 GSMA_CI = "/usr/share/lpac/gsma-ci-bundle.pem"
+ESIM_READ = "/usr/lib/plinius-esim/plinius-esim-read"
+ESIM_MANAGE = "/usr/lib/plinius-esim/plinius-esim-manage"
+HELPER = HERE.parents[1] / "pkgbuilds/lpac/plinius-esim"
 EID = "89049032123451234512345678901235"
 ICCID_A = "8949020000012345678"
 ICCID_B = "8949020000087654321"
@@ -190,7 +196,7 @@ gcc_test_call (GccTest *t, const char *name, JsonArray *args, JsonBuilder *resul
 def program(gcc_session, tmp_path_factory):
     out = tmp_path_factory.mktemp("esim")
     resources = compile_resources(out, UI / "esim.gresource.xml", "cc_test_esim")
-    reps = [(f'"{SYSTEM_CA}"', f'"{{root}}{SYSTEM_CA}"'), (f'"{GSMA_CI}"', f'"{{root}}{GSMA_CI}"')]
+    reps = [(f'"{ESIM_READ}"', f'"{{root}}{ESIM_READ}"'), (f'"{ESIM_MANAGE}"', f'"{{root}}{ESIM_MANAGE}"')]
     return build_panel(gcc_session, out, "esim", ["cc-esim-dialog.c"], GLUE,
                        replacements={"cc-esim-dialog.c": reps}, sources=[resources])
 
@@ -264,6 +270,37 @@ class Lpac:
         scenario = world.tmp / "lpac.json"
         self.scenario = scenario
         world.fake_bin.stub("lpac", f'exec python3 -I {HERE / "fake_lpac.py"} {scenario} "$@"')
+        # pkexec: its command to a log; exit code from pkexec.code instead (126: dismissed)
+        self.pkexec_log = world.tmp / "pkexec.log"
+        code = world.tmp / "pkexec.code"
+        world.fake_bin.stub("pkexec", f'echo "$*" >> "{self.pkexec_log}"\n'
+                                      f'[ -e "{code}" ] && exit "$(cat "{code}")"\nexec "$@"')
+        # setpriv: its options to a log, then the command after "--"
+        self.setpriv_log = world.tmp / "setpriv.log"
+        world.fake_bin.stub("setpriv", f'while [ "$1" != -- ]; do echo "$1" >> "{self.setpriv_log}"; shift; done\n'
+                                       'shift\nexec "$@"')
+        text = HELPER.read_text()
+        for old, new in (("LPAC=/usr/bin/lpac", f"LPAC={world.fake_bin.path}/lpac"),
+                         ("SETPRIV=/usr/bin/setpriv", f"SETPRIV={world.fake_bin.path}/setpriv"),
+                         (f"SYSTEM_CA={SYSTEM_CA}", f"SYSTEM_CA={world.program.root}{SYSTEM_CA}"),
+                         (f"GSMA_CI={GSMA_CI}", f"GSMA_CI={world.program.root}{GSMA_CI}")):
+            assert old in text
+            text = text.replace(old, new)
+        for path in (ESIM_READ, ESIM_MANAGE):
+            f = world.program.root / path.lstrip("/")
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(text)
+            f.chmod(0o755)
+
+    def pkexec(self):
+        """The commands pkexec ran, the root's prefix taken off."""
+        if not self.pkexec_log.exists():
+            return []
+        return [line.replace(str(self.world.program.root), "")
+                for line in self.pkexec_log.read_text().splitlines()]
+
+    def refuse(self, code=126):
+        (self.world.tmp / "pkexec.code").write_text(f"{code}\n")
 
     def __setitem__(self, key, answers):
         self.answers[key] = answers if isinstance(answers, list) else [answers]
@@ -283,7 +320,8 @@ class Lpac:
 
 
 @pytest.fixture
-def lpac(gcc_world, root):
+def lpac(gcc_world, root, program):
+    gcc_world.program = program
     lp = Lpac(gcc_world)
     lp.write()
     return lp
@@ -347,12 +385,16 @@ def test_lpac_gets_the_modem_and_a_trust_store(world, lpac):
     world.extra_env["LPAC_HTTP_TRUST_STORE"] = "/somewhere/else.pem"
     run(world, [loaded()], modem="/ril_1")
     for c in lpac.calls():
+        store = c["env"].pop("LPAC_HTTP_TRUST_STORE")
         assert c["env"] == {"LPAC_APDU": "ofono", "LPAC_APDU_OFONO_MODEM": "/ril_1",
-                            "LPAC_HTTP_SSL_VERIFY": "1",
-                            "LPAC_HTTP_TRUST_STORE": str(world.runtime / "plinius-lpac-trust.pem")}
-        # The system's CAs and the GSMA CI roots together
+                            "LPAC_HTTP_SSL_VERIFY": "1"}
+        # The helper's own file, gone once lpac ended: the system's CAs and the GSMA CI roots
+        assert store.endswith("/trust.pem") and not Path(store).exists()
         assert c["trust"] == "SYSTEM CAS\n\nGSMA CI ROOTS\n"
         assert c["lc_all"] == "C.UTF-8"
+    # lpac runs as plinius-esim, without the person's groups
+    assert lpac.setpriv_log.read_text().split() == [
+        "--reuid=plinius-esim", "--regid=plinius-esim", "--clear-groups", "--no-new-privs"] * 2
 
 
 def test_without_the_gsma_roots_the_systems_store_is_used(world, lpac, root):
@@ -367,16 +409,6 @@ def test_without_system_cas_only_the_gsma_roots(world, lpac, root):
     (root / SYSTEM_CA.lstrip("/")).unlink()
     run(world, [loaded()])
     assert {c["trust"] for c in lpac.calls()} == {"\nGSMA CI ROOTS\n"}
-
-
-def test_unwritable_trust_store_warns_and_goes_on(world, lpac):
-    (world.runtime / "plinius-lpac-trust.pem").mkdir()
-    r = run(world, [loaded()])
-    assert all("LPAC_HTTP_TRUST_STORE" not in c["env"] for c in lpac.calls())
-    msgs = [m["message"] for m in r.warnings()]
-    # Once for each call
-    assert len(msgs) == 2 and all(m.startswith(
-        f"Could not write {world.runtime}/plinius-lpac-trust.pem: ") for m in msgs)
 
 
 def test_while_loading_a_spinner(world, lpac):
@@ -434,11 +466,24 @@ def test_chip_answer_without_an_object_shows_the_error_page(world, lpac):
     assert [m["message"] for m in r.warnings()] == ["Reading the eSIM failed: (null)"]
 
 
-def test_lpac_that_cannot_start_says_why(world, lpac):
-    world.fake_bin.path.joinpath("lpac").write_text("#!/nonexistent/interpreter\n")
+def test_without_pkexec_says_why(world, lpac):
+    world.fake_bin.path.joinpath("pkexec").unlink()
     r = run(world, [wait_for(type="AdwStatusPage", text="eSIM Not Available"), dump("error")])
     assert r.dump("error").one(type="AdwStatusPage")["subtitle"] == \
-        "Failed to execute child process “lpac” (No such file or directory)"
+        "Failed to execute child process “pkexec” (No such file or directory)"
+
+
+def test_reading_goes_through_the_helper_that_needs_no_question(world, lpac):
+    run(world, [loaded()], modem="/ril_1")
+    assert lpac.pkexec() == [f"{ESIM_READ} /ril_1 chip info", f"{ESIM_READ} /ril_1 profile list"]
+
+
+@pytest.mark.parametrize("code", [126, 127])
+def test_refused_question_shows_not_authorized(world, lpac, code):
+    lpac.refuse(code)
+    r = run(world, [wait_for(type="AdwStatusPage", text="eSIM Not Available"), dump("error")])
+    assert r.dump("error").one(type="AdwStatusPage")["subtitle"] == "Not authorized"
+    assert not lpac.calls()
 
 
 def test_unreadable_lpac_output_says_why(world, lpac):
@@ -829,6 +874,9 @@ def test_unverified_server_continues_only_when_asked(world, lpac, err):
     assert downloads[0]["env"]["LPAC_HTTP_SSL_VERIFY"] == "1"
     assert downloads[1]["env"]["LPAC_HTTP_SSL_VERIFY"] == "0"
     assert "LPAC_HTTP_TRUST_STORE" not in downloads[1]["env"]
+    assert lpac.pkexec()[2:5] == [f"{ESIM_MANAGE} /ril_0 profile download -a LPA:1$smdp.example.com$M",
+                                 f"{ESIM_MANAGE} /ril_0 --unverified profile download -a LPA:1$smdp.example.com$M",
+                                 f"{ESIM_READ} /ril_0 profile list"]
     assert r.value("wait_toasts") == ["Profile added. Switch it on to use it."]
     assert not r.warnings()
 
@@ -933,7 +981,7 @@ def test_probe_without_an_imei_asks_nobody(world, lpac, imei):
     assert not world.calls(OFONO) and not lpac.calls()
 
 
-def test_probe_without_lpac_asks_nobody(world, root):
+def test_probe_without_the_helper_asks_nobody(world, root):
     ofono(world, MODEMS)
     r = run(world, [call("probe", "350000000000002")], modem=None)
     assert r.value("probe") == {"path": None, "error": None}
@@ -953,12 +1001,12 @@ def test_probe_without_system_bus_says_why(world, lpac):
     assert r.value("probe")["error"].startswith("Could not connect: ")
 
 
-def test_probe_with_lpac_that_cannot_start(world, lpac):
+def test_probe_without_pkexec(world, lpac):
     ofono(world, MODEMS)
-    world.fake_bin.path.joinpath("lpac").write_text("#!/nonexistent/interpreter\n")
+    world.fake_bin.path.joinpath("pkexec").unlink()
     r = run(world, [call("probe", "350000000000002")], modem=None)
     assert r.value("probe") == {
-        "path": None, "error": "Failed to execute child process “lpac” (No such file or directory)"}
+        "path": None, "error": "Failed to execute child process “pkexec” (No such file or directory)"}
 
 
 def test_probe_cancelled_while_lpac_runs(world, lpac):

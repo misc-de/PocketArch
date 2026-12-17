@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- GNOME Settings' eSIM page runs lpac through these two helpers (plinius-esim): reading the
+     card needs no question, changing it asks for the person's PIN or password. Only the system
+     user plinius-esim may use oFono's eUICC channel (plinius-esim.conf), so no app changes the
+     profiles unseen. -->
+<policyconfig>
+  <vendor>PocketArch</vendor>
+
+  <action id="org.plinius.esim.read">
+    <description>Read the eSIM's profiles</description>
+    <description xml:lang="de">Profile der eSIM lesen</description>
+    <description xml:lang="es">Leer los perfiles de la eSIM</description>
+    <description xml:lang="fr">Lire les profils de l'eSIM</description>
+    <description xml:lang="it">Leggere i profili dell'eSIM</description>
+    <description xml:lang="nl">De profielen van de eSIM lezen</description>
+    <description xml:lang="pl">Odczyt profili eSIM</description>
+    <description xml:lang="pt">Ler os perfis do eSIM</description>
+    <description xml:lang="ru">Чтение профилей eSIM</description>
+    <message>Authentication is required to read the eSIM's profiles</message>
+    <message xml:lang="de">Zum Lesen der Profile der eSIM ist eine Legitimierung erforderlich</message>
+    <message xml:lang="es">Se requiere autenticación para leer los perfiles de la eSIM</message>
+    <message xml:lang="fr">Une authentification est nécessaire pour lire les profils de l'eSIM</message>
+    <message xml:lang="it">È richiesta l'autenticazione per leggere i profili dell'eSIM</message>
+    <message xml:lang="nl">Authenticatie is vereist om de profielen van de eSIM te lezen</message>
+    <message xml:lang="pl">Wymagane jest uwierzytelnienie, aby odczytać profile eSIM</message>
+    <message xml:lang="pt">É necessária autenticação para ler os perfis do eSIM</message>
+    <message xml:lang="ru">Для чтения профилей eSIM требуется аутентификация</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/plinius-esim/plinius-esim-read</annotate>
+  </action>
+
+  <action id="org.plinius.esim.manage">
+    <description>Add, switch, rename or delete eSIM profiles</description>
+    <description xml:lang="de">eSIM-Profile hinzufügen, schalten, umbenennen oder löschen</description>
+    <description xml:lang="es">Añadir, activar, renombrar o eliminar perfiles eSIM</description>
+    <description xml:lang="fr">Ajouter, activer, renommer ou supprimer des profils eSIM</description>
+    <description xml:lang="it">Aggiungere, attivare, rinominare o eliminare profili eSIM</description>
+    <description xml:lang="nl">eSIM-profielen toevoegen, schakelen, hernoemen of verwijderen</description>
+    <description xml:lang="pl">Dodawanie, przełączanie, zmiana nazwy lub usuwanie profili eSIM</description>
+    <description xml:lang="pt">Adicionar, ativar, renomear ou eliminar perfis eSIM</description>
+    <description xml:lang="ru">Добавление, переключение, переименование или удаление профилей eSIM</description>
+    <message>Authentication is required to change the eSIM's profiles</message>
+    <message xml:lang="de">Zum Ändern der Profile der eSIM ist eine Legitimierung erforderlich</message>
+    <message xml:lang="es">Se requiere autenticación para cambiar los perfiles de la eSIM</message>
+    <message xml:lang="fr">Une authentification est nécessaire pour modifier les profils de l'eSIM</message>
+    <message xml:lang="it">È richiesta l'autenticazione per modificare i profili dell'eSIM</message>
+    <message xml:lang="nl">Authenticatie is vereist om de profielen van de eSIM te wijzigen</message>
+    <message xml:lang="pl">Wymagane jest uwierzytelnienie, aby zmienić profile eSIM</message>
+    <message xml:lang="pt">É necessária autenticação para alterar os perfis do eSIM</message>
+    <message xml:lang="ru">Для изменения профилей eSIM требуется аутентификация</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_self_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/plinius-esim/plinius-esim-manage</annotate>
+  </action>
+</policyconfig>
