@@ -1689,7 +1689,7 @@ def test_steps_are_no_app_but_come_with_the_device(mod):
     assert not (PKG / "pocketarch-software" / "org.plinius.Steps.svg").exists()
     assert "org.plinius.Steps" not in (PKG / "pocketarch-software" / "PKGBUILD").read_text()
     device = (PKG / "plinius-device" / "PKGBUILD").read_text()
-    assert re.search(r"^depends=\(.* pocketarch-steps\)$", device, re.M)
+    assert re.search(r"^depends=\(.* pocketarch-steps[ )]", device, re.M)
     mkimage = (PKG.parent / "image" / "mkimage.sh").read_text()
     assert re.search(r"^\tpocketarch-torch .* pocketarch-steps .*$", mkimage, re.M)
 
