@@ -72,3 +72,11 @@ def test_actions_of_other_services_are_left_alone():
     c = case("Messaging")
     c["action"] = "org.freedesktop.NetworkManager.Messaging"
     assert decide(c) == [None]
+
+
+@pytest.mark.parametrize("active,local", SESSIONS)
+def test_the_sim_lock_is_never_granted(active, local):
+    # ofono2mm's own action: polkit asks the person (org.plinius.ofono2mm.policy)
+    c = case("Messaging", active=active, local=local)
+    c["action"] = "org.plinius.ofono2mm.sim-lock"
+    assert decide(c) == [None]

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- ofono2mm (patch 0029) asks for this action before ModemManager's Sim.SendPin, SendPuk,
+     EnablePin and ChangePin, with AllowUserInteraction: the session's polkit agent (Phosh) asks
+     for the person's PIN or password, so no app changes the SIM lock or uses up its tries
+     unseen. 50-ofono2mm-radio.rules does not grant it. -->
+<policyconfig>
+  <vendor>PocketArch</vendor>
+
+  <action id="org.plinius.ofono2mm.sim-lock">
+    <description>Unlock the SIM card, change or switch off its PIN</description>
+    <description xml:lang="de">SIM-Karte entsperren, ihre PIN ändern oder abschalten</description>
+    <description xml:lang="es">Desbloquear la tarjeta SIM, cambiar o desactivar su PIN</description>
+    <description xml:lang="fr">Déverrouiller la carte SIM, modifier ou désactiver son code PIN</description>
+    <description xml:lang="it">Sbloccare la scheda SIM, cambiarne o disattivarne il PIN</description>
+    <description xml:lang="nl">De simkaart ontgrendelen, de pincode wijzigen of uitschakelen</description>
+    <description xml:lang="pl">Odblokowanie karty SIM, zmiana lub wyłączenie kodu PIN</description>
+    <description xml:lang="pt">Desbloquear o cartão SIM, alterar ou desativar o PIN</description>
+    <description xml:lang="ru">Разблокировка SIM-карты, изменение или отключение PIN-кода</description>
+    <message>Authentication is required to unlock the SIM card or to change its PIN lock</message>
+    <message xml:lang="de">Zum Entsperren der SIM-Karte oder zum Ändern ihrer PIN-Sperre ist eine Legitimierung erforderlich</message>
+    <message xml:lang="es">Se requiere autenticación para desbloquear la tarjeta SIM o cambiar su bloqueo por PIN</message>
+    <message xml:lang="fr">Une authentification est nécessaire pour déverrouiller la carte SIM ou modifier son verrouillage par code PIN</message>
+    <message xml:lang="it">È richiesta l'autenticazione per sbloccare la scheda SIM o modificarne il blocco PIN</message>
+    <message xml:lang="nl">Authenticatie is vereist om de simkaart te ontgrendelen of de pincodebeveiliging te wijzigen</message>
+    <message xml:lang="pl">Wymagane jest uwierzytelnienie, aby odblokować kartę SIM lub zmienić jej blokadę PIN</message>
+    <message xml:lang="pt">É necessária autenticação para desbloquear o cartão SIM ou alterar o bloqueio por PIN</message>
+    <message xml:lang="ru">Для разблокировки SIM-карты или изменения её PIN-защиты требуется аутентификация</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_self_keep</allow_active>
+    </defaults>
+  </action>
+</policyconfig>

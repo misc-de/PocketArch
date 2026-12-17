@@ -46,6 +46,9 @@ Everything is on the tab of the slot, Settings > Mobile Network > *SIM 1* or *SI
   as a Phosh dialog. With the PIN blocked it asks for the PUK first, then for the new PIN with a
   confirmation field. The tries left show in the prompt when the card reports them, and *Wrong
   password entered* after a failure.
+- Before Settings passes a SIM PIN or PUK to the card, Phosh asks for the PIN or password of the
+  phone's user (*Authentication is required to unlock the SIM card or to change its PIN lock*),
+  once in five minutes. No other app can use or change the SIM lock without that question.
 - Phosh does not ask for the PIN by itself after a start. While a SIM is locked, the cellular
   icon in the top bar shows a SIM with a lock; the PIN is entered in Settings.
 
@@ -59,8 +62,12 @@ Everything is on the tab of the slot, Settings > Mobile Network > *SIM 1* or *SI
 | ofono-binder-plugin (`IRadioSim`) | `supplyIccPinForApp` | `supplyIccPukForApp` | `setFacilityLockForApp("SC")` | `changeIccPinForApp` | `getIccCardStatus`, `getFacilityLockForApp` |
 | Card | VERIFY PIN | UNBLOCK PIN | ENABLE / DISABLE PIN | CHANGE PIN | status words `63 Cx` (x tries left) |
 
-The `Sim` methods of ofono2mm go through polkit with ModemManager's action
-`org.freedesktop.ModemManager1.Device.Control` (`ofono2mm` 0018, rule in `50-ofono2mm-radio.rules`).
+Entering the PIN or PUK and switching or changing the PIN need ofono2mm's own polkit action
+`org.plinius.ofono2mm.sim-lock` (`ofono2mm` 0029, `org.plinius.ofono2mm.policy`), not
+ModemManager's `Device.Control`, which the session has without a question. polkit asks through
+Phosh for the PIN or password of the phone's user and keeps the answer for five minutes, for the
+program that asked only. A question left open for 23 s is closed and the request refused, before
+Settings gives up waiting. root (`mmcli`) is not asked.
 
 `ofono2mm` 0005 makes the state right for Settings:
 

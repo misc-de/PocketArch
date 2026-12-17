@@ -1,0 +1,155 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 13:07:12 +0100
+Subject: [PATCH] Ask the person before the SIM lock is used or changed
+
+SendPin, SendPuk, EnablePin and ChangePin needed Device.Control, which
+the session gets without a question (group radio). Every app of the
+person could change or switch off the SIM PIN and use up the tries of
+PIN and PUK; ten wrong PUKs block a card for good.
+
+They now need org.plinius.ofono2mm.sim-lock (auth_self_keep), checked
+with AllowUserInteraction: the session's polkit agent asks for the
+person's PIN or password, and polkit keeps the answer for the process
+that asked. The answer is not taken from the 60 s cache of a bus name.
+A question not answered within 23 s is cancelled and the call refused,
+before libmm-glib's 25 s run out: a call allowed after that would change
+the card while Settings reports a failure.
+---
+ main.py                   | 29 +++++++++++++++++++++++------
+ ofono2mm/authorization.py | 26 ++++++++++++++++++++++++--
+ 2 files changed, 47 insertions(+), 8 deletions(-)
+
+diff --git a/main.py b/main.py
+index ca64966..941881e 100755
+--- a/main.py
++++ b/main.py
+@@ -59,6 +59,7 @@ class ModemManagerBus(MessageBus):
+         self._sender_uids = {}
+         self._sender_credentials = {}
+         self._auth_queues = {}
++        self._polkit_checks = 0
+         self._authorized_calls = set()
+ 
+     # Longest wait for the bus daemon or polkit before a call is refused
+@@ -196,7 +197,8 @@ class ModemManagerBus(MessageBus):
+             return
+         # A call that sends or dials asks for the app's consent every time (authorization.py)
+         consent = authorization.consent_resource(msg.interface, msg.member)
+-        if action is None or (consent is None and self._allow_cache.allowed(msg.sender, action)):
++        if action is None or (consent is None and action not in authorization.INTERACTIVE
++                              and self._allow_cache.allowed(msg.sender, action)):
+             return super()._process_message(msg)
+ 
+         self._auth_queues[msg.sender] = [msg]
+@@ -209,7 +211,8 @@ class ModemManagerBus(MessageBus):
+                 msg = queue[0]
+                 action = authorization.required_action(msg.interface, msg.member, msg.path)
+                 allowed = True
+-                if action is not None and not self._allow_cache.allowed(sender, action):
++                if action is not None and (action in authorization.INTERACTIVE
++                                           or not self._allow_cache.allowed(sender, action)):
+                     try:
+                         # An emergency call that started while this one waited
+                         allowed = ((self._is_emergency_request(msg) and authorization.may_handle_emergency(
+@@ -218,7 +221,7 @@ class ModemManagerBus(MessageBus):
+                     except Exception as e:
+                         Logger.error(f'Authorization of {msg.member} failed: {e}')
+                         allowed = False
+-                    if allowed:
++                    if allowed and action not in authorization.INTERACTIVE:
+                         self._allow_cache.allow(sender, action)
+                 refused_by = action
+                 if (allowed and authorization.consent_resource(msg.interface, msg.member)
+@@ -329,23 +332,37 @@ class ModemManagerBus(MessageBus):
+         if uid == 0:
+             return True
+ 
++        # The SIM lock may ask the person (AllowUserInteraction) and waits for the answer
++        interactive = action in authorization.INTERACTIVE
++        self._polkit_checks += 1
++        cancellation_id = f'ofono2mm-{self._polkit_checks}' if interactive else ''
+         try:
+             reply = await asyncio.wait_for(self.call(Message(
+                 destination='org.freedesktop.PolicyKit1',
+                 path='/org/freedesktop/PolicyKit1/Authority',
+                 interface='org.freedesktop.PolicyKit1.Authority', member='CheckAuthorization',
+                 signature='(sa{sv})sa{ss}us',
+-                body=[['system-bus-name', {'name': Variant('s', sender)}], action, {}, 0, ''])),
+-                self.AUTHORIZATION_TIMEOUT)
++                body=[['system-bus-name', {'name': Variant('s', sender)}], action, {},
++                      1 if interactive else 0, cancellation_id])),
++                authorization.INTERACTIVE_TIMEOUT if interactive else self.AUTHORIZATION_TIMEOUT)
+         except Exception as e:
+-            # polkit hangs or is gone: refuse (emergency calls never get here)
++            # polkit hangs or is gone, or the person did not answer in time: refuse (emergency
++            # calls never get here), and close a question that is still open
+             Logger.error(f'polkit did not answer for {action}: {e!r}')
++            if interactive:
++                self._cancel_authorization(cancellation_id)
+             return False
+         if reply.message_type != MessageType.METHOD_RETURN:
+             Logger.error(f'polkit refused to check {action}: {reply.error_name}')
+             return False
+         return bool(reply.body[0][0])
+ 
++    def _cancel_authorization(self, cancellation_id):
++        self.send(Message(
++            destination='org.freedesktop.PolicyKit1', path='/org/freedesktop/PolicyKit1/Authority',
++            interface='org.freedesktop.PolicyKit1.Authority', member='CancelCheckAuthorization',
++            signature='s', body=[cancellation_id], flags=MessageFlag.NO_REPLY_EXPECTED))
++
+     def _is_emergency_request(self, msg):
+         if msg.interface not in (authorization.PREFIX + 'Modem.Voice', authorization.PREFIX + 'Call'):
+             return False
+diff --git a/ofono2mm/authorization.py b/ofono2mm/authorization.py
+index 86b0ebe..4adcfd8 100644
+--- a/ofono2mm/authorization.py
++++ b/ofono2mm/authorization.py
+@@ -36,7 +36,11 @@
+ #   result of the last GetLocation for anyone to read (GetManagedObjects, Properties.GetAll).
+ # - No interactive authorization: a background service must not raise a password dialog. The
+ #   actions a session needs are allowed without one (allow_active=yes), Control and Firmware
+-#   (auth_admin) stay with root.
++#   (auth_admin) stay with root. One exception: the SIM lock (see SIM_LOCK).
++# - Entering the PIN or PUK and switching or changing the PIN need SIM_LOCK, not Device.Control.
++#   Device.Control is allowed to the session without a question (50-ofono2mm-radio.rules), so
++#   every app of the person could have changed or switched off the PIN and used up the tries of
++#   PIN and PUK; ten wrong PUKs block a card for good. Only GNOME Settings uses these methods.
+ # - An emergency call never waits for polkit (see is_emergency_request), but only root, the
+ #   user of the active session on seat0 and members of the group radio may make one, hang it up
+ #   or send DTMF in it (see may_handle_emergency). Before, any uid could: "nobody" could dial 112
+@@ -63,6 +67,18 @@ USSD = PREFIX + 'USSD'
+ CELL_BROADCAST = PREFIX + 'CellBroadcast'
+ TIME = PREFIX + 'Time'
+ FIRMWARE = PREFIX + 'Firmware'
++# Our own action (org.plinius.ofono2mm.policy): auth_self_keep, asked through the session's
++# polkit agent (Phosh) with the person's PIN or password
++SIM_LOCK = 'org.plinius.ofono2mm.sim-lock'
++
++# Actions polkit may ask the person for. They are never taken from AllowCache: polkit keeps an
++# answer for the process that asked (the _keep), not for another one of the same bus name.
++INTERACTIVE = frozenset((SIM_LOCK,))
++
++# How long polkit may wait for the person. libmm-glib's calls give up after GDBus' default of
++# 25 s; a call allowed after that would change the card while Settings reports a failure, so
++# ofono2mm cancels the question before (CancelCheckAuthorization) and refuses the call.
++INTERACTIVE_TIMEOUT = 23.0
+ 
+ # interface -> action for every method of it, or {member: action} for single methods.
+ # A method that is not listed needs no authorization (none is left in ofono2mm today).
+@@ -89,7 +105,13 @@ ACTIONS = {
+     PREFIX + 'Modem.Messaging': MESSAGING,
+     PREFIX + 'Modem.Voice': VOICE,
+     PREFIX + 'Modem.CellBroadcast': CELL_BROADCAST,
+-    PREFIX + 'Sim': DEVICE_CONTROL,
++    PREFIX + 'Sim': {
++        'SendPin': SIM_LOCK,
++        'SendPuk': SIM_LOCK,
++        'EnablePin': SIM_LOCK,
++        'ChangePin': SIM_LOCK,
++        'SetPreferredNetwork': DEVICE_CONTROL,
++    },
+     PREFIX + 'Sms': MESSAGING,
+     PREFIX + 'Call': VOICE,
+     PREFIX + 'Bearer': DEVICE_CONTROL,

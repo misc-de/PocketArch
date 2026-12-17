@@ -1,5 +1,5 @@
 # ofono2mm as built (pinned commit + our patches, from the source cache): who may use the modem.
-# authorization.py (patches 0018, 0021, 0025) decides which ModemManager call needs which polkit
+# authorization.py (patches 0018, 0021, 0025, 0029) decides which ModemManager call needs which polkit
 # action, who may make an emergency call without polkit, and which app may send or dial without
 # the person's consent. The structural tests keep a new
 # upstream method or a writable property from bypassing it.
@@ -48,7 +48,7 @@ class V:
     ("org.freedesktop.ModemManager1", "ScanDevices", "/org/freedesktop/ModemManager1", "Control"),
     (PREFIX + "Modem", "Enable", "/m/0", "Device.Control"),
     (PREFIX + "Modem", "Command", "/m/0", "Device.Control"),
-    (PREFIX + "Sim", "SendPuk", "/s/0", "Device.Control"),
+    (PREFIX + "Sim", "SetPreferredNetwork", "/s/0", "Device.Control"),
     (PREFIX + "Modem.Location", "GetLocation", "/m/0", "Location"),
     (PREFIX + "Modem.Location", "Setup", "/m/0", "Device.Control"),
     (PREFIX + "Modem.Messaging", "List", "/m/0", "Messaging"),
@@ -457,7 +457,8 @@ def test_main_asks_for_consent_after_polkit(tree):
     # polkit allowed it, never for an emergency call, and a refusal answers Unauthorized
     src = (tree / "main.py").read_text()
     assert ("consent = authorization.consent_resource(msg.interface, msg.member)\n"
-            "        if action is None or (consent is None and self._allow_cache.allowed(msg.sender, action)):") in src
+            "        if action is None or (consent is None and action not in authorization.INTERACTIVE\n"
+            "                              and self._allow_cache.allowed(msg.sender, action)):") in src
     queue = src[src.index("async def _authorize_queue"):src.index("def _refuse")]
     assert queue.index("self._allow_cache.allow(sender, action)") < queue.index(
         "allowed = await self._has_consent(msg)")
@@ -482,3 +483,222 @@ def test_needs_the_appaccess_that_asks():
     ver = re.search(r"^pkgver=(\S+)", appaccess, re.M)[1]
     rel = int(re.search(r"^pkgrel=(\d+)", appaccess, re.M)[1])
     assert ver != "0.2" or rel >= 14
+
+
+# --- the SIM lock asks the person (0029) ------------------------------------------------------
+
+SIM_LOCK = "org.plinius.ofono2mm.sim-lock"
+
+
+@pytest.mark.parametrize("member", ["SendPin", "SendPuk", "EnablePin", "ChangePin"])
+def test_sim_lock_needs_its_own_action(auth, member):
+    # Device.Control is the session's without a question: every app could use up PIN and PUK
+    assert auth.required_action(PREFIX + "Sim", member, "/org/freedesktop/ModemManager1/SIM/0") == SIM_LOCK
+    assert auth.SIM_LOCK in auth.INTERACTIVE
+    assert auth.consent_resource(PREFIX + "Sim", member) is None
+
+
+def test_only_the_sim_lock_asks_the_person(auth):
+    assert auth.INTERACTIVE == frozenset((SIM_LOCK,))
+    # libmm-glib gives up after GDBus' 25 s: the question must end before
+    assert 10 < auth.INTERACTIVE_TIMEOUT < 25
+
+
+class Reply:
+    def __init__(self, allowed=True, error=None):
+        self.message_type = "error" if error else "return"
+        self.error_name = error
+        self.body = [[allowed, False, {}]]
+
+
+class Msg:
+    def __init__(self, interface, member, path="/", sender=":1.5", serial=1):
+        self.interface, self.member, self.path = interface, member, path
+        self.sender, self.serial = sender, serial
+
+
+def bus_methods(tree, auth, *names):
+    """The methods of ModemManagerBus as main.py has them, on a stand-in for the bus: their own
+    code runs, only dbus-next and the bus daemon are replaced."""
+    tree_ast = ast.parse((tree / "main.py").read_text())
+    cls = next(n for n in tree_ast.body if isinstance(n, ast.ClassDef) and n.name == "ModemManagerBus")
+    funcs = [n for n in cls.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name in names]
+    assert sorted(f.name for f in funcs) == sorted(names)
+    module = ast.Module(body=funcs, type_ignores=[])
+    import asyncio
+
+    class Logger:
+        lines = []
+
+        @classmethod
+        def error(cls, text):
+            cls.lines.append(text)
+
+        info = debug = error
+
+    class MessageType:
+        METHOD_RETURN = "return"
+
+    class MessageFlag:
+        NO_REPLY_EXPECTED = 1
+
+    class Message:
+        def __init__(self, **kw):
+            self.kw = kw
+
+    ns = {"asyncio": asyncio, "authorization": auth, "Logger": Logger, "Message": Message,
+          "MessageType": MessageType, "MessageFlag": MessageFlag, "Variant": lambda t, v: v}
+    exec(compile(module, str(tree / "main.py"), "exec"), ns)
+    return ns
+
+
+class FakeBus:
+    AUTHORIZATION_TIMEOUT = 5.0
+
+    def __init__(self, ns, answer):
+        for name, f in ns.items():
+            if callable(f) and name.startswith("_") and not name.startswith("__"):
+                setattr(self, name, f.__get__(self))
+        self.answer = answer
+        self.calls, self.sent = [], []
+        self._polkit_checks = 0
+        self._sender_uids = {":1.5": 1000}
+
+    async def _sender_uid(self, sender):
+        return self._sender_uids.get(sender)
+
+    async def call(self, msg):
+        self.calls.append(msg)
+        return await self.answer(msg)
+
+    def send(self, msg):
+        self.sent.append(msg)
+
+
+def check(tree, auth, action, answer, uid=1000):
+    import asyncio
+    ns = bus_methods(tree, auth, "_check_authorization", "_cancel_authorization")
+    bus = FakeBus(ns, answer)
+    bus._sender_uids[":1.5"] = uid
+    if action in auth.INTERACTIVE:
+        auth.INTERACTIVE_TIMEOUT, saved = 0.2, auth.INTERACTIVE_TIMEOUT
+    try:
+        allowed = asyncio.run(bus._check_authorization(":1.5", action))
+    finally:
+        if action in auth.INTERACTIVE:
+            auth.INTERACTIVE_TIMEOUT = saved
+    return allowed, bus
+
+
+async def allow(msg):
+    return Reply(True)
+
+
+def test_sim_lock_check_lets_polkit_ask(tree, auth):
+    allowed, bus = check(tree, auth, SIM_LOCK, allow)
+    assert allowed
+    (m,) = bus.calls
+    assert m.kw["member"] == "CheckAuthorization"
+    subject, action, details, flags, cancellation_id = m.kw["body"]
+    assert subject == ["system-bus-name", {"name": ":1.5"}]
+    assert action == SIM_LOCK and flags == 1 and cancellation_id
+    assert bus.sent == []
+
+
+def test_other_checks_never_ask(tree, auth):
+    allowed, bus = check(tree, auth, PREFIX + "Device.Control", allow)
+    assert allowed
+    _, _, _, flags, cancellation_id = bus.calls[0].kw["body"]
+    assert flags == 0 and cancellation_id == ""
+
+
+def test_each_question_has_its_own_cancellation_id(tree, auth):
+    import asyncio
+    bus = FakeBus(bus_methods(tree, auth, "_check_authorization", "_cancel_authorization"), allow)
+
+    async def twice():
+        await bus._check_authorization(":1.5", SIM_LOCK)
+        await bus._check_authorization(":1.5", SIM_LOCK)
+    asyncio.run(twice())
+    ids = [m.kw["body"][4] for m in bus.calls]
+    assert len(set(ids)) == 2
+
+
+def test_sim_lock_refused_by_the_person(tree, auth):
+    async def refuse(msg):
+        return Reply(False)
+    allowed, bus = check(tree, auth, SIM_LOCK, refuse)
+    assert not allowed and bus.sent == []
+
+
+def test_unanswered_question_is_cancelled_and_refused(tree, auth):
+    import asyncio
+
+    async def never(msg):
+        await asyncio.sleep(10)
+    allowed, bus = check(tree, auth, SIM_LOCK, never)
+    assert not allowed
+    (cancel,) = bus.sent
+    assert cancel.kw["member"] == "CancelCheckAuthorization"
+    assert cancel.kw["body"] == [bus.calls[0].kw["body"][4]]
+    assert cancel.kw["flags"] == 1
+
+
+def test_root_is_never_asked(tree, auth):
+    allowed, bus = check(tree, auth, SIM_LOCK, allow, uid=0)
+    assert allowed and bus.calls == []
+
+
+def queue_run(tree, auth, msgs, answers):
+    """_authorize_queue as main.py has it: which calls reach polkit, which are dispatched."""
+    import asyncio
+    ns = bus_methods(tree, auth, "_authorize_queue")
+    bus = FakeBus(ns, None)
+    bus._allow_cache = auth.AllowCache()
+    bus._auth_queues = {":1.5": list(msgs)}
+    bus._authorized_calls, bus._disconnected = set(), False
+    asked, dispatched, refused = [], [], []
+
+    async def check_authorization(sender, action):
+        asked.append(action)
+        return answers.pop(0)
+    bus._check_authorization = check_authorization
+    bus._is_emergency_request = lambda msg: False
+    bus._process_message = lambda msg: dispatched.append(msg.member)
+    bus._refuse = lambda msg, action, uid: refused.append(msg.member)
+    asyncio.run(bus._authorize_queue(":1.5"))
+    return asked, dispatched, refused, bus
+
+
+def test_sim_lock_is_asked_every_time_and_not_cached(tree, auth):
+    sim = PREFIX + "Sim"
+    msgs = [Msg(sim, "ChangePin", serial=1), Msg(sim, "SendPuk", serial=2)]
+    asked, dispatched, refused, bus = queue_run(tree, auth, msgs, [True, False])
+    assert asked == [SIM_LOCK, SIM_LOCK]
+    assert dispatched == ["ChangePin"] and refused == ["SendPuk"]
+    assert not bus._allow_cache.allowed(":1.5", SIM_LOCK)
+
+
+def test_device_control_stays_cached(tree, auth):
+    modem = PREFIX + "Modem"
+    msgs = [Msg(modem, "Enable", serial=1), Msg(modem, "ListBearers", serial=2)]
+    asked, dispatched, _, bus = queue_run(tree, auth, msgs, [True])
+    assert asked == [PREFIX + "Device.Control"]
+    assert dispatched == ["Enable", "ListBearers"]
+
+
+def test_policy_defines_the_sim_lock():
+    import xml.etree.ElementTree as ET
+    from conftest import PKG
+    root = ET.parse(PKG / "ofono2mm/org.plinius.ofono2mm.policy").getroot()
+    (action,) = root.findall("action")
+    assert action.get("id") == SIM_LOCK
+    d = action.find("defaults")
+    assert (d.findtext("allow_any"), d.findtext("allow_inactive"), d.findtext("allow_active")) == (
+        "no", "no", "auth_self_keep")
+    lang = "{http://www.w3.org/XML/1998/namespace}lang"
+    for tag in ("description", "message"):
+        langs = {e.get(lang) for e in action.findall(tag)}
+        assert langs == {None, "de", "es", "fr", "it", "nl", "pl", "pt", "ru"}, tag
+    pkgbuild = (PKG / "ofono2mm/PKGBUILD").read_text()
+    assert 'install -Dm644 ../org.plinius.ofono2mm.policy -t "$pkgdir/usr/share/polkit-1/actions"' in pkgbuild

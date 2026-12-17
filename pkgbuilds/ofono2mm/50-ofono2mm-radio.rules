@@ -1,11 +1,13 @@
 // Equivalent of extra/ofono2mm-radio.pkla from oFono2MM (polkit no longer reads the pkla format):
-// members of group radio may control the modem through the ModemManager API.
+// members of group radio may control the modem through the ModemManager API. The SIM lock
+// (PIN, PUK) needs ofono2mm's own action org.plinius.ofono2mm.sim-lock, which is not granted
+// here: polkit asks the person (org.plinius.ofono2mm.policy).
 polkit.addRule(function(action, subject) {
 	if (!subject.isInGroup("radio")) {
 		return polkit.Result.NOT_HANDLED;
 	}
 	// SMS also outside the active local session: a companion app on a PC (PhoneBridge) sends
-	// them over SSH. The group may reach oFono's MessageManager directly anyway.
+	// them over SSH.
 	if (action.id == "org.freedesktop.ModemManager1.Messaging") {
 		return polkit.Result.YES;
 	}

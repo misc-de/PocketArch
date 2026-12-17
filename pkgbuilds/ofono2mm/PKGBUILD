@@ -2,7 +2,7 @@
 
 pkgname=ofono2mm
 pkgver=1.0.1.20260109
-pkgrel=35
+pkgrel=36
 pkgdesc="ModemManager D-Bus API on top of ofono, so gnome-calls, chatty and NetworkManager work unchanged"
 arch=(any)
 url="https://github.com/droidian/oFono2MM"
@@ -46,9 +46,11 @@ source=("git+$url.git#commit=$_commit"
 	0025-Ask-the-person-before-an-app-sends-an-SMS-dials-or-s.patch
 	0026-Export-only-the-phone-s-own-modems-also-when-oFono-a.patch
 	0027-Tell-a-busy-call-from-one-that-ended.patch
-	0028-Let-a-car-or-headset-dial-through-the-hands-free-gat.patch)
+	0028-Let-a-car-or-headset-dial-through-the-hands-free-gat.patch
+	0029-Ask-the-person-before-the-SIM-lock-is-used-or-change.patch
+	org.plinius.ofono2mm.policy)
 sha256sums=('SKIP'
-	'6d72534a539b6bbb6547b02615a6e076f845bffc4587d6214cfa57418b31c102'
+	'8e809917a52af949478c894b2d24ea16d9a0df8c5828e680f49c9066dbc60233'
 	'bc37f95e58fdc85adf395331db238487bb788a5f09343c38b2a5d9d2ca292f3c'
 	'9c4dabf07cc4695d33d142783bc493e58e8ef47383b3945743db4e2015c7cafe'
 	'be84bba5510524446300fa1ca97d0c6b0d7e3eb0c52f651d8861a59a68729ebd'
@@ -79,7 +81,9 @@ sha256sums=('SKIP'
 	'024f8bc69b934635a16923359e6ae482aa61b604b82c9e27803892022d2ece98'
 	'95cf5dcc09ed75ab15deee8cea5891c00093657b6edeee8339442112a57eb1ab'
 	'936ef8bdc62a18fdec77ddf900d429f3775547a08b592d027fb14b3a0d108e59'
-	'3a2689b9bdd1c92576a92a893a3ae5f43107ed48823f6cee5bd7caad5bc761ae')
+	'3a2689b9bdd1c92576a92a893a3ae5f43107ed48823f6cee5bd7caad5bc761ae'
+	'2122cff1aea6f271ff076456a4eb4ae6ab37eeda0ecc6b0eed33b742bc1163fe'
+	'331b34378180d1d27723471230a9b0596660a65dc150f05ab2b4becb17df3feb')
 
 prepare() {
 	# Without it Phosh shows no modem at random: a SIM came first in GetManagedObjects
@@ -164,6 +168,10 @@ prepare() {
 	# A number dialed in a car was one more unknown program calling (WirePlumber): a question on the
 	# phone, refused at once while it was locked
 	patch -d oFono2MM -Np1 -i "$srcdir/0028-Let-a-car-or-headset-dial-through-the-hands-free-gat.patch"
+	# The SIM lock was part of Device.Control, which the session has without a question: every app
+	# could change or switch off the PIN and use up the tries of PIN and PUK. Now polkit asks the
+	# person for their PIN (org.plinius.ofono2mm.policy)
+	patch -d oFono2MM -Np1 -i "$srcdir/0029-Ask-the-person-before-the-SIM-lock-is-used-or-change.patch"
 }
 
 package() {
@@ -177,6 +185,7 @@ package() {
 	install -Dm644 systemd/10-ofono2mm.conf -t "$pkgdir/usr/lib/systemd/system/ModemManager.service.d"
 	install -Dm644 ../20-ofono2mm-restart.conf -t "$pkgdir/usr/lib/systemd/system/ModemManager.service.d"
 	install -Dm644 ../50-ofono2mm-radio.rules -t "$pkgdir/usr/share/polkit-1/rules.d"
+	install -Dm644 ../org.plinius.ofono2mm.policy -t "$pkgdir/usr/share/polkit-1/actions"
 	# ModemManager's bus policy lacks CellBroadcast: without it only root could list warnings
 	install -Dm644 ../ofono2mm-cellbroadcast.conf -t "$pkgdir/usr/share/dbus-1/system.d"
 	install -Dm644 ../ofono2mm.sysusers "$pkgdir/usr/lib/sysusers.d/ofono2mm.conf"
