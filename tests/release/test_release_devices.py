@@ -139,6 +139,7 @@ def test_mkimage_installs_the_packages_of_the_phone(tree, fake_bin):
     names = r.stdout.split()
     assert names[0] == "base" and names[-2:] == ["device-foo", "kernel-foo"]
     assert "plinius-kernel" not in names and len(names) == len(set(names))
-    # The host name reaches the system as the tenth argument of the build
-    assert 'device_hostname=${10}; shift 10' in text
-    assert '"$vendor_from_phone" "$DEVICE_HOSTNAME" "${packages[@]}"' in text
+    # The host name reaches the system as the tenth argument of the build, the account as the
+    # eleventh
+    assert 'device_hostname=${10}\n\taccount=${11}; shift 11' in text
+    assert '"$vendor_from_phone" "$DEVICE_HOSTNAME" "$account" "${packages[@]}"' in text
