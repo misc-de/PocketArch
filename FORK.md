@@ -26,7 +26,11 @@ it with Plinius Boot, a separate PC app with a repository of its own.
   the work; an aarch64 one compiles natively, about six times as fast as qemu-user (it needs
   `uidmap`, `bsdtar`, a range in `/etc/subuid` and, with a kernel older than 5.11,
   `fuse-overlayfs`).
-- A web server with HTTPS that you can reach over SSH with rsync, for your package repository.
+- Optionally, a web server for your package repository that you can reach over SSH with rsync.
+  A server in your home network will do, and plain HTTP works: the phone checks the signature of
+  every package. Without a server everything stays local. `mkimage.sh` builds the image from
+  `build/repo/local`, but your phones get no updates over the network, and the three features of
+  step 1 stay empty.
 
 ## 1. Clone and make the server yours
 
@@ -129,6 +133,8 @@ green run (`tools/test-gate.py`). So after the last change: build, run all tests
 
 ## 8. Your package repository
 
+Skip this step to keep everything local, and leave out `-r` in step 9.
+
 ```
 tools/publish.sh --stable --no-android                  # sign everything → build/repo/plinius
 REPO_TARGET=you@your.host:/srv/http/repo tools/upload-repo.sh
@@ -165,7 +171,8 @@ image/mkimage.sh -a build/ut/04112026/android/android-rootfs.img -P -k ~/.ssh/id
 image/test-image.sh build/my-phone.img    # boots it in QEMU and checks what came up
 ```
 
-- `-r` makes the phone take its updates from your server and trust your key.
+- `-r` makes the phone take its updates from your server and trust your key. Without a server,
+  leave it out: the phone then gets no updates over the network.
 - `-P` asks for the PIN of the user `plinius`.
 - `-k` lets your SSH key log in as root.
 - An image to pass on to others is built without `-k` and `-P`, and with `-V` (see
