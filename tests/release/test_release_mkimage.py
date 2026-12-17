@@ -117,7 +117,7 @@ def libcrypt():
 def read_pin(fake_bin, answers, **env):
     """read_pin of mkimage.sh with answers on stdin; returns the CompletedProcess."""
     script = (f'set -euo pipefail\n. "{TOOLS / "lib.sh"}"\n'
-              + bash_functions(MKIMAGE, "hash_pin", "read_pin") + "read_pin\n")
+              + bash_functions(MKIMAGE, "hash_pin", "read_pin") + "read_pin user\n")
     return subprocess.run(["bash", "-c", script], input=answers, capture_output=True, text=True,
                           env=fake_bin.env(isolated=True, **env))
 
@@ -192,7 +192,7 @@ def test_read_pin_stops_when_hashing_fails(fake_bin):
 
 
 def test_the_hash_goes_into_shadow_as_the_build_puts_it(tmp_path, fake_bin):
-    # The build writes "plinius:HASH" to a 0600 file and gives it to chpasswd -e on stdin
+    # The build writes "user:HASH" (the name of -u) to a 0600 file and gives it to chpasswd -e on stdin
     lib = libcrypt()
     chpasswd = shutil.which("chpasswd") or "/usr/sbin/chpasswd"
     if not os.access(chpasswd, os.X_OK) or not shutil.which("unshare"):
@@ -202,18 +202,18 @@ def test_the_hash_goes_into_shadow_as_the_build_puts_it(tmp_path, fake_bin):
     root = tmp_path / "root"
     (root / "etc").mkdir(parents=True)
     (root / "etc/passwd").write_text("root:x:0:0::/root:/bin/bash\n"
-                                     "plinius:x:32011:32011::/home/plinius:/bin/bash\n")
-    (root / "etc/group").write_text("root:x:0:\nplinius:x:32011:\n")
-    (root / "etc/shadow").write_text("root:!*:20000::::::\nplinius:!:20000:0:99999:7:::\n")
-    (root / "etc/gshadow").write_text("root:!*::\nplinius:!::\n")
+                                     "user:x:32011:32011::/home/user:/bin/bash\n")
+    (root / "etc/group").write_text("root:x:0:\nuser:x:32011:\n")
+    (root / "etc/shadow").write_text("root:!*:20000::::::\nuser:!:20000:0:99999:7:::\n")
+    (root / "etc/gshadow").write_text("root:!*::\nuser:!::\n")
     hashed = read_pin(fake_bin, "864209\n864209\n").stdout.strip()
     pin_file = tmp_path / "pin-hash"
-    pin_file.write_text(f"plinius:{hashed}\n")
+    pin_file.write_text(f"user:{hashed}\n")
     with open(pin_file) as f:
         r = subprocess.run(["unshare", "--map-root-user", chpasswd, "-e", "-R", str(root)],
                            stdin=f, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
-    line = next(x for x in (root / "etc/shadow").read_text().splitlines() if x.startswith("plinius:"))
+    line = next(x for x in (root / "etc/shadow").read_text().splitlines() if x.startswith("user:"))
     stored = line.split(":")[1]
     assert stored == hashed
     assert lib.crypt(b"864209", stored.encode()).decode() == stored
@@ -224,7 +224,7 @@ def test_the_build_hands_the_pin_over_off_the_command_line():
     # comes from the 0600 file, and the image is made under umask 077.
     text = MKIMAGE.read_text()
     assert "usermod -p" not in text and "openssl passwd" not in text
-    assert '(umask 077; printf \'plinius:%s\\n\' "$pin_hash" > "$work/pin-hash")' in text
+    assert '(umask 077; printf \'%s:%s\\n\' "$account" "$pin_hash" > "$work/pin-hash")' in text
     assert 'chpasswd -e < "$work/pin-hash"' in text
     run_args = text[text.index("' \"$CHROOT\" \"$work\""):].splitlines()[0]
     assert "pin" not in run_args
@@ -267,6 +267,28 @@ def test_mkimage_refuses_rsa_and_ecdsa_keys(tree, fake_bin, tmp_path, kind):
     r = mkimage(tree, fake_bin, "-k", str(key))
     assert r.returncode != 0 and f"is {kind} (-k)" in r.stderr
     assert "build chroot missing" not in r.stderr
+
+
+@pytest.mark.parametrize("name, good", [("alex", True), ("a1", True), ("a" * 32, True), ("Alex", False),
+                                        ("9lives", False), ("al-ex", False), ("al_ex", False), ("", False),
+                                        ("a" * 33, False)])
+def test_mkimage_user_name_as_the_greeter_takes_it(tree, fake_bin, name, good):
+    r = mkimage(tree, fake_bin, "-u", name)
+    if good:
+        assert r.returncode != 0 and "build chroot missing" in r.stderr, r.stderr
+    else:
+        assert r.returncode != 0 and f"invalid user name {name} (-u)" in r.stderr
+        assert "build chroot missing" not in r.stderr
+
+
+def test_mkimage_user_by_default_and_into_the_image():
+    text = MKIMAGE.read_text()
+    assert "\naccount=user\n" in text
+    # useradd, the PIN check and greetd's automatic login all take the name of -u
+    assert 'rfkill,privileged "$account"\n' in text
+    assert 'grep -q "^$account:[\\$]y[\\$]"' in text and 'user = "$account"' in text
+    assert '"$DEVICE_HOSTNAME" "$account" "${packages[@]}"' in text
+    assert "account=${11}; shift 11" in text
 
 
 # --- the kernel of the image and its fallback ---------------------------------------------------

@@ -33,11 +33,15 @@
 #       takes neither RSA nor ECDSA). Without -k root has no key in the image: an image for others
 #       must not carry the builder's root access (attack review 2026-11-12, supply chain L10). sshd
 #       takes keys only, so without -k nobody logs in over SSH until a key is added on the phone
-#       (~/.ssh/authorized_keys of plinius).
-#   -P  ask for the PIN of the user "plinius" (Phosh unlocks with it): 4 to 12 digits, as the
+#       (~/.ssh/authorized_keys of the user).
+#   -u  name of the user (default: user): lower-case letters and digits, a letter first, at most 32,
+#       as the greeter allows it. Without -P the phone asks for a name at its first start anyway
+#       and renames the account then.
+#   -P  ask for the PIN of the user (Phosh unlocks with it): 4 to 12 digits, as the
 #       greeter takes it. It is hashed with yescrypt like every password on the phone and reaches
 #       the image through a file only the builder can read, never on a command line. Without -P
-#       the password stays locked; set it later over SSH (passwd plinius).
+#       the password stays locked and the greeter asks for it, and for the username, at the first
+#       start.
 #   -r  server of our own repo [pocketarch] for updates of our packages (doc/packaging.md,
 #       "Channels"; tools/publish.sh), e.g. http://10.15.19.100:45461/aarch64 for the build host on
 #       the USB network. The image trusts only packages signed with the key from pocketarch-keyring
@@ -92,10 +96,10 @@ print(hashed.decode())
 '
 }
 
-# Asks twice for the PIN of plinius and prints its hash. The rule is the greeter's: 4 to 12 digits.
+# read_pin NAME: asks twice for the PIN of the user NAME and prints its hash. The rule is the greeter's: 4 to 12 digits.
 read_pin() {
 	local pin pin2 hashed
-	read -rsp "PIN for plinius (4 to 12 digits): " pin; echo >&2
+	read -rsp "PIN for $1 (4 to 12 digits): " pin; echo >&2
 	read -rsp "PIN again: " pin2; echo >&2
 	[[ ${#pin} -ge 4 && ${#pin} -le 12 && $pin != *[!0123456789]* ]] || die "a PIN has 4 to 12 digits"
 	[[ $pin == "$pin2" ]] || die "the PINs differ"
@@ -207,11 +211,13 @@ ask_pin=0
 vendor_from_phone=0
 pin_hash=
 repo_url=
+account=user
 out=$BUILD/$DEVICE_IMAGE
-while getopts a:Vk:Pr:s:o: opt; do
+while getopts a:Vk:u:Pr:s:o: opt; do
 	case $opt in
 		a) android_img=$(realpath "$OPTARG") ;;
 		k) ssh_key=$OPTARG ;;
+		u) account=$OPTARG ;;
 		P) ask_pin=1 ;;
 		V) vendor_from_phone=1 ;;
 		r) repo_url=$OPTARG ;;
@@ -221,6 +227,9 @@ while getopts a:Vk:Pr:s:o: opt; do
 	esac
 done
 [[ -z $ssh_key || -f $ssh_key ]] || die "SSH key $ssh_key missing (-k)"
+# The greeter's rule for a username (plinius-greeter, USERNAME); no name of a system user or group
+[[ $account =~ ^[a-z][a-z0-9]{0,31}$ ]] ||
+	die "invalid user name $account (-u): lower-case letters and digits, a letter first, at most 32"
 # sshd on the phone takes neither RSA nor ECDSA keys (20-plinius-crypto.conf of pocketarch-ssh):
 # with one of them nobody could log in to the image
 if [[ -n $ssh_key ]]; then
@@ -241,7 +250,7 @@ done
 [[ -d $CHROOT/usr ]] || die "build chroot missing, run tools/chroot-init.sh first"
 [[ -e $LOCALREPO/plinius-local.db ]] || die "local repo empty, run tools/build.sh plinius-device first"
 check_host
-(( ! ask_pin )) || pin_hash=$(read_pin)
+(( ! ask_pin )) || pin_hash=$(read_pin "$account")
 
 # Base system, SSH over USB (phase 2) and Phosh (phase 5): pocketarch-phosh (restart in the power
 # menu), phoc with embedded, patched wlroots
@@ -446,7 +455,7 @@ work=$(mktemp -d "$BUILD/work-image.XXXXXX")
 trap 'ns_rm "$work"' EXIT
 mkdir -p "$work"/{upper,ovl,merged,target}
 # The PIN's hash for chpasswd, readable only by the builder ($work is 0700 as well)
-[[ -z $pin_hash ]] || (umask 077; printf 'plinius:%s\n' "$pin_hash" > "$work/pin-hash")
+[[ -z $pin_hash ]] || (umask 077; printf '%s:%s\n' "$account" "$pin_hash" > "$work/pin-hash")
 # Packages fetched from [pocketarch] (tools/repo-fetch.sh) come with signatures, which pacman checks
 # against the keyring of the build chroot; it gets the key of pocketarch-keyring in the overlay only
 cp "$PKGBUILDS/pocketarch-keyring/plinius.gpg" "$PKGBUILDS/pocketarch-keyring/plinius-trusted" "$work/"
@@ -477,7 +486,8 @@ fi
 
 msg "Installing ${packages[*]}"
 ns_run '
-	lower=$1 work=$2 repo=$3 key=$4 android=$5 size=$6 out=$7 repo_url=$8 vendor_phone=$9 device_hostname=${10}; shift 10
+	lower=$1 work=$2 repo=$3 key=$4 android=$5 size=$6 out=$7 repo_url=$8 vendor_phone=$9 device_hostname=${10}
+	account=${11}; shift 11
 	r=$work/merged t=$work/target
 	overlay_mount "$lower" "$work/upper" "$work/ovl" "$r"
 	chroot_mounts "$r"
@@ -575,24 +585,24 @@ ns_run '
 	# Nothing at boot waits for the network (docs/ROADMAP.md, start time)
 	in_chroot "$r" systemctl --root=/target disable NetworkManager-wait-online systemd-networkd-wait-online
 
-	# User for Phosh, shown as "John Doe" (Settings > Users > Name; the login name stays
-	# plinius). UID 32011 as on Ubuntu Touch: 1000 and the following are Android AIDs
+	# User for Phosh, shown as "John Doe" (Settings > Users > Name; the login name is that of -u,
+	# or the one chosen in the greeter at the first start). UID 32011 as on Ubuntu Touch: 1000 and the following are Android AIDs
 	# (1000 = system) shared with the container, a user with them would act as Android system.
 	# aid_audio/aid_media: the vendor audio HAL in audio-hal-bridge opens the DSP and IPI nodes.
 	# rfkill: the GKI kernel has no CONFIG_TMPFS_POSIX_ACL, so the uaccess ACL never reaches
 	# /dev/rfkill. Without write access gsd-rfkill sees no Bluetooth and Phosh hides it.
 	# privileged: nfcd lets only this group switch NFC (Settings, Phosh quick setting).
-	in_chroot "$r/target" useradd -m -u 32011 -U -c "John Doe" -G wheel,video,audio,radio,aid_audio,aid_media,rfkill,privileged plinius
+	in_chroot "$r/target" useradd -m -u 32011 -U -c "John Doe" -G wheel,video,audio,radio,aid_audio,aid_media,rfkill,privileged "$account"
 	# The PIN hash from a file on stdin: as an argument it would be visible in /proc/*/cmdline.
 	# chpasswd -e writes it as it is, without PAM.
 	if [[ -f $work/pin-hash ]]; then
 		in_chroot "$r/target" chpasswd -e < "$work/pin-hash"
 		rm -f "$work/pin-hash"
-		grep -q "^plinius:[\$]y[\$]" "$t/etc/shadow" || { echo "Error: the PIN did not reach /etc/shadow" >&2; exit 1; }
+		grep -q "^$account:[\$]y[\$]" "$t/etc/shadow" || { echo "Error: the PIN did not reach /etc/shadow" >&2; exit 1; }
 	fi
 	echo "%wheel ALL=(ALL:ALL) ALL" > "$t/etc/sudoers.d/wheel"
 	chmod 0440 "$t/etc/sudoers.d/wheel"  # as sudo installs its own files (Lynis AUTH-9252)
-	# greetd logs plinius straight into Phosh, which locks itself with the PIN. The variables a
+	# greetd logs the user straight into Phosh, which locks itself with the PIN. The variables a
 	# display manager would take from phosh.desktop (without XDG_CURRENT_DESKTOP, apps with
 	# OnlyShowIn=GNOME are missing). phoc renders on the GPU; its EGL setup comes from
 	# plinius-device (system.conf.d, ld.so.preload).
@@ -606,7 +616,7 @@ ns_run '
 
 		[initial_session]
 		command = "env XDG_SESSION_TYPE=wayland XDG_SESSION_DESKTOP=phosh XDG_CURRENT_DESKTOP=Phosh:GNOME phosh-session"
-		user = "plinius"
+		user = "$account"
 	EOF
 	in_chroot "$r" systemctl --root=/target enable greetd
 
@@ -624,11 +634,11 @@ ns_run '
 	rm -f "$out"
 	umask 077
 	mkfs.ext4 -q -L plinius-arch -d "$t" "$out" "$size"
-' "$CHROOT" "$work" "$LOCALREPO" "$ssh_key" "$android_img" "$size" "$out" "$repo_url" "$vendor_from_phone" "$DEVICE_HOSTNAME" "${packages[@]}"
+' "$CHROOT" "$work" "$LOCALREPO" "$ssh_key" "$android_img" "$size" "$out" "$repo_url" "$vendor_from_phone" "$DEVICE_HOSTNAME" "$account" "${packages[@]}"
 
 msg "Image done: $out"
 [[ -n $repo_url ]] || msg "Note: without a repo (-r) our packages on the device get no updates"
 [[ -n $android_img ]] || msg "Note: without an Android image (-a) there is no Android container"
-[[ -n $pin_hash ]] || msg "Note: without -P the user plinius has no PIN; set it over SSH: passwd plinius"
+[[ -n $pin_hash ]] || msg "Note: without -P the user $account has no PIN; the phone asks for it, and for a username, at its first start"
 [[ -n $ssh_key ]] || msg "Note: without -k root has no SSH key in the image"
 (( ! vendor_from_phone )) || msg "Note: -V, vendor.img and vendor_dlkm.img come from the phone (Plinius Boot)"

@@ -22,30 +22,34 @@ clock: it looks as the phone will after it, with the installation's background, 
 plinius-ambient's dust (the defaults of the schemas, installation_look(); the greeter's own settings
 live in memory only).
 
-After the PIN or password the first start asks how the Password Store opens (the login keyring,
-plinius-login-keyring): with that PIN or password, or with a password of its own. Then three more
-things on pages in the same look: the
+After the PIN or password the first start asks for the username: lower-case letters and digits
+only, starting with a letter, one no other account, group or folder below /home has; root renames
+the account and its home to it before the first login (pocketarch-account). Then how the Password
+Store opens (the login keyring, plinius-login-keyring): with that PIN or password, or with a
+password of its own. Then three more things on pages in the same look: the
 language of the system (the languages of Plinius and plinius.cais.de first, "More…" lists every
 other one of the system, as in Settings; the greeter switches to it at once), the
 keyboard (Stevia's layouts, those of the language first) and the time zone (those of the
-language's countries first, every city of tzdata by search). All of it goes to root together at the
-end; the language and keyboard start as Plinius Boot wrote them (/etc/locale.conf,
+language's countries first, every city of tzdata by search). All of it goes to
+root together at the end; a username root finds taken by then brings back only its page, with Done; the language and keyboard start as Plinius Boot wrote them (/etc/locale.conf,
 00-keyboard.conf), the time zone as /etc/localtime has it.
 
 For screenshots without a phone: PLINIUS_GREETER_TEST=1 writes no request, and
 PLINIUS_GREETER_USERS="name,..." with PLINIUS_GREETER_LAST=name replaces the
 accounts (never use real accounts for pictures), PLINIUS_GREETER_FIRST=name shows the first start,
-PLINIUS_GREETER_STEP=store, language, keyboard or timezone one of its pages.
+PLINIUS_GREETER_STEP=store, language, keyboard, timezone or username one of its pages.
 
 SPDX-License-Identifier: MIT
 """
 
 import dataclasses
 import gettext
+import grp
 import json
 import locale
 import math
 import os
+import pwd
 import random
 import re
 import subprocess
@@ -96,7 +100,16 @@ BACKGROUND = "#000000"
 DUST_FPS = 30  # as plinius-ambient draws it
 
 # The first start's pages after the PIN, in this order
-STEPS = ("pin", "store", "language", "keyboard", "timezone")
+STEPS = ("pin", "username", "store", "language", "keyboard", "timezone")
+# The username of the first start: lower-case letters and digits, a letter first, as long as useradd
+# allows. Root checks the same (plinius-greeter-config); the account's home gets this name below HOME
+USERNAME = re.compile(r"[a-z][a-z0-9]{0,31}")
+USERNAME_LENGTH = 32
+HOME = "/home"
+# Stevia's layouts that type no Latin letters: the username field gets US English instead
+NON_LATIN_LAYOUTS = frozenset({"am", "ara", "bd", "bg", "by", "et", "ge", "gr", "il", "in", "ir", "iq", "kg",
+                               "kh", "kz", "la", "lk", "mk", "mm", "mn", "mv", "np", "pk", "rs", "ru", "sy",
+                               "th", "tj", "ua"})
 # How the Password Store opens: with the PIN or password just chosen, or with a password of its own
 STORE_MODES = ("pin", "own")
 # The languages shown at first, those Plinius or its website speaks: code, own name, LANG, the
@@ -794,6 +807,38 @@ def store_problem(secret, again):
     return ""
 
 
+def username_text(text):
+    """What the username field keeps of what was typed: lower-case letters and digits, nothing else."""
+    return re.sub(r"[^a-z0-9]", "", text.lower())[:USERNAME_LENGTH]
+
+
+def username_taken(name):
+    """Whether an account, a group or a folder below HOME has that name already."""
+    for lookup in (pwd.getpwnam, grp.getgrnam):
+        try:
+            lookup(name)
+            return True
+        except KeyError:
+            pass
+    return os.path.lexists(os.path.join(HOME, name))
+
+
+def username_problem(name, own):
+    """Why name cannot be the account's new name, or "". The account's own name stays possible."""
+    if not name:
+        return _("Choose a username.")
+    if not USERNAME.fullmatch(name):
+        return _("A username starts with a letter.")
+    if name != own and username_taken(name):
+        return _("This username is already in use. Please choose another one.")
+    return ""
+
+
+def latin_layout(layout):
+    """The layout for typing the username: the chosen one if it has Latin letters, else US English."""
+    return "us" if (layout or "").split("+")[0] in NON_LATIN_LAYOUTS else layout
+
+
 def time_format():
     try:
         t_fmt = locale.nl_langinfo(locale.T_FMT)
@@ -1040,10 +1085,12 @@ class Greeter(Adw.ApplicationWindow):
         # The pages after the PIN: where the first start is, the PIN or password waiting for the end,
         # what is chosen (the system's settings at first) and the lists, read when first shown
         self.step = "pin"
+        # Root found the username taken at the end: its page alone is asked again, with Done
+        self.name_only = False
         self.pending_secret = None
         self.store_secret = None
         self.choice = {"store": "pin", "language": read_language(), "keyboard": read_keyboard(),
-                       "timezone": read_timezone()}
+                       "timezone": read_timezone(), "username": ""}
         # The languages behind "More…": None until LOCALE_NAMES has told them, the LANG of their
         # names, whether they are shown, the source that adds their rows
         self.languages = None
@@ -1361,6 +1408,8 @@ class Greeter(Adw.ApplicationWindow):
         and, for the keyboard, a field to try it."""
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, width_request=360)
         widgets = {}
+        if step == "username":
+            return self.make_username_page(page, widgets)
         if step != "store":
             search = Gtk.SearchEntry(css_classes=["setup-search"], visible=step != "language")
             search.connect("search-changed", lambda _e, st=step: self.fill_setup(st))
@@ -1397,6 +1446,32 @@ class Greeter(Adw.ApplicationWindow):
             widgets["own"] = own
         self.setup_pages[step] = widgets
         return page
+
+    def make_username_page(self, page, widgets):
+        """The username: one field that keeps only lower-case letters and digits, typed on a keyboard
+        with Latin letters."""
+        field = Gtk.Entry(css_classes=["setup-try"], max_length=USERNAME_LENGTH,
+                          input_hints=Gtk.InputHints.NO_SPELLCHECK | Gtk.InputHints.LOWERCASE
+                          | Gtk.InputHints.NO_EMOJI)
+        field.connect("changed", self.on_username_changed)
+        field.connect("activate", lambda _e: (feedback(), self.go_on()))
+        focus = Gtk.EventControllerFocus()
+        focus.connect("enter", lambda _c: self.start_keyboard(latin_layout(self.choice["keyboard"])))
+        field.add_controller(focus)
+        page.append(field)
+        widgets.update(name=field, rows=[])
+        self.setup_pages["username"] = widgets
+        return page
+
+    def on_username_changed(self, field):
+        text = field.get_text()
+        name = username_text(text)
+        if name != text:
+            # Changes the field again ("changed" once more, then with nothing to take away)
+            field.set_text(name)
+            field.set_position(-1)
+        self.choice["username"] = name
+        self.status.set_opacity(0)
 
     def keyboard_on_focus(self, field):
         """Stevia in the chosen layout once the field has the focus: searching needs it too."""
@@ -1496,6 +1571,10 @@ class Greeter(Adw.ApplicationWindow):
 
     def fill_setup(self, step):
         widgets = self.setup_pages[step]
+        if step == "username":
+            # The keyboard comes with the focus
+            widgets["name"].grab_focus()
+            return
         listbox = widgets["list"]
         listbox.remove_all()
         query = widgets["search"].get_text().strip().casefold() if "search" in widgets else ""
@@ -1607,6 +1686,9 @@ class Greeter(Adw.ApplicationWindow):
     def go_to(self, step, animate=True):
         """Shows the PIN (step "pin") or a page after it."""
         self.stop_keyboard()
+        if step == "pin":
+            # The PIN anew: all pages after it again
+            self.name_only = False
         self.step = step
         setup = step != "pin"
         self.stack.set_transition_type(Gtk.StackTransitionType.SLIDE_LEFT_RIGHT if animate
@@ -1654,8 +1736,13 @@ class Greeter(Adw.ApplicationWindow):
                     return
                 self.store_secret = secret
             self.status.set_opacity(0)
+        if self.step == "username":
+            problem = username_problem(self.choice["username"], self.first)
+            if problem:
+                self.show_status(problem, error=True)
+                return
         index = STEPS.index(self.step)
-        if index + 1 < len(STEPS):
+        if index + 1 < len(STEPS) and not (self.step == "username" and self.name_only):
             self.go_to(STEPS[index + 1])
         else:
             self.stop_keyboard()
@@ -1671,6 +1758,8 @@ class Greeter(Adw.ApplicationWindow):
             "keyboard": (_("Keyboard"), _("The layout of the on-screen keyboard. More layouts can be added in "
                                           "Settings later.")),
             "timezone": (_("Time Zone"), _("The clock shows the time of this place.")),
+            "username": (_("Username"), _("The name of your account and of your folder on the phone: lower-case "
+                                          "letters and digits, starting with a letter.")),
         }
         if self.first:
             title, subtitle = titles[self.step]
@@ -1679,13 +1768,15 @@ class Greeter(Adw.ApplicationWindow):
         if self.step == "pin":
             self.update_first_prompt()
             return
-        self.setup_next.set_label(_("Done") if self.step == STEPS[-1] else _("Continue"))
+        done = self.step == STEPS[-1] or (self.step == "username" and self.name_only)
+        self.setup_next.set_label(_("Done") if done else _("Continue"))
         self.setup_back.update_property([Gtk.AccessibleProperty.LABEL], [_("Back")])
         pages = self.setup_pages
         pages["language"]["search"].set_placeholder_text(_("Search languages"))
         pages["keyboard"]["search"].set_placeholder_text(_("Search keyboards"))
         pages["keyboard"]["try"].set_placeholder_text(_("Type here to try it"))
         pages["timezone"]["search"].set_placeholder_text(_("Search for a city or country"))
+        pages["username"]["name"].set_placeholder_text(_("Username"))
         # Gtk.PasswordEntry has no set_placeholder_text(), only the property
         pages["store"]["secret"].set_property("placeholder-text", _("Password"))
         pages["store"]["again"].set_property("placeholder-text", _("Repeat password"))
@@ -1850,10 +1941,16 @@ class Greeter(Adw.ApplicationWindow):
         except OSError:
             result = "failed"
         if result == "ok":
-            # Root logs the account in now; as after a tap, try again should it not start
-            self.choosing = Account(self.first)
+            # Root logs the account in now, under its new name; as after a tap, try again should it not start
+            self.choosing = Account(self.choice["username"] or self.first)
             self.show_status(_("Starting…"), busy=True)
             self.start_timeout = GLib.timeout_add_seconds(START_TIMEOUT_SECONDS, self.fail)
+        elif result == "name":
+            # Taken since the page checked it: only the name is chosen anew, nothing was set
+            self.first_box.set_sensitive(True)
+            self.name_only = True
+            self.go_to("username")
+            self.show_status(_("This username is already in use. Please choose another one."), error=True)
         elif result == "same":
             self.password_failed(_("That is the password of the encryption. Choose another one: it is typed in "
                                    "view of others many times a day."))

@@ -36,10 +36,16 @@ view of others), and logs the account in. With it come the language, the keyboar
 zone chosen on the greeter's pages after the PIN: root sets those for the whole system (through
 systemd-localed and systemd-timedated, as Settings does) before the login, each only if it is one
 that can be offered; one that cannot be set is noted in the journal and the login goes on.
+With them comes the username chosen on the page after the PIN: root checks it before it sets anything
+(lower-case letters and digits, a letter first, no account, group or folder below /home of that
+name; else "name" and the greeter asks again) and renames the account with its home as
+pocketarch-account does at boot (plinius-rename-user, plinius-account-rename.service), before the
+login. Should that fail, the account starts under its old name.
 
 SPDX-License-Identifier: MIT
 """
 
+import grp
 import json
 import os
 import pwd
@@ -63,7 +69,7 @@ REQUEST = "/run/plinius-greeter/request"
 LAST_USER = "/var/lib/plinius-greeter/last-user"
 SHADOW = "/etc/shadow"
 # The account that still needs its first password, for the greeter; and what came of the greeter's
-# password (PASSWORD_RESULT: ok, same, invalid, failed)
+# password (PASSWORD_RESULT: ok, same, invalid, name, failed)
 FIRST_START = RUN_DIR + "/first-start"
 PASSWORD = "/run/plinius-greeter/password"
 PASSWORD_RESULT = RUN_DIR + "/password-result"
@@ -86,6 +92,12 @@ LANGUAGES = {"en": "en_US.UTF-8", "de": "de_DE.UTF-8", "es": "es_ES.UTF-8", "fr"
              "ru": "ru_RU.UTF-8", "uk": "uk_UA.UTF-8"}
 LOCALE = re.compile(r"[a-z]{2,3}(_[A-Z]{2})?\.UTF-8(@[a-z]+)?")
 ZONEINFO = "/usr/share/zoneinfo"
+# The username of the first start, as the greeter allows it; its home below HOME (pocketarch-account
+# renames the account and moves the home)
+USERNAME = re.compile(r"[a-z][a-z0-9]{0,31}")
+HOME = "/home"
+RENAME_USER = "/usr/bin/plinius-rename-user"
+RENAME_SERVICE = "plinius-account-rename.service"
 GREETER_USER = "greeter"
 GREETER_COMMAND = "/usr/lib/plinius-greeter/plinius-greeter-session"
 # As image/mkimage.sh writes it, for a configuration without an initial_session
@@ -442,9 +454,45 @@ def apply_setup(request):
             log(f"{' '.join(command)} failed: {done.stderr.strip()}")
 
 
+def username_choice(request, name):
+    """The account's new name from the request: None to keep the name (none asked for, as older
+    greeters send, or the same one), False if it cannot be used."""
+    new = request.get("username")
+    if new in (None, "", name):
+        return None
+    if not isinstance(new, str) or not USERNAME.fullmatch(new):
+        return False
+    for lookup in (pwd.getpwnam, grp.getgrnam):
+        try:
+            lookup(new)
+            return False
+        except KeyError:
+            pass
+    return False if os.path.lexists(os.path.join(HOME, new)) else new
+
+
+def rename(name, new):
+    """Renames the account, its group and home before the first login, as pocketarch-account does at
+    boot; the name to log in with: the old one if that failed."""
+    for command in ([RENAME_USER, name, new], ["systemctl", "start", RENAME_SERVICE]):
+        done = subprocess.run(command, capture_output=True, text=True)
+        if done.returncode != 0:
+            log(f"{' '.join(command)} failed: {done.stderr.strip()}")
+            break
+    try:
+        pwd.getpwnam(new)
+    except KeyError:
+        # A request left behind would rename the account at some later start, unasked
+        subprocess.run([RENAME_USER, "--cancel"], capture_output=True, text=True)
+        log(f"{name} keeps its name: it could not be renamed to {new}")
+        return name
+    log(f"{name} is called {new} now")
+    return new
+
+
 def password():
     """The first password or PIN the greeter asked for: {"user": NAME, "secret": TEXT}, with the
-    language, keyboard and time zone chosen after it (see apply_setup)."""
+    language, keyboard and time zone chosen after it (see apply_setup) and the new username."""
     if not os.path.lexists(PASSWORD):
         return 0
     text = read_request(PASSWORD, 4096)
@@ -468,6 +516,11 @@ def password():
     if store is None:
         log(f"ignoring a broken Password Store choice for {name}")
         return password_result("invalid")
+    # Before anything is set: a name that cannot be had sends the greeter back to its page
+    new_name = username_choice(request, name)
+    if new_name is False:
+        log(f"refusing the username {request.get('username')!r} for {name}")
+        return password_result("name")
     if encryption_password(secret):
         log(f"refusing the password of the encryption for {name}")
         return password_result("same")
@@ -487,6 +540,8 @@ def password():
     except FileNotFoundError:
         pass
     apply_setup(request)
+    if new_name:
+        name = rename(name, new_name)
     password_result("ok")
     return start_session(name)
 

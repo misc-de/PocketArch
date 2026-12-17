@@ -33,7 +33,10 @@ UT_FILES = {
 }
 # Not in an image for download: Plinius Boot copies them from Volla OS on the phone
 FROM_PHONE = {"android/vendor.img", "android/vendor_dlkm.img"}
-SHADOW = "root:*:20000::::::\nbin:!*:20000::::::\nplinius:!:20000:0:99999:7:::\n"
+SHADOW = "root:*:20000::::::\nbin:!*:20000::::::\nuser:!:20000:0:99999:7:::\n"
+# The image's user is found by its UID (image/mkimage.sh -u names it)
+PASSWD = "root:x:0:0::/root:/bin/bash\nbin:x:1:1::/:/usr/bin/nologin\n" \
+         "user:x:32011:32011:John Doe:/home/user:/bin/bash\n"
 PACMAN_CONF = ("[options]\nDisableSandboxFilesystem\n\n[pocketarch]\nSigLevel = Required\n"
                "Server = https://repo.example.org/repo/aarch64\n\n[core]\nInclude = /etc/pacman.d/mirrorlist\n")
 
@@ -43,6 +46,7 @@ def good_tree(root):
     files = {
         "etc/machine-id": "",
         "etc/shadow": SHADOW,
+        "etc/passwd": PASSWD,
         "etc/pacman.conf": PACMAN_CONF,
         "etc/ssh/sshd_config": "PasswordAuthentication no\n",
         "var/lib/pacman/local/pocketarch-keyring-1-1/desc": "%NAME%\npocketarch-keyring\n",
@@ -63,7 +67,7 @@ def good_tree(root):
         "usr/share/plinius-boot/init_boot.img": "init_boot with prompt",
         "usr/share/plinius-boot/initrd.cpio.gz": "initrd with prompt",
         "usr/share/plinius-boot/zImage": "kernel",
-        "home/plinius/.bashrc": "",
+        "home/user/.bashrc": "",
         "root/.cache/x": "",
     }
     for name, path in UT_FILES.items():
@@ -162,7 +166,7 @@ def test_a_clean_image_passes_every_check(tmp_path, volla, fake_bin):
     r = check(volla, fake_bin, make_image(good_tree(tmp_path / "t"), tmp_path / "a.img"))
     assert r.returncode == 0, r.stdout + r.stderr
     assert "FAIL" not in r.stdout
-    assert r.stdout.count("ok: ") == 38
+    assert r.stdout.count("ok: ") == 39
     assert "can be offered for download" in r.stderr
 
 
@@ -171,12 +175,12 @@ def spoil_key(t):
 
 
 def spoil_user_key(t):
-    (t / "home/plinius/.ssh").mkdir()
-    (t / "home/plinius/.ssh/authorized_keys").write_text("ssh-ed25519 AAAA\n")
+    (t / "home/user/.ssh").mkdir()
+    (t / "home/user/.ssh/authorized_keys").write_text("ssh-ed25519 AAAA\n")
 
 
 def spoil_history(t):
-    (t / "root/.bash_history").write_text("passwd plinius\n")
+    (t / "root/.bash_history").write_text("passwd user\n")
 
 
 def spoil_host_key(t):
@@ -200,7 +204,11 @@ def spoil_cache(t):
 
 
 def spoil_pin(t):
-    (t / "etc/shadow").write_text(SHADOW.replace("plinius:!:", "plinius:$y$j9T$salt$hash:"))
+    (t / "etc/shadow").write_text(SHADOW.replace("user:!:", "user:$y$j9T$salt$hash:"))
+
+
+def spoil_no_user(t):
+    (t / "etc/passwd").write_text(PASSWD.replace(":32011:", ":32012:"))
 
 
 def spoil_root_password(t):
@@ -304,14 +312,15 @@ def spoil_sandbox_path(t):
 
 @pytest.mark.parametrize("spoil, line", [
     (spoil_key, "no SSH key in /root"),
-    (spoil_user_key, "no SSH key in /home/plinius"),
+    (spoil_user_key, "no SSH key in /home/user"),
     (spoil_history, "no .bash_history in /root"),
     (spoil_host_key, "no SSH host keys"),
     (spoil_machine_id, "machine-id is there and empty"),
     (spoil_no_machine_id, "machine-id is there and empty"),
     (spoil_gnupg, "no pacman keyring"),
     (spoil_cache, "no package cache"),
-    (spoil_pin, "plinius has no password"),
+    (spoil_pin, "user has no password"),
+    (spoil_no_user, "the image has its user (UID 32011)"),
     (spoil_root_password, "root has no password"),
     (spoil_no_greeter, "the phone asks for a PIN at its first start"),
     (spoil_optional_sig, "[pocketarch] takes signed packages only"),

@@ -3,9 +3,9 @@
 # "An image for download"): it must carry nothing of its builder and everything a stranger's phone needs.
 # Reads the ext4 file system with debugfs, mounts nothing and changes nothing.
 #
-# Nothing of the builder: no SSH key for root or plinius, no SSH host keys, an empty machine-id,
-# no pacman keyring (each phone makes its own), no package cache, no shell history, and no
-# password: root and plinius stay locked, the phone asks for a PIN at its first start
+# Nothing of the builder: no SSH key for root or the user (UID 32011, whatever its name), no SSH
+# host keys, an empty machine-id, no pacman keyring (each phone makes its own), no package cache,
+# no shell history, and no password: root and the user stay locked, the phone asks for a PIN at its first start
 # (pocketarch-greeter, the mark Plinius Boot looks for).
 # Nothing that is Volla's and MediaTek's alone: vendor.img and vendor_dlkm.img stay out (mkimage.sh
 # -V); vendor.sha256 names them as pinned, Plinius Boot copies them from Volla OS on the phone, and
@@ -116,7 +116,12 @@ kept_fallback() {
 }
 
 # --- nothing of the builder ---
-for home in /root /home/plinius; do
+# The image's user: UID 32011 (image/mkimage.sh, -u names it)
+user_entry=$(content /etc/passwd | awk -F: '$3 == 32011 { print; exit }')
+user=${user_entry%%:*}
+check eval '[[ -n $user ]]' -- "the image has its user (UID 32011)"
+user_home=$(cut -d: -f6 <<< "$user_entry")
+for home in /root ${user_home:+"$user_home"}; do
 	check absent "$home/.ssh/authorized_keys" -- "no SSH key in $home"
 	for history in .bash_history .python_history .lesshst .viminfo; do
 		check absent "$home/$history" -- "no $history in $home"
@@ -130,9 +135,9 @@ check eval '[[ $(size_of /etc/machine-id) == 0 ]]' -- "machine-id is there and e
 check absent /etc/pacman.d/gnupg -- "no pacman keyring (plinius-pacman-init makes one per phone)"
 check empty_dir /var/cache/pacman/pkg -- "no package cache"
 shadow=$(content /etc/shadow)
-for user in root plinius; do
+for account in root ${user:+"$user"}; do
 	# Locked: the password field is empty of a hash, "!" or "*" at its start
-	check eval "grep -Eq '^$user:[!*][^:\$]*:' <<< \"\$shadow\"" -- "$user has no password"
+	check eval "grep -Eq '^$account:[!*][^:\$]*:' <<< \"\$shadow\"" -- "$account has no password"
 done
 check exists /usr/lib/systemd/system/plinius-greeter-password.path \
 	-- "the phone asks for a PIN at its first start (pocketarch-greeter)"

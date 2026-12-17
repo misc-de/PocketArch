@@ -37,9 +37,10 @@ for u in ${ACTIVE:-}; do
 done
 # The settings as the image's user finds them after the first boot: no session yet, gsettings
 # reads the user's dconf database itself (root's defaults if the image has no such user); with
-# the session's desktop names, since some overrides count only for [schema:Phosh]
-user=plinius
-id -u "$user" > /dev/null 2>&1 || user=root
+# the session's desktop names, since some overrides count only for [schema:Phosh]. The image's
+# user has UID 32011 (image/mkimage.sh), whatever its name
+user=$(getent passwd 32011 | cut -d: -f1) || true
+[[ -n $user ]] || user=root
 home=$(getent passwd "$user" | cut -d: -f6)
 for s in ${SETTINGS:-}; do
 	value=$(runuser -u "$user" -- env HOME="$home" XDG_CURRENT_DESKTOP=Phosh:GNOME gsettings get "${s%%/*}" "${s#*/}" 2> /dev/null) || value=

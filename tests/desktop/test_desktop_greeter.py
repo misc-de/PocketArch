@@ -904,14 +904,17 @@ def test_password_service_lets_the_first_pin_be_rated(tmp_path):
     # chpasswd runs pam_plinius_secstate.so (pocketarch-security.install lists it in
     # /etc/pam.d/chpasswd), which writes the rating to /var/lib/plinius-security/lock. With
     # ProtectSystem=strict that directory must be writable, and StateDirectory= also makes it on
-    # a new system, where the first PIN is the first password ever set.
+    # a new system, where the first PIN is the first password ever set. The same for
+    # plinius-rename-user's request of the new username (/var/lib/plinius-account/rename), and /home
+    # is seen, so that a folder of that name is refused.
     unit = (GREETER / "plinius-greeter-password.service").read_text()
     service = unit.split("[Service]", 1)[1]
     assert "ProtectSystem=strict" in service
     dirs = [d for line in service.splitlines() if line.startswith("StateDirectory=")
             for d in line.split("=", 1)[1].split()]
-    assert dirs == ["plinius-greeter", "plinius-security"]
+    assert dirs == ["plinius-greeter", "plinius-security", "plinius-account"]
     assert "StateDirectoryMode=0755" in service  # GNOME Settings, as the user, reads the rating
+    assert "ProtectHome=read-only" in service.splitlines()
 
 
 def test_main_password(config_mod, root, monkeypatch):
@@ -1236,6 +1239,20 @@ def ui(mod, tmp_path, monkeypatch):
     monkeypatch.setattr(mod, "PASSWORD_RESULT", str(login / "password-result"))
     monkeypatch.setattr(mod, "LAST_USER", str(tmp_path / "last-user"))
     monkeypatch.setattr(mod, "ICON_DIR", str(tmp_path / "icons"))
+    # The accounts and groups the username page knows as taken, and the folders below /home
+    taken = {"pwd": {"alice", "bob", "root"}, "grp": {"wheel", "audio"}}
+
+    def lookup(kind):
+        def getnam(name):
+            if name not in taken[kind]:
+                raise KeyError(name)
+            return name
+        return getnam
+    monkeypatch.setattr(mod, "pwd", types.SimpleNamespace(getpwnam=lookup("pwd")))
+    monkeypatch.setattr(mod, "grp", types.SimpleNamespace(getgrnam=lookup("grp")))
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setattr(mod, "HOME", str(home))
     bus = Bus()
     monkeypatch.setattr(mod, "Gio", fakes.Proxy(Gio, bus_get_sync=lambda _t: bus))
     light = []
@@ -1258,7 +1275,7 @@ def ui(mod, tmp_path, monkeypatch):
         return mod.Greeter(None)
 
     return types.SimpleNamespace(make=make, glib=glib, run=run, bus=bus, light=light, shares=shares, look=look, lfb=lfb,
-                                 request=run / "request", tmp=tmp_path, login=login,
+                                 request=run / "request", tmp=tmp_path, login=login, taken=taken, home=home,
                                  password=run / "password", result=login / "password-result")
 
 
@@ -1442,13 +1459,29 @@ def keys(g, text):
         g.keys[{"<": "back", ">": "next"}.get(k, k)].emit("clicked")
 
 
-def pages(g):
-    """Password Store, language, keyboard and time zone as they are: Continue three times, Done."""
+def type_username(g, text):
+    field = g.setup_pages["username"]["name"]
+    field.text = text
+    field.emit("changed")
+
+
+def to_store(g, username="alex"):
+    """From the username page, the first after the PIN, on to the Password Store."""
+    assert g.step == "username"
+    type_username(g, username)
+    g.setup_next.emit("clicked")
+    assert g.step == "store"
+
+
+def pages(g, username="alex"):
+    """The username, then Password Store, language, keyboard and time zone as they are: Continue
+    four times, then Done."""
+    to_store(g, username)
     for _ in range(4):
         g.setup_next.emit("clicked")
 
 
-CHOICE = {"store": "pin", "language": "de", "keyboard": "de", "timezone": "Europe/Berlin"}
+CHOICE = {"store": "pin", "language": "de", "keyboard": "de", "timezone": "Europe/Berlin", "username": "alex"}
 
 
 def answer(ui, result):
@@ -1657,7 +1690,7 @@ def test_first_pin_typed_twice_goes_to_root(mod, ui):
     assert g.first_prompt.label == "Repeat the PIN." and g.dots.label == ""
     keys(g, "2580>")
     # First the pages after the PIN; only Done hands everything to root
-    assert g.step == "store" and not ui.password.exists()
+    assert g.step == "username" and not ui.password.exists()
     pages(g)
     assert json.loads(ui.password.read_text()) == {"user": "alice", "secret": "2580", **CHOICE}
     assert stat.S_IMODE(ui.password.stat().st_mode) == 0o600
@@ -1669,7 +1702,8 @@ def test_first_pin_typed_twice_goes_to_root(mod, ui):
     (sid,) = sources(ui.glib, "timeout", 500)
     assert ui.glib.fire(sid) is not False
     assert answer(ui, "ok") is False
-    assert g.choosing.name == "alice" and g.status_label.label == "Starting…"
+    # Root starts the account under the name chosen last
+    assert g.choosing.name == "alex" and g.status_label.label == "Starting…"
     assert sources(ui.glib, "seconds", mod.START_TIMEOUT_SECONDS)
 
 
@@ -1749,7 +1783,7 @@ def test_first_password_with_the_keyboard(mod, ui, monkeypatch):
     g.secret.text = g.again.text = "Seven Seas"
     g.again.emit("activate")
     # The keyboard goes with the password to the pages after it
-    assert g.step == "store" and procs[0].signals == ["term"] and g.keyboard is None
+    assert g.step == "username" and procs[0].signals == ["term"] and g.keyboard is None
     pages(g)
     assert json.loads(ui.password.read_text())["secret"] == "Seven Seas"
     g.submit_password()  # while root works
@@ -2512,14 +2546,21 @@ def search(g, step, text):
 def test_pages_follow_the_pin(mod, ui):
     g = ui.make("alice", first="alice")
     assert g.step == "pin" and g.stack.shown == "pin" and not g.setup_nav.visible
-    assert ["current" in d.css for d in g.dots_of_steps] == [True, False, False, False, False]
-    assert g.step_dots.visible
+    assert ["current" in d.css for d in g.dots_of_steps] == [True, False, False, False, False, False]
     keys(g, "2580>2580>")
-    # The Password Store first: the list takes the room, back and Continue below it
+    # The username first: the field and its keyboard, back and Continue below it
+    assert g.step == "username" and g.stack.shown == "username" and g.setup_nav.visible
+    assert g.title.label == "Username" and g.setup_next.label == "Continue"
+    assert [("current" in d.css, "done" in d.css) for d in g.dots_of_steps] == [
+        (False, True), (True, False), (False, False), (False, False), (False, False), (False, False)]
+    type_username(g, "alex")
+    g.setup_next.emit("clicked")
+    assert g.step_dots.visible
+    # Then the Password Store: the list takes the room
     assert g.step == "store" and g.stack.shown == "store" and g.setup_nav.visible
     assert not any(s.visible for s in g.spacers) and not g.rows_scroller.visible
     assert [("current" in d.css, "done" in d.css) for d in g.dots_of_steps] == [
-        (False, True), (True, False), (False, False), (False, False), (False, False)]
+        (False, True), (False, True), (True, False), (False, False), (False, False), (False, False)]
     assert g.title.label == "Password Store" and g.setup_next.label == "Continue"
     g.setup_next.emit("clicked")
     assert g.step == "language" and g.title.label == "Language"
@@ -2528,7 +2569,7 @@ def test_pages_follow_the_pin(mod, ui):
     g.setup_next.emit("clicked")
     assert g.step == "timezone" and g.title.label == "Time Zone" and g.setup_next.label == "Done"
     # Back, page by page, to the PIN typed anew
-    for step in ("keyboard", "language", "store", "pin"):
+    for step in ("keyboard", "language", "store", "username", "pin"):
         g.setup_back.emit("clicked")
         assert g.step == step
     assert g.digits == "" and g.first_pin is None and g.pin_box.visible and g.title.label == "Protect your phone"
@@ -2544,11 +2585,13 @@ def test_pages_follow_the_pin(mod, ui):
 def test_store_page_with_the_pin(mod, ui):
     g = ui.make("alice", first="alice")
     keys(g, "2580>2580>")
+    to_store(g)
     assert setup_rows(g, "store") == ["pin", "own"] and chosen(g, "store") == ["pin"]
     titles = [r.children[0].children[0].children[0].label for r in g.setup_pages["store"]["rows"]]
     assert titles == ["With your PIN", "With a password of its own"]
     assert "search" not in g.setup_pages["store"] and not g.setup_pages["store"]["own"].visible
-    pages(g)
+    for _ in range(4):
+        g.setup_next.emit("clicked")
     request = json.loads(ui.password.read_text())
     assert request["store"] == "pin" and "store_secret" not in request
 
@@ -2558,6 +2601,7 @@ def test_store_page_with_its_own_password(mod, ui, capsys):
     g.set_kind("password")
     g.secret.text = g.again.text = "Seven Seas"
     g.again.emit("activate")
+    to_store(g)
     page = g.setup_pages["store"]
     titles = [r.children[0].children[0].children[0].label for r in page["rows"]]
     assert titles[0] == "With your password"
@@ -2582,10 +2626,12 @@ def test_store_page_with_its_own_password(mod, ui, capsys):
     # Back to the PIN choice: the own password is not sent any more
     g2 = ui.make("alice", first="alice")
     keys(g2, "2580>2580>")
+    to_store(g2)
     tap(g2, "store", "own")
     tap(g2, "store", "pin")
     assert not g2.setup_pages["store"]["own"].visible
-    pages(g2)
+    for _ in range(4):
+        g2.setup_next.emit("clicked")
     assert "store_secret" not in json.loads(ui.password.read_text())
 
 
@@ -2767,7 +2813,7 @@ def test_language_page(mod, ui, monkeypatch):
     # Another language: the greeter speaks it at once, keyboard and time zone go with it
     tap(g, "language", "fr")
     assert os.environ["LANGUAGE"] == "fr" and chosen(g, "language") == ["fr"]
-    assert g.choice == {"store": "pin", "language": "fr", "keyboard": "fr", "timezone": "Europe/Paris"}
+    assert g.choice == {"store": "pin", "language": "fr", "keyboard": "fr", "timezone": "Europe/Paris", "username": ""}
     # Chosen by hand, they stay
     g.go_to("keyboard")
     tap(g, "keyboard", "ch+fr")
@@ -2775,7 +2821,8 @@ def test_language_page(mod, ui, monkeypatch):
     tap(g, "timezone", "Europe/Paris")
     g.go_to("language")
     tap(g, "language", "en")
-    assert g.choice == {"store": "pin", "language": "en", "keyboard": "ch+fr", "timezone": "Europe/Paris"}
+    assert g.choice == {"store": "pin", "language": "en", "keyboard": "ch+fr", "timezone": "Europe/Paris",
+                        "username": ""}
     # A tap beside the rows changes nothing
     g.setup_pages["language"]["list"].emit("row-activated", g.section_row("x"))
     assert g.choice["language"] == "en"
@@ -2856,7 +2903,8 @@ def test_time_zone_of_the_system_and_without_countries(mod, ui, monkeypatch):
     setup_data(mod, ui.tmp, monkeypatch, lang="ru_RU.UTF-8", layout='"ru,us"', zone="Europe/Moscow")
     monkeypatch.setattr(mod, "ISO_COUNTRIES", str(ui.tmp / "missing.json"))
     g = ui.make("alice", first="alice")
-    assert g.choice == {"store": "pin", "language": "ru", "keyboard": "ru", "timezone": "Europe/Moscow"}
+    assert g.choice == {"store": "pin", "language": "ru", "keyboard": "ru", "timezone": "Europe/Moscow",
+                        "username": ""}
     g.go_to("timezone")
     # Not in zone.tab, no country: the zone with its offset
     assert setup_rows(g, "timezone") == ["Europe/Moscow"]
@@ -2867,6 +2915,7 @@ def test_time_zone_of_the_system_and_without_countries(mod, ui, monkeypatch):
 def test_done_hands_everything_to_root(mod, ui):
     g = ui.make("alice", first="alice")
     keys(g, "2580>2580>")
+    to_store(g, "giulia")
     g.setup_next.emit("clicked")
     tap(g, "language", "it")
     g.setup_next.emit("clicked")
@@ -2876,7 +2925,111 @@ def test_done_hands_everything_to_root(mod, ui):
     g.setup_next.emit("clicked")
     assert json.loads(ui.password.read_text()) == {"user": "alice", "secret": "2580", "store": "pin",
                                                    "language": "it", "keyboard": "us",
-                                                   "timezone": "Europe/Zurich"}
+                                                   "timezone": "Europe/Zurich", "username": "giulia"}
+
+
+# ----- the username, the page after the PIN -----
+
+def test_username_field_keeps_lower_case_letters_and_digits(mod, ui):
+    g = ui.make("alice", first="alice")
+    g.go_to("username")
+    field = g.setup_pages["username"]["name"]
+    assert g.title.label == "Username" and "lower-case letters and digits" in g.subtitle.label
+    assert field.placeholder_text == "Username" and field.props["max_length"] == mod.USERNAME_LENGTH == 32
+    # The page opens with the field focused, so the keyboard comes at once
+    assert field.focused
+    # Capitals become small letters; spaces, umlauts, dashes, dots and the like never get in
+    for typed, kept in (("Alex", "alex"), ("Jo Doe-2", "jodoe2"), ("Jürgen.K_1", "jrgenk1"), ("Иван", ""),
+                        ("a" * 40, "a" * 32)):
+        g.show_status("old", error=True)
+        type_username(g, typed)
+        assert field.text == kept and g.choice["username"] == kept
+        # Typing hides what was said before
+        assert g.status.opacity == 0
+
+
+@pytest.mark.parametrize("name, text", [("", "Choose a username"), ("9lives", "starts with a letter"),
+                                        ("bob", "already in use"), ("root", "already in use"),
+                                        ("wheel", "already in use"), ("carol", "already in use")])
+def test_username_that_cannot_be_had_stays_on_the_page(mod, ui, name, text):
+    # An account, a group or a folder below /home of that name (a home left behind)
+    (ui.home / "carol").mkdir()
+    g = ui.make("alice", first="alice")
+    keys(g, "2580>2580>")
+    type_username(g, name)
+    g.setup_next.emit("clicked")
+    assert g.step == "username" and text in g.status_label.label and "error" in g.status_label.css
+    assert not ui.password.exists()
+
+
+def test_username_may_stay_the_accounts_own(mod, ui):
+    g = ui.make("alice", first="alice")
+    keys(g, "2580>2580>")
+    pages(g, "alice")
+    assert json.loads(ui.password.read_text())["username"] == "alice"
+
+
+def test_username_done_from_the_keyboard(mod, ui):
+    g = ui.make("alice", first="alice")
+    keys(g, "2580>2580>")
+    type_username(g, "alex")
+    g.setup_pages["username"]["name"].emit("activate")
+    assert g.step == "store"
+    for _ in range(4):
+        g.setup_next.emit("clicked")
+    assert json.loads(ui.password.read_text())["username"] == "alex"
+
+
+def test_username_problem_without_the_page(mod, ui):
+    assert mod.username_problem("alex", "alice") == ""
+    assert mod.username_problem("alice", "alice") == ""
+    assert "already in use" in mod.username_problem("alice", "bob")
+    # What the field would never let in is no username either
+    assert "starts with a letter" in mod.username_problem("Alex", "alice")
+    assert "starts with a letter" in mod.username_problem("a" * 33, "alice")
+    assert mod.username_text("Ab-C 9!") == "abc9"
+
+
+def test_username_typed_on_a_keyboard_with_latin_letters(mod, ui, monkeypatch):
+    started = []
+    monkeypatch.setattr(mod.os, "access", lambda path, mode: path == mod.KEYBOARD)
+    monkeypatch.setattr(mod.subprocess, "Popen", lambda argv, **kw: started.append(argv) or Proc())
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(ui.tmp))
+    keyfile = ui.tmp / "plinius-greeter-keyboard/glib-2.0/settings/keyfile"
+    g = ui.make("alice", first="alice")
+    for layout, typed_on in (("ch+fr", "ch+fr"), ("ru", "us"), ("ua", "us"), ("gr", "us")):
+        g.choice["keyboard"] = layout
+        g.go_to("username")
+        (focus,) = g.setup_pages["username"]["name"].controllers
+        focus.emit("enter")
+        assert f"sources=[('xkb', '{typed_on}')]" in keyfile.read_text()
+    assert len(started) == 4
+    assert mod.latin_layout(None) is None and mod.latin_layout("de") == "de"
+
+
+def test_username_taken_meanwhile_asks_again(mod, ui):
+    g = ui.make("alice", first="alice")
+    ui.result.write_text("old\n")
+    keys(g, "2580>2580>")
+    pages(g)
+    # Root found it taken: only the name is asked anew, the PIN and the pages stay
+    assert answer(ui, "name") is False
+    assert g.step == "username" and g.stack.shown == "username" and g.first_box.sensitive
+    assert "already in use" in g.status_label.label and "error" in g.status_label.css
+    assert g.pending_secret == "2580" and g.choice == CHOICE and g.password_timeout == 0
+    # Its page alone, with Done: the pages after it keep what was chosen
+    assert g.setup_next.label == "Done"
+    ui.password.unlink()
+    type_username(g, "alex2")
+    g.setup_next.emit("clicked")
+    request = json.loads(ui.password.read_text())
+    assert request["username"] == "alex2" and request["secret"] == "2580"
+    assert request["timezone"] == "Europe/Berlin"
+    # Should root refuse the PIN after that, all pages come again
+    assert answer(ui, "same") is False
+    assert g.step == "pin" and not g.name_only
+    keys(g, "2580>2580>")
+    assert g.step == "username" and g.setup_next.label == "Continue"
 
 
 def test_page_for_screenshots(mod, ui, monkeypatch):
@@ -3046,6 +3199,94 @@ def test_keyboard_args(config_mod, keyboard, args):
 def test_timezone_valid(config_mod, zoneinfo):
     assert config_mod.timezone_valid("America/Argentina/Buenos_Aires") and config_mod.timezone_valid("UTC")
     assert not config_mod.timezone_valid("Europe/Nowhere") and not config_mod.timezone_valid("Europe/../UTC")
+
+
+# ----- the username on the root side -----
+
+@pytest.fixture
+def renaming(config_mod, root, tmp_path, monkeypatch):
+    """Accounts, groups and /home for the username; the new name exists once pocketarch-account's
+    service has run (unless it is told to fail)."""
+    r = types.SimpleNamespace(groups={"wheel"}, home=tmp_path / "home", renamed=None)
+    r.home.mkdir()
+    monkeypatch.setattr(config_mod, "HOME", str(r.home))
+    old_getpwnam = config_mod.pwd.getpwnam
+
+    def getpwnam(name):
+        service = ["systemctl", "start", config_mod.RENAME_SERVICE]
+        if name == r.renamed and service in root.cmds.calls and "systemctl" not in root.cmds.failing:
+            return entry(name, os.getuid())
+        return old_getpwnam(name)
+
+    def getgrnam(name):
+        if name not in r.groups:
+            raise KeyError(name)
+        return name
+    monkeypatch.setattr(config_mod, "pwd", types.SimpleNamespace(getpwnam=getpwnam))
+    monkeypatch.setattr(config_mod, "grp", types.SimpleNamespace(getgrnam=getgrnam))
+    without_password(root)
+
+    def ask_named(username):
+        r.renamed = username
+        root.password.write_text(json.dumps({"user": "alice", "secret": "2580", "username": username}))
+    r.ask = ask_named
+    return r
+
+
+def rename_calls(config_mod, root):
+    return [c for c in root.cmds.calls if c[0] == config_mod.RENAME_USER or c[1:2] == ["start"]]
+
+
+def test_password_renames_the_account_before_its_login(config_mod, root, renaming, capsys):
+    renaming.ask("alex")
+    assert config_mod.password() == 0
+    assert rename_calls(config_mod, root) == [[config_mod.RENAME_USER, "alice", "alex"],
+                                              ["systemctl", "start", "plinius-account-rename.service"]]
+    # After the PIN, before the login, and the login is the renamed account's
+    calls = [c[0] for c in root.cmds.calls]
+    assert calls.index("chpasswd") < calls.index(config_mod.RENAME_USER)
+    assert systemctl_calls(root)[-1] == ["systemctl", "--no-block", "restart", "greetd.service"]
+    assert (root.run_dir / "next-user").read_text() == "alex\n" and root.last.read_text() == "alex\n"
+    assert root.result.read_text() == "ok\n"
+    assert "alice is called alex now" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("username", [None, "", "alice"])
+def test_password_without_a_new_name_renames_nothing(config_mod, root, renaming, username):
+    request = {"user": "alice", "secret": "2580"}
+    if username is not None:
+        request["username"] = username
+    root.password.write_text(json.dumps(request))
+    assert config_mod.password() == 0
+    assert rename_calls(config_mod, root) == []
+    assert (root.run_dir / "next-user").read_text() == "alice\n"
+
+
+@pytest.mark.parametrize("username", ["Alex", "9lives", "al-ex", "al ex", "a" * 33, 7, ["alex"],
+                                      "bob", "greeter", "wheel", "carol"])
+def test_password_refuses_a_username_before_it_sets_anything(config_mod, root, renaming, username, capsys):
+    (renaming.home / "carol").mkdir()
+    renaming.ask(username)
+    assert config_mod.password() == 1
+    assert root.result.read_text() == "name\n"
+    # Nothing set, nothing renamed, nobody logged in: the greeter asks for the name again
+    assert chpasswd_calls(root) == [] and rename_calls(config_mod, root) == [] and systemctl_calls(root) == []
+    assert not root.password.exists()
+    assert "refusing the username" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("failing", ["request", "service"])
+def test_password_failed_rename_logs_in_under_the_old_name(config_mod, root, renaming, failing, capsys):
+    renaming.ask("alex")
+    root.cmds.failing.add(config_mod.RENAME_USER if failing == "request" else "systemctl")
+    assert config_mod.password() == 0
+    # A request left behind is taken back: no rename at some later start, unasked
+    assert [config_mod.RENAME_USER, "--cancel"] in root.cmds.calls
+    assert (root.run_dir / "next-user").read_text() == "alice\n"
+    err = capsys.readouterr().err
+    assert "failed" in err and "alice keeps its name" in err
+    if failing == "request":
+        assert ["systemctl", "start", config_mod.RENAME_SERVICE] not in root.cmds.calls
 
 
 def test_step_dots_are_below_the_camera(mod):

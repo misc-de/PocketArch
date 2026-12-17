@@ -271,3 +271,23 @@ msgstr "_Spegni"
 #: plinius-greeter:1822
 msgid "_Restart"
 msgstr "_Riavvia"
+
+#: plinius-greeter:829
+msgid "Choose a username."
+msgstr "Scegli un nome utente."
+
+#: plinius-greeter:831
+msgid "A username starts with a letter."
+msgstr "Un nome utente inizia con una lettera."
+
+#: plinius-greeter:833 plinius-greeter:1946
+msgid "This username is already in use. Please choose another one."
+msgstr "Questo nome utente è già in uso. Scegline un altro."
+
+#: plinius-greeter:1756 plinius-greeter:1773
+msgid "Username"
+msgstr "Nome utente"
+
+#: plinius-greeter:1756
+msgid "The name of your account and of your folder on the phone: lower-case letters and digits, starting with a letter."
+msgstr "Il nome del tuo account e della tua cartella sul telefono: lettere minuscole e cifre, a partire da una lettera."

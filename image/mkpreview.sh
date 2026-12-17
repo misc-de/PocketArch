@@ -10,7 +10,7 @@
 #   -o  output directory (default: build/preview, build/preview-$ARCH for other architectures)
 #   -d  debug: Wayland trace for phosh (WAYLAND_DEBUG=client), journal without rate limit
 # PREVIEW_REPO_PORT: port of the local repo as seen from the VM (default 45461, see run-preview.sh)
-# User "plinius", PIN/password 1234 - only for this VM, never for the device.
+# User "user", PIN/password 1234 - only for this VM, never for the device.
 set -euo pipefail
 . "$(dirname "$0")/../tools/lib.sh"
 
@@ -88,8 +88,8 @@ ns_run '
 	sed -i "s/^#\?ParallelDownloads.*/ParallelDownloads = 10/" "$t/etc/pacman.conf"
 
 	echo plinius-preview > "$t/etc/hostname"
-	in_chroot "$r/target" useradd -m -u 1000 -c "John Doe" -G wheel,video,input,audio plinius
-	echo "plinius:1234" | in_chroot "$r/target" chpasswd
+	in_chroot "$r/target" useradd -m -u 1000 -c "John Doe" -G wheel,video,input,audio user
+	echo "user:1234" | in_chroot "$r/target" chpasswd
 	echo "%wheel ALL=(ALL:ALL) ALL" > "$t/etc/sudoers.d/wheel"
 	chmod 0440 "$t/etc/sudoers.d/wheel"  # as sudo installs its own files (Lynis AUTH-9252)
 
@@ -147,7 +147,7 @@ ns_run '
 		tr ";" "\n" <<< "$mime" | grep -v -e "^$" -e "^image/tiff$" | sed "s/$/=org.gnome.Papers.desktop/"
 	} > "$t/etc/xdg/mimeapps.list"
 
-	# greetd logs "plinius" straight into Phosh; Phosh locks itself with the PIN.
+	# greetd logs "user" straight into Phosh; Phosh locks itself with the PIN.
 	# A display manager would otherwise set these variables from phosh.desktop (DesktopNames=Phosh;GNOME;);
 	# without XDG_CURRENT_DESKTOP, apps with OnlyShowIn=GNOME are missing, e.g. Settings.
 	cat > "$t/etc/greetd/config.toml" <<-EOF
@@ -160,7 +160,7 @@ ns_run '
 
 		[initial_session]
 		command = "env XDG_SESSION_TYPE=wayland XDG_SESSION_DESKTOP=phosh XDG_CURRENT_DESKTOP=Phosh:GNOME phosh-session"
-		user = "plinius"
+		user = "user"
 	EOF
 	in_chroot "$r" systemctl --root=/target enable greetd NetworkManager
 	# Printing: CUPS on demand via its socket. avahi (printer discovery) as a service, because CUPS

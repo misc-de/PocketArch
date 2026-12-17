@@ -175,7 +175,7 @@ image/test-image.sh build/my-phone.img    # boots it in QEMU and checks what cam
 
 - `-r` makes the phone take its updates from your server and trust your key. Without a server,
   leave it out: the phone then gets no updates over the network.
-- `-P` asks for the PIN of the user `plinius`.
+- `-P` asks for the PIN of the phone's user, `-u NAME` names it (default `user`).
 - `-k` lets your SSH key log in as root.
 - An image to pass on to others is built without `-k` and `-P`, and with `-V` (see
   [TECHNICAL.md](TECHNICAL.md#image-and-plinius-boot-for-download)).

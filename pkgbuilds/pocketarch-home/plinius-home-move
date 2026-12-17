@@ -1,5 +1,5 @@
 #!/bin/bash
-# Moves the home of the user of a running system to the data partition, away from a /home that
+# Moves the home of the user (UID 32011, whatever its name) of a running system to the data partition, away from a /home that
 # systemd's gpt-auto generator found on another system's partition. Run as root over SSH:
 #
 #   plinius-home-move copy     copies while the session runs; can be repeated
@@ -15,8 +15,11 @@ set -euo pipefail
 root=${PLINIUS_HOME_ROOT:-}
 home=$root/home
 userdata=$root/userdata
-src=$home/plinius
-dst=$userdata/home/plinius
+# The user as image/mkimage.sh makes it: UID 32011; its folder below /home has its name
+uid=32011
+account=$(getent passwd "$uid" | cut -d: -f1) || true
+src=$home/$account
+dst=$userdata/home/$account
 generator=$root/etc/systemd/system-generators/systemd-gpt-auto-generator
 # -A and -X: file systems here may carry ACLs and capabilities. --numeric-ids: UID 32011 stays.
 rsync_copy=(rsync -aHAX --numeric-ids --delete)
@@ -26,6 +29,7 @@ die() { echo "Error: $*" >&2; exit 1; }
 # Nothing in here may run on a system whose /home is already where it belongs
 check_source() {
 	[[ -n $root ]] || (( EUID == 0 )) || die "must run as root"
+	[[ $account =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || die "no user with UID $uid"
 	mountpoint -q "$userdata" || die "$userdata is no mount point"
 	[[ -d $src ]] || die "$src does not exist"
 	[[ $(stat -c %d "$home") != "$(stat -c %d "$userdata")" ]] ||
@@ -51,7 +55,7 @@ finish)
 	check_source
 	[[ -d $dst ]] || die "run \"plinius-home-move copy\" first, it takes long and the session can stay"
 	systemctl stop greetd
-	systemctl stop "user@$(id -u plinius).service"
+	systemctl stop "user@$uid.service"
 	if fuser -sm "$home"; then
 		fuser -vm "$home" >&2 || true
 		die "still in use, nothing was changed. Reboot to get the session back; never restart greetd"

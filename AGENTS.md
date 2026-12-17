@@ -37,8 +37,9 @@ image/mkimage.sh -a build/ut/04112026/android/android-rootfs.img -P -k ~/.ssh/id
   name. Fetch beta then, or build the missing package yourself (`tools/build.sh NAME`, one package
   per call; it lands in `build/repo/local` next to the fetched ones). Keep `-r` on the same
   channel as the packages: the phone then receives the updates of the state it was built from.
-- `-P` asks for the PIN of the user `plinius` (4 to 12 digits, stored as a yescrypt hash); without
-  it the password stays locked and the lock screen cannot be passed. `-k` gives root your SSH key,
+- `-P` asks for the PIN of the phone's user (4 to 12 digits, stored as a yescrypt hash); without
+  it the password stays locked and the phone asks for a PIN and a username at its first start.
+  `-u NAME` names that user (default `user`). `-k` gives root your SSH key,
   an Ed25519 one (the phone takes neither RSA nor ECDSA); without it nobody can log in over SSH.
   `-r` keeps the phone receiving updates of our packages. The image holds `/etc/shadow` and is
   readable only by you (0600).

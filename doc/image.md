@@ -22,7 +22,7 @@ mirrors, and `mkfs.ext4 -d` turns that root into the file system.
 ## Options
 
 ```
-image/mkimage.sh [-a android-rootfs.img] [-V] [-k ssh-pubkey] [-P] [-r repo-url] [-s size] [-o output.img]
+image/mkimage.sh [-a android-rootfs.img] [-V] [-k ssh-pubkey] [-u name] [-P] [-r repo-url] [-s size] [-o output.img]
 ```
 
 | Option | Effect | Without it |
@@ -30,7 +30,8 @@ image/mkimage.sh [-a android-rootfs.img] [-V] [-k ssh-pubkey] [-P] [-r repo-url]
 | `-a FILE` | Android image of the UT build (`build/ut/<build>/android/android-rootfs.img`, as `tools/ut-fetch.sh` lays it out); `vendor.img`, `vendor_dlkm.img`, `system_dlkm.img` next to it and the boot images one directory above come along | no Android container, no boot files; the system starts up to SSH |
 | `-V` | `vendor.img` and `vendor_dlkm.img` stay out (they are Volla's and MediaTek's to pass on); the file system keeps room for them. Needs `-a` | both are in the image |
 | `-k FILE` | public SSH key for root; Ed25519 only (`ssh-ed25519`, `sk-ssh-ed25519@openssh.com`, `ssh-mldsa44-ed25519`), as sshd on the phone takes no other | nobody logs in over SSH until a key is added on the phone |
-| `-P` | asks twice for the PIN of the user `plinius`: 4 to 12 digits, as the greeter takes it | the account has no password; the phone asks for a PIN at its first start |
+| `-u NAME` | name of the phone's user: lower-case letters and digits, a letter first, at most 32, as the greeter takes it | `user` |
+| `-P` | asks twice for the PIN of the user: 4 to 12 digits, as the greeter takes it | the account has no password; the phone asks for a PIN and a username at its first start |
 | `-r URL` | the server of `[pocketarch]` for updates, `http(s)://…/aarch64` of a channel | our packages get no updates, not even a new approval |
 | `-s SIZE` | size of the file system | 8G |
 | `-o FILE` | output file | `build/plinius-arch.img` (`DEVICE_IMAGE` of the device) |
@@ -110,12 +111,14 @@ header change.
 | `/etc/pacman.conf` | `[pocketarch]` before ALARM's repos with `SigLevel = Required` (with `-r`), no `[aur]`, `ParallelDownloads = 10`, `DisableSandboxFilesystem` (UT's kernel has no Landlock) |
 | `/var/lib/pacman/sync/pocketarch.db` | the channel's database as fetched and verified at build time, so Settings › Apps knows our packages before the first update |
 | `/etc/hostname`, `/etc/locale.conf`, `/etc/machine-info` | `plinius`, `en_US.UTF-8`, `CHASSIS=handset` |
-| `/etc/greetd/config.toml` | logs `plinius` straight into Phosh, which locks itself |
+| `/etc/greetd/config.toml` | logs the user straight into Phosh, which locks itself |
 | `/etc/systemd/system-generators/systemd-gpt-auto-generator` | linked to `/dev/null`: `/home` comes from this system's data partition (`home.mount`), never from a partition of another system on the card |
 | `/root/.ssh/authorized_keys` | the key of `-k` |
 
-The user `plinius` (shown as "John Doe") has UID 32011, as on Ubuntu Touch: UIDs from 1000 on are
-Android's and shared with the container.
+The user (`-u`, default `user`, shown as "John Doe") has UID 32011, as on Ubuntu Touch: UIDs from 1000 on are
+Android's and shared with the container. Without `-P` the greeter asks for a username at the first
+start and the account takes it, with its group and home; the UID stays. `plinius-home-init` makes the
+home on an empty data partition for whatever name the account has by then.
 
 ### Left out for the first start
 
@@ -136,9 +139,9 @@ Built with `-a`, `-r` and `-V`, without `-k` and `-P`. Two checks must pass befo
 
 Reads the image with `debugfs`, mounts nothing and changes nothing. It fails when:
 
-- **something of the builder is there:** an SSH key for root or `plinius`, SSH host keys, a
-  non-empty `machine-id`, a pacman keyring, a package cache, a shell history, a password for root
-  or `plinius`;
+- **something of the builder is there:** an SSH key for root or the user (UID 32011, whatever its
+  name), SSH host keys, a non-empty `machine-id`, a pacman keyring, a package cache, a shell
+  history, a password for root or the user;
 - **something only Volla and MediaTek may pass on is there:** `vendor.img` or `vendor_dlkm.img`;
 - **something a phone needs is missing:** the first-start PIN prompt (`pocketarch-greeter`),
   `vendor.sha256` naming both files as pinned and room for them, `[pocketarch]` signed and over
@@ -221,15 +224,19 @@ Plinius Boot is a separate app with a repository of its own. What this repositor
    | Page | What | Rule |
    |---|---|---|
    | PIN or password | on its own keypad, or a password with Stevia | a PIN of 4 to 12 digits or a password of 6 to 128 characters; never the encryption password |
+   | Username | one field, typed on a keyboard with Latin letters | lower-case letters and digits, a letter first, at most 32; no account, group or folder in `/home` of that name |
    | Password Store | opens with that PIN or password, or with a password of its own | 6 to 128 characters |
    | Language | the languages of the phone first (en, de, es, fr, it, nl, pl, pt, ru, uk), "More…" lists every other | the greeter switches to it at once |
    | Keyboard | Stevia's layouts, those of the language first | |
    | Time zone | those of the language's countries first, every city of tzdata by search | |
 
-   Everything goes to root together at the end (`plinius-greeter-password.service`), which sets the
-   password with `chpasswd`, language and keyboard through `systemd-localed` and the time zone through
-   `systemd-timedated`, as Settings does, then logs the account in. A value that cannot be set is noted
-   in the journal and the login goes on.
+   Everything goes to root together at the end (`plinius-greeter-password.service`), which checks the
+   username first (a taken one sends the greeter back to its page alone, nothing set), sets the password
+   with `chpasswd`, language and keyboard through `systemd-localed` and the time zone through
+   `systemd-timedated`, as Settings does, renames the account, its group and its home as
+   `pocketarch-account` does (`plinius-rename-user`, `plinius-account-rename.service`), then logs the
+   account in. A value that cannot be set is noted in the journal and the login goes on; a rename
+   that fails leaves the account its old name.
 4. **Phosh**, locked with the new PIN. A new language rebuilds the password prompt in that language
    ([encryption.md](encryption.md#look-language-and-keyboard)).
 
@@ -240,7 +247,7 @@ questions.
 
 A second image for QEMU, to see the interface, apps and package state without the phone: the same
 Arch and Phosh, but with a regular kernel, Mesa and an mkinitcpio initramfs with the `pocketarch-crypt`
-hook instead of Halium. Its user `plinius` has the PIN 1234, its interface is German; it is never
+hook instead of Halium. Its user `user` has the PIN 1234, its interface is German; it is never
 meant for a phone.
 
 | Script | What |

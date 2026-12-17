@@ -48,7 +48,7 @@ Goal: run a native **Arch Linux ARM** with **Phosh** as the user interface on th
 ## State
 
 An image for download installs with Plinius Boot on a microSD card or the internal storage; at the
-first start the phone asks for its PIN, language, keyboard and time zone.
+first start the phone asks for its PIN, username, language, keyboard and time zone.
 
 The data partition with the system on it is encrypted (LUKS2, password at boot), but the bootloader
 stays unlocked, so nothing verifies what starts, and an emergency call has never gone over a real
@@ -261,7 +261,8 @@ commit and stable only with the next release. `mkimage.sh` takes its package lis
 and stops before setting anything up when a package of ours is missing from `build/repo/local`,
 naming it; fetch beta then, or build it with `tools/build.sh`. `-r` names the same channel.
 
-`-P` asks for the PIN of the user `plinius` (4 to 12 digits, as the greeter takes it), `-k` puts
+`-P` asks for the PIN of the phone's user (4 to 12 digits, as the greeter takes it; `-u` names the
+user, default `user`), `-k` puts
 your SSH key in for root, and `-r` keeps the phone receiving updates from the repository. The PIN
 goes into the image only as a yescrypt hash, as every password set on the phone, and never on a
 command line; the image is readable only by its builder.
@@ -287,8 +288,9 @@ An image with your key and PIN is meant for your own phone, not for passing on.
 ### Image and Plinius Boot for download
 
 An image for download is built without `-k` and `-P`, but with `-r` and `-V`: the phone asks for its
-PIN at the first start, then how the Password Store opens (with that PIN or a password of its own),
-then for its language, keyboard and time zone, and `vendor.img` and `vendor_dlkm.img` stay out.
+PIN and its username at the first start, then how the Password Store opens (with that PIN or a
+password of its own), then for its language, keyboard and time zone, and `vendor.img` and
+`vendor_dlkm.img` stay out.
 Plinius Boot copies them from Volla OS on the phone (the active slot in `super`) and notes, without
 stopping, if they differ from the pins in `/usr/share/plinius-boot/vendor.sha256`.
 

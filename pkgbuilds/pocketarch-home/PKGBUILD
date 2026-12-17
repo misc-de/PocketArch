@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-home
 pkgver=0.1
-pkgrel=2
+pkgrel=3
 pkgdesc="/home on the data partition of this system, not on the first Linux home partition of the card"
 arch=(any)
 license=(MIT)
@@ -16,9 +16,9 @@ source=(home.mount
 	plinius-home-move
 	LICENSE)
 sha256sums=('0ba147901f4e941913c04e734852313dbeb2365bc0cf4d077c1abccc7b4c9a5f'
-	'98d34a4384107df675534239e90ebe75e7b9291751bf29030ab98bfa3955ce94'
-	'6e0836925d46d6117330a6dc645908e5b3734012e6be4fcf97e84e20cac1b6ae'
-	'e3fe6e0430ffc98c35bb26f8b6c25d6f688705bd0b3108a5daa81d41ff5e3bf8'
+	'ddd3fb7ae7e19e68599d598d1245ab0962f25faadf025013f6938c4951ecbbaa'
+	'31310c368c8a7cf9e08a205efc88c08497e76fb10afc90c7721f835eddd0fc6c'
+	'd53d556afbe40c1755ea01d006b7c0059e4292cada171b95694b665c8b7b5a5d'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 package() {

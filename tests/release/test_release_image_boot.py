@@ -458,9 +458,11 @@ def test_a_tool_missing_on_the_host(volla):
 def guest_settings(fake_bin, settings, user_exists=True):
     """The settings block of the guest script with SETTINGS, run against stubs; its lines."""
     text = (REPO / "image/test-image-guest.sh").read_text()
-    block = text[text.index("user=plinius\n"):text.index("if pacman -Dk")]
-    fake_bin.stub("id", "exit 0" if user_exists else "exit 1")
-    fake_bin.stub("getent", 'echo "$2:x:32011:32011:John Doe:/home/$2:/bin/bash"')
+    block = text[text.index("user=$(getent passwd 32011"):text.index("if pacman -Dk")]
+    # The image's user by its UID, whatever its name (image/mkimage.sh -u)
+    fake_bin.stub("getent", 'case $2 in 32011|user) %s ;; root) echo "root:x:0:0::/root:/bin/bash" ;; '
+                            '*) exit 2 ;; esac' % ('echo "user:x:32011:32011:John Doe:/home/user:/bin/bash"'
+                                                    if user_exists else "exit 2"))
     # runuser -u USER -- env HOME=... gsettings get SCHEMA KEY
     fake_bin.stub("runuser", 'case "$*" in *"get org.example.feature enabled") echo true ;; '
                              '*) echo "No such schema" >&2; exit 1 ;; esac')
@@ -476,14 +478,14 @@ def test_the_guest_reads_each_setting_as_the_images_user(fake_bin):
     assert lines == ["@@IMAGE-CHECK setting org.example.feature enabled true",
                      "@@IMAGE-CHECK setting org.example.gone key "]
     assert fake_bin.calls("runuser") == [
-        ["-u", "plinius", "--", "env", "HOME=/home/plinius", "XDG_CURRENT_DESKTOP=Phosh:GNOME", "gsettings", "get", "org.example.feature", "enabled"],
-        ["-u", "plinius", "--", "env", "HOME=/home/plinius", "XDG_CURRENT_DESKTOP=Phosh:GNOME", "gsettings", "get", "org.example.gone", "key"]]
+        ["-u", "user", "--", "env", "HOME=/home/user", "XDG_CURRENT_DESKTOP=Phosh:GNOME", "gsettings", "get", "org.example.feature", "enabled"],
+        ["-u", "user", "--", "env", "HOME=/home/user", "XDG_CURRENT_DESKTOP=Phosh:GNOME", "gsettings", "get", "org.example.gone", "key"]]
 
 
 def test_the_guest_reads_roots_settings_without_the_user(fake_bin):
     assert guest_settings(fake_bin, "org.example.feature/enabled", user_exists=False) == \
         ["@@IMAGE-CHECK setting org.example.feature enabled true"]
-    assert fake_bin.calls("runuser")[0][:5] == ["-u", "root", "--", "env", "HOME=/home/root"]
+    assert fake_bin.calls("runuser")[0][:5] == ["-u", "root", "--", "env", "HOME=/root"]
 
 
 def test_the_guest_reads_nothing_without_settings(fake_bin):

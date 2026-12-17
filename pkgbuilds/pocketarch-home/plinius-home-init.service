@@ -1,9 +1,9 @@
-# First start on an empty data partition: the home of the user has to exist before /home is mounted.
+# First start on an empty data partition: the homes of the accounts have to exist before /home is
+# mounted. Runs at every start and does nothing once they are there.
 [Unit]
-Description=Create the home directory on the data partition
+Description=Create the home directories on the data partition
 DefaultDependencies=no
 ConditionPathIsMountPoint=/userdata
-ConditionPathExists=!/userdata/home/plinius
 Before=home.mount
 
 [Service]

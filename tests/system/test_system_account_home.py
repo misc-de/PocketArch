@@ -363,8 +363,9 @@ def test_dconf_rename_special_characters_are_literal(tmp_path, fake_bin):
 class HomeMove:
     def __init__(self, tmp_path, fake_bin):
         self.root = tmp_path / "root"
-        self.src = self.root / "home" / "plinius"
-        self.dst = self.root / "userdata" / "home" / "plinius"
+        # The user is found by its UID, whatever its name
+        self.src = self.root / "home" / "alex"
+        self.dst = self.root / "userdata" / "home" / "alex"
         self.src.mkdir(parents=True)
         (self.root / "userdata").mkdir()
         self.generator = self.root / "etc/systemd/system-generators/systemd-gpt-auto-generator"
@@ -380,7 +381,8 @@ class HomeMove:
                       '*) mkdir -p "${@: -1}" ;; esac')
         fake_bin.stub("systemctl")
         fake_bin.stub("fuser", "exit ${BUSY:-1}")
-        fake_bin.stub("id", "echo 32011")
+        fake_bin.stub("getent", '[ "$1 $2" = "passwd 32011" ] && [ -z "${NO_USER:-}" ] && '
+                      'echo "alex:x:32011:32011:John Doe:/home/alex:/bin/bash"')
         fake_bin.stub("sync")
 
     def run(self, *args, **env):
@@ -420,6 +422,12 @@ def test_home_move_copy_without_source(move):
     move.src.rmdir()
     r = move.run("copy")
     assert r.returncode == 1 and "does not exist" in r.stderr
+
+
+def test_home_move_without_the_user(move):
+    r = move.run("copy", NO_USER="1")
+    assert r.returncode == 1 and "no user with UID 32011" in r.stderr
+    assert move.bin.calls("rsync") == []
 
 
 def test_home_move_finish_needs_a_copy_first(move):
@@ -464,7 +472,23 @@ def test_home_move_undo(move):
     assert not os.path.lexists(move.generator)
 
 
-# --- plinius-home-init (first start: the home from /etc/skel) ---
+# --- plinius-home-init (first start: the homes from /etc/skel) ---
+
+# getent passwd as a phone has it: root, an Android ID, the account (renamed at its first start),
+# one whose home is there already, and some that get none
+PASSWD = """root:x:0:0::/root:/bin/bash
+aid_system:x:1000:1000::/:/usr/bin/nologin
+greeter:x:964:964::/var/lib/greeter:/bin/bash
+alex:x:32011:32011:John Doe:/home/alex:/bin/bash
+bob:x:32012:32012::/home/bob:/bin/bash
+nested:x:32013:32013::/home/a/b:/bin/bash
+hidden:x:32014:32014::/home/.x:/bin/bash
+linked:x:32015:32015::/home/linked:/bin/bash
+locked:x:32016:32016::/home/locked:/usr/bin/nologin
+nobody:x:65534:65534::/home/nobody:/bin/bash
+broken:x:abc:1::/home/broken:/bin/bash
+"""
+
 
 def home_init(tmp_path, fake_bin):
     userdata = tmp_path / "userdata"
@@ -474,8 +498,9 @@ def home_init(tmp_path, fake_bin):
     script = rewritten_copy(HOME / "plinius-home-init", tmp_path / "init", {
         "/userdata/home": userdata / "home",
         "/etc/skel": skel,
-    }, check_left=("/userdata", "/etc/"))
-    fake_bin.stub("id", 'case $1 in -u) echo 32011 ;; -g) echo 32011 ;; esac')
+    }, check_left=("/userdata", "/etc/"), allow_left=("${home#/home/}",))
+    (tmp_path / "passwd").write_text(PASSWD)
+    fake_bin.stub("getent", f'[ "$1" = passwd ] && cat "{tmp_path / "passwd"}"')
     fake_bin.stub("chown")
     fake_bin.stub("sync")
     return script, userdata / "home"
@@ -484,11 +509,37 @@ def home_init(tmp_path, fake_bin):
 def test_home_init_builds_under_another_name(tmp_path, fake_bin):
     script, home = home_init(tmp_path, fake_bin)
     # A half-made copy of an interrupted start is thrown away, not taken over
-    (home / ".plinius.new" / "junk").mkdir(parents=True)
+    (home / ".alex.new" / "junk").mkdir(parents=True)
     r = run([script], fake_bin.env(isolated=True))
     assert r.returncode == 0, r.stderr
-    user = home / "plinius"
+    user = home / "alex"
     assert (user / ".bashrc").read_text() == "# skel\n" and (user / ".config").is_dir()
-    assert not (user / "junk").exists() and not (home / ".plinius.new").exists()
+    assert not (user / "junk").exists() and not (home / ".alex.new").exists()
     assert oct(user.stat().st_mode & 0o777) == "0o700"
-    assert fake_bin.calls("chown") == [["-R", "32011:32011", str(home / ".plinius.new")]]
+    # Each home belongs to its account; bob and linked have none here yet either
+    assert fake_bin.calls("chown") == [["-R", f"{uid}:{uid}", str(home / f".{name}.new")]
+                                       for name, uid in (("alex", 32011), ("bob", 32012), ("linked", 32015))]
+
+
+def test_home_init_only_where_a_home_is_missing(tmp_path, fake_bin):
+    script, home = home_init(tmp_path, fake_bin)
+    (home / "bob").mkdir(parents=True)
+    (home / "bob" / "notes.txt").write_text("mine\n")
+    (home / "linked").symlink_to(tmp_path / "nowhere")
+    r = run([script], fake_bin.env(isolated=True))
+    assert r.returncode == 0, r.stderr
+    # The account's home by the name it has now; nothing for system users, other places, or a
+    # name taken by a link
+    assert sorted(p.name for p in home.iterdir()) == ["alex", "bob", "linked"]
+    assert (home / "bob" / "notes.txt").read_text() == "mine\n" and (home / "linked").is_symlink()
+    # Once there, a start does nothing
+    r = run([script], fake_bin.env(isolated=True))
+    assert r.returncode == 0, r.stderr
+    assert len(fake_bin.calls("chown")) == 1
+
+
+def test_home_init_runs_at_every_start():
+    # Without a fixed name in a condition: the account may be renamed at its first start
+    unit = (HOME / "plinius-home-init.service").read_text()
+    assert "ConditionPathExists" not in unit and "ConditionPathIsMountPoint=/userdata" in unit
+    assert "plinius" not in (HOME / "plinius-home-init").read_text().replace("plinius-home-init", "")
