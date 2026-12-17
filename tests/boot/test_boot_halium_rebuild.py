@@ -378,7 +378,7 @@ def test_missing_ut_images(rig):
 
 
 def test_ut_images_in_the_ut_subdirectory(rig):
-    # The image keeps the Plinius images in boot_files for Plinius Boot, UT's in ut/
+    # The image keeps the Plinius images in boot_files for PocketArch Installer, UT's in ut/
     (rig.boot / "ut").mkdir()
     shutil.move(rig.boot / "vendor_boot.img", rig.boot / "ut/vendor_boot.img")
     shutil.move(rig.boot / "init_boot.img", rig.boot / "ut/init_boot.img")

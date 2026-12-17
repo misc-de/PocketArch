@@ -747,7 +747,7 @@ def test_unlock_request_on_the_data_partition(crypt, unlock):
 
 
 def language_of_the_installation(crypt):
-    """What Plinius Boot leaves next to its request: the table of the chosen language and the keyboard."""
+    """What PocketArch Installer leaves next to its request: the table of the chosen language and the keyboard."""
     crypt.mnt.mkdir(parents=True, exist_ok=True)
     (crypt.mnt / ".plinius-crypt-l10n").write_text("Encrypt the device?\tGerät verschlüsseln?\n")
     (crypt.mnt / ".plinius-crypt-keyboard").write_text("[keyboard]\nlayout=de\n")

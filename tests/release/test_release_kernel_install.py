@@ -142,7 +142,7 @@ class Phone:
         self.card_dev.write_text(str(self.card))
 
     def card_system(self, entry="plinius", sp="/dev/mmcblk0p2", kernel=ORIG, in_data=False):
-        """An Arch on card partitions as Plinius Boot sets it up: its own entry next to real.conf,
+        """An Arch on card partitions as PocketArch Installer sets it up: its own entry next to real.conf,
         and the command line of a start from it. in_data: the system is rootfs.img on the data
         partition, and the entry names only that one."""
         self.boot_menu()
@@ -855,7 +855,7 @@ OLDER = "6.1.192-plinius23"
 def test_first_start_with_the_image_kernel_sets_up_the_kept_fallback(phone):
     phone.package(NEW)
     phone.kept(OLDER)
-    # Plinius Boot wrote the image's boot.img: the package's kernel inside UT's AVB data
+    # PocketArch Installer wrote the image's boot.img: the package's kernel inside UT's AVB data
     (phone.parts / "boot_b").write_bytes(avb_partition(boot_img(NEW), PART_SIZE, VB_OFF))
     before = phone.boot()
     r = ok(phone.run("boot", uname=NEW))
@@ -909,7 +909,7 @@ def test_first_start_on_a_card_system_with_the_image_kernel(phone, tmp_path):
     phone.package(NEW)
     phone.kept(OLDER)
     own = phone.card_system(kernel=NEW)
-    write_last_index(phone.card, 1)  # Plinius Boot starts the system's own entry
+    write_last_index(phone.card, 1)  # PocketArch Installer starts the system's own entry
     base = entry(phone, "plinius").split("options ", 1)[1].split("\n")[0]
     r = ok(phone.run("boot", uname=NEW))
     assert phone.get("installed") == NEW and phone.get("entry") == "plinius"

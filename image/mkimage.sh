@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the ext4 image of the system, which Plinius Boot writes as rootfs.img (doc/image.md).
+# Builds the ext4 image of the system, which PocketArch Installer writes as rootfs.img (doc/image.md).
 # With -a it carries everything a start needs, kernel and ramdisk included: no other system has to
 # be on the card (doc/image.md).
 # DEVICE=<a directory in devices/> selects the phone (default: ansuz, the Plinius).
@@ -12,7 +12,7 @@
 #       them there, and without them mount-android-partitions would use the partitions of the
 #       internal storage (Volla OS). Without -a the system still boots up to SSH, just without
 #       the Android container. boot.img, vendor_boot.img and init_boot.img one directory above
-#       go to /usr/share/plinius-boot (tools/boot-files.sh), from where Plinius Boot takes them:
+#       go to /usr/share/plinius-boot (tools/boot-files.sh), from where PocketArch Installer takes them:
 #       zImage and initrd.cpio.gz for a boot entry, the images for the phone's own storage. The
 #       kernel in zImage and boot.img is plinius-kernel's, not UT's 6.1.145 (it lacks Landlock
 #       and what the AppArmor profiles need): its boot.img inside UT's partition content with the
@@ -26,7 +26,7 @@
 #       /usr/share/plinius-boot/vendor.sha256 names vendor.img and vendor_dlkm.img as pinned ("sha256
 #       size name").
 #   -V  vendor.img and vendor_dlkm.img stay out of the image (an image for download: they are Volla's
-#       and MediaTek's to pass on). Plinius Boot copies them from Volla OS on the phone, from super,
+#       and MediaTek's to pass on). PocketArch Installer copies them from Volla OS on the phone, from super,
 #       and says so if they differ from vendor.sha256; without a copy mount-android-partitions takes
 #       them from super as the phone starts. The image keeps room for them.
 #   -k  public Ed25519 SSH key for root, e.g. ~/.ssh/id_ed25519.pub for a phone of your own (sshd
@@ -463,7 +463,7 @@ cp "$PKGBUILDS/pocketarch-keyring/plinius.gpg" "$PKGBUILDS/pocketarch-keyring/pl
 [[ -z $repo_url ]] || channel_db "$work"
 # Before anything is installed: a kernel that does not fit should not cost a whole run
 if [[ -n $android_img ]]; then
-	# What Plinius Boot compares the vendor partitions of Volla OS with (checked against the pins above)
+	# What PocketArch Installer compares the vendor partitions of Volla OS with (checked against the pins above)
 	for img in vendor vendor_dlkm; do
 		src=$(dirname "$android_img")/$img.img
 		[[ -f $src ]] || continue
@@ -477,7 +477,7 @@ if [[ -n $android_img ]]; then
 	[[ -n ${HAPTIC_FW:-} ]] || export VENDOR_IMG=$(dirname "$android_img")/vendor.img
 	PKGS=$LOCALREPO "$VOLLA_DIR/tools/crypt-ramdisk.sh" "$work/boot-files" "$work/crypt-files"
 	# UT's own images stay in ut/: the phone puts the prompt's ramdisk together from them after an
-	# update of plinius-crypt-ramdisk (halium-rebuild); Plinius Boot reads only the top level
+	# update of plinius-crypt-ramdisk (halium-rebuild); PocketArch Installer reads only the top level
 	mkdir -p "$work/boot-files/ut"
 	cp "$work"/boot-files/{vendor_boot.img,init_boot.img} "$work/boot-files/ut/"
 	cp "$work"/crypt-files/{vendor_boot.img,init_boot.img,initrd.cpio.gz} "$work/boot-files/"
@@ -546,7 +546,7 @@ ns_run '
 		cp "$android" "$t/var/lib/lxc/android/android-rootfs.img"
 		for img in vendor vendor_dlkm system_dlkm; do
 			src=$(dirname "$android")/$img.img
-			# -V: these two come from the phone (Plinius Boot), system_dlkm belongs to the kernel
+			# -V: these two come from the phone (PocketArch Installer), system_dlkm belongs to the kernel
 			[[ $vendor_phone == 1 && $img != system_dlkm ]] && continue
 			[[ ! -f $src ]] || cp "$src" "$t/var/lib/lxc/android/"
 		done
@@ -641,4 +641,4 @@ msg "Image done: $out"
 [[ -n $android_img ]] || msg "Note: without an Android image (-a) there is no Android container"
 [[ -n $pin_hash ]] || msg "Note: without -P the user $account has no PIN; the phone asks for it, and for a username, at its first start"
 [[ -n $ssh_key ]] || msg "Note: without -k root has no SSH key in the image"
-(( ! vendor_from_phone )) || msg "Note: -V, vendor.img and vendor_dlkm.img come from the phone (Plinius Boot)"
+(( ! vendor_from_phone )) || msg "Note: -V, vendor.img and vendor_dlkm.img come from the phone (PocketArch Installer)"

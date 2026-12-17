@@ -183,10 +183,10 @@ Free app for Linux PCs, as a Flatpak on [GitHub](https://github.com/misc-de/Phon
 
 ## From Volla OS to Arch in three steps
 
-The PC app **Plinius Boot** guides you through everything. It installs to a microSD card by
+The PC app **PocketArch Installer** guides you through everything. It installs to a microSD card by
 default, so the system you have now stays on the phone.
 
-1. **Start Plinius Boot.** Start Plinius Boot on a Linux PC and connect the phone with a USB-C
+1. **Start PocketArch Installer.** Start PocketArch Installer on a Linux PC and connect the phone with a USB-C
    cable.
 2. **First check, unlock if needed.** The app checks the phone and shows what is still missing. If
    the bootloader is locked, it guides you through unlocking step by step.
@@ -307,7 +307,7 @@ Yes, at any time. By default Arch Linux goes onto a microSD card and the system 
 stays as it is: without the card, or picked in the boot menu, the phone starts Volla OS or Ubuntu
 Touch as before.
 
-If Arch Linux has replaced Volla OS inside the phone, Plinius Boot first saved a backup of Volla OS
+If Arch Linux has replaced Volla OS inside the phone, PocketArch Installer first saved a backup of Volla OS
 on your computer, and under Advanced it writes that backup back. Volla's own installation packages
 for Volla OS and the UBports Installer for Ubuntu Touch work as well.
 
@@ -414,7 +414,7 @@ reports a manipulation you did not cause, treat the encryption password as known
 <details>
 <summary><b>What happens if I forget the encryption password?</b></summary>
 
-Then nobody can open the data any more: not you, not us, not Plinius Boot. There is no master key
+Then nobody can open the data any more: not you, not us, not PocketArch Installer. There is no master key
 and no back door; that is exactly what makes the encryption safe. Only a new installation helps, and
 everything on the phone is lost.
 
@@ -443,7 +443,7 @@ Ubuntu Touch and Droidian work the same way.
 One image with everything a start needs: Arch Linux ARM with Phosh, the hardware layer and the
 kernel, plus ready apps such as Firefox, Maps, Calendar, Camera, Phone and Messages, and speech
 recognition. **Download it on [plinius.cais.de](https://plinius.cais.de/#get)**, together with
-Plinius Boot, the PC app that installs it on the phone.
+PocketArch Installer, the PC app that installs it on the phone.
 
 You need:
 

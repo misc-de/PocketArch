@@ -35,7 +35,7 @@ Goal: run a native **Arch Linux ARM** with **Phosh** as the user interface on th
    Halium kernel on the current 6.1 stable release, delivered as a normal package update that
    becomes the default at once and keeps the previous kernel as a fallback in the boot menu. What
    the kernel lacks (backlight device, userspace LEDs) comes as out-of-tree modules (`plinius-kmod`).
-3. **SD card by default, internal storage as an option.** The installer Plinius Boot, a separate
+3. **SD card by default, internal storage as an option.** PocketArch Installer, a separate
    project, puts Arch on a microSD card next to the existing system, which the boot menu then
    offers. Optionally Arch replaces Volla OS on the internal storage: the system lives in
    `rootfs.img` (40 GiB) on an ext4 `userdata`, and `boot`, `vendor_boot` and `init_boot` of the
@@ -47,7 +47,7 @@ Goal: run a native **Arch Linux ARM** with **Phosh** as the user interface on th
 
 ## State
 
-An image for download installs with Plinius Boot on a microSD card or the internal storage; at the
+An image for download installs with PocketArch Installer on a microSD card or the internal storage; at the
 first start the phone asks for its PIN, username, language, keyboard and time zone.
 
 The data partition with the system on it is encrypted (LUKS2, password at boot), but the bootloader
@@ -267,7 +267,7 @@ your SSH key in for root, and `-r` keeps the phone receiving updates from the re
 goes into the image only as a yescrypt hash, as every password set on the phone, and never on a
 command line; the image is readable only by its builder.
 
-Plinius Boot writes the image to a microSD card or to the internal storage. The image carries what a
+PocketArch Installer writes the image to a microSD card or to the internal storage. The image carries what a
 start needs: Android images, kernel, ramdisk and the boot images.
 
 A new system starts with the kernel of `plinius-kernel`, not UT's 6.1.145: `mkimage.sh` puts its
@@ -285,13 +285,13 @@ of its entry in that database.
 
 An image with your key and PIN is meant for your own phone, not for passing on.
 
-### Image and Plinius Boot for download
+### Image and PocketArch Installer for download
 
 An image for download is built without `-k` and `-P`, but with `-r` and `-V`: the phone asks for its
 PIN and its username at the first start, then how the Password Store opens (with that PIN or a
 password of its own), then for its language, keyboard and time zone, and `vendor.img` and
 `vendor_dlkm.img` stay out.
-Plinius Boot copies them from Volla OS on the phone (the active slot in `super`) and notes, without
+PocketArch Installer copies them from Volla OS on the phone (the active slot in `super`) and notes, without
 stopping, if they differ from the pins in `/usr/share/plinius-boot/vendor.sha256`.
 
 `tools/image-check.sh` reads the image with `debugfs` and refuses anything of the builder (SSH keys,
@@ -307,13 +307,13 @@ Then `image/test-image.sh` boots the image itself in QEMU (snapshot, the image s
 ALARM's generic kernel and its modules, up to `graphical.target`: every unit that fails or keeps
 restarting and is not named in `image/test-image.expected` as one that needs the phone (Android
 container, GPU, charger, sensors), a unit that must run and does not, broken package dependencies
-(`pacman -Dk`) or a dead system bus stop the download. Plinius Boot finds the image through
+(`pacman -Dk`) or a dead system bus stop the download. PocketArch Installer finds the image through
 `images/latest.json` on the web server.
 
 ```
 tools/downloads.sh image build/plinius-arch-<date>.img   # check, boot test, pack, latest.json → build/downloads/images
 image/test-image.sh build/plinius-arch-<date>.img        # the boot test alone (about 6 to 10 minutes) → build/image-test/
-tools/downloads.sh app org.plinius.Boot-x86_64.flatpak plinius-boot.tar.gz   # Plinius Boot → build/downloads/downloads
+tools/downloads.sh app eu.pocketarch.Installer-x86_64.flatpak pocketarch-installer.tar.gz   # PocketArch Installer → build/downloads/downloads
 DOWNLOAD_TARGET=user@host:/path tools/downloads.sh upload [images|app] # never an older image over a newer one
 ```
 
@@ -481,4 +481,4 @@ are recorded in its `PKGBUILD` (`license=`).
 | Base system and desktop (wlroots0.20, PipeWire, libgbinder, lxc, ModemManager, Firefox, GNOME apps, …) | [Arch Linux ARM](https://archlinuxarm.org) packages | per package |
 | UT's kernel 6.1.145 (`android14-6.1-halium`), the base of `plinius-kernel`, and in the rescue system | [UBports kernel-android-common](https://gitlab.com/ubports/porting/community-ports/android12/generic/kernel-android-common) | GPL-2.0-only |
 | Halium ramdisk, overlays | [UT reference port volla-ansuz](https://gitlab.com/ubports/porting/reference-device-ports/halium-14/volla-phone-plinius/volla-ansuz) | per file in that repository |
-| Android vendor image and firmware (`vendor`, `vendor_dlkm`) | from a UT build of the port, not part of this repository and not redistributed: the image for download leaves them out, Plinius Boot copies them from Volla OS on the phone | proprietary (Volla/MediaTek) |
+| Android vendor image and firmware (`vendor`, `vendor_dlkm`) | from a UT build of the port, not part of this repository and not redistributed: the image for download leaves them out, PocketArch Installer copies them from Volla OS on the phone | proprietary (Volla/MediaTek) |

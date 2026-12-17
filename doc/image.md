@@ -9,7 +9,7 @@ yourself first.
 ## What it is
 
 One ext4 file system (label `plinius-arch`, 8 GiB unless `-s` says otherwise): the root file system
-of the phone, with everything a start needs inside it. Plinius Boot, a separate PC app, writes it
+of the phone, with everything a start needs inside it. PocketArch Installer, a separate PC app, writes it
 to the data partition of the phone's own storage or of a memory card, where it lies as
 `rootfs.img` and grows after writing; kernel and ramdisk come from the same image
 ([boot-chain.md](boot-chain.md#stages), stage 8). The image holds `/etc/shadow` and is readable
@@ -83,7 +83,7 @@ two `wait-online` units.
 
 ### The boot files
 
-With `-a`, `/usr/share/plinius-boot/` holds what Plinius Boot writes:
+With `-a`, `/usr/share/plinius-boot/` holds what PocketArch Installer writes:
 
 | File | Made by | Used for |
 |---|---|---|
@@ -91,7 +91,7 @@ With `-a`, `/usr/share/plinius-boot/` holds what Plinius Boot writes:
 | `vendor_boot.img`, `init_boot.img` | `tools/crypt-ramdisk.sh`: UT's ramdisks with the password prompt ([encryption.md](encryption.md#toolscrypt-ramdisksh)); `systempart=` removed from the command line | `vendor_boot` and `init_boot` of the active slot |
 | `zImage` | `plinius-kernel`'s `Image.gz` | a boot entry on the memory card |
 | `initrd.cpio.gz` | the same ramdisk as one zstd archive (`tools/card-initrd.py`) | a boot entry on the memory card |
-| `vendor.sha256` | SHA-256, size and name of `vendor.img` and `vendor_dlkm.img` as pinned | Plinius Boot's comparison of the copies from the phone |
+| `vendor.sha256` | SHA-256, size and name of `vendor.img` and `vendor_dlkm.img` as pinned | PocketArch Installer's comparison of the copies from the phone |
 | `ut/vendor_boot.img`, `ut/init_boot.img` | UT's images (`vendor_boot` without `systempart=`) | `halium-rebuild`, which puts the prompt's ramdisk together from them after an update |
 
 `tools/boot-files.sh` makes the card files from a UT build as the multi-boot manager's installer
@@ -174,16 +174,16 @@ the test. About 6 to 10 minutes; result in `build/image-test/<image>/report.txt`
 
 ```
 tools/downloads.sh image IMAGE.img [VERSION]   # check, boot test, pack, latest.json
-tools/downloads.sh app FILE...                 # Plinius Boot: Flatpaks and the archive
+tools/downloads.sh app FILE...                 # PocketArch Installer: Flatpaks and the archive
 DOWNLOAD_TARGET=user@host:/path tools/downloads.sh upload [images|app]
 ```
 
 - **image:** runs both checks (`IMAGE_BOOT_TEST=off` leaves the boot test out and says so), packs
   with zstd (level 15, no `--long`, so Python's zstd unpacks it) and writes `images/latest.json`
   with `version` (the date unless given), `url`, `size` and `sha256`, plus a `.sha256` file. The
-  name must follow Plinius Boot's rule (letters, digits, `.`, `_`, `-`, ending in `.img.zst`). The
+  name must follow PocketArch Installer's rule (letters, digits, `.`, `_`, `-`, ending in `.img.zst`). The
   new image and the one before stay, older ones leave.
-- **app:** the Flatpaks (x86_64, aarch64) and the archive of Plinius Boot under the names the web
+- **app:** the Flatpaks (x86_64, aarch64) and the archive of PocketArch Installer under the names the web
   page links, each with a `.sha256`; for the archive `app.json`, pointing at a copy named with its
   version that no later release overwrites.
 - **upload:** images first, `latest.json` after them, so it never names an image not there yet;
@@ -193,9 +193,10 @@ DOWNLOAD_TARGET=user@host:/path tools/downloads.sh upload [images|app]
 `DOWNLOAD_URL` (default `https://dl.pocketarch.eu`, https only) is where `latest.json` points.
 Everything is put together in `build/downloads/` first, as the server will have it.
 
-## Plinius Boot
+## PocketArch Installer
 
-Plinius Boot is a separate app with a repository of its own. What this repository shows of it:
+PocketArch Installer is a separate app with a repository of its own
+([github.com/misc-de/pocketarch-installer](https://github.com/misc-de/pocketarch-installer)). What this repository shows of it:
 
 - It finds the newest image through `images/latest.json` on the web server, which names its size
   and SHA-256, and takes only an image from that same server.
@@ -213,7 +214,7 @@ Plinius Boot is a separate app with a repository of its own. What this repositor
 
 ## The first start
 
-1. **Password prompt** in the ramdisk, in the language chosen in Plinius Boot: **Set password** or
+1. **Password prompt** in the ramdisk, in the language chosen in PocketArch Installer: **Set password** or
    **Continue without encryption**. With a password, only the part of the data partition in use is
    encrypted, which takes seconds ([encryption.md](encryption.md#at-the-next-start)).
 2. **First boot of the system:** pacman keyring, machine ID, SSH host keys; `plinius-kernel-install`

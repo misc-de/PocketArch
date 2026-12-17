@@ -1,25 +1,25 @@
 #!/bin/bash
 # Prepares and uploads the downloads of the web server (doc/image.md, download): the image
-# under images/, which Plinius Boot finds through images/latest.json, and Plinius Boot itself under
+# under images/, which PocketArch Installer finds through images/latest.json, and PocketArch Installer itself under
 # downloads/. Everything is put together in build/downloads first, as the server will have it.
 #
 #   tools/downloads.sh image IMAGE.img [VERSION]
 #       Checks the image (tools/image-check.sh) and boots it in QEMU (image/test-image.sh;
 #       IMAGE_BOOT_TEST=off leaves that out and says so), packs it with zstd and writes latest.json:
-#       {"version", "url", "size", "sha256"} as Plinius Boot reads it (latest_image), and
+#       {"version", "url", "size", "sha256"} as PocketArch Installer reads it (latest_image), and
 #       IMAGE.img.zst.sha256 for a check by hand. VERSION defaults to the date. The image
 #       latest.json named before stays as the previous one, older ones leave.
 #   tools/downloads.sh app FILE...
-#       Puts Plinius Boot under downloads/, from its release (tools/flatpak.sh --release of
-#       plinius-boot): the Flatpak as org.plinius.Boot-x86_64.flatpak (one whose name ends in
-#       aarch64.flatpak as org.plinius.Boot-aarch64.flatpak) and the archive as
-#       plinius-boot.tar.gz, the names the homepage links, each also under its own name and with
+#       Puts PocketArch Installer under downloads/, from its release (tools/flatpak.sh --release of
+#       pocketarch-installer): the Flatpak as eu.pocketarch.Installer-x86_64.flatpak (one whose name ends in
+#       aarch64.flatpak as eu.pocketarch.Installer-aarch64.flatpak) and the archive as
+#       pocketarch-installer.tar.gz, the names the homepage links, each also under its own name and with
 #       a .sha256. The homepage offers the archive and names the Flatpaks below it. For the
 #       archive app.json says {"version", "url", "size", "sha256"} as latest.json does for the
 #       image; the version is the newest release in the archive's metainfo. Its url is the
-#       archive under the name with that version, plinius-boot-VERSION.tar.gz, which no later
+#       archive under the name with that version, pocketarch-installer-VERSION.tar.gz, which no later
 #       release overwrites: whoever read app.json before an upload still gets the archive its
-#       size and SHA-256 belong to, while plinius-boot.tar.gz already is the next one.
+#       size and SHA-256 belong to, while pocketarch-installer.tar.gz already is the next one.
 #   DOWNLOAD_TARGET=user@host:/var/www/plinius [DOWNLOAD_SSH_PORT=22] tools/downloads.sh upload [images|app]
 #       Images first, latest.json after them (a phone's PC never finds a latest.json whose image
 #       is not there yet), then the images latest.json no longer names leave; the screenshots
@@ -29,10 +29,10 @@
 #       elsewhere, or after this folder was prepared), it stops before anything is sent, since
 #       the upload would put the older image back and remove the newer one.
 #
-# DOWNLOAD_URL (default https://dl.pocketarch.eu) is where the server is reached: Plinius Boot
+# DOWNLOAD_URL (default https://dl.pocketarch.eu) is where the server is reached: PocketArch Installer
 # takes only an image on the server of latest.json itself. ZSTD_LEVEL (default 15) is the
 # compression level; no --long, so the window stays within what Python's zstd unpacks by
-# default (Plinius Boot unpacks with compression.zstd).
+# default (PocketArch Installer unpacks with compression.zstd).
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 
@@ -40,7 +40,7 @@ out=$BUILD/downloads
 base=${DOWNLOAD_URL:-https://dl.pocketarch.eu}
 [[ $base =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || die "DOWNLOAD_URL must be https://host: $base"
 
-# The name rule of Plinius Boot (IMAGE_NAME_RE), for the packed file
+# The name rule of PocketArch Installer (IMAGE_NAME_RE), for the packed file
 name_ok() { [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.img\.zst$ ]]; }
 
 # Prints the file name latest.json in $1 points at, if there is one
@@ -55,7 +55,7 @@ do_image() {
 	local dir=$out/images name previous size sha f
 	[[ -f $img ]] || die "$img missing"
 	name=$(basename "$img").zst
-	name_ok "$name" || die "$name is not a name Plinius Boot takes (letters, digits, . _ -, ending in .img.zst)"
+	name_ok "$name" || die "$name is not a name PocketArch Installer takes (letters, digits, . _ -, ending in .img.zst)"
 	[[ $version =~ ^[A-Za-z0-9._-]{1,40}$ ]] || die "invalid version: $version"
 	"$VOLLA_DIR/tools/image-check.sh" "$img" || die "$img failed the check, it is not offered"
 	if [[ ${IMAGE_BOOT_TEST:-on} == off ]]; then
@@ -90,12 +90,12 @@ print()' "$version" "$base/images/$name" "$size" "$sha" > "$dir/latest.json.part
 	msg "$name ($size bytes) in $dir, latest.json names version $version"
 }
 
-# The version of Plinius Boot in archive $1: the newest release its metainfo names
+# The version of PocketArch Installer in archive $1: the newest release its metainfo names
 archive_version() {
 	python3 -I -c 'import re, sys, tarfile
 import xml.etree.ElementTree as ET
 with tarfile.open(sys.argv[1], "r:gz") as tar:
-    member = next(m for m in tar.getmembers() if m.isfile() and m.name.endswith("/org.plinius.Boot.metainfo.xml"))
+    member = next(m for m in tar.getmembers() if m.isfile() and m.name.endswith("/eu.pocketarch.Installer.metainfo.xml"))
     release = ET.parse(tar.extractfile(member)).getroot().find("releases/release")
 version = release.get("version")
 if not re.fullmatch(r"[A-Za-z0-9._-]{1,40}", version):
@@ -103,14 +103,14 @@ if not re.fullmatch(r"[A-Za-z0-9._-]{1,40}", version):
 print(version)' "$1" 2>/dev/null
 }
 
-# The name the homepage links for a file of Plinius Boot; fails for any other file
+# The name the homepage links for a file of PocketArch Installer; fails for any other file
 linked_name() {
-	if [[ $1 =~ ^org\.plinius\.Boot[A-Za-z0-9._-]*[-_.]aarch64\.flatpak$ ]]; then
-		echo org.plinius.Boot-aarch64.flatpak
-	elif [[ $1 =~ ^org\.plinius\.Boot[A-Za-z0-9._-]*\.flatpak$ ]]; then
-		echo org.plinius.Boot-x86_64.flatpak
-	elif [[ $1 =~ ^plinius-boot[A-Za-z0-9._-]*\.tar\.gz$ ]]; then
-		echo plinius-boot.tar.gz
+	if [[ $1 =~ ^eu\.pocketarch\.Installer[A-Za-z0-9._-]*[-_.]aarch64\.flatpak$ ]]; then
+		echo eu.pocketarch.Installer-aarch64.flatpak
+	elif [[ $1 =~ ^eu\.pocketarch\.Installer[A-Za-z0-9._-]*\.flatpak$ ]]; then
+		echo eu.pocketarch.Installer-x86_64.flatpak
+	elif [[ $1 =~ ^pocketarch-installer[A-Za-z0-9._-]*\.tar\.gz$ ]]; then
+		echo pocketarch-installer.tar.gz
 	else
 		return 1
 	fi
@@ -123,9 +123,9 @@ do_app() {
 	for app in "$@"; do
 		[[ -f $app ]] || die "$app missing"
 		linked=$(linked_name "$(basename "$app")") ||
-			die "$(basename "$app") is neither the Flatpak nor the archive of Plinius Boot"
-		if [[ $linked == plinius-boot.tar.gz ]]; then
-			version=$(archive_version "$app") || die "$(basename "$app") names no version of Plinius Boot"
+			die "$(basename "$app") is neither the Flatpak nor the archive of PocketArch Installer"
+		if [[ $linked == pocketarch-installer.tar.gz ]]; then
+			version=$(archive_version "$app") || die "$(basename "$app") names no version of PocketArch Installer"
 			archive=$app
 		fi
 	done
@@ -141,7 +141,7 @@ do_app() {
 	done
 	[[ -n $version ]] || return 0
 	# The archive under its version, for app.json: never overwritten by a later release
-	versioned=plinius-boot-$version.tar.gz
+	versioned=pocketarch-installer-$version.tar.gz
 	install -m644 "$archive" "$dir/$versioned"
 	(cd "$dir" && sha256sum "$versioned" > "$versioned.sha256")
 	chmod 644 "$dir/$versioned.sha256"
@@ -153,7 +153,7 @@ version, url, size, sha = sys.argv[1:5]
 json.dump({"version": version, "url": url, "size": int(size), "sha256": sha}, sys.stdout, indent=2)
 print()' "$version" "$base/downloads/$versioned" "$size" "$sha" > "$dir/app.json"
 	chmod 644 "$dir/app.json"
-	msg "app.json names Plinius Boot $version"
+	msg "app.json names PocketArch Installer $version"
 }
 
 # The version a latest.json on stdin names (empty for none or an unreadable one)
@@ -210,7 +210,7 @@ do_upload() {
 		rsync "${options[@]}" --delete-after "${images[@]}" "$out/images/" "$target/images/"
 	fi
 	if ((up_app)); then
-		msg "Plinius Boot to $target/downloads"
+		msg "PocketArch Installer to $target/downloads"
 		# All files appear together, app.json never names an archive not there yet. No --delete:
 		# the archives of earlier versions stay for those who read an earlier app.json
 		rsync "${options[@]}" --delay-updates "$out/downloads/" "$target/downloads/"

@@ -175,7 +175,7 @@ cannot lie around unused.
 
 While encryption is set up, the screens are black, without the background picture.
 
-**A new installation** (the request says `fresh`, as Plinius Boot leaves it on a newly formatted
+**A new installation** (the request says `fresh`, as PocketArch Installer leaves it on a newly formatted
 data partition) does not go over the whole partition: the file system shrinks to its smallest size
 (`resize2fs -M`), the rest of the partition is discarded (`blkdiscard`), only the part in use is
 encrypted (`--device-size`), and the file system grows over the whole opened device again. That
@@ -252,7 +252,7 @@ The prompt looks like the session's on-screen keyboard over the user's wallpaper
 - **Texts:** the prompt's texts are translated into de, es, fr, it, nl, pl, pt and ru (a plain
   lookup table, the ramdisk has no gettext); any other language gets English.
 - **First start:** the ramdisk of a new installation still speaks English with a US keyboard.
-  Plinius Boot leaves the chosen language and keyboard on the plain data partition
+  PocketArch Installer leaves the chosen language and keyboard on the plain data partition
   (`.plinius-crypt-l10n`, `.plinius-crypt-keyboard`), and the prompt of that first start takes them.
 
 Changes reach the ramdisk through `plinius-crypt-initramfs.service` (`rebuild-initramfs`), started

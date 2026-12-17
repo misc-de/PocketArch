@@ -224,7 +224,7 @@ def test_entries_for_card_systems_are_left_alone(check):
 
 
 def card_system(check, entry="plinius", parts="datapart=/dev/mmcblk0p3", xpart="2:3"):
-    """An Arch on card partitions as Plinius Boot sets it up, next to the others of boot_menu, and the
+    """An Arch on card partitions as PocketArch Installer sets it up, next to the others of boot_menu, and the
     command line of a start from it."""
     (check.card / entry).mkdir()
     for f in ("zImage", "initrd.cpio.gz", "dtb.dtb"):

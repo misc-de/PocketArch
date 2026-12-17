@@ -52,7 +52,7 @@ in the phone's own storage. The menu lists the entries in the order of their fil
 
 ## When a start fails
 
-Start the rescue system from the boot menu (it comes with Plinius Boot), and read before writing
+Start the rescue system from the boot menu (it comes with PocketArch Installer), and read before writing
 anything:
 
 - `expdb`: a partition with the bootloader's logs of every start (a ring buffer at its end).

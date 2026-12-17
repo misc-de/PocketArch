@@ -7,7 +7,7 @@ phones trust only your key. If you only want an image for your own phone with th
 [AGENTS.md](AGENTS.md#make-an-image-for-your-own-phone) is the shorter way.
 
 The phone here is the Volla Phone Plinius (`ansuz`) with an unlocked bootloader. Images are written to
-it with Plinius Boot, a separate PC app with a repository of its own.
+it with PocketArch Installer, a separate PC app with a repository of its own.
 
 ## What you need
 
@@ -179,9 +179,9 @@ image/test-image.sh build/my-phone.img    # boots it in QEMU and checks what cam
 - `-P` asks for the PIN of the phone's user, `-u NAME` names it (default `user`).
 - `-k` lets your SSH key log in as root.
 - An image to pass on to others is built without `-k` and `-P`, and with `-V` (see
-  [TECHNICAL.md](TECHNICAL.md#image-and-plinius-boot-for-download)).
+  [TECHNICAL.md](TECHNICAL.md#image-and-pocketarch-installer-for-download)).
 
-Write the image to the phone with Plinius Boot.
+Write the image to the phone with PocketArch Installer.
 
 ## 10. From then on
 

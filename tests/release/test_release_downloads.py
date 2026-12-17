@@ -1,6 +1,6 @@
 # The downloads of the web server: tools/image-check.sh (an image for strangers carries nothing of
 # its builder and everything a phone needs) and tools/downloads.sh (packs it, writes latest.json
-# as Plinius Boot reads it, puts the app beside it, uploads in an order a download never trips on).
+# as PocketArch Installer reads it, puts the app beside it, uploads in an order a download never trips on).
 #
 # The image is an ext4 made with mkfs.ext4 -d from a tree in tmp_path (sparse, room for the vendor
 # files of the pins included), read by the real
@@ -31,7 +31,7 @@ UT_FILES = {
     "boot.img": "usr/share/plinius-boot/boot.img",
     "init_boot.img": "usr/share/plinius-boot/ut/init_boot.img",
 }
-# Not in an image for download: Plinius Boot copies them from Volla OS on the phone
+# Not in an image for download: PocketArch Installer copies them from Volla OS on the phone
 FROM_PHONE = {"android/vendor.img", "android/vendor_dlkm.img"}
 SHADOW = "root:*:20000::::::\nbin:!*:20000::::::\nuser:!:20000:0:99999:7:::\n"
 # The image's user is found by its UID (image/mkimage.sh -u names it)
@@ -431,8 +431,8 @@ def test_image_is_packed_with_a_latest_json_plinius_boot_takes(tmp_path, volla, 
 
 
 def test_latest_json_is_what_plinius_boot_accepts(tmp_path, volla, fake_bin):
-    # latest_image() in Plinius Boot: https on the server of latest.json, a name of its rule, an
-    # int size, 64 hex digits (the same rules, restated here as plinius-boot is another project)
+    # latest_image() in PocketArch Installer: https on the server of latest.json, a name of its rule, an
+    # int size, 64 hex digits (the same rules, restated here as pocketarch-installer is another project)
     image = make_image(good_tree(tmp_path / "t"), tmp_path / "plinius-arch-22112026.img")
     assert run(volla, fake_bin, "downloads.sh", "image", image, DOWNLOAD_URL="https://dl.example.org").returncode == 0
     data = json.loads((downloads(volla) / "images" / "latest.json").read_text())
@@ -476,24 +476,24 @@ def test_an_image_that_fails_the_check_is_not_offered(tmp_path, volla, fake_bin)
 
 @pytest.mark.parametrize("args, env, error", [
     (["image", "missing.img"], {}, "missing.img missing"),
-    (["image", "with space.img"], {}, "is not a name Plinius Boot takes"),
+    (["image", "with space.img"], {}, "is not a name PocketArch Installer takes"),
     (["image", "plinius.img", "1 0"], {}, "invalid version"),
     (["image", "plinius.img"], {"DOWNLOAD_URL": "http://plinius.example.org"}, "DOWNLOAD_URL must be https"),
     (["image", "plinius.img"], {"ZSTD_LEVEL": "22"}, "ZSTD_LEVEL must be 1 to 19"),
-    (["app", "plinius-boot.zip"], {}, "is neither the Flatpak nor the archive of Plinius Boot"),
+    (["app", "pocketarch-installer.zip"], {}, "is neither the Flatpak nor the archive of PocketArch Installer"),
     (["app"], {}, "usage: tools/downloads.sh app FILE..."),
-    (["app", "org.plinius.Boot.flatpak", "x"], {}, None),
+    (["app", "eu.pocketarch.Installer.flatpak", "x"], {}, None),
     (["upload"], {}, "DOWNLOAD_TARGET"),
     (["upload"], {"DOWNLOAD_TARGET": "u@h:/srv/www"}, "nothing in"),
     (["publish"], {}, "usage:"),
 ])
 def test_wrong_arguments_stop_before_anything_happens(tmp_path, volla, fake_bin, args, env, error):
-    for name in ("with space.img", "plinius.img", "plinius-boot.zip"):
+    for name in ("with space.img", "plinius.img", "pocketarch-installer.zip"):
         (tmp_path / name).write_text("x")
     r = subprocess.run(["bash", str(volla / "tools" / "downloads.sh"), *args], capture_output=True, text=True,
                        cwd=tmp_path, env=fake_bin.env(isolated=True, **env), stdin=subprocess.DEVNULL)
     if error is None:  # app with a missing file
-        assert r.returncode == 1 and "org.plinius.Boot.flatpak missing" in r.stderr
+        assert r.returncode == 1 and "eu.pocketarch.Installer.flatpak missing" in r.stderr
     else:
         assert r.returncode == 1 and error in r.stderr, r.stderr
     assert fake_bin.calls("rsync") == []
@@ -515,49 +515,49 @@ def test_the_image_before_stays_older_ones_leave(tmp_path, volla, fake_bin):
 # --- downloads.sh app ---------------------------------------------------------------------------
 
 def test_the_app_goes_under_its_name_and_the_one_the_homepage_links(tmp_path, volla, fake_bin):
-    app = tmp_path / "org.plinius.Boot-0.16-x86_64.flatpak"
+    app = tmp_path / "eu.pocketarch.Installer-0.16-x86_64.flatpak"
     app.write_bytes(b"flatpak bundle")
     assert run(volla, fake_bin, "downloads.sh", "app", app).returncode == 0
     d = downloads(volla) / "downloads"
     assert (d / app.name).read_bytes() == b"flatpak bundle"
-    assert (d / "org.plinius.Boot-x86_64.flatpak").read_bytes() == b"flatpak bundle"
+    assert (d / "eu.pocketarch.Installer-x86_64.flatpak").read_bytes() == b"flatpak bundle"
     digest = hashlib.sha256(b"flatpak bundle").hexdigest()
-    assert (d / "org.plinius.Boot-x86_64.flatpak.sha256").read_text() == f"{digest}  org.plinius.Boot-x86_64.flatpak\n"
+    assert (d / "eu.pocketarch.Installer-x86_64.flatpak.sha256").read_text() == f"{digest}  eu.pocketarch.Installer-x86_64.flatpak\n"
 
 
 def test_the_flatpak_for_arm_goes_under_its_own_linked_name(tmp_path, volla, fake_bin):
     # Beside the one for x86_64, which it must not replace
-    x86 = tmp_path / "org.plinius.Boot-0.42-x86_64.flatpak"
+    x86 = tmp_path / "eu.pocketarch.Installer-0.42-x86_64.flatpak"
     x86.write_bytes(b"x86 bundle")
-    arm = tmp_path / "org.plinius.Boot-0.42-aarch64.flatpak"
+    arm = tmp_path / "eu.pocketarch.Installer-0.42-aarch64.flatpak"
     arm.write_bytes(b"arm bundle")
     assert run(volla, fake_bin, "downloads.sh", "app", x86, arm).returncode == 0
     d = downloads(volla) / "downloads"
-    assert (d / "org.plinius.Boot-x86_64.flatpak").read_bytes() == b"x86 bundle"
-    assert (d / "org.plinius.Boot-aarch64.flatpak").read_bytes() == b"arm bundle"
+    assert (d / "eu.pocketarch.Installer-x86_64.flatpak").read_bytes() == b"x86 bundle"
+    assert (d / "eu.pocketarch.Installer-aarch64.flatpak").read_bytes() == b"arm bundle"
     digest = hashlib.sha256(b"arm bundle").hexdigest()
-    assert (d / "org.plinius.Boot-aarch64.flatpak.sha256").read_text() == f"{digest}  org.plinius.Boot-aarch64.flatpak\n"
+    assert (d / "eu.pocketarch.Installer-aarch64.flatpak.sha256").read_text() == f"{digest}  eu.pocketarch.Installer-aarch64.flatpak\n"
     # under the linked name already: not doubled
     only = tmp_path / "only"
     only.mkdir()
-    (only / "org.plinius.Boot-aarch64.flatpak").write_bytes(b"arm")
+    (only / "eu.pocketarch.Installer-aarch64.flatpak").write_bytes(b"arm")
     shutil.rmtree(d)
-    assert run(volla, fake_bin, "downloads.sh", "app", only / "org.plinius.Boot-aarch64.flatpak").returncode == 0
+    assert run(volla, fake_bin, "downloads.sh", "app", only / "eu.pocketarch.Installer-aarch64.flatpak").returncode == 0
     assert sorted(f.name for f in d.iterdir()) == [
-        "org.plinius.Boot-aarch64.flatpak", "org.plinius.Boot-aarch64.flatpak.sha256"]
+        "eu.pocketarch.Installer-aarch64.flatpak", "eu.pocketarch.Installer-aarch64.flatpak.sha256"]
 
 
 def test_the_app_under_the_linked_name_is_not_doubled(tmp_path, volla, fake_bin):
-    app = tmp_path / "org.plinius.Boot-x86_64.flatpak"
+    app = tmp_path / "eu.pocketarch.Installer-x86_64.flatpak"
     app.write_bytes(b"bundle")
     assert run(volla, fake_bin, "downloads.sh", "app", app).returncode == 0
     assert sorted(f.name for f in (downloads(volla) / "downloads").iterdir()) == [
-        "org.plinius.Boot-x86_64.flatpak", "org.plinius.Boot-x86_64.flatpak.sha256"]
+        "eu.pocketarch.Installer-x86_64.flatpak", "eu.pocketarch.Installer-x86_64.flatpak.sha256"]
 
 
 METAINFO = """<?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>org.plinius.Boot</id>
+  <id>eu.pocketarch.Installer</id>
   <releases>
     <release version="{version}" date="2026-11-24"/>
     <release version="0.16" date="2026-11-20"/>
@@ -567,10 +567,10 @@ METAINFO = """<?xml version="1.0" encoding="UTF-8"?>
 
 
 def make_archive(path, version="0.17", metainfo=True):
-    """A release archive of Plinius Boot as tools/archive.sh of plinius-boot packs it"""
-    files = {f"plinius-boot-{version}/plinius-boot": b"#!/usr/bin/env python3\n"}
+    """A release archive of PocketArch Installer as tools/archive.sh of pocketarch-installer packs it"""
+    files = {f"pocketarch-installer-{version}/pocketarch-installer": b"#!/usr/bin/env python3\n"}
     if metainfo:
-        files[f"plinius-boot-{version}/org.plinius.Boot.metainfo.xml"] = METAINFO.format(version=version).encode()
+        files[f"pocketarch-installer-{version}/eu.pocketarch.Installer.metainfo.xml"] = METAINFO.format(version=version).encode()
     with tarfile.open(path, "w:gz") as tar:
         for name, data in files.items():
             info = tarfile.TarInfo(name)
@@ -580,32 +580,32 @@ def make_archive(path, version="0.17", metainfo=True):
 
 
 def test_the_archive_goes_beside_the_flatpak_under_the_name_the_homepage_links(tmp_path, volla, fake_bin):
-    flatpak = tmp_path / "org.plinius.Boot-x86_64.flatpak"
+    flatpak = tmp_path / "eu.pocketarch.Installer-x86_64.flatpak"
     flatpak.write_bytes(b"bundle")
-    archive = make_archive(tmp_path / "plinius-boot-0.17.tar.gz")
+    archive = make_archive(tmp_path / "pocketarch-installer-0.17.tar.gz")
     assert run(volla, fake_bin, "downloads.sh", "app", flatpak, archive).returncode == 0
     d = downloads(volla) / "downloads"
     assert sorted(f.name for f in d.iterdir()) == [
-        "app.json", "org.plinius.Boot-x86_64.flatpak", "org.plinius.Boot-x86_64.flatpak.sha256",
-        "plinius-boot-0.17.tar.gz", "plinius-boot-0.17.tar.gz.sha256", "plinius-boot.tar.gz",
-        "plinius-boot.tar.gz.sha256"]
-    assert (d / "plinius-boot.tar.gz").read_bytes() == archive.read_bytes()
+        "app.json", "eu.pocketarch.Installer-x86_64.flatpak", "eu.pocketarch.Installer-x86_64.flatpak.sha256",
+        "pocketarch-installer-0.17.tar.gz", "pocketarch-installer-0.17.tar.gz.sha256", "pocketarch-installer.tar.gz",
+        "pocketarch-installer.tar.gz.sha256"]
+    assert (d / "pocketarch-installer.tar.gz").read_bytes() == archive.read_bytes()
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-    assert (d / "plinius-boot.tar.gz.sha256").read_text() == f"{digest}  plinius-boot.tar.gz\n"
+    assert (d / "pocketarch-installer.tar.gz.sha256").read_text() == f"{digest}  pocketarch-installer.tar.gz\n"
 
 
 def test_app_json_names_the_archive_as_latest_json_names_the_image(tmp_path, volla, fake_bin):
-    archive = make_archive(tmp_path / "plinius-boot-0.18.tar.gz", version="0.18")
+    archive = make_archive(tmp_path / "pocketarch-installer-0.18.tar.gz", version="0.18")
     r = run(volla, fake_bin, "downloads.sh", "app", archive)
-    assert r.returncode == 0 and "app.json names Plinius Boot 0.18" in r.stderr + r.stdout
+    assert r.returncode == 0 and "app.json names PocketArch Installer 0.18" in r.stderr + r.stdout
     d = downloads(volla) / "downloads"
     data = archive.read_bytes()
     assert json.loads((d / "app.json").read_text()) == {
-        "version": "0.18", "url": "https://dl.pocketarch.eu/downloads/plinius-boot-0.18.tar.gz",
+        "version": "0.18", "url": "https://dl.pocketarch.eu/downloads/pocketarch-installer-0.18.tar.gz",
         "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
     assert (d / "app.json").stat().st_mode & 0o777 == 0o644
     digest = hashlib.sha256(data).hexdigest()
-    assert (d / "plinius-boot-0.18.tar.gz.sha256").read_text() == f"{digest}  plinius-boot-0.18.tar.gz\n"
+    assert (d / "pocketarch-installer-0.18.tar.gz.sha256").read_text() == f"{digest}  pocketarch-installer-0.18.tar.gz\n"
 
 
 def test_app_json_of_a_release_stays_true_after_the_next_one(tmp_path, volla, fake_bin):
@@ -614,21 +614,21 @@ def test_app_json_of_a_release_stays_true_after_the_next_one(tmp_path, volla, fa
     d = downloads(volla) / "downloads"
     (tmp_path / "a").mkdir()
     (tmp_path / "b").mkdir()
-    old = make_archive(tmp_path / "a" / "plinius-boot.tar.gz", version="0.17")
+    old = make_archive(tmp_path / "a" / "pocketarch-installer.tar.gz", version="0.17")
     assert run(volla, fake_bin, "downloads.sh", "app", old).returncode == 0
     read_before = json.loads((d / "app.json").read_text())
-    new = make_archive(tmp_path / "b" / "plinius-boot.tar.gz", version="0.18")
+    new = make_archive(tmp_path / "b" / "pocketarch-installer.tar.gz", version="0.18")
     assert run(volla, fake_bin, "downloads.sh", "app", new).returncode == 0
     fetched_after = (d / read_before["url"].rsplit("/", 1)[1]).read_bytes()
     assert hashlib.sha256(fetched_after).hexdigest() == read_before["sha256"]
     assert len(fetched_after) == read_before["size"]
     # while the name the homepage links is the new release, and app.json names that one
-    assert (d / "plinius-boot.tar.gz").read_bytes() == new.read_bytes() != old.read_bytes()
-    assert json.loads((d / "app.json").read_text())["url"].endswith("/plinius-boot-0.18.tar.gz")
+    assert (d / "pocketarch-installer.tar.gz").read_bytes() == new.read_bytes() != old.read_bytes()
+    assert json.loads((d / "app.json").read_text())["url"].endswith("/pocketarch-installer-0.18.tar.gz")
 
 
 def test_the_flatpak_alone_writes_no_app_json(tmp_path, volla, fake_bin):
-    flatpak = tmp_path / "org.plinius.Boot-x86_64.flatpak"
+    flatpak = tmp_path / "eu.pocketarch.Installer-x86_64.flatpak"
     flatpak.write_bytes(b"bundle")
     assert run(volla, fake_bin, "downloads.sh", "app", flatpak).returncode == 0
     assert not (downloads(volla) / "downloads" / "app.json").exists()
@@ -640,19 +640,19 @@ def test_the_flatpak_alone_writes_no_app_json(tmp_path, volla, fake_bin):
     lambda p: make_archive(p, version="0.17 <script>"),
 ])
 def test_an_archive_without_a_clean_version_is_refused(tmp_path, volla, fake_bin, make):
-    archive = tmp_path / "plinius-boot.tar.gz"
+    archive = tmp_path / "pocketarch-installer.tar.gz"
     make(archive)
     r = run(volla, fake_bin, "downloads.sh", "app", archive)
-    assert r.returncode == 1 and "plinius-boot.tar.gz names no version of Plinius Boot" in r.stderr
+    assert r.returncode == 1 and "pocketarch-installer.tar.gz names no version of PocketArch Installer" in r.stderr
     assert not (downloads(volla) / "downloads").exists()
 
 
 def test_one_wrong_file_puts_none_of_them_there(tmp_path, volla, fake_bin):
-    archive = make_archive(tmp_path / "plinius-boot.tar.gz")
-    other = tmp_path / "plinius-boot.zip"
+    archive = make_archive(tmp_path / "pocketarch-installer.tar.gz")
+    other = tmp_path / "pocketarch-installer.zip"
     other.write_bytes(b"zip")
     r = run(volla, fake_bin, "downloads.sh", "app", archive, other)
-    assert r.returncode == 1 and "plinius-boot.zip is neither" in r.stderr
+    assert r.returncode == 1 and "pocketarch-installer.zip is neither" in r.stderr
     assert not (downloads(volla) / "downloads").exists()
 
 
@@ -665,7 +665,7 @@ ONLY_OURS = ["--include=*.img.zst", "--include=*.img.zst.sha256", "--include=lat
 
 def test_upload_images_first_latest_json_after_then_the_app(tmp_path, volla, fake_bin):
     image = make_image(good_tree(tmp_path / "t"), tmp_path / "plinius-arch-22112026.img")
-    app = tmp_path / "org.plinius.Boot-x86_64.flatpak"
+    app = tmp_path / "eu.pocketarch.Installer-x86_64.flatpak"
     app.write_bytes(b"bundle")
     assert run(volla, fake_bin, "downloads.sh", "image", image).returncode == 0
     assert run(volla, fake_bin, "downloads.sh", "app", app).returncode == 0
@@ -689,7 +689,7 @@ def server_image(tmp_path, version):
 
 def prepared(tmp_path, volla, fake_bin, version="2026.11.22"):
     image = make_image(good_tree(tmp_path / "t"), tmp_path / "plinius-arch-22112026.img")
-    app = tmp_path / "org.plinius.Boot-x86_64.flatpak"
+    app = tmp_path / "eu.pocketarch.Installer-x86_64.flatpak"
     app.write_bytes(b"bundle")
     assert run(volla, fake_bin, "downloads.sh", "image", image, version).returncode == 0
     assert run(volla, fake_bin, "downloads.sh", "app", app).returncode == 0
@@ -771,7 +771,7 @@ def test_upload_part_errors(tmp_path, volla, fake_bin, part, prepare, msg):
 
 
 def test_upload_of_the_app_alone_leaves_images_alone(tmp_path, volla, fake_bin):
-    app = tmp_path / "org.plinius.Boot-x86_64.flatpak"
+    app = tmp_path / "eu.pocketarch.Installer-x86_64.flatpak"
     app.write_bytes(b"bundle")
     assert run(volla, fake_bin, "downloads.sh", "app", app).returncode == 0
     r = run(volla, fake_bin, "downloads.sh", "upload", DOWNLOAD_TARGET="u@h:/srv/www")

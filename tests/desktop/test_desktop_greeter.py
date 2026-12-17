@@ -1218,7 +1218,7 @@ def ui(mod, tmp_path, monkeypatch):
     monkeypatch.setattr(mod.Gtk, "ListBoxRow", Row)
     monkeypatch.setattr(mod.Gtk, "ListBox", ListBox)
     monkeypatch.setattr(mod.Gtk, "Stack", Stack)
-    # The system as Plinius Boot left it (German), the lists of the pages after the PIN
+    # The system as PocketArch Installer left it (German), the lists of the pages after the PIN
     setup_data(mod, tmp_path, monkeypatch)
     monkeypatch.setenv("LANGUAGE", "en")
     monkeypatch.setattr(mod.Adw, "Spinner", Widget)
@@ -1330,7 +1330,7 @@ def setup_data(mod, tmp_path, monkeypatch, lang="de_DE.UTF-8", layout='"de"', zo
     xkeyboard-config's names, zone.tab and the countries of iso-codes, all in tmp_path."""
     data = tmp_path / "setup"
     data.mkdir(exist_ok=True)
-    (data / "locale.conf").write_text(f"# set by Plinius Boot\nLANG={lang}\nnot a setting\n")
+    (data / "locale.conf").write_text(f"# set by PocketArch Installer\nLANG={lang}\nnot a setting\n")
     (data / "00-keyboard.conf").write_text('Section "InputClass"\n        Identifier "system-keyboard"\n'
                                            f'        Option "XkbLayout" {layout}\nEndSection\n')
     localtime = data / "localtime"
@@ -1770,7 +1770,7 @@ def test_first_password_with_the_keyboard(mod, ui, monkeypatch):
     ((argv, kw),) = started
     assert argv == [mod.KEYBOARD] and kw["env"]["GSETTINGS_BACKEND"] == "keyfile"
     keyfile = ui.tmp / "plinius-greeter-keyboard/glib-2.0/settings/keyfile"
-    # In the system's layout (German, from Plinius Boot)
+    # In the system's layout (German, from PocketArch Installer)
     assert "screen-keyboard-enabled=true" in keyfile.read_text() and "sources=[('xkb', 'de')]" in keyfile.read_text()
     g.set_kind("password")
     g.start_keyboard()

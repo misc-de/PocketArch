@@ -6,15 +6,15 @@
 # Nothing of the builder: no SSH key for root or the user (UID 32011, whatever its name), no SSH
 # host keys, an empty machine-id, no pacman keyring (each phone makes its own), no package cache,
 # no shell history, and no password: root and the user stay locked, the phone asks for a PIN at its first start
-# (pocketarch-greeter, the mark Plinius Boot looks for).
+# (pocketarch-greeter, the mark PocketArch Installer looks for).
 # Nothing that is Volla's and MediaTek's alone: vendor.img and vendor_dlkm.img stay out (mkimage.sh
-# -V); vendor.sha256 names them as pinned, Plinius Boot copies them from Volla OS on the phone, and
+# -V); vendor.sha256 names them as pinned, PocketArch Installer copies them from Volla OS on the phone, and
 # the file system keeps room for them.
 # Everything a phone needs: [pocketarch] with signed packages only from an https server, no [aur],
 # pocketarch-keyring to check them, android-rootfs.img and system_dlkm.img and UT's init_boot.img as
 # pinned in devices/DEVICE/ut-build.sha256, plinius-kernel's kernel in zImage and boot.img (there inside
 # valid AVB data) with an older plinius-kernel kept as the fallback, and the boot images and
-# ramdisk with the password prompt that Plinius Boot writes.
+# ramdisk with the password prompt that PocketArch Installer writes.
 #
 # Usage: tools/image-check.sh IMAGE.img
 # Prints one line per check and exits 1 if any fails.
@@ -146,7 +146,7 @@ check exists /usr/lib/systemd/system/plinius-greeter-password.path \
 pins=$(content /usr/share/plinius-boot/vendor.sha256)
 need=0
 for name in vendor vendor_dlkm; do
-	check absent "/var/lib/lxc/android/$name.img" -- "no $name.img (Plinius Boot copies it from the phone)"
+	check absent "/var/lib/lxc/android/$name.img" -- "no $name.img (PocketArch Installer copies it from the phone)"
 	want=$(awk -v n="android/$name.img" '$1 !~ /^#/ && $2 == n { print $1 }' "$DEVICE_DIR/ut-build.sha256")
 	line=$(awk -v n="$name" '$3 == n' <<< "$pins")
 	check eval '[[ $want =~ ^[0-9a-f]{64}$ && ${line%% *} == "$want" && $line =~ ^[0-9a-f]{64}\ [0-9]+\ [a-z_]+$ ]]' \
@@ -177,7 +177,7 @@ check matches /usr/share/plinius-boot/ut/init_boot.img "$DEVICE_DIR/ut-build.sha
 # UT's vendor_boot.img without systempart= on its command line (tools/boot-files.sh), so no pin
 check exists /usr/share/plinius-boot/ut/vendor_boot.img -- "UT's vendor_boot.img for halium-rebuild"
 for name in vendor_boot init_boot; do
-	# The ones with the password prompt of pocketarch-crypt, which Plinius Boot writes
+	# The ones with the password prompt of pocketarch-crypt, which PocketArch Installer writes
 	check exists "/usr/share/plinius-boot/$name.img" -- "$name.img with the password prompt"
 done
 # The kernel: plinius-kernel's, the one release installed (image/mkimage.sh, image_kernel)

@@ -17,7 +17,7 @@ current state.
 | [encryption.md](encryption.md) | LUKS2 on the data partition, the password prompt in the Halium ramdisk, encrypting, recovery |
 | [graphics.md](graphics.md) | from an app to the panel: Mali through libhybris, gralloc buffers, phoc on real KMS |
 | [hardware.md](hardware.md) | every part of the phone: which Android HAL or kernel interface reaches it, and which package of ours |
-| [image.md](image.md) | what `image/mkimage.sh` builds and checks, images for download, Plinius Boot, the first start, the QEMU preview |
+| [image.md](image.md) | what `image/mkimage.sh` builds and checks, images for download, PocketArch Installer, the first start, the QEMU preview |
 | [mediatek-radio-extension.md](mediatek-radio-extension.md) | MediaTek's radio HAL extension, its transaction codes ([table](mtkradioex-aidl-codes.txt)), SAR |
 | [memory.md](memory.md) | zram and the swap file, the threshold, moving swap back to RAM, Settings › System › Memory and Swap |
 | [packaging.md](packaging.md) | building, the approval of ALARM versions, signing, the channels beta and stable, updates and rollback on the phone |

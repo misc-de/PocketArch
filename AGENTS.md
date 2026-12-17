@@ -46,7 +46,7 @@ image/mkimage.sh -a build/ut/04112026/android/android-rootfs.img -P -k ~/.ssh/id
 - `image/test-image.sh IMAGE.img` boots the image in QEMU and checks what came up (failed or
   restarting units beyond those that need the phone, `image/test-image.expected`; broken
   dependencies; the system bus); `tools/downloads.sh image` runs it before an image is offered.
-- The image is written to the phone with Plinius Boot, a separate PC app (microSD card by default,
+- The image is written to the phone with PocketArch Installer, a separate PC app (microSD card by default,
   internal storage optional). Never write to the phone's partitions without the owner's consent.
 - `devices/ansuz/ut-build.sha256` pins every file of that UT build (boot images, Android images).
   `ut-fetch.sh` checks each file against it before use, files already there included,
