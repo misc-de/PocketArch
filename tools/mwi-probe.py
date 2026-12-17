@@ -20,7 +20,7 @@ IND = b'vendor.mediatek.hardware.mtkradioex.mwi.IMwiRadioIndication'
 CLIENT_ID = 1           # AIDL clientId for IMS, as Volla OS sends it
 STABILITY_VENDOR = 0x03
 
-# transaction codes, from docs/mtkradioex-aidl-codes.txt (IMtkRadioExIms)
+# transaction codes, from doc/mtkradioex-aidl-codes.txt (IMtkRadioExIms)
 REQ = {'getcfg': 46, 'screen': 47, 'emergency': 48, 'loc': 49, 'loccountry': 49, 'natt': 50,
        'setcfg': 51,
        'assoc': 52, 'enable': 53, 'disable': 53, 'ip': 54, 'ping': 55, 'signal': 56,

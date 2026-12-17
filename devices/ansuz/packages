@@ -10,7 +10,7 @@ plinius-kernel
 plinius-kmod
 # MediaTek's IMS/VoLTE extension for the binder plugin of ofono
 ofono-binder-plugin-ext-mtk
-# SAR back-off, lowers the modem's transmit power while a body is near (docs/MTKRADIOEX.md)
+# SAR back-off, lowers the modem's transmit power while a body is near (doc/mediatek-radio-extension.md)
 plinius-sar
 # GPS orbit predictions for MediaTek's GNSS daemon, a fix in seconds instead of a minute (Settings >
 # Privacy > Location > Faster GPS Fix). Also a dependency of the device package.

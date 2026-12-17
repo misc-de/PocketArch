@@ -7,7 +7,7 @@
 #     query, so nothing else may ask during the run.
 #   - the battery current
 # A real back-off moves transmit time out of the >20 dBm level against the -1 phase before it
-# (and lowers the current). Evaluate on the PC with tools/sar-analyse.py (docs/MTKRADIOEX.md).
+# (and lowers the current). Evaluate on the PC with tools/sar-analyse.py (doc/mediatek-radio-extension.md).
 # Needs binder-call (pacman -S libgbinder-tools).
 # Run on the phone as root: systemd-run --unit=sar-current systemd-inhibit --what=sleep /root/sar-current.sh
 # Waits for the USB cable to be unplugged, keeps the phone awake, restores plinius-sar at the end.

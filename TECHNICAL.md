@@ -228,7 +228,7 @@ IMEI and calibration data to the drivers.
 | [`halium/`](halium) | what a Halium generation (14, 16) means for every phone of it |
 | [`image/`](image) | the Arch image for the internal storage or the SD card (`mkimage.sh`), QEMU preview and tests |
 | [`tools/`](tools) | build chroot, package builds, boot files, signing, publishing and approval of the repository, probes |
-| [`doc/`](doc) | one page per topic in more depth: [boot chain](doc/boot-chain.md), [emergency calls](doc/emergency-calls.md) |
+| [`doc/`](doc) | one page per topic in more depth: [boot chain](doc/boot-chain.md), [emergency calls](doc/emergency-calls.md), [MediaTek radio extension and SAR](doc/mediatek-radio-extension.md), [service sandboxes](doc/service-sandboxes.md), [Wi-Fi calling](doc/wifi-calling.md) |
 | [`assets/`](assets) | the diagrams of this page |
 
 ## Building

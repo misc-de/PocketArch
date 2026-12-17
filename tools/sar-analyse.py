@@ -8,7 +8,7 @@ power level (getModemActivityInfo: <0, 0-8, 8-15, 15-20, >20 dBm). Every scene p
 with the -1 phase right before it. A scene lowers the power when, in every valid pair, it moves
 at least DROP_PP points of transmit time out of the >20 dBm level, with the -1 phase at full
 power (at least FULL_PP points there). A back-off that keeps the cap above 20 dBm cannot show in
-the levels; the current is the cross-check then (docs/MTKRADIOEX.md).
+the levels; the current is the cross-check then (doc/mediatek-radio-extension.md).
 """
 import re
 import statistics
