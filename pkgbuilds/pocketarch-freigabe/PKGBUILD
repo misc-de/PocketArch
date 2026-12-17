@@ -1,7 +1,7 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=pocketarch-freigabe
-pkgver=20261216.1318
+pkgver=20261217.1332
 pkgrel=2
 pkgdesc="Approved versions of the packages the Plinius adaptations depend on"
 arch=(aarch64 x86_64)
@@ -22,12 +22,12 @@ conflicts_aarch64=(
 	"at-spi2-core>2.62.2-1"  # linked by pocketarch-gtk3
 	"avahi>1:0.9rc5-2"  # linked by pocketarch-geoclue
 	"bluez-libs>5.88-1"  # linked by pocketarch-pipewire-audio
-	"cairo>1.18.6-1"  # linked by pocketarch-chatty
+	"cairo>1.18.6-1"  # linked by emilia
 	"callaudiod>0.1.99-3"  # linked by pocketarch-gnome-calls
 	"cjson>1.7.19-1"  # linked by lpac
 	"cryptsetup>2.8.9-1"  # linked by pocketarch-crypt
 	"curl>8.24.0-1"  # linked by lpac
-	"dbus>1.16.6-1"  # linked by pocketarch-bluez-obex
+	"dbus>1.16.6-1"  # linked by ofono-sailfish
 	"dconf>51.0-1"  # linked by pocketarch-phosh
 	"espeak-ng>1.52.0-1"  # linked by pocketarch-speech
 	"evince>1:48.6-1"  # linked by pocketarch-phosh
@@ -41,7 +41,7 @@ conflicts_aarch64=(
 	"fuse3>3.18.3-1"  # linked by pocketarch-xdg-desktop-portal
 	"gcr>3.41.2-2"  # linked by pocketarch-gnome-keyring
 	"gcr-4>4.4.1-1"  # linked by pocketarch-gnome-control-center
-	"gdk-pixbuf2>2.44.8-1"  # linked by pocketarch-chatty
+	"gdk-pixbuf2>2.44.8-1"  # linked by emilia
 	"geoclue>2.8.2-2"  # linked by pocketarch-gnome-clocks
 	"geocode-glib>3.26.4-6"  # linked by pocketarch-gnome-clocks
 	"glib2>2.90.2-1"  # linked by audio-hal-bridge
@@ -56,20 +56,21 @@ conflicts_aarch64=(
 	"gom>0.5.6-1"  # linked by pocketarch-gnome-calls
 	"graphene>1.10.8-2.1"  # linked by emilia
 	"gsound>1.0.3-4"  # linked by pocketarch-gnome-bluetooth
+	"gst-plugins-bad-libs>1.28.10-2"  # linked by pocketarch-gtk4
 	"gst-plugins-base-libs>1.28.10-2"  # linked by emilia
 	"gstreamer>1.28.10-2"  # linked by biomd-session
 	"gtk3>1:3.24.52-2"  # linked by pocketarch-libhandy
-	"gtk4>1:4.24.2-1"  # linked by pocketarch-chatty
+	"gtk4>1:4.24.2-1"  # linked by emilia
 	"gtksourceview5>5.22.1-1"  # linked by pocketarch-chatty
 	"harfbuzz>15.2.0-1"  # linked by pocketarch-gtk3
 	"hunspell>1.7.6-1"  # linked by pocketarch-stevia
 	"icu>78.3-1"  # linked by pocketarch-gnome-clocks
 	"jansson>2.15.1-1"  # linked by pocketarch-wayvnc
-	"json-glib>1.10.8-1"  # linked by pocketarch-geoclue
+	"json-glib>1.10.8-1"  # linked by pocketarch-dictate
 	"keyutils>1.6.3-4"  # linked by pocketarch-gnome-online-accounts
 	"krb5>1.22.4-1"  # linked by pocketarch-gnome-control-center
 	"lcms2>2.20-1"  # linked by pocketarch-phoc
-	"libadwaita>1:1.10.0-1"  # linked by pocketarch-chatty
+	"libadwaita>1:1.10.0-1"  # linked by emilia
 	"libbpf>1.8.0-1"  # linked by pocketarch-appaccess
 	"libcap-ng>1.0-1"  # linked by pocketarch-gnome-keyring
 	"libcloudproviders>0.4.2-1"  # linked by pocketarch-gtk3
@@ -112,15 +113,17 @@ conflicts_aarch64=(
 	"libpeas-2>2.2.1-1"  # linked by pocketarch-gnome-calls
 	"libphonenumber>1:9.0.45-2"  # linked by pocketarch-chatty
 	"libpipewire>1:1.6.12-1"  # linked by audio-hal-bridge
+	"libpng>1.6.59-1"  # linked by pocketarch-gtk4
 	"libpulse>17.0+r134+g77d25a1e6-2"  # linked by pocketarch-gnome-control-center
 	"libpwquality>1.4.5-7"  # linked by pocketarch-gnome-control-center
 	"librest>0.10.2-2"  # linked by pocketarch-gnome-online-accounts
 	"librsvg>2:2.63.5-1"  # linked by salutations
 	"libsecret>0.21.8.2-1"  # linked by pocketarch-gnome-calls
 	"libsndfile>1.2.2-4"  # linked by pocketarch-pipewire-audio
-	"libsoup3>3.8.2-1"  # linked by pocketarch-geoclue
+	"libsoup3>3.8.2-1"  # linked by pocketarch-dnsfilter
 	"libspelling>0.4.11-1"  # linked by pocketarch-chatty
 	"libstdc++>16.1.1+r12+g301eb08fa2c5-1"  # linked by audio-hal-bridge
+	"libtiff>4.7.2-2"  # linked by pocketarch-gtk4
 	"libusb>1.0.30-1"  # linked by pocketarch-pipewire-audio
 	"libwacom>2.20.1-1"  # linked by pocketarch-gnome-control-center
 	"libx11>1.8.14-1"  # linked by pocketarch-gnome-control-center
@@ -146,7 +149,7 @@ conflicts_aarch64=(
 	"opus>1.6.1-1"  # linked by pocketarch-pipewire-audio
 	"pacman>7.1.0.r9.g54d9411-4"  # core list
 	"pam>1.7.3-1"  # linked by biomd-pam
-	"pango>1:1.59.0-1"  # linked by pocketarch-chatty
+	"pango>1:1.59.0-1"  # linked by emilia
 	"pcsclite>2.5.5-1"  # linked by pocketarch-wpa_supplicant
 	"phosh>0.59.0-1"  # core list
 	"pipewire>1:1.6.12-1"  # core list
@@ -165,8 +168,8 @@ conflicts_aarch64=(
 	"tinysparql>3.12.0-1"  # linked by pocketarch-gnome-usage
 	"udisks2>2.12.1-1"  # linked by pocketarch-gnome-control-center
 	"upower>1.91.5-1"  # linked by pocketarch-gnome-bluetooth
-	"vulkan-icd-loader>1.4.363.0-1"  # linked by pocketarch-phoc
-	"wayland>1.26.0-1"  # linked by pocketarch-gnome-control-center
+	"vulkan-icd-loader>1.4.363.0-1"  # linked by pocketarch-gtk4
+	"wayland>1.26.0-1"  # linked by hybris-vulkan
 	"webkitgtk-6.0>2.54.5-1"  # linked by salutations
 	"webrtc-audio-processing-1>1.3-6"  # linked by audio-hal-bridge
 	"wireplumber>0.5.21-1"  # core list
