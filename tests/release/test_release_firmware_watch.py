@@ -249,7 +249,7 @@ def test_check_fetches_json_from_the_project_server(check, monkeypatch):
         return Answer(b'{"sources": {}}')
     monkeypatch.setattr(check.urllib.request, "urlopen", urlopen)
     assert check.main(["--quiet"]) == 0
-    assert asked == [("https://plinius.cais.de/security/firmware/ansuz.json", "plinius-firmware-check")]
+    assert asked == [("https://repo.pocketarch.eu/security/firmware/ansuz.json", "plinius-firmware-check")]
 
 
 def test_the_examined_file_of_the_tree_reads(check):

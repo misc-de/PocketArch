@@ -168,7 +168,7 @@ def serve_central(net, signer, data, sig=None):
     net.answers[MOD_URL + ".sig"] = signer.sign(data) if sig is None else sig
 
 
-MOD_URL = "https://plinius.cais.de/security/assessments.json"
+MOD_URL = "https://repo.pocketarch.eu/security/assessments.json"
 
 
 def test_download_central_keeps_a_signed_list(mod, env, signed):
@@ -467,7 +467,7 @@ def test_valid_kernel_cves(mod):
 
 
 def kernel_url(release):
-    return "https://plinius.cais.de/security/kernel/" + release + ".json"
+    return "https://repo.pocketarch.eu/security/kernel/" + release + ".json"
 
 
 def test_download_kernel_cves_quotes_the_release_and_refuses_older_lists(mod, env):

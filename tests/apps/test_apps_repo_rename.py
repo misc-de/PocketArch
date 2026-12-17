@@ -1,8 +1,9 @@
 # plinius-repo-rename and the install script of pocketarch-software that runs it: our repo is
 # [pocketarch] (it was [plinius]), and the AUR is off unless the owner turns it on. pacman.conf
 # gets the section renamed, the sync database moves to the new name; [aur] is dropped once (on
-# the update to 0.12-45 and a new installation), never again later. A second run changes
-# nothing. pacman.conf and the database directory are in tmp_path (PLINIUS_PACMAN_CONF,
+# the update to 0.12-45 and a new installation), never again later. Our old address
+# (plinius.cais.de/repo) moves to repo.pocketarch.eu in the same channel, any other server stays.
+# A second run changes nothing. pacman.conf and the database directory are in tmp_path (PLINIUS_PACMAN_CONF,
 # PLINIUS_PACMAN_DB); chown is a stub.
 
 import subprocess
@@ -157,6 +158,54 @@ def test_only_aur_to_drop(rename):
     assert rename("--drop-aur").stdout == f"plinius-repo-rename: {rename.conf}: [aur] dropped\n"
     assert rename.conf.read_text() == NEW
     assert files(rename.sync) == {"core.db": "core"}
+
+
+# pacman.conf of a phone on our old address, in the channel given
+def on_old_address(path, scheme="https"):
+    return NEW.replace("https://plinius.example.org/repo/beta/aarch64", f"{scheme}://plinius.cais.de/repo/{path}")
+
+
+@pytest.mark.parametrize("scheme", ["https", "http"])
+@pytest.mark.parametrize("path, moved", [
+    ("beta/aarch64", "beta/aarch64"),
+    ("aarch64", "aarch64"),          # stable
+    ("beta/$arch", "beta/$arch"),
+])
+def test_our_old_address_moves_in_the_same_channel(rename, scheme, path, moved):
+    rename.conf.write_text(on_old_address(path, scheme))
+    r = rename()
+    assert r.stdout == f"plinius-repo-rename: {rename.conf}: [pocketarch] is on repo.pocketarch.eu now\n"
+    assert rename.conf.read_text() == NEW.replace("https://plinius.example.org/repo/beta/aarch64",
+                                                  f"https://repo.pocketarch.eu/{moved}")
+    assert rename.conf.stat().st_mode & 0o777 == 0o640
+    assert rename().stdout == ""
+
+
+def test_renamed_and_moved_in_one_run(rename):
+    # A phone that has neither step yet: both in one rewrite of pacman.conf
+    rename.conf.write_text(OLD.replace("https://plinius.example.org/repo/", "https://plinius.cais.de/repo/"))
+    r = rename("--drop-aur")
+    assert r.stdout == (f"plinius-repo-rename: {rename.conf}: [plinius] is [pocketarch] now\n"
+                        f"plinius-repo-rename: {rename.conf}: [aur] dropped\n"
+                        f"plinius-repo-rename: {rename.conf}: [pocketarch] is on repo.pocketarch.eu now\n")
+    assert rename.conf.read_text() == NEW.replace("https://plinius.example.org/repo/", "https://repo.pocketarch.eu/")
+    assert len(rename.bin.calls("chown")) == 1
+
+
+@pytest.mark.parametrize("conf", [
+    # Another server (a project of its own) and names that only look like ours
+    "[pocketarch]\nServer = https://plinius.example.org/repo/aarch64\n",
+    "[pocketarch]\nServer = https://pliniusXcais.de/repo/aarch64\n",
+    "[pocketarch]\nServer = https://plinius.cais.de.example/repo/aarch64\n",
+    "[pocketarch]\nServer = https://plinius.cais.de/images/aarch64\n",
+    # Our address outside our section, and in a comment
+    "[pocketarch]\nServer = https://repo.pocketarch.eu/aarch64\n[mine]\nServer = https://plinius.cais.de/repo/aarch64\n",
+    "[pocketarch]\n#Server = https://plinius.cais.de/repo/aarch64\nServer = https://repo.pocketarch.eu/aarch64\n",
+])
+def test_other_servers_stay(rename, conf):
+    rename.conf.write_text(conf)
+    assert rename().stdout == ""
+    assert rename.conf.read_text() == conf
 
 
 def test_without_pacman_conf(rename):

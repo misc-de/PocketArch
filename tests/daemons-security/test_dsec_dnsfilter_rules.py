@@ -111,8 +111,10 @@ ALLOWED = [f"@@||{name}^" for name in re.findall(
     # ... which an own rule still blocks, unlike the connectivity check
     ("mms.provider.test", "user/mmsd.service", ["||provider.test^"], "BLOCKED_RULE ||provider.test^"),
     # Updates and GPS assistance: by the rules of pocketarch-dnsfilter.install, so gone with them
-    ("plinius.cais.de", None, [], "BLOCKED_UNLISTED -"),
-    ("plinius.cais.de", None, ALLOWED, "ALLOWED_RULE @@||plinius.cais.de^"),
+    ("repo.pocketarch.eu", None, [], "BLOCKED_UNLISTED -"),
+    ("repo.pocketarch.eu", None, ALLOWED, "ALLOWED_RULE @@||repo.pocketarch.eu^"),
+    # Our old address, once allowed by pocketarch-dnsfilter.install, now only by an older rule
+    ("plinius.cais.de", None, ALLOWED, "BLOCKED_UNLISTED -"),
     ("de3.mirror.archlinuxarm.org", None, ALLOWED, "ALLOWED_RULE @@||archlinuxarm.org^"),
     ("ugepodownload.mediatek.com", None, ALLOWED, "ALLOWED_RULE @@||ugepodownload.mediatek.com^"),
     ("archlinux.org", None, ALLOWED, "BLOCKED_UNLISTED -"),
@@ -143,8 +145,8 @@ def test_the_lists_have_no_say_in_an_allowlist(harness, tmp_path):
 
 def test_what_the_allowlist_opens_is_no_exception_with_the_lists(harness, tmp_path):
     # With the blocklists the rules for the phone's services hold as well, MMS is a name like any other
-    assert decide(harness, tmp_path, "plinius.cais.de", rules=ALLOWED,
-                  lists=["||cais.de^"]) == "ALLOWED_RULE @@||plinius.cais.de^"
+    assert decide(harness, tmp_path, "repo.pocketarch.eu", rules=ALLOWED,
+                  lists=["||pocketarch.eu^"]) == "ALLOWED_RULE @@||repo.pocketarch.eu^"
     assert decide(harness, tmp_path, "mms.provider.test", "user/mmsd.service",
                   lists=["||provider.test^"]) == "BLOCKED_LIST L0"
 

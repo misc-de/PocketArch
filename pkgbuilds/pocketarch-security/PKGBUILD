@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-security
 pkgver=0.1
-pkgrel=32
+pkgrel=33
 pkgdesc="Data for the Device Security page: password ratings, known vulnerabilities of the installed packages and the kernel; post-quantum key exchange first in GnuTLS"
 arch=(aarch64 x86_64)
 license=(MIT)
@@ -34,7 +34,7 @@ source=(pwrate.h
 sha256sums=('7ab2f668824978e0cd66daab7e91b566be8d0d4370902ed9325c3849b519e189'
 	'899daeb730c4e1743e01b5f7f232838037873c8c41801a30929a4885fe27a47d'
 	'd9c9f15f389ca092dc0cfe49cf5ce08898dca7a430eab2aefe34a32c1e6e5f60'
-	'f13771b29933068ab70bfe20abde438f95c1b9ea42dd7e1629cf912a7e4814fe'
+	'eca5eab157357ee729941ed0250f00827e8c712b726e4590ab969402d44b6684'
 	'05d07034eacbf3a87993d0ad34610f69183920dc401f75417b4cb8ec645de2a6'
 	'8c6e0ea542407cbd9e3ab69d16d7cf74eb5789e9045b206bdf2a6f6454e987c6'
 	'724d713dcbb66fc0f40b65bb70968d10bd573d7784e79ca36138e1262b51c473'

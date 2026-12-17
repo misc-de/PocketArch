@@ -8,7 +8,7 @@ a mouse), so the right answers are known before the game asks. They come from tw
   floppies (Doom, Doom II, Wolfenstein 3D, Heretic ...) and the Doom engine's configuration.
 - A list of single games (presets.json): the files they are known by, settings for their
   configuration files, DOSBox settings, the start file, or DOS commands that install them.
-  The list is fetched from plinius.cais.de before an installation, so a new game needs no
+  The list is fetched from repo.pocketarch.eu before an installation, so a new game needs no
   package update. It is signed with the key of the package repository; an unsigned or older
   list is not used. The package brings a copy for installing without a network.
 
@@ -30,7 +30,7 @@ import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-URL = "https://plinius.cais.de/dos/presets.json"
+URL = "https://repo.pocketarch.eu/dos/presets.json"
 BUNDLED = Path(__file__).with_name("presets.json")
 CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "plinius-dos-installer"
 USER_AGENT = "Plinius Arch Linux"  # every request says who asks

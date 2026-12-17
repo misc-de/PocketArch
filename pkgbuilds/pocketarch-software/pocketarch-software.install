@@ -4,7 +4,9 @@
 # section in pacman.conf and moves the sync database along. The AUR ([aur], which ALARM's
 # pacman.conf brings) is off unless the owner turns it on under Settings > Apps > Settings: it
 # is dropped once, on the update to 0.12-45 and on a new installation, never again later. A
-# failure there holds no update back: plinius-pkg reads the old name as well.
+# failure there holds no update back: plinius-pkg reads the old name as well. From 0.12-46 on it
+# also moves the Server line from plinius.cais.de/repo to repo.pocketarch.eu (the same channel),
+# on every update, so a pacman.conf written back later moves again; the old address keeps working.
 
 post_install() {
 	# Renamed from plinius-software: on a phone that has it this is an update (pocketarch-transition)

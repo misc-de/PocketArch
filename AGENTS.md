@@ -11,7 +11,7 @@ on GitHub; TECHNICAL.md has the full picture: state, architecture, licenses.
 ## A project of your own
 
 To run this as a project of your own (your signing key, your package server, every package
-built from this tree, nothing prebuilt from plinius.cais.de), follow [FORK.md](FORK.md).
+built from this tree, nothing prebuilt from repo.pocketarch.eu), follow [FORK.md](FORK.md).
 The section below takes the published packages instead.
 
 ## Make an image for your own phone
@@ -24,9 +24,9 @@ user needs a range in `/etc/subuid` and `/etc/subgid`. Plan for about 30 GB in `
 ```
 tools/chroot-init.sh       # aarch64 build chroot from the ALARM tarball → build/chroot
 tools/ut-fetch.sh          # UT build 04112026 from abm.volla.tech → build/ut/04112026 (5 GB download)
-CHANNEL=beta tools/repo-fetch.sh   # our ~150 signed packages from plinius.cais.de → build/repo/local
+CHANNEL=beta tools/repo-fetch.sh   # our ~150 signed packages from repo.pocketarch.eu → build/repo/local
 image/mkimage.sh -a build/ut/04112026/android/android-rootfs.img -P -k ~/.ssh/id_ed25519.pub \
-    -r https://plinius.cais.de/repo/beta/aarch64 -o build/my-plinius.img
+    -r https://repo.pocketarch.eu/beta/aarch64 -o build/my-plinius.img
 ```
 
 - The tree on `main` matches the **beta** channel, not stable: a new package or a new dependency

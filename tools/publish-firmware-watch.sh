@@ -1,7 +1,7 @@
 #!/bin/bash
 # Installs the firmware watch on the project server (tools/firmware-watch): a timer lists the
 # phone's builds on Volla's servers twice a day at
-# https://plinius.cais.de/security/firmware/ansuz.json, which tools/firmware-check.py compares
+# https://repo.pocketarch.eu/security/firmware/ansuz.json, which tools/firmware-check.py compares
 # with the builds examined. Runs the watch once at the end.
 #
 # Usage: FWW_TARGET=root@host [FWW_SSH_PORT=22] [FWW_SSH_OPTS="-o ..."] tools/publish-firmware-watch.sh

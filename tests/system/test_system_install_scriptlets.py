@@ -314,7 +314,7 @@ def test_dnsfilter_restarts_a_running_filter(tmp_path, fake_bin):
 
 
 ALLOWED_SERVICES = "".join(f"@@||{name}^\n" for name in (
-    "plinius.cais.de", "archlinuxarm.org", "dl.flathub.org", "openpgpkey.archlinux.org",
+    "repo.pocketarch.eu", "archlinuxarm.org", "dl.flathub.org", "openpgpkey.archlinux.org",
     "openpgpkey.master-key.archlinux.org", "security.archlinux.org", "uepodownload.mediatek.com",
     "ugepodownload.mediatek.com"))
 
@@ -378,13 +378,46 @@ def test_dnsfilter_update_allows_the_services_once(tmp_path, fake_bin):
 def test_dnsfilter_update_never_overrules_a_rule_of_the_user(tmp_path, fake_bin):
     # An allowing rule beats a blocking one: none for a name the user decided on, also above it
     script, _, state = dnsfilter(tmp_path, fake_bin)
-    mine = ("||flathub.org^\n||uepodownload.mediatek.com^\n@@||plinius.cais.de^\n"
+    mine = ("||flathub.org^\n||uepodownload.mediatek.com^\n@@||pocketarch.eu^\n"
             "||archlinuxarm.org^$app=app/firefox\n")
     (state / "rules").write_text(mine)
     call(script, "post_upgrade", fake_bin, "0.1-19", "0.1-16")
     added = (state / "rules").read_text().removeprefix(mine)
-    gone = ("dl.flathub.org", "||uepodownload.mediatek.com", "plinius.cais.de")
+    gone = ("dl.flathub.org", "||uepodownload.mediatek.com", "repo.pocketarch.eu")
     assert added == "".join(line for line in ALLOWED_SERVICES.splitlines(True) if not any(g in line for g in gone))
+
+
+OLD_REPO_RULE = "@@||plinius.cais.de^\n"
+
+
+@pytest.mark.parametrize("old", ["0.1-19", "0.1-20"])
+def test_dnsfilter_update_follows_the_repository_to_its_new_address(tmp_path, fake_bin, old):
+    # pocketarch-software moves the Server line to repo.pocketarch.eu: allowed where the old one is
+    script, _, state = dnsfilter(tmp_path, fake_bin)
+    rules = state / "rules"
+    rules.write_text("||ads.test^\n" + OLD_REPO_RULE)
+    call(script, "post_upgrade", fake_bin, "0.1-21", old)
+    assert rules.read_text() == "||ads.test^\n" + OLD_REPO_RULE + "@@||repo.pocketarch.eu^\n"
+    assert stat.S_IMODE(rules.stat().st_mode) == 0o600
+    # Once: a rule removed later in Settings stays away
+    rules.write_text(OLD_REPO_RULE)
+    call(script, "post_upgrade", fake_bin, "0.1-22", "0.1-21")
+    assert rules.read_text() == OLD_REPO_RULE
+
+
+@pytest.mark.parametrize("before", [
+    "||ads.test^\n",                            # the old address taken away by the user
+    OLD_REPO_RULE + "||pocketarch.eu^\n",       # the new one blocked by the user
+    OLD_REPO_RULE + "@@||repo.pocketarch.eu^\n",  # already there
+    None,                                        # no rules at all: nothing is written
+])
+def test_dnsfilter_update_leaves_the_users_choice_on_the_repository(tmp_path, fake_bin, before):
+    script, _, state = dnsfilter(tmp_path, fake_bin)
+    rules = state / "rules"
+    if before is not None:
+        rules.write_text(before)
+    call(script, "post_upgrade", fake_bin, "0.1-21", "0.1-20")
+    assert (rules.read_text() if rules.exists() else None) == before
 
 
 def test_dnsfilter_creates_a_missing_state_directory(tmp_path, fake_bin):

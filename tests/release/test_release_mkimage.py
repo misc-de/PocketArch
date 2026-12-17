@@ -596,7 +596,7 @@ def test_check_ours_names_every_missing_package_and_the_channel(tmp_path, fake_b
     first = r.stderr.splitlines()[0]
     assert first.endswith(": plinius-new biomd") and "plinius-old" not in first
     assert "CHANNEL=beta tools/repo-fetch.sh" in r.stderr
-    assert "https://plinius.cais.de/repo/beta/aarch64" in r.stderr
+    assert "https://repo.pocketarch.eu/beta/aarch64" in r.stderr
     assert "tools/build.sh NAME" in r.stderr
 
 

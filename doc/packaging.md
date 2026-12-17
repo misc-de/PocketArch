@@ -10,7 +10,7 @@ in short.
 | Source | Content | Where |
 |---|---|---|
 | ALARM (`core`, `extra`, `alarm`) | most of the system, unchanged | ALARM's mirrors; we change nothing there and mirror nothing |
-| `[pocketarch]` | our packages: the hybris stack, patched upstream apps, programs of our own, device configuration | our signed repository, `https://plinius.cais.de/repo` |
+| `[pocketarch]` | our packages: the hybris stack, patched upstream apps, programs of our own, device configuration | our signed repository, `https://repo.pocketarch.eu` |
 | this Git repository | PKGBUILDs, patches, own sources, build and image scripts | `pkgbuilds/`, `tools/`, `image/` |
 
 The Git repository holds recipes and our own code, no binaries. Every PKGBUILD fetches its

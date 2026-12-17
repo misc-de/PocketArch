@@ -16,14 +16,14 @@
 # A file that fails a check stops the run. Afterwards the fetched versions are what
 # [plinius-local] offers; a package built locally later with tools/build.sh replaces its entry again.
 #
-# Usage: [CHANNEL=stable|beta] [REPO_URL=https://plinius.cais.de/repo] tools/repo-fetch.sh
+# Usage: [CHANNEL=stable|beta] [REPO_URL=https://repo.pocketarch.eu] tools/repo-fetch.sh
 #        [REPO_FETCH_DEST=dir] (default: build/repo/local)
 #        [REPO_FETCH_KEYDIR=dir with plinius.gpg and plinius-trusted] (default: pkgbuilds/pocketarch-keyring)
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 
 channel=${CHANNEL:-stable}
-url=$(channel_dir "$channel" "${REPO_URL:-https://plinius.cais.de/repo}")
+url=$(channel_dir "$channel" "${REPO_URL:-https://repo.pocketarch.eu}")
 dest=${REPO_FETCH_DEST:-$LOCALREPO}
 keydir=${REPO_FETCH_KEYDIR:-$PKGBUILDS/pocketarch-keyring}
 # As plinius-repo-stamp on the phone: an older stamp is a warning there

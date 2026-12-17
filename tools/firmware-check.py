@@ -17,7 +17,7 @@ import os
 import sys
 import urllib.request
 
-URL = "https://plinius.cais.de/security/firmware/ansuz.json"
+URL = "https://repo.pocketarch.eu/security/firmware/ansuz.json"
 EXAMINED = os.path.join(os.path.dirname(os.path.abspath(__file__)), "firmware-watch", "examined")
 TIMEOUT = 10
 SOURCE_NAMES = {"volla-os": "Volla OS", "ubports": "Ubuntu Touch"}

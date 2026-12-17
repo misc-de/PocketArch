@@ -101,7 +101,7 @@ def test_settings_of_a_fresh_install_switch_the_filter_on(live):
     assert unpack(r[3])[0] == 5
     assert unpack(r[4])[0] == 0
     # The phone's own services are allowed by rules the daemon takes as they are
-    assert "@@||plinius.cais.de^" in rules and unpack(r[5])[0] == 1
+    assert "@@||repo.pocketarch.eu^" in rules and unpack(r[5])[0] == 1
     assert file_mode(live.state / "rules") == 0o600
 
 

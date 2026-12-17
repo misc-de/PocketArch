@@ -14,21 +14,23 @@ _rules=/var/lib/plinius-dnsfilter/rules
 # lets through besides names the filter always allows. Not by the service that asks: every app of
 # Android asks as waydroid-container.service.
 _allowed=(
-	# Updates and apps: our repository (also the list of CVEs), Arch Linux ARM and its mirrors, Flathub
-	plinius.cais.de archlinuxarm.org dl.flathub.org
+	# Updates and apps: our repository (also the list of CVEs, web apps and DOS games), Arch Linux
+	# ARM and its mirrors, Flathub
+	repo.pocketarch.eu archlinuxarm.org dl.flathub.org
 	# pacman's keys, Arch's security notices
 	openpgpkey.archlinux.org openpgpkey.master-key.archlinux.org security.archlinux.org
 	# GPS assistance (plinius-epo)
 	uepodownload.mediatek.com ugepodownload.mediatek.com
 )
 
-# Adds the rules for _allowed. A name with a rule of the user, for itself or for a domain above it,
-# is left alone: an allowing rule would beat a blocking one.
+# Adds the rules for the names given, without any for _allowed. A name with a rule of the user, for
+# itself or for a domain above it, is left alone: an allowing rule would beat a blocking one.
 _allow_services() {
 	local name domain text=
+	(($#)) || set -- "${_allowed[@]}"
 	mkdir -p "${_rules%/*}"
 	chmod 700 "${_rules%/*}"
-	for name in "${_allowed[@]}"; do
+	for name; do
 		domain=$name
 		while [[ $domain == *.* ]]; do
 			if [[ -e $_rules ]] && grep -qxF -e "||$domain^" -e "@@||$domain^" "$_rules"; then
@@ -81,6 +83,11 @@ post_upgrade() {
 	# Before 0.1-19 they were allowed without a rule. Only once: a rule removed in Settings stays away
 	if (($(vercmp "$2" 0.1-19) < 0)); then
 		_allow_services
+	fi
+	# Our repository moved to repo.pocketarch.eu with 0.1-21 (pocketarch-software moves the Server
+	# line). It is allowed where the old address still is: one the user took away stays so
+	if (($(vercmp "$2" 0.1-21) < 0)) && [[ -e $_rules ]] && grep -qxF '@@||plinius.cais.de^' "$_rules"; then
+		_allow_services repo.pocketarch.eu
 	fi
 	# A running filter gets the new version; one that is off is started on demand anyway
 	if systemctl -q is-active plinius-dnsfilter.service 2>/dev/null; then

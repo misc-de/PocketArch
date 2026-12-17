@@ -157,7 +157,7 @@ check_ours() {
 	((${#missing[@]} == 0)) && return 0
 	die "not in $LOCALREPO: ${missing[*]}
   This tree is newer than the packages there. The tree on main matches the beta channel:
-    CHANNEL=beta tools/repo-fetch.sh, and -r https://plinius.cais.de/repo/beta/aarch64
+    CHANNEL=beta tools/repo-fetch.sh, and -r https://repo.pocketarch.eu/beta/aarch64
   or build what is missing yourself: tools/build.sh NAME (one package per call),
   or everything: tools/build-all.sh (a project of your own, FORK.md)"
 }

@@ -2,11 +2,11 @@
 
 pkgname=pocketarch-webapps
 pkgver=0.1
-pkgrel=4
+pkgrel=5
 pkgdesc="Catalog of web apps with their starting settings, by country and language, for Settings > Apps > Web Apps"
 arch=(any)
 license=(MIT)
-# The catalog (catalog.json) is published signed on plinius.cais.de (tools/publish-webapps.sh),
+# The catalog (catalog.json) is published signed on repo.pocketarch.eu (tools/publish-webapps.sh),
 # so a new entry needs no package update; this copy is for the time before the first download
 # and without a network. plinius-webapps-catalog fetches and checks the published one and prints
 # the entries for the phone's language and country to pocketarch-gnome-control-center.
@@ -21,7 +21,7 @@ source=(plinius-webapps-catalog
 	catalog.json
 	webapps-icons.tar
 	LICENSE)
-sha256sums=('f03c8e5552e6a0636f3b5b58fcaea83b5fbc14741d4614dcbfe058e370ee071a'
+sha256sums=('f591e931c98f94fdb6b9d7414014e1a94713e4389b5b54a49d24e8433b3a270b'
 	'3ac308a6ffa21f4a17f7939dc387e27695464a97c988d17def5f0671768402ef'
 	'd2687a542394e0a1b0b55511a9ecf8e072e8281362a9a20ec757e7c0d38d8918'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')

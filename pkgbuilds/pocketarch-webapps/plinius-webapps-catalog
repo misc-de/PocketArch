@@ -67,11 +67,11 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 USER_AGENT = "Plinius Arch Linux"  # every request says who asks
-URL = "https://plinius.cais.de/webapps/catalog.json"
+URL = "https://repo.pocketarch.eu/webapps/catalog.json"
 BUNDLED = Path("/usr/share/plinius-webapps/catalog.json")
 CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "plinius-webapps"
 ICONS = Path("/usr/share/plinius-webapps/icons")
-ICON_URL = "https://plinius.cais.de/webapps/icons/{id}.png"
+ICON_URL = "https://repo.pocketarch.eu/webapps/icons/{id}.png"
 MAX_ICON = 256 << 10
 ICON_FETCHES = 8
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"

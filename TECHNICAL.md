@@ -253,7 +253,7 @@ tools/chroot-init.sh       # aarch64 build chroot from Arch Linux ARM (build/chr
 tools/ut-fetch.sh          # vendor images and boot images of the matching UT build → build/ut/04112026
 CHANNEL=beta tools/repo-fetch.sh   # our signed packages from the published repository → build/repo/local
 image/mkimage.sh -a build/ut/04112026/android/android-rootfs.img -P -k ~/.ssh/id_ed25519.pub \
-    -r https://plinius.cais.de/repo/beta/aarch64 -o build/my-plinius.img
+    -r https://repo.pocketarch.eu/beta/aarch64 -o build/my-plinius.img
 ```
 
 The tree on `main` matches the beta channel: new packages and dependencies reach beta with their

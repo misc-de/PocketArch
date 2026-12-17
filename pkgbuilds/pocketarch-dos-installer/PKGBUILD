@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-dos-installer
 pkgver=0.1
-pkgrel=19
+pkgrel=20
 pkgdesc="Installs MS-DOS games from floppy disk images, CDs, archives or GOG installers, each with a launcher and the game's icon"
 arch=(any)
 license=(MIT)
@@ -136,7 +136,7 @@ sha256sums=('8f227261a499571556a36964be662c64e4564066f02386fcc764274d048c6517'
 	'4ecfeb7c72553202d88b18587ab2b877a93bed33f15b17d31c770f10cb700dec'
 	'7a0dd02e01fd7d3a14813aff47921060df8ec4351ec21429f9709cf5dada1499'
 	'9539c5955843d40560530d80e74069d58189a53a3481a2b1ac9af44f3e291004'
-	'8a89014d91426934facba8dbcad2f8967a91daeff406253bbe683d85f7e00c1a'
+	'f261e4ecbc0bb8919e85d05b20191d75cb5e19e1f5e274000136487a53970178'
 	'bc89e0848dcd546da6f5cf67171a606074e8b31eaefeb97b8ac7429d5de7161f'
 	'9cfab4d1d7b889d7a7ed63048be60d5c7cde59f4077802ad6ecc6fde8131f56d'
 	'621326e1c3031b6801e968da478ac1956bc5f31d8c89b8869b0a2fbaf10f0e30'

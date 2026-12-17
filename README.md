@@ -381,9 +381,9 @@ takes you seriously: it is your phone, so you get to know its weak spots too.
 <details>
 <summary><b>Which connections does the phone make by itself?</b></summary>
 
-Every 4 hours it looks for updates (our repository on plinius.cais.de and the servers of Arch Linux
+Every 4 hours it looks for updates (our repository on repo.pocketarch.eu and the servers of Arch Linux
 ARM), several times a day it loads the list of known vulnerabilities (Arch Linux security tracker
-and plinius.cais.de), once a week the keys that sign Arch Linux's packages, and it sets its clock
+and repo.pocketarch.eu), once a week the keys that sign Arch Linux's packages, and it sets its clock
 from the Arch Linux time servers of pool.ntp.org. NetworkManager regularly asks ping.archlinux.org
 whether the internet is reachable; that is how it recognises Wi-Fi networks with a login page. The
 DNS filter loads its block lists from their authors.

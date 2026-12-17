@@ -2,8 +2,8 @@
 
 This guide takes you from a clone of this repository to a project you run yourself: your own
 signing key, your own package server, every package built from this tree on your own machine,
-images for your phones. Nothing prebuilt is taken from plinius.cais.de, and your phones trust
-only your key. If you only want an image for your own phone with the published packages,
+images for your phones. Nothing prebuilt is taken from our server (repo.pocketarch.eu), and your
+phones trust only your key. If you only want an image for your own phone with the published packages,
 [AGENTS.md](AGENTS.md#make-an-image-for-your-own-phone) is the shorter way.
 
 The phone here is the Volla Phone Plinius (`ansuz`) with an unlocked bootloader. Images are written to
@@ -39,14 +39,15 @@ git clone https://github.com/misc-de/PocketArch.git my-pocketarch
 cd my-pocketarch
 ```
 
-Three packages fetch signed data from plinius.cais.de on the phone: the web app catalog
+Three packages fetch signed data from repo.pocketarch.eu on the phone: the web app catalog
 (`pocketarch-webapps`), the security assessments (`pocketarch-security`) and the DOS game presets
 (`pocketarch-dos-installer`). They check the signature against the repository key, which will be
-yours. With your key, data signed by plinius.cais.de is refused and these three features stay
-empty. Point them at your server:
+yours. With your key, data signed by us is refused and these three features stay
+empty. The DNS filter (`pocketarch-dnsfilter`) lets our server through by name; give it yours.
+Point them at your server:
 
 ```
-grep -rl plinius.cais.de pkgbuilds tools tests
+grep -rlE 'repo\.pocketarch\.eu|plinius\.cais\.de' pkgbuilds tools tests
 ```
 
 In each package you change, bump `pkgrel` and run `updpkgsums` in its directory. The tests that
