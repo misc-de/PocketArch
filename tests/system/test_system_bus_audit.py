@@ -1,6 +1,6 @@
 # tools/bus-audit.sh with its logger (runs on the phone as root) and its report: the inventory of
 # who uses oFono and ModemManager on the system bus and which Wayland clients bind phoc's
-# privileged globals (docs/PLAN-SANDBOX.md B2, phoc log week). The logger watches a private
+# privileged globals (doc/confinement.md). The logger watches a private
 # dbus-daemon of the test with stand-ins for oFono and ModemManager; phoc's journal lines come
 # from a file; bus-audit.sh talks to a fake ssh and sudo.
 

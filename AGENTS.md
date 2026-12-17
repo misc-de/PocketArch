@@ -73,7 +73,7 @@ image/mkimage.sh -a build/ut/04112026/android/android-rootfs.img -P -k ~/.ssh/id
 | `image/` | `mkimage.sh` (the image), QEMU preview and its tests |
 | `tools/` | build chroot, package builds, boot files, signing, publishing, probes; `lib.sh` holds the shared paths |
 | `tests/` | host-side tests (pytest, C harnesses); `tests/README.md` explains the areas |
-| `doc/` | one page per topic in more depth (boot chain, emergency calls, radio extension and SAR, service sandboxes, Wi-Fi calling); `doc/README.md` maps comments that still name `docs/…` (notes not in the repository) to these pages |
+| `doc/` | one page per topic in more depth (boot chain, packaging and updates, standby, confinement, service sandboxes, emergency calls, radio extension and SAR, Wi-Fi calling); `doc/README.md` maps comments that still name `docs/…` (notes not in the repository) to these pages |
 | `assets/` | diagrams of TECHNICAL.md |
 | `build/` | everything generated: chroots, caches, repos, images (not versioned) |
 

@@ -45,7 +45,7 @@ def test_no_key_in_both_files():
 
 def test_ptrace_only_for_root():
     # Yama 2: a program the person runs cannot start Messages or Phone as its child and take it
-    # over with their AppArmor label (docs/PLAN-SANDBOX.md B0)
+    # over with their AppArmor label (doc/confinement.md)
     assert settings(DEVICE / "60-plinius-hardening.conf")["kernel.yama.ptrace_scope"] == "2"
 
 

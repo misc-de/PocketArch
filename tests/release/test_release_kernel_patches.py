@@ -48,7 +48,7 @@
 # CVE-2026-143136 (0012): direct GRO pulls invalidate frag0 first, and dev_gro_receive() copies
 # from frag0 only while frag0_len is set; gro.h stays as it is.
 #
-# 6.1.194-4, patch 0013 (no CVE, docs/PLAN-SANDBOX.md B0): an unconfined task of a regular user
+# 6.1.194-4, patch 0013 (no CVE, doc/confinement.md): an unconfined task of a regular user
 # (uid 1000-60000) without CAP_MAC_ADMIN may not change its AppArmor profile, so a label names a
 # program; system accounts (systemd's AppArmorProfile= after User=) and queries keep it.
 #

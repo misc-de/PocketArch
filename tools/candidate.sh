@@ -1,6 +1,6 @@
 #!/bin/bash
 # Checks whether our packages still work with the current state of the mirrors, before an
-# approval (docs/PAKETIERUNG.md, "Prüf-Pipeline"). Runs without the device, in a fresh overlay
+# approval (doc/packaging.md, "The candidate check"). Runs without the device, in a fresh overlay
 # copy of the build chroot:
 #   1. resolution: every package of the local repo (except pocketarch-freigabe) installs together
 #      with the current mirror state, the image selection included

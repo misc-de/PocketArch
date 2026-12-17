@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Writes the approval (Freigabe) for ARCH into pkgbuilds/pocketarch-freigabe/PKGBUILD
-(docs/PAKETIERUNG.md).
+(doc/packaging.md).
 
 Coupled packages are
   - the packages of the libraries our compiled packages are linked against

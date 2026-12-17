@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Shows what is waiting in the maintenance of our packages (docs/PAKETIERUNG.md, section 4).
+"""Shows what is waiting in the maintenance of our packages (doc/packaging.md, "The candidate check").
 
 Three questions, one report:
   1. Upstream: is there a newer release (tag) of the project a package builds from, or has the

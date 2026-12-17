@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks our packages for file conflicts with ALARM (rule 2 in docs/PAKETIERUNG.md).
+"""Checks our packages for file conflicts with ALARM (doc/packaging.md, "Rules for our packages").
 
 Usage: tools/check-conflicts.py DB-DIR PACKAGE.pkg.tar.* [...]
 DB-DIR contains core/extra/alarm.files.tar.gz from an ALARM mirror (x86_64: core/extra).

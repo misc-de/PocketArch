@@ -1,7 +1,7 @@
 #!/bin/bash
-# The inventory before the narrower oFono rule and phoc's enforce mode (docs/PLAN-SANDBOX.md B2,
-# phoc log week): installs a passive logger on the phone that runs as root, survives updates and
-# restarts and ends by itself, fetches its log and sums it up.
+# Who uses the modem services and phoc's privileged globals (doc/confinement.md, "Bus audit"):
+# installs a passive logger on the phone that runs as root, survives updates and restarts and
+# ends by itself, fetches its log and sums it up.
 #
 # Usage: tools/bus-audit.sh start [DAYS]   logger on, ends by itself after DAYS (default 7)
 #        tools/bus-audit.sh status         whether it runs, until when, size of its log

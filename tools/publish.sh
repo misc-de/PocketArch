@@ -1,6 +1,6 @@
 #!/bin/bash
-# Publishes the current state of the local repo as the signed repo [pocketarch] (docs/PAKETIERUNG.md,
-# hosting), into the channel beta: build/repo/plinius/beta/<arch>/. After testing on a phone,
+# Publishes the current state of the local repo as the signed repo [pocketarch] (doc/packaging.md,
+# "Channels"), into the channel beta: build/repo/plinius/beta/<arch>/. After testing on a phone,
 # tools/release.sh takes that state over to stable (build/repo/plinius/<arch>/), then
 # tools/upload-repo.sh brings both to the web server. Devices get stable configured via
 # image/mkimage.sh -r; beta is a switch under Settings → Apps → Settings.

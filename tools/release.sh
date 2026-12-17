@@ -1,5 +1,5 @@
 #!/bin/bash
-# Takes the published beta state of [pocketarch] over to stable (docs/PAKETIERUNG.md, hosting):
+# Takes the published beta state of [pocketarch] over to stable (doc/packaging.md, "Channels"):
 # the same signed packages and the same signed database, so no package is signed again. Only the
 # freshness stamp of stable (pocketarch.stamp, see write_stamp in lib.sh) is signed anew, which
 # takes the passphrase. The Android image of beta (android.json and its files, see

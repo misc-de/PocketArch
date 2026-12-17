@@ -1,0 +1,292 @@
+# Confinement of apps and the session
+
+Native apps run as the person's own user, like the shell, the keyboard and the terminal. What
+keeps one app from acting for another is therefore not the user account but the AppArmor label a
+process carries: services that do something costly or private (send an SMS, place a call, hand
+out the screen or the clipboard) look at the label of the caller and trust only a few. The kernel
+makes sure a program cannot take a label it was not started with, and for an SMS or a call through
+ModemManager's API any other program has to ask the person first.
+
+This page covers the user session and the apps. The systemd sandboxes of the system services are
+on [service-sandboxes.md](service-sandboxes.md); emergency calls, which never wait for any of the
+checks below, on [emergency-calls.md](emergency-calls.md).
+
+## The parts
+
+| Part | Package | What it does |
+|---|---|---|
+| `change_profile` only for system accounts | `plinius-kernel` | an unconfined process of a person cannot choose an AppArmor profile |
+| `kernel.yama.ptrace_scope = 2` | `plinius-device` | only root may trace a process |
+| AppArmor profiles | `pocketarch-apparmor`, `pocketarch-waydroid` | confinements of services, and labels for the programs services trust |
+| Consent for SMS, calls and USSD | `ofono2mm`, `pocketarch-appaccess` | a program without a trusted label that uses ModemManager's API gets a question on the phone |
+| Requests from outside | `pocketarch-chatty`, `pocketarch-gnome-calls` | other programs cannot make Messages send or Phone dial |
+| Privileged Wayland globals | `pocketarch-phoc` | a list of the clients that may get them |
+| Watching | `tools/aa-denials.sh`, `tools/bus-audit.sh` | what profiles logged, who uses the modem and the privileged globals |
+
+## Kernel
+
+The kernel is built with AppArmor as the default security module, with Yama and with Landlock
+(`CONFIG_SECURITY_YAMA`, `CONFIG_SECURITY_LANDLOCK`, set in `prepare()` of `plinius-kernel`).
+
+### Who may choose a profile
+
+Plain AppArmor lets every unconfined process switch itself into any loaded profile
+(`change_profile`, or `change_onexec` for the next `exec`). A label would then say nothing about
+the program behind it. In this kernel `aa_change_profile()` in `security/apparmor/domain.c`
+refuses that to an unconfined task of a regular user, uid 1000 to 60000 (systemd's range for
+people), unless it holds `CAP_MAC_ADMIN`. The refusal is `EPERM` and is audited as
+"unconfined regular user". Queries (`AA_CHANGE_TEST`) stay allowed, and confined tasks follow the
+`change_profile` rules of their profile as before. Package comments call this change
+"plinius-kernel 0013"; it is part of the kernel source commit now, not a patch file.
+
+System accounts keep the choice on purpose: systemd enters `AppArmorProfile=` of a service after
+it has switched to the service's `User=`, without capabilities, so a check on `CAP_MAC_ADMIN`
+alone would start every such service without its profile. For the same reason a person's service
+manager (`systemd --user`) cannot put a user unit into a profile. Programs of the person get their
+profile by attachment to their path instead.
+
+`tests/release/test_release_kernel_patches.py` checks the uid range, the condition and its place
+in `aa_change_profile()` (after the request is known, before any label is parsed or replaced).
+
+### Kernel settings
+
+`plinius-device` installs `60-plinius-hardening.conf` to `/usr/lib/sysctl.d`:
+
+| Setting | Value | Why |
+|---|---|---|
+| `kernel.yama.ptrace_scope` | 2 | ptrace only with `CAP_SYS_PTRACE`. With the kernel's default (1) a program could start Messages or Phone as its own child and take it over, label included. `gdb` and `strace` need root. |
+| `kernel.dmesg_restrict` | 1 | the kernel log only for root |
+| `kernel.unprivileged_bpf_disabled` | 2 | no `bpf()` without `CAP_BPF`/`CAP_SYS_ADMIN`; root may set it back without a reboot |
+| `net.core.bpf_jit_harden` | 2 | constant blinding for every BPF program |
+| `dev.tty.ldisc_autoload` | 0 | line disciplines load only with `CAP_SYS_MODULE` |
+| `fs.suid_dumpable` | 0 | no core dumps of setuid programs |
+| `fs.protected_fifos`, `fs.protected_regular` | 2 | also in group-writable sticky directories |
+| `net.ipv4.conf.{all,default}.send_redirects`, `…secure_redirects`; `net.ipv4.conf.default.accept_redirects`, `net.ipv6.conf.default.accept_redirects` | 0 | the phone is no router, ICMP redirects change nothing |
+
+io_uring is off by default in the kernel source itself (`kernel.io_uring_disabled` starts at 2):
+the option cannot be left out of the build without changing a structure the vendor modules use.
+
+`tests/system/test_system_sysctl.py` checks that every line parses as `key = value` (systemd-sysctl
+would skip a broken line with only a warning), that no key is set twice, and that ptrace, the
+kernel log, BPF and `suid_dumpable` keep these values.
+
+## AppArmor profiles
+
+`pocketarch-apparmor` brings the phone's own profiles to `/usr/share/plinius-apparmor/profiles`.
+`plinius-apparmor.service` loads them before `sysinit.target` through `plinius-apparmor-load`,
+one by one, so a profile the parser rejects does not keep out the others. Arch's
+`apparmor.service` with its roughly 150 profiles stays off: they were never tried on this phone
+(the Android container, the lock screen's `unix_chkpwd`, the hotspot's `dnsmasq`).
+
+- **System services** enter their profile through a drop-in,
+  `<unit>.service.d/80-plinius-apparmor.conf` with `AppArmorProfile=-plinius.<name>`. The `-`
+  lets a service start even when its profile is not loaded.
+- **Programs of the person** (apps, user units) are attached by their path, the only way left
+  after the kernel change above.
+- **Updates** load the profiles through `systemctl restart plinius-apparmor.service`: pacman may
+  run in an SSH session, whose label may not load policy. Only without systemd (the image build's
+  chroot) the loader runs directly. A program already running keeps its old state until it starts
+  again.
+- **Switches:** `/etc/plinius-apparmor/off` loads nothing; `/etc/plinius-apparmor/complain` loads
+  every profile in complain mode, whatever the profile says.
+- **Messages:** the package enables `systemd-journald-audit.socket` with `Audit=keep`, so
+  AppArmor's records reach the journal whole instead of through the rate-limited kernel log,
+  without switching on the kernel's system call auditing.
+- **Settings:** the Access Control page of the Security panel in GNOME Settings lists every profile with
+  its mode and compares the loaded ones with `/usr/share/plinius-apparmor/expected`.
+
+A new confinement starts in complain mode: it blocks nothing and logs every access beyond its
+rules. `tools/aa-denials.sh [SINCE] [PROFILE]` collects those messages from the phone's journal
+and sums them up per profile, operation, access and object; once the rules hold everything the
+service did, the profile goes to enforce.
+
+### Confinements of services
+
+| Profile | Program | Entered by | Mode |
+|---|---|---|---|
+| `plinius.avahi-daemon` | mDNS | drop-in | enforce |
+| `plinius.dnsfilter` | `plinius-dnsfilter` | drop-in | enforce |
+| `plinius.geoclue` | geoclue | drop-in | enforce |
+| `plinius.netlogd` | `plinius-netlogd` | drop-in | enforce |
+| `plinius.bluetoothd` | bluetoothd | drop-in | complain (logs) |
+| `plinius.cupsd` | cupsd | drop-in | complain (logs) |
+| `plinius.gnss-nmea-bridge` | `gnss-nmea-bridge` | drop-in | complain (logs) |
+| `plinius.nfcd` | nfcd | drop-in | complain (logs) |
+| `plinius.ofonod` | ofono | drop-in | complain (logs) |
+| `plinius.ofono2mm` | ofono2mm (`ModemManager.service`) | drop-in | complain (logs) |
+| `plinius.wpa_supplicant` | wpa_supplicant | drop-in | complain (logs) |
+| `plinius.mmsd` | `/usr/lib/mmsd/main.py` (user unit) | path | complain (logs) |
+| `plinius.obexd` | `/usr/lib/bluetooth/obexd` (user unit) | path | complain (logs) |
+| `plinius.waydroid` | Android in the Waydroid container | `lxc.apparmor.profile` | enforce |
+
+All of them have `attach_disconnected`: the services run in mount namespaces of their own, and
+without the flag AppArmor refuses their paths there even in complain mode. ofono and ofono2mm
+carry emergency calls, where a missing rule must never block one.
+
+`plinius.waydroid` comes with `pocketarch-waydroid` and is loaded with the others. Android's root
+is the phone's root in a privileged container; the profile allows everything inside the container
+and denies the ways out: file systems that reach the kernel or the phone's devices (configfs,
+debugfs, tracefs), mounts that would show `/proc` or `/sys` somewhere else, and writes to the
+kernel's settings beyond the container's own.
+
+### Labels
+
+Some profiles confine almost nothing. They exist so that a service can tell who calls it:
+
+| Label | Program | Entered by | Mode | Trusted by, for |
+|---|---|---|---|---|
+| `plinius.chatty` | `/usr/bin/chatty` (Messages) | path | enforce | ofono2mm: SMS, calls and USSD without a question |
+| `plinius.calls` | `/usr/bin/gnome-calls` (Phone) | path | enforce | ofono2mm: SMS, calls and USSD without a question |
+| `plinius.wireplumber` | `/usr/bin/wireplumber` | path | enforce | ofono2mm: `Voice.CreateCall` alone, while enforced (a number dialed on a paired car or headset comes through PipeWire's hands-free gateway) |
+| `plinius.ai` | `/usr/lib/plinius-ai/plinius-ai-assistant` (voice assistant) | path | enforce | Messages: `org.plinius.Chatty1.SendSms`; Phone: `org.plinius.Calls1.Dial` |
+| `plinius.ssh` | every SSH session | sshd's drop-in | complain | ofono2mm: SMS, calls, USSD (PhoneBridge's agent and `mmcli` over SSH) |
+| `plinius.phosh` | `/usr/lib/phosh/phosh` | path | complain | phoc: privileged Wayland globals |
+| `plinius.stevia` | `/usr/bin/phosh-osk-stevia` | path | complain | phoc: privileged Wayland globals |
+
+The application labels (`chatty`, `calls`, `wireplumber`, `ai`, `phosh`, `stevia`) allow
+everything except what would let another program run its code under them:
+
+- no executable mappings (`m`) from places a program of the person can write to: the home
+  directory, `/tmp`, `/var/tmp`, `/dev/shm` and `/run/user`. No `LD_PRELOAD` library, plugin or
+  module from there;
+- programs they start get their own profile or none (`pux`), never the label;
+- no `change_profile`.
+
+The voice assistant is a Python program; its interpreter runs with `-I`, so `PYTHONPATH` and the
+person's site-packages are ignored.
+
+`plinius.ssh` holds the session from `sshd-session` and PAM to the shell and whatever runs in it,
+as root or as the person. Programs with a profile of their own get it when the session starts
+them (`pix`), the rest keep the label. A session may only drop the label (`unconfined`) or enter
+the Android container's (`plinius.waydroid`, for `lxc-attach`). An app on the phone does not run
+under sshd and cannot change its profile, so it cannot get this label. Logging in over SSH takes a
+key of the owner and comes only from the networks chosen in Settings (`pocketarch-ssh`, see
+[service-sandboxes.md](service-sandboxes.md#left-out-on-purpose)).
+
+Together with the kernel rule and Yama 2, a label names the program that holds it: another program
+of the person can neither choose the label, nor start the program as its child and trace it, nor
+load its own code into it.
+
+`tests/system/test_system_printer_apparmor.py` checks the loader (each profile on its own, the
+switches, an inactive kernel), that `expected` lists exactly the packaged profiles, that every
+drop-in names a packaged profile, that the person's programs attach by path and no user unit is
+put into a profile, the rules of the trusted labels (enforce, the `deny … m` places, `pux`, no
+`change_profile`, no inherit) and the two exits of `plinius.ssh`.
+
+## SMS, calls and USSD
+
+ofono2mm offers ModemManager's API on top of oFono, and it is what Messages, Phone and other apps
+use. Every method call there first goes through polkit (the table in `ofono2mm/authorization.py`
+follows ModemManager's own; root needs none). On top of that, three kinds of call need the
+consent of the person every time, not covered by polkit's cache:
+
+- `Messaging.Create` (ofono2mm sends on it),
+- `Voice.CreateCall`,
+- `Ussd.Initiate` and `Ussd.Respond`.
+
+ofono2mm reads the sender's label with `GetConnectionCredentials`. root and the trusted labels
+above go through. Any other sender makes ofono2mm call
+`org.plinius.AppAccess1.Ask(label, pid, "sms"|"call", number)` on `plinius-appaccessd` (a USSD
+request is a call, its detail `USSD <request>`) and wait up to 65 s. No answer, an error or no
+daemon: refused, with `Error.Core.Unauthorized` as for a polkit refusal. An emergency call never
+waits for consent.
+
+### The question
+
+`plinius-appaccessd` takes `Ask` from root only. It knows an app only by what the kernel vouches
+for: a process in an enforced profile cannot run another program than its profile lets it, so its
+executable (`/proc/<pid>/exe`) names it, and the desktop file in `/usr/share/applications` whose
+`TryExec` (else the first word of `Exec`) is that executable gives its application id. Policy and
+counts are kept under that id, as for camera and microphone. Any other process has no id: it is
+asked about every time, and "Allow Once" holds only for that process (pid, start time, executable
+and label) until it ends.
+
+The question goes only to the agent (`plinius-appaccess-agent`) registered by the account the
+process runs as, and appears as Phosh's access dialog with the number:
+
+| Answer | Effect |
+|---|---|
+| Allow Once | for this process, until it ends |
+| Always Allow | the app's policy becomes allow; only for an app with an id, and only an administrator (group `wheel`) may give it |
+| Don't Allow | refused; from an administrator it also becomes the app's policy |
+| no agent | refused at once |
+| no answer within 60 s | refused, the question is taken back |
+| phone locked, or the session in front is not this account's | refused at once, with a notification that says what was blocked |
+
+The dialog names an app by its desktop file and a process without an id by the path of its
+executable, never by its cgroup or a desktop file it chose itself. The number is shown with digits
+and dial characters only ("?" for anything else), so no text of the app reads as the system's.
+GNOME Settings shows the rows "SMS" and "Calls" on an app's page once it has a policy or a count
+for them.
+
+### Messages and Phone on request of others
+
+Requests from other programs on the session bus:
+
+- **Phone** (`pocketarch-gnome-calls` 0006): a `tel:` or `sip:` URI, `app.dial`, `app.dial-*`
+  and `--dial` from outside only fill in the dial pad with the window shown; the person taps Call.
+  This holds for emergency numbers too, which stay one tap away. The call buttons inside Phone
+  (contacts, history) dial as before. `org.plinius.Calls1.Dial` dials at once, but only for a
+  caller with the label `plinius.ai`; anyone else gets `org.plinius.Calls1.Error.NotAllowed`.
+- **Messages** (`pocketarch-chatty` 0003): `org.plinius.Chatty1.SendSms(number, text)` sends as if
+  typed into the chat with that number, only for `plinius.ai`; anyone else gets
+  `org.plinius.Chatty1.Error.NotAllowed`.
+
+The assistant uses both after the person confirmed by voice. It never talks to ModemManager
+itself, so `plinius.ai` is not on ofono2mm's list.
+
+Tests: `tests/telephony/test_ofono2mm_authorization.py`, `tests/daemons-security/test_dsec_appaccess.py`
+(daemon and agent), `tests/telephony/test_calls_dial_from_outside.py`,
+`tests/telephony/test_chatty_send_sms.py`.
+
+## Privileged Wayland globals
+
+Some Wayland globals of phoc give a client power over others: virtual pointer and keyboard, screen
+capture (screencopy, image-copy-capture with its output source, export-dmabuf), the clipboard
+(data-control), the input method, layer shell, window lists (foreign toplevel), output management,
+power and gamma control, keyboard shortcut inhibition, phosh-private, and the camera over the lock
+screen (`plinius_lock_camera_manager_v1`). `pocketarch-phoc` 0052 filters them by a list.
+
+- A client is known by the AppArmor label of its Wayland socket (`SO_PEERSEC`).
+- Flatpak apps (with a security context) never get these globals; the session phoc starts itself
+  (`-E`) always does.
+- The list is `/usr/share/phoc/plinius-privileged.conf`; a copy in `/etc/phoc/` counts instead.
+  phoc reads it once at start.
+
+| Mode | Effect |
+|---|---|
+| `off` | every client gets them, as in upstream phoc |
+| `log` | every client gets them; the first bind of each global by a client not on the list is logged with pid, program and label (journal, tag `phoc`) |
+| `enforce` | only clients on the list see them; without AppArmor, or when a label cannot be read, a client is only logged |
+
+The file sets the mode. Its list names `plinius.phosh`, `plinius.stevia`,
+`plinius.wayvnc` (PhoneBridge's VNC) and `plinius.screenshot`; `pocketarch-apparmor` provides the
+first two. Tests: `tests/desktop/test_desktop_phoc_privileged.py`.
+
+## Bus audit
+
+`tools/bus-audit.sh` records who uses the modem services and the privileged globals, the inventory
+the lists above are drawn from. It runs from the PC:
+
+```
+tools/bus-audit.sh start [DAYS]   # logger on the phone, ends by itself after DAYS (1-31, default 7)
+tools/bus-audit.sh status         # whether it runs, until when, size of its log
+tools/bus-audit.sh fetch          # log to build/bus-audit/; once the logger has ended and the copy checks out, removed from the phone
+tools/bus-audit.sh stop           # logger off and gone; the log stays until fetch
+```
+
+What needs root runs through `sudo` (one PIN per command), with the script passed inside the
+command line, so nothing of it lies in a file the person's account could change first. The logger
+(`tools/bus-audit-logger.py`, `plinius-busaudit.service`) runs as root from
+`/var/lib/plinius-busaudit` (0700, root's alone); unit and script belong to no package, so updates
+leave them alone. It only watches and sends nothing to oFono or ModemManager:
+
+- every caller and method on `org.ofono` and `org.freedesktop.ModemManager1` the first time it is
+  seen, with uid, AppArmor label, program path and systemd unit;
+- every line of phoc's filter about a client not on its list;
+- how often each was seen, once an hour and at the end.
+
+No arguments (numbers, texts), no process ids; a path in a home directory is written with `~`.
+`--report FILE…` sums up fetched logs per caller. `tests/system/test_system_bus_audit.py` runs the
+logger against a private bus with stand-ins for oFono and ModemManager, and the script against a
+fake ssh and sudo.

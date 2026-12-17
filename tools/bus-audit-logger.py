@@ -1,9 +1,8 @@
 #!/usr/bin/python3 -I
 """Runs on the phone as root (plinius-busaudit.service, installed by tools/bus-audit.sh): writes
 down which programs use oFono and ModemManager on the system bus and which Wayland clients bind
-phoc's privileged globals, the inventory docs/PLAN-SANDBOX.md needs (B2 before the narrower oFono
-rule, the phoc log week before enforce). It only watches: it sends nothing to oFono or
-ModemManager and changes nothing.
+phoc's privileged globals (doc/confinement.md, "Bus audit"). It only watches: it sends nothing
+to oFono or ModemManager and changes nothing.
 
 Lines of $DIR/busaudit-<start>.txt:
 

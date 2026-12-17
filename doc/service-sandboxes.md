@@ -115,8 +115,9 @@ RestrictAddressFamilies=AF_UNIX …
 - **libhybris** (anything that loads Android libraries): test `MemoryDenyWriteExecute=yes` and
   `SystemCallFilter` one at a time; the bionic linker and vendor libraries do things systemd does
   not expect.
-- **Not available:** `RestrictFileSystems=` and Landlock-based options: the kernel has neither
-  BPF-LSM nor Landlock. `IPAddressDeny=` works (cgroup BPF).
+- **Not available:** `RestrictFileSystems=` needs the BPF LSM, which the kernel does not have (on
+  arm64, 6.1 cannot attach BPF to LSM hooks). `IPAddressDeny=` works (cgroup BPF), and so does
+  Landlock for programs that restrict themselves (`plinius-kernel`; UT's kernel lacks it).
 - **D-Bus names:** a service that owns a system bus name needs a matching policy in
   `/usr/share/dbus-1/system.d/` for any user other than root.
 - **`ProtectProc=invisible` and libdbusaccess** (nfcd, ofono): the Sailfish services check every

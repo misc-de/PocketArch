@@ -18,7 +18,7 @@ PUBREPO=$BUILD/repo/plinius
 # HTTP_USER_AGENT, see in_chroot)
 USER_AGENT="Plinius Arch Linux"
 
-# Channels of [pocketarch] (docs/PAKETIERUNG.md, hosting): beta gets every published state,
+# Channels of [pocketarch] (doc/packaging.md, "Channels"): beta gets every published state,
 # stable only what tools/release.sh takes over from beta after testing. Both carry the repo
 # name [pocketarch], so a device switches by its Server line alone. Stable stays at the top level,
 # where the devices installed before the channels point.
@@ -118,7 +118,7 @@ published_db() {
 	done
 }
 
-# Signs the freshness stamp of a published channel (docs/PAKETIERUNG.md, hosting): DIR/pocketarch.stamp
+# Signs the freshness stamp of a published channel (doc/packaging.md, "The stamp"): DIR/pocketarch.stamp
 # says which channel this is, since when, and which database it vouches for: the SHA-256 of the
 # file pocketarch.db links to (pocketarch.db.tar.gz, what pacman downloads as pocketarch.db) and of
 # its signature. pocketarch.stamp.sig is signed with the repo key; plinius.stamp links to it
@@ -190,7 +190,7 @@ case $ARCH in
 		LOCALREPO=$BUILD/repo/local
 		PKGCACHE=$BUILD/cache/pacman
 		KEYRING=archlinuxarm
-		# Directly from ALARM mirrors until our own snapshots exist (docs/PAKETIERUNG.md).
+		# Directly from ALARM's mirrors (doc/packaging.md).
 		# Several, because individual mirrors hang now and then; pacman then tries the next one.
 		# de3 is the only one with a valid certificate: first, over https. The databases of
 		# ALARM are unsigned, over http they could be swapped for old ones (updates held back);

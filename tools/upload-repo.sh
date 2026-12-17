@@ -1,6 +1,6 @@
 #!/bin/bash
 # Uploads what tools/publish.sh and tools/release.sh prepared to the web server
-# (docs/PAKETIERUNG.md, hosting): first the channel beta (<path>/beta/<arch>), then stable
+# (doc/packaging.md, "Channels"): first the channel beta (<path>/beta/<arch>), then stable
 # (<path>/<arch>). Per channel the packages go first, the database last, and old packages leave
 # only after that: a device downloading at that moment always finds every package its database
 # names. A package one channel already has on the server is hard-linked there, not sent again.

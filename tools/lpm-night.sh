@@ -1,7 +1,7 @@
 #!/bin/bash
-# The night measurement of the SoC's deep sleep (docs/STANDBY.md, "Der SoC erreicht nie den
-# Tiefschlaf"): installs a passive logger on the phone that survives a restart, fetches its log
-# and sums it up.
+# The night measurement of the SoC's deep sleep (doc/standby.md, "Battery"): installs a
+# passive logger on the phone that survives a restart, fetches its log and sums it
+# up.
 #
 # Usage: tools/lpm-night.sh start [HOURS]   logger on, ends by itself after HOURS (default 36)
 #        tools/lpm-night.sh status          whether it runs, size of its log

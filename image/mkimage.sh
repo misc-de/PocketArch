@@ -38,8 +38,8 @@
 #       greeter takes it. It is hashed with yescrypt like every password on the phone and reaches
 #       the image through a file only the builder can read, never on a command line. Without -P
 #       the password stays locked; set it later over SSH (passwd plinius).
-#   -r  server of our own repo [pocketarch] for updates of our packages (docs/PAKETIERUNG.md,
-#       hosting; tools/publish.sh), e.g. http://10.15.19.100:45461/aarch64 for the build host on
+#   -r  server of our own repo [pocketarch] for updates of our packages (doc/packaging.md,
+#       "Channels"; tools/publish.sh), e.g. http://10.15.19.100:45461/aarch64 for the build host on
 #       the USB network. The image trusts only packages signed with the key from pocketarch-keyring
 #       (tools/keygen.sh). Without -r our packages on the device get no updates, not even a new
 #       approval (pocketarch-freigabe).
@@ -351,7 +351,7 @@ check_host
 #   crashes it (pacman hook, also after Firefox updates).
 # pocketarch-health: self-test after each boot (timer); pocketarch-rollback: take back the last update.
 # pocketarch-mce: tells the modem and Wi-Fi when the display is off (suspend modes).
-# plinius-suspend: puts the phone to sleep whenever the display is off (docs/STANDBY.md).
+# plinius-suspend: puts the phone to sleep whenever the display is off (doc/standby.md).
 # pocketarch-security, pocketarch-netlog: the Device Security page (CVE list, which app connects where).
 # pocketarch-ambient: the moving wallpaper.
 # pocketarch-dictate: speech to text behind the keyboard's microphone key (started on demand), with
