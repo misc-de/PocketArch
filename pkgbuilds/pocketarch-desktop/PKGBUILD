@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-desktop
 pkgver=0.1
-pkgrel=27
+pkgrel=28
 pkgdesc="A desktop on another computer's screen over VNC or on a TV, in the phone's own session: Phosh stays on the phone"
 arch=(any)
 license=(MIT)
@@ -13,9 +13,11 @@ license=(MIT)
 # and TV show one desktop, the first session to end ends it for both (phoc has one virtual
 # screen). The screen's name moved to $XDG_RUNTIME_DIR/plinius-desktop-screen, which outlives
 # the VNC session's runtime directory.
-# The bar's Bluetooth icon asks bluetoothctl, its network icon oFono over busctl (systemd)
+# The bar's Bluetooth icon asks bluetoothctl, its network icon oFono over busctl (systemd).
+# pocketarch-waybar: the taskbar's context menu (minimize, close). Streaming to a TV (desk-cast.py)
+# goes through Schwupp, which the image has; without it the card says streaming is not available
 depends=(bash bluez-utils glib2 gtk-layer-shell gtk3 iptables libpulse networkmanager openssl
-	'pocketarch-phoc>=0.59.0-7' python python-cairo python-gobject systemd upower waybar
+	'pocketarch-phoc>=0.59.0-7' python python-cairo python-gobject systemd upower pocketarch-waybar
 	'pocketarch-wayvnc>=0.10.2-1' wlr-randr wtype)
 makedepends=(gettext)
 backup=(etc/plinius-desktop.conf)
@@ -35,12 +37,14 @@ source=(plinius-desktop-session
 	desk-sound.py
 	desk-bluetooth.py
 	desk-notifications.py
+	desk-cast.py
 	battery-status.sh
 	wifi-status.sh
 	sound-status.sh
 	volume.sh
 	bluetooth-status.sh
 	notifications-status.sh
+	cast-status.sh
 	tick.sh
 	waybar.jsonc
 	waybar.css
@@ -54,27 +58,29 @@ source=(plinius-desktop-session
 	org.plinius.desktop.gschema.xml
 	"${_langs[@]/%/.po}"
 	LICENSE)
-sha256sums=('ba2f7c14b75b360eab8860e58b759aeb42e58fcda97664395ea5dadf7884d71f'
+sha256sums=('671e23f2173ade171b34a8e72cbfbf740982fd49c0b6a2e5009ea168ef0cb051'
 	'8392839d0aaace5ca82c2d6b71f26dbdd7318096ce5fc870148fd6eed2adf3fb'
 	'017fd376a229af469e731f2cbb80db1e461f3bf404a19ea2b67996a731c8c599'
-	'b87c9c1157dd3c50573a32fb4607f2f700735600df487a7748777e0ab8f0f920'
-	'99d07dd8197d8dbe891c558bcab5e1139bd945f05e308c5ac4cf3a31d9379449'
-	'b332dee578f13105129058297682df9e59a2d640b10d46d49cb79da336517f55'
+	'6a02e462710a9451ee121048e1bf784e02fb583366ce242c5b1f2bb6e536a9fd'
+	'500d49f97e4847f54c4f258e306513bbbb69b9712414f63abd9418af1aac9022'
+	'5124a7ee6fb7682c0e9c0aad923aec672c091a2d24b6b689d3aee8f8007d870e'
 	'0bf37aa4512b2ceeede3541f20f3e7acc7452e7080e0f5a72e506a0f55cfb48d'
 	'5869f61b5d14f4382dd0a20e383281998786221eae0b23b8af15a030e06ebc78'
 	'44d5af7569722efe8ec0723c3edbeae3aa3c69eb4c30ad0ccdabbfba6ce70186'
 	'665c467445923dc2be56640f81511a85c858c4bcb9d23deee00c62982bd4c0a9'
 	'094aeddef2f702e09f7662a57617fee85b31069530d98c852033df220e913d71'
 	'dcd813500b53de5ada4eee8fdfd432b5c9c3872059754f5ac447f5e130959cd2'
+	'001c51bb3f5ad964c3a7651d85817895326f5e36bcd4097ac6cd95eb235b4783'
 	'2a97408cd8063649acf4d1d45972c9127faf2858b3fddd5c4c432a436c797c74'
 	'1f2ceb91b0f974b890285b74eae1a3a409ea2c1024edc867bde9c64a0dee08ba'
 	'8dd705ac727e54601339584ffe0708a264b6dfebb11cf7e7467a1740793af9d3'
 	'feef13d7c75d422c6792b8bc3824ede296fa357b3a7f46dbcc5d6420e8becb83'
 	'2f394acabac445393b1b7b21f21e4ff4537d2187e88a2910ad610fb7a7d3d3f2'
 	'0be7584f03e55d7a3fa46aa7a59c5fa4f5cfef1b5598fdca76748ec6dff36ad2'
+	'70df44d468c42271d3d227f82231c7e9ae0be3b1cbb5bab7f984cf0fc59fde5f'
 	'8e186ad39c2b19ac209edbbc84f3e508364a887f1452e0e505c6cffa88ad20f6'
-	'3589303815052012c443ca6bf1c6a17ae6a77956746de853e65a5052cb9f87b7'
-	'fc12305b8ed9e904c838298094db49ebab298f4bf480caa6f54ae42f1fe4aeb2'
+	'7190439f0ae3cb4ddf89f99fbecc5c8a0dd495857ace82eefe117b4deb9d414b'
+	'cd1810b88917f7dbabf237642cc8fb4db7a61d8f649b7746cf2aa613f57e6419'
 	'ed17e7f0a9414faa56ba9e44865d280c9eca9eee442e71322b479f8f732f216f'
 	'3709e9f56c6de363e5eb0d35666b52bf1203733409b5818a9ea1eddea04299d5'
 	'3f89344e2a0c7480fb9919f8f78d8f26a1a62b50a1614274bc24d48f9063c4f2'
@@ -83,14 +89,14 @@ sha256sums=('ba2f7c14b75b360eab8860e58b759aeb42e58fcda97664395ea5dadf7884d71f'
 	'1cb5235f7c8b567e7ee840e665a5ff72b095f041a13bea34f5b5c08f04d4fddd'
 	'd919ae4bebd48264999ab94384024564f851eec6c94badd017d64b9f99370219'
 	'b49933a18d391cf055451138277b10bc30a1023fe71fd6d450b895d251a5aee4'
-	'bdb055fd878ae8af8e2c9af3d81285da36e780328adf099f554ec54cfd32533c'
-	'a809e66fb2db91af6748c56aed0dc9797551742d25d3bef21d0f63d825bcad94'
-	'b968821320e5b3b4871337cdf972ecdccf9eedeba888bbcc577093ffa4920556'
-	'49241335bea3ecabe70a8247708e1af0d98a7de0820462e3b373664c05313178'
-	'73b569b9898458f65528bfdf81a4912389226a9d5ddddadfa4abb444e31cce26'
-	'aa876e2c788b409c6b5ed205391f15a331824f245c19267630bbeb7b7d1a4c4e'
-	'b7a9201a8766ab1cb3ed5ff4dfd524189a38cace10fd0841a7281a6ee9a29f87'
-	'7b3d791a5fe25bccbdbc3be6a0911b17dbe38e036e3298aa3f71321622c1883f'
+	'882888bcf4c7123e6a3f821351145ec75e534cf8fa99f6506b5dbc26b3d402a0'
+	'e8e1607b0a40674f8efb9996ef800a74026a5904588227c2ad998da50f11a42e'
+	'cd058a8fac596ad8536638a3751202c426423f7fe05e8fe6c29923e2f957a116'
+	'1d9aa2181a5b03e1e7562ee9e13f0d197f43261ea2fe1495e483857488026587'
+	'9690218e6ec8cfc254b6be7104be21b35df951d45ea37192425fa5ff1bad9854'
+	'7657e479091189d29fa90974d229edc9440cebfec324de6e7ca8abdad8d64ad2'
+	'1bb201685b547ef1319c5dfb41ead79fab6ad653cc3c7a48510a7f74f86a837c'
+	'1428f9380b23fc25ae3f15919e30600791a54c5e1cf483b7f9734776a7350d02'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 build() {
@@ -103,8 +109,9 @@ package() {
 	local lib=$pkgdir/usr/lib/plinius-desktop
 	install -Dm755 -t "$lib" plinius-desktop-session plinius-desktop-keys plinius-desktop-set \
 		desk-apps.py desk-apps-toggle desk-battery.py desk-network.py desk-settings.py \
-		desk-sound.py desk-bluetooth.py desk-notifications.py battery-status.sh wifi-status.sh \
-		sound-status.sh volume.sh bluetooth-status.sh notifications-status.sh tick.sh
+		desk-sound.py desk-bluetooth.py desk-notifications.py desk-cast.py battery-status.sh \
+		wifi-status.sh sound-status.sh volume.sh bluetooth-status.sh notifications-status.sh \
+		cast-status.sh tick.sh
 	install -Dm644 -t "$lib" desk_common.py
 	install -Dm644 -t "$pkgdir/usr/share/plinius-desktop" waybar.jsonc waybar.css
 	install -Dm644 -t "$pkgdir/usr/lib/systemd/user" plinius-desktop.socket plinius-desktop.service \

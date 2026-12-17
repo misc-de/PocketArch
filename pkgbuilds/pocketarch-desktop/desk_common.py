@@ -19,6 +19,8 @@ CTL_SOCKET = os.path.join(RUNTIME_DIR, "wayvnc.sock")
 SCREEN_DIR = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "plinius-desktop-screen")
 OUTPUT_FILE = os.path.join(SCREEN_DIR, "output")
 CLIENT_FILE = os.path.join(RUNTIME_DIR, "client")
+# The port wayvnc takes over from plinius-desktop.socket
+VNC_PORT = 5900
 PHONE_SINK = "hal_output"
 DESKTOP_SINK = "plinius_desktop"
 # The desktop on a TV: an output of its own the phone does not play; Schwupp sends what reaches it
@@ -122,13 +124,81 @@ def plain_address(address):
     return address.removeprefix("::ffff:") if address else address
 
 
+def _relay_sockets(port, proc):
+    """This phone's ends of the connections to its own PORT: those of the relays."""
+    sockets = set()
+    for name in ("tcp", "tcp6"):
+        try:
+            with open(os.path.join(proc, "net", name)) as f:
+                rows = f.read().splitlines()[1:]
+        except OSError:
+            continue
+        for row in rows:
+            fields = row.split()
+            # Established (01), the remote end on PORT
+            if len(fields) > 9 and fields[3] == "01" and \
+                    int(fields[2].rpartition(":")[2], 16) == port:
+                sockets.add(f"socket:[{fields[9]}]")
+    return sockets
+
+
+def _ssh_client(pid, proc):
+    """The address an SSH login of process PID came from (SSH_CONNECTION), or None."""
+    try:
+        with open(os.path.join(proc, pid, "environ"), "rb") as f:
+            env = f.read().split(b"\0")
+    except OSError:
+        return None
+    for var in env:
+        if var.startswith(b"SSH_CONNECTION="):
+            return plain_address(var[15:].decode(errors="replace").split(" ")[0]) or None
+    return None
+
+
+def _started(pid, proc):
+    try:
+        with open(os.path.join(proc, pid, "stat")) as f:
+            return int(f.read().rpartition(")")[2].split()[19])
+    except (OSError, ValueError, IndexError):
+        return 0
+
+
+def viewer_address(address, port=VNC_PORT, proc="/proc"):
+    """The viewer's address as wayvnc gives it. A viewer that comes in through SSH (PhoneBridge
+    relays each connection with an ssh to 127.0.0.1:5900) shows as 127.0.0.1: then it is the
+    computer the newest relay's SSH login came from."""
+    address = plain_address(address)
+    if not address or not (address == "::1" or address.startswith("127.")):
+        return address
+    sockets = _relay_sockets(port, proc)
+    relays = []
+    for pid in os.listdir(proc) if sockets else ():
+        if not pid.isdigit():
+            continue
+        try:
+            fds = os.listdir(os.path.join(proc, pid, "fd"))
+        except OSError:
+            continue
+        for fd in fds:
+            try:
+                link = os.readlink(os.path.join(proc, pid, "fd", fd))
+            except OSError:
+                continue
+            if link in sockets:
+                client = _ssh_client(pid, proc)
+                if client:
+                    relays.append((_started(pid, proc), client))
+                break
+    return max(relays)[1] if relays else address
+
+
 def client_address():
     out = run(["wayvncctl", "-S", CTL_SOCKET, "-j", "client-list"]).stdout
     try:
         clients = json.loads(out)
     except ValueError:
         return None
-    return plain_address(clients[0].get("address")) if clients else None
+    return viewer_address(clients[0].get("address")) if clients else None
 
 
 def sinks():
@@ -152,10 +222,15 @@ def set_sound(target):
                 sink = TV_SINK
             else:
                 return False
+    route_sound(sink)
+    return True
+
+
+def route_sound(sink):
+    """The default sink and every playing stream to sink."""
     run(["pactl", "set-default-sink", sink])
     for line in run(["pactl", "list", "sink-inputs", "short"]).stdout.splitlines():
         run(["pactl", "move-sink-input", line.split()[0], sink])
-    return True
 
 
 def drop_desktop_sound():
@@ -173,9 +248,20 @@ def make_tv_sink():
              "sink_properties=device.description=TV"])
 
 
-def drop_tv_sink():
-    """Back to the phone and the TV's sink gone, once the desktop left the TV."""
-    set_sound("phone")
+def sound_to_tv():
+    """The sound to the TV that joined the desktop over VNC: into the TV's sink, which Schwupp
+    sends along with the picture."""
+    make_tv_sink()
+    route_sound(TV_SINK)
+
+
+def drop_tv_sink(back="phone"):
+    """The TV's sink gone once the desktop left the TV, the sound back to the phone, or with
+    back "desktop" to the viewer's PC while the desktop over VNC still has its output there."""
+    if back == "desktop" and DESKTOP_SINK in sinks():
+        route_sound(DESKTOP_SINK)
+    else:
+        set_sound("phone")
     for line in run(["pactl", "list", "modules", "short"]).stdout.splitlines():
         fields = line.split("\t")
         if len(fields) > 2 and fields[1] == "module-null-sink" \
@@ -243,7 +329,7 @@ def start_in_scope(app_id, argv, env=None):
 
 MENU_PIDFILES = ["plinius-desk-apps.pid", "plinius-desk-settings.pid", "plinius-desk-network.pid",
                  "plinius-desk-battery.pid", "plinius-desk-sound.pid", "plinius-desk-bluetooth.pid",
-                 "plinius-desk-notifications.pid"]
+                 "plinius-desk-notifications.pid", "plinius-desk-cast.pid"]
 # The app menu that waits hidden for the whole session (desk-apps.py --resident): SIGUSR1 shows
 # or hides it, SIGUSR2 only hides it, SIGTERM ends it
 RESIDENT_APPS_PIDFILE = "plinius-desk-apps.resident"
@@ -376,7 +462,7 @@ def close_menu():
     Gtk.main_quit()
 
 # The bar's modules that a menu changes: waybar refreshes one on SIGRTMIN + its "signal"
-BAR_SIGNALS = {"sound": 8, "notifications": 9, "bluetooth": 10}
+BAR_SIGNALS = {"sound": 8, "notifications": 9, "bluetooth": 10, "cast": 11}
 
 
 def refresh_bar(module):
@@ -490,6 +576,13 @@ def open_card(pidname, title):
     style_cards()
     click_catcher(monitor, close_menu)
     return (*card_window(monitor, title), pidfile)
+
+
+def take_keyboard(widget):
+    """The keyboard for an entry on a card: a layer surface gets none unless it asks, and on
+    demand it gives it back with a click elsewhere."""
+    from gi.repository import GtkLayerShell
+    GtkLayerShell.set_keyboard_mode(widget.get_toplevel(), GtkLayerShell.KeyboardMode.ON_DEMAND)
 
 
 def settings_buttons(card, buttons):

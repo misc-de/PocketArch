@@ -238,6 +238,107 @@ def test_plain_address(desk, address, plain):
     assert desk.plain_address(address) == plain
 
 
+TCP_HEAD = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
+
+
+def tcp_row(local, remote, state, inode):
+    return f"   0: {local} {remote} {state} 00000000:00000000 00:00000000 00000000  1000        0 {inode} 1\n"
+
+
+def fake_proc(tmp_path, tcp="", tcp6="", procs=()):
+    """A /proc with net/tcp, net/tcp6 and processes (pid, {fd: link}, environ, starttime)."""
+    proc = tmp_path / "proc"
+    (proc / "net").mkdir(parents=True)
+    (proc / "net" / "tcp").write_text(TCP_HEAD + tcp)
+    if tcp6 is not None:
+        (proc / "net" / "tcp6").write_text(TCP_HEAD + tcp6)
+    (proc / "self").mkdir()
+    for pid, fds, environ, started in procs:
+        (proc / pid / "fd").mkdir(parents=True)
+        for fd, link in fds.items():
+            os.symlink(link, proc / pid / "fd" / fd)
+        if environ is not None:
+            (proc / pid / "environ").write_bytes(b"\0".join(environ) + b"\0")
+        if started is not None:
+            (proc / pid / "stat").write_text(f"{pid} (python 3) S" + " 0" * 16 + f" {started} 0\n")
+    return str(proc)
+
+
+# The relay's end of a connection 127.0.0.1:35084 -> 127.0.0.1:5900 (0x170C), inode 4242, and
+# wayvnc's end of it, which is not a relay
+RELAY = tcp_row("0100007F:890C", "0100007F:170C", "01", 4242)
+WAYVNC_END = tcp_row("0100007F:170C", "0100007F:890C", "01", 4243)
+
+
+@pytest.mark.parametrize("address", ["127.0.0.1", "::ffff:127.0.0.1", "::1"])
+def test_viewer_address_through_ssh_is_the_computer_of_the_login(desk, tmp_path, address):
+    proc = fake_proc(tmp_path, tcp=RELAY + WAYVNC_END, procs=[
+        ("300", {"0": "/dev/null", "3": "socket:[4242]"},
+         [b"HOME=/home/user", b"SSH_CONNECTION=::ffff:192.0.2.24 51000 192.0.2.82 22"], 5),
+        ("301", {"11": "socket:[4243]"}, [b"HOME=/home/user"], 6)])
+    assert desk.viewer_address(address, proc=proc) == "192.0.2.24"
+
+
+def test_viewer_address_takes_the_newest_relay(desk, tmp_path):
+    proc = fake_proc(tmp_path, tcp6=tcp_row("0000000000000000FFFF00000100007F:890C",
+                                            "0000000000000000FFFF00000100007F:170C", "01", 7)
+                     + tcp_row("0000000000000000FFFF00000100007F:890D",
+                               "0000000000000000FFFF00000100007F:170C", "01", 8), procs=[
+        ("400", {"3": "socket:[7]"}, [b"SSH_CONNECTION=192.0.2.5 1 192.0.2.82 22"], 900),
+        ("40", {"3": "socket:[8]"}, [b"SSH_CONNECTION=192.0.2.6 1 192.0.2.82 22"], 1200)])
+    assert desk.viewer_address("127.0.0.1", proc=proc) == "192.0.2.6"
+
+
+def test_viewer_address_of_a_viewer_on_the_network_stays(desk, tmp_path):
+    # /proc is not even looked at
+    assert desk.viewer_address("::ffff:192.0.2.9", proc=str(tmp_path / "none")) == "192.0.2.9"
+    assert desk.viewer_address(None, proc=str(tmp_path / "none")) is None
+
+
+@pytest.mark.parametrize("tcp, procs", [
+    # no relay connected: closed connection (06), another port, a row cut short
+    (tcp_row("0100007F:890C", "0100007F:170C", "06", 4242)
+     + tcp_row("0100007F:890C", "0100007F:0016", "01", 4242) + "   1: 0100007F:890C\n", [
+        ("300", {"3": "socket:[4242]"}, [b"SSH_CONNECTION=192.0.2.24 1 192.0.2.82 22"], 5)]),
+    # the relay not from an SSH login, an environ not readable, fds not readable
+    (RELAY, [("300", {"3": "socket:[4242]"}, [b"HOME=/home/user"], 5),
+             ("301", {"3": "socket:[4242]"}, None, 5)]),
+])
+def test_viewer_address_without_a_relay_stays_loopback(desk, tmp_path, tcp, procs):
+    proc = fake_proc(tmp_path, tcp=tcp, tcp6=None, procs=procs)
+    assert desk.viewer_address("127.0.0.1", proc=proc) == "127.0.0.1"
+
+
+def test_viewer_address_skips_what_it_cannot_read(desk, tmp_path, monkeypatch):
+    proc = fake_proc(tmp_path, tcp=RELAY, procs=[
+        ("300", {"3": "socket:[4242]"}, [b"SSH_CONNECTION=192.0.2.24 1 192.0.2.82 22"], None),
+        ("301", {"3": "socket:[9]"}, [], 1)])
+    real_listdir, real_readlink = os.listdir, os.readlink
+
+    def listdir(path):
+        if str(path).endswith("/301/fd"):
+            raise PermissionError(path)
+        return real_listdir(path)
+
+    def readlink(path):
+        if str(path).endswith("/300/fd/0"):
+            raise PermissionError(path)
+        return real_readlink(path)
+    os.symlink("/dev/null", tmp_path / "proc" / "300" / "fd" / "0")
+    monkeypatch.setattr(desk.os, "listdir", listdir)
+    monkeypatch.setattr(desk.os, "readlink", readlink)
+    # Process 300 without a stat counts as started at 0, and is still the relay
+    assert desk.viewer_address("127.0.0.1", proc=proc) == "192.0.2.24"
+
+
+def test_client_address_of_a_relayed_viewer(desk, monkeypatch):
+    seen = []
+    monkeypatch.setattr(desk, "viewer_address", lambda a: seen.append(a) or "192.0.2.24")
+    desk.fake_bin.stub("wayvncctl", "echo '[{\"id\": 1, \"address\": \"::ffff:127.0.0.1\"}]'")
+    assert desk.client_address() == "192.0.2.24"
+    assert seen == ["::ffff:127.0.0.1"]
+
+
 @pytest.mark.parametrize("reply, address", [
     ('[{"id": 1, "address": "::ffff:10.0.0.7"}, {"address": "10.0.0.8"}]', "10.0.0.7"),
     ("[]", None),
@@ -324,6 +425,33 @@ def test_drop_tv_sink_unloads_only_ours(desk):
         "7\tmodule-tunnel-sink\tsink_name=plinius_tv\n"
         "9\tmodule-x\n"))
     desk.drop_tv_sink()
+    assert pactl_calls(desk) == [["set-default-sink", "hal_output"], ["unload-module", "4"]]
+
+
+def test_sound_to_a_tv_that_joins_the_vnc_desktop(desk):
+    """The TV mirrors the desktop over VNC: its sink, made first, gets the sound, also the
+    streams that play already."""
+    pactl_stub(desk, inputs="4\t0\t3\tPipeWire\n")
+    desk.sound_to_tv()
+    assert pactl_calls(desk) == [["load-module", "module-null-sink", "sink_name=plinius_tv",
+                                  "sink_properties=device.description=TV"],
+                                 ["set-default-sink", "plinius_tv"],
+                                 ["move-sink-input", "4", "plinius_tv"]]
+
+
+def test_drop_tv_sink_gives_the_sound_back_to_the_vnc_viewer(desk):
+    pactl_stub(desk, sinks="0\thal_output\n7\tplinius_desktop\n8\tplinius_tv\n",
+               modules="4\tmodule-null-sink\tsink_name=plinius_tv\n")
+    desk.drop_tv_sink("desktop")
+    assert pactl_calls(desk) == [["set-default-sink", "plinius_desktop"], ["unload-module", "4"]]
+
+
+def test_drop_tv_sink_to_the_phone_once_the_viewer_s_output_is_gone(desk):
+    """The VNC session ended first and took its tunnel: the phone, never the TV's sink that
+    goes away."""
+    pactl_stub(desk, sinks="0\thal_output\n8\tplinius_tv\n",
+               modules="4\tmodule-null-sink\tsink_name=plinius_tv\n")
+    desk.drop_tv_sink("desktop")
     assert pactl_calls(desk) == [["set-default-sink", "hal_output"], ["unload-module", "4"]]
 
 

@@ -16,7 +16,8 @@ the unit when the TV is done.
 phoc has one virtual screen. The session that makes it owns it: the bar, the app menu, the layout
 and, over VNC, the sound to the viewer's PC. A second session (VNC while the TV shows the desktop,
 or the other way round) shows the same screen and ends when it is gone, so the first one to end
-ends the desktop for both.
+ends the desktop for both. A TV that joins the desktop over VNC (the bar's streaming button) gets
+its sound while it is there; then the sound goes back to the viewer's PC or the phone.
 
 Standby: while a viewer is connected and the phone has external power, a logind block inhibitor
 keeps it awake. On battery it may sleep as always once its display is off; the connection waits,
@@ -85,6 +86,8 @@ class Session:
         self.mode = mode
         # Whether this session made the virtual screen
         self.owner = False
+        # Whether this session, a TV joining the desktop over VNC, took the sound to the TV
+        self.tv_sound = False
         self.events = queue.Queue()
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
         self.system_bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
@@ -224,6 +227,9 @@ class Session:
         path = os.path.join(common.SCREEN_DIR, "waybar.jsonc")
         with open(WAYBAR_TEMPLATE) as template, open(path, "w") as config:
             text = template.read().replace("@OUTPUT@", self.output)
+            # The taskbar menu's items in the phone's language, as JSON string content
+            for key, label in (("@MINIMIZE@", _("Minimize")), ("@CLOSE@", _("Close"))):
+                text = text.replace(key, json.dumps(label)[1:-1])
             if self.mode == "cast":
                 text = text.replace(BAR_END, '"custom/battery", "custom/tick", "clock"]')
                 text = text.replace(CLOCK, TICK + "\n  " + CLOCK)
@@ -370,6 +376,11 @@ class Session:
             if settings["sound"] == "desktop":
                 common.set_sound("desktop")
         else:
+            # The TV joins the desktop over VNC (the bar's streaming button or the cast quick
+            # setting): it shows the same screen and gets the sound, before Schwupp starts and
+            # picks the TV's sink
+            common.sound_to_tv()
+            self.tv_sound = True
             threading.Thread(target=self.watch_screen, daemon=True).start()
         threading.Thread(target=self.keep_awake, daemon=True).start()
         notify_ready()
@@ -399,7 +410,7 @@ class Session:
                 # Only the first login brings the screen up; wayvnc checks it before this event
                 if self.output is None:
                     self.screen_on()
-                    address = common.plain_address(params.get("address"))
+                    address = common.viewer_address(params.get("address"))
                     with open(common.CLIENT_FILE, "w") as f:
                         f.write(address or "")
                     self.notify(address)
@@ -437,6 +448,9 @@ class Session:
                 self.virtual_call("Destroy", None)
             except GLib.Error as error:
                 log("Destroy:", error.message)
+        elif self.tv_sound:
+            # The TV leaves the desktop over VNC: the sound goes back where that desktop has it
+            common.drop_tv_sink(common.load()["sound"])
         self.unnotify()
 
 

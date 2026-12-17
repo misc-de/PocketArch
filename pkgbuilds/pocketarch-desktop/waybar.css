@@ -10,14 +10,16 @@ window#waybar { background: rgba(20, 22, 28, 0.82); color: #eeeeee; }
   color: transparent;
 }
 #custom-apps:hover { background-color: rgba(255, 255, 255, 0.10); }
+/* The bar has no spacing of its own (waybar.jsonc): the gaps are the modules' margins */
+#taskbar { margin-left: 6px; }
 #taskbar button { padding: 0 10px; margin: 5px 2px; border-radius: 8px; color: #dddddd; background: transparent; }
 #taskbar button:hover { background: rgba(255, 255, 255, 0.10); }
 #taskbar button.active { background: rgba(23, 147, 209, 0.35); color: #ffffff; }
 #clock { padding: 0 12px; }
-#clock { font-weight: bold; margin-right: 10px; margin-left: 6px; }
+#clock { font-weight: bold; margin-right: 10px; margin-left: 12px; }
 #custom-to-phone, #custom-to-desktop { padding: 0 12px; margin: 5px 2px; border-radius: 8px; background: rgba(255, 255, 255, 0.08); }
 #custom-to-phone:hover, #custom-to-desktop:hover { background: rgba(23, 147, 209, 0.45); }
-#custom-settings { padding: 0 12px; margin: 5px 2px; border-radius: 8px; font-size: 18px; }
+#custom-settings { min-width: 26px; padding: 0 3px; margin: 5px 2px; border-radius: 8px; font-size: 18px; }
 #custom-settings:hover { background: rgba(255, 255, 255, 0.10); }
 /* On a TV: one pixel that changes every second, so the screencast gets frames (tick.sh) */
 #custom-tick { min-width: 1px; padding: 0; margin: 0; font-size: 1px; color: transparent; }
@@ -27,7 +29,7 @@ window#waybar { background: rgba(20, 22, 28, 0.82); color: #eeeeee; }
 
 /* Wi-Fi: the theme's symbolic icon for the signal, drawn in the bar's color */
 #custom-wifi {
-  min-width: 30px; padding: 0 6px; margin: 5px 2px; border-radius: 8px;
+  min-width: 26px; padding: 0 3px; margin: 5px 2px; border-radius: 8px;
   /* The text color tints the symbolic icon; the placeholder character stays tiny */
   color: #eeeeee; font-size: 1px;
   background-repeat: no-repeat; background-position: center; background-size: 20px 20px;
@@ -46,13 +48,13 @@ window#waybar { background: rgba(20, 22, 28, 0.82); color: #eeeeee; }
 #custom-wifi.cell-weak { background-image: -gtk-icontheme("network-cellular-signal-weak-symbolic"); }
 #custom-wifi.cell-none { background-image: -gtk-icontheme("network-cellular-signal-none-symbolic"); }
 
-/* Sound, Bluetooth and notifications: symbolic icons tinted like the Wi-Fi icon */
-#custom-sound, #custom-bluetooth, #custom-notifications {
-  min-width: 30px; padding: 0 6px; margin: 5px 2px; border-radius: 8px;
+/* Sound, Bluetooth, streaming and notifications: symbolic icons tinted like the Wi-Fi icon */
+#custom-sound, #custom-bluetooth, #custom-cast, #custom-notifications {
+  min-width: 26px; padding: 0 3px; margin: 5px 2px; border-radius: 8px;
   color: #eeeeee; font-size: 1px;
   background-repeat: no-repeat; background-position: center; background-size: 20px 20px;
 }
-#custom-sound:hover, #custom-bluetooth:hover, #custom-notifications:hover { background-color: rgba(255, 255, 255, 0.10); }
+#custom-sound:hover, #custom-bluetooth:hover, #custom-cast:hover, #custom-notifications:hover { background-color: rgba(255, 255, 255, 0.10); }
 #custom-sound.muted { background-image: -gtk-icontheme("audio-volume-muted-symbolic"); }
 #custom-sound.low { background-image: -gtk-icontheme("audio-volume-low-symbolic"); }
 #custom-sound.medium { background-image: -gtk-icontheme("audio-volume-medium-symbolic"); }
@@ -62,6 +64,9 @@ window#waybar { background: rgba(20, 22, 28, 0.82); color: #eeeeee; }
 #custom-bluetooth.on { background-image: -gtk-icontheme("bluetooth-active-symbolic"); }
 /* Something connected: the icon in the accent color */
 #custom-bluetooth.connected { background-image: -gtk-icontheme("bluetooth-active-symbolic"); color: #1793d1; }
+/* Streaming the desktop to a TV: the screen, shared in the accent color while it is on */
+#custom-cast.off { background-image: -gtk-icontheme("video-display-symbolic"); }
+#custom-cast.on { background-image: -gtk-icontheme("screen-shared-symbolic"); color: #1793d1; }
 #custom-notifications.none { background-image: -gtk-icontheme("preferences-system-notifications-symbolic"); }
 /* Unread ones: the icon on the left, their number next to it */
 #custom-notifications.unread {
@@ -72,7 +77,7 @@ window#waybar { background: rgba(20, 22, 28, 0.82); color: #eeeeee; }
 
 /* Battery: the theme's symbolic level icons, tinted like the Wi-Fi icon */
 #custom-battery {
-  min-width: 30px; padding: 0 6px; margin: 5px 2px; border-radius: 8px;
+  min-width: 26px; padding: 0 3px; margin: 5px 2px; border-radius: 8px;
   color: #eeeeee; font-size: 1px;
   background-repeat: no-repeat; background-position: center; background-size: 20px 20px;
 }

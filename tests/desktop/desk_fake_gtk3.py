@@ -83,7 +83,7 @@ class Toolkit:
         ns = types.SimpleNamespace(
             Window=Window, Box=Widget, Label=Label, Button=Button, ToggleButton=ToggleButton,
             ComboBoxText=ComboBoxText, ListBox=ListBox, ListBoxRow=ListBoxRow,
-            SearchEntry=Entry, ScrolledWindow=Widget, Grid=Grid, Image=Image, Scale=Scale,
+            SearchEntry=Entry, Entry=Entry, ScrolledWindow=Widget, Grid=Grid, Image=Image, Scale=Scale,
             Spinner=Widget,
             Switch=Switch, Align=types.SimpleNamespace(CENTER="center"),
             ReliefStyle=types.SimpleNamespace(NONE="none"),
@@ -91,6 +91,7 @@ class Toolkit:
             Orientation=types.SimpleNamespace(VERTICAL="vertical", HORIZONTAL="horizontal"),
             IconSize=types.SimpleNamespace(MENU="menu", DND="dnd"),
             PolicyType=types.SimpleNamespace(NEVER="never", AUTOMATIC="automatic"),
+            InputPurpose=types.SimpleNamespace(DIGITS="digits"),
             STYLE_PROVIDER_PRIORITY_APPLICATION=600, main=main, main_quit=main_quit)
         return ns
 
@@ -122,7 +123,8 @@ class Toolkit:
         ns = types.SimpleNamespace(
             Edge=types.SimpleNamespace(LEFT="left", RIGHT="right", TOP="top", BOTTOM="bottom"),
             Layer=types.SimpleNamespace(OVERLAY="overlay", TOP="top"),
-            KeyboardMode=types.SimpleNamespace(NONE="none", EXCLUSIVE="exclusive"))
+            KeyboardMode=types.SimpleNamespace(NONE="none", EXCLUSIVE="exclusive",
+                                               ON_DEMAND="on-demand"))
         for name in ("init_for_window", "set_namespace", "set_layer", "set_anchor", "set_margin",
                      "set_exclusive_zone", "set_keyboard_mode", "set_monitor"):
             setattr(ns, name, _shell_call(tk, name))

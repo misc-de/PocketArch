@@ -43,7 +43,7 @@ CATEGORIES = [
         "pocketarch-sound-theme-freedesktop"]),
     ("ui", "User interface (shell, settings, apps)", [
         "pocketarch-gnome-control-center", "pocketarch-phosh", "pocketarch-phosh-tour", "pocketarch-phoc",
-        "pocketarch-stevia", "pocketarch-snapshot", "pocketarch-gnome-clocks", "pocketarch-libhandy", "pocketarch-gtk3", "pocketarch-gtk4", "pocketarch-desktop",
+        "pocketarch-stevia", "pocketarch-snapshot", "pocketarch-gnome-clocks", "pocketarch-libhandy", "pocketarch-gtk3", "pocketarch-gtk4", "pocketarch-waybar", "pocketarch-desktop",
         "pocketarch-remote", "pocketarch-cardshare", "pocketarch-screentime", "pocketarch-ambient",
         "pocketarch-assist",
         "pocketarch-apps", "pocketarch-nfc-lab", "pocketarch-benchmark", "pocketarch-gnome-usage", "pocketarch-gnome-online-accounts",

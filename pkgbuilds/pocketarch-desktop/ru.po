@@ -289,3 +289,48 @@ msgstr "Компьютер по адресу {address} использует эт
 
 msgid "Desktop connected"
 msgstr "Рабочий стол подключён"
+
+msgid "Stream to a TV"
+msgstr "Трансляция на телевизор"
+
+msgid "Streaming is not available"
+msgstr "Трансляция недоступна"
+
+msgid "Looking for TVs…"
+msgstr "Поиск телевизоров…"
+
+msgid "No TVs found"
+msgstr "Телевизоры не найдены"
+
+msgid "In use"
+msgstr "Занят"
+
+msgid "Enter the PIN shown on the TV"
+msgstr "Введите PIN-код с экрана телевизора"
+
+msgid "Starting…"
+msgstr "Запуск…"
+
+msgid "Showing the desktop"
+msgstr "Показывает рабочий стол"
+
+msgid "Stream"
+msgstr "Транслировать"
+
+msgid "Stop"
+msgstr "Остановить"
+
+msgid "PIN"
+msgstr "PIN-код"
+
+msgid "OK"
+msgstr "ОК"
+
+msgid "Streaming Settings"
+msgstr "Настройки трансляции"
+
+msgid "Minimize"
+msgstr "Свернуть"
+
+msgid "Close"
+msgstr "Закрыть"

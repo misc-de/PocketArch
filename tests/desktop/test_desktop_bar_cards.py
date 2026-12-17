@@ -686,7 +686,7 @@ def test_sound_card_shows_the_new_output_s_volume_without_setting_it(sound, comm
                 if c[0] in ("set-sink-volume", "set-sink-mute")]
 
 
-@pytest.mark.parametrize("program", ["desk-bluetooth.py", "desk-notifications.py"])
+@pytest.mark.parametrize("program", ["desk-bluetooth.py", "desk-notifications.py", "desk-cast.py"])
 def test_cards_as_programs_open_nothing_when_locked(common, tk, program, monkeypatch):
     import runpy
     import sys
@@ -715,3 +715,227 @@ def test_daemon_lets_its_own_call_and_the_bus_s_answer_through(daemon):
     answer = Message(2, sender="org.freedesktop.DBus", reply_serial=1)
     assert daemon.on_message(None, answer, True) is answer
     assert daemon.store.items == {} and daemon.watcher.pending == {}
+
+
+# ===== desk-cast.py =====
+
+CAST_FLAGS = types.SimpleNamespace(DBusCallFlags=types.SimpleNamespace(NONE=0, NO_AUTO_START=1),
+                                   DBusSignalFlags=types.SimpleNamespace(NONE=0))
+
+
+class Schwupp:
+    """A stand-in for the session bus with Schwupp's de.cais.Schwupp.Cast1 on it."""
+
+    def __init__(self, props, fail=()):
+        self.props = props
+        self.fail = set(fail)
+        self.subscriptions = []
+        self.unsubscribed = []
+        self.calls = []
+        self.pending = []
+
+    def call_sync(self, name, path, interface, method, params, *rest):
+        self.calls.append((name, path, interface, method, params.unpack()))
+        if method in self.fail:
+            raise GLib.Error("The name is not activatable")
+        return Reply(self.props)
+
+    def call(self, name, path, interface, method, params, reply_type, flags, timeout, cancel,
+             done):
+        self.calls.append((method, params.unpack() if params else None, flags, timeout))
+        if done:
+            self.pending.append((method, done))
+
+    def call_finish(self, result):
+        if result == "failed":
+            raise GLib.Error("No such device")
+
+    def signal_subscribe(self, *args):
+        self.subscriptions.append(args)
+        return len(self.subscriptions)
+
+    def signal_unsubscribe(self, subscription):
+        self.unsubscribed.append(subscription)
+
+    def methods(self):
+        return [c[0] for c in self.calls if c[0] != "de.cais.Schwupp"]
+
+
+def cast_props(**changes):
+    props = {
+        "DesktopAvailable": True, "Discovering": True, "State": "idle", "Source": "",
+        "ActiveDevice": "", "Error": "",
+        "Devices": [("cast:lg", "Living Room", "Chromecast", "video-display-symbolic"),
+                    ("airplay:tv", "bedroom tv", "AirPlay", ""),
+                    ("sonos:1", "Kitchen", "Sonos", "audio-speakers-symbolic")],
+        "Actions": {"cast:lg": ["mirror", "youtube", "desktop"], "airplay:tv": ["mirror", "desktop"],
+                    "sonos:1": []},
+    }
+    props.update(changes)
+    return props
+
+
+@pytest.fixture
+def cast(common, tk):
+    common.fake_bin.stub("pkill")
+    return load_script(DESK / "desk-cast.py", "desk_cast_window_under_test")
+
+
+def cast_card(mod, tk, bus):
+    card = mod.CastCard(tk.gtk, CAST_FLAGS, GLib, bus)
+    box, header = tk.gtk.Box(), tk.gtk.Box()
+    card.build(box, header)
+    return card, box
+
+
+def test_cast_card_lists_the_tvs_that_can_show_the_desktop(cast, tk):
+    bus = Schwupp(cast_props())
+    card, _box = cast_card(cast, tk, bus)
+    # Speakers and TVs without the desktop are not offered; by name, whatever the case
+    assert labels(card.list) == ["bedroom tv", "AirPlay", "Living Room", "Chromecast"]
+    assert [b.get_label() for b in card.list.find(Button)] == ["Stream", "Stream"]
+    icons = [w.icon_name for w in card.list.walk() if "icon_name" in vars(w)]
+    assert icons == ["video-display-symbolic", "video-display-symbolic"]
+    # Schwupp's properties, its search (it may start for it) and its changes while the card is open
+    assert bus.calls[0][2:] == ("org.freedesktop.DBus.Properties", "GetAll",
+                                ("de.cais.Schwupp.Cast1",))
+    assert ("StartDiscovery", None, 0, cast.CALL_TIMEOUT_MS) in bus.calls
+    assert bus.subscriptions[0][:4] == ("de.cais.Schwupp", "org.freedesktop.DBus.Properties",
+                                        "PropertiesChanged", "/de/cais/Schwupp/Cast")
+
+
+def test_cast_card_streams_the_desktop_to_a_tv(cast, common, tk):
+    bus = Schwupp(cast_props())
+    card, _box = cast_card(cast, tk, bus)
+    card.list.find(Button)[1].click()
+    assert bus.calls[-1] == ("ConnectDesktop", ("cast:lg",), 0, cast.CALL_TIMEOUT_MS)
+    bus.props.update(ActiveDevice="cast:lg", Source="desktop", State="connecting")
+    method, done = bus.pending[-1]
+    done(bus, "ok")
+    assert labels(card.list)[2:] == ["Living Room", "Connecting…"]
+    assert [b.get_label() for b in card.list.find(Button)] == ["Stream", "Stop"]
+    assert ["-RTMIN+11", "-x", "waybar"] in common.fake_bin.calls("pkill")
+    bus.props["State"] = "starting"
+    card.refresh()
+    assert labels(card.list)[3] == "Starting…"
+
+
+def test_cast_card_stops_the_tv_that_shows_the_desktop(cast, tk):
+    bus = Schwupp(cast_props(ActiveDevice="airplay:tv", Source="desktop", State="streaming"))
+    card, _box = cast_card(cast, tk, bus)
+    title = card.list.find(Label)[0]
+    assert labels(card.list)[:2] == ["bedroom tv", "Showing the desktop"]
+    assert "desk-unread" in title.classes
+    stop = card.list.find(Button)[0]
+    assert stop.get_label() == "Stop"
+    stop.click()
+    # Stopping never starts Schwupp
+    assert bus.calls[-1] == ("Disconnect", None, 1, cast.CALL_TIMEOUT_MS)
+
+
+def test_cast_card_shows_a_tv_busy_with_something_else(cast, tk):
+    bus = Schwupp(cast_props(ActiveDevice="cast:lg", Source="screen", State="streaming"))
+    card, _box = cast_card(cast, tk, bus)
+    assert labels(card.list)[2:] == ["Living Room", "In use"]
+    # A tap takes the TV over for the desktop
+    card.list.find(Button)[1].click()
+    assert bus.calls[-1][:2] == ("ConnectDesktop", ("cast:lg",))
+
+
+def test_cast_card_takes_the_pin_the_tv_shows(cast, tk):
+    from desk_fake_gtk3 import Entry
+    bus = Schwupp(cast_props(ActiveDevice="airplay:tv", Source="desktop", State="pin"))
+    card, box = cast_card(cast, tk, bus)
+    assert labels(card.list)[1] == "Enter the PIN shown on the TV"
+    entry, = card.list.find(Entry)
+    assert entry.focused and entry.called("set_input_purpose") == [("digits",)]
+    # The card asks for the keyboard (layer surfaces get none by themselves)
+    assert ("shell", "set_keyboard_mode", None, ("on-demand",)) in tk.log
+    entry.text = "  "
+    entry.emit("activate")
+    assert "SubmitPin" not in bus.methods()
+    entry.text = "12"
+    entry.emit("changed")
+    # A change Schwupp reports builds the rows anew: what was typed stays
+    card.refresh()
+    entry, = card.list.find(Entry)
+    assert entry.get_text() == "12"
+    entry.text = "1234"
+    entry.emit("changed")
+    ok = [b for b in card.list.find(Button) if b.get_label() == "OK"][0]
+    ok.click()
+    assert bus.calls[-1] == ("SubmitPin", ("1234",), 1, cast.CALL_TIMEOUT_MS)
+    assert card.pin == ""
+
+
+def test_cast_card_without_schwupp_or_without_the_desktop(cast, tk):
+    bus = Schwupp(cast_props(), fail={"GetAll"})
+    card, box = cast_card(cast, tk, bus)
+    assert labels(card.list) == ["Streaming is not available"]
+    assert "StartDiscovery" not in bus.methods()
+    box.destroy()
+    # Nothing searched, nothing to stop; the signal goes with the card
+    assert "StopDiscovery" not in bus.methods() and bus.unsubscribed == [1]
+    bus = Schwupp(cast_props(DesktopAvailable=False))
+    card, _box = cast_card(cast, tk, bus)
+    assert labels(card.list) == ["Streaming is not available"]
+
+
+def test_cast_card_while_searching_and_after(cast, tk):
+    bus = Schwupp(cast_props(Devices=[], Actions={}))
+    card, _box = cast_card(cast, tk, bus)
+    assert labels(card.list) == ["Looking for TVs…"]
+    bus.props.update(Discovering=False, Error="The TV did not answer")
+    card.refresh()
+    assert labels(card.list) == ["No TVs found", "The TV did not answer"]
+
+
+def test_cast_card_follows_schwupp_and_stops_searching_when_it_goes(cast, common, tk):
+    bus = Schwupp(cast_props())
+    card, box = cast_card(cast, tk, bus)
+    loads = len(bus.calls)
+    changed = GLib.Variant("(sa{sv}as)", ("de.cais.Schwupp.Cast1", {}, []))
+    other = GLib.Variant("(sa{sv}as)", ("org.gtk.Application", {}, []))
+    card.on_changed(None, None, None, None, "PropertiesChanged", other)
+    assert len(bus.calls) == loads
+    bus.props["Devices"] = bus.props["Devices"][:1]
+    card.on_changed(None, None, None, None, "PropertiesChanged", changed)
+    assert labels(card.list) == ["Living Room", "Chromecast"]
+    assert ["-RTMIN+11", "-x", "waybar"] in common.fake_bin.calls("pkill")
+    box.destroy()
+    assert bus.unsubscribed == [1]
+    assert bus.calls[-1] == ("StopDiscovery", None, 1, cast.CALL_TIMEOUT_MS)
+
+
+def test_cast_card_reports_a_failed_call(cast, tk, capsys):
+    bus = Schwupp(cast_props())
+    card, _box = cast_card(cast, tk, bus)
+    card.list.find(Button)[0].click()
+    _method, done = bus.pending[-1]
+    done(bus, "failed")
+    assert "cast ConnectDesktop: No such device" in capsys.readouterr().out
+
+
+def test_cast_card_status_of_an_unknown_state(cast):
+    props = cast_props(ActiveDevice="cast:lg", Source="desktop", State="paused")
+    assert cast.tv_status(props, "cast:lg", "Chromecast") == "Chromecast"
+    assert cast.streaming_here(props, "cast:lg")
+    assert not cast.streaming_here(dict(props, State="idle"), "cast:lg")
+
+
+def test_cast_main_builds_the_card(cast, common, tk, monkeypatch):
+    bus = Schwupp(cast_props())
+    gio = __import__("gi.repository", fromlist=["Gio"]).Gio
+    monkeypatch.setattr(gio, "bus_get_sync", lambda *a: bus)
+    card = open_card(cast, tk, lambda card: None)
+    assert labels(card)[0] == "Stream to a TV"
+    settings = [b for b in card.find(Button)][-1]
+    assert settings.get_label() == "Streaming Settings"
+    started = fakes.recorder()
+    monkeypatch.setattr(common, "start_in_scope", started)
+    settings.click()
+    assert started.calls == [("gnome-control-center", ["gnome-control-center", "streaming"])]
+    common.locked = True
+    tk.windows.clear()
+    cast.main()
+    assert tk.windows == []

@@ -1,0 +1,128 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 19:37:48 +0100
+Subject: [PATCH] taskbar: A context menu to minimize or close a window
+
+The new click action "menu" opens a menu at the pointer: "Minimize" while
+the window is not minimized, and "Close". Its labels are set in the config
+(menu-minimize, menu-close), so a translated config gives translated items.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ include/modules/wlr/taskbar.hpp |  4 ++++
+ man/waybar-wlr-taskbar.5.scd    | 12 ++++++++++++
+ src/modules/wlr/taskbar.cpp     | 31 ++++++++++++++++++++++++++++++-
+ 3 files changed, 46 insertions(+), 1 deletion(-)
+
+diff --git a/include/modules/wlr/taskbar.hpp b/include/modules/wlr/taskbar.hpp
+index 3dcbb03..dd6c6ba 100644
+--- a/include/modules/wlr/taskbar.hpp
++++ b/include/modules/wlr/taskbar.hpp
+@@ -97,10 +97,14 @@ class Task {
+   int32_t drag_start_y;
+   int32_t drag_start_button = -1;
+ 
++  /* The context menu of the "menu" action; it goes with the task */
++  std::unique_ptr<Gtk::Menu> menu_;
++
+  private:
+   std::string repr() const;
+   std::string state_string(bool = false) const;
+   void set_minimize_hint();
++  void show_menu(GdkEventButton*);
+   void on_button_size_allocated(Gtk::Allocation& alloc);
+   void hide_if_ignored();
+   void hide_if_duplicate();
+diff --git a/man/waybar-wlr-taskbar.5.scd b/man/waybar-wlr-taskbar.5.scd
+index 5e20a54..6631e12 100644
+--- a/man/waybar-wlr-taskbar.5.scd
++++ b/man/waybar-wlr-taskbar.5.scd
+@@ -101,6 +101,16 @@ Addressed by *wlr/taskbar*
+ 	typeof: string ++
+ 	The action which should be triggered when clicking on the application button with the right mouse button.
+ 
++*menu-minimize*: ++
++	typeof: string ++
++	default: Minimize ++
++	The label of the *menu* action's item that minimizes the application.
++
++*menu-close*: ++
++	typeof: string ++
++	default: Close ++
++	The label of the *menu* action's item that closes the application.
++
+ *on-update*: ++
+ 	typeof: string ++
+ 	Command to execute when the module is updated.
+@@ -154,6 +164,8 @@ value that must be escaped in XML.
+ 
+ *close*: Close the application.
+ 
++*menu*: A menu at the pointer: minimize the application (while it is not minimized) or close it.
++
+ # REWRITE RULES
+ 
+ *rewrite* is an object where keys are regular expressions and values are
+diff --git a/src/modules/wlr/taskbar.cpp b/src/modules/wlr/taskbar.cpp
+index 54bf852..79c9f70 100644
+--- a/src/modules/wlr/taskbar.cpp
++++ b/src/modules/wlr/taskbar.cpp
+@@ -5,6 +5,8 @@
+ #include <gio/gdesktopappinfo.h>
+ #include <giomm/desktopappinfo.h>
+ #include <gtkmm/icontheme.h>
++#include <gtkmm/menu.h>
++#include <gtkmm/menuitem.h>
+ #include <spdlog/spdlog.h>
+ 
+ #include <algorithm>
+@@ -560,6 +562,8 @@ bool Task::handle_clicked(GdkEventButton* bt) {
+     fullscreen(!fullscreen());
+   else if (action == "close")
+     close();
++  else if (action == "menu")
++    show_menu(bt);
+   else
+     spdlog::warn("Unknown action {}", action);
+ 
+@@ -567,6 +571,31 @@ bool Task::handle_clicked(GdkEventButton* bt) {
+   return true;
+ }
+ 
++/* A menu at the pointer: "Minimize" while the window is not minimized, and "Close". The labels
++ * come from the config ("menu-minimize", "menu-close"), so they can be translated there. */
++void Task::show_menu(GdkEventButton* bt) {
++  const auto label = [this](const char* key, const char* fallback) {
++    return config_[key].isString() ? config_[key].asString() : std::string(fallback);
++  };
++
++  menu_ = std::make_unique<Gtk::Menu>();
++  menu_->get_style_context()->add_class("taskbar-menu");
++  if (!minimized()) {
++    auto* minimize_item = Gtk::manage(new Gtk::MenuItem(label("menu-minimize", "Minimize")));
++    minimize_item->signal_activate().connect([this] {
++      set_minimize_hint();
++      minimize(true);
++    });
++    menu_->append(*minimize_item);
++  }
++  auto* close_item = Gtk::manage(new Gtk::MenuItem(label("menu-close", "Close")));
++  close_item->signal_activate().connect([this] { close(); });
++  menu_->append(*close_item);
++  menu_->show_all();
++  menu_->attach_to_widget(button);
++  menu_->popup_at_pointer(reinterpret_cast<GdkEvent*>(bt));
++}
++
+ bool Task::handle_motion_notify(GdkEventMotion* mn) {
+   if (drag_start_button == -1) return false;
+ 
+@@ -736,7 +765,7 @@ Taskbar::Taskbar(const std::string& id, const waybar::Bar& bar, const Json::Valu
+   // and still run as user shell commands.
+   const auto is_builtin_action = [](const std::string& v) {
+     return v == "activate" || v == "minimize" || v == "minimize-raise" || v == "maximize" ||
+-           v == "fullscreen" || v == "close";
++           v == "fullscreen" || v == "close" || v == "menu";
+   };
+   for (const auto* event : {"on-click", "on-click-middle", "on-click-right"}) {
+     if (config_[event].isString() && is_builtin_action(config_[event].asString())) {

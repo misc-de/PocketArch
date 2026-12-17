@@ -7,7 +7,7 @@ set -euo pipefail
 
 name=${1:-apps}
 case $name in
-apps | notifications | sound | network | bluetooth | settings | battery) ;;
+apps | notifications | sound | network | bluetooth | settings | battery | cast) ;;
 *)
 	echo "desk-apps-toggle: no menu $name" >&2
 	exit 2

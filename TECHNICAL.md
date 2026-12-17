@@ -100,7 +100,8 @@ network.
   natural ones; online accounts with
   Nextcloud contacts, calendars and files; web apps from Settings; a desktop with the phone as its computer, on a PC
   over VNC (USB or Wi-Fi) or streamed to a TV, where running apps switch seamlessly between the
-  phone and the desktop view
+  phone and the desktop view; its bar minimizes or closes a window from the taskbar's right-click
+  menu and streams the desktop with its sound to a TV, the same picture as on the PC
 - **Voice assistant:** in German, English, French and Spanish; off by default and not in the image
     - **Start:** the assistant button (the press chosen in Settings > Assistant Button, a short one
       at first) or a long press on a Bluetooth headset; thanks or a goodbye end the conversation
@@ -417,6 +418,7 @@ are recorded in its `PKGBUILD` (`license=`).
 | `pocketarch-pipewire-audio` | [PipeWire](https://gitlab.freedesktop.org/pipewire/pipewire) (in place of Arch's `pipewire-audio`), PKGBUILD based on Arch's | MIT | patches: calls numbered from 1 for car kits, AT commands answered when their call goes away, in-band ringing for headsets and headphones, voice recognition (a headset's long press) for the voice assistant |
 | `pocketarch-pipewire-pulse` | [PipeWire](https://gitlab.freedesktop.org/pipewire/pipewire) (in place of Arch's `pipewire-pulse`), PKGBUILD based on Arch's | MIT | patch: the source list holds only microphones (no monitors of the sinks, not the FM tuner); named, they are still there |
 | `pocketarch-wayvnc` | [any1/wayvnc](https://github.com/any1/wayvnc) | ISC | patch: a resize keeps the output where it is; own PAM service |
+| `pocketarch-waybar` | [Alexays/Waybar](https://github.com/Alexays/Waybar) (in place of Arch's `waybar`), PKGBUILD based on Arch's | MIT | patch: a context menu in the taskbar to minimize or close a window |
 | `lpac` | [estkme-group/lpac](https://github.com/estkme-group/lpac) | AGPL-3.0-only, LGPL-2.1-only | patch: APDU backend for oFono |
 | `umtp-responder` | [viveris/uMTP-Responder](https://github.com/viveris/uMTP-Responder) | GPL-3.0-or-later | none (master after 1.8.1, for its path traversal fixes) |
 | `pocketarch-bluez-obex` | [BlueZ](http://www.bluez.org/) (obexd only), PKGBUILD based on Arch's | GPL-2.0-only | patches: the phone book from evolution-data-server (for cars over PBAP), names for contacts that only have a display name, contacts of all address books |

@@ -289,3 +289,48 @@ msgstr "Un ordenador en {address} está usando este teléfono."
 
 msgid "Desktop connected"
 msgstr "Escritorio conectado"
+
+msgid "Stream to a TV"
+msgstr "Transmitir a un televisor"
+
+msgid "Streaming is not available"
+msgstr "La transmisión no está disponible"
+
+msgid "Looking for TVs…"
+msgstr "Buscando televisores…"
+
+msgid "No TVs found"
+msgstr "No se encontraron televisores"
+
+msgid "In use"
+msgstr "En uso"
+
+msgid "Enter the PIN shown on the TV"
+msgstr "Introduce el PIN que muestra el televisor"
+
+msgid "Starting…"
+msgstr "Iniciando…"
+
+msgid "Showing the desktop"
+msgstr "Mostrando el escritorio"
+
+msgid "Stream"
+msgstr "Transmitir"
+
+msgid "Stop"
+msgstr "Detener"
+
+msgid "PIN"
+msgstr "PIN"
+
+msgid "OK"
+msgstr "Aceptar"
+
+msgid "Streaming Settings"
+msgstr "Ajustes de transmisión"
+
+msgid "Minimize"
+msgstr "Minimizar"
+
+msgid "Close"
+msgstr "Cerrar"

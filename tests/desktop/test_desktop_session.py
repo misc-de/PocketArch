@@ -71,7 +71,7 @@ def session(mod, tmp_path, monkeypatch):
     s.bus = s.system_bus = None
     s.wayvnc = s.waybar = s.apps_menu = s.notifications = s.output = s.inhibitor = None
     s.notification = 0
-    s.mode, s.owner = "vnc", False
+    s.mode, s.owner, s.tv_sound = "vnc", False, False
     s.stopping = Stopping()
     s.run_dir = run
     return s
@@ -228,11 +228,12 @@ def test_start_bar_fills_in_output_and_edge(session, mod, monkeypatch):
     config = json.loads(re.sub(r"^\s*//.*$", "", text, flags=re.M))
     assert config["output"] == "HEADLESS-4" and config["position"] == "bottom"
     # A click minimizes the active window and brings any other to the desktop; one active on the
-    # phone phoc brings over instead of minimizing it (pocketarch-phoc 0045). Right click minimizes,
-    # middle click closes
+    # phone phoc brings over instead of minimizing it (pocketarch-phoc 0045). Right click opens
+    # the menu to minimize or close (pocketarch-waybar 0001), middle click closes
     taskbar = config["wlr/taskbar"]
     assert (taskbar["on-click"], taskbar["on-click-right"], taskbar["on-click-middle"]) == (
-        "minimize-raise", "minimize", "close")
+        "minimize-raise", "menu", "close")
+    assert (taskbar["menu-minimize"], taskbar["menu-close"]) == ("Minimize", "Close")
     assert any(p.name.startswith("0045-view-The-desktop-s-task-bar")
                for p in (DESK.parent / "pocketarch-phoc").glob("0045-*.patch"))
     # The touchpad and keyboard on the phone is no window of the desktop
@@ -243,6 +244,23 @@ def test_start_bar_fills_in_output_and_edge(session, mod, monkeypatch):
     assert "@" not in text
     # Over VNC the clock shows minutes
     assert config["clock"]["format"] == "{:%a %d %b  %H:%M}" and "interval" not in config["clock"]
+
+
+def test_the_taskbar_menu_in_the_phone_s_language(session, mod, monkeypatch):
+    """The labels go into the JSON as strings: a quote or a backslash in a translation must not
+    break the config."""
+    monkeypatch.setattr(mod, "WAYBAR_TEMPLATE", str(DESK / "waybar.jsonc"))
+    monkeypatch.setattr(mod.common, "bar_position", lambda: "top")
+    monkeypatch.setattr(mod.subprocess, "Popen", lambda cmd: cmd[0])
+    words = {"Minimize": 'Minimieren "jetzt"', "Close": "Schlie\\ßen"}
+    monkeypatch.setattr(mod, "_", lambda text: words.get(text, text))
+    session.output = "HEADLESS-4"
+    os.makedirs(mod.common.SCREEN_DIR)
+    session.start_bar()
+    text = open(os.path.join(mod.common.SCREEN_DIR, "waybar.jsonc")).read()
+    taskbar = json.loads(re.sub(r"^\s*//.*$", "", text, flags=re.M))["wlr/taskbar"]
+    assert taskbar["menu-minimize"] == 'Minimieren "jetzt"'
+    assert taskbar["menu-close"] == "Schlie\\ßen"
 
 
 def test_on_a_tv_a_pixel_ticks_instead_of_the_seconds(session, mod, monkeypatch):
@@ -264,8 +282,8 @@ def test_on_a_tv_a_pixel_ticks_instead_of_the_seconds(session, mod, monkeypatch)
 
 
 def test_the_bar_s_icons_in_their_order(session, mod, monkeypatch):
-    """Messages, sound left of the network, Bluetooth right of it, the battery next to the
-    clock; no fullscreen button."""
+    """Messages, sound left of the network, Bluetooth right of it, streaming after it, the
+    battery next to the clock; no fullscreen button."""
     monkeypatch.setattr(mod, "WAYBAR_TEMPLATE", str(DESK / "waybar.jsonc"))
     monkeypatch.setattr(mod.common, "bar_position", lambda: "top")
     monkeypatch.setattr(mod.subprocess, "Popen", lambda cmd: cmd[0])
@@ -275,13 +293,15 @@ def test_the_bar_s_icons_in_their_order(session, mod, monkeypatch):
     text = open(os.path.join(mod.common.SCREEN_DIR, "waybar.jsonc")).read()
     config = json.loads(re.sub(r"^\s*//.*$", "", text, flags=re.M))
     assert config["modules-right"] == ["custom/notifications", "custom/sound", "custom/wifi",
-                                       "custom/bluetooth", "custom/settings", "custom/battery",
-                                       "clock"]
+                                       "custom/bluetooth", "custom/cast", "custom/settings",
+                                       "custom/battery", "clock"]
+    # The gaps are the modules' margins, 10 px between two icons (waybar.css)
+    assert config["spacing"] == 0
     assert "custom/fullscreen" not in config and "custom/tick" not in config
     lib = "/usr/lib/plinius-desktop/"
     # Each icon opens its card in the menus' resident process; the menus' changes refresh it
     # through its signal
-    for module, signal in (("notifications", 9), ("sound", 8), ("bluetooth", 10)):
+    for module, signal in (("notifications", 9), ("sound", 8), ("bluetooth", 10), ("cast", 11)):
         entry = config["custom/" + module]
         assert entry["on-click"] == lib + "desk-apps-toggle " + module
         assert entry["signal"] == signal and mod.common.BAR_SIGNALS[module] == signal
@@ -893,6 +913,7 @@ def cast(session, mod, monkeypatch):
     session.start_wayvnc = lambda: pytest.fail("no VNC server on a TV")
     monkeypatch.setattr(mod.common, "make_tv_sink", lambda: session.log.append("tv sink"))
     monkeypatch.setattr(mod.common, "set_sound", lambda t: session.log.append(("sound", t)))
+    monkeypatch.setattr(mod.common, "sound_to_tv", lambda: session.log.append("sound to tv"))
     return session
 
 
@@ -928,7 +949,8 @@ def test_run_cast_shares_the_vnc_desktop_until_it_is_gone(cast):
     cast.acquire_screen = lambda *a: "HEADLESS-1"
     put(cast, {"method": "screen-gone"})
     assert cast.run() == 0
-    assert cast.log == ["ready"]
+    # The TV mirrors the desktop over VNC and gets its sound before Schwupp picks a sink
+    assert cast.log == ["sound to tv", "ready"] and cast.tv_sound
     assert cast.threads.started == ["watch_screen", "keep_awake"]
 
 
@@ -958,12 +980,12 @@ def test_stop_of_the_tv_owner_takes_the_tv_sink_away(session, mod, monkeypatch):
     session.mode, session.owner, session.output = "cast", True, "HEADLESS-1"
     monkeypatch.setattr(mod.common, "close_all_menus", lambda: log.append("menus"))
     monkeypatch.setattr(mod.common, "drop_desktop_sound", lambda: pytest.fail("VNC's tunnel"))
-    monkeypatch.setattr(mod.common, "drop_tv_sink", lambda: log.append("tv sink"))
+    monkeypatch.setattr(mod.common, "drop_tv_sink", lambda *a: log.append(("tv sink",) + a))
     session.virtual_call = lambda method, args: log.append(method)
     session.unnotify = lambda: log.append("unnotify")
     # Nothing to remove is no failure
     session.stop()
-    assert log == ["menus", "tv sink", "Destroy", "unnotify"]
+    assert log == ["menus", ("tv sink",), "Destroy", "unnotify"]
 
 
 def test_stop_of_a_shared_screen_leaves_it_to_its_owner(session, mod, monkeypatch):
@@ -978,6 +1000,20 @@ def test_stop_of_a_shared_screen_leaves_it_to_its_owner(session, mod, monkeypatc
     session.stop()
     assert log == ["menus", "unnotify"]
     assert os.path.exists(mod.common.OUTPUT_FILE)
+
+
+@pytest.mark.parametrize("sound", ["desktop", "phone"])
+def test_stop_of_a_tv_on_the_vnc_desktop_gives_the_sound_back(session, mod, monkeypatch, sound):
+    log = []
+    session.mode, session.output, session.tv_sound = "cast", "HEADLESS-1", True
+    monkeypatch.setattr(mod.common, "close_all_menus", lambda: None)
+    monkeypatch.setattr(mod.common, "load", lambda: {"sound": sound})
+    monkeypatch.setattr(mod.common, "drop_tv_sink", lambda back: log.append(back))
+    session.virtual_call = lambda *a: pytest.fail("the owner destroys it")
+    session.unnotify = lambda: log.append("unnotify")
+    session.stop()
+    # Back where the desktop over VNC has its sound: the viewer's PC or the phone
+    assert log == [sound, "unnotify"]
 
 
 # ----- systemd's start job -----

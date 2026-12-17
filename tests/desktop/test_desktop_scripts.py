@@ -309,6 +309,20 @@ esac""")
     assert all(c[0] == "3" for c in fake_bin.calls("timeout"))
 
 
+# ----- cast-status.sh -----
+
+@pytest.mark.parametrize("active, cls", [(0, "on"), (3, "off")])
+def test_cast_status(fake_bin, active, cls):
+    """On while the desktop is on a TV; Schwupp itself is never asked (that would start it)."""
+    fake_bin.stub("systemctl", f"exit {active}")
+    r = subprocess.run(["sh", str(DESK / "cast-status.sh")], capture_output=True, text=True,
+                       env=fake_bin.env(isolated=True))
+    assert json.loads(r.stdout) == {"text": "▣", "class": cls}
+    assert fake_bin.calls("systemctl") == [["--user", "is-active", "--quiet",
+                                            "plinius-desktop-cast.service"]]
+    assert not fake_bin.calls("busctl") and not fake_bin.calls("gdbus")
+
+
 # ----- notifications-status.sh -----
 
 @pytest.mark.parametrize("content, expected", [

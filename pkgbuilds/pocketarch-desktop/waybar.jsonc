@@ -6,10 +6,11 @@
   "layer": "top",
   "position": "@POSITION@",
   "height": 42,
-  "spacing": 6,
+  // No spacing between modules: the gaps are their margins (waybar.css), 10 px between icons
+  "spacing": 0,
   "modules-left": ["custom/apps", "wlr/taskbar"],
   "modules-right": ["custom/notifications", "custom/sound", "custom/wifi", "custom/bluetooth",
-                    "custom/settings", "custom/battery", "clock"],
+                    "custom/cast", "custom/settings", "custom/battery", "clock"],
   "custom/apps": {
     "format": "▣",
     "tooltip": false,
@@ -23,7 +24,11 @@
     // A click minimizes the active window and brings any other to the desktop; phoc brings one
     // active on the phone over instead of minimizing it (pocketarch-phoc 0045)
     "on-click": "minimize-raise",
-    "on-click-right": "minimize",
+    // A menu to minimize (while it is not) or close the window (pocketarch-waybar 0001); the
+    // session puts in the labels in the phone's language
+    "on-click-right": "menu",
+    "menu-minimize": "@MINIMIZE@",
+    "menu-close": "@CLOSE@",
     "on-click-middle": "close",
     // plinius-remote is the desktop's touchpad and keyboard on the phone: nothing to pick here
     "ignore-list": ["org.plinius.Remote.Desktop", "org.plinius.Remote"]
@@ -56,6 +61,15 @@
     "signal": 10,
     "tooltip": false,
     "on-click": "/usr/lib/plinius-desktop/desk-apps-toggle bluetooth"
+  },
+  // Streaming the desktop to a TV with its sound (Schwupp): on while plinius-desktop-cast runs
+  "custom/cast": {
+    "exec": "/usr/lib/plinius-desktop/cast-status.sh",
+    "return-type": "json",
+    "interval": 5,
+    "signal": 11,
+    "tooltip": false,
+    "on-click": "/usr/lib/plinius-desktop/desk-apps-toggle cast"
   },
   "custom/settings": {
     "format": "⚙",

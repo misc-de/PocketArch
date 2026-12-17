@@ -142,7 +142,7 @@ def test_a_card_during_the_warm_up(resident_mod, cards, tk):
 
 
 @pytest.mark.parametrize("request_text, opened", [
-    ("battery\n", "battery"), ("network", "network"), ("apps\n", "apps"),
+    ("battery\n", "battery"), ("network", "network"), ("cast\n", "cast"), ("apps\n", "apps"),
     ("../../evil\n", "apps"), (None, "apps")])
 def test_the_signal_opens_the_menu_named_in_the_request(resident_mod, cards, common, tk,
                                                         request_text, opened):
@@ -262,7 +262,7 @@ def write_pid(runtime, pid):
 def toggle(common, *args):
     lib = common.fake_bin.path / "lib"
     lib.mkdir(exist_ok=True)
-    for name in ("apps", "battery", "settings"):
+    for name in ("apps", "battery", "settings", "cast"):
         script = lib / f"desk-{name}.py"
         script.write_text(f"#!/bin/sh\necho started {name}\n")
         script.chmod(0o755)
@@ -304,6 +304,7 @@ def test_toggle_without_a_name_is_the_app_menu(common, resident_process):
 
 @pytest.mark.parametrize("args, started", [(["battery"], "started battery\n"),
                                            (["settings"], "started settings\n"),
+                                           (["cast"], "started cast\n"),
                                            ([], "started apps\n")])
 def test_toggle_without_the_resident_starts_the_menu_s_own_program(common, args, started):
     result = toggle(common, *args)

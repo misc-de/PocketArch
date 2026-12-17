@@ -289,3 +289,48 @@ msgstr "Komputer pod adresem {address} używa tego telefonu."
 
 msgid "Desktop connected"
 msgstr "Pulpit połączony"
+
+msgid "Stream to a TV"
+msgstr "Przesyłaj do telewizora"
+
+msgid "Streaming is not available"
+msgstr "Przesyłanie jest niedostępne"
+
+msgid "Looking for TVs…"
+msgstr "Szukanie telewizorów…"
+
+msgid "No TVs found"
+msgstr "Nie znaleziono telewizorów"
+
+msgid "In use"
+msgstr "W użyciu"
+
+msgid "Enter the PIN shown on the TV"
+msgstr "Wpisz PIN widoczny na telewizorze"
+
+msgid "Starting…"
+msgstr "Uruchamianie…"
+
+msgid "Showing the desktop"
+msgstr "Wyświetla pulpit"
+
+msgid "Stream"
+msgstr "Przesyłaj"
+
+msgid "Stop"
+msgstr "Zatrzymaj"
+
+msgid "PIN"
+msgstr "PIN"
+
+msgid "OK"
+msgstr "OK"
+
+msgid "Streaming Settings"
+msgstr "Ustawienia przesyłania"
+
+msgid "Minimize"
+msgstr "Minimalizuj"
+
+msgid "Close"
+msgstr "Zamknij"

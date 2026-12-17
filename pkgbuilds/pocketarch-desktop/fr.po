@@ -289,3 +289,48 @@ msgstr "Un ordinateur à l’adresse {address} utilise ce téléphone."
 
 msgid "Desktop connected"
 msgstr "Bureau connecté"
+
+msgid "Stream to a TV"
+msgstr "Diffuser sur un téléviseur"
+
+msgid "Streaming is not available"
+msgstr "La diffusion n’est pas disponible"
+
+msgid "Looking for TVs…"
+msgstr "Recherche de téléviseurs…"
+
+msgid "No TVs found"
+msgstr "Aucun téléviseur trouvé"
+
+msgid "In use"
+msgstr "Occupé"
+
+msgid "Enter the PIN shown on the TV"
+msgstr "Saisissez le code PIN affiché sur le téléviseur"
+
+msgid "Starting…"
+msgstr "Démarrage…"
+
+msgid "Showing the desktop"
+msgstr "Affiche le bureau"
+
+msgid "Stream"
+msgstr "Diffuser"
+
+msgid "Stop"
+msgstr "Arrêter"
+
+msgid "PIN"
+msgstr "Code PIN"
+
+msgid "OK"
+msgstr "OK"
+
+msgid "Streaming Settings"
+msgstr "Paramètres de diffusion"
+
+msgid "Minimize"
+msgstr "Réduire"
+
+msgid "Close"
+msgstr "Fermer"

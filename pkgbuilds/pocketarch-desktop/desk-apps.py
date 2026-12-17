@@ -274,7 +274,7 @@ class Menu(Gtk.Window):
 # signal through REQUEST (desk-apps-toggle NAME)
 CARDS = {"notifications": "desk-notifications.py", "sound": "desk-sound.py",
          "network": "desk-network.py", "bluetooth": "desk-bluetooth.py",
-         "settings": "desk-settings.py", "battery": "desk-battery.py"}
+         "settings": "desk-settings.py", "battery": "desk-battery.py", "cast": "desk-cast.py"}
 REQUEST = "plinius-desk-menu.request"
 
 

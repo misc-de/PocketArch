@@ -289,3 +289,48 @@ msgstr "Een computer op {address} gebruikt deze telefoon."
 
 msgid "Desktop connected"
 msgstr "Bureaublad verbonden"
+
+msgid "Stream to a TV"
+msgstr "Streamen naar een tv"
+
+msgid "Streaming is not available"
+msgstr "Streamen is niet beschikbaar"
+
+msgid "Looking for TVs…"
+msgstr "Zoeken naar tv’s…"
+
+msgid "No TVs found"
+msgstr "Geen tv’s gevonden"
+
+msgid "In use"
+msgstr "In gebruik"
+
+msgid "Enter the PIN shown on the TV"
+msgstr "Voer de pincode van de tv in"
+
+msgid "Starting…"
+msgstr "Starten…"
+
+msgid "Showing the desktop"
+msgstr "Toont het bureaublad"
+
+msgid "Stream"
+msgstr "Streamen"
+
+msgid "Stop"
+msgstr "Stoppen"
+
+msgid "PIN"
+msgstr "Pincode"
+
+msgid "OK"
+msgstr "OK"
+
+msgid "Streaming Settings"
+msgstr "Streaminginstellingen"
+
+msgid "Minimize"
+msgstr "Minimaliseren"
+
+msgid "Close"
+msgstr "Sluiten"

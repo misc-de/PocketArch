@@ -298,3 +298,48 @@ msgstr ""
 
 msgid "Desktop connected"
 msgstr ""
+
+msgid "Stream to a TV"
+msgstr ""
+
+msgid "Streaming is not available"
+msgstr ""
+
+msgid "Looking for TVs…"
+msgstr ""
+
+msgid "No TVs found"
+msgstr ""
+
+msgid "In use"
+msgstr ""
+
+msgid "Enter the PIN shown on the TV"
+msgstr ""
+
+msgid "Starting…"
+msgstr ""
+
+msgid "Showing the desktop"
+msgstr ""
+
+msgid "Stream"
+msgstr ""
+
+msgid "Stop"
+msgstr ""
+
+msgid "PIN"
+msgstr ""
+
+msgid "OK"
+msgstr ""
+
+msgid "Streaming Settings"
+msgstr ""
+
+msgid "Minimize"
+msgstr ""
+
+msgid "Close"
+msgstr ""
