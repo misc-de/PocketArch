@@ -2,6 +2,9 @@
 Description=FIDO keys over NFC as if on USB
 Documentation=https://github.com/misc-de/PocketArch
 After=dbus.socket nfcd.service
+# Without the device systemd cannot hand it over: the start would fail before the program runs
+# and Restart= would try again every 2 s for ever
+ConditionPathExists=/dev/uhid
 
 [Service]
 ExecStart=/usr/bin/plinius-fido-nfc

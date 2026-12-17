@@ -628,3 +628,12 @@ def test_it_ends_with_uhid(world):
     world.host.open()
     world.host.sock.close()
     assert world.daemon.proc.wait(timeout=10) == 0
+
+
+def test_the_service_waits_for_uhid_instead_of_restarting():
+    # systemd opens every OpenFile= before the program runs; a missing one fails the start, and
+    # Restart=on-failure would repeat that every few seconds on a system without /dev/uhid
+    unit = (PKG / "pocketarch-fido-nfc" / "plinius-fido-nfc.service").read_text().splitlines()
+    opened = [l.split("=", 1)[1].split(":")[0] for l in unit if l.startswith("OpenFile=")]
+    conditions = {l.split("=", 1)[1] for l in unit if l.startswith("ConditionPathExists=")}
+    assert opened == ["/dev/uhid"] and set(opened) <= conditions
