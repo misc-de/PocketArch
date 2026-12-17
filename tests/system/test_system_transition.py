@@ -37,6 +37,13 @@ def epoch(text):
     return int(found[1]) if found else 0
 
 
+def transition_version():
+    """EPOCH:VER-REL of the empty packages, as pacman -Q shows it."""
+    return subprocess.run(["bash", "-c", 'source "$1" >/dev/null 2>&1; echo "${epoch:+$epoch:}$pkgver-$pkgrel"',
+                           "_", str(PKG / "pocketarch-transition/PKGBUILD")],
+                          capture_output=True, text=True, check=True).stdout.strip()
+
+
 ALL = {d.name: relations(d) for d in sorted(PKG.iterdir()) if (d / "PKGBUILD").exists()}
 
 
@@ -175,7 +182,7 @@ def phone(request, tmp_path):
 def test_an_update_and_the_way_back_lose_nothing(phone):
     root = phone.root
     phone("pacman", "-Syu")
-    assert phone.packages() == {"plinius-widevine": "3:1-1", "pocketarch-widevine": f"{phone.ep}0.4-1", "other": "1-1"}
+    assert phone.packages() == {"plinius-widevine": transition_version(), "pocketarch-widevine": f"{phone.ep}0.4-1", "other": "1-1"}
     assert (root / "usr/lib/plinius-widevine/program").read_text() == "new\n"
     # No script of the old package ran, and the new one's took it as an update from 0.1
     assert (root / "log").read_text() == ""
@@ -242,3 +249,53 @@ def test_the_cleanup_waits_for_pacman_and_gives_up(phone):
     phone(*script, **env)
     assert "plinius-widevine" not in phone.packages()
     assert phone(*script, **env) == ""  # nothing left to remove
+
+
+def installed_dir(name):
+    """The directory pacman gives the empty package NAME in its database: NAME-EPOCH:VER-REL."""
+    return f"{name}-{transition_version()}"
+
+
+def test_the_service_starts_while_the_empty_packages_are_there(tmp_path):
+    # Its condition on a database with the empty plinius-software, and on one with the real one it replaced
+    unit = (PKG / "pocketarch-software/plinius-renamed.service").read_text()
+    pattern = re.search(r"^ConditionPathExistsGlob=/var/lib/pacman/local/(\S+)$", unit, re.M)[1]
+
+    def met(directory):
+        local = tmp_path / directory
+        local.mkdir()
+        (local / installed).mkdir()
+        return subprocess.run(["bash", "-c", 'cd "$1" && compgen -G "$2"', "_", str(local), pattern],
+                              capture_output=True, check=False).returncode == 0
+
+    installed = installed_dir("plinius-software")
+    assert met("empty")
+    installed = "plinius-software-0.12-42"
+    assert not met("old")
+
+
+@pytest.mark.parametrize("present,starts", [("empty", True), ("old", False), ("none", False)])
+def test_the_install_script_starts_the_cleanup(tmp_path, present, starts):
+    # The real scriptlet, its absolute paths moved into tmp_path, systemctl a stand-in that logs
+    local = tmp_path / "var/lib/pacman/local"
+    local.mkdir(parents=True)
+    (tmp_path / "run/systemd/system").mkdir(parents=True)
+    (tmp_path / "usr/lib/systemd/system").mkdir(parents=True)
+    (tmp_path / "usr/lib/systemd/system/plinius-renamed.service").write_text("")
+    if present == "empty":
+        (local / installed_dir("plinius-software")).mkdir()
+    elif present == "old":
+        (local / "plinius-software-0.12-42").mkdir()
+    text = (PKG / "pocketarch-transition/pocketarch-transition.install").read_text()
+    text = re.sub(r"(?<=[ >])(?=/(run|usr/lib/systemd|var/lib/pacman)/)", str(tmp_path), text)
+    script = tmp_path / "transition.install"
+    script.write_text(text)
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    (bin_ / "systemctl").write_text(f'#!/bin/bash\necho "$*" >> {tmp_path}/calls\n')
+    (bin_ / "systemctl").chmod(0o755)
+    subprocess.run(["bash", "-c", 'source "$1"; post_upgrade', "_", str(script)], check=True,
+                   env={"PATH": f"{bin_}:/usr/bin:/bin"})
+    calls = (tmp_path / "calls").read_text().splitlines() if (tmp_path / "calls").exists() else []
+    assert ("start --no-block plinius-renamed.service" in calls) is starts
+    assert (tmp_path / "run/plinius-renamed").exists() is starts

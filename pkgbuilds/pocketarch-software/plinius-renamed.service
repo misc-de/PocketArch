@@ -1,7 +1,8 @@
 [Unit]
 Description=Remove the empty packages left from renaming
 # One of them stands for all: they are removed together
-ConditionPathExistsGlob=/var/lib/pacman/local/plinius-software-1:1-*
+# The empty one has an epoch (pocketarch-transition), the real plinius-software never had one
+ConditionPathExistsGlob=/var/lib/pacman/local/plinius-software-[0-9]*:*
 After=multi-user.target
 
 [Service]

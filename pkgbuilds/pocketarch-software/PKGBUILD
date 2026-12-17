@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-software
 pkgver=0.12
-pkgrel=43
+pkgrel=44
 pkgdesc="Install phone-ready apps and update the whole system, without partial upgrades"
 arch=(any)
 # The app icon is GNOME Software's (GPL-2.0-or-later), renamed so it does not clash with an
@@ -80,6 +80,7 @@ _weather_radar=ae5dd7c087baa645dbb7fbef77fb6d2b82bd4f57
 # by the search; its catalog icon is drawn from a copy of the app's own.
 # 0.12-43: our builds are named pocketarch-NAME; plinius-renamed removes the empty packages with the
 # old names after the update that brings the new ones (pocketarch-transition).
+# 0.12-44: plinius-renamed.service also starts with the empty packages of epoch 3 (it looked for 1:1).
 # 0.12-41: "Recommended" lists only what is not installed, as the other groups do.
 depends=(python python-gobject gtk4 libadwaita appstream archlinux-appstream-data libsoup3 glycin
 	pacman pacman-contrib fakeroot polkit systemd util-linux pocketarch-freigabe gnupg)
@@ -114,7 +115,7 @@ sha256sums=('18bab40e73db5fc541a9705a08bf8c7b8eb0b0ea4096e05f4bd8f1f0aaf58a4a'
 	'771e3f481a9275a17070aab914c3d7b305c22752d3c27b71b74046d36223990c'
 	'55b7a7e072599f23c658f3e8aab0d222245086bf1ae60d749067b564f5837835'
 	'4998d154f7fc34e41f63becc39b7db13d720e9267278776742d92a6b4d5b16c1'
-	'98a214ddbe57a334ff2e552062ee392c8172e5732b4200a5fd0eae3b5e7b0a32'
+	'2e46749f2b1cd7cc33592ae8aa29e83d1997aa88ed1bd0fa9bca652fe0a203db'
 	'68accc620ff01a76f75d39006043a67e44d24ba3f0837f2b5dec2a8dceb73073'
 	'a68f37e644b1f3e16c1cf379a13f3e4f1c5493e7f554b8ac3c83806e49ca4f3f'
 	'adf3bb4d26fe431894ad431637705c653e7d59db60b76e74ef4b63daf41344a5'
