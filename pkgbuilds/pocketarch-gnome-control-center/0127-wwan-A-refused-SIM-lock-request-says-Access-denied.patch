@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 13:52:54 +0100
+Subject: [PATCH] wwan: A refused SIM lock request says Access denied
+
+Plinius: ofono2mm asks polkit before the SIM PIN or PUK is entered,
+switched or changed. When the person dismisses or refuses the question
+the call fails with Core.Unauthorized, and the toast showed its message,
+"Not authorized to perform org.plinius.ofono2mm.sim-lock".
+---
+ panels/wwan/cc-wwan-errors-private.h | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/panels/wwan/cc-wwan-errors-private.h b/panels/wwan/cc-wwan-errors-private.h
+index 45e3803..752abf5 100644
+--- a/panels/wwan/cc-wwan-errors-private.h
++++ b/panels/wwan/cc-wwan-errors-private.h
+@@ -108,6 +108,11 @@ cc_wwan_error_get_message (GError *error)
+     if (g_error_matches (error, G_DBUS_ERROR, G_DBUS_ERROR_ACCESS_DENIED))
+         return _("Access denied");
+ 
++    /* Plinius: ofono2mm refuses a call with Core.Unauthorized when polkit's question for the SIM
++     * lock was dismissed or refused; its message names the polkit action */
++    if (g_error_matches (error, MM_CORE_ERROR, MM_CORE_ERROR_UNAUTHORIZED))
++        return _("Access denied");
++
+     if (error->domain != MM_MOBILE_EQUIPMENT_ERROR)
+         return error->message;
+ 

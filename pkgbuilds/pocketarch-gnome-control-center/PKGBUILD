@@ -308,6 +308,7 @@ source=(
 	# Region & Language: the names of all locales from a helper's cache, the choosers open at once
 	cc-plinius-locales.c cc-plinius-locales.h cc-plinius-locale-names.c
 	0126-region-Language-and-Formats-open-without-waiting.patch
+	0127-wwan-A-refused-SIM-lock-request-says-Access-denied.patch
 	click.ogg hum.ogg string.ogg swing.ogg
 )
 sha256sums=('SKIP'
@@ -589,6 +590,7 @@ sha256sums=('SKIP'
 	'25df87a90f818e307a5143ca553c458714d652ddba5117d99a1eb43a75e0c872'
 	'6f2327de767a5afdc2e55181edd2f85dd23cf0d5074ca31b43182144b35d7385'
 	'0ae54a3882aba075f0395e9bea845cbfce82c19015528afde5d803346e879347'
+	'e054cb76a96ef91fd789fc86e18464b61b0a3ce830e31be2e9980e78b054a315'
 	'd0d4b1211d055e397174def66dd3cda081143cbe40942dc1b5d4b439aaca7f0e'
 	'31f325f15d48f53fad46e2b2f31900909c64729d5c8d9999713a0766d57807b4'
 	'f2417266f9905245871121e410dcae026a723dc2d99321129c49f270f5f52da2'
@@ -1017,6 +1019,9 @@ prepare() {
 	# locales in the background, kept in ~/.cache, and the rows come a screenful at a time
 	cp "$srcdir"/cc-plinius-locales.{c,h} "$srcdir"/cc-plinius-locale-names.c panels/common/
 	patch -Np1 -i "$srcdir/0126-region-Language-and-Formats-open-without-waiting.patch"
+	# Mobile Network: a SIM lock request refused by polkit (ofono2mm 0029) says "Access denied", not
+	# the name of the polkit action
+	patch -Np1 -i "$srcdir/0127-wwan-A-refused-SIM-lock-request-says-Access-denied.patch"
 	sed -i 's/^Icon=org\.gnome\.Settings-wellbeing-symbolic$/Icon=org.gnome.Settings-screen-time-symbolic/' \
 		panels/wellbeing/gnome-wellbeing-panel.desktop.in
 	grep -qx 'Icon=org.gnome.Settings-screen-time-symbolic' panels/wellbeing/gnome-wellbeing-panel.desktop.in
