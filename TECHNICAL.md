@@ -42,8 +42,8 @@ Goal: run a native **Arch Linux ARM** with **Phosh** as the user interface on th
    active slot come from the image. In both cases the bootloader, the partition table, `super` and
    `vbmeta` stay as they are.
 4. **Ubuntu Touch is the reference.** Whatever runs there is studied (services, configs,
-   packages) and carried over to Arch. Going back to Volla OS takes the backups made with Plinius
-   Boot or Volla's public OS package. Restoring to internal storage is untested.
+   packages) and carried over to Arch. Going back to Volla OS takes the backups made with
+   PocketArch Installer or Volla's public OS package. Restoring to internal storage is untested.
 
 ## State
 
