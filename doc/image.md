@@ -190,7 +190,7 @@ DOWNLOAD_TARGET=user@host:/path tools/downloads.sh upload [images|app]
   then the images it no longer names leave. It stops before sending anything when the server's
   `latest.json` names a newer image than the local one.
 
-`DOWNLOAD_URL` (default `https://plinius.cais.de`, https only) is where `latest.json` points.
+`DOWNLOAD_URL` (default `https://dl.pocketarch.eu`, https only) is where `latest.json` points.
 Everything is put together in `build/downloads/` first, as the server will have it.
 
 ## Plinius Boot

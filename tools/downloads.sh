@@ -29,7 +29,7 @@
 #       elsewhere, or after this folder was prepared), it stops before anything is sent, since
 #       the upload would put the older image back and remove the newer one.
 #
-# DOWNLOAD_URL (default https://plinius.cais.de) is where the server is reached: Plinius Boot
+# DOWNLOAD_URL (default https://dl.pocketarch.eu) is where the server is reached: Plinius Boot
 # takes only an image on the server of latest.json itself. ZSTD_LEVEL (default 15) is the
 # compression level; no --long, so the window stays within what Python's zstd unpacks by
 # default (Plinius Boot unpacks with compression.zstd).
@@ -37,7 +37,7 @@ set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 
 out=$BUILD/downloads
-base=${DOWNLOAD_URL:-https://plinius.cais.de}
+base=${DOWNLOAD_URL:-https://dl.pocketarch.eu}
 [[ $base =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || die "DOWNLOAD_URL must be https://host: $base"
 
 # The name rule of Plinius Boot (IMAGE_NAME_RE), for the packed file

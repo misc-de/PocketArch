@@ -422,7 +422,7 @@ def test_image_is_packed_with_a_latest_json_plinius_boot_takes(tmp_path, volla, 
     assert subprocess.run(["zstd", "-dc", str(packed)], capture_output=True, check=True).stdout == image.read_bytes()
     digest = hashlib.sha256(packed.read_bytes()).hexdigest()
     assert json.loads((d / "latest.json").read_text()) == {
-        "version": "2026.11.22", "url": "https://plinius.cais.de/images/plinius-arch-22112026.img.zst",
+        "version": "2026.11.22", "url": "https://dl.pocketarch.eu/images/plinius-arch-22112026.img.zst",
         "size": packed.stat().st_size, "sha256": digest}
     assert (d / "plinius-arch-22112026.img.zst.sha256").read_text() == f"{digest}  plinius-arch-22112026.img.zst\n"
     for f in d.iterdir():
@@ -601,7 +601,7 @@ def test_app_json_names_the_archive_as_latest_json_names_the_image(tmp_path, vol
     d = downloads(volla) / "downloads"
     data = archive.read_bytes()
     assert json.loads((d / "app.json").read_text()) == {
-        "version": "0.18", "url": "https://plinius.cais.de/downloads/plinius-boot-0.18.tar.gz",
+        "version": "0.18", "url": "https://dl.pocketarch.eu/downloads/plinius-boot-0.18.tar.gz",
         "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
     assert (d / "app.json").stat().st_mode & 0o777 == 0o644
     digest = hashlib.sha256(data).hexdigest()
@@ -683,7 +683,7 @@ def test_upload_images_first_latest_json_after_then_the_app(tmp_path, volla, fak
 
 def server_image(tmp_path, version):
     (tmp_path / "server-latest.json").write_text(json.dumps(
-        {"version": version, "url": f"https://plinius.cais.de/images/plinius-arch-{version}.img.zst",
+        {"version": version, "url": f"https://dl.pocketarch.eu/images/plinius-arch-{version}.img.zst",
          "size": 1, "sha256": "0" * 64}))
 
 
