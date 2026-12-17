@@ -2,7 +2,7 @@
 
 pkgname=plinius-device
 pkgver=0.5
-pkgrel=126
+pkgrel=127
 pkgdesc="Device configuration for Volla Phone Plinius (ansuz): binder, Android container, boot chain check, SSH over USB"
 arch=(any)
 license=(MIT)
@@ -73,6 +73,7 @@ source=(
 	plinius-mobile-data.service
 	plinius-upower-gauge.service
 	50-plinius-nm.conf
+	30-pocketarch-connectivity.conf
 	droid-get-bt-address.sh
 	bluebinder-plinius.conf
 	ofono-binder.conf
@@ -188,6 +189,7 @@ sha256sums=('ba5e6fb7d0b0fa1b4d69cb3aff66f8a416da2da0948a4b59e8304631d0e6753d'
 	'9099243f07ba94a278d7bcaee0780c67e96138fb6e54304b054dda02297529cb'
 	'976bd7d4f9c8a8a91ea01802426ba1bc324c2497c78e6db033df824a15f2b261'
 	'b8b93b5580bd4b2b2187d161338329dfbd79106b120df7a70c370b4a51518743'
+	'e3737c369e25b4cbf9a1f4279fe78d1209c1c9e5b1ec407c0040982eebdfdd26'
 	'1cbf4a85e42c0618bf2902fa3af4bd2ff9dc35538d417a8d72deaa4364c3ffcc'
 	'fc42667f192d4e347a8b77e67f5ce81062dfd7a19f7e785f7ba09922a3cc20f1'
 	'a8a4e926d02020b6373f81618722fbc108358bece6947fba3a3808091d4b5f5d'
@@ -267,7 +269,7 @@ sha256sums=('ba5e6fb7d0b0fa1b4d69cb3aff66f8a416da2da0948a4b59e8304631d0e6753d'
 	'32ce5f28c5a4c33e474c57fb437ceece7fec905bf5e1773fea6f6e0291de0bd5'
 	'a8dd8c7420c0f1ee953fa478b97d54c2be5e05f3db16a9240395e9380cd0c406'
 	'5f77ea3a6e55fb686e68119602ebe855da2026e1cdefcdad1010c322f56c2839'
-	'59dd097679ba927c89832c2e43b81f495f917aaa8103c4632fcd8f1371a58b74'
+	'a8fe2c9afc9ded36af4a526b3bd5669c5658a95fc9f4b907d1272e8be9bf321d'
 	'a26c066cf7290c1a4fdf37e01c5a43062d74610680b4a27f7c28657c0146f196'
 	'3dedbaff673d1f5f0bd218e00f9fe62f1cb65ddae232350636a4332bce930674'
 	'2a24700bc7e6c6968cbd5146aac1f198cee6c213b7d7ba219b7d339282ceb39c'
@@ -377,6 +379,8 @@ package() {
 	install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
 	ln -s ../plinius-wlan.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
 	install -Dm644 50-plinius-nm.conf -t "$pkgdir/usr/lib/NetworkManager/conf.d"
+	# The connection check asks the project's own server (no log), not Arch's
+	install -Dm644 30-pocketarch-connectivity.conf -t "$pkgdir/usr/lib/NetworkManager/conf.d"
 	# NetworkManager's connection check off or with another server, from Settings > Privacy >
 	# Automatic Connections (pkexec, no password; writes /etc/NetworkManager/conf.d)
 	install -Dm755 plinius-connectivity-set -t "$pkgdir/usr/lib/plinius"
@@ -512,6 +516,10 @@ package() {
 	ln -s /dev/null "$pkgdir/etc/systemd/system/iio-sensor-proxy.service"
 	ln -s /dev/null "$pkgdir/etc/systemd/user/org.freedesktop.IBus.session.GNOME.service"
 	ln -s /dev/null "$pkgdir/etc/modules-load.d/bluez.conf"
+	# archlinux-keyring's weekly refresh of Arch's packager keys from openpgpkey.archlinux.org:
+	# every package here is signed by Arch Linux ARM's build key (archlinuxarm-keyring) or ours,
+	# never by an Arch packager, so the refresh only told Arch's server about every phone
+	ln -s /dev/null "$pkgdir/etc/systemd/system/archlinux-keyring-wkd-sync.timer"
 	# Kernel hardening without a cost in daily use (Lynis audit, docs/SICHERHEIT.md) and the
 	# free memory the kernel keeps at hand (60-plinius-memory.conf)
 	install -Dm644 60-plinius-hardening.conf 60-plinius-memory.conf -t "$pkgdir/usr/lib/sysctl.d"

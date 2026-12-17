@@ -282,7 +282,8 @@ transaction without a download. Its result, `/var/lib/plinius-cve/cve.json`, is 
 
 ### Packages
 
-The issue list of the Arch Linux security tracker is compared with the installed versions
+The issue list of the Arch Linux security tracker, which the phone fetches from the project server's
+hourly copy (`repo.pocketarch.eu/security/arch/issues.json`), is compared with the installed versions
 (`PROVIDES` counts: `pocketarch-phosh` is phosh). Our own assessments say per issue whether and
 how it affects the phone:
 

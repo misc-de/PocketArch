@@ -499,7 +499,7 @@ def test_network_error_classification(mod):
 
 # --- main: the whole run ---------------------------------------------------------------------
 
-TRACKER_URL = "https://security.archlinux.org/issues/all.json"
+TRACKER_URL = "https://repo.pocketarch.eu/security/arch/issues.json"
 RELEASE = "6.1.192-plinius4"
 
 

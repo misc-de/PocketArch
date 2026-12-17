@@ -166,6 +166,11 @@ the filter is off. Suggested lists:
 | AdGuard DNS filter | ads and tracking |
 | StevenBlack Unified Hosts | ads and malware, hosts format |
 
+The HaGeZi lists come from the project server's hourly copy
+(`repo.pocketarch.eu/dnsfilter/hagezi/`, kept by `tools/list-mirror`), so GitHub does not see
+every phone ask. A subscription still on the GitHub address moves to the copy when the filter
+loads its lists.
+
 Any other list can be added by its address; lists come only over `https://`. A download may have
 at most 32 MB and 2 million rules. It is compiled into a sorted array of 64-bit hashes of the
 names with a string table behind it (`compiled/<id>`), read through mmap, so a lookup is a binary

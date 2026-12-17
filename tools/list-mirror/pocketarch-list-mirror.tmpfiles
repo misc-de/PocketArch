@@ -1,0 +1,5 @@
+# The copies the phones fetch (repo.pocketarch.eu/dnsfilter/ and /security/arch/), written by
+# the service user
+d /var/www/plinius/dnsfilter 0755 pocketarch-mirror pocketarch-mirror -
+d /var/www/plinius/dnsfilter/hagezi 0755 pocketarch-mirror pocketarch-mirror -
+d /var/www/plinius/security/arch 0755 pocketarch-mirror pocketarch-mirror -

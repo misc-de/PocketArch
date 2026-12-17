@@ -1,0 +1,154 @@
+#!/usr/bin/python3 -I
+"""Keeps copies of the lists that phones would otherwise fetch from third parties.
+
+A phone asks only the project server for them, so the servers that publish the lists see this
+server ask once an hour, not every phone several times a day:
+
+  dnsfilter/hagezi/NAME.txt  HaGeZi's DNS blocklists from GitHub (pocketarch-dnsfilter's
+                             catalog), https://repo.pocketarch.eu/dnsfilter/hagezi/NAME.txt
+  security/arch/issues.json  the issue list of the Arch Linux security tracker
+                             (pocketarch-security), https://repo.pocketarch.eu/security/arch/issues.json
+
+The copies are unchanged. A file is only replaced when its content changed, so its time stays and
+the phones' conditional requests (If-Modified-Since) get 304. What comes back is checked before it replaces
+a copy (a list of rules, a JSON list of issues); a source that cannot be read or gives something
+else keeps the last copy, is named on stderr and makes the exit status 1. ETag and Last-Modified
+of each source are kept in STATE (one JSON file) for conditional requests.
+
+Usage: pocketarch-list-mirror ROOT STATE
+"""
+
+import http.client
+import json
+import os
+import sys
+import tempfile
+import urllib.error
+import urllib.request
+
+HAGEZI = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/"
+# The six lists of pocketarch-dnsfilter's catalog (HAGEZI_MIRROR in plinius-dnsfilter.c)
+HAGEZI_LISTS = ("multi", "light", "pro", "pro.plus", "tif", "doh-vpn-proxy-bypass")
+ARCH_ISSUES = "https://security.archlinux.org/issues/all.json"
+TIMEOUT = 120
+# Far above the real sizes (HaGeZi TIF about 30 MB, the tracker's list about 2 MB)
+LIMIT = 128 * 1024 * 1024
+# A blocklist has at least this many rules; less is a broken answer, not a list
+MIN_RULES = 100
+MIN_ISSUES = 100
+
+
+def blocklist(body):
+    """The body if it is an adblock-style list of domain rules (||example.com^)."""
+    text = body.decode("utf-8")
+    rules = sum(1 for line in text.splitlines() if line.startswith("||"))
+    if rules < MIN_RULES:
+        raise ValueError(f"only {rules} rules")
+    return body
+
+
+def issue_list(body):
+    """The body if it is the tracker's JSON list of issue groups."""
+    data = json.loads(body)
+    if not isinstance(data, list) or len(data) < MIN_ISSUES:
+        raise ValueError("not a list of issues")
+    if not all(isinstance(g, dict) and isinstance(g.get("packages"), list)
+               and isinstance(g.get("issues"), list) for g in data):
+        raise ValueError("an issue group without packages or issues")
+    return body
+
+
+SOURCES = tuple((f"dnsfilter/hagezi/{name}.txt", f"{HAGEZI}{name}.txt", blocklist)
+                for name in HAGEZI_LISTS) + (
+    ("security/arch/issues.json", ARCH_ISSUES, issue_list),
+)
+
+
+def fetch(url, known):
+    """(body, validators) of url, or (None, known) when the source says it has not changed."""
+    headers = {}
+    if known.get("etag"):
+        headers["If-None-Match"] = known["etag"]
+    if known.get("last_modified"):
+        headers["If-Modified-Since"] = known["last_modified"]
+    request = urllib.request.Request(url, headers=headers)
+    try:
+        with urllib.request.urlopen(request, timeout=TIMEOUT) as answer:
+            body = answer.read(LIMIT + 1)
+            validators = {"etag": answer.headers.get("ETag"),
+                          "last_modified": answer.headers.get("Last-Modified")}
+    except urllib.error.HTTPError as e:
+        if e.code == 304:
+            return None, known
+        raise
+    if len(body) > LIMIT:
+        raise ValueError(f"larger than {LIMIT} bytes")
+    return body, {k: v for k, v in validators.items() if v}
+
+
+def write(path, body):
+    """Replaces path atomically with body (0644); False when it already holds body."""
+    try:
+        with open(path, "rb") as f:
+            if f.read() == body:
+                return False
+    except FileNotFoundError:
+        pass
+    folder = os.path.dirname(path)
+    os.makedirs(folder, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=folder, prefix=".")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(body)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+    except BaseException:
+        os.unlink(tmp)
+        raise
+    return True
+
+
+def load_state(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            state = json.load(f)
+        return state if isinstance(state, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(path, state):
+    write(path, (json.dumps(state, indent=1, sort_keys=True) + "\n").encode())
+
+
+def mirror(root, state_path, sources=SOURCES, fetch=fetch):
+    """Brings every copy up to date; the number of sources that failed."""
+    state = load_state(state_path)
+    failed = 0
+    for name, url, check in sources:
+        path = os.path.join(root, name)
+        # Without the copy a 304 would leave nothing to serve: ask unconditionally
+        known = state.get(url, {}) if os.path.exists(path) else {}
+        try:
+            body, validators = fetch(url, known)
+            if body is not None:
+                check(body)
+                if write(path, body):
+                    print(f"{name}: updated ({len(body)} bytes)")
+            state[url] = validators
+        except (OSError, ValueError, http.client.HTTPException) as e:
+            print(f"{name}: {url}: {e}; the last copy stays", file=sys.stderr)
+            failed += 1
+    save_state(state_path, state)
+    return failed
+
+
+def main(argv):
+    if len(argv) != 3:
+        print("usage: pocketarch-list-mirror ROOT STATE", file=sys.stderr)
+        return 2
+    return 1 if mirror(argv[1], argv[2]) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

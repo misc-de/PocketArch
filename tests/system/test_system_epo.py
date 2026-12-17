@@ -65,7 +65,8 @@ class Epo:
         b.stub("md5sum", 'exec /usr/bin/md5sum "$@"')
         b.stub("date", 'echo "${FAKE_NOW}"')
         # curl: each URL is served from server/<host>/<path> into the -o before it; CURL_FAIL
-        # names files that fail (ALL: no network); without our User-Agent it fails with 98
+        # names files that fail (ALL: no network); a User-Agent of our own (-A) fails it with 98:
+        # MediaTek's servers get curl's, which says nothing of the project
         b.stub("curl", f'''
 out=; rc=0; ua=
 while [ $# -gt 0 ]; do
@@ -75,7 +76,7 @@ while [ $# -gt 0 ]; do
 		-A) ua=$2; shift 2 ;;
 		-*) shift ;;
 		*)
-			[ "$ua" = "Plinius Arch Linux" ] || exit 98
+			[ -z "$ua" ] || exit 98
 			url=$1; shift
 			case " ${{CURL_FAIL:-}} " in *" ALL "*) exit 6 ;; *" ${{url##*/}} "*) rc=22; continue ;; esac
 			f="{self.server}/${{url#https://}}"

@@ -6,8 +6,9 @@
 # NetworkManager asks URI every few minutes and compares the start of the answer with RESPONSE;
 # that is how it finds Wi-Fi networks with a login page. An empty RESPONSE expects an empty
 # answer (HTTP 204). Writes /etc/NetworkManager/conf.d/90-plinius-connectivity.conf, which comes
-# after Arch's 20-connectivity.conf (http://ping.archlinux.org/nm-check.txt, what applies without
-# this file), and has NetworkManager read its configuration again. Only a plain http(s) address
+# after Arch's 20-connectivity.conf and our 30-pocketarch-connectivity.conf
+# (http://ping.nolog.pocketarch.eu/, what applies without this file), and has NetworkManager read
+# its configuration again. Only a plain http(s) address
 # and a short answer of letters, digits and a few signs are taken, so nothing else can get into
 # NetworkManager's configuration.
 #

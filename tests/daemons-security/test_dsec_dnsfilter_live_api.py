@@ -41,6 +41,26 @@ def test_first_start_has_the_defaults_and_one_list(live):
     assert (live.state / "compiled").is_dir()
 
 
+def test_catalog_lists_on_their_old_address_move_to_our_mirror(live):
+    old = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/"
+    write_lists(live, f"[hagezi-normal]\nname=HaGeZi Multi Normal\nurl={old}multi.txt\nenabled=true\n"
+                      'etag="abc"\nlast-modified=Wed, 18 Nov 2026 10:00:00 GMT\nrules=5\n'
+                      f"[hagezi-pro]\nname=HaGeZi Multi Pro\nurl=https://repo.pocketarch.eu/dnsfilter/hagezi/pro.txt\n"
+                      'enabled=false\netag="def"\n'
+                      f"[custom-1]\nname=Own\nurl={old}light.txt\nenabled=true\netag=\"ghi\"\n")
+    r = live.run(f"get {ADMIN} Lists", "quit", quits=True)
+    by_id = {x["id"]: x for x in unpack(r[0])}
+    # The catalog's own list moves, with its rule count; a list added by address stays where it is
+    assert by_id["hagezi-normal"]["url"] == "https://repo.pocketarch.eu/dnsfilter/hagezi/multi.txt"
+    assert (by_id["hagezi-normal"]["rules"], by_id["hagezi-normal"]["enabled"]) == (5, True)
+    assert by_id["hagezi-pro"]["url"] == "https://repo.pocketarch.eu/dnsfilter/hagezi/pro.txt"
+    assert by_id["custom-1"]["url"] == f"{old}light.txt"
+    saved = (live.state / "lists").read_text()
+    # Written back at once; the old server's validators are not sent to the new one
+    assert f"url={old}multi.txt" not in saved and 'etag="abc"' not in saved and "last-modified" not in saved
+    assert 'etag="def"' in saved and 'etag="ghi"' in saved
+
+
 def test_files_of_older_versions_are_made_private(live):
     live.state.mkdir()
     (live.state / "sub").mkdir()
@@ -316,7 +336,8 @@ def test_a_list_is_downloaded_compiled_and_used(live, dns, lists, tls):
     r = live.run("call :1.5 UpdateLists -", "until lists-idle 20000", "get :1.5 Lists",
                  f"uq {query('x.ads.test')}")
     assert lists.requests[-1][2].get("If-None-Match", "").startswith('"ads.txt-')
-    assert {r[2].get("User-Agent") for r in lists.requests} == {"Plinius Arch Linux"}
+    # The User-Agent of any libsoup client, nothing of the project
+    assert {r[2].get("User-Agent", "").split("/")[0] for r in lists.requests} == {"libsoup"}
     assert unpack(r[2])[0]["rules"] == 1
     assert Msg(r[3]).addrs == ["0.0.0.0"]
     # 304 while the compiled file is gone: downloaded again without the cache headers

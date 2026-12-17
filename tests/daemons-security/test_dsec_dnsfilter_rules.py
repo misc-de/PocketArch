@@ -73,6 +73,8 @@ def decide(harness, tmp_path, name, app=None, rules=(), lists=(), pre=()):
     # What the phone itself needs is never blocked
     ("ping.archlinux.org", None, ["||archlinux.org^"], ["||ping.archlinux.org^$important"],
      "ALLOWED_SYSTEM -"),
+    ("ping.nolog.pocketarch.eu", None, ["||pocketarch.eu^"], ["||ping.nolog.pocketarch.eu^$important"],
+     "ALLOWED_SYSTEM -"),
     ("x.raw.githubusercontent.com", None, ["||githubusercontent.com^"], [], "ALLOWED_SYSTEM -"),
     ("evilping.archlinux.org", None, ["||archlinux.org^"], [], "BLOCKED_RULE ||archlinux.org^"),
     ("ping.archlinux.org.evil.test", None, ["||evil.test^"], [], "BLOCKED_RULE ||evil.test^"),
@@ -105,6 +107,7 @@ ALLOWED = [f"@@||{name}^" for name in re.findall(
     ("shop.test", None, ["||shop.test^"], "BLOCKED_RULE ||shop.test^"),
     # The phone itself: the connectivity check, location, MMS
     ("ping.archlinux.org", None, [], "ALLOWED_SYSTEM -"),
+    ("ping.nolog.pocketarch.eu", None, [], "ALLOWED_SYSTEM -"),
     ("api.beacondb.net", None, [], "ALLOWED_SYSTEM -"),
     ("mms.provider.test", "user/mmsd.service", [], "ALLOWED_SYSTEM -"),
     ("mms.provider.test", "app/firefox", [], "BLOCKED_UNLISTED -"),

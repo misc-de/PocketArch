@@ -4636,8 +4636,8 @@ msgid "Search for Updates Automatically"
 msgstr "Автоматически искать обновления"
 
 #: cc-plinius-connections.c
-msgid "Every 4 hours the phone asks plinius.cais.de and the servers of Arch Linux ARM for new versions. When off, look for them yourself under System › Updates."
-msgstr "Каждые 4 часа телефон спрашивает plinius.cais.de и серверы Arch Linux ARM о новых версиях. Если выключено, ищите их сами в разделе Система › Обновления."
+msgid "Every 4 hours the phone asks repo.pocketarch.eu and the servers of Arch Linux ARM for new versions. When off, look for them yourself under System › Updates."
+msgstr "Каждые 4 часа телефон спрашивает repo.pocketarch.eu и серверы Arch Linux ARM о новых версиях. Если выключено, ищите их сами в разделе Система › Обновления."
 
 #: cc-plinius-connections.c
 msgid "Connection Check"

@@ -177,22 +177,30 @@ typedef struct {
 	const char *name;
 	const char *url;
 	const char *description;
+	/* Where the list was fetched before, NULL if never elsewhere: a subscription still on it
+	 * moves to url when the lists are loaded */
+	const char *moved;
 } CatalogEntry;
+
+/* HaGeZi's lists come through our repository, which fetches them from GitHub once for every
+ * phone: GitHub no longer sees each phone asking daily (tools/list-mirror on the server). */
+#define HAGEZI_MIRROR "https://repo.pocketarch.eu/dnsfilter/hagezi/"
+#define HAGEZI_GITHUB "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/"
 
 /* Lists one can pick without typing an address. HaGeZi Normal is the default one. */
 static const CatalogEntry catalog[] = {
-	{"hagezi-normal", "HaGeZi Multi Normal", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/multi.txt",
-	 "Ads, tracking, metrics, telemetry, phishing, malware; rarely breaks anything"},
-	{"hagezi-light", "HaGeZi Multi Light", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/light.txt",
-	 "The basics, for a phone that must never miss anything"},
-	{"hagezi-pro", "HaGeZi Multi Pro", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/pro.txt",
-	 "Stricter; now and then a site needs an exception"},
-	{"hagezi-pro-plus", "HaGeZi Multi Pro++", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/pro.plus.txt",
-	 "Aggressive; expect exceptions"},
-	{"hagezi-tif", "HaGeZi Threat Intelligence Feeds", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/tif.txt",
-	 "Malware, phishing, scams and command and control servers"},
-	{"hagezi-bypass", "HaGeZi DoH/VPN/TOR/Proxy Bypass", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/doh-vpn-proxy-bypass.txt",
-	 "Encrypted DNS and VPN services apps could use to get past the filter"},
+	{"hagezi-normal", "HaGeZi Multi Normal", HAGEZI_MIRROR "multi.txt",
+	 "Ads, tracking, metrics, telemetry, phishing, malware; rarely breaks anything", HAGEZI_GITHUB "multi.txt"},
+	{"hagezi-light", "HaGeZi Multi Light", HAGEZI_MIRROR "light.txt",
+	 "The basics, for a phone that must never miss anything", HAGEZI_GITHUB "light.txt"},
+	{"hagezi-pro", "HaGeZi Multi Pro", HAGEZI_MIRROR "pro.txt",
+	 "Stricter; now and then a site needs an exception", HAGEZI_GITHUB "pro.txt"},
+	{"hagezi-pro-plus", "HaGeZi Multi Pro++", HAGEZI_MIRROR "pro.plus.txt",
+	 "Aggressive; expect exceptions", HAGEZI_GITHUB "pro.plus.txt"},
+	{"hagezi-tif", "HaGeZi Threat Intelligence Feeds", HAGEZI_MIRROR "tif.txt",
+	 "Malware, phishing, scams and command and control servers", HAGEZI_GITHUB "tif.txt"},
+	{"hagezi-bypass", "HaGeZi DoH/VPN/TOR/Proxy Bypass", HAGEZI_MIRROR "doh-vpn-proxy-bypass.txt",
+	 "Encrypted DNS and VPN services apps could use to get past the filter", HAGEZI_GITHUB "doh-vpn-proxy-bypass.txt"},
 	{"oisd-small", "OISD Small", "https://small.oisd.nl/", "Ads and tracking, made not to break anything"},
 	{"oisd-big", "OISD Big", "https://big.oisd.nl/", "Ads, tracking, malware and more"},
 	{"adguard-dns", "AdGuard DNS filter", "https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt",
@@ -783,6 +791,7 @@ static void load_lists(void)
 	g_autofree char *path = state_path("lists");
 	g_autofree char *dir = g_build_filename(self.state_dir, "compiled", NULL);
 	g_auto(GStrv) groups = NULL;
+	gboolean moved = FALSE;
 
 	self.lists = g_ptr_array_new_with_free_func((GDestroyNotify)list_free);
 	g_mkdir_with_parents(dir, 0700);
@@ -799,13 +808,26 @@ static void load_lists(void)
 	for (guint i = 0; groups[i]; i++) {
 		g_autofree char *name = g_key_file_get_string(kf, groups[i], "name", NULL);
 		g_autofree char *url = g_key_file_get_string(kf, groups[i], "url", NULL);
+		const CatalogEntry *c;
+		gboolean move;
 		List *l;
 
 		if (!name || !url || strchr(groups[i], '/'))
 			continue;
+		/* A catalog list still on its old address moves to the new one. The compiled set stays
+		 * until the next download; the validators belong to the old server and are dropped. */
+		c = catalog_find(groups[i]);
+		move = c && c->moved && !strcmp(url, c->moved);
+		if (move) {
+			g_free(url);
+			url = g_strdup(c->url);
+			moved = TRUE;
+		}
 		l = list_new(groups[i], name, url, g_key_file_get_boolean(kf, groups[i], "enabled", NULL));
-		l->etag = g_key_file_get_string(kf, groups[i], "etag", NULL);
-		l->last_modified = g_key_file_get_string(kf, groups[i], "last-modified", NULL);
+		if (!move) {
+			l->etag = g_key_file_get_string(kf, groups[i], "etag", NULL);
+			l->last_modified = g_key_file_get_string(kf, groups[i], "last-modified", NULL);
+		}
 		l->updated = g_key_file_get_int64(kf, groups[i], "updated", NULL);
 		l->checked = g_key_file_get_int64(kf, groups[i], "checked", NULL);
 		l->rules = g_key_file_get_uint64(kf, groups[i], "rules", NULL);
@@ -814,6 +836,8 @@ static void load_lists(void)
 		list_load_set(l);
 		g_ptr_array_add(self.lists, l);
 	}
+	if (moved)
+		save_lists();
 }
 
 /* "||example.com^$app=app/org.gnome.Epiphany": the app's key, and the rule without it in @base;
@@ -1009,7 +1033,8 @@ static gboolean in_domains(const char *name, const char *const *domains, guint n
 static gboolean system_allowed(const char *name)
 {
 	static const char *const names[] = {
-		/* NetworkManager's connectivity check (Arch default and GNOME's) */
+		/* NetworkManager's connectivity check (ours, the default; Arch's and GNOME's) */
+		"ping.nolog.pocketarch.eu",
 		"ping.archlinux.org",
 		"nmcheck.gnome.org",
 		/* Time */
@@ -2941,8 +2966,14 @@ static void on_https_answer(GObject *source, GAsyncResult *res, gpointer user_da
 
 static SoupSession *soup(void)
 {
-	if (!self.soup)
-		self.soup = soup_session_new_with_options("timeout", 15, "user-agent", "Plinius Arch Linux", NULL);
+	if (!self.soup) {
+		/* The User-Agent any libsoup client sends: list servers and DNS over HTTPS servers
+		 * learn nothing of the project from it (some refuse requests without one) */
+		g_autofree char *agent = g_strdup_printf("libsoup/%u.%u.%u", soup_get_major_version(),
+							 soup_get_minor_version(), soup_get_micro_version());
+
+		self.soup = soup_session_new_with_options("timeout", 15, "user-agent", agent, NULL);
+	}
 	return self.soup;
 }
 

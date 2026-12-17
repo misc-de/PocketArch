@@ -15,7 +15,9 @@
  *   Wi-Fi networks with a login page; it asks a server every few minutes. The switch and the
  *   server come from /etc/NetworkManager/conf.d/90-plinius-connectivity.conf, written by
  *   "pkexec /usr/lib/plinius/plinius-connectivity-set off | on URI RESPONSE" (device package,
- *   no password); without that file Arch's 20-connectivity.conf applies: on, ping.archlinux.org.
+ *   no password); without that file the device package's 30-pocketarch-connectivity.conf applies
+ *   (on, ping.nolog.pocketarch.eu, which keeps no log), and without that one Arch's
+ *   20-connectivity.conf (on, ping.archlinux.org).
  *   The server is one of a few known ones or the owner's own (address and expected answer). An
  *   own server starts with an empty answer (HTTP 204, what Android in Waydroid can use as well)
  *   and is only written once its address is applied; then NetworkManager is asked once ("nmcli
@@ -42,6 +44,8 @@
 /* plinius-device */
 #define SET_TOOL   "/usr/lib/plinius/plinius-connectivity-set"
 #define NM_CONF    "/etc/NetworkManager/conf.d/90-plinius-connectivity.conf"
+/* plinius-device: the project's own check server, over Arch's 20-connectivity.conf */
+#define NM_DEFAULT_CONF "/usr/lib/NetworkManager/conf.d/30-pocketarch-connectivity.conf"
 
 /* NetworkManager's answer when the config names none */
 #define NM_DEFAULT_RESPONSE "NetworkManager is online"
@@ -52,8 +56,10 @@ typedef struct {
     const char *response; /* "" = an empty answer (HTTP 204) */
 } Server;
 
-/* The first is Arch's 20-connectivity.conf, what applies without our file */
+/* The first is the device package's default, the second Arch's 20-connectivity.conf, what
+ * applies without either of our files */
 static const Server servers[] = {
+    { "PocketArch (ping.nolog.pocketarch.eu)", "http://ping.nolog.pocketarch.eu/", "" },
     { "Arch Linux (ping.archlinux.org)", "http://ping.archlinux.org/nm-check.txt", NM_DEFAULT_RESPONSE },
     { "GNOME (nmcheck.gnome.org)", "http://nmcheck.gnome.org/check_network_status.txt", NM_DEFAULT_RESPONSE },
     { "Ubuntu (connectivity-check.ubuntu.com)", "http://connectivity-check.ubuntu.com./", "" },
@@ -192,17 +198,14 @@ check_conf_clear (CheckConf *conf)
     g_clear_pointer (&conf->response, g_free);
 }
 
-/* Our file as NetworkManager reads it; without it (or without a key) Arch's default */
+/* The keys of one file over what was read before, as NetworkManager merges its files */
 static void
-check_conf_read (CheckConf *conf)
+check_conf_apply (CheckConf *conf, const char *path)
 {
     g_autoptr(GKeyFile) file = g_key_file_new ();
     g_autoptr(GError) error = NULL;
 
-    conf->enabled = TRUE;
-    conf->uri = g_strdup (servers[0].uri);
-    conf->response = g_strdup (NM_DEFAULT_RESPONSE);
-    if (!g_key_file_load_from_file (file, NM_CONF, G_KEY_FILE_NONE, NULL))
+    if (!g_key_file_load_from_file (file, path, G_KEY_FILE_NONE, NULL))
         return;
     if (g_key_file_has_key (file, "connectivity", "enabled", NULL)) {
         gboolean enabled = g_key_file_get_boolean (file, "connectivity", "enabled", &error);
@@ -223,6 +226,17 @@ check_conf_read (CheckConf *conf)
             conf->response = g_strdup ("");
         g_strstrip (conf->response);
     }
+}
+
+/* What NetworkManager uses: Arch's default, the device package's file over it, ours over both */
+static void
+check_conf_read (CheckConf *conf)
+{
+    conf->enabled = TRUE;
+    conf->uri = g_strdup (servers[1].uri);
+    conf->response = g_strdup (servers[1].response);
+    check_conf_apply (conf, NM_DEFAULT_CONF);
+    check_conf_apply (conf, NM_CONF);
 }
 
 static guint
@@ -463,7 +477,7 @@ cc_plinius_connections_add (AdwPreferencesPage *page)
     self->updates_row = ADW_SWITCH_ROW (row);
     adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), P_("Search for Updates Automatically"));
     adw_action_row_set_subtitle (ADW_ACTION_ROW (row),
-                                 P_("Every 4 hours the phone asks plinius.cais.de and the servers of Arch Linux "
+                                 P_("Every 4 hours the phone asks repo.pocketarch.eu and the servers of Arch Linux "
                                     "ARM for new versions. When off, look for them yourself under System › "
                                     "Updates."));
     gtk_widget_set_visible (row, have_timer);

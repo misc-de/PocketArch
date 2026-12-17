@@ -382,11 +382,11 @@ takes you seriously: it is your phone, so you get to know its weak spots too.
 <summary><b>Which connections does the phone make by itself?</b></summary>
 
 Every 4 hours it looks for updates (our repository on repo.pocketarch.eu and the servers of Arch Linux
-ARM), several times a day it loads the list of known vulnerabilities (Arch Linux security tracker
-and repo.pocketarch.eu), once a week the keys that sign Arch Linux's packages, and it sets its clock
-from the Arch Linux time servers of pool.ntp.org. NetworkManager regularly asks ping.archlinux.org
-whether the internet is reachable; that is how it recognises Wi-Fi networks with a login page. The
-DNS filter loads its block lists from their authors.
+ARM), several times a day it loads the list of known vulnerabilities from repo.pocketarch.eu, and it
+sets its clock from the Arch Linux time servers of pool.ntp.org. NetworkManager regularly asks
+ping.nolog.pocketarch.eu, which keeps no log, whether the internet is reachable; that is how it
+recognises Wi-Fi networks with a login page. The DNS filter loads the HaGeZi block lists from
+repo.pocketarch.eu, which copies them from their authors every hour.
 
 Only when you switch them on: the GPS orbit data from MediaTek, Flathub, the AUR packages of Arch
 Linux ARM (after a warning: nobody reviews them), the Widevine module for streaming services and

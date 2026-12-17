@@ -56,7 +56,6 @@ STATE = Path(os.environ.get("STATE_DIRECTORY", "/var/lib/plinius-widevine"))
 ARCHES = {"aarch64": ("arm64", 183), "x86_64": ("x64", 62)}
 MAX_CRX = 100 * 1024 * 1024
 TIMEOUT = 60
-USER_AGENT = "Plinius Arch Linux"  # every request says who asks
 VERSION_RE = re.compile(r"^[0-9]{1,6}(\.[0-9]{1,6}){3}$")
 KEEP_VERSIONS = 2
 # Made by plinius-widevine-set for the run it starts itself: the owner asked for the download now
@@ -113,7 +112,7 @@ def ask_server(current, arch):
     }
     request = urllib.request.Request(
         UPDATE_URL, data=json.dumps(body).encode(),
-        headers={"Content-Type": "application/json", "User-Agent": USER_AGENT})
+        headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
         text = response.read(1024 * 1024).decode("utf-8")
     # The JSON is preceded by )]}' against JSON hijacking
@@ -164,7 +163,8 @@ def may_download(size):
 
 
 def request(url):
-    return urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    # Python's own User-Agent: Google's servers learn nothing of the project from it
+    return urllib.request.Request(url)
 
 
 def download(bases, name, digest, size):

@@ -1,0 +1,12 @@
+# The phones ask daily (DNS filter) and four times a day (security issues); hourly copies are
+# never more than an hour behind the source
+[Unit]
+Description=Mirror the lists the phones fetch, hourly
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=10min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

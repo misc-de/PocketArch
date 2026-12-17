@@ -2,7 +2,7 @@
 
 pkgname=mobile-config-firefox
 pkgver=5.5.2
-pkgrel=16
+pkgrel=17
 pkgdesc="Mobile and privacy friendly configuration for Firefox (postmarketOS)"
 arch=(any)
 url="https://gitlab.postmarketos.org/postmarketOS/mobile-config-firefox"
@@ -12,7 +12,7 @@ license=(MPL-2.0 MIT)
 # Firefox only optional: otherwise Firefox could not be removed in pocketarch-software while
 # this configuration (part of pocketarch-apps) is installed. Without Firefox it just lies idle.
 # uBlock Origin: the add-on signed by Mozilla (AMO) as a local file, so it is there offline on
-# the first start; Firefox updates it from AMO afterwards. Not firefox-ublock-origin: Arch
+# the first start; a new version comes with this package, not from AMO. Not firefox-ublock-origin: Arch
 # builds it unsigned, Firefox refuses it ("ERROR_SIGNEDSTATE_REQUIRED") and a new profile had
 # no uBlock at all.
 _ublock=1.75.4
@@ -40,7 +40,7 @@ source=("$url/-/archive/$pkgver/$pkgname-$pkgver.tar.gz"
         plinius-home.css)
 noextract=(swipe-gestures-0.2.12.xpi "ublock_origin-$_ublock.xpi")
 sha256sums=('3b69740272619d74c7bdada4ffe6284c40c7535821023afc178f56d55b8dd9ec'
-            '59aad5b1673a1a3ab465ae1c9bd3387298630254ae235329bba89b934015a1e6'
+            'e66c19213fd22ea617b5aca8542c545f3c2fc032151bbe1c106b9644f69b7264'
             'd1e043ccb39eabe781b8715fe7d1d4a456c434d4d7cfa8ce979032760c19f9ac'
             'e2df503cce7cf5069130618c349695f62bdddb9eb8c189156d027269ae4ae267'
             'f8a0ff883113ca254e73066e51878dfa6c7b508224ab2e11f9b9864625ca113c'
@@ -77,7 +77,8 @@ package() {
 
 	# uBlock Origin, the swipe gestures, Send to TV and Multimedia always on: upstream only offers
 	# uBlock (normal_installed, downloaded from AMO, can be disabled, not in private windows).
-	# Here all four are forced, from the local files, and run in private windows too.
+	# Here all four are forced, from the local files, and run in private windows too. They are
+	# not updated from addons.mozilla.org: a new version comes with our packages.
 	# Send to TV comes with pocketarch-send-to-tv (it needs Schwupp), Multimedia with
 	# pocketarch-multimedia (it needs Muga); without the package Firefox finds no file at its path
 	# and installs nothing.
@@ -102,6 +103,7 @@ package() {
 		        "installation_mode": "force_installed",
 		        "install_url": f"file://{folder}/{addon_id}.xpi",
 		        "private_browsing": True,
+		        "updates_disabled": True,
 		    })
 		data["policies"]["EnableTrackingProtection"] = {"Category": "strict", "Locked": False}
 		with open(path, "w") as f:

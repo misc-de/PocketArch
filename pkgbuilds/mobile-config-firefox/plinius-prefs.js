@@ -61,3 +61,18 @@ pref("datareporting.healthreport.uploadEnabled", false);
 // new tab page) then follow the system language
 pref("browser.region.network.url", "");
 pref("browser.region.update.enabled", false);
+
+// --- Fewer servers that learn of the phone ---
+// No own check for Wi-Fi login pages and connectivity (detectportal.firefox.com): NetworkManager
+// already checks, against our server, and Phosh offers the login page it finds
+pref("network.captive-portal-service.enabled", false);
+pref("network.connectivity-service.enabled", false);
+// No codec downloads (aus5.mozilla.org, ciscobinary.openh264.org): videos play through ffmpeg,
+// only H.264 in video calls needs OpenH264. Widevine comes from pocketarch-widevine, not from
+// this download (media.gmp-widevinecdm.autoupdate is off there)
+pref("media.gmp-manager.updateEnabled", false);
+pref("media.gmp-gmpopenh264.enabled", false);
+pref("media.gmp-gmpopenh264.autoupdate", false);
+// No suggestions while typing: the search engine only sees what is really searched for, not
+// every key
+pref("browser.search.suggest.enabled", false);

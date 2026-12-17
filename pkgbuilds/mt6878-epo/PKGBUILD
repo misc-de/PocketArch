@@ -2,7 +2,7 @@
 
 pkgname=mt6878-epo
 pkgver=0.1
-pkgrel=7
+pkgrel=8
 pkgdesc="Orbit predictions (EPO) for MediaTek's GNSS daemon: a GPS fix in seconds, not a minute"
 arch=(any)
 license=(MIT)
@@ -21,7 +21,7 @@ source=(plinius-epo
 	plinius-epo.conf
 	org.plinius.epo.policy
 	LICENSE)
-sha256sums=('109554f23e6603952b0160c99e41febc7163e92d280033e28d5790e43e3237cc'
+sha256sums=('386c5127f767443f0b6c3a2265ec89fb0e70a68c1f729105602ec2bbce065c40'
 	'cf8f742dd3b95595c4025a453e4298e4c220361c5e347817114a55197bc5bdb2'
 	'8129cdc2c04845b9294173c10cf68fde064775972d410d89e3ca55469b646baa'
 	'fabaff78fc1430859d0a84b813404af866aa3b45a83a38b7e8e1b48cd20930f6'

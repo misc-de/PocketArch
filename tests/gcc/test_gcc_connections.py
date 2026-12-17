@@ -4,8 +4,10 @@
 #   it; systemctl is a fake that makes and removes the mask link as systemd does.
 # - "Connection Check" and its server come from NetworkManager's 90-plinius-connectivity.conf in
 #   the program's root, written by "pkexec plinius-connectivity-set off | on URI RESPONSE"; the
-#   tool is a fake in the root that writes the file as the real one does. Without the file, Arch's
-#   default applies (on, ping.archlinux.org). After an own server is written, NetworkManager's
+#   tool is a fake in the root that writes the file as the real one does. Without the file the
+#   device package's 30-pocketarch-connectivity.conf applies (on, ping.nolog.pocketarch.eu), the
+#   Phone fixture puts it there as on a phone; without that one too Arch's default (on,
+#   ping.archlinux.org). After an own server is written, NetworkManager's
 #   verdict comes from "nmcli networking connectivity check", a fake that prints the test's.
 
 import shutil
@@ -19,12 +21,15 @@ TIMER = "plinius-software-check.timer"
 UNIT_DIR = "/usr/lib/systemd/user/"
 TOOL = "/usr/lib/plinius/plinius-connectivity-set"
 CONF = "/etc/NetworkManager/conf.d/90-plinius-connectivity.conf"
+DEFAULT_CONF = "/usr/lib/NetworkManager/conf.d/30-pocketarch-connectivity.conf"
 
+POCKETARCH = ("http://ping.nolog.pocketarch.eu/", "")
 ARCH = ("http://ping.archlinux.org/nm-check.txt", "NetworkManager is online")
 GNOME = ("http://nmcheck.gnome.org/check_network_status.txt", "NetworkManager is online")
 UBUNTU = ("http://connectivity-check.ubuntu.com./", "")
-ITEMS = ["Arch Linux (ping.archlinux.org)", "GNOME (nmcheck.gnome.org)",
+ITEMS = ["PocketArch (ping.nolog.pocketarch.eu)", "Arch Linux (ping.archlinux.org)", "GNOME (nmcheck.gnome.org)",
          "Ubuntu (connectivity-check.ubuntu.com)", "Own Server"]
+OWN = 4
 OWN_HINT = ("The server must answer the address with the expected text, or with nothing when it is "
             "left empty. Only an http address finds Wi-Fi networks with a login page.")
 REFUSED = "The address or the answer was not accepted."
@@ -58,7 +63,7 @@ gcc_test_call (GccTest *t, const char *name, JsonArray *args, JsonBuilder *resul
 
 @pytest.fixture(scope="module")
 def program(gcc_session, tmp_path_factory):
-    reps = [(f'"{p}"', f'"{{root}}{p}"') for p in (UNIT_DIR, TOOL, CONF)]
+    reps = [(f'"{p}"', f'"{{root}}{p}"') for p in (UNIT_DIR, TOOL, CONF, DEFAULT_CONF)]
     return build_panel(gcc_session, tmp_path_factory.mktemp("connections"), "connections",
                        ["cc-plinius-connections.c"], GLUE,
                        replacements={"cc-plinius-connections.c": reps},
@@ -78,6 +83,7 @@ class Phone:
         self.systemctl_code = world.tmp / "systemctl-code"
         self.verdict = world.tmp / "verdict"
         self.path(CONF).parent.mkdir(parents=True)
+        self.default(True)
         self.timer(True)
         self.tool(True)
         # As systemd: mask links the unit to /dev/null in the user's directory, unmask removes it
@@ -129,6 +135,15 @@ esac
 """)
         tool.chmod(0o755)
 
+    def default(self, present):
+        """The device package's file, as plinius-device installs it"""
+        f = self.path(DEFAULT_CONF)
+        if present:
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(f"[connectivity]\nuri={POCKETARCH[0]}\nresponse=\n")
+        else:
+            f.unlink(missing_ok=True)
+
     def conf(self, text):
         self.path(CONF).write_text(text)
 
@@ -173,24 +188,34 @@ def entries(screen):
     return {n["text"]: n for n in screen.find(type="AdwEntryRow")}
 
 
-def test_group_at_the_end_with_arch_as_the_default(program, gcc_world, phone):
+def test_group_at_the_end_with_our_server_as_the_default(program, gcc_world, phone):
     r = gcc_world.run(program, [call("added"), dump("main")])
     assert r.value("added") is True
     s = r.dump("main")
     assert [g.get("text") for g in s.find(type="AdwPreferencesGroup")] == ["Devices", "Automatic Connections"]
     row = updates(s)
     assert row["active"] is True
-    assert row["subtitle"] == ("Every 4 hours the phone asks plinius.cais.de and the servers of Arch Linux ARM "
+    assert row["subtitle"] == ("Every 4 hours the phone asks repo.pocketarch.eu and the servers of Arch Linux ARM "
                                "for new versions. When off, look for them yourself under System › Updates.")
     row = check(s)
     assert row["active"] is True
     assert row["subtitle"].startswith("NetworkManager regularly asks a server whether the internet is reachable")
-    # No config of ours: Arch's own, the first server; the own server's rows are hidden
+    # No config of the owner's: the device package's, the first server; the own server's rows are hidden
     combo = server(s)
     assert combo["items"] == ITEMS and combo["selected"] == 0 and "subtitle" not in combo
     assert entries(s) == {}
     assert phone.tool_calls() == [] and phone.systemctl_calls() == []
     assert not r.warnings()
+
+
+def test_without_the_device_file_arch_s_default_applies(program, gcc_world, phone):
+    phone.default(False)
+    r = gcc_world.run(program, [dump("main")])
+    assert server(r.dump("main"))["selected"] == 1
+    # The owner's own file still goes over Arch's
+    phone.conf(f"[connectivity]\nuri={GNOME[0]}\n")
+    r = gcc_world.run(program, [dump("gnome")])
+    assert server(r.dump("gnome"))["selected"] == 2
 
 
 def test_nothing_without_timer_and_tool(program, gcc_world, phone):
@@ -212,7 +237,7 @@ def test_only_what_is_installed_shows(program, gcc_world, phone):
     phone.conf(f"[connectivity]\nuri=http://192.0.2.7/ok\nresponse=fine\n")
     r = gcc_world.run(program, [dump("tool only")])
     s = r.dump("tool only")
-    assert not updates(s) and check(s) and server(s)["selected"] == 3 and set(entries(s)) == {
+    assert not updates(s) and check(s) and server(s)["selected"] == OWN and set(entries(s)) == {
         "Server Address", "Expected Answer"}
 
 
@@ -264,12 +289,14 @@ def test_without_systemctl_the_switch_goes_back(program, gcc_world, phone):
     ("[connectivity]\nenabled=false\n", False, 0, None),
     ("[connectivity]\nenabled=true\n", True, 0, None),
     ("[connectivity]\nenabled=maybe\n", True, 0, None),                 # unreadable value: as NM, on
-    (f"[connectivity]\nuri={GNOME[0]}\n", True, 1, None),               # no response: NM's default
-    (f"[connectivity]\nuri={GNOME[0]}\nresponse={GNOME[1]}\n", True, 1, None),
-    (f"[connectivity]\nuri={UBUNTU[0]}\nresponse=\n", True, 2, None),
-    (f"[connectivity]\nuri={UBUNTU[0]}\n", True, 3, (UBUNTU[0], "NetworkManager is online")),
-    ("[connectivity]\nuri=  \n", True, 0, None),                        # an empty address: Arch's
-    ("[connectivity]\nuri=http://192.0.2.7/ok\nresponse= fine \n", True, 3, ("http://192.0.2.7/ok", "fine")),
+    (f"[connectivity]\nuri={ARCH[0]}\nresponse={ARCH[1]}\n", True, 1, None),
+    (f"[connectivity]\nuri={GNOME[0]}\nresponse={GNOME[1]}\n", True, 2, None),
+    (f"[connectivity]\nuri={UBUNTU[0]}\nresponse=\n", True, 3, None),
+    # No response: the device file's empty one stays, as NetworkManager merges the files
+    (f"[connectivity]\nuri={UBUNTU[0]}\n", True, 3, None),
+    (f"[connectivity]\nuri={GNOME[0]}\n", True, OWN, (GNOME[0], "")),
+    ("[connectivity]\nuri=  \n", True, 0, None),                        # an empty address: the default
+    ("[connectivity]\nuri=http://192.0.2.7/ok\nresponse= fine \n", True, OWN, ("http://192.0.2.7/ok", "fine")),
     ("not a key file\n", True, 0, None),
 ])
 def test_rows_show_the_config(program, gcc_world, phone, conf, active, selected, own):
@@ -295,14 +322,14 @@ def test_switching_the_check_off_and_on(program, gcc_world, phone):
                                 settle(300), dump("off"),
                                 set_active(True, type="AdwSwitchRow", text="Connection Check"),
                                 settle(300), dump("on")])
-    assert phone.tool_calls() == [["off"], ["on", *ARCH]]
+    assert phone.tool_calls() == [["off"], ["on", *POCKETARCH]]
     assert check(r.dump("off"))["active"] is False and server(r.dump("off")) is None
     assert server(r.dump("on"))["selected"] == 0
-    assert phone.path(CONF).read_text() == f"[connectivity]\nenabled=true\nuri={ARCH[0]}\nresponse={ARCH[1]}\n"
+    assert phone.path(CONF).read_text() == f"[connectivity]\nenabled=true\nuri={POCKETARCH[0]}\nresponse=\n"
     assert not r.warnings()
 
 
-@pytest.mark.parametrize("index, expect", [(1, GNOME), (2, UBUNTU)])
+@pytest.mark.parametrize("index, expect", [(1, ARCH), (2, GNOME), (3, UBUNTU)])
 def test_picking_a_known_server_writes_it(program, gcc_world, phone, index, expect):
     r = gcc_world.run(program, [select(index, type="AdwComboRow", text="Check Server"), settle(300), dump("picked")])
     assert phone.tool_calls() == [["on", *expect]]
@@ -311,17 +338,17 @@ def test_picking_a_known_server_writes_it(program, gcc_world, phone, index, expe
 
 
 def test_own_server_is_written_once_its_address_is_applied(program, gcc_world, phone):
-    r = gcc_world.run(program, [select(3, type="AdwComboRow", text="Check Server"), settle(), dump("own"),
+    r = gcc_world.run(program, [select(OWN, type="AdwComboRow", text="Check Server"), settle(), dump("own"),
                                 set_text("http://192.0.2.7/check", type="AdwEntryRow", text="Server Address"),
                                 set_text("ok", type="AdwEntryRow", text="Expected Answer"),
                                 apply(type="AdwEntryRow", text="Server Address"), settle(300), dump("written")])
     # Picking it alone writes nothing: the rows start with the address in use and an empty answer
     e = entries(r.dump("own"))
-    assert (e["Server Address"]["value"], e["Expected Answer"]["value"]) == (ARCH[0], "")
+    assert (e["Server Address"]["value"], e["Expected Answer"]["value"]) == (POCKETARCH[0], "")
     assert server(r.dump("own"))["subtitle"] == OWN_HINT
     assert phone.tool_calls() == [["on", "http://192.0.2.7/check", "ok"]]
     s = r.dump("written")
-    assert server(s)["selected"] == 3
+    assert server(s)["selected"] == OWN
     assert entries(s)["Server Address"]["value"] == "http://192.0.2.7/check"
     # Then NetworkManager is asked; without a verdict ("unknown") the hint stays
     assert gcc_world.fake_bin.calls("nmcli") == [["networking", "connectivity", "check"]]
@@ -331,18 +358,18 @@ def test_own_server_is_written_once_its_address_is_applied(program, gcc_world, p
 
 def test_refused_own_server_keeps_the_typed_address(program, gcc_world, phone):
     phone.code.write_text("3")
-    r = gcc_world.run(program, [select(3, type="AdwComboRow", text="Check Server"), settle(),
+    r = gcc_world.run(program, [select(OWN, type="AdwComboRow", text="Check Server"), settle(),
                                 set_text("ftp://192.0.2.7", type="AdwEntryRow", text="Server Address"),
                                 apply(type="AdwEntryRow", text="Server Address"), settle(300), dump("refused")])
     s = r.dump("refused")
     e = entries(s)
     assert e["Server Address"]["value"] == "ftp://192.0.2.7" and "error" in e["Server Address"].get("classes", [])
-    assert server(s)["selected"] == 3 and server(s)["subtitle"] == REFUSED
+    assert server(s)["selected"] == OWN and server(s)["subtitle"] == REFUSED
     assert [m["message"] for m in r.warnings()] == [f"{phone.path(TOOL)} failed: Child process exited with code 3"]
 
     # Applying again clears the mark and tries anew
     phone.code.write_text("0")
-    r = gcc_world.run(program, [select(3, type="AdwComboRow", text="Check Server"), settle(),
+    r = gcc_world.run(program, [select(OWN, type="AdwComboRow", text="Check Server"), settle(),
                                 set_text("http://192.0.2.7/", type="AdwEntryRow", text="Server Address"),
                                 apply(type="AdwEntryRow", text="Expected Answer"), settle(300), dump("again")])
     e = entries(r.dump("again"))
@@ -352,7 +379,7 @@ def test_refused_own_server_keeps_the_typed_address(program, gcc_world, phone):
 
 def test_tool_failing_for_a_known_server_puts_the_rows_back(program, gcc_world, phone):
     phone.code.write_text("1")
-    r = gcc_world.run(program, [select(1, type="AdwComboRow", text="Check Server"), settle(300), dump("back")])
+    r = gcc_world.run(program, [select(2, type="AdwComboRow", text="Check Server"), settle(300), dump("back")])
     assert phone.tool_calls() == [["on", *GNOME]]
     assert server(r.dump("back"))["selected"] == 0
     assert [m["message"] for m in r.warnings()] == [f"{phone.path(TOOL)} failed: Child process exited with code 1"]
@@ -369,7 +396,7 @@ def test_without_pkexec_the_check_goes_back(program, gcc_world, phone):
 
 def own_server(answer=""):
     """Pick the own server, type an address and the answer, apply the address."""
-    return [select(3, type="AdwComboRow", text="Check Server"), settle(),
+    return [select(OWN, type="AdwComboRow", text="Check Server"), settle(),
             set_text("http://192.0.2.7/generate_204", type="AdwEntryRow", text="Server Address"),
             set_text(answer, type="AdwEntryRow", text="Expected Answer"),
             apply(type="AdwEntryRow", text="Server Address")]
@@ -402,15 +429,15 @@ def test_the_question_shows_while_networkmanager_checks(program, gcc_world, phon
 def test_a_verdict_on_an_older_server_is_not_shown(program, gcc_world, phone):
     phone.verdict.write_text("slow")
     r = gcc_world.run(program, own_server() + [settle(300),
-                                               select(1, type="AdwComboRow", text="Check Server"),
+                                               select(2, type="AdwComboRow", text="Check Server"),
                                                settle(1500), dump("known")])
     assert phone.tool_calls() == [["on", "http://192.0.2.7/generate_204", ""], ["on", *GNOME]]
     s = r.dump("known")
-    assert server(s)["selected"] == 1 and "subtitle" not in server(s)
+    assert server(s)["selected"] == 2 and "subtitle" not in server(s)
 
 
 def test_a_known_server_is_not_checked(program, gcc_world, phone):
-    gcc_world.run(program, [select(2, type="AdwComboRow", text="Check Server"), settle(300)])
+    gcc_world.run(program, [select(3, type="AdwComboRow", text="Check Server"), settle(300)])
     assert gcc_world.fake_bin.calls("nmcli") == []
 
 

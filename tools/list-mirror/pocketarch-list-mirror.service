@@ -1,0 +1,42 @@
+# Copies of the lists phones would otherwise fetch from third parties (pocketarch-list-mirror);
+# installed on the project server by tools/publish-list-mirror.sh
+[Unit]
+Description=Mirror the lists the phones fetch (DNS blocklists, Arch security issues)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/pocketarch-list-mirror/pocketarch-list-mirror /var/www/plinius \
+	/var/lib/pocketarch-list-mirror/state.json
+User=pocketarch-mirror
+Group=pocketarch-mirror
+StateDirectory=pocketarch-list-mirror
+ReadWritePaths=/var/www/plinius/dnsfilter /var/www/plinius/security/arch
+UMask=0022
+Nice=10
+IOSchedulingClass=idle
+MemoryMax=512M
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources

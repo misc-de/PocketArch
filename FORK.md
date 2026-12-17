@@ -54,6 +54,9 @@ In each package you change, bump `pkgrel` and run `updpkgsums` in its directory.
 name the address need the same change. The tools `tools/publish-webapps.sh`,
 `tools/publish-assessments.sh`, `tools/publish-dos-presets.sh` and
 `tools/publish-kernel-cves.sh` put that data, signed with your key, on your server.
+`tools/publish-list-mirror.sh` installs the hourly copies of the lists the phones would otherwise
+fetch from third parties (HaGeZi's DNS blocklists, the Arch security tracker's issues); serve
+`/var/www/plinius/dnsfilter/` at `/dnsfilter/` of your repository's host.
 
 The `# Maintainer:` lines of the PKGBUILDs and the strings shown on the phone can stay as they
 are. Change them when your project gets a name of its own.

@@ -258,7 +258,8 @@ class FakeNet:
         self.answers, self.calls = {}, []
 
     def __call__(self, req, timeout=None):
-        assert req.get_header("User-agent") == "Plinius Arch Linux"
+        # Python's own User-Agent, nothing of the project
+        assert req.get_header("User-agent") is None
         url = req.full_url
         self.calls.append((url, req.data))
         answer = self.answers.get(url, urllib.error.URLError("unreachable"))
@@ -463,7 +464,7 @@ def cros(mod, state, monkeypatch):
     monkeypatch.setattr(mod, "FIXED_FILES", {k: hashlib.sha256(v).hexdigest() for k, v in CROS.items()})
     monkeypatch.setattr(mod.urllib.request, "urlopen",
                         lambda req, timeout=None: Stream(setup["image"]) if req.full_url == mod.LACROS_URL
-                        and req.get_header("User-agent") == "Plinius Arch Linux" else None)
+                        and req.get_header("User-agent") is None else None)
 
     def run(cmd, **kwargs):
         setup["calls"].append(cmd)

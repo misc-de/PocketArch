@@ -3,6 +3,7 @@
 # tmp_path runs; nmcli is a stub that records the reload. The policy lets the active user run
 # exactly this tool without a password.
 
+import configparser
 import xml.etree.ElementTree as ET
 
 import pytest
@@ -12,6 +13,8 @@ from system_helpers import rewritten_copy, run
 
 TOOL = PKG / "plinius-device" / "plinius-connectivity-set"
 POLICY = PKG / "plinius-device" / "org.plinius.connectivity.policy"
+DEFAULT = PKG / "plinius-device" / "30-pocketarch-connectivity.conf"
+OURS = ("http://ping.nolog.pocketarch.eu/", "")
 HEADER = "# Written by plinius-connectivity-set (GNOME Settings > Privacy > Automatic Connections)\n"
 
 
@@ -40,7 +43,28 @@ def test_off_turns_the_check_off_and_reloads(tool):
     assert tool.bin.calls("nmcli") == [["general", "reload", "conf"]]
 
 
+def test_the_default_check_asks_our_server_without_a_log():
+    conf = configparser.ConfigParser()
+    conf.read_string(DEFAULT.read_text())
+    # An empty answer is what the server gives: HTTP 204, nothing in the body
+    assert (conf["connectivity"]["uri"], conf["connectivity"]["response"]) == OURS
+    assert "enabled" not in conf["connectivity"]
+    # NetworkManager reads /usr/lib's files by name: after Arch's 20-connectivity.conf, so ours
+    # wins, and the owner's file in /etc (90-) wins over both
+    assert "20-connectivity.conf" < DEFAULT.name < "90-plinius-connectivity.conf"
+    pkgbuild = (PKG / "plinius-device" / "PKGBUILD").read_text()
+    assert f'install -Dm644 {DEFAULT.name} -t "$pkgdir/usr/lib/NetworkManager/conf.d"' in pkgbuild
+
+
+def test_arch_s_key_refresh_is_masked():
+    # Nothing on the phone is signed by an Arch packager; the weekly refresh only told Arch's
+    # server about every phone
+    pkgbuild = (PKG / "plinius-device" / "PKGBUILD").read_text()
+    assert 'ln -s /dev/null "$pkgdir/etc/systemd/system/archlinux-keyring-wkd-sync.timer"' in pkgbuild
+
+
 @pytest.mark.parametrize("uri, response", [
+    OURS,
     ("http://ping.archlinux.org/nm-check.txt", "NetworkManager is online"),
     ("http://nmcheck.gnome.org/check_network_status.txt", "NetworkManager is online"),
     ("http://connectivity-check.ubuntu.com./", ""),

@@ -1060,7 +1060,13 @@ ccp_catalog_init (CcpCatalog *catalog)
     catalog->icon_pool = g_thread_pool_new (icon_work, NULL, 1, FALSE, NULL);
     catalog->icons = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_object_unref);
     catalog->waiting = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, (GDestroyNotify) g_ptr_array_unref);
-    catalog->soup = soup_session_new_with_options ("timeout", 30, "user-agent", "Plinius Arch Linux", NULL);
+    /* The User-Agent any libsoup client sends: the projects' servers, from which the app pages
+     * load screenshots, learn nothing of ours from it */
+    {
+        g_autofree char *agent = g_strdup_printf ("libsoup/%u.%u.%u", soup_get_major_version (),
+                                                  soup_get_minor_version (), soup_get_micro_version ());
+        catalog->soup = soup_session_new_with_options ("timeout", 30, "user-agent", agent, NULL);
+    }
 }
 
 /* The catalog all pages share (new reference); created on first use */

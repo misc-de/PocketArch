@@ -13,7 +13,7 @@
  * takes it away again; Delete removes it with its profile.
  *
  * Add opens the search in the catalog of well-known websites (package plinius-webapps, published
- * signed on plinius.cais.de), like an app store: a search field and Manually at the top right
+ * signed on repo.pocketarch.eu), like an app store: a search field and Manually at the top right
  * for the empty page; below the field the groups (communication, games, banks ...), a tap on one
  * lists its web apps on a page of its own; once something is typed, the matching web apps
  * alone, by name. Each web app shows its icon from the catalog (the helper names the file
