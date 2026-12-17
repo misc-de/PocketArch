@@ -353,6 +353,26 @@ def test_image_kernel_puts_the_package_kernel_into_the_boot_files(kernel_tree, f
     assert f"Fallback kernel: {old.name}" in r.stderr
 
 
+def test_db_file_survives_a_database_larger_than_a_pipe(tmp_path, fake_bin):
+    # A match at the start must not end the script: bsdtar still writes the rest
+    local_repo(tmp_path, [("wanted", "wanted.pkg.tar.zst")]
+               + [(f"filler-{i}", f"filler-{i}-{'x' * 60}.pkg.tar.zst") for i in range(3000)])
+    script = (f'set -euo pipefail\nLOCALREPO="{tmp_path}"\n' + bash_functions(MKIMAGE, "db_file")
+              + 'f=$(db_file wanted)\necho "got $f"\n')
+    r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, env=fake_bin.env())
+    assert r.stdout == "got wanted.pkg.tar.zst\n" and r.returncode == 0
+
+
+def test_the_build_enables_services_that_our_packages_have():
+    """The services kept their names when the packages were renamed."""
+    text = MKIMAGE.read_text().replace("\\\n", " ")
+    enabled = {n for line in re.findall(r"systemctl --root=/target (?:--global )?enable (.+)", text) for n in line.split()}
+    ours = {n for n in enabled if n.startswith(("plinius-", "pocketarch-", "mt6878-"))}
+    assert "plinius-wake" in ours
+    for name in ours:
+        assert list((REPO / "pkgbuilds").glob(f"*/{name}.service")), name
+
+
 def test_image_kernel_goes_without_the_fallback_package(kernel_tree, fake_bin):
     _, _, files, work, old = kernel_tree
     old.unlink()

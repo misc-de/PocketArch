@@ -54,7 +54,8 @@ repo_send_filter() {
 # Android up from the channel's image only, but the channel DIR has no Android image
 # (android.json, tools/publish-android.sh): phones of that channel could not set Android up
 android_image_missing() {
-	[[ ! -f $2/android.json ]] && db_versions "$1" | grep -q '^pocketarch-waydroid '
+	# (not grep -q: it closes the pipe at the first match, and db_versions would fail on it)
+	[[ ! -f $2/android.json ]] && db_versions "$1" | grep '^pocketarch-waydroid ' > /dev/null
 }
 
 # Prints the number of parallel compile jobs. A machine with a battery is a notebook: from 20:00

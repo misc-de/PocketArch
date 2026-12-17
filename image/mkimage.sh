@@ -128,10 +128,11 @@ channel_db() {
 }
 
 # db_file NAME: the package file the database of the local repo names for package NAME
+# (awk reads to the end: bsdtar would fail on a closed pipe, and the image with it)
 db_file() {
 	bsdtar -xOf "$LOCALREPO/plinius-local.db.tar.gz" 2>/dev/null | awk -v n="$1" '
 		/^%FILENAME%$/ { getline f; next }
-		/^%NAME%$/ { getline m; if (m == n) { print f; exit } }'
+		/^%NAME%$/ { getline m; if (m == n) print f }'
 }
 
 # check_ours NAME...: dies unless every NAME that is one of ours (a directory in pkgbuilds/) is in
@@ -555,7 +556,7 @@ ns_run '
 	fi
 	in_chroot "$r" systemctl --root=/target enable sshd systemd-networkd NetworkManager \
 		bluebinder bluetooth vibrator-ff-bridge ofono ModemManager nfcd \
-		gnss-nmea-bridge sensor-proxy-bridge pocketarch-wake biomd systemd-timesyncd
+		gnss-nmea-bridge sensor-proxy-bridge plinius-wake biomd systemd-timesyncd
 	in_chroot "$r" systemctl --root=/target --global enable audio-hal-bridge camera-hal-bridge
 	# Printing: CUPS starts on demand through its socket. avahi finds network printers and is
 	# enabled as a service (not only its socket): CUPS reaches it over D-Bus, which activates the

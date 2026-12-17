@@ -981,6 +981,10 @@ def test_android_image_missing(repo, tmp_path):
                                              "NAME": "pocketarch-waydroid", "VERSION": "1.6.3-26"}}
     write_db(db, entries)
     ok(repo.lib(f'android_image_missing "{db}" "{out}"'))
+    # Also where the database is larger than a pipe and the match comes first
+    write_db(db, entries | {f"filler-{i}-1-1": {"FILENAME": f"filler-{i}-1-1-any.pkg.tar.zst", "NAME": f"z-filler-{i}",
+                                                "VERSION": "1-1" + "0" * 60} for i in range(3000)})
+    ok(repo.lib(f'set -o pipefail; android_image_missing "{db}" "{out}"'))
     (out / "android.json").write_text("{}\n")
     assert repo.lib(f'android_image_missing "{db}" "{out}"').returncode == 1
     (out / "android.json").unlink()
