@@ -71,29 +71,9 @@ Number of normal camera devices: 2
 
 GSM_AUTO = "802-11-wireless:yes\ngsm:yes\n"
 
-# vulkaninfo --summary on the phone (vulkan-tools 1.4.363, hybris-vulkan 0.2), from "Devices:"
-VULKANINFO = """==========
-VULKANINFO
-==========
-
-Devices:
-========
-GPU0:
-\tapiVersion         = 1.3.247
-\tdriverVersion      = 44.1.0
-\tvendorID           = 0x13b5
-\tdeviceType         = PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU
-\tdeviceName         = Mali-G615 MC2
-\tdriverID           = DRIVER_ID_ARM_PROPRIETARY
-\tdriverName         = Mali-G615 MC2
-"""
-LLVMPIPE = """Devices:
-========
-GPU0:
-\tapiVersion         = 1.4.318
-\tdeviceType         = PHYSICAL_DEVICE_TYPE_CPU
-\tdeviceName         = llvmpipe (LLVM 21.1.0, 128 bits)
-"""
+# VK_PROBE's answers as measured on the phone (hybris-vulkan 0.2), and from a desktop's llvmpipe
+VK_ANSWER = {"devices": [{"name": "Mali-G615 MC2", "type": 1, "api": "1.3.247"}]}
+LLVMPIPE = {"name": "llvmpipe (LLVM 21.1.0, 128 bits)", "type": 4, "api": "1.4.318"}
 
 # GL_PROBE's answers as measured on the phone (pbuffer, cleared to 0, 0.5, 1, 1)
 GLES_ANSWER = {"vendor": "ARM", "renderer": "Mali-G615 MC2",
@@ -131,6 +111,7 @@ class FakePhone:
         }
         self.session_names = list(SESSION_NAMES)
         self.system_names = list(SYSTEM_NAMES)
+        self.activatable_names = ["org.freedesktop.DBus", "org.plinius.Face"]
         self.answers = {
             ("plinius-health", "status"): (0, "ok units: no failed system units\n"
                                               "ok container: Android container running\n"),
@@ -169,10 +150,10 @@ class FakePhone:
             ("fprintd-list", "plinius"): (0, "Fingerprints for user plinius on Biomd (press):\n"
                                              " - #0: right-thumb\n - #1: right-index-finger\n"),
             ("timedatectl",): (0, "yes\n"),
-            ("vulkaninfo", "--summary"): (0, VULKANINFO),
             ("gsettings", "get", "org.plinius.dictate", "enabled"): (0, "true\n"),
         }
         self.gl = {"es": (0, probe_out(GLES_ANSWER)), "gl": (0, probe_out(GL4ES_ANSWER))}
+        self.vk = (0, probe_out(VK_ANSWER))
         gl4es = tmp_path / "usr/lib/gl4es"
         gl4es.mkdir(parents=True)
         (gl4es / "libGL.so.1").write_text("")
@@ -217,8 +198,8 @@ class FakePhone:
         self._modems = None  # the tests change modem_list between checks
         return self.real.modems(self)
 
-    def bus_names(self, user=False):
-        return self.real.bus_names(self, user=user)
+    def bus_names(self, user=False, activatable=False):
+        return self.real.bus_names(self, user=user, activatable=activatable)
 
     def run(self, cmd, timeout=15, user=False):
         self.calls.append((tuple(cmd), user))
@@ -227,7 +208,7 @@ class FakePhone:
         while "=" in cmd[0]:  # environment in front of the program
             cmd = cmd[1:]
         if cmd[0] == "python3":
-            return self.gl[cmd[-1]]
+            return self.vk if "vkCreateInstance" in cmd[3] else self.gl[cmd[-1]]
         for n in range(len(cmd), 0, -1):
             if tuple(cmd[:n]) in self.answers:
                 return self.answers[tuple(cmd[:n])]
@@ -236,6 +217,8 @@ class FakePhone:
     def bus(self, args, user):
         assert args[0] == "--json=short"
         args = args[1:]
+        if args[:2] == ["call", "org.freedesktop.DBus"] and args[-1] == "ListActivatableNames":
+            return 0, json.dumps({"type": "as", "data": [self.activatable_names]})
         if args[:2] == ["call", "org.freedesktop.DBus"]:
             names = self.session_names if user else self.system_names
             return (0, json.dumps({"type": "as", "data": [names]})) if names is not None \
@@ -300,7 +283,8 @@ def test_nothing_is_switched_or_sent(pc, phone):
         if cmd[0] == "busctl":
             assert cmd[3] in ("call", "get-property")
             if cmd[3] == "call":
-                assert cmd[-1] in ("GetProperties", "GetModems", "ListNames", "GetDevices")
+                assert cmd[-1] in ("GetProperties", "GetModems", "ListNames", "GetDevices",
+                                  "ListActivatableNames")
         assert not {"Dial", "SendMessage", "pair", "connect", "power", "pw-play", "pw-record",
                     "fbcli", "nmcli connection up"} & set(cmd)
     assert all(c[:2] == ("nmcli", "-t") or c[:2] == ("nmcli", "-g") or c[1] == "--print-config"
@@ -324,7 +308,7 @@ def test_session_programs_are_asked_as_the_user(pc, phone):
     pc.check_opengl(phone)
     pc.check_vulkan(phone)
     as_user = {next(a for a in c if "=" not in a) for c, user in phone.calls if user}
-    assert as_user == {"systemctl", "pw-dump", "busctl", "python3", "vulkaninfo"}
+    assert as_user == {"systemctl", "pw-dump", "busctl", "python3"}
     assert [c for c, user in phone.calls if c[0] == "busctl" and user][0][:2] == \
         ("busctl", "--user")
 
@@ -746,21 +730,20 @@ def test_session_env_expands_like_systemd(pc, tmp_path):
 
 
 def test_vulkan(pc, phone, tmp_path):
-    phone.answers[("vulkaninfo", "--summary")] = (0, VULKANINFO + LLVMPIPE.split("========\n")[1]
-                                                  .replace("GPU0", "GPU1"))
+    phone.vk = (0, probe_out({"devices": VK_ANSWER["devices"] + [LLVMPIPE]}))
     assert pc.check_vulkan(phone) == ("ok", "Vulkan 1.3.247 on Mali-G615 MC2")
-    phone.answers[("vulkaninfo", "--summary")] = (0, LLVMPIPE)
+    vk, = [c for c, user in phone.calls if "python3" in c and user]
+    assert vk[0] == "HYBRIS_LD_LIBRARY_PATH=/system/lib64"
+    assert vk[1:] == ("python3", "-I", "-c", pc.VK_PROBE, f"{tmp_path}/usr/lib/libvulkan.so.1")
+    phone.vk = (0, probe_out({"devices": [LLVMPIPE]}))
     assert pc.check_vulkan(phone) == ("fail", "only a software device: llvmpipe (LLVM 21.1.0, "
                                               "128 bits)")
-    phone.answers[("vulkaninfo", "--summary")] = (1, "ERROR: [Loader Message] Code 0 : "
-                                                     "vkCreateInstance: Found no drivers!\n")
-    assert pc.check_vulkan(phone) == ("fail", "the Vulkan loader finds no device (status 1)")
-    phone.answers[("vulkaninfo", "--summary")] = (0, "Devices:\n========\nGPU0:\n"
-                                                     "\tapiVersion = 1.3.0\n")  # cut short
+    phone.vk = (0, probe_out({"error": "vkCreateInstance failed (VkResult -9)"}))
+    assert pc.check_vulkan(phone) == ("fail", "Vulkan: vkCreateInstance failed (VkResult -9)")
+    phone.vk = (0, probe_out({"devices": []}))
     assert pc.check_vulkan(phone) == ("fail", "the Vulkan loader finds no device")
-    del phone.answers[("vulkaninfo", "--summary")]
-    assert pc.check_vulkan(phone) == ("warn", "1 driver(s) installed, device not checked "
-                                              "(vulkaninfo missing: vulkan-tools)")
+    phone.vk = (124, "")
+    assert pc.check_vulkan(phone) == ("fail", "Vulkan: no answer within 30 s")
     phone.user = ""
     assert pc.check_vulkan(phone) == ("skip", "no graphical session")
 
@@ -782,8 +765,9 @@ def test_vulkan_drivers(pc, phone, tmp_path):
     (etc / "broken.json").unlink()
     assert pc.check_vulkan(phone)[0] == "ok"
     (icd / "hybris_icd.aarch64.json").unlink()
+    phone.calls.clear()
     assert pc.check_vulkan(phone) == ("skip", "no Vulkan driver installed (hybris-vulkan)")
-    assert not phone.commands("vulkaninfo")
+    assert not [c for c, _ in phone.calls if "python3" in c]
 
 
 def test_vulkan_launcher_with_a_missing_driver(pc, phone, tmp_path):
@@ -805,7 +789,7 @@ def test_vulkan_launcher_with_a_missing_driver(pc, phone, tmp_path):
     (system / "bench.desktop").write_text(f"Exec=env VK_ADD_DRIVER_FILES={manifest}:{gone} vkmark\n")
     assert pc.check_vulkan(phone) == ("fail", "launcher(s) point at a missing Vulkan driver: "
                                               f"bench.desktop ({gone}); cube.desktop ({gone})")
-    assert not phone.commands("vulkaninfo")
+    assert not [c for c, _ in phone.calls if "python3" in c]
     (apps / "cube.desktop").write_text("Exec=vkcube --wsi wayland\n")
     (system / "bench.desktop").unlink()
     assert pc.check_vulkan(phone)[0] == "ok"
@@ -961,6 +945,130 @@ def test_probe_without_the_library(pc, tmp_path):
     assert answer["error"].startswith("cannot load: ") and "libnothing.so" in answer["error"]
 
 
+FAKE_VK = r"""
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* The start of the Vulkan structures VK_PROBE fills in and reads */
+struct app_info {
+    int sType;
+    const void *pNext;
+    const char *name;
+    uint32_t version;
+    const char *engine;
+    uint32_t engine_version;
+    uint32_t api;
+};
+struct create_info {
+    int sType;
+    const void *pNext;
+    uint32_t flags;
+    const struct app_info *app;
+    uint32_t layers;
+    const void *layer_names;
+    uint32_t extensions;
+    const void *extension_names;
+};
+struct props {
+    uint32_t api, driver, vendor, device, type;
+    char name[256];
+};
+
+static int fails(const char *fn)
+{
+    const char *f = getenv("FAKE_VK_FAIL");
+    return f && !strcmp(f, fn);
+}
+
+int vkCreateInstance(const struct create_info *info, const void *alloc, void **instance)
+{
+    if (fails("vkCreateInstance") || info->sType != 1 || info->app->sType != 0 ||
+        info->app->api != 1u << 22 || info->layers || info->extensions)
+        return -9; /* VK_ERROR_INCOMPATIBLE_DRIVER */
+    *instance = (void *)1;
+    return 0;
+}
+
+int vkEnumeratePhysicalDevices(void *instance, uint32_t *count, void **devices)
+{
+    const char *n = getenv("FAKE_VK_DEVICES");
+    uint32_t have = n ? (uint32_t)atoi(n) : 2;
+    if (fails("vkEnumeratePhysicalDevices"))
+        return -3; /* VK_ERROR_INITIALIZATION_FAILED */
+    if (!devices) {
+        *count = have;
+        return 0;
+    }
+    for (uint32_t i = 0; i < *count && i < have; i++)
+        devices[i] = (void *)(uintptr_t)(i + 1);
+    return 0;
+}
+
+void vkGetPhysicalDeviceProperties(void *device, struct props *p)
+{
+    memset(p, 0xff, 824); /* sizeof(VkPhysicalDeviceProperties) on 64 bit */
+    p->api = (1u << 22) | (3u << 12) | 247;
+    p->type = device == (void *)1 ? 1 : 4;
+    snprintf(p->name, sizeof(p->name), "%s", device == (void *)1 ? "Fake GPU" : "llvmpipe");
+}
+
+void vkDestroyInstance(void *instance, const void *alloc)
+{
+    const char *mark = getenv("FAKE_VK_DESTROYED");
+    if (mark)
+        fclose(fopen(mark, "w"));
+}
+"""
+
+
+@pytest.fixture(scope="module")
+def fake_vk(tmp_path_factory):
+    from conftest import compile_c
+    d = tmp_path_factory.mktemp("fakevk")
+    (d / "fakevk.c").write_text(FAKE_VK)
+    return compile_c(d / "libfakevk.so", [d / "fakevk.c"], flags=["-shared", "-fPIC"],
+                     counted=False)
+
+
+def run_vk_probe(pc, lib, **env):
+    import os
+    import subprocess
+    import sys
+    r = subprocess.run([sys.executable, "-I", "-c", pc.VK_PROBE, str(lib)], capture_output=True,
+                       text=True, env={**os.environ, **env}, timeout=30)
+    assert r.returncode == 0, r.stderr
+    line, = [l for l in r.stdout.splitlines() if l.startswith("PROBE ")]
+    return json.loads(line[6:])
+
+
+def test_vk_probe_lists_the_devices(pc, fake_vk, tmp_path):
+    mark = tmp_path / "destroyed"
+    assert run_vk_probe(pc, fake_vk, FAKE_VK_DESTROYED=str(mark)) == {"devices": [
+        {"name": "Fake GPU", "type": 1, "api": "1.3.247"},
+        {"name": "llvmpipe", "type": 4, "api": "1.3.247"}]}
+    assert mark.exists()
+    assert run_vk_probe(pc, fake_vk, FAKE_VK_DEVICES="0") == {"devices": []}
+
+
+def test_vk_probe_names_the_step_that_failed(pc, fake_vk, tmp_path):
+    mark = tmp_path / "destroyed"
+    assert run_vk_probe(pc, fake_vk, FAKE_VK_FAIL="vkCreateInstance",
+                        FAKE_VK_DESTROYED=str(mark)) == {
+        "error": "vkCreateInstance failed (VkResult -9)"}
+    assert not mark.exists()  # no instance, nothing to destroy
+    assert run_vk_probe(pc, fake_vk, FAKE_VK_FAIL="vkEnumeratePhysicalDevices",
+                        FAKE_VK_DESTROYED=str(mark)) == {
+        "error": "vkEnumeratePhysicalDevices failed (VkResult -3)"}
+    assert mark.exists()  # the instance goes also when a later step failed
+
+
+def test_vk_probe_without_the_loader(pc, tmp_path):
+    answer = run_vk_probe(pc, tmp_path / "libvulkan.so.1")
+    assert answer["error"].startswith("cannot load: ") and "libvulkan.so.1" in answer["error"]
+
+
 # --- battery, fingerprint, face, NFC, torch, vibration, clock, storage -------------------------
 
 def test_battery(pc, phone):
@@ -980,7 +1088,10 @@ def test_fingerprint_and_face(pc, phone):
     phone.fprint_devices = []
     assert pc.check_fingerprint(phone) == ("fail", "fprintd has no reader (biomd)")
     assert pc.check_face(phone) == ("ok", "face unlock service running")
+    # plinius-faced has left after being idle: D-Bus starts it again when it is asked
     phone.system_names.remove("org.plinius.Face")
+    assert pc.check_face(phone) == ("ok", "face unlock service starts on demand")
+    phone.activatable_names.remove("org.plinius.Face")
     assert pc.check_face(phone) == ("fail", "face unlock service missing (org.plinius.Face)")
 
 

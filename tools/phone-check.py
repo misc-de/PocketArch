@@ -113,9 +113,11 @@ class Phone:
                             for path, props in (data[0] if data else [])]
         return self._modems
 
-    def bus_names(self, user=False):
+    def bus_names(self, user=False, activatable=False):
+        """The names on the bus; with activatable, those D-Bus starts on demand instead."""
+        method = "ListActivatableNames" if activatable else "ListNames"
         data = self.busctl("call", "org.freedesktop.DBus", "/org/freedesktop/DBus",
-                           "org.freedesktop.DBus", "ListNames", user=user)
+                           "org.freedesktop.DBus", method, user=user)
         return set(data[0]) if data else set()
 
 
@@ -639,7 +641,13 @@ def session_env():
 
 def gl_probe(phone, egl, gl, api, extra=()):
     """The GL_PROBE answer as a dict; {"error": ...} if it gave none."""
-    rc, out = phone.run([*session_env(), *extra, "python3", "-I", "-c", GL_PROBE, egl, gl, api],
+    return run_probe(phone, GL_PROBE, [egl, gl, api], extra)
+
+
+def run_probe(phone, script, args, extra=()):
+    """The answer of a probe script (its "PROBE {json}" line) as a dict; {"error": ...} if it
+    gave none."""
+    rc, out = phone.run([*session_env(), *extra, "python3", "-I", "-c", script, *args],
                         timeout=30, user=True)
     for line in reversed(out.splitlines()):
         if line.startswith("PROBE "):
@@ -736,6 +744,70 @@ def vulkan_manifests():
     return found
 
 
+# Run as the session user like GL_PROBE: a Vulkan instance through the loader, as the session's
+# programs get it (XDG_DATA_DIRS of session_env() finds the driver), and the properties of each
+# device it lists. Nothing is drawn.
+VK_PROBE = r'''
+import ctypes as C, json, struct, sys
+
+def probe(loader):
+    try:
+        vk = C.CDLL(loader)
+    except OSError as e:
+        return {"error": f"cannot load: {e}"}
+    vp, u32 = C.c_void_p, C.c_uint32
+
+    class AppInfo(C.Structure):
+        _fields_ = [("sType", C.c_int), ("pNext", vp), ("pApplicationName", C.c_char_p),
+                    ("applicationVersion", u32), ("pEngineName", C.c_char_p),
+                    ("engineVersion", u32), ("apiVersion", u32)]
+
+    class CreateInfo(C.Structure):
+        _fields_ = [("sType", C.c_int), ("pNext", vp), ("flags", u32),
+                    ("pApplicationInfo", C.POINTER(AppInfo)), ("enabledLayerCount", u32),
+                    ("ppEnabledLayerNames", vp), ("enabledExtensionCount", u32),
+                    ("ppEnabledExtensionNames", vp)]
+
+    for name, res, args in (
+            ("vkCreateInstance", C.c_int, [C.POINTER(CreateInfo), vp, C.POINTER(vp)]),
+            ("vkEnumeratePhysicalDevices", C.c_int, [vp, C.POINTER(u32), vp]),
+            ("vkGetPhysicalDeviceProperties", None, [vp, vp]),
+            ("vkDestroyInstance", None, [vp, vp])):
+        f = getattr(vk, name)
+        f.restype, f.argtypes = res, args
+    app = AppInfo(0, None, b"phone-check", 1, None, 0, 1 << 22)
+    info = CreateInfo(1, None, 0, C.pointer(app), 0, None, 0, None)
+    inst = vp()
+    res = vk.vkCreateInstance(C.byref(info), None, C.byref(inst))
+    if res != 0:
+        return {"error": f"vkCreateInstance failed (VkResult {res})"}
+    try:
+        n = u32()
+        res = vk.vkEnumeratePhysicalDevices(inst, C.byref(n), None)
+        devs = (vp * n.value)()
+        if res == 0:
+            res = vk.vkEnumeratePhysicalDevices(inst, C.byref(n), devs)
+        if res not in (0, 5):
+            return {"error": f"vkEnumeratePhysicalDevices failed (VkResult {res})"}
+        found = []
+        for d in devs[:n.value]:
+            props = (C.c_ubyte * 4096)()
+            vk.vkGetPhysicalDeviceProperties(d, props)
+            api, _, _, _, kind = struct.unpack_from("=5I", props)
+            name = bytes(props[20:276]).split(b"\0")[0].decode(errors="replace")
+            found.append({"name": name, "type": kind,
+                          "api": f"{api >> 22 & 0x7f}.{api >> 12 & 0x3ff}.{api & 0xfff}"})
+        return {"devices": found}
+    finally:
+        vk.vkDestroyInstance(inst, None)
+
+print("PROBE " + json.dumps(probe(sys.argv[1])), flush=True)
+'''
+
+# VkPhysicalDeviceType
+VK_DEVICE_CPU = 4
+
+
 def check_vulkan(phone):
     stale = stale_vulkan_launchers()
     if stale:
@@ -748,22 +820,16 @@ def check_vulkan(phone):
         return FAIL, "driver manifest without its library: " + ", ".join(broken)
     if not phone.user:
         return SKIP, "no graphical session"
-    rc, out = phone.run([*session_env(), "vulkaninfo", "--summary"], timeout=30, user=True)
-    if rc == 127:
-        return WARN, f"{len(manifests)} driver(s) installed, device not checked " \
-                     "(vulkaninfo missing: vulkan-tools)"
-    devices = []
-    for block in re.split(r"^GPU\d+:\s*$", out, flags=re.M)[1:]:
-        fields = dict(re.findall(r"^\s+(\w+)\s+=\s+(.*?)\s*$", block, re.M))
-        if "deviceName" in fields:
-            devices.append(fields)
-    if rc != 0 or not devices:
-        return FAIL, "the Vulkan loader finds no device" + (f" (status {rc})" if rc else "")
-    gpus = [f for f in devices if not f.get("deviceType", "").endswith("_CPU")]
+    answer = run_probe(phone, VK_PROBE, [f"{USR}/lib/libvulkan.so.1"])
+    if "error" in answer:
+        return FAIL, f"Vulkan: {answer['error']}"
+    devices = answer.get("devices") or []
+    if not devices:
+        return FAIL, "the Vulkan loader finds no device"
+    gpus = [d for d in devices if d.get("type") != VK_DEVICE_CPU]
     if not gpus:
-        return FAIL, "only a software device: " + ", ".join(f["deviceName"] for f in devices)
-    gpu = gpus[0]
-    return OK, f"Vulkan {gpu.get('apiVersion', '?')} on {gpu['deviceName']}"
+        return FAIL, "only a software device: " + ", ".join(d["name"] for d in devices)
+    return OK, f"Vulkan {gpus[0]['api']} on {gpus[0]['name']}"
 
 
 def check_battery(phone):
@@ -789,9 +855,12 @@ def check_fingerprint(phone):
 
 
 def check_face(phone):
-    if "org.plinius.Face" not in phone.bus_names():
-        return FAIL, "face unlock service missing (org.plinius.Face)"
-    return OK, "face unlock service running"
+    # plinius-faced starts on demand (lock screen, Settings) and leaves when it has been idle
+    if "org.plinius.Face" in phone.bus_names():
+        return OK, "face unlock service running"
+    if "org.plinius.Face" in phone.bus_names(activatable=True):
+        return OK, "face unlock service starts on demand"
+    return FAIL, "face unlock service missing (org.plinius.Face)"
 
 
 def check_nfc(phone):
