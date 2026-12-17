@@ -62,6 +62,7 @@ finish() {
 	local i
 	for i in 1 2 3; do
 		if ((keep_logs)); then
+			: >"$work/.kept"  # a later run leaves them for a day (sweep_dead_runs)
 			find "$work" -mindepth 1 -maxdepth 1 -type d -exec rm -rf {} + 2>/dev/null && break
 		else
 			command rm -rf "$work" 2>/dev/null && break
@@ -83,6 +84,10 @@ run_pytest() {
 	fi
 	local groups=() pids=() status=0 i
 	work=$(mktemp -d /tmp/plinius-tests.XXXXXX)
+	# Who owns the directory: a run killed outright (SIGKILL, a stopped background task) never
+	# gets to finish(), and the next run clears what it left once this process is gone
+	# (sweep_dead_runs in tests/conftest.py)
+	echo $$ >"$work/.owner"
 	mapfile -t groups < <(python3 tools/test-shards.py "$jobs" "${paths[@]}")
 	for i in "${!groups[@]}"; do
 		read -ra files <<<"${groups[$i]}"

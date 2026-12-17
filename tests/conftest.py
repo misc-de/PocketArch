@@ -6,11 +6,13 @@
 import importlib.machinery
 import importlib.util
 import os
+import re
 import shutil
 import signal
 import stat
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -141,12 +143,127 @@ def stop_programs_below(base):
     return stopped
 
 
+def _owner_alive(directory):
+    """Whether the run that owns a temporary directory still runs: True or False, None when the
+    directory names no owner. tools/run-tests.sh writes its process id to .owner, pytest its own
+    to .lock of a numbered pytest-N (and removes that lock when it ends normally)."""
+    for marker, name in ((".owner", b"run-tests.sh"), (".lock", b"pytest")):
+        try:
+            pid = int((directory / marker).read_text().split()[0])
+        except (OSError, ValueError, IndexError):
+            continue
+        try:
+            return name in Path(f"/proc/{pid}/cmdline").read_bytes()
+        except OSError:
+            return False
+    return None
+
+
+def _unowned_run_alive(directory, quiet=600):
+    """A plinius-tests directory without .owner (just made, or from a run-tests.sh before it
+    wrote one) counts as alive while a pytest of it runs or one of its logs grew lately."""
+    arg = os.fsencode(f"--basetemp={directory}/")
+    for proc in Path("/proc").iterdir():
+        try:
+            if proc.name.isdigit() and any(a.startswith(arg) for a in
+                                           (proc / "cmdline").read_bytes().split(b"\0")):
+                return True
+        except OSError:
+            continue
+    try:
+        newest = max([p.stat().st_mtime for p in directory.glob("*.log")]
+                     + [directory.stat().st_mtime])
+    except OSError:
+        return False
+    return time.time() - newest < quiet
+
+
+def sweep_dead_runs(own, tmp=Path("/tmp"), kept_for=86400):
+    """Clear what runs left that never reached their own cleanup: a run-tests.sh or pytest killed
+    outright (SIGKILL, a stopped background task) leaves its agents and buses running and its
+    directory in /tmp, gigabytes after a few runs. Every /tmp/plinius-tests.* and numbered
+    pytest-N beside own whose run is gone: the programs below it end, a plinius-tests directory
+    is removed (pytest rotates its pytest-N itself). The logs a red run keeps (.kept) stay for a
+    day. Returns the directories it cleared."""
+    own = Path(own)
+    numbered = []
+    if own.parent.name.startswith("pytest-of-"):
+        numbered = [d for d in own.parent.glob("pytest-*") if d.is_dir()]
+    swept = []
+    for d in [*Path(tmp).glob("plinius-tests.*"), *numbered]:
+        if d == own or d in own.parents or not d.is_dir():
+            continue
+        ours = d.name.startswith("plinius-tests.")
+        try:
+            if ours and time.time() - (d / ".kept").stat().st_mtime < kept_for:
+                continue
+        except OSError:
+            pass
+        alive = _owner_alive(d)
+        if alive is None and ours:
+            alive = _unowned_run_alive(d)
+        if alive:
+            continue
+        stop_programs_below(d)
+        if ours:
+            shutil.rmtree(d, ignore_errors=True)
+        swept.append(d)
+    return swept
+
+
+def remove_orphaned_broadway_buffers(min_age=60, shm=Path("/dev/shm")):
+    """GTK3's broadway backend hands a window's pixels to broadwayd in a file shm/bdw-* (width x
+    height x 4 bytes, 3 MiB for 1024x768), which broadwayd removes once it has mapped it, the
+    client when it frees the surface. A client or broadwayd a test ends before that leaves the
+    file behind, in memory: about 80 per full run, gigabytes after a day of runs. Removes those
+    of this user that no process holds open or maps and that are older than min_age seconds (one
+    being made right now is not mapped yet). Returns the names it removed."""
+    uid, now = os.getuid(), time.time()
+    candidates = {}
+    try:
+        for f in Path(shm).glob("bdw-*"):
+            st = f.lstat()
+            if st.st_uid == uid and stat.S_ISREG(st.st_mode) and now - st.st_mtime >= min_age:
+                candidates[f.name] = f
+    except OSError:
+        return []
+    if not candidates:
+        return []
+    prefix = f"{Path(shm)}/"
+    used = re.compile(re.escape(prefix) + r"(bdw-[A-Za-z0-9]+)")
+    for proc in Path("/proc").iterdir():
+        if not proc.name.isdigit():
+            continue
+        try:
+            for name in used.findall((proc / "maps").read_text(errors="replace")):
+                candidates.pop(name, None)
+            for fd in (proc / "fd").iterdir():
+                target = os.readlink(fd)
+                if target.startswith(prefix):
+                    candidates.pop(target[len(prefix):], None)
+        except OSError:
+            continue  # gone meanwhile, or not ours to read (and then not mapping our 0600 files)
+    removed = []
+    for name, f in sorted(candidates.items()):
+        try:
+            f.unlink()
+        except OSError:
+            continue
+        removed.append(name)
+    return removed
+
+
 @pytest.fixture(scope="session", autouse=True)
 def _stop_leftover_programs(tmp_path_factory):
     """What a test left running in its temporary directory ends with the run: hundreds of
-    forgotten agents add up over many runs, and their files fill /tmp."""
+    forgotten agents add up over many runs, and their files fill /tmp. What runs killed before
+    their end left goes when the next one starts, broadway's buffers in /dev/shm as well."""
+    sweep_dead_runs(tmp_path_factory.getbasetemp())
+    remove_orphaned_broadway_buffers()
     yield
     stop_programs_below(tmp_path_factory.getbasetemp())
+    # Those of the last test are only moments old; making one takes microseconds
+    remove_orphaned_broadway_buffers(min_age=0.5)
 
 
 @pytest.fixture(autouse=True)
