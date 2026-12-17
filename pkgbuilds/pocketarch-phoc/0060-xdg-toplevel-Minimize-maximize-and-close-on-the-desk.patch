@@ -1,0 +1,178 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 11:19:11 +0100
+Subject: [PATCH] xdg-toplevel: Minimize, maximize and close on the desktop's
+ screen
+
+A window on a second screen (the desktop over VNC or on a TV) is one of
+a desktop, but GTK's title bar showed no buttons there: the setting
+that picks them is made for the phone, where windows are maximized and
+none is wanted, and phoc offered no minimize.
+
+phoc now tells a toplevel it can minimize while it is shown on a screen
+other than the phone's own panel, and takes it back when the window
+moves to the phone; the new capabilities come with a configure of their
+own. A client's request to minimize is followed there (on the phone it
+is ignored). Our GTK 3 and GTK 4 show minimize, maximize and close for a
+window that can minimize, so the buttons appear on the desktop only.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/view.c         | 21 +++++++++++++++++++++
+ src/view.h         |  1 +
+ src/xdg-toplevel.c | 46 +++++++++++++++++++++++++++++++++++++++++++++-
+ 3 files changed, 67 insertions(+), 1 deletion(-)
+
+diff --git a/src/view.c b/src/view.c
+index 15261082..11bbaf83 100644
+--- a/src/view.c
++++ b/src/view.c
+@@ -3233,6 +3233,27 @@ phoc_view_is_minimized (PhocView *self)
+ }
+ 
+ 
++/**
++ * phoc_view_is_on_second_screen:
++ * @self: The view
++ *
++ * Whether the view is shown on a screen other than the phone's own panel, such as the
++ * desktop's virtual screen (VNC, a TV): there it is a window of a desktop, which minimizes.
++ *
++ * Returns: %TRUE on a second screen
++ */
++gboolean
++phoc_view_is_on_second_screen (PhocView *self)
++{
++  PhocOutput *output;
++
++  g_assert (PHOC_IS_VIEW (self));
++
++  output = phoc_view_get_output (self);
++  return output != NULL && !view_output_is_phone (output);
++}
++
++
+ void
+ phoc_view_close (PhocView *self)
+ {
+diff --git a/src/view.h b/src/view.h
+index d6390e7e..9f96d48d 100644
+--- a/src/view.h
++++ b/src/view.h
+@@ -224,6 +224,7 @@ void                  phoc_view_set_always_on_top (PhocView *self, gboolean on_t
+ bool                  phoc_view_is_always_on_top (PhocView *self);
+ void                  phoc_view_set_minimized (PhocView *self, gboolean minimized);
+ gboolean              phoc_view_is_minimized (PhocView *self);
++gboolean              phoc_view_is_on_second_screen (PhocView *self);
+ PhocOutput *          phoc_view_get_fullscreen_output (PhocView *self);
+ bool                  phoc_view_want_auto_maximize (PhocView *self);
+ void                  phoc_view_set_decorated (PhocView *self,
+diff --git a/src/xdg-toplevel.c b/src/xdg-toplevel.c
+index b1e2b784..fe843b2b 100644
+--- a/src/xdg-toplevel.c
++++ b/src/xdg-toplevel.c
+@@ -60,6 +60,7 @@ typedef struct _PhocXdgToplevel {
+   struct wl_listener         request_move;
+   struct wl_listener         request_resize;
+   struct wl_listener         request_maximize;
++  struct wl_listener         request_minimize;
+   struct wl_listener         request_fullscreen;
+   struct wl_listener         set_title;
+   struct wl_listener         set_app_id;
+@@ -76,6 +77,8 @@ typedef struct _PhocXdgToplevel {
+ 
+   PhocXdgToplevelDecoration *decoration;
+   char *tag;
++  /* Plinius: whether the capabilities sent last were those of a second screen */
++  gboolean                   on_second_screen;
+ } PhocXdgToplevel;
+ 
+ G_DEFINE_TYPE (PhocXdgToplevel, phoc_xdg_toplevel, PHOC_TYPE_VIEW)
+@@ -437,6 +440,28 @@ phoc_xdg_toplevel_set_capabilities (PhocXdgToplevel                      *self,
+ }
+ 
+ 
++/*
++ * On a second screen (the desktop over VNC or on a TV) a window minimizes too, and GTK's title
++ * bar offers that with maximize and close; on the phone it does not. A move between them
++ * changes the capabilities, which come with a configure of their own.
++ */
++static void
++phoc_xdg_toplevel_update_screen_capabilities (PhocXdgToplevel *self)
++{
++  gboolean second = phoc_view_is_on_second_screen (PHOC_VIEW (self));
++
++  if (second == self->on_second_screen)
++    return;
++
++  self->on_second_screen = second;
++  phoc_xdg_toplevel_set_capabilities (self,
++                                      WLR_XDG_TOPLEVEL_WM_CAPABILITIES_MAXIMIZE |
++                                      WLR_XDG_TOPLEVEL_WM_CAPABILITIES_FULLSCREEN |
++                                      (second ? WLR_XDG_TOPLEVEL_WM_CAPABILITIES_MINIMIZE : 0));
++}
++/* Plinius screen capabilities end */
++
++
+ static void
+ handle_surface_commit (struct wl_listener *listener, void *data)
+ {
+@@ -467,10 +492,11 @@ handle_surface_commit (struct wl_listener *listener, void *data)
+                               output);
+     phoc_view_auto_maximize (PHOC_VIEW (self));
+     view_set_title (PHOC_VIEW (self), self->xdg_toplevel->title);
+-    /* We don't do window menus or minimize */
++    /* We don't do window menus; minimize only on a second screen (below) */
+     phoc_xdg_toplevel_set_capabilities (self,
+                                         WLR_XDG_TOPLEVEL_WM_CAPABILITIES_MAXIMIZE |
+                                         WLR_XDG_TOPLEVEL_WM_CAPABILITIES_FULLSCREEN);
++    self->on_second_screen = FALSE;
+ 
+     if (self->decoration)
+       phoc_xdg_toplevel_decoration_set_mode (self->decoration);
+@@ -479,6 +505,8 @@ handle_surface_commit (struct wl_listener *listener, void *data)
+   if (!xdg_toplevel->base->surface->mapped)
+     return;
+ 
++  phoc_xdg_toplevel_update_screen_capabilities (self);
++
+   phoc_view_apply_damage (view);
+ 
+   struct wlr_box size;
+@@ -642,6 +670,18 @@ handle_request_maximize (struct wl_listener *listener, void *data)
+ }
+ 
+ 
++static void
++handle_request_minimize (struct wl_listener *listener, void *data)
++{
++  PhocXdgToplevel *self = wl_container_of (listener, self, request_minimize);
++
++  /* Only where it was offered: on the phone a window cannot hide itself */
++  if (self->xdg_toplevel->requested.minimized && phoc_view_is_on_second_screen (PHOC_VIEW (self)))
++    phoc_view_set_minimized (PHOC_VIEW (self), TRUE);
++}
++/* Plinius request minimize end */
++
++
+ static void
+ handle_request_fullscreen (struct wl_listener *listener, void *data)
+ {
+@@ -733,6 +773,9 @@ phoc_xdg_toplevel_constructed (GObject *object)
+   self->request_maximize.notify = handle_request_maximize;
+   wl_signal_add (&self->xdg_toplevel->events.request_maximize, &self->request_maximize);
+ 
++  self->request_minimize.notify = handle_request_minimize;
++  wl_signal_add (&self->xdg_toplevel->events.request_minimize, &self->request_minimize);
++
+   self->request_fullscreen.notify = handle_request_fullscreen;
+   wl_signal_add (&self->xdg_toplevel->events.request_fullscreen, &self->request_fullscreen);
+ 
+@@ -763,6 +806,7 @@ phoc_xdg_toplevel_finalize (GObject *object)
+   wl_list_remove (&self->request_move.link);
+   wl_list_remove (&self->request_resize.link);
+   wl_list_remove (&self->request_maximize.link);
++  wl_list_remove (&self->request_minimize.link);
+   wl_list_remove (&self->request_fullscreen.link);
+   wl_list_remove (&self->set_title.link);
+   wl_list_remove (&self->set_app_id.link);

@@ -1,0 +1,191 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 11:25:22 +0100
+Subject: [PATCH] headerbar: Minimize, maximize and close for a window on the
+ desktop
+
+A window on a second screen of the phone (the desktop over VNC or on a
+TV) is one of a desktop, but its title bar showed no buttons there: the
+button layout is set for the phone, where windows are maximized and
+none is wanted.
+
+phoc tells a window it can minimize while it is on such a screen and
+takes it back when the window moves to the phone. GDK now keeps the
+capabilities of xdg_toplevel.wm_capabilities as data of the toplevel's
+GdkWindow and signals a change; GtkHeaderBar then puts minimize,
+maximize and close at the end of the title bar, unless the application
+set a layout of its own. On the phone's panel nothing changes.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gdk/gdkwindow.c                 | 22 ++++++++++++++
+ gdk/wayland/gdkwindow-wayland.c | 18 +++++++++++
+ gtk/gtkheaderbar.c              | 54 +++++++++++++++++++++++++++++++++
+ 3 files changed, 94 insertions(+)
+
+diff --git a/gdk/gdkwindow.c b/gdk/gdkwindow.c
+index 2f5501fcc7..3a019cfc82 100644
+--- a/gdk/gdkwindow.c
++++ b/gdk/gdkwindow.c
+@@ -149,6 +149,7 @@ enum {
+   FROM_EMBEDDER,
+   CREATE_SURFACE,
+   MOVED_TO_RECT,
++  PLINIUS_WM_CAPABILITIES_CHANGED,
+   LAST_SIGNAL
+ };
+ 
+@@ -490,6 +491,27 @@ gdk_window_class_init (GdkWindowClass *klass)
+                               G_OBJECT_CLASS_TYPE (object_class),
+                               _gdk_marshal_BOXED__INT_INTv);
+ 
++  /*
++   * GdkWindow::plinius-wm-capabilities-changed:
++   *
++   * Emitted when the compositor tells a toplevel other window management capabilities
++   * (Wayland: xdg_toplevel.wm_capabilities). They are kept as the window's data
++   * "gdk-plinius-wm-capabilities": bit 31 set once the compositor told them, bit N for the
++   * capability of value N. GtkHeaderBar picks its buttons from them.
++   *
++   * Stability: Private
++   */
++  signals[PLINIUS_WM_CAPABILITIES_CHANGED] =
++    g_signal_new (g_intern_static_string ("plinius-wm-capabilities-changed"),
++                  G_OBJECT_CLASS_TYPE (object_class),
++                  G_SIGNAL_RUN_LAST,
++                  0,
++                  NULL,
++                  NULL,
++                  NULL,
++                  G_TYPE_NONE,
++                  0);
++
+   /**
+    * GdkWindow::moved-to-rect:
+    * @window: the #GdkWindow that moved
+diff --git a/gdk/wayland/gdkwindow-wayland.c b/gdk/wayland/gdkwindow-wayland.c
+index 533d06fbaa..73e2c403da 100644
+--- a/gdk/wayland/gdkwindow-wayland.c
++++ b/gdk/wayland/gdkwindow-wayland.c
+@@ -2010,6 +2010,24 @@ xdg_toplevel_wm_capabilities (void                *data,
+                               struct xdg_toplevel *xdg_toplevel,
+                               struct wl_array     *capabilities)
+ {
++  GdkWindow *window = GDK_WINDOW (data);
++  guint caps = 1u << 31;
++  uint32_t *cap;
++
++  /* Kept for GtkHeaderBar: the buttons of a window's title bar follow what the compositor
++   * lets it do (phoc lets a window on the desktop's screen minimize, not one on the phone) */
++  wl_array_for_each (cap, capabilities)
++    {
++      if (*cap < 31)
++        caps |= 1u << *cap;
++    }
++
++  if (caps == GPOINTER_TO_UINT (g_object_get_data (G_OBJECT (window),
++                                                   "gdk-plinius-wm-capabilities")))
++    return;
++
++  g_object_set_data (G_OBJECT (window), "gdk-plinius-wm-capabilities", GUINT_TO_POINTER (caps));
++  g_signal_emit_by_name (window, "plinius-wm-capabilities-changed");
+ }
+ 
+ static const struct xdg_toplevel_listener xdg_toplevel_listener = {
+diff --git a/gtk/gtkheaderbar.c b/gtk/gtkheaderbar.c
+index 0ef94e3c84..a08e95b7e0 100644
+--- a/gtk/gtkheaderbar.c
++++ b/gtk/gtkheaderbar.c
+@@ -267,6 +267,41 @@ _gtk_header_bar_update_separator_visibility (GtkHeaderBar *bar)
+     gtk_widget_set_visible (priv->titlebar_end_separator, have_visible_at_end);
+ }
+ 
++/* Plinius: phoc lets a window minimize only on a second screen (the desktop over VNC or on a
++ * TV), and tells it so through the xdg_toplevel's capabilities (GDK keeps them as data of the
++ * toplevel's GdkWindow, see GdkWindow::plinius-wm-capabilities-changed). Such a window is one
++ * of a desktop; on the phone's own panel a window has no minimize. */
++#define PLINIUS_WM_CAPABILITY_MINIMIZE 4
++
++static gboolean
++plinius_desktop_window (GtkWidget *toplevel)
++{
++  GdkWindow *gdk_window;
++  guint caps;
++
++  gdk_window = gtk_widget_get_window (toplevel);
++  if (gdk_window == NULL)
++    return FALSE;
++
++  caps = GPOINTER_TO_UINT (g_object_get_data (G_OBJECT (gdk_window),
++                                              "gdk-plinius-wm-capabilities"));
++  return (caps & (1u << PLINIUS_WM_CAPABILITY_MINIMIZE)) != 0;
++}
++
++/* The layout of a desktop's window: the setting's start, minimize, maximize and close at the
++ * end, whatever the setting (made for the phone, it shows none) has there */
++static gchar *
++plinius_desktop_layout (const gchar *layout)
++{
++  const gchar *colon = layout ? strchr (layout, ':') : NULL;
++  gchar *start = colon ? g_strndup (layout, colon - layout) : g_strdup (layout ? layout : "");
++  gchar *desktop = g_strconcat (start, ":minimize,maximize,close", NULL);
++
++  g_free (start);
++  return desktop;
++}
++/* Plinius desktop layout end */
++
+ void
+ _gtk_header_bar_update_window_buttons (GtkHeaderBar *bar)
+ {
+@@ -315,6 +350,13 @@ _gtk_header_bar_update_window_buttons (GtkHeaderBar *bar)
+       g_free (layout_desc);
+       layout_desc = g_strdup (priv->decoration_layout);
+     }
++  else if (plinius_desktop_window (toplevel))
++    {
++      gchar *desktop = plinius_desktop_layout (layout_desc);
++
++      g_free (layout_desc);
++      layout_desc = desktop;
++    }
+ 
+   window = GTK_WINDOW (toplevel);
+ 
+@@ -1905,6 +1947,7 @@ static void
+ gtk_header_bar_realize (GtkWidget *widget)
+ {
+   GtkSettings *settings;
++  GtkWidget *toplevel;
+ 
+   GTK_WIDGET_CLASS (gtk_header_bar_parent_class)->realize (widget);
+ 
+@@ -1913,6 +1956,12 @@ gtk_header_bar_realize (GtkWidget *widget)
+                             G_CALLBACK (_gtk_header_bar_update_window_buttons), widget);
+   g_signal_connect_swapped (settings, "notify::gtk-decoration-layout",
+                             G_CALLBACK (_gtk_header_bar_update_window_buttons), widget);
++  /* The buttons follow the window from the phone to the desktop and back */
++  toplevel = gtk_widget_get_toplevel (widget);
++  if (gtk_widget_is_toplevel (toplevel) && gtk_widget_get_window (toplevel))
++    g_signal_connect_object (gtk_widget_get_window (toplevel), "plinius-wm-capabilities-changed",
++                             G_CALLBACK (_gtk_header_bar_update_window_buttons), widget,
++                             G_CONNECT_SWAPPED);
+   _gtk_header_bar_update_window_buttons (GTK_HEADER_BAR (widget));
+ }
+ 
+@@ -1920,10 +1969,15 @@ static void
+ gtk_header_bar_unrealize (GtkWidget *widget)
+ {
+   GtkSettings *settings;
++  GtkWidget *toplevel;
+ 
+   settings = gtk_widget_get_settings (widget);
+ 
+   g_signal_handlers_disconnect_by_func (settings, _gtk_header_bar_update_window_buttons, widget);
++  toplevel = gtk_widget_get_toplevel (widget);
++  if (gtk_widget_is_toplevel (toplevel) && gtk_widget_get_window (toplevel))
++    g_signal_handlers_disconnect_by_func (gtk_widget_get_window (toplevel),
++                                          _gtk_header_bar_update_window_buttons, widget);
+ 
+   GTK_WIDGET_CLASS (gtk_header_bar_parent_class)->unrealize (widget);
+ }

@@ -269,7 +269,9 @@ check_host
 # pocketarch-libhandy: swipes follow the finger, a slow one on the lock screen made the page jump by
 # whole screens. Named here, else pacman takes libhandy for Phosh and Stevia.
 # pocketarch-gtk3: the same for scrolling, Phosh's app grid jumped back and forth by whole rows.
-# Named here, else pacman takes gtk3. pocketarch-geoclue: GNOME Maps gets every location after the
+# Named here, else pacman takes gtk3. pocketarch-gtk4: a window on the desktop's screen (VNC, TV)
+# has minimize, maximize and close, as with pocketarch-gtk3. Named here, else pacman takes gtk4.
+# pocketarch-geoclue: GNOME Maps gets every location after the
 # first. Named here, else pacman takes geoclue for gnss-nmea-bridge and the others.
 # pocketarch-sound-theme-freedesktop: the phone's own ringtone, alarm and other sounds. Named here,
 # else pacman takes sound-theme-freedesktop for libcanberra.
@@ -406,7 +408,7 @@ packages=(base openssh sudo hybris-tls-relocate
 	networkmanager pocketarch-wpa_supplicant dnsmasq iptables-legacy iw bluez bluez-utils bluebinder feedbackd vibrator-ff-bridge
 	ofono-sailfish ofono-binder-plugin ofono2mm nfcd nfcd-binder-plugin gnss-nmea-bridge audio-hal-bridge
 	sensor-proxy-bridge camera-hal-bridge pocketarch-snapshot pocketarch-gnome-clocks pocketarch-phosh-tour pocketarch-gnome-usage pocketarch-gnome-keyring rtkit pocketarch-gnome-control-center
-	pocketarch-gnome-online-accounts pocketarch-chatty pocketarch-libhandy pocketarch-gtk3 pocketarch-geoclue pocketarch-xdg-desktop-portal pocketarch-sound-theme-freedesktop
+	pocketarch-gnome-online-accounts pocketarch-chatty pocketarch-libhandy pocketarch-gtk3 pocketarch-gtk4 pocketarch-geoclue pocketarch-xdg-desktop-portal pocketarch-sound-theme-freedesktop
 	pocketarch-torch glibc-locales lpac pocketarch-wake pocketarch-assist pocketarch-datawatch pocketarch-datausage pocketarch-kmsg pocketarch-powerhint pocketarch-auracast pocketarch-steps cups
 	pocketarch-pdf-printer pocketarch-remote biomd biomd-fprintd biomd-session pocketarch-udfps
 	pocketarch-pinguard pocketarch-software schwupp pocketarch-send-to-tv pocketarch-multimedia pocketarch-xdg-desktop-portal-wlr

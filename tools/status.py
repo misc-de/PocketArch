@@ -49,8 +49,9 @@ FOLLOW_BRANCH = {"android-headers": "halium-14.0"}
 NO_RELEASES = {"ofono2mm"}
 
 # Packages that follow one release series of a project whose repository also holds the next one:
-# pocketarch-gtk3 builds GTK 3.24, the tags of GTK 4 (and its 3.9x previews) are no update for it
-RELEASE_SERIES = {"pocketarch-gtk3": "3.24"}
+# pocketarch-gtk3 builds GTK 3.24, the tags of GTK 4 (and its 3.9x previews) are no update for it;
+# pocketarch-gtk4 follows Arch's GTK 4.24, whose odd 4.25 is the next series in development
+RELEASE_SERIES = {"pocketarch-gtk3": "3.24", "pocketarch-gtk4": "4.24"}
 
 # Tags that are releases: digits separated by dots or underscores, optionally behind a
 # prefix like "v", "release-" or "hostap_". Pre-releases (alpha, beta, rc, dev) are ignored.

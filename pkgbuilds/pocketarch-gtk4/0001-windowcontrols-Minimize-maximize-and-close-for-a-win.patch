@@ -1,0 +1,157 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 11:26:33 +0100
+Subject: [PATCH] windowcontrols: Minimize, maximize and close for a window on
+ the desktop
+
+A window on a second screen of the phone (the desktop over VNC or on a
+TV) is one of a desktop, but its title bar showed no buttons there: the
+button layout is set for the phone, where windows are maximized and
+none is wanted.
+
+phoc tells a window it can minimize while it is on such a screen and
+takes it back when the window moves to the phone. GtkWindowControls now
+puts minimize, maximize and close at the end when the window's Wayland
+toplevel can minimize, unless the application set a layout of its own,
+and follows the toplevel's capabilities as they change. On the phone's
+panel nothing changes.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gtk/gtkwindowcontrols.c | 83 ++++++++++++++++++++++++++++++++++++++++-
+ subprojects/.wraplock   |  0
+ 2 files changed, 81 insertions(+), 2 deletions(-)
+ create mode 100644 subprojects/.wraplock
+
+diff --git a/gtk/gtkwindowcontrols.c b/gtk/gtkwindowcontrols.c
+index 64ab37bbbf..6d4324ad49 100644
+--- a/gtk/gtkwindowcontrols.c
++++ b/gtk/gtkwindowcontrols.c
+@@ -31,6 +31,13 @@
+ #include "gtkprivate.h"
+ #include "gtktypebuiltins.h"
+ #include "gtkwindowprivate.h"
++#include "gtknative.h"
++
++#include <string.h>
++
++#ifdef GDK_WINDOWING_WAYLAND
++#include "wayland/gdkwayland.h"
++#endif
+ 
+ #ifdef GDK_WINDOWING_MACOS
+ #include "gtkwindowbuttonsquartzprivate.h"
+@@ -119,6 +126,38 @@ static GParamSpec *props[LAST_PROP] = { NULL, };
+ 
+ G_DEFINE_TYPE (GtkWindowControls, gtk_window_controls, GTK_TYPE_WIDGET)
+ 
++/* Plinius: phoc lets a window minimize only on a second screen (the desktop over VNC or on a
++ * TV) and tells it so through the toplevel's capabilities. Such a window is one of a desktop:
++ * its title bar has minimize, maximize and close on the right, whatever the setting (made for
++ * the phone, it shows none) has there. */
++static gboolean
++plinius_desktop_window (GtkRoot *root)
++{
++#ifdef GDK_WINDOWING_WAYLAND
++  GdkSurface *surface = gtk_native_get_surface (GTK_NATIVE (root));
++
++  return surface != NULL && GDK_IS_WAYLAND_TOPLEVEL (surface) &&
++         (gdk_toplevel_get_capabilities (GDK_TOPLEVEL (surface)) &
++          GDK_TOPLEVEL_CAPABILITIES_MINIMIZE) != 0;
++#else
++  return FALSE;
++#endif
++}
++
++/* The layout of a desktop's window: the setting's start, minimize, maximize and close at the
++ * end, whatever the setting (made for the phone, it shows none) has there */
++static char *
++plinius_desktop_layout (const char *layout)
++{
++  const char *colon = layout ? strchr (layout, ':') : NULL;
++  char *start = colon ? g_strndup (layout, colon - layout) : g_strdup (layout ? layout : "");
++  char *desktop = g_strconcat (start, ":minimize,maximize,close", NULL);
++
++  g_free (start);
++  return desktop;
++}
++/* Plinius desktop layout end */
++
+ static char *
+ get_layout (GtkWindowControls *self)
+ {
+@@ -138,6 +177,14 @@ get_layout (GtkWindowControls *self)
+                   "gtk-decoration-layout", &layout_desc,
+                   NULL);
+ 
++  if (!self->decoration_layout && plinius_desktop_window (root))
++    {
++      char *desktop = plinius_desktop_layout (layout_desc);
++
++      g_free (layout_desc);
++      layout_desc = desktop;
++    }
++
+   if (layout_desc == NULL || layout_desc[0] == '\0')
+     {
+       g_free (layout_desc);
+@@ -440,6 +487,27 @@ window_notify_cb (GtkWindowControls *self,
+     update_window_buttons (self);
+ }
+ 
++/* The buttons follow the window from the phone to the desktop and back: its surface tells
++ * other capabilities then. A surface comes with each realize of the window. */
++static void
++plinius_watch_surface (GtkWindowControls *self)
++{
++  GtkRoot *root = gtk_widget_get_root (GTK_WIDGET (self));
++  GdkSurface *surface;
++
++  if (!root || !GTK_IS_WINDOW (root))
++    return;
++
++  surface = gtk_native_get_surface (GTK_NATIVE (root));
++  if (surface == NULL)
++    return;
++
++  g_signal_handlers_disconnect_by_func (surface, update_window_buttons, self);
++  g_signal_connect_object (surface, "notify::capabilities",
++                           G_CALLBACK (update_window_buttons), self, G_CONNECT_SWAPPED);
++  update_window_buttons (self);
++}
++
+ static void
+ gtk_window_controls_root (GtkWidget *widget)
+ {
+@@ -455,8 +523,14 @@ gtk_window_controls_root (GtkWidget *widget)
+   root = GTK_WIDGET (gtk_widget_get_root (widget));
+ 
+   if (GTK_IS_WINDOW (root))
+-    g_signal_connect_swapped (root, "notify",
+-                              G_CALLBACK (window_notify_cb), widget);
++    {
++      g_signal_connect_swapped (root, "notify",
++                                G_CALLBACK (window_notify_cb), widget);
++      g_signal_connect_object (root, "realize",
++                               G_CALLBACK (plinius_watch_surface), widget, G_CONNECT_SWAPPED);
++      if (gtk_widget_get_realized (root))
++        plinius_watch_surface (GTK_WINDOW_CONTROLS (widget));
++    }
+ 
+   update_window_buttons (GTK_WINDOW_CONTROLS (widget));
+ }
+@@ -470,6 +544,11 @@ gtk_window_controls_unroot (GtkWidget *widget)
+ 
+   g_signal_handlers_disconnect_by_func (settings, update_window_buttons, widget);
+   g_signal_handlers_disconnect_by_func (gtk_widget_get_root (widget), window_notify_cb, widget);
++  g_signal_handlers_disconnect_by_func (gtk_widget_get_root (widget), plinius_watch_surface, widget);
++  if (GTK_IS_NATIVE (gtk_widget_get_root (widget)) &&
++      gtk_native_get_surface (GTK_NATIVE (gtk_widget_get_root (widget))))
++    g_signal_handlers_disconnect_by_func (gtk_native_get_surface (GTK_NATIVE (gtk_widget_get_root (widget))),
++                                          update_window_buttons, widget);
+ 
+   GTK_WIDGET_CLASS (gtk_window_controls_parent_class)->unroot (widget);
+ }
+diff --git a/subprojects/.wraplock b/subprojects/.wraplock
+new file mode 100644
+index 0000000000..e69de29bb2
