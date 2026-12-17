@@ -261,7 +261,7 @@ check_host
 # first login also explains what pocketarch-phosh adds. pocketarch-gnome-usage: Usage without
 # system services in the app list (cupsd was "Manage Printing"). pocketarch-gnome-clocks: Clocks whose
 # alarms ring from suspend (plinius-alarm-wake, plinius-suspend). pocketarch-gnome-calls: Calls that
-# doesn't lose an emergency call (docs/NOTRUF.md), pocketarch-apps takes it for gnome-calls.
+# doesn't lose an emergency call (doc/emergency-calls.md), pocketarch-apps takes it for gnome-calls.
 # pocketarch-gnome-online-accounts: Refresh button; apps get an account's data after a start without
 # network; brings the file backends. Named here, else pacman takes gnome-online-accounts.
 # pocketarch-chatty: Chatty that sees address books arriving after its start, as those of an online

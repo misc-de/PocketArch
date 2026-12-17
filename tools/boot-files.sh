@@ -2,7 +2,7 @@
 # Makes what a system needs to start out of the boot images of a UT build:
 # - for a boot entry on the memory card, as the installer of the multi-boot manager does it: the kernel
 #   of boot.img as zImage, and initrd.cpio.gz from all vendor ramdisks followed by the ramdisk of
-#   init_boot.img (docs/BOOTKETTE.md)
+#   init_boot.img (doc/boot-chain.md)
 # - for the phone's own storage: the three images themselves. In vendor_boot.img the kernel command
 #   line loses systempart=, which would take precedence over the system in rootfs.img on the data
 #   partition (docs/PLAN-IMAGE.md). Only those bytes of the header change.
