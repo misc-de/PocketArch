@@ -380,6 +380,7 @@ check_host
 #   in Settings, like the emulators they are not in the image.
 # pocketarch-appaccess: which app may use the cameras, security keys and network (Settings > Privacy);
 #   only an optional dependency of Settings, so it is named here.
+# pocketarch-fido-nfc: FIDO keys held to the phone work in Firefox and ssh like ones on USB.
 # python-evdev: touch gestures in phonebridge (installed by the user, needs the module).
 # hybris-vulkan: Vulkan for the apps (the Android driver through libhybris; phoc and GTK stay on
 #   GLES), pocketarch-vkmark the Vulkan Benchmark in the app list to try it, full screen with its
@@ -417,7 +418,7 @@ packages=(base openssh sudo hybris-tls-relocate
 	hybris-vulkan pocketarch-vkmark
 	pocketarch-dictate-models furios-audio-bt-reconnect biomd-pam libgbinder-tools
 	android-headers mce-dev python-evdev pocketarch-greeter pocketarch-appaccess
-	pocketarch-speech pocketarch-speech-voice-en-us-joe pocketarch-headset pocketarch-gnome-bluetooth openscq30-cli
+	pocketarch-fido-nfc pocketarch-speech pocketarch-speech-voice-en-us-joe pocketarch-headset pocketarch-gnome-bluetooth openscq30-cli
 	noto-fonts-cjk gvfs-mtp gvfs-smb pocketarch-gnome-user-share exfatprogs dosfstools less wf-recorder)
 # App selection as in the preview (image/mkpreview.sh): pocketarch-apps (calls, SMS, contacts; fixed)
 # and recommended.list (removable in Software). snapshot, gnome-clocks, phosh-tour and gnome-usage

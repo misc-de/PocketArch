@@ -1,0 +1,31 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+
+pkgname=pocketarch-fido-nfc
+pkgver=0.1
+pkgrel=1
+pkgdesc="FIDO keys held to the phone (NFC) work in Firefox and ssh like keys on USB"
+arch=(aarch64 x86_64)
+license=(MIT)
+depends=(glib2 nfcd systemd-libs)
+source=(plinius-fido-nfc.c
+	plinius-fido-nfc.service
+	LICENSE)
+sha256sums=('359aca672838b63a3d776c52feedb7f34ed773c3b0c746fd9633a2c347382394'
+	'7375440e30a82b697205f0192b6ebe4e209ad2ddf5b37e524f5b8f42a02b543a'
+	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
+
+build() {
+	# shellcheck disable=SC2046
+	${CC:-cc} $CFLAGS $CPPFLAGS -std=gnu11 -Wall -Wextra \
+		-o plinius-fido-nfc plinius-fido-nfc.c \
+		$(pkg-config --cflags --libs gio-2.0 gio-unix-2.0 libsystemd) $LDFLAGS
+}
+
+package() {
+	install -Dm755 plinius-fido-nfc -t "$pkgdir/usr/bin"
+	install -Dm644 plinius-fido-nfc.service -t "$pkgdir/usr/lib/systemd/system"
+	# Runs with nfcd, nothing to enable
+	install -d "$pkgdir/usr/lib/systemd/system/nfcd.service.wants"
+	ln -s ../plinius-fido-nfc.service "$pkgdir/usr/lib/systemd/system/nfcd.service.wants/"
+	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
+}
