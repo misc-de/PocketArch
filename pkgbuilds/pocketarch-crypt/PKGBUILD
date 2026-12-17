@@ -3,7 +3,7 @@
 pkgname=pocketarch-crypt
 pkgver=0.13
 # 16 was built against cryptsetup 2.8.9 and held back (it would rebuild old card ramdisks)
-pkgrel=26
+pkgrel=27
 pkgdesc="Optional full-disk encryption for Plinius: initramfs hook with unl0kr and plinius-progress, offline in-place encryption on request"
 # Native for pam_plinius_crypt.so (a new PIN must differ from the encryption password)
 arch=(aarch64 x86_64)
@@ -51,7 +51,7 @@ source=(hook install mkinitcpio.conf 50-plinius.conf plinius-encrypt glass-backg
 sha256sums=('111bf0f164987770d2a3849e8c80556226977e0aa1c577969fc0d9e70edcf7bc'
             '4cbee7a52fc6aa8385df6bfa4fbb08ab0580d08b2d79c717622cdc2bbc848805'
             'b6ec0041aa3d508b50416de60ca77eb83570703c4910fbe453d0eb3469d1fd72'
-            '5c4de1975e31330315c88f463b4d4d7c66d87803488dcc4f7b0f12ba04579bd6'
+            '9bf3784ca181735eb32a6cab58ce16ff4b1e2a8f939934eedb2fdc548d9b5941'
             '452a88d6c1d8a9450d05cd136f7ec37f032daf7860cbe62c67cec60ee135dacb'
             'd79037b58587fac40b50da1f7e2253167b7afa6b84799730d0746c361d2c6335'
             'fdccaecd109991c7f4b77a282f7011d629e2b2aab5b52d18f9a8e69e030e41ef'

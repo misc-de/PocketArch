@@ -4,7 +4,7 @@
 
 pkgname=pocketarch-xdg-desktop-portal-wlr
 pkgver=0.9.0
-pkgrel=11
+pkgrel=12
 pkgdesc="xdg-desktop-portal backend for wlroots, screencasts without a render node and without asking twice"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 url="https://github.com/emersion/xdg-desktop-portal-wlr"
@@ -52,7 +52,7 @@ sha256sums=('SKIP'
             'd44d57742b9adfa53d0d041db6aee5c6b385d5dcefa1cec7b925bb2dc83e09f1'
             'c2180b78c33b07eb1acf92a4840482f09d3a767ca7de797eb8fe4aadaed4b24d'
             '78dc5e4d1ce7ab2d7af176f330099bc05c55c770d9b9f3470d6ba0ea411d96e1'
-            '6d94588afdbf347a61ef563c4949b259a1b653b60c4f4c2df244cc3fa2573681'
+            '53f0fc7b93a08035f3c5c6a99299baec7843fa247eb9330269b5d1d4856cf88b'
             '9ebd1714e463d636aabe64f61683cbeb568b93674ebe88996da0ff2882b85473'
             '00c71f8dc8918aa48ac05fb3b09242dd1d35e376e1cf8652d5989d06b7b8d17f'
             '8ce45e6ac3ee385c893434cbd8090f21ae5360359af0a5c474055884c4e76921'

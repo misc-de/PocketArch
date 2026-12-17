@@ -186,8 +186,11 @@ def test_an_update_and_the_way_back_lose_nothing(phone):
     assert "nothing to do" in phone("pacman", "-Syu")
 
     # The empty package goes; the update stays the last one for the way back
+    assert "pocketarch-widevine" not in phone("pacman", "-Qqe")
     phone("bash", str(PKG / "pocketarch-software/plinius-renamed"), PLINIUS_RENAMED_TRIES="1",
           PLINIUS_RENAMED_PAUSE="0")
+    # Installed on purpose before, so it still is: no leftover for pacman -Qdt
+    assert "pocketarch-widevine" in phone("pacman", "-Qqe").split()
     assert phone.packages() == {"pocketarch-widevine": f"{phone.ep}0.4-1", "other": "1-1"}
 
     marker = root / "run/plinius-rollback-renamed"
@@ -216,6 +219,15 @@ def test_removing_the_new_package_still_cleans_up(phone):
     phone("pacman", "-R", "plinius-widevine")
     phone("pacman", "-R", "pocketarch-widevine")
     assert not (phone.root / "var/lib/plinius-widevine").exists()
+
+
+def test_a_dependency_stays_a_dependency(phone):
+    phone("pacman", "-D", "--asdeps", "plinius-widevine")
+    phone("pacman", "-Syu")
+    phone("bash", str(PKG / "pocketarch-software/plinius-renamed"), PLINIUS_RENAMED_TRIES="1",
+          PLINIUS_RENAMED_PAUSE="0")
+    assert phone("pacman", "-Qqe").split() == ["other"]
+    assert "pocketarch-widevine" in phone.packages()
 
 
 def test_the_cleanup_waits_for_pacman_and_gives_up(phone):
