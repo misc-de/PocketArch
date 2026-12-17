@@ -8,6 +8,10 @@
 # From 6.1.194: 97c96ccf7c5b (net: remove skb->vlan_present) is reverted for the sk_buff
 # layout, and 07186956b80b (gro: vlan_all compare) with it; both only prepared CVE-2026-143201,
 # whose fix (dc52d03dc) is in the tree on the vlan check of 6.1.193.
+# From 6.1.195: c2875a1977c9 (bpf: attach type of the target for tail calls of an extension)
+# needs the bpf_map_owner of linux-6.1.y; android14-6.1 keeps its embedded map->owner for the KMI.
+# 52d57d421fcc (KEYS: datalen and quotalen as unsigned int) is reverted for the struct key layout;
+# the vendor modules use the inline key state helpers, the fix only covered a quota refund leak.
 0352b588ed92f748b4c1b6114c1f0bccd7cded25
 07186956b80b70d20035fa89c8c5ea200abc6c44
 0721a4f85d12a364002a9476c84b930fbc993f83
@@ -62,6 +66,7 @@
 4dd81faa63fd54b9ba1a83c304e6d0bd03f1898d
 4f7b138208d64952be335e0b10a83399b9baf95f
 52b1b3b4d403cbda1b70ce2385e1a71f166a87ba
+52d57d421fcc178d4935f37e528ac098a9931121
 53ca2942c9bec3a12e8071756aa5ad6cdedf53d2
 53ede3fa684b679fabdf1d2a2aee13504a60eb05
 54196bcfde998fb37009f50e0ef16498f651f0f9
@@ -134,6 +139,7 @@ baf392c19b7a49e0ea15fa0c7e04198de6380886
 bb1275802b482bc5854e434e212589fe253eab22
 c09dfd6da91083748f1b06df9f5cbabd13cab2aa
 c0ffcaca7442b1f9d02d97d3ab302865a42b0199
+c2875a1977014e79996c793d8fc5523f0e1fc8a4
 c3c49feed980279e8342b934bf2c7f25df1b0bc1
 c5a41e58b9468e95f4cde872602de64ac44b333c
 c8742f53c9ef623decd5285403df0e5b5273c9fd

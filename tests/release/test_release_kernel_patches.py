@@ -61,6 +61,11 @@
 # Create BIG and LE BIG Create Sync, so an Auracast broadcast can have a password. They stay out of
 # struct hci_conn and struct bt_iso_qos; the code is wiped after use.
 #
+# 6.1.195-1: the patches 0001-0015 are commits of the source commit. 6.1.195 brings 0003, 0004,
+# 0012 and upstream's version of 0011 itself: its link_keys_lock of struct hci_dev is again one
+# static mutex of hci_core.c, and GRO uses 6.1.195's gro_pull_from_frag0(), which falls back to
+# pskb_may_pull() once frag0_len is cleared.
+#
 # 6.1.194: sk_buff keeps vlan_present (the vendor modules have the old VLAN helpers compiled in)
 # and GRO compares the protocol on that check (CVE-2026-143201); l2cap_conn_del() cancels the
 # works, which take conn->lock since 6.1.194, before it takes the lock, and deletes the HCI
@@ -85,17 +90,22 @@ DISABLED_STUBS = {
     ("inline", "iso_recv"): "BT_LE",
 }
 
-# Every file the tests below read, besides those the patches touch
+# Every file the tests below read, besides those the patches touch (none since 6.1.195-1: the
+# commit carries the former patches)
 FILES = {
-    "drivers/cpufreq/cpufreq.c", "drivers/ufs/core/ufshcd.c", "fs/namei.c",
-    "include/linux/if_vlan.h", "include/net/bluetooth/hci.h", "include/linux/refcount.h", "include/linux/skbuff.h",
-    "include/net/gro.h",
-    "net/bluetooth/hci_conn.c", "net/bluetooth/hci_core.c", "net/bluetooth/hci_event.c", "net/bluetooth/iso.c",
-    "net/bluetooth/l2cap_core.c", "net/bluetooth/sco.c", "net/core/filter.c", "net/core/gro.c",
+    "drivers/cpufreq/cpufreq.c", "drivers/ufs/core/ufshcd.c", "fs/fuse/readdir.c", "fs/namei.c",
+    "include/linux/if_vlan.h", "include/linux/refcount.h", "include/linux/skbuff.h",
+    "include/net/bluetooth/hci.h", "include/net/bluetooth/hci_core.h",
+    "include/net/bluetooth/l2cap.h", "include/net/bluetooth/mgmt.h", "include/net/gro.h",
+    "net/bluetooth/hci_conn.c", "net/bluetooth/hci_core.c", "net/bluetooth/hci_event.c",
+    "net/bluetooth/iso.c", "net/bluetooth/l2cap_core.c", "net/bluetooth/l2cap_sock.c",
+    "net/bluetooth/mgmt.c", "net/bluetooth/sco.c", "net/bluetooth/smp.c", "net/core/filter.c",
+    "net/core/gro.c", "net/core/skbuff.c", "net/ipv4/esp4_offload.c",
     "net/ipv4/inet_connection_sock.c", "net/ipv4/inet_hashtables.c",
     "net/ipv4/inet_timewait_sock.c", "net/ipv4/syncookies.c", "net/ipv4/tcp.c",
-    "net/ipv4/tcp_fastopen.c", "net/ipv6/inet6_hashtables.c", "net/unix/af_unix.c",
-    "sound/core/pcm_lib.c", "sound/soc/soc-component.c",
+    "net/ipv4/tcp_fastopen.c", "net/ipv4/udp_offload.c", "net/ipv6/esp6_offload.c",
+    "net/ipv6/inet6_hashtables.c", "net/unix/af_unix.c", "security/apparmor/domain.c",
+    "sound/core/pcm_lib.c", "sound/core/pcm_native.c", "sound/soc/soc-component.c",
 }
 
 # The source commit of 6.1.193-plinius100..111, whose types the vendor modules were checked
@@ -121,6 +131,15 @@ KMI_TYPES = {
     ("struct", "netns_nf"): "include/net/netns/netfilter.h",
     ("enum", "skb_drop_reason"): "include/net/dropreason.h",
     ("struct", "blkcg_gq"): "block/blk-cgroup.h",
+    ("struct", "key"): "include/linux/key.h",
+    ("struct", "io_uring_task"): "include/linux/io_uring_types.h",
+    ("struct", "io_ring_ctx"): "include/linux/io_uring_types.h",
+    ("struct", "kernfs_open_file"): "include/linux/kernfs.h",
+    ("struct", "vlan_dev_priv"): "include/linux/if_vlan.h",
+    ("struct", "unix_vertex"): "include/net/af_unix.h",
+    ("struct", "mr_mfc"): "include/linux/mroute_base.h",
+    ("struct", "tcp_request_sock"): "include/linux/tcp.h",
+    ("struct", "xfrm_translator"): "include/net/xfrm.h",
 }
 
 pytestmark = pytest.mark.slow
@@ -813,20 +832,22 @@ def test_link_key_notify_deletes_debug_keys_by_reference(trees):
 def test_gro_pulls_from_frag0_only_while_it_is_valid(trees):
     _, new, _ = trees
     src = (new / "net/core/gro.c").read_text()
-    helper = function(src, "gro_try_pull_from_frag0")
+    helper = function(src, "gro_pull_from_frag0")
     assert helper.index("if (grow <= 0)\n\t\treturn true;") < helper.index(
-        "if (likely(NAPI_GRO_CB(skb)->frag0_len)) {") < helper.index(
-        "gro_pull_from_frag0(skb, grow);") < helper.index(
-        "return pskb_may_pull(skb, skb_gro_offset(skb));")
+        "if (unlikely(!NAPI_GRO_CB(skb)->frag0_len))\n\t\treturn pskb_may_pull(skb, hlen);") < helper.index(
+        "memcpy(skb_tail_pointer(skb), NAPI_GRO_CB(skb)->frag0, grow);")
+    # The former own helper of the 6.12 port is gone with 6.1.195's fix
+    assert "gro_try_pull_from_frag0" not in src
     body = function(src, "dev_gro_receive")
-    assert "gro_pull_from_frag0(" not in body and "\npull:\n" not in body
+    assert "\npull:\n" not in body
     # A held packet has its headers in the linear part before it goes on the list
-    hold = body.index("if (unlikely(!gro_try_pull_from_frag0(skb)))\n\t\tgoto normal;")
+    hold = body.index("if (unlikely(!gro_pull_from_frag0(skb, skb_gro_offset(skb))))\n\t\tgoto normal;")
     assert body.index("if (NAPI_GRO_CB(skb)->flush)\n\t\tgoto normal;") < hold < body.index(
         "list_add(&skb->list, &gro_list->list);")
     normal = body.index("\nnormal:\n")
-    assert re.fullmatch(r"\s*ret = GRO_NORMAL;\s*gro_try_pull_from_frag0\(skb\);\s*goto ok;\s*",
-                        body[normal + len("\nnormal:\n"):])
+    assert re.fullmatch(
+        r"\s*ret = GRO_NORMAL;\s*gro_pull_from_frag0\(skb, skb_gro_offset\(skb\)\);\s*goto ok;\s*",
+        body[normal + len("\nnormal:\n"):])
 
 
 @pytest.mark.parametrize("path,name,pull", [
@@ -844,15 +865,16 @@ def test_gro_direct_pulls_invalidate_frag0_first(trees, path, name, pull):
         "skb_gro_frag0_invalidate(skb)")
 
 
-def test_gro_header_slow_keeps_its_6_1_form(trees):
-    # 6.1 clears frag0 (pointer and length) after a successful slow pull, and
-    # skb_gro_network_header() falls back to skb->data on a NULL frag0; the vendor modules have
-    # both compiled in, so gro.h stays unchanged
-    orig, new, _ = trees
-    assert (new / "include/net/gro.h").read_bytes() == (orig / "include/net/gro.h").read_bytes()
+def test_gro_header_slow_invalidates_frag0_before_the_pull(trees):
+    # 6.1.195 invalidates frag0 before the slow pull, which can free what frag0 points to even
+    # when it fails. 6.1's helper clears pointer and length, so skb_gro_network_header() falls
+    # back to skb->data; the vendor modules have the former order compiled in, which clears
+    # both after a successful pull and is no less safe for the kernel's own GRO handlers.
+    _, new, _ = trees
     gro = (new / "include/net/gro.h").read_text()
     slow = inline_body(gro, "skb_gro_header_slow")
-    assert slow.index("if (!pskb_may_pull(skb, hlen))") < slow.index("skb_gro_frag0_invalidate(skb);")
+    assert slow.index("skb_gro_frag0_invalidate(skb);") < slow.index("if (!pskb_may_pull(skb, hlen))")
+    assert slow.count("skb_gro_frag0_invalidate(skb);") == 1
     invalidate = inline_body(gro, "skb_gro_frag0_invalidate")
     assert "NAPI_GRO_CB(skb)->frag0 = NULL;" in invalidate
     assert "NAPI_GRO_CB(skb)->frag0_len = 0;" in invalidate
