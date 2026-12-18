@@ -230,6 +230,7 @@ source=(
 	0163-overview-Apps-folders-and-cards-wobble-when-the-phon.patch
 	0164-layer-surface-Keep-the-size-the-compositor-configure.patch
 	0165-lockscreen-Answer-a-call-in-green-hang-up-in-red.patch
+	0166-lockscreen-The-call-stays-in-reach-during-a-call.patch
 	phoc-ini-merge
 )
 sha256sums=('SKIP'
@@ -402,6 +403,7 @@ sha256sums=('SKIP'
 	'55019974cbe2b7365456eac1983dbda8a2beebb38dab30d08b7b3cdcbf965c6d'
 	'3ca7d9d3f68dda459bf2f34108d74ec90e20f43022591446621bbc5ec41a17d3'
 	'525dc7c95b3afe52e718b296ffe6cfceb331de0457e52d2b47e90c8bc1b995de'
+	'23c3add3bd0a0c5a8fcba45cbffeff8b32efeb1c499dd8f4bd3cbae586bfdc44'
 	'f4ee3592e25f6a41fe0f3042097a060c54a09070dd3f6b55edc1905870af3be6')
 
 prepare() {
@@ -825,6 +827,9 @@ prepare() {
 	patch -d phosh -Np1 -i "$srcdir/0164-layer-surface-Keep-the-size-the-compositor-configure.patch"
 	# A call on the lock screen: answer in green, hang up in red (both had the general button colors)
 	patch -d phosh -Np1 -i "$srcdir/0165-lockscreen-Answer-a-call-in-green-hang-up-in-red.patch"
+	# During a call the lock screen goes back to the call (away from the ear, screen on, idle
+	# keypad, locked during the call): hanging up never needs the PIN
+	patch -d phosh -Np1 -i "$srcdir/0166-lockscreen-The-call-stays-in-reach-during-a-call.patch"
 	# German: "WiFi" instead of "WLAN" in Phosh's own translation (msgstr lines only)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' phosh/po/de.po
 }

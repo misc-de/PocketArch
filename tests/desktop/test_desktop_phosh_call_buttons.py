@@ -29,10 +29,10 @@ RED = {"normal": "c01c28", "hover": "e01b24", "pressed": "a51d2d", "focus": "c01
 WHITE = "ffffff"
 
 
-def test_pkgbuild_applies_the_patch_last():
+def test_pkgbuild_applies_the_patch_after_the_configured_size():
     pkgbuild = (PHOSH / "PKGBUILD").read_text()
     applied = re.findall(r'patch -d phosh -Np1 -i "\$srcdir/(\d{4})-', pkgbuild)
-    assert applied[-1] == "0165" and applied[-2] == "0164"
+    assert applied[applied.index("0164") + 1] == "0165"
     assert PATCH.name in pkgbuild
 
 

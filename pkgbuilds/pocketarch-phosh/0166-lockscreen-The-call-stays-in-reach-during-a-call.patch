@@ -1,0 +1,193 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 14:55:26 +0100
+Subject: [PATCH] lockscreen: The call stays in reach during a call
+
+Plinius: a call answered on the lock screen, the phone at the ear: back
+from the ear the lock screen showed the clock or the keypad, and
+hanging up needed the PIN first. A cheek can swipe the lock screen
+before the proximity sensor covers it, and a lock screen made during a
+call (locked while the call ran) loaded the call but opened on the
+clock, with the call as a small row.
+
+While a call is ongoing the lock screen goes back to the call's page
+when the phone comes away from the ear, when the screen turns on, when
+it is shown and when the keypad has been idle, wherever it was before.
+A lock screen made during a call opens on the call.
+---
+ src/lockscreen-manager.c | 13 +++++++++++
+ src/lockscreen-manager.h |  1 +
+ src/lockscreen.c         | 50 +++++++++++++++++++++++++++++++++++++---
+ src/lockscreen.h         |  1 +
+ src/shell.c              |  9 ++++++++
+ 5 files changed, 71 insertions(+), 3 deletions(-)
+
+diff --git a/src/lockscreen-manager.c b/src/lockscreen-manager.c
+index 19778b42..c6e54848 100644
+--- a/src/lockscreen-manager.c
++++ b/src/lockscreen-manager.c
+@@ -701,6 +701,19 @@ phosh_lockscreen_manager_get_active_time (PhoshLockscreenManager *self)
+ }
+ 
+ 
++/* Plinius: the ongoing call's page on the lock screen; FALSE when unlocked or without a call */
++gboolean
++phosh_lockscreen_manager_show_call (PhoshLockscreenManager *self)
++{
++  g_return_val_if_fail (PHOSH_IS_LOCKSCREEN_MANAGER (self), FALSE);
++
++  if (!self->lockscreen)
++    return FALSE;
++
++  return phosh_lockscreen_show_call (self->lockscreen);
++}
++
++
+ gboolean
+ phosh_lockscreen_manager_set_page  (PhoshLockscreenManager *self,
+                                     PhoshLockscreenPage     page)
+diff --git a/src/lockscreen-manager.h b/src/lockscreen-manager.h
+index a07b3574..4ad9bd0a 100644
+--- a/src/lockscreen-manager.h
++++ b/src/lockscreen-manager.h
+@@ -23,6 +23,7 @@ G_BEGIN_DECLS
+ void                    phosh_lockscreen_manager_set_locked  (PhoshLockscreenManager *self,
+                                                               gboolean state);
+ gboolean                phosh_lockscreen_manager_get_locked  (PhoshLockscreenManager *self);
++gboolean                phosh_lockscreen_manager_show_call (PhoshLockscreenManager *self);
+ gboolean                phosh_lockscreen_manager_set_page  (PhoshLockscreenManager *self,
+                                                             PhoshLockscreenPage     page);
+ PhoshLockscreenPage     phosh_lockscreen_manager_get_page  (PhoshLockscreenManager *self);
+diff --git a/src/lockscreen.c b/src/lockscreen.c
+index d447993f..5bc95c7d 100644
+--- a/src/lockscreen.c
++++ b/src/lockscreen.c
+@@ -485,6 +485,28 @@ clear_input (PhoshLockscreen *self, gboolean clear_all)
+ }
+ 
+ 
++static void update_active_call (PhoshLockscreen *self, const char *path);
++
++/* Plinius: during a call the lock screen keeps the call in reach. Its page comes back instead of
++ * the clock or the keypad a cheek swiped to, so hanging up never needs the PIN. FALSE without a
++ * call */
++static gboolean
++show_call (PhoshLockscreen *self)
++{
++  PhoshLockscreenPrivate *priv = phosh_lockscreen_get_instance_private (self);
++  const char *active = phosh_calls_manager_get_active_call_handle (priv->calls_manager);
++
++  if (active == NULL)
++    return FALSE;
++
++  if (g_strcmp0 (active, priv->active))
++    update_active_call (self, active);
++  phosh_lockscreen_set_page (self, PHOSH_LOCKSCREEN_PAGE_INFO);
++  hdy_deck_set_visible_child (priv->deck, GTK_WIDGET (priv->box_call_display));
++  return TRUE;
++}
++
++
+ static gboolean
+ keypad_check_idle (PhoshLockscreen *self)
+ {
+@@ -493,7 +515,8 @@ keypad_check_idle (PhoshLockscreen *self)
+ 
+   g_assert (PHOSH_IS_LOCKSCREEN (self));
+   if (priv->auth == NULL && now - priv->last_input > LOCKSCREEN_IDLE_SECONDS * 1000 * 1000) {
+-    phosh_lockscreen_set_page (self, priv->default_page);
++    if (!show_call (self))
++      phosh_lockscreen_set_page (self, priv->default_page);
+     priv->idle_timer = 0;
+     return G_SOURCE_REMOVE;
+   }
+@@ -1127,7 +1150,9 @@ on_show (PhoshLockscreen *self, gpointer userdata)
+   PhoshLockscreenPrivate *priv;
+   g_return_if_fail (PHOSH_IS_LOCKSCREEN (self));
+   priv = phosh_lockscreen_get_instance_private (self);
+-  phosh_lockscreen_set_page (self, priv->default_page);
++  /* Plinius: locked during a call, the lock screen opens on the call */
++  if (!show_call (self))
++    phosh_lockscreen_set_page (self, priv->default_page);
+ }
+ 
+ 
+@@ -1511,8 +1536,11 @@ phosh_lockscreen_constructed (GObject *object)
+                            G_CONNECT_SWAPPED);
+   on_call_notifications_items_changed (self, -1, -1, -1, G_LIST_MODEL (priv->calls_manager));
+   active = phosh_calls_manager_get_active_call_handle (priv->calls_manager);
+-  if (active)
++  if (active) {
+     update_active_call (self, active);
++    /* Plinius: the call's page, not the clock with a row for the call */
++    hdy_deck_set_visible_child (priv->deck, GTK_WIDGET (priv->box_call_display));
++  }
+ 
+   manager = phosh_notify_manager_get_default ();
+   priv->notification_settings = g_settings_new (PHOSH_NOTIFICATIONS_SCHEMA_ID);
+@@ -1962,6 +1990,22 @@ phosh_lockscreen_get_page (PhoshLockscreen *self)
+   return PHOSH_LOCKSCREEN_PAGE_UNLOCK;
+ }
+ 
++/**
++ * phosh_lockscreen_show_call:
++ * @self: The `PhoshLockscreen`
++ *
++ * Plinius: shows the ongoing call's page, wherever the lock screen was.
++ *
++ * Returns: %FALSE if there is no call
++ */
++gboolean
++phosh_lockscreen_show_call (PhoshLockscreen *self)
++{
++  g_return_val_if_fail (PHOSH_IS_LOCKSCREEN (self), FALSE);
++
++  return show_call (self);
++}
++
+ /**
+  * phosh_lockscreen_set_page:
+  * @self: The `PhoshLockscreen`
+diff --git a/src/lockscreen.h b/src/lockscreen.h
+index baac5b31..d2e0f69e 100644
+--- a/src/lockscreen.h
++++ b/src/lockscreen.h
+@@ -57,6 +57,7 @@ struct _PhoshLockscreenClass {
+ void                phosh_lockscreen_set_page         (PhoshLockscreen    *self,
+                                                        PhoshLockscreenPage page);
+ PhoshLockscreenPage phosh_lockscreen_get_page         (PhoshLockscreen *self);
++gboolean            phosh_lockscreen_show_call        (PhoshLockscreen *self);
+ void                phosh_lockscreen_set_default_page (PhoshLockscreen    *self,
+                                                        PhoshLockscreenPage page);
+ 
+diff --git a/src/shell.c b/src/shell.c
+index 44fdf8e8..a54e7fe1 100644
+--- a/src/shell.c
++++ b/src/shell.c
+@@ -375,7 +375,13 @@ update_top_level_layer (PhoshShell *self)
+ static void
+ on_proximity_fader_changed (PhoshShell *self)
+ {
++  PhoshShellPrivate *priv = phosh_shell_get_instance_private (self);
++
+   update_top_level_layer (self);
++  /* Plinius: away from the ear the locked phone shows the call, whatever the cheek touched
++   * before the sensor covered the screen */
++  if (priv->lockscreen_manager && !phosh_proximity_has_fader (priv->proximity))
++    phosh_lockscreen_manager_show_call (priv->lockscreen_manager);
+ }
+ 
+ 
+@@ -490,6 +496,9 @@ on_builtin_monitor_power_mode_changed (PhoshShell *self, GParamSpec *pspec, Phos
+   } else {
+     aod_hide (self);
+   }
++  /* Plinius: the screen back on during a call shows the call on the lock screen */
++  if (mode == PHOSH_MONITOR_POWER_SAVE_MODE_ON && priv->lockscreen_manager)
++    phosh_lockscreen_manager_show_call (priv->lockscreen_manager);
+ }
+ 
+ 
+-- 
+2.56.1
+
