@@ -4,23 +4,31 @@
 #   tools/face-flash.py    - the light patterns of liveness check A, a GTK 4 window (faked here,
 #                            with a small main loop that runs its timers and frames);
 #   tools/face-flash-analyze.py - recording + pattern log -> delay and brightness per pattern,
-#                            on a synthetic recording whose face follows the patterns.
+#                            on a synthetic recording whose face follows the patterns;
+#   tools/atci-probe.py    - AT commands through the RIL's ATCI channel: the parcels it reads and
+#                            writes, against a libgbinder compiled for this test. What no host can
+#                            say is whether the transaction codes, the vendor stability and the
+#                            shape of the answer are the ones the modem's RIL really uses - those
+#                            were read off the phone, and a fake only plays back this file's own
+#                            idea of them.
 
 import json
 import math
 import random
 import runpy
+import struct
 import subprocess
 import sys
 import types
 
 import pytest
 
-from conftest import TOOLS, load_script
+from conftest import TOOLS, compile_c, load_script
 
 MOTION = TOOLS / "motion-probe.py"
 FLASH = TOOLS / "face-flash.py"
 ANALYZE = TOOLS / "face-flash-analyze.py"
+ATCI = TOOLS / "atci-probe.py"
 
 
 @pytest.fixture
@@ -501,3 +509,388 @@ def test_face_flash_import_opens_no_window(fake_gi):
     # Every pattern lights a known part of the screen
     assert {part for part, _ in flash.PATTERNS.values()} == {"left", "right", "top", "bottom",
                                                              "all", "none"}
+
+# ---------------------------------------------------------------------------
+# tools/atci-probe.py
+# ---------------------------------------------------------------------------
+
+# A libgbinder for a host that has no binder: it logs what the probe sends and plays back the
+# parcels the test wrote, as the callbacks the modem's answer arrives in. Both channels answer
+# with the same transaction code, so the fake hands out one object per channel, in the order the
+# probe registers them, and delivers on the one the test names.
+FAKE_GBINDER = r"""
+#include <glib.h>
+#include <stdarg.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+typedef void *(*fake_handler)(void *, void *, unsigned, unsigned, int *, void *);
+
+static fake_handler handler;
+static void *handler_user;
+static void *response_object;
+static void *indication_object;
+static guchar answer[8192];
+static gsize answer_len;
+
+static void say(const char *fmt, ...)
+{
+	const char *path = g_getenv("FAKE_LOG");
+	FILE *f = path ? fopen(path, "a") : NULL;
+	va_list ap;
+
+	if (!f)
+		return;
+	va_start(ap, fmt);
+	vfprintf(f, fmt, ap);
+	va_end(ap);
+	fputc('\n', f);
+	fclose(f);
+}
+
+/* Every run of the probe starts here, so this is where the channels of the last one are forgotten */
+void *gbinder_servicemanager_new(const char *dev)
+{
+	say("servicemanager %s", dev);
+	handler = NULL;
+	response_object = NULL;
+	indication_object = NULL;
+	return GINT_TO_POINTER(1);
+}
+
+void *gbinder_servicemanager_get_service_sync(void *sm, const char *name, int *status)
+{
+	say("get-service %s", name);
+	if (status)
+		*status = g_getenv("FAKE_NO_SERVICE") ? 7 : 0;
+	return g_getenv("FAKE_NO_SERVICE") ? NULL : GINT_TO_POINTER(2);
+}
+
+/* The response channel is registered first, the indication channel second */
+void *gbinder_servicemanager_new_local_object(void *sm, const char *iface, fake_handler fn, void *user)
+{
+	void *obj = GINT_TO_POINTER(response_object ? 4 : 3);
+
+	say("local-object %s", iface);
+	if (response_object)
+		indication_object = obj;
+	else
+		response_object = obj;
+	handler = fn;
+	handler_user = user;
+	return obj;
+}
+
+void *gbinder_client_new(void *remote, const char *iface)
+{
+	say("client %s", iface);
+	return GINT_TO_POINTER(4);
+}
+
+void *gbinder_client_new_request2(void *client, uint32_t code)
+{
+	say("request %u", code);
+	return GINT_TO_POINTER(5);
+}
+
+void gbinder_local_request_init_writer(void *req, void *writer)
+{
+}
+
+void gbinder_writer_append_int32(void *writer, int32_t value)
+{
+	say("i32 %d", value);
+}
+
+/* The AT line, with its carriage return spelled out */
+void gbinder_writer_append_byte_array(void *writer, const void *data, int32_t len)
+{
+	GString *text = g_string_new(NULL);
+
+	for (int32_t i = 0; i < len; i++) {
+		guchar c = ((const guchar *) data)[i];
+
+		if (c == '\r')
+			g_string_append(text, "\\r");
+		else
+			g_string_append_c(text, c);
+	}
+	say("bytes %d %s", len, text->str);
+	g_string_free(text, TRUE);
+}
+
+void gbinder_writer_append_local_object(void *writer, void *obj)
+{
+	say("object");
+}
+
+void gbinder_local_object_set_stability(void *obj, int stability)
+{
+	say("stability %d", stability);
+}
+
+void *gbinder_client_transact_sync_reply(void *client, uint32_t code, void *req, int *status)
+{
+	say("tx %u", code);
+	if (status)
+		*status = g_getenv("FAKE_REGISTER_FAILS") ? -1 : 0;
+	return GINT_TO_POINTER(6);
+}
+
+/* One callback, from the channel the test named */
+static void deliver(const char *parcel_var, const char *from_var)
+{
+	const char *path = g_getenv(parcel_var);
+	const char *from = g_getenv(from_var);
+	g_autofree char *data = NULL;
+	gsize len = 0;
+	int status = -1;
+
+	if (!path || !handler)
+		return;
+	answer_len = 0;
+	if (g_file_get_contents(path, &data, &len, NULL)) {
+		answer_len = MIN(len, sizeof(answer));
+		memcpy(answer, data, answer_len);
+	}
+	handler(g_strcmp0(from, "indication") == 0 ? indication_object : response_object,
+		GINT_TO_POINTER(7),
+		(unsigned) g_ascii_strtoull(g_getenv("FAKE_CODE") ?: "1", NULL, 10), 0, &status,
+		handler_user);
+	say("handled %d", status);
+}
+
+int gbinder_client_transact_sync_oneway(void *client, uint32_t code, void *req)
+{
+	say("tx-oneway %u", code);
+	if (g_getenv("FAKE_NO_ANSWER"))
+		return 1;
+	deliver("FAKE_PARCEL", "FAKE_FROM");
+	deliver("FAKE_PARCEL2", "FAKE_FROM2");
+	return 1;
+}
+
+void gbinder_remote_request_init_reader(void *req, void *reader)
+{
+}
+
+const void *gbinder_reader_get_data(void *reader, gsize *size)
+{
+	if (size)
+		*size = answer_len;
+	return answer;
+}
+"""
+
+RESPONSE_IFACE = "vendor.mediatek.hardware.mtkradioex.atci.IAtciResponse"
+INDICATION_IFACE = "vendor.mediatek.hardware.mtkradioex.atci.IAtciIndication"
+
+
+def aidl_header(descriptor):
+    """What every AIDL transaction starts with: strict mode, work source, the 'TSYS' marker and
+    the interface descriptor as UTF-16, padded to four bytes."""
+    data = descriptor.encode("utf-16-le") + b"\0\0"
+    return (struct.pack("<ii", 0, -1) + b"TSYS" + struct.pack("<i", len(descriptor))
+            + data + b"\0" * (-len(data) % 4))
+
+
+def response_parcel(text, error=0, serial=940001, with_bytes=True):
+    """sendAtciResponse(RadioResponseInfo, byte[]): the answer as the RIL writes it"""
+    info = struct.pack("<iiiii", 1, 16, 0, serial, error)
+    body = struct.pack("<i", len(text)) + text if with_bytes else b""
+    return aidl_header(RESPONSE_IFACE) + info + body
+
+
+def indication_parcel(text):
+    """atciInd(RadioIndicationType, byte[]): the modem's text on the indication channel"""
+    return aidl_header(INDICATION_IFACE) + struct.pack("<ii", 0, len(text)) + text
+
+
+@pytest.fixture(scope="module")
+def fake_gbinder(tmp_path_factory):
+    d = tmp_path_factory.mktemp("fake-gbinder")
+    (d / "fake-gbinder.c").write_text(FAKE_GBINDER)
+    return compile_c(d / "libgbinder.so.1", [d / "fake-gbinder.c"],
+                     flags=["-shared", "-fPIC"], pkgs=("glib-2.0",), counted=False)
+
+
+@pytest.fixture
+def atci(fake_gbinder, tmp_path, monkeypatch):
+    """The probe with the compiled stand-in in place of libgbinder; glib stays the real one"""
+    probe = load_script(ATCI)
+    real = probe.C.CDLL
+    monkeypatch.setattr(probe.C, "CDLL",
+                        lambda name, *a, **kw: real(str(fake_gbinder) if "gbinder" in name
+                                                    else name, *a, **kw))
+    monkeypatch.setattr(probe, "WAIT", 0.2)
+    log = tmp_path / "calls.log"
+    monkeypatch.setenv("FAKE_LOG", str(log))
+
+    def delivers(*callbacks):
+        """What comes back for each command: ("response"|"indication", parcel), in order"""
+        for i, (channel, parcel) in enumerate(callbacks, 1):
+            path = tmp_path / ("parcel%d.bin" % i)
+            path.write_bytes(parcel)
+            monkeypatch.setenv("FAKE_PARCEL" if i == 1 else "FAKE_PARCEL%d" % i, str(path))
+            monkeypatch.setenv("FAKE_FROM" if i == 1 else "FAKE_FROM%d" % i, channel)
+
+    def calls():
+        return log.read_text().splitlines() if log.exists() else []
+
+    return types.SimpleNamespace(probe=probe, run=probe.main, delivers=delivers, calls=calls)
+
+
+def test_the_answer_is_read_out_of_the_parcel(atci):
+    """Every offset here was read off the phone; the test pins them, it cannot confirm them."""
+    text = b'+EIWLCFGGET: "ipol_ims_cs_pref_enable",1\r\n\r\nOK\r\n'
+    args = atci.probe.payload(response_parcel(text))
+    # The descriptor's UTF-16 does not end on a four-byte boundary, so the padding is exercised
+    assert (2 * len(RESPONSE_IFACE) + 2) % 4 != 0
+    assert args == struct.pack("<iiiii", 1, 16, 0, 940001, 0) + struct.pack("<i", len(text)) + text
+    assert atci.probe.answer(args) == (0, text.decode())
+    assert atci.probe.one_line(text.decode()) == '+EIWLCFGGET: "ipol_ims_cs_pref_enable",1 |  | OK'
+
+
+def test_an_answer_the_modem_refused(atci):
+    assert atci.probe.answer(atci.probe.payload(response_parcel(b"", error=4))) == (4, "")
+
+
+def test_an_answer_that_is_cut_off_is_none(atci):
+    assert atci.probe.answer(b"\0" * 23) is None
+    assert atci.probe.payload(b"\0" * 15) == b""
+    # A parcelable with no byte array behind it at all
+    assert atci.probe.answer(atci.probe.payload(response_parcel(b"", with_bytes=False))) is None
+    # A size that leads nowhere, even a negative one: the error alone, and no traceback
+    assert atci.probe.answer(struct.pack("<iiiii", 1, 24, 0, 940001, 0) + b"\0" * 4) == (0, "")
+    assert atci.probe.answer(struct.pack("<iiiii", 1, -40, 0, 940001, 5) + b"\0" * 4) == (5, "")
+
+
+def test_a_text_on_the_indication_channel(atci):
+    text = b"+EWOCFGGET: epdg_fqdn\r\nOK\r\n"
+    assert atci.probe.indication(atci.probe.payload(indication_parcel(text))) == text.decode()
+    assert atci.probe.indication(b"\0" * 7) is None
+    assert atci.probe.indication(struct.pack("<ii", 0, 0)) == ""
+
+
+def test_a_callback_with_nothing_readable_behind_it(atci):
+    """The right code on the right channel, but a parcel that makes no sense: the bytes it is."""
+    short = b"\0" * 8
+    assert atci.probe.report("AT", True, 1, short) == ("AT -> callback 1: " + short.hex(), False)
+    empty = struct.pack("<ii", 0, 0)
+    assert atci.probe.report("AT", False, 1, empty) == ("AT -> callback 1: " + empty.hex(), False)
+
+
+def test_it_sends_the_command_and_prints_the_answer(atci, capsys):
+    atci.delivers(("response", response_parcel(b'+EIWLCFGGET: "ipol_ims_cs_pref_enable",1\r\n\r\nOK\r\n')))
+    atci.run(['AT+EIWLCFGGET="ipol_ims_cs_pref_enable"'])
+    out = capsys.readouterr().out
+    assert ('AT+EIWLCFGGET="ipol_ims_cs_pref_enable" -> error 0: '
+            '+EIWLCFGGET: "ipol_ims_cs_pref_enable",1 |  | OK') in out
+
+    calls = atci.calls()
+    assert "servicemanager /dev/binder" in calls
+    assert ("get-service vendor.mediatek.hardware.mtkradioex.modem.IMtkRadioExModem/slot1"
+            in calls)
+    # Both callback objects are registered, with vendor stability, before anything is sent
+    assert calls.count("stability 3") == 2
+    assert calls.index("tx 29") < calls.index("request 8")
+    # The command itself: serial, the AT line with its carriage return, and the clientId
+    sent = calls[calls.index("request 8"):]
+    assert sent[:5] == ["request 8", "i32 940001",
+                        'bytes 40 AT+EIWLCFGGET="ipol_ims_cs_pref_enable"\\r', "i32 0",
+                        "tx-oneway 8"]
+
+
+def test_an_acknowledgement_without_text_is_not_the_answer(atci, capsys):
+    """The usual split: an empty response, then the text as an indication. Taking the first
+    callback for the answer would print an empty line and throw the text away."""
+    atci.delivers(("response", response_parcel(b"")),
+                  ("indication", indication_parcel(b'+EIWLCFGGET: "ipol_location_enable",0\r\nOK\r\n')))
+    atci.run(["AT+EIWLCFGGET"])
+    out = capsys.readouterr().out.splitlines()
+    assert out == ["AT+EIWLCFGGET -> error 0: ",
+                   'AT+EIWLCFGGET -> +EIWLCFGGET: "ipol_location_enable",0 | OK']
+
+
+def test_an_indication_is_not_read_as_a_response(atci, capsys):
+    """Both channels answer with code 1; only the object they come in on tells them apart."""
+    text = b"+EIWLCFG: 1\r\nOK\r\n"
+    atci.delivers(("indication", indication_parcel(text)))
+    atci.run(["AT+EIWLCFG?"])
+    assert capsys.readouterr().out.strip() == "AT+EIWLCFG? -> +EIWLCFG: 1 | OK"
+
+
+def test_every_command_gets_a_serial_of_its_own(atci, capsys):
+    atci.delivers(("response", response_parcel(b"OK\r\n")))
+    atci.run(["AT", "AT+CGMM"])
+    assert [line for line in atci.calls() if line.startswith("i32 94")] == ["i32 940001",
+                                                                           "i32 940002"]
+    assert capsys.readouterr().out.count("-> error 0: OK") == 2
+
+
+def test_a_modem_that_says_nothing(atci, capsys, monkeypatch):
+    atci.delivers(("response", response_parcel(b"OK\r\n")))
+    monkeypatch.setenv("FAKE_NO_ANSWER", "1")
+    atci.run(["AT"])
+    assert "AT -> no answer" in capsys.readouterr().out
+
+
+def test_a_callback_it_does_not_know_is_printed_as_bytes(atci, capsys, monkeypatch):
+    atci.delivers(("response", response_parcel(b"OK\r\n")))
+    monkeypatch.setenv("FAKE_CODE", "2")
+    atci.run(["AT"])
+    out = capsys.readouterr().out
+    assert "AT -> callback 2: " in out
+    assert "4f4b0d0a" in out, "the answer, as the bytes it could not read"
+
+
+def test_the_slot_can_be_chosen(atci):
+    atci.delivers(("response", response_parcel(b"OK\r\n")))
+    atci.run(["--slot", "slot2", "AT"])
+    assert ("get-service vendor.mediatek.hardware.mtkradioex.modem.IMtkRadioExModem/slot2"
+            in atci.calls())
+
+
+def test_the_slot_counts_only_as_the_first_argument(atci):
+    """Anything else is a command, and goes to the modem as one."""
+    atci.delivers(("response", response_parcel(b"ERROR\r\n")))
+    atci.run(["AT", "--slot", "slot2"])
+    assert ("get-service vendor.mediatek.hardware.mtkradioex.modem.IMtkRadioExModem/slot1"
+            in atci.calls())
+    assert [line for line in atci.calls() if line.startswith("bytes ")] == [
+        "bytes 3 AT\\r", "bytes 7 --slot\\r", "bytes 6 slot2\\r"]
+
+
+def test_a_radio_that_is_not_there(atci, monkeypatch):
+    monkeypatch.setenv("FAKE_NO_SERVICE", "1")
+    with pytest.raises(SystemExit) as e:
+        atci.run(["AT"])
+    assert "IMtkRadioExModem/slot1 not found (7)" in str(e.value)
+
+
+def test_a_channel_that_refuses_the_registration(atci, monkeypatch):
+    monkeypatch.setenv("FAKE_REGISTER_FAILS", "1")
+    with pytest.raises(SystemExit) as e:
+        atci.run(["AT"])
+    assert "setResponseFunctionsForAtci failed (-1)" in str(e.value)
+
+
+def test_it_runs_as_a_program(atci, capsys, monkeypatch):
+    """The way it is used: python3 tools/atci-probe.py 'AT+...'"""
+    atci.delivers(("response", response_parcel(b"OK\r\n")))
+    monkeypatch.setattr(sys, "argv", ["atci-probe.py", "AT"])
+    runpy.run_path(str(ATCI), run_name="__main__")
+    assert "AT -> error 0: OK" in capsys.readouterr().out
+
+
+def test_it_says_how_it_is_used(atci, capsys):
+    atci.run(["--help"])
+    assert "AT+EIWLCFGGET" in capsys.readouterr().out, "nothing is sent, the usage is printed"
+    assert atci.calls() == []
+    with pytest.raises(SystemExit) as e:
+        atci.run([])
+    assert "AT+EIWLCFGGET" in str(e.value), "the usage, as the exit value"
+    # A slot without a name is no slot
+    with pytest.raises(SystemExit):
+        atci.run(["--slot"])
