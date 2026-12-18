@@ -30,6 +30,7 @@ files that root owns.
 | sensor-proxy-bridge | `sensor-proxy-bridge` | none | none | binder |
 | vibrator-ff-bridge | `vibrator-ff-bridge` | none | none | uinput, input, binder |
 | plinius-sar | `plinius-sar` | none | none | binder, sensor hub |
+| wifi-calling-bridge | `wifi-calling-bridge` | none | none | binder |
 | plinius-charge | `plinius-charge` | none | none | none (writes only the charger's sysfs nodes) |
 | plinius-suspend | `plinius-suspend` | DAC_OVERRIDE WAKE_ALARM | none | none |
 | plinius-backlight-wake | `pocketarch-backlight-wake` | DAC_READ_SEARCH, group `aid_system` | none | none |
@@ -153,6 +154,7 @@ RestrictAddressFamilies=AF_UNIX …
 |---|---|
 | wpa_supplicant | connect to Wi-Fi, change networks, hotspot (`ap0`), suspend and wake with Wi-Fi |
 | gnss-nmea-bridge | a GPS fix in a map app, geoclue reports a position |
+| wifi-calling-bridge | a call over Wi-Fi: the call screen names VoWiFi under the encryption line, `journalctl -u wifi-calling-bridge` names what it reported |
 | ofono | call in and out, SMS in and out, mobile data, VoLTE, cell broadcast, the emergency path ([emergency-calls.md](emergency-calls.md)) |
 | nfcd | NFC switch, reading a tag |
 | cups | printing to the PDF printer, list of printers |

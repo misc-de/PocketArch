@@ -2,7 +2,7 @@
 
 pkgname=plinius-device
 pkgver=0.5
-pkgrel=127
+pkgrel=128
 pkgdesc="Device configuration for Volla Phone Plinius (ansuz): binder, Android container, boot chain check, SSH over USB"
 arch=(any)
 license=(MIT)
@@ -534,7 +534,7 @@ package() {
 	install -Dm644 50-plinius-log-level.conf -t "$pkgdir/usr/lib/systemd/system/plinius-.service.d"
 	install -Dm644 50-plinius-log-level.conf -t "$pkgdir/usr/lib/systemd/user/plinius-.service.d"
 	for _unit in gnss-nmea-bridge sensor-proxy-bridge vibrator-ff-bridge health-hal-bridge nfc-hal-bridge \
-		waydroid-plinius-screen; do
+		wifi-calling-bridge waydroid-plinius-screen; do
 		install -Dm644 50-plinius-log-level.conf -t "$pkgdir/usr/lib/systemd/system/$_unit.service.d"
 	done
 	for _unit in audio-hal-bridge camera-hal-bridge mmsd-sim-gate firefox-preload; do

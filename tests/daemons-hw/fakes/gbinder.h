@@ -308,6 +308,11 @@ static GBinderRemoteReply *gbinder_client_transact_sync_reply(GBinderClient *c, 
 		*status = fake_gb_status;
 	return &fake_gb_instance;
 }
+static int gbinder_client_transact_sync_oneway(GBinderClient *c, guint32 code, GBinderLocalRequest *req)
+{
+	fake_gb_logf("tx-oneway %u\n", code);
+	return fake_gb_transact_fails ? GBINDER_STATUS_FAILED : GBINDER_STATUS_OK;
+}
 static gulong gbinder_client_transact(GBinderClient *c, guint32 code, guint32 flags, GBinderLocalRequest *req,
 				      GBinderClientReplyFunc reply, GDestroyNotify destroy, void *user)
 {

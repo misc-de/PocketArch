@@ -1,11 +1,14 @@
 # Wi-Fi calling (VoWiFi)
 
-**The modem sets up the Wi-Fi tunnel; the daemon that feeds it the Wi-Fi state is still
-missing.** The hand-over to Wi-Fi was refused for a long time with cause 2015, and the reason is
-known and fixed: one field of the Wi-Fi report carried the wrong value. With the right value the
-modem resolves the operator's ePDG, completes IKE and IPsec and registers IMS over Wi-Fi. What is
-left is a service that reports the Wi-Fi state in everyday use, and the switch for it. This page
-describes MediaTek's way of doing it on the Volla Phone Plinius and what the modem requires.
+**Calls do run over Wi-Fi.** The hand-over was refused for a long time with cause 2015, and the
+reason is known: one field of the Wi-Fi report carried the wrong value. With the right value the
+modem resolves the operator's ePDG, completes IKE and IPsec and registers IMS over Wi-Fi; two calls
+were made that way, and the SIP header `P-Access-Network-Info` named `IEEE-802.11n` in both.
+That proof came from the probe below. `wifi-calling-bridge` is what sends the same report in the
+finished system, as the phone joins and leaves a network, and the call screen names the network
+each call runs on. Open: the switch in Settings, an answer to the modem's request for a location,
+and the daemon's own first run on the phone. This page describes MediaTek's way of doing it on the
+Volla Phone Plinius, what the modem requires, and what the daemon sends.
 
 ## How MediaTek does it
 
@@ -34,7 +37,7 @@ and `setWfcConfig`.
 | Request | Code | Content |
 |---|---|---|
 | `setWifiEnabled` | 53 | interface, on (0/1), flight mode (0/1) |
-| `setWifiAssociated` | 52 | String[7]: interface, connected, SSID (as hex text), BSSID, MTU, own MAC, state (0 disconnected, 1 validated, 2 validated and default network) |
+| `setWifiAssociated` | 52 | String[7]: interface, connected, SSID (the plain name), BSSID, MTU, own MAC, connection state (must be 1, see below) |
 | `setWifiIpAddress` | 54 | String[9]: interface, IPv4, IPv6, prefix v4, prefix v6, gateway v4, gateway v6, number of DNS servers, DNS |
 | `setWifiSignalLevel` | 56 | RSSI, SNR |
 | `setLocationInfo` | 49 | String[16]: accountId (from `onLocationRequest`), broadcast, latitude, longitude, accuracy, method, city, region, postcode, country code, … |
@@ -137,6 +140,68 @@ None of the modem's policy settings, and none of WPFA, the packet filter chains,
 the DNS format, the IPv6 address or the location answer, ever had a part in cause 2015. They were
 all ruled out before the connection state was found.
 
+## The daemon
+
+[`wifi-calling-bridge`](../pkgbuilds/wifi-calling-bridge) is what Android's `ImsService` would be:
+it tells the modem about the Wi-Fi, and nothing else. It is a system service, enabled from the
+start, because the modem has to know about the Wi-Fi before anyone logs in and while the screen is
+off.
+
+It takes the Wi-Fi from NetworkManager over the system bus (not libnm: plain GDBus, so the tests
+can run it against a scripted bus) and sends it on over the Mwi channel:
+
+- The device is a wireless one in station mode (`Mode` 2), and of those the activated one: `ap0`
+  carries the hotspot next to `wlan0`, NetworkManager may list it first, and while the hotspot is
+  down `ap0` is in station mode too, so the mode alone does not tell them apart. With none
+  activated the first is kept and watched, because the Wi-Fi may come up on it.
+- Everything is read afresh each time, never cached: NetworkManager randomises the MAC address
+  while scanning, and it replaces the `Ip4Config` object on a lease renewal instead of changing
+  it, so the daemon follows the new object as well.
+- Without an SSID, a MAC address, an IPv4 address or a prefix length the report would leave the
+  modem's device down anyway, so nothing is sent until all four are there. An SSID that is not
+  text is refused.
+- The signal level in dBm comes from wpa_supplicant (`SignalPoll`), the only one that has it:
+  NetworkManager turns it into a percent on the way in and there is no way back. It is polled
+  every 20 seconds, because the driver only pushes a change when `bgscan` sets thresholds, and a
+  change under 3 dB is not passed on: the modem's own thresholds are about 3 dB apart. A level
+  that cannot be read is not reported at all — 0 dBm sits far above every threshold the modem has
+  — and a poll that fails has the interface looked up again, since wpa_supplicant gives it a new
+  path when it restarts.
+- Each slot is told only what changed since it was last told, in the order the modem wants
+  (switch, association, address, level); an address that arrives before the association is
+  dropped by the modem.
+- When the Wi-Fi goes away, or the daemon stops, the association is taken back with a connection
+  state of 0. A modem that still has a Wi-Fi reported offers an access that is gone. Every report
+  is a oneway transaction, but sent synchronously: queued on libgbinder's own thread, the last one
+  would not leave before the process does.
+
+The service needs nothing but `/dev/binder` and the system bus: no capabilities, a read-only
+system, no home, and a network namespace of its own, since nothing is read from `/proc/net` or
+`/sys/class/net` ([service-sandboxes.md](service-sandboxes.md)).
+
+### The network a call runs on
+
+The daemon is the one component that sees the tunnel come and go, so it publishes what carries
+calls as `org.plinius.WifiCalling1`, property `Access` on `/org/plinius/WifiCalling`: `wifi` while
+the modem reports its Wi-Fi connection as active (`onWfcPdnStateChanged`, `onWifiPdnActivate`),
+otherwise `nr` or `lte` for an IMS registration on the cellular network, `gsm` without one, and
+empty when nothing carries calls.
+
+Both indications carry a `RadioIndicationType`, the length of a vector of ints and then the vector;
+the state is its first element. The modem log of the first call over Wi-Fi shows it plainly:
+`onWifiPdnActivate` arrived as type 1, count 2, then 1 and 0, and on the way back as the same with
+0 and 0. `onWifiPdnOOS` is the one of them that carries strings instead, and says enough by
+arriving at all.
+
+The cellular half comes from oFono, which answers no `org.freedesktop.DBus.Properties.Get` at all:
+it registers its interfaces without a property table, so every property comes as one dictionary
+from `GetProperties`. It is read again whenever oFono announces that `Technology` or `Registered`
+changed, and when oFono itself comes or goes — the signal strength arrives the same way several
+times a minute, and is not worth a new look.
+
+Calls shows it in the call screen, under the line about encryption, as VoWiFi, VoNR, VoLTE or GSM
+(patch 0008 of `pocketarch-gnome-calls`, in the libcall-ui subproject).
+
 ## Tools
 
 - MediaTek's MIPC message definitions (all WFC messages, their fields and enums) are public in
@@ -152,6 +217,11 @@ all ruled out before the connection state was found.
 
 - [`tools/mwi-probe.py`](../tools/mwi-probe.py): registers the Mwi channel through libgbinder,
   sends requests and prints every response and indication.
+- [`tools/atci-probe.py`](../tools/atci-probe.py): sends AT commands through the RIL's ATCI
+  channel (`IMtkRadioExModem`, `setResponseFunctionsForAtci`) and prints the modem's answer. This
+  is how the modem's own policy is read, for example
+  `atci-probe.py 'AT+EIWLCFGGET="ipol_ims_cs_pref_enable"'`; a serial console would not reach it,
+  since the RIL owns the channel.
 - [`tools/dexcalls.py`](../tools/dexcalls.py) and [`tools/dexconsts.py`](../tools/dexconsts.py):
   read calls, strings and constants (such as the WFC error codes) from the dex files of
   `ImsService.apk`, without other tools.

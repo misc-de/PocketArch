@@ -1,0 +1,38 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+
+pkgname=wifi-calling-bridge
+pkgver=0.1
+pkgrel=1
+pkgdesc="The Wi-Fi reported to the modem (MediaTek's Mwi channel of IMtkRadioExIms) so that calls run over it, and the network a call runs on for the call screen"
+arch=(aarch64 x86_64)  # x86_64 only for the host tests
+license=(MIT)
+depends=(glib2 libgbinder networkmanager)
+# wpa_supplicant for the signal level in dBm, oFono for the mobile network of a call
+optdepends=('wpa_supplicant: the Wi-Fi signal level the modem goes by'
+	    'ofono: names VoLTE and VoNR as well, not only VoWiFi')
+source=(wifi-calling-bridge.c
+	wifi-calling-bridge.service
+	org.plinius.WifiCalling.conf
+	LICENSE)
+sha256sums=('c9260e83fc2b6d5ef899cc656d73e3c176080e814a892b12ae81e39c0e92c6df'
+            'b374f07c87c7e50e355d3e88373c499bb51abf4901c484b123a82d5deadf96e6'
+            '83c28235652ab29515e1d128423b44ff42dcf33a8bf0e87032fce815c36ea0c8'
+            '1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
+
+build() {
+	# shellcheck disable=SC2046
+	${CC:-cc} $CFLAGS $CPPFLAGS -std=gnu11 -Wall -Wextra -Wno-unused-parameter \
+		-o wifi-calling-bridge wifi-calling-bridge.c \
+		$(pkg-config --cflags --libs gio-unix-2.0 libgbinder) $LDFLAGS
+}
+
+package() {
+	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
+	install -Dm755 wifi-calling-bridge -t "$pkgdir/usr/bin"
+	install -Dm644 wifi-calling-bridge.service -t "$pkgdir/usr/lib/systemd/system"
+	install -Dm644 org.plinius.WifiCalling.conf "$pkgdir/usr/share/dbus-1/system.d/wifi-calling-bridge.conf"
+	# On from the start, without a session: the modem has to know about the Wi-Fi before anyone
+	# logs in, and while the screen is off
+	install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
+	ln -s ../wifi-calling-bridge.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
+}

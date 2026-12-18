@@ -31,7 +31,8 @@ CATEGORIES = [
     ("telephony", "Telephony, modem, emergency calls", [
         "ofono2mm", "ofono-binder-plugin", "ofono-binder-plugin-ext-mtk", "ofono-sailfish",
         "mmsd4ofono", "pocketarch-gnome-calls", "pocketarch-chatty", "pocketarch-satellite",
-        "pocketarch-callfocus", "pocketarch-aml", "lpac", "libgbinder-radio", "furios-gps-contribute"]),
+        "pocketarch-callfocus", "pocketarch-aml", "lpac", "libgbinder-radio", "furios-gps-contribute",
+        "wifi-calling-bridge"]),
     ("hardware", "Hardware bridges and power", [
         "audio-hal-bridge", "camera-hal-bridge", "gnss-nmea-bridge", "sensor-proxy-bridge",
         "vibrator-ff-bridge", "pocketarch-energy", "plinius-sar", "pocketarch-wake", "plinius-charge",

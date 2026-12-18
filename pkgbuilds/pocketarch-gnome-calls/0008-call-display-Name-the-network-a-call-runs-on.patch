@@ -1,0 +1,164 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 20:17:22 +0100
+Subject: [PATCH] call-display: Name the network a call runs on
+
+A phone knows whether a call goes over Wi-Fi or over the mobile network, and
+never said so. A line under the encryption indicator now names it: VoWiFi,
+VoNR, VoLTE or GSM.
+
+It comes from the Wi-Fi calling service over the system bus
+(org.plinius.WifiCalling1): that service reports the Wi-Fi to the modem and so
+is the one that sees the tunnel come and go, and it falls back to the mobile
+network's technology. Without the service, or while it names no network, the
+line stays hidden, so SIP calls and other systems look as they did.
+---
+ src/cui-call-display.c  | 86 +++++++++++++++++++++++++++++++++++++++++
+ src/cui-call-display.ui |  9 +++++
+ 2 files changed, 95 insertions(+)
+
+diff --git a/src/cui-call-display.c b/src/cui-call-display.c
+index 448b10a..39fd5f2 100644
+--- a/src/cui-call-display.c
++++ b/src/cui-call-display.c
+@@ -63,6 +63,10 @@ struct _CuiCallDisplay {
+   GtkButton              *hang_up;
+   GtkButton              *answer;
+   CuiEncryptionIndicator *encryption_indicator;
++  GtkLabel               *network;
++
++  GDBusProxy             *voice;
++  GCancellable           *voice_cancel;
+ 
+   GCancellable           *cancel;
+   GtkRevealer            *dial_pad_revealer;
+@@ -469,6 +473,72 @@ insert_text_cb (GtkEditable    *editable,
+ }
+ 
+ 
++/* Which network carries a call: the Wi-Fi calling service knows, because it is
++ * what reports the Wi-Fi to the modem and sees the tunnel come and go, and it
++ * falls back to the mobile network's technology. Without the service, or while
++ * it reports nothing, the line stays hidden - so SIP calls and other systems
++ * look exactly as before. */
++static void
++update_network (CuiCallDisplay *self)
++{
++  g_autoptr (GVariant) value = NULL;
++  const char *label = NULL;
++  const char *access;
++
++  value = self->voice ?
++    g_dbus_proxy_get_cached_property (self->voice, "Access") : NULL;
++  access = value && g_variant_is_of_type (value, G_VARIANT_TYPE_STRING) ?
++    g_variant_get_string (value, NULL) : "";
++
++  if (g_strcmp0 (access, "wifi") == 0)
++    label = "VoWiFi";
++  else if (g_strcmp0 (access, "nr") == 0)
++    label = "VoNR";
++  else if (g_strcmp0 (access, "lte") == 0)
++    label = "VoLTE";
++  else if (g_strcmp0 (access, "gsm") == 0)
++    label = "GSM";
++
++  gtk_label_set_label (self->network, label ?: "");
++  gtk_widget_set_visible (GTK_WIDGET (self->network), label != NULL);
++}
++
++
++static void
++on_voice_properties_changed (GDBusProxy     *proxy,
++                             GVariant       *changed,
++                             GStrv           invalidated,
++                             CuiCallDisplay *self)
++{
++  update_network (self);
++}
++
++
++static void
++on_voice_proxy_ready (GObject      *source,
++                      GAsyncResult *res,
++                      gpointer      user_data)
++{
++  g_autoptr (GError) error = NULL;
++  GDBusProxy *proxy;
++  CuiCallDisplay *self;
++
++  proxy = g_dbus_proxy_new_for_bus_finish (res, &error);
++  if (!proxy) {
++    /* Cancelled means the display is gone and user_data must not be touched */
++    if (!g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
++      g_debug ("No Wi-Fi calling service: %s", error->message);
++    return;
++  }
++
++  self = CUI_CALL_DISPLAY (user_data);
++  self->voice = proxy;
++  g_signal_connect (proxy, "g-properties-changed",
++                    G_CALLBACK (on_voice_properties_changed), self);
++  update_network (self);
++}
++
++
+ static void
+ cui_call_display_dispose (GObject *object)
+ {
+@@ -476,6 +546,10 @@ cui_call_display_dispose (GObject *object)
+ 
+   GtkWidget *overlay = GTK_WIDGET (self->overlay);
+ 
++  g_cancellable_cancel (self->voice_cancel);
++  g_clear_object (&self->voice_cancel);
++  g_clear_object (&self->voice);
++
+   g_clear_pointer (&overlay, gtk_widget_unparent);
+ 
+   if (self->call) {
+@@ -526,6 +600,7 @@ cui_call_display_class_init (CuiCallDisplayClass *klass)
+   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, hang_up);
+   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, keypad_entry);
+   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, mute);
++  gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, network);
+   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, primary_contact_info);
+   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, secondary_contact_info);
+   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, speaker);
+@@ -549,6 +624,17 @@ cui_call_display_init (CuiCallDisplay *self)
+ {
+   gtk_widget_init_template (GTK_WIDGET (self));
+ 
++  self->voice_cancel = g_cancellable_new ();
++  g_dbus_proxy_new_for_bus (G_BUS_TYPE_SYSTEM,
++                            G_DBUS_PROXY_FLAGS_DO_NOT_AUTO_START,
++                            NULL,
++                            "org.plinius.WifiCalling",
++                            "/org/plinius/WifiCalling",
++                            "org.plinius.WifiCalling1",
++                            self->voice_cancel,
++                            on_voice_proxy_ready,
++                            self);
++
+   g_signal_connect (gtk_editable_get_delegate (GTK_EDITABLE (self->keypad_entry)),
+                             "insert-text",
+                             G_CALLBACK (insert_text_cb),
+diff --git a/src/cui-call-display.ui b/src/cui-call-display.ui
+index 3951ab9..9247c3f 100644
+--- a/src/cui-call-display.ui
++++ b/src/cui-call-display.ui
+@@ -68,6 +68,15 @@
+                         </style>
+                       </object>
+                     </child>
++                    <child>
++                      <object class="GtkLabel" id="network">
++                        <property name="visible">False</property>
++                        <style>
++                          <class name="dim-label"/>
++                          <class name="caption"/>
++                        </style>
++                      </object>
++                    </child>
+                   </object>
+                 </child>
+               </object>

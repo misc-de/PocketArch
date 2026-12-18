@@ -33,7 +33,7 @@ and approved on [packaging.md](packaging.md).
 | Vendor libraries in Linux processes | `libhybris`, `android-headers` | libhybris master, Halium's `android-headers` for Android 14 | loads bionic libraries (EGL, Vulkan, audio, camera, NNAPI) into glibc programs |
 | Binder | `libgbinder` (ALARM), `libgbinder-radio`, `libgbinder-tools` | mer-hybris | talks to the AIDL HALs in the container on `/dev/binder`, API level 34 (`/etc/gbinder.d/50-plinius.conf`) |
 | Graphics | `hybris-gbm`, `hybris-vulkan`, `hybris-tls-relocate`, `gl4es`, `pocketarch-phoc` | partly our own, partly upstream with patches | [graphics.md](graphics.md) |
-| Bridges | `audio-hal-bridge`, `camera-hal-bridge`, `sensor-proxy-bridge`, `gnss-nmea-bridge`, `vibrator-ff-bridge`, `nfc-hal-bridge`, `health-hal-bridge`, `pocketarch-powerhint` | our own | turn a vendor HAL into the Linux interface Phosh and the apps expect |
+| Bridges | `audio-hal-bridge`, `camera-hal-bridge`, `sensor-proxy-bridge`, `gnss-nmea-bridge`, `vibrator-ff-bridge`, `nfc-hal-bridge`, `health-hal-bridge`, `wifi-calling-bridge`, `pocketarch-powerhint` | our own | turn a vendor HAL into the Linux interface Phosh and the apps expect |
 | Bridges from other projects | `ofono-sailfish` with `ofono-binder-plugin` and `ofono-binder-plugin-ext-mtk`, `ofono2mm`, `bluebinder`, `nfcd` with `nfcd-binder-plugin`, `biomd` | Sailfish OS, mer-hybris, UBports, Droidian, FuriLabs | telephony, Bluetooth, NFC, fingerprint |
 
 Each package's upstream project, license and patches are listed in
