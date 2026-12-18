@@ -23,7 +23,7 @@ STABILITY_VENDOR = 0x03
 # transaction codes, from doc/mtkradioex-aidl-codes.txt (IMtkRadioExIms)
 REQ = {'getcfg': 46, 'screen': 47, 'emergency': 48, 'loc': 49, 'loccountry': 49, 'natt': 50,
        'setcfg': 51,
-       'assoc': 52, 'enable': 53, 'disable': 53, 'ip': 54, 'ping': 55, 'signal': 56,
+       'assoc': 52, 'disassoc': 52, 'enable': 53, 'disable': 53, 'ip': 54, 'ping': 55, 'signal': 56,
        'feature': 39, 'profile': 43}
 SET_RESPONSE_FUNCTIONS_MWI = 59
 RESP_NAMES = {1: 'getWfcConfigResponse', 2: 'notifyEPDGScreenStateResponse',
@@ -241,7 +241,12 @@ def main():
         if name in ('enable', 'disable'):
             s16('wlan0'); i32(name == 'enable'); i32(0)
         elif name == 'assoc':      # ssid, bssid, ue mac[, conn state]
-            svec(['wlan0', '1', a[0], a[1], '1500', a[2], a[3] if len(a) > 3 else '2'])
+            # The connection state must be 1. The modem's TCPIP task brings its Wi-Fi proxy
+            # device up only for 1; with any other value the device stays down, the modem
+            # reports the path as not ready and refuses the ePDG call with cause 2015.
+            svec(['wlan0', '1', a[0], a[1], '1500', a[2], a[3] if len(a) > 3 else '1'])
+        elif name == 'disassoc':   # Wi-Fi no longer associated
+            svec(['wlan0', '0', '', '', '1500', a[0] if a else '', '0'])
         elif name == 'ip':         # ipv4, prefix, gateway, dns[;dns...][, ipv6, prefix6, gateway6]
             # Volla OS (WifiPdnHandler) quotes every DNS server and joins them with commas
             dns = [x for x in a[3].split(';') if x] if len(a) > 3 else []

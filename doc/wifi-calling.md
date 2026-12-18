@@ -1,8 +1,11 @@
 # Wi-Fi calling (VoWiFi)
 
-**Wi-Fi calling does not work yet.** This page describes what is known about MediaTek's way of
-doing it on the Volla Phone Plinius, what the code already does, and where the hand-over to Wi-Fi
-stops. Calls and SMS over VoLTE are not affected.
+**The modem sets up the Wi-Fi tunnel; the daemon that feeds it the Wi-Fi state is still
+missing.** The hand-over to Wi-Fi was refused for a long time with cause 2015, and the reason is
+known and fixed: one field of the Wi-Fi report carried the wrong value. With the right value the
+modem resolves the operator's ePDG, completes IKE and IPsec and registers IMS over Wi-Fi. What is
+left is a service that reports the Wi-Fi state in everyday use, and the switch for it. This page
+describes MediaTek's way of doing it on the Volla Phone Plinius and what the modem requires.
 
 ## How MediaTek does it
 
@@ -74,27 +77,37 @@ is on (`WSVC_DRVINFO_WIFI_ONOFF`) and gives it a transmit template for each stat
   Wi-Fi power cycle logs `power: 0`, `power: 4` and `md on end`, and every association
   `mddpNotifyDrvTxd … name:wlan0,act:1,ret:0`.
 
-## Where it stops
+## What the modem requires: the connection state
 
-With both conditions met, the modem starts the hand-over and abandons it in the same millisecond:
-`WFC_WIFI_PDN_ERR_IND` (`+EWOPDNERR`) with cause **2015** and sub-cause 0, `onPdnHandover` −1,
-retries after 2/2/4/4/8/8/16 s, no IKE packets. The modem's own database (`md1_mddb` in the
-modem image, LZMA from offset 0x5e) lists the IKEv2 setup errors: 1040 DNS timeout,
-1041 no DNS address, 1010/1011 certificate, 1081/1082 tunnel timeout or failure, 2006 hand-over
-protocol not matched, 2013 blocked, 2014 unknown, **2015 Wi-Fi not ready**, 2016 request in wrong
-state. Sub-cause 0 means no IKE error. So the modem's IKE part (N3SAM) finds no Wi-Fi device it
-considers ready. Its strings name two sources for that state: the Wi-Fi information the
-application processor sends (`WLC_WIFI_INFO_CONN_READY`, TLV 0x114 of `WFC_WIFI_INFO_NTF`,
-`set wlan_ready`) and the modem's Wi-Fi proxy (`nwadpt_wifiproxy_cb_ind`, `/dev/ccci_wifi_proxy`,
-held by rild).
+The Wi-Fi report (`setWifiAssociated`, `WFC_WIFI_INFO_NTF`) carries a connection state. **It must
+be 1.** Any other value leaves the modem's Wi-Fi device down, and the hand-over is refused with
+cause 2015.
 
-Under Volla OS the modem sends `WFC_WFC_IND` with `wlan0` at this point. That is not a "Wi-Fi
-ready" report but the modem's request to lock (keep awake) `wlan0`, which follows a hand-over
-that has started; it is a consequence, not the missing condition.
+This is visible in the modem's own code. Its WLC task passes the report on as message `0xccaf`.
+The TCPIP task handles it in `tcpip_wifi_proxy_device_wifi_info_update_ntf_handle` and brings its
+Wi-Fi proxy device up only when all of this holds:
 
-Without effect so far: binding the modem's IMS connection as Volla OS does (`setupDataCall` with
-the IMS profile, IPv6, DNN `ims`), every Wi-Fi preference (`WFC_PREFER` 0 cellular only,
-1 Wi-Fi preferred, 2 cellular preferred, 3 Wi-Fi only), a stronger signal report.
+- the connection state is exactly 1,
+- the phone's Wi-Fi MAC address is not all zero,
+- there is a valid IPv4 address with a prefix length other than 0, or a valid IPv6 address.
+
+Only then does TCPIP create the network interface, give it an identifier of the form `n*100+99`,
+apply address, gateway and DNS and report to the Wi-Fi service task. That task answers, and TCPIP
+then reports the path as ready to WLC. WLC passes "IPv4 ready" to the IKE part (N3SAM), which
+hands the device state to the ePDG part (N3EPC), and the modem starts IKE. With any other
+connection state the chain stops at the first step: the device stays down, the path is never
+ready, N3SAM logs `IPv4 ready:0`, N3EPC keeps the device state at 0, and that is cause 2015.
+
+The error codes come from the modem's own database (`md1_mddb` in the modem image, LZMA from
+offset 0x5e), which lists the IKEv2 setup errors: 1040 DNS timeout, 1041 no DNS address,
+1010/1011 certificate, 1081/1082 tunnel timeout or failure, 2006 hand-over protocol not matched,
+2013 blocked, 2014 unknown, **2015 Wi-Fi not ready**, 2016 request in wrong state. Sub-cause 0
+means no IKE error, which is why nothing in the IKE configuration was ever at fault.
+
+With the connection state set to 1, a Wi-Fi report followed by address and signal level gives
+`onWifiPdnActivate` without an error, `onWfcPdnStateChanged` to 1 and `onPdnHandover` to the Wi-Fi
+side; the modem's log shows `IPv4 ready:1`, `IKE_SA_INIT`, `IKE_AUTH`, `CHILD_SA`, the ESP path
+notification and `REGISTER_WIFI`, and oFono reports IMS as registered.
 
 ### The modem's policy
 
@@ -109,16 +122,22 @@ The modem decides with its own configuration (MCF, "ipol" settings), readable wi
 `setWifiAssociated` the modem asks for a location (`onLocationRequest`); a real location has not
 been tried yet (only none, 0/0 and the country alone).
 
-Compared with Volla OS and found equal or without effect: WPFA's start and version handshake,
-modem firmware, vendor image, the modules of `vendor_dlkm`, the kernel configuration (Volla's GKI
-lacks the AH matches too), fresh modem data (`nvdata`, `nvcfg`, `protect`), the Wi-Fi reports byte
-for byte (apart from the RSSI), DNS format, IPv6 address, prefix and gateway, sending a location
-or not.
+None of the modem's policy settings, and none of WPFA, the packet filter chains, the ePDG name,
+the DNS format, the IPv6 address or the location answer, ever had a part in cause 2015. They were
+all ruled out before the connection state was found.
 
 ## Tools
 
 - MediaTek's MIPC message definitions (all WFC messages, their fields and enums) are public in
   the Quectel MIPC headers (`mipc_msg_tlv_const.h`).
+- The modem writes a log of its own. MediaTek's `emdlogger` drives it over the abstract socket
+  `@com.mediatek.mdlogger.socket1` (`deep_start,2`, `deep_pause`, `get_run_folder`,
+  `set_plainText_flag,1`); the modem accepts only the scenario filters it ships with. Its frames
+  start with `0x15`, a length, and a type: 0 is a message between two modem tasks, 1 an indexed
+  trace, 3 a text trace, 5 a timestamp.
+- `md1_dbginfo` in the modem image holds the modem's symbol table as records of start address, end
+  address and name, which names every function of the log. The modem's code is nanoMIPS and loads
+  at 0x90000000; Ghidra reads it with nccgroup's nanoMIPS extension.
 
 - [`tools/mwi-probe.py`](../tools/mwi-probe.py): registers the Mwi channel through libgbinder,
   sends requests and prints every response and indication.
