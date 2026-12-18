@@ -1,0 +1,155 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 07:50:45 +0100
+Subject: [PATCH] layer-surface: Keep the size the compositor configured
+
+Plinius: after turning the phone back to portrait with the running apps
+below the app grid, the overview stayed 741 pixels wide instead of 476:
+the app grid had seven columns, the folders and the cards were cut off
+at the right edge until Phosh restarted.
+
+The configure with the portrait size came while the cards still had
+their landscape aspect: their height times that aspect made them 741
+wide, and GTK gave the window the larger of the configured size and its
+minimum. A layout later the cards fit again, but GTK keeps a size it
+grew to and does not shrink by itself, and the compositor sends no new
+configure, as the output's size did not change. Measured in a test
+session on the phone: queueing a resize left the window at 741, resizing
+it to the configured size brought it back to 476.
+
+After a layout that leaves a layer surface larger than configured, it is
+resized to the configured size once its content fits. Each larger size
+is left only once until the next configure, so a window that cannot get
+smaller does not resize in a loop.
+---
+ src/layersurface.c | 89 ++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 89 insertions(+)
+
+diff --git a/src/layersurface.c b/src/layersurface.c
+index 543990cb..85a7e9ed 100644
+--- a/src/layersurface.c
++++ b/src/layersurface.c
+@@ -76,6 +76,9 @@ typedef struct {
+   /* stacked_layer_surface_v1 */
+   PhoshLayerSurface *stack_target;
+   gboolean stack_above;
++  /* Plinius: back to the configured size, see plinius_check_configured_size () */
++  guint    plinius_resize_id;
++  int      plinius_left_width, plinius_left_height;
+ } PhoshLayerSurfacePrivate;
+ 
+ G_DEFINE_TYPE_WITH_PRIVATE (PhoshLayerSurface, phosh_layer_surface, GTK_TYPE_WINDOW)
+@@ -96,6 +99,8 @@ layer_surface_configure (void                         *data,
+   priv = phosh_layer_surface_get_instance_private (self);
+   gtk_window_resize (GTK_WINDOW (self), width, height);
+   zwlr_layer_surface_v1_ack_configure (surface, serial);
++  /* A new size from the compositor: any size may be left for it again */
++  priv->plinius_left_width = priv->plinius_left_height = 0;
+ 
+   if (priv->configured_height != height) {
+     priv->configured_height = height;
+@@ -423,6 +428,88 @@ phosh_layer_surface_unmap (GtkWidget *widget)
+ }
+ 
+ 
++/* Plinius: keep the configured size: */
++/*
++ * Plinius: a layer surface keeps the size the compositor configured. GTK gives the window the
++ * larger of that size and the window's minimum, and when the minimum is too large for one layout
++ * the window keeps the larger size: GTK takes it as the window's size and does not shrink once
++ * the content fits again, and the compositor sends no new configure, as its size has not changed.
++ * Seen when the phone turns back to portrait with the running apps below the app grid: for one
++ * layout the cards still had their landscape aspect, 741 pixels wide, and the overview stayed
++ * that wide instead of 476, cut off at the right edge until the next restart.
++ *
++ * After a layout that leaves the window larger than configured, the window is resized to the
++ * configured size once its content fits (a width or height of 0 leaves that side to the window).
++ * Each larger size is left only once until the next configure, so a window that does not get
++ * smaller cannot resize in a loop.
++ */
++static gboolean
++plinius_size_to_restore (PhoshLayerSurface *self, int width, int height,
++                         int *to_width, int *to_height)
++{
++  PhoshLayerSurfacePrivate *priv = phosh_layer_surface_get_instance_private (self);
++  int min_width = 0, min_height = 0;
++
++  *to_width = priv->configured_width > 0 ? priv->configured_width : width;
++  *to_height = priv->configured_height > 0 ? priv->configured_height : height;
++  /* Only a window larger than configured on a side and nowhere smaller */
++  if (width < *to_width || height < *to_height || (width == *to_width && height == *to_height))
++    return FALSE;
++  /* Left once already: the window did not get smaller */
++  if (width == priv->plinius_left_width && height == priv->plinius_left_height)
++    return FALSE;
++
++  gtk_widget_get_preferred_width (GTK_WIDGET (self), &min_width, NULL);
++  gtk_widget_get_preferred_height_for_width (GTK_WIDGET (self), *to_width, &min_height, NULL);
++  return min_width <= *to_width && min_height <= *to_height;
++}
++
++
++static gboolean
++plinius_restore_configured_size (gpointer data)
++{
++  PhoshLayerSurface *self = PHOSH_LAYER_SURFACE (data);
++  PhoshLayerSurfacePrivate *priv = phosh_layer_surface_get_instance_private (self);
++  int width, height, to_width, to_height;
++
++  priv->plinius_resize_id = 0;
++  gtk_window_get_size (GTK_WINDOW (self), &width, &height);
++  if (!plinius_size_to_restore (self, width, height, &to_width, &to_height))
++    return G_SOURCE_REMOVE;
++
++  g_debug ("'%s' (%p) back from %dx%d to the configured %dx%d", priv->namespace, self,
++           width, height, to_width, to_height);
++  priv->plinius_left_width = width;
++  priv->plinius_left_height = height;
++  gtk_window_resize (GTK_WINDOW (self), to_width, to_height);
++  return G_SOURCE_REMOVE;
++}
++
++
++static void
++plinius_check_configured_size (PhoshLayerSurface *self, int width, int height)
++{
++  PhoshLayerSurfacePrivate *priv = phosh_layer_surface_get_instance_private (self);
++  int to_width, to_height;
++
++  if (priv->plinius_resize_id)
++    return;
++  /* Not within the layout: GTK is allocating the window right now */
++  if (plinius_size_to_restore (self, width, height, &to_width, &to_height))
++    priv->plinius_resize_id = g_idle_add (plinius_restore_configured_size, self);
++}
++
++
++static void
++phosh_layer_surface_size_allocate (GtkWidget *widget, GtkAllocation *alloc)
++{
++  GTK_WIDGET_CLASS (phosh_layer_surface_parent_class)->size_allocate (widget, alloc);
++
++  plinius_check_configured_size (PHOSH_LAYER_SURFACE (widget), alloc->width, alloc->height);
++}
++/* Plinius: keep the configured size end */
++
++
+ static void
+ phosh_layer_surface_configured_impl (PhoshLayerSurface *layer_surface)
+ {
+@@ -437,6 +524,7 @@ phosh_layer_surface_dispose (GObject *object)
+   PhoshLayerSurfacePrivate *priv = phosh_layer_surface_get_instance_private (self);
+ 
+   phosh_layer_surface_set_stacked (self, NULL, FALSE);
++  g_clear_handle_id (&priv->plinius_resize_id, g_source_remove);
+   g_clear_pointer (&priv->alpha_surface, zphoc_alpha_layer_surface_v1_destroy);
+   g_clear_pointer (&priv->stacked_surface, zphoc_stacked_layer_surface_v1_destroy);
+   g_clear_pointer (&priv->layer_surface, zwlr_layer_surface_v1_destroy);
+@@ -460,6 +548,7 @@ phosh_layer_surface_class_init (PhoshLayerSurfaceClass *klass)
+   widget_class->realize = phosh_layer_surface_realize;
+   widget_class->map = phosh_layer_surface_map;
+   widget_class->unmap = phosh_layer_surface_unmap;
++  widget_class->size_allocate = phosh_layer_surface_size_allocate;
+ 
+   layer_surface_class->configured = phosh_layer_surface_configured_impl;
+ 
