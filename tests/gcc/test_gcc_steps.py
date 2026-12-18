@@ -125,7 +125,9 @@ def test_today_and_the_week(program, gcc_world):
     # Seven days, today last and in bold
     assert value_of(s, "Total") == str(4000 + 9000 + 12000 + 7999 + 8000 + 5200)
     assert value_of(s, "Daily Average") == str(round((4000 + 9000 + 12000 + 7999 + 8000 + 5200) / 7))
-    weekdays = [datetime.date.fromisoformat(day(b)).strftime("%a") for b in range(6, -1, -1)]
+    # The panel runs with LC_ALL=C.UTF-8 (gcc_harness): its names, not those of the test's locale
+    c_names = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+    weekdays = [c_names[datetime.date.fromisoformat(day(b)).weekday()] for b in range(6, -1, -1)]
     caption = [n["text"] for n in s.find(type="GtkLabel") if n.get("text") in weekdays]
     assert caption[-7:] == weekdays
     assert s.one(type="AdwSwitchRow", text="Count Steps")["active"] is True
