@@ -1,7 +1,7 @@
 # The symbols the prebuilt vendor modules of the firmware import from the kernel and its GKI
 # modules, with their CRCs ("crc symbol"): read with modprobe --dump-modversions from every .ko
 # of vendor_boot (ramdisk lib/modules) and vendor_dlkm (lib/modules) of XT2401-1
-# W1UVS36H.61-25-5 (firmware.sha256), without those the vendor modules export to each other.
+# A171SUVH.42-20-1 (firmware.sha256), without those the vendor modules export to each other.
 0xe4134e16 activate_task
 0x7eb808d0 add_cpu
 0xd66c8184 add_device_randomness
@@ -62,8 +62,11 @@
 0xc3af13bf bdev_start_io_acct
 0xe4220405 bio_add_page
 0x7a1deb9b bio_alloc_bioset
+0xc7ddbbea bio_associate_blkg
+0x247f0ac0 bio_chain
 0x4703fc89 bio_endio
 0xc797f514 bio_end_io_acct_remapped
+0xe34e5e08 bio_init
 0x53dfa0a8 bio_put
 0xf9eebc5c bio_start_io_acct
 0xdac4913a bitmap_allocate_region
@@ -76,7 +79,6 @@
 0xca21ebd3 bitmap_free
 0x48d27375 __bitmap_intersects
 0xa084749a __bitmap_or
-0x1b015d25 bitmap_parselist
 0xf474c21c bitmap_print_to_pagebuf
 0x574c2e74 bitmap_release_region
 0x615911d7 __bitmap_set
@@ -100,6 +102,7 @@
 0x6e05674b blk_queue_physical_block_size
 0x31a85e75 blk_rq_map_user_io
 0xa9c2c7ef blk_rq_unmap_user
+0x84502a47 blk_status_to_errno
 0x8317ad7c blocking_notifier_call_chain
 0xbb0c86a5 blocking_notifier_chain_register
 0x963aa2a9 blocking_notifier_chain_unregister
@@ -131,7 +134,6 @@
 0x15ffed1b cdev_device_add
 0x5d326315 cdev_device_del
 0x7d3657fd cdev_init
-0x2677d819 cgroup_add_legacy_cftypes
 0x84c7051f cgroup_path_ns
 0xc815fe12 cgroup_taskset_first
 0xa23b7f66 cgroup_taskset_next
@@ -394,6 +396,7 @@
 0x4f49d69f device_property_read_string
 0x61b1fa90 device_property_read_u16_array
 0x752e64c4 device_property_read_u32_array
+0x993d17a3 device_property_read_u8_array
 0x0fa063de device_register
 0x17678b2a device_remove_file
 0x7033f9f3 device_rename
@@ -475,6 +478,7 @@
 0x1ca87cdd __devm_regmap_init_spmi_ext
 0x796de6ef devm_regulator_bulk_get
 0x12d1b352 devm_regulator_get
+0x85886f4b devm_regulator_get_enable_optional
 0x881c7bc4 devm_regulator_get_exclusive
 0x8bd4129a devm_regulator_get_optional
 0xe91adbb5 devm_regulator_put
@@ -497,6 +501,7 @@
 0x7436d39e _dev_notice
 0x01e7ead9 dev_pm_clear_wake_irq
 0x6ed7fc4f dev_pm_domain_attach
+0x3292651b dev_pm_domain_attach_by_id
 0xb54a126d dev_pm_domain_attach_by_name
 0xbd56661e dev_pm_domain_detach
 0x6092de0f dev_pm_genpd_add_notifier
@@ -625,8 +630,11 @@
 0x5b2f27fb do_wait_intr
 0x6626afca down
 0x3355da1c down_read
+0x2604b7c2 down_read_killable
+0x88f5cdef down_read_trylock
 0x92e683f5 down_timeout
 0x28ed2847 down_write
+0xd0e551cc down_write_trylock
 0x4aef61ee d_path
 0x8a38d2d9 dput
 0xa38602cd drain_workqueue
@@ -853,6 +861,8 @@
 0x335c570f enable_percpu_irq
 0x46c7e5b5 ether_setup
 0x6f314653 eth_mac_addr
+0x8f057bce ethnl_cable_test_fault_length
+0x1c546292 ethnl_cable_test_result
 0xb5a62b42 ethtool_op_get_link
 0xa3a49e39 eth_type_trans
 0xd67364f7 eventfd_ctx_fdget
@@ -871,6 +881,7 @@
 0xc1d8cfaf __fdget
 0xd94e18fc fd_install
 0x314a6896 fget
+0x0251c7c2 file_path
 0x9523ac09 filp_close
 0x5e1426ea filp_open_block
 0xb6cb556a _find_first_and_bit
@@ -940,6 +951,19 @@
 0x21eefe5b genlmsg_put
 0x1b998c98 genl_register_family
 0xfc6fbbba genl_unregister_family
+0x1ec7e28e genphy_c37_config_aneg
+0x3f51f348 genphy_c37_read_status
+0x1274a603 genphy_c45_fast_retrain
+0x62814a87 genphy_c45_pma_setup_forced
+0xcdd0498d __genphy_config_aneg
+0x4675693b genphy_read_abilities
+0x812c058e genphy_read_lpa
+0x7d119744 genphy_read_status
+0x8ca306fa genphy_resume
+0xb8fd2b35 genphy_setup_forced
+0xcceac2c4 genphy_soft_reset
+0x6af8794f genphy_suspend
+0x8d9089a9 genphy_update_link
 0xbefa51a3 gen_pool_add_owner
 0x2b593aa8 gen_pool_alloc_algo_owner
 0xd0d3f0a4 gen_pool_avail
@@ -967,6 +991,7 @@
 0x044f0ad9 get_random_u16
 0xd36dc10c get_random_u32
 0xfba7a5f5 __get_random_u32_below
+0x9858f364 get_random_u8
 0x16e0ea91 get_sg_io_hdr
 0xa4f88746 get_slabinfo
 0x9d01eb28 __get_task_comm
@@ -1000,7 +1025,6 @@
 0xe63aeb72 gpiochip_irq_reqres
 0x6a52e538 gpiochip_line_is_valid
 0xd82b8c33 gpiochip_lock_as_irq
-0x1848c29f gpiochip_populate_parent_fwspec_fourcell
 0x070394c2 gpiochip_remove
 0x825e775a gpiochip_unlock_as_irq
 0xff3802dc gpiod_direction_input
@@ -1047,6 +1071,7 @@
 0x939fc2ef hrtimer_start_range_ns
 0xef93df4b hrtimer_try_to_cancel
 0x7ec68d0c hvc_alloc
+0xf217d763 hvc_instantiate
 0x9833bc0c hvc_kick
 0x138e6a71 hvc_poll
 0x24ab3da0 hvc_remove
@@ -1114,6 +1139,7 @@
 0x954f099c idr_preload
 0x7665a95b idr_remove
 0x7b82b9a1 idr_replace
+0x926b344f iio_channel_get
 0xcfc18bfc iio_read_channel_processed
 0xac5fcec0 in4_pton
 0x609bcd98 in6_pton
@@ -1396,6 +1422,10 @@
 0x0e412be4 mbox_free_channel
 0x09f73d51 mbox_request_channel
 0xe45e4550 mbox_send_message
+0xa3d576c4 __mdiobus_read
+0x9b2615a6 mdiobus_read
+0x95306f07 mdiobus_write
+0x4e1d8d04 mdio_device_reset
 0x8ea982ec media_device_cleanup
 0x9a4b2751 media_device_init
 0xd1732581 __media_device_register
@@ -1403,7 +1433,6 @@
 0xd2c7eba4 media_entity_pads_init
 0xa6ecab47 memblock_free
 0xd64ed259 __memcat_p
-0xd0c2ea0e mem_cgroup_from_id
 0xa07a37f0 memchr
 0x8df92f66 memchr_inv
 0x449ad0a7 memcmp
@@ -1412,8 +1441,6 @@
 0xf77555cd __memcpy_toio
 0x5dc263fd memdup_user
 0x5a9f1d63 memmove
-0x06703019 memory_cgrp_subsys
-0xf352023f memory_cgrp_subsys_enabled_key
 0x65e0d6d7 memory_read_from_buffer
 0x27864d57 memparse
 0xc3762aec mempool_alloc
@@ -1450,10 +1477,12 @@
 0x56ac7b18 __mmap_lock_do_trace_start_locking
 0xa9d3c029 mmc_cqe_request_done
 0x6336a0ec mmc_execute_tuning
+0x2fe2045b mmc_get_card
 0x64fa7b19 mmc_get_ext_csd
 0x8f1f9ba9 mmc_of_parse
 0x794b526a __mmc_poll_for_busy
 0xe3b97658 mmc_prepare_busy_cmd
+0xeb745592 mmc_put_card
 0x05a87fee mmc_regulator_get_supply
 0xec5037d6 mmc_regulator_set_ocr
 0x4fc8f305 mmc_regulator_set_vqmmc
@@ -1523,6 +1552,7 @@
 0xfa599bb2 netlink_register_notifier
 0xd0083f21 netlink_unicast
 0xdf54a8f7 netlink_unregister_notifier
+0x6d2fc5a6 net_namespace_list
 0x8896b0fb net_ns_type_operations
 0xf6ebc03b net_ratelimit
 0x2adc0ac4 nf_register_net_hooks
@@ -1550,6 +1580,7 @@
 0x85540ebc nvmem_cell_put
 0x99f018c4 nvmem_cell_read
 0x44ec2a22 nvmem_cell_read_u32
+0xf932279a nvmem_cell_read_variable_le_u32
 0x202d4ed6 nvmem_cell_write
 0xc697b0f7 nvmem_device_read
 0x3866e217 nvmem_device_write
@@ -1564,7 +1595,6 @@
 0x4d8eb188 of_clk_src_simple_get
 0xc34e95f5 of_count_phandle_with_args
 0xf3c0f231 of_cpu_node_to_id
-0x53833923 of_css
 0x6d58f30c of_devfreq_cooling_register
 0xb1bf4b3e of_device_get_match_data
 0x31e526cc of_device_is_available
@@ -1599,6 +1629,7 @@
 0x96461ca6 of_get_next_child
 0xa4703811 of_get_next_parent
 0x460ab812 of_get_parent
+0xfbfb5eb1 of_get_pci_domain_nr
 0x9da9550a of_get_property
 0x6c6d14ef of_get_regulator_init_data
 0x4703ee57 of_get_required_opp_performance_state
@@ -1649,7 +1680,6 @@
 0x624ff197 of_thermal_get_ntrips
 0x76401116 of_thermal_get_trip_points
 0x05d24c7a of_thermal_is_trip_valid
-0x2a0a7c73 of_translate_address
 0x8b618d08 overflowuid
 0x12cbd911 page_endio
 0x0ee09d30 page_ext_get
@@ -1657,6 +1687,7 @@
 0x2de125c0 page_frag_alloc_align
 0x4bbba0b1 __page_frag_cache_drain
 0x88e1d0f0 page_frag_free
+0xda1512e5 page_owner_inited
 0xacfe4142 page_pinner_inited
 0xbf444ebf __page_pinner_put_page
 0x8030d003 __pagevec_release
@@ -1690,13 +1721,18 @@
 0x1ac914d6 pci_dev_put
 0xfb9b8560 pci_disable_device
 0xf5c749e9 pci_disable_msi
+0xf3198565 pci_ecam_create
+0x74c65a4a pci_ecam_free
+0x45dd6fbb pci_ecam_map_bus
 0x5801c397 pcie_capability_clear_and_set_word
 0x7dc89a68 pcie_capability_read_word
 0x5dbd3f1a pci_enable_device
 0x0915aabd pci_enable_pcie_error_reporting
 0x71d66c7b pci_find_ext_capability
 0x48080238 pci_free_irq_vectors
-0xe71c8a05 pci_get_device
+0x25671fef pci_generic_config_read
+0x04f29954 pci_generic_config_write
+0xd30e6931 pci_get_domain_bus_and_slot
 0x56d0f8aa pci_host_probe
 0xc2b09549 pci_iomap
 0x57c3bc79 pci_iounmap
@@ -1710,17 +1746,20 @@
 0x4bf8662b pci_read_config_word
 0x2ede99c1 __pci_register_driver
 0x717742b7 pci_release_region
+0x3454a88b pci_remove_root_bus
 0x56b115f6 pci_request_region
 0xa2f3dd02 pci_restore_state
 0x35ff06ae pci_save_state
 0x42c44935 pci_set_master
 0x1aa993cd pci_set_power_state
+0x940ecd02 pci_stop_root_bus
 0xaeab3b09 pci_store_saved_state
 0x72a75af0 pci_unregister_driver
 0x021a9de2 pci_walk_bus
 0x0b9b2f5c pci_write_config_dword
 0x339db6e2 pci_write_config_word
 0xe7b9a65d pcpu_nr_pages
+0x9d1c6de1 __percpu_down_read
 0x280f9f14 __per_cpu_offset
 0xc6b30be1 perf_aux_output_begin
 0x6a9cf120 perf_aux_output_end
@@ -1737,11 +1776,27 @@
 0xd1fcd174 perf_trace_run_bpf_submit
 0x6da467cb pfn_is_map_memory
 0x824777aa phy_calibrate
+0x3b3379dd phy_drivers_register
+0x7fc6f5a5 phy_drivers_unregister
+0x323b8b1b phy_error
 0x1d4ee8be phy_exit
 0xef7e821f phy_init
+0xc023e570 phy_init_hw
+0x91f2c938 __phy_modify
+0x5b6ae954 phy_modify
+0x129e63d5 phy_modify_changed
+0x7d5f88d4 phy_modify_mmd
+0xa8bb87e1 phy_modify_mmd_changed
 0xd55b8cdb phy_power_off
 0xfc66b265 phy_power_on
+0x8d77951c phy_read_mmd
+0xa8e47563 phy_resolve_aneg_pause
 0x24639d80 phy_set_mode_ext
+0x394a1e11 phy_sfp_attach
+0xb6acaa13 phy_sfp_detach
+0x6d414d50 phy_sfp_probe
+0x7a84fa9c phy_trigger_machine
+0xf69f9971 phy_write_mmd
 0x91e3e588 pick_highest_pushable_task
 0x8549348b pick_migrate_task
 0x6e76f179 pid_nr_ns
@@ -1781,6 +1836,7 @@
 0x7b3421b2 pm_clk_destroy
 0x1d05688d pm_clk_resume
 0x4c365942 pm_clk_suspend
+0xef7dddc5 pmd_clear_bad
 0xa7ee18bd pm_generic_resume
 0x4df81384 pm_generic_suspend
 0xe27d9b2f pm_genpd_add_subdomain
@@ -1841,6 +1897,7 @@
 0x7aa2a539 proc_set_user
 0x4feb4ee3 proto_register
 0xa56e6382 proto_unregister
+0xccd67e8e __pskb_copy_fclone
 0x4d1a048c pskb_expand_head
 0x263e8160 __pskb_pull_tail
 0x45b20f13 ___pskb_trim
@@ -1910,14 +1967,15 @@
 0x60a13e90 rcu_barrier
 0x8d522714 __rcu_read_lock
 0x2469810f __rcu_read_unlock
+0xe112cd72 rcuwait_wake_up
 0x779bbf64 rdev_get_drvdata
 0x3806822a rdev_get_id
 0x429c3f9c reboot_mode
 0xa65ab83d rebuild_sched_domains
 0xba46e5fb reclaim_shmem_address_space
-0x27c95ba3 refcount_dec_and_mutex_lock
 0x47c20f8a refcount_dec_not_one
 0x0296695f refcount_warn_saturate
+0x04482cdb __refrigerator
 0xf09e3a6b regcache_cache_only
 0x47325125 regcache_mark_dirty
 0x901719af regcache_sync
@@ -1930,8 +1988,8 @@
 0x9593ef31 register_ftrace_export
 0x60352082 register_inet6addr_notifier
 0xf68285c0 register_inetaddr_notifier
+0x0472cf3b register_kprobe
 0x79345cb9 register_kretprobe
-0x0a770832 register_memory_notifier
 0xf353a698 register_module_notifier
 0xa5940962 register_netdev
 0xb4bdff70 register_netdevice
@@ -1980,6 +2038,7 @@
 0x5998b6c8 regulator_is_enabled_regmap
 0x7a001d23 regulator_is_supported_voltage
 0x1306e7c1 regulator_list_voltage_linear
+0x0e30e59e regulator_list_voltage_table
 0x2151cd6e regulator_map_voltage_linear
 0xb20c2aac regulator_notifier_call_chain
 0xe17b85db regulator_put
@@ -2059,6 +2118,10 @@
 0x356461c8 rtc_time64_to_tm
 0x4f2250ba rtc_tm_to_time64
 0x614d8017 rtc_update_irq
+0xc5803a97 __rt_mutex_init
+0xf959a2cd rt_mutex_lock
+0x34d8a2cb rt_mutex_trylock
+0x2bd44b7e rt_mutex_unlock
 0x85670f1d rtnl_is_locked
 0x17ff0acb rtnl_link_register
 0x30b80c16 rtnl_link_unregister
@@ -2078,7 +2141,6 @@
 0xf37369e7 sched_set_normal
 0xc67465ed sched_setscheduler
 0x0a90ee98 sched_setscheduler_nocheck
-0x31267b07 sched_show_task
 0x056a37c5 sched_uclamp_used
 0x01000e51 schedule
 0x8ddd8aad schedule_timeout
@@ -2136,7 +2198,6 @@
 0xcdd6b02a seq_release
 0x5edd4e69 seq_vprintf
 0x82c86595 seq_write
-0x77df292b set_blocksize
 0x41797080 set_capacity
 0x50798f66 set_capacity_and_notify
 0x6c4198dc set_cpus_allowed_ptr
@@ -2145,6 +2206,7 @@
 0x6d24d2d3 set_next_entity
 0x365acda7 set_normalized_timespec64
 0xbfa529f4 set_page_dirty_lock
+0xe501529f __set_page_owner
 0xb4809261 set_task_cpu
 0x81bb3e77 set_user_nice
 0x3a2f6702 sg_alloc_table
@@ -2436,6 +2498,8 @@
 0xc7b3d143 topology_update_done
 0x6b545371 topology_update_thermal_pressure
 0x944375db _totalram_pages
+0xbbd3ba26 _trace_android_vh_record_pcpu_rwsem_starttime
+0x2ea4d65a _trace_android_vh_record_pcpu_rwsem_time_early
 0x9b7b8816 trace_array_put
 0xa20d01ba __trace_bprintk
 0x816bb80d trace_event_buffer_commit
@@ -2469,6 +2533,7 @@
 0xa9abf6b0 __tracepoint_android_rvh_mmc_resume
 0x1cc48910 __tracepoint_android_rvh_mmc_suspend
 0x798d7748 __tracepoint_android_rvh_new_task_stats
+0xf5edaa25 __tracepoint_android_rvh_percpu_rwsem_wait_complete
 0xa95004c7 __tracepoint_android_rvh_replace_next_task_fair
 0x7740c625 __tracepoint_android_rvh_rtmutex_prepare_setprio
 0x81a1754b __tracepoint_android_rvh_rto_next_cpu
@@ -2494,12 +2559,17 @@
 0xfbbc1cd6 __tracepoint_android_rvh_update_misfit_status
 0x2c27bcc8 __tracepoint_android_rvh_update_thermal_stats
 0x6b60d8f1 __tracepoint_android_rvh_wake_up_new_task
-0x08e2839b __tracepoint_android_vh_alloc_pages_slowpath
+0x762cddf3 __tracepoint_android_vh_adjust_alloc_flags
 0x7dbea13a __tracepoint_android_vh_alter_mutex_list_add
 0xb65a03d5 __tracepoint_android_vh_alter_rwsem_list_add
 0x33a52dcb __tracepoint_android_vh_audio_usb_offload_connect
+0x02c7faf0 __tracepoint_android_vh_binder_alloc_new_buf_locked
+0xf03cd6d3 __tracepoint_android_vh_binder_preset
+0x7fff70e0 __tracepoint_android_vh_binder_proc_transaction_finish
+0x39132f3d __tracepoint_android_vh_binder_reply
 0xbf6d3788 __tracepoint_android_vh_binder_restore_priority
 0x03b21b81 __tracepoint_android_vh_binder_set_priority
+0x2bda2355 __tracepoint_android_vh_binder_trans
 0x220013f3 __tracepoint_android_vh_binder_wakeup_ilocked
 0xcc643163 __tracepoint_android_vh_check_uninterrupt_tasks
 0x72d14168 __tracepoint_android_vh_check_uninterrupt_tasks_done
@@ -2513,6 +2583,9 @@
 0x5e447fbe __tracepoint_android_vh_disable_thermal_cooling_stats
 0x24bef402 __tracepoint_android_vh_do_wake_up_sync
 0x14fff0cf __tracepoint_android_vh_dup_task_struct
+0x0a4d7652 __tracepoint_android_vh_freq_qos_add_request
+0x6fef5880 __tracepoint_android_vh_freq_qos_remove_request
+0x2e0fffb6 __tracepoint_android_vh_freq_qos_update_request
 0x92d99a98 __tracepoint_android_vh_ftrace_dump_buffer
 0xc057d825 __tracepoint_android_vh_ftrace_format_check
 0x8c9d9155 __tracepoint_android_vh_ftrace_oops_enter
@@ -2523,27 +2596,27 @@
 0x9e6c28b2 __tracepoint_android_vh_ipi_stop
 0x5415675e __tracepoint_android_vh_jiffies_update
 0xe7839d0d __tracepoint_android_vh_kswapd_per_node
-0x81f213a3 __tracepoint_android_vh_mem_cgroup_alloc
-0xf342a420 __tracepoint_android_vh_mem_cgroup_css_offline
-0xacdf3a05 __tracepoint_android_vh_mem_cgroup_css_online
-0x71b34ba2 __tracepoint_android_vh_mem_cgroup_free
-0x76f2ace1 __tracepoint_android_vh_mem_cgroup_id_remove
+0xd7997ac2 __tracepoint_android_vh_meminfo_proc_show
 0xf5dc2012 __tracepoint_android_vh_mutex_unlock_slowpath
 0x63ae9c7e __tracepoint_android_vh_mutex_wait_start
+0x4d43e945 __tracepoint_android_vh_percpu_rwsem_down_read
+0x474a7c7a __tracepoint_android_vh_percpu_rwsem_up_write
 0x7f6382dd __tracepoint_android_vh_printk_hotplug
 0xfb2f7ea7 __tracepoint_android_vh_record_pcpu_rwsem_time_early
 0x2941030b __tracepoint_android_vh_rproc_recovery
 0xf3adfa5d __tracepoint_android_vh_rproc_recovery_set
+0x4e8fd56e __tracepoint_android_vh_rwsem_read_trylock_failed
 0x41026d41 __tracepoint_android_vh_rwsem_wake
 0x6b369940 __tracepoint_android_vh_rwsem_wake_finish
 0x814e8595 __tracepoint_android_vh_scan_abort_check_wmarks
 0xa3e74b24 __tracepoint_android_vh_scheduler_tick
+0x5d877102 __tracepoint_android_vh_show_mem
 0x8917c5f6 __tracepoint_android_vh_show_resume_epoch_val
 0xaf7f3246 __tracepoint_android_vh_show_suspend_epoch_val
+0x8224984a __tracepoint_android_vh_thermal_pm_notify_suspend
 0x8c419ab6 __tracepoint_android_vh_timer_calc_index
+0x834ac862 __tracepoint_android_vh_try_fixup_sea
 0xc42ea17f __tracepoint_android_vh_tune_mmap_readaround
-0x45da6384 __tracepoint_android_vh_tune_scan_type
-0x88fcdb6c __tracepoint_android_vh_tune_swappiness
 0xb5efc415 __tracepoint_android_vh_ufs_check_int_errors
 0x6e94a500 __tracepoint_android_vh_ufs_compl_command
 0x76860bf5 __tracepoint_android_vh_ufs_prepare_command
@@ -2576,7 +2649,6 @@
 0x942c940f __trace_trigger_soft_disabled
 0x7944e0fc tracing_off
 0xda2e6300 try_module_get
-0x3de80962 try_to_free_mem_cgroup_pages
 0x21ef374c try_wait_for_completion
 0xea734050 tty_flip_buffer_push
 0x2f90d388 __tty_insert_flip_char
@@ -2646,8 +2718,8 @@
 0x81f372a2 unregister_ftrace_export
 0x2fe252cc unregister_inet6addr_notifier
 0xfe029963 unregister_inetaddr_notifier
+0xeb78b1ed unregister_kprobe
 0xce598ef2 unregister_kretprobe
-0x26e298e0 unregister_memory_notifier
 0x4ab68b33 unregister_netdev
 0x9fdecc31 unregister_netdevice_many
 0x9d0d6206 unregister_netdevice_notifier
@@ -2685,7 +2757,10 @@
 0x10ead029 usb_free_coherent
 0xed4379fe usb_function_register
 0x3de341e7 usb_function_unregister
+0x6600a5fe usb_gadget_connect
+0xfbd2710e usb_gadget_disconnect
 0x3b02c4c4 usb_gadget_wakeup
+0x29906c2f usb_hcd_is_primary_hcd
 0xc86c94d9 usb_ifnum_to_if
 0x2d78741b usb_interface_id
 0x7da77357 usb_phy_set_charger_current
@@ -2789,10 +2864,8 @@
 0x25974000 wait_for_completion
 0x2e3bcce2 wait_for_completion_interruptible
 0xf02aa937 wait_for_completion_interruptible_timeout
-0x5c26a53b wait_for_completion_io_timeout
 0x20463df4 wait_for_completion_killable
 0x4a3ad70e wait_for_completion_timeout
-0x4484a5a4 wait_for_device_probe
 0xb308c97d wait_woken
 0xe2964344 __wake_up
 0xf6abaae1 wake_up_if_idle
@@ -2802,6 +2875,7 @@
 0x8be45c3b wakeup_source_register
 0x10a73976 wakeup_source_remove
 0xb511937b wakeup_source_unregister
+0xc5259982 walk_page_range
 0x56470118 __warn_printk
 0x1e8fac8e wireless_nlevent_flush
 0xd0654aba woken_wake_function

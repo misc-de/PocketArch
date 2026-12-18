@@ -1,10 +1,11 @@
 # The firmware whose vendor modules vendor-needs.txt and system_dlkm-modules.load were read from:
-# Motorola's XT2401-1_CTWO_RETEU_16_W1UVS36H.61-25-5_subsidy-DEFAULT_regulatory-DEFAULT_cid50_CFC.xml.zip,
-# its boot images, and the vendor_dlkm/system_dlkm partitions of slot a from its super image
-# (simg2img of the sparse chunks, lpunpack).
-bc7c1c591ee8a811e96125b6015223b451b8fc11880634d6cbe9850f5e10e320  XT2401-1_CTWO_RETEU_16_W1UVS36H.61-25-5_subsidy-DEFAULT_regulatory-DEFAULT_cid50_CFC.xml.zip
-c5be7aecf1feabd421f89c8fcb61cd10a90f36a7f44d78c15dd1d4efb0b035a3  boot.img
-b8260b70c2ee2815fad6517ceccd72f2ca0181b44e745a737d0f452b9d9bba64  vendor_boot.img
-6d3892904e5f716d3d0bf0ba4e2b1796227f5f71b4fbdc95983e1947d4a6d9a9  init_boot.img
-14a0802c51db2d49deb8d4828b16188b6b951458ea129ff6d292573823acc71b  vendor_dlkm_a.img
-fa2577c5e78655a73cfbf74b3338bfb3cdee46d035f9ec34fba68ca4cdfabb99  system_dlkm_a.img
+# Motorola's XT2401-1_CTWO_RETEU_17_A171SUVH.42-20-1_subsidy-DEFAULT_regulatory-DEFAULT_cid50_CFC.xml.zip
+# (Android 17), its boot images, and the vendor_dlkm/system_dlkm partitions of slot a from its
+# super image (simg2img of the sparse chunks, lpunpack). flashfile.xml holds the MD5 of every
+# file of the package.
+ceaa21a4d6b1d79f6ddf165f464616a9fc9b1e38d7188a413fe189bf63da6307  flashfile.xml
+d7697c722652ec7db40f7bf23dc59c2387adecb8c81aa729c15fa56c4e887108  boot.img
+7d012912ba5ce997f80d3912d2031a233a41d87167fdfb951ceab9002b33040f  vendor_boot.img
+0707846434bcadd50915a52619997b28dbeac636df549588cfb53886a4b85a3e  init_boot.img
+cd97f2d73567f0120894d7d6e933547617ea421f0a5f28a41a3bce9f4e893eef  vendor_dlkm_a.img
+ac3dd7857056ba109951fba4857a038b0c824f038f68db99a8d7700682ca353a  system_dlkm_a.img

@@ -11,10 +11,10 @@
 # they import (vendor-needs.txt, read from those modules with modprobe --dump-modversions) and
 # fails on any difference, and every option of ctwo.config must keep the layouts they reach.
 #
-# Source: github.com/MotorolaMobilityLLC/kernel-msm, tag MMI-W1UVS36H.61-15-5 ("Merge source code
-# with GKI android14-6.1-2025-09_r28"), 6.1.145. The firmware the phone gets
-# (firmware.sha256) runs 6.1.145-android14-11 of GKI build ab14763719 from 22 Jan 2026, which is
-# that GKI release; the other tag of Android 16 for ctwo, MMI-W1UV36H.61-25, is still 6.1.128.
+# Source: github.com/MotorolaMobilityLLC/kernel-msm, tag MMI-A171SUVH.42-20-1 ("Merge source code
+# with GKI android14-6.1-2025-12_r30"), 6.1.157. The firmware the phone gets (firmware.sha256,
+# Android 17 A171SUVH.42-20-1) runs 6.1.157-android14-11 of GKI build ab16160610 from 24 Aug 2026,
+# the kernel of that tag. Its vendor is still an Android 14 build (API 34), which Halium 16 takes.
 # Patches (git format-patch), applied in prepare() in source order:
 #   0001 Halium's: the SysV IPC fields of task_struct in its reserved KMI padding (6 to 8), so
 #        CONFIG_SYSVIPC keeps the layout and the CRCs (UBports' kernel-android-common)
@@ -30,9 +30,9 @@
 # its layout (lib/modules/<release>) and with its modules.load (system_dlkm-modules.load).
 # How the boot partition gets it and where the ramdisk goes is still open (devices/README.md).
 pkgname=ctwo-kernel
-_tag=MMI-W1UVS36H.61-15-5
-_kcommit=7ad3e985942830e97946b7f275133f7583e28133
-pkgver=6.1.145
+_tag=MMI-A171SUVH.42-20-1
+_kcommit=6d1a137c0dfcaf92a9236190da15461e6eb26438
+pkgver=6.1.157
 pkgrel=1
 _krelease=$pkgver-ctwo$pkgrel
 pkgdesc="Kernel for Motorola Edge 50 Ultra: Motorola's GKI kernel android14-6.1 with the firmware's vendor module interface (draft)"
@@ -48,12 +48,12 @@ source=("kernel-msm-$_kcommit.tar.gz::$url/archive/$_kcommit.tar.gz"
         ctwo.config
         vendor-needs.txt
         system_dlkm-modules.load)
-sha256sums=('d7bd3c11444c2c5659e4d71f49f58d2ad8ab9b36007e36cc9c8dea772743aa03'
+sha256sums=('366699b0b92c3957cd732f666d79cf80b000a2bf60243c7d69d6146ecfbd4910'
             'd5105edebbdac95314335911ede543fc96da75a69c93376fab764037c80d4032'
             'ef07d0f2c67a6aedfd3e3189c3a494883a0e8198f84ab77e50e28132b95092b4'
             '1786f1b68c6d0a9d00e8c93ff17076572075d9598c9e3be5ba62196af79627d8'
             '14c781e29f1cc5d3dee91538eb899a3f43682e7ab80261f3a017ea12b8802354'
-            '7f6774ee52e3f4bc0e61a7558eaa9521e3d7a04474f21362e0d56605899675ef'
+            '550edc3bfaf00d035c9ebf685ecdfc2db6991510b279c3eeadd20cb37faea7a4'
             '239ca0a8cefc2bae38d5c3f9212417fe27940547806190ab383df4282ed87bee')
 
 _make() {
