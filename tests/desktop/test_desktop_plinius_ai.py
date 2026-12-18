@@ -1080,7 +1080,7 @@ def test_a_voice_in_the_room_keeps_the_request_waiting_only_for_a_while(ai, monk
         activity(r, a)
     utterance(r, "Starte Spotify.")
     (sid,) = listening(ai, glib)
-    assert glib.sources[sid][1] == ai.MORE
+    assert glib.sources[sid][1] == ai.MORE == 5  # seconds
     glib.fire(sid)
     assert not r.listening and run_heard(glib, taken) == ["Starte Spotify."]
 

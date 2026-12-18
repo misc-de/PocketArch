@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-ai
 pkgver=0.1
-pkgrel=38
+pkgrel=39
 pkgdesc="Voice assistant on the assistant button (prototype): local language model, speech in and out"
 arch=(any)
 license=(MIT)
@@ -68,7 +68,7 @@ source=(plinius-ai-assistant.py
 	org.plinius.Assistant-symbolic.svg
 	LICENSE
 	"${_langs[@]/%/.po}")
-sha256sums=('baf703e49e303a5f21310ba80f9213500c49b8d10482b1efb0dcd73540d1aa46'
+sha256sums=('53ff33312e311b68d5fadd9f676d2077a7a07e9f1c3e66cd320e483d71bdb5e2'
 	'97e26b8b3a2b0403bceb1dd127236a36f71102382da25ab6a2f06e602564a3ac'
 	'4242ee79a55ac2b93b70f8e32ccba1271a488c9603803d6cf6075d55a423b340'
 	'f7694f3dfcc36a4395ed87715bcb6b46b948ea50e03174f2889e48e61ab4c679'

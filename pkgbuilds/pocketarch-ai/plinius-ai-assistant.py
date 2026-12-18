@@ -5083,7 +5083,7 @@ def follow_updates(ctx, text, f, lang, rnd):
         if round_locked(rnd):
             return unlock_first(f, lang)
         return start_install(f, lang)
-    if LIST.search(text) or MORE.search(text):
+    if LIST.search(text) or MORE_ITEMS.search(text):
         ctx.at = time.monotonic()
         rnd.listen = FOLLOW_LISTEN
         return say_updates(ctx.items, lang)
@@ -5497,9 +5497,9 @@ FOREIGN = re.compile(r"\b(spiel\w*|play|album|lied|song|radio|sender|podcast|pla
                      r"mail|e-mail|sms|nachricht|schreib\w*|write|écris|uhr ist|spät|time is it|quelle heure|akku|battery|"
                      r"pon\b|ponme|reproduce|canción|emisora|temporizador|alarma|linterna|wifi|correo|mensaje|escribe|"
                      r"qué hora|batería)\b", re.I)
-MORE = re.compile(r"\b(welche noch|was noch|sonst noch|die (anderen|restlichen|übrigen)|den rest|und weiter|weitere|"
-                  r"(the )?others|what else|any more|the rest|les autres|quoi d'autre|et encore|(los|las) demás|"
-                  r"qué más|algo más|el resto|(los|las) otr[oa]s)\b", re.I)
+MORE_ITEMS = re.compile(r"\b(welche noch|was noch|sonst noch|die (anderen|restlichen|übrigen)|den rest|und weiter|weitere|"
+                        r"(the )?others|what else|any more|the rest|les autres|quoi d'autre|et encore|(los|las) demás|"
+                        r"qué más|algo más|el resto|(los|las) otr[oa]s)\b", re.I)
 AFTER = re.compile(r"^(und )?(danach|dann)\b|\b(der|den|die) nächsten?\b(?!\s+(woche|monat|tag|termin))|what('s| is) (after|next)|"
                    r"\band then\b|\bafter that\b|\bet après\b|\bensuite\b|^(y )?(después|luego)\b|\by después\b|"
                    r"\b(el|la) siguiente\b|\bdanach\b|\banschlie(ß|ss)end\b|\bals nächstes\b|\bafterwards\b|"
@@ -5691,7 +5691,7 @@ def follow_events(ctx, text, f, lang, rnd):
         return None  # "Habe ich am zweiten Januar einen Termin?" after the 4th: another day, asked anew
     n = len(ctx.items)
     dated = ctx.day is None or ctx.day[1] > 1
-    if MORE.search(text):
+    if MORE_ITEMS.search(text):
         part = ctx.items[ctx.said:ctx.said + 4]
         if not part:
             return P(lang, f, de=("Das waren alle.", "Das war's."), en="That was all.", fr="C'est tout.",

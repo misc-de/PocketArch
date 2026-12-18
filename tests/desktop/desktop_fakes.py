@@ -91,6 +91,9 @@ class FakeGLib(Proxy):
         self.slept = []
 
     def _add(self, kind, interval, func, args):
+        if not isinstance(interval, (int, float)) or isinstance(interval, bool):
+            # as the real GLib: "Must be number, not re.Pattern" (a constant shadowed by another of its name)
+            raise TypeError(f"Must be number, not {type(interval).__name__}")
         sid = self.next_id
         self.next_id += 1
         self.sources[sid] = (kind, interval, func, args)

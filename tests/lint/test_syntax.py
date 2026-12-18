@@ -280,6 +280,41 @@ def _shadowed_gettext(tree):
     return found
 
 
+def _names_bound_twice(tree):
+    """Module-level names given a value (or a def, a class) twice: the later one silently replaces the
+    earlier for every use, as a pattern named MORE once did the assistant's seconds of the same name. A
+    placeholder (NAME = None, set further down) is no value of its own."""
+    import ast
+    seen = {}
+    for node in tree.body:
+        names = []
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant) and node.value.value is None:
+            continue
+        if isinstance(node, ast.Assign):
+            for t in node.targets:
+                names += [e.id for e in (t.elts if isinstance(t, ast.Tuple) else [t]) if isinstance(e, ast.Name)]
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            names.append(node.target.id)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            names.append(node.name)
+        for name in names:
+            seen.setdefault(name, []).append(node.lineno)
+    return {name: lines for name, lines in seen.items() if len(lines) > 1}
+
+
+def test_names_bound_twice_found():
+    import ast
+    tree = ast.parse("MORE = 5\nA, B = 1, 2\ndef f(): pass\nMORE = re.compile('x')\nclass f: pass\nx: int = 1\n"
+                     "N = P = None\nN, P = 1, 2\nx: int = 2\n")
+    assert _names_bound_twice(tree) == {"MORE": [1, 4], "f": [3, 5], "x": [6, 9]}
+
+
+@pytest.mark.parametrize("f", files("python"))
+def test_python_module_names_bound_once(f):
+    import ast
+    assert not _names_bound_twice(ast.parse(f.read_bytes(), str(f)))
+
+
 @pytest.mark.parametrize("f", files("python"))
 def test_gettext_not_shadowed(f):
     import ast
