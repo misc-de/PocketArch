@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: MIT
+# AppArmor profile of the phone (plinius-apparmor), attached to the program's path: the Assistant
+# app (plinius-ai-conversations) gets it whoever starts it (Phosh, a shell).
+abi <abi/4.0>,
+include <tunables/global>
+
+# The Assistant app: its microphone button starts the voice assistant (Press on
+# org.plinius.Assistant1) on a phone without the assistant button, and stops it. The assistant
+# takes that only from this label: another app would hear what is said without the microphone's
+# permission. The label is what matters here, so everything is allowed except what would let
+# another program run its code under it:
+# - no executable mappings from places a program of the user can write to (LD_PRELOAD, GTK or GIO
+#   modules dropped into the home directory, /tmp, /dev/shm, the runtime directory). Python itself
+#   runs with -I, so PYTHONPATH and the user's site-packages are ignored;
+# - programs it starts (GNOME Settings) get their own profile or none (pux), never this label; no
+#   change of profile.
+profile plinius.ai-conversations /usr/bin/plinius-ai-conversations flags=(attach_disconnected) {
+  /{,**} rwlkm,
+  /** pux,
+  deny @{HOME}/** m,
+  deny /tmp/** m,
+  deny /var/tmp/** m,
+  deny /dev/shm/** m,
+  deny @{run}/user/** m,
+  capability,
+  network,
+  signal,
+  ptrace,
+  unix,
+  dbus,
+  mount, remount, umount, pivot_root,
+  mqueue,
+  userns,
+  io_uring,
+}
