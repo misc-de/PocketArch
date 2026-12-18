@@ -726,29 +726,39 @@ CAST_FLAGS = types.SimpleNamespace(DBusCallFlags=types.SimpleNamespace(NONE=0, N
 class Schwupp:
     """A stand-in for the session bus with Schwupp's de.cais.Schwupp.Cast1 on it."""
 
-    def __init__(self, props, fail=()):
+    def __init__(self, props, fail=(), hold=False):
         self.props = props
         self.fail = set(fail)
+        # hold: Schwupp is still starting, its answers to GetAll wait in held
+        self.hold = hold
+        self.held = []
         self.subscriptions = []
         self.unsubscribed = []
         self.calls = []
         self.pending = []
 
-    def call_sync(self, name, path, interface, method, params, *rest):
-        self.calls.append((name, path, interface, method, params.unpack()))
-        if method in self.fail:
-            raise GLib.Error("The name is not activatable")
-        return Reply(self.props)
-
     def call(self, name, path, interface, method, params, reply_type, flags, timeout, cancel,
              done):
+        if method == "GetAll":
+            self.calls.append((name, path, interface, method, params.unpack()))
+            if self.hold:
+                self.held.append(done)
+            else:
+                self.answer(done)
+            return
         self.calls.append((method, params.unpack() if params else None, flags, timeout))
         if done:
             self.pending.append((method, done))
 
+    def answer(self, done):
+        done(self, "unavailable" if "GetAll" in self.fail else Reply(dict(self.props)))
+
     def call_finish(self, result):
         if result == "failed":
             raise GLib.Error("No such device")
+        if result == "unavailable":
+            raise GLib.Error("The name is not activatable")
+        return result
 
     def signal_subscribe(self, *args):
         self.subscriptions.append(args)
@@ -888,6 +898,69 @@ def test_cast_card_while_searching_and_after(cast, tk):
     bus.props.update(Discovering=False, Error="The TV did not answer")
     card.refresh()
     assert labels(card.list) == ["No TVs found", "The TV did not answer"]
+
+
+def test_cast_card_opens_at_once_while_schwupp_starts(cast, tk):
+    from desk_fake_gtk3 import Widget
+    # Schwupp starts through D-Bus activation on the first click: seconds on the phone
+    bus = Schwupp(cast_props(), hold=True)
+    card, _box = cast_card(cast, tk, bus)
+    spinner, = [w for w in card.list.walk() if type(w) is Widget and w.called("start")]
+    assert labels(card.list) == ["Looking for TVs…"] and card.list.shown
+    assert card.list.find(Button) == [] and "StartDiscovery" not in bus.methods()
+    # A change Schwupp reports before its answer waits for that answer
+    changed = GLib.Variant("(sa{sv}as)", ("de.cais.Schwupp.Cast1",
+                                          {"State": GLib.Variant("s", "idle")}, []))
+    card.on_changed(None, None, None, None, "PropertiesChanged", changed)
+    assert labels(card.list) == ["Looking for TVs…"] and len(bus.held) == 1
+    bus.answer(bus.held.pop())
+    assert labels(card.list) == ["bedroom tv", "AirPlay", "Living Room", "Chromecast"]
+    assert ("StartDiscovery", None, 0, cast.CALL_TIMEOUT_MS) in bus.calls
+    # Its search answers too: once searching, the card does not start it again
+    bus.hold = False
+    _method, done = bus.pending[-1]
+    done(bus, "ok")
+    assert bus.methods().count("StartDiscovery") == 1
+
+
+def test_cast_card_closed_before_schwupp_answers(cast, tk):
+    bus = Schwupp(cast_props(), hold=True)
+    card, box = cast_card(cast, tk, bus)
+    box.destroy()
+    shown = list(card.list.children)
+    bus.answer(bus.held.pop())
+    # Nothing searched, nothing drawn into the card that is gone, nothing to stop
+    assert card.list.children == shown
+    assert "StartDiscovery" not in bus.methods() and "StopDiscovery" not in bus.methods()
+    # A call that answers after the card went does not ask Schwupp again
+    card.call("Disconnect", start=False)
+    loads = len(bus.calls)
+    bus.pending[-1][1](bus, "ok")
+    assert len(bus.calls) == loads
+
+
+def test_cast_card_takes_the_values_schwupp_sends(cast, common, tk):
+    bus = Schwupp(cast_props())
+    card, _box = cast_card(cast, tk, bus)
+    loads = len(bus.calls)
+    # The new values come with the signal: the rows change without asking Schwupp
+    changed = GLib.Variant("(sa{sv}as)", ("de.cais.Schwupp.Cast1", {
+        "ActiveDevice": GLib.Variant("s", "cast:lg"), "Source": GLib.Variant("s", "desktop"),
+        "State": GLib.Variant("s", "streaming")}, []))
+    card.on_changed(None, None, None, None, "PropertiesChanged", changed)
+    assert labels(card.list)[2:] == ["Living Room", "Showing the desktop"]
+    assert len(bus.calls) == loads
+    assert ["-RTMIN+11", "-x", "waybar"] in common.fake_bin.calls("pkill")
+    # A property only named as changed (invalidated) is asked for
+    gone = GLib.Variant("(sa{sv}as)", ("de.cais.Schwupp.Cast1", {}, ["Devices"]))
+    bus.props.update(Devices=[], Actions={}, Discovering=False)
+    card.on_changed(None, None, None, None, "PropertiesChanged", gone)
+    assert labels(card.list) == ["No TVs found"]
+    # Schwupp switching the desktop off
+    off = GLib.Variant("(sa{sv}as)", ("de.cais.Schwupp.Cast1",
+                                      {"DesktopAvailable": GLib.Variant("b", False)}, []))
+    card.on_changed(None, None, None, None, "PropertiesChanged", off)
+    assert labels(card.list) == ["Streaming is not available"]
 
 
 def test_cast_card_follows_schwupp_and_stops_searching_when_it_goes(cast, common, tk):

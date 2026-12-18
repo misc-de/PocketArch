@@ -52,19 +52,34 @@ class CastCard:
         self.Gtk, self.Gio, self.GLib, self.bus = gtk, gio, glib, bus
         self.props = {}
         self.available = False
+        # Whether Schwupp has answered; until then a spinner (it may have to start first, which
+        # took over 5 s on the phone: the card must not wait for it)
+        self.loaded = False
+        self.gone = False
         # What was typed of the PIN: the rows are built anew on each change Schwupp reports
         self.pin = ""
 
     def load(self):
-        try:
-            reply = self.bus.call_sync(SCHWUPP, OBJECT, PROPERTIES, "GetAll",
-                                       self.GLib.Variant("(s)", (INTERFACE,)), None,
-                                       self.Gio.DBusCallFlags.NONE, CALL_TIMEOUT_MS, None)
-            self.props = reply.unpack()[0]
-            self.available = bool(self.props.get("DesktopAvailable"))
-        except self.GLib.Error as error:
-            print("cast:", error.message, flush=True)
-            self.props, self.available = {}, False
+        """Asks Schwupp for its state without waiting; the rows follow its answer."""
+        def done(bus, result):
+            try:
+                self.props = bus.call_finish(result).unpack()[0]
+                self.available = bool(self.props.get("DesktopAvailable"))
+            except self.GLib.Error as error:
+                print("cast:", error.message, flush=True)
+                self.props, self.available = {}, False
+            first = not self.loaded
+            self.loaded = True
+            if self.gone:
+                return
+            self.show()
+            # Schwupp searches while the card is open, from its first answer on
+            if first and self.available:
+                self.call("StartDiscovery")
+
+        self.bus.call(SCHWUPP, OBJECT, PROPERTIES, "GetAll",
+                      self.GLib.Variant("(s)", (INTERFACE,)), None,
+                      self.Gio.DBusCallFlags.NONE, CALL_TIMEOUT_MS, None, done)
 
     def call(self, method, args=None, start=True):
         """Calls Schwupp without waiting; what changes comes back through its signal."""
@@ -75,7 +90,8 @@ class CastCard:
                 bus.call_finish(result)
             except self.GLib.Error as error:
                 print("cast", method + ":", error.message, flush=True)
-            self.refresh()
+            if not self.gone:
+                self.refresh()
             common.refresh_bar("cast")
 
         self.bus.call(SCHWUPP, OBJECT, INTERFACE, method, args, None, flags, CALL_TIMEOUT_MS,
@@ -91,34 +107,48 @@ class CastCard:
                                                  OBJECT, None, self.Gio.DBusSignalFlags.NONE,
                                                  self.on_changed)
         card.connect("destroy", self.on_destroy, subscription)
-        self.refresh()
-        if self.available:
-            self.call("StartDiscovery")
+        # The card is there at once, with a spinner; Schwupp's answer fills it
+        self.show()
+        self.load()
 
     def on_destroy(self, _card, subscription):
+        self.gone = True
         self.bus.signal_unsubscribe(subscription)
         if self.available:
             self.bus.call(SCHWUPP, OBJECT, INTERFACE, "StopDiscovery", None, None,
                           self.Gio.DBusCallFlags.NO_AUTO_START, CALL_TIMEOUT_MS, None, None)
 
     def on_changed(self, _bus, _sender, _path, _interface, _signal, params):
-        interface, _changed, _invalidated = params.unpack()
-        if interface == INTERFACE:
+        interface, changed, invalidated = params.unpack()
+        if interface != INTERFACE:
+            return
+        common.refresh_bar("cast")
+        if not self.loaded:
+            return  # The answer that is on its way brings it
+        # The new values come with the signal: no round trip to Schwupp for them
+        self.props.update(changed)
+        self.available = bool(self.props.get("DesktopAvailable"))
+        if invalidated or not changed:
             self.refresh()
-            common.refresh_bar("cast")
+        else:
+            self.show()
 
     def refresh(self):
+        """Schwupp's state anew, shown when it comes."""
         self.load()
+
+    def show(self):
         for child in self.list.get_children():
             self.list.remove(child)
-        if not self.available:
+        if not self.loaded:
+            self.list.pack_start(self.searching(), False, False, 0)
+        elif not self.available:
             self.list.pack_start(self.dim(_("Streaming is not available")), False, False, 0)
         else:
             tvs = desktop_tvs(self.props)
             if not tvs:
-                self.list.pack_start(self.dim(_("Looking for TVs…")
-                                              if self.props.get("Discovering")
-                                              else _("No TVs found")), False, False, 0)
+                self.list.pack_start(self.searching() if self.props.get("Discovering")
+                                     else self.dim(_("No TVs found")), False, False, 0)
             for tv in tvs:
                 self.list.pack_start(self.row(*tv), False, False, 0)
                 if streaming_here(self.props, tv[0]) and self.props.get("State") == "pin":
@@ -126,6 +156,15 @@ class CastCard:
             if self.props.get("Error"):
                 self.list.pack_start(self.dim(self.props["Error"]), False, False, 0)
         self.list.show_all()
+
+    def searching(self):
+        """A spinner and "Looking for TVs…": Schwupp starting, or searching with none found yet."""
+        row = self.Gtk.Box(spacing=8)
+        spinner = self.Gtk.Spinner()
+        spinner.start()
+        row.pack_start(spinner, False, False, 0)
+        row.pack_start(self.dim(_("Looking for TVs…")), False, False, 0)
+        return row
 
     def dim(self, text):
         label = self.Gtk.Label(label=text, xalign=0)
