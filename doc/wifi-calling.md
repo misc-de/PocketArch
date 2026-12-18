@@ -109,6 +109,17 @@ With the connection state set to 1, a Wi-Fi report followed by address and signa
 side; the modem's log shows `IPv4 ready:1`, `IKE_SA_INIT`, `IKE_AUTH`, `CHILD_SA`, the ESP path
 notification and `REGISTER_WIFI`, and oFono reports IMS as registered.
 
+Calls then run over Wi-Fi. Their SIP signalling carries
+`P-Access-Network-Info: IEEE-802.11n` and no cellular access at all, the modem keeps the tunnel
+alive with `nwadpt_path_send_keepalive_pkt`, and hanging up the Wi-Fi report hands the IMS
+connection back to the cellular network (`onPdnHandover`, `onWifiPdnOOS`). The modem does this
+whether Wi-Fi or cellular is the preferred access, so a working tunnel is used as soon as it is
+there.
+
+The state is kept by the modem, not by whoever sends the report, so the report has to follow the
+Wi-Fi: when the phone leaves the network, the modem has to be told, or it keeps offering an
+access that is gone.
+
 ### The modem's policy
 
 The modem decides with its own configuration (MCF, "ipol" settings), readable with
