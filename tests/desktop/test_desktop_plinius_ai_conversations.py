@@ -43,6 +43,12 @@ class Widget:
 
     add_suffix = append
 
+    def add_prefix(self, w):
+        self.props["prefix"] = w
+
+    def add_controller(self, c):
+        self.props.setdefault("controllers", []).append(c)
+
     def remove(self, w):
         self.children.remove(w)
 
@@ -84,6 +90,16 @@ class Bus:
 
     def __init__(self, state="idle", unit="enabled"):
         self.state, self.unit, self.subs, self.unsubs = state, unit, [], []
+        self.called, self.refuse = [], None  # Press/Stop from the microphone; refuse: the error they get
+
+    def call(self, name, path, iface, method, params, rtype, flags, timeout, cancel, cb, data):
+        assert (name, path, iface) == ("org.plinius.Assistant1", "/org/plinius/Assistant1", "org.plinius.Assistant1")
+        self.called.append(method)
+        cb(self, method, data)
+
+    def call_finish(self, result):
+        if self.refuse:
+            raise GLib.Error(self.refuse)
 
     def signal_subscribe(self, sender, iface, member, path, arg0, flags, cb, data):
         self.subs.append((iface, member, cb))
@@ -125,9 +141,10 @@ class App:
 def conv(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
     m = load_gui(SCRIPT, "plinius_ai_conversations")
-    for ns, names in ((m.Gtk, ("ListBox", "Box", "Label", "Stack", "ScrolledWindow", "Button", "MenuButton")),
+    for ns, names in ((m.Gtk, ("ListBox", "Box", "Label", "Stack", "ScrolledWindow", "Button", "MenuButton",
+                              "CheckButton", "GestureLongPress")),
                       (m.Adw, ("NavigationSplitView", "ActionRow", "StatusPage", "HeaderBar", "ToolbarView",
-                               "NavigationPage", "Clamp"))):
+                               "NavigationPage", "Clamp", "WindowTitle"))):
         for n in names:
             monkeypatch.setattr(ns, n, Widget)
     monkeypatch.setattr(m.Adw, "AlertDialog", Dialog)
@@ -209,6 +226,12 @@ def test_delete_one_or_all(history):
     assert [c["id"] for c in history.load()] == [int(RECENT * 1000)]
     history.delete()
     assert history.load() == []
+
+
+def test_delete_several(history):
+    write(history, [(OLD - 86400, [("u", "Noch eins.")])])
+    history.delete({int(OLD * 1000), int(RECENT * 1000)})
+    assert [c["id"] for c in history.load()] == [int((OLD - 86400) * 1000)]
 
 
 def test_current_is_the_newest_within_the_gap(history):
@@ -338,16 +361,20 @@ def test_titles_are_escaped_for_the_row(conv):
 
 
 @pytest.mark.parametrize("unit, days, heading, button", [
-    ("disabled", 30, "The Assistant Is Off", True),
-    ("enabled", 0, "Conversations Are Not Kept", True),
-    ("enabled", 30, "No Conversations Yet", False),
+    ("disabled", 30, "The Assistant Is Off", "Open Settings"),
+    ("enabled", 0, "Conversations Are Not Kept", "Open Settings"),
+    ("enabled", 30, "No Conversations Yet", "Talk to the Assistant"),
 ])
 def test_without_conversations_it_says_why(conv, monkeypatch, unit, days, heading, button):
     monkeypatch.setattr(conv, "history_days", lambda: days)
-    win, _bus = window(conv, unit=unit)
+    win, bus = window(conv, unit=unit)
     assert win.side_stack.props["visible_child_name"] == "empty" and win.shown is None
-    assert win.empty.props["title"] == heading and win.empty_button.props["visible"] is button
+    assert win.empty.props["title"] == heading and win.empty_button.props["label"] == button
     assert win.chat_page.props["title"] == "Conversation" and win.delete_button.props["sensitive"] is False
+    win.empty_button.signals["clicked"](win.empty_button)
+    talks = button == "Talk to the Assistant"
+    assert bus.called == (["Press"] if talks else []) and conv.GLib.spawned == ([] if talks else [["gnome-control-center", "ai"]])
+    assert win.shown == ("now" if talks else None)
 
 
 def test_settings_open_the_ai_panel(conv):
@@ -506,3 +533,205 @@ def test_the_app_presents_one_window(conv, monkeypatch):
 def test_without_the_assistant_running_its_state_is_idle(history):
     win, _bus = window(history, state=None)
     assert win.state == "idle" and not win.status.props.get("visible")
+
+
+# --- marking mode: a long press in the list, then several conversations deleted at once ---------------------
+def press(win, row):
+    """A long press on a row of the list; the gesture it went to."""
+    win.list.props["row_at_y"] = row
+    (gesture,) = win.list.props["controllers"]
+    gesture.signals["pressed"](gesture, 10.0, 25.0)
+    return gesture
+
+
+def tap(win, i):
+    win.list.signals["row-activated"](win.list, win.list.children[i])
+
+
+def marked(win):
+    return [r.props["prefix"].props["active"] if "prefix" in r.props else None for r in win.list.children]
+
+
+def header(win):
+    """What the list's header bar shows: the menu, or Cancel, the count, Select All and Delete."""
+    if not win.selecting:
+        assert win.side_header.props["title_widget"] is None and win.menu_button.props["visible"] is True
+        assert win.talk_button.props["visible"] is True
+        assert not any(b.props["visible"] for b in (win.cancel_button, win.select_all_button,
+                                                    win.delete_selected_button))
+        return None
+    assert win.side_header.props["title_widget"] is win.select_title and win.menu_button.props["visible"] is False
+    assert win.talk_button.props["visible"] is False  # Cancel is where it was
+    assert all(b.props["visible"] for b in (win.cancel_button, win.select_all_button, win.delete_selected_button))
+    return win.select_title.props["title"]
+
+
+def test_a_long_press_starts_marking(history):
+    win, _bus = window(history)
+    assert header(win) is None and marked(win) == [None, None]
+    gesture = press(win, win.list.children[1])
+    assert gesture.props["state"] is history.Gtk.EventSequenceState.CLAIMED  # the release opens nothing
+    assert gesture.props["propagation_phase"] is history.Gtk.PropagationPhase.CAPTURE
+    assert win.selected == {int(OLD * 1000)} and marked(win) == [False, True]
+    assert header(win) == "1 Selected" and win.list.props["selection_mode"] is history.Gtk.SelectionMode.NONE
+    check = win.list.children[1].props["prefix"]
+    assert check.props["can_target"] is False and "selection-mode" in check.classes
+    assert win.shown == int(RECENT * 1000)  # the chat stays where it was
+
+
+def test_taps_mark_and_unmark_the_last_unmarked_ends_marking(history):
+    win, _bus = window(history)
+    press(win, win.list.children[1])
+    tap(win, 0)
+    assert win.selected == {int(OLD * 1000), int(RECENT * 1000)} and marked(win) == [True, True]
+    assert header(win) == "2 Selected" and win.select_all_button.props["sensitive"] is False
+    assert win.shown == int(RECENT * 1000)  # a tap marks, it opens nothing
+    tap(win, 1)
+    assert marked(win) == [True, False] and header(win) == "1 Selected"
+    assert win.select_all_button.props["sensitive"] is True
+    tap(win, 0)
+    assert not win.selecting and header(win) is None and marked(win) == [None, None]
+    assert win.list.props["selection_mode"] is history.Gtk.SelectionMode.SINGLE
+    assert win.list.props["selected"] is win.list.children[0]  # the shown one is highlighted again
+    tap(win, 1)  # without marking a tap opens again
+    assert win.shown == int(OLD * 1000)
+
+
+def test_a_long_press_while_marking_marks_too(history):
+    win, _bus = window(history)
+    press(win, win.list.children[0])
+    press(win, win.list.children[1])
+    assert marked(win) == [True, True]
+    press(win, win.list.children[0])
+    assert marked(win) == [False, True] and header(win) == "1 Selected"
+
+
+def test_a_long_press_beside_the_rows_or_on_the_starting_one_marks_nothing(conv):
+    import os
+    os.makedirs(os.path.dirname(conv.HISTORY))
+    write(conv, [(OLD, [("u", "Was steht morgen an?")])])
+    win, _bus = window(conv, state="listening")
+    assert [r.conv for r in win.list.children] == ["now", int(OLD * 1000)]
+    press(win, None)
+    gesture = press(win, win.list.children[0])
+    assert not win.selecting and "state" not in gesture.props
+    press(win, win.list.children[1])
+    assert marked(win) == [None, True]  # the one starting has no box
+    tap(win, 0)
+    assert win.selected == {int(OLD * 1000)} and win.shown == "now"
+
+
+def test_cancel_ends_marking(history):
+    win, _bus = window(history)
+    press(win, win.list.children[1])
+    win.cancel_button.signals["clicked"](win.cancel_button)
+    assert not win.selecting and win.selected == set() and header(win) is None
+
+
+def test_select_all(history):
+    win, _bus = window(history)
+    press(win, win.list.children[1])
+    win.select_all_button.signals["clicked"](win.select_all_button)
+    assert marked(win) == [True, True] and header(win) == "2 Selected"
+
+
+def test_deleting_the_marked_ones_asks_first(history):
+    win, _bus = window(history)
+    write(history, [(OLD - 86400, [("u", "Noch eins.")])])
+    win.reload()
+    press(win, win.list.children[1])
+    tap(win, 2)
+    win.delete_selected_button.signals["clicked"](win.delete_selected_button)
+    dialog = answer("cancel")
+    assert dialog.props["heading"] == "Delete 2 Conversations?"
+    assert dialog.props["body"] == "They are removed from this phone."
+    assert len(history.load()) == 3 and win.selecting
+    win.delete_selected_button.signals["clicked"](win.delete_selected_button)
+    answer("delete")
+    assert [c["id"] for c in history.load()] == [int(RECENT * 1000)]
+    assert not win.selecting and header(win) is None and win.shown == int(RECENT * 1000)
+
+
+def test_deleting_one_marked_one(history):
+    win, _bus = window(history)
+    press(win, win.list.children[0])  # the one shown
+    win.delete_selected_button.signals["clicked"](win.delete_selected_button)
+    dialog = answer("delete")
+    assert dialog.props["heading"] == "Delete Conversation?" and dialog.props["body"] == "It is removed from this phone."
+    assert [c["id"] for c in history.load()] == [int(OLD * 1000)] and win.shown == int(OLD * 1000)
+    assert not win.selecting
+
+
+def test_marks_follow_the_history(history):
+    win, bus = window(history)
+    press(win, win.list.children[0])
+    tap(win, 1)
+    history.delete(int(OLD * 1000))  # it fell out of history-days
+    bus.turn(int(RECENT * 1000))
+    assert win.selected == {int(RECENT * 1000)} and marked(win) == [True] and header(win) == "1 Selected"
+    history.delete()
+    win.refresh()
+    assert not win.selecting and header(win) is None
+
+
+# --- the microphone: the assistant started from the app, for a phone without the assistant button ------------
+def mic(win):
+    return [(b.props["icon_name"], b.props["tooltip_text"]) for b in (win.talk_button, win.chat_talk_button)]
+
+
+def talk(win):
+    win.lookup_action("talk")  # the buttons go through win.talk
+    win.on_talk()
+
+
+def test_the_microphone_starts_the_assistant_in_the_conversation_going_on(history):
+    win, bus = window(history)
+    assert win.talk_button.props["action_name"] == win.chat_talk_button.props["action_name"] == "win.talk"
+    assert win.chat_talk_button.props["visible"] is False  # beside the list the list's microphone is enough
+    assert mic(win) == [("audio-input-microphone-symbolic", "Talk to the Assistant")] * 2
+    win.list.signals["row-activated"](win.list, win.list.children[1])  # an older one is open
+    win.split.props["show_content"] = False
+    talk(win)
+    assert bus.called == ["Press"]
+    assert win.shown == int(RECENT * 1000) and win.following and win.split.props["show_content"] is True
+
+
+def test_the_microphone_starts_a_new_conversation(conv):
+    import os
+    os.makedirs(os.path.dirname(conv.HISTORY))
+    write(conv, [(OLD, [("u", "Was steht morgen an?")])])
+    win, bus = window(conv)
+    talk(win)
+    assert win.shown == "now" and win.chat_page.props["title"] == "New Conversation"
+    bus.set_state("listening")
+    assert rows(win)[0] == ("now", "New Conversation", ["Now"]) and win.status.props["visible"]
+
+
+def test_while_the_assistant_is_busy_the_microphone_stops_it(history):
+    win, bus = window(history, state="working")
+    assert mic(win) == [("media-playback-stop-symbolic", "Stop the Assistant")] * 2
+    win.list.signals["row-activated"](win.list, win.list.children[1])
+    talk(win)
+    assert bus.called == ["Stop"] and win.shown == int(OLD * 1000)  # stopping opens nothing
+    bus.set_state("idle")
+    assert mic(win) == [("audio-input-microphone-symbolic", "Talk to the Assistant")] * 2
+
+
+def test_the_microphone_when_the_assistant_is_off(history):
+    win, bus = window(history, unit="disabled")
+    bus.refuse = "org.freedesktop.DBus.Error.ServiceUnknown"
+    shown = win.shown
+    talk(win)
+    dialog = answer("cancel")
+    assert dialog.props["heading"] == "The Assistant Is Off" and history.GLib.spawned == [] and win.shown == shown
+    talk(win)
+    answer("settings")
+    assert history.GLib.spawned == [["gnome-control-center", "ai"]]
+
+
+def test_the_microphone_when_the_assistant_is_not_up(history):
+    win, bus = window(history)
+    bus.refuse = "org.freedesktop.DBus.Error.ServiceUnknown"
+    talk(win)
+    dialog = Dialog.shown.pop()  # OK only closes it
+    assert dialog.props["heading"] == "The Assistant Is Not Ready" and dialog.props["body"] == "Try again in a moment."

@@ -1480,6 +1480,7 @@ def bus(ai, monkeypatch):
     monkeypatch.setattr(ai, "hotwords", lambda language, access: [])  # their own tests below
     monkeypatch.setattr(ai, "from_owner", lambda name, sender: True)  # their own tests below
     monkeypatch.setattr(ai, "name_owner", lambda name: ":1.80" if name == ai.CONVERSATIONS else None)
+    monkeypatch.setattr(ai, "peer_profile", lambda sender: ai.APP_PROFILE if sender == ":1.80" else None)
     monkeypatch.setattr(ai, "duck", lambda: calls.append("duck"))
     ai.export_phase()
     ai.CURRENT = None
@@ -2556,6 +2557,13 @@ def test_each_turn_goes_out_on_the_bus(ai, bus, clock):
 def test_no_turn_without_the_assistant_app(ai, bus, clock, monkeypatch):
     session, *_ = bus
     monkeypatch.setattr(ai, "name_owner", lambda name: None)  # the app is not open: nobody is told
+    ai.record("a", "Noch fünf Minuten.")
+    assert [e for e in session.emitted if e[3] == "Turn"] == []
+
+
+def test_no_turn_to_another_app_with_the_apps_name(ai, bus, clock, monkeypatch):
+    session, *_ = bus
+    monkeypatch.setattr(ai, "name_owner", lambda name: ":1.81")  # took org.plinius.Assistant while the app was closed
     ai.record("a", "Noch fünf Minuten.")
     assert [e for e in session.emitted if e[3] == "Turn"] == []
 
@@ -5154,14 +5162,22 @@ def test_open_file_launches_the_default_app(ai, monkeypatch, tmp_path):
 
 # --- who may speak to the assistant and for its services ---------------------------------------------------------
 class OwnerBus:
-    """GetNameOwner and GetConnectionUnixProcessID as the bus answers them."""
+    """GetNameOwner, GetConnectionUnixProcessID and GetConnectionCredentials (the AppArmor label of a name in
+    labels; a name in pids without one has none) as the bus answers them."""
 
-    def __init__(self, owners, pids=None):
-        self.owners, self.pids, self.asked = owners, pids or {}, []
+    def __init__(self, owners, pids=None, labels=None):
+        self.owners, self.pids, self.labels, self.asked = owners, pids or {}, labels or {}, []
 
     def call_sync(self, name, path, iface, method, args, rtype, flags, timeout, cancel):
         arg = args.unpack()[0]
         self.asked.append((method, arg))
+        if method == "GetConnectionCredentials":
+            if arg not in self.pids:
+                raise GLib.Error("org.freedesktop.DBus.Error.NameHasNoOwner")
+            creds = {"ProcessID": GLib.Variant("u", self.pids[arg])}
+            if arg in self.labels:
+                creds["LinuxSecurityLabel"] = GLib.Variant("ay", self.labels[arg])
+            return GLib.Variant("(a{sv})", (creds,))
         table = self.owners if method == "GetNameOwner" else self.pids
         if arg not in table:
             raise GLib.Error("org.freedesktop.DBus.Error.NameHasNoOwner")
@@ -5245,6 +5261,23 @@ def test_press_only_from_the_button_or_the_phone(ai, monkeypatch):
     assert ai.from_button(":1.24") is False    # an app whose program cannot be read
     assert ai.from_button(":1.99") is False    # not on the bus
     assert ai.from_button(None) is False
+
+
+def test_press_from_the_assistant_app_by_its_label(ai, monkeypatch):
+    labels = {":1.40": b"plinius.ai-conversations (enforce)\0", ":1.41": b"plinius.ai-conversations (complain)\0",
+              ":1.42": b"plinius.ai-conversations\n", ":1.43": b"plinius.ai-conversations2 (enforce)\0",
+              ":1.44": b"plinius.ai-conversations//&other (enforce)\0", ":1.45": b"unconfined\0"}
+    pids = {name: 40 for name in labels} | {":1.46": 40}
+    monkeypatch.setattr(ai, "SESSION", OwnerBus({}, pids, labels))
+    proc_of(ai, monkeypatch, {40: APP_SLICE + "app-gnome-org.plinius.Assistant-7.scope"}, {40: "/usr/bin/python3.14"})
+    assert ai.from_button(":1.40") is True     # the Assistant app
+    assert ai.from_button(":1.41") is True     # the profile counts, not its mode
+    assert ai.from_button(":1.42") is True     # a label without mode
+    assert ai.from_button(":1.43") is False    # another profile
+    assert ai.from_button(":1.44") is False    # a stack is not the profile itself
+    assert ai.from_button(":1.45") is False    # an app without a profile
+    assert ai.from_button(":1.46") is False    # no label at all (AppArmor off)
+    assert ai.peer_profile(":1.99") is None    # not on the bus
 
 
 def test_headset_press_only_from_wireplumber(monkeypatch, tmp_path):

@@ -48,6 +48,7 @@ written anywhere.
    Without a language model the switch first offers the recommended one for download.
 3. At its first start the assistant puts itself on a short press of the assistant button, unless a
    press has it already. From then on only Settings › Assistant Button changes the presses.
+   Without the button the microphone in the app Assistant starts a request the same way.
 
 The first row of the Assistant panel leads to the button's page. Without `pocketarch-ai` that page
 sits on the Keyboard page and the Assistant panel is not listed.
@@ -344,8 +345,13 @@ afterwards.
   voice while it listens, pulsing waves while it works.
 - **The app Assistant** shows the conversations as speech bubbles, the current one live: what was
   heard, what was said, a command carried out without a word as a small mark. A turn more than ten
-  minutes after the last starts a new conversation. Conversations can be deleted one by one or all
-  at once. The assistant sends each turn (signal `Turn`) to this app alone.
+  minutes after the last starts a new conversation. Conversations can be deleted one by one, all
+  at once, or several marked after a long press on one in the list. The assistant sends each turn
+  (signal `Turn`) to this app alone, recognized by its AppArmor label, not by its bus name. Its microphone button starts a request as the assistant button
+  does (`Press`) and becomes a stop button while the assistant listens, thinks or speaks
+  (`Stop`). The assistant takes both only from the button, from parts of the phone outside the
+  apps and from this app's AppArmor label `plinius.ai-conversations`
+  ([confinement.md](confinement.md#labels)); no other app may open the microphone through it.
 
 ## Files
 

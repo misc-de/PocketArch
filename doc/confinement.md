@@ -139,11 +139,12 @@ Some profiles confine almost nothing. They exist so that a service can tell who 
 | `plinius.calls` | `/usr/bin/gnome-calls` (Phone) | path | enforce | ofono2mm: SMS, calls and USSD without a question |
 | `plinius.wireplumber` | `/usr/bin/wireplumber` | path | enforce | ofono2mm: `Voice.CreateCall` alone, while enforced (a number dialed on a paired car or headset comes through PipeWire's hands-free gateway) |
 | `plinius.ai` | `/usr/lib/plinius-ai/plinius-ai-assistant` (voice assistant) | path | enforce | Messages: `org.plinius.Chatty1.SendSms`; Phone: `org.plinius.Calls1.Dial` |
+| `plinius.ai-conversations` | `/usr/bin/plinius-ai-conversations` (the app Assistant) | path | enforce | the voice assistant: `org.plinius.Assistant1.Press` and `Stop` (its microphone button), the conversation's turns (signal `Turn`) |
 | `plinius.ssh` | every SSH session | sshd's drop-in | complain | ofono2mm: SMS, calls, USSD (PhoneBridge's agent and `mmcli` over SSH) |
 | `plinius.phosh` | `/usr/lib/phosh/phosh` | path | complain | phoc: privileged Wayland globals |
 | `plinius.stevia` | `/usr/bin/phosh-osk-stevia` | path | complain | phoc: privileged Wayland globals |
 
-The application labels (`chatty`, `calls`, `wireplumber`, `ai`, `phosh`, `stevia`) allow
+The application labels (`chatty`, `calls`, `wireplumber`, `ai`, `ai-conversations`, `phosh`, `stevia`) allow
 everything except what would let another program run its code under them:
 
 - no executable mappings (`m`) from places a program of the person can write to: the home
@@ -152,8 +153,8 @@ everything except what would let another program run its code under them:
 - programs they start get their own profile or none (`pux`), never the label;
 - no `change_profile`.
 
-The voice assistant is a Python program; its interpreter runs with `-I`, so `PYTHONPATH` and the
-person's site-packages are ignored.
+The voice assistant and the app Assistant are Python programs; their interpreter runs with `-I`, so
+`PYTHONPATH` and the person's site-packages are ignored.
 
 `plinius.ssh` holds the session from `sshd-session` and PAM to the shell and whatever runs in it,
 as root or as the person. Programs with a profile of their own get it when the session starts

@@ -432,6 +432,9 @@ DBUS = ("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus")
 # Where the apps of an account run; what runs elsewhere (Phosh, the keyboard, a login shell) is the phone's own
 APP_SLICE = re.compile(r"/user\.slice/user-\d+\.slice/user@\d+\.service/app\.slice/")
 ASSIST = "/usr/bin/plinius-assist"  # the assistant button's program: an app (XDG autostart)
+# The Assistant app's AppArmor label (pocketarch-apparmor, attached to /usr/bin/plinius-ai-conversations):
+# its microphone button starts the assistant on a phone without the assistant button
+APP_PROFILE = "plinius.ai-conversations"
 
 
 def name_owner(name):
@@ -479,11 +482,30 @@ def from_unit(sender, units):
     return f"user@{os.getuid()}.service" in parts and parts[-1] in units
 
 
+def peer_profile(sender):
+    """The AppArmor profile of the process behind the unique bus name sender, as the bus tells it (the label
+    without its mode: "plinius.ai" of "plinius.ai (enforce)"); None without one."""
+    try:
+        creds = call(SESSION, *DBUS, "GetConnectionCredentials", GLib.Variant("(s)", (sender,)), timeout=1000)[0]
+    except (GLib.Error, TypeError):
+        return None
+    label = creds.get("LinuxSecurityLabel")
+    if label is None:
+        return None
+    text = bytes(label).decode("utf-8", "replace").rstrip("\0\n")
+    if text.endswith(")") and " (" in text:
+        text = text[:text.rindex(" (")]
+    return text
+
+
 def from_button(sender):
-    """Whether a caller of Press or Stop is the assistant button (plinius-assist) or a part of the phone outside
-    the apps: no app may open the microphone through the assistant."""
+    """Whether a caller of Press or Stop is the assistant button (plinius-assist), the Assistant app's
+    microphone button (its AppArmor label) or a part of the phone outside the apps: no other app may open
+    the microphone through the assistant."""
     p = peer(sender) if sender else None
-    return p is not None and (p[1] == ASSIST or not APP_SLICE.match(p[0]))
+    if p is None:
+        return False
+    return p[1] == ASSIST or not APP_SLICE.match(p[0]) or peer_profile(sender) == APP_PROFILE
 
 
 def prop_get(bus, name, path, iface, prop):
@@ -7002,7 +7024,10 @@ def record(kind, text=""):
         log({"history": type(e).__name__})  # a full disk must not cost the answer
         return
     app = name_owner(CONVERSATIONS) if EXPORTED else None
-    if app:  # to the Assistant app alone, not to everyone on the bus: what was said is personal
+    # To the Assistant app alone, not to everyone on the bus: what was said is personal. Its name alone is not
+    # enough (any app may take it while the Assistant app is closed); its AppArmor label is. Without the label
+    # the app still shows each turn, read from the history when the assistant's state changes.
+    if app and peer_profile(app) == APP_PROFILE:
         SESSION.emit_signal(app, ASSISTANT_PATH, ASSISTANT_NAME, "Turn", GLib.Variant("(xssd)", (conv, kind, text, now)))
 
 
@@ -7011,8 +7036,9 @@ def on_get_property(conn, sender, path, iface, name):
 
 
 def on_method_call(conn, sender, path, iface, method, params, invocation):
-    """The assistant button through plinius-assist: Press as the button does, Stop only stops. Only from the
-    button or a part of the phone: an app would hear what is said without the microphone's permission."""
+    """The assistant button through plinius-assist (or the Assistant app's microphone button): Press as the
+    button does, Stop only stops. Only from them or a part of the phone: an app would hear what is said
+    without the microphone's permission."""
     if not from_button(sender):
         invocation.return_dbus_error(ASSISTANT_NAME + ".Error.NotAllowed", "Only the assistant button may do this")
         return

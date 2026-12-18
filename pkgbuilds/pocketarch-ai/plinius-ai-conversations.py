@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3 -I
 # SPDX-License-Identifier: MIT
 """Assistant: the conversations with the voice assistant, as speech bubbles.
 
@@ -8,8 +8,12 @@ The assistant (plinius-ai-assistant) only speaks and has no window; it writes ev
 what was heard on the right, what the assistant said on the left, a command it carried out without
 a word as a small mark. The current conversation (its last turn less than ten minutes ago, the
 same gap the assistant uses) follows live, with the assistant's state (listening, thinking) at its
-end, as the light at the camera shows it. Conversations can be deleted here, one or all; how long
-they are kept is the assistant's history-days (org.plinius.ai, GNOME Settings > Assistant).
+end, as the light at the camera shows it. Its microphone button starts the assistant as the assistant button
+does (Press on org.plinius.Assistant1; the assistant takes it from this app by its AppArmor label
+plinius.ai-conversations, so the app runs with -I: nobody else's code under that label), and stops it while
+it listens, thinks or speaks; for a phone without the button. Conversations can be deleted here: the one shown, all, or
+those marked after a long press on one in the list; how long they are kept is the assistant's
+history-days (org.plinius.ai, GNOME Settings > Assistant).
 """
 
 import contextlib
@@ -27,7 +31,8 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
 
 APP_ID = "org.plinius.Assistant"
-_ = gettext.translation("plinius-ai-conversations", fallback=True).gettext
+_translation = gettext.translation("plinius-ai-conversations", fallback=True)
+_, ngettext = _translation.gettext, _translation.ngettext
 
 DATA = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "plinius-ai")
 HISTORY = os.path.join(DATA, "conversations.sqlite")
@@ -72,15 +77,16 @@ def load(path=None):
 
 
 def delete(conv=None, path=None):
-    """Delete one conversation, or all of them (conv None)."""
+    """Delete one conversation (its id), several (a collection of ids), or all of them (conv None)."""
     path = path or HISTORY
     if not os.path.exists(path):
         return
+    convs = [conv] if isinstance(conv, int) else conv
     with contextlib.closing(sqlite3.connect(path, timeout=5)) as db, db:
-        if conv is None:
+        if convs is None:
             db.execute("DELETE FROM turns")
         else:
-            db.execute("DELETE FROM turns WHERE conversation = ?", (conv,))
+            db.executemany("DELETE FROM turns WHERE conversation = ?", [(c,) for c in convs])
 
 
 def current(convs, now=None):
@@ -166,14 +172,16 @@ class Window(Adw.ApplicationWindow):
         self.rendered = 0      # its turns already in the chat
         self.following = False  # the chat shows the current conversation and moves on to the next
         self.state = "idle"
+        self.selecting, self.selected = False, set()  # marking mode (a long press in the list): the ids marked
 
         self.split = Adw.NavigationSplitView(min_sidebar_width=260, max_sidebar_width=340)
         self.set_content(self.split)
         narrow = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 600sp"))
-        narrow.add_setter(self.split, "collapsed", True)
-        self.add_breakpoint(narrow)
         self.split.set_sidebar(self.build_sidebar())
         self.split.set_content(self.build_chat())
+        narrow.add_setter(self.split, "collapsed", True)
+        narrow.add_setter(self.chat_talk_button, "visible", True)
+        self.add_breakpoint(narrow)
 
         self.subs = [
             self.bus.signal_subscribe(ASSISTANT[0], ASSISTANT[2], "Turn", ASSISTANT[1], None,
@@ -181,6 +189,7 @@ class Window(Adw.ApplicationWindow):
             self.bus.signal_subscribe(ASSISTANT[0], "org.freedesktop.DBus.Properties", "PropertiesChanged",
                                       ASSISTANT[1], None, Gio.DBusSignalFlags.NONE, self.on_props, None)]
         self.state = self.read_state()
+        self.update_talk()
         # once a minute: "now" and the times in the list move on
         self.tick = GLib.timeout_add_seconds(60, self.refresh)
         self.connect("close-request", self.on_close)
@@ -193,12 +202,31 @@ class Window(Adw.ApplicationWindow):
 
     # sidebar: the list of conversations, or why there is none
     def build_sidebar(self):
-        header = Adw.HeaderBar()
+        header = self.side_header = Adw.HeaderBar()
+        talk = Gio.SimpleAction.new("talk", None)
+        talk.connect("activate", self.on_talk)
+        self.add_action(talk)
+        self.talk_button = Gtk.Button(action_name="win.talk")
+        header.pack_start(self.talk_button)
         menu = Gio.Menu()
         menu.append(_("Open Settings"), "win.settings")
         menu.append(_("Delete All Conversations"), "win.delete-all")
-        header.pack_end(Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=menu,
-                                       tooltip_text=_("Main Menu"), primary=True))
+        self.menu_button = Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=menu,
+                                          tooltip_text=_("Main Menu"), primary=True)
+        header.pack_end(self.menu_button)
+        # marking mode: Cancel, how many are marked, mark all, delete them
+        self.cancel_button = Gtk.Button(label=_("Cancel"), visible=False)
+        self.cancel_button.connect("clicked", lambda *_a: self.stop_selection())
+        header.pack_start(self.cancel_button)
+        self.delete_selected_button = Gtk.Button(icon_name="user-trash-symbolic", visible=False,
+                                                 tooltip_text=_("Delete Selected Conversations"))
+        self.delete_selected_button.connect("clicked", self.on_delete_selected)
+        header.pack_end(self.delete_selected_button)
+        self.select_all_button = Gtk.Button(icon_name="edit-select-all-symbolic", visible=False,
+                                            tooltip_text=_("Select All"))
+        self.select_all_button.connect("clicked", self.on_select_all)
+        header.pack_end(self.select_all_button)
+        self.select_title = Adw.WindowTitle()
         for name, cb in (("settings", self.on_settings), ("delete-all", self.on_delete_all),
                          ("delete", self.on_delete)):
             action = Gio.SimpleAction.new(name, None)
@@ -206,12 +234,16 @@ class Window(Adw.ApplicationWindow):
             self.add_action(action)
         self.list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
         self.list.add_css_class("navigation-sidebar")
-        self.list.connect("row-activated", lambda _l, row: self.open(row.conv, follow=row.conv == "now" or (
-            current(self.convs) is not None and current(self.convs)["id"] == row.conv)))
+        self.list.connect("row-activated", self.on_row)
+        press = Gtk.GestureLongPress()
+        press.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)  # before the list takes the tap
+        press.connect("pressed", self.on_long_press)
+        self.list.add_controller(press)
         self.empty = Adw.StatusPage(icon_name="org.plinius.Assistant-symbolic")
         self.empty_button = Gtk.Button(label=_("Open Settings"), halign=Gtk.Align.CENTER)
         self.empty_button.add_css_class("pill")
-        self.empty_button.connect("clicked", self.on_settings)
+        self.empty_button.connect("clicked", lambda *_a: self.on_talk() if self.empty_talks else self.on_settings())
+        self.empty_talks = False  # the button below "No Conversations Yet" starts the assistant
         self.empty.set_child(self.empty_button)
         self.side_stack = Gtk.Stack()
         self.side_stack.add_named(Gtk.ScrolledWindow(child=self.list, hscrollbar_policy=Gtk.PolicyType.NEVER), "list")
@@ -226,6 +258,9 @@ class Window(Adw.ApplicationWindow):
         self.delete_button = Gtk.Button(icon_name="user-trash-symbolic", tooltip_text=_("Delete Conversation"),
                                         action_name="win.delete")
         header.pack_end(self.delete_button)
+        # on a narrow screen the chat is alone: the microphone there too (beside the list it is the list's)
+        self.chat_talk_button = Gtk.Button(action_name="win.talk", visible=False)
+        header.pack_start(self.chat_talk_button)
         self.chat = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.chat.add_css_class("chat")
         self.status = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, visible=False)
@@ -255,6 +290,10 @@ class Window(Adw.ApplicationWindow):
         while (row := self.list.get_row_at_index(0)) is not None:
             self.list.remove(row)
         self.rows = {}
+        if self.selecting:
+            self.selected &= {c["id"] for c in self.convs}  # what was deleted or fell out of history-days
+            self.selecting = bool(self.selected)
+        self.list.set_selection_mode(Gtk.SelectionMode.NONE if self.selecting else Gtk.SelectionMode.SINGLE)
         entries = list(self.convs)
         if self.state != "idle" and now is None:
             entries.insert(0, None)  # the conversation starting now, before its first turn
@@ -262,14 +301,21 @@ class Window(Adw.ApplicationWindow):
             row = Adw.ActionRow(title=GLib.markup_escape_text(title(conv)) if conv else _("New Conversation"),
                                 subtitle=when(conv["end"]) if conv else "", title_lines=1, activatable=True)
             row.conv = conv["id"] if conv else "now"
+            if self.selecting and conv:
+                # the tap goes to the row (on_row), never to the box alone
+                row.check = Gtk.CheckButton(active=row.conv in self.selected, valign=Gtk.Align.CENTER,
+                                            can_target=False)
+                row.check.add_css_class("selection-mode")
+                row.add_prefix(row.check)
             if conv is None or conv is now:
                 badge = Gtk.Label(label=_("Now"), valign=Gtk.Align.CENTER)
                 badge.add_css_class("now")
                 row.add_suffix(badge)
             self.list.append(row)
             self.rows[row.conv] = row
-        if self.shown in self.rows:
+        if self.shown in self.rows and not self.selecting:
             self.list.select_row(self.rows[self.shown])
+        self.update_selection()
         if entries:
             self.side_stack.set_visible_child_name("list")
         else:
@@ -283,16 +329,19 @@ class Window(Adw.ApplicationWindow):
             self.empty.set_title(_("The Assistant Is Off"))
             self.empty.set_description(_("Switch it on in Settings under Assistant, then press the assistant button "
                                          "and speak."))
-            self.empty_button.set_visible(True)
+            self.empty_button.set_label(_("Open Settings"))
+            self.empty_talks = False
         elif history_days() == 0:
             self.empty.set_title(_("Conversations Are Not Kept"))
             self.empty.set_description(_("Set how long they are kept in Settings under Assistant."))
-            self.empty_button.set_visible(True)
+            self.empty_button.set_label(_("Open Settings"))
+            self.empty_talks = False
         else:
             self.empty.set_title(_("No Conversations Yet"))
-            self.empty.set_description(_("Press the assistant button and speak. What you say and what the "
-                                         "assistant answers appears here."))
-            self.empty_button.set_visible(False)
+            self.empty.set_description(_("Press the assistant button or the button below and speak. What you say "
+                                         "and what the assistant answers appears here."))
+            self.empty_button.set_label(_("Talk to the Assistant"))
+            self.empty_talks = True
         self.side_stack.set_visible_child_name("empty")
 
     def open(self, conv, follow=False, navigate=True):
@@ -303,11 +352,64 @@ class Window(Adw.ApplicationWindow):
             self.shown, self.rendered = conv, 0
             while (child := self.chat.get_first_child()) is not None:
                 self.chat.remove(child)
-        if conv in self.rows:
+        if conv in self.rows and not self.selecting:
             self.list.select_row(self.rows[conv])
         self.update_chat()
         if navigate:
             self.split.set_show_content(True)
+
+    def on_row(self, _list, row):
+        """A tap on a row: in marking mode it marks or unmarks it, else its conversation opens."""
+        if self.selecting:
+            self.toggle(row.conv)
+            return
+        now = current(self.convs)
+        self.open(row.conv, follow=row.conv == "now" or (now is not None and now["id"] == row.conv))
+
+    # marking mode
+    def on_long_press(self, gesture, _x, y):
+        """A long press on a conversation starts marking with it (in marking mode: marks or unmarks it)."""
+        row = self.list.get_row_at_y(int(y))
+        if row is None or row.conv == "now":
+            return
+        gesture.set_state(Gtk.EventSequenceState.CLAIMED)  # the tap that ends it does not open or toggle
+        if self.selecting:
+            self.toggle(row.conv)
+        else:
+            self.selecting, self.selected = True, {row.conv}
+            self.reload()
+
+    def toggle(self, conv):
+        """Mark or unmark a conversation; the last one unmarked ends marking."""
+        if conv == "now":
+            return
+        self.selected ^= {conv}
+        if not self.selected:
+            self.stop_selection()
+            return
+        self.rows[conv].check.set_active(conv in self.selected)
+        self.update_selection()
+
+    def stop_selection(self):
+        self.selecting, self.selected = False, set()
+        self.reload()
+
+    def update_selection(self):
+        """The list's header bar: in marking mode Cancel, the number marked, Select All and Delete."""
+        for w in (self.cancel_button, self.select_all_button, self.delete_selected_button):
+            w.set_visible(self.selecting)
+        for w in (self.menu_button, self.talk_button):
+            w.set_visible(not self.selecting)
+        n = len(self.selected)
+        self.select_title.set_title(ngettext("{n} Selected", "{n} Selected", n).format(n=n))
+        self.side_header.set_title_widget(self.select_title if self.selecting else None)
+        self.select_all_button.set_sensitive(n < len(self.convs))
+
+    def on_select_all(self, *_a):
+        self.selected = {c["id"] for c in self.convs}
+        for conv in self.selected:
+            self.rows[conv].check.set_active(True)
+        self.update_selection()
 
     def follow(self, conv):
         """The chat moves on to the conversation going on; the list, if it is what is seen, stays."""
@@ -383,11 +485,54 @@ class Window(Adw.ApplicationWindow):
         if "State" not in changed:
             return
         self.state = changed["State"]
+        self.update_talk()
         now = self.reload()
         if self.state != "idle" and now is None and (self.following or self.shown is None):
             self.follow("now")  # a new conversation starts: the chat moves on to it
         elif self.state == "idle" and self.shown == "now" and now is None:
             self.leave_now()
+
+    # the microphone button
+    def update_talk(self):
+        """Idle: the microphone starts the assistant; listening, thinking or speaking: it stops it."""
+        idle = self.state == "idle"
+        for b in (self.talk_button, self.chat_talk_button):
+            b.set_icon_name("audio-input-microphone-symbolic" if idle else "media-playback-stop-symbolic")
+            b.set_tooltip_text(_("Talk to the Assistant") if idle else _("Stop the Assistant"))
+
+    def on_talk(self, *_a):
+        """Press as the assistant button does (Stop while it is busy); the chat goes to the conversation it
+        goes on in."""
+        method = "Press" if self.state == "idle" else "Stop"
+        self.bus.call(ASSISTANT[0], ASSISTANT[1], ASSISTANT[2], method, None, None, Gio.DBusCallFlags.NONE, 3000,
+                      None, self.talked, method)
+
+    def talked(self, bus, result, method):
+        try:
+            bus.call_finish(result)
+        except GLib.Error as e:
+            print(f"plinius-ai-conversations: {method}: {e.message}", file=sys.stderr)
+            self.unreachable()
+            return
+        if method == "Press":
+            now = current(self.convs)
+            self.open(now["id"] if now else "now", follow=True)
+
+    def unreachable(self):
+        """The assistant did not answer: switched off (Settings), or not up yet."""
+        if not assistant_on(self.bus):
+            dialog = Adw.AlertDialog(heading=_("The Assistant Is Off"),
+                                     body=_("Switch it on in Settings under Assistant."))
+            dialog.add_response("cancel", _("Cancel"))
+            dialog.add_response("settings", _("Open Settings"))
+            dialog.set_response_appearance("settings", Adw.ResponseAppearance.SUGGESTED)
+            dialog.set_default_response("settings")
+            dialog.set_close_response("cancel")
+            dialog.connect("response", lambda _d, r: self.on_settings() if r == "settings" else None)
+        else:
+            dialog = Adw.AlertDialog(heading=_("The Assistant Is Not Ready"), body=_("Try again in a moment."))
+            dialog.add_response("close", _("OK"))
+        dialog.present(self)
 
     def leave_now(self):
         """The conversation that was starting never got a turn (nothing heard): back to where it was."""
@@ -407,6 +552,20 @@ class Window(Adw.ApplicationWindow):
             return
         conv = self.shown
         self.confirm(_("Delete Conversation?"), _("It is removed from this phone."), lambda: delete(conv))
+
+    def on_delete_selected(self, *_a):
+        convs = set(self.selected)  # the button is there only while something is marked
+        n = len(convs)
+        if n == 1:
+            heading, body = _("Delete Conversation?"), _("It is removed from this phone.")
+        else:
+            heading = ngettext("Delete {n} Conversation?", "Delete {n} Conversations?", n).format(n=n)
+            body = _("They are removed from this phone.")
+
+        def gone():
+            delete(convs)
+            self.selecting, self.selected = False, set()
+        self.confirm(heading, body, gone)
 
     def on_delete_all(self, *_a):
         if not self.convs:
