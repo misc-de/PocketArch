@@ -343,7 +343,7 @@ static void wifi_read_signal(void)
 	if (!self.bus || !self.wpa_path)
 		return;
 	reply = g_dbus_connection_call_sync(self.bus, WPA_SERVICE, self.wpa_path, WPA_INTERFACE_IFACE,
-					    "SignalPoll", NULL, G_VARIANT_TYPE("(a{sv})"),
+					    "SignalPoll", NULL, NULL,
 					    G_DBUS_CALL_FLAGS_NONE, CALL_TIMEOUT_MS, NULL, &error);
 	if (!reply) {
 		g_debug("No signal level: %s", error->message);
@@ -351,7 +351,20 @@ static void wifi_read_signal(void)
 		g_clear_pointer(&self.wpa_path, g_free);
 		return;
 	}
+	if (!g_variant_n_children(reply))
+		return;
 	props = g_variant_get_child_value(reply, 0);
+	/* wpa_supplicant on this phone answers with the dictionary packed into a variant, where
+	 * its own interface promises the dictionary itself. Both are taken, and no reply type is
+	 * demanded, or the call itself would fail before anything can be read. */
+	if (g_variant_is_of_type(props, G_VARIANT_TYPE_VARIANT)) {
+		GVariant *inner = g_variant_get_variant(props);
+
+		g_variant_unref(props);
+		props = inner;
+	}
+	if (!g_variant_is_of_type(props, G_VARIANT_TYPE_VARDICT))
+		return;
 	rssi = g_variant_lookup_value(props, "rssi", G_VARIANT_TYPE_INT32);
 	noise = g_variant_lookup_value(props, "noise", G_VARIANT_TYPE_INT32);
 	if (!rssi)

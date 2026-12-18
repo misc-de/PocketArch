@@ -592,6 +592,34 @@ def test_a_poll_that_answers_without_a_level_at_all(bridge):
     assert "request 56" not in gb_lines(r.stdout)[0]
 
 
+def test_a_level_packed_into_a_variant_is_read_as_well(bridge):
+    """What wpa_supplicant answers on this phone: the dictionary inside a variant, where its
+    own interface promises the dictionary itself. Demanding the promised type read no level at
+    all, so the modem never heard how good the Wi-Fi is."""
+    r = bridge(*[x for x in wifi() if "SignalPoll" not in x],
+               f"reply|SignalPoll {WPA_IF} fi.w1.wpa_supplicant1.Interface|"
+               "(<{'rssi': <int32 -51>, 'noise': <int32 -95>}>,)",
+               "main", "--", "nm-up", "state", "gb")
+    assert "rssi=-51 snr=44" in state(r.stdout)
+    assert "request 56" in gb_lines(r.stdout)[0], "the modem is told the level"
+
+
+def test_a_poll_that_answers_with_no_value_at_all(bridge):
+    r = bridge(*[x for x in wifi() if "SignalPoll" not in x],
+               f"reply|SignalPoll {WPA_IF} fi.w1.wpa_supplicant1.Interface|()",
+               "main", "--", "nm-up", "state", "gb")
+    assert "rssi=0 snr=0" in state(r.stdout)
+    assert "request 56" not in gb_lines(r.stdout)[0]
+
+
+def test_a_poll_that_answers_with_something_else_entirely(bridge):
+    r = bridge(*[x for x in wifi() if "SignalPoll" not in x],
+               f"reply|SignalPoll {WPA_IF} fi.w1.wpa_supplicant1.Interface|('no level here',)",
+               "main", "--", "nm-up", "state", "gb")
+    assert "rssi=0 snr=0" in state(r.stdout)
+    assert "request 56" not in gb_lines(r.stdout)[0]
+
+
 def test_a_wifi_wpa_supplicant_does_not_know(bridge):
     """0 dBm sits far above every threshold the modem has, so an unread level is left unsaid."""
     replies = [x for x in wifi() if "GetInterface" not in x and "SignalPoll" not in x]

@@ -4,11 +4,15 @@
 reason is known: one field of the Wi-Fi report carried the wrong value. With the right value the
 modem resolves the operator's ePDG, completes IKE and IPsec and registers IMS over Wi-Fi; two calls
 were made that way, and the SIP header `P-Access-Network-Info` named `IEEE-802.11n` in both.
-That proof came from the probe below. `wifi-calling-bridge` is what sends the same report in the
-finished system, as the phone joins and leaves a network, and the call screen names the network
-each call runs on. Open: the switch in Settings, an answer to the modem's request for a location,
-and the daemon's own first run on the phone. This page describes MediaTek's way of doing it on the
-Volla Phone Plinius, what the modem requires, and what the daemon sends.
+That proof came from the probe below. `wifi-calling-bridge` sends the same report in the finished
+system, as the phone joins and leaves a network, and the call screen names the network each call
+runs on: a call made with nothing but the daemon running showed VoWiFi, and the call before it,
+with the tunnel down, showed VoLTE. Open: the switch in Settings, which also has to write the
+`WifiCalling` key of the voice domains and ask the modem to prefer Wi-Fi, an answer to the modem's
+request for a location, and a restart of the daemon that brings the tunnel back (the modem wants to
+see the Wi-Fi go and come, and a stop followed by a start is not that). This page describes
+MediaTek's way of doing it on the Volla Phone Plinius, what the modem requires, and what the
+daemon sends.
 
 ## How MediaTek does it
 
@@ -166,7 +170,11 @@ can run it against a scripted bus) and sends it on over the Mwi channel:
   change under 3 dB is not passed on: the modem's own thresholds are about 3 dB apart. A level
   that cannot be read is not reported at all — 0 dBm sits far above every threshold the modem has
   — and a poll that fails has the interface looked up again, since wpa_supplicant gives it a new
-  path when it restarts.
+  path when it restarts. **The modem starts no hand-over before it knows the level**: with
+  everything else reported and no level, it answers every request with ok, registers its
+  thresholds, asks for a location and then does nothing at all. wpa_supplicant answers `SignalPoll`
+  on this phone with the dictionary packed into a variant, where its own interface promises the
+  dictionary itself, so the reply type must not be demanded or there is no level to send.
 - Each slot is told only what changed since it was last told, in the order the modem wants
   (switch, association, address, level); an address that arrives before the association is
   dropped by the modem.
@@ -182,6 +190,17 @@ system, no home, and a network namespace of its own, since nothing is read from 
 `wifi-calling-bridge --monitor` is its only option: it prints what the Wi-Fi looks like on every
 change and opens no binder connection at all, so it can run next to the running service while a
 call is tested, and on a host that has no modem.
+
+### Switching it on
+
+The daemon reports the Wi-Fi; whether the modem may use it at all is the voice domains' business.
+The radio extension ([`ofono-binder-plugin-ext-mtk`](../pkgbuilds/ofono-binder-plugin-ext-mtk),
+patch 0001) carries one switch per slot on `org.plinius.Voice1` (`Wifi`, `WifiAvailable`,
+`SetEnabled`) and sends `setImsCfgFeatureValue` (VoWiFi, IWLAN) when it is on. It offers the switch
+only where `/etc/ofono/plinius-voice.conf` has `[Settings] WifiCalling=true`, which was how it was
+kept out of reach while the data path did not work; with the key there the modem answers that it
+has the capability. Two things are still nobody's: that key, and the modem's own preference
+(`setWfcProfile`, 43, 1 for Wi-Fi) — the switch in Settings has to bring both.
 
 ### The network a call runs on
 
