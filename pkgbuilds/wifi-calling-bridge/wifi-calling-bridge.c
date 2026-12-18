@@ -461,6 +461,7 @@ static void report_clear(struct report *r)
 	r->dns_count = 0;
 	r->rssi = 0;
 	r->snr = 0;
+	r->enabled = FALSE;
 	r->associated = FALSE;
 	r->address_sent = FALSE;
 	r->signal_sent = FALSE;
@@ -760,6 +761,8 @@ static GBinderLocalReply *on_indication(GBinderLocalObject *obj, GBinderRemoteRe
 
 static const char *cellular_access(void)
 {
+	gboolean plain = FALSE;
+
 	for (const char *const *path = ofono_paths; *path; path++) {
 		g_autoptr(GVariant) netreg = ofono_properties(*path, OFONO_NETREG_IFACE);
 		g_autoptr(GVariant) ims = NULL;
@@ -776,15 +779,20 @@ static const char *cellular_access(void)
 		ims = ofono_properties(*path, OFONO_IMS_IFACE);
 		if (ims)
 			registered = g_variant_lookup_value(ims, "Registered", G_VARIANT_TYPE_BOOLEAN);
-		/* Without an IMS registration a call is a plain circuit-switched one */
-		if (!registered || !g_variant_get_boolean(registered))
-			return g_strcmp0(name, "gsm") == 0 || g_strcmp0(name, "edge") == 0 ? "gsm" : "";
+		/* Without an IMS registration a call is a plain circuit-switched one. The other slot
+		 * may still carry one, so this is only remembered, never returned from here: a phone
+		 * with two SIMs has the data one registered on neither. */
+		if (!registered || !g_variant_get_boolean(registered)) {
+			if (g_strcmp0(name, "gsm") == 0 || g_strcmp0(name, "edge") == 0)
+				plain = TRUE;
+			continue;
+		}
 		if (g_strcmp0(name, "nr") == 0)
 			return "nr";
 		if (g_strcmp0(name, "lte") == 0)
 			return "lte";
 	}
-	return "";
+	return plain ? "gsm" : "";
 }
 
 static void voice_update(void)
@@ -866,6 +874,14 @@ static const char voice_introspection[] =
 	"  </interface>"
 	"</node>";
 
+/* Nobody else may own the name (the bus policy gives it to root alone), so this is the case
+ * that should never happen: better a restart than a service nobody can read */
+static void on_voice_name_lost(GDBusConnection *bus, const char *name, gpointer data)
+{
+	g_warning("Lost the bus name %s", name);
+	g_main_loop_quit(self.loop);
+}
+
 static void voice_publish(void)
 {
 	g_autoptr(GError) error = NULL;
@@ -879,7 +895,8 @@ static void voice_publish(void)
 		return;
 	}
 	self.voice_owner_id = g_bus_own_name_on_connection(self.bus, VOICE_SERVICE,
-							   G_BUS_NAME_OWNER_FLAGS_NONE, NULL, NULL, NULL, NULL);
+							   G_BUS_NAME_OWNER_FLAGS_NONE, NULL,
+							   on_voice_name_lost, NULL, NULL);
 }
 
 /*==========================================================================*
@@ -945,13 +962,16 @@ static void device_follow(const char *path)
 static void device_lookup(void)
 {
 	g_autoptr(GVariant) devices = prop_get(NM_SERVICE, NM_PATH, NM_IFACE, "Devices");
-	gsize n;
+	g_autofree char *was_device = g_strdup(self.device_path);
+	g_autofree char *was_ifname = g_strdup(self.ifname);
+	g_autofree char *found = NULL;
+	gsize n = 0;
+	/* Whether the journal already names the device, so the first look is written down too */
+	static gboolean said;
 
-	device_follow(NULL);
 	g_clear_pointer(&self.ifname, g_free);
-	if (!devices || !g_variant_is_of_type(devices, G_VARIANT_TYPE_OBJECT_PATH_ARRAY))
-		return;
-	n = g_variant_n_children(devices);
+	if (devices && g_variant_is_of_type(devices, G_VARIANT_TYPE_OBJECT_PATH_ARRAY))
+		n = g_variant_n_children(devices);
 	for (gsize i = 0; i < n; i++) {
 		const char *path = NULL;
 		g_autoptr(GVariant) child = g_variant_get_child_value(devices, i);
@@ -966,18 +986,30 @@ static void device_lookup(void)
 			continue;
 		activated = prop_get_uint(NM_SERVICE, path, NM_DEVICE_IFACE, "State", 0) ==
 			    NM_DEVICE_STATE_ACTIVATED;
-		if (!activated && self.device_path)
+		if (!activated && found)
 			continue;
 		g_free(self.ifname);
 		self.ifname = g_steal_pointer(&ifname);
-		device_follow(path);
-		g_message("Reporting %s to the modem", self.ifname);
+		g_free(found);
+		found = g_strdup(path);
 		if (activated)
 			break;
 	}
-	if (!self.device_path)
-		g_message("No Wi-Fi device to report yet");
-	wpa_path_lookup();
+
+	/* NetworkManager announces every property of its own, several times a minute, and this
+	 * runs on each of them: following the same device again would drop the subscription and
+	 * take it anew, and say so in the journal every time. */
+	if (g_strcmp0(was_device, found))
+		device_follow(found);
+	if (g_strcmp0(was_ifname, self.ifname) || !said) {
+		said = TRUE;
+		if (self.ifname)
+			g_message("Reporting %s to the modem", self.ifname);
+		else
+			g_message("No Wi-Fi device to report yet");
+	}
+	if (g_strcmp0(was_ifname, self.ifname) || !self.wpa_path)
+		wpa_path_lookup();
 }
 
 static void on_nm_devices_changed(GDBusConnection *bus, const char *sender, const char *path,
@@ -1136,14 +1168,16 @@ static gboolean on_signal(gpointer data)
 	return G_SOURCE_REMOVE;
 }
 
-static void bus_init(void)
+/* Everything the daemon needs comes over the system bus; without it there is nothing to do but
+ * end and let systemd try again, as it does for a missing radio extension */
+static gboolean bus_init(void)
 {
 	g_autoptr(GError) error = NULL;
 
 	self.bus = g_bus_get_sync(G_BUS_TYPE_SYSTEM, NULL, &error);
 	if (!self.bus) {
-		g_message("No system bus: %s", error->message);
-		return;
+		g_warning("No system bus: %s", error->message);
+		return FALSE;
 	}
 	if (!self.monitor)
 		voice_publish();
@@ -1164,6 +1198,7 @@ static void bus_init(void)
 	self.ofono_watch_id = g_bus_watch_name_on_connection(self.bus, OFONO_SERVICE,
 							     G_BUS_NAME_WATCHER_FLAGS_NONE, on_ofono_appeared,
 							     on_ofono_vanished, NULL, NULL);
+	return TRUE;
 }
 
 int main(int argc, char **argv)
@@ -1189,7 +1224,8 @@ int main(int argc, char **argv)
 	g_unix_signal_add(SIGINT, on_signal, NULL);
 	g_unix_signal_add(SIGTERM, on_signal, NULL);
 
-	bus_init();
+	if (!bus_init())
+		return 1;
 	if (!self.monitor && !modem_init())
 		return 1;
 	self.signal_timer = g_timeout_add_seconds(SIGNAL_POLL_S, on_signal_poll, NULL);

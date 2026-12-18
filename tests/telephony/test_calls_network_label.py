@@ -169,5 +169,7 @@ def test_the_names_need_no_translation(prepared):
     source = (prepared / "cui-call-display.c").read_text()
     body = function(source, "static void\nupdate_network (CuiCallDisplay *self)\n{")
     assert "_(" not in body
-    assert not re.search(r'translatable="[Tt]rue"[^<]*network',
-                         (prepared / "cui-call-display.ui").read_text())
+    ui = ET.parse(prepared / "cui-call-display.ui").getroot()
+    label = [o for o in ui.iter("object") if o.get("id") == "network"][0]
+    marked = [p.get("name") for p in label.iter() if p.get("translatable")]
+    assert marked == [], "the label carries no text that a translator would see"

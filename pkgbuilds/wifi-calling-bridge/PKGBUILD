@@ -14,8 +14,8 @@ source=(wifi-calling-bridge.c
 	wifi-calling-bridge.service
 	org.plinius.WifiCalling.conf
 	LICENSE)
-sha256sums=('c9260e83fc2b6d5ef899cc656d73e3c176080e814a892b12ae81e39c0e92c6df'
-            'b374f07c87c7e50e355d3e88373c499bb51abf4901c484b123a82d5deadf96e6'
+sha256sums=('896310c3fc387f0dad19afb2395f3487f0ff020689bd221dd4da214a38df4ac9'
+            '4b1f8bcd45ec0c982bccd8166d93173f9367922c1fffaddeb3d08910915b3ae2'
             '83c28235652ab29515e1d128423b44ff42dcf33a8bf0e87032fce815c36ea0c8'
             '1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 

@@ -84,10 +84,12 @@ static guint fake_watch(GDBusConnection *c, const char *name, GBusNameWatcherFla
 	return 1;
 }
 #define g_bus_watch_name_on_connection fake_watch
+static GBusNameLostCallback name_lost;
 static guint fake_own(GDBusConnection *c, const char *name, GBusNameOwnerFlags flags, GBusNameAcquiredCallback acq,
 		      GBusNameLostCallback lost, gpointer data, GDestroyNotify free_data)
 {
 	printf("own %s\n", name);
+	name_lost = lost;
 	return 1;
 }
 #define g_bus_own_name_on_connection fake_own
@@ -155,11 +157,13 @@ static gboolean command(char **a)
 	} else if (!strcmp(a[0], "changed")) {
 		/* changed|path: PropertiesChanged from NetworkManager; "device" and "ip4" mean
 		 * whichever object the daemon follows now */
-		const char *path = a[1];
-		if (!strcmp(path, "device"))
-			path = self.device_path;
-		else if (!strcmp(path, "ip4"))
-			path = self.ip4_path;
+		g_autofree char *path = g_strdup(a[1]);
+		if (!strcmp(a[1], "device"))
+			path = (g_free(path), g_strdup(self.device_path));
+		else if (!strcmp(a[1], "ip4"))
+			path = (g_free(path), g_strdup(self.ip4_path));
+		/* A copy: the daemon frees its own ip4_path inside the handler, and the fake bus
+		 * keeps reading the path while it looks for further subscriptions */
 		deliver(NM_SERVICE, path, PROPERTIES_IFACE, "PropertiesChanged",
 			"('org.freedesktop.NetworkManager.Device', @a{sv} {}, @as [])");
 	} else if (!strcmp(a[0], "fire")) {
@@ -176,6 +180,19 @@ static gboolean command(char **a)
 			for (; t[n] && n < 4; n++)
 				v[n + 2] = (FakeGbValue){ 'i', atoi(t[n]), 0, NULL };
 		v[1].i = a[4] ? atoi(a[4]) : n;
+		scripted_values(v, n + 2);
+		on_indication(NULL, NULL, atoi(a[2]), 0, &status, nth_slot(atoi(a[1])));
+		scripted_values(NULL, 0);
+	} else if (!strcmp(a[0], "str-ind")) {
+		/* str-ind|slot|code|s0,s1: the payload onWifiPdnOOS really carries */
+		g_auto(GStrv) t = g_strsplit(a[3], ",", -1);
+		FakeGbValue v[6] = { { 'i', 1, 0, NULL }, { 'i', 0, 0, NULL } };
+		int n = 0;
+		int status = -1;
+
+		for (; t[n] && n < 4; n++)
+			v[n + 2] = (FakeGbValue){ 's', 0, 0, t[n] };
+		v[1].i = n;
 		scripted_values(v, n + 2);
 		on_indication(NULL, NULL, atoi(a[2]), 0, &status, nth_slot(atoi(a[1])));
 		scripted_values(NULL, 0);
@@ -240,6 +257,8 @@ static gboolean command(char **a)
 			printf("slot %s connected=%d associated=%d address=%d pdn=%d\n", s->name,
 			       s->client != NULL, s->sent.associated, s->sent.address_sent, s->wifi_pdn_up);
 		}
+	} else if (!strcmp(a[0], "name-lost")) {
+		name_lost(NULL, VOICE_SERVICE, NULL);
 	} else if (!strcmp(a[0], "sigterm")) {
 		unix_handlers[SIGTERM](NULL);
 	} else {
@@ -613,8 +632,10 @@ def test_the_network_of_a_call_is_wifi_once_the_tunnel_carries_it(bridge):
 
 
 def test_the_tunnel_going_out_of_service_takes_wifi_back(bridge):
+    """onWifiPdnOOS is the one of these indications that carries strings, so nothing in it may
+    be read as an int: a daemon that tries would stop at the first field and keep the tunnel."""
     r = bridge(*wifi(), *cellular("lte"), "main", "--",
-               "nm-up", "ind|0|5|1,0", "state", "ind|0|9|0,0", "state")
+               "nm-up", "ind|0|5|1,0", "state", "str-ind|0|9|wlan0,ims", "state")
     assert "access=wifi" in states(r.stdout)[0]
     assert "access=lte" in states(r.stdout)[1]
     assert "no longer run over Wi-Fi" in r.stderr
@@ -640,8 +661,10 @@ def test_a_handover_and_an_unknown_indication_are_only_noted(bridge):
 
 
 def test_an_indication_that_is_cut_off_is_dropped(bridge):
-    r = bridge(*wifi(), "main", "--", "nm-up", "short-ind", "short-ind|1", "state")
-    assert "access=-" in state(r.stdout)
+    """Neither a payload that ends before the type nor one that ends before the count may take
+    a running tunnel away."""
+    r = bridge(*wifi(), "main", "--", "nm-up", "ind|0|5|1,0", "short-ind", "short-ind|1", "state")
+    assert "access=wifi" in state(r.stdout)
 
 
 def test_an_indication_without_a_single_value_is_not_read_as_a_zero(bridge):
@@ -751,13 +774,13 @@ def test_a_name_it_cannot_offer(bridge):
     assert "own org.plinius.WifiCalling" not in r.stdout
 
 
-def test_without_a_system_bus_it_still_tells_the_modem(bridge):
-    r = bridge(*wifi(), "main", "--", "nm-up", "state", "gb",
-               env={**os.environ, "FAKE_NO_SYSTEM_BUS": "1"})
+def test_without_a_system_bus_it_gives_up(bridge):
+    """Everything it reports comes over that bus, so a daemon without one is a daemon that can
+    only pretend: it ends and systemd tries again."""
+    r = bridge("main", "--", env={**os.environ, "FAKE_NO_SYSTEM_BUS": "1"})
     assert "No system bus" in r.stderr
-    assert "wifi=0" in state(r.stdout)
-    assert "servicemanager /dev/binder" in r.stdout
-    assert reports(gb_lines(r.stdout)[0]) == [], "without NetworkManager there is nothing to report"
+    assert "rc=1" in r.stdout
+    assert "servicemanager /dev/binder" not in r.stdout, "it does not even look for the modem"
 
 
 def test_without_a_binder_it_gives_up(bridge):
@@ -855,6 +878,11 @@ def test_the_service_runs_from_the_start_in_its_own_sandbox():
     assert "PrivateNetwork=yes" in unit, "it reads no interface, only the bus"
     assert "RestrictAddressFamilies=AF_UNIX" in unit
 
+    # The call screen asks for the name without starting the service, so systemd must know that
+    # the name belongs to it: it counts as started once the name is there, not before
+    assert "Type=dbus" in unit and "BusName=org.plinius.WifiCalling\n" in unit
+    assert "After=dbus.service" in unit
+
 
 def test_properties_of_the_wrong_kind_are_ignored(bridge):
     """A property of another type than NetworkManager's own is no value at all."""
@@ -906,3 +934,38 @@ def test_the_same_tunnel_state_twice_is_said_once(bridge):
 def test_a_bus_that_closed_under_us(bridge):
     r = bridge("emit-fails", *wifi(), "main", "--", "nm-up", "ind|0|5|1,0", "get|Access")
     assert "property Access='wifi'" in r.stdout, "the property still answers"
+
+
+def test_the_switch_is_sent_again_after_the_radio_extension_came_back(bridge):
+    """A restarted RIL knows nothing of the Wi-Fi: the switch has to precede the association,
+    so everything a slot was told must be forgotten when it dies."""
+    r = bridge(*wifi(), "main", "--", "nm-up", "gb", "died|0", "fire|2000", "gb")
+    assert reports(gb_lines(r.stdout)[0])[0] == "request 53"
+    assert reports(gb_lines(r.stdout)[1])[:2] == ["request 53", "request 52"]
+
+
+def test_the_other_slot_is_asked_when_the_first_has_no_ims(bridge):
+    """A phone with two SIMs has the data one registered on neither IMS nor voice."""
+    r = bridge(*cellular("umts", registered="false"), *cellular("lte", path="/ril_1"),
+               "main", "--", "nm-up", "state")
+    assert "access=lte" in state(r.stdout)
+
+
+def test_a_plain_call_on_the_first_slot_still_counts_when_the_second_says_nothing(bridge):
+    r = bridge(*cellular("gsm", registered="false"), "main", "--", "nm-up", "state")
+    assert "access=gsm" in state(r.stdout)
+
+
+def test_the_device_is_not_reported_anew_on_every_change_of_networkmanager(bridge):
+    """NetworkManager announces its own properties several times a minute; following the same
+    device again would drop the subscription, take it anew and say so every time."""
+    r = bridge(*wifi(), "main", "--", "nm-up",
+               "changed|/org/freedesktop/NetworkManager", "changed|/org/freedesktop/NetworkManager")
+    assert r.stderr.count("Reporting wlan0 to the modem") == 1
+    assert r.stdout.count("unsubscribe") == 0
+
+
+def test_a_bus_name_that_is_taken_away_ends_the_daemon(bridge):
+    r = bridge(*wifi(), "main", "--", "nm-up", "name-lost")
+    assert "Lost the bus name org.plinius.WifiCalling" in r.stderr
+    assert "quit" in r.stdout

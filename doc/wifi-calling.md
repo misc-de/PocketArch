@@ -179,6 +179,10 @@ The service needs nothing but `/dev/binder` and the system bus: no capabilities,
 system, no home, and a network namespace of its own, since nothing is read from `/proc/net` or
 `/sys/class/net` ([service-sandboxes.md](service-sandboxes.md)).
 
+`wifi-calling-bridge --monitor` is its only option: it prints what the Wi-Fi looks like on every
+change and opens no binder connection at all, so it can run next to the running service while a
+call is tested, and on a host that has no modem.
+
 ### The network a call runs on
 
 The daemon is the one component that sees the tunnel come and go, so it publishes what carries

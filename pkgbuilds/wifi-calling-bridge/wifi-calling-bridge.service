@@ -2,6 +2,8 @@
 Description=Reports the Wi-Fi to the modem so that calls can run over it
 # The radio extension lives in the Android container; the daemon waits for it anyway
 After=lxc-android-config.service
+# It owns org.plinius.WifiCalling, which the call screen reads
+After=dbus.service
 # Everything it reads comes over the system bus, from these three
 Wants=NetworkManager.service
 After=NetworkManager.service
@@ -9,6 +11,8 @@ After=wpa_supplicant.service
 After=ofono.service
 
 [Service]
+Type=dbus
+BusName=org.plinius.WifiCalling
 ExecStart=/usr/bin/wifi-calling-bridge
 Restart=on-failure
 RestartSec=5
