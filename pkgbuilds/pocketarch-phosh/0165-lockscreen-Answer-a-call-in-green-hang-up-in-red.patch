@@ -1,0 +1,63 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 14:07:26 +0100
+Subject: [PATCH] lockscreen: Answer a call in green, hang up in red
+
+Plinius: on the lock screen the buttons of a call took Phosh's general
+button colors: hanging up was grey like every other button, answering
+had the accent color. Phosh's stylesheet sets the background of every
+button and has no rule for destructive-action, so libcall-ui's classes
+alone don't color them.
+
+The call display's answer button is green and its hang-up button red,
+with a lighter shade while touched and a darker one while pressed, in
+GNOME's palette (green 5/4, red 4/3) with white icons.
+---
+ src/stylesheet/common.css | 31 +++++++++++++++++++++++++++++++
+ 1 file changed, 31 insertions(+)
+
+diff --git a/src/stylesheet/common.css b/src/stylesheet/common.css
+index e2398b8e..a8180ee6 100644
+--- a/src/stylesheet/common.css
++++ b/src/stylesheet/common.css
+@@ -682,6 +682,37 @@ phosh-lockscreen cui-call-display label {
+   text-shadow: 1px 1px 1.1px rgba(0, 0, 0, 0.6);
+ }
+ 
++/* Plinius: answering a call is green, hanging up red, also while touched or focused. Two classes
++ * so that these win over the general button:focus:hover and button:hover:active further down */
++cui-call-display button.image-button.suggested-action,
++cui-call-display button.image-button.destructive-action {
++  color: #ffffff;
++}
++
++cui-call-display button.image-button.suggested-action {
++  background: #26a269;
++}
++
++cui-call-display button.image-button.suggested-action:hover {
++  background: #2ec27e;
++}
++
++cui-call-display button.image-button.suggested-action:active {
++  background: #1f8655;
++}
++
++cui-call-display button.image-button.destructive-action {
++  background: #c01c28;
++}
++
++cui-call-display button.image-button.destructive-action:hover {
++  background: #e01b24;
++}
++
++cui-call-display button.image-button.destructive-action:active {
++  background: #a51d2d;
++}
++
+ phosh-lockscreen .phosh-notification-tray {
+   margin: 0 6px;
+   transition: 200ms ease;
+-- 
+2.56.1
+

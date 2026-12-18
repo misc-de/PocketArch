@@ -3,7 +3,7 @@
 
 pkgname=pocketarch-phosh
 pkgver=0.59.0
-pkgrel=83
+pkgrel=84
 pkgdesc="Phosh mobile shell with a restart button, NFC, cast and USB switches and settings for the notch, the app overview and the calendar week"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # Debug symbols in a -debug package (ALARM's makepkg.conf has !debug): perf names Phosh's functions
@@ -229,6 +229,7 @@ source=(
 	0162-app-grid-One-buzz-when-a-long-press-lifts-the-app.patch
 	0163-overview-Apps-folders-and-cards-wobble-when-the-phon.patch
 	0164-layer-surface-Keep-the-size-the-compositor-configure.patch
+	0165-lockscreen-Answer-a-call-in-green-hang-up-in-red.patch
 	phoc-ini-merge
 )
 sha256sums=('SKIP'
@@ -400,6 +401,7 @@ sha256sums=('SKIP'
 	'9bee3cc8fc92e306c5b5b9bd4baca87b5a556ee029dd5a8873c21074d877f463'
 	'55019974cbe2b7365456eac1983dbda8a2beebb38dab30d08b7b3cdcbf965c6d'
 	'3ca7d9d3f68dda459bf2f34108d74ec90e20f43022591446621bbc5ec41a17d3'
+	'525dc7c95b3afe52e718b296ffe6cfceb331de0457e52d2b47e90c8bc1b995de'
 	'f4ee3592e25f6a41fe0f3042097a060c54a09070dd3f6b55edc1905870af3be6')
 
 prepare() {
@@ -821,6 +823,8 @@ prepare() {
 	# Layer surfaces go back to the size the compositor configured: after turning the phone back
 	# to portrait the overview stayed as wide as the cards had been in landscape
 	patch -d phosh -Np1 -i "$srcdir/0164-layer-surface-Keep-the-size-the-compositor-configure.patch"
+	# A call on the lock screen: answer in green, hang up in red (both had the general button colors)
+	patch -d phosh -Np1 -i "$srcdir/0165-lockscreen-Answer-a-call-in-green-hang-up-in-red.patch"
 	# German: "WiFi" instead of "WLAN" in Phosh's own translation (msgstr lines only)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' phosh/po/de.po
 }
