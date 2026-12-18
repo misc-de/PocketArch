@@ -59,14 +59,49 @@ Conditions found so far:
   The AH matches come as modules (`ipt_ah.ko`, `ip6t_ah.ko`: `plinius-kmod` for UT's kernel,
   built with `plinius-kernel` for ours); WPFA then starts cleanly.
 
+### The modem's own path through the Wi-Fi chip
+
+The modem reaches the Wi-Fi chip through MediaTek's modem direct path (MCIF Wi-Fi, kernel module
+`mddp`; the Wi-Fi driver `gen4m` is the other end, its source for this chip is published by
+Nothing in `android_kernel_modules_nothing_mt6878`). The Wi-Fi driver tells the modem when Wi-Fi
+is on (`WSVC_DRVINFO_WIFI_ONOFF`) and gives it a transmit template for each station
+(`WSVC_DRVINFO_TXD_TEMPLATE`, with the interface name `wlan0`). Both work on this system:
+
+- `/sys/devices/virtual/misc/mddp/state` (readable without root) shows `feature(2)`
+  (`MDDP_FEATURE_MCIF_WIFI`), `wfc_feat(1)` and no abnormal flags after the modem's handshake;
+  `/proc/net/wlan/cfg` shows `MddpSupport|0x1`.
+- With the driver's info level on (`0x00:0x2f` and `0x1f:0x2f` in `/proc/net/wlan/dbgLevel`) a
+  Wi-Fi power cycle logs `power: 0`, `power: 4` and `md on end`, and every association
+  `mddpNotifyDrvTxd … name:wlan0,act:1,ret:0`.
+
 ## Where it stops
 
-With both conditions met, the modem starts the hand-over and abandons it within a millisecond:
-`WFC_WIFI_PDN_ERR_IND` with error **2015**, `onPdnHandover` −1, retries after 2/2/4/4/8/8 s, no
-IKE packets. Under Volla OS the modem reports `WFC_WFC_IND` with `wlan0` (Wi-Fi ready) at the same
-point; here that report never comes. Error 2015 is not in `com.mediatek.ims.WfcReasonInfo`, but
-belongs to the 20xx group, the modem's radio selection (2001 Wi-Fi signal lost, 2004 no suitable
-mobile network, 2006 radio path refused, …): a refusal before any tunnel, DNS or certificate step.
+With both conditions met, the modem starts the hand-over and abandons it in the same millisecond:
+`WFC_WIFI_PDN_ERR_IND` (`+EWOPDNERR`) with cause **2015** and sub-cause 0, `onPdnHandover` −1,
+retries after 2/2/4/4/8/8/16 s, no IKE packets. The cause comes from the modem's non-3GPP PDN
+reject list (`n3epc_pdn_rejct_enum`, not published); sub-cause 0 means no IKE error. Error 2015 is
+not in `com.mediatek.ims.WfcReasonInfo` either, but its 20xx group is the modem's radio selection
+(2001 Wi-Fi signal lost, 2004 no suitable mobile network, 2006 radio path refused, …): a refusal
+before any tunnel, DNS or certificate step.
+
+Under Volla OS the modem sends `WFC_WFC_IND` with `wlan0` at this point. That is not a "Wi-Fi
+ready" report but the modem's request to lock (keep awake) `wlan0`, which follows a hand-over
+that has started; it is a consequence, not the missing condition.
+
+Without effect so far: binding the modem's IMS connection as Volla OS does (`setupDataCall` with
+the IMS profile, IPv6, DNN `ims`), every Wi-Fi preference (`WFC_PREFER` 0 cellular only,
+1 Wi-Fi preferred, 2 cellular preferred, 3 Wi-Fi only), a stronger signal report.
+
+### The modem's policy
+
+The modem decides with its own configuration (MCF, "ipol" settings), readable with
+`AT+EIWLCFGGET="<name>"`. The field descriptions in the modem image's database
+(`md1_mddbmetaodb`) name the settings that refuse IMS over Wi-Fi outright, for example
+`ipol_ims_wlan_no_location_barring_enable` (no location), `ipol_ims_wlan_roaming_barring_enable`
+(roaming Wi-Fi), `ipol_ims_vodm_pref_barring_enable` (voice domain preference other than 3) and
+`ipol_ims_wlan_block_in_no_cellular_service_enable`. Right after `setWifiAssociated` the modem
+asks for a location (`onLocationRequest`); a real location has not been tried yet (only none,
+0/0 and the country alone).
 
 Compared with Volla OS and found equal or without effect: WPFA's start and version handshake,
 modem firmware, vendor image, the modules of `vendor_dlkm`, the kernel configuration (Volla's GKI
@@ -75,6 +110,9 @@ for byte (apart from the RSSI), DNS format, IPv6 address, prefix and gateway, se
 or not.
 
 ## Tools
+
+- MediaTek's MIPC message definitions (all WFC messages, their fields and enums) are public in
+  the Quectel MIPC headers (`mipc_msg_tlv_const.h`).
 
 - [`tools/mwi-probe.py`](../tools/mwi-probe.py): registers the Mwi channel through libgbinder,
   sends requests and prints every response and indication.
