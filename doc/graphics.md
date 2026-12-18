@@ -194,8 +194,8 @@ driver reports Vulkan 1.3.
   while the driver's threads still run.
 - `HYBRIS_VULKAN_DEBUG=1` logs what the swapchains do.
 
-phoc and GTK stay on OpenGL ES. The image includes `pocketarch-vkmark`, vkmark as the app
-"Vulkan Benchmark", full screen with its score on screen.
+phoc and GTK stay on OpenGL ES. `pocketarch-vkmark` (not in the image, installed with pacman)
+is vkmark as the app "Vulkan Benchmark", full screen with its score on screen.
 
 ## Desktop OpenGL
 

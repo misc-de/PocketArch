@@ -394,8 +394,7 @@ check_host
 # pocketarch-fido-nfc: FIDO keys held to the phone work in Firefox and ssh like ones on USB.
 # python-evdev: touch gestures in phonebridge (installed by the user, needs the module).
 # hybris-vulkan: Vulkan for the apps (the Android driver through libhybris; phoc and GTK stay on
-#   GLES), pocketarch-vkmark the Vulkan Benchmark in the app list to try it, full screen with its
-#   result on the screen.
+#   GLES).
 # noto-fonts-cjk: Chinese, Japanese and Korean characters (web pages, messages, contact names)
 #   instead of empty boxes; about 310 MB installed.
 # gvfs-mtp, gvfs-smb: cameras and phones on USB, Windows and NAS shares in Files (Nautilus).
@@ -426,7 +425,7 @@ packages=(base openssh sudo hybris-tls-relocate
 	pocketarch-ambient plinius-suspend pocketarch-dictate pocketarch-bluez-obex pocketarch-callfocus pocketarch-screentime pocketarch-satellite
 	pocketarch-pipewire-audio pocketarch-pipewire-pulse pocketarch-ssh pocketarch-forward pocketarch-desktop pocketarch-cardshare pocketarch-swap pocketarch-login-keyring vim pocketarch-gnome-calls pocketarch-home flatpak
 	pocketarch-crypt plinius-crypt-ramdisk pocketarch-energy pocketarch-dnsfilter pocketarch-apparmor
-	hybris-vulkan pocketarch-vkmark
+	hybris-vulkan
 	pocketarch-dictate-models furios-audio-bt-reconnect biomd-pam libgbinder-tools
 	android-headers mce-dev python-evdev pocketarch-greeter pocketarch-appaccess
 	pocketarch-fido-nfc pocketarch-speech pocketarch-speech-voice-en-us-joe pocketarch-headset pocketarch-gnome-bluetooth openscq30-cli
