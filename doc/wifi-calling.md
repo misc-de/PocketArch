@@ -78,11 +78,15 @@ is on (`WSVC_DRVINFO_WIFI_ONOFF`) and gives it a transmit template for each stat
 
 With both conditions met, the modem starts the hand-over and abandons it in the same millisecond:
 `WFC_WIFI_PDN_ERR_IND` (`+EWOPDNERR`) with cause **2015** and sub-cause 0, `onPdnHandover` −1,
-retries after 2/2/4/4/8/8/16 s, no IKE packets. The cause comes from the modem's non-3GPP PDN
-reject list (`n3epc_pdn_rejct_enum`, not published); sub-cause 0 means no IKE error. Error 2015 is
-not in `com.mediatek.ims.WfcReasonInfo` either, but its 20xx group is the modem's radio selection
-(2001 Wi-Fi signal lost, 2004 no suitable mobile network, 2006 radio path refused, …): a refusal
-before any tunnel, DNS or certificate step.
+retries after 2/2/4/4/8/8/16 s, no IKE packets. The modem's own database (`md1_mddb` in the
+modem image, LZMA from offset 0x5e) lists the IKEv2 setup errors: 1040 DNS timeout,
+1041 no DNS address, 1010/1011 certificate, 1081/1082 tunnel timeout or failure, 2006 hand-over
+protocol not matched, 2013 blocked, 2014 unknown, **2015 Wi-Fi not ready**, 2016 request in wrong
+state. Sub-cause 0 means no IKE error. So the modem's IKE part (N3SAM) finds no Wi-Fi device it
+considers ready. Its strings name two sources for that state: the Wi-Fi information the
+application processor sends (`WLC_WIFI_INFO_CONN_READY`, TLV 0x114 of `WFC_WIFI_INFO_NTF`,
+`set wlan_ready`) and the modem's Wi-Fi proxy (`nwadpt_wifiproxy_cb_ind`, `/dev/ccci_wifi_proxy`,
+held by rild).
 
 Under Volla OS the modem sends `WFC_WFC_IND` with `wlan0` at this point. That is not a "Wi-Fi
 ready" report but the modem's request to lock (keep awake) `wlan0`, which follows a hand-over
@@ -99,9 +103,11 @@ The modem decides with its own configuration (MCF, "ipol" settings), readable wi
 (`md1_mddbmetaodb`) name the settings that refuse IMS over Wi-Fi outright, for example
 `ipol_ims_wlan_no_location_barring_enable` (no location), `ipol_ims_wlan_roaming_barring_enable`
 (roaming Wi-Fi), `ipol_ims_vodm_pref_barring_enable` (voice domain preference other than 3) and
-`ipol_ims_wlan_block_in_no_cellular_service_enable`. Right after `setWifiAssociated` the modem
-asks for a location (`onLocationRequest`); a real location has not been tried yet (only none,
-0/0 and the country alone).
+`ipol_ims_wlan_block_in_no_cellular_service_enable`. Read on this phone, none of them is set;
+`ipol_ims_cs_pref_enable` is 1, `iwlan_op_id` is −1 and the ePDG list (`AT+EWOCFGGET`
+`epdg_fqdn`, `select_info`) is empty, so the modem builds the ePDG name from the IMSI. Right after
+`setWifiAssociated` the modem asks for a location (`onLocationRequest`); a real location has not
+been tried yet (only none, 0/0 and the country alone).
 
 Compared with Volla OS and found equal or without effect: WPFA's start and version handshake,
 modem firmware, vendor image, the modules of `vendor_dlkm`, the kernel configuration (Volla's GKI
