@@ -1,0 +1,51 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 14:07:26 +0100
+Subject: [PATCH] style: Answer a call in green, hang up in red
+
+Plinius: the answer button of a call had the accent color, blue by
+default and red with a red accent. libadwaita draws a destructive
+button as red text on a faint red, so the hang-up button was hardly
+red either.
+
+The call display's answer button takes libadwaita's success colors,
+the hang-up button its destructive colors as a solid button, whatever
+the accent color. While touched or pressed the hang-up button is shaded
+the way libadwaita shades a suggested button.
+---
+ src/style.css | 22 ++++++++++++++++++++++
+ 1 file changed, 22 insertions(+)
+
+diff --git a/src/style.css b/src/style.css
+index 21f4853..f92adfc 100644
+--- a/src/style.css
++++ b/src/style.css
+@@ -28,3 +28,25 @@ keypad > grid > button, .dial-button, .delete-button .rounded-button {
+ .no-background {
+   background: none;
+ }
++
++/* Plinius: answering a call is green, hanging up red, whatever the accent color. libadwaita
++ * draws a destructive button as red text on a faint red: here it is solid red like the green
++ * one, and lighter or darker while touched the way libadwaita shades a suggested button */
++cui-call-display button.image-button.suggested-action {
++  background-color: var(--success-bg-color);
++  color: var(--success-fg-color);
++}
++
++cui-call-display button.image-button.destructive-action {
++  background-color: var(--destructive-bg-color);
++  color: var(--destructive-fg-color);
++}
++
++cui-call-display button.image-button.destructive-action:hover {
++  background-image: image(color-mix(in srgb, currentColor 10%, transparent));
++}
++
++cui-call-display button.image-button.destructive-action:active,
++cui-call-display button.image-button.destructive-action.keyboard-activating {
++  background-image: image(rgb(0 0 6 / 20%));
++}
+-- 
+2.56.1
+

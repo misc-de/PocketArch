@@ -2,8 +2,8 @@
 
 pkgname=pocketarch-gnome-calls
 pkgver=51.1
-pkgrel=16
-pkgdesc="GNOME Calls that doesn't lose an emergency call, dials through the SIM slot with a SIM and dials for no other program"
+pkgrel=17
+pkgdesc="GNOME Calls that doesn't lose an emergency call, dials through the SIM slot with a SIM, dials for no other program and answers in green"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview and tests
 url="https://gitlab.gnome.org/GNOME/calls"
 license=(GPL-3.0-or-later)
@@ -29,6 +29,7 @@ source=(
 	0004-new-call-box-The-dial-pad-grows-with-the-page-in-its.patch
 	0005-emergency-calls-List-the-numbers-of-the-country-not-.patch
 	0006-application-Other-programs-fill-in-the-dial-pad-only.patch
+	0007-style-Answer-a-call-in-green-hang-up-in-red.patch
 )
 sha256sums=('SKIP'
             'SKIP'
@@ -37,7 +38,8 @@ sha256sums=('SKIP'
             'b73fdc69abb0a84d7d720344f4edf4d5a9e44fb74b172965e4b639b02dd7a2b9'
             'f60a79bf19e1ab7d9cabd9ed4af0de9cf802c9af254f08d929fcb1552f1220eb'
             '43d6536bf34dc24818ed34a3aea211e5bbf9085352892f8b27a3cea51e598b8a'
-            'dc75f7923f61f8324560268e627c38d46b1e8600720eded1b10836b6eb39644d')
+            'dc75f7923f61f8324560268e627c38d46b1e8600720eded1b10836b6eb39644d'
+            '4ba73dda95d2ac7cfe70b87e53923141615a37d282621122feaff227e094094d')
 
 prepare() {
 	# With another call up an emergency call was dropped without a word, success was reported
@@ -58,6 +60,9 @@ prepare() {
 	# programs ask for now waits in the dial pad for a tap on Call. org.plinius.Calls1.Dial dials
 	# at once, for the voice assistant (AppArmor profile plinius.ai) only
 	patch -d calls -Np1 -i "$srcdir/0006-application-Other-programs-fill-in-the-dial-pad-only.patch"
+	# Answering had the accent color, hanging up was red text on a faint red: now solid green and
+	# solid red, whatever the accent color
+	patch -d calls -Np1 -i "$srcdir/0007-style-Answer-a-call-in-green-hang-up-in-red.patch"
 }
 
 build() {
