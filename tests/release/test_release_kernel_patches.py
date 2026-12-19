@@ -66,6 +66,11 @@
 # static mutex of hci_core.c, and GRO uses 6.1.195's gro_pull_from_frag0(), which falls back to
 # pskb_may_pull() once frag0_len is cleared.
 #
+# 6.1.196-1: header_ops->parse keeps two parameters (the bonding fix that adds one is not taken),
+# xfrm_state and pci_dev keep their genksyms view, advertising sets stay addressed by their instance
+# (android14-6.1 has no adv->handle), and the maple tree fix for an emptied tree is ported to
+# mas_next_slot()/mas_prev_slot().
+#
 # 6.1.194: sk_buff keeps vlan_present (the vendor modules have the old VLAN helpers compiled in)
 # and GRO compares the protocol on that check (CVE-2026-143201); l2cap_conn_del() cancels the
 # works, which take conn->lock since 6.1.194, before it takes the lock, and deletes the HCI
@@ -97,6 +102,7 @@ FILES = {
     "include/linux/if_vlan.h", "include/linux/refcount.h", "include/linux/skbuff.h",
     "include/net/bluetooth/hci.h", "include/net/bluetooth/hci_core.h",
     "include/net/bluetooth/l2cap.h", "include/net/bluetooth/mgmt.h", "include/net/gro.h",
+    "lib/maple_tree.c", "net/bluetooth/hci_sync.c", "net/ethernet/eth.c",
     "net/bluetooth/hci_conn.c", "net/bluetooth/hci_core.c", "net/bluetooth/hci_event.c",
     "net/bluetooth/iso.c", "net/bluetooth/l2cap_core.c", "net/bluetooth/l2cap_sock.c",
     "net/bluetooth/mgmt.c", "net/bluetooth/sco.c", "net/bluetooth/smp.c", "net/core/filter.c",
@@ -140,6 +146,9 @@ KMI_TYPES = {
     ("struct", "mr_mfc"): "include/linux/mroute_base.h",
     ("struct", "tcp_request_sock"): "include/linux/tcp.h",
     ("struct", "xfrm_translator"): "include/net/xfrm.h",
+    ("struct", "xfrm_state"): "include/net/xfrm.h",
+    ("struct", "pci_dev"): "include/linux/pci.h",
+    ("struct", "header_ops"): "include/linux/netdevice.h",
 }
 
 pytestmark = pytest.mark.slow
@@ -974,3 +983,70 @@ def test_hci_conn_sends_the_broadcast_code_and_wipes_it(trees):
     done = function(src, "create_big_complete")
     assert done.rstrip().endswith("hci_conn_put(conn);\n\tkfree_sensitive(bc);")
     assert "bc->encryption" in function(src, "create_big_sync")
+
+
+def test_header_parse_keeps_its_two_parameters(trees):
+    # The vendor modules import eth_header_parse() and have dev_parse_header() compiled in: a third
+    # parameter would put haddr where the kernel reads dev
+    _, new, _ = trees
+    ops = KMI.definitions((new / "include/linux/netdevice.h").read_text())[("struct", "header_ops")]
+    assert "int (*parse)(const struct sk_buff *skb, unsigned char *haddr);" in ops
+    assert "return dev->header_ops->parse(skb, haddr);" in inline_body(
+        (new / "include/linux/netdevice.h").read_text(), "dev_parse_header")
+    assert re.search(r"^int eth_header_parse\(const struct sk_buff \*skb, unsigned char \*haddr\)$",
+                     (new / "net/ethernet/eth.c").read_text(), re.M)
+    # The loop the reverted fix bounds needs stacked bonding or team devices
+    config = (KPKG / "config").read_text()
+    assert "# CONFIG_BONDING is not set" in config and "# CONFIG_NET_TEAM is not set" in config
+
+
+def test_xfrm_gc_list_has_storage_of_its_own(trees):
+    # 6.1.196's fix: gclist no longer shares bydst, which RCU readers may still walk; the new
+    # member is added at the end, bydst stays where the union was
+    _, new, _ = trees
+    src = (new / "include/net/xfrm.h").read_text()
+    body = src[src.index("struct xfrm_state {"):]
+    body = body[:body.index("\n};\n")]
+    real = body[body.index("#else"):]
+    assert real.index("struct hlist_node\tbydst;") < real.index("struct hlist_node\tbysrc;")
+    assert body.rstrip().endswith("struct hlist_node\tgclist;\n#endif")
+    assert body.count("gclist;") == 2  # the union of the genksyms view and the own member
+
+
+def test_pci_dev_firmware_bus_number_in_padding(trees):
+    _, new, _ = trees
+    src = (new / "include/linux/pci.h").read_text()
+    body = src[src.index("struct pci_dev {"):]
+    body = body[:body.index("\n};\n")]
+    assert "#define PCI_NUM_RESET_METHODS 7" in src  # 7 bytes, the 8th is padding
+    after = body[body.index("u8 reset_methods[PCI_NUM_RESET_METHODS];"):]
+    assert after.index("unsigned char\tfw_sec_busnr;") < after.index("ANDROID_KABI_RESERVE(1);")
+    assert body.count("fw_sec_busnr") == 1
+
+
+def test_advertising_sets_are_addressed_by_their_instance(trees):
+    # android14-6.1's adv_info has no handle apart from the instance
+    _, new, _ = trees
+    adv = KMI.definitions((new / "include/net/bluetooth/hci_core.h").read_text())[("struct", "adv_info")]
+    assert "handle" not in adv
+    assert "adv->handle" not in (new / "net/bluetooth/hci_sync.c").read_text()
+
+
+def test_maple_tree_restart_into_a_tree_without_nodes(trees):
+    # Port of "maple_tree: fix rcu reader NULL dereference after the tree is emptied" to
+    # android14-6.1's iterators: a restart after a dead node that finds no node ends the walk
+    _, new, _ = trees
+    src = (new / "lib/maple_tree.c").read_text()
+    assert "mas_rewalk_if_dead" not in src
+    for name, end in (("mas_next_slot", "return mas_next_no_node(mas);"),
+                      ("mas_prev_slot", "entry = mas_prev_no_node(mas, save_point, min);")):
+        m = re.search(rf"^(?:static )?void \*{name}\(struct ma_state \*mas, [^)]*\)\n\{{\n", src, re.M)
+        assert m, name
+        body = src[m.end():src.index("\n}\n", m.end())]
+        dead = body[body.index("\ndead:\n"):]
+        assert dead.index("mas_rewalk(mas, save_point);") < dead.index(
+            "if (likely(mas_searchable(mas)))\n\t\tgoto retry;") < dead.index(end), name
+        # Every dead node goes there, none restarts on its own
+        assert body.count("goto retry;") == 1, name
+    # Both helpers come before their callers
+    assert src.index("static inline void *mas_next_no_node(") < src.index("static void *mas_prev_slot(")

@@ -32,8 +32,8 @@
 # plinius-kernel-avb puts a boot.img into the AVB data of a boot partition; image/mkimage.sh uses it
 # too, for the image's boot.img: a new system starts with this kernel, an older one as fallback.
 pkgname=plinius-kernel
-_kcommit=4ff817489725197602ce06e9849e56f1bdea22c5
-pkgver=6.1.195
+_kcommit=f6350d4880ac95f7a1b332ac7615458dfa8b947d
+pkgver=6.1.196
 pkgrel=1
 _krelease=$pkgver-plinius$pkgrel
 pkgdesc="Kernel for Volla Phone Plinius: Halium kernel on android14-6.1 with the prebuilt MediaTek modules' interface"
@@ -61,7 +61,7 @@ source=("plinius-kernel-$_kcommit.tar.gz::$url/archive/$_kcommit.tar.gz"
         plinius-backlight.c
         plinius-novt.c
         plinius-btsuspend.c)
-sha256sums=('9342db881cdb45021524e7970573b46d065281263a569b85c102bd3f2ef9bd20'
+sha256sums=('6c3f80e2bffafb49b315dec143e7c4ac0fe220749dde6d452f6854ab42c611c4'
             '00d3c30120119f4440872f67bbc4a0bf3b09183836808c1550dfad6dedda19b2'
             'df1e4652b80fd5c4704a64eea6294c7530d8e21ab99426740095d5c7fed028b4'
             '94dade8930576dbf267b40fa355fcf7068853f51ccc4f88b491a867cd98c07e3'

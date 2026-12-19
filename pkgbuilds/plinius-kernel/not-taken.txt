@@ -12,6 +12,12 @@
 # needs the bpf_map_owner of linux-6.1.y; android14-6.1 keeps its embedded map->owner for the KMI.
 # 52d57d421fcc (KEYS: datalen and quotalen as unsigned int) is reverted for the struct key layout;
 # the vendor modules use the inline key state helpers, the fix only covered a quota refund leak.
+# From 6.1.196: 0fefb9e98542 (bonding: header_ops->parse gets a net_device) is reverted, its new
+# parameter would change the calling convention with the vendor modules; neither bonding nor team
+# is built. Kept at the android14-6.1 state, without the code these 6.1.196 fixes change: arm_scmi
+# has no protocol table registration (68953a84117c), L2CAP no receive buffer accounting
+# (fa2c7eefe55d), advertising sets no handle apart from the instance (6f645d62b5f7 and
+# e5f3e5d9dbed reverted), f2fs already had the state of c6923204605e and 5c0949f81a1e.
 0352b588ed92f748b4c1b6114c1f0bccd7cded25
 07186956b80b70d20035fa89c8c5ea200abc6c44
 0721a4f85d12a364002a9476c84b930fbc993f83
@@ -21,6 +27,7 @@
 0e52d6f012335b99d072caf74505a190300d02f6
 0f3b00763dae90e94eed94a39d32d252d8750e9d
 0fa8630506f36374911772647bc5bcfeb47c5195
+0fefb9e98542473d8f65b6a0723fef0898afb54c
 10308ce496f59536fcff93e1b17f40524b4878d7
 10fae57504ee0ef791d145278b339184cd9db45f
 128aa24b355690e76babcaa463c29618b20a4ac9
