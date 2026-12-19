@@ -72,6 +72,15 @@ def test_a_supported_phone_has_all_its_files(device, fake_bin):
         assert re.search(r"^[0-9a-f]{64}  \S+$", (there / name).read_text(), re.M), name
     for name in ("DEVICE_HOSTNAME", "DEVICE_IMAGE", "DEVICE_UT_URL"):
         assert conf(device, name, fake_bin), name
+    assert (there / "packages").is_file()
+
+
+LISTED = [d for d in DEVICES if (REPO / "devices" / d / "packages").is_file()]
+
+
+@pytest.mark.parametrize("device", LISTED)
+def test_a_package_list_names_only_own_packages(device):
+    # Also on a planned phone, once its device package exists
     packages = package_list(device)
     assert len(packages) == len(set(packages))
     # Only packages of ours, and none that every phone gets anyway
@@ -80,10 +89,24 @@ def test_a_supported_phone_has_all_its_files(device, fake_bin):
     assert not set(packages) & set(shared.group(1).split())
 
 
-@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("device", LISTED)
+def test_each_phone_has_one_device_package_on_the_base(device):
+    (name,) = [p for p in package_list(device) if p.endswith("-device")]
+    pkgbuild = (PKG / name / "PKGBUILD").read_text()
+    assert re.search(r"^depends=\(.*'pocketarch-base>=", pkgbuild, re.M)
+    # health-hal-bridge and the like run as the users of the phone's ueventd.rc
+    assert re.search(r"^provides=\(pocketarch-android-users\)$", pkgbuild, re.M)
+    assert list((PKG / name).glob("*.sysusers"))
+    # Never two device packages on one phone
+    others = {p for d in LISTED if d != device for p in package_list(d) if p.endswith("-device")}
+    declared = set(re.search(r"^conflicts=\((.*)\)$", pkgbuild, re.M).group(1).replace("'", "").split())
+    assert all(any(c == o or c.startswith(o + "<") for c in declared) or
+               re.search(rf"^conflicts=\(.*\b{name}\b", (PKG / o / "PKGBUILD").read_text(), re.M)
+               for o in others)
+
+
+@pytest.mark.parametrize("device", LISTED)
 def test_the_device_package_speaks_the_binder_protocol_of_its_halium(device, fake_bin):
-    if conf(device, "DEVICE_STATUS", fake_bin) != "supported":
-        pytest.skip("planned")
     confs = [c for p in package_list(device)
              for c in (PKG / p).glob("*.gbinder.conf")]
     levels = [level for c in confs for level in re.findall(r"^ApiLevel=(\d+)$", c.read_text(), re.M)]

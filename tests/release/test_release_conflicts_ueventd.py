@@ -111,6 +111,16 @@ def test_root_stays_root(tmp_path):
         'ACTION=="add|change", KERNEL=="x", OWNER="root", GROUP="aid_system", MODE="0600"']
 
 
+def test_hypervisor_nodes_for_owner_and_group_only():
+    # Every user could start virtual machines through them; the GPU stays open, apps draw on it
+    u = load_script(UEVENTD)
+    assert list(u.rules(["/dev/gunyah 0666 root root\n", "/dev/hab 0666 system system\n",
+                         "/dev/kgsl-3d0 0666 system system\n"])) == [
+        'ACTION=="add|change", KERNEL=="gunyah", OWNER="root", GROUP="root", MODE="0660"',
+        'ACTION=="add|change", KERNEL=="hab", OWNER="aid_system", GROUP="aid_system", MODE="0660"',
+        'ACTION=="add|change", KERNEL=="kgsl-3d0", OWNER="aid_system", GROUP="aid_system", MODE="0666"']
+
+
 def test_unknown_android_id_stops(tmp_path):
     rc = tmp_path / "ueventd.rc"
     rc.write_text("/dev/x 0660 nosuchuser system\n")

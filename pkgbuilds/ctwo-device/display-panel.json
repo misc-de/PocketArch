@@ -1,0 +1,14 @@
+{
+  "name": "Motorola Edge 50 Ultra",
+  "x-res": 1220,
+  "y-res": 2712,
+  "width": 69,
+  "height": 154,
+  "border-radius": 68,
+  "cutouts": [
+    {
+      "name": "camera",
+      "path": "M 554 0 H 666 V 125 H 554 Z"
+    }
+  ]
+}

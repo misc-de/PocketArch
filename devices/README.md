@@ -39,7 +39,8 @@ DEVICE=ansuz image/mkimage.sh -a ... -P -k ...
 | `DEVICE_IMAGE` | file name of the image in `build/` |
 | `DEVICE_UT_URL` | where the Ubuntu Touch builds are |
 
-A planned phone has only `device.conf`, with the first four variables.
+A planned phone has `device.conf` with the first four variables, and `packages` once its device
+package exists.
 
 ## Names of packages
 

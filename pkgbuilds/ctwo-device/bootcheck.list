@@ -1,0 +1,25 @@
+# Boot chain of the Edge 50 Ultra for plinius-bootcheck (doc/security.md): what runs before the
+# kernel on a Qualcomm SM8635, then the Android boot partitions, all of the active slot ("@slot").
+# Partition names as the phone lists them (/dev/block/by-name, 2026-12-19). The other slot is not
+# judged, so updates of the Android left there raise no alarm.
+/dev/disk/by-partlabel/xbl@slot
+/dev/disk/by-partlabel/xbl_config@slot
+/dev/disk/by-partlabel/shrm@slot
+/dev/disk/by-partlabel/aop@slot
+/dev/disk/by-partlabel/aop_config@slot
+/dev/disk/by-partlabel/tz@slot
+/dev/disk/by-partlabel/hyp@slot
+/dev/disk/by-partlabel/devcfg@slot
+/dev/disk/by-partlabel/keymaster@slot
+/dev/disk/by-partlabel/cpucp@slot
+/dev/disk/by-partlabel/cpucp_dtb@slot
+/dev/disk/by-partlabel/qupfw@slot
+/dev/disk/by-partlabel/uefi@slot
+/dev/disk/by-partlabel/uefisecapp@slot
+/dev/disk/by-partlabel/abl@slot
+/dev/disk/by-partlabel/boot@slot
+/dev/disk/by-partlabel/vendor_boot@slot
+/dev/disk/by-partlabel/init_boot@slot
+/dev/disk/by-partlabel/dtbo@slot
+/dev/disk/by-partlabel/vbmeta@slot
+/dev/disk/by-partlabel/vbmeta_system@slot
