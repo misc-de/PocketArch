@@ -53,7 +53,9 @@ Every turn (what was heard, what it said, a command carried out without a word) 
 history ~/.local/share/plinius-ai/conversations.sqlite and as the signal Turn to the Assistant app alone
 (plinius-ai-conversations) shows the conversations, the current one live. A turn more than ten minutes after
 the last starts a new conversation; conversations older than history-days (org.plinius.ai) are dropped, 0
-keeps none. Unlike the log, the history holds what was said, personal data included: it stays in the user's
+keeps none. Twenty seconds after a round with nothing more to do, the model sums the conversation going on up
+in a few words (its title, table titles; the app shows it in place of what was said first); a new request
+cuts that short. Unlike the log, the history holds what was said, personal data included: it stays in the user's
 home and nowhere else.
 The button is plinius-assist's: the press set for the voice assistant in GNOME Settings > Assistant Button
 (org.plinius.assistant-button, short, double or long) calls Press on org.plinius.Assistant1. The first start
@@ -6997,6 +6999,9 @@ def history_db(path=None):
     db.execute("CREATE TABLE IF NOT EXISTS turns (id INTEGER PRIMARY KEY AUTOINCREMENT, conversation INTEGER NOT NULL, "
                "at REAL NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL)")
     db.execute("CREATE INDEX IF NOT EXISTS turns_conversation ON turns (conversation)")
+    # what a conversation is about, a few words of the model's (make_title); upto: its last turn then
+    db.execute("CREATE TABLE IF NOT EXISTS titles (conversation INTEGER PRIMARY KEY, title TEXT NOT NULL, "
+               "upto INTEGER NOT NULL)")
     return db
 
 
@@ -7019,16 +7024,130 @@ def record(kind, text=""):
                 conv = int(now * 1000)
                 db.execute("DELETE FROM turns WHERE conversation IN (SELECT conversation FROM turns "
                            "GROUP BY conversation HAVING MAX(at) < ?)", (now - days * 86400,))
+                db.execute("DELETE FROM titles WHERE conversation NOT IN (SELECT conversation FROM turns)")
             db.execute("INSERT INTO turns (conversation, at, kind, text) VALUES (?, ?, ?, ?)", (conv, now, kind, text))
     except (sqlite3.Error, OSError) as e:
         log({"history": type(e).__name__})  # a full disk must not cost the answer
         return
+    send_turn(conv, kind, text, now)
+
+
+def send_turn(conv, kind, text, at):
+    """A turn (or kind t: the conversation's new title) to the Assistant app."""
     app = name_owner(CONVERSATIONS) if EXPORTED else None
     # To the Assistant app alone, not to everyone on the bus: what was said is personal. Its name alone is not
     # enough (any app may take it while the Assistant app is closed); its AppArmor label is. Without the label
     # the app still shows each turn, read from the history when the assistant's state changes.
     if app and peer_profile(app) == APP_PROFILE:
-        SESSION.emit_signal(app, ASSISTANT_PATH, ASSISTANT_NAME, "Turn", GLib.Variant("(xssd)", (conv, kind, text, now)))
+        SESSION.emit_signal(app, ASSISTANT_PATH, ASSISTANT_NAME, "Turn", GLib.Variant("(xssd)", (conv, kind, text, at)))
+
+
+# --- the title of a conversation: what it is about, in a few words ----------------------------------------------
+TITLE_WAIT = 20  # seconds after a round before the conversation going on gets its title: follow-ups come first
+TITLE_TURNS, TITLE_CHARS = 12, 1500  # what the model reads of it: the first turns, at most so many characters
+TITLE_SYSTEM = ("You name what a conversation between a user and a voice assistant is about. Answer with that "
+                "alone, in two to five words, in the language of the conversation: no quotes, no full stop.")
+TITLING = {"timer": 0, "conn": None}
+
+
+def schedule_title():
+    """After a round: the title once nothing more came for TITLE_WAIT seconds (a new round sets it anew)."""
+    if DRY or prefs()["history-days"] <= 0:
+        return
+    if TITLING["timer"]:
+        GLib.source_remove(TITLING["timer"])
+    TITLING["timer"] = GLib.timeout_add_seconds(TITLE_WAIT, title_due)
+
+
+def title_due():
+    TITLING["timer"] = 0
+    if CURRENT is not None or SPEAKING is not None:
+        return False  # busy again: its end schedules the title anew
+    job = untitled()
+    if job:
+        threading.Thread(target=make_title, args=job, daemon=True).start()
+    return False
+
+
+def untitled(path=None):
+    """The newest conversation if it has turns its title does not cover yet, and the user said something in it:
+    (conversation, its last turn's id, its turns as the model reads them). None otherwise."""
+    try:
+        with contextlib.closing(history_db(path)) as db:
+            last = db.execute("SELECT conversation FROM turns ORDER BY id DESC LIMIT 1").fetchone()
+            if last is None:
+                return None
+            rows = db.execute("SELECT id, kind, text FROM turns WHERE conversation = ? ORDER BY id", last).fetchall()
+            done = db.execute("SELECT upto FROM titles WHERE conversation = ?", last).fetchone()
+    except (sqlite3.Error, OSError):
+        return None
+    upto = rows[-1][0]
+    said = [(k, t) for _i, k, t in rows if k in ("u", "a") and t]
+    if (done and done[0] >= upto) or not any(k == "u" for k, _t in said):
+        return None
+    text = "\n".join(("User: " if k == "u" else "Assistant: ") + t for k, t in said[:TITLE_TURNS])
+    return last[0], upto, text[:TITLE_CHARS]
+
+
+def clean_title(text):
+    """The model's answer as a title: its first line, without quotes or a full stop, at most 60 characters."""
+    line = (text or "").strip().split("\n")[0].strip()
+    line = line.strip("\"'“”„«»‚‘’` ").rstrip(".!:;。").strip()
+    if len(line) > 60:
+        line = line[:60].rsplit(" ", 1)[0]
+    return line
+
+
+def make_title(conv, upto, text):
+    """In a thread of its own (llm() runs the main loop and is for requests): ask the model, then store the
+    title from the main loop. A new request closes the connection (cancel_title): the model's one slot is
+    its own again at once."""
+    body = {"model": "x", "temperature": 0.0, "max_tokens": 16,
+            "messages": [{"role": "system", "content": TITLE_SYSTEM}, {"role": "user", "content": text}],
+            "chat_template_kwargs": {"enable_thinking": False}}
+    conn = TITLING["conn"] = llm_connection()
+    try:
+        conn.request("POST", LLM, json.dumps(body).encode(), {"Content-Type": "application/json"})
+        r = conn.getresponse()
+        if r.status != 200:
+            raise OSError(f"language model: HTTP {r.status}")
+        title = clean_title(json.load(r)["choices"][0]["message"].get("content"))
+    except Exception as e:  # no model, cancelled, an odd answer: the app keeps what was said first
+        GLib.idle_add(log, {"title": type(e).__name__})
+        return
+    finally:
+        conn.close()
+        TITLING["conn"] = None
+    if title:
+        GLib.idle_add(store_title, conv, upto, title)
+
+
+def store_title(conv, upto, title, path=None):
+    """The title into the history (if the conversation is still there) and out to the Assistant app as kind t."""
+    try:
+        with contextlib.closing(history_db(path)) as db, db:
+            if db.execute("SELECT 1 FROM turns WHERE conversation = ? LIMIT 1", (conv,)).fetchone() is None:
+                return False  # deleted meanwhile
+            db.execute("INSERT OR REPLACE INTO titles (conversation, title, upto) VALUES (?, ?, ?)",
+                       (conv, title, upto))
+    except (sqlite3.Error, OSError) as e:
+        log({"history": type(e).__name__})
+        return False
+    send_turn(conv, "t", title, time.time())
+    return False
+
+
+def cancel_title():
+    """A new request: a title being worked out gives way (it is asked again after this round)."""
+    if TITLING["timer"]:
+        GLib.source_remove(TITLING["timer"])
+        TITLING["timer"] = 0
+    conn = TITLING["conn"]
+    if conn is not None and conn.sock is not None:
+        try:
+            conn.sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
 
 
 def on_get_property(conn, sender, path, iface, name):
@@ -7372,6 +7491,7 @@ class Round:
     def __init__(self, kind="command", confirm=None, lang=None, style=None, seconds=None, touch=False):
         self.kind, self.confirm, self.lang, self.style = kind, confirm, lang, style
         self.touch = touch  # the phone's button started it: the phone is at hand
+        cancel_title()
         self.t = {"press": time.monotonic()}
         self.raw2, self.silent, self.listen, self.listening = None, False, 0, True
         self.parts = []  # what was heard so far, one text per utterance
@@ -7817,6 +7937,7 @@ def end_round():
     unduck()
     release_headset()
     GLib.timeout_add_seconds(2, refresh_vocab)  # names read anew while nothing listens, if they are old
+    schedule_title()
 
 
 def start_round(headset=None, touch=True):

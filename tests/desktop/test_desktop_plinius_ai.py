@@ -2,11 +2,13 @@
 # session bus are faked; nothing talks to a bus, a device or the language model.
 
 import configparser
+import contextlib
 import datetime
 import io
 import json
 import os
 import re
+import socket
 import sqlite3
 import struct
 import subprocess
@@ -1011,8 +1013,8 @@ def test_round_waits_shorter_after_an_answer(ai, monkeypatch):
 
 
 def listening(ai, glib):
-    """The timers of the listening windows: not the names read anew after a request."""
-    return [s for s in glib.of_kind("seconds") if glib.sources[s][2] is not ai.refresh_vocab]
+    """The timers of the listening windows: not the names read anew after a request, nor its title."""
+    return [s for s in glib.of_kind("seconds") if glib.sources[s][2] not in (ai.refresh_vocab, ai.title_due)]
 
 
 def activity(r, a):
@@ -2566,6 +2568,202 @@ def test_no_turn_to_another_app_with_the_apps_name(ai, bus, clock, monkeypatch):
     monkeypatch.setattr(ai, "name_owner", lambda name: ":1.81")  # took org.plinius.Assistant while the app was closed
     ai.record("a", "Noch fünf Minuten.")
     assert [e for e in session.emitted if e[3] == "Turn"] == []
+
+
+# --- the title of a conversation: the model sums it up in a few words after a round ---------------------------
+def titles(ai):
+    with contextlib.closing(sqlite3.connect(ai.HISTORY)) as db:
+        return db.execute("SELECT conversation, title, upto FROM titles ORDER BY conversation").fetchall()
+
+
+def test_untitled_is_the_newest_conversation_with_new_turns(ai, clock):
+    assert ai.untitled() is None  # no turn yet
+    ai.record("d", "")  # a timer went off: nothing said by the user
+    assert ai.untitled() is None
+    ai.record("u", "Wie wird das Wetter morgen?")
+    ai.record("a", "Sonnig, bis 14 Grad.")
+    ai.record("c", "")
+    conv, upto, text = ai.untitled()
+    assert conv == int(clock[0] * 1000) and upto == 4
+    assert text == "User: Wie wird das Wetter morgen?\nAssistant: Sonnig, bis 14 Grad."
+    ai.store_title(conv, upto, "Wetter morgen")
+    assert ai.untitled() is None  # its title covers it
+    ai.record("u", "Und übermorgen?")
+    assert ai.untitled()[1] == 5  # a new turn: asked again
+
+
+def test_untitled_reads_only_the_first_turns(ai, clock, monkeypatch):
+    monkeypatch.setattr(ai, "TITLE_TURNS", 2)
+    for i in range(4):
+        ai.record("u", f"Satz {i}")
+    assert ai.untitled()[2] == "User: Satz 0\nUser: Satz 1"
+    monkeypatch.setattr(ai, "TITLE_CHARS", 8)
+    assert ai.untitled()[2] == "User: Sa"
+
+
+def test_untitled_without_a_readable_history(ai, tmp_path):
+    assert ai.untitled(str(tmp_path)) is None  # a directory: sqlite cannot open it
+
+
+@pytest.mark.parametrize("answer, title", [
+    ("Wetter morgen", "Wetter morgen"),
+    ('"Wetter morgen."', "Wetter morgen"),
+    ("„Timer und WLAN“\nThe user asked …", "Timer und WLAN"),
+    ("  Termine!  ", "Termine"),
+    ("", ""), (None, ""),
+    ("eins " * 20, ("eins " * 12).strip()),
+])
+def test_clean_title(ai, answer, title):
+    assert ai.clean_title(answer) == title
+
+
+class TitleConn:
+    """llama-server's answer to the title request."""
+
+    def __init__(self, status=200, content="Wetter morgen.", fail=None):
+        self.status, self.content, self.fail = status, content, fail
+        self.sent, self.closed, self.sock = None, False, None
+
+    def request(self, method, path, body, headers):
+        if self.fail:
+            raise self.fail
+        self.sent = (method, path, json.loads(body))
+
+    def getresponse(self):
+        conn = self
+
+        class R(io.BytesIO):
+            status = conn.status
+        return R(json.dumps({"choices": [{"message": {"content": self.content}}]}).encode())
+
+    def close(self):
+        self.closed = True
+
+
+@pytest.fixture
+def titling(ai, bus, clock, monkeypatch):
+    session, *_rest, logged = bus
+    conn = TitleConn()
+    monkeypatch.setattr(ai, "llm_connection", lambda: conn)
+    ai.record("u", "Wie wird das Wetter morgen?")
+    ai.record("a", "Sonnig.")
+    return conn, session, logged
+
+
+def test_the_title_is_asked_stored_and_sent(ai, titling):
+    conn, session, _logged = titling
+    job = ai.untitled()
+    ai.make_title(*job)
+    method, path, body = conn.sent
+    assert (method, path) == ("POST", ai.LLM) and body["max_tokens"] == 16 and body["temperature"] == 0.0
+    assert body["messages"] == [{"role": "system", "content": ai.TITLE_SYSTEM}, {"role": "user", "content": job[2]}]
+    assert conn.closed and ai.TITLING["conn"] is None
+    (sid,) = ai.GLib.of_kind("idle")  # stored from the main loop, not from the thread
+    ai.GLib.fire(sid)
+    assert titles(ai) == [(job[0], "Wetter morgen", job[1])]
+    dest, _path, _iface, name, params = session.emitted[-1]
+    assert (dest, name) == (":1.80", "Turn") and params.unpack()[:3] == (job[0], "t", "Wetter morgen")
+
+
+@pytest.mark.parametrize("status, content, fail, logged_as", [
+    (500, "x", None, "OSError"), (200, "x", ConnectionRefusedError(), "ConnectionRefusedError"),
+    (200, "", None, None),
+])
+def test_without_a_title_the_app_keeps_what_was_said_first(ai, titling, status, content, fail, logged_as):
+    conn, _session, logged = titling
+    conn.status, conn.content, conn.fail = status, content, fail
+    ai.make_title(*ai.untitled())
+    for sid in ai.GLib.of_kind("idle"):
+        ai.GLib.fire(sid)
+    assert titles(ai) == [] and conn.closed
+    assert [e for e in logged if "title" in e] == ([{"title": logged_as}] if logged_as else [])
+
+
+def test_no_title_for_a_deleted_conversation(ai, titling):
+    conv, upto, _text = ai.untitled()
+    with contextlib.closing(sqlite3.connect(ai.HISTORY)) as db, db:  # as the app deletes it
+        db.execute("DELETE FROM turns")
+    assert ai.store_title(conv, upto, "Wetter") is False and titles(ai) == []
+
+
+def test_a_broken_history_takes_no_title(ai, titling, tmp_path):
+    _conn, _session, logged = titling
+    assert ai.store_title(1, 1, "Wetter", str(tmp_path)) is False
+    assert logged[-1] == {"history": "OperationalError"}
+
+
+def test_titles_go_with_their_conversations(ai, clock, monkeypatch):
+    monkeypatch.setattr(ai, "prefs", lambda: dict(ai.PREFS, **{"history-days": 1}))
+    ai.record("u", "alt")
+    ai.store_title(int(clock[0] * 1000), 1, "Alt")
+    clock[0] += 2 * 86400
+    ai.record("u", "neu")
+    assert titles(ai) == []
+
+
+def test_the_title_waits_for_the_end_of_the_rounds(ai, bus, clock, monkeypatch):
+    glib = ai.GLib
+    ai.schedule_title()
+    first = ai.TITLING["timer"]
+    ai.schedule_title()  # another round ended: the wait starts anew
+    (sid,) = glib.of_kind("seconds")
+    assert first in glib.removed and sid == ai.TITLING["timer"] and glib.sources[sid][1] == ai.TITLE_WAIT
+    started = []
+    monkeypatch.setattr(ai, "threading", types.SimpleNamespace(
+        Thread=lambda target, args, daemon: types.SimpleNamespace(start=lambda: started.append((target, args)))))
+    ai.CURRENT = object()  # a request again: its end asks anew
+    glib.fire(sid)
+    assert started == [] and ai.TITLING["timer"] == 0
+    ai.CURRENT = None
+    ai.record("u", "Wie wird das Wetter?")
+    ai.schedule_title()
+    glib.fire(ai.TITLING["timer"])
+    assert started == [(ai.make_title, ai.untitled())]
+    ai.store_title(*ai.untitled()[:2], "Wetter")
+    ai.schedule_title()
+    glib.fire(ai.TITLING["timer"])
+    assert len(started) == 1  # nothing new to sum up
+
+
+@pytest.mark.parametrize("dry, days", [(True, 30), (False, 0)])
+def test_no_title_where_nothing_is_kept(ai, bus, monkeypatch, dry, days):
+    monkeypatch.setattr(ai, "DRY", dry)
+    monkeypatch.setattr(ai, "prefs", lambda: dict(ai.PREFS, **{"history-days": days}))
+    ai.schedule_title()
+    assert ai.TITLING["timer"] == 0 and ai.GLib.of_kind("seconds") == []
+
+
+class Sock:
+    def __init__(self, fail=False):
+        self.fail, self.shut = fail, []
+
+    def shutdown(self, how):
+        if self.fail:
+            raise OSError("not connected")
+        self.shut.append(how)
+
+
+def test_a_request_makes_the_title_give_way(ai, bus):
+    ai.cancel_title()  # nothing to cancel
+    ai.schedule_title()
+    sid = ai.TITLING["timer"]
+    conn = ai.TITLING["conn"] = TitleConn()
+    ai.cancel_title()  # not connected yet
+    conn.sock = Sock()
+    ai.cancel_title()
+    assert sid in ai.GLib.removed and ai.TITLING["timer"] == 0 and conn.sock.shut == [socket.SHUT_RDWR]
+    conn.sock = Sock(fail=True)
+    ai.cancel_title()  # already gone: nothing breaks
+
+
+def test_rounds_end_and_start_the_title(ai, bus, monkeypatch):
+    calls = []
+    monkeypatch.setattr(ai, "schedule_title", lambda: calls.append("schedule"))
+    monkeypatch.setattr(ai, "cancel_title", lambda: calls.append("cancel"))
+    monkeypatch.setattr(ai, "start_dictation", lambda *a: None)
+    ai.CURRENT = ai.Round()
+    ai.end_round()
+    assert calls == ["cancel", "schedule"]
 
 
 @pytest.fixture

@@ -1,22 +1,31 @@
 #!/usr/bin/python3 -I
 # SPDX-License-Identifier: MIT
-"""Assistant: the conversations with the voice assistant, as speech bubbles.
+"""Assistant: the conversations with the voice assistant, as speech bubbles, laid out as Chats
+(Chatty) lays out its chats.
 
 The assistant (plinius-ai-assistant) only speaks and has no window; it writes every turn into
 ~/.local/share/plinius-ai/conversations.sqlite and sends it as the signal Turn on the session bus
-(org.plinius.Assistant1). This app lists the conversations, newest first, and shows one as a chat:
-what was heard on the right, what the assistant said on the left, a command it carried out without
-a word as a small mark. The current conversation (its last turn less than ten minutes ago, the
-same gap the assistant uses) follows live, with the assistant's state (listening, thinking) at its
-end, as the light at the camera shows it. Its microphone button starts the assistant as the assistant button
-does (Press on org.plinius.Assistant1; the assistant takes it from this app by its AppArmor label
-plinius.ai-conversations, so the app runs with -I: nobody else's code under that label), and stops it while
-it listens, thinks or speaks; for a phone without the button. Conversations can be deleted here: the one shown, all, or
-those marked after a long press on one in the list; how long they are kept is the assistant's
-history-days (org.plinius.ai, GNOME Settings > Assistant).
+(org.plinius.Assistant1). This app lists the conversations, newest first, as Chats lists its chats
+(avatar, its title, the time of the last turn, the last turn below it), with a search over
+everything said, and shows one as a chat: what was heard on the right, what the assistant said on the
+left, a command it carried out without a word as a small mark, each with its time below as Chats
+gives it. The title is what the conversation is about in a few words, as the assistant's language model
+summed it up (table titles of the history); before that, or without a model, what the user said first.
+The current conversation (its last turn less than ten minutes ago, the same gap the
+assistant uses) follows live, with the assistant's state (listening, thinking) at its end, as the
+light at the camera shows it.
+
+Its microphone (in the list's header bar, and below the chat where Chats has its message bar) starts
+the assistant as the assistant button does (Press on org.plinius.Assistant1; the assistant takes it
+from this app by its AppArmor label plinius.ai-conversations, so the app runs with -I: nobody else's
+code under that label), and stops it while it listens, thinks or speaks; for a phone without the
+button. Conversations can be deleted here: the one shown, all, or those marked after a long press on
+one in the list; how long they are kept is the assistant's history-days (org.plinius.ai, GNOME
+Settings > Assistant).
 """
 
 import contextlib
+import functools
 import gettext
 import os
 import sqlite3
@@ -28,6 +37,7 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
 gi.require_version("Adw", "1")
+gi.require_version("Pango", "1.0")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
 
 APP_ID = "org.plinius.Assistant"
@@ -41,36 +51,49 @@ ASSISTANT = ("org.plinius.Assistant1", "/org/plinius/Assistant1", "org.plinius.A
 UNIT = "plinius-ai-assistant.service"
 AI_SCHEMA = "org.plinius.ai"
 
+ICON = "org.plinius.Assistant-symbolic"
+
+# As Chats (Chatty 0.8, src/css/style.css): its bubbles (incoming bubble_white, outgoing bubble_blue),
+# the footer below them, the bold row title and the unread badge (here: the conversation going on)
 CSS = """
-.chat { padding: 12px 12px 18px; }
-.bubble { padding: 8px 12px; border-radius: 18px; }
-.bubble.user { background: @accent_bg_color; color: @accent_fg_color; border-bottom-right-radius: 5px; }
-.bubble.assistant { background: alpha(currentColor, 0.09); border-bottom-left-radius: 5px; }
-.mark { padding: 3px 12px; border-radius: 999px; font-size: smaller;
+.chat { padding: 12px 0; }
+.message_bubble { font-size: 15px; color: @theme_fg_color; border-radius: 9px; padding: 6px 12px;
+                  box-shadow: 0 1px 1px 0 rgba(0,0,0,.05), 0 1px 2px 2px rgba(0,0,0,.05); }
+.bubble_white { background-color: mix(@theme_bg_color, @theme_fg_color, .05); }
+.bubble_blue { background-color: alpha(@accent_bg_color, 0.3); }
+.message_footer { font-size: 12px; }
+.bold-label { font-weight: bold; }
+.unread-badge { background-color: @theme_selected_bg_color; color: white; font-weight: bold; font-size: 0.8em;
+                border-radius: 9999px; min-width: 0.7em; padding: 2px 6px; }
+row:selected .unread-badge { background-color: white; color: @theme_selected_bg_color; }
+.mark { padding: 3px 12px; border-radius: 999px; font-size: 13px;
         background: alpha(@accent_color, 0.16); color: @accent_color; }
 .mark.no { background: alpha(currentColor, 0.08); color: alpha(currentColor, 0.7); }
-.when { font-size: smaller; opacity: 0.6; margin: 4px 0 6px; }
-.state { font-size: smaller; opacity: 0.6; }
+.state { font-size: 12px; opacity: 0.6; }
 .dots { animation: dots 1.2s ease-in-out infinite; font-weight: bold; }
 @keyframes dots { 0% { opacity: 0.25; } 50% { opacity: 1; } 100% { opacity: 0.25; } }
-.now { font-size: smaller; font-weight: bold; color: @accent_color; }
 """
 
 
 # --- the history ------------------------------------------------------------------------------------------
 def load(path=None):
-    """The conversations, newest first: {"id", "start", "end", "turns": [(kind, text, at)]}. No file yet: none."""
+    """The conversations, newest first: {"id", "start", "end", "title", "turns": [(kind, text, at)]}; title is
+    what the assistant's model made of it in a few words (None before, or without a model). No file yet: none."""
     path = path or HISTORY
     if not os.path.exists(path):
         return []
     try:
         with contextlib.closing(sqlite3.connect(path, timeout=5)) as db:
             rows = db.execute("SELECT conversation, kind, text, at FROM turns ORDER BY id").fetchall()
+            try:
+                titles = dict(db.execute("SELECT conversation, title FROM titles").fetchall())
+            except sqlite3.OperationalError:
+                titles = {}  # an assistant from before titles
     except sqlite3.Error:
         return []
     convs = {}
     for conv, kind, text, at in rows:
-        c = convs.setdefault(conv, {"id": conv, "start": at, "end": at, "turns": []})
+        c = convs.setdefault(conv, {"id": conv, "start": at, "end": at, "title": titles.get(conv), "turns": []})
         c["turns"].append((kind, text, at))
         c["end"] = at
     return sorted(convs.values(), key=lambda c: c["end"], reverse=True)
@@ -87,6 +110,8 @@ def delete(conv=None, path=None):
             db.execute("DELETE FROM turns")
         else:
             db.executemany("DELETE FROM turns WHERE conversation = ?", [(c,) for c in convs])
+        with contextlib.suppress(sqlite3.OperationalError):  # no titles yet
+            db.execute("DELETE FROM titles WHERE conversation NOT IN (SELECT conversation FROM turns)")
 
 
 def current(convs, now=None):
@@ -96,27 +121,49 @@ def current(convs, now=None):
 
 
 def title(conv):
-    """What the user said first (a conversation may start with a timer going off: then that)."""
+    """What the conversation is about, as the assistant summed it up; until then (or without a language model)
+    what the user said first (a conversation may start with a timer going off: then that)."""
+    if conv.get("title"):
+        return conv["title"]
     texts = [t for k, t, _a in conv["turns"] if k == "u" and t] or [t for _k, t, _a in conv["turns"] if t]
     return texts[0] if texts else _("Conversation")
 
 
-def when(at, now=None, long=False):
-    """When a conversation was: the time today, "Yesterday" (with the time if long), the weekday within
-    a week, else the date."""
+@functools.lru_cache(maxsize=1)
+def twelve_hours():
+    """The desktop's clock shows 12 hours (org.gnome.desktop.interface clock-format), as Chats asks it."""
+    source = Gio.SettingsSchemaSource.get_default()
+    schema = source.lookup("org.gnome.desktop.interface", True) if source is not None else None
+    if schema is None or not schema.has_key("clock-format"):
+        return False
+    return Gio.Settings.new("org.gnome.desktop.interface").get_string("clock-format") == "12h"
+
+
+def when(at, now=None, detailed=False):
+    """A time as Chats gives it (chatty-clock.c): in the list the time today, the short weekday within a
+    week, else the date; detailed (below a bubble) "Just Now", minutes ago within the hour, "Today, 14:35",
+    "Yesterday, 14:35", the weekday with the time, else the date with the time."""
     now = time.time() if now is None else now
     d = GLib.DateTime.new_from_unix_local(int(at))
     today = GLib.DateTime.new_from_unix_local(int(now))
-    clock = d.format("%H:%M")
+    clock = d.format("%I:%M %p" if twelve_hours() else "%H:%M")
     days = (GLib.Date.new_dmy(today.get_day_of_month(), today.get_month(), today.get_year()).get_julian()
             - GLib.Date.new_dmy(d.get_day_of_month(), d.get_month(), d.get_year()).get_julian())
+    span = now - at
+    if span < 0 and days < 0:  # in the future (the clock was wrong): the date
+        return f"{d.format('%x')}, {clock}" if detailed else d.format("%x")
+    if detailed and span < 60:
+        return _("Just Now")
+    if detailed and span < 3600:
+        n = int(span // 60)
+        return ngettext("{n} minute ago", "{n} minutes ago", n).format(n=n)
     if days <= 0:
-        return _("Today, {time}").format(time=clock) if long else clock
-    if days == 1:
-        return _("Yesterday, {time}").format(time=clock) if long else _("Yesterday")
+        return _("Today, {time}").format(time=clock) if detailed else clock
+    if days == 1 and detailed:
+        return _("Yesterday, {time}").format(time=clock)
     if days < 7:
-        return f"{d.format('%A')}, {clock}" if long else d.format("%A")
-    return f"{d.format('%x')}, {clock}" if long else d.format("%x")
+        return f"{d.format('%A')}, {clock}" if detailed else d.format("%a")
+    return f"{d.format('%x')}, {clock}" if detailed else d.format("%x")
 
 
 def mark_text(kind, text):
@@ -124,6 +171,24 @@ def mark_text(kind, text):
     if kind == "c":
         return "✕ " + _("Cancelled")
     return "✓ " + (text or _("Done"))
+
+
+def preview(conv):
+    """The last turn, on one line, as Chats shows a chat's last message below its name."""
+    kind, text, _at = conv["turns"][-1]
+    text = text if kind in ("u", "a") else mark_text(kind, text)
+    return " ".join(text.split())
+
+
+def matches(conv, query):
+    """The search: the title and everything said in the conversation, either side, case ignored."""
+    texts = [conv.get("title") or ""] + [t for _k, t, _a in conv["turns"]]
+    return not query or any(query in t.casefold() for t in texts if t)
+
+
+def state_text(state):
+    """What the assistant does, below the conversation starting now."""
+    return {"listening": _("Listening…"), "working": _("Thinking…")}.get(state, "")
 
 
 def history_days():
@@ -147,20 +212,37 @@ def assistant_on(bus):
 
 # --- the window ---------------------------------------------------------------------------------------------
 def bubble(kind, text):
-    """One turn as a widget: u right, a left, d/c a mark on the left."""
+    """One turn's bubble as Chats draws a message (chatty-message-row): u right in the outgoing colour,
+    a left in the incoming one, d/c a mark on the left."""
     label = Gtk.Label(label=text if kind in ("u", "a") else mark_text(kind, text), wrap=True,
-                      wrap_mode=Pango.WrapMode.WORD_CHAR, xalign=0, max_width_chars=34, selectable=False)
+                      wrap_mode=Pango.WrapMode.WORD_CHAR, xalign=0, selectable=False)
     if kind in ("u", "a"):
-        label.add_css_class("bubble")
-        label.add_css_class("user" if kind == "u" else "assistant")
+        label.add_css_class("message_bubble")
+        label.add_css_class("bubble_blue" if kind == "u" else "bubble_white")
     else:
         label.add_css_class("mark")
         if kind == "c":
             label.add_css_class("no")
     label.set_halign(Gtk.Align.END if kind == "u" else Gtk.Align.START)
-    label.set_margin_start(48 if kind == "u" else 0)
-    label.set_margin_end(0 if kind == "u" else 48)
+    for side in ("start", "end", "top"):
+        getattr(label, f"set_margin_{side}")(3)
     return label
+
+
+def message(kind, text, at):
+    """One turn: its bubble and below it its time (the footer, hidden later when the next turn came in the
+    same minute, as in Chats)."""
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, halign=Gtk.Align.END if kind == "u" else Gtk.Align.START)
+    box.bubble = bubble(kind, text)
+    box.footer = Gtk.Label(label=when(at, detailed=True), xalign=1 if kind == "u" else 0, single_line_mode=True,
+                           ellipsize=Pango.EllipsizeMode.END, margin_start=3, margin_end=3, margin_top=3,
+                           margin_bottom=3)
+    box.footer.add_css_class("dim-label")
+    box.footer.add_css_class("message_footer")
+    box.at = at
+    box.append(box.bubble)
+    box.append(box.footer)
+    return box
 
 
 class Window(Adw.ApplicationWindow):
@@ -168,8 +250,11 @@ class Window(Adw.ApplicationWindow):
         super().__init__(application=app, title=_("Assistant"), default_width=380, default_height=760)
         self.bus = app.get_dbus_connection() or Gio.bus_get_sync(Gio.BusType.SESSION)
         self.convs, self.rows = [], {}
+        self.listed = []        # the conversations in the list: those the search finds
+        self.query = ""         # the search, case folded
         self.shown = None      # the conversation in the chat: its id, "now" (the one starting), or None
         self.rendered = 0      # its turns already in the chat
+        self.messages = []     # their widgets (bubble and time below it), for the minute tick
         self.following = False  # the chat shows the current conversation and moves on to the next
         self.state = "idle"
         self.selecting, self.selected = False, set()  # marking mode (a long press in the list): the ids marked
@@ -180,7 +265,6 @@ class Window(Adw.ApplicationWindow):
         self.split.set_sidebar(self.build_sidebar())
         self.split.set_content(self.build_chat())
         narrow.add_setter(self.split, "collapsed", True)
-        narrow.add_setter(self.chat_talk_button, "visible", True)
         self.add_breakpoint(narrow)
 
         self.subs = [
@@ -200,7 +284,7 @@ class Window(Adw.ApplicationWindow):
         elif self.convs:
             self.open(self.convs[0]["id"], follow=True, navigate=False)  # beside the list when there is room
 
-    # sidebar: the list of conversations, or why there is none
+    # sidebar: the list of conversations as Chats lists its chats (chatty-side-bar), or why there is none
     def build_sidebar(self):
         header = self.side_header = Adw.HeaderBar()
         talk = Gio.SimpleAction.new("talk", None)
@@ -214,6 +298,16 @@ class Window(Adw.ApplicationWindow):
         self.menu_button = Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=menu,
                                           tooltip_text=_("Main Menu"), primary=True)
         header.pack_end(self.menu_button)
+        # the search, as in Chats: the magnifier beside the menu, the bar below the header bar; typing starts it
+        self.search_button = Gtk.ToggleButton(icon_name="system-search-symbolic", tooltip_text=_("Search"))
+        self.search_button.connect("toggled", lambda b: self.search_bar.set_search_mode(b.get_active()))
+        header.pack_end(self.search_button)
+        self.search_entry = Gtk.SearchEntry(hexpand=True)
+        self.search_entry.connect("search-changed", self.on_search)
+        self.search_bar = Gtk.SearchBar(child=self.search_entry)
+        self.search_bar.connect_entry(self.search_entry)
+        self.search_bar.set_key_capture_widget(self)
+        self.search_bar.connect("notify::search-mode-enabled", self.on_search_mode)
         # marking mode: Cancel, how many are marked, mark all, delete them
         self.cancel_button = Gtk.Button(label=_("Cancel"), visible=False)
         self.cancel_button.connect("clicked", lambda *_a: self.stop_selection())
@@ -239,7 +333,7 @@ class Window(Adw.ApplicationWindow):
         press.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)  # before the list takes the tap
         press.connect("pressed", self.on_long_press)
         self.list.add_controller(press)
-        self.empty = Adw.StatusPage(icon_name="org.plinius.Assistant-symbolic")
+        self.empty = Adw.StatusPage(icon_name=ICON)
         self.empty_button = Gtk.Button(label=_("Open Settings"), halign=Gtk.Align.CENTER)
         self.empty_button.add_css_class("pill")
         self.empty_button.connect("clicked", lambda *_a: self.on_talk() if self.empty_talks else self.on_settings())
@@ -250,26 +344,44 @@ class Window(Adw.ApplicationWindow):
         self.side_stack.add_named(self.empty, "empty")
         view = Adw.ToolbarView(content=self.side_stack)
         view.add_top_bar(header)
+        view.add_top_bar(self.search_bar)
         return Adw.NavigationPage(title=_("Assistant"), child=view, tag="list")
 
-    # content: one conversation as a chat
+    # content: one conversation as a chat, as Chats shows one (chatty-main-view, chatty-chat-page)
     def build_chat(self):
         header = Adw.HeaderBar()
+        # the title: the conversation's avatar and what was said first
+        self.chat_avatar = Adw.Avatar(size=28, show_initials=False, icon_name=ICON, halign=Gtk.Align.CENTER)
+        self.chat_title = Adw.WindowTitle(title=_("Conversation"))
+        title_box = Gtk.Box(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
+        title_box.append(self.chat_avatar)
+        title_box.append(self.chat_title)
+        header.set_title_widget(title_box)
         self.delete_button = Gtk.Button(icon_name="user-trash-symbolic", tooltip_text=_("Delete Conversation"),
                                         action_name="win.delete")
         header.pack_end(self.delete_button)
-        # on a narrow screen the chat is alone: the microphone there too (beside the list it is the list's)
-        self.chat_talk_button = Gtk.Button(action_name="win.talk", visible=False)
-        header.pack_start(self.chat_talk_button)
-        self.chat = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.chat = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self.chat.add_css_class("chat")
         self.status = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, visible=False)
         self.scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True)
+        self.scroll.add_css_class("view")
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.END)
         box.append(self.chat)
         box.append(self.status)
-        self.scroll.set_child(Adw.Clamp(maximum_size=640, child=box))
-        view = Adw.ToolbarView(content=self.scroll)
+        self.scroll.set_child(Adw.Clamp(margin_start=12, margin_end=12, child=box))
+        # where Chats has its message bar: the microphone
+        self.bar_talk_content = Adw.ButtonContent()
+        self.bar_talk_button = Gtk.Button(action_name="win.talk", hexpand=True, child=self.bar_talk_content)
+        self.bar_talk_button.add_css_class("pill")
+        bar = Gtk.Box(margin_top=6, margin_start=12, margin_end=12)
+        bar.append(self.bar_talk_button)
+        separator = Gtk.Separator()
+        separator.add_css_class("sidebar")
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        content.append(self.scroll)
+        content.append(separator)
+        content.append(Adw.Clamp(margin_bottom=6, child=bar))
+        view = Adw.ToolbarView(content=content)
         view.add_top_bar(header)
         self.chat_page = Adw.NavigationPage(title=_("Conversation"), child=view, tag="chat")
         return self.chat_page
@@ -294,23 +406,12 @@ class Window(Adw.ApplicationWindow):
             self.selected &= {c["id"] for c in self.convs}  # what was deleted or fell out of history-days
             self.selecting = bool(self.selected)
         self.list.set_selection_mode(Gtk.SelectionMode.NONE if self.selecting else Gtk.SelectionMode.SINGLE)
-        entries = list(self.convs)
-        if self.state != "idle" and now is None:
+        self.listed = [c for c in self.convs if matches(c, self.query)]
+        entries = list(self.listed)
+        if self.state != "idle" and now is None and not self.query:
             entries.insert(0, None)  # the conversation starting now, before its first turn
         for conv in entries:
-            row = Adw.ActionRow(title=GLib.markup_escape_text(title(conv)) if conv else _("New Conversation"),
-                                subtitle=when(conv["end"]) if conv else "", title_lines=1, activatable=True)
-            row.conv = conv["id"] if conv else "now"
-            if self.selecting and conv:
-                # the tap goes to the row (on_row), never to the box alone
-                row.check = Gtk.CheckButton(active=row.conv in self.selected, valign=Gtk.Align.CENTER,
-                                            can_target=False)
-                row.check.add_css_class("selection-mode")
-                row.add_prefix(row.check)
-            if conv is None or conv is now:
-                badge = Gtk.Label(label=_("Now"), valign=Gtk.Align.CENTER)
-                badge.add_css_class("now")
-                row.add_suffix(badge)
+            row = self.make_row(conv, conv is None or conv is now)
             self.list.append(row)
             self.rows[row.conv] = row
         if self.shown in self.rows and not self.selecting:
@@ -318,13 +419,67 @@ class Window(Adw.ApplicationWindow):
         self.update_selection()
         if entries:
             self.side_stack.set_visible_child_name("list")
+        elif self.query and self.convs:
+            self.show_no_results()
         else:
             self.show_empty()
         self.update_chat()
         return now
 
+    def make_row(self, conv, going_on):
+        """A conversation as Chats shows a chat (chatty-list-row): the avatar, what was said first in bold
+        and the time of the last turn beside it, the last turn below; the one going on with the badge Chats
+        gives unread messages. While marking, a box before it (none for the one starting now)."""
+        row = Gtk.ListBoxRow(activatable=True)
+        row.conv = conv["id"] if conv else "now"
+        grid = Gtk.Grid(column_spacing=12, row_spacing=6, margin_start=12, margin_end=12, margin_top=12,
+                        margin_bottom=12)
+        col = 0
+        row.check = None
+        if self.selecting and conv:
+            # the tap goes to the row (on_row), never to the box alone
+            row.check = Gtk.CheckButton(active=row.conv in self.selected, valign=Gtk.Align.CENTER, can_target=False)
+            row.check.add_css_class("selection-mode")
+            grid.attach(row.check, 0, 0, 1, 2)
+            col = 1
+        name = " ".join(title(conv).split()) if conv else _("New Conversation")
+        # its colour from the conversation, not from its title: it stays when the title comes
+        row.avatar = Adw.Avatar(size=32, text=str(row.conv), show_initials=False, icon_name=ICON,
+                                valign=Gtk.Align.CENTER)
+        grid.attach(row.avatar, col, 0, 1, 2)
+        row.name = Gtk.Label(label=name, ellipsize=Pango.EllipsizeMode.END, hexpand=True, halign=Gtk.Align.START,
+                             xalign=0)
+        row.name.add_css_class("bold-label")
+        grid.attach(row.name, col + 1, 0, 1, 1)
+        row.time = Gtk.Label(label=when(conv["end"]) if conv else "", visible=conv is not None)
+        row.time.add_css_class("caption")
+        row.time.add_css_class("dim-label")
+        grid.attach(row.time, col + 2, 0, 1, 1)
+        last = preview(conv) if conv else state_text(self.state)
+        row.last = Gtk.Label(label=last, visible=bool(last), halign=Gtk.Align.START, xalign=0, single_line_mode=True,
+                             ellipsize=Pango.EllipsizeMode.END)
+        row.last.add_css_class("caption")
+        grid.attach(row.last, col + 1, 1, 1, 1)
+        row.badge = None
+        if going_on:
+            row.badge = Gtk.Label(label=_("Now"), halign=Gtk.Align.END)
+            row.badge.add_css_class("unread-badge")
+            grid.attach(row.badge, col + 2, 1, 1, 1)
+        row.set_child(grid)
+        return row
+
+    def show_no_results(self):
+        """The search finds nothing, said as Chats says it."""
+        self.empty.set_icon_name("system-search-symbolic")
+        self.empty.set_title(_("No Search Results"))
+        self.empty.set_description(_("Try a different search"))
+        self.empty_button.set_visible(False)
+        self.side_stack.set_visible_child_name("empty")
+
     def show_empty(self):
         """No conversation: the assistant is off, keeps nothing, or nothing was said yet."""
+        self.empty.set_icon_name(ICON)
+        self.empty_button.set_visible(True)
         if not assistant_on(self.bus):
             self.empty.set_title(_("The Assistant Is Off"))
             self.empty.set_description(_("Switch it on in Settings under Assistant, then press the assistant button "
@@ -349,14 +504,18 @@ class Window(Adw.ApplicationWindow):
         conversation when it starts. navigate: on a narrow screen go from the list to the chat."""
         self.following = follow
         if conv != self.shown:
-            self.shown, self.rendered = conv, 0
-            while (child := self.chat.get_first_child()) is not None:
-                self.chat.remove(child)
+            self.shown = conv
+            self.clear_chat()
         if conv in self.rows and not self.selecting:
             self.list.select_row(self.rows[conv])
         self.update_chat()
         if navigate:
             self.split.set_show_content(True)
+
+    def clear_chat(self):
+        self.rendered, self.messages = 0, []
+        while (child := self.chat.get_first_child()) is not None:
+            self.chat.remove(child)
 
     def on_row(self, _list, row):
         """A tap on a row: in marking mode it marks or unmarks it, else its conversation opens."""
@@ -365,6 +524,21 @@ class Window(Adw.ApplicationWindow):
             return
         now = current(self.convs)
         self.open(row.conv, follow=row.conv == "now" or (now is not None and now["id"] == row.conv))
+
+    # the search
+    def on_search(self, entry):
+        self.query = entry.get_text().strip().casefold()
+        self.reload()
+
+    def on_search_mode(self, bar, _pspec):
+        """The bar opened (the magnifier, or typing) or closed (the magnifier, Escape): closed, the search
+        ends and the list shows all again."""
+        on = bar.get_search_mode()
+        self.search_button.set_active(on)
+        if not on and self.query:
+            self.query = ""
+            self.search_entry.set_text("")
+            self.reload()
 
     # marking mode
     def on_long_press(self, gesture, _x, y):
@@ -398,17 +572,18 @@ class Window(Adw.ApplicationWindow):
         """The list's header bar: in marking mode Cancel, the number marked, Select All and Delete."""
         for w in (self.cancel_button, self.select_all_button, self.delete_selected_button):
             w.set_visible(self.selecting)
-        for w in (self.menu_button, self.talk_button):
+        for w in (self.menu_button, self.talk_button, self.search_button):
             w.set_visible(not self.selecting)
         n = len(self.selected)
         self.select_title.set_title(ngettext("{n} Selected", "{n} Selected", n).format(n=n))
         self.side_header.set_title_widget(self.select_title if self.selecting else None)
-        self.select_all_button.set_sensitive(n < len(self.convs))
+        self.select_all_button.set_sensitive(not {c["id"] for c in self.listed} <= self.selected)
 
     def on_select_all(self, *_a):
-        self.selected = {c["id"] for c in self.convs}
-        for conv in self.selected:
-            self.rows[conv].check.set_active(True)
+        """All in the list: those the search finds."""
+        for conv in self.listed:
+            self.selected.add(conv["id"])
+            self.rows[conv["id"]].check.set_active(True)
         self.update_selection()
 
     def follow(self, conv):
@@ -423,24 +598,26 @@ class Window(Adw.ApplicationWindow):
         conv = self.conversation(self.shown)
         if conv is None and self.shown not in (None, "now"):
             # deleted (here, or it fell out of history-days): back to the list, the newest beside it
-            self.shown, self.rendered = None, 0
-            while (child := self.chat.get_first_child()) is not None:
-                self.chat.remove(child)
+            self.shown = None
+            self.clear_chat()
             self.split.set_show_content(False)
             if self.convs:
                 self.open(self.convs[0]["id"], follow=True, navigate=False)
             return
         turns = conv["turns"] if conv else []
-        if self.rendered == 0 and conv:
-            stamp = Gtk.Label(label=when(conv["start"], long=True), halign=Gtk.Align.CENTER)
-            stamp.add_css_class("when")
-            self.chat.append(stamp)
-        for kind, text, _at in turns[self.rendered:]:
-            self.chat.append(bubble(kind, text))
+        for kind, text, at in turns[self.rendered:]:
+            if self.messages and int(self.messages[-1].at // 60) == int(at // 60):
+                self.messages[-1].footer.set_visible(False)  # as Chats: one time below a minute's turns
+            msg = message(kind, text, at)
+            self.chat.append(msg)
+            self.messages.append(msg)
         added = len(turns) > self.rendered
         self.rendered = len(turns)
-        self.chat_page.set_title(title(conv) if conv else _("New Conversation") if self.shown == "now"
-                                 else _("Conversation"))
+        name = " ".join(title(conv).split()) if conv else _("New Conversation") if self.shown == "now" \
+            else _("Conversation")
+        self.chat_page.set_title(name)
+        self.chat_title.set_title(name)
+        self.chat_avatar.set_text(str(self.shown))
         self.delete_button.set_sensitive(conv is not None)
         live = conv is not None and conv is current(self.convs) or self.shown == "now"
         self.show_state(self.state if live else "idle")
@@ -455,15 +632,13 @@ class Window(Adw.ApplicationWindow):
             self.status.set_visible(False)
             return
         side = Gtk.Align.END if state == "listening" else Gtk.Align.START
-        dots = Gtk.Label(label="• • •", halign=side)
-        dots.add_css_class("bubble")
-        dots.add_css_class("user" if state == "listening" else "assistant")
+        dots = Gtk.Label(label="• • •", halign=side, margin_start=3, margin_end=3, margin_top=3)
+        dots.add_css_class("message_bubble")
+        dots.add_css_class("bubble_blue" if state == "listening" else "bubble_white")
         dots.add_css_class("dots")
-        caption = Gtk.Label(label=_("Listening…") if state == "listening" else _("Thinking…"), halign=side)
+        caption = Gtk.Label(label=state_text(state), halign=side, margin_start=3, margin_end=3, margin_top=3)
         caption.add_css_class("state")
         for w in (dots, caption):
-            w.set_margin_start(12)
-            w.set_margin_end(12)
             self.status.append(w)
         self.status.set_visible(True)
 
@@ -474,6 +649,7 @@ class Window(Adw.ApplicationWindow):
 
     # the assistant
     def on_turn(self, conn, sender, path, iface, signal, params, data):
+        """A turn, or (kind t) a conversation's new title: the list and the chat read the history anew."""
         conv_id = params.unpack()[0]
         follow = self.following or self.shown is None  # nothing open yet: the conversation going on
         self.reload()
@@ -494,11 +670,19 @@ class Window(Adw.ApplicationWindow):
 
     # the microphone button
     def update_talk(self):
-        """Idle: the microphone starts the assistant; listening, thinking or speaking: it stops it."""
+        """Idle: the microphone starts the assistant; listening, thinking or speaking: it stops it. The one
+        below the chat says so in words, suggested while idle as Chats' send button."""
         idle = self.state == "idle"
-        for b in (self.talk_button, self.chat_talk_button):
-            b.set_icon_name("audio-input-microphone-symbolic" if idle else "media-playback-stop-symbolic")
-            b.set_tooltip_text(_("Talk to the Assistant") if idle else _("Stop the Assistant"))
+        icon = "audio-input-microphone-symbolic" if idle else "media-playback-stop-symbolic"
+        text = _("Talk to the Assistant") if idle else _("Stop the Assistant")
+        self.talk_button.set_icon_name(icon)
+        self.talk_button.set_tooltip_text(text)
+        self.bar_talk_content.set_icon_name(icon)
+        self.bar_talk_content.set_label(text)
+        if idle:
+            self.bar_talk_button.add_css_class("suggested-action")
+        else:
+            self.bar_talk_button.remove_css_class("suggested-action")
 
     def on_talk(self, *_a):
         """Press as the assistant button does (Stop while it is busy); the chat goes to the conversation it
@@ -539,10 +723,14 @@ class Window(Adw.ApplicationWindow):
         if self.convs:
             self.follow(self.convs[0]["id"])
         else:
-            self.shown, self.rendered = None, 0
+            self.shown = None
+            self.clear_chat()
             self.split.set_show_content(False)
 
     def refresh(self):
+        """Once a minute: the times in the list and below the bubbles ("2 minutes ago") move on."""
+        for msg in self.messages:
+            msg.footer.set_label(when(msg.at, detailed=True))
         self.reload()
         return True
 

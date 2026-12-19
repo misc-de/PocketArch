@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: plinius-ai-conversations 0.1\n"
 "Report-Msgid-Bugs-To: https://plinius.cais.de\n"
-"POT-Creation-Date: 2026-12-18 15:08+0100\n"
+"POT-Creation-Date: 2026-12-19 12:16+0100\n"
 "PO-Revision-Date: 2026-12-07 05:14+0100\n"
 "Last-Translator: plinius-ai\n"
 "Language-Team: none\n"
@@ -12,81 +12,108 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-#: plinius-ai-conversations.py:101 plinius-ai-conversations.py:274
-#: plinius-ai-conversations.py:443
+#: plinius-ai-conversations.py:129 plinius-ai-conversations.py:355
+#: plinius-ai-conversations.py:386 plinius-ai-conversations.py:617
 msgid "Conversation"
 msgstr "Gesprek"
 
-#: plinius-ai-conversations.py:114
+#: plinius-ai-conversations.py:156
+msgid "Just Now"
+msgstr "Zojuist"
+
+#: plinius-ai-conversations.py:159
+#, python-brace-format
+msgid "{n} minute ago"
+msgid_plural "{n} minutes ago"
+msgstr[0] "{n} minuut geleden"
+msgstr[1] "{n} minuten geleden"
+
+#: plinius-ai-conversations.py:161
 #, python-brace-format
 msgid "Today, {time}"
 msgstr "Vandaag, {time}"
 
-#: plinius-ai-conversations.py:116
+#: plinius-ai-conversations.py:163
 #, python-brace-format
 msgid "Yesterday, {time}"
 msgstr "Gisteren, {time}"
 
-#: plinius-ai-conversations.py:116
-msgid "Yesterday"
-msgstr "Gisteren"
-
-#: plinius-ai-conversations.py:125
+#: plinius-ai-conversations.py:172
 msgid "Cancelled"
 msgstr "Geannuleerd"
 
-#: plinius-ai-conversations.py:126
+#: plinius-ai-conversations.py:173
 msgid "Done"
 msgstr "Klaar"
 
-#: plinius-ai-conversations.py:168 plinius-ai-conversations.py:253
+#: plinius-ai-conversations.py:191
+msgid "Listening…"
+msgstr "Luistert…"
+
+#: plinius-ai-conversations.py:191
+msgid "Thinking…"
+msgstr "Denkt na…"
+
+#: plinius-ai-conversations.py:250 plinius-ai-conversations.py:348
 msgid "Assistant"
 msgstr "Assistent"
 
-#: plinius-ai-conversations.py:212 plinius-ai-conversations.py:243
-#: plinius-ai-conversations.py:332 plinius-ai-conversations.py:337
-#: plinius-ai-conversations.py:527
+#: plinius-ai-conversations.py:296 plinius-ai-conversations.py:337
+#: plinius-ai-conversations.py:487 plinius-ai-conversations.py:492
+#: plinius-ai-conversations.py:711
 msgid "Open Settings"
 msgstr "Instellingen openen"
 
-#: plinius-ai-conversations.py:213
+#: plinius-ai-conversations.py:297
 msgid "Delete All Conversations"
 msgstr "Alle gesprekken verwijderen"
 
-#: plinius-ai-conversations.py:215
+#: plinius-ai-conversations.py:299
 msgid "Main Menu"
 msgstr "Hoofdmenu"
 
-#: plinius-ai-conversations.py:218 plinius-ai-conversations.py:526
-#: plinius-ai-conversations.py:578
+#: plinius-ai-conversations.py:302
+msgid "Search"
+msgstr "Zoeken"
+
+#: plinius-ai-conversations.py:312 plinius-ai-conversations.py:710
+#: plinius-ai-conversations.py:766
 msgid "Cancel"
 msgstr "Annuleren"
 
-#: plinius-ai-conversations.py:222
+#: plinius-ai-conversations.py:316
 msgid "Delete Selected Conversations"
 msgstr "Geselecteerde gesprekken verwijderen"
 
-#: plinius-ai-conversations.py:226
+#: plinius-ai-conversations.py:320
 msgid "Select All"
 msgstr "Alles selecteren"
 
-#: plinius-ai-conversations.py:258
+#: plinius-ai-conversations.py:360
 msgid "Delete Conversation"
 msgstr "Gesprek verwijderen"
 
-#: plinius-ai-conversations.py:301 plinius-ai-conversations.py:442
+#: plinius-ai-conversations.py:445 plinius-ai-conversations.py:616
 msgid "New Conversation"
 msgstr "Nieuw gesprek"
 
-#: plinius-ai-conversations.py:311
+#: plinius-ai-conversations.py:465
 msgid "Now"
 msgstr "Nu"
 
-#: plinius-ai-conversations.py:329 plinius-ai-conversations.py:524
+#: plinius-ai-conversations.py:474
+msgid "No Search Results"
+msgstr "Geen zoekresultaten"
+
+#: plinius-ai-conversations.py:475
+msgid "Try a different search"
+msgstr "Probeer een andere zoekopdracht"
+
+#: plinius-ai-conversations.py:484 plinius-ai-conversations.py:708
 msgid "The Assistant Is Off"
 msgstr "De assistent staat uit"
 
-#: plinius-ai-conversations.py:330
+#: plinius-ai-conversations.py:485
 msgid ""
 "Switch it on in Settings under Assistant, then press the assistant button "
 "and speak."
@@ -94,90 +121,84 @@ msgstr ""
 "Zet hem aan in Instellingen onder Assistent, druk dan op de assistentknop en "
 "spreek."
 
-#: plinius-ai-conversations.py:335
+#: plinius-ai-conversations.py:490
 msgid "Conversations Are Not Kept"
 msgstr "Gesprekken worden niet bewaard"
 
-#: plinius-ai-conversations.py:336
+#: plinius-ai-conversations.py:491
 msgid "Set how long they are kept in Settings under Assistant."
 msgstr "Stel in Instellingen onder Assistent in hoe lang ze bewaard blijven."
 
-#: plinius-ai-conversations.py:340
+#: plinius-ai-conversations.py:495
 msgid "No Conversations Yet"
 msgstr "Nog geen gesprekken"
 
-#: plinius-ai-conversations.py:341
+#: plinius-ai-conversations.py:496
 msgid ""
 "Press the assistant button or the button below and speak. What you say and "
 "what the assistant answers appears here."
-msgstr "Druk op de assistentknop of op de knop hieronder en spreek. Wat je zegt en wat de assistent antwoordt, verschijnt hier."
+msgstr ""
+"Druk op de assistentknop of op de knop hieronder en spreek. Wat je zegt en "
+"wat de assistent antwoordt, verschijnt hier."
 
-#: plinius-ai-conversations.py:343 plinius-ai-conversations.py:501
+#: plinius-ai-conversations.py:498 plinius-ai-conversations.py:677
 msgid "Talk to the Assistant"
 msgstr "Met de assistent praten"
 
-#: plinius-ai-conversations.py:404
+#: plinius-ai-conversations.py:578
 #, python-brace-format
 msgid "{n} Selected"
 msgid_plural "{n} Selected"
 msgstr[0] "{n} geselecteerd"
 msgstr[1] "{n} geselecteerd"
 
-#: plinius-ai-conversations.py:462
-msgid "Listening…"
-msgstr "Luistert…"
-
-#: plinius-ai-conversations.py:462
-msgid "Thinking…"
-msgstr "Denkt na…"
-
-#: plinius-ai-conversations.py:501
+#: plinius-ai-conversations.py:677
 msgid "Stop the Assistant"
 msgstr "Assistent stoppen"
 
-#: plinius-ai-conversations.py:525
+#: plinius-ai-conversations.py:709
 msgid "Switch it on in Settings under Assistant."
 msgstr "Zet hem aan in Instellingen onder Assistent."
 
-#: plinius-ai-conversations.py:533
+#: plinius-ai-conversations.py:717
 msgid "The Assistant Is Not Ready"
 msgstr "De assistent is nog niet klaar"
 
-#: plinius-ai-conversations.py:533
+#: plinius-ai-conversations.py:717
 msgid "Try again in a moment."
 msgstr "Probeer het zo meteen opnieuw."
 
-#: plinius-ai-conversations.py:534
+#: plinius-ai-conversations.py:718
 msgid "OK"
 msgstr "OK"
 
-#: plinius-ai-conversations.py:554 plinius-ai-conversations.py:560
+#: plinius-ai-conversations.py:742 plinius-ai-conversations.py:748
 msgid "Delete Conversation?"
 msgstr "Gesprek verwijderen?"
 
-#: plinius-ai-conversations.py:554 plinius-ai-conversations.py:560
+#: plinius-ai-conversations.py:742 plinius-ai-conversations.py:748
 msgid "It is removed from this phone."
 msgstr "Het wordt van deze telefoon verwijderd."
 
-#: plinius-ai-conversations.py:562
+#: plinius-ai-conversations.py:750
 #, python-brace-format
 msgid "Delete {n} Conversation?"
 msgid_plural "Delete {n} Conversations?"
 msgstr[0] "{n} gesprek verwijderen?"
 msgstr[1] "{n} gesprekken verwijderen?"
 
-#: plinius-ai-conversations.py:563
+#: plinius-ai-conversations.py:751
 msgid "They are removed from this phone."
 msgstr "Ze worden van deze telefoon verwijderd."
 
-#: plinius-ai-conversations.py:573
+#: plinius-ai-conversations.py:761
 msgid "Delete All Conversations?"
 msgstr "Alle gesprekken verwijderen?"
 
-#: plinius-ai-conversations.py:574
+#: plinius-ai-conversations.py:762
 msgid "All conversations with the assistant are removed from this phone."
 msgstr "Alle gesprekken met de assistent worden van deze telefoon verwijderd."
 
-#: plinius-ai-conversations.py:579
+#: plinius-ai-conversations.py:767
 msgid "Delete"
 msgstr "Verwijderen"

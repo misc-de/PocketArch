@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: plinius-ai-conversations 0.1\n"
 "Report-Msgid-Bugs-To: https://plinius.cais.de\n"
-"POT-Creation-Date: 2026-12-18 15:08+0100\n"
+"POT-Creation-Date: 2026-12-19 12:16+0100\n"
 "PO-Revision-Date: 2026-12-07 05:14+0100\n"
 "Last-Translator: plinius-ai\n"
 "Language-Team: none\n"
@@ -12,81 +12,108 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n > 1);\n"
 
-#: plinius-ai-conversations.py:101 plinius-ai-conversations.py:274
-#: plinius-ai-conversations.py:443
+#: plinius-ai-conversations.py:129 plinius-ai-conversations.py:355
+#: plinius-ai-conversations.py:386 plinius-ai-conversations.py:617
 msgid "Conversation"
 msgstr "Conversation"
 
-#: plinius-ai-conversations.py:114
+#: plinius-ai-conversations.py:156
+msgid "Just Now"
+msgstr "À l’instant"
+
+#: plinius-ai-conversations.py:159
+#, python-brace-format
+msgid "{n} minute ago"
+msgid_plural "{n} minutes ago"
+msgstr[0] "il y a {n} minute"
+msgstr[1] "il y a {n} minutes"
+
+#: plinius-ai-conversations.py:161
 #, python-brace-format
 msgid "Today, {time}"
 msgstr "Aujourd’hui, {time}"
 
-#: plinius-ai-conversations.py:116
+#: plinius-ai-conversations.py:163
 #, python-brace-format
 msgid "Yesterday, {time}"
 msgstr "Hier, {time}"
 
-#: plinius-ai-conversations.py:116
-msgid "Yesterday"
-msgstr "Hier"
-
-#: plinius-ai-conversations.py:125
+#: plinius-ai-conversations.py:172
 msgid "Cancelled"
 msgstr "Annulé"
 
-#: plinius-ai-conversations.py:126
+#: plinius-ai-conversations.py:173
 msgid "Done"
 msgstr "Fait"
 
-#: plinius-ai-conversations.py:168 plinius-ai-conversations.py:253
+#: plinius-ai-conversations.py:191
+msgid "Listening…"
+msgstr "À l’écoute…"
+
+#: plinius-ai-conversations.py:191
+msgid "Thinking…"
+msgstr "Réflexion…"
+
+#: plinius-ai-conversations.py:250 plinius-ai-conversations.py:348
 msgid "Assistant"
 msgstr "Assistant"
 
-#: plinius-ai-conversations.py:212 plinius-ai-conversations.py:243
-#: plinius-ai-conversations.py:332 plinius-ai-conversations.py:337
-#: plinius-ai-conversations.py:527
+#: plinius-ai-conversations.py:296 plinius-ai-conversations.py:337
+#: plinius-ai-conversations.py:487 plinius-ai-conversations.py:492
+#: plinius-ai-conversations.py:711
 msgid "Open Settings"
 msgstr "Ouvrir les Paramètres"
 
-#: plinius-ai-conversations.py:213
+#: plinius-ai-conversations.py:297
 msgid "Delete All Conversations"
 msgstr "Supprimer toutes les conversations"
 
-#: plinius-ai-conversations.py:215
+#: plinius-ai-conversations.py:299
 msgid "Main Menu"
 msgstr "Menu principal"
 
-#: plinius-ai-conversations.py:218 plinius-ai-conversations.py:526
-#: plinius-ai-conversations.py:578
+#: plinius-ai-conversations.py:302
+msgid "Search"
+msgstr "Rechercher"
+
+#: plinius-ai-conversations.py:312 plinius-ai-conversations.py:710
+#: plinius-ai-conversations.py:766
 msgid "Cancel"
 msgstr "Annuler"
 
-#: plinius-ai-conversations.py:222
+#: plinius-ai-conversations.py:316
 msgid "Delete Selected Conversations"
 msgstr "Supprimer les conversations sélectionnées"
 
-#: plinius-ai-conversations.py:226
+#: plinius-ai-conversations.py:320
 msgid "Select All"
 msgstr "Tout sélectionner"
 
-#: plinius-ai-conversations.py:258
+#: plinius-ai-conversations.py:360
 msgid "Delete Conversation"
 msgstr "Supprimer la conversation"
 
-#: plinius-ai-conversations.py:301 plinius-ai-conversations.py:442
+#: plinius-ai-conversations.py:445 plinius-ai-conversations.py:616
 msgid "New Conversation"
 msgstr "Nouvelle conversation"
 
-#: plinius-ai-conversations.py:311
+#: plinius-ai-conversations.py:465
 msgid "Now"
 msgstr "Maintenant"
 
-#: plinius-ai-conversations.py:329 plinius-ai-conversations.py:524
+#: plinius-ai-conversations.py:474
+msgid "No Search Results"
+msgstr "Aucun résultat"
+
+#: plinius-ai-conversations.py:475
+msgid "Try a different search"
+msgstr "Essayez une autre recherche"
+
+#: plinius-ai-conversations.py:484 plinius-ai-conversations.py:708
 msgid "The Assistant Is Off"
 msgstr "L’assistant est désactivé"
 
-#: plinius-ai-conversations.py:330
+#: plinius-ai-conversations.py:485
 msgid ""
 "Switch it on in Settings under Assistant, then press the assistant button "
 "and speak."
@@ -94,91 +121,85 @@ msgstr ""
 "Activez-le dans Paramètres, sous Assistant, puis appuyez sur le bouton de "
 "l’assistant et parlez."
 
-#: plinius-ai-conversations.py:335
+#: plinius-ai-conversations.py:490
 msgid "Conversations Are Not Kept"
 msgstr "Les conversations ne sont pas conservées"
 
-#: plinius-ai-conversations.py:336
+#: plinius-ai-conversations.py:491
 msgid "Set how long they are kept in Settings under Assistant."
 msgstr "Choisissez leur durée de conservation dans Paramètres, sous Assistant."
 
-#: plinius-ai-conversations.py:340
+#: plinius-ai-conversations.py:495
 msgid "No Conversations Yet"
 msgstr "Aucune conversation pour l’instant"
 
-#: plinius-ai-conversations.py:341
+#: plinius-ai-conversations.py:496
 msgid ""
 "Press the assistant button or the button below and speak. What you say and "
 "what the assistant answers appears here."
-msgstr "Appuyez sur le bouton de l’assistant ou sur le bouton ci-dessous et parlez. Ce que vous dites et ce que l’assistant répond apparaît ici."
+msgstr ""
+"Appuyez sur le bouton de l’assistant ou sur le bouton ci-dessous et parlez. "
+"Ce que vous dites et ce que l’assistant répond apparaît ici."
 
-#: plinius-ai-conversations.py:343 plinius-ai-conversations.py:501
+#: plinius-ai-conversations.py:498 plinius-ai-conversations.py:677
 msgid "Talk to the Assistant"
 msgstr "Parler à l’assistant"
 
-#: plinius-ai-conversations.py:404
+#: plinius-ai-conversations.py:578
 #, python-brace-format
 msgid "{n} Selected"
 msgid_plural "{n} Selected"
 msgstr[0] "{n} sélectionnée"
 msgstr[1] "{n} sélectionnées"
 
-#: plinius-ai-conversations.py:462
-msgid "Listening…"
-msgstr "À l’écoute…"
-
-#: plinius-ai-conversations.py:462
-msgid "Thinking…"
-msgstr "Réflexion…"
-
-#: plinius-ai-conversations.py:501
+#: plinius-ai-conversations.py:677
 msgid "Stop the Assistant"
 msgstr "Arrêter l’assistant"
 
-#: plinius-ai-conversations.py:525
+#: plinius-ai-conversations.py:709
 msgid "Switch it on in Settings under Assistant."
 msgstr "Activez-le dans Paramètres, sous Assistant."
 
-#: plinius-ai-conversations.py:533
+#: plinius-ai-conversations.py:717
 msgid "The Assistant Is Not Ready"
 msgstr "L’assistant n’est pas encore prêt"
 
-#: plinius-ai-conversations.py:533
+#: plinius-ai-conversations.py:717
 msgid "Try again in a moment."
 msgstr "Réessayez dans un instant."
 
-#: plinius-ai-conversations.py:534
+#: plinius-ai-conversations.py:718
 msgid "OK"
 msgstr "OK"
 
-#: plinius-ai-conversations.py:554 plinius-ai-conversations.py:560
+#: plinius-ai-conversations.py:742 plinius-ai-conversations.py:748
 msgid "Delete Conversation?"
 msgstr "Supprimer la conversation ?"
 
-#: plinius-ai-conversations.py:554 plinius-ai-conversations.py:560
+#: plinius-ai-conversations.py:742 plinius-ai-conversations.py:748
 msgid "It is removed from this phone."
 msgstr "Elle est effacée de ce téléphone."
 
-#: plinius-ai-conversations.py:562
+#: plinius-ai-conversations.py:750
 #, python-brace-format
 msgid "Delete {n} Conversation?"
 msgid_plural "Delete {n} Conversations?"
 msgstr[0] "Supprimer {n} conversation ?"
 msgstr[1] "Supprimer {n} conversations ?"
 
-#: plinius-ai-conversations.py:563
+#: plinius-ai-conversations.py:751
 msgid "They are removed from this phone."
 msgstr "Elles sont effacées de ce téléphone."
 
-#: plinius-ai-conversations.py:573
+#: plinius-ai-conversations.py:761
 msgid "Delete All Conversations?"
 msgstr "Supprimer toutes les conversations ?"
 
-#: plinius-ai-conversations.py:574
+#: plinius-ai-conversations.py:762
 msgid "All conversations with the assistant are removed from this phone."
 msgstr ""
 "Toutes les conversations avec l’assistant sont effacées de ce téléphone."
 
-#: plinius-ai-conversations.py:579
+#: plinius-ai-conversations.py:767
 msgid "Delete"
 msgstr "Supprimer"

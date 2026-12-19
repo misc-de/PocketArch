@@ -344,8 +344,15 @@ afterwards.
   and the signal `Level` drive Phosh's light at the camera (0142): a rim that wobbles with the
   voice while it listens, pulsing waves while it works.
 - **The app Assistant** shows the conversations as speech bubbles, the current one live: what was
-  heard, what was said, a command carried out without a word as a small mark. A turn more than ten
-  minutes after the last starts a new conversation. Conversations can be deleted one by one, all
+  heard, what was said, a command carried out without a word as a small mark. It is laid out as
+  Chats: the list shows each conversation with an avatar, its title, the time of the last
+  turn and that turn below it, the current one with the badge Chats gives unread messages. The title
+  is what the conversation is about in two to five words: twenty seconds after a round with nothing
+  more to do, the assistant has the language model sum the conversation up (in a thread of its own,
+  cut short by a new request) and stores it with the history; without a model, or until then, the
+  title is what the user said first. A search finds conversations by their title and anything said
+  in them; the chat has Chats' bubbles with their time below and a microphone where Chats has its
+  message bar. A turn more than ten minutes after the last starts a new conversation. Conversations can be deleted one by one, all
   at once, or several marked after a long press on one in the list. The assistant sends each turn
   (signal `Turn`) to this app alone, recognized by its AppArmor label, not by its bus name. Its microphone button starts a request as the assistant button
   does (`Press`) and becomes a stop button while the assistant listens, thinks or speaks
@@ -358,7 +365,7 @@ afterwards.
 | Path | Content |
 |---|---|
 | `~/.local/share/plinius-ai/models/` | language models; `assistant.gguf` is the link to the chosen one |
-| `~/.local/share/plinius-ai/conversations.sqlite` | the conversation history, kept `history-days` days, nothing at 0 |
+| `~/.local/share/plinius-ai/conversations.sqlite` | the conversation history (table `turns`) and the conversations' titles (table `titles`), kept `history-days` days, nothing at 0 |
 | `~/.local/share/plinius-ai/learned.json` | contact names learned by sound |
 | `~/.local/state/plinius-ai/assistant.log` | the log |
 | `/usr/share/plinius-dictate/` | Parakeet, Silero VAD, Canary |

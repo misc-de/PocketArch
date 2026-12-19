@@ -246,7 +246,7 @@ def test_names_read_again_after_a_request(ai, monkeypatch):
     glib = FakeGLib()
     monkeypatch.setattr(ai, "GLib", glib)
     ai.end_round()
-    (sid,) = glib.of_kind("seconds")
+    (sid,) = [s for s in glib.of_kind("seconds") if glib.sources[s][2] is not ai.title_due]  # the title has its own
     assert glib.sources[sid][1:3] == (2, ai.refresh_vocab)
 
 

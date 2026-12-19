@@ -2,6 +2,7 @@
 # bubbles. GTK and libadwaita are faked (the widgets it fills by small containers below); the history is a
 # real SQLite file in the test's directory, the session bus a fake.
 
+import contextlib
 import datetime
 import sqlite3
 import time
@@ -34,6 +35,13 @@ class Widget:
 
     def add_css_class(self, c):
         self.classes.add(c)
+
+    def remove_css_class(self, c):
+        self.classes.discard(c)
+
+    def attach(self, w, col, row, width, height):
+        w.cell = (col, row, width, height)
+        self.children.append(w)
 
     def connect(self, signal, cb, *a):
         self.signals[signal] = cb
@@ -141,10 +149,11 @@ class App:
 def conv(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
     m = load_gui(SCRIPT, "plinius_ai_conversations")
-    for ns, names in ((m.Gtk, ("ListBox", "Box", "Label", "Stack", "ScrolledWindow", "Button", "MenuButton",
-                              "CheckButton", "GestureLongPress")),
-                      (m.Adw, ("NavigationSplitView", "ActionRow", "StatusPage", "HeaderBar", "ToolbarView",
-                               "NavigationPage", "Clamp", "WindowTitle"))):
+    for ns, names in ((m.Gtk, ("ListBox", "ListBoxRow", "Grid", "Box", "Label", "Stack", "ScrolledWindow", "Button",
+                              "MenuButton", "ToggleButton", "CheckButton", "GestureLongPress", "SearchBar",
+                              "SearchEntry", "Separator")),
+                      (m.Adw, ("NavigationSplitView", "StatusPage", "HeaderBar", "ToolbarView", "NavigationPage",
+                               "Clamp", "WindowTitle", "Avatar", "ButtonContent"))):
         for n in names:
             monkeypatch.setattr(ns, n, Widget)
     monkeypatch.setattr(m.Adw, "AlertDialog", Dialog)
@@ -153,6 +162,7 @@ def conv(monkeypatch, tmp_path):
     glib.spawn_async = lambda argv, flags=None: glib.spawned.append(argv)
     monkeypatch.setattr(m, "GLib", glib)
     monkeypatch.setattr(m, "history_days", lambda: 30)
+    monkeypatch.setattr(m, "twelve_hours", lambda: False)  # never the clock format of the machine running this
     return m
 
 
@@ -170,13 +180,19 @@ def write(m, convs):
 
 
 def texts(m, win):
-    """The chat as (kind, text): u/a bubbles, d/c marks, when the stamp."""
+    """The chat as (kind, text): u/a bubbles, d/c marks."""
     out = []
     for w in win.chat.children:
-        kind = ("u" if "user" in w.classes else "a") if "bubble" in w.classes else \
-            ("c" if "no" in w.classes else "d") if "mark" in w.classes else "when"
-        out.append((kind, w.props["label"]))
+        b = w.bubble
+        kind = ("u" if "bubble_blue" in b.classes else "a") if "message_bubble" in b.classes else \
+            "c" if "no" in b.classes else "d"
+        out.append((kind, b.props["label"]))
     return out
+
+
+def footers(win):
+    """The times below the bubbles: their text, None where hidden."""
+    return [w.footer.props["label"] if w.footer.props.get("visible", True) else None for w in win.chat.children]
 
 
 NOW = time.time()
@@ -228,6 +244,31 @@ def test_delete_one_or_all(history):
     assert history.load() == []
 
 
+def entitle(m, conv, title):
+    """A title as the assistant stores it (plinius-ai-assistant store_title)."""
+    with contextlib.closing(sqlite3.connect(m.HISTORY)) as db, db:
+        db.execute("CREATE TABLE IF NOT EXISTS titles (conversation INTEGER PRIMARY KEY, title TEXT NOT NULL, "
+                   "upto INTEGER NOT NULL)")
+        db.execute("INSERT OR REPLACE INTO titles VALUES (?, ?, 1)", (int(conv * 1000), title))
+
+
+def test_titles_come_with_the_conversations(history):
+    entitle(history, RECENT, "Timer und WLAN")
+    recent, old = history.load()
+    assert recent["title"] == "Timer und WLAN" and old["title"] is None
+    assert history.title(recent) == "Timer und WLAN" and history.title(old) == "Was steht morgen an?"
+
+
+def test_deleting_drops_the_titles_too(history):
+    entitle(history, RECENT, "Timer und WLAN")
+    entitle(history, OLD, "Termine")
+    history.delete(int(OLD * 1000))
+    with contextlib.closing(sqlite3.connect(history.HISTORY)) as db:
+        assert db.execute("SELECT title FROM titles").fetchall() == [("Timer und WLAN",)]
+    history.delete()
+    assert history.load() == []
+
+
 def test_delete_several(history):
     write(history, [(OLD - 86400, [("u", "Noch eins.")])])
     history.delete({int(OLD * 1000), int(RECENT * 1000)})
@@ -255,16 +296,93 @@ def local(days_ago, h=14, m=35):
     return datetime.datetime(d.year, d.month, d.day, h, m).timestamp()
 
 
-def test_when(conv):
+def test_when_as_chats_gives_it(conv):
     now = local(0, 18)
-    assert conv.when(local(0), now) == "14:35" and conv.when(local(0), now, long=True) == "Today, 14:35"
-    assert conv.when(local(1), now) == "Yesterday" and conv.when(local(1), now, long=True) == "Yesterday, 14:35"
+    assert conv.when(local(0), now) == "14:35" and conv.when(local(0), now, detailed=True) == "Today, 14:35"
+    assert conv.when(now - 30, now, detailed=True) == "Just Now"
+    assert conv.when(now - 60, now, detailed=True) == "1 minute ago"
+    assert conv.when(now - 150, now, detailed=True) == "2 minutes ago"
+    yesterday = GLib.DateTime.new_from_unix_local(int(local(1)))
+    assert conv.when(local(1), now) == yesterday.format("%a")  # in the list the short weekday, as Chats
+    assert conv.when(local(1), now, detailed=True) == "Yesterday, 14:35"
     day = GLib.DateTime.new_from_unix_local(int(local(3)))
-    assert conv.when(local(3), now) == day.format("%A")
-    assert conv.when(local(3), now, long=True) == day.format("%A") + ", 14:35"
+    assert conv.when(local(3), now) == day.format("%a")
+    assert conv.when(local(3), now, detailed=True) == day.format("%A") + ", 14:35"
     date = GLib.DateTime.new_from_unix_local(int(local(30))).format("%x")
-    assert conv.when(local(30), now) == date and conv.when(local(30), now, long=True) == date + ", 14:35"
+    assert conv.when(local(30), now) == date and conv.when(local(30), now, detailed=True) == date + ", 14:35"
+    later = GLib.DateTime.new_from_unix_local(int(local(-2))).format("%x")  # the clock was wrong: the date
+    assert conv.when(local(-2), now) == later and conv.when(local(-2), now, detailed=True) == later + ", 14:35"
     assert conv.when(time.time()) == GLib.DateTime.new_now_local().format("%H:%M")
+
+
+def test_when_with_a_12_hour_clock(conv, monkeypatch):
+    monkeypatch.setattr(conv, "twelve_hours", lambda: True)
+    clock = GLib.DateTime.new_from_unix_local(int(local(0))).format("%I:%M %p")
+    assert conv.when(local(0), local(0, 18)) == clock
+    assert conv.when(local(0), local(0, 18), detailed=True) == "Today, " + clock
+
+
+class Schema:
+    def __init__(self, has):
+        self.has = has
+
+    def has_key(self, key):
+        assert key == "clock-format"
+        return self.has
+
+
+class ClockSource:
+    def __init__(self, schema):
+        self.schema = schema
+
+    def lookup(self, name, recursive):
+        assert name == "org.gnome.desktop.interface"
+        return self.schema
+
+
+class Interface:
+    value = "24h"
+
+    @classmethod
+    def new(cls, schema):
+        assert schema == "org.gnome.desktop.interface"
+        return cls()
+
+    def get_string(self, key):
+        assert key == "clock-format"
+        return Interface.value
+
+
+@pytest.mark.parametrize("source, value, twelve", [
+    (None, "12h", False), (ClockSource(None), "12h", False), (ClockSource(Schema(False)), "12h", False),
+    (ClockSource(Schema(True)), "24h", False), (ClockSource(Schema(True)), "12h", True),
+])
+def test_twelve_hours_is_the_desktops_clock_format(monkeypatch, tmp_path, source, value, twelve):
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    m = load_gui(SCRIPT, "plinius_ai_conversations_clock")
+    monkeypatch.setattr(m, "Gio", Proxy(Gio, Settings=Interface, SettingsSchemaSource=Proxy(
+        Gio.SettingsSchemaSource, get_default=lambda: source)))
+    monkeypatch.setattr(Interface, "value", value)
+    assert m.twelve_hours() is twelve
+    monkeypatch.setattr(Interface, "value", "24h" if twelve else "12h")
+    assert m.twelve_hours() is twelve  # asked once per start
+
+
+def test_preview_is_the_last_turn_on_one_line(conv):
+    assert conv.preview({"turns": [("u", "Hallo", 0), ("a", "Zwei\nZeilen  hier", 0)]}) == "Zwei Zeilen hier"
+    assert conv.preview({"turns": [("u", "Licht an", 0), ("d", "", 0)]}) == "✓ Done"
+    assert conv.preview({"turns": [("c", "", 0)]}) == "✕ Cancelled"
+
+
+def test_search_matches_the_title_and_everything_said(conv):
+    c = {"title": "Wetterbericht", "turns": [("u", "Wie wird das Wetter?", 0), ("a", "Sonnig.", 0), ("d", "", 0)]}
+    assert conv.matches(c, "") and conv.matches(c, "wetter") and conv.matches(c, "sonnig")
+    assert conv.matches(c, "bericht") and not conv.matches(c, "regen")
+
+
+def test_state_text(conv):
+    assert [conv.state_text(s) for s in ("listening", "working", "speaking", "idle")] == \
+        ["Listening…", "Thinking…", "", ""]
 
 
 def test_marks(conv):
@@ -309,15 +427,23 @@ def test_assistant_on_is_its_unit(conv, unit, on):
 
 
 # --- the bubbles --------------------------------------------------------------------------------------------
-def test_bubbles_sides_and_marks(conv):
+def test_bubbles_as_chats_draws_messages(conv):
     u, a, d, c = (conv.bubble(k, t) for k, t in (("u", "Hallo"), ("a", "Hi"), ("d", ""), ("c", "")))
-    assert u.classes == {"bubble", "user"} and u.props["halign"] is conv.Gtk.Align.END
-    assert u.props["margin_start"] == 48 and u.props["margin_end"] == 0
-    assert a.classes == {"bubble", "assistant"} and a.props["halign"] is conv.Gtk.Align.START
-    assert a.props["margin_end"] == 48
+    assert u.classes == {"message_bubble", "bubble_blue"} and u.props["halign"] is conv.Gtk.Align.END
+    assert a.classes == {"message_bubble", "bubble_white"} and a.props["halign"] is conv.Gtk.Align.START
+    assert all(b.props[f"margin_{side}"] == 3 for b in (u, a) for side in ("start", "end", "top"))
     assert d.classes == {"mark"} and d.props["label"] == "✓ Done"
     assert c.classes == {"mark", "no"} and c.props["label"] == "✕ Cancelled"
-    assert u.props["wrap"] and u.props["label"] == "Hallo"
+    assert u.props["wrap"] and u.props["label"] == "Hallo" and "max_width_chars" not in u.props
+
+
+def test_a_message_has_its_time_below(conv):
+    at = time.time() - 30
+    u, a = conv.message("u", "Hallo", at), conv.message("a", "Hi", at)
+    assert u.children == [u.bubble, u.footer] and u.at == at
+    assert u.props["halign"] is conv.Gtk.Align.END and u.footer.props["xalign"] == 1
+    assert a.props["halign"] is conv.Gtk.Align.START and a.footer.props["xalign"] == 0
+    assert u.footer.props["label"] == "Just Now" and u.footer.classes == {"dim-label", "message_footer"}
 
 
 # --- the window ---------------------------------------------------------------------------------------------
@@ -327,18 +453,20 @@ def window(m, state="idle", unit="enabled"):
 
 
 def rows(win):
-    return [(r.conv, r.props["title"], [s.props["label"] for s in r.children]) for r in win.list.children]
+    """The list as (conversation, name, last turn, the badge "Now")."""
+    return [(r.conv, r.name.props["label"], r.last.props["label"], r.badge is not None) for r in win.list.children]
 
 
 def test_opened_during_a_conversation_goes_straight_to_it(history):
     win, bus = window(history)
     assert win.shown == int(RECENT * 1000) and win.following and win.split.props["show_content"] is True
-    assert rows(win) == [(int(RECENT * 1000), "Ey, Timer acht Minuten.", ["Now"]),
-                         (int(OLD * 1000), "Was steht morgen an?", [])]
-    assert texts(history, win) == [("when", history.when(RECENT, long=True)), ("u", "Ey, Timer acht Minuten."),
-                                   ("d", "✓ Okay, 8 Minuten."), ("u", "WLAN aus."), ("a", "WLAN echt aus?"),
-                                   ("u", "Nee."), ("c", "✕ Cancelled")]
+    assert rows(win) == [(int(RECENT * 1000), "Ey, Timer acht Minuten.", "✕ Cancelled", True),
+                         (int(OLD * 1000), "Was steht morgen an?", "Freitag ist noch frei.", False)]
+    assert texts(history, win) == [("u", "Ey, Timer acht Minuten."), ("d", "✓ Okay, 8 Minuten."),
+                                   ("u", "WLAN aus."), ("a", "WLAN echt aus?"), ("u", "Nee."), ("c", "✕ Cancelled")]
     assert win.chat_page.props["title"] == "Ey, Timer acht Minuten." and win.delete_button.props["sensitive"]
+    assert win.chat_title.props["title"] == "Ey, Timer acht Minuten."
+    assert win.chat_avatar.props["text"] == str(int(RECENT * 1000))  # its colour stays when the title comes
     assert [member for _i, member, _c in bus.subs] == ["Turn", "PropertiesChanged"]
     assert win.list.props["selected"] is win.list.children[0] and win.side_stack.props["visible_child_name"] == "list"
 
@@ -349,15 +477,31 @@ def test_opened_later_shows_the_list_with_the_newest_beside_it(conv):
     write(conv, [(OLD, [("u", "Was steht morgen an?")])])
     win, _bus = window(conv)
     assert win.shown == int(OLD * 1000) and win.following and "show_content" not in win.split.props
-    assert rows(win) == [(int(OLD * 1000), "Was steht morgen an?", [])]
+    assert rows(win) == [(int(OLD * 1000), "Was steht morgen an?", "Was steht morgen an?", False)]
 
 
-def test_titles_are_escaped_for_the_row(conv):
+def test_a_row_as_chats_shows_a_chat(history):
+    win, _bus = window(history)
+    row = win.list.children[1]
+    grid = row.props["child"]
+    assert [(w, w.cell) for w in grid.children] == [(row.avatar, (0, 0, 1, 2)), (row.name, (1, 0, 1, 1)),
+                                                     (row.time, (2, 0, 1, 1)), (row.last, (1, 1, 1, 1))]
+    assert row.avatar.props["size"] == 32 and row.avatar.props["icon_name"] == "org.plinius.Assistant-symbolic"
+    assert row.avatar.props["text"] == str(int(OLD * 1000)) and row.avatar.props["show_initials"] is False
+    assert "bold-label" in row.name.classes and row.time.classes == {"caption", "dim-label"}
+    assert row.time.props["label"] == history.when(OLD + 10) and "caption" in row.last.classes
+    assert row.check is None and row.badge is None
+    now = win.list.children[0]
+    assert now.badge.cell == (2, 1, 1, 1) and now.badge.classes == {"unread-badge"}
+
+
+def test_titles_are_plain_text_on_one_line(conv):
     import os
     os.makedirs(os.path.dirname(conv.HISTORY))
-    write(conv, [(OLD, [("u", "Tom & Jerry <3")])])
+    write(conv, [(OLD, [("u", "Tom & Jerry <3\nund mehr")])])
     win, _bus = window(conv)
-    assert rows(win)[0][1] == "Tom &amp; Jerry &lt;3"
+    assert rows(win)[0][1:3] == ("Tom & Jerry <3 und mehr", "Tom & Jerry <3 und mehr")
+    assert "use_markup" not in win.list.children[0].name.props
 
 
 @pytest.mark.parametrize("unit, days, heading, button", [
@@ -390,10 +534,11 @@ def test_settings_open_the_ai_panel(conv):
 
 def test_the_starting_conversation_while_the_assistant_listens(conv):
     win, bus = window(conv, state="listening")
-    assert win.shown == "now" and rows(win) == [("now", "New Conversation", ["Now"])]
+    assert win.shown == "now" and rows(win) == [("now", "New Conversation", "Listening…", True)]
+    assert win.list.children[0].time.props["visible"] is False
     assert win.chat_page.props["title"] == "New Conversation"
     dots, caption = win.status.children
-    assert "dots" in dots.classes and "user" in dots.classes and dots.props["halign"] is conv.Gtk.Align.END
+    assert dots.classes == {"message_bubble", "bubble_blue", "dots"} and dots.props["halign"] is conv.Gtk.Align.END
     assert caption.props["label"] == "Listening…" and win.status.props["visible"]
     # its first turn: the conversation is real now and the chat shows it
     import os
@@ -401,9 +546,9 @@ def test_the_starting_conversation_while_the_assistant_listens(conv):
     write(conv, [(RECENT, [("u", "Wie spät ist es?")])])
     bus.set_state("working")
     bus.turn(int(RECENT * 1000))
-    assert win.shown == int(RECENT * 1000) and texts(conv, win)[1:] == [("u", "Wie spät ist es?")]
+    assert win.shown == int(RECENT * 1000) and texts(conv, win) == [("u", "Wie spät ist es?")]
     dots, caption = win.status.children
-    assert "assistant" in dots.classes and caption.props["label"] == "Thinking…"
+    assert "bubble_white" in dots.classes and caption.props["label"] == "Thinking…"
     bus.set_state("idle")
     assert not win.status.props["visible"] and win.status.children == []
 
@@ -428,7 +573,8 @@ def test_new_turns_are_appended_and_scrolled_to(history):
     win, bus = window(history)
     before = list(win.chat.children)
     write(history, [(RECENT + 60, [("u", "Wie lang noch?"), ("a", "Noch sechs Minuten.")])])  # 60 s later: 2 more
-    with sqlite3.connect(history.HISTORY) as db:  # into the same conversation, as the assistant writes them
+    # into the same conversation, as the assistant writes them
+    with contextlib.closing(sqlite3.connect(history.HISTORY)) as db, db:
         db.execute("UPDATE turns SET conversation = ? WHERE conversation = ?", (int(RECENT * 1000), int((RECENT + 60) * 1000)))
     bus.turn(int(RECENT * 1000), "a", "Noch sechs Minuten.")
     assert win.chat.children[:len(before)] == before  # the earlier bubbles stay as they are
@@ -441,8 +587,7 @@ def test_an_older_conversation_stays_while_one_goes_on(history):
     win, bus = window(history)
     win.list.signals["row-activated"](win.list, win.list.children[1])
     assert win.shown == int(OLD * 1000) and not win.following
-    assert texts(history, win) == [("when", history.when(OLD, long=True)), ("u", "Was steht morgen an?"),
-                                   ("a", "Freitag ist noch frei.")]
+    assert texts(history, win) == [("u", "Was steht morgen an?"), ("a", "Freitag ist noch frei.")]
     bus.set_state("listening")
     assert win.shown == int(OLD * 1000) and not win.status.props.get("visible")
     bus.set_state("idle", key="Other")  # other properties change nothing
@@ -465,7 +610,25 @@ def test_following_moves_on_but_leaves_the_list_where_it_is(history):
 def test_the_minute_tick_refreshes(history):
     win, _bus = window(history)
     (sid,) = history.GLib.of_kind("seconds")
+    for msg in win.messages:
+        msg.footer.props["label"] = "old"
     assert history.GLib.fire(sid) is True
+    assert win.messages[-1].footer.props["label"] == history.when(RECENT + 50, detailed=True)
+
+
+def test_one_time_below_the_turns_of_a_minute(conv):
+    import os
+    os.makedirs(os.path.dirname(conv.HISTORY))
+    minute = (int(OLD) // 60) * 60
+    write(conv, [(minute + 30, [("u", "Eins"), ("a", "Zwei"), ("u", "Drei"), ("a", "Vier")])])  # :30 :40 :50, :00
+    win, bus = window(conv)
+    assert footers(win) == [None, None, conv.when(minute + 50, detailed=True), conv.when(minute + 60, detailed=True)]
+    # a turn in the same minute as the last: only the new one has the time
+    with contextlib.closing(sqlite3.connect(conv.HISTORY)) as db, db:
+        db.execute("INSERT INTO turns (conversation, at, kind, text) VALUES (?, ?, 'a', 'Fünf')",
+                   (int((minute + 30) * 1000), minute + 70))
+    bus.turn(int((minute + 30) * 1000))
+    assert footers(win)[3:] == [None, conv.when(minute + 70, detailed=True)]
 
 
 def test_close_unsubscribes(history):
@@ -549,19 +712,20 @@ def tap(win, i):
 
 
 def marked(win):
-    return [r.props["prefix"].props["active"] if "prefix" in r.props else None for r in win.list.children]
+    return [r.check.props["active"] if r.check else None for r in win.list.children]
 
 
 def header(win):
     """What the list's header bar shows: the menu, or Cancel, the count, Select All and Delete."""
     if not win.selecting:
         assert win.side_header.props["title_widget"] is None and win.menu_button.props["visible"] is True
-        assert win.talk_button.props["visible"] is True
+        assert win.talk_button.props["visible"] is True and win.search_button.props["visible"] is True
         assert not any(b.props["visible"] for b in (win.cancel_button, win.select_all_button,
                                                     win.delete_selected_button))
         return None
     assert win.side_header.props["title_widget"] is win.select_title and win.menu_button.props["visible"] is False
     assert win.talk_button.props["visible"] is False  # Cancel is where it was
+    assert win.search_button.props["visible"] is False
     assert all(b.props["visible"] for b in (win.cancel_button, win.select_all_button, win.delete_selected_button))
     return win.select_title.props["title"]
 
@@ -574,8 +738,10 @@ def test_a_long_press_starts_marking(history):
     assert gesture.props["propagation_phase"] is history.Gtk.PropagationPhase.CAPTURE
     assert win.selected == {int(OLD * 1000)} and marked(win) == [False, True]
     assert header(win) == "1 Selected" and win.list.props["selection_mode"] is history.Gtk.SelectionMode.NONE
-    check = win.list.children[1].props["prefix"]
+    row = win.list.children[1]
+    check = row.check
     assert check.props["can_target"] is False and "selection-mode" in check.classes
+    assert check.cell == (0, 0, 1, 2) and row.avatar.cell == (1, 0, 1, 2)  # the box before the avatar
     assert win.shown == int(RECENT * 1000)  # the chat stays where it was
 
 
@@ -676,7 +842,10 @@ def test_marks_follow_the_history(history):
 
 # --- the microphone: the assistant started from the app, for a phone without the assistant button ------------
 def mic(win):
-    return [(b.props["icon_name"], b.props["tooltip_text"]) for b in (win.talk_button, win.chat_talk_button)]
+    """The microphone in the list's header bar, and the one below the chat (with words, suggested while idle)."""
+    content = win.bar_talk_content.props
+    return [(win.talk_button.props["icon_name"], win.talk_button.props["tooltip_text"]),
+            (content["icon_name"], content["label"], "suggested-action" in win.bar_talk_button.classes)]
 
 
 def talk(win):
@@ -686,9 +855,10 @@ def talk(win):
 
 def test_the_microphone_starts_the_assistant_in_the_conversation_going_on(history):
     win, bus = window(history)
-    assert win.talk_button.props["action_name"] == win.chat_talk_button.props["action_name"] == "win.talk"
-    assert win.chat_talk_button.props["visible"] is False  # beside the list the list's microphone is enough
-    assert mic(win) == [("audio-input-microphone-symbolic", "Talk to the Assistant")] * 2
+    assert win.talk_button.props["action_name"] == win.bar_talk_button.props["action_name"] == "win.talk"
+    assert win.bar_talk_button.props["child"] is win.bar_talk_content and "pill" in win.bar_talk_button.classes
+    assert mic(win) == [("audio-input-microphone-symbolic", "Talk to the Assistant"),
+                        ("audio-input-microphone-symbolic", "Talk to the Assistant", True)]
     win.list.signals["row-activated"](win.list, win.list.children[1])  # an older one is open
     win.split.props["show_content"] = False
     talk(win)
@@ -704,17 +874,19 @@ def test_the_microphone_starts_a_new_conversation(conv):
     talk(win)
     assert win.shown == "now" and win.chat_page.props["title"] == "New Conversation"
     bus.set_state("listening")
-    assert rows(win)[0] == ("now", "New Conversation", ["Now"]) and win.status.props["visible"]
+    assert rows(win)[0] == ("now", "New Conversation", "Listening…", True) and win.status.props["visible"]
 
 
 def test_while_the_assistant_is_busy_the_microphone_stops_it(history):
     win, bus = window(history, state="working")
-    assert mic(win) == [("media-playback-stop-symbolic", "Stop the Assistant")] * 2
+    assert mic(win) == [("media-playback-stop-symbolic", "Stop the Assistant"),
+                        ("media-playback-stop-symbolic", "Stop the Assistant", False)]
     win.list.signals["row-activated"](win.list, win.list.children[1])
     talk(win)
     assert bus.called == ["Stop"] and win.shown == int(OLD * 1000)  # stopping opens nothing
     bus.set_state("idle")
-    assert mic(win) == [("audio-input-microphone-symbolic", "Talk to the Assistant")] * 2
+    assert mic(win) == [("audio-input-microphone-symbolic", "Talk to the Assistant"),
+                        ("audio-input-microphone-symbolic", "Talk to the Assistant", True)]
 
 
 def test_the_microphone_when_the_assistant_is_off(history):
@@ -735,3 +907,79 @@ def test_the_microphone_when_the_assistant_is_not_up(history):
     talk(win)
     dialog = Dialog.shown.pop()  # OK only closes it
     assert dialog.props["heading"] == "The Assistant Is Not Ready" and dialog.props["body"] == "Try again in a moment."
+
+
+# --- the search, as in Chats: the magnifier beside the menu, the bar below the header bar -------------------
+def search(win, text):
+    win.search_entry.props["text"] = text
+    win.search_entry.signals["search-changed"](win.search_entry)
+
+
+def test_the_search_finds_what_was_said(history):
+    win, _bus = window(history)
+    assert win.search_bar.props["child"] is win.search_entry and win.search_bar.props["key_capture_widget"] is win
+    win.search_button.props["active"] = True
+    win.search_button.signals["toggled"](win.search_button)
+    assert win.search_bar.props["search_mode"] is True
+    search(win, "  FREITAG ")  # what the assistant said, case and spaces ignored
+    assert [r[0] for r in rows(win)] == [int(OLD * 1000)]
+    search(win, "wlan")
+    assert [r[0] for r in rows(win)] == [int(RECENT * 1000)]
+
+
+def test_a_search_without_results_says_so(history):
+    win, _bus = window(history)
+    search(win, "Regenschirm")
+    assert win.side_stack.props["visible_child_name"] == "empty" and rows(win) == []
+    assert win.empty.props["title"] == "No Search Results"
+    assert win.empty.props["description"] == "Try a different search"
+    assert win.empty.props["icon_name"] == "system-search-symbolic" and win.empty_button.props["visible"] is False
+    # closing the bar ends the search: all again
+    win.search_bar.props["search_mode"] = False
+    win.search_bar.signals["notify::search-mode-enabled"](win.search_bar, None)
+    assert win.query == "" and win.search_entry.props["text"] == "" and win.search_button.props["active"] is False
+    assert len(rows(win)) == 2 and win.side_stack.props["visible_child_name"] == "list"
+
+
+def test_the_empty_page_after_a_search(conv):
+    win, _bus = window(conv)
+    search(win, "x")  # nothing kept at all: why, not "no results"
+    assert win.empty.props["title"] == "No Conversations Yet"
+    assert win.empty.props["icon_name"] == "org.plinius.Assistant-symbolic" and win.empty_button.props["visible"]
+
+
+def test_opening_the_search_bar_keeps_the_list(history):
+    win, _bus = window(history)
+    win.search_bar.props["search_mode"] = True
+    win.search_bar.signals["notify::search-mode-enabled"](win.search_bar, None)
+    assert win.search_button.props["active"] is True and len(rows(win)) == 2
+
+
+def test_the_starting_conversation_is_not_searched(history):
+    win, bus = window(history)
+    history.delete(int(RECENT * 1000))
+    bus.set_state("listening")
+    assert rows(win)[0][0] == "now"
+    search(win, "morgen")
+    assert [r[0] for r in rows(win)] == [int(OLD * 1000)]
+
+
+def test_select_all_marks_what_the_search_finds(history):
+    win, _bus = window(history)
+    search(win, "wlan")
+    press(win, win.list.children[0])
+    assert win.select_all_button.props["sensitive"] is False  # all found are marked
+    search(win, "")
+    assert win.select_all_button.props["sensitive"] is True and marked(win) == [True, False]
+    search(win, "morgen")
+    win.select_all_button.signals["clicked"](win.select_all_button)
+    assert win.selected == {int(OLD * 1000), int(RECENT * 1000)}
+
+
+# --- the title: what the assistant's model made of the conversation (kind t of the signal Turn) ---------------
+def test_a_new_title_is_shown_at_once(history):
+    win, bus = window(history)
+    entitle(history, RECENT, "Timer und WLAN")
+    bus.turn(int(RECENT * 1000), "t", "Timer und WLAN")
+    assert rows(win)[0][1] == "Timer und WLAN" and win.chat_title.props["title"] == "Timer und WLAN"
+    assert texts(history, win)[0] == ("u", "Ey, Timer acht Minuten.")  # a title is no turn in the chat
