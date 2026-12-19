@@ -1,7 +1,7 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=pocketarch-freigabe
-pkgver=20261219.1630
+pkgver=20261219.2341
 pkgrel=2
 pkgdesc="Approved versions of the packages the Plinius adaptations depend on"
 arch=(aarch64 x86_64)
@@ -73,6 +73,7 @@ conflicts_aarch64=(
 	"hunspell>1.7.6-1"  # linked by pocketarch-stevia
 	"icu>78.3-1"  # linked by pocketarch-gnome-clocks
 	"jack2>1.9.22-2"  # linked by pocketarch-waybar
+	"jami-daemon>20260917-4"  # linked by pocketarch-securecall
 	"jansson>2.15.1-1"  # linked by pocketarch-wayvnc
 	"json-glib>1.10.8-1"  # linked by pocketarch-dictate
 	"jsoncpp>1.9.8-1"  # linked by pocketarch-waybar
