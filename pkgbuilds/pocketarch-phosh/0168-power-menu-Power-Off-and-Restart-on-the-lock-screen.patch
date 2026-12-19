@@ -1,0 +1,58 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 12:00:00 +0100
+Subject: [PATCH] power-menu: Power Off and Restart on the lock screen
+
+Plinius: a long press on the power button opened the power menu on the
+lock screen with Power Off and Restart greyed out, so a locked phone
+could only be switched off by unlocking it first. Other phones offer
+both there.
+
+Both stay on while the shell is locked. They go through gnome-session
+as before, which asks first through Phosh's end session dialog, a
+system modal dialog like the power menu itself that shows over the
+lock screen. Lock, Restart Phosh and Log Out stay off there: Lock has
+nothing to do, and the other two would close or restart the owner's
+session for whoever holds the phone.
+---
+ src/power-menu-manager.c | 8 +++-----
+ 1 file changed, 3 insertions(+), 5 deletions(-)
+
+diff --git a/src/power-menu-manager.c b/src/power-menu-manager.c
+index ebbc8f63..a9d9f209 100644
+--- a/src/power-menu-manager.c
++++ b/src/power-menu-manager.c
+@@ -189,27 +189,25 @@ static void
+ on_shell_locked_changed (PhoshPowerMenuManager *self, GParamSpec *pspec, PhoshShell *shell)
+ {
+   GAction *action;
+   gboolean locked;
+ 
+   g_return_if_fail (PHOSH_IS_POWER_MENU_MANAGER (self));
+   g_return_if_fail (PHOSH_IS_SHELL (shell));
+ 
+   locked = phosh_shell_get_locked (shell);
+ 
+-  /* TODO: Make them work on the lock screen too */
++  /* Plinius: Power Off and Restart stay on while locked, as on other phones: gnome-session
++   * asks first through the end session dialog, a system modal dialog like this menu that
++   * shows over the lock screen */
+   action = g_action_map_lookup_action (G_ACTION_MAP (self->menu_actions), "screen-lock");
+   g_simple_action_set_enabled (G_SIMPLE_ACTION (action), !locked);
+-  action = g_action_map_lookup_action (G_ACTION_MAP (self->menu_actions), "poweroff");
+-  g_simple_action_set_enabled (G_SIMPLE_ACTION (action), !locked);
+-  action = g_action_map_lookup_action (G_ACTION_MAP (self->menu_actions), "restart");
+-  g_simple_action_set_enabled (G_SIMPLE_ACTION (action), !locked);
+   action = g_action_map_lookup_action (G_ACTION_MAP (self->menu_actions), "restart-shell");
+   g_simple_action_set_enabled (G_SIMPLE_ACTION (action), !locked);
+   /* Plinius: nobody logs the owner out from the lock screen */
+   action = g_action_map_lookup_action (G_ACTION_MAP (self->menu_actions), "logout");
+   g_simple_action_set_enabled (G_SIMPLE_ACTION (action), !locked);
+ }
+ 
+ 
+ static void
+ phosh_power_menu_manager_finalize (GObject *object)
+-- 
+2.56.1
+
