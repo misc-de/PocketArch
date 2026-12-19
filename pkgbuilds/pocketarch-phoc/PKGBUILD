@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-phoc
 pkgver=0.59.0
-pkgrel=36
+pkgrel=37
 pkgdesc="Phosh compositor with embedded, patched wlroots 0.20.3 as upstream intends"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 url="https://gitlab.gnome.org/World/Phosh/phoc"

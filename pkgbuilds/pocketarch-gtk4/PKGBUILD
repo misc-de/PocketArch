@@ -3,7 +3,7 @@
 
 pkgname=pocketarch-gtk4
 pkgver=4.24.2
-pkgrel=1
+pkgrel=2
 epoch=1
 pkgdesc="GObject-based multi-platform GUI toolkit, with minimize, maximize and close for windows on the desktop's screen"
 url="https://www.gtk.org/"

@@ -3,7 +3,7 @@
 
 pkgname=pocketarch-gnome-bluetooth
 pkgver=47.2
-pkgrel=2
+pkgrel=3
 pkgdesc="GNOME Bluetooth Subsystem, with the settings of headphones on the device page and serial-only devices as ready"
 url="https://gitlab.gnome.org/GNOME/gnome-bluetooth"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview

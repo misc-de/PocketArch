@@ -20,6 +20,30 @@ abi pocketarch-vkmark /usr/lib/vkmark/wayland.so: undefined symbol: _ZN7Options2
 abi pocketarch-vkmark /usr/lib/vkmark/xcb.so: undefined symbol: _ZN3Log4infoEPKcz
 abi pocketarch-vkmark /usr/lib/vkmark/xcb.so: undefined symbol: _ZN3Log5debugEPKcz
 abi pocketarch-vkmark /usr/lib/vkmark/xcb.so: undefined symbol: _ZN7Options22add_window_system_helpERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE
+abi pocketarch-waybar /usr/lib/waybar/waybar-gps.so: undefined symbol: _ZN6waybar4util17prepare_for_sleepEv
+abi pocketarch-waybar /usr/lib/waybar/waybar-gps.so: undefined symbol: _ZN6waybar4util6RfkillC1E11rfkill_type
+abi pocketarch-waybar /usr/lib/waybar/waybar-gps.so: undefined symbol: _ZN6waybar4util6RfkillD1Ev
+abi pocketarch-waybar /usr/lib/waybar/waybar-gps.so: undefined symbol: _ZN6waybar6ALabel12handleToggleERKP15_GdkEventButton
+abi pocketarch-waybar /usr/lib/waybar/waybar-gps.so: undefined symbol: _ZN6waybar6ALabel14setLabelMarkupERKN4Glib7ustringE
+abi pocketarch-waybar /usr/lib/waybar/waybar-gps.so: undefined symbol: _ZN6waybar6ALabel16setTooltipMarkupERKN4Glib7ustringE
+abi pocketarch-waybar /usr/lib/waybar/waybar-gps.so: undefined symbol: _ZN6waybar6ALabel6updateEv
+abi pocketarch-waybar /usr/lib/waybar/waybar-gps.so: undefined symbol: _ZN6waybar6ALabel7getIconEtRKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEEt
+abi pocketarch-waybar /usr/lib/waybar/waybar-gps.so: undefined symbol: _ZN6waybar6ALabel7getIconEtRKSt6vectorINSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEESaIS7_EEt
+abi pocketarch-waybar /usr/lib/waybar/waybar-gps.so: undefined symbol: _ZN6waybar6ALabel8getStateB5cxx11Ehb
+abi pocketarch-waybar /usr/lib/waybar/waybar-gps.so: undefined symbol: _ZN6waybar6ALabelC2ERKN4Json5ValueERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEESC_SC_tbbb
+abi pocketarch-waybar /usr/lib/waybar/waybar-gps.so: undefined symbol: _ZN6waybar7AModule12handleScrollEP15_GdkEventScroll
+abi pocketarch-waybar /usr/lib/waybar/waybar-gps.so: undefined symbol: _ZN6waybar7AModule13handleReleaseERKP15_GdkEventButton
+abi pocketarch-waybar /usr/lib/waybar/waybar-gps.so: undefined symbol: _ZN6waybar7AModule16handleMouseEnterERKP17_GdkEventCrossing
+abi pocketarch-waybar /usr/lib/waybar/waybar-gps.so: undefined symbol: _ZN6waybar7AModule16handleMouseLeaveERKP17_GdkEventCrossing
+abi pocketarch-waybar /usr/lib/waybar/waybar-gps.so: undefined symbol: _ZN6waybar7AModule8doActionERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE
+abi pocketarch-waybar /usr/lib/waybar/waybar-gps.so: undefined symbol: _ZN6waybar7AModule9setCursorERKN3Gdk10CursorTypeE
+abi pocketarch-waybar /usr/lib/waybar/waybar-gps.so: undefined symbol: _ZN6waybar7AModule9setCursorERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE
+abi pocketarch-waybar /usr/lib/waybar/waybar-gps.so: undefined symbol: _ZN6waybar7AModulecvRN3Gtk6WidgetEEv
+abi pocketarch-waybar /usr/lib/waybar/waybar-gps.so: undefined symbol: _ZN6waybar7AModuleD2Ev
+abi pocketarch-waybar /usr/lib/waybar/waybar-gps.so: undefined symbol: _ZNK6waybar4util6Rfkill8getStateEv
+abi pocketarch-waybar /usr/lib/waybar/waybar-gps.so: undefined symbol: _ZNK6waybar7AModule14tooltipEnabledEv
+abi pocketarch-waybar /usr/lib/waybar/waybar-gps.so: undefined symbol: _ZTIN6waybar6ALabelE
+abi pocketarch-waybar /usr/lib/waybar/waybar-gps.so: undefined symbol: _ZTVN6waybar6ALabelE
 conflict pocketarch-apps: usr/lib/systemd/user/gnome-session.target.wants/calls-daemon.service
 conflict pocketarch-apps: usr/lib/systemd/user/gnome-session.target.wants/sm.puri.Chatty-daemon.service
 unit android-set-boot-completion-property.service: Failed to create android-set-boot-completion-property.service/start: Unit display-manager.service not found.
