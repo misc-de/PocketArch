@@ -19,6 +19,7 @@ source=("git+$url.git#commit=$_commit"
 	0002-cbs-Never-take-a-public-warning-for-a-base-station-I.patch
 	0003-voicecall-Tell-when-the-other-side-is-busy.patch
 	0004-ofono-Hand-port-addressed-SMS-to-agents-on-the-bus.patch
+	0005-ofono-Let-only-root-and-named-programs-change-anything.patch
 	plinius-euicc.conf
 	pocketarch-datagram.conf)
 sha256sums=('SKIP'
@@ -26,6 +27,7 @@ sha256sums=('SKIP'
 	'7cf30b7b36d64bb323939abd95acd0fb6de40dab42d05b8370587ffca0cf5b54'
 	'4f462bcfd911f4cf52cea9897de935e204df2de5eefd743e8704e7bd493cbbae'
 	'0ed9aae98d75f7f38575a4eed2fab3a01599347edd3284ed7b1c8db27d3c8d65'
+	'2fbadd1453a753392feb579e9a24e2a3417d2a7933dd3071b888431a6ef9c99e'
 	'8a22bc2b53c3d9b6bc339630b8e8d5f593875ac571544bfb2089f05383636b1f'
 	'f397938d32f04f71ff0a7d513353254ea5f79bbffd557cd785ec79e73c6d5758')
 
@@ -40,6 +42,10 @@ prepare() {
 	# Port-addressed SMS (ports 16000-16999) reach an agent on the bus, for encrypted calls
 	# between PocketArch phones
 	patch -d ofono -Np1 -i "$srcdir/0004-ofono-Hand-port-addressed-SMS-to-agents-on-the-bus.patch"
+	# Only root and named programs (by their AppArmor label) may change anything through oFono:
+	# every local user reaches it on the bus, and the phone's user is in the group "privileged"
+	# (for NFC), which Sailfish's access rules let do everything they know of
+	patch -d ofono -Np1 -i "$srcdir/0005-ofono-Let-only-root-and-named-programs-change-anything.patch"
 	cd ofono/ofono
 	autoreconf --force --install
 }

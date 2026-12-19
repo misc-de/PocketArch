@@ -19,6 +19,7 @@ checks below, on [emergency-calls.md](emergency-calls.md).
 | `kernel.yama.ptrace_scope = 2` | `plinius-device` | only root may trace a process |
 | AppArmor profiles | `pocketarch-apparmor`, `pocketarch-waydroid` | confinements of services, and labels for the programs services trust |
 | Consent for SMS, calls and USSD | `ofono2mm`, `pocketarch-appaccess` | a program without a trusted label that uses ModemManager's API gets a question on the phone |
+| Who may change oFono | `ofono-sailfish` | only root and named labels change anything through oFono directly; reading stays open |
 | Requests from outside | `pocketarch-chatty`, `pocketarch-gnome-calls` | other programs cannot make Messages send or Phone dial |
 | Privileged Wayland globals | `pocketarch-phoc` | a list of the clients that may get them |
 | Watching | `tools/aa-denials.sh`, `tools/bus-audit.sh` | what profiles logged, who uses the modem and the privileged globals |
@@ -239,6 +240,34 @@ itself, so `plinius.ai` is not on ofono2mm's list.
 Tests: `tests/telephony/test_ofono2mm_authorization.py`, `tests/daemons-security/test_dsec_appaccess.py`
 (daemon and agent), `tests/telephony/test_calls_dial_from_outside.py`,
 `tests/telephony/test_chatty_send_sms.py`.
+
+### oFono itself
+
+ofono2mm's questions would mean nothing if a program could go to oFono directly. The bus lets
+every local user reach `org.ofono` (the `at_console` rule of `ofono.conf`), and Sailfish's access
+rules let the group `privileged` do all they know of; the phone's user is in that group, because
+nfcd lets only it switch NFC. Many methods have no such rule at all: call forwarding, the SMS
+centre, USSD, SIM authentication, push agents.
+
+So oFono asks one filter before any method handler runs (`ofono-sailfish` 0005: a method filter in
+oFono's gdbus, set by the built-in plugin `caller_policy`):
+
+| Caller | May |
+|---|---|
+| everyone | read: every method named `Get…`, `Introspect` |
+| root | everything (ofono2mm, NetworkManager, the system services: emergency SMS, satellite, Wi-Fi calling, mobile data) |
+| `plinius.mmsd` | `ConnectionContext.SetProperty` (the MMS context's settings and switch), `PushNotification.RegisterAgent` and `UnregisterAgent` (WAP push of MMS) |
+| `plinius.securecall` | `MessageManager.SendDataMessage` (the offer SMS of an encrypted call), `DatagramManager.RegisterAgent` and `UnregisterAgent` (its port) |
+| the eUICC channels | their own check: root and `plinius-esim` ([sim.md](sim.md)) |
+| anyone else | nothing: `org.ofono.Error.AccessDenied`, and a journal line of ofono with the method, the caller's uid and label (no arguments) |
+
+The caller's uid and label come from the bus (`GetConnectionCredentials`) for every method that is
+not a reading one. Open: `plinius.mmsd` is still in complain mode and its Python runs without
+`-I`, so its label does not yet meet what the [trusted labels](#labels) promise; until it does,
+a determined program could reach those three methods through it.
+
+Tests: `tests/telephony/test_ofono_caller_policy.py` (the plugin's code from the patch in a
+harness, every row of the table, the bus's odd answers, the gdbus and Makefile hunks).
 
 ## Privileged Wayland globals
 

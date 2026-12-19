@@ -96,7 +96,9 @@ after a profile switch and the request can get lost.
 Only root and the system user `plinius-esim` may use the interface. oFono checks that itself: it
 asks the bus for the caller's user before any method answers, since the `at_console` rule of
 `ofono.conf` lets every local user reach `org.ofono` and a bus rule alone cannot keep the phone's
-user out (`plinius-esim.conf` of the `lpac` package lets `plinius-esim` through the bus). Settings
+user out (`plinius-esim.conf` of the `lpac` package lets `plinius-esim` through the bus). The
+filter in front of all of oFono's methods ([confinement.md](confinement.md#ofono-itself)) leaves
+these channels to this check. Settings
 runs lpac through `pkexec` and one of two helpers of the `lpac` package, which start it as
 `plinius-esim`:
 

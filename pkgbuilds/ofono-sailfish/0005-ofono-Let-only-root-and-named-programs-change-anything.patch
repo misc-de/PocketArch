@@ -1,0 +1,360 @@
+From 6bc303574258689b36ae4873f12acd65a5c71d65 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 16:00:00 +0100
+Subject: [PATCH] [ofono] Let only root and named programs change anything
+ through oFono
+
+The bus lets every local user reach org.ofono (the at_console rule of
+ofono.conf), and the Sailfish access rules let the group "privileged" do
+all they know of; the phone's user is in that group, as nfcd lets only
+it switch NFC. Many methods have no access rule at all: call forwarding,
+the SMS centre, USSD, SIM authentication, push agents. Any program of
+the user could so send SMS and dial past the consent that ModemManager's
+API (ofono2mm) asks for, forward every call elsewhere or change the
+access point.
+
+gdbus gets a method filter, asked before every method call is handled.
+The new builtin plugin caller_policy sets it:
+- reading (a method named Get..., Introspect) stays open to everyone;
+- root may do everything: ofono2mm, NetworkManager, system services;
+- any other caller only what a table grants the AppArmor label of its
+  process: mmsd the MMS context's properties and the push agent, the
+  encrypted-call service the offer SMS and its datagram port;
+- the eUICC channels keep their own check (root and plinius-esim).
+Everything else is refused with org.ofono.Error.AccessDenied, and the
+journal names the method, the caller's uid and its label.
+---
+ ofono/Makefile.am             |   3 +
+ ofono/gdbus/gdbus.h           |   6 +
+ ofono/gdbus/object.c          |  16 +++
+ ofono/plugins/caller-policy.c | 246 ++++++++++++++++++++++++++++++++++
+ 4 files changed, 271 insertions(+)
+ create mode 100644 ofono/plugins/caller-policy.c
+
+diff --git a/ofono/Makefile.am b/ofono/Makefile.am
+index 822e5058..63e902c8 100644
+--- a/ofono/Makefile.am
++++ b/ofono/Makefile.am
+@@ -655,6 +655,9 @@ builtin_sources += plugins/smart-messaging.c
+ builtin_modules += datagram_agent
+ builtin_sources += plugins/datagram-agent.c
+ 
++builtin_modules += caller_policy
++builtin_sources += plugins/caller-policy.c
++
+ builtin_modules += push_notification
+ builtin_sources += plugins/push-notification.c
+ 
+diff --git a/ofono/gdbus/gdbus.h b/ofono/gdbus/gdbus.h
+index d99c2549..8845b47e 100644
+--- a/ofono/gdbus/gdbus.h
++++ b/ofono/gdbus/gdbus.h
+@@ -218,6 +218,12 @@ struct GDBusSecurityTable {
+ void g_dbus_set_flags(int flags);
+ int g_dbus_get_flags(void);
+ 
++/* Asked before every method call is handled: a reply (an error) refuses the
++ * call and is sent instead, NULL lets the call through */
++typedef DBusMessage * (* GDBusMethodFilter) (DBusConnection *connection,
++							DBusMessage *message);
++void g_dbus_set_method_filter(GDBusMethodFilter filter);
++
+ gboolean g_dbus_register_interface(DBusConnection *connection,
+ 					const char *path, const char *name,
+ 					const GDBusMethodTable *methods,
+diff --git a/ofono/gdbus/object.c b/ofono/gdbus/object.c
+index 96db5166..e598a2dd 100644
+--- a/ofono/gdbus/object.c
++++ b/ofono/gdbus/object.c
+@@ -278,6 +278,7 @@ static DBusHandlerResult process_message(DBusConnection *connection,
+ }
+ 
+ static GDBusPendingReply next_pending = 1;
++static GDBusMethodFilter method_filter = NULL;
+ static GSList *pending_security = NULL;
+ 
+ static const GDBusSecurityTable *security_table = NULL;
+@@ -1063,6 +1064,16 @@ static DBusHandlerResult generic_message(DBusConnection *connection,
+ 							message) == FALSE)
+ 			continue;
+ 
++		if (method_filter != NULL) {
++			DBusMessage *refusal = method_filter(connection,
++								message);
++
++			if (refusal != NULL) {
++				g_dbus_send_message(connection, refusal);
++				return DBUS_HANDLER_RESULT_HANDLED;
++			}
++		}
++
+ 		if (check_privilege(connection, message, method,
+ 						iface->user_data) == TRUE)
+ 			return DBUS_HANDLER_RESULT_HANDLED;
+@@ -1817,6 +1828,11 @@ void g_dbus_set_flags(int flags)
+ 	global_flags = flags;
+ }
+ 
++void g_dbus_set_method_filter(GDBusMethodFilter filter)
++{
++	method_filter = filter;
++}
++
+ int g_dbus_get_flags(void)
+ {
+ 	return global_flags;
+diff --git a/ofono/plugins/caller-policy.c b/ofono/plugins/caller-policy.c
+new file mode 100644
+index 00000000..2502c87f
+--- /dev/null
++++ b/ofono/plugins/caller-policy.c
+@@ -0,0 +1,246 @@
++/*
++ *
++ *  oFono - Open Source Telephony
++ *
++ *  Copyright (C) 2026  misc-de
++ *
++ *  This program is free software; you can redistribute it and/or modify
++ *  it under the terms of the GNU General Public License version 2 as
++ *  published by the Free Software Foundation.
++ *
++ *  This program is distributed in the hope that it will be useful,
++ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
++ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ *  GNU General Public License for more details.
++ *
++ */
++
++/*
++ * Who may change anything through oFono.
++ *
++ * The bus lets every local user reach org.ofono (the at_console rule of
++ * ofono.conf), and the Sailfish access rules let the group "privileged" do
++ * all they know of; the phone's user is in that group, as nfcd lets only it
++ * switch NFC. Many methods have no access rule at all: call forwarding, the
++ * SMS centre, USSD, SIM authentication, push agents. Any program of the user
++ * could so send SMS and dial past the consent that ModemManager's API
++ * (ofono2mm) asks for, forward every call elsewhere or change the access
++ * point.
++ *
++ * Every method call now passes this filter before its handler:
++ * - reading (a method named Get..., Introspect) stays open to everyone;
++ * - root may do everything: ofono2mm, NetworkManager, the system services;
++ * - any other caller only what the table below grants the AppArmor label of
++ *   its process (the kernel lets no program of the user choose a label);
++ * - an interface that checks its callers itself is left to that check.
++ * Everything else is refused with org.ofono.Error.AccessDenied, and the
++ * journal gets the method, the caller's uid and its label, no arguments.
++ */
++
++#ifdef HAVE_CONFIG_H
++#include <config.h>
++#endif
++
++#include <string.h>
++
++#include <glib.h>
++#include <gdbus.h>
++#include <ofono.h>
++
++#define OFONO_API_SUBJECT_TO_CHANGE
++#include <ofono/plugin.h>
++#include <ofono/log.h>
++
++/* The bus answers at once; a caller that is gone gets no answer anyway */
++#define CREDENTIALS_TIMEOUT 2000
++
++struct grant {
++	const char *interface;
++	const char *member;
++	const char *label;
++};
++
++static const struct grant grants[] = {
++	/* mmsd (mmsd4ofono): the MMS context's settings and switch, WAP push */
++	{ "org.ofono.ConnectionContext", "SetProperty", "plinius.mmsd" },
++	{ "org.ofono.PushNotification", "RegisterAgent", "plinius.mmsd" },
++	{ "org.ofono.PushNotification", "UnregisterAgent", "plinius.mmsd" },
++	/* pocketarch-securecall: the offer SMS of an encrypted call, its port */
++	{ "org.ofono.MessageManager", "SendDataMessage", "plinius.securecall" },
++	{ "org.pocketarch.ofono.DatagramManager", "RegisterAgent",
++						"plinius.securecall" },
++	{ "org.pocketarch.ofono.DatagramManager", "UnregisterAgent",
++						"plinius.securecall" },
++	{ NULL, NULL, NULL }
++};
++
++/* Interfaces that decide themselves who may call them */
++static const char *const own_check[] = {
++	"org.plinius.ofono.EuiccChannel",	/* root and plinius-esim */
++	NULL
++};
++
++static gboolean caller_policy_reading(const char *interface,
++							const char *member)
++{
++	if (g_str_has_prefix(member, "Get"))
++		return TRUE;
++
++	return g_strcmp0(interface, DBUS_INTERFACE_INTROSPECTABLE) == 0 &&
++					g_strcmp0(member, "Introspect") == 0;
++}
++
++/* The profile of a label: "plinius.mmsd (complain)" is plinius.mmsd */
++static gboolean caller_policy_label_is(const char *label, const char *name)
++{
++	size_t n = strlen(name);
++
++	return label != NULL && strncmp(label, name, n) == 0 &&
++				(label[n] == '\0' || label[n] == ' ');
++}
++
++static gboolean caller_policy_allows(const char *interface,
++			const char *member, dbus_uint32_t uid, const char *label)
++{
++	const struct grant *g;
++
++	if (uid == 0)
++		return TRUE;
++
++	for (g = grants; g->interface; g++)
++		if (strcmp(g->interface, interface) == 0 &&
++				strcmp(g->member, member) == 0 &&
++				caller_policy_label_is(label, g->label))
++			return TRUE;
++
++	return FALSE;
++}
++
++/* uid and AppArmor label of the sender; FALSE if the bus does not know it */
++static gboolean caller_policy_credentials(DBusConnection *conn,
++			const char *sender, dbus_uint32_t *uid, char **label)
++{
++	DBusMessage *msg, *reply;
++	DBusMessageIter iter, dict;
++	gboolean has_uid = FALSE;
++
++	*label = NULL;
++
++	msg = dbus_message_new_method_call(DBUS_SERVICE_DBUS, DBUS_PATH_DBUS,
++				DBUS_INTERFACE_DBUS, "GetConnectionCredentials");
++	if (msg == NULL)
++		return FALSE;
++
++	dbus_message_append_args(msg, DBUS_TYPE_STRING, &sender,
++							DBUS_TYPE_INVALID);
++	reply = dbus_connection_send_with_reply_and_block(conn, msg,
++						CREDENTIALS_TIMEOUT, NULL);
++	dbus_message_unref(msg);
++
++	if (reply == NULL)
++		return FALSE;
++
++	if (!dbus_message_iter_init(reply, &iter) ||
++			dbus_message_iter_get_arg_type(&iter) != DBUS_TYPE_ARRAY)
++		goto out;
++
++	dbus_message_iter_recurse(&iter, &dict);
++
++	while (dbus_message_iter_get_arg_type(&dict) ==
++						DBUS_TYPE_DICT_ENTRY) {
++		DBusMessageIter entry, value;
++		const char *key;
++
++		dbus_message_iter_recurse(&dict, &entry);
++		dbus_message_iter_get_basic(&entry, &key);
++		dbus_message_iter_next(&entry);
++		dbus_message_iter_recurse(&entry, &value);
++
++		if (strcmp(key, "UnixUserID") == 0 &&
++				dbus_message_iter_get_arg_type(&value) ==
++							DBUS_TYPE_UINT32) {
++			dbus_message_iter_get_basic(&value, uid);
++			has_uid = TRUE;
++		} else if (strcmp(key, "LinuxSecurityLabel") == 0 &&
++				dbus_message_iter_get_arg_type(&value) ==
++							DBUS_TYPE_ARRAY &&
++				dbus_message_iter_get_element_type(&value) ==
++							DBUS_TYPE_BYTE) {
++			DBusMessageIter bytes;
++			const char *data;
++			int len;
++
++			dbus_message_iter_recurse(&value, &bytes);
++			dbus_message_iter_get_fixed_array(&bytes, &data, &len);
++			g_free(*label);
++			/* The kernel's label ends with a NUL */
++			*label = g_strndup(data, len);
++		}
++
++		dbus_message_iter_next(&dict);
++	}
++
++out:
++	dbus_message_unref(reply);
++
++	if (!has_uid) {
++		g_free(*label);
++		*label = NULL;
++	}
++
++	return has_uid;
++}
++
++static DBusMessage *caller_policy_filter(DBusConnection *conn,
++							DBusMessage *msg)
++{
++	const char *interface = dbus_message_get_interface(msg);
++	const char *member = dbus_message_get_member(msg);
++	const char *sender = dbus_message_get_sender(msg);
++	const char *const *own;
++	dbus_uint32_t uid = 0;
++	char *label;
++	gboolean allowed;
++
++	if (interface == NULL || member == NULL)
++		return NULL;
++
++	if (caller_policy_reading(interface, member))
++		return NULL;
++
++	for (own = own_check; *own; own++)
++		if (strcmp(*own, interface) == 0)
++			return NULL;
++
++	if (sender == NULL ||
++		!caller_policy_credentials(conn, sender, &uid, &label)) {
++		ofono_warn("%s.%s refused: the bus does not know the caller",
++							interface, member);
++		return __ofono_error_access_denied(msg);
++	}
++
++	allowed = caller_policy_allows(interface, member, uid, label);
++
++	if (!allowed)
++		ofono_warn("%s.%s refused for uid %u (%s)", interface, member,
++				uid, label != NULL ? label : "no label");
++
++	g_free(label);
++
++	return allowed ? NULL : __ofono_error_access_denied(msg);
++}
++
++static int caller_policy_init(void)
++{
++	g_dbus_set_method_filter(caller_policy_filter);
++	return 0;
++}
++
++static void caller_policy_exit(void)
++{
++	g_dbus_set_method_filter(NULL);
++}
++
++OFONO_PLUGIN_DEFINE(caller_policy, "Who may change anything through oFono",
++			VERSION, OFONO_PLUGIN_PRIORITY_HIGH,
++			caller_policy_init, caller_policy_exit)
+-- 
+2.56.1
+

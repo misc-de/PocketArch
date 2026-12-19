@@ -212,10 +212,11 @@ def test_agents_left_when_the_modem_goes_away_are_released(harness):
 
 # ----- the package -----
 
-def test_package_applies_0004_after_the_others_and_installs_the_bus_rule():
+def test_package_applies_0004_in_order_and_installs_the_bus_rule():
     pkgbuild = (OFONO / "PKGBUILD").read_text()
     applied = re.findall(r'patch -d ofono -Np1 -i "\$srcdir/(\d{4})-', pkgbuild)
-    assert applied == ["0001", "0002", "0003", "0004"]
+    assert applied[:4] == ["0001", "0002", "0003", "0004"]
+    assert applied == sorted(applied)
     assert 'install -Dm644 "$srcdir/pocketarch-datagram.conf" -t ' \
         '"$pkgdir/usr/share/dbus-1/system.d"' in pkgbuild
 
