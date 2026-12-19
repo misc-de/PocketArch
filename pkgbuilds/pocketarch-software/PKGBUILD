@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-software
 pkgver=0.12
-pkgrel=46
+pkgrel=47
 pkgdesc="Install phone-ready apps and update the whole system, without partial upgrades"
 arch=(any)
 # The app icon is GNOME Software's (GPL-2.0-or-later), renamed so it does not clash with an
@@ -117,7 +117,7 @@ source=(plinius-software
 	org.plinius.Benchmark.svg
 	de.po fr.po es.po it.po pt.po nl.po pl.po ru.po
 	LICENSE)
-sha256sums=('a0a54c53ae18c0177cb23e3986a787a6c9836556b6a29a602956a4bacb2b3f95'
+sha256sums=('ed93d68b528788d5f9b59cd07b7e7a2a9b4dcbdc4bac35bdc98dd9df2e9278e0'
 	'520fff8db1a3bebd1b9ebb5b56b8e7eb59c0960f9bf3fc524b79cd29bb984d35'
 	'771e3f481a9275a17070aab914c3d7b305c22752d3c27b71b74046d36223990c'
 	'bb9848412dc0ce341552076332ea7ae4cb74bed35b766be923ee0ce94962d999'

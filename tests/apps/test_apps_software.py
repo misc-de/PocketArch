@@ -385,12 +385,20 @@ def test_hold_days(mod, sw, clock):
     assert mod.hold_days(dict(HOLD, since=clock["now"] + 86400)) == 0
 
 
+def test_hold_shown_only_after_a_week(mod, sw, clock):
+    assert not mod.hold_shown(None)
+    assert not mod.hold_shown(HOLD)  # no start known
+    assert not mod.hold_shown(dict(HOLD, since=clock["now"] - 7 * 86400 + 60))
+    assert mod.hold_shown(dict(HOLD, since=clock["now"] - 7 * 86400))
+
+
 def test_hold_json(mod, sw, clock):
     assert mod.hold_json(None) is None
+    # A hold younger than a week carries no title: Settings says "up to date"
     data = mod.hold_json(HOLD)
-    assert data == {"limits": HOLD["limits"], "packages": HOLD["packages"], "since": None, "days": 0,
-                    "title": HELD_TITLE, "text": HELD_TEXT}
+    assert data == {"limits": HOLD["limits"], "packages": HOLD["packages"], "since": None, "days": 0}
     held = dict(HOLD, since=1_800_000_000 - 8 * 86400 - 60)
+    assert mod.hold_json(held)["title"] == HELD_TITLE
     assert mod.hold_json(held)["days"] == 8
     assert mod.hold_json(held)["text"].startswith(HELD_TEXT + " Security updates are waiting too.\nWaiting since on ")
     # A start in the future (clock set back) is no negative wait
@@ -624,15 +632,20 @@ def test_updates_json(mod, sw, checks, monkeypatch, capsys):
 
 def test_updates_json_names_the_hold(mod, sw, checks, monkeypatch, capsys):
     monkeypatch.setattr(mod, "last_check_text", lambda: None)
-    hold = dict(HOLD, since=1_800_000_000 - 2 * 86400)
+    hold = dict(HOLD, since=1_800_000_000 - 8 * 86400)
     checks.update(updates=[(0, [], [], hold)], verdicts=[{"result": "ok"}])
     mod.updates_json()
     out = json.loads(capsys.readouterr().out)
     assert out["packages"] == [] and out["repo_warning"] is None
-    assert out["held"]["title"] == HELD_TITLE and out["held"]["days"] == 2
+    assert out["held"]["title"] == HELD_TITLE and out["held"]["days"] == 8
     assert out["held"]["packages"] == [list(p) for p in HOLD["packages"]]
     assert out["held"]["limits"] == [list(limit) for limit in HOLD["limits"]]
-    assert out["held"]["since"] == 1_800_000_000 - 2 * 86400
+    assert out["held"]["since"] == 1_800_000_000 - 8 * 86400
+    # Two days in, the hold is not shown: no title, so Settings says "up to date"
+    checks.update(updates=[(0, [], [], dict(HOLD, since=1_800_000_000 - 2 * 86400))], verdicts=[{"result": "ok"}])
+    mod.updates_json()
+    out = json.loads(capsys.readouterr().out)
+    assert out["held"]["days"] == 2 and "title" not in out["held"] and "text" not in out["held"]
 
 
 @pytest.fixture
@@ -799,18 +812,29 @@ def updates_tab(mod, sw, monkeypatch):
     return show
 
 
+WEEK_HOLD = dict(HOLD, since=time.time() - 8 * 86400)
+
+
 def test_updates_tab_names_a_hold_instead_of_up_to_date(mod, updates_tab):
-    win = updates_tab(0, [], [], HOLD)
+    win = updates_tab(0, [], [], WEEK_HOLD)
     assert win.update_status.last("set_title") == (HELD_TITLE,)
-    assert win.update_status.last("set_description") == (HELD_TEXT,)
+    assert win.update_status.last("set_description")[0].startswith(HELD_TEXT + " Security updates are waiting too.\n")
     assert win.update_list.last("set_visible") == (False,) and win.upgrade_button.last("set_visible") == (False,)
     assert win.updates_page.last("set_badge_number") == (0,)
     win = updates_tab(2, [], [], None)
     assert win.update_status.last("set_title") == ("The system is up to date",)
 
 
+def test_updates_tab_hides_a_hold_younger_than_a_week(mod, updates_tab):
+    win = updates_tab(0, [], [], dict(HOLD, since=time.time() - 6 * 86400))
+    assert win.update_status.last("set_title") == ("The system is up to date",)
+    assert win.update_status.last("set_description") == ("Last checked: today at 10:00",)
+    assert win.upgrade_button.last("set_visible") == (False,)
+    assert updates_tab(0, [], [], HOLD).update_status.last("set_title") == ("The system is up to date",)
+
+
 def test_updates_tab_hold_with_flatpak_updates(mod, updates_tab):
-    win = updates_tab(0, [], [("org.a", "3", "flathub")], HOLD)
+    win = updates_tab(0, [], [("org.a", "3", "flathub")], WEEK_HOLD)
     assert win.update_status.last("set_title") == (HELD_TITLE,)
     # The Flatpak update is listed and can be installed
     assert win.update_rows == [("row", "org.a", "Flathub 3")]
