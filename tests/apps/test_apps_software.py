@@ -1,6 +1,6 @@
 # plinius-software (pkgbuilds/pocketarch-software): the logic behind the Software app and the
-# update check, without opening a window: which updates are held by pocketarch-freigabe and how
-# that is reported, the checkupdates parsing, what the stamp check (plinius-repo-stamp, tested in
+# update check, without opening a window: which updates are held by pocketarch-freigabe (and that
+# the phone says nothing about them), the checkupdates parsing, what the stamp check (plinius-repo-stamp, tested in
 # test_apps_repo_stamp.py) tells the user, the notifications' bookkeeping, the restart offer and
 # the progress parsing.
 #
@@ -44,7 +44,7 @@ def sw(mod, tmp_path, monkeypatch):
     monkeypatch.setattr(mod, "_", lambda s: s)
     monkeypatch.setattr(mod, "ngettext", lambda s, p, n: s if n == 1 else p)
     # STAMP_CHECK: a program that is not there unless a test puts one
-    for name in ("SETTINGS", "LAST_CHECK", "STAMP_STATE", "HELD_SINCE", "RATINGS", "RECOMMENDED",
+    for name in ("SETTINGS", "LAST_CHECK", "STAMP_STATE", "RATINGS", "RECOMMENDED",
                  "RESTART_RESULT", "STAMP_CHECK"):
         monkeypatch.setattr(mod, name, str(tmp_path / name.lower()))
     # Never the PC's own network: not metered unless a test says so
@@ -225,7 +225,7 @@ def test_held_by_approval_operators(mod, approval, conflict, version, held):
     assert bool(mod.held_by_approval([("glibc", "2.40-1", version)], "/db")) is held
 
 
-# --- When a hold started ---------------------------------------------------------------------
+# --- Time --------------------------------------------------------------------------------------
 
 @pytest.fixture
 def clock(mod, monkeypatch):
@@ -234,25 +234,6 @@ def clock(mod, monkeypatch):
     monkeypatch.setattr(mod, "time", types.SimpleNamespace(time=lambda: setup["now"],
                                                            sleep=setup["slept"].append))
     return setup
-
-
-def test_held_since_stays_while_the_hold_lasts(mod, sw, clock):
-    assert mod.held_since([]) is None and not os.path.exists(mod.HELD_SINCE)
-    assert mod.held_since([("glibc", "2.45-1", ">", "2.44-1")]) == 1_800_000_000
-    clock["now"] += 86400
-    # Other packages, the same hold: the time it started stays
-    assert mod.held_since([("mesa", "26.0-1", ">=", "26.0-1")]) == 1_800_000_000
-    # Over: forgotten; the next hold starts anew
-    assert mod.held_since([]) is None and not os.path.exists(mod.HELD_SINCE)
-    assert mod.held_since([("mesa", "26.0-1", ">=", "26.0-1")]) == 1_800_086_400
-
-
-def test_held_since_unreadable_file_starts_anew(mod, sw, clock):
-    with builtins.open(mod.HELD_SINCE, "w") as f:
-        f.write("yesterday")
-    assert mod.held_since([("glibc", "2.45-1", ">", "2.44-1")]) == 1_800_000_000
-    with builtins.open(mod.HELD_SINCE) as f:
-        assert f.read() == "1800000000"
 
 
 # --- find_updates ------------------------------------------------------------------------------
@@ -275,8 +256,8 @@ def checkupdates(mod, sw, monkeypatch):
 
 def test_find_updates_parses_checkupdates(mod, sw, checkupdates):
     checkupdates["out"] = "glibc 2.44-1 -> 2.45-1\nmesa 26.0-1 -> 26.0-2 [ignored]\njunk\n"
-    code, packages, flatpaks, hold = mod.find_updates()
-    assert code == 0 and flatpaks == [] and hold is None
+    code, packages, flatpaks = mod.find_updates()
+    assert code == 0 and flatpaks == []
     assert packages == [("glibc", "2.44-1", "2.45-1"), ("mesa", "26.0-1", "26.0-2")]
     # checkupdates works on its own database copy in the user's runtime directory
     assert checkupdates["env"]["CHECKUPDATES_DB"] == str(sw / "run" / "plinius-software" / "db")
@@ -288,29 +269,31 @@ def test_find_updates_parses_checkupdates(mod, sw, checkupdates):
 def test_find_updates_failure_lists_nothing_and_is_no_check(mod, sw, checkupdates, monkeypatch):
     checkupdates.update(rc=1, out="glibc 2.44-1 -> 2.45-1\n")
     monkeypatch.setattr(mod, "held_by_approval", lambda packages, db: pytest.fail("no approval check"))
-    assert mod.find_updates() == (1, [], [], None)
+    assert mod.find_updates() == (1, [], [])
     assert not os.path.exists(mod.LAST_CHECK)
     monkeypatch.setattr(mod, "held_by_approval", lambda packages, db: [])
     checkupdates.update(rc=2, out="")
-    assert mod.find_updates() == (2, [], [], None)
+    assert mod.find_updates() == (2, [], [])
     assert os.path.exists(mod.LAST_CHECK)
 
 
-def test_find_updates_held_update_lists_no_package_but_says_why(mod, sw, checkupdates, clock, monkeypatch):
+def test_find_updates_held_update_lists_no_package_and_says_nothing(mod, sw, checkupdates, monkeypatch):
+    # Updates the user cannot get are not shown, and nothing tells about them: keeping the
+    # approval up with Arch is the project's daily work (tools/project-watch.py)
     checkupdates["out"] = "glibc 2.44-1 -> 2.45-1\nzlib 1-1 -> 1-2\n"
     limits = [("glibc", "2.45-1", ">", "2.44-1")]
     asked = []
     monkeypatch.setattr(mod, "held_by_approval", lambda packages, db: asked.append((packages, db)) or limits)
     waiting = [("glibc", "2.44-1", "2.45-1"), ("zlib", "1-1", "1-2")]
-    assert mod.find_updates() == (0, [], [], {"limits": limits, "packages": waiting, "since": 1_800_000_000})
+    assert mod.find_updates() == (0, [], [])
     # Asked about the updates on checkupdates' database copy
     assert asked == [(waiting, str(sw / "run" / "plinius-software" / "db"))]
-    clock["now"] += 3600
-    assert mod.find_updates()[3]["since"] == 1_800_000_000
-    # The hold is over: the updates are offered again, its start is forgotten
+    # The hold is over: the updates are offered again
     monkeypatch.setattr(mod, "held_by_approval", lambda packages, db: [])
-    assert mod.find_updates() == (0, waiting, [], None)
-    assert not os.path.exists(mod.HELD_SINCE)
+    assert mod.find_updates() == (0, waiting, [])
+    # Nothing about the hold was kept
+    state = sw / "statedir" / "plinius-software"
+    assert not state.exists() or os.listdir(state) == []
 
 
 def test_find_updates_without_checkupdates(mod, sw, monkeypatch):
@@ -318,7 +301,7 @@ def test_find_updates_without_checkupdates(mod, sw, monkeypatch):
         raise FileNotFoundError(cmd[0])
     monkeypatch.setattr(mod.subprocess, "run", run)
     monkeypatch.setattr(mod, "flathub_enabled", lambda: False)
-    assert mod.find_updates() == (1, [], [], None)
+    assert mod.find_updates() == (1, [], [])
 
 
 def test_find_updates_lists_flatpak_updates(mod, sw, checkupdates, monkeypatch):
@@ -348,66 +331,8 @@ def test_find_updates_asks_flathub_while_checkupdates_runs(mod, sw, monkeypatch)
     monkeypatch.setattr(mod, "held_by_approval", lambda packages, db: [])
     monkeypatch.setattr(mod, "flathub_enabled", lambda: True)
     monkeypatch.setattr(mod, "lines", lines)
-    assert mod.find_updates() == (2, [], [("org.a", "1.2", "flathub")], None)
+    assert mod.find_updates() == (2, [], [("org.a", "1.2", "flathub")])
 
-
-# --- Holds by pocketarch-freigabe, as the user sees them ----------------------------------------
-
-HOLD = {"limits": [("glibc", "2.45-1", ">", "2.44-1"), ("mesa", "26.0-1", ">=", "26.0-1")],
-        "packages": [("glibc", "2.44-1", "2.45-1"), ("mesa", "25.9-1", "26.0-1"), ("zlib", "1-1", "1-2")],
-        "since": None}
-HELD_TITLE = "A system update is being tested"
-HELD_TEXT = ("New versions from Arch Linux are first tested with the Plinius adaptations and installed once "
-             "they work together. You do not need to do anything.")
-
-
-def test_hold_texts(mod, sw):
-    # For the user, who can do nothing about it: no package names, no count of packages
-    assert mod.hold_texts(HOLD) == (HELD_TITLE, HELD_TEXT)
-    since = int(time.time())
-    one = {"limits": HOLD["limits"][:1], "packages": HOLD["packages"][:1], "since": since}
-    title, text = mod.hold_texts(one)
-    assert title == HELD_TITLE
-    assert text.split("\n") == [HELD_TEXT, "Waiting since today at " + time.strftime("%H:%M", time.localtime(since))]
-    assert "glibc" not in title + text
-
-
-def test_hold_texts_name_security_updates_after_a_week(mod, sw, clock):
-    six = dict(HOLD, since=clock["now"] - 6 * 86400 - 60)
-    assert mod.hold_texts(six)[1].split("\n")[0] == HELD_TEXT
-    week = dict(HOLD, since=clock["now"] - 7 * 86400)
-    assert mod.hold_texts(week)[1].split("\n")[0] == HELD_TEXT + " Security updates are waiting too."
-
-
-def test_hold_days(mod, sw, clock):
-    assert mod.hold_days(HOLD) == 0
-    assert mod.hold_days(dict(HOLD, since=clock["now"] - 3 * 86400 - 1)) == 3
-    assert mod.hold_days(dict(HOLD, since=clock["now"] + 86400)) == 0
-
-
-def test_hold_shown_only_after_a_week(mod, sw, clock):
-    assert not mod.hold_shown(None)
-    assert not mod.hold_shown(HOLD)  # no start known
-    assert not mod.hold_shown(dict(HOLD, since=clock["now"] - 7 * 86400 + 60))
-    assert mod.hold_shown(dict(HOLD, since=clock["now"] - 7 * 86400))
-
-
-def test_hold_json(mod, sw, clock):
-    assert mod.hold_json(None) is None
-    # A hold younger than a week carries no title: Settings says "up to date"
-    data = mod.hold_json(HOLD)
-    assert data == {"limits": HOLD["limits"], "packages": HOLD["packages"], "since": None, "days": 0}
-    held = dict(HOLD, since=1_800_000_000 - 8 * 86400 - 60)
-    assert mod.hold_json(held)["title"] == HELD_TITLE
-    assert mod.hold_json(held)["days"] == 8
-    assert mod.hold_json(held)["text"].startswith(HELD_TEXT + " Security updates are waiting too.\nWaiting since on ")
-    # A start in the future (clock set back) is no negative wait
-    assert mod.hold_json(dict(HOLD, since=1_800_000_000 + 86400))["days"] == 0
-    # As Settings reads it: limits and packages become lists
-    assert json.loads(json.dumps(data))["limits"][0] == ["glibc", "2.45-1", ">", "2.44-1"]
-
-
-# --- Freshness stamp: what plinius-repo-stamp says, as the user sees it -----------------------
 
 def test_check_repo_stamp_asks_the_helper_about_checkupdates_database(mod, sw, monkeypatch):
     calls = []
@@ -528,12 +453,12 @@ def checks(mod, sw, clock, monkeypatch):
     return setup
 
 
-UPDATES = (0, [("glibc", "1", "2")], [], None)
+UPDATES = (0, [("glibc", "1", "2")], [])
 
 
 def test_check_all_failed_check_asks_for_no_stamp(mod, checks):
-    checks["updates"] = [(1, [], [], None)]
-    assert mod.check_all() == (1, [], [], None, None)
+    checks["updates"] = [(1, [], [])]
+    assert mod.check_all() == (1, [], [], None)
     assert checks["asked"] == 0
 
 
@@ -545,24 +470,24 @@ def test_check_all_good_stamp(mod, checks):
 
 def test_check_all_warning_without_a_second_round(mod, checks):
     checks.update(updates=[UPDATES], verdicts=[{"result": "replay"}])
-    assert mod.check_all()[4] == mod.stamp_warning({"result": "replay"})
+    assert mod.check_all()[3] == mod.stamp_warning({"result": "replay"})
     assert (checks["found"], checks["asked"], checks["slept"]) == (1, 1, [])
 
 
 def test_check_all_mismatch_fetches_both_again(mod, checks):
     # An upload switching database and stamp over: the second round sees both new
-    second = (0, [("glibc", "1", "3")], [], None)
+    second = (0, [("glibc", "1", "3")], [])
     checks.update(updates=[UPDATES, second], verdicts=[{"result": "mismatch"}, {"result": "ok"}])
     assert mod.check_all() == (*second, None)
     assert checks["slept"] == [mod.STAMP_RETRY_DELAY]
     checks.update(updates=[UPDATES, UPDATES], verdicts=[{"result": "mismatch"}, {"result": "mismatch"}])
-    assert mod.check_all()[4] == mod.stamp_warning({"result": "mismatch"})
+    assert mod.check_all()[3] == mod.stamp_warning({"result": "mismatch"})
     assert (checks["found"], checks["asked"]) == (4, 4)
 
 
 def test_check_all_mismatch_then_a_failed_check(mod, checks):
-    checks.update(updates=[UPDATES, (1, [], [], None)], verdicts=[{"result": "mismatch"}])
-    assert mod.check_all() == (1, [], [], None, None)
+    checks.update(updates=[UPDATES, (1, [], [])], verdicts=[{"result": "mismatch"}])
+    assert mod.check_all() == (1, [], [], None)
     assert checks["asked"] == 1
 
 
@@ -603,12 +528,11 @@ def test_check_all_lists_the_android_image(mod, checks, monkeypatch):
     monkeypatch.setattr(mod, "android_update", lambda: row)
     checks.update(updates=[UPDATES], verdicts=[{"result": "ok"}])
     assert mod.check_all()[1] == [("glibc", "1", "2"), row]
-    # Also while system packages wait for approval
-    hold = {"limits": [], "packages": [("glibc", "1", "2")], "since": None}
-    checks.update(updates=[(0, [], [], hold)], verdicts=[{"result": "ok"}])
+    # Also while system packages wait for approval (find_updates lists none of them)
+    checks.update(updates=[(0, [], [])], verdicts=[{"result": "ok"}])
     assert mod.check_all()[1] == [row]
     # Not after a check that failed
-    checks.update(updates=[(1, [], [], None)])
+    checks.update(updates=[(1, [], [])])
     assert mod.check_all()[1] == []
 
 
@@ -616,42 +540,23 @@ def test_check_all_lists_the_android_image(mod, checks, monkeypatch):
 
 def test_updates_json(mod, sw, checks, monkeypatch, capsys):
     monkeypatch.setattr(mod, "last_check_text", lambda: "today at 10:00")
-    checks.update(updates=[(0, [("glibc", "1", "2")], [("org.a", "1", "flathub")], None)],
+    checks.update(updates=[(0, [("glibc", "1", "2")], [("org.a", "1", "flathub")])],
                   verdicts=[{"result": "replay"}])
     assert mod.updates_json() == 0
     assert json.loads(capsys.readouterr().out) == {
         "code": 0, "packages": [["glibc", "1", "2"]], "flatpaks": [["org.a", "1", "flathub"]],
-        "last_check": "today at 10:00", "repo_warning": mod.stamp_warning({"result": "replay"}),
-        "held": None}
+        "last_check": "today at 10:00", "repo_warning": mod.stamp_warning({"result": "replay"})}
     # A failed check does not ask the server for its stamp
-    checks["updates"] = [(1, [], [], None)]
+    checks["updates"] = [(1, [], [])]
     mod.updates_json()
     assert json.loads(capsys.readouterr().out)["repo_warning"] is None
     assert checks["asked"] == 1
 
 
-def test_updates_json_names_the_hold(mod, sw, checks, monkeypatch, capsys):
-    monkeypatch.setattr(mod, "last_check_text", lambda: None)
-    hold = dict(HOLD, since=1_800_000_000 - 8 * 86400)
-    checks.update(updates=[(0, [], [], hold)], verdicts=[{"result": "ok"}])
-    mod.updates_json()
-    out = json.loads(capsys.readouterr().out)
-    assert out["packages"] == [] and out["repo_warning"] is None
-    assert out["held"]["title"] == HELD_TITLE and out["held"]["days"] == 8
-    assert out["held"]["packages"] == [list(p) for p in HOLD["packages"]]
-    assert out["held"]["limits"] == [list(limit) for limit in HOLD["limits"]]
-    assert out["held"]["since"] == 1_800_000_000 - 8 * 86400
-    # Two days in, the hold is not shown: no title, so Settings says "up to date"
-    checks.update(updates=[(0, [], [], dict(HOLD, since=1_800_000_000 - 2 * 86400))], verdicts=[{"result": "ok"}])
-    mod.updates_json()
-    out = json.loads(capsys.readouterr().out)
-    assert out["held"]["days"] == 2 and "title" not in out["held"] and "text" not in out["held"]
-
-
 @pytest.fixture
 def timer(mod, sw, clock, monkeypatch):
     sent = []
-    setup = {"result": (0, [], [], None), "verdict": {"result": "ok"}, "sent": sent}
+    setup = {"result": (0, [], []), "verdict": {"result": "ok"}, "sent": sent}
     # The real find_updates makes this directory (touch_last_check) before any notification
     os.makedirs(sw / "statedir" / "plinius-software")
     monkeypatch.setattr(mod, "find_updates", lambda: setup["result"])
@@ -662,18 +567,18 @@ def timer(mod, sw, clock, monkeypatch):
 
 def test_notify_updates_once_per_set(mod, timer):
     timer["verdict"] = {"result": "ok"}
-    timer["result"] = (0, [("glibc", "1", "2")], [("org.a", "3", "flathub")], None)
+    timer["result"] = (0, [("glibc", "1", "2")], [("org.a", "3", "flathub")])
     mod.notify_updates()
     assert timer["sent"] == [("System update available", "{n} packages can be updated.".format(n=2))]
     mod.notify_updates()
     assert len(timer["sent"]) == 1
-    timer["result"] = (0, [("glibc", "1", "3")], [], None)
+    timer["result"] = (0, [("glibc", "1", "3")], [])
     mod.notify_updates()
     assert timer["sent"][-1][1] == "1 package can be updated."
     # Nothing left: forgotten, so the same update later notifies again
-    timer["result"] = (2, [], [], None)
+    timer["result"] = (2, [], [])
     mod.notify_updates()
-    timer["result"] = (0, [("glibc", "1", "3")], [], None)
+    timer["result"] = (0, [("glibc", "1", "3")], [])
     mod.notify_updates()
     assert len(timer["sent"]) == 3
 
@@ -694,7 +599,7 @@ def test_notify_updates_on_a_metered_connection_once_a_week(mod, timer, clock, m
             pass
         os.utime(mod.LAST_CHECK, (clock["now"] - age, clock["now"] - age))
     asked = []
-    monkeypatch.setattr(mod, "find_updates", lambda: asked.append(1) or (0, [("glibc", "1", "2")], [], None))
+    monkeypatch.setattr(mod, "find_updates", lambda: asked.append(1) or (0, [("glibc", "1", "2")], []))
     assert mod.notify_updates() == 0
     assert bool(asked) == checks
     assert bool(timer["sent"]) == checks
@@ -711,7 +616,7 @@ def test_metered_asks_glib_s_network_monitor(mod, monkeypatch, value):
 
 
 def test_notify_updates_failed_check_is_silent(mod, timer, monkeypatch):
-    timer["result"] = (1, [("glibc", "1", "2")], [], None)
+    timer["result"] = (1, [("glibc", "1", "2")], [])
     monkeypatch.setattr(mod, "check_repo_stamp", lambda: pytest.fail("no stamp check"))
     assert mod.notify_updates() == 0
     assert timer["sent"] == []
@@ -730,58 +635,6 @@ def test_repo_warning_notified_once_per_text(mod, timer):
     timer["verdict"] = {"result": "unsigned"}
     mod.notify_updates()
     assert [b for _s, b in timer["sent"]] == [replay, unsigned, unsigned]
-
-
-def test_hold_notified_only_after_a_week(mod, sw, timer, clock):
-    # A hold that has just started is no news for the user: nothing to do, usually over soon
-    since = clock["now"]
-    timer["result"] = (0, [], [], dict(HOLD, since=since))
-    mod.notify_updates()
-    clock["now"] += 6 * 86400
-    mod.notify_updates()
-    assert timer["sent"] == []
-    # A week on: once, with what waits; then quiet
-    clock["now"] += 86400
-    mod.notify_updates()
-    assert timer["sent"] == [("System updates are on hold",
-                              "System updates have been on hold for 7 days. Security updates wait too.")]
-    assert "glibc" not in timer["sent"][0][1]
-    clock["now"] += 3 * 86400
-    mod.notify_updates()
-    assert len(timer["sent"]) == 1
-    notified = sw / "statedir" / "plinius-software" / "held-notified"
-    assert notified.read_text() == "long"
-
-
-def test_hold_notified_again_after_it_ended(mod, sw, timer, clock):
-    notified = sw / "statedir" / "plinius-software" / "held-notified"
-    old = dict(HOLD, since=clock["now"] - 8 * 86400)
-    timer["result"] = (0, [], [], old)
-    mod.notify_updates()
-    # Other packages, the same hold: no second notification
-    timer["result"] = (0, [], [], dict(old, limits=[("mesa", "26.0-1", ">=", "26.0-1")]))
-    mod.notify_updates()
-    assert len(timer["sent"]) == 1
-    # Over: forgotten; a new hold is quiet until it has lasted a week
-    timer["result"] = (2, [], [], None)
-    mod.notify_updates()
-    assert not notified.exists()
-    timer["result"] = (0, [], [], dict(HOLD, since=clock["now"]))
-    mod.notify_updates()
-    assert len(timer["sent"]) == 1
-    timer["result"] = (0, [], [], dict(HOLD, since=clock["now"] - 7 * 86400))
-    mod.notify_updates()
-    assert len(timer["sent"]) == 2
-
-
-def test_hold_and_update_notifications_are_separate(mod, timer, clock):
-    # Flatpak apps still update while the system packages are on hold
-    timer["result"] = (0, [], [("org.a", "3", "flathub")], dict(HOLD, since=clock["now"] - 7 * 86400))
-    timer["verdict"] = {"result": "stale", "days": 40}
-    mod.notify_updates()
-    assert [s for s, _b in timer["sent"]] == ["Updates could not be verified", "System updates are on hold",
-                                              "System update available"]
-    assert timer["sent"][2][1] == "1 package can be updated."
 
 
 # --- The Updates tab of the app ----------------------------------------------------------------
@@ -806,37 +659,22 @@ def updates_tab(mod, sw, monkeypatch):
     win = types.SimpleNamespace(check_button=Recorder(), update_list=Recorder(), update_status=Recorder(),
                                 upgrade_button=Recorder(), updates_page=Recorder(), update_rows=[])
 
-    def show(code, packages, flatpaks, hold):
-        mod.Window.on_updates(win, code, packages, flatpaks, hold)
+    def show(code, packages, flatpaks):
+        mod.Window.on_updates(win, code, packages, flatpaks)
         return win
     return show
 
 
-WEEK_HOLD = dict(HOLD, since=time.time() - 8 * 86400)
-
-
-def test_updates_tab_names_a_hold_instead_of_up_to_date(mod, updates_tab):
-    win = updates_tab(0, [], [], WEEK_HOLD)
-    assert win.update_status.last("set_title") == (HELD_TITLE,)
-    assert win.update_status.last("set_description")[0].startswith(HELD_TEXT + " Security updates are waiting too.\n")
-    assert win.update_list.last("set_visible") == (False,) and win.upgrade_button.last("set_visible") == (False,)
-    assert win.updates_page.last("set_badge_number") == (0,)
-    win = updates_tab(2, [], [], None)
-    assert win.update_status.last("set_title") == ("The system is up to date",)
-
-
-def test_updates_tab_hides_a_hold_younger_than_a_week(mod, updates_tab):
-    win = updates_tab(0, [], [], dict(HOLD, since=time.time() - 6 * 86400))
+def test_updates_tab_up_to_date_and_flatpak_updates(mod, updates_tab):
+    # Updates waiting for approval never reach the tab (find_updates): "up to date"
+    win = updates_tab(0, [], [])
     assert win.update_status.last("set_title") == ("The system is up to date",)
     assert win.update_status.last("set_description") == ("Last checked: today at 10:00",)
-    assert win.upgrade_button.last("set_visible") == (False,)
-    assert updates_tab(0, [], [], HOLD).update_status.last("set_title") == ("The system is up to date",)
-
-
-def test_updates_tab_hold_with_flatpak_updates(mod, updates_tab):
-    win = updates_tab(0, [], [("org.a", "3", "flathub")], WEEK_HOLD)
-    assert win.update_status.last("set_title") == (HELD_TITLE,)
-    # The Flatpak update is listed and can be installed
+    assert win.update_list.last("set_visible") == (False,) and win.upgrade_button.last("set_visible") == (False,)
+    assert win.updates_page.last("set_badge_number") == (0,)
+    # Flatpak apps are listed and can be installed
+    win = updates_tab(2, [], [("org.a", "3", "flathub")])
+    assert win.update_status.last("set_title") == ("1 update available",)
     assert win.update_rows == [("row", "org.a", "Flathub 3")]
     assert win.upgrade_button.last("set_visible") == (True,)
     assert win.updates_page.last("set_badge_number") == (1,)
@@ -1557,7 +1395,7 @@ def test_updates_json_on_the_command_line(program):
     assert r.returncode == 0, r.stderr
     out = json.loads(r.stdout)
     assert out["code"] == 0 and out["packages"] == [["glibc", "2.43-1", "2.44-1"]]
-    assert out["flatpaks"] == [] and out["held"] is None
+    assert out["flatpaks"] == [] and "held" not in out
     assert out["last_check"].startswith("today at ")
     # Without the stamp helper the server's state is unproven
     assert out["repo_warning"] == "The update server gives no proof of how current its updates are."
@@ -1571,11 +1409,9 @@ def test_check_updates_on_the_command_line_tells_nothing_twice(program):
     # that could show one) is needed
     (state / "notified").write_text("glibc 2.44-1")
     (state / "repo-warning").write_text("The update server gives no proof of how current its updates are.")
-    (state / "held-notified").write_text("new pocketarch-freigabe")
     r = run("--check-updates")
     assert r.returncode == 0, r.stderr
     assert (state / "notified").read_text() == "glibc 2.44-1"
-    assert not (state / "held-notified").exists()  # the hold is over
 
 
 def test_update_check_runs_every_four_hours_and_catches_up():

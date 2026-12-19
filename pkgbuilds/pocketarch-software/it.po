@@ -609,23 +609,6 @@ msgid "Updates could not be verified"
 msgstr "Impossibile verificare gli aggiornamenti"
 
 #: plinius-software
-msgid "A system update is being tested"
-msgstr "È in prova un aggiornamento di sistema"
-
-#: plinius-software
-msgid "New versions from Arch Linux are first tested with the Plinius adaptations and installed once they work together. You do not need to do anything."
-msgstr "Le nuove versioni di Arch Linux vengono prima provate con gli adattamenti Plinius e installate appena funzionano insieme. Non serve fare nulla."
-
-#: plinius-software
-msgid "Security updates are waiting too."
-msgstr "Anche gli aggiornamenti di sicurezza sono in attesa."
-
-#: plinius-software
-#, python-brace-format
-msgid "Waiting since {when}"
-msgstr "In attesa da {when}"
-
-#: plinius-software
 msgid "The update server did not hand out its signed state. Updates may be held back."
 msgstr "Il server degli aggiornamenti non ha fornito il suo stato firmato. Alcuni aggiornamenti potrebbero essere trattenuti."
 
@@ -636,17 +619,6 @@ msgstr "Lo stato firmato del server degli aggiornamenti non garantisce il suo el
 #: plinius-software
 msgid "The update server's package list does not match its signed state. Updates may be held back or come from another channel."
 msgstr "L’elenco dei pacchetti del server degli aggiornamenti non corrisponde al suo stato firmato. Alcuni aggiornamenti potrebbero essere trattenuti o provenire da un altro canale."
-
-#: plinius-software
-#, python-brace-format
-msgid "System updates have been on hold for {n} day. Security updates wait too."
-msgid_plural "System updates have been on hold for {n} days. Security updates wait too."
-msgstr[0] "Gli aggiornamenti di sistema sono sospesi da {n} giorno. Anche gli aggiornamenti di sicurezza attendono."
-msgstr[1] "Gli aggiornamenti di sistema sono sospesi da {n} giorni. Anche gli aggiornamenti di sicurezza attendono."
-
-#: plinius-software
-msgid "System updates are on hold"
-msgstr "Gli aggiornamenti di sistema sono sospesi"
 
 #: plinius-software
 msgid "The update server's package list does not match its signed state. Nothing was changed. Try again later."

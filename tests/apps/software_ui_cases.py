@@ -141,9 +141,9 @@ def ui(mod, tmp_path, monkeypatch, fake_bin):
     """A window factory over a faked catalog and update check, plinius-pkg behind a pkexec stub."""
     monkeypatch.setattr(mod, "_", lambda s: s)
     monkeypatch.setattr(mod, "ngettext", lambda s, p, n: s if n == 1 else p)
-    for name in ("SETTINGS", "LAST_CHECK", "HELD_SINCE", "RESTART_RESULT"):
+    for name in ("SETTINGS", "LAST_CHECK", "RESTART_RESULT"):
         monkeypatch.setattr(mod, name, str(tmp_path / name.lower()))
-    state = types.SimpleNamespace(apps=[], updates=(2, [], [], None), catalogs=0, checks=0, windows=[],
+    state = types.SimpleNamespace(apps=[], updates=(2, [], []), catalogs=0, checks=0, windows=[],
                                   flathub=tmp_path / "flathub-on", pkexec=tmp_path / "pkexec")
 
     def load_catalog():
@@ -693,7 +693,7 @@ def test_remove_after_asking(mod, ui):
 # --- Updates ------------------------------------------------------------------------------------
 
 def test_updates_tab_and_upgrade(mod, ui):
-    ui.updates = (0, [("glibc", "2.43-1", "2.44-1")], [("org.a.Flat", "3.0", "flathub")], None)
+    ui.updates = (0, [("glibc", "2.43-1", "2.44-1")], [("org.a.Flat", "3.0", "flathub")])
     win = ui.window()
     rows = [(r.get_title(), r.get_subtitle()) for r in win.update_rows]
     assert rows == [("glibc", "2.43-1 → 2.44-1"), ("org.a.Flat", "Flathub 3.0")]
@@ -701,7 +701,7 @@ def test_updates_tab_and_upgrade(mod, ui):
     assert win.updates_page.get_badge_number() == 2 and win.updates_page.get_needs_attention()
     assert win.upgrade_button.get_visible() and win.update_list.get_visible()
     # Check again: the list is replaced
-    ui.updates = (1, [], [], None)
+    ui.updates = (1, [], [])
     checks = ui.checks
     win.check_button.emit("clicked")
     assert not win.check_button.get_sensitive()
@@ -712,7 +712,7 @@ def test_updates_tab_and_upgrade(mod, ui):
     # The update offers the restart it needs
     with open(mod.RESTART_RESULT, "w") as f:
         f.write('{"level": "ui", "apps": []}')
-    ui.updates = (2, [], [], None)
+    ui.updates = (2, [], [])
     ui.helper(0, ":: Synchronizing package databases...\n")
     page = ui.run(win, lambda: win.upgrade_button.emit("clicked"))
     assert ui.pkexec_calls() == [[mod.HELPER, "upgrade"]]

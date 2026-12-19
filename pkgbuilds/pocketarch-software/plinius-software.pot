@@ -594,23 +594,6 @@ msgid "Updates could not be verified"
 msgstr ""
 
 #: plinius-software
-msgid "A system update is being tested"
-msgstr ""
-
-#: plinius-software
-msgid "New versions from Arch Linux are first tested with the Plinius adaptations and installed once they work together. You do not need to do anything."
-msgstr ""
-
-#: plinius-software
-msgid "Security updates are waiting too."
-msgstr ""
-
-#: plinius-software
-#, python-brace-format
-msgid "Waiting since {when}"
-msgstr ""
-
-#: plinius-software
 msgid "The update server did not hand out its signed state. Updates may be held back."
 msgstr ""
 
@@ -620,17 +603,6 @@ msgstr ""
 
 #: plinius-software
 msgid "The update server's package list does not match its signed state. Updates may be held back or come from another channel."
-msgstr ""
-
-#: plinius-software
-#, python-brace-format
-msgid "System updates have been on hold for {n} day. Security updates wait too."
-msgid_plural "System updates have been on hold for {n} days. Security updates wait too."
-msgstr[0] ""
-msgstr[1] ""
-
-#: plinius-software
-msgid "System updates are on hold"
 msgstr ""
 
 #: plinius-software

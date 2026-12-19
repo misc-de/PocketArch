@@ -610,23 +610,6 @@ msgid "Updates could not be verified"
 msgstr "Não foi possível verificar as atualizações"
 
 #: plinius-software
-msgid "A system update is being tested"
-msgstr "Uma atualização do sistema está sendo testada"
-
-#: plinius-software
-msgid "New versions from Arch Linux are first tested with the Plinius adaptations and installed once they work together. You do not need to do anything."
-msgstr "As novas versões do Arch Linux são testadas primeiro com as adaptações do Plinius e instaladas assim que funcionarem juntas. Você não precisa fazer nada."
-
-#: plinius-software
-msgid "Security updates are waiting too."
-msgstr "As atualizações de segurança também estão esperando."
-
-#: plinius-software
-#, python-brace-format
-msgid "Waiting since {when}"
-msgstr "Aguardando desde {when}"
-
-#: plinius-software
 msgid "The update server did not hand out its signed state. Updates may be held back."
 msgstr "O servidor de atualizações não forneceu seu estado assinado. Algumas atualizações podem estar retidas."
 
@@ -637,17 +620,6 @@ msgstr "O estado assinado do servidor de atualizações não garante sua lista d
 #: plinius-software
 msgid "The update server's package list does not match its signed state. Updates may be held back or come from another channel."
 msgstr "A lista de pacotes do servidor de atualizações não corresponde ao seu estado assinado. Algumas atualizações podem estar retidas ou vir de outro canal."
-
-#: plinius-software
-#, python-brace-format
-msgid "System updates have been on hold for {n} day. Security updates wait too."
-msgid_plural "System updates have been on hold for {n} days. Security updates wait too."
-msgstr[0] "As atualizações do sistema estão suspensas há {n} dia. As atualizações de segurança também aguardam."
-msgstr[1] "As atualizações do sistema estão suspensas há {n} dias. As atualizações de segurança também aguardam."
-
-#: plinius-software
-msgid "System updates are on hold"
-msgstr "As atualizações do sistema estão suspensas"
 
 #: plinius-software
 msgid "The update server's package list does not match its signed state. Nothing was changed. Try again later."

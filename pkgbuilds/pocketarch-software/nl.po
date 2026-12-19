@@ -608,23 +608,6 @@ msgid "Updates could not be verified"
 msgstr "Updates konden niet worden gecontroleerd"
 
 #: plinius-software
-msgid "A system update is being tested"
-msgstr "Er wordt een systeemupdate getest"
-
-#: plinius-software
-msgid "New versions from Arch Linux are first tested with the Plinius adaptations and installed once they work together. You do not need to do anything."
-msgstr "Nieuwe versies van Arch Linux worden eerst getest met de Plinius-aanpassingen en geïnstalleerd zodra ze samenwerken. Je hoeft niets te doen."
-
-#: plinius-software
-msgid "Security updates are waiting too."
-msgstr "Ook beveiligingsupdates wachten."
-
-#: plinius-software
-#, python-brace-format
-msgid "Waiting since {when}"
-msgstr "Wacht sinds {when}"
-
-#: plinius-software
 msgid "The update server did not hand out its signed state. Updates may be held back."
 msgstr "De updateserver heeft zijn ondertekende stand niet afgegeven. Updates worden mogelijk achtergehouden."
 
@@ -635,17 +618,6 @@ msgstr "De ondertekende stand van de updateserver staat niet in voor zijn pakket
 #: plinius-software
 msgid "The update server's package list does not match its signed state. Updates may be held back or come from another channel."
 msgstr "De pakketlijst van de updateserver komt niet overeen met zijn ondertekende stand. Updates worden mogelijk achtergehouden of komen uit een ander kanaal."
-
-#: plinius-software
-#, python-brace-format
-msgid "System updates have been on hold for {n} day. Security updates wait too."
-msgid_plural "System updates have been on hold for {n} days. Security updates wait too."
-msgstr[0] "Systeemupdates staan al {n} dag stil. Ook beveiligingsupdates wachten."
-msgstr[1] "Systeemupdates staan al {n} dagen stil. Ook beveiligingsupdates wachten."
-
-#: plinius-software
-msgid "System updates are on hold"
-msgstr "Systeemupdates staan stil"
 
 #: plinius-software
 msgid "The update server's package list does not match its signed state. Nothing was changed. Try again later."

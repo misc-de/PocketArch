@@ -74,10 +74,6 @@ STAMP_STATE = os.path.join(GLib.get_user_state_dir(), "plinius-software", "repo-
 # A database that does not match the stamp may be an upload switching both over: after this
 # many seconds checkupdates and the stamp are fetched once more before it is a warning
 STAMP_RETRY_DELAY = 15
-# Updates held back by pocketarch-freigabe: neither shown nor notified before they have waited
-# this many days (then security updates wait too)
-HELD_ALARM_DAYS = 7
-HELD_SINCE = os.path.join(GLib.get_user_state_dir(), "plinius-software", "held-since")
 # Apps of the selection that can be removed (pkgbuilds/pocketarch-apps/recommended.list)
 RECOMMENDED = "/usr/share/plinius-apps/recommended.list"
 # Shorter screen side of the Plinius in logical pixels, as in AppStream display_length
@@ -579,27 +575,6 @@ def held_by_approval(packages, db):
     return held
 
 
-def held_since(held):
-    """When the current hold by pocketarch-freigabe was first seen (Unix time, HELD_SINCE), None
-    without a hold. The time stays while the hold lasts, whichever packages it names."""
-    if not held:
-        try:
-            os.remove(HELD_SINCE)
-        except OSError:
-            pass
-        return None
-    try:
-        with open(HELD_SINCE, encoding="utf-8") as f:
-            return int(f.read().strip())
-    except (OSError, ValueError):
-        pass
-    now = int(time.time())
-    os.makedirs(os.path.dirname(HELD_SINCE), exist_ok=True)
-    with open(HELD_SINCE, "w", encoding="utf-8") as f:
-        f.write(str(now))
-    return now
-
-
 def checkupdates_db():
     """checkupdates works on its own copy of the databases (CHECKUPDATES_DB); the system's stay
     untouched. App and timer share it."""
@@ -608,12 +583,12 @@ def checkupdates_db():
 
 def find_updates():
     """Runs in the background (app and timer): (checkupdates exit code, packages as
-    (name, old, new), Flatpak updates as (name, version, remote), hold).
+    (name, old, new), Flatpak updates as (name, version, remote)).
     checkupdates exits 0 with updates, 2 without; anything else is a failure.
     While a package waits for approval (pocketarch-freigabe), pacman refuses the whole -Syu, so no
-    system update can be installed yet: then packages is empty and hold says why, as a dict
-    with "limits" (held_by_approval), "packages" (the system updates that wait) and "since"
-    (held_since); otherwise hold is None. Flatpak apps are updated regardless.
+    system update can be installed yet: then packages is empty, and the phone says nothing about
+    it. Watching that the approval keeps up with Arch is the project's work, done daily on the
+    project server (tools/project-watch.py), not the user's. Flatpak apps are updated regardless.
     Flathub's answer does not depend on pacman's, so both servers are asked at the same time."""
     flatpaks = []
     flatpak_check = threading.Thread(target=lambda: flatpaks.extend(flatpak_updates()), daemon=True)
@@ -631,17 +606,12 @@ def find_updates():
         code, output = 1, ""
     packages = [(p[0], p[1], p[3]) for p in (line.split() for line in output.splitlines())
                 if len(p) >= 4] if code == 0 else []
-    hold = None
-    if code in (0, 2):
-        held = held_by_approval(packages, db)
-        since = held_since(held)
-        if held:
-            hold = {"limits": held, "packages": packages, "since": since}
-            packages = []
+    if code in (0, 2) and held_by_approval(packages, db):
+        packages = []
     flatpak_check.join()
     if code in (0, 2):
         touch_last_check()
-    return code, packages, flatpaks, hold
+    return code, packages, flatpaks
 
 
 def flatpak_updates():
@@ -650,45 +620,6 @@ def flatpak_updates():
         return []
     return [tuple((line.split("\t") + ["", ""])[:3]) for line in
             lines("flatpak", "remote-ls", "--updates", "--system", "--columns=application,version,origin")]
-
-
-def hold_days(hold):
-    """Whole days the hold by pocketarch-freigabe has lasted (0 without a start, or one ahead)."""
-    return max(int((time.time() - hold["since"]) // 86400), 0) if hold.get("since") else 0
-
-
-def hold_shown(hold):
-    """Whether a hold by pocketarch-freigabe is shown: only one that has lasted HELD_ALARM_DAYS.
-    A shorter one is part of how updates come and usually over before anyone would miss one, so
-    until then the system counts as up to date."""
-    return bool(hold) and hold_days(hold) >= HELD_ALARM_DAYS
-
-
-def hold_texts(hold):
-    """(title, description) of a hold by pocketarch-freigabe (find_updates), localized. Written for
-    the user, who can do nothing about it: no package names (they are in "limits" of
-    --updates-json), only that it is being tested and comes by itself; after HELD_ALARM_DAYS
-    also that security updates wait with it."""
-    title = _("A system update is being tested")
-    text = _("New versions from Arch Linux are first tested with the Plinius adaptations and installed "
-             "once they work together. You do not need to do anything.")
-    if hold_days(hold) >= HELD_ALARM_DAYS:
-        text += " " + _("Security updates are waiting too.")
-    if hold.get("since"):
-        text += "\n" + _("Waiting since {when}").format(when=when_text(hold["since"]))
-    return title, text
-
-
-def hold_json(hold):
-    """The hold for --updates-json: as find_updates has it, plus "days", and "title" and "text"
-    only while it is shown (hold_shown): without them Settings says "up to date"."""
-    if not hold:
-        return None
-    data = {"limits": hold["limits"], "packages": hold["packages"], "since": hold.get("since"),
-            "days": hold_days(hold)}
-    if hold_shown(hold):
-        data["title"], data["text"] = hold_texts(hold)
-    return data
 
 
 def own_db(sync):
@@ -763,37 +694,35 @@ def android_update():
 
 def check_all():
     """One update check with the stamp (app-less callers: --updates-json and the timer):
-    (code, packages, flatpaks, hold, repo warning). Only a check that reached the servers says
+    (code, packages, flatpaks, repo warning). Only a check that reached the servers says
     anything about the stamp. A database that does not match it may be an upload in progress:
     both are fetched once more before that is a warning. A new Android image for Waydroid is
     one more entry of packages (android_update), also while system packages are held back."""
-    code, packages, flatpaks, hold = find_updates()
+    code, packages, flatpaks = find_updates()
     if code not in (0, 2):
-        return code, packages, flatpaks, hold, None
+        return code, packages, flatpaks, None
     verdict = check_repo_stamp()
     if verdict and verdict.get("result") == "mismatch":
         time.sleep(STAMP_RETRY_DELAY)
-        code, packages, flatpaks, hold = find_updates()
+        code, packages, flatpaks = find_updates()
         if code not in (0, 2):
-            return code, packages, flatpaks, hold, None
+            return code, packages, flatpaks, None
         verdict = check_repo_stamp()
     android = android_update()
     if android:
         packages = list(packages) + [android]
-    return code, packages, flatpaks, hold, stamp_warning(verdict)
+    return code, packages, flatpaks, stamp_warning(verdict)
 
 
 def updates_json():
     """Settings' Updates page (--updates-json): one check, printed as JSON. "last_check" is
     the localized time of the last successful check (last_check_text), or null; "repo_warning"
-    a warning about the update server (check_all), or null; "held" null, or the updates that
-    pocketarch-freigabe holds back (hold_json: "packages" as [name, old, new] like "packages",
-    "limits" as [name, version, operator, limit], "since" Unix time, "days", and once it is
-    shown (hold_shown) the localized "title" and "text" to show instead of "up to date")."""
-    code, packages, flatpaks, hold, warning = check_all()
+    a warning about the update server (check_all), or null. Updates waiting for approval are
+    not among the packages (find_updates)."""
+    code, packages, flatpaks, warning = check_all()
     print(json.dumps({"code": code, "packages": packages,
                       "flatpaks": flatpaks, "last_check": last_check_text(),
-                      "repo_warning": warning, "held": hold_json(hold)}))
+                      "repo_warning": warning}))
     return 0
 
 
@@ -822,35 +751,20 @@ def notify_repo_warning(warning):
     notify_once("repo-warning", warning, _("Updates could not be verified"), warning)
 
 
-def notify_hold(hold):
-    """Timer: a hold by pocketarch-freigabe that has lasted HELD_ALARM_DAYS, once; security updates
-    wait with it. A hold that has just started is not notified: the user cannot do anything about
-    it, and it usually ends before anyone would miss an update."""
-    if not hold_shown(hold):
-        notify_once("held-notified", None, None, None)
-        return
-    days = hold_days(hold)
-    body = ngettext("System updates have been on hold for {n} day. Security updates wait too.",
-                    "System updates have been on hold for {n} days. Security updates wait too.",
-                    days).format(n=days)
-    notify_once("held-notified", "long", _("System updates are on hold"), body)
-
-
 def notify_updates():
     """Timer (plinius-software --check-updates): notifies once per new set of updates (packages
-    waiting for approval are not among them, see find_updates; notify_hold tells about them),
+    waiting for approval are not among them, see find_updates),
     and about a warning on the update server. On a metered connection only once a week
     (METERED_CHECK_INTERVAL)."""
     if metered() and checked_within(METERED_CHECK_INTERVAL):
         print("plinius-software: metered connection, the last check is less than a week old")
         return 0
-    code, packages, flatpaks, hold, warning = check_all()
+    code, packages, flatpaks, warning = check_all()
     state = os.path.join(GLib.get_user_state_dir(), "plinius-software", "notified")
     items = [f"{n} {new}" for n, _old, new in packages] + [f"{n} {v}" for n, v, _r in flatpaks]
     if code not in (0, 2):
         return 0
     notify_repo_warning(warning)
-    notify_hold(hold)
     if not items:
         if os.path.exists(state):
             os.remove(state)
@@ -1627,11 +1541,10 @@ class Window(Adw.ApplicationWindow):
             GLib.idle_add(self.on_updates, *find_updates())
         threading.Thread(target=work, daemon=True).start()
 
-    def on_updates(self, code, packages, flatpaks, hold):
+    def on_updates(self, code, packages, flatpaks):
         """Show the result of find_updates on the Updates tab. "Update Now" stays available
         when the check failed: the upgrade fetches fresh databases itself. Updates held back by
-        pocketarch-freigabe are named as such once the hold is shown (hold_shown); before, the
-        system counts as up to date."""
+        pocketarch-freigabe are not shown (find_updates): the system counts as up to date."""
         self.check_button.set_sensitive(True)
         for row in self.update_rows:
             self.update_list.remove(row)
@@ -1644,10 +1557,6 @@ class Window(Adw.ApplicationWindow):
             self.update_status.set_description(
                 _("No connection to the server? You can still update.")
                 + ("\n" + _("Last successful check: {when}").format(when=last) if last else ""))
-        elif hold_shown(hold):
-            title, text = hold_texts(hold)
-            self.update_status.set_title(title)
-            self.update_status.set_description(text)
         elif updates:
             self.update_status.set_title(ngettext("{n} update available", "{n} updates available",
                                                   len(updates)).format(n=len(updates)))

@@ -613,23 +613,6 @@ msgid "Updates could not be verified"
 msgstr "Не удалось проверить обновления"
 
 #: plinius-software
-msgid "A system update is being tested"
-msgstr "Обновление системы проходит проверку"
-
-#: plinius-software
-msgid "New versions from Arch Linux are first tested with the Plinius adaptations and installed once they work together. You do not need to do anything."
-msgstr "Новые версии Arch Linux сначала проверяются вместе с адаптациями Plinius и устанавливаются, как только всё работает вместе. Делать ничего не нужно."
-
-#: plinius-software
-msgid "Security updates are waiting too."
-msgstr "Обновления безопасности тоже ждут."
-
-#: plinius-software
-#, python-brace-format
-msgid "Waiting since {when}"
-msgstr "Ожидание с {when}"
-
-#: plinius-software
 msgid "The update server did not hand out its signed state. Updates may be held back."
 msgstr "Сервер обновлений не выдал своё подписанное состояние. Обновления могут задерживаться."
 
@@ -640,18 +623,6 @@ msgstr "Подписанное состояние сервера обновле�
 #: plinius-software
 msgid "The update server's package list does not match its signed state. Updates may be held back or come from another channel."
 msgstr "Список пакетов сервера обновлений не совпадает с его подписанным состоянием. Обновления могут задерживаться или приходить из другого канала."
-
-#: plinius-software
-#, python-brace-format
-msgid "System updates have been on hold for {n} day. Security updates wait too."
-msgid_plural "System updates have been on hold for {n} days. Security updates wait too."
-msgstr[0] "Системные обновления приостановлены уже {n} день. Обновления безопасности тоже ждут."
-msgstr[1] "Системные обновления приостановлены уже {n} дня. Обновления безопасности тоже ждут."
-msgstr[2] "Системные обновления приостановлены уже {n} дней. Обновления безопасности тоже ждут."
-
-#: plinius-software
-msgid "System updates are on hold"
-msgstr "Системные обновления приостановлены"
 
 #: plinius-software
 msgid "The update server's package list does not match its signed state. Nothing was changed. Try again later."
