@@ -1,5 +1,7 @@
 # image/mkimage.sh before it builds anything: the UT files it is given must be the ones pinned in
-# devices/ansuz/ut-build.sha256, and the PIN of -P follows the greeter's rule and reaches the image only as
+# devices/ansuz/ut-build.sha256 (for a phone without a UT build, the Ultra: Halium's Android system
+# pinned in halium/16.conf with the firmware's boot images, and only as a test image while its port
+# is planned), and the PIN of -P follows the greeter's rule and reaches the image only as
 # a yescrypt hash, through stdin and a file, never on a command line.
 #
 # The build itself (namespaces, the aarch64 chroot, an hour of package installs) does not run
@@ -100,6 +102,108 @@ def test_mkimage_refuses_a_file_that_is_not_pinned(tree, fake_bin):
                             if not line.endswith("boot.img") or "vendor" in line or "init" in line))
     r = mkimage(tree, fake_bin, "-a", str(ut / "android" / "android-rootfs.img"))
     assert r.returncode != 0 and "is not boot.img of the UT build pinned" in r.stderr
+
+
+# --- a phone without a UT build (devices/DEVICE/firmware.sha256) ---------------------------------
+
+HALIUM_ROOTFS = b"android 16 system\n" * 40
+
+
+@pytest.fixture
+def fw_tree(tmp_path):
+    """mkimage.sh with the Ultra's device files: firmware.sha256 instead of ut-build.sha256, the
+    Android system of Halium as halium-fetch.sh lays it out, pinned in halium/16.conf."""
+    root = tmp_path / "volla"
+    (root / "tools").mkdir(parents=True)
+    (root / "image").mkdir()
+    shutil.copy2(MKIMAGE, root / "image" / "mkimage.sh")
+    shutil.copy2(TOOLS / "lib.sh", root / "tools" / "lib.sh")
+    device_files(root, "ctwo")
+    (root / "devices/ctwo/firmware.sha256").write_text(f"{'0' * 64}  boot.img\n")
+    conf = root / "halium/16.conf"
+    conf.write_text("".join(l + "\n" for l in conf.read_text().splitlines()
+                            if not l.startswith("HALIUM_ROOTFS_SHA256="))
+                    + f"HALIUM_ROOTFS_SHA256={hashlib.sha256(HALIUM_ROOTFS).hexdigest()}\n")
+    halium = tmp_path / "halium"
+    halium.mkdir()
+    (halium / "android-rootfs.img").write_bytes(HALIUM_ROOTFS)
+    (halium / "initrd.img").write_bytes(b"ramdisk")
+    fw = tmp_path / "fw"
+    fw.mkdir()
+    return root, halium / "android-rootfs.img", fw
+
+
+def fw_mkimage(fw_tree, fake_bin, *args, planned="1"):
+    root, _, _ = fw_tree
+    return subprocess.run(["bash", str(root / "image" / "mkimage.sh"), *args], capture_output=True,
+                          text=True, stdin=subprocess.DEVNULL,
+                          env=fake_bin.env(isolated=True, DEVICE="ctwo", PLANNED=planned))
+
+
+def test_mkimage_for_a_planned_phone_only_as_a_test_image(fw_tree, fake_bin):
+    r = fw_mkimage(fw_tree, fake_bin, planned="0")
+    assert r.returncode != 0
+    assert "Motorola Edge 50 Ultra (ctwo) is planned, there is no image for it yet (PLANNED=1" in r.stderr
+    r = fw_mkimage(fw_tree, fake_bin)
+    assert "Note: Motorola Edge 50 Ultra is planned, this is a test image for its first start" in r.stderr
+    assert r.returncode != 0 and "build chroot missing" in r.stderr
+
+
+def test_mkimage_takes_halium_s_system_and_the_firmware(fw_tree, fake_bin):
+    _, android, fw = fw_tree
+    r = fw_mkimage(fw_tree, fake_bin, "-a", str(android), "-f", str(fw))
+    assert "Android system as pinned in halium/16.conf" in r.stderr
+    assert "UT files" not in r.stderr and "Note: no vendor" not in r.stderr
+    assert r.returncode != 0 and "build chroot missing" in r.stderr
+
+
+def test_mkimage_refuses_a_halium_system_that_differs(fw_tree, fake_bin):
+    _, android, fw = fw_tree
+    android.write_bytes(b"from a server in other hands")
+    r = fw_mkimage(fw_tree, fake_bin, "-a", str(android), "-f", str(fw))
+    assert r.returncode != 0
+    assert f"{android} is not the Android system pinned in halium/16.conf" in r.stderr
+    assert "build chroot missing" not in r.stderr
+
+
+def test_mkimage_needs_halium_s_start_ramdisk_next_to_the_system(fw_tree, fake_bin):
+    _, android, fw = fw_tree
+    (android.parent / "initrd.img").unlink()
+    r = fw_mkimage(fw_tree, fake_bin, "-a", str(android), "-f", str(fw))
+    assert r.returncode != 0 and "initrd.img missing (-a takes Halium's start ramdisk from there)" in r.stderr
+
+
+@pytest.mark.parametrize("args, message", [
+    (["-a", "A"], "-a needs -f on Motorola Edge 50 Ultra"),
+    (["-f", "F"], "-f needs -a"),
+    (["-a", "A", "-f", "F", "-V"], "-V is for a phone with a UT build"),
+    (["-a", "A", "-f", "/nonexistent/fw"], "/nonexistent/fw missing (-f)"),
+])
+def test_mkimage_firmware_options_go_together(fw_tree, fake_bin, args, message):
+    _, android, fw = fw_tree
+    args = [str(android) if a == "A" else str(fw) if a == "F" else a for a in args]
+    r = fw_mkimage(fw_tree, fake_bin, *args)
+    assert r.returncode != 0 and message in r.stderr
+
+
+def test_mkimage_firmware_dir_only_for_a_phone_without_a_ut_build(tree, fake_bin, tmp_path):
+    _, ut = tree
+    r = mkimage(tree, fake_bin, "-a", str(ut / "android" / "android-rootfs.img"), "-f", str(tmp_path))
+    assert r.returncode != 0 and "-f is for a phone without a UT build" in r.stderr
+
+
+def test_the_build_puts_only_the_boot_images_of_a_firmware_phone_into_the_image():
+    # What cannot run here: the namespace part, for a phone that starts from its firmware
+    text = MKIMAGE.read_text()
+    part = text[text.index('if [[ -n $android && $firmware == 1 ]]; then'):]
+    part = part[:part.index("\telif [[ -n $android ]]; then")]
+    assert 'cp "$android" "$t/var/lib/lxc/android/android-rootfs.img"' in part
+    assert 'install -Dm644 -t "$t/usr/share/plinius-boot" "$work"/boot-files/*.img' in part
+    assert "zImage" not in part and "crypt" not in part and "vendor" not in part.split("\n", 3)[3]
+    assert "'" not in part, "inside the single-quoted script of ns_run"
+    # The boot files come from firmware-boot-files.sh, with the start ramdisk next to the system
+    assert ('"$VOLLA_DIR/tools/firmware-boot-files.sh" "$firmware_dir" "$work/boot-files" '
+            '"$(dirname "$android_img")/initrd.img"') in text
 
 
 # --- the PIN -----------------------------------------------------------------------------------
@@ -287,8 +391,8 @@ def test_mkimage_user_by_default_and_into_the_image():
     # useradd, the PIN check and greetd's automatic login all take the name of -u
     assert 'rfkill,privileged "$account"\n' in text
     assert 'grep -q "^$account:[\\$]y[\\$]"' in text and 'user = "$account"' in text
-    assert '"$DEVICE_HOSTNAME" "$account" "${packages[@]}"' in text
-    assert "account=${11}; shift 11" in text
+    assert '"$DEVICE_HOSTNAME" "$account" "$firmware" "${packages[@]}"' in text
+    assert "account=${11} firmware=${12}; shift 12" in text
 
 
 # --- the kernel of the image and its fallback ---------------------------------------------------
@@ -299,13 +403,15 @@ KREL, OLDREL = "6.1.193-plinius103", "6.1.192-plinius23"
 UT_PART = 256 * 1024
 
 
-def kernel_package(path, rel):
-    """A plinius-kernel package with the files image_kernel takes from it."""
+def kernel_package(path, rel, image_gz=True):
+    """A plinius-kernel package with the files image_kernel takes from it. image_gz=False: as
+    ctwo-kernel, without Image.gz (no boot entry on a phone without a memory card)."""
     src = path.parent / f"src-{rel}"
     d = src / "usr/lib/plinius/kernel" / rel
     d.mkdir(parents=True)
     (d / "boot.img").write_bytes(boot_img(rel))
-    (d / "Image.gz").write_bytes(kernel_blob(rel))
+    if image_gz:
+        (d / "Image.gz").write_bytes(kernel_blob(rel))
     (src / "usr/lib/plinius/kernel/plinius-kernel-install").write_text("#!/bin/bash\n")
     (src / "usr/lib/plinius/modules" / rel).mkdir(parents=True)
     subprocess.run(["bsdtar", "--zstd", "-cf", str(path), "-C", str(src), "usr"], check=True)
@@ -351,7 +457,7 @@ def image_kernel(kernel_tree, fake_bin):
     root, repo, files, work, _ = kernel_tree
     script = (f'set -euo pipefail\n. "{TOOLS / "lib.sh"}"\n'
               f'LOCALREPO="{repo}" VOLLA_DIR="{root}" PKGBUILDS="{REPO / "pkgbuilds"}"\nload_device\n'
-              + bash_functions(MKIMAGE, "db_file", "fallback_kernel", "image_kernel")
+              + bash_functions(MKIMAGE, "db_file", "fallback_kernel", "device_kernel", "image_kernel")
               + f'image_kernel "{files}" "{work}"\n')
     # bsdtar (libarchive) is no basic tool of the isolated PATH
     return subprocess.run(["bash", "-c", script], capture_output=True, text=True, env=fake_bin.env())
@@ -426,7 +532,44 @@ def test_image_kernel_stops_when_the_kernel_does_not_fit(kernel_tree, fake_bin):
     # A boot partition far too small for the kernel and the vbmeta block
     (files / "boot.img").write_bytes(avb_partition(b"x" * 100, 8 * 1024, 4 * 1024))
     r = image_kernel(kernel_tree, fake_bin)
-    assert r.returncode != 0 and "does not fit into UT's boot.img" in r.stderr
+    assert r.returncode != 0 and "does not fit into the boot.img of the boot files" in r.stderr
+
+
+def test_image_kernel_of_a_firmware_phone_takes_its_kernel_package(kernel_tree, fake_bin):
+    # ctwo: its own kernel package, no Image.gz, no zImage in the boot files, no fallback pin
+    root, repo, files, work, _ = kernel_tree
+    (root / "devices/ansuz/packages").write_text("phone-device\nphone-kernel\n")
+    (root / "devices/ansuz/fallback-kernel.sha256").unlink()
+    kfile = "phone-kernel-6.1.157-1-aarch64.pkg.tar.zst"
+    local_repo(repo, [("phone-kernel", kfile)])
+    kernel_package(repo / kfile, "6.1.157-phone1", image_gz=False)
+    (files / "zImage").unlink()
+    r = image_kernel(kernel_tree, fake_bin)
+    assert r.returncode == 0, r.stderr
+    img = boot_img("6.1.157-phone1")
+    part = (files / "boot.img").read_bytes()
+    assert len(part) == UT_PART and part[:len(img)] == img
+    assert not (files / "zImage").exists() and not (work / "fallback-kernel.pkg").exists()
+    assert "Kernel of the image: 6.1.157-phone1" in r.stderr and "fallback" not in r.stderr
+
+
+def test_image_kernel_needs_an_image_gz_for_a_boot_entry(kernel_tree, fake_bin):
+    _, repo, files, _, _ = kernel_tree
+    kfile = "plinius-kernel-6.1.193-103-aarch64.pkg.tar.zst"
+    (repo / kfile).unlink()
+    shutil.rmtree(repo / f"src-{KREL}")
+    kernel_package(repo / kfile, KREL, image_gz=False)
+    r = image_kernel(kernel_tree, fake_bin)
+    assert r.returncode != 0 and "has no Image.gz for the boot entry" in r.stderr
+
+
+@pytest.mark.parametrize("packages, count", [("phone-device\n", 0), ("a-kernel\nb-kernel\n", 2)])
+def test_image_kernel_needs_one_kernel_package(kernel_tree, fake_bin, packages, count):
+    root, _, _, _, _ = kernel_tree
+    (root / "devices/ansuz/packages").write_text(packages)
+    r = image_kernel(kernel_tree, fake_bin)
+    assert r.returncode != 0
+    assert f"devices/ansuz/packages names {count} kernel packages (*-kernel), not one" in r.stderr
 
 
 def test_the_build_keeps_the_fallback_as_plinius_kernel_install_does():

@@ -68,9 +68,11 @@ def test_a_supported_phone_has_all_its_files(device, fake_bin):
     if conf(device, "DEVICE_STATUS", fake_bin) != "supported":
         pytest.skip("planned")
     there = REPO / "devices" / device
-    for name in PINS:
+    # A phone without a UT build starts from its firmware's boot images (tools/firmware-boot-files.sh)
+    firmware = (there / "firmware.sha256").is_file()
+    for name in ["firmware.sha256"] if firmware else PINS:
         assert re.search(r"^[0-9a-f]{64}  \S+$", (there / name).read_text(), re.M), name
-    for name in ("DEVICE_HOSTNAME", "DEVICE_IMAGE", "DEVICE_UT_URL"):
+    for name in ("DEVICE_HOSTNAME", "DEVICE_IMAGE") + (() if firmware else ("DEVICE_UT_URL",)):
         assert conf(device, name, fake_bin), name
     assert (there / "packages").is_file()
 
@@ -163,6 +165,6 @@ def test_mkimage_installs_the_packages_of_the_phone(tree, fake_bin):
     assert names[0] == "base" and names[-2:] == ["device-foo", "kernel-foo"]
     assert "plinius-kernel" not in names and len(names) == len(set(names))
     # The host name reaches the system as the tenth argument of the build, the account as the
-    # eleventh
-    assert 'device_hostname=${10}\n\taccount=${11}; shift 11' in text
-    assert '"$vendor_from_phone" "$DEVICE_HOSTNAME" "$account" "${packages[@]}"' in text
+    # eleventh, whether the phone starts from its firmware as the twelfth
+    assert 'device_hostname=${10}\n\taccount=${11} firmware=${12}; shift 12' in text
+    assert '"$vendor_from_phone" "$DEVICE_HOSTNAME" "$account" "$firmware" "${packages[@]}"' in text

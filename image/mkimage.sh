@@ -4,7 +4,7 @@
 # be on the card (doc/image.md).
 # DEVICE=<a directory in devices/> selects the phone (default: ansuz, the Plinius).
 #
-# Usage: image/mkimage.sh [-a android-rootfs.img] [-V] [-k ssh-pubkey] [-P] [-r repo-url] [-s size] [-o output.img]
+# Usage: image/mkimage.sh [-a android-rootfs.img] [-f firmware-dir] [-V] [-k ssh-pubkey] [-P] [-r repo-url] [-s size] [-o output.img]
 #   -a  Android image from the UT installation (/var/lib/lxc/android/android-rootfs.img), as
 #       tools/ut-fetch.sh lays it out. Each UT file used must be the one pinned in
 #       devices/DEVICE/ut-build.sha256, checked before anything is unpacked or installed.
@@ -25,6 +25,16 @@
 #       motor's firmware from vendor.img: dump.erofs (erofs-utils), or HAPTIC_FW=haptic_ram.bin.
 #       /usr/share/plinius-boot/vendor.sha256 names vendor.img and vendor_dlkm.img as pinned ("sha256
 #       size name").
+#   -f  for a phone without a UT build (devices/DEVICE/firmware.sha256 instead of ut-build.sha256):
+#       the directory with the firmware's boot.img, vendor_boot.img and init_boot.img. -a then
+#       names the Android system of Halium's generic build, android-rootfs.img as
+#       tools/halium-fetch.sh lays it out (pinned in halium/N.conf), with Halium's start ramdisk
+#       initrd.img next to it. tools/firmware-boot-files.sh makes the boot images, the kernel of
+#       the phone's own kernel package goes into boot.img as above. vendor, vendor_dlkm and the
+#       rest stay on the phone's partitions; there is no boot entry (no zImage, no
+#       initrd.cpio.gz) and no password prompt in the ramdisk yet.
+#       A phone whose port is still planned (DEVICE_STATUS) gets an image only with PLANNED=1:
+#       a test image for its first start.
 #   -V  vendor.img and vendor_dlkm.img stay out of the image (an image for download: they are Volla's
 #       and MediaTek's to pass on). PocketArch Installer copies them from Volla OS on the phone, from super,
 #       and says so if they differ from vendor.sha256; without a copy mount-android-partitions takes
@@ -52,7 +62,16 @@
 #       holds /etc/shadow
 set -euo pipefail
 . "$(dirname "$0")/../tools/lib.sh"
-load_supported_device
+load_device
+if [[ $DEVICE_STATUS != supported ]]; then
+	[[ ${PLANNED:-0} == 1 ]] ||
+		die "$DEVICE_NAME ($DEVICE) is $DEVICE_STATUS, there is no image for it yet (PLANNED=1: a test image for its first start)"
+	msg "Note: $DEVICE_NAME is $DEVICE_STATUS, this is a test image for its first start"
+fi
+[[ -f $DEVICE_DIR/packages ]] || die "devices/$DEVICE/packages missing"
+# A phone without a UT build starts from its own firmware's boot images (-f)
+firmware=0
+[[ -f $DEVICE_DIR/firmware.sha256 ]] && firmware=1
 
 # check_ut_files ANDROID_IMG: dies unless every UT file -a takes is the one pinned in
 # devices/DEVICE/ut-build.sha256: the Android images next to ANDROID_IMG that are there and the three boot
@@ -72,6 +91,27 @@ check_ut_files() {
 			die "$f is not $name of the UT build pinned in devices/$DEVICE/ut-build.sha256 (SHA-256 differs)"
 	done
 	msg "UT files as pinned in devices/$DEVICE/ut-build.sha256"
+}
+
+# check_halium_files ANDROID_IMG: dies unless ANDROID_IMG is the Android system pinned in
+# halium/N.conf (tools/firmware-boot-files.sh checks the start ramdisk next to it and the
+# firmware's boot images)
+check_halium_files() {
+	local got
+	[[ ${HALIUM_ROOTFS_SHA256:-} =~ ^[0-9a-f]{64}$ ]] || die "halium/$DEVICE_HALIUM.conf pins no Android system"
+	got=$(sha256sum < "$1")
+	[[ ${got%% *} == "$HALIUM_ROOTFS_SHA256" ]] ||
+		die "$1 is not the Android system pinned in halium/$DEVICE_HALIUM.conf (SHA-256 differs; tools/halium-fetch.sh)"
+	[[ -f ${1%/*}/initrd.img ]] || die "${1%/*}/initrd.img missing (-a takes Halium's start ramdisk from there)"
+	msg "Android system as pinned in halium/$DEVICE_HALIUM.conf"
+}
+
+# device_kernel: the phone's kernel package, the one of devices/DEVICE/packages named *-kernel
+device_kernel() {
+	local -a k
+	mapfile -t k < <(device_packages | grep -- '-kernel$')
+	((${#k[@]} == 1)) || die "devices/$DEVICE/packages names ${#k[@]} kernel packages (*-kernel), not one"
+	echo "${k[0]}"
 }
 
 # Prints the /etc/shadow hash of the PIN read from stdin: yescrypt with libxcrypt's default cost,
@@ -166,6 +206,7 @@ check_ours() {
 # is not in the local repo
 fallback_kernel() {
 	local want name f got
+	[[ -f $DEVICE_DIR/fallback-kernel.sha256 ]] || return 0
 	read -r want name < <(grep -v '^#' "$DEVICE_DIR/fallback-kernel.sha256")
 	f=$LOCALREPO/$name
 	[[ -f $f ]] || return 0
@@ -174,37 +215,43 @@ fallback_kernel() {
 	echo "$f"
 }
 
-# image_kernel BOOT_FILES WORK: the kernel a new system starts with is plinius-kernel's (the one
-# the image installs): its Image.gz becomes BOOT_FILES/zImage for a boot entry, its boot.img goes
-# into UT's partition content BOOT_FILES/boot.img, the way plinius-kernel-install writes
-# boot<slot>. The fallback package, when there, is linked as WORK/fallback-kernel.pkg.
+# image_kernel BOOT_FILES WORK: the kernel a new system starts with is that of the phone's kernel
+# package (the one the image installs, device_kernel): its boot.img goes into the partition
+# content BOOT_FILES/boot.img (UT's or the firmware's), the way plinius-kernel-install writes
+# boot<slot>, and where the boot files have a zImage for a boot entry, its Image.gz replaces that.
+# The fallback package, when there, is linked as WORK/fallback-kernel.pkg.
 image_kernel() {
-	local files=$1 work=$2 kpkg fallback rel
+	local files=$1 work=$2 kname kpkg fallback rel
 	local -a kimgs
-	kpkg=$(db_file plinius-kernel)
-	[[ -n $kpkg && -f $LOCALREPO/$kpkg ]] || die "plinius-kernel missing in $LOCALREPO"
+	kname=$(device_kernel)
+	kpkg=$(db_file "$kname")
+	[[ -n $kpkg && -f $LOCALREPO/$kpkg ]] || die "$kname missing in $LOCALREPO"
 	mkdir -p "$work/kernel"
-	bsdtar -xf "$LOCALREPO/$kpkg" -C "$work/kernel" 'usr/lib/plinius/kernel/*/boot.img' \
-		'usr/lib/plinius/kernel/*/Image.gz'
+	bsdtar -xf "$LOCALREPO/$kpkg" -C "$work/kernel" 'usr/lib/plinius/kernel/*/boot.img'
 	kimgs=("$work"/kernel/usr/lib/plinius/kernel/*/boot.img)
 	[[ ${#kimgs[@]} == 1 && -f ${kimgs[0]} ]] || die "$kpkg holds no single kernel"
 	python3 -I "$PKGBUILDS/plinius-kernel/plinius-kernel-avb" "${kimgs[0]}" "$files/boot.img" \
-		"$work/boot.img.new" || die "the kernel of $kpkg does not fit into UT's boot.img"
+		"$work/boot.img.new" || die "the kernel of $kpkg does not fit into the boot.img of the boot files"
 	mv "$work/boot.img.new" "$files/boot.img"
-	cp "${kimgs[0]%/*}/Image.gz" "$files/zImage"
+	if [[ -f $files/zImage ]]; then
+		bsdtar -xf "$LOCALREPO/$kpkg" -C "$work/kernel" 'usr/lib/plinius/kernel/*/Image.gz' ||
+			die "$kpkg has no Image.gz for the boot entry"
+		cp "${kimgs[0]%/*}/Image.gz" "$files/zImage"
+	fi
 	rel=${kimgs[0]%/*}
 	msg "Kernel of the image: ${rel##*/}"
 	fallback=$(fallback_kernel)
 	if [[ -n $fallback ]]; then
 		ln -sf "$fallback" "$work/fallback-kernel.pkg"
 		msg "Fallback kernel: ${fallback##*/}"
-	else
+	elif [[ -f $DEVICE_DIR/fallback-kernel.sha256 ]]; then
 		msg "Note: no fallback kernel ($(grep -v '^#' "$DEVICE_DIR/fallback-kernel.sha256" |
 			awk '{ print $2 }') is not in $LOCALREPO)"
 	fi
 }
 
 android_img=
+firmware_dir=
 ssh_key=
 size=8G
 ask_pin=0
@@ -213,9 +260,10 @@ pin_hash=
 repo_url=
 account=user
 out=$BUILD/$DEVICE_IMAGE
-while getopts a:Vk:u:Pr:s:o: opt; do
+while getopts a:f:Vk:u:Pr:s:o: opt; do
 	case $opt in
 		a) android_img=$(realpath "$OPTARG") ;;
+		f) firmware_dir=$OPTARG ;;
 		k) ssh_key=$OPTARG ;;
 		u) account=$OPTARG ;;
 		P) ask_pin=1 ;;
@@ -241,12 +289,21 @@ if [[ -n $ssh_key ]]; then
 fi
 [[ -z $repo_url || $repo_url =~ ^https?://[A-Za-z0-9._:/-]+$ ]] || die "invalid repo URL: $repo_url"
 [[ -z $android_img || -f $android_img ]] || die "$android_img missing"
-for img in vendor vendor_dlkm system_dlkm; do
-	[[ -z $android_img || -f $(dirname "$android_img")/$img.img ]] ||
-		msg "Note: no $img.img next to $android_img, the container would use the internal $img partition"
-done
-[[ -z $android_img ]] || check_ut_files "$android_img"
-(( ! vendor_from_phone )) || [[ -n $android_img ]] || die "-V needs -a: the pins of vendor.img come from the UT build"
+if (( firmware )); then
+	(( ! vendor_from_phone )) || die "-V is for a phone with a UT build: $DEVICE_NAME keeps its vendor partitions"
+	[[ -z $android_img || -n $firmware_dir ]] || die "-a needs -f on $DEVICE_NAME: the firmware's boot images"
+	[[ -z $firmware_dir || -n $android_img ]] || die "-f needs -a: Halium's start ramdisk comes from there"
+	[[ -z $firmware_dir || -d $firmware_dir ]] || die "$firmware_dir missing (-f)"
+	[[ -z $android_img ]] || check_halium_files "$android_img"
+else
+	[[ -z $firmware_dir ]] || die "-f is for a phone without a UT build (devices/$DEVICE has ut-build.sha256)"
+	for img in vendor vendor_dlkm system_dlkm; do
+		[[ -z $android_img || -f $(dirname "$android_img")/$img.img ]] ||
+			msg "Note: no $img.img next to $android_img, the container would use the internal $img partition"
+	done
+	[[ -z $android_img ]] || check_ut_files "$android_img"
+	(( ! vendor_from_phone )) || [[ -n $android_img ]] || die "-V needs -a: the pins of vendor.img come from the UT build"
+fi
 [[ -d $CHROOT/usr ]] || die "build chroot missing, run tools/chroot-init.sh first"
 [[ -e $LOCALREPO/plinius-local.db ]] || die "local repo empty, run tools/build.sh plinius-device first"
 check_host
@@ -463,7 +520,10 @@ cp "$PKGBUILDS/pocketarch-keyring/plinius.gpg" "$PKGBUILDS/pocketarch-keyring/pl
 # Fetched before the hour of installs: a server without a signed database stops the run early
 [[ -z $repo_url ]] || channel_db "$work"
 # Before anything is installed: a kernel that does not fit should not cost a whole run
-if [[ -n $android_img ]]; then
+if [[ -n $android_img ]] && (( firmware )); then
+	"$VOLLA_DIR/tools/firmware-boot-files.sh" "$firmware_dir" "$work/boot-files" "$(dirname "$android_img")/initrd.img"
+	image_kernel "$work/boot-files" "$work"
+elif [[ -n $android_img ]]; then
 	# What PocketArch Installer compares the vendor partitions of Volla OS with (checked against the pins above)
 	for img in vendor vendor_dlkm; do
 		src=$(dirname "$android_img")/$img.img
@@ -488,7 +548,7 @@ fi
 msg "Installing ${packages[*]}"
 ns_run '
 	lower=$1 work=$2 repo=$3 key=$4 android=$5 size=$6 out=$7 repo_url=$8 vendor_phone=$9 device_hostname=${10}
-	account=${11}; shift 11
+	account=${11} firmware=${12}; shift 12
 	r=$work/merged t=$work/target
 	overlay_mount "$lower" "$work/upper" "$work/ovl" "$r"
 	chroot_mounts "$r"
@@ -543,7 +603,12 @@ ns_run '
 		install -m600 "$key" "$t/root/.ssh/authorized_keys"
 	fi
 	mkdir -p "$t/var/lib/lxc/android"
-	if [[ -n $android ]]; then
+	if [[ -n $android && $firmware == 1 ]]; then
+		# The system of Halium; vendor and the other Android partitions stay on the phone. The boot
+		# images for PocketArch Installer, without a boot entry and without the password prompt
+		cp "$android" "$t/var/lib/lxc/android/android-rootfs.img"
+		install -Dm644 -t "$t/usr/share/plinius-boot" "$work"/boot-files/*.img
+	elif [[ -n $android ]]; then
 		cp "$android" "$t/var/lib/lxc/android/android-rootfs.img"
 		for img in vendor vendor_dlkm system_dlkm; do
 			src=$(dirname "$android")/$img.img
@@ -635,7 +700,7 @@ ns_run '
 	rm -f "$out"
 	umask 077
 	mkfs.ext4 -q -L plinius-arch -d "$t" "$out" "$size"
-' "$CHROOT" "$work" "$LOCALREPO" "$ssh_key" "$android_img" "$size" "$out" "$repo_url" "$vendor_from_phone" "$DEVICE_HOSTNAME" "$account" "${packages[@]}"
+' "$CHROOT" "$work" "$LOCALREPO" "$ssh_key" "$android_img" "$size" "$out" "$repo_url" "$vendor_from_phone" "$DEVICE_HOSTNAME" "$account" "$firmware" "${packages[@]}"
 
 msg "Image done: $out"
 [[ -n $repo_url ]] || msg "Note: without a repo (-r) our packages on the device get no updates"
