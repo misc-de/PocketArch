@@ -387,10 +387,10 @@ index 8db4f93..c0403f4 100644
      }
 diff --git a/src/mtk_voice.c b/src/mtk_voice.c
 new file mode 100644
-index 0000000..c99a36f
+index 0000000..46ef8ad
 --- /dev/null
 +++ b/src/mtk_voice.c
-@@ -0,0 +1,562 @@
+@@ -0,0 +1,589 @@
 +/*
 + * Voice domains per SIM slot (Volla Phone Plinius).
 + *
@@ -472,6 +472,12 @@ index 0000000..c99a36f
 +    { "wifi", "Wifi", "WifiAvailable", FALSE, FEATURE_VOWIFI }
 +};
 +
++/* What a capability answer has to find its way back with */
++typedef struct mtk_voice_cap_query {
++    MtkVoice* voice;
++    VOICE_DOMAIN domain;
++} MtkVoiceCapQuery;
++
 +struct mtk_voice {
 +    guint slot_index;
 +    char* group;    /* "ril_<slot index>", group in the state file */
@@ -480,8 +486,10 @@ index 0000000..c99a36f
 +    gboolean enabled[DOMAIN_COUNT];   /* the user's choice */
 +    gboolean cap[DOMAIN_COUNT];       /* what the modem allows */
 +    gboolean caps_known;
++    gboolean caps_given_up;           /* no answer, and no retry left */
 +    guint caps_pending;               /* outstanding capability answers */
 +    guint cap_req[DOMAIN_COUNT];      /* their request ids */
++    MtkVoiceCapQuery cap_query[DOMAIN_COUNT];
 +    gboolean caps_failed;
 +    guint cap_timer;
 +    guint cap_tries;
@@ -614,6 +622,15 @@ index 0000000..c99a36f
 +        return;
 +    }
 +
++    /* Nothing is sent while the modem has not said what it allows: every
++     * unanswered domain would go out as a zero, and a zero for Wi-Fi tears
++     * down a hand-over the modem may be in the middle of. The capability
++     * answer, or the last retry, brings us back here. */
++    if (!self->caps_known && !self->caps_given_up) {
++        DBG("voice %s: waiting for the modem's IMS capabilities", self->group);
++        return;
++    }
++
 +    volte = self->ims_allowed && mtk_voice_on(self, DOMAIN_LTE);
 +    vonr = self->ims_allowed && mtk_voice_on(self, DOMAIN_NR);
 +    vowifi = self->ims_allowed && mtk_voice_on(self, DOMAIN_WIFI);
@@ -666,11 +683,6 @@ index 0000000..c99a36f
 +        g_variant_new("(sa{sv}as)", VOICE_IFACE, &props, NULL), NULL);
 +}
 +
-+typedef struct mtk_voice_cap_query {
-+    MtkVoice* voice;
-+    VOICE_DOMAIN domain;
-+} MtkVoiceCapQuery;
-+
 +static
 +void
 +mtk_voice_cap_done(
@@ -718,17 +730,16 @@ index 0000000..c99a36f
 +
 +    self->caps_failed = FALSE;
 +    for (d = DOMAIN_LTE; d < DOMAIN_COUNT; d++) {
-+        MtkVoiceCapQuery* q = g_new(MtkVoiceCapQuery, 1);
-+
-+        q->voice = self;
-+        q->domain = d;
++        /* The query belongs to the slot, so a refused request frees nothing: the extension
++         * drops a request it cannot send and calls the destroy itself, where a request it
++         * never took leaves it to the caller - with memory of our own that would be a free
++         * too many on one path and a leak on the other. */
 +        self->cap_req[d] = mtk_radio_ext_get_ims_cfg_resource_cap_value(
 +            self->radio_ext, voice_domains[d].feature, mtk_voice_cap_done,
-+            g_free, q);
++            NULL, self->cap_query + d);
 +        if (self->cap_req[d]) {
 +            self->caps_pending++;
 +        } else {
-+            g_free(q);
 +            self->caps_failed = TRUE;
 +        }
 +    }
@@ -741,8 +752,19 @@ index 0000000..c99a36f
 +{
 +    MtkVoice* self = user_data;
 +
-+    if (self->caps_known || ++self->cap_tries > CAP_RETRY_MAX) {
++    if (self->caps_known) {
 +        self->cap_timer = 0;
++        return G_SOURCE_REMOVE;
++    }
++    if (++self->cap_tries > CAP_RETRY_MAX) {
++        self->cap_timer = 0;
++        /* The modem keeps quiet. Waiting longer would leave the phone without
++         * VoLTE, so the choice goes out with what is left: VoLTE as it has
++         * always worked here, the domains we never heard about switched off. */
++        ofono_warn("voice %s: the modem never said what it allows",
++            self->group);
++        self->caps_given_up = TRUE;
++        mtk_voice_apply(self);
 +        return G_SOURCE_REMOVE;
 +    }
 +    if (!self->caps_pending) {
@@ -882,7 +904,12 @@ index 0000000..c99a36f
 +    MtkRadioExt* radio_ext)
 +{
 +    MtkVoice* self = g_new0(MtkVoice, 1);
++    int d;
 +
++    for (d = 0; d < DOMAIN_COUNT; d++) {
++        self->cap_query[d].voice = self;
++        self->cap_query[d].domain = d;
++    }
 +    self->slot_index = slot_index;
 +    self->group = g_strdup_printf("ril_%u", slot_index);
 +    self->path = g_strdup_printf(VOICE_PATH_PREFIX "%u", slot_index);

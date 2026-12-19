@@ -10,7 +10,9 @@ runs on: a call made with nothing but the daemon running showed VoWiFi, and the 
 with the tunnel down, showed VoLTE. Open: the switch in Settings, which also has to write the
 `WifiCalling` key of the voice domains and ask the modem to prefer Wi-Fi, an answer to the modem's
 request for a location, and a restart of the daemon that brings the tunnel back (the modem wants to
-see the Wi-Fi go and come, and a stop followed by a start is not that). This page describes
+see the Wi-Fi go and come, and a stop followed by a start is not that). A modem that has refused
+too often holds that against the operator for hours, over restarts and a power-off, and goes on
+refusing: do not toggle the radio to reproduce a state. This page describes
 MediaTek's way of doing it on the Volla Phone Plinius, what the modem requires, and what the
 daemon sends.
 
@@ -201,6 +203,14 @@ only where `/etc/ofono/plinius-voice.conf` has `[Settings] WifiCalling=true`, wh
 kept out of reach while the data path did not work; with the key there the modem answers that it
 has the capability. Two things are still nobody's: that key, and the modem's own preference
 (`setWfcProfile`, 43, 1 for Wi-Fi) — the switch in Settings has to bring both.
+
+The modem is asked first (`getImsCfgResourceCapValue` per feature) and told afterwards. Nothing is
+sent while that answer is missing, because an unanswered domain would go out as a zero and a zero
+for Wi-Fi tears down a hand-over the modem may be in the middle of; the journal showed it as
+`VoWiFi 0` followed by `VoWiFi 1` a moment later at every start. The question is put again every
+ten seconds while the modem keeps quiet, and after twelve tries the configuration goes out with
+VoLTE on and the domains the modem never spoke about off — waiting longer would leave a phone that
+only has GSM. The capability call exists on AIDL alone, so a HIDL modem takes that same way out.
 
 ### The network a call runs on
 
