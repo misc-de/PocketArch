@@ -7,19 +7,22 @@ Plinius: at start the top bar showed "0%" with the missing battery's
 icon for a few seconds, before the lock screen came with all its
 icons. The battery info started with that text, and the battery
 manager called the battery present as soon as UPower answered,
-whatever its display device held. upowerd starts late at boot.
+whatever its display device held. upowerd starts late at boot, and
+then first reports the battery as present with 0 % in an unknown
+state, its real values a moment later.
 
 The battery manager now calls the battery present only while UPower's
-display device has one (is-present), set after the icon and the
-percentage. The battery info is shown only then, a "visible" of the
-.ui files and a gtk_widget_show_all () (the always-on display) wait
-for it as well. Without a battery (the QEMU preview) no battery shows.
+display device has one (is-present) and has read it (a state or a
+percentage), set after the icon and the percentage. The battery info
+is shown only then, a "visible" of the .ui files and a
+gtk_widget_show_all () (the always-on display) wait for it as well.
+Without a battery (the QEMU preview) no battery shows.
 ---
  src/battery-info.c       |  7 +++++++
- src/battery-manager.c    | 19 ++++++++++++++++---
+ src/battery-manager.c    | 23 ++++++++++++++++++++---
  src/ui/quick-settings.ui |  1 -
  src/ui/top-panel.ui      |  1 -
- 4 files changed, 23 insertions(+), 5 deletions(-)
+ 4 files changed, 27 insertions(+), 5 deletions(-)
 
 diff --git a/src/battery-info.c b/src/battery-info.c
 index 511dad1e..393ff6d4 100644
@@ -47,7 +50,7 @@ index 511dad1e..393ff6d4 100644
    g_object_bind_property (self,
                            "show-detail",
 diff --git a/src/battery-manager.c b/src/battery-manager.c
-index b2d3a036..ceb1a267 100644
+index b2d3a036..b792cd37 100644
 --- a/src/battery-manager.c
 +++ b/src/battery-manager.c
 @@ -55,9 +55,14 @@ on_property_changed (PhoshBatteryManager *self,
@@ -66,13 +69,17 @@ index b2d3a036..ceb1a267 100644
  
    is_charging = state == UP_DEVICE_STATE_CHARGING;
    smallest_ten = floor (percentage / 10.0) * 10;
-@@ -84,6 +89,13 @@ on_property_changed (PhoshBatteryManager *self,
+@@ -84,6 +89,17 @@ on_property_changed (PhoshBatteryManager *self,
      self->percent = percent;
      g_object_notify_by_pspec (G_OBJECT (self), props[PROP_PERCENT]);
    }
 +
-+  /* Plinius: present once UPower has a battery, after its icon and percentage are set */
-+  present = !!present;
++  /*
++   * Plinius: present once UPower has a battery and has read it, after its icon and percentage
++   * are set. At start upowerd first reports the battery as present with 0 % in an unknown state
++   * and its real values a moment later.
++   */
++  present = present && (state != UP_DEVICE_STATE_UNKNOWN || percentage > 0);
 +  if (self->present != present) {
 +    self->present = present;
 +    g_object_notify_by_pspec (G_OBJECT (self), props[PROP_PRESENT]);
@@ -80,7 +87,7 @@ index b2d3a036..ceb1a267 100644
  }
  
  
-@@ -117,11 +129,12 @@ on_up_client_new_ready (GObject *source, GAsyncResult *result, gpointer data)
+@@ -117,11 +133,12 @@ on_up_client_new_ready (GObject *source, GAsyncResult *result, gpointer data)
                      "swapped-object-signal::notify::state",
                      G_CALLBACK (on_property_changed),
                      self,

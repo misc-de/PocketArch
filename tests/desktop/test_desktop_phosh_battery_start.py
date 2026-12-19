@@ -1,7 +1,8 @@
 # pocketarch-phosh 0167: the battery shows once UPower knows it. At start the top bar showed "0%"
 # with the missing battery's icon for a few seconds, before the lock screen came with all its
 # icons: the battery info started with that text, and the battery manager called the battery
-# present as soon as UPower answered.
+# present as soon as UPower answered, and upowerd first reports the battery as present with 0 % in
+# an unknown state.
 #
 # on_property_changed () of battery-manager.c and phosh_battery_info_set_present () of
 # battery-info.c, both from the prepared tree, are compiled for the host against GLib with small
@@ -184,6 +185,22 @@ def test_a_display_device_without_a_battery_yet_is_not_present(harness):
     out = states(harness, "device=0,unknown,0")
     assert out == ["device=0,unknown,0: present=0 percent=0 icon=battery-level-0-symbolic "
                    "notify=icon-name"]
+
+
+def test_a_battery_upowerd_has_not_read_yet_is_not_present(harness):
+    """upowerd's first word at boot: present, 0 % and an unknown state, the real values follow"""
+    out = states(harness, "device=1,unknown,0", "device=1,discharging,73")
+    assert out == ["device=1,unknown,0: present=0 percent=0 icon=battery-level-0-symbolic "
+                   "notify=icon-name",
+                   "device=1,discharging,73: present=1 percent=73 "
+                   "icon=battery-level-70-symbolic notify=icon-name,percent,present"]
+
+
+def test_a_read_battery_in_an_unknown_state_is_present(harness):
+    """A battery whose status the driver does not name still has its percentage"""
+    out = states(harness, "device=1,unknown,55")
+    assert out == ["device=1,unknown,55: present=1 percent=55 icon=battery-level-50-symbolic "
+                   "notify=icon-name,percent,present"]
 
 
 def test_the_battery_is_present_after_its_icon_and_percentage(harness):
