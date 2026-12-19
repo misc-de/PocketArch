@@ -1,0 +1,27 @@
+[Unit]
+Description=Encrypted calls between PocketArch phones
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=dbus
+BusName=org.pocketarch.SecureCall1
+# AppArmor gives it the label plinius.securecall by its path (pocketarch-apparmor): oFono lets
+# only that label send offer SMS and receive them on port 16180 (ofono-sailfish 0005)
+ExecStart=/usr/lib/pocketarch-securecall/pocketarch-securecall
+Restart=on-failure
+RestartSec=10
+# What a user unit can have without user namespaces: seccomp filters and no new privileges.
+# Network for libjami (DHT, ICE, TURN), netlink for the list of interfaces, Unix sockets for
+# the buses and PipeWire's Pulse socket
+NoNewPrivileges=yes
+LockPersonality=yes
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+UMask=0077
+
+[Install]
+WantedBy=graphical-session.target

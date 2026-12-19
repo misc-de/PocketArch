@@ -8,7 +8,8 @@
 //   settings allow it, or when the person taps "Encrypt" in the call) and waits for a Jami call
 //   carrying the offer's nonce; it accepts that call and hangs up the mobile one;
 // - the offered side holds the offer until its person agrees (answers the ringing call, or taps
-//   "Encrypt" during the call), then calls over Jami. Once TLS stands with exactly the device of
+//   "Encrypt" during the call; answering the call anywhere else counts as well), then calls over
+//   Jami. Once TLS stands with exactly the device of
 //   the offer, the encrypted call replaces the mobile one. Not up within 5 s: a ringing call is
 //   answered after all, and shown as not encrypted.
 // If both sides offer at once, the phone with the lower device id stays the offering side.
@@ -40,6 +41,7 @@ enum class Note {
     Failed,           // the mobile call is gone and the encrypted one did not come up
     KeyChanged,       // the other side comes with another key than before
     KeyOffer,         // someone offers to exchange keys (from Contacts, no call)
+    Ended,            // the encrypted call that replaced this one ended
 };
 
 struct Ports {
@@ -106,6 +108,8 @@ public:
     // note, or because an encrypted call cannot go back to the mobile network).
     void answer(const std::string& call, std::int64_t now);
     bool encrypt(const std::string& call, bool on, std::int64_t now);
+    // Hangs up the encrypted call that replaced this mobile call; false if there is none
+    bool hangup(const std::string& call);
 
     // An offer SMS
     void sms(const std::string& number, const std::uint8_t* data, std::size_t len, std::int64_t now);
@@ -173,7 +177,11 @@ private:
 
     std::map<std::string, Pending> pending_;     // number → offer waiting for its call
     std::map<std::string, Call> calls_;          // mobile call → its attempt
-    std::map<std::string, std::string> jami_of_; // jami call → mobile call
+    struct Link {
+        std::string call;    // the mobile call it replaced
+        std::string number;
+    };
+    std::map<std::string, Link> jami_of_;        // jami call → what it replaced
     std::map<std::string, std::int64_t> key_offers_; // number → when its open key offer expires
     bool jami_running_ = false;
     std::int64_t idle_since_ = 0;

@@ -1,0 +1,71 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+
+pkgname=pocketarch-securecall
+pkgver=0.1
+pkgrel=1
+pkgdesc="Encrypted calls between PocketArch phones: an offer by SMS, the call end to end encrypted over Jami"
+arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
+license=(MIT)
+# docs/PLAN-E2E-ANRUFE.md: offers go out and come in as binary SMS on port 16180 through oFono
+# (ofono-sailfish 0004, allowed for the label plinius.securecall by 0005), the mobile calls are
+# watched in ModemManager (ofono2mm), the call itself runs over libjami in a helper process,
+# started only for a call. Numbers are compared with libphonenumber, contacts read from
+# evolution-data-server.
+depends=(glib2 sqlite jami-daemon libphonenumber evolution-data-server
+	'ofono-sailfish>=1.29.20261204-5' 'pocketarch-apparmor>=0.1-17')
+source=(engine.cpp engine.h
+	store.cpp store.h
+	guard.cpp guard.h
+	offer.cpp offer.h
+	service.cpp service.h
+	platform.cpp platform.h
+	jami.cpp jami-helper.cpp numbers.cpp contacts.cpp main.cpp
+	pocketarch-securecall.service
+	org.pocketarch.SecureCall1.service
+	LICENSE)
+sha256sums=('7c748a507aebe010344fa13312c57ef66cfd2a27bdbf0d11e6eb4a9c1a16c0b3'
+	'da7a97c4f1c73b46c328435b300e1cf96d2795eeed0b22ad2b6bdc771c6655a0'
+	'a3197fff4401b2ce59e7a9dacd812e16e82b3860c933aba2f80168d5edb26b89'
+	'16b655adbbb4303278d7d8b887c50d0b9a461dbdd3c6d224457d91d718d03c37'
+	'52b6f043407a5cd459c5608c2f522a9bc548c6ead3bb96c6a8e72d3571923f91'
+	'9adefdfe6cdb91f5818dfffee2f26f7a0a68589f09258149852e420c56dc14f7'
+	'21d4a21c6ca333867944c8fd6f1d81fa51d6b806526e0c1c076d2cde1be11b3e'
+	'adf7e5c7818e9e7e62831e1fb26a277662f5f2c8ad7460061e9cc7b6382620ca'
+	'ed3018282ba0b525de5e7d7061f3c12680c68289cd1192287904f419ca5690c8'
+	'8aefb8c27490dd337e537292e5a0e3428812442de19d6779a4574d2fc215a1cd'
+	'a8834a5f3b38effba0de507df8afb3dc7a90555450f3aabd80933da57cdb17d2'
+	'ebef3fb825434a27020ae4d93444a41000874a59824b28c13b8158db4657436c'
+	'27953b8bcb94424e9ed7cc5b1135feeeadc7e8ff1423d2fa02f4037997858d9f'
+	'88df7c51dbbfc99782e54d9cdb755a5fcb51c45934993c360d143507e04c26cb'
+	'e7a6b1a7dbb43e417e7700cbb04c573907c17ec03b584361ef4bc7f576b3bfb7'
+	'ef584ed16a28bd8a58ecdaf797c406a158c4341bf05abad128a7c9970d8e59b5'
+	'e928969fa835aebe9e4ecfcaa4c506a836853a8bfa2be9450d5ebf5bb7274c19'
+	'9e792598e62233117bb4bc2af46d1eb33a70e7db6cbbd9cfb33ca7a3c875e0be'
+	'b41cc02064055c87c959b8f3c4d95691e1ddea6930dff1cbed579844eddd7061'
+	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
+
+build() {
+	# The service: the buses, the engine, numbers and contacts
+	# shellcheck disable=SC2046
+	${CXX:-c++} $CXXFLAGS $CPPFLAGS -std=c++20 -Wall -Wextra -I. \
+		-o pocketarch-securecall \
+		main.cpp service.cpp engine.cpp store.cpp guard.cpp offer.cpp \
+		platform.cpp jami.cpp numbers.cpp contacts.cpp \
+		$(pkg-config --cflags --libs gio-unix-2.0 sqlite3 libebook-1.2) \
+		-lphonenumber $LDFLAGS
+	# libjami in a process of its own, started for a call
+	# shellcheck disable=SC2046
+	${CXX:-c++} $CXXFLAGS $CPPFLAGS -std=c++20 -Wall -Wextra \
+		-o pocketarch-securecall-jami jami-helper.cpp \
+		$(pkg-config --cflags --libs glib-2.0) -ljami $LDFLAGS
+}
+
+package() {
+	install -Dm755 pocketarch-securecall pocketarch-securecall-jami \
+		-t "$pkgdir/usr/lib/pocketarch-securecall"
+	install -Dm644 pocketarch-securecall.service -t "$pkgdir/usr/lib/systemd/user"
+	install -d "$pkgdir/usr/lib/systemd/user/graphical-session.target.wants"
+	ln -s ../pocketarch-securecall.service "$pkgdir/usr/lib/systemd/user/graphical-session.target.wants/"
+	install -Dm644 org.pocketarch.SecureCall1.service -t "$pkgdir/usr/share/dbus-1/services"
+	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
+}

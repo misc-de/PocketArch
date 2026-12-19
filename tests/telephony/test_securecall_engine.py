@@ -507,3 +507,34 @@ def test_what_cannot_be_opened_is_an_error(harness, tmp_path):
               f"open {tmp_path}/text.db {NUMBER}", f"open {tmp_path}/other.db {NUMBER}")
     assert out == ["error: unable to open database file", "error: file is not a database",
                    "error: no such column: account"]
+
+
+# ----- answered elsewhere, hung up, ended -----
+
+def test_answering_in_calls_takes_the_offer(harness):
+    # Calls (or a headset's button) answers the mobile call itself: the person agreed all the same
+    out = run(harness, LISTEN, offer(), f"ringing c1 {NUMBER} {T}", f"active c1 {T + 2}",
+              f"tick {T + 8}")
+    assert out == [
+        "jami start", f"note offer-for-call c1 {NUMBER}",
+        f"jami call {A_ACCOUNT} {A_DEVICE} {NONCE} relay", f"note connecting c1 {NUMBER}",
+        # Already answered on the mobile network: it just goes on there
+        f"note unencrypted c1 {NUMBER}"]
+
+
+def test_answering_an_outgoing_call_is_no_agreement(harness):
+    # The other side answering our call is no reason to call it over Jami: it offered, we did not
+    out = run(harness, LISTEN, f"nonce {NONCE}", f"dial c1 {NUMBER} /ril_0 {T}", f"active c1 {T + 3}")
+    assert not any(l.startswith("jami call") for l in out)
+
+
+def test_hangup_ends_the_encrypted_call(harness):
+    out = run(harness, LISTEN, f"nonce {NONCE}", f"dial c1 {NUMBER} /ril_0 {T}",
+              f"incoming j1 {A_ACCOUNT} {A_DEVICE} {NONCE} {T + 9}", f"ended c1 {T + 9}",
+              "hangup c1", "hangup c2", f"jended j1 {T + 60}", "hangup c1")
+    assert out[-5:] == ["jami hangup j1", "hangup yes", "hangup no", f"note ended c1 {NUMBER}",
+                        "hangup no"]
+
+
+def test_a_jami_call_that_replaced_nothing_ends_quietly(harness):
+    assert run(harness, LISTEN, f"jended j7 {T}") == []

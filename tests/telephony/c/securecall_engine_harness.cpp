@@ -9,7 +9,7 @@
 //   sendfail                         the next offer SMS cannot be sent
 //   offer NUMBER NOW TYPE NONCE TIME ACCOUNT DEVICE FLAGS   such an offer SMS arrives
 //   sms NUMBER NOW HEX               these bytes arrive as an offer SMS
-//   ringing CALL NUMBER NOW [MODEM], active CALL NOW, answer CALL NOW, ended CALL NOW, tick NOW
+//   ringing CALL NUMBER NOW [MODEM], active CALL NOW, answer CALL NOW, hangup CALL, ended CALL NOW, tick NOW
 //   encrypt CALL on|off NOW                       the person taps "Encrypt"
 //   connected JCALL ACCOUNT DEVICE NOW            the Jami call placed has TLS with that device
 //   dial CALL NUMBER MODEM NOW                    an outgoing mobile call
@@ -61,6 +61,7 @@ static const char* note_name(Note n)
     case Note::Failed: return "failed";
     case Note::KeyChanged: return "key-changed";
     case Note::KeyOffer: return "key-offer";
+    case Note::Ended: return "ended";
     }
     return "?";
 }
@@ -183,6 +184,10 @@ int main()
             in >> a >> b >> now;
             bool done = engine.encrypt(a, b == "on", now);
             std::cout << "encrypt " << (done ? "yes" : "no") << "\n";
+        } else if (cmd == "hangup") {
+            in >> a;
+            bool done = engine.hangup(a);
+            std::cout << "hangup " << (done ? "yes" : "no") << "\n";
         } else if (cmd == "answer") {
             in >> a >> now;
             engine.answer(a, now);

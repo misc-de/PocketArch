@@ -1,0 +1,89 @@
+# Encrypted calls
+
+Two PocketArch phones can turn a mobile call into a call that is encrypted end to end. The call
+starts as usual on the mobile network. One phone offers encryption with a binary SMS. The other
+phone then calls back over Jami, and the encrypted call replaces the mobile one. Nobody needs an
+account, and there is no server of ours: Jami's DHT and its relay (`turn.jami.net`) carry the
+connection. The audio is protected with TLS and SRTP between the two phones' keys.
+
+State: the service `pocketarch-securecall` and oFono's part are written and tested on the host.
+Neither is built or on a phone yet. Calls, Contacts and Settings do not show the feature yet.
+
+## Course of a call
+
+1. The phone that offers sends one binary SMS (77 bytes) to port 16180 of the number called. It
+   holds a fresh nonce, the time, and its Jami account and device. A phone sends the offer by
+   itself only if the SIM's switch is on and the number qualifies: a mobile number, not silent
+   after an offer that went unanswered in the last 30 days, and a contact if the SIM is set to
+   contacts only. A person can also send the offer by tapping "Encrypt" during a call, with the
+   switch off. The tap works only for a mobile number.
+2. On the other phone, oFono hands the SMS to the service and to nothing else: no message, no
+   notification. The service checks the SMS before it does anything (format, time window, nonce
+   not seen before, limits per number and in all). It then waits for a mobile call from that
+   number, and starts libjami while the call still rings.
+3. That phone's person agrees to the offer by answering the call, in Calls, with a headset's
+   button, or through the service. The phone then sends the nonce to the offering account as a
+   Jami message and calls it over Jami. Once TLS stands with the device the offer named, the
+   encrypted call replaces the mobile one. The offering phone accepts only a Jami call that
+   carries its nonce, then hangs up the mobile call.
+4. If no encrypted call comes, the mobile call goes on unencrypted. Calls says so only if the
+   person asked for encryption or the other phone was already known.
+
+After the first call, the phone keeps the peer's account and device in its own store
+(`peers.db`), never in the address book. If a known number comes back with another key, the
+phone warns ("key changed") and any earlier verification no longer counts.
+
+## Parts
+
+| Part | Package | What |
+|---|---|---|
+| Datagram agent | `ofono-sailfish` 0004 | hands SMS for a port to one agent on the bus (`org.pocketarch.ofono.DatagramManager`) |
+| Caller policy | `ofono-sailfish` 0005 | only the label `plinius.securecall` may send these SMS and take the port ([confinement.md](confinement.md#ofono-itself)) |
+| Service | `pocketarch-securecall` | user unit; watches the mobile calls in ModemManager, holds the port while the feature is in use, offers `org.pocketarch.SecureCall1` on the session bus |
+| libjami | `pocketarch-securecall` | the helper `pocketarch-securecall-jami`, started by the service for a call and ended about 30 s after it: libjami cannot start again in a process it stopped in, and a crash of it ends the helper, not the service |
+| Label | `pocketarch-apparmor` | `plinius.securecall`, attached to the service's path, enforced |
+
+The port stays closed until the feature is in use: until a SIM's switch is on or a key is known,
+the service registers no agent, and oFono drops SMS on that port. "Receive encrypted calls" off
+closes the port in any case.
+
+## `org.pocketarch.SecureCall1`
+
+| Member | |
+|---|---|
+| `Answer(o call)` | take the offer of a ringing call: the Jami call is set up while it still rings |
+| `Encrypt(o call, b on) → b` | ask for encryption during a call, or give it up |
+| `Hangup(o call) → b` | end the encrypted call that replaced this call |
+| `GetSim(s modem) → (b automatic, b contacts_only)`, `SetSim(…)` | the switch of the SIM in that modem (oFono or ModemManager path). Kept by a hash of the IMSI: another SIM starts with the switch off |
+| `GetPeers() → aa{sv}`, `Verify(s)`, `Distrust(s)`, `Forget(s)` | the known phones and their state |
+| signal `Note(s what, o call)` | `offer-for-call`, `trying`, `connecting`, `replaced`, `unencrypted`, `not-possible`, `failed`, `key-changed`, `key-offer`, `ended` |
+| `MyKey`, `Listening`, `ReceiveOff`, `HideIp` | properties |
+
+Calls are named by their ModemManager path. The signal carries no number: any program on the
+session bus can listen, and the number of a call belongs to the programs allowed to see the
+call (ofono2mm 0022).
+
+## Limits
+
+- **IP address:** libjami 17 cannot keep a call on the relay. "Hide my IP address" sends the
+  phone's DHT traffic through Jami's proxy, but the peer may still learn the address through ICE.
+- **The first call trusts the network:** the SMS's sender proves nothing, and the first key is
+  taken as it comes (trust on first use). Comparing symbols on both phones settles it; Contacts
+  does not offer that yet.
+- **Data of the service:** the Jami account's keys and the store live under
+  `~/.local/share/pocketarch-securecall/`. Other programs of the person can read them; only the
+  phone's encryption protects them at rest.
+- **No post-quantum key exchange:** libjami asks GnuTLS for X25519 and NIST curves only.
+
+## Tests
+
+- `tests/telephony/test_securecall_offer.py`: the SMS format and the gate, with libFuzzer.
+- `tests/telephony/test_securecall_engine.py`: both sides of a call as a state machine, the
+  store, every row of "when it does not work out".
+- `tests/telephony/test_securecall_service.py`: the service on a bus of the test's own, with
+  oFono and ModemManager played by the test and libjami as a stand-in. It also checks the
+  package, the unit, the label and oFono's grants against each other.
+- `tests/telephony/test_securecall_jami.py`: the service's side of the helper, with a stand-in
+  helper (start, calls, a crash, a helper that stops reading).
+- `tests/telephony/test_ofono_datagram_agent.py`, `test_ofono_caller_policy.py`: oFono's two
+  patches.

@@ -107,6 +107,10 @@ void Engine::active(const std::string& call, std::int64_t now)
     // The other side answered the mobile call: it may still take the offer during the call
     if (c.state == State::Offering && c.wait_until == 0)
         c.wait_until = now + kCallbackWait;
+    // The person answered a call that carries an offer, in Calls or with a headset's button:
+    // that is the same agreement as answering through the service
+    if (!c.outgoing && c.state == State::Offered)
+        connect(call, c, now);
 }
 
 void Engine::ended(const std::string& call, std::int64_t now)
@@ -182,6 +186,16 @@ bool Engine::encrypt(const std::string& call, bool on, std::int64_t now)
     }
     c.wanted = false;
     return true;
+}
+
+bool Engine::hangup(const std::string& call)
+{
+    for (const auto& [jami_call, link] : jami_of_)
+        if (link.call == call) {
+            ports_.jami_hangup(jami_call);
+            return true;
+        }
+    return false;
 }
 
 // ----- offers -----
@@ -326,7 +340,7 @@ void Engine::jami_connected(const std::string& jami_call, const std::string& acc
             fall_back(id, c);
         } else {
             c.state = State::Encrypted;
-            jami_of_[jami_call] = id;
+            jami_of_[jami_call] = {id, c.number};
             learn(id, c.number, account, device, now);
             ports_.note(Note::Replaced, id, c.number);
         }
@@ -347,7 +361,7 @@ void Engine::jami_incoming(const std::string& jami_call, const std::string& acco
         ports_.jami_accept(jami_call);
         ports_.mobile_hangup(id);
         c.state = State::Encrypted;
-        jami_of_[jami_call] = id;
+        jami_of_[jami_call] = {id, c.number};
         learn(id, c.number, account, device, now);
         ports_.note(Note::Replaced, id, c.number);
         return;
@@ -357,7 +371,11 @@ void Engine::jami_incoming(const std::string& jami_call, const std::string& acco
 
 void Engine::jami_ended(const std::string& jami_call, std::int64_t now)
 {
-    jami_of_.erase(jami_call);
+    auto it = jami_of_.find(jami_call);
+    if (it != jami_of_.end()) {
+        ports_.note(Note::Ended, it->second.call, it->second.number);
+        jami_of_.erase(it);
+    }
     maybe_stop(now);
 }
 
