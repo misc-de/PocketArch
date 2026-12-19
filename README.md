@@ -93,14 +93,6 @@ Connect a PC over USB or Wi-Fi, or send the desktop to a TV, and the phone becom
 Running apps switch seamlessly between the phone and the desktop view with a tap, without restarting.
 
 </td>
-<td valign="top">
-
-### ↩️ Updates you can undo
-
-A self-test runs after every boot and offers a way back from the last update. A new kernel
-replaces the current one, and the previous one stays as a fallback.
-
-</td>
 </tr>
 </table>
 
