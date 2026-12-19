@@ -10,7 +10,7 @@
 # wireplumber are labels rather than confinements: services trust them (docs/PLAN-SANDBOX.md).
 pkgname=pocketarch-apparmor
 pkgver=0.1
-pkgrel=15
+pkgrel=16
 pkgdesc="AppArmor profiles for the network and radio services of Volla Phone Plinius, and the labels of SSH, Messages, Phone, the assistant and its app"
 arch=(any)
 license=(MIT)
@@ -50,7 +50,7 @@ sha256sums=('ee75f535458a2ae8130ad49e05aa4d82ee8dd0f876a389c3246318657cfee41e'
 	'f74ba9adb65476637468bb38e67f441ead7eef73774d19d45be32d1b0a3f7246'
 	'd9cfd2aca3d7ff57d18bf41b6834fc0d6164b070fc5120549e354cfad260a263'
 	'fa8345aebc4705c4200f18f1c06afe3e3472e0962c3669902c3f6a4c23e2cd87'
-	'44ab36010362450096f1ac29b40f6cb3fb1bb22bb5d2d4b0a1dacb28ab0c5712'
+	'e601c35c29443b1af741c1beb8347405deb74c1e27eaf813a2c17fef8af1f248'
 	'a119e00fbc44ca3798a70574f702fe3c27088a0301b50eda0b76dd1d57cb16f7'
 	'7d5220185c4fe5d78466bcb23649a1ed4e60cd492fee142dc3458a4aed3119b0'
 	'9d3c297a2b7b2c8e6060be90dfdd13c73a65f295085d81514b579457b96b21ea'

@@ -14,14 +14,24 @@ profile plinius.ofonod flags=(complain, attach_disconnected) {
   include <abstractions/dbus-strict>
   include <abstractions/nameservice-strict>
   capability net_admin, capability net_raw, capability dac_read_search,
+  # The binder plugin hands /var/lib/ofono to Android's radio user and runs as that user
+  capability setuid, capability setgid, capability chown, capability fowner,
   network netlink raw, network netlink dgram, network inet dgram, network inet6 dgram,
   /usr/bin/ofonod mr,
-  # The udev plugin looks through the platform devices at start
+  # The udev plugin looks through the platform, network and serial devices at start
   /run/udev/data/+platform:* r,
+  /run/udev/data/{n,c}* r,
   /sys/devices/platform/{,**/}uevent r,
+  /sys/devices/virtual/{net,tty}/*/uevent r,
+  /sys/bus/ r,
+  /sys/bus/usb/devices/ r,
+  /sys/class/ r,
+  /sys/class/{net,tty}/ r,
   /usr/lib/ofono/{,**} mr,
   /etc/ofono/{,**} r,
-  /var/lib/ofono/{,**} rwk,
+  /etc/gbinder.d/{,**} r,
+  # l: an SMS waiting to be sent is linked into its queue (tx_queue)
+  /var/lib/ofono/{,**} rwkl,
   /dev/binderfs/binder rw,
   /dev/binder rw,
 }
