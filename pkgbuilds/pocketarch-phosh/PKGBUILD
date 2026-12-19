@@ -3,7 +3,7 @@
 
 pkgname=pocketarch-phosh
 pkgver=0.59.0
-pkgrel=84
+pkgrel=85
 pkgdesc="Phosh mobile shell with a restart button, NFC, cast and USB switches and settings for the notch, the app overview and the calendar week"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # Debug symbols in a -debug package (ALARM's makepkg.conf has !debug): perf names Phosh's functions
@@ -231,6 +231,7 @@ source=(
 	0164-layer-surface-Keep-the-size-the-compositor-configure.patch
 	0165-lockscreen-Answer-a-call-in-green-hang-up-in-red.patch
 	0166-lockscreen-The-call-stays-in-reach-during-a-call.patch
+	0167-battery-info-The-battery-shows-once-UPower-knows-it.patch
 	phoc-ini-merge
 )
 sha256sums=('SKIP'
@@ -404,6 +405,7 @@ sha256sums=('SKIP'
 	'3ca7d9d3f68dda459bf2f34108d74ec90e20f43022591446621bbc5ec41a17d3'
 	'525dc7c95b3afe52e718b296ffe6cfceb331de0457e52d2b47e90c8bc1b995de'
 	'23c3add3bd0a0c5a8fcba45cbffeff8b32efeb1c499dd8f4bd3cbae586bfdc44'
+	'f00e9d156ac4c51d59419e9d168340f4dcf4db0ec68c715c50f6f1589705fce2'
 	'f4ee3592e25f6a41fe0f3042097a060c54a09070dd3f6b55edc1905870af3be6')
 
 prepare() {
@@ -830,6 +832,8 @@ prepare() {
 	# During a call the lock screen goes back to the call (away from the ear, screen on, idle
 	# keypad, locked during the call): hanging up never needs the PIN
 	patch -d phosh -Np1 -i "$srcdir/0166-lockscreen-The-call-stays-in-reach-during-a-call.patch"
+	# The battery shows once UPower knows it: at start the top bar said "0%" for a few seconds
+	patch -d phosh -Np1 -i "$srcdir/0167-battery-info-The-battery-shows-once-UPower-knows-it.patch"
 	# German: "WiFi" instead of "WLAN" in Phosh's own translation (msgstr lines only)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' phosh/po/de.po
 }

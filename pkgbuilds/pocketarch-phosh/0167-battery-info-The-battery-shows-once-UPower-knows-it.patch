@@ -1,0 +1,124 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 10:02:29 +0100
+Subject: [PATCH] battery-info: The battery shows once UPower knows it
+
+Plinius: at start the top bar showed "0%" with the missing battery's
+icon for a few seconds, before the lock screen came with all its
+icons. The battery info started with that text, and the battery
+manager called the battery present as soon as UPower answered,
+whatever its display device held. upowerd starts late at boot.
+
+The battery manager now calls the battery present only while UPower's
+display device has one (is-present), set after the icon and the
+percentage. The battery info is shown only then, a "visible" of the
+.ui files and a gtk_widget_show_all () (the always-on display) wait
+for it as well. Without a battery (the QEMU preview) no battery shows.
+---
+ src/battery-info.c       |  7 +++++++
+ src/battery-manager.c    | 19 ++++++++++++++++---
+ src/ui/quick-settings.ui |  1 -
+ src/ui/top-panel.ui      |  1 -
+ 4 files changed, 23 insertions(+), 5 deletions(-)
+
+diff --git a/src/battery-info.c b/src/battery-info.c
+index 511dad1e..393ff6d4 100644
+--- a/src/battery-info.c
++++ b/src/battery-info.c
+@@ -50,6 +50,7 @@ phosh_battery_info_set_present (PhoshBatteryInfo *self, gboolean present)
+ 
+   self->present = !!present;
+   g_object_notify_by_pspec (G_OBJECT (self), props[PROP_PRESENT]);
++  gtk_widget_set_visible (GTK_WIDGET (self), self->present);
+ }
+ 
+ 
+@@ -158,6 +159,12 @@ phosh_battery_info_init (PhoshBatteryInfo *self)
+   PhoshShell *shell = phosh_shell_get_default ();
+   PhoshBatteryManager *battery_manager = phosh_shell_get_battery_manager (shell);
+ 
++  /*
++   * Plinius: shown only once UPower knows the battery, see phosh_battery_info_set_present ().
++   * Before, at start, it said "0%" for a few seconds. A gtk_widget_show_all () waits as well.
++   */
++  gtk_widget_set_no_show_all (GTK_WIDGET (self), TRUE);
++
+   phosh_status_icon_set_extra_widget (PHOSH_STATUS_ICON (self), percentage_label);
+   g_object_bind_property (self,
+                           "show-detail",
+diff --git a/src/battery-manager.c b/src/battery-manager.c
+index b2d3a036..ceb1a267 100644
+--- a/src/battery-manager.c
++++ b/src/battery-manager.c
+@@ -55,9 +55,14 @@ on_property_changed (PhoshBatteryManager *self,
+   uint percent;
+   gboolean is_charging;
+   gboolean is_charged;
++  gboolean present;
+   g_autofree char *icon_name = NULL;
+ 
+-  g_object_get (device, "state", &state, "percentage", &percentage, NULL);
++  g_object_get (device,
++                "state", &state,
++                "percentage", &percentage,
++                "is-present", &present,
++                NULL);
+ 
+   is_charging = state == UP_DEVICE_STATE_CHARGING;
+   smallest_ten = floor (percentage / 10.0) * 10;
+@@ -84,6 +89,13 @@ on_property_changed (PhoshBatteryManager *self,
+     self->percent = percent;
+     g_object_notify_by_pspec (G_OBJECT (self), props[PROP_PERCENT]);
+   }
++
++  /* Plinius: present once UPower has a battery, after its icon and percentage are set */
++  present = !!present;
++  if (self->present != present) {
++    self->present = present;
++    g_object_notify_by_pspec (G_OBJECT (self), props[PROP_PRESENT]);
++  }
+ }
+ 
+ 
+@@ -117,11 +129,12 @@ on_up_client_new_ready (GObject *source, GAsyncResult *result, gpointer data)
+                     "swapped-object-signal::notify::state",
+                     G_CALLBACK (on_property_changed),
+                     self,
++                    "swapped-object-signal::notify::is-present",
++                    G_CALLBACK (on_property_changed),
++                    self,
+                     NULL);
+ 
+-  self->present = TRUE;
+   on_property_changed (self, NULL, self->device);
+-  g_object_notify_by_pspec (G_OBJECT (self), props[PROP_PRESENT]);
+ }
+ 
+ 
+diff --git a/src/ui/quick-settings.ui b/src/ui/quick-settings.ui
+index 5de222db..abe8c827 100644
+--- a/src/ui/quick-settings.ui
++++ b/src/ui/quick-settings.ui
+@@ -123,7 +123,6 @@
+     <property name="pixel-size">16</property>
+   </object>
+   <object class="PhoshBatteryInfo" id="batteryinfo">
+-    <property name="visible">1</property>
+     <property name="pixel-size">16</property>
+   </object>
+   <object class="PhoshAirplaneInfo" id="airplaneinfo">
+diff --git a/src/ui/top-panel.ui b/src/ui/top-panel.ui
+index 37443be4..cbdd94e6 100644
+--- a/src/ui/top-panel.ui
++++ b/src/ui/top-panel.ui
+@@ -354,7 +354,6 @@
+                             </child>
+                             <child>
+                               <object class="PhoshBatteryInfo" id="batteryinfo">
+-                                <property name="visible">1</property>
+                                 <property name="pixel-size">16</property>
+                               </object>
+                             </child>
+-- 
+2.56.1
+
