@@ -9,12 +9,12 @@ system, as the phone joins and leaves a network, and the call screen names the n
 runs on: a call made with nothing but the daemon running showed VoWiFi, and the call before it,
 with the tunnel down, showed VoLTE. Open: the switch in Settings, which also has to write the
 `WifiCalling` key of the voice domains and ask the modem to prefer Wi-Fi, an answer to the modem's
-request for a location, and a restart of the daemon that brings the tunnel back (the modem wants to
-see the Wi-Fi go and come, and a stop followed by a start is not that). A modem that has refused
-too often holds that against the operator for hours, over restarts and a power-off, and goes on
-refusing: do not toggle the radio to reproduce a state. This page describes
-MediaTek's way of doing it on the Volla Phone Plinius, what the modem requires, and what the
-daemon sends.
+request for a location, a restart of the daemon that brings the tunnel back (the modem wants to see
+the Wi-Fi go and come, and a stop followed by a start is not that), and the state one phone's modem
+has been in since its radio was switched off and on again (last section). This page describes
+MediaTek's way of doing it on the Volla Phone Plinius, what the modem requires, what the daemon
+sends, how the modem's own log is read, and what was ruled out on the way — so that none of it has
+to be found twice.
 
 ## How MediaTek does it
 
@@ -55,11 +55,53 @@ The modem registers signal thresholds (`WFC_REGISTER_WIFI_SIGNAL_NTF`, around �
 Switching the VoWiFi feature on becomes `AT+EIMSCFG=1,0,1,0,1,1`; with Wi-Fi data up the modem puts
 IWLAN first for IMS (`DATA_IWLAN_PRIORITY_LIST_IND`: `[1]` → `[2, 1]`).
 
+`setWifiAssociated` packs its strings into TLVs of the MIPC message: 0x103 `ASSOCIATED` and 0x114
+`CONN_READY` both carry the association flag, 0x113 `CONN_STATE` the connection state, and the
+modem only looks at `CONN_STATE` once it reports `EWIFIASC_CONN_STATE` of 1 or more, which it does.
+Inside the MIPC message the SSID travels as hex text (field 0x104; Volla OS sends the same name
+that way), which is what the RIL makes of the plain string it is given, so nothing has to be
+encoded by the caller. Of `setWfcConfig`, type 1 sets the location policy, type 3 calls
+`setPktForward` out of `libwpfa.so` (looked up with `dlsym`; the symbol is missing in this library,
+so the call answers with an error, under Volla OS as well), type 4 carries the flight-mode state,
+and **type 2 is ignored outright** — the connection state cannot be set that way.
+
+### Replies and indications
+
+Both arrive on the channel registered with `setResponseFunctionsMwi`, each with the serial number
+of the request it belongs to and an error code.
+
+| Reply | Code | | Indication | Code |
+|---|---|---|---|---|
+| `getWfcConfigResponse` | 1 | | `onLocationRequest` | 1 |
+| `notifyEPDGScreenStateResponse` | 2 | | `onNattKeepAliveChanged` | 2 |
+| `setEmergencyAddressIdResponse` | 3 | | `onPdnHandover` | 3 |
+| `setLocationInfoResponse` | 4 | | `onWfcPdnError` | 4 |
+| `setNattKeepAliveStatusResponse` | 5 | | `onWfcPdnStateChanged` | 5 |
+| `setWfcConfigResponse` | 6 | | `onWifiLock` | 6 |
+| `setWifiAssociatedResponse` | 7 | | `onWifiMonitoringThreshouldChanged` | 7 |
+| `setWifiEnabledResponse` | 8 | | `onWifiPdnActivate` | 8 |
+| `setWifiIpAddressResponse` | 9 | | `onWifiPdnOOS` | 9 |
+| `setWifiPingResultResponse` | 10 | | `onWifiPingRequest` | 10 |
+| `setWifiSignalLevelResponse` | 11 | | `onWifiRoveout` | 11 |
+
+`onWifiLock` is the modem asking for the Wi-Fi interface to be kept awake while it uses it, which
+is a consequence of a hand-over that has started, not a sign that the Wi-Fi is usable: the message
+carries the interface name and a lock flag, and reading it the other way around cost weeks.
+
 ### The hand-over
 
 The modem makes the hand-over itself (`+EPDNHANDOVER` → `RmmDcUrcHandler::onPdnHandover`, NetAgent
 follows). The RIL's `setupDataCall` with `accessNetwork` IWLAN does not reach the modem: when a
 connection with the same `profileId` is active, the RIL answers at once with the existing one.
+
+Under Volla OS, where this works, switching Wi-Fi calling on sends the IMS configuration (VoWiFi
+on) together with the Wi-Fi preference, and within ten milliseconds the modem answers with
+`DATA_IWLAN_PRIORITY_LIST_IND` for IMS as `[2, 1]`, the hand-over notification, the request to
+lock `wlan0`, `+EWFC:1` and a Wi-Fi registration state of 1. Two things it does differently are
+worth keeping in mind: it repeats the Wi-Fi report when the switch goes on, in its long form, and
+after a Wi-Fi restart a short report alone started no hand-over until the switch was set again; and
+it sets `persist.dbg.wfc_avail_ovr=1`. `INTERNAL_EIPSPI_CMD` and `WFC_GET_MAC_CMD` are answered by
+the RIL itself in both systems.
 
 Conditions found so far:
 
@@ -100,18 +142,38 @@ Wi-Fi proxy device up only when all of this holds:
 - the phone's Wi-Fi MAC address is not all zero,
 - there is a valid IPv4 address with a prefix length other than 0, or a valid IPv6 address.
 
-Only then does TCPIP create the network interface, give it an identifier of the form `n*100+99`,
-apply address, gateway and DNS and report to the Wi-Fi service task. That task answers, and TCPIP
-then reports the path as ready to WLC. WLC passes "IPv4 ready" to the IKE part (N3SAM), which
-hands the device state to the ePDG part (N3EPC), and the modem starts IKE. With any other
-connection state the chain stops at the first step: the device stays down, the path is never
-ready, N3SAM logs `IPv4 ready:0`, N3EPC keeps the device state at 0, and that is cause 2015.
+Only then does TCPIP create the network interface, give it an identifier of the form `n*100+99`
+(hence WLC's own check for `% 100 == 99`), apply address, gateway and DNS and send 0xcdff to the
+Wi-Fi service task. That task answers with 0xce00, TCPIP reports the path as ready to WLC with
+0xcca7, WLC passes 0xccaf with "IPv4 ready" to the IKE part (N3SAM), which hands the device state
+to the ePDG part (N3EPC), and the modem starts IKE. With any other connection state the chain stops
+at the first step: the device stays down, the path is never ready, N3SAM logs `IPv4 ready:0`,
+N3EPC keeps the device state at 0, and that is cause 2015. The decision itself is in
+`tcpip_wifi_proxy_device_wifi_info_update_ntf_handle`, part of `tcpip_stack_bridge_entry`, at
+0x904d53a2 in this modem image; the branch that brings the device up follows at 0x904d5696.
 
 The error codes come from the modem's own database (`md1_mddb` in the modem image, LZMA from
 offset 0x5e), which lists the IKEv2 setup errors: 1040 DNS timeout, 1041 no DNS address,
-1010/1011 certificate, 1081/1082 tunnel timeout or failure, 2006 hand-over protocol not matched,
-2013 blocked, 2014 unknown, **2015 Wi-Fi not ready**, 2016 request in wrong state. Sub-cause 0
-means no IKE error, which is why nothing in the IKE configuration was ever at fault.
+1010/1011 certificate, 1081/1082 tunnel timeout or failure, 1999 hand-over IP discontinuity,
+2006 hand-over protocol not matched, 2008 abort, 2013 blocked, 2014 unknown,
+**2015 Wi-Fi not ready**, 2016 request in wrong state. Sub-cause 0 means no IKE error, which is
+why nothing in the IKE configuration was ever at fault. Android's own table
+(`com.mediatek.ims.WfcReasonInfo`, read with `dexconsts.py`) groups them the same way and is the
+quicker read for the rest: 10xx DNS and ePDG, 11xx and 15xx certificates, 16xx SIP 403, 17xx 503,
+606 and 911, and **20xx the modem's own choice of access** (2001 Wi-Fi signal lost, 2003 and 2005
+call not possible, 2004 no suitable cellular network, 2006 access refused, 2007 no access allowed).
+2015 is missing from that table but belongs to the group: a refusal by the modem's access
+selection, not a tunnel, DNS or certificate error.
+
+A refusal arrives as `WFC_WIFI_PDN_ERR_IND` (`+EWOPDNERR: <count>,<cause>,<sub_cause>`) in the same
+millisecond as the hand-over notification itself: the modem decides before a single packet leaves.
+The RIL's `copyHOIpAddressToCmdObj: invalid address type` that follows is an effect of that
+decision, not its reason.
+
+The modem also keeps per-operator backoff rules in its ePDG APN monitor (rule 1 with 24, 30, 30 and
+43200 seconds, rule 2 for causes 1040–1041, rule 3 for 1081–1111, rule 4 for 8192–11011). None of
+our refusals ever matched one, and `AT+EWOCFGGET="epdg_backoff_start_time"` reads back the
+configured 300 rather than a timer that is running.
 
 With the connection state set to 1, a Wi-Fi report followed by address and signal level gives
 `onWifiPdnActivate` without an error, `onWfcPdnStateChanged` to 1 and `onPdnHandover` to the Wi-Fi
@@ -142,9 +204,57 @@ The modem decides with its own configuration (MCF, "ipol" settings), readable wi
 `setWifiAssociated` the modem asks for a location (`onLocationRequest`); a real location has not
 been tried yet (only none, 0/0 and the country alone).
 
+What this phone's modem answers, read over ATCI:
+
+| Setting | Value |
+|---|---|
+| `ipol_location_enable` | 1 |
+| `ipol_ims_wlan_no_location_barring_enable` | 0 |
+| `ipol_ims_wlan_roaming_barring_enable` | 0 |
+| `ipol_ims_wlan_no_location_no_cell_no_last_cell_as_home_enable` | 0 |
+| `ipol_ims_vodm_pref_barring_enable` | 0 |
+| `ipol_ims_cs_pref_enable` | 1 |
+| `ipol_ims_wlan_block_in_no_cellular_service_enable` | 0 |
+| `roaming_ho` | 1 |
+| `md_supporting_rat` | 65 (NR and LTE) |
+| `voice_cap_pref` | 1 |
+| `nr_idle_ho_mode` | 1 |
+| `ipol_ims_last_md_srv_state` | 255 |
+| `wans_ims_pref_setting`, `wans_default` | 255 |
+| `iwlan_op_id` | −1 |
+| LTE RSRP thresholds | −116 / −106 / −1 |
+| `epdg_fqdn`, `select_info`, `epdg_identifier` (`AT+EWOCFGGET`) | empty |
+| `epdg_select_policy`, `try_epdg_policy`, `visited_epdg` | 0 |
+
+A value written with `AT+EWOCFGSET` stays written: setting `epdg_fqdn` to a test name worked,
+clearing it with `""` answers `ERROR`, and the modem keeps the value. Write to this configuration
+only when the value can be written back, and prefer reading. The same settings are reachable over
+binder as well (`setModemImsCfg`, areas 0 IMS, 1 WO for the Wi-Fi offload and the ePDG, 2 IWLAN),
+which under Volla OS is open to operator apps only and is not part of its everyday path.
+
+### What was ruled out
+
 None of the modem's policy settings, and none of WPFA, the packet filter chains, the ePDG name,
 the DNS format, the IPv6 address or the location answer, ever had a part in cause 2015. They were
-all ruled out before the connection state was found.
+all ruled out before the connection state was found, most of them by recording the same phone under
+Volla OS, where Wi-Fi calling works, and comparing:
+
+| Checked against Volla OS | Result |
+|---|---|
+| WPFA start and its version handshake (`md ver:0`) | identical, and `md ver:0` is the normal case |
+| Modem firmware (`AT+EMDVER?`), the loader's modem image | identical |
+| Vendor image fingerprint | identical |
+| `vendor_dlkm` modules (wlan, mddp, ccci, conninfra) | byte for byte identical |
+| Kernel configuration | alike; Volla OS has no AH match either |
+| Modem data (`nvdata`, `nvcfg`, `protect`) taken from Volla OS | cause 2015 unchanged |
+| Wi-Fi reports byte for byte | identical but for the signal level |
+| DNS in Volla OS's own format, IPv6 address, prefix and gateway | cause 2015 unchanged |
+| A different Wi-Fi network (IPv4 and link-local IPv6 only, −45 dBm) | cause 2015 unchanged |
+| netd's `oem_in` chain, created by hand for IPv4 and IPv6 | cause 2015 unchanged |
+| `/data/vendor_de/md/cacerts` | does not exist under Volla OS at all |
+
+MediaTek's `netdagent` creates an IPv4 `oem_in` at start but never jumps to it from `INPUT`, so
+WPFA's own chain hangs nowhere on either system. That difference is real and has no effect.
 
 ## The daemon
 
@@ -239,14 +349,10 @@ Calls shows it in the call screen, under the line about encryption, as VoWiFi, V
 
 - MediaTek's MIPC message definitions (all WFC messages, their fields and enums) are public in
   the Quectel MIPC headers (`mipc_msg_tlv_const.h`).
-- The modem writes a log of its own. MediaTek's `emdlogger` drives it over the abstract socket
-  `@com.mediatek.mdlogger.socket1` (`deep_start,2`, `deep_pause`, `get_run_folder`,
-  `set_plainText_flag,1`); the modem accepts only the scenario filters it ships with. Its frames
-  start with `0x15`, a length, and a type: 0 is a message between two modem tasks, 1 an indexed
-  trace, 3 a text trace, 5 a timestamp.
 - `md1_dbginfo` in the modem image holds the modem's symbol table as records of start address, end
-  address and name, which names every function of the log. The modem's code is nanoMIPS and loads
-  at 0x90000000; Ghidra reads it with nccgroup's nanoMIPS extension.
+  address and name — 135 346 of them — which names every function of the log. The modem's code is
+  nanoMIPS and loads at 0x90000000; Ghidra reads it with nccgroup's nanoMIPS extension. `md1rom`
+  starts at offset 0x200 of the modem partition.
 
 - [`tools/mwi-probe.py`](../tools/mwi-probe.py): registers the Mwi channel through libgbinder,
   sends requests and prints every response and indication.
@@ -258,3 +364,82 @@ Calls shows it in the call screen, under the line about encryption, as VoWiFi, V
 - [`tools/dexcalls.py`](../tools/dexcalls.py) and [`tools/dexconsts.py`](../tools/dexconsts.py):
   read calls, strings and constants (such as the WFC error codes) from the dex files of
   `ImsService.apk`, without other tools.
+
+## Reading the modem's own log
+
+The modem writes a log of everything it does, and it is the only place where the reason for a
+refusal can be seen. Halium ships nothing that drives it, so the logger comes from the Android
+firmware of another phone with the same chip: `system_ext/bin/emdlogger` with
+`lib64/libccci_util_sys.so`, `libmdloggerrecycle.so` and `libmemoryDumpEncoder.so`, plus
+`system/lib64/libc++.so` from the same firmware — the container's own C++ library lacks symbols
+this binary needs (`basic_ofstream`). A super image is taken apart with `simg2img` and
+`lpunpack --partition=system_ext_a`, the EROFS with `fsck.erofs --extract`.
+
+It runs in the Android container from a directory of its own:
+
+```
+LD_LIBRARY_PATH=/data/local/tmp/emd/lib64 ./bin/emdlogger
+```
+
+and is driven over the abstract socket `@com.mediatek.mdlogger.socket1`, one plain command per
+connection: `get_running_state`, `set_plainText_flag,1`, `deep_start,2`, `deep_pause`, `deep_stop`,
+`get_run_folder`, `get_filter_info`. The modem accepts only the scenario filters it ships with
+(`PLS_PS_ONLY`, `LowPowerMonitor`, `Default`, `1_Moderate`, `2_Standard`, `3_Slim`, `4_UltraSlim`);
+`full_filter` is accepted and changes nothing. A filter of one's own would need the signature of
+the modem's database. Where the files land depends on the run: `get_run_folder` says.
+
+Two kinds of file come out of this, and only one is readable. Files written in the plain mode have
+frames of `0x15`, a u32 length covering the whole frame, a u8 type, `0xf8` and `0xf8 + type`, then
+the body:
+
+| Type | Body |
+|---|---|
+| 0 | a message between two modem tasks: u16 source, u16 destination, u16 SAP, u16 message id, u32 local length, u32 peer length, the local parameters from +24 |
+| 1 | an indexed trace: u16 trace index, u16 module, then its arguments with strings embedded |
+| 3 | a text trace: u16 module, then the text |
+| 5 | a timestamp |
+
+The modules that matter: 0x4a WLC, 0x59 the Wi-Fi service task, 0x58 the Wi-Fi driver side (MCIF),
+0x4f the one that receives `wlan0 act`, 0x26 the TCPIP Wi-Fi proxy, 0x32f N3SAM (IKE), 0x339 N3EPC
+(ePDG), 0x2fd the IWLAN policy, 0x31b and 0x2eb the IMS tasks, 0x1d0 D2RM, 0x193 ATP, 0x32c IMSM.
+
+WLC's `wifi info update` is message 0xccaf, 0x148 bytes, sent to every task that subscribed. Its
+fields: +0x04 update bits, +0x0c interface name, +0x2c SSID, +0x4c BSSID, +0x52 connected,
++0x54 MTU, +0x58 Wi-Fi type, +0x59 connection state, +0x5a the phone's MAC, +0x60 number of DNS
+servers, +0x64 the servers themselves (17 bytes each), +0x10e IPv4, +0x112 IPv6, +0x122 prefix v4,
++0x124 gateway v4, +0x138 Wi-Fi enabled, +0x13c RSSI, +0x140 SNR. WLC sends it only on a change,
+and the modem keeps the state between runs of whoever reports it.
+
+That is how cause 2015 was traced: WLC passes SSID, BSSID, address, gateway, DNS and the enabled
+flag on in full, N3SAM still logs `WLC info update: dev_id(0) IPv4 ready:0, IPv6 ready:0`, N3EPC
+keeps `_update_n3epc_device_state` at 0, and the data call request D2RM sends it (0xcd41) comes
+back as 0xcd42 with 2015 at offset 0x388 — before any IKE packet. The functions to read in Ghidra
+when this has to be done again: `nwadpt_wlc_wifi_info_update_ind`, `nwadpt_dev_is_ready`,
+`n3sam_nwadpt_is_route_ready`, `nwadpt_intctrl_info_update_ind`, `nwadpt_wifiproxy_cb_ind`,
+`__is_path_ready`, `_is_n3gpp_path_ready`, `_update_n3epc_device_state`.
+
+A run in the ordinary compressed mode gives a `.muxz` whose frames are packed differently; the
+plain frames above appear in it only in places. The way that always works is to read the modem's
+shared memory directly: `md_monitor` with a subscription to the ICD channels, with the calls of
+`libccci_util` wrapped by `LD_PRELOAD` so that every buffer passed between the modem and the
+application processor is written out. That is more work to set up and the only way to a log that
+covers a run from the first packet.
+
+**Restarting the RIL costs the SIM.** `setprop ctl.restart vendor.ril-daemon-mtk` brings WPFA up
+cleanly, but afterwards the modem is offline and oFono reports the SIM as absent until the phone is
+restarted. Never restart the RIL without restarting the phone after it.
+
+## Open: a modem that stops trying
+
+Switching the radio off and on again (`org.ofono.Modem` `Online`) while looking for a way to
+reproduce a state left this phone's modem in a condition it did not come out of: it takes every
+report, answers each with ok, registers its thresholds, asks for a location — and starts no
+hand-over and reports no error at all. Restarts, a power-off, a fresh Wi-Fi association, the
+feature sent again, the preference sent again and the whole set Volla OS sends all change nothing,
+and the readable backoff fields show no block. In the time before this, the same code brought the
+tunnel up by itself whenever the phone joined a network.
+
+So the state is in the modem, it survives a restart, and nothing we send reaches it. **Do not
+toggle the radio or restart the modem to reproduce a state.** What a refusal looks like is already
+written down above; what this is, is not — telling the two apart needs a log from a run where it
+works, which means Volla OS on the same phone and the same SIM.
