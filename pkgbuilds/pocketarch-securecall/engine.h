@@ -3,13 +3,15 @@
 // "Ablauf"), as a state machine without any I/O: events come in as calls, everything the engine
 // wants done goes out through Ports. Time is passed in (Unix seconds), tick() runs the deadlines.
 //
-// Caller A: an outgoing mobile call → one offer SMS (if this SIM, this number and the settings
-// allow it) and libjami starts → B calls back over Jami carrying the nonce → A accepts, hangs up
-// the mobile call, and the Jami call replaces it.
-// Callee B: an offer SMS and a ringing call from the same number → libjami starts (only the DHT,
-// nothing towards A) → the person answers → B calls A over Jami → once TLS stands with exactly
-// the device of the offer, the encrypted call replaces the mobile one. Not up within 5 s: the
-// mobile call is answered after all, and shown as not encrypted.
+// Every mobile call, outgoing or incoming, can carry one encryption attempt:
+// - the offering side sends an offer SMS (by itself when dialing, if this SIM, this number and the
+//   settings allow it, or when the person taps "Encrypt" in the call) and waits for a Jami call
+//   carrying the offer's nonce; it accepts that call and hangs up the mobile one;
+// - the offered side holds the offer until its person agrees (answers the ringing call, or taps
+//   "Encrypt" during the call), then calls over Jami. Once TLS stands with exactly the device of
+//   the offer, the encrypted call replaces the mobile one. Not up within 5 s: a ringing call is
+//   answered after all, and shown as not encrypted.
+// If both sides offer at once, the phone with the lower device id stays the offering side.
 #pragma once
 
 #include "guard.h"
@@ -29,10 +31,13 @@ enum class NumberKind { Mobile, Fixed, Special };
 
 // What the engine tells Calls and Contacts (through the service's D-Bus interface)
 enum class Note {
-    OfferForCall,     // a ringing call can be answered encrypted
-    Connecting,       // the person answered, the encrypted call is being set up
+    OfferForCall,     // the other side offers to encrypt this call: answer or "Encrypt" takes it
+    Trying,           // this side offered: waiting for the other side's encrypted call
+    Connecting,       // the person agreed, the encrypted call is being set up
     Replaced,         // the encrypted call replaces the mobile one
     Unencrypted,      // it did not work out: the mobile call goes on unencrypted
+    NotPossible,      // asked for, but the other side never called back encrypted
+    Failed,           // the mobile call is gone and the encrypted one did not come up
     KeyChanged,       // the other side comes with another key than before
     KeyOffer,         // someone offers to exchange keys (from Contacts, no call)
 };
@@ -76,6 +81,7 @@ public:
     static constexpr std::int64_t kSilentFor = 30 * 86400; // a number that never answered
     static constexpr std::int64_t kStopAfter = 30;       // libjami stops this long after the last call
     static constexpr std::int64_t kKeyOfferFor = 86400;  // a key offer stays open this long
+    static constexpr std::int64_t kCallbackWait = 20;    // an offer during a talking call waits this long
 
     Engine(Ports& ports, Store& store, Identity self) : ports_(ports), store_(store), self_(self) {}
 
@@ -86,22 +92,32 @@ public:
     // Whether the service listens for offers at all: only while the feature is in use
     bool listening() const;
 
-    // Callee side
-    void sms(const std::string& number, const std::uint8_t* data, std::size_t len, std::int64_t now);
-    void ringing(const std::string& call, const std::string& number, std::int64_t now);
-    void answer(const std::string& call, std::int64_t now);
-    void jami_connected(const std::string& jami_call, const std::string& account,
-                        const std::string& device, std::int64_t now);
-
-    // Caller side
+    // Mobile calls (ModemManager): one coming in rings, one going out is dialed; both become
+    // active once someone answers, and end
+    void ringing(const std::string& call, const std::string& number, const std::string& modem,
+                 std::int64_t now);
     void dialing(const std::string& call, const std::string& number, const std::string& modem,
                  std::int64_t now);
+    void active(const std::string& call, std::int64_t now);
+    void ended(const std::string& call, std::int64_t now);
+
+    // The person: answers a ringing call through the service (it carries an offer), or taps
+    // "Encrypt" in a call. encrypt() is false if that cannot be done (Calls says why from the
+    // note, or because an encrypted call cannot go back to the mobile network).
+    void answer(const std::string& call, std::int64_t now);
+    bool encrypt(const std::string& call, bool on, std::int64_t now);
+
+    // An offer SMS
+    void sms(const std::string& number, const std::uint8_t* data, std::size_t len, std::int64_t now);
+
+    // libjami: a Jami call this side placed has TLS with that device (offered side); a Jami call
+    // carrying a nonce arrives (offering side); a Jami call ended
+    void jami_connected(const std::string& jami_call, const std::string& account,
+                        const std::string& device, std::int64_t now);
     void jami_incoming(const std::string& jami_call, const std::string& account,
                        const std::string& device, const Nonce& nonce, std::int64_t now);
-
-    // Both
-    void ended(const std::string& call, std::int64_t now);
     void jami_ended(const std::string& jami_call, std::int64_t now);
+
     void tick(std::int64_t now);
 
     // What the gate refused since the last call (the service logs it once a minute)
@@ -112,24 +128,37 @@ private:
         Offer offer;
         std::int64_t received;
     };
-    enum class State { Offered, Connecting, Encrypted, Unencrypted };
-    struct Incoming {
-        std::string number;
-        Offer offer;
-        State state = State::Offered;
-        std::int64_t deadline = 0;
+    enum class State {
+        Plain,       // nothing tried (yet)
+        Offering,    // our offer went out, waiting for a Jami call with its nonce
+        Offered,     // an offer came in, waiting for the person
+        Connecting,  // we call over Jami
+        Encrypted,   // the Jami call replaced the mobile one
+        Unencrypted, // given up or declined: stays a mobile call
     };
-    struct Outgoing {
+    struct Call {
         std::string number;
-        Nonce nonce;
-        bool encrypted = false;
+        std::string modem;
+        bool outgoing = false;
+        bool active = false;     // someone answered the mobile call
+        bool gone = false;       // the mobile call ended while the Jami call was coming up
+        State state = State::Plain;
+        bool wanted = false;     // the person asked for it, or a known phone: say if it fails
+        bool sent = false;       // an offer of ours went out for this call
+        Nonce nonce {};          // Offering: our nonce
+        std::int64_t wait_until = 0;
+        Offer offer;             // Offered, Connecting: theirs
+        std::int64_t deadline = 0;
     };
 
     bool may_offer(const std::string& number, const std::string& modem, std::int64_t now);
-    void match(const std::string& call, Incoming& in, std::int64_t now);
-    void fall_back(const std::string& call, Incoming& in);
-    void learn(const std::string& call, const std::string& number, const std::string& account,
+    bool send(const std::string& id, Call& c, std::int64_t now);
+    void take(const std::string& id, Call& c, const Offer& offer, std::int64_t now);
+    void connect(const std::string& id, Call& c, std::int64_t now);
+    void fall_back(const std::string& id, Call& c);
+    void learn(const std::string& id, const std::string& number, const std::string& account,
                const std::string& device, std::int64_t now);
+    void start_jami();
     void maybe_stop(std::int64_t now);
     bool busy() const;
 
@@ -143,9 +172,7 @@ private:
     int refused_ = 0;
 
     std::map<std::string, Pending> pending_;     // number → offer waiting for its call
-    std::map<std::string, std::string> ringing_; // call → number, ringing without offer yet
-    std::map<std::string, Incoming> incoming_;   // call → callee state
-    std::map<std::string, Outgoing> outgoing_;   // call → caller state
+    std::map<std::string, Call> calls_;          // mobile call → its attempt
     std::map<std::string, std::string> jami_of_; // jami call → mobile call
     std::map<std::string, std::int64_t> key_offers_; // number → when its open key offer expires
     bool jami_running_ = false;

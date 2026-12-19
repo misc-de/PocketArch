@@ -9,10 +9,11 @@
 //   sendfail                         the next offer SMS cannot be sent
 //   offer NUMBER NOW TYPE NONCE TIME ACCOUNT DEVICE FLAGS   such an offer SMS arrives
 //   sms NUMBER NOW HEX               these bytes arrive as an offer SMS
-//   ringing CALL NUMBER NOW, answer CALL NOW, ended CALL NOW, tick NOW
-//   connected JCALL ACCOUNT DEVICE NOW            the callee's Jami call has TLS with that device
+//   ringing CALL NUMBER NOW [MODEM], active CALL NOW, answer CALL NOW, ended CALL NOW, tick NOW
+//   encrypt CALL on|off NOW                       the person taps "Encrypt"
+//   connected JCALL ACCOUNT DEVICE NOW            the Jami call placed has TLS with that device
 //   dial CALL NUMBER MODEM NOW                    an outgoing mobile call
-//   incoming JCALL ACCOUNT DEVICE NONCE NOW       a Jami call carrying NONCE reaches the caller
+//   incoming JCALL ACCOUNT DEVICE NONCE NOW       a Jami call carrying NONCE arrives
 //   jended JCALL NOW
 //   listening, refused, peer NUMBER, silent NUMBER NOW, all
 //   learn NUMBER ACCOUNT DEVICE NOW, verify NUMBER NOW, distrust NUMBER, remove NUMBER
@@ -52,9 +53,12 @@ static const char* note_name(Note n)
 {
     switch (n) {
     case Note::OfferForCall: return "offer-for-call";
+    case Note::Trying: return "trying";
     case Note::Connecting: return "connecting";
     case Note::Replaced: return "replaced";
     case Note::Unencrypted: return "unencrypted";
+    case Note::NotPossible: return "not-possible";
+    case Note::Failed: return "failed";
     case Note::KeyChanged: return "key-changed";
     case Note::KeyOffer: return "key-offer";
     }
@@ -170,8 +174,15 @@ int main()
             auto bytes = unhex(b);
             engine.sms(a, bytes.data(), bytes.size(), now);
         } else if (cmd == "ringing") {
+            in >> a >> b >> now >> c;
+            engine.ringing(a, b, c.empty() ? "/ril_0" : c, now);
+        } else if (cmd == "active") {
+            in >> a >> now;
+            engine.active(a, now);
+        } else if (cmd == "encrypt") {
             in >> a >> b >> now;
-            engine.ringing(a, b, now);
+            bool done = engine.encrypt(a, b == "on", now);
+            std::cout << "encrypt " << (done ? "yes" : "no") << "\n";
         } else if (cmd == "answer") {
             in >> a >> now;
             engine.answer(a, now);
