@@ -12,9 +12,9 @@
 # fails on any difference, and every option of ctwo.config must keep the layouts they reach.
 #
 # Source: github.com/MotorolaMobilityLLC/kernel-msm, tag MMI-A171SUVH.42-20-1 ("Merge source code
-# with GKI android14-6.1-2025-12_r30"), 6.1.157. The firmware the phone gets (firmware.sha256,
-# Android 17 A171SUVH.42-20-1) runs 6.1.157-android14-11 of GKI build ab16160610 from 24 Aug 2026,
-# the kernel of that tag. Its vendor is still an Android 14 build (API 34), which Halium 16 takes.
+# with GKI android14-6.1-2025-12_r30"), 6.1.157. The firmware the phone gets (Android 17
+# A171SUVH.42-20-1, devices/ctwo/firmware.sha256) runs 6.1.157-android14-11 of GKI build
+# ab16160610 from 24 Aug 2026, the kernel of that tag. Its vendor is still an Android 14 build (API 34), which Halium 16 takes.
 # Patches (git format-patch), applied in prepare() in source order:
 #   0001 Halium's: the SysV IPC fields of task_struct in its reserved KMI padding (6 to 8), so
 #        CONFIG_SYSVIPC keeps the layout and the CRCs (UBports' kernel-android-common)
@@ -53,7 +53,7 @@ sha256sums=('366699b0b92c3957cd732f666d79cf80b000a2bf60243c7d69d6146ecfbd4910'
             'ef07d0f2c67a6aedfd3e3189c3a494883a0e8198f84ab77e50e28132b95092b4'
             '1786f1b68c6d0a9d00e8c93ff17076572075d9598c9e3be5ba62196af79627d8'
             '14c781e29f1cc5d3dee91538eb899a3f43682e7ab80261f3a017ea12b8802354'
-            '550edc3bfaf00d035c9ebf685ecdfc2db6991510b279c3eeadd20cb37faea7a4'
+            '124c9009b8a250b0c337280916eaf101651ed41744780bf5a4a5fe7bc9942c28'
             '239ca0a8cefc2bae38d5c3f9212417fe27940547806190ab383df4282ed87bee')
 
 _make() {

@@ -1,7 +1,8 @@
 # The symbols the prebuilt vendor modules of the firmware import from the kernel and its GKI
 # modules, with their CRCs ("crc symbol"): read with modprobe --dump-modversions from every .ko
 # of vendor_boot (ramdisk lib/modules) and vendor_dlkm (lib/modules) of XT2401-1
-# A171SUVH.42-20-1 (firmware.sha256), without those the vendor modules export to each other.
+# A171SUVH.42-20-1 (devices/ctwo/firmware.sha256), without those the vendor modules export to each
+# other.
 0xe4134e16 activate_task
 0x7eb808d0 add_cpu
 0xd66c8184 add_device_randomness

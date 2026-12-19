@@ -17,7 +17,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # Risk categories: what goes wrong when the code is wrong
 CATEGORIES = [
     ("boot", "Boot, encryption, kernel (phone does not start, data lost)", [
-        "pocketarch-crypt", "plinius-crypt-ramdisk", "plinius-kernel", "plinius-kmod",
+        "pocketarch-crypt", "plinius-crypt-ramdisk", "plinius-kernel", "ctwo-kernel", "plinius-kmod",
         "pocketarch-rollback", "pocketarch-bootcheck", "hybris-tls-relocate", "pocketarch-progress",
         "buffybox", "pocketarch-account", "pocketarch-home", "pocketarch-swap", "lxc-android-halium",
         "libhybris"]),
