@@ -13,6 +13,7 @@ import pytest
 from conftest import REPO, TOOLS
 
 ROOTFS = b"android 16 system image\n" * 100
+INITRD = b"halium start ramdisk\n" * 50
 
 
 def sha(data):
@@ -44,18 +45,22 @@ def tree(tmp_path, fake_bin):
     served = tmp_path / "served.tar.xz"
     data = archive()
     served.write_bytes(data)
+    (tmp_path / "initrd").write_bytes(INITRD)
     pin(root, data, ROOTFS)
-    # curl -fL --retry 3 -C - -o DEST URL
+    # curl -fL --retry 3 [-C -] -o DEST URL: the archive or the ramdisk, by the URL
     fake_bin.stub("curl", 'while [ $# -gt 1 ]; do [ "$1" = -o ] && dest=$2; shift; done; '
-                  f'cp "{served}" "$dest"')
+                  f'case $1 in *initrd*) cp "{tmp_path / "initrd"}" "$dest" ;; '
+                  f'*) cp "{served}" "$dest" ;; esac')
     return root, served
 
 
-def pin(root, data, rootfs):
+def pin(root, data, rootfs, initrd=INITRD):
     conf = root / "halium" / "16.conf"
     text = conf.read_text()
-    lines = [l for l in text.splitlines() if not l.startswith(("HALIUM_IMAGE_SHA256=", "HALIUM_ROOTFS_SHA256="))]
-    lines += [f"HALIUM_IMAGE_SHA256={sha(data)}", f"HALIUM_ROOTFS_SHA256={sha(rootfs)}"]
+    keys = ("HALIUM_IMAGE_SHA256=", "HALIUM_ROOTFS_SHA256=", "HALIUM_INITRD_SHA256=")
+    lines = [l for l in text.splitlines() if not l.startswith(keys)]
+    lines += [f"HALIUM_IMAGE_SHA256={sha(data)}", f"HALIUM_ROOTFS_SHA256={sha(rootfs)}",
+              f"HALIUM_INITRD_SHA256={sha(initrd)}"]
     conf.write_text("\n".join(lines) + "\n")
 
 
@@ -70,14 +75,16 @@ def test_downloads_checks_and_takes_the_system_out(tree, fake_bin):
     assert r.returncode == 0, r.stderr
     rootfs = root / "build" / "halium" / "16" / "android-rootfs.img"
     assert rootfs.read_bytes() == ROOTFS
-    (call,) = fake_bin.calls("curl")
-    assert call[-1].startswith("https://ci.ubports.com/") and "-C" in call
+    assert (root / "build" / "halium" / "16" / "initrd.img").read_bytes() == INITRD
+    system, ramdisk = fake_bin.calls("curl")
+    assert system[-1].startswith("https://ci.ubports.com/") and "-C" in system
+    assert ramdisk[-1].startswith("https://github.com/halium/initramfs-tools-halium/releases/")
     downloads = list((root / "build" / "downloads").iterdir())
     assert [p.name for p in downloads] == [f"halium-16-{sha(archive())[:12]}.tar.xz"]
     # A second run finds it as pinned and downloads nothing
     r = run(root, fake_bin)
-    assert r.returncode == 0 and "Already there and as pinned" in r.stderr
-    assert len(fake_bin.calls("curl")) == 1
+    assert r.returncode == 0 and r.stderr.count("Already there and as pinned") == 2
+    assert len(fake_bin.calls("curl")) == 2
 
 
 def test_an_archive_already_there_is_not_downloaded_again(tree, fake_bin):
@@ -87,7 +94,8 @@ def test_an_archive_already_there_is_not_downloaded_again(tree, fake_bin):
     shutil.copy(served, downloads / f"halium-16-{sha(served.read_bytes())[:12]}.tar.xz")
     r = run(root, fake_bin, str(root / "out"), KEEP_ARCHIVE="0")
     assert r.returncode == 0, r.stderr
-    assert fake_bin.calls("curl") == []
+    # Only the ramdisk is downloaded
+    assert [c[-1].rsplit("/", 1)[-1] for c in fake_bin.calls("curl")] == ["initrd.img-touch-arm64"]
     assert (root / "out" / "android-rootfs.img").read_bytes() == ROOTFS
     # KEEP_ARCHIVE=0: the archive leaves
     assert list(downloads.iterdir()) == []
@@ -110,6 +118,29 @@ def test_a_system_in_the_archive_that_differs_is_refused(tree, fake_bin):
     r = run(root, fake_bin)
     assert r.returncode != 0 and "android-rootfs.img in the archive is not the pinned one" in r.stderr
     assert list((root / "build" / "halium" / "16").iterdir()) == []
+
+
+def test_a_ramdisk_that_differs_is_refused(tree, fake_bin):
+    root, served = tree
+    pin(root, served.read_bytes(), ROOTFS, initrd=b"another ramdisk\n")
+    r = run(root, fake_bin)
+    assert r.returncode != 0 and "the start ramdisk is not the pinned one" in r.stderr
+    assert not (root / "build" / "halium" / "16" / "initrd.img").exists()
+    # The system already there: only the ramdisk is fetched again, and one already there checked
+    pin(root, served.read_bytes(), ROOTFS)
+    r = run(root, fake_bin)
+    assert r.returncode == 0, r.stderr
+    (root / "build" / "halium" / "16" / "initrd.img").write_bytes(b"changed\n")
+    r = run(root, fake_bin)
+    assert r.returncode != 0 and "is not the pinned start ramdisk" in r.stderr
+
+
+def test_a_failed_ramdisk_download_says_so(tree, fake_bin):
+    root, served = tree
+    fake_bin.stub("curl", 'while [ $# -gt 1 ]; do [ "$1" = -o ] && dest=$2; shift; done; '
+                  f'case $1 in *initrd*) exit 22 ;; *) cp "{served}" "$dest" ;; esac')
+    r = run(root, fake_bin)
+    assert r.returncode != 0 and "download failed: https://github.com/halium/" in r.stderr
 
 
 def test_a_system_already_there_that_differs_stops(tree, fake_bin):
@@ -155,3 +186,5 @@ def test_the_pin_is_the_tested_build():
     conf = (REPO / "halium" / "16.conf").read_text()
     assert "/halium-16.0/164/artifact/halium_halium_arm64.tar.xz" in conf
     assert "HALIUM_IMAGE_SHA256=ff05dae59bb4571779375c4aad5500417204a9e2e36d605c654f2ce3d199c033" in conf
+    assert "/releases/download/dynparts-lvm/initrd.img-touch-arm64" in conf
+    assert "HALIUM_INITRD_SHA256=a3879f0c87acd4626c2a3673d20dd0e8c38005eb7bae7b370e3750bc3dde420a" in conf
