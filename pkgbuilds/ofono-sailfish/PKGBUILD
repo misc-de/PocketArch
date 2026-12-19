@@ -2,7 +2,7 @@
 
 pkgname=ofono-sailfish
 pkgver=1.29.20261204
-pkgrel=4
+pkgrel=5
 pkgdesc="Mobile telephony daemon, Sailfish OS fork (required by ofono-binder-plugin)"
 arch=(aarch64 x86_64)
 url="https://github.com/sailfishos/ofono"
@@ -18,12 +18,16 @@ source=("git+$url.git#commit=$_commit"
 	0001-ofono-Add-logical-channels-to-the-eUICC-s-ISD-R.patch
 	0002-cbs-Never-take-a-public-warning-for-a-base-station-I.patch
 	0003-voicecall-Tell-when-the-other-side-is-busy.patch
-	plinius-euicc.conf)
+	0004-ofono-Hand-port-addressed-SMS-to-agents-on-the-bus.patch
+	plinius-euicc.conf
+	pocketarch-datagram.conf)
 sha256sums=('SKIP'
 	'09454db31c8e147585fff33221178c14b09d725154328068b5dce96c2e192ab6'
 	'7cf30b7b36d64bb323939abd95acd0fb6de40dab42d05b8370587ffca0cf5b54'
 	'4f462bcfd911f4cf52cea9897de935e204df2de5eefd743e8704e7bd493cbbae'
-	'8a22bc2b53c3d9b6bc339630b8e8d5f593875ac571544bfb2089f05383636b1f')
+	'0ed9aae98d75f7f38575a4eed2fab3a01599347edd3284ed7b1c8db27d3c8d65'
+	'8a22bc2b53c3d9b6bc339630b8e8d5f593875ac571544bfb2089f05383636b1f'
+	'f397938d32f04f71ff0a7d513353254ea5f79bbffd557cd785ec79e73c6d5758')
 
 prepare() {
 	# eSIM management: lpac sends its APDUs through oFono (org.plinius.ofono.EuiccChannel)
@@ -33,6 +37,9 @@ prepare() {
 	patch -d ofono -Np1 -i "$srcdir/0002-cbs-Never-take-a-public-warning-for-a-base-station-I.patch"
 	# A call that never connected because the other side was busy ended as "remote", like a hang-up
 	patch -d ofono -Np1 -i "$srcdir/0003-voicecall-Tell-when-the-other-side-is-busy.patch"
+	# Port-addressed SMS (ports 16000-16999) reach an agent on the bus, for encrypted calls
+	# between PocketArch phones
+	patch -d ofono -Np1 -i "$srcdir/0004-ofono-Hand-port-addressed-SMS-to-agents-on-the-bus.patch"
 	cd ofono/ofono
 	autoreconf --force --install
 }
@@ -63,4 +70,6 @@ package() {
 	# The phone's user (group radio) may list the modems, nothing else of oFono; the eUICC channels
 	# are for plinius-esim (lpac)
 	install -Dm644 "$srcdir/plinius-euicc.conf" -t "$pkgdir/usr/share/dbus-1/system.d"
+	# oFono may call the agents of port-addressed SMS (0004)
+	install -Dm644 "$srcdir/pocketarch-datagram.conf" -t "$pkgdir/usr/share/dbus-1/system.d"
 }

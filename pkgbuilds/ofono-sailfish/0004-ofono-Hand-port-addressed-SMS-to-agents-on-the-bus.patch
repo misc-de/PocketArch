@@ -1,0 +1,410 @@
+From e360b636f23fe71520ecce489c0ca46b31228bc1 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 12:25:02 +0100
+Subject: [PATCH] [ofono] Hand port-addressed SMS to agents on the bus
+
+oFono gives 8-bit datagrams only to its own plugins. Add an interface
+org.pocketarch.ofono.DatagramManager on which a client registers as the
+agent of one application port (16000-16999, 3GPP TS 23.040) and then
+gets every datagram sent to that port, unicast, as
+org.pocketarch.ofono.DatagramAgent.Receive(ay, a{sv}).
+
+The content is not looked at: the port is checked, a datagram longer
+than one SMS (133 bytes) is dropped, the bytes go to the agent as they
+came. Without an agent on a port there is no watch on it, and oFono
+drops the datagram as for any port nobody listens on.
+
+Who may call MessageManager.SendDataMessage may register an agent: the
+same access rule decides.
+---
+ ofono/Makefile.am                |   3 +
+ ofono/doc/datagram-agent-api.txt |  54 ++++++
+ ofono/plugins/datagram-agent.c   | 301 +++++++++++++++++++++++++++++++
+ 3 files changed, 358 insertions(+)
+ create mode 100644 ofono/doc/datagram-agent-api.txt
+ create mode 100644 ofono/plugins/datagram-agent.c
+
+diff --git a/ofono/Makefile.am b/ofono/Makefile.am
+index aed831b7..822e5058 100644
+--- a/ofono/Makefile.am
++++ b/ofono/Makefile.am
+@@ -652,6 +652,9 @@ endif
+ builtin_modules += smart_messaging
+ builtin_sources += plugins/smart-messaging.c
+ 
++builtin_modules += datagram_agent
++builtin_sources += plugins/datagram-agent.c
++
+ builtin_modules += push_notification
+ builtin_sources += plugins/push-notification.c
+ 
+diff --git a/ofono/doc/datagram-agent-api.txt b/ofono/doc/datagram-agent-api.txt
+new file mode 100644
+index 00000000..b08b201e
+--- /dev/null
++++ b/ofono/doc/datagram-agent-api.txt
+@@ -0,0 +1,54 @@
++Datagram hierarchy
++==================
++
++Service		org.ofono
++Interface	org.pocketarch.ofono.DatagramManager
++Object path	[variable prefix]/{modem0,modem1,...}
++
++Port-addressed SMS (8-bit, 16-bit application ports) for clients on the bus.
++Sending stays with org.ofono.MessageManager.SendDataMessage; this interface
++hands what arrives on a port to one agent. Who may call SendDataMessage may
++register an agent.
++
++Methods		void RegisterAgent(object path, uint16 port)
++
++			Registers an agent for datagrams sent to port, from
++			any source port. Only ports 16000 to 16999 (free for
++			applications, 3GPP TS 23.040), one agent per port.
++			The agent is unregistered when it leaves the bus.
++
++			Possible Errors: [service].Error.AccessDenied
++					 [service].Error.InvalidArguments
++					 [service].Error.InvalidFormat
++					 [service].Error.Busy
++
++		void UnregisterAgent(object path, uint16 port)
++
++			Unregisters the agent of port. Only the client that
++			registered it can.
++
++			Possible Errors: [service].Error.InvalidArguments
++					 [service].Error.Failed
++
++DatagramAgent hierarchy
++=======================
++
++Service		unique name
++Interface	org.pocketarch.ofono.DatagramAgent
++Object path	freely definable
++
++Methods		void Receive(array{byte} data, dict info)
++
++			A datagram arrived on the agent's port. data is the
++			content as sent, not interpreted by oFono. Datagrams
++			longer than one SMS can carry (133 bytes) are dropped
++			and never reach the agent.
++
++			info has the same keys as an incoming text message:
++			string Sender, string SentTime (by the service
++			center), string LocalSentTime.
++
++		void Release() [noreply]
++
++			The agent is no longer registered: oFono stops or the
++			modem went away.
+diff --git a/ofono/plugins/datagram-agent.c b/ofono/plugins/datagram-agent.c
+new file mode 100644
+index 00000000..c3e0a054
+--- /dev/null
++++ b/ofono/plugins/datagram-agent.c
+@@ -0,0 +1,301 @@
++/*
++ *
++ *  oFono - Open Source Telephony
++ *
++ *  Copyright (C) 2026  misc-de
++ *
++ *  This program is free software; you can redistribute it and/or modify
++ *  it under the terms of the GNU General Public License version 2 as
++ *  published by the Free Software Foundation.
++ *
++ *  This program is distributed in the hope that it will be useful,
++ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
++ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ *  GNU General Public License for more details.
++ *
++ */
++
++/*
++ * Port-addressed SMS (8-bit datagrams) for applications outside oFono.
++ * oFono hands datagrams only to its own plugins; this one lets a client on
++ * the bus register as the agent of one application port (16000-16999,
++ * 3GPP TS 23.040) and get every datagram sent to that port, unicast.
++ *
++ * The content is not looked at here: the port is checked, a datagram longer
++ * than one SMS can carry is dropped, the bytes go to the agent unchanged.
++ * Without an agent on a port there is no watch on it, and oFono drops what
++ * arrives there like for any port nobody listens on.
++ *
++ * Who may send datagrams (MessageManager.SendDataMessage) may receive them:
++ * the same access rule decides.
++ */
++
++#ifdef HAVE_CONFIG_H
++#include <config.h>
++#endif
++
++#include <glib.h>
++#include <gdbus.h>
++#include <ofono.h>
++
++#define OFONO_API_SUBJECT_TO_CHANGE
++#include <ofono/plugin.h>
++#include <ofono/log.h>
++#include <ofono/modem.h>
++#include <ofono/dbus.h>
++#include <ofono/dbus-access.h>
++
++#include "smsagent.h"
++
++#define DATAGRAM_MANAGER_INTERFACE "org.pocketarch.ofono.DatagramManager"
++#define DATAGRAM_AGENT_INTERFACE "org.pocketarch.ofono.DatagramAgent"
++
++#define DATAGRAM_PORT_FIRST 16000
++#define DATAGRAM_PORT_LAST 16999
++#define DATAGRAM_ANY_PORT -1
++
++/* 140 bytes of user data less the header with 16-bit ports (7 bytes):
++ * anything longer came in several SMS and is not for this interface */
++#define DATAGRAM_MAX_LEN 133
++
++static unsigned int modemwatch_id;
++
++struct datagram_manager {
++	struct ofono_modem *modem;
++	struct ofono_sms *sms;
++	GSList *ports;			/* struct datagram_port */
++};
++
++struct datagram_port {
++	struct datagram_manager *dm;
++	struct sms_agent *agent;
++	unsigned int watch;
++	guint16 port;
++};
++
++static struct datagram_port *port_find(struct datagram_manager *dm,
++							guint16 port)
++{
++	GSList *l;
++
++	for (l = dm->ports; l; l = l->next) {
++		struct datagram_port *dp = l->data;
++
++		if (dp->port == port)
++			return dp;
++	}
++
++	return NULL;
++}
++
++/* The agent is gone: it left the bus, unregistered or the modem went away */
++static void agent_removed(void *data)
++{
++	struct datagram_port *dp = data;
++	struct datagram_manager *dm = dp->dm;
++
++	DBG("port %u", dp->port);
++
++	if (dm->sms && dp->watch)
++		__ofono_sms_datagram_watch_remove(dm->sms, dp->watch);
++
++	dm->ports = g_slist_remove(dm->ports, dp);
++	g_free(dp);
++}
++
++static void datagram_received(const char *from, const struct tm *remote,
++				const struct tm *local, int dst, int src,
++				const unsigned char *buffer, unsigned int len,
++				void *data)
++{
++	struct datagram_port *dp = data;
++
++	if (len > DATAGRAM_MAX_LEN) {
++		ofono_info("Datagram to port %d dropped: %u bytes", dst, len);
++		return;
++	}
++
++	sms_agent_dispatch_datagram(dp->agent, "Receive", from, remote, local,
++					buffer, len, NULL, NULL, NULL);
++}
++
++static gboolean caller_allowed(DBusMessage *msg)
++{
++	return ofono_dbus_access_method_allowed(dbus_message_get_sender(msg),
++			OFONO_DBUS_ACCESS_INTF_MESSAGEMGR,
++			OFONO_DBUS_ACCESS_MESSAGEMGR_SEND_DATA_MESSAGE, NULL);
++}
++
++static gboolean get_path_and_port(DBusMessage *msg, const char **path,
++							guint16 *port)
++{
++	dbus_uint16_t value;
++
++	if (!dbus_message_get_args(msg, NULL, DBUS_TYPE_OBJECT_PATH, path,
++					DBUS_TYPE_UINT16, &value,
++					DBUS_TYPE_INVALID))
++		return FALSE;
++
++	*port = value;
++	return TRUE;
++}
++
++static DBusMessage *datagram_register_agent(DBusConnection *conn,
++					DBusMessage *msg, void *data)
++{
++	struct datagram_manager *dm = data;
++	struct datagram_port *dp;
++	const char *path;
++	guint16 port;
++
++	if (!caller_allowed(msg))
++		return __ofono_error_access_denied(msg);
++
++	if (!get_path_and_port(msg, &path, &port))
++		return __ofono_error_invalid_args(msg);
++
++	if (!dbus_validate_path(path, NULL) || port < DATAGRAM_PORT_FIRST ||
++					port > DATAGRAM_PORT_LAST)
++		return __ofono_error_invalid_format(msg);
++
++	if (port_find(dm, port))
++		return __ofono_error_busy(msg);
++
++	dp = g_new0(struct datagram_port, 1);
++	dp->dm = dm;
++	dp->port = port;
++	dp->agent = sms_agent_new(DATAGRAM_AGENT_INTERFACE,
++					dbus_message_get_sender(msg), path);
++	if (dp->agent == NULL) {
++		g_free(dp);
++		return __ofono_error_failed(msg);
++	}
++
++	dp->watch = __ofono_sms_datagram_watch_add(dm->sms, datagram_received,
++					port, DATAGRAM_ANY_PORT, dp, NULL);
++	if (dp->watch == 0) {
++		sms_agent_free(dp->agent);
++		g_free(dp);
++		return __ofono_error_failed(msg);
++	}
++
++	dm->ports = g_slist_prepend(dm->ports, dp);
++	sms_agent_set_removed_notify(dp->agent, agent_removed, dp);
++
++	DBG("port %u for %s %s", port, dbus_message_get_sender(msg), path);
++
++	return dbus_message_new_method_return(msg);
++}
++
++static DBusMessage *datagram_unregister_agent(DBusConnection *conn,
++					DBusMessage *msg, void *data)
++{
++	struct datagram_manager *dm = data;
++	struct datagram_port *dp;
++	const char *path;
++	guint16 port;
++
++	if (!get_path_and_port(msg, &path, &port))
++		return __ofono_error_invalid_args(msg);
++
++	dp = port_find(dm, port);
++	if (dp == NULL || !sms_agent_matches(dp->agent,
++					dbus_message_get_sender(msg), path))
++		return __ofono_error_failed(msg);
++
++	/* agent_removed() takes the port away */
++	sms_agent_free(dp->agent);
++
++	return dbus_message_new_method_return(msg);
++}
++
++static const GDBusMethodTable datagram_methods[] = {
++	{ GDBUS_METHOD("RegisterAgent",
++			GDBUS_ARGS({ "path", "o" }, { "port", "q" }), NULL,
++			datagram_register_agent) },
++	{ GDBUS_METHOD("UnregisterAgent",
++			GDBUS_ARGS({ "path", "o" }, { "port", "q" }), NULL,
++			datagram_unregister_agent) },
++	{ }
++};
++
++static void datagram_cleanup(gpointer user)
++{
++	struct datagram_manager *dm = user;
++
++	DBG("%p", dm);
++
++	/* The SMS atom and its watches are going away already */
++	dm->sms = NULL;
++
++	while (dm->ports) {
++		struct datagram_port *dp = dm->ports->data;
++
++		/* Sends Release; agent_removed() takes the port away */
++		sms_agent_free(dp->agent);
++	}
++
++	ofono_modem_remove_interface(dm->modem, DATAGRAM_MANAGER_INTERFACE);
++}
++
++static void sms_watch(struct ofono_atom *atom,
++			enum ofono_atom_watch_condition cond, void *data)
++{
++	struct datagram_manager *dm = data;
++	DBusConnection *conn = ofono_dbus_get_connection();
++
++	if (cond == OFONO_ATOM_WATCH_CONDITION_UNREGISTERED) {
++		g_dbus_unregister_interface(conn,
++					ofono_modem_get_path(dm->modem),
++					DATAGRAM_MANAGER_INTERFACE);
++		return;
++	}
++
++	dm->sms = __ofono_atom_get_data(atom);
++
++	if (!g_dbus_register_interface(conn, ofono_modem_get_path(dm->modem),
++					DATAGRAM_MANAGER_INTERFACE,
++					datagram_methods, NULL, NULL,
++					dm, datagram_cleanup)) {
++		ofono_error("Could not create %s interface",
++				DATAGRAM_MANAGER_INTERFACE);
++		return;
++	}
++
++	ofono_modem_add_interface(dm->modem, DATAGRAM_MANAGER_INTERFACE);
++}
++
++static void modem_watch(struct ofono_modem *modem, gboolean added, void *user)
++{
++	struct datagram_manager *dm;
++
++	if (!added)
++		return;
++
++	dm = g_new0(struct datagram_manager, 1);
++	dm->modem = modem;
++	__ofono_modem_add_atom_watch(modem, OFONO_ATOM_TYPE_SMS,
++					sms_watch, dm, g_free);
++}
++
++static void call_modemwatch(struct ofono_modem *modem, void *user)
++{
++	modem_watch(modem, TRUE, user);
++}
++
++static int datagram_agent_init(void)
++{
++	modemwatch_id = __ofono_modemwatch_add(modem_watch, NULL, NULL);
++	__ofono_modem_foreach(call_modemwatch, NULL);
++
++	return 0;
++}
++
++static void datagram_agent_exit(void)
++{
++	__ofono_modemwatch_remove(modemwatch_id);
++}
++
++OFONO_PLUGIN_DEFINE(datagram_agent, "Port-addressed SMS for agents on the bus",
++			VERSION, OFONO_PLUGIN_PRIORITY_DEFAULT,
++			datagram_agent_init, datagram_agent_exit)
+-- 
+2.56.1
+
