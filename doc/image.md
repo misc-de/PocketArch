@@ -93,6 +93,12 @@ With `-a`, `/usr/share/plinius-boot/` holds what PocketArch Installer writes:
 | `initrd.cpio.gz` | the same ramdisk as one zstd archive (`tools/card-initrd.py`) | a boot entry on the memory card |
 | `vendor.sha256` | SHA-256, size and name of `vendor.img` and `vendor_dlkm.img` as pinned | PocketArch Installer's comparison of the copies from the phone |
 | `ut/vendor_boot.img`, `ut/init_boot.img` | UT's images (`vendor_boot` without `systempart=`) | `halium-rebuild`, which puts the prompt's ramdisk together from them after an update |
+| `device` | the codename of the phone the image is made for (`ansuz`) | PocketArch Installer writes the boot images to no other phone |
+
+A phone without a UT build (`devices/DEVICE/firmware.sha256`, `-f`) gets only `boot.img`,
+`vendor_boot.img`, `init_boot.img` and `device`: the firmware's boot images, its `boot.img` with
+the phone's own kernel, its `init_boot.img` with Halium's start ramdisk
+(`tools/firmware-boot-files.sh`).
 
 `tools/boot-files.sh` makes the card files from a UT build as the multi-boot manager's installer
 does (the kernel of `boot.img`; all vendor ramdisks followed by the ramdisk of `init_boot.img`),

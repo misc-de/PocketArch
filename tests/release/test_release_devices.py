@@ -165,6 +165,7 @@ def test_mkimage_installs_the_packages_of_the_phone(tree, fake_bin):
     assert names[0] == "base" and names[-2:] == ["device-foo", "kernel-foo"]
     assert "plinius-kernel" not in names and len(names) == len(set(names))
     # The host name reaches the system as the tenth argument of the build, the account as the
-    # eleventh, whether the phone starts from its firmware as the twelfth
-    assert 'device_hostname=${10}\n\taccount=${11} firmware=${12}; shift 12' in text
-    assert '"$vendor_from_phone" "$DEVICE_HOSTNAME" "$account" "$firmware" "${packages[@]}"' in text
+    # eleventh, whether the phone starts from its firmware as the twelfth, the phone itself as
+    # the thirteenth
+    assert 'device_hostname=${10}\n\taccount=${11} firmware=${12} device=${13}; shift 13' in text
+    assert '"$vendor_from_phone" "$DEVICE_HOSTNAME" "$account" "$firmware" "$DEVICE" "${packages[@]}"' in text

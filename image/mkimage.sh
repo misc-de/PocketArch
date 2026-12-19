@@ -548,7 +548,7 @@ fi
 msg "Installing ${packages[*]}"
 ns_run '
 	lower=$1 work=$2 repo=$3 key=$4 android=$5 size=$6 out=$7 repo_url=$8 vendor_phone=$9 device_hostname=${10}
-	account=${11} firmware=${12}; shift 12
+	account=${11} firmware=${12} device=${13}; shift 13
 	r=$work/merged t=$work/target
 	overlay_mount "$lower" "$work/upper" "$work/ovl" "$r"
 	chroot_mounts "$r"
@@ -603,6 +603,8 @@ ns_run '
 		install -m600 "$key" "$t/root/.ssh/authorized_keys"
 	fi
 	mkdir -p "$t/var/lib/lxc/android"
+	# The phone the image is made for: PocketArch Installer writes its boot images to no other
+	[[ -z $android ]] || install -Dm644 /dev/stdin "$t/usr/share/plinius-boot/device" <<< "$device"
 	if [[ -n $android && $firmware == 1 ]]; then
 		# The system of Halium; vendor and the other Android partitions stay on the phone. The boot
 		# images for PocketArch Installer, without a boot entry and without the password prompt
@@ -700,7 +702,7 @@ ns_run '
 	rm -f "$out"
 	umask 077
 	mkfs.ext4 -q -L plinius-arch -d "$t" "$out" "$size"
-' "$CHROOT" "$work" "$LOCALREPO" "$ssh_key" "$android_img" "$size" "$out" "$repo_url" "$vendor_from_phone" "$DEVICE_HOSTNAME" "$account" "$firmware" "${packages[@]}"
+' "$CHROOT" "$work" "$LOCALREPO" "$ssh_key" "$android_img" "$size" "$out" "$repo_url" "$vendor_from_phone" "$DEVICE_HOSTNAME" "$account" "$firmware" "$DEVICE" "${packages[@]}"
 
 msg "Image done: $out"
 [[ -n $repo_url ]] || msg "Note: without a repo (-r) our packages on the device get no updates"

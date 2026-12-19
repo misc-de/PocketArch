@@ -201,6 +201,9 @@ def test_the_build_puts_only_the_boot_images_of_a_firmware_phone_into_the_image(
     assert 'install -Dm644 -t "$t/usr/share/plinius-boot" "$work"/boot-files/*.img' in part
     assert "zImage" not in part and "crypt" not in part and "vendor" not in part.split("\n", 3)[3]
     assert "'" not in part, "inside the single-quoted script of ns_run"
+    # PocketArch Installer writes the boot images only to the phone the image names
+    assert ('[[ -z $android ]] || install -Dm644 /dev/stdin "$t/usr/share/plinius-boot/device" <<< "$device"'
+            in text)
     # The boot files come from firmware-boot-files.sh, with the start ramdisk next to the system
     assert ('"$VOLLA_DIR/tools/firmware-boot-files.sh" "$firmware_dir" "$work/boot-files" '
             '"$(dirname "$android_img")/initrd.img"') in text
@@ -391,8 +394,8 @@ def test_mkimage_user_by_default_and_into_the_image():
     # useradd, the PIN check and greetd's automatic login all take the name of -u
     assert 'rfkill,privileged "$account"\n' in text
     assert 'grep -q "^$account:[\\$]y[\\$]"' in text and 'user = "$account"' in text
-    assert '"$DEVICE_HOSTNAME" "$account" "$firmware" "${packages[@]}"' in text
-    assert "account=${11} firmware=${12}; shift 12" in text
+    assert '"$DEVICE_HOSTNAME" "$account" "$firmware" "$DEVICE" "${packages[@]}"' in text
+    assert "account=${11} firmware=${12} device=${13}; shift 13" in text
 
 
 # --- the kernel of the image and its fallback ---------------------------------------------------
