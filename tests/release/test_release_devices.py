@@ -91,6 +91,44 @@ def test_a_package_list_names_only_own_packages(device):
     assert not set(packages) & set(shared.group(1).split())
 
 
+def our_depends(name):
+    """The packages of ours (directories in pkgbuilds/) that NAME needs, by its PKGBUILD."""
+    text = (PKG / name / "PKGBUILD").read_text()
+    found = set()
+    for body in re.findall(r"^depends(?:_aarch64)?\+?=\((.*?)\)", text, re.S | re.M):
+        body = re.sub(r"#.*", "", body)
+        for word in body.split():
+            dep = re.split(r"[<>=]", word.strip("'\""))[0]
+            if dep and (PKG / dep / "PKGBUILD").is_file():
+                found.add(dep)
+    return found
+
+
+def test_the_packages_of_every_phone_pull_no_phones_kernel_or_device_package():
+    # A kernel package on another phone: its hook and first start write it into that phone's boot
+    # partition (plinius-kernel on the Ultra through pocketarch-auracast once). mkimage.sh installs
+    # the shared list and the recommended apps on every phone.
+    shared = re.search(r"^packages=\((.*?)\)", (REPO / "image/mkimage.sh").read_text(), re.S | re.M)
+    apps = (PKG / "pocketarch-apps/recommended.list").read_text().split("# Not preinstalled")[0]
+    todo = [n for n in shared.group(1).split() + ["pocketarch-apps"] + re.findall(r"^([\w.+-]+)", apps, re.M)
+            if (PKG / n / "PKGBUILD").is_file()]
+    seen, via = set(), {}
+    while todo:
+        name = todo.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        for dep in our_depends(name):
+            via.setdefault(dep, name)
+            todo.append(dep)
+    own = {p for d in LISTED for p in package_list(d)}
+    bad = {n: via.get(n) for n in seen & own if n.endswith(("-kernel", "-device"))}
+    assert not bad, f"pulled in for every phone (package: needed by): {bad}"
+    # What is left of one phone in all of them: plinius-kmod, through Clocks' plinius-suspend. Its
+    # service starts only for a kernel that has its modules, so nothing on another phone
+    assert seen & own == {"plinius-kmod"}
+
+
 @pytest.mark.parametrize("device", LISTED)
 def test_each_phone_has_one_device_package_on_the_base(device):
     (name,) = [p for p in package_list(device) if p.endswith("-device")]

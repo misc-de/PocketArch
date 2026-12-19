@@ -359,7 +359,6 @@ check_host
 #   for the start).
 # pocketarch-steps: counts the steps of each day with the sensor hub's step counter, stored in the
 #   user's home only (Settings > Health > Steps).
-# pocketarch-auracast: Share Audio, the phone as an Auracast broadcast for LE Audio receivers nearby.
 # pocketarch-kmsg: the kernel log into the journal without the vendor drivers' status lines
 #   (journald itself does not read it, ReadKMsg=no in pocketarch-base).
 # cups: printing (Settings > Printers); avahi (its dependency) finds network printers, nss-mdns
@@ -470,13 +469,15 @@ check_host
 # wf-recorder: records the screen to a video file from the terminal (wlr-screencopy of phoc).
 # All of them enable their services themselves. These are the packages of every phone; what only one
 # model gets (device configuration, kernel, its chip's drivers) is in devices/DEVICE/packages.
+# None of them may need a phone's kernel package: pacman would put it on every phone, and its hook
+# would write that kernel into the boot partition of another (tests/release/test_release_devices.py).
 packages=(base openssh sudo pocketarch-base hybris-tls-relocate
 	pocketarch-phosh pocketarch-phoc pocketarch-stevia greetd which gnome-backgrounds gnome-console noto-fonts noto-fonts-emoji adwaita-fonts
 	networkmanager pocketarch-wpa_supplicant dnsmasq iptables-legacy iw bluez bluez-utils bluebinder feedbackd vibrator-ff-bridge
 	ofono-sailfish ofono-binder-plugin ofono2mm nfcd nfcd-binder-plugin gnss-nmea-bridge audio-hal-bridge
 	sensor-proxy-bridge camera-hal-bridge pocketarch-snapshot pocketarch-gnome-clocks pocketarch-phosh-tour pocketarch-gnome-usage pocketarch-gnome-keyring rtkit pocketarch-gnome-control-center
 	pocketarch-gnome-online-accounts pocketarch-chatty pocketarch-libhandy pocketarch-gtk3 pocketarch-gtk4 pocketarch-geoclue pocketarch-xdg-desktop-portal pocketarch-sound-theme-freedesktop
-	pocketarch-torch glibc-locales lpac pocketarch-wake pocketarch-assist pocketarch-datawatch pocketarch-datausage pocketarch-kmsg pocketarch-powerhint pocketarch-auracast pocketarch-steps cups
+	pocketarch-torch glibc-locales lpac pocketarch-wake pocketarch-assist pocketarch-datawatch pocketarch-datausage pocketarch-kmsg pocketarch-powerhint pocketarch-steps cups
 	pocketarch-pdf-printer pocketarch-remote biomd biomd-fprintd biomd-session pocketarch-udfps
 	pocketarch-pinguard pocketarch-software schwupp pocketarch-send-to-tv pocketarch-multimedia pocketarch-xdg-desktop-portal-wlr
 	networkmanager-openvpn pocketarch-usb umtp-responder furios-gps-contribute

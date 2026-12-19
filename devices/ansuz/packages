@@ -26,3 +26,6 @@ mt6878-face
 # Charges without a limit and fast from the start; stopping at 80 % and slow charging are choices in
 # Settings > Power. Enables itself.
 plinius-charge
+# Share Audio, the phone as an Auracast broadcast for LE Audio receivers nearby. Needs the Broadcast
+# Code of plinius-kernel, so only here (also a dependency of the device package).
+pocketarch-auracast

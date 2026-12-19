@@ -2,7 +2,7 @@
 
 pkgname=ctwo-device
 pkgver=0.1
-pkgrel=1
+pkgrel=2
 pkgdesc="Device configuration for Motorola Edge 50 Ultra (ctwo): binder, vendor nodes, display, boot chain check"
 arch=(any)
 license=(MIT)
@@ -13,8 +13,10 @@ license=(MIT)
 depends=('pocketarch-base>=0.1' 'pocketarch-bootcheck>=0.2' hybris-gbm)
 # The users of its ueventd.rc (aid_system and the others), for health-hal-bridge and the like
 provides=(pocketarch-android-users)
-# One device package per phone: both bring /etc/gbinder.d, phoc.ini and the panel data
-conflicts=(plinius-device)
+# One device package per phone: both bring /etc/gbinder.d, phoc.ini and the panel data. Never the
+# Plinius's kernel: its hook and plinius-kernel-boot.service would write it into this phone's boot
+# partition (a package of all phones that needs it, such as pocketarch-auracast, cannot come then)
+conflicts=(plinius-device plinius-kernel)
 backup=(etc/gbinder.d/50-ctwo.conf etc/phosh/phoc.ini)
 source=(
 	50-ctwo.gbinder.conf
