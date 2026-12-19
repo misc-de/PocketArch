@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: MIT
+# AppArmor profile of the phone (plinius-apparmor), attached to the program's path: the service of
+# encrypted calls gets it whoever starts it (its user unit, D-Bus activation, a shell).
+abi <abi/4.0>,
+include <tunables/global>
+
+# pocketarch-securecall: oFono lets only this label send the offer SMS of an encrypted call and
+# receive them on port 16180 (ofono-sailfish 0005). The label is what matters here, so everything
+# is allowed except what would let another program run its code under it:
+# - no executable mappings from places a program of the user can write to (LD_PRELOAD, modules
+#   dropped into the home directory, /tmp, /dev/shm, the runtime directory);
+# - programs it starts get their own profile or none (pux), never this label; no change of
+#   profile.
+profile plinius.securecall /usr/lib/pocketarch-securecall/pocketarch-securecall flags=(attach_disconnected) {
+  /{,**} rwlkm,
+  /** pux,
+  deny @{HOME}/** m,
+  deny /tmp/** m,
+  deny /var/tmp/** m,
+  deny /dev/shm/** m,
+  deny @{run}/user/** m,
+  capability,
+  network,
+  signal,
+  ptrace,
+  unix,
+  dbus,
+  mount, remount, umount, pivot_root,
+  mqueue,
+  userns,
+  io_uring,
+}
