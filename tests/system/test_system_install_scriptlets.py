@@ -779,7 +779,7 @@ def test_benchmark_socket_right_after_the_installation(tmp_path, fake_bin, runni
 
 
 def test_every_install_script_is_tested():
-    tested = {"cups-plinius", "plinius-device", "hybris-tls-relocate", "mmsd4ofono",
+    tested = {"cups-plinius", "plinius-device", "pocketarch-base", "hybris-tls-relocate", "mmsd4ofono",
               "pocketarch-apparmor", "pocketarch-crypt", "pocketarch-desktop", "pocketarch-dnsfilter",
               "pocketarch-keyring", "pocketarch-pdf-printer", "pocketarch-pinguard", "pocketarch-security",
               "pocketarch-ssh", "pocketarch-swap", "mt6878-vdec", "pocketarch-widevine",

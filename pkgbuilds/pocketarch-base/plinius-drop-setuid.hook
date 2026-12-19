@@ -9,7 +9,7 @@ Target = lxc
 Target = util-linux
 Target = apache
 Target = libgtop
-Target = plinius-device
+Target = pocketarch-base
 
 [Action]
 Description = Removing the setuid bit from programs the phone does not need it for...

@@ -12,7 +12,7 @@ been heard on a receiver yet ([TECHNICAL.md](../TECHNICAL.md#works)). The short 
 | Layer | Package | What it does |
 |---|---|---|
 | Kernel | `plinius-kernel` (patches 0014, 0015) | reports the controller's ISO broadcaster and sync receiver; takes a Broadcast Code |
-| bluetoothd | `plinius-device` (`bluetooth-le-audio.conf`) | BlueZ's LE Audio profiles and the kernel's ISO socket |
+| bluetoothd | `pocketarch-base` (`bluetooth-le-audio.conf`) | BlueZ's LE Audio profiles and the kernel's ISO socket |
 | Broadcast | `pocketarch-auracast` | `plinius-auracast-daemon`, a user service on the session bus (`org.plinius.Auracast`) |
 | Sound | PipeWire, WirePlumber | the role `bap_bcast_source` of WirePlumber's Bluetooth monitor, LC3 |
 | Quick setting | `pocketarch-phosh` (patch 0147) | the tile "Share Audio" |

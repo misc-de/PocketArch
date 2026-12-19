@@ -7,7 +7,7 @@ import pytest
 from conftest import PKG
 from system_helpers import run
 
-SRC = PKG / "plinius-device" / "plinius-mobile-firewall"
+SRC = PKG / "pocketarch-base" / "plinius-mobile-firewall"
 
 
 class Firewall:

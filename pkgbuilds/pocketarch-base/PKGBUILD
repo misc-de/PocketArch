@@ -1,0 +1,349 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+
+pkgname=pocketarch-base
+pkgver=0.1
+pkgrel=1
+pkgdesc="What every PocketArch phone gets: SSH over USB, session defaults, service sandboxes, hardening and the start of the Halium services"
+arch=(any)
+license=(MIT)
+# What its own files need. The device package of each phone depends on it and brings what is
+# the phone's own (devices/README.md). libhybris >= 5: the TLS padding preloaded below; ccid: driver of
+# USB smart card readers and of the smart card part of security keys, pcscd (pcsclite) starts through
+# its socket, linked below; nss-mdns: .local names, the install script puts it into /etc/nsswitch.conf;
+# bluez-utils: mpris-proxy, linked below
+# Besides, the services every phone keeps over its updates (image/mkimage.sh installs them too):
+# pocketarch-freigabe: holds back updates of coupled packages; depended on here so
+#   it does not disappear together with a removable app (docs/PAKETIERUNG.md)
+# pocketarch-greeter: greetd shows it instead of agreety after a session ends (Log Out), so the phone
+#   logs in again instead of a black screen; image/mkimage.sh installs it, here for updated phones
+# pocketarch-datawatch: reconnects mobile data that is up but carries nothing (after a cell change),
+#   instead of the user switching it off and on; image/mkimage.sh installs it, here for updated phones
+# pocketarch-datausage: mobile data per SIM card and billing period, with a data warning and a data
+#   limit (Settings > Mobile Network); image/mkimage.sh installs it, here for updated phones
+# pocketarch-speech: the speech service (caller announcement in a Bluetooth headset, Settings > Sound >
+#   Speech Output); image/mkimage.sh installs it, here for updated phones. The voices stay a download
+# pocketarch-kmsg: the kernel log into the journal without the vendor drivers' status lines
+#   (50-plinius-journald.conf: ReadKMsg=no)
+# pocketarch-powerhint: the power HAL's LAUNCH mode while an app starts (new to phones installed
+#   before it)
+# pocketarch-steps: the step counter's service, shown in Settings > Health > Steps (no app of its own
+#   any more, so no longer one of the recommended apps); here, so updated phones keep it
+# pocketarch-fido-nfc: FIDO keys held to the phone (NFC) work in Firefox and ssh like ones on USB;
+#   image/mkimage.sh installs it, here for updated phones
+depends=(systemd openssh python networkmanager modemmanager 'libhybris>=0.1.0.20260624-5' lxc-android-halium bluez-utils ccid nss-mdns pocketarch-freigabe pocketarch-greeter pocketarch-datawatch pocketarch-datausage pocketarch-speech pocketarch-kmsg pocketarch-powerhint pocketarch-steps pocketarch-fido-nfc)
+# These files came with plinius-device up to 0.5-128; the hook that hides pulled-in launchers came
+# from pocketarch-apps up to 0.11-5
+conflicts=('plinius-device<0.5-129' 'pocketarch-apps<0.11-6')
+# Adds the lines to /etc/bash.bashrc that source the prompt and the aliases
+install=pocketarch-base.install
+backup=(etc/ssh/sshd_config.d/50-plinius.conf etc/security/pwquality.conf.d/50-plinius-pin.conf etc/profile.d/plinius-hybris.sh etc/ld.so.preload etc/ofono/main.conf)
+source=(
+	50-plinius.conf
+	90-plinius.gschema.override
+	skel-gtk.css
+	arch-black.png
+	plinius-backgrounds.xml
+	boot-logo-mark.png
+	boot-logo-wordmark.png
+	73-plinius-seat-late-noacl.rules
+	plinius-dev-acl
+	plinius-dev-acl.service
+	50-plinius-pin.conf
+	50-plinius-powerkey.conf
+	50-plinius-hybris.conf
+	plinius-hybris.sh
+	50-plinius-hybris-system.conf
+	ld.so.preload
+	plinius-mobile-data
+	plinius-mobile-data.service
+	50-plinius-nm.conf
+	30-pocketarch-connectivity.conf
+	plinius-connectivity-set
+	org.plinius.connectivity.policy
+	ofono-plinius.conf
+	ofono-main.conf
+	biomd-plinius.conf
+	gnss-nmea-bridge-plinius.conf
+	sensor-proxy-bridge-plinius.conf
+	audio-hal-bridge-plinius.conf
+	gsd-usb-protection-plinius.conf
+	55-plinius-media-roles.conf
+	plinius-new-device-default.lua
+	plinius-bt-hands-free-profile.lua
+	org.mobian_project.CallAudio.service
+	50-plinius-callaudio.conf
+	plinius-callaudio
+	plinius-callaudio.hook
+	plinius-android-initrc
+	lxc-android-config-plinius.conf
+	plinius-user-sessions-generator
+	plinius-polkit-helper
+	plinius-polkit-helper.hook
+	50-plinius-journald.conf
+	plinius-hide-apps
+	plinius-hide-apps.hook
+	plinius-udev-reload
+	35-systemd-udev-reload.hook
+	plinius-prompt.sh
+	plinius-aliases.sh
+	keyring-prompter-wait
+	org.gnome.keyring.SystemPrompter.service
+	82-plinius-hide-storage.rules
+	org.freedesktop.IBus.service
+	org.freedesktop.portal.IBus.service
+	60-plinius-hardening.conf
+	nfcd-sandbox.conf
+	bluebinder-sandbox.conf
+	ofono-sandbox.conf
+	cups-sandbox.conf
+	biomd-sandbox.conf
+	geoclue-sandbox.conf
+	plinius-mobile-firewall
+	plinius-drop-setuid.hook
+	plinius-drop-setuid
+	50-plinius-udisks-loop.rules
+	90-plinius-no-binder.conf
+	bluetooth-le-audio.conf
+	50-plinius-log-level.conf
+	plinius-user-agent.sh
+	plinius-user-agent.sudoers
+	LICENSE
+)
+sha256sums=('ba5e6fb7d0b0fa1b4d69cb3aff66f8a416da2da0948a4b59e8304631d0e6753d'
+            'cb87743570ebb9e2151009ec1c3c29edf813a732a6bc7b17a7fa1c76bf034768'
+            'e8923a4af103342f02bf34dbcba39360a3d2c8dd7abdaec654781fd780f6fd7b'
+            'adc194130bab90e3e6a2110e9d71c31ce996c9c6a2e5cd2cdbf1108e6921d8c6'
+            '53ddaed291ab6e4ed86fb9f7d242017c971ca877008fd44f1f875a888c757840'
+            '34075e83a93029c4a3c1caf582a63bb55db96e177c37d107b3731ea646d66ba3'
+            'b6c4b6de424d46cb7197e794429733476176a40da27a7d09821490b4822bea0c'
+            '884b46efdb8c2d3958c1b02d9bbc53a07f48a219b9cb5c749aff95536527455a'
+            '32ce5f28c5a4c33e474c57fb437ceece7fec905bf5e1773fea6f6e0291de0bd5'
+            'a8dd8c7420c0f1ee953fa478b97d54c2be5e05f3db16a9240395e9380cd0c406'
+            '14c2f9b462f82af2006d0d4e2f53eef2815f7b7664ff4518af7cc37b96772826'
+            '8ed960bac965cf6e43ba21e994576d7519a4c08d3cc48452123149df664f7875'
+            '865864b383d80635ee4ec5100410b4bbc97349ffab8b81271d8645275ae3231f'
+            '10de384119f74a14867419c6ee62f2edac6f61139e08ad229483c2602d0f611f'
+            'cd83e1d166803da32ff15bceea1079accd90c1264aef18baf68a2768b4e6f466'
+            'bb5006cf00c848b410da0252db89eb1a72ca538a692a444aeaa7475e70aa06c0'
+            '4d86a7924a324877c2b370cce22f9baf48512be65694e199720d6484504f3ffb'
+            '9099243f07ba94a278d7bcaee0780c67e96138fb6e54304b054dda02297529cb'
+            'b8b93b5580bd4b2b2187d161338329dfbd79106b120df7a70c370b4a51518743'
+            'e3737c369e25b4cbf9a1f4279fe78d1209c1c9e5b1ec407c0040982eebdfdd26'
+            'a8fe2c9afc9ded36af4a526b3bd5669c5658a95fc9f4b907d1272e8be9bf321d'
+            'a26c066cf7290c1a4fdf37e01c5a43062d74610680b4a27f7c28657c0146f196'
+            '015ed72b7cad205a077413fa69ce5c1c5a78dc9ab2acab3d6b0f45e624d12d64'
+            'e14633d5803a6bf3c8bc7ba0047b5e3c8abce611ab1d2719ada0985854716212'
+            'b2ec82bedd18b308a8a6a387c0dbc858bc42c697edddf19e3946c8536d5318af'
+            '9126be8ef857d0136f8fdf35feb87eafd90a40ba8de81a06e515844488a6d9b6'
+            '1d844b576b6891040cdd6b3ae98e4a9e392f8c0446d703361bac42a45448c2bf'
+            '445e4f93d6a998f28d79a6819bbf134aeb970e8d74255d585d56c0b5c92a3bdc'
+            'c3bcaed728683ce9c2a7cd1e6fe01551bb5ed833f64f1c4214d1a83654581c8c'
+            'b0612bf1b540426f54209ae3a3e123dc1dc31e71de5251a42c78b4b9b505e6fc'
+            'f830c7d0069c6b740e48d52298127f34ffc692ae3292efd287ed9437ecc5f425'
+            '55e54b7baa98cd4b161fc2ce9550d52930b78556dc4c18c9a3058c6c6c38858f'
+            '926221bcdd8c2248561dff07a97c3e86401c7c3db11727f02d3616b15cbb8a7b'
+            'a1a3e18d8eb6439cb06fefd52c63d908ff03bc392740a4a79486e35a55838fd2'
+            '79a24298329db013b4346868e0b935878d72e90b861245c8c94e97d638d53061'
+            '62eff5a06aa87e7d289a16dd3dce550cb50130095dc014f5503f4a3d213e719c'
+            'd5950fe8aa004283fb1c50427b46758d5cad03f616e6cd427ebbfc19d817d7a6'
+            '71d01511545255430c1081a3f349e3e0ee328e5ece1dbcdb1d87048de6eb859c'
+            '09c962c83f872ff82cfdb1f8e1f5021a6420c1ec5fc00663723ee583c6d61f5b'
+            'dbd6a07020195a9142df38111f4f35bbbab9c759468e3b9090608fed54c4ac96'
+            '316f9fac18168cb88d3181a04047a6067b14ec1c0f5f82e34f4a9c2e08411c0f'
+            'de366cd74642a3ca215de893fabbe8f1501d97b91b2a7a4f924eae561e87b940'
+            'f40799aee47b8251cfded48ac1ec90fc43d2db4948239b089b33a746618b026e'
+            '7660155bc696a5adf03fc0ed01b927b21bf9efaf9a5975ad94cc4dc0c392f24c'
+            '92d8d318a1d7305e51699d4be51deb7f1d503791901ba4c5463914ed5d60a3cd'
+            '1630fe11de8be795748b5ed3da9a5bde63ba1f617ee4cb775376659a42530d47'
+            '260b6c83346cf781e51ba4ed2a20be6aac8488cbd77d2663ba1a650e077bc23b'
+            '1cb73e0cd33877d39c0309c884768a4a4fb468ef824c46c3e11ccda582bfcbe8'
+            'bb84d979d622ca3e7e97ce8fdd769e6f0d1ac018088df866d22faf54c0136f56'
+            '77fc28388722b4db9e7b97255b12d5dcfc860dbc11cfaf326ab6068a3b2cd2d1'
+            '9b876fdc72b6b587fd287ee8605fc94898d3ddd393d0040b2e1b27c01435289c'
+            '9251f2051ced06d17578be9254a53c03801e5fe8129b8290f63f81b8e0e54de3'
+            '5f497e6a7f833df29bd9e4101a4c1b01081f721a08126f12497982db6ef92968'
+            'b85accfd7c37a135b11792327c4a370f3709df410729e3b19a8e00398ff6db0e'
+            '4535cacc62f50503f75a7af84db0a5bb3a49df0213b2fada032cf17620991717'
+            'd79d755ece319a2cd48be86d3cdbfe38fc7a118fc83d73602f64e0f20ddae12e'
+            '600fe11ecbeafbfb02075017f89cb1ac0138b4a690a374fd5800216aa919cc1b'
+            '4a8eb74a43c85ae71985d6ba788c959ba57f39f10eebd052d9989a75a3bff7f9'
+            '14f05ed9e440918e3b97ebdfe9516875d8ece9ec93fb381d872275f30a41a186'
+            'f9de00f2cb4e62a2a61a551e10935845a444b36a5702a35020bc7ecb9949c37f'
+            'e42cd59691a7222e8d36353463dd6f5dc287cf007bbac39f6b1f4132dfdb711a'
+            '00df64b358b52b08cd3b723a71b785e02c6340437eda73bb4de8aabe3af2c6a3'
+            '132da82ba621f8daba6fc738e452f885383e2e41db998ce4ad6c023ba14d8c91'
+            '868568857e79e3a9362884f0c5a0c7cae49d96282eb266d88ed7fa6286d6e123'
+            'f25d84776135779d0ad9d1a9476b275b8a3d5b04dfaaf7b620e09bc50865d7d5'
+            '2d31437ee93fa8598784e6c3752e4c8dcdb579e05a26bcf68112c690af97d895'
+            '5f77ea3a6e55fb686e68119602ebe855da2026e1cdefcdad1010c322f56c2839'
+            '3dedbaff673d1f5f0bd218e00f9fe62f1cb65ddae232350636a4332bce930674'
+            '2a24700bc7e6c6968cbd5146aac1f198cee6c213b7d7ba219b7d339282ceb39c'
+            '1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
+
+package() {
+	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
+	install -Dm644 50-plinius.conf -t "$pkgdir/etc/ssh/sshd_config.d"
+	install -Dm644 90-plinius.gschema.override -t "$pkgdir/usr/share/glib-2.0/schemas"
+	# The accent color (Arch blue, see the override) for libadwaita apps of new users
+	install -Dm644 skel-gtk.css "$pkgdir/etc/skel/.config/gtk-4.0/gtk.css"
+	# Default wallpaper (see the override), also offered in Settings
+	install -Dm644 arch-black.png -t "$pkgdir/usr/share/backgrounds/plinius"
+	install -Dm644 plinius-backgrounds.xml "$pkgdir/usr/share/gnome-background-properties/plinius.xml"
+	# Device access for the active session (uaccess) only where /dev holds ACLs: without them the
+	# builtin only logs errors, so plinius-dev-acl then puts a 73-seat-late.rules without it in /run
+	install -Dm644 73-plinius-seat-late-noacl.rules "$pkgdir/usr/lib/plinius/udev/73-seat-late-noacl.rules"
+	install -Dm755 plinius-dev-acl -t "$pkgdir/usr/lib/plinius"
+	install -Dm644 plinius-dev-acl.service -t "$pkgdir/usr/lib/systemd/system"
+	install -d "$pkgdir/usr/lib/systemd/system/sysinit.target.wants"
+	ln -s ../plinius-dev-acl.service "$pkgdir/usr/lib/systemd/system/sysinit.target.wants/"
+	install -Dm644 50-plinius-powerkey.conf -t "$pkgdir/usr/lib/systemd/logind.conf.d"
+	# PIN rules for GNOME Settings' password dialog (libpwquality): at least 6 digits
+	install -Dm644 50-plinius-pin.conf -t "$pkgdir/etc/security/pwquality.conf.d"
+	# Every process: keeps glibc's static TLS off the bionic slots the vendor's GPU driver uses (libhybris)
+	install -Dm644 ld.so.preload -t "$pkgdir/etc"
+	# Logo while the session starts, instead of phoc's spinner (pocketarch-phoc 0004): the Arch Linux
+	# logo (trademark: https://terms.archlinux.org/docs/trademark-policy/), mark and wordmark
+	install -Dm644 boot-logo-mark.png "$pkgdir/usr/share/plinius/boot-logo/mark.png"
+	install -Dm644 boot-logo-wordmark.png "$pkgdir/usr/share/plinius/boot-logo/wordmark.png"
+	install -Dm644 50-plinius-nm.conf -t "$pkgdir/usr/lib/NetworkManager/conf.d"
+	# The connection check asks the project's own server (no log), not Arch's
+	install -Dm644 30-pocketarch-connectivity.conf -t "$pkgdir/usr/lib/NetworkManager/conf.d"
+	# NetworkManager's connection check off or with another server, from Settings > Privacy >
+	# Automatic Connections (pkexec, no password; writes /etc/NetworkManager/conf.d)
+	install -Dm755 plinius-connectivity-set -t "$pkgdir/usr/lib/plinius"
+	install -Dm644 org.plinius.connectivity.policy -t "$pkgdir/usr/share/polkit-1/actions"
+	# Mobile data on a new phone at once: the first access point of a SIM from oFono's context
+	install -Dm755 plinius-mobile-data -t "$pkgdir/usr/lib/plinius"
+	install -Dm644 plinius-mobile-data.service -t "$pkgdir/usr/lib/systemd/system"
+	install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
+	ln -s ../plinius-mobile-data.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
+	# BlueZ with LE Audio and the kernel's ISO socket (Auracast)
+	install -Dm644 bluetooth-le-audio.conf "$pkgdir/usr/lib/systemd/system/bluetooth.service.d/50-plinius-le-audio.conf"
+	# Play, pause and next from a car or headset (AVRCP) reach the media players: BlueZ only knows
+	# players registered with it, and mpris-proxy does that for MPRIS. Arch ships the unit disabled
+	install -d "$pkgdir/usr/lib/systemd/user/default.target.wants"
+	ln -s ../mpris-proxy.service "$pkgdir/usr/lib/systemd/user/default.target.wants/"
+	# Smart cards and the smart card part of security keys: pcscd starts on first use through its
+	# socket. Arch ships the socket disabled
+	install -d "$pkgdir/usr/lib/systemd/system/sockets.target.wants"
+	ln -s ../pcscd.socket "$pkgdir/usr/lib/systemd/system/sockets.target.wants/"
+	# Mobile network: ofono after the container (its radio HAL runs there)
+	# Mobile data on the SIM that is there, with two slots oFono picks none by itself
+	install -Dm644 ofono-main.conf "$pkgdir/etc/ofono/main.conf"
+	install -Dm644 ofono-plinius.conf "$pkgdir/usr/lib/systemd/system/ofono.service.d/plinius.conf"
+	# biomd goes down and up with the Android container, whose fingerprint HAL it uses
+	install -Dm644 biomd-plinius.conf "$pkgdir/usr/lib/systemd/system/biomd.service.d/plinius.conf"
+	# Sandboxes for the services that parse input from outside (docs/DIENSTE-HAERTEN.md)
+	local _unit
+	for _unit in nfcd bluebinder ofono cups biomd geoclue; do
+		install -Dm644 $_unit-sandbox.conf \
+			"$pkgdir/usr/lib/systemd/system/$_unit.service.d/10-plinius-sandbox.conf"
+	done
+	# GPS: gnss-nmea-bridge after the container
+	install -Dm644 gnss-nmea-bridge-plinius.conf \
+		"$pkgdir/usr/lib/systemd/system/gnss-nmea-bridge.service.d/plinius.conf"
+	# Audio: audio-hal-bridge with the HAL in the vendor namespace
+	install -Dm644 audio-hal-bridge-plinius.conf \
+		"$pkgdir/usr/lib/systemd/user/audio-hal-bridge.service.d/plinius.conf"
+	# GNOME's USB protection only with USBGuard (else a failed attempt at every lock and unlock)
+	install -Dm644 gsd-usb-protection-plinius.conf \
+		"$pkgdir/usr/lib/systemd/user/org.gnome.SettingsDaemon.UsbProtection.service.d/plinius.conf"
+	# Role based volumes (media, notifications, calls, alarms, ringtones, alerts), each a share
+	# of the output; Arch builds feedbackd without its media-roles option
+	install -Dm644 55-plinius-media-roles.conf -t "$pkgdir/usr/share/wireplumber/wireplumber.conf.d"
+	# A Bluetooth or USB audio device that connects becomes the default
+	install -Dm644 plinius-new-device-default.lua "$pkgdir/usr/share/wireplumber/scripts/plinius/new-device-default.lua"
+	# Hands-free on a Bluetooth headset only while audio-hal-bridge needs it
+	install -Dm644 plinius-bt-hands-free-profile.lua "$pkgdir/usr/share/wireplumber/scripts/plinius/bt-hands-free-profile.lua"
+	# Call audio (callaudiod's D-Bus API) from audio-hal-bridge
+	install -Dm644 org.mobian_project.CallAudio.service -t "$pkgdir/usr/share/plinius/dbus-1/services"
+	install -Dm644 50-plinius-callaudio.conf -t "$pkgdir/usr/lib/environment.d"
+	install -Dm644 plinius-callaudio.hook -t "$pkgdir/usr/share/libalpm/hooks"
+	install -Dm755 plinius-callaudio -t "$pkgdir/usr/share/libalpm/scripts"
+	# Sensors: sensor-proxy-bridge after the container
+	install -Dm644 sensor-proxy-bridge-plinius.conf \
+		"$pkgdir/usr/lib/systemd/system/sensor-proxy-bridge.service.d/plinius.conf"
+	# libhybris environment: user sessions, login shells, system services
+	install -Dm644 50-plinius-hybris.conf -t "$pkgdir/usr/lib/environment.d"
+	install -Dm644 plinius-hybris.sh -t "$pkgdir/etc/profile.d"
+	# pacman in a terminal, also under sudo, sends User-Agent "Plinius Arch Linux"
+	install -Dm644 plinius-user-agent.sh -t "$pkgdir/etc/profile.d"
+	# sudoers.d with sudo's own mode 750: install -D would make it 755, and pacman warns about
+	# the difference at every update
+	install -dm750 "$pkgdir/etc/sudoers.d"
+	install -Dm440 plinius-user-agent.sudoers "$pkgdir/etc/sudoers.d/plinius-user-agent"
+	# Bash prompt: the user name in the accent color, sourced by /etc/bash.bashrc (see .install)
+	install -Dm644 plinius-prompt.sh "$pkgdir/usr/lib/plinius/bash-prompt.sh"
+	# Default aliases (ll, l, .., rm -i ...), sourced by /etc/bash.bashrc the same way
+	install -Dm644 plinius-aliases.sh "$pkgdir/usr/lib/plinius/bash-aliases.sh"
+	# Keyring prompt at boot in phosh's style instead of gcr's bare window: a session service of
+	# the same name that waits for phosh, found first like the call audio one above
+	install -Dm755 keyring-prompter-wait -t "$pkgdir/usr/lib/plinius"
+	install -Dm644 org.gnome.keyring.SystemPrompter.service -t "$pkgdir/usr/share/plinius/dbus-1/services"
+	# iBus stays installed for gnome-shell and libibus, but no longer starts
+	install -Dm644 org.freedesktop.IBus.service org.freedesktop.portal.IBus.service \
+		-t "$pkgdir/usr/share/plinius/dbus-1/services"
+	install -Dm644 50-plinius-hybris-system.conf "$pkgdir/usr/lib/systemd/system.conf.d/50-plinius-hybris.conf"
+	# Container start without the 5 s wait for keystore2 in Android's init.rc
+	install -Dm755 plinius-android-initrc -t "$pkgdir/usr/lib/plinius"
+	install -Dm644 lxc-android-config-plinius.conf \
+		"$pkgdir/usr/lib/systemd/system/lxc-android-config.service.d/plinius.conf"
+	# The phone's own partitions and Android's images stay out of Files, after 80-udisks2.rules
+	install -Dm644 82-plinius-hide-storage.rules -t "$pkgdir/usr/lib/udev/rules.d"
+	# Attaching a disk image takes the PIN, so no app can mount a prepared filesystem unseen
+	install -Dm644 50-plinius-udisks-loop.rules -t "$pkgdir/usr/share/polkit-1/rules.d"
+	# Login without waiting for NetworkManager (network.target)
+	install -Dm755 plinius-user-sessions-generator -t "$pkgdir/usr/lib/systemd/system-generators"
+	# polkit password checks: the kernel (6.1) lacks the pidfd sockets of polkit's agent helper
+	# socket, so it is masked and a pacman hook makes the helper setuid (see the script)
+	install -d "$pkgdir/etc/systemd/system"
+	ln -s /dev/null "$pkgdir/etc/systemd/system/polkit-agent-helper.socket"
+	install -Dm755 plinius-polkit-helper -t "$pkgdir/usr/share/libalpm/scripts"
+	install -Dm644 plinius-polkit-helper.hook -t "$pkgdir/usr/share/libalpm/hooks"
+	# No setuid bit on programs the phone does not use (ksu, mount.cifs, lxc-user-nic,
+	# chfn, chsh, suexec, libgtop_server2)
+	install -Dm644 plinius-drop-setuid.hook -t "$pkgdir/usr/share/libalpm/hooks"
+	install -Dm755 plinius-drop-setuid -t "$pkgdir/usr/share/libalpm/scripts"
+	# No binder for services that read the network or the radio and do not need it
+	local unit
+	for unit in cups bluetooth wpa_supplicant ModemManager geoclue plinius-netlogd; do
+		install -Dm644 90-plinius-no-binder.conf -t "$pkgdir/usr/lib/systemd/system/$unit.service.d"
+	done
+	# Launchers other packages pull in (developer tools, stoken via openconnect, CUPS's web
+	# interface) hidden from the app grid, on every install and upgrade of those packages
+	install -Dm755 plinius-hide-apps -t "$pkgdir/usr/share/libalpm/scripts"
+	install -Dm644 plinius-hide-apps.hook -t "$pkgdir/usr/share/libalpm/hooks"
+	# Updates that touch udev rules: no error from drivers that refuse "change" (see the script)
+	install -Dm755 plinius-udev-reload -t "$pkgdir/usr/share/libalpm/scripts"
+	install -Dm644 35-systemd-udev-reload.hook -t "$pkgdir/etc/pacman.d/hooks"
+	# Not on a phone. iio-sensor-proxy: sensor-proxy-bridge owns its bus name, systemd refused
+	# the pair at every boot. IBus: Stevia is the input method, its daemons took 22 MB. bluez.conf
+	# only loads crypto_user, which these kernels do not have.
+	install -d "$pkgdir/etc/systemd/user" "$pkgdir/etc/modules-load.d"
+	ln -s /dev/null "$pkgdir/etc/systemd/system/iio-sensor-proxy.service"
+	ln -s /dev/null "$pkgdir/etc/systemd/user/org.freedesktop.IBus.session.GNOME.service"
+	ln -s /dev/null "$pkgdir/etc/modules-load.d/bluez.conf"
+	# archlinux-keyring's weekly refresh of Arch's packager keys from openpgpkey.archlinux.org:
+	# every package here is signed by Arch Linux ARM's build key (archlinuxarm-keyring) or ours,
+	# never by an Arch packager, so the refresh only told Arch's server about every phone
+	ln -s /dev/null "$pkgdir/etc/systemd/system/archlinux-keyring-wkd-sync.timer"
+	# Kernel hardening without a cost in daily use (Lynis audit, docs/SICHERHEIT.md)
+	install -Dm644 60-plinius-hardening.conf -t "$pkgdir/usr/lib/sysctl.d"
+	# No connections from the internet over mobile data (the IMS interface for VoLTE stays open);
+	# also before the connection is up, through pre-up.d
+	install -Dm755 plinius-mobile-firewall "$pkgdir/usr/lib/NetworkManager/dispatcher.d/10-plinius-mobile-firewall"
+	install -d "$pkgdir/usr/lib/NetworkManager/dispatcher.d/pre-up.d"
+	ln -s ../10-plinius-mobile-firewall "$pkgdir/usr/lib/NetworkManager/dispatcher.d/pre-up.d/"
+	# Journal size on the memory card
+	install -Dm644 50-plinius-journald.conf -t "$pkgdir/usr/lib/systemd/journald.conf.d"
+	# What our services write to stdout and stderr stays in the journal (stored at notice)
+	install -Dm644 50-plinius-log-level.conf -t "$pkgdir/usr/lib/systemd/system/plinius-.service.d"
+	install -Dm644 50-plinius-log-level.conf -t "$pkgdir/usr/lib/systemd/user/plinius-.service.d"
+	for _unit in gnss-nmea-bridge sensor-proxy-bridge vibrator-ff-bridge health-hal-bridge nfc-hal-bridge \
+		wifi-calling-bridge waydroid-plinius-screen; do
+		install -Dm644 50-plinius-log-level.conf -t "$pkgdir/usr/lib/systemd/system/$_unit.service.d"
+	done
+	for _unit in audio-hal-bridge camera-hal-bridge mmsd-sim-gate firefox-preload pocketarch-securecall; do
+		install -Dm644 50-plinius-log-level.conf -t "$pkgdir/usr/lib/systemd/user/$_unit.service.d"
+	done
+}

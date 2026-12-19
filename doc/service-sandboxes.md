@@ -5,7 +5,7 @@ Every service that parses input from outside, holds secrets or drives hardware t
 systemd sandbox that gives it only what it was measured to need. Services of our own carry the
 options in their `.service` file; upstream services get a drop-in
 (`<service>.service.d/10-plinius-sandbox.conf`, sources `<service>-sandbox.conf` in
-`plinius-device` and `pocketarch-wpa_supplicant`), and the upstream unit stays as it is.
+`pocketarch-base` and `pocketarch-wpa_supplicant`), and the upstream unit stays as it is.
 
 ## The services
 
@@ -16,12 +16,12 @@ files that root owns.
 | Service | Package | Runs as, caps | Network | Devices |
 |---|---|---|---|---|
 | wpa_supplicant | `pocketarch-wpa_supplicant` | root, NET_ADMIN NET_RAW | Unix, Netlink, Packet, Inet | `/dev/rfkill` |
-| ofono | `plinius-device` (drop-in) | starts as root with SETUID SETGID CHOWN FOWNER DAC_READ_SEARCH NET_ADMIN NET_RAW, then `aid_radio` with NET_ADMIN NET_RAW | Unix, Netlink, Inet | binder |
-| nfcd | `plinius-device` (drop-in) | `nfc`, none | none | binder, hwbinder |
-| bluebinder | `plinius-device` (drop-in) | upstream's capabilities, plus a read-only system | – | – |
-| cups | `plinius-device` (drop-in) | root, 9 caps (files, spool, port 631) | Unix, Netlink, Inet | USB printers |
-| geoclue | `plinius-device` (drop-in) | none, besides its AppArmor profile | Unix, Netlink, Inet | – |
-| biomd | `plinius-device` (drop-in) | none | none | binder, hwbinder |
+| ofono | `pocketarch-base` (drop-in) | starts as root with SETUID SETGID CHOWN FOWNER DAC_READ_SEARCH NET_ADMIN NET_RAW, then `aid_radio` with NET_ADMIN NET_RAW | Unix, Netlink, Inet | binder |
+| nfcd | `pocketarch-base` (drop-in) | `nfc`, none | none | binder, hwbinder |
+| bluebinder | `pocketarch-base` (drop-in) | upstream's capabilities, plus a read-only system | – | – |
+| cups | `pocketarch-base` (drop-in) | root, 9 caps (files, spool, port 631) | Unix, Netlink, Inet | USB printers |
+| geoclue | `pocketarch-base` (drop-in) | none, besides its AppArmor profile | Unix, Netlink, Inet | – |
+| biomd | `pocketarch-base` (drop-in) | none | none | binder, hwbinder |
 | plinius-pinguard | `pocketarch-pinguard` | none | none | none |
 | plinius-faced | `mt6878-face` | DAC_READ_SEARCH | none | binder, hwbinder, vndbinder, NPU, ashmem, GPU, dma-heap, pmsg |
 | gnss-nmea-bridge | `gnss-nmea-bridge` | own user, group `geoclue`, none | none | binder |

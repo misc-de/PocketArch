@@ -16,7 +16,7 @@ checks below, on [emergency-calls.md](emergency-calls.md).
 | Part | Package | What it does |
 |---|---|---|
 | `change_profile` only for system accounts | `plinius-kernel` | an unconfined process of a person cannot choose an AppArmor profile |
-| `kernel.yama.ptrace_scope = 2` | `plinius-device` | only root may trace a process |
+| `kernel.yama.ptrace_scope = 2` | `pocketarch-base` | only root may trace a process |
 | AppArmor profiles | `pocketarch-apparmor`, `pocketarch-waydroid` | confinements of services, and labels for the programs services trust |
 | Consent for SMS, calls and USSD | `ofono2mm`, `pocketarch-appaccess` | a program without a trusted label that uses ModemManager's API gets a question on the phone |
 | Who may change oFono | `ofono-sailfish` | only root and named labels change anything through oFono directly; reading stays open |
@@ -51,7 +51,7 @@ in `aa_change_profile()` (after the request is known, before any label is parsed
 
 ### Kernel settings
 
-`plinius-device` installs `60-plinius-hardening.conf` to `/usr/lib/sysctl.d`:
+`pocketarch-base` installs `60-plinius-hardening.conf` to `/usr/lib/sysctl.d`:
 
 | Setting | Value | Why |
 |---|---|---|

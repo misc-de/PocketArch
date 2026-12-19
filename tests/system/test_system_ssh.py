@@ -18,7 +18,7 @@ HOSTKEYS = PKG / "pocketarch-ssh" / "plinius-ssh-hostkeys"
 SHIPPED_CONF = (PKG / "pocketarch-ssh" / "plinius-ssh.conf").read_text()
 HOSTKEYS_CONF = (PKG / "pocketarch-ssh" / "30-plinius-hostkeys.conf").read_text()
 CRYPTO_CONF = (PKG / "pocketarch-ssh" / "20-plinius-crypto.conf").read_text()
-DEVICE_CONF = (PKG / "plinius-device" / "50-plinius.conf").read_text()
+DEVICE_CONF = (PKG / "pocketarch-base" / "50-plinius.conf").read_text()
 # /etc/pam.d/sshd and /etc/ssh/sshd_config.d/99-archlinux.conf as openssh ships them
 ARCH_PAM = ("#%PAM-1.0\n\nauth      include   system-remote-login\n"
             "account   include   system-remote-login\npassword  include   system-remote-login\n"

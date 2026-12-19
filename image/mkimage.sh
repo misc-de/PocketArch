@@ -304,9 +304,9 @@ check_host
 #   user's home only (Settings > Health > Steps).
 # pocketarch-auracast: Share Audio, the phone as an Auracast broadcast for LE Audio receivers nearby.
 # pocketarch-kmsg: the kernel log into the journal without the vendor drivers' status lines
-#   (journald itself does not read it, ReadKMsg=no in plinius-device).
+#   (journald itself does not read it, ReadKMsg=no in pocketarch-base).
 # cups: printing (Settings > Printers); avahi (its dependency) finds network printers, nss-mdns
-#   (from plinius-device) resolves their .local names, cups-pk-helper comes with Settings.
+#   (from pocketarch-base) resolves their .local names, cups-pk-helper comes with Settings.
 #   Both services are enabled below.
 # pocketarch-pdf-printer: "Print to PDF" (cups-pdf), never the default next to a real printer.
 # pocketarch-remote: the phone as Bluetooth touchpad and keyboard for another computer
@@ -348,7 +348,7 @@ check_host
 # plinius-crypt-ramdisk: the programs of that prompt; an update reaches the ramdisk through a trial start.
 # pocketarch-satellite: tells when the phone is on a satellite network (Starlink Direct to Cell and
 #   alike), meters the connection meanwhile and says what works; Phosh shows a satellite then.
-# vim: the editor in the terminal ("vi" starts it, alias of plinius-device).
+# vim: the editor in the terminal ("vi" starts it, alias of pocketarch-base).
 # pocketarch-greeter: with more than one account (Settings > Accounts > Local Accounts > Add) the phone
 #   starts with an account picker in front of Phosh; with one it logs in at once as before.
 # flatpak: apps from outside the Arch repositories; no remote is set up by default.
@@ -358,6 +358,8 @@ check_host
 #   provider (.ovpn import in Settings). networkmanager-openconnect (company and university VPNs)
 #   is not in the image but can be installed; its login window runs from Phosh (pocketarch-phosh
 #   patch 0020).
+# pocketarch-base: the configuration every phone gets (SSH, session defaults, service sandboxes,
+#   hardening, the start of the Halium services); the device package depends on it as well.
 # hybris-tls-relocate: moves Firefox's own TLS off bionic's TLS slots, else Mali's GL driver
 #   crashes it (pacman hook, also after Firefox updates).
 # pocketarch-health: self-test after each boot (timer); pocketarch-rollback: take back the last update.
@@ -400,7 +402,7 @@ check_host
 # gvfs-mtp, gvfs-smb: cameras and phones on USB, Windows and NAS shares in Files (Nautilus).
 # pocketarch-gnome-user-share: File Sharing in Settings > Remote Access (and its quick setting), the
 #   Public folder over WebDAV for computers on the networks chosen there (gsd-sharing starts it
-#   only on those), off until switched on, only with a password (plinius-device) and only from
+#   only on those), off until switched on, only with a password (pocketarch-base) and only from
 #   local addresses; Apache with mod_dnssd, about 13 MB.
 # pocketarch-headset, pocketarch-gnome-bluetooth, openscq30-cli: the settings of Bluetooth headphones on
 #   their device page in Settings (codec, an equalizer per device on the phone, the headphones' own
@@ -411,7 +413,7 @@ check_host
 # wf-recorder: records the screen to a video file from the terminal (wlr-screencopy of phoc).
 # All of them enable their services themselves. These are the packages of every phone; what only one
 # model gets (device configuration, kernel, its chip's drivers) is in devices/DEVICE/packages.
-packages=(base openssh sudo hybris-tls-relocate
+packages=(base openssh sudo pocketarch-base hybris-tls-relocate
 	pocketarch-phosh pocketarch-phoc pocketarch-stevia greetd which gnome-backgrounds gnome-console noto-fonts noto-fonts-emoji adwaita-fonts
 	networkmanager pocketarch-wpa_supplicant dnsmasq iptables-legacy iw bluez bluez-utils bluebinder feedbackd vibrator-ff-bridge
 	ofono-sailfish ofono-binder-plugin ofono2mm nfcd nfcd-binder-plugin gnss-nmea-bridge audio-hal-bridge
@@ -604,7 +606,7 @@ ns_run '
 	# greetd logs the user straight into Phosh, which locks itself with the PIN. The variables a
 	# display manager would take from phosh.desktop (without XDG_CURRENT_DESKTOP, apps with
 	# OnlyShowIn=GNOME are missing). phoc renders on the GPU; its EGL setup comes from
-	# plinius-device (system.conf.d, ld.so.preload).
+	# pocketarch-base (system.conf.d, ld.so.preload).
 	cat > "$t/etc/greetd/config.toml" <<-EOF
 		[terminal]
 		vt = 1

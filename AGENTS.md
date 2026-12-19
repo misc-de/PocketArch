@@ -68,7 +68,8 @@ image/mkimage.sh -a build/ut/04112026/android/android-rootfs.img -P -k ~/.ssh/id
 | `pkgbuilds/<pkg>/` | one PKGBUILD per package with its patches and own sources (C, Python, shell) |
 | `pkgbuilds/pocketarch-*/` | what every phone gets: our own programs, and patched upstream apps (phoc, Phosh, GNOME Settings, Snapshot, Stevia, …), rebased on each upstream release |
 | `pkgbuilds/mt6878-*/`, `pkgbuilds/plinius-*/` | what only this chip or only this phone gets (names: [devices/README.md](devices/README.md#names-of-packages)) |
-| `pkgbuilds/plinius-device/` | device configuration: udev, systemd units, firmware paths |
+| `pkgbuilds/pocketarch-base/` | configuration every phone gets: SSH, session defaults, service sandboxes, hardening, the start of the Halium services |
+| `pkgbuilds/plinius-device/` | the Plinius's own configuration: udev rules, binder, Android container overlays, firmware paths |
 | `devices/<codename>/` | one directory per phone: Halium generation, its own packages, pinned files ([devices/README.md](devices/README.md)) |
 | `halium/` | what a Halium generation (14, 16) means for every phone of it |
 | `image/` | `mkimage.sh` (the image), QEMU preview and its tests |

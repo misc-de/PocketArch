@@ -16,7 +16,7 @@ the panel is on [hardware.md](hardware.md#display-and-brightness), the always-on
 | Vulkan | `hybris-vulkan` | an ICD for the Khronos loader that hands the calls to Android's Vulkan driver, with Wayland WSI of its own |
 | Desktop OpenGL | `gl4es` | OpenGL up to 2.1 on GLES 2, for programs started with `gl4es <program>` |
 | TLS slots | `libhybris` (`libhybris-tls-padding.so`), `hybris-tls-relocate` | keep glibc's thread-local storage off the slots Android code reads directly |
-| Device settings | `plinius-device` | environment, Halium overlays, GPU clock, `phoc.ini` |
+| Device settings | `pocketarch-base`, `plinius-device` | environment (base); Halium overlays, GPU clock, `phoc.ini` (device) |
 
 ## The way of a frame
 
@@ -100,7 +100,7 @@ Android libraries read the bionic TLS slots 2 to 7 straight from the thread poin
 GL context among them). Under glibc these bytes are the start of the static TLS, the block of the
 first module that has one.
 
-- `libhybris-tls-padding.so`, preloaded through `/etc/ld.so.preload` (`plinius-device`), reserves
+- `libhybris-tls-padding.so`, preloaded through `/etc/ld.so.preload` (`pocketarch-base`), reserves
   exactly these slots as the first block. `HYBRIS_TLS_PADDING_DEBUG=1` reports whether it got them.
 - An executable with TLS of its own comes first anyway. `hybris-tls-relocate` raises the alignment
   of its `PT_TLS` to 64, so glibc puts the block at `tp+64`, and adds the shift to every

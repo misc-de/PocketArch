@@ -84,7 +84,7 @@ Current Arch userspace runs on a 6.1 kernel and next to bionic libraries. Where 
 packages work around it instead of rebuilding the upstream packages:
 
 - **polkit's password helper** (kernel 6.1). polkit runs its agent helper through
-  `polkit-agent-helper.socket`, which needs `SO_PEERPIDFD` (Linux 6.5). `plinius-device` masks
+  `polkit-agent-helper.socket`, which needs `SO_PEERPIDFD` (Linux 6.5). `pocketarch-base` masks
   the socket, so the agents start the helper directly, and a pacman hook (`plinius-polkit-helper`)
   makes the helper setuid root again after every install or upgrade of polkit.
 - **Thread-local storage** (bionic). bionic code reads its TLS slots straight from the thread

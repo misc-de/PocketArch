@@ -1,6 +1,6 @@
 # Plinius: bash prompt "user@host:path$ " as on the build host, the user name in bold and in the
 # accent color of the desktop; host and full path stay in the terminal's own color. Sourced by
-# /etc/bash.bashrc for interactive shells (device-volla-ansuz.install adds that line).
+# /etc/bash.bashrc for interactive shells (pocketarch-base.install adds that line).
 #
 # Only Arch's default prompt '[\u@\h \W]\$ ' is replaced, so a prompt of one's own in ~/.bashrc
 # stays. ~/.bashrc of Arch's skeleton sets that default again after this file has run, so the

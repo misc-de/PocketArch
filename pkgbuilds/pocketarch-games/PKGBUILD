@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-games
 pkgver=0.1
-pkgrel=4
+pkgrel=5
 pkgdesc="Plinius game emulators: RetroArch with phone defaults, touch gamepad and common systems"
 arch=(any)
 license=(MIT)
@@ -25,7 +25,7 @@ depends=(
 	# PSP: own app with its own touch controls
 	ppsspp
 	# The hook below uses its launcher hiding script
-	plinius-device
+	pocketarch-base
 )
 optdepends=('libretro-shaders-glsl: picture filters such as CRT scanlines'
 	'pocketarch-dos-installer: MS-DOS games and point-and-click adventures (DOSBox, ScummVM)'

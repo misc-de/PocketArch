@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-dos-installer
 pkgver=0.1
-pkgrel=20
+pkgrel=21
 pkgdesc="Installs MS-DOS games from floppy disk images, CDs, archives or GOG installers, each with a launcher and the game's icon"
 arch=(any)
 license=(MIT)
@@ -92,7 +92,7 @@ depends=(python python-gobject gtk4 libadwaita dosbox scummvm 7zip innoextract
 	# The signed list of games: gpgv and the key of the package repository
 	gnupg pocketarch-keyring
 	# The hook uses its launcher hiding script
-	plinius-device
+	pocketarch-base
 	# Stick and buttons on the screen while a game runs
 	'pocketarch-touch-controls>=0.1-9'
 	# The games' sandbox, and GL in software inside it

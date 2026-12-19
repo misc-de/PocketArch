@@ -45,7 +45,7 @@ project has one of its own.
 
 `lxc-android-config.service` (`lxc-android-halium`) starts Android's init with the vendor
 partitions in a container. Every bridge to a HAL is ordered after it in a drop-in of
-`plinius-device` (`After=`/`Requires=`, `BindsTo=` for biomd, which does not notice a restart of the
+`pocketarch-base`, of `plinius-device` for bluebinder and nfcd (`After=`/`Requires=`, `BindsTo=` for biomd, which does not notice a restart of the
 container otherwise).
 
 - **Binder.** `/etc/gbinder.d/50-plinius.conf` sets `ApiLevel=34`, so libgbinder speaks Android 14's
@@ -307,7 +307,7 @@ The vendor's legacy HAL `audio.primary.mediatek.so` runs inside `audio-hal-bridg
 next to PipeWire, through libhybris.
 
 - It loads only in the vendor linker namespace (`HYBRIS_USE_VENDOR_NAMESPACE=1`, VNDK first in the
-  path; drop-in of `plinius-device`). The user needs the groups `aid_audio` and `aid_media`.
+  path; drop-in of `pocketarch-base`). The user needs the groups `aid_audio` and `aid_media`.
 - The HAL paces both directions: a thread per direction blocks in its `write()`/`read()` and drives
   the PipeWire graph, one cycle per HAL block. A stream without a client goes to standby, which
   switches its amplifier or microphone path off.
@@ -327,7 +327,7 @@ next to PipeWire, through libhybris.
 The voice of a mobile call runs inside the device between modem and codec, past PipeWire. The HAL
 only has to be in call mode and routed. `audio-hal-bridge` serves callaudiod's D-Bus API
 (`org.mobian_project.CallAudio`: `SelectMode`, `EnableSpeaker`, `MuteMic`), which GNOME Calls uses;
-`plinius-device` makes every activation of that name start the bridge.
+`pocketarch-base` makes every activation of that name start the bridge.
 
 - The call volume is MediaTek's speech downlink gain (`set_voice_volume`), 7 steps, stored in
   `~/.local/state/audio-hal-bridge/call-volume` (step 6 by default). During a call the volume keys

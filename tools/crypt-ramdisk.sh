@@ -77,7 +77,7 @@ else
 		[[ -n $f ]] || die "no package $2 in $1"
 		bsdtar -xf "$f" -C "$sysroot" --exclude '.*'
 	}
-	for p in buffybox pocketarch-progress pocketarch-crypt pocketarch-security plinius-device; do
+	for p in buffybox pocketarch-progress pocketarch-crypt pocketarch-security pocketarch-base; do
 		extract_pkg "$PKGS" "$p"
 	done
 	# Whatever make-parts reports as missing belongs in this list (and in the makedepends of

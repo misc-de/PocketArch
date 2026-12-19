@@ -2,7 +2,7 @@
 # (device-volla-ansuz/50-plinius-log-level.conf). The journal stores only notice and above
 # (50-plinius-journald.conf), systemd gives a line without a "<N>" prefix info: without the
 # drop-in, what a failing service wrote (g_printerr(), a Python traceback, echo >&2) was lost.
-# The package() of plinius-device runs for real into tmp_path; every service unit of the
+# The package() of pocketarch-base runs for real into tmp_path; every service unit of the
 # tree has to get the drop-in, through the prefix plinius- or by its own name.
 
 import re
@@ -13,8 +13,8 @@ import pytest
 
 from conftest import PKG, REPO, git_files
 
-DEVICE = PKG / "plinius-device"
-DROPIN = DEVICE / "50-plinius-log-level.conf"
+BASE = PKG / "pocketarch-base"
+DROPIN = BASE / "50-plinius-log-level.conf"
 LEVELS = ["emerg", "alert", "crit", "err", "warning", "notice", "info", "debug"]
 # Services of the tree that keep systemd's default: the Android container's init writes its
 # boot lines there, which the journal is meant to leave out
@@ -38,10 +38,10 @@ def settings(path):
 
 @pytest.fixture(scope="module")
 def installed(tmp_path_factory):
-    """The files package() of plinius-device installs, below their pkgdir"""
-    base = tmp_path_factory.mktemp("device")
+    """The files package() of pocketarch-base installs, below their pkgdir"""
+    base = tmp_path_factory.mktemp("base")
     src = base / "src"
-    shutil.copytree(DEVICE, src, symlinks=False)
+    shutil.copytree(BASE, src, symlinks=False)
     pkgdir = base / "pkg"
     r = subprocess.run(["bash", "-c", 'set -e; source PKGBUILD; srcdir=$PWD; pkgdir=$1; package',
                         "bash", str(pkgdir)], cwd=src, capture_output=True, text=True)
@@ -72,7 +72,7 @@ def test_plain_output_is_stored_at_notice():
 
 
 def test_the_level_is_one_the_journal_keeps():
-    journal = settings(DEVICE / "50-plinius-journald.conf")["Journal"]
+    journal = settings(BASE / "50-plinius-journald.conf")["Journal"]
     stored = LEVELS.index(journal["MaxLevelStore"])
     assert LEVELS.index(settings(DROPIN)["Service"]["SyslogLevel"]) <= stored
     # systemd's own default for such lines would be lost: the drop-in is needed at all

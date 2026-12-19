@@ -391,11 +391,11 @@ def test_the_shipped_list_is_well_formed():
 # ---- Wiring ----
 
 def test_journald_leaves_the_kernel_log_to_the_service():
-    conf = (PKG / "plinius-device" / "50-plinius-journald.conf").read_text()
+    conf = (PKG / "pocketarch-base" / "50-plinius-journald.conf").read_text()
     assert re.search(r"^ReadKMsg=no$", conf, re.M)
     # The vendor drivers' emerg status lines must not reach every open terminal through wall
     assert re.search(r"^ForwardToWall=no$", conf, re.M)
-    device = (PKG / "plinius-device" / "PKGBUILD").read_text()
+    device = (PKG / "pocketarch-base" / "PKGBUILD").read_text()
     assert re.search(r"^depends=\(.*\bpocketarch-kmsg\b", device, re.M)
     unit = (PKG / "pocketarch-kmsg" / "plinius-kmsg.service").read_text()
     for line in ("DefaultDependencies=no", "After=systemd-journald.socket", "Before=sysinit.target",

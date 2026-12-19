@@ -2160,7 +2160,7 @@ def schemas(tmp_path, monkeypatch):
     d.mkdir()
     shutil.copy(PKG / "pocketarch-ambient/org.plinius.ambient.gschema.xml", d)
     shutil.copy(PKG / "pocketarch-phosh/org.plinius.appearance.gschema.xml", d)
-    shutil.copy(PKG / "plinius-device/90-plinius.gschema.override", d)
+    shutil.copy(PKG / "pocketarch-base/90-plinius.gschema.override", d)
     (d / "org.gnome.desktop.background.gschema.xml").write_text(BACKGROUND_SCHEMA)
 
     def compile_(extra=None, without=()):

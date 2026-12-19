@@ -1542,13 +1542,13 @@ def test_benchmark_is_offered_by_software_only(mod, catalog):
 
 def test_steps_are_no_app_but_come_with_the_device(mod):
     # The steps are a page of GNOME Settings (Health > Steps), no app: neither recommended nor in
-    # the catalog, but a dependency of the device package and in the image
+    # the catalog, but a dependency of pocketarch-base and in the image
     listed = (PKG / "pocketarch-apps" / "recommended.list").read_text().splitlines()
     assert "pocketarch-steps" not in listed
     assert all(c.get_pkgname() != "pocketarch-steps" for c in plinius_catalog(mod))
     assert not (PKG / "pocketarch-software" / "org.plinius.Steps.svg").exists()
     assert "org.plinius.Steps" not in (PKG / "pocketarch-software" / "PKGBUILD").read_text()
-    device = (PKG / "plinius-device" / "PKGBUILD").read_text()
+    device = (PKG / "pocketarch-base" / "PKGBUILD").read_text()
     assert re.search(r"^depends=\(.* pocketarch-steps[ )]", device, re.M)
     mkimage = (PKG.parent / "image" / "mkimage.sh").read_text()
     assert re.search(r"^\tpocketarch-torch .* pocketarch-steps .*$", mkimage, re.M)

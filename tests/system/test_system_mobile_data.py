@@ -13,7 +13,7 @@ import pytest
 
 from conftest import PKG
 
-SRC = PKG / "plinius-device" / "plinius-mobile-data"
+SRC = PKG / "pocketarch-base" / "plinius-mobile-data"
 ICCID = "8949000000000000001"
 SIM_PATH = "/org/freedesktop/ModemManager1/SIM/0"
 
@@ -319,7 +319,7 @@ def test_runs_as_a_program(phone, tmp_path):
 
 
 def test_the_unit():
-    unit = (PKG / "plinius-device" / "plinius-mobile-data.service").read_text().splitlines()
+    unit = (PKG / "pocketarch-base" / "plinius-mobile-data.service").read_text().splitlines()
     assert "ExecStart=/usr/lib/plinius/plinius-mobile-data" in unit
     assert "StateDirectory=plinius-mobile-data" in unit
     # Waiting for the SIMs must not hold up the boot

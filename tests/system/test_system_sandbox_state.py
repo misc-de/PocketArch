@@ -1,4 +1,4 @@
-"""Sandbox drop-ins of plinius-device and the directories they need writable.
+"""Sandbox drop-ins of pocketarch-base and the directories they need writable.
 
 ReadWritePaths= of a path that does not exist stops the service at the NAMESPACE step (status
 226), every time it starts. A state directory the service's own package does not ship has to
@@ -10,6 +10,7 @@ import re
 import pytest
 
 DEVICE = pathlib.Path(__file__).resolve().parents[2] / "pkgbuilds" / "plinius-device"
+BASE = pathlib.Path(__file__).resolve().parents[2] / "pkgbuilds" / "pocketarch-base"
 
 # Directories under /var/lib that are there before the service starts (checked with pacman -Qo on a
 # newly installed phone, 26.11.2026): ofono-sailfish ships /var/lib/ofono, nfcd's tmpfiles.d makes
@@ -29,7 +30,7 @@ def settings(path):
     return out
 
 
-DROPINS = sorted(DEVICE.glob("*-sandbox.conf"))
+DROPINS = sorted(BASE.glob("*-sandbox.conf"))
 
 
 def test_dropins_found():
@@ -45,7 +46,7 @@ def test_var_lib_paths_exist_on_a_new_system(path):
 
 
 def test_biomd_gets_its_database_directory_from_systemd():
-    conf = settings(DEVICE / "biomd-sandbox.conf")
+    conf = settings(BASE / "biomd-sandbox.conf")
     assert conf["StateDirectory"] == ["biomd"]
     assert conf["StateDirectoryMode"] == ["0700"]
     assert conf["ProtectSystem"] == ["strict"]
@@ -53,7 +54,7 @@ def test_biomd_gets_its_database_directory_from_systemd():
 
 def test_bluebinder_gets_the_bluetooth_directory_from_systemd():
     # bluebinder runs before bluetooth.service, which makes /var/lib/bluetooth with the same mode
-    conf = settings(DEVICE / "bluebinder-sandbox.conf")
+    conf = settings(BASE / "bluebinder-sandbox.conf")
     assert conf["StateDirectory"] == ["bluetooth"]
     assert conf["StateDirectoryMode"] == ["0700"]
     assert "ReadWritePaths" not in conf

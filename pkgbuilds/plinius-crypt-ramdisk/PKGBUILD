@@ -21,7 +21,7 @@ makedepends=("buffybox>=3.6.0-22" "pocketarch-progress>=0.1-20" pocketarch-secur
 	libinih libinput systemd-libs libxkbcommon libdrm libevdev mtdev libcap xz lz4 libgudev glib2
 	pcre2 libffi libwacom lua54 xkeyboard-config
 	binutils cpio zstd python-pillow)
-# The PNGs phoc shows at its start (links into plinius-device) and the scripts of pocketarch-crypt
+# The PNGs phoc shows at its start (links into pocketarch-base) and the scripts of pocketarch-crypt
 # that run in the ramdisk or make its background small (links into pocketarch-crypt); tools/build.sh
 # copies what they point to
 source=(make-parts 95-plinius-crypt-ramdisk.hook boot-logo-mark.png boot-logo-wordmark.png

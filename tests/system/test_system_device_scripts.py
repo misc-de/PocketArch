@@ -1,5 +1,5 @@
-# The small shell scripts of plinius-device (boot helpers, pacman hook scripts, bash
-# snippets) and its install script. Each runs as a copy whose /dev, /sys, /run, /usr, /etc and
+# The small shell scripts of plinius-device and pocketarch-base (boot helpers, pacman hook
+# scripts, bash snippets) and their install scripts. Each runs as a copy whose /dev, /sys, /run, /usr, /etc and
 # /android paths point into tmp_path; programs that change state are stubs.
 
 import os
@@ -13,10 +13,12 @@ from conftest import PKG
 from system_helpers import call_scriptlet, rewritten_copy, run, run_bash, scriptlet
 
 DEV = PKG / "plinius-device"
+BASE = PKG / "pocketarch-base"
 
 
 def copy(tmp_path, name, mapping, check_left=()):
-    return rewritten_copy(DEV / name, tmp_path / name, mapping, check_left=check_left)
+    src = BASE / name if (BASE / name).exists() else DEV / name
+    return rewritten_copy(src, tmp_path / name, mapping, check_left=check_left)
 
 
 # --- droid-get-bt-address.sh ---
@@ -188,7 +190,7 @@ def test_dev_acl(tmp_path, fake_bin, acl):
     dev = tmp_path / "dev"
     dev.mkdir()
     rule = tmp_path / "run" / "udev" / "rules.d" / "73-seat-late.rules"
-    noacl = DEV / "73-plinius-seat-late-noacl.rules"
+    noacl = BASE / "73-plinius-seat-late-noacl.rules"
     script = copy(tmp_path, "plinius-dev-acl", {
         "/run/udev/rules.d/73-seat-late.rules": rule,
         "-p /dev": f"-p {dev}",
@@ -279,12 +281,12 @@ def test_drop_setuid_runs_for_every_package_it_changes():
              "/usr/lib/lxc/lxc-user-nic": "lxc", "/usr/bin/chfn": "util-linux",
              "/usr/bin/chsh": "util-linux", "/usr/bin/suexec": "apache",
              "/usr/lib/libgtop_server2": "libgtop"}
-    script = (DEV / "plinius-drop-setuid").read_text()
+    script = (BASE / "plinius-drop-setuid").read_text()
     loop = script[script.index("\nfor f in "):script.index("; do")]
     assert {word for word in loop.split() if word.startswith("/")} == set(owner)
-    hook = (DEV / "plinius-drop-setuid.hook").read_text()
+    hook = (BASE / "plinius-drop-setuid.hook").read_text()
     targets = {line.split("=")[1].strip() for line in hook.splitlines() if line.startswith("Target")}
-    assert targets == set(owner.values()) | {"plinius-device"}
+    assert targets == set(owner.values()) | {"pocketarch-base"}
 
 
 # --- plinius-callaudio (pacman hook script) ---
@@ -295,7 +297,7 @@ CALLAUDIO = "dbus-1/services/org.mobian_project.CallAudio.service"
 def callaudio(tmp_path, fake_bin):
     ours = tmp_path / "ours.service"
     theirs = tmp_path / "theirs.service"
-    ours.write_text((DEV / "org.mobian_project.CallAudio.service").read_text())
+    ours.write_text((BASE / "org.mobian_project.CallAudio.service").read_text())
     script = copy(tmp_path, "plinius-callaudio", {
         f"/usr/share/plinius/{CALLAUDIO}": ours, f"/usr/share/{CALLAUDIO}": theirs,
     }, check_left=("=/usr/",))
@@ -331,9 +333,9 @@ def test_callaudio_without_callaudiod_or_on_a_failure(tmp_path, fake_bin):
 
 def test_callaudio_hook_runs_for_callaudiod_and_this_package():
     # An update of callaudiod brings its own file back
-    hook = (DEV / "plinius-callaudio.hook").read_text().splitlines()
+    hook = (BASE / "plinius-callaudio.hook").read_text().splitlines()
     assert {line.split("=")[1].strip() for line in hook if line.startswith("Target")} == {
-        "callaudiod", "plinius-device"}
+        "callaudiod", "pocketarch-base"}
     assert "When = PostTransaction" in hook
     assert "Exec = /usr/share/libalpm/scripts/plinius-callaudio" in hook
 
@@ -341,7 +343,7 @@ def test_callaudio_hook_runs_for_callaudiod_and_this_package():
 # --- geoclue-sandbox.conf ---
 
 def test_geoclue_sandbox_keeps_what_geoclue_needs():
-    lines = (DEV / "geoclue-sandbox.conf").read_text().splitlines()
+    lines = (BASE / "geoclue-sandbox.conf").read_text().splitlines()
     options = dict(line.split("=", 1) for line in lines if "=" in line and not line.startswith("#"))
     # Which Flatpak app asks stands in /proc/<pid>/cgroup of the caller, a process of another user
     assert "ProtectProc" not in options and "ProcSubset" not in options
@@ -349,7 +351,7 @@ def test_geoclue_sandbox_keeps_what_geoclue_needs():
     assert set(options["RestrictAddressFamilies"].split()) == {"AF_UNIX", "AF_INET", "AF_INET6", "AF_NETLINK"}
     assert "PrivateNetwork" not in options
     assert options["CapabilityBoundingSet"] == "" and options["PrivateDevices"] == "yes"
-    assert " geoclue; do\n\t\tinstall -Dm644 $_unit-sandbox.conf" in (DEV / "PKGBUILD").read_text()
+    assert " geoclue; do\n\t\tinstall -Dm644 $_unit-sandbox.conf" in (BASE / "PKGBUILD").read_text()
 
 
 @pytest.mark.parametrize("booted", [True, False])
@@ -603,7 +605,7 @@ def prompt(fake_bin, custom=None, named=None, ps1="[\\u@\\h \\W]\\$ ", term="xte
         fake_bin.stub("gsettings", f'case $3 in accent-color) case $2 in '
                       f'org.plinius.appearance) echo "{custom or ""}" ;; '
                       f'*) echo "{named or ""}" ;; esac ;; esac')
-    code = (f"PS1='{ps1}'; . '{DEV / 'plinius-prompt.sh'}'; "
+    code = (f"PS1='{ps1}'; . '{BASE / 'plinius-prompt.sh'}'; "
             'for c in "${PROMPT_COMMAND[@]}"; do $c; done; printf "%s" "$PS1"')
     r = run_bash(code, fake_bin.env(isolated=True, TERM=term, HOME="/nonexistent"))
     assert r.returncode == 0, r.stderr
@@ -633,7 +635,7 @@ def test_prompt_own_prompt_stays(fake_bin):
 def test_aliases(fake_bin, vim):
     if vim:
         fake_bin.stub("vim")
-    r = run_bash(f". '{DEV / 'plinius-aliases.sh'}'; alias", fake_bin.env(isolated=True))
+    r = run_bash(f". '{BASE / 'plinius-aliases.sh'}'; alias", fake_bin.env(isolated=True))
     assert "alias rm='rm -i'" in r.stdout and "alias ll='ls -l --color=auto'" in r.stdout
     assert ("alias vi='vim'" in r.stdout) == vim
 
@@ -644,14 +646,14 @@ def test_aliases(fake_bin, vim):
 def test_user_agent_for_pacman_in_a_terminal(fake_bin):
     """Login shells export HTTP_USER_AGENT (libalpm sends it as User-Agent), sudo keeps it."""
     # exported: a program started from the shell (here a second bash) sees it
-    code = f". '{DEV / 'plinius-user-agent.sh'}'; " + """bash -c 'echo "$HTTP_USER_AGENT"'"""
+    code = f". '{BASE / 'plinius-user-agent.sh'}'; " + """bash -c 'echo "$HTTP_USER_AGENT"'"""
     r = run_bash(code, fake_bin.env(isolated=True))
     assert r.returncode == 0 and r.stdout == "Plinius Arch Linux\n"
-    sudoers = DEV / "plinius-user-agent.sudoers"
+    sudoers = BASE / "plinius-user-agent.sudoers"
     rules = [line for line in sudoers.read_text().splitlines() if line and not line.startswith("#")]
     assert rules == ['Defaults env_keep += "HTTP_USER_AGENT"']
     # sudo reads only files in sudoers.d without a dot in the name, and refuses writable ones
-    pkgbuild = (DEV / "PKGBUILD").read_text()
+    pkgbuild = (BASE / "PKGBUILD").read_text()
     assert 'install -Dm440 plinius-user-agent.sudoers "$pkgdir/etc/sudoers.d/plinius-user-agent"' in pkgbuild
     # the directory keeps sudo's own mode, made before install -D could make it 755
     assert pkgbuild.index('install -dm750 "$pkgdir/etc/sudoers.d"') < pkgbuild.index(
@@ -663,7 +665,7 @@ def test_user_agent_for_pacman_in_a_terminal(fake_bin):
         assert r.returncode == 0, r.stdout + r.stderr
 
 
-# --- plinius-device.install ---
+# --- pocketarch-base.install and plinius-device.install ---
 
 class DeviceInstall:
     def __init__(self, tmp_path, fake_bin):
@@ -686,15 +688,19 @@ class DeviceInstall:
         (self.dev / "video0").symlink_to("/dev/null")
         (self.dev / "video9").symlink_to("/dev/null")
         self.firewall = fake_bin.stub("mobile-firewall")
-        self.script = scriptlet("plinius-device", tmp_path, {
-            "/etc/sudoers.d/wheel": self.sudoers,
-            "/usr/lib/NetworkManager/dispatcher.d/10-plinius-mobile-firewall": self.firewall,
-            "/sys/class/video4linux/* /sys/bus/media/devices/*":
-                f"{self.sys}/class/video4linux/* {self.sys}/bus/media/devices/*",
-            "/dev/${node##*/}": f"{self.dev}/${{node##*/}}",
-            "/etc/bash.bashrc": self.bashrc,
-            "/etc/nsswitch.conf": self.nsswitch,
-        }, check_left=("/etc/", "/sys/", " /dev/", '"/dev/'))
+        self.scripts = {
+            "pocketarch-base": scriptlet("pocketarch-base", tmp_path, {
+                "/etc/sudoers.d/wheel": self.sudoers,
+                "/usr/lib/NetworkManager/dispatcher.d/10-plinius-mobile-firewall": self.firewall,
+                "/etc/bash.bashrc": self.bashrc,
+                "/etc/nsswitch.conf": self.nsswitch,
+            }, check_left=("/etc/", "/usr/lib/NetworkManager")),
+            "plinius-device": scriptlet("plinius-device", tmp_path, {
+                "/sys/class/video4linux/* /sys/bus/media/devices/*":
+                    f"{self.sys}/class/video4linux/* {self.sys}/bus/media/devices/*",
+                "/dev/${node##*/}": f"{self.dev}/${{node##*/}}",
+            }, check_left=("/etc/", "/sys/", " /dev/", '"/dev/')),
+        }
         fake_bin.stub("setfacl")
         fake_bin.stub("gpasswd")
         # The files in tmp_path belong to the test user; stat answers "root" for the owner
@@ -702,8 +708,8 @@ class DeviceInstall:
                       'exec /usr/bin/stat "$@"')
         fake_bin.stub("id", 'echo "${GROUPS_OF_PLINIUS:-plinius wheel}"')
 
-    def call(self, func, **env):
-        r = call_scriptlet(self.script, func, self.bin.env(isolated=True, **env))
+    def call(self, func, pkg="pocketarch-base", **env):
+        r = call_scriptlet(self.scripts[pkg], func, self.bin.env(isolated=True, **env))
         assert r.returncode == 0, r.stderr
         return r
 
@@ -753,18 +759,26 @@ def test_install_sudoers_not_touched_when_not_ours(device):
     assert stat.S_IMODE(target.stat().st_mode) == 0o644
 
 
-def test_install_applies_firewall_and_clears_camera_acls(device):
+def test_install_applies_firewall(device):
     device.call("post_install")
     assert device.bin.calls("mobile-firewall") == [["apply"]]
+    assert device.bin.calls("setfacl") == []
+
+
+@pytest.mark.parametrize("func", ["post_install", "post_upgrade"])
+def test_device_install_clears_camera_acls(device, func):
+    device.call(func, pkg="plinius-device", GROUPS_OF_PLINIUS="plinius wheel")
     # The webcam gadget's node keeps its ACL
     assert device.bin.calls("setfacl") == [["-b", f"{device.dev}/video0"]]
+    assert device.bin.calls("mobile-firewall") == [] and device.bin.calls("gpasswd") == []
 
 
 def test_upgrade_takes_plinius_out_of_input(device):
-    r = device.call("post_upgrade", GROUPS_OF_PLINIUS="plinius wheel input video")
+    r = device.call("post_upgrade", pkg="plinius-device",
+                    GROUPS_OF_PLINIUS="plinius wheel input video")
     assert device.bin.calls("gpasswd") == [["-d", "plinius", "input"]]
     assert "no longer in the group input" in r.stdout
-    device.call("post_upgrade", GROUPS_OF_PLINIUS="plinius wheel inputx")
+    device.call("post_upgrade", pkg="plinius-device", GROUPS_OF_PLINIUS="plinius wheel inputx")
     assert len(device.bin.calls("gpasswd")) == 1
 
 
@@ -830,11 +844,11 @@ def test_all_device_shell_scripts_are_covered():
                # Only exports of constant variables
                "plinius-hybris.sh"}
     found = set()
-    for f in DEV.iterdir():
+    for f in [*DEV.iterdir(), *BASE.iterdir()]:
         if not f.is_file() or f.is_symlink():
             continue
         head = f.read_bytes()[:64]
         if f.suffix == ".sh" or (head.startswith(b"#!") and b"sh" in head.split(b"\n")[0]):
             found.add(f.name)
     assert found - covered == set()
-    assert os.path.exists(DEV / "plinius-hybris.sh")
+    assert os.path.exists(BASE / "plinius-hybris.sh")

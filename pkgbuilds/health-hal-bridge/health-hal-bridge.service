@@ -7,7 +7,7 @@ Restart=on-failure
 RestartSec=3
 
 # Sandbox (docs/DIENSTE-HAERTEN.md): the two binder devices and the system bus (UPower's signals).
-# Android's system user (aid_system, uid 1000, from device-volla-ansuz), as a health HAL runs on
+# Android's system user (aid_system, uid 1000, from the device package), as a health HAL runs on
 # Android: Android's battery service goes on with the caller's identity when the HAL reports a
 # change, and its battery statistics refuse any other uid (UPDATE_DEVICE_STATS; measured with a
 # user of its own: the update broke off with a SecurityException). Not DynamicUser= either: the

@@ -22,9 +22,9 @@ GATES = [
      "usr/lib/gnome-user-share-webdav", "pocketarch-gnome-user-share"),
     # 0004 joins the directory and the file names
     ("boot logo instead of the spinner (pocketarch-phoc 0004)", "pocketarch-phoc/0004-*.patch",
-     "usr/share/plinius/boot-logo/mark.png", "plinius-device"),
+     "usr/share/plinius/boot-logo/mark.png", "pocketarch-base"),
     ("boot logo's word mark (pocketarch-phoc 0004)", "pocketarch-phoc/0004-*.patch",
-     "usr/share/plinius/boot-logo/wordmark.png", "plinius-device"),
+     "usr/share/plinius/boot-logo/wordmark.png", "pocketarch-base"),
     ("speech to text switch on (GNOME Settings)", "pocketarch-gnome-control-center/cc-plinius-dictate.c",
      "usr/share/plinius-dictate/parakeet-tdt-0.6b-v3-int8/encoder.int8.onnx", "pocketarch-dictate-models"),
     ("microphone key (pocketarch-stevia 0002)", "pocketarch-stevia/0002-*.patch",

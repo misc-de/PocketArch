@@ -21,7 +21,7 @@ one is active.
 | patch 0013 of the embedded wlroots | `pocketarch-phoc` | the outputs stay over a session pause |
 | patch 0003 | `ofono-binder-plugin` | the modem reports only registration failures while the display is off |
 | `plinius-alarm-wake` | `pocketarch-gnome-clocks` | tells `plinius-suspend` when an alarm of GNOME Clocks rings |
-| configuration | `plinius-device` | Wake on WLAN, gsd-power's suspend off, NFC with the display |
+| configuration | `pocketarch-base`, `plinius-device` | Wake on WLAN, gsd-power's suspend off (base); NFC with the display (device) |
 
 ## The kernel's side
 
@@ -95,7 +95,7 @@ The service runs in a sandbox with only `CAP_DAC_OVERRIDE` (the files in `/sys/p
   suspend and resume. `/sys/module/plinius_btsuspend/parameters/skipped` counts the skipped
   calls. The links stay up, as on Android.
 - **gsd-power does not suspend.** Its suspend after inactivity goes through logind, pauses the
-  seat and does not look at the display. `plinius-device` sets `sleep-inactive-ac-type` and
+  seat and does not look at the display. `pocketarch-base` sets `sleep-inactive-ac-type` and
   `sleep-inactive-battery-type` to `nothing`, and GNOME Settings shows no "Automatic Suspend" rows
   (`pocketarch-gnome-control-center`, patch 0060).
 
@@ -175,7 +175,7 @@ sync. The image enables `systemd-timesyncd`.
 ## Wi-Fi
 
 - **Wake on WLAN.** Without it, cfg80211 disconnects on every suspend, and the reconnect wakes the
-  phone again. `plinius-device` sets `wifi.wake-on-wlan=2` ("any") for `wlan0` in NetworkManager:
+  phone again. `pocketarch-base` sets `wifi.wake-on-wlan=2` ("any") for `wlan0` in NetworkManager:
   the firmware keeps the link and wakes the host on traffic. The driver offers only `any`,
   `disconnect` and `magic-packet`, no packet patterns.
 - **Who wakes.** Over a night, Wi-Fi is the most frequent wake-up reason. The frames are mostly

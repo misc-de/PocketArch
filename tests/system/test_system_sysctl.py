@@ -10,7 +10,8 @@ import pytest
 from conftest import PKG
 
 DEVICE = PKG / "plinius-device"
-FILES = [DEVICE / "60-plinius-hardening.conf", DEVICE / "60-plinius-memory.conf"]
+BASE = PKG / "pocketarch-base"
+FILES = [BASE / "60-plinius-hardening.conf", DEVICE / "60-plinius-memory.conf"]
 
 
 def settings(path):
@@ -28,9 +29,12 @@ def settings(path):
 
 
 def test_both_files_are_installed():
-    pkgbuild = (DEVICE / "PKGBUILD").read_text()
     assert all(f.is_file() for f in FILES)
-    assert "install -Dm644 60-plinius-hardening.conf 60-plinius-memory.conf -t \"$pkgdir/usr/lib/sysctl.d\"" in pkgbuild
+    # The hardening applies to every phone, the memory settings are this phone's
+    assert 'install -Dm644 60-plinius-hardening.conf -t "$pkgdir/usr/lib/sysctl.d"' in (
+        BASE / "PKGBUILD").read_text()
+    assert 'install -Dm644 60-plinius-memory.conf -t "$pkgdir/usr/lib/sysctl.d"' in (
+        DEVICE / "PKGBUILD").read_text()
 
 
 @pytest.mark.parametrize("path", FILES, ids=lambda p: p.name)
@@ -46,11 +50,11 @@ def test_no_key_in_both_files():
 def test_ptrace_only_for_root():
     # Yama 2: a program the person runs cannot start Messages or Phone as its child and take it
     # over with their AppArmor label (doc/confinement.md)
-    assert settings(DEVICE / "60-plinius-hardening.conf")["kernel.yama.ptrace_scope"] == "2"
+    assert settings(BASE / "60-plinius-hardening.conf")["kernel.yama.ptrace_scope"] == "2"
 
 
 def test_hardening_kept():
-    s = settings(DEVICE / "60-plinius-hardening.conf")
+    s = settings(BASE / "60-plinius-hardening.conf")
     assert s["kernel.dmesg_restrict"] == "1"
     assert s["kernel.unprivileged_bpf_disabled"] == "2"
     assert s["fs.suid_dumpable"] == "0"

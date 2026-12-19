@@ -4,7 +4,7 @@ Type = Package
 Operation = Install
 Operation = Upgrade
 Target = callaudiod
-Target = plinius-device
+Target = pocketarch-base
 
 [Action]
 Description = Letting audio-hal-bridge handle the call audio...

@@ -64,7 +64,11 @@ under each old name that depends on the new one. The phone removes them by itsel
 
 1. `devices/<codename>/device.conf` with `DEVICE_STATUS=planned`.
 2. A device package `<short name>-device` in `pkgbuilds/` (udev rules, systemd units, firmware
-   paths, binder configuration), its kernel, and the drivers' extensions its chip needs.
+   paths, binder configuration), its kernel, and the drivers' extensions its chip needs. It
+   depends on `pocketarch-base`, the configuration every phone gets (SSH, session defaults,
+   service sandboxes, hardening, the start of the Halium services), and provides
+   `pocketarch-android-users`: the users of its `ueventd.rc` (`tools/ueventd2udev.py --sysusers`),
+   which services such as `health-hal-bridge` run as.
 3. `packages` with these, and the pin files.
 4. `DEVICE_STATUS=supported` once an image starts on the phone and passes `tools/phone-check.py`.
 
@@ -75,7 +79,6 @@ out of its image.
 
 These have to be solved before a second phone can become `supported`:
 
-- `health-hal-bridge`, `pocketarch-games` and `pocketarch-dos-installer` depend on `plinius-device` by name.
 - `plinius-suspend` depends on `plinius-kmod`, `pocketarch-auracast` on `plinius-kernel`.
 - `image/mkimage.sh` puts the kernel into the boot images the way the Plinius needs it
   (`image_kernel`, `tools/boot-files.sh`, `tools/crypt-ramdisk.sh`), and `tools/ut-fetch.sh` knows only

@@ -4,7 +4,7 @@ Type = Package
 Operation = Install
 Operation = Upgrade
 Target = polkit
-Target = plinius-device
+Target = pocketarch-base
 
 [Action]
 Description = Letting polkit check passwords without pidfd sockets...

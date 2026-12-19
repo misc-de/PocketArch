@@ -11,7 +11,7 @@ import pytest
 from conftest import PKG
 
 MOCK = Path(__file__).with_name("wp_mock.lua")
-NEW_DEVICE = PKG / "plinius-device" / "plinius-new-device-default.lua"
+NEW_DEVICE = PKG / "pocketarch-base" / "plinius-new-device-default.lua"
 CAMERA = PKG / "camera-hal-bridge" / "find-plinius-camera-access.lua"
 ALERTS = PKG / "audio-hal-bridge" / "alerts-to-speaker.lua"
 SCO = PKG / "audio-hal-bridge" / "sco-to-hal.lua"

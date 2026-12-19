@@ -25,7 +25,8 @@ upstream sources itself, pinned to a commit or a tagged release.
   installed on every phone, the fork also has `replaces=` (`pocketarch-gnome-keyring`,
   `pocketarch-pipewire-pulse`, …): without it `pacman -Syu --noconfirm` stops at the conflict.
 - **No files of Arch packages.** Device configuration comes as drop-ins (udev rules, unit
-  drop-ins, `*.conf.d/`, GSettings overrides) and lives in `plinius-device`. A package of ours
+  drop-ins, `*.conf.d/`, GSettings overrides) and lives in `pocketarch-base` (every phone) or in the
+  phone's device package such as `plinius-device`. A package of ours
   that brings a file an ALARM package owns is a finding of the candidate check (below), unless it
   declares that package in `conflicts=`.
 - **Exact pins where the ABI is tight.** A plugin built against one interface depends on exactly
@@ -73,7 +74,7 @@ update waits.
 `conflicts_aarch64=("glibc>2.43+…-2" …)`, each with the version that was on the mirrors at the
 approval, and a comment naming why it is coupled. pacman refuses any `-Syu` that would lift a
 coupled package above that version, as a whole. A conflict does not affect a package that is not
-installed. `plinius-device` and `pocketarch-software` depend on it, so it never leaves the phone
+installed. `pocketarch-base` and `pocketarch-software` depend on it, so it never leaves the phone
 with a removable app.
 
 An approval is a new version of the package: `tools/freigabe.py` rewrites the block for the

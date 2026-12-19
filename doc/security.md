@@ -32,7 +32,7 @@ chain check notices changes; neither stops someone from changing the start syste
 | Unlock pattern | `pocketarch-pattern` | a pattern instead of the PIN on the lock screen, counted like a PIN |
 | Password Store | `pocketarch-login-keyring`, `pocketarch-gnome-keyring` | the login keyring opens with the PIN or a password of its own |
 | SSH | `pocketarch-ssh` | allowed networks, keys and algorithms of the SSH server |
-| Firewall for mobile data | `plinius-device` | no new connections from outside over mobile data |
+| Firewall for mobile data | `pocketarch-base` | no new connections from outside over mobile data |
 | Forwarding | `pocketarch-forward` | no routing between the phone's networks unless switched on |
 | DNS filter | `pocketarch-dnsfilter` | blocklists and own rules for the phone, its hotspot and USB clients |
 | Connections | `pocketarch-netlog` | which app connected where, recorded on the phone |
@@ -192,7 +192,7 @@ prompt comes up over the lock screen.
 
 - Members of `wheel` use sudo (`/etc/sudoers.d/wheel`, 0440) and polkit's administrator actions;
   both count wrong PINs with `plinius-pinguard`.
-- `plinius-drop-setuid` (`plinius-device`, pacman hook) takes the setuid bit from programs Arch
+- `plinius-drop-setuid` (`pocketarch-base`, pacman hook) takes the setuid bit from programs Arch
   installs with it that nothing on the phone uses: `ksu`, `mount.cifs`, `lxc-user-nic`, `chfn`,
   `chsh`, `suexec`, `libgtop_server2`.
 - Kernel settings (`kernel.yama.ptrace_scope = 2`, `kernel.dmesg_restrict`, BPF and others):
