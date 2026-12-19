@@ -121,6 +121,33 @@ a report, `tools/candidate.sh --accept` takes the findings of that run as known.
 pacman cannot remove files of the lower layer, and the script then asks for
 `tools/chroot-init.sh`.
 
+## The project watch
+
+Once a day the project server checks what the project has to do for the phones of the beta
+channel, so that nothing waits unnoticed: the phones themselves report none of it.
+`tools/project-watch/pocketarch-project-watch` (timer at 05:00 UTC, after the kernel lists of
+03:30) brings a shallow clone of the public repository to the newest commit of `main` and runs
+`tools/project-watch.py` from it on the files the server keeps for the phones. It lists:
+
+- **Updates** (`tools/status.py`): new upstream releases of what we build, forks behind ALARM, and
+  every coupled package the channel's approval holds back (`approval`). Phones hold back every
+  `-Syu` while one waits, security updates included.
+- **Vulnerabilities:** the Arch security tracker and the kernel list, matched with
+  `plinius-cve-update`'s own code against the packages a phone of the channel has: our packages at
+  the channel's versions, ALARM packages at the version a phone can get (the mirror's, or the
+  approval's limit when the mirror is past it), from the image selection, all our packages and
+  everything they depend on. Each issue is sorted by what it asks of us: `cve-approval` (the fix is
+  on the mirrors, the approval holds it back: renew the approval), `cve-ours` (one of our packages
+  or the upstream version a fork provides is older than the fix), `cve-unassessed` (no fix reaches
+  the phone and the issue has no assessment), `kernel-unassessed` (a listed kernel CVE, score 7 and
+  up, without an assessment). Issues assessed as affected or mitigated are only counted.
+
+The result is at `https://repo.pocketarch.eu/security/project/watch.json`; each item keeps the
+time it was first listed. `tools/project-check.py` prints the items not reported before and, once
+a day, how many are open in all (`--all` prints every open item); the project's session start
+hook runs it with `--quiet`. `tools/publish-project-watch.sh` installs the watch
+(`PW_TARGET=root@host`).
+
 ## The test gate
 
 `tools/publish.sh` takes a package into beta only through `tools/test-gate.py`:
@@ -292,9 +319,10 @@ is more than a day old. The timer notifies once per new set of updates.
 `pacman -Su --print` does not evaluate the approval's conflicts, so the check computes them
 itself: it reads the limits of the approval that will apply after the update (the higher version
 of the installed `pocketarch-freigabe` and the one in the database) and compares the versions
-after the update with `vercmp`. Updates held back that way are not offered as updates. The Updates
-page shows "A system update is being tested" and since when; after 7 days it adds that security
-updates are waiting too, and the timer sends one notification.
+after the update with `vercmp`. Updates held back that way are not offered as updates, and the
+phone says nothing about them: no text on the Updates page, no notification, however long the hold
+lasts. Keeping the approval up with Arch is the project's work, not the user's
+([the project watch](#the-project-watch)).
 
 ### After the update
 

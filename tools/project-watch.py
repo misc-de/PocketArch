@@ -1,0 +1,356 @@
+#!/usr/bin/env python3
+"""What the project has to do for a channel's phones, checked once a day (doc/packaging.md,
+"The project watch"). The phones say nothing about it themselves.
+
+Two questions, one list:
+  1. Updates (tools/status.py): newer releases of what our packages build from, forks behind
+     ALARM, and the packages the channel's approval (pocketarch-freigabe) holds back. Phones
+     hold back every -Syu while one waits, security updates included.
+  2. Vulnerabilities: the Arch security tracker and the kernel list matched as a phone matches
+     them (plinius-cve-update), against the packages a phone of the channel has instead of
+     installed ones: our packages at the channel's versions, ALARM packages at the version a
+     phone can get (the mirror's, or the approval's limit when the mirror is past it), from the
+     image selection, all our packages and everything they depend on.
+     Each issue is sorted by what it asks of us:
+       cve-approval        the fixed version is on the mirrors, the approval holds it back
+       cve-ours            our package (or the upstream version our fork provides) is older
+                           than the fix
+       cve-unassessed      no fix reaches the phone and nobody has assessed the issue
+       kernel-unassessed   a listed kernel CVE (score 7 and up) without an assessment
+     Issues assessed as affected or mitigated are known: only counted.
+
+Result (OUTPUT, written atomically; "-" prints it):
+  {"version": 1, "checked": UNIX_TIME, "channel": ..., "errors": [TEXT, ...],
+   "counts": {kind: number, ..., "known": number},
+   "items": [{"id", "kind", "text", "first_seen": UNIX_TIME}, ...]}
+"first_seen" comes from the previous result in OUTPUT, by "id": the id leaves out what changes
+without news (commit ids of a branch that moved on), so an item stays the same item.
+tools/project-check.py reports the items not seen before.
+
+Usage: tools/project-watch.py [--channel beta] [--channel-db PATH] [--tracker PATH|URL]
+           [--assessments PATH|URL] [--kernel PATH|URL with {release}] [--no-upstream] OUTPUT
+Without the options, everything comes from the channel on repo.pocketarch.eu.
+"""
+import argparse
+import importlib.machinery
+import importlib.util
+import json
+import os
+import re
+import sys
+import tempfile
+import time
+import urllib.request
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import freigabe  # noqa: E402  (mirror databases, ARCH, paths)
+import status  # noqa: E402  (upstream and fork checks)
+
+SERVER = "https://repo.pocketarch.eu"
+CHANNEL_DB = SERVER + "/{channel}/{arch}/pocketarch.db"
+TRACKER = SERVER + "/security/arch/issues.json"
+ASSESSMENTS = SERVER + "/security/assessments.json"
+KERNEL = SERVER + "/security/kernel/{release}.json"
+CVE_UPDATE = os.path.join(freigabe.ROOT, "pkgbuilds", "pocketarch-security", "plinius-cve-update")
+PACKAGED_ASSESSMENTS = os.path.join(freigabe.ROOT, "pkgbuilds", "pocketarch-security", "assessments.json")
+MKIMAGE = os.path.join(freigabe.ROOT, "image", "mkimage.sh")
+DEVICE_PACKAGES = os.path.join(freigabe.ROOT, "devices", "ansuz", "packages")
+RECOMMENDED = os.path.join(freigabe.ROOT, "pkgbuilds", "pocketarch-apps", "recommended.list")
+KERNEL_PACKAGE = "plinius-kernel"
+TIMEOUT = 120
+LIMIT = 64 * 1024 * 1024
+# Commit ids in status.py's lines ("HEAD 1a2b3c4d5e past pin ..."): they change as a branch
+# moves, the item does not
+COMMIT = re.compile(r"\b[0-9a-f]{10}\b")
+
+
+def cve_update():
+    """plinius-cve-update as a module: the phone's own matching."""
+    loader = importlib.machinery.SourceFileLoader("plinius_cve_update", CVE_UPDATE)
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+def read(source, limit=LIMIT):
+    """Bytes of a file or URL."""
+    if re.match(r"https?://", source):
+        request = urllib.request.Request(source, headers={"User-Agent": freigabe.USER_AGENT})
+        with urllib.request.urlopen(request, timeout=TIMEOUT) as answer:
+            data = answer.read(limit + 1)
+    else:
+        with open(source, "rb") as f:
+            data = f.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError(f"{source}: larger than {limit} bytes")
+    return data
+
+
+def read_json(source):
+    return json.loads(read(source).decode("utf-8"))
+
+
+def channel_packages(db_bytes):
+    """name -> desc fields of every package in a channel database (debug packages left out)."""
+    with tempfile.NamedTemporaryFile(suffix=".db") as f:
+        f.write(db_bytes)
+        f.flush()
+        return {fields["NAME"][0]: fields for _entry, fields in freigabe.db_entries(f.name, "desc")
+                if fields.get("NAME") and fields.get("VERSION") and not fields["NAME"][0].endswith("-debug")}
+
+
+def mirror_packages():
+    """name -> desc fields of the mirrors' packages, first repository first (core before extra)."""
+    result = {}
+    for repo in freigabe.REPOS:
+        for _entry, fields in freigabe.db_entries(freigabe.fetch(repo, "db", 0), "desc"):
+            if fields.get("NAME") and fields.get("VERSION"):
+                result.setdefault(fields["NAME"][0], fields)
+    return result
+
+
+def approval_limits(ours):
+    """{name: version} the channel's approval allows at most (its "name>version" conflicts)."""
+    approval = ours.get("pocketarch-freigabe", {})
+    return dict(m.groups() for m in (re.fullmatch(r"([^<>=]+)>([^<>=]+)", c)
+                                     for c in approval.get("CONFLICTS", [])) if m)
+
+
+def phone_version(name, mirror, limits, vercmp):
+    """The version of an ALARM package a phone of the channel can have."""
+    version = mirror[name]["VERSION"][0]
+    limit = limits.get(name)
+    return limit if limit and vercmp(version, limit) > 0 else version
+
+
+def image_selection():
+    """The packages an image installs: image/mkimage.sh's list, the device's, the recommended."""
+    names = []
+    with open(MKIMAGE, encoding="utf-8") as f:
+        text = f.read()
+    block = re.search(r"^packages=\((.*?)\)$", text, re.S | re.M)
+    names += block.group(1).split() if block else []
+    for path in (DEVICE_PACKAGES, RECOMMENDED):
+        try:
+            with open(path, encoding="utf-8") as f:
+                names += [line.split("#", 1)[0].split()[0] for line in f
+                          if line.split("#", 1)[0].split()]
+        except OSError:
+            pass
+    return names
+
+
+def dependency_name(dep):
+    """"glibc>=2.40" -> "glibc"; "libfoo.so=1-64" -> "libfoo.so"."""
+    return re.split(r"[<>=]", dep, maxsplit=1)[0]
+
+
+def resolve(start, ours, mirror):
+    """Every package a phone with start installed has: name -> "ours" or "alarm". Our repository
+    comes first, like [pocketarch] in the phone's pacman.conf; a name nobody has is left out."""
+    provided = {}
+    for origin, packages in (("ours", ours), ("alarm", mirror)):
+        for name, fields in packages.items():
+            for p in fields.get("PROVIDES", []):
+                provided.setdefault(dependency_name(p), (origin, name))
+    found, todo = {}, list(start)
+    while todo:
+        want = dependency_name(todo.pop())
+        if want in ours:
+            hit = ("ours", want)
+        elif want in mirror:
+            hit = ("alarm", want)
+        else:
+            hit = provided.get(want)
+        if not hit or hit[1] in found:
+            continue
+        origin, name = hit
+        found[name] = origin
+        todo += (ours if origin == "ours" else mirror)[name].get("DEPENDS", [])
+    return found
+
+
+def phone_state(selection, ours, mirror, limits, vercmp):
+    """(versions, provides) as plinius-cve-update's installed_packages gives them on a phone."""
+    versions, provides = {}, {}
+    for name, origin in resolve(selection, ours, mirror).items():
+        fields = (ours if origin == "ours" else mirror)[name]
+        version = fields["VERSION"][0] if origin == "ours" else phone_version(name, mirror, limits, vercmp)
+        versions[name] = version
+        for p in fields.get("PROVIDES", []) + fields.get("REPLACES", []):
+            base, _, pver = p.partition("=")
+            provides.setdefault(base, (name, pver or version))
+    return versions, provides
+
+
+def kernel_release(ours):
+    """The release of the channel's kernel ("6.1.195-plinius1"), None without one."""
+    fields = ours.get(KERNEL_PACKAGE)
+    if not fields:
+        return None
+    version = fields["VERSION"][0].split(":")[-1]
+    pkgver, _, pkgrel = version.rpartition("-")
+    return f"{pkgver}-plinius{pkgrel}"
+
+
+def cve_items(issues, ours, mirror, vercmp):
+    """Items for the issues plinius-cve-update's match found, one per group and package; and the
+    number of known ones (assessed as affected or mitigated)."""
+    items, known = {}, 0
+    for issue in issues:
+        package, fixed, group = issue["package"], issue["fixed"], issue["group"]
+        if package in ours:
+            kind = "cve-ours" if fixed else None
+        elif fixed and package in mirror and vercmp(mirror[package]["VERSION"][0], fixed) >= 0:
+            kind = "cve-approval"
+        else:
+            kind = None
+        if kind is None:
+            if issue["assessment"]:
+                known += 1
+                continue
+            kind = "cve-unassessed"
+        key = f"{kind}:{group}:{package}"
+        item = items.setdefault(key, {"id": key, "kind": kind, "cves": [], "package": package,
+                                      "installed": issue["installed"], "fixed": fixed,
+                                      "group": group, "severity": issue["severity"],
+                                      "type": issue["type"]})
+        item["cves"].append(issue["cve"])
+    result = []
+    for item in items.values():
+        cves = ", ".join(sorted(set(item.pop("cves"))))
+        what = {"cve-approval": f"fixed in {item['fixed']} on the mirrors, held back by the approval",
+                "cve-ours": f"fixed in {item['fixed']}, our package is older",
+                "cve-unassessed": (f"fixed in {item['fixed']}, not on the mirrors yet; " if item["fixed"]
+                                   else "no fix; ") + "not assessed"}[item["kind"]]
+        item["text"] = (f"{item['package']} {item['installed']}: {item['group']} ({cves}), "
+                        f"{item['severity']} {item['type']}: {what}")
+        result.append(item)
+    return result, known
+
+
+def kernel_items(listed):
+    """Items for the listed kernel CVEs nobody has assessed; and the number of assessed ones."""
+    items, known = [], 0
+    for k in listed:
+        if k.get("assessment"):
+            known += 1
+            continue
+        items.append({"id": f"kernel-unassessed:{k['cve']}", "kind": "kernel-unassessed",
+                      "text": f"kernel {k['installed']}: {k['cve']} ({k['score']}, {k['type']}): "
+                              f"{k.get('title') or ''}; fixed in {k['fixed'] or 'no release'}; not assessed"})
+    return items, known
+
+
+def update_items(ours, mirror, limits, upstream, vercmp):
+    """Items for status.py's upstream and fork lines and for what the approval holds back."""
+    items = []
+    if upstream:
+        pkgs = sorted(d for d in os.listdir(status.PKGBUILDS)
+                      if os.path.isfile(os.path.join(status.PKGBUILDS, d, "PKGBUILD")))
+        infos = {p: status.srcinfo(os.path.join(status.PKGBUILDS, p)) for p in pkgs}
+        mirror_versions = {name: f["VERSION"][0] for name, f in mirror.items()}
+        lines = [("upstream", line) for p in pkgs for line in status.check_upstream(p, infos[p], infos)]
+        lines += [("alarm", line) for p in pkgs for line in status.check_alarm(p, infos[p], mirror_versions)]
+        items += [{"id": f"{kind}:{COMMIT.sub('*', line)}", "kind": kind, "text": line} for kind, line in lines]
+    for name, limit in sorted(limits.items()):
+        if name in mirror and vercmp(mirror[name]["VERSION"][0], limit) > 0:
+            items.append({"id": f"approval:{name}:{mirror[name]['VERSION'][0]}", "kind": "approval",
+                          "text": f"{name}: approved {limit}, mirror {mirror[name]['VERSION'][0]}"})
+    return items
+
+
+def watch(args, previous):
+    """The result (see the module's description)."""
+    errors, items, known = [], [], 0
+    cve = cve_update()
+    vercmp = cve.vercmp
+    ours = channel_packages(read(args.channel_db or CHANNEL_DB.format(channel=args.channel, arch=freigabe.ARCH)))
+    mirror = mirror_packages()
+    limits = approval_limits(ours)
+    items += update_items(ours, mirror, limits, args.upstream, vercmp)
+
+    try:
+        packaged = json.load(open(PACKAGED_ASSESSMENTS, encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        packaged = None
+        errors.append(f"assessments in the tree: {e}")
+    try:
+        central = read_json(args.assessments)
+    except (OSError, ValueError) as e:
+        central = None
+        errors.append(f"assessments {args.assessments}: {e}")
+    assessments, extra = cve.merge_assessments(packaged, central)
+    # Every package of ours counts as installed, as in tools/candidate.sh: better an issue too
+    # many than one missed
+    versions, provides = phone_state(image_selection() + sorted(ours), ours, mirror, limits, vercmp)
+    try:
+        tracker = read_json(args.tracker)
+        found, n = cve_items(cve.match(tracker, versions, provides, assessments), ours, mirror, vercmp)
+        items += found
+        known += n
+    except (OSError, ValueError, TypeError) as e:
+        errors.append(f"tracker {args.tracker}: {e}")
+    release = kernel_release(ours)
+    if release is None:
+        errors.append(f"no {KERNEL_PACKAGE} in the channel")
+    else:
+        source = args.kernel.format(release=release)
+        try:
+            listed, _summary = cve.kernel_issues(read_json(source), release.split("-")[0], assessments,
+                                                 {e["cve"] for e in extra}, release)
+            found, n = kernel_items(listed)
+            items += found
+            known += n
+        except (OSError, ValueError, TypeError, AttributeError) as e:
+            errors.append(f"kernel list {source}: {e}")
+
+    now = int(time.time())
+    seen = {i.get("id"): i.get("first_seen") for i in (previous or {}).get("items", []) if isinstance(i, dict)}
+    for item in items:
+        item["first_seen"] = seen.get(item["id"]) or now
+    counts = {}
+    for item in items:
+        counts[item["kind"]] = counts.get(item["kind"], 0) + 1
+    counts["known"] = known
+    return {"version": 1, "checked": now, "channel": args.channel, "errors": errors,
+            "counts": counts, "items": items}
+
+
+def write(path, result):
+    text = json.dumps(result, indent=1, sort_keys=True) + "\n"
+    if path == "-":
+        sys.stdout.write(text)
+        return
+    directory = os.path.dirname(os.path.abspath(path))
+    fd, tmp = tempfile.mkstemp(dir=directory, prefix=".project-watch.")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, path)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    parser.add_argument("--channel", default="beta")
+    parser.add_argument("--channel-db")
+    parser.add_argument("--tracker", default=TRACKER)
+    parser.add_argument("--assessments", default=ASSESSMENTS)
+    parser.add_argument("--kernel", default=KERNEL)
+    parser.add_argument("--no-upstream", dest="upstream", action="store_false")
+    parser.add_argument("output")
+    args = parser.parse_args(argv)
+    previous = None
+    if args.output != "-":
+        try:
+            with open(args.output, encoding="utf-8") as f:
+                previous = json.load(f)
+        except (OSError, ValueError):
+            pass
+    write(args.output, watch(args, previous))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

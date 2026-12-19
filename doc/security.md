@@ -335,6 +335,13 @@ apart, unless an assessment names them.
 The page also shows the running kernel (own build or the phone maker's) and the security patch
 level of the phone maker's firmware and drivers, which only Volla's firmware updates change.
 
+### On the project's side
+
+The project does not wait for a phone to show an issue: once a day the project server matches the
+tracker and the kernel list with the same code against the packages of the beta channel and lists
+what to do: fixes the approval holds back, fixes missing in our packages, issues and kernel CVEs
+without an assessment ([packaging.md](packaging.md#the-project-watch)).
+
 ## Updates and images
 
 Packages, databases and the channel stamps are signed with one Ed25519 key; the phone takes only

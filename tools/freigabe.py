@@ -8,7 +8,8 @@ Coupled packages are
   - the core list pkgbuilds/pocketarch-freigabe/kern.list.
 Each is approved at the version on the mirrors at the time of approval:
 conflicts=("package>version"). pacman rejects newer versions on -Syu, and with them the whole
-update; pocketarch-software then shows "Update waiting for approval".
+update. pocketarch-software offers none of the held updates and says nothing about them; the
+daily project watch (tools/project-watch.py) names what waits.
 
 Only what was built together is approved: for every linked library, the version on the mirrors
 must be the one our package was built against (.BUILDINFO; tools/build.sh builds with

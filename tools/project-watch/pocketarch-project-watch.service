@@ -1,0 +1,51 @@
+# The daily project watch (tools/project-watch.py, run from a clone of the public repository by
+# pocketarch-project-watch); installed on the project server by tools/publish-project-watch.sh,
+# read by tools/project-check.py.
+[Unit]
+Description=Check what the project has to do for the phones of the beta channel
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/pocketarch-project-watch/pocketarch-project-watch \
+	/var/lib/pocketarch-project-watch/repo \
+	--channel beta --channel-db /var/www/plinius/repo/beta/aarch64/pocketarch.db \
+	--tracker /var/www/plinius/security/arch/issues.json \
+	--assessments /var/www/plinius/security/assessments.json \
+	--kernel /var/www/plinius/security/kernel/{release}.json \
+	/var/www/plinius/security/project/watch.json
+User=pocketarch-pw
+Group=pocketarch-pw
+# The clone of the repository and the cache of the mirror databases (about 30 MB)
+StateDirectory=pocketarch-project-watch
+# git and makepkg (status.py reads every PKGBUILD with makepkg --printsrcinfo) want a home
+Environment=HOME=/var/lib/pocketarch-project-watch
+ReadWritePaths=/var/www/plinius/security/project
+UMask=0022
+Nice=10
+IOSchedulingClass=idle
+MemoryMax=1G
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
