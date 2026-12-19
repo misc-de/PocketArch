@@ -8,7 +8,10 @@ the Android IDs as host users aid_<name> (udev only takes names) and without the
 Linux itself uses (block devices, DRM, USB, hidraw, serial adapters).
 
 Usage: tools/ueventd2udev.py VENDOR-UEVENTD.RC > pkgbuilds/plinius-device/70-plinius-android.rules
-       tools/ueventd2udev.py --sysusers > pkgbuilds/plinius-device/plinius-android.sysusers
+       tools/ueventd2udev.py --sysusers [VENDOR-UEVENTD.RC] > pkgbuilds/plinius-device/plinius-android.sysusers
+
+With a ueventd.rc, --sysusers also lists the OEM IDs (oem_2900 ... oem_2999, oem_5000 ... oem_5999)
+its nodes use: Qualcomm vendors give some nodes to them.
 """
 import sys
 
@@ -17,8 +20,21 @@ AIDS = {
     "root": 0, "system": 1000, "radio": 1001, "bluetooth": 1002, "graphics": 1003,
     "input": 1004, "audio": 1005, "camera": 1006, "log": 1007, "wifi": 1010,
     "media": 1013, "sdcard_rw": 1015, "vpn": 1016, "usb": 1018, "gps": 1021,
-    "mtp": 1024, "nfc": 1027, "secure_element": 1068, "prng_seeder": 1092, "uhid": 3011,
+    "mtp": 1024, "drmrpc": 1026, "nfc": 1027, "secure_element": 1068, "uwb": 1083, "prng_seeder": 1092,
+    "uhid": 3011,
 }
+# The ranges Android leaves to the vendor (AID_OEM_RESERVED_START ... _END, _2_START ... _2_END)
+OEM_RANGES = ((2900, 2999), (5000, 5999))
+
+
+def aid(name):
+    """The Android ID of a name in ueventd.rc, or None: a named one, or oem_NNNN in an OEM range."""
+    if name in AIDS:
+        return AIDS[name]
+    number = name[len("oem_"):]
+    if name.startswith("oem_") and number.isdigit() and any(a <= int(number) <= b for a, b in OEM_RANGES):
+        return int(number)
+    return None
 
 
 def user(name):
@@ -38,7 +54,7 @@ def rules(lines):
         node = path[len("/dev/"):]
         if node.startswith(SKIP_PREFIXES):
             continue
-        if owner not in AIDS or group not in AIDS:
+        if aid(owner) is None or aid(group) is None:
             sys.exit(f"unknown Android ID in: {line.strip()}")
         # udev matches the kernel name; nodes in a subdirectory also by subsystem
         subdir, _, name = node.rpartition("/")
@@ -47,18 +63,33 @@ def rules(lines):
                f'GROUP="{user(group)}", MODE="{mode}"')
 
 
-def sysusers():
+def oem_ids(lines):
+    """The OEM IDs the device nodes of a ueventd.rc use, in order."""
+    found = {}
+    for line in lines:
+        fields = line.split()
+        if len(fields) == 4 and fields[0].startswith("/dev/"):
+            for name in fields[2:]:
+                if name not in AIDS and aid(name) is not None:
+                    found[name] = aid(name)
+    return sorted(found.items(), key=lambda item: item[1])
+
+
+def sysusers(oem=()):
     print("# Android IDs as host users and groups for the device nodes of the Android container")
     print("# (tools/ueventd2udev.py; IDs from AOSP android_filesystem_config.h)")
-    for name, aid in AIDS.items():
-        if aid:
-            print(f'u {user(name)} {aid} "Android {name}" - -')
+    for name, number in [*AIDS.items(), *oem]:
+        if number:
+            print(f'u {user(name)} {number} "Android {name}" - -')
 
 
 def main():
-    if sys.argv[1:] == ["--sysusers"]:
-        return sysusers()
-    if len(sys.argv) != 2:
+    if sys.argv[1:2] == ["--sysusers"] and len(sys.argv) <= 3:
+        if len(sys.argv) == 2:
+            return sysusers()
+        with open(sys.argv[2]) as f:
+            return sysusers(oem_ids(f))
+    if len(sys.argv) != 2 or sys.argv[1].startswith("--"):
         sys.exit(__doc__)
     with open(sys.argv[1]) as f:
         out = list(dict.fromkeys(rules(f)))  # ueventd.rc repeats some nodes

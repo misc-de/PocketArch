@@ -127,7 +127,37 @@ def test_sysusers_has_every_aid_but_root():
     assert len(users) == len(u.AIDS) - 1
 
 
-@pytest.mark.parametrize("args", [[], ["a.rc", "b.rc"], ["--sysusers", "x"]])
+# Qualcomm vendors give nodes to OEM IDs and to drmrpc and uwb
+def test_oem_and_qualcomm_ids(tmp_path):
+    u = load_script(UEVENTD)
+    assert list(u.rules(["/dev/diag 0660 system oem_2901\n", "/dev/uwb0 0660 uwb uwb\n",
+                         "/dev/qseecom 0660 system drmrpc\n", "/dev/x 0660 oem_5000 system\n"])) == [
+        'ACTION=="add|change", KERNEL=="diag", OWNER="aid_system", GROUP="aid_oem_2901", MODE="0660"',
+        'ACTION=="add|change", KERNEL=="uwb0", OWNER="aid_uwb", GROUP="aid_uwb", MODE="0660"',
+        'ACTION=="add|change", KERNEL=="qseecom", OWNER="aid_system", GROUP="aid_drmrpc", MODE="0660"',
+        'ACTION=="add|change", KERNEL=="x", OWNER="aid_oem_5000", GROUP="aid_system", MODE="0660"']
+    assert u.aid("uwb") == 1083 and u.aid("drmrpc") == 1026 and u.aid("oem_2999") == 2999
+
+
+@pytest.mark.parametrize("name", ["oem_3000", "oem_2899", "oem_", "oem_29a1", "oem_6000"])
+def test_oem_ids_outside_the_ranges_stop(name):
+    u = load_script(UEVENTD)
+    assert u.aid(name) is None
+    with pytest.raises(SystemExit):
+        list(u.rules([f"/dev/x 0660 system {name}\n"]))
+
+
+def test_sysusers_with_the_oem_ids_of_a_ueventd(tmp_path):
+    rc = tmp_path / "ueventd.rc"
+    rc.write_text("/dev/b 0660 system oem_2905\n/dev/a 0660 oem_2901 oem_2905\n/dev/c 0660 radio radio\n"
+                  "# /dev/d 0660 oem_2950 system\n")
+    r = subprocess.run([sys.executable, str(UEVENTD), "--sysusers", str(rc)], capture_output=True, text=True)
+    users = [l for l in r.stdout.splitlines() if l.startswith("u ")]
+    assert users[-2:] == ['u aid_oem_2901 2901 "Android oem_2901" - -', 'u aid_oem_2905 2905 "Android oem_2905" - -']
+    assert len(users) == len(load_script(UEVENTD).AIDS) + 1
+
+
+@pytest.mark.parametrize("args", [[], ["a.rc", "b.rc"], ["--sysusers", "a.rc", "b.rc"], ["--other"]])
 def test_ueventd2udev_usage(args):
     r = subprocess.run([sys.executable, str(UEVENTD), *args], capture_output=True, text=True)
     assert r.returncode == 1 and r.stdout == ""
