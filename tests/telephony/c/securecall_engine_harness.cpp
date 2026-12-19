@@ -1,0 +1,248 @@
+// pocketarch-securecall: the course of an encrypted call (engine.cpp) with the peers' store
+// (store.cpp, SQLite in memory) as built. The outside world is a stand-in that prints what the
+// engine asks of it, one line each. Commands on stdin, one per line:
+//
+//   sim MODEM auto|off [contacts]   the setting of a SIM ("contacts": for contacts only)
+//   receive on|off, hide on|off      "Receive encrypted calls", "Hide my IP address"
+//   contact NUMBER, kind NUMBER mobile|fixed|special
+//   nonce HEX                        the next random nonce
+//   sendfail                         the next offer SMS cannot be sent
+//   offer NUMBER NOW TYPE NONCE TIME ACCOUNT DEVICE FLAGS   such an offer SMS arrives
+//   sms NUMBER NOW HEX               these bytes arrive as an offer SMS
+//   ringing CALL NUMBER NOW, answer CALL NOW, ended CALL NOW, tick NOW
+//   connected JCALL ACCOUNT DEVICE NOW            the callee's Jami call has TLS with that device
+//   dial CALL NUMBER MODEM NOW                    an outgoing mobile call
+//   incoming JCALL ACCOUNT DEVICE NONCE NOW       a Jami call carrying NONCE reaches the caller
+//   jended JCALL NOW
+//   listening, refused, peer NUMBER, silent NUMBER NOW, all
+//   learn NUMBER ACCOUNT DEVICE NOW, verify NUMBER NOW, distrust NUMBER, remove NUMBER
+//   open PATH NUMBER                 open another store in a file and look NUMBER up there
+#include "engine.h"
+#include "offer.h"
+#include "store.h"
+
+#include <exception>
+#include <iostream>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using namespace securecall;
+
+static std::vector<std::uint8_t> unhex(const std::string& s)
+{
+    std::vector<std::uint8_t> out;
+    for (std::size_t i = 0; i + 1 < s.size(); i += 2)
+        out.push_back(std::uint8_t(std::stoul(s.substr(i, 2), nullptr, 16)));
+    return out;
+}
+
+template<std::size_t N>
+static std::array<std::uint8_t, N> fixed(const std::string& s)
+{
+    std::array<std::uint8_t, N> a {};
+    auto v = unhex(s);
+    for (std::size_t i = 0; i < N && i < v.size(); i++)
+        a[i] = v[i];
+    return a;
+}
+
+static const char* note_name(Note n)
+{
+    switch (n) {
+    case Note::OfferForCall: return "offer-for-call";
+    case Note::Connecting: return "connecting";
+    case Note::Replaced: return "replaced";
+    case Note::Unencrypted: return "unencrypted";
+    case Note::KeyChanged: return "key-changed";
+    case Note::KeyOffer: return "key-offer";
+    }
+    return "?";
+}
+
+static const char* trust_name(Trust t)
+{
+    switch (t) {
+    case Trust::Unverified: return "unverified";
+    case Trust::Verified: return "verified";
+    case Trust::Changed: return "changed";
+    case Trust::Untrusted: return "untrusted";
+    }
+    return "?";
+}
+
+struct FakePorts : Ports {
+    Nonce next_nonce {};
+    std::set<std::string> contacts;
+    std::map<std::string, NumberKind> kinds;
+    bool send_fails = false;
+
+    Nonce random_nonce() override { return next_nonce; }
+    NumberKind kind(const std::string& n) override
+    {
+        auto k = kinds.find(n);
+        return k == kinds.end() ? NumberKind::Mobile : k->second;
+    }
+    bool is_contact(const std::string& n) override { return contacts.count(n) > 0; }
+    bool send_offer(const std::string& modem, const std::string& number,
+                    const std::array<std::uint8_t, kOfferSize>& sms) override
+    {
+        if (send_fails) {
+            send_fails = false;
+            std::cout << "send " << modem << " " << number << " failed\n";
+            return false;
+        }
+        std::cout << "send " << modem << " " << number << " " << hex(sms.data(), sms.size())
+                  << "\n";
+        return true;
+    }
+    void jami_start() override { std::cout << "jami start\n"; }
+    void jami_stop() override { std::cout << "jami stop\n"; }
+    void jami_call(const std::string& account, const std::string& device, const Nonce& nonce,
+                   bool relay_only) override
+    {
+        std::cout << "jami call " << account << " " << device << " " << hex(nonce.data(), 16)
+                  << (relay_only ? " relay" : " direct") << "\n";
+    }
+    void jami_accept(const std::string& j) override { std::cout << "jami accept " << j << "\n"; }
+    void jami_hangup(const std::string& j) override { std::cout << "jami hangup " << j << "\n"; }
+    void mobile_answer(const std::string& c) override { std::cout << "mobile answer " << c << "\n"; }
+    void mobile_hangup(const std::string& c) override { std::cout << "mobile hangup " << c << "\n"; }
+    void note(Note what, const std::string& call, const std::string& number) override
+    {
+        std::cout << "note " << note_name(what) << " " << (call.empty() ? "-" : call) << " "
+                  << number << "\n";
+    }
+};
+
+int main()
+{
+    Store store(":memory:");
+    FakePorts ports;
+    Identity self;
+    self.account = fixed<20>("1111111111111111111111111111111111111111");
+    self.device = fixed<32>("2222222222222222222222222222222222222222222222222222222222222222");
+    Engine engine(ports, store, self);
+
+    std::string line;
+    while (std::getline(std::cin, line)) {
+        std::istringstream in(line);
+        std::string cmd, a, b, c, d;
+        long long now = 0;
+        in >> cmd;
+        if (cmd == "sim") {
+            std::string mode, scope;
+            in >> a >> mode >> scope;
+            engine.set_sim(a, {mode == "auto", scope == "contacts"});
+        } else if (cmd == "receive") {
+            in >> a;
+            engine.set_receive_off(a == "off");
+        } else if (cmd == "hide") {
+            in >> a;
+            engine.set_hide_ip(a == "on");
+        } else if (cmd == "contact") {
+            in >> a;
+            ports.contacts.insert(a);
+        } else if (cmd == "kind") {
+            in >> a >> b;
+            ports.kinds[a] = b == "fixed" ? NumberKind::Fixed
+                             : b == "special" ? NumberKind::Special : NumberKind::Mobile;
+        } else if (cmd == "nonce") {
+            in >> a;
+            ports.next_nonce = fixed<16>(a);
+        } else if (cmd == "sendfail") {
+            ports.send_fails = true;
+        } else if (cmd == "offer") {
+            unsigned type, flags;
+            std::string nonce, account, device;
+            Offer o;
+            in >> a >> now >> type >> nonce >> o.time >> account >> device >> flags;
+            o.type = OfferType(type);
+            o.nonce = fixed<16>(nonce);
+            o.account = fixed<20>(account);
+            o.device = fixed<32>(device);
+            o.flags = std::uint8_t(flags);
+            auto bytes = encode(o);
+            engine.sms(a, bytes.data(), bytes.size(), now);
+        } else if (cmd == "sms") {
+            in >> a >> now >> b;
+            auto bytes = unhex(b);
+            engine.sms(a, bytes.data(), bytes.size(), now);
+        } else if (cmd == "ringing") {
+            in >> a >> b >> now;
+            engine.ringing(a, b, now);
+        } else if (cmd == "answer") {
+            in >> a >> now;
+            engine.answer(a, now);
+        } else if (cmd == "ended") {
+            in >> a >> now;
+            engine.ended(a, now);
+        } else if (cmd == "tick") {
+            in >> now;
+            engine.tick(now);
+        } else if (cmd == "connected") {
+            in >> a >> b >> c >> now;
+            engine.jami_connected(a, b, c, now);
+        } else if (cmd == "dial") {
+            in >> a >> b >> c >> now;
+            engine.dialing(a, b, c, now);
+        } else if (cmd == "incoming") {
+            in >> a >> b >> c >> d >> now;
+            engine.jami_incoming(a, b, c, fixed<16>(d), now);
+        } else if (cmd == "jended") {
+            in >> a >> now;
+            engine.jami_ended(a, now);
+        } else if (cmd == "listening") {
+            std::cout << (engine.listening() ? "listening" : "not listening") << "\n";
+        } else if (cmd == "refused") {
+            std::cout << "refused " << engine.refused() << "\n";
+        } else if (cmd == "peer") {
+            in >> a;
+            auto p = store.find(a);
+            if (!p)
+                std::cout << "peer " << a << " unknown\n";
+            else
+                std::cout << "peer " << p->number << " " << p->account << " " << p->device << " "
+                          << trust_name(p->trust) << " origin " << int(p->origin)
+                          << " previous " << (p->previous_account.empty() ? "-" : p->previous_account)
+                          << " verified " << p->verified_at << " seen " << p->first_seen << "-"
+                          << p->last_seen << "\n";
+        } else if (cmd == "all") {
+            for (const auto& p : store.all())
+                std::cout << "row " << p.number << " " << trust_name(p.trust) << "\n";
+            std::cout << "any key " << (store.any_key() ? "yes" : "no") << "\n";
+        } else if (cmd == "silent") {
+            in >> a >> now;
+            std::cout << (store.silent(a, now) ? "silent" : "not silent") << "\n";
+        } else if (cmd == "learn") {
+            in >> a >> b >> c >> now;
+            auto r = store.learn(a, b, c, Origin::Stored, now);
+            std::cout << "learned " << (r == Learned::New ? "new" : r == Learned::Same ? "same" : "changed")
+                      << "\n";
+        } else if (cmd == "verify") {
+            in >> a >> now;
+            std::cout << (store.verify(a, now) ? "verified" : "no such peer") << "\n";
+        } else if (cmd == "distrust") {
+            in >> a;
+            std::cout << (store.distrust(a) ? "distrusted" : "no such peer") << "\n";
+        } else if (cmd == "open") {
+            // A store in a file: what goes wrong is an exception with SQLite's message
+            in >> a >> b;
+            try {
+                Store other(a);
+                other.find(b);
+                std::cout << "opened\n";
+            } catch (const std::exception& e) {
+                std::cout << "error: " << e.what() << "\n";
+            }
+        } else if (cmd == "remove") {
+            in >> a;
+            std::cout << (store.remove(a) ? "removed" : "no such peer") << "\n";
+        } else {
+            std::cout << "unknown " << cmd << "\n";
+        }
+        std::cout.flush();
+    }
+    return 0;
+}
