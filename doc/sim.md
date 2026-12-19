@@ -93,9 +93,12 @@ eUICC's management application, not the USIM), serves one client at a time, clos
 when that client leaves the bus, and gives up on a request after 30 s, since the card restarts
 after a profile switch and the request can get lost.
 
-Only root and the system user `plinius-esim` may use the interface (`plinius-esim.conf` of the
-`lpac` package); the phone's user may only list the modems. Settings runs lpac through `pkexec`
-and one of two helpers of the `lpac` package, which start it as `plinius-esim`:
+Only root and the system user `plinius-esim` may use the interface. oFono checks that itself: it
+asks the bus for the caller's user before any method answers, since the `at_console` rule of
+`ofono.conf` lets every local user reach `org.ofono` and a bus rule alone cannot keep the phone's
+user out (`plinius-esim.conf` of the `lpac` package lets `plinius-esim` through the bus). Settings
+runs lpac through `pkexec` and one of two helpers of the `lpac` package, which start it as
+`plinius-esim`:
 
 | Helper | Takes | polkit |
 |---|---|---|

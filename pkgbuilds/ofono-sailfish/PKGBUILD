@@ -22,7 +22,7 @@ source=("git+$url.git#commit=$_commit"
 	plinius-euicc.conf
 	pocketarch-datagram.conf)
 sha256sums=('SKIP'
-	'09454db31c8e147585fff33221178c14b09d725154328068b5dce96c2e192ab6'
+	'feff9942a037e5e2bf0dcfebae26e9d0eeb58bc26e51b22628fc3327366ad659'
 	'7cf30b7b36d64bb323939abd95acd0fb6de40dab42d05b8370587ffca0cf5b54'
 	'4f462bcfd911f4cf52cea9897de935e204df2de5eefd743e8704e7bd493cbbae'
 	'0ed9aae98d75f7f38575a4eed2fab3a01599347edd3284ed7b1c8db27d3c8d65'

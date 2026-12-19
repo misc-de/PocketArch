@@ -1,4 +1,4 @@
-From 12abafd0ffbd37ab5f88be075cc6c58258f37194 Mon Sep 17 00:00:00 2001
+From e14193b8eee48d6de049381668d7fc48d36bd235 Mon Sep 17 00:00:00 2001
 From: misc-de <misc-de@users.noreply.github.com>
 Date: Thu, 29 Oct 2026 10:26:38 +0100
 Subject: [PATCH] [ofono] Add logical channels to the eUICC's ISD-R
@@ -12,19 +12,24 @@ time owns the channels; they are closed when it leaves the bus.
 A request the driver does not answer within 30 s (the card restarts
 after a profile switch and the request gets lost) fails with TimedOut,
 so the interface does not stay busy for good.
+
+Only root and the LPA's system user (plinius-esim) may call it. The bus
+cannot be relied on for that, as the at_console rule of ofono.conf lets
+every local user reach org.ofono; oFono asks the bus for the caller's
+user instead.
 ---
  ofono/Makefile.am     |   2 +-
  ofono/src/ofono.h     |  11 +
- ofono/src/sim-euicc.c | 468 ++++++++++++++++++++++++++++++++++++++++++
+ ofono/src/sim-euicc.c | 506 ++++++++++++++++++++++++++++++++++++++++++
  ofono/src/sim.c       |  34 +++
- 4 files changed, 514 insertions(+), 1 deletion(-)
+ 4 files changed, 552 insertions(+), 1 deletion(-)
  create mode 100644 ofono/src/sim-euicc.c
 
 diff --git a/ofono/Makefile.am b/ofono/Makefile.am
-index fc06116f..a228c6b7 100644
+index f6d5350b..aed831b7 100644
 --- a/ofono/Makefile.am
 +++ b/ofono/Makefile.am
-@@ -711,7 +711,7 @@ src_ofonod_SOURCES = $(builtin_sources) $(gatchat_sources) src/ofono.ver \
+@@ -715,7 +715,7 @@ src_ofonod_SOURCES = $(builtin_sources) $(gatchat_sources) src/ofono.ver \
  			src/nettime.c src/stkagent.c src/stkagent.h \
  			src/simfs.c src/simfs.h src/audio-settings.c \
  			src/smsagent.c src/smsagent.h src/ctm.c \
@@ -34,7 +39,7 @@ index fc06116f..a228c6b7 100644
  			src/emulator.c src/location-reporting.c \
  			src/cdma-connman.c src/gnss.c \
 diff --git a/ofono/src/ofono.h b/ofono/src/ofono.h
-index a7c0f2b0..2b28b7f2 100644
+index b6fd6cfd..f3f8c63d 100644
 --- a/ofono/src/ofono.h
 +++ b/ofono/src/ofono.h
 @@ -428,6 +428,17 @@ const struct sim_aid *__ofono_sim_session_get_aid(
@@ -57,10 +62,10 @@ index a7c0f2b0..2b28b7f2 100644
  #include <ofono/stk.h>
 diff --git a/ofono/src/sim-euicc.c b/ofono/src/sim-euicc.c
 new file mode 100644
-index 00000000..e4af85fe
+index 00000000..d8f6cc17
 --- /dev/null
 +++ b/ofono/src/sim-euicc.c
-@@ -0,0 +1,468 @@
+@@ -0,0 +1,506 @@
 +/*
 + *
 + *  oFono - Open Source Telephony
@@ -86,6 +91,10 @@ index 00000000..e4af85fe
 + * Only ISD-R AIDs are accepted, so the interface cannot reach the USIM or
 + * other applications on the card. One client at a time owns the channels;
 + * they are closed when it leaves the bus.
++ *
++ * Only root and the LPA's system user may call it. The bus cannot be relied
++ * on for that: the at_console rule of ofono.conf lets every local user
++ * reach org.ofono. So oFono asks the bus who the caller is.
 + */
 +
 +#ifdef HAVE_CONFIG_H
@@ -94,6 +103,7 @@ index 00000000..e4af85fe
 +
 +#include <string.h>
 +#include <errno.h>
++#include <pwd.h>
 +
 +#include <glib.h>
 +#include <gdbus.h>
@@ -101,6 +111,8 @@ index 00000000..e4af85fe
 +#include "ofono.h"
 +
 +#define OFONO_EUICC_CHANNEL_INTERFACE "org.plinius.ofono.EuiccChannel"
++/* The system user lpac runs as (package lpac, through pkexec) */
++#define EUICC_LPA_USER "plinius-esim"
 +
 +/* SGP.22: ISD-R AIDs are A0000005591010FFFFFFFF89 followed by 4 bytes */
 +static const unsigned char isd_r_prefix[] = {
@@ -229,6 +241,28 @@ index 00000000..e4af85fe
 +	owner_clear(euicc);
 +}
 +
++/* The caller is root or the LPA's system user */
++static gboolean caller_is_lpa(DBusMessage *msg)
++{
++	DBusConnection *conn = ofono_dbus_get_connection();
++	const char *sender = dbus_message_get_sender(msg);
++	unsigned long uid;
++	struct passwd *pw;
++
++	if (sender == NULL)
++		return FALSE;
++
++	uid = dbus_bus_get_unix_user(conn, sender, NULL);
++	if (uid == (unsigned long) -1)
++		return FALSE;
++
++	if (uid == 0)
++		return TRUE;
++
++	pw = getpwnam(EUICC_LPA_USER);
++	return pw != NULL && pw->pw_uid == uid;
++}
++
 +/* The caller may use the channels: it owns them, or nobody does yet */
 +static gboolean caller_may_use(struct sim_euicc *euicc, DBusMessage *msg)
 +{
@@ -293,6 +327,9 @@ index 00000000..e4af85fe
 +	struct euicc_request *req;
 +	unsigned char *aid;
 +	int aid_len;
++
++	if (!caller_is_lpa(msg))
++		return __ofono_error_access_denied(msg);
 +
 +	if (euicc->pending)
 +		return __ofono_error_busy(msg);
@@ -372,6 +409,9 @@ index 00000000..e4af85fe
 +	int apdu_len;
 +	int err;
 +
++	if (!caller_is_lpa(msg))
++		return __ofono_error_access_denied(msg);
++
 +	if (euicc->pending)
 +		return __ofono_error_busy(msg);
 +
@@ -425,6 +465,9 @@ index 00000000..e4af85fe
 +	struct sim_euicc *euicc = data;
 +	struct euicc_request *req;
 +	dbus_int32_t channel;
++
++	if (!caller_is_lpa(msg))
++		return __ofono_error_access_denied(msg);
 +
 +	if (euicc->pending)
 +		return __ofono_error_busy(msg);
@@ -530,7 +573,7 @@ index 00000000..e4af85fe
 +	g_free(euicc);
 +}
 diff --git a/ofono/src/sim.c b/ofono/src/sim.c
-index ef99e799..b543086f 100644
+index 2153c20d..28db6cb4 100644
 --- a/ofono/src/sim.c
 +++ b/ofono/src/sim.c
 @@ -130,6 +130,7 @@ struct ofono_sim {
@@ -541,7 +584,7 @@ index ef99e799..b543086f 100644
  	unsigned int hfp_watch;
  
  	unsigned int card_slot_count;
-@@ -3546,6 +3547,9 @@ static void sim_unregister(struct ofono_atom *atom)
+@@ -3562,6 +3563,9 @@ static void sim_unregister(struct ofono_atom *atom)
  	__ofono_watchlist_free(sim->spn_watches);
  	sim->spn_watches = NULL;
  
@@ -551,7 +594,7 @@ index ef99e799..b543086f 100644
  	g_dbus_unregister_interface(conn, path, OFONO_SIM_MANAGER_INTERFACE);
  	ofono_modem_remove_interface(modem, OFONO_SIM_MANAGER_INTERFACE);
  }
-@@ -3679,6 +3683,13 @@ void ofono_sim_register(struct ofono_sim *sim)
+@@ -3695,6 +3699,13 @@ void ofono_sim_register(struct ofono_sim *sim)
  	}
  
  	ofono_modem_add_interface(modem, OFONO_SIM_MANAGER_INTERFACE);
@@ -565,7 +608,7 @@ index ef99e799..b543086f 100644
  	sim->iccid_watches = __ofono_watchlist_new(g_free);
  	sim->imsi_watches = __ofono_watchlist_new(g_free);
  	sim->state_watches = __ofono_watchlist_new(g_free);
-@@ -4106,6 +4117,29 @@ GSList *__ofono_sim_get_aid_list(struct ofono_sim *sim)
+@@ -4122,6 +4133,29 @@ GSList *__ofono_sim_get_aid_list(struct ofono_sim *sim)
  	return sim->aid_list;
  }
  
@@ -596,5 +639,5 @@ index ef99e799..b543086f 100644
  		unsigned char *pdu, unsigned int len,
  		ofono_sim_logical_access_cb_t cb, void *data)
 -- 
-2.55.0
+2.56.1
 
