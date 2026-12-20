@@ -1,0 +1,100 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 01:04:42 +0100
+Subject: [PATCH] net: skbuff: limit folio refcount when splicing pages into
+ skbs
+
+commit 7cdb6670b716c39b1fdb7e033d2f0f2b5d602ba2 upstream.
+
+Various networking features use MSG_SPLICE_PAGES to add pages to skbs,
+whereby skb_append_pagefrags() takes a page reference for each fragment it
+adds. Pages spliced from pipes were already checked when entering the
+pipe, but in-kernel users like sunrpc pass pagecache pages directly. This
+allows for exceeding folio refcount limits.
+
+This is not specific to large pagecache folios, but with them it is a
+lot easier to reach the refcount limit, as page table mappings can cheaply
+create many references.
+
+Let's use try_get_page() in skb_append_pagefrags() and fail with -EFAULT.
+Don't use -EMSGSIZE, as TCP would just retry with a new skb.
+
+Fixes: 800d8c63b2e9 ("shmem: add huge pages support")
+Fixes: 99cb0dbd47a1 ("mm,thp: add read-only THP support for (non-shmem) FS")
+Fixes: 793917d997df ("mm/readahead: Add large folio readahead")
+Cc: stable@vger.kernel.org
+Acked-by: Pedro Falcato <pfalcato@suse.de>
+Signed-off-by: David Hildenbrand (Arm) <david@kernel.org>
+Link: https://patch.msgid.link/20261126-skb_refcount_overflow-v2-3-a6f600a5634a@kernel.org
+Reviewed-by: Willem de Bruijn <willemb@google.com>
+Signed-off-by: Willem de Bruijn <willemb@google.com>
+[ 6.1: no MSG_SPLICE_PAGES; the callers of skb_append_pagefrags() are
+  unix_stream_sendpage() and ip_append_page(). unix_stream_sendpage()
+  retried with a new skb on any error, which on -EFAULT would loop and
+  leak the new skb, so it now returns -EFAULT; ip_append_page() returns
+  the error it gets instead of always -EMSGSIZE. Based on the stable
+  backport 7c74d60763ea (CVE-2026-146177). ]
+---
+ net/core/skbuff.c    | 7 ++++++-
+ net/ipv4/ip_output.c | 5 ++---
+ net/unix/af_unix.c   | 8 +++++++-
+ 3 files changed, 15 insertions(+), 5 deletions(-)
+
+diff --git a/net/core/skbuff.c b/net/core/skbuff.c
+index 147ffad142..5aaabfec0c 100644
+--- a/net/core/skbuff.c
++++ b/net/core/skbuff.c
+@@ -4059,8 +4059,13 @@ int skb_append_pagefrags(struct sk_buff *skb, struct page *page,
+ 	if (skb_can_coalesce(skb, i, page, offset)) {
+ 		skb_frag_size_add(&skb_shinfo(skb)->frags[i - 1], size);
+ 	} else if (i < MAX_SKB_FRAGS) {
++		/*
++		 * Don't use -EMSGSIZE, as callers would just retry with a new
++		 * skb.
++		 */
++		if (!try_get_page(page))
++			return -EFAULT;
+ 		skb_zcopy_downgrade_managed(skb);
+-		get_page(page);
+ 		skb_fill_page_desc_noacc(skb, i, page, offset, size);
+ 	} else {
+ 		return -EMSGSIZE;
+diff --git a/net/ipv4/ip_output.c b/net/ipv4/ip_output.c
+index 892659ff57..9dc69f213e 100644
+--- a/net/ipv4/ip_output.c
++++ b/net/ipv4/ip_output.c
+@@ -1466,10 +1466,9 @@ ssize_t	ip_append_page(struct sock *sk, struct flowi4 *fl4, struct page *page,
+ 		if (len > size)
+ 			len = size;
+ 
+-		if (skb_append_pagefrags(skb, page, offset, len)) {
+-			err = -EMSGSIZE;
++		err = skb_append_pagefrags(skb, page, offset, len);
++		if (err)
+ 			goto error;
+-		}
+ 
+ 		skb_shinfo(skb)->flags |= SKBFL_SHARED_FRAG;
+ 
+diff --git a/net/unix/af_unix.c b/net/unix/af_unix.c
+index 9abec0f0dc..6cb10ad891 100644
+--- a/net/unix/af_unix.c
++++ b/net/unix/af_unix.c
+@@ -2365,7 +2365,13 @@ static ssize_t unix_stream_sendpage(struct socket *socket, struct page *page,
+ 		newskb = NULL;
+ 	}
+ 
+-	if (skb_append_pagefrags(skb, page, offset, size)) {
++	err = skb_append_pagefrags(skb, page, offset, size);
++	if (err == -EFAULT) {
++		/* No reference on the page: a new skb would not get one either */
++		spin_unlock(&other->sk_receive_queue.lock);
++		goto err_state_unlock;
++	}
++	if (err) {
+ 		tail = skb;
+ 		goto alloc_skb;
+ 	}
+-- 
+2.56.1
+

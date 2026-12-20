@@ -71,6 +71,12 @@
 # (android14-6.1 has no adv->handle), and the maple tree fix for an emptied tree is ported to
 # mas_next_slot()/mas_prev_slot().
 #
+# 6.1.196-2, patches 0001-0003: copies of a packet's page fragments (0001, CVE-2026-146038) and
+# pages appended to a packet (0002, CVE-2026-146177) take their page references with
+# try_get_page(), which refuses a page at its limit; 0003 (CVE-2026-146023, our own 6.1 variant)
+# lets ip6_dst_gc() skip a route cleanup another CPU runs instead of waiting for it, below
+# net.ipv6.route.max_size, which 6.1 still has.
+#
 # 6.1.194: sk_buff keeps vlan_present (the vendor modules have the old VLAN helpers compiled in)
 # and GRO compares the protocol on that check (CVE-2026-143201); l2cap_conn_del() cancels the
 # works, which take conn->lock since 6.1.194, before it takes the lock, and deletes the HCI
@@ -1050,3 +1056,84 @@ def test_maple_tree_restart_into_a_tree_without_nodes(trees):
         assert body.count("goto retry;") == 1, name
     # Both helpers come before their callers
     assert src.index("static inline void *mas_next_no_node(") < src.index("static void *mas_prev_slot(")
+
+
+def definition(src, name):
+    """Like function(), also for a definition whose return type stands on the line before."""
+    m = re.search(rf"^(?:[a-z][\w *]*\b)?{name}\([^;{{]*\)\n\{{\n", src, re.M)
+    assert m, f"no definition of {name}"
+    return src[m.end():src.index("\n}\n", m.end())]
+
+
+SKB_FRAG_COPIES = ("__pskb_copy_fclone", "pskb_expand_head", "skb_zerocopy",
+                   "pskb_carve_inside_header", "pskb_carve_inside_nonlinear")
+
+
+def test_skb_frag_copies_take_limited_references(trees):
+    # 0001: every copy of fragment references can fail at the page's limit, and gives back what
+    # it took when it does
+    _, new, _ = trees
+    hdr = (new / "include/linux/skbuff.h").read_text()
+    m = re.search(r"^static __always_inline __must_check bool skb_frag_try_ref\(struct sk_buff \*skb,"
+                  r"\n\s+int f\)\n\{\n", hdr, re.M)
+    assert m
+    assert "return page && try_get_page(page);" in hdr[m.end():hdr.index("\n}\n", m.end())]
+    all_refs = inline_body(hdr, "skb_frags_try_ref")
+    assert all_refs.index("if (unlikely(!skb_frag_try_ref(skb, i))) {") < all_refs.index(
+        "while (i--)\n\t\t\t\t__skb_frag_unref(&skb_shinfo(skb)->frags[i], false);")
+    src = (new / "net/core/skbuff.c").read_text()
+    for name in SKB_FRAG_COPIES:
+        body = definition(src, name)
+        assert "skb_frag_ref(" not in body, name
+        assert "skb_frag_try_ref(" in body or "!skb_frags_try_ref(skb)" in body, name
+    copy = function(src, "__pskb_copy_fclone")
+    assert copy.index("if (!skb_frag_try_ref(n, i)) {") < copy.index(
+        "skb_shinfo(n)->nr_frags = i;\n\t\t\t\tkfree_skb(n);")
+    zerocopy = definition(src, "skb_zerocopy")
+    assert "skb_shinfo(to)->nr_frags = j;\n\t\t\treturn -ENOMEM;" in zerocopy
+    carve = function(src, "pskb_carve_inside_nonlinear")
+    fail = carve[carve.index("if (!skb_frag_try_ref(skb, i)) {"):]
+    assert fail.index("__skb_frag_unref(&shinfo->frags[k], false);") < fail.index(
+        "kfree(data);") < fail.index("return -ENOMEM;")
+
+
+def test_appended_pages_take_limited_references(trees):
+    # 0002: skb_append_pagefrags() refuses a page at its limit with -EFAULT; 6.1's two callers
+    # neither retry nor turn it into -EMSGSIZE
+    _, new, _ = trees
+    body = function((new / "net/core/skbuff.c").read_text(), "skb_append_pagefrags")
+    assert "get_page(page);" not in body.replace("try_get_page(page)", "")
+    assert body.index("if (!try_get_page(page))\n\t\t\treturn -EFAULT;") < body.index(
+        "skb_fill_page_desc_noacc(skb, i, page, offset, size);")
+    unix = function((new / "net/unix/af_unix.c").read_text(), "unix_stream_sendpage")
+    efault = unix.index("if (err == -EFAULT) {")
+    assert efault < unix.index("spin_unlock(&other->sk_receive_queue.lock);\n\t\tgoto err_state_unlock;")
+    assert efault < unix.index("if (err) {\n\t\ttail = skb;\n\t\tgoto alloc_skb;")
+    ip = (new / "net/ipv4/ip_output.c").read_text()
+    start = ip.index("ssize_t\tip_append_page(")
+    append = ip[start:ip.index("\n}\n", start)]
+    assert "err = skb_append_pagefrags(skb, page, offset, len);\n\t\tif (err)\n\t\t\tgoto error;" in append
+    assert "err = -EMSGSIZE;\n\t\t\tgoto error;\n\t\t}\n\n\t\tskb_shinfo(skb)->flags" not in append
+
+
+def test_ipv6_dst_gc_skips_a_running_cleanup_below_max_size(trees):
+    # 0003: below max_size ip6_dst_gc() only tries the lock and tests the interval under it;
+    # past max_size it waits, as dst_alloc() then fails without a run
+    _, new, _ = trees
+    fib = (new / "net/ipv6/ip6_fib.c").read_text()
+    try_run = function(fib, "fib6_try_run_gc")
+    lock = try_run.index("if (!spin_trylock_bh(&net->ipv6.fib6_gc_lock))\n\t\treturn false;")
+    test = try_run.index("run = !time_after(net->ipv6.ip6_rt_last_gc + min_interval, jiffies);")
+    assert lock < test < try_run.index("__fib6_run_gc(") < try_run.index(
+        "spin_unlock_bh(&net->ipv6.fib6_gc_lock);")
+    run = function(fib, "fib6_run_gc")
+    assert run.index("spin_lock_bh(&net->ipv6.fib6_gc_lock);") < run.index("__fib6_run_gc(expires, net);")
+    assert "lockdep_assert_held(&net->ipv6.fib6_gc_lock);" in fib
+    assert "bool fib6_try_run_gc(struct net *net, int min_interval);" in (
+        new / "include/net/ip6_fib.h").read_text()
+    gc = function((new / "net/ipv6/route.c").read_text(), "ip6_dst_gc")
+    assert gc.index("if (entries > rt_max_size)\n\t\tfib6_run_gc(") < gc.index(
+        "else if (!fib6_try_run_gc(net, rt_min_interval))\n\t\tgoto out;") < gc.index(
+        "entries = dst_entries_get_slow(ops);\n\tif (entries < ops->gc_thresh)")
+    # dst_alloc() still fails only when the cleanup leaves more than max_size
+    assert "return entries > rt_max_size;" in gc
