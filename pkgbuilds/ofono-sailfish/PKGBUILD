@@ -2,7 +2,7 @@
 
 pkgname=ofono-sailfish
 pkgver=1.29.20261204
-pkgrel=5
+pkgrel=6
 pkgdesc="Mobile telephony daemon, Sailfish OS fork (required by ofono-binder-plugin)"
 arch=(aarch64 x86_64)
 url="https://github.com/sailfishos/ofono"
@@ -27,7 +27,7 @@ sha256sums=('SKIP'
 	'7cf30b7b36d64bb323939abd95acd0fb6de40dab42d05b8370587ffca0cf5b54'
 	'4f462bcfd911f4cf52cea9897de935e204df2de5eefd743e8704e7bd493cbbae'
 	'0ed9aae98d75f7f38575a4eed2fab3a01599347edd3284ed7b1c8db27d3c8d65'
-	'2fbadd1453a753392feb579e9a24e2a3417d2a7933dd3071b888431a6ef9c99e'
+	'13b777d2be9503ad0f63ef4293372bdcce3360c757138b8680a53d3c9aad235b'
 	'8a22bc2b53c3d9b6bc339630b8e8d5f593875ac571544bfb2089f05383636b1f'
 	'f397938d32f04f71ff0a7d513353254ea5f79bbffd557cd785ec79e73c6d5758')
 

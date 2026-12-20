@@ -1,4 +1,4 @@
-From 6bc303574258689b36ae4873f12acd65a5c71d65 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: misc-de <misc-de@users.noreply.github.com>
 Date: Sat, 19 Dec 2026 16:00:00 +0100
 Subject: [PATCH] [ofono] Let only root and named programs change anything
@@ -15,7 +15,8 @@ access point.
 
 gdbus gets a method filter, asked before every method call is handled.
 The new builtin plugin caller_policy sets it:
-- reading (a method named Get..., Introspect) stays open to everyone;
+- reading (a method named Get..., Introspect, the SIM's phonebook) stays
+  open to everyone;
 - root may do everything: ofono2mm, NetworkManager, system services;
 - any other caller only what a table grants the AppArmor label of its
   process: mmsd the MMS context's properties and the push agent, the
@@ -27,8 +28,8 @@ journal names the method, the caller's uid and its label.
  ofono/Makefile.am             |   3 +
  ofono/gdbus/gdbus.h           |   6 +
  ofono/gdbus/object.c          |  16 +++
- ofono/plugins/caller-policy.c | 246 ++++++++++++++++++++++++++++++++++
- 4 files changed, 271 insertions(+)
+ ofono/plugins/caller-policy.c | 253 ++++++++++++++++++++++++++++++++++
+ 4 files changed, 278 insertions(+)
  create mode 100644 ofono/plugins/caller-policy.c
 
 diff --git a/ofono/Makefile.am b/ofono/Makefile.am
@@ -105,10 +106,10 @@ index 96db5166..e598a2dd 100644
  	return global_flags;
 diff --git a/ofono/plugins/caller-policy.c b/ofono/plugins/caller-policy.c
 new file mode 100644
-index 00000000..2502c87f
+index 00000000..a5cfb9b7
 --- /dev/null
 +++ b/ofono/plugins/caller-policy.c
-@@ -0,0 +1,246 @@
+@@ -0,0 +1,253 @@
 +/*
 + *
 + *  oFono - Open Source Telephony
@@ -139,7 +140,8 @@ index 00000000..2502c87f
 + * point.
 + *
 + * Every method call now passes this filter before its handler:
-+ * - reading (a method named Get..., Introspect) stays open to everyone;
++ * - reading (a method named Get..., Introspect, the SIM's phonebook) stays
++ *   open to everyone;
 + * - root may do everything: ofono2mm, NetworkManager, the system services;
 + * - any other caller only what the table below grants the AppArmor label of
 + *   its process (the kernel lets no program of the user choose a label);
@@ -195,6 +197,12 @@ index 00000000..2502c87f
 +							const char *member)
 +{
 +	if (g_str_has_prefix(member, "Get"))
++		return TRUE;
++
++	/* The SIM's contacts as vCards: folks reads them for Calls and
++	 * Contacts, which run as the user, Contacts without a label */
++	if (g_strcmp0(interface, "org.ofono.Phonebook") == 0 &&
++					g_strcmp0(member, "Import") == 0)
 +		return TRUE;
 +
 +	return g_strcmp0(interface, DBUS_INTERFACE_INTROSPECTABLE) == 0 &&

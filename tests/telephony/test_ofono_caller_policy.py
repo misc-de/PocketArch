@@ -79,10 +79,21 @@ def verdict(harness, sender_creds, interface, member):
     ("org.nemomobile.ofono.ModemManager", "GetDefaultDataModem"),
     ("org.freedesktop.DBus.Introspectable", "Introspect"),
     ("org.freedesktop.DBus.Properties", "GetAll"),
+    # The SIM's contacts: folks reads them for Calls and Contacts (the bus audit found it)
+    ("org.ofono.Phonebook", "Import"),
 ])
 def test_reading_is_open_to_everyone_without_asking_the_bus(harness, interface, member):
     # Not even the bus is asked: reading costs nothing more than before
     assert run(harness, f"call :1.5 {interface} {member}") == ["allowed"]
+
+
+@pytest.mark.parametrize("interface,member", [
+    ("org.ofono.SimManager", "Import"),
+    ("org.ofono.Phonebook", "ImportAll"),
+])
+def test_only_the_phonebook_s_import_counts_as_reading(harness, interface, member):
+    assert verdict(harness, f"{USER} unconfined", interface, member) == [
+        f"warn {interface}.{member} refused for uid {USER} (unconfined)", DENIED]
 
 
 def test_the_euicc_channels_keep_their_own_check(harness):
