@@ -314,3 +314,22 @@ def test_writeback_connectors_stay_off():
     assert all(phoc[s]["enable"] == "false" for s in ("output:Virtual-1", "output:Virtual-2"))
     # the panel and the USB-C display port stay as phoc finds them
     assert "enable" not in phoc["output:DSI-1"] and "output:DP-1" not in phoc
+
+
+def test_started_slot_marked_successful():
+    # Without the mark the bootloader counts the slot down to unbootable and starts the other one
+    unit = ini(CTWO / "ctwo-boot-successful.service")
+    # Only once the login screen is up, as Android's update_verifier waits for the started phone
+    assert unit["Unit"]["Requisite"] == "display-manager.service"
+    assert unit["Unit"]["After"].split() == ["display-manager.service",
+                                             "android-set-boot-completion-property.service"]
+    assert unit["Service"]["Type"] == "oneshot"
+    assert unit["Service"]["ExecStart"] == "lxc-attach -n android -- /system/bin/bootctl mark-boot-successful"
+    # The boot control HAL may answer later than the container: retried, within a limit
+    assert unit["Service"]["Restart"] == "on-failure"
+    assert int(unit["Unit"]["StartLimitBurst"]) * int(unit["Service"]["RestartSec"]) <= 10 * 60
+    assert unit["Install"]["WantedBy"] == "multi-user.target"
+    pkgbuild = (CTWO / "PKGBUILD").read_text()
+    assert 'install -Dm644 ctwo-boot-successful.service -t "$pkgdir/usr/lib/systemd/system"' in pkgbuild
+    assert ('ln -s ../ctwo-boot-successful.service '
+            '"$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"' in pkgbuild)

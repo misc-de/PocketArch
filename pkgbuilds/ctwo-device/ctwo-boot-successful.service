@@ -1,0 +1,21 @@
+# The Ultra's bootloader (Qualcomm ABL) counts every start of a slot down from 7 until the system
+# marks the slot successful; at 0 it marks the slot unbootable and starts the other one, which holds
+# no system: a boot loop after a few days of restarts. Android's update_verifier marks it once the
+# phone has started, PocketArch does it here once the login screen is up, through the vendor's boot
+# control HAL (bootctl in the container).
+[Unit]
+Description=Mark the started boot slot successful
+Requisite=display-manager.service
+After=display-manager.service android-set-boot-completion-property.service
+StartLimitIntervalSec=10min
+StartLimitBurst=20
+
+[Service]
+Type=oneshot
+# The boot control HAL may come up after the container answers: try again
+Restart=on-failure
+RestartSec=15
+ExecStart=lxc-attach -n android -- /system/bin/bootctl mark-boot-successful
+
+[Install]
+WantedBy=multi-user.target
