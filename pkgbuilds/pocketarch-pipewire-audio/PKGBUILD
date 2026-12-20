@@ -3,7 +3,7 @@
 pkgname=pocketarch-pipewire-audio
 pkgver=1.6.12
 _archrel=1
-pkgrel=10
+pkgrel=11
 epoch=1
 pkgdesc="Arch's pipewire-audio, with a Bluetooth plugin whose hands-free gateway knows the modem"
 arch=(aarch64)

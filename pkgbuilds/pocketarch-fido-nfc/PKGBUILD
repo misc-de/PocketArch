@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-fido-nfc
 pkgver=0.1
-pkgrel=3
+pkgrel=4
 pkgdesc="FIDO keys held to the phone (NFC) work in Firefox and ssh like keys on USB"
 arch=(aarch64 x86_64)
 license=(MIT)

@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-kmsg
 pkgver=0.1
-pkgrel=5
+pkgrel=6
 pkgdesc="Kernel log into the journal without the vendor drivers' status lines"
 arch=(aarch64 x86_64)
 license=(MIT)

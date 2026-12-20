@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-progress
 pkgver=0.1
-pkgrel=22
+pkgrel=23
 pkgdesc="Full-screen progress and message view for the initramfs, in the look of unl0kr"
 arch=(aarch64 x86_64)
 url="https://gitlab.postmarketos.org/postmarketOS/buffybox"

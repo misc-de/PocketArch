@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-torch
 pkgver=0.5
-pkgrel=7
+pkgrel=8
 pkgdesc="Flash LEDs (V4L2 flash subdevices) as LED class torch for Phosh, with current cap and timeout"
 arch=(aarch64 x86_64)
 license=(MIT)
