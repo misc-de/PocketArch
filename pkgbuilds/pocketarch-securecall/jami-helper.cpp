@@ -61,10 +61,14 @@ struct Outgoing {
 };
 std::map<std::string, Outgoing> outgoing;     // our Jami call → whom we called
 
+// The service's lines go to a stream of their own: pjlib, inside libjami, prints to standard
+// output ("pjlib ... initialized"), which goes to standard error instead
+FILE* proto = stdout;
+
 void say(const std::string& line)
 {
-    std::printf("%s\n", line.c_str());
-    std::fflush(stdout);
+    std::fprintf(proto, "%s\n", line.c_str());
+    std::fflush(proto);
 }
 
 void post(std::function<void()> f)
@@ -331,6 +335,9 @@ int main(int argc, char** argv)
         std::fprintf(stderr, "usage: %s DIR [create]\n", argv[0]);
         return 2;
     }
+    int fd = dup(STDOUT_FILENO);
+    if (fd < 0 || !(proto = fdopen(fd, "w")) || dup2(STDERR_FILENO, STDOUT_FILENO) < 0)
+        return 1;
     // Everything libjami keeps stays below the service's directory
     std::string dir = argv[1];
     g_setenv("XDG_CONFIG_HOME", (dir + "/jami/config").c_str(), TRUE);
@@ -345,6 +352,6 @@ int main(int argc, char** argv)
     g_io_channel_unref(in);
     g_main_loop_run(loop);
     // Without libjami::fini(), as in create(): the service waits for this process to end
-    std::fflush(stdout);
+    std::fflush(proto);
     _exit(0);
 }

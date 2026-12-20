@@ -63,11 +63,16 @@ public:
             g_error_free(error);
             return false;
         }
+        // The line that names the identity; whatever else the helper printed is not ours
         std::istringstream in(out);
         g_free(out);
-        std::string word;
-        return g_spawn_check_wait_status(status, nullptr) && in >> word >> account >> device
-               && word == "identity";
+        bool found = false;
+        for (std::string line; !found && std::getline(in, line);) {
+            std::istringstream words(line);
+            std::string word;
+            found = words >> word >> account >> device && word == "identity";
+        }
+        return g_spawn_check_wait_status(status, nullptr) && found;
     }
 
     void start(bool hide_ip) override

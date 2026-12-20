@@ -46,6 +46,14 @@ def test_create_takes_the_identity_the_helper_prints(harness, tmp_path):
     assert saw == [f"create {tmp_path / 'data'}"]
 
 
+def test_create_finds_the_identity_among_other_lines(harness, tmp_path):
+    # pjlib prints its start on standard output before the identity (seen on the phone)
+    out, _, _ = run(harness, tmp_path, "create", FAKE_JAMI_IDENTITY=(
+        f"12:10:19.689 os_core_unix.c !pjlib 2.15.1 for POSIX initialized\n"
+        f"identity {A_ACCOUNT} {A_DEVICE}"))
+    assert out == [f"create yes {A_ACCOUNT} {A_DEVICE}"]
+
+
 @pytest.mark.parametrize("identity,status", [(f"identity {A_ACCOUNT} {A_DEVICE}", "1"),
                                              ("", "0"), (f"account {A_ACCOUNT} {A_DEVICE}", "0")])
 def test_create_fails_with_the_helper(harness, tmp_path, identity, status):
@@ -129,4 +137,7 @@ def test_the_helper_ends_without_stopping_libjami():
     assert 'getVolatileAccountDetails(list.front())["Account.deviceID"]' in create
     assert 'getAccountDetails(list.front())["Account.deviceID"]' not in create
     main = code[code.index("int main("):]
-    assert main.rstrip().endswith("std::fflush(stdout);\n    _exit(0);\n}")
+    assert main.rstrip().endswith("std::fflush(proto);\n    _exit(0);\n}")
+    # The service's lines on a copy of standard output, which itself goes to standard error
+    assert main.index("dup2(STDERR_FILENO, STDOUT_FILENO)") < main.index("create()")
+    assert "std::printf" not in code and "stdout)" not in code.replace("std::fflush(stdout)", "")
