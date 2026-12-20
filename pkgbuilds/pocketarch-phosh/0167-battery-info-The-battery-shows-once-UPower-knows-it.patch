@@ -3,26 +3,27 @@ From: misc-de <misc-de@users.noreply.github.com>
 Date: Sat, 19 Dec 2026 10:02:29 +0100
 Subject: [PATCH] battery-info: The battery shows once UPower knows it
 
-Plinius: at start the top bar showed "0%" with the missing battery's
-icon for a few seconds, before the lock screen came with all its
-icons. The battery info started with that text, and the battery
-manager called the battery present as soon as UPower answered,
-whatever its display device held. upowerd starts late at boot, and
-then first reports the battery as present with 0 % in an unknown
-state, its real values a moment later.
+Plinius: at start the top bar showed "0%" without an icon for a few
+seconds, before the lock screen came with all its icons. The battery
+info started with that text, and the top bar's status icons box wrapped
+it in a revealer of its own that showed it at once. upowerd starts late
+at boot, and then first reports the battery as present with 0 % in an
+unknown state, its real values a moment later.
 
 The battery manager now calls the battery present only while UPower's
 display device has one (is-present) and has read it (a state or a
-percentage), set after the icon and the percentage. The battery info
-is shown only then, a "visible" of the .ui files and a
-gtk_widget_show_all () (the always-on display) wait for it as well.
-Without a battery (the QEMU preview) no battery shows.
+percentage), set after the icon and the percentage. In the top bar the
+battery sits in a revealer that shows it while it is present, as the
+modem and the Wi-Fi do. The battery info is shown only then elsewhere
+as well: a "visible" of the .ui files and a gtk_widget_show_all () (the
+always-on display) wait for it. Without a battery (the QEMU preview) no
+battery shows.
 ---
  src/battery-info.c       |  7 +++++++
  src/battery-manager.c    | 23 ++++++++++++++++++++---
  src/ui/quick-settings.ui |  1 -
- src/ui/top-panel.ui      |  1 -
- 4 files changed, 27 insertions(+), 5 deletions(-)
+ src/ui/top-panel.ui      |  8 ++++++--
+ 4 files changed, 33 insertions(+), 6 deletions(-)
 
 diff --git a/src/battery-info.c b/src/battery-info.c
 index 511dad1e..393ff6d4 100644
@@ -115,17 +116,32 @@ index 5de222db..abe8c827 100644
    </object>
    <object class="PhoshAirplaneInfo" id="airplaneinfo">
 diff --git a/src/ui/top-panel.ui b/src/ui/top-panel.ui
-index 37443be4..cbdd94e6 100644
+index 37443be4..8ddd8c8a 100644
 --- a/src/ui/top-panel.ui
 +++ b/src/ui/top-panel.ui
-@@ -354,7 +354,6 @@
-                             </child>
-                             <child>
-                               <object class="PhoshBatteryInfo" id="batteryinfo">
--                                <property name="visible">1</property>
-                                 <property name="pixel-size">16</property>
+@@ -353,9 +353,10 @@
                                </object>
                              </child>
+                             <child>
+-                              <object class="PhoshBatteryInfo" id="batteryinfo">
++                              <object class="PhoshRevealer">
+                                 <property name="visible">1</property>
+-                                <property name="pixel-size">16</property>
++                                <property name="show-child" bind-source="batteryinfo" bind-property="present" bind-flags="sync-create"/>
++                                <property name="child">batteryinfo</property>
+                               </object>
+                             </child>
+                           </object>
+@@ -469,6 +470,9 @@
+   <object class="PhoshLocationInfo" id="location_info">
+     <property name="pixel-size">16</property>
+   </object>
++  <object class="PhoshBatteryInfo" id="batteryinfo">
++    <property name="pixel-size">16</property>
++  </object>
+   <object class="GtkGestureMultiPress" id="click_gesture">
+     <property name="widget">PhoshTopPanel</property>
+     <property name="propagation-phase">target</property>
 -- 
 2.56.1
 

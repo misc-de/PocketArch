@@ -1,8 +1,8 @@
 # pocketarch-phosh 0167: the battery shows once UPower knows it. At start the top bar showed "0%"
-# with the missing battery's icon for a few seconds, before the lock screen came with all its
-# icons: the battery info started with that text, and the battery manager called the battery
-# present as soon as UPower answered, and upowerd first reports the battery as present with 0 % in
-# an unknown state.
+# without an icon for a few seconds, before the lock screen came with all its icons: the battery
+# info started with that text, and the top bar's status icons box wrapped it in a revealer of its
+# own that showed it at once. upowerd first reports the battery as present with 0 % in an unknown
+# state.
 #
 # on_property_changed () of battery-manager.c and phosh_battery_info_set_present () of
 # battery-info.c, both from the prepared tree, are compiled for the host against GLib with small
@@ -10,6 +10,7 @@
 
 import re
 import subprocess
+import xml.etree.ElementTree as ET
 
 import pytest
 
@@ -258,3 +259,28 @@ def test_no_visible_from_the_ui_files_and_no_show_all(phosh):
                       re.S)
         assert m, ui
         assert 'name="visible"' not in m.group(1), ui
+
+
+def test_the_top_bar_reveals_the_battery_only_while_present(phosh):
+    """The status icons box shows a child of its own at once: the battery comes in its revealer"""
+    icons_box = (phosh / "src/status-icons-box.c").read_text()
+    # What made "0%" show at start: a widget without a revealer gets one that always shows it
+    assert "phosh_revealer_set_show_child (revealer, TRUE);" in function(
+        icons_box, "phosh_status_icons_box_append")
+
+    root = ET.parse(phosh / "src/ui/top-panel.ui").getroot()
+    box = root.find(".//object[@id='status_icons_box']")
+    assert box is not None
+    children = [c.find("object") for c in box.findall("child")]
+    assert not [o for o in children if o.get("class") == "PhoshBatteryInfo"]
+
+    revealers = [o for o in children if o.get("class") == "PhoshRevealer"
+                 and o.findtext("property[@name='child']") == "batteryinfo"]
+    assert len(revealers) == 1
+    show = revealers[0].find("property[@name='show-child']")
+    assert show.get("bind-source") == "batteryinfo"
+    assert show.get("bind-property") == "present"
+    assert show.get("bind-flags") == "sync-create"
+
+    battery = root.find("object[@id='batteryinfo']")
+    assert battery is not None and battery.get("class") == "PhoshBatteryInfo"
