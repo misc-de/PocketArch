@@ -1,0 +1,71 @@
+Plinius: "Legal Notices" at the end of About.
+
+A row below "Copy" opens a page with the license of PocketArch, a link to its source code and
+every installed package with its version, its license, its project page, for our packages the
+folder with PKGBUILD and patches on GitHub, and the license texts the phone has for it.
+
+The page (cc-plinius-legal.*) lives as a separate file in the package directory and is copied to
+panels/system/ in prepare().
+
+--- a/panels/system/about/cc-about-page.blp
++++ b/panels/system/about/cc-about-page.blp
+@@ -184,6 +184,13 @@
+             activated => $on_copy_row_activated_cb();
+           }
+         }
++
++        // Plinius: title, subtitle and the page it opens in cc_plinius_legal_row_setup ()
++        Adw.PreferencesGroup {
++          Adw.ActionRow legal_row {
++            visible: false;
++          }
++        }
+       };
+     };
+   };
+--- a/panels/system/about/cc-about-page.c
++++ b/panels/system/about/cc-about-page.c
+@@ -24,6 +24,7 @@
+ 
+ #include "cc-about-page.h"
+ #include "cc-plinius-device.h"
++#include "cc-plinius-legal.h"
+ #include "cc-hostname-entry.h"
+ #include "cc-hostname.h"
+ #include "info-cleanup.h"
+@@ -73,6 +74,9 @@
+     AdwActionRow *virtualization_row;
+     AdwActionRow *kernel_row;
+ 
++    /* Plinius: Legal Notices */
++    AdwActionRow *legal_row;
++
+     /* Cached version string */
+     char *gnome_version_str;
+ 
+@@ -1072,6 +1076,7 @@
+     gtk_widget_class_bind_template_child (widget_class, CcAboutPage, hardware_model_row);
+     gtk_widget_class_bind_template_child (widget_class, CcAboutPage, firmware_version_row);
+     gtk_widget_class_bind_template_child (widget_class, CcAboutPage, kernel_row);
++    gtk_widget_class_bind_template_child (widget_class, CcAboutPage, legal_row);
+     gtk_widget_class_bind_template_child (widget_class, CcAboutPage, memory_row);
+     gtk_widget_class_bind_template_child (widget_class, CcAboutPage, os_logo);
+     gtk_widget_class_bind_template_child (widget_class, CcAboutPage, os_name_row);
+@@ -1094,6 +1099,7 @@
+ 
+     cc_about_page_setup_overview (self);
+     cc_about_page_setup_virt (self);
++    cc_plinius_legal_row_setup (self->legal_row);
+ 
+     style_manager = adw_style_manager_get_default ();
+     g_signal_connect_object (style_manager, "notify::dark", G_CALLBACK (setup_os_logo), self, G_CONNECT_SWAPPED);
+--- a/panels/system/meson.build
++++ b/panels/system/meson.build
+@@ -46,6 +46,7 @@
+ sources = files(
+   'cc-password-utils.c',
+   'cc-plinius-hardware.c',
++  'cc-plinius-legal.c',
+   'cc-plinius-selftest.c',
+   'cc-plinius-swap.c',
+   'cc-system-panel.c',

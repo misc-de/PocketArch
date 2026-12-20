@@ -5939,3 +5939,95 @@ msgstr "Connettiti a una rete Wi-Fi o attiva i dati mobili, poi riprova."
 #: cc-plinius-software.c
 msgid "Connect to Wi-Fi or turn on mobile data. The check starts again as soon as the phone is online."
 msgstr "Connettiti a una rete Wi-Fi o attiva i dati mobili. La ricerca riparte da sola non appena il telefono è online."
+
+#: cc-plinius-legal.c
+msgid "This text could not be read."
+msgstr "Impossibile leggere questo testo."
+
+#: cc-plinius-legal.c
+msgid "License"
+msgstr "Licenza"
+
+#: cc-plinius-legal.c
+msgid "Unknown"
+msgstr "Sconosciuta"
+
+#: cc-plinius-legal.c
+msgid "Project Website"
+msgstr "Sito web del progetto"
+
+#: cc-plinius-legal.c
+msgid "Source and Our Changes"
+msgstr "Codice sorgente e nostre modifiche"
+
+#: cc-plinius-legal.c
+msgid "PKGBUILD and patches of PocketArch on GitHub"
+msgstr "PKGBUILD e patch di PocketArch su GitHub"
+
+#: cc-plinius-legal.c
+msgid "License Texts"
+msgstr "Testi di licenza"
+
+#: cc-plinius-legal.c
+msgid "Standard text of this license"
+msgstr "Testo standard di questa licenza"
+
+#: cc-plinius-legal.c
+msgid "No license text on this phone"
+msgstr "Nessun testo di licenza su questo telefono"
+
+#: cc-plinius-legal.c
+msgid "Search packages or licenses"
+msgstr "Cerca pacchetti o licenze"
+
+#: cc-plinius-legal.c
+msgid "No Results Found"
+msgstr "Nessun risultato trovato"
+
+#: cc-plinius-legal.c
+msgid "The installed packages could not be read"
+msgstr "Impossibile leggere i pacchetti installati"
+
+#: cc-plinius-legal.c
+msgid "Packages and Licenses"
+msgstr "Pacchetti e licenze"
+
+#: cc-plinius-legal.c
+msgid "License of PocketArch"
+msgstr "Licenza di PocketArch"
+
+#: cc-plinius-legal.c
+msgid "PocketArch is free software: you may use, study, share and improve it. Every program on this phone keeps the license its authors chose."
+msgstr "PocketArch è software libero: puoi usarlo, studiarlo, condividerlo e migliorarlo. Ogni programma su questo telefono mantiene la licenza scelta dai suoi autori."
+
+#: cc-plinius-legal.c
+msgid "MIT License"
+msgstr "Licenza MIT"
+
+#: cc-plinius-legal.c
+msgid "Source Code"
+msgstr "Codice sorgente"
+
+#: cc-plinius-legal.c
+msgid "Installed Software"
+msgstr "Software installato"
+
+#: cc-plinius-legal.c
+msgid "Every installed package with its license"
+msgstr "Ogni pacchetto installato con la sua licenza"
+
+#: cc-plinius-legal.c
+msgid "The firmware and the Android drivers of the phone's manufacturer are not part of PocketArch. They stay on the phone under the manufacturer's license."
+msgstr "Il firmware e i driver Android del produttore del telefono non fanno parte di PocketArch. Restano sul telefono con la licenza del produttore."
+
+#: cc-plinius-legal.c
+msgid "Legal Notices"
+msgstr "Note legali"
+
+#: cc-plinius-legal.c
+msgid "_Legal Notices"
+msgstr "_Note legali"
+
+#: cc-plinius-legal.c
+msgid "Licenses and source code"
+msgstr "Licenze e codice sorgente"

@@ -3,7 +3,7 @@
 
 pkgname=pocketarch-gnome-control-center
 pkgver=51.2.1
-pkgrel=66
+pkgrel=67
 pkgdesc="GNOME Settings with the Plinius settings built in"
 url="https://apps.gnome.org/Settings/"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
@@ -309,6 +309,9 @@ source=(
 	cc-plinius-locales.c cc-plinius-locales.h cc-plinius-locale-names.c
 	0126-region-Language-and-Formats-open-without-waiting.patch
 	0127-wwan-A-refused-SIM-lock-request-says-Access-denied.patch
+	# About: Legal Notices, the licenses of PocketArch and of every installed package
+	cc-plinius-legal.c cc-plinius-legal.h
+	0128-about-Legal-Notices.patch
 	click.ogg hum.ogg string.ogg swing.ogg
 )
 sha256sums=('SKIP'
@@ -471,14 +474,14 @@ sha256sums=('SKIP'
 	'ba916bba4c8ad3a428904544d162a979f31f2f3a4582b1c769e3d59aeec4fa18'
 	'cf2e15228ce733f39c1a4134512a8ba3830da222d63093e52341838670009deb'
 	'122f061952866892f077395ac086969715678980fc439ee1cb8a5852a33091ce'
-	'd1c562e2424b3d35e929e32466b15a28725b3e82523a20ed9d78df2e27954797'
-	'578363f239a9cecaf0f8d6c1295266a1368e16a19060c35c42ecba570e73af6d'
-	'2ce2748f5adc7e1ce9dd8176fba166d59f424e800ef1a8934dd553ff0d36bf62'
-	'33e52f582e54acd61fce331f3c0d0fa934c75905ff2716719c6e5a49cdeb9c84'
-	'759f2ce16b4003eded8eeb2b5304ecc1e8053bc3c0eb3a1432b35b1cb8d8bbbe'
-	'3721d8f372a6f07e3a293c7eab7c10c4d83d793c55eb9250800dd37da284d7b4'
-	'91adee012fecb29eb132287eaff5211142e92aef5dcfdf6b51d93707e752087c'
-	'a5dd53150592e95510c10b71686b9397f82a59eadc7fd8074af405a783ef504f'
+	'3c86a6f03df8556ef0db512f678e054b80a82c7cedbb30170ca9ccd68268f743'
+	'930a27a8094ac6a145db9114ff4c44523bfa489ddc0d5d3c550bc78bf73c4812'
+	'ec0582a7deaa6371b7496bb5a18c68255af0276fe3b21219df11331363ebe0d4'
+	'0b69f69ab69feb8d8941bdee4131ed8cb222414681fa2a31c9475e1534dda636'
+	'0814d0a98fc46a1e3437fe5d82a284fb7bfcbda07d9327193b19f39021b32df1'
+	'b3e770ed5e66ae052673c69922c857ad32088a9e453e70967af1795ba30d3fe9'
+	'5b169e60347e89b61032bdeb3c4236bdae6cb55815a3fc15806e587792aaf0fb'
+	'229d388b67c9e4d8fb62b88fd23ddda029d86e1e8258f813e2220371db13f087'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
 	'cd363ab9e113fd69f654a4a4805dffd09dbbbcf6a08f0df78bb337305653cafa'
 	'b238880a59c73f259d9e46de6dd085459f2c4c5eed3c0d54b2590d516eafd9a8'
@@ -591,6 +594,9 @@ sha256sums=('SKIP'
 	'6f2327de767a5afdc2e55181edd2f85dd23cf0d5074ca31b43182144b35d7385'
 	'0ae54a3882aba075f0395e9bea845cbfce82c19015528afde5d803346e879347'
 	'e054cb76a96ef91fd789fc86e18464b61b0a3ce830e31be2e9980e78b054a315'
+	'982240197123b43bd2ac2b18f64c02bf574f73c5860111340738d918d0c1a9dd'
+	'da0a2effc28923d0b5dde93de17af3c25ea70e2466699a855cef5eef7c69bb85'
+	'4a4532334c91f59979057a8e9096b95a1142356cc98b41eefcdff9399fdb2efe'
 	'd0d4b1211d055e397174def66dd3cda081143cbe40942dc1b5d4b439aaca7f0e'
 	'31f325f15d48f53fad46e2b2f31900909c64729d5c8d9999713a0766d57807b4'
 	'f2417266f9905245871121e410dcae026a723dc2d99321129c49f270f5f52da2'
@@ -1022,6 +1028,11 @@ prepare() {
 	# Mobile Network: a SIM lock request refused by polkit (ofono2mm 0029) says "Access denied", not
 	# the name of the polkit action
 	patch -Np1 -i "$srcdir/0127-wwan-A-refused-SIM-lock-request-says-Access-denied.patch"
+	# About: "Legal Notices" below Copy, a page with the license of PocketArch, its source code and
+	# every installed package (pacman's local database) with its license, project page, our
+	# changes on GitHub and the license texts on the phone
+	cp "$srcdir"/cc-plinius-legal.{c,h} panels/system/
+	patch -Np1 -i "$srcdir/0128-about-Legal-Notices.patch"
 	sed -i 's/^Icon=org\.gnome\.Settings-wellbeing-symbolic$/Icon=org.gnome.Settings-screen-time-symbolic/' \
 		panels/wellbeing/gnome-wellbeing-panel.desktop.in
 	grep -qx 'Icon=org.gnome.Settings-screen-time-symbolic' panels/wellbeing/gnome-wellbeing-panel.desktop.in
