@@ -130,7 +130,7 @@ Every app on the smartphone can be used as a desktop app: on a PC or TV, by USB 
 with the phone as touchpad and keyboard. An app menu and settings let the desktop and the
 smartphone work on the same apps together.
 
-<p align="center"><img src="https://plinius.cais.de/images/6_desktop.webp?v=2026122001" alt="The phone's desktop on a large screen"></p>
+<p align="center"><img src="https://plinius.cais.de/images/6_desktop.webp?v=2026122002" alt="The phone's desktop on a large screen"></p>
 
 ### 🤖 Android apps
 
