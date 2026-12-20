@@ -594,6 +594,39 @@ def test_an_offer_and_its_call_as_callee(service, world):
     assert s.call("Hangup", GLib.Variant("(o)", (CALL,))) == (False,)
 
 
+def test_calls_learns_kind_and_latest_note_of_a_call(service, world):
+    # Calls may meet a call after its first note: GetCall tells it what it missed
+    s = listening(service)
+    get = lambda: s.call("GetCall", GLib.Variant("(o)", (CALL,)))
+    assert get() == ("none", "")
+    s.receive(offer())
+    world.add_call(CALL, MOBILE, 1, 3)
+    s.pump(lambda: world.notes)
+    assert get() == ("mobile", "offer-for-call")
+    s.call("Answer", GLib.Variant("(o)", (CALL,)))
+    s.send(f"connected j1 {A_ACCOUNT} {A_DEVICE}")
+    assert get() == ("mobile", "replaced")
+    # The mobile call is gone, the encrypted one carries it on
+    world.state(CALL, 7, 3)
+    s.settle()
+    assert get() == ("mobile", "replaced")
+    s.send("ended j1")
+    assert get() == ("none", "")
+
+
+def test_calls_learns_that_a_landline_cannot_be_encrypted(service, world):
+    s = service()
+    world.add_call(CALL, FIXED, 1, 4)
+    s.settle()
+    get = lambda: s.call("GetCall", GLib.Variant("(o)", (CALL,)))
+    assert get() == ("other", "")
+    s.call("Encrypt", GLib.Variant("(ob)", (CALL, True)))
+    assert get() == ("other", "not-possible")
+    world.state(CALL, 7, 4)
+    s.settle()
+    assert get() == ("none", "")
+
+
 def test_answering_in_calls_takes_the_offer(service, world):
     s = listening(service)
     s.receive(offer())

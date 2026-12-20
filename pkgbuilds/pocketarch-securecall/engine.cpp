@@ -324,6 +324,16 @@ void Engine::fall_back(const std::string& id, Call& c)
     ports_.note(Note::Unencrypted, id, c.number);
 }
 
+std::optional<NumberKind> Engine::kind_of(const std::string& call) const
+{
+    if (auto it = calls_.find(call); it != calls_.end())
+        return ports_.kind(it->second.number);
+    for (const auto& [jami, link] : jami_of_)
+        if (link.call == call)
+            return ports_.kind(link.number);
+    return std::nullopt;
+}
+
 // ----- libjami -----
 
 void Engine::jami_connected(const std::string& jami_call, const std::string& account,

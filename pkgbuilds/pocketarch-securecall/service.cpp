@@ -42,6 +42,10 @@ const char* kApi = R"(<node>
     <method name="Hangup">
       <arg name="call" type="o" direction="in"/><arg name="done" type="b" direction="out"/>
     </method>
+    <method name="GetCall">
+      <arg name="call" type="o" direction="in"/>
+      <arg name="kind" type="s" direction="out"/><arg name="note" type="s" direction="out"/>
+    </method>
     <method name="GetSim">
       <arg name="modem" type="s" direction="in"/>
       <arg name="automatic" type="b" direction="out"/><arg name="contacts_only" type="b" direction="out"/>
@@ -344,6 +348,11 @@ void Service::mobile_hangup(const std::string& call)
 // number is for those that may see the call (ofono2mm 0022)
 void Service::note(Note what, const std::string& call, const std::string&)
 {
+    // The latest note of each call, for Calls when it meets the call after the note (GetCall)
+    if (what == Note::Ended)
+        last_note_.erase(call);
+    else if (!call.empty())
+        last_note_[call] = what;
     g_dbus_connection_emit_signal(session_, nullptr, kPath, kName, "Note",
                                   g_variant_new("(so)", kNotes[int(what)],
                                                 call.empty() ? "/" : call.c_str()),
@@ -802,6 +811,8 @@ void Service::call_gone(const std::string& call)
     calls_.erase(it);
     if (known)
         engine_->ended(call, platform_.now());
+    if (!engine_->kind_of(call))
+        last_note_.erase(call);
 }
 
 // ----- org.pocketarch.SecureCall1 -----
@@ -865,6 +876,13 @@ void Service::on_method(GDBusConnection*, const gchar*, const gchar*, const gcha
         g_variant_get(params, "(&o)", &str);
         bool done = s->engine_->hangup(str);
         g_dbus_method_invocation_return_value(inv, g_variant_new("(b)", done));
+    } else if (!std::strcmp(method, "GetCall")) {
+        g_variant_get(params, "(&o)", &str);
+        auto kind = s->engine_->kind_of(str);
+        auto note = s->last_note_.find(str);
+        g_dbus_method_invocation_return_value(
+            inv, g_variant_new("(ss)", !kind ? "none" : *kind == NumberKind::Mobile ? "mobile" : "other",
+                               note == s->last_note_.end() ? "" : kNotes[int(note->second)]));
     } else if (!std::strcmp(method, "GetSim") || !std::strcmp(method, "SetSim")) {
         bool set = !std::strcmp(method, "SetSim");
         if (set)

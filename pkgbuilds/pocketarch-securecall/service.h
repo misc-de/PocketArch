@@ -147,6 +147,7 @@ private:
     std::map<std::string, Modem> modems_;              // oFono path → modem
     std::map<std::string, std::string> mm_modems_;     // ModemManager path → oFono path
     std::map<std::string, MobileCall> calls_;          // ModemManager call path → call
+    std::map<std::string, Note> last_note_;            // call → the latest note about it
 
     std::set<guint> subscriptions_;
     guint ofono_watch_ = 0, mm_watch_ = 0, name_id_ = 0, object_id_ = 0, tick_id_ = 0;

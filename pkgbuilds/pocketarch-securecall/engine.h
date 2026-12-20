@@ -22,6 +22,7 @@
 #include <array>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
 
 namespace securecall {
@@ -110,6 +111,8 @@ public:
     bool encrypt(const std::string& call, bool on, std::int64_t now);
     // Hangs up the encrypted call that replaced this mobile call; false if there is none
     bool hangup(const std::string& call);
+    // The kind of number of a mobile call the engine knows, also one an encrypted call replaced
+    std::optional<NumberKind> kind_of(const std::string& call) const;
 
     // An offer SMS
     void sms(const std::string& number, const std::uint8_t* data, std::size_t len, std::int64_t now);

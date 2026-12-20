@@ -54,6 +54,7 @@ closes the port in any case.
 | `Answer(o call)` | take the offer of a ringing call: the Jami call is set up while it still rings |
 | `Encrypt(o call, b on) → b` | ask for encryption during a call, or give it up |
 | `Hangup(o call) → b` | end the encrypted call that replaced this call |
+| `GetCall(o call) → (s kind, s note)` | for Calls, which may meet a call after its first note: `mobile`, `other` (a landline, short or service number) or `none` (a call the service does not know), and the latest note about the call |
 | `GetSim(s modem) → (b automatic, b contacts_only)`, `SetSim(…)` | the switch of the SIM in that modem (oFono or ModemManager path). Kept by a hash of the IMSI: another SIM starts with the switch off |
 | `GetPeers() → aa{sv}`, `Verify(s)`, `Distrust(s)`, `Forget(s)` | the known phones and their state |
 | signal `Note(s what, o call)` | `offer-for-call`, `trying`, `connecting`, `replaced`, `unencrypted`, `not-possible`, `failed`, `key-changed`, `key-offer`, `ended` |
