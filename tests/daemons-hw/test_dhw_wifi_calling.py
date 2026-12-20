@@ -257,6 +257,9 @@ static gboolean command(char **a)
 			printf("slot %s connected=%d associated=%d address=%d pdn=%d\n", s->name,
 			       s->client != NULL, s->sent.associated, s->sent.address_sent, s->wifi_pdn_up);
 		}
+	} else if (!strcmp(a[0], "mcc")) {
+		/* mcc|code: the country the daemon makes of a mobile country code */
+		printf("mcc %s=%s\n", a[1] ?: "-", mcc_country(a[1]) ?: "-");
 	} else if (!strcmp(a[0], "name-lost")) {
 		name_lost(NULL, VOICE_SERVICE, NULL);
 	} else if (!strcmp(a[0], "sigterm")) {
@@ -997,3 +1000,86 @@ def test_a_bus_name_that_is_taken_away_ends_the_daemon(bridge):
     r = bridge(*wifi(), "main", "--", "nm-up", "name-lost")
     assert "Lost the bus name org.plinius.WifiCalling" in r.stderr
     assert "quit" in r.stdout
+
+
+# ---- the modem's location request ----
+
+def registered_in(mcc, path="/ril_0"):
+    """oFono's registration with the mobile country code of the network the slot is on"""
+    return [f"reply|GetProperties {path} org.ofono.NetworkRegistration|"
+            f"({{'Status': <'registered'>, 'Technology': <'lte'>, 'MobileCountryCode': <'{mcc}'>}},)"]
+
+
+def location_answer(account, country):
+    """setLocationInfo as it has to look: sixteen strings, the account first, no coordinates"""
+    fields = [account, "0"] + [""] * 7 + [country] + [""] * 6
+    return "i32 16;" + "".join(f"s16 {f};" for f in fields) + "i32 1;tx-oneway 49;"
+
+
+def test_the_location_request_is_answered_with_the_country(bridge):
+    """The modem asks right after the association and waits on the answer; it gets the account
+    id it asked with and the country of the network, nothing that would need the GPS."""
+    r = bridge(*wifi(), *registered_in("262"), "main", "--", "nm-up", "gb",
+               "str-ind|0|1|100,0,0", "gb")
+    gb = gb_lines(r.stdout)[1]
+    assert reports(gb) == ["request 49"]
+    assert location_answer("100", "DE") in gb
+    assert "slot1: told the modem the country, DE" in r.stderr
+
+
+def test_each_slot_names_the_network_it_is_on(bridge):
+    r = bridge(*wifi(), *registered_in("262"), *registered_in("208", path="/ril_1"),
+               "main", "--", "nm-up", "gb", "str-ind|1|1|7", "gb")
+    assert location_answer("7", "FR") in gb_lines(r.stdout)[1]
+
+
+def test_without_a_network_the_country_stays_empty(bridge):
+    """Without a registration there is no country to name, and the modem still gets its answer."""
+    r = bridge(*wifi(), "main", "--", "nm-up", "gb", "str-ind|0|1|100", "gb")
+    assert location_answer("100", "") in gb_lines(r.stdout)[1]
+    assert "told the modem the country, not known" in r.stderr
+
+
+def test_a_location_request_without_an_account_is_not_answered(bridge):
+    """The answer has to name the request it belongs to; without one it would name none."""
+    r = bridge(*wifi(), "main", "--", "nm-up", "gb", "str-ind|0|1|", "gb")
+    assert reports(gb_lines(r.stdout)[1]) == []
+    assert "slot1: a location request without an account" in r.stderr
+
+
+def test_a_slot_without_the_radio_extension_answers_nothing(bridge):
+    r = bridge(*wifi(), "main", "--", "nm-up", "died|0", "gb", "str-ind|0|1|100", "gb")
+    assert "request 49" not in gb_lines(r.stdout)[1]
+
+
+def test_a_refused_location_is_named_as_such(bridge):
+    r = bridge(*wifi(), "main", "--", "nm-up", "answer|4|2")
+    assert "the modem refused the location: GENERIC_FAILURE (2)" in r.stderr
+
+
+def test_a_location_that_cannot_be_sent_is_named_as_such(bridge):
+    r = bridge(*wifi(), "main", "--", "nm-up", "transact-fails", "str-ind|0|1|100")
+    assert "slot1: could not send the location (-1)" in r.stderr
+
+
+@pytest.mark.parametrize("code,country", [
+    ("262", "DE"), ("202", "GR"), ("234", "GB"), ("250", "RU"), ("310", "US"),
+    ("999", "-"), ("26", "-"), ("2620", "-"), ("abc", "-"), ("", "-"), (None, "-")])
+def test_a_mobile_country_code_becomes_a_country(bridge, code, country):
+    """234 is GB with GG, IM and JE, 250 RU with networks of UG listed under it: the code names
+    the country most of its networks are in. Anything that is no code names none."""
+    r = bridge("main", "--", f"mcc|{code}" if code is not None else "mcc")
+    assert f"={country}" in [line for line in r.stdout.splitlines() if line.startswith("mcc ")][0]
+
+
+def test_the_country_table_is_sorted_for_the_binary_search():
+    source = SRC.read_text()
+    table = source.split("mcc_countries[] = {", 1)[1].split("};", 1)[0]
+    codes = [int(c) for c in __import__("re").findall(r"\{ (\d+), \"[A-Z]{2}\" \}", table)]
+    assert len(codes) > 100
+    assert codes == sorted(set(codes)), "bsearch needs every code once, in order"
+
+
+def test_the_deactivation_of_the_wifi_connection_says_so(bridge):
+    r = bridge(*wifi(), "main", "--", "nm-up", "ind|0|8|1,0", "ind|0|8|0,0")
+    assert "calls no longer run over Wi-Fi (the modem deactivated the connection)" in r.stderr

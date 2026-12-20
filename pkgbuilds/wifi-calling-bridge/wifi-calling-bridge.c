@@ -13,6 +13,11 @@
  * connection state the modem leaves its Wi-Fi proxy device down, never reports the path as
  * ready and refuses the hand-over with cause 2015: doc/wifi-calling.md.
  *
+ * The modem asks for a location right after the association. It is answered with the country of
+ * the mobile network the slot is on and no coordinates: geoclue has nothing but the GPS receiver
+ * here, and a fix for every Wi-Fi the phone joins would start it each time; Volla OS, where
+ * Wi-Fi calling works, sent no location at all.
+ *
  * It also names, on the system bus, which network carries a call (org.plinius.WifiCalling1,
  * property Access), because it is the one component that sees the Wi-Fi tunnel come and go.
  * The call screen shows that as VoWiFi, VoNR, VoLTE or GSM.
@@ -24,6 +29,7 @@
 #include <gio/gio.h>
 #include <glib-unix.h>
 #include <gbinder.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define BINDER_DEVICE "/dev/binder"
@@ -34,6 +40,7 @@
 #define MWI_INDICATION_IFACE "vendor.mediatek.hardware.mtkradioex.mwi.IMwiRadioIndication"
 
 /* IMtkRadioExIms transaction codes (doc/mtkradioex-aidl-codes.txt) */
+#define REQ_SET_LOCATION_INFO 49
 #define REQ_SET_WIFI_ASSOCIATED 52
 #define REQ_SET_WIFI_ENABLED 53
 #define REQ_SET_WIFI_IP_ADDRESS 54
@@ -41,6 +48,7 @@
 #define REQ_SET_RESPONSE_FUNCTIONS_MWI 59
 
 /* IMwiRadioResponse: the answers have codes of their own */
+#define RESP_SET_LOCATION_INFO 4
 #define RESP_SET_WIFI_ASSOCIATED 7
 #define RESP_SET_WIFI_ENABLED 8
 #define RESP_SET_WIFI_IP_ADDRESS 9
@@ -48,6 +56,7 @@
 #define CLIENT_ID 1 /* AIDL clientId for IMS, as Volla OS sends it */
 
 /* IMwiRadioIndication transaction codes */
+#define IND_LOCATION_REQUEST 1
 #define IND_PDN_HANDOVER 3
 #define IND_WFC_PDN_ERROR 4
 #define IND_WFC_PDN_STATE_CHANGED 5
@@ -58,6 +67,11 @@
  * device up. Not 2, whatever "validated and default" would suggest */
 #define CONN_STATE_CONNECTED "1"
 #define WIFI_IFNAME_FALLBACK "wlan0"
+/* setLocationInfo takes a vector of this many strings: the account id the modem asked with,
+ * a broadcast flag, latitude, longitude, accuracy, method, city, region, postcode and the
+ * country code, then six more nobody here has */
+#define LOCATION_FIELDS 16
+#define LOCATION_FIELD_COUNTRY 9
 #define DEFAULT_MTU 1500
 
 #define NM_SERVICE "org.freedesktop.NetworkManager"
@@ -92,6 +106,7 @@
 static const char *const slot_names[] = { "slot1", "slot2", NULL };
 /* oFono names its modems after the slots, counting from zero */
 static const char *const ofono_paths[] = { "/ril_0", "/ril_1", NULL };
+G_STATIC_ASSERT(G_N_ELEMENTS(ofono_paths) == G_N_ELEMENTS(slot_names));
 
 /* What the modem was told, so that nothing is sent twice */
 struct report {
@@ -114,6 +129,7 @@ struct report {
 
 struct slot {
 	char *name;
+	guint index;        /* counted from zero, as oFono names its modems */
 	GBinderRemoteObject *remote;
 	GBinderClient *client;
 	GBinderLocalObject *response;
@@ -165,6 +181,41 @@ static struct {
 static void slots_report(void);
 static void voice_update(void);
 static const char *request_name(guint code);
+
+/* The country of a mobile country code (ISO 3166, as Android's Address.getCountryCode gives
+ * it), from mobile-broadband-provider-info (public domain). A code that belongs to several,
+ * 234 for GB with GG, IM and JE, names the one most of its networks are in. Sorted. */
+static const struct mcc_country {
+	guint16 mcc;
+	char country[3];
+} mcc_countries[] = {
+	{ 202, "GR" }, { 204, "NL" }, { 206, "BE" }, { 208, "FR" }, { 213, "AD" }, { 214, "ES" },
+	{ 216, "HU" }, { 218, "BA" }, { 219, "HR" }, { 220, "RS" }, { 221, "XK" }, { 222, "IT" },
+	{ 226, "RO" }, { 228, "CH" }, { 230, "CZ" }, { 231, "SK" }, { 232, "AT" }, { 234, "GB" },
+	{ 238, "DK" }, { 240, "SE" }, { 242, "NO" }, { 244, "FI" }, { 246, "LT" }, { 247, "LV" },
+	{ 248, "EE" }, { 250, "RU" }, { 255, "UA" }, { 257, "BY" }, { 259, "MD" }, { 260, "PL" },
+	{ 262, "DE" }, { 266, "GI" }, { 268, "PT" }, { 270, "LU" }, { 272, "IE" }, { 274, "IS" },
+	{ 276, "AL" }, { 278, "MT" }, { 280, "CY" }, { 282, "GE" }, { 283, "AM" }, { 284, "BG" },
+	{ 286, "TR" }, { 288, "FO" }, { 293, "SI" }, { 294, "MK" }, { 295, "LI" }, { 297, "ME" },
+	{ 302, "CA" }, { 310, "US" }, { 311, "US" }, { 312, "US" }, { 313, "US" }, { 334, "MX" },
+	{ 338, "JM" }, { 342, "BB" }, { 350, "BM" }, { 358, "LC" }, { 360, "VC" }, { 364, "BS" },
+	{ 370, "DO" }, { 374, "TT" }, { 400, "AZ" }, { 401, "KZ" }, { 404, "IN" }, { 405, "IN" },
+	{ 410, "PK" }, { 412, "AF" }, { 413, "LK" }, { 414, "MM" }, { 415, "LB" }, { 416, "JO" },
+	{ 418, "IQ" }, { 419, "KW" }, { 420, "SA" }, { 422, "OM" }, { 424, "AE" }, { 425, "IL" },
+	{ 426, "BH" }, { 427, "QA" }, { 428, "MN" }, { 429, "NP" }, { 432, "IR" }, { 434, "UZ" },
+	{ 436, "TJ" }, { 437, "KG" }, { 440, "JP" }, { 450, "KR" }, { 452, "VN" }, { 454, "HK" },
+	{ 455, "MO" }, { 456, "KH" }, { 457, "LA" }, { 460, "CN" }, { 466, "TW" }, { 470, "BD" },
+	{ 472, "MV" }, { 502, "MY" }, { 505, "AU" }, { 510, "ID" }, { 515, "PH" }, { 520, "TH" },
+	{ 525, "SG" }, { 528, "BN" }, { 530, "NZ" }, { 537, "PG" }, { 542, "FJ" }, { 547, "PF" },
+	{ 602, "EG" }, { 603, "DZ" }, { 604, "MA" }, { 605, "TN" }, { 608, "SN" }, { 610, "ML" },
+	{ 611, "GN" }, { 612, "CI" }, { 613, "BF" }, { 617, "MU" }, { 620, "GH" }, { 621, "NG" },
+	{ 624, "CM" }, { 630, "CD" }, { 631, "AO" }, { 634, "SD" }, { 635, "RW" }, { 636, "ET" },
+	{ 639, "KE" }, { 640, "TZ" }, { 641, "UG" }, { 642, "BI" }, { 643, "MZ" }, { 646, "MG" },
+	{ 647, "RE" }, { 649, "NA" }, { 650, "MW" }, { 651, "LS" }, { 652, "BW" }, { 653, "SZ" },
+	{ 655, "ZA" }, { 704, "GT" }, { 706, "SV" }, { 708, "HN" }, { 710, "NI" }, { 712, "CR" },
+	{ 714, "PA" }, { 716, "PE" }, { 722, "AR" }, { 724, "BR" }, { 730, "CL" }, { 732, "CO" },
+	{ 734, "VE" }, { 736, "BO" }, { 738, "GY" }, { 740, "EC" }, { 744, "PY" }, { 748, "UY" }
+};
 
 /*==========================================================================*
  * Small D-Bus helpers. The house style is plain GDBus, not libnm: the tests
@@ -588,6 +639,62 @@ static void slot_set_signal(struct slot *s)
 	s->sent.signal_sent = TRUE;
 }
 
+static int mcc_compare(const void *key, const void *entry)
+{
+	return (int) GPOINTER_TO_UINT(key) - (int) ((const struct mcc_country *) entry)->mcc;
+}
+
+static const char *mcc_country(const char *mcc)
+{
+	const struct mcc_country *found;
+	guint64 code;
+
+	if (!mcc || !g_ascii_string_to_unsigned(mcc, 10, 100, 999, &code, NULL))
+		return NULL;
+	found = bsearch(GUINT_TO_POINTER((guint) code), mcc_countries, G_N_ELEMENTS(mcc_countries),
+			sizeof(mcc_countries[0]), mcc_compare);
+	return found ? found->country : NULL;
+}
+
+/* The country of the network the slot is registered on, empty without one */
+static const char *slot_country(struct slot *s)
+{
+	g_autoptr(GVariant) netreg = NULL;
+	g_autoptr(GVariant) mcc = NULL;
+
+	netreg = ofono_properties(ofono_paths[s->index], OFONO_NETREG_IFACE);
+	if (netreg)
+		mcc = g_variant_lookup_value(netreg, "MobileCountryCode", G_VARIANT_TYPE_STRING);
+	return mcc ? mcc_country(g_variant_get_string(mcc, NULL)) : NULL;
+}
+
+/* Answers onLocationRequest, which the modem sends after every association and otherwise
+ * waits on: with the account id it asked with, the country and no coordinates */
+static void slot_answer_location(struct slot *s, const char *account)
+{
+	GBinderWriter w;
+	GBinderLocalRequest *req;
+	const char *country = slot_country(s);
+
+	if (!s->client)
+		return;
+	req = slot_request(s, REQ_SET_LOCATION_INFO, &w);
+	gbinder_writer_append_int32(&w, LOCATION_FIELDS);
+	for (int i = 0; i < LOCATION_FIELDS; i++) {
+		const char *field = "";
+
+		if (i == 0)
+			field = account;
+		else if (i == 1)
+			field = "0"; /* not a broadcast */
+		else if (i == LOCATION_FIELD_COUNTRY && country)
+			field = country;
+		gbinder_writer_append_string16(&w, field);
+	}
+	slot_send(s, REQ_SET_LOCATION_INFO, req, &w);
+	g_message("%s: told the modem the country, %s", s->name, country ?: "not known");
+}
+
 /* Tells one slot whatever changed since it was last told. The order is the modem's: it
  * drops an address that arrives before the association. */
 static void slot_report(struct slot *s)
@@ -656,6 +763,7 @@ static const char *request_name(guint code)
 	case REQ_SET_WIFI_ENABLED: return "the Wi-Fi switch";
 	case REQ_SET_WIFI_IP_ADDRESS: return "the address";
 	case REQ_SET_WIFI_SIGNAL_LEVEL: return "the signal level";
+	case REQ_SET_LOCATION_INFO: return "the location";
 	default: return "a report";
 	}
 }
@@ -669,6 +777,7 @@ static const char *response_name(guint code)
 	case RESP_SET_WIFI_ENABLED: return "the Wi-Fi switch";
 	case RESP_SET_WIFI_IP_ADDRESS: return "the address";
 	case RESP_SET_WIFI_SIGNAL_LEVEL: return "the signal level";
+	case RESP_SET_LOCATION_INFO: return "the location";
 	default: return "a report";
 	}
 }
@@ -724,9 +833,21 @@ static GBinderLocalReply *on_indication(GBinderLocalObject *obj, GBinderRemoteRe
 	if (!gbinder_reader_read_int32(&r, &type))
 		return NULL;
 
-	/* The one indication of these that carries strings; nothing in them is needed */
+	/* The two indications of these that carry strings. Of the location request only the
+	 * first is needed: the account id the answer has to name. */
 	if (code == IND_WIFI_PDN_OOS) {
 		slot_set_wifi_pdn(s, FALSE, "the Wi-Fi connection went out of service");
+		return NULL;
+	}
+	if (code == IND_LOCATION_REQUEST) {
+		g_autofree char *account = NULL;
+
+		if (gbinder_reader_read_int32(&r, &count) && count > 0)
+			account = gbinder_reader_read_string16(&r);
+		if (account)
+			slot_answer_location(s, account);
+		else
+			g_warning("%s: a location request without an account", s->name);
 		return NULL;
 	}
 
@@ -748,7 +869,8 @@ static GBinderLocalReply *on_indication(GBinderLocalObject *obj, GBinderRemoteRe
 		slot_set_wifi_pdn(s, v[0] == 1, "the modem reported the state");
 		break;
 	case IND_WIFI_PDN_ACTIVATE:
-		slot_set_wifi_pdn(s, v[0] == 1, "the modem activated the connection");
+		slot_set_wifi_pdn(s, v[0] == 1, v[0] == 1 ? "the modem activated the connection" :
+				  "the modem deactivated the connection");
 		break;
 	case IND_WFC_PDN_ERROR:
 		/* 2015 was the one that blocked this for weeks; it means the modem thinks the
@@ -1165,6 +1287,7 @@ static gboolean modem_init(void)
 		struct slot *s = g_new0(struct slot, 1);
 
 		s->name = g_strdup(*name);
+		s->index = self.slots->len;
 		g_ptr_array_add(self.slots, s);
 	}
 	slots_connect(NULL);

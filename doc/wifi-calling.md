@@ -8,10 +8,9 @@ That proof came from the probe below. `wifi-calling-bridge` sends the same repor
 system, as the phone joins and leaves a network, and the call screen names the network each call
 runs on: a call made with nothing but the daemon running showed VoWiFi, and the call before it,
 with the tunnel down, showed VoLTE. Open: the switch in Settings, which also has to write the
-`WifiCalling` key of the voice domains and ask the modem to prefer Wi-Fi, an answer to the modem's
-request for a location, a restart of the daemon that brings the tunnel back (the modem wants to see
-the Wi-Fi go and come, and a stop followed by a start is not that), and the state one phone's modem
-has been in since its radio was switched off and on again (last section). This page describes
+`WifiCalling` key of the voice domains, a restart of the daemon that brings the tunnel back (the
+modem wants to see the Wi-Fi go and come, and a stop followed by a start is not that), and the
+state one phone's modem has been in since its radio was switched off and on again (last section). This page describes
 MediaTek's way of doing it on the Volla Phone Plinius, what the modem requires, what the daemon
 sends, how the modem's own log is read, and what was ruled out on the way — so that none of it has
 to be found twice.
@@ -201,8 +200,8 @@ The modem decides with its own configuration (MCF, "ipol" settings), readable wi
 `ipol_ims_wlan_block_in_no_cellular_service_enable`. Read on this phone, none of them is set;
 `ipol_ims_cs_pref_enable` is 1, `iwlan_op_id` is −1 and the ePDG list (`AT+EWOCFGGET`
 `epdg_fqdn`, `select_info`) is empty, so the modem builds the ePDG name from the IMSI. Right after
-`setWifiAssociated` the modem asks for a location (`onLocationRequest`); a real location has not
-been tried yet (only none, 0/0 and the country alone).
+`setWifiAssociated` the modem asks for a location (`onLocationRequest`); the daemon answers with
+the country alone (below), and coordinates have not been tried (only none, 0/0 and the country).
 
 What this phone's modem answers, read over ATCI:
 
@@ -290,6 +289,12 @@ can run it against a scripted bus) and sends it on over the Mwi channel:
 - Each slot is told only what changed since it was last told, in the order the modem wants
   (switch, association, address, level); an address that arrives before the association is
   dropped by the modem.
+- The modem asks for a location after every association (`onLocationRequest`, the account id
+  first) and is answered with `setLocationInfo`: that account id, no broadcast, the country of the
+  mobile network the slot is registered on (oFono's `MobileCountryCode`, turned into an ISO code
+  with a table from mobile-broadband-provider-info) and no coordinates. geoclue has nothing but the
+  GPS receiver on this phone, and a position for every network the phone joins would start it
+  each time; Volla OS sent no location at all. Without a registration the country stays empty.
 - When the Wi-Fi goes away, or the daemon stops, the association is taken back with a connection
   state of 0. A modem that still has a Wi-Fi reported offers an access that is gone. Every report
   is a oneway transaction, but sent synchronously: queued on libgbinder's own thread, the last one
@@ -311,8 +316,11 @@ patch 0001) carries one switch per slot on `org.plinius.Voice1` (`Wifi`, `WifiAv
 `SetEnabled`) and sends `setImsCfgFeatureValue` (VoWiFi, IWLAN) when it is on. It offers the switch
 only where `/etc/ofono/plinius-voice.conf` has `[Settings] WifiCalling=true`, which was how it was
 kept out of reach while the data path did not work; with the key there the modem answers that it
-has the capability. Two things are still nobody's: that key, and the modem's own preference
-(`setWfcProfile`, 43, 1 for Wi-Fi) — the switch in Settings has to bring both.
+has the capability. With Wi-Fi calling on, the same round asks the modem to prefer Wi-Fi first
+(`setWfcProfile`, 43, value 1), as Volla OS does when its switch goes on: the modem keeps a
+preference of its own, and with the mobile network preferred and a good LTE signal it takes every
+Wi-Fi report and starts no hand-over, without an error. With Wi-Fi calling off the preference is
+left as it is. The key is still nobody's: the switch in Settings has to write it.
 
 The modem is asked first (`getImsCfgResourceCapValue` per feature) and told afterwards. Nothing is
 sent while that answer is missing, because an unanswered domain would go out as a zero and a zero
@@ -438,6 +446,13 @@ hand-over and reports no error at all. Restarts, a power-off, a fresh Wi-Fi asso
 feature sent again, the preference sent again and the whole set Volla OS sends all change nothing,
 and the readable backoff fields show no block. In the time before this, the same code brought the
 tunnel up by itself whenever the phone joined a network.
+
+Two things the modem gets now that it did not get then are the Wi-Fi preference with every
+configuration round and an answer to its location request. Until then the preference had been
+set once, by hand, with the probe; the modem cannot be asked for it (`AT+EWFCP?` and `AT+EWFC?`
+answer `ERROR`, `AT+EIMSCFG?` only `OK`), and a preference that went back to the mobile network
+with the radio would look exactly like this. Whether it is that is open until a phone with both
+has joined a network again.
 
 So the state is in the modem, it survives a restart, and nothing we send reaches it. **Do not
 toggle the radio or restart the modem to reproduce a state.** What a refusal looks like is already
