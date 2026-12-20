@@ -4,7 +4,8 @@
 //
 //   geometry   100 lit rings of 9216 triangles each                        frames/s
 //   shading    a landscape of noise computed for every pixel               frames/s
-//   texture    a large texture over the whole picture, blended in layers   gigapixels/s
+//   texture    a large ETC2 texture over the whole picture, blended in     gigapixels/s
+//              layers (compressed, as games load their textures)
 //   compute    multiply-add in float32 in a compute shader                 GFLOPS
 #include "bench.h"
 #include "bench-util.h"
@@ -23,6 +24,7 @@
 #define RING_V 48
 #define LAYERS 16
 #define TEXTURE_SIZE 2048
+#define TEXTURE_LEVELS 12 /* 2048 down to 1 */
 #define COMPUTE_ITEMS (256 * 256)
 #define COMPUTE_STEPS 256
 
@@ -201,23 +203,32 @@ make_ring (void)
 	free (e);
 }
 
+/* ETC2, the compressed format every OpenGL ES 3 GPU reads: games ship their textures so, and an
+ * uncompressed one would measure how fast the GPU fetches raw data instead. Any 8 bytes are a valid
+ * block; every mipmap level gets noise of its own, as glGenerateMipmap cannot fill a compressed
+ * texture. */
 static void
 make_texture (void)
 {
-	uint32_t *pixels = malloc (TEXTURE_SIZE * TEXTURE_SIZE * sizeof *pixels), seed = 1;
+	const int levels = TEXTURE_LEVELS, blocks = (TEXTURE_SIZE / 4) * (TEXTURE_SIZE / 4);
+	uint32_t *data = malloc (blocks * 8), seed = 1;
 	GLuint texture;
 
-	if (!pixels)
+	if (!data)
 		abort ();
-	for (int i = 0; i < TEXTURE_SIZE * TEXTURE_SIZE; i++)
-		pixels[i] = seed = seed * 1664525 + 1013904223;
 	glGenTextures (1, &texture);
 	glBindTexture (GL_TEXTURE_2D, texture);
-	glTexStorage2D (GL_TEXTURE_2D, 12, GL_RGBA8, TEXTURE_SIZE, TEXTURE_SIZE);
-	glTexSubImage2D (GL_TEXTURE_2D, 0, 0, 0, TEXTURE_SIZE, TEXTURE_SIZE, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
-	glGenerateMipmap (GL_TEXTURE_2D);
+	glTexStorage2D (GL_TEXTURE_2D, levels, GL_COMPRESSED_RGB8_ETC2, TEXTURE_SIZE, TEXTURE_SIZE);
+	for (int level = 0, size = TEXTURE_SIZE; level < levels; level++, size /= 2) {
+		int n = ((size + 3) / 4) * ((size + 3) / 4);
+
+		for (int i = 0; i < n * 2; i++)
+			data[i] = seed = seed * 1664525 + 1013904223;
+		glCompressedTexSubImage2D (GL_TEXTURE_2D, level, 0, 0, size, size, GL_COMPRESSED_RGB8_ETC2, n * 8,
+					   data);
+	}
 	glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-	free (pixels);
+	free (data);
 }
 
 static void

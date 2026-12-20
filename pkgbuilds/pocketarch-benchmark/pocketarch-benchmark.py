@@ -70,7 +70,7 @@ def make_areas():
         Area("gpu", _("Graphics"), "video-display-symbolic", [
             Test("gpu-geometry", _("Geometry"), _("921,600 triangles"), frames, 103.5),
             Test("gpu-shading", _("Lighting and Color"), _("Computed for every pixel"), frames, 41.3),
-            Test("gpu-texture", _("Textures"), "", _("gigapixels/s"), 6.67),
+            Test("gpu-texture", _("Textures"), "", _("gigapixels/s"), 7.35),
             Test("gpu-compute", _("Computing"), "", "GFLOPS", 236)]),
         Area("npu", _("Neural Unit"), "pocketarch-benchmark-npu-symbolic", [
             Test("npu-int8", _("Image Recognition"), _("8-bit integers"), pictures, 830),
