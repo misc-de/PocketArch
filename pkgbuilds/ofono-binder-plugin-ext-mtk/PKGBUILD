@@ -2,7 +2,7 @@
 
 pkgname=ofono-binder-plugin-ext-mtk
 pkgver=1.0.0.20261106
-pkgrel=4
+pkgrel=5
 pkgdesc="MediaTek extension for ofono-binder-plugin: IMS/VoLTE over mtkradioex (HIDL and AIDL), voice domains per SIM (Plinius)"
 arch=(aarch64)
 url="https://gitlab.com/ubports/development/core/hybris-support/ofono-binder-plugin-ext-mtk"
@@ -13,7 +13,8 @@ makedepends=(git)
 # UBports original (TheKit) with AIDL support; the Droidian/FuriLabs offshoots only do HIDL.
 # No tags: commit pin on main; pkgver = version from rpm/*.spec + commit date
 _commit=00f9b3e161d463b67a8437430802b20298c3eb6a
-# 0001: voice domains per slot (GSM, LTE, 5G, Wi-Fi) as org.plinius.Voice, applied to the modem
+# 0001: voice domains per slot (GSM, LTE, 5G, Wi-Fi) as org.plinius.Voice, applied to the modem;
+#       with Wi-Fi calling on it also asks the modem to prefer Wi-Fi (setWfcProfile)
 # 0002: emergencyDial on the IMS slot (docs/NOTRUF.md)
 # 0003: imsRedialEmergencyIndication ends the attempt, gnome-calls-plinius dials again
 source=("git+$url.git#commit=$_commit"
@@ -22,7 +23,7 @@ source=("git+$url.git#commit=$_commit"
         0003-End-an-emergency-call-the-modem-wants-to-redial.patch
         org.plinius.Voice.conf)
 sha256sums=('SKIP'
-            'd367276c53b1345e8c19355c336d909289b1f8dae003b21910c35019c975db89'
+            '839594968f1e65c52588b1d3e59dd10eaa24ef760cc0cfba4fd500580b133071'
             '69089fc2ed356aace8d917649620a57f72399590760e59752adf878346c1720b'
             '344905ad36a3f2ebebfa1f2b019f29baa0594617568a4d8a07e3c3cf16b05b32'
             'dc235e0482d2cafebb2121a19ed530f0a6cba720051537b9df1cf79d191be164')

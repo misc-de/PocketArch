@@ -138,6 +138,16 @@ guint mtk_radio_ext_set_voice_domain_preference(MtkRadioExt *self, guint32 vdp,
 	return next_request_id++;
 }
 
+guint mtk_radio_ext_set_wfc_profile(MtkRadioExt *self, guint32 profile,
+				    MtkRadioExtResultFunc complete,
+				    GDestroyNotify destroy, void *user_data)
+{
+	printf("wfc-profile %u\n", profile);
+	if (destroy)
+		destroy(user_data);
+	return next_request_id++;
+}
+
 guint mtk_radio_ext_get_ims_cfg_resource_cap_value(MtkRadioExt *self, guint32 feature_id,
 						   MtkRadioExtIntResultFunc complete,
 						   GDestroyNotify destroy, void *user_data)

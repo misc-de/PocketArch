@@ -122,7 +122,7 @@ index eace84e..a5620a9 100644
  
  #endif /* MTK_IMS_H */
 diff --git a/src/mtk_radio_ext.c b/src/mtk_radio_ext.c
-index 1d97e32..e30cd12 100644
+index 1d97e32..bf06c87 100644
 --- a/src/mtk_radio_ext.c
 +++ b/src/mtk_radio_ext.c
 @@ -91,6 +91,12 @@ typedef struct mtk_radio_ext_result_request {
@@ -138,7 +138,7 @@ index 1d97e32..e30cd12 100644
  static GLogModule mtk_radio_ext_binder_log_module = {
      .max_level = GLOG_LEVEL_VERBOSE,
      .level = GLOG_LEVEL_VERBOSE,
-@@ -904,6 +910,114 @@ mtk_radio_ext_set_ims_cfg_feature_value(
+@@ -904,6 +910,131 @@ mtk_radio_ext_set_ims_cfg_feature_value(
          feature_id, network, value, is_last);
  }
  
@@ -250,11 +250,28 @@ index 1d97e32..e30cd12 100644
 +        G_CALLBACK(complete), destroy, user_data, G_N_ELEMENTS(argv), argv);
 +}
 +
++guint
++mtk_radio_ext_set_wfc_profile(
++    MtkRadioExt* self,
++    guint32 profile,
++    MtkRadioExtResultFunc complete,
++    GDestroyNotify destroy,
++    void* user_data)
++{
++    const gint32 argv[] = { profile };
++
++    return mtk_radio_ext_int_args_request_submit(self,
++        MTK_RADIO_REQ_SET_WFC_PROFILE,
++        IMS_RADIO_RESP_SET_WFC_PROFILE,
++        mtk_radio_ext_result_response, sizeof(MtkRadioExtResultRequest),
++        G_CALLBACK(complete), destroy, user_data, G_N_ELEMENTS(argv), argv);
++}
++
  static
  void
  mtk_radio_ext_set_ims_cfg_args(
 diff --git a/src/mtk_radio_ext.h b/src/mtk_radio_ext.h
-index b28262a..4c2f0ce 100644
+index b28262a..ed74c97 100644
 --- a/src/mtk_radio_ext.h
 +++ b/src/mtk_radio_ext.h
 @@ -28,6 +28,12 @@ typedef void (*MtkRadioExtResultFunc)(
@@ -270,7 +287,7 @@ index b28262a..4c2f0ce 100644
  typedef void (*MtkRadioExtImsRegStatusFunc)(
      MtkRadioExt* radio,
      guint status,
-@@ -84,6 +90,25 @@ mtk_radio_ext_set_ims_cfg_feature_value(
+@@ -84,6 +90,35 @@ mtk_radio_ext_set_ims_cfg_feature_value(
      GDestroyNotify destroy,
      void* user_data);
  
@@ -293,14 +310,24 @@ index b28262a..4c2f0ce 100644
 +    GDestroyNotify destroy,
 +    void* user_data);
 +
++/* Wi-Fi calling preference (MTK: 1 Wi-Fi preferred, 2 cellular preferred,
++ * 3 Wi-Fi only), AIDL only */
++guint
++mtk_radio_ext_set_wfc_profile(
++    MtkRadioExt* radio,
++    guint32 profile,
++    MtkRadioExtResultFunc complete,
++    GDestroyNotify destroy,
++    void* user_data);
++
  guint
  mtk_radio_ext_set_ims_cfg(
      MtkRadioExt* self,
 diff --git a/src/mtk_radio_ext_aidl_types.h b/src/mtk_radio_ext_aidl_types.h
-index 44a86bd..5112be8 100644
+index 44a86bd..c746847 100644
 --- a/src/mtk_radio_ext_aidl_types.h
 +++ b/src/mtk_radio_ext_aidl_types.h
-@@ -53,8 +53,10 @@
+@@ -53,8 +53,11 @@
  #define MTK_RADIO_AIDL_IMS_CALL(c) \
      c(0,  imsBearerStateConfirm,  IMS_BEARER_STATE_CONFIRM) \
      c(4,  sendImsSmsEx,           SEND_IMS_SMS_EX) \
@@ -308,39 +335,43 @@ index 44a86bd..5112be8 100644
      c(38, setImsCfgFeatureValue,  SET_IMS_CFG_FEATURE_VALUE) \
      c(40, setImscfg,              SET_IMS_CFG) \
 +    c(41, setVoiceDomainPreference, SET_VOICE_DOMAIN_PREFERENCE) \
++    c(42, setWfcProfile,          SET_WFC_PROFILE) \
      c(52, setWifiEnabled,         SET_WIFI_ENABLED) \
      c(53, setWifiIpAddress,       SET_WIFI_IP_ADDRESS) \
      c(57, setResponseFunctionsMtk, SET_RESPONSE_FUNCTIONS_IMS)
-@@ -65,7 +67,9 @@
+@@ -65,7 +68,10 @@
      c(0,  imsBearerStateConfirmResponse, IMS_BEARER_STATE_CONFIRM) \
      c(4,  sendImsSmsExResponse,          SEND_IMS_SMS_EX) \
      c(34, setImscfgResponse,             SET_IMS_CFG) \
 -    c(36, setImsCfgFeatureValueResponse, SET_IMS_CFG_FEATURE_VALUE)
 +    c(36, setImsCfgFeatureValueResponse, SET_IMS_CFG_FEATURE_VALUE) \
 +    c(40, getImsCfgResourceCapValueResponse, GET_IMS_CFG_RESOURCE_CAP_VALUE) \
++    c(41, setWfcProfileResponse,       SET_WFC_PROFILE) \
 +    c(42, setVoiceDomainPreferenceResponse, SET_VOICE_DOMAIN_PREFERENCE)
  
  /* IMtkRadioExImsIndication transaction codes */
  /* e(offset, name, NAME) */
 diff --git a/src/mtk_radio_ext_code_map.h b/src/mtk_radio_ext_code_map.h
-index 7850ab5..bc5f7c9 100644
+index 7850ab5..521a356 100644
 --- a/src/mtk_radio_ext_code_map.h
 +++ b/src/mtk_radio_ext_code_map.h
-@@ -17,6 +17,8 @@ typedef enum mtk_radio_req {
+@@ -17,6 +17,9 @@ typedef enum mtk_radio_req {
      MTK_RADIO_REQ_SET_IMS_ENABLED,
      MTK_RADIO_REQ_SET_IMS_CFG,
      MTK_RADIO_REQ_SET_IMS_CFG_FEATURE_VALUE,
 +    MTK_RADIO_REQ_GET_IMS_CFG_RESOURCE_CAP_VALUE,
 +    MTK_RADIO_REQ_SET_VOICE_DOMAIN_PREFERENCE,
++    MTK_RADIO_REQ_SET_WFC_PROFILE,
      /* Call-related request codes */
      MTK_RADIO_REQ_HANGUP_ALL,
      MTK_RADIO_REQ_SET_CALL_INDICATION,
-@@ -82,6 +84,8 @@ typedef enum ims_radio_resp {
+@@ -82,6 +85,9 @@ typedef enum ims_radio_resp {
      IMS_RADIO_RESP_SET_WIFI_IP_ADDRESS,
      IMS_RADIO_RESP_SET_IMS_CFG_FEATURE_VALUE,
      IMS_RADIO_RESP_IMS_BEARER_STATE_CONFIRM,
 +    IMS_RADIO_RESP_GET_IMS_CFG_RESOURCE_CAP_VALUE,
 +    IMS_RADIO_RESP_SET_VOICE_DOMAIN_PREFERENCE,
++    IMS_RADIO_RESP_SET_WFC_PROFILE,
  
      IMS_RADIO_RESP_COUNT
  } IMS_RADIO_RESP;
@@ -387,10 +418,10 @@ index 8db4f93..c0403f4 100644
      }
 diff --git a/src/mtk_voice.c b/src/mtk_voice.c
 new file mode 100644
-index 0000000..46ef8ad
+index 0000000..4803d4d
 --- /dev/null
 +++ b/src/mtk_voice.c
-@@ -0,0 +1,589 @@
+@@ -0,0 +1,605 @@
 +/*
 + * Voice domains per SIM slot (Volla Phone Plinius).
 + *
@@ -400,7 +431,8 @@ index 0000000..46ef8ad
 + * it is possible: the modem reports per feature whether the SIM's operator
 + * profile allows it (getImsCfgResourceCapValue), and Wi-Fi calling also has
 + * to be switched on in /etc/ofono/plinius-voice.conf ([Settings]
-+ * WifiCalling=true) while its data path is not working on this system yet.
++ * WifiCalling=true): the modem only takes calls over Wi-Fi with
++ * wifi-calling-bridge reporting the Wi-Fi to it.
 + *
 + * The choice is kept per slot in /var/lib/ofono/plinius-voice.conf and is
 + * offered on the system bus as org.plinius.Voice, object
@@ -441,6 +473,9 @@ index 0000000..46ef8ad
 +#define NETWORK_LTE     13
 +#define NETWORK_IWLAN   18
 +#define NETWORK_NR      20
++
++/* Wi-Fi calling preference (setWfcProfile): MTK's own numbers */
++#define WFC_WIFI_PREFERRED 1
 +
 +/* Voice domain preference, 3GPP TS 24.167 */
 +#define VDP_CS_ONLY        1
@@ -645,8 +680,20 @@ index 0000000..46ef8ad
 +        vdp = VDP_IMS_ONLY;
 +    }
 +
-+    ofono_info("voice %s: VoLTE %d, VoNR %d, VoWiFi %d, domain preference %u",
-+        self->group, volte, vonr, vowifi, vdp);
++    ofono_info("voice %s: VoLTE %d, VoNR %d, VoWiFi %d%s, domain preference %u",
++        self->group, volte, vonr, vowifi, vowifi ? " (Wi-Fi preferred)" : "",
++        vdp);
++
++    /* Switching Wi-Fi calling on, Volla OS sends the preference first and the
++     * features after it. The modem keeps a preference of its own, and with
++     * cellular preferred and a good LTE signal it takes every Wi-Fi report
++     * and starts no hand-over at all, without an error: nobody else on this
++     * system sends it, and switching the radio off and on may reset it. With
++     * Wi-Fi calling off the preference does not matter and stays as it is. */
++    if (vowifi) {
++        mtk_radio_ext_set_wfc_profile(self->radio_ext, WFC_WIFI_PREFERRED,
++            NULL, NULL, NULL);
++    }
 +
 +    /* isLast on the final one: the RIL sends AT+EIMSCFG then */
 +    mtk_radio_ext_set_ims_cfg_feature_value(self->radio_ext, FEATURE_VOLTE,

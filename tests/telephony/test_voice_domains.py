@@ -1,6 +1,7 @@
 # ofono-binder-plugin-ext-mtk patch 0001: the voice domains of a SIM slot (GSM, LTE, 5G, Wi-Fi)
 # and what of them reaches the modem. The modem is asked what it allows (getImsCfgResourceCapValue)
-# and only then told what to use (setImsCfgFeatureValue, setVoiceDomainPreference) - sending
+# and only then told what to use (setImsCfgFeatureValue, setVoiceDomainPreference, and with
+# Wi-Fi calling on the Wi-Fi preference setWfcProfile ahead of them, as Volla OS sends it) - sending
 # earlier would say "Wi-Fi calling off" first and turn it on seconds later, and the modem drops a
 # hand-over it is in the middle of on the first of those two messages.
 #
@@ -28,6 +29,8 @@ HERE = __file__.rsplit("/", 1)[0]
 VOLTE = "feature 0 13"
 VONR = "feature 6 20"
 VOWIFI = "feature 2 18"
+# setWfcProfile with 1: Wi-Fi preferred
+WIFI_PREFERRED = "wfc-profile 1"
 
 
 @pytest.fixture(scope="module")
@@ -117,12 +120,13 @@ def voice(built, tmp_path):
 def modem(lines):
     """Only what the modem would see, logging left out."""
     return [line for line in lines
-            if line.startswith(("feature ", "vdp ", "cancel ", "capability-request "))]
+            if line.startswith(("wfc-profile ", "feature ", "vdp ", "cancel ", "capability-request "))]
 
 
 def sent(lines):
-    """Only the configuration itself: the three features and the domain preference."""
-    return [line for line in lines if line.startswith(("feature ", "vdp "))]
+    """Only the configuration itself: the Wi-Fi preference, the three features and the domain
+    preference."""
+    return [line for line in lines if line.startswith(("wfc-profile ", "feature ", "vdp "))]
 
 
 # ---- the service the settings talk to ----
@@ -214,6 +218,22 @@ def test_switching_wi_fi_off_reaches_the_modem_and_is_remembered(on_bus, bus, bu
     assert "wifi=false" in (built[1] / "state.conf").read_text(), "it survives a restart"
 
 
+def test_switching_wi_fi_on_asks_the_modem_to_prefer_wi_fi_first(built, tmp_path, bus):
+    """The modem keeps a preference of its own; with cellular preferred it takes every Wi-Fi
+    report and starts no hand-over. Volla OS sends the preference ahead of the features."""
+    v = start(built, tmp_path, state="", address=bus.address)
+    try:
+        assert WIFI_PREFERRED not in modem(v("new", "caps 1 0 1", "ims on", "answer")), \
+            "with Wi-Fi calling off the preference is left alone"
+        with serving(v) as lines:
+            wait_for_the_name(bus)
+            set_enabled(bus, "wifi", True)
+        assert modem(lines) == [WIFI_PREFERRED, f"{VOLTE} 1 0", f"{VONR} 0 0", f"{VOWIFI} 1 1",
+                                "vdp 3"]
+    finally:
+        v.close()
+
+
 def test_the_last_way_for_a_call_cannot_be_switched_off(on_bus, bus):
     """GSM alone is left: turning it off too would leave a phone that cannot call."""
     on_bus("new", "caps 0 0 0", "ims on", "answer")
@@ -281,16 +301,16 @@ def test_nothing_reaches_the_modem_before_it_says_what_it_allows(voice):
     assert modem(voice("new")) == []
     out = voice("ims on")
     assert modem(out) == ["capability-request 1", "capability-request 2", "capability-request 3"]
-    assert not [line for line in out if line.startswith(("feature ", "vdp "))]
+    assert not sent(out)
     assert "debug voice ril_0: waiting for the modem's IMS capabilities" in out
 
 
 def test_the_answer_brings_one_round_of_settings_with_wi_fi_on(voice):
     voice("new", "caps 1 0 1", "ims on")
     out = voice("answer")
-    assert modem(out) == [f"{VOLTE} 1 0", f"{VONR} 0 0", f"{VOWIFI} 1 1", "vdp 3"]
+    assert modem(out) == [WIFI_PREFERRED, f"{VOLTE} 1 0", f"{VONR} 0 0", f"{VOWIFI} 1 1", "vdp 3"]
     assert "info voice ril_0: modem allows VoLTE 1, VoNR 0, VoWiFi 1" in out
-    assert "info voice ril_0: VoLTE 1, VoNR 0, VoWiFi 1, domain preference 3" in out
+    assert "info voice ril_0: VoLTE 1, VoNR 0, VoWiFi 1 (Wi-Fi preferred), domain preference 3" in out
 
 
 def test_wi_fi_stays_off_when_the_modem_refuses_it(voice):
@@ -333,14 +353,14 @@ def test_an_answer_that_comes_late_still_counts(voice):
     voice("new", "caps 1 0 1", "ims on", "run 30")
     out = voice("answer")
     assert "info voice ril_0: modem allows VoLTE 1, VoNR 0, VoWiFi 1" in out
-    assert modem(out) == [f"{VOLTE} 1 0", f"{VONR} 0 0", f"{VOWIFI} 1 1", "vdp 3"]
+    assert modem(out) == [WIFI_PREFERRED, f"{VOLTE} 1 0", f"{VONR} 0 0", f"{VOWIFI} 1 1", "vdp 3"]
 
 
 def test_an_error_from_the_modem_is_no_answer(voice):
     """A refused request says nothing about what the modem allows: it is asked again."""
     voice("new", "ims on")
     out = voice("fail")
-    assert not [line for line in out if line.startswith(("feature ", "vdp "))]
+    assert not sent(out)
     assert [line for line in voice("run 30") if line.startswith("capability-request ")]
 
 
