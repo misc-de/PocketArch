@@ -1,0 +1,23 @@
+[Unit]
+Description=Start the modem processor once its firmware is mounted
+Requires=android-vendor-firmware_mnt.mount
+After=android-vendor-firmware_mnt.mount
+Before=ofono.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/ctwo/ctwo-modem-start
+# Writes one sysfs file of root's
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+PrivateNetwork=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/sys/devices
+RestrictAddressFamilies=AF_UNIX
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

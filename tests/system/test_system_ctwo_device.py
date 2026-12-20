@@ -129,3 +129,65 @@ def test_backlight_wake_gets_the_panel_backlight():
     assert '"/sys/class/backlight/%s/brightness"' in src
     assert re.search(r"^pkgver=0\.5\npkgrel=([7-9]|\d\d+)$",
                      (PKG / "pocketarch-backlight-wake" / "PKGBUILD").read_text(), re.M)
+
+
+def test_ofono_on_the_aidl_radio_hal_as_aid_radio():
+    conf = ini(CTWO / "ofono-binder.conf")
+    assert conf["Settings"]["Device"] == "/dev/binder"
+    assert conf["Settings"]["InterfaceType"] == "aidl"
+    user, group = conf["Settings"]["Identity"].split(":")
+    users = (CTWO / "ctwo-android.sysusers").read_text()
+    assert re.search(rf"^u {user} \d+ ", users, re.M) and user == group
+    slots = conf["Settings"]["ExpectSlots"].split(",")
+    assert slots == ["slot1", "slot2"]
+    assert [conf[s]["path"] for s in slots] == ["/ril_0", "/ril_1"]
+    pkgbuild = (CTWO / "PKGBUILD").read_text()
+    assert 'install -Dm644 ofono-binder.conf "$pkgdir/etc/ofono/binder.conf"' in pkgbuild
+    assert "etc/ofono/binder.conf" in pkgbuild.split("backup=(")[1].split(")")[0]
+
+
+def modem_start(tmp_path, procs):
+    """Runs ctwo-modem-start on a remoteproc tree of {name: state}; returns (code, states)."""
+    import subprocess
+    base = tmp_path / "remoteproc"
+    for i, (name, state) in enumerate(procs.items()):
+        d = base / f"remoteproc{i}"
+        d.mkdir(parents=True)
+        (d / "name").write_text(name + "\n")
+        (d / "state").write_text(state + "\n")
+    script = tmp_path / "ctwo-modem-start"
+    script.write_text((CTWO / "ctwo-modem-start").read_text()
+                      .replace("/sys/class/remoteproc", str(base)))
+    r = subprocess.run(["sh", str(script)], capture_output=True, text=True)
+    states = {(base / f"remoteproc{i}" / "name").read_text().strip():
+              (base / f"remoteproc{i}" / "state").read_text().strip() for i in range(len(procs))}
+    return r.returncode, states, r.stderr
+
+
+def test_modem_started_when_offline(tmp_path):
+    code, states, _ = modem_start(tmp_path, {"3000000.remoteproc-adsp": "running",
+                                             "4080000.remoteproc-mss": "offline"})
+    assert code == 0
+    assert states == {"3000000.remoteproc-adsp": "running", "4080000.remoteproc-mss": "start"}
+
+
+def test_running_modem_left_alone(tmp_path):
+    code, states, _ = modem_start(tmp_path, {"4080000.remoteproc-mss": "running"})
+    assert code == 0 and states == {"4080000.remoteproc-mss": "running"}
+
+
+def test_no_modem_processor_fails(tmp_path):
+    code, states, err = modem_start(tmp_path, {"3000000.remoteproc-adsp": "running"})
+    assert code == 1 and "no modem processor" in err
+    assert states == {"3000000.remoteproc-adsp": "running"}
+
+
+def test_modem_service_after_the_firmware_before_ofono():
+    unit = ini(CTWO / "ctwo-modem.service")
+    assert unit["Unit"]["Requires"] == unit["Unit"]["After"] == "android-vendor-firmware_mnt.mount"
+    assert unit["Unit"]["Before"] == "ofono.service"
+    assert unit["Service"]["ExecStart"] == "/usr/lib/ctwo/ctwo-modem-start"
+    pkgbuild = (CTWO / "PKGBUILD").read_text()
+    assert 'install -Dm755 ctwo-modem-start -t "$pkgdir/usr/lib/ctwo"' in pkgbuild
+    assert ('ln -s ../ctwo-modem.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"'
+            in pkgbuild)

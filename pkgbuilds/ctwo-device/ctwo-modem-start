@@ -1,0 +1,13 @@
+#!/bin/sh
+# Starts the modem processor (remoteproc of 4080000.remoteproc-mss). The kernel boots it by itself
+# only if its firmware is there when the driver loads; the module comes from the ramdisk, the
+# firmware partition (/vendor/firmware_mnt) is mounted later, so the modem stayed offline and the
+# RIL never answered (measured 2026-12-20).
+set -eu
+for r in /sys/class/remoteproc/remoteproc*; do
+	[ "$(cat "$r/name")" = 4080000.remoteproc-mss ] || continue
+	[ "$(cat "$r/state")" = running ] || echo start > "$r/state"
+	exit 0
+done
+echo "ctwo-modem-start: no modem processor" >&2
+exit 1
