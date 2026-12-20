@@ -414,8 +414,8 @@ case $cmd in
 		case $script in
 			*busaudit-fetch*)
 				[ -z "${NO_LOG:-}" ] || { echo 'busaudit-fetch none'; exit 0; }
-				printf '[sudo] password for plinius: \r\nbusaudit-fetch %s %s\r\n' \
-					"${FETCH_DIR:-STAGING}" "${ACTIVE:-0}" ;;
+				printf '[sudo] password for plinius: %bbusaudit-fetch %s %s\r\n' \
+					"${PROMPT_END-\r\n}" "${FETCH_DIR:-STAGING}" "${ACTIVE:-0}" ;;
 			*"systemctl restart"*) echo active ;;
 		esac
 		exit "${ROOT_RC:-0}" ;;
@@ -516,6 +516,24 @@ def test_control_fetch_copies_checks_removes_and_reports(tmp_path, fake_bin):
     cmds = ssh_commands(fake_bin)
     assert f"rm -f {STAGING}/busaudit-20261210-190000.txt" in cmds
     assert cmds[-1] == f"rmdir {STAGING}"
+
+
+@pytest.mark.parametrize("prompt_end", ["", "\\r"])
+def test_control_fetch_finds_the_answer_on_the_line_of_sudo_s_question(
+        tmp_path, fake_bin, prompt_end):
+    # The phone's PIN prompt ends without a line break: the answer follows on the same line
+    fake_bin.stub("ssh", FAKE_SSH)
+    r = control(fake_bin, tmp_path, "fetch", AUDIT_FILE=audit_log(tmp_path), PROMPT_END=prompt_end)
+    assert r.returncode == 0, r.stderr
+    assert "copied and removed from the phone" in r.stderr
+    assert ssh_commands(fake_bin)[-1] == f"rmdir {STAGING}"
+
+
+def test_control_fetch_refuses_an_odd_answer(tmp_path, fake_bin):
+    fake_bin.stub("ssh", FAKE_SSH)
+    r = control(fake_bin, tmp_path, "fetch", AUDIT_FILE=audit_log(tmp_path), ACTIVE="yes")
+    assert r.returncode == 1 and "unexpected answer" in r.stderr
+    assert not any(c.startswith("rm ") for c in ssh_commands(fake_bin))
 
 
 def test_control_fetch_leaves_a_log_still_written(tmp_path, fake_bin):

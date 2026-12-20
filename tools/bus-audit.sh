@@ -115,8 +115,12 @@ chown -R "${SUDO_UID:-0}:${SUDO_GID:-0}" "$d"
 echo "busaudit-fetch $d $active"
 EOF
 	) || die "nothing fetched (wrong PIN?)"
-	read -r staging active < <(tr -d '\r' <<< "$out" | sed -n 's/^busaudit-fetch //p' | tail -n1) || true
+	# The answer may follow sudo's question on the same line, after a bare carriage return or
+	# none at all, as the PIN prompt of the phone leaves it
+	read -r staging active < <(tr '\r' '\n' <<< "$out" | sed -n 's/.*busaudit-fetch //p' |
+		tail -n1) || true
 	[ -n "${staging:-}" ] && [ "$staging" != none ] || die "no log on the phone"
+	[[ ${active:-} =~ ^[01]$ ]] || die "unexpected answer from the phone"
 	[[ $staging =~ ^/var/tmp/busaudit-fetch\.[A-Za-z0-9]+$ ]] || die "unexpected directory $staging"
 	files=$(on_phone "ls $staging")
 	kept=0
