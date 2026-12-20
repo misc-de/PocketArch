@@ -279,17 +279,39 @@ def test_no_login_on_the_hypervisor_console():
             in (CTWO / "PKGBUILD").read_text())
 
 
-def test_audio_bridge_waits_until_the_qualcomm_audio_hal_is_bridged():
-    conf = ini(CTWO / "ctwo-hal-bridge.conf")
-    assert dict(conf["Unit"]) == {"conditionpathexists": "/etc/pocketarch/ctwo-hal-bridges"}
-    assert conf.sections() == ["Unit"]
+def test_audio_and_camera_bridges_run_unconditioned():
     pkgbuild = (CTWO / "PKGBUILD").read_text()
-    assert ('install -Dm644 ctwo-hal-bridge.conf '
-            '"$pkgdir/usr/lib/systemd/user/audio-hal-bridge.service.d/ctwo.conf"' in pkgbuild)
-    # the unit the drop-in is for is the tree's user unit
-    assert list(PKG.glob("*/audio-hal-bridge.service"))
-    # the camera bridge runs: it loads once netbpfload.rc is there (next test)
+    # audio-hal-bridge loads Qualcomm's HAL once the system heap is open (next test); the camera
+    # bridge once netbpfload.rc is there (test below)
+    assert "audio-hal-bridge.service.d" not in pkgbuild
     assert "camera-hal-bridge.service.d" not in pkgbuild
+    assert not (CTWO / "ctwo-hal-bridge.conf").exists()
+    assert list(PKG.glob("*/audio-hal-bridge.service"))
+
+
+def test_system_heap_open_as_on_android():
+    (heap,) = [r for r in rules() if 'SUBSYSTEM=="dma_heap"' in r]
+    kernels = re.search(r'KERNEL=="([^"]+)"', heap).group(1).split("|")
+    # Android's names of the system heap; the qcom,* heaps come from the vendor's rules
+    assert "system" in kernels and not any(k.startswith("qcom") for k in kernels)
+    assert re.search(r"^ACTION==\"add\|change\", SUBSYSTEM==\"dma_heap\", KERNEL==\"qcom,\*\"",
+                     (CTWO / "70-ctwo-android.rules").read_text(), re.M)
+    # readable for everyone, as in Android's ueventd.rc: allocating needs no write access, and
+    # nobody but root may write
+    assert 'MODE="0444"' in heap
+    assert 'OWNER="aid_system"' in heap and 'GROUP="aid_system"' in heap
+    assert re.search(r"^u aid_system 1000 ", (CTWO / "ctwo-android.sysusers").read_text(), re.M)
+
+
+def test_raw_sound_card_hidden():
+    conf = (CTWO / "50-ctwo-audio.conf").read_text()
+    body = "\n".join(l for l in conf.splitlines() if not l.lstrip().startswith("#"))
+    # WirePlumber's name for the card of the AudioReach platform device (soc:spf_core_platform:sound)
+    assert re.findall(r'device\.name = "([^"]+)"', body) == ["alsa_card.platform-soc_spf_core_platform_sound"]
+    assert "monitor.alsa.rules" in body and re.search(r"device\.disabled = true", body)
+    assert body.count("{") == body.count("}") and body.count("[") == body.count("]")
+    assert ('install -Dm644 50-ctwo-audio.conf -t "$pkgdir/usr/share/wireplumber/wireplumber.conf.d"'
+            in (CTWO / "PKGBUILD").read_text())
 
 
 def test_netbpfload_version_for_android_16s_libmeminfo():

@@ -17,3 +17,8 @@ SUBSYSTEM=="net", ACTION!="remove", KERNEL=="tcmd0", ENV{NM_UNMANAGED}="1"
 # Android's init swaps on its zram as /dev/block/zram0 (init.mmi.rc), and /proc/swaps names it so:
 # udisks2 looked for that path on this side and logged "Error statting" at every change of the swaps
 SUBSYSTEM=="block", KERNEL=="zram[0-9]*", SYMLINK+="block/%k"
+
+# Android's system heap for everyone to allocate from, as its ueventd.rc has it (system/etc, not
+# the vendor's, which 70-ctwo-android.rules comes from): Qualcomm's audio HAL takes the audio DSP's
+# shared memory from it, and as root's alone gsl_init failed (-19) and audio-hal-bridge crashed
+ACTION=="add|change", SUBSYSTEM=="dma_heap", KERNEL=="system|system-uncached|system-secure", OWNER="aid_system", GROUP="aid_system", MODE="0444"
