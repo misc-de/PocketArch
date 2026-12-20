@@ -1,0 +1,10 @@
+# Wi-Fi interfaces keep the kernel's name (wlan0, p2p0, …): Android in the Halium container
+# (wificond, dhcpcd_wlan0) and the saved connections expect it. udev would name a Wi-Fi chip on PCIe
+# after its path (wlp1s0). Otherwise as systemd's 99-default.link, which this file replaces for them.
+[Match]
+Type=wlan
+
+[Link]
+NamePolicy=
+AlternativeNamesPolicy=database onboard slot path mac
+MACAddressPolicy=persistent

@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-base
 pkgver=0.1
-pkgrel=2
+pkgrel=3
 pkgdesc="What every PocketArch phone gets: SSH over USB, session defaults, service sandboxes, hardening and the start of the Halium services"
 arch=(any)
 license=(MIT)
@@ -107,6 +107,7 @@ source=(
 	50-plinius-log-level.conf
 	plinius-user-agent.sh
 	plinius-user-agent.sudoers
+	10-pocketarch-wifi-name.link
 	LICENSE
 )
 sha256sums=('ba5e6fb7d0b0fa1b4d69cb3aff66f8a416da2da0948a4b59e8304631d0e6753d'
@@ -178,6 +179,7 @@ sha256sums=('ba5e6fb7d0b0fa1b4d69cb3aff66f8a416da2da0948a4b59e8304631d0e6753d'
             '5f77ea3a6e55fb686e68119602ebe855da2026e1cdefcdad1010c322f56c2839'
             '3dedbaff673d1f5f0bd218e00f9fe62f1cb65ddae232350636a4332bce930674'
             '2a24700bc7e6c6968cbd5146aac1f198cee6c213b7d7ba219b7d339282ceb39c'
+            '7a707fc210df81cc72c5a79273fa90a454af14cca87bfbea2ffc58bb76b148d4'
             '1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 package() {
@@ -208,6 +210,8 @@ package() {
 	install -Dm644 50-plinius-nm.conf -t "$pkgdir/usr/lib/NetworkManager/conf.d"
 	# The connection check asks the project's own server (no log), not Arch's
 	install -Dm644 30-pocketarch-connectivity.conf -t "$pkgdir/usr/lib/NetworkManager/conf.d"
+	# Wi-Fi keeps the kernel's interface name (wlan0), which Android and the saved connections expect
+	install -Dm644 10-pocketarch-wifi-name.link -t "$pkgdir/usr/lib/systemd/network"
 	# NetworkManager's connection check off or with another server, from Settings > Privacy >
 	# Automatic Connections (pkexec, no password; writes /etc/NetworkManager/conf.d)
 	install -Dm755 plinius-connectivity-set -t "$pkgdir/usr/lib/plinius"
