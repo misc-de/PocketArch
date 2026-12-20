@@ -125,5 +125,8 @@ def test_the_helper_ends_without_stopping_libjami():
     assert "libjami::fini" not in code
     create = code[code.index("int create()"):code.index("void start(bool hide_ip)")]
     assert create.index('say("identity "') < create.index("_exit(0);")
+    # libjami names the device among the volatile details only
+    assert 'getVolatileAccountDetails(list.front())["Account.deviceID"]' in create
+    assert 'getAccountDetails(list.front())["Account.deviceID"]' not in create
     main = code[code.index("int main("):]
     assert main.rstrip().endswith("std::fflush(stdout);\n    _exit(0);\n}")

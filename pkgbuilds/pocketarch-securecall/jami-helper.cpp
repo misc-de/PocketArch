@@ -228,9 +228,9 @@ int create()
     for (int i = 0; i < kCreateWait * 10; i++) {
         auto list = libjami::getAccountList();
         if (!list.empty()) {
-            auto d = libjami::getAccountDetails(list.front());
-            account = account_of(d["Account.username"]);
-            device = d["Account.deviceID"];
+            // The device is among the volatile details only, once the account has loaded
+            account = account_of(libjami::getAccountDetails(list.front())["Account.username"]);
+            device = libjami::getVolatileAccountDetails(list.front())["Account.deviceID"];
             if (account.size() == 40 && device.size() == 64)
                 break;
         }
