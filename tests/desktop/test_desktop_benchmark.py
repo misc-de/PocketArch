@@ -5,6 +5,7 @@
 # copying, clearing.
 
 import json
+import locale
 import os
 import re
 import shutil
@@ -27,6 +28,15 @@ LANGS = ("de", "es", "fr", "it", "nl", "pl", "pt", "ru")
 @pytest.fixture(scope="module")
 def mod():
     return fakes.load_gui(APP, "pocketarch_benchmark_under_test")
+
+
+@pytest.fixture(autouse=True)
+def c_numbers():
+    """Numbers as in the C locale: a test before may have set the process's locale from LANG"""
+    saved = locale.setlocale(locale.LC_NUMERIC)
+    locale.setlocale(locale.LC_NUMERIC, "C")
+    yield
+    locale.setlocale(locale.LC_NUMERIC, saved)
 
 
 @pytest.fixture
