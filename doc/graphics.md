@@ -139,6 +139,12 @@ privileged globals are on [confinement.md](confinement.md#privileged-wayland-glo
   (patches 0062 for wlroots, 0063 for phoc; libhybris 0009): clients of libhybris then hand their
   gralloc buffers over through `android_wlegl`, and the GLES2 renderer imports them as Android
   native buffers. The Plinius stays on dma-bufs, which Mali imports.
+- **Outputs turned off in `phoc.ini`.** Qualcomm's display driver lists two writeback connectors,
+  `Virtual-1` and `Virtual-2`, besides the Edge 50 Ultra's panel; no picture leaves them, and
+  `ctwo-device`'s `phoc.ini` turns them off. Patch 0064 keeps an output turned off at start out of
+  the layout, as one turned off later over output management. In it, such an output would count
+  as a screen beside the built-in panel (0046), which keeps auto-maximize off: windows on the
+  phone would float.
 - **GPU clock.** Without SurfaceFlinger's frame hints, MediaTek's GED stays at its lowest step
   (265 MHz) under phoc. `plinius-gpu.service` waits for `/sys/kernel/ged/hal/custom_boost_gpu_freq`,
   which appears with the vendor modules, and writes 10 (820 MHz) as the floor while the GPU renders.
