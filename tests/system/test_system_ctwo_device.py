@@ -108,11 +108,16 @@ def test_android_composer_stays_off():
             in (CTWO / "PKGBUILD").read_text())
 
 
-def test_gtk_draws_in_software():
+def test_gtk_draws_with_gl_not_vulkan():
+    # GL goes to phoc over android_wlegl (android-wlegl in phoc.ini); Vulkan stays off as on the
+    # Plinius, whose file says the same
     conf = (CTWO / "60-ctwo-render.conf").read_text()
-    assert re.findall(r"^[A-Z_]+=.*$", conf, re.M) == ["GSK_RENDERER=cairo"]
+    assert re.findall(r"^[A-Z_]+=.*$", conf, re.M) == ["GDK_DISABLE=vulkan"]
+    plinius = (PKG / "plinius-device" / "60-plinius-render.conf").read_text()
+    assert re.findall(r"^[A-Z_]+=.*$", plinius, re.M) == ["GDK_DISABLE=vulkan"]
     assert ('install -Dm644 60-ctwo-render.conf -t "$pkgdir/usr/lib/environment.d"'
             in (CTWO / "PKGBUILD").read_text())
+    assert ini(CTWO / "phoc.ini")["core"]["android-wlegl"] == "true"
 
 
 def test_backlight_wake_gets_the_panel_backlight():
@@ -220,15 +225,14 @@ def test_vendor_services_overridden_and_disabled():
             in (CTWO / "PKGBUILD").read_text())
 
 
-def test_no_dust_while_phoc_cannot_take_gl_buffers():
-    override = ini(CTWO / "95-ctwo.gschema.override")
-    assert override["org.plinius.ambient"]["effect"] == "'none'"
-    # Sorts after pocketarch-base's 90-plinius, which sets the dust
+def test_dust_as_on_every_phone():
+    # pocketarch-ambient draws through wl_egl_window, so its frames reach phoc over android_wlegl
+    # too: no override of pocketarch-base's dust any more
     base = PKG / "pocketarch-base" / "90-plinius.gschema.override"
     assert "effect='dust'" in base.read_text()
-    assert sorted(["95-ctwo.gschema.override", base.name])[-1] == "95-ctwo.gschema.override"
-    assert ('install -Dm644 95-ctwo.gschema.override -t "$pkgdir/usr/share/glib-2.0/schemas"'
-            in (CTWO / "PKGBUILD").read_text())
+    assert not list(CTWO.glob("*.gschema.override"))
+    assert "gschema.override" not in (CTWO / "PKGBUILD").read_text()
+    assert "wl_egl_window_create" in (PKG / "pocketarch-ambient" / "plinius-ambient.c").read_text()
 
 
 def test_androids_zram_under_its_android_path():

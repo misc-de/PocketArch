@@ -64,11 +64,12 @@ Our patches to libhybris:
 | 0001 | `libcamera` renamed to `libcamera-hybris`; the name belongs to the libcamera project on Arch |
 | 0002 | `EGL_PLATFORM_GBM_KHR` (on the "null" window system), `EGL_EXT_platform_base` for glvnd, and the import of `hybris-gbm` buffers as EGL images |
 | 0003 | dma-bufs of Wayland clients are imported by the driver; `eglQueryDmaBufFormatsEXT` and `…ModifiersEXT` answer with the linear gralloc formats |
-| 0004 | without `android_wlegl` (wlroots has none) window buffers go to the compositor through `zwp_linux_dmabuf_v1`, linear; needs `--disable-wayland_serverside_buffers` |
+| 0004 | without `android_wlegl` (phoc offers it only where `phoc.ini` asks, below) window buffers go to the compositor through `zwp_linux_dmabuf_v1`, linear; needs `--disable-wayland_serverside_buffers` |
 | 0005 | `eglSwapBuffersWithDamageKHR` goes through the window system like the EXT variant; Firefox uses it |
 | 0006 | the driver's shader cache on disk, one file per program in `$XDG_CACHE_HOME/hybris/egl/<program>.cache`, as Android's framework sets it up for apps; `HYBRIS_EGL_CACHE=0` turns it off, `HYBRIS_EGL_CACHE=FILE` names the file |
 | 0007 | `eglTerminate` releases the windows of the surfaces it ends (SDL3 programs that fall back from one renderer to another) |
 | 0008 | no window configs in FP16 or 10-bit formats: their buffers cannot go out as dma-bufs, programs take an 8-bit config |
+| 0009 | `android_wlegl` for a compositor that binds its display (phoc with `android-wlegl`): only buffers of `android_wlegl` count as its own (a shm buffer crashed the query), a handle gralloc refuses leaves no resource, and the EGL image of a client buffer holds it until the image goes |
 
 ## Buffers: hybris-gbm
 
@@ -132,6 +133,12 @@ privileged globals are on [confinement.md](confinement.md#privileged-wayland-glo
   (`pocketarch-phosh` 0009).
 - **Suspend.** logind pauses the session for a suspend too. Patch 0013 keeps the outputs over the
   pause and sets the mode again on resume, so clients never see their output go away.
+- **Client buffers on Adreno.** Qualcomm's Adreno imports dma-bufs only in YUV formats, so the
+  linear dma-bufs of 0004 never showed there. With `android-wlegl = true` in the `[core]` section
+  of `phoc.ini` (only `ctwo-device`, the Edge 50 Ultra), phoc binds its display to the EGL display
+  (patches 0062 for wlroots, 0063 for phoc; libhybris 0009): clients of libhybris then hand their
+  gralloc buffers over through `android_wlegl`, and the GLES2 renderer imports them as Android
+  native buffers. The Plinius stays on dma-bufs, which Mali imports.
 - **GPU clock.** Without SurfaceFlinger's frame hints, MediaTek's GED stays at its lowest step
   (265 MHz) under phoc. `plinius-gpu.service` waits for `/sys/kernel/ged/hal/custom_boost_gpu_freq`,
   which appears with the vendor modules, and writes 10 (820 MHz) as the floor while the GPU renders.

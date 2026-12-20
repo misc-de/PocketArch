@@ -1,0 +1,116 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 18:08:40 +0100
+Subject: [PATCH] wayland: android_wlegl buffers for a compositor on a
+ wl_display of its own
+
+A compositor that calls eglBindWaylandDisplayWL asks eglQueryWaylandBufferWL
+and eglCreateImageKHR(EGL_WAYLAND_BUFFER_WL) about the wl_buffers its
+clients attach, shm and linux-dmabuf ones too. server_wlegl_buffer_from()
+took the user data of any of them for its own and crashed on the first
+shm buffer; it now answers only for buffers of android_wlegl.
+
+A handle that gralloc could not import left a wl_buffer resource behind
+whose buffer had been deleted; its destructor used freed memory. The
+resource is created only after the import.
+
+The image of such a buffer keeps a reference to its native buffer: a
+client may destroy the wl_buffer while the compositor still shows the
+image, and the resource's reference goes with it.
+---
+ hybris/egl/egl.c                              | 14 ++++++++++
+ .../platforms/common/server_wlegl_buffer.cpp  | 26 +++++++++++++------
+ 2 files changed, 32 insertions(+), 8 deletions(-)
+
+diff --git a/hybris/egl/egl.c b/hybris/egl/egl.c
+index f2ebd00..a9e963c 100644
+--- a/hybris/egl/egl.c
++++ b/hybris/egl/egl.c
+@@ -824,6 +824,16 @@ static EGLImageKHR _my_eglCreateImageKHR(EGLDisplay dpy, EGLContext ctx, EGLenum
+ 	image->ws_dpy = display;
+ 	image->ws_buffer = newbuffer;
+ 
++	/*
++	 * A Wayland client may destroy its wl_buffer while the compositor still
++	 * shows the image made from it; the buffer's resource then drops its
++	 * reference. The image keeps its own until eglDestroyImageKHR.
++	 */
++	if (target == EGL_WAYLAND_BUFFER_WL && newtarget == EGL_NATIVE_BUFFER_ANDROID) {
++		struct ANativeWindowBuffer *anwb = (struct ANativeWindowBuffer *) newbuffer;
++		anwb->common.incRef(&anwb->common);
++	}
++
+ 	return (EGLImageKHR)image;
+ }
+ 
+@@ -847,6 +857,10 @@ EGLBoolean _my_eglDestroyImageKHR(EGLDisplay dpy, EGLImageKHR image)
+ 	struct egl_image *img = image;
+ 	EGLBoolean ret = (*_eglDestroyImageKHR)(dpy, img ? img->egl_image : NULL);
+ 	if (ret == EGL_TRUE) {
++		if (img->target == EGL_WAYLAND_BUFFER_WL && img->ws_buffer) {
++			struct ANativeWindowBuffer *anwb = (struct ANativeWindowBuffer *) img->ws_buffer;
++			anwb->common.decRef(&anwb->common);
++		}
+ 		free(img);
+ 		return EGL_TRUE;
+ 	}
+diff --git a/hybris/platforms/common/server_wlegl_buffer.cpp b/hybris/platforms/common/server_wlegl_buffer.cpp
+index 967faae..46a4012 100644
+--- a/hybris/platforms/common/server_wlegl_buffer.cpp
++++ b/hybris/platforms/common/server_wlegl_buffer.cpp
+@@ -39,10 +39,15 @@ static const struct wl_buffer_interface server_wlegl_buffer_impl = {
+ 	destroy
+ };
+ 
++/*
++ * NULL for a wl_buffer of any other kind (shm, linux-dmabuf): a compositor
++ * asks eglQueryWaylandBufferWL about every buffer a client attaches, and
++ * their user data is not ours.
++ */
+ server_wlegl_buffer *
+ server_wlegl_buffer_from(struct wl_resource *buffer)
+ {
+-	if (!buffer)
++	if (!buffer || !wl_resource_instance_of(buffer, &wl_buffer_interface, &server_wlegl_buffer_impl))
+ 		return NULL;
+ 	return static_cast<server_wlegl_buffer *>(wl_resource_get_user_data(buffer));
+ }
+@@ -66,23 +71,28 @@ server_wlegl_buffer_create(wl_client *client,
+ 			   buffer_handle_t handle,
+ 			   server_wlegl *wlegl)
+ {
+-	server_wlegl_buffer *buffer = new server_wlegl_buffer;
++	const native_handle_t* out_handle = NULL;
+ 	int ret;
+ 
++	// Only an imported handle gets a resource: one whose destructor found no
++	// native buffer behind it used freed memory
++	ret = hybris_gralloc_import_buffer(handle, &out_handle);
++	if (ret)
++		return NULL;
++
++	server_wlegl_buffer *buffer = new server_wlegl_buffer;
+ 	buffer->wlegl = wlegl;
+ 	buffer->resource = wl_resource_create(client, &wl_buffer_interface, 1, id);
+-	wl_resource_set_implementation(buffer->resource, &server_wlegl_buffer_impl, buffer, server_wlegl_buffer_dtor);
+-
+-	const native_handle_t* out_handle = NULL;
+-	ret = hybris_gralloc_import_buffer(handle, &out_handle);
+-	if (ret) {
++	if (!buffer->resource) {
++		hybris_gralloc_release(out_handle, 0);
+ 		delete buffer;
++		wl_client_post_no_memory(client);
+ 		return NULL;
+ 	}
+-
+ 	buffer->buf = new RemoteWindowBuffer(
+ 	        width, height, stride, format, usage, out_handle);
+ 	buffer->buf->common.incRef(&buffer->buf->common);
++	wl_resource_set_implementation(buffer->resource, &server_wlegl_buffer_impl, buffer, server_wlegl_buffer_dtor);
+ 	return buffer;
+ }
+ 
+-- 
+2.56.1
+

@@ -1,0 +1,413 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 18:11:45 +0100
+Subject: [PATCH] render/gles2: client buffers of EGL_WL_bind_wayland_display
+
+libhybris lets the clients of a compositor that binds its wl_display to
+the EGL display (eglBindWaylandDisplayWL) hand their gralloc buffers
+over as they are, over android_wlegl, and imports them as Android native
+buffers (eglCreateImageKHR with EGL_WAYLAND_BUFFER_WL). Without the
+binding they go out as linear dma-bufs, which Qualcomm's Adreno does not
+import in any RGB format: GTK windows drawn with GL never showed.
+
+wlr_gles2_renderer_bind_wayland_display() binds the display and
+registers a wl_buffer resource interface for such buffers; the GLES2
+renderer makes their textures from an EGL image as it does for
+dma-bufs. A renderer created anew after a GPU reset takes over the
+queries when it is bound again. Nothing changes for a compositor that
+does not call it.
+---
+ include/render/egl.h       |   4 +
+ include/render/gles2.h     |   7 ++
+ include/wlr/render/gles2.h |   9 ++
+ render/egl.c               |   7 ++
+ render/gles2/meson.build   |   1 +
+ render/gles2/renderer.c    |  12 ++-
+ render/gles2/texture.c     |  15 ++-
+ render/gles2/wl_buffer.c   | 197 +++++++++++++++++++++++++++++++++++++
+ 8 files changed, 243 insertions(+), 9 deletions(-)
+ create mode 100644 render/gles2/wl_buffer.c
+
+diff --git a/include/render/egl.h b/include/render/egl.h
+index 103ab57df..46d405a10 100644
+--- a/include/render/egl.h
++++ b/include/render/egl.h
+@@ -16,6 +16,7 @@ struct wlr_egl {
+ 		bool EXT_image_dma_buf_import_modifiers;
+ 		bool IMG_context_priority;
+ 		bool EXT_create_context_robustness;
++		bool WL_bind_wayland_display;
+ 
+ 		// Device extensions
+ 		bool EXT_device_drm;
+@@ -42,6 +43,9 @@ struct wlr_egl {
+ 		PFNEGLDESTROYSYNCKHRPROC eglDestroySyncKHR;
+ 		PFNEGLDUPNATIVEFENCEFDANDROIDPROC eglDupNativeFenceFDANDROID;
+ 		PFNEGLWAITSYNCKHRPROC eglWaitSyncKHR;
++		EGLBoolean (*eglBindWaylandDisplayWL)(EGLDisplay dpy, struct wl_display *display);
++		EGLBoolean (*eglQueryWaylandBufferWL)(EGLDisplay dpy, struct wl_resource *buffer,
++			EGLint attribute, EGLint *value);
+ 	} procs;
+ 
+ 	bool has_modifiers;
+diff --git a/include/render/gles2.h b/include/render/gles2.h
+index d6ebb29f6..cbede453c 100644
+--- a/include/render/gles2.h
++++ b/include/render/gles2.h
+@@ -171,6 +171,13 @@ struct wlr_texture *gles2_texture_from_buffer(struct wlr_renderer *wlr_renderer,
+ 	struct wlr_buffer *buffer);
+ void gles2_texture_destroy(struct wlr_gles2_texture *texture);
+ 
++// Client buffers of EGL_WL_bind_wayland_display (wl_buffer.c)
++bool gles2_buffer_is_wl(struct wlr_buffer *buffer);
++EGLImageKHR gles2_wl_buffer_create_image(struct wlr_egl *egl,
++	struct wlr_buffer *buffer, bool *external_only);
++bool gles2_wl_buffer_has_alpha(struct wlr_buffer *buffer);
++void gles2_wl_buffer_unbind_egl(struct wlr_egl *egl);
++
+ void push_gles2_debug_(struct wlr_gles2_renderer *renderer,
+ 	const char *file, const char *func);
+ #define push_gles2_debug(renderer) push_gles2_debug_(renderer, _WLR_FILENAME, __func__)
+diff --git a/include/wlr/render/gles2.h b/include/wlr/render/gles2.h
+index 454e7eb0e..6ae340358 100644
+--- a/include/wlr/render/gles2.h
++++ b/include/wlr/render/gles2.h
+@@ -13,6 +13,7 @@
+ 
+ #include <wlr/render/wlr_renderer.h>
+ 
++struct wl_display;
+ struct wlr_egl;
+ 
+ /**
+@@ -34,6 +35,14 @@ struct wlr_renderer *wlr_gles2_renderer_create(struct wlr_egl *egl);
+ struct wlr_egl *wlr_gles2_renderer_get_egl(struct wlr_renderer *renderer);
+ bool wlr_gles2_renderer_check_ext(struct wlr_renderer *renderer, const char *ext);
+ GLuint wlr_gles2_renderer_get_buffer_fbo(struct wlr_renderer *renderer, struct wlr_buffer *buffer);
++/**
++ * Lets the clients of the display hand over buffers that only the EGL display
++ * knows (EGL_WL_bind_wayland_display), such as libhybris' android_wlegl
++ * buffers, and imports them as EGL images. Call it again for a renderer that
++ * replaces this one. Returns false when the EGL display cannot.
++ */
++bool wlr_gles2_renderer_bind_wayland_display(struct wlr_renderer *renderer,
++	struct wl_display *wl_display);
+ 
+ struct wlr_gles2_texture_attribs {
+ 	GLenum target; /* either GL_TEXTURE_2D or GL_TEXTURE_EXTERNAL_OES */
+diff --git a/render/egl.c b/render/egl.c
+index 8673acabf..741120ee0 100644
+--- a/render/egl.c
++++ b/render/egl.c
+@@ -296,6 +296,13 @@ static bool egl_init_display(struct wlr_egl *egl, EGLDisplay display,
+ 	egl->exts.EXT_create_context_robustness =
+ 		check_egl_ext(display_exts_str, "EGL_EXT_create_context_robustness");
+ 
++	// Only bound when the compositor asks for it (wlr_gles2_renderer_bind_wayland_display)
++	if (check_egl_ext(display_exts_str, "EGL_WL_bind_wayland_display")) {
++		egl->exts.WL_bind_wayland_display = true;
++		load_egl_proc(&egl->procs.eglBindWaylandDisplayWL, "eglBindWaylandDisplayWL");
++		load_egl_proc(&egl->procs.eglQueryWaylandBufferWL, "eglQueryWaylandBufferWL");
++	}
++
+ 	const char *device_exts_str = NULL, *driver_name = NULL;
+ 	if (egl->exts.EXT_device_query) {
+ 		EGLAttrib device_attrib;
+diff --git a/render/gles2/meson.build b/render/gles2/meson.build
+index a16ec4061..352a31760 100644
+--- a/render/gles2/meson.build
++++ b/render/gles2/meson.build
+@@ -14,6 +14,7 @@ wlr_files += files(
+ 	'pixel_format.c',
+ 	'renderer.c',
+ 	'texture.c',
++	'wl_buffer.c',
+ )
+ 
+ subdir('shaders')
+diff --git a/render/gles2/renderer.c b/render/gles2/renderer.c
+index 91125a289..cc84bf08b 100644
+--- a/render/gles2/renderer.c
++++ b/render/gles2/renderer.c
+@@ -140,12 +140,15 @@ struct wlr_gles2_buffer *gles2_buffer_get_or_create(struct wlr_gles2_renderer *r
+ 	buffer->renderer = renderer;
+ 
+ 	struct wlr_dmabuf_attributes dmabuf = {0};
+-	if (!wlr_buffer_get_dmabuf(wlr_buffer, &dmabuf)) {
++	if (wlr_buffer_get_dmabuf(wlr_buffer, &dmabuf)) {
++		buffer->image = wlr_egl_create_image_from_dmabuf(renderer->egl,
++			&dmabuf, &buffer->external_only);
++	} else if (gles2_buffer_is_wl(wlr_buffer)) {
++		buffer->image = gles2_wl_buffer_create_image(renderer->egl,
++			wlr_buffer, &buffer->external_only);
++	} else {
+ 		goto error_buffer;
+ 	}
+-
+-	buffer->image = wlr_egl_create_image_from_dmabuf(renderer->egl,
+-		&dmabuf, &buffer->external_only);
+ 	if (buffer->image == EGL_NO_IMAGE_KHR) {
+ 		goto error_buffer;
+ 	}
+@@ -228,6 +231,7 @@ static void gles2_destroy(struct wlr_renderer *wlr_renderer) {
+ 	}
+ 
+ 	wlr_egl_unset_current(renderer->egl);
++	gles2_wl_buffer_unbind_egl(renderer->egl);
+ 	wlr_egl_destroy(renderer->egl);
+ 
+ 	wlr_drm_format_set_finish(&renderer->shm_texture_formats);
+diff --git a/render/gles2/texture.c b/render/gles2/texture.c
+index b99fbbf9a..6176d1723 100644
+--- a/render/gles2/texture.c
++++ b/render/gles2/texture.c
+@@ -362,9 +362,10 @@ static struct wlr_texture *gles2_texture_from_pixels(
+ 	return &texture->wlr_texture;
+ }
+ 
+-static struct wlr_texture *gles2_texture_from_dmabuf(
++// A buffer that becomes an EGL image: a dma-buf or a client buffer of the EGL display
++static struct wlr_texture *gles2_texture_from_image_buffer(
+ 		struct wlr_gles2_renderer *renderer, struct wlr_buffer *wlr_buffer,
+-		struct wlr_dmabuf_attributes *attribs) {
++		uint32_t width, uint32_t height, bool has_alpha) {
+ 	if (!renderer->procs.glEGLImageTargetTexture2DOES) {
+ 		return NULL;
+ 	}
+@@ -375,7 +376,7 @@ static struct wlr_texture *gles2_texture_from_dmabuf(
+ 	}
+ 
+ 	struct wlr_gles2_texture *texture =
+-		gles2_texture_create(renderer, attribs->width, attribs->height);
++		gles2_texture_create(renderer, width, height);
+ 	if (texture == NULL) {
+ 		return NULL;
+ 	}
+@@ -383,7 +384,7 @@ static struct wlr_texture *gles2_texture_from_dmabuf(
+ 	texture->target = buffer->external_only ? GL_TEXTURE_EXTERNAL_OES : GL_TEXTURE_2D;
+ 	texture->buffer = buffer;
+ 	texture->drm_format = DRM_FORMAT_INVALID; // texture can't be written anyways
+-	texture->has_alpha = pixel_format_has_alpha(attribs->format);
++	texture->has_alpha = has_alpha;
+ 
+ 	struct wlr_egl_context prev_ctx;
+ 	wlr_egl_make_current(renderer->egl, &prev_ctx);
+@@ -423,7 +424,11 @@ struct wlr_texture *gles2_texture_from_buffer(struct wlr_renderer *wlr_renderer,
+ 	size_t stride;
+ 	struct wlr_dmabuf_attributes dmabuf;
+ 	if (wlr_buffer_get_dmabuf(buffer, &dmabuf)) {
+-		return gles2_texture_from_dmabuf(renderer, buffer, &dmabuf);
++		return gles2_texture_from_image_buffer(renderer, buffer, dmabuf.width,
++			dmabuf.height, pixel_format_has_alpha(dmabuf.format));
++	} else if (gles2_buffer_is_wl(buffer)) {
++		return gles2_texture_from_image_buffer(renderer, buffer, buffer->width,
++			buffer->height, gles2_wl_buffer_has_alpha(buffer));
+ 	} else if (wlr_buffer_begin_data_ptr_access(buffer,
+ 			WLR_BUFFER_DATA_PTR_ACCESS_READ, &data, &format, &stride)) {
+ 		struct wlr_texture *tex = gles2_texture_from_pixels(wlr_renderer,
+diff --git a/render/gles2/wl_buffer.c b/render/gles2/wl_buffer.c
+new file mode 100644
+index 000000000..5fc9c9c08
+--- /dev/null
++++ b/render/gles2/wl_buffer.c
+@@ -0,0 +1,197 @@
++/*
++ * Client buffers that only the EGL display knows (EGL_WL_bind_wayland_display).
++ * With libhybris these come over android_wlegl: a client hands its gralloc
++ * buffer over as it is, and the driver imports it as an Android native buffer.
++ * For drivers whose dma-buf import does not take these buffers (Qualcomm's
++ * Adreno imports dma-bufs in YUV formats only).
++ */
++#include <assert.h>
++#include <stdlib.h>
++#include <EGL/egl.h>
++#include <EGL/eglext.h>
++#include <wayland-server-core.h>
++#include <wayland-server-protocol.h>
++#include <wlr/interfaces/wlr_buffer.h>
++#include <wlr/render/gles2.h>
++#include <wlr/util/log.h>
++#include "render/egl.h"
++#include "render/gles2.h"
++
++#ifndef EGL_WAYLAND_BUFFER_WL
++#define EGL_WAYLAND_BUFFER_WL 0x31D5
++#endif
++#ifndef EGL_TEXTURE_EXTERNAL_WL
++#define EGL_TEXTURE_EXTERNAL_WL 0x31DA
++#endif
++
++struct wlr_gles2_wl_buffer {
++	struct wlr_buffer base;
++	struct wl_resource *resource; // NULL once the client destroyed it
++	EGLint texture_format; // EGL_TEXTURE_RGB, _RGBA or _EXTERNAL_WL
++
++	struct wl_listener resource_destroy;
++	struct wl_listener release;
++};
++
++// The buffers are known to the EGL display bound last; one wl_display per process
++static struct wlr_egl *bound_egl = NULL;
++static struct wl_display *bound_display = NULL;
++static struct wl_listener display_destroy;
++
++static const struct wlr_buffer_impl buffer_impl;
++
++bool gles2_buffer_is_wl(struct wlr_buffer *wlr_buffer) {
++	return wlr_buffer->impl == &buffer_impl;
++}
++
++static struct wlr_gles2_wl_buffer *wl_buffer_from_buffer(struct wlr_buffer *wlr_buffer) {
++	assert(gles2_buffer_is_wl(wlr_buffer));
++	struct wlr_gles2_wl_buffer *buffer = wl_container_of(wlr_buffer, buffer, base);
++	return buffer;
++}
++
++static void buffer_destroy(struct wlr_buffer *wlr_buffer) {
++	struct wlr_gles2_wl_buffer *buffer = wl_buffer_from_buffer(wlr_buffer);
++	// wlr_buffer_finish() wants no listener on the buffer's signals left
++	wl_list_remove(&buffer->release.link);
++	wlr_buffer_finish(wlr_buffer);
++	if (buffer->resource != NULL) {
++		wl_list_remove(&buffer->resource_destroy.link);
++	}
++	free(buffer);
++}
++
++static const struct wlr_buffer_impl buffer_impl = {
++	.destroy = buffer_destroy,
++};
++
++static void handle_resource_destroy(struct wl_listener *listener, void *data) {
++	struct wlr_gles2_wl_buffer *buffer = wl_container_of(listener, buffer, resource_destroy);
++	buffer->resource = NULL;
++	wl_list_remove(&buffer->resource_destroy.link);
++	wlr_buffer_drop(&buffer->base);
++}
++
++static void handle_release(struct wl_listener *listener, void *data) {
++	struct wlr_gles2_wl_buffer *buffer = wl_container_of(listener, buffer, release);
++	if (buffer->resource != NULL) {
++		wl_buffer_send_release(buffer->resource);
++	}
++}
++
++static bool query_buffer(struct wl_resource *resource, EGLint attrib, EGLint *value) {
++	return bound_egl != NULL &&
++		bound_egl->procs.eglQueryWaylandBufferWL(bound_egl->display, resource, attrib, value);
++}
++
++static bool resource_is_instance(struct wl_resource *resource) {
++	EGLint format;
++	return query_buffer(resource, EGL_TEXTURE_FORMAT, &format);
++}
++
++static struct wlr_buffer *buffer_from_resource(struct wl_resource *resource) {
++	// A client attaches the same wl_buffer again and again: one wlr_buffer for it
++	struct wl_listener *listener =
++		wl_resource_get_destroy_listener(resource, handle_resource_destroy);
++	if (listener != NULL) {
++		struct wlr_gles2_wl_buffer *buffer =
++			wl_container_of(listener, buffer, resource_destroy);
++		return &buffer->base;
++	}
++
++	EGLint width, height, format;
++	if (!query_buffer(resource, EGL_WIDTH, &width) ||
++			!query_buffer(resource, EGL_HEIGHT, &height) ||
++			!query_buffer(resource, EGL_TEXTURE_FORMAT, &format)) {
++		return NULL;
++	}
++
++	struct wlr_gles2_wl_buffer *buffer = calloc(1, sizeof(*buffer));
++	if (buffer == NULL) {
++		wl_resource_post_no_memory(resource);
++		return NULL;
++	}
++	wlr_buffer_init(&buffer->base, &buffer_impl, width, height);
++	buffer->resource = resource;
++	buffer->texture_format = format;
++
++	buffer->resource_destroy.notify = handle_resource_destroy;
++	wl_resource_add_destroy_listener(resource, &buffer->resource_destroy);
++
++	buffer->release.notify = handle_release;
++	wl_signal_add(&buffer->base.events.release, &buffer->release);
++
++	return &buffer->base;
++}
++
++static const struct wlr_buffer_resource_interface buffer_resource_interface = {
++	.name = "egl_wl_buffer",
++	.is_instance = resource_is_instance,
++	.from_resource = buffer_from_resource,
++};
++
++EGLImageKHR gles2_wl_buffer_create_image(struct wlr_egl *egl,
++		struct wlr_buffer *wlr_buffer, bool *external_only) {
++	struct wlr_gles2_wl_buffer *buffer = wl_buffer_from_buffer(wlr_buffer);
++	if (buffer->resource == NULL || !egl->exts.KHR_image_base) {
++		return EGL_NO_IMAGE_KHR;
++	}
++
++	EGLImageKHR image = egl->procs.eglCreateImageKHR(egl->display, EGL_NO_CONTEXT,
++		EGL_WAYLAND_BUFFER_WL, (EGLClientBuffer)buffer->resource, NULL);
++	if (image == EGL_NO_IMAGE_KHR) {
++		wlr_log(WLR_ERROR, "eglCreateImageKHR failed for a %dx%d EGL Wayland buffer",
++			wlr_buffer->width, wlr_buffer->height);
++		return EGL_NO_IMAGE_KHR;
++	}
++	*external_only = buffer->texture_format == EGL_TEXTURE_EXTERNAL_WL;
++	return image;
++}
++
++bool gles2_wl_buffer_has_alpha(struct wlr_buffer *wlr_buffer) {
++	struct wlr_gles2_wl_buffer *buffer = wl_buffer_from_buffer(wlr_buffer);
++	return buffer->texture_format != EGL_TEXTURE_RGB;
++}
++
++void gles2_wl_buffer_unbind_egl(struct wlr_egl *egl) {
++	if (bound_egl == egl) {
++		bound_egl = NULL;
++	}
++}
++
++static void handle_display_destroy(struct wl_listener *listener, void *data) {
++	wl_list_remove(&display_destroy.link);
++	bound_display = NULL;
++	bound_egl = NULL;
++}
++
++bool wlr_gles2_renderer_bind_wayland_display(struct wlr_renderer *wlr_renderer,
++		struct wl_display *wl_display) {
++	struct wlr_gles2_renderer *renderer = gles2_get_renderer(wlr_renderer);
++	struct wlr_egl *egl = renderer->egl;
++
++	if (!egl->exts.WL_bind_wayland_display || !egl->exts.KHR_image_base ||
++			!renderer->procs.glEGLImageTargetTexture2DOES) {
++		wlr_log(WLR_ERROR, "EGL_WL_bind_wayland_display is not available");
++		return false;
++	}
++
++	// A renderer created anew (after a GPU reset) only takes over the queries
++	if (bound_display != wl_display) {
++		if (bound_display != NULL) {
++			wlr_log(WLR_ERROR, "An EGL display is bound to another wl_display already");
++			return false;
++		}
++		if (!egl->procs.eglBindWaylandDisplayWL(egl->display, wl_display)) {
++			wlr_log(WLR_ERROR, "eglBindWaylandDisplayWL failed");
++			return false;
++		}
++		bound_display = wl_display;
++		display_destroy.notify = handle_display_destroy;
++		wl_display_add_destroy_listener(wl_display, &display_destroy);
++		wlr_buffer_register_resource_interface(&buffer_resource_interface);
++		wlr_log(WLR_INFO, "Clients may hand over their buffers through the EGL display");
++	}
++	bound_egl = egl;
++	return true;
++}
+-- 
+2.56.1
+

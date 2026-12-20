@@ -1,0 +1,159 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 18:11:45 +0100
+Subject: [PATCH] render: android_wlegl for drivers that import no client
+ dma-bufs
+
+With "android-wlegl = true" in the core section of phoc.ini, clients of
+libhybris hand their gralloc buffers over through android_wlegl instead
+of linux-dmabuf, and phoc imports them as Android native buffers.
+Qualcomm's Adreno imports dma-bufs in YUV formats only, so windows drawn
+with GL never showed. The binding is made before the first client and
+again for a renderer created after a GPU reset. Without the key nothing
+changes.
+---
+ src/phoc.ini.example |  3 +++
+ src/render-private.h |  2 ++
+ src/render.c         | 38 ++++++++++++++++++++++++++++++++++++++
+ src/server.c         |  5 +++++
+ src/settings.c       |  2 ++
+ src/settings.h       |  1 +
+ 6 files changed, 51 insertions(+)
+
+diff --git a/src/phoc.ini.example b/src/phoc.ini.example
+index 00684030..34782074 100644
+--- a/src/phoc.ini.example
++++ b/src/phoc.ini.example
+@@ -4,6 +4,9 @@
+ #  - immediate: enables X11, xwayland is started immediately
+ #  - false: disables xwayland
+ xwayland=false
++# Clients of libhybris hand over their gralloc buffers through android_wlegl instead of
++# linux-dmabuf. For Android drivers whose dma-buf import does not take them.
++#android-wlegl=true
+ 
+ # Single output configuration. String after colon must match output's name.
+ [output:VGA-1]
+diff --git a/src/render-private.h b/src/render-private.h
+index b7434e2c..29292f63 100644
+--- a/src/render-private.h
++++ b/src/render-private.h
+@@ -13,5 +13,7 @@ G_BEGIN_DECLS
+ 
+ struct wlr_renderer  *phoc_renderer_get_wlr_renderer  (PhocRenderer *self);
+ struct wlr_allocator *phoc_renderer_get_wlr_allocator (PhocRenderer *self);
++void                  phoc_renderer_bind_wayland_display (PhocRenderer      *self,
++                                                          struct wl_display *wl_display);
+ 
+ G_END_DECLS
+diff --git a/src/render.c b/src/render.c
+index ca7b410e..0179820c 100644
+--- a/src/render.c
++++ b/src/render.c
+@@ -83,6 +83,8 @@ struct _PhocRenderer {
+   struct wl_listener    renderer_lost;
+   guint renderer_recreate_id;
+ 
++  /* Clients hand over buffers through the EGL display (android-wlegl in phoc.ini) */
++  struct wl_display    *egl_wl_display;
+ };
+ 
+ static void phoc_renderer_initable_iface_init (GInitableIface *iface);
+@@ -101,6 +103,21 @@ struct render_view_data {
+ 
+ static void render_thumbnail_overlay (PhocPhoshThumbnail *thumbnail, PhocRenderContext *ctx);
+ 
++
++static void
++bind_wayland_display (PhocRenderer *self)
++{
++  if (self->egl_wl_display == NULL)
++    return;
++
++  if (!wlr_renderer_is_gles2 (self->wlr_renderer) ||
++      !wlr_gles2_renderer_bind_wayland_display (self->wlr_renderer, self->egl_wl_display)) {
++    g_warning ("Clients cannot hand over buffers through the EGL display");
++    return;
++  }
++  g_message ("Clients hand over buffers through the EGL display (android_wlegl)");
++}
++
+ static void
+ recreate_renderer (void *data)
+ {
+@@ -138,6 +155,8 @@ recreate_renderer (void *data)
+ 
+   wlr_compositor = phoc_server_get_compositor (server);
+   wlr_compositor_set_renderer (wlr_compositor, wlr_renderer);
++  /* Before the old renderer goes: its EGL display answers for the buffers until then */
++  bind_wayland_display (self);
+ 
+   wl_list_for_each (output, &desktop->outputs, link)
+     wlr_output_init_render (output->wlr_output, self->wlr_allocator, self->wlr_renderer);
+@@ -1009,3 +1028,22 @@ phoc_renderer_get_wlr_allocator (PhocRenderer *self)
+ 
+   return self->wlr_allocator;
+ }
++
++
++/**
++ * phoc_renderer_bind_wayland_display:
++ * @self: The renderer
++ * @wl_display: The compositor's display
++ *
++ * Lets the clients of @wl_display hand over buffers that only the EGL display knows, with
++ * libhybris its gralloc buffers over android_wlegl, for Android drivers whose dma-buf import
++ * does not take them. A renderer created anew after a GPU reset is bound too.
++ */
++void
++phoc_renderer_bind_wayland_display (PhocRenderer *self, struct wl_display *wl_display)
++{
++  g_assert (PHOC_IS_RENDERER (self));
++
++  self->egl_wl_display = wl_display;
++  bind_wayland_display (self);
++}
+diff --git a/src/server.c b/src/server.c
+index f513d73b..755e5162 100644
+--- a/src/server.c
++++ b/src/server.c
+@@ -799,6 +799,11 @@ phoc_server_setup (PhocServer     *self,
+ 
+   self->config = config;
+   self->flags = flags;
++
++  /* Before the first client: buffers through the EGL display instead of dma-bufs */
++  if (config->android_wlegl)
++    phoc_renderer_bind_wayland_display (self->renderer, self->wl_display);
++
+   self->mainloop = mainloop;
+   self->desktop = phoc_desktop_new ();
+   self->input = phoc_input_new ();
+diff --git a/src/settings.c b/src/settings.c
+index af726d43..f5b74b87 100644
+--- a/src/settings.c
++++ b/src/settings.c
+@@ -163,6 +163,8 @@ config_ini_handler (PhocConfig *config, const char *section, const char *name, c
+       } else {
+         g_critical ("got unknown xwayland value: %s", value);
+       }
++    } else if (strcmp (name, "android-wlegl") == 0) {
++      config->android_wlegl = parse_boolean (value, false);
+     } else {
+       g_critical ("got unknown core config: %s", name);
+     }
+diff --git a/src/settings.h b/src/settings.h
+index bcad0651..d478dd07 100644
+--- a/src/settings.h
++++ b/src/settings.h
+@@ -45,6 +45,7 @@ typedef struct _PhocOutputConfig {
+ typedef struct _PhocConfig {
+   bool             xwayland;
+   bool             xwayland_lazy;
++  bool             android_wlegl;
+ 
+   GSList          *outputs;
+ 
+-- 
+2.56.1
+

@@ -2,7 +2,7 @@
 
 pkgname=ctwo-device
 pkgver=0.1
-pkgrel=7
+pkgrel=8
 pkgdesc="Device configuration for Motorola Edge 50 Ultra (ctwo): binder, vendor nodes, display, boot chain check"
 arch=(any)
 license=(MIT)
@@ -12,7 +12,10 @@ license=(MIT)
 # hybris-gbm: GBM backend for wlroots on the GPU (linked below under the DRM driver's name)
 # pocketarch-backlight-wake: from 0.5-7 it takes a backlight device (ctwo-backlight-wake.conf)
 # pocketarch-powerhint: from 0.2 it serves the power profiles that ctwo-power-profiles.conf fills in
-depends=('pocketarch-base>=0.1' 'pocketarch-bootcheck>=0.2' hybris-gbm 'pocketarch-backlight-wake>=0.5-7' 'pocketarch-powerhint>=0.2')
+# pocketarch-phoc, libhybris: android_wlegl (android-wlegl in phoc.ini) from phoc -39 on; libhybris
+#   before -12 crashed phoc on the first client buffer of another kind
+depends=('pocketarch-base>=0.1' 'pocketarch-bootcheck>=0.2' hybris-gbm 'pocketarch-backlight-wake>=0.5-7' 'pocketarch-powerhint>=0.2'
+	'pocketarch-phoc>=0.59.0-39' 'libhybris>=0.1.0.20260624-12')
 # The users of its ueventd.rc (aid_system and the others), for health-hal-bridge and the like
 provides=(pocketarch-android-users)
 # One device package per phone: both bring /etc/gbinder.d, phoc.ini and the panel data. Never the
@@ -38,7 +41,6 @@ source=(
 	60-ctwo.rules
 	halium-android-off.rc
 	halium-services-off.rc
-	95-ctwo.gschema.override
 	ctwo-hal-bridge.conf
 	ctwo-power-profiles.conf
 	LICENSE
@@ -49,10 +51,10 @@ sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
             'dc8f536dc5b92549fd45c036cbb216a4ca6d129495970eccded2e134b1c68100'
             'db7d177ca88ac8124715e73cc419f8e21797bf08fbb343d015958e0ede6c0b02'
             '08cdedd8f5287c4f0d6f078ff9727f135c29e76d35739d52a4105d18e2ec2894'
-            'dfbcaae7f5d97e17e01f8bf50b05eac98b783f440efb63540fdcd466062d2cb8'
+            '47e44b139ad3545281a0850da30e4da8e1ea9bb3d49c82bb8dd68876268c54d3'
             'bc43078b28499755bec48046ab9bab18464e284d1b57050e43cc77178c3927ab'
             'cfe8ba7b2196ba65cec4a0c6d7f4c8daa9a7c01511717cbce0bfdbaa0d6fe85e'
-            '32a715c6cddc244334dd4fd9f52e3f82b3fb0950db2a2b21665c7ce75a623397'
+            '390e6110e72e9e40315696ff7cbe2b41605e7eddd942544b6e18340bcf4cb189'
             '2d8fe4628f651fc084d00757e7c7df669c1c5fc8e1b1b6106b1e0bd0ea79a6f4'
             '7bf0d8d3911c59af6e49cdcd8d01552e3173784a3e4b7fff2b47a37b49a2d39d'
             'f05fc1f9de95270b383497ec09f773bd8e2fbf580967415e4fe8e94c67a6acee'
@@ -60,7 +62,6 @@ sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
             'eabcf41475939c94597963e4586d50356e3de41bdf1e3d0bcc229395abb1526a'
             '5acf8509530b6e327f229e2814600ac5b84a4f2244b3e5fabb8e9f1a339c73a1'
             '2ade097a3488b1a7529fb036eee1683e311ffc3a051360ad6789adeddd736d25'
-            '550158bc634d4af227d3c699fe20a38215b3c1e04ee57cdcde0327d4c2f5331a'
             '5db9aec299b9b2ea0466f312e8d066a17ec478784f65529f1c02f61405bb0c8a'
             'fbafad2a6a00a28910ec7b7033256e4bb3bb73441be039bcd657651e6218d9e2'
             '1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
@@ -98,9 +99,7 @@ package() {
 	done
 	# Services the vendor defines in files that hold much else; in place of qms.rc
 	install -Dm644 halium-services-off.rc "$o/vendor/etc/init/qms.rc"
-	# Defaults over pocketarch-base's: no dust over the background for now
-	install -Dm644 95-ctwo.gschema.override -t "$pkgdir/usr/share/glib-2.0/schemas"
-	# GTK 4 in software (60-ctwo-render.conf)
+	# GTK on GL, not on Vulkan (60-ctwo-render.conf)
 	install -Dm644 60-ctwo-render.conf -t "$pkgdir/usr/lib/environment.d"
 	# The panel's light for plinius-backlight-wake
 	install -Dm644 ctwo-backlight-wake.conf \

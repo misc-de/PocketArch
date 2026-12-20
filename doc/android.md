@@ -65,7 +65,7 @@ LineageOS are made for a phone where Android runs in windows under Phosh:
 
 | Part | Change |
 |---|---|
-| hwcomposer | without `android_wlegl` (phoc has none) the frame goes as shared memory with EGL readback; it works with every buffer the GPU can sample, compressed ones included |
+| hwcomposer | without `android_wlegl` (phoc offers it only on the Edge 50 Ultra, [graphics.md](graphics.md#phoc-and-the-display)) the frame goes as shared memory with EGL readback; it works with every buffer the GPU can sample, compressed ones included |
 | WayDroidService | "full UI" wakes Android and has SurfaceFlinger compose the screen, so Waydroid's window comes also when Android sleeps |
 | Audio | every stream starts at its maximum; Phosh's volume applies on top. A volume chosen in Android stays |
 | Display | brightness starts at 100 % (Phosh sets the backlight); a brightness chosen in Android stays |

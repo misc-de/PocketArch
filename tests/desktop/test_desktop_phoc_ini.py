@@ -195,3 +195,13 @@ def test_a_saved_copy_does_not_move_the_phone(tmp_path):
     # Phosh's copy from Settings brings mode and scale only: the place stays the device's
     out = merge(tmp_path, DEVICE_INI.read_text(), USER)
     assert "\nx = 0\ny = 0\n" in out
+
+
+def test_the_core_section_of_the_system_file_comes_through(tmp_path):
+    # android-wlegl of the Ultra's phoc.ini (pocketarch-phoc 0063) reaches a user with saved modes
+    system = (PKG / "ctwo-device" / "phoc.ini").read_text()
+    user = "[core]\nandroid-wlegl = false\n[output:DSI-1]\nscale = 2.4\nmode=1220x2712@120.000Hz\n"
+    out = merge(tmp_path, system, user)
+    core = out.split("[core]\n", 1)[1].split("\n[", 1)[0]
+    assert re.findall(r"^android-wlegl.*$", core, re.M) == ["android-wlegl = true"]
+    assert "android-wlegl = false" not in out
