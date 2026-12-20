@@ -5927,3 +5927,15 @@ msgstr "Activando el AUR"
 
 msgid "Turning off the AUR"
 msgstr "Desactivando el AUR"
+
+#: cc-plinius-software.c
+msgid "No internet connection"
+msgstr "Sin conexión a internet"
+
+#: cc-plinius-software.c
+msgid "Connect to Wi-Fi or turn on mobile data, then try again."
+msgstr "Conéctese a una red wifi o active los datos móviles y vuelva a intentarlo."
+
+#: cc-plinius-software.c
+msgid "Connect to Wi-Fi or turn on mobile data. The check starts again as soon as the phone is online."
+msgstr "Conéctese a una red wifi o active los datos móviles. La búsqueda se reinicia sola en cuanto el teléfono tenga conexión."

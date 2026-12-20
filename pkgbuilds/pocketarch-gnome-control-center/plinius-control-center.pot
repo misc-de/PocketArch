@@ -6377,3 +6377,15 @@ msgstr ""
 
 msgid "Turning off the AUR"
 msgstr ""
+
+#: cc-plinius-software.c
+msgid "No internet connection"
+msgstr ""
+
+#: cc-plinius-software.c
+msgid "Connect to Wi-Fi or turn on mobile data, then try again."
+msgstr ""
+
+#: cc-plinius-software.c
+msgid "Connect to Wi-Fi or turn on mobile data. The check starts again as soon as the phone is online."
+msgstr ""

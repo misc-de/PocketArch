@@ -1484,6 +1484,32 @@ go_to_updates (Operation *op)
     open_panel ("updates");
 }
 
+/* Whether the phone surely does not reach the internet, as NetworkManager says (GNetworkMonitor
+ * follows its state): not connected at all, or its connection check found no way out or a login
+ * page. With the check turned off (Privacy > Automatic Connections) a connected phone counts as
+ * online: GNetworkMonitor then reports LOCAL, which says nothing. */
+static gboolean
+no_internet (void)
+{
+    GNetworkMonitor *monitor = g_network_monitor_get_default ();
+    GNetworkConnectivity connectivity = g_network_monitor_get_connectivity (monitor);
+
+    return !g_network_monitor_get_network_available (monitor) || connectivity == G_NETWORK_CONNECTIVITY_LIMITED ||
+           connectivity == G_NETWORK_CONNECTIVITY_PORTAL;
+}
+
+/* A failure that needed the network, without internet: say that rather than point to the log;
+ * TRUE if it was said */
+static gboolean
+offline_failure (Operation *op)
+{
+    if (!no_internet ())
+        return FALSE;
+    operation_finish (op, FALSE, P_("No internet connection"),
+                      P_("Connect to Wi-Fi or turn on mobile data, then try again."));
+    return TRUE;
+}
+
 /* Failures any operation can have; TRUE if @code is one of them */
 static gboolean
 common_failure (Operation *op, gint code)
@@ -1759,7 +1785,7 @@ install_done (Operation *op, gint code)
                                            op->name);
 
         operation_finish (op, FALSE, P_("Waiting for approval"), text);
-    } else if (!common_failure (op, code)) {
+    } else if (!common_failure (op, code) && !offline_failure (op)) {
         operation_finish (op, FALSE, P_("Installation failed"), P_("See “Details” for more information"));
     }
     return FALSE;
@@ -3557,6 +3583,8 @@ struct _CcUpdatesPanel {
     GPtrArray *rows;
     GCancellable *cancellable;
     gboolean checking;
+    /* The page says "No internet connection": it checks again once the phone is online */
+    gboolean offline;
 };
 
 CC_PANEL_REGISTER (CcUpdatesPanel, cc_updates_panel)
@@ -3567,6 +3595,16 @@ updates_set_status (CcUpdatesPanel *self, const char *title, const char *descrip
     gtk_label_set_text (GTK_LABEL (self->title), title);
     gtk_label_set_text (GTK_LABEL (self->description), description ? description : "");
     gtk_widget_set_visible (self->description, description && *description);
+}
+
+static void
+updates_show_offline (CcUpdatesPanel *self)
+{
+    self->offline = TRUE;
+    updates_set_status (self, P_("No internet connection"),
+                        P_("Connect to Wi-Fi or turn on mobile data. The check starts again as soon as the "
+                           "phone is online."));
+    gtk_widget_set_visible (self->upgrade_button, FALSE);
 }
 
 static char *
@@ -3636,6 +3674,7 @@ updates_show (CcUpdatesPanel *self, JsonObject *result)
     }
 
     self->checking = FALSE;
+    self->offline = FALSE;
     gtk_widget_set_visible (self->spinner, FALSE);
     gtk_widget_set_sensitive (self->check_button, TRUE);
     updates_clear_list (self);
@@ -3665,7 +3704,12 @@ updates_show (CcUpdatesPanel *self, JsonObject *result)
         n++;
     }
 
-    if (!ok && n == 0) {
+    if (!ok && n == 0 && no_internet ()) {
+        /* Not the server's fault, and updating would fail as well */
+        gtk_widget_set_visible (GTK_WIDGET (self->list), FALSE);
+        updates_show_offline (self);
+        return;
+    } else if (!ok && n == 0) {
         g_string_append (description, P_("No connection to the server? You can still update."));
         if (last) {
             g_autofree char *text = with_placeholder (P_("Last successful check: {when}"), "{when}", last);
@@ -4126,7 +4170,7 @@ upgrade_done (Operation *op, gint code)
                           P_("The update server's package list does not match its signed state. Nothing was "
                              "installed. Try again later; if it stays like this, the server may not be "
                              "trustworthy."));
-    else if (!common_failure (op, code))
+    else if (!common_failure (op, code) && !offline_failure (op))
         operation_finish (op, FALSE, P_("Update failed"), P_("See “Details” for more information"));
     return FALSE;
 }
@@ -4140,6 +4184,11 @@ upgrade_clicked (CcUpdatesPanel *self)
     const char *args[] = { "upgrade", NULL };
     Operation *op;
 
+    /* Offline since the check: no PIN prompt for an update that cannot fetch anything */
+    if (!g_network_monitor_get_network_available (g_network_monitor_get_default ())) {
+        updates_show_offline (self);
+        return;
+    }
     op = operation_new (CC_PANEL (self), P_("Updating the system"), steps);
     if (flathub_enabled ())
         g_ptr_array_add (op->progress.steps, (gpointer) &STEP_FLATPAK_UPDATE);
@@ -4163,6 +4212,14 @@ static void
 cc_updates_panel_class_init (CcUpdatesPanelClass *klass)
 {
     G_OBJECT_CLASS (klass)->dispose = cc_updates_panel_dispose;
+}
+
+/* Back online after "No internet connection": check again by itself */
+static void
+updates_network_changed (CcUpdatesPanel *self)
+{
+    if (self->offline && !no_internet ())
+        updates_check (self);
 }
 
 /* Status and buttons in the middle of the page (within reach of the thumb, e.g. for "Check
@@ -4227,6 +4284,8 @@ cc_updates_panel_init (CcUpdatesPanel *self)
         adw_toolbar_view_set_content (ADW_TOOLBAR_VIEW (toolbar), scrolled (box));
         adw_navigation_page_set_child (ADW_NAVIGATION_PAGE (self), toolbar);
     }
+    g_signal_connect_object (g_network_monitor_get_default (), "network-changed",
+                             G_CALLBACK (updates_network_changed), self, G_CONNECT_SWAPPED);
     updates_check (self);
 }
 

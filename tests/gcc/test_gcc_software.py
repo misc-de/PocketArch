@@ -29,6 +29,14 @@ PORTAL_XML = """<node><interface name="org.freedesktop.portal.OpenURI">
  <property name="version" type="u" access="read"/>
 </interface></node>"""
 
+NM_NAME = "org.freedesktop.NetworkManager"
+NM_PATH = "/org/freedesktop/NetworkManager"
+NM_XML = """<node><interface name="org.freedesktop.NetworkManager">
+ <property name="State" type="u" access="read"/>
+ <property name="Connectivity" type="u" access="read"/>
+ <property name="Metered" type="u" access="read"/>
+</interface></node>"""
+
 HELPER = "/usr/lib/plinius-software/plinius-pkg"
 SOFTWARE = "/usr/bin/plinius-software"
 RESTART_HELPER = "/usr/lib/plinius-software/plinius-restart"
@@ -408,8 +416,19 @@ class Phone:
         self.sync, self.installed, self.info = [], [], []
         self.remotes, self.flatpaks, self.furihub = [], [], []
         world.extra_env.update({"http_proxy": "", "https_proxy": "", "HTTP_PROXY": "", "HTTPS_PROXY": "",
-                                "no_proxy": "*", "all_proxy": "", "GIO_USE_PROXY_RESOLVER": "dummy"})
+                                "no_proxy": "*", "all_proxy": "", "GIO_USE_PROXY_RESOLVER": "dummy",
+                                # Online, whatever network the host has (network() fakes NetworkManager)
+                                "GIO_USE_NETWORK_MONITOR": "base"})
         self.updates()
+
+    def network(self, state, connectivity):
+        """NetworkManager on the system bus with its NMState and NMConnectivityState, which
+        GNetworkMonitor follows (20 disconnected, 60 site only, 70 global; 0 unknown, 1 none,
+        2 portal, 3 limited, 4 full)."""
+        self.world.service("system", NM_NAME, NM_PATH, NM_XML,
+                           properties={"State": f"uint32 {state}", "Connectivity": f"uint32 {connectivity}",
+                                       "Metered": "uint32 0"})
+        self.world.extra_env["GIO_USE_NETWORK_MONITOR"] = "networkmanager"
 
     def path(self, p):
         return self.root / p.lstrip("/")
@@ -995,6 +1014,19 @@ def test_install_failures_say_why(program, gcc_world, phone, code, title, text, 
     assert page.has(type="GtkLabel", text="Details")
     if "Go to Updates" in buttons:
         assert r.app_actions == [{"action": "launch-panel", "parameter": "('updates', @av [])"}]
+
+
+def test_a_failed_install_without_internet_says_so(program, gcc_world, phone):
+    maps_catalog(phone)
+    phone.network(20, 1)
+    phone.helper(["install", "gnome-maps"], lines=["error: failed retrieving file 'extra.db'"], code=1)
+    r = gcc_world.run(program, details_of("Maps") + [click(type="GtkButton", text="Install"),
+                                                     wait_for(type="GtkLabel", text="No internet connection"),
+                                                     dump("result")])
+    page = r.dump("result").within(type="AdwNavigationPage", text="Installing Maps")
+    assert [n["text"] for n in page.find(type="GtkLabel")][:2] == [
+        "No internet connection", "Connect to Wi-Fi or turn on mobile data, then try again."]
+    assert page.has(type="GtkLabel", text="Details")
 
 
 @pytest.mark.parametrize("code", [126, 127])
@@ -1598,6 +1630,68 @@ def test_update_check_results(program, gcc_world, phone, result, texts, update_n
     assert ("Update Now" in buttons) is update_now
 
 
+OFFLINE = ["No internet connection", "Connect to Wi-Fi or turn on mobile data. The check starts again as soon "
+           "as the phone is online."]
+FAILED = ["Check failed", "No connection to the server? You can still update.\nLast successful check: Yesterday"]
+
+
+@pytest.mark.parametrize("state, connectivity, texts, update_now", [
+    (20, 1, OFFLINE, False),             # not connected
+    (60, 3, OFFLINE, False),             # connected, the connection check finds no way out
+    (70, 2, OFFLINE, False),             # a login page
+    # The connection check turned off: connected says nothing about the internet, the server is to blame
+    (70, 0, FAILED, True),
+    (70, 4, FAILED, True),
+])
+def test_a_failed_check_without_internet_says_so(program, gcc_world, phone, state, connectivity, texts,
+                                                 update_now):
+    phone.network(state, connectivity)
+    phone.updates(code=1, last_check="Yesterday")
+    r = gcc_world.run(program, [settle(), CHECKED, settle(), dump("page")], params=UPDATES)
+    shown, buttons = status(r.dump("page"))
+    assert shown[:2] == texts
+    assert ("Update Now" in buttons) is update_now
+
+
+def test_back_online_the_check_runs_again_by_itself(program, gcc_world, phone):
+    phone.network(20, 1)
+    phone.updates({"code": 1}, {"code": 0, "packages": [["a", "1", "2"]]})
+    ctl = gcc_world.control()
+    r = gcc_world.run(program, [
+        settle(), CHECKED, settle(), dump("offline"),
+        ctl.set_property(NM_PATH, NM_NAME, "Connectivity", "uint32 4"),
+        ctl.set_property(NM_PATH, NM_NAME, "State", "uint32 70"),
+        wait_for(type="GtkLabel", text="1 update available", timeout=10000), dump("online")], params=UPDATES)
+    assert status(r.dump("offline"))[0][0] == "No internet connection"
+    assert status(r.dump("online"))[1] == ["Check Again", "Update Now"]
+    assert len(phone.progs.calls("plinius-software")) == 2
+
+
+def test_a_successful_check_is_not_repeated_on_network_changes(program, gcc_world, phone):
+    phone.network(70, 4)
+    phone.updates(code=0)
+    ctl = gcc_world.control()
+    r = gcc_world.run(program, [
+        settle(), CHECKED, ctl.set_property(NM_PATH, NM_NAME, "State", "uint32 20"),
+        ctl.set_property(NM_PATH, NM_NAME, "State", "uint32 70"), settle(500), dump("page")], params=UPDATES)
+    assert status(r.dump("page"))[0][0] == "The system is up to date"
+    assert len(phone.progs.calls("plinius-software")) == 1
+
+
+def test_update_now_offline_asks_for_no_pin(program, gcc_world, phone):
+    phone.network(70, 4)
+    upgrade(phone)
+    ctl = gcc_world.control()
+    r = gcc_world.run(program, [settle(), CHECKED, ctl.set_property(NM_PATH, NM_NAME, "State", "uint32 20"),
+                                settle(300), click(type="GtkButton", text="Update Now"), settle(), dump("page")],
+                      params=UPDATES)
+    shown, buttons = status(r.dump("page"))
+    assert shown[:2] == OFFLINE
+    assert "Update Now" not in buttons
+    assert phone.helper_calls() == []
+    assert phone.progs.calls("pkexec") == []
+
+
 def test_without_plinius_software_the_check_fails(program, gcc_world, phone):
     phone.path(SOFTWARE).unlink()
     r = gcc_world.run(program, [settle(), CHECKED, dump("page")], params=UPDATES)
@@ -1682,6 +1776,20 @@ def test_update_results(program, gcc_world, phone, code, title, text):
     if text:
         assert shown[1] == text
     assert page.has(type="GtkButton", text="Done")
+
+
+@pytest.mark.parametrize("state, connectivity, title", [
+    (60, 3, "No internet connection"), (70, 0, "Update failed"), (70, 4, "Update failed")])
+def test_a_failed_update_without_internet_says_so(program, gcc_world, phone, state, connectivity, title):
+    phone.network(state, connectivity)
+    upgrade(phone, code=1)
+    r = gcc_world.run(program, UPDATE_NOW + [wait_for(type="GtkLabel", text=title, timeout=10000), dump("done")],
+                      params=UPDATES)
+    page = r.dump("done").within(type="AdwNavigationPage", text="Updating the system")
+    shown = [n["text"] for n in page.find(type="GtkLabel")]
+    assert shown[:2] == [title, "Connect to Wi-Fi or turn on mobile data, then try again."
+                         if title == "No internet connection" else "See “Details” for more information"]
+    assert phone.helper_calls() == [["upgrade"]]
 
 
 ME = os.getuid()
