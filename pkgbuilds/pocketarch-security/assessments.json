@@ -1548,13 +1548,14 @@
     {
       "cve": "CVE-2026-19096",
       "package": "Mali GPU driver",
+      "requires": "/sys/class/misc/mali0",
       "installed": "r44p1",
       "fixed": "r56p1",
       "severity": "High",
       "type": "use-after-free",
       "status": "affected",
       "note": "An app without any rights can reach freed memory through GPU memory operations of Arm's Mali kernel driver. The phone's driver (mali_kbase_mt6878_r44, r44p1) lies in the affected range r40p0 to r49p5; r56p1 is the first fixed release. Every app uses the GPU (/dev/mali0), Android apps too. The driver is part of the manufacturer's firmware, not of this project's kernel: the fix can only come with a newer firmware from Volla, for which the project server watches.",
-      "date": "2026-12-13",
+      "date": "2026-12-20",
       "sources": [
         "https://www.cve.org/CVERecord?id=CVE-2026-19096",
         "https://support.arm.com/documentation/112525/",

@@ -563,6 +563,28 @@ def test_main_full_run(mod, env, signed, run):
 
 
 @needs_vercmp
+def test_extra_entry_only_with_the_hardware_it_requires(mod, env, run):
+    """A GPU driver's issue is none on a phone with another GPU (Mali on a Qualcomm phone)"""
+    tmp, net = env
+    net.answers[TRACKER_URL] = json.dumps(TRACKER).encode()
+    (tmp / "mali0").mkdir()
+    (tmp / "packaged.json").write_text(json.dumps({"extra": [
+        {"cve": "CVE-F1", "package": "Mali GPU driver", "installed": "r44p1", "status": "affected",
+         "requires": str(tmp / "mali0")},
+        {"cve": "CVE-F2", "package": "Mali GPU driver", "installed": "r44p1", "status": "affected",
+         "requires": str(tmp / "kgsl-is-here-instead")},
+        {"cve": "CVE-F3", "package": "Mali GPU driver", "installed": "r44p1", "status": "affected"}]}))
+    cves = {i["cve"] for i in run()["issues"]}
+    assert {"CVE-F1", "CVE-F3"} <= cves and "CVE-F2" not in cves
+
+
+def test_packaged_mali_entry_requires_a_mali_gpu():
+    data = json.loads((PKG / "pocketarch-security" / "assessments.json").read_text())
+    (mali,) = [e for e in data["extra"] if e["package"] == "Mali GPU driver"]
+    assert mali["requires"] == "/sys/class/misc/mali0"
+
+
+@needs_vercmp
 def test_main_offline_uses_kept_data_and_never_downloads(mod, env, run):
     tmp, net = env
     result = run("--offline")
