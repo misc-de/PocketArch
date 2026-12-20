@@ -2,8 +2,8 @@
 
 pkgname=pocketarch-gnome-calls
 pkgver=51.1
-pkgrel=18
-pkgdesc="GNOME Calls that doesn't lose an emergency call, dials through the SIM slot with a SIM, dials for no other program, answers in green and names the network a call runs on"
+pkgrel=19
+pkgdesc="GNOME Calls that doesn't lose an emergency call, dials through the SIM slot with a SIM, dials for no other program, answers in green, names the network a call runs on and encrypts calls between PocketArch phones"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview and tests
 url="https://gitlab.gnome.org/GNOME/calls"
 license=(GPL-3.0-or-later)
@@ -13,6 +13,8 @@ depends=(
 	hicolor-icon-theme libadwaita libgcc libgee libmm-glib libpeas-2 libsecret
 	mobile-broadband-provider-info sofia-sip
 )
+# The Encrypt button and encrypted calls between PocketArch phones (0009, 0010)
+optdepends=('pocketarch-securecall: encrypt calls with other PocketArch phones end to end')
 makedepends=(appstream git glib2-devel meson python-docutils vala)
 provides=("gnome-calls=$pkgver")
 conflicts=(gnome-calls)
@@ -31,6 +33,8 @@ source=(
 	0006-application-Other-programs-fill-in-the-dial-pad-only.patch
 	0007-style-Answer-a-call-in-green-hang-up-in-red.patch
 	0008-call-display-Name-the-network-a-call-runs-on.patch
+	0009-call-display-A-button-to-encrypt-a-call.patch
+	0010-mm-Encrypt-a-call-end-to-end-with-pocketarch-securec.patch
 )
 sha256sums=('SKIP'
             'SKIP'
@@ -41,7 +45,9 @@ sha256sums=('SKIP'
             '43d6536bf34dc24818ed34a3aea211e5bbf9085352892f8b27a3cea51e598b8a'
             'dc75f7923f61f8324560268e627c38d46b1e8600720eded1b10836b6eb39644d'
             '4ba73dda95d2ac7cfe70b87e53923141615a37d282621122feaff227e094094d'
-            '976a64b2494204cbebb97b32e28c33600e8eef63f4d75eca26270a481e9a51fe')
+            '976a64b2494204cbebb97b32e28c33600e8eef63f4d75eca26270a481e9a51fe'
+            'f8f23ab0c2404a0dab34c4c5e055ef4ea829d938ff65dc5fbc7da2835da6a1f5'
+            '96acdd75be8af963c0cb42a9cbdccea922dee634b41918e558e24768b1294d77')
 
 prepare() {
 	# With another call up an emergency call was dropped without a word, success was reported
@@ -68,6 +74,12 @@ prepare() {
 	# A call said nothing about the network it ran on: under the encryption it now reads VoWiFi,
 	# VoNR, VoLTE or GSM, from org.plinius.WifiCalling1 (wifi-calling-bridge)
 	patch -d libcall-ui -Np1 -i "$srcdir/0008-call-display-Name-the-network-a-call-runs-on.patch"
+	# Between two PocketArch phones a call can go on encrypted end to end (pocketarch-securecall,
+	# doc/encrypted-calls.md): the call display gets an Encrypt button and a line saying how far
+	# it has come, the ModemManager provider follows the service and keeps a mobile call that an
+	# encrypted one replaced. Never for an emergency call; without the service there's no button
+	patch -d libcall-ui -Np1 -i "$srcdir/0009-call-display-A-button-to-encrypt-a-call.patch"
+	patch -d calls -Np1 -i "$srcdir/0010-mm-Encrypt-a-call-end-to-end-with-pocketarch-securec.patch"
 }
 
 build() {

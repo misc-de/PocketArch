@@ -6,8 +6,9 @@ phone then calls back over Jami, and the encrypted call replaces the mobile one.
 account, and there is no server of ours: Jami's DHT and its relay (`turn.jami.net`) carry the
 connection. The audio is protected with TLS and SRTP between the two phones' keys.
 
-State: the service `pocketarch-securecall` and oFono's part are written and tested on the host.
-Neither is built or on a phone yet. Calls, Contacts and Settings do not show the feature yet.
+State: the service `pocketarch-securecall` and oFono's part are in beta and start on the phone; a
+call between two phones has not been tried yet. Calls' part (below) is written and tested on the
+host, not built yet. Contacts and Settings do not show the feature yet.
 
 ## Course of a call
 
@@ -46,6 +47,32 @@ phone warns ("key changed") and any earlier verification no longer counts.
 The port stays closed until the feature is in use: until a SIM's switch is on or a key is known,
 the service registers no agent, and oFono drops SMS on that port. "Receive encrypted calls" off
 closes the port in any case.
+
+## In Calls
+
+`pocketarch-gnome-calls` 0009 and 0010. The mobile call stays the call Calls shows from start to
+end; there is no second call in the list and no second window.
+
+- **The button:** "Encrypt" sits in the free cell of the call's button grid, right of Hold and
+  Dial Pad. It is there only for mobile calls while the service runs, greyed out for a landline,
+  short or service number, and never there for an emergency call or a SIP call.
+- **Its look follows the call:** pressed while the phone asks for encryption, with a spinner
+  while the encrypted call is set up, pressed and greyed once it stands. An offer from the other
+  phone makes it pulse in the accent color.
+- **A line under "This call is encrypted"** says what is going on: the offer (while ringing,
+  "answering accepts it"), "Trying to encrypt…", "Setting up an encrypted connection…", a changed
+  key (in the warning color), "not possible", "did not come about". The last two go after 8 s.
+- **Answering** a call with an offer goes to the service (`Answer`): Calls shows the call as
+  active at once while the Jami call comes up; if it fails, the service answers the mobile call.
+- **Replacing:** the service hangs up the mobile call once the encrypted one stands. Calls ignores
+  that end, also for 3 s while the encrypted call is still coming up, keeps the call after
+  ModemManager has deleted it and ends it when the service says `ended` or goes away. Hanging up
+  then goes to the service (`Hangup`).
+- **An emergency call** hangs up encrypted calls before it is dialed, and is never offered.
+
+Calls asks `GetCall` for each mobile call once the service is on the bus, and follows `Note` from
+the owner of `org.pocketarch.SecureCall1` only: another program cannot make a call look
+encrypted. Without the service (it is an optional dependency) Calls shows no button.
 
 ## `org.pocketarch.SecureCall1`
 
@@ -88,3 +115,7 @@ call (ofono2mm 0022).
   helper (start, calls, a crash, a helper that stops reading).
 - `tests/telephony/test_ofono_datagram_agent.py`, `test_ofono_caller_policy.py`: oFono's two
   patches.
+- `tests/telephony/test_calls_encrypt.py`: Calls' part. The button's place and looks and their
+  translations, the call's course from the service's notes (taken from the patched source, the
+  rest of Calls played by the test), and Calls' client of the service on a bus of the test's
+  own, with a stand-in service and a program that claims to be it.

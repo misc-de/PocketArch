@@ -1,0 +1,1069 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 12:59:37 +0100
+Subject: [PATCH] mm: Encrypt a call end to end with pocketarch-securecall
+
+Between two PocketArch phones the service pocketarch-securecall can carry
+a mobile call on as an encrypted Jami call. Calls had no way to show
+that, to ask for it or to take an offer of it.
+
+CallsCall gets a CallsCallSecureState with the signal secure-changed
+and the optional method set_secure(), CallsUiCallData hands both to
+libcall-ui's display, whose Encrypt button follows them.
+
+The ModemManager provider asks the service what it knows of each call
+(GetCall: is the number a mobile one, the latest note) and follows its
+Note signals, from the service only. The mobile call stays the call
+shown: answering it while an offer stands goes to the service, which
+then sets up the encrypted call; hanging up an encrypted call goes there
+as well. The end of the mobile call, which the service hangs up once it
+is replaced, does not end the call shown; it waits three seconds while
+the encrypted call comes up. The origin keeps a replaced call after
+ModemManager deleted it, until the service says it ended or is gone.
+
+Never for an emergency call, which hangs up encrypted calls before it
+is dialed. Without the service nothing changes: there is no button.
+---
+ plugins/provider/mm/calls-mm-call.c       | 317 +++++++++++++++++++++-
+ plugins/provider/mm/calls-mm-call.h       |   2 +
+ plugins/provider/mm/calls-mm-origin.c     |  53 +++-
+ plugins/provider/mm/calls-mm-securecall.c | 209 ++++++++++++++
+ plugins/provider/mm/calls-mm-securecall.h |  46 ++++
+ plugins/provider/mm/meson.build           |   3 +-
+ src/calls-call.c                          |  75 +++++
+ src/calls-call.h                          |  26 ++
+ src/calls-ui-call-data.c                  |  40 +++
+ 9 files changed, 765 insertions(+), 6 deletions(-)
+ create mode 100644 plugins/provider/mm/calls-mm-securecall.c
+ create mode 100644 plugins/provider/mm/calls-mm-securecall.h
+
+diff --git a/plugins/provider/mm/calls-mm-call.c b/plugins/provider/mm/calls-mm-call.c
+index 2abbf70..d006b4b 100644
+--- a/plugins/provider/mm/calls-mm-call.c
++++ b/plugins/provider/mm/calls-mm-call.c
+@@ -25,6 +25,7 @@
+ #define G_LOG_DOMAIN "CallsMMCall"
+ 
+ #include "calls-mm-call.h"
++#include "calls-mm-securecall.h"
+ #include "calls-call.h"
+ #include "calls-message-source.h"
+ #include "calls-util.h"
+@@ -38,6 +39,15 @@ struct _CallsMMCall {
+   MMCall *mm_call;
+   char   *disconnect_reason;
+   gboolean hung_up_here;
++
++  /* End-to-end encryption (pocketarch-securecall) */
++  char    *secure_path;      /* the path the service knows the call by, while watched */
++  gboolean secure_replaced;  /* an encrypted call carries it on */
++  guint    secure_tries;     /* GetCall asked again while the service did not know it */
++  guint    secure_retry_id;
++  guint    secure_reset_id;  /* "not possible" shows for a while */
++  guint    secure_end_id;    /* the mobile call ended while the encrypted one came up */
++  MMCallStateReason secure_end_reason;
+ };
+ 
+ static void calls_mm_call_message_source_interface_init (CallsMessageSourceInterface *iface);
+@@ -138,6 +148,8 @@ static const struct CallsMMCallStateMap STATE_MAP[] = {
+   { -1, -1 }
+ };
+ 
++static gboolean secure_holds_end (CallsMMCall *self, MMCallStateReason reason);
++
+ static void
+ state_changed_cb (CallsMMCall      *self,
+                   MMCallState       old_state,
+@@ -150,6 +162,10 @@ state_changed_cb (CallsMMCall      *self,
+   const char *reason_str = "reason unmatched";
+   CallsCallState call_state = CALLS_CALL_STATE_UNKNOWN;
+ 
++  /* The service hangs up a mobile call once an encrypted call replaces it */
++  if (new_state == MM_CALL_STATE_TERMINATED && secure_holds_end (self, reason))
++    return;
++
+   if (new_state == MM_CALL_STATE_TERMINATED)
+     set_disconnect_reason (self, reason);
+ 
+@@ -242,16 +258,306 @@ operation_cb (MMCall                      *mm_call,
+        data);                                           \
+   }
+ 
+-DEFINE_OPERATION (accept, calls_mm_call_answer, "accepting");
++DEFINE_OPERATION (accept, calls_mm_call_do_answer, "accepting");
+ DEFINE_OPERATION (hangup, calls_mm_call_do_hang_up, "hanging up");
+ 
++
++/* ----- end-to-end encryption (pocketarch-securecall) ----- */
++
++/* What a note of the service makes of a call's state. kind is what GetCall
++ * said about the number, NULL for a note as it comes. */
++static CallsCallSecureState
++secure_after (CallsCallSecureState now,
++              const char          *kind,
++              const char          *note)
++{
++  if (kind) {
++    if (g_strcmp0 (kind, "other") == 0)
++      return CALLS_CALL_SECURE_UNAVAILABLE;
++    if (g_strcmp0 (kind, "mobile") != 0)
++      return CALLS_CALL_SECURE_HIDDEN;
++    /* A note that came meanwhile is newer than the answer */
++    if (now > CALLS_CALL_SECURE_OFF)
++      return now;
++    now = CALLS_CALL_SECURE_OFF;
++  }
++
++  if (g_strcmp0 (note, "offer-for-call") == 0)
++    return CALLS_CALL_SECURE_OFFERED;
++  if (g_strcmp0 (note, "trying") == 0)
++    return CALLS_CALL_SECURE_TRYING;
++  if (g_strcmp0 (note, "connecting") == 0)
++    return CALLS_CALL_SECURE_CONNECTING;
++  if (g_strcmp0 (note, "key-changed") == 0)
++    return CALLS_CALL_SECURE_KEY_CHANGED;
++  if (g_strcmp0 (note, "replaced") == 0)
++    return now == CALLS_CALL_SECURE_KEY_CHANGED ? now : CALLS_CALL_SECURE_ON;
++  if (g_strcmp0 (note, "unencrypted") == 0)
++    return CALLS_CALL_SECURE_OFF;
++  if (g_strcmp0 (note, "not-possible") == 0)
++    return CALLS_CALL_SECURE_NOT_POSSIBLE;
++  if (g_strcmp0 (note, "failed") == 0)
++    return CALLS_CALL_SECURE_FAILED;
++  if (g_strcmp0 (note, "gone") == 0)
++    return now == CALLS_CALL_SECURE_ON || now == CALLS_CALL_SECURE_KEY_CHANGED ?
++      now : CALLS_CALL_SECURE_HIDDEN;
++  return now;
++}
++
++
++static void
++secure_end_now (CallsMMCall *self)
++{
++  g_clear_handle_id (&self->secure_end_id, g_source_remove);
++  set_disconnect_reason (self, self->secure_end_reason);
++  calls_call_set_state (CALLS_CALL (self), CALLS_CALL_STATE_DISCONNECTED);
++}
++
++
++static gboolean
++on_secure_end_wait (gpointer user_data)
++{
++  CallsMMCall *self = user_data;
++
++  self->secure_end_id = 0;
++  secure_end_now (self);
++  return G_SOURCE_REMOVE;
++}
++
++
++/* The mobile call ended: not to the person while an encrypted call carries
++ * it on, and not yet while one comes up - the service hangs up the mobile
++ * call the moment it is replaced, and its note may come after ModemManager's */
++static gboolean
++secure_holds_end (CallsMMCall *self, MMCallStateReason reason)
++{
++  if (self->secure_replaced)
++    return TRUE;
++  if (calls_call_get_secure_state (CALLS_CALL (self)) != CALLS_CALL_SECURE_CONNECTING ||
++      self->secure_end_id)
++    return FALSE;
++
++  self->secure_end_reason = reason;
++  self->secure_end_id = g_timeout_add_seconds (3, on_secure_end_wait, self);
++  return TRUE;
++}
++
++
++static gboolean
++on_secure_reset (gpointer user_data)
++{
++  CallsMMCall *self = user_data;
++  CallsCallSecureState state = calls_call_get_secure_state (CALLS_CALL (self));
++
++  self->secure_reset_id = 0;
++  if (state == CALLS_CALL_SECURE_NOT_POSSIBLE || state == CALLS_CALL_SECURE_FAILED)
++    calls_call_set_secure_state (CALLS_CALL (self), CALLS_CALL_SECURE_OFF);
++  return G_SOURCE_REMOVE;
++}
++
++
++static gboolean
++on_secure_retry (gpointer user_data)
++{
++  CallsMMCall *self = user_data;
++
++  self->secure_retry_id = 0;
++  if (self->secure_path)
++    calls_mm_securecall_ask (self->secure_path);
++  return G_SOURCE_REMOVE;
++}
++
++
++static void
++on_secure_note (const char *kind,
++                const char *note,
++                gpointer    user_data)
++{
++  /* Ending the call may drop the last reference to it */
++  g_autoptr (CallsMMCall) self = g_object_ref (user_data);
++  CallsCall *call = CALLS_CALL (self);
++  CallsCallSecureState state;
++
++  /* The service may not have heard of a call that just came: ask again */
++  if (g_strcmp0 (kind, "none") == 0 && self->secure_tries < 3 && !self->secure_retry_id) {
++    self->secure_tries++;
++    self->secure_retry_id = g_timeout_add_seconds (1, on_secure_retry, self);
++  }
++
++  if (g_strcmp0 (note, "replaced") == 0) {
++    self->secure_replaced = TRUE;
++    g_clear_handle_id (&self->secure_end_id, g_source_remove);
++    calls_call_set_encrypted (call, TRUE);
++    if (calls_call_get_state (call) != CALLS_CALL_STATE_ACTIVE)
++      calls_call_set_state (call, CALLS_CALL_STATE_ACTIVE);
++  } else if (self->secure_end_id && !kind && (g_strcmp0 (note, "failed") == 0 ||
++                                              g_strcmp0 (note, "unencrypted") == 0 ||
++                                              g_strcmp0 (note, "not-possible") == 0 ||
++                                              g_strcmp0 (note, "ended") == 0 ||
++                                              g_strcmp0 (note, "gone") == 0)) {
++    /* The encrypted call will not come: the mobile one ended after all */
++    secure_end_now (self);
++  }
++
++  state = secure_after (calls_call_get_secure_state (call), kind, note);
++  calls_call_set_secure_state (call, state);
++  if (state == CALLS_CALL_SECURE_NOT_POSSIBLE || state == CALLS_CALL_SECURE_FAILED) {
++    g_clear_handle_id (&self->secure_reset_id, g_source_remove);
++    self->secure_reset_id = g_timeout_add_seconds (8, on_secure_reset, self);
++  }
++
++  /* The encrypted call ended, or the service with it */
++  if (self->secure_replaced && !kind &&
++      (g_strcmp0 (note, "ended") == 0 || g_strcmp0 (note, "gone") == 0)) {
++    self->secure_replaced = FALSE;
++    self->secure_end_reason = MM_CALL_STATE_REASON_TERMINATED;
++    secure_end_now (self);
++  }
++}
++
++
++static void
++on_secure_done (GObject *source, GAsyncResult *res, gpointer user_data)
++{
++  g_autoptr (CallsMMCall) self = user_data;
++  g_autoptr (GVariant) reply = NULL;
++  g_autoptr (GError) error = NULL;
++
++  reply = calls_mm_securecall_call_finish (res, &error);
++  if (!reply)
++    g_warning ("Encrypted calls: %s", error->message);
++}
++
++
++static void
++on_secure_encrypt (GObject *source, GAsyncResult *res, gpointer user_data)
++{
++  g_autoptr (CallsMMCall) self = user_data;
++  g_autoptr (GVariant) reply = NULL;
++  g_autoptr (GError) error = NULL;
++  gboolean done = FALSE;
++
++  reply = calls_mm_securecall_call_finish (res, &error);
++  if (reply)
++    g_variant_get (reply, "(b)", &done);
++  else
++    g_warning ("Encrypted calls: %s", error->message);
++
++  /* Refused without a note of the service (it is gone, or knows no such call) */
++  if (!done && calls_call_get_secure_state (CALLS_CALL (self)) != CALLS_CALL_SECURE_NOT_POSSIBLE &&
++      self->secure_path)
++    on_secure_note (NULL, "not-possible", self);
++}
++
++
++static void
++calls_mm_call_set_secure (CallsCall *call, gboolean on)
++{
++  CallsMMCall *self = CALLS_MM_CALL (call);
++  CallsCallSecureState state = calls_call_get_secure_state (call);
++
++  if (!self->secure_path || state == CALLS_CALL_SECURE_HIDDEN ||
++      state == CALLS_CALL_SECURE_UNAVAILABLE)
++    return;
++
++  if (!on && (state == CALLS_CALL_SECURE_TRYING || state == CALLS_CALL_SECURE_OFFERED))
++    calls_call_set_secure_state (call, CALLS_CALL_SECURE_OFF);
++  calls_mm_securecall_call ("Encrypt", g_variant_new ("(ob)", self->secure_path, on),
++                            on_secure_encrypt, g_object_ref (self));
++}
++
++
++static void
++calls_mm_call_answer (CallsCall *call)
++{
++  CallsMMCall *self = CALLS_MM_CALL (call);
++
++  /* An offer stands: answering takes it, and the service sets up the encrypted
++   * call while the mobile one still rings; it answers that one if it fails */
++  if (self->secure_path &&
++      calls_call_get_secure_state (call) == CALLS_CALL_SECURE_OFFERED) {
++    calls_mm_securecall_call ("Answer", g_variant_new ("(o)", self->secure_path),
++                              on_secure_done, g_object_ref (self));
++    calls_call_set_secure_state (call, CALLS_CALL_SECURE_CONNECTING);
++    calls_call_set_state (call, CALLS_CALL_STATE_ACTIVE);
++    return;
++  }
++  calls_mm_call_do_answer (call);
++}
++
++
++static void
++on_secure_hangup (GObject *source, GAsyncResult *res, gpointer user_data)
++{
++  g_autoptr (CallsMMCall) self = user_data;
++  g_autoptr (GVariant) reply = NULL;
++  g_autoptr (GError) error = NULL;
++  gboolean done = FALSE;
++
++  reply = calls_mm_securecall_call_finish (res, &error);
++  if (reply)
++    g_variant_get (reply, "(b)", &done);
++  else
++    g_warning ("Encrypted calls: %s", error->message);
++
++  /* No encrypted call to end after all: the call is over */
++  if (!done && self->secure_replaced) {
++    self->secure_replaced = FALSE;
++    self->secure_end_reason = MM_CALL_STATE_REASON_TERMINATED;
++    secure_end_now (self);
++  }
++}
++
++
+ static void
+ calls_mm_call_hang_up (CallsCall *call)
+ {
+-  CALLS_MM_CALL (call)->hung_up_here = TRUE;
++  CallsMMCall *self = CALLS_MM_CALL (call);
++
++  self->hung_up_here = TRUE;
++  if (self->secure_replaced) {
++    calls_mm_securecall_call ("Hangup", g_variant_new ("(o)", self->secure_path),
++                              on_secure_hangup, g_object_ref (self));
++    return;
++  }
+   calls_mm_call_do_hang_up (call);
+ }
+ 
++
++/**
++ * calls_mm_call_watch_secure:
++ * @self: The #CallsMMCall
++ *
++ * Follow what the service of encrypted calls says about this call; never for
++ * an emergency call.
++ */
++void
++calls_mm_call_watch_secure (CallsMMCall *self)
++{
++  g_return_if_fail (CALLS_IS_MM_CALL (self));
++
++  if (self->secure_path)
++    return;
++  self->secure_path = g_strdup (mm_call_get_path (self->mm_call));
++  calls_mm_securecall_watch (self->secure_path, on_secure_note, self);
++}
++
++
++/**
++ * calls_mm_call_get_carried:
++ * @self: The #CallsMMCall
++ *
++ * Returns: Whether an encrypted call carries this call on, or may be about
++ * to, though the mobile call is gone
++ */
++gboolean
++calls_mm_call_get_carried (CallsMMCall *self)
++{
++  g_return_val_if_fail (CALLS_IS_MM_CALL (self), FALSE);
++
++  return self->secure_replaced || self->secure_end_id;
++}
++
+ DEFINE_OPERATION (start, calls_mm_call_start_call, "starting outgoing call");
+ 
+ 
+@@ -350,6 +656,12 @@ dispose (GObject *object)
+ {
+   CallsMMCall *self = CALLS_MM_CALL (object);
+ 
++  calls_mm_securecall_unwatch (self->secure_path);
++  g_clear_pointer (&self->secure_path, g_free);
++  g_clear_handle_id (&self->secure_retry_id, g_source_remove);
++  g_clear_handle_id (&self->secure_reset_id, g_source_remove);
++  g_clear_handle_id (&self->secure_end_id, g_source_remove);
++
+   g_clear_object (&self->mm_call);
+ 
+   G_OBJECT_CLASS (calls_mm_call_parent_class)->dispose (object);
+@@ -382,6 +694,7 @@ calls_mm_call_class_init (CallsMMCallClass *klass)
+   call_class->answer = calls_mm_call_answer;
+   call_class->hang_up = calls_mm_call_hang_up;
+   call_class->send_dtmf_tone = calls_mm_call_send_dtmf_tone;
++  call_class->set_secure = calls_mm_call_set_secure;
+ 
+   props[PROP_MM_CALL] = g_param_spec_object ("mm-call",
+                                              "MM call",
+diff --git a/plugins/provider/mm/calls-mm-call.h b/plugins/provider/mm/calls-mm-call.h
+index 4173eea..6da57c0 100644
+--- a/plugins/provider/mm/calls-mm-call.h
++++ b/plugins/provider/mm/calls-mm-call.h
+@@ -39,6 +39,8 @@ CallsMMCall *calls_mm_call_new                   (MMCall *mm_call);
+ const char  *calls_mm_call_get_object_path       (CallsMMCall *call);
+ gboolean     calls_mm_call_get_hung_up_here (CallsMMCall *self);
+ const char  *calls_mm_call_get_disconnect_reason (CallsMMCall *call);
++void         calls_mm_call_watch_secure          (CallsMMCall *self);
++gboolean     calls_mm_call_get_carried           (CallsMMCall *self);
+ 
+ G_END_DECLS
+ 
+diff --git a/plugins/provider/mm/calls-mm-origin.c b/plugins/provider/mm/calls-mm-origin.c
+index b5c2e69..e15bb2d 100644
+--- a/plugins/provider/mm/calls-mm-origin.c
++++ b/plugins/provider/mm/calls-mm-origin.c
+@@ -57,6 +57,8 @@ struct _CallsMMOrigin {
+   char            *id;
+   char            *name;
+   GHashTable      *calls;
++  /* Calls an encrypted call carries on, gone from ModemManager */
++  GHashTable      *carried;
+   char            *country_code;
+   const char      *network_country_code;
+   GStrv            emergency_numbers;
+@@ -523,6 +525,11 @@ emergency_dial (CallsMMOrigin *self,
+   emergency_done (self);
+   self->em_number = g_strdup (number);
+ 
++  /* Encrypted calls hold no line of the modem: they're hung up without waiting */
++  g_hash_table_iter_init (&iter, self->carried);
++  while (g_hash_table_iter_next (&iter, NULL, &call))
++    calls_call_hang_up (CALLS_CALL (call));
++
+   if (g_hash_table_size (self->calls) == 0) {
+     emergency_start_dial (self);
+     return;
+@@ -680,6 +687,17 @@ remove_calls (CallsMMOrigin *self, const char *reason)
+   }
+ 
+   g_list_free_full (paths, g_free);
++
++  /* The encrypted calls end with the origin they came through */
++  paths = g_hash_table_get_keys (self->carried);
++  for (GList *node = paths; node != NULL; node = node->next) {
++    g_hash_table_steal_extended (self->carried, node->data, NULL, &call);
++    calls_call_hang_up (CALLS_CALL (call));
++    g_signal_emit_by_name (self, "call-removed",
++                           CALLS_CALL (call), reason);
++    g_object_unref (call);
++  }
++  g_list_free_full (paths, g_free);
+ }
+ 
+ 
+@@ -735,6 +753,8 @@ call_state_changed_cb (CallsCall     *call,
+                        GParamSpec    *pspec,
+                        CallsMMOrigin *self)
+ {
++  gpointer key;
++
+   g_assert (CALLS_IS_MM_ORIGIN (self));
+   g_assert (CALLS_IS_MM_CALL (call));
+ 
+@@ -750,6 +770,18 @@ call_state_changed_cb (CallsCall     *call,
+   if (calls_call_get_state (call) != CALLS_CALL_STATE_DISCONNECTED)
+     return;
+ 
++  /* An encrypted call that carried the mobile one on ended: ModemManager
++   * deleted the mobile call already */
++  if (g_hash_table_steal_extended (self->carried,
++                                   calls_mm_call_get_object_path (CALLS_MM_CALL (call)),
++                                   &key, NULL)) {
++    g_free (key);
++    g_signal_emit_by_name (self, "call-removed", call,
++                           calls_mm_call_get_disconnect_reason (CALLS_MM_CALL (call)) ?: "Call ended");
++    g_object_unref (call);
++    return;
++  }
++
+   delete_call (self, CALLS_MM_CALL (call));
+ }
+ 
+@@ -783,6 +815,9 @@ add_call (CallsMMOrigin *self,
+     self->em_call = call;
+     g_clear_handle_id (&self->em_source_id, g_source_remove);
+     emergency_return (self, NULL);
++  } else {
++    /* Never an emergency call: it stays a mobile call */
++    calls_mm_call_watch_secure (call);
+   }
+ 
+   g_signal_connect (call, "notify::state",
+@@ -805,7 +840,7 @@ add_call (CallsMMOrigin *self,
+   /* FIXME: Hang up the call, since accepting a secondary call does not currently work.
+    * CallsMMCall[28822]: WARNING: Error accepting ModemManager call to `+4916XXXXXXXX': GDBus.Error:org.freedesktop.ModemManager1.Error.Core.Failed: This call was not ringing, cannot accept
+    */
+-  if (!emergency && g_hash_table_size (self->calls) > 1)
++  if (!emergency && g_hash_table_size (self->calls) + g_hash_table_size (self->carried) > 1)
+     calls_call_hang_up (CALLS_CALL (call));
+ }
+ 
+@@ -906,13 +941,22 @@ call_deleted_cb (MMModemVoice *voice,
+ 
+   g_hash_table_steal_extended (self->calls, path, &key, &call);
+ 
+-  g_free (key);
+-
+   if (!call) {
++    g_free (key);
+     g_warning ("Could not find removed call `%s'", path);
+     return;
+   }
+ 
++  /* An encrypted call carries it on: it stays until that one ends */
++  if (calls_mm_call_get_carried (CALLS_MM_CALL (call))) {
++    g_debug ("Call `%s' goes on encrypted", path);
++    g_hash_table_insert (self->carried, key, call);
++    emergency_on_call_removed (self, CALLS_MM_CALL (call));
++    return;
++  }
++
++  g_free (key);
++
+   mm_reason = calls_mm_call_get_disconnect_reason (CALLS_MM_CALL (call));
+   g_signal_emit_by_name (self,
+                          "call-removed",
+@@ -1434,6 +1478,7 @@ finalize (GObject *object)
+   CallsMMOrigin *self = CALLS_MM_ORIGIN (object);
+ 
+   g_hash_table_unref (self->calls);
++  g_hash_table_unref (self->carried);
+   g_free (self->name);
+   g_strfreev (self->emergency_numbers);
+ 
+@@ -1512,6 +1557,8 @@ calls_mm_origin_init (CallsMMOrigin *self)
+   self->cancel = g_cancellable_new ();
+   self->calls = g_hash_table_new_full (g_str_hash, g_str_equal,
+                                        g_free, g_object_unref);
++  self->carried = g_hash_table_new_full (g_str_hash, g_str_equal,
++                                         g_free, g_object_unref);
+ }
+ 
+ CallsMMOrigin *
+diff --git a/plugins/provider/mm/calls-mm-securecall.c b/plugins/provider/mm/calls-mm-securecall.c
+new file mode 100644
+index 0000000..0a8cbea
+--- /dev/null
++++ b/plugins/provider/mm/calls-mm-securecall.c
+@@ -0,0 +1,209 @@
++/*
++ * Copyright (C) 2026 misc-de
++ *
++ * This file is part of Calls.
++ *
++ * Calls is free software: you can redistribute it and/or modify it
++ * under the terms of the GNU General Public License as published by
++ * the Free Software Foundation, either version 3 of the License, or
++ * (at your option) any later version.
++ *
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++
++#define G_LOG_DOMAIN "CallsMMSecurecall"
++
++#include "calls-mm-securecall.h"
++
++#define SECURECALL_NAME  "org.pocketarch.SecureCall1"
++#define SECURECALL_PATH  "/org/pocketarch/SecureCall1"
++#define SECURECALL_IFACE "org.pocketarch.SecureCall1"
++
++typedef struct {
++  CallsMMSecureNoteFunc func;
++  gpointer              data;
++} Watch;
++
++/* The session bus Calls is on anyway, and the calls watched: path → Watch */
++static GDBusConnection *bus;
++static GHashTable *watched;
++static guint note_id, name_id;
++static gboolean owned;
++
++
++static void
++deliver (const char *path, const char *kind, const char *note)
++{
++  Watch *w = watched ? g_hash_table_lookup (watched, path) : NULL;
++
++  if (w)
++    w->func (kind, note, w->data);
++}
++
++
++static void
++on_note (GDBusConnection *connection,
++         const char      *sender,
++         const char      *object_path,
++         const char      *interface,
++         const char      *signal,
++         GVariant        *params,
++         gpointer         user_data)
++{
++  const char *what, *call;
++
++  if (!g_variant_is_of_type (params, G_VARIANT_TYPE ("(so)")))
++    return;
++  g_variant_get (params, "(&s&o)", &what, &call);
++  deliver (call, NULL, what);
++}
++
++
++static void
++on_get_call (GObject *source, GAsyncResult *res, gpointer user_data)
++{
++  g_autofree char *path = user_data;
++  g_autoptr (GVariant) reply = NULL;
++  g_autoptr (GError) error = NULL;
++  const char *kind = "none", *note = "";
++
++  reply = g_dbus_connection_call_finish (G_DBUS_CONNECTION (source), res, &error);
++  if (reply)
++    g_variant_get (reply, "(&s&s)", &kind, &note);
++  else
++    g_debug ("No encrypted calls for `%s': %s", path, error->message);
++  deliver (path, kind, note);
++}
++
++
++void
++calls_mm_securecall_ask (const char *path)
++{
++  if (!bus)
++    return;
++  g_dbus_connection_call (bus, SECURECALL_NAME, SECURECALL_PATH, SECURECALL_IFACE,
++                          "GetCall", g_variant_new ("(o)", path), G_VARIANT_TYPE ("(ss)"),
++                          G_DBUS_CALL_FLAGS_NONE, 5000, NULL, on_get_call, g_strdup (path));
++}
++
++
++static void
++on_name_appeared (GDBusConnection *connection,
++                  const char      *name,
++                  const char      *owner,
++                  gpointer         user_data)
++{
++  GHashTableIter iter;
++  gpointer path;
++
++  owned = TRUE;
++  /* Started (again): what does it know about the calls up now */
++  g_hash_table_iter_init (&iter, watched);
++  while (g_hash_table_iter_next (&iter, &path, NULL))
++    calls_mm_securecall_ask (path);
++}
++
++
++static void
++on_name_vanished (GDBusConnection *connection,
++                  const char      *name,
++                  gpointer         user_data)
++{
++  g_autoptr (GList) paths = NULL;
++
++  if (!owned)
++    return;
++  owned = FALSE;
++  /* A note may drop a call from the table: go by a copy of its keys */
++  paths = g_hash_table_get_keys (watched);
++  for (GList *node = paths; node; node = node->next)
++    deliver (node->data, NULL, "gone");
++}
++
++
++static gboolean
++ensure_bus (void)
++{
++  g_autoptr (GError) error = NULL;
++
++  if (bus)
++    return TRUE;
++
++  bus = g_bus_get_sync (G_BUS_TYPE_SESSION, NULL, &error);
++  if (!bus) {
++    g_warning ("No session bus for encrypted calls: %s", error->message);
++    return FALSE;
++  }
++
++  watched = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_free);
++  /* Only from the service: anyone else on the bus could claim a call encrypted */
++  note_id = g_dbus_connection_signal_subscribe (bus, SECURECALL_NAME, SECURECALL_IFACE, "Note",
++                                                SECURECALL_PATH, NULL,
++                                                G_DBUS_SIGNAL_FLAGS_NONE,
++                                                on_note, NULL, NULL);
++  name_id = g_bus_watch_name_on_connection (bus, SECURECALL_NAME,
++                                            G_BUS_NAME_WATCHER_FLAGS_NONE,
++                                            on_name_appeared, on_name_vanished,
++                                            NULL, NULL);
++  return TRUE;
++}
++
++
++void
++calls_mm_securecall_watch (const char            *path,
++                           CallsMMSecureNoteFunc  func,
++                           gpointer               data)
++{
++  Watch *w;
++
++  g_return_if_fail (path && func);
++
++  if (!ensure_bus ())
++    return;
++
++  w = g_new0 (Watch, 1);
++  w->func = func;
++  w->data = data;
++  g_hash_table_replace (watched, g_strdup (path), w);
++  /* Otherwise it's asked about once the service is there (on_name_appeared) */
++  if (owned)
++    calls_mm_securecall_ask (path);
++}
++
++
++void
++calls_mm_securecall_unwatch (const char *path)
++{
++  if (watched && path)
++    g_hash_table_remove (watched, path);
++}
++
++
++void
++calls_mm_securecall_call (const char          *method,
++                          GVariant            *args,
++                          GAsyncReadyCallback  callback,
++                          gpointer             data)
++{
++  if (!ensure_bus ()) {
++    g_autoptr (GTask) task = g_task_new (NULL, NULL, callback, data);
++
++    g_task_set_source_tag (task, calls_mm_securecall_call);
++    g_variant_unref (g_variant_ref_sink (args));
++    g_task_return_new_error (task, G_IO_ERROR, G_IO_ERROR_NOT_CONNECTED, "No session bus");
++    return;
++  }
++  g_dbus_connection_call (bus, SECURECALL_NAME, SECURECALL_PATH, SECURECALL_IFACE,
++                          method, args, NULL, G_DBUS_CALL_FLAGS_NONE, 10000, NULL,
++                          callback, data);
++}
++
++
++GVariant *
++calls_mm_securecall_call_finish (GAsyncResult *res, GError **error)
++{
++  /* GDBus answers through a GTask of its own as well: told apart by the tag */
++  if (g_async_result_is_tagged (res, calls_mm_securecall_call))
++    return g_task_propagate_pointer (G_TASK (res), error);
++  return g_dbus_connection_call_finish (bus, res, error);
++}
+diff --git a/plugins/provider/mm/calls-mm-securecall.h b/plugins/provider/mm/calls-mm-securecall.h
+new file mode 100644
+index 0000000..f082b35
+--- /dev/null
++++ b/plugins/provider/mm/calls-mm-securecall.h
+@@ -0,0 +1,46 @@
++/*
++ * Copyright (C) 2026 misc-de
++ *
++ * This file is part of Calls.
++ *
++ * Calls is free software: you can redistribute it and/or modify it
++ * under the terms of the GNU General Public License as published by
++ * the Free Software Foundation, either version 3 of the License, or
++ * (at your option) any later version.
++ *
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++
++#pragma once
++
++#include <gio/gio.h>
++
++G_BEGIN_DECLS
++
++/*
++ * The service of encrypted calls between PocketArch phones
++ * (pocketarch-securecall), org.pocketarch.SecureCall1 on the session bus.
++ * It names mobile calls by their ModemManager path.
++ *
++ * A watched call hears every note of the service about it: kind is NULL for
++ * a note as it happens; GetCall's answer comes with the kind of number
++ * ("mobile", "other", "none") and the latest note, "" for none; "gone" with a
++ * NULL kind says the service went away.
++ */
++typedef void (*CallsMMSecureNoteFunc) (const char *kind,
++                                       const char *note,
++                                       gpointer    data);
++
++void      calls_mm_securecall_watch       (const char            *path,
++                                           CallsMMSecureNoteFunc  func,
++                                           gpointer               data);
++void      calls_mm_securecall_unwatch     (const char            *path);
++void      calls_mm_securecall_ask         (const char            *path);
++void      calls_mm_securecall_call        (const char            *method,
++                                           GVariant              *args,
++                                           GAsyncReadyCallback    callback,
++                                           gpointer               data);
++GVariant *calls_mm_securecall_call_finish (GAsyncResult          *res,
++                                           GError               **error);
++
++G_END_DECLS
+diff --git a/plugins/provider/mm/meson.build b/plugins/provider/mm/meson.build
+index eacd166..de830c8 100644
+--- a/plugins/provider/mm/meson.build
++++ b/plugins/provider/mm/meson.build
+@@ -49,7 +49,8 @@ mm_deps = [
+   dependency('libpeas-2'),
+ ]
+ 
+-mm_sources = files('calls-mm-call.c', 'calls-mm-origin.c', 'calls-mm-provider.c')
++mm_sources = files('calls-mm-call.c', 'calls-mm-origin.c', 'calls-mm-provider.c',
++                   'calls-mm-securecall.c')
+ 
+ calls_mm = shared_module(
+   'mm',
+diff --git a/src/calls-call.c b/src/calls-call.c
+index 9097218..f13a6d6 100644
+--- a/src/calls-call.c
++++ b/src/calls-call.c
+@@ -60,6 +60,7 @@ enum {
+ 
+ enum {
+   STATE_CHANGED,
++  SECURE_CHANGED,
+   N_SIGNALS,
+ };
+ 
+@@ -74,6 +75,7 @@ typedef struct {
+   gboolean       encrypted;
+   CallsCallType  call_type;
+   gboolean       hung_up;
++  CallsCallSecureState secure_state;
+ } CallsCallPrivate;
+ 
+ G_DEFINE_ABSTRACT_TYPE_WITH_PRIVATE (CallsCall, calls_call, G_TYPE_OBJECT)
+@@ -330,6 +332,19 @@ calls_call_class_init (CallsCallClass *klass)
+                   0, NULL, NULL, NULL,
+                   G_TYPE_NONE,
+                   2, CALLS_TYPE_CALL_STATE, CALLS_TYPE_CALL_STATE);
++
++  /**
++   * CallsCall::secure-changed:
++   * @self: The #CallsCall
++   *
++   * The call's #CallsCallSecureState changed.
++   */
++  signals[SECURE_CHANGED] =
++    g_signal_new ("secure-changed",
++                  G_TYPE_FROM_CLASS (klass),
++                  G_SIGNAL_RUN_LAST,
++                  0, NULL, NULL, NULL,
++                  G_TYPE_NONE, 0);
+ }
+ 
+ static void
+@@ -672,3 +687,63 @@ calls_call_get_we_hung_up (CallsCall *self)
+ 
+   return priv->hung_up;
+ }
++
++
++/**
++ * calls_call_get_secure_state:
++ * @self: The call
++ *
++ * Returns: Whether the call can be, is being or is encrypted end to end.
++ * %CALLS_CALL_SECURE_HIDDEN unless its provider says otherwise.
++ */
++CallsCallSecureState
++calls_call_get_secure_state (CallsCall *self)
++{
++  CallsCallPrivate *priv;
++
++  g_return_val_if_fail (CALLS_IS_CALL (self), CALLS_CALL_SECURE_HIDDEN);
++  priv = calls_call_get_instance_private (self);
++
++  return priv->secure_state;
++}
++
++/**
++ * calls_call_set_secure_state:
++ * @self: The call
++ * @state: Where its end-to-end encryption stands
++ *
++ * For the call's provider.
++ */
++void
++calls_call_set_secure_state (CallsCall            *self,
++                             CallsCallSecureState  state)
++{
++  CallsCallPrivate *priv;
++
++  g_return_if_fail (CALLS_IS_CALL (self));
++  priv = calls_call_get_instance_private (self);
++
++  if (priv->secure_state == state)
++    return;
++
++  priv->secure_state = state;
++  g_signal_emit (self, signals[SECURE_CHANGED], 0);
++}
++
++/**
++ * calls_call_set_secure:
++ * @self: The call
++ * @on: Whether the person wants the call encrypted end to end
++ *
++ * Asks the call's provider for it; providers without end-to-end
++ * encryption ignore it.
++ */
++void
++calls_call_set_secure (CallsCall *self,
++                       gboolean   on)
++{
++  g_return_if_fail (CALLS_IS_CALL (self));
++
++  if (CALLS_CALL_GET_CLASS (self)->set_secure)
++    CALLS_CALL_GET_CLASS (self)->set_secure (self, on);
++}
+diff --git a/src/calls-call.h b/src/calls-call.h
+index 878df0b..621f539 100644
+--- a/src/calls-call.h
++++ b/src/calls-call.h
+@@ -58,6 +58,25 @@ typedef enum {
+   CALLS_CALL_TYPE_SIP_VOICE,
+ } CallsCallType;
+ 
++/**
++ * CallsCallSecureState:
++ *
++ * Whether a call can be, is being or is encrypted end to end; the same
++ * values, in the same order, as libcall-ui's CuiCallSecureState.
++ */
++typedef enum {
++  CALLS_CALL_SECURE_HIDDEN = 0,
++  CALLS_CALL_SECURE_UNAVAILABLE,
++  CALLS_CALL_SECURE_OFF,
++  CALLS_CALL_SECURE_OFFERED,
++  CALLS_CALL_SECURE_TRYING,
++  CALLS_CALL_SECURE_CONNECTING,
++  CALLS_CALL_SECURE_ON,
++  CALLS_CALL_SECURE_KEY_CHANGED,
++  CALLS_CALL_SECURE_NOT_POSSIBLE,
++  CALLS_CALL_SECURE_FAILED,
++} CallsCallSecureState;
++
+ /**
+  * CallsCallClass:
+  * @hang_up: Called to hang up a call.
+@@ -70,6 +89,8 @@ struct _CallsCallClass {
+   void         (*hang_up)              (CallsCall *self);
+   void         (*send_dtmf_tone)       (CallsCall *self,
+                                         char       key);
++  void         (*set_secure)           (CallsCall *self,
++                                        gboolean   on);
+ };
+ 
+ const char    *calls_call_get_id                 (CallsCall *self);
+@@ -93,6 +114,11 @@ gboolean       calls_call_can_dtmf               (CallsCall *self);
+ void           calls_call_send_dtmf_tone         (CallsCall *self,
+                                                   char       key);
+ gboolean       calls_call_get_we_hung_up         (CallsCall *self);
++CallsCallSecureState calls_call_get_secure_state (CallsCall *self);
++void           calls_call_set_secure_state       (CallsCall            *self,
++                                                  CallsCallSecureState  state);
++void           calls_call_set_secure             (CallsCall *self,
++                                                  gboolean   on);
+ 
+ gboolean       calls_call_state_parse_nick (CallsCallState *state,
+                                             const char     *nick);
+diff --git a/src/calls-ui-call-data.c b/src/calls-ui-call-data.c
+index e7b0e5b..aa41884 100644
+--- a/src/calls-ui-call-data.c
++++ b/src/calls-ui-call-data.c
+@@ -227,9 +227,36 @@ calls_ui_call_data_send_dtmf (CuiCall    *call_data,
+   calls_call_send_dtmf_tone (self->call, *dtmf);
+ }
+ 
++static CuiCallSecureState
++calls_ui_call_data_get_secure_state (CuiCall *call_data)
++{
++  CallsUiCallData *self = (CallsUiCallData *) call_data;
++
++  g_return_val_if_fail (CALLS_IS_UI_CALL_DATA (self), CUI_CALL_SECURE_HIDDEN);
++
++  /* Same values in the same order (calls-call.h) */
++  return self->call ? (CuiCallSecureState) calls_call_get_secure_state (self->call)
++                    : CUI_CALL_SECURE_HIDDEN;
++}
++
++
++static void
++calls_ui_call_data_set_secure (CuiCall *call_data, gboolean on)
++{
++  CallsUiCallData *self = (CallsUiCallData *) call_data;
++
++  g_return_if_fail (CALLS_IS_UI_CALL_DATA (self));
++  g_return_if_fail (!!self->call);
++
++  calls_call_set_secure (self->call, on);
++}
++
++
+ static void
+ calls_ui_call_data_cui_call_interface_init (CuiCallInterface *iface)
+ {
++  iface->get_secure_state = calls_ui_call_data_get_secure_state;
++  iface->set_secure = calls_ui_call_data_set_secure;
+   iface->get_id = calls_ui_call_data_get_id;
+   iface->get_display_name = calls_ui_call_data_get_display_name;
+   iface->get_state = calls_ui_call_data_get_state;
+@@ -341,6 +368,13 @@ on_notify_encrypted (CallsUiCallData *self)
+ }
+ 
+ 
++static void
++on_secure_changed (CallsUiCallData *self)
++{
++  g_signal_emit_by_name (self, "secure-changed");
++}
++
++
+ static void
+ set_call_data (CallsUiCallData *self,
+                CallsCall       *call)
+@@ -364,6 +398,12 @@ set_call_data (CallsUiCallData *self,
+                            self,
+                            G_CONNECT_SWAPPED);
+ 
++  g_signal_connect_object (self->call,
++                           "secure-changed",
++                           G_CALLBACK (on_secure_changed),
++                           self,
++                           G_CONNECT_SWAPPED);
++
+   on_notify_state (self);
+ 
+   self->call_type = calls_call_get_call_type (call);
+-- 
+2.56.1
+

@@ -122,7 +122,8 @@ def test_the_line_sits_under_the_encryption_indicator(prepared):
     status = [o for o in ui.iter("object") if o.get("id") == "call_status"]
     assert len(status) == 1, "the box that holds the status of a call"
     children = [c.find("object").get("id") for c in status[0].findall("child")]
-    assert children == ["status", "encryption_indicator", "network"]
+    # 0009 puts the line on end-to-end encryption below it (test_calls_encrypt.py)
+    assert children[:3] == ["status", "encryption_indicator", "network"]
 
 
 def test_the_line_is_a_quiet_one_and_starts_hidden(prepared):

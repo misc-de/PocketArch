@@ -32,10 +32,11 @@ WHITE = "ffffff"
 STATES = ("normal", "hover", "pressed")
 
 
-def test_pkgbuild_applies_the_patch_last():
+def test_pkgbuild_applies_the_patch_after_0006():
     pkgbuild = (CALLS / "PKGBUILD").read_text()
     applied = re.findall(r'patch -d calls -Np1 -i "\$srcdir/(\d{4})-', pkgbuild)
-    assert applied[-2:] == ["0006", "0007"]
+    assert applied == sorted(applied)
+    assert applied.index("0007") == applied.index("0006") + 1
     assert PATCH.name in pkgbuild
 
 

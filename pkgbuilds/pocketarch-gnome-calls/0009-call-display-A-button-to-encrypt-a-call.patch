@@ -1,0 +1,796 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 12:50:54 +0100
+Subject: [PATCH] call-display: A button to encrypt a call
+
+A call can be encrypted end to end where both phones can do it, apart
+from what its network gives it. The display had no way to ask for that
+or to show how far it had come.
+
+The free cell of the button grid, right of Hold and Dial Pad, now holds
+"Encrypt", round like its neighbours. Its look follows the call's new
+CuiCallSecureState: hidden where the call has nothing to offer, greyed
+for numbers it cannot be done with, pressed while asked for, set up or
+on, inviting a tap when the other side offers it, a spinner while the
+encrypted call is set up. A line under the encryption indicator says
+what is going on, in the warning color when the other phone's key
+changed.
+
+CuiCall gets two optional methods, get_secure_state() and set_secure(),
+and the signal secure-changed. A call that does not implement them shows
+no button, so other users of the display look as before.
+---
+ po/de.po                |  32 ++++++++++
+ po/es.po                |  32 ++++++++++
+ po/fr.po                |  32 ++++++++++
+ po/it.po                |  31 ++++++++++
+ po/nl.po                |  32 ++++++++++
+ po/pl.po                |  32 ++++++++++
+ po/pt.po                |  32 ++++++++++
+ po/ru.po                |  32 ++++++++++
+ src/cui-call-display.c  | 133 ++++++++++++++++++++++++++++++++++++++++
+ src/cui-call-display.ui |  61 ++++++++++++++++--
+ src/cui-call.c          |  52 ++++++++++++++++
+ src/cui-call.h          |  34 ++++++++++
+ src/style.css           |  14 +++++
+ 13 files changed, 544 insertions(+), 5 deletions(-)
+
+diff --git a/po/de.po b/po/de.po
+index 81ba752..a4d06ce 100644
+--- a/po/de.po
++++ b/po/de.po
+@@ -98,6 +98,38 @@ msgstr "Dieser Anruf ist nicht verschlüsselt"
+ msgid "This call is encrypted"
+ msgstr "Dieser Anruf ist verschlüsselt"
+ 
++#: src/cui-call-display.ui
++msgid "Encrypt"
++msgstr "Verschlüsseln"
++
++#: src/cui-call-display.c
++msgid "Encryption offered – answering accepts it"
++msgstr "Verschlüsselung angeboten – Annehmen stimmt zu"
++
++#: src/cui-call-display.c
++msgid "Encryption offered – tap Encrypt to accept"
++msgstr "Verschlüsselung angeboten – zum Annehmen „Verschlüsseln“ tippen"
++
++#: src/cui-call-display.c
++msgid "Trying to encrypt…"
++msgstr "Verschlüsselung wird versucht…"
++
++#: src/cui-call-display.c
++msgid "Setting up an encrypted connection…"
++msgstr "Verschlüsselte Verbindung wird aufgebaut…"
++
++#: src/cui-call-display.c
++msgid "The other phone's key changed since the last call"
++msgstr "Der Schlüssel des anderen Telefons hat sich seit dem letzten Anruf geändert"
++
++#: src/cui-call-display.c
++msgid "Encryption not possible: the other phone is not a PocketArch phone or did not accept"
++msgstr "Verschlüsselung nicht möglich: Das andere Telefon ist kein PocketArch-Telefon oder hat nicht angenommen"
++
++#: src/cui-call-display.c
++msgid "The encrypted connection did not come about"
++msgstr "Die verschlüsselte Verbindung kam nicht zustande"
++
+ #~ msgid "Hang up"
+ #~ msgstr "Auflegen"
+ 
+diff --git a/po/es.po b/po/es.po
+index 3480348..61f8da5 100644
+--- a/po/es.po
++++ b/po/es.po
+@@ -101,6 +101,38 @@ msgstr "Esta llamada no está cifrada"
+ msgid "This call is encrypted"
+ msgstr "Esta llamada está cifrada"
+ 
++#: src/cui-call-display.ui
++msgid "Encrypt"
++msgstr "Cifrar"
++
++#: src/cui-call-display.c
++msgid "Encryption offered – answering accepts it"
++msgstr "Cifrado ofrecido: al contestar se acepta"
++
++#: src/cui-call-display.c
++msgid "Encryption offered – tap Encrypt to accept"
++msgstr "Cifrado ofrecido: toque «Cifrar» para aceptarlo"
++
++#: src/cui-call-display.c
++msgid "Trying to encrypt…"
++msgstr "Intentando cifrar…"
++
++#: src/cui-call-display.c
++msgid "Setting up an encrypted connection…"
++msgstr "Estableciendo una conexión cifrada…"
++
++#: src/cui-call-display.c
++msgid "The other phone's key changed since the last call"
++msgstr "La clave del otro teléfono ha cambiado desde la última llamada"
++
++#: src/cui-call-display.c
++msgid "Encryption not possible: the other phone is not a PocketArch phone or did not accept"
++msgstr "No es posible cifrar: el otro teléfono no es un teléfono PocketArch o no aceptó"
++
++#: src/cui-call-display.c
++msgid "The encrypted connection did not come about"
++msgstr "No se pudo establecer la conexión cifrada"
++
+ #~ msgid "Answer"
+ #~ msgstr "Responder"
+ 
+diff --git a/po/fr.po b/po/fr.po
+index 405d4fa..62e4133 100644
+--- a/po/fr.po
++++ b/po/fr.po
+@@ -92,3 +92,35 @@ msgstr "Cet appel n’est pas chiffré"
+ #: src/cui-encryption-indicator.ui:45
+ msgid "This call is encrypted"
+ msgstr "Cet appel est chiffré"
++
++#: src/cui-call-display.ui
++msgid "Encrypt"
++msgstr "Chiffrer"
++
++#: src/cui-call-display.c
++msgid "Encryption offered – answering accepts it"
++msgstr "Chiffrement proposé – répondre l’accepte"
++
++#: src/cui-call-display.c
++msgid "Encryption offered – tap Encrypt to accept"
++msgstr "Chiffrement proposé – touchez « Chiffrer » pour l’accepter"
++
++#: src/cui-call-display.c
++msgid "Trying to encrypt…"
++msgstr "Tentative de chiffrement…"
++
++#: src/cui-call-display.c
++msgid "Setting up an encrypted connection…"
++msgstr "Établissement d’une connexion chiffrée…"
++
++#: src/cui-call-display.c
++msgid "The other phone's key changed since the last call"
++msgstr "La clé de l’autre téléphone a changé depuis le dernier appel"
++
++#: src/cui-call-display.c
++msgid "Encryption not possible: the other phone is not a PocketArch phone or did not accept"
++msgstr "Chiffrement impossible : l’autre téléphone n’est pas un téléphone PocketArch ou n’a pas accepté"
++
++#: src/cui-call-display.c
++msgid "The encrypted connection did not come about"
++msgstr "La connexion chiffrée n’a pas abouti"
+diff --git a/po/it.po b/po/it.po
+index b63d4c8..9fae70b 100644
+--- a/po/it.po
++++ b/po/it.po
+@@ -51,3 +51,34 @@ msgstr "Accettazione chiamata…"
+ msgid "Hanging up…"
+ msgstr "Chiusura in corso…"
+ 
++#: src/cui-call-display.ui
++msgid "Encrypt"
++msgstr "Cifra"
++
++#: src/cui-call-display.c
++msgid "Encryption offered – answering accepts it"
++msgstr "Cifratura proposta – rispondere la accetta"
++
++#: src/cui-call-display.c
++msgid "Encryption offered – tap Encrypt to accept"
++msgstr "Cifratura proposta – tocca «Cifra» per accettarla"
++
++#: src/cui-call-display.c
++msgid "Trying to encrypt…"
++msgstr "Tentativo di cifratura…"
++
++#: src/cui-call-display.c
++msgid "Setting up an encrypted connection…"
++msgstr "Connessione cifrata in corso…"
++
++#: src/cui-call-display.c
++msgid "The other phone's key changed since the last call"
++msgstr "La chiave dell'altro telefono è cambiata dall'ultima chiamata"
++
++#: src/cui-call-display.c
++msgid "Encryption not possible: the other phone is not a PocketArch phone or did not accept"
++msgstr "Cifratura non possibile: l'altro telefono non è un telefono PocketArch o non ha accettato"
++
++#: src/cui-call-display.c
++msgid "The encrypted connection did not come about"
++msgstr "La connessione cifrata non è riuscita"
+diff --git a/po/nl.po b/po/nl.po
+index b7fe52b..636af9f 100644
+--- a/po/nl.po
++++ b/po/nl.po
+@@ -61,6 +61,38 @@ msgstr "Oproep opnemen…"
+ msgid "Hanging up…"
+ msgstr "Ophangen…"
+ 
++#: src/cui-call-display.ui
++msgid "Encrypt"
++msgstr "Versleutelen"
++
++#: src/cui-call-display.c
++msgid "Encryption offered – answering accepts it"
++msgstr "Versleuteling aangeboden – opnemen accepteert die"
++
++#: src/cui-call-display.c
++msgid "Encryption offered – tap Encrypt to accept"
++msgstr "Versleuteling aangeboden – tik op ‘Versleutelen’ om te accepteren"
++
++#: src/cui-call-display.c
++msgid "Trying to encrypt…"
++msgstr "Versleuteling wordt geprobeerd…"
++
++#: src/cui-call-display.c
++msgid "Setting up an encrypted connection…"
++msgstr "Versleutelde verbinding wordt opgezet…"
++
++#: src/cui-call-display.c
++msgid "The other phone's key changed since the last call"
++msgstr "De sleutel van de andere telefoon is sinds het laatste gesprek veranderd"
++
++#: src/cui-call-display.c
++msgid "Encryption not possible: the other phone is not a PocketArch phone or did not accept"
++msgstr "Versleuteling niet mogelijk: de andere telefoon is geen PocketArch-telefoon of heeft niet geaccepteerd"
++
++#: src/cui-call-display.c
++msgid "The encrypted connection did not come about"
++msgstr "De versleutelde verbinding kwam niet tot stand"
++
+ #~ msgid "Incoming phone call"
+ #~ msgstr "Inkomende oproep"
+ 
+diff --git a/po/pl.po b/po/pl.po
+index a60a095..daef645 100644
+--- a/po/pl.po
++++ b/po/pl.po
+@@ -97,3 +97,35 @@ msgstr "To połączenie nie jest zaszyfrowane"
+ #: src/cui-encryption-indicator.ui:42
+ msgid "This call is encrypted"
+ msgstr "To połączenie jest zaszyfrowane"
++
++#: src/cui-call-display.ui
++msgid "Encrypt"
++msgstr "Szyfruj"
++
++#: src/cui-call-display.c
++msgid "Encryption offered – answering accepts it"
++msgstr "Zaproponowano szyfrowanie – odebranie je akceptuje"
++
++#: src/cui-call-display.c
++msgid "Encryption offered – tap Encrypt to accept"
++msgstr "Zaproponowano szyfrowanie – stuknij „Szyfruj”, aby zaakceptować"
++
++#: src/cui-call-display.c
++msgid "Trying to encrypt…"
++msgstr "Próba szyfrowania…"
++
++#: src/cui-call-display.c
++msgid "Setting up an encrypted connection…"
++msgstr "Nawiązywanie szyfrowanego połączenia…"
++
++#: src/cui-call-display.c
++msgid "The other phone's key changed since the last call"
++msgstr "Klucz drugiego telefonu zmienił się od ostatniej rozmowy"
++
++#: src/cui-call-display.c
++msgid "Encryption not possible: the other phone is not a PocketArch phone or did not accept"
++msgstr "Szyfrowanie niemożliwe: drugi telefon nie jest telefonem PocketArch lub nie zaakceptował"
++
++#: src/cui-call-display.c
++msgid "The encrypted connection did not come about"
++msgstr "Nie udało się nawiązać szyfrowanego połączenia"
+diff --git a/po/pt.po b/po/pt.po
+index 507411f..ffd5695 100644
+--- a/po/pt.po
++++ b/po/pt.po
+@@ -103,6 +103,38 @@ msgstr "Esta chamada não é encriptada"
+ msgid "This call is encrypted"
+ msgstr "Esta chamada é encriptada"
+ 
++#: src/cui-call-display.ui
++msgid "Encrypt"
++msgstr "Cifrar"
++
++#: src/cui-call-display.c
++msgid "Encryption offered – answering accepts it"
++msgstr "Cifra proposta – atender aceita-a"
++
++#: src/cui-call-display.c
++msgid "Encryption offered – tap Encrypt to accept"
++msgstr "Cifra proposta – toque em «Cifrar» para aceitar"
++
++#: src/cui-call-display.c
++msgid "Trying to encrypt…"
++msgstr "A tentar cifrar…"
++
++#: src/cui-call-display.c
++msgid "Setting up an encrypted connection…"
++msgstr "A estabelecer uma ligação cifrada…"
++
++#: src/cui-call-display.c
++msgid "The other phone's key changed since the last call"
++msgstr "A chave do outro telefone mudou desde a última chamada"
++
++#: src/cui-call-display.c
++msgid "Encryption not possible: the other phone is not a PocketArch phone or did not accept"
++msgstr "Cifra não possível: o outro telefone não é um telefone PocketArch ou não aceitou"
++
++#: src/cui-call-display.c
++msgid "The encrypted connection did not come about"
++msgstr "Não foi possível estabelecer a ligação cifrada"
++
+ #~ msgid "Call-UI Demo"
+ #~ msgstr "Call-UI Demo"
+ 
+diff --git a/po/ru.po b/po/ru.po
+index c5884c6..79f8c04 100644
+--- a/po/ru.po
++++ b/po/ru.po
+@@ -60,6 +60,38 @@ msgstr "Прием вызова…"
+ msgid "Hanging up…"
+ msgstr "Отключение…"
+ 
++#: src/cui-call-display.ui
++msgid "Encrypt"
++msgstr "Шифровать"
++
++#: src/cui-call-display.c
++msgid "Encryption offered – answering accepts it"
++msgstr "Предложено шифрование – ответ на звонок принимает его"
++
++#: src/cui-call-display.c
++msgid "Encryption offered – tap Encrypt to accept"
++msgstr "Предложено шифрование – нажмите «Шифровать», чтобы принять"
++
++#: src/cui-call-display.c
++msgid "Trying to encrypt…"
++msgstr "Попытка шифрования…"
++
++#: src/cui-call-display.c
++msgid "Setting up an encrypted connection…"
++msgstr "Устанавливается зашифрованное соединение…"
++
++#: src/cui-call-display.c
++msgid "The other phone's key changed since the last call"
++msgstr "Ключ другого телефона изменился с прошлого звонка"
++
++#: src/cui-call-display.c
++msgid "Encryption not possible: the other phone is not a PocketArch phone or did not accept"
++msgstr "Шифрование невозможно: другой телефон не является телефоном PocketArch или не принял предложение"
++
++#: src/cui-call-display.c
++msgid "The encrypted connection did not come about"
++msgstr "Зашифрованное соединение не удалось установить"
++
+ #~ msgid "Incoming phone call"
+ #~ msgstr "Входящий телефонный вызов"
+ 
+diff --git a/src/cui-call-display.c b/src/cui-call-display.c
+index 39fd5f2..6ba44b7 100644
+--- a/src/cui-call-display.c
++++ b/src/cui-call-display.c
+@@ -64,6 +64,11 @@ struct _CuiCallDisplay {
+   GtkButton              *answer;
+   CuiEncryptionIndicator *encryption_indicator;
+   GtkLabel               *network;
++  GtkToggleButton        *encrypt;
++  GtkWidget              *encrypt_icon;
++  GtkWidget              *encrypt_spinner;
++  GtkWidget              *encrypt_label;
++  GtkLabel               *secure_note;
+ 
+   GDBusProxy             *voice;
+   GCancellable           *voice_cancel;
+@@ -126,6 +131,120 @@ on_hang_up_clicked (CuiCallDisplay *self)
+ }
+ 
+ 
++/* How the button "Encrypt" and the line under the encryption indicator look
++ * for a call's CuiCallSecureState. While a call rings only the line shows:
++ * answering takes an offer. */
++typedef struct {
++  gboolean    visible;    /* the button and its word */
++  gboolean    sensitive;
++  gboolean    active;     /* pressed */
++  gboolean    busy;       /* a spinner in place of the lock */
++  gboolean    offered;    /* the other side offers: the button invites a tap */
++  gboolean    warning;    /* the line in the warning color */
++  const char *note;       /* the line, NULL for none */
++} CuiSecureLook;
++
++static CuiSecureLook
++secure_look (CuiCallSecureState state, gboolean ringing)
++{
++  CuiSecureLook look = { TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, NULL };
++
++  switch (state) {
++  case CUI_CALL_SECURE_UNAVAILABLE:
++    look.sensitive = FALSE;
++    break;
++  case CUI_CALL_SECURE_OFF:
++    break;
++  case CUI_CALL_SECURE_OFFERED:
++    look.offered = TRUE;
++    look.note = ringing ? _("Encryption offered – answering accepts it")
++                        : _("Encryption offered – tap Encrypt to accept");
++    break;
++  case CUI_CALL_SECURE_TRYING:
++    look.active = TRUE;
++    look.note = _("Trying to encrypt…");
++    break;
++  case CUI_CALL_SECURE_CONNECTING:
++    look.active = TRUE;
++    look.busy = TRUE;
++    look.note = _("Setting up an encrypted connection…");
++    break;
++  case CUI_CALL_SECURE_ON:
++    look.active = TRUE;
++    look.sensitive = FALSE;
++    break;
++  case CUI_CALL_SECURE_KEY_CHANGED:
++    look.active = TRUE;
++    look.sensitive = FALSE;
++    look.warning = TRUE;
++    look.note = _("The other phone's key changed since the last call");
++    break;
++  case CUI_CALL_SECURE_NOT_POSSIBLE:
++    look.note = _("Encryption not possible: the other phone is not a PocketArch phone or did not accept");
++    break;
++  case CUI_CALL_SECURE_FAILED:
++    look.note = _("The encrypted connection did not come about");
++    break;
++  case CUI_CALL_SECURE_HIDDEN:
++  default:
++    look.visible = FALSE;
++    break;
++  }
++
++  return look;
++}
++
++
++static void
++encrypt_toggled_cb (CuiCallDisplay *self);
++
++static void
++update_secure (CuiCallDisplay *self)
++{
++  CuiCallSecureState state = CUI_CALL_SECURE_HIDDEN;
++  gboolean ringing = FALSE;
++  CuiSecureLook look;
++
++  if (self->call) {
++    state = cui_call_get_secure_state (self->call);
++    ringing = cui_call_get_state (self->call) == CUI_CALL_STATE_INCOMING;
++  }
++  look = secure_look (state, ringing);
++
++  /* The button follows the call; only a tap asks the call for a change */
++  g_signal_handlers_block_by_func (self->encrypt, encrypt_toggled_cb, self);
++  gtk_toggle_button_set_active (self->encrypt, look.active);
++  g_signal_handlers_unblock_by_func (self->encrypt, encrypt_toggled_cb, self);
++
++  gtk_widget_set_visible (GTK_WIDGET (self->encrypt), look.visible);
++  gtk_widget_set_visible (self->encrypt_label, look.visible);
++  gtk_widget_set_sensitive (GTK_WIDGET (self->encrypt), look.sensitive);
++  gtk_widget_set_visible (self->encrypt_icon, !look.busy);
++  gtk_widget_set_visible (self->encrypt_spinner, look.busy);
++  if (look.offered)
++    gtk_widget_add_css_class (GTK_WIDGET (self->encrypt), "secure-offered");
++  else
++    gtk_widget_remove_css_class (GTK_WIDGET (self->encrypt), "secure-offered");
++
++  gtk_label_set_label (self->secure_note, look.note ?: "");
++  gtk_widget_set_visible (GTK_WIDGET (self->secure_note), look.note != NULL);
++  if (look.warning)
++    gtk_widget_add_css_class (GTK_WIDGET (self->secure_note), "secure-warning");
++  else
++    gtk_widget_remove_css_class (GTK_WIDGET (self->secure_note), "secure-warning");
++}
++
++
++static void
++encrypt_toggled_cb (CuiCallDisplay *self)
++{
++  if (self->call)
++    cui_call_set_secure (self->call, gtk_toggle_button_get_active (self->encrypt));
++  /* Back to what the call says until it reports the change */
++  update_secure (self);
++}
++
++
+ static void
+ hold_toggled_cb (GtkToggleButton *togglebutton,
+                  CuiCallDisplay  *self)
+@@ -207,6 +326,7 @@ on_call_state_changed (CuiCallDisplay *self,
+ 
+   /* if the state changed than the call must be responsive */
+   self->update_status_time = TRUE;
++  update_secure (self);
+   gtk_widget_set_sensitive (GTK_WIDGET (self->answer), TRUE);
+   gtk_widget_set_sensitive (GTK_WIDGET (self->hang_up), TRUE);
+ 
+@@ -366,6 +486,7 @@ reset_ui (CuiCallDisplay *self)
+   gtk_label_set_label (self->primary_contact_info, "");
+   gtk_label_set_label (self->secondary_contact_info, "");
+   gtk_label_set_label (self->status, "");
++  update_secure (self);
+   gtk_widget_set_visible (GTK_WIDGET (self->answer), true);
+   gtk_widget_set_visible (GTK_WIDGET (self->hang_up), true);
+   gtk_widget_set_visible (GTK_WIDGET (self->controls), true);
+@@ -601,6 +722,11 @@ cui_call_display_class_init (CuiCallDisplayClass *klass)
+   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, keypad_entry);
+   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, mute);
+   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, network);
++  gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, encrypt);
++  gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, encrypt_icon);
++  gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, encrypt_spinner);
++  gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, encrypt_label);
++  gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, secure_note);
+   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, primary_contact_info);
+   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, secondary_contact_info);
+   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, speaker);
+@@ -608,6 +734,7 @@ cui_call_display_class_init (CuiCallDisplayClass *klass)
+   gtk_widget_class_bind_template_callback (widget_class, add_call_clicked_cb);
+   gtk_widget_class_bind_template_callback (widget_class, block_delete_cb);
+   gtk_widget_class_bind_template_callback (widget_class, hide_dial_pad_clicked_cb);
++  gtk_widget_class_bind_template_callback (widget_class, encrypt_toggled_cb);
+   gtk_widget_class_bind_template_callback (widget_class, hold_toggled_cb);
+   gtk_widget_class_bind_template_callback (widget_class, insert_text_cb);
+   gtk_widget_class_bind_template_callback (widget_class, mute_toggled_cb);
+@@ -742,6 +869,12 @@ cui_call_display_set_call (CuiCallDisplay *self, CuiCall *call)
+                            self,
+                            G_CONNECT_SWAPPED);
+ 
++  g_signal_connect_object (call, "secure-changed",
++                           G_CALLBACK (update_secure),
++                           self,
++                           G_CONNECT_SWAPPED);
++  update_secure (self);
++
+   self->dtmf_bind = g_object_bind_property (call,
+                                             "can-dtmf",
+                                             self->dial_pad,
+diff --git a/src/cui-call-display.ui b/src/cui-call-display.ui
+index 9247c3f..665505c 100644
+--- a/src/cui-call-display.ui
++++ b/src/cui-call-display.ui
+@@ -77,6 +77,18 @@
+                         </style>
+                       </object>
+                     </child>
++                    <child>
++                      <object class="GtkLabel" id="secure_note">
++                        <property name="visible">False</property>
++                        <property name="justify">center</property>
++                        <property name="wrap">True</property>
++                        <property name="wrap-mode">word-char</property>
++                        <property name="max-width-chars">32</property>
++                        <style>
++                          <class name="caption"/>
++                        </style>
++                      </object>
++                    </child>
+                   </object>
+                 </child>
+               </object>
+@@ -290,17 +302,56 @@
+                       </object>
+                     </child>
+                     <child>
+-                      <object class="GtkBox" id="blank">
+-                        <property name="focusable">True</property>
+-                        <property name="hexpand">True</property>
++                      <object class="GtkToggleButton" id="encrypt">
++                        <property name="visible">False</property>
++                        <property name="width-request">72</property>
++                        <property name="height-request">72</property>
++                        <property name="halign">center</property>
++                        <property name="valign">start</property>
++                        <signal name="toggled" handler="encrypt_toggled_cb" swapped="yes"/>
++                        <child>
++                          <object class="GtkBox">
++                            <property name="halign">center</property>
++                            <property name="valign">center</property>
++                            <child>
++                              <object class="GtkImage" id="encrypt_icon">
++                                <property name="pixel-size">32</property>
++                                <property name="icon-name">channel-secure-symbolic</property>
++                              </object>
++                            </child>
++                            <child>
++                              <object class="AdwSpinner" id="encrypt_spinner">
++                                <property name="visible">False</property>
++                                <property name="width-request">32</property>
++                                <property name="height-request">32</property>
++                              </object>
++                            </child>
++                          </object>
++                        </child>
++                        <style>
++                          <class name="circular"/>
++                        </style>
+                         <layout>
+                           <property name="column">2</property>
+-                          <property name="row">1</property>
++                          <property name="row">0</property>
+                         </layout>
+                       </object>
+                     </child>
+                     <child>
+-                      <placeholder/>
++                      <object class="GtkLabel" id="encrypt_label">
++                        <property name="visible">False</property>
++                        <property name="valign">start</property>
++                        <property name="vexpand">True</property>
++                        <property name="label" translatable="True">Encrypt</property>
++                        <property name="justify">center</property>
++                        <property name="wrap">True</property>
++                        <property name="wrap-mode">word-char</property>
++                        <property name="max-width-chars">12</property>
++                        <layout>
++                          <property name="column">2</property>
++                          <property name="row">1</property>
++                        </layout>
++                      </object>
+                     </child>
+                   </object>
+                 </child>
+diff --git a/src/cui-call.c b/src/cui-call.c
+index 25413e5..3b64029 100644
+--- a/src/cui-call.c
++++ b/src/cui-call.c
+@@ -139,6 +139,19 @@ cui_call_default_init (CuiCallInterface *iface)
+                          G_MAXDOUBLE,
+                          0.0,
+                          G_PARAM_READABLE | G_PARAM_EXPLICIT_NOTIFY));
++
++  /**
++   * CuiCall::secure-changed:
++   *
++   * The call's [enum@CallSecureState] changed. Optional: a call that
++   * does not implement get_secure_state() is never encrypted end to end
++   * and shows no button for it.
++   */
++  g_signal_new ("secure-changed",
++                G_TYPE_FROM_INTERFACE (iface),
++                G_SIGNAL_RUN_LAST,
++                0, NULL, NULL, NULL,
++                G_TYPE_NONE, 0);
+ }
+ 
+ 
+@@ -322,6 +335,45 @@ cui_call_send_dtmf (CuiCall *self, const gchar *dtmf)
+   iface->send_dtmf (self, dtmf);
+ }
+ 
++/**
++ * cui_call_get_secure_state:
++ * @self: The call
++ *
++ * Returns: Whether the call can be, is being or is encrypted end to end
++ */
++CuiCallSecureState
++cui_call_get_secure_state (CuiCall *self)
++{
++  CuiCallInterface *iface;
++
++  g_return_val_if_fail (CUI_IS_CALL (self), CUI_CALL_SECURE_HIDDEN);
++
++  iface = CUI_CALL_GET_IFACE (self);
++  if (!iface->get_secure_state)
++    return CUI_CALL_SECURE_HIDDEN;
++
++  return iface->get_secure_state (self);
++}
++
++/**
++ * cui_call_set_secure:
++ * @self: The call
++ * @on: Whether to encrypt the call
++ *
++ * Ask for end-to-end encryption, or take an offer of it; or give it up.
++ */
++void
++cui_call_set_secure (CuiCall *self, gboolean on)
++{
++  CuiCallInterface *iface;
++
++  g_return_if_fail (CUI_IS_CALL (self));
++
++  iface = CUI_CALL_GET_IFACE (self);
++  if (iface->set_secure)
++    iface->set_secure (self, on);
++}
++
+ /**
+  * cui_call_state_to_string:
+  * @state: The #CuiCallState
+diff --git a/src/cui-call.h b/src/cui-call.h
+index 9bd1acb..3b04685 100644
+--- a/src/cui-call.h
++++ b/src/cui-call.h
+@@ -35,6 +35,35 @@ typedef enum
+   CUI_CALL_STATE_DISCONNECTED = 7
+ } CuiCallState;
+ 
++/**
++ * CuiCallSecureState:
++ * @CUI_CALL_SECURE_HIDDEN: Nothing to offer for this call: no button
++ * @CUI_CALL_SECURE_UNAVAILABLE: Not for this number (a landline, a short number)
++ * @CUI_CALL_SECURE_OFF: Not encrypted, a tap asks for it
++ * @CUI_CALL_SECURE_OFFERED: The other side offers it, a tap takes it
++ * @CUI_CALL_SECURE_TRYING: This side asked, waiting for the other side
++ * @CUI_CALL_SECURE_CONNECTING: Both agreed, the encrypted call is being set up
++ * @CUI_CALL_SECURE_ON: The call is encrypted
++ * @CUI_CALL_SECURE_KEY_CHANGED: Encrypted, with another key than the last time
++ * @CUI_CALL_SECURE_NOT_POSSIBLE: Asked for, and the other side never came
++ * @CUI_CALL_SECURE_FAILED: The encrypted call did not come about
++ *
++ * Whether a call can be, is being or is encrypted end to end, as opposed to
++ * the encryption the call's network gives it.
++ */
++typedef enum {
++  CUI_CALL_SECURE_HIDDEN = 0,
++  CUI_CALL_SECURE_UNAVAILABLE,
++  CUI_CALL_SECURE_OFF,
++  CUI_CALL_SECURE_OFFERED,
++  CUI_CALL_SECURE_TRYING,
++  CUI_CALL_SECURE_CONNECTING,
++  CUI_CALL_SECURE_ON,
++  CUI_CALL_SECURE_KEY_CHANGED,
++  CUI_CALL_SECURE_NOT_POSSIBLE,
++  CUI_CALL_SECURE_FAILED,
++} CuiCallSecureState;
++
+ typedef enum {
+   CUI_CALL_TYPE_UNKNOWN = 0,
+   CUI_CALL_TYPE_CELLULAR,
+@@ -70,6 +99,9 @@ struct _CuiCallInterface {
+   void           (*accept)                 (CuiCall *self);
+   void           (*hang_up)                (CuiCall *self);
+   void           (*send_dtmf)              (CuiCall *self, const gchar *dtmf);
++
++  CuiCallSecureState (*get_secure_state)   (CuiCall *self);
++  void               (*set_secure)         (CuiCall *self, gboolean on);
+ };
+ 
+ GdkPaintable *cui_call_get_avatar_icon  (CuiCall *self);
+@@ -84,6 +116,8 @@ gdouble       cui_call_get_active_time  (CuiCall *self);
+ void          cui_call_accept           (CuiCall *self);
+ void          cui_call_hang_up          (CuiCall *self);
+ void          cui_call_send_dtmf (CuiCall *self, const gchar *dtmf);
++CuiCallSecureState cui_call_get_secure_state (CuiCall *self);
++void          cui_call_set_secure       (CuiCall *self, gboolean on);
+ 
+ const char   *cui_call_state_to_string  (CuiCallState state);
+ const char   *cui_call_type_to_string   (CuiCallType type);
+diff --git a/src/style.css b/src/style.css
+index b08e1a1..bcba647 100644
+--- a/src/style.css
++++ b/src/style.css
+@@ -35,3 +35,17 @@ cui-dialpad      .phone-number-entry {
+ #cui_call_buttons {
+   font-size: 10pt;
+ }
++
++/* The other side offers to encrypt the call: the button invites a tap */
++cui-call-display .secure-offered {
++  animation: cui-secure-offered 1.4s ease-in-out infinite alternate;
++}
++
++@keyframes cui-secure-offered {
++  from { background-color: alpha(@accent_bg_color, 0.15); }
++  to   { background-color: alpha(@accent_bg_color, 0.6); }
++}
++
++cui-call-display .secure-warning {
++  color: @warning_color;
++}
+-- 
+2.56.1
+
