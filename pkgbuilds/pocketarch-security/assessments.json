@@ -1511,6 +1511,86 @@
         "https://git.kernel.org/stable/c/d393963cf136",
         "https://www.cve.org/CVERecord?id=CVE-2026-146023"
       ]
+    },
+    "CVE-2026-139361": {
+      "status": "affected",
+      "note": "Draining a sound stream while another stream of its group unlinks it can leave a waiting entry behind that points to freed memory. The programs of the signed-in user may open the sound devices, so one of them could time the race. Fixed upstream in 6.1.193.",
+      "date": "2026-12-20",
+      "sources": [
+        "https://git.kernel.org/stable/c/7131b6e1cab4",
+        "https://git.kernel.org/stable/c/91d0048a97e0",
+        "https://www.cve.org/CVERecord?id=CVE-2026-139361"
+      ]
+    },
+    "CVE-2026-142872": {
+      "status": "not_affected",
+      "note": "A socket working through many queued packets can keep a processor from switching tasks for more than 100 ms, but only on a kernel without preemption. This kernel is fully preemptible (CONFIG_PREEMPT), so other tasks still get their turn.",
+      "date": "2026-12-20",
+      "sources": [
+        "https://git.kernel.org/stable/c/9e69fe5338cf",
+        "https://git.kernel.org/stable/c/c4e4056b2135",
+        "https://www.cve.org/CVERecord?id=CVE-2026-142872"
+      ]
+    },
+    "CVE-2026-143480": {
+      "status": "mitigated",
+      "note": "Decrypting or signing with a kernel key into a buffer smaller than the result writes past the end of that buffer. The overflow stays in the memory of the program that asked, and only if it passed too small a buffer itself: the kernel and other programs are not reached. Fixed upstream in 6.1.194.",
+      "date": "2026-12-20",
+      "sources": [
+        "https://git.kernel.org/stable/c/06fa1f0ae34a",
+        "https://git.kernel.org/stable/c/484dc27f0312",
+        "https://www.cve.org/CVERecord?id=CVE-2026-143480"
+      ]
+    },
+    "CVE-2026-64434": {
+      "status": "affected",
+      "note": "When a Bluetooth connection ends while one of its channels waits for a timer, the timer can use the freed connection. A device in radio range can end connections at will while Bluetooth is on. Fixed upstream in 6.1.183.",
+      "date": "2026-12-20",
+      "sources": [
+        "https://git.kernel.org/stable/c/8922c7940bae",
+        "https://git.kernel.org/stable/c/b66774b48dd9",
+        "https://www.cve.org/CVERecord?id=CVE-2026-64434"
+      ]
+    },
+    "CVE-2026-80668": {
+      "status": "affected",
+      "note": "An expiring connection-tracking expectation can use the connection it belongs to after that was freed. Expectations come only from connection-tracking helpers, which the phone's firewall does not use, but a program without root can set them up inside its own user and network namespace. Fixed upstream in 6.1.191.",
+      "date": "2026-12-20",
+      "sources": [
+        "https://git.kernel.org/stable/c/61ca26e1a459",
+        "https://git.kernel.org/stable/c/b8b09dc2bf35",
+        "https://www.cve.org/CVERecord?id=CVE-2026-80668"
+      ]
+    },
+    "CVE-2026-89744": {
+      "status": "not_affected",
+      "note": "Walking the child nodes of a hardware description loops forever when the description has a secondary node with more than one child. Only firmware and drivers create these descriptions, no program can add one; at worst the phone would hang at start.",
+      "date": "2026-12-20",
+      "sources": [
+        "https://git.kernel.org/stable/c/04004fa33730",
+        "https://git.kernel.org/stable/c/190069255582",
+        "https://www.cve.org/CVERecord?id=CVE-2026-89744"
+      ]
+    },
+    "CVE-2026-90091": {
+      "status": "mitigated",
+      "note": "Closing a listening Bluetooth socket while a remote device disconnects can read a channel that was just released, which crashes the phone. The Bluetooth service closes its listening sockets only when it stops or Bluetooth is switched off, so a device in range has to hit that moment. Fixed upstream in 6.1.188.",
+      "date": "2026-12-20",
+      "sources": [
+        "https://git.kernel.org/stable/c/827de6bd2865",
+        "https://git.kernel.org/stable/c/66d6ef18548a",
+        "https://www.cve.org/CVERecord?id=CVE-2026-90091"
+      ]
+    },
+    "CVE-2026-90092": {
+      "status": "mitigated",
+      "note": "A Bluetooth connection arriving while a listening socket is being closed can be queued on that socket after it is freed. The Bluetooth service closes its listening sockets only when it stops or Bluetooth is switched off, so a device in range has to hit that moment. Fixed upstream in 6.1.188.",
+      "date": "2026-12-20",
+      "sources": [
+        "https://git.kernel.org/stable/c/bf61a65c6093",
+        "https://git.kernel.org/stable/c/d4bfa78fd679",
+        "https://www.cve.org/CVERecord?id=CVE-2026-90092"
+      ]
     }
   },
   "extra": [
