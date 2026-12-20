@@ -167,9 +167,11 @@ def test_the_toplevel_listens_and_stops_listening():
     assert "Co-Authored-By" in text
 
 
-def test_pkgbuild_applies_it_last_and_bumps_pkgrel():
+def test_pkgbuild_applies_it_after_the_older_ones_and_bumps_pkgrel():
     pkgbuild = (PHOC / "PKGBUILD").read_text()
     applied = re.findall(r'patch -d phoc\S* -Np1 -i "\$srcdir/(\d{4})-', pkgbuild)
-    assert applied[-1] == "0060"
+    # Later patches (0061 for Adreno) may follow it
+    assert "0060" in applied
+    assert all(n < "0060" for n in applied[:applied.index("0060")])
     assert pkgbuild.count(PATCH.name) == 2
     assert int(re.search(r"^pkgrel=(\d+)$", pkgbuild, re.M).group(1)) >= 36
