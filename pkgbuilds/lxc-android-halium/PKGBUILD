@@ -7,7 +7,7 @@
 # Host udev rules with Android groups follow when the host needs device access (phase 4/5).
 pkgname=lxc-android-halium
 pkgver=0.20261020
-pkgrel=7
+pkgrel=8
 pkgdesc="Start of the Android container on Halium devices (subset of UT lxc-android-config)"
 arch=(any)
 url="https://gitlab.com/ubports/development/core/hybris-support/lxc-android-config"
@@ -20,12 +20,14 @@ source=("git+$url.git#commit=$_commit"
 	lxc-android-config.service
 	var-lib-android-data.mount
 	lxc-android-halium.tmpfiles
-	0001-mount-android-partitions-mnt-as-Android-mounts-it-not-world-writable.patch)
+	0001-mount-android-partitions-mnt-as-Android-mounts-it-not-world-writable.patch
+	boot-completion-in-container.conf)
 sha256sums=('SKIP'
 	'3cf52d8f93b0e507538f4815bc0da5e5c12c732facd67a4d72be9ea02555e5f1'
 	'f19b81d5caddce117155f9a0561a3043a3761b46646cb998dcfdc05f3672e374'
 	'4059a799136f390c1619ca4b388472a878f23c3aca6f4eef2e153dd1060e36a6'
-	'8062692e0bec7efdf869927f5f89cd173472682e5f067fa7b2a9dd7a44a6c3d6')
+	'8062692e0bec7efdf869927f5f89cd173472682e5f067fa7b2a9dd7a44a6c3d6'
+	'7f7cca3e67dd9bfec08c9bcbbf2705318f10d3964e3bdfc75fdfbb65cd45cb15')
 
 prepare() {
 	cd lxc-android-config
@@ -67,6 +69,8 @@ package() {
 	install -d "$pkgdir/$u/multi-user.target.wants"
 	ln -s ../android-set-boot-completion-property.service \
 		"$pkgdir/$u/multi-user.target.wants/android-set-boot-completion-property.service"
+	install -Dm644 "$srcdir/boot-completion-in-container.conf" \
+		"$pkgdir/$u/android-set-boot-completion-property.service.d/pocketarch.conf"
 	install -Dm644 lib/systemd/system/systemd-udevd.service.d/lxc-android-config.conf \
 		"$pkgdir/$u/systemd-udevd.service.d/lxc-android-halium.conf"
 	install -Dm644 usr/lib/systemd/system/systemd-modules-load.service.d/lxc-android-config.conf \
@@ -76,6 +80,12 @@ package() {
 	# build (image/mkimage.sh), not to this package.
 	local l=var/lib/lxc/android
 	install -Dm644 $l/config -t "$pkgdir/$l"
+	# The clock belongs to Linux (systemd-timesyncd). Qualcomm's time_daemon set it from the
+	# PMIC's clock (seconds since its last reset) plus an offset that a fresh Android data
+	# partition does not have: 1970 a few seconds into the container's start, and gpg refused the
+	# keys of the pacman keyring as made in the future (Edge 50 Ultra, 2026-12-20)
+	grep -qx 'lxc.cap.drop = mac_admin mac_override' "$pkgdir/$l/config"
+	sed -i 's/^lxc.cap.drop = mac_admin mac_override$/& sys_time/' "$pkgdir/$l/config"
 	install -Dm755 $l/mount.sh $l/pre-start.sh $l/post-stop.sh -t "$pkgdir/$l"
 	install -Dm755 $l/pre-start.d/* -t "$pkgdir/$l/pre-start.d"
 	# overrides: copied into the container by a pre-start hook; rootfs: /android is bound there
