@@ -1,7 +1,7 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=pocketarch-freigabe
-pkgver=20261220.1635
+pkgver=20261220.2035
 pkgrel=2
 pkgdesc="Approved versions of the packages the Plinius adaptations depend on"
 arch=(aarch64 x86_64)
@@ -183,8 +183,8 @@ conflicts_aarch64=(
 	"spandsp>3.1.2-1"  # linked by pocketarch-pipewire-audio
 	"spdlog>1.17.0-2"  # linked by pocketarch-waybar
 	"sqlite>3.55.0-1"  # linked by biomd
-	"systemd>262.2-1"  # core list
-	"systemd-libs>262.2-1"  # linked by bluebinder
+	"systemd>262.3-1"  # core list
+	"systemd-libs>262.3-1"  # linked by bluebinder
 	"tinysparql>3.12.0-1"  # linked by pocketarch-gnome-usage
 	"udisks2>2.12.1-1"  # linked by pocketarch-gnome-control-center
 	"upower>1.91.6-1"  # linked by pocketarch-gnome-bluetooth
