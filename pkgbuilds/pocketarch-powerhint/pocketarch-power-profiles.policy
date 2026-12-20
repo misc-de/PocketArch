@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- pocketarch-power-profiles: the actions of power-profiles-daemon, so the same clients work.
+     The person at the phone picks a profile (GNOME Settings > Power) and an app may hold one while
+     it needs it (the benchmark app, gsd-power's power saver), without a question; nobody else. -->
+<policyconfig>
+  <vendor>PocketArch</vendor>
+
+  <action id="org.freedesktop.UPower.PowerProfiles.switch-profile">
+    <description>Switch the power profile</description>
+    <description xml:lang="de">Energiemodus wechseln</description>
+    <description xml:lang="es">Cambiar el modo de energía</description>
+    <description xml:lang="fr">Changer le mode d'alimentation</description>
+    <description xml:lang="it">Cambiare la modalità energetica</description>
+    <description xml:lang="nl">Het energieprofiel wisselen</description>
+    <description xml:lang="pl">Zmiana trybu zasilania</description>
+    <description xml:lang="pt">Mudar o modo de energia</description>
+    <description xml:lang="ru">Смена режима питания</description>
+    <message>Authentication is required to switch the power profile</message>
+    <message xml:lang="de">Zum Wechseln des Energiemodus ist eine Legitimierung erforderlich</message>
+    <message xml:lang="es">Se requiere autenticación para cambiar el modo de energía</message>
+    <message xml:lang="fr">Une authentification est nécessaire pour changer le mode d'alimentation</message>
+    <message xml:lang="it">È richiesta l'autenticazione per cambiare la modalità energetica</message>
+    <message xml:lang="nl">Authenticatie is vereist om het energieprofiel te wisselen</message>
+    <message xml:lang="pl">Wymagane jest uwierzytelnienie, aby zmienić tryb zasilania</message>
+    <message xml:lang="pt">É necessária autenticação para mudar o modo de energia</message>
+    <message xml:lang="ru">Для смены режима питания требуется аутентификация</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+
+  <action id="org.freedesktop.UPower.PowerProfiles.hold-profile">
+    <description>Hold a power profile while an app needs it</description>
+    <description xml:lang="de">Einen Energiemodus halten, solange eine App ihn braucht</description>
+    <description xml:lang="es">Mantener un modo de energía mientras una app lo necesite</description>
+    <description xml:lang="fr">Garder un mode d'alimentation tant qu'une app en a besoin</description>
+    <description xml:lang="it">Mantenere una modalità energetica finché un'app ne ha bisogno</description>
+    <description xml:lang="nl">Een energieprofiel vasthouden zolang een app het nodig heeft</description>
+    <description xml:lang="pl">Utrzymanie trybu zasilania, dopóki aplikacja go potrzebuje</description>
+    <description xml:lang="pt">Manter um modo de energia enquanto uma app precisar dele</description>
+    <description xml:lang="ru">Удержание режима питания, пока он нужен приложению</description>
+    <message>Authentication is required to hold a power profile</message>
+    <message xml:lang="de">Zum Halten eines Energiemodus ist eine Legitimierung erforderlich</message>
+    <message xml:lang="es">Se requiere autenticación para mantener un modo de energía</message>
+    <message xml:lang="fr">Une authentification est nécessaire pour garder un mode d'alimentation</message>
+    <message xml:lang="it">È richiesta l'autenticazione per mantenere una modalità energetica</message>
+    <message xml:lang="nl">Authenticatie is vereist om een energieprofiel vast te houden</message>
+    <message xml:lang="pl">Wymagane jest uwierzytelnienie, aby utrzymać tryb zasilania</message>
+    <message xml:lang="pt">É necessária autenticação para manter um modo de energia</message>
+    <message xml:lang="ru">Для удержания режима питания требуется аутентификация</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+</policyconfig>

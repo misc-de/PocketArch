@@ -1,4 +1,4 @@
-# plinius-benchmark, the app: points and texts, the runs it keeps, which disk holds the user's
+# pocketarch-benchmark, the app: points and texts, the runs it keeps, which disk holds the user's
 # files, and the window with real GTK 4 widgets in a process of its own (the test run may have
 # GTK 3 loaded) against gtk4-broadwayd: a stand-in prints the values of each part, a real Unix
 # socket those of the NPU. Whole runs, parts that fail, crash, hang or cannot start, stopping,
@@ -20,13 +20,13 @@ import desktop_fakes as fakes
 from conftest import PKG
 
 DIR = PKG / "pocketarch-benchmark"
-APP = DIR / "plinius-benchmark.py"
+APP = DIR / "pocketarch-benchmark.py"
 LANGS = ("de", "es", "fr", "it", "nl", "pl", "pt", "ru")
 
 
 @pytest.fixture(scope="module")
 def mod():
-    return fakes.load_gui(APP, "plinius_benchmark_under_test")
+    return fakes.load_gui(APP, "pocketarch_benchmark_under_test")
 
 
 @pytest.fixture
@@ -183,7 +183,28 @@ def test_runs_that_cannot_be_saved(mod, tmp_path, capsys):
     (tmp_path / "file").write_text("")
     runs = mod.Runs(str(tmp_path / "file" / "runs.json"))
     runs.add({"date": "a", "values": {}})
-    assert len(runs.runs) == 1 and "plinius-benchmark: " in capsys.readouterr().err
+    assert len(runs.runs) == 1 and "pocketarch-benchmark: " in capsys.readouterr().err
+
+
+def test_runs_of_the_old_name_come_along(mod, tmp_path, capsys, monkeypatch):
+    data, cache = tmp_path / "data", tmp_path / "cache"
+    (data / "plinius-benchmark").mkdir(parents=True)
+    (data / "plinius-benchmark" / "runs.json").write_text("[1]")
+    (cache / "plinius-benchmark" / "storage").mkdir(parents=True)
+    mod.take_over_old_runs(str(data), str(cache))
+    assert (data / "pocketarch-benchmark" / "runs.json").read_text() == "[1]"
+    assert not (data / "plinius-benchmark").exists() and not (cache / "plinius-benchmark").exists()
+    # Once taken over, the runs of the new name stay as they are
+    (data / "plinius-benchmark").mkdir()
+    mod.take_over_old_runs(str(data), str(cache))
+    assert (data / "plinius-benchmark").is_dir() and (data / "pocketarch-benchmark" / "runs.json").read_text() == "[1]"
+    # Nothing to take over; or the move fails, and the app starts anyway
+    mod.take_over_old_runs(str(tmp_path / "nothing"), str(tmp_path / "nothing"))
+    (data / "pocketarch-benchmark" / "runs.json").unlink()
+    (data / "pocketarch-benchmark").rmdir()
+    monkeypatch.setattr(mod.os, "rename", lambda a, b: (_ for _ in ()).throw(OSError("Read-only file system")))
+    mod.take_over_old_runs(str(data), str(cache))
+    assert "pocketarch-benchmark: Read-only file system" in capsys.readouterr().err
 
 
 # --- the window -------------------------------------------------------------------------------------------
@@ -221,6 +242,9 @@ from gi.repository import Adw, Gio, GLib, Gtk
 bm.RUNNER, bm.NPU_SOCKET = HERE + "/runner", HERE + "/npu.sock"
 said = {}
 bm.storage_text = lambda directory: "Disk" if os.path.isdir(directory) else ""
+# The power profile: what the window asks for, never the host's system bus
+held = []
+bm.PerformanceHold = type("Hold", (), {"hold": lambda s: held.append("hold"), "release": lambda s: held.append("release")})
 
 # The measuring program: prints the references of its part; HERE/<part> holds another script
 with open(bm.RUNNER, "w") as f:
@@ -282,6 +306,7 @@ def scenes(app):
         said["done"] = [w.total.get_label(), button.get_label(), rows(w)]
         said["sort"] = w.rows["cpu"].labels["cpu-single-sort"].get_label()
         said["inhibited"] = list(inhibited)
+        said["held"] = list(held)
         said["earlier"] = [w.earlier.get_visible(), len(w.earlier_rows)]
         os.unlink(bm.NPU_SOCKET)
         serve(False)
@@ -337,7 +362,7 @@ def scenes(app):
         button.emit("clicked")
         process.wait(None)
         said["stopped"] = [process.get_if_signaled(), w.measurement is None, rows(w)["memory"], button.get_label(),
-                           len(w.runs.runs), list(inhibited)]
+                           len(w.runs.runs), list(inhibited), list(held)]
         # And while the NPU measures, by closing the window
         os.unlink(HERE + "/memory.sh")
         serve(True)
@@ -389,7 +414,7 @@ def test_window_whole_run(screen, tmp_path):
     said, stderr, here = play(screen, tmp_path, "run")
     assert said["start"] == ["–", "_Start", ["–", ""], "Takes about a minute. Close other apps first."]
     assert said["actions"] == [False, False]
-    assert said["calls"] == ["cpu", "memory", f"storage {here}/cache/plinius-benchmark", "gpu", ""]
+    assert said["calls"] == ["cpu", "memory", f"storage {here}/cache/pocketarch-benchmark", "gpu", ""]
     total, button, rows = said["done"]
     assert total.replace(",", "") == "1000" and button == "_Start"
     assert {k: v[0].replace(",", "") for k, v in rows.items()} == dict.fromkeys(("cpu", "memory", "storage", "gpu", "npu"), "1000")
@@ -400,6 +425,8 @@ def test_window_whole_run(screen, tmp_path):
     assert said["sort"] == "14.3 million numbers/s"
     # The screen stays on (idle 8, suspend 4), and may go off again afterwards
     assert said["inhibited"] == [12, 7]
+    # Performance while it measures, released at the end
+    assert said["held"] == ["hold", "release"]
     assert said["earlier"] == [False, 0] and said["earlier again"] == [True, 1]
     assert said["copied"].startswith("Benchmark · ") and "Mali <1>" in said["copied"]
     assert said["kept"] == 2 and said["cleared"] == [0, "–", False]
@@ -434,14 +461,132 @@ def test_window_stop(screen, tmp_path):
     said, _stderr, _here = play(screen, tmp_path, "stop")
     assert said["running"] == ["Writing", True, False, ["–", "Waiting"], "…"]
     # The measuring program is gone, the window as before the run, nothing is kept
-    assert said["stopped"] == [True, True, ["–", ""], "_Start", 0, [12, 7]]
+    assert said["stopped"] == [True, True, ["–", ""], "_Start", 0, [12, 7], ["hold", "release"]]
     assert said["closed"] == [True, True]
+
+
+# --- the power profile ---------------------------------------------------------------------------------
+
+HOLD_DRIVER = r"""
+import importlib.util, json, os, sys
+APP, SCENE = sys.argv[1:3]
+spec = importlib.util.spec_from_file_location("benchmark", APP)
+bm = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(bm)
+from gi.repository import Gio, GLib
+
+NAME, PATH, IFACE = bm.POWER_PROFILES
+XML = f'''<node><interface name='{IFACE}'>
+<method name='HoldProfile'><arg type='s' direction='in'/><arg type='s' direction='in'/><arg type='s' direction='in'/>
+ <arg type='u' direction='out'/></method>
+<method name='ReleaseProfile'><arg type='u' direction='in'/></method>
+<property name='Profiles' type='aa{{sv}}' access='read'/></interface></node>'''
+calls = []
+address = os.environ["TEST_BUS"]
+flags = Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION
+service = Gio.DBusConnection.new_for_address_sync(address, flags, None, None)
+profiles = ["power-saver", "balanced"] + (["performance"] if SCENE != "no performance" else [])
+
+def on_call(conn, sender, path, iface, method, params, invocation):
+    calls.append([method, *params.unpack()])
+    if method == "HoldProfile" and SCENE == "refused":
+        invocation.return_dbus_error("org.freedesktop.DBus.Error.AccessDenied", "Not allowed")
+    else:
+        invocation.return_value(GLib.Variant("(u)", (7,)) if method == "HoldProfile" else None)
+
+def on_get(conn, sender, path, iface, prop):
+    return GLib.Variant("aa{sv}", [{"Profile": GLib.Variant("s", p)} for p in profiles])
+
+if SCENE != "no service":
+    service.register_object(PATH, Gio.DBusNodeInfo.new_for_xml(XML).interfaces[0], on_call, on_get, None)
+    service.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "RequestName",
+                      GLib.Variant("(su)", (NAME, 0)), None, Gio.DBusCallFlags.NONE, 5000, None)
+
+def bus():
+    if SCENE == "no bus":
+        raise GLib.Error("Could not connect")
+    return Gio.DBusConnection.new_for_address_sync(address, flags, None, None)
+
+def settle():
+    context = GLib.MainContext.default()
+    for _i in range(40):
+        while context.iteration(False):
+            pass
+        GLib.usleep(10000)
+
+h = bm.PerformanceHold(get_bus=bus)
+if SCENE == "released early":
+    # The run ends between the answer about the profiles and the one about the hold
+    on_profiles = h.on_profiles
+    h.on_profiles = lambda bus, result: (on_profiles(bus, result), h.release())
+h.hold()
+if SCENE == "stopped at once":
+    h.release()  # before the profiles are known
+settle()
+said = {"held": list(calls), "cookie": h.cookie}
+h.release()
+settle()
+said["calls"] = calls
+print("SAID " + json.dumps(said))
+"""
+
+
+@pytest.fixture
+def private_bus(tmp_path):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "daemons-hw"))
+    from dhw_daemon_bus import PrivateBus
+    bus = PrivateBus(tmp_path)
+    yield bus.address
+    bus.close()
+
+
+def hold_scene(tmp_path, address, scene):
+    driver = tmp_path / "hold.py"
+    driver.write_text(HOLD_DRIVER)
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "LC_ALL": "C.UTF-8", "TEST_BUS": address,
+           "DBUS_SYSTEM_BUS_ADDRESS": "unix:path=/nonexistent"}
+    r = subprocess.run([sys.executable, str(driver), str(APP), scene], env=env, capture_output=True, text=True,
+                       timeout=60)
+    if "Namespace Adw not available" in r.stderr or "Namespace Gtk not available" in r.stderr:
+        pytest.skip("no GTK 4 or libadwaita on the host")
+    said = [line for line in r.stdout.splitlines() if line.startswith("SAID ")]
+    assert said and "Traceback" not in r.stderr, r.stderr
+    return json.loads(said[0][5:]), r.stderr
+
+
+def test_performance_held_while_measuring(tmp_path, private_bus):
+    said, _stderr = hold_scene(tmp_path, private_bus, "hold")
+    assert said["held"] == [["HoldProfile", "performance", "Measuring", "org.pocketarch.Benchmark"]]
+    assert said["cookie"] == 7
+    assert said["calls"][1:] == [["ReleaseProfile", 7]]
+
+
+def test_performance_released_when_the_run_ends_first(tmp_path, private_bus):
+    said, _stderr = hold_scene(tmp_path, private_bus, "released early")
+    # The answer came after the run: released right away
+    assert said["held"] == [["HoldProfile", "performance", "Measuring", "org.pocketarch.Benchmark"], ["ReleaseProfile", 7]]
+    assert said["cookie"] is None and len(said["calls"]) == 2
+
+
+@pytest.mark.parametrize("scene", ["no performance", "no service", "stopped at once"])
+def test_no_performance_profile_nothing_held(tmp_path, private_bus, scene):
+    # The Plinius has no Performance; a phone without the service has no profiles at all; a run
+    # that ends at once holds nothing
+    said, stderr = hold_scene(tmp_path, private_bus, scene)
+    assert said["calls"] == [] and said["cookie"] is None and stderr == ""
+
+
+@pytest.mark.parametrize("scene, message", [("refused", "no Performance profile: "), ("no bus", "no system bus: ")])
+def test_performance_refused(tmp_path, private_bus, scene, message):
+    said, stderr = hold_scene(tmp_path, private_bus, scene)
+    assert said["cookie"] is None and f"pocketarch-benchmark: {message}" in stderr
+    assert [c[0] for c in said["calls"]] in (["HoldProfile"], [])
 
 
 # --- the package -------------------------------------------------------------------------------------------
 
 def test_translations_complete():
-    pot = subprocess.run(["msgattrib", "--no-obsolete", str(DIR / "plinius-benchmark.pot")], capture_output=True, text=True)
+    pot = subprocess.run(["msgattrib", "--no-obsolete", str(DIR / "pocketarch-benchmark.pot")], capture_output=True, text=True)
     if pot.returncode:
         pytest.skip("no gettext")
     fresh = subprocess.run(["xgettext", "-L", "Python", "--from-code=UTF-8", "--keyword=_", "-o", "-", str(APP)],
@@ -450,14 +595,14 @@ def test_translations_complete():
         return set(re.findall(r'^msgid ((?:".*"\n)+)', text, re.M))
     assert ids(fresh) == ids(pot.stdout)
     for lang in LANGS:
-        r = subprocess.run(["msgcmp", str(DIR / f"{lang}.po"), str(DIR / "plinius-benchmark.pot")], capture_output=True, text=True)
+        r = subprocess.run(["msgcmp", str(DIR / f"{lang}.po"), str(DIR / "pocketarch-benchmark.pot")], capture_output=True, text=True)
         assert r.returncode == 0, r.stderr
-        desktop = (DIR / "org.plinius.Benchmark.desktop").read_text()
+        desktop = (DIR / "org.pocketarch.Benchmark.desktop").read_text()
         assert f"\nName[{lang}]=" in desktop and f"\nComment[{lang}]=" in desktop
 
 
 def test_own_icons_are_packaged():
-    names = set(re.findall(r'"((?:org\.plinius|plinius-benchmark)[\w.-]*-symbolic)"', APP.read_text()))
+    names = set(re.findall(r'"((?:org\.pocketarch|pocketarch-benchmark)[\w.-]*-symbolic)"', APP.read_text()))
     assert len(names) == 3
     for name in names:
         assert (DIR / f"{name}.svg").is_file()

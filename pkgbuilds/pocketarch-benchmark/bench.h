@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// plinius-benchmark-run: one file per part of the phone, each with one entry point.
+// pocketarch-benchmark-run: one file per part of the phone, each with one entry point.
 #ifndef BENCH_H
 #define BENCH_H
 

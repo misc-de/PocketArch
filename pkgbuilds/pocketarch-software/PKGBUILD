@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-software
 pkgver=0.12
-pkgrel=48
+pkgrel=49
 pkgdesc="Install phone-ready apps and update the whole system, without partial upgrades"
 arch=(any)
 # The app icon is GNOME Software's (GPL-2.0-or-later), renamed so it does not clash with an
@@ -87,6 +87,7 @@ _weather_radar=ae5dd7c087baa645dbb7fbef77fb6d2b82bd4f57
 # check read the old name until then. ALARM's [aur] is off: dropped once (this update, a new
 # installation); plinius-pkg aur-enable / aur-disable turn it on and off for Settings (polkit
 # actions of their own).
+# 0.12-49: Benchmark is org.pocketarch.Benchmark (pocketarch-benchmark 0.1-4).
 depends=(python python-gobject gtk4 libadwaita appstream archlinux-appstream-data libsoup3 glycin
 	pacman pacman-contrib fakeroot polkit systemd util-linux pocketarch-freigabe gnupg)
 makedepends=(gettext librsvg)
@@ -114,7 +115,7 @@ source=(plinius-software
 	"net.dunevent.Salutations.svg::https://raw.githubusercontent.com/ajdunevent/Salutations/$_salutations/crates/salutations/data/icons/scalable/apps/net.dunevent.Salutations.svg"
 	"de.cais.Warnings.svg::https://raw.githubusercontent.com/misc-de/Warnings/$_warnings/data/icons/de.cais.Warnings.svg"
 	"de.cais.WeatherRadar.svg::https://raw.githubusercontent.com/misc-de/WeatherRadar/$_weather_radar/data/icons/de.cais.WeatherRadar.svg"
-	org.plinius.Benchmark.svg
+	org.pocketarch.Benchmark.svg
 	de.po fr.po es.po it.po pt.po nl.po pl.po ru.po
 	LICENSE)
 sha256sums=('a000d6735def642136183556b27ec0f14dffef11843470185158d88c7ca92802'
@@ -125,7 +126,7 @@ sha256sums=('a000d6735def642136183556b27ec0f14dffef11843470185158d88c7ca92802'
 	'2e46749f2b1cd7cc33592ae8aa29e83d1997aa88ed1bd0fa9bca652fe0a203db'
 	'715abd83dfada7330f52fdafdf749e6ab085199371fee035267924183762e84a'
 	'68accc620ff01a76f75d39006043a67e44d24ba3f0837f2b5dec2a8dceb73073'
-	'a68f37e644b1f3e16c1cf379a13f3e4f1c5493e7f554b8ac3c83806e49ca4f3f'
+	'9d06e94a1848ad2affa9e81e4284f8a0c5f8eef2274a6b04bb483fe1906f8388'
 	'adf3bb4d26fe431894ad431637705c653e7d59db60b76e74ef4b63daf41344a5'
 	'6ce45cbfa94718c6f7c825a85d52ead6921e94fd6364ae2663f73ea0457efd5a'
 	'9e9a2d4e481d348d6c8bbc92127d085008bfa028a0fb3c893568719424734b07'
@@ -159,7 +160,7 @@ build() {
 		rsvg-convert -w $s -h $s -o "salutations-$s.png" net.dunevent.Salutations.svg
 		rsvg-convert -w $s -h $s -o "warnings-$s.png" de.cais.Warnings.svg
 		rsvg-convert -w $s -h $s -o "weather-radar-$s.png" de.cais.WeatherRadar.svg
-		rsvg-convert -w $s -h $s -o "benchmark-$s.png" org.plinius.Benchmark.svg
+		rsvg-convert -w $s -h $s -o "benchmark-$s.png" org.pocketarch.Benchmark.svg
 	done
 }
 
@@ -181,7 +182,7 @@ package() {
 		install -Dm644 "weather-radar-$s.png" \
 			"$pkgdir/usr/share/swcatalog/icons/plinius/${s}x$s/de.cais.WeatherRadar.png"
 		install -Dm644 "benchmark-$s.png" \
-			"$pkgdir/usr/share/swcatalog/icons/plinius/${s}x$s/org.plinius.Benchmark.png"
+			"$pkgdir/usr/share/swcatalog/icons/plinius/${s}x$s/org.pocketarch.Benchmark.png"
 	done
 	install -Dm644 org.plinius.Software.desktop -t "$pkgdir/usr/share/applications"
 	install -Dm644 org.plinius.Software.service -t "$pkgdir/usr/share/dbus-1/services"

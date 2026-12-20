@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
-// plinius-benchmark-run: measures one part of the phone and prints the values (bench-util.h).
+// pocketarch-benchmark-run: measures one part of the phone and prints the values (bench-util.h).
 // The app runs it once per part, so a crash in a driver costs one part and not the window.
 //
-// Usage: plinius-benchmark-run [-s seconds] [-m megabytes] cpu | memory | storage DIRECTORY | gpu
+// Usage: pocketarch-benchmark-run [-s seconds] [-m megabytes] cpu | memory | storage DIRECTORY | gpu
 //   -s  how long each single test runs (1.5)
 //   -m  size of the memory blocks per core (64) or of the test file (512)
 #include "bench.h"

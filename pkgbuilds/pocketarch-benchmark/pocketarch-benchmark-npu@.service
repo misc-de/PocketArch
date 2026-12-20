@@ -3,7 +3,7 @@ Description=Benchmark of the NPU
 CollectMode=inactive-or-failed
 
 [Service]
-ExecStart=/usr/lib/plinius-benchmark/plinius-benchmark-npu
+ExecStart=/usr/lib/pocketarch-benchmark/pocketarch-benchmark-npu
 # The results go to whoever connected; nothing is read from them
 StandardInput=null
 StandardOutput=socket

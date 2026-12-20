@@ -40,6 +40,7 @@ project has one of its own.
 | Charging | sysfs of MediaTek's charger and the Qi chip | `plinius-charge` |
 | Video | V4L2 `mtk-vcodec-dec`/`-enc`, the MDP | `mt6878-vdec` |
 | Power hints | AIDL `IPower` v4 | `pocketarch-powerhint` |
+| Power profiles | Android system properties per device | `pocketarch-powerhint` (`pocketarch-power-profiles`) |
 
 ## The Android container
 
@@ -547,6 +548,27 @@ minimum clock of both CPU clusters, the DRAM operating point and the foreground'
 `pocketarch-powerhint` sets `Mode::LAUNCH` when an app starts, seen as a new `app-*.scope` or
 `app-*.slice` in a user's `app.slice` (inotify), and limits how long starts in a row keep it on.
 Loading GTK 4 and libadwaita, as an app does when it starts, takes about a fifth less with it.
+
+## Power profiles
+
+GNOME Settings (Power › Power Mode) offers Power Saver, Balanced and Performance through
+power-profiles-daemon's D-Bus interface (`org.freedesktop.UPower.PowerProfiles`), served by
+`pocketarch-power-profiles` from `pocketarch-powerhint`. What a profile does comes from the device
+package: files in `/usr/share/pocketarch-power-profiles/` name Android system properties per profile,
+set through the container's property service; a property one profile names goes back to the
+vendor's default (empty) in the others. Power Saver and Balanced are always offered, Performance only
+where a device file fills it in. The Plinius has none, so it offers two profiles that switch nothing
+on the phone; apps and the automatic power saver of gsd-power still follow them.
+
+On the Motorola Edge 50 Ultra (`ctwo-device`), Performance sets `vendor.thermal.mode=perf`.
+Motorola's thermal-engine then throttles from 45 °C (CPU) and 48 °C (GPU) on the back instead of
+38 °C; the shutdown at 68 °C stays. Measured: one core about 31 % faster, the GPU 36 to 50 %.
+
+Apps may hold a profile while they need it, as with power-profiles-daemon: the benchmark app holds
+Performance while it measures. A held Power Saver wins over a held Performance; a hold ends when its
+app releases it or leaves the bus, or when the user picks a profile. Only the user's pick is kept
+across restarts. When the service stops, the properties go back to the vendor's defaults; when the
+container restarts, they are set again.
 
 The vendor's init scripts pin CPU and memory clocks to their maximum until `sys.boot_completed`;
 `lxc-android-halium` sets that property once the display manager runs.

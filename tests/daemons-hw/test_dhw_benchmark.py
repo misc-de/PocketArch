@@ -1,4 +1,4 @@
-# plinius-benchmark: the measuring programs. The parts run for real on the host, only briefly and
+# pocketarch-benchmark: the measuring programs. The parts run for real on the host, only briefly and
 # with small blocks: every announced value comes out once, in order and above zero, and what cannot
 # be measured ends with an error line instead of a number (a file system that lives in the page
 # cache, no memory, no space, no driver). The small programs of the CPU part are checked for right
@@ -41,7 +41,7 @@ def areas():
     # GTK 4 in a process of its own, this one may have GTK 3
     code = ("import json, runpy, sys; app = runpy.run_path(sys.argv[1], run_name='benchmark'); "
             "print(json.dumps({a.key: [t.key for t in a.tests] for a in app['make_areas']()}))")
-    r = subprocess.run([sys.executable, "-c", code, str(DIR / "plinius-benchmark.py")], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, "-c", code, str(DIR / "pocketarch-benchmark.py")], capture_output=True, text=True)
     if "Namespace" in r.stderr and r.returncode:
         pytest.skip("no GTK 4 or libadwaita on the host")
     assert r.returncode == 0, r.stderr
@@ -50,8 +50,8 @@ def areas():
 
 @pytest.fixture(scope="module")
 def runner(tmp_path_factory):
-    out = tmp_path_factory.mktemp("bench") / "plinius-benchmark-run"
-    return compile_c(out, [DIR / "plinius-benchmark-run.c", *(DIR / p for p in PARTS)],
+    out = tmp_path_factory.mktemp("bench") / "pocketarch-benchmark-run"
+    return compile_c(out, [DIR / "pocketarch-benchmark-run.c", *(DIR / p for p in PARTS)],
                      flags=["-lm"], pkgs=["egl", "glesv2"])
 
 
@@ -355,7 +355,7 @@ def npu(tmp_path_factory):
     inc.mkdir()
     (inc / "plinius-tflite.h").symlink_to(PKG / "mt6878-tflite" / "plinius-tflite.h")
     (out / "fake.c").write_text(FAKE_TFLITE)
-    return compile_c(out / "npu", [DIR / "plinius-benchmark-npu.c", out / "fake.c"], flags=[f"-I{inc}"])
+    return compile_c(out / "npu", [DIR / "pocketarch-benchmark-npu.c", out / "fake.c"], flags=[f"-I{inc}"])
 
 
 def models(path, int8="ok", float32="ok"):
@@ -392,13 +392,13 @@ def test_npu_without_models(npu, tmp_path):
 
 def test_npu_service():
     """Root only in its sandbox, one measurement at a time, only for the phone's user."""
-    service = (DIR / "plinius-benchmark-npu@.service").read_text().splitlines()
+    service = (DIR / "pocketarch-benchmark-npu@.service").read_text().splitlines()
     for line in ("CapabilityBoundingSet=", "NoNewPrivileges=yes", "StandardInput=null", "StandardOutput=socket",
                  "DevicePolicy=closed", "PrivateNetwork=yes", "ProtectSystem=strict"):
         assert line in service
-    socket = (DIR / "plinius-benchmark-npu.socket").read_text().splitlines()
+    socket = (DIR / "pocketarch-benchmark-npu.socket").read_text().splitlines()
     for line in ("Accept=yes", "MaxConnections=1", "SocketMode=0660", "SocketGroup=video"):
         assert line in socket
-    app = (DIR / "plinius-benchmark.py").read_text()
-    assert 'NPU_SOCKET = "/run/plinius-benchmark-npu.sock"' in app
-    assert "ListenStream=/run/plinius-benchmark-npu.sock" in socket
+    app = (DIR / "pocketarch-benchmark.py").read_text()
+    assert 'NPU_SOCKET = "/run/pocketarch-benchmark-npu.sock"' in app
+    assert "ListenStream=/run/pocketarch-benchmark-npu.sock" in socket

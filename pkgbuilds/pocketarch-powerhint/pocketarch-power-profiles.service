@@ -1,0 +1,43 @@
+[Unit]
+Description=Power profiles (Power Saver, Balanced, Performance) for GNOME Settings > Power
+
+[Service]
+Type=dbus
+BusName=org.freedesktop.UPower.PowerProfiles
+ExecStart=/usr/lib/pocketarch-powerhint/pocketarch-power-profiles
+Restart=on-failure
+RestartSec=3
+# The profile picked in GNOME Settings
+StateDirectory=pocketarch-power-profiles
+
+# Sandbox (docs/DIENSTE-HAERTEN.md): root without capabilities, as plinius-charge (a dynamic user
+# could not own a name of the system bus). It sets Android properties through the container's
+# property socket (/dev/socket/property_service, open to every user) and asks polkit over D-Bus.
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateIPC=yes
+PrivateNetwork=yes
+DevicePolicy=closed
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

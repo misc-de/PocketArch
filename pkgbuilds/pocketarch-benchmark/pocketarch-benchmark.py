@@ -2,11 +2,12 @@
 # SPDX-License-Identifier: MIT
 """Benchmark: how fast the phone's processor, memory, storage, graphics and neural unit are.
 
-The measuring is done by plinius-benchmark-run, one process per part, and for the neural unit by a
-service behind a socket (plinius-benchmark-npu.socket), as its device belongs to root. Both print
+The measuring is done by pocketarch-benchmark-run, one process per part, and for the neural unit by a
+service behind a socket (pocketarch-benchmark-npu.socket), as its device belongs to root. Both print
 one line per value (bench-util.h). Every value is compared with that of a Volla Phone Plinius, which
 gives 1000 points; a part has the geometric mean of its values, the phone that of its parts. The
-runs are kept on the phone (~/.local/share/plinius-benchmark/runs.json).
+runs are kept on the phone (~/.local/share/pocketarch-benchmark/runs.json). While it measures, the app
+holds the Performance power profile where the phone has one (PerformanceHold).
 """
 
 import collections
@@ -16,6 +17,7 @@ import json
 import locale
 import math
 import os
+import shutil
 import sys
 
 import gi
@@ -24,9 +26,9 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
-APP_ID = "org.plinius.Benchmark"
-RUNNER = "/usr/lib/plinius-benchmark/plinius-benchmark-run"
-NPU_SOCKET = "/run/plinius-benchmark-npu.sock"
+APP_ID = "org.pocketarch.Benchmark"
+RUNNER = "/usr/lib/pocketarch-benchmark/pocketarch-benchmark-run"
+NPU_SOCKET = "/run/pocketarch-benchmark-npu.sock"
 CPU_DIR = "/sys/devices/system/cpu"
 BLOCK_DIR = "/sys/dev/block"
 REFERENCE_POINTS = 1000
@@ -35,7 +37,7 @@ SHOW_RUNS = 10
 # No line for this long: the part hangs (a driver), the next one gets its turn. The longest silence
 # is the writing of the test file to a slow memory card.
 SILENCE_S = 120
-_ = gettext.translation("plinius-benchmark", fallback=True).gettext
+_ = gettext.translation("pocketarch-benchmark", fallback=True).gettext
 
 # title and note are shown; reference is the value of a Volla Phone Plinius, None: shown without points
 Test = collections.namedtuple("Test", "key title note unit reference lower_is_better", defaults=(False,))
@@ -54,8 +56,8 @@ def make_areas():
     cpu = [Test(f"cpu-single-{key}", title, one, unit, single, False) for key, title, unit, single, _m in programs]
     cpu += [Test(f"cpu-multi-{key}", title, every, unit, multi, False) for key, title, unit, _s, multi in programs]
     return [
-        Area("cpu", _("Processor"), "plinius-benchmark-cpu-symbolic", cpu),
-        Area("memory", _("Memory"), "plinius-benchmark-memory-symbolic", [
+        Area("cpu", _("Processor"), "pocketarch-benchmark-cpu-symbolic", cpu),
+        Area("memory", _("Memory"), "pocketarch-benchmark-memory-symbolic", [
             Test("memory-read", _("Reading"), "", gigabytes, 15.9),
             Test("memory-write", _("Writing"), "", gigabytes, 15.4),
             Test("memory-copy", _("Copying"), "", gigabytes, 6.48),
@@ -70,7 +72,7 @@ def make_areas():
             Test("gpu-shading", _("Lighting and Color"), _("Computed for every pixel"), frames, 41.3),
             Test("gpu-texture", _("Textures"), "", _("gigapixels/s"), 6.67),
             Test("gpu-compute", _("Computing"), "", "GFLOPS", 236)]),
-        Area("npu", _("Neural Unit"), "plinius-benchmark-npu-symbolic", [
+        Area("npu", _("Neural Unit"), "pocketarch-benchmark-npu-symbolic", [
             Test("npu-int8", _("Image Recognition"), _("8-bit integers"), pictures, 830),
             Test("npu-float16", _("Image Recognition"), _("16-bit floating point"), pictures, 280),
             Test("npu-cpu", _("Image Recognition"), _("8-bit integers, on the processor for comparison"), pictures, None)]),
@@ -202,6 +204,17 @@ def valid_run(run):
             and isinstance(run.get("details", {}), dict))
 
 
+def take_over_old_runs(data, cache):
+    """Named plinius-benchmark before: its runs come along, its leftovers of the storage test go."""
+    old, new = os.path.join(data, "plinius-benchmark"), os.path.join(data, "pocketarch-benchmark")
+    if os.path.isdir(old) and not os.path.exists(new):
+        try:
+            os.rename(old, new)
+        except OSError as e:
+            print(f"pocketarch-benchmark: {e}", file=sys.stderr)
+    shutil.rmtree(os.path.join(cache, "plinius-benchmark"), ignore_errors=True)
+
+
 class Runs:
     """The last runs, oldest first."""
 
@@ -221,7 +234,7 @@ class Runs:
                 json.dump(self.runs, f, indent=1)
             os.replace(self.path + ".new", self.path)
         except OSError as e:
-            print(f"plinius-benchmark: {e}", file=sys.stderr)
+            print(f"pocketarch-benchmark: {e}", file=sys.stderr)
 
     def add(self, run):
         self.runs = [*self.runs, run][-KEEP_RUNS:]
@@ -233,6 +246,61 @@ class Runs:
 
 
 # --- measuring ----------------------------------------------------------------------------------------------
+POWER_PROFILES = ("org.freedesktop.UPower.PowerProfiles", "/org/freedesktop/UPower/PowerProfiles",
+                  "org.freedesktop.UPower.PowerProfiles")
+
+
+class PerformanceHold:
+    """Holds the Performance power profile while the app measures (pocketarch-power-profiles, as
+    power-profiles-daemon does for games): on the Edge 50 Ultra its thermal rules throttle only from
+    45 °C instead of 38 °C on the back. Without the service or without the profile (the Plinius)
+    nothing happens; the hold ends with release() or when the app leaves the bus."""
+
+    def __init__(self, get_bus=lambda: Gio.bus_get_sync(Gio.BusType.SYSTEM, None)):
+        self.get_bus = get_bus
+        self.bus = self.cookie = None
+        self.wanted = False
+
+    def call(self, method, parameters, reply, callback, interface=POWER_PROFILES[2]):
+        name, path, _iface = POWER_PROFILES
+        self.bus.call(name, path, interface, method, parameters, reply and GLib.VariantType(reply),
+                      Gio.DBusCallFlags.NONE, -1, None, callback)
+
+    def hold(self):
+        self.wanted = True
+        try:
+            self.bus = self.bus or self.get_bus()
+        except GLib.Error as e:
+            print(f"pocketarch-benchmark: no system bus: {e.message}", file=sys.stderr)
+            return
+        self.call("Get", GLib.Variant("(ss)", (POWER_PROFILES[2], "Profiles")), "(v)", self.on_profiles,
+                  "org.freedesktop.DBus.Properties")
+
+    def on_profiles(self, bus, result):
+        try:
+            profiles = bus.call_finish(result).unpack()[0]
+        except GLib.Error:
+            return  # no power profiles on this phone
+        if self.wanted and any(p.get("Profile") == "performance" for p in profiles):
+            self.call("HoldProfile", GLib.Variant("(sss)", ("performance", "Measuring", APP_ID)), "(u)", self.on_held)
+
+    def on_held(self, bus, result):
+        try:
+            cookie = bus.call_finish(result).unpack()[0]
+        except GLib.Error as e:
+            print(f"pocketarch-benchmark: no Performance profile: {e.message}", file=sys.stderr)
+            return
+        self.cookie = cookie
+        if not self.wanted:  # the run ended before the answer came
+            self.release()
+
+    def release(self):
+        self.wanted = False
+        if self.cookie is not None:
+            self.call("ReleaseProfile", GLib.Variant("(u)", (self.cookie,)), None, None)
+            self.cookie = None
+
+
 def parse_line(line):
     """("result", key, value), ("info", key, text), ("error", text, None), or None: drivers print too."""
     kind, _sep, rest = line.partition(" ")
@@ -272,7 +340,7 @@ class Measurement:
         try:
             source = self.connect() if self.area.key == "npu" else self.spawn(self.area.key)
         except GLib.Error as e:
-            print(f"plinius-benchmark: {e.message}", file=sys.stderr)
+            print(f"pocketarch-benchmark: {e.message}", file=sys.stderr)
             self.error = "The NPU cannot be used" if self.area.key == "npu" else e.message
             self.finish()
             return
@@ -399,6 +467,7 @@ class Window(Adw.ApplicationWindow):
         self.app, self.runs, self.directory = app, runs, directory
         self.areas = make_areas()
         self.measurement, self.inhibited, self.run = None, 0, None
+        self.performance = PerformanceHold()
 
         view = Adw.ToolbarView()
         header = Adw.HeaderBar()
@@ -507,6 +576,7 @@ class Window(Adw.ApplicationWindow):
         # With the screen off the phone would go to sleep
         self.inhibited = self.app.inhibit(self, Gtk.ApplicationInhibitFlags.IDLE
                                           | Gtk.ApplicationInhibitFlags.SUSPEND, _("Measuring"))
+        self.performance.hold()
         # Before its first callback: a part that cannot start ends right away
         self.measurement = True
         self.show_button()
@@ -516,6 +586,7 @@ class Window(Adw.ApplicationWindow):
 
     def release(self):
         self.measurement = None
+        self.performance.release()
         if self.inhibited:
             self.app.uninhibit(self.inhibited)
             self.inhibited = 0
@@ -553,7 +624,7 @@ class Window(Adw.ApplicationWindow):
             # A driver that crashed ends without a word
             error = "No answer"
         if error is not None:
-            print(f"plinius-benchmark: {area.key}: {error}", file=sys.stderr)
+            print(f"pocketarch-benchmark: {area.key}: {error}", file=sys.stderr)
             self.run["errors"][area.key] = messages().get(error, _("The test failed"))
         self.rows[area.key].show_values(values, self.run["errors"].get(area.key)
                                         or self.run["details"].get(area.key, ""))
@@ -594,8 +665,10 @@ class App(Adw.Application):
     def do_activate(self):
         window = self.get_active_window()
         if not window:
-            window = Window(self, Runs(os.path.join(GLib.get_user_data_dir(), "plinius-benchmark", "runs.json")),
-                            os.path.join(GLib.get_user_cache_dir(), "plinius-benchmark"))
+            data, cache = GLib.get_user_data_dir(), GLib.get_user_cache_dir()
+            take_over_old_runs(data, cache)
+            window = Window(self, Runs(os.path.join(data, "pocketarch-benchmark", "runs.json")),
+                            os.path.join(cache, "pocketarch-benchmark"))
         window.present()
 
     def on_copy(self, action, param):

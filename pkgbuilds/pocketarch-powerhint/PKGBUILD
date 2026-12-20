@@ -1,25 +1,42 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=pocketarch-powerhint
-pkgver=0.1
-pkgrel=2
-pkgdesc="Power hints: tells the phone's power HAL when an app starts, for higher clocks during the start (Android's LAUNCH mode)"
+pkgver=0.2
+pkgrel=1
+pkgdesc="Power hints and power profiles: higher clocks while an app starts (Android's LAUNCH mode), Power Saver, Balanced and Performance for GNOME Settings"
 arch=(aarch64 x86_64)
 license=(MIT)
-depends=(glib2 libgbinder)
+depends=(glib2 libgbinder polkit)
+# pocketarch-power-profiles serves power-profiles-daemon's D-Bus interface; what a profile does on
+# the phone comes from the device package (/usr/share/pocketarch-power-profiles/*.conf)
+provides=(power-profiles-daemon)
+conflicts=(power-profiles-daemon)
 # Named plinius-powerhint before: pocketarch-transition brings phones over
 conflicts+=('plinius-powerhint<1:0')
 source=(plinius-powerhint.c
 	plinius-powerhint.service
+	pocketarch-power-profiles.c
+	pocketarch-power-profiles.service
+	org.freedesktop.UPower.PowerProfiles.conf
+	org.freedesktop.UPower.PowerProfiles.service
+	pocketarch-power-profiles.policy
 	LICENSE)
 sha256sums=('83b0ec7301012bb5c38866251a9ed965d1a8ae675f8d21320c6538e948269a06'
 	'a4881c23f5d453682cf451cf81fc145ae25e0ff185b3d18b2ceac2a4bcec036f'
+	'2e912d837746481a768ec03bbe44784f9ba51ff50376f8731f8826b236aa1b00'
+	'd0141adc51ccb11ab37b9dd43f0c277fbb8813a6b9751a3dd90c7c1334115ee7'
+	'b1b8af8d6402db4af5beec4c6a2c539ff3f4b22f5ffecec996cf9208442e51ba'
+	'9017fefaf016ac790aa4b9f2686269c27e116aeef1812fd096ca332efd5778d8'
+	'74341a20003258a566a00a407acb446e0537724c916ddfe9bbea2547f98613f7'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 build() {
 	# shellcheck disable=SC2046
 	${CC:-cc} $CFLAGS $CPPFLAGS -std=gnu11 -Wall -Wextra -Wno-unused-parameter \
 		-o plinius-powerhint plinius-powerhint.c $(pkg-config --cflags --libs glib-2.0 libgbinder) $LDFLAGS
+	# shellcheck disable=SC2046
+	${CC:-cc} $CFLAGS $CPPFLAGS -std=gnu11 -Wall -Wextra -Wno-unused-parameter \
+		-o pocketarch-power-profiles pocketarch-power-profiles.c $(pkg-config --cflags --libs gio-unix-2.0) $LDFLAGS
 }
 
 package() {
@@ -29,4 +46,13 @@ package() {
 	# On from the start: the session's own apps start right after the login
 	install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
 	ln -s ../plinius-powerhint.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
+	install -Dm755 pocketarch-power-profiles -t "$pkgdir/usr/lib/pocketarch-powerhint"
+	install -Dm644 pocketarch-power-profiles.service -t "$pkgdir/usr/lib/systemd/system"
+	# On from the start as well: the profile picked last applies after every boot
+	ln -s ../pocketarch-power-profiles.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
+	install -Dm644 org.freedesktop.UPower.PowerProfiles.conf -t "$pkgdir/usr/share/dbus-1/system.d"
+	install -Dm644 org.freedesktop.UPower.PowerProfiles.service -t "$pkgdir/usr/share/dbus-1/system-services"
+	install -Dm644 pocketarch-power-profiles.policy -t "$pkgdir/usr/share/polkit-1/actions"
+	# The device packages put their profiles here
+	install -d "$pkgdir/usr/share/pocketarch-power-profiles"
 }

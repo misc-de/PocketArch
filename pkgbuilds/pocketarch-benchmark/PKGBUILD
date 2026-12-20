@@ -2,14 +2,14 @@
 
 pkgname=pocketarch-benchmark
 pkgver=0.1
-pkgrel=3
+pkgrel=4
 pkgdesc="Benchmark: how fast the processor, memory, storage, GPU and NPU of the phone are"
 arch=(aarch64 x86_64)  # x86_64 for tests and the preview, there without an NPU
 # Own code MIT; the models (EfficientNet-Lite0 as published for MediaPipe) Apache-2.0
 license=(MIT Apache-2.0)
-# The app (pocketarch-benchmark) starts plinius-benchmark-run for each part; the NPU is measured by a
+# The app (pocketarch-benchmark) starts pocketarch-benchmark-run for each part; the NPU is measured by a
 # service behind a socket, as its device belongs to root. 1000 points are a Volla Phone Plinius:
-# the references stand in plinius-benchmark.py and belong to these programs, compiled with the
+# the references stand in pocketarch-benchmark.py and belong to these programs, compiled with the
 # flags below. Whoever changes a test measures its reference anew.
 depends=(glibc python python-gobject gtk4 libadwaita libglvnd mt6878-tflite)
 makedepends=(gettext)
@@ -24,48 +24,48 @@ source=(bench.h
 	bench-memory.c
 	bench-storage.c
 	bench-gpu.c
-	plinius-benchmark-run.c
-	plinius-benchmark-npu.c
-	plinius-benchmark-npu.socket
-	plinius-benchmark-npu@.service
-	plinius-benchmark.py
-	org.plinius.Benchmark.desktop
-	org.plinius.Benchmark.svg
-	org.plinius.Benchmark-symbolic.svg
-	plinius-benchmark-cpu-symbolic.svg
-	plinius-benchmark-memory-symbolic.svg
-	plinius-benchmark-npu-symbolic.svg
+	pocketarch-benchmark-run.c
+	pocketarch-benchmark-npu.c
+	pocketarch-benchmark-npu.socket
+	pocketarch-benchmark-npu@.service
+	pocketarch-benchmark.py
+	org.pocketarch.Benchmark.desktop
+	org.pocketarch.Benchmark.svg
+	org.pocketarch.Benchmark-symbolic.svg
+	pocketarch-benchmark-cpu-symbolic.svg
+	pocketarch-benchmark-memory-symbolic.svg
+	pocketarch-benchmark-npu-symbolic.svg
 	LICENSE
 	"${_langs[@]/%/.po}"
 	"efficientnet_lite0_int8.tflite::$_models/int8/1/efficientnet_lite0.tflite"
 	"efficientnet_lite0_float32.tflite::$_models/float32/1/efficientnet_lite0.tflite"
 	"mediapipe-LICENSE::https://raw.githubusercontent.com/google-ai-edge/mediapipe/v0.10.35/LICENSE")
-sha256sums=('7983a63bc2b000944ce5e2de30f0e2e34a7f5ff4e0ec34bfe642cc3e1e2b1341'
-	'50d66699800b4ee4dd505c088ca872e23579a5fcb6e7ae97009ffe77fa3050b1'
+sha256sums=('fd1194ad1cc7b28a0c7ae6a1f6a554a96845ac0e3c797d501c35187db2e4dee0'
+	'350681c1053ae3b018d30374cbc04c6c3f3f2a31bcccaf3772755d86ed0e2d38'
 	'b3ae31c50c3cd3ce4ff8b5b5af14d331e3ef1a45fd2350e5a0d725943c482cc1'
 	'0a8c4042d0951459662298227e4c79539fa1d4df892c560729a8e71c1bfd2207'
 	'c0ad1de860bd55926ece462ac5e1b4912b7fa9be56c1e9209d03d63502e026b7'
 	'de47ccaf5e1e9d942e28ccfb4c4dafc5ccedd7952ff9d5ffb41644860ba82430'
-	'85ce40abace7fe28f6c5a0efa0cdd5bd019be0ef276955f199e0d27a99dc6c4a'
-	'8477505b69083f6dee8f85ecf1b15ea722df145e3f0a86ffaa4857037fe2a879'
-	'f41ab257d4b05fbe866210362c14dc5240d7089f71e5d0fd0b62a91ccc51a4fb'
-	'f1ec8d00e8f3ceb309abc1b77b5e80008cd9eddfa93c1988068c329aaed5b728'
-	'3e75969272cb314cd9bbe06818bd249ad87fd4d57513dbea9c9a92af82a1779e'
-	'cc2fa00968bc00a0d5680c223d73546058b5d8619308a07b1b2696354ad3c4a4'
+	'37f4fc6c6e8f82d22baf55f36d8e11bcce47a5a30b287b4e888d9bfc8b18a855'
+	'522a10163ff5dd0daffc6f3b8e30bd56a5812ca4d5d1e4f959ecdeac8f6a7064'
+	'2b01ea31fea1500aac6f7f144cfe6705b4320ca760ce728630aa34fbc4028390'
+	'ca99a1c9f85cb69255898024326faddce262229947db07a59532d10ff787f30a'
+	'74081ecb644535dfe3135f479d30198f99cc3d74e704e8e562ce7870f752556b'
+	'd0839e268686336c6d0a52cd47377b1fbee04116c597d8d713597b9ffaf23a32'
 	'493c20a4ae63af5d4272aa68208c73c688ae4785b892b5885803bc7473e16dc4'
 	'416690fab785e34c35f4d4a063431a35f837c5d02bc0e1f1e43671ad3b5e5dac'
 	'21af93e4dce4b6b7d7dd535029a1d661d1c8560cdf03aac8435a81e17bd9abcf'
 	'62b9c36dbb83abd78e640a2ea1fd545d0231b8706067faf3abcf5991ba5374b0'
 	'f06544a6c5d80bfb4c7323f0435ed2ca35d681c4ae7bc7eb8fe14c656cfb2c0b'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
-	'a877891130b0ba4dfe6572f73eb07536e248c71585b1d47dd0501b4cdabc2327'
-	'31acf08edb980ba6ae4df6963edffaf7771336660d48a9b46d9b5ba150d8698e'
-	'f1651a4bbc7072fe25fd9685984455e53d5d07af9eb45eae4b9f63ccaa8ba0e5'
-	'52cc9abce000d7515e755c5d1327140e7d0a32de819b6e5968c27a404b25d7ed'
-	'84e5c3e996b3fecd5d96522cd868cc2a0b71be6e5a2e3d2096f1387b8a2dc154'
-	'cc1ad71dccf459442ad0ca046a3fa3bab13a386aa4a33f98c6364df6e5972dee'
-	'd06011e71cdd5d0f422845ffecc3227cf0174a06ee62aab745b338551e039744'
-	'6adbed7a1c55f87db7416dfa67f9e97664193a89ac48ccfec6928176ecde399c'
+	'6678df10c6d03c68ad73482bacb47f59d66d4bed3e4707675ae53a0ea61d1f18'
+	'e780117797598374b3b0d26d0709d43fbcb74f9cd9c528b17e2959382ce5ed8b'
+	'b9d3331b4222986ee31913567368d616f1d2e822be647bb564bffb1d773950ab'
+	'acaca239779f0a37a9df1904407d861c09e460f87612e1cbd00954ab625389f4'
+	'6d9cb89a1da22555e6875ba6b52ce8354859939ca6862cf819d633279ca91ed5'
+	'd798ed9b1f8493bd87d8cac1ed427a31be66063238b881d1a08435a624b0421c'
+	'64600571af4ff04e61c06cae19b683cd106a29f48c4343ad547cb79aa954297c'
+	'ff77258d7bf0bc5c836f575145301c4398cc8c477f9cc5d57e1623a9ce5ace45'
 	'bc2ffe19c1118de0c0c2a9088992da5589722656e0fba81421385300a4a34b16'
 	'6c7ab0a6e5dcbf38a8c33b960996a55a3b4300b36a018c4545801de3a3c8bde0'
 	'8707eef0533987efc5b155d64761eeb6e20793f50b9bd1a68dad1cf4719d0ed8')
@@ -74,10 +74,10 @@ build() {
 	local flags=(-std=gnu11 -O3 -ffp-contract=fast -Wall -Wextra) l
 	# -O3 after makepkg's flags: the compiler shall use NEON in the loops
 	# shellcheck disable=SC2086
-	${CC:-cc} $CFLAGS $CPPFLAGS "${flags[@]}" -o plinius-benchmark-run plinius-benchmark-run.c \
+	${CC:-cc} $CFLAGS $CPPFLAGS "${flags[@]}" -o pocketarch-benchmark-run pocketarch-benchmark-run.c \
 		bench-cpu.c bench-memory.c bench-storage.c bench-gpu.c -lEGL -lGLESv2 -lm $LDFLAGS
 	# shellcheck disable=SC2046,SC2086
-	${CC:-cc} $CFLAGS $CPPFLAGS "${flags[@]}" -o plinius-benchmark-npu plinius-benchmark-npu.c \
+	${CC:-cc} $CFLAGS $CPPFLAGS "${flags[@]}" -o pocketarch-benchmark-npu pocketarch-benchmark-npu.c \
 		$(pkg-config --cflags --libs plinius-tflite) $LDFLAGS
 	for l in "${_langs[@]}"; do
 		msgfmt --check -o "$l.mo" "$l.po"
@@ -86,20 +86,20 @@ build() {
 
 package() {
 	local l
-	install -Dm755 plinius-benchmark.py "$pkgdir/usr/bin/plinius-benchmark"
-	install -Dm755 plinius-benchmark-run plinius-benchmark-npu -t "$pkgdir/usr/lib/plinius-benchmark"
+	install -Dm755 pocketarch-benchmark.py "$pkgdir/usr/bin/pocketarch-benchmark"
+	install -Dm755 pocketarch-benchmark-run pocketarch-benchmark-npu -t "$pkgdir/usr/lib/pocketarch-benchmark"
 	install -Dm644 efficientnet_lite0_int8.tflite efficientnet_lite0_float32.tflite \
-		-t "$pkgdir/usr/share/plinius-benchmark"
-	install -Dm644 plinius-benchmark-npu.socket plinius-benchmark-npu@.service \
+		-t "$pkgdir/usr/share/pocketarch-benchmark"
+	install -Dm644 pocketarch-benchmark-npu.socket pocketarch-benchmark-npu@.service \
 		-t "$pkgdir/usr/lib/systemd/system"
 	install -d "$pkgdir/usr/lib/systemd/system/sockets.target.wants"
-	ln -s ../plinius-benchmark-npu.socket "$pkgdir/usr/lib/systemd/system/sockets.target.wants/"
-	install -Dm644 org.plinius.Benchmark.desktop -t "$pkgdir/usr/share/applications"
-	install -Dm644 org.plinius.Benchmark.svg -t "$pkgdir/usr/share/icons/hicolor/scalable/apps"
-	install -Dm644 org.plinius.Benchmark-symbolic.svg plinius-benchmark-{cpu,memory,npu}-symbolic.svg \
+	ln -s ../pocketarch-benchmark-npu.socket "$pkgdir/usr/lib/systemd/system/sockets.target.wants/"
+	install -Dm644 org.pocketarch.Benchmark.desktop -t "$pkgdir/usr/share/applications"
+	install -Dm644 org.pocketarch.Benchmark.svg -t "$pkgdir/usr/share/icons/hicolor/scalable/apps"
+	install -Dm644 org.pocketarch.Benchmark-symbolic.svg pocketarch-benchmark-{cpu,memory,npu}-symbolic.svg \
 		-t "$pkgdir/usr/share/icons/hicolor/symbolic/apps"
 	for l in "${_langs[@]}"; do
-		install -Dm644 "$l.mo" "$pkgdir/usr/share/locale/$l/LC_MESSAGES/plinius-benchmark.mo"
+		install -Dm644 "$l.mo" "$pkgdir/usr/share/locale/$l/LC_MESSAGES/pocketarch-benchmark.mo"
 	done
 	install -Dm644 LICENSE mediapipe-LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
 }

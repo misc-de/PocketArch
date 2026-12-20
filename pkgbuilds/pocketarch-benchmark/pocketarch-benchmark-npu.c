@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: MIT
-// plinius-benchmark-npu: EfficientNet-Lite0 (recognizes what a picture shows, 224x224) on the NPU,
+// pocketarch-benchmark-npu: EfficientNet-Lite0 (recognizes what a picture shows, 224x224) on the NPU,
 // with int8 and with float16 numbers, and for comparison with int8 on the CPU. Prints pictures per
 // second (bench-util.h).
 //
 // The NPU's device belongs to root, so this runs as a service behind a socket
-// (plinius-benchmark-npu.socket), in a sandbox. Whoever connects gets the output and cannot send
+// (pocketarch-benchmark-npu.socket), in a sandbox. Whoever connects gets the output and cannot send
 // anything: models and input are fixed. When they hang up, the next line ends the program
 // (SIGPIPE).
 //
-// Usage: plinius-benchmark-npu [-s seconds] [MODEL_DIRECTORY]
+// Usage: pocketarch-benchmark-npu [-s seconds] [MODEL_DIRECTORY]
 #include "bench-util.h"
 
 #include <plinius-tflite.h>
@@ -19,7 +19,7 @@
 #include <unistd.h>
 
 #ifndef MODELS
-#define MODELS "/usr/share/plinius-benchmark"
+#define MODELS "/usr/share/pocketarch-benchmark"
 #endif
 
 typedef struct {

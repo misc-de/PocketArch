@@ -1518,11 +1518,11 @@ def test_benchmark_is_offered_by_software_only(mod, catalog):
     listed = (PKG / "pocketarch-apps" / "recommended.list").read_text().splitlines()
     assert "pocketarch-benchmark" not in listed
     cpts = plinius_catalog(mod)
-    cpt = next(c for c in cpts if c.get_id() == "org.plinius.Benchmark")
+    cpt = next(c for c in cpts if c.get_id() == "org.pocketarch.Benchmark")
     launchable = cpt.get_launchable(mod.AppStream.LaunchableKind.DESKTOP_ID).get_entries()
-    assert launchable == ["org.plinius.Benchmark.desktop"]
+    assert launchable == ["org.pocketarch.Benchmark.desktop"]
     # Name and summary are those of the app's desktop file, in every language
-    desktop = (PKG / "pocketarch-benchmark" / "org.plinius.Benchmark.desktop").read_text()
+    desktop = (PKG / "pocketarch-benchmark" / "org.pocketarch.Benchmark.desktop").read_text()
     for lang in LANGS:
         cpt.set_context_locale(lang)
         assert f"\nName[{lang}]={cpt.get_name()}\n" in desktop
@@ -1530,11 +1530,11 @@ def test_benchmark_is_offered_by_software_only(mod, catalog):
         cyrillic = re.search("[а-я]", cpt.get_description())
         assert bool(cyrillic) == (lang == "ru"), lang
     # The catalog's icon is the app's own
-    assert ((PKG / "pocketarch-software" / "org.plinius.Benchmark.svg").read_bytes()
-            == (PKG / "pocketarch-benchmark" / "org.plinius.Benchmark.svg").read_bytes())
+    assert ((PKG / "pocketarch-software" / "org.pocketarch.Benchmark.svg").read_bytes()
+            == (PKG / "pocketarch-benchmark" / "org.pocketarch.Benchmark.svg").read_bytes())
     window = types.SimpleNamespace(shown={mod.PHONE, mod.SCALED})
     apps, _pool = catalog(cpts, sl=["plinius pocketarch-benchmark 0.1-1"])
-    app = next(a for a in apps if a.id == "org.plinius.Benchmark")
+    app = next(a for a in apps if a.id == "org.pocketarch.Benchmark")
     assert not app.installed and not app.recommended and app.rating == mod.PHONE
     assert mod.in_category(app, {"System", "Settings", "Development"})
     assert mod.Window.offered(window, app)
@@ -1559,7 +1559,7 @@ def test_plinius_catalog_icon_until_the_app_is_installed(mod, tmp_path):
     # /usr/share/swcatalog/icons/plinius/), where plinius-software installs them
     pkgbuild = (PKG / "pocketarch-software" / "PKGBUILD").read_text()
     for app_id in ("net.dunevent.Salutations", "de.cais.Warnings", "de.cais.WeatherRadar",
-                   "org.plinius.Benchmark"):
+                   "org.pocketarch.Benchmark"):
         assert f'"$pkgdir/usr/share/swcatalog/icons/plinius/${{s}}x$s/{app_id}.png"' in pkgbuild
     assert "for s in 64 128; do" in pkgbuild
     shutil.copy(CATALOG, tmp_path / "plinius.xml")

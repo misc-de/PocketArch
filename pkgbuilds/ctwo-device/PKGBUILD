@@ -2,7 +2,7 @@
 
 pkgname=ctwo-device
 pkgver=0.1
-pkgrel=5
+pkgrel=6
 pkgdesc="Device configuration for Motorola Edge 50 Ultra (ctwo): binder, vendor nodes, display, boot chain check"
 arch=(any)
 license=(MIT)
@@ -11,7 +11,8 @@ license=(MIT)
 # pocketarch-bootcheck: checks the boot chain against bootcheck.list (ctwo.list)
 # hybris-gbm: GBM backend for wlroots on the GPU (linked below under the DRM driver's name)
 # pocketarch-backlight-wake: from 0.5-7 it takes a backlight device (ctwo-backlight-wake.conf)
-depends=('pocketarch-base>=0.1' 'pocketarch-bootcheck>=0.2' hybris-gbm 'pocketarch-backlight-wake>=0.5-7')
+# pocketarch-powerhint: from 0.2 it serves the power profiles that ctwo-power-profiles.conf fills in
+depends=('pocketarch-base>=0.1' 'pocketarch-bootcheck>=0.2' hybris-gbm 'pocketarch-backlight-wake>=0.5-7' 'pocketarch-powerhint>=0.2')
 # The users of its ueventd.rc (aid_system and the others), for health-hal-bridge and the like
 provides=(pocketarch-android-users)
 # One device package per phone: both bring /etc/gbinder.d, phoc.ini and the panel data. Never the
@@ -37,6 +38,7 @@ source=(
 	60-ctwo.rules
 	halium-android-off.rc
 	ctwo-hal-bridge.conf
+	ctwo-power-profiles.conf
 	LICENSE
 )
 sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
@@ -56,6 +58,7 @@ sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
             '3fadf5ee7c82aad8f00db02294dab676e26012a96b8ed3cf7480dbae8af2690d'
             '5d7ef08402aa0ba22a79a47e94efa27683d4d6dce71a126a29bfe5b769e066ea'
             '5db9aec299b9b2ea0466f312e8d066a17ec478784f65529f1c02f61405bb0c8a'
+            'fbafad2a6a00a28910ec7b7033256e4bb3bb73441be039bcd657651e6218d9e2'
             '1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 package() {
@@ -108,4 +111,6 @@ package() {
 	for u in audio-hal-bridge camera-hal-bridge; do
 		install -Dm644 ctwo-hal-bridge.conf "$pkgdir/usr/lib/systemd/user/$u.service.d/ctwo.conf"
 	done
+	# Performance in GNOME Settings > Power: Motorola's thermal rules for games (ctwo-power-profiles.conf)
+	install -Dm644 ctwo-power-profiles.conf "$pkgdir/usr/share/pocketarch-power-profiles/ctwo.conf"
 }

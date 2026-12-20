@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-// What the measuring programs of plinius-benchmark share: the clock and the lines they print.
+// What the measuring programs of pocketarch-benchmark share: the clock and the lines they print.
 //
-// Output, one line each, read by the app (plinius-benchmark.py):
+// Output, one line each, read by the app (pocketarch-benchmark.py):
 //   result KEY VALUE     a measured value in the unit the app knows for KEY
 //   info KEY TEXT        something to show next to the results (the GPU's name)
 //   error TEXT           the test cannot run; the program ends with status 1

@@ -12,19 +12,22 @@ post_install() {
 	done
 	[[ -d /run/systemd/system ]] || return 0
 	systemctl daemon-reload || true
-	systemctl start plinius-benchmark-npu.socket || true
+	systemctl start pocketarch-benchmark-npu.socket || true
 }
 
 post_upgrade() {
 	[[ -d /run/systemd/system ]] || return 0
+	# Up to 0.1-3 its socket was plinius-benchmark-npu.socket: that one goes before its unit is
+	# forgotten (later on there is none, and the stop fails without harm)
+	systemctl stop plinius-benchmark-npu.socket 2>/dev/null || true
 	systemctl daemon-reload || true
 	# Also takes over a changed socket unit
-	systemctl restart plinius-benchmark-npu.socket || true
+	systemctl restart pocketarch-benchmark-npu.socket || true
 }
 
 pre_remove() {
 	# The way back to plinius-benchmark (plinius-rollback): nothing is taken down, it goes on with it
 	[ ! -e /run/plinius-rollback-renamed ] || return 0
 	[[ -d /run/systemd/system ]] || return 0
-	systemctl stop plinius-benchmark-npu.socket || true
+	systemctl stop pocketarch-benchmark-npu.socket || true
 }

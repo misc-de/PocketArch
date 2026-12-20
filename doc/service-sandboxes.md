@@ -42,6 +42,7 @@ files that root owns.
 | plinius-datausage | `pocketarch-datausage` | BPF NET_ADMIN | Unix | – |
 | plinius-datawatch, plinius-satellite, plinius-aml | own packages | none | none | – |
 | plinius-powerhint | `pocketarch-powerhint` | dynamic user, none | none | binder |
+| pocketarch-power-profiles | `pocketarch-powerhint` | none | Unix | none (Android's property socket) |
 | plinius-energy | `pocketarch-energy` | CHOWN | none | – |
 | plinius-swap | `pocketarch-swap` | SYS_ADMIN | none (`IPAddressDeny=any`) | – |
 | plinius-preload | `plinius-device` | none, nothing writable | none | – |

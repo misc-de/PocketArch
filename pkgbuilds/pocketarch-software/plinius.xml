@@ -276,7 +276,10 @@
     <content_rating type="oars-1.1"/>
   </component>
   <component type="desktop-application">
-    <id>org.plinius.Benchmark</id>
+    <id>org.pocketarch.Benchmark</id>
+    <replaces>
+      <id>org.plinius.Benchmark</id>
+    </replaces>
     <pkgname>pocketarch-benchmark</pkgname>
     <name>Benchmark</name>
     <name xml:lang="de">Benchmark</name>
@@ -332,14 +335,14 @@
       <p>Измеряет процессор на одном ядре и на всех, оперативную память, внутренний накопитель, графику и нейронный блок (NPU) и выставляет баллы каждой части и всему телефону.</p>
       <p>Результаты остаются на телефоне: прежние замеры сохраняются для сравнения. Замер занимает около минуты; чтобы значения были сопоставимы, сначала дайте телефону остыть.</p>
     </description>
-    <icon type="stock">org.plinius.Benchmark</icon>
-    <icon type="cached" width="64" height="64">org.plinius.Benchmark.png</icon>
-    <icon type="cached" width="128" height="128">org.plinius.Benchmark.png</icon>
+    <icon type="stock">org.pocketarch.Benchmark</icon>
+    <icon type="cached" width="64" height="64">org.pocketarch.Benchmark.png</icon>
+    <icon type="cached" width="128" height="128">org.pocketarch.Benchmark.png</icon>
     <categories>
       <category>System</category>
       <category>Monitor</category>
     </categories>
-    <launchable type="desktop-id">org.plinius.Benchmark.desktop</launchable>
+    <launchable type="desktop-id">org.pocketarch.Benchmark.desktop</launchable>
     <project_license>MIT</project_license>
     <url type="homepage">https://plinius.cais.de</url>
     <developer id="de.cais.plinius">

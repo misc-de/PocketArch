@@ -773,8 +773,10 @@ def test_benchmark_socket_right_after_the_installation(tmp_path, fake_bin, runni
     fake_bin.stub("systemctl", "exit 1")
     for func in ("post_install", "post_upgrade", "pre_remove"):
         call(script, func, fake_bin)
-    socket = "plinius-benchmark-npu.socket"
-    assert fake_bin.calls("systemctl") == ([["daemon-reload"], ["start", socket], ["daemon-reload"],
+    socket = "pocketarch-benchmark-npu.socket"
+    # An update also stops the socket of the old name (up to 0.1-3)
+    assert fake_bin.calls("systemctl") == ([["daemon-reload"], ["start", socket],
+                                            ["stop", "plinius-benchmark-npu.socket"], ["daemon-reload"],
                                             ["restart", socket], ["stop", socket]] if running else [])
 
 

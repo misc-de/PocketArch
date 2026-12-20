@@ -2,7 +2,7 @@
 Description=Benchmark of the NPU, for the Benchmark app
 
 [Socket]
-ListenStream=/run/plinius-benchmark-npu.sock
+ListenStream=/run/pocketarch-benchmark-npu.sock
 # The groups of the phone's user; services with a user of their own have no business here
 SocketGroup=video
 SocketMode=0660
