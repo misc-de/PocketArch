@@ -1481,8 +1481,9 @@
     },
     "CVE-2026-146038": {
       "status": "mitigated",
-      "note": "Copying the page fragments of a network packet takes page references without a limit, so a large file page's reference count can overflow. On the phone only tmpfs mounted with huge pages has such pages, and tmpfs gets none (plinius-security 0.1-30 on); with ordinary pages an overflow needs billions of references, more than the phone's memory can hold. No 6.1 fix exists upstream.",
-      "date": "2026-12-19",
+      "note": "Copying the page fragments of a network packet takes page references without a limit, so a large file page's reference count can overflow. On the phone only tmpfs mounted with huge pages has such pages, and tmpfs gets none (plinius-security 0.1-30 on); with ordinary pages an overflow needs billions of references, more than the phone's memory can hold. No 6.1 fix exists upstream. Fixed in plinius-kernel 6.1.196-2 (the fix backported): copies of fragment references refuse a page at its limit.",
+      "fixed_release": "6.1.196-plinius2",
+      "date": "2026-12-20",
       "sources": [
         "https://git.kernel.org/stable/c/79d03890b210",
         "https://git.kernel.org/stable/c/1047fd639b49",
@@ -1491,8 +1492,9 @@
     },
     "CVE-2026-146177": {
       "status": "mitigated",
-      "note": "Adding pages to a network packet takes page references without a limit, so a large file page's reference count can overflow. In 6.1 the pages come from pipes, whose references are already checked, and only tmpfs mounted with huge pages has large pages, which tmpfs on the phone never gets (plinius-security 0.1-30 on). No 6.1 fix exists upstream.",
-      "date": "2026-12-19",
+      "note": "Adding pages to a network packet takes page references without a limit, so a large file page's reference count can overflow. In 6.1 the pages come from pipes, whose references are already checked, and only tmpfs mounted with huge pages has large pages, which tmpfs on the phone never gets (plinius-security 0.1-30 on). No 6.1 fix exists upstream. Fixed in plinius-kernel 6.1.196-2 (the fix backported): appending a page refuses one at its limit.",
+      "fixed_release": "6.1.196-plinius2",
+      "date": "2026-12-20",
       "sources": [
         "https://git.kernel.org/stable/c/7c74d60763ea",
         "https://git.kernel.org/stable/c/16871ca09d14",
@@ -1501,8 +1503,9 @@
     },
     "CVE-2026-146023": {
       "status": "mitigated",
-      "note": "With more than 1024 IPv6 routes in use at once, processors creating a route while the route cleanup runs wait for it in turn, with interrupts' follow-up work held back: the phone stalls, nothing is corrupted. A phone keeps far fewer routes; a program on it could create that many by talking to many IPv6 addresses, and would only slow the phone down. No 6.1 fix exists upstream.",
-      "date": "2026-12-19",
+      "note": "With more than 1024 IPv6 routes in use at once, processors creating a route while the route cleanup runs wait for it in turn, with interrupts' follow-up work held back: the phone stalls, nothing is corrupted. A phone keeps far fewer routes; a program on it could create that many by talking to many IPv6 addresses, and would only slow the phone down. No 6.1 fix exists upstream. Fixed in plinius-kernel 6.1.196-2 with a fix for 6.1: the route cleanup no longer makes processors wait for each other below net.ipv6.route.max_size (4096 routes), above which 6.1 needs the cleanup to free routes.",
+      "fixed_release": "6.1.196-plinius2",
+      "date": "2026-12-20",
       "sources": [
         "https://git.kernel.org/stable/c/6853d760bcea",
         "https://git.kernel.org/stable/c/d393963cf136",
