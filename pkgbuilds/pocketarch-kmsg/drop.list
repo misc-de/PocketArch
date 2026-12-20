@@ -69,3 +69,18 @@ swpm_sp_routine regular update
 # SD card: the tuning of the bus (SEND_TUNING_BLOCK) tries phases that fail by design
 dat_crc happen cmd=19;
 cmd_crc happen cmd=19 arg=
+
+# Edge 50 Ultra (Qualcomm), measured 2026-12-20
+# UFS host driver: udev's blkid probes every partition at boot with ioctls the driver does not
+# know (CDROM_LAST_WRITTEN and others), a few lines each, about 1 400 a boot
+ufs_qcom_ioctl: Unsupported ioctl cmd
+ufs_qcom_ioctl: User buffer is NULL!
+# Android container: the GNSS HAL asks again and again for Qualcomm's IQHDC, a service of Android's
+# system_ext that Halium lacks; the HAL runs on without it
+Control message: Could not find 'aidl/vendor.qti.qhcp.IQHDC/default' for ctl.interface_start
+# Audio's SLIMbus and the Trustzone driver while they come up at boot, ~160 and ~60 lines
+slim_device_alloc_laddr: slim_controller is NULL
+smcinvoke: process_piggyback_cb_data: process_piggyback_cb_data: invalid scenario
+# Android container: its cgroup has no memory controller of its own; init says so for each process
+# it starts, ~200 lines at boot
+Activation of cgroup controller +memory failed in path /sys/fs/cgroup/

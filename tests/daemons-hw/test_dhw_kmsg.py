@@ -359,24 +359,36 @@ NOISE = [
     "3,12,1,-;mtk-msdc 11240000.mmc: At time:1841444388 dat_crc happen cmd=19; blocks=1; xfer_size=0;",
     "3,13,1,-;mtk-msdc 11240000.mmc: At time:1841364619 cmd_crc happen cmd=19 arg=0x0; rsp 0x900;",
     "5,14,1,-;GDL-0[W:2] [gps_dl_hist_rec_rw_do_dump:50]: rd: dp=0, pid=7932, i=0, n=8(1)",
+    # Edge 50 Ultra
+    "3,15,1,-;ufshcd-qcom 1d84000.ufshc: ufs_qcom_ioctl: Unsupported ioctl cmd -2144861675",
+    "3,16,1,-;ufshcd-qcom 1d84000.ufshc: ufs_qcom_ioctl: User buffer is NULL!",
+    "11,17,1,-;init: Control message: Could not find 'aidl/vendor.qti.qhcp.IQHDC/default' for "
+    "ctl.interface_start from pid: 748 (/system/bin/servicemanager)",
+    "3,18,1,-;slim_device_alloc_laddr: slim_controller is NULL",
+    "3,19,1,-;smcinvoke: process_piggyback_cb_data: process_piggyback_cb_data: invalid scenario",
+    "11,20,1,-;init: Activation of cgroup controller +memory failed in path "
+    "/sys/fs/cgroup/system/uid_1000: No such file or directory",
 ]
 KEPT = [
-    '5,20,1,-;audit: type=1400 audit(1795596990.716:442): apparmor="DENIED" operation="open" '
+    '5,40,1,-;audit: type=1400 audit(1795596990.716:442): apparmor="DENIED" operation="open" '
     'profile="plinius.ofonod"',
-    "3,21,1,-;mtk-msdc 11240000.mmc: At time:1 dat_crc happen cmd=18; blocks=8; xfer_size=4096;",
-    "4,22,1,-;x29: ffffffc008ceb600 x28: ffffffc008f5c3c0 x27: ffffff800d942638",
-    "6,23,1,-;PM: suspend entry (deep)",
-    "3,24,1,-;Trustonic TEE: ERROR -1 mcp_cmd: open session: res 8",
-    "6,25,1,-;[FM] connsys adie=0x6637 ok",
-    "0,26,1,-;mt5706_set_gpio_state: irq_gpio[1, 0, 0x0] set 0x0 --> 0x10",
-    "3,27,1,-;Out of memory: Killed process 1234 (firefox)",
+    "3,41,1,-;mtk-msdc 11240000.mmc: At time:1 dat_crc happen cmd=18; blocks=8; xfer_size=4096;",
+    "4,42,1,-;x29: ffffffc008ceb600 x28: ffffffc008f5c3c0 x27: ffffff800d942638",
+    "6,43,1,-;PM: suspend entry (deep)",
+    "3,44,1,-;Trustonic TEE: ERROR -1 mcp_cmd: open session: res 8",
+    "6,45,1,-;[FM] connsys adie=0x6637 ok",
+    "0,46,1,-;mt5706_set_gpio_state: irq_gpio[1, 0, 0x0] set 0x0 --> 0x10",
+    "3,47,1,-;Out of memory: Killed process 1234 (firefox)",
+    "3,48,1,-;ufshcd-qcom 1d84000.ufshc: ufshcd_abort: Device abort task at tag 7",
+    "11,49,1,-;init: Control message: Could not find 'aidl/vendor.qti.hardware.radio/slot1' for "
+    "ctl.interface_start from pid: 748 (/system/bin/servicemanager)",
 ]
 
 
 def test_the_shipped_list_drops_the_measured_noise_and_keeps_the_rest(kmsg):
     journal, _, _ = kmsg(*NOISE, *KEPT, drop=DROP.read_text())
     seqs = [re.search(r"KERNEL_SEQNUM=(\d+)", j).group(1) for j in journal]
-    assert seqs == [str(n) for n in range(20, 28)]
+    assert seqs == [str(n) for n in range(40, 50)]
 
 
 def test_the_shipped_list_is_well_formed():
