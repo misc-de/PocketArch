@@ -205,7 +205,7 @@ What works, what works in part and what is still missing, at a glance.
 <tr>
 <td valign="top">
 
-- Calls over VoLTE and Wi-Fi, SMS, mobile data, hotspot
+- Calls over VoLTE and VoWiFi, SMS, mobile data, hotspot
 - GPU, display at 60/90/120&nbsp;Hz, night light, always-on display
 - All four cameras, flashlight
 - Fingerprint, PIN or pattern
