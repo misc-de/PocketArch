@@ -2,11 +2,12 @@
 
 pkgname=mobile-config-firefox
 pkgver=5.5.2
-pkgrel=17
+pkgrel=18
 pkgdesc="Mobile and privacy friendly configuration for Firefox (postmarketOS)"
 arch=(any)
 url="https://gitlab.postmarketos.org/postmarketOS/mobile-config-firefox"
-license=(MPL-2.0 MIT)
+# MPL-2.0 upstream, MIT our files and the swipe gestures, GPL-3.0-or-later uBlock Origin
+license=(MPL-2.0 MIT GPL-3.0-or-later)
 # Not an add-on: autoconfig, UI CSS and policies.json in /usr/lib/firefox. Upstream's defaults
 # stay (DuckDuckGo, no telemetry). The AUR is stuck at 4.6.0.
 # Firefox only optional: otherwise Firefox could not be removed in pocketarch-software while
@@ -37,7 +38,8 @@ source=("$url/-/archive/$pkgver/$pkgname-$pkgver.tar.gz"
         firefox-preload.service
         firefox-preload.timer
         plinius-fullscreen.css
-        plinius-home.css)
+        plinius-home.css
+        LICENSE)
 noextract=(swipe-gestures-0.2.12.xpi "ublock_origin-$_ublock.xpi")
 sha256sums=('3b69740272619d74c7bdada4ffe6284c40c7535821023afc178f56d55b8dd9ec'
             'e66c19213fd22ea617b5aca8542c545f3c2fc032151bbe1c106b9644f69b7264'
@@ -47,7 +49,8 @@ sha256sums=('3b69740272619d74c7bdada4ffe6284c40c7535821023afc178f56d55b8dd9ec'
             '4a35eae7bbc5fdbdb87430282a81ec7d1e365aeb6ed582faa3594b558c554bac'
             'dc591f0dcdee802f366f9e6c84654320ab367da5f94151c0eb811a25683ee461'
             '29b8a30a5cdeacddf444a1a1248c90d2055553f6b8033e99e7713bad8887b000'
-            '0dec7e11d164a5a0476290e06449f460f54a51ba364936a99ebbf5f042590551')
+            '0dec7e11d164a5a0476290e06449f460f54a51ba364936a99ebbf5f042590551'
+            '1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 package() {
 	install -Dm644 plinius-prefs.js -t "$pkgdir/usr/lib/firefox/defaults/pref"
@@ -57,6 +60,13 @@ package() {
 	# Outside browser/extensions: that path belongs to firefox-ublock-origin, if installed
 	install -Dm644 "ublock_origin-$_ublock.xpi" \
 		"$pkgdir/usr/share/mobile-config-firefox/uBlock0@raymondhill.net.xpi"
+
+	# Upstream's license (MPL-2.0), ours (MIT) and uBlock Origin's, which is only inside its .xpi
+	_lic="$pkgdir/usr/share/licenses/$pkgname"
+	install -Dm644 "$pkgname-$pkgver/LICENSE" "$_lic/LICENSE"
+	install -Dm644 LICENSE "$_lic/LICENSE.PocketArch"
+	bsdtar -xOf "ublock_origin-$_ublock.xpi" LICENSE.txt >"$_lic/LICENSE.uBlock-Origin"
+	chmod 644 "$_lic/LICENSE.uBlock-Origin"
 
 	install -Dm755 firefox-preload -t "$pkgdir/usr/lib/mobile-config-firefox"
 	install -Dm644 firefox-preload.service firefox-preload.timer \

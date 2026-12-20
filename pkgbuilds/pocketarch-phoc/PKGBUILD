@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-phoc
 pkgver=0.59.0
-pkgrel=39
+pkgrel=40
 pkgdesc="Phosh compositor with embedded, patched wlroots 0.20.3 as upstream intends"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 url="https://gitlab.gnome.org/World/Phosh/phoc"
@@ -354,4 +354,7 @@ package() {
 	meson install -C build --destdir "$pkgdir" --skip-subprojects
 	# Who gets the privileged globals (0052); /etc/phoc/plinius-privileged.conf counts instead
 	install -Dm644 plinius-privileged.conf "$pkgdir/usr/share/phoc/plinius-privileged.conf"
+	# phoc's licenses and the MIT license of the embedded wlroots with its copyright lines
+	install -Dm644 phoc/LICENSES/*.txt -t "$pkgdir/usr/share/licenses/$pkgname"
+	install -Dm644 wlroots/LICENSE "$pkgdir/usr/share/licenses/$pkgname/wlroots-MIT.txt"
 }

@@ -2,7 +2,7 @@
 
 pkgname=libhybris
 pkgver=0.1.0.20260624
-pkgrel=12
+pkgrel=13
 pkgdesc="Use Android (bionic) drivers from glibc userspace (upstream, glvnd vendor)"
 arch=(aarch64)
 url="https://github.com/libhybris/libhybris"
@@ -91,6 +91,11 @@ package() {
 	cd libhybris/hybris
 	make DESTDIR="$pkgdir" install
 	install -Dm755 ../../libhybris-tls-padding.so -t "$pkgdir/usr/lib"
+	# Every license of the tree and the NOTICE files of the Android code it carries (Apache-2.0
+	# asks for them next to the binaries)
+	install -Dm644 ../LICENSE.* -t "$pkgdir/usr/share/licenses/$pkgname"
+	install -Dm644 common/jb/NOTICE "$pkgdir/usr/share/licenses/$pkgname/NOTICE.jb"
+	install -Dm644 common/mm/NOTICE "$pkgdir/usr/share/licenses/$pkgname/NOTICE.mm"
 
 	cd "$pkgdir"
 	# libglvnd, mesa and opencl-headers ship these files; libhybris only hooks in

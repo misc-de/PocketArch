@@ -4,7 +4,7 @@
 pkgname=pocketarch-waydroid
 _pkgname=waydroid
 pkgver=1.6.3
-pkgrel=36
+pkgrel=37
 pkgdesc="A container-based approach to boot a full Android system on a regular Linux system (Plinius: the phone's devices and NFC stay as they are, Android gets the phone's hardware through the HAL bridges)"
 arch=('any')
 url="https://waydro.id/"
@@ -78,7 +78,8 @@ source=("$_pkgname::git+https://github.com/waydroid/waydroid.git#commit=$_commit
 	stores.json
 	google.json
 	privapp-permissions-microg.xml
-	sysconfig-microg.xml)
+	sysconfig-microg.xml
+	LICENSE)
 sha256sums=('SKIP'
 	'acf376524ff8f586460bb917ce9e752e53d503a3626de688636e1ac614617202'
 	'6f23a1ac583a14d1c9dfdefc5432cd1c46f7445e4d0a63633f2acee57a2a05d3'
@@ -118,7 +119,8 @@ sha256sums=('SKIP'
 	'6f9aa104fac228b3e7c7acf644f8897340a9578734c43655e63555d883b658b3'
 	'44659655295edc5471fa2b128b8a714e6d36a3b9133941658c1503c005242034'
 	'd5b84d381578303bd071846ae490accc5514432b9fb7433f3951d6b80fc7c290'
-	'0807c8cf3121e47a9bfd0cd1109bb9e5aeb5493ebccba80e1d1d6e92a59dfde9')
+	'0807c8cf3121e47a9bfd0cd1109bb9e5aeb5493ebccba80e1d1d6e92a59dfde9'
+	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 prepare() {
 	# On Halium the vendor's device permissions stay (no 777 on media, graphics and DMA heap nodes)
@@ -193,4 +195,7 @@ package() {
 		-t "$pkgdir/usr/share/waydroid-plinius/vintf"
 	# Loaded with the phone's own profiles (plinius-apparmor-load, at boot and by the install script)
 	install -Dm644 plinius.waydroid -t "$pkgdir/usr/share/plinius-apparmor/profiles"
+	# Waydroid's license (GPL-3.0-or-later) and ours for the files of PocketArch (MIT)
+	install -Dm644 "$_pkgname/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+	install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE.PocketArch"
 }

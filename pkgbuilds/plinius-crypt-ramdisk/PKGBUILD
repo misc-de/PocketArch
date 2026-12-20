@@ -2,7 +2,7 @@
 
 pkgname=plinius-crypt-ramdisk
 pkgver=0.1
-pkgrel=19
+pkgrel=20
 pkgdesc="Password prompt of plinius-crypt for the phone's Halium ramdisk: programs and scripts, put into vendor_boot and init_boot by the phone after a trial start"
 # The programs run on the phone only
 arch=(aarch64)
@@ -25,7 +25,7 @@ makedepends=("buffybox>=3.6.0-22" "pocketarch-progress>=0.1-20" pocketarch-secur
 # that run in the ramdisk or make its background small (links into pocketarch-crypt); tools/build.sh
 # copies what they point to
 source=(make-parts 95-plinius-crypt-ramdisk.hook boot-logo-mark.png boot-logo-wordmark.png
-	hook halium-unlock 50-plinius.conf glass-background.py boot-image)
+	hook halium-unlock 50-plinius.conf glass-background.py boot-image LICENSE)
 sha256sums=('75adc6d905d47a93b5e61a56956895bcbbec64edff5465fd6e37367d3f25e1ce'
             'f18cf16928f6b4649cee659484fb3147f2d83c628b2169ec68eb6798ea64dd8e'
             '34075e83a93029c4a3c1caf582a63bb55db96e177c37d107b3731ea646d66ba3'
@@ -34,7 +34,8 @@ sha256sums=('75adc6d905d47a93b5e61a56956895bcbbec64edff5465fd6e37367d3f25e1ce'
             '698d9a197ff1a6d695df5af012b63aeab0dcb55d5d805565d64882a43e62ae56'
             '9bf3784ca181735eb32a6cab58ce16ff4b1e2a8f939934eedb2fdc548d9b5941'
             'd79037b58587fac40b50da1f7e2253167b7afa6b84799730d0746c361d2c6335'
-            'd54626b004b1820e8525aca730dd94c0ba4c43185732e9df8c2a83e4d9cbe497')
+            'd54626b004b1820e8525aca730dd94c0ba4c43185732e9df8c2a83e4d9cbe497'
+            '1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 # Nothing to strip or compress: the archives are packed already
 options=(!strip !debug)
 
@@ -51,4 +52,6 @@ package() {
 		parts/programs.zst parts/init.lz4 parts/versions
 	# After an install or upgrade: a trial start of the new ramdisk, then into the boot partitions
 	install -Dm644 95-plinius-crypt-ramdisk.hook -t "$pkgdir/usr/share/libalpm/hooks"
+	# Our scripts (MIT); the programs in the archives keep the licenses of their packages
+	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
 }
