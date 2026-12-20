@@ -1,0 +1,16 @@
+# Halium overlay: the vendor's vndservicemanager.rc with the SELinux stubs, as on the Plinius.
+# vndservicemanager aborts in its SELinux check (selinux_status_open) because SELinux is off in
+# the container; on each abort its onrestart restarted every HAL, the graphics allocator too, and
+# phoc's buffers failed (gbm_bo_create, measured 2026-12-20). libselinux_stubs.so of the Halium
+# system image answers those calls.
+service vndservicemanager /vendor/bin/vndservicemanager /dev/vndbinder
+    setenv LD_PRELOAD libselinux_stubs.so
+    class core
+    user system
+    group system readproc
+    file /dev/kmsg w
+    task_profiles ServiceCapacityLow
+    onrestart class_restart main
+    onrestart class_restart hal
+    onrestart class_restart early_hal
+    shutdown critical

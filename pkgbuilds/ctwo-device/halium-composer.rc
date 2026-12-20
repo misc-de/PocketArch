@@ -1,0 +1,3 @@
+# Halium overlay: Qualcomm's display composer stays off. It would take DRM master on card0 from
+# phoc, which drives the display directly through KMS (wlroots DRM backend, output DSI-1); without
+# SurfaceFlinger it only restarted over and over.

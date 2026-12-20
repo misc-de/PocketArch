@@ -86,3 +86,46 @@ def test_installed_where_the_shared_packages_look():
     plinius = (PKG / "plinius-device" / "PKGBUILD").read_text()
     assert '"$pkgdir/usr/lib/plinius-bootcheck.d/ansuz.list"' in plinius
     assert 'install -Dm644 display-panel.json -t "$pkgdir/usr/share/plinius"' in plinius
+
+
+def test_vndservicemanager_with_the_selinux_stubs():
+    """Without them it aborts in the container (SELinux off) and its onrestart restarts every HAL,
+    the graphics allocator too"""
+    rc = (CTWO / "halium-vndservicemanager.rc").read_text()
+    (service,) = re.findall(r"^service (\S+) (.*)$", rc, re.M)
+    assert service == ("vndservicemanager", "/vendor/bin/vndservicemanager /dev/vndbinder")
+    assert re.search(r"^    setenv LD_PRELOAD libselinux_stubs\.so$", rc, re.M)
+    assert "onrestart class_restart hal" in rc
+    pkgbuild = (CTWO / "PKGBUILD").read_text()
+    assert '"$o/vendor/etc/init/vndservicemanager.rc"' in pkgbuild
+
+
+def test_android_composer_stays_off():
+    rc = (CTWO / "halium-composer.rc").read_text()
+    assert all(l.startswith("#") for l in rc.splitlines() if l.strip())
+    assert ('install -Dm644 halium-composer.rc '
+            '"$o/vendor/etc/init/vendor.qti.hardware.display.composer-service.rc"'
+            in (CTWO / "PKGBUILD").read_text())
+
+
+def test_gtk_draws_in_software():
+    conf = (CTWO / "60-ctwo-render.conf").read_text()
+    assert re.findall(r"^[A-Z_]+=.*$", conf, re.M) == ["GSK_RENDERER=cairo"]
+    assert ('install -Dm644 60-ctwo-render.conf -t "$pkgdir/usr/lib/environment.d"'
+            in (CTWO / "PKGBUILD").read_text())
+
+
+def test_backlight_wake_gets_the_panel_backlight():
+    pkgbuild = (CTWO / "PKGBUILD").read_text()
+    lines = (CTWO / "ctwo-backlight-wake.conf").read_text().splitlines()
+    # The package's ExecStart reset first, then the Ultra's connector and backlight device
+    assert lines.index("ExecStart=") < lines.index(
+        "ExecStart=/usr/bin/plinius-backlight-wake card0-DSI-1 panel0-backlight")
+    assert lines.index("[Service]") < lines.index("ExecStart=")
+    assert "plinius-backlight-wake.service.d/ctwo.conf" in pkgbuild
+    # Only from this version on does it take a backlight device
+    assert "'pocketarch-backlight-wake>=0.5-7'" in pkgbuild
+    src = (PKG / "pocketarch-backlight-wake" / "plinius-backlight-wake.c").read_text()
+    assert '"/sys/class/backlight/%s/brightness"' in src
+    assert re.search(r"^pkgver=0\.5\npkgrel=([7-9]|\d\d+)$",
+                     (PKG / "pocketarch-backlight-wake" / "PKGBUILD").read_text(), re.M)
