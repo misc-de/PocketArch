@@ -1,0 +1,125 @@
+From e43d5488b4ef53d89709bb0b4e2a757dea4e09e7 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 01:17:38 +0100
+Subject: [PATCH 170/170] top-panel: The black card reaches up to the top of
+ the screen
+
+The unfolded panel moved its clock row below the camera hole with a top
+margin. A margin is transparent, so above the black card a strip of the
+half transparent background stayed open, 48 px on the phone. The row
+takes that shift as padding now: the clock stays below the cutout, and
+the card's black reaches up to the top edge of the screen.
+
+The card also spans the screen's width, without the 6 px gaps at the
+sides, and meets the top edge with square corners; only its bottom
+corners stay round. The gear and the dots stay in line with the lock
+and power buttons, 16 px in.
+---
+ src/stylesheet/common.css | 11 +++--------
+ src/top-panel.c           | 25 ++++++++++++++-----------
+ 2 files changed, 17 insertions(+), 19 deletions(-)
+
+diff --git a/src/stylesheet/common.css b/src/stylesheet/common.css
+index d28d2079..35ea642d 100644
+--- a/src/stylesheet/common.css
++++ b/src/stylesheet/common.css
+@@ -60,12 +60,9 @@ phosh-top-panel .phosh-topbar-date {
+ 
+ .phosh-clock-box {
+   padding: 16px;
+-  /* Plinius: part of the settings' card, nothing moves behind the clock */
+-  margin-left: 6px;
+-  margin-right: 6px;
++  /* Plinius: part of the settings' card, nothing moves behind the clock; the card spans the
++     screen's width and meets its top edge square */
+   background-color: @phosh_bg_color;
+-  border-top-left-radius: 24px;
+-  border-top-right-radius: 24px;
+ }
+ 
+ .phosh-topbar-button {
+@@ -83,11 +80,9 @@ phosh-top-panel .phosh-topbar-date {
+ 
+ widget.phosh-settings-menu > scrolledwindow {
+     background-color: @phosh_bg_color;
+-    /* Plinius: the top corners are the clock row's */
++    /* Plinius: the clock row above it is the card's top, the card spans the screen's width */
+     border-bottom-left-radius: 24px;
+     border-bottom-right-radius: 24px;
+-    margin-left: 6px;
+-    margin-right: 6px;
+ }
+ 
+ .phosh-settings-menu {
+diff --git a/src/top-panel.c b/src/top-panel.c
+index 4d0170af..e1eac7a1 100644
+--- a/src/top-panel.c
++++ b/src/top-panel.c
+@@ -1430,7 +1430,6 @@ static void
+ set_clock_position (PhoshTopPanel *self, PhoshLayoutManager *layout_manager)
+ {
+   PhoshLayoutClockPosition pos;
+-  guint top_margin = 0;
+ 
+   /* Top-bar clock */
+   pos = phosh_layout_manager_get_clock_pos (layout_manager);
+@@ -1455,23 +1454,19 @@ set_clock_position (PhoshTopPanel *self, PhoshLayoutManager *layout_manager)
+   default:
+     g_assert_not_reached ();
+   }
+-
+-  /* Shift down settings menu clock */
+-  top_margin = phosh_layout_manager_get_clock_box_shift (layout_manager);
+-  gtk_widget_set_margin_top (self->box_clock, top_margin);
+ }
+ 
+ 
+-/* Plinius: how far the lock and power buttons are in from the screen's edges, the margin (6 px)
+- * and padding (16 px) of .phosh-clock-box in common.css */
+-#define CLOCK_ROW_INSET 22 /* px */
++/* Plinius: the padding of .phosh-clock-box in common.css: how far the lock and power buttons are
++ * in from the screen's edges, and from its top below any cutout */
++#define CLOCK_BOX_PADDING 16 /* px */
+ 
+ static void
+ set_margin (PhoshTopPanel *self, PhoshLayoutManager *layout_manager)
+ {
+   guint network_box_shift = 0, indicators_box_shift = 0, launch_settings_revealer_shift = 0;
+   guint side_box_shift, network_side_shift = 0, indicators_side_shift = 0;
+-  guint settings_inset;
++  guint settings_inset, clock_box_shift;
+   g_autofree char *css = NULL;
+   g_autoptr (GtkCssProvider) provider = gtk_css_provider_new ();
+ 
+@@ -1482,7 +1477,11 @@ set_margin (PhoshTopPanel *self, PhoshLayoutManager *layout_manager)
+ 
+   /* Plinius: the gear and the dots in line with the lock and power buttons above them, further
+    * in only when the screen's corners need it */
+-  settings_inset = MAX (launch_settings_revealer_shift, CLOCK_ROW_INSET);
++  settings_inset = MAX (launch_settings_revealer_shift, CLOCK_BOX_PADDING);
++
++  /* Plinius: the settings' clock row starts below any cutout, but its black card reaches up
++   * to the top of the screen: the shift goes into its padding, not into a transparent margin */
++  clock_box_shift = phosh_layout_manager_get_clock_box_shift (layout_manager);
+ 
+   /* Plinius: the icon box next to a clock at the side moves past the notch */
+   side_box_shift = phosh_layout_manager_get_side_box_shift (layout_manager);
+@@ -1522,10 +1521,14 @@ set_margin (PhoshTopPanel *self, PhoshLayoutManager *layout_manager)
+                          "}"
+                          "#settings-more {"
+                          "  margin-left: %dpx;"
++                         "}"
++                         "phosh-top-panel .phosh-clock-box {"
++                         "  padding-top: %upx;"
+                          "}",
+                          network_box_shift, indicators_box_shift,
+                          network_side_shift, indicators_side_shift,
+-                         settings_inset, settings_inset);
++                         settings_inset, settings_inset,
++                         CLOCK_BOX_PADDING + clock_box_shift);
+   gtk_css_provider_load_from_data (provider, css, -1, NULL);
+   gtk_style_context_add_provider_for_screen (gdk_screen_get_default (),
+                                              GTK_STYLE_PROVIDER (provider),
+-- 
+2.56.1
+

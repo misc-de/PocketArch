@@ -233,6 +233,8 @@ source=(
 	0166-lockscreen-The-call-stays-in-reach-during-a-call.patch
 	0167-battery-info-The-battery-shows-once-UPower-knows-it.patch
 	0168-power-menu-Power-Off-and-Restart-on-the-lock-screen.patch
+	0169-top-panel-The-gear-opens-GNOME-Settings-three-dots-M.patch
+	0170-top-panel-The-black-card-reaches-up-to-the-top-of-th.patch
 	phoc-ini-merge
 )
 sha256sums=('SKIP'
@@ -408,6 +410,8 @@ sha256sums=('SKIP'
 	'23c3add3bd0a0c5a8fcba45cbffeff8b32efeb1c499dd8f4bd3cbae586bfdc44'
 	'a2d4fc96d1a222f4dc8c53dd27e6c8ee1141b8eb5e2a4454654487c6b6346ce3'
 	'a3049264bcb4f5a1f3023937ff2d4ca044c3ef97fb00c2cc7715f384d2a9773d'
+	'd7238bc25e50fac479ddede52005bcdc39f5931cb15a851426e996675ab906a5'
+	'a36de047d410bca3094b3f38bc0c48d821f7ad8b4887a0c7a0a9c36b46642aa0'
 	'f4ee3592e25f6a41fe0f3042097a060c54a09070dd3f6b55edc1905870af3be6')
 
 prepare() {
@@ -645,7 +649,7 @@ prepare() {
 	patch -d phosh -Np1 -i "$srcdir/0090-home-A-taller-home-bar-while-the-phone-is-turned.patch"
 	# Since 0.58 the long presses of the cellular, Wi-Fi, Bluetooth and VPN tiles and the footers of
 	# the Wi-Fi, Bluetooth and sound pages open phosh-mobile-settings; they open GNOME Settings
-	# again. Feedback, Caffeine and the top bar's settings button stay with phosh-mobile-settings
+	# again. Feedback and Caffeine stay with phosh-mobile-settings (0169: the gear opens GNOME Settings)
 	patch -d phosh -Np1 -i "$srcdir/0091-quick-settings-Settings-open-in-GNOME-Settings-again.patch"
 	# Power menu: the buttons one below the other in a single column, icon and label at the left
 	patch -d phosh -Np1 -i "$srcdir/0092-power-menu-The-buttons-one-below-the-other.patch"
@@ -838,6 +842,13 @@ prepare() {
 	patch -d phosh -Np1 -i "$srcdir/0167-battery-info-The-battery-shows-once-UPower-knows-it.patch"
 	# Power Off and Restart on the lock screen too (gnome-session asks first, over the lock screen)
 	patch -d phosh -Np1 -i "$srcdir/0168-power-menu-Power-Off-and-Restart-on-the-lock-screen.patch"
+	# Unfolded panel: the gear at the bottom right opens GNOME Settings, three dots at the bottom
+	# left open phosh-mobile-settings (the gear's target before)
+	patch -d phosh -Np1 -i "$srcdir/0169-top-panel-The-gear-opens-GNOME-Settings-three-dots-M.patch"
+	# Unfolded panel: the clock row's shift below the camera hole is padding of the black card, not
+	# a transparent margin, so the card reaches up to the top of the screen; it spans the screen's
+	# width, square at the top
+	patch -d phosh -Np1 -i "$srcdir/0170-top-panel-The-black-card-reaches-up-to-the-top-of-th.patch"
 	# German: "WiFi" instead of "WLAN" in Phosh's own translation (msgstr lines only)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' phosh/po/de.po
 }

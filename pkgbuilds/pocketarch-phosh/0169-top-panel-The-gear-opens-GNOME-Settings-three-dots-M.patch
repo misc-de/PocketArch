@@ -1,0 +1,278 @@
+From ef530c8f0528e957e31b79e141a859bc7639355f Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 01:08:05 +0100
+Subject: [PATCH 169/170] top-panel: The gear opens GNOME Settings, three dots
+ Mobile Settings
+
+The unfolded panel had one button at its bottom: a gear at the right
+that opened phosh-mobile-settings. GNOME Settings holds the phone's
+settings, so the gear opens it now, on the page it last showed (no panel
+named, the app is only activated). Three dots at the bottom left open
+phosh-mobile-settings as the gear did before. Both fade in when the
+panel is fully open and hide on the lock screen.
+
+Both look like the lock and power buttons of the clock row: the same
+rounded button with a 16 px symbol, as high as the clock and the date
+next to them (a size group), and as far in from the screen's edges, or
+further where the screen's corners need it.
+---
+ src/stylesheet/common.css |  7 -----
+ src/top-panel.c           | 53 ++++++++++++++++++++++++++++++++++++--
+ src/ui/top-panel.ui       | 54 ++++++++++++++++++++++++++++++++++-----
+ 3 files changed, 99 insertions(+), 15 deletions(-)
+
+diff --git a/src/stylesheet/common.css b/src/stylesheet/common.css
+index a8180ee6..d28d2079 100644
+--- a/src/stylesheet/common.css
++++ b/src/stylesheet/common.css
+@@ -257,13 +257,6 @@ phosh-status-page-placeholder > box > label.title {
+   font-size: 90%;
+ }
+ 
+-/*
+- * Settings gear button
+- */
+-#settings-gear {
+-  background: none;
+-}
+-
+ 
+ /*
+  * phosh-home
+diff --git a/src/top-panel.c b/src/top-panel.c
+index 44d4d6aa..4d0170af 100644
+--- a/src/top-panel.c
++++ b/src/top-panel.c
+@@ -30,6 +30,7 @@
+ #include "wall-clock.h"
+ 
+ #include <handy.h>
++#include <gio/gdesktopappinfo.h>
+ 
+ #define GNOME_DESKTOP_USE_UNSTABLE_API
+ #include <libgnome-desktop/gnome-xkb-info.h>
+@@ -94,6 +95,7 @@ typedef struct _PhoshTopPanel {
+   GtkWidget *stack;
+   GtkWidget *arrow;
+   GtkWidget *launch_settings_revealer;
++  GtkWidget *launch_mobile_settings_revealer;
+ 
+   GtkWidget *top_bar_bin;
+   GtkWidget *box_top_bar;
+@@ -415,6 +417,28 @@ on_launch_mobile_panel_activated (GSimpleAction *action, GVariant *param, gpoint
+ }
+ 
+ 
++/* Plinius: the gear opens GNOME Settings on the page it shows, the dots phosh-mobile-settings */
++static void
++on_launch_settings_activated (GSimpleAction *action, GVariant *param, gpointer data)
++{
++  PhoshTopPanel *self = PHOSH_TOP_PANEL (data);
++  g_autoptr (GDesktopAppInfo) info = NULL;
++
++  if (self->on_lockscreen)
++    return;
++
++  info = g_desktop_app_info_new ("org.gnome.Settings.desktop");
++  if (info == NULL) {
++    g_warning ("Failed to open GNOME Settings: not installed");
++    return;
++  }
++
++  phosh_util_activate_action (G_APP_INFO (info), NULL, NULL, self->cancel,
++                              on_open_panel_ready, self);
++  phosh_settings_hide_details (PHOSH_SETTINGS (self->settings));
++}
++
++
+ /* Plinius: "Week 44" (localized) while "Week Numbers" is on, else NULL */
+ static char *
+ get_week_text (PhoshTopPanel *self)
+@@ -790,6 +814,8 @@ on_drag_state_changed (PhoshTopPanel *self)
+ 
+   gtk_revealer_set_reveal_child (GTK_REVEALER (self->launch_settings_revealer),
+                                  progress <= 0.0);
++  gtk_revealer_set_reveal_child (GTK_REVEALER (self->launch_mobile_settings_revealer),
++                                 progress <= 0.0);
+ 
+   phosh_layer_surface_set_kbd_interactivity (PHOSH_LAYER_SURFACE (self), kbd_interactivity);
+   phosh_layer_surface_wl_surface_commit (PHOSH_LAYER_SURFACE (self));
+@@ -852,6 +878,7 @@ static GActionEntry entries[] = {
+   { .name = "lockscreen", .activate = on_lockscreen_action },
+   { .name = "logout", .activate = on_logout_action },
+   { .name = "launch-panel", .activate = on_launch_panel_activated, .parameter_type = "(sav)" },
++  { .name = "launch-settings", .activate = on_launch_settings_activated },
+   { .name = "launch-mobile-panel",
+     .activate = on_launch_mobile_panel_activated,
+     .parameter_type = "(sav)" },
+@@ -1128,10 +1155,19 @@ phosh_top_panel_constructed (GObject *object)
+                           action, "enabled",
+                           G_BINDING_SYNC_CREATE | G_BINDING_INVERT_BOOLEAN);
+ 
++  action = g_action_map_lookup_action (G_ACTION_MAP (self->actions), "launch-settings");
++  g_object_bind_property (self, "on-lockscreen",
++                          action, "enabled",
++                          G_BINDING_SYNC_CREATE | G_BINDING_INVERT_BOOLEAN);
++
+   g_object_bind_property (self, "on-lockscreen",
+                           self->launch_settings_revealer,
+                           "visible",
+                           G_BINDING_SYNC_CREATE | G_BINDING_INVERT_BOOLEAN);
++  g_object_bind_property (self, "on-lockscreen",
++                          self->launch_mobile_settings_revealer,
++                          "visible",
++                          G_BINDING_SYNC_CREATE | G_BINDING_INVERT_BOOLEAN);
+ 
+   self->interface_settings = g_settings_new ("org.gnome.desktop.interface");
+   g_settings_bind (self->interface_settings, "show-battery-percentage",
+@@ -1335,6 +1371,7 @@ phosh_top_panel_class_init (PhoshTopPanelClass *klass)
+   gtk_widget_class_bind_template_child (widget_class, PhoshTopPanel, btn_power);
+   gtk_widget_class_bind_template_child (widget_class, PhoshTopPanel, click_gesture);
+   gtk_widget_class_bind_template_child (widget_class, PhoshTopPanel, launch_settings_revealer);
++  gtk_widget_class_bind_template_child (widget_class, PhoshTopPanel, launch_mobile_settings_revealer);
+   gtk_widget_class_bind_template_child (widget_class, PhoshTopPanel, lbl_clock);
+   gtk_widget_class_bind_template_child (widget_class, PhoshTopPanel, lbl_clock2);
+   gtk_widget_class_bind_template_child (widget_class, PhoshTopPanel, lbl_date);
+@@ -1425,11 +1462,16 @@ set_clock_position (PhoshTopPanel *self, PhoshLayoutManager *layout_manager)
+ }
+ 
+ 
++/* Plinius: how far the lock and power buttons are in from the screen's edges, the margin (6 px)
++ * and padding (16 px) of .phosh-clock-box in common.css */
++#define CLOCK_ROW_INSET 22 /* px */
++
+ static void
+ set_margin (PhoshTopPanel *self, PhoshLayoutManager *layout_manager)
+ {
+   guint network_box_shift = 0, indicators_box_shift = 0, launch_settings_revealer_shift = 0;
+   guint side_box_shift, network_side_shift = 0, indicators_side_shift = 0;
++  guint settings_inset;
+   g_autofree char *css = NULL;
+   g_autoptr (GtkCssProvider) provider = gtk_css_provider_new ();
+ 
+@@ -1438,6 +1480,10 @@ set_margin (PhoshTopPanel *self, PhoshLayoutManager *layout_manager)
+                                        &indicators_box_shift,
+                                        &launch_settings_revealer_shift);
+ 
++  /* Plinius: the gear and the dots in line with the lock and power buttons above them, further
++   * in only when the screen's corners need it */
++  settings_inset = MAX (launch_settings_revealer_shift, CLOCK_ROW_INSET);
++
+   /* Plinius: the icon box next to a clock at the side moves past the notch */
+   side_box_shift = phosh_layout_manager_get_side_box_shift (layout_manager);
+   switch (phosh_layout_manager_get_clock_pos (layout_manager)) {
+@@ -1472,11 +1518,14 @@ set_margin (PhoshTopPanel *self, PhoshLayoutManager *layout_manager)
+                          "  padding-right: %dpx;"
+                          "}"
+                          "#settings-gear {"
+-                         "  padding-right: %dpx;"
++                         "  margin-right: %dpx;"
++                         "}"
++                         "#settings-more {"
++                         "  margin-left: %dpx;"
+                          "}",
+                          network_box_shift, indicators_box_shift,
+                          network_side_shift, indicators_side_shift,
+-                         launch_settings_revealer_shift);
++                         settings_inset, settings_inset);
+   gtk_css_provider_load_from_data (provider, css, -1, NULL);
+   gtk_style_context_add_provider_for_screen (gdk_screen_get_default (),
+                                              GTK_STYLE_PROVIDER (provider),
+diff --git a/src/ui/top-panel.ui b/src/ui/top-panel.ui
+index 8ddd8c8a..b18c284e 100644
+--- a/src/ui/top-panel.ui
++++ b/src/ui/top-panel.ui
+@@ -177,7 +177,7 @@
+               </object>
+             </child>
+             <child type="center">
+-              <object class="GtkBox">
++              <object class="GtkBox" id="box_clock_labels">
+                 <property name="visible">1</property>
+                 <property name="orientation">vertical</property>
+                 <child>
+@@ -379,6 +379,35 @@
+             <child>
+               <object class="GtkBox">
+                 <property name="visible">1</property>
++                <child>
++                  <object class="GtkRevealer" id="launch_mobile_settings_revealer">
++                    <property name="visible">1</property>
++                    <property name="transition-type">crossfade</property>
++                    <!-- Plinius: on the line of the arrow; outside the button, whose height the size
++                         group sets -->
++                    <property name="margin-bottom">6</property>
++                    <child>
++                      <object class="GtkButton" id="btn_mobile_settings">
++                        <property name="visible">1</property>
++                        <property name="action-name">panel.launch-mobile-panel</property>
++                        <!-- We send an (sav) parameter, where array contains one variant: empty string -->
++                        <property name="action-target">(&quot;topbar&quot;, [&lt;&quot;&quot;&gt;])</property>
++                        <property name="valign">end</property>
++                        <property name="halign">start</property>
++                        <property name="name">settings-more</property>
++                        <style>
++                          <class name="phosh-topbar-button"/>
++                        </style>
++                        <child>
++                          <object class="GtkImage">
++                            <property name="visible">1</property>
++                            <property name="icon-name">view-more-symbolic</property>
++                          </object>
++                        </child>
++                      </object>
++                    </child>
++                  </object>
++                </child>
+                 <child type="center">
+                   <object class="PhoshArrow" id="arrow">
+                     <property name="visible">1</property>
+@@ -394,20 +423,23 @@
+                   <object class="GtkRevealer" id="launch_settings_revealer">
+                     <property name="visible">1</property>
+                     <property name="transition-type">crossfade</property>
++                    <!-- Plinius: on the line of the arrow; outside the button, whose height the size
++                         group sets -->
++                    <property name="margin-bottom">6</property>
+                     <child>
+-                      <object class="GtkButton">
++                      <object class="GtkButton" id="btn_settings">
+                         <property name="visible">1</property>
+-                        <property name="action-name">panel.launch-mobile-panel</property>
+-                        <!-- We send an (sav) parameter, where array contains one variant: empty string -->
+-                        <property name="action-target">(&quot;topbar&quot;, [&lt;&quot;&quot;&gt;])</property>
++                        <property name="action-name">panel.launch-settings</property>
+                         <property name="valign">end</property>
+                         <property name="halign">end</property>
+                         <property name="name">settings-gear</property>
++                        <style>
++                          <class name="phosh-topbar-button"/>
++                        </style>
+                         <child>
+                           <object class="GtkImage">
+                             <property name="visible">1</property>
+                             <property name="icon-name">settings-symbolic</property>
+-                            <property name="pixel-size">24</property>
+                           </object>
+                         </child>
+                       </object>
+@@ -428,6 +460,16 @@
+       </object>
+     </child>
+   </template>
++  <!-- Plinius: the gear and the dots as high as the lock and power buttons, which fill the
++       height of the clock and the date -->
++  <object class="GtkSizeGroup">
++    <property name="mode">vertical</property>
++    <widgets>
++      <widget name="box_clock_labels"/>
++      <widget name="btn_mobile_settings"/>
++      <widget name="btn_settings"/>
++    </widgets>
++  </object>
+   <object class="PhoshWWanInfo" id="wwaninfo">
+     <property name="margin-end">8</property>
+     <property name="pixel-size">16</property>
+-- 
+2.56.1
+
