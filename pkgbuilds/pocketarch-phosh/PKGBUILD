@@ -3,7 +3,7 @@
 
 pkgname=pocketarch-phosh
 pkgver=0.59.0
-pkgrel=88
+pkgrel=89
 pkgdesc="Phosh mobile shell with a restart button, NFC, cast and USB switches and settings for the notch, the app overview and the calendar week"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # Debug symbols in a -debug package (ALARM's makepkg.conf has !debug): perf names Phosh's functions
@@ -235,6 +235,7 @@ source=(
 	0168-power-menu-Power-Off-and-Restart-on-the-lock-screen.patch
 	0169-top-panel-The-gear-opens-GNOME-Settings-three-dots-M.patch
 	0170-top-panel-The-black-card-reaches-up-to-the-top-of-th.patch
+	0171-quick-settings-box-Tiles-up-to-160-pixels-wide.patch
 	phoc-ini-merge
 )
 sha256sums=('SKIP'
@@ -412,6 +413,7 @@ sha256sums=('SKIP'
 	'a3049264bcb4f5a1f3023937ff2d4ca044c3ef97fb00c2cc7715f384d2a9773d'
 	'd7238bc25e50fac479ddede52005bcdc39f5931cb15a851426e996675ab906a5'
 	'a36de047d410bca3094b3f38bc0c48d821f7ad8b4887a0c7a0a9c36b46642aa0'
+	'a2d345fb305877be20b9a49bed87115982b85132f9fe7638e9ec30046ce18b18'
 	'f4ee3592e25f6a41fe0f3042097a060c54a09070dd3f6b55edc1905870af3be6')
 
 prepare() {
@@ -849,6 +851,9 @@ prepare() {
 	# a transparent margin, so the card reaches up to the top of the screen; it spans the screen's
 	# width, square at the top
 	patch -d phosh -Np1 -i "$srcdir/0170-top-panel-The-black-card-reaches-up-to-the-top-of-th.patch"
+	# Quick settings: tiles up to 160 pixels wide (150), so that a panel as wide as the Edge 50
+	# Ultra's at 150 % (465 pixels) gets two columns with whole labels, not three cut ones
+	patch -d phosh -Np1 -i "$srcdir/0171-quick-settings-box-Tiles-up-to-160-pixels-wide.patch"
 	# German: "WiFi" instead of "WLAN" in Phosh's own translation (msgstr lines only)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' phosh/po/de.po
 }

@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 14:08:18 +0100
+Subject: [PATCH] quick-settings-box: Tiles up to 160 pixels wide
+
+At 150 pixels a panel of 465 logical pixels (the Edge 50 Ultra at
+150 %) fitted three columns, and the tiles' labels were cut. Three
+columns now need 492 pixels; narrower panels get two.
+---
+ src/quick-settings-box.c | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/src/quick-settings-box.c b/src/quick-settings-box.c
+index 2e3fbc6e..d5016c8b 100644
+--- a/src/quick-settings-box.c
++++ b/src/quick-settings-box.c
+@@ -14,7 +14,9 @@
+ 
+ #include <math.h>
+ 
+-#define MAX_CHILD_WIDTH 150
++/* 160: at 150 a 465 pixel wide panel (the Edge 50 Ultra at 150 %) took three columns, and the
++ * labels of the tiles were cut ("Autom… drehen"); three columns now begin at 492 pixels */
++#define MAX_CHILD_WIDTH 160
+ 
+ /**
+  * PhoshQuickSettingsBox:
+-- 
+2.56.1
+
