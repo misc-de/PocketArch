@@ -5,7 +5,9 @@
 # - boot.img: the firmware's, as it is. image/mkimage.sh puts the kernel of the image into it,
 #   keeping its AVB footer (plinius-kernel-avb).
 # - vendor_boot.img: the firmware's, as it is: the vendor's first stage modules, the DTB, the
-#   kernel command line and the bootconfig stay the vendor's.
+#   kernel command line and the bootconfig stay the vendor's. Its platform ramdisk (the first
+#   entry) is what a normal start gets: the Ultra's vendor_boot has only that one, the Edge 50
+#   Neo's has a recovery ramdisk as a second entry, which only a recovery start takes.
 # - init_boot.img: the firmware's header with Halium's start ramdisk (tools/halium-fetch.sh)
 #   instead of Android's first stage init, as long as the firmware's image, without signature.
 #   Repacked from gzip to lz4 legacy, as UT does for the Plinius: the bootloader puts it right
@@ -15,7 +17,9 @@
 #   Behind it a second lz4 archive whose lib/modules/modules.load takes the place of the one in
 #   vendor_boot: its recovery list, which is the first stage list with the USB modules added.
 #   Halium's ramdisk loads exactly that list, so the first start already has SSH over USB, also
-#   when the Android container does not come up.
+#   when the Android container does not come up. A phone whose first stage list has its USB
+#   modules already says DEVICE_FIRST_STAGE=vendor in device.conf: then the vendor's list stays
+#   (the Edge 50 Neo, whose recovery list leaves first stage modules out).
 #
 # Usage: tools/firmware-boot-files.sh <dir with boot.img, vendor_boot.img, init_boot.img> <output dir> [INITRD]
 #   INITRD  Halium's start ramdisk, default build/halium/<N>/initrd.img
@@ -58,14 +62,19 @@ done
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-python3 -I "$boot_image" ramdisk "$src/vendor_boot.img" "$tmp/vendor-ramdisk"
+python3 -I "$boot_image" platform "$src/vendor_boot.img" "$tmp/vendor-ramdisk"
 mkdir -p "$tmp/modules/lib/modules"
 bsdtar -xOf "$tmp/vendor-ramdisk" lib/modules/modules.load > "$tmp/first" ||
 	die "vendor_boot.img has no lib/modules/modules.load"
 # Unpacked first, so that a ramdisk that does not unpack stops here and not on the phone
 gzip -dc "$initrd" > "$tmp/initrd.cpio" || die "$initrd does not unpack (gzip)"
 lz4 -l -9 -q < "$tmp/initrd.cpio" > "$tmp/ramdisk"
-if bsdtar -xOf "$tmp/vendor-ramdisk" lib/modules/modules.load.recovery > "$tmp/modules/lib/modules/modules.load" &&
+first_stage=${DEVICE_FIRST_STAGE:-recovery}
+[[ $first_stage == recovery || $first_stage == vendor ]] ||
+	die "devices/$DEVICE/device.conf: DEVICE_FIRST_STAGE is recovery or vendor, not $first_stage"
+if [[ $first_stage == vendor ]]; then
+	msg "The first stage loads the vendor's modules.load (DEVICE_FIRST_STAGE=vendor)"
+elif bsdtar -xOf "$tmp/vendor-ramdisk" lib/modules/modules.load.recovery > "$tmp/modules/lib/modules/modules.load" &&
 	[[ -s $tmp/modules/lib/modules/modules.load ]]; then
 	# Only more modules, none left out: the first stage must come up as the vendor made it
 	missing=$(grep -vxF -f "$tmp/modules/lib/modules/modules.load" "$tmp/first" || true)

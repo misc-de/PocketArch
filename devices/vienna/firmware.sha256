@@ -1,0 +1,12 @@
+# The firmware whose vendor modules were checked against plinius-kernel's interface (every symbol
+# they import with the same CRC) and whose vendor passes the link test against Halium 16:
+# Motorola's XT2409-1_VIENNA_RETEU_16_W1UIS36H.39-25-8_subsidy-DEFAULT_regulatory-DEFAULT_cid50_CFC.xml.zip
+# (Android 16, vendor still an Android 14 build, API 34), its boot images, and the vendor_dlkm and
+# system_dlkm partitions of slot a from its super image (simg2img of the sparse chunks, lpunpack).
+# flashfile.xml holds the MD5 of every file of the package.
+22ad57228d38ab629c87bab4efbbf0cd49618104360f8c116dc89365e1fe19d1  flashfile.xml
+fc7a660318443f91fddb7919489ddf89264dc158f8f79f0f08a23ac69319a59a  boot.img
+a3876fb1d1aee3c62ba78037f67c207fa65cc50b607259559e6ef37737c7071f  vendor_boot.img
+57e12f0d7d46978a12e5519f69a4044f6521337ad48d368258e4463f947163dc  init_boot.img
+fbcc98828367f27cae43f8d335f977c92528b98c4e99565033b1ed71fc19407d  vendor_dlkm_a.img
+53c1cb6a9f1d7b421764bc990585e6f3ded1c85c8dcfdd12a57d710a73aba60c  system_dlkm_a.img

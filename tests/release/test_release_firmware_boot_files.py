@@ -11,6 +11,7 @@
 import gzip
 import hashlib
 import io
+import re
 import shutil
 import struct
 import subprocess
@@ -92,23 +93,28 @@ def kernel_reads_lz4(data):
     assert pos == len(data)
 
 
-def vendor_boot(files):
+def vendor_boot(files, recovery=None):
     """vendor_boot of header version 4 with one platform ramdisk, lz4 legacy, odd in length as
-    the Ultra's."""
+    the Ultra's. With RECOVERY {name: bytes} a recovery ramdisk follows as a second entry, as in
+    the Edge 50 Neo's."""
     for n in range(64):
         ramdisk = lz4(cpio({**files, "filler": b"z" * n}))
         if len(ramdisk) % 4:
             break
+    second = lz4(cpio(recovery)) if recovery is not None else b""
     page = 4096
     head = bytearray(page)
-    struct.pack_into("<8sIIIII", head, 0, b"VNDRBOOT", 4, page, 0, 0, len(ramdisk))
+    struct.pack_into("<8sIIIII", head, 0, b"VNDRBOOT", 4, page, 0, 0, len(ramdisk) + len(second))
     head[28:28 + 22] = b"console=ttyMSM0 quiet\0"
     at = 28 + 2048 + 4 + 16
+    count = 2 if second else 1
     struct.pack_into("<IIQ", head, at, 2128, 0, 0)
-    struct.pack_into("<IIII", head, at + 16, 12, 1, 108, 0)
+    struct.pack_into("<IIII", head, at + 16, 108 * count, count, 108, 0)
     pad = lambda d: d + b"\0" * (-len(d) % page)
-    entry = struct.pack("<III", len(ramdisk), 0, 1).ljust(108, b"\0")
-    return bytes(head) + pad(ramdisk) + pad(entry)
+    table = struct.pack("<III", len(ramdisk), 0, 1).ljust(108, b"\0")
+    if second:
+        table += struct.pack("<III", len(second), len(ramdisk), 2).ljust(108, b"\0")
+    return bytes(head) + pad(ramdisk + second) + pad(table)
 
 
 def init_boot(size=1 << 20, ramdisk=b"\x02\x21\x4c\x18android first stage"):
@@ -199,6 +205,50 @@ def test_halium_with_the_recovery_list_as_the_phone_reads_it(tree, tmp_path):
     assert files["lib/modules/dwc3-msm.ko"][0] == 0
 
 
+def test_a_recovery_ramdisk_behind_the_platform_one_stays_out(tree, tmp_path):
+    # The Edge 50 Neo: a second entry only a recovery start takes. The first stage is the
+    # platform ramdisk's, Halium's init comes over it, nothing of the recovery ramdisk.
+    root, fw, initrd = tree
+    (fw / "vendor_boot.img").write_bytes(vendor_boot(
+        {"lib/modules/modules.load": FIRST, "lib/modules/modules.load.recovery": RECOVERY},
+        recovery={"init": b"recovery init", "sbin/recovery": b"x"}))
+    pin(root, fw, initrd)
+    out = tmp_path / "out"
+    r = run(root, fw, out, str(initrd))
+    assert r.returncode == 0, r.stderr
+    assert (out / "vendor_boot.img").read_bytes() == (fw / "vendor_boot.img").read_bytes()
+    image = (fw / "vendor_boot.img").read_bytes()
+    platform = image[4096:4096 + struct.unpack_from("<I", image, 4096 + 4096)[0]]
+    whole = platform + ramdisk_of((out / "init_boot.img").read_bytes())
+    kernel_reads_lz4(whole)
+    files = entries(unlz4(whole))
+    assert files["init"] == (1, INIT) and "sbin/recovery" not in files
+    assert files["lib/modules/modules.load"] == (2, RECOVERY)
+
+
+def test_a_phone_whose_first_stage_has_usb_keeps_the_vendors_list(tree, tmp_path):
+    # The Edge 50 Neo: USB is in its first stage list already, and its recovery list leaves first
+    # stage modules out; DEVICE_FIRST_STAGE=vendor keeps the vendor's list instead of refusing
+    root, fw, initrd = tree
+    (fw / "vendor_boot.img").write_bytes(vendor_boot({
+        "lib/modules/modules.load": FIRST, "lib/modules/modules.load.recovery": b"a.ko\nc.ko\n"}))
+    pin(root, fw, initrd)
+    conf = root / "devices" / "soon" / "device.conf"
+    conf.write_text(conf.read_text() + "DEVICE_FIRST_STAGE=vendor\n")
+    out = tmp_path / "out"
+    r = run(root, fw, out, str(initrd))
+    assert r.returncode == 0, r.stderr
+    assert "loads the vendor's modules.load (DEVICE_FIRST_STAGE=vendor)" in r.stderr
+    ramdisk = ramdisk_of((out / "init_boot.img").read_bytes())
+    assert unlz4(ramdisk) == gzip.decompress(initrd.read_bytes())
+    files = entries(unlz4(vendor_ramdisk((fw / "vendor_boot.img").read_bytes()) + ramdisk))
+    assert files["lib/modules/modules.load"] == (0, FIRST) and files["init"] == (1, INIT)
+    conf.write_text(conf.read_text().replace("=vendor", "=usb"))
+    r = run(root, fw, tmp_path / "out2", str(initrd))
+    assert r.returncode != 0 and "DEVICE_FIRST_STAGE is recovery or vendor, not usb" in r.stderr
+    assert not (tmp_path / "out2").exists()
+
+
 def test_without_a_recovery_list_halium_alone(tree, tmp_path):
     root, fw, initrd = tree
     (fw / "vendor_boot.img").write_bytes(vendor_boot({"lib/modules/modules.load": FIRST}))
@@ -281,7 +331,8 @@ def test_only_for_a_phone_with_pinned_firmware(tree, tmp_path):
     assert r.returncode != 0 and "pins no start ramdisk" in r.stderr
 
 
-def test_the_ultra_has_its_images_pinned():
-    pins = (REPO / "devices/ctwo/firmware.sha256").read_text()
+@pytest.mark.parametrize("device", ["ctwo", "vienna"])
+def test_the_motorola_phones_have_their_images_pinned(device):
+    pins = (REPO / "devices" / device / "firmware.sha256").read_text()
     for name in ("boot.img", "vendor_boot.img", "init_boot.img"):
-        assert f"  {name}\n" in pins
+        assert re.search(rf"^[0-9a-f]{{64}}  {re.escape(name)}$", pins, re.M)

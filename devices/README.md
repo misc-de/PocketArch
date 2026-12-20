@@ -7,6 +7,7 @@ a generation is in `halium/`.
 ```
 devices/ansuz/        Volla Phone Plinius       Halium 14
 devices/ctwo/         Motorola Edge 50 Ultra    Halium 16, planned
+devices/vienna/       Motorola Edge 50 Neo      Halium 16, planned
 halium/14.conf        what Halium 14 means: Android version, binder API level
 halium/16.conf
 pkgbuilds/            every package, shared and device packages side by side
@@ -39,6 +40,7 @@ DEVICE=ansuz image/mkimage.sh -a ... -P -k ...
 | `DEVICE_HOSTNAME` | host name of a new system |
 | `DEVICE_IMAGE` | file name of the image in `build/` |
 | `DEVICE_UT_URL` | where the Ubuntu Touch builds are |
+| `DEVICE_FIRST_STAGE` | for a phone with `firmware.sha256`: which module list of vendor_boot the first stage loads, `recovery` (default: the recovery list, when it adds the USB modules to the first stage list) or `vendor` (the first stage list, when it has them already) |
 
 A planned phone has `device.conf` with the first four variables, and `packages` once its device
 package exists.
