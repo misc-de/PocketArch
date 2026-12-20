@@ -13,8 +13,9 @@ depends=(
 	hicolor-icon-theme libadwaita libgcc libgee libmm-glib libpeas-2 libsecret
 	mobile-broadband-provider-info sofia-sip
 )
-# The Encrypt button and encrypted calls between PocketArch phones (0009, 0010)
-optdepends=('pocketarch-securecall: encrypt calls with other PocketArch phones end to end')
+# The Encrypt button and encrypted calls between PocketArch phones (0009, 0010): every phone gets
+# the service, nobody has to set anything up. Not for the x86_64 preview, which has no modem
+depends_aarch64=(pocketarch-securecall)
 makedepends=(appstream git glib2-devel meson python-docutils vala)
 provides=("gnome-calls=$pkgver")
 conflicts=(gnome-calls)

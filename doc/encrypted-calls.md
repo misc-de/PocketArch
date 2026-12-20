@@ -72,7 +72,8 @@ end; there is no second call in the list and no second window.
 
 Calls asks `GetCall` for each mobile call once the service is on the bus, and follows `Note` from
 the owner of `org.pocketarch.SecureCall1` only: another program cannot make a call look
-encrypted. Without the service (it is an optional dependency) Calls shows no button.
+encrypted. On the phone Calls depends on the service; without it (the x86_64 preview) Calls shows
+no button.
 
 ## `org.pocketarch.SecureCall1`
 

@@ -87,12 +87,13 @@ def test_the_pkgbuild_applies_both_patches_where_they_belong():
     assert DISPLAY_PATCH.name in sources and MM_PATCH.name in sources
 
 
-def test_calls_works_without_the_service():
-    """The service is optional: without it there's no button, and nothing else changes."""
+def test_every_phone_gets_the_service():
+    """On the phone Calls brings the service along; the x86_64 preview, without a modem, does
+    without, and Calls shows no button there (test_without_the_service_the_button_goes)."""
     pkgbuild = (CALLS / "PKGBUILD").read_text()
-    depends = block(pkgbuild, "depends=(", ")")
-    assert "pocketarch-securecall" not in depends
-    assert re.search(r"optdepends=\('pocketarch-securecall: ", pkgbuild)
+    assert "depends_aarch64=(pocketarch-securecall)" in pkgbuild
+    assert "pocketarch-securecall" not in block(pkgbuild, "\ndepends=(", ")")
+    assert "depends_x86_64" not in pkgbuild
 
 
 def service_methods():
