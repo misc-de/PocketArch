@@ -167,7 +167,41 @@ def test_sysusers_with_the_oem_ids_of_a_ueventd(tmp_path):
     assert len(users) == len(load_script(UEVENTD).AIDS) + 1
 
 
-@pytest.mark.parametrize("args", [[], ["a.rc", "b.rc"], ["--sysusers", "a.rc", "b.rc"], ["--other"]])
+# Motorola names some IDs of the OEM ranges in vendor/etc/group (Edge 50 Neo: vendor_bridge_rw 5001)
+def test_named_vendor_ids_from_the_vendors_group(tmp_path):
+    rc = tmp_path / "ueventd.rc"
+    rc.write_text("/dev/ccci_ciq 0660 system vendor_bridge_rw\n/dev/c 0660 radio radio\n")
+    group = tmp_path / "group"
+    group.write_text("# vendor groups\nvendor_bridge_rw::5001:\n\nvendor_tcmd::5104:\n")
+    r = subprocess.run([sys.executable, str(UEVENTD), str(rc)], capture_output=True, text=True)
+    assert r.returncode == 1 and "unknown Android ID in: /dev/ccci_ciq" in r.stderr
+    r = subprocess.run([sys.executable, str(UEVENTD), "--group", str(group), str(rc)],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert ('ACTION=="add|change", KERNEL=="ccci_ciq", OWNER="aid_system", GROUP="aid_vendor_bridge_rw", '
+            'MODE="0660"') in r.stdout.splitlines()
+    r = subprocess.run([sys.executable, str(UEVENTD), "--sysusers", "--group", str(group), str(rc)],
+                       capture_output=True, text=True)
+    users = [l for l in r.stdout.splitlines() if l.startswith("u ")]
+    # Only the vendor IDs its nodes use
+    assert users[-1] == 'u aid_vendor_bridge_rw 5001 "Android vendor_bridge_rw" - -'
+    assert len(users) == len(load_script(UEVENTD).AIDS)
+
+
+@pytest.mark.parametrize("line", ["vendor_x::1000:", "system::5001:", "vendor_x::50a1:", "vendor_x:5001"])
+def test_a_vendor_group_outside_the_oem_ranges_stops(tmp_path, line):
+    group = tmp_path / "group"
+    group.write_text(line + "\n")
+    rc = tmp_path / "ueventd.rc"
+    rc.write_text("/dev/c 0660 radio radio\n")
+    r = subprocess.run([sys.executable, str(UEVENTD), "--group", str(group), str(rc)],
+                       capture_output=True, text=True)
+    assert r.returncode == 1 and r.stdout == ""
+    assert "vendor group outside the OEM ranges" in r.stderr or "not a group line" in r.stderr
+
+
+@pytest.mark.parametrize("args", [[], ["a.rc", "b.rc"], ["--sysusers", "a.rc", "b.rc"], ["--other"],
+                                  ["--group"], ["--sysusers", "--group"]])
 def test_ueventd2udev_usage(args):
     r = subprocess.run([sys.executable, str(UEVENTD), *args], capture_output=True, text=True)
     assert r.returncode == 1 and r.stdout == ""
