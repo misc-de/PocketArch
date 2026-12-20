@@ -249,3 +249,12 @@ def test_hal_bridges_wait_until_the_qualcomm_hals_are_bridged():
     # the units the drop-ins are for are the tree's user units
     for unit in ("audio-hal-bridge", "camera-hal-bridge"):
         assert list(PKG.glob(f"*/{unit}.service")), unit
+
+
+def test_writeback_connectors_stay_off():
+    phoc = ini(CTWO / "phoc.ini")
+    assert [s for s in phoc.sections() if s.startswith("output:Virtual")] == ["output:Virtual-1",
+                                                                             "output:Virtual-2"]
+    assert all(phoc[s]["enable"] == "false" for s in ("output:Virtual-1", "output:Virtual-2"))
+    # the panel and the USB-C display port stay as phoc finds them
+    assert "enable" not in phoc["output:DSI-1"] and "output:DP-1" not in phoc
