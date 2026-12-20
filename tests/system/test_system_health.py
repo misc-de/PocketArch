@@ -104,6 +104,20 @@ def test_phoc_without_gpu_fails(health):
     assert "fail display: phoc renders without the GPU" in "\n".join(health.result())
 
 
+@pytest.mark.parametrize("node", ["/dev/mali0", "/dev/kgsl-3d0"])
+def test_phoc_on_the_gpu_of_either_chip(health, node):
+    """Mali (Plinius) or Adreno (Qualcomm)"""
+    (health.proc / "4242" / "maps").write_text(f"7f00-7f10 rw-s 0 00:05 12 {node}\n")
+    health.run("check")
+    assert "ok display: phoc and phosh running, phoc on the GPU" in "\n".join(health.result())
+
+
+def test_a_gpu_like_name_is_not_the_gpu(health):
+    (health.proc / "4242" / "maps").write_text("7f00-7f10 r-xp 0 08:01 9 /dev/kgsl-3d0-not\n")
+    health.run("check")
+    assert "fail display: phoc renders without the GPU (no GPU device mapped)" in "\n".join(health.result())
+
+
 @pytest.mark.parametrize("env,message", [({"NO_PHOC": "1"}, "fail display: phoc not running"),
                                          ({"NO_PHOSH": "1"}, "fail display: phosh not running")])
 def test_missing_compositor_or_shell(health, env, message):

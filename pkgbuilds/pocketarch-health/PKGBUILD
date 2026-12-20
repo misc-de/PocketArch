@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-health
 pkgver=0.2
-pkgrel=6
+pkgrel=7
 pkgdesc="Phone self-test after boot: container, display on the GPU, audio, modem, Wi-Fi, Bluetooth"
 arch=(any)
 license=(MIT)
@@ -23,7 +23,7 @@ source=(plinius-health
 	org.plinius.health.policy
 	"${_langs[@]/%/.po}"
 	LICENSE)
-sha256sums=('51a333437005566a9b5931f7e3a814773f1b9e42e6b369f617493a51f7bd6f6e'
+sha256sums=('fdb83ddb9aa82877c1f05cc0390b710ef5ba55ad7261516f7c1aa9eb6d77af0c'
 	'80d4958182778e1052e7673f376a96af5e4df9e520295efadf71daa32f88100c'
 	'af8d1b302cf9262fee21d8a0dd190acad5a3ca51e8651182ff89a0fb3db4cd9d'
 	'6000275f636c382067f5f62fc9d8d44ec2ed25cdeafaf3258165591242b87e5e'

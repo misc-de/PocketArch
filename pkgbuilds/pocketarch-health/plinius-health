@@ -119,11 +119,12 @@ check_display() {
 	pid=$(pgrep -u "$user" -x phoc | head -1)
 	[[ -n $pid ]] || { echo "fail: phoc not running"; return; }
 	pgrep -u "$user" -x phosh >/dev/null || { echo "fail: phosh not running"; return; }
-	# phoc renders with the Mali driver through libhybris; without it everything is software
-	if grep -q /dev/mali0 "/proc/$pid/maps" 2>/dev/null; then
+	# phoc renders with the GPU driver through libhybris (Mali: /dev/mali0, Adreno:
+	# /dev/kgsl-3d0); without it everything is software
+	if grep -qE '/dev/(mali0|kgsl-3d0)$' "/proc/$pid/maps" 2>/dev/null; then
 		echo "ok: phoc and phosh running, phoc on the GPU"
 	else
-		echo "fail: phoc renders without the GPU (no /dev/mali0 mapped)"
+		echo "fail: phoc renders without the GPU (no GPU device mapped)"
 	fi
 }
 
