@@ -1,0 +1,36 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 13:27:12 +0100
+Subject: [PATCH] render/gles2: GL_EXT_unpack_subimage is core in OpenGL ES 3
+
+OpenGL ES 3.0 has GL_UNPACK_ROW_LENGTH, GL_UNPACK_SKIP_PIXELS and
+GL_UNPACK_SKIP_ROWS in its core, so a driver of it need not list
+GL_EXT_unpack_subimage. Qualcomm's Adreno driver through libhybris
+(OpenGL ES 3.2) does not, and the renderer refused to start.
+---
+ render/gles2/renderer.c | 9 ++++++++-
+ 1 file changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/render/gles2/renderer.c b/render/gles2/renderer.c
+index 4ba06d7..91125a2 100644
+--- a/render/gles2/renderer.c
++++ b/render/gles2/renderer.c
+@@ -564,7 +564,14 @@ struct wlr_renderer *wlr_gles2_renderer_create(struct wlr_egl *egl) {
+ 		free(renderer);
+ 		return NULL;
+ 	}
+-	if (!check_gl_ext(exts_str, "GL_EXT_unpack_subimage")) {
++	// OpenGL ES 3.0 has GL_UNPACK_ROW_LENGTH and the skip parameters in its core, so a driver of
++	// it need not list the extension: Qualcomm's Adreno through libhybris does not
++	int gles_major = 0;
++	const char *gl_version = (const char *)glGetString(GL_VERSION);
++	if (gl_version == NULL || sscanf(gl_version, "OpenGL ES %d", &gles_major) != 1) {
++		gles_major = 0;
++	}
++	if (gles_major < 3 && !check_gl_ext(exts_str, "GL_EXT_unpack_subimage")) {
+ 		wlr_log(WLR_ERROR, "GL_EXT_unpack_subimage not supported");
+ 		free(renderer);
+ 		return NULL;
+-- 
+2.56.1
+

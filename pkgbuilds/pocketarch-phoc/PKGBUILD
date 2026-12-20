@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-phoc
 pkgver=0.59.0
-pkgrel=37
+pkgrel=38
 pkgdesc="Phosh compositor with embedded, patched wlroots 0.20.3 as upstream intends"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 url="https://gitlab.gnome.org/World/Phosh/phoc"
@@ -88,6 +88,7 @@ source=(
 	0058-render-Red-while-a-change-of-the-start-system-is-not-accepted.patch
 	0059-backend-libinput-Build-with-switch-types-newer-than-.patch
 	0060-xdg-toplevel-Minimize-maximize-and-close-on-the-desk.patch
+	0061-render-gles2-GL_EXT_unpack_subimage-is-core-in-OpenGL-ES-3.patch
 	plinius-privileged.conf
 )
 sha256sums=('SKIP'
@@ -148,6 +149,7 @@ sha256sums=('SKIP'
 	'b23d5a9a32e8c2b320387d25082a44616761840352f6e50adbed32b92c1f619b'
 	'd67755e5ceff9a4eb8f1020131831da57f6f159542ce8a6994f17d39687fcec0'
 	'3a42bc086fb383f1bc70e68666fa157aa3ec69f6d134bae80db1d181a410b910'
+	'02ee86c43c22132b7da0ed2d4835006a86bfa47730987fa2591c182032b5d5bd'
 	'f655a2b6f07926f207313c93ed39c3a3f1235b7b8db3697e4d1004f8e13ec308')
 
 prepare() {
@@ -324,6 +326,9 @@ prepare() {
 	# A window on a second screen (desktop, TV) may minimize: our GTK then shows minimize,
 	# maximize and close in its title bar, on the phone's panel nothing changes
 	patch -d phoc -Np1 -i "$srcdir/0060-xdg-toplevel-Minimize-maximize-and-close-on-the-desk.patch"
+	# Qualcomm's Adreno (OpenGL ES 3.2 through libhybris) does not list GL_EXT_unpack_subimage,
+	# which OpenGL ES 3 has in its core: the GLES2 renderer refused to start
+	patch -d phoc/subprojects/wlroots-0.20.x -Np1 -i "$srcdir/0061-render-gles2-GL_EXT_unpack_subimage-is-core-in-OpenGL-ES-3.patch"
 }
 
 build() {
