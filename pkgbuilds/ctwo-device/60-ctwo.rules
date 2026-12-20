@@ -1,0 +1,15 @@
+# Motorola's utags driver (moto_utags.ko of vendor_boot) reads the phone's hardware and config
+# tags (/proc/hw, /proc/config: SKU, dual SIM, NFC, carrier) from its partitions under Android's
+# names. Android's ueventd makes them; without them every load ended with "failed get block
+# device" and the vendor's init found the tags empty.
+SUBSYSTEM=="block", ENV{DEVTYPE}=="partition", ENV{PARTNAME}=="?*", KERNELS=="1d84000.ufshc", \
+	SYMLINK+="block/platform/soc/1d84000.ufshc/by-name/$env{PARTNAME}", \
+	SYMLINK+="block/bootdevice/by-name/$env{PARTNAME}"
+# The driver loads its tags before udev has run: once the partitions have their names, again
+SUBSYSTEM=="block", ACTION=="add", ENV{PARTNAME}=="utags", KERNELS=="1d84000.ufshc", \
+	TEST=="/proc/config/reload", RUN+="/usr/bin/sh -c 'echo 1 > /proc/config/reload'"
+SUBSYSTEM=="block", ACTION=="add", ENV{PARTNAME}=="hw", KERNELS=="1d84000.ufshc", \
+	TEST=="/proc/hw/reload", RUN+="/usr/bin/sh -c 'echo 1 > /proc/hw/reload'"
+
+# tcmd0: Motorola's factory test link, no network for anyone; NetworkManager tried DHCP on it
+SUBSYSTEM=="net", ACTION!="remove", KERNEL=="tcmd0", ENV{NM_UNMANAGED}="1"

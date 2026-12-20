@@ -2,7 +2,7 @@
 
 pkgname=ctwo-device
 pkgver=0.1
-pkgrel=4
+pkgrel=5
 pkgdesc="Device configuration for Motorola Edge 50 Ultra (ctwo): binder, vendor nodes, display, boot chain check"
 arch=(any)
 license=(MIT)
@@ -34,6 +34,9 @@ source=(
 	ofono-binder.conf
 	ctwo-modem-start
 	ctwo-modem.service
+	60-ctwo.rules
+	halium-android-off.rc
+	ctwo-hal-bridge.conf
 	LICENSE
 )
 sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
@@ -50,6 +53,9 @@ sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
             '7bf0d8d3911c59af6e49cdcd8d01552e3173784a3e4b7fff2b47a37b49a2d39d'
             'f05fc1f9de95270b383497ec09f773bd8e2fbf580967415e4fe8e94c67a6acee'
             '4b1e4813a244fbabad3aa41e0dea5ca4305982c31fb8a949ee8fbf95efdb0a06'
+            '3fadf5ee7c82aad8f00db02294dab676e26012a96b8ed3cf7480dbae8af2690d'
+            '5d7ef08402aa0ba22a79a47e94efa27683d4d6dce71a126a29bfe5b769e066ea'
+            '5db9aec299b9b2ea0466f312e8d066a17ec478784f65529f1c02f61405bb0c8a'
             '1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 package() {
@@ -78,6 +84,8 @@ package() {
 	local o="$pkgdir/usr/share/halium-overlay"
 	install -Dm644 halium-vndservicemanager.rc "$o/vendor/etc/init/vndservicemanager.rc"
 	install -Dm644 halium-composer.rc "$o/vendor/etc/init/vendor.qti.hardware.display.composer-service.rc"
+	# android-off: services without a client on the Linux side, see halium-android-off.rc
+	install -Dm644 halium-android-off.rc "$o/vendor/etc/init/vendor.dpmd.rc"
 	# GTK 4 in software (60-ctwo-render.conf)
 	install -Dm644 60-ctwo-render.conf -t "$pkgdir/usr/lib/environment.d"
 	# The panel's light for plinius-backlight-wake
@@ -90,4 +98,14 @@ package() {
 	install -Dm644 ctwo-modem.service -t "$pkgdir/usr/lib/systemd/system"
 	install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
 	ln -s ../ctwo-modem.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
+	# Partition names for Motorola's utags driver, NetworkManager off the factory test link
+	install -Dm644 60-ctwo.rules -t "$pkgdir/usr/lib/udev/rules.d"
+	# hvc0 is the hypervisor's console (Gunyah): the kernel lists it, but it cannot be opened, and
+	# systemd's getty generator started a login on it that failed at every boot
+	ln -s /dev/null "$pkgdir/usr/lib/systemd/system/serial-getty@hvc0.service"
+	# Audio and camera bridges only once the Qualcomm HALs are bridged (ctwo-hal-bridge.conf)
+	local u
+	for u in audio-hal-bridge camera-hal-bridge; do
+		install -Dm644 ctwo-hal-bridge.conf "$pkgdir/usr/lib/systemd/user/$u.service.d/ctwo.conf"
+	done
 }

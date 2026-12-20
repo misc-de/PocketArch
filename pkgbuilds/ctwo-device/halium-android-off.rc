@@ -1,0 +1,4 @@
+# Halium overlay: this Android service stays off. Nothing on the Linux side uses it, and it only
+# crashed and restarted every 5 s: vendor.dpmd, Qualcomm's data port manager for Android's own
+# mobile data (ofono runs the data connection here), with SIGSEGV in its AIDL registration.
+# Which files this replaces: the PKGBUILD, at "android-off".

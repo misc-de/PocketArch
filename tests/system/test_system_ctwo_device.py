@@ -191,3 +191,61 @@ def test_modem_service_after_the_firmware_before_ofono():
     assert 'install -Dm755 ctwo-modem-start -t "$pkgdir/usr/lib/ctwo"' in pkgbuild
     assert ('ln -s ../ctwo-modem.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"'
             in pkgbuild)
+
+
+def test_android_services_without_a_client_stay_off():
+    rc = (CTWO / "halium-android-off.rc").read_text()
+    assert all(l.startswith("#") for l in rc.splitlines() if l.strip())
+    assert ('install -Dm644 halium-android-off.rc "$o/vendor/etc/init/vendor.dpmd.rc"'
+            in (CTWO / "PKGBUILD").read_text())
+
+
+def rules():
+    # udev joins lines ending in a backslash
+    text = (CTWO / "60-ctwo.rules").read_text().replace("\\\n", " ")
+    return [l for l in text.splitlines() if l.strip() and not l.lstrip().startswith("#")]
+
+
+def test_partitions_under_androids_names_for_utags():
+    (names,) = [r for r in rules() if "SYMLINK" in r]
+    # only partitions of the UFS controller the utags driver names, by their GPT names
+    assert 'KERNELS=="1d84000.ufshc"' in names and 'ENV{PARTNAME}=="?*"' in names
+    assert 'SYMLINK+="block/platform/soc/1d84000.ufshc/by-name/$env{PARTNAME}"' in names
+    assert 'SYMLINK+="block/bootdevice/by-name/$env{PARTNAME}"' in names
+    assert 'ACTION' not in names, "the names must also survive change events"
+
+
+def test_utags_reloaded_once_its_partitions_are_named():
+    reloads = {re.search(r'ENV\{PARTNAME\}=="(\w+)"', r).group(1): r for r in rules() if "reload" in r}
+    assert set(reloads) == {"utags", "hw"}
+    for part, rule in reloads.items():
+        proc = {"utags": "config", "hw": "hw"}[part]
+        assert 'ACTION=="add"' in rule and 'KERNELS=="1d84000.ufshc"' in rule
+        # a kernel without the driver has no such file: the rule then does nothing
+        assert f'TEST=="/proc/{proc}/reload"' in rule
+        assert f"RUN+=\"/usr/bin/sh -c 'echo 1 > /proc/{proc}/reload'\"" in rule
+
+
+def test_networkmanager_leaves_the_factory_test_link():
+    (net,) = [r for r in rules() if 'SUBSYSTEM=="net"' in r]
+    assert 'KERNEL=="tcmd0"' in net and 'ENV{NM_UNMANAGED}="1"' in net
+    assert ('install -Dm644 60-ctwo.rules -t "$pkgdir/usr/lib/udev/rules.d"'
+            in (CTWO / "PKGBUILD").read_text())
+
+
+def test_no_login_on_the_hypervisor_console():
+    assert ('ln -s /dev/null "$pkgdir/usr/lib/systemd/system/serial-getty@hvc0.service"'
+            in (CTWO / "PKGBUILD").read_text())
+
+
+def test_hal_bridges_wait_until_the_qualcomm_hals_are_bridged():
+    conf = ini(CTWO / "ctwo-hal-bridge.conf")
+    assert dict(conf["Unit"]) == {"conditionpathexists": "/etc/pocketarch/ctwo-hal-bridges"}
+    assert conf.sections() == ["Unit"]
+    pkgbuild = (CTWO / "PKGBUILD").read_text()
+    assert "for u in audio-hal-bridge camera-hal-bridge; do" in pkgbuild
+    assert ('install -Dm644 ctwo-hal-bridge.conf "$pkgdir/usr/lib/systemd/user/$u.service.d/ctwo.conf"'
+            in pkgbuild)
+    # the units the drop-ins are for are the tree's user units
+    for unit in ("audio-hal-bridge", "camera-hal-bridge"):
+        assert list(PKG.glob(f"*/{unit}.service")), unit
