@@ -1,0 +1,5 @@
+# 2025 12 36 1 0 #
+# Android 16's libmeminfo, in every process that loads libcamera2ndk (camera-hal-bridge too),
+# reads the version of the BPF loader from the first line of this file as it loads and aborts
+# without it: year, month, SDK, its minor version, QPR. The Halium image has no BPF loader and so
+# lacks the file; no service is defined here, the line is all that is read.

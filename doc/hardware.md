@@ -242,7 +242,10 @@ Four cameras, all through `camera-hal-bridge`, a user service next to PipeWire:
 | 3 | Back Camera 2MP Macro | gc02m1 | 1280×960 |
 
 Every sensor mode reads out less than the largest JPEG the HAL offers, so photos take the largest
-size up to the readout; larger ones would only be scaled up.
+size up to the readout; larger ones would only be scaled up. These names and sizes hold only where
+the HAL offers the largest JPEG of that sensor (9248×6944, 6528×4896, 3264×2448, 1600×1200 for IDs
+0–3); the cameras of another phone are named by facing ("Back Camera", "Front Camera",
+"Back Camera 2" …) and shoot at the largest JPEG on offer.
 
 - The bridge runs the Camera2 NDK in its own process through libhybris, with a binder thread pool
   (without it no frames arrive and closing a camera aborts the camera service). Each camera is a

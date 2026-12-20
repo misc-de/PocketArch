@@ -2,7 +2,7 @@
 
 pkgname=ctwo-device
 pkgver=0.1
-pkgrel=8
+pkgrel=9
 pkgdesc="Device configuration for Motorola Edge 50 Ultra (ctwo): binder, vendor nodes, display, boot chain check"
 arch=(any)
 license=(MIT)
@@ -42,6 +42,7 @@ source=(
 	halium-android-off.rc
 	halium-services-off.rc
 	ctwo-hal-bridge.conf
+	halium-netbpfload.rc
 	ctwo-power-profiles.conf
 	LICENSE
 )
@@ -62,7 +63,8 @@ sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
             'eabcf41475939c94597963e4586d50356e3de41bdf1e3d0bcc229395abb1526a'
             '5acf8509530b6e327f229e2814600ac5b84a4f2244b3e5fabb8e9f1a339c73a1'
             '2ade097a3488b1a7529fb036eee1683e311ffc3a051360ad6789adeddd736d25'
-            '5db9aec299b9b2ea0466f312e8d066a17ec478784f65529f1c02f61405bb0c8a'
+            '919881add5573488478a2c5031ff962006db6bab30ac15f0e648e76d7ecc1d86'
+            'e414d8eab15357bd0ab275ab5e7917a0dac7609fe676a16283b3dddbdb4cae1d'
             'fbafad2a6a00a28910ec7b7033256e4bb3bb73441be039bcd657651e6218d9e2'
             '1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
@@ -99,6 +101,10 @@ package() {
 	done
 	# Services the vendor defines in files that hold much else; in place of qms.rc
 	install -Dm644 halium-services-off.rc "$o/vendor/etc/init/qms.rc"
+	# A file the Android image lacks: merged into its init directory (.halium-overlay-dir), see
+	# halium-netbpfload.rc
+	install -Dm644 halium-netbpfload.rc "$o/system/etc/init/netbpfload.rc"
+	touch "$o/system/etc/init/.halium-overlay-dir"
 	# GTK on GL, not on Vulkan (60-ctwo-render.conf)
 	install -Dm644 60-ctwo-render.conf -t "$pkgdir/usr/lib/environment.d"
 	# The panel's light for plinius-backlight-wake
@@ -116,11 +122,8 @@ package() {
 	# hvc0 is the hypervisor's console (Gunyah): the kernel lists it, but it cannot be opened, and
 	# systemd's getty generator started a login on it that failed at every boot
 	ln -s /dev/null "$pkgdir/usr/lib/systemd/system/serial-getty@hvc0.service"
-	# Audio and camera bridges only once the Qualcomm HALs are bridged (ctwo-hal-bridge.conf)
-	local u
-	for u in audio-hal-bridge camera-hal-bridge; do
-		install -Dm644 ctwo-hal-bridge.conf "$pkgdir/usr/lib/systemd/user/$u.service.d/ctwo.conf"
-	done
+	# The audio bridge only once the Qualcomm audio HAL is bridged (ctwo-hal-bridge.conf)
+	install -Dm644 ctwo-hal-bridge.conf "$pkgdir/usr/lib/systemd/user/audio-hal-bridge.service.d/ctwo.conf"
 	# Performance in GNOME Settings > Power: Motorola's thermal rules for games (ctwo-power-profiles.conf)
 	install -Dm644 ctwo-power-profiles.conf "$pkgdir/usr/share/pocketarch-power-profiles/ctwo.conf"
 }

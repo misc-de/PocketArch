@@ -23,7 +23,8 @@
  * HARNESS_CAMERAS: "id:facing:orientation[:options]", facing b(ack) or f(ront); options:
  * p plain (no optional characteristics), n no multi-frame noise reduction, z exposure step 0,
  * s exposure range -6..6 in steps of 0.3 EV, a every stream size (4K too; others offer 720p and
- * 1080p), m no manual exposure (no HDR of the bridge's own).
+ * 1080p), m no manual exposure (no HDR of the bridge's own), o another phone's camera (IDs 0-3
+ * offer 4000x3000 as their largest JPEG, as every other ID does, not the Volla phone's sizes).
  * "result <camera> <exposure ns> <iso>" gives the preview's result to the bridge; "still <camera>
  * [empty|<file>]" a still, the fake JPEG or the file's bytes. */
 #define _GNU_SOURCE
@@ -271,6 +272,8 @@ struct fake_camera {
 	uint8_t lens_facing;
 	int32_t orientation;
 	bool plain, no_mfb, zero_step, small_range, all_sizes, no_manual, fixed_focus, no_regions;
+	/* the stream configurations with this camera's largest output JPEG (fill_configs) */
+	int32_t configs[28], all_configs[16];
 	/* live objects, to fire their callbacks */
 	ACameraDevice *device;
 	AImageReader *preview, *still;
@@ -290,6 +293,36 @@ enum { OBJ_LIST, OBJ_META, OBJ_DEVICE, OBJ_READER, OBJ_CONTAINER, OBJ_OUTPUT, OB
 static const char *const obj_names[] = {"list", "metadata", "device", "reader", "container", "output",
 					 "target", "request", "session", "image"};
 static atomic_int live[OBJ_KINDS];
+
+/* Every stream size, 4K included (option a); the first is the largest output JPEG */
+static const int32_t all_sizes_template[16] = {
+	STREAM_FORMAT_BLOB, 4000, 3000, 0, 0x23, 3840, 2160, 0, 0x23, 1920, 1080, 0, 0x23, 1280, 720, 0,
+};
+static const int32_t configs_template[28] = {
+	STREAM_FORMAT_BLOB, 4000, 3000, 0, /* the largest output JPEG */
+	STREAM_FORMAT_BLOB, 8000, 6000, 1, /* an input */
+	0x23, 9000, 9000, 0,		   /* not a JPEG, not a stream size */
+	STREAM_FORMAT_BLOB, 640, 480, 0,
+	0x23, 1920, 1080, 0,		   /* stream sizes: 1080p and 720p, not 4K */
+	0x23, 3840, 2160, 1,		   /* an input */
+	0x23, 1280, 720, 0,
+};
+
+/* The largest output JPEG the Volla phone's HAL offers for IDs 0-3 (dumpsys media.camera); the
+ * bridge names those cameras by it */
+static const int32_t volla_jpeg[4][2] = {{9248, 6944}, {6528, 4896}, {3264, 2448}, {1600, 1200}};
+
+static void fill_configs(struct fake_camera *fc, bool other_phone)
+{
+	memcpy(fc->configs, configs_template, sizeof(fc->configs));
+	memcpy(fc->all_configs, all_sizes_template, sizeof(fc->all_configs));
+	char *end;
+	long id = strtol(fc->id, &end, 10);
+	if (other_phone || end == fc->id || *end || id < 0 || id > 3)
+		return;
+	fc->configs[1] = fc->all_configs[1] = volla_jpeg[id][0];
+	fc->configs[2] = fc->all_configs[2] = volla_jpeg[id][1];
+}
 
 static void parse_cameras(const char *spec)
 {
@@ -314,6 +347,7 @@ static void parse_cameras(const char *spec)
 		fc->no_manual = strchr(opt, 'm');
 		fc->fixed_focus = strchr(opt, 'f');
 		fc->no_regions = strchr(opt, 'r');
+		fill_configs(fc, strchr(opt, 'o'));
 	}
 }
 
@@ -412,23 +446,10 @@ static void f_metadata_free(ACameraMetadata *m)
 
 static int f_get_const_entry(const ACameraMetadata *m, uint32_t tag, ACameraMetadata_const_entry *e)
 {
-	/* option a: every stream size, 4K included */
-	static const int32_t all_sizes[] = {
-		STREAM_FORMAT_BLOB, 4000, 3000, 0, 0x23, 3840, 2160, 0, 0x23, 1920, 1080, 0, 0x23, 1280, 720, 0,
-	};
 	static const uint8_t scenes[] = {0, 2, 5, 40}; /* auto, action, night; 40 is beyond the mask */
 	static const uint8_t mfb[] = {0, 1};
 	static const int32_t range[] = {-12, 12}, small_range[] = {-6, 6};
 	static const ACameraMetadata_rational step = {1, 6}, odd = {3, 10}, zero = {1, 0};
-	static const int32_t configs[] = {
-		STREAM_FORMAT_BLOB, 4000, 3000, 0, /* the largest output JPEG */
-		STREAM_FORMAT_BLOB, 8000, 6000, 1, /* an input */
-		0x23, 9000, 9000, 0,		   /* not a JPEG, not a stream size */
-		STREAM_FORMAT_BLOB, 1920, 1080, 0,
-		0x23, 1920, 1080, 0,		   /* stream sizes: 1080p and 720p, not 4K */
-		0x23, 3840, 2160, 1,		   /* an input */
-		0x23, 1280, 720, 0,
-	};
 	static const uint8_t capabilities[] = {0, 1, 5}, no_manual[] = {0, 5};
 	static const int32_t iso_range[] = {100, 6400};
 	static const int64_t exposure_range[] = {100000, 400000000};
@@ -488,8 +509,8 @@ static int f_get_const_entry(const ACameraMetadata *m, uint32_t tag, ACameraMeta
 		e->data.i32 = regions;
 		return 0;
 	case TAG_SCALER_AVAILABLE_STREAM_CONFIGURATIONS:
-		e->count = fc->all_sizes ? 16 : SPA_N_ELEMENTS(configs);
-		e->data.i32 = fc->all_sizes ? all_sizes : configs;
+		e->count = fc->all_sizes ? SPA_N_ELEMENTS(fc->all_configs) : SPA_N_ELEMENTS(fc->configs);
+		e->data.i32 = fc->all_sizes ? fc->all_configs : fc->configs;
 		return 0;
 	}
 	return -1;

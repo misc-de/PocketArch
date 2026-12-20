@@ -1481,17 +1481,34 @@ static int connect_camera(struct bridge *b, struct camera *c)
  * gc02m1 macro): the name shown in the apps, and the still size. Every sensor mode reads out
  * less than the largest JPEG the HAL offers (the 64MP camera reads 4624x3472, the 32MP front
  * camera 3264x2448, the macro camera 1408x1056), and anything larger is only scaled up, so
- * photos take the largest offered size up to the readout. IDs without an entry are named by
- * facing and shoot at the largest size offered. */
+ * photos take the largest offered size up to the readout. An entry holds only for the camera
+ * whose largest JPEG is the one measured there (offered_width x offered_height): another phone
+ * numbers its cameras the same way, and a still size its HAL does not offer would leave it
+ * without photos. Cameras without a matching entry are named by facing and shoot at the
+ * largest size offered. */
 static const struct {
 	const char *label;
+	int offered_width, offered_height;
 	int picture_width, picture_height;
 } camera_models[] = {
-	[0] = {"Back Camera 64MP", 4608, 3456},
-	[1] = {"Front Camera 32MP", 3264, 2448},
-	[2] = {"Back Camera 8MP", 3264, 2448},
-	[3] = {"Back Camera 2MP Macro", 1280, 960},
+	[0] = {"Back Camera 64MP", 9248, 6944, 4608, 3456},
+	[1] = {"Front Camera 32MP", 6528, 4896, 3264, 2448},
+	[2] = {"Back Camera 8MP", 3264, 2448, 3264, 2448},
+	[3] = {"Back Camera 2MP Macro", 1600, 1200, 1280, 960},
 };
+
+/* The entry of camera_models for a camera, or -1: its ID and its largest JPEG must match */
+static int camera_model(const char *id, int offered_width, int offered_height)
+{
+	char *end;
+	long model = strtol(id, &end, 10);
+	if (end == id || *end != '\0' || model < 0 || model >= (long)SPA_N_ELEMENTS(camera_models))
+		return -1;
+	if (camera_models[model].offered_width != offered_width ||
+	    camera_models[model].offered_height != offered_height)
+		return -1;
+	return (int)model;
+}
 
 /* Reads what the bridge needs to know about a camera from its characteristics */
 static void read_characteristics(struct camera *c, const ACameraMetadata *meta)
@@ -1592,8 +1609,9 @@ static void find_cameras(struct bridge *b)
 		int nth = ++count[front];
 		snprintf(c->id, sizeof(c->id), "%s", id);
 		snprintf(c->name, sizeof(c->name), "hal_camera_%s", id);
-		int model = atoi(id);
-		if (model >= 0 && model < (int)SPA_N_ELEMENTS(camera_models) && camera_models[model].label) {
+		/* read_characteristics leaves the largest JPEG on offer in picture_width/height */
+		int model = camera_model(id, c->picture_width, c->picture_height);
+		if (model >= 0) {
 			snprintf(c->description, sizeof(c->description), "%s", camera_models[model].label);
 			c->picture_width = camera_models[model].picture_width;
 			c->picture_height = camera_models[model].picture_height;

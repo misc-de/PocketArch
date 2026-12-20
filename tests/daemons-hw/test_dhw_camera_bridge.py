@@ -447,6 +447,21 @@ def test_camera_names(start):
     assert b.quit() == 0
 
 
+@pytest.mark.parametrize("cameras,names", [
+    # The Volla phone's HAL: its sensors by name
+    (CAMERAS, ["Back Camera 64MP", "Front Camera 32MP", "Back Camera 8MP", "Back Camera 2MP Macro"]),
+    # Another phone numbers its cameras the same way, with other sensors: named by facing; an ID
+    # that is no number has no entry either
+    ("0:b:90:o,1:f:270:o,2:b:90:o,0x:b:90", ["Back Camera", "Front Camera", "Back Camera 2", "Back Camera 3"]),
+])
+def test_sensor_names_only_for_the_volla_phones_cameras(start, cameras, names):
+    b = start(cameras=cameras)
+    b.wait(f"pw stream_connect hal_camera_{cameras.split(',')[-1].split(':')[0]}")
+    assert [re.search(r"node.description=(.*) location=", l).group(1)
+            for l in b.lines("pw stream_new")] == names
+    assert b.quit() == 0
+
+
 def test_the_sizes_on_offer_are_the_hals_yuv_outputs(start):
     # 4K too where the HAL lists it; a camera without characteristics offers the default alone
     b = start(cameras="0:b:90:a,4:b:0:p")
@@ -517,6 +532,7 @@ def test_a_size_change_is_no_failed_open(start):
     (CAMERAS, "0", "4608x3456"),   # the 64MP sensor reads out 4624x3472, larger JPEGs are only scaled
     (CAMERAS, "1", "3264x2448"),
     ("4:b:0", "4", "4000x3000"),   # no model entry: the largest output JPEG on offer
+    ("0:b:90:o", "0", "4000x3000"),  # another phone's camera 0: never the Volla phone's size
 ])
 def test_still_size(start, cameras, cam, still):
     b = start(cameras=cameras)

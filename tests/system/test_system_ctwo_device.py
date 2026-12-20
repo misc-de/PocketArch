@@ -279,17 +279,32 @@ def test_no_login_on_the_hypervisor_console():
             in (CTWO / "PKGBUILD").read_text())
 
 
-def test_hal_bridges_wait_until_the_qualcomm_hals_are_bridged():
+def test_audio_bridge_waits_until_the_qualcomm_audio_hal_is_bridged():
     conf = ini(CTWO / "ctwo-hal-bridge.conf")
     assert dict(conf["Unit"]) == {"conditionpathexists": "/etc/pocketarch/ctwo-hal-bridges"}
     assert conf.sections() == ["Unit"]
     pkgbuild = (CTWO / "PKGBUILD").read_text()
-    assert "for u in audio-hal-bridge camera-hal-bridge; do" in pkgbuild
-    assert ('install -Dm644 ctwo-hal-bridge.conf "$pkgdir/usr/lib/systemd/user/$u.service.d/ctwo.conf"'
-            in pkgbuild)
-    # the units the drop-ins are for are the tree's user units
-    for unit in ("audio-hal-bridge", "camera-hal-bridge"):
-        assert list(PKG.glob(f"*/{unit}.service")), unit
+    assert ('install -Dm644 ctwo-hal-bridge.conf '
+            '"$pkgdir/usr/lib/systemd/user/audio-hal-bridge.service.d/ctwo.conf"' in pkgbuild)
+    # the unit the drop-in is for is the tree's user unit
+    assert list(PKG.glob("*/audio-hal-bridge.service"))
+    # the camera bridge runs: it loads once netbpfload.rc is there (next test)
+    assert "camera-hal-bridge.service.d" not in pkgbuild
+
+
+def test_netbpfload_version_for_android_16s_libmeminfo():
+    """libmeminfo reads the BPF loader's version from the first line as it loads (in the camera
+    bridge too) and aborts without it; the Halium image lacks the file"""
+    rc = (CTWO / "halium-netbpfload.rc").read_text().splitlines()
+    year, month, sdk, minor, qpr = map(int, re.fullmatch(r"# (\d{4}) (\d+) (\d+) (\d+) (\d+) #",
+                                                        rc[0]).groups())
+    assert (year, sdk) == (2025, 36) and 1 <= month <= 12 and minor >= 0 and qpr >= 0
+    # no service: init in the container reads comments only
+    assert all(l.startswith("#") for l in rc if l.strip())
+    pkgbuild = (CTWO / "PKGBUILD").read_text()
+    # a file the image lacks can only be merged in: mount-halium-overlay binds only files that exist
+    assert 'install -Dm644 halium-netbpfload.rc "$o/system/etc/init/netbpfload.rc"' in pkgbuild
+    assert 'touch "$o/system/etc/init/.halium-overlay-dir"' in pkgbuild
 
 
 def test_writeback_connectors_stay_off():
