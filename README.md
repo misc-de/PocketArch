@@ -205,7 +205,7 @@ What works, what works in part and what is still missing, at a glance.
 <tr>
 <td valign="top">
 
-- Calls over VoLTE, SMS, mobile data, hotspot
+- Calls over VoLTE and Wi-Fi, SMS, mobile data, hotspot
 - GPU, display at 60/90/120&nbsp;Hz, night light, always-on display
 - All four cameras, flashlight
 - Fingerprint, PIN or pattern
@@ -226,7 +226,6 @@ What works, what works in part and what is still missing, at a glance.
 <td valign="top">
 
 - Verified boot: the bootloader stays unlocked
-- Wi-Fi calling
 - Emergency calls not tested on a real network
 
 </td>
@@ -335,8 +334,8 @@ you switch it on. It loads about 80&nbsp;KB every 6 hours and sends no data.
 <details>
 <summary><b>What works in the mobile network?</b></summary>
 
-Calls over VoLTE, SMS, mobile data, the hotspot and cell broadcast warnings work, and eSIM profiles
-can be managed in Settings. Wi-Fi calling (VoWiFi) does not work yet.
+Calls over VoLTE and over Wi-Fi (VoWiFi), SMS, mobile data, the hotspot and cell broadcast warnings
+work, and eSIM profiles can be managed in Settings.
 
 MMS is built in but untested: German networks no longer offer MMS, so it could not be tried here.
 

@@ -57,7 +57,7 @@ network.
 ### Works
 
 - **Display and graphics:** Phosh and apps on the GPU with OpenGL ES 3.2 and EGL 1.5, Vulkan 1.3 for apps and games, desktop OpenGL 2.1 for programs that need it (`gl4es <program>`), WebGL in Firefox, display at 60/90/120 Hz, night light, brightness, always-on display
-- **Calls and messages:** outgoing and incoming calls over VoLTE through the earpiece, the speaker,
+- **Calls and messages:** outgoing and incoming calls over VoLTE and Wi-Fi (VoWiFi) through the earpiece, the speaker,
   a Bluetooth headset or a car kit (a headset hears the phone's ringtone and who is calling), with echo cancellation; SMS;
   cell broadcast warnings
 - **Mobile network:** mobile data, from the first start: a new SIM gets the access point oFono
@@ -164,10 +164,6 @@ network.
 - background downloads on a metered connection (mobile data): the update check once a week, the
   vulnerability lists and the GPS orbit predictions once a day, Widevine only on another network
   unless it was just switched on
-
-### Open
-
-- Wi-Fi calling
 
 ## Architecture
 
