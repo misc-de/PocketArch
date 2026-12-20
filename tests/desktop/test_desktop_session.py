@@ -276,14 +276,15 @@ def test_on_a_tv_a_pixel_ticks_instead_of_the_seconds(session, mod, monkeypatch)
     text = open(os.path.join(mod.common.SCREEN_DIR, "waybar.jsonc")).read()
     config = json.loads(re.sub(r"^\s*//.*$", "", text, flags=re.M))
     assert config["clock"] == {"format": "{:%a %d %b  %H:%M}", "tooltip": False}
-    assert config["modules-right"][-3:] == ["custom/battery", "custom/tick", "clock"]
+    assert config["modules-right"][-4:] == ["custom/battery", "custom/settings", "custom/tick",
+                                            "clock"]
     assert config["custom/tick"] == {"exec": "/usr/lib/plinius-desktop/tick.sh",
                                      "return-type": "json", "tooltip": False}
 
 
 def test_the_bar_s_icons_in_their_order(session, mod, monkeypatch):
     """Messages, sound left of the network, Bluetooth right of it, streaming after it, the
-    battery next to the clock; no fullscreen button."""
+    battery, the settings' three dots right of it next to the clock; no fullscreen button."""
     monkeypatch.setattr(mod, "WAYBAR_TEMPLATE", str(DESK / "waybar.jsonc"))
     monkeypatch.setattr(mod.common, "bar_position", lambda: "top")
     monkeypatch.setattr(mod.subprocess, "Popen", lambda cmd: cmd[0])
@@ -293,8 +294,8 @@ def test_the_bar_s_icons_in_their_order(session, mod, monkeypatch):
     text = open(os.path.join(mod.common.SCREEN_DIR, "waybar.jsonc")).read()
     config = json.loads(re.sub(r"^\s*//.*$", "", text, flags=re.M))
     assert config["modules-right"] == ["custom/notifications", "custom/sound", "custom/wifi",
-                                       "custom/bluetooth", "custom/cast", "custom/settings",
-                                       "custom/battery", "clock"]
+                                       "custom/bluetooth", "custom/cast", "custom/battery",
+                                       "custom/settings", "clock"]
     # The gaps are the modules' margins, 10 px between two icons (waybar.css)
     assert config["spacing"] == 0
     assert "custom/fullscreen" not in config and "custom/tick" not in config

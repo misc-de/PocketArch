@@ -209,15 +209,9 @@ UPOWER = """\
 """
 
 
-@pytest.mark.parametrize("pct, state, cls", [
-    ("57%", "discharging", "l60"), ("54%", "discharging", "l50"), ("4%", "discharging", "l0"),
-    ("100%", "discharging", "l100"), ("45%", "charging", "l50-charging"),
-    # The theme has no 100 % charging icon
-    ("96%", "charging", "l100-charged"), ("88%", "fully-charged", "l100-charged"),
-    ("50%", "pending-charge", "l50-plugged-in"), ("31%", "pending-discharge", "l30-plugged-in"),
-    ("", "unknown", "l0"),
-])
-def test_battery_status(fake_bin, pct, state, cls):
+def run_battery(fake_bin, pct, state, limit=None):
+    """battery-status.sh with UPower's answer; limit is plinius-charge's answer to Limit and
+    LimitStop (None: the service does not answer)."""
     fake_bin.stub("upower", f"""
 if [ "$1" = -e ]; then
   echo /org/freedesktop/UPower/devices/line_power_ac
@@ -226,10 +220,63 @@ if [ "$1" = -e ]; then
 fi
 cat <<'EOF'
 {UPOWER.format(state=state, pct=pct)}EOF""")
+    fake_bin.stub("busctl", "exit 1" if limit is None else f"printf '%s\\n' '{limit}' 'u 80'")
     r = subprocess.run(["sh", str(DESK / "battery-status.sh")], capture_output=True, text=True,
                        env=fake_bin.env(isolated=True))
-    assert json.loads(r.stdout) == {"text": "▣", "class": cls}
     assert fake_bin.calls("upower")[1] == ["-i", "/org/freedesktop/UPower/devices/battery_battery"]
+    return json.loads(r.stdout)
+
+
+@pytest.mark.parametrize("pct, state, cls", [
+    ("57%", "discharging", "l60"), ("54%", "discharging", "l50"), ("4%", "discharging", "l0"),
+    ("99%", "discharging", "l100"), ("45%", "charging", "l50-charging"),
+    # The theme has no 100 % charging icon
+    ("96%", "charging", "l100-charged"),
+    ("50%", "pending-charge", "l50-plugged-in"), ("31%", "pending-discharge", "l30-plugged-in"),
+    ("", "unknown", "l0"),
+])
+def test_battery_status(fake_bin, pct, state, cls):
+    assert run_battery(fake_bin, pct, state) == {"text": "▣", "class": cls}
+
+
+@pytest.mark.parametrize("pct, state", [
+    ("100%", "discharging"), ("100%", "charging"), ("88%", "fully-charged"),
+])
+def test_a_full_battery_hides_its_icon(fake_bin, pct, state):
+    assert run_battery(fake_bin, pct, state, "b true") == {"text": ""}
+    # Full needs no question to plinius-charge
+    assert fake_bin.calls("busctl") == []
+
+
+@pytest.mark.parametrize("pct, state", [
+    # Held by the limit: the charger is plugged in but off, between LimitStart and LimitStop
+    ("80%", "pending-charge"), ("77%", "pending-charge"),
+    # Reached the limit before plinius-charge switched charging off
+    ("80%", "charging"), ("81%", "charging"),
+])
+def test_the_charge_limit_hides_the_icon(fake_bin, pct, state):
+    assert run_battery(fake_bin, pct, state, "b true") == {"text": ""}
+    assert fake_bin.calls("busctl") == [["--system", "--timeout=2", "get-property",
+                                         "org.plinius.Charge", "/org/plinius/Charge",
+                                         "org.plinius.Charge", "Limit", "LimitStop"]]
+
+
+@pytest.mark.parametrize("pct, state, limit, cls", [
+    # Charging up to the limit still shows
+    ("76%", "charging", "b true", "l80-charging"),
+    # Without the limit 80 % is no stop
+    ("80%", "charging", "b false", "l80-charging"),
+    ("80%", "pending-charge", "b false", "l80-plugged-in"),
+    # Without an answer from plinius-charge the icon stays
+    ("80%", "pending-charge", None, "l80-plugged-in"),
+])
+def test_the_icon_shows_short_of_the_limit(fake_bin, pct, state, limit, cls):
+    assert run_battery(fake_bin, pct, state, limit) == {"text": "▣", "class": cls}
+
+
+def test_on_battery_plinius_charge_is_not_asked(fake_bin):
+    assert run_battery(fake_bin, "80%", "discharging", "b true") == {"text": "▣", "class": "l80"}
+    assert fake_bin.calls("busctl") == []
 
 
 # ----- sound-status.sh and volume.sh -----

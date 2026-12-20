@@ -10,7 +10,7 @@
   "spacing": 0,
   "modules-left": ["custom/apps", "wlr/taskbar"],
   "modules-right": ["custom/notifications", "custom/sound", "custom/wifi", "custom/bluetooth",
-                    "custom/cast", "custom/settings", "custom/battery", "clock"],
+                    "custom/cast", "custom/battery", "custom/settings", "clock"],
   "custom/apps": {
     "format": "▣",
     "tooltip": false,
@@ -71,8 +71,9 @@
     "tooltip": false,
     "on-click": "/usr/lib/plinius-desktop/desk-apps-toggle cast"
   },
+  // Three vertical dots (view-more-symbolic, waybar.css) right of the battery: the settings card
   "custom/settings": {
-    "format": "⚙",
+    "format": "⋮",
     "tooltip": false,
     "on-click": "/usr/lib/plinius-desktop/desk-apps-toggle settings"
   },
@@ -83,6 +84,7 @@
     "tooltip": false,
     "on-click": "/usr/lib/plinius-desktop/desk-apps-toggle network"
   },
+  // Hidden while there is nothing to tell: full, or held at the charge limit (battery-status.sh)
   "custom/battery": {
     "exec": "/usr/lib/plinius-desktop/battery-status.sh",
     "return-type": "json",

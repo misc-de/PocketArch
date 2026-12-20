@@ -66,7 +66,7 @@ WAYBAR_TEMPLATE = "/usr/share/plinius-desktop/waybar.jsonc"
 # when something on the screen changes, and an idle desktop changed only once a minute, so the TV
 # stayed black that long. The clock shows no seconds for it
 CLOCK = '"clock": {'
-BAR_END = '"custom/battery", "clock"]'
+BAR_END = '"custom/settings", "clock"]'
 TICK = ('"custom/tick": { "exec": "/usr/lib/plinius-desktop/tick.sh", "return-type": "json", '
         '"tooltip": false },')
 WAYBAR_STYLE = "/usr/share/plinius-desktop/waybar.css"
@@ -231,7 +231,7 @@ class Session:
             for key, label in (("@MINIMIZE@", _("Minimize")), ("@CLOSE@", _("Close"))):
                 text = text.replace(key, json.dumps(label)[1:-1])
             if self.mode == "cast":
-                text = text.replace(BAR_END, '"custom/battery", "custom/tick", "clock"]')
+                text = text.replace(BAR_END, '"custom/settings", "custom/tick", "clock"]')
                 text = text.replace(CLOCK, TICK + "\n  " + CLOCK)
             config.write(text.replace("@POSITION@", position))
         log("bar at the", position)
