@@ -1,6 +1,8 @@
 // plinius-backlight-wake [CONNECTOR [LED]]: sets the backlight again whenever the display is
-// switched on. On the Plinius the MediaTek panel driver leaves the backlight dark when the display
-// comes back from power-off; under Android its lights HAL sets it again.
+// switched on. LED names an LED (the Plinius's lcd-backlight) or, if there is no such LED, a
+// backlight device (Qualcomm's panel0-backlight). On the Plinius the MediaTek panel driver leaves
+// the backlight dark when the display comes back from power-off; under Android its lights HAL sets
+// it again.
 // No event reports the switch to user space: the compositor's output power control belongs to
 // Phosh alone, Phosh does not publish it (PowerSaveMode only follows explicit requests), and the
 // kernel sends no uevent. So this reads the DRM connector's dpms attribute four times a second
@@ -234,6 +236,8 @@ int main(int argc, char **argv)
 	char dpms_path[256], brightness_path[256], state[32], value[32];
 	snprintf(dpms_path, sizeof(dpms_path), "/sys/class/drm/%s/dpms", connector);
 	snprintf(brightness_path, sizeof(brightness_path), "/sys/class/leds/%s/brightness", led);
+	if (access(brightness_path, F_OK) != 0)
+		snprintf(brightness_path, sizeof(brightness_path), "/sys/class/backlight/%s/brightness", led);
 
 	int dpms = open(dpms_path, O_RDONLY | O_CLOEXEC);
 	int brightness = open(brightness_path, O_RDONLY | O_CLOEXEC);

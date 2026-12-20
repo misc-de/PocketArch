@@ -98,6 +98,7 @@ def built(tmp_path_factory):
         ("/sys/kernel/pix_manager/als_color", d / "als_color"),
         ("/sys/class/drm/", f"{d}/drm/"),
         ("/sys/class/leds/", f"{d}/leds/"),
+        ("/sys/class/backlight/", f"{d}/backlight/"),
     ])
     helpers = build_harness(d, "blwake", HARNESS, pkgs=())
     daemon = build_harness(d, "daemon", DAEMON, pkgs=())
@@ -108,7 +109,7 @@ def built(tmp_path_factory):
 def blw(built):
     d, helpers, daemon = built
     import shutil
-    for sub in ("hooks", "run-user", "drm", "leds"):
+    for sub in ("hooks", "run-user", "drm", "leds", "backlight"):
         shutil.rmtree(d / sub, ignore_errors=True)
     (d / "run-user/1000").mkdir(parents=True)
     (d / "hooks").mkdir()
@@ -357,6 +358,29 @@ def test_loop_follows_phoc_colour(blw):
         assert p.poll() is None
     finally:
         stop_daemon(p)
+
+
+def test_loop_sets_a_backlight_device(blw):
+    """Without an LED of that name the backlight device of the name (Qualcomm's panel0-backlight)"""
+    d, helpers, daemon = blw
+    dpms = d / "drm/card0-DSI-1/dpms"
+    (d / "backlight/panel0-backlight").mkdir(parents=True)
+    bright = d / "backlight/panel0-backlight/brightness"
+    set_dpms(dpms, "Off")
+    bright.write_text("12998\n")
+    env = dict(os.environ, ASAN_OPTIONS="detect_leaks=0")
+    p = subprocess.Popen([str(daemon), "card0-DSI-1", "panel0-backlight"], env=env,
+                         stderr=subprocess.PIPE, text=True)
+    try:
+        time.sleep(0.4)
+        before = bright.stat().st_mtime_ns
+        set_dpms(dpms, "On")
+        assert wait_for(lambda: bright.stat().st_mtime_ns > before)
+        assert wait_for(lambda: bright.read_text() == "12998\n")
+        assert p.poll() is None
+    finally:
+        p.send_signal(signal.SIGTERM)
+        p.wait(timeout=5)
 
 
 def test_missing_connector_exits(blw):
