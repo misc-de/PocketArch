@@ -1,7 +1,7 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=pocketarch-freigabe
-pkgver=20261220.2035
+pkgver=20261220.2115
 pkgrel=2
 pkgdesc="Approved versions of the packages the Plinius adaptations depend on"
 arch=(aarch64 x86_64)
@@ -78,7 +78,7 @@ conflicts_aarch64=(
 	"json-glib>1.10.8-1"  # linked by pocketarch-dictate
 	"jsoncpp>1.9.8-1"  # linked by pocketarch-waybar
 	"keyutils>1.6.3-4"  # linked by pocketarch-gnome-online-accounts
-	"krb5>1.22.4-1"  # linked by pocketarch-gnome-control-center
+	"krb5>1.22.5-1"  # linked by pocketarch-gnome-control-center
 	"lcms2>2.20-1"  # linked by pocketarch-phoc
 	"libadwaita>1:1.10.0-1"  # linked by emilia
 	"libbpf>1.8.0-1"  # linked by pocketarch-appaccess
