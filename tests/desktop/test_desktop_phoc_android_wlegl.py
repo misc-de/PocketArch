@@ -559,10 +559,13 @@ def test_phoc_binds_on_request_before_the_first_client_and_after_a_gpu_reset():
     assert "+  bind_wayland_display (self);" in hunk
 
 
-def test_pkgbuild_applies_both_patches_last():
+def test_pkgbuild_applies_both_patches_in_order():
     pkgbuild = (PHOC / "PKGBUILD").read_text()
     applied = re.findall(r'-i "\$srcdir/(\d{4})-', pkgbuild)
-    assert applied[-2:] == ["0062", "0063"]
+    # one after the other, after every patch numbered before them (later ones may follow)
+    i = applied.index("0062")
+    assert applied[i:i + 2] == ["0062", "0063"]
+    assert all(p < "0062" for p in applied[:i])
     assert f'patch -d phoc/subprojects/wlroots-0.20.x -Np1 -i "$srcdir/{WLR_PATCH.name}"' in pkgbuild
     assert f'patch -d phoc -Np1 -i "$srcdir/{PHOC_PATCH.name}"' in pkgbuild
 
