@@ -13,12 +13,12 @@ which the kernel build uses, are not affected.
 
 The same change as in plinius-kernel's tree.
 ---
- certs/extract-cert.c | 25 +++++++++++++++++++++----
+ certs/extract-cert.c | 17 ++++++++++++++---
  scripts/sign-file.c  | 15 +++++++++++++--
- 2 files changed, 34 insertions(+), 6 deletions(-)
+ 2 files changed, 27 insertions(+), 5 deletions(-)
 
 diff --git a/certs/extract-cert.c b/certs/extract-cert.c
-index 5c66eda..87478f2 100644
+index ce60e98..87478f2 100644
 --- a/certs/extract-cert.c
 +++ b/certs/extract-cert.c
 @@ -21,7 +21,18 @@
@@ -49,28 +49,7 @@ index 5c66eda..87478f2 100644
  static void drain_openssl_errors(void)
  {
  	const char *file;
-@@ -77,7 +88,9 @@ static void drain_openssl_errors(void)
- 		}					\
- 	} while(0)
- 
-+#ifdef USE_PKCS11_ENGINE
- static const char *key_pass;
-+#endif
- static BIO *wb;
- static char *cert_dst;
- static int kbuild_verbose;
-@@ -106,7 +119,9 @@ int main(int argc, char **argv)
- 
- 	kbuild_verbose = atoi(getenv("KBUILD_VERBOSE")?:"0");
- 
--        key_pass = getenv("KBUILD_SIGN_PIN");
-+#ifdef USE_PKCS11_ENGINE
-+	key_pass = getenv("KBUILD_SIGN_PIN");
-+#endif
- 
- 	if (argc != 3)
- 		format();
-@@ -121,8 +136,8 @@ int main(int argc, char **argv)
+@@ -125,8 +136,8 @@ int main(int argc, char **argv)
  		fclose(f);
  		exit(0);
  	} else if (!strncmp(cert_src, "pkcs11:", 7)) {
@@ -81,17 +60,6 @@ index 5c66eda..87478f2 100644
  		exit(1);
  #else
  		ENGINE *e;
-@@ -142,8 +157,10 @@ int main(int argc, char **argv)
- 			drain_openssl_errors();
- 		else
- 			ERR(1, "ENGINE_init");
-+#ifdef USE_PKCS11_ENGINE
- 		if (key_pass)
- 			ERR(!ENGINE_ctrl_cmd_string(e, "PIN", key_pass, 0), "Set PKCS#11 PIN");
-+#endif
- 		ENGINE_ctrl_cmd(e, "LOAD_CERT_CTRL", 0, &parms, NULL, 1);
- 		ERR(!parms.cert, "Get X.509 from PKCS#11");
- 		write_cert(parms.cert);
 diff --git a/scripts/sign-file.c b/scripts/sign-file.c
 index 93816c7..e7c75d2 100644
 --- a/scripts/sign-file.c

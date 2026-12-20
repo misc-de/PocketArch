@@ -4,22 +4,24 @@
 # DRAFT, not for publishing: kernel for the Motorola Edge 50 Ultra (ctwo, SM8635), a phone that is
 # still planned (devices/ctwo). Not yet started on a phone.
 #
-# Motorola's published GKI kernel (kernel-msm, android14-6.1) with what the Arch system, the
-# Halium container and our packages need on top of gki_defconfig (ctwo.config). The firmware's
-# boot.img holds Google's GKI build of the same version; the vendor modules of vendor_boot and
-# vendor_dlkm were built against its interface (KMI). Ours has to keep it: build() checks every CRC
-# they import (vendor-needs.txt, read from those modules with modprobe --dump-modversions) and
-# fails on any difference, and every option of ctwo.config must keep the layouts they reach.
+# Google's GKI kernel (Android common kernel, android14-6.1) with what the Arch system, the Halium
+# container and our packages need on top of gki_defconfig (ctwo.config). The firmware's boot.img
+# holds Google's GKI build of that branch; the vendor modules of vendor_boot and vendor_dlkm were
+# built against its interface (KMI), which Google keeps stable within the branch. Ours has to keep
+# it: build() checks every CRC they import (vendor-needs.txt, read from those modules with modprobe
+# --dump-modversions) and fails on any difference, and every option of ctwo.config must keep the
+# layouts they reach.
 #
-# Source: github.com/MotorolaMobilityLLC/kernel-msm, tag MMI-A171SUVH.42-20-1 ("Merge source code
-# with GKI android14-6.1-2025-12_r30"), 6.1.157. The firmware the phone gets (Android 17
-# A171SUVH.42-20-1, devices/ctwo/firmware.sha256) runs 6.1.157-android14-11 of GKI build
-# ab16160610 from 24 Aug 2026, the kernel of that tag. Its vendor is still an Android 14 build (API 34), which Halium 16 takes.
+# Source: android.googlesource.com/kernel/common, tag android14-6.1-2026-12_r3, 6.1.182, a newer
+# release of the branch than the firmware's: the firmware the phone gets (Android 17
+# A171SUVH.42-20-1, devices/ctwo/firmware.sha256) runs 6.1.157-android14-11 of GKI build ab16160610
+# (android14-6.1-2025-12_r30). Its vendor is still an Android 14 build (API 34), which Halium 16
+# takes. Gitiles packs its archives anew for each download, with other bytes each time: the archive
+# has no checksum, prepare() checks the unpacked tree against the tag's git tree id (_ktree).
 # Patches (git format-patch), applied in prepare() in source order:
 #   0001 Halium's: the SysV IPC fields of task_struct in its reserved KMI padding (6 to 8), so
 #        CONFIG_SYSVIPC keeps the layout and the CRCs (UBports' kernel-android-common)
-#   0002 libbpf of resolve_btfids builds against glibc 2.42 headers (host tool only)
-#   0003 sign-file and extract-cert build against an OpenSSL without the ENGINE API (host tools
+#   0002 sign-file and extract-cert build against an OpenSSL without the ENGINE API (host tools
 #        only; the same change as in plinius-kernel's tree)
 #
 # Built as a cross build in the x86_64 chroot (tools/build.sh, "plinius-build: cross" above).
@@ -30,48 +32,58 @@
 # its layout (lib/modules/<release>) and with its modules.load (system_dlkm-modules.load).
 # How the boot partition gets it and where the ramdisk goes is still open (devices/README.md).
 pkgname=ctwo-kernel
-_tag=MMI-A171SUVH.42-20-1
-_kcommit=6d1a137c0dfcaf92a9236190da15461e6eb26438
-pkgver=6.1.157
+_tag=android14-6.1-2026-12_r3
+_kcommit=d5fd2bb1ed6e2ea9bc1301b88493dff624655475
+_ktree=ec7f559273dcacda8575ae8baf40a6018e9b1de6
+pkgver=6.1.182
 pkgrel=1
 _krelease=$pkgver-ctwo$pkgrel
-pkgdesc="Kernel for Motorola Edge 50 Ultra: Motorola's GKI kernel android14-6.1 with the firmware's vendor module interface (draft)"
+pkgdesc="Kernel for Motorola Edge 50 Ultra: Google's GKI kernel android14-6.1 with the firmware's vendor module interface (draft)"
 arch=(aarch64)
-url="https://github.com/MotorolaMobilityLLC/kernel-msm"
+url="https://android.googlesource.com/kernel/common"
 license=(GPL-2.0-only)
-makedepends=(clang lld llvm bc bison flex python perl openssl pahole cpio xz kmod erofs-utils android-tools)
+makedepends=(clang lld llvm bc bison flex python perl openssl pahole cpio xz kmod erofs-utils android-tools git)
 options=(!strip !debug)
-source=("kernel-msm-$_kcommit.tar.gz::$url/archive/$_kcommit.tar.gz"
+# The archive has no top directory: prepare() unpacks it into common/
+noextract=("common-$_kcommit.tar.gz")
+source=("common-$_kcommit.tar.gz::$url/+archive/$_kcommit.tar.gz"
         0001-halium-GKI-use-Android-ABI-padding-for-SYSVIPC-task_struct-fields.patch
-        0002-BACKPORT-libbpf-Fix-Wdiscarded-qualifiers-under-C23.patch
-        0003-sign-file-extract-cert-build-against-OpenSSL-without-the-ENGINE-API.patch
+        0002-sign-file-extract-cert-build-against-OpenSSL-without-the-ENGINE-API.patch
         ctwo.config
         vendor-needs.txt
         system_dlkm-modules.load)
-sha256sums=('366699b0b92c3957cd732f666d79cf80b000a2bf60243c7d69d6146ecfbd4910'
-            'd5105edebbdac95314335911ede543fc96da75a69c93376fab764037c80d4032'
-            'ef07d0f2c67a6aedfd3e3189c3a494883a0e8198f84ab77e50e28132b95092b4'
-            '1786f1b68c6d0a9d00e8c93ff17076572075d9598c9e3be5ba62196af79627d8'
+sha256sums=('SKIP'
+            '6fe589f6414187c3ec262457a5a2a6d533017b6a8829c31d6439754333febb15'
+            '48ef8cf7c9ee41ea21076588e3fa91257a94e4fee9cee76276090fc4189d92c5'
             '14c781e29f1cc5d3dee91538eb899a3f43682e7ab80261f3a017ea12b8802354'
             '124c9009b8a250b0c337280916eaf101651ed41744780bf5a4a5fe7bc9942c28'
             '239ca0a8cefc2bae38d5c3f9212417fe27940547806190ab383df4282ed87bee')
 
 _make() {
-	make -C "$srcdir/kernel-msm-$_kcommit" O="$srcdir/obj" ARCH=arm64 LLVM=1 \
+	make -C "$srcdir/common" O="$srcdir/obj" ARCH=arm64 LLVM=1 \
 		LOCALVERSION=-ctwo$pkgrel KBUILD_BUILD_USER=misc-de KBUILD_BUILD_HOST=pocketarch "$@"
 }
 
 prepare() {
+	rm -rf common tree-check.git
+	install -d common
+	bsdtar -xf "common-$_kcommit.tar.gz" -C common
+	# The tree has to be the tag's to the byte, modes and links included: its git tree id
+	local tree
+	tree=$(GIT_DIR="$srcdir/tree-check.git" GIT_WORK_TREE="$srcdir/common" \
+		sh -ec 'git init -q; git -c core.fileMode=true -c core.symlinks=true add -A -f; git write-tree')
+	rm -rf tree-check.git
+	[[ $tree == "$_ktree" ]] || { echo "kernel tree $tree, expected $_ktree ($_tag)" >&2; return 1; }
 	local src
 	for src in "${source[@]}"; do
 		[[ $src == *.patch ]] || continue
 		echo "Applying patch $src..."
-		patch -d "kernel-msm-$_kcommit" -Np1 -i "$srcdir/$src"
+		patch -d common -Np1 -i "$srcdir/$src"
 	done
 	install -d obj
 	_make gki_defconfig
 	# -m: only merge, olddefconfig follows in build()
-	"kernel-msm-$_kcommit/scripts/kconfig/merge_config.sh" -m -O obj obj/.config ctwo.config
+	"common/scripts/kconfig/merge_config.sh" -m -O obj obj/.config ctwo.config
 }
 
 build() {
