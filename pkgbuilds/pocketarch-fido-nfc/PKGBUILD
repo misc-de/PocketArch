@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-fido-nfc
 pkgver=0.1
-pkgrel=2
+pkgrel=3
 pkgdesc="FIDO keys held to the phone (NFC) work in Firefox and ssh like keys on USB"
 arch=(aarch64 x86_64)
 license=(MIT)
@@ -11,7 +11,7 @@ source=(plinius-fido-nfc.c
 	plinius-fido-nfc.service
 	LICENSE)
 sha256sums=('359aca672838b63a3d776c52feedb7f34ed773c3b0c746fd9633a2c347382394'
-	'0208c9b80de4ddce569b064d7dd2a1170a8a4d1039579d164d53a3e91f465be0'
+	'b2d459f164481d9f1e30228fd9d3b1cde364e3dc5dc1112acb6b297a2794cd8b'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 build() {

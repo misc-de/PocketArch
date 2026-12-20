@@ -17,6 +17,10 @@ DynamicUser=yes
 CapabilityBoundingSet=
 NoNewPrivileges=yes
 DevicePolicy=closed
+# systemd opens OpenFile= inside the unit's device cgroup: with DevicePolicy=closed alone a kernel
+# that enforces it (BPF device filter) refuses /dev/uhid with EPERM, status 202/FDS. The node
+# stays invisible to the program all the same (PrivateDevices=yes): it only has the descriptor.
+DeviceAllow=/dev/uhid rw
 PrivateDevices=yes
 ProtectSystem=strict
 ProtectHome=yes

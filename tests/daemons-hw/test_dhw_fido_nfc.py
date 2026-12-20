@@ -637,3 +637,11 @@ def test_the_service_waits_for_uhid_instead_of_restarting():
     opened = [l.split("=", 1)[1].split(":")[0] for l in unit if l.startswith("OpenFile=")]
     conditions = {l.split("=", 1)[1] for l in unit if l.startswith("ConditionPathExists=")}
     assert opened == ["/dev/uhid"] and set(opened) <= conditions
+
+
+def test_the_device_policy_lets_systemd_open_uhid():
+    # OpenFile= is opened in the unit's device cgroup: DevicePolicy=closed without an exception
+    # for /dev/uhid fails the start with 202/FDS where the kernel enforces it
+    unit = (PKG / "pocketarch-fido-nfc" / "plinius-fido-nfc.service").read_text().splitlines()
+    assert "DevicePolicy=closed" in unit and "PrivateDevices=yes" in unit
+    assert "DeviceAllow=/dev/uhid rw" in unit
