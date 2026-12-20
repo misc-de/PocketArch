@@ -184,7 +184,10 @@ def test_no_modem_processor_fails(tmp_path):
 
 def test_modem_service_after_the_firmware_before_ofono():
     unit = ini(CTWO / "ctwo-modem.service")
-    assert unit["Unit"]["Requires"] == unit["Unit"]["After"] == "android-vendor-firmware_mnt.mount"
+    # The service that mounts the firmware, never its mount unit: that one only comes into being
+    # with the mount, and systemd dropped the job at boot
+    assert unit["Unit"]["Requires"] == unit["Unit"]["After"] == "mount-android-partitions.service"
+    assert ".mount" not in (CTWO / "ctwo-modem.service").read_text().split("[Service]")[0]
     assert unit["Unit"]["Before"] == "ofono.service"
     assert unit["Service"]["ExecStart"] == "/usr/lib/ctwo/ctwo-modem-start"
     pkgbuild = (CTWO / "PKGBUILD").read_text()
@@ -196,8 +199,42 @@ def test_modem_service_after_the_firmware_before_ofono():
 def test_android_services_without_a_client_stay_off():
     rc = (CTWO / "halium-android-off.rc").read_text()
     assert all(l.startswith("#") for l in rc.splitlines() if l.strip())
-    assert ('install -Dm644 halium-android-off.rc "$o/vendor/etc/init/vendor.dpmd.rc"'
+    pkgbuild = (CTWO / "PKGBUILD").read_text()
+    assert "for rc in vendor.dpmd nicmd init.time_daemon qesdk-secmanager; do" in pkgbuild
+    assert 'install -Dm644 halium-android-off.rc "$o/vendor/etc/init/$rc.rc"' in pkgbuild
+    # Each service the comment names, with the file it is defined in replaced
+    for service in ("vendor.dpmd", "vendor.qms", "vendor.nicmd", "time_daemon",
+                    "vendor.qesdk-securitymgr"):
+        assert f"#   {service}" in rc or f", {service}" in rc
+
+
+def test_vendor_services_overridden_and_disabled():
+    text = (CTWO / "halium-services-off.rc").read_text()
+    lines = [l.strip() for l in text.splitlines() if l.strip() and not l.startswith("#")]
+    blocks = "\n".join(lines).split("service ")[1:]
+    services = {b.splitlines()[0]: set(b.splitlines()[1:]) for b in blocks}
+    assert set(services) == {"vendor.per_mgr /vendor/bin/pm-service", "time_daemon /vendor/bin/time_daemon"}
+    # override replaces the vendor's definition, disabled keeps class_start from it
+    assert all({"override", "disabled"} <= options for options in services.values())
+    assert ('install -Dm644 halium-services-off.rc "$o/vendor/etc/init/qms.rc"'
             in (CTWO / "PKGBUILD").read_text())
+
+
+def test_no_dust_while_phoc_cannot_take_gl_buffers():
+    override = ini(CTWO / "95-ctwo.gschema.override")
+    assert override["org.plinius.ambient"]["effect"] == "'none'"
+    # Sorts after pocketarch-base's 90-plinius, which sets the dust
+    base = PKG / "pocketarch-base" / "90-plinius.gschema.override"
+    assert "effect='dust'" in base.read_text()
+    assert sorted(["95-ctwo.gschema.override", base.name])[-1] == "95-ctwo.gschema.override"
+    assert ('install -Dm644 95-ctwo.gschema.override -t "$pkgdir/usr/share/glib-2.0/schemas"'
+            in (CTWO / "PKGBUILD").read_text())
+
+
+def test_androids_zram_under_its_android_path():
+    (zram,) = [r for r in rules() if "zram" in r]
+    assert 'SUBSYSTEM=="block"' in zram and 'KERNEL=="zram[0-9]*"' in zram
+    assert 'SYMLINK+="block/%k"' in zram
 
 
 def rules():
@@ -207,7 +244,7 @@ def rules():
 
 
 def test_partitions_under_androids_names_for_utags():
-    (names,) = [r for r in rules() if "SYMLINK" in r]
+    (names,) = [r for r in rules() if "by-name" in r]
     # only partitions of the UFS controller the utags driver names, by their GPT names
     assert 'KERNELS=="1d84000.ufshc"' in names and 'ENV{PARTNAME}=="?*"' in names
     assert 'SYMLINK+="block/platform/soc/1d84000.ufshc/by-name/$env{PARTNAME}"' in names

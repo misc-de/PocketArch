@@ -1,0 +1,8 @@
+# The Edge 50 Ultra's defaults over pocketarch-base's (90-plinius.gschema.override); sorts after it.
+
+# No dust over the background. pocketarch-ambient draws with OpenGL ES into dma-bufs, and the Adreno
+# imports those only in YUV formats (60-ctwo-render.conf): phoc could not take a single frame and
+# wrote three error lines for each one, some 900 a minute, while nothing showed. Back to dust
+# once phoc takes the buffers through libhybris' own path (android_wlegl).
+[org.plinius.ambient]
+effect='none'

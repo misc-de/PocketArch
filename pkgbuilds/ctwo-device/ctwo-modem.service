@@ -1,7 +1,10 @@
 [Unit]
 Description=Start the modem processor once its firmware is mounted
-Requires=android-vendor-firmware_mnt.mount
-After=android-vendor-firmware_mnt.mount
+# mount-android-partitions mounts the firmware partition (/android/vendor/firmware_mnt). Not a
+# Requires= on that mount unit: it only comes into being with the mount, and at boot systemd dropped
+# this job without a word, so the modem stayed offline and ofono found no modem (2026-12-20)
+Requires=mount-android-partitions.service
+After=mount-android-partitions.service
 Before=ofono.service
 
 [Service]

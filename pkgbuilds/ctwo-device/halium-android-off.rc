@@ -1,4 +1,11 @@
-# Halium overlay: this Android service stays off. Nothing on the Linux side uses it, and it only
-# crashed and restarted every 5 s: vendor.dpmd, Qualcomm's data port manager for Android's own
-# mobile data (ofono runs the data connection here), with SIGSEGV in its AIDL registration.
-# Which files this replaces: the PKGBUILD, at "android-off".
+# Halium overlay: the Android services of the file this replaces stay off. Nothing on the Linux side
+# uses them, and each failed and was restarted every 5 s. Which files this replaces: the PKGBUILD,
+# at "android-off".
+#   vendor.dpmd                Qualcomm's data port manager for Android's own mobile data (ofono runs
+#                              the data connection here): SIGSEGV in its AIDL registration
+#   vendor.qms, vendor.nicmd   Qualcomm's modem data services: they link against the tethering APEX
+#                              (libcom.android.tethering.connectivity_native.so), which Halium lacks
+#   time_daemon                its start after post-fs-data; the vendor's init.qcom.rc defines it
+#                              once more, off through halium-services-off.rc
+#   vendor.qesdk-securitymgr   Qualcomm's SDK for Android apps: it asked every second for
+#                              vendor.qti.qesdsys.IQesdSys, a service of Android's system_ext

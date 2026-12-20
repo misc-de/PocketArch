@@ -1,0 +1,25 @@
+# Halium overlay: two Android services of the vendor's init.qcom.rc and init.target.rc stay off.
+#   vendor.per_mgr   Qualcomm's peripheral manager failed to register with vndservicemanager and
+#                    was restarted every 5 s, each time with vendor.per_proxy behind it. The modem
+#                    processor needs neither: ctwo-modem.service starts it.
+#   time_daemon      Qualcomm's time offset of the RTC: the container gives no CAP_SYS_TIME, so it
+#                    ended at once, every 5 s; the clock is the Linux side's (lxc-android-halium).
+#
+# The overlay can only replace files that are there, and both files hold much else, so these
+# definitions override the vendor's from a file of their own: "override" replaces a definition
+# parsed earlier, and "disabled" keeps class_start from it. vendor.per_proxy starts only once
+# vendor.per_mgr runs. This file replaces the one of vendor.qms (see halium-android-off.rc), which
+# is off as well.
+service vendor.per_mgr /vendor/bin/pm-service
+    override
+    class core
+    user system
+    group system
+    disabled
+
+service time_daemon /vendor/bin/time_daemon
+    override
+    class main
+    user system
+    group system
+    disabled

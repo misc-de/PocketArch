@@ -13,3 +13,7 @@ SUBSYSTEM=="block", ACTION=="add", ENV{PARTNAME}=="hw", KERNELS=="1d84000.ufshc"
 
 # tcmd0: Motorola's factory test link, no network for anyone; NetworkManager tried DHCP on it
 SUBSYSTEM=="net", ACTION!="remove", KERNEL=="tcmd0", ENV{NM_UNMANAGED}="1"
+
+# Android's init swaps on its zram as /dev/block/zram0 (init.mmi.rc), and /proc/swaps names it so:
+# udisks2 looked for that path on this side and logged "Error statting" at every change of the swaps
+SUBSYSTEM=="block", KERNEL=="zram[0-9]*", SYMLINK+="block/%k"

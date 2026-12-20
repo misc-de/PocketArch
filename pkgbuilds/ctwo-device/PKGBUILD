@@ -2,7 +2,7 @@
 
 pkgname=ctwo-device
 pkgver=0.1
-pkgrel=6
+pkgrel=7
 pkgdesc="Device configuration for Motorola Edge 50 Ultra (ctwo): binder, vendor nodes, display, boot chain check"
 arch=(any)
 license=(MIT)
@@ -37,6 +37,8 @@ source=(
 	ctwo-modem.service
 	60-ctwo.rules
 	halium-android-off.rc
+	halium-services-off.rc
+	95-ctwo.gschema.override
 	ctwo-hal-bridge.conf
 	ctwo-power-profiles.conf
 	LICENSE
@@ -54,9 +56,11 @@ sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
             '2d8fe4628f651fc084d00757e7c7df669c1c5fc8e1b1b6106b1e0bd0ea79a6f4'
             '7bf0d8d3911c59af6e49cdcd8d01552e3173784a3e4b7fff2b47a37b49a2d39d'
             'f05fc1f9de95270b383497ec09f773bd8e2fbf580967415e4fe8e94c67a6acee'
-            '4b1e4813a244fbabad3aa41e0dea5ca4305982c31fb8a949ee8fbf95efdb0a06'
-            '3fadf5ee7c82aad8f00db02294dab676e26012a96b8ed3cf7480dbae8af2690d'
-            '5d7ef08402aa0ba22a79a47e94efa27683d4d6dce71a126a29bfe5b769e066ea'
+            '081b0e6ec8850d42500304ffe4c1b1c446f60a7f66452cfb808a577bb17880f3'
+            'eabcf41475939c94597963e4586d50356e3de41bdf1e3d0bcc229395abb1526a'
+            '5acf8509530b6e327f229e2814600ac5b84a4f2244b3e5fabb8e9f1a339c73a1'
+            '2ade097a3488b1a7529fb036eee1683e311ffc3a051360ad6789adeddd736d25'
+            '550158bc634d4af227d3c699fe20a38215b3c1e04ee57cdcde0327d4c2f5331a'
             '5db9aec299b9b2ea0466f312e8d066a17ec478784f65529f1c02f61405bb0c8a'
             'fbafad2a6a00a28910ec7b7033256e4bb3bb73441be039bcd657651e6218d9e2'
             '1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
@@ -88,7 +92,14 @@ package() {
 	install -Dm644 halium-vndservicemanager.rc "$o/vendor/etc/init/vndservicemanager.rc"
 	install -Dm644 halium-composer.rc "$o/vendor/etc/init/vendor.qti.hardware.display.composer-service.rc"
 	# android-off: services without a client on the Linux side, see halium-android-off.rc
-	install -Dm644 halium-android-off.rc "$o/vendor/etc/init/vendor.dpmd.rc"
+	local rc
+	for rc in vendor.dpmd nicmd init.time_daemon qesdk-secmanager; do
+		install -Dm644 halium-android-off.rc "$o/vendor/etc/init/$rc.rc"
+	done
+	# Services the vendor defines in files that hold much else; in place of qms.rc
+	install -Dm644 halium-services-off.rc "$o/vendor/etc/init/qms.rc"
+	# Defaults over pocketarch-base's: no dust over the background for now
+	install -Dm644 95-ctwo.gschema.override -t "$pkgdir/usr/share/glib-2.0/schemas"
 	# GTK 4 in software (60-ctwo-render.conf)
 	install -Dm644 60-ctwo-render.conf -t "$pkgdir/usr/lib/environment.d"
 	# The panel's light for plinius-backlight-wake
