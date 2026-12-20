@@ -115,3 +115,15 @@ def test_a_helper_that_stopped_reading_is_reported(harness, tmp_path):
     out, _, err = run(harness, tmp_path, "start hidden", "wait 200", "hangup j1", "wait 1200",
                       replies={"start": ["CLOSE"]})
     assert "hangup j1 not sent" in err
+
+
+def test_the_helper_ends_without_stopping_libjami():
+    # libjami::fini() did not come back for minutes on the phone while the service waited for the
+    # helper (create, and stop when its input closes): the helper ends its process instead
+    code = "\n".join(line.split("//")[0] for line in
+                     (SRC / "jami-helper.cpp").read_text().splitlines())
+    assert "libjami::fini" not in code
+    create = code[code.index("int create()"):code.index("void start(bool hide_ip)")]
+    assert create.index('say("identity "') < create.index("_exit(0);")
+    main = code[code.index("int main("):]
+    assert main.rstrip().endswith("std::fflush(stdout);\n    _exit(0);\n}")

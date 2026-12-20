@@ -29,6 +29,7 @@
 #include <jami/jami.h>
 
 #include <glib.h>
+#include <unistd.h>
 
 #include <array>
 #include <cstdint>
@@ -235,12 +236,13 @@ int create()
         }
         g_usleep(100000);
     }
-    libjami::unregisterSignalHandlers();
-    libjami::fini();
+    // Never libjami::fini(): on the phone it does not come back for minutes (its threads end,
+    // the main thread waits on), and the service waits for this process. The account is on disk
+    // since its keys were made; the end of the process releases everything else
     if (account.size() != 40 || device.size() != 64)
-        return 1;
+        _exit(1);
     say("identity " + account + " " + device);
-    return 0;
+    _exit(0);
 }
 
 void start(bool hide_ip)
@@ -342,9 +344,7 @@ int main(int argc, char** argv)
     g_io_add_watch(in, GIOCondition(G_IO_IN | G_IO_HUP), on_input, nullptr);
     g_io_channel_unref(in);
     g_main_loop_run(loop);
-    if (running) {
-        libjami::unregisterSignalHandlers();
-        libjami::fini();
-    }
-    return 0;
+    // Without libjami::fini(), as in create(): the service waits for this process to end
+    std::fflush(stdout);
+    _exit(0);
 }
