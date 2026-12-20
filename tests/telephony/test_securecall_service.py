@@ -918,6 +918,13 @@ def test_the_label_ofono_trusts_is_the_programs_profile():
                  "deny @{run}/user/** m,", "/** pux,"):
         assert rule in profile
     assert "complain" not in profile.split("profile plinius.securecall")[1].split("{")[0]
+    # The unit sets NoNewPrivileges: the kernel refuses the step from a profile to none (pux),
+    # so the service's own helper keeps the label, by its exact path, and nothing else does
+    assert "NoNewPrivileges=yes" in (SRC / "pocketarch-securecall.service").read_text()
+    ix = re.findall(r"^\s*(\S+) ix,$", profile, re.M)
+    assert ix == ["/usr/lib/pocketarch-securecall/pocketarch-securecall-jami"]
+    rules = "\n".join(l for l in profile.splitlines() if not l.lstrip().startswith("#"))
+    assert not re.search(r"\b[pc]?ix\b|\bi[xX]\b", rules.replace(ix[0] + " ix,", ""))
     assert "change_profile" not in profile
     apparmor = (PKG / "pocketarch-apparmor" / "PKGBUILD").read_text()
     assert " securecall " in apparmor[apparmor.index("_profiles=("):]

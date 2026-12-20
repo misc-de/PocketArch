@@ -10,9 +10,12 @@ include <tunables/global>
 # - no executable mappings from places a program of the user can write to (LD_PRELOAD, modules
 #   dropped into the home directory, /tmp, /dev/shm, the runtime directory);
 # - programs it starts get their own profile or none (pux), never this label; no change of
-#   profile.
+#   profile. The one exception is its own helper, root's file beside it, which runs libjami: it
+#   keeps the label (ix), as the user unit sets NoNewPrivileges, under which the kernel lets no
+#   program leave a profile for none (the start failed with EPERM).
 profile plinius.securecall /usr/lib/pocketarch-securecall/pocketarch-securecall flags=(attach_disconnected) {
   /{,**} rwlkm,
+  /usr/lib/pocketarch-securecall/pocketarch-securecall-jami ix,
   /** pux,
   deny @{HOME}/** m,
   deny /tmp/** m,
