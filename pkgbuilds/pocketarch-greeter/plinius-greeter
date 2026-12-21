@@ -22,7 +22,8 @@ clock: it looks as the phone will after it, with the installation's background, 
 plinius-ambient's dust (the defaults of the schemas, installation_look(); the greeter's own settings
 live in memory only).
 
-After the PIN or password the first start asks for the username: lower-case letters and digits
+After the PIN or password the first start asks for the name shown in Settings, if any (the image's
+"John Doe" otherwise gives way to the username), and the username: lower-case letters and digits
 only, starting with a letter, one no other account, group or folder below /home has; root renames
 the account and its home to it before the first login (pocketarch-account). Then how the Password
 Store opens (the login keyring, plinius-login-keyring): with that PIN or password, or with a
@@ -105,6 +106,10 @@ STEPS = ("pin", "username", "store", "language", "keyboard", "timezone")
 # allows. Root checks the same (plinius-greeter-config); the account's home gets this name below HOME
 USERNAME = re.compile(r"[a-z][a-z0-9]{0,31}")
 USERNAME_LENGTH = 32
+# The name shown in Settings (the GECOS field), as plinius-add-user takes it: no field or list
+# separators, no control characters, at most 64 characters. Root checks the same.
+FULLNAME_NOT = re.compile(r"[:,\x00-\x1f\x7f]")
+FULLNAME_LENGTH = 64
 HOME = "/home"
 # Stevia's layouts that type no Latin letters: the username field gets US English instead
 NON_LATIN_LAYOUTS = frozenset({"am", "ara", "bd", "bg", "by", "et", "ge", "gr", "il", "in", "ir", "iq", "kg",
@@ -812,6 +817,11 @@ def username_text(text):
     return re.sub(r"[^a-z0-9]", "", text.lower())[:USERNAME_LENGTH]
 
 
+def fullname_text(text):
+    """What the field of the shown name keeps of what was typed: no ":", "," or control characters."""
+    return FULLNAME_NOT.sub("", text)[:FULLNAME_LENGTH]
+
+
 def username_taken(name):
     """Whether an account, a group or a folder below HOME has that name already."""
     for lookup in (pwd.getpwnam, grp.getgrnam):
@@ -1090,7 +1100,7 @@ class Greeter(Adw.ApplicationWindow):
         self.pending_secret = None
         self.store_secret = None
         self.choice = {"store": "pin", "language": read_language(), "keyboard": read_keyboard(),
-                       "timezone": read_timezone(), "username": ""}
+                       "timezone": read_timezone(), "username": "", "fullname": ""}
         # The languages behind "More…": None until LOCALE_NAMES has told them, the LANG of their
         # names, whether they are shown, the source that adds their rows
         self.languages = None
@@ -1448,8 +1458,15 @@ class Greeter(Adw.ApplicationWindow):
         return page
 
     def make_username_page(self, page, widgets):
-        """The username: one field that keeps only lower-case letters and digits, typed on a keyboard
-        with Latin letters."""
+        """The name shown in Settings, typed on the chosen keyboard, may stay empty; below it the
+        username: one field that keeps only lower-case letters and digits, typed on a keyboard with
+        Latin letters."""
+        full = Gtk.Entry(css_classes=["setup-try"], max_length=FULLNAME_LENGTH,
+                         input_hints=Gtk.InputHints.NO_SPELLCHECK | Gtk.InputHints.UPPERCASE_WORDS
+                         | Gtk.InputHints.NO_EMOJI)
+        full.connect("changed", self.on_fullname_changed)
+        self.keyboard_on_focus(full)
+        page.append(full)
         field = Gtk.Entry(css_classes=["setup-try"], max_length=USERNAME_LENGTH,
                           input_hints=Gtk.InputHints.NO_SPELLCHECK | Gtk.InputHints.LOWERCASE
                           | Gtk.InputHints.NO_EMOJI)
@@ -1458,8 +1475,9 @@ class Greeter(Adw.ApplicationWindow):
         focus = Gtk.EventControllerFocus()
         focus.connect("enter", lambda _c: self.start_keyboard(latin_layout(self.choice["keyboard"])))
         field.add_controller(focus)
+        full.connect("activate", lambda _e: field.grab_focus())
         page.append(field)
-        widgets.update(name=field, rows=[])
+        widgets.update(fullname=full, name=field, rows=[])
         self.setup_pages["username"] = widgets
         return page
 
@@ -1472,6 +1490,14 @@ class Greeter(Adw.ApplicationWindow):
             field.set_position(-1)
         self.choice["username"] = name
         self.status.set_opacity(0)
+
+    def on_fullname_changed(self, field):
+        text = field.get_text()
+        full = fullname_text(text)
+        if full != text:
+            field.set_text(full)
+            field.set_position(-1)
+        self.choice["fullname"] = full.strip()
 
     def keyboard_on_focus(self, field):
         """Stevia in the chosen layout once the field has the focus: searching needs it too."""
@@ -1572,8 +1598,9 @@ class Greeter(Adw.ApplicationWindow):
     def fill_setup(self, step):
         widgets = self.setup_pages[step]
         if step == "username":
-            # The keyboard comes with the focus
-            widgets["name"].grab_focus()
+            # The keyboard comes with the focus: on the shown name first, unless only the username is
+            # asked again (root found it taken)
+            widgets["name" if self.name_only else "fullname"].grab_focus()
             return
         listbox = widgets["list"]
         listbox.remove_all()
@@ -1758,8 +1785,9 @@ class Greeter(Adw.ApplicationWindow):
             "keyboard": (_("Keyboard"), _("The layout of the on-screen keyboard. More layouts can be added in "
                                           "Settings later.")),
             "timezone": (_("Time Zone"), _("The clock shows the time of this place.")),
-            "username": (_("Username"), _("The name of your account and of your folder on the phone: lower-case "
-                                          "letters and digits, starting with a letter.")),
+            "username": (_("Username"), _("Your name is shown in Settings. The username names your account and "
+                                          "your folder on the phone: lower-case letters and digits, starting with "
+                                          "a letter.")),
         }
         if self.first:
             title, subtitle = titles[self.step]
@@ -1776,6 +1804,7 @@ class Greeter(Adw.ApplicationWindow):
         pages["keyboard"]["search"].set_placeholder_text(_("Search keyboards"))
         pages["keyboard"]["try"].set_placeholder_text(_("Type here to try it"))
         pages["timezone"]["search"].set_placeholder_text(_("Search for a city or country"))
+        pages["username"]["fullname"].set_placeholder_text(_("Your name (optional)"))
         pages["username"]["name"].set_placeholder_text(_("Username"))
         # Gtk.PasswordEntry has no set_placeholder_text(), only the property
         pages["store"]["secret"].set_property("placeholder-text", _("Password"))

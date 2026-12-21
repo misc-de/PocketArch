@@ -285,10 +285,14 @@ msgstr "Un nombre de usuario empieza por una letra."
 msgid "This username is already in use. Please choose another one."
 msgstr "Este nombre de usuario ya está en uso. Elige otro."
 
+#: plinius-greeter:1807
+msgid "Your name (optional)"
+msgstr "Tu nombre (opcional)"
+
 #: plinius-greeter:1756 plinius-greeter:1773
 msgid "Username"
 msgstr "Nombre de usuario"
 
 #: plinius-greeter:1756
-msgid "The name of your account and of your folder on the phone: lower-case letters and digits, starting with a letter."
-msgstr "El nombre de tu cuenta y de tu carpeta en el teléfono: letras minúsculas y cifras, empezando por una letra."
+msgid "Your name is shown in Settings. The username names your account and your folder on the phone: lower-case letters and digits, starting with a letter."
+msgstr "Tu nombre aparece en Configuración. El nombre de usuario es el de tu cuenta y de tu carpeta en el teléfono: letras minúsculas y cifras, empezando por una letra."

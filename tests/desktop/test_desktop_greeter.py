@@ -1481,7 +1481,8 @@ def pages(g, username="alex"):
         g.setup_next.emit("clicked")
 
 
-CHOICE = {"store": "pin", "language": "de", "keyboard": "de", "timezone": "Europe/Berlin", "username": "alex"}
+CHOICE = {"store": "pin", "language": "de", "keyboard": "de", "timezone": "Europe/Berlin", "username": "alex",
+          "fullname": ""}
 
 
 def answer(ui, result):
@@ -2813,7 +2814,8 @@ def test_language_page(mod, ui, monkeypatch):
     # Another language: the greeter speaks it at once, keyboard and time zone go with it
     tap(g, "language", "fr")
     assert os.environ["LANGUAGE"] == "fr" and chosen(g, "language") == ["fr"]
-    assert g.choice == {"store": "pin", "language": "fr", "keyboard": "fr", "timezone": "Europe/Paris", "username": ""}
+    assert g.choice == {"store": "pin", "language": "fr", "keyboard": "fr", "timezone": "Europe/Paris", "username": "",
+                        "fullname": ""}
     # Chosen by hand, they stay
     g.go_to("keyboard")
     tap(g, "keyboard", "ch+fr")
@@ -2822,7 +2824,7 @@ def test_language_page(mod, ui, monkeypatch):
     g.go_to("language")
     tap(g, "language", "en")
     assert g.choice == {"store": "pin", "language": "en", "keyboard": "ch+fr", "timezone": "Europe/Paris",
-                        "username": ""}
+                        "username": "", "fullname": ""}
     # A tap beside the rows changes nothing
     g.setup_pages["language"]["list"].emit("row-activated", g.section_row("x"))
     assert g.choice["language"] == "en"
@@ -2904,7 +2906,7 @@ def test_time_zone_of_the_system_and_without_countries(mod, ui, monkeypatch):
     monkeypatch.setattr(mod, "ISO_COUNTRIES", str(ui.tmp / "missing.json"))
     g = ui.make("alice", first="alice")
     assert g.choice == {"store": "pin", "language": "ru", "keyboard": "ru", "timezone": "Europe/Moscow",
-                        "username": ""}
+                        "username": "", "fullname": ""}
     g.go_to("timezone")
     # Not in zone.tab, no country: the zone with its offset
     assert setup_rows(g, "timezone") == ["Europe/Moscow"]
@@ -2925,7 +2927,8 @@ def test_done_hands_everything_to_root(mod, ui):
     g.setup_next.emit("clicked")
     assert json.loads(ui.password.read_text()) == {"user": "alice", "secret": "2580", "store": "pin",
                                                    "language": "it", "keyboard": "us",
-                                                   "timezone": "Europe/Zurich", "username": "giulia"}
+                                                   "timezone": "Europe/Zurich", "username": "giulia",
+                                                   "fullname": ""}
 
 
 # ----- the username, the page after the PIN -----
@@ -2936,8 +2939,8 @@ def test_username_field_keeps_lower_case_letters_and_digits(mod, ui):
     field = g.setup_pages["username"]["name"]
     assert g.title.label == "Username" and "lower-case letters and digits" in g.subtitle.label
     assert field.placeholder_text == "Username" and field.props["max_length"] == mod.USERNAME_LENGTH == 32
-    # The page opens with the field focused, so the keyboard comes at once
-    assert field.focused
+    # The page opens with the shown name above it focused, so the keyboard comes at once
+    assert g.setup_pages["username"]["fullname"].focused and not field.focused
     # Capitals become small letters; spaces, umlauts, dashes, dots and the like never get in
     for typed, kept in (("Alex", "alex"), ("Jo Doe-2", "jodoe2"), ("Jürgen.K_1", "jrgenk1"), ("Иван", ""),
                         ("a" * 40, "a" * 32)):
@@ -3007,6 +3010,75 @@ def test_username_typed_on_a_keyboard_with_latin_letters(mod, ui, monkeypatch):
     assert mod.latin_layout(None) is None and mod.latin_layout("de") == "de"
 
 
+# ----- the name shown in Settings, above the username -----
+
+def type_fullname(g, text):
+    field = g.setup_pages["username"]["fullname"]
+    field.text = text
+    field.emit("changed")
+
+
+def test_fullname_field_above_the_username(mod, ui):
+    g = ui.make("alice", first="alice")
+    g.go_to("username")
+    page = g.setup_pages["username"]
+    full = page["fullname"]
+    assert "shown in Settings" in g.subtitle.label
+    assert full.placeholder_text == "Your name (optional)"
+    assert full.props["max_length"] == mod.FULLNAME_LENGTH == 64
+    # Above the username, in the order of the page
+    assert g.stack.pages["username"].children.index(full) < g.stack.pages["username"].children.index(page["name"])
+
+
+def test_fullname_keeps_what_a_name_has(mod, ui):
+    g = ui.make("alice", first="alice")
+    g.go_to("username")
+    full = g.setup_pages["username"]["fullname"]
+    # Capitals, umlauts, spaces, dashes and other scripts stay; separators of /etc/passwd and
+    # control characters never get in; spaces around it are not part of it
+    for typed, kept, chosen in (("Jürgen Müller-Lüdenscheidt", "Jürgen Müller-Lüdenscheidt", "Jürgen Müller-Lüdenscheidt"),
+                                ("Doe, John", "Doe John", "Doe John"), ("a:b", "ab", "ab"),
+                                ("Иван\tПетров\n", "ИванПетров", "ИванПетров"), (" Ann ", " Ann ", "Ann"),
+                                ("x" * 70, "x" * 64, "x" * 64), ("", "", "")):
+        g.show_status("old", error=True)
+        type_fullname(g, typed)
+        assert full.text == kept and g.choice["fullname"] == chosen
+        assert g.status.opacity == 1  # typing a name is no answer to what was said about the username
+    assert mod.fullname_text("A,b:c\x7f\x00d") == "Abcd"
+
+
+def test_fullname_goes_to_root_with_the_rest(mod, ui):
+    g = ui.make("alice", first="alice")
+    keys(g, "2580>2580>")
+    type_fullname(g, "Alex Example")
+    pages(g)
+    request = json.loads(ui.password.read_text())
+    assert request["fullname"] == "Alex Example" and request["username"] == "alex"
+
+
+def test_fullname_on_to_the_username_from_the_keyboard(mod, ui):
+    g = ui.make("alice", first="alice")
+    keys(g, "2580>2580>")
+    page = g.setup_pages["username"]
+    page["fullname"].emit("activate")
+    # Enter on the name goes on to the username, not past the page
+    assert page["name"].focused and g.step == "username"
+
+
+def test_fullname_typed_on_the_chosen_keyboard(mod, ui, monkeypatch):
+    monkeypatch.setattr(mod.os, "access", lambda path, mode: path == mod.KEYBOARD)
+    monkeypatch.setattr(mod.subprocess, "Popen", lambda argv, **kw: Proc())
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(ui.tmp))
+    keyfile = ui.tmp / "plinius-greeter-keyboard/glib-2.0/settings/keyfile"
+    g = ui.make("alice", first="alice")
+    g.choice["keyboard"] = "ru"
+    g.go_to("username")
+    (focus,) = g.setup_pages["username"]["fullname"].controllers
+    focus.emit("enter")
+    # A name may be written in any script: no switch to Latin letters as for the username
+    assert "sources=[('xkb', 'ru')]" in keyfile.read_text()
+
+
 def test_username_taken_meanwhile_asks_again(mod, ui):
     g = ui.make("alice", first="alice")
     ui.result.write_text("old\n")
@@ -3017,6 +3089,8 @@ def test_username_taken_meanwhile_asks_again(mod, ui):
     assert g.step == "username" and g.stack.shown == "username" and g.first_box.sensitive
     assert "already in use" in g.status_label.label and "error" in g.status_label.css
     assert g.pending_secret == "2580" and g.choice == CHOICE and g.password_timeout == 0
+    # The username is what is asked: its field has the focus
+    assert g.setup_pages["username"]["name"].focused
     # Its page alone, with Done: the pages after it keep what was chosen
     assert g.setup_next.label == "Done"
     ui.password.unlink()
@@ -3287,6 +3361,65 @@ def test_password_failed_rename_logs_in_under_the_old_name(config_mod, root, ren
     assert "failed" in err and "alice keeps its name" in err
     if failing == "request":
         assert ["systemctl", "start", config_mod.RENAME_SERVICE] not in root.cmds.calls
+
+
+# ----- the name shown in Settings on the root side -----
+
+def usermod_calls(root):
+    return [c for c in root.cmds.calls if c[0] == "usermod"]
+
+
+def test_password_writes_the_shown_name_after_the_rename(config_mod, root, renaming, capsys):
+    renaming.renamed = "alex"
+    root.password.write_text(json.dumps({"user": "alice", "secret": "2580", "username": "alex",
+                                         "fullname": "Alex Example"}))
+    assert config_mod.password() == 0
+    # For the renamed account, after its rename and before its login
+    assert usermod_calls(root) == [["usermod", "-c", "Alex Example", "alex"]]
+    calls = [c[0] for c in root.cmds.calls]
+    assert calls.index(config_mod.RENAME_USER) < calls.index("usermod") < len(calls) - 1
+    assert systemctl_calls(root)[-1] == ["systemctl", "--no-block", "restart", "greetd.service"]
+    assert root.result.read_text() == "ok\n"
+    assert "alex is shown as 'Alex Example' now" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("fullname, shown", [(None, "alice"), ("", "alice"), ("   ", "alice"), (7, "alice"),
+                                             (["Alice"], "alice"), ("Doe, Jane", "Doe Jane"),
+                                             ("Jane:x:0:0", "Janex00"), ("Ann\nB", "AnnB"),
+                                             ("Jürgen Müller", "Jürgen Müller"), ("x" * 64, "x" * 64)])
+def test_password_shown_name_as_plinius_add_user_takes_it(config_mod, root, fullname, shown):
+    # Without a name typed, the account's own instead of the image's "John Doe"; separators of
+    # /etc/passwd and control characters never reach usermod
+    without_password(root)
+    request = {"user": "alice", "secret": "2580"}
+    if fullname is not None:
+        request["fullname"] = fullname
+    root.password.write_text(json.dumps(request))
+    assert config_mod.password() == 0
+    assert usermod_calls(root) == [["usermod", "-c", shown, "alice"]]
+
+
+def test_password_too_long_a_shown_name_is_the_account_s(config_mod, root, capsys):
+    without_password(root)
+    root.password.write_text(json.dumps({"user": "alice", "secret": "2580", "fullname": "x" * 65}))
+    assert config_mod.password() == 0
+    assert usermod_calls(root) == [["usermod", "-c", "alice", "alice"]]
+    assert "longer than 64 characters" in capsys.readouterr().err
+
+
+def test_password_failed_shown_name_logs_in_all_the_same(config_mod, root, capsys):
+    without_password(root)
+    root.cmds.failing.add("usermod")
+    root.password.write_text(json.dumps({"user": "alice", "secret": "2580", "fullname": "Alice"}))
+    assert config_mod.password() == 0
+    assert root.result.read_text() == "ok\n"
+    assert (root.run_dir / "next-user").read_text() == "alice\n"
+    assert "usermod -c for alice failed: usermod: Access denied" in capsys.readouterr().err
+
+
+def test_password_refused_sets_no_shown_name(config_mod, root, renaming):
+    renaming.ask("Alex")
+    assert config_mod.password() == 1 and usermod_calls(root) == []
 
 
 def test_step_dots_are_below_the_camera(mod):

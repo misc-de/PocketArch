@@ -40,7 +40,9 @@ With them comes the username chosen on the page after the PIN: root checks it be
 (lower-case letters and digits, a letter first, no account, group or folder below /home of that
 name; else "name" and the greeter asks again) and renames the account with its home as
 pocketarch-account does at boot (plinius-rename-user, plinius-account-rename.service), before the
-login. Should that fail, the account starts under its old name.
+login. Should that fail, the account starts under its old name. The name shown in Settings (the
+GECOS field, "John Doe" from the image) becomes the one typed above the username, or the account's
+name if none was.
 
 SPDX-License-Identifier: MIT
 """
@@ -98,6 +100,10 @@ USERNAME = re.compile(r"[a-z][a-z0-9]{0,31}")
 HOME = "/home"
 RENAME_USER = "/usr/bin/plinius-rename-user"
 RENAME_SERVICE = "plinius-account-rename.service"
+# The name shown in Settings, as plinius-add-user takes it: no field or list separators, no control
+# characters, at most 64 characters
+FULLNAME_NOT = re.compile(r"[:,\x00-\x1f\x7f]")
+FULLNAME_LENGTH = 64
 GREETER_USER = "greeter"
 GREETER_COMMAND = "/usr/lib/plinius-greeter/plinius-greeter-session"
 # As image/mkimage.sh writes it, for a configuration without an initial_session
@@ -471,6 +477,25 @@ def username_choice(request, name):
     return False if os.path.lexists(os.path.join(HOME, new)) else new
 
 
+def fullname_choice(request, name):
+    """The name shown in Settings from the request: the one typed, else the account's name."""
+    full = request.get("fullname")
+    full = FULLNAME_NOT.sub("", full).strip() if isinstance(full, str) else ""
+    if len(full) > FULLNAME_LENGTH:
+        log(f"ignoring a shown name longer than {FULLNAME_LENGTH} characters")
+        full = ""
+    return full or name
+
+
+def set_fullname(name, full):
+    """Writes the name shown in Settings; a failure is logged, the account starts all the same."""
+    done = subprocess.run(["usermod", "-c", full, name], capture_output=True, text=True)
+    if done.returncode != 0:
+        log(f"usermod -c for {name} failed: {done.stderr.strip()}")
+    else:
+        log(f"{name} is shown as {full!r} now")
+
+
 def rename(name, new):
     """Renames the account, its group and home before the first login, as pocketarch-account does at
     boot; the name to log in with: the old one if that failed."""
@@ -492,7 +517,8 @@ def rename(name, new):
 
 def password():
     """The first password or PIN the greeter asked for: {"user": NAME, "secret": TEXT}, with the
-    language, keyboard and time zone chosen after it (see apply_setup) and the new username."""
+    language, keyboard and time zone chosen after it (see apply_setup), the new username and the
+    name shown in Settings."""
     if not os.path.lexists(PASSWORD):
         return 0
     text = read_request(PASSWORD, 4096)
@@ -542,6 +568,7 @@ def password():
     apply_setup(request)
     if new_name:
         name = rename(name, new_name)
+    set_fullname(name, fullname_choice(request, name))
     password_result("ok")
     return start_session(name)
 

@@ -286,10 +286,14 @@ msgstr "Een gebruikersnaam begint met een letter."
 msgid "This username is already in use. Please choose another one."
 msgstr "Deze gebruikersnaam is al in gebruik. Kies een andere."
 
+#: plinius-greeter:1807
+msgid "Your name (optional)"
+msgstr "Je naam (optioneel)"
+
 #: plinius-greeter:1756 plinius-greeter:1773
 msgid "Username"
 msgstr "Gebruikersnaam"
 
 #: plinius-greeter:1756
-msgid "The name of your account and of your folder on the phone: lower-case letters and digits, starting with a letter."
-msgstr "De naam van je account en van je map op de telefoon: kleine letters en cijfers, beginnend met een letter."
+msgid "Your name is shown in Settings. The username names your account and your folder on the phone: lower-case letters and digits, starting with a letter."
+msgstr "Je naam staat in Instellingen. De gebruikersnaam is de naam van je account en van je map op de telefoon: kleine letters en cijfers, beginnend met een letter."

@@ -276,10 +276,14 @@ msgstr ""
 msgid "This username is already in use. Please choose another one."
 msgstr ""
 
+#: plinius-greeter:1807
+msgid "Your name (optional)"
+msgstr ""
+
 #: plinius-greeter:1756 plinius-greeter:1773
 msgid "Username"
 msgstr ""
 
 #: plinius-greeter:1756
-msgid "The name of your account and of your folder on the phone: lower-case letters and digits, starting with a letter."
+msgid "Your name is shown in Settings. The username names your account and your folder on the phone: lower-case letters and digits, starting with a letter."
 msgstr ""
