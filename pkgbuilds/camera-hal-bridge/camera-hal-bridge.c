@@ -1564,7 +1564,7 @@ static void read_characteristics(struct camera *c, const ACameraMetadata *meta)
 			const int32_t *config = e.data.i32 + i; /* format, width, height, is input */
 			if (config[3])
 				continue;
-			if (config[0] == STREAM_FORMAT_BLOB &&
+			if (config[0] == AIMAGE_FORMAT_JPEG &&
 			    (long)config[1] * config[2] > (long)c->picture_width * c->picture_height) {
 				c->picture_width = config[1];
 				c->picture_height = config[2];
@@ -1580,6 +1580,12 @@ static void read_characteristics(struct camera *c, const ACameraMetadata *meta)
 	/* A HAL that lists none of them still gets the default */
 	if (c->n_sizes == 0)
 		c->sizes[c->n_sizes++] = stream_sizes[0];
+	/* Without a JPEG on offer the still stream takes the largest stream size: a reader of 0x0
+	 * would fail the whole session, the preview with it */
+	if (c->picture_width <= 0 || c->picture_height <= 0) {
+		c->picture_width = c->sizes[c->n_sizes - 1].width;
+		c->picture_height = c->sizes[c->n_sizes - 1].height;
+	}
 }
 
 /* Whether the HAL lists this camera as one ID in the list too */

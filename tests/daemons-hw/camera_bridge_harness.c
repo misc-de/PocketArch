@@ -300,15 +300,16 @@ static const char *const obj_names[] = {"list", "metadata", "device", "reader", 
 					 "target", "request", "session", "image"};
 static atomic_int live[OBJ_KINDS];
 
-/* Every stream size, 4K included (option a); the first is the largest output JPEG */
+/* Every stream size, 4K included (option a); the first is the largest output JPEG. JPEGs come
+ * as AIMAGE_FORMAT_JPEG, as the NDK gives the HAL's BLOB */
 static const int32_t all_sizes_template[16] = {
-	STREAM_FORMAT_BLOB, 4000, 3000, 0, 0x23, 3840, 2160, 0, 0x23, 1920, 1080, 0, 0x23, 1280, 720, 0,
+	AIMAGE_FORMAT_JPEG, 4000, 3000, 0, 0x23, 3840, 2160, 0, 0x23, 1920, 1080, 0, 0x23, 1280, 720, 0,
 };
 static const int32_t configs_template[28] = {
-	STREAM_FORMAT_BLOB, 4000, 3000, 0, /* the largest output JPEG */
-	STREAM_FORMAT_BLOB, 8000, 6000, 1, /* an input */
+	AIMAGE_FORMAT_JPEG, 4000, 3000, 0, /* the largest output JPEG */
+	AIMAGE_FORMAT_JPEG, 8000, 6000, 1, /* an input */
 	0x23, 9000, 9000, 0,		   /* not a JPEG, not a stream size */
-	STREAM_FORMAT_BLOB, 640, 480, 0,
+	AIMAGE_FORMAT_JPEG, 640, 480, 0,
 	0x23, 1920, 1080, 0,		   /* stream sizes: 1080p and 720p, not 4K */
 	0x23, 3840, 2160, 1,		   /* an input */
 	0x23, 1280, 720, 0,

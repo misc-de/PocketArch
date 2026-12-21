@@ -140,7 +140,7 @@ enum { CONTROL_AF_MODE_OFF = 0, CONTROL_AF_MODE_AUTO = 1, CONTROL_AF_MODE_CONTIN
 enum { CONTROL_AF_TRIGGER_IDLE = 0, CONTROL_AF_TRIGGER_START = 1 };
 enum { REQUEST_CAPABILITY_MANUAL_SENSOR = 1, REQUEST_CAPABILITY_LOGICAL_MULTI_CAMERA = 11 };
 enum { FLASH_MODE_OFF = 0 };
-#define STREAM_FORMAT_BLOB 0x21
+/* Formats in the NDK's stream configurations: it gives the HAL's BLOB (0x21) as AIMAGE_FORMAT_JPEG */
 #define STREAM_FORMAT_YUV_420_888 0x23
 
 static ACameraManager *(*ACameraManager_create)(void);

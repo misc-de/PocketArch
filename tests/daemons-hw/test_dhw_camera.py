@@ -157,13 +157,16 @@ int main(int argc, char **argv)
 		} else if (!strcmp(a[0], "characteristics")) {
 			facing_value = atoi(a[1]);
 			orientation_value = atoi(a[2]);
-			/* with ":sizes", YUV stream sizes too: 720p and 4K, 1080p only as an input */
-			int32_t list[32] = {STREAM_FORMAT_BLOB, 4000, 3000, 0, STREAM_FORMAT_BLOB, 8000, 6000, 1,
-					    0x23, 9000, 9000, 0, STREAM_FORMAT_BLOB, 4624, 3472, 0,
+			/* with ":sizes", YUV stream sizes too: 720p and 4K, 1080p only as an input; JPEGs as
+			 * the NDK gives them (AIMAGE_FORMAT_JPEG), a BLOB (0x21, the HAL's) is none. With
+			 * ":nojpeg" only the YUV stream sizes */
+			int32_t list[32] = {AIMAGE_FORMAT_JPEG, 4000, 3000, 0, AIMAGE_FORMAT_JPEG, 8000, 6000, 1,
+					    0x21, 9000, 9000, 0, AIMAGE_FORMAT_JPEG, 4624, 3472, 0,
 					    0x23, 3840, 2160, 0, 0x23, 1920, 1080, 1, 0x23, 1280, 720, 0,
 					    0x22, 1920, 1080, 0};
-			memcpy(configs, list, sizeof list);
-			n_configs = a[3] && !strcmp(a[3], "sizes") ? 32 : 16;
+			bool nojpeg = a[3] && !strcmp(a[3], "nojpeg");
+			memcpy(configs, nojpeg ? list + 16 : list, sizeof list - (nojpeg ? 16 * sizeof *list : 0));
+			n_configs = nojpeg ? 16 : a[3] && !strcmp(a[3], "sizes") ? 32 : 16;
 			read_characteristics(&c, NULL);
 			printf("chars=facing %d orientation %d scenes %#x mfb %d ae %d..%d step %.4f picture %dx%d sizes",
 			       c.facing, c.orientation, c.scene_modes, c.has_mfb, c.ae_min, c.ae_max, c.ae_step,
@@ -264,7 +267,8 @@ def test_picture_rotation_and_transform(cam, front, sensor, device, picture, tra
 def test_characteristics(cam):
     out = kv(cam("characteristics:0:270").stdout)
     # Scene mode 40 does not fit the mask and is left out; the largest output JPEG (8000x6000 is
-    # an input configuration, 9000x9000 is not a JPEG); no YUV stream size listed: the default
+    # an input configuration, 9000x9000 a BLOB, which the NDK never gives for a JPEG); no YUV
+    # stream size listed: the default
     assert out["chars"] == ("facing 1 orientation 270 scenes 0x23 mfb 1 ae -12..12 step 0.1667 "
                             "picture 4624x3472 sizes 1280x720")
     assert kv(cam("characteristics:1:90").stdout)["chars"].startswith("facing 0 orientation 90 ")
@@ -275,6 +279,12 @@ def test_the_stream_sizes_are_the_yuv_outputs_the_hal_lists(cam):
     # stream size of ours. From the smallest, which is the default
     out = kv(cam("characteristics:0:90:sizes").stdout)
     assert out["chars"].endswith("picture 4624x3472 sizes 1280x720 3840x2160")
+
+
+def test_without_a_jpeg_the_still_takes_the_largest_stream_size(cam):
+    # A still reader of 0x0 would fail the whole session, the preview with it
+    out = kv(cam("characteristics:0:90:nojpeg").stdout)
+    assert out["chars"].endswith("picture 3840x2160 sizes 1280x720 3840x2160")
 
 
 def test_write_jpeg_atomically(built):
