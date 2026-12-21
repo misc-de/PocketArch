@@ -3,7 +3,7 @@
 
 pkgname=pocketarch-phosh
 pkgver=0.59.0
-pkgrel=94
+pkgrel=95
 pkgdesc="Phosh mobile shell with a restart button, NFC, cast and USB switches and settings for the notch, the app overview and the calendar week"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # Debug symbols in a -debug package (ALARM's makepkg.conf has !debug): perf names Phosh's functions
@@ -239,6 +239,7 @@ source=(
 	0172-torch-manager-Prefer-the-LED-udev-marks-as-the-phone-s-torch.patch
 	0173-top-panel-The-battery-at-the-right-end-feedback-left-of-NFC.patch
 	0174-lockscreen-The-PIN-field-as-the-greeter-s-fields.patch
+	0175-lockscreen-Without-an-enrolled-finger-the-unlock-page-is-centered.patch
 	phoc-ini-merge
 )
 sha256sums=('SKIP'
@@ -420,6 +421,7 @@ sha256sums=('SKIP'
 	'da495d0161f3035474bb9df7950d6b8ec99e001d94104b8e24e244ff6c6326a1'
 	'3d9d390ff8f194bf76805049431b9b8864f097223797d2b11b71fa642ec56ebf'
 	'61c517954313fb0d83d719dbdc0a30a9fcb0612c00618f1c2fa584a65436ea1b'
+	'401df2ffa0aa15236a94f350293b9f84bf5f502282d555718e05bbe8a23ceec4'
 	'f4ee3592e25f6a41fe0f3042097a060c54a09070dd3f6b55edc1905870af3be6')
 
 prepare() {
@@ -868,6 +870,9 @@ prepare() {
 	# Lock screen: the PIN and password field as the greeter's fields, a dark pill with a light edge
 	# that can be seen while it is still empty
 	patch -d phosh -Np1 -i "$srcdir/0174-lockscreen-The-PIN-field-as-the-greeter-s-fields.patch"
+	# Lock screen: without an enrolled finger the unlock page is centered and the emergency button
+	# in the middle, as without a sensor under the display
+	patch -d phosh -Np1 -i "$srcdir/0175-lockscreen-Without-an-enrolled-finger-the-unlock-page-is-centered.patch"
 	# German: "WiFi" instead of "WLAN" in Phosh's own translation (msgstr lines only)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' phosh/po/de.po
 }

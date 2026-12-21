@@ -15,6 +15,8 @@
 # gives a window that grew past it the configured size back.
 # 0126: beside a fingerprint sensor the emergency button sits in the lower left corner, its label
 # on up to two lines; without a sensor in the middle of the bottom edge (update_slide_hint ()).
+# 0175: without an enrolled finger the unlock page is centered and the emergency button in the
+# middle, as without a sensor; biomd's EnrolledFingersChanged (on_biomd_signal ()) switches.
 
 import re
 import shutil
@@ -32,6 +34,7 @@ LOOK = next(PHOSH.glob("0120-emergency-menu-*.patch"))
 REVEAL = next(PHOSH.glob("0121-shell-*.patch"))
 ONCE = next(PHOSH.glob("0124-lockscreen-*.patch"))
 CORNER = next(PHOSH.glob("0126-lockscreen-*.patch"))
+ENROLLED = next(PHOSH.glob("0175-lockscreen-*.patch"))
 
 # Harness time: the quiet time and one "second" of g_timeout_add_seconds in milliseconds
 SETTLE_MS = 150
@@ -868,6 +871,7 @@ typedef struct { int dummy; } PhoshLockscreen;
 typedef struct {
   int        udfps_top;
   gboolean   udfps_active;
+  gboolean   udfps_enrolled;
   GtkWidget *box_slide_hint;
   GtkWidget *btn_emergency;
   GtkWidget *box_unlock;
@@ -894,6 +898,8 @@ main (int argc, char **argv)
   the_monitor.transform = g_ascii_strtoll (argv[2], NULL, 10);
   /* The fingerprint target shows (biomd identifying) */
   the_priv.udfps_active = argc > 3 && g_ascii_strtoll (argv[3], NULL, 10);
+  /* A finger is enrolled unless told otherwise */
+  the_priv.udfps_enrolled = argc <= 4 || g_ascii_strtoll (argv[4], NULL, 10);
   update_slide_hint (&self);
   printf ("emergency=%d unlock=%d hint=%d place=%s chars=%d\n", button.margin_bottom,
           box.margin_bottom, hint.margin_bottom,
@@ -946,6 +952,14 @@ def test_without_a_sensor_the_button_sits_at_the_bottom_edge(slide):
     assert r[:2] == ["emergency=16", "unlock=80"] and r[3:] == ["place=middle", "chars=-1"]
 
 
+def test_without_an_enrolled_finger_the_page_centers_as_without_a_sensor(slide):
+    # Nobody touches the sensor: no room kept above it, the button in the middle of the edge
+    r = run(slide, str(2158 - 95), "0", "0", "0").stdout.split()
+    assert r[:2] == ["emergency=16", "unlock=80"] and r[3:] == ["place=middle", "chars=-1"]
+    # The target that shows while enrolling still lifts the slide hint
+    assert run(slide, str(2158 - 95), "0", "1", "0").stdout.split()[2] == "hint=95"
+
+
 def test_the_button_s_margin_counts_once_however_often_it_is_laid_out(slide):
     # The page ends the button's own 52 px and the 12 px gap above it, not its margin a second
     # time: counted twice the page wanted more than the screen and the lock screen grew past it
@@ -984,6 +998,80 @@ def test_pkgbuild_applies_the_corner_after_the_tv_patch():
     applied = re.findall(r'patch -d phosh -Np1 -i "\$srcdir/(\d{4})-', pkgbuild)
     assert applied[applied.index("0125") + 1] == "0126"
     assert CORNER.name in pkgbuild
+
+
+SIGNAL_HARNESS = r"""
+#include <gio/gio.h>
+#include <stdio.h>
+
+#define BIOMD_STATE_IDLE 0
+typedef struct { int dummy; } PhoshLockscreen;
+typedef struct { gboolean udfps_active, udfps_enrolled; int updates; } PhoshLockscreenPrivate;
+static PhoshLockscreenPrivate the_priv;
+#define phosh_lockscreen_get_instance_private(s) (&the_priv)
+static void update_slide_hint (PhoshLockscreen *self) { the_priv.updates++; }
+
+@CODE@
+
+int
+main (int argc, char **argv)
+{
+  PhoshLockscreen self;
+
+  the_priv.udfps_enrolled = TRUE;
+  for (int i = 1; i + 1 < argc; i += 2) {
+    g_autoptr (GVariant) params = g_variant_ref_sink (g_variant_parse (NULL, argv[i + 1], NULL, NULL, NULL));
+
+    on_biomd_signal (&self, ":1.5", argv[i], params, NULL);
+    printf ("active=%d enrolled=%d updates=%d\n", the_priv.udfps_active, the_priv.udfps_enrolled,
+            the_priv.updates);
+  }
+  return 0;
+}
+"""
+
+
+@pytest.fixture(scope="module")
+def biomd_signal(prepared, tmp_path_factory):
+    d = tmp_path_factory.mktemp("signal")
+    text = (prepared / "src/lockscreen.c").read_text()
+    code = block(text, "static void\non_biomd_signal (PhoshLockscreen *self,", "\n}\n")
+    src = d / "harness.c"
+    src.write_text(SIGNAL_HARNESS.replace("@CODE@", code))
+    return compile_c(d / "harness", [src], pkgs=["gio-2.0"])
+
+
+def test_biomd_s_enrolled_fingers_switch_the_page(biomd_signal):
+    out = run(biomd_signal,
+              "EnrolledFingersChanged", "(@as [],)",
+              "StateChanged", "(1,)",
+              "EnrolledFingersChanged", "(['right-index-finger'],)",
+              "StateChanged", "(0,)").stdout.splitlines()
+    assert out == ["active=0 enrolled=0 updates=1", "active=1 enrolled=0 updates=2",
+                   "active=1 enrolled=1 updates=3", "active=0 enrolled=1 updates=4"]
+
+
+def test_other_signals_and_wrong_types_change_nothing(biomd_signal):
+    out = run(biomd_signal,
+              "Identified", "('right-thumb',)",
+              "EnrolledFingersChanged", "(1,)",
+              "StateChanged", "('busy',)").stdout.splitlines()
+    assert out == ["active=0 enrolled=1 updates=0"] * 3
+
+
+def test_the_enrolled_fingers_are_read_with_the_other_properties(prepared):
+    text = (prepared / "src/lockscreen.c").read_text()
+    read = block(text, "static void\nread_biomd_properties (PhoshLockscreen *self)", "\n}\n")
+    assert "priv->udfps_enrolled = TRUE;" in read
+    assert 'g_dbus_proxy_get_cached_property (priv->biomd, "EnrolledFingers");' in read
+    assert "priv->udfps_enrolled = g_variant_n_children (enrolled) > 0;" in read
+
+
+def test_pkgbuild_applies_the_enrolled_finger_after_the_pin_field():
+    pkgbuild = (PHOSH / "PKGBUILD").read_text()
+    applied = re.findall(r'patch -d phosh -Np1 -i "\$srcdir/(\d{4})-', pkgbuild)
+    assert applied[applied.index("0174") + 1] == "0175"
+    assert ENROLLED.name in pkgbuild
 
 
 # ---------------------------------------------------------------------------------------------
