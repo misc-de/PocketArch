@@ -1,7 +1,7 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=pocketarch-freigabe
-pkgver=20261221.0743
+pkgver=20261221.1947
 pkgrel=2
 pkgdesc="Approved versions of the packages the Plinius adaptations depend on"
 arch=(aarch64 x86_64)
@@ -79,9 +79,10 @@ conflicts_aarch64=(
 	"jsoncpp>1.9.8-1"  # linked by pocketarch-waybar
 	"keyutils>1.6.3-4"  # linked by pocketarch-gnome-online-accounts
 	"krb5>1.22.5-1"  # linked by pocketarch-gnome-control-center
-	"lcms2>2.20-1"  # linked by pocketarch-phoc
+	"lcms2>2.20-1"  # linked by pocketarch-mutter
 	"libadwaita>1:1.10.0-1"  # linked by emilia
 	"libbpf>1.8.0-1"  # linked by pocketarch-appaccess
+	"libcanberra>1:0.30+r2+gc0620e4-6"  # linked by pocketarch-mutter
 	"libcap-ng>1.0-1"  # linked by pocketarch-gnome-keyring
 	"libcloudproviders>0.4.2-1"  # linked by pocketarch-gtk3
 	"libcmatrix>0.0.4-2"  # linked by pocketarch-chatty
@@ -89,9 +90,10 @@ conflicts_aarch64=(
 	"libcups>2:2.4.21-1"  # linked by pocketarch-gnome-control-center
 	"libdbusmenu-glib>18.10.20180917-2"  # linked by pocketarch-waybar
 	"libdbusmenu-gtk3>18.10.20180917-2"  # linked by pocketarch-waybar
-	"libdisplay-info>0.4.0-1"  # linked by pocketarch-phoc
+	"libdisplay-info>0.4.0-1"  # linked by pocketarch-mutter
 	"libdrm>2.4.134-1"  # linked by buffybox
 	"libebur128>1.2.6-2"  # linked by pocketarch-pipewire-audio
+	"libei>1.6.0-2"  # linked by pocketarch-mutter
 	"libepoxy>1.5.10-3"  # linked by pocketarch-gnome-control-center
 	"libevdev>1.14.0-1"  # linked by pocketarch-waybar
 	"libfdk-aac>3.0.0-1"  # linked by pocketarch-pipewire-audio
@@ -143,7 +145,8 @@ conflicts_aarch64=(
 	"libwacom>2.20.1-1"  # linked by pocketarch-gnome-control-center
 	"libwireplumber>0.5.21-1"  # linked by pocketarch-waybar
 	"libx11>1.8.14-1"  # linked by pocketarch-gnome-control-center
-	"libxcb>1.17.0-1"  # linked by pocketarch-phoc
+	"libxau>1.0.12-1"  # linked by pocketarch-mutter
+	"libxcb>1.17.0-1"  # linked by pocketarch-mutter
 	"libxcomposite>0.4.7-1"  # linked by pocketarch-gtk3
 	"libxcrypt>4.5.2-1"  # linked by pocketarch-pattern
 	"libxcursor>1.2.3-1"  # linked by pocketarch-gtk3
@@ -157,7 +160,7 @@ conflicts_aarch64=(
 	"libxrandr>1.5.5-1"  # linked by pocketarch-gtk3
 	"lilv>0.28.0-1"  # linked by pocketarch-pipewire-audio
 	"lxc>1:7.0.0-3"  # core list
-	"mesa>1:26.3.2-2"  # linked by pocketarch-phoc
+	"mesa>1:26.3.2-2"  # linked by pocketarch-mutter
 	"neatvnc>1.0.3-1"  # linked by pocketarch-wayvnc
 	"networkmanager>1.58.1-3"  # core list
 	"openssh>10.6p2-1"  # core list
@@ -170,7 +173,7 @@ conflicts_aarch64=(
 	"pcsclite>2.5.5-1"  # linked by pocketarch-wpa_supplicant
 	"phosh>0.59.0-1"  # core list
 	"pipewire>1:1.6.12-1"  # core list
-	"pixman>0.46.4-1.1"  # linked by pocketarch-phoc
+	"pixman>0.46.4-1.1"  # linked by pocketarch-mutter
 	"playerctl>2.4.1-5"  # linked by pocketarch-waybar
 	"polkit>128-2"  # linked by pocketarch-gnome-control-center
 	"qrcodegen-cmake>1.8.0-5"  # linked by pocketarch-phosh
@@ -183,6 +186,7 @@ conflicts_aarch64=(
 	"spandsp>3.1.2-1"  # linked by pocketarch-pipewire-audio
 	"spdlog>1.17.0-2"  # linked by pocketarch-waybar
 	"sqlite>3.55.0-1"  # linked by biomd
+	"startup-notification>0.12-9"  # linked by pocketarch-mutter
 	"systemd>262.3-1"  # core list
 	"systemd-libs>262.3-1"  # linked by bluebinder
 	"tinysparql>3.12.0-1"  # linked by pocketarch-gnome-usage
