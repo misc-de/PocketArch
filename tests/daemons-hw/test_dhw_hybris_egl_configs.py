@@ -206,9 +206,9 @@ def egl(prepared, tmp_path_factory):
 def test_pkgbuild_applies_the_patch_last():
     pkgbuild = (HYBRIS / "PKGBUILD").read_text()
     applied = re.findall(r"patch -Np1 -i \.\./(\d{4})-", pkgbuild)
-    # 0009 (android_wlegl for phoc) and 0010 (properties) follow it
+    # 0009 (android_wlegl for phoc), 0010 (properties) and 0011 (exit destructors) follow it
     assert applied == ["0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009",
-                       "0010"]
+                       "0010", "0011"]
     assert PATCH.name in pkgbuild
 
 
