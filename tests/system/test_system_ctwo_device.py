@@ -368,3 +368,21 @@ def test_camera_provider_sees_qualcomms_framework():
     # a new file in the image's init directory: merged in like netbpfload.rc
     assert 'install -Dm644 halium-qti-framework.rc "$o/system/etc/init/qti-framework.rc"' in pkgbuild
     assert 'touch "$o/system/etc/init/.halium-overlay-dir"' in pkgbuild
+
+
+def test_torch_through_the_flash_drivers_channels_and_switch():
+    conf = (CTWO / "ctwo-torch.conf").read_text()
+    lines = [l for l in conf.splitlines() if l and not l.startswith("#")]
+    leds = "--switch led:switch_2 --channel led:torch_0 --channel led:torch_1"
+    # the camera driver's channels (0, 1) and their switch; on and off alike, ExecStart= reset first
+    assert lines[:5] == ["[Service]", "ExecStart=", f"ExecStart=/usr/bin/plinius-torch {leds}",
+                         "ExecStopPost=", f"ExecStopPost=/usr/bin/plinius-torch --off {leds}"]
+    # writable: the LEDs below the flash driver, nothing else of /sys
+    rw = [l.split("=", 1)[1] for l in lines if l.startswith("ReadWritePaths=")]
+    assert rw == ["/sys/devices/platform/soc/c42d000.qcom,spmi/spmi-0/0-01/"
+                  "c42d000.qcom,spmi:qcom,pmxr2230@1:qcom,flash_led@ee00/leds"]
+    pkgbuild = (CTWO / "PKGBUILD").read_text()
+    assert ('install -Dm644 ctwo-torch.conf "$pkgdir/usr/lib/systemd/system/plinius-torch.service.d/ctwo.conf"'
+            in pkgbuild)
+    # the daemon that knows --switch, and Phosh that takes its LED first
+    assert "'pocketarch-torch>=0.5-9'" in pkgbuild and "'pocketarch-phosh>=0.59.0-92'" in pkgbuild

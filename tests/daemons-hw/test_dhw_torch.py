@@ -138,13 +138,19 @@ int main(int argc, char **argv)
 		} else if (!strcmp(a, "timeout")) {
 			on_timeout(NULL, 0, NULL);
 			printf("timeout: lit=%d\n", lit);
+		} else if (!strcmp(a, "qcom")) {
+			/* The Edge 50 Ultra: two torch channels behind switch 2 */
+			switch_led = "led:switch_2";
+			channels[0] = "led:torch_0";
+			channels[1] = "led:torch_1";
+			n_channels = 2;
 		} else if (!strcmp(a, "off-only")) {
 			char *args[] = {"plinius-torch", "--off", NULL};
 			printf("main=%d\n", real_main(2, args));
 		} else if (!strncmp(a, "args=", 5)) {
-			char *args[8] = {"plinius-torch"};
+			char *args[16] = {"plinius-torch"};
 			int n = 1;
-			for (char *t = strtok(a + 5, ","); t && n < 7; t = strtok(NULL, ","))
+			for (char *t = strtok(a + 5, ","); t && n < 15; t = strtok(NULL, ","))
 				args[n++] = t;
 			args[n] = NULL;
 			optind = 1;
@@ -460,7 +466,121 @@ def test_feedbackd_does_not_take_the_torch_as_notification_led():
     assert rule == [
         'ACTION=="remove", GOTO="plinius_torch_end"',
         f'SUBSYSTEM=="leds", KERNEL=="{name}", ENV{{FEEDBACKD_TYPE}}="", RUN="/usr/bin/true"',
+        # and marks it as the torch, before a flash driver's own LEDs (pocketarch-phosh 0172)
+        f'SUBSYSTEM=="leds", KERNEL=="{name}", ENV{{PHOSH_TORCH}}="1"',
         'LABEL="plinius_torch_end"']
     pkgbuild = (PKG / "pocketarch-torch" / "PKGBUILD").read_text()
     assert re.search(rf"^\s+{re.escape(rules_name)}$", pkgbuild, re.M)
     assert f'install -Dm644 {rules_name} -t "$pkgdir/usr/lib/udev/rules.d"' in pkgbuild
+
+
+# Qualcomm's flash (leds-qti-flash, the Edge 50 Ultra): LED class devices, no V4L2. Each torch
+# channel takes its current in mA, switch 2 lights the channels; the camera driver's triggers sit
+# on them.
+QCOM = {"led:torch_0": ("125", "none flash0_trigger [torch0_trigger] switch2_trigger"),
+        "led:torch_1": ("125", "none [torch1_trigger]"),
+        "led:switch_2": ("255", "none [switch2_trigger]")}
+
+
+@pytest.fixture
+def qcom(torch):
+    d, binary = torch
+    for name, (top, trigger) in QCOM.items():
+        led = d / "leds" / name
+        led.mkdir()
+        (led / "max_brightness").write_text(top + "\n")
+        (led / "brightness").write_text("0\n")
+        (led / "trigger").write_text(trigger + "\n")
+    return d, binary
+
+
+def leds(d):
+    return {n: ((d / "leds" / n / "brightness").read_text(), (d / "leds" / n / "trigger").read_text())
+            for n in QCOM}
+
+
+@pytest.mark.parametrize("level,current", [(10, "98"), (5, "49"), (1, "9")])
+def test_qualcomm_channels_lit_through_the_switch(qcom, level, current):
+    d, binary = qcom
+    r = binary("qcom", f"level={level}")
+    # mA per channel, at most --max-current (98.9 mA), and the switch on
+    assert {n: b for n, (b, _) in leds(d).items()} == {
+        "led:torch_0": current, "led:torch_1": current, "led:switch_2": "1"}
+    assert f"level {level}: lit=1 leds=0 timer=armed" in r.stdout
+    assert not ctrls(r.stdout) and not r.stderr
+
+
+def test_qualcomm_channel_maximum_and_lowest_current(qcom):
+    d, binary = qcom
+    # 300 mA asked for, the channels take 125; below 1 mA still 1
+    binary("qcom", "max=300000", "level=10")
+    assert leds(d)["led:torch_0"][0] == "125"
+    binary("qcom", "max=900", "level=1")
+    assert leds(d)["led:torch_1"][0] == "1"
+
+
+def test_qualcomm_off_keeps_the_camera_drivers_triggers(qcom):
+    d, binary = qcom
+    r = binary("qcom", "level=10", "level=0")
+    # 0 detaches a trigger in the kernel: each one is set back
+    assert leds(d) == {"led:torch_0": ("0", "torch0_trigger"), "led:torch_1": ("0", "torch1_trigger"),
+                       "led:switch_2": ("0", "switch2_trigger")}
+    assert "level 0: lit=0 leds=0 timer=off" in r.stdout
+
+
+def test_qualcomm_off_without_a_trigger_to_restore(qcom):
+    d, binary = qcom
+    (d / "leds/led:torch_1/trigger").write_text("[none] torch1_trigger\n")
+    (d / "leds/led:switch_2/trigger").unlink()
+    (d / "leds/led:torch_0/trigger").write_text("")
+    binary("qcom", "level=0")
+    assert {n: (d / "leds" / n / "brightness").read_text() for n in QCOM} == {
+        "led:torch_0": "0", "led:torch_1": "0", "led:switch_2": "0"}
+    # nothing written where there was no trigger
+    assert (d / "leds/led:torch_1/trigger").read_text() == "[none] torch1_trigger\n"
+    assert (d / "leds/led:torch_0/trigger").read_text() == ""
+    assert not (d / "leds/led:switch_2/trigger").exists()
+
+
+def test_qualcomm_channel_that_is_none(qcom):
+    d, binary = qcom
+    import shutil
+    shutil.rmtree(d / "leds/led:torch_1")
+    r = binary("qcom", "level=10")
+    assert "led:torch_1: no torch channel" in r.stderr
+    # the other channel and the switch still go on
+    assert (d / "leds/led:torch_0/brightness").read_text() == "98"
+    assert (d / "leds/led:switch_2/brightness").read_text() == "1"
+    assert "led:torch_1/brightness: No such file or directory" not in r.stderr
+    # switching off reports the missing one and goes on with the rest
+    r = binary("qcom", "level=0")
+    assert "led:torch_1/brightness: No such file or directory" in r.stderr
+    assert (d / "leds/led:torch_0/brightness").read_text() == "0"
+
+
+def test_qualcomm_refused_value_is_reported(qcom):
+    d, binary = qcom
+    # sysfs refuses a value as the write is flushed: /dev/full fails just there
+    (d / "leds/led:switch_2/brightness").unlink()
+    (d / "leds/led:switch_2/brightness").symlink_to("/dev/full")
+    (d / "leds/led:torch_0/max_brightness").write_text("bogus\n")
+    r = binary("qcom", "level=10")
+    assert "led:switch_2/brightness: cannot write 1: No space left on device" in r.stderr
+    assert "led:torch_0: no torch channel" in r.stderr
+
+
+@pytest.mark.parametrize("args", ["--switch,led:switch_2", "--channel,led:torch_0",
+                                  "--switch,s,--channel,a,--channel,b,--channel,c,--channel,d,--channel,e"])
+def test_switch_and_channels_only_together(torch, args):
+    d, binary = torch
+    assert kv(binary(f"args={args}").stdout)["main"] == "2"
+
+
+def test_qualcomm_off_at_start(qcom):
+    d, binary = qcom
+    for name in QCOM:
+        (d / "leds" / name / "brightness").write_text("7\n")
+    out = binary("args=--off,--switch,led:switch_2,--channel,led:torch_0,--channel,led:torch_1").stdout
+    assert kv(out)["main"] == "0"
+    assert leds(d) == {"led:torch_0": ("0", "torch0_trigger"), "led:torch_1": ("0", "torch1_trigger"),
+                       "led:switch_2": ("0", "switch2_trigger")}

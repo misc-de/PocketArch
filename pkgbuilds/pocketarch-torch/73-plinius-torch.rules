@@ -6,4 +6,7 @@
 # RUN= with "=" drops the commands queued before; an empty value is refused by udev, hence true.
 ACTION=="remove", GOTO="plinius_torch_end"
 SUBSYSTEM=="leds", KERNEL=="white:torch", ENV{FEEDBACKD_TYPE}="", RUN="/usr/bin/true"
+# The torch for Phosh (patch 0172), before the flash driver's own LEDs: Qualcomm's leds-qti-flash
+# names its channels and switches *:flash_N and *:torch_N, and none of them lights the torch alone
+SUBSYSTEM=="leds", KERNEL=="white:torch", ENV{PHOSH_TORCH}="1"
 LABEL="plinius_torch_end"

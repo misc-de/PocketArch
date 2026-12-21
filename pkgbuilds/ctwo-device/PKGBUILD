@@ -2,7 +2,7 @@
 
 pkgname=ctwo-device
 pkgver=0.1
-pkgrel=12
+pkgrel=13
 pkgdesc="Device configuration for Motorola Edge 50 Ultra (ctwo): binder, vendor nodes, display, boot chain check"
 arch=(any)
 license=(MIT)
@@ -14,8 +14,11 @@ license=(MIT)
 # pocketarch-powerhint: from 0.2 it serves the power profiles that ctwo-power-profiles.conf fills in
 # pocketarch-phoc, libhybris: android_wlegl (android-wlegl in phoc.ini) from phoc -39 on; libhybris
 #   before -12 crashed phoc on the first client buffer of another kind
+# pocketarch-torch, pocketarch-phosh: the torch through Qualcomm's flash LEDs (--switch, from 0.5-9),
+#   and Phosh taking it before those LEDs (0172, from -92)
 depends=('pocketarch-base>=0.1' 'pocketarch-bootcheck>=0.2' hybris-gbm 'pocketarch-backlight-wake>=0.5-7' 'pocketarch-powerhint>=0.2'
-	'pocketarch-phoc>=0.59.0-39' 'libhybris>=0.1.0.20260624-12')
+	'pocketarch-phoc>=0.59.0-39' 'libhybris>=0.1.0.20260624-12' 'pocketarch-torch>=0.5-9'
+	'pocketarch-phosh>=0.59.0-92')
 # The users of its ueventd.rc (aid_system and the others), for health-hal-bridge and the like
 provides=(pocketarch-android-users)
 # One device package per phone: both bring /etc/gbinder.d, phoc.ini and the panel data. Never the
@@ -46,6 +49,7 @@ source=(
 	ctwo-power-profiles.conf
 	ctwo-boot-successful.service
 	halium-qti-framework.rc
+	ctwo-torch.conf
 	LICENSE
 )
 sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
@@ -70,6 +74,7 @@ sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
             'fbafad2a6a00a28910ec7b7033256e4bb3bb73441be039bcd657651e6218d9e2'
             'a5f7c7fd60e5e75c8e7340f89e4ca020a3286be0d574107ad59cd146f0f92d15'
             'e12a000c459637ae404d8a67e96cfe54b3eb13b5cd226eadb983fd39076c3a41'
+            'd476ae7033d32648ac072c318e937d9acedcb81dd7999b1193df9def392723c9'
             '1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 package() {
@@ -135,6 +140,8 @@ package() {
 	# Speaker, earpiece and microphone through audio-hal-bridge, the raw sound card hidden
 	# (50-ctwo-audio.conf); the bridge loads Qualcomm's HAL once the system heap is open (60-ctwo.rules)
 	install -Dm644 50-ctwo-audio.conf -t "$pkgdir/usr/share/wireplumber/wireplumber.conf.d"
+	# The torch through the flash driver's channel and switch LEDs (ctwo-torch.conf)
+	install -Dm644 ctwo-torch.conf "$pkgdir/usr/lib/systemd/system/plinius-torch.service.d/ctwo.conf"
 	# Performance in GNOME Settings > Power: Motorola's thermal rules for games (ctwo-power-profiles.conf)
 	install -Dm644 ctwo-power-profiles.conf "$pkgdir/usr/share/pocketarch-power-profiles/ctwo.conf"
 }

@@ -2,8 +2,8 @@
 
 pkgname=pocketarch-torch
 pkgver=0.5
-pkgrel=8
-pkgdesc="Flash LEDs (V4L2 flash subdevices) as LED class torch for Phosh, with current cap and timeout"
+pkgrel=9
+pkgdesc="Flash LEDs (V4L2 flash subdevices, Qualcomm's LED class flash) as LED class torch for Phosh, with current cap and timeout"
 arch=(aarch64 x86_64)
 license=(MIT)
 depends=(systemd-libs)
@@ -15,9 +15,9 @@ source=(plinius-torch.c
         73-plinius-torch.rules
         org.plinius.torch.gschema.xml
         LICENSE)
-sha256sums=('4cd38f35cb5d3a42996520386d32c44543c8884795dc5751fc23b62a4c8a1a50'
+sha256sums=('6436975cbb0596ff456ceab80932e494a53a85fb378d8056d98230d6d9f7f229'
             '1b0fc22f1dce48f7918d4d3bca2e468acfb334f38d09b18b4b3ee8da1e5997f8'
-            '098c25c4d1134e5a0d6a72992ece876b6aba860470e27ba6887307ed168db40e'
+            '6f4c6e3409a8eeefb52687e3d40e9583c23a6b9f9840eb15ab7e7b2d3e758ca3'
             'fd00cb2df7491e31214554c8388be81b9bb27946c35e80dd5a4d269207bd862a'
             '1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 

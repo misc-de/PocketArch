@@ -24,8 +24,16 @@
  * assistant button through logind, the timeout here), so the daemon sends a "change" uevent
  * for the LED after every change; Phosh (patch 0023) then updates its quick setting.
  *
+ * Qualcomm's flash driver (leds-qti-flash, the Edge 50 Ultra) offers LED class devices in place
+ * of V4L2 subdevices, but none lights the torch alone: each channel's torch LED (led:torch_N)
+ * takes its current in mA, a switch (led:switch_N) then lights the channels of its mask. With
+ * --switch the daemon drives those: --channel names each torch channel, the current per level as
+ * above, capped by --max-current and by the channel's max_brightness.
+ *
  * Usage: plinius-torch [--max-current uA] [--timeout s] [--levels n] [--match name]
- *        plinius-torch --off [--match name]   (switch the LEDs off and exit)
+ *                      [--switch led --channel led [--channel led ...]]
+ *        plinius-torch --off [--match name | --switch led --channel led ...]
+ *                      (switch the LEDs off and exit)
  */
 #include <dirent.h>
 #include <errno.h>
@@ -59,7 +67,107 @@ static int fds[MAX_LEDS] = {-1, -1, -1, -1};
 static bool lit;
 static sd_event_source *off_timer;
 
+/* Qualcomm's LED class flash: the switch that lights the channels, the channels' torch LEDs */
+static const char *switch_led;
+static const char *channels[MAX_LEDS];
+static int n_channels;
+
 static void find_subdevs(void);
+
+/* An attribute of an LED class device as a number, -1 if unreadable */
+static int led_read(const char *led, const char *attr)
+{
+	char path[PATH_MAX];
+	FILE *f;
+	int value = -1;
+
+	snprintf(path, sizeof(path), "/sys/class/leds/%s/%s", led, attr);
+	if (!(f = fopen(path, "r")))
+		return -1;
+	if (fscanf(f, "%d", &value) != 1)
+		value = -1;
+	fclose(f);
+	return value;
+}
+
+/* Writes an attribute of an LED class device; sysfs refuses a value as the write lands, at the
+ * close */
+static int led_set(const char *led, const char *attr, const char *value)
+{
+	char path[PATH_MAX];
+	FILE *f;
+	int ok;
+
+	snprintf(path, sizeof(path), "/sys/class/leds/%s/%s", led, attr);
+	if (!(f = fopen(path, "w"))) {
+		fprintf(stderr, "%s: %s\n", path, strerror(errno));
+		return -1;
+	}
+	ok = fputs(value, f) >= 0;
+	ok = (fclose(f) == 0) && ok;
+	if (!ok)
+		fprintf(stderr, "%s: cannot write %s: %s\n", path, value, strerror(errno));
+	return ok ? 0 : -1;
+}
+
+static int led_write(const char *led, int value)
+{
+	char text[16];
+
+	snprintf(text, sizeof(text), "%d", value);
+	return led_set(led, "brightness", text);
+}
+
+/*
+ * Off: 0, and the trigger back that the LED had. Writing 0 detaches an LED's trigger, and the
+ * camera driver drives the flash through these (torch0_trigger, switch2_trigger …): without
+ * them the camera's own flash and torch would stay dark.
+ */
+static void led_off(const char *led)
+{
+	char path[PATH_MAX], line[512] = "", *open_bracket, *close_bracket;
+	FILE *f;
+
+	snprintf(path, sizeof(path), "/sys/class/leds/%s/trigger", led);
+	if ((f = fopen(path, "r"))) {
+		if (!fgets(line, sizeof(line), f))
+			line[0] = '\0';
+		fclose(f);
+	}
+	led_write(led, 0);
+	open_bracket = strchr(line, '[');
+	close_bracket = open_bracket ? strchr(open_bracket, ']') : NULL;
+	if (!close_bracket)
+		return;
+	*close_bracket = '\0';
+	if (strcmp(open_bracket + 1, "none"))
+		led_set(led, "trigger", open_bracket + 1);
+}
+
+/* Switch first, so no channel shows a current of its own on the way */
+static void switch_leds_off(void)
+{
+	led_off(switch_led);
+	for (int i = 0; i < n_channels; i++)
+		led_off(channels[i]);
+}
+
+static void switch_leds_on(int level)
+{
+	for (int i = 0; i < n_channels; i++) {
+		int max = led_read(channels[i], "max_brightness"), cap = max_current / 1000, value;
+
+		if (max <= 0) {
+			fprintf(stderr, "%s: no torch channel\n", channels[i]);
+			continue;
+		}
+		if (cap > max)
+			cap = max;
+		value = (long long)cap * level / levels;
+		led_write(channels[i], value < 1 ? 1 : value);
+	}
+	led_write(switch_led, 1);
+}
 
 static int set_ctrl(int fd, unsigned int id, int value)
 {
@@ -84,6 +192,8 @@ static int intensity(int fd, int level)
 
 static void torch_off(void)
 {
+	if (switch_led)
+		switch_leds_off();
 	for (int i = 0; i < n_subdevs; i++) {
 		if (fds[i] < 0)
 			continue;
@@ -96,14 +206,13 @@ static void torch_off(void)
 		sd_event_source_set_enabled(off_timer, SD_EVENT_OFF);
 }
 
-static void torch_on(int level)
+static void subdevs_on(int level)
 {
 	/* The subdevices may have appeared (or gone with the container) since the torch was last on */
 	if (!lit)
 		find_subdevs();
 	if (!n_subdevs)
 		fprintf(stderr, "no V4L2 subdevice named %s* (yet)\n", match);
-	lit = true;
 	for (int i = 0; i < n_subdevs; i++) {
 		const char *path = subdevs[i];
 		int value;
@@ -117,6 +226,15 @@ static void torch_on(int level)
 		    set_ctrl(fds[i], V4L2_CID_FLASH_LED_MODE, V4L2_FLASH_LED_MODE_TORCH) < 0)
 			fprintf(stderr, "%s: cannot switch on: %s\n", path, strerror(errno));
 	}
+}
+
+static void torch_on(int level)
+{
+	if (switch_led)
+		switch_leds_on(level);
+	else
+		subdevs_on(level);
+	lit = true;
 	sd_event_source_set_time_relative(off_timer, (uint64_t)timeout_s * 1000000);
 	sd_event_source_set_enabled(off_timer, SD_EVENT_ONESHOT);
 }
@@ -211,6 +329,8 @@ int main(int argc, char **argv)
 		{"levels", required_argument, NULL, 'l'},
 		{"match", required_argument, NULL, 'm'},
 		{"off", no_argument, NULL, 'o'},
+		{"switch", required_argument, NULL, 's'},
+		{"channel", required_argument, NULL, 'C'},
 		{},
 	};
 	struct uleds_user_dev dev = {.name = LED_NAME};
@@ -219,17 +339,24 @@ int main(int argc, char **argv)
 	bool off_only = false;
 	int opt, uleds;
 
-	while ((opt = getopt_long(argc, argv, "c:t:l:m:o", opts, NULL)) != -1) {
+	while ((opt = getopt_long(argc, argv, "c:t:l:m:os:C:", opts, NULL)) != -1) {
 		switch (opt) {
 		case 'c': max_current = atoi(optarg); break;
 		case 't': timeout_s = atoi(optarg); break;
 		case 'l': levels = atoi(optarg); break;
 		case 'm': match = optarg; break;
 		case 'o': off_only = true; break;
+		case 's': switch_led = optarg; break;
+		case 'C':
+			if (n_channels == MAX_LEDS)
+				return 2;
+			channels[n_channels++] = optarg;
+			break;
 		default: return 2;
 		}
 	}
-	if (max_current <= 0 || timeout_s <= 0 || levels <= 0)
+	/* A switch lights nothing without its channels, channels nothing without a switch */
+	if (max_current <= 0 || timeout_s <= 0 || levels <= 0 || !switch_led != !n_channels)
 		return 2;
 
 	/* Whatever a previous run left behind; without the subdevices there is nothing to switch off */
@@ -265,7 +392,7 @@ int main(int argc, char **argv)
 	sd_event_set_signal_exit(event, true);
 
 	fprintf(stderr, "%s ready (%d LED(s) present), at most %d uA each, off after %d s\n", LED_NAME,
-		n_subdevs, max_current, timeout_s);
+		switch_led ? n_channels : n_subdevs, max_current, timeout_s);
 	sd_notify(0, "READY=1");
 	sd_event_loop(event);
 	torch_off();
