@@ -19,6 +19,12 @@
 // Performance; a hold ends with ReleaseProfile, when its app leaves the bus, or when the user picks
 // a profile. Only the profile the user picked is kept across restarts.
 //
+// While Performance is active, PerformanceDegraded says whether the phone holds its processor below
+// the top clock all the same: a cpufreq policy whose scaling_max_freq is below cpuinfo_max_freq is
+// held there by the vendor's thermal rules (nothing else lowers it on these phones). GNOME Settings
+// then shows "Performance mode temporarily disabled due to high operating temperature". It is looked
+// at every DEGRADED_S, and only while Performance is active.
+//
 // The container may start after this service and restart without it: when the property service's
 // socket appears anew, the properties are set again; a set that fails is tried again every RETRY_S.
 // When the service stops, the properties go back to the vendor's default.
@@ -37,6 +43,8 @@
 #define STATE_FILE "/var/lib/pocketarch-power-profiles/state"
 /* The Android container's sockets, bound to the host's /dev/socket by lxc-android */
 #define SOCKET_DIR "/dev/socket"
+#define CPUFREQ_DIR "/sys/devices/system/cpu/cpufreq"
+#define DEGRADED_TEMPERATURE "high-operating-temperature"
 #define PROPERTY_SOCKET_NAME "property_service"
 #define POLKIT_SWITCH "org.freedesktop.UPower.PowerProfiles.switch-profile"
 #define POLKIT_HOLD "org.freedesktop.UPower.PowerProfiles.hold-profile"
@@ -50,6 +58,9 @@
 #endif
 #ifndef RETRY_S
 #define RETRY_S 5
+#endif
+#ifndef DEGRADED_S
+#define DEGRADED_S 5
 #endif
 
 enum { SAVER, BALANCED, PERFORMANCE, N_PROFILES };
@@ -107,10 +118,14 @@ static struct {
 	guint next_cookie;
 	guint retry;
 	GFileMonitor *monitor;
+	/* PerformanceDegraded: "" or DEGRADED_TEMPERATURE */
+	const char *degraded;
+	guint degraded_check;
 } self = {
 	.selected = BALANCED,
 	.active = BALANCED,
 	.applied = -1,
+	.degraded = "",
 };
 
 static int profile_index(const char *name)
@@ -358,6 +373,74 @@ static void emit_changed(gboolean active, gboolean holds)
 				      NULL);
 }
 
+/* ---- Throttling ---- */
+
+static guint64 read_number(const char *dir, const char *name)
+{
+	g_autofree char *path = g_build_filename(dir, name, NULL);
+	g_autofree char *text = NULL;
+
+	if (!g_file_get_contents(path, &text, NULL, NULL))
+		return 0;
+	return g_ascii_strtoull(text, NULL, 10);
+}
+
+/* Whether a policy of the processor is held below its top clock */
+static gboolean cpu_held_down(void)
+{
+	g_autoptr(GDir) dir = g_dir_open(CPUFREQ_DIR, 0, NULL);
+	const char *name;
+
+	while (dir && (name = g_dir_read_name(dir))) {
+		g_autofree char *policy = NULL;
+		guint64 top, allowed;
+
+		if (!g_str_has_prefix(name, "policy"))
+			continue;
+		policy = g_build_filename(CPUFREQ_DIR, name, NULL);
+		top = read_number(policy, "cpuinfo_max_freq");
+		allowed = read_number(policy, "scaling_max_freq");
+		if (top && allowed && allowed < top)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+static void set_degraded(const char *degraded)
+{
+	GVariantBuilder changed;
+
+	if (!strcmp(degraded, self.degraded))
+		return;
+	self.degraded = degraded;
+	g_message("Performance %s", *degraded ? "held down by the phone's temperature" : "at full clock again");
+	if (!self.bus)
+		return;
+	g_variant_builder_init(&changed, G_VARIANT_TYPE("a{sv}"));
+	g_variant_builder_add(&changed, "{sv}", "PerformanceDegraded", g_variant_new_string(degraded));
+	g_dbus_connection_emit_signal(self.bus, NULL, OBJECT_PATH, "org.freedesktop.DBus.Properties",
+				      "PropertiesChanged", g_variant_new("(sa{sv}as)", INTERFACE, &changed, NULL),
+				      NULL);
+}
+
+static gboolean on_degraded_check(gpointer user_data)
+{
+	set_degraded(cpu_held_down() ? DEGRADED_TEMPERATURE : "");
+	return G_SOURCE_CONTINUE;
+}
+
+/* Looked at only while Performance is active; in the other profiles throttling is what they are for */
+static void watch_degraded(void)
+{
+	if (self.active == PERFORMANCE && !self.degraded_check) {
+		self.degraded_check = g_timeout_add_seconds(DEGRADED_S, on_degraded_check, NULL);
+		on_degraded_check(NULL);
+	} else if (self.active != PERFORMANCE && self.degraded_check) {
+		g_clear_handle_id(&self.degraded_check, g_source_remove);
+		set_degraded("");
+	}
+}
+
 /* After a change of the choice or the holds: the profile that counts now, announced and set */
 static void update(gboolean holds_changed)
 {
@@ -367,6 +450,7 @@ static void update(gboolean holds_changed)
 	self.active = p;
 	emit_changed(changed, holds_changed);
 	apply();
+	watch_degraded();
 }
 
 static void free_hold(Hold *h)
@@ -467,7 +551,9 @@ static GVariant *on_get_property(GDBusConnection *bus, const char *sender, const
 {
 	if (!strcmp(property, "ActiveProfile"))
 		return g_variant_new_string(PROFILE_NAMES[self.active]);
-	if (!strcmp(property, "PerformanceInhibited") || !strcmp(property, "PerformanceDegraded"))
+	if (!strcmp(property, "PerformanceDegraded"))
+		return g_variant_new_string(self.degraded);
+	if (!strcmp(property, "PerformanceInhibited"))
 		return g_variant_new_string("");
 	if (!strcmp(property, "Profiles"))
 		return profiles_variant();
@@ -604,6 +690,7 @@ int main(void)
 	self.active = effective();
 	watch_container();
 	apply();
+	watch_degraded();
 
 	self.loop = g_main_loop_new(NULL, FALSE);
 	owner = g_bus_own_name(G_BUS_TYPE_SYSTEM, BUS_NAME, G_BUS_NAME_OWNER_FLAGS_NONE, on_bus_acquired, NULL,
@@ -618,5 +705,6 @@ int main(void)
 	if (self.applied != BALANCED)
 		apply();
 	g_clear_handle_id(&self.retry, g_source_remove);
+	g_clear_handle_id(&self.degraded_check, g_source_remove);
 	return 0;
 }

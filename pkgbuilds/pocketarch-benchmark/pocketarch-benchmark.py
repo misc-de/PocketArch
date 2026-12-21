@@ -7,7 +7,9 @@ service behind a socket (pocketarch-benchmark-npu.socket), as its device belongs
 one line per value (bench-util.h). Every value is compared with that of a Volla Phone Plinius, which
 gives 1000 points; a part has the geometric mean of its values, the phone that of its parts. The
 runs are kept on the phone (~/.local/share/pocketarch-benchmark/runs.json). While it measures, the app
-holds the Performance power profile where the phone has one (PerformanceHold).
+holds the Performance power profile where the phone has one (PerformanceHold), and notes whether the
+phone held its processor below the top clock meanwhile, as its thermal rules do when it is warm: such a
+run is marked, its points are those of a warm phone.
 """
 
 import collections
@@ -30,6 +32,9 @@ APP_ID = "org.pocketarch.Benchmark"
 RUNNER = "/usr/lib/pocketarch-benchmark/pocketarch-benchmark-run"
 NPU_SOCKET = "/run/pocketarch-benchmark-npu.sock"
 CPU_DIR = "/sys/devices/system/cpu"
+CPUFREQ_DIR = CPU_DIR + "/cpufreq"
+# How often the app looks whether the processor is held down while it measures
+HELD_DOWN_S = 2
 BLOCK_DIR = "/sys/dev/block"
 REFERENCE_POINTS = 1000
 KEEP_RUNS = 50
@@ -153,6 +158,34 @@ def cores_text(root=CPU_DIR):
                       for khz, n in sorted(clocks.items(), reverse=True))
 
 
+def held_down(root=None):
+    """Whether a cpufreq policy is held below its top clock (scaling_max_freq < cpuinfo_max_freq).
+    Where Android's init leaves scaling_max_freq to its system user only (the Plinius) it is not known,
+    and nothing is said."""
+    root = root or CPUFREQ_DIR
+    try:
+        names = os.listdir(root)
+    except OSError:
+        return False
+    for name in names:
+        if not name.startswith("policy"):
+            continue
+        try:
+            with open(f"{root}/{name}/cpuinfo_max_freq", encoding="ascii") as f:
+                top = int(f.read())
+            with open(f"{root}/{name}/scaling_max_freq", encoding="ascii") as f:
+                allowed = int(f.read())
+        except (OSError, ValueError):
+            continue
+        if allowed < top:
+            return True
+    return False
+
+
+def held_down_text():
+    return _("The processor was held down: the phone was warm")
+
+
 def block_device(device, root=BLOCK_DIR):
     """The disk below a device number through encryption and partitions ("sdc", "mmcblk0"), or None."""
     path = f"{root}/{os.major(device)}:{os.minor(device)}"
@@ -187,6 +220,8 @@ def results_text(areas, run):
     values = run["values"]
     lines = [f"{_('Benchmark')} · {date_text(run['date'])}",
              f"{_('Total')}: {points_text(total_points(areas, values))}"]
+    if run.get("held_down"):
+        lines.append(held_down_text())
     for area in areas:
         detail = run.get("details", {}).get(area.key)
         lines += ["", f"{area.title}: {points_text(area_points(area, values))}" + (f" ({detail})" if detail else "")]
@@ -201,7 +236,7 @@ def results_text(areas, run):
 def valid_run(run):
     return (isinstance(run, dict) and isinstance(run.get("date"), str) and isinstance(run.get("values"), dict)
             and all(isinstance(v, (int, float)) and v > 0 for v in run["values"].values())
-            and isinstance(run.get("details", {}), dict))
+            and isinstance(run.get("details", {}), dict) and isinstance(run.get("held_down", False), bool))
 
 
 def take_over_old_runs(data, cache):
@@ -466,7 +501,7 @@ class Window(Adw.ApplicationWindow):
         super().__init__(application=app, title=_("Benchmark"), default_width=380, default_height=760)
         self.app, self.runs, self.directory = app, runs, directory
         self.areas = make_areas()
-        self.measurement, self.inhibited, self.run = None, 0, None
+        self.measurement, self.inhibited, self.run, self.watch = None, 0, None, 0
         self.performance = PerformanceHold()
 
         view = Adw.ToolbarView()
@@ -544,13 +579,18 @@ class Window(Adw.ApplicationWindow):
         if not self.run:
             self.caption.set_label(_("Takes about a minute. Close other apps first."))
         else:
-            self.caption.set_label(_("{date}\nA Volla Phone Plinius has {points} points").format(
-                date=date_text(self.run["date"]), points=points_text(REFERENCE_POINTS)))
+            caption = _("{date}\nA Volla Phone Plinius has {points} points").format(
+                date=date_text(self.run["date"]), points=points_text(REFERENCE_POINTS))
+            if self.run.get("held_down"):
+                caption += "\n" + held_down_text()
+            self.caption.set_label(caption)
         for row in self.earlier_rows:
             self.earlier.remove(row)
         self.earlier_rows = []
         for run in reversed(self.runs.runs[-SHOW_RUNS - 1:-1]):
             row = Adw.ActionRow(title=GLib.markup_escape_text(date_text(run["date"])))
+            if run.get("held_down"):
+                row.set_subtitle(GLib.markup_escape_text(held_down_text()))
             label = Gtk.Label(label=points_text(total_points(self.areas, run["values"])))
             label.add_css_class("numeric")
             row.add_suffix(label)
@@ -577,6 +617,8 @@ class Window(Adw.ApplicationWindow):
         self.inhibited = self.app.inhibit(self, Gtk.ApplicationInhibitFlags.IDLE
                                           | Gtk.ApplicationInhibitFlags.SUSPEND, _("Measuring"))
         self.performance.hold()
+        self.watch = GLib.timeout_add_seconds(HELD_DOWN_S, self.on_watch)
+        self.on_watch()
         # Before its first callback: a part that cannot start ends right away
         self.measurement = True
         self.show_button()
@@ -584,8 +626,16 @@ class Window(Adw.ApplicationWindow):
         if self.measurement:
             self.measurement = measurement
 
+    def on_watch(self):
+        if held_down():
+            self.run["held_down"] = True
+        return GLib.SOURCE_CONTINUE
+
     def release(self):
         self.measurement = None
+        if self.watch:
+            GLib.source_remove(self.watch)
+            self.watch = 0
         self.performance.release()
         if self.inhibited:
             self.app.uninhibit(self.inhibited)

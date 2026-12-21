@@ -297,3 +297,7 @@ msgid ""
 "Measures the speed of the processor, memory, storage, graphics and neural "
 "unit."
 msgstr ""
+
+#: pocketarch-benchmark.py:184
+msgid "The processor was held down: the phone was warm"
+msgstr ""

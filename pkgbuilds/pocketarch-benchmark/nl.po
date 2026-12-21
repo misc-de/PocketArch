@@ -218,3 +218,6 @@ msgstr "_Wissen"
 
 msgid "Measures the speed of the processor, memory, storage, graphics and neural unit."
 msgstr "Meet de snelheid van processor, geheugen, opslag, grafische chip en neurale eenheid."
+
+msgid "The processor was held down: the phone was warm"
+msgstr "De processor werd afgeremd: de telefoon was warm"

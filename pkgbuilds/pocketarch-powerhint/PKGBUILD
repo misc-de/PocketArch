@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-powerhint
 pkgver=0.2
-pkgrel=1
+pkgrel=2
 pkgdesc="Power hints and power profiles: higher clocks while an app starts (Android's LAUNCH mode), Power Saver, Balanced and Performance for GNOME Settings"
 arch=(aarch64 x86_64)
 license=(MIT)
@@ -23,7 +23,7 @@ source=(plinius-powerhint.c
 	LICENSE)
 sha256sums=('83b0ec7301012bb5c38866251a9ed965d1a8ae675f8d21320c6538e948269a06'
 	'a4881c23f5d453682cf451cf81fc145ae25e0ff185b3d18b2ceac2a4bcec036f'
-	'2e912d837746481a768ec03bbe44784f9ba51ff50376f8731f8826b236aa1b00'
+	'e75112c243486f36f66df633299a1df5b02cde1071caf6576164942c67a16a79'
 	'd0141adc51ccb11ab37b9dd43f0c277fbb8813a6b9751a3dd90c7c1334115ee7'
 	'b1b8af8d6402db4af5beec4c6a2c539ff3f4b22f5ffecec996cf9208442e51ba'
 	'9017fefaf016ac790aa4b9f2686269c27e116aeef1812fd096ca332efd5778d8'

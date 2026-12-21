@@ -218,3 +218,6 @@ msgstr "Cance_lla"
 
 msgid "Measures the speed of the processor, memory, storage, graphics and neural unit."
 msgstr "Misura la velocità di processore, memoria, archiviazione, grafica e unità neurale."
+
+msgid "The processor was held down: the phone was warm"
+msgstr "Il processore è stato limitato: il telefono era caldo"

@@ -115,6 +115,26 @@ def test_cores_text(mod, tmp_path):
     assert mod.cores_text(str(tmp_path / "none")) == ""
 
 
+def policy(root, name, top, allowed):
+    (root / name).mkdir(parents=True, exist_ok=True)
+    (root / name / "cpuinfo_max_freq").write_text(f"{top}\n")
+    (root / name / "scaling_max_freq").write_text(f"{allowed}\n")
+
+
+def test_held_down(mod, tmp_path):
+    # Every cluster at its top clock; what is no policy or cannot be read does not count
+    policy(tmp_path, "policy0", 2016000, 2016000)
+    policy(tmp_path, "policy7", 3014400, 3014400)
+    (tmp_path / "boost").write_text("1\n")
+    (tmp_path / "policy9").mkdir()
+    policy(tmp_path, "policy5", "broken", 1)
+    assert not mod.held_down(str(tmp_path))
+    # The fast core held below its top clock, as the Edge 50 Ultra's thermal rules do when it is warm
+    policy(tmp_path, "policy7", 3014400, 2457600)
+    assert mod.held_down(str(tmp_path))
+    assert not mod.held_down(str(tmp_path / "none"))
+
+
 def test_parse_line(mod):
     assert mod.parse_line("result cpu-single-sort 14.3") == ("result", "cpu-single-sort", 14.3)
     assert mod.parse_line("info gpu-name Mali-G615 MC2") == ("info", "gpu-name", "Mali-G615 MC2")
@@ -166,6 +186,9 @@ def test_results_text(mod, areas):
     assert re.search(r"^Graphics: 1,?000 \(Mali-G615 MC2\)$", text, re.M)
     assert re.search(r"^  Compression, One core: 248 MB/s$", text, re.M)
     assert "\nMemory: –\n" in text and "Copying" not in text
+    assert "held down" not in text
+    held = mod.results_text(areas, {"date": "2026-12-15T16:59:03+00:00", "values": values, "held_down": True})
+    assert "\nTotal: –\nThe processor was held down: the phone was warm\n" in held
 
 
 # --- the runs kept --------------------------------------------------------------------------------------
@@ -183,7 +206,8 @@ def test_runs_are_kept(mod, tmp_path):
 
 @pytest.mark.parametrize("stored", ["", "{", "{}", "[1, null]", '[{"date": 1, "values": {}}]', '[{"date": "a"}]',
                                     '[{"date": "a", "values": {"x": "fast"}}]', '[{"date": "a", "values": {"x": 0}}]',
-                                    '[{"date": "a", "values": {}, "details": 3}]'])
+                                    '[{"date": "a", "values": {}, "details": 3}]',
+                                    '[{"date": "a", "values": {}, "held_down": 1}]'])
 def test_broken_runs_are_left_out(mod, tmp_path, stored):
     (tmp_path / "runs.json").write_text(stored)
     assert mod.Runs(str(tmp_path / "runs.json")).runs == []
@@ -249,7 +273,7 @@ spec = importlib.util.spec_from_file_location("benchmark", APP)
 bm = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bm)
 from gi.repository import Adw, Gio, GLib, Gtk
-bm.RUNNER, bm.NPU_SOCKET = HERE + "/runner", HERE + "/npu.sock"
+bm.RUNNER, bm.NPU_SOCKET, bm.CPUFREQ_DIR = HERE + "/runner", HERE + "/npu.sock", HERE + "/cpufreq"
 said = {}
 bm.storage_text = lambda directory: "Disk" if os.path.isdir(directory) else ""
 # The power profile: what the window asks for, never the host's system bus
@@ -318,10 +342,24 @@ def scenes(app):
         said["inhibited"] = list(inhibited)
         said["held"] = list(held)
         said["earlier"] = [w.earlier.get_visible(), len(w.earlier_rows)]
+        said["caption"] = w.caption.get_label()
         os.unlink(bm.NPU_SOCKET)
         serve(False)
+        # The second run on a warm phone: its fast core held down
+        os.makedirs(HERE + "/cpufreq/policy7")
+        open(HERE + "/cpufreq/policy7/cpuinfo_max_freq", "w").write("3014400\n")
+        open(HERE + "/cpufreq/policy7/scaling_max_freq", "w").write("2457600\n")
         whole()
         said["earlier again"] = [w.earlier.get_visible(), len(w.earlier_rows)]
+        said["held caption"] = w.caption.get_label()
+        said["stored held"] = [r.get("held_down", False) for r in json.load(open(w.runs.path))]
+        # Shown on the earlier runs as well
+        os.unlink(bm.NPU_SOCKET)
+        serve(False)
+        os.unlink(HERE + "/cpufreq/policy7/scaling_max_freq")
+        whole()
+        said["earlier held"] = [r.get_subtitle() for r in w.earlier_rows]
+        said["watch"] = w.watch
         texts = []
         w.get_clipboard = lambda: type("C", (), {"set": lambda s, t: texts.append(t)})()
         app.activate_action("copy", None)
@@ -438,8 +476,15 @@ def test_window_whole_run(screen, tmp_path):
     # Performance while it measures, released at the end
     assert said["held"] == ["hold", "release"]
     assert said["earlier"] == [False, 0] and said["earlier again"] == [True, 1]
+    # A run on a warm phone says so; a cool one does not
+    assert "held down" not in said["caption"]
+    assert said["held caption"].endswith("points\nThe processor was held down: the phone was warm")
+    assert said["stored held"] == [False, True]
+    assert said["earlier held"] == ["The processor was held down: the phone was warm", ""]
+    assert said["watch"] == 0
     assert said["copied"].startswith("Benchmark · ") and "Mali <1>" in said["copied"]
-    assert said["kept"] == 2 and said["cleared"] == [0, "–", False]
+    assert "The processor was held down" not in said["copied"]
+    assert said["kept"] == 3 and said["cleared"] == [0, "–", False]
     assert said["windows"] == 1 and said["status"] == 0
 
 

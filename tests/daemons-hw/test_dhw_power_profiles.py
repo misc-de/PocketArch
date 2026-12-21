@@ -1,7 +1,8 @@
 # pocketarch-power-profiles: power-profiles-daemon's D-Bus interface for GNOME Settings > Power,
 # the device's profiles from its files, holds, polkit, and the Android properties it sets. The
 # daemon's main() runs on a private dbus-daemon (dhw_daemon_bus) with a fake polkit; Android's
-# property service is a Unix socket in tmp that speaks bionic's protocol and records what is set.
+# property service is a Unix socket in tmp that speaks bionic's protocol and records what is set,
+# the processor's cpufreq policies a directory of files in tmp.
 
 import os
 import shutil
@@ -63,9 +64,10 @@ def built(tmp_path_factory):
         ('"/usr/share/pocketarch-power-profiles"', f'"{d}/profiles"'),
         ('"/var/lib/pocketarch-power-profiles/state"', f'"{d}/state"'),
         ('"/dev/socket"', f'"{d}/socket"'),
+        ('"/sys/devices/system/cpu/cpufreq"', f'"{d}/cpufreq"'),
     ])
     return d, build_harness(d, "power_profiles", HARNESS, pkgs=("gio-unix-2.0",),
-                            flags=("-DRETRY_S=1", "-DPROPERTY_TIMEOUT_S=1"))
+                            flags=("-DRETRY_S=1", "-DPROPERTY_TIMEOUT_S=1", "-DDEGRADED_S=1"))
 
 
 class PropertyService:
@@ -136,7 +138,7 @@ def setup(built, tmp_path):
     d, exe = built
     (d / "profiles").mkdir(exist_ok=True)
     (d / "socket").mkdir(exist_ok=True)
-    for f in [*(d / "profiles").iterdir(), d / "state", d / "socket" / "property_service"]:
+    for f in [*(d / "profiles").iterdir(), d / "state", d / "socket" / "property_service", d / "cpufreq"]:
         if f.is_dir():
             shutil.rmtree(f)
         else:
@@ -408,6 +410,81 @@ def test_container_later_and_refusals_are_tried_again(setup):
     assert len(service.sets) == sets, "no more sets once one went through"
     _code, err, _out = p.stop()
     assert "(answer 5)" in err
+
+
+# --- throttling --------------------------------------------------------------------------------------------
+
+def policy(d, name, top, allowed):
+    """A cpufreq policy of the processor: its top clock and the one it is allowed now"""
+    p = d / "cpufreq" / name
+    p.mkdir(parents=True, exist_ok=True)
+    (p / "cpuinfo_max_freq").write_text(f"{top}\n")
+    (p / "scaling_max_freq").write_text(f"{allowed}\n")
+
+
+def test_performance_held_down_by_temperature(setup):
+    d, exe, bus, _s = setup
+    ultra(d)
+    props(setup), polkit(setup)
+    # The Edge 50 Ultra's three clusters; the fast core is held down already, as at 38 °C
+    policy(d, "policy0", 2016000, 2016000)
+    policy(d, "policy3", 2803200, 2803200)
+    policy(d, "policy7", 3014400, 2457600)
+    # Not a policy, and a policy whose files cannot be read: neither counts
+    (d / "cpufreq" / "boost").write_text("1\n")
+    (d / "cpufreq" / "policy9").mkdir()
+    p = start(setup)
+    c = Client(bus)
+    # Balanced throttles as the vendor wants it: nothing to say
+    time.sleep(1.5)
+    assert get(bus, "PerformanceDegraded") == ""
+    c.set("performance")
+    # Looked at at once on the switch
+    assert get(bus, "PerformanceDegraded") == "high-operating-temperature"
+    c.pump(lambda: ("PropertiesChanged", (NAME, {"PerformanceDegraded": "high-operating-temperature"}, []))
+           in c.signals, "PropertiesChanged degraded")
+    # Cooled down: full clock again
+    policy(d, "policy7", 3014400, 3014400)
+    poll(lambda: get(bus, "PerformanceDegraded") == "", what="full clock again")
+    c.pump(lambda: ("PropertiesChanged", (NAME, {"PerformanceDegraded": ""}, [])) in c.signals,
+           "PropertiesChanged full clock")
+    policy(d, "policy3", 2803200, 2361600)
+    poll(lambda: get(bus, "PerformanceDegraded") == "high-operating-temperature", what="held down again")
+    # Back to Balanced: no longer looked at, and said at once
+    c.set("balanced")
+    assert get(bus, "PerformanceDegraded") == ""
+    policy(d, "policy3", 2803200, 1401600)
+    time.sleep(1.5)
+    assert get(bus, "PerformanceDegraded") == ""
+    # A hold of Performance (the benchmark app) is looked at as well
+    c.hold("performance")
+    assert get(bus, "PerformanceDegraded") == "high-operating-temperature"
+    c.close()
+    poll(lambda: get(bus, "PerformanceDegraded") == "", what="hold ended")
+    _code, err, _out = p.stop()
+    assert "Performance held down by the phone's temperature" in err and "Performance at full clock again" in err
+
+
+def test_performance_kept_from_the_last_start_is_looked_at(setup):
+    d, exe, bus, _s = setup
+    ultra(d)
+    (d / "state").write_text("[state]\nprofile=performance\n")
+    props(setup)
+    policy(d, "policy7", 3014400, 2457600)
+    p = start(setup)
+    assert get(bus, "PerformanceDegraded") == "high-operating-temperature"
+    p.stop()
+
+
+def test_without_cpufreq_nothing_is_held_down(setup):
+    d, exe, bus, _s = setup
+    ultra(d)
+    props(setup), polkit(setup)
+    p = start(setup)
+    set_profile(bus, "performance")
+    time.sleep(1.5)
+    assert get(bus, "PerformanceDegraded") == ""
+    p.stop()
 
 
 # --- the device files --------------------------------------------------------------------------------------------

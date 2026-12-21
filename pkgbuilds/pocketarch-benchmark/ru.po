@@ -218,3 +218,6 @@ msgstr "_Очистить"
 
 msgid "Measures the speed of the processor, memory, storage, graphics and neural unit."
 msgstr "Измеряет скорость процессора, памяти, накопителя, графики и нейронного блока."
+
+msgid "The processor was held down: the phone was warm"
+msgstr "Процессор был замедлен: телефон нагрелся"

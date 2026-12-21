@@ -218,3 +218,6 @@ msgstr "_Wyczyść"
 
 msgid "Measures the speed of the processor, memory, storage, graphics and neural unit."
 msgstr "Mierzy szybkość procesora, pamięci RAM, pamięci masowej, grafiki i jednostki neuronowej."
+
+msgid "The processor was held down: the phone was warm"
+msgstr "Procesor został spowolniony: telefon był ciepły"
