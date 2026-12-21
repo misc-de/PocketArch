@@ -6,15 +6,17 @@
 # keeps a service from starting. Programs of the user (user units, apps) get theirs by attachment
 # to their path: a user's unconfined process may not choose a profile (plinius-kernel 0013).
 # Profiles start in complain mode and go to enforce one by one, once the logged accesses are in
-# their rules (tools/aa-denials.sh). ssh, chatty, calls, ai, ai-conversations, phosh, securecall, stevia
-# and wireplumber are labels rather than confinements: services trust them (docs/PLAN-SANDBOX.md).
+# their rules (tools/aa-denials.sh). The owner may set each one to enforce, complain or off in
+# GNOME Settings › Security › Access Control (plinius-apparmor-set, /etc/plinius-apparmor/modes).
+# ssh, chatty, calls, ai, ai-conversations, phosh, securecall, stevia and wireplumber are labels
+# rather than confinements: services trust them (docs/PLAN-SANDBOX.md).
 pkgname=pocketarch-apparmor
 pkgver=0.1
-pkgrel=18
+pkgrel=19
 pkgdesc="AppArmor profiles for the network and radio services of Volla Phone Plinius, and the labels of SSH, Messages, Phone, encrypted calls, the assistant and its app"
 arch=(any)
 license=(MIT)
-depends=(apparmor systemd)
+depends=(apparmor polkit systemd)
 install=pocketarch-apparmor.install
 _profiles=(ai ai-conversations avahi-daemon bluetoothd calls chatty cupsd dnsfilter geoclue gnss-nmea-bridge mmsd netlogd nfcd
 	obexd ofono2mm ofonod phosh securecall ssh stevia wireplumber wpa_supplicant)
@@ -25,12 +27,16 @@ _units=(avahi-daemon:avahi-daemon bluetooth:bluetoothd cups:cupsd plinius-dnsfil
 # Named plinius-apparmor before: pocketarch-transition brings phones over
 conflicts+=('plinius-apparmor<1:0')
 source=(plinius-apparmor-load
+	plinius-apparmor-set
+	org.plinius.apparmor.policy
 	plinius-apparmor.service
 	60-plinius-apparmor-audit.conf
 	expected
 	LICENSE
 	"${_profiles[@]/#/plinius.}")
-sha256sums=('ee75f535458a2ae8130ad49e05aa4d82ee8dd0f876a389c3246318657cfee41e'
+sha256sums=('15c1f9386a106ca4ffab30d528c6b4d1bc2e09824afc3ca44564b1404b17cd36'
+	'c9c0ee62bde887adcac8b295e76296c1c6367b6036d7630643b30048ec3db439'
+	'15160461db8923d5f1ef8e58bb1b8ce9823a607dd255f453e4733c8f96296c9a'
 	'bcf7b16a1d3df228bad36fc376da30922f26a17132bd2acc0e48751f291b8114'
 	'b9cc4f8cd1300c2801a8f2228973347500413db2eaa8f92744612b6cfdb20bb9'
 	'fc657015917dac64767f5dbbb40939bfbd11ba606de82e892c3eb0e4d3940f5a'
@@ -38,7 +44,7 @@ sha256sums=('ee75f535458a2ae8130ad49e05aa4d82ee8dd0f876a389c3246318657cfee41e'
 	'11c5bbdedfa2468719b143e7af2bc1b6f1cfd5d43090ea9c2a1b71a608ebe859'
 	'c26a93f3663a68310d29cece91ce339d9a22fcf72d4c109114ad510ca4ef9dce'
 	'192c405e21faf5ba2b3abdfd33a5a16d7c6229e31cf5e1e44256b11acc8bc4ba'
-	'01520b15af1bbdad7bcc1f0c05b53bf6e9b1856ae29cbc72acbbc8e3504233ae'
+	'ea86d2d0b4fb1f046df0d13e5499cc93ed2729f5a4c8c6a2b0961736c725685f'
 	'e966c8568acbb56e0d9de0ed1bf098f1414fd7c5fd329a1bf391d9b82891912f'
 	'b4e5c5c45c1946af5379699d64857aa367d26a8ac0edc49dbee08b3b75eeb536'
 	'7fcbc98346dea478b523ac73ec42aa000eb34498eeac650b08804c72910d37db'
@@ -47,20 +53,21 @@ sha256sums=('ee75f535458a2ae8130ad49e05aa4d82ee8dd0f876a389c3246318657cfee41e'
 	'2b71f460f260a6ef7a4d5474fba65f4a31648c4c072ea1fe0dd68c01c39e1828'
 	'0330814dd9171d967dec01d389933664fcf7d6ab70d09d05943f53a852bae689'
 	'057a065b6615a4cee8c70e2894e0f08b4e03743f43d09ad82e3e6741da082ce1'
-	'f74ba9adb65476637468bb38e67f441ead7eef73774d19d45be32d1b0a3f7246'
+	'260184e691a213768a6b3f4875ec37b36c771e719e8c0c33fa434de3142ceb07'
 	'd9cfd2aca3d7ff57d18bf41b6834fc0d6164b070fc5120549e354cfad260a263'
 	'fa8345aebc4705c4200f18f1c06afe3e3472e0962c3669902c3f6a4c23e2cd87'
 	'e601c35c29443b1af741c1beb8347405deb74c1e27eaf813a2c17fef8af1f248'
 	'a119e00fbc44ca3798a70574f702fe3c27088a0301b50eda0b76dd1d57cb16f7'
 	'3e28cccb5acf80cca87654b6f42459222d375013e6979ef7c1031ec68d4aff8f'
-	'7d5220185c4fe5d78466bcb23649a1ed4e60cd492fee142dc3458a4aed3119b0'
+	'1763644e11eaac2bd30fe0ab3a6a328ab37b6b016f6def52c598ad3cb0754125'
 	'9d3c297a2b7b2c8e6060be90dfdd13c73a65f295085d81514b579457b96b21ea'
 	'3978b6aaed8ed66a1599a51e31cf507191d2f2e4023d1bc688e2425bdf14f5b1'
 	'5e916ac255c44a4fd250fba7612bf28f8abe9e2c04d1a86e04267cee69013fa5')
 
 
 package() {
-	install -Dm755 plinius-apparmor-load -t "$pkgdir/usr/lib/plinius-apparmor"
+	install -Dm755 plinius-apparmor-load plinius-apparmor-set -t "$pkgdir/usr/lib/plinius-apparmor"
+	install -Dm644 org.plinius.apparmor.policy -t "$pkgdir/usr/share/polkit-1/actions"
 	install -Dm644 plinius-apparmor.service -t "$pkgdir/usr/lib/systemd/system"
 	install -d "$pkgdir/usr/lib/systemd/system/sysinit.target.wants"
 	ln -s ../plinius-apparmor.service "$pkgdir/usr/lib/systemd/system/sysinit.target.wants/"
@@ -78,6 +85,11 @@ package() {
 	for p in "${_profiles[@]}"; do
 		install -Dm644 "plinius.$p" -t "$pkgdir/usr/share/plinius-apparmor/profiles"
 	done
+	# Unit and profile per line: plinius-apparmor-set restarts a service whose profile came back
+	for u in "${_units[@]}"; do
+		printf '%s plinius.%s\n' "${u%%:*}" "${u#*:}"
+	done > "$pkgdir/usr/share/plinius-apparmor/units"
+	chmod 644 "$pkgdir/usr/share/plinius-apparmor/units"
 	for u in "${_units[@]}"; do
 		install -d "$pkgdir/usr/lib/systemd/system/${u%%:*}.service.d"
 		printf '%s\n' "# plinius-apparmor: the service runs in its AppArmor profile (\"-\": none loaded, none used)" \

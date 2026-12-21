@@ -9,7 +9,8 @@ abi <abi/4.0>,
 include <tunables/global>
 
 # bluetoothd: Bluetooth from nearby devices (through bluebinder's HCI)
-profile plinius.bluetoothd flags=(complain, attach_disconnected) {
+# Enforced since 0.1-19: it logged nothing beyond these rules in the 14 days to 21.12.2026.
+profile plinius.bluetoothd flags=(attach_disconnected) {
   include <abstractions/base>
   include <abstractions/dbus-strict>
   capability net_admin, capability net_bind_service, capability net_raw,

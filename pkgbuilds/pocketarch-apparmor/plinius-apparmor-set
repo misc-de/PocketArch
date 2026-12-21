@@ -1,0 +1,78 @@
+#!/bin/sh
+# plinius-apparmor-set: the owner's mode for one profile of the phone, chosen in GNOME Settings ›
+# Security › Access Control, which runs it through pkexec (org.plinius.apparmor.policy: an
+# administrator's PIN).
+#
+#   plinius-apparmor-set NAME recommended|enforce|complain|off
+#
+# NAME is a profile of /usr/share/plinius-apparmor/expected. The choice goes to
+# /etc/plinius-apparmor/modes ("NAME MODE", no line for recommended), which plinius-apparmor-load
+# reads at every boot and package update; then the profiles are loaded again through
+# plinius-apparmor.service (as the install script does: a process in a profile of its own may not
+# load policy), or directly where systemd does not answer. Between enforce and complain the
+# change applies at once, "off" takes the profile out of the kernel at once. A service that ran
+# without the profile (it was off) enters it only when it starts, so its systemd units
+# (/usr/share/plinius-apparmor/units) are restarted if they run; a program of the user enters it
+# at its next start.
+#
+# Exit: 0 done, 1 the choice could not be stored, 2 unknown profile or mode.
+#
+# SPDX-License-Identifier: MIT
+
+set -eu
+
+share=/usr/share/plinius-apparmor
+conf=/etc/plinius-apparmor
+kernel=/sys/kernel/security/apparmor/profiles
+load=/usr/lib/plinius-apparmor/plinius-apparmor-load
+
+if [ $# -ne 2 ]; then
+	echo "usage: plinius-apparmor-set NAME recommended|enforce|complain|off" >&2
+	exit 2
+fi
+name=$1
+mode=$2
+if ! grep -qxF -- "$name" "$share/expected" 2>/dev/null; then
+	echo "plinius-apparmor-set: no profile $name" >&2
+	exit 2
+fi
+case $mode in
+recommended | enforce | complain | off) ;;
+*)
+	echo "plinius-apparmor-set: no mode $mode" >&2
+	exit 2
+	;;
+esac
+
+loaded=
+grep -qF -- "$name (" "$kernel" 2>/dev/null && loaded=1
+
+# The other profiles' lines stay as they are; written beside the file and renamed over it
+mkdir -p "$conf"
+tmp=$(mktemp "$conf/.modes.XXXXXX") || exit 1
+trap 'rm -f "$tmp"' EXIT
+if [ -f "$conf/modes" ]; then
+	while IFS= read -r line || [ -n "$line" ]; do
+		case $line in
+		"$name" | "$name "* | "$name	"*) ;;
+		*) printf '%s\n' "$line" ;;
+		esac
+	done < "$conf/modes" > "$tmp"
+fi
+[ "$mode" = recommended ] || printf '%s %s\n' "$name" "$mode" >> "$tmp"
+chmod 644 "$tmp"
+mv -f "$tmp" "$conf/modes" || exit 1
+trap - EXIT
+
+if ! systemctl restart plinius-apparmor.service 2>/dev/null; then
+	"$load" || true
+fi
+
+[ -z "$loaded" ] && [ "$mode" != off ] || exit 0
+[ -f "$share/units" ] || exit 0
+while read -r unit profile _ || [ -n "${unit:-}" ]; do
+	[ "${profile:-}" = "$name" ] || continue
+	systemctl try-restart "$unit.service" ||
+		echo "plinius-apparmor-set: $unit.service could not be restarted" >&2
+done < "$share/units"
+exit 0

@@ -9,9 +9,19 @@
 # The services are put into their profile by systemd (AppArmorProfile=-plinius.<name> in their
 # drop-ins, see the package); a profile loaded later applies from the service's next start.
 #
+# The owner's choice per profile (GNOME Settings › Security › Access Control, plinius-apparmor-set):
+# /etc/plinius-apparmor/modes, one "NAME MODE" line per profile that is not left at the
+# recommended mode (the profile's own flags). MODE is
+#   enforce   loaded enforcing, also a profile that ships in complain mode: a copy without
+#             "complain" in its flags (sub-profiles too) in /run/plinius-apparmor
+#   complain  loaded in complain mode (logs only, blocks nothing)
+#   off       not loaded, and taken out of the kernel if it is loaded: what runs in it goes on
+#             unconfined at once
+# A profile loaded against its own flags skips the cache, which keeps the recommended build.
+#
 # Emergency brake: /etc/plinius-apparmor/off loads nothing (profiles already loaded stay until
-# the next boot); /etc/plinius-apparmor/complain loads every profile in complain mode (logs
-# only, blocks nothing), whatever the profile says. Never fails the boot.
+# the next boot); /etc/plinius-apparmor/complain loads every profile not switched off in complain
+# mode (logs only, blocks nothing), whatever the profile or the owner says. Never fails the boot.
 #
 #   plinius-apparmor-load          load (replace) all profiles
 #   plinius-apparmor-load --status names and modes of the loaded plinius profiles
@@ -21,9 +31,21 @@
 profiles=/usr/share/plinius-apparmor/profiles
 conf=/etc/plinius-apparmor
 cache=/var/cache/plinius-apparmor
+run=/run/plinius-apparmor
+kernel=/sys/kernel/security/apparmor/profiles
+
+# The owner's mode for profile $1 (the last line of its name counts), nothing for the recommended
+choice() {
+	[ -f "$conf/modes" ] || return 0
+	c=
+	while read -r n m _ || [ -n "$n" ]; do
+		[ "$n" = "$1" ] && c=$m
+	done < "$conf/modes"
+	case $c in enforce|complain|off) echo "$c" ;; esac
+}
 
 if [ "${1:-}" = --status ]; then
-	grep '^plinius\.' /sys/kernel/security/apparmor/profiles 2>/dev/null
+	grep '^plinius\.' "$kernel" 2>/dev/null
 	exit 0
 fi
 
@@ -36,15 +58,38 @@ if [ -e "$conf/off" ]; then
 	exit 0
 fi
 
-mode=
-[ -e "$conf/complain" ] && mode=--Complain
+brake=
+[ -e "$conf/complain" ] && brake=1
 mkdir -p "$cache"
 failed=0
 for p in "$profiles"/*; do
 	[ -f "$p" ] || continue
+	name=$(basename "$p")
+	mode=$(choice "$name")
+	if [ "$mode" = off ]; then
+		if grep -qF -- "$name (" "$kernel" 2>/dev/null &&
+			! apparmor_parser --remove "$p" >/dev/null 2>&1; then
+			echo "plinius-apparmor: $name could not be taken out" >&2
+			failed=$((failed + 1))
+		fi
+		continue
+	fi
+	[ -z "$brake" ] || mode=complain
+	src=$p
+	case $mode in
+	complain) set -- --skip-cache --Complain ;;
+	enforce)
+		mkdir -p "$run"
+		src=$run/$name
+		sed -E '/^[[:space:]]*profile[[:space:]].*flags=\(/{s/complain *, *//; s/, *complain//; s/ flags=\(complain\)//}' \
+			"$p" > "$src"
+		set -- --skip-cache
+		;;
+	*) set -- --write-cache --cache-loc="$cache" ;;
+	esac
 	# One by one: a profile the parser rejects must not keep the others out
-	if ! apparmor_parser --replace --write-cache --cache-loc="$cache" $mode "$p"; then
-		echo "plinius-apparmor: $(basename "$p") could not be loaded" >&2
+	if ! apparmor_parser --replace "$@" "$src"; then
+		echo "plinius-apparmor: $name could not be loaded" >&2
 		failed=$((failed + 1))
 	fi
 done

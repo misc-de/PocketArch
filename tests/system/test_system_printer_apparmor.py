@@ -95,6 +95,7 @@ class Loader:
         self.conf = tmp_path / "etc"
         self.conf.mkdir()
         self.cache = tmp_path / "cache"
+        self.run_dir = tmp_path / "run"
         self.sec = tmp_path / "security"
         (self.sec / "apparmor").mkdir(parents=True)
         (self.sec / "lsm").write_text("capability,landlock,lockdown,yama,apparmor,bpf\n")
@@ -104,8 +105,9 @@ class Loader:
             "/usr/share/plinius-apparmor/profiles": self.profiles,
             "conf=/etc/plinius-apparmor": f"conf={self.conf}",
             "/var/cache/plinius-apparmor": self.cache,
+            "/run/plinius-apparmor": self.run_dir,
             "/sys/kernel/security": self.sec,
-        }, check_left=("/sys/", "=/etc", "=/var/", "=/usr/"))
+        }, check_left=("/sys/", "=/etc", "=/var/", "=/usr/", "=/run/"))
         fake_bin.stub("apparmor_parser", 'case "${@: -1}" in *plinius.b) exit 1 ;; esac')
 
     def run(self, *args):
@@ -163,6 +165,178 @@ def test_apparmor_status_lists_only_plinius_profiles(loader):
     assert r.returncode == 0
     assert r.stdout == "plinius.a (complain)\nplinius.b (enforce)\n"
     assert loader.bin.calls("apparmor_parser") == []
+
+
+def test_apparmor_owner_modes(loader):
+    # GNOME Settings › Access Control (plinius-apparmor-set): enforce, complain or off per profile
+    (loader.profiles / "plinius.c").write_text(
+        "# flags=(complain) in a comment stays\n"
+        "profile plinius.c /usr/bin/c flags=(complain, attach_disconnected) {\n"
+        "  profile sub flags=(complain) {\n  }\n}\n")
+    (loader.conf / "modes").write_text("plinius.a off\nplinius.b complain\nplinius.c enforce\n")
+    r = loader.run()
+    assert r.returncode == 0
+    calls = loader.bin.calls("apparmor_parser")
+    assert calls == [
+        ["--remove", str(loader.profiles / "plinius.a")],
+        ["--replace", "--skip-cache", "--Complain", str(loader.profiles / "plinius.b")],
+        ["--replace", "--skip-cache", str(loader.run_dir / "plinius.c")]]
+    assert (loader.run_dir / "plinius.c").read_text() == (
+        "# flags=(complain) in a comment stays\n"
+        "profile plinius.c /usr/bin/c flags=(attach_disconnected) {\n"
+        "  profile sub {\n  }\n}\n")
+    # The profile itself is not touched
+    assert "complain, attach" in (loader.profiles / "plinius.c").read_text()
+
+
+@pytest.mark.parametrize("flags, left", [("(attach_disconnected, complain)", " flags=(attach_disconnected)"),
+                                         ("(complain)", ""),
+                                         ("(attach_disconnected)", " flags=(attach_disconnected)")])
+def test_apparmor_enforce_takes_complain_out_of_the_flags(loader, flags, left):
+    (loader.profiles / "plinius.a").write_text(f"profile plinius.a{' flags=' + flags} {{}}\n")
+    (loader.conf / "modes").write_text("plinius.a enforce\n")
+    loader.run()
+    assert (loader.run_dir / "plinius.a").read_text() == f"profile plinius.a{left} {{}}\n"
+
+
+def test_apparmor_off_unloads_only_what_is_loaded(loader):
+    # plinius.c is not in the kernel: nothing to take out
+    (loader.conf / "modes").write_text("plinius.c off\n")
+    loader.run()
+    assert loader.loaded() == ["plinius.a", "plinius.b"]
+    assert all(c[0] == "--replace" for c in loader.bin.calls("apparmor_parser"))
+
+
+def test_apparmor_off_that_cannot_be_taken_out(loader):
+    loader.bin.stub("apparmor_parser", '[ "$1" = --remove ] && exit 1; exit 0')
+    (loader.conf / "modes").write_text("plinius.a off")  # no newline at the end
+    r = loader.run()
+    assert r.returncode == 0
+    assert "plinius.a could not be taken out" in r.stderr and "1 profile(s) not loaded" in r.stderr
+
+
+def test_apparmor_last_line_of_a_profile_counts_and_unknown_modes_are_recommended(loader):
+    (loader.conf / "modes").write_text("plinius.a off\n\nplinius.a complain\nplinius.c kill\nplinius.cc off\n")
+    loader.run()
+    calls = loader.bin.calls("apparmor_parser")
+    assert calls[0] == ["--replace", "--skip-cache", "--Complain", str(loader.profiles / "plinius.a")]
+    assert calls[2] == ["--replace", "--write-cache", f"--cache-loc={loader.cache}",
+                        str(loader.profiles / "plinius.c")]
+
+
+def test_apparmor_complain_brake_beats_the_owner_but_off_stays_off(loader):
+    (loader.conf / "complain").touch()
+    (loader.conf / "modes").write_text("plinius.a off\nplinius.c enforce\n")
+    loader.run()
+    calls = loader.bin.calls("apparmor_parser")
+    assert calls == [["--remove", str(loader.profiles / "plinius.a")],
+                     ["--replace", "--skip-cache", "--Complain", str(loader.profiles / "plinius.b")],
+                     ["--replace", "--skip-cache", "--Complain", str(loader.profiles / "plinius.c")]]
+
+
+# --- plinius-apparmor-set (GNOME Settings › Access Control, through pkexec) ---
+
+class Setter:
+    def __init__(self, tmp_path, fake_bin):
+        self.bin = fake_bin
+        self.share = tmp_path / "share"
+        self.share.mkdir()
+        (self.share / "expected").write_text("plinius.a\nplinius.b\nplinius.ofonod\n")
+        (self.share / "units").write_text("ofono plinius.ofonod\nother plinius.b\nofono-helper plinius.ofonod")
+        self.conf = tmp_path / "etc"
+        self.kernel = tmp_path / "profiles"
+        self.kernel.write_text("plinius.a (enforce)\nplinius.ofonod//sub (complain)\n")
+        self.load = fake_bin.stub("load")
+        fake_bin.stub("systemctl")
+        self.script = rewritten_copy(AA / "plinius-apparmor-set", tmp_path / "set", {
+            "share=/usr/share/plinius-apparmor": f"share={self.share}",
+            "conf=/etc/plinius-apparmor": f"conf={self.conf}",
+            "kernel=/sys/kernel/security/apparmor/profiles": f"kernel={self.kernel}",
+            "load=/usr/lib/plinius-apparmor/plinius-apparmor-load": f"load={self.load}",
+        }, check_left=("/sys/", "=/etc", "=/usr/"))
+
+    def run(self, *args):
+        return run(["sh", self.script, *args], self.bin.env(isolated=True))
+
+    def modes(self):
+        return (self.conf / "modes").read_text()
+
+
+@pytest.fixture
+def setter(tmp_path, fake_bin):
+    return Setter(tmp_path, fake_bin)
+
+
+@pytest.mark.parametrize("args, message", [
+    ([], "usage:"), (["plinius.a"], "usage:"), (["plinius.a", "off", "x"], "usage:"),
+    (["plinius.x", "off"], "no profile plinius.x"), (["plinius", "off"], "no profile plinius"),
+    (["plinius.a", "kill"], "no mode kill"), (["plinius.a", ""], "no mode"),
+])
+def test_apparmor_set_refuses_what_it_does_not_know(setter, args, message):
+    r = setter.run(*args)
+    assert r.returncode == 2 and message in r.stderr
+    assert not setter.conf.exists()
+    assert setter.bin.calls("systemctl") == []
+
+
+def test_apparmor_set_stores_the_choice_and_loads_through_systemd(setter):
+    r = setter.run("plinius.a", "complain")
+    assert r.returncode == 0, r.stderr
+    assert setter.modes() == "plinius.a complain\n"
+    assert oct((setter.conf / "modes").stat().st_mode & 0o777) == "0o644"
+    assert [f.name for f in setter.conf.iterdir()] == ["modes"]
+    # It was loaded: the mode changes in place, nothing restarts
+    assert setter.bin.calls("systemctl") == [["restart", "plinius-apparmor.service"]]
+    assert setter.bin.calls("load") == []
+
+
+def test_apparmor_set_keeps_the_other_lines_and_recommended_drops_its_own(setter):
+    setter.conf.mkdir()
+    (setter.conf / "modes").write_text("plinius.b off\nplinius.a enforce\nplinius.ab off\n"
+                                       "plinius.a\tcomplain\n# kept\nplinius.a")
+    assert setter.run("plinius.a", "recommended").returncode == 0
+    assert setter.modes() == "plinius.b off\nplinius.ab off\n# kept\n"
+    assert setter.run("plinius.b", "enforce").returncode == 0
+    assert setter.modes() == "plinius.ab off\n# kept\nplinius.b enforce\n"
+
+
+def test_apparmor_set_loads_directly_when_systemd_does_not_answer(setter):
+    setter.bin.stub("systemctl", "exit 1")
+    assert setter.run("plinius.a", "off").returncode == 0
+    assert setter.bin.calls("load") == [[]]
+
+
+def test_apparmor_set_restarts_the_services_of_a_profile_that_was_out(setter):
+    # plinius.ofonod//sub is a sub-profile; plinius.ofonod itself is not loaded
+    r = setter.run("plinius.ofonod", "enforce")
+    assert r.returncode == 0
+    assert setter.bin.calls("systemctl") == [["restart", "plinius-apparmor.service"],
+                                             ["try-restart", "ofono.service"],
+                                             ["try-restart", "ofono-helper.service"]]
+
+
+def test_apparmor_set_restart_that_fails_is_reported(setter):
+    setter.bin.stub("systemctl", '[ "$1" = try-restart ] && exit 1; exit 0')
+    r = setter.run("plinius.b", "recommended")
+    assert r.returncode == 0
+    assert "other.service could not be restarted" in r.stderr
+
+
+@pytest.mark.parametrize("units", [True, False])
+def test_apparmor_set_off_or_without_units_restarts_nothing(setter, units):
+    if not units:
+        (setter.share / "units").unlink()
+        assert setter.run("plinius.ofonod", "complain").returncode == 0
+    else:
+        assert setter.run("plinius.ofonod", "off").returncode == 0
+    assert setter.bin.calls("systemctl") == [["restart", "plinius-apparmor.service"]]
+
+
+def test_apparmor_set_that_cannot_write_its_file(setter, tmp_path):
+    setter.conf.write_text("")  # a file where the directory belongs
+    r = setter.run("plinius.a", "off")
+    assert r.returncode == 1
+    assert setter.bin.calls("systemctl") == []
 
 
 def test_apparmor_pre_remove_unloads_every_profile(tmp_path, fake_bin):
@@ -249,6 +423,32 @@ def test_every_dropin_points_at_a_packaged_profile():
         assert profile in profiles, entry
 
 
+def test_package_installs_the_helper_its_policy_and_the_units_of_each_profile(tmp_path):
+    pkgdir = tmp_path / "pkg"
+    subprocess.run(["bash", "-c", f'set -e; source PKGBUILD; srcdir="{AA}"; pkgdir="{pkgdir}"; package'],
+                   cwd=AA, check=True, env={"PATH": "/usr/bin:/bin"})
+    lib = pkgdir / "usr/lib/plinius-apparmor"
+    assert sorted(f.name for f in lib.iterdir()) == ["plinius-apparmor-load", "plinius-apparmor-set"]
+    assert all(f.stat().st_mode & 0o777 == 0o755 for f in lib.iterdir())
+    assert (pkgdir / "usr/share/polkit-1/actions/org.plinius.apparmor.policy").is_file()
+    _, units = pkgbuild_arrays("_profiles", "_units")
+    listed = (pkgdir / "usr/share/plinius-apparmor/units").read_text().splitlines()
+    assert listed == [f"{u.split(':')[0]} plinius.{u.split(':')[1]}" for u in units]
+    assert "ofono plinius.ofonod" in listed and "sshd plinius.ssh" in listed
+
+
+def test_policy_runs_the_helper_with_an_administrators_pin():
+    import xml.etree.ElementTree as ET
+    root = ET.parse(AA / "org.plinius.apparmor.policy").getroot()
+    action, = root.findall("action")
+    assert action.get("id") == "org.plinius.apparmor.set"
+    assert action.find("defaults/allow_active").text == "auth_admin_keep"
+    assert action.find("defaults/allow_any").text == "no"
+    assert action.find("defaults/allow_inactive").text == "no"
+    path = {a.get("key"): a.text for a in action.findall("annotate")}
+    assert path == {"org.freedesktop.policykit.exec.path": "/usr/lib/plinius-apparmor/plinius-apparmor-set"}
+
+
 def profile_head(name):
     m = re.search(r"^profile\s+(\S+)(?:\s+(/\S+))?\s+flags=\(([^)]*)\)\s*\{$",
                   (AA / name).read_text(), re.M)
@@ -293,10 +493,39 @@ def test_trusted_app_labels_keep_foreign_code_out(name):
 def test_ssh_sessions_keep_their_label_and_may_only_drop_it():
     attach, flags = profile_head("plinius.ssh")
     r = rules("plinius.ssh")
-    assert attach is None and "complain" in flags
+    assert attach is None and "complain" not in flags
     assert "/** pix," in r
     assert [l for l in r if l.startswith("change_profile")] == [
         "change_profile -> unconfined,", "change_profile -> plinius.waydroid,"]
+
+
+def test_ssh_sessions_may_start_programs_in_the_container():
+    # lxc-attach execs inside the container's mount namespace; attach_disconnected names that
+    # path "/", which "/**" does not match: without its own rule enforce refuses the exec
+    _, flags = profile_head("plinius.ssh")
+    assert "attach_disconnected" in flags
+    assert "/ ix," in rules("plinius.ssh")
+
+
+@pytest.mark.parametrize("name", ["plinius.bluetoothd", "plinius.nfcd", "plinius.ssh",
+                                  "plinius.geoclue", "plinius.dnsfilter", "plinius.avahi-daemon",
+                                  "plinius.netlogd"])
+def test_measured_profiles_are_enforced(name):
+    # Gone to enforce once their logged accesses were in their rules (tools/aa-denials.sh)
+    _, flags = profile_head(name)
+    assert "complain" not in flags
+
+
+def test_ofonod_waits_for_an_emergency_dry_run():
+    # Emergency calls run in ofonod: a missing rule must not be able to stop one
+    head = (AA / "plinius.ofonod").read_text().split("profile plinius.ofonod", 1)[0]
+    assert "enforce only after an emergency dry run" in head
+    assert "complain" in profile_head("plinius.ofonod")[1]
+
+
+def test_nfcd_power_helper_may_bind_its_bus_client_socket():
+    # plinius-nfc-power runs busctl in nfcd's profile; busctl binds an abstract socket of its own
+    assert 'unix (bind) type=stream addr="@*/bus/busctl/*",' in rules("plinius.nfcd")
 
 
 def test_ssh_sessions_may_link_files_without_a_name():

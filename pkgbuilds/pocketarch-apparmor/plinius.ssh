@@ -15,13 +15,18 @@ include <tunables/global>
 # Everything is allowed except changing the profile: a session may only drop the label
 # (unconfined) or enter a container's (lxc-attach into Waydroid as root). Programs with a profile
 # of their own get it when the session starts them (pix); the rest keep this label.
-# Complain mode first: a rule class missing here must not lock anyone out of SSH.
+# Enforced since 0.1-19: in the 14 days to 21.12.2026 sessions logged only lxc-attach starting a
+# program inside the container, now below. If a rule class is still missing, a session at the
+# phone (or /etc/plinius-apparmor/complain and a restart) brings complain mode back.
 # mediate_deleted: without it AppArmor refuses every file without a name with ENOENT, complain
 # mode or not, so a session could not link an O_TMPFILE file into place (systemd-hwdb writes
 # hwdb.bin that way, during `pacman -Syu` too); with it such a file is checked like any other.
-profile plinius.ssh flags=(complain, attach_disconnected, mediate_deleted) {
+profile plinius.ssh flags=(attach_disconnected, mediate_deleted) {
   /{,**} rwlkm,
   /** pix,
+  # lxc-attach starts its program in the container's mount namespace: a path outside the
+  # session's, which attach_disconnected names "/"
+  / ix,
   capability,
   network,
   signal,

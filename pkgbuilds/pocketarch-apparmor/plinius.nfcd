@@ -9,7 +9,8 @@ abi <abi/4.0>,
 include <tunables/global>
 
 # nfcd: NFC tags and readers held to the phone
-profile plinius.nfcd flags=(complain, attach_disconnected) {
+# Enforced since 0.1-19: in the 14 days to 21.12.2026 it logged only busctl's socket, now below.
+profile plinius.nfcd flags=(attach_disconnected) {
   include <abstractions/base>
   include <abstractions/dbus-strict>
   include <abstractions/nameservice-strict>
@@ -21,6 +22,8 @@ profile plinius.nfcd flags=(complain, attach_disconnected) {
   /usr/lib/plinius/plinius-nfc-power r,
   /usr/bin/{,ba,da}sh mrix,
   /usr/bin/{cat,sleep,busctl} mrix,
+  # busctl binds its client socket to an abstract name of its own before it connects to the bus
+  unix (bind) type=stream addr="@*/bus/busctl/*",
   /dev/tty rw,
   /sys/devices/**/drm/card*/card*-*/dpms r,
   /var/lib/nfcd/{,**} rwk,

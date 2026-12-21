@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- GNOME Settings › Security › Access Control runs
+     pkexec /usr/lib/plinius-apparmor/plinius-apparmor-set NAME MODE for one profile. -->
+<policyconfig>
+  <vendor>Plinius</vendor>
+
+  <!-- Learning or off takes a service's protection away, enforcing can stop it: an
+       administrator's PIN, kept for a few minutes so that several services can be changed in a
+       row. The choice is for the whole phone, so an account without administrator rights must
+       not make it with its own PIN. -->
+  <action id="org.plinius.apparmor.set">
+    <description>Change the access control of a service</description>
+    <message>Authentication is required to change the access control of a service</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/plinius-apparmor/plinius-apparmor-set</annotate>
+  </action>
+</policyconfig>
