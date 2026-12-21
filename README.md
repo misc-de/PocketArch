@@ -15,10 +15,10 @@
 </p>
 
 <p align="center">
-  <a href="https://plinius.cais.de/#get"><b>Get the image</b></a> &nbsp;·&nbsp;
+  <a href="https://pocketarch.eu/download-plinius.html"><b>Get the image</b></a> &nbsp;·&nbsp;
   <a href="#screenshots"><b>See it running</b></a> &nbsp;·&nbsp;
   <a href="TECHNICAL.md"><b>Technical details</b></a> &nbsp;·&nbsp;
-  <a href="https://plinius.cais.de/">plinius.cais.de</a>
+  <a href="https://pocketarch.eu/">pocketarch.eu</a>
 </p>
 
 <p align="center">
@@ -36,7 +36,7 @@ PocketArch is the project, and each phone it runs on has a directory of its own 
 
 | Phone | Chip | Halium | State |
 |---|---|---|---|
-| **Volla Phone Plinius & Plinius Plus** | MediaTek Dimensity 7300 | 14 | ✅ Supported, [image to download](https://plinius.cais.de/#get) |
+| **Volla Phone Plinius & Plinius Plus** | MediaTek Dimensity 7300 | 14 | ✅ Supported, [image to download](https://pocketarch.eu/download-plinius.html) |
 | **Motorola Edge 50 Ultra** | Qualcomm Snapdragon 8s Gen 3 | 16 | ⏳ Planned, nothing to install yet |
 
 Everything below describes the Volla Phone Plinius.
@@ -118,11 +118,11 @@ for the phone, and a quick menu with everything a phone needs.
 </tr>
 <tr>
 <td align="center"><img src="https://plinius.cais.de/images/10_plinius_battery-720.webp?v=2026120803" width="180" alt="Battery page with charging limit"><br><sub>Battery care and consumption</sub></td>
-<td align="center" colspan="3"><a href="https://plinius.cais.de/#screens">More on <b>plinius.cais.de</b> →</a></td>
+<td align="center" colspan="3"><a href="https://pocketarch.eu/funktionen.html">More on <b>pocketarch.eu</b> →</a></td>
 </tr>
 </table>
 
-<sub>Photos in the media player: Wikimedia Commons, CC BY, cropped; <a href="https://plinius.cais.de/#photo-credits">photographers and licenses</a>.</sub>
+<sub>Photos in the media player: Wikimedia Commons, CC BY, cropped; <a href="https://pocketarch.eu/#photo-credits">photographers and licenses</a>.</sub>
 
 ### 🖥️ Desktop on a PC or TV
 
@@ -433,7 +433,7 @@ Ubuntu Touch and Droidian work the same way.
 
 One image with everything a start needs: Arch Linux ARM with Phosh, the hardware layer and the
 kernel, plus ready apps such as Firefox, Maps, Calendar, Camera, Phone and Messages, and speech
-recognition. **Download it on [plinius.cais.de](https://plinius.cais.de/#get)**, together with
+recognition. **Download it on [pocketarch.eu](https://pocketarch.eu/download-plinius.html)**, together with
 PocketArch Installer, the PC app that installs it on the phone.
 
 You need:
