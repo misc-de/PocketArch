@@ -188,6 +188,21 @@ HEADLESS-1 "Headless output 1"
   Scale: 1.500000
 HEADLESS-2 "Headless output 2"
   Enabled: no
+DSI-1 "QCM 0x0001 0x00000001 (DSI-1)"
+  Enabled: yes
+  Modes:
+    1220x2712 px, 144.000000 Hz (preferred, current)
+    1220x2712 px, 120.000000 Hz
+  Position: 0,0
+  Scale: 2.398438
+DP-1 "Dell Inc. DELL U2520D (DP-1)"
+  Enabled: yes
+  Modes:
+    2560x1440 px, 59.951000 Hz (preferred)
+    1920x1080 px, 60.000000 Hz (current)
+    1280x720 px, 60.000000 Hz (currently unused)
+  Position: 1131,0
+  Scale: 1.000000
 """
 
 
@@ -199,6 +214,9 @@ def test_outputs_parses_wlr_randr(desk):
     assert out["HEADLESS-1"] == {"enabled": True, "position": "1100,0", "mode": "3840x2160",
                                  "scale": 1.5}
     assert out["HEADLESS-2"] == {"enabled": False, "position": None, "mode": None, "scale": None}
+    # The current mode among other flags, a monitor's current mode not its preferred one
+    assert out["DSI-1"] == {"enabled": True, "position": "0,0", "mode": "1220x2712", "scale": 2.398438}
+    assert out["DP-1"]["mode"] == "1920x1080"
 
 
 def test_outputs_without_wlr_randr_output(desk):
@@ -729,3 +747,120 @@ def test_the_monitor_s_sink_is_no_desktop_without_the_monitor(desk):
     pactl_stub(desk, sinks="0\thal_output\n9\thal_display\n")
     desk.fake_bin.stub("wayvncctl", "echo '[]'")
     assert desk.set_sound("desktop") is False
+
+
+# ----- what a monitor at the phone's port shows (GNOME Settings › Displays) -----
+
+class MonitorSchemaSource:
+    keys = {"bar-position", "monitor-mode", "monitor-session"}
+
+    @classmethod
+    def get_default(cls):
+        return cls()
+
+    def lookup(self, schema, recursive):
+        keys = self.keys
+        return types.SimpleNamespace(has_key=lambda key: key in keys) if keys is not None else None
+
+
+@pytest.mark.parametrize("keys, mode, session, expected", [
+    ({"bar-position", "monitor-mode", "monitor-session"}, "mirror", "xfce", ("mirror", "xfce")),
+    ({"bar-position", "monitor-mode", "monitor-session"}, "desktop", "", ("desktop", "phosh")),
+    ({"bar-position", "monitor-mode", "monitor-session"}, "sideways", "xfce", ("desktop", "xfce")),
+    # An older schema without the monitor's keys, or none at all: the defaults
+    ({"bar-position"}, "mirror", "xfce", ("desktop", "phosh")),
+    (None, "mirror", "xfce", ("desktop", "phosh")),
+])
+def test_monitor_setup(desk, monkeypatch, keys, mode, session, expected):
+    MonitorSchemaSource.keys = keys
+    FakeSettings.values = {"org.plinius.desktop": {"monitor-mode": mode, "monitor-session": session}}
+    monkeypatch.setattr(Gio, "SettingsSchemaSource", MonitorSchemaSource)
+    monkeypatch.setattr(Gio, "Settings", FakeSettings)
+    assert desk.monitor_setup() == expected
+
+
+def test_monitor_setup_without_any_schemas(desk, monkeypatch):
+    monkeypatch.setattr(Gio, "SettingsSchemaSource", types.SimpleNamespace(get_default=lambda: None))
+    assert desk.monitor_setup() == ("desktop", "phosh")
+
+
+@pytest.fixture
+def xsessions(desk, tmp_path, monkeypatch, fake_bin):
+    path = tmp_path / "xsessions"
+    path.mkdir()
+    monkeypatch.setattr(desk, "XSESSIONS", str(path))
+    fake_bin.stub("startxfce4")
+    monkeypatch.setenv("PATH", fake_bin.env(isolated=True)["PATH"])
+    return path
+
+
+def test_find_session_reads_the_x_session_file(desk, xsessions):
+    (xsessions / "xfce.desktop").write_text(
+        "[Desktop Entry]\nName=Xfce Session\nExec=startxfce4\nTryExec=startxfce4\n"
+        "DesktopNames=XFCE;\nType=Application\n")
+    assert desk.find_session("xfce") == {"name": "xfce", "exec": "startxfce4", "desktop_names": "XFCE",
+                                         "wayland": False}
+
+
+def test_find_session_without_tryexec_or_desktop_names(desk, xsessions):
+    (xsessions / "mate.desktop").write_text("[Desktop Entry]\nExec=mate-session --x\n")
+    assert desk.find_session("mate") == {"name": "mate", "exec": "mate-session --x", "desktop_names": "",
+                                         "wayland": False}
+
+
+@pytest.fixture
+def gnome(desk, tmp_path, monkeypatch, fake_bin):
+    """gnome-shell on PATH, mutter-devkit where the test puts it."""
+    fake_bin.stub("gnome-shell")
+    monkeypatch.setenv("PATH", fake_bin.env(isolated=True)["PATH"])
+    devkit = tmp_path / "mutter-devkit"
+    monkeypatch.setattr(desk, "MUTTER_DEVKIT", str(devkit))
+    return devkit
+
+
+def test_find_session_gnome_runs_nested(desk, gnome):
+    gnome.write_text("#!/bin/sh\n")
+    gnome.chmod(0o755)
+    found = desk.find_session("gnome")
+    assert found == {"name": "gnome", "exec": "gnome-shell --devkit --no-x11", "desktop_names": "GNOME",
+                     "wayland": True, "window": "org.gnome.Mutter.Mdk"}
+    # A copy: the caller cannot change the next one
+    found["exec"] = "changed"
+    assert desk.find_session("gnome")["exec"] == "gnome-shell --devkit --no-x11"
+
+
+def test_find_session_gnome_without_mutter_devkit(desk, gnome):
+    assert desk.find_session("gnome") is None
+    gnome.write_text("not a program\n")                             # there, but not runnable
+    assert desk.find_session("gnome") is None
+
+
+def test_find_session_gnome_without_its_shell(desk, gnome, monkeypatch, tmp_path):
+    gnome.write_text("#!/bin/sh\n")
+    gnome.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    assert desk.find_session("gnome") is None
+
+
+@pytest.mark.parametrize("name, text", [
+    ("xfce", None),                                                  # no such file
+    ("xfce", "[Desktop Entry]\nExec=startxfce4\nTryExec=gone-program\n"),  # its program is gone
+    ("xfce", "[Desktop Entry]\nName=Xfce\n"),                        # nothing to run
+    ("xfce", "Name=Xfce\n"),                                          # no section
+    ("xfce", "[Desktop Entry]\nExec=a\n[Desktop Entry]\nExec=b\n=\n[x"),  # not readable
+    ("xfce", b"\xff\xfe[Desktop Entry]"),                             # not UTF-8
+    ("phosh", "[Desktop Entry]\nExec=phosh-session\n"),               # Phosh is the bar's desktop
+    ("../xfce", "[Desktop Entry]\nExec=startxfce4\n"),                # no path out of the directory
+    ("", None),
+])
+def test_find_session_without_a_session(desk, xsessions, name, text):
+    if text is not None:
+        target = xsessions / (name.replace("../", "") + ".desktop")
+        target.write_bytes(text) if isinstance(text, bytes) else target.write_text(text)
+    assert desk.find_session(name) is None
+
+
+def test_panel_output_is_the_phone_s_own(desk):
+    assert desk.panel_output({"DP-1": {}, "Virtual-1": {}, "DSI-1": {}}) == "DSI-1"
+    assert desk.panel_output({"eDP-1": {}}) == "eDP-1"
+    assert desk.panel_output({"DP-1": {}, "HEADLESS-1": {}}) is None

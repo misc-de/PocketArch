@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-desktop
 pkgver=0.1
-pkgrel=32
+pkgrel=33
 pkgdesc="A desktop on a monitor at the phone's port, on another computer's screen over VNC or on a TV, in the phone's own session: Phosh stays on the phone"
 arch=(any)
 license=(MIT)
@@ -17,17 +17,23 @@ license=(MIT)
 # bar on the first DisplayPort or HDMI monitor phoc shows, on phones with such a connector only.
 # The bar's Bluetooth icon asks bluetoothctl, its network icon oFono over busctl (systemd).
 # pocketarch-waybar: the taskbar's context menu (minimize, close). Streaming to a TV (desk-cast.py)
-# goes through Schwupp, which the image has; without it the card says streaming is not available
-depends=(bash bluez-utils glib2 gtk-layer-shell gtk3 iptables libpulse networkmanager openssl
-	'pocketarch-phoc>=0.59.0-7' python python-cairo python-gobject systemd upower pocketarch-waybar
-	'pocketarch-wayvnc>=0.10.2-1' wlr-randr wtype)
-makedepends=(gettext)
+# goes through Schwupp, which the image has; without it the card says streaming is not available.
+# A monitor at the phone's port: wl-mirror mirrors the phone's screen, Xwayland runs an X session
+# (XFCE, installed from GNOME Settings › Displays) on the monitor only, dbus-run-session gives it
+# a bus of its own. GNOME's shell runs nested in mutter-devkit (installed from there too):
+# plinius-desktop-fullscreen puts its window fullscreen on the monitor through phoc's foreign
+# toplevels, with python-pywayland and modules generated from wlr-protocols (desk_protocol)
+depends=(bash bluez-utils dbus glib2 gtk-layer-shell gtk3 iptables libpulse networkmanager openssl
+	'pocketarch-phoc>=0.59.0-7' python python-cairo python-gobject python-pywayland systemd upower pocketarch-waybar
+	'pocketarch-wayvnc>=0.10.2-1' wl-mirror wlr-randr wtype xorg-xwayland)
+makedepends=(gettext python-pywayland wayland wlr-protocols)
 backup=(etc/plinius-desktop.conf)
 install=pocketarch-desktop.install
 _langs=(de es fr it nl pl pt ru)
 # Named plinius-desktop before: pocketarch-transition brings phones over
 conflicts+=('plinius-desktop<1:0')
 source=(plinius-desktop-session
+	plinius-desktop-fullscreen
 	plinius-desktop-keys
 	plinius-desktop-set
 	desk_common.py
@@ -50,6 +56,7 @@ source=(plinius-desktop-session
 	tick.sh
 	waybar.jsonc
 	waybar.css
+	xsession-xfce4-desktop.xml
 	plinius-desktop.socket
 	plinius-desktop.service
 	plinius-desktop-cast.service
@@ -61,11 +68,12 @@ source=(plinius-desktop-session
 	org.plinius.desktop.gschema.xml
 	"${_langs[@]/%/.po}"
 	LICENSE)
-sha256sums=('3e661dbd1a31fe1a90ec0e16e383a35559b0222758d296adbde50f9af2612351'
+sha256sums=('0a9102fb057bfec155ffb181671c13adf7dbbc80614ad71b4209aef5e3798ad6'
+            '240bbf15c5e61856924d381a933c3af9863ecc3abd5178e245db55499283cc56'
             '8392839d0aaace5ca82c2d6b71f26dbdd7318096ce5fc870148fd6eed2adf3fb'
             '017fd376a229af469e731f2cbb80db1e461f3bf404a19ea2b67996a731c8c599'
-            'b8f558db8b9f789fbfa7fc474688c5512fc3d79b72a985b63466deb54fb7f355'
-            'c628e878222c4c2c63b981dde53a9e6b8f9498ed9d34988a337fef72fb9b3ad2'
+            '3d0b4112755239bcb21c18acfb5f608cfcf88a9dd6282651c43596e1e1fd1455'
+            'e51b4fffa07b43e129220c845c6c216abfdeed96965bab049f79ed2a8a6d10fa'
             '5124a7ee6fb7682c0e9c0aad923aec672c091a2d24b6b689d3aee8f8007d870e'
             '0bf37aa4512b2ceeede3541f20f3e7acc7452e7080e0f5a72e506a0f55cfb48d'
             '5869f61b5d14f4382dd0a20e383281998786221eae0b23b8af15a030e06ebc78'
@@ -84,7 +92,8 @@ sha256sums=('3e661dbd1a31fe1a90ec0e16e383a35559b0222758d296adbde50f9af2612351'
             '8e186ad39c2b19ac209edbbc84f3e508364a887f1452e0e505c6cffa88ad20f6'
             '02a5c638eb55d4d35c0e6fa7b10dc5902b7f977fbfab273b8a31a7af18203797'
             '29aebdfa39e3cc99e012ea59651a6085b2ae657f59b06166fc9b92233b2d4d58'
-            'ed17e7f0a9414faa56ba9e44865d280c9eca9eee442e71322b479f8f732f216f'
+            'a16f7f3c31f2a9c98ff4f85772c9d912575416cc65dc4ae8881abced3ea7714d'
+	'ed17e7f0a9414faa56ba9e44865d280c9eca9eee442e71322b479f8f732f216f'
             '3709e9f56c6de363e5eb0d35666b52bf1203733409b5818a9ea1eddea04299d5'
             '3f89344e2a0c7480fb9919f8f78d8f26a1a62b50a1614274bc24d48f9063c4f2'
             'f440820e2a5712c867e5637d7691d6fe54b174707cf947eb4d792257605752be'
@@ -92,7 +101,7 @@ sha256sums=('3e661dbd1a31fe1a90ec0e16e383a35559b0222758d296adbde50f9af2612351'
             '421257ac2f9833ca652e11db676cddfb6b8fdf55b314cfc19761fbbb54afd4bf'
             '1cb5235f7c8b567e7ee840e665a5ff72b095f041a13bea34f5b5c08f04d4fddd'
             'd919ae4bebd48264999ab94384024564f851eec6c94badd017d64b9f99370219'
-            'b49933a18d391cf055451138277b10bc30a1023fe71fd6d450b895d251a5aee4'
+            'bcc66aef86e4585a40f78469a546e2d159db4099bd7870aeaa1b12f53957976f'
             '882888bcf4c7123e6a3f821351145ec75e534cf8fa99f6506b5dbc26b3d402a0'
             'e8e1607b0a40674f8efb9996ef800a74026a5904588227c2ad998da50f11a42e'
             'cd058a8fac596ad8536638a3751202c426423f7fe05e8fe6c29923e2f957a116'
@@ -107,17 +116,25 @@ build() {
 	for l in "${_langs[@]}"; do
 		msgfmt --check -o "$l.mo" "$l.po"
 	done
+	rm -rf desk_protocol
+	pywayland-scanner -o desk_protocol -i /usr/share/wayland/wayland.xml \
+		/usr/share/wlr-protocols/unstable/wlr-foreign-toplevel-management-unstable-v1.xml
+	touch desk_protocol/__init__.py
 }
 
 package() {
 	local lib=$pkgdir/usr/lib/plinius-desktop
-	install -Dm755 -t "$lib" plinius-desktop-session plinius-desktop-keys plinius-desktop-set \
+	install -Dm755 -t "$lib" plinius-desktop-session plinius-desktop-fullscreen \
+		plinius-desktop-keys plinius-desktop-set \
 		desk-apps.py desk-apps-toggle desk-battery.py desk-network.py desk-settings.py \
 		desk-sound.py desk-bluetooth.py desk-notifications.py desk-cast.py battery-status.sh \
 		wifi-status.sh sound-status.sh volume.sh bluetooth-status.sh notifications-status.sh \
 		cast-status.sh tick.sh
 	install -Dm644 -t "$lib" desk_common.py
+	install -Dm644 -t "$lib/desk_protocol" desk_protocol/*.py
 	install -Dm644 -t "$pkgdir/usr/share/plinius-desktop" waybar.jsonc waybar.css
+	install -Dm644 xsession-xfce4-desktop.xml \
+		"$pkgdir/usr/share/plinius-desktop/xsession/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml"
 	install -Dm644 -t "$pkgdir/usr/lib/systemd/user" plinius-desktop.socket plinius-desktop.service \
 		plinius-desktop-cast.service
 	# The desktop on a monitor: with every phone session (only phones with a monitor connector)

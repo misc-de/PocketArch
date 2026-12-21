@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+"""Puts another program's window fullscreen on one of phoc's screens, through
+wlr-foreign-toplevel-management: GNOME's nested shell (mutter-devkit) has no option for that.
+
+plinius-desktop-fullscreen APP_ID OUTPUT SECONDS
+
+Waits that long for the first window of APP_ID and the screen OUTPUT, asks phoc once and exits
+0; exits 1 when the window or the screen did not come, 2 without phoc or the protocol. The
+modules of the protocols are generated with the package (desk_protocol)."""
+import os
+import sys
+import time
+
+
+class Fullscreen:
+    """Follows phoc's screens (wl_output names) and windows (foreign toplevels) until the
+    window of app_id is there on a screen named output_name."""
+
+    def __init__(self, display, output_class, manager_class, app_id, output_name):
+        self.display = display
+        self.output_class = output_class
+        self.manager_class = manager_class
+        self.app_id = app_id
+        self.output_name = output_name
+        self.outputs = {}
+        self.manager = None
+        self.done = False
+
+    def on_global(self, registry, name, interface, version):
+        # Screens tell their name from version 4 on
+        if interface == "wl_output" and version >= 4:
+            output = registry.bind(name, self.output_class, 4)
+            output.dispatcher["name"] = lambda o, n: self.outputs.__setitem__(n, o)
+        elif interface == "zwlr_foreign_toplevel_manager_v1":
+            self.manager = registry.bind(name, self.manager_class, min(version, 3))
+
+    def on_toplevel(self, manager, handle):
+        info = {}
+        handle.dispatcher["app_id"] = lambda h, a: info.__setitem__("app_id", a)
+        handle.dispatcher["done"] = lambda h: self.on_done(h, info)
+
+    def on_done(self, handle, info):
+        output = self.outputs.get(self.output_name)
+        if self.done or info.get("app_id") != self.app_id or output is None:
+            return
+        print("fullscreen", self.app_id, "on", self.output_name, flush=True)
+        handle.set_fullscreen(output)
+        self.display.flush()
+        self.done = True
+
+    def run(self, wait, clock=time.monotonic, sleep=time.sleep):
+        """True once phoc was asked, False when phoc lacks the protocol or nothing came."""
+        registry = self.display.get_registry()
+        registry.dispatcher["global"] = self.on_global
+        self.display.roundtrip()
+        # The screens' names come with the second round
+        self.display.roundtrip()
+        if self.manager is None:
+            print("phoc offers no foreign toplevels", flush=True)
+            return False
+        self.manager.dispatcher["toplevel"] = self.on_toplevel
+        deadline = clock() + wait
+        while not self.done and clock() < deadline:
+            self.display.roundtrip()
+            sleep(0.2)
+        if not self.done:
+            print("no window of", self.app_id, "on", self.output_name, flush=True)
+        return self.done
+
+
+def main(argv):
+    if len(argv) != 4:
+        print("usage: plinius-desktop-fullscreen APP_ID OUTPUT SECONDS", file=sys.stderr)
+        return 2
+    try:
+        from pywayland.client import Display
+        from desk_protocol.wayland import WlOutput
+        from desk_protocol.wlr_foreign_toplevel_management_unstable_v1 import (
+            ZwlrForeignToplevelManagerV1)
+    except ImportError as error:
+        print(error, file=sys.stderr)
+        return 2
+    display = Display()
+    try:
+        display.connect()
+    except Exception as error:  # pywayland raises ValueError, its versions differ
+        print("no Wayland display:", error, file=sys.stderr)
+        return 2
+    fullscreen = Fullscreen(display, WlOutput, ZwlrForeignToplevelManagerV1, argv[1], argv[2])
+    return 0 if fullscreen.run(float(argv[3])) else 1
+
+
+if __name__ == "__main__":
+    # pywayland's teardown of the proxies may crash: the process ends without it
+    code = main(sys.argv)
+    sys.stdout.flush()
+    os._exit(code)

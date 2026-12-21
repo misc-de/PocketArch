@@ -1,0 +1,168 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 15:04:31 +0100
+Subject: [PATCH] display: Phone Display and External Display on a phone with a
+ port for a monitor
+
+Plinius: a phone with a DisplayPort or HDMI connector (cc-plinius-external-display.c) gets two
+rows on the Displays page: the phone's own settings on a page of their own, Night Light among
+them, and the monitor's page (what it shows, the desktop on it). GNOME's arrangement, Join and
+Mirror and the list of monitors do not show there: plinius-desktop-session places the monitor
+and mirrors. A phone without such a port keeps the page as it is.
+---
+ panels/display/cc-display-panel.blp |  2 +-
+ panels/display/cc-display-panel.c   | 70 +++++++++++++++++++++++++++++
+ panels/display/meson.build          |  1 +
+ 3 files changed, 72 insertions(+), 1 deletion(-)
+
+diff --git a/panels/display/cc-display-panel.blp b/panels/display/cc-display-panel.blp
+index 1ae7504..c028b61 100644
+--- a/panels/display/cc-display-panel.blp
++++ b/panels/display/cc-display-panel.blp
+@@ -48,7 +48,7 @@ template $CcDisplayPanel: $CcPanel {
+       visible: bind template.showing-apply-titlebar inverted;
+     }
+ 
+-    content: Adw.PreferencesPage {
++    content: Adw.PreferencesPage main_page {
+       Adw.PreferencesGroup display_settings_disabled_group {
+         visible: false;
+ 
+diff --git a/panels/display/cc-display-panel.c b/panels/display/cc-display-panel.c
+index a54198f..ef6b1a8 100644
+--- a/panels/display/cc-display-panel.c
++++ b/panels/display/cc-display-panel.c
+@@ -37,6 +37,7 @@
+ #include "cc-display-settings.h"
+ #include "cc-list-row.h"
+ #include "cc-night-light-page.h"
++#include "cc-plinius-external-display.h"
+ 
+ #define PANEL_PADDING 32
+ #define SECTION_PADDING 32
+@@ -102,6 +103,10 @@ struct _CcDisplayPanel {
+     GtkShortcut *escape_shortcut;
+ 
+     GSettings *display_settings;
++
++    /* Plinius: a phone with a port for a monitor, NULL on one without */
++    AdwPreferencesPage *main_page;
++    CcPliniusExternalDisplay *plinius_external;
+ };
+ 
+ enum {
+@@ -401,6 +406,7 @@ cc_display_panel_dispose (GObject *object)
+     g_clear_object (&self->up_client);
+ 
+     g_clear_object (&self->shell_proxy);
++    g_clear_pointer (&self->plinius_external, cc_plinius_external_display_free);
+ 
+     g_signal_handlers_disconnect_by_data (toplevel, self);
+ 
+@@ -557,6 +563,7 @@ cc_display_panel_class_init (CcDisplayPanelClass *klass)
+     gtk_widget_class_bind_template_child (widget_class, CcDisplayPanel, night_light_group);
+     gtk_widget_class_bind_template_child (widget_class, CcDisplayPanel, primary_display_row);
+     gtk_widget_class_bind_template_child (widget_class, CcDisplayPanel, single_display_settings_group);
++    gtk_widget_class_bind_template_child (widget_class, CcDisplayPanel, main_page);
+ 
+     gtk_widget_class_bind_template_callback (widget_class, apply_current_configuration);
+     gtk_widget_class_bind_template_callback (widget_class, cancel_current_configuration);
+@@ -691,6 +698,58 @@ move_display_settings_to_separate_page (CcDisplayPanel *self)
+     gtk_widget_set_visible (GTK_WIDGET (self->single_display_settings_group), FALSE);
+ }
+ 
++/* Plinius: on a phone with a port for a monitor the page has two rows, "Phone Display" with the
++ * phone's settings on a page of their own (Night Light among them), and "External Display" with
++ * what the monitor shows (cc-plinius-external-display.c). GNOME's arrangement, "Join"/"Mirror"
++ * and the list of monitors do not show: plinius-desktop-session places the monitor and mirrors.
++ * FALSE without the phone's own panel among the outputs. */
++static gboolean
++plinius_rebuild_ui (CcDisplayPanel *self, GList *outputs)
++{
++    CcDisplayMonitor *builtin = NULL;
++    CcDisplayMonitor *external = NULL;
++    g_autofree char *details = NULL;
++    CcDisplayMode *mode;
++    GList *l;
++
++    for (l = outputs; l; l = l->next) {
++        CcDisplayMonitor *output = l->data;
++
++        if (cc_display_monitor_is_builtin (output))
++            builtin = builtin ? builtin : output;
++        else if (cc_display_monitor_is_usable (output) &&
++                 cc_plinius_external_display_is_monitor (cc_display_monitor_get_connector_name (output)))
++            external = external ? external : output;
++    }
++    if (builtin == NULL)
++        return FALSE;
++
++    set_current_output (self, builtin, FALSE);
++    gtk_widget_set_visible (self->display_settings_group, FALSE);
++    gtk_widget_set_visible (self->display_multiple_displays, FALSE);
++    gtk_widget_set_visible (self->arrangement_row, FALSE);
++    move_display_settings_to_separate_page (self);
++    place_night_light_row (self, TRUE);
++    cc_display_settings_set_multimonitor (self->settings, FALSE);
++    adw_navigation_page_set_title (self->display_settings_page,
++                                   g_dgettext ("plinius-control-center", "Phone Display"));
++    cc_panel_set_selected_type (self, CC_DISPLAY_CONFIG_JOIN);
++
++    mode = external ? cc_display_monitor_get_mode (external) : NULL;
++    if (mode != NULL) {
++        int width, height;
++
++        cc_display_mode_get_resolution (mode, &width, &height);
++        /* TRANSLATORS: a monitor's resolution and refresh rate, e.g. "2560 × 1440, 60 Hz" */
++        details = g_strdup_printf (g_dgettext ("plinius-control-center", "%d × %d, %.0f Hz"),
++                                   width, height, cc_display_mode_get_freq_f (mode));
++    }
++    cc_plinius_external_display_set_monitor (self->plinius_external,
++                                             external ? cc_display_monitor_get_ui_name (external) : NULL,
++                                             details);
++    return TRUE;
++}
++
+ static void
+ rebuild_ui (CcDisplayPanel *self)
+ {
+@@ -751,6 +810,12 @@ rebuild_ui (CcDisplayPanel *self)
+     /* Sync the rebuild lists/buttons */
+     set_current_output (self, self->current_output, TRUE);
+ 
++    if (self->plinius_external && plinius_rebuild_ui (self, outputs)) {
++        self->rebuilding_counter--;
++        update_apply_button (self);
++        return;
++    }
++
+     type = config_get_current_type (self);
+ 
+     if (n_usable_outputs > 1) {
+@@ -1049,6 +1114,11 @@ cc_display_panel_init (CcDisplayPanel *self)
+     gtk_shortcut_set_action (self->escape_shortcut,
+                              gtk_callback_action_new ((GtkShortcutFunc) on_toplevel_escape_pressed_cb, self, NULL));
+ 
++    /* Plinius: a phone with a port for a monitor gets the two rows (see plinius_rebuild_ui) */
++    self->plinius_external = cc_plinius_external_display_new (CC_PANEL (self), self->display_settings_page);
++    if (self->plinius_external)
++        adw_preferences_page_add (self->main_page, cc_plinius_external_display_get_group (self->plinius_external));
++
+     self->display_settings = g_settings_new (DISPLAY_SCHEMA);
+     g_signal_connect_object (self->display_settings, "changed::night-light-enabled",
+                              G_CALLBACK (on_night_light_enabled_changed_cb), self, G_CONNECT_SWAPPED);
+diff --git a/panels/display/meson.build b/panels/display/meson.build
+index 39d0ee8..e43b667 100644
+--- a/panels/display/meson.build
++++ b/panels/display/meson.build
+@@ -34,6 +34,7 @@ sources = files(
+   'cc-display-config-manager.c',
+   'cc-display-settings.c',
+   'cc-night-light-page.c',
++  'cc-plinius-external-display.c',
+ )
+ 
+ sources += gnome.compile_resources(
+-- 
+2.56.1
+

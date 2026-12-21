@@ -14,8 +14,11 @@ and tells systemd it is ready (Type=notify); Schwupp then shares that screen wit
 the unit when the TV is done.
 
 On a monitor at the phone's port (--monitor, plinius-desktop-monitor.service, for the whole phone
-session) there is no virtual screen: the bar comes with the first monitor phoc shows and goes
-when it is pulled. Phosh announces every change of the screens (MonitorsChanged).
+session) there is no virtual screen: what GNOME Settings › Displays sets for the monitor comes
+with the first monitor phoc shows and goes when it is pulled. Phosh announces every change of the
+screens (MonitorsChanged). The monitor shows either a screen of its own, the bar's desktop, an
+X session (XFCE, ...) in a rootful Xwayland or GNOME's shell nested in a fullscreen window, or
+the phone's screen (wl-mirror, turned and scaled to fit). A change of the setting shows at once.
 
 phoc has one virtual screen. The session that makes it owns it: the bar, the app menu, the layout
 and, over VNC, the sound to the viewer's PC. A second session (VNC while the TV shows the desktop,
@@ -83,6 +86,27 @@ KEYS_TOOL = "/usr/lib/plinius-desktop/plinius-desktop-keys"
 # Phosh's screens on the session bus, as Mutter's
 DISPLAY_CONFIG = "org.gnome.Mutter.DisplayConfig"
 DISPLAY_CONFIG_PATH = "/org/gnome/Mutter/DisplayConfig"
+# How long an Xwayland for an X session may take to tell its display
+XWAYLAND_WAIT = 10.0
+# What the phone's session has that would send an X session's programs to phoc instead, or
+# give it Phosh's menu (gnome-applications.menu, which XFCE lacks)
+PHONE_ENV = ("WAYLAND_DISPLAY", "MOZ_ENABLE_WAYLAND", "ELECTRON_OZONE_PLATFORM_HINT",
+             "XDG_MENU_PREFIX")
+# Hidden from an X session even when meant for it: the phone keeps its folders' names (GNOME's
+# renaming into the session's language would rename Desktop, Downloads, ... of the phone too);
+# the search indexer runs in Phosh's session, a second one would write the same database
+ALWAYS_HIDDEN = ("user-dirs-update-gtk.desktop", "localsearch-3.desktop")
+# Defaults of ours for X sessions, after the hidden autostarts in XDG_CONFIG_DIRS (XFCE's desktop
+# without the phone's partitions)
+XSESSION_CONFIG = "/usr/share/plinius-desktop/xsession"
+# Without WAYLAND_DISPLAY GTK still tries wayland-0 first: the toolkits are told X11
+X11_ENV = {"GDK_BACKEND": "x11", "QT_QPA_PLATFORM": "xcb", "SDL_VIDEODRIVER": "x11",
+           "CLUTTER_BACKEND": "x11"}
+# A nested shell renders with Mesa: gnome-shell crashes on the GL of libhybris
+NESTED_ENV = {"__EGL_VENDOR_LIBRARY_FILENAMES": "/usr/share/glvnd/egl_vendor.d/50_mesa.json"}
+# Puts the nested shell's window fullscreen on the monitor; how long it waits for the window
+FULLSCREEN_TOOL = "/usr/lib/plinius-desktop/plinius-desktop-fullscreen"
+FULLSCREEN_WAIT = 60
 
 
 def log(*args):
@@ -103,6 +127,12 @@ class Session:
         self.waybar = None
         self.apps_menu = None
         self.notifications = None
+        # On a monitor: wl-mirror, or an X session and its Xwayland; what the monitor shows
+        self.mirror = None
+        self.xwayland = None
+        self.x_session = None
+        self.fullscreen = None
+        self.shown = None
         self.output = None
         self.inhibitor = None
         self.notification = 0
@@ -348,35 +378,167 @@ class Session:
             with open(common.MONITOR_FILE, "w") as f:
                 f.write(self.output)
             log("monitor", self.output)
-            self.start_desktop()
-            # The sound as set for the desktop: to the monitor (its sink, when the phone's audio
-            # can play there), else it stays on the phone
-            if common.load()["sound"] == "desktop":
-                common.set_sound("desktop")
+            self.start_monitor(outs)
         if self.output is not None:
             self.place_monitor(outs)
 
-    def end_desktop(self):
-        """The bar, its menus and the notifications go; the session waits for the next monitor."""
-        common.close_all_menus()
-        processes = (self.waybar, self.apps_menu, self.notifications,
-                     getattr(self, "monitor_process", None))
+    def start_monitor(self, outs=None):
+        """What the monitor shows, as GNOME Settings › Displays sets it; then the sound as set
+        for the desktop: to the monitor (its sink, when the phone's audio can play there), else
+        it stays on the phone."""
+        self.shown = common.monitor_setup()
+        mode, name = self.shown
+        session = common.find_session(name)
+        if mode == "mirror":
+            self.start_mirror(common.outputs() if outs is None else outs)
+        elif session is not None and session["wayland"]:
+            self.start_nested_session(session)
+        elif session is not None and self.start_x_session(session):
+            pass
+        else:
+            if name != "phosh":
+                log("session", name, "cannot be shown, the desktop instead")
+            self.start_desktop()
+        if common.load()["sound"] == "desktop":
+            common.set_sound("desktop")
+
+    def start_mirror(self, outs):
+        """The phone's screen on the monitor, turned and scaled to fit (wl-mirror, through
+        phoc's screencopy as wayvnc)."""
+        panel = common.panel_output(outs)
+        if panel is None:
+            log("mirror: no panel in", list(outs))
+            return
+        log("mirror", panel, "on", self.output)
+        self.mirror = subprocess.Popen(["wl-mirror", "--fullscreen-output", self.output, panel])
+
+    def start_x_session(self, session):
+        """An X session on the monitor only: a rootful Xwayland fullscreen there, the session
+        on a bus of its own (its services do not meet Phosh's). False when Xwayland does not
+        come up. Its buffers go through shared memory: glamor (GL through libhybris) aborts
+        Xwayland on the phone."""
+        read_end, write_end = os.pipe()
+        try:
+            self.xwayland = subprocess.Popen(
+                ["Xwayland", "-displayfd", str(write_end), "-shm", "-fullscreen", "-output",
+                 self.output, "-hidpi", "-noreset", "-nolisten", "tcp"], pass_fds=(write_end,))
+        except OSError as error:
+            log("Xwayland:", error)
+            os.close(read_end)
+            os.close(write_end)
+            return False
+        os.close(write_end)
+        number = read_display(read_end, XWAYLAND_WAIT)
+        if number is None:
+            log("Xwayland told no display")
+            self.stop_processes([self.xwayland])
+            self.xwayland = None
+            return False
+        env = {k: v for k, v in os.environ.items() if k not in PHONE_ENV}
+        env.update(X11_ENV)
+        config_dirs = os.environ.get("XDG_CONFIG_DIRS") or "/etc/xdg"
+        hidden = hide_autostarts(os.path.join(common.SCREEN_DIR, "xsession-xdg"),
+                                 session["desktop_names"], config_dirs.split(":"))
+        env["XDG_CONFIG_DIRS"] = f"{hidden}:{XSESSION_CONFIG}:{config_dirs}"
+        env.update(DISPLAY=f":{number}", XDG_SESSION_TYPE="x11",
+                   XDG_SESSION_DESKTOP=session["name"], DESKTOP_SESSION=session["name"])
+        if session["desktop_names"]:
+            env["XDG_CURRENT_DESKTOP"] = session["desktop_names"]
+        log("session", session["name"], "on", f":{number}")
+        self.x_session = subprocess.Popen(["dbus-run-session", "--", "sh", "-c", session["exec"]],
+                                          env=env, start_new_session=True)
+        threading.Thread(target=self.watch_x_session, args=(self.x_session,), daemon=True).start()
+        return True
+
+    def start_nested_session(self, session):
+        """A Wayland session in a window of phoc's (GNOME's shell in mutter-devkit), on a bus of
+        its own: it would take the names Phosh has on the phone's bus. The window goes
+        fullscreen on the monitor when it comes."""
+        env = dict(os.environ)
+        env.update(NESTED_ENV)
+        env.update(XDG_SESSION_DESKTOP=session["name"], DESKTOP_SESSION=session["name"],
+                   XDG_CURRENT_DESKTOP=session["desktop_names"])
+        log("session", session["name"], "nested")
+        self.x_session = subprocess.Popen(["dbus-run-session", "--", "sh", "-c", session["exec"]],
+                                          env=env, start_new_session=True)
+        self.fullscreen = subprocess.Popen([FULLSCREEN_TOOL, session["window"], self.output,
+                                            str(FULLSCREEN_WAIT)])
+        threading.Thread(target=self.watch_x_session, args=(self.x_session,), daemon=True).start()
+
+    def watch_x_session(self, process):
+        """Logging out of the session ends it: the monitor shows the desktop then."""
+        process.wait()
+        self.events.put({"method": "session-ended", "process": process})
+
+    def session_ended(self, process):
+        if process is not self.x_session or self.output is None:
+            return
+        log("session ended")
+        self.stop_monitor()
+        self.shown = ("desktop", "phosh")
+        self.start_desktop()
+
+    def watch_setup(self):
+        """gsettings monitor prints a line per change of the monitor's settings."""
+        source = Gio.SettingsSchemaSource.get_default()
+        schema = source.lookup(common.SCHEMA, True) if source is not None else None
+        if schema is None or not schema.has_key("monitor-mode"):
+            return
+        with subprocess.Popen(["gsettings", "monitor", common.SCHEMA],
+                              stdout=subprocess.PIPE, text=True) as monitor:
+            self.setup_process = monitor
+            for line in monitor.stdout:
+                if line.startswith("monitor-"):
+                    self.events.put({"method": "setup-changed"})
+
+    def follow_setup(self):
+        """A new setting for the monitor shows at once."""
+        if self.output is None or common.monitor_setup() == self.shown:
+            return
+        log("monitor setting", common.monitor_setup())
+        self.stop_monitor()
+        self.start_monitor()
+
+    def stop_processes(self, processes):
+        processes = [p for p in processes if p]
         for process in processes:
-            if process and process.poll() is None:
+            if process.poll() is None:
                 process.terminate()
         for process in processes:
-            if process:
-                try:
-                    process.wait(timeout=3)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-        self.waybar = self.apps_menu = self.notifications = self.monitor_process = None
-        for path in (common.MONITOR_FILE, self.bar_config()):
             try:
-                os.unlink(path)
+                process.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                process.kill()
+
+    def stop_monitor(self):
+        """What the monitor shows goes: the bar, its menus and the notifications, the mirror,
+        the session of its own (its whole process group), its Xwayland or the helper that makes
+        its window fullscreen."""
+        common.close_all_menus()
+        if self.x_session and self.x_session.poll() is None:
+            try:
+                os.killpg(self.x_session.pid, signal.SIGTERM)
             except OSError:
                 pass
+        self.stop_processes([self.waybar, self.apps_menu, self.notifications,
+                             getattr(self, "monitor_process", None), self.mirror,
+                             self.fullscreen, self.x_session, self.xwayland])
+        self.waybar = self.apps_menu = self.notifications = self.monitor_process = None
+        self.mirror = self.fullscreen = self.x_session = self.xwayland = None
+        try:
+            os.unlink(self.bar_config())
+        except OSError:
+            pass
+
+    def end_desktop(self):
+        """The monitor is gone: the session waits for the next one."""
+        self.stop_monitor()
+        try:
+            os.unlink(common.MONITOR_FILE)
+        except OSError:
+            pass
         self.output = None
+        self.shown = None
 
     # -- Standby --------------------------------------------------------------------------
 
@@ -461,15 +623,21 @@ class Session:
     def run_monitor(self):
         """For the whole phone session: the desktop on each monitor that comes, until stopped."""
         threading.Thread(target=self.watch_monitors, daemon=True).start()
+        threading.Thread(target=self.watch_setup, daemon=True).start()
         # A monitor that was there before this started, before any event
         self.follow_monitor()
         while True:
-            name = self.events.get().get("method")
+            event = self.events.get()
+            name = event.get("method")
             if name == "stop":
                 log(name)
                 return 0
             if name == "monitors-changed":
                 self.follow_monitor()
+            elif name == "setup-changed":
+                self.follow_setup()
+            elif name == "session-ended":
+                self.session_ended(event["process"])
             elif name == "bar-moved":
                 self.move_bar()
 
@@ -537,9 +705,10 @@ class Session:
         """In reverse order; each step goes on after a failure of the one before."""
         self.stopping.set()
         if self.mode == "monitor":
-            monitors = getattr(self, "monitors_process", None)
-            if monitors and monitors.poll() is None:
-                monitors.terminate()
+            for watcher in (getattr(self, "monitors_process", None),
+                            getattr(self, "setup_process", None)):
+                if watcher and watcher.poll() is None:
+                    watcher.terminate()
             self.end_desktop()
             return
         for process in (self.waybar, self.apps_menu, self.notifications, self.wayvnc,
@@ -572,6 +741,65 @@ class Session:
             # The TV leaves the desktop over VNC: the sound goes back where that desktop has it
             common.drop_tv_sink(common.load()["sound"])
         self.unnotify()
+
+
+def hide_autostarts(base, desktop_names, config_dirs):
+    """base/autostart hides every autostart entry of config_dirs that is not meant for the X
+    session (OnlyShowIn without one of its desktop_names): the phone's own services (Calls,
+    Chatty, the calendar's alarms, the search, the location agent) run in Phosh's session, a
+    second one on the X session's bus would ring, notify and index twice; GNOME's folder
+    renaming would rename the phone's folders. Returns base, first in XDG_CONFIG_DIRS."""
+    import configparser
+    import shutil
+    names = {n for n in desktop_names.split(":") if n}
+    autostart = os.path.join(base, "autostart")
+    shutil.rmtree(base, ignore_errors=True)
+    os.makedirs(autostart)
+    # The first directory with an entry's name decides for it, as for the autostart itself
+    seen = set()
+    for directory in config_dirs:
+        try:
+            files = sorted(os.listdir(os.path.join(directory, "autostart")))
+        except OSError:
+            continue
+        for name in files:
+            if not name.endswith(".desktop") or name in seen:
+                continue
+            seen.add(name)
+            parser = configparser.ConfigParser(interpolation=None, strict=False)
+            try:
+                parser.read(os.path.join(directory, "autostart", name), encoding="utf-8")
+                only = parser.get("Desktop Entry", "OnlyShowIn", fallback="")
+            except (configparser.Error, UnicodeDecodeError):
+                only = ""
+            if names & set(only.split(";")) and name not in ALWAYS_HIDDEN:
+                continue
+            with open(os.path.join(autostart, name), "w") as f:
+                f.write("[Desktop Entry]\nType=Application\nHidden=true\n")
+    return base
+
+
+def read_display(fd, timeout):
+    """The display number Xwayland writes to -displayfd once it takes clients; None when it ends
+    or says nothing in time. Closes fd."""
+    import select
+    data = b""
+    deadline = time.monotonic() + timeout
+    try:
+        while not data.endswith(b"\n"):
+            left = deadline - time.monotonic()
+            if left <= 0 or not select.select([fd], [], [], left)[0]:
+                return None
+            chunk = os.read(fd, 16)
+            if not chunk:
+                return None
+            data += chunk
+    finally:
+        os.close(fd)
+    try:
+        return int(data)
+    except ValueError:
+        return None
 
 
 def wanted_scale(mode, settings):

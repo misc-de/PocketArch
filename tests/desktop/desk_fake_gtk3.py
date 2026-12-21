@@ -116,7 +116,10 @@ class Toolkit:
         return types.SimpleNamespace(
             Display=DisplayClass, Screen=ScreenClass, Cursor=Cursor,
             KEY_Escape=0xff1b, KEY_Return=0xff0d,
-            EventMask=types.SimpleNamespace(BUTTON_PRESS_MASK=1 << 8, TOUCH_MASK=1 << 22))
+            EventMask=types.SimpleNamespace(BUTTON_PRESS_MASK=1 << 8, BUTTON_RELEASE_MASK=1 << 9,
+                                            TOUCH_MASK=1 << 22),
+            EventType=types.SimpleNamespace(TOUCH_BEGIN="touch-begin", TOUCH_UPDATE="touch-update",
+                                            TOUCH_END="touch-end"))
 
     def _shell(self):
         tk = self

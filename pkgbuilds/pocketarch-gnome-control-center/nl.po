@@ -6031,3 +6031,94 @@ msgstr "_Juridische informatie"
 #: cc-plinius-legal.c
 msgid "Licenses and source code"
 msgstr "Licenties en broncode"
+
+#: cc-plinius-external-display.c
+msgid "Phone Display"
+msgstr "Telefoonscherm"
+
+#: cc-plinius-external-display.c
+msgid "External Display"
+msgstr "Extern scherm"
+
+#: cc-plinius-external-display.c
+msgid "Not connected"
+msgstr "Niet aangesloten"
+
+#: cc-plinius-external-display.c
+msgid "No Monitor Connected"
+msgstr "Geen monitor aangesloten"
+
+#: cc-plinius-external-display.c
+msgid "Connect a monitor to the phone's USB-C port"
+msgstr "Sluit een monitor aan op de USB-C-poort van de telefoon"
+
+#: cc-plinius-external-display.c
+msgid "Display Mode"
+msgstr "Weergavemodus"
+
+#: cc-plinius-external-display.c
+msgid "Own Screen"
+msgstr "Eigen scherm"
+
+#: cc-plinius-external-display.c
+msgid "A desktop of its own on the monitor, the phone keeps its screen"
+msgstr "Een eigen bureaublad op de monitor, de telefoon houdt zijn scherm"
+
+#: cc-plinius-external-display.c
+msgid "Mirror"
+msgstr "Spiegelen"
+
+#: cc-plinius-external-display.c
+msgid "The phone's screen, turned to fit the monitor"
+msgstr "Het scherm van de telefoon, gedraaid om op de monitor te passen"
+
+#: cc-plinius-external-display.c
+msgid "Desktop"
+msgstr "Bureaublad"
+
+#: cc-plinius-external-display.c
+msgid "What the monitor shows as a screen of its own"
+msgstr "Wat de monitor als eigen scherm toont"
+
+#: cc-plinius-external-display.c
+msgid "The phone's apps with a taskbar"
+msgstr "De apps van de telefoon met een taakbalk"
+
+#: cc-plinius-external-display.c
+msgid "Installed when chosen"
+msgstr "Wordt geïnstalleerd bij keuze"
+
+#: cc-plinius-external-display.c
+#. TRANSLATORS: %s is a desktop's name, GNOME or XFCE
+#, c-format
+msgid "Install %s?"
+msgstr "%s installeren?"
+
+#: cc-plinius-external-display.c
+#. TRANSLATORS: %s is a desktop's name, GNOME or XFCE
+#, c-format
+msgid "%s is downloaded from the package server and installed. Then the monitor shows it, the phone keeps Phosh."
+msgstr "%s wordt van de pakketserver gedownload en geïnstalleerd. Daarna toont de monitor het, de telefoon houdt Phosh."
+
+#: cc-plinius-external-display.c
+msgid "_Install"
+msgstr "_Installeren"
+
+#: cc-plinius-external-display.c
+msgid "Installing…"
+msgstr "Installeren…"
+
+#: cc-plinius-external-display.c
+#, c-format
+msgid "%s Not Installed"
+msgstr "%s niet geïnstalleerd"
+
+#: 0129-display-Phone-Display-and-External-Display-on-a-phone-with-a-port.patch
+#. TRANSLATORS: a monitor's resolution and refresh rate, e.g. "2560 × 1440, 60 Hz"
+#, c-format
+msgid "%d × %d, %.0f Hz"
+msgstr "%d × %d, %.0f Hz"
+
+#: cc-plinius-external-display.c
+msgid "Drawn by the processor, slower than Phosh"
+msgstr "Getekend door de processor, trager dan Phosh"

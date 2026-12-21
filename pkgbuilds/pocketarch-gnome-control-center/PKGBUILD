@@ -3,7 +3,7 @@
 
 pkgname=pocketarch-gnome-control-center
 pkgver=51.2.1
-pkgrel=70
+pkgrel=71
 pkgdesc="GNOME Settings with the Plinius settings built in"
 url="https://apps.gnome.org/Settings/"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
@@ -312,6 +312,9 @@ source=(
 	# About: Legal Notices, the licenses of PocketArch and of every installed package
 	cc-plinius-legal.c cc-plinius-legal.h
 	0128-about-Legal-Notices.patch
+	# Displays: "Phone Display" and "External Display" on a phone with a port for a monitor
+	cc-plinius-external-display.c cc-plinius-external-display.h
+	0129-display-Phone-Display-and-External-Display-on-a-phone-with-a-port.patch
 	click.ogg hum.ogg string.ogg swing.ogg
 )
 sha256sums=('SKIP'
@@ -474,14 +477,14 @@ sha256sums=('SKIP'
 	'ba916bba4c8ad3a428904544d162a979f31f2f3a4582b1c769e3d59aeec4fa18'
 	'cf2e15228ce733f39c1a4134512a8ba3830da222d63093e52341838670009deb'
 	'122f061952866892f077395ac086969715678980fc439ee1cb8a5852a33091ce'
-	'3c86a6f03df8556ef0db512f678e054b80a82c7cedbb30170ca9ccd68268f743'
-	'930a27a8094ac6a145db9114ff4c44523bfa489ddc0d5d3c550bc78bf73c4812'
-	'ec0582a7deaa6371b7496bb5a18c68255af0276fe3b21219df11331363ebe0d4'
-	'0b69f69ab69feb8d8941bdee4131ed8cb222414681fa2a31c9475e1534dda636'
-	'0814d0a98fc46a1e3437fe5d82a284fb7bfcbda07d9327193b19f39021b32df1'
-	'b3e770ed5e66ae052673c69922c857ad32088a9e453e70967af1795ba30d3fe9'
-	'5b169e60347e89b61032bdeb3c4236bdae6cb55815a3fc15806e587792aaf0fb'
-	'229d388b67c9e4d8fb62b88fd23ddda029d86e1e8258f813e2220371db13f087'
+	'3091a3d3452473bee44151d4e72122986ccd9935ddcb90337bda3f0c608905af'
+	'53fe26cee329d4e3f02ddee2c5239e0b6505cf0fb89be9fe74e27bdaddef23ac'
+	'986bc5d7ca647c4d4ac46b505eeb88e42c3e7b75e6ff9a39bb349c42621fb40c'
+	'4bf8602f4fea6413eafa33ddac40e087abc584ca96bd42305af62957279d55ca'
+	'1658253ab0fd978d02079282303d22b02a9608721e34cb9452cc8533265075d4'
+	'903db232ba41808e4fb4b98ce38017d3529881e4e3f6be2291964968773ffda0'
+	'00794993cc2569f7f38750e578aec55001ccd975c0d9ef93f381a8a00ca82d90'
+	'd9be1d69ee767fd0520bb2aee0a550218d886bf5262a2253bf53fdd544442a87'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
 	'cd363ab9e113fd69f654a4a4805dffd09dbbbcf6a08f0df78bb337305653cafa'
 	'b238880a59c73f259d9e46de6dd085459f2c4c5eed3c0d54b2590d516eafd9a8'
@@ -597,6 +600,9 @@ sha256sums=('SKIP'
 	'982240197123b43bd2ac2b18f64c02bf574f73c5860111340738d918d0c1a9dd'
 	'da0a2effc28923d0b5dde93de17af3c25ea70e2466699a855cef5eef7c69bb85'
 	'4a4532334c91f59979057a8e9096b95a1142356cc98b41eefcdff9399fdb2efe'
+	'f7a7e7826f79fe68e8cc7f7dc82af20f0c9b95030a9d1a376fb8d284698d4541'
+	'a5761fea0e7efad6289ab8aeb875117ff604753408a71a31a807ba8e50de1296'
+	'b1afbf027aacab4d920128d0c2f3b7ca618b539671048735390d3337a7dca9e3'
 	'd0d4b1211d055e397174def66dd3cda081143cbe40942dc1b5d4b439aaca7f0e'
 	'31f325f15d48f53fad46e2b2f31900909c64729d5c8d9999713a0766d57807b4'
 	'f2417266f9905245871121e410dcae026a723dc2d99321129c49f270f5f52da2'
@@ -1033,6 +1039,12 @@ prepare() {
 	# changes on GitHub and the license texts on the phone
 	cp "$srcdir"/cc-plinius-legal.{c,h} panels/system/
 	patch -Np1 -i "$srcdir/0128-about-Legal-Notices.patch"
+	# Displays on a phone with a DisplayPort or HDMI connector: two rows, the phone's own settings
+	# and the monitor's page (what it shows: a screen of its own with Phosh's apps or an X
+	# session, XFCE installed when chosen, or the phone's screen mirrored); pocketarch-desktop's
+	# org.plinius.desktop keys, plinius-desktop-session shows it. Other phones keep GNOME's page.
+	cp "$srcdir"/cc-plinius-external-display.{c,h} panels/display/
+	patch -Np1 -i "$srcdir/0129-display-Phone-Display-and-External-Display-on-a-phone-with-a-port.patch"
 	sed -i 's/^Icon=org\.gnome\.Settings-wellbeing-symbolic$/Icon=org.gnome.Settings-screen-time-symbolic/' \
 		panels/wellbeing/gnome-wellbeing-panel.desktop.in
 	grep -qx 'Icon=org.gnome.Settings-screen-time-symbolic' panels/wellbeing/gnome-wellbeing-panel.desktop.in

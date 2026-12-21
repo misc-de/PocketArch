@@ -6481,3 +6481,94 @@ msgstr ""
 #: cc-plinius-legal.c
 msgid "Licenses and source code"
 msgstr ""
+
+#: cc-plinius-external-display.c
+msgid "Phone Display"
+msgstr ""
+
+#: cc-plinius-external-display.c
+msgid "External Display"
+msgstr ""
+
+#: cc-plinius-external-display.c
+msgid "Not connected"
+msgstr ""
+
+#: cc-plinius-external-display.c
+msgid "No Monitor Connected"
+msgstr ""
+
+#: cc-plinius-external-display.c
+msgid "Connect a monitor to the phone's USB-C port"
+msgstr ""
+
+#: cc-plinius-external-display.c
+msgid "Display Mode"
+msgstr ""
+
+#: cc-plinius-external-display.c
+msgid "Own Screen"
+msgstr ""
+
+#: cc-plinius-external-display.c
+msgid "A desktop of its own on the monitor, the phone keeps its screen"
+msgstr ""
+
+#: cc-plinius-external-display.c
+msgid "Mirror"
+msgstr ""
+
+#: cc-plinius-external-display.c
+msgid "The phone's screen, turned to fit the monitor"
+msgstr ""
+
+#: cc-plinius-external-display.c
+msgid "Desktop"
+msgstr ""
+
+#: cc-plinius-external-display.c
+msgid "What the monitor shows as a screen of its own"
+msgstr ""
+
+#: cc-plinius-external-display.c
+msgid "The phone's apps with a taskbar"
+msgstr ""
+
+#: cc-plinius-external-display.c
+msgid "Installed when chosen"
+msgstr ""
+
+#: cc-plinius-external-display.c
+#. TRANSLATORS: %s is a desktop's name, GNOME or XFCE
+#, c-format
+msgid "Install %s?"
+msgstr ""
+
+#: cc-plinius-external-display.c
+#. TRANSLATORS: %s is a desktop's name, GNOME or XFCE
+#, c-format
+msgid "%s is downloaded from the package server and installed. Then the monitor shows it, the phone keeps Phosh."
+msgstr ""
+
+#: cc-plinius-external-display.c
+msgid "_Install"
+msgstr ""
+
+#: cc-plinius-external-display.c
+msgid "Installing…"
+msgstr ""
+
+#: cc-plinius-external-display.c
+#, c-format
+msgid "%s Not Installed"
+msgstr ""
+
+#: 0129-display-Phone-Display-and-External-Display-on-a-phone-with-a-port.patch
+#. TRANSLATORS: a monitor's resolution and refresh rate, e.g. "2560 × 1440, 60 Hz"
+#, c-format
+msgid "%d × %d, %.0f Hz"
+msgstr ""
+
+#: cc-plinius-external-display.c
+msgid "Drawn by the processor, slower than Phosh"
+msgstr ""

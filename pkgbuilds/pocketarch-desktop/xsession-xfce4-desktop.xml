@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Plinius: XFCE's desktop on a monitor at the phone's port (plinius-desktop-session) shows no
+     icons for the phone's own partitions (modem firmware, logs, Android's) and its root file
+     system: only the home folder and the trash. A default, what the person sets wins. -->
+<channel name="xfce4-desktop" version="1.0">
+  <property name="desktop-icons" type="empty">
+    <property name="file-icons" type="empty">
+      <property name="show-removable" type="bool" value="false"/>
+      <property name="show-filesystem" type="bool" value="false"/>
+    </property>
+  </property>
+</channel>

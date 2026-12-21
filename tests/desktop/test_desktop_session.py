@@ -71,6 +71,7 @@ def session(mod, tmp_path, monkeypatch):
     s.events = queue.Queue()
     s.bus = s.system_bus = None
     s.wayvnc = s.waybar = s.apps_menu = s.notifications = s.output = s.inhibitor = None
+    s.mirror = s.xwayland = s.x_session = s.fullscreen = s.shown = None
     s.notification = 0
     s.mode, s.owner, s.tv_sound = "vnc", False, False
     s.stopping = Stopping()
@@ -1104,6 +1105,7 @@ def monitor(session, mod, monkeypatch):
     monkeypatch.setattr(mod.common, "run", lambda cmd: session.log.append(cmd))
     monkeypatch.setattr(mod.common, "load", lambda: {"sound": "phone"})
     monkeypatch.setattr(mod.common, "set_sound", lambda target: session.log.append(("sound", target)))
+    monkeypatch.setattr(mod.common, "monitor_setup", lambda: ("desktop", "phosh"))
     return session
 
 
@@ -1179,6 +1181,384 @@ def test_place_monitor_needs_the_monitor_switched_on(monitor, mod):
     assert monitor.log == []
 
 
+# What the monitor shows (GNOME Settings › Displays)
+
+XFCE = {"name": "xfce", "exec": "startxfce4", "desktop_names": "XFCE", "wayland": False}
+GNOME = {"name": "gnome", "exec": "gnome-shell --devkit --no-x11", "desktop_names": "GNOME",
+         "wayland": True, "window": "org.gnome.Mutter.Mdk"}
+
+
+@pytest.fixture
+def shows(monitor, mod, monkeypatch):
+    """start_monitor's choices recorded; the monitor is DP-1."""
+    monitor.output = "DP-1"
+    monitor.start_mirror = lambda outs: monitor.log.append(("mirror", sorted(outs)))
+    monitor.start_x_session = lambda session: monitor.log.append(("x", session["name"])) or True
+    monitor.start_nested_session = lambda session: monitor.log.append(("nested", session["name"]))
+    return monitor
+
+
+@pytest.mark.parametrize("setup, found, shown", [
+    (("desktop", "phosh"), None, ["desktop"]),
+    (("mirror", "phosh"), None, [("mirror", ["DP-1", "DSI-1", "Virtual-1", "Virtual-2"])]),
+    # Mirroring wins over the session set for a screen of its own
+    (("mirror", "xfce"), XFCE, [("mirror", ["DP-1", "DSI-1", "Virtual-1", "Virtual-2"])]),
+    (("desktop", "xfce"), XFCE, [("x", "xfce")]),
+    (("desktop", "gnome"), GNOME, [("nested", "gnome")]),
+    (("mirror", "gnome"), GNOME, [("mirror", ["DP-1", "DSI-1", "Virtual-1", "Virtual-2"])]),
+    # A session that is gone (removed, or a Wayland one): the desktop
+    (("desktop", "plasma"), None, ["desktop"]),
+])
+def test_start_monitor_shows_what_is_set(shows, mod, monkeypatch, setup, found, shown):
+    monkeypatch.setattr(mod.common, "monitor_setup", lambda: setup)
+    monkeypatch.setattr(mod.common, "find_session", lambda name: found)
+    shows.start_monitor(ULTRA)
+    assert shows.log == shown and shows.shown == setup
+
+
+def test_start_monitor_falls_back_to_the_desktop_when_xwayland_fails(shows, mod, monkeypatch):
+    monkeypatch.setattr(mod.common, "monitor_setup", lambda: ("desktop", "xfce"))
+    monkeypatch.setattr(mod.common, "find_session", lambda name: XFCE)
+    shows.start_x_session = lambda session: shows.log.append("x") and False
+    shows.start_monitor(ULTRA)
+    assert shows.log == ["x", "desktop"]
+
+
+def test_start_monitor_asks_for_the_outputs_itself(shows, mod, monkeypatch):
+    monkeypatch.setattr(mod.common, "monitor_setup", lambda: ("mirror", "phosh"))
+    monkeypatch.setattr(mod.common, "outputs", lambda: {"DSI-1": ULTRA["DSI-1"]})
+    monkeypatch.setattr(mod.common, "load", lambda: {"sound": "desktop"})
+    shows.start_monitor()
+    # The sound follows in every mode: the monitor's sink
+    assert shows.log == [("mirror", ["DSI-1"]), ("sound", "desktop")]
+
+
+def test_start_mirror_puts_the_phone_s_panel_on_the_monitor(monitor, mod, monkeypatch):
+    monitor.output = "DP-1"
+    monkeypatch.setattr(mod.subprocess, "Popen", lambda cmd: monitor.log.append(cmd) or "wl-mirror")
+    monitor.start_mirror(ULTRA)
+    assert monitor.log == [["wl-mirror", "--fullscreen-output", "DP-1", "DSI-1"]]
+    assert monitor.mirror == "wl-mirror"
+
+
+def test_start_mirror_without_the_phone_s_panel(monitor, mod, monkeypatch):
+    monitor.output = "DP-1"
+    monkeypatch.setattr(mod.subprocess, "Popen", lambda cmd: pytest.fail("nothing to mirror"))
+    monitor.start_mirror({"DP-1": ULTRA["DP-1"], "HEADLESS-1": state()})
+    assert monitor.mirror is None
+
+
+class FakePopen:
+    """Xwayland tells its display through -displayfd (or not), the session only records."""
+    def __init__(self, log, number=b"7\n"):
+        self.log, self.number = log, number
+
+    def __call__(self, cmd, pass_fds=(), env=None, start_new_session=False):
+        self.log.append(cmd)
+        if cmd[0] == "Xwayland":
+            fd = int(cmd[cmd.index("-displayfd") + 1])
+            assert pass_fds == (fd,)
+            if self.number:
+                os.write(fd, self.number)
+            return Process(self.log, "Xwayland")
+        if env is not None:
+            self.env, self.new_session = env, start_new_session
+        return Process(self.log, cmd[0])
+
+
+def test_start_x_session_on_the_monitor_only(monitor, mod, monkeypatch):
+    monitor.output = "DP-1"
+    popen = FakePopen(monitor.log)
+    monkeypatch.setattr(mod.subprocess, "Popen", popen)
+    threads = []
+    monkeypatch.setattr(mod.threading, "Thread", lambda target, args, daemon: types.SimpleNamespace(
+        start=lambda: threads.append((target.__name__, args))))
+    for name, value in (("WAYLAND_DISPLAY", "wayland-0"), ("GDK_BACKEND", "wayland"),
+                        ("QT_QPA_PLATFORM", "wayland"), ("XDG_RUNTIME_DIR", "/run/user/32011"),
+                        ("XDG_MENU_PREFIX", "gnome-"), ("XDG_CONFIG_DIRS", "/etc/xdg")):
+        monkeypatch.setenv(name, value)
+    hidden = []
+    monkeypatch.setattr(mod, "hide_autostarts", lambda base, names, dirs: hidden.append((names, dirs)) or base)
+    assert monitor.start_x_session(XFCE) is True
+    xwayland = monitor.log[0]
+    assert xwayland[0] == "Xwayland" and xwayland[3:] == ["-shm", "-fullscreen", "-output", "DP-1",
+                                                          "-hidpi", "-noreset", "-nolisten", "tcp"]
+    assert monitor.log[1] == ["dbus-run-session", "--", "sh", "-c", "startxfce4"]
+    # Its programs go to its X server, not to phoc; a group of its own to end it whole
+    assert popen.new_session is True
+    assert {k: popen.env.get(k) for k in ("DISPLAY", "WAYLAND_DISPLAY", "GDK_BACKEND", "QT_QPA_PLATFORM",
+                                          "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP", "DESKTOP_SESSION",
+                                          "XDG_SESSION_DESKTOP", "XDG_RUNTIME_DIR", "XDG_MENU_PREFIX")} == {
+        "DISPLAY": ":7", "WAYLAND_DISPLAY": None, "GDK_BACKEND": "x11", "QT_QPA_PLATFORM": "xcb",
+        "XDG_SESSION_TYPE": "x11", "XDG_CURRENT_DESKTOP": "XFCE", "DESKTOP_SESSION": "xfce",
+        "XDG_SESSION_DESKTOP": "xfce", "XDG_RUNTIME_DIR": "/run/user/32011", "XDG_MENU_PREFIX": None}
+    # The phone's autostarts hidden from it, its own first in the config directories
+    base = os.path.join(mod.common.SCREEN_DIR, "xsession-xdg")
+    assert hidden == [("XFCE", ["/etc/xdg"])]
+    assert popen.env["XDG_CONFIG_DIRS"] == f"{base}:/usr/share/plinius-desktop/xsession:/etc/xdg"
+    assert threads == [("watch_x_session", (monitor.x_session,))]
+
+
+def test_start_x_session_without_desktop_names(monitor, mod, monkeypatch):
+    monitor.output = "DP-1"
+    popen = FakePopen(monitor.log)
+    monkeypatch.setattr(mod.subprocess, "Popen", popen)
+    monkeypatch.delenv("XDG_CONFIG_DIRS", raising=False)
+    monkeypatch.setattr(mod, "hide_autostarts", lambda base, names, dirs: base)
+    monkeypatch.setattr(mod.threading, "Thread", lambda **k: types.SimpleNamespace(start=lambda: None))
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "Phosh:GNOME")
+    assert monitor.start_x_session(dict(XFCE, desktop_names="")) is True
+    # The phone's own stays: the session has none of its own to say
+    assert popen.env["XDG_CURRENT_DESKTOP"] == "Phosh:GNOME"
+    # The XDG default without the variable
+    assert popen.env["XDG_CONFIG_DIRS"].endswith(":/etc/xdg")
+
+
+def test_start_nested_session_in_a_fullscreen_window(monitor, mod, monkeypatch):
+    monitor.output = "DP-1"
+    popen = FakePopen(monitor.log)
+    monkeypatch.setattr(mod.subprocess, "Popen", popen)
+    threads = []
+    monkeypatch.setattr(mod.threading, "Thread", lambda target, args, daemon: types.SimpleNamespace(
+        start=lambda: threads.append((target.__name__, args))))
+    for name, value in (("WAYLAND_DISPLAY", "wayland-0"), ("XDG_CURRENT_DESKTOP", "Phosh:GNOME"),
+                        ("XDG_MENU_PREFIX", "gnome-")):
+        monkeypatch.setenv(name, value)
+    monitor.start_nested_session(GNOME)
+    assert monitor.log == [
+        ["dbus-run-session", "--", "sh", "-c", "gnome-shell --devkit --no-x11"],
+        ["/usr/lib/plinius-desktop/plinius-desktop-fullscreen", "org.gnome.Mutter.Mdk", "DP-1", "60"]]
+    # Its window is phoc's: phoc's display stays, the shell renders with Mesa
+    assert popen.new_session is True
+    assert {k: popen.env.get(k) for k in ("WAYLAND_DISPLAY", "__EGL_VENDOR_LIBRARY_FILENAMES",
+                                          "XDG_CURRENT_DESKTOP", "DESKTOP_SESSION",
+                                          "XDG_SESSION_DESKTOP", "XDG_MENU_PREFIX")} == {
+        "WAYLAND_DISPLAY": "wayland-0",
+        "__EGL_VENDOR_LIBRARY_FILENAMES": "/usr/share/glvnd/egl_vendor.d/50_mesa.json",
+        "XDG_CURRENT_DESKTOP": "GNOME", "DESKTOP_SESSION": "gnome", "XDG_SESSION_DESKTOP": "gnome",
+        "XDG_MENU_PREFIX": "gnome-"}
+    # The phone's own environment is not changed
+    assert "__EGL_VENDOR_LIBRARY_FILENAMES" not in os.environ
+    assert monitor.x_session.name == "dbus-run-session"
+    assert monitor.fullscreen.name == "/usr/lib/plinius-desktop/plinius-desktop-fullscreen"
+    assert threads == [("watch_x_session", (monitor.x_session,))]
+
+
+def test_hide_autostarts_leaves_only_the_session_s_own(mod, tmp_path):
+    first, second = tmp_path / "first", tmp_path / "second"
+    for d in (first, second):
+        (d / "autostart").mkdir(parents=True)
+    (tmp_path / "third").mkdir()                                            # no autostart in it
+    entries = {
+        first / "autostart" / "sm.puri.Chatty-daemon.desktop": "[Desktop Entry]\nExec=chatty\n",
+        first / "autostart" / "xfsettingsd.desktop": "[Desktop Entry]\nOnlyShowIn=XFCE;\n",
+        first / "autostart" / "user-dirs-update-gtk.desktop":
+            "[Desktop Entry]\nOnlyShowIn=GNOME;LXDE;Unity;MATE;XFCE;\n",
+        first / "autostart" / "phosh-only.desktop": "[Desktop Entry]\nOnlyShowIn=Phosh;\n",
+        first / "autostart" / "broken.desktop": "no section [",
+        first / "autostart" / "latin1.desktop": b"[Desktop Entry]\nName=\xe9\n",
+        first / "autostart" / "README": "not an entry",
+        # The first directory decides: here meant for XFCE, below not
+        first / "autostart" / "mine.desktop": "[Desktop Entry]\nOnlyShowIn=XFCE;\n",
+        second / "autostart" / "mine.desktop": "[Desktop Entry]\nExec=mine\n",
+        second / "autostart" / "org.gnome.Calls-daemon.desktop": "[Desktop Entry]\nExec=gnome-calls\n",
+    }
+    for path, text in entries.items():
+        path.write_bytes(text) if isinstance(text, bytes) else path.write_text(text)
+    base = tmp_path / "hidden"
+    (base / "autostart").mkdir(parents=True)
+    (base / "autostart" / "old.desktop").write_text("from the session before")
+    assert mod.hide_autostarts(str(base), "XFCE", [str(first), str(second), str(tmp_path / "third")]) == str(base)
+    hidden = sorted(os.listdir(base / "autostart"))
+    # The phone's services and GNOME's folder renaming among them, XFCE's own not
+    assert hidden == ["broken.desktop", "latin1.desktop", "org.gnome.Calls-daemon.desktop",
+                      "phosh-only.desktop", "sm.puri.Chatty-daemon.desktop", "user-dirs-update-gtk.desktop"]
+    assert (base / "autostart" / "sm.puri.Chatty-daemon.desktop").read_text() == \
+        "[Desktop Entry]\nType=Application\nHidden=true\n"
+
+
+def test_hide_autostarts_without_desktop_names_hides_all(mod, tmp_path):
+    (tmp_path / "xdg" / "autostart").mkdir(parents=True)
+    (tmp_path / "xdg" / "autostart" / "a.desktop").write_text("[Desktop Entry]\nOnlyShowIn=XFCE;\n")
+    mod.hide_autostarts(str(tmp_path / "hidden"), "", [str(tmp_path / "xdg")])
+    assert os.listdir(tmp_path / "hidden" / "autostart") == ["a.desktop"]
+
+
+def test_start_x_session_when_xwayland_tells_no_display(monitor, mod, monkeypatch):
+    monitor.output = "DP-1"
+    monkeypatch.setattr(mod.subprocess, "Popen", FakePopen(monitor.log, number=b""))
+    monkeypatch.setattr(mod, "XWAYLAND_WAIT", 0.05)
+    assert monitor.start_x_session(XFCE) is False
+    assert monitor.log[1:] == [("terminate", "Xwayland")] and monitor.xwayland is None
+
+
+def test_start_x_session_without_xwayland(monitor, mod, monkeypatch):
+    monitor.output = "DP-1"
+    before = len(os.listdir("/proc/self/fd"))
+
+    def missing(cmd, **kwargs):
+        raise FileNotFoundError(cmd[0])
+    monkeypatch.setattr(mod.subprocess, "Popen", missing)
+    assert monitor.start_x_session(XFCE) is False
+    # The pipe for -displayfd is closed again
+    assert len(os.listdir("/proc/self/fd")) == before
+
+
+@pytest.mark.parametrize("writes, number", [
+    ([b"7\n"], 7),
+    ([b"1", b"2\n"], 12),       # in pieces
+    ([b"x\n"], None),
+    ([], None),                 # Xwayland ended without a word
+])
+def test_read_display(mod, writes, number):
+    read_end, write_end = os.pipe()
+    for data in writes:
+        os.write(write_end, data)
+    os.close(write_end)
+    assert mod.read_display(read_end, 1.0) == number
+    with pytest.raises(OSError):
+        os.fstat(read_end)
+
+
+def test_read_display_gives_up_in_time(mod):
+    read_end, write_end = os.pipe()
+    os.write(write_end, b"7")
+    assert mod.read_display(read_end, 0.05) is None
+    os.close(write_end)
+
+
+def test_read_display_with_no_time_left(mod, monkeypatch):
+    read_end, write_end = os.pipe()
+    os.write(write_end, b"7")
+    clock = iter([0.0, 0.0, 5.0])
+    monkeypatch.setattr(mod.time, "monotonic", lambda: next(clock))
+    assert mod.read_display(read_end, 1.0) is None
+    os.close(write_end)
+
+
+def test_watch_x_session_tells_when_it_ended(session):
+    process = types.SimpleNamespace(wait=lambda: 0)
+    session.watch_x_session(process)
+    assert session.events.get_nowait() == {"method": "session-ended", "process": process}
+
+
+def test_session_ended_shows_the_desktop(monitor):
+    monitor.output = "DP-1"
+    monitor.x_session = process = object()
+    monitor.shown = ("desktop", "xfce")
+    monitor.stop_monitor = lambda: monitor.log.append("stop")
+    monitor.session_ended(process)
+    assert monitor.log == ["stop", "desktop"] and monitor.shown == ("desktop", "phosh")
+
+
+def test_session_ended_of_an_old_session_or_without_the_monitor(monitor):
+    monitor.stop_monitor = lambda: monitor.log.append("stop")
+    monitor.output = "DP-1"
+    monitor.x_session = object()
+    monitor.session_ended(object())
+    monitor.output = None
+    monitor.session_ended(monitor.x_session)
+    assert monitor.log == []
+
+
+class MonitorSchema:
+    def __init__(self, keys):
+        self.keys = keys
+
+    def has_key(self, key):
+        return key in self.keys
+
+
+def test_watch_setup_follows_the_monitor_s_keys(session, mod, fake_bin, monkeypatch):
+    fake_bin.stub("gsettings", """
+echo "monitor-mode: 'mirror'"
+echo "bar-position: 'bottom'"
+echo "monitor-session: 'xfce'"
+""")
+    monkeypatch.setenv("PATH", fake_bin.env(isolated=True)["PATH"])
+    monkeypatch.setattr(mod, "Gio", fakes.Proxy(mod.Gio, SettingsSchemaSource=types.SimpleNamespace(
+        get_default=lambda: types.SimpleNamespace(lookup=lambda s, r: MonitorSchema({"monitor-mode"})))))
+    session.watch_setup()
+    assert fake_bin.calls("gsettings") == [["monitor", "org.plinius.desktop"]]
+    # The bar's edge is watch_bar_position's
+    assert [session.events.get_nowait() for _ in range(2)] == [{"method": "setup-changed"}] * 2
+    assert session.events.empty() and session.setup_process.returncode == 0
+
+
+@pytest.mark.parametrize("source", [
+    None,
+    types.SimpleNamespace(lookup=lambda s, r: None),
+    # An older pocketarch-desktop's schema, without the monitor's keys
+    types.SimpleNamespace(lookup=lambda s, r: MonitorSchema({"bar-position"})),
+])
+def test_watch_setup_without_the_keys(session, mod, fake_bin, monkeypatch, source):
+    fake_bin.stub("gsettings")
+    monkeypatch.setenv("PATH", fake_bin.env(isolated=True)["PATH"])
+    monkeypatch.setattr(mod, "Gio", fakes.Proxy(mod.Gio, SettingsSchemaSource=types.SimpleNamespace(
+        get_default=lambda: source)))
+    session.watch_setup()
+    assert fake_bin.calls("gsettings") == [] and session.events.empty()
+
+
+def test_follow_setup_shows_a_new_setting_at_once(monitor, mod, monkeypatch):
+    monitor.output = "DP-1"
+    monitor.shown = ("desktop", "phosh")
+    monkeypatch.setattr(mod.common, "monitor_setup", lambda: ("mirror", "phosh"))
+    monitor.stop_monitor = lambda: monitor.log.append("stop")
+    monitor.start_monitor = lambda: monitor.log.append("start")
+    monitor.follow_setup()
+    assert monitor.log == ["stop", "start"]
+
+
+@pytest.mark.parametrize("output, shown", [
+    (None, ("desktop", "phosh")),       # no monitor: it gets the setting when it comes
+    ("DP-1", ("desktop", "phosh")),     # unchanged (another key changed)
+])
+def test_follow_setup_leaves_it(monitor, output, shown):
+    monitor.output, monitor.shown = output, shown
+    monitor.stop_monitor = lambda: pytest.fail("nothing to change")
+    monitor.follow_setup()
+
+
+def test_stop_monitor_ends_the_x_session_whole(session, mod, monkeypatch):
+    log = []
+    session.mode = "monitor"
+    session.x_session = Process(log, "session")
+    session.x_session.pid = 4242
+    session.xwayland = Process(log, "Xwayland")
+    session.mirror = Process(log, "wl-mirror", running=False)
+    session.fullscreen = Process(log, "fullscreen")
+    killed = []
+    monkeypatch.setattr(mod.os, "killpg", lambda pid, sig: killed.append((pid, sig)))
+    monkeypatch.setattr(mod.common, "close_all_menus", lambda: log.append("menus"))
+    session.stop_monitor()
+    assert killed == [(4242, mod.signal.SIGTERM)]
+    assert log == ["menus", ("terminate", "fullscreen"), ("terminate", "session"),
+                   ("terminate", "Xwayland")]
+    assert session.x_session is session.xwayland is session.mirror is session.fullscreen is None
+
+
+def test_stop_monitor_when_the_session_group_is_gone(session, mod, monkeypatch):
+    log = []
+    session.x_session = Process(log, "session")
+    session.x_session.pid = 4242
+
+    def gone(pid, sig):
+        raise ProcessLookupError(pid)
+    monkeypatch.setattr(mod.os, "killpg", gone)
+    monkeypatch.setattr(mod.common, "close_all_menus", lambda: None)
+    session.stop_monitor()
+    assert log == [("terminate", "session")]
+
+
+def test_stop_monitor_leaves_an_ended_session_s_group(session, mod, monkeypatch):
+    session.x_session = Process([], "session", running=False)
+    monkeypatch.setattr(mod.os, "killpg", lambda pid, sig: pytest.fail("ended already"))
+    monkeypatch.setattr(mod.common, "close_all_menus", lambda: None)
+    session.stop_monitor()
+    assert session.x_session is None
+
+
 def test_end_desktop_takes_bar_menus_and_files_away(session, mod, monkeypatch):
     log = []
     session.mode = "monitor"
@@ -1191,10 +1571,12 @@ def test_end_desktop_takes_bar_menus_and_files_away(session, mod, monkeypatch):
     for name in ("monitor", "waybar-monitor.jsonc", "output", "waybar.jsonc"):
         open(os.path.join(mod.common.SCREEN_DIR, name), "w").close()
     monkeypatch.setattr(mod.common, "close_all_menus", lambda: log.append("menus"))
+    session.shown = ("desktop", "phosh")
     session.end_desktop()
     assert log == ["menus", ("terminate", "waybar"), ("terminate", "apps"), ("terminate", "gsettings"),
                    ("kill", "waybar")]
     assert session.output is None and session.waybar is None and session.monitor_process is None
+    assert session.shown is None
     # The virtual screen's files belong to VNC or the TV
     assert sorted(os.listdir(mod.common.SCREEN_DIR)) == ["output", "waybar.jsonc"]
 
@@ -1246,15 +1628,20 @@ def test_run_monitor_follows_the_monitors_until_stopped(session, mod, monkeypatc
     session.mode = "monitor"
     log = []
     session.watch_monitors = lambda: log.append("watch")
+    session.watch_setup = lambda: log.append("watch")
     session.follow_monitor = lambda: log.append("follow")
+    session.follow_setup = lambda: log.append("setup")
+    session.session_ended = lambda process: log.append(("ended", process))
     session.move_bar = lambda: log.append("move")
-    for event in ("bar-moved", "monitors-changed", "something-else", "stop"):
+    for event in ("bar-moved", "monitors-changed", "setup-changed", "something-else"):
         session.events.put({"method": event})
+    session.events.put({"method": "session-ended", "process": "xfce"})
+    session.events.put({"method": "stop"})
     monkeypatch.setattr(mod.signal, "signal", lambda *a: None)
     assert session.run() == 0
     # The monitor that was there before it started first, then the events in their order
-    assert log[0] == "watch" or log[1] == "watch"
-    assert [entry for entry in log if entry != "watch"] == ["follow", "move", "follow"]
+    assert [entry for entry in log if entry != "watch"] == ["follow", "move", "follow", "setup",
+                                                            ("ended", "xfce")]
 
 
 def test_stop_of_the_monitor_session_leaves_the_virtual_screen_alone(session, mod, monkeypatch):
@@ -1272,6 +1659,7 @@ def test_stop_of_the_monitor_session_after_gdbus_ended(session, mod, monkeypatch
     log = []
     session.mode = "monitor"
     session.monitors_process = Process(log, "gdbus", running=False)
+    session.setup_process = Process(log, "gsettings")
     session.end_desktop = lambda: log.append("end")
     session.stop()
-    assert log == ["end"]
+    assert log == [("terminate", "gsettings"), "end"]

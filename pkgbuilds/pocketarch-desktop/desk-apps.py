@@ -321,12 +321,13 @@ class Resident:
         for name in CARDS:
             self.card_module(name)
         self.catcher = common.click_catcher(self.monitor, self.hide)
-        for window in (self.catcher, self.menu):
-            # Clicks go through to the desktop below
-            window.input_shape_combine_region(cairo.Region())
         self.menu.card.set_opacity(0)
         GtkLayerShell.set_keyboard_mode(self.menu, GtkLayerShell.KeyboardMode.NONE)
         self.menu.show_all()
+        # Clicks go through to the desktop below. Only once the window is shown: GTK lost the
+        # region of a window it had not made yet, the invisible menu took clicks
+        for window in (self.catcher, self.menu):
+            window.input_shape_combine_region(cairo.Region())
         return False
 
     def card_module(self, name):

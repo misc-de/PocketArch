@@ -1,10 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Plinius: settings of the desktop over VNC (plinius-desktop) that GNOME Settings shows on the
-     Remote Access page; the session and the bar's menus follow them at once -->
+<!-- Plinius: settings of the desktop (plinius-desktop) that GNOME Settings shows: the bar on the
+     Remote Access page, the monitor at the phone's port on the Displays page; the sessions and
+     the bar's menus follow them at once -->
 <schemalist>
   <enum id="org.plinius.desktop.BarPosition">
     <value nick="top" value="0"/>
     <value nick="bottom" value="1"/>
+  </enum>
+  <enum id="org.plinius.desktop.MonitorMode">
+    <value nick="desktop" value="0"/>
+    <value nick="mirror" value="1"/>
   </enum>
   <schema id="org.plinius.desktop" path="/org/plinius/desktop/">
     <key name="bar-position" enum="org.plinius.desktop.BarPosition">
@@ -13,6 +18,23 @@
       <description>
         Where the bar with the apps button and the open windows sits on the desktop over VNC:
         along the top edge or along the bottom edge. The menus of the bar open at the same edge.
+      </description>
+    </key>
+    <key name="monitor-mode" enum="org.plinius.desktop.MonitorMode">
+      <default>'desktop'</default>
+      <summary>What a monitor at the phone's port shows</summary>
+      <description>
+        "desktop": a screen of its own with the desktop set in monitor-session, the phone keeps
+        Phosh. "mirror": the phone's screen, turned and scaled to fit the monitor.
+      </description>
+    </key>
+    <key name="monitor-session" type="s">
+      <default>'phosh'</default>
+      <summary>The desktop on a monitor of its own</summary>
+      <description>
+        "phosh": the phone's apps with a bar, as over VNC. Otherwise the name of a session file
+        without ".desktop" in /usr/share/xsessions or /usr/share/wayland-sessions (for example
+        "xfce"), started on the monitor only. A session that is gone counts as "phosh".
       </description>
     </key>
   </schema>

@@ -516,12 +516,17 @@ def resident_mod(apps_mod, common, monkeypatch):
 def test_resident_menu_warms_up_invisible_and_click_through(resident_mod, tk):
     resident = resident_mod.Resident(tk.monitors[1])
     menu = resident.menu
+    show_all = menu.show_all
+    menu.show_all = lambda: menu.calls.append(("show_all", ())) or show_all()
     assert resident.warm_up() is False
     catcher = by_namespace(tk, "plinius-desk-catcher")
     assert resident.warming and menu.shown and not resident.open
     for window in (catcher, menu):
         (region,), = window.called("input_shape_combine_region")
         assert isinstance(region, resident_mod.cairo.Region)
+    # The menu's region after it is shown: before, GTK would drop it
+    names = [name for name, _args in menu.calls]
+    assert names.index("show_all") < names.index("input_shape_combine_region")
     assert menu.card.called("set_opacity") == [(0,)]
     assert tk.placement(menu)["set_keyboard_mode"] == [("exclusive",), ("none",)]
     # Drawn once: it goes again, visible and clickable for the first real click
@@ -583,6 +588,8 @@ def test_resident_menu_closes_by_hiding(resident_mod, tk):
     # A click next to it, through the catcher
     resident.toggle()
     resident.catcher.emit("button-press-event", None)
+    assert resident.open
+    resident.catcher.emit("button-release-event", None)
     assert not resident.open
 
 
@@ -676,9 +683,18 @@ def test_click_catcher_covers_the_screen_and_reports_clicks(common, tk):
     assert place["set_monitor"] == [("monitor",)]
     assert window.called("set_visual") == [("rgba-visual",)] and window.shown
     assert window.called("add_events") == [(tk.gdk.EventMask.BUTTON_PRESS_MASK
+                                             | tk.gdk.EventMask.BUTTON_RELEASE_MASK
                                              | tk.gdk.EventMask.TOUCH_MASK,)]
+    # Only when the button or the finger comes up: hidden on the press, GTK would keep the
+    # press's grab on it and send it every later click of the process
     assert window.emit("button-press-event", "event") is True
-    assert window.emit("touch-event", "event") is True
+    assert clicks.calls == []
+    assert window.emit("button-release-event", "event") is True
+    assert clicks.calls == [()]
+    for kind in ("touch-begin", "touch-update"):
+        assert window.emit("touch-event", types.SimpleNamespace(type=kind)) is True
+    assert clicks.calls == [()]
+    assert window.emit("touch-event", types.SimpleNamespace(type="touch-end")) is True
     assert clicks.calls == [(), ()]
     # It draws nothing but clear pixels
     cr = []

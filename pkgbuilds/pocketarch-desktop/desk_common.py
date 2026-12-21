@@ -4,6 +4,7 @@ import configparser
 import gettext
 import json
 import os
+import shutil
 import subprocess
 import time
 
@@ -23,6 +24,18 @@ MONITOR_FILE = os.path.join(SCREEN_DIR, "monitor")
 # wlroots' names of the connectors a monitor is plugged into (DisplayPort over USB-C, HDMI); not
 # the phone's panel (DSI-, eDP-), the virtual screen (HEADLESS-) or writeback connectors (Virtual-)
 EXTERNAL_PREFIXES = ("DP-", "HDMI-", "DVI-")
+# The phone's own panel
+PANEL_PREFIXES = ("DSI-", "eDP-", "LVDS-")
+# X sessions a monitor may show instead of the bar's desktop (GNOME Settings › Displays lists
+# them), each in a rootful Xwayland of its own on the monitor
+XSESSIONS = "/usr/share/xsessions"
+# GNOME has no X session any more: its shell runs nested, in a window of phoc's (mutter-devkit,
+# installed from GNOME Settings › Displays) that is made fullscreen on the monitor
+GNOME_SHELL = "gnome-shell"
+MUTTER_DEVKIT = "/usr/lib/mutter-devkit"
+GNOME_SESSION = {"name": "gnome", "exec": "gnome-shell --devkit --no-x11",
+                 "desktop_names": "GNOME", "wayland": True, "window": "org.gnome.Mutter.Mdk"}
+MONITOR_MODES = ("desktop", "mirror")
 CLIENT_FILE = os.path.join(RUNTIME_DIR, "client")
 # The port wayvnc takes over from plinius-desktop.socket
 VNC_PORT = 5900
@@ -91,6 +104,51 @@ def bar_position():
         return "top"
     value = Gio.Settings.new(SCHEMA).get_string("bar-position")
     return value if value in BAR_POSITIONS else "top"
+
+
+def monitor_setup():
+    """(mode, session) for a monitor at the phone's port: ("desktop", "phosh") without the
+    schema or its keys (as their defaults)."""
+    from gi.repository import Gio
+    source = Gio.SettingsSchemaSource.get_default()
+    schema = source.lookup(SCHEMA, True) if source is not None else None
+    if schema is None or not schema.has_key("monitor-mode"):
+        return "desktop", "phosh"
+    settings = Gio.Settings.new(SCHEMA)
+    mode = settings.get_string("monitor-mode")
+    return (mode if mode in MONITOR_MODES else "desktop",
+            settings.get_string("monitor-session") or "phosh")
+
+
+def find_session(name):
+    """The session of that name a monitor can show: GNOME's nested shell, or an X session (its
+    file without ".desktop" in XSESSIONS): {"name", "exec", "desktop_names", "wayland"}; None
+    when there is none or its program is gone. Other Wayland sessions are compositors of their
+    own, a monitor of the phone's cannot show them."""
+    if not name or "/" in name or name == "phosh":
+        return None
+    if name == GNOME_SESSION["name"]:
+        if shutil.which(GNOME_SHELL) and os.access(MUTTER_DEVKIT, os.X_OK):
+            return dict(GNOME_SESSION)
+        return None
+    path = os.path.join(XSESSIONS, name + ".desktop")
+    parser = configparser.ConfigParser(interpolation=None, strict=False)
+    try:
+        parser.read(path, encoding="utf-8")
+        entry = parser["Desktop Entry"]
+    except (configparser.Error, KeyError, UnicodeDecodeError):
+        return None
+    command = entry.get("Exec", "").strip()
+    try_exec = entry.get("TryExec", "").strip()
+    if not command or (try_exec and not shutil.which(try_exec)):
+        return None
+    names = [n for n in entry.get("DesktopNames", "").split(";") if n]
+    return {"name": name, "exec": command, "desktop_names": ":".join(names), "wayland": False}
+
+
+def panel_output(outs):
+    """The phone's own panel among wlr-randr's outputs, None when it is not there."""
+    return next((name for name in outs if name.startswith(PANEL_PREFIXES)), None)
 
 
 def anchor_to_bar(window, side):
@@ -423,9 +481,15 @@ def click_catcher(monitor, on_click):
         return True
 
     window.connect("draw", draw)
-    window.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.TOUCH_MASK)
-    window.connect("button-press-event", lambda *a: on_click() or True)
-    window.connect("touch-event", lambda *a: on_click() or True)
+    window.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK
+                      | Gdk.EventMask.TOUCH_MASK)
+    # Closed when the button or finger comes up, not when it goes down: hidden on the press, the
+    # catcher would keep GTK's implicit grab of that press (its release never comes), and every
+    # later click of the process would go to it, a click on the menu closing it at once
+    window.connect("button-press-event", lambda *a: True)
+    window.connect("button-release-event", lambda *a: on_click() or True)
+    window.connect("touch-event",
+                   lambda w, event: (event.type == Gdk.EventType.TOUCH_END and on_click()) or True)
     window.show_all()
     return window
 
@@ -441,7 +505,9 @@ def outputs():
             result[current] = {"enabled": False, "position": None, "mode": None, "scale": None}
         elif current:
             text = line.strip()
-            if text.endswith("(current)") and " px" in text:
+            # "(current)", or with others: "(preferred, current)" (the phone's panel, a monitor)
+            flags = text[text.rfind("(") + 1:-1].split(", ") if text.endswith(")") else ()
+            if "current" in flags and " px" in text:
                 result[current]["mode"] = text.split(" px", 1)[0]
             elif text.startswith("Scale:"):
                 result[current]["scale"] = float(text.split(":", 1)[1])

@@ -112,7 +112,7 @@ def test_a_card_s_button_closes_it_but_not_the_process(resident_mod, cards, comm
     assert not resident.open and window.called("destroy") == [()] and tk.quits == 0
     # A click next to it, through the catcher
     resident.toggle("sound")
-    resident.catcher.emit("button-press-event", None)
+    resident.catcher.emit("button-release-event", None)
     assert not resident.open
 
 
