@@ -5573,8 +5573,8 @@ msgstr "Assistant vocal"
 msgid "Language Model"
 msgstr "Modèle de langage"
 
-msgid "Needs a language model"
-msgstr "Nécessite un modèle de langage"
+msgid "Waiting for a language model"
+msgstr "En attente d’un modèle de langage"
 
 msgid "Press the assistant button and speak"
 msgstr "Appuyez sur le bouton d’assistant et parlez"

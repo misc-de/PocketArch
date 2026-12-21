@@ -5598,8 +5598,8 @@ msgstr "Голосовой ассистент"
 msgid "Language Model"
 msgstr "Языковая модель"
 
-msgid "Needs a language model"
-msgstr "Нужна языковая модель"
+msgid "Waiting for a language model"
+msgstr "Ждёт языковую модель"
 
 msgid "Press the assistant button and speak"
 msgstr "Нажмите кнопку ассистента и говорите"

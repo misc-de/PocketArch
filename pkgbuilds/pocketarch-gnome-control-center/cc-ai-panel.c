@@ -7,14 +7,18 @@
  * - Voice Assistant: the switch enables the user unit plinius-ai-assistant.service and starts it
  *   ("systemctl --user enable --now"), off disables and stops it; the language model server
  *   (plinius-ai-llm.service, PartOf= the assistant) goes with it. Whether it is on is the link
- *   "systemctl enable" makes, checked without a process. Without a language model, switching it
- *   on offers the recommended one for download and switches the assistant on once it is there.
+ *   "systemctl enable" makes, checked without a process. It can be switched on before there is a
+ *   language model: both units then wait for one (ConditionPathExists= the link assistant.gguf),
+ *   and the button does what is set for it. Once a model is chosen or downloaded, the assistant
+ *   is restarted and is ready at once.
  * - Language Model, a page of its own: the models of the catalog below and model files of the
  *   user's own in ~/.local/share/plinius-ai/models. The one chosen is where the link assistant.gguf
- *   in that folder leads; choosing another sets the link anew and restarts the language model
- *   server if it runs. A catalog model is downloaded from Hugging Face at a fixed revision with
- *   curl, resumed where an earlier download stopped (<file>.part), and checked against its
- *   SHA-256 before it is put in place; it then becomes the one chosen. A model in the folder that
+ *   in that folder leads; choosing another sets the link anew and restarts the assistant if it is
+ *   on. A catalog model is downloaded from Hugging Face at a fixed revision with curl, resumed
+ *   where an earlier download stopped (<file>.part), and checked against its SHA-256 before it is
+ *   put in place; it then becomes the one chosen. The download belongs to the program, not to the
+ *   panel: it goes on when the panel is left, a panel opened again shows it and starts no second
+ *   one (two curl on one .part spoil the file), and curl ends with GNOME Settings. A model in the folder that
  *   is not chosen can be removed. Each shows the memory the assistant keeps with it while on: the
  *   model is locked in RAM, and about 2.7 GB more stay with it (its context, speech recognition,
  *   the voice).
@@ -37,7 +41,9 @@
 #include "config.h"
 
 #include <errno.h>
+#include <signal.h>
 #include <stdlib.h>
+#include <sys/prctl.h>
 #include <unistd.h>
 
 #include <adwaita.h>
@@ -55,7 +61,6 @@
 
 #define AI_SCHEMA "org.plinius.ai"
 #define UNIT "plinius-ai-assistant.service"
-#define LLM_UNIT "plinius-ai-llm.service"
 /* What the model needs besides its file while the assistant is on: context and buffers of the
  * language model, speech recognition, one voice (measured, docs/PLAN-KI.md) */
 #define EXTRA_BYTES (2.7 * 1000 * 1000 * 1000)
@@ -165,22 +170,27 @@ struct _CcAiPanel {
     AdwActionRow *progress_row;
     GtkProgressBar *bar;
 
-    /* Downloading a model */
-    const Model *busy;         /* NULL: no download */
-    gboolean enable_after;     /* switch the assistant on once it is there */
-    gboolean checking;         /* downloaded, its SHA-256 is computed */
-    gint checked_kib;          /* how far the check is, written by its thread */
-    GSubprocess *curl;
-    GCancellable *cancellable;
+    /* Shows the download (below) while there is one */
     guint poll_id;
-    gint64 rate_since;
-    guint64 rate_start;
 
     GSettings *settings;
     gboolean syncing; /* the rows are set from the system, not by the user */
 };
 
 G_DEFINE_TYPE (CcAiPanel, cc_ai_panel, CC_TYPE_PANEL)
+
+/* The download of a model: one at a time for the whole program, whichever panel started it. A panel
+ * opened again finds it here; two curl on one <file>.part would spoil the file. */
+static struct {
+    const Model *model;        /* NULL: no download */
+    gboolean checking;         /* downloaded, its SHA-256 is computed */
+    gint checked_kib;          /* how far the check is, written by its thread */
+    GSubprocess *curl;
+    GCancellable *cancellable;
+    gint64 rate_since;
+    guint64 rate_start;
+    CcAiPanel *panel;          /* the panel that shows it (weak), NULL while none is open */
+} download;
 
 static void sync_panel (CcAiPanel *self);
 static void rebuild_models (CcAiPanel *self);
@@ -393,9 +403,9 @@ sync_panel (CcAiPanel *self)
     self->syncing = TRUE;
 
     adw_switch_row_set_active (self->assistant_row, enabled);
-    /* Without a model, switching it on offers the recommended one */
-    if (!model)
-        adw_action_row_set_subtitle (ADW_ACTION_ROW (self->assistant_row), P_("Needs a language model"));
+    /* On without a model: it starts as soon as one is chosen or downloaded */
+    if (enabled && !model)
+        adw_action_row_set_subtitle (ADW_ACTION_ROW (self->assistant_row), P_("Waiting for a language model"));
     else if (enabled)
         adw_action_row_set_subtitle (ADW_ACTION_ROW (self->assistant_row), P_("Press the assistant button and speak"));
     else
@@ -465,56 +475,47 @@ set_assistant (CcAiPanel *self, gboolean on)
     g_subprocess_wait_check_async (process, NULL, systemctl_done_cb, g_object_ref (self));
 }
 
-static void ask_download (CcAiPanel *self, const Model *model, gboolean enable_after);
-
+/* Also without a model: the assistant then waits for one (ConditionPathExists=) */
 static void
 on_assistant_changed (CcAiPanel *self)
 {
     gboolean on = adw_switch_row_get_active (self->assistant_row);
-    g_autofree char *link = NULL;
-    g_autofree char *model = NULL;
 
     /* Set from the system (also late, as the switch passes it on): nothing to do */
     if (self->syncing || on == assistant_enabled ())
         return;
-
-    link = model_path ();
-    model = real_file (link);
-    if (on && model == NULL) {
-        /* Nothing to answer with yet: the switch stays off, the recommended model is offered */
-        sync_panel (self);
-        if (self->busy == NULL)
-            ask_download (self, &catalog[0], TRUE);
-        return;
-    }
     set_assistant (self, on);
 }
 
 /* ----- Language Model ----- */
 
 static void
-llm_restarted_cb (GObject *source, GAsyncResult *result, gpointer user_data)
+restarted_cb (GObject *source, GAsyncResult *result, gpointer user_data)
 {
     g_autoptr(GError) error = NULL;
 
     if (!g_subprocess_wait_check_finish (G_SUBPROCESS (source), result, &error))
-        g_warning ("Cannot restart the language model: %s", error->message);
+        g_warning ("Cannot restart the assistant: %s", error->message);
 }
 
-/* A model server that runs takes the new model only when it starts anew */
+/* The model server takes a new model only when it starts anew, and one that waited for a model
+ * starts only now: the assistant restarted brings it along (Wants=, PartOf=) and warms it up. Not
+ * on, nothing runs that needs it. */
 static void
-restart_llm (void)
+restart_assistant (void)
 {
     g_autoptr(GSubprocess) process = NULL;
     g_autoptr(GError) error = NULL;
 
+    if (!assistant_enabled ())
+        return;
     process = g_subprocess_new (G_SUBPROCESS_FLAGS_STDOUT_SILENCE | G_SUBPROCESS_FLAGS_STDERR_SILENCE, &error,
-                                "systemctl", "--user", "try-restart", LLM_UNIT, NULL);
+                                "systemctl", "--user", "restart", UNIT, NULL);
     if (process == NULL) {
         g_warning ("Cannot run systemctl: %s", error->message);
         return;
     }
-    g_subprocess_wait_check_async (process, NULL, llm_restarted_cb, NULL);
+    g_subprocess_wait_check_async (process, NULL, restarted_cb, NULL);
 }
 
 /* assistant.gguf leads to target from now on (replaced at once, never missing). A model file
@@ -542,7 +543,7 @@ choose_file (const char *target)
         g_unlink (next);
         return FALSE;
     }
-    restart_llm ();
+    restart_assistant ();
     return TRUE;
 }
 
@@ -592,12 +593,14 @@ on_remove_clicked (GtkButton *button, CcAiPanel *self)
     adw_dialog_present (alert, GTK_WIDGET (self));
 }
 
+static void ask_download (CcAiPanel *self, const Model *m);
+
 static void
 on_download_clicked (GtkButton *button, CcAiPanel *self)
 {
     Entry *e = g_object_get_data (G_OBJECT (button), "plinius-entry");
 
-    ask_download (self, e->model, FALSE);
+    ask_download (self, e->model);
 }
 
 static GtkWidget *
@@ -675,13 +678,13 @@ rebuild_models (CcAiPanel *self)
                 adw_action_row_add_suffix (ADW_ACTION_ROW (row), remove);
             }
         } else {
-            GtkWidget *download = icon_button ("folder-download-symbolic", P_("Download"));
+            GtkWidget *button = icon_button ("folder-download-symbolic", P_("Download"));
 
-            gtk_widget_set_sensitive (download, self->busy == NULL);
-            g_object_set_data (G_OBJECT (download), "plinius-entry", e);
-            g_signal_connect (download, "clicked", G_CALLBACK (on_download_clicked), self);
-            adw_action_row_add_suffix (ADW_ACTION_ROW (row), download);
-            adw_action_row_set_activatable_widget (ADW_ACTION_ROW (row), download);
+            gtk_widget_set_sensitive (button, download.model == NULL);
+            g_object_set_data (G_OBJECT (button), "plinius-entry", e);
+            g_signal_connect (button, "clicked", G_CALLBACK (on_download_clicked), self);
+            adw_action_row_add_suffix (ADW_ACTION_ROW (row), button);
+            adw_action_row_set_activatable_widget (ADW_ACTION_ROW (row), button);
         }
         adw_preferences_group_add (self->models_group, row);
         g_ptr_array_add (self->model_rows, row);
@@ -700,16 +703,35 @@ part_path (const Model *m)
     return g_build_filename (dir, part, NULL);
 }
 
-/* The download ends: with an error to show, or none (done or stopped) */
+static gboolean poll_download (gpointer data);
+
+/* The progress row as the download is: shown and kept up to date while there is one */
 static void
-download_finished (CcAiPanel *self, const char *heading, const char *message)
+show_download (CcAiPanel *self)
 {
-    self->busy = NULL;
-    self->checking = FALSE;
-    self->enable_after = FALSE;
-    g_clear_handle_id (&self->poll_id, g_source_remove);
-    g_clear_object (&self->curl);
-    gtk_widget_set_visible (GTK_WIDGET (self->progress_row), FALSE);
+    gtk_widget_set_visible (GTK_WIDGET (self->progress_row), download.model != NULL);
+    if (download.model == NULL) {
+        g_clear_handle_id (&self->poll_id, g_source_remove);
+        return;
+    }
+    if (self->poll_id == 0)
+        self->poll_id = g_timeout_add (500, poll_download, self);
+    poll_download (self);
+}
+
+/* The download ends: with an error to show, or none (done or stopped). The panel showing it, if
+ * one is open, shows the models anew; the error is in the log either way. */
+static void
+download_finished (const char *heading, const char *message)
+{
+    CcAiPanel *self = download.panel;
+
+    download.model = NULL;
+    download.checking = FALSE;
+    g_clear_object (&download.curl);
+    if (self == NULL)
+        return;
+    show_download (self);
     sync_panel (self);
     rebuild_models (self);
     if (heading) {
@@ -725,16 +747,23 @@ static gboolean
 poll_download (gpointer data)
 {
     CcAiPanel *self = data;
-    const Model *m = self->busy;
+    const Model *m = download.model;
     gint64 now = g_get_monotonic_time ();
     guint64 done;
     g_autofree char *have = NULL;
-    g_autofree char *all = g_format_size (m->size);
+    g_autofree char *all = NULL;
     g_autofree char *amount = NULL;
     g_autofree char *title = NULL;
 
-    if (self->checking) {
-        done = MIN ((guint64) g_atomic_int_get (&self->checked_kib) * 1024, m->size);
+    /* Ended where another panel showed it */
+    if (m == NULL) {
+        self->poll_id = 0;
+        gtk_widget_set_visible (GTK_WIDGET (self->progress_row), FALSE);
+        return G_SOURCE_REMOVE;
+    }
+    all = g_format_size (m->size);
+    if (download.checking) {
+        done = MIN ((guint64) g_atomic_int_get (&download.checked_kib) * 1024, m->size);
         /* TRANSLATORS: %s is the model's name */
         title = g_strdup_printf (P_("Step 2 of 2: Checking %s"), m->name);
     } else {
@@ -748,8 +777,9 @@ poll_download (gpointer data)
     amount = g_strdup_printf (P_("%s of %s"), have, all);
     adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->progress_row), title);
     gtk_progress_bar_set_fraction (self->bar, (double) done / m->size);
-    if (!self->checking && done < m->size && now - self->rate_since >= RATE_AFTER_US && done > self->rate_start) {
-        double rate = (done - self->rate_start) / ((now - self->rate_since) / (double) G_USEC_PER_SEC);
+    if (!download.checking && done < m->size && now - download.rate_since >= RATE_AFTER_US
+        && done > download.rate_start) {
+        double rate = (done - download.rate_start) / ((now - download.rate_since) / (double) G_USEC_PER_SEC);
         guint left = (guint) ((m->size - done) / rate);
         g_autofree char *speed = g_format_size ((guint64) rate);
         g_autofree char *eta = NULL;
@@ -771,7 +801,6 @@ poll_download (gpointer data)
 typedef struct {
     char *path;
     char *sha256;
-    gint *progress; /* KiB read, for the bar */
 } Check;
 
 static void
@@ -799,7 +828,7 @@ check_thread (GTask *task, gpointer source, gpointer data, GCancellable *cancell
     while (in && (n = g_input_stream_read (G_INPUT_STREAM (in), buf, sizeof buf, cancellable, NULL)) > 0) {
         g_checksum_update (sum, buf, n);
         read += n;
-        g_atomic_int_set (c->progress, (gint) (read / 1024));
+        g_atomic_int_set (&download.checked_kib, (gint) (read / 1024));
     }
     if (g_task_return_error_if_cancelled (task))
         return;
@@ -809,14 +838,12 @@ check_thread (GTask *task, gpointer source, gpointer data, GCancellable *cancell
 static void
 check_done_cb (GObject *source, GAsyncResult *result, gpointer user_data)
 {
-    CcAiPanel *self = CC_AI_PANEL (source);
     g_autoptr(GError) error = NULL;
     gboolean ok = g_task_propagate_boolean (G_TASK (result), &error);
-    const Model *m = self->busy;
+    const Model *m = download.model;
     g_autofree char *part = NULL;
     g_autofree char *dir = NULL;
     g_autofree char *path = NULL;
-    gboolean enable = self->enable_after;
 
     if (g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
         return;
@@ -824,7 +851,7 @@ check_done_cb (GObject *source, GAsyncResult *result, gpointer user_data)
     if (!ok) {
         g_warning ("%s is not the file it should be", m->url);
         g_unlink (part);
-        download_finished (self, P_("Language Model Not Installed"),
+        download_finished (P_("Language Model Not Installed"),
                            P_("The downloaded file is not the one expected. Try again later."));
         return;
     }
@@ -832,91 +859,99 @@ check_done_cb (GObject *source, GAsyncResult *result, gpointer user_data)
     path = g_build_filename (dir, m->file, NULL);
     if (g_rename (part, path) != 0) {
         g_warning ("Cannot put %s in place: %s", path, g_strerror (errno));
-        download_finished (self, P_("Language Model Not Installed"), P_("The model could not be stored on the phone."));
+        download_finished (P_("Language Model Not Installed"), P_("The model could not be stored on the phone."));
         return;
     }
+    /* Chosen, and the assistant, if on, starts with it */
     choose_file (path);
-    download_finished (self, NULL, NULL);
-    if (enable)
-        set_assistant (self, TRUE);
+    download_finished (NULL, NULL);
 }
 
 static void
-start_check (CcAiPanel *self)
+start_check (void)
 {
     Check *c = g_new0 (Check, 1);
-    g_autoptr(GTask) task = g_task_new (self, self->cancellable, check_done_cb, NULL);
+    g_autoptr(GTask) task = g_task_new (NULL, download.cancellable, check_done_cb, NULL);
 
-    self->checking = TRUE;
-    g_atomic_int_set (&self->checked_kib, 0);
-    c->path = part_path (self->busy);
-    c->sha256 = g_strdup (self->busy->sha256);
-    c->progress = &self->checked_kib;
+    download.checking = TRUE;
+    g_atomic_int_set (&download.checked_kib, 0);
+    c->path = part_path (download.model);
+    c->sha256 = g_strdup (download.model->sha256);
     g_task_set_task_data (task, c, check_free);
     g_task_run_in_thread (task, check_thread);
-    poll_download (self);
+    if (download.panel)
+        poll_download (download.panel);
 }
 
 static void
 curl_done_cb (GObject *source, GAsyncResult *result, gpointer user_data)
 {
-    g_autoptr(CcAiPanel) self = user_data;
     g_autoptr(GError) error = NULL;
 
     if (!g_subprocess_wait_check_finish (G_SUBPROCESS (source), result, &error)) {
         if (g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
             return;
         g_warning ("Download failed: %s", error->message);
-        download_finished (self, P_("Download Failed"),
+        download_finished (P_("Download Failed"),
                            P_("Check the internet connection and try again. The download goes on where it stopped."));
         return;
     }
-    g_clear_object (&self->curl);
-    start_check (self);
+    g_clear_object (&download.curl);
+    start_check ();
+}
+
+/* In curl before it runs: it ends with GNOME Settings, so a download never goes on unseen, beside
+ * the next one */
+static void
+die_with_parent (gpointer data)
+{
+    prctl (PR_SET_PDEATHSIG, SIGTERM);
 }
 
 /* curl, https only (also after a redirect), on from what is there in <file>.part */
 static void
-start_download (CcAiPanel *self, const Model *m, gboolean enable_after)
+start_download (CcAiPanel *self, const Model *m)
 {
+    g_autoptr(GSubprocessLauncher) launcher = NULL;
     g_autoptr(GError) error = NULL;
     g_autofree char *part = part_path (m);
 
-    self->busy = m;
-    self->enable_after = enable_after;
-    self->checking = FALSE;
-    self->rate_since = g_get_monotonic_time ();
-    self->rate_start = file_size (part);
+    if (download.cancellable == NULL)
+        download.cancellable = g_cancellable_new ();
+    download.model = m;
+    download.checking = FALSE;
+    download.rate_since = g_get_monotonic_time ();
+    download.rate_start = file_size (part);
     rebuild_models (self);
-    gtk_widget_set_visible (GTK_WIDGET (self->progress_row), TRUE);
-    self->poll_id = g_timeout_add (500, poll_download, self);
-    if (self->rate_start >= m->size) {
+    if (download.rate_start >= m->size) {
         /* All there already: a check that was stopped */
-        start_check (self);
+        start_check ();
+        show_download (self);
         return;
     }
-    poll_download (self);
-    self->curl = g_subprocess_new (G_SUBPROCESS_FLAGS_STDOUT_SILENCE | G_SUBPROCESS_FLAGS_STDERR_SILENCE, &error,
-                                   "curl", "-fsSL", "--proto", "=https", "--proto-redir", "=https", "--retry", "2",
-                                   "--connect-timeout", "20", "-C", "-", "-o", part, m->url, NULL);
-    if (self->curl == NULL) {
+    show_download (self);
+    launcher = g_subprocess_launcher_new (G_SUBPROCESS_FLAGS_STDOUT_SILENCE | G_SUBPROCESS_FLAGS_STDERR_SILENCE);
+    g_subprocess_launcher_set_child_setup (launcher, die_with_parent, NULL, NULL);
+    download.curl = g_subprocess_launcher_spawn (launcher, &error, "curl", "-fsSL", "--proto", "=https",
+                                                 "--proto-redir", "=https", "--retry", "2", "--connect-timeout",
+                                                 "20", "-C", "-", "-o", part, m->url, NULL);
+    if (download.curl == NULL) {
         g_warning ("Cannot run curl: %s", error->message);
-        download_finished (self, P_("Download Failed"), P_("The download could not be started."));
+        download_finished (P_("Download Failed"), P_("The download could not be started."));
         return;
     }
-    g_subprocess_wait_check_async (self->curl, self->cancellable, curl_done_cb, g_object_ref (self));
+    g_subprocess_wait_check_async (download.curl, download.cancellable, curl_done_cb, NULL);
 }
 
 /* Stops the download; what came stays in <file>.part for the next time */
 static void
 on_stop_clicked (CcAiPanel *self)
 {
-    g_cancellable_cancel (self->cancellable);
-    g_clear_object (&self->cancellable);
-    self->cancellable = g_cancellable_new ();
-    if (self->curl)
-        g_subprocess_force_exit (self->curl);
-    download_finished (self, NULL, NULL);
+    g_cancellable_cancel (download.cancellable);
+    g_clear_object (&download.cancellable);
+    if (download.curl)
+        g_subprocess_force_exit (download.curl);
+    download_finished (NULL, NULL);
 }
 
 static void
@@ -924,8 +959,8 @@ download_response_cb (AdwAlertDialog *alert, const char *response, CcAiPanel *se
 {
     const Model *m = g_object_get_data (G_OBJECT (alert), "plinius-model");
 
-    if (g_strcmp0 (response, "download") == 0 && self->busy == NULL)
-        start_download (self, m, GPOINTER_TO_INT (g_object_get_data (G_OBJECT (alert), "plinius-enable")));
+    if (g_strcmp0 (response, "download") == 0 && download.model == NULL)
+        start_download (self, m);
 }
 
 /* Free bytes where the models go; unknown counts as enough */
@@ -940,7 +975,7 @@ free_space (const char *dir)
 
 /* The size and where it comes from, then the download; or why it does not fit */
 static void
-ask_download (CcAiPanel *self, const Model *m, gboolean enable_after)
+ask_download (CcAiPanel *self, const Model *m)
 {
     g_autofree char *dir = models_dir ();
     g_autofree char *part = part_path (m);
@@ -975,7 +1010,6 @@ ask_download (CcAiPanel *self, const Model *m, gboolean enable_after)
     adw_alert_dialog_set_response_appearance (ADW_ALERT_DIALOG (alert), "download", ADW_RESPONSE_SUGGESTED);
     adw_alert_dialog_set_close_response (ADW_ALERT_DIALOG (alert), "cancel");
     g_object_set_data (G_OBJECT (alert), "plinius-model", (gpointer) m);
-    g_object_set_data (G_OBJECT (alert), "plinius-enable", GINT_TO_POINTER (enable_after));
     g_signal_connect_object (alert, "response", G_CALLBACK (download_response_cb), self, 0);
     adw_dialog_present (alert, GTK_WIDGET (self));
 }
@@ -1135,11 +1169,9 @@ cc_ai_panel_dispose (GObject *object)
 {
     CcAiPanel *self = CC_AI_PANEL (object);
 
-    g_cancellable_cancel (self->cancellable);
-    if (self->curl)
-        g_subprocess_force_exit (self->curl);
-    g_clear_object (&self->curl);
-    g_clear_object (&self->cancellable);
+    /* The download goes on: a panel opened again shows it */
+    if (download.panel == self)
+        g_clear_weak_pointer (&download.panel);
     g_clear_handle_id (&self->poll_id, g_source_remove);
     g_clear_pointer (&self->model_rows, g_ptr_array_unref);
     g_clear_pointer (&self->entries, g_ptr_array_unref);
@@ -1174,7 +1206,6 @@ cc_ai_panel_init (CcAiPanel *self)
     adw_navigation_page_set_child (ADW_NAVIGATION_PAGE (self), toolbar);
 
     self->settings = g_settings_new (AI_SCHEMA);
-    self->cancellable = g_cancellable_new ();
 
     /* The assistant button first, as a page of this panel (cc-plinius-hubs.c) */
     cc_plinius_hub_add_rows (CC_PANEL (self), ADW_PREFERENCES_PAGE (page), "ai");
@@ -1190,6 +1221,9 @@ cc_ai_panel_init (CcAiPanel *self)
     adw_preferences_group_add (ADW_PREFERENCES_GROUP (assistant_group), GTK_WIDGET (self->model_row));
     adw_preferences_page_add (ADW_PREFERENCES_PAGE (page), ADW_PREFERENCES_GROUP (assistant_group));
     build_model_page (self);
+    /* A download started in a panel before goes on here */
+    g_set_weak_pointer (&download.panel, self);
+    show_download (self);
 
     /* How it talks: read by the assistant at every press */
     adw_preferences_group_set_title (ADW_PREFERENCES_GROUP (talk_group), P_("Conversation"));

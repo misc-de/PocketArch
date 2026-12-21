@@ -6,7 +6,8 @@ assistant on the assistant button that uses both. Speech recognition, the langua
 voices run on the phone's CPU. The assistant has no account and no server of its own; what goes
 out to the internet is listed under [What leaves the phone](#what-leaves-the-phone).
 
-The assistant is optional: it is not in the image and is off until it is switched on in Settings.
+The assistant is optional: it is not in the image, Software offers it under Recommended, and it
+is off until it is switched on in Settings.
 Dictation and speech output are in the image.
 
 ## The parts
@@ -45,7 +46,9 @@ written anywhere.
 1. Install `pocketarch-ai`; it brings `llama.cpp`, the recognition models and the speech output.
 2. Settings › Assistant › Voice Assistant. The switch enables and starts
    `plinius-ai-assistant.service` (`systemctl --user enable --now`); the model server goes with it.
-   Without a language model the switch first offers the recommended one for download.
+   It can be switched on before there is a language model: the assistant then waits for one
+   (`ConditionPathExists`, the button does what is set for it) and starts as soon as a model is
+   chosen or downloaded on the Language Model page.
 3. At its first start the assistant puts itself on a short press of the assistant button, unless a
    press has it already. From then on only Settings › Assistant Button changes the presses.
    Without the button the microphone in the app Assistant starts a request the same way.
@@ -126,13 +129,15 @@ is as quick as the next.
 
 Settings › Assistant › Language Model lists four models and any GGUF file the user put into
 `~/.local/share/plinius-ai/models`. The chosen one is where the link `assistant.gguf` leads;
-choosing another sets the link and restarts the model server. A catalog model is downloaded with
-curl from Hugging Face at a fixed revision, resumed where a download stopped, checked against its
-SHA-256 and only then put in place. A model that is not chosen can be removed.
+choosing another sets the link and, while the assistant is on, restarts it with its model server.
+A catalog model is downloaded with curl from Hugging Face at a fixed revision, resumed where a
+download stopped, checked against its SHA-256 and only then put in place. The download is Settings',
+not the page's: it goes on when the page is left, the page opened again shows it and starts no
+second one, and it ends with Settings. A model that is not chosen can be removed.
 
 | Model | File | In Settings |
 |---|---|---|
-| Gemma 4 E2B (Q4_0) | 3.3 GB | recommended, offered when the assistant is switched on without a model |
+| Gemma 4 E2B (Q4_0) | 3.3 GB | recommended |
 | Gemma 4 E4B (Q4_0) | 5.2 GB | larger, answers more slowly |
 | Qwen3.5 2B (Q4_K_M) | 1.3 GB | smaller, misunderstands more often |
 | Qwen3.5 4B (Q4_0) | 2.6 GB | larger, answers more slowly |
@@ -140,6 +145,21 @@ SHA-256 and only then put in place. A model that is not chosen can be removed.
 The prompts, grammars and rules are made and measured for Gemma 4 E2B: on the phone it found the
 category and form of address most reliably, in about a second per stage. Settings shows each
 model's memory as its file size plus about 2.7 GB for context, speech recognition and the voice.
+
+The Benchmark app measures how fast a phone runs the two Gemma models where Settings has loaded
+them: `llama-bench` with the settings of `plinius-ai-llm.service` (4 threads, the file mapped, the
+weights repacked), a question of 256 tokens read and an answer of 64 tokens written. Its points
+stand apart from the phone's total, which stays comparable on a phone without a model. In tokens
+per second, the Plinius next to the running assistant (the median of four runs, 21.12.2026) and
+the Edge 50 Ultra:
+
+| | Plinius, reading | Plinius, writing | Edge 50 Ultra, reading | Edge 50 Ultra, writing |
+|---|---|---|---|---|
+| Gemma 4 E2B | 165 | 9.9 | 230–237 | 19.9–21.8 |
+| Gemma 4 E4B | 47 | 4.2 | 60–65 | 10.4–10.7 |
+
+More threads do not help: with all 8 cores the fast ones wait for the slow ones (Edge 50 Ultra,
+E2B: 13 instead of 237 tokens per second read).
 
 ## Speech recognition
 

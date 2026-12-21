@@ -1,7 +1,9 @@
 [Unit]
 Description=Voice assistant on the assistant button
-# Off by default: systemctl --user enable --now plinius-ai-assistant.service, after the model is at
-# ~/.local/share/plinius-ai/models/assistant.gguf
+# Off by default: systemctl --user enable --now plinius-ai-assistant.service (GNOME Settings >
+# Assistant). Enabled before there is a model, it waits for one: without the link to it nothing runs
+# and the button does what is set for it; Settings restarts it once a model is chosen
+ConditionPathExists=%h/.local/share/plinius-ai/models/assistant.gguf
 Wants=plinius-ai-llm.service
 After=plinius-ai-llm.service graphical-session.target
 PartOf=graphical-session.target

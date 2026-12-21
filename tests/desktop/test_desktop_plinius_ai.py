@@ -410,6 +410,11 @@ def test_units_match_the_package(ai):
     assert "install=" not in pkgbuild
     assert "pocketarch-ai" not in (PKG.parent / "image" / "mkimage.sh").read_text()
     assert "plinius-ai-llm.service" in assistant["Unit"]["Wants"]
+    # switched on before there is a model, it waits for one: the button does what is set for it, not a
+    # request that fails; GNOME Settings restarts it once a model is chosen (test_gcc_ai.py)
+    model = "%h/.local/share/plinius-ai/models/assistant.gguf"
+    assert assistant["Unit"]["ConditionPathExists"] == model
+    assert unit("plinius-ai-llm.service")["Unit"]["ConditionPathExists"] == model
 
 
 def test_language_model_unit(ai):

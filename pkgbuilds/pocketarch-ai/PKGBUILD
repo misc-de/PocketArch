@@ -2,13 +2,14 @@
 
 pkgname=pocketarch-ai
 pkgver=0.1
-pkgrel=40
+pkgrel=41
 pkgdesc="Voice assistant on the assistant button (prototype): local language model, speech in and out"
 arch=(any)
 license=(MIT)
-# Off by default and not in the image; no model in the package. To try it:
-#   link the model to ~/.local/share/plinius-ai/models/assistant.gguf (Gemma 4 E2B as measured)
-#   switch it on in GNOME Settings > Assistant (systemctl --user enable --now plinius-ai-assistant.service)
+# Off by default and not in the image; no model in the package. Switched on in GNOME Settings > Assistant
+# (systemctl --user enable --now plinius-ai-assistant.service), where its model is chosen or downloaded
+# (the link ~/.local/share/plinius-ai/models/assistant.gguf, Gemma 4 E2B as measured). Switched on before
+# there is a model, both units wait for one (ConditionPathExists=); Settings restarts it once there is one.
 # How it talks (follow-up listening, form of address, language, lock screen): org.plinius.ai, set there.
 # Its state (idle, listening, working) and the microphone's loudness on the session bus as
 # org.plinius.Assistant1: Phosh lights the notch. Answers are spoken; the Assistant app
@@ -69,7 +70,7 @@ source=(plinius-ai-assistant.py
 	LICENSE
 	"${_langs[@]/%/.po}")
 sha256sums=('b2d3db15c39234cf01b9ff34b75cf94c774de4543d865ddd4565ecea79f0ed5a'
-	'97e26b8b3a2b0403bceb1dd127236a36f71102382da25ab6a2f06e602564a3ac'
+	'92508cde09c34a711bef5d1d8fb68b15384749913a73af39876513cdf4d6ba87'
 	'4242ee79a55ac2b93b70f8e32ccba1271a488c9603803d6cf6075d55a423b340'
 	'f7694f3dfcc36a4395ed87715bcb6b46b948ea50e03174f2889e48e61ab4c679'
 	'26ed29210d41cebe609bc2613afe76ef8b9775f6d75c8519ce20885c3409a049'

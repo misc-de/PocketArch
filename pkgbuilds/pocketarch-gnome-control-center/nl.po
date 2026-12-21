@@ -5573,8 +5573,8 @@ msgstr "Spraakassistent"
 msgid "Language Model"
 msgstr "Taalmodel"
 
-msgid "Needs a language model"
-msgstr "Heeft een taalmodel nodig"
+msgid "Waiting for a language model"
+msgstr "Wacht op een taalmodel"
 
 msgid "Press the assistant button and speak"
 msgstr "Druk op de assistentknop en spreek"
