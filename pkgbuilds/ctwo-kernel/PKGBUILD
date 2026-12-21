@@ -27,9 +27,9 @@
 # its layout (lib/modules/<release>) and with its modules.load (system_dlkm-modules.load).
 # How the boot partition gets it and where the ramdisk goes is still open (devices/README.md).
 pkgname=ctwo-kernel
-_kcommit=cb010f8993aa17cea7e141f85921fd91de613306
+_kcommit=322b8e2e4073d0e3109c6b5bda09d5eaef10cf44
 pkgver=6.1.196
-pkgrel=1
+pkgrel=2
 _krelease=$pkgver-ctwo$pkgrel
 pkgdesc="Kernel for Motorola Edge 50 Ultra: android14-6.1 with linux-6.1.y and the firmware's vendor module interface (draft)"
 arch=(aarch64)
@@ -43,7 +43,7 @@ source=("plinius-kernel-$_kcommit.tar.gz::$url/archive/$_kcommit.tar.gz"
         ctwo.config
         vendor-needs.txt
         system_dlkm-modules.load)
-sha256sums=('ccc364ccdacf8e21877dc7370be050f7d38d54f4efb095f6519acc7cf9997904'
+sha256sums=('122df0ca31de82f065f41f1a0e30661c1100c68f10bb7e46ae9719c90f4ae92f'
             'ec4951a0bca4a67c6506c947fa372069fea4cada1c4fc03e3432aeef977c2f8c'
             '124c9009b8a250b0c337280916eaf101651ed41744780bf5a4a5fe7bc9942c28'
             '239ca0a8cefc2bae38d5c3f9212417fe27940547806190ab383df4282ed87bee')
