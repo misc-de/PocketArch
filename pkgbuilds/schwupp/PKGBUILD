@@ -2,7 +2,7 @@
 
 pkgname=schwupp
 pkgver=0.7.7
-pkgrel=1
+pkgrel=2
 pkgdesc="Cast the screen, YouTube and media to TVs, and all sound to Cast, Sonos, DLNA and AirPlay speakers"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 url="https://github.com/misc-de/Schwupp"
@@ -44,7 +44,7 @@ source=(
 	https://files.pythonhosted.org/packages/source/p/pyatv/pyatv-0.18.0.tar.gz
 	https://files.pythonhosted.org/packages/source/s/srptools/srptools-2.0.0.tar.gz
 	https://files.pythonhosted.org/packages/source/m/miniaudio/miniaudio-1.73.tar.gz
-	https://files.pythonhosted.org/packages/source/t/tinytag/tinytag-2.3.2.tar.gz
+	https://files.pythonhosted.org/packages/source/t/tinytag/tinytag-2.3.4.tar.gz
 	https://files.pythonhosted.org/packages/source/p/pywebostv/pywebostv-0.8.9.tar.gz
 	pyatv-0001-Support-srptools-2.0.patch
 )
@@ -53,11 +53,11 @@ sha256sums=('SKIP'
             'f650807f6d5c15460677152d38c97e83d22ddfe2113d63689e71d9a27b616c35'
             '3b5296fde4b70e76443bbeacc641f4e4125c81b6bd20e4e228bba340f00c06c5'
             '6652da7e60fabde24d4f3b56c062d4be5f3bfb626818c5a2877f2c782d6e2c4f'
-            '021d711cdbdbf840d3b67b976cb34dadc58d2fcfd490eb74ef9602b37b991414'
+            '4ec1257dbf59cf782d2dfd68e61ee372f6c3e33e4db118ca05d15ffc7488311a'
             '6e44c9c655c6d6e069162a447a9921ac9c0c49485d676574136577f0fc369878'
             'e635228429b5add11c7bfb802c09efdbb729a8154327006e5ff90c0ee8952a1e')
 
-_vendored=(pyatv-0.18.0 srptools-2.0.0 miniaudio-1.73 tinytag-2.3.2 pywebostv-0.8.9)
+_vendored=(pyatv-0.18.0 srptools-2.0.0 miniaudio-1.73 tinytag-2.3.4 pywebostv-0.8.9)
 
 prepare() {
 	# srptools 2.0 made the session arguments keyword-only: pairing with an AirPlay TV failed with

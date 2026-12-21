@@ -1,7 +1,7 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=salutations
-pkgver=0.8.13
+pkgver=0.8.14
 pkgrel=1
 pkgdesc="Mail for GNOME Online Accounts, adaptive for the phone, the mail app of the Plinius"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
@@ -15,7 +15,7 @@ depends=(gcc-libs glibc glib2 cairo gtk4 libadwaita webkitgtk-6.0 gtksourceview5
 makedepends=(cargo git)
 optdepends=('gnupg: signing and encrypting with OpenPGP')
 # Commit of the release: a tag can be moved later, a commit hash cannot.
-_commit=357ad81c960dbcdf063b6eff802cb8901c0b4772  # v0.8.13
+_commit=0a890c38aa1366eaa2e08d2328c4e2dc9ee42dcc  # v0.8.14
 source=("git+$url.git#commit=$_commit"
 	phosh-mimeapps.list)
 sha256sums=('SKIP'
