@@ -1467,7 +1467,7 @@ def test_plinius_catalog_offers_mail_under_recommended_until_installed(mod, cata
 def test_plinius_catalog_entries_name_our_packages_in_every_language(mod):
     cpts = plinius_catalog(mod)
     assert {c.get_pkgname() for c in cpts} == {"pocketarch-retro-games", "salutations", "warnings-de",
-                                               "weather-radar-de", "pocketarch-benchmark"}
+                                               "weather-radar-de", "pocketarch-benchmark", "pocketarch-ai"}
     for cpt in cpts:
         assert (PKG / cpt.get_pkgname() / "PKGBUILD").is_file()
     mail = next(c for c in cpts if c.get_id() == "net.dunevent.Salutations")
@@ -1540,6 +1540,35 @@ def test_benchmark_is_offered_by_software_only(mod, catalog):
     assert mod.Window.offered(window, app)
 
 
+def test_assistant_offered_under_recommended_not_preinstalled(mod, catalog):
+    """The voice assistant (pocketarch-ai): below "# Not preinstalled", so the image leaves it out and
+    Software offers it under "Recommended"; its entry names it as the app grid does."""
+    listed = (PKG / "pocketarch-apps" / "recommended.list").read_text().splitlines()
+    assert "pocketarch-ai" in listed[listed.index("# Not preinstalled"):] and listed.count("pocketarch-ai") == 1
+    mkimage = (PKG.parent / "image" / "mkimage.sh").read_text()
+    assert not re.search(r"^\t.*\bpocketarch-ai\b", mkimage, re.M)
+    cpts = plinius_catalog(mod)
+    cpt = next(c for c in cpts if c.get_id() == "org.plinius.Assistant")
+    assert cpt.get_pkgname() == "pocketarch-ai"
+    launchable = cpt.get_launchable(mod.AppStream.LaunchableKind.DESKTOP_ID).get_entries()
+    assert launchable == ["org.plinius.Assistant.desktop"]
+    desktop = (PKG / "pocketarch-ai" / "org.plinius.Assistant.desktop").read_text()
+    for lang in LANGS:
+        cpt.set_context_locale(lang)
+        assert f"\nName[{lang}]={cpt.get_name()}\n" in desktop
+        assert cpt.get_summary() and cpt.get_description(), lang
+        cyrillic = re.search("[а-я]", cpt.get_description())
+        assert bool(cyrillic) == (lang == "ru"), lang
+    # The catalog's icon is the app's own
+    assert ((PKG / "pocketarch-software" / "org.plinius.Assistant.svg").read_bytes()
+            == (PKG / "pocketarch-ai" / "org.plinius.Assistant.svg").read_bytes())
+    window = types.SimpleNamespace(shown={mod.PHONE, mod.SCALED})
+    apps, _pool = catalog(cpts, sl=["plinius pocketarch-ai 0.1-40"], recommended=["pocketarch-ai"])
+    app = next(a for a in apps if a.id == "org.plinius.Assistant")
+    assert not app.installed and app.recommended and app.rating == mod.PHONE
+    assert mod.in_category(app, "recommended") and mod.Window.offered(window, app)
+
+
 def test_steps_are_no_app_but_come_with_the_device(mod):
     # The steps are a page of GNOME Settings (Health > Steps), no app: neither recommended nor in
     # the catalog, but a dependency of pocketarch-base and in the image
@@ -1559,7 +1588,7 @@ def test_plinius_catalog_icon_until_the_app_is_installed(mod, tmp_path):
     # /usr/share/swcatalog/icons/plinius/), where plinius-software installs them
     pkgbuild = (PKG / "pocketarch-software" / "PKGBUILD").read_text()
     for app_id in ("net.dunevent.Salutations", "de.cais.Warnings", "de.cais.WeatherRadar",
-                   "org.pocketarch.Benchmark"):
+                   "org.pocketarch.Benchmark", "org.plinius.Assistant"):
         assert f'"$pkgdir/usr/share/swcatalog/icons/plinius/${{s}}x$s/{app_id}.png"' in pkgbuild
     assert "for s in 64 128; do" in pkgbuild
     shutil.copy(CATALOG, tmp_path / "plinius.xml")

@@ -45,6 +45,9 @@ secrets
 pocketarch-retro-games
 # Android apps in a container; Settings > Apps > Android sets it up
 pocketarch-waydroid
+# The voice assistant on the phone itself; switched on in Settings > Assistant, which loads its
+# language model (about 3 GB)
+pocketarch-ai
 # Warnings of civil protection, weather, flood centers and police for saved places in Germany
 # (NINA); adds to cell broadcast, which warns only where the phone is
 warnings-de

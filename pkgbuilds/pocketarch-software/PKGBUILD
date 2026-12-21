@@ -2,12 +2,12 @@
 
 pkgname=pocketarch-software
 pkgver=0.12
-pkgrel=49
+pkgrel=50
 pkgdesc="Install phone-ready apps and update the whole system, without partial upgrades"
 arch=(any)
 # The app icon is GNOME Software's (GPL-2.0-or-later), renamed so it does not clash with an
 # installed gnome-software; the catalog icon of Salutations is its own (GPL-3.0-or-later), those of
-# Warnings, Weather Radar and Benchmark theirs (MIT)
+# Warnings, Weather Radar, Benchmark and Assistant theirs (MIT)
 license=(MIT GPL-2.0-or-later GPL-3.0-or-later)
 _gs=51.1
 # Salutations' release (pkgbuilds/salutations): its icon for the catalog entry
@@ -88,6 +88,8 @@ _weather_radar=ae5dd7c087baa645dbb7fbef77fb6d2b82bd4f57
 # installation); plinius-pkg aur-enable / aur-disable turn it on and off for Settings (polkit
 # actions of their own).
 # 0.12-49: Benchmark is org.pocketarch.Benchmark (pocketarch-benchmark 0.1-4).
+# 0.12-50: plinius.xml lists the voice assistant (pocketarch-ai, "Assistant"): not preinstalled, offered
+# under "Recommended" (recommended.list); its catalog icon is drawn from a copy of the app's own.
 depends=(python python-gobject gtk4 libadwaita appstream archlinux-appstream-data libsoup3 glycin
 	pacman pacman-contrib fakeroot polkit systemd util-linux pocketarch-freigabe gnupg)
 makedepends=(gettext librsvg)
@@ -116,6 +118,7 @@ source=(plinius-software
 	"de.cais.Warnings.svg::https://raw.githubusercontent.com/misc-de/Warnings/$_warnings/data/icons/de.cais.Warnings.svg"
 	"de.cais.WeatherRadar.svg::https://raw.githubusercontent.com/misc-de/WeatherRadar/$_weather_radar/data/icons/de.cais.WeatherRadar.svg"
 	org.pocketarch.Benchmark.svg
+	org.plinius.Assistant.svg
 	de.po fr.po es.po it.po pt.po nl.po pl.po ru.po
 	LICENSE)
 sha256sums=('a000d6735def642136183556b27ec0f14dffef11843470185158d88c7ca92802'
@@ -126,7 +129,7 @@ sha256sums=('a000d6735def642136183556b27ec0f14dffef11843470185158d88c7ca92802'
 	'2e46749f2b1cd7cc33592ae8aa29e83d1997aa88ed1bd0fa9bca652fe0a203db'
 	'715abd83dfada7330f52fdafdf749e6ab085199371fee035267924183762e84a'
 	'68accc620ff01a76f75d39006043a67e44d24ba3f0837f2b5dec2a8dceb73073'
-	'9d06e94a1848ad2affa9e81e4284f8a0c5f8eef2274a6b04bb483fe1906f8388'
+	'23fc3c8992abfb69e2f0c511d6840a6e42b90c15679c5affcebc02dba09fda0c'
 	'adf3bb4d26fe431894ad431637705c653e7d59db60b76e74ef4b63daf41344a5'
 	'6ce45cbfa94718c6f7c825a85d52ead6921e94fd6364ae2663f73ea0457efd5a'
 	'9e9a2d4e481d348d6c8bbc92127d085008bfa028a0fb3c893568719424734b07'
@@ -139,6 +142,7 @@ sha256sums=('a000d6735def642136183556b27ec0f14dffef11843470185158d88c7ca92802'
 	'9b0492c606985ebde6594cb2cfb3b5dd12c745d042fabe08b85258926cb41529'
 	'7ee70f0a990e80961280ecc7851fd49f046ba2b9993e81f3548296084fb0c966'
 	'493c20a4ae63af5d4272aa68208c73c688ae4785b892b5885803bc7473e16dc4'
+	'e29d7900159412db5825eab4e5e44e28cc2f6b0e21b3e0c04063ffa7f6c05dc5'
 	'8e233cd8130ed5ab7d91a5b66264ed24f97ac44b34a0f9cf97d80934503030a7'
 	'75eca25c704ad9ceb5c802e59dac86481ddeb9bc68398ce2debd960a12a9c868'
 	'3f589391a94187852ffc8fc3917256c954e92912475947b13736d6da39fcbec0'
@@ -161,6 +165,7 @@ build() {
 		rsvg-convert -w $s -h $s -o "warnings-$s.png" de.cais.Warnings.svg
 		rsvg-convert -w $s -h $s -o "weather-radar-$s.png" de.cais.WeatherRadar.svg
 		rsvg-convert -w $s -h $s -o "benchmark-$s.png" org.pocketarch.Benchmark.svg
+		rsvg-convert -w $s -h $s -o "assistant-$s.png" org.plinius.Assistant.svg
 	done
 }
 
@@ -183,6 +188,8 @@ package() {
 			"$pkgdir/usr/share/swcatalog/icons/plinius/${s}x$s/de.cais.WeatherRadar.png"
 		install -Dm644 "benchmark-$s.png" \
 			"$pkgdir/usr/share/swcatalog/icons/plinius/${s}x$s/org.pocketarch.Benchmark.png"
+		install -Dm644 "assistant-$s.png" \
+			"$pkgdir/usr/share/swcatalog/icons/plinius/${s}x$s/org.plinius.Assistant.png"
 	done
 	install -Dm644 org.plinius.Software.desktop -t "$pkgdir/usr/share/applications"
 	install -Dm644 org.plinius.Software.service -t "$pkgdir/usr/share/dbus-1/services"

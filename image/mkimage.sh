@@ -440,9 +440,10 @@ check_host
 # biomd-pam (PAM module only, no PAM file uses it), libgbinder-tools (binder-list/-ping/-call),
 #   android-headers and mce-dev (headers, for building on the device): every package of ours is
 #   in the image, except the game emulators (pocketarch-retro-games with pocketarch-games and
-#   pocketarch-dos-installer) and Waydroid (pocketarch-waydroid), which Software only offers under
-#   "Recommended", and the tools pocketarch-nfc-lab (NFC tags and cards) and pocketarch-benchmark (the
-#   speed of CPU, memory, storage, GPU and NPU), to install from Software.
+#   pocketarch-dos-installer), Waydroid (pocketarch-waydroid) and the voice assistant,
+#   which Software only offers under "Recommended", and the tools pocketarch-nfc-lab (NFC tags and
+#   cards) and pocketarch-benchmark (the speed of CPU, memory, storage, GPU and NPU), to install from
+#   Software.
 # pocketarch-speech: the speech output of the system and the caller announcement in a Bluetooth
 #   headset (Settings > Sound > Speech Output), with the default voice of the image's language
 #   (pocketarch-speech-voice-en-us-joe, ~63 MB); the other voices (about 63 MB each) are installed

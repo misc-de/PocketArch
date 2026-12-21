@@ -353,4 +353,78 @@
     </requires>
     <content_rating type="oars-1.1"/>
   </component>
+  <component type="desktop-application">
+    <id>org.plinius.Assistant</id>
+    <pkgname>pocketarch-ai</pkgname>
+    <name>Assistant</name>
+    <name xml:lang="de">Assistent</name>
+    <name xml:lang="es">Asistente</name>
+    <name xml:lang="fr">Assistant</name>
+    <name xml:lang="it">Assistente</name>
+    <name xml:lang="nl">Assistent</name>
+    <name xml:lang="pl">Asystent</name>
+    <name xml:lang="pt">Assistente</name>
+    <name xml:lang="ru">Ассистент</name>
+    <summary>A voice assistant that runs on the phone itself</summary>
+    <summary xml:lang="de">Ein Sprachassistent, der auf dem Telefon selbst läuft</summary>
+    <summary xml:lang="es">Un asistente de voz que funciona en el propio teléfono</summary>
+    <summary xml:lang="fr">Un assistant vocal qui fonctionne sur le téléphone lui-même</summary>
+    <summary xml:lang="it">Un assistente vocale che funziona sul telefono stesso</summary>
+    <summary xml:lang="nl">Een spraakassistent die op de telefoon zelf draait</summary>
+    <summary xml:lang="pl">Asystent głosowy działający na samym telefonie</summary>
+    <summary xml:lang="pt">Um assistente de voz que funciona no próprio telemóvel</summary>
+    <summary xml:lang="ru">Голосовой ассистент, работающий на самом телефоне</summary>
+    <description>
+      <p>Ask by voice, with the assistant button or a Bluetooth headset: set timers and alarms, ask for the time, the weather or your appointments, call contacts, write messages and have them read out, play music and radio. Speech recognition, the language model and the voice run on the phone; what you say stays there.</p>
+      <p>After installing, switch it on in Settings › Assistant. It then downloads its language model once (about 3 GB) and uses about 6 GB of memory while it is on. The Assistant app shows your conversations.</p>
+    </description>
+    <description xml:lang="de">
+      <p>Frag per Stimme, mit der Assistenztaste oder einem Bluetooth-Headset: Timer und Wecker stellen, nach Uhrzeit, Wetter oder Terminen fragen, Kontakte anrufen, Nachrichten schreiben und vorlesen lassen, Musik und Radio abspielen. Spracherkennung, Sprachmodell und Stimme laufen auf dem Telefon; was du sagst, bleibt dort.</p>
+      <p>Nach der Installation in Einstellungen › Assistent einschalten. Dann lädt er einmal sein Sprachmodell (etwa 3 GB) und braucht, solange er an ist, etwa 6 GB Arbeitsspeicher. Die App Assistent zeigt deine Gespräche.</p>
+    </description>
+    <description xml:lang="es">
+      <p>Pregunta con la voz, con el botón del asistente o con unos auriculares Bluetooth: pon temporizadores y alarmas, pregunta la hora, el tiempo o tus citas, llama a tus contactos, escribe mensajes y haz que te los lea, reproduce música y radio. El reconocimiento de voz, el modelo de lenguaje y la voz funcionan en el teléfono; lo que dices se queda en él.</p>
+      <p>Tras instalarlo, actívalo en Ajustes › Asistente. Entonces descarga una vez su modelo de lenguaje (unos 3 GB) y usa unos 6 GB de memoria mientras está activado. La app Asistente muestra tus conversaciones.</p>
+    </description>
+    <description xml:lang="fr">
+      <p>Demandez à la voix, avec le bouton de l’assistant ou un casque Bluetooth : minuteurs et alarmes, l’heure, la météo ou vos rendez-vous, appeler des contacts, écrire des messages et se les faire lire, écouter de la musique et la radio. La reconnaissance vocale, le modèle de langage et la voix tournent sur le téléphone ; ce que vous dites y reste.</p>
+      <p>Après l’installation, activez-le dans Réglages › Assistant. Il télécharge alors une fois son modèle de langage (environ 3 Go) et utilise environ 6 Go de mémoire tant qu’il est activé. L’application Assistant affiche vos conversations.</p>
+    </description>
+    <description xml:lang="it">
+      <p>Chiedi con la voce, con il tasto dell’assistente o con cuffie Bluetooth: timer e sveglie, l’ora, il meteo o i tuoi appuntamenti, chiamare i contatti, scrivere messaggi e farteli leggere, ascoltare musica e radio. Il riconoscimento vocale, il modello linguistico e la voce funzionano sul telefono; quello che dici resta lì.</p>
+      <p>Dopo l’installazione, attivalo in Impostazioni › Assistente. Scarica allora una volta il suo modello linguistico (circa 3 GB) e usa circa 6 GB di memoria finché è attivo. L’app Assistente mostra le tue conversazioni.</p>
+    </description>
+    <description xml:lang="nl">
+      <p>Vraag het met je stem, met de assistentknop of een bluetooth-headset: timers en wekkers zetten, naar de tijd, het weer of je afspraken vragen, contacten bellen, berichten schrijven en laten voorlezen, muziek en radio afspelen. Spraakherkenning, taalmodel en stem draaien op de telefoon; wat je zegt, blijft daar.</p>
+      <p>Zet hem na de installatie aan in Instellingen › Assistent. Hij downloadt dan eenmalig zijn taalmodel (ongeveer 3 GB) en gebruikt ongeveer 6 GB geheugen zolang hij aan staat. De app Assistent toont je gesprekken.</p>
+    </description>
+    <description xml:lang="pl">
+      <p>Pytaj głosem, przyciskiem asystenta lub przez słuchawki Bluetooth: ustawianie minutników i budzików, pytania o godzinę, pogodę czy terminy, dzwonienie do kontaktów, pisanie i odczytywanie wiadomości, muzyka i radio. Rozpoznawanie mowy, model językowy i głos działają na telefonie; to, co mówisz, tam zostaje.</p>
+      <p>Po instalacji włącz go w Ustawienia › Asystent. Wtedy jednorazowo pobiera swój model językowy (około 3 GB) i, dopóki jest włączony, używa około 6 GB pamięci. Aplikacja Asystent pokazuje twoje rozmowy.</p>
+    </description>
+    <description xml:lang="pt">
+      <p>Pergunta com a voz, com o botão do assistente ou com auscultadores Bluetooth: temporizadores e alarmes, a hora, o tempo ou os teus compromissos, ligar a contactos, escrever mensagens e ouvi-las lidas, tocar música e rádio. O reconhecimento de voz, o modelo de linguagem e a voz funcionam no telemóvel; o que dizes fica lá.</p>
+      <p>Depois de instalar, liga-o em Definições › Assistente. Ele descarrega então uma vez o seu modelo de linguagem (cerca de 3 GB) e usa cerca de 6 GB de memória enquanto está ligado. A app Assistente mostra as tuas conversas.</p>
+    </description>
+    <description xml:lang="ru">
+      <p>Спрашивайте голосом, кнопкой ассистента или через Bluetooth-гарнитуру: таймеры и будильники, время, погода или ваши встречи, звонки контактам, написание и чтение вслух сообщений, музыка и радио. Распознавание речи, языковая модель и голос работают на телефоне; сказанное вами остаётся там.</p>
+      <p>После установки включите его в Настройки › Ассистент. Затем он один раз загрузит свою языковую модель (около 3 ГБ) и, пока включён, использует около 6 ГБ памяти. Приложение «Ассистент» показывает ваши разговоры.</p>
+    </description>
+    <icon type="stock">org.plinius.Assistant</icon>
+    <icon type="cached" width="64" height="64">org.plinius.Assistant.png</icon>
+    <icon type="cached" width="128" height="128">org.plinius.Assistant.png</icon>
+    <categories>
+      <category>Utility</category>
+    </categories>
+    <launchable type="desktop-id">org.plinius.Assistant.desktop</launchable>
+    <project_license>MIT</project_license>
+    <url type="homepage">https://pocketarch.eu</url>
+    <developer id="de.cais.plinius">
+      <name>misc-de</name>
+    </developer>
+    <requires>
+      <display_length compare="ge">360</display_length>
+    </requires>
+    <content_rating type="oars-1.1"/>
+  </component>
 </components>

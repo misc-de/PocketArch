@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-apps
 pkgver=0.11
-pkgrel=29
+pkgrel=30
 pkgdesc="Plinius app selection: adaptive GNOME/Phosh apps for phone use"
 arch=(any)
 license=(MIT)
@@ -11,7 +11,8 @@ license=(MIT)
 # pocketarch-software can remove them and offers missing ones under "Recommended".
 # Since 0.11-18 the apps below "# Not preinstalled" there are only offered, not preinstalled;
 # first pocketarch-retro-games (game emulators), since 0.11-21 pocketarch-waydroid (Android apps),
-# since 0.11-25 warnings-de (NINA warnings) and weather-radar-de (rain radar and pollen).
+# since 0.11-25 warnings-de (NINA warnings) and weather-radar-de (rain radar and pollen), since
+# 0.11-30 pocketarch-ai (the voice assistant).
 # Since 0.11-26 Showtime is no longer recommended: Muga plays the videos (muga replaces showtime on
 # existing devices). Since 0.11-27 the steps are no app but Settings > Health > Steps, and
 # pocketarch-steps comes with plinius-device.
@@ -49,7 +50,7 @@ source=(90-plinius-apps.gschema.override
 	thunderbird-plinius-prefs.js
 	LICENSE)
 sha256sums=('f99ff1e0d2a1f07bb3a33a5d843a061cd2ffcdad9223f2e49a87f7ef635d44d7'
-	'3b89cbacef0751f2992d6ff468d6a57efeebf079148bfd106bd05076c8ce0c80'
+	'99406fb0158d088ea65020d6c86face8f0aca7fc0cac3cee3b5c2b4d1825dc6c'
 	'54d070e196ad83fdd6355305ad86efe8da8ed59aac6a19e8c885ba81877d57f3'
 	'f36c298ba7364a4e2a3b2ac6084168d845c6f206d30bb3f6c0a85415a95a1396'
 	'39b74c546b81e18590d8397a4393a70440af2f793237a55a566541e75f22c1a1'
