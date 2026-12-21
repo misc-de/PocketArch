@@ -129,7 +129,7 @@ class Menu(Gtk.Window):
         common.anchor_to_bar(self, GtkLayerShell.Edge.LEFT)
         # The keyboard for the search while the menu is open
         GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.EXCLUSIVE)
-        GtkLayerShell.set_monitor(self, common.virtual_monitor(self.get_display()))
+        GtkLayerShell.set_monitor(self, common.desktop_monitor(self.get_display()))
 
         visual = self.get_screen().get_rgba_visual()
         if visual:
@@ -421,7 +421,7 @@ class Resident:
 
 def serve():
     """desk-apps.py --resident: started with the bar, waits hidden for its buttons."""
-    monitor = common.virtual_monitor(Gdk.Display.get_default())
+    monitor = common.desktop_monitor(Gdk.Display.get_default())
     if monitor is None:
         return
     setup_style()

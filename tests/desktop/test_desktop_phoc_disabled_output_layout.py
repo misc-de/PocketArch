@@ -37,7 +37,7 @@ def run(program, *args):
 def test_pkgbuild_applies_the_patch_last():
     pkgbuild = (PHOC / "PKGBUILD").read_text()
     applied = re.findall(r'patch -d \S+ -Np1 -i "\$srcdir/(\d{4})-', pkgbuild)
-    assert applied[-1] == "0064"
+    assert "0064" in applied and applied.index("0064") > applied.index("0063")
     assert pkgbuild.count(PATCH.name) == 2  # in source=() and in prepare()
 
 
@@ -84,7 +84,7 @@ wlr_output_layout_get_box (struct wlr_output_layout *l, struct wlr_output *o, st
 }
 
 typedef struct { gboolean enable; int x, y; } PhocOutputConfig;
-typedef struct { struct wl_list link; struct wlr_output *wlr_output; int lx, ly; } PhocOutput;
+typedef struct { struct wl_list link; struct wlr_output *wlr_output; int lx, ly; gboolean placed; } PhocOutput;
 typedef struct { int dummy; } PhocOutputPrivate;
 typedef struct { struct wl_list outputs; struct wlr_output_layout *layout; } PhocDesktop;
 typedef struct { int dummy; } PhocServer;

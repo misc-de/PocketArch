@@ -48,7 +48,7 @@ class Menu(Gtk.Window):
         GtkLayerShell.set_layer(self, GtkLayerShell.Layer.OVERLAY)
         # At the bar's right end, on the edge the bar is on
         common.anchor_to_bar(self, GtkLayerShell.Edge.RIGHT)
-        GtkLayerShell.set_monitor(self, common.virtual_monitor(self.get_display()))
+        GtkLayerShell.set_monitor(self, common.desktop_monitor(self.get_display()))
 
         visual = self.get_screen().get_rgba_visual()
         if visual:

@@ -1,0 +1,20 @@
+# The desktop on a monitor at the phone's port (DisplayPort over USB-C, HDMI): the bar on the
+# monitor while it is plugged in, Phosh stays on the phone. For the whole phone session; only on
+# phones whose display controller has such a connector, not on one with its panel alone
+[Unit]
+Description=Plinius Desktop: the desktop on a monitor at the phone's port
+After=graphical-session.target
+PartOf=graphical-session.target
+ConditionPathExistsGlob=|/sys/class/drm/card*-DP-*
+ConditionPathExistsGlob=|/sys/class/drm/card*-HDMI-*
+
+[Service]
+ExecStart=/usr/lib/plinius-desktop/plinius-desktop-session --monitor
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=10
+# As plinius-desktop.service: one process killed for memory does not end the desktop
+OOMPolicy=continue
+
+[Install]
+WantedBy=graphical-session.target

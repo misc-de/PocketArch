@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-phoc
 pkgver=0.59.0
-pkgrel=41
+pkgrel=42
 pkgdesc="Phosh compositor with embedded, patched wlroots 0.20.3 as upstream intends"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 url="https://gitlab.gnome.org/World/Phosh/phoc"
@@ -92,6 +92,7 @@ source=(
 	0062-render-gles2-client-buffers-of-EGL_WL_bind_wayland_display.patch
 	0063-render-android_wlegl-for-drivers-that-import-no-client-dma-bufs.patch
 	0064-output-An-output-turned-off-in-the-config-stays-out-.patch
+	0065-view-Windows-stay-on-their-screen-and-move-along-with-it.patch
 	plinius-privileged.conf
 )
 sha256sums=('SKIP'
@@ -156,6 +157,7 @@ sha256sums=('SKIP'
 	'bcc0638cd10cdd10575c988a0ab4f725befd64056991d34fe69f5c77604561fe'
 	'bc7b9bbccf13099f1cbabea46a3fe0c8003c6432bd6e00647ba43dca49c79431'
 	'3873c3aa44c344ec27ff3ca89c48bef86c2f8c4d85033f6e4bcd13439f05e3ea'
+	'29651c15815d0cb8bf122adc4831ca409043db4282961b16bf4fee15c75867eb'
 	'f655a2b6f07926f207313c93ed39c3a3f1235b7b8db3697e4d1004f8e13ec308')
 
 prepare() {
@@ -344,6 +346,9 @@ prepare() {
 	# connectors (Virtual-1/-2) counted as screens beside the panel (0046), and every window on the
 	# phone floated
 	patch -d phoc -Np1 -i "$srcdir/0064-output-An-output-turned-off-in-the-config-stays-out-.patch"
+	# Windows stay on their screen: none reaches into a screen beside it (a monitor's window half
+	# on the phone), and an output moved in the layout takes its windows along
+	patch -d phoc -Np1 -i "$srcdir/0065-view-Windows-stay-on-their-screen-and-move-along-with-it.patch"
 }
 
 build() {

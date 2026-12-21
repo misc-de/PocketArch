@@ -18,6 +18,11 @@ CTL_SOCKET = os.path.join(RUNTIME_DIR, "wayvnc.sock")
 # the VNC session, while the desktop on a TV may still own the screen (plinius-desktop-cast)
 SCREEN_DIR = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "plinius-desktop-screen")
 OUTPUT_FILE = os.path.join(SCREEN_DIR, "output")
+# The monitor at the phone's port the desktop is on (plinius-desktop-monitor.service)
+MONITOR_FILE = os.path.join(SCREEN_DIR, "monitor")
+# wlroots' names of the connectors a monitor is plugged into (DisplayPort over USB-C, HDMI); not
+# the phone's panel (DSI-, eDP-), the virtual screen (HEADLESS-) or writeback connectors (Virtual-)
+EXTERNAL_PREFIXES = ("DP-", "HDMI-", "DVI-")
 CLIENT_FILE = os.path.join(RUNTIME_DIR, "client")
 # The port wayvnc takes over from plinius-desktop.socket
 VNC_PORT = 5900
@@ -110,6 +115,21 @@ def virtual_output():
             return f.read().strip() or None
     except OSError:
         return None
+
+
+def monitor_output():
+    """The name of the monitor the desktop is on, None when it is on none."""
+    try:
+        with open(MONITOR_FILE) as f:
+            return f.read().strip() or None
+    except OSError:
+        return None
+
+
+def external_outputs(outs=None):
+    """The monitors plugged into the phone, in wlr-randr's order, switched on or not."""
+    outs = outputs() if outs is None else outs
+    return [name for name in outs if name.startswith(EXTERNAL_PREFIXES)]
 
 
 def set_resolution(resolution):
@@ -479,6 +499,26 @@ def virtual_monitor(display):
     return None
 
 
+def desktop_monitor(display):
+    """The screen of the bar and its menus: the virtual screen, else the monitor the desktop is
+    on, found by its place in the layout (GTK 3 knows no connector names)."""
+    monitor = virtual_monitor(display)
+    name = monitor_output()
+    if monitor is not None or name is None:
+        return monitor
+    position = (outputs().get(name) or {}).get("position")
+    try:
+        x, y = (int(v) for v in position.split(","))
+    except (AttributeError, ValueError):
+        return None
+    for i in range(display.get_n_monitors()):
+        candidate = display.get_monitor(i)
+        geometry = candidate.get_geometry()
+        if (geometry.x, geometry.y) == (x, y):
+            return candidate
+    return None
+
+
 def close_running(pidfile):
     """A second click on a menu's icon: the menu of pidfile, if it is open, gets SIGTERM; True
     then. A pid that another program has meanwhile is left alone."""
@@ -498,8 +538,8 @@ def close_running(pidfile):
 def claim_menu(pidname):
     """The start of every bar menu: (virtual screen, pid file), or None when nothing opens. A
     second click on the icon closes the open menu instead; no menu above the lock screen (it
-    closes when the screen locks) or without the virtual screen (never on the phone, e.g. VNC
-    just ended). The other menus close, and the pid file names this process."""
+    closes when the screen locks) or without the desktop's screen (never on the phone, e.g. VNC
+    just ended or the monitor was pulled). The other menus close, and the pid file names this process."""
     import gi
     gi.require_version("Gdk", "3.0")
     gi.require_version("Gtk", "3.0")
@@ -508,7 +548,7 @@ def claim_menu(pidname):
     pidfile = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), pidname)
     if close_running(pidfile) or not close_when_locked(Gtk.main_quit):
         return None
-    monitor = virtual_monitor(Gdk.Display.get_default())
+    monitor = desktop_monitor(Gdk.Display.get_default())
     if monitor is None:
         return None
     close_other_menus(pidname)

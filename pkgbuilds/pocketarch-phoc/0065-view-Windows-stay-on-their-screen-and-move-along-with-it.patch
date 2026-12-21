@@ -1,0 +1,219 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 11:14:09 +0100
+Subject: [PATCH] view: Windows stay on their screen and move along with it
+
+Plinius: with a monitor at the Edge 50 Ultra's USB-C port, windows on
+it ended up half on the phone. Two causes:
+
+An output moved in the layout (by Settings, wlr-randr or the desktop
+session placing the monitor right of the phone) left its windows where
+they were in the layout, beside it or over the phone. Now the layout's
+change handler moves every window whose middle lay on the output's old
+place by as much as the output moved; a maximized or tiled one is
+arranged anew there. The old place is the output's lx and ly, which
+whoever moves it sets only after the layout's change signal; a new
+output (placed is FALSE, lx and ly still zero) takes nothing along.
+
+A floating window on a second screen was kept below that screen's bar
+(0041) but not from its sides: dragged or moved, it could reach into a
+screen beside it and show half on each. Now view_keep_in_usable_area ()
+also stops it at the edge of a screen to its left or right, with its
+shadow. The phone's panel is left alone as before.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/desktop.c | 69 +++++++++++++++++++++++++++++++++++++++++++++++++++
+ src/output.c  |  2 ++
+ src/output.h  |  2 ++
+ src/view.c    | 40 +++++++++++++++++++++++++++++
+ 4 files changed, 113 insertions(+)
+
+diff --git a/src/desktop.c b/src/desktop.c
+index e6e1286..f74ecdf 100644
+--- a/src/desktop.c
++++ b/src/desktop.c
+@@ -532,6 +532,74 @@ move_to_layout_space_iter (PhocDesktop *self, PhocView *view, gpointer user_data
+ 
+ static void update_auto_maximize (PhocDesktop *self, gboolean force);
+ 
++
++struct follow_output_data {
++  PhocOutput     *output;
++  struct wlr_box  old_box;
++  int             dx, dy;
++};
++
++
++static gboolean
++follow_output_iter (PhocDesktop *self, PhocView *view, gpointer user_data)
++{
++  struct follow_output_data *data = user_data;
++  struct wlr_box box;
++
++  if (phoc_view_is_fullscreen (view))
++    return TRUE;
++
++  phoc_view_get_box (view, &box);
++  if (!wlr_box_contains_point (&data->old_box, box.x + box.width / 2.0, box.y + box.height / 2.0))
++    return TRUE;
++
++  if (phoc_view_is_floating (view))
++    phoc_view_move (view, box.x + data->dx, box.y + data->dy);
++  else
++    phoc_view_arrange (view, data->output, TRUE);
++
++  return TRUE;
++}
++
++/*
++ * Plinius: an output moved in the layout takes its windows along. phoc
++ * kept them where they were in the layout: a monitor put elsewhere (by
++ * Settings, wlr-randr or the desktop session) left its windows behind,
++ * half beside it or on the phone. Called while the output's lx and ly
++ * still hold its place before the move: whoever moves it sets them only
++ * after the layout's change signal, and this handler keeps them in step
++ * for outputs it moved itself (auto placement).
++ */
++static void
++follow_moved_outputs (PhocDesktop *self)
++{
++  PhocOutput *output;
++
++  wl_list_for_each (output, &self->outputs, link) {
++    struct wlr_box box;
++    struct follow_output_data data;
++
++    wlr_output_layout_get_box (self->layout, output->wlr_output, &box);
++    if (wlr_box_empty (&box))
++      continue;
++
++    if (output->placed && (box.x != output->lx || box.y != output->ly)) {
++      data = (struct follow_output_data) {
++        .output = output,
++        .old_box = { output->lx, output->ly, box.width, box.height },
++        .dx = box.x - output->lx,
++        .dy = box.y - output->ly,
++      };
++      g_debug ("Output %s moved by %d,%d: its windows follow",
++               output->wlr_output->name, data.dx, data.dy);
++      phoc_desktop_for_each_view (self, follow_output_iter, &data);
++    }
++    output->lx = box.x;
++    output->ly = box.y;
++    output->placed = TRUE;
++  }
++}
++
+ static void
+ handle_layout_change (struct wl_listener *listener, void *data)
+ {
+@@ -542,6 +610,7 @@ handle_layout_change (struct wl_listener *listener, void *data)
+   self = wl_container_of (listener, self, layout_change);
+   /* Plinius: a second screen came or went beside the phone's panel */
+   update_auto_maximize (self, FALSE);
++  follow_moved_outputs (self);
+   center_output = wlr_output_layout_get_center_output (self->layout);
+   if (center_output == NULL)
+     return;
+diff --git a/src/output.c b/src/output.c
+index 66ef2a6..4add080 100644
+--- a/src/output.c
++++ b/src/output.c
+@@ -1092,6 +1092,7 @@ phoc_output_set_layout_pos (PhocOutput *self, PhocOutputConfig *output_config)
+   wlr_output_layout_get_box (desktop->layout, self->wlr_output, &output_box);
+   self->lx = output_box.x;
+   self->ly = output_box.y;
++  self->placed = TRUE;
+ }
+ 
+ 
+@@ -2377,6 +2378,7 @@ phoc_output_set_position (PhocOutput *self, int x, int y)
+   wlr_output_layout_add (desktop->layout, self->wlr_output, x, y);
+   self->lx = x;
+   self->ly = y;
++  self->placed = TRUE;
+   update_output_manager_config (desktop);
+ }
+ 
+diff --git a/src/output.h b/src/output.h
+index e0dfef4..d672b83 100644
+--- a/src/output.h
++++ b/src/output.h
+@@ -68,6 +68,8 @@ struct _PhocOutput {
+ 
+   struct wlr_box            usable_area;
+   int                       lx, ly;
++  /* Plinius: lx and ly hold a place in the layout (not the zeros of a new output) */
++  gboolean                  placed;
+ 
+   /* Plinius: whether the last frame showed plinius-ambient's effect (see render.c) */
+   gboolean                  ambient_shown;
+diff --git a/src/view.c b/src/view.c
+index 11bbaf8..cc72039 100644
+--- a/src/view.c
++++ b/src/view.c
+@@ -877,6 +877,40 @@ phoc_view_resize (PhocView *self, uint32_t width, uint32_t height)
+ 
+ static gboolean view_output_is_phone (PhocOutput *output);
+ 
++/*
++ * Plinius: x of a floating window at y on output so that it reaches into
++ * no other screen beside output in its rows: a screen to the left stops
++ * its left edge, one to the right its right edge (the box with the
++ * window's shadow, which shows on a screen too).
++ */
++static void
++view_keep_off_other_outputs (PhocView *self, PhocOutput *output, double *x, double y)
++{
++  PhocDesktop *desktop = phoc_server_get_desktop (phoc_server_get_default ());
++  struct wlr_box own, box;
++  struct wlr_output_layout_output *l_output;
++
++  wlr_output_layout_get_box (desktop->layout, output->wlr_output, &own);
++  phoc_view_get_box (self, &box);
++  if (wlr_box_empty (&own) || box.width <= 0)
++    return;
++
++  wl_list_for_each (l_output, &desktop->layout->outputs, link) {
++    struct wlr_box other;
++
++    if (l_output->output == output->wlr_output)
++      continue;
++    wlr_output_layout_get_box (desktop->layout, l_output->output, &other);
++    if (wlr_box_empty (&other) || y + box.height <= other.y || y >= other.y + other.height)
++      continue;
++
++    if (other.x + other.width <= own.x && *x < other.x + other.width)
++      *x = other.x + other.width;
++    else if (other.x >= own.x + own.width && *x + box.width > other.x)
++      *x = other.x - box.width;
++  }
++}
++
+ /* How much of a window's top stays on a second screen above a bar at its bottom edge */
+ #define VIEW_TOP_IN_REACH 48
+ 
+@@ -887,6 +921,10 @@ static gboolean view_output_is_phone (PhocOutput *output);
+  * a bar at the bottom. x and y are the view's new position; the screen is
+  * the one under the middle of its top edge there. The phone's panel is left
+  * alone.
++ *
++ * It also stays on that screen: no part of it reaches into a screen beside
++ * it (the phone's panel left of a monitor), where it showed half on each
++ * and a drag could carry it over.
+  */
+ static void
+ view_keep_in_usable_area (PhocView *self, double *x, double *y)
+@@ -926,6 +964,8 @@ view_keep_in_usable_area (PhocView *self, double *x, double *y)
+   else if (top > max_top)
+     top = max_top;
+   *y = top / scale - geom.y;
++
++  view_keep_off_other_outputs (self, output, x, *y);
+ }
+ 
+ void
+-- 
+2.56.1
+
