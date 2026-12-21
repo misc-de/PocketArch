@@ -328,9 +328,10 @@ def package_checkout(repo, tmp_path):
 def test_pkg_copy_excludes_leaves_out_what_git_ignores_but_local_sources(repo, tmp_path):
     d = package_checkout(repo, tmp_path)
     r = ok(repo.lib(f'pkg_copy_excludes "{d}"'))
-    # The model is ignored but a local source; the archives come again from the source cache
-    assert sorted(r.stdout.split()) == ["./__pycache__", "./foo-0.tar.gz", "./foo-1.tar.gz",
-                                        "./mirror"]
+    # The model is ignored but a local source, foo-1.tar.gz the file of a download, which makepkg
+    # takes before it downloads; the older archive is no source any more, the git mirror lives in
+    # the source cache
+    assert sorted(r.stdout.split()) == ["./__pycache__", "./foo-0.tar.gz", "./mirror"]
 
 
 def test_pkg_copy_excludes_outside_a_checkout(repo, tmp_path):
@@ -351,7 +352,8 @@ def test_pkg_copy_excludes_with_a_tar_copy(repo, tmp_path):
     ok(repo.lib(f'pkg_copy_excludes "{d}" > "{tmp_path}/ex"\n'
                 f'tar -C "{d}" --anchored --no-wildcards --exclude-from="{tmp_path}/ex" -chf - . '
                 f'| tar -C "{out}" -xf -'))
-    assert sorted(p.name for p in out.iterdir()) == ["LICENSE", "PKGBUILD", "foo.c", "model.tflite"]
+    assert sorted(p.name for p in out.iterdir()) == ["LICENSE", "PKGBUILD", "foo-1.tar.gz", "foo.c",
+                                                     "model.tflite"]
     assert not (out / "LICENSE").is_symlink()
 
 
@@ -368,15 +370,14 @@ def test_tree_copy_excludes_for_rsync(repo, tmp_path):
         f.write("/pkgbuilds/old/\n")
     r = ok(repo.lib(f'PKGBUILDS="{top}/pkgbuilds"\ntree_copy_excludes'))
     assert sorted(r.stdout.split()) == ["/pkgbuilds/foo/__pycache__", "/pkgbuilds/foo/foo-0.tar.gz",
-                                        "/pkgbuilds/foo/foo-1.tar.gz", "/pkgbuilds/foo/mirror",
-                                        "/pkgbuilds/old/"]
+                                        "/pkgbuilds/foo/mirror", "/pkgbuilds/old/"]
     # rsync with that list: the local source that git ignores goes along
     if shutil.which("rsync"):
         out = tmp_path / "remote"
         ok(repo.lib(f'PKGBUILDS="{top}/pkgbuilds"\ntree_copy_excludes > "{tmp_path}/ex"\n'
                     f'{shutil.which("rsync")} -a --exclude-from="{tmp_path}/ex" "{top}/" "{out}/"'))
-        assert sorted(p.name for p in (out / "pkgbuilds" / "foo").iterdir()) == ["PKGBUILD", "foo.c",
-                                                                                "model.tflite"]
+        assert sorted(p.name for p in (out / "pkgbuilds" / "foo").iterdir()) == [
+            "PKGBUILD", "foo-1.tar.gz", "foo.c", "model.tflite"]
         assert sorted(p.name for p in (out / "pkgbuilds").iterdir()) == ["bar", "foo"]
 
 
@@ -532,7 +533,14 @@ def test_remote_build_from_a_worktree_keeps_the_host_s_build_directory(repo, tmp
 def test_pkg_info_takes_a_path(repo, tmp_path):
     d = package_checkout(repo, tmp_path)
     r = ok(repo.lib(f'pkg_info "{d}"'))
-    assert "name foo" in r.stdout.splitlines() and "src model.tflite" in r.stdout.splitlines()
+    lines = r.stdout.splitlines()
+    assert "name foo" in lines and "src model.tflite" in lines
+    # Downloads by their file name, a VCS source not at all
+    assert "dl foo-1.tar.gz" in lines and not [line for line in lines if "mirror" in line]
+    (d / "PKGBUILD").write_text("pkgname=foo\npkgver=1\npkgrel=1\n"
+                                "source=(https://example.org/foo/foo-2.tar.xz ftp://example.org/b.zip)\n")
+    lines = ok(repo.lib(f'pkg_info "{d}"')).stdout.splitlines()
+    assert [line for line in lines if line.startswith("dl ")] == ["dl foo-2.tar.xz", "dl b.zip"]
     (d / "PKGBUILD").write_text("exit 3\n")
     fails(repo.lib(f'pkg_info "{d}"'), "pkgbuilds/foo/PKGBUILD does not load")
 

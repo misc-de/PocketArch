@@ -15,15 +15,16 @@
 #              KERNEL_MISSING (a file of commit ids) uploads the merged commits whose changes the
 #              kernel did not take; their CVEs stay listed. KERNEL_PATCHES (patch files, one per
 #              line) adds the upstream ids that patches applied on top of that commit name.
-#   package    the same for a built plinius-kernel package, right after the build, so a phone
-#              finds the list of its new kernel release from the first start (every pkgrel is a
-#              release of its own). PKGFILE defaults to the package of pkgbuilds/plinius-kernel's
-#              version in build/repo/local. Release and configuration come from the package; the
-#              tree and the commit ids from the merge history in KERNEL_GIT (default
-#              build/kernel-trial): the commit of a plinius-* branch with the same tree as the
-#              PKGBUILD's source commit, or KERNEL_REV. KERNEL_MISSING defaults to
-#              pkgbuilds/plinius-kernel/not-taken.txt, KERNEL_PATCHES to the numbered patches
-#              of the PKGBUILD's sources (it applies them in prepare()).
+#   package    the same for a built kernel package of plinius-kernel's source (plinius-kernel,
+#              ctwo-kernel), right after the build, so a phone finds the list of its new kernel
+#              release from the first start (every pkgrel is a release of its own). PKGFILE
+#              defaults to the package of pkgbuilds/plinius-kernel's version in build/repo/local.
+#              Release and configuration come from the package, version, source commit and
+#              patches from the PKGBUILD of its name; the tree and the commit ids from the merge
+#              history in KERNEL_GIT (default build/kernel-trial): the commit of a plinius-* branch
+#              with the same tree as the PKGBUILD's source commit, or KERNEL_REV. KERNEL_MISSING
+#              defaults to pkgbuilds/plinius-kernel/not-taken.txt (the source's), KERNEL_PATCHES
+#              to the numbered patches of the PKGBUILD's sources (it applies them in prepare()).
 #
 # Usage: KCVE_TARGET=root@host [KCVE_SSH_PORT=22] [KCVE_SSH_OPTS="-o ..."]
 #        [KERNEL_TREE=build/kernel-src] [KERNEL_GIT=build/kernel-trial KERNEL_REV=plinius-6.1]
@@ -132,19 +133,26 @@ upload_manifest() {
 }
 
 from_package() {
-	local kdir=$VOLLA_DIR/pkgbuilds/plinius-kernel pkg=${1:-} ver rel pkgver kcommit tree
-	ver=$(sed -n 's/^pkgver=//p' "$kdir/PKGBUILD")
-	rel=$(sed -n 's/^pkgrel=//p' "$kdir/PKGBUILD")
+	local source=$VOLLA_DIR/pkgbuilds/plinius-kernel kdir pkg=${1:-} ver rel pkgname pkgver kcommit tree
 	if [[ -z $pkg ]]; then
 		local f
+		ver=$(sed -n 's/^pkgver=//p' "$source/PKGBUILD")
+		rel=$(sed -n 's/^pkgrel=//p' "$source/PKGBUILD")
 		for f in "$BUILD/repo/local/plinius-kernel-$ver-$rel-aarch64.pkg.tar."*; do
 			[[ -f $f ]] && pkg=$f
 		done
+		[[ -n $pkg ]] || die "no plinius-kernel $ver-$rel package"
 	fi
-	[[ -n $pkg && -f $pkg ]] || die "no plinius-kernel $ver-$rel package${pkg:+ at $pkg}"
+	[[ -f $pkg ]] || die "no kernel package at $pkg"
+	pkgname=$(bsdtar -xOf "$pkg" .PKGINFO | sed -n 's/^pkgname = //p')
 	pkgver=$(bsdtar -xOf "$pkg" .PKGINFO | sed -n 's/^pkgver = //p')
+	# The PKGBUILD of the package: plinius-kernel, or a kernel of its source (ctwo-kernel)
+	kdir=$VOLLA_DIR/pkgbuilds/$pkgname
+	[[ -n $pkgname && -f $kdir/PKGBUILD ]] || die "$pkg: no pkgbuilds/${pkgname:-?}/PKGBUILD"
+	ver=$(sed -n 's/^pkgver=//p' "$kdir/PKGBUILD")
+	rel=$(sed -n 's/^pkgrel=//p' "$kdir/PKGBUILD")
 	RELEASE=$(bsdtar -tf "$pkg" | sed -n 's|^usr/lib/plinius/kernel/\([^/]*\)/config$|\1|p')
-	[[ $RELEASE =~ ^[0-9.]+-plinius[0-9]+$ && $RELEASE != *$'\n'* ]] ||
+	[[ $RELEASE =~ ^[0-9.]+-[a-z]+[0-9]+$ && $RELEASE != *$'\n'* ]] ||
 		die "$pkg: no single kernel configuration (${RELEASE:-none})"
 	CONFIG=$tmp/config
 	bsdtar -xOf "$pkg" "usr/lib/plinius/kernel/$RELEASE/config" >"$CONFIG"
@@ -168,7 +176,7 @@ from_package() {
 		[[ -n $KERNEL_REV ]] || die "no plinius-* branch commit has the tree of $kcommit"
 	fi
 	msg "$RELEASE: $(git -C "$KERNEL_GIT" log -1 --format='%h %s' "$KERNEL_REV")"
-	KERNEL_MISSING=${KERNEL_MISSING-$kdir/not-taken.txt}
+	KERNEL_MISSING=${KERNEL_MISSING-$source/not-taken.txt}
 	if [[ -z ${KERNEL_PATCHES+set} ]]; then
 		# The numbered patches among the PKGBUILD's sources (comments name them without ".patch")
 		KERNEL_PATCHES=$(sed -n '/^source=(/,/)/p' "$kdir/PKGBUILD" |

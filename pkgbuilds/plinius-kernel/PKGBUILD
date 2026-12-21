@@ -2,8 +2,9 @@
 # plinius-build: cross
 
 # Own kernel for the Volla Phone Plinius (ansuz): UT's Halium kernel merged with the Android
-# Common Kernel android14-6.1 (6.1.177), so the phone gets the fixes of the stable kernel as a
-# normal package update. The kernel module interface (KMI) stays the one the prebuilt MediaTek
+# Common Kernel android14-6.1 (android14-6.1-2026-12_r3) and linux-6.1.y, so the phone gets the
+# fixes of the stable kernel as a normal package update. The same source commit is the kernel of
+# the Motorola Edge 50 Ultra (pkgbuilds/ctwo-kernel), with its own configuration. The kernel module interface (KMI) stays the one the prebuilt MediaTek
 # modules in vendor_boot and vendor_dlkm were built against; build() checks every CRC they import
 # (vendor-needs.txt, read from those modules with modprobe --dump-modversions) and fails on any
 # difference.
@@ -14,12 +15,8 @@
 # download it: tools/kernel-source.sh packs the same commit under the same name next to this file.
 # config: /proc/config.gz of UT's kernel 6.1.145, through olddefconfig.
 # Numbered patches (git format-patch) on top of that commit, applied in prepare() in source order:
-# fixes that came after the commit, until the next kernel commit carries them. None may change a
-# type the vendor modules reach (tests/release/test_release_kernel_patches.py).
-# 0001-0003: fixes of CVEs with a CVSS of 7 or more that no 6.1 release has, ported to 6.1; each
-# patch names its CVE. 0001 and 0002 limit the page references network packets take
-# (CVE-2026-146038, CVE-2026-146177), 0003 keeps CPUs from waiting for each other's IPv6 route
-# cleanup (CVE-2026-146023; our own 6.1 variant: 6.1 still has net.ipv6.route.max_size).
+# fixes that came after the commit, until the next kernel commit carries them (none at present).
+# None may change a type the vendor modules reach (tests/release/test_release_kernel_patches.py).
 #
 # Built as a cross build in the x86_64 chroot (tools/build.sh, "plinius-build: cross" above):
 # under qemu-user the kernel would take many hours.
@@ -35,9 +32,9 @@
 # plinius-kernel-avb puts a boot.img into the AVB data of a boot partition; image/mkimage.sh uses it
 # too, for the image's boot.img: a new system starts with this kernel, an older one as fallback.
 pkgname=plinius-kernel
-_kcommit=f6350d4880ac95f7a1b332ac7615458dfa8b947d
+_kcommit=cb010f8993aa17cea7e141f85921fd91de613306
 pkgver=6.1.196
-pkgrel=2
+pkgrel=3
 _krelease=$pkgver-plinius$pkgrel
 pkgdesc="Kernel for Volla Phone Plinius: Halium kernel on android14-6.1 with the prebuilt MediaTek modules' interface"
 arch=(aarch64)
@@ -63,11 +60,8 @@ source=("plinius-kernel-$_kcommit.tar.gz::$url/archive/$_kcommit.tar.gz"
         Kbuild
         plinius-backlight.c
         plinius-novt.c
-        plinius-btsuspend.c
-        0001-net-skbuff-limit-folio-refcount-when-copying-skb-fra.patch
-        0002-net-skbuff-limit-folio-refcount-when-splicing-pages-.patch
-        0003-ipv6-do-not-wait-for-a-running-gc-in-ip6_dst_gc-belo.patch)
-sha256sums=('6c3f80e2bffafb49b315dec143e7c4ac0fe220749dde6d452f6854ab42c611c4'
+        plinius-btsuspend.c)
+sha256sums=('ccc364ccdacf8e21877dc7370be050f7d38d54f4efb095f6519acc7cf9997904'
             '00d3c30120119f4440872f67bbc4a0bf3b09183836808c1550dfad6dedda19b2'
             'df1e4652b80fd5c4704a64eea6294c7530d8e21ab99426740095d5c7fed028b4'
             '94dade8930576dbf267b40fa355fcf7068853f51ccc4f88b491a867cd98c07e3'
@@ -81,10 +75,7 @@ sha256sums=('6c3f80e2bffafb49b315dec143e7c4ac0fe220749dde6d452f6854ab42c611c4'
             'fe99da3b4e6d5314c7c9d4afd375763c3f6d326eca55adcf4f828de9319178e1'
             '04ca4ad3d4acfd5ec0e7b4a3254aa34c352dd9ebabc5db15e6fed8a48ea4a313'
             '1e635c7d3c6cf779377eca7e08b674dc057960d8d40a2a261375a0950dfcc49f'
-            '858d2953ab665e1c0a820e2a4aac8b3deb168304ce1feddd1b0fbcd846ec9289'
-            'e7ec9631531f4b51fccb17d37eb4eabaf8acdeffc9c3b2c9f494db124f9e9dd8'
-            '3974d22ac885218225bab90dbe7553ae273d5e91bcda6401487688a5b428f07a'
-            'e2e1719dac650ec92f3c8c7fe95feb3fd9ea0183c4614efff9fd595e17520b98')
+            '858d2953ab665e1c0a820e2a4aac8b3deb168304ce1feddd1b0fbcd846ec9289')
 
 _make() {
 	make -C "$srcdir/plinius-kernel-$_kcommit" O="$srcdir/obj" ARCH=arm64 LLVM=1 \

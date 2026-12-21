@@ -190,3 +190,55 @@ def test_package_prefers_the_history_to_a_snapshot_branch(kernel):
     ids = kernel.uploaded("commits")
     assert merged in ids and kernel.head in ids and "e" * 40 in ids and HISTORY_UP in ids
     assert snapshot not in ids
+
+
+def ctwo_package(kernel, tmp_path, name="ctwo-kernel", release="6.1.193-ctwo1"):
+    """A ctwo-kernel package of the same source: its own PKGBUILD, plinius-kernel's not-taken."""
+    kdir = kernel.volla / "pkgbuilds/ctwo-kernel"
+    kdir.mkdir(parents=True)
+    (kdir / "PKGBUILD").write_text(f"""pkgname=ctwo-kernel
+_kcommit={kernel.head}
+pkgver=6.1.193
+pkgrel=1
+source=("plinius-kernel-$_kcommit.tar.gz::$url/archive/$_kcommit.tar.gz"
+        ctwo.config)
+sha256sums=(SKIP)
+""")
+    pkg = tmp_path / f"{name}-6.1.193-1-aarch64.pkg.tar.xz"
+    info = tmp_path / "ctwo.PKGINFO"
+    info.write_text(f"pkgname = {name}\npkgver = 6.1.193-1\n")
+    with tarfile.open(pkg, "w:xz") as t:
+        t.add(info, ".PKGINFO")
+        t.add(kernel.config, f"usr/lib/plinius/kernel/{release}/config")
+    return pkg
+
+
+def test_package_of_a_kernel_with_the_same_source(kernel, tmp_path):
+    pkg = ctwo_package(kernel, tmp_path)
+    r = kernel.run("package", pkg, KREL="6.1.193-ctwo1")
+    assert r.returncode == 0, r.stderr
+    assert "6.1.193-ctwo1:" in r.stderr
+    cmds = " ".join(c.read_text() for c in kernel.out.glob("*.cmd"))
+    assert "manifests/6.1.193-ctwo1.commits" in cmds
+    # Version and source commit from its own PKGBUILD (it has no patches: plinius-kernel's
+    # 0001/0002 are not taken), not-taken.txt from the source's
+    ups = [c for c in sorted(kernel.out.glob("*.cmd"), key=lambda p: int(p.stem))
+           if "manifests/6.1.193-ctwo1.commits" in c.read_text()]
+    assert set(ups[0].with_suffix(".in").read_text().split()) == {kernel.head, HISTORY_UP}
+    missing = [c for c in kernel.out.glob("*.cmd") if "manifests/6.1.193-ctwo1.missing" in c.read_text()]
+    assert missing[0].with_suffix(".in").read_text().split() == ["d" * 40]
+
+
+@pytest.mark.parametrize("name,release,error", [
+    ("other-kernel", "6.1.193-other1", "no pkgbuilds/other-kernel/PKGBUILD"),
+    ("ctwo-kernel", "6.1.193", "no single kernel configuration (6.1.193)"),
+])
+def test_package_refuses(kernel, tmp_path, name, release, error):
+    pkg = ctwo_package(kernel, tmp_path, name, release)
+    r = kernel.run("package", pkg)
+    assert r.returncode != 0 and error in r.stderr
+
+
+def test_package_needs_a_file(kernel, tmp_path):
+    r = kernel.run("package", tmp_path / "gone.pkg.tar.xz")
+    assert r.returncode != 0 and "no kernel package at" in r.stderr

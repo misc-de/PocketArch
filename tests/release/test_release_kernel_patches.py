@@ -77,6 +77,14 @@
 # lets ip6_dst_gc() skip a route cleanup another CPU runs instead of waiting for it, below
 # net.ipv6.route.max_size, which 6.1 still has.
 #
+# 6.1.196-3: the patches 0001-0003 are commits of the source commit, which also merges
+# android14-6.1 at android14-6.1-2026-12_r3 and is the source of ctwo-kernel too. unhashed_state
+# of struct inet_connection_sock lives in android_kabi_reserved1 behind android14-6.1's
+# inet_csk_unhashed_state()/inet_csk_set_unhashed_state() instead of our own ANDROID_KABI_USE.
+# The Qualcomm modules of the Edge 50 Ultra reach types the MediaTek ones do not: xhci_hcd keeps
+# dma_mask_bits (VIA VL805) in KABI slot 2, sdhci_host's tuning_err, ucsi_connector's lock_key,
+# i3c_device's node and the sound/core.h include of sound/pcm.h are hidden from genksyms.
+#
 # 6.1.194: sk_buff keeps vlan_present (the vendor modules have the old VLAN helpers compiled in)
 # and GRO compares the protocol on that check (CVE-2026-143201); l2cap_conn_del() cancels the
 # works, which take conn->lock since 6.1.194, before it takes the lock, and deletes the HCI
@@ -101,18 +109,19 @@ DISABLED_STUBS = {
     ("inline", "iso_recv"): "BT_LE",
 }
 
-# Every file the tests below read, besides those the patches touch (none since 6.1.195-1: the
+# Every file the tests below read, besides those the patches touch (none since 6.1.196-3: the
 # commit carries the former patches)
 FILES = {
     "drivers/cpufreq/cpufreq.c", "drivers/ufs/core/ufshcd.c", "fs/fuse/readdir.c", "fs/namei.c",
     "include/linux/if_vlan.h", "include/linux/refcount.h", "include/linux/skbuff.h",
+    "include/net/ip6_fib.h", "net/ipv4/ip_output.c", "net/ipv6/ip6_fib.c", "net/ipv6/route.c",
     "include/net/bluetooth/hci.h", "include/net/bluetooth/hci_core.h",
     "include/net/bluetooth/l2cap.h", "include/net/bluetooth/mgmt.h", "include/net/gro.h",
     "lib/maple_tree.c", "net/bluetooth/hci_sync.c", "net/ethernet/eth.c",
     "net/bluetooth/hci_conn.c", "net/bluetooth/hci_core.c", "net/bluetooth/hci_event.c",
     "net/bluetooth/iso.c", "net/bluetooth/l2cap_core.c", "net/bluetooth/l2cap_sock.c",
     "net/bluetooth/mgmt.c", "net/bluetooth/sco.c", "net/bluetooth/smp.c", "net/core/filter.c",
-    "net/core/gro.c", "net/core/skbuff.c", "net/ipv4/esp4_offload.c",
+    "net/core/gro.c", "net/core/skbuff.c", "net/core/sock_reuseport.c", "net/ipv4/esp4_offload.c",
     "net/ipv4/inet_connection_sock.c", "net/ipv4/inet_hashtables.c",
     "net/ipv4/inet_timewait_sock.c", "net/ipv4/syncookies.c", "net/ipv4/tcp.c",
     "net/ipv4/tcp_fastopen.c", "net/ipv4/udp_offload.c", "net/ipv6/esp6_offload.c",
@@ -155,6 +164,18 @@ KMI_TYPES = {
     ("struct", "xfrm_state"): "include/net/xfrm.h",
     ("struct", "pci_dev"): "include/linux/pci.h",
     ("struct", "header_ops"): "include/linux/netdevice.h",
+    ("struct", "snd_pcm_runtime"): "include/sound/pcm.h",
+}
+
+# Google's android14-6.1-2026-12_r3, whose KMI the Edge 50 Ultra's Qualcomm modules were built
+# against (ctwo-kernel, the same source commit), and the types linux-6.1.y changed that only they
+# reach: plinius-kernel took those changes as they were, the MediaTek modules never see them
+KMI_BASE_GKI = "d5fd2bb1ed6e2ea9bc1301b88493dff624655475"
+KMI_TYPES_GKI = {
+    ("struct", "xhci_hcd"): "drivers/usb/host/xhci.h",
+    ("struct", "sdhci_host"): "drivers/mmc/host/sdhci.h",
+    ("struct", "ucsi_connector"): "drivers/usb/typec/ucsi/ucsi.h",
+    ("struct", "i3c_device"): "include/linux/i3c/master.h",
 }
 
 pytestmark = pytest.mark.slow
@@ -205,7 +226,8 @@ def fetch(commit, files, dest):
 def trees(tmp_path_factory):
     """(original, patched) trees of the files the patches touch; patched is None without patches."""
     commit = pkgbuild_var("_kcommit")
-    files = sorted({f for p in patches() for f in touched(p)} | FILES | set(KMI_TYPES.values()))
+    files = sorted({f for p in patches() for f in touched(p)} | FILES | set(KMI_TYPES.values())
+                   | set(KMI_TYPES_GKI.values()))
     base = tmp_path_factory.mktemp("kernel-patches")
     orig, new = base / "orig", base / "new"
     fetch(commit, set(files), orig)
@@ -541,16 +563,33 @@ def kmi_base(tmp_path_factory):
     return base
 
 
-@pytest.mark.parametrize("key", sorted(KMI_TYPES), ids=lambda k: k[1])
-def test_merged_types_keep_their_genksyms_view(trees, kmi_base, key):
-    _, new, _ = trees
-    path = KMI_TYPES[key]
+@pytest.fixture(scope="module")
+def kmi_base_gki(tmp_path_factory):
+    """The headers of KMI_TYPES_GKI in KMI_BASE_GKI."""
+    base = tmp_path_factory.mktemp("kernel-kmi-base-gki")
+    fetch(KMI_BASE_GKI, set(KMI_TYPES_GKI.values()), base)
+    return base
+
+
+def same_genksyms_view(base, new, key, path):
     config = (KPKG / "config").read_text()
-    old = KMI.definitions(configured((kmi_base / path).read_text(errors="replace"), config),
+    old = KMI.definitions(configured((base / path).read_text(errors="replace"), config),
                           genksyms=True)
     now = KMI.definitions(configured((new / path).read_text(errors="replace"), config),
                           genksyms=True)
     assert now[key] == old[key], f"{key[1]} changed for genksyms"
+
+
+@pytest.mark.parametrize("key", sorted(KMI_TYPES), ids=lambda k: k[1])
+def test_merged_types_keep_their_genksyms_view(trees, kmi_base, key):
+    _, new, _ = trees
+    same_genksyms_view(kmi_base, new, key, KMI_TYPES[key])
+
+
+@pytest.mark.parametrize("key", sorted(KMI_TYPES_GKI), ids=lambda k: k[1])
+def test_gki_types_keep_their_genksyms_view(trees, kmi_base_gki, key):
+    _, new, _ = trees
+    same_genksyms_view(kmi_base_gki, new, key, KMI_TYPES_GKI[key])
 
 
 def configured(src, config):
@@ -1137,3 +1176,45 @@ def test_ipv6_dst_gc_skips_a_running_cleanup_below_max_size(trees):
         "entries = dst_entries_get_slow(ops);\n\tif (entries < ops->gc_thresh)")
     # dst_alloc() still fails only when the cleanup leaves more than max_size
     assert "return entries > rt_max_size;" in gc
+
+
+def test_unhashed_state_only_through_the_android14_accessors(trees):
+    """android14-6.1 keeps unhashed_state in android_kabi_reserved1 when the KABI reserves are
+    on (GKI): a direct icsk->unhashed_state would not build there, a second KABI_USE of slot 1
+    would give it other storage than the accessors read."""
+    _, new, _ = trees
+    header = (new / "include/net/inet_connection_sock.h").read_text()
+    body = header[header.index("struct inet_connection_sock {"):]
+    body = body[:body.index("\n};")]
+    assert "ANDROID_KABI_RESERVE(1);" in body
+    assert "ANDROID_KABI_USE(1" not in body
+    getter = inline_body(header, "inet_csk_unhashed_state")
+    setter = inline_body(header, "inet_csk_set_unhashed_state")
+    assert "android_kabi_reserved1" in getter and "android_kabi_reserved1 = state" in setter
+    for rel in ("net/ipv4/inet_connection_sock.c", "net/ipv4/inet_hashtables.c",
+                "net/ipv4/inet_timewait_sock.c", "net/core/sock_reuseport.c"):
+        src = (new / rel).read_text()
+        assert not re.search(r"(->|\.)unhashed_state\b", src), rel
+        assert "unhashed_state(" in src, rel
+
+
+def test_new_members_of_qualcomm_reached_types_keep_the_layout(trees):
+    """What genksyms does not see must not move a member either: dma_mask_bits in a KABI slot,
+    the others at the end, of the same size, or empty."""
+    _, new, _ = trees
+    xhci = (new / "drivers/usb/host/xhci.h").read_text()
+    body = xhci[xhci.index("struct xhci_hcd {"):]
+    body = body[:body.index("\n};")]
+    assert "ANDROID_KABI_USE(2, unsigned int dma_mask_bits);" in body
+    assert len(re.findall(r"\bdma_mask_bits\);", body)) == 1
+    assert re.search(r"int\s+page_size;\n\s*/\*[^*]*\*/\n\s*int\s+page_shift;", body)
+    sdhci = (new / "drivers/mmc/host/sdhci.h").read_text()
+    assert re.search(r"#ifdef __GENKSYMS__\n\s*unsigned int\s+tuning_err;.*\n#else\n\s*int\s+tuning_err;",
+                     sdhci)
+    i3c = (new / "include/linux/i3c/master.h").read_text()
+    dev = i3c[i3c.index("struct i3c_device {"):]
+    dev = dev[:dev.index("\n};") + 3]
+    assert dev.rstrip().endswith("struct list_head node;\n#endif\n};")
+    pcm = (new / "include/sound/pcm.h").read_text()
+    assert re.search(r"#ifndef __GENKSYMS__\n(/\*.*\*/\n)?#include <sound/core.h>\n#endif", pcm)
+

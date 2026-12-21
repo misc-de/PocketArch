@@ -305,8 +305,8 @@
     },
     "CVE-2023-52770": {
       "status": "mitigated",
-      "note": "A file whose compression was switched off can crash the kernel while its extent cache is updated. It only matters for a mounted f2fs filesystem: the phone uses none and mounts none on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone. plinius-kernel leaves f2fs out since 6.1.192-10.",
-      "date": "2026-12-05",
+      "note": "A file whose compression was switched off can crash the kernel while its extent cache is updated. It only matters for a mounted f2fs filesystem. The Plinius's kernel leaves f2fs out; the Edge 50 Ultra's has it for Android's small metadata partition, which only root writes. No phone mounts an f2fs stick on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone.",
+      "date": "2026-12-21",
       "sources": [
         "https://git.kernel.org/stable/c/ff9bc1161cd0209d6f5bee8128a1f078576eea42",
         "https://www.cve.org/CVERecord?id=CVE-2023-52770"
@@ -314,8 +314,8 @@
     },
     "CVE-2023-53447": {
       "status": "mitigated",
-      "note": "A remount racing with fallocate can crash the kernel through a null extent tree. It only matters for a mounted f2fs filesystem: the phone uses none and mounts none on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone. plinius-kernel leaves f2fs out since 6.1.192-10.",
-      "date": "2026-12-05",
+      "note": "A remount racing with fallocate can crash the kernel through a null extent tree. It only matters for a mounted f2fs filesystem. The Plinius's kernel leaves f2fs out; the Edge 50 Ultra's has it for Android's small metadata partition, which only root writes. No phone mounts an f2fs stick on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone.",
+      "date": "2026-12-21",
       "sources": [
         "https://git.kernel.org/stable/c/f6464b3c31344af4964443dbbcb4596ac9b46519",
         "https://www.cve.org/CVERecord?id=CVE-2023-53447"
@@ -323,8 +323,8 @@
     },
     "CVE-2023-53846": {
       "status": "mitigated",
-      "note": "A crafted f2fs image makes truncating a file read and write past a node block (out-of-bounds access in the kernel). It only matters for a mounted f2fs filesystem: the phone uses none and mounts none on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone. plinius-kernel leaves f2fs out since 6.1.192-10.",
-      "date": "2026-12-05",
+      "note": "A crafted f2fs image makes truncating a file read and write past a node block (out-of-bounds access in the kernel). It only matters for a mounted f2fs filesystem. The Plinius's kernel leaves f2fs out; the Edge 50 Ultra's has it for Android's small metadata partition, which only root writes. No phone mounts an f2fs stick on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone.",
+      "date": "2026-12-21",
       "sources": [
         "https://git.kernel.org/stable/c/f5d46fc48b032b1e1c16f82862bf22b830fdb27b",
         "https://www.cve.org/CVERecord?id=CVE-2023-53846"
@@ -332,8 +332,8 @@
     },
     "CVE-2024-26869": {
       "status": "mitigated",
-      "note": "A race between garbage collection and in-place writes can corrupt data on an f2fs filesystem. It only matters for a mounted f2fs filesystem: the phone uses none and mounts none on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone. plinius-kernel leaves f2fs out since 6.1.192-10.",
-      "date": "2026-12-05",
+      "note": "A race between garbage collection and in-place writes can corrupt data on an f2fs filesystem. It only matters for a mounted f2fs filesystem. The Plinius's kernel leaves f2fs out; the Edge 50 Ultra's has it for Android's small metadata partition, which only root writes. No phone mounts an f2fs stick on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone.",
+      "date": "2026-12-21",
       "sources": [
         "https://git.kernel.org/stable/c/0721a4f85d12a364002a9476c84b930fbc993f83",
         "https://www.cve.org/CVERecord?id=CVE-2024-26869"
@@ -350,8 +350,8 @@
     },
     "CVE-2024-41935": {
       "status": "mitigated",
-      "note": "Shrinking a very large extent tree holds a lock for too long and can hang the kernel. It only matters for a mounted f2fs filesystem: the phone uses none and mounts none on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone. plinius-kernel leaves f2fs out since 6.1.192-10.",
-      "date": "2026-12-05",
+      "note": "Shrinking a very large extent tree holds a lock for too long and can hang the kernel. It only matters for a mounted f2fs filesystem. The Plinius's kernel leaves f2fs out; the Edge 50 Ultra's has it for Android's small metadata partition, which only root writes. No phone mounts an f2fs stick on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone.",
+      "date": "2026-12-21",
       "sources": [
         "https://git.kernel.org/stable/c/e05d3eab90d6657bdcaa40ed129e9c767ed43188",
         "https://www.cve.org/CVERecord?id=CVE-2024-41935"
@@ -359,8 +359,8 @@
     },
     "CVE-2024-44941": {
       "status": "mitigated",
-      "note": "Reading the extent cache without its lock can access freed memory. It only matters for a mounted f2fs filesystem: the phone uses none and mounts none on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone. plinius-kernel leaves f2fs out since 6.1.192-10.",
-      "date": "2026-12-05",
+      "note": "Reading the extent cache without its lock can access freed memory. It only matters for a mounted f2fs filesystem. The Plinius's kernel leaves f2fs out; the Edge 50 Ultra's has it for Android's small metadata partition, which only root writes. No phone mounts an f2fs stick on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone.",
+      "date": "2026-12-21",
       "sources": [
         "https://git.kernel.org/stable/c/9bd5d5e3244242e7be26e86025b74eff3cf20d8c",
         "https://www.cve.org/CVERecord?id=CVE-2024-44941"
@@ -368,8 +368,8 @@
     },
     "CVE-2024-44942": {
       "status": "mitigated",
-      "note": "A crafted inode with an inconsistent inline-data flag crashes the kernel during garbage collection. It only matters for a mounted f2fs filesystem: the phone uses none and mounts none on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone. plinius-kernel leaves f2fs out since 6.1.192-10.",
-      "date": "2026-12-05",
+      "note": "A crafted inode with an inconsistent inline-data flag crashes the kernel during garbage collection. It only matters for a mounted f2fs filesystem. The Plinius's kernel leaves f2fs out; the Edge 50 Ultra's has it for Android's small metadata partition, which only root writes. No phone mounts an f2fs stick on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone.",
+      "date": "2026-12-21",
       "sources": [
         "https://git.kernel.org/stable/c/54a8da38b70553b61e2265ee0f26d034349dde25",
         "https://www.cve.org/CVERecord?id=CVE-2024-44942"
@@ -377,8 +377,8 @@
     },
     "CVE-2024-56565": {
       "status": "mitigated",
-      "note": "A discard after creating an LVM snapshot of an f2fs volume triggers a kernel warning. It only matters for a mounted f2fs filesystem: the phone uses none and mounts none on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone. plinius-kernel leaves f2fs out since 6.1.192-10.",
-      "date": "2026-12-05",
+      "note": "A discard after creating an LVM snapshot of an f2fs volume triggers a kernel warning. It only matters for a mounted f2fs filesystem. The Plinius's kernel leaves f2fs out; the Edge 50 Ultra's has it for Android's small metadata partition, which only root writes. No phone mounts an f2fs stick on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone.",
+      "date": "2026-12-21",
       "sources": [
         "https://git.kernel.org/stable/c/0f3b00763dae90e94eed94a39d32d252d8750e9d",
         "https://www.cve.org/CVERecord?id=CVE-2024-56565"
@@ -386,8 +386,8 @@
     },
     "CVE-2024-56692": {
       "status": "mitigated",
-      "note": "A crafted node block address crashes the kernel when the inode is removed. It only matters for a mounted f2fs filesystem: the phone uses none and mounts none on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone. plinius-kernel leaves f2fs out since 6.1.192-10.",
-      "date": "2026-12-05",
+      "note": "A crafted node block address crashes the kernel when the inode is removed. It only matters for a mounted f2fs filesystem. The Plinius's kernel leaves f2fs out; the Edge 50 Ultra's has it for Android's small metadata partition, which only root writes. No phone mounts an f2fs stick on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone.",
+      "date": "2026-12-21",
       "sources": [
         "https://git.kernel.org/stable/c/a6d51de6bf729edc9fc7f87ffaae4e6bbda6329a",
         "https://www.cve.org/CVERecord?id=CVE-2024-56692"
@@ -395,8 +395,8 @@
     },
     "CVE-2025-22127": {
       "status": "mitigated",
-      "note": "Overwriting compressed data can loop forever and hang the kernel. It only matters for a mounted f2fs filesystem: the phone uses none and mounts none on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone. plinius-kernel leaves f2fs out since 6.1.192-10.",
-      "date": "2026-12-05",
+      "note": "Overwriting compressed data can loop forever and hang the kernel. It only matters for a mounted f2fs filesystem. The Plinius's kernel leaves f2fs out; the Edge 50 Ultra's has it for Android's small metadata partition, which only root writes. No phone mounts an f2fs stick on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone.",
+      "date": "2026-12-21",
       "sources": [
         "https://git.kernel.org/stable/c/353b262268c1646a0e7c96d4ed14c5d72a30ccb4",
         "https://www.cve.org/CVERecord?id=CVE-2025-22127"
@@ -404,8 +404,8 @@
     },
     "CVE-2025-40054": {
       "status": "mitigated",
-      "note": "Merging write requests can use freed memory and crash the kernel. It only matters for a mounted f2fs filesystem: the phone uses none and mounts none on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone. plinius-kernel leaves f2fs out since 6.1.192-10.",
-      "date": "2026-12-05",
+      "note": "Merging write requests can use freed memory and crash the kernel. It only matters for a mounted f2fs filesystem. The Plinius's kernel leaves f2fs out; the Edge 50 Ultra's has it for Android's small metadata partition, which only root writes. No phone mounts an f2fs stick on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone.",
+      "date": "2026-12-21",
       "sources": [
         "https://git.kernel.org/stable/c/410337c2301ae78a081e1b5ebbe8ec374fef4cb6",
         "https://www.cve.org/CVERecord?id=CVE-2025-40054"
@@ -413,8 +413,8 @@
     },
     "CVE-2025-40077": {
       "status": "mitigated",
-      "note": "A shift overflow in a position calculation can make f2fs work on the wrong file offset. It only matters for a mounted f2fs filesystem: the phone uses none and mounts none on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone. plinius-kernel leaves f2fs out since 6.1.192-10.",
-      "date": "2026-12-05",
+      "note": "A shift overflow in a position calculation can make f2fs work on the wrong file offset. It only matters for a mounted f2fs filesystem. The Plinius's kernel leaves f2fs out; the Edge 50 Ultra's has it for Android's small metadata partition, which only root writes. No phone mounts an f2fs stick on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone.",
+      "date": "2026-12-21",
       "sources": [
         "https://git.kernel.org/stable/c/7fb12f75da1da83b29964c02646f851d919301ea",
         "https://www.cve.org/CVERecord?id=CVE-2025-40077"
@@ -422,8 +422,8 @@
     },
     "CVE-2025-40137": {
       "status": "mitigated",
-      "note": "An error while truncating a corrupted inline inode leaves a page behind and crashes the kernel. It only matters for a mounted f2fs filesystem: the phone uses none and mounts none on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone. plinius-kernel leaves f2fs out since 6.1.192-10.",
-      "date": "2026-12-05",
+      "note": "An error while truncating a corrupted inline inode leaves a page behind and crashes the kernel. It only matters for a mounted f2fs filesystem. The Plinius's kernel leaves f2fs out; the Edge 50 Ultra's has it for Android's small metadata partition, which only root writes. No phone mounts an f2fs stick on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone.",
+      "date": "2026-12-21",
       "sources": [
         "https://git.kernel.org/stable/c/3500d7e1ba53f39bdb8a5aa9c2066b2f08e8c92e",
         "https://www.cve.org/CVERecord?id=CVE-2025-40137"
@@ -525,8 +525,8 @@
     },
     "CVE-2026-46175": {
       "status": "mitigated",
-      "note": "Garbage collection of node blocks can leave a filesystem that fsck reports as inconsistent after a power loss. It only matters for a mounted f2fs filesystem: the phone uses none and mounts none on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone. plinius-kernel leaves f2fs out since 6.1.192-10.",
-      "date": "2026-12-05",
+      "note": "Garbage collection of node blocks can leave a filesystem that fsck reports as inconsistent after a power loss. It only matters for a mounted f2fs filesystem. The Plinius's kernel leaves f2fs out; the Edge 50 Ultra's has it for Android's small metadata partition, which only root writes. No phone mounts an f2fs stick on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone.",
+      "date": "2026-12-21",
       "sources": [
         "https://git.kernel.org/stable/c/3b7a0bbb3444addddb139f42a74ab4492052fa27",
         "https://www.cve.org/CVERecord?id=CVE-2026-46175"
@@ -534,8 +534,8 @@
     },
     "CVE-2026-53017": {
       "status": "mitigated",
-      "note": "fsync of a new file during a checkpoint can lose that file's data after a power loss. It only matters for a mounted f2fs filesystem: the phone uses none and mounts none on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone. plinius-kernel leaves f2fs out since 6.1.192-10.",
-      "date": "2026-12-05",
+      "note": "fsync of a new file during a checkpoint can lose that file's data after a power loss. It only matters for a mounted f2fs filesystem. The Plinius's kernel leaves f2fs out; the Edge 50 Ultra's has it for Android's small metadata partition, which only root writes. No phone mounts an f2fs stick on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone.",
+      "date": "2026-12-21",
       "sources": [
         "https://git.kernel.org/stable/c/eb65e8c7bd0a78a470cbdd3ff96232ba4a2ace89",
         "https://www.cve.org/CVERecord?id=CVE-2026-53017"
@@ -543,8 +543,8 @@
     },
     "CVE-2026-53018": {
       "status": "mitigated",
-      "note": "Garbage collection can read pages that were already updated, which corrupts data or crashes the kernel. It only matters for a mounted f2fs filesystem: the phone uses none and mounts none on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone. plinius-kernel leaves f2fs out since 6.1.192-10.",
-      "date": "2026-12-05",
+      "note": "Garbage collection can read pages that were already updated, which corrupts data or crashes the kernel. It only matters for a mounted f2fs filesystem. The Plinius's kernel leaves f2fs out; the Edge 50 Ultra's has it for Android's small metadata partition, which only root writes. No phone mounts an f2fs stick on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone.",
+      "date": "2026-12-21",
       "sources": [
         "https://git.kernel.org/stable/c/ecf53b5c9ccba6e6a7db111722cc8bbfc92d4558",
         "https://www.cve.org/CVERecord?id=CVE-2026-53018"
@@ -552,8 +552,8 @@
     },
     "CVE-2026-53368": {
       "status": "mitigated",
-      "note": "A missing lock around node flags can leave an inconsistent filesystem after a power loss. It only matters for a mounted f2fs filesystem: the phone uses none and mounts none on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone. plinius-kernel leaves f2fs out since 6.1.192-10.",
-      "date": "2026-12-05",
+      "note": "A missing lock around node flags can leave an inconsistent filesystem after a power loss. It only matters for a mounted f2fs filesystem. The Plinius's kernel leaves f2fs out; the Edge 50 Ultra's has it for Android's small metadata partition, which only root writes. No phone mounts an f2fs stick on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone.",
+      "date": "2026-12-21",
       "sources": [
         "https://git.kernel.org/stable/c/bb1275802b482bc5854e434e212589fe253eab22",
         "https://www.cve.org/CVERecord?id=CVE-2026-53368"
@@ -615,8 +615,8 @@
     },
     "CVE-2026-89832": {
       "status": "mitigated",
-      "note": "A corrupted node block keeps a dirty flag on its error path, which can crash the kernel or corrupt data. It only matters for a mounted f2fs filesystem: the phone uses none and mounts none on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone. plinius-kernel leaves f2fs out since 6.1.192-10.",
-      "date": "2026-12-05",
+      "note": "A corrupted node block keeps a dirty flag on its error path, which can crash the kernel or corrupt data. It only matters for a mounted f2fs filesystem. The Plinius's kernel leaves f2fs out; the Edge 50 Ultra's has it for Android's small metadata partition, which only root writes. No phone mounts an f2fs stick on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone.",
+      "date": "2026-12-21",
       "sources": [
         "https://git.kernel.org/stable/c/9e0d9a317ce2cae3768626599d857bb3f0fd96fc",
         "https://www.cve.org/CVERecord?id=CVE-2026-89832"
@@ -624,8 +624,8 @@
     },
     "CVE-2026-89833": {
       "status": "mitigated",
-      "note": "fsync racing with a truncate can loop forever and hang the kernel. It only matters for a mounted f2fs filesystem: the phone uses none and mounts none on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone. plinius-kernel leaves f2fs out since 6.1.192-10.",
-      "date": "2026-12-05",
+      "note": "fsync racing with a truncate can loop forever and hang the kernel. It only matters for a mounted f2fs filesystem. The Plinius's kernel leaves f2fs out; the Edge 50 Ultra's has it for Android's small metadata partition, which only root writes. No phone mounts an f2fs stick on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone.",
+      "date": "2026-12-21",
       "sources": [
         "https://git.kernel.org/stable/c/64a47dc8286ff98d8c231ae035bdfe16be1b93bf",
         "https://www.cve.org/CVERecord?id=CVE-2026-89833"
@@ -633,8 +633,8 @@
     },
     "CVE-2026-89834": {
       "status": "mitigated",
-      "note": "Shrinking a filesystem misses some active segments, which corrupts data. It only matters for a mounted f2fs filesystem: the phone uses none and mounts none on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone. plinius-kernel leaves f2fs out since 6.1.192-10.",
-      "date": "2026-12-05",
+      "note": "Shrinking a filesystem misses some active segments, which corrupts data. It only matters for a mounted f2fs filesystem. The Plinius's kernel leaves f2fs out; the Edge 50 Ultra's has it for Android's small metadata partition, which only root writes. No phone mounts an f2fs stick on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone.",
+      "date": "2026-12-21",
       "sources": [
         "https://git.kernel.org/stable/c/7ffac0deea2d84cf79051f16fed8e215c4bcf0e6",
         "https://www.cve.org/CVERecord?id=CVE-2026-89834"
@@ -642,8 +642,8 @@
     },
     "CVE-2026-89835": {
       "status": "mitigated",
-      "note": "Writing a sysfs value of a read-only f2fs mount dereferences a missing checkpoint thread (kernel crash). It only matters for a mounted f2fs filesystem: the phone uses none and mounts none on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone. plinius-kernel leaves f2fs out since 6.1.192-10.",
-      "date": "2026-12-05",
+      "note": "Writing a sysfs value of a read-only f2fs mount dereferences a missing checkpoint thread (kernel crash). It only matters for a mounted f2fs filesystem. The Plinius's kernel leaves f2fs out; the Edge 50 Ultra's has it for Android's small metadata partition, which only root writes. No phone mounts an f2fs stick on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone.",
+      "date": "2026-12-21",
       "sources": [
         "https://git.kernel.org/stable/c/54196bcfde998fb37009f50e0ef16498f651f0f9",
         "https://www.cve.org/CVERecord?id=CVE-2026-89835"
@@ -651,8 +651,8 @@
     },
     "CVE-2026-89837": {
       "status": "mitigated",
-      "note": "An error while looking up a file name leaks a page reference. It only matters for a mounted f2fs filesystem: the phone uses none and mounts none on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone. plinius-kernel leaves f2fs out since 6.1.192-10.",
-      "date": "2026-12-05",
+      "note": "An error while looking up a file name leaks a page reference. It only matters for a mounted f2fs filesystem. The Plinius's kernel leaves f2fs out; the Edge 50 Ultra's has it for Android's small metadata partition, which only root writes. No phone mounts an f2fs stick on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone.",
+      "date": "2026-12-21",
       "sources": [
         "https://git.kernel.org/stable/c/3b8593f7965fcb22672d98b55ae2e9410ea3d9f7",
         "https://www.cve.org/CVERecord?id=CVE-2026-89837"
@@ -660,8 +660,8 @@
     },
     "CVE-2026-89838": {
       "status": "mitigated",
-      "note": "Recovering a 255-byte file name from a crafted image reads past the name into other kernel data when it is logged. It only matters for a mounted f2fs filesystem: the phone uses none and mounts none on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone. plinius-kernel leaves f2fs out since 6.1.192-10.",
-      "date": "2026-12-05",
+      "note": "Recovering a 255-byte file name from a crafted image reads past the name into other kernel data when it is logged. It only matters for a mounted f2fs filesystem. The Plinius's kernel leaves f2fs out; the Edge 50 Ultra's has it for Android's small metadata partition, which only root writes. No phone mounts an f2fs stick on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone.",
+      "date": "2026-12-21",
       "sources": [
         "https://git.kernel.org/stable/c/3d02c7c8446f5d6793ac67f93bf3f84bf24e3f25",
         "https://www.cve.org/CVERecord?id=CVE-2026-89838"
@@ -669,8 +669,8 @@
     },
     "CVE-2026-89840": {
       "status": "mitigated",
-      "note": "F2FS_IOC_MOVE_RANGE does not check the destination size and can make a file larger than allowed. It only matters for a mounted f2fs filesystem: the phone uses none and mounts none on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone. plinius-kernel leaves f2fs out since 6.1.192-10.",
-      "date": "2026-12-05",
+      "note": "F2FS_IOC_MOVE_RANGE does not check the destination size and can make a file larger than allowed. It only matters for a mounted f2fs filesystem. The Plinius's kernel leaves f2fs out; the Edge 50 Ultra's has it for Android's small metadata partition, which only root writes. No phone mounts an f2fs stick on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone.",
+      "date": "2026-12-21",
       "sources": [
         "https://git.kernel.org/stable/c/454de20a5a36c000b75f49337aae8c92045c5242",
         "https://www.cve.org/CVERecord?id=CVE-2026-89840"
@@ -687,8 +687,8 @@
     },
     "CVE-2026-93285": {
       "status": "mitigated",
-      "note": "A remount or shutdown racing with a sysfs write can use the freed garbage collection thread. It only matters for a mounted f2fs filesystem: the phone uses none and mounts none on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone. plinius-kernel leaves f2fs out since 6.1.192-10.",
-      "date": "2026-12-05",
+      "note": "A remount or shutdown racing with a sysfs write can use the freed garbage collection thread. It only matters for a mounted f2fs filesystem. The Plinius's kernel leaves f2fs out; the Edge 50 Ultra's has it for Android's small metadata partition, which only root writes. No phone mounts an f2fs stick on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone.",
+      "date": "2026-12-21",
       "sources": [
         "https://git.kernel.org/stable/c/8592a6238d6071fa22228f151abb002db7383750",
         "https://www.cve.org/CVERecord?id=CVE-2026-93285"
@@ -696,8 +696,8 @@
     },
     "CVE-2026-93816": {
       "status": "mitigated",
-      "note": "Converting inline directory entries of a crafted image reads past the stored file names. It only matters for a mounted f2fs filesystem: the phone uses none and mounts none on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone. plinius-kernel leaves f2fs out since 6.1.192-10.",
-      "date": "2026-12-05",
+      "note": "Converting inline directory entries of a crafted image reads past the stored file names. It only matters for a mounted f2fs filesystem. The Plinius's kernel leaves f2fs out; the Edge 50 Ultra's has it for Android's small metadata partition, which only root writes. No phone mounts an f2fs stick on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone.",
+      "date": "2026-12-21",
       "sources": [
         "https://git.kernel.org/stable/c/4dd81faa63fd54b9ba1a83c304e6d0bd03f1898d",
         "https://www.cve.org/CVERecord?id=CVE-2026-93816"
@@ -705,8 +705,8 @@
     },
     "CVE-2026-97534": {
       "status": "mitigated",
-      "note": "Shrinking a filesystem miscounts free sections, which can corrupt it. It only matters for a mounted f2fs filesystem: the phone uses none and mounts none on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone. plinius-kernel leaves f2fs out since 6.1.192-10.",
-      "date": "2026-12-05",
+      "note": "Shrinking a filesystem miscounts free sections, which can corrupt it. It only matters for a mounted f2fs filesystem. The Plinius's kernel leaves f2fs out; the Edge 50 Ultra's has it for Android's small metadata partition, which only root writes. No phone mounts an f2fs stick on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone.",
+      "date": "2026-12-21",
       "sources": [
         "https://git.kernel.org/stable/c/9e7a744c9db8c2d33ed6ac2ff9bca9323a38b038",
         "https://www.cve.org/CVERecord?id=CVE-2026-97534"
@@ -1590,6 +1590,56 @@
         "https://git.kernel.org/stable/c/bf61a65c6093",
         "https://git.kernel.org/stable/c/d4bfa78fd679",
         "https://www.cve.org/CVERecord?id=CVE-2026-90092"
+      ]
+    },
+    "CVE-2025-23132": {
+      "status": "mitigated",
+      "note": "A remount racing with a checkpoint while quota is enabled trips a kernel warning in the quota writeback. It only matters for a mounted f2fs filesystem. The Plinius's kernel leaves f2fs out; the Edge 50 Ultra's has it for Android's small metadata partition, which only root writes. No phone mounts an f2fs stick on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone.",
+      "date": "2026-12-21",
+      "sources": [
+        "https://git.kernel.org/stable/c/9ec535db9da76dafa05c89f8b58a0b1d7dddba1c",
+        "https://git.kernel.org/stable/c/d7acf0a6c87aa282c86a36dbaa2f92fda88c5884",
+        "https://www.cve.org/CVERecord?id=CVE-2025-23132"
+      ]
+    },
+    "CVE-2025-38333": {
+      "status": "mitigated",
+      "note": "An f2fs image whose free-segment bitmaps disagree makes the allocator keep using a segment it should reject. It only matters for a mounted f2fs filesystem. The Plinius's kernel leaves f2fs out; the Edge 50 Ultra's has it for Android's small metadata partition, which only root writes. No phone mounts an f2fs stick on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone.",
+      "date": "2026-12-21",
+      "sources": [
+        "https://git.kernel.org/stable/c/f0023d7a2a86999c8e1300e911d92f995a5310a8",
+        "https://git.kernel.org/stable/c/ca860f507a61c7c3d4dde47b830a5c0d555cf83c",
+        "https://www.cve.org/CVERecord?id=CVE-2025-38333"
+      ]
+    },
+    "CVE-2025-40025": {
+      "status": "mitigated",
+      "note": "A crafted f2fs image with a wrong node footer makes punching a hole in a file stop the kernel (BUG). It only matters for a mounted f2fs filesystem. The Plinius's kernel leaves f2fs out; the Edge 50 Ultra's has it for Android's small metadata partition, which only root writes. No phone mounts an f2fs stick on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone.",
+      "date": "2026-12-21",
+      "sources": [
+        "https://git.kernel.org/stable/c/186098f34b8a5d65eb828f952c8cc56272c60ea0",
+        "https://git.kernel.org/stable/c/c18ecd99e0c707ef8f83cace861cbc3162f4fdf1",
+        "https://www.cve.org/CVERecord?id=CVE-2025-40025"
+      ]
+    },
+    "CVE-2026-63816": {
+      "status": "mitigated",
+      "note": "Garbage collection racing with the removal of a file under atomic write uses freed memory (use-after-free). It only matters for a mounted f2fs filesystem. The Plinius's kernel leaves f2fs out; the Edge 50 Ultra's has it for Android's small metadata partition, which only root writes. No phone mounts an f2fs stick on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone.",
+      "date": "2026-12-21",
+      "sources": [
+        "https://git.kernel.org/stable/c/7d3ae21783e5914c1761ac7d63f882d3d70800e9",
+        "https://git.kernel.org/stable/c/56038756aae68312df00d4aa1d97e51ef3aca725",
+        "https://www.cve.org/CVERecord?id=CVE-2026-63816"
+      ]
+    },
+    "CVE-2026-63819": {
+      "status": "mitigated",
+      "note": "A crafted f2fs image makes truncating a file read an unchecked node block and stop the kernel (BUG). It only matters for a mounted f2fs filesystem. The Plinius's kernel leaves f2fs out; the Edge 50 Ultra's has it for Android's small metadata partition, which only root writes. No phone mounts an f2fs stick on its own, so it takes someone who mounts a prepared stick or disk image on the unlocked phone.",
+      "date": "2026-12-21",
+      "sources": [
+        "https://git.kernel.org/stable/c/406c28af75123432d38cf9bbaa6f1476f7b14770",
+        "https://git.kernel.org/stable/c/0cc21c1ffe15b4156b0bf744f32fd1faef0b7c73",
+        "https://www.cve.org/CVERecord?id=CVE-2026-63819"
       ]
     }
   },

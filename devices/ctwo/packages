@@ -1,5 +1,6 @@
 # What only the Edge 50 Ultra gets, next to the packages every phone gets (image/mkimage.sh)
 # Device configuration: vendor nodes, binder, display, boot chain
 ctwo-device
-# Our kernel: Motorola's GKI kernel with the firmware's vendor module interface (draft)
+# Our kernel: plinius-kernel's source (android14-6.1 with linux-6.1.y) with the firmware's vendor
+# module interface (draft)
 ctwo-kernel

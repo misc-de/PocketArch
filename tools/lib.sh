@@ -359,7 +359,8 @@ ns_rm() {
 # per line:
 #   name NAME (each package it makes), version V, arch A (each), dep NAME (each dependency,
 #   without its version), cross (built for aarch64 in the x86_64 chroot), src FILE (each local
-#   source file). Read in a clean environment; a PKGBUILD that does not load stops the run.
+#   source file), dl FILE (the file name of each http, https or ftp download: NAME of "NAME::URL", else the
+#   URL's last part). Read in a clean environment; a PKGBUILD that does not load stops the run.
 pkg_info() {
 	local dir=$1
 	[[ $dir == */* ]] || dir=$PKGBUILDS/$dir
@@ -377,7 +378,14 @@ pkg_info() {
 				grep -v "^$" | sed "s/^/dep /" || true
 		done
 		for s in "${source[@]}"; do
-			[[ $s == *://* || $s == *::*://* ]] && continue
+			if [[ $s == *://* ]]; then
+				# Downloads only: a VCS source (git+https://...) is a mirror in SRCDEST
+				u=${s#*::}
+				if [[ $u == http://* || $u == https://* || $u == ftp://* ]]; then
+					[[ $s == *::* ]] && echo "dl ${s%%::*}" || echo "dl ${u##*/}"
+				fi
+				continue
+			fi
 			echo "src ${s#*::}"
 		done
 		grep -qx "# plinius-build: cross" PKGBUILD && echo cross || true
@@ -386,13 +394,15 @@ pkg_info() {
 
 # pkg_copy_excludes DIR: the files and directories git ignores in DIR (downloaded sources, bare
 # source mirrors, caches), one "./PATH" a line for tar --exclude-from, without those the PKGBUILD
-# names as local sources. makepkg fetches the others into SRCDEST again; copied along, they made
+# names as local sources or as the file of a download: makepkg takes such a file next to the
+# PKGBUILD before it downloads (tools/kernel-source.sh packs the kernel source there while its
+# repository is private). makepkg fetches the others into SRCDEST again; copied along, they made
 # every build of plinius-kernel copy gigabytes of old source archives. Nothing outside a checkout.
 pkg_copy_excludes() {
 	local dir=$1 f
 	local -A keep=()
 	git -C "$dir" rev-parse --is-inside-work-tree >/dev/null 2>&1 || return 0
-	while read -r f; do keep[$f]=1; done < <(pkg_info "$dir" | awk '$1 == "src" { print $2 }')
+	while read -r f; do keep[$f]=1; done < <(pkg_info "$dir" | awk '$1 == "src" || $1 == "dl" { print $2 }')
 	while IFS= read -r -d '' f; do
 		f=${f%/}
 		[[ -n ${keep[$f]:-} ]] || printf './%s\n' "$f"
