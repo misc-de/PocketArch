@@ -124,9 +124,9 @@ def test_the_packages_of_every_phone_pull_no_phones_kernel_or_device_package():
     own = {p for d in LISTED for p in package_list(d)}
     bad = {n: via.get(n) for n in seen & own if n.endswith(("-kernel", "-device"))}
     assert not bad, f"pulled in for every phone (package: needed by): {bad}"
-    # What is left of one phone in all of them: plinius-kmod, through Clocks' plinius-suspend. Its
-    # service starts only for a kernel that has its modules, so nothing on another phone
-    assert seen & own == {"plinius-kmod"}
+    # Nor a phone's own modules: plinius-kmod's are built for the Plinius's kernel (it came onto the
+    # Ultra through Clocks' plinius-suspend once)
+    assert not seen & own, f"one phone's packages pulled in for every phone: {seen & own}"
 
 
 @pytest.mark.parametrize("device", LISTED)

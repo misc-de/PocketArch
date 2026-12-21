@@ -2,13 +2,15 @@
 
 pkgname=plinius-suspend
 pkgver=0.5
-pkgrel=3
+pkgrel=4
 pkgdesc="Suspend the Volla Phone Plinius whenever the display is off, as UT's repowerd (wakeup_count loop), and wake it for alarms"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 license=(MIT)
-# pocketarch-mce: display state; plinius-kmod: no VT switch and no Bluetooth host suspend, without
-# them every suspend wakes the display or is refused (docs/STANDBY.md)
-depends=(glib2 pocketarch-mce plinius-kmod)
+# pocketarch-mce: display state. The Plinius also needs plinius-kmod (no VT switch and no Bluetooth
+# host suspend, without them every suspend wakes the display or is refused, docs/STANDBY.md); it
+# comes with that phone's packages (devices/ansuz/packages, plinius-kernel), not from here: its
+# modules are built for the Plinius's kernel and are of no use on another phone
+depends=(glib2 pocketarch-mce)
 source=(plinius-suspend.c
 	plinius-suspend.service
 	LICENSE)
