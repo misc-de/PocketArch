@@ -1,0 +1,8 @@
+# Qualcomm's vendor parts ask libqti_vndfwk_detect whether the system runs Qualcomm's framework
+# additions; Motorola's own system says so through this property, the Halium image does not. On a
+# "pure AOSP" system the camera provider builds its camera list from Motorola's test list
+# (lanai_mot_cam_cts.xml: main and front camera only) in place of the phone's own: ultra-wide and
+# telephoto were missing. Bluetooth, GNSS, xtra-daemon and CNE read it too and run with it set on
+# Motorola's Android as well. Set before the vendor's services start; read-only, so once per boot.
+on early-init
+    setprop ro.vendor.qti.va_aosp.support 1

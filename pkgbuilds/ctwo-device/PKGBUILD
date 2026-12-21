@@ -2,7 +2,7 @@
 
 pkgname=ctwo-device
 pkgver=0.1
-pkgrel=11
+pkgrel=12
 pkgdesc="Device configuration for Motorola Edge 50 Ultra (ctwo): binder, vendor nodes, display, boot chain check"
 arch=(any)
 license=(MIT)
@@ -45,6 +45,7 @@ source=(
 	halium-netbpfload.rc
 	ctwo-power-profiles.conf
 	ctwo-boot-successful.service
+	halium-qti-framework.rc
 	LICENSE
 )
 sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
@@ -68,6 +69,7 @@ sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
             'e414d8eab15357bd0ab275ab5e7917a0dac7609fe676a16283b3dddbdb4cae1d'
             'fbafad2a6a00a28910ec7b7033256e4bb3bb73441be039bcd657651e6218d9e2'
             'a5f7c7fd60e5e75c8e7340f89e4ca020a3286be0d574107ad59cd146f0f92d15'
+            'e12a000c459637ae404d8a67e96cfe54b3eb13b5cd226eadb983fd39076c3a41'
             '1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 package() {
@@ -107,6 +109,8 @@ package() {
 	# halium-netbpfload.rc
 	install -Dm644 halium-netbpfload.rc "$o/system/etc/init/netbpfload.rc"
 	touch "$o/system/etc/init/.halium-overlay-dir"
+	# The vendor's camera list with all four cameras, see halium-qti-framework.rc
+	install -Dm644 halium-qti-framework.rc "$o/system/etc/init/qti-framework.rc"
 	# GTK on GL, not on Vulkan (60-ctwo-render.conf)
 	install -Dm644 60-ctwo-render.conf -t "$pkgdir/usr/lib/environment.d"
 	# The panel's light for plinius-backlight-wake

@@ -462,6 +462,59 @@ def test_sensor_names_only_for_the_volla_phones_cameras(start, cameras, names):
     assert b.quit() == 0
 
 
+# The Edge 50 Ultra's HAL: logical cameras 0 and 4 over the main (2), ultra-wide (3) and telephoto (5)
+# cameras, which it lists on their own too, and the front camera (1)
+ULTRA = "0:b:90:LM:3+2+5,1:f:270:o,2:b:90:oM,3:b:90:oW,4:b:90:LM:3+2+5,5:b:90:oT"
+
+
+def descriptions(b):
+    return [re.search(r"node.name=(\S+) node.description=(.*) location=", l).groups()
+            for l in b.lines("pw stream_new")]
+
+
+def test_each_lens_once_not_the_logical_cameras_over_them(start):
+    b = start(cameras=ULTRA)
+    b.wait("pw stream_connect hal_camera_5")
+    # Named by their view against the first back camera: the apps show four cameras
+    assert descriptions(b) == [("hal_camera_1", "Front Camera"), ("hal_camera_2", "Back Camera"),
+                               ("hal_camera_3", "Back Camera Ultra-Wide"),
+                               ("hal_camera_5", "Back Camera Telephoto")]
+    # What the HAL handed out for the left-out cameras went back too
+    assert all(v == "0" for v in objects(b).values())
+    assert b.quit() == 0
+
+
+@pytest.mark.parametrize("cameras,names", [
+    # A physical camera the HAL does not list on its own: the logical camera is the only way to it
+    ("0:b:90:oLM:2+3,2:b:90:oM", [("hal_camera_0", "Back Camera"), ("hal_camera_2", "Back Camera 2")]),
+    # Physical IDs that are not a list of strings, or none at all: kept as a camera of its own
+    ("0:b:90:oLMU:2,2:b:90:oM", [("hal_camera_0", "Back Camera"), ("hal_camera_2", "Back Camera 2")]),
+    ("0:b:90:oLM,2:b:90:oM", [("hal_camera_0", "Back Camera"), ("hal_camera_2", "Back Camera 2")]),
+    # IDs without the capability are no logical camera, whatever else they list
+    ("0:b:90:oM:2,2:b:90:oW", [("hal_camera_0", "Back Camera"), ("hal_camera_2", "Back Camera Ultra-Wide")]),
+])
+def test_a_logical_camera_stays_when_its_parts_are_not_all_offered(start, cameras, names):
+    b = start(cameras=cameras)
+    b.wait("pw stream_connect hal_camera_2")
+    assert descriptions(b) == names
+    assert b.quit() == 0
+
+
+@pytest.mark.parametrize("cameras,names", [
+    # A second camera like the first, or one whose HAL gives no lens: numbered as before
+    ("0:b:90:oM,2:b:90:oM,3:b:90:o", ["Back Camera", "Back Camera 2", "Back Camera 3"]),
+    # The first back camera without lens data: nothing to compare the others with
+    ("0:b:90:o,2:b:90:oW,3:b:90:oT", ["Back Camera", "Back Camera 2", "Back Camera 3"]),
+    # Front cameras keep their numbers, whatever their lens
+    ("1:f:270:oM,6:f:270:oW", ["Front Camera", "Front Camera 2"]),
+])
+def test_lens_names_only_against_a_known_first_back_camera(start, cameras, names):
+    b = start(cameras=cameras)
+    b.wait(f"pw stream_connect hal_camera_{cameras.split(',')[-1].split(':')[0]}")
+    assert [d for _, d in descriptions(b)] == names
+    assert b.quit() == 0
+
+
 def test_the_sizes_on_offer_are_the_hals_yuv_outputs(start):
     # 4K too where the HAL lists it; a camera without characteristics offers the default alone
     b = start(cameras="0:b:90:a,4:b:0:p")

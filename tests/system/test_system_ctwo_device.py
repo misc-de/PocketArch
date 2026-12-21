@@ -355,3 +355,16 @@ def test_started_slot_marked_successful():
     assert 'install -Dm644 ctwo-boot-successful.service -t "$pkgdir/usr/lib/systemd/system"' in pkgbuild
     assert ('ln -s ../ctwo-boot-successful.service '
             '"$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"' in pkgbuild)
+
+
+def test_camera_provider_sees_qualcomms_framework():
+    """Without the property the camera provider takes Motorola's test list (main and front camera);
+    with it the phone's own list with ultra-wide and telephoto"""
+    rc = [l.strip() for l in (CTWO / "halium-qti-framework.rc").read_text().splitlines()
+          if l.strip() and not l.lstrip().startswith("#")]
+    # set by init before the vendor's services start (they read it once, as they start)
+    assert rc == ["on early-init", "setprop ro.vendor.qti.va_aosp.support 1"]
+    pkgbuild = (CTWO / "PKGBUILD").read_text()
+    # a new file in the image's init directory: merged in like netbpfload.rc
+    assert 'install -Dm644 halium-qti-framework.rc "$o/system/etc/init/qti-framework.rc"' in pkgbuild
+    assert 'touch "$o/system/etc/init/.halium-overlay-dir"' in pkgbuild

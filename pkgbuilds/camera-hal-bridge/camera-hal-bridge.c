@@ -1582,8 +1582,53 @@ static void read_characteristics(struct camera *c, const ACameraMetadata *meta)
 		c->sizes[c->n_sizes++] = stream_sizes[0];
 }
 
+/* Whether the HAL lists this camera as one ID in the list too */
+static bool listed(const ACameraIdList *ids, const char *id)
+{
+	for (int i = 0; i < ids->numCameras; i++)
+		if (strcmp(ids->cameraIds[i], id) == 0)
+			return true;
+	return false;
+}
+
+/* A logical camera (Qualcomm's: ultra-wide, main and telephoto behind one ID, the lens chosen by
+ * the zoom ratio) whose cameras the HAL lists on their own as well: the apps get those, each
+ * once, and no zoom ratio of ours picks a lens. Its physical IDs come as strings one after the
+ * other, each ending in a NUL. */
+static bool offered_through_its_parts(const ACameraMetadata *meta, const ACameraIdList *ids)
+{
+	ACameraMetadata_const_entry e;
+	bool logical = false;
+	if (ACameraMetadata_getConstEntry(meta, TAG_REQUEST_AVAILABLE_CAPABILITIES, &e) == 0)
+		for (uint32_t i = 0; i < e.count; i++)
+			logical |= e.data.u8[i] == REQUEST_CAPABILITY_LOGICAL_MULTI_CAMERA;
+	if (!logical || ACameraMetadata_getConstEntry(meta, TAG_LOGICAL_MULTI_CAMERA_PHYSICAL_IDS, &e) != 0 ||
+	    e.count == 0 || e.data.u8[e.count - 1] != '\0')
+		return false;
+	for (const char *id = (const char *)e.data.u8; id < (const char *)e.data.u8 + e.count;
+	     id += strlen(id) + 1)
+		if (!listed(ids, id))
+			return false;
+	return true;
+}
+
+/* How narrow the camera's view is: focal length over the sensor's diagonal (both in mm), the same
+ * measure for every sensor size; 0 if the HAL gives either not */
+static double narrowness(const ACameraMetadata *meta)
+{
+	ACameraMetadata_const_entry e;
+	if (ACameraMetadata_getConstEntry(meta, TAG_LENS_INFO_AVAILABLE_FOCAL_LENGTHS, &e) != 0 || e.count == 0)
+		return 0;
+	double focal = e.data.f[0];
+	if (ACameraMetadata_getConstEntry(meta, TAG_SENSOR_INFO_PHYSICAL_SIZE, &e) != 0 || e.count != 2)
+		return 0;
+	double diagonal = hypot(e.data.f[0], e.data.f[1]);
+	return focal > 0 && diagonal > 0 ? focal / diagonal : 0;
+}
+
 /* One entry per camera the HAL reports, named by camera_models or by facing: "Back Camera",
- * "Back Camera 2" ... */
+ * "Back Camera 2" ...; a further back camera with a clearly wider or narrower view than the first
+ * one as "Back Camera Ultra-Wide" or "Back Camera Telephoto" */
 static void find_cameras(struct bridge *b)
 {
 	ACameraIdList *ids = NULL;
@@ -1593,6 +1638,7 @@ static void find_cameras(struct bridge *b)
 		return;
 	}
 	int count[2] = {0, 0};
+	double first_back = 0; /* narrowness of the first back camera */
 	for (int i = 0; i < ids->numCameras && b->n_cameras < MAX_CAMERAS; i++) {
 		struct camera *c = &b->cameras[b->n_cameras];
 		const char *id = ids->cameraIds[i];
@@ -1603,10 +1649,21 @@ static void find_cameras(struct bridge *b)
 			fprintf(stderr, "camera-hal-bridge: camera %s: no characteristics: %d\n", id, res);
 			continue;
 		}
+		if (offered_through_its_parts(meta, ids)) {
+			ACameraMetadata_free(meta);
+			continue;
+		}
 		read_characteristics(c, meta);
+		double view = narrowness(meta);
 		ACameraMetadata_free(meta);
 		bool front = c->facing == FACING_FRONT;
 		int nth = ++count[front];
+		if (!front && nth == 1)
+			first_back = view;
+		/* Ultra-wide lenses see about twice the main camera's angle, telephoto lenses a third */
+		const char *kind = NULL;
+		if (!front && nth > 1 && view > 0 && first_back > 0)
+			kind = view < first_back * 0.75 ? "Ultra-Wide" : view > first_back * 1.5 ? "Telephoto" : NULL;
 		snprintf(c->id, sizeof(c->id), "%s", id);
 		snprintf(c->name, sizeof(c->name), "hal_camera_%s", id);
 		/* read_characteristics leaves the largest JPEG on offer in picture_width/height */
@@ -1617,6 +1674,8 @@ static void find_cameras(struct bridge *b)
 			c->picture_height = camera_models[model].picture_height;
 		} else if (nth == 1) {
 			snprintf(c->description, sizeof(c->description), "%s Camera", front ? "Front" : "Back");
+		} else if (kind) {
+			snprintf(c->description, sizeof(c->description), "Back Camera %s", kind);
 		} else {
 			snprintf(c->description, sizeof(c->description), "%s Camera %d", front ? "Front" : "Back", nth);
 		}

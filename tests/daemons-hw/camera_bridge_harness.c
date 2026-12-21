@@ -272,6 +272,12 @@ struct fake_camera {
 	uint8_t lens_facing;
 	int32_t orientation;
 	bool plain, no_mfb, zero_step, small_range, all_sizes, no_manual, fixed_focus, no_regions;
+	/* lens and sensor as the Edge 50 Ultra's main (M), ultra-wide (W) and telephoto (T) cameras
+	 * give them, none without; a logical camera (L) with its physical IDs, each ending in NUL */
+	const float *focal, *physical_size;
+	bool logical;
+	uint8_t physical_ids[32];
+	uint32_t n_physical_ids;
 	/* the stream configurations with this camera's largest output JPEG (fill_configs) */
 	int32_t configs[28], all_configs[16];
 	/* live objects, to fire their callbacks */
@@ -324,6 +330,11 @@ static void fill_configs(struct fake_camera *fc, bool other_phone)
 	fc->configs[2] = fc->all_configs[2] = volla_jpeg[id][1];
 }
 
+/* Focal length and sensor size (mm) of the Edge 50 Ultra's cameras (dumpsys media.camera) */
+static const float main_focal[] = {6.57f}, main_size[] = {9.844f, 7.393f};
+static const float wide_focal[] = {1.826f}, wide_size[] = {4.936f, 3.707f};
+static const float tele_focal[] = {13.3f}, tele_size[] = {6.492f, 4.869f};
+
 static void parse_cameras(const char *spec)
 {
 	char buf[512];
@@ -331,9 +342,9 @@ static void parse_cameras(const char *spec)
 	for (char *save, *tok = strtok_r(buf, ",", &save); tok && n_fake_cameras < MAX_FAKE_CAMERAS;
 	     tok = strtok_r(NULL, ",", &save)) {
 		struct fake_camera *fc = &fake_cameras[n_fake_cameras++];
-		char *parts[4] = {0};
+		char *parts[5] = {0};
 		int n = 0;
-		for (char *s2, *p = strtok_r(tok, ":", &s2); p && n < 4; p = strtok_r(NULL, ":", &s2))
+		for (char *s2, *p = strtok_r(tok, ":", &s2); p && n < 5; p = strtok_r(NULL, ":", &s2))
 			parts[n++] = p;
 		snprintf(fc->id, sizeof(fc->id), "%s", parts[0]);
 		fc->lens_facing = parts[1] && parts[1][0] == 'f' ? LENS_FACING_FRONT : LENS_FACING_BACK;
@@ -348,6 +359,23 @@ static void parse_cameras(const char *spec)
 		fc->fixed_focus = strchr(opt, 'f');
 		fc->no_regions = strchr(opt, 'r');
 		fill_configs(fc, strchr(opt, 'o'));
+		if (strchr(opt, 'M') || strchr(opt, 'W') || strchr(opt, 'T')) {
+			fc->focal = strchr(opt, 'W') ? wide_focal : strchr(opt, 'T') ? tele_focal : main_focal;
+			fc->physical_size = strchr(opt, 'W') ? wide_size : strchr(opt, 'T') ? tele_size : main_size;
+		}
+		/* "L" with the physical IDs as a fifth part, joined by "+"; "+" alone: none */
+		fc->logical = strchr(opt, 'L');
+		for (char *s3, *p = parts[4] ? strtok_r(parts[4], "+", &s3) : NULL; p;
+		     p = strtok_r(NULL, "+", &s3)) {
+			size_t len = strlen(p) + 1;
+			if (fc->n_physical_ids + len > sizeof(fc->physical_ids))
+				break;
+			memcpy(fc->physical_ids + fc->n_physical_ids, p, len);
+			fc->n_physical_ids += (uint32_t)len;
+		}
+		/* "U": the list without its last NUL, as no HAL should give it */
+		if (strchr(opt, 'U') && fc->n_physical_ids)
+			fc->n_physical_ids--;
 	}
 }
 
@@ -450,7 +478,7 @@ static int f_get_const_entry(const ACameraMetadata *m, uint32_t tag, ACameraMeta
 	static const uint8_t mfb[] = {0, 1};
 	static const int32_t range[] = {-12, 12}, small_range[] = {-6, 6};
 	static const ACameraMetadata_rational step = {1, 6}, odd = {3, 10}, zero = {1, 0};
-	static const uint8_t capabilities[] = {0, 1, 5}, no_manual[] = {0, 5};
+	static const uint8_t capabilities[] = {0, 1, 5}, no_manual[] = {0, 5}, logical[] = {0, 1, 5, 11};
 	static const int32_t iso_range[] = {100, 6400};
 	static const int64_t exposure_range[] = {100000, 400000000};
 	/* Autofocus as the 64MP camera offers it (off, auto, continuous video and picture, and 40
@@ -483,8 +511,26 @@ static int f_get_const_entry(const ACameraMetadata *m, uint32_t tag, ACameraMeta
 	switch (tag) {
 	case TAG_CONTROL_AVAILABLE_SCENE_MODES: e->count = 4; e->data.u8 = scenes; return 0;
 	case TAG_REQUEST_AVAILABLE_CAPABILITIES:
-		e->count = fc->no_manual ? 2 : 3;
-		e->data.u8 = fc->no_manual ? no_manual : capabilities;
+		e->count = fc->logical ? 4 : fc->no_manual ? 2 : 3;
+		e->data.u8 = fc->logical ? logical : fc->no_manual ? no_manual : capabilities;
+		return 0;
+	case TAG_LOGICAL_MULTI_CAMERA_PHYSICAL_IDS:
+		if (!fc->n_physical_ids)
+			return -1;
+		e->count = fc->n_physical_ids;
+		e->data.u8 = fc->physical_ids;
+		return 0;
+	case TAG_LENS_INFO_AVAILABLE_FOCAL_LENGTHS:
+		if (!fc->focal)
+			return -1;
+		e->count = 1;
+		e->data.f = fc->focal;
+		return 0;
+	case TAG_SENSOR_INFO_PHYSICAL_SIZE:
+		if (!fc->physical_size)
+			return -1;
+		e->count = 2;
+		e->data.f = fc->physical_size;
 		return 0;
 	case TAG_SENSOR_INFO_SENSITIVITY_RANGE: e->count = 2; e->data.i32 = iso_range; return 0;
 	case TAG_SENSOR_INFO_EXPOSURE_TIME_RANGE: e->count = 2; e->data.i64 = exposure_range; return 0;
