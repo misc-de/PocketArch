@@ -1,7 +1,7 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=nfcd
-pkgver=1.2.9
+pkgver=1.2.11
 pkgrel=1
 pkgdesc="NFC daemon from Sailfish OS; hardware access via plugins (nfcd-binder-plugin on Halium)"
 arch=(aarch64 x86_64)
@@ -13,7 +13,7 @@ makedepends=(glib2-devel)
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/$pkgver.tar.gz"
 	nfcd.sysusers
 	nfcd.tmpfiles)
-sha256sums=('e56d141d91de0ecc38951921b98afb9a20a7e4f1aa384baa3f8828fa89fadd5e'
+sha256sums=('32ea39dda0368cd36ae39d70dd40a0284a1ca018da51cd6d37a4559bd9ee1a53'
             '5909971e94323a6220f74d7d4abb55c2d384f07b01fe076ece1b52dfe20d75a2'
             'c288fd0094b6294c1656deaf3247f4af68626acb350c305469d84d637c00e485')
 

@@ -1,23 +1,17 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=libncicore
-pkgver=1.2.0
-pkgrel=3
+pkgver=1.2.1
+pkgrel=1
 pkgdesc="NCI state machine for nfcd"
 arch=(aarch64 x86_64)
 url="https://github.com/mer-hybris/libncicore"
 license=(BSD-3-Clause)
 depends=(glib2 libglibutil)
-source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/$pkgver.tar.gz"
-	0001-Poll-passively-for-reading-tags.patch)
-sha256sums=('ace164ffbc23dd6c02af6357a6073298357b12b079a919f3094e8bc12ece0593'
-            '7dbeaa87dee1897328659f09a70cd7c5b6dd0ee034d8b7701c73197fb3660386')
-
-prepare() {
-	cd "$pkgname-$pkgver"
-	# The Plinius' ST21NFC (NCI 2.0) rejects discovery with active polling: no tags otherwise
-	patch -Np1 -i ../0001-Poll-passively-for-reading-tags.patch
-}
+# Reader/writer mode polls passively only since 1.2.1 (upstream #46): the Plinius' ST21NFC
+# (NCI 2.0) rejected discovery with active polling and found no tag
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/$pkgver.tar.gz")
+sha256sums=('02eec680da08b611ff0f3b62f3111cf57f8eb83ab6d829b98b7d8313efe8ecdc')
 
 build() {
 	cd "$pkgname-$pkgver"
