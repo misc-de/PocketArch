@@ -91,6 +91,9 @@
 // wired or Bluetooth headphones alike. The cable of wired headphones is the antenna (without one
 // the chip hears noise only, measured 2026-11-17). Below the microphone's priority: never the
 // default source.
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE /* versionsort() for the extcon devices */
+#endif
 #include <android-config.h>
 #include <hardware/audio.h>
 #include <hardware/hardware.h>
