@@ -21,6 +21,7 @@ is given for the unrotated display.
 
 import glob
 import math
+import re
 import sys
 
 import cairo
@@ -41,6 +42,11 @@ STATE_IDLE, STATE_ENROLLING, STATE_IDENTIFYING = 0, 1, 2
 UNDER_DISPLAY_TYPES = (2, 3)  # ultrasonic, optical
 
 BACKLIGHT_DIR = "/sys/class/backlight"
+# Connector types of a phone's own panel; DP, HDMI and the compositor's Virtual outputs are other
+# screens, often connected as well
+PANEL_CONNECTORS = ("DSI", "eDP", "LVDS", "DPI")
+# A mode as DRM lists it: "1080x2400", on some kernels with more after it ("1220x2712x144vid")
+MODE = re.compile(r"(\d+)x(\d+)")
 # The veil is on screen this long after it was painted before the backlight goes up, so the
 # rest of the screen never flashes bright
 BOOST_DELAY_MS = 20
@@ -61,15 +67,20 @@ GLOW_REACH = 1.4
 def display_mode():
     """Width and height of the connected panel in pixels, from DRM (portrait, unrotated)."""
     for status in sorted(glob.glob("/sys/class/drm/card*-*/status")):
+        # card0-DSI-1: the connector's type between the card and its number
+        connector = status.rsplit("/", 2)[-2].split("-")
+        if len(connector) < 3 or "-".join(connector[1:-1]) not in PANEL_CONNECTORS:
+            continue
         try:
             with open(status) as f:
                 if f.read().strip() != "connected":
                     continue
             with open(status[: -len("status")] + "modes") as f:
-                w, h = f.readline().strip().split("x")
-            return int(w), int(h)
-        except (OSError, ValueError):
+                mode = MODE.match(f.readline().strip())
+        except OSError:
             continue
+        if mode:
+            return int(mode.group(1)), int(mode.group(2))
     return None
 
 

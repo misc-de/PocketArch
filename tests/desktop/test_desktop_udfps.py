@@ -60,6 +60,25 @@ def test_display_mode_skips_unreadable_panels(mod, tmp_path, monkeypatch):
     assert mod.display_mode() == (1080, 2340)
 
 
+def test_display_mode_with_the_refresh_rate_after_it(mod, tmp_path, monkeypatch):
+    # Edge 50 Ultra: the mode has the refresh rate after it, and the compositor's virtual outputs
+    # and an external monitor are connected as well; only the phone's own panel counts
+    drm(tmp_path, {"card0-DP-1": ("connected", "3840x2160\n"),
+                   "card0-DSI-1": ("connected", "1220x2712x144vid\n1220x2712x120vid\n"),
+                   "card0-Virtual-1": ("connected", "5120x2560\n")})
+    redirect_glob(mod, monkeypatch, tmp_path)
+    assert mod.display_mode() == (1220, 2712)
+
+
+def test_display_mode_only_from_a_built_in_panel(mod, tmp_path, monkeypatch):
+    drm(tmp_path, {"card0-Virtual-1": ("connected", "5120x2560\n"),
+                   "card0-HDMI-A-1": ("connected", "1920x1080\n"), "card0": ("connected", "1x1\n")})
+    redirect_glob(mod, monkeypatch, tmp_path)
+    assert mod.display_mode() is None
+    drm(tmp_path, {"card1-eDP-1": ("connected", "1600x2560\n")})
+    assert mod.display_mode() == (1600, 2560)
+
+
 def test_display_mode_none(mod, tmp_path, monkeypatch):
     drm(tmp_path, {"card0-DSI-1": ("disconnected", "1080x2400\n")})
     redirect_glob(mod, monkeypatch, tmp_path)

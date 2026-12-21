@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-udfps
 pkgver=0.1
-pkgrel=11
+pkgrel=12
 pkgdesc="Touch target and light for a fingerprint sensor under the display (biomd)"
 arch=(any)
 license=(MIT)
@@ -13,7 +13,7 @@ conflicts+=('plinius-udfps<1:0')
 source=(plinius-udfps.py
 	plinius-udfps.desktop
 	LICENSE)
-sha256sums=('f679117644d62e66e5bed80f2e9efee8d40a84a55fd7a5c922e27eec8b3f85d9'
+sha256sums=('b277b7a3eda522f511bcba8fa517f44e46711be7524fb46506ac35b4921b9f5d'
 	'f30e609b28afde0e8491d86c6d60945ff9948c2085ef124803f699374bb1f5e5'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
