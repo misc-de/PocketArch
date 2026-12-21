@@ -1,0 +1,56 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 10:33:46 +0100
+Subject: [PATCH] top-panel: The battery at the right end, feedback left of NFC
+ and location
+
+The status icons box sorts its icons by priority, and all of them had
+the default 10. Among equal ones each icon goes in front of those that
+are already there, at the moment its revealer gets it. Since the battery
+sits in a revealer whose child is set late, like the others, it came
+first, in front of location and feedback, and plugins such as NFC came
+in front of all of them. So a phone set to vibrate only showed the
+vibration icon right of the battery.
+
+Each icon of the top bar now has a priority of its own: kill switches,
+feedback, location, the plugins (NFC, camera in use) and the battery at
+the right end, whatever shows.
+---
+ src/ui/top-panel.ui | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/src/ui/top-panel.ui b/src/ui/top-panel.ui
+index b18c284e..271ef651 100644
+--- a/src/ui/top-panel.ui
++++ b/src/ui/top-panel.ui
+@@ -498,21 +498,30 @@
+     <property name="pixel-size">16</property>
+     <property name="margin-end">8</property>
+   </object>
++  <!-- The status icons box orders its icons by priority, the highest on the left. Equal ones
++       end up in the order their revealers got them, so each icon has its own: kill switches,
++       feedback, location, the plugins (NFC, camera in use: 10) and the battery at the right
++       end. -->
+   <object class="PhoshHksInfo" id="hks_info_mic">
++    <property name="priority">40</property>
+     <property name="device-type">mic</property>
+     <property name="pixel-size">16</property>
+   </object>
+   <object class="PhoshHksInfo" id="hks_info_camera">
++    <property name="priority">35</property>
+     <property name="device-type">camera</property>
+     <property name="pixel-size">16</property>
+   </object>
+   <object class="PhoshFeedbackInfo" id="feedback_info">
++    <property name="priority">30</property>
+     <property name="pixel-size">16</property>
+   </object>
+   <object class="PhoshLocationInfo" id="location_info">
++    <property name="priority">20</property>
+     <property name="pixel-size">16</property>
+   </object>
+   <object class="PhoshBatteryInfo" id="batteryinfo">
++    <property name="priority">0</property>
+     <property name="pixel-size">16</property>
+   </object>
+   <object class="GtkGestureMultiPress" id="click_gesture">

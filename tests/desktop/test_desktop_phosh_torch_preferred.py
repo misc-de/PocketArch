@@ -32,10 +32,10 @@ def prepared(tmp_path_factory):
     return work / "src" / "phosh"
 
 
-def test_pkgbuild_applies_the_patch_last():
+def test_pkgbuild_applies_the_patch_after_the_tile_width():
     pkgbuild = (PHOSH / "PKGBUILD").read_text()
     applied = re.findall(r'patch -d phosh -Np1 -i "\$srcdir/(\d{4})-', pkgbuild)
-    assert applied[-2:] == ["0171", "0172"]
+    assert applied[applied.index("0171") + 1] == "0172"
     assert PATCH.name in pkgbuild
 
 
