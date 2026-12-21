@@ -72,6 +72,19 @@ def test_missing_values_give_no_points(mod, areas):
     assert mod.total_points(areas, values) is None
 
 
+def test_an_unsupported_test_counts_neither_way(mod, areas):
+    """An NPU without float16 (the Edge 50 Ultra's): the part has the points of its 8-bit test."""
+    values = reference(areas)
+    del values["npu-float16"]
+    assert mod.area_points(areas[4], values) is None
+    assert round(mod.area_points(areas[4], values, ["npu-float16"])) == 1000
+    assert round(mod.total_points(areas, values, ["npu-float16"])) == 1000
+    values["npu-int8"] *= 2
+    assert round(mod.area_points(areas[4], values, ["npu-float16"])) == 2000
+    # A part with nothing left to count has no points
+    assert mod.area_points(areas[4], values, ["npu-int8", "npu-float16"]) is None
+
+
 def test_the_processor_next_to_the_npu_is_for_comparison_only(mod, areas):
     test = areas[4].tests[-1]
     assert test.key == "npu-cpu" and mod.test_points(test, 100) is None
@@ -189,6 +202,12 @@ def test_results_text(mod, areas):
     assert "held down" not in text
     held = mod.results_text(areas, {"date": "2026-12-15T16:59:03+00:00", "values": values, "held_down": True})
     assert "\nTotal: –\nThe processor was held down: the phone was warm\n" in held
+    values = reference(areas)
+    del values["npu-float16"]
+    text = mod.results_text(areas, {"date": "2026-12-15T16:59:03+00:00", "values": values,
+                                    "unsupported": ["npu-float16"]})
+    assert re.search(r"^Total: 1,?000$", text, re.M)
+    assert re.search(r"^  Image Recognition, 16-bit floating point: Not supported$", text, re.M)
 
 
 # --- the runs kept --------------------------------------------------------------------------------------
@@ -207,7 +226,9 @@ def test_runs_are_kept(mod, tmp_path):
 @pytest.mark.parametrize("stored", ["", "{", "{}", "[1, null]", '[{"date": 1, "values": {}}]', '[{"date": "a"}]',
                                     '[{"date": "a", "values": {"x": "fast"}}]', '[{"date": "a", "values": {"x": 0}}]',
                                     '[{"date": "a", "values": {}, "details": 3}]',
-                                    '[{"date": "a", "values": {}, "held_down": 1}]'])
+                                    '[{"date": "a", "values": {}, "held_down": 1}]',
+                                    '[{"date": "a", "values": {}, "unsupported": "npu-float16"}]',
+                                    '[{"date": "a", "values": {}, "unsupported": [1]}]'])
 def test_broken_runs_are_left_out(mod, tmp_path, stored):
     (tmp_path / "runs.json").write_text(stored)
     assert mod.Runs(str(tmp_path / "runs.json")).runs == []
@@ -320,6 +341,7 @@ def rows(w):
     return {k: (r.points.get_label(), r.get_subtitle()) for k, r in w.rows.items()}
 
 def scenes(app):
+    global npu_lines
     w = app.get_active_window()
     button = w.button
     said["start"] = [w.total.get_label(), button.get_label(), rows(w)["cpu"], w.caption.get_label()]
@@ -386,6 +408,18 @@ def scenes(app):
         said["done"] = [w.total.get_label(), rows(w)]
         said["read"] = w.rows["memory"].labels["memory-read"].get_label()
         said["stored"] = json.load(open(w.runs.path))[0]["errors"]
+    elif SCENE == "nofloat":
+        # The NPU of the Edge 50 Ultra: no float16
+        npu_lines = b"result npu-int8 830\ninfo unsupported npu-float16\nresult npu-cpu 200\n"
+        serve(False)
+        whole()
+        said["done"] = [w.total.get_label(), rows(w)["npu"], w.rows["npu"].labels["npu-float16"].get_label()]
+        said["stored"] = json.load(open(w.runs.path))[0].get("unsupported")
+        texts = []
+        w.get_clipboard = lambda: type("C", (), {"set": lambda s, t: texts.append(t)})()
+        app.activate_action("copy", None)
+        wait(lambda: texts, "copy")
+        said["copied"] = texts[0]
     elif SCENE == "nothing":
         os.unlink(bm.RUNNER)
         # Over before the click returns
@@ -497,6 +531,14 @@ def test_window_parts_that_fail(screen, tmp_path):
     assert rows["gpu"] == ["–", "The test failed"]
     assert rows["npu"] == ["–", "The neural unit cannot be used"]
     assert set(said["stored"]) == {"memory", "storage", "gpu", "npu"}
+
+
+def test_window_npu_without_float16(screen, tmp_path):
+    said, _stderr, _here = play(screen, tmp_path, "nofloat")
+    total, npu, label = said["done"]
+    assert total.replace(",", "") == "1000" and npu[0].replace(",", "") == "1000" and npu[1] == ""
+    assert label == "Not supported" and said["stored"] == ["npu-float16"]
+    assert "16-bit floating point: Not supported" in said["copied"]
 
 
 def test_window_without_the_measuring_program(screen, tmp_path):

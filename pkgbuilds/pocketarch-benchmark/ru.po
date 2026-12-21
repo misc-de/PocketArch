@@ -144,6 +144,9 @@ msgstr "Не удалось измерить накопитель"
 msgid "The neural unit cannot be used"
 msgstr "Нейронный блок недоступен"
 
+msgid "Not supported"
+msgstr "Не поддерживается"
+
 msgid "The graphics driver failed"
 msgstr "Сбой графического драйвера"
 

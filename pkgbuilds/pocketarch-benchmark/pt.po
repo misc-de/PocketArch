@@ -144,6 +144,9 @@ msgstr "Não foi possível medir o armazenamento"
 msgid "The neural unit cannot be used"
 msgstr "Não é possível usar a unidade neural"
 
+msgid "Not supported"
+msgstr "Não suportado"
+
 msgid "The graphics driver failed"
 msgstr "O controlador gráfico falhou"
 

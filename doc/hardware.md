@@ -223,6 +223,17 @@ our own process. The NNAPI HAL service of the container stays off.
   the delegate outside Android), then XNNPACK, then TFLite's own kernels. The support library starts
   ArmNN with OpenCL and aborts without the vendor's EGL directories in `HYBRIS_LD_LIBRARY_PATH`. Its
   exit handlers crash, so programs end through `pltfl_exit()`.
+- On the Motorola Edge 50 Ultra (Snapdragon 8s Gen 3) the Hexagon NPU is reached through the
+  vendor's QNN HTP backend `libQnnHtp.so` in `/vendor/lib64`, also through libhybris, and FastRPC
+  (`/dev/adsprpc-smd`; `/dev/adsprpc-smd-secure` for reading the platform's details). Our own
+  delegate in `pocketarch-tflite` (`plinius-tflite-qnn.cc`) builds one QNN graph per partition from
+  the TFLite nodes (convolutions, pooling, fully connected, element-wise arithmetic, softmax,
+  reshape, concatenation, activations, quantize, transpose, mean and a few more) and asks for the
+  highest clocks while a model is open. The QNN headers come from Qualcomm's AI Runtime SDK at
+  build time; nothing of the SDK is shipped. The vendor's runtime (2.20) computes no float16 on this
+  chip, so only quantized models (int8, uint8) go to the NPU and float models stay on the CPU.
+  EfficientNet-Lite0 int8 runs entirely on the NPU, about 2300 pictures per second. The accelerator
+  `npu` takes MediaTek's APU first, then the HTP.
 - `pocketarch-face` (`plinius-faced`, `org.plinius.Face` on the system bus) finds faces with YuNet and
   compares them with SFace on the NPU, from the front camera through libhybris' camera compatibility
   layer. The NPU's devices, the vendor directories and the wait for `mali0` and `apusys` come from

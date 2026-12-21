@@ -109,14 +109,16 @@ def mean(points):
     return math.exp(sum(math.log(p) for p in points) / len(points))
 
 
-def area_points(area, values):
-    """The points of a part, None as long as one of its values is missing."""
-    points = [test_points(t, values.get(t.key)) for t in area.tests if t.reference is not None]
-    return None if None in points else mean(points)
+def area_points(area, values, unsupported=()):
+    """The points of a part, None as long as one of its values is missing. A test the phone does not
+    support (an NPU without float16) counts neither way: the part has the mean of the others."""
+    points = [test_points(t, values.get(t.key)) for t in area.tests
+              if t.reference is not None and t.key not in unsupported]
+    return None if not points or None in points else mean(points)
 
 
-def total_points(areas, values):
-    points = [area_points(a, values) for a in areas]
+def total_points(areas, values, unsupported=()):
+    points = [area_points(a, values, unsupported) for a in areas]
     return None if None in points else mean(points)
 
 
@@ -217,18 +219,21 @@ def storage_text(directory, find=block_device):
 
 def results_text(areas, run):
     """A run as text for the clipboard."""
-    values = run["values"]
+    values, unsupported = run["values"], run.get("unsupported", [])
     lines = [f"{_('Benchmark')} · {date_text(run['date'])}",
-             f"{_('Total')}: {points_text(total_points(areas, values))}"]
+             f"{_('Total')}: {points_text(total_points(areas, values, unsupported))}"]
     if run.get("held_down"):
         lines.append(held_down_text())
     for area in areas:
         detail = run.get("details", {}).get(area.key)
-        lines += ["", f"{area.title}: {points_text(area_points(area, values))}" + (f" ({detail})" if detail else "")]
+        lines += ["", f"{area.title}: {points_text(area_points(area, values, unsupported))}"
+                  + (f" ({detail})" if detail else "")]
         for test in area.tests:
+            title = f"{test.title}, {test.note}" if test.note else test.title
             if test.key in values:
-                title = f"{test.title}, {test.note}" if test.note else test.title
                 lines.append(f"  {title}: {number(values[test.key])} {test.unit}")
+            elif test.key in unsupported:
+                lines.append(f"  {title}: {_('Not supported')}")
     return "\n".join(lines) + "\n"
 
 
@@ -236,7 +241,9 @@ def results_text(areas, run):
 def valid_run(run):
     return (isinstance(run, dict) and isinstance(run.get("date"), str) and isinstance(run.get("values"), dict)
             and all(isinstance(v, (int, float)) and v > 0 for v in run["values"].values())
-            and isinstance(run.get("details", {}), dict) and isinstance(run.get("held_down", False), bool))
+            and isinstance(run.get("details", {}), dict) and isinstance(run.get("held_down", False), bool)
+            and isinstance(run.get("unsupported", []), list)
+            and all(isinstance(k, str) for k in run.get("unsupported", [])))
 
 
 def take_over_old_runs(data, cache):
@@ -474,20 +481,23 @@ class AreaRow(Adw.ExpanderRow):
             row.add_suffix(self.labels[test.key])
             self.add_row(row)
 
-    def show_values(self, values, detail):
+    def show_values(self, values, detail, unsupported=()):
         self.progress.set_visible(False)
         self.points.set_visible(True)
-        self.points.set_label(points_text(area_points(self.area, values)))
+        self.points.set_label(points_text(area_points(self.area, values, unsupported)))
         self.set_subtitle(GLib.markup_escape_text(detail))
         for test in self.area.tests:
-            self.show_value(test, values.get(test.key))
+            self.show_value(test, values.get(test.key), test.key in unsupported)
 
-    def show_value(self, test, value):
-        self.labels[test.key].set_label(f"{number(value)} {test.unit}" if value else "–")
+    def show_value(self, test, value, unsupported=False):
+        if unsupported:
+            self.labels[test.key].set_label(_("Not supported"))
+        else:
+            self.labels[test.key].set_label(f"{number(value)} {test.unit}" if value else "–")
 
-    def show_progress(self, values):
+    def show_progress(self, values, unsupported=()):
         """Which test runs now: the first one without a value."""
-        done = sum(t.key in values for t in self.area.tests)
+        done = sum(t.key in values or t.key in unsupported for t in self.area.tests)
         self.points.set_visible(False)
         self.progress.set_visible(True)
         self.progress.set_fraction(done / len(self.area.tests))
@@ -573,9 +583,11 @@ class Window(Adw.ApplicationWindow):
         """The run shown (none: dashes) and the ones before it."""
         values = self.run["values"] if self.run else {}
         details, errors = (self.run or {}).get("details", {}), (self.run or {}).get("errors", {})
+        unsupported = (self.run or {}).get("unsupported", [])
         for area in self.areas:
-            self.rows[area.key].show_values(values, errors.get(area.key) or details.get(area.key, ""))
-        self.total.set_label(points_text(total_points(self.areas, values)))
+            self.rows[area.key].show_values(values, errors.get(area.key) or details.get(area.key, ""),
+                                            unsupported)
+        self.total.set_label(points_text(total_points(self.areas, values, unsupported)))
         if not self.run:
             self.caption.set_label(_("Takes about a minute. Close other apps first."))
         else:
@@ -591,7 +603,8 @@ class Window(Adw.ApplicationWindow):
             row = Adw.ActionRow(title=GLib.markup_escape_text(date_text(run["date"])))
             if run.get("held_down"):
                 row.set_subtitle(GLib.markup_escape_text(held_down_text()))
-            label = Gtk.Label(label=points_text(total_points(self.areas, run["values"])))
+            label = Gtk.Label(label=points_text(total_points(self.areas, run["values"],
+                                                             run.get("unsupported", []))))
             label.add_css_class("numeric")
             row.add_suffix(label)
             self.earlier.add(row)
@@ -608,7 +621,7 @@ class Window(Adw.ApplicationWindow):
 
     def start(self):
         self.run = {"date": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
-                    "values": {}, "details": {}, "errors": {}}
+                    "values": {}, "details": {}, "errors": {}, "unsupported": []}
         for area in self.areas:
             self.rows[area.key].show_values({}, _("Waiting"))
         self.total.set_label("…")
@@ -651,33 +664,38 @@ class Window(Adw.ApplicationWindow):
     def on_start(self, area):
         if area.key == "cpu":
             self.run["details"]["cpu"] = cores_text()
-        self.rows[area.key].show_progress(self.run["values"])
+        self.rows[area.key].show_progress(self.run["values"], self.run["unsupported"])
 
     def on_line(self, area, parsed):
         kind, key, value = parsed
         if kind == "info":
             if key == "gpu-name":
                 self.run["details"]["gpu"] = value
+            elif key == "unsupported" and value in [t.key for t in area.tests]:
+                self.run["unsupported"].append(value)
+                self.rows[area.key].show_value(next(t for t in area.tests if t.key == value), None, True)
+                self.rows[area.key].show_progress(self.run["values"], self.run["unsupported"])
             return
         for test in area.tests:
             if test.key == key and value > 0:
                 self.run["values"][key] = value
                 self.rows[area.key].show_value(test, value)
-        self.rows[area.key].show_progress(self.run["values"])
+        self.rows[area.key].show_progress(self.run["values"], self.run["unsupported"])
 
     def on_end(self, area, error):
         values = self.run["values"]
         if area.key == "storage":
             # Only now: the first run creates the directory
             self.run["details"]["storage"] = storage_text(self.directory)
-        if error is None and any(t.key not in values for t in area.tests):
+        if error is None and any(t.key not in values and t.key not in self.run["unsupported"]
+                                 for t in area.tests):
             # A driver that crashed ends without a word
             error = "No answer"
         if error is not None:
             print(f"pocketarch-benchmark: {area.key}: {error}", file=sys.stderr)
             self.run["errors"][area.key] = messages().get(error, _("The test failed"))
         self.rows[area.key].show_values(values, self.run["errors"].get(area.key)
-                                        or self.run["details"].get(area.key, ""))
+                                        or self.run["details"].get(area.key, ""), self.run["unsupported"])
 
     def on_done(self):
         self.release()

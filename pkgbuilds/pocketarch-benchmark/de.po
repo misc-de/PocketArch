@@ -144,6 +144,9 @@ msgstr "Der Speicher konnte nicht gemessen werden"
 msgid "The neural unit cannot be used"
 msgstr "Die KI-Einheit ist nicht nutzbar"
 
+msgid "Not supported"
+msgstr "Nicht unterstützt"
+
 msgid "The graphics driver failed"
 msgstr "Der Grafiktreiber hat versagt"
 

@@ -193,6 +193,10 @@ msgstr ""
 msgid "The neural unit cannot be used"
 msgstr ""
 
+#: pocketarch-benchmark.py:236 pocketarch-benchmark.py:494
+msgid "Not supported"
+msgstr ""
+
 #: pocketarch-benchmark.py:87
 msgid "The graphics driver failed"
 msgstr ""

@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MIT
-// plinius-tflite: a small C interface to TensorFlow Lite that can run models on the Plinius' NPU.
+// plinius-tflite: a small C interface to TensorFlow Lite that can run models on the phone's NPU.
 //
-// The NPU (MediaTek APU: MDLA and the Neuron runtime) is reached through the vendor's NNAPI
-// Support Library, loaded with libhybris from /vendor. TensorFlow Lite's NNAPI delegate takes
-// that library's function table directly, so no libneuralnetworks.so is involved. Operations the
-// NPU cannot run stay on the CPU (XNNPACK, else TFLite's own kernels).
+// MediaTek's NPU (APU: MDLA and the Neuron runtime, the Plinius) is reached through the vendor's
+// NNAPI Support Library, loaded with libhybris from /vendor. TensorFlow Lite's NNAPI delegate takes
+// that library's function table directly, so no libneuralnetworks.so is involved. Qualcomm's NPU
+// (Hexagon HTP, the Edge 50 Ultra) is reached through the vendor's QNN backend (libQnnHtp.so) with a
+// delegate of our own (plinius-tflite-qnn.cc). Operations the NPU cannot run stay on the CPU
+// (XNNPACK, else TFLite's own kernels).
 //
 // Only the C functions below are exported; TensorFlow Lite and its dependencies are linked in
 // statically and hidden, so users need neither its C++ headers nor flatbuffers of a matching
@@ -49,13 +51,14 @@ typedef struct {
 } PlTflTensorInfo;
 
 typedef struct {
-	/* NNAPI device for the NPU: "mtk-neuron" (float and quantized) or "mtk-mdla" (quantized
-	 * only). NULL runs everything on the CPU. */
+	/* The NPU: "npu" for whichever the phone has; or by name: the NNAPI devices "mtk-neuron"
+	 * (float and quantized) and "mtk-mdla" (quantized only) of MediaTek, "qnn-htp" for Qualcomm's
+	 * HTP. NULL runs everything on the CPU. */
 	const char *accelerator;
 	/* CPU threads for the operations that stay on the CPU; 0 = TFLite's default */
 	int threads;
 	/* Directory for compiled NPU models (NNAPI compilation cache), NULL for none. With a cache,
-	 * a model compiles once; later opens load it in a few milliseconds. */
+	 * a model compiles once; later opens load it in a few milliseconds. Not used for the HTP. */
 	const char *cache_dir;
 	/* Allow float32 models to run in float16 on the NPU (faster, slightly less exact) */
 	int allow_fp16;
@@ -64,8 +67,8 @@ typedef struct {
 /* Default options: CPU only, default threads, no cache, no fp16 */
 void pltfl_options_init (PlTflOptions *options);
 
-/* Whether the NPU can be used in this process: the support library loads and lists the given
- * accelerator. Fills *error (free with free()) when not. */
+/* Whether the NPU can be used in this process: the vendor's library loads and offers the given
+ * accelerator ("npu": any). Fills *error (free with free()) when not. */
 int pltfl_npu_available (const char *accelerator, char **error);
 
 /* Loads a .tflite model and prepares it. With an accelerator set, the operations the NPU supports

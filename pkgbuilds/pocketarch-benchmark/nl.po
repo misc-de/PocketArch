@@ -144,6 +144,9 @@ msgstr "De opslag kon niet worden gemeten"
 msgid "The neural unit cannot be used"
 msgstr "De neurale eenheid kan niet worden gebruikt"
 
+msgid "Not supported"
+msgstr "Niet ondersteund"
+
 msgid "The graphics driver failed"
 msgstr "Het grafische stuurprogramma faalde"
 

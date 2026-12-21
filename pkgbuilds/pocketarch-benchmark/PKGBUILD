@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-benchmark
 pkgver=0.1
-pkgrel=7
+pkgrel=8
 pkgdesc="Benchmark: how fast the processor, memory, storage, GPU and NPU of the phone are"
 arch=(aarch64 x86_64)  # x86_64 for tests and the preview, there without an NPU
 # Own code MIT; the models (EfficientNet-Lite0 as published for MediaPipe) Apache-2.0
@@ -11,7 +11,7 @@ license=(MIT Apache-2.0)
 # service behind a socket, as its device belongs to root. 1000 points are a Volla Phone Plinius:
 # the references stand in pocketarch-benchmark.py and belong to these programs, compiled with the
 # flags below. Whoever changes a test measures its reference anew.
-depends=(glibc python python-gobject gtk4 libadwaita libglvnd pocketarch-tflite)
+depends=(glibc python python-gobject gtk4 libadwaita libglvnd "pocketarch-tflite>=0.1-5")  # 0.1-5: the accelerator "npu"
 makedepends=(gettext)
 install=pocketarch-benchmark.install
 _langs=(de es fr it nl pl pt ru)
@@ -47,10 +47,10 @@ sha256sums=('fd1194ad1cc7b28a0c7ae6a1f6a554a96845ac0e3c797d501c35187db2e4dee0'
 	'c0ad1de860bd55926ece462ac5e1b4912b7fa9be56c1e9209d03d63502e026b7'
 	'23e151b361a9c590c7d737b1a6558b6016d7d165a696e896656fd94365b77264'
 	'37f4fc6c6e8f82d22baf55f36d8e11bcce47a5a30b287b4e888d9bfc8b18a855'
-	'522a10163ff5dd0daffc6f3b8e30bd56a5812ca4d5d1e4f959ecdeac8f6a7064'
+	'9e1bd9c14a676d56eeccc40788b962157d8d9c8f93eb99be381eb52d22ccef8d'
 	'2b01ea31fea1500aac6f7f144cfe6705b4320ca760ce728630aa34fbc4028390'
-	'ca99a1c9f85cb69255898024326faddce262229947db07a59532d10ff787f30a'
-	'd202f5381717d4caca52173872ec740c272df217ed3d7920cb3681f66cb1d064'
+	'de983682189b2171702aeb53ba59bb3855848b8fe873f5b62ab7cdaf88ddcaa4'
+	'c335af553dc2c5783184d24556102797cd937d9ca32faaf449a4844c6981405a'
 	'd0839e268686336c6d0a52cd47377b1fbee04116c597d8d713597b9ffaf23a32'
 	'493c20a4ae63af5d4272aa68208c73c688ae4785b892b5885803bc7473e16dc4'
 	'416690fab785e34c35f4d4a063431a35f837c5d02bc0e1f1e43671ad3b5e5dac'
@@ -58,14 +58,14 @@ sha256sums=('fd1194ad1cc7b28a0c7ae6a1f6a554a96845ac0e3c797d501c35187db2e4dee0'
 	'62b9c36dbb83abd78e640a2ea1fd545d0231b8706067faf3abcf5991ba5374b0'
 	'f06544a6c5d80bfb4c7323f0435ed2ca35d681c4ae7bc7eb8fe14c656cfb2c0b'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
-	'e80eb9ce5012586452f6536a5ec9f8f987dccb04b2be245707ca6df95c3eb4c3'
-	'4f13d9acc14605f2ec93a71658c499f240be9342d4e57a1517f4b0fe550ecc95'
-	'a45367cdb6e7c81878cc52d236826cc89367e5525f2114995283671738cbf099'
-	'6c7c1df21267cb01bf00c1fdb1fe630b274ff621539466d4b9daf3b4907eee6e'
-	'65095be301586aea575a9b20d603439094d4af754a5ab0f8618aa6bbba4ec64e'
-	'445e668575e142016d2d27071577279b0558a7460a96e3d2e49785419f36860f'
-	'63faf2ff196f93b9646f50614b35b5febe8b89d7a3939958e8effd0d6dace013'
-	'e2cb7184d35a5ffa5b2f234b50dfb710f6891565df4130ed485d596d83b20f2a'
+	'1ca80c1a245b03dc0f94f7f197e463cc6fe77e36d5676724e3acbe35d6833402'
+	'e53d445ffb95f7b7064bac994bef8c75b8e5a7e1758eb39d0d2c9bc9f592dcbb'
+	'8921052e15ba095ac860d35ad4656e58e7a1fd2cdb10c94af10128e885436520'
+	'd91a1bc7ccb82fa54f7f14f3ab09dfac06cff8673a9ce253f43eb877c93a58d6'
+	'96fa2db0b46f8fcf492b09fcf6212fe9810e89f080e255fe56631cbeb9a0e0c2'
+	'e1c4ea92da1c82222ae3641046084316a21ff084844049fa8b4cf8e6207ac607'
+	'0217b1a956af318bb2fc2931221aaca2a6b039d13c0c1196efd2832440548cfc'
+	'eba23b41a309beb5d730ddfaaee68a39b23b9643f876a4f8e300839924774e7c'
 	'bc2ffe19c1118de0c0c2a9088992da5589722656e0fba81421385300a4a34b16'
 	'6c7ab0a6e5dcbf38a8c33b960996a55a3b4300b36a018c4545801de3a3c8bde0'
 	'8707eef0533987efc5b155d64761eeb6e20793f50b9bd1a68dad1cf4719d0ed8')

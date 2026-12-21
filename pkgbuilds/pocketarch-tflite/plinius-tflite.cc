@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 // plinius-tflite: see plinius-tflite.h.
 //
-// Delegates, in this order: the NNAPI delegate on the vendor's support library (if an accelerator
-// is asked for), then XNNPACK for what is left, then TFLite's own kernels for the rest. The
-// interpreter is built without TFLite's default delegates, so XNNPACK does not grab the graph
-// before NNAPI sees it.
+// Delegates, in this order: the NPU's (if an accelerator is asked for: the NNAPI delegate on
+// MediaTek's support library, or our QNN delegate on Qualcomm's HTP backend), then XNNPACK for what
+// is left, then TFLite's own kernels for the rest. The interpreter is built without TFLite's default
+// delegates, so XNNPACK does not grab the graph before the NPU's delegate sees it.
 #include "plinius-tflite.h"
 
 #include <cstdarg>
@@ -28,6 +28,9 @@
 #ifdef PLTFL_WITH_HYBRIS
 #include <hybris/common/dlfcn.h>
 #endif
+#ifdef PLTFL_WITH_QNN
+#include "plinius-tflite-qnn.h"
+#endif
 
 #define PLTFL_EXPORT extern "C" __attribute__ ((visibility ("default")))
 
@@ -36,6 +39,12 @@ namespace {
 // The support library of the Plinius vendor (Dimensity 7300, mt6878); PLTFL_SL_LIBRARY overrides
 const char kSupportLibrary[] = "libneuralnetworks_sl_driver_mtk_prebuilt.so";
 const char kSupportLibraryDir[] = "/vendor/lib64/mt6878/";
+
+// Accelerator names besides NNAPI's devices: Qualcomm's HTP through QNN, and whichever NPU the phone
+// has (MediaTek's "mtk-neuron" first, then the HTP)
+const char kQnnHtp[] = "qnn-htp";
+const char kAnyNpu[] = "npu";
+const char kNeuron[] = "mtk-neuron";
 
 char *
 dup_error (const std::string &message)
@@ -149,6 +158,39 @@ has_device (const NnApiSLDriverImplFL5 *sl, const char *accelerator, std::string
 	return false;
 }
 
+// The accelerator to use for the one asked for: "npu" becomes the phone's NPU. nullptr (and
+// *error) when that cannot be used in this process.
+const char *
+resolve_accelerator (const char *accelerator, std::string *error)
+{
+	std::string message;
+
+	if (!accelerator || !*accelerator) {
+		*error = "no accelerator given";
+		return nullptr;
+	}
+	bool any = strcmp (accelerator, kAnyNpu) == 0;
+	if (any || strcmp (accelerator, kQnnHtp) != 0) {
+		const NnApiSLDriverImplFL5 *sl = get_support_library (&message);
+		const char *device = any ? kNeuron : accelerator;
+		if (sl && has_device (sl, device, &message))
+			return device;
+		if (!any) {
+			*error = message;
+			return nullptr;
+		}
+	}
+#ifdef PLTFL_WITH_QNN
+	std::string qnn_message;
+	if (pltfl_qnn::available (&qnn_message))
+		return kQnnHtp;
+	*error = any ? message + "; " + qnn_message : qnn_message;
+#else
+	*error = any ? message : "built without QNN, no HTP";
+#endif
+	return nullptr;
+}
+
 // Cache token of a model: FNV-1a of its contents, so that a changed model file never loads the
 // compilation of the old one
 std::string
@@ -175,6 +217,7 @@ struct PlTfl {
 	std::unique_ptr<tflite::FlatBufferModel> model;
 	std::unique_ptr<tflite::Interpreter> interpreter;
 	std::unique_ptr<tflite::StatefulNnApiDelegate> nnapi;
+	TfLiteDelegate *qnn = nullptr;
 	TfLiteDelegate *xnnpack = nullptr;
 	std::string token;
 	int npu_nodes = 0;
@@ -185,6 +228,10 @@ struct PlTfl {
 		// The interpreter goes first: it still refers to the delegates
 		interpreter.reset ();
 		nnapi.reset ();
+#ifdef PLTFL_WITH_QNN
+		if (qnn)
+			pltfl_qnn::destroy (qnn);
+#endif
 		if (xnnpack)
 			TfLiteXNNPackDelegateDelete (xnnpack);
 	}
@@ -207,6 +254,41 @@ build_interpreter (PlTfl *self, const PlTflOptions &options)
 	return true;
 }
 
+// How many nodes the NPU's delegate took: those the execution plan no longer lists on their own
+void
+count_npu_nodes (PlTfl *self)
+{
+	int on_cpu = 0;
+
+	for (int index : self->interpreter->execution_plan ())
+		if (index < self->total_nodes)
+			on_cpu++;
+	self->npu_nodes = self->total_nodes - on_cpu;
+}
+
+#ifdef PLTFL_WITH_QNN
+// Hands the operations the HTP supports to our QNN delegate. On failure the interpreter is gone and
+// has to be built again.
+bool
+apply_qnn (PlTfl *self, const PlTflOptions &options)
+{
+	std::string message;
+
+	self->qnn = pltfl_qnn::create (options.allow_fp16 != 0, &message);
+	if (!self->qnn) {
+		fprintf (stderr, "plinius-tflite: NPU not used: %s\n", message.c_str ());
+		return false;
+	}
+	if (self->interpreter->ModifyGraphWithDelegate (self->qnn) != kTfLiteOk) {
+		fprintf (stderr, "plinius-tflite: NPU not used (%s)\n", self->reporter.last.c_str ());
+		self->interpreter.reset ();
+		return false;
+	}
+	count_npu_nodes (self);
+	return true;
+}
+#endif
+
 // Hands the operations the NPU supports to the NNAPI delegate. On failure the interpreter is gone
 // and has to be built again.
 bool
@@ -214,7 +296,6 @@ apply_nnapi (PlTfl *self, const PlTflOptions &options, const NnApiSLDriverImplFL
 {
 	tflite::StatefulNnApiDelegate::Options nnapi_options;
 	TfLiteStatus status;
-	int on_cpu = 0;
 
 	nnapi_options.accelerator_name = options.accelerator;
 	// The CPU path of NNAPI is slower than XNNPACK; what the NPU cannot do stays with us
@@ -236,10 +317,7 @@ apply_nnapi (PlTfl *self, const PlTflOptions &options, const NnApiSLDriverImplFL
 		self->interpreter.reset ();
 		return false;
 	}
-	for (int index : self->interpreter->execution_plan ())
-		if (index < self->total_nodes)
-			on_cpu++;
-	self->npu_nodes = self->total_nodes - on_cpu;
+	count_npu_nodes (self);
 	return true;
 }
 
@@ -270,12 +348,9 @@ PLTFL_EXPORT int
 pltfl_npu_available (const char *accelerator, char **error)
 {
 	std::string message;
-	const NnApiSLDriverImplFL5 *sl = get_support_library (&message);
 
-	if (sl && accelerator && has_device (sl, accelerator, &message))
+	if (resolve_accelerator (accelerator, &message))
 		return 1;
-	if (!accelerator)
-		message = "no accelerator given";
 	set_error (error, message);
 	return 0;
 }
@@ -305,12 +380,27 @@ pltfl_open (const char *model_path, const PlTflOptions *options_in, char **error
 
 	if (options.accelerator && *options.accelerator) {
 		std::string message;
-		const NnApiSLDriverImplFL5 *sl = get_support_library (&message);
+		const char *accelerator = resolve_accelerator (options.accelerator, &message);
+		bool applied = false;
 
-		if (!sl || !has_device (sl, options.accelerator, &message))
+		if (!accelerator)
 			fprintf (stderr, "plinius-tflite: NPU not used: %s\n", message.c_str ());
-		else if (!apply_nnapi (self.get (), options, sl)) {
-			self->nnapi.reset ();
+#ifdef PLTFL_WITH_QNN
+		else if (strcmp (accelerator, kQnnHtp) == 0) {
+			applied = apply_qnn (self.get (), options);
+			if (!applied && self->qnn) {
+				pltfl_qnn::destroy (self->qnn);
+				self->qnn = nullptr;
+			}
+		}
+#endif
+		else {
+			options.accelerator = accelerator;
+			applied = apply_nnapi (self.get (), options, get_support_library (&message));
+			if (!applied)
+				self->nnapi.reset ();
+		}
+		if (accelerator && !applied) {
 			self->npu_nodes = 0;
 			if (!build_interpreter (self.get (), options)) {
 				set_error (error, std::string ("cannot build an interpreter for ") +

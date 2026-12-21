@@ -2,12 +2,15 @@
 
 pkgname=pocketarch-tflite
 pkgver=0.1
-pkgrel=4
+pkgrel=5
 _tfver=2.22.0
-pkgdesc="TensorFlow Lite on the CPU, and on the NPU where the vendor has an NNAPI support library (the Plinius, through libhybris), C interface"
+# Only the QNN headers of this SDK are used, at build time; nothing of it is packaged
+_qairtver=2.37.0.250724
+pkgdesc="TensorFlow Lite on the CPU, and on the NPU through the vendor's libraries (MediaTek: NNAPI support library; Qualcomm: QNN HTP backend; through libhybris), C interface"
 arch=(aarch64 x86_64)  # x86_64 only on the CPU, for the KVM preview
 url="https://github.com/tensorflow/tensorflow"
-# Own code MIT; statically inside: TensorFlow Lite, abseil, flatbuffers, gemmlowp, ruy, ml_dtypes,
+# Own code MIT (the QNN delegate included; it links against nothing of Qualcomm's and uses the
+# vendor's libQnnHtp.so on the phone); statically inside: TensorFlow Lite, abseil, flatbuffers, gemmlowp, ruy, ml_dtypes,
 # KleidiAI (Apache-2.0), XNNPACK (BSD-3-Clause), cpuinfo, pthreadpool (BSD-2-Clause), FP16,
 # FXdiv, farmhash (MIT), Eigen (MPL-2.0), OouraFFT (own permissive license)
 license=(MIT Apache-2.0 BSD-3-Clause BSD-2-Clause MPL-2.0 LicenseRef-OouraFFT)
@@ -26,14 +29,24 @@ source=("tensorflow-$_tfver.tar.gz::$url/archive/refs/tags/v$_tfver.tar.gz"
 	CMakeLists.txt
 	plinius-tflite.h
 	plinius-tflite.cc
+	plinius-tflite-qnn.h
+	plinius-tflite-qnn.cc
 	plinius-tflite-bench.c
 	plinius-tflite.pc.in
 	LICENSE)
+# Qualcomm's AI Runtime SDK (QAIRT), for the headers of the QNN API (Qualcomm's license, not packaged;
+# the runtime on the phone is the vendor's, QNN 2.20 on the Edge 50 Ultra: the API is backward
+# compatible, and only its version 1 structures are used)
+source_aarch64=("qairt-$_qairtver.zip::https://softwarecenter.qualcomm.com/api/download/software/sdks/Qualcomm_AI_Runtime_Community/All/$_qairtver/v$_qairtver.zip")
+noextract=("qairt-$_qairtver.zip")
+sha256sums_aarch64=('878685c710b0d3b1c3d4694e6d135305720e08bf35d5047424a0431f0d04b0e9')
 sha256sums=('9e46fa040ad7f960555679515b189ba2b342fd4c96517c952eee490b0eb52a91'
             '3a789c8f1fbd637cff894eb3145b07b38a97306a6819c6f1af13902f4c2ac64e'
-            '9bdc78c8bf810d4226cf542134501eb29737f371d44970ad4287960a8d816e84'
-            'eac047b0f05dda5b14d1721fbe7953e6e2313dc0611fe8d6ea320605f2e9d4d6'
-            'f3fa9db37b08861d6c38130cd1f362f6aa9da8c73211d1c8308d50d70e23527b'
+            '4146a5fb27d86391a15bdfcf422f7404daff98bbc727991e115aa9f8d2372817'
+            '67077b7d8f6cc497b9bf15c4d131d7a70ff878fe404723f020414cc23bdfc246'
+            'fb7b1b7fd01f80f6120d13ae623c8b330dd25316d0751f971bc6a032126cb818'
+            '39fd76e602021e5c0bbf5e5adda285fbdd8869e4572bfb8c510a519c350e83a7'
+            '2d9441370fd19cdbcc4495a240cc20ad7abe207f6d6354f729b006b3607a21b6'
             'a7ed9989e44f0cf4a5543df2860f244a66e4b0722abf9b2891412f6805e9b6b8'
             'd4e1b602c8f91dfd2543b228cd99b1d6887958e473b8a7c5e1c48ed4ba58e040'
             '1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
@@ -41,11 +54,20 @@ sha256sums=('9e46fa040ad7f960555679515b189ba2b342fd4c96517c952eee490b0eb52a91'
 prepare() {
 	cd "tensorflow-$_tfver"
 	patch -Np1 -i ../0001-lite-allow-the-NNAPI-delegate-outside-of-Android.patch
+	if [[ $CARCH == aarch64 ]]; then
+		cd "$srcdir"
+		rm -rf qnn
+		mkdir qnn
+		bsdtar -xf "qairt-$_qairtver.zip" -C qnn "qairt/$_qairtver/include/QNN"
+	fi
 }
 
 build() {
-	local hybris=OFF
-	[[ $CARCH == aarch64 ]] && hybris=ON
+	local hybris=OFF qnn=
+	if [[ $CARCH == aarch64 ]]; then
+		hybris=ON
+		qnn="$srcdir/qnn/qairt/$_qairtver/include/QNN"
+	fi
 	# CMAKE_POLICY_VERSION_MINIMUM: neon2sse (x86_64 only) still asks for CMake < 3.5, which
 	# CMake 4 no longer accepts
 	cmake -B build -S . -G Ninja \
@@ -54,6 +76,7 @@ build() {
 		-DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
 		-DTENSORFLOW_SOURCE_DIR="$srcdir/tensorflow-$_tfver" \
 		-DPLTFL_WITH_HYBRIS=$hybris \
+		-DPLTFL_QNN_INCLUDE_DIR="$qnn" \
 		-DTFLITE_ENABLE_NNAPI=ON \
 		-DTFLITE_ENABLE_XNNPACK=ON \
 		-DTFLITE_ENABLE_GPU=OFF \

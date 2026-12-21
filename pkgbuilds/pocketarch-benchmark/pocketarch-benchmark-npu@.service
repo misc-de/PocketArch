@@ -14,9 +14,10 @@ RuntimeMaxSec=60
 # The NPU's support library also loads ArmNN with OpenCL; without the vendor directories it finds
 # no OpenCL and aborts the process (as in plinius-faced.service)
 Environment=HYBRIS_LD_LIBRARY_PATH=/system/lib64:/apex/com.android.vndk.v34/lib64:/vendor/lib64/hw:/vendor/lib64:/vendor/lib64/mt6878:/vendor/lib64/egl/mt6878:/vendor/lib64/egl
-# The APU's device belongs to root. So root, but without any of its capabilities and with only the
-# devices libhybris and the NPU open: binder, the APU, ashmem, the Mali GPU (ArmNN's OpenCL), DMA
-# heaps and Android's pmsg log.
+# The NPU's device belongs to root (MediaTek's APU) or to Android's system user (Qualcomm's FastRPC
+# to the DSP). So root, but without any of its capabilities and with only the devices libhybris and
+# the NPU open: binder, the APU, FastRPC, ashmem, the Mali GPU (ArmNN's OpenCL), DMA heaps and
+# Android's pmsg log.
 CapabilityBoundingSet=
 NoNewPrivileges=yes
 ProtectSystem=strict
@@ -29,6 +30,10 @@ DeviceAllow=/dev/binderfs/binder rw
 DeviceAllow=/dev/binderfs/hwbinder rw
 DeviceAllow=/dev/binderfs/vndbinder rw
 DeviceAllow=/dev/apusys rw
+DeviceAllow=/dev/adsprpc-smd rw
+# Qualcomm's FastRPC library reads the DSP's platform details through the node of the signed domain;
+# without it the HTP backend does not start ("Failed to parse default platform info")
+DeviceAllow=/dev/adsprpc-smd-secure r
 DeviceAllow=/dev/ashmem rw
 DeviceAllow=/dev/mali0 rw
 DeviceAllow=char-dma_heap r

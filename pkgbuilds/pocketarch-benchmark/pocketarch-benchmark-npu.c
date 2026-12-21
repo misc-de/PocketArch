@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // pocketarch-benchmark-npu: EfficientNet-Lite0 (recognizes what a picture shows, 224x224) on the NPU,
 // with int8 and with float16 numbers, and for comparison with int8 on the CPU. Prints pictures per
-// second (bench-util.h).
+// second (bench-util.h). An NPU without float16 (Qualcomm's HTP of the Edge 50 Ultra: it takes the
+// 8-bit model, not the float one) is reported as "info unsupported npu-float16", not as a failure.
 //
 // The NPU's device belongs to root, so this runs as a service behind a socket
 // (pocketarch-benchmark-npu.socket), in a sandbox. Whoever connects gets the output and cannot send
@@ -29,8 +30,9 @@ typedef struct {
 } Run;
 
 static const Run runs[] = {
-	{ "npu-int8", "efficientnet_lite0_int8.tflite", "mtk-neuron" },
-	{ "npu-float16", "efficientnet_lite0_float32.tflite", "mtk-neuron" },
+	/* "npu": whichever the phone has (MediaTek's APU, Qualcomm's HTP) */
+	{ "npu-int8", "efficientnet_lite0_int8.tflite", "npu" },
+	{ "npu-float16", "efficientnet_lite0_float32.tflite", "npu" },
 	{ "npu-cpu", "efficientnet_lite0_int8.tflite", NULL },
 };
 
@@ -69,6 +71,9 @@ speed (PlTfl *model, double seconds)
 	return pictures / (end - begin);
 }
 
+/* The NPU ran the 8-bit model: a float model it does not take is a missing ability, no failure */
+static int npu_works;
+
 static int
 measure (const Run *run, const char *directory, double seconds)
 {
@@ -90,17 +95,22 @@ measure (const Run *run, const char *directory, double seconds)
 	}
 	/* plinius-tflite falls back to the CPU; that would be no result for the NPU */
 	if (run->accelerator && pltfl_npu_nodes (model) == 0) {
-		error_line ("The NPU cannot be used");
 		pltfl_close (model);
+		if (npu_works) {
+			info ("unsupported", run->key);
+			return 0;
+		}
+		error_line ("The NPU cannot be used");
 		return 1;
 	}
 	fill_input (model);
 	rate = speed (model, seconds / 4);
 	if (rate > 0)
 		rate = speed (model, seconds);
-	if (rate > 0)
+	if (rate > 0) {
 		result (run->key, rate);
-	else
+		npu_works |= run->accelerator != NULL;
+	} else
 		error_line ("The model does not run");
 	pltfl_close (model);
 	return rate > 0 ? 0 : 1;

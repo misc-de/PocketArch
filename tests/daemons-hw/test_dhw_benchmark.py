@@ -369,8 +369,8 @@ def test_npu(npu, areas, tmp_path):
     assert [key for key, _v in lines(r.stdout, "result")] == areas["npu"]
     # At least a millisecond per picture
     assert all(0 < v <= 1000 for v in results(r.stdout).values())
-    assert r.stderr.splitlines() == ["open efficientnet_lite0_int8.tflite mtk-neuron threads 4 fp16 1",
-                                     "open efficientnet_lite0_float32.tflite mtk-neuron threads 4 fp16 1",
+    assert r.stderr.splitlines() == ["open efficientnet_lite0_int8.tflite npu threads 4 fp16 1",
+                                     "open efficientnet_lite0_float32.tflite npu threads 4 fp16 1",
                                      "open efficientnet_lite0_int8.tflite cpu threads 4 fp16 1"]
 
 
@@ -380,6 +380,14 @@ def test_npu(npu, areas, tmp_path):
 def test_npu_failures(npu, tmp_path, int8, float32, message, done):
     r = run(npu, "-s", "0.04", models(tmp_path, int8, float32), check=False)
     assert r.returncode == 1 and error(r.stdout) == message and len(results(r.stdout)) == done
+
+
+def test_npu_without_float16(npu, tmp_path):
+    """An NPU that takes the 8-bit model but not the float one (the Edge 50 Ultra's HTP): reported, no
+    failure, and the processor still measured for comparison."""
+    r = run(npu, "-s", "0.02", models(tmp_path, "ok", "cpu"))
+    assert [key for key, _v in lines(r.stdout, "result")] == ["npu-int8", "npu-cpu"]
+    assert lines(r.stdout, "info") == [["unsupported", "npu-float16"]]
 
 
 def test_npu_without_models(npu, tmp_path):
@@ -395,6 +403,9 @@ def test_npu_service():
     service = (DIR / "pocketarch-benchmark-npu@.service").read_text().splitlines()
     for line in ("CapabilityBoundingSet=", "NoNewPrivileges=yes", "StandardInput=null", "StandardOutput=socket",
                  "DevicePolicy=closed", "PrivateNetwork=yes", "ProtectSystem=strict"):
+        assert line in service
+    # The NPU of either chip: MediaTek's APU, Qualcomm's FastRPC to the DSP
+    for line in ("DeviceAllow=/dev/apusys rw", "DeviceAllow=/dev/adsprpc-smd rw", "DeviceAllow=/dev/adsprpc-smd-secure r"):
         assert line in service
     socket = (DIR / "pocketarch-benchmark-npu.socket").read_text().splitlines()
     for line in ("Accept=yes", "MaxConnections=1", "SocketMode=0660", "SocketGroup=video"):

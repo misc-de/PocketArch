@@ -6,6 +6,8 @@ project(plinius-tflite VERSION 0.1 LANGUAGES C CXX)
 
 set(TENSORFLOW_SOURCE_DIR "" CACHE PATH "Unpacked TensorFlow source")
 option(PLTFL_WITH_HYBRIS "NPU through the vendor's NNAPI support library (libhybris)" ON)
+# Qualcomm's QNN headers (include/QNN of the QAIRT SDK); empty: no HTP
+set(PLTFL_QNN_INCLUDE_DIR "" CACHE PATH "QNN headers for Qualcomm's HTP")
 
 # Everything goes into a shared library, so the static parts need position-independent code
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
@@ -28,6 +30,13 @@ target_link_options(plinius-tflite PRIVATE -Wl,--exclude-libs,ALL -Wl,--no-undef
 if(PLTFL_WITH_HYBRIS)
 	target_compile_definitions(plinius-tflite PRIVATE PLTFL_WITH_HYBRIS)
 	target_link_libraries(plinius-tflite PRIVATE hybris-common)
+	if(PLTFL_QNN_INCLUDE_DIR)
+		# Our QNN delegate, on TFLite's SimpleDelegate (not part of TFLite's own library)
+		target_sources(plinius-tflite PRIVATE plinius-tflite-qnn.cc
+			"${TENSORFLOW_SOURCE_DIR}/tensorflow/lite/delegates/utils/simple_delegate.cc")
+		target_include_directories(plinius-tflite PRIVATE "${PLTFL_QNN_INCLUDE_DIR}")
+		target_compile_definitions(plinius-tflite PRIVATE PLTFL_WITH_QNN)
+	endif()
 endif()
 
 add_executable(plinius-tflite-bench plinius-tflite-bench.c)

@@ -144,6 +144,9 @@ msgstr "Nie udało się zmierzyć pamięci masowej"
 msgid "The neural unit cannot be used"
 msgstr "Nie można użyć jednostki neuronowej"
 
+msgid "Not supported"
+msgstr "Nieobsługiwane"
+
 msgid "The graphics driver failed"
 msgstr "Sterownik grafiki zawiódł"
 
