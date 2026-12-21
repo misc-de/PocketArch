@@ -1382,6 +1382,50 @@ op_wait_for (JsonObject *step)
     }
 }
 
+/* {"op": "screenshot", "path": PNG, "width": W, "height": H}: the main window as it is drawn,
+ * at W×H logical pixels if given (a phone: 360×800), rendered by cairo into a PNG for a look
+ * at a page without a phone; dialogs drawn above the window are part of it */
+static void
+op_screenshot (JsonObject *step)
+{
+    GListModel *toplevels = gtk_window_get_toplevels ();
+    const char *path = json_object_get_string_member (step, "path");
+
+    for (guint i = 0; i < g_list_model_get_n_items (toplevels); i++) {
+        g_autoptr(GtkWidget) w = g_list_model_get_item (toplevels, i);
+        g_autoptr(GdkPaintable) paintable = NULL;
+        g_autoptr(GskRenderer) renderer = NULL;
+        g_autoptr(GskRenderNode) node = NULL;
+        g_autoptr(GdkTexture) texture = NULL;
+        GtkSnapshot *snapshot;
+        int width, height;
+
+        if (!ADW_IS_APPLICATION_WINDOW (w))
+            continue;
+        if (json_object_has_member (step, "width")) {
+            gtk_window_set_default_size (GTK_WINDOW (w), json_object_get_int_member (step, "width"),
+                                         json_object_get_int_member (step, "height"));
+            settle (300);
+        }
+        width = gtk_widget_get_width (w);
+        height = gtk_widget_get_height (w);
+        paintable = gtk_widget_paintable_new (w);
+        snapshot = gtk_snapshot_new ();
+        gtk_snapshot_append_color (snapshot, &(GdkRGBA) { 1, 1, 1, 1 }, &GRAPHENE_RECT_INIT (0, 0, width, height));
+        gdk_paintable_snapshot (paintable, snapshot, width, height);
+        node = gtk_snapshot_free_to_node (snapshot);
+        renderer = gsk_cairo_renderer_new ();
+        if (!node || !gsk_renderer_realize_for_display (renderer, gtk_widget_get_display (w), NULL))
+            fail ("cannot draw the window");
+        texture = gsk_renderer_render_texture (renderer, node, &GRAPHENE_RECT_INIT (0, 0, width, height));
+        gsk_renderer_unrealize (renderer);
+        if (!gdk_texture_save_to_png (texture, path))
+            fail ("cannot write %s", path);
+        return;
+    }
+    fail ("no window");
+}
+
 static void
 op_close_dialog (void)
 {
@@ -1444,6 +1488,8 @@ run_step (JsonObject *step)
     }
     else if (g_str_equal (op, "close_dialog"))
         op_close_dialog ();
+    else if (g_str_equal (op, "screenshot"))
+        op_screenshot (step);
     else if (g_str_equal (op, "wait"))
         wait_ms (json_object_get_int_member (step, "ms"));
     else if (g_str_equal (op, "settle"))
