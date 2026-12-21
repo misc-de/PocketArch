@@ -186,8 +186,8 @@ msgstr "_Остановить"
 msgid "_Start"
 msgstr "_Начать"
 
-msgid "Takes about a minute. Close other apps first."
-msgstr "Занимает около минуты. Сначала закройте другие приложения."
+msgid "Takes a few minutes. Close other apps first."
+msgstr "Занимает несколько минут. Сначала закройте другие приложения."
 
 msgid "{date}\nA Volla Phone Plinius has {points} points"
 msgstr "{date}\nУ Volla Phone Plinius {points} баллов"
@@ -224,3 +224,27 @@ msgstr "Измеряет скорость процессора, памяти, н
 
 msgid "The processor was held down: the phone was warm"
 msgstr "Процессор был замедлен: телефон нагрелся"
+
+msgid "tokens/s"
+msgstr "токенов/с"
+
+msgid "Language Model"
+msgstr "Языковая модель"
+
+msgid "Reading the Question"
+msgstr "Чтение вопроса"
+
+msgid "Writing the Answer"
+msgstr "Написание ответа"
+
+msgid "Not installed"
+msgstr "Не установлена"
+
+msgid "The language model failed"
+msgstr "Языковая модель дала сбой"
+
+msgid "No language model: Settings › Assistant › Language Model"
+msgstr "Нет языковой модели: Настройки › Ассистент › Языковая модель"
+
+msgid "Not part of the total"
+msgstr "Не входит в общий итог"

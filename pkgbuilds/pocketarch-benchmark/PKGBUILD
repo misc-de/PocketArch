@@ -2,16 +2,19 @@
 
 pkgname=pocketarch-benchmark
 pkgver=0.1
-pkgrel=8
-pkgdesc="Benchmark: how fast the processor, memory, storage, GPU and NPU of the phone are"
+pkgrel=9
+pkgdesc="Benchmark: how fast the processor, memory, storage, GPU and NPU of the phone are, and its language models"
 arch=(aarch64 x86_64)  # x86_64 for tests and the preview, there without an NPU
 # Own code MIT; the models (EfficientNet-Lite0 as published for MediaPipe) Apache-2.0
 license=(MIT Apache-2.0)
 # The app (pocketarch-benchmark) starts pocketarch-benchmark-run for each part; the NPU is measured by a
 # service behind a socket, as its device belongs to root. 1000 points are a Volla Phone Plinius:
 # the references stand in pocketarch-benchmark.py and belong to these programs, compiled with the
-# flags below. Whoever changes a test measures its reference anew.
+# flags below. Whoever changes a test measures its reference anew. The language models (Gemma 4 E2B
+# and E4B, loaded in GNOME Settings > Assistant) are measured by llama-bench of llama.cpp with the
+# assistant's settings; their points are not part of the total.
 depends=(glibc python python-gobject gtk4 libadwaita libglvnd "pocketarch-tflite>=0.1-5")  # 0.1-5: the accelerator "npu"
+optdepends=('llama.cpp: the language model part (pocketarch-ai brings it)')
 makedepends=(gettext)
 install=pocketarch-benchmark.install
 _langs=(de es fr it nl pl pt ru)
@@ -29,12 +32,14 @@ source=(bench.h
 	pocketarch-benchmark-npu.socket
 	pocketarch-benchmark-npu@.service
 	pocketarch-benchmark.py
+	pocketarch-benchmark-llm.py
 	org.pocketarch.Benchmark.desktop
 	org.pocketarch.Benchmark.svg
 	org.pocketarch.Benchmark-symbolic.svg
 	pocketarch-benchmark-cpu-symbolic.svg
 	pocketarch-benchmark-memory-symbolic.svg
 	pocketarch-benchmark-npu-symbolic.svg
+	pocketarch-benchmark-llm-symbolic.svg
 	LICENSE
 	"${_langs[@]/%/.po}"
 	"efficientnet_lite0_int8.tflite::$_models/int8/1/efficientnet_lite0.tflite"
@@ -50,22 +55,24 @@ sha256sums=('fd1194ad1cc7b28a0c7ae6a1f6a554a96845ac0e3c797d501c35187db2e4dee0'
 	'9e1bd9c14a676d56eeccc40788b962157d8d9c8f93eb99be381eb52d22ccef8d'
 	'2b01ea31fea1500aac6f7f144cfe6705b4320ca760ce728630aa34fbc4028390'
 	'de983682189b2171702aeb53ba59bb3855848b8fe873f5b62ab7cdaf88ddcaa4'
-	'c335af553dc2c5783184d24556102797cd937d9ca32faaf449a4844c6981405a'
+	'57c1acbef5ee6bc73054fe97ac0b1e2516ceec55eb1defe8fb27c4d3c91ddc95'
+	'6a2c56b36672875a9a5709695b04bb0b76de9e8b63cc255f3101fba55a73902a'
 	'd0839e268686336c6d0a52cd47377b1fbee04116c597d8d713597b9ffaf23a32'
 	'493c20a4ae63af5d4272aa68208c73c688ae4785b892b5885803bc7473e16dc4'
 	'416690fab785e34c35f4d4a063431a35f837c5d02bc0e1f1e43671ad3b5e5dac'
 	'21af93e4dce4b6b7d7dd535029a1d661d1c8560cdf03aac8435a81e17bd9abcf'
 	'62b9c36dbb83abd78e640a2ea1fd545d0231b8706067faf3abcf5991ba5374b0'
 	'f06544a6c5d80bfb4c7323f0435ed2ca35d681c4ae7bc7eb8fe14c656cfb2c0b'
+	'452abda2b8eab4af3d0221b87c3b275cd005f59461a9dd35da9b2d1d7fedc015'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
-	'1ca80c1a245b03dc0f94f7f197e463cc6fe77e36d5676724e3acbe35d6833402'
-	'e53d445ffb95f7b7064bac994bef8c75b8e5a7e1758eb39d0d2c9bc9f592dcbb'
-	'8921052e15ba095ac860d35ad4656e58e7a1fd2cdb10c94af10128e885436520'
-	'd91a1bc7ccb82fa54f7f14f3ab09dfac06cff8673a9ce253f43eb877c93a58d6'
-	'96fa2db0b46f8fcf492b09fcf6212fe9810e89f080e255fe56631cbeb9a0e0c2'
-	'e1c4ea92da1c82222ae3641046084316a21ff084844049fa8b4cf8e6207ac607'
-	'0217b1a956af318bb2fc2931221aaca2a6b039d13c0c1196efd2832440548cfc'
-	'eba23b41a309beb5d730ddfaaee68a39b23b9643f876a4f8e300839924774e7c'
+	'044b1a2ddd75abec328a23310b6bec23a03cd05bc12c8be94231a45914d77941'
+	'552d4daa4de50e3c1dc701107eb3a67d6c635d02316e067be59d8b8dfd1e92cd'
+	'ed47483c7c02cdf266fe8348266c7cafe09197422c8c7cfb4607109f6b226c87'
+	'8a4cf9853bffed6b4d4a9a0ac1620f7be1a0a650736a97178eb77de56b302c9d'
+	'51b17f56d5f0e12727a927d3c02d061aa1aa9d4cc7cba93f0c014bf575063b91'
+	'3ea9d24b01c8cbcf898eeca0824b5cf0bf589d4d20d709eaf5fd552ae7d43c60'
+	'd8b59d5708610a1c1c317d296bfdbfc6a0ef2571c647cda24d9eb33ca4e165dd'
+	'0fe2d822af56c16e780d3336c47c4765c35bf0d7908194928cfac610dced5fb5'
 	'bc2ffe19c1118de0c0c2a9088992da5589722656e0fba81421385300a4a34b16'
 	'6c7ab0a6e5dcbf38a8c33b960996a55a3b4300b36a018c4545801de3a3c8bde0'
 	'8707eef0533987efc5b155d64761eeb6e20793f50b9bd1a68dad1cf4719d0ed8')
@@ -88,6 +95,7 @@ package() {
 	local l
 	install -Dm755 pocketarch-benchmark.py "$pkgdir/usr/bin/pocketarch-benchmark"
 	install -Dm755 pocketarch-benchmark-run pocketarch-benchmark-npu -t "$pkgdir/usr/lib/pocketarch-benchmark"
+	install -Dm755 pocketarch-benchmark-llm.py "$pkgdir/usr/lib/pocketarch-benchmark/pocketarch-benchmark-llm"
 	install -Dm644 efficientnet_lite0_int8.tflite efficientnet_lite0_float32.tflite \
 		-t "$pkgdir/usr/share/pocketarch-benchmark"
 	install -Dm644 pocketarch-benchmark-npu.socket pocketarch-benchmark-npu@.service \
@@ -96,7 +104,7 @@ package() {
 	ln -s ../pocketarch-benchmark-npu.socket "$pkgdir/usr/lib/systemd/system/sockets.target.wants/"
 	install -Dm644 org.pocketarch.Benchmark.desktop -t "$pkgdir/usr/share/applications"
 	install -Dm644 org.pocketarch.Benchmark.svg -t "$pkgdir/usr/share/icons/hicolor/scalable/apps"
-	install -Dm644 org.pocketarch.Benchmark-symbolic.svg pocketarch-benchmark-{cpu,memory,npu}-symbolic.svg \
+	install -Dm644 org.pocketarch.Benchmark-symbolic.svg pocketarch-benchmark-{cpu,memory,npu,llm}-symbolic.svg \
 		-t "$pkgdir/usr/share/icons/hicolor/symbolic/apps"
 	for l in "${_langs[@]}"; do
 		install -Dm644 "$l.mo" "$pkgdir/usr/share/locale/$l/LC_MESSAGES/pocketarch-benchmark.mo"

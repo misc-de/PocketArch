@@ -186,8 +186,8 @@ msgstr "_Zatrzymaj"
 msgid "_Start"
 msgstr "_Rozpocznij"
 
-msgid "Takes about a minute. Close other apps first."
-msgstr "Trwa około minuty. Najpierw zamknij inne aplikacje."
+msgid "Takes a few minutes. Close other apps first."
+msgstr "Trwa kilka minut. Najpierw zamknij inne aplikacje."
 
 msgid "{date}\nA Volla Phone Plinius has {points} points"
 msgstr "{date}\nVolla Phone Plinius ma {points} punktów"
@@ -224,3 +224,27 @@ msgstr "Mierzy szybkość procesora, pamięci RAM, pamięci masowej, grafiki i j
 
 msgid "The processor was held down: the phone was warm"
 msgstr "Procesor został spowolniony: telefon był ciepły"
+
+msgid "tokens/s"
+msgstr "tokenów/s"
+
+msgid "Language Model"
+msgstr "Model językowy"
+
+msgid "Reading the Question"
+msgstr "Czytanie pytania"
+
+msgid "Writing the Answer"
+msgstr "Pisanie odpowiedzi"
+
+msgid "Not installed"
+msgstr "Nie zainstalowano"
+
+msgid "The language model failed"
+msgstr "Model językowy zawiódł"
+
+msgid "No language model: Settings › Assistant › Language Model"
+msgstr "Brak modelu językowego: Ustawienia › Asystent › Model językowy"
+
+msgid "Not part of the total"
+msgstr "Nie wlicza się do wyniku ogólnego"

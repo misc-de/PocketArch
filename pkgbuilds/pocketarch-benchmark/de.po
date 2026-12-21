@@ -186,8 +186,8 @@ msgstr "_Stopp"
 msgid "_Start"
 msgstr "_Starten"
 
-msgid "Takes about a minute. Close other apps first."
-msgstr "Dauert etwa eine Minute. Schließe vorher andere Apps."
+msgid "Takes a few minutes. Close other apps first."
+msgstr "Dauert ein paar Minuten. Schließe vorher andere Apps."
 
 msgid "{date}\nA Volla Phone Plinius has {points} points"
 msgstr "{date}\nEin Volla Phone Plinius hat {points} Punkte"
@@ -224,3 +224,27 @@ msgstr "Misst die Geschwindigkeit von Prozessor, Arbeitsspeicher, Speicher, Graf
 
 msgid "The processor was held down: the phone was warm"
 msgstr "Der Prozessor wurde gedrosselt: Das Telefon war warm"
+
+msgid "tokens/s"
+msgstr "Token/s"
+
+msgid "Language Model"
+msgstr "Sprachmodell"
+
+msgid "Reading the Question"
+msgstr "Frage lesen"
+
+msgid "Writing the Answer"
+msgstr "Antwort schreiben"
+
+msgid "Not installed"
+msgstr "Nicht installiert"
+
+msgid "The language model failed"
+msgstr "Das Sprachmodell ist gescheitert"
+
+msgid "No language model: Settings › Assistant › Language Model"
+msgstr "Kein Sprachmodell: Einstellungen › Assistent › Sprachmodell"
+
+msgid "Not part of the total"
+msgstr "Nicht in der Gesamtwertung"

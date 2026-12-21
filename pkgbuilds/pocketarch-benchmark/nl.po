@@ -186,8 +186,8 @@ msgstr "_Stoppen"
 msgid "_Start"
 msgstr "_Starten"
 
-msgid "Takes about a minute. Close other apps first."
-msgstr "Duurt ongeveer een minuut. Sluit eerst andere apps."
+msgid "Takes a few minutes. Close other apps first."
+msgstr "Duurt een paar minuten. Sluit eerst andere apps."
 
 msgid "{date}\nA Volla Phone Plinius has {points} points"
 msgstr "{date}\nEen Volla Phone Plinius heeft {points} punten"
@@ -224,3 +224,27 @@ msgstr "Meet de snelheid van processor, geheugen, opslag, grafische chip en neur
 
 msgid "The processor was held down: the phone was warm"
 msgstr "De processor werd afgeremd: de telefoon was warm"
+
+msgid "tokens/s"
+msgstr "tokens/s"
+
+msgid "Language Model"
+msgstr "Taalmodel"
+
+msgid "Reading the Question"
+msgstr "Vraag lezen"
+
+msgid "Writing the Answer"
+msgstr "Antwoord schrijven"
+
+msgid "Not installed"
+msgstr "Niet geïnstalleerd"
+
+msgid "The language model failed"
+msgstr "Het taalmodel is mislukt"
+
+msgid "No language model: Settings › Assistant › Language Model"
+msgstr "Geen taalmodel: Instellingen › Assistent › Taalmodel"
+
+msgid "Not part of the total"
+msgstr "Telt niet mee in het totaal"

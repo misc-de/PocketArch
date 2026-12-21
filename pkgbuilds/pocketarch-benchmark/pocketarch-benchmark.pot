@@ -250,7 +250,7 @@ msgid "_Start"
 msgstr ""
 
 #: pocketarch-benchmark.py:476
-msgid "Takes about a minute. Close other apps first."
+msgid "Takes a few minutes. Close other apps first."
 msgstr ""
 
 #: pocketarch-benchmark.py:478
@@ -304,4 +304,28 @@ msgstr ""
 
 #: pocketarch-benchmark.py:184
 msgid "The processor was held down: the phone was warm"
+msgstr ""
+
+msgid "tokens/s"
+msgstr ""
+
+msgid "Language Model"
+msgstr ""
+
+msgid "Reading the Question"
+msgstr ""
+
+msgid "Writing the Answer"
+msgstr ""
+
+msgid "Not installed"
+msgstr ""
+
+msgid "The language model failed"
+msgstr ""
+
+msgid "No language model: Settings › Assistant › Language Model"
+msgstr ""
+
+msgid "Not part of the total"
 msgstr ""

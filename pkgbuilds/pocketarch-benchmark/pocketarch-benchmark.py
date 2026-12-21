@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Benchmark: how fast the phone's processor, memory, storage, graphics and neural unit are.
+"""Benchmark: how fast the phone's processor, memory, storage, graphics and neural unit are, and how
+fast it runs the assistant's language models.
 
 The measuring is done by pocketarch-benchmark-run, one process per part, and for the neural unit by a
 service behind a socket (pocketarch-benchmark-npu.socket), as its device belongs to root. Both print
-one line per value (bench-util.h). Every value is compared with that of a Volla Phone Plinius, which
-gives 1000 points; a part has the geometric mean of its values, the phone that of its parts. The
+one line per value (bench-util.h); the language models are measured by pocketarch-benchmark-llm
+(llama-bench) where GNOME Settings has loaded them. Every value is compared with that of a Volla Phone Plinius, which
+gives 1000 points; a part has the geometric mean of its values, the phone that of its parts but the
+language model's, which has points of its own: the total stays comparable without a model. The
 runs are kept on the phone (~/.local/share/pocketarch-benchmark/runs.json). While it measures, the app
 holds the Performance power profile where the phone has one (PerformanceHold), and notes whether the
 phone held its processor below the top clock meanwhile, as its thermal rules do when it is warm: such a
@@ -30,6 +33,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
 APP_ID = "org.pocketarch.Benchmark"
 RUNNER = "/usr/lib/pocketarch-benchmark/pocketarch-benchmark-run"
+LLM_RUNNER = "/usr/lib/pocketarch-benchmark/pocketarch-benchmark-llm"
 NPU_SOCKET = "/run/pocketarch-benchmark-npu.sock"
 CPU_DIR = "/sys/devices/system/cpu"
 CPUFREQ_DIR = CPU_DIR + "/cpufreq"
@@ -46,13 +50,15 @@ _ = gettext.translation("pocketarch-benchmark", fallback=True).gettext
 
 # title and note are shown; reference is the value of a Volla Phone Plinius, None: shown without points
 Test = collections.namedtuple("Test", "key title note unit reference lower_is_better", defaults=(False,))
-Area = collections.namedtuple("Area", "key title icon tests")
+# counted: part of the total; absent: shown for a test the phone does not have ("Not supported")
+Area = collections.namedtuple("Area", "key title icon tests counted absent", defaults=(True, None))
 
 
 def make_areas():
     one, every = _("One core"), _("All cores")
     megabytes, gigabytes = _("MB/s"), _("GB/s")
     frames, pictures, per_second = _("frames/s"), _("pictures/s"), _("per second")
+    tokens = _("tokens/s")
     programs = (("compress", _("Compression"), megabytes, 248, 1270),
                 ("sort", _("Sorting"), _("million numbers/s"), 14.3, 89),
                 ("hash", _("Checksums"), megabytes, 80, 511),
@@ -81,7 +87,18 @@ def make_areas():
             Test("npu-int8", _("Image Recognition"), _("8-bit integers"), pictures, 830),
             Test("npu-float16", _("Image Recognition"), _("16-bit floating point"), pictures, 280),
             Test("npu-cpu", _("Image Recognition"), _("8-bit integers, on the processor for comparison"), pictures, None)]),
+        # The median of four runs on the Plinius next to the running assistant (its model in memory)
+        Area("llm", _("Language Model"), "pocketarch-benchmark-llm-symbolic", [
+            Test("llm-e2b-prompt", _("Reading the Question"), "Gemma 4 E2B", tokens, 165),
+            Test("llm-e2b-answer", _("Writing the Answer"), "Gemma 4 E2B", tokens, 9.9),
+            Test("llm-e4b-prompt", _("Reading the Question"), "Gemma 4 E4B", tokens, 47),
+            Test("llm-e4b-answer", _("Writing the Answer"), "Gemma 4 E4B", tokens, 4.2)],
+             counted=False, absent=_("Not installed")),
     ]
+
+
+def unsupported_text(area):
+    return area.absent or _("Not supported")
 
 
 def messages():
@@ -92,6 +109,7 @@ def messages():
         "The storage cannot be read past the cache": _("The storage could not be measured"),
         "The NPU cannot be used": _("The neural unit cannot be used"),
         "The GPU driver failed": _("The graphics driver failed"),
+        "The language model failed": _("The language model failed"),
     }
 
 
@@ -111,14 +129,16 @@ def mean(points):
 
 def area_points(area, values, unsupported=()):
     """The points of a part, None as long as one of its values is missing. A test the phone does not
-    support (an NPU without float16) counts neither way: the part has the mean of the others."""
+    support (an NPU without float16, a language model not loaded) counts neither way: the part has
+    the mean of the others."""
     points = [test_points(t, values.get(t.key)) for t in area.tests
               if t.reference is not None and t.key not in unsupported]
     return None if not points or None in points else mean(points)
 
 
 def total_points(areas, values, unsupported=()):
-    points = [area_points(a, values, unsupported) for a in areas]
+    """The phone's points: the mean of the parts that are counted (not the language model)."""
+    points = [area_points(a, values, unsupported) for a in areas if a.counted]
     return None if None in points else mean(points)
 
 
@@ -188,6 +208,13 @@ def held_down_text():
     return _("The processor was held down: the phone was warm")
 
 
+def llm_text(area, unsupported):
+    """Below the language model: where to load one, or that its points stand apart."""
+    if all(t.key in unsupported for t in area.tests):
+        return _("No language model: Settings › Assistant › Language Model")
+    return _("Not part of the total")
+
+
 def block_device(device, root=BLOCK_DIR):
     """The disk below a device number through encryption and partitions ("sdc", "mmcblk0"), or None."""
     path = f"{root}/{os.major(device)}:{os.minor(device)}"
@@ -233,7 +260,7 @@ def results_text(areas, run):
             if test.key in values:
                 lines.append(f"  {title}: {number(values[test.key])} {test.unit}")
             elif test.key in unsupported:
-                lines.append(f"  {title}: {_('Not supported')}")
+                lines.append(f"  {title}: {unsupported_text(area)}")
     return "\n".join(lines) + "\n"
 
 
@@ -390,7 +417,7 @@ class Measurement:
         self.read()
 
     def spawn(self, part):
-        argv = [RUNNER, part]
+        argv = [LLM_RUNNER] if part == "llm" else [RUNNER, part]
         if part == "storage":
             os.makedirs(self.directory, exist_ok=True)
             argv.append(self.directory)
@@ -491,7 +518,7 @@ class AreaRow(Adw.ExpanderRow):
 
     def show_value(self, test, value, unsupported=False):
         if unsupported:
-            self.labels[test.key].set_label(_("Not supported"))
+            self.labels[test.key].set_label(unsupported_text(self.area))
         else:
             self.labels[test.key].set_label(f"{number(value)} {test.unit}" if value else "–")
 
@@ -589,7 +616,7 @@ class Window(Adw.ApplicationWindow):
                                             unsupported)
         self.total.set_label(points_text(total_points(self.areas, values, unsupported)))
         if not self.run:
-            self.caption.set_label(_("Takes about a minute. Close other apps first."))
+            self.caption.set_label(_("Takes a few minutes. Close other apps first."))
         else:
             caption = _("{date}\nA Volla Phone Plinius has {points} points").format(
                 date=date_text(self.run["date"]), points=points_text(REFERENCE_POINTS))
@@ -687,6 +714,8 @@ class Window(Adw.ApplicationWindow):
         if area.key == "storage":
             # Only now: the first run creates the directory
             self.run["details"]["storage"] = storage_text(self.directory)
+        elif area.key == "llm":
+            self.run["details"]["llm"] = llm_text(area, self.run["unsupported"])
         if error is None and any(t.key not in values and t.key not in self.run["unsupported"]
                                  for t in area.tests):
             # A driver that crashed ends without a word

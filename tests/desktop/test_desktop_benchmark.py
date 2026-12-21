@@ -2,7 +2,7 @@
 # files, and the window with real GTK 4 widgets in a process of its own (the test run may have
 # GTK 3 loaded) against gtk4-broadwayd: a stand-in prints the values of each part, a real Unix
 # socket those of the NPU. Whole runs, parts that fail, crash, hang or cannot start, stopping,
-# copying, clearing.
+# copying, clearing; the language model, which has points of its own outside the total.
 
 import json
 import locale
@@ -54,8 +54,34 @@ def reference(areas, factor=1.0):
 
 def test_the_reference_phone_has_1000_points(mod, areas):
     values = reference(areas)
-    assert [round(mod.area_points(a, values)) for a in areas] == [1000] * 5
+    assert [round(mod.area_points(a, values)) for a in areas] == [1000] * 6
     assert round(mod.total_points(areas, values)) == 1000
+
+
+def test_the_language_model_is_not_in_the_total(mod, areas):
+    """Its points stand apart: a phone without a model has a total all the same."""
+    llm = next(a for a in areas if a.key == "llm")
+    assert not llm.counted and all(a.counted for a in areas if a is not llm)
+    values = reference(areas)
+    for test in llm.tests:
+        values[test.key] *= 4
+    assert round(mod.area_points(llm, values)) == 4000 and round(mod.total_points(areas, values)) == 1000
+    keys = [t.key for t in llm.tests]
+    without = {k: v for k, v in reference(areas).items() if k not in keys}
+    assert mod.area_points(llm, without, keys) is None and round(mod.total_points(areas, without, keys)) == 1000
+    # Only the small model: the part has its points
+    values = {k: v for k, v in reference(areas).items() if "e4b" not in k}
+    assert round(mod.area_points(llm, values, ["llm-e4b-prompt", "llm-e4b-answer"])) == 1000
+
+
+def test_llm_text(mod, areas):
+    llm = next(a for a in areas if a.key == "llm")
+    keys = [t.key for t in llm.tests]
+    assert mod.llm_text(llm, keys) == "No language model: Settings › Assistant › Language Model"
+    assert mod.llm_text(llm, keys[2:]) == "Not part of the total"
+    assert mod.llm_text(llm, []) == "Not part of the total"
+    assert mod.unsupported_text(llm) == "Not installed"
+    assert mod.unsupported_text(areas[4]) == "Not supported"
 
 
 def test_twice_as_fast_is_twice_the_points_also_for_times(mod, areas):
@@ -295,6 +321,7 @@ bm = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bm)
 from gi.repository import Adw, Gio, GLib, Gtk
 bm.RUNNER, bm.NPU_SOCKET, bm.CPUFREQ_DIR = HERE + "/runner", HERE + "/npu.sock", HERE + "/cpufreq"
+bm.LLM_RUNNER = HERE + "/llm-runner"
 said = {}
 bm.storage_text = lambda directory: "Disk" if os.path.isdir(directory) else ""
 # The power profile: what the window asks for, never the host's system bus
@@ -305,6 +332,10 @@ bm.PerformanceHold = type("Hold", (), {"hold": lambda s: held.append("hold"), "r
 with open(bm.RUNNER, "w") as f:
     f.write(f'#!/bin/sh\necho "$@" >> {HERE}/calls\n[ -f {HERE}/$1.sh ] && . {HERE}/$1.sh\ncat {HERE}/$1.out\n')
 os.chmod(bm.RUNNER, 0o755)
+# The language model's program: the same stand-in, as part "llm"
+with open(bm.LLM_RUNNER, "w") as f:
+    f.write(f'#!/bin/sh\nexec {bm.RUNNER} llm "$@"\n')
+os.chmod(bm.LLM_RUNNER, 0o755)
 npu_lines = b""
 for area in bm.make_areas():
     text = "library x not found\n" + "".join(f"result {t.key} {t.reference or 200}\n" for t in area.tests)
@@ -420,8 +451,27 @@ def scenes(app):
         app.activate_action("copy", None)
         wait(lambda: texts, "copy")
         said["copied"] = texts[0]
+    elif SCENE == "nollm":
+        # No model loaded; then llama-bench fails after one value
+        open(HERE + "/llm.out", "w").write("".join(f"info unsupported {t.key}\n" for t in w.areas[5].tests))
+        serve(False)
+        whole()
+        said["none"] = [w.total.get_label(), rows(w)["llm"], w.rows["llm"].labels["llm-e2b-answer"].get_label()]
+        texts = []
+        w.get_clipboard = lambda: type("C", (), {"set": lambda s, t: texts.append(t)})()
+        app.activate_action("copy", None)
+        wait(lambda: texts, "copy")
+        said["copied"] = texts[0]
+        open(HERE + "/llm.out", "w").write("info unsupported llm-e4b-prompt\ninfo unsupported llm-e4b-answer\n"
+                                           "result llm-e2b-prompt 30\nerror The language model failed\n")
+        os.unlink(bm.NPU_SOCKET)
+        serve(False)
+        whole()
+        said["failed"] = [w.total.get_label(), rows(w)["llm"], w.rows["llm"].labels["llm-e4b-answer"].get_label()]
+        said["stored"] = json.load(open(w.runs.path))[-1]["errors"]
     elif SCENE == "nothing":
         os.unlink(bm.RUNNER)
+        os.unlink(bm.LLM_RUNNER)
         # Over before the click returns
         button.emit("clicked")
         assert w.measurement is None and inhibited == [12, 7]
@@ -494,12 +544,13 @@ def play(screen, tmp_path, scene):
 
 def test_window_whole_run(screen, tmp_path):
     said, stderr, here = play(screen, tmp_path, "run")
-    assert said["start"] == ["–", "_Start", ["–", ""], "Takes about a minute. Close other apps first."]
+    assert said["start"] == ["–", "_Start", ["–", ""], "Takes a few minutes. Close other apps first."]
     assert said["actions"] == [False, False]
-    assert said["calls"] == ["cpu", "memory", f"storage {here}/cache/pocketarch-benchmark", "gpu", ""]
+    assert said["calls"] == ["cpu", "memory", f"storage {here}/cache/pocketarch-benchmark", "gpu", "llm", ""]
     total, button, rows = said["done"]
     assert total.replace(",", "") == "1000" and button == "_Start"
-    assert {k: v[0].replace(",", "") for k, v in rows.items()} == dict.fromkeys(("cpu", "memory", "storage", "gpu", "npu"), "1000")
+    assert {k: v[0].replace(",", "") for k, v in rows.items()} == dict.fromkeys(("cpu", "memory", "storage", "gpu", "npu", "llm"), "1000")
+    assert rows["llm"][1] == "Not part of the total"
     # The driver's name as it is, also with characters of the markup
     assert rows["gpu"][1] == "Mali &lt;1&gt;"
     # Also in the first run of all, before which its directory did not exist
@@ -539,6 +590,19 @@ def test_window_npu_without_float16(screen, tmp_path):
     assert total.replace(",", "") == "1000" and npu[0].replace(",", "") == "1000" and npu[1] == ""
     assert label == "Not supported" and said["stored"] == ["npu-float16"]
     assert "16-bit floating point: Not supported" in said["copied"]
+
+
+def test_window_without_a_language_model(screen, tmp_path):
+    said, stderr, _here = play(screen, tmp_path, "nollm")
+    total, llm, label = said["none"]
+    # The phone's total all the same, and where a model is loaded
+    assert total.replace(",", "") == "1000" and label == "Not installed"
+    assert llm == ["–", "No language model: Settings › Assistant › Language Model"]
+    assert "Reading the Question, Gemma 4 E2B: Not installed" in said["copied"]
+    assert "\nLanguage Model: – (No language model: Settings › Assistant › Language Model)\n" in said["copied"]
+    total, llm, label = said["failed"]
+    assert total.replace(",", "") == "1000" and llm == ["–", "The language model failed"] and label == "Not installed"
+    assert said["stored"] == {"llm": "The language model failed"} and "llm: The language model failed" in stderr
 
 
 def test_window_without_the_measuring_program(screen, tmp_path):
@@ -700,6 +764,6 @@ def test_translations_complete():
 
 def test_own_icons_are_packaged():
     names = set(re.findall(r'"((?:org\.pocketarch|pocketarch-benchmark)[\w.-]*-symbolic)"', APP.read_text()))
-    assert len(names) == 3
+    assert len(names) == 4
     for name in names:
         assert (DIR / f"{name}.svg").is_file()
