@@ -20,9 +20,6 @@ wifi-calling-bridge
 mt6878-epo
 # Hardware video decoding (H.264, H.265, VP9) for GStreamer apps such as Muga
 mt6878-vdec
-# TensorFlow Lite on the phone's NPU, and face unlock with it, set up in Settings
-mt6878-tflite
-mt6878-face
 # Charges without a limit and fast from the start; stopping at 80 % and slow charging are choices in
 # Settings > Power. Enables itself.
 plinius-charge

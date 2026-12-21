@@ -94,7 +94,7 @@ update from you until a new keyring reaches it by other means (a new image, or b
 tools/face-models.sh
 ```
 
-This converts the face models of `mt6878-face`, reproducibly and pinned by the PKGBUILD's
+This converts the face models of `pocketarch-face`, reproducibly and pinned by the PKGBUILD's
 checksums. They are too large for git.
 
 ## 5. Build every package

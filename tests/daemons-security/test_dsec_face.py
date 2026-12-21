@@ -11,7 +11,7 @@ import pytest
 from conftest import PKG
 from dsec_helpers import CDIR, build, run_harness
 
-FACE = PKG / "mt6878-face"
+FACE = PKG / "pocketarch-face"
 UNLOCK = "calls org.freedesktop.login1 UnlockSession"
 POLKIT = "calls org.freedesktop.PolicyKit1 CheckAuthorization"
 NO_CALLS = "calls -"

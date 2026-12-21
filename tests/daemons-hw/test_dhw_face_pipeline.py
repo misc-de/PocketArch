@@ -13,8 +13,8 @@ import pytest
 
 from dhw_harness import PKG, build_harness, run
 
-FACE = PKG / "mt6878-face"
-TFLITE = PKG / "mt6878-tflite"
+FACE = PKG / "pocketarch-face"
+TFLITE = PKG / "pocketarch-tflite"
 
 # SFace's template in the 112×112 crop (face-pipeline.c, embed_template)
 TEMPLATE = [(38.2946, 51.6963), (73.5318, 51.5014), (56.0252, 71.7366), (41.5493, 92.3655),

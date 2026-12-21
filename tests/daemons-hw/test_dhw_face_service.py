@@ -19,9 +19,9 @@ import pytest
 
 from dhw_harness import PKG, build_harness, run, sandboxed_source
 
-FACE = PKG / "mt6878-face"
+FACE = PKG / "pocketarch-face"
 SRC = FACE / "plinius-faced.c"
-TFLITE = PKG / "mt6878-tflite"
+TFLITE = PKG / "pocketarch-tflite"
 DSEC_C = PKG.parent / "tests" / "daemons-security" / "c"
 
 HARNESS = r"""

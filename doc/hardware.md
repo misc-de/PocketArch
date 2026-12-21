@@ -30,7 +30,7 @@ project has one of its own.
 | Sensors | AIDL `ISensors` (sensor hub) | `sensor-proxy-bridge` |
 | Audio | legacy HAL `audio.primary.mediatek.so` | `audio-hal-bridge` |
 | Cameras | Camera2 NDK, `media.camera` in the container | `camera-hal-bridge` |
-| NPU | NNAPI support library of the vendor | `mt6878-tflite`, `mt6878-face` |
+| NPU | NNAPI support library of the vendor | `pocketarch-tflite`, `pocketarch-face` |
 | Vibration | Awinic force-feedback device `aw-haptic-hv` | `vibrator-ff-bridge` |
 | Flashlight | V4L2 flash subdevices `ocp81378-led0/1` | `pocketarch-torch`, uleds from `plinius-kmod` |
 | Brightness | LED class device `lcd-backlight` | `plinius-backlight` module, `pocketarch-backlight-wake` |
@@ -219,15 +219,23 @@ The APU (MDLA and MVPU) is reached through the vendor's NNAPI support library
 `libneuralnetworks_sl_driver_mtk_prebuilt.so` in `/vendor/lib64/mt6878`, loaded through libhybris into
 our own process. The NNAPI HAL service of the container stays off.
 
-- `mt6878-tflite` is TensorFlow Lite with the NNAPI delegate on that library (patch 0001 allows the
-  delegate outside Android), then XNNPACK, then TFLite's own kernels. The support library starts
+- `pocketarch-tflite` is TensorFlow Lite with the NNAPI delegate on that library (patch 0001 allows
+  the delegate outside Android), then XNNPACK, then TFLite's own kernels. The support library starts
   ArmNN with OpenCL and aborts without the vendor's EGL directories in `HYBRIS_LD_LIBRARY_PATH`. Its
   exit handlers crash, so programs end through `pltfl_exit()`.
-- `mt6878-face` (`plinius-faced`, `org.plinius.Face` on the system bus) finds faces with YuNet and
+- `pocketarch-face` (`plinius-faced`, `org.plinius.Face` on the system bus) finds faces with YuNet and
   compares them with SFace on the NPU, from the front camera through libhybris' camera compatibility
-  layer. Templates (no pictures) are in `/var/lib/plinius-face`, root only. Enrolling and switching
-  it on need the user's PIN (polkit). It unlocks only after one unlock without it since boot, and not
-  after five failed tries. There is no liveness check: a photo may unlock
+  layer. The NPU's devices, the vendor directories and the wait for `mali0` and `apusys` come from
+  `plinius-device` (`plinius-faced.service.d/mt6878.conf`, `71-mt6878-npu.rules`). Without an APU
+  (`apusys-rv` in remoteproc) the models run on the CPU through XNNPACK: on the Motorola Edge 50
+  Ultra about 34 ms per frame with two threads (YuNet 13 ms, Face Mesh 6 ms, SFace 15 ms). There the
+  camera service of the compatibility layer (`minimediaservice`) reads the media profiles for every
+  Camera1 client and stops without them; the vendor's `build.prop` names a file the image lacks, so
+  `ctwo-device` points `media.settings.xml` at the file of the hardware variant
+  (`halium-media-profiles.rc`).
+- Templates (no pictures) are in `/var/lib/plinius-face`, root only. Enrolling and switching face
+  unlock on need the user's PIN (polkit). It unlocks only after one unlock without it since boot,
+  and not after five failed tries. There is no liveness check: a photo may unlock
   ([TECHNICAL.md](../TECHNICAL.md#partly-working)).
 
 ## Cameras

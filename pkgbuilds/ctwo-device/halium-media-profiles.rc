@@ -1,0 +1,7 @@
+# The vendor's build.prop names /vendor/etc/media_profiles_vendor.xml as the media profiles, which
+# the image does not have; it has one file per hardware variant. Android's MediaProfiles stops the
+# process when it cannot open the file named, and the camera service of the compatibility layer
+# (minimediaservice) reads it for every Camera1 client: face unlock's camera took it down, and the
+# camera provider with it. The variant is the one Qualcomm's media script finds for the codecs.
+on property:vendor.media.target_variant=*
+    setprop media.settings.xml /vendor/etc/media_profiles${vendor.media.target_variant}.xml

@@ -267,7 +267,7 @@ face_pipeline_run (FacePipeline *pipeline, const FaceFrame *frame, FaceResult *r
 #define g_unlink fake_unlink
 #define g_get_monotonic_time fake_monotonic
 #define main faced_main
-#include "mt6878-face/plinius-faced.c"
+#include "pocketarch-face/plinius-faced.c"
 #undef main
 #undef g_get_monotonic_time
 

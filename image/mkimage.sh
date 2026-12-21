@@ -467,6 +467,8 @@ check_host
 # exfatprogs, dosfstools: checking and formatting SD cards and USB sticks (the kernel reads both).
 # less: the pager of journalctl, git and man; without it they print everything at once.
 # wf-recorder: records the screen to a video file from the terminal (wlr-screencopy of phoc).
+# pocketarch-tflite, pocketarch-face: face unlock, set up in Settings > Users; TensorFlow Lite on the
+#   CPU, on a phone with an NPU through its driver (plinius-device's drop-in).
 # All of them enable their services themselves. These are the packages of every phone; what only one
 # model gets (device configuration, kernel, its chip's drivers) is in devices/DEVICE/packages.
 # None of them may need a phone's kernel package: pacman would put it on every phone, and its hook
@@ -489,7 +491,8 @@ packages=(base openssh sudo pocketarch-base hybris-tls-relocate
 	pocketarch-dictate-models furios-audio-bt-reconnect biomd-pam libgbinder-tools
 	android-headers mce-dev python-evdev pocketarch-greeter pocketarch-appaccess
 	pocketarch-fido-nfc pocketarch-speech pocketarch-speech-voice-en-us-joe pocketarch-headset pocketarch-gnome-bluetooth openscq30-cli
-	noto-fonts-cjk gvfs-mtp gvfs-smb pocketarch-gnome-user-share exfatprogs dosfstools less wf-recorder)
+	noto-fonts-cjk gvfs-mtp gvfs-smb pocketarch-gnome-user-share exfatprogs dosfstools less wf-recorder
+	pocketarch-tflite pocketarch-face)
 # App selection as in the preview (image/mkpreview.sh): pocketarch-apps (calls, SMS, contacts; fixed)
 # and recommended.list (removable in Software). snapshot, gnome-clocks, phosh-tour and gnome-usage
 # come as their -plinius builds above, which conflict with them;

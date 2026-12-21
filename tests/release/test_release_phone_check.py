@@ -1114,7 +1114,7 @@ def test_fingerprint_and_face(pc, phone, tmp_path):
     phone.system_names.remove("org.plinius.Face")
     assert pc.check_face(phone) == ("ok", "face unlock service starts on demand")
     phone.activatable_names.remove("org.plinius.Face")
-    # a phone without mt6878-face (the Edge 50 Ultra) has none to miss
+    # a phone without pocketarch-face has none to miss
     assert pc.check_face(phone) == ("skip", "no face unlock on this phone")
     faced = tmp_path / "usr/bin/plinius-faced"
     faced.parent.mkdir(parents=True, exist_ok=True)

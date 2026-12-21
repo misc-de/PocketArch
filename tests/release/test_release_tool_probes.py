@@ -473,7 +473,7 @@ def fa():
 
 
 def test_to_sensor_is_the_inverse_rotation_of_face_pipeline(fa):
-    # As upright_to_sensor() in pkgbuilds/mt6878-face/face-pipeline.c, for a 4x3 sensor frame
+    # As upright_to_sensor() in pkgbuilds/pocketarch-face/face-pipeline.c, for a 4x3 sensor frame
     frame = {"w": 4, "h": 3}
     for orientation, xy in {0: (1, 2), 90: (2, 1), 180: (2, 0), 270: (1, 1)}.items():
         assert fa.to_sensor(dict(frame, orientation=orientation), 1, 2) == xy

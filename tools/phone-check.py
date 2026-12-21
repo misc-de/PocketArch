@@ -895,7 +895,7 @@ def check_face(phone):
         return OK, "face unlock service running"
     if "org.plinius.Face" in phone.bus_names(activatable=True):
         return OK, "face unlock service starts on demand"
-    # mt6878-face: a phone without it has no face unlock of ours
+    # pocketarch-face: a phone without it has no face unlock of ours
     if not os.path.exists(f"{USR}/bin/plinius-faced"):
         return SKIP, "no face unlock on this phone"
     return FAIL, "face unlock service missing (org.plinius.Face)"

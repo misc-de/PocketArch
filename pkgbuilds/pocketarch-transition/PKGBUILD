@@ -16,7 +16,7 @@
 
 pkgbase=pocketarch-transition
 pkgver=1
-pkgrel=2
+pkgrel=3
 epoch=3
 pkgdesc="Transitional package: renamed, the new name comes in as its dependency; can be removed"
 arch=(any)
@@ -38,6 +38,8 @@ _renamed=(
 	gnome-user-share-plinius:pocketarch-gnome-user-share
 	gtk3-plinius:pocketarch-gtk3
 	libhandy-plinius:pocketarch-libhandy
+	mt6878-face:pocketarch-face
+	mt6878-tflite:pocketarch-tflite
 	onnxruntime-plinius:pocketarch-onnxruntime
 	phoc-plinius:pocketarch-phoc
 	phosh-plinius:pocketarch-phosh
@@ -69,7 +71,7 @@ _renamed=(
 	plinius-dos-installer:pocketarch-dos-installer
 	plinius-energy:pocketarch-energy
 	plinius-epo:mt6878-epo
-	plinius-face:mt6878-face
+	plinius-face:pocketarch-face
 	plinius-forward:pocketarch-forward
 	plinius-freigabe:pocketarch-freigabe
 	plinius-games:pocketarch-games
@@ -117,7 +119,7 @@ _renamed=(
 	plinius-ssh:pocketarch-ssh
 	plinius-steps:pocketarch-steps
 	plinius-swap:pocketarch-swap
-	plinius-tflite:mt6878-tflite
+	plinius-tflite:pocketarch-tflite
 	plinius-torch:pocketarch-torch
 	plinius-touch-controls:pocketarch-touch-controls
 	plinius-udfps:pocketarch-udfps

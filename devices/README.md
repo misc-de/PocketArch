@@ -52,7 +52,7 @@ The prefix of a package says which phones can use it:
 | Prefix | Who gets it | Examples |
 |---|---|---|
 | `pocketarch-` | every phone | `pocketarch-phosh`, `pocketarch-software` |
-| the chip | phones with this chip | `mt6878-vdec`, `mt6878-tflite` |
+| the chip | phones with this chip | `mt6878-vdec`, `mt6878-epo` |
 | the phone's short name | this phone only | `plinius-device`, `plinius-kernel` |
 
 Projects of their own and packages that only follow an upstream project keep its name

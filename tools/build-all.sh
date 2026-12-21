@@ -7,7 +7,7 @@
 # - the build chroot of $ARCH, and the x86_64 one when a package is cross built (plinius-kernel)
 # - pkgbuilds/pocketarch-keyring carries your signing key (tools/keygen.sh): phones trust only the
 #   key in that package, so an image with another one would refuse every update you publish
-# - every local file a PKGBUILD lists in source=() is there (the face models of mt6878-face come
+# - every local file a PKGBUILD lists in source=() is there (the face models of pocketarch-face come
 #   from tools/face-models.sh, they are too large for git)
 #
 # The order comes from depends, makedepends and checkdepends, those of split packages included.
@@ -113,7 +113,7 @@ for dir in "${!cross[@]}"; do
 done
 if ((${#missing[@]})); then
 	die "source files missing: ${missing[*]}
-  (the face models of mt6878-face come from tools/face-models.sh)"
+  (the face models of pocketarch-face come from tools/face-models.sh)"
 fi
 if [[ -n ${owner[pocketarch-keyring]:-} ]]; then
 	fpr=$(sign_key)

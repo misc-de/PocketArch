@@ -13,7 +13,7 @@ import pytest
 
 from dhw_harness import PKG, build_harness, run
 
-DIR = PKG / "mt6878-tflite"
+DIR = PKG / "pocketarch-tflite"
 
 FAKE = r"""
 #include <stdio.h>

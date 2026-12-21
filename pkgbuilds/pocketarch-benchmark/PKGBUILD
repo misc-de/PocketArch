@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-benchmark
 pkgver=0.1
-pkgrel=5
+pkgrel=6
 pkgdesc="Benchmark: how fast the processor, memory, storage, GPU and NPU of the phone are"
 arch=(aarch64 x86_64)  # x86_64 for tests and the preview, there without an NPU
 # Own code MIT; the models (EfficientNet-Lite0 as published for MediaPipe) Apache-2.0
@@ -11,7 +11,7 @@ license=(MIT Apache-2.0)
 # service behind a socket, as its device belongs to root. 1000 points are a Volla Phone Plinius:
 # the references stand in pocketarch-benchmark.py and belong to these programs, compiled with the
 # flags below. Whoever changes a test measures its reference anew.
-depends=(glibc python python-gobject gtk4 libadwaita libglvnd mt6878-tflite)
+depends=(glibc python python-gobject gtk4 libadwaita libglvnd pocketarch-tflite)
 makedepends=(gettext)
 install=pocketarch-benchmark.install
 _langs=(de es fr it nl pl pt ru)

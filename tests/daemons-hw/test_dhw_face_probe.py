@@ -13,8 +13,8 @@ import pytest
 
 from dhw_harness import PKG, build_harness, run
 
-FACE = PKG / "mt6878-face"
-TFLITE = PKG / "mt6878-tflite"
+FACE = PKG / "pocketarch-face"
+TFLITE = PKG / "pocketarch-tflite"
 
 HARNESS = r"""
 #include <math.h>

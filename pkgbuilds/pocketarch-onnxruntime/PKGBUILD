@@ -17,7 +17,7 @@ conflicts=(onnxruntime-cpu)
 # versioned and stays backward compatible, but sherpa-onnx built against these headers asks for
 # API 32 and so needs at least this version (see its depends). The CMake build fetches its
 # dependencies at configure time (FetchContent, pinned with SHA1 in cmake/deps.txt); that needs
-# the network in build(), as mt6878-tflite.
+# the network in build(), as pocketarch-tflite.
 options=(!lto)
 # Named onnxruntime-plinius before: pocketarch-transition brings phones over
 conflicts+=('onnxruntime-plinius<1:0')

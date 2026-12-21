@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
-// plinius-face front camera, see face-camera.h. Same way as camera-hal-bridge: libhybris'
-// camera compatibility layer needs a preview texture in a thread that owns a GL context and
-// updates it whenever asked, else the camera's buffer queue stalls; the frames themselves come
-// as NV21 copies through the preview callback.
+// plinius-face front camera, see face-camera.h. libhybris' camera compatibility layer (Camera1,
+// through minimediaservice in the container) needs a preview texture in a thread that owns a GL
+// context and updates it whenever asked, else the camera's buffer queue stalls; the frames
+// themselves come as NV21 copies through the preview callback.
 #include "face-camera.h"
 
 #include <EGL/egl.h>

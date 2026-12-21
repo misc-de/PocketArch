@@ -2,7 +2,7 @@
 
 pkgname=plinius-device
 pkgver=0.5
-pkgrel=129
+pkgrel=130
 pkgdesc="Device configuration for Volla Phone Plinius (ansuz): binder, Android container, vendor nodes, boot chain check"
 arch=(any)
 license=(MIT)
@@ -72,6 +72,8 @@ source=(
 	halium-sysfs-perms.rc
 	plinius-charger-boot
 	plinius-charger-boot.service
+	plinius-faced-mt6878.conf
+	71-mt6878-npu.rules
 )
 sha256sums=('c526c3b2a5936c082d8b9b18d52479961112ba821a4caac6d2948015a5dc2a29'
             'c66d0dbe1a21d368d72215222f4fcdc8e2f53ddbb078d86603555fdfd28c9cc5'
@@ -119,7 +121,9 @@ sha256sums=('c526c3b2a5936c082d8b9b18d52479961112ba821a4caac6d2948015a5dc2a29'
             'cb87abfa4a929ce9611101e5acabd6d0dab8cd56c3714c561e73331b3d6ccadb'
             '8862313d73b2bb611dc0e76dc06fa5aadd8ec86324cf7eb501dd360bf40cb748'
             'c671326e637d7481e5c779d057d1516d3b7567a200c5324a0784c57838aef2d8'
-            'ac1fdd97dbd0a08db2bba94887aff68e93501afb349cad9a953ecf6c09e9f8d6')
+            'ac1fdd97dbd0a08db2bba94887aff68e93501afb349cad9a953ecf6c09e9f8d6'
+            'c988079a579fcd153774466dccdf2a53e67f49272f7993a7b0567cf483543397'
+            'dbf0306594fe9964bc48b017fa7553878ab0708b702975f2867156cf2a885ab6')
 
 package() {
 	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
@@ -211,6 +215,9 @@ package() {
 	# NFC: nfcd after the container, adapter powered on start
 	install -Dm755 plinius-nfc-power -t "$pkgdir/usr/lib/plinius"
 	install -Dm644 nfcd-plinius.conf "$pkgdir/usr/lib/systemd/system/nfcd.service.d/plinius.conf"
+	# Face unlock (pocketarch-face) on the NPU: its devices, libraries, and device units to wait for
+	install -Dm644 plinius-faced-mt6878.conf "$pkgdir/usr/lib/systemd/system/plinius-faced.service.d/mt6878.conf"
+	install -Dm644 71-mt6878-npu.rules -t "$pkgdir/usr/lib/udev/rules.d"
 	install -Dm755 plinius-display-nfc "$pkgdir/usr/lib/plinius/display.d/50-nfc"
 	# Audio: the raw ALSA card hidden (audio-hal-bridge plays through the HAL)
 	install -Dm644 50-plinius-audio.conf -t "$pkgdir/usr/share/wireplumber/wireplumber.conf.d"

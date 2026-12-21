@@ -9,7 +9,7 @@ import pytest
 
 from dhw_harness import FAKES, PKG, build_harness, run
 
-FACE = PKG / "mt6878-face"
+FACE = PKG / "pocketarch-face"
 
 HARNESS = r"""
 #include <errno.h>

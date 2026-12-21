@@ -23,7 +23,7 @@ files that root owns.
 | geoclue | `pocketarch-base` (drop-in) | none, besides its AppArmor profile | Unix, Netlink, Inet | – |
 | biomd | `pocketarch-base` (drop-in) | none | none | binder, hwbinder |
 | plinius-pinguard | `pocketarch-pinguard` | none | none | none |
-| plinius-faced | `mt6878-face` | DAC_READ_SEARCH | none | binder, hwbinder, vndbinder, NPU, ashmem, GPU, dma-heap, pmsg |
+| plinius-faced | `pocketarch-face` | DAC_READ_SEARCH | none | binder, hwbinder, vndbinder, ashmem, dma-heap, pmsg; NPU and GPU through `plinius-device` |
 | gnss-nmea-bridge | `gnss-nmea-bridge` | own user, group `geoclue`, none | none | binder |
 | nfc-hal-bridge | `nfc-hal-bridge` | own user, none | none | binder |
 | health-hal-bridge | `health-hal-bridge` | `aid_system`, none | none | binder |

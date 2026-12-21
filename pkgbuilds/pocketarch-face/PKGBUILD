@@ -1,20 +1,20 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
-pkgname=mt6878-face
+pkgname=pocketarch-face
 pkgver=0.3
-pkgrel=15
-pkgdesc="Face recognition for unlocking the Plinius, on its NPU (YuNet, Face Mesh, SFace)"
+pkgrel=16
+pkgdesc="Face recognition for unlocking the phone (YuNet, Face Mesh, SFace), on the NPU of the Plinius, elsewhere on the CPU"
 arch=(aarch64 x86_64)  # x86_64 only the probe without the camera, for tests with saved frames
 license=(MIT Apache-2.0)  # own code and YuNet MIT; Face Mesh (MediaPipe) and SFace Apache-2.0
-depends=(glibc mt6878-tflite)
+depends=(glibc pocketarch-tflite)
 depends_aarch64=(libhybris libglvnd glib2 polkit)
 # Models: MediaPipe's face landmarker v2 as published (TFLite); YuNet and SFace from OpenCV Zoo
 # are only published as ONNX: tools/face-models.sh converts them (reproducibly) next to this
 # file, SFace is too large for the repository.
 _mediapipe=https://storage.googleapis.com/mediapipe-models
 _zoo=https://raw.githubusercontent.com/opencv/opencv_zoo/48b10fa505aeb51fbd127fc60a5c660040e823b7/models
-# Named plinius-face before: pocketarch-transition brings phones over
-conflicts+=('plinius-face<1:0')
+# Named plinius-face, then mt6878-face before: pocketarch-transition brings phones over
+conflicts+=('plinius-face<1:0' 'mt6878-face<1:0')
 source=(face-pipeline.h
 	face-pipeline.c
 	face-camera.h
@@ -22,7 +22,6 @@ source=(face-pipeline.h
 	plinius-face-probe.c
 	plinius-faced.c
 	plinius-faced.service
-	71-plinius-face.rules
 	org.plinius.Face.service
 	org.plinius.Face.conf
 	org.plinius.face.policy
@@ -37,11 +36,10 @@ noextract=(face_landmarker.task)
 sha256sums=('b371a8975f50d8c06b901f1ad09ec7c1609ffb2b5d91931e88f85fc8fef56607'
 	'ed3d6d44e007d352b6c133cdaec444627e7ac89a598015620ee79ebabacb5cab'
 	'2888bb7218bc4181215b1b4af28e3106587295f76fdad60b7927002929d55afd'
-	'a6179008f2d6e568c35d1ff7f45ad6557b3da5d987034d29222f4bd009284869'
+	'ca8b22eb1382f405899a532e6ce45633fb9595ffb58b91d9f0b8fe37d7ccd41b'
 	'05651eba78e5745f38b8e3fb8eeb5aaccb020e680bf4a1fa1c26122b044b310e'
 	'3752a333adcf982c6acf59bdd948d370a06c892b3c7b37d6b7018fbb17976465'
-	'c7ff9700a5b6d317ab9901e86452030641592ba42c18edea422201d383cd6888'
-	'52e8db3be96cdbf41ecdb07d0f084b05b5d3d51ce69c37b414996150f736fd7d'
+	'fb779c037ba930a71d550ae3a19579e4d70a3c5aeba1eb4fd9bfbc3303527c33'
 	'0cef0001caaa1a10439e3f46e6ae178444472c5e8bb0526a15bf54a638f74611'
 	'5558807d188fe0d2ec7f7ba86028d400aad775e09b7c61eb5750a8cab7be716d'
 	'241c490e8be5a072a0f6db895d015a4304e6dbd2d50df3f7b414b8fabe1cf273'
@@ -54,7 +52,7 @@ sha256sums=('b371a8975f50d8c06b901f1ad09ec7c1609ffb2b5d91931e88f85fc8fef56607'
 	'cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30')
 
 prepare() {
-	# The landmarker bundle is a zip; mt6878-face only needs its landmark model
+	# The landmarker bundle is a zip; only its landmark model is needed
 	bsdtar -xf face_landmarker.task face_landmarks_detector.tflite
 }
 
@@ -87,8 +85,6 @@ package() {
 	# From boot (watches the lock screen when face unlock is on, else ends after two idle
 	# minutes) and on demand through D-Bus (GNOME Settings)
 	install -Dm644 plinius-faced.service -t "$pkgdir/usr/lib/systemd/system"
-	# Device units for mali0 and apusys, which the service waits for
-	install -Dm644 71-plinius-face.rules -t "$pkgdir/usr/lib/udev/rules.d"
 	install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
 	ln -s ../plinius-faced.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
 	install -Dm644 org.plinius.Face.service -t "$pkgdir/usr/share/dbus-1/system-services"

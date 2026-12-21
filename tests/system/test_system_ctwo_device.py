@@ -370,6 +370,17 @@ def test_camera_provider_sees_qualcomms_framework():
     assert 'touch "$o/system/etc/init/.halium-overlay-dir"' in pkgbuild
 
 
+def test_media_profiles_of_the_hardware_variant():
+    rc = [l.strip() for l in (CTWO / "halium-media-profiles.rc").read_text().splitlines()
+          if l.strip() and not l.lstrip().startswith("#")]
+    # the file of the variant Qualcomm's media script found (_cliffs_v0 and the like), set as it
+    # appears; the vendor's build.prop names one the image does not have
+    assert rc == ["on property:vendor.media.target_variant=*",
+                  "setprop media.settings.xml /vendor/etc/media_profiles${vendor.media.target_variant}.xml"]
+    pkgbuild = (CTWO / "PKGBUILD").read_text()
+    assert 'install -Dm644 halium-media-profiles.rc "$o/system/etc/init/media-profiles.rc"' in pkgbuild
+
+
 def test_torch_through_the_flash_drivers_channels_and_switch():
     conf = (CTWO / "ctwo-torch.conf").read_text()
     lines = [l for l in conf.splitlines() if l and not l.startswith("#")]

@@ -14,7 +14,7 @@ from gcc_harness import (build_panel, call, click, dump, gcc_session, gcc_world,
 FACE = "org.plinius.Face"
 FACE_PATH = "/org/plinius/Face"
 FACE_IFACE = "org.plinius.Face1"
-FACE_XML = interface_xml(PKG / "mt6878-face" / "plinius-faced.c", FACE_IFACE)
+FACE_XML = interface_xml(PKG / "pocketarch-face" / "plinius-faced.c", FACE_IFACE)
 ACTIVATION = "/usr/share/dbus-1/system-services/org.plinius.Face.service"
 UID = os.getuid()
 

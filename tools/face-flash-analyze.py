@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Evaluates a recording for liveness check A of mt6878-face: frames of plinius-face-probe -s
+# Evaluates a recording for liveness check A of pocketarch-face: frames of plinius-face-probe -s
 # (NV21, landmarks, arrival time) against the light patterns tools/face-flash.py logged.
 #
 # Per frame: mean luma at points of the face (cheeks, forehead, nose, chin, from Face Mesh) and

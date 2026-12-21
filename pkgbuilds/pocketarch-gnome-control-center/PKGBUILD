@@ -3,7 +3,7 @@
 
 pkgname=pocketarch-gnome-control-center
 pkgver=51.2.1
-pkgrel=69
+pkgrel=70
 pkgdesc="GNOME Settings with the Plinius settings built in"
 url="https://apps.gnome.org/Settings/"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
@@ -61,7 +61,7 @@ optdepends=(
 	'plinius-charge: charge limit and fast charging on the Power page'
 	'pocketarch-energy: the page Battery Usage (estimated energy per app) on the Power page'
 	'pocketarch-phosh: custom accent color on the Appearance page (org.plinius.appearance)'
-	'mt6878-face: Face Unlock on the Users page'
+	'pocketarch-face: Face Unlock on the Users page'
 	'furios-gps-contribute: Contribute to beaconDB on the Location page'
 	'mt6878-epo: Faster GPS Fix on the Location page (orbit predictions for the GPS)'
 	'feedbackd: Sounds and Vibration panel (sound and vibration of calls, messages, alarms, keyboard, alert sound)'
@@ -712,7 +712,7 @@ prepare() {
 	# Network: the editors of the VPN plugins (OpenVPN, OpenConnect) in one column, their own
 	# dialogs (OpenVPN's "Advanced…") as pages
 	patch -Np1 -i "$srcdir/0037-network-VPN-plugin-editors-in-one-column-their-dialogs-as-pages.patch"
-	# Users: face unlock (mt6878-face) below the unlock pattern, the page as a file of its own
+	# Users: face unlock (pocketarch-face) below the unlock pattern, the page as a file of its own
 	cp "$srcdir"/cc-face-dialog.{c,h} panels/system/users/
 	patch -Np1 -i "$srcdir/0038-users-Face-unlock.patch"
 	# System: "Hardware" above About, chips and firmware versions that the device package collects

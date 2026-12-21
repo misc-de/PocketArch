@@ -15,7 +15,7 @@
 __pycache__/
 
 # Converted with tools/face-models.sh, too large for the repository
-/pkgbuilds/mt6878-face/*.tflite
+/pkgbuilds/pocketarch-face/*.tflite
 
 # Bare git clones that makepkg keeps as source cache next to a PKGBUILD
 /pkgbuilds/pocketarch-gnome-control-center/gnome-control-center/
