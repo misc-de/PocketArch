@@ -4,6 +4,11 @@
 [Match]
 Name=usb0
 
+# The link to the PC never brings the phone online: without a cable it would hold networkd's
+# online state at "offline", and systemd-timesyncd then never asks a time server
+[Link]
+RequiredForOnline=no
+
 [Network]
 Address=10.15.19.82/24
 DHCPServer=yes

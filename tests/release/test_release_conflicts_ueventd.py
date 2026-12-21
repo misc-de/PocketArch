@@ -83,6 +83,7 @@ UEVENTD_RC = """\
 /dev/dri/card0            0666   system     graphics
 /dev/hidraw*              0660   system     system
 /dev/ttyMT*               0660   radio      radio
+/dev/rtc0                 0660   system     system
 /dev/ccci_fs              0660   radio      radio
 /dev/ccci_fs              0660   radio      radio
 /dev/video/m4u            0666   media      camera

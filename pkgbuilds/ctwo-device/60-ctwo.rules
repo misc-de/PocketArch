@@ -22,3 +22,9 @@ SUBSYSTEM=="block", KERNEL=="zram[0-9]*", SYMLINK+="block/%k"
 # the vendor's, which 70-ctwo-android.rules comes from): Qualcomm's audio HAL takes the audio DSP's
 # shared memory from it, and as root's alone gsl_init failed (-19) and audio-hal-bridge crashed
 ACTION=="add|change", SUBSYSTEM=="dma_heap", KERNEL=="system|system-uncached|system-secure", OWNER="aid_system", GROUP="aid_system", MODE="0444"
+
+# Qualcomm's DisplayPort driver (msm-dp, over USB-C) announces a plugged or pulled monitor with a
+# change event of its own on the card (name=DP-1 status=connected bpp= pattern=), for Android's
+# composer, without the HOTPLUG=1 of DRM's helper: wlroots took it for an unknown change and phoc
+# never scanned the connectors, so a monitor stayed dark
+ACTION=="change", SUBSYSTEM=="drm", KERNEL=="card*", ENV{DEVTYPE}=="drm_minor", ENV{HOTPLUG}!="1", ENV{name}=="DP-*", ENV{status}=="?*", ENV{HOTPLUG}="1"

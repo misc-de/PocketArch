@@ -17,7 +17,7 @@ import pwd
 
 import pytest
 
-from dhw_usb_phone import Phone, build
+from dhw_usb_phone import USB, Phone, build
 
 ME = pwd.getpwuid(os.getuid())
 SERIAL = hashlib.sha256(b"plinius-usb-serial:0123456789abcdef0123456789abcdef").hexdigest()[:12]
@@ -977,3 +977,14 @@ def test_settings_that_cannot_be_saved(phone):
     # The choice holds until the restart
     assert r.of("get WebcamCamera") == ["prop WebcamCamera 'hal_camera_0'"]
     assert "Cannot save the settings" in r.stderr
+
+
+def test_usb_link_never_decides_whether_the_phone_is_online():
+    """Without a cable usb0 stays configured but without carrier: counted for the online state it
+    held networkd at "offline", and systemd-timesyncd never asked a time server."""
+    import configparser
+    net = configparser.ConfigParser(interpolation=None, strict=False)
+    net.read_string((USB / "40-plinius-usb.network").read_text())
+    assert net["Match"]["Name"] == "usb0"
+    assert net["Link"]["RequiredForOnline"] == "no"
+    assert net["Network"]["ConfigureWithoutCarrier"] == "yes"

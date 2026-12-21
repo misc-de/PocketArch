@@ -1,0 +1,22 @@
+[Unit]
+Description=Unlock the modem's GNSS engine for the location HAL
+# The vendor's gps.conf comes with the Android partitions; bound over it before the container
+# starts the location HAL (ctwo-gps-unlock)
+DefaultDependencies=no
+After=mount-android-system.service mount-android-partitions.service mount-halium-overlay.service
+Before=lxc-android-config.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/ctwo/ctwo-gps-unlock
+# The bind mount must reach the host's mount table and from there the container: no mount
+# namespace of its own (no PrivateTmp=, ProtectSystem=, ProtectHome=)
+CapabilityBoundingSet=CAP_SYS_ADMIN
+NoNewPrivileges=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=lxc-android-config.service

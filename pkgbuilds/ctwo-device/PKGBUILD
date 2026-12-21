@@ -2,7 +2,7 @@
 
 pkgname=ctwo-device
 pkgver=0.1
-pkgrel=14
+pkgrel=15
 pkgdesc="Device configuration for Motorola Edge 50 Ultra (ctwo): binder, vendor nodes, display, boot chain check"
 arch=(any)
 license=(MIT)
@@ -52,11 +52,13 @@ source=(
 	halium-qti-framework.rc
 	halium-media-profiles.rc
 	ctwo-torch.conf
+	ctwo-gps-unlock
+	ctwo-gps-unlock.service
 	LICENSE
 )
 sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
             '9f24d8490b465832242517fa439841d051100f4274dd3a8fca962643724c3e43'
-            'a18bf64a8743eef2a8cd2d0e82adcf8ccdf1db06ffd23082eb8832ceefea4aff'
+            'f87dcf0b987a18aa5ca070096bc12bbe5c63b07d527cb1884948c3d0e0eded80'
             'dc8f536dc5b92549fd45c036cbb216a4ca6d129495970eccded2e134b1c68100'
             'db7d177ca88ac8124715e73cc419f8e21797bf08fbb343d015958e0ede6c0b02'
             '08cdedd8f5287c4f0d6f078ff9727f135c29e76d35739d52a4105d18e2ec2894'
@@ -68,7 +70,7 @@ sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
             '7bf0d8d3911c59af6e49cdcd8d01552e3173784a3e4b7fff2b47a37b49a2d39d'
             'f05fc1f9de95270b383497ec09f773bd8e2fbf580967415e4fe8e94c67a6acee'
             '081b0e6ec8850d42500304ffe4c1b1c446f60a7f66452cfb808a577bb17880f3'
-            'e0291545426d79eecb2b16543e73673d372a5a9010a18f9a0448bd29548834ff'
+            'fe5d01a1301c581cb2c3274a4b41d3692cbec53fe6e25bcb48faf9500406e2bc'
             '5acf8509530b6e327f229e2814600ac5b84a4f2244b3e5fabb8e9f1a339c73a1'
             '2ade097a3488b1a7529fb036eee1683e311ffc3a051360ad6789adeddd736d25'
             '51f89d64a89a16e0b283b2908af38d33cbf834a5fa307af84c2d00a91dea885c'
@@ -78,6 +80,8 @@ sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
             'e12a000c459637ae404d8a67e96cfe54b3eb13b5cd226eadb983fd39076c3a41'
             'a6ec637909cb95c13095efa352f1be1013692876861e83c0b68871a60b9427d5'
             'd476ae7033d32648ac072c318e937d9acedcb81dd7999b1193df9def392723c9'
+            'ee141a573e3c09cdc6454fd2bad152ab9e6e8f32da37e678bf6a83a345b2c6cb'
+            '1f76bd555a510f1b28127d3486c55016ed50e303ee1fd2e464ea56840f952f8e'
             '1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 package() {
@@ -147,6 +151,11 @@ package() {
 	install -Dm644 50-ctwo-audio.conf -t "$pkgdir/usr/share/wireplumber/wireplumber.conf.d"
 	# The torch through the flash driver's channel and switch LEDs (ctwo-torch.conf)
 	install -Dm644 ctwo-torch.conf "$pkgdir/usr/lib/systemd/system/plinius-torch.service.d/ctwo.conf"
+	# GNSS: the modem's engine lock lifted before the location HAL starts (ctwo-gps-unlock)
+	install -Dm755 ctwo-gps-unlock -t "$pkgdir/usr/lib/ctwo"
+	install -Dm644 ctwo-gps-unlock.service -t "$pkgdir/usr/lib/systemd/system"
+	install -d "$pkgdir/usr/lib/systemd/system/lxc-android-config.service.wants"
+	ln -s ../ctwo-gps-unlock.service "$pkgdir/usr/lib/systemd/system/lxc-android-config.service.wants/"
 	# Performance in GNOME Settings > Power: Motorola's thermal rules for games (ctwo-power-profiles.conf)
 	install -Dm644 ctwo-power-profiles.conf "$pkgdir/usr/share/pocketarch-power-profiles/ctwo.conf"
 }

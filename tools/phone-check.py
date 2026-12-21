@@ -158,8 +158,8 @@ def check_selftest(phone):
     return OK, f"{sum(1 for line in out.splitlines() if line.startswith('ok '))} layers ok"
 
 
-def sim_modems(phone):
-    """The modems with a SIM in them: [(path, properties, SimManager properties)]."""
+def sim_cards(phone):
+    """The modems with a card in them: [(path, properties, SimManager properties)]."""
     found = []
     for path, props in phone.modems():
         if "org.ofono.SimManager" not in props.get("Interfaces", []):
@@ -168,6 +168,17 @@ def sim_modems(phone):
         if sim.get("Present"):
             found.append((path, props, sim))
     return found
+
+
+def is_sim(sim):
+    """Whether a present card is a SIM: one without an ICCID is an eSIM chip without an enabled
+    profile (Edge 50 Ultra), as ofono2mm counts it; a locked card is one even so."""
+    return bool(sim.get("CardIdentifier")) or sim.get("PinRequired", "none") != "none"
+
+
+def sim_modems(phone):
+    """The modems with a SIM in them: [(path, properties, SimManager properties)]."""
+    return [card for card in sim_cards(phone) if is_sim(card[2])]
 
 
 def active_modems(phone):
@@ -184,9 +195,12 @@ def active_modems(phone):
 def check_sim(phone):
     if not phone.modems():
         return FAIL, "oFono has no modem (ofono, Android container)"
-    sims = sim_modems(phone)
+    cards = sim_cards(phone)
+    sims = [card for card in cards if is_sim(card[2])]
     if not sims:
-        return FAIL, "no SIM card found"
+        empty = [path for path, _, _ in cards]
+        return FAIL, "no SIM card found" + (
+            f" (eSIM without an enabled profile: {', '.join(empty)})" if empty else "")
     locked = [f"{p}: {sim.get('PinRequired')}" for p, _, sim in sims
               if sim.get("PinRequired", "none") != "none"]
     if locked:
@@ -498,6 +512,11 @@ def check_camera(phone):
     if not m or not int(m.group(1)):
         return FAIL, "CameraService in the Android container reports no camera"
     hal = int(m.group(1))
+    # A logical camera (Qualcomm's LOGICAL_MULTI_CAMERA, several sensors behind one ID) gets no
+    # node of its own: the bridge offers its physical cameras (camera-hal-bridge 0.10-5)
+    logical = sum("LOGICAL_MULTI_CAMERA" in block
+                  for block in re.split(r"^== Camera HAL device .* static information: ==$",
+                                        out, flags=re.M)[1:])
     # WirePlumber gives native clients no permissions on the camera nodes
     # (find-plinius-camera-access.lua), so pw-dump sees them only before the permissions are set:
     # counted when seen, not missed when hidden.
@@ -505,11 +524,13 @@ def check_camera(phone):
     broken = [n for n, (_, state) in nodes.items() if state == "error"]
     if broken:
         return FAIL, "camera node(s) in error: " + ", ".join(sorted(broken))
-    if nodes and len(nodes) != hal:
-        return FAIL, f"CameraService has {hal} camera(s), PipeWire {len(nodes)} node(s)"
+    if nodes and len(nodes) != hal - logical:
+        return FAIL, (f"CameraService has {hal} camera(s)"
+                      + (f" ({logical} logical)" if logical else "")
+                      + f", PipeWire {len(nodes)} node(s)")
     in_use = len(re.findall(r"Device \d+ is open", out))
-    return OK, f"{hal} cameras in CameraService, bridge running" + \
-        (f", {in_use} in use" if in_use else "")
+    return OK, f"{hal} cameras in CameraService" + (f" ({logical} logical)" if logical else "") + \
+        ", bridge running" + (f", {in_use} in use" if in_use else "")
 
 
 def check_audio(phone):

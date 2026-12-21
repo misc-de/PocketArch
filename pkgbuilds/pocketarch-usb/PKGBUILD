@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-usb
 pkgver=0.5
-pkgrel=4
+pkgrel=5
 pkgdesc="USB functions of the Volla Phone Plinius for a computer: file sharing, network, internet and webcam, chosen in the quick settings; USB switched off for data altogether; whether the phone charges or powers the connected device; which port is active when a pogo accessory is attached"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 license=(MIT)
@@ -44,7 +44,7 @@ sha256sums=('5454714a58dc948555fa7bc378b9e5e3280e8fcd60c7fec5676690b14bc17a85'
 	'a7b8b9c3ff3b89f6c1c77387dc94f16ed9061541180c37d7b0e8b43c7a5d74fc'
 	'3e0fe2ceb49369e07dc3035e3dc2fe3f5308e4650b2051677d414c5a13a03a30'
 	'd852c3bb8e8016112d910d989ff7ba8d0471721502364f6cbc3ac0101e164e69'
-	'af3bbea03248680330939c6b20f4b5e0ac88e5146440c9f04ab42779bb1445e5'
+	'5f4f2cd4d3c28c1874a16ae53afb0cf7312022c57a3c1b227be662fba35d5aa5'
 	'2cb94619ab88d45ff62627450401d122d0100926088359d1c64fa46ade2a4226'
 	'9f04465f6a27920001bcfdfb45f6b8b5fb259fe01eda9daa6322379c0fcdadbf'
 	'53acb885d11f900ce5b364b15a0abec6e4c27430b74d0b2fcf514c0aa6ffed01'

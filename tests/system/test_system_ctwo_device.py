@@ -397,3 +397,121 @@ def test_torch_through_the_flash_drivers_channels_and_switch():
             in pkgbuild)
     # the daemon that knows --switch, and Phosh that takes its LED first
     assert "'pocketarch-torch>=0.5-9'" in pkgbuild and "'pocketarch-phosh>=0.59.0-92'" in pkgbuild
+
+
+def udev_apply(rule, event):
+    """Run one udev rule on an event's properties as udev does: == and != compare with shell
+    globs (| for alternatives), = assigns; the rule's assignments apply only if all keys match."""
+    import fnmatch
+    out = dict(event)
+    assigns = []
+    for key, op, value in re.findall(r'([A-Z]+(?:\{\w+\})?)\s*(==|!=|=)\s*"([^"]*)"', rule):
+        env = re.fullmatch(r"ENV\{(\w+)\}", key)
+        name = env.group(1) if env else key
+        if op == "=":
+            assigns.append((name, value))
+            continue
+        hit = any(fnmatch.fnmatchcase(event.get(name, ""), alt) for alt in value.split("|"))
+        if hit != (op == "=="):
+            return out
+    out.update(assigns)
+    return out
+
+
+def test_displayport_monitor_announced_as_drm_hotplug():
+    (dp,) = [r for r in rules() if 'ENV{name}=="DP-*"' in r]
+    card = {"ACTION": "change", "SUBSYSTEM": "drm", "KERNEL": "card0", "DEVTYPE": "drm_minor"}
+    # msm-dp's own event at plugging and pulling (dp_display_send_hpd_event): phoc scans for it
+    for status in ("connected", "disconnected"):
+        qcom = {**card, "name": "DP-1", "status": status, "bpp": "0", "pattern": "0"}
+        assert udev_apply(dp, qcom) == {**qcom, "HOTPLUG": "1"}
+    # DRM's own hotplug keeps its CONNECTOR, and nothing else of the card becomes one: a lease
+    # event, the panel's (DSI) or a connector's own device
+    kernel = {**card, "HOTPLUG": "1", "CONNECTOR": "36"}
+    assert udev_apply(dp, kernel) == kernel
+    for other in ({**card, "LEASE": "1"},
+                  {**card, "name": "DSI-1", "status": "connected"},
+                  {**card, "KERNEL": "card0-DP-1", "DEVTYPE": "drm_connector", "name": "DP-1",
+                   "status": "connected"},
+                  {**card, "KERNEL": "renderD128", "name": "DP-1", "status": "connected"},
+                  {**card, "ACTION": "add", "name": "DP-1", "status": "connected"}):
+        assert "HOTPLUG" not in udev_apply(dp, other)
+    # read by wlroots' session (read_udev_change_event) only as exactly "1"
+    assert 'ENV{HOTPLUG}="1"' in dp
+
+
+GPS_CONF = """# vendor gps.conf
+DEBUG_LEVEL = 3
+  GPS_LOCK = 3
+NMEA_PROVIDER=0
+"""
+
+
+def gps_unlock(tmp_path, conf=GPS_CONF, bound=False):
+    """Runs ctwo-gps-unlock on a vendor gps.conf in @tmp_path, with mount and mountpoint as stubs
+    that log their arguments; returns (code, stderr, mount log)."""
+    import subprocess
+    vendor = tmp_path / "vendor" / "gps.conf"
+    vendor.parent.mkdir()
+    if conf is not None:
+        vendor.write_text(conf)
+    run = tmp_path / "run"
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    log = tmp_path / "mount.log"
+    (bin_ / "mount").write_text(f'#!/bin/sh\necho "mount $*" >> "{log}"\n')
+    (bin_ / "mountpoint").write_text(f'#!/bin/sh\necho "mountpoint $*" >> "{log}"\n'
+                                     f'exit {0 if bound else 1}\n')
+    for f in bin_.iterdir():
+        f.chmod(0o755)
+    script = tmp_path / "ctwo-gps-unlock"
+    script.write_text((CTWO / "ctwo-gps-unlock").read_text()
+                      .replace("/android/vendor/etc/gps.conf", str(vendor))
+                      .replace("/run/ctwo-gps", str(run)))
+    import os
+    env = dict(os.environ, PATH=f"{bin_}:{os.environ['PATH']}")
+    r = subprocess.run(["sh", str(script)], capture_output=True, text=True, env=env)
+    return r.returncode, r.stderr, log.read_text() if log.exists() else "", vendor, run
+
+
+def test_gps_engine_unlocked_through_the_vendors_own_file(tmp_path):
+    code, _, log, vendor, run = gps_unlock(tmp_path)
+    assert code == 0
+    built = (run / "gps.conf").read_text()
+    # The vendor's settings kept, its own GPS_LOCK replaced by one unlocked line
+    assert "DEBUG_LEVEL = 3\n" in built and "NMEA_PROVIDER=0\n" in built
+    assert re.findall(r"^\s*GPS_LOCK\s*=.*$", built, re.M) == ["GPS_LOCK = 0"]
+    assert oct((run / "gps.conf").stat().st_mode & 0o777) == "0o644"
+    # The vendor's file untouched, ours bound over it
+    assert vendor.read_text() == GPS_CONF
+    assert log.splitlines() == [f"mountpoint -q {vendor}", f"mount --bind {run}/gps.conf {vendor}"]
+
+
+def test_gps_unlock_twice_binds_once(tmp_path):
+    """A restart of the service never builds from the file it bound before."""
+    code, _, log, _, run = gps_unlock(tmp_path, bound=True)
+    assert code == 0 and not (run / "gps.conf").exists()
+    assert "mount --bind" not in log
+
+
+def test_gps_unlock_without_the_vendors_file_fails(tmp_path):
+    code, err, log, _, _ = gps_unlock(tmp_path, conf=None)
+    assert code == 1 and "no " in err and log == ""
+
+
+def test_gps_unlock_before_the_container():
+    unit = ini(CTWO / "ctwo-gps-unlock.service")
+    assert unit["Unit"]["Before"] == "lxc-android-config.service"
+    assert set(unit["Unit"]["After"].split()) == {
+        "mount-android-system.service", "mount-android-partitions.service",
+        "mount-halium-overlay.service"}
+    assert unit["Install"]["WantedBy"] == "lxc-android-config.service"
+    assert unit["Service"]["ExecStart"] == "/usr/lib/ctwo/ctwo-gps-unlock"
+    # The bind mount has to reach the host's mount table: no mount namespace of its own
+    for key in ("PrivateTmp", "ProtectSystem", "ProtectHome", "PrivateMounts", "ReadWritePaths"):
+        assert key not in unit["Service"]
+    assert unit["Service"]["CapabilityBoundingSet"] == "CAP_SYS_ADMIN"
+    pkgbuild = (CTWO / "PKGBUILD").read_text()
+    assert 'install -Dm755 ctwo-gps-unlock -t "$pkgdir/usr/lib/ctwo"' in pkgbuild
+    assert ('ln -s ../ctwo-gps-unlock.service '
+            '"$pkgdir/usr/lib/systemd/system/lxc-android-config.service.wants/"' in pkgbuild)

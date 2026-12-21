@@ -5,7 +5,7 @@ The Android container's ueventd cannot set owners and modes under Halium (no SEL
 labels), so vendor daemons such as wlan_assistant (uid wifi) cannot open their nodes.
 Halium ports generate udev rules from ueventd.rc for this; this does the same, with
 the Android IDs as host users aid_<name> (udev only takes names) and without the nodes
-Linux itself uses (block devices, DRM, USB, hidraw, serial adapters).
+Linux itself uses (block devices, DRM, USB, hidraw, serial adapters, real-time clock).
 
 Usage: tools/ueventd2udev.py [--group VENDOR-GROUP] VENDOR-UEVENTD.RC > pkgbuilds/<phone>-device/70-<phone>-android.rules
        tools/ueventd2udev.py --sysusers [--group VENDOR-GROUP] [VENDOR-UEVENTD.RC] > pkgbuilds/<phone>-device/<phone>-android.sysusers
@@ -66,8 +66,9 @@ def user(name):
     return "root" if name == "root" else f"aid_{name}"
 
 
-# Nodes the host manages itself: keep udev's/logind's defaults
-SKIP_PREFIXES = ("block/", "dri/", "bus/usb/", "log/", "hidraw", "ttyUSB", "ttyACM")
+# Nodes the host manages itself: keep udev's/logind's defaults (the real-time clock belongs to
+# systemd-timedated, -timesyncd and hwclock: root:clock as udev sets it, never Android's system)
+SKIP_PREFIXES = ("block/", "dri/", "bus/usb/", "log/", "hidraw", "ttyUSB", "ttyACM", "rtc")
 # Open to everyone under Android, where SELinux decides who may use them; on the host that would
 # let every user start virtual machines on the hypervisor: owner and group only (Qualcomm's
 # Gunyah and its HAB channels)

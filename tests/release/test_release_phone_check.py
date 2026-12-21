@@ -101,7 +101,8 @@ class FakePhone:
                            ("/ril_1", {"Online": False, "Powered": True,
                                        "Interfaces": ["org.ofono.SimManager"]})]
         self.props = {
-            ("/ril_0", "org.ofono.SimManager"): {"Present": True, "PinRequired": "none"},
+            ("/ril_0", "org.ofono.SimManager"): {"Present": True, "PinRequired": "none",
+                                                 "CardIdentifier": "8949000000000000001"},
             ("/ril_1", "org.ofono.SimManager"): {"Present": False},
             ("/ril_0", "org.ofono.NetworkRegistration"): {
                 "Status": "registered", "Name": "Example", "Technology": "lte", "Strength": 60},
@@ -360,6 +361,17 @@ def test_without_sim_or_modem(pc, phone):
     assert pc.check_sim(phone) == ("fail", "oFono has no modem (ofono, Android container)")
 
 
+def test_esim_without_a_profile_is_no_sim(pc, phone):
+    """A present card without an ICCID: the eSIM chip of the Edge 50 Ultra with no profile."""
+    phone.props[("/ril_0", "org.ofono.SimManager")] = {"Present": True, "PinRequired": "none"}
+    assert pc.check_sim(phone) == ("fail", "no SIM card found (eSIM without an enabled profile: "
+                                           "/ril_0)")
+    assert pc.check_network(phone) == ("skip", "no SIM")
+    # A locked card shows no ICCID to everyone, but it is a SIM
+    phone.props[("/ril_0", "org.ofono.SimManager")]["PinRequired"] = "pin"
+    assert pc.check_sim(phone) == ("fail", "SIM locked: /ril_0: pin")
+
+
 def test_modem_without_sim_manager_and_unreadable_ofono(pc, phone):
     phone.modem_list = [("/ril_0", {"Online": True, "Interfaces": []})]
     assert pc.check_sim(phone) == ("fail", "no SIM card found")
@@ -380,7 +392,8 @@ def test_network_registration(pc, phone):
 
 def test_network_names_both_sims(pc, phone):
     phone.modem_list[1] = ("/ril_1", {"Online": True, "Interfaces": list(FULL_IFACES)})
-    phone.props[("/ril_1", "org.ofono.SimManager")] = {"Present": True, "PinRequired": "none"}
+    phone.props[("/ril_1", "org.ofono.SimManager")] = {"Present": True, "PinRequired": "none",
+                                                    "CardIdentifier": "8949000000000000002"}
     assert pc.check_network(phone) == ("fail", "not registered: /ril_1: unknown; "
                                                "/ril_0: Example, lte, signal 60 %")
 
@@ -607,6 +620,29 @@ def test_camera_nodes_hidden_from_native_clients(pc, phone):
     """WirePlumber hides the camera nodes from pw-dump once it has set its permissions."""
     phone.answers[("pw-dump",)] = (0, json.dumps(PW_DUMP[:3]))
     assert pc.check_camera(phone) == ("ok", "2 cameras in CameraService, bridge running, 1 in use")
+
+
+# dumpsys media.camera as on the Edge 50 Ultra: six IDs, two of them logical multi-cameras
+DUMPSYS_LOGICAL = "Number of camera devices: 6\n" + "".join(
+    f"== Camera HAL device device@1.1/vendor_qti/{i} (v1.2) static information: ==\n"
+    f"    Facing: {'Front' if i == 1 else 'Back'}\n"
+    "      android.request.availableCapabilities (c000c): byte[13]\n"
+    f"        [BACKWARD_COMPATIBLE RAW{' LOGICAL_MULTI_CAMERA' if i in (0, 4) else ''} ]\n"
+    f"== Camera HAL device device@1.1/vendor_qti/{i} (v1.2) dumpState: ==\n"
+    for i in range(6))
+
+
+def test_logical_cameras_have_no_node(pc, phone):
+    """The bridge leaves the logical multi-cameras out: four nodes for six IDs are complete."""
+    phone.answers[("lxc-attach",)] = (0, DUMPSYS_LOGICAL)
+    dump = PW_DUMP[:3] + [
+        {"type": "PipeWire:Interface:Node", "info": {"state": "suspended", "props": {
+            "node.name": f"hal_camera_{i}", "media.class": "Video/Source"}}} for i in (1, 2, 3, 5)]
+    phone.answers[("pw-dump",)] = (0, json.dumps(dump))
+    assert pc.check_camera(phone) == ("ok", "6 cameras in CameraService (2 logical), bridge running")
+    phone.answers[("pw-dump",)] = (0, json.dumps(dump[:-1]))
+    assert pc.check_camera(phone) == ("fail", "CameraService has 6 camera(s) (2 logical), "
+                                              "PipeWire 3 node(s)")
 
 
 def test_camera_problems(pc, phone):
