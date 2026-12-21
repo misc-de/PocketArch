@@ -36,7 +36,13 @@
  *   runs "pkexec plinius-bootcheck accept PATH..." for the reported parts (PIN, see
  *   org.plinius.bootcheck.policy) and so ends the alarm.
  * - Access Control (tag "plinius-access-control"): which mandatory access control the kernel
- *   runs (AppArmor or SELinux) and, for AppArmor, each profile of plinius-apparmor with its mode.
+ *   runs (AppArmor or SELinux) and, for AppArmor, each profile of plinius-apparmor with its mode,
+ *   grouped by area. With plinius-apparmor-set the owner chooses per service: Recommended (the
+ *   profile's own mode, which updates may tighten), On (enforce), Learning (complain) or Off,
+ *   through "pkexec plinius-apparmor-set NAME MODE" (an administrator's PIN, see
+ *   org.plinius.apparmor.policy); the choices are /etc/plinius-apparmor/modes. Enforcing the
+ *   modem (ofonod) and bringing back a profile of a running system service ask first: the first
+ *   could stop an emergency call, the second restarts the service.
  *
  * Our own strings use the gettext domain plinius-control-center (not GNOME's po/).
  *
@@ -77,6 +83,10 @@
 #define AA_PROFILES_FILE  "/sys/kernel/security/apparmor/profiles"
 #define AA_POLICY_DIR     "/sys/kernel/security/apparmor/policy/profiles"
 #define AA_EXPECTED_FILE  "/usr/share/plinius-apparmor/expected"
+/* The owner's choices, the system services of each profile and the tool that changes them */
+#define AA_MODES_FILE     "/etc/plinius-apparmor/modes"
+#define AA_UNITS_FILE     "/usr/share/plinius-apparmor/units"
+#define AA_SET_TOOL       "/usr/lib/plinius-apparmor/plinius-apparmor-set"
 
 /* Forward Between Networks (plinius-forward; no switch without it) */
 #define FORWARD_TOOL "/usr/lib/plinius-forward/plinius-forward-set"
@@ -131,6 +141,10 @@ typedef struct {
     AdwNavigationPage *mac_page;
     AdwPreferencesPage *mac_prefs;
     GPtrArray         *mac_groups;
+    GPtrArray         *mac_rows;         /* the profiles' mode rows (owned by their groups) */
+    gboolean           mac_busy;         /* a pkexec call (and its PIN prompt) is running */
+    char              *mac_message;      /* why the last change did not happen, or NULL */
+    char              *mac_pending[2];   /* profile and mode a dialog asks about */
 } SecurityPage;
 
 static void
@@ -143,6 +157,10 @@ security_page_free (SecurityPage *sp)
     g_clear_pointer (&sp->vulnerability_groups, g_ptr_array_unref);
     g_clear_pointer (&sp->boot_groups, g_ptr_array_unref);
     g_clear_pointer (&sp->mac_groups, g_ptr_array_unref);
+    g_clear_pointer (&sp->mac_rows, g_ptr_array_unref);
+    g_free (sp->mac_message);
+    g_free (sp->mac_pending[0]);
+    g_free (sp->mac_pending[1]);
     g_free (sp->crypt_state);
     g_free (sp);
 }
@@ -1735,11 +1753,268 @@ build_boot_page (SecurityPage *sp)
 
 /* ----- Access Control page ----- */
 
+/* Where each profile of plinius-apparmor belongs and what the page calls it; a profile not listed
+ * (one a newer package brings) shows under "Other Services" by its own name */
+enum { AREA_NETWORK, AREA_PHONE, AREA_BLUETOOTH, AREA_LOCATION, AREA_REMOTE, AREA_DESKTOP,
+       AREA_ASSISTANT, AREA_OTHER, N_AREAS };
+
+static const char * const mac_area_titles[N_AREAS] = {
+    N_("Network"), N_("Phone and Messages"), N_("Bluetooth and NFC"), N_("Location"),
+    N_("Remote Access"), N_("Desktop and Sound"), N_("Assistant"), N_("Other Services"),
+};
+
+static const struct {
+    const char *name;
+    int         area;
+    const char *title;
+} mac_profiles[] = {
+    { "plinius.wpa_supplicant",   AREA_NETWORK,   N_("Wi-Fi") },
+    { "plinius.dnsfilter",        AREA_NETWORK,   N_("DNS Filter") },
+    { "plinius.avahi-daemon",     AREA_NETWORK,   N_("Network Discovery") },
+    { "plinius.netlogd",          AREA_NETWORK,   N_("Connection Log") },
+    { "plinius.cupsd",            AREA_NETWORK,   N_("Printing") },
+    { "plinius.ofonod",           AREA_PHONE,     N_("Modem") },
+    { "plinius.ofono2mm",         AREA_PHONE,     N_("Modem Bridge") },
+    { "plinius.mmsd",             AREA_PHONE,     N_("MMS") },
+    { "plinius.calls",            AREA_PHONE,     N_("Calls") },
+    { "plinius.chatty",           AREA_PHONE,     N_("Chats") },
+    { "plinius.securecall",       AREA_PHONE,     N_("Encrypted Calls") },
+    { "plinius.bluetoothd",       AREA_BLUETOOTH, N_("Bluetooth") },
+    { "plinius.obexd",            AREA_BLUETOOTH, N_("Bluetooth File Transfer") },
+    { "plinius.nfcd",             AREA_BLUETOOTH, N_("NFC") },
+    { "plinius.geoclue",          AREA_LOCATION,  N_("Location Service") },
+    { "plinius.gnss-nmea-bridge", AREA_LOCATION,  N_("Satellite Positioning") },
+    { "plinius.ssh",              AREA_REMOTE,    N_("Secure Shell") },
+    { "plinius.phosh",            AREA_DESKTOP,   N_("Phone Shell") },
+    { "plinius.stevia",           AREA_DESKTOP,   N_("On-Screen Keyboard") },
+    { "plinius.wireplumber",      AREA_DESKTOP,   N_("Sound") },
+    { "plinius.ai",               AREA_ASSISTANT, N_("Assistant") },
+    { "plinius.ai-conversations", AREA_ASSISTANT, N_("Assistant Conversations") },
+};
+
+/* The choices of a row, in its order; "recommended" has no line in the file. Their labels are
+ * translated in a context of their own: one mode, not the "Recommended" apps elsewhere. */
+static const char * const mac_modes[] = { "recommended", "enforce", "complain", "off" };
+static const char * const mac_mode_labels[] = { N_("Recommended"), N_("On"), N_("Learning"), N_("Off") };
+#define MAC_MODE_CONTEXT "access control mode"
+
+/* Emergency calls run in it: enforcing it asks first */
+#define AA_MODEM_PROFILE "plinius.ofonod"
+
 /* "plinius.cupsd" -> "cupsd" */
 static const char *
 profile_short_name (const char *name)
 {
     return g_str_has_prefix (name, "plinius.") ? name + strlen ("plinius.") : name;
+}
+
+static const char *
+profile_title (const char *name, int *area)
+{
+    for (guint i = 0; i < G_N_ELEMENTS (mac_profiles); i++) {
+        if (g_str_equal (mac_profiles[i].name, name)) {
+            *area = mac_profiles[i].area;
+            return P_(mac_profiles[i].title);
+        }
+    }
+    *area = AREA_OTHER;
+    return profile_short_name (name);
+}
+
+static const char *
+profile_state (const char *mode)
+{
+    return !mode ? P_("Not loaded")
+         : g_str_equal (mode, "enforce") ? P_("Enforced")
+         : g_str_equal (mode, "complain") ? P_("Logging only")
+         : mode;
+}
+
+/* The owner's choice of each profile as an index of mac_modes, read as plinius-apparmor-load
+ * reads /etc/plinius-apparmor/modes: "NAME MODE" split at blanks, the last line of a name
+ * counts, an unknown mode is the recommended one */
+static GHashTable *
+mac_choices_read (void)
+{
+    GHashTable *choices = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+    g_autofree char *text = NULL;
+    g_auto(GStrv) lines = NULL;
+
+    if (!g_file_get_contents (AA_MODES_FILE, &text, NULL, NULL))
+        return choices;
+    lines = g_strsplit (text, "\n", -1);
+    for (char **l = lines; *l; l++) {
+        g_auto(GStrv) parts = g_strsplit_set (*l, " \t", -1);
+        const char *words[2] = { NULL, NULL };
+        guint n = 0, mode = 0;
+
+        for (char **w = parts; *w && n < 2; w++)
+            if (**w)
+                words[n++] = *w;
+        if (!words[0])
+            continue;
+        for (guint i = 1; words[1] && i < G_N_ELEMENTS (mac_modes); i++)
+            if (g_str_equal (words[1], mac_modes[i]))
+                mode = i;
+        g_hash_table_replace (choices, g_strdup (words[0]), GUINT_TO_POINTER (mode));
+    }
+    return choices;
+}
+
+/* Whether a system service runs in the profile (/usr/share/plinius-apparmor/units: "UNIT PROFILE") */
+static gboolean
+mac_has_service (const char *profile)
+{
+    g_autofree char *text = NULL;
+    g_auto(GStrv) lines = NULL;
+
+    if (!g_file_get_contents (AA_UNITS_FILE, &text, NULL, NULL))
+        return FALSE;
+    lines = g_strsplit (text, "\n", -1);
+    for (char **l = lines; *l; l++) {
+        g_auto(GStrv) words = g_strsplit_set (g_strstrip (*l), " \t", 2);
+        if (words[0] && words[1] && g_str_equal (g_strstrip (words[1]), profile))
+            return TRUE;
+    }
+    return FALSE;
+}
+
+static void update_mac_page (SecurityPage *sp);
+
+static void
+mac_set_busy (SecurityPage *sp, gboolean busy)
+{
+    sp->mac_busy = busy;
+    for (guint i = 0; i < sp->mac_rows->len; i++)
+        gtk_widget_set_sensitive (g_ptr_array_index (sp->mac_rows, i), !busy);
+}
+
+static void
+mac_done_cb (GObject *source, GAsyncResult *result, gpointer user_data)
+{
+    GSubprocess *process = G_SUBPROCESS (source);
+    SecurityPage *sp = user_data;
+    g_autoptr(GError) error = NULL;
+    g_autofree char *err = NULL;
+    int status;
+
+    /* cancelled: the panel is gone, and sp with it */
+    if (!g_subprocess_communicate_utf8_finish (process, result, NULL, &err, &error) &&
+        g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
+        return;
+
+    status = error ? -1 : g_subprocess_get_if_exited (process) ? g_subprocess_get_exit_status (process) : -1;
+    g_clear_pointer (&sp->mac_message, g_free);
+    if (status == PKEXEC_NOT_AUTHORIZED)
+        sp->mac_message = g_strdup (P_("Not changed: not authorized."));
+    else if (status != 0 && status != PKEXEC_DISMISSED)
+        sp->mac_message = g_strdup_printf (P_("Not changed: %s"),
+                                           err && *g_strstrip (err) ? err : error ? error->message : "?");
+    sp->mac_busy = FALSE;
+    /* Done, refused or failed: the kernel and the file say what holds */
+    update_mac_page (sp);
+}
+
+/* "pkexec plinius-apparmor-set NAME MODE"; one call at a time, the rows wait for it */
+static void
+mac_run (SecurityPage *sp, const char *profile, const char *mode)
+{
+    g_autoptr(GSubprocess) process = NULL;
+    g_autoptr(GError) error = NULL;
+
+    process = g_subprocess_new (G_SUBPROCESS_FLAGS_STDOUT_SILENCE | G_SUBPROCESS_FLAGS_STDERR_PIPE, &error,
+                                "pkexec", AA_SET_TOOL, profile, mode, NULL);
+    if (!process) {
+        g_warning ("Cannot run pkexec %s: %s", AA_SET_TOOL, error->message);
+        g_clear_pointer (&sp->mac_message, g_free);
+        sp->mac_message = g_strdup_printf (P_("Not changed: %s"), error->message);
+        update_mac_page (sp);
+        return;
+    }
+    mac_set_busy (sp, TRUE);
+    g_subprocess_communicate_utf8_async (process, NULL, sp->cancellable, mac_done_cb, sp);
+}
+
+/* The answer of the dialog: on with the change, or the rows show again what holds. Connected to
+ * the panel, which owns sp: a dialog answered after the panel went away does nothing. */
+static void
+mac_response_cb (AdwAlertDialog *dialog, const char *response, gpointer panel)
+{
+    SecurityPage *sp = g_object_get_data (G_OBJECT (panel), "plinius-security");
+
+    if (!sp || sp->mac_busy)
+        return;
+    if (g_str_equal (response, "change"))
+        mac_run (sp, sp->mac_pending[0], sp->mac_pending[1]);
+    else
+        update_mac_page (sp);
+}
+
+static void
+mac_ask (SecurityPage *sp, GtkWidget *row, const char *heading, const char *body, const char *label)
+{
+    AdwDialog *dialog = adw_alert_dialog_new (heading, body);
+
+    adw_alert_dialog_add_responses (ADW_ALERT_DIALOG (dialog), "cancel", P_("Cancel"), "change", label, NULL);
+    adw_alert_dialog_set_response_appearance (ADW_ALERT_DIALOG (dialog), "change", ADW_RESPONSE_DESTRUCTIVE);
+    adw_alert_dialog_set_default_response (ADW_ALERT_DIALOG (dialog), "cancel");
+    adw_alert_dialog_set_close_response (ADW_ALERT_DIALOG (dialog), "cancel");
+    g_signal_connect_object (dialog, "response", G_CALLBACK (mac_response_cb), sp->page, 0);
+    adw_dialog_present (dialog, row);
+}
+
+static void
+mac_selected_cb (AdwComboRow *row, GParamSpec *pspec, SecurityPage *sp)
+{
+    const char *profile = g_object_get_data (G_OBJECT (row), "profile");
+    gboolean loaded = GPOINTER_TO_INT (g_object_get_data (G_OBJECT (row), "loaded"));
+    guint selected = adw_combo_row_get_selected (row);
+    const char *mode;
+
+    if (sp->mac_busy || selected >= G_N_ELEMENTS (mac_modes))
+        return;
+    mode = mac_modes[selected];
+    g_free (sp->mac_pending[0]);
+    g_free (sp->mac_pending[1]);
+    sp->mac_pending[0] = g_strdup (profile);
+    sp->mac_pending[1] = g_strdup (mode);
+
+    if (g_str_equal (profile, AA_MODEM_PROFILE) && g_str_equal (mode, "enforce")) {
+        mac_ask (sp, GTK_WIDGET (row), P_("Enforce for the Modem?"),
+                 P_("Emergency calls run in this service. Its rules have not been tried on an emergency "
+                    "call yet: a missing rule could stop one."), P_("Enforce"));
+    } else if (!loaded && !g_str_equal (mode, "off") && mac_has_service (profile)) {
+        g_autofree char *heading = g_strdup_printf (P_("Restart %s?"),
+                                                    adw_preferences_row_get_title (ADW_PREFERENCES_ROW (row)));
+        mac_ask (sp, GTK_WIDGET (row), heading,
+                 P_("The service restarts to run in its profile. What it is doing right now is "
+                    "interrupted, a call or a connection too."), P_("Restart"));
+    } else {
+        mac_run (sp, profile, mode);
+    }
+}
+
+static GtkWidget *
+mac_row_new (SecurityPage *sp, const char *name, const char *title, const char *mode, guint choice)
+{
+    g_autoptr(GtkStringList) labels = gtk_string_list_new (NULL);
+    GtkWidget *row = adw_combo_row_new ();
+
+    for (guint i = 0; i < G_N_ELEMENTS (mac_mode_labels); i++)
+        gtk_string_list_append (labels, g_dpgettext2 (PLINIUS_DOMAIN, MAC_MODE_CONTEXT, mac_mode_labels[i]));
+    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), title);
+    adw_preferences_row_set_use_markup (ADW_PREFERENCES_ROW (row), FALSE);
+    /* The state alone, so that the choice keeps its room; the profile's name on hovering */
+    adw_action_row_set_subtitle (ADW_ACTION_ROW (row), profile_state (mode));
+    gtk_widget_set_tooltip_text (row, name);
+    adw_combo_row_set_model (ADW_COMBO_ROW (row), G_LIST_MODEL (labels));
+    adw_combo_row_set_selected (ADW_COMBO_ROW (row), choice);
+    gtk_widget_set_sensitive (row, !sp->mac_busy);
+    g_object_set_data_full (G_OBJECT (row), "profile", g_strdup (name), g_free);
+    g_object_set_data (G_OBJECT (row), "loaded", GINT_TO_POINTER (mode != NULL));
+    g_signal_connect (row, "notify::selected", G_CALLBACK (mac_selected_cb), sp);
+    g_ptr_array_add (sp->mac_rows, row);
+    return row;
 }
 
 static void
@@ -1751,6 +2026,7 @@ update_mac_page (SecurityPage *sp)
 
     mac_state_read (&m);
     clear_groups (sp->mac_prefs, sp->mac_groups);
+    g_ptr_array_set_size (sp->mac_rows, 0);
 
     group = add_group (sp->mac_prefs, sp->mac_groups, NULL,
                        P_("Access control limits each confined program to what it needs, also when it runs as root: "
@@ -1763,23 +2039,49 @@ update_mac_page (SecurityPage *sp)
         what = P_("None");
     adw_preferences_group_add (group, cc_plinius_text_row_new (P_("In the Kernel"), what));
 
-    if (m.kind == MAC_APPARMOR && m.expected && m.expected[0]) {
+    if (m.kind == MAC_APPARMOR && m.expected && m.expected[0] &&
+        !g_file_test (AA_SET_TOOL, G_FILE_TEST_IS_EXECUTABLE)) {
+        /* An older plinius-apparmor: the modes as they are, nothing to choose */
         group = add_group (sp->mac_prefs, sp->mac_groups, P_("Profiles"),
                            P_("“Logging only”: the profile records what the service does and blocks nothing yet, "
                               "until its rules are complete."));
         for (char **e = m.expected; *e; e++) {
-            const char *mode;
             GtkWidget *row;
 
             if (!**e)
                 continue;
-            mode = g_hash_table_lookup (m.modes, *e);
-            row = cc_plinius_text_row_new (profile_short_name (*e), !mode ? P_("Not loaded")
-                                : g_str_equal (mode, "enforce") ? P_("Enforced")
-                                : g_str_equal (mode, "complain") ? P_("Logging only")
-                                : mode);
+            row = cc_plinius_text_row_new (profile_short_name (*e),
+                                           profile_state (g_hash_table_lookup (m.modes, *e)));
             adw_preferences_row_set_use_markup (ADW_PREFERENCES_ROW (row), FALSE);
             adw_preferences_group_add (group, row);
+        }
+    } else if (m.kind == MAC_APPARMOR && m.expected && m.expected[0]) {
+        g_autoptr(GHashTable) choices = mac_choices_read ();
+        AdwPreferencesGroup *areas[N_AREAS] = { NULL };
+
+        add_group (sp->mac_prefs, sp->mac_groups, P_("Services"),
+                   sp->mac_message ? sp->mac_message
+                   : P_("“Recommended” follows the phone's updates. “On” blocks what a service's rules do not "
+                        "allow, “Learning” only records it, “Off” leaves the service unconfined. "
+                        "A change asks for your PIN."));
+        /* The services in the order of mac_profiles (area by area), the profiles it does not know
+         * last, in the order of the list */
+        for (guint i = 0; i <= G_N_ELEMENTS (mac_profiles); i++) {
+            for (char **e = m.expected; *e; e++) {
+                int area;
+                const char *title;
+
+                if (!**e || (i < G_N_ELEMENTS (mac_profiles) && !g_str_equal (*e, mac_profiles[i].name)))
+                    continue;
+                title = profile_title (*e, &area);
+                if (i == G_N_ELEMENTS (mac_profiles) && area != AREA_OTHER)
+                    continue;
+                if (!areas[area])
+                    areas[area] = add_group (sp->mac_prefs, sp->mac_groups, P_(mac_area_titles[area]), NULL);
+                adw_preferences_group_add (areas[area],
+                                           mac_row_new (sp, *e, title, g_hash_table_lookup (m.modes, *e),
+                                                        GPOINTER_TO_UINT (g_hash_table_lookup (choices, *e))));
+            }
         }
     }
     mac_state_clear (&m);
@@ -2112,6 +2414,7 @@ cc_plinius_security_setup_panel (CcPanel *panel)
     sp->vulnerability_groups = g_ptr_array_new ();
     sp->boot_groups = g_ptr_array_new ();
     sp->mac_groups = g_ptr_array_new ();
+    sp->mac_rows = g_ptr_array_new ();
 
     adw_toolbar_view_add_top_bar (ADW_TOOLBAR_VIEW (toolbar), adw_header_bar_new ());
     adw_toolbar_view_set_content (ADW_TOOLBAR_VIEW (toolbar), build_main_page (sp));

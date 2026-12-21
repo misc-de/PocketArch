@@ -2,8 +2,10 @@
 # system keeps (all of them in the program's root in tmp), the connections from a fake
 # plinius-netlogd (org.plinius.NetLog1, interface from its C source), the known vulnerabilities
 # from cve.json, the boot chain alarm with "Accept Changes" through a fake pkexec, the access
-# control page, and the switch "Forward Between Networks" (plinius-forward-set through a fake
-# pkexec; how the real tool reads its file is checked against its own get()).
+# control page with the mode per service (plinius-apparmor-set through a fake pkexec; how the page
+# reads the owner's choices is checked against plinius-apparmor-load's own choice()), and the
+# switch "Forward Between Networks" (plinius-forward-set through a fake pkexec; how the real tool
+# reads its file is checked against its own get()).
 
 import getpass
 import json
@@ -35,7 +37,9 @@ PATHS = ["/var/lib/plinius-security/lock", "/usr/bin/plinius-encrypt",
          "/sys/kernel/security/apparmor/profiles",
          "/sys/kernel/security/apparmor/policy/profiles",
          "/usr/share/plinius-apparmor/expected", "/etc/pam.d/phosh", "/etc/pacman.conf",
-         "/usr/lib/plinius-forward/plinius-forward-set", "/etc/plinius-forward.conf"]
+         "/usr/lib/plinius-forward/plinius-forward-set", "/etc/plinius-forward.conf",
+         "/etc/plinius-apparmor/modes", "/usr/share/plinius-apparmor/units",
+         "/usr/lib/plinius-apparmor/plinius-apparmor-set"]
 
 GLUE = r'''
 #include "gcc_driver.h"
@@ -398,7 +402,8 @@ def test_access_control(program, gcc_world, system, kw, subtitle, icon):
     assert checks(r.dump("main"))["Access Control"] == (subtitle, icon)
 
 
-def test_access_control_page_lists_the_profiles(program, gcc_world, system):
+def test_access_control_page_lists_the_profiles_of_an_older_package(program, gcc_world, system):
+    # plinius-apparmor without plinius-apparmor-set: the modes, nothing to choose
     access(system, lsm="apparmor\n", expected="plinius.cupsd\nplinius.ofono\nplinius.mm\nother\n",
            profiles="plinius.cupsd (enforce)\nplinius.ofono (complain)\nother (kill)\n")
     netlog(gcc_world)
@@ -1091,3 +1096,260 @@ def test_forward_still_running_when_the_panel_goes(program, gcc_world, system):
                                 dump("busy")])
     assert forward_row(r.dump("busy")) == (True, False)
     assert not r.warnings()
+
+
+# --- Access Control: the mode per service (plinius-apparmor-set) ---
+
+AA_SET = "/usr/lib/plinius-apparmor/plinius-apparmor-set"
+AA_MODES = "/etc/plinius-apparmor/modes"
+AA_UNITS = "/usr/share/plinius-apparmor/units"
+REAL_AA_LOAD = PKG / "pocketarch-apparmor" / "plinius-apparmor-load"
+MODES = ["Recommended", "On", "Learning", "Off"]
+
+
+def aa_tool(system, code=0, stderr=""):
+    """plinius-apparmor-set as the page sees it: appends "NAME MODE" (the last line counts)."""
+    modes = system.root / AA_MODES.lstrip("/")
+    system.write(AA_SET, "#!/bin/sh\n"
+                 f'mkdir -p "{modes.parent}"\n'
+                 f'[ {code} -eq 0 ] && echo "$1 $2" >> "{modes}"\n'
+                 + (f'echo "{stderr}" >&2\n' if stderr else "")
+                 + f"exit {code}\n", 0o755)
+
+
+def aa_system(system, profiles="plinius.cupsd (enforce)\nplinius.ofonod (complain)\nplinius.ssh (enforce)\n",
+              expected="plinius.ssh\nplinius.cupsd\nplinius.ofonod\nplinius.gnss-nmea-bridge\nplinius.new\n",
+              units="cups plinius.cupsd\nofono plinius.ofonod\ngnss-nmea-bridge plinius.gnss-nmea-bridge\n"):
+    access(system, lsm="apparmor\n", profiles=profiles, expected=expected)
+    system.write(AA_UNITS, units)
+    aa_tool(system)
+
+
+def open_mac(*steps):
+    return [settle(), click(type="AdwActionRow", text="Access Control"), settle(), *steps]
+
+
+def mac_page(screen):
+    return screen.within(type="AdwNavigationPage", tag="plinius-access-control")
+
+
+def mac_rows(screen):
+    """{title: (subtitle, choice, sensitive)} of the mode rows"""
+    return {r["text"]: (r["subtitle"], r["selected_text"], r.get("sensitive", True))
+            for r in mac_page(screen).find(type="AdwComboRow")}
+
+
+def test_services_by_area_with_their_mode_and_the_owners_choice(program, gcc_world, system):
+    aa_system(system)
+    system.write(AA_MODES, "plinius.ssh off\nplinius.ssh complain\nplinius.cupsd enforce\nplinius.new kill\n")
+    netlog(gcc_world)
+    r = gcc_world.run(program, open_mac(dump("mac")))
+    page = mac_page(r.dump("mac"))
+    groups = [g.get("text") for g in page.find(type="AdwPreferencesGroup") if g.get("text")]
+    assert groups == ["Services", "Network", "Phone and Messages", "Location", "Remote Access", "Other Services"]
+    assert page.one(type="AdwPreferencesGroup", text="Services")["subtitle"].startswith("“Recommended” follows")
+    assert mac_rows(r.dump("mac")) == {
+        "Printing": ("Enforced", "On", True),
+        "Modem": ("Logging only", "Recommended", True),
+        "Satellite Positioning": ("Not loaded", "Recommended", True),
+        "Secure Shell": ("Enforced", "Learning", True),
+        "new": ("Not loaded", "Recommended", True),
+    }
+    row = page.one(type="AdwComboRow", text="Printing")
+    assert row["items"] == MODES
+    assert row["tooltip"] == "plinius.cupsd"
+    assert not page.has(type="AdwPreferencesGroup", text="Profiles")
+
+
+def real_choice(tmp_path, text, name):
+    conf = tmp_path / "conf"
+    conf.mkdir(exist_ok=True)
+    (conf / "modes").write_text(text)
+    script = (f'conf="{conf}"\n'
+              f'eval "$(sed -n "/^choice() {{/,/^}}/p" "{REAL_AA_LOAD}")"\n'
+              f'choice "{name}"\n')
+    out = subprocess.run(["sh", "-c", script], capture_output=True, text=True, check=True).stdout.strip()
+    return {"": "Recommended", "enforce": "On", "complain": "Learning", "off": "Off"}[out]
+
+
+@pytest.mark.parametrize("text", [
+    "plinius.cupsd off\n", "plinius.cupsd complain", "  plinius.cupsd \t enforce  extra\n",
+    "plinius.cupsd off\nplinius.cupsd\n", "plinius.cupsd off\nplinius.cupsd kill\n",
+    "plinius.cupsdx off\n", "plinius.cupsd OFF\n", "\n\nplinius.cupsd enforce\n\n", "",
+])
+def test_the_page_reads_the_choices_as_the_loader_does(program, gcc_world, system, tmp_path, text):
+    aa_system(system)
+    system.write(AA_MODES, text)
+    netlog(gcc_world)
+    r = gcc_world.run(program, open_mac(dump("mac")))
+    assert mac_rows(r.dump("mac"))["Printing"][1] == real_choice(tmp_path, text, "plinius.cupsd")
+
+
+@pytest.mark.parametrize("item, mode", [("Learning", "complain"), ("Off", "off"), ("On", "enforce")])
+def test_a_choice_runs_the_tool_and_the_page_shows_what_holds(program, gcc_world, system, item, mode):
+    aa_system(system)
+    gcc_world.fake_bin.stub("pkexec", 'sleep 0.3\nexec "$@"')
+    netlog(gcc_world)
+    r = gcc_world.run(program, open_mac(select(item=item, type="AdwComboRow", text="Secure Shell"), settle(),
+                                        dump("busy"), wait_for(type="AdwComboRow", text="Printing", sensitive=True),
+                                        settle(), dump("done")))
+    assert gcc_world.fake_bin.calls("pkexec") == [[str(system.root / AA_SET.lstrip("/")), "plinius.ssh", mode]]
+    # Every row waits while pkexec (and its PIN prompt) runs
+    assert {v[2] for v in mac_rows(r.dump("busy")).values()} == {False}
+    assert mac_rows(r.dump("done"))["Secure Shell"] == ("Enforced", item, True)
+    assert {v[2] for v in mac_rows(r.dump("done")).values()} == {True}
+    assert not r.warnings()
+
+
+def test_recommended_again(program, gcc_world, system):
+    aa_system(system)
+    system.write(AA_MODES, "plinius.cupsd off\n")
+    gcc_world.fake_bin.stub("pkexec", 'exec "$@"')
+    netlog(gcc_world)
+    r = gcc_world.run(program, open_mac(select(item="Recommended", type="AdwComboRow", text="Printing"),
+                                        settle(300), dump("done")))
+    assert gcc_world.fake_bin.calls("pkexec")[0][1:] == ["plinius.cupsd", "recommended"]
+
+
+@pytest.mark.parametrize("code, stderr, message", [
+    (126, "", None),
+    (127, "", "Not changed: not authorized."),
+    (1, "plinius-apparmor-set: cannot write", "Not changed: plinius-apparmor-set: cannot write"),
+    (2, "", "Not changed: ?"),
+])
+def test_a_refused_or_failed_choice_goes_back(program, gcc_world, system, code, stderr, message):
+    aa_system(system)
+    gcc_world.fake_bin.stub("pkexec", f'echo "{stderr}" >&2; exit {code}')
+    netlog(gcc_world)
+    r = gcc_world.run(program, open_mac(select(item="Off", type="AdwComboRow", text="Secure Shell"),
+                                        settle(300), dump("done")))
+    s = r.dump("done")
+    assert mac_rows(s)["Secure Shell"] == ("Enforced", "Recommended", True)
+    subtitle = mac_page(s).one(type="AdwPreferencesGroup", text="Services")["subtitle"]
+    if message:
+        assert subtitle == message
+    else:
+        assert subtitle.startswith("“Recommended” follows")
+
+
+def test_a_choice_without_pkexec(program, gcc_world, system):
+    aa_system(system)
+    netlog(gcc_world)
+    r = gcc_world.run(program, open_mac(select(item="Off", type="AdwComboRow", text="Secure Shell"),
+                                        settle(300), dump("done")))
+    s = r.dump("done")
+    assert mac_rows(s)["Secure Shell"][1] == "Recommended"
+    assert mac_page(s).one(type="AdwPreferencesGroup", text="Services")["subtitle"].startswith("Not changed: ")
+    assert any("Cannot run pkexec" in m["message"] for m in r.messages)
+
+
+def test_the_message_goes_with_the_next_change(program, gcc_world, system):
+    aa_system(system)
+    gcc_world.fake_bin.stub("pkexec", '[ -e "$0.once" ] && exec "$@"; touch "$0.once"; exit 127')
+    netlog(gcc_world)
+    r = gcc_world.run(program, open_mac(select(item="Off", type="AdwComboRow", text="Secure Shell"), settle(300),
+                                        dump("refused"),
+                                        select(item="Off", type="AdwComboRow", text="Secure Shell"), settle(300),
+                                        dump("done")))
+    services = lambda s: mac_page(s).one(type="AdwPreferencesGroup", text="Services")["subtitle"]
+    assert services(r.dump("refused")) == "Not changed: not authorized."
+    assert services(r.dump("done")).startswith("“Recommended” follows")
+    assert mac_rows(r.dump("done"))["Secure Shell"][1] == "Off"
+
+
+def test_enforcing_the_modem_asks_first(program, gcc_world, system):
+    aa_system(system)
+    gcc_world.fake_bin.stub("pkexec", 'exec "$@"')
+    netlog(gcc_world)
+    r = gcc_world.run(program, open_mac(select(item="On", type="AdwComboRow", text="Modem"),
+                                        wait_for(type="AdwAlertDialog"), dump("asked"),
+                                        click(type="GtkButton", text="Cancel"), settle(300), dump("cancelled"),
+                                        select(item="On", type="AdwComboRow", text="Modem"),
+                                        wait_for(type="AdwAlertDialog"),
+                                        click(type="GtkButton", text="Enforce"), settle(300), dump("done")))
+    alert = r.dump("asked").one(type="AdwAlertDialog")
+    assert alert["text"] == "Enforce for the Modem?"
+    assert alert["subtitle"].startswith("Emergency calls run in this service.")
+    assert mac_rows(r.dump("cancelled"))["Modem"][1] == "Recommended"
+    assert gcc_world.fake_bin.calls("pkexec") == [[str(system.root / AA_SET.lstrip("/")), "plinius.ofonod", "enforce"]]
+    assert mac_rows(r.dump("done"))["Modem"][1] == "On"
+    assert not r.warnings()
+
+
+def test_learning_for_the_modem_does_not_ask(program, gcc_world, system):
+    aa_system(system)
+    gcc_world.fake_bin.stub("pkexec", 'exec "$@"')
+    netlog(gcc_world)
+    r = gcc_world.run(program, open_mac(select(item="Learning", type="AdwComboRow", text="Modem"),
+                                        settle(300), dump("done")))
+    assert not r.dump("done").has(type="AdwAlertDialog")
+    assert gcc_world.fake_bin.calls("pkexec")[0][1:] == ["plinius.ofonod", "complain"]
+
+
+def test_a_service_that_ran_without_its_profile_asks_before_it_restarts(program, gcc_world, system):
+    aa_system(system)
+    gcc_world.fake_bin.stub("pkexec", 'exec "$@"')
+    netlog(gcc_world)
+    r = gcc_world.run(program, open_mac(select(item="On", type="AdwComboRow", text="Satellite Positioning"),
+                                        wait_for(type="AdwAlertDialog"), dump("asked"),
+                                        click(type="GtkButton", text="Restart"), settle(300), dump("done")))
+    alert = r.dump("asked").one(type="AdwAlertDialog")
+    assert alert["text"] == "Restart Satellite Positioning?"
+    assert alert["subtitle"].startswith("The service restarts to run in its profile.")
+    assert gcc_world.fake_bin.calls("pkexec")[0][1:] == ["plinius.gnss-nmea-bridge", "enforce"]
+
+
+@pytest.mark.parametrize("row, item", [("Satellite Positioning", "Off"),   # stays out
+                                       ("new", "On"),                       # no system service
+                                       ("Printing", "Learning")])           # loaded: changes in place
+def test_no_restart_question(program, gcc_world, system, row, item):
+    aa_system(system)
+    gcc_world.fake_bin.stub("pkexec", 'exec "$@"')
+    netlog(gcc_world)
+    r = gcc_world.run(program, open_mac(select(item=item, type="AdwComboRow", text=row), settle(300), dump("done")))
+    assert not r.dump("done").has(type="AdwAlertDialog")
+    assert len(gcc_world.fake_bin.calls("pkexec")) == 1
+
+
+def test_without_the_units_list_nothing_restarts(program, gcc_world, system):
+    aa_system(system)
+    system.remove(AA_UNITS)
+    gcc_world.fake_bin.stub("pkexec", 'exec "$@"')
+    netlog(gcc_world)
+    r = gcc_world.run(program, open_mac(select(item="On", type="AdwComboRow", text="Satellite Positioning"),
+                                        settle(300), dump("done")))
+    assert not r.dump("done").has(type="AdwAlertDialog")
+    assert gcc_world.fake_bin.calls("pkexec")[0][1:] == ["plinius.gnss-nmea-bridge", "enforce"]
+
+
+def test_a_dialog_closed_without_an_answer_changes_nothing(program, gcc_world, system):
+    aa_system(system)
+    netlog(gcc_world)
+    r = gcc_world.run(program, open_mac(select(item="On", type="AdwComboRow", text="Modem"),
+                                        wait_for(type="AdwAlertDialog"), {"op": "close_dialog"},
+                                        settle(300), dump("after")))
+    assert gcc_world.fake_bin.calls("pkexec") == []
+    assert mac_rows(r.dump("after"))["Modem"][1] == "Recommended"
+
+
+def test_a_change_still_running_when_the_panel_goes(program, gcc_world, system):
+    aa_system(system)
+    gcc_world.fake_bin.stub("pkexec", "sleep 3")
+    netlog(gcc_world)
+    r = gcc_world.run(program, open_mac(select(item="Off", type="AdwComboRow", text="Secure Shell"), settle(),
+                                        dump("busy")))
+    assert mac_rows(r.dump("busy"))["Secure Shell"][2] is False
+    assert not r.warnings()
+
+
+def test_services_in_the_order_of_their_area(program, gcc_world, system):
+    aa_system(system, expected="plinius.avahi-daemon\nplinius.cupsd\nplinius.dnsfilter\nplinius.wpa_supplicant\n"
+                               "plinius.zzz\nplinius.aaa\n\n")
+    netlog(gcc_world)
+    r = gcc_world.run(program, open_mac(dump("mac")))
+    page = mac_page(r.dump("mac"))
+    network = page.within(type="AdwPreferencesGroup", text="Network")
+    assert [x["text"] for x in network.find(type="AdwComboRow")] == [
+        "Wi-Fi", "DNS Filter", "Network Discovery", "Printing"]
+    other = page.within(type="AdwPreferencesGroup", text="Other Services")
+    assert [x["text"] for x in other.find(type="AdwComboRow")] == ["zzz", "aaa"]

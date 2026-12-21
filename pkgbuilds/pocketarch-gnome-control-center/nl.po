@@ -6122,3 +6122,129 @@ msgstr "%d × %d, %.0f Hz"
 #: cc-plinius-external-display.c
 msgid "Drawn by the processor, slower than Phosh"
 msgstr "Getekend door de processor, trager dan Phosh"
+
+#: cc-plinius-security.c
+msgid "Phone and Messages"
+msgstr "Telefoon en berichten"
+
+#: cc-plinius-security.c
+msgid "Bluetooth and NFC"
+msgstr "Bluetooth en NFC"
+
+#: cc-plinius-security.c
+msgid "Desktop and Sound"
+msgstr "Bureaublad en geluid"
+
+#: cc-plinius-security.c
+msgid "Other Services"
+msgstr "Overige diensten"
+
+#: cc-plinius-security.c
+msgid "Network Discovery"
+msgstr "Netwerkdetectie"
+
+#: cc-plinius-security.c
+msgid "Connection Log"
+msgstr "Verbindingslogboek"
+
+#: cc-plinius-security.c
+msgid "Printing"
+msgstr "Afdrukken"
+
+#: cc-plinius-security.c
+msgid "Modem Bridge"
+msgstr "Modembrug"
+
+#: cc-plinius-security.c
+msgid "Chats"
+msgstr "Chats"
+
+#: cc-plinius-security.c
+msgid "Encrypted Calls"
+msgstr "Versleutelde oproepen"
+
+#: cc-plinius-security.c
+msgid "Bluetooth File Transfer"
+msgstr "Bluetooth-bestandsoverdracht"
+
+#: cc-plinius-security.c
+msgid "Location Service"
+msgstr "Locatiedienst"
+
+#: cc-plinius-security.c
+msgid "Satellite Positioning"
+msgstr "Satellietpositionering"
+
+#: cc-plinius-security.c
+msgid "Secure Shell"
+msgstr "Secure Shell"
+
+#: cc-plinius-security.c
+msgid "Phone Shell"
+msgstr "Telefooninterface"
+
+#: cc-plinius-security.c
+msgid "Assistant Conversations"
+msgstr "Gesprekken van de assistent"
+
+#: cc-plinius-security.c
+msgid "Not changed: not authorized."
+msgstr "Niet gewijzigd: niet gemachtigd."
+
+#: cc-plinius-security.c
+#, c-format
+msgid "Not changed: %s"
+msgstr "Niet gewijzigd: %s"
+
+#: cc-plinius-security.c
+msgid "Enforce for the Modem?"
+msgstr "Bescherming voor de modem inschakelen?"
+
+#: cc-plinius-security.c
+msgid "Emergency calls run in this service. Its rules have not been tried on an emergency call yet: a missing rule could stop one."
+msgstr "Noodoproepen lopen via deze dienst. De regels ervan zijn nog niet bij een noodoproep getest: een ontbrekende regel kan er een tegenhouden."
+
+#: cc-plinius-security.c
+msgid "Enforce"
+msgstr "Inschakelen"
+
+#: cc-plinius-security.c
+#, c-format
+msgid "Restart %s?"
+msgstr "%s herstarten?"
+
+#: cc-plinius-security.c
+msgid "The service restarts to run in its profile. What it is doing right now is interrupted, a call or a connection too."
+msgstr "De dienst start opnieuw om in zijn profiel te draaien. Wat hij nu doet, wordt onderbroken, ook een gesprek of een verbinding."
+
+#: cc-plinius-security.c
+msgid "Restart"
+msgstr "Herstarten"
+
+#: cc-plinius-security.c
+msgid "Services"
+msgstr "Diensten"
+
+#: cc-plinius-security.c
+msgid "“Recommended” follows the phone's updates. “On” blocks what a service's rules do not allow, “Learning” only records it, “Off” leaves the service unconfined. A change asks for your PIN."
+msgstr "„Aanbevolen” volgt de updates van de telefoon. „Aan” blokkeert wat de regels van een dienst niet toestaan, „Leren” legt het alleen vast, „Uit” laat de dienst zonder beperking draaien. Een wijziging vraagt om je pincode."
+
+#: cc-plinius-security.c
+msgctxt "access control mode"
+msgid "Recommended"
+msgstr "Aanbevolen"
+
+#: cc-plinius-security.c
+msgctxt "access control mode"
+msgid "On"
+msgstr "Aan"
+
+#: cc-plinius-security.c
+msgctxt "access control mode"
+msgid "Learning"
+msgstr "Leren"
+
+#: cc-plinius-security.c
+msgctxt "access control mode"
+msgid "Off"
+msgstr "Uit"

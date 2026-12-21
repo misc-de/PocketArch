@@ -6572,3 +6572,129 @@ msgstr ""
 #: cc-plinius-external-display.c
 msgid "Drawn by the processor, slower than Phosh"
 msgstr ""
+
+#: cc-plinius-security.c
+msgid "Phone and Messages"
+msgstr ""
+
+#: cc-plinius-security.c
+msgid "Bluetooth and NFC"
+msgstr ""
+
+#: cc-plinius-security.c
+msgid "Desktop and Sound"
+msgstr ""
+
+#: cc-plinius-security.c
+msgid "Other Services"
+msgstr ""
+
+#: cc-plinius-security.c
+msgid "Network Discovery"
+msgstr ""
+
+#: cc-plinius-security.c
+msgid "Connection Log"
+msgstr ""
+
+#: cc-plinius-security.c
+msgid "Printing"
+msgstr ""
+
+#: cc-plinius-security.c
+msgid "Modem Bridge"
+msgstr ""
+
+#: cc-plinius-security.c
+msgid "Chats"
+msgstr ""
+
+#: cc-plinius-security.c
+msgid "Encrypted Calls"
+msgstr ""
+
+#: cc-plinius-security.c
+msgid "Bluetooth File Transfer"
+msgstr ""
+
+#: cc-plinius-security.c
+msgid "Location Service"
+msgstr ""
+
+#: cc-plinius-security.c
+msgid "Satellite Positioning"
+msgstr ""
+
+#: cc-plinius-security.c
+msgid "Secure Shell"
+msgstr ""
+
+#: cc-plinius-security.c
+msgid "Phone Shell"
+msgstr ""
+
+#: cc-plinius-security.c
+msgid "Assistant Conversations"
+msgstr ""
+
+#: cc-plinius-security.c
+msgid "Not changed: not authorized."
+msgstr ""
+
+#: cc-plinius-security.c
+#, c-format
+msgid "Not changed: %s"
+msgstr ""
+
+#: cc-plinius-security.c
+msgid "Enforce for the Modem?"
+msgstr ""
+
+#: cc-plinius-security.c
+msgid "Emergency calls run in this service. Its rules have not been tried on an emergency call yet: a missing rule could stop one."
+msgstr ""
+
+#: cc-plinius-security.c
+msgid "Enforce"
+msgstr ""
+
+#: cc-plinius-security.c
+#, c-format
+msgid "Restart %s?"
+msgstr ""
+
+#: cc-plinius-security.c
+msgid "The service restarts to run in its profile. What it is doing right now is interrupted, a call or a connection too."
+msgstr ""
+
+#: cc-plinius-security.c
+msgid "Restart"
+msgstr ""
+
+#: cc-plinius-security.c
+msgid "Services"
+msgstr ""
+
+#: cc-plinius-security.c
+msgid "“Recommended” follows the phone's updates. “On” blocks what a service's rules do not allow, “Learning” only records it, “Off” leaves the service unconfined. A change asks for your PIN."
+msgstr ""
+
+#: cc-plinius-security.c
+msgctxt "access control mode"
+msgid "Recommended"
+msgstr ""
+
+#: cc-plinius-security.c
+msgctxt "access control mode"
+msgid "On"
+msgstr ""
+
+#: cc-plinius-security.c
+msgctxt "access control mode"
+msgid "Learning"
+msgstr ""
+
+#: cc-plinius-security.c
+msgctxt "access control mode"
+msgid "Off"
+msgstr ""

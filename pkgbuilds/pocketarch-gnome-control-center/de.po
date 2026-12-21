@@ -6122,3 +6122,129 @@ msgstr "%d × %d, %.0f Hz"
 #: cc-plinius-external-display.c
 msgid "Drawn by the processor, slower than Phosh"
 msgstr "Vom Prozessor gezeichnet, langsamer als Phosh"
+
+#: cc-plinius-security.c
+msgid "Phone and Messages"
+msgstr "Telefon und Nachrichten"
+
+#: cc-plinius-security.c
+msgid "Bluetooth and NFC"
+msgstr "Bluetooth und NFC"
+
+#: cc-plinius-security.c
+msgid "Desktop and Sound"
+msgstr "Oberfläche und Ton"
+
+#: cc-plinius-security.c
+msgid "Other Services"
+msgstr "Weitere Dienste"
+
+#: cc-plinius-security.c
+msgid "Network Discovery"
+msgstr "Netzwerkerkennung"
+
+#: cc-plinius-security.c
+msgid "Connection Log"
+msgstr "Verbindungsprotokoll"
+
+#: cc-plinius-security.c
+msgid "Printing"
+msgstr "Drucken"
+
+#: cc-plinius-security.c
+msgid "Modem Bridge"
+msgstr "Modem-Brücke"
+
+#: cc-plinius-security.c
+msgid "Chats"
+msgstr "Chats"
+
+#: cc-plinius-security.c
+msgid "Encrypted Calls"
+msgstr "Verschlüsselte Anrufe"
+
+#: cc-plinius-security.c
+msgid "Bluetooth File Transfer"
+msgstr "Bluetooth-Dateiübertragung"
+
+#: cc-plinius-security.c
+msgid "Location Service"
+msgstr "Standortdienst"
+
+#: cc-plinius-security.c
+msgid "Satellite Positioning"
+msgstr "Satellitenortung"
+
+#: cc-plinius-security.c
+msgid "Secure Shell"
+msgstr "Secure Shell"
+
+#: cc-plinius-security.c
+msgid "Phone Shell"
+msgstr "Telefonoberfläche"
+
+#: cc-plinius-security.c
+msgid "Assistant Conversations"
+msgstr "Assistent-Gespräche"
+
+#: cc-plinius-security.c
+msgid "Not changed: not authorized."
+msgstr "Nicht geändert: keine Berechtigung."
+
+#: cc-plinius-security.c
+#, c-format
+msgid "Not changed: %s"
+msgstr "Nicht geändert: %s"
+
+#: cc-plinius-security.c
+msgid "Enforce for the Modem?"
+msgstr "Schutz für das Modem einschalten?"
+
+#: cc-plinius-security.c
+msgid "Emergency calls run in this service. Its rules have not been tried on an emergency call yet: a missing rule could stop one."
+msgstr "Notrufe laufen über diesen Dienst. Seine Regeln wurden noch nicht an einem Notruf erprobt: Eine fehlende Regel könnte ihn verhindern."
+
+#: cc-plinius-security.c
+msgid "Enforce"
+msgstr "Einschalten"
+
+#: cc-plinius-security.c
+#, c-format
+msgid "Restart %s?"
+msgstr "%s neu starten?"
+
+#: cc-plinius-security.c
+msgid "The service restarts to run in its profile. What it is doing right now is interrupted, a call or a connection too."
+msgstr "Der Dienst startet neu, um in seinem Profil zu laufen. Was er gerade tut, wird unterbrochen, auch ein Anruf oder eine Verbindung."
+
+#: cc-plinius-security.c
+msgid "Restart"
+msgstr "Neu starten"
+
+#: cc-plinius-security.c
+msgid "Services"
+msgstr "Dienste"
+
+#: cc-plinius-security.c
+msgid "“Recommended” follows the phone's updates. “On” blocks what a service's rules do not allow, “Learning” only records it, “Off” leaves the service unconfined. A change asks for your PIN."
+msgstr "„Empfohlen“ folgt den Updates des Telefons. „An“ blockiert, was die Regeln eines Dienstes nicht erlauben, „Lernen“ hält es nur fest, „Aus“ lässt den Dienst ohne Einschränkung laufen. Eine Änderung fragt nach deiner PIN."
+
+#: cc-plinius-security.c
+msgctxt "access control mode"
+msgid "Recommended"
+msgstr "Empfohlen"
+
+#: cc-plinius-security.c
+msgctxt "access control mode"
+msgid "On"
+msgstr "An"
+
+#: cc-plinius-security.c
+msgctxt "access control mode"
+msgid "Learning"
+msgstr "Lernen"
+
+#: cc-plinius-security.c
+msgctxt "access control mode"
+msgid "Off"
+msgstr "Aus"
