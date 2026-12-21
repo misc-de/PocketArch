@@ -218,11 +218,19 @@ def test_vendor_services_overridden_and_disabled():
     lines = [l.strip() for l in text.splitlines() if l.strip() and not l.startswith("#")]
     blocks = "\n".join(lines).split("service ")[1:]
     services = {b.splitlines()[0]: set(b.splitlines()[1:]) for b in blocks}
-    assert set(services) == {"vendor.per_mgr /vendor/bin/pm-service", "time_daemon /vendor/bin/time_daemon"}
+    assert set(services) == {"time_daemon /vendor/bin/time_daemon"}
     # override replaces the vendor's definition, disabled keeps class_start from it
     assert all({"override", "disabled"} <= options for options in services.values())
     assert ('install -Dm644 halium-services-off.rc "$o/vendor/etc/init/qms.rc"'
             in (CTWO / "PKGBUILD").read_text())
+
+
+def test_peripheral_manager_runs_for_the_radio():
+    # qcrild waits for vendor.qcom.PeripheralManager before it registers the IRadio services, so
+    # no overlay file may take vendor.per_mgr off
+    for rc in CTWO.glob("*.rc"):
+        defs = [l.split()[1] for l in rc.read_text().splitlines() if l.startswith("service ")]
+        assert "vendor.per_mgr" not in defs, rc.name
 
 
 def test_dust_as_on_every_phone():
