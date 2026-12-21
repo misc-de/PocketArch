@@ -364,7 +364,8 @@ def image(prepared, tmp_path_factory):
 def test_pkgbuild_applies_the_patch_last():
     pkgbuild = (HYBRIS / "PKGBUILD").read_text()
     applied = re.findall(r"patch -Np1 -i \.\./(\d{4})-", pkgbuild)
-    assert applied[-1] == "0009" and applied == sorted(applied)
+    # Only 0010 (properties, other files) follows it
+    assert applied[-2:] == ["0009", "0010"] and applied == sorted(applied)
     assert PATCH.name in pkgbuild
 
 

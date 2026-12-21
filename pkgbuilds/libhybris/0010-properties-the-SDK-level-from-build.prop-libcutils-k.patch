@@ -1,0 +1,82 @@
+From 63ef30664cbe8b7da7ad5e4d3c3b09d4a28616b2 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 15:46:55 +0100
+Subject: [PATCH] properties: the SDK level from build.prop, libcutils kept
+ until exit
+
+Every process that starts the linker asked init for ro.build.version.sdk with
+PROP_MSG_GETPROP. Only the patched init before Android 8 answers that; a later
+one logs "sys_prop: invalid command 2" for each of them, and my_property_get
+then read build.prop all the same. Read the property file cache first.
+
+The bionic property functions unloaded libcutils at exit. Under Android 16 a
+library it pulls in has TLS of its own; the linker gives such a module a static
+TLS offset, and unregister_tls_module aborts on unloading it
+(CHECK 'mod.static_offset == SIZE_MAX'), so getprop ended with SIGABRT after
+printing its answer. Keep libcutils loaded until the process ends.
+---
+ hybris/common/hooks.c                 | 10 +++++++++-
+ hybris/properties/hybris_properties.c | 12 ++++--------
+ 2 files changed, 13 insertions(+), 9 deletions(-)
+
+diff --git a/hybris/common/hooks.c b/hybris/common/hooks.c
+index 67bbf31..d706a40 100644
+--- a/hybris/common/hooks.c
++++ b/hybris/common/hooks.c
+@@ -77,6 +77,7 @@
+ extern int my_property_set(const char *key, const char *value);
+ extern int my_property_get(const char *key, char *value, const char *default_value);
+ extern int my_property_list(void (*propfn)(const char *key, const char *value, void *cookie), void *cookie);
++extern char *hybris_propcache_find(const char *key);
+ 
+ #include <hybris/common/hooks.h>
+ 
+@@ -3470,7 +3471,14 @@ static int get_android_sdk_version()
+     // property features which are mandatory now and cannot be stubbed as
+     // previously.
+     char value[PROP_VALUE_MAX];
+-    my_property_get("ro.build.version.sdk", value, LINKER_VERSION_DEFAULT_STRING);
++    // Only a patched init (before Android 8) answers PROP_MSG_GETPROP. Any later one logs
++    // "sys_prop: invalid command 2" for each process that asks, and my_property_get then reads
++    // the value from build.prop all the same: look there first.
++    const char *cached = hybris_propcache_find("ro.build.version.sdk");
++    if (cached && strlen(cached) < sizeof(value))
++        strcpy(value, cached);
++    else
++        my_property_get("ro.build.version.sdk", value, LINKER_VERSION_DEFAULT_STRING);
+ 
+     sdk_version = LINKER_VERSION_DEFAULT;
+     if (strlen(value) > 0) {
+diff --git a/hybris/properties/hybris_properties.c b/hybris/properties/hybris_properties.c
+index 8bee532..c51c3d2 100644
+--- a/hybris/properties/hybris_properties.c
++++ b/hybris/properties/hybris_properties.c
+@@ -35,13 +35,6 @@ extern int my_property_list(void (*propfn)(const char *key, const char *value, v
+ extern int my_property_get(const char *key, char *value, const char *default_value);
+ extern int my_property_set(const char *key, const char *value);
+ 
+-static void unload_libcutils(void)
+-{
+-    if (libcutils) {
+-        android_dlclose(libcutils);
+-    }
+-}
+-
+ #define PROPERTY_DLSYM(func) {*(void **)(&bionic_##func) = (void*)android_dlsym(libcutils, #func); \
+                               if (!bionic_##func) { \
+                                   fprintf(stderr, "failed to load " #func " from bionic libcutils\n"); \
+@@ -56,7 +49,10 @@ static void ensure_bionic_properties_initialized(void)
+             PROPERTY_DLSYM(property_get);
+             PROPERTY_DLSYM(property_set);
+             PROPERTY_DLSYM(property_list);
+-            atexit(unload_libcutils);
++            // libcutils stays loaded until the process ends. Unloading it at exit aborted
++            // (linker_tls.cpp: CHECK 'mod.static_offset == SIZE_MAX') once a library it pulls
++            // in has TLS of its own, as under Android 16: such a module gets a static TLS
++            // offset here, and the linker never unloads those.
+         } else {
+             own_impl = 1;
+             fprintf(stderr, "failed to load bionic libc.so, falling back own property implementation\n");
+-- 
+2.56.1
+

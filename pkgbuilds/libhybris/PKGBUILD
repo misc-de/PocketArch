@@ -2,7 +2,7 @@
 
 pkgname=libhybris
 pkgver=0.1.0.20260624
-pkgrel=13
+pkgrel=14
 pkgdesc="Use Android (bionic) drivers from glibc userspace (upstream, glvnd vendor)"
 arch=(aarch64)
 url="https://github.com/libhybris/libhybris"
@@ -22,6 +22,7 @@ source=(
 	0007-egl-release-the-windows-of-surfaces-that-eglTerminat.patch
 	0008-egl-offer-no-window-configs-whose-buffers-cannot-be-.patch
 	0009-wayland-android_wlegl-buffers-for-a-compositor-on-a-.patch
+	0010-properties-the-SDK-level-from-build.prop-libcutils-k.patch
 	hybris-tls-padding.c
 )
 sha256sums=('SKIP'
@@ -34,6 +35,7 @@ sha256sums=('SKIP'
             '9595c2041ae37257fe7c83e707d44a60b2fc1e120654a9d96dfbebf79e7f94e4'
             '218802a367be761cc20d3fee7bdfba3d4ceedbbec8f6e3bc70b3f7a8c00e6e58'
             '795328f0828df70d9c1a6781db2d991290384b8a3286a8e451e4be109ea31ad3'
+            'b8f9a9ff053ddc0b0cbe2344efe51759d62c7376c04a1ea39caad52080045ba6'
             '35b754c3be546de8cd1288a3bcabacb34853fe2eceee912edc3c91350347d0cd')
 
 prepare() {
@@ -60,6 +62,10 @@ prepare() {
 	# every client buffer, shm ones too, and must get "not mine" instead of a crash; an image of
 	# a client buffer keeps it until the image goes
 	patch -Np1 -i ../0009-wayland-android_wlegl-buffers-for-a-compositor-on-a-.patch
+	# Android 8 and later answer no PROP_MSG_GETPROP ("sys_prop: invalid command 2" from every
+	# process): the SDK level from build.prop; getprop aborted at exit under Android 16 libraries
+	# with TLS when it unloaded libcutils
+	patch -Np1 -i ../0010-properties-the-SDK-level-from-build.prop-libcutils-k.patch
 	cd hybris
 	# test_audio is built with -std=c99, where glibc hides strdup, which the
 	# Halium header system/audio.h uses. GCC >= 14 errors out on implicit
