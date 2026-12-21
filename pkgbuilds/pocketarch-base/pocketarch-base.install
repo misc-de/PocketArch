@@ -21,8 +21,21 @@ _mdns() {
 	fi
 }
 
+# The programs of the desktops for a monitor out of the phone's app grid where they are installed
+# already (plinius-hide-apps-phosh.hook, same list, does it from now on at their updates)
+_monitor_apps=(thunar thunar-settings thunar-bulk-rename xfce4-terminal xfce4-appfinder
+	foot footclient foot-server)
+
+_hide_monitor_apps() {
+	local a
+	for a in "${_monitor_apps[@]}"; do
+		printf 'usr/share/applications/%s.desktop\n' "$a"
+	done | /usr/share/libalpm/scripts/plinius-hide-apps --phosh
+}
+
 _setup() {
 	local f
+	_hide_monitor_apps
 	# image/mkimage.sh wrote the sudo rule for wheel with 0644 up to 2026-11-07; sudo accepts it,
 	# 0440 is what sudo itself installs (Lynis AUTH-9252). Only our root-owned file, never a link.
 	if [[ -f /etc/sudoers.d/wheel && ! -L /etc/sudoers.d/wheel ]] &&

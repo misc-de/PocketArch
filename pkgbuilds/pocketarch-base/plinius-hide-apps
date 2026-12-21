@@ -1,9 +1,21 @@
 #!/bin/sh
-# Sets NoDisplay=true in the launchers named on stdin (paths relative to /, from pacman).
+# Hides the launchers named on stdin (paths relative to /, from pacman) from the app grid.
+# Without an argument everywhere (NoDisplay=true). With --phosh only in Phosh (NotShowIn): the
+# desktops on a monitor (XFCE, labwc, Sway) still list them.
 # The key goes right below [Desktop Entry], because later groups ([Desktop Action ...]) would
-# not hide the app; an existing NoDisplay line is replaced.
+# not hide the app. An existing NoDisplay line is replaced; Phosh joins an existing NotShowIn
+# line, and a second run leaves the file as it is.
+mode=${1:-}
 while read -r target; do
 	f="/$target"
 	[ -f "$f" ] || continue
-	sed -i -e '/^NoDisplay=/d' -e '/^\[Desktop Entry\]$/a NoDisplay=true' "$f"
+	if [ "$mode" = --phosh ]; then
+		if grep -q '^NotShowIn=' "$f"; then
+			sed -i -e '/^NotShowIn=/{/[=;]Phosh;/!{s/;*$/;/;s/$/Phosh;/;s/=;/=/}}' "$f"
+		else
+			sed -i -e '/^\[Desktop Entry\]$/a NotShowIn=Phosh;' "$f"
+		fi
+	else
+		sed -i -e '/^NoDisplay=/d' -e '/^\[Desktop Entry\]$/a NoDisplay=true' "$f"
+	fi
 done

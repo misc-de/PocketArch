@@ -401,6 +401,54 @@ def test_hide_apps(tmp_path, fake_bin):
     assert (apps / "b.desktop").read_text() == "[Desktop Entry]\nNoDisplay=true\nName=B\n"
 
 
+def test_hide_apps_only_in_phosh(tmp_path, fake_bin):
+    apps = tmp_path / "usr/share/applications"
+    apps.mkdir(parents=True)
+    files = {
+        "a.desktop": ("[Desktop Entry]\nName=A\n\n[Desktop Action new]\nName=New\n",
+                      "[Desktop Entry]\nNotShowIn=Phosh;\nName=A\n\n[Desktop Action new]\nName=New\n"),
+        # An existing line keeps its desktops, also without the closing semicolon
+        "b.desktop": ("[Desktop Entry]\nName=B\nNotShowIn=KDE\n",
+                      "[Desktop Entry]\nName=B\nNotShowIn=KDE;Phosh;\n"),
+        "c.desktop": ("[Desktop Entry]\nNotShowIn=\nName=C\n",
+                      "[Desktop Entry]\nNotShowIn=Phosh;\nName=C\n"),
+        # Phosh there already; NoDisplay is not this mode's business
+        "d.desktop": ("[Desktop Entry]\nNotShowIn=Phosh;GNOME;\nNoDisplay=false\n",
+                      "[Desktop Entry]\nNotShowIn=Phosh;GNOME;\nNoDisplay=false\n"),
+        # Not fooled by a desktop whose name ends in Phosh
+        "e.desktop": ("[Desktop Entry]\nNotShowIn=MyPhosh;\n",
+                      "[Desktop Entry]\nNotShowIn=MyPhosh;Phosh;\n"),
+    }
+    for name, (before, _) in files.items():
+        (apps / name).write_text(before)
+    script = copy(tmp_path, "plinius-hide-apps", {'f="/$target"': f'f="{tmp_path}/$target"'})
+    targets = "".join(f"usr/share/applications/{n}\n" for n in [*files, "missing.desktop"])
+    for _ in range(2):  # the second run (the next upgrade) gives the same files
+        r = run(["sh", script, "--phosh"], fake_bin.env(isolated=True), input=targets)
+        assert r.returncode == 0, r.stderr
+        for name, (_, after) in files.items():
+            assert (apps / name).read_text() == after, name
+    assert not (apps / "missing.desktop").exists()
+
+
+def test_monitor_desktop_apps_hook():
+    hook = (BASE / "plinius-hide-apps-phosh.hook").read_text().splitlines()
+    targets = [line.split("=", 1)[1].strip() for line in hook if line.startswith("Target")]
+    assert "Exec = /usr/share/libalpm/scripts/plinius-hide-apps --phosh" in hook
+    assert "When = PostTransaction" in hook and "NeedsTargets" in hook
+    # XFCE's and foot's launchers that Phosh would show (OnlyShowIn=XFCE ones it hides itself)
+    assert targets == [f"usr/share/applications/{n}.desktop" for n in (
+        "thunar", "thunar-settings", "thunar-bulk-rename", "xfce4-terminal", "xfce4-appfinder",
+        "foot", "footclient", "foot-server")]
+    # The install script hides the same ones on phones that have them already
+    install = (BASE / "pocketarch-base.install").read_text()
+    names = install[install.index("_monitor_apps=(") + 15:install.index(")", install.index("_monitor_apps=("))]
+    assert [f"usr/share/applications/{n}.desktop" for n in names.split()] == targets
+    pkgbuild = (BASE / "PKGBUILD").read_text()
+    assert "\tplinius-hide-apps-phosh.hook\n" in pkgbuild
+    assert 'install -Dm644 plinius-hide-apps-phosh.hook -t "$pkgdir/usr/share/libalpm/hooks"' in pkgbuild
+
+
 # --- plinius-udev-reload ---
 
 class UdevReload:
@@ -688,13 +736,18 @@ class DeviceInstall:
         (self.dev / "video0").symlink_to("/dev/null")
         (self.dev / "video9").symlink_to("/dev/null")
         self.firewall = fake_bin.stub("mobile-firewall")
+        # The real hook script, writing below root/
+        self.root = tmp_path / "root"
+        self.hide = copy(tmp_path, "plinius-hide-apps", {'f="/$target"': f'f="{self.root}/$target"'})
+        self.hide.chmod(0o755)
         self.scripts = {
             "pocketarch-base": scriptlet("pocketarch-base", tmp_path, {
                 "/etc/sudoers.d/wheel": self.sudoers,
+                "/usr/share/libalpm/scripts/plinius-hide-apps": self.hide,
                 "/usr/lib/NetworkManager/dispatcher.d/10-plinius-mobile-firewall": self.firewall,
                 "/etc/bash.bashrc": self.bashrc,
                 "/etc/nsswitch.conf": self.nsswitch,
-            }, check_left=("/etc/", "/usr/lib/NetworkManager")),
+            }, check_left=("/etc/", "/usr/lib/NetworkManager", "/usr/share/libalpm")),
             "plinius-device": scriptlet("plinius-device", tmp_path, {
                 "/sys/class/video4linux/* /sys/bus/media/devices/*":
                     f"{self.sys}/class/video4linux/* {self.sys}/bus/media/devices/*",
@@ -717,6 +770,19 @@ class DeviceInstall:
 @pytest.fixture
 def device(tmp_path, fake_bin):
     return DeviceInstall(tmp_path, fake_bin)
+
+
+@pytest.mark.parametrize("func", ["post_install", "post_upgrade"])
+def test_install_hides_monitor_desktop_apps(device, func):
+    apps = device.root / "usr/share/applications"
+    apps.mkdir(parents=True)
+    (apps / "thunar.desktop").write_text("[Desktop Entry]\nName=Thunar\n")
+    (apps / "org.gnome.Console.desktop").write_text("[Desktop Entry]\nName=Console\n")
+    device.call(func)
+    device.call(func)
+    assert (apps / "thunar.desktop").read_text() == "[Desktop Entry]\nNotShowIn=Phosh;\nName=Thunar\n"
+    assert (apps / "org.gnome.Console.desktop").read_text() == "[Desktop Entry]\nName=Console\n"
+    assert sorted(p.name for p in apps.iterdir()) == ["org.gnome.Console.desktop", "thunar.desktop"]
 
 
 def test_install_bashrc_lines_once_and_removed(device):

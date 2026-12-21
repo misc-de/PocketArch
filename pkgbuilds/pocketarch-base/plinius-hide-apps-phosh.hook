@@ -1,0 +1,23 @@
+# Hides the programs of the desktops for a monitor (installed from Settings › External Display)
+# from the phone's app grid: XFCE's terminal, file manager and application finder, foot from
+# labwc and Sway. Those desktops still list them (NotShowIn=Phosh, not NoDisplay). GNOME's
+# launchers are hidden by GNOME itself. Runs on every install and upgrade, because the packages
+# bring back their original launchers; pocketarch-base.install keeps the same list.
+[Trigger]
+Type = Path
+Operation = Install
+Operation = Upgrade
+Target = usr/share/applications/thunar.desktop
+Target = usr/share/applications/thunar-settings.desktop
+Target = usr/share/applications/thunar-bulk-rename.desktop
+Target = usr/share/applications/xfce4-terminal.desktop
+Target = usr/share/applications/xfce4-appfinder.desktop
+Target = usr/share/applications/foot.desktop
+Target = usr/share/applications/footclient.desktop
+Target = usr/share/applications/foot-server.desktop
+
+[Action]
+Description = Hiding the programs of the monitor desktops from the app grid...
+When = PostTransaction
+Exec = /usr/share/libalpm/scripts/plinius-hide-apps --phosh
+NeedsTargets

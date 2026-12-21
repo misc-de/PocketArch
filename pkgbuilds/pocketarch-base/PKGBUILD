@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-base
 pkgver=0.1
-pkgrel=8
+pkgrel=9
 pkgdesc="What every PocketArch phone gets: SSH over USB, session defaults, service sandboxes, hardening and the start of the Halium services"
 arch=(any)
 license=(MIT)
@@ -82,6 +82,7 @@ source=(
 	50-plinius-journald.conf
 	plinius-hide-apps
 	plinius-hide-apps.hook
+	plinius-hide-apps-phosh.hook
 	plinius-udev-reload
 	35-systemd-udev-reload.hook
 	plinius-prompt.sh
@@ -152,8 +153,9 @@ sha256sums=('ba5e6fb7d0b0fa1b4d69cb3aff66f8a416da2da0948a4b59e8304631d0e6753d'
             'dbd6a07020195a9142df38111f4f35bbbab9c759468e3b9090608fed54c4ac96'
             '316f9fac18168cb88d3181a04047a6067b14ec1c0f5f82e34f4a9c2e08411c0f'
             'de366cd74642a3ca215de893fabbe8f1501d97b91b2a7a4f924eae561e87b940'
-            'f40799aee47b8251cfded48ac1ec90fc43d2db4948239b089b33a746618b026e'
+            '4c32e8a9ab13eecc977c35df39903ff7f6cbe9d36076a1d21499136115b8f58a'
             '7660155bc696a5adf03fc0ed01b927b21bf9efaf9a5975ad94cc4dc0c392f24c'
+            'ffe8c61f462dc2adf0024d012d5997f5a056022d37fcc257ef15b550aae10778'
             '92d8d318a1d7305e51699d4be51deb7f1d503791901ba4c5463914ed5d60a3cd'
             '1630fe11de8be795748b5ed3da9a5bde63ba1f617ee4cb775376659a42530d47'
             '260b6c83346cf781e51ba4ed2a20be6aac8488cbd77d2663ba1a650e077bc23b'
@@ -317,6 +319,8 @@ package() {
 	# interface) hidden from the app grid, on every install and upgrade of those packages
 	install -Dm755 plinius-hide-apps -t "$pkgdir/usr/share/libalpm/scripts"
 	install -Dm644 plinius-hide-apps.hook -t "$pkgdir/usr/share/libalpm/hooks"
+	# The programs of the desktops for a monitor (XFCE, labwc, Sway) only out of Phosh's grid
+	install -Dm644 plinius-hide-apps-phosh.hook -t "$pkgdir/usr/share/libalpm/hooks"
 	# Updates that touch udev rules: no error from drivers that refuse "change" (see the script)
 	install -Dm755 plinius-udev-reload -t "$pkgdir/usr/share/libalpm/scripts"
 	install -Dm644 35-systemd-udev-reload.hook -t "$pkgdir/etc/pacman.d/hooks"
