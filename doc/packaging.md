@@ -133,15 +133,16 @@ channel, so that nothing waits unnoticed: the phones themselves report none of i
 - **Updates** (`tools/status.py`): new upstream releases of what we build, forks behind ALARM, and
   every coupled package the channel's approval holds back (`approval`). Phones hold back every
   `-Syu` while one waits, security updates included.
-- **Vulnerabilities:** the Arch security tracker and the kernel list, matched with
+- **Vulnerabilities:** the Arch security tracker and the kernel lists, matched with
   `plinius-cve-update`'s own code against the packages a phone of the channel has: our packages at
   the channel's versions, ALARM packages at the version a phone can get (the mirror's, or the
-  approval's limit when the mirror is past it), from the image selection, all our packages and
-  everything they depend on. Each issue is sorted by what it asks of us: `cve-approval` (the fix is
+  approval's limit when the mirror is past it), from the image selection of every phone
+  (`devices/<codename>/packages`), all our packages and everything they depend on. Every phone's
+  kernel (the `<name>-kernel` package of its list) is checked against its own list. Each issue is sorted by what it asks of us: `cve-approval` (the fix is
   on the mirrors, the approval holds it back: renew the approval), `cve-ours` (one of our packages
   or the upstream version a fork provides is older than the fix), `cve-unassessed` (no fix reaches
   the phone and the issue has no assessment), `kernel-unassessed` (a listed kernel CVE, score 7 and
-  up, without an assessment). Issues assessed as affected or mitigated are only counted.
+  up, without an assessment; one item per CVE, naming every kernel that lists it). Issues assessed as affected or mitigated are only counted.
 
 The result is at `https://repo.pocketarch.eu/security/project/watch.json`; each item keeps the
 time it was first listed. `tools/project-check.py` prints the items not reported before and, once

@@ -6,17 +6,20 @@ Two questions, one list:
   1. Updates (tools/status.py): newer releases of what our packages build from, forks behind
      ALARM, and the packages the channel's approval (pocketarch-freigabe) holds back. Phones
      hold back every -Syu while one waits, security updates included.
-  2. Vulnerabilities: the Arch security tracker and the kernel list matched as a phone matches
+  2. Vulnerabilities: the Arch security tracker and the kernel lists matched as a phone matches
      them (plinius-cve-update), against the packages a phone of the channel has instead of
      installed ones: our packages at the channel's versions, ALARM packages at the version a
      phone can get (the mirror's, or the approval's limit when the mirror is past it), from the
-     image selection, all our packages and everything they depend on.
+     image selection of every phone (devices/<codename>/packages), all our packages and
+     everything they depend on. The kernel lists are those of every phone's kernel (the
+     <name>-kernel package of its list, release "<version>-<name><pkgrel>").
      Each issue is sorted by what it asks of us:
        cve-approval        the fixed version is on the mirrors, the approval holds it back
        cve-ours            our package (or the upstream version our fork provides) is older
                            than the fix
        cve-unassessed      no fix reaches the phone and nobody has assessed the issue
-       kernel-unassessed   a listed kernel CVE (score 7 and up) without an assessment
+       kernel-unassessed   a listed kernel CVE (score 7 and up) without an assessment; one item
+                           per CVE, naming every kernel that lists it
      Issues assessed as affected or mitigated are known: only counted.
 
 Result (OUTPUT, written atomically; "-" prints it):
@@ -54,9 +57,9 @@ KERNEL = SERVER + "/security/kernel/{release}.json"
 CVE_UPDATE = os.path.join(freigabe.ROOT, "pkgbuilds", "pocketarch-security", "plinius-cve-update")
 PACKAGED_ASSESSMENTS = os.path.join(freigabe.ROOT, "pkgbuilds", "pocketarch-security", "assessments.json")
 MKIMAGE = os.path.join(freigabe.ROOT, "image", "mkimage.sh")
-DEVICE_PACKAGES = os.path.join(freigabe.ROOT, "devices", "ansuz", "packages")
+DEVICES = os.path.join(freigabe.ROOT, "devices")
 RECOMMENDED = os.path.join(freigabe.ROOT, "pkgbuilds", "pocketarch-apps", "recommended.list")
-KERNEL_PACKAGE = "plinius-kernel"
+KERNEL_SUFFIX = "-kernel"
 TIMEOUT = 120
 LIMIT = 64 * 1024 * 1024
 # Commit ids in status.py's lines ("HEAD 1a2b3c4d5e past pin ..."): they change as a branch
@@ -124,20 +127,42 @@ def phone_version(name, mirror, limits, vercmp):
     return limit if limit and vercmp(version, limit) > 0 else version
 
 
+def device_lists():
+    """The package lists of the phones (devices/<codename>/packages), by codename."""
+    try:
+        codenames = sorted(os.listdir(DEVICES))
+    except OSError:
+        return []
+    return [path for path in (os.path.join(DEVICES, c, "packages") for c in codenames)
+            if os.path.isfile(path)]
+
+
+def list_names(path):
+    """The package names of a list (one per line, "#" starts a comment); none without the file."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            return [line.split("#", 1)[0].split()[0] for line in f if line.split("#", 1)[0].split()]
+    except OSError:
+        return []
+
+
 def image_selection():
-    """The packages an image installs: image/mkimage.sh's list, the device's, the recommended."""
+    """The packages an image installs: image/mkimage.sh's list, every phone's, the recommended."""
     names = []
     with open(MKIMAGE, encoding="utf-8") as f:
         text = f.read()
     block = re.search(r"^packages=\((.*?)\)$", text, re.S | re.M)
     names += block.group(1).split() if block else []
-    for path in (DEVICE_PACKAGES, RECOMMENDED):
-        try:
-            with open(path, encoding="utf-8") as f:
-                names += [line.split("#", 1)[0].split()[0] for line in f
-                          if line.split("#", 1)[0].split()]
-        except OSError:
-            pass
+    for path in device_lists() + [RECOMMENDED]:
+        names += list_names(path)
+    return names
+
+
+def kernel_packages():
+    """The kernels of the phones: the <name>-kernel packages of their lists, in codename order."""
+    names = []
+    for path in device_lists():
+        names += [n for n in list_names(path) if n.endswith(KERNEL_SUFFIX) and n not in names]
     return names
 
 
@@ -184,14 +209,16 @@ def phone_state(selection, ours, mirror, limits, vercmp):
     return versions, provides
 
 
-def kernel_release(ours):
-    """The release of the channel's kernel ("6.1.195-plinius1"), None without one."""
-    fields = ours.get(KERNEL_PACKAGE)
+def kernel_release(ours, package):
+    """The release of a kernel package in the channel ("6.1.195-plinius1" for plinius-kernel
+    6.1.195-1: its LOCALVERSION is the package's name without "-kernel" and the pkgrel), None
+    without it."""
+    fields = ours.get(package)
     if not fields:
         return None
     version = fields["VERSION"][0].split(":")[-1]
     pkgver, _, pkgrel = version.rpartition("-")
-    return f"{pkgver}-plinius{pkgrel}"
+    return f"{pkgver}-{package[:-len(KERNEL_SUFFIX)]}{pkgrel}"
 
 
 def cve_items(issues, ours, mirror, vercmp):
@@ -230,17 +257,26 @@ def cve_items(issues, ours, mirror, vercmp):
     return result, known
 
 
-def kernel_items(listed):
-    """Items for the listed kernel CVEs nobody has assessed; and the number of assessed ones."""
-    items, known = [], 0
-    for k in listed:
-        if k.get("assessment"):
-            known += 1
-            continue
-        items.append({"id": f"kernel-unassessed:{k['cve']}", "kind": "kernel-unassessed",
-                      "text": f"kernel {k['installed']}: {k['cve']} ({k['score']}, {k['type']}): "
-                              f"{k.get('title') or ''}; fixed in {k['fixed'] or 'no release'}; not assessed"})
-    return items, known
+def kernel_items(kernels):
+    """Items for the listed kernel CVEs nobody has assessed, from [(package, listed), ...]: one
+    per CVE, naming every kernel that lists it (an assessment covers all of them); and the
+    number of assessed ones."""
+    items, known = {}, 0
+    for package, listed in kernels:
+        for k in listed:
+            if k.get("assessment"):
+                known += 1
+                continue
+            item = items.setdefault(k["cve"], {
+                "id": f"kernel-unassessed:{k['cve']}", "kind": "kernel-unassessed", "kernels": [],
+                "detail": f"{k['cve']} ({k['score']}, {k['type']}): {k.get('title') or ''}; "
+                          f"fixed in {k['fixed'] or 'no release'}; not assessed"})
+            item["kernels"].append(f"{package} {k['installed']}")
+    result = []
+    for item in items.values():
+        item["text"] = f"{', '.join(item.pop('kernels'))}: {item.pop('detail')}"
+        result.append(item)
+    return result, known
 
 
 def update_items(ours, mirror, limits, upstream, vercmp):
@@ -292,19 +328,22 @@ def watch(args, previous):
         known += n
     except (OSError, ValueError, TypeError) as e:
         errors.append(f"tracker {args.tracker}: {e}")
-    release = kernel_release(ours)
-    if release is None:
-        errors.append(f"no {KERNEL_PACKAGE} in the channel")
-    else:
+    kernels = []
+    for package in kernel_packages():
+        release = kernel_release(ours, package)
+        if release is None:
+            errors.append(f"no {package} in the channel")
+            continue
         source = args.kernel.format(release=release)
         try:
             listed, _summary = cve.kernel_issues(read_json(source), release.split("-")[0], assessments,
                                                  {e["cve"] for e in extra}, release)
-            found, n = kernel_items(listed)
-            items += found
-            known += n
+            kernels.append((package, listed))
         except (OSError, ValueError, TypeError, AttributeError) as e:
             errors.append(f"kernel list {source}: {e}")
+    found, n = kernel_items(kernels)
+    items += found
+    known += n
 
     now = int(time.time())
     seen = {i.get("id"): i.get("first_seen") for i in (previous or {}).get("items", []) if isinstance(i, dict)}

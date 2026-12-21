@@ -107,9 +107,10 @@ def test_phone_version_is_held_at_the_limit(pw, cve):
 
 def test_image_selection_of_the_tree(pw):
     selection = pw.image_selection()
-    # image/mkimage.sh, devices/ansuz/packages and the recommended apps
+    # image/mkimage.sh, every phone's devices/<codename>/packages and the recommended apps
     assert "pocketarch-phosh" in selection and "base" in selection
     assert "plinius-device" in selection and "plinius-kernel" in selection
+    assert "ctwo-device" in selection and "ctwo-kernel" in selection
     assert not any(name.startswith("#") or not name for name in selection)
 
 
@@ -117,9 +118,27 @@ def test_image_selection_without_lists(pw, tmp_path, monkeypatch):
     mkimage = tmp_path / "mkimage.sh"
     mkimage.write_text("x=1\n")
     monkeypatch.setattr(pw, "MKIMAGE", str(mkimage))
-    monkeypatch.setattr(pw, "DEVICE_PACKAGES", str(tmp_path / "none"))
+    monkeypatch.setattr(pw, "DEVICES", str(tmp_path / "none"))
     monkeypatch.setattr(pw, "RECOMMENDED", str(tmp_path / "none"))
     assert pw.image_selection() == []
+    assert pw.device_lists() == [] and pw.kernel_packages() == []
+
+
+def test_kernel_packages_of_every_phone(pw, tmp_path, monkeypatch):
+    for codename, text in (("b", "b-device\nb-kernel  # its kernel\n"), ("a", "# comment\n\na-kernel\nb-kernel\n"),
+                           ("c", None)):
+        (tmp_path / codename).mkdir()
+        if text is not None:
+            (tmp_path / codename / "packages").write_text(text)
+    (tmp_path / "README.md").write_text("not a phone\n")
+    monkeypatch.setattr(pw, "DEVICES", str(tmp_path))
+    assert pw.device_lists() == [str(tmp_path / "a" / "packages"), str(tmp_path / "b" / "packages")]
+    # In codename order, each once; a phone without a list has none
+    assert pw.kernel_packages() == ["a-kernel", "b-kernel"]
+
+
+def test_kernel_packages_of_the_tree(pw):
+    assert pw.kernel_packages()[:2] == ["plinius-kernel", "ctwo-kernel"]
 
 
 def test_resolve_takes_ours_first_and_follows_dependencies(pw):
@@ -150,9 +169,11 @@ def test_phone_state_like_installed_packages(pw, cve):
 
 
 def test_kernel_release(pw):
-    assert pw.kernel_release({"plinius-kernel": desc("plinius-kernel", "6.1.195-1")}) == "6.1.195-plinius1"
-    assert pw.kernel_release({"plinius-kernel": desc("plinius-kernel", "1:6.1.196-3")}) == "6.1.196-plinius3"
-    assert pw.kernel_release({}) is None
+    ours = {"plinius-kernel": desc("plinius-kernel", "6.1.195-1"), "ctwo-kernel": desc("ctwo-kernel", "6.1.157-2")}
+    assert pw.kernel_release(ours, "plinius-kernel") == "6.1.195-plinius1"
+    assert pw.kernel_release(ours, "ctwo-kernel") == "6.1.157-ctwo2"
+    assert pw.kernel_release({"plinius-kernel": desc("plinius-kernel", "1:6.1.196-3")}, "plinius-kernel") == "6.1.196-plinius3"
+    assert pw.kernel_release({}, "plinius-kernel") is None
 
 
 def issue(package, installed, fixed, assessment=None, cve="CVE-1", group="AVG-1"):
@@ -199,11 +220,28 @@ def test_kernel_items(pw):
               {"cve": "CVE-8", "installed": "6.1.195", "score": 9.1, "type": "remote", "title": None,
                "fixed": None, "assessment": None},
               {"cve": "CVE-7", "assessment": {"status": "mitigated"}}]
-    items, known = pw.kernel_items(listed)
+    items, known = pw.kernel_items([("plinius-kernel", listed)])
     assert known == 1
     assert [i["id"] for i in items] == ["kernel-unassessed:CVE-9", "kernel-unassessed:CVE-8"]
-    assert items[0]["text"] == "kernel 6.1.195: CVE-9 (7.8, local): net: fix; fixed in 6.1.196; not assessed"
-    assert items[1]["text"] == "kernel 6.1.195: CVE-8 (9.1, remote): ; fixed in no release; not assessed"
+    assert items[0]["text"] == "plinius-kernel 6.1.195: CVE-9 (7.8, local): net: fix; fixed in 6.1.196; not assessed"
+    assert items[1]["text"] == "plinius-kernel 6.1.195: CVE-8 (9.1, remote): ; fixed in no release; not assessed"
+    assert pw.kernel_items([]) == ([], 0)
+
+
+def test_kernel_items_of_two_kernels_one_per_cve(pw):
+    plinius = [{"cve": "CVE-9", "installed": "6.1.196", "score": 7.8, "type": "local", "title": "net: fix",
+                "fixed": "6.1.197", "assessment": None}]
+    ctwo = [dict(plinius[0], installed="6.1.157"),
+            {"cve": "CVE-6", "installed": "6.1.157", "score": 7.0, "type": "local", "title": "mm",
+             "fixed": "6.1.170", "assessment": None},
+            {"cve": "CVE-5", "assessment": {"status": "affected"}}]
+    items, known = pw.kernel_items([("plinius-kernel", plinius), ("ctwo-kernel", ctwo)])
+    assert known == 1
+    # The same id as with one kernel: an item seen before stays the same item
+    assert [i["id"] for i in items] == ["kernel-unassessed:CVE-9", "kernel-unassessed:CVE-6"]
+    assert items[0]["text"] == ("plinius-kernel 6.1.196, ctwo-kernel 6.1.157: CVE-9 (7.8, local): net: fix; "
+                                "fixed in 6.1.197; not assessed")
+    assert items[1]["text"] == "ctwo-kernel 6.1.157: CVE-6 (7.0, local): mm; fixed in 6.1.170; not assessed"
 
 
 def test_update_items(pw, cve, monkeypatch):
@@ -275,6 +313,7 @@ def channel(pw, tmp_path, monkeypatch):
     mirror = {"polkit": desc("polkit", "128-3"), "zlib": desc("zlib", "1-1"), "phosh": desc("phosh", "0.59.0-1")}
     monkeypatch.setattr(pw, "mirror_packages", lambda: mirror)
     monkeypatch.setattr(pw, "image_selection", lambda: ["pocketarch-phosh"])
+    monkeypatch.setattr(pw, "kernel_packages", lambda: ["plinius-kernel"])
     tracker = [
         {"name": "AVG-2", "packages": ["polkit"], "status": "Fixed", "severity": "High", "type": "privilege escalation",
          "affected": "128-2", "fixed": "128-3", "issues": ["CVE-2026-2"]},
@@ -340,6 +379,28 @@ def test_watch_without_a_kernel_in_the_channel(pw, channel, capsys):
     pw.main(args_for(channel, "-"))
     result = json.loads(capsys.readouterr().out)
     assert result["errors"] == ["no plinius-kernel in the channel"]
+
+
+def test_watch_checks_the_kernel_of_every_phone(pw, channel, monkeypatch, capsys):
+    monkeypatch.setattr(pw, "kernel_packages", lambda: ["plinius-kernel", "ctwo-kernel", "vienna-kernel"])
+    (channel / "pocketarch.db").write_bytes(database(
+        desc("pocketarch-freigabe", "20261219.1630-2"), desc("plinius-kernel", "6.1.195-1"),
+        desc("ctwo-kernel", "6.1.157-1")))
+    (channel / "6.1.157-ctwo1.json").write_text(json.dumps({"issues": [
+        {"cve": "CVE-2026-9", "title": "net: fix", "fixed": "6.1.196", "branch_fixed": True,
+         "cvss": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H", "score": 7.8},
+        {"cve": "CVE-2026-7", "title": "old", "fixed": "6.1.160", "branch_fixed": True,
+         "cvss": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", "score": 9.8}]}))
+    pw.main(args_for(channel, "-"))
+    result = json.loads(capsys.readouterr().out)
+    # A phone whose kernel the channel does not have yet is named, the others are checked
+    assert result["errors"] == ["no vienna-kernel in the channel"]
+    kernel = {i["id"]: i["text"] for i in result["items"] if i["kind"] == "kernel-unassessed"}
+    assert kernel == {
+        "kernel-unassessed:CVE-2026-9": "plinius-kernel 6.1.195, ctwo-kernel 6.1.157: CVE-2026-9 (7.8, local): "
+                                        "net: fix; fixed in 6.1.196; not assessed",
+        "kernel-unassessed:CVE-2026-7": "ctwo-kernel 6.1.157: CVE-2026-7 (9.8, remote): old; fixed in 6.1.160; "
+                                        "not assessed"}
 
 
 def test_the_cve_update_of_the_tree_matches_as_on_the_phone(cve):
