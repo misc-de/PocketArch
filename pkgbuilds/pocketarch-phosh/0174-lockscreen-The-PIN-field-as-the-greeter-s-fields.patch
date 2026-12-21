@@ -1,0 +1,70 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 10:48:46 +0100
+Subject: [PATCH] lockscreen: The PIN field as the greeter's fields
+
+Upstream draws the PIN and password field without a frame and without a
+background: only the dots show, an empty field cannot be seen at all, on
+a dark background even less. It now looks like the fields of the first
+start (pocketarch-greeter): a dark pill with a thin light edge, 44 px
+high, and a caret. The high contrast variant gets a clear edge instead
+of the dark pill.
+---
+ src/stylesheet/adwaita-hc-light.css |  8 ++++++++
+ src/stylesheet/common.css           | 21 +++++++++++++--------
+ 2 files changed, 21 insertions(+), 8 deletions(-)
+
+diff --git a/src/stylesheet/adwaita-hc-light.css b/src/stylesheet/adwaita-hc-light.css
+index 1d4abc03..937c163d 100644
+--- a/src/stylesheet/adwaita-hc-light.css
++++ b/src/stylesheet/adwaita-hc-light.css
+@@ -59,6 +59,14 @@ phosh-lockscreen cui-call-display label
+   text-shadow: none;
+ }
+ 
++/* The PIN or password field: no dark pill on the light lock screen, a clear edge instead */
++entry.phosh-lockscreen-pin,
++entry.phosh-lockscreen-pin:disabled,
++entry.phosh-lockscreen-pin:focus {
++  background-color: transparent;
++  border: 2px solid @phosh_fg_color;
++}
++
+ #top-bar-bin:not(.p-solid) #top-bar image,
+ phosh-keypad image {
+   -gtk-icon-shadow: none;
+diff --git a/src/stylesheet/common.css b/src/stylesheet/common.css
+index 35ea642d..e4abee00 100644
+--- a/src/stylesheet/common.css
++++ b/src/stylesheet/common.css
+@@ -556,17 +556,22 @@ phosh-lockscreen-bg {
+   padding: 6px;
+ }
+ 
+-.phosh-lockscreen-pin,
+-.phosh-lockscreen-pin:disabled,
+-.phosh-lockscreen-pin:focus {
++/* The PIN or password field as the greeter's fields (pocketarch-greeter: entry.setup-try): a dark
++   pill with a thin light edge, so that it can be seen while it is still empty */
++entry.phosh-lockscreen-pin,
++entry.phosh-lockscreen-pin:disabled,
++entry.phosh-lockscreen-pin:focus {
+   font-size: 20px;
+-  padding: 6px;
+-  border-radius: 12px;
++  min-height: 44px;
++  padding: 0 16px;
++  border-radius: 9999px;
+   color: inherit;
+-  border: none;
+-  box-shadow:none;
++  background-color: rgba(0, 0, 0, 0.35);
++  background-image: none;
++  border: 1px solid rgba(255, 255, 255, 0.12);
++  box-shadow: none;
+   outline: none;
+-  caret-color: transparent;
++  caret-color: currentColor;
+   text-shadow: 1px 1px 1.1px rgba(0, 0, 0, 0.6);
+ }
+ 

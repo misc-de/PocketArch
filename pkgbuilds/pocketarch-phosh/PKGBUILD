@@ -3,7 +3,7 @@
 
 pkgname=pocketarch-phosh
 pkgver=0.59.0
-pkgrel=93
+pkgrel=94
 pkgdesc="Phosh mobile shell with a restart button, NFC, cast and USB switches and settings for the notch, the app overview and the calendar week"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # Debug symbols in a -debug package (ALARM's makepkg.conf has !debug): perf names Phosh's functions
@@ -238,6 +238,7 @@ source=(
 	0171-quick-settings-box-Tiles-up-to-160-pixels-wide.patch
 	0172-torch-manager-Prefer-the-LED-udev-marks-as-the-phone-s-torch.patch
 	0173-top-panel-The-battery-at-the-right-end-feedback-left-of-NFC.patch
+	0174-lockscreen-The-PIN-field-as-the-greeter-s-fields.patch
 	phoc-ini-merge
 )
 sha256sums=('SKIP'
@@ -418,6 +419,7 @@ sha256sums=('SKIP'
 	'a2d345fb305877be20b9a49bed87115982b85132f9fe7638e9ec30046ce18b18'
 	'da495d0161f3035474bb9df7950d6b8ec99e001d94104b8e24e244ff6c6326a1'
 	'3d9d390ff8f194bf76805049431b9b8864f097223797d2b11b71fa642ec56ebf'
+	'61c517954313fb0d83d719dbdc0a30a9fcb0612c00618f1c2fa584a65436ea1b'
 	'f4ee3592e25f6a41fe0f3042097a060c54a09070dd3f6b55edc1905870af3be6')
 
 prepare() {
@@ -863,6 +865,9 @@ prepare() {
 	# Top bar: each status icon has a priority of its own, so the battery stays at the right end
 	# and the vibration icon comes left of location and NFC
 	patch -d phosh -Np1 -i "$srcdir/0173-top-panel-The-battery-at-the-right-end-feedback-left-of-NFC.patch"
+	# Lock screen: the PIN and password field as the greeter's fields, a dark pill with a light edge
+	# that can be seen while it is still empty
+	patch -d phosh -Np1 -i "$srcdir/0174-lockscreen-The-PIN-field-as-the-greeter-s-fields.patch"
 	# German: "WiFi" instead of "WLAN" in Phosh's own translation (msgstr lines only)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' phosh/po/de.po
 }
