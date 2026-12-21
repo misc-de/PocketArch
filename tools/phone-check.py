@@ -526,20 +526,55 @@ def check_audio(phone):
     return OK, "speaker, earpiece and microphone in PipeWire"
 
 
+ABS_MT_POSITION_X, ABS_MT_POSITION_Y = 0x35, 0x36
+
+
+def input_devices():
+    """(name, {bitmap: set of bits}) of each input device in /proc/bus/input/devices; a bitmap
+    there is hex words, the highest first, each as wide as a long (64 bits on the phone)"""
+    for block in read(f"{PROC}/bus/input/devices", "").split("\n\n"):
+        name, bits = None, {}
+        for line in block.splitlines():
+            if line.startswith('N: Name="'):
+                name = line[len('N: Name="'):].rstrip('"')
+            elif line.startswith("B: ") and "=" in line:
+                key, value = line[3:].split("=", 1)
+                words = value.split()
+                bits[key] = {64 * i + b for i, w in enumerate(reversed(words))
+                             for b in range(64) if int(w, 16) >> b & 1}
+        if name is not None:
+            yield name, bits
+
+
+def backlight():
+    """(name, brightness, maximum) of the panel's light: the LED the Plinius's driver offers, or
+    the first of the backlight class (the Edge 50 Ultra's panel0-backlight)"""
+    places = [f"{SYS}/class/leds/lcd-backlight"]
+    try:
+        places += sorted(f"{SYS}/class/backlight/{n}" for n in os.listdir(f"{SYS}/class/backlight"))
+    except OSError:
+        pass
+    for place in places:
+        level, top = read(f"{place}/brightness"), read(f"{place}/max_brightness")
+        if level is not None and top is not None:
+            return os.path.basename(place), int(level), int(top)
+    return None
+
+
 def check_display(phone):
     problems, parts = [], []
-    devices = read(f"{PROC}/bus/input/devices", "")
-    if 'N: Name="fts_ts"' not in devices:
-        problems.append("no touchscreen (fts_ts)")
-    level = read(f"{SYS}/class/leds/lcd-backlight/brightness")
-    top = read(f"{SYS}/class/leds/lcd-backlight/max_brightness")
-    if level is None or top is None:
-        problems.append("no backlight (lcd-backlight)")
+    touch = [n for n, bits in input_devices()
+             if {ABS_MT_POSITION_X, ABS_MT_POSITION_Y} <= bits.get("ABS", set())]
+    if not touch:
+        problems.append("no touchscreen (no multi-touch input device)")
+    light = backlight()
+    if light is None:
+        problems.append("no backlight (lcd-backlight or backlight class)")
     else:
-        parts.append(f"backlight {int(level)}/{int(top)}" if int(level) else "screen off")
+        parts.append(f"backlight {light[1]}/{light[2]}" if light[1] else "screen off")
     if problems:
         return FAIL, "; ".join(problems)
-    return OK, "touchscreen, " + ", ".join(parts)
+    return OK, f"touchscreen ({touch[0]}), " + ", ".join(parts)
 
 
 # Run as the session user in a python3 of its own: a context on a 16x16 pbuffer (nothing on the
@@ -860,6 +895,9 @@ def check_face(phone):
         return OK, "face unlock service running"
     if "org.plinius.Face" in phone.bus_names(activatable=True):
         return OK, "face unlock service starts on demand"
+    # mt6878-face: a phone without it has no face unlock of ours
+    if not os.path.exists(f"{USR}/bin/plinius-faced"):
+        return SKIP, "no face unlock on this phone"
     return FAIL, "face unlock service missing (org.plinius.Face)"
 
 
@@ -882,8 +920,11 @@ def check_torch(phone):
 
 
 def check_vibration(phone):
-    if not os.path.isdir(f"{SYS}/class/leds/vibrator"):
-        return FAIL, "no vibration motor (leds/vibrator)"
+    # The Plinius's motor as an LED; elsewhere a force-feedback input device that feedbackd
+    # drives (the Edge 50 Ultra's vibrator-ff-bridge, over Android's vibrator HAL)
+    rumble = [n for n, bits in input_devices() if bits.get("FF")]
+    if not os.path.isdir(f"{SYS}/class/leds/vibrator") and not rumble:
+        return FAIL, "no vibration motor (leds/vibrator or force-feedback device)"
     if not phone.user:
         return OK, "motor present"
     if "org.sigxcpu.Feedback" not in phone.bus_names(user=True):

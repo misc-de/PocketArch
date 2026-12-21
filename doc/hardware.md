@@ -287,6 +287,16 @@ turns its 10 levels into the torch current of both subdevices.
 - Snapshot's flash button lights the same LED through logind's `Session.SetBrightness`: a lamp while
   a back camera is shown, or full light shortly before a photo. No high-current flash pulse.
 
+On the Motorola Edge 50 Ultra Qualcomm's flash driver (`leds-qti-flash`) offers LED class devices,
+but none lights the torch alone: each channel takes its torch current in mA (`led:torch_N`), and a
+switch (`led:switch_N`) lights the channels of its mask. `ctwo-device` starts `plinius-torch` with
+`--switch led:switch_2 --channel led:torch_0 --channel led:torch_1`, the channels the camera driver
+uses, at the same 98.9 mA cap. Writing 0 detaches an LED's trigger, and the camera driver flashes
+through these triggers, so the daemon sets each one back after switching off. Phosh took the first
+of these LEDs (`led:flash_0`); with `pocketarch-phosh` 0172 it takes the LED udev marks with
+`PHOSH_TORCH=1` first, which `pocketarch-torch` sets on `white:torch`. uleds is built into the
+Ultra's kernel (`CONFIG_LEDS_USER=y` in `ctwo-kernel`).
+
 ## Video decoding and encoding
 
 `mt6878-vdec` adds GStreamer elements of rank primary + 2, which `playbin` picks by itself:

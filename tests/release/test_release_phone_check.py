@@ -184,8 +184,10 @@ class FakePhone:
             for name, value in files.items():
                 (sysfs / led / name).write_text(value + "\n")
         (tmp_path / "proc/bus/input").mkdir(parents=True)
-        (tmp_path / "proc/bus/input/devices").write_text(
-            'I: Bus=0000\nN: Name="gpio-keys"\n\nN: Name="fts_ts"\n')
+        # gpio-keys, and a touchscreen with the multi-touch axes (ABS_MT_POSITION_X/Y, bits
+        # 53/54; the Edge 50 Ultra's goodix_ts gives the same bitmap)
+        (tmp_path / "proc/bus/input").joinpath("devices").write_text(
+            'I: Bus=0000\nN: Name="gpio-keys"\nB: EV=3\n\nN: Name="fts_ts"\nB: ABS=2e1800000000003\n')
 
     # the real Phone's helpers, on this run()
     def busctl(self, *args, user=False):
@@ -265,7 +267,7 @@ def test_healthy_phone_passes_every_check(pc, phone):
         "accelerometer, light sensor, proximity sensor; light 21 lux"
     assert by_name["camera"]["message"] == "2 cameras in CameraService, bridge running, 1 in use"
     assert by_name["fingerprint"]["message"] == "reader present, 2 finger(s) enrolled"
-    assert by_name["display"]["message"] == "touchscreen, backlight 82/259"
+    assert by_name["display"]["message"] == "touchscreen (fts_ts), backlight 82/259"
     assert by_name["torch"]["message"] == "torch LED with 10 levels"
     assert by_name["keyboard"]["message"] == "keyboard running, microphone key on"
     assert by_name["android"]["message"] == \
@@ -645,12 +647,32 @@ def test_audio(pc, phone):
 
 
 def test_display(pc, phone, tmp_path):
+    assert pc.check_display(phone) == ("ok", "touchscreen (fts_ts), backlight 82/259")
     (tmp_path / "sys/class/leds/lcd-backlight/brightness").write_text("0\n")
-    assert pc.check_display(phone) == ("ok", "touchscreen, screen off")
-    (tmp_path / "proc/bus/input/devices").write_text('N: Name="gpio-keys"\n')
+    assert pc.check_display(phone) == ("ok", "touchscreen (fts_ts), screen off")
+    # single-touch axes only (ABS_X/Y), a name alone: no touchscreen
+    (tmp_path / "proc/bus/input/devices").write_text(
+        'N: Name="gpio-keys"\n\nN: Name="fts_ts"\nB: ABS=3\n\nN: Name="pen"\nB: ABS=20000000000000 0\n\n'
+        'B: ABS=60000000000000\n')
     (tmp_path / "sys/class/leds/lcd-backlight/max_brightness").unlink()
-    assert pc.check_display(phone) == ("fail", "no touchscreen (fts_ts); no backlight "
-                                               "(lcd-backlight)")
+    assert pc.check_display(phone) == ("fail", "no touchscreen (no multi-touch input device); no "
+                                               "backlight (lcd-backlight or backlight class)")
+
+
+def test_display_of_the_edge_50_ultra(pc, phone, tmp_path):
+    # Its touchscreen as another one in the list, its panel's light in the backlight class
+    (tmp_path / "proc/bus/input/devices").write_text(
+        'N: Name="gpio-keys"\nB: KEY=3 0\n\nN: Name="goodix_ts"\nB: PROP=2\nB: ABS=2e1800000000003\n')
+    import shutil
+    shutil.rmtree(tmp_path / "sys/class/leds/lcd-backlight")
+    for name, level in (("zz-other", "1"), ("panel0-backlight", "646")):
+        light = tmp_path / "sys/class/backlight" / name
+        light.mkdir(parents=True)
+        (light / "brightness").write_text(level + "\n")
+        (light / "max_brightness").write_text("16248\n")
+    # one without a maximum is passed over
+    (tmp_path / "sys/class/backlight/a-broken").mkdir()
+    assert pc.check_display(phone) == ("ok", "touchscreen (goodix_ts), backlight 646/16248")
 
 
 
@@ -1082,7 +1104,7 @@ def test_battery(pc, phone):
     assert pc.check_battery(phone) == ("fail", "UPower sees no battery")
 
 
-def test_fingerprint_and_face(pc, phone):
+def test_fingerprint_and_face(pc, phone, tmp_path):
     phone.user = ""
     assert pc.check_fingerprint(phone) == ("ok", "reader present")
     phone.fprint_devices = []
@@ -1092,6 +1114,11 @@ def test_fingerprint_and_face(pc, phone):
     phone.system_names.remove("org.plinius.Face")
     assert pc.check_face(phone) == ("ok", "face unlock service starts on demand")
     phone.activatable_names.remove("org.plinius.Face")
+    # a phone without mt6878-face (the Edge 50 Ultra) has none to miss
+    assert pc.check_face(phone) == ("skip", "no face unlock on this phone")
+    faced = tmp_path / "usr/bin/plinius-faced"
+    faced.parent.mkdir(parents=True, exist_ok=True)
+    faced.write_text("")
     assert pc.check_face(phone) == ("fail", "face unlock service missing (org.plinius.Face)")
 
 
@@ -1118,7 +1145,14 @@ def test_torch_and_vibration(pc, phone, tmp_path):
     assert pc.check_vibration(phone) == ("ok", "motor present")
     (tmp_path / "sys/class/leds/vibrator/activate").unlink()
     (tmp_path / "sys/class/leds/vibrator").rmdir()
-    assert pc.check_vibration(phone) == ("fail", "no vibration motor (leds/vibrator)")
+    assert pc.check_vibration(phone) == ("fail", "no vibration motor (leds/vibrator or "
+                                                 "force-feedback device)")
+    # The Edge 50 Ultra: a force-feedback input device (vibrator-ff-bridge) in place of the LED
+    devices = tmp_path / "proc/bus/input/devices"
+    devices.write_text(devices.read_text() + '\nN: Name="vibrator-ff-bridge"\nB: FF=11f030000 0\n')
+    assert pc.check_vibration(phone) == ("ok", "motor present")
+    devices.write_text(devices.read_text().replace("B: FF=11f030000 0", "B: FF=0"))
+    assert pc.check_vibration(phone)[0] == "fail"
 
 
 def test_clock(pc, phone):
