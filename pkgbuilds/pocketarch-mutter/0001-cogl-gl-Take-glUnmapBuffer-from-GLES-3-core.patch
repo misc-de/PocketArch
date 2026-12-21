@@ -1,0 +1,40 @@
+From 149ec1cb48b2500b5e5123ab2ddaffd48b992e93 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 19:24:58 +0100
+Subject: [PATCH] cogl/gl: Take glUnmapBuffer from GLES 3 core
+
+glMapBufferRange comes from GLES 3 core (map_region), and with it Cogl maps
+buffers for writing. glUnmapBuffer, which ends every mapping, was only taken
+from GL_OES_mapbuffer, which a GLES 3 driver need not list: the Adreno driver
+(OpenGL ES 3.2, through libhybris) does not. The pointer stayed NULL, and the
+first unmap of a buffer crashed gnome-shell.
+
+Give glUnmapBuffer a feature of its own that GLES 3 provides in core and
+that otherwise comes from the same extensions as glMapBuffer.
+---
+ cogl/cogl/gl-prototypes/cogl-all-functions.h | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/cogl/cogl/gl-prototypes/cogl-all-functions.h b/cogl/cogl/gl-prototypes/cogl-all-functions.h
+index 0569430..6c3ac07 100644
+--- a/cogl/cogl/gl-prototypes/cogl-all-functions.h
++++ b/cogl/cogl/gl-prototypes/cogl-all-functions.h
+@@ -101,6 +101,15 @@ COGL_EXT_BEGIN (map_vbos, 1, 5,
+ COGL_EXT_FUNCTION (void *, glMapBuffer,
+                    (GLenum		 target,
+                     GLenum		 access))
++COGL_EXT_END ()
++
++/* glUnmapBuffer also ends a glMapBufferRange, which is core in GLES 3
++   (map_region): there it is core too, and a driver need not list
++   GL_OES_mapbuffer */
++COGL_EXT_BEGIN (unmap_buffer, 1, 5,
++                COGL_EXT_IN_GLES3,
++                "ARB\0OES\0",
++                "vertex_buffer_object\0mapbuffer\0")
+ COGL_EXT_FUNCTION (GLboolean, glUnmapBuffer,
+                    (GLenum		 target))
+ COGL_EXT_END ()
+-- 
+2.56.1
+

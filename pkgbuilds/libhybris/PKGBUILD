@@ -2,7 +2,7 @@
 
 pkgname=libhybris
 pkgver=0.1.0.20260624
-pkgrel=14
+pkgrel=15
 pkgdesc="Use Android (bionic) drivers from glibc userspace (upstream, glvnd vendor)"
 arch=(aarch64)
 url="https://github.com/libhybris/libhybris"
@@ -23,6 +23,7 @@ source=(
 	0008-egl-offer-no-window-configs-whose-buffers-cannot-be-.patch
 	0009-wayland-android_wlegl-buffers-for-a-compositor-on-a-.patch
 	0010-properties-the-SDK-level-from-build.prop-libcutils-k.patch
+	0011-hooks-Android-exit-time-destructors-only-when-a-libr.patch
 	hybris-tls-padding.c
 )
 sha256sums=('SKIP'
@@ -36,6 +37,7 @@ sha256sums=('SKIP'
             '218802a367be761cc20d3fee7bdfba3d4ceedbbec8f6e3bc70b3f7a8c00e6e58'
             '795328f0828df70d9c1a6781db2d991290384b8a3286a8e451e4be109ea31ad3'
             'b8f9a9ff053ddc0b0cbe2344efe51759d62c7376c04a1ea39caad52080045ba6'
+            '3873d53141ad6a6891bbff59539fc4ac79624ae83e2d294e68852bb78c949af9'
             '35b754c3be546de8cd1288a3bcabacb34853fe2eceee912edc3c91350347d0cd')
 
 prepare() {
@@ -66,6 +68,10 @@ prepare() {
 	# process): the SDK level from build.prop; getprop aborted at exit under Android 16 libraries
 	# with TLS when it unloaded libcutils
 	patch -Np1 -i ../0010-properties-the-SDK-level-from-build.prop-libcutils-k.patch
+	# Destructors of Android libraries ran at exit in glibc's order: the Adreno driver then called
+	# into freed objects of libllvm-qgl (gnome-shell spun at 100 % after shutting down, short GL
+	# programs aborted). They run only when the linker unloads a library
+	patch -Np1 -i ../0011-hooks-Android-exit-time-destructors-only-when-a-libr.patch
 	cd hybris
 	# test_audio is built with -std=c99, where glibc hides strdup, which the
 	# Halium header system/audio.h uses. GCC >= 14 errors out on implicit

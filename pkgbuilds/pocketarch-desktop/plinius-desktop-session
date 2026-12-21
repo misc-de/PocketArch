@@ -102,8 +102,6 @@ XSESSION_CONFIG = "/usr/share/plinius-desktop/xsession"
 # Without WAYLAND_DISPLAY GTK still tries wayland-0 first: the toolkits are told X11
 X11_ENV = {"GDK_BACKEND": "x11", "QT_QPA_PLATFORM": "xcb", "SDL_VIDEODRIVER": "x11",
            "CLUTTER_BACKEND": "x11"}
-# A nested shell renders with Mesa: gnome-shell crashes on the GL of libhybris
-NESTED_ENV = {"__EGL_VENDOR_LIBRARY_FILENAMES": "/usr/share/glvnd/egl_vendor.d/50_mesa.json"}
 # Puts the nested shell's window fullscreen on the monitor; how long it waits for the window
 FULLSCREEN_TOOL = "/usr/lib/plinius-desktop/plinius-desktop-fullscreen"
 FULLSCREEN_WAIT = 60
@@ -455,7 +453,6 @@ class Session:
         its own: it would take the names Phosh has on the phone's bus. The window goes
         fullscreen on the monitor when it comes."""
         env = dict(os.environ)
-        env.update(NESTED_ENV)
         env.update(XDG_SESSION_DESKTOP=session["name"], DESKTOP_SESSION=session["name"],
                    XDG_CURRENT_DESKTOP=session["desktop_names"])
         log("session", session["name"], "nested")

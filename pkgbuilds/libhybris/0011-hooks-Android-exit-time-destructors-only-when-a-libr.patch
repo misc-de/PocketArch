@@ -1,0 +1,105 @@
+From c1ed19d88fc645798017292044817c74202f8c4f Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 19:23:15 +0100
+Subject: [PATCH] hooks: Android exit-time destructors only when a library
+ unloads
+
+Android libraries register the destructors of their static objects (and
+atexit() handlers) with __cxa_atexit, which went straight to glibc's. glibc's
+exit() then ran them in an order of its own, mixed with those of the glibc
+side, while threads of the driver could still be at work. On the Edge 50
+Ultra the Adreno driver destroyed an EsxMutex at exit that called into
+libllvm-qgl, whose objects its own destructors had already freed: gnome-shell
+spun in pthread_rwlock_wrlock on freed memory for good after it shut down,
+and a short GL program that left without eglTerminate ended with SIGABRT.
+
+Run them only when the linker unloads the library: its fini array calls
+__cxa_finalize with the library's handle. At the end of the process the
+kernel frees what they would.
+---
+ hybris/common/hooks.c | 62 +++++++++++++++++++++++++++++++++++++++++--
+ 1 file changed, 60 insertions(+), 2 deletions(-)
+
+diff --git a/hybris/common/hooks.c b/hybris/common/hooks.c
+index d706a40..d782261 100644
+--- a/hybris/common/hooks.c
++++ b/hybris/common/hooks.c
+@@ -2451,6 +2451,64 @@ static void __dtor_wrapper(void *obj) {
+     free(wrapped);
+ }
+ 
++/*
++ * Destructors that Android libraries register with __cxa_atexit (their static C++ objects,
++ * atexit()) run when the linker unloads the library: its fini array calls __cxa_finalize with
++ * the library's handle. They do not run when the process exits. glibc's exit() would call
++ * them in an order of its own, mixed with those of the glibc side, after threads of the
++ * driver may still be at work: the Adreno driver then destroyed an EsxMutex that called into
++ * libllvm-qgl, whose objects its own destructors had already freed. The process spun in
++ * pthread_rwlock_wrlock on freed memory for good (gnome-shell after logging out) or ended
++ * with SIGABRT. The kernel frees what the process holds at its end.
++ */
++struct __android_exit_dtor {
++    void (*func)(void *);
++    void *arg;
++};
++
++static __thread int __android_finalizing;
++
++static void __android_exit_dtor_run(void *obj)
++{
++    struct __android_exit_dtor *dtor = obj;
++
++    if (__android_finalizing)
++        dtor->func(dtor->arg);
++    free(dtor);
++}
++
++static int _hybris_hook___cxa_atexit(void (*func)(void *), void *arg, void *dso)
++{
++    struct __android_exit_dtor *dtor;
++    int ret;
++
++    TRACE_HOOK("func %p arg %p dso %p", func, arg, dso);
++
++    dtor = malloc(sizeof(*dtor));
++    if (dtor == NULL)
++        return -1;
++    dtor->func = func;
++    dtor->arg = arg;
++    ret = __cxa_atexit(__android_exit_dtor_run, dtor, dso);
++    if (ret != 0)
++        free(dtor);
++    return ret;
++}
++
++static void _hybris_hook___cxa_finalize(void *dso)
++{
++    TRACE_HOOK("dso %p", dso);
++
++    /* Without a handle it means every destructor of the process: the exit, not an unload */
++    if (dso == NULL) {
++        __cxa_finalize(dso);
++        return;
++    }
++    __android_finalizing++;
++    __cxa_finalize(dso);
++    __android_finalizing--;
++}
++
+ extern const void * const __dso_handle;
+ 
+ static int _hybris_hook___cxa_thread_atexit(void (*dtor)(void *), void *obj,
+@@ -3261,8 +3319,8 @@ static struct _hook hooks_common[] = {
+     /* grp.h */
+     HOOK_DIRECT_NO_DEBUG(getgrgid),
+     /* C++ ABI */
+-    HOOK_DIRECT_NO_DEBUG(__cxa_atexit),
+-    HOOK_DIRECT_NO_DEBUG(__cxa_finalize),
++    HOOK_INDIRECT(__cxa_atexit),
++    HOOK_INDIRECT(__cxa_finalize),
+     HOOK_INDIRECT(__cxa_thread_atexit),
+     /* sys/prctl.h */
+     HOOK_INDIRECT(prctl),
+-- 
+2.56.1
+

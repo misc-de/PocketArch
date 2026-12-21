@@ -1,0 +1,135 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+# Based on Arch's mutter (Jan Alexander Steffens (heftig) <heftig@archlinux.org>, Fabian Bornschein <fabiscafe@archlinux.org>)
+
+pkgname=pocketarch-mutter
+pkgver=51.2
+pkgrel=1
+pkgdesc="Window manager and compositor for GNOME, with buffer mappings of OpenGL ES 3 drivers that do not list GL_OES_mapbuffer"
+url="https://gitlab.gnome.org/GNOME/mutter"
+arch=(aarch64)
+license=(GPL-2.0-or-later)
+# As Arch's mutter
+depends=(
+	at-spi2-core
+	cairo
+	colord
+	dconf
+	egl-wayland
+	fontconfig
+	fribidi
+	gdk-pixbuf2
+	glib2
+	glibc
+	glycin
+	gnome-desktop-4
+	gnome-settings-daemon
+	graphene
+	gsettings-desktop-schemas
+	gtk4
+	harfbuzz
+	iio-sensor-proxy
+	lcms2
+	libcanberra
+	libcolord
+	libdisplay-info
+	libdrm
+	libei
+	libgcc
+	libgirepository
+	libglvnd
+	libgudev
+	libinput
+	libpipewire
+	libsysprof-capture
+	libwacom
+	libx11
+	libxau
+	libxcb
+	libxcomposite
+	libxcursor
+	libxdamage
+	libxext
+	libxfixes
+	libxi
+	libxinerama
+	libxkbcommon
+	libxrandr
+	mesa
+	pango
+	pipewire
+	pixman
+	python
+	python-argcomplete
+	python-dbus
+	python-gobject
+	startup-notification
+	systemd-libs
+	wayland
+	xorg-xwayland
+)
+# As Arch's, without what the documentation needs
+makedepends=(
+	bash-completion
+	git
+	glib2-devel
+	gobject-introspection
+	meson
+	python-docutils
+	sysprof
+	wayland-protocols
+)
+optdepends=(
+	'bash-completion: Bash completions for gdctl'
+	'mutter-devkit: Mutter SDK, "MDK"'
+)
+provides=(
+	"mutter=$pkgver"
+	libmutter-51.so
+)
+conflicts=(mutter)
+# An update takes pocketarch-mutter in place of mutter by itself: a plain conflict asks "Remove
+# mutter?", which --noconfirm (plinius-pkg) answers with no, and the whole update stops
+replaces=(mutter)
+source=(
+	# Mutter tags use SSH signatures which makepkg doesn't understand
+	"git+$url.git#tag=${pkgver/[a-z]/.&}"
+	"git+https://gitlab.gnome.org/GNOME/gvdb.git#commit=b54bc5da25127ef416858a3ad92e57159ff565b3"
+	0001-cogl-gl-Take-glUnmapBuffer-from-GLES-3-core.patch
+)
+b2sums=('b5d7a1cab2f2b244dd0e5383893dfb0a86652cccf3a3ec004d36636e4bdd9251dc30606ad3cc783c0052850c0d9e7467b537e3b7464de7ebf2d11331e6fd0b53'
+        'f989bc2ceb52aad3c6a23c439df3bbc672bc11d561a247d19971d30cc85ed5d42295de40f8e55b13404ed32aa44f12307c9f5b470f2e288d1c9c8329255c43bf'
+        '5b8847eb414f7612227ebf68fa2e52f7082095b1464abe8f966e2b5f36aef8996ea9883b82c5c3409111d3fe1740829b8d50e1292364b39cd77294909b652044')
+
+prepare() {
+	cd mutter
+
+	# The Adreno driver (OpenGL ES 3.2 through libhybris) does not list GL_OES_mapbuffer, which
+	# glUnmapBuffer came from only: gnome-shell crashed on its first unmap (the Edge 50 Ultra's
+	# GNOME on a monitor drew with Mesa's llvmpipe on the CPU instead)
+	git apply -3 ../0001-cogl-gl-Take-glUnmapBuffer-from-GLES-3-core.patch
+}
+
+build() {
+	# As Arch, without documentation (mutter-docs is a package of its own there) and devkit: that
+	# stays Arch's mutter-devkit, which uses no part of mutter's libraries (a client of its D-Bus
+	# interfaces and PipeWire streams); GNOME Settings installs it with GNOME
+	local meson_options=(
+		-D devkit=disabled
+		-D docs=false
+		-D installed_tests=false
+		-D tests=disabled
+	)
+
+	CFLAGS="${CFLAGS/-O2/-O3} -fno-semantic-interposition"
+	LDFLAGS+=" -Wl,-Bsymbolic-functions"
+
+	# Inject gvdb
+	export MESON_PACKAGE_CACHE_DIR="$srcdir"
+
+	arch-meson mutter build "${meson_options[@]}"
+	meson compile -C build
+}
+
+package() {
+	meson install -C build --no-rebuild --destdir "$pkgdir"
+}

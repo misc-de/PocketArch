@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-desktop
 pkgver=0.1
-pkgrel=33
+pkgrel=34
 pkgdesc="A desktop on a monitor at the phone's port, on another computer's screen over VNC or on a TV, in the phone's own session: Phosh stays on the phone"
 arch=(any)
 license=(MIT)
@@ -32,6 +32,10 @@ install=pocketarch-desktop.install
 _langs=(de es fr it nl pl pt ru)
 # Named plinius-desktop before: pocketarch-transition brings phones over
 conflicts+=('plinius-desktop<1:0')
+# GNOME's nested shell draws on the phone's GPU (0.1-34): before libhybris -15 gnome-shell spun at
+# 100 % CPU after shutting down (destructors of the Adreno driver at exit). pocketarch-mutter (cogl
+# takes glUnmapBuffer from GLES 3 core) replaces mutter by itself. No libhybris in the KVM preview
+conflicts+=('libhybris<0.1.0.20260624-15')
 source=(plinius-desktop-session
 	plinius-desktop-fullscreen
 	plinius-desktop-keys
@@ -68,7 +72,7 @@ source=(plinius-desktop-session
 	org.plinius.desktop.gschema.xml
 	"${_langs[@]/%/.po}"
 	LICENSE)
-sha256sums=('0a9102fb057bfec155ffb181671c13adf7dbbc80614ad71b4209aef5e3798ad6'
+sha256sums=('4f89228d779c887960253a78fb9f339413981192d4065f276567d0a7bf81a25e'
             '240bbf15c5e61856924d381a933c3af9863ecc3abd5178e245db55499283cc56'
             '8392839d0aaace5ca82c2d6b71f26dbdd7318096ce5fc870148fd6eed2adf3fb'
             '017fd376a229af469e731f2cbb80db1e461f3bf404a19ea2b67996a731c8c599'

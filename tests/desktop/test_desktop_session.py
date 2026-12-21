@@ -1322,23 +1322,26 @@ def test_start_nested_session_in_a_fullscreen_window(monitor, mod, monkeypatch):
     monkeypatch.setattr(mod.threading, "Thread", lambda target, args, daemon: types.SimpleNamespace(
         start=lambda: threads.append((target.__name__, args))))
     for name, value in (("WAYLAND_DISPLAY", "wayland-0"), ("XDG_CURRENT_DESKTOP", "Phosh:GNOME"),
-                        ("XDG_MENU_PREFIX", "gnome-")):
+                        ("XDG_MENU_PREFIX", "gnome-"),
+                        ("__EGL_VENDOR_LIBRARY_FILENAMES",
+                         "/usr/share/glvnd/egl_vendor.d/10_libhybris.json")):
         monkeypatch.setenv(name, value)
     monitor.start_nested_session(GNOME)
     assert monitor.log == [
         ["dbus-run-session", "--", "sh", "-c", "gnome-shell --devkit --no-x11"],
         ["/usr/lib/plinius-desktop/plinius-desktop-fullscreen", "org.gnome.Mutter.Mdk", "DP-1", "60"]]
-    # Its window is phoc's: phoc's display stays, the shell renders with Mesa
+    # Its window is phoc's: phoc's display stays, the shell draws on the phone's GPU as its apps
+    # do (libhybris; pocketarch-mutter takes glUnmapBuffer from GLES 3 core)
     assert popen.new_session is True
     assert {k: popen.env.get(k) for k in ("WAYLAND_DISPLAY", "__EGL_VENDOR_LIBRARY_FILENAMES",
                                           "XDG_CURRENT_DESKTOP", "DESKTOP_SESSION",
                                           "XDG_SESSION_DESKTOP", "XDG_MENU_PREFIX")} == {
         "WAYLAND_DISPLAY": "wayland-0",
-        "__EGL_VENDOR_LIBRARY_FILENAMES": "/usr/share/glvnd/egl_vendor.d/50_mesa.json",
+        "__EGL_VENDOR_LIBRARY_FILENAMES": "/usr/share/glvnd/egl_vendor.d/10_libhybris.json",
         "XDG_CURRENT_DESKTOP": "GNOME", "DESKTOP_SESSION": "gnome", "XDG_SESSION_DESKTOP": "gnome",
         "XDG_MENU_PREFIX": "gnome-"}
     # The phone's own environment is not changed
-    assert "__EGL_VENDOR_LIBRARY_FILENAMES" not in os.environ
+    assert os.environ["XDG_CURRENT_DESKTOP"] == "Phosh:GNOME"
     assert monitor.x_session.name == "dbus-run-session"
     assert monitor.fullscreen.name == "/usr/lib/plinius-desktop/plinius-desktop-fullscreen"
     assert threads == [("watch_x_session", (monitor.x_session,))]
