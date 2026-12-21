@@ -1,0 +1,360 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 16:38:43 +0100
+Subject: [PATCH] fingerprint: agree on the auth token key with KeyMint when
+ nobody did
+
+Gatekeeper signs its HardwareAuthToken with an HMAC key it shares with
+KeyMint. Android agrees on that key at every start: keystore2 collects
+the parameters of each ISharedSecret instance and hands all of them to
+each. Halium's system image has no keystore2, so on a phone whose
+Gatekeeper depends on that key (Qualcomm's QSEE on the Motorola Edge 50
+Ultra) IGatekeeper::verify fails with a service-specific error, biomd
+enrolls with an empty token and the fingerprint HAL refuses it
+("Fail: hat").
+
+When verify fails, agree on the key with every ISharedSecret instance
+that answers and ask Gatekeeper again. One that cannot answer, such as a
+StrongBox reporting HARDWARE_NOT_YET_AVAILABLE, is left out. Phones on
+which verify works as it is never get here.
+---
+ Makefile                      |   1 +
+ include/shared_secret.h       |  19 +++
+ src/fingerprint_binder_aidl.c |   6 +
+ src/shared_secret.c           | 262 ++++++++++++++++++++++++++++++++++
+ 4 files changed, 288 insertions(+)
+ create mode 100644 include/shared_secret.h
+ create mode 100644 src/shared_secret.c
+
+diff --git a/Makefile b/Makefile
+index 1205c58..5474929 100644
+--- a/Makefile
++++ b/Makefile
+@@ -38,6 +38,7 @@ SOURCES = src/biomd.c \
+           src/fingerprint_binder_hidl.c \
+           src/fingerprint_aidl_backend.c \
+           src/fingerprint_binder_aidl.c \
++          src/shared_secret.c \
+           src/database.c \
+           src/fpd_compat.c \
+           src/face.c \
+diff --git a/include/shared_secret.h b/include/shared_secret.h
+new file mode 100644
+index 0000000..91722d9
+--- /dev/null
++++ b/include/shared_secret.h
+@@ -0,0 +1,19 @@
++/**
++ * SPDX-License-Identifier: GPL-2.0-only
++ */
++
++#ifndef SHARED_SECRET_H
++#define SHARED_SECRET_H
++
++#include <glib.h>
++#include <gbinder.h>
++
++/*
++ * Agrees on the key of the hardware auth tokens with every ISharedSecret
++ * instance that answers, as keystore2 does at each start of Android.
++ * Returns TRUE if at least one instance took a key and all that did report
++ * the same sharing check.
++ */
++gboolean biom_shared_secret_negotiate(GBinderServiceManager* sm);
++
++#endif /* SHARED_SECRET_H */
+diff --git a/src/fingerprint_binder_aidl.c b/src/fingerprint_binder_aidl.c
+index 0582d22..4bf53fa 100644
+--- a/src/fingerprint_binder_aidl.c
++++ b/src/fingerprint_binder_aidl.c
+@@ -5,6 +5,7 @@
+  */
+ 
+ #include "fingerprint_binder_aidl.h"
++#include "shared_secret.h"
+ #include <sys/stat.h>
+ #include <string.h>
+ #include <stdio.h>
+@@ -1059,6 +1060,11 @@ fingerprint_aidl_perform_enrollment(BiomFingerprintAidl* self, const gchar* pass
+              * than waiting for generateChallenge() */
+             have_token = fingerprint_aidl_gatekeeper_verify(self, 0, 0, handle, handle_size,
+                                                             password, &auth_token);
++            /* Gatekeeper signs the token with a key it agrees on with KeyMint; without
++             * keystore2 (Halium) nobody did, so agree on it and ask again */
++            if (!have_token && biom_shared_secret_negotiate(self->sm))
++                have_token = fingerprint_aidl_gatekeeper_verify(self, 0, 0, handle, handle_size,
++                                                                password, &auth_token);
+             g_free(handle);
+         }
+ 
+diff --git a/src/shared_secret.c b/src/shared_secret.c
+new file mode 100644
+index 0000000..678c669
+--- /dev/null
++++ b/src/shared_secret.c
+@@ -0,0 +1,262 @@
++/**
++ * SPDX-License-Identifier: GPL-2.0-only
++ *
++ * The key of the hardware auth tokens, agreed with KeyMint when nobody else did.
++ *
++ * At every start of Android keystore2 collects the parameters of each
++ * ISharedSecret instance (the TEE's KeyMint, a StrongBox) and hands all of them
++ * to each instance, which derive the same HMAC key from them. Gatekeeper signs
++ * its HardwareAuthToken with that key: without it IGatekeeper::verify fails
++ * (Qualcomm's QSEE answers with a service-specific ERROR_GENERAL_FAILURE), and
++ * the fingerprint HAL refuses an enrollment without a valid token. Halium's
++ * system image has no keystore2, so the key is never agreed unless biomd does it.
++ *
++ * An instance that cannot answer (yet), such as a StrongBox reporting
++ * HARDWARE_NOT_YET_AVAILABLE, is left out; the key is then agreed between the
++ * instances that can.
++ */
++
++#include "shared_secret.h"
++#include <string.h>
++
++#define SS_AIDL "android.hardware.security.sharedsecret.ISharedSecret"
++
++/* android.hardware.security.sharedsecret.ISharedSecret, in the order of the .aidl file */
++enum SharedSecretFunctions {
++    SS_GET_SHARED_SECRET_PARAMETERS = GBINDER_FIRST_CALL_TRANSACTION, /* 1 */
++    SS_COMPUTE_SHARED_SECRET,                                         /* 2 */
++};
++
++/* the binder status of a service-specific error */
++#define SS_EX_SERVICE_SPECIFIC (-8)
++
++static const char* const ss_instances[] = { "default", "strongbox" };
++
++typedef struct {
++    const char* instance;
++    GBinderRemoteObject* remote;
++    GBinderClient* client;
++    /* SharedSecretParameters { byte[] seed; byte[] nonce; } */
++    GBytes* seed;
++    GBytes* nonce;
++} SharedSecretParty;
++
++static void
++ss_party_clear(SharedSecretParty* p)
++{
++    g_clear_pointer(&p->client, gbinder_client_unref);
++    g_clear_pointer(&p->remote, gbinder_remote_object_unref);
++    g_clear_pointer(&p->seed, g_bytes_unref);
++    g_clear_pointer(&p->nonce, g_bytes_unref);
++}
++
++/* AIDL byte[]: int32 count, then the bytes padded to 4 */
++static void
++ss_append_byte_array(GBinderWriter* writer, GBytes* bytes)
++{
++    static const guint8 padding[4] = { 0, 0, 0, 0 };
++    gsize len = 0;
++    const void* data = g_bytes_get_data(bytes, &len);
++    const gsize aligned = (len + 3) & ~(gsize)3;
++
++    gbinder_writer_append_int32(writer, (gint32)len);
++    if (len) {
++        gbinder_writer_append_bytes(writer, data, len);
++        if (aligned > len)
++            gbinder_writer_append_bytes(writer, padding, aligned - len);
++    }
++}
++
++/* Sends req; the reply, positioned after its status header, or NULL if there was no
++ * reply or an exception */
++static GBinderRemoteReply*
++ss_call(SharedSecretParty* p, guint32 code, GBinderLocalRequest* req, GBinderReader* reader,
++        const char* what)
++{
++    GBinderRemoteReply* reply;
++    int status = GBINDER_STATUS_FAILED;
++    gint32 exception = 0, header = 0, code_specific = 0;
++
++    reply = gbinder_client_transact_sync_reply(p->client, code, req, &status);
++    gbinder_local_request_unref(req);
++
++    if (status != GBINDER_STATUS_OK || !reply) {
++        g_warning("ISharedSecret/%s::%s: binder transaction failed (status %d)",
++                  p->instance, what, status);
++        gbinder_remote_reply_unref(reply);
++        return NULL;
++    }
++
++    gbinder_remote_reply_init_reader(reply, reader);
++
++    if (!gbinder_reader_read_int32(reader, &exception)) {
++        g_warning("ISharedSecret/%s::%s: reply carried no status header", p->instance, what);
++        gbinder_remote_reply_unref(reply);
++        return NULL;
++    }
++
++    if (exception != 0) {
++        /* Status: int32 exception, String16 message, int32 stack trace header, and for a
++         * service-specific error its code (KeyMint's ErrorCode) */
++        if (exception == SS_EX_SERVICE_SPECIFIC &&
++            gbinder_reader_skip_string16(reader) &&
++            gbinder_reader_read_int32(reader, &header) && header == 0 &&
++            gbinder_reader_read_int32(reader, &code_specific))
++            g_message("ISharedSecret/%s::%s: HAL returned error %d, left out",
++                      p->instance, what, code_specific);
++        else
++            g_message("ISharedSecret/%s::%s: HAL returned exception %d, left out",
++                      p->instance, what, exception);
++        gbinder_remote_reply_unref(reply);
++        return NULL;
++    }
++
++    return reply;
++}
++
++/* SharedSecretParameters getSharedSecretParameters(); */
++static gboolean
++ss_get_parameters(SharedSecretParty* p)
++{
++    GBinderLocalRequest* req;
++    GBinderRemoteReply* reply;
++    GBinderReader reader, params;
++    gboolean non_null = FALSE;
++    const void* seed;
++    const void* nonce = NULL;
++    gsize seed_len = 0, nonce_len = 0;
++
++    req = gbinder_client_new_request2(p->client, SS_GET_SHARED_SECRET_PARAMETERS);
++    reply = ss_call(p, SS_GET_SHARED_SECRET_PARAMETERS, req, &reader, "getSharedSecretParameters");
++    if (!reply)
++        return FALSE;
++
++    if (gbinder_reader_start_parcelable(&reader, &params, &non_null)) {
++        if (non_null) {
++            seed = gbinder_reader_read_byte_array(&params, &seed_len);
++            nonce = seed ? gbinder_reader_read_byte_array(&params, &nonce_len) : NULL;
++            if (nonce) {
++                p->seed = g_bytes_new(seed, seed_len);
++                p->nonce = g_bytes_new(nonce, nonce_len);
++            }
++        }
++        gbinder_reader_finish_parcelable(&params);
++    }
++    gbinder_remote_reply_unref(reply);
++
++    if (!p->nonce) {
++        g_warning("ISharedSecret/%s: unreadable SharedSecretParameters, left out", p->instance);
++        return FALSE;
++    }
++
++    return TRUE;
++}
++
++/* byte[] computeSharedSecret(in SharedSecretParameters[] params); returns the sharing check */
++static GBytes*
++ss_compute(SharedSecretParty* p, const SharedSecretParty* parties, guint n)
++{
++    GBinderLocalRequest* req;
++    GBinderRemoteReply* reply;
++    GBinderWriter writer, params;
++    GBinderReader reader;
++    GBytes* check = NULL;
++    const void* data;
++    gsize len = 0;
++    guint i;
++
++    req = gbinder_client_new_request2(p->client, SS_COMPUTE_SHARED_SECRET);
++    gbinder_local_request_init_writer(req, &writer);
++    gbinder_writer_append_int32(&writer, n);
++    for (i = 0; i < n; i++) {
++        /* every element: non-null marker, size, fields (gbinder_writer_start_parcelable) */
++        gbinder_writer_start_parcelable(&writer, &params);
++        ss_append_byte_array(&params, parties[i].seed);
++        ss_append_byte_array(&params, parties[i].nonce);
++        gbinder_writer_finish_parcelable(&params);
++    }
++
++    reply = ss_call(p, SS_COMPUTE_SHARED_SECRET, req, &reader, "computeSharedSecret");
++    if (!reply)
++        return NULL;
++
++    data = gbinder_reader_read_byte_array(&reader, &len);
++    if (data && len)
++        check = g_bytes_new(data, len);
++    else
++        g_warning("ISharedSecret/%s::computeSharedSecret: no sharing check in the reply",
++                  p->instance);
++    gbinder_remote_reply_unref(reply);
++
++    return check;
++}
++
++gboolean
++biom_shared_secret_negotiate(GBinderServiceManager* sm)
++{
++    SharedSecretParty parties[G_N_ELEMENTS(ss_instances)];
++    GBytes* agreed = NULL;
++    guint n = 0, took = 0, i;
++    gboolean same = TRUE;
++
++    if (!sm)
++        return FALSE;
++
++    memset(parties, 0, sizeof(parties));
++
++    for (i = 0; i < G_N_ELEMENTS(ss_instances); i++) {
++        SharedSecretParty* p = &parties[n];
++        char* name = g_strdup_printf(SS_AIDL "/%s", ss_instances[i]);
++        GBinderRemoteObject* remote = gbinder_servicemanager_get_service_sync(sm, name, NULL);
++
++        g_free(name);
++        if (!remote)
++            continue;
++
++        p->instance = ss_instances[i];
++        p->remote = gbinder_remote_object_ref(remote);
++        p->client = gbinder_client_new(p->remote, SS_AIDL);
++
++        if (p->client && ss_get_parameters(p))
++            n++;
++        else
++            ss_party_clear(p);
++    }
++
++    if (!n) {
++        g_message("No KeyMint to agree on the key of the hardware auth tokens with");
++        return FALSE;
++    }
++
++    for (i = 0; i < n; i++) {
++        GBytes* check = ss_compute(&parties[i], parties, n);
++
++        if (!check)
++            continue;
++
++        took++;
++        if (!agreed)
++            agreed = check;
++        else {
++            if (!g_bytes_equal(agreed, check))
++                same = FALSE;
++            g_bytes_unref(check);
++        }
++    }
++
++    for (i = 0; i < n; i++)
++        ss_party_clear(&parties[i]);
++    g_clear_pointer(&agreed, g_bytes_unref);
++
++    if (!took)
++        return FALSE;
++
++    if (!same) {
++        g_warning("The KeyMint instances derived different keys for the hardware auth tokens");
++        return FALSE;
++    }
++
++    g_message("Agreed on the key of the hardware auth tokens with %u KeyMint instance%s",
++              took, took == 1 ? "" : "s");
++    return TRUE;
++}
+-- 
+2.56.1
+

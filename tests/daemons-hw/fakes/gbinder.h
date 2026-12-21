@@ -51,6 +51,7 @@ typedef void (*GBinderRemoteObjectNotifyFunc)(GBinderRemoteObject *, void *);
 typedef void (*GBinderClientReplyFunc)(GBinderClient *, GBinderRemoteReply *, int, void *);
 
 enum { GBINDER_STATUS_OK = 0, GBINDER_STATUS_FAILED = -1 };
+#define GBINDER_FIRST_CALL_TRANSACTION 1
 enum { GBINDER_STABILITY_UNDECLARED = 0, GBINDER_STABILITY_VENDOR = 0x3, GBINDER_STABILITY_SYSTEM = 0xc,
        GBINDER_STABILITY_VINTF = 0x3f };
 #define GBINDER_TX_FLAG_ONEWAY 0x01
@@ -67,6 +68,17 @@ static const char *fake_gb_request_iface;
 static int fake_gb_status;              /* status of synchronous transactions */
 static gboolean fake_gb_no_service;     /* get_service_sync finds nothing */
 static gboolean fake_gb_transact_fails; /* gbinder_client_transact returns 0 */
+static const char *fake_gb_missing_service; /* get_service_sync finds nothing of this name */
+/* Replies of successive synchronous transactions: when set, each gbinder_client_transact_sync_reply
+ * takes the next one (with its status); past the end, transactions fail without a reply */
+typedef struct {
+	const FakeGbValue *v;
+	int n;
+	int status;
+} FakeGbReply;
+static const FakeGbReply *fake_gb_replies;
+static int fake_gb_replies_n;
+static int fake_gb_replies_pos;
 /* The reply handler of the last asynchronous transaction, for the test to call */
 static GBinderClientReplyFunc fake_gb_reply_fn;
 static void *fake_gb_reply_user;
@@ -177,6 +189,34 @@ static gsize gbinder_reader_bytes_remaining(const GBinderReader *r)
 {
 	return r ? (gsize)(r->n - r->pos) * 4 : 0;
 }
+/* An AIDL byte[]: scripted as 'b' with the bytes in s (NULL: none) and their number in i; like
+ * libgbinder, an empty array still returns a non-NULL pointer */
+static const void *gbinder_reader_read_byte_array(GBinderReader *r, gsize *len)
+{
+	const FakeGbValue *v = fake_gb_next(r, 'b');
+	*len = v && v->i > 0 ? (gsize)v->i : 0;
+	if (!v)
+		return NULL;
+	return v->s ? (const void *)v->s : (const void *)"";
+}
+/* An AIDL parcelable: scripted as 'P' with the number of the values inside in i (-1: a null
+ * parcelable); the reader of its fields sees only those, the outer reader skips them */
+static gboolean gbinder_reader_start_parcelable(GBinderReader *r, GBinderReader *p, gboolean *non_null)
+{
+	const FakeGbValue *v = fake_gb_next(r, 'P');
+	int n;
+	if (!v)
+		return FALSE;
+	n = v->i < 0 ? 0 : (int)MIN(v->i, (gint64)(r->n - r->pos));
+	p->v = r->v + r->pos;
+	p->n = n;
+	p->pos = 0;
+	r->pos += n;
+	if (non_null)
+		*non_null = v->i >= 0;
+	return TRUE;
+}
+static void gbinder_reader_finish_parcelable(GBinderReader *p) {}
 /* A binder object: scripted as 'o' (present) */
 static GBinderRemoteObject *gbinder_reader_read_object(GBinderReader *r)
 {
@@ -278,9 +318,18 @@ static void gbinder_writer_finish_parcelable(GBinderWriter *parcelable)
 {
 	fake_gb_logf("}\n");
 }
+static gboolean fake_gb_log_bytes; /* gbinder_writer_append_bytes also logs the bytes, in hex */
 static void gbinder_writer_append_bytes(GBinderWriter *w, const void *data, gsize n)
 {
-	fake_gb_logf("bytes %zu\n", n);
+	gsize i;
+	if (!fake_gb_log_bytes) {
+		fake_gb_logf("bytes %zu\n", n);
+		return;
+	}
+	fake_gb_logf("bytes %zu ", n);
+	for (i = 0; i < n; i++)
+		fake_gb_logf("%02x", ((const guint8 *)data)[i]);
+	fake_gb_logf("\n");
 }
 static void gbinder_writer_append_float(GBinderWriter *w, float v)
 {
@@ -304,6 +353,20 @@ static GBinderRemoteReply *gbinder_client_transact_sync_reply(GBinderClient *c, 
 							      GBinderLocalRequest *req, int *status)
 {
 	fake_gb_logf("tx %u\n", code);
+	if (fake_gb_replies) {
+		const FakeGbReply *r;
+		if (fake_gb_replies_pos >= fake_gb_replies_n) {
+			if (status)
+				*status = GBINDER_STATUS_FAILED;
+			return NULL;
+		}
+		r = &fake_gb_replies[fake_gb_replies_pos++];
+		fake_gb_reply_vals = r->v;
+		fake_gb_reply_n = r->n;
+		if (status)
+			*status = r->status;
+		return r->status == GBINDER_STATUS_OK ? &fake_gb_instance : NULL;
+	}
 	if (status)
 		*status = fake_gb_status;
 	return &fake_gb_instance;
@@ -341,6 +404,8 @@ static GBinderRemoteObject *gbinder_servicemanager_get_service_sync(GBinderServi
 	fake_gb_logf("get-service %s\n", name);
 	if (status)
 		*status = 0;
+	if (fake_gb_missing_service && strcmp(name, fake_gb_missing_service) == 0)
+		return NULL;
 	return fake_gb_no_service ? NULL : &fake_gb_instance;
 }
 static GBinderLocalObject *gbinder_servicemanager_new_local_object(GBinderServiceManager *sm, const char *iface,
