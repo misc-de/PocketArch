@@ -2,7 +2,7 @@
 
 pkgname=ctwo-device
 pkgver=0.1
-pkgrel=16
+pkgrel=17
 pkgdesc="Device configuration for Motorola Edge 50 Ultra (ctwo): binder, vendor nodes, display, boot chain check"
 arch=(any)
 license=(MIT)
@@ -54,6 +54,8 @@ source=(
 	ctwo-torch.conf
 	ctwo-gps-unlock
 	ctwo-gps-unlock.service
+	ctwo-thermal-rules
+	ctwo-thermal-rules.service
 	LICENSE
 )
 sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
@@ -73,15 +75,17 @@ sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
             'fe5d01a1301c581cb2c3274a4b41d3692cbec53fe6e25bcb48faf9500406e2bc'
             '5acf8509530b6e327f229e2814600ac5b84a4f2244b3e5fabb8e9f1a339c73a1'
             'b15e9b9caa46a3ce74c398e0e149c36228488e91e52ecd3a014b92c3cea5be7f'
-            '51f89d64a89a16e0b283b2908af38d33cbf834a5fa307af84c2d00a91dea885c'
+            'cd785ff25de82e1a3a94e934cf5ca7d506659b1b19a195b5bce77c2809279dcd'
             'e414d8eab15357bd0ab275ab5e7917a0dac7609fe676a16283b3dddbdb4cae1d'
-            'fbafad2a6a00a28910ec7b7033256e4bb3bb73441be039bcd657651e6218d9e2'
+            '860c861a3deec547c971bc2396ca8b4c5654d0812b586f060a340598e097028f'
             'a5f7c7fd60e5e75c8e7340f89e4ca020a3286be0d574107ad59cd146f0f92d15'
             'e12a000c459637ae404d8a67e96cfe54b3eb13b5cd226eadb983fd39076c3a41'
             'a6ec637909cb95c13095efa352f1be1013692876861e83c0b68871a60b9427d5'
             'd476ae7033d32648ac072c318e937d9acedcb81dd7999b1193df9def392723c9'
             'ee141a573e3c09cdc6454fd2bad152ab9e6e8f32da37e678bf6a83a345b2c6cb'
             '1f76bd555a510f1b28127d3486c55016ed50e303ee1fd2e464ea56840f952f8e'
+            '68e41e484c4e3a117ba503c7d58192d29c37c91566574cbe6392c6ed9a90f7f3'
+            '61ee2577be7b69bfc86d6c70d23965f1ed713e984830ae0fdddbce12f0a7b714'
             '1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 package() {
@@ -156,6 +160,11 @@ package() {
 	install -Dm644 ctwo-gps-unlock.service -t "$pkgdir/usr/lib/systemd/system"
 	install -d "$pkgdir/usr/lib/systemd/system/lxc-android-config.service.wants"
 	ln -s ../ctwo-gps-unlock.service "$pkgdir/usr/lib/systemd/system/lxc-android-config.service.wants/"
+	# Balanced and Power Saver: Motorola's default thermal rules, throttling from 42 °C instead of 38 °C
+	# (ctwo-thermal-rules), bound over the vendor's before thermal-engine starts
+	install -Dm755 ctwo-thermal-rules -t "$pkgdir/usr/lib/ctwo"
+	install -Dm644 ctwo-thermal-rules.service -t "$pkgdir/usr/lib/systemd/system"
+	ln -s ../ctwo-thermal-rules.service "$pkgdir/usr/lib/systemd/system/lxc-android-config.service.wants/"
 	# Performance in GNOME Settings > Power: Motorola's thermal rules for games (ctwo-power-profiles.conf)
 	install -Dm644 ctwo-power-profiles.conf "$pkgdir/usr/share/pocketarch-power-profiles/ctwo.conf"
 }

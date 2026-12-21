@@ -5,6 +5,7 @@
 import configparser
 import json
 import re
+import pytest
 
 from conftest import PKG
 
@@ -322,6 +323,17 @@ def test_raw_sound_card_hidden():
             in (CTWO / "PKGBUILD").read_text())
 
 
+def test_bluetooth_only_in_the_roles_of_a_phone():
+    conf = (CTWO / "50-ctwo-audio.conf").read_text()
+    body = "\n".join(l for l in conf.splitlines() if not l.lstrip().startswith("#"))
+    roles = re.search(r"monitor\.bluez\.properties = \{\s*bluez5\.roles = \[([^\]]*)\]", body)
+    # No headset role: oFono holds the hands-free unit (hfp_hf), WirePlumber's own failed
+    assert roles and roles.group(1).split() == ["a2dp_source", "hfp_ag", "hsp_ag"]
+    # The same roles as the Plinius's
+    plinius = (PKG / "plinius-device" / "50-plinius-audio.conf").read_text()
+    assert "bluez5.roles = [ a2dp_source hfp_ag hsp_ag ]" in plinius
+
+
 def test_netbpfload_version_for_android_16s_libmeminfo():
     """libmeminfo reads the BPF loader's version from the first line as it loads (in the camera
     bridge too) and aborts without it; the Halium image lacks the file"""
@@ -522,4 +534,161 @@ def test_gps_unlock_before_the_container():
     pkgbuild = (CTWO / "PKGBUILD").read_text()
     assert 'install -Dm755 ctwo-gps-unlock -t "$pkgdir/usr/lib/ctwo"' in pkgbuild
     assert ('ln -s ../ctwo-gps-unlock.service '
+            '"$pkgdir/usr/lib/systemd/system/lxc-android-config.service.wants/"' in pkgbuild)
+
+
+# --- thermal rules of Balanced (ctwo-thermal-rules) ------------------------------------------------
+
+THERMAL_CONF = """[BACK_TEMP]
+algo_type        virtual
+sensors          msm-therm quiet-therm conn-therm spk1-therm
+
+[MON-MSM-CPU0]
+algo_type        monitor
+sensor           BACK_TEMP
+thresholds       42000 45000 47000 56000
+thresholds_clr   40000 42000 45000 54000
+actions          cpu-cluster0 cpu-cluster0 cpu-cluster0 cpu-cluster0
+action_info      1708800 1478400 1228800 1017600
+
+[MON-MSM-CPU3]
+algo_type        monitor
+sensor           BACK_TEMP
+thresholds       39000 39500 40000 42000 44000 46000 48000 55000
+thresholds_clr   38000 39000 39500 41000 42000 44000 46000 53000
+actions          cpu-cluster1 cpu-cluster1 cpu-cluster1 cpu-cluster1 cpu-cluster1 cpu-cluster1 cpu-cluster1 cpu-cluster1
+action_info      2572800 2361600 2073600 1593600 1401600 1286400 1190400 940800
+
+[MON-MSM-CPU7]
+algo_type        monitor
+sensor           BACK_TEMP
+thresholds       38000 39000 39500 40000 42000 43500 46000 48000 50000
+thresholds_clr   37000 38000 39000 39500 41000 42000 44000 46000 48000
+actions          cpu-cluster2 cpu-cluster2 cpu-cluster2 cpu-cluster2 cpu-cluster2 cpu-cluster2 cpu-cluster2 cpu-cluster2 hotplug_7
+action_info      2457600 2304000 2150400 1900800 1651200 1459200 1324800 1209600 1
+
+[MON-MSM-GPU]
+algo_type        monitor
+sensor           BACK_TEMP
+thresholds       38000 40000 41000 42000 43000 45000
+thresholds_clr   36000 38000 39000 40000 41000 42000
+actions          gpu gpu gpu gpu gpu gpu
+action_info      835000000 736000000 684000000 500000000 353000000 255000000
+
+[MON-SAFETY]
+algo_type       monitor
+sensor          BACK_TEMP
+thresholds      68000
+thresholds_clr  67000
+actions         shutdown
+action_info     100
+"""
+
+
+def thermal_rules(tmp_path, conf=THERMAL_CONF, bound=False):
+    """Runs ctwo-thermal-rules on a vendor thermal-engine-ctwo.conf in @tmp_path, with mount and
+    mountpoint as stubs that log their arguments."""
+    import os
+    import subprocess
+    vendor = tmp_path / "vendor" / "thermal-engine-ctwo.conf"
+    vendor.parent.mkdir()
+    if conf is not None:
+        vendor.write_text(conf)
+    run = tmp_path / "run"
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    log = tmp_path / "mount.log"
+    (bin_ / "mount").write_text(f'#!/bin/sh\necho "mount $*" >> "{log}"\n')
+    (bin_ / "mountpoint").write_text(f'#!/bin/sh\necho "mountpoint $*" >> "{log}"\n'
+                                     f'exit {0 if bound else 1}\n')
+    for f in bin_.iterdir():
+        f.chmod(0o755)
+    script = tmp_path / "ctwo-thermal-rules"
+    script.write_text((CTWO / "ctwo-thermal-rules").read_text()
+                      .replace("/android/vendor/etc/thermal-engine-ctwo.conf", str(vendor))
+                      .replace("/run/ctwo-thermal", str(run)))
+    env = dict(os.environ, PATH=f"{bin_}:{os.environ['PATH']}")
+    r = subprocess.run(["sh", str(script)], capture_output=True, text=True, env=env)
+    return r.returncode, r.stderr, log.read_text() if log.exists() else "", vendor, run / "thermal-engine-ctwo.conf"
+
+
+def rule(text, section, key):
+    block = text.split(f"[{section}]\n", 1)[1].split("\n\n", 1)[0]
+    return re.search(rf"^{key}\s+(.*)$", block, re.M).group(1).split()
+
+
+def test_thermal_rules_throttle_from_42_degrees(tmp_path):
+    code, err, log, vendor, built = thermal_rules(tmp_path)
+    assert code == 0 and err == ""
+    text = built.read_text()
+    for section in ("MON-MSM-CPU3", "MON-MSM-CPU7", "MON-MSM-GPU"):
+        on, off = [int(t) for t in rule(text, section, "thresholds")], [int(t) for t in rule(text, section, "thresholds_clr")]
+        # The first step at 42 °C, every step higher than the one before, each ending below where it begins
+        assert on[0] == 42000 and on == sorted(set(on)) and off == sorted(set(off))
+        assert all(o < t for o, t in zip(off, on))
+        # The vendor's steps themselves as they were, one threshold each
+        assert rule(text, section, "action_info") == rule(THERMAL_CONF, section, "action_info")
+        assert len(on) == len(rule(text, section, "actions"))
+        # The last step where the vendor has it, or by 52 °C where the vendor ends earlier: far below
+        # the shutdown at 68 °C
+        assert on[-1] <= max(int(rule(THERMAL_CONF, section, "thresholds")[-1]), 52000)
+    # The fast core still goes offline last
+    assert rule(text, "MON-MSM-CPU7", "actions")[-1] == "hotplug_7"
+    # Every other rule as the vendor wrote it, the slow cluster too
+    assert text.split("[MON-MSM-CPU3]")[0] == THERMAL_CONF.split("[MON-MSM-CPU3]")[0]
+    assert text.split("[MON-SAFETY]")[1] == THERMAL_CONF.split("[MON-SAFETY]")[1]
+    assert len(text.splitlines()) == len(THERMAL_CONF.splitlines())
+    assert oct(built.stat().st_mode & 0o777) == "0o644"
+    # The vendor's file untouched, ours bound over it
+    assert vendor.read_text() == THERMAL_CONF
+    assert log.splitlines() == [f"mountpoint -q {vendor}", f"mount --bind {built} {vendor}"]
+
+
+def test_thermal_rules_on_the_vendors_real_file():
+    """Motorola's own file, where the firmware is unpacked (build/ctwo): the same three rules"""
+    real = PKG.parent / "build" / "ctwo" / "a17" / "vendor" / "etc" / "thermal-engine-ctwo.conf"
+    if not real.is_file():
+        pytest.skip("no unpacked Edge 50 Ultra firmware")
+    text = real.read_text()
+    for section, steps in (("MON-MSM-CPU3", 8), ("MON-MSM-CPU7", 9), ("MON-MSM-GPU", 6)):
+        assert len(rule(text, section, "actions")) == steps
+
+
+@pytest.mark.parametrize("change", [
+    # A firmware with another number of steps, without a rule, or without its thresholds
+    lambda t: t.replace("gpu gpu gpu gpu gpu gpu", "gpu gpu gpu gpu gpu"),
+    lambda t: t.replace("[MON-MSM-CPU7]", "[MON-MSM-CPU7-OTHER]"),
+    lambda t: t.replace("thresholds_clr   36000 38000 39000 40000 41000 42000\n", ""),
+])
+def test_thermal_rules_not_as_expected_stay_the_vendors(tmp_path, change):
+    code, err, log, _vendor, built = thermal_rules(tmp_path, conf=change(THERMAL_CONF))
+    assert code == 0 and "not as expected, the vendor rules stay" in err
+    assert not built.exists() and "mount --bind" not in log
+
+
+def test_thermal_rules_twice_bind_once(tmp_path):
+    """A restart of the service never builds from the file it bound before."""
+    code, _, log, _, built = thermal_rules(tmp_path, bound=True)
+    assert code == 0 and not built.exists() and "mount --bind" not in log
+
+
+def test_thermal_rules_without_the_vendors_file_fail(tmp_path):
+    code, err, log, _, _ = thermal_rules(tmp_path, conf=None)
+    assert code == 1 and "no " in err and log == ""
+
+
+def test_thermal_rules_before_the_container():
+    unit = ini(CTWO / "ctwo-thermal-rules.service")
+    assert unit["Unit"]["Before"] == "lxc-android-config.service"
+    assert set(unit["Unit"]["After"].split()) == {
+        "mount-android-system.service", "mount-android-partitions.service",
+        "mount-halium-overlay.service"}
+    assert unit["Install"]["WantedBy"] == "lxc-android-config.service"
+    assert unit["Service"]["ExecStart"] == "/usr/lib/ctwo/ctwo-thermal-rules"
+    for key in ("PrivateTmp", "ProtectSystem", "ProtectHome", "PrivateMounts", "ReadWritePaths"):
+        assert key not in unit["Service"]
+    assert unit["Service"]["CapabilityBoundingSet"] == "CAP_SYS_ADMIN"
+    pkgbuild = (CTWO / "PKGBUILD").read_text()
+    assert 'install -Dm755 ctwo-thermal-rules -t "$pkgdir/usr/lib/ctwo"' in pkgbuild
+    assert ('ln -s ../ctwo-thermal-rules.service '
             '"$pkgdir/usr/lib/systemd/system/lxc-android-config.service.wants/"' in pkgbuild)

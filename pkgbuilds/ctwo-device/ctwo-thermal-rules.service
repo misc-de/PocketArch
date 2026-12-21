@@ -1,0 +1,22 @@
+[Unit]
+Description=Thermal rules of Balanced that do not throttle at hand warmth
+# The vendor's thermal-engine-ctwo.conf comes with the Android partitions; bound over it before the
+# container starts thermal-engine (ctwo-thermal-rules)
+DefaultDependencies=no
+After=mount-android-system.service mount-android-partitions.service mount-halium-overlay.service
+Before=lxc-android-config.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/ctwo/ctwo-thermal-rules
+# The bind mount must reach the host's mount table and from there the container: no mount
+# namespace of its own (no PrivateTmp=, ProtectSystem=, ProtectHome=)
+CapabilityBoundingSet=CAP_SYS_ADMIN
+NoNewPrivileges=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=lxc-android-config.service

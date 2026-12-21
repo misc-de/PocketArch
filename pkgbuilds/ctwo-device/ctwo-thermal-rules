@@ -1,0 +1,53 @@
+#!/bin/sh
+# Balanced without throttling at hand warmth. Motorola's default thermal rules
+# (/vendor/etc/thermal-engine-ctwo.conf, used while vendor.thermal.mode is empty: the power profiles
+# Balanced and Power Saver) hold the processor and the GPU down from 38 °C of their estimate of the
+# back, which leans for three quarters on the thermistor at the USB port: reached while the phone
+# lies on a desk and charges, the fast core then ran at 2.46 instead of 3.01 GHz without any load
+# (measured 2026-12-21). Here the first step comes at 42 °C, the steps after it closer together,
+# the last ones at about the vendor's temperatures. The vendor's steps themselves (clocks, the fast
+# core taken offline last) stay as they are, and so do every other rule: charging current, wireless
+# charging, modem, the shutdown at 68 °C. Performance keeps Motorola's own perf rules.
+#
+# Built at every boot from the vendor's file and bound over it before the Android container starts
+# thermal-engine. A rule that is not as expected (a firmware with other rules) leaves the vendor's
+# file as it is.
+set -eu
+conf=/android/vendor/etc/thermal-engine-ctwo.conf
+run=/run/ctwo-thermal
+if [ ! -f "$conf" ]; then
+	echo "ctwo-thermal-rules: no $conf" >&2
+	exit 1
+fi
+# Bound already (a restart of the service): never build from our own file
+mountpoint -q "$conf" && exit 0
+mkdir -p "$run"
+# Per rule: the number of steps the vendor's rule has, then our thresholds and where each step ends
+awk -v out="$run/thermal-engine-ctwo.conf" '
+BEGIN {
+	steps["MON-MSM-CPU3"] = 8
+	on["MON-MSM-CPU3"] = "42000 43000 44000 45000 46000 48000 50000 55000"
+	off["MON-MSM-CPU3"] = "40500 42000 43000 44000 45000 46000 48000 53000"
+	steps["MON-MSM-CPU7"] = 9
+	on["MON-MSM-CPU7"] = "42000 43000 44000 45000 46000 47000 48000 50000 52000"
+	off["MON-MSM-CPU7"] = "40500 42000 43000 44000 45000 46000 47000 48000 50000"
+	steps["MON-MSM-GPU"] = 6
+	on["MON-MSM-GPU"] = "42000 43500 45000 46000 47000 48000"
+	off["MON-MSM-GPU"] = "40500 42000 43500 45000 46000 47000"
+}
+/^\[.*\]/ { section = substr($0, 2, length($0) - 2) }
+section in steps && $1 == "actions" { actions[section] = NF - 1 }
+section in steps && $1 == "thresholds" { $0 = "thresholds       " on[section]; done[section]++ }
+section in steps && $1 == "thresholds_clr" { $0 = "thresholds_clr   " off[section]; done[section]++ }
+{ lines[++n] = $0 }
+END {
+	for (s in steps)
+		if (done[s] != 2 || actions[s] != steps[s]) {
+			printf "ctwo-thermal-rules: rule %s not as expected, the vendor rules stay\n", s > "/dev/stderr"
+			exit 2
+		}
+	for (i = 1; i <= n; i++)
+		print lines[i] > out
+}' "$conf" || exit 0
+chmod 0644 "$run/thermal-engine-ctwo.conf"
+mount --bind "$run/thermal-engine-ctwo.conf" "$conf"
