@@ -56,6 +56,7 @@ The environment comes from three places with the same values: `/usr/lib/environm
 | `HYBRIS_LD_LIBRARY_PATH` | `/system/lib64:/apex/com.android.vndk.v34/lib64:/vendor/lib64/hw` | where the Android linker looks for what a vendor driver needs |
 | `GLIBC_TUNABLES` | `glibc.rtld.optional_static_tls=4096` | static TLS for libraries that libhybris' linker loads |
 | `__EGL_VENDOR_LIBRARY_FILENAMES` | `/usr/share/glvnd/egl_vendor.d/10_libhybris.json` | only libhybris as EGL vendor: Mesa's would offer `EGL_EXT_device` for `card0`, and wlroots would take it |
+| `WEBKIT_DISABLE_DMABUF_RENDERER` | `1` | session and shells only: WebKitGTK draws pages on the CPU (see [Apps](#apps)) |
 
 Our patches to libhybris:
 
@@ -176,6 +177,10 @@ The display cannot set a gamma LUT: MediaTek's driver reports a legacy gamma siz
 - **GTK** draws with OpenGL (GSK's GL renderer). `/usr/lib/environment.d/60-plinius-render.conf`
   sets `GDK_DISABLE=vulkan`: GTK's Vulkan renderer crashed in its dma-buf path, and the driver
   imports dma-bufs but cannot export them. Phosh passes the environment to the apps it starts.
+- **WebKitGTK** (Salutations and any other WebKit view) draws pages on the CPU. Its web process runs in a
+  bubblewrap sandbox that holds neither `/android` nor the links to it, so libhybris finds none of the
+  vendor's libraries there and WebKit aborts at its EGL display; `WEBKIT_DISABLE_DMABUF_RENDERER=1`
+  keeps the web process off EGL.
 - **Firefox and Thunderbird** run on the GPU like other programs, after `hybris-tls-relocate`.
   WebGL works in Firefox. `mobile-config-firefox` turns hardware video decoding off: Firefox probes
   every `/dev/video*` at start, and the phone has some 170 of them; its V4L2 path cannot drive the

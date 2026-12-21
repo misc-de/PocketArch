@@ -852,3 +852,20 @@ def test_all_device_shell_scripts_are_covered():
             found.add(f.name)
     assert found - covered == set()
     assert os.path.exists(BASE / "plinius-hybris.sh")
+
+
+def test_hybris_environment_same_for_sessions_and_shells():
+    """environment.d (sessions) and profile.d (login shells) set the same libhybris environment;
+    WebKitGTK draws on the CPU, since its sandboxed web process cannot reach /android."""
+    conf = {}
+    for line in (BASE / "50-plinius-hybris.conf").read_text().splitlines():
+        if line and not line.startswith("#"):
+            key, _, value = line.partition("=")
+            conf[key] = value
+    shell = {}
+    for line in (BASE / "plinius-hybris.sh").read_text().splitlines():
+        if line.startswith("export "):
+            key, _, value = line[len("export "):].partition("=")
+            shell[key] = value
+    assert conf == shell
+    assert conf["WEBKIT_DISABLE_DMABUF_RENDERER"] == "1"
