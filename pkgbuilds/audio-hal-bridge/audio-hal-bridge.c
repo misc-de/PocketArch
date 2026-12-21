@@ -74,6 +74,15 @@
 // it is undone and the headset is back in A2DP. Measured and proven on the FuriPhone first
 // (furios_audio), the same chip family.
 //
+// A monitor at the USB-C port (DisplayPort, Qualcomm's display controller): its sound goes
+// through the HAL too, to AUDIO_DEVICE_OUT_AUX_DIGITAL. The kernel tells a plug on the display
+// controller's extcon device (msm-ext-disp, "DP=1"); a thread follows its uevents, reports the
+// monitor to the HAL as Android's audio policy does (connect= with the controller and stream,
+// without them the HAL refuses it) and a sink "Monitor" appears. It never becomes the default by
+// itself: the desktop on the monitor picks it (its sound setting "Desktop"). While it plays, the
+// one output stream goes to the monitor, the speaker sink's sounds with it, as with headphones.
+// Phones without such a controller (the Plinius) have no thread and no sink.
+//
 // FM radio: the tuner (MediaTek connsys, /dev/fm) is switched on and tuned by the app that plays
 // it (Emilia), the bridge only carries its sound. The chip hands it to the audio front end over
 // I2S, and only the HAL routes it from there: an input stream on AUDIO_DEVICE_IN_FM_TUNER. The
@@ -100,6 +109,8 @@
 #include <strings.h>
 #include <time.h>
 #include <unistd.h>
+#include <sys/socket.h>
+#include <linux/netlink.h>
 
 #include <alsa/asoundlib.h>
 #include <gio/gio.h>
@@ -204,6 +215,8 @@ struct bridge {
 	struct port phones; /* "Headphones": stream only while something is in the jack */
 	atomic_bool phones_scheduled; /* headphones_update() is queued in the main loop */
 	bool phones_fresh; /* just created: takes the speaker's volume (PipeWire thread) */
+	struct port display; /* "Monitor": stream only while a monitor is plugged */
+	atomic_bool display_scheduled; /* display_update() is queued in the main loop */
 	struct audio_stream_out *out;
 	pthread_t out_thread;
 	pthread_mutex_t out_lock;
@@ -230,11 +243,14 @@ struct bridge {
 	bool quit; /* set under all three port locks */
 	int jack_fd; /* input device of the headset jack, -1 if none */
 	pthread_t jack_thread;
+	int uevent_fd; /* the kernel's uevents for the monitor port, -1 if none */
+	pthread_t display_thread;
 	/* Routing state, under route_lock */
 	pthread_mutex_t route_lock;
 	bool headphones;    /* something in the jack */
 	bool headset_mic;   /* ... with a microphone */
 	audio_devices_t wired_out, wired_in; /* reported to the HAL as connected, 0: none */
+	int display_reported; /* the monitor's controller + 1 reported to the HAL, 0: none */
 	unsigned playing;   /* outside calls: the sinks that stream (SINK_*), as last routed */
 	bool call;          /* voice call mode */
 	bool call_speaker;  /* in a call: speaker instead of earpiece */
@@ -381,6 +397,7 @@ static gboolean on_jingle_played(gpointer data);
 #define SINK_SPEAKER 1u
 #define SINK_EARPIECE 2u
 #define SINK_PHONES 4u
+#define SINK_DISPLAY 8u
 
 static uint32_t ring_fill(struct port *p)
 {
@@ -565,7 +582,7 @@ static bool sink_short(struct port *p)
 static void *playback_thread(void *data)
 {
 	struct bridge *b = data;
-	struct port *sinks[] = {&b->speaker, &b->earpiece, &b->phones};
+	struct port *sinks[] = {&b->speaker, &b->earpiece, &b->phones, &b->display};
 	size_t chunk = b->speaker.chunk;
 	int16_t mix[CHUNK_MAX / 2], buf[CHUNK_MAX / 2], ref[CHUNK_MAX / 2];
 	float unmixed[CHUNK_MAX / 2]; /* the mix with the volumes undone: echo reference */
@@ -583,7 +600,8 @@ static void *playback_thread(void *data)
 	memset(mix, 0, sizeof mix);
 	pthread_mutex_lock(&b->out_lock);
 	while (!b->quit) {
-		bool any = b->speaker.active || b->earpiece.active || b->phones.active || b->jingle_playing;
+		bool any = b->speaker.active || b->earpiece.active || b->phones.active || b->display.active ||
+			   b->jingle_playing;
 		if (!any && !standby && lingered < linger_chunks) {
 			/* What a stopped sink left queued is not played after a pause */
 			if (lingered++ == 0)
@@ -610,7 +628,7 @@ static void *playback_thread(void *data)
 		}
 		lingered = 0;
 		unsigned now = (b->speaker.active ? SINK_SPEAKER : 0) | (b->earpiece.active ? SINK_EARPIECE : 0) |
-			       (b->phones.active ? SINK_PHONES : 0);
+			       (b->phones.active ? SINK_PHONES : 0) | (b->display.active ? SINK_DISPLAY : 0);
 		if (playing != now) {
 			playing = now;
 			pthread_mutex_unlock(&b->out_lock);
@@ -1242,10 +1260,15 @@ static void describe_ports(struct bridge *b)
 				      .icon = "audio-headphones", .priority = "2500", .channels = 2,
 				      .unvolume = 1.0f, .volume = 1.0f, .channel_volume = 1.0f, .gain = 1.0f,
 				      .channel = 1.0f};
+	/* Below the earpiece: never the default by itself, the desktop on the monitor picks it */
+	b->display = (struct port){.playback = true, .name = "hal_display", .description = "Monitor",
+				       .icon = "video-display", .priority = "900", .channels = 2,
+				       .unvolume = 1.0f, .volume = 1.0f, .channel_volume = 1.0f, .gain = 1.0f,
+				       .channel = 1.0f};
 	b->microphone = (struct port){.name = "hal_input", .description = "Microphone",
 				      .icon = "audio-input-microphone", .priority = "2000", .channels = 1};
-	b->speaker.lock = b->earpiece.lock = b->phones.lock = &b->out_lock;
-	b->speaker.cond = b->earpiece.cond = b->phones.cond = &b->out_cond;
+	b->speaker.lock = b->earpiece.lock = b->phones.lock = b->display.lock = &b->out_lock;
+	b->speaker.cond = b->earpiece.cond = b->phones.cond = b->display.cond = &b->out_cond;
 	b->microphone.lock = &b->in_lock;
 	b->microphone.cond = &b->in_cond;
 	/* Below the microphone: it becomes the default only when its headset connects (WirePlumber
@@ -1317,7 +1340,8 @@ static int open_hal(struct bridge *b)
 		fprintf(stderr, "audio-hal-bridge: no 48 kHz stereo output stream\n");
 		return -1;
 	}
-	b->speaker.chunk = b->earpiece.chunk = b->phones.chunk = b->out->common.get_buffer_size(&b->out->common);
+	b->speaker.chunk = b->earpiece.chunk = b->phones.chunk = b->display.chunk =
+		b->out->common.get_buffer_size(&b->out->common);
 
 	b->in = open_input(b, AUDIO_DEVICE_IN_BUILTIN_MIC, &b->in_channels);
 	if (!b->in) {
@@ -1333,7 +1357,7 @@ static int open_hal(struct bridge *b)
 	b->has_fm = access("/dev/fm", F_OK) == 0;
 	b->fm.chunk = 0;
 
-	struct port *ports[] = {&b->speaker, &b->earpiece, &b->phones, &b->microphone, &b->bt_mic, &b->fm};
+	struct port *ports[] = {&b->speaker, &b->earpiece, &b->phones, &b->display, &b->microphone, &b->bt_mic, &b->fm};
 	for (size_t i = 0; i < SPA_N_ELEMENTS(ports); i++) {
 		struct port *p = ports[i];
 		p->frame_size = p->channels * 2;
@@ -1418,6 +1442,8 @@ static void route(struct bridge *b)
 	} else {
 		if (b->headphones)
 			out = b->headset_mic ? AUDIO_DEVICE_OUT_WIRED_HEADSET : AUDIO_DEVICE_OUT_WIRED_HEADPHONE;
+		else if (!b->call && b->display_reported && (b->playing & SINK_DISPLAY))
+			out = AUDIO_DEVICE_OUT_AUX_DIGITAL;
 		else if (b->call ? !b->call_speaker : b->playing == SINK_EARPIECE)
 			out = AUDIO_DEVICE_OUT_EARPIECE;
 		else
@@ -1497,6 +1523,29 @@ static void report_wired(struct bridge *b, audio_devices_t *reported, audio_devi
  * destroyed under the PipeWire loop's lock, which the jack thread must not take while it holds
  * route_lock (the playback thread takes route_lock under out_lock, the PipeWire thread out_lock
  * under the loop's lock). */
+static void follow_plug(struct bridge *b, struct port *p, bool plugged, bool *fresh, const char *what)
+{
+	pw_thread_loop_lock(b->loop);
+	if (plugged && !p->stream) {
+		if (fresh)
+			*fresh = true;
+		if (connect_port(b, p) < 0) {
+			fprintf(stderr, "audio-hal-bridge: no %s sink\n", what);
+			if (p->stream)
+				pw_stream_destroy(p->stream);
+			p->stream = NULL;
+		}
+	} else if (!plugged && p->stream) {
+		pw_stream_destroy(p->stream);
+		p->stream = NULL;
+		pthread_mutex_lock(&b->out_lock);
+		p->active = false;
+		pthread_cond_signal(&b->out_cond);
+		pthread_mutex_unlock(&b->out_lock);
+	}
+	pw_thread_loop_unlock(b->loop);
+}
+
 static gboolean headphones_update(gpointer data)
 {
 	struct bridge *b = data;
@@ -1504,24 +1553,7 @@ static gboolean headphones_update(gpointer data)
 	pthread_mutex_lock(&b->route_lock);
 	bool plugged = b->headphones;
 	pthread_mutex_unlock(&b->route_lock);
-	pw_thread_loop_lock(b->loop);
-	if (plugged && !b->phones.stream) {
-		b->phones_fresh = true;
-		if (connect_port(b, &b->phones) < 0) {
-			fprintf(stderr, "audio-hal-bridge: no headphones sink\n");
-			if (b->phones.stream)
-				pw_stream_destroy(b->phones.stream);
-			b->phones.stream = NULL;
-		}
-	} else if (!plugged && b->phones.stream) {
-		pw_stream_destroy(b->phones.stream);
-		b->phones.stream = NULL;
-		pthread_mutex_lock(&b->out_lock);
-		b->phones.active = false;
-		pthread_cond_signal(&b->out_cond);
-		pthread_mutex_unlock(&b->out_lock);
-	}
-	pw_thread_loop_unlock(b->loop);
+	follow_plug(b, &b->phones, plugged, &b->phones_fresh, "headphones");
 	return G_SOURCE_REMOVE;
 }
 
@@ -1552,6 +1584,120 @@ static void *jack_thread(void *data)
 	while (read(b->jack_fd, &ev, sizeof(ev)) == sizeof(ev))
 		if (ev.type == EV_SYN && ev.code == SYN_REPORT)
 			jack_state(b);
+	return NULL;
+}
+
+/* ---- A monitor at the USB-C port ---- */
+
+#define EXTCON_DIR "/sys/class/extcon"
+
+/* The display controllers' extcon devices (Qualcomm's msm-ext-disp, one per controller, in the
+ * kernel's order), each with a "DP=" line in its state: the index of the first with a monitor
+ * plugged, -1 if none has one, -2 if there is no such device (no monitor port). */
+static int read_display(void)
+{
+	struct dirent **names;
+	int n = scandir(EXTCON_DIR, &names, NULL, versionsort);
+	int found = -2, controller = 0;
+	for (int i = 0; i < n; i++) {
+		char path[PATH_MAX], line[64];
+		snprintf(path, sizeof(path), EXTCON_DIR "/%s/state", names[i]->d_name);
+		free(names[i]);
+		FILE *f = fopen(path, "re");
+		if (!f)
+			continue;
+		bool dp = false, plugged = false;
+		while (fgets(line, sizeof(line), f)) {
+			if (!strncmp(line, "DP=", 3)) {
+				dp = true;
+				plugged = atoi(line + 3) > 0;
+			}
+		}
+		fclose(f);
+		if (!dp)
+			continue;
+		if (found == -2)
+			found = -1;
+		if (plugged && found < 0)
+			found = controller;
+		controller++;
+	}
+	if (n >= 0)
+		free(names);
+	return found;
+}
+
+/* Tells the HAL that the monitor came or went (controller + 1, 0: none), as Android's audio
+ * policy does: Qualcomm's HAL connects its DisplayPort only with the controller and stream
+ * ("failed to get stream and controller" without them). Call with route_lock held. */
+static void report_display(struct bridge *b, int reported)
+{
+	char value[96];
+	if (b->display_reported == reported)
+		return;
+	pthread_mutex_lock(&b->hal_out_lock);
+	pthread_mutex_lock(&b->hal_in_lock);
+	if (b->display_reported) {
+		snprintf(value, sizeof(value), "%s=%u;controller=%d;stream=0", AUDIO_PARAMETER_DEVICE_DISCONNECT,
+			 AUDIO_DEVICE_OUT_AUX_DIGITAL, b->display_reported - 1);
+		b->dev->set_parameters(b->dev, value);
+	}
+	if (reported) {
+		snprintf(value, sizeof(value), "%s=%u;controller=%d;stream=0", AUDIO_PARAMETER_DEVICE_CONNECT,
+			 AUDIO_DEVICE_OUT_AUX_DIGITAL, reported - 1);
+		b->dev->set_parameters(b->dev, value);
+	}
+	pthread_mutex_unlock(&b->hal_in_lock);
+	pthread_mutex_unlock(&b->hal_out_lock);
+	pw_log_info("monitor %d -> %d", b->display_reported, reported);
+	b->display_reported = reported;
+}
+
+/* The "Monitor" sink while a monitor is plugged (main thread, see headphones_update()) */
+static gboolean display_update(gpointer data)
+{
+	struct bridge *b = data;
+	atomic_store(&b->display_scheduled, false);
+	pthread_mutex_lock(&b->route_lock);
+	bool plugged = b->display_reported > 0;
+	pthread_mutex_unlock(&b->route_lock);
+	follow_plug(b, &b->display, plugged, NULL, "monitor");
+	return G_SOURCE_REMOVE;
+}
+
+static void display_state(struct bridge *b)
+{
+	int controller = read_display();
+	pthread_mutex_lock(&b->route_lock);
+	report_display(b, controller >= 0 ? controller + 1 : 0);
+	route(b);
+	pthread_mutex_unlock(&b->route_lock);
+	if (!atomic_exchange(&b->display_scheduled, true))
+		g_idle_add(display_update, b);
+}
+
+/* The kernel's uevents (NETLINK_KOBJECT_UEVENT): extcon reports each plug on the controller */
+static int open_uevents(void)
+{
+	struct sockaddr_nl addr = {.nl_family = AF_NETLINK, .nl_groups = 1};
+	int fd = socket(AF_NETLINK, SOCK_DGRAM | SOCK_CLOEXEC, NETLINK_KOBJECT_UEVENT);
+	if (fd >= 0 && bind(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
+		close(fd);
+		fd = -1;
+	}
+	return fd;
+}
+
+static void *display_thread(void *data)
+{
+	struct bridge *b = data;
+	char buf[4096];
+	ssize_t n;
+	display_state(b);
+	/* "change@<path>", then the event's KEY=VALUE strings, each ending in a NUL */
+	while ((n = recv(b->uevent_fd, buf, sizeof(buf), 0)) > 0 || (n < 0 && errno == EINTR))
+		if (n > 0 && memmem(buf, (size_t)n, "SUBSYSTEM=extcon", 16))
+			display_state(b);
 	return NULL;
 }
 
@@ -1774,6 +1920,7 @@ static int on_metadata_property(void *data, uint32_t subject, const char *key, c
 		b->default_sink[0] = 0;
 	atomic_store(&b->volume_port, !strcmp(b->default_sink, "hal_earpiece")     ? &b->earpiece
 				      : !strcmp(b->default_sink, "hal_headphones") ? &b->phones
+				      : !strcmp(b->default_sink, "hal_display") ? &b->display
 				      : !strcmp(b->default_sink, "hal_output") || !*b->default_sink ? &b->speaker
 				      : NULL);
 	call_volume_schedule(b);
@@ -2856,6 +3003,9 @@ int main(int argc, char *argv[])
 	b.jack_fd = open_jack();
 	if (b.jack_fd >= 0)
 		pthread_create(&b.jack_thread, NULL, jack_thread, &b);
+	b.uevent_fd = read_display() != -2 ? open_uevents() : -1;
+	if (b.uevent_fd >= 0)
+		pthread_create(&b.display_thread, NULL, display_thread, &b);
 
 	/* callaudiod's name: the device package points its D-Bus activation at this service */
 	b.main_loop = g_main_loop_new(NULL, FALSE);
@@ -2894,6 +3044,11 @@ int main(int argc, char *argv[])
 		pthread_join(b.jack_thread, NULL);
 		close(b.jack_fd);
 	}
+	if (b.uevent_fd >= 0) {
+		pthread_cancel(b.display_thread);
+		pthread_join(b.display_thread, NULL);
+		close(b.uevent_fd);
+	}
 
 	pw_thread_loop_lock(b.loop);
 	if (b.registry) {
@@ -2908,6 +3063,8 @@ int main(int argc, char *argv[])
 	pw_stream_destroy(b.earpiece.stream);
 	if (b.phones.stream)
 		pw_stream_destroy(b.phones.stream);
+	if (b.display.stream)
+		pw_stream_destroy(b.display.stream);
 	pw_stream_destroy(b.microphone.stream);
 	if (b.bt_mic.stream)
 		pw_stream_destroy(b.bt_mic.stream);

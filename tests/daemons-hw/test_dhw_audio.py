@@ -8,8 +8,8 @@
 
 import pytest
 
-from dhw_audio_helpers import (EARPIECE, HEADPHONE, HEADSET, HEADSET_MIC, MIC, S_EARPIECE, S_PHONES,
-                               S_SPEAKER, SCO, SCO_MIC, SPEAKER, SW_HEADPHONE_INSERT, SW_LINEOUT_INSERT,
+from dhw_audio_helpers import (AUX_DIGITAL, EARPIECE, HEADPHONE, HEADSET, HEADSET_MIC, MIC, S_DISPLAY,
+                               S_EARPIECE, S_PHONES, S_SPEAKER, SCO, SCO_MIC, SPEAKER, SW_HEADPHONE_INSERT, SW_LINEOUT_INSERT,
                                SW_MICROPHONE_INSERT, audio, jack_device, kv)  # noqa: F401 (fixture)
 
 
@@ -567,3 +567,108 @@ def test_wired_report_changes_device(audio):
     out = audio.lines("report-wired:8", "report-wired:8", "report-wired:4", "report-wired:0")
     assert [line for line in out if line.startswith("hal ")] == [
         "hal connect=8", "hal disconnect=8", "hal connect=4", "hal disconnect=4"]
+
+
+# ---- A monitor at the USB-C port (DisplayPort) ----
+
+# The Edge 50 Ultra's extcon devices: the USB controller's, two of the display controller
+# (msm-ext-disp, one per DisplayPort controller), the codec's jack
+ULTRA = ["extcon:extcon0:USB=0|SDP=0", "extcon:extcon1:DP=0|HDMI=0", "extcon:extcon2:DP=0|HDMI=0",
+         "extcon:extcon3:MICROPHONE=0|HEADPHONE=0"]
+
+
+def plugged(controller):
+    return [f"extcon:extcon{controller + 1}:DP=1|HDMI=0"]
+
+
+def test_a_monitor_is_reported_with_its_controller_and_stream(audio):
+    out = audio(*ULTRA, *plugged(0), "display")
+    assert "read-display=0" in out
+    # As Android's audio policy: Qualcomm's HAL refuses the DisplayPort without both
+    assert f"hal connect={AUX_DIGITAL};controller=0;stream=0" in out
+    assert "log monitor 0 -> 1" in out
+    assert "reported=1 scheduled=1" in out
+
+
+def test_the_second_controller(audio):
+    out = audio(*ULTRA, *plugged(1), "display")
+    assert "read-display=1" in out and f"hal connect={AUX_DIGITAL};controller=1;stream=0" in out
+
+
+def test_controllers_counted_in_the_kernel_s_order(audio):
+    # extcon10 comes after extcon9, not after extcon1
+    out = audio("extcon:extcon9:DP=0", "extcon:extcon10:DP=1", "display")
+    assert "read-display=1" in out
+
+
+def test_a_pulled_monitor_is_disconnected(audio):
+    out = audio(*ULTRA, *plugged(0), "display", "extcon:extcon1:DP=0|HDMI=0", "display", "display")
+    assert f"hal disconnect={AUX_DIGITAL};controller=0;stream=0" in out
+    assert out.count("hal connect=") == 1 and out.count("hal disconnect=") == 1
+    assert "log monitor 1 -> 0" in out
+    assert "read-display=-1" in out
+
+
+def test_a_monitor_moved_to_the_other_controller(audio):
+    out = audio(*ULTRA, *plugged(0), "display", "extcon:extcon1:DP=0", *plugged(1), "display")
+    lines = out.splitlines()
+    first = lines.index(f"hal disconnect={AUX_DIGITAL};controller=0;stream=0")
+    assert lines[first + 1] == f"hal connect={AUX_DIGITAL};controller=1;stream=0"
+
+
+@pytest.mark.parametrize("extcon,found", [
+    ([], -2),                                     # no extcon devices at all (the Plinius)
+    (["extcon:extcon0:USB=1", "extcon:extcon3:HEADPHONE=1"], -2),  # none of a display controller
+    (ULTRA, -1),                                  # a monitor port, nothing plugged
+])
+def test_no_monitor(audio, extcon, found):
+    out = audio(*extcon, "display")
+    assert f"read-display={found}" in out
+    assert "hal connect" not in out and "reported=0" in out
+
+
+@pytest.mark.parametrize("playing,call,headphones,out", [
+    (S_DISPLAY, 0, 0, AUX_DIGITAL),               # the monitor's sink plays
+    (S_DISPLAY | S_SPEAKER, 0, 0, AUX_DIGITAL),   # the speaker's sounds go along, as with headphones
+    (S_SPEAKER, 0, 0, SPEAKER),                   # the speaker's sink alone: the speaker
+    (S_DISPLAY | S_EARPIECE, 0, 0, AUX_DIGITAL),
+    (S_DISPLAY, 1, 0, EARPIECE),                  # a call stays on the phone
+    (S_DISPLAY, 0, 1, HEADPHONE),                 # the plug wins
+])
+def test_routing_to_the_monitor(audio, playing, call, headphones, out):
+    r = audio(*ULTRA, *plugged(0), "display", f"route:0:{headphones}:0:{call}:0:{playing}:0")
+    assert r.splitlines()[-1].startswith(f"routed={out:#x}")
+
+
+def test_the_monitor_s_sink_without_a_monitor_plays_on_the_speaker(audio):
+    r = audio(*ULTRA, "display", f"route:0:0:0:0:0:{S_DISPLAY}:0")
+    assert r.splitlines()[-1].startswith(f"routed={SPEAKER:#x}")
+
+
+def test_the_monitor_sink_follows_the_plug(audio):
+    out = audio("setup", *ULTRA, *plugged(0), "display", "display-update", "display-update",
+                "on:hal_display", "extcon:extcon1:DP=0", "display", "display-update",
+                "port:hal_display", "display-update")
+    # Below the earpiece: never the default by itself, and not a device that just connected
+    assert ("stream-new hal_display media=audio-hal-bridge monitor: media.class=Audio/Sink "
+            "node.name=hal_display node.description=Monitor device.icon-name=video-display "
+            "node.latency=4096/48000 node.force-quantum=4096 node.force-rate=48000 priority.session=900 "
+            "priority.driver=2000\n") in out
+    assert out.count("stream-new hal_display") == 1
+    assert out.count("stream-destroy hal_display") == 1
+    assert "port hal_display active=0" in out
+
+
+def test_the_monitor_sink_that_cannot_be_made(audio):
+    out = audio("setup", "fail:stream_new:hal_display", *ULTRA, *plugged(0), "display", "display-update")
+    assert "audio-hal-bridge: no monitor sink" in out
+
+
+def test_the_uevent_thread_reads_on_extcon_events_only(audio):
+    out = audio("setup", *ULTRA, *plugged(0),
+                "display-thread:change@/devices/platform/soc/usb|SUBSYSTEM=power_supply,"
+                "change@/devices/virtual/extcon/extcon1|SUBSYSTEM=extcon|NAME=soc:qcom")
+    # Once at its start, once for the extcon event; the monitor counts once
+    assert out.count("hal connect=") == 1
+    assert out.count("log mode normal") == 2
+    assert "display-thread done reported=1" in out

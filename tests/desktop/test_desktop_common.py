@@ -3,6 +3,7 @@
 
 import os
 import subprocess
+import types
 
 import pytest
 from gi.repository import Gio, GLib
@@ -31,6 +32,7 @@ def desk(common, tmp_path, monkeypatch, fake_bin):
     monkeypatch.setattr(common, "RUNTIME_DIR", str(runtime / "plinius-desktop"))
     monkeypatch.setattr(common, "CTL_SOCKET", str(runtime / "plinius-desktop" / "wayvnc.sock"))
     monkeypatch.setattr(common, "OUTPUT_FILE", str(runtime / "plinius-desktop" / "output"))
+    monkeypatch.setattr(common, "MONITOR_FILE", str(runtime / "plinius-desktop" / "monitor"))
     monkeypatch.setattr(common, "CLIENT_FILE", str(runtime / "plinius-desktop" / "client"))
     (runtime / "plinius-desktop").mkdir()
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(runtime))
@@ -205,16 +207,19 @@ def test_outputs_without_wlr_randr_output(desk):
 
 
 class FakeMonitor:
-    def __init__(self, mm):
-        self.mm = mm
+    def __init__(self, mm, x=0, y=0):
+        self.mm, self.x, self.y = mm, x, y
 
     def get_width_mm(self):
         return self.mm
 
+    def get_geometry(self):
+        return types.SimpleNamespace(x=self.x, y=self.y)
+
 
 class FakeDisplay:
     def __init__(self, *mms):
-        self.monitors = [FakeMonitor(m) for m in mms]
+        self.monitors = [FakeMonitor(*m) if isinstance(m, tuple) else FakeMonitor(m) for m in mms]
 
     def get_n_monitors(self):
         return len(self.monitors)
@@ -646,3 +651,81 @@ def test_a_program_that_cannot_be_started_only_says_so(desk, monkeypatch, capsys
     monkeypatch.setenv("PATH", str(desk.fake_bin.path))   # no systemd-run at all
     assert desk.start_in_scope("gnome-control-center", ["gnome-control-center"]) is None
     assert "launch failed:" in capsys.readouterr().out
+
+
+# ----- the desktop on a monitor at the phone's port -----
+
+def test_external_outputs_are_the_monitors_at_the_port(desk, monkeypatch):
+    outs = {"DP-1": {}, "DSI-1": {}, "Virtual-1": {}, "HEADLESS-2": {}, "HDMI-A-1": {}, "eDP-1": {}}
+    assert desk.external_outputs(outs) == ["DP-1", "HDMI-A-1"]
+    monkeypatch.setattr(desk, "outputs", lambda: {"DVI-I-1": {}, "DSI-1": {}})
+    assert desk.external_outputs() == ["DVI-I-1"]
+
+
+def test_monitor_output(desk):
+    assert desk.monitor_output() is None
+    with open(desk.MONITOR_FILE, "w") as f:
+        f.write("DP-1\n")
+    assert desk.monitor_output() == "DP-1"
+    open(desk.MONITOR_FILE, "w").close()
+    assert desk.monitor_output() is None
+
+
+def test_desktop_monitor_is_the_virtual_screen_first(desk, monkeypatch):
+    with open(desk.MONITOR_FILE, "w") as f:
+        f.write("DP-1")
+    monkeypatch.setattr(desk, "outputs", lambda: pytest.fail("the virtual screen needs no layout"))
+    display = FakeDisplay((68, 0, 0), (0, 1100, 0))
+    assert desk.desktop_monitor(display) is display.monitors[1]
+
+
+def test_desktop_monitor_finds_the_monitor_by_its_place(desk, monkeypatch):
+    with open(desk.MONITOR_FILE, "w") as f:
+        f.write("DP-1")
+    monkeypatch.setattr(desk, "outputs", lambda: {"DSI-1": {"position": "0,0"},
+                                                  "DP-1": {"position": "1131,0"}})
+    display = FakeDisplay((69, 0, 0), (550, 1131, 0))
+    assert desk.desktop_monitor(display) is display.monitors[1]
+
+
+@pytest.mark.parametrize("monitor, outs", [
+    (None, {"DP-1": {"position": "1131,0"}}),                  # no monitor desktop: never the phone
+    ("DP-1", {"DSI-1": {"position": "0,0"}}),                 # the monitor just pulled
+    ("DP-1", {"DP-1": {"position": None}}),                   # switched off: no place
+    ("DP-1", {"DP-1": {"position": "x,y"}}),
+    ("DP-1", {"DP-1": {"position": "2000,0"}}),               # GTK does not know it yet
+])
+def test_desktop_monitor_never_the_phone(desk, monkeypatch, monitor, outs):
+    if monitor:
+        with open(desk.MONITOR_FILE, "w") as f:
+            f.write(monitor)
+    monkeypatch.setattr(desk, "outputs", lambda: outs)
+    assert desk.desktop_monitor(FakeDisplay((69, 0, 0), (550, 1131, 0))) is None
+
+
+def test_sound_to_the_desktop_on_a_monitor_goes_to_its_sink(desk):
+    """No tunnel, no TV: the monitor's own sink (audio-hal-bridge) while the desktop is on it."""
+    with open(desk.MONITOR_FILE, "w") as f:
+        f.write("DP-1")
+    pactl_stub(desk, sinks="0\thal_output\n9\thal_display\n", inputs="4\t0\t3\tPipeWire\n")
+    desk.fake_bin.stub("wayvncctl", "exit 1")
+    assert desk.set_sound("desktop") is True
+    assert desk.fake_bin.calls("wayvncctl") == []
+    assert pactl_calls(desk) == [["set-default-sink", "hal_display"],
+                                 ["move-sink-input", "4", "hal_display"]]
+
+
+def test_sound_to_the_desktop_on_a_monitor_without_its_sink(desk):
+    """A monitor without sound (no sink from the bridge): as without the monitor."""
+    with open(desk.MONITOR_FILE, "w") as f:
+        f.write("DP-1")
+    pactl_stub(desk)
+    desk.fake_bin.stub("wayvncctl", "echo '[]'")
+    assert desk.set_sound("desktop") is False
+    assert pactl_calls(desk) == []
+
+
+def test_the_monitor_s_sink_is_no_desktop_without_the_monitor(desk):
+    pactl_stub(desk, sinks="0\thal_output\n9\thal_display\n")
+    desk.fake_bin.stub("wayvncctl", "echo '[]'")
+    assert desk.set_sound("desktop") is False

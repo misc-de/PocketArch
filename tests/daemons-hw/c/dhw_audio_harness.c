@@ -1285,7 +1285,7 @@ static struct bridge ub = {
 
 static struct port *port_by_name(const char *name)
 {
-	struct port *ports[] = {&B->speaker, &B->earpiece, &B->phones, &B->microphone, &B->bt_mic, &B->fm};
+	struct port *ports[] = {&B->speaker, &B->earpiece, &B->phones, &B->display, &B->microphone, &B->bt_mic, &B->fm};
 	for (size_t i = 0; i < G_N_ELEMENTS(ports); i++)
 		if (!strcmp(ports[i]->name, name))
 			return ports[i];
@@ -1374,6 +1374,7 @@ static bool unlocked_cmd(const char *cmd)
 					    "jack", "hal-sco", "reopen-input", "cycle", "amp", "route", "call", "deadline",
 					    "role-volume", "step-volume", "load-volume", "save-volume", "record", "play",
 					    "ring", "ref-reset", "active", "open-hal", "report-wired", "phones-update",
+					    "display", "display-update", "display-thread", "extcon",
 					    "process", "trigger-done", "fill", "call-end", "jingle-load", "call-signal",
 					    "mm-own", "mm-call"};
 	for (size_t i = 0; i < G_N_ELEMENTS(names); i++)
@@ -1743,6 +1744,45 @@ static void exec_locked(char **a, const char *line)
 		B->headphones = atoi(a[1]);
 		B->headset_mic = atoi(ARG(2));
 		pthread_mutex_unlock(&B->route_lock);
+	} else if (!strcmp(cmd, "extcon")) {
+		/* extcon:<device>:<state>: writes extcon/<device>/state, | between its lines */
+		g_autofree char *dir = g_strdup_printf("extcon/%s", a[1]);
+		g_autofree char *path = g_strdup_printf("%s/state", dir);
+		g_autofree char *state = g_strdup(ARG(2));
+		for (char *c = state; *c; c++)
+			if (*c == '|')
+				*c = '\n';
+		g_mkdir_with_parents(dir, 0755);
+		g_file_set_contents(path, state, -1, NULL);
+	} else if (!strcmp(cmd, "display")) {
+		/* display: reads the extcon devices of the test directory (read_display() printed),
+		 * then what the uevent thread does on each event */
+		say("read-display=%d", read_display());
+		display_state(B);
+		say("routed=%#x reported=%d scheduled=%d", B->routed_out, B->display_reported,
+		    atomic_load(&B->display_scheduled));
+	} else if (!strcmp(cmd, "display-update")) {
+		atomic_store(&B->display_scheduled, true);
+		display_update(B);
+	} else if (!strcmp(cmd, "display-thread")) {
+		/* display-thread:<uevent>,...: the thread on a socket pair that delivers these events
+		 * (| for the NULs between their strings), then is closed */
+		int sv[2];
+		socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, sv);
+		g_auto(GStrv) events = g_strsplit(ARG(1), ",", -1);
+		for (int k = 0; events[k]; k++) {
+			g_autofree char *ev = g_strdup(events[k]);
+			size_t len = strlen(ev);
+			for (size_t j = 0; j < len; j++)
+				if (ev[j] == '|')
+					ev[j] = 0;
+			send(sv[1], ev, len, 0);
+		}
+		close(sv[1]);
+		B->uevent_fd = sv[0];
+		display_thread(B);
+		close(sv[0]);
+		say("display-thread done reported=%d", B->display_reported);
 	} else if (!strcmp(cmd, "phones-update")) {
 		atomic_store(&B->phones_scheduled, true);
 		headphones_update(B);

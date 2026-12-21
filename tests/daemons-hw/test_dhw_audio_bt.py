@@ -231,6 +231,7 @@ def test_bluetooth_proxies_that_cannot_be_bound(audio):
 @pytest.mark.parametrize("value,port", [
     ('{"name":"hal_earpiece"}', "hal_earpiece"),
     ('{"name":"hal_headphones"}', "hal_headphones"),
+    ('{"name":"hal_display"}', "hal_display"),     # the monitor's own volume
     ('{"name":"hal_output"}', "hal_output"),
     ('{"name":"bluez_output.AA.1"}', "none"),   # a headset sets its own volume
     ('{"other":1}', "hal_output"),              # no name: as if none, the speaker

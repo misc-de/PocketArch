@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-desktop
 pkgver=0.1
-pkgrel=31
+pkgrel=32
 pkgdesc="A desktop on a monitor at the phone's port, on another computer's screen over VNC or on a TV, in the phone's own session: Phosh stays on the phone"
 arch=(any)
 license=(MIT)
@@ -61,10 +61,10 @@ source=(plinius-desktop-session
 	org.plinius.desktop.gschema.xml
 	"${_langs[@]/%/.po}"
 	LICENSE)
-sha256sums=('aca14384609b27cf1d0114ebb9d084b2829f995fcd6772005aac4d9c76cd7fde'
+sha256sums=('3e661dbd1a31fe1a90ec0e16e383a35559b0222758d296adbde50f9af2612351'
             '8392839d0aaace5ca82c2d6b71f26dbdd7318096ce5fc870148fd6eed2adf3fb'
             '017fd376a229af469e731f2cbb80db1e461f3bf404a19ea2b67996a731c8c599'
-            '16cac6ee7e7071e02b4257551ad08d2bb8bf40b1d11f877e14f49bb21b9ac108'
+            'b8f558db8b9f789fbfa7fc474688c5512fc3d79b72a985b63466deb54fb7f355'
             'c628e878222c4c2c63b981dde53a9e6b8f9498ed9d34988a337fef72fb9b3ad2'
             '5124a7ee6fb7682c0e9c0aad923aec672c091a2d24b6b689d3aee8f8007d870e'
             '0bf37aa4512b2ceeede3541f20f3e7acc7452e7080e0f5a72e506a0f55cfb48d'

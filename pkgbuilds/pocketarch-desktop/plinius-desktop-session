@@ -349,6 +349,10 @@ class Session:
                 f.write(self.output)
             log("monitor", self.output)
             self.start_desktop()
+            # The sound as set for the desktop: to the monitor (its sink, when the phone's audio
+            # can play there), else it stays on the phone
+            if common.load()["sound"] == "desktop":
+                common.set_sound("desktop")
         if self.output is not None:
             self.place_monitor(outs)
 
@@ -457,8 +461,8 @@ class Session:
     def run_monitor(self):
         """For the whole phone session: the desktop on each monitor that comes, until stopped."""
         threading.Thread(target=self.watch_monitors, daemon=True).start()
-        # A monitor that was there before this started
-        self.events.put({"method": "monitors-changed"})
+        # A monitor that was there before this started, before any event
+        self.follow_monitor()
         while True:
             name = self.events.get().get("method")
             if name == "stop":

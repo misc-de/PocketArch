@@ -64,6 +64,7 @@ def session(mod, tmp_path, monkeypatch):
     screen = tmp_path / "screen"
     monkeypatch.setattr(common, "SCREEN_DIR", str(screen))
     monkeypatch.setattr(common, "OUTPUT_FILE", str(screen / "output"))
+    monkeypatch.setattr(common, "MONITOR_FILE", str(screen / "monitor"))
     monkeypatch.setattr(common, "CLIENT_FILE", str(run / "client"))
     monkeypatch.setattr(common, "CTL_SOCKET", str(run / "wayvnc.sock"))
     s = mod.Session.__new__(mod.Session)
@@ -1051,6 +1052,7 @@ def test_notify_ready_on_an_abstract_socket(mod, monkeypatch):
 
 @pytest.mark.parametrize("argv, mode, code, result", [
     (["--cast"], "cast", 1, 1),
+    (["--monitor"], "monitor", 0, 0),
     ([], "vnc", None, 0),
 ])
 def test_main_picks_the_mode_and_passes_the_exit_code(mod, monkeypatch, argv, mode, code, result):
@@ -1077,3 +1079,199 @@ def test_main_reads_the_command_line(mod, monkeypatch):
     monkeypatch.setattr(mod.sys, "argv", ["plinius-desktop-session", "--cast"])
     assert mod.main() == 0
     assert seen == ["cast"]
+
+
+# ----- the desktop on a monitor at the phone's port (--monitor) -----
+
+def state(enabled=True, mode=None, scale=None, position=None):
+    return {"enabled": enabled, "mode": mode, "scale": scale, "position": position}
+
+
+# The Edge 50 Ultra in portrait at 240 % with a 1440p monitor, as phoc placed it by itself (on the
+# portrait phone's rounded-down width: overlapping it by a fraction of a pixel)
+ULTRA = {"DP-1": state(True, "2560x1440", 1.0, "508,0"),
+         "DSI-1": state(True, "1220x2712", 2.398438, "0,0"),
+         "Virtual-2": state(False), "Virtual-1": state(False)}
+
+
+@pytest.fixture
+def monitor(session, mod, monkeypatch):
+    """A monitor session whose desktop and wlr-randr are recorded."""
+    session.mode = "monitor"
+    session.log = []
+    session.start_desktop = lambda: session.log.append("desktop")
+    session.end_desktop = lambda: session.log.append("end") or setattr(session, "output", None)
+    monkeypatch.setattr(mod.common, "run", lambda cmd: session.log.append(cmd))
+    monkeypatch.setattr(mod.common, "load", lambda: {"sound": "phone"})
+    monkeypatch.setattr(mod.common, "set_sound", lambda target: session.log.append(("sound", target)))
+    return session
+
+
+def test_follow_monitor_puts_the_desktop_on_the_first_monitor(monitor, mod, monkeypatch):
+    monkeypatch.setattr(mod.common, "outputs", lambda: ULTRA)
+    monitor.follow_monitor()
+    assert monitor.output == "DP-1"
+    assert open(mod.common.MONITOR_FILE).read() == "DP-1"
+    # Right of the phone's longer side: 2712 / 2.398438 = 1130.7, so no window lies on both
+    assert monitor.log == ["desktop", ["wlr-randr", "--output", "DP-1", "--pos", "1131,0"]]
+
+
+def test_follow_monitor_takes_the_sound_there_when_set_so(monitor, mod, monkeypatch):
+    monkeypatch.setattr(mod.common, "outputs", lambda: ULTRA)
+    monkeypatch.setattr(mod.common, "load", lambda: {"sound": "desktop"})
+    monitor.follow_monitor()
+    assert monitor.log[:2] == ["desktop", ("sound", "desktop")]
+
+
+def test_follow_monitor_leaves_a_placed_monitor_alone(monitor, mod, monkeypatch):
+    placed = dict(ULTRA, **{"DP-1": state(True, "2560x1440", 1.0, "1131,0")})
+    monkeypatch.setattr(mod.common, "outputs", lambda: placed)
+    monitor.follow_monitor()
+    monitor.follow_monitor()
+    # One desktop, no wlr-randr: its MonitorsChanged would come back endlessly
+    assert monitor.log == ["desktop"]
+
+
+def test_follow_monitor_keeps_a_monitor_switched_off(monitor, mod, monkeypatch):
+    """The phone's screen went off and phoc switched the monitor off with it: still the desktop's
+    (waybar shows its bar again), nothing to place."""
+    monitor.output = "DP-1"
+    dark = {"DP-1": state(False), "DSI-1": state(False)}
+    monkeypatch.setattr(mod.common, "outputs", lambda: dark)
+    monitor.follow_monitor()
+    assert monitor.output == "DP-1" and monitor.log == []
+
+
+def test_follow_monitor_ends_the_desktop_when_the_monitor_is_pulled(monitor, mod, monkeypatch):
+    monitor.output = "DP-1"
+    monkeypatch.setattr(mod.common, "outputs", lambda: {"DSI-1": ULTRA["DSI-1"]})
+    monitor.follow_monitor()
+    assert monitor.log == ["end"] and monitor.output is None
+
+
+def test_follow_monitor_without_a_monitor(monitor, mod, monkeypatch):
+    monkeypatch.setattr(mod.common, "outputs", lambda: {"DSI-1": ULTRA["DSI-1"], "HEADLESS-1": state()})
+    monitor.follow_monitor()
+    # The virtual screen of VNC is no monitor
+    assert monitor.output is None and monitor.log == []
+
+
+@pytest.mark.parametrize("outs, position", [
+    # The phone in landscape: its longer side too
+    (dict(ULTRA, **{"DSI-1": state(True, "2712x1220", 2.398438, "0,0")}), "1131,0"),
+    # Phone switched off or without a usable mode: nothing to place against
+    (dict(ULTRA, **{"DSI-1": state(False)}), None),
+    (dict(ULTRA, **{"DSI-1": state(True, "1220x2712", 0, "0,0")}), None),
+    (dict(ULTRA, **{"DSI-1": state(True, None, 2.0, "0,0")}), None),
+    # A second monitor is no phone to keep clear of
+    (dict(ULTRA, **{"HDMI-A-1": state(True, "3840x2160", 1.0, "4000,0")}), "1131,0"),
+])
+def test_place_monitor(monitor, mod, outs, position):
+    monitor.output = "DP-1"
+    monitor.place_monitor(outs)
+    assert monitor.log == ([["wlr-randr", "--output", "DP-1", "--pos", position]] if position else [])
+
+
+def test_place_monitor_needs_the_monitor_switched_on(monitor, mod):
+    monitor.output = "DP-1"
+    monitor.place_monitor(dict(ULTRA, **{"DP-1": state(False)}))
+    monitor.place_monitor({"DSI-1": ULTRA["DSI-1"]})
+    assert monitor.log == []
+
+
+def test_end_desktop_takes_bar_menus_and_files_away(session, mod, monkeypatch):
+    log = []
+    session.mode = "monitor"
+    session.output = "DP-1"
+    session.waybar = Process(log, "waybar", hangs=True)
+    session.apps_menu = Process(log, "apps")
+    session.notifications = Process(log, "notifications", running=False)
+    session.monitor_process = Process(log, "gsettings")
+    os.makedirs(mod.common.SCREEN_DIR)
+    for name in ("monitor", "waybar-monitor.jsonc", "output", "waybar.jsonc"):
+        open(os.path.join(mod.common.SCREEN_DIR, name), "w").close()
+    monkeypatch.setattr(mod.common, "close_all_menus", lambda: log.append("menus"))
+    session.end_desktop()
+    assert log == ["menus", ("terminate", "waybar"), ("terminate", "apps"), ("terminate", "gsettings"),
+                   ("kill", "waybar")]
+    assert session.output is None and session.waybar is None and session.monitor_process is None
+    # The virtual screen's files belong to VNC or the TV
+    assert sorted(os.listdir(mod.common.SCREEN_DIR)) == ["output", "waybar.jsonc"]
+
+
+def test_end_desktop_without_anything_running(session, mod, monkeypatch):
+    session.mode = "monitor"
+    monkeypatch.setattr(mod.common, "close_all_menus", lambda: None)
+    session.end_desktop()
+    assert session.output is None
+
+
+def test_bar_config_of_each_screen(session, mod):
+    assert session.bar_config() == os.path.join(mod.common.SCREEN_DIR, "waybar.jsonc")
+    session.mode = "monitor"
+    assert session.bar_config() == os.path.join(mod.common.SCREEN_DIR, "waybar-monitor.jsonc")
+
+
+@pytest.mark.parametrize("mode, threads", [
+    ("monitor", ["watch_bar_position"]),
+    ("vnc", ["watch_bar_position", "keep_layout"]),
+])
+def test_start_desktop_rescales_only_a_virtual_screen(session, mod, monkeypatch, mode, threads):
+    """A monitor has its own modes; the viewer's resizing only happens on the virtual screen."""
+    session.mode = mode
+    started = []
+    monkeypatch.setattr(mod.subprocess, "Popen", lambda cmd: cmd[0])
+    session.start_bar = lambda: None
+    monkeypatch.setattr(mod.threading, "Thread", lambda target, daemon: types.SimpleNamespace(
+        start=lambda: started.append(target.__name__)))
+    session.start_desktop()
+    assert started == threads and session.notifications == mod.NOTIFICATIONS
+
+
+def test_watch_monitors_follows_phosh_s_display_config(session, mod, fake_bin, monkeypatch):
+    fake_bin.stub("gdbus", """
+echo "/org/gnome/Mutter/DisplayConfig: org.gnome.Mutter.DisplayConfig.MonitorsChanged ()"
+echo "/org/gnome/Mutter/DisplayConfig: org.freedesktop.DBus.Properties.PropertiesChanged ('x', {}, [])"
+echo "/org/gnome/Mutter/DisplayConfig: org.gnome.Mutter.DisplayConfig.MonitorsChanged ()"
+""")
+    monkeypatch.setenv("PATH", fake_bin.env(isolated=True)["PATH"])
+    session.watch_monitors()
+    assert fake_bin.calls("gdbus") == [["monitor", "--session", "--dest", "org.gnome.Mutter.DisplayConfig",
+                                        "--object-path", "/org/gnome/Mutter/DisplayConfig"]]
+    assert [session.events.get_nowait() for _ in range(2)] == [{"method": "monitors-changed"}] * 2
+    assert session.events.empty() and session.monitors_process.returncode == 0
+
+
+def test_run_monitor_follows_the_monitors_until_stopped(session, mod, monkeypatch):
+    session.mode = "monitor"
+    log = []
+    session.watch_monitors = lambda: log.append("watch")
+    session.follow_monitor = lambda: log.append("follow")
+    session.move_bar = lambda: log.append("move")
+    for event in ("bar-moved", "monitors-changed", "something-else", "stop"):
+        session.events.put({"method": event})
+    monkeypatch.setattr(mod.signal, "signal", lambda *a: None)
+    assert session.run() == 0
+    # The monitor that was there before it started first, then the events in their order
+    assert log[0] == "watch" or log[1] == "watch"
+    assert [entry for entry in log if entry != "watch"] == ["follow", "move", "follow"]
+
+
+def test_stop_of_the_monitor_session_leaves_the_virtual_screen_alone(session, mod, monkeypatch):
+    log = []
+    session.mode = "monitor"
+    session.monitors_process = Process(log, "gdbus")
+    session.end_desktop = lambda: log.append("end")
+    session.virtual_call = lambda *a: pytest.fail("no virtual screen of its own")
+    session.unnotify = lambda: pytest.fail("nobody to tell")
+    session.stop()
+    assert session.stopping.is_set() and log == [("terminate", "gdbus"), "end"]
+
+
+def test_stop_of_the_monitor_session_after_gdbus_ended(session, mod, monkeypatch):
+    log = []
+    session.mode = "monitor"
+    session.monitors_process = Process(log, "gdbus", running=False)
+    session.end_desktop = lambda: log.append("end")
+    session.stop()
+    assert log == ["end"]

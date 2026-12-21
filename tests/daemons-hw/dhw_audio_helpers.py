@@ -16,9 +16,9 @@ SRC = PKG / "audio-hal-bridge" / "audio-hal-bridge.c"
 HARNESS = Path(__file__).resolve().parent / "c" / "dhw_audio_harness.c"
 
 # AUDIO_DEVICE_* and the bridge's SINK_* (fakes/hardware/audio.h, audio-hal-bridge.c)
-SPEAKER, EARPIECE, HEADSET, HEADPHONE, SCO = 0x2, 0x1, 0x4, 0x8, 0x10
+SPEAKER, EARPIECE, HEADSET, HEADPHONE, SCO, AUX_DIGITAL = 0x2, 0x1, 0x4, 0x8, 0x10, 0x400
 MIC, SCO_MIC, HEADSET_MIC, FM = 0x80000004, 0x80000008, 0x80000010, 0x80002000
-S_SPEAKER, S_EARPIECE, S_PHONES = 1, 2, 4
+S_SPEAKER, S_EARPIECE, S_PHONES, S_DISPLAY = 1, 2, 4, 8
 STEREO_IN, MONO_IN = 0xC, 0x10
 # linux/input-event-codes.h
 EV_SYN, SYN_REPORT, EV_SW = 0, 0, 5
@@ -42,7 +42,9 @@ def harness(tmp_path_factory):
         # The jack's input devices and the FM tuner: relative, in the directory a test runs in
         # The sounds of a call: in the test directory too
         sandboxed_source(SRC, d, [('"/dev/input', '"input'), ('"/dev/fm"', '"fm"'),
-                                  ('"/usr/share/audio-hal-bridge/call-', '"call-')])
+                                  ('"/usr/share/audio-hal-bridge/call-', '"call-'),
+                                  # The display controller's extcon devices: in the test directory
+                                  ('"/sys/class/extcon"', '"extcon"')])
         _built["exe"] = build_harness(d, "audio", HARNESS.read_text(),
                                       flags=[f"-I{SRC.parent}", *_cflags("libpipewire-0.3", "alsa")],
                                       pkgs=("gio-unix-2.0",))

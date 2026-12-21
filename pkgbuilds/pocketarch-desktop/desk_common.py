@@ -30,6 +30,8 @@ PHONE_SINK = "hal_output"
 DESKTOP_SINK = "plinius_desktop"
 # The desktop on a TV: an output of its own the phone does not play; Schwupp sends what reaches it
 TV_SINK = "plinius_tv"
+# A monitor at the phone's port: its own sink while it is plugged (audio-hal-bridge, DisplayPort)
+DISPLAY_SINK = "hal_display"
 
 RESOLUTIONS = [("1280x720", "1280 × 720"),
                ("1600x900", "1600 × 900"), ("1920x1080", "1920 × 1080"),
@@ -226,13 +228,16 @@ def sinks():
 
 
 def set_sound(target):
-    """Default sink and every playing stream to the phone, through a tunnel to the viewer's PC
-    or, with the desktop on a TV, to the TV's sink (the phone stays silent)."""
+    """Default sink and every playing stream to the phone, to the monitor the desktop is on,
+    through a tunnel to the viewer's PC or, with the desktop on a TV, to the TV's sink (the
+    phone stays silent)."""
     sink = PHONE_SINK
     if target == "desktop":
         current = sinks()
         sink = DESKTOP_SINK
-        if DESKTOP_SINK not in current:
+        if monitor_output() and DISPLAY_SINK in current.split():
+            sink = DISPLAY_SINK
+        elif DESKTOP_SINK not in current:
             address = client_address()
             if address:
                 run(["pactl", "load-module", "module-tunnel-sink",
