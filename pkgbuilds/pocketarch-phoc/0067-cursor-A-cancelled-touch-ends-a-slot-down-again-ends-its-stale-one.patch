@@ -1,0 +1,155 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 19:12:27 +0100
+Subject: [PATCH] cursor: A cancelled touch ends, a slot down again ends its
+ stale one
+
+libinput cancels the touches of a device it suspends, which happens on
+every session pause around a suspend. phoc did not listen to the
+cursor's touch_cancel, so such a point stayed tracked in phoc and in
+the wlr_seat. The next touch with that slot, the first tap after
+waking up, was then dropped as already down ("Touch point 0 already
+tracked", wlroots: "could not create touch point"), and only the tap
+after it reached the client.
+
+A cancelled touch now ends like a lifted finger: its gestures get the
+cancel, a move or resize it drove ends, and its client gets
+wl_touch.cancel. A cancel is no user activity, it comes while the
+screen goes off.
+
+A slot cannot go down twice. If it does anyway, its up got lost on
+the way, and the stale point is ended as cancelled before the new
+touch goes on.
+---
+ src/cursor.c | 77 ++++++++++++++++++++++++++++++++++++++++++++++++++++
+ src/cursor.h |  1 +
+ 2 files changed, 78 insertions(+)
+
+diff --git a/src/cursor.c b/src/cursor.c
+index 0e6b11ca..08363176 100644
+--- a/src/cursor.c
++++ b/src/cursor.c
+@@ -87,6 +87,9 @@ static void handle_pointer_button (struct wl_listener *listener, void *data);
+ static void handle_pointer_axis (struct wl_listener *listener, void *data);
+ static void handle_pointer_frame (struct wl_listener *listener, void *data);
+ static void handle_touch_frame (struct wl_listener *listener, void *data);
++static void handle_touch_cancel (struct wl_listener *listener, void *data);
++static void phoc_cursor_handle_touch_cancel (PhocCursor                    *self,
++                                             struct wlr_touch_cancel_event *event);
+ 
+ /* {{{ Cursor image */
+ 
+@@ -948,6 +951,9 @@ phoc_cursor_constructed (GObject *object)
+   wl_signal_add (&wlr_cursor->events.touch_frame, &self->touch_frame);
+   self->touch_frame.notify = handle_touch_frame;
+ 
++  wl_signal_add (&wlr_cursor->events.touch_cancel, &self->touch_cancel);
++  self->touch_cancel.notify = handle_touch_cancel;
++
+   g_assert (PHOC_IS_SEAT (self->seat));
+   wl_signal_add (&self->seat->seat->events.request_set_cursor, &self->request_set_cursor);
+   self->request_set_cursor.notify = handle_request_set_cursor;
+@@ -1002,6 +1008,7 @@ phoc_cursor_finalize (GObject *object)
+   wl_list_remove (&self->touch_up.link);
+   wl_list_remove (&self->touch_motion.link);
+   wl_list_remove (&self->touch_frame.link);
++  wl_list_remove (&self->touch_cancel.link);
+   wl_list_remove (&self->tool_axis.link);
+   wl_list_remove (&self->tool_tip.link);
+   wl_list_remove (&self->tool_proximity.link);
+@@ -1634,6 +1641,20 @@ phoc_cursor_handle_touch_down (PhocCursor                  *self,
+   PhocTouchPoint *touch_point;
+   double lx, ly;
+ 
++  /* Plinius: a slot goes down only once; down again means its up got lost on the way. End the
++   * stale point first, the new touch would be dropped as already down otherwise */
++  if (phoc_cursor_get_touch_point (self, event->touch_id) ||
++      wlr_seat_touch_get_point (seat->seat, event->touch_id)) {
++    struct wlr_touch_cancel_event cancel = {
++      .touch = event->touch,
++      .time_msec = event->time_msec,
++      .touch_id = event->touch_id,
++    };
++
++    g_warning ("Touch point %d down again, ending its stale one", event->touch_id);
++    phoc_cursor_handle_touch_cancel (self, &cancel);
++  }
++
+   touch_point = phoc_cursor_add_touch_point (self, event);
+   lx = touch_point->lx;
+   ly = touch_point->ly;
+@@ -1714,6 +1735,62 @@ phoc_cursor_handle_touch_up (PhocCursor                *self,
+ }
+ 
+ 
++/*
++ * Plinius: a touch point that ends without lifting the finger. libinput cancels the touches on a
++ * device it suspends, as on each session pause around a suspend; phoc did not listen to that, so
++ * the point stayed tracked here and in the wlr_seat, and the next touch with its id (the first tap
++ * after waking up) was dropped as already down.
++ */
++static void
++phoc_cursor_handle_touch_cancel (PhocCursor                    *self,
++                                 struct wlr_touch_cancel_event *event)
++{
++  PhocCursorPrivate *priv = phoc_cursor_get_instance_private (self);
++  PhocTouchPoint *touch_point;
++  struct wlr_touch_point *point;
++
++  touch_point = phoc_cursor_get_touch_point (self, event->touch_id);
++  if (touch_point) {
++    handle_gestures_for_event_at (self, touch_point->lx, touch_point->ly,
++                                  PHOC_EVENT_TOUCH_CANCEL, event, sizeof (*event));
++    phoc_cursor_remove_touch_point (self, event->touch_id);
++  }
++
++  if (self->seat->touch_id == event->touch_id)
++    self->seat->touch_id = -1;
++
++  if (priv->mode != PHOC_CURSOR_PASSTHROUGH && event->touch_id == priv->grab_touch_id) {
++    if (priv->view_state.view)
++      phoc_cursor_submit_pending_view_state_change (self);
++
++    priv->mode = PHOC_CURSOR_PASSTHROUGH;
++    priv->grab_touch_id = -1;
++    phoc_cursor_update_focus (self);
++  }
++
++  point = wlr_seat_touch_get_point (self->seat->seat, event->touch_id);
++  if (point == NULL)
++    return;
++
++  /* wl_touch.cancel ends all of the client's touch points. Without the surface (it went away) or
++   * the client's seat, the point is still there afterwards and ends as a plain up */
++  if (point->surface)
++    send_touch_cancel (self->seat, point->surface);
++  if (wlr_seat_touch_get_point (self->seat->seat, event->touch_id))
++    wlr_seat_touch_notify_up (self->seat->seat, event->time_msec, event->touch_id);
++}
++
++
++static void
++handle_touch_cancel (struct wl_listener *listener, void *data)
++{
++  PhocCursor *self = PHOC_CURSOR (wl_container_of (listener, self, touch_cancel));
++
++  /* No activity: libinput cancels while the session pauses, the screen going off */
++  phoc_cursor_handle_touch_cancel (self, data);
++}
++
++
+ void
+ phoc_cursor_handle_touch_motion (PhocCursor                    *self,
+                                  struct wlr_touch_motion_event *event)
+diff --git a/src/cursor.h b/src/cursor.h
+index 6150def5..b28d22a6 100644
+--- a/src/cursor.h
++++ b/src/cursor.h
+@@ -84,6 +84,7 @@ typedef struct _PhocCursor {
+   struct wl_listener                touch_up;
+   struct wl_listener                touch_motion;
+   struct wl_listener                touch_frame;
++  struct wl_listener                touch_cancel;
+ 
+   struct wl_listener                tool_axis;
+   struct wl_listener                tool_tip;

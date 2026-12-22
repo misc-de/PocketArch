@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-phoc
 pkgver=0.59.0
-pkgrel=43
+pkgrel=44
 pkgdesc="Phosh compositor with embedded, patched wlroots 0.20.3 as upstream intends"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 url="https://gitlab.gnome.org/World/Phosh/phoc"
@@ -94,6 +94,7 @@ source=(
 	0064-output-An-output-turned-off-in-the-config-stays-out-.patch
 	0065-view-Windows-stay-on-their-screen-and-move-along-with-it.patch
 	0066-view-A-window-fullscreen-on-a-screen-it-named-stays-there.patch
+	0067-cursor-A-cancelled-touch-ends-a-slot-down-again-ends-its-stale-one.patch
 	plinius-privileged.conf
 )
 sha256sums=('SKIP'
@@ -160,6 +161,7 @@ sha256sums=('SKIP'
 	'3873c3aa44c344ec27ff3ca89c48bef86c2f8c4d85033f6e4bcd13439f05e3ea'
 	'29651c15815d0cb8bf122adc4831ca409043db4282961b16bf4fee15c75867eb'
 	'fcebd681657cd54e73b54bb16f0b7bec4fd789fb2006d9d61886991d4459ea0e'
+	'71018cc90a1ecd82e5357b95b9f5e76ecbc95a0efc4b1dca2e3c9d543540f953'
 	'f655a2b6f07926f207313c93ed39c3a3f1235b7b8db3697e4d1004f8e13ec308')
 
 prepare() {
@@ -354,6 +356,10 @@ prepare() {
 	# A window fullscreen on a screen it named stays there: the X desktop on a monitor (Xwayland
 	# -fullscreen -output) came up on the phone, where the desktop had been picked in Settings
 	patch -d phoc -Np1 -i "$srcdir/0066-view-A-window-fullscreen-on-a-screen-it-named-stays-there.patch"
+	# The first tap after waking up got lost: libinput cancels the touches over the session pause
+	# of a suspend, phoc ignored that and kept the finger as down, so the next one on its slot was
+	# dropped as already down. A cancelled touch ends now, and a slot down again ends its stale one
+	patch -d phoc -Np1 -i "$srcdir/0067-cursor-A-cancelled-touch-ends-a-slot-down-again-ends-its-stale-one.patch"
 }
 
 build() {
