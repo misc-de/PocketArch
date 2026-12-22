@@ -22,7 +22,7 @@ msgstr "Tenendo premuto il pulsante di accensione si apre un menù per spegnere 
 msgid "Unlock Your Way"
 msgstr "Sbloccare a modo proprio"
 
-msgid "Instead of the PIN you can draw a pattern; your fingerprint and your face unlock the phone too. Set them up in Settings › Lock & Unlock."
+msgid "Instead of the PIN you can draw a pattern; your fingerprint and your face unlock the phone too. Set them up in Settings › Lock &amp; Unlock."
 msgstr "Al posto del PIN si può disegnare una sequenza; anche l'impronta digitale e il volto sbloccano il telefono. Configurarli in Impostazioni › Blocco e sblocco."
 
 msgid "Emergency Calls"

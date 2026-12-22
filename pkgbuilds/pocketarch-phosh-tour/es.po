@@ -126,7 +126,7 @@ msgstr "Cuando el dispositivo está bloqueado, al deslizar hacia arriba aparece 
 msgid "Unlock Your Way"
 msgstr "Desbloquee a su manera"
 
-msgid "Instead of the PIN you can draw a pattern; your fingerprint and your face unlock the phone too. Set them up in Settings › Lock & Unlock."
+msgid "Instead of the PIN you can draw a pattern; your fingerprint and your face unlock the phone too. Set them up in Settings › Lock &amp; Unlock."
 msgstr "En lugar del PIN puede dibujar un patrón; su huella digital y su cara también desbloquean el teléfono. Configúrelos en Configuración › Bloqueo y desbloqueo."
 
 msgid "Emergency Calls"

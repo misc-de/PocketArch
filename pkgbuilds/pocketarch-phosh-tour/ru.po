@@ -22,7 +22,7 @@ msgstr "Если нажать и удерживать кнопку питани�
 msgid "Unlock Your Way"
 msgstr "Разблокировка на ваш выбор"
 
-msgid "Instead of the PIN you can draw a pattern; your fingerprint and your face unlock the phone too. Set them up in Settings › Lock & Unlock."
+msgid "Instead of the PIN you can draw a pattern; your fingerprint and your face unlock the phone too. Set them up in Settings › Lock &amp; Unlock."
 msgstr "Вместо PIN-кода можно нарисовать графический ключ; телефон также разблокируют ваш отпечаток пальца и ваше лицо. Настройте их в Настройки › Блокировка и разблокировка."
 
 msgid "Emergency Calls"

@@ -22,7 +22,7 @@ msgstr "Un appui prolongé sur le bouton d’alimentation affiche un menu pour �
 msgid "Unlock Your Way"
 msgstr "Déverrouillez à votre façon"
 
-msgid "Instead of the PIN you can draw a pattern; your fingerprint and your face unlock the phone too. Set them up in Settings › Lock & Unlock."
+msgid "Instead of the PIN you can draw a pattern; your fingerprint and your face unlock the phone too. Set them up in Settings › Lock &amp; Unlock."
 msgstr "Au lieu du code PIN, vous pouvez tracer un schéma ; votre empreinte digitale et votre visage déverrouillent aussi le téléphone. Configurez-les dans Paramètres › Verrouillage et déverrouillage."
 
 msgid "Emergency Calls"

@@ -22,8 +22,8 @@ msgstr "Halten Sie die Ein-/Aus-Taste gedrückt, um das Telefon auszuschalten od
 msgid "Unlock Your Way"
 msgstr "Entsperren, wie Sie wollen"
 
-msgid "Instead of the PIN you can draw a pattern; your fingerprint and your face unlock the phone too. Set them up in Settings › Lock & Unlock."
-msgstr "Statt der PIN können Sie ein Muster zeichnen; auch Ihr Fingerabdruck und Ihr Gesicht entsperren das Telefon. Richten Sie sie unter Einstellungen › Sperren & Entsperren ein."
+msgid "Instead of the PIN you can draw a pattern; your fingerprint and your face unlock the phone too. Set them up in Settings › Lock &amp; Unlock."
+msgstr "Statt der PIN können Sie ein Muster zeichnen; auch Ihr Fingerabdruck und Ihr Gesicht entsperren das Telefon. Richten Sie sie unter Einstellungen › Sperren &amp; Entsperren ein."
 
 msgid "Emergency Calls"
 msgstr "Notrufe"

@@ -89,8 +89,8 @@ index 8e4023f..d4c2f3e 100644
 +                  <object class="PtPage">
 +                    <property name="image-uri">resource:///mobi/phosh/PhoshTour/pages/plinius/unlock-ways.svg</property>
 +                    <property name="summary" translatable="yes">Unlock Your Way</property>
-+                    <!-- Translators: “Settings › Lock & Unlock” are the names of the pages in GNOME Settings, as there -->
-+                    <property name="explanation" translatable="yes">Instead of the PIN you can draw a pattern; your fingerprint and your face unlock the phone too. Set them up in Settings › Lock &amp; Unlock.</property>
++                    <!-- Translators: “Settings › Lock & Unlock” are the names of the pages in GNOME Settings, as there. The text is markup: write “&amp;” for “&”. -->
++                    <property name="explanation" translatable="yes">Instead of the PIN you can draw a pattern; your fingerprint and your face unlock the phone too. Set them up in Settings › Lock &amp;amp; Unlock.</property>
 +                  </object>
 +                </child>
 +

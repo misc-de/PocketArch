@@ -22,7 +22,7 @@ msgstr "Als u de aan-/uitknop lang ingedrukt houdt, opent een menu om de telefoo
 msgid "Unlock Your Way"
 msgstr "Ontgrendel zoals u wilt"
 
-msgid "Instead of the PIN you can draw a pattern; your fingerprint and your face unlock the phone too. Set them up in Settings › Lock & Unlock."
+msgid "Instead of the PIN you can draw a pattern; your fingerprint and your face unlock the phone too. Set them up in Settings › Lock &amp; Unlock."
 msgstr "In plaats van de pincode kunt u een patroon tekenen; ook uw vingerafdruk en uw gezicht ontgrendelen de telefoon. Stel ze in via Instellingen › Vergrendelen en ontgrendelen."
 
 msgid "Emergency Calls"

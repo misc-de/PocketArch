@@ -22,7 +22,7 @@ msgstr "Pressionar e segurar o botão de liga/desliga exibe um menu para desliga
 msgid "Unlock Your Way"
 msgstr "Desbloqueie do seu jeito"
 
-msgid "Instead of the PIN you can draw a pattern; your fingerprint and your face unlock the phone too. Set them up in Settings › Lock & Unlock."
+msgid "Instead of the PIN you can draw a pattern; your fingerprint and your face unlock the phone too. Set them up in Settings › Lock &amp; Unlock."
 msgstr "Em vez do PIN você pode desenhar um padrão; sua impressão digital e seu rosto também desbloqueiam o telefone. Configure-os em Configurações › Bloqueio e desbloqueio."
 
 msgid "Emergency Calls"

@@ -124,7 +124,7 @@ def test_accounts_page_and_unlock_page_name_where_they_are():
     # Users moved to Accounts, the ways to unlock to Lock & Unlock (pocketarch-gnome-control-center
     # cc-plinius-hubs.c): the tour names the pages as Settings has them now
     unlock = next(s for s in strings if s.startswith("Instead of the PIN"))
-    assert unlock.endswith("Settings › Lock & Unlock.") and "System › Users" not in unlock
+    assert unlock.endswith("Settings › Lock &amp; Unlock.") and "System › Users" not in unlock
     accounts = next(s for s in strings if "Online Accounts" in s)
     assert "Settings › Accounts › Online Accounts" in accounts
     assert "Settings › Accounts › Local Accounts" in accounts
@@ -144,6 +144,11 @@ def test_every_new_string_is_translated(lang):
     assert len(strings) == 21
     missing = [s for s in strings if not have.get(s)]
     assert not missing, f"{lang}: {missing}"
+    # The explanation is Pango markup (use-markup in pt-page.ui): a bare "&" there makes GTK drop the
+    # whole text, so every string and its translation must parse as markup
+    for s in strings:
+        for text in (s, have[s]):
+            ET.fromstring(f"<markup>{text}</markup>")
     # The paths in GNOME Settings keep their separators, so they read as in Settings
     for s in strings:
         if "›" in s:

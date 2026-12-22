@@ -22,7 +22,7 @@ msgstr "Przytrzymanie przycisku zasilania wyświetla menu, w którym można wył
 msgid "Unlock Your Way"
 msgstr "Odblokuj po swojemu"
 
-msgid "Instead of the PIN you can draw a pattern; your fingerprint and your face unlock the phone too. Set them up in Settings › Lock & Unlock."
+msgid "Instead of the PIN you can draw a pattern; your fingerprint and your face unlock the phone too. Set them up in Settings › Lock &amp; Unlock."
 msgstr "Zamiast kodu PIN możesz narysować wzór; telefon odblokowuje też Twój odcisk palca i Twoja twarz. Skonfiguruj je w Ustawienia › Blokowanie i odblokowywanie."
 
 msgid "Emergency Calls"
