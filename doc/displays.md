@@ -69,9 +69,9 @@ selects it. Other X sessions appear when they are installed.
 | Desktop | Kind | What it is like | Installed with it |
 |---|---|---|---|
 | Phosh | the phone's session | the phone's apps on a desktop with a taskbar, app menu, settings, sound, network, Bluetooth, notifications and streaming in the bar; the same desktop as over VNC and on a TV | nothing (part of `pocketarch-desktop`) |
-| GNOME | nested Wayland compositor | GNOME's shell with the Activities overview and the dash, as on a computer; drawn by the processor, slower than Phosh | `gnome-shell`, `mutter-devkit` |
-| labwc | nested Wayland compositor | light, with stacking windows as on a computer; a bar of its own (Waybar), its menu is a right click on the background | `labwc`, `foot` |
-| Sway | nested Wayland compositor | tiling: windows side by side, used mostly with the keyboard; Sway's own defaults, a background and a program menu | `sway`, `swaybg`, `wmenu`, `foot` |
+| GNOME | nested Wayland compositor | GNOME's shell with the Activities overview and the dash, as on a computer | `gnome-shell`, `mutter-devkit` |
+| labwc | nested Wayland compositor | light, with stacking windows as on a computer; a bar of its own (Waybar), its menu is a right click on the background | `labwc`, `pocketarch-wlroots0.20`, `foot` |
+| Sway | nested Wayland compositor | tiling: windows side by side, used mostly with the keyboard; Sway's own defaults, a background and a program menu | `sway`, `pocketarch-wlroots0.20`, `swaybg`, `wmenu`, `foot` |
 | XFCE | X session in Xwayland | a classic desktop with panel, desktop icons, file manager (Thunar) and terminal; starts with the Agata theme in its Nord dark edition | `xfce4-session`, `xfwm4`, `xfce4-panel`, `xfdesktop`, `xfce4-settings`, `xfconf`, `thunar`, `tumbler`, `xfce4-terminal`, `xfce4-appfinder`, `agata-gtk-theme` |
 | other X sessions | X session in Xwayland | whatever is installed with a file in `/usr/share/xsessions` | installed by hand |
 
@@ -82,18 +82,20 @@ phone.
 
 **GNOME** has no X session any more. Its shell runs nested in a window of `mutter-devkit`, which
 `plinius-desktop-fullscreen` puts fullscreen on the monitor through phoc's foreign toplevels.
-`gnome-shell` comes with Phosh already; only `mutter-devkit` is new.
+`gnome-shell` comes with Phosh already; only `mutter-devkit` is new. It draws on the GPU through
+`pocketarch-mutter`.
 
 **labwc** and **Sway** are wlroots compositors, run nested in a window of phoc's with wlroots'
-Wayland backend, fullscreen on the monitor like GNOME. They are drawn by the processor (pixman),
-their apps by Mesa's software renderer. labwc starts with the bar of
+Wayland backend, fullscreen on the monitor like GNOME. They draw with wlroots' GLES2 renderer of
+`pocketarch-wlroots0.20`, which hands their frames to phoc as gralloc buffers; with ALARM's
+wlroots they could draw only on the processor. labwc starts with the bar of
 `/usr/share/plinius-desktop/labwc/waybar.jsonc`. Sway starts with its own defaults
 (`/etc/sway/config`), copied without the lines that include `/etc/sway/config.d`: Arch's
 `50-systemd-user.conf` there would hand Sway's display to systemd, and the phone's apps would then
 start on the monitor.
 
 **XFCE** and every other **X session** run in a rootful Xwayland of their own, fullscreen on the
-monitor only, drawn by the processor (`-shm`). XFCE is installed
+monitor only, drawn by glamor on OpenGL ES (`pocketarch-xorg-xwayland`). XFCE is installed
 without `xfce4-power-manager` (it would act on the power key and suspend the phone) and without
 `thunar-volman` (it would act on memory cards). Its desktop shows only the home folder and the
 trash, not the phone's own partitions. Defaults for XFCE (theme, window manager, desktop icons)
@@ -161,6 +163,7 @@ while it is there.
 | docking rules, lock shield on a second screen | `pocketarch-phosh` |
 | VNC server | `pocketarch-wayvnc` |
 | TVs | `schwupp`, `pocketarch-xdg-desktop-portal-wlr` |
+| GPU for nested desktops | `pocketarch-wlroots0.20`, `pocketarch-xorg-xwayland`, `pocketarch-mutter`, `hybris-gbm` |
 | XFCE's theme | `agata-gtk-theme` |
 
 The settings for the monitor and the bar are the GSettings schema `org.plinius.desktop`:
@@ -181,6 +184,6 @@ journalctl --user -u plinius-desktop-cast      # the desktop on a TV
 
 Host tests: `tests/gcc/test_gcc_external_display.py` (the Displays page),
 `tests/desktop/test_desktop_session.py` and `test_desktop_common.py` (the sessions),
-`test_desktop_fullscreen.py`,
+`test_desktop_nested_gpu.py` (nested desktops on the GPU), `test_desktop_fullscreen.py`,
 `test_desktop_xfce_theme.py`, `test_desktop_tv_not_docked.py`, `test_desktop_phosh_docked_phone.py`,
 `test_desktop_phosh_tv_lock.py`.
