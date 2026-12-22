@@ -21,7 +21,7 @@ it with PocketArch Installer, a separate PC app with a repository of its own.
 - About 50 GB in `build/`: package sources and caches about 8 GB, the built packages about 3 GB,
   the two build chroots about 3 GB, the UT files and an image about 30 GB, plus room for the
   largest build (the kernel).
-- Time: building all of the roughly 155 packages takes about a day on a desktop machine.
+- Time: building all of the roughly 165 packages takes about a day on a desktop machine.
   Most of them build under qemu-user. A second host, given to `tools/remote-build.sh`, shares
   the work; an aarch64 one compiles natively, about six times as fast as qemu-user (it needs
   `uidmap`, `bsdtar`, a range in `/etc/subuid` and, with a kernel older than 5.11,

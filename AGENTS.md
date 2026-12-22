@@ -24,7 +24,7 @@ user needs a range in `/etc/subuid` and `/etc/subgid`. Plan for about 30 GB in `
 ```
 tools/chroot-init.sh       # aarch64 build chroot from the ALARM tarball → build/chroot
 tools/ut-fetch.sh          # UT build 04112026 from abm.volla.tech → build/ut/04112026 (5 GB download)
-CHANNEL=beta tools/repo-fetch.sh   # our ~150 signed packages from repo.pocketarch.eu → build/repo/local
+CHANNEL=beta tools/repo-fetch.sh   # our ~165 signed packages from repo.pocketarch.eu → build/repo/local
 image/mkimage.sh -a build/ut/04112026/android/android-rootfs.img -P -k ~/.ssh/id_ed25519.pub \
     -r https://repo.pocketarch.eu/beta/aarch64 -o build/my-plinius.img
 ```
