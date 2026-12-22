@@ -378,6 +378,14 @@ a silent stream and reopens both HAL streams on the SCO devices (`bt_wbs=on` for
 in-band. WirePlumber's own switch to the headset profile is off, and playback meant for the headset
 while it is in hands-free goes to the bridge (`sco-to-hal.lua`).
 
+A headset keeps a volume of its own for hands-free (`AT+VGS`), apart from its music volume. While the
+bridge carries its voice, that volume is the call channel ("Calls" among the sliders next to the
+volume keys): the headset takes the slider when hands-free starts and with every change of it, and
+a change on the headset (its buttons, or the volume keys) moves the slider. The bridge sets it on
+the device's output route and saves it, so WirePlumber restores no older one. The modem's voice
+then goes to the headset at full level, as Android does for SCO. This covers calls and everything
+else in hands-free, such as the assistant's answers.
+
 ### Echo cancellation in apps
 
 While the microphone feeds a stream with the role Communication or Phone, or a process that also

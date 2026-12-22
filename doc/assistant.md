@@ -359,7 +359,9 @@ does; pressed again, it ends it. The conversation stays in hands-free until it i
 notes in the headset say "speak now", two falling ones "nothing heard". A request started from the
 phone's button that hears nothing through the headset is listened for once more through the
 phone's microphone and answered through the loudspeaker. Music the headset played goes on
-afterwards.
+afterwards. In hands-free the answers are as loud as the "Calls" slider next to the volume keys
+(the headset's hands-free volume, see [hardware](hardware.md#bluetooth-headsets)), not as loud as
+the music.
 
 ## What shows
 

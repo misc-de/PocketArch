@@ -676,3 +676,171 @@ def test_ringing_stops_during_the_switch(audio):
     out = audio(*HEADSET, *RINGING, "remove:85", "idle", "fire:2000", "idle", "bt")
     assert "audio-hal-bridge: bluetooth hands-free off: not needed any more" in out
     assert "BT_SCO" not in out and bt(out)[-1]["sco_state"] == "0"
+
+
+# ---- The headset's hands-free volume is the call channel ----
+
+# The call channel's role sink at 0.59 (a gain of 0.205), the headset's hands-free route at 0.20
+ROLE = ["global:300:Node:node.name=input.loopback.sink.role.phone", "role-props:300:Props:1:0.205,0.205"]
+QUIET = "dev-route:50:1:out:1:-:0.008"
+
+
+def route(gain, volume="-"):
+    return f"dev-route:50:1:out:1:{volume}:{gain}"
+
+
+def volume_lines(out):
+    return lines_of(out, "set-route", "set-props", "audio-hal-bridge: bluetooth hands-free volume",
+                    "audio-hal-bridge: call volume")
+
+
+def test_hands_free_takes_the_call_channel(audio):
+    out = audio(*HEADSET, *ROLE, QUIET, "idle", *TO_SCO)
+    assert "subscribe 50 EnumProfile,Profile,Route" in out
+    # Before SCO the call channel alone; on SCO the headset gets the slider (saved, so that
+    # WirePlumber restores it next time) and the modem's voice its full level
+    assert volume_lines(out) == [
+        "audio-hal-bridge: call volume 0.59 = output headset x call channel 0.59 (call start)",
+        "audio-hal-bridge: bluetooth hands-free volume 0.20 -> 0.59, the call channel (hands-free starts)",
+        "set-route 50 index=1 device=1 volumes=0.205 save=1",
+        "audio-hal-bridge: call volume 1.00, the headset's own volume is the call channel 0.59 (change)"]
+    assert "timeout-add 1000" in out.splitlines()
+
+
+def test_headset_at_the_slider_already(audio):
+    out = audio(*HEADSET, *ROLE, route("0.216"), "idle", *TO_SCO)
+    # Within a step of the slider: nothing to set
+    assert not lines_of(out, "set-route", "audio-hal-bridge: bluetooth hands-free volume")
+
+
+def test_echo_of_the_headset(audio):
+    out = audio(*HEADSET, *ROLE, QUIET, "idle", *TO_SCO, route("0.216"), "idle", "fire:1000", route("0.205"), "idle")
+    # Its own steps (16 of them) round the slider: the echo moves nothing
+    assert len(lines_of(out, "set-route")) == 1 and not lines_of(out, "set-props")
+
+
+def test_restored_volume_right_after_the_slider(audio):
+    out = audio(*HEADSET, *ROLE, QUIET, "idle", *TO_SCO, route("0.216"), "idle", QUIET, "idle")
+    # WirePlumber restoring the old volume within the moment: the slider again
+    assert volume_lines(out)[-2:] == [
+        "audio-hal-bridge: bluetooth hands-free volume 0.20 -> 0.59, the call channel (again)",
+        "set-route 50 index=1 device=1 volumes=0.205 save=1"]
+
+
+def test_headset_that_never_confirms_keeps_the_slider(audio):
+    out = audio(*HEADSET, *ROLE, QUIET, "idle", *TO_SCO, "fire:1000", "idle", QUIET, "idle")
+    # The same old report after the moment: no change on the headset, the slider stays
+    assert not lines_of(out, "set-props")
+
+
+def test_change_on_the_headset_moves_the_slider(audio):
+    out = audio(*HEADSET, *ROLE, QUIET, "idle", *TO_SCO, route("0.216"), "idle", "fire:1000",
+                route("0.512"), "idle", route("0.729"), "idle", "role-props:300:Props:1:0.512,0.512", "idle",
+                "role-props:300:Props:1:0.729,0.729", "idle")
+    lines = volume_lines(out)
+    i = lines.index("audio-hal-bridge: bluetooth hands-free volume 0.80 on the headset: the call channel follows")
+    # Two presses in a row: the slider follows each, and its echoes (the older one too) do not
+    # send the headset back
+    assert lines[i:] == ["audio-hal-bridge: bluetooth hands-free volume 0.80 on the headset: the call channel follows",
+                         "set-props 300 Props volumes=0.512,0.512",
+                         "audio-hal-bridge: bluetooth hands-free volume 0.90 on the headset: the call channel follows",
+                         "set-props 300 Props volumes=0.729,0.729"]
+
+
+def test_slider_moves_the_headset(audio):
+    out = audio(*HEADSET, *ROLE, QUIET, "idle", *TO_SCO, route("0.216"), "idle", "fire:1000",
+                "role-props:300:Props:1:0.729,0.729", "idle", route("0.729"), "idle")
+    # The headset follows the slider; its echo moves the slider no further
+    assert lines_of(out, "set-route", "audio-hal-bridge: bluetooth hands-free volume")[-2:] == [
+        "audio-hal-bridge: bluetooth hands-free volume 0.60 -> 0.90, the call channel (moved)",
+        "set-route 50 index=1 device=1 volumes=0.729 save=1"]
+    assert not lines_of(out, "set-props")
+
+
+def test_slider_moved_while_the_headset_is_there_already(audio):
+    out = audio(*HEADSET, *ROLE, QUIET, "idle", *TO_SCO, "fire:1000", route("0.729"), "idle", "fire:1000",
+                "role-props:300:Props:1:0.729,0.729", "idle", "fire:1000", "role-props:300:Props:1:0.343,0.343", "idle")
+    lines = lines_of(out, "set-route")
+    # The echo of the follow changes nothing, a move after it sets the headset
+    assert lines == ["set-route 50 index=1 device=1 volumes=0.205 save=1",
+                     "set-route 50 index=1 device=1 volumes=0.343 save=1"]
+
+
+def test_call_channel_with_a_volume_of_its_own(audio):
+    out = audio(*HEADSET, "global:300:Node:node.name=input.loopback.sink.role.phone",
+                "role-props:300:Props:0.5:0.41,0.41,0.41", QUIET, "idle", *TO_SCO, "fire:1000",
+                route("0.343"), "idle", "fire:1000", route("1"), "idle")
+    # Its channel volumes carry the change, as many as it has; never above full
+    assert lines_of(out, "set-props") == ["set-props 300 Props volumes=0.686,0.686,0.686",
+                                          "set-props 300 Props volumes=1.000,1.000,1.000"]
+
+
+def test_call_channel_channels_unknown(audio):
+    out = audio(*HEADSET, "global:300:Node:node.name=input.loopback.sink.role.phone",
+                "role-props:300:Props:0.0001:-", QUIET, "idle", *TO_SCO, "fire:1000", route("0.729"), "idle")
+    # Without channel volumes so far: two, as the role sinks have; a volume of about nothing is
+    # no divisor
+    assert lines_of(out, "set-props") == ["set-props 300 Props volumes=0.729,0.729"]
+
+
+def test_headset_route_comes_later(audio):
+    out = audio(*HEADSET, *ROLE, *TO_SCO, "bt")
+    assert not lines_of(out, "set-route")
+    out = audio(*HEADSET, *ROLE, *TO_SCO, QUIET, "idle")
+    assert lines_of(out, "set-route") == ["set-route 50 index=1 device=1 volumes=0.205 save=1"]
+
+
+def test_route_of_another_profile_is_forgotten(audio):
+    out = audio(*HEADSET, *ROLE, QUIET, "dev-param:50:Profile:2:headset-head-unit", "dev-param:50:Profile:2:headset-head-unit",
+                *TO_SCO)
+    # Reported for A2DP: the hands-free profile's route follows
+    assert not lines_of(out, "set-route")
+    out = audio(*HEADSET, *ROLE, "dev-param:50:Profile:2:headset-head-unit", QUIET,
+                "dev-param:50:Profile:2:headset-head-unit", *TO_SCO)
+    # The same profile reported again keeps it
+    assert lines_of(out, "set-route") == ["set-route 50 index=1 device=1 volumes=0.205 save=1"]
+
+
+@pytest.mark.parametrize("bad", ["dev-route:50:1:in:1:-:0.008", "dev-route:50:1:out:-:-:0.008",
+                                 "dev-route:50:1:out:1:-:-", "dev-route:50:1:out:1:-:null"])
+def test_routes_without_an_output_volume(audio, bad):
+    # An input, no device, no volumes, no route object: no route to set
+    out = audio(*HEADSET, *ROLE, bad, "idle", *TO_SCO)
+    assert not lines_of(out, "set-route")
+
+
+def test_route_volume_and_channels(audio):
+    out = audio(*HEADSET, *ROLE, "dev-route:50:2:out:3:0.5:0.016,0.5", "idle", *TO_SCO)
+    # Volume times the first channel (0.008: 0.20), all channels set
+    assert lines_of(out, "set-route", "audio-hal-bridge: bluetooth hands-free volume") == [
+        "audio-hal-bridge: bluetooth hands-free volume 0.20 -> 0.59, the call channel (hands-free starts)",
+        "set-route 50 index=2 device=3 volumes=0.205,0.205 save=1"]
+
+
+def test_route_enumerated_when_it_changes(audio):
+    out = audio(*HEADSET, "dev-info:50:Route=r,Props=r")
+    assert "enum-params 50 Route" in out and "enum-params 50 Props" not in out
+
+
+def test_hands_free_without_role_sinks(audio):
+    out = audio(*HEADSET, QUIET, "idle", *TO_SCO)
+    # No call channel: the headset keeps its own volume, the call its own steps
+    assert not lines_of(out, "set-route", "audio-hal-bridge: bluetooth hands-free volume")
+    assert "audio-hal-bridge: call volume 6/7 (call start)" in out
+
+
+def test_role_sinks_go_away_during_hands_free(audio):
+    out = audio(*HEADSET, *ROLE, QUIET, "idle", *TO_SCO, "remove:300", "idle", "role-props:300:Props:1:0.729", "idle",
+                QUIET, "idle")
+    # The moment ends with them, and nothing is set any more
+    assert out.splitlines().count("timeout-remove 1000") == 1
+    assert len(lines_of(out, "set-route")) == 1
+
+
+def test_each_hands_free_starts_with_the_slider(audio):
+    out = audio(*HEADSET, *ROLE, QUIET, "idle", *TO_SCO, "call:0:0", "idle", "fire:1500", "idle", QUIET, "idle",
+                *TO_SCO)
+    # Reports outside hands-free change nothing; the next hands-free sets the slider again
+    starts = [line for line in lines_of(out, "audio-hal-bridge: bluetooth hands-free volume") if "starts" in line]
+    assert len(starts) == 2
+    assert not lines_of(out, "set-props")

@@ -70,7 +70,8 @@
 //      reopened on the Bluetooth SCO devices: the HAL picks its PCM device while opening.
 // Until the headset's voice arrives (a second to three) its source delivers silence, never the
 // phone's microphone. Playback that wants the headset while it is in hands-free comes here
-// instead (WirePlumber hook sco-to-hal.lua), and the headset sets the volume. Afterwards all of
+// instead (WirePlumber hook sco-to-hal.lua), and the headset sets the volume: its hands-free
+// volume, which is the call channel's slider meanwhile (hf_volume_update). Afterwards all of
 // it is undone and the headset is back in A2DP. Measured and proven on the FuriPhone first
 // (furios_audio), the same chip family.
 //
@@ -273,6 +274,12 @@ struct bridge {
 	 * thread writes. */
 	_Atomic float role_phone_gain;
 	float voice_applied;          /* the voice volume last handed to the HAL that way, main thread */
+	/* The headset's hands-free volume as the call channel (hf_volume_update), main thread: the
+	 * slider position both last agreed on (< 0: not in hands-free), both as last seen, and the
+	 * moment after a change from one side in which what the other side reports is its echo */
+	float hf_applied, hf_slider, hf_headset;
+	guint hf_settle;
+	bool hf_from_headset; /* that change came from the headset */
 	audio_devices_t routed_out;   /* as last routed */
 	atomic_bool speaker_routed;   /* routed_out is the speaker */
 	atomic_bool speakerphone;     /* a conversation in an app over the speaker: see top */
@@ -329,6 +336,11 @@ struct bridge {
 		int hfp, hfp_cvsd, a2dp; /* profile indices, -1: not offered */
 		int current;             /* active profile index, -1: not known yet */
 		bool wearable;           /* a headset or headphones (device.form-factor), no car kit */
+		/* Its output route (Route param) in the active profile: index and device, -1: not
+		 * known; its gain (volume times the first channel volume), < 0: not known */
+		int route, route_device;
+		float route_gain;
+		uint32_t route_channels;
 		struct pw_proxy *proxy;
 		struct spa_hook listener;
 	} bt_devices[BT_MAX];
@@ -346,6 +358,8 @@ struct bridge {
 	struct spa_hook metadata_listener;
 	struct pw_proxy *role_phone;  /* the call channel's role sink, NULL: none */
 	uint32_t role_phone_id;
+	float role_phone_volume;      /* its volume, the channel volumes come on top */
+	uint32_t role_phone_channels; /* its number of channels, 0: not known */
 	struct spa_hook role_phone_listener;
 	atomic_bool bt_scheduled; /* bt_update() is queued in the main loop */
 	/* Hands-free through the HAL (main thread, see the top) */
@@ -1125,11 +1139,15 @@ static void apply_call_volume(struct bridge *b, const char *why)
  * channel slider. PipeWire shows a gain as its cube root, so the product of the sliders is the
  * slider of the product of the gains, which is what the role sink of a stream would give. The
  * keys' sink keeps its own volume through the call. Never below the first step: the keys cannot
- * silence the other side. A headset sets its own volume: then the call channel alone. */
+ * silence the other side. A Bluetooth headset in hands-free takes the call channel as its own
+ * volume (hf_volume_update): the modem's voice goes to it at full level, as Android's audio
+ * policy does for SCO ("volume is managed by the headset"), or the slider counted twice. Without
+ * SCO yet, a headset's call has the call channel alone. */
 static void apply_role_call_volume(struct bridge *b, float role_gain, bool start)
 {
 	struct port *p = atomic_load(&b->volume_port);
-	float volume = cbrtf(role_gain) * (p ? cbrtf(atomic_load(&p->gain)) : 1.0f);
+	bool headset = !p && atomic_load(&b->sco);
+	float volume = headset ? 1.0f : cbrtf(role_gain) * (p ? cbrtf(atomic_load(&p->gain)) : 1.0f);
 	volume = SPA_CLAMP(volume, 1.0f / CALL_STEPS, 1.0f);
 	if (!start && fabsf(volume - b->voice_applied) < 0.005f)
 		return;
@@ -1137,14 +1155,21 @@ static void apply_role_call_volume(struct bridge *b, float role_gain, bool start
 	pthread_mutex_lock(&b->route_lock);
 	int ret = b->dev->set_voice_volume(b->dev, volume);
 	pthread_mutex_unlock(&b->route_lock);
-	fprintf(stderr, "audio-hal-bridge: call volume %.2f = output %s x call channel %.2f (%s)%s\n", volume,
-		p ? p->name : "headset", cbrtf(role_gain), start ? "call start" : "change", ret ? " failed" : "");
+	if (headset)
+		fprintf(stderr, "audio-hal-bridge: call volume %.2f, the headset's own volume is the call channel %.2f (%s)%s\n",
+			volume, cbrtf(role_gain), start ? "call start" : "change", ret ? " failed" : "");
+	else
+		fprintf(stderr, "audio-hal-bridge: call volume %.2f = output %s x call channel %.2f (%s)%s\n", volume,
+			p ? p->name : "headset", cbrtf(role_gain), start ? "call start" : "change", ret ? " failed" : "");
 }
+
+static void hf_volume_update(struct bridge *b);
 
 static gboolean call_volume_update(gpointer data)
 {
 	struct bridge *b = data;
 	atomic_store(&b->voice_scheduled, false);
+	hf_volume_update(b);
 	pthread_mutex_lock(&b->route_lock);
 	bool call = b->call;
 	pthread_mutex_unlock(&b->route_lock);
@@ -1833,13 +1858,63 @@ static struct bt_node *bt_sink_of(struct bridge *b, uint32_t device)
 	return NULL;
 }
 
-/* Profiles of a Bluetooth device: what it offers (EnumProfile) and the active one (Profile) */
+/* Volume and channel volumes of a Props object (the first channel stands for all, balance
+ * aside): false if it has neither */
+static bool props_volumes(const struct spa_pod *props, float *volume, float *channel, uint32_t *n)
+{
+	float channels[SPA_AUDIO_MAX_CHANNELS];
+	bool found = false;
+	*volume = 1.0f;
+	*n = 0;
+	if (!props || !spa_pod_is_object(props))
+		return false;
+	const struct spa_pod_prop *prop;
+	SPA_POD_OBJECT_FOREACH((const struct spa_pod_object *)props, prop) {
+		if (prop->key == SPA_PROP_volume && spa_pod_get_float(&prop->value, volume) == 0)
+			found = true;
+		else if (prop->key == SPA_PROP_channelVolumes &&
+			 (*n = spa_pod_copy_array(&prop->value, SPA_TYPE_Float, channels, SPA_N_ELEMENTS(channels))))
+			found = true;
+	}
+	*channel = *n ? channels[0] : 1.0f;
+	return found;
+}
+
+/* The device's output route in its active profile: where its volume is set (WirePlumber and
+ * pipewire-pulse set a Bluetooth device's volume there; in hands-free PipeWire hands it to the
+ * headset as AT+VGS) */
+static void bt_route(struct bt_device *d, const struct spa_pod *param)
+{
+	int32_t index = -1, device = -1;
+	uint32_t direction = SPA_ID_INVALID;
+	struct spa_pod *props = NULL;
+	float volume, channel;
+	uint32_t n;
+	if (!param ||
+	    spa_pod_parse_object(param, SPA_TYPE_OBJECT_ParamRoute, NULL, SPA_PARAM_ROUTE_index, SPA_POD_Int(&index),
+				 SPA_PARAM_ROUTE_direction, SPA_POD_Id(&direction), SPA_PARAM_ROUTE_device,
+				 SPA_POD_OPT_Int(&device), SPA_PARAM_ROUTE_props, SPA_POD_OPT_Pod(&props)) < 0 ||
+	    direction != SPA_DIRECTION_OUTPUT || device < 0 || !props_volumes(props, &volume, &channel, &n))
+		return;
+	d->route = index;
+	d->route_device = device;
+	d->route_gain = volume * channel;
+	d->route_channels = n;
+	call_volume_schedule(d->bridge);
+}
+
+/* Profiles of a Bluetooth device: what it offers (EnumProfile) and the active one (Profile), and
+ * its output route (Route) */
 static void on_bt_device_param(void *data, int seq, uint32_t id, uint32_t index, uint32_t next,
 			       const struct spa_pod *param)
 {
 	struct bt_device *d = data;
 	int32_t idx = -1;
 	const char *name = NULL;
+	if (id == SPA_PARAM_Route) {
+		bt_route(d, param);
+		return;
+	}
 	if (spa_pod_parse_object(param, SPA_TYPE_OBJECT_ParamProfile, NULL, SPA_PARAM_PROFILE_index, SPA_POD_Int(&idx),
 				 SPA_PARAM_PROFILE_name, SPA_POD_String(&name)) < 0 || !name)
 		return;
@@ -1853,6 +1928,9 @@ static void on_bt_device_param(void *data, int seq, uint32_t id, uint32_t index,
 		else if (!strcmp(name, "a2dp-sink"))
 			d->a2dp = idx;
 	} else if (id == SPA_PARAM_Profile) {
+		/* Another profile has routes of its own: they follow this report */
+		if (idx != d->current)
+			d->route = d->route_device = -1;
 		d->current = idx;
 	}
 	bt_schedule(d->bridge);
@@ -1875,7 +1953,8 @@ static void on_bt_device_info(void *data, const struct pw_device_info *info)
 		return;
 	for (uint32_t i = 0; i < info->n_params; i++) {
 		uint32_t id = info->params[i].id;
-		if ((id == SPA_PARAM_EnumProfile || id == SPA_PARAM_Profile) && (info->params[i].flags & SPA_PARAM_INFO_READ))
+		if ((id == SPA_PARAM_EnumProfile || id == SPA_PARAM_Profile || id == SPA_PARAM_Route) &&
+		    (info->params[i].flags & SPA_PARAM_INFO_READ))
 			pw_device_enum_params((struct pw_device *)d->proxy, 0, id, 0, UINT32_MAX, NULL);
 	}
 }
@@ -1942,22 +2021,14 @@ static void on_role_phone_param(void *data, int seq, uint32_t id, uint32_t index
 				const struct spa_pod *param)
 {
 	struct bridge *b = data;
-	if (id != SPA_PARAM_Props || !param || !spa_pod_is_object(param))
-		return;
-	float volume = 1.0f, channels[SPA_AUDIO_MAX_CHANNELS];
-	uint32_t n = 0;
-	bool found = false;
-	const struct spa_pod_prop *prop;
-	SPA_POD_OBJECT_FOREACH((const struct spa_pod_object *)param, prop) {
-		if (prop->key == SPA_PROP_volume && spa_pod_get_float(&prop->value, &volume) == 0)
-			found = true;
-		else if (prop->key == SPA_PROP_channelVolumes &&
-			 (n = spa_pod_copy_array(&prop->value, SPA_TYPE_Float, channels, SPA_N_ELEMENTS(channels))))
-			found = true;
-	}
-	if (!found)
+	float volume, channel;
+	uint32_t n;
+	if (id != SPA_PARAM_Props || !props_volumes(param, &volume, &channel, &n))
 		return; /* Props of another kind, without volumes */
-	atomic_store(&b->role_phone_gain, volume * (n ? channels[0] : 1.0f));
+	b->role_phone_volume = volume;
+	if (n)
+		b->role_phone_channels = n;
+	atomic_store(&b->role_phone_gain, volume * channel);
 	call_volume_schedule(b);
 }
 
@@ -1981,11 +2052,11 @@ static bool bt_global(struct bridge *b, uint32_t id, const char *type, const str
 		if (!d)
 			return true;
 		*d = (struct bt_device){.bridge = b, .used = true, .id = id, .hfp = -1, .hfp_cvsd = -1, .a2dp = -1,
-					.current = -1};
+					.current = -1, .route = -1, .route_device = -1, .route_gain = -1.0f};
 		d->proxy = pw_registry_bind(b->registry, id, type, PW_VERSION_DEVICE, 0);
 		if (d->proxy) {
 			pw_device_add_listener((struct pw_device *)d->proxy, &d->listener, &bt_device_events, d);
-			uint32_t ids[] = {SPA_PARAM_EnumProfile, SPA_PARAM_Profile};
+			uint32_t ids[] = {SPA_PARAM_EnumProfile, SPA_PARAM_Profile, SPA_PARAM_Route};
 			pw_device_subscribe_params((struct pw_device *)d->proxy, ids, SPA_N_ELEMENTS(ids));
 		}
 		return true;
@@ -2081,6 +2152,139 @@ static void bt_global_remove(struct bridge *b, uint32_t id)
 		atomic_store(&b->role_phone_gain, -1.0f);
 		call_volume_schedule(b);
 	}
+}
+
+/* ---- The headset's hands-free volume is the call channel ----
+ * A headset keeps a volume of its own for hands-free (AT+VGS), apart from its music volume, and
+ * no slider showed it while it played music: one left at 3 of 15 steps made the assistant's
+ * answers inaudible outdoors while the music before and after had its usual level (2026-12-22).
+ * With role based volumes the call channel ("Calls" next to the volume keys) is that volume
+ * while the bridge carries the headset's voice over SCO: the headset takes the slider when
+ * hands-free starts and with every change of it, and a change on the headset (its buttons, or the
+ * volume keys on its sink) moves the slider. Saved like a change in Settings, so WirePlumber
+ * restores no older volume next time. */
+#define HF_TOLERANCE 0.04f /* of a slider position: the headset has 16 steps, 1/15 apart */
+#define HF_SETTLE_MS 1000  /* after a change from here, what the headset reports is its echo */
+
+/* The headset's output route to this gain. Call with the loop locked. */
+static void hf_set_headset(struct bt_device *d, float gain)
+{
+	uint8_t buffer[512];
+	struct spa_pod_builder builder = SPA_POD_BUILDER_INIT(buffer, sizeof(buffer));
+	struct spa_pod_frame f[2];
+	float values[8];
+	uint32_t n = SPA_CLAMP(d->route_channels, 1u, (uint32_t)SPA_N_ELEMENTS(values));
+	for (uint32_t i = 0; i < n; i++)
+		values[i] = gain;
+	spa_pod_builder_push_object(&builder, &f[0], SPA_TYPE_OBJECT_ParamRoute, SPA_PARAM_Route);
+	spa_pod_builder_add(&builder, SPA_PARAM_ROUTE_index, SPA_POD_Int(d->route), SPA_PARAM_ROUTE_device,
+			    SPA_POD_Int(d->route_device), 0);
+	spa_pod_builder_prop(&builder, SPA_PARAM_ROUTE_props, 0);
+	spa_pod_builder_push_object(&builder, &f[1], SPA_TYPE_OBJECT_Props, SPA_PARAM_Route);
+	spa_pod_builder_prop(&builder, SPA_PROP_channelVolumes, 0);
+	spa_pod_builder_array(&builder, sizeof(float), SPA_TYPE_Float, n, values);
+	spa_pod_builder_pop(&builder, &f[1]);
+	spa_pod_builder_add(&builder, SPA_PARAM_ROUTE_save, SPA_POD_Bool(true), 0);
+	const struct spa_pod *param = spa_pod_builder_pop(&builder, &f[0]);
+	pw_device_set_param((struct pw_device *)d->proxy, SPA_PARAM_Route, 0, param);
+}
+
+/* The call channel's role sink to this gain, through its channel volumes. Call with the loop
+ * locked. */
+static void hf_set_call_channel(struct bridge *b, float gain)
+{
+	uint8_t buffer[512];
+	struct spa_pod_builder builder = SPA_POD_BUILDER_INIT(buffer, sizeof(buffer));
+	struct spa_pod_frame f;
+	float values[8];
+	uint32_t n = b->role_phone_channels ? SPA_MIN(b->role_phone_channels, (uint32_t)SPA_N_ELEMENTS(values)) : 2;
+	float channel = SPA_MIN(b->role_phone_volume > 0.001f ? gain / b->role_phone_volume : gain, 1.0f);
+	for (uint32_t i = 0; i < n; i++)
+		values[i] = channel;
+	spa_pod_builder_push_object(&builder, &f, SPA_TYPE_OBJECT_Props, SPA_PARAM_Props);
+	spa_pod_builder_prop(&builder, SPA_PROP_channelVolumes, 0);
+	spa_pod_builder_array(&builder, sizeof(float), SPA_TYPE_Float, n, values);
+	const struct spa_pod *param = spa_pod_builder_pop(&builder, &f);
+	pw_node_set_param((struct pw_node *)b->role_phone, SPA_PARAM_Props, 0, param);
+}
+
+static gboolean on_hf_settled(gpointer data)
+{
+	struct bridge *b = data;
+	b->hf_settle = 0;
+	return G_SOURCE_REMOVE;
+}
+
+/* A change from one side: the other side's reports are its echo for a moment */
+static void hf_settle_start(struct bridge *b, bool from_headset)
+{
+	if (b->hf_settle)
+		g_source_remove(b->hf_settle);
+	b->hf_settle = g_timeout_add(HF_SETTLE_MS, on_hf_settled, b);
+	b->hf_from_headset = from_headset;
+}
+
+/* After every change of the call channel, the headset's route or hands-free. Changes count, not
+ * differences: a headset that never confirms the slider keeps the slider where it is. Main
+ * thread. */
+static void hf_volume_update(struct bridge *b)
+{
+	float role = atomic_load(&b->role_phone_gain);
+	pw_thread_loop_lock(b->loop);
+	struct bt_device *d = b->sco_state == SCO_ON && atomic_load(&b->sco) ? bt_device_by_id(b, b->sco_device) : NULL;
+	if (!d || !d->proxy || role < 0.0f || !b->role_phone) {
+		/* No hands-free (any more), or no call channel: the next hands-free starts anew */
+		b->hf_applied = -1.0f;
+		if (b->hf_settle)
+			g_source_remove(b->hf_settle);
+		b->hf_settle = 0;
+		pw_thread_loop_unlock(b->loop);
+		return;
+	}
+	if (d->route < 0 || d->route_gain < 0.0f) {
+		pw_thread_loop_unlock(b->loop); /* its route follows */
+		return;
+	}
+	float slider = cbrtf(role), headset = cbrtf(d->route_gain);
+	if (b->hf_applied < 0.0f) {
+		/* Hands-free starts: the headset takes the slider */
+		b->hf_applied = b->hf_slider = slider;
+		b->hf_headset = headset;
+		if (fabsf(headset - slider) > HF_TOLERANCE) {
+			bt_log("bluetooth hands-free volume %.2f -> %.2f, the call channel (hands-free starts)\n", headset,
+			       slider);
+			hf_set_headset(d, role);
+		}
+		hf_settle_start(b, false);
+		pw_thread_loop_unlock(b->loop);
+		return;
+	}
+	bool slider_moved = fabsf(slider - b->hf_slider) > HF_TOLERANCE;
+	bool headset_moved = fabsf(headset - b->hf_headset) > HF_TOLERANCE;
+	bool from_slider = b->hf_settle && !b->hf_from_headset, from_headset = b->hf_settle && b->hf_from_headset;
+	b->hf_slider = slider;
+	b->hf_headset = headset;
+	if (slider_moved && !from_headset && fabsf(slider - b->hf_applied) > HF_TOLERANCE) {
+		/* The slider moved: the headset follows */
+		b->hf_applied = slider;
+		if (fabsf(headset - slider) > HF_TOLERANCE) {
+			bt_log("bluetooth hands-free volume %.2f -> %.2f, the call channel (moved)\n", headset, slider);
+			hf_set_headset(d, role);
+		}
+		hf_settle_start(b, false);
+	} else if (from_slider && fabsf(headset - b->hf_applied) > HF_TOLERANCE) {
+		/* The headset reports another volume right after the slider's: WirePlumber restoring the
+		 * one it had saved for the profile. The slider again. */
+		bt_log("bluetooth hands-free volume %.2f -> %.2f, the call channel (again)\n", headset, b->hf_applied);
+		hf_set_headset(d, b->hf_applied * b->hf_applied * b->hf_applied);
+	} else if (headset_moved && !from_slider && fabsf(headset - b->hf_applied) > HF_TOLERANCE) {
+		/* Changed on the headset (its buttons, or the volume keys on its sink): the slider follows */
+		bt_log("bluetooth hands-free volume %.2f on the headset: the call channel follows\n", headset);
+		b->hf_applied = headset;
+		hf_set_call_channel(b, d->route_gain);
+		hf_settle_start(b, true);
+	}
+	pw_thread_loop_unlock(b->loop);
 }
 
 /* Asks the device for a profile, not remembered by WirePlumber. Call with the loop locked. */
@@ -2212,6 +2416,7 @@ static void hal_sco(struct bridge *b, bool on, bool wbs)
 	pthread_mutex_unlock(&b->hal_in_lock);
 	pthread_mutex_unlock(&b->hal_out_lock);
 	pthread_mutex_unlock(&b->route_lock);
+	call_volume_schedule(b); /* the headset's volume, and the modem's level for it */
 }
 
 /* Ends hands-free: phone streams, no hold, the headset back in its earlier profile. Main
@@ -2968,6 +3173,7 @@ int main(int argc, char *argv[])
 		.fm_cond = PTHREAD_COND_INITIALIZER,
 		.sco_restore = -1,
 		.role_phone_gain = -1.0f,
+		.hf_applied = -1.0f,
 	};
 
 	describe_ports(&b);

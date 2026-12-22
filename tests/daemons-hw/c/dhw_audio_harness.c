@@ -1020,7 +1020,7 @@ static const char *short_type(const char *type)
 static const char *param_name(uint32_t id)
 {
 	return id == SPA_PARAM_EnumProfile ? "EnumProfile" : id == SPA_PARAM_Profile ? "Profile"
-	       : id == SPA_PARAM_Props ? "Props" : "?";
+	       : id == SPA_PARAM_Props ? "Props" : id == SPA_PARAM_Route ? "Route" : "?";
 }
 
 static struct pw_proxy *new_object(const char *type, uint32_t id);
@@ -1072,13 +1072,51 @@ static int dev_enum(void *o, int seq, uint32_t id, uint32_t start, uint32_t num,
 	return 0;
 }
 
+/* The channel volumes of a Props object, "-" if none */
+static void format_volumes(const struct spa_pod *props, char *out, size_t size)
+{
+	float values[8];
+	uint32_t n = 0;
+	const struct spa_pod_prop *prop;
+	if (props && spa_pod_is_object(props))
+		SPA_POD_OBJECT_FOREACH((const struct spa_pod_object *)props, prop)
+			if (prop->key == SPA_PROP_channelVolumes)
+				n = spa_pod_copy_array(&prop->value, SPA_TYPE_Float, values, G_N_ELEMENTS(values));
+	GString *s = g_string_new(n ? NULL : "-");
+	for (uint32_t i = 0; i < n; i++)
+		g_string_append_printf(s, "%s%.3f", i ? "," : "", values[i]);
+	snprintf(out, size, "%s", s->str);
+	g_string_free(s, TRUE);
+}
+
 static int dev_set_param(void *o, uint32_t id, uint32_t flags, const struct spa_pod *param)
 {
+	if (id == SPA_PARAM_Route) {
+		int32_t index = -1, device = -1;
+		bool save = false;
+		struct spa_pod *props = NULL;
+		char volumes[128];
+		spa_pod_parse_object(param, SPA_TYPE_OBJECT_ParamRoute, NULL, SPA_PARAM_ROUTE_index, SPA_POD_Int(&index),
+				     SPA_PARAM_ROUTE_device, SPA_POD_Int(&device), SPA_PARAM_ROUTE_props, SPA_POD_OPT_Pod(&props),
+				     SPA_PARAM_ROUTE_save, SPA_POD_OPT_Bool(&save));
+		format_volumes(props, volumes, sizeof(volumes));
+		say("set-route %u index=%d device=%d volumes=%s save=%d", ((struct pw_proxy *)o)->id, index, device, volumes,
+		    save);
+		return 0;
+	}
 	int32_t index = -1;
 	bool save = true;
 	spa_pod_parse_object(param, SPA_TYPE_OBJECT_ParamProfile, NULL, SPA_PARAM_PROFILE_index, SPA_POD_Int(&index),
 			     SPA_PARAM_PROFILE_save, SPA_POD_Bool(&save));
 	say("set-profile %u %s index=%d save=%d", ((struct pw_proxy *)o)->id, param_name(id), index, save);
+	return 0;
+}
+
+static int node_set_param(void *o, uint32_t id, uint32_t flags, const struct spa_pod *param)
+{
+	char volumes[128];
+	format_volumes(param, volumes, sizeof(volumes));
+	say("set-props %u %s volumes=%s", ((struct pw_proxy *)o)->id, param_name(id), volumes);
 	return 0;
 }
 
@@ -1098,7 +1136,7 @@ static const struct pw_device_methods device_methods = {PW_VERSION_DEVICE_METHOD
 							.subscribe_params = obj_subscribe, .enum_params = dev_enum,
 							.set_param = dev_set_param};
 static const struct pw_node_methods node_methods = {PW_VERSION_NODE_METHODS, .add_listener = node_add_listener,
-						    .subscribe_params = obj_subscribe};
+						    .subscribe_params = obj_subscribe, .set_param = node_set_param};
 static const struct pw_metadata_methods metadata_methods = {PW_VERSION_METADATA_METHODS, .add_listener = md_add_listener};
 
 static struct pw_proxy *new_object(const char *type, uint32_t id)
@@ -1855,7 +1893,8 @@ static void exec_locked(char **a, const char *line)
 			for (int i = 0; specs[i]; i++) {
 				g_auto(GStrv) kv = g_strsplit(specs[i], "=", 2);
 				uint32_t id = !strcmp(kv[0], "EnumProfile") ? SPA_PARAM_EnumProfile
-					      : !strcmp(kv[0], "Profile") ? SPA_PARAM_Profile : SPA_PARAM_Props;
+					      : !strcmp(kv[0], "Profile") ? SPA_PARAM_Profile
+					      : !strcmp(kv[0], "Route") ? SPA_PARAM_Route : SPA_PARAM_Props;
 				params[info.n_params++] = SPA_PARAM_INFO(id, kv[1] && !strcmp(kv[1], "r") ? SPA_PARAM_INFO_READ : 0);
 			}
 		} else {
@@ -1872,6 +1911,39 @@ static void exec_locked(char **a, const char *line)
 		if (o)
 			spa_hook_list_call(&o->hooks, struct pw_device_events, info, 0, &info);
 		g_strfreev(keep);
+	} else if (!strcmp(cmd, "dev-route")) {
+		/* dev-route:<id>:<index>:<out|in>:<device, - for none>:<volume, - for none>:<channel volumes, -
+		 * for none; "null": no route object at all> */
+		struct pw_proxy *o = object_by_id(atoi(a[1]));
+		uint8_t buffer[512];
+		struct spa_pod_builder builder = SPA_POD_BUILDER_INIT(buffer, sizeof(buffer));
+		struct spa_pod_frame f[2];
+		const struct spa_pod *param = NULL;
+		if (strcmp(ARG(6), "null")) {
+			spa_pod_builder_push_object(&builder, &f[0], SPA_TYPE_OBJECT_ParamRoute, SPA_PARAM_Route);
+			spa_pod_builder_add(&builder, SPA_PARAM_ROUTE_index, SPA_POD_Int(atoi(a[2])), SPA_PARAM_ROUTE_direction,
+					    SPA_POD_Id(!strcmp(a[3], "out") ? SPA_DIRECTION_OUTPUT : SPA_DIRECTION_INPUT), 0);
+			if (strcmp(a[4], "-"))
+				spa_pod_builder_add(&builder, SPA_PARAM_ROUTE_device, SPA_POD_Int(atoi(a[4])), 0);
+			spa_pod_builder_prop(&builder, SPA_PARAM_ROUTE_props, 0);
+			spa_pod_builder_push_object(&builder, &f[1], SPA_TYPE_OBJECT_Props, SPA_PARAM_Route);
+			spa_pod_builder_add(&builder, SPA_PROP_mute, SPA_POD_Bool(false), 0);
+			if (strcmp(a[5], "-"))
+				spa_pod_builder_add(&builder, SPA_PROP_volume, SPA_POD_Float(g_ascii_strtod(a[5], NULL)), 0);
+			if (strcmp(a[6], "-")) {
+				g_auto(GStrv) v = g_strsplit(a[6], ",", 8);
+				float values[8];
+				uint32_t n = 0;
+				for (; v[n]; n++)
+					values[n] = g_ascii_strtod(v[n], NULL);
+				spa_pod_builder_prop(&builder, SPA_PROP_channelVolumes, 0);
+				spa_pod_builder_array(&builder, sizeof(float), SPA_TYPE_Float, n, values);
+			}
+			spa_pod_builder_pop(&builder, &f[1]);
+			param = spa_pod_builder_pop(&builder, &f[0]);
+		}
+		if (o)
+			spa_hook_list_call(&o->hooks, struct pw_device_events, param, 0, 0, SPA_PARAM_Route, 0, 0, param);
 	} else if (!strcmp(cmd, "dev-param")) {
 		/* dev-param:<id>:<EnumProfile|Profile>:<index>:<name, missing: none> */
 		struct pw_proxy *o = object_by_id(atoi(a[1]));
