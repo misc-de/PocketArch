@@ -2937,7 +2937,7 @@ def test_username_field_keeps_lower_case_letters_and_digits(mod, ui):
     g = ui.make("alice", first="alice")
     g.go_to("username")
     field = g.setup_pages["username"]["name"]
-    assert g.title.label == "Name and Username" and "Settings › Accounts › Local Accounts" in g.subtitle.label
+    assert g.title.label == "Name and Username" and g.subtitle.label == "Who you are on this phone."
     assert field.placeholder_text == "Username" and field.props["max_length"] == mod.USERNAME_LENGTH == 32
     # The page opens with the shown name above it focused, so the keyboard comes at once
     assert g.setup_pages["username"]["fullname"].focused and not field.focused

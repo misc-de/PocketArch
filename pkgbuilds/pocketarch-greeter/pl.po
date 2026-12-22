@@ -296,8 +296,8 @@ msgstr "Nazwa użytkownika"
 msgid "Name and Username"
 msgstr "Imię i nazwa użytkownika"
 
-msgid "Who you are on this phone. Both can be changed later in Settings › Accounts › Local Accounts."
-msgstr "Kim jesteś na tym telefonie. Oba można później zmienić w Ustawienia › Konta › Konta lokalne."
+msgid "Who you are on this phone."
+msgstr "Kim jesteś na tym telefonie."
 
 msgid "Optional, written as you like. Settings shows it with your account."
 msgstr "Opcjonalne, zapisane tak, jak chcesz. Ustawienia pokazują je przy twoim koncie."

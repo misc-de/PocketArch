@@ -287,7 +287,7 @@ msgstr ""
 msgid "Name and Username"
 msgstr ""
 
-msgid "Who you are on this phone. Both can be changed later in Settings › Accounts › Local Accounts."
+msgid "Who you are on this phone."
 msgstr ""
 
 msgid "Optional, written as you like. Settings shows it with your account."

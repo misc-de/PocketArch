@@ -1795,8 +1795,7 @@ class Greeter(Adw.ApplicationWindow):
             "keyboard": (_("Keyboard"), _("The layout of the on-screen keyboard. More layouts can be added in "
                                           "Settings later.")),
             "timezone": (_("Time Zone"), _("The clock shows the time of this place.")),
-            "username": (_("Name and Username"), _("Who you are on this phone. Both can be changed later in "
-                                                   "Settings › Accounts › Local Accounts.")),
+            "username": (_("Name and Username"), _("Who you are on this phone.")),
         }
         if self.first:
             title, subtitle = titles[self.step]

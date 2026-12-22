@@ -297,8 +297,8 @@ msgstr "Gebruikersnaam"
 msgid "Name and Username"
 msgstr "Naam en gebruikersnaam"
 
-msgid "Who you are on this phone. Both can be changed later in Settings › Accounts › Local Accounts."
-msgstr "Wie je bent op deze telefoon. Beide kun je later wijzigen via Instellingen › Accounts › Lokale accounts."
+msgid "Who you are on this phone."
+msgstr "Wie je bent op deze telefoon."
 
 msgid "Optional, written as you like. Settings shows it with your account."
 msgstr "Optioneel, geschreven zoals je wilt. Instellingen toont hem bij je account."
