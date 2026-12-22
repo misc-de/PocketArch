@@ -22,8 +22,8 @@ msgstr "Als u de aan-/uitknop lang ingedrukt houdt, opent een menu om de telefoo
 msgid "Unlock Your Way"
 msgstr "Ontgrendel zoals u wilt"
 
-msgid "Instead of the PIN you can draw a pattern; your fingerprint and your face unlock the phone too. Set them up in Settings › System › Users."
-msgstr "In plaats van de pincode kunt u een patroon tekenen; ook uw vingerafdruk en uw gezicht ontgrendelen de telefoon. Stel ze in via Instellingen › Systeem › Gebruikers."
+msgid "Instead of the PIN you can draw a pattern; your fingerprint and your face unlock the phone too. Set them up in Settings › Lock & Unlock."
+msgstr "In plaats van de pincode kunt u een patroon tekenen; ook uw vingerafdruk en uw gezicht ontgrendelen de telefoon. Stel ze in via Instellingen › Vergrendelen en ontgrendelen."
 
 msgid "Emergency Calls"
 msgstr "Noodoproepen"
@@ -66,3 +66,9 @@ msgstr "Altijd-aan-scherm"
 
 msgid "Turn it on in Settings › Displays to see the time and your notifications while the screen is off."
 msgstr "Schakel het in via Instellingen › Schermen om de tijd en uw meldingen te zien terwijl het scherm uit is."
+
+msgid "Your Accounts"
+msgstr "Uw accounts"
+
+msgid "Add your mail, Nextcloud, Google or Microsoft account in Settings › Accounts › Online Accounts: tap its kind and sign in, and Mail, Calendar, Contacts and Files show its data. Under Settings › Accounts › Local Accounts others get an account of their own on this phone."
+msgstr "Voeg uw e-mail-, Nextcloud-, Google- of Microsoft-account toe via Instellingen › Accounts › Online accounts: tik op het soort en meld u aan, dan tonen E-mail, Agenda, Contacten en Bestanden de gegevens ervan. Via Instellingen › Accounts › Lokale accounts krijgen anderen een eigen account op deze telefoon."

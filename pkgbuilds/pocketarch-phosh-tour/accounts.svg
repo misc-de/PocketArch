@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="400" viewBox="0 0 240 400">
+  <!-- Settings › Accounts: online accounts (mail, Nextcloud, …) above, the phone's own accounts below -->
+  <path d="M30 10a15 15 0 0 0-15 15v375h210V25a15 15 0 0 0-15-15z" fill="#deddda" fill-opacity=".92"/>
+  <rect x="105" y="17" width="30" height="5" rx="2.5" fill="#fff" fill-opacity=".92"/>
+  <rect x="20" y="30" width="200" height="370" fill="#000"/>
+  <!-- top bar -->
+  <rect x="30" y="37" width="20" height="6" rx="3" fill="#fff" fill-opacity=".7"/>
+  <rect x="196" y="37" width="14" height="6" rx="2" fill="#fff" fill-opacity=".7"/>
+  <!-- the Accounts page in Settings -->
+  <path d="M20 50h200v350H20z" fill="#f6f5f4"/>
+  <path d="M20 50h200v28H20z" fill="#deddda"/>
+  <path d="M34 64l6-6m-6 6 6 6" fill="none" stroke="#5e5c64" stroke-width="2" stroke-linecap="round"/>
+  <rect x="95" y="61" width="50" height="6" rx="3" fill="#5e5c64" fill-opacity=".8"/>
+  <!-- Online Accounts: mail, cloud, two more kinds -->
+  <rect x="34" y="90" width="64" height="5" rx="2.5" fill="#5e5c64" fill-opacity=".6"/>
+  <rect x="32" y="102" width="176" height="128" rx="10" fill="#fff"/>
+  <g fill="#5e5c64" fill-opacity=".15">
+    <rect x="32" y="134" width="176" height="1"/>
+    <rect x="32" y="166" width="176" height="1"/>
+    <rect x="32" y="198" width="176" height="1"/>
+  </g>
+  <!-- mail -->
+  <circle cx="50" cy="118" r="9" fill="#3584e4"/>
+  <rect x="44" y="114" width="12" height="9" rx="1.5" fill="#fff"/>
+  <path d="m44.5 114.5 5.5 4.5 5.5-4.5" fill="none" stroke="#3584e4" stroke-width="1.5" stroke-linejoin="round"/>
+  <!-- cloud -->
+  <circle cx="50" cy="150" r="9" fill="#2190a4"/>
+  <path d="M45 154h10a3 3 0 0 0 0-6 4.5 4.5 0 0 0-8.6-1A3.5 3.5 0 0 0 45 154z" fill="#fff"/>
+  <!-- two other kinds of account -->
+  <circle cx="50" cy="182" r="9" fill="#e66100"/>
+  <circle cx="50" cy="182" r="4" fill="none" stroke="#fff" stroke-width="2"/>
+  <circle cx="50" cy="214" r="9" fill="#26a269"/>
+  <path d="M45 214h10m-5-5v10" stroke="#fff" stroke-width="2" stroke-linecap="round"/>
+  <g fill="#5e5c64">
+    <rect x="66" y="115" width="58" height="5" rx="2.5" fill-opacity=".7"/>
+    <rect x="66" y="147" width="70" height="5" rx="2.5" fill-opacity=".7"/>
+    <rect x="66" y="179" width="50" height="5" rx="2.5" fill-opacity=".7"/>
+    <rect x="66" y="211" width="62" height="5" rx="2.5" fill-opacity=".7"/>
+  </g>
+  <path d="m194 114 4 4-4 4m0 24 4 4-4 4m0 24 4 4-4 4m0 24 4 4-4 4" fill="none" stroke="#5e5c64" stroke-opacity=".6" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Local Accounts: your own and one for somebody else -->
+  <rect x="34" y="246" width="58" height="5" rx="2.5" fill="#5e5c64" fill-opacity=".6"/>
+  <rect x="32" y="258" width="176" height="96" rx="10" fill="#fff"/>
+  <g fill="#5e5c64" fill-opacity=".15">
+    <rect x="32" y="290" width="176" height="1"/>
+    <rect x="32" y="322" width="176" height="1"/>
+  </g>
+  <circle cx="50" cy="274" r="9" fill="#c061cb"/>
+  <circle cx="50" cy="271" r="3" fill="#fff"/>
+  <path d="M44.5 280a5.5 4 0 0 1 11 0z" fill="#fff"/>
+  <circle cx="50" cy="306" r="9" fill="#9a9996"/>
+  <circle cx="50" cy="303" r="3" fill="#fff"/>
+  <path d="M44.5 312a5.5 4 0 0 1 11 0z" fill="#fff"/>
+  <path d="M50 333v10m-5-5h10" stroke="#3584e4" stroke-width="2" stroke-linecap="round"/>
+  <g fill="#5e5c64">
+    <rect x="66" y="271" width="54" height="5" rx="2.5" fill-opacity=".7"/>
+    <rect x="66" y="303" width="46" height="5" rx="2.5" fill-opacity=".7"/>
+    <rect x="66" y="335" width="40" height="5" rx="2.5" fill="#3584e4" fill-opacity=".9"/>
+  </g>
+  <!-- tap the kind of account to add -->
+  <circle cx="160" cy="150" r="12" fill="#1c71d8" stroke="#1c71d8" stroke-width="12" stroke-opacity=".5"/>
+</svg>

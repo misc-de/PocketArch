@@ -22,8 +22,8 @@ msgstr "Если нажать и удерживать кнопку питани�
 msgid "Unlock Your Way"
 msgstr "Разблокировка на ваш выбор"
 
-msgid "Instead of the PIN you can draw a pattern; your fingerprint and your face unlock the phone too. Set them up in Settings › System › Users."
-msgstr "Вместо PIN-кода можно нарисовать графический ключ; телефон также разблокируют ваш отпечаток пальца и ваше лицо. Настройте их в Настройки › Система › Пользователи."
+msgid "Instead of the PIN you can draw a pattern; your fingerprint and your face unlock the phone too. Set them up in Settings › Lock & Unlock."
+msgstr "Вместо PIN-кода можно нарисовать графический ключ; телефон также разблокируют ваш отпечаток пальца и ваше лицо. Настройте их в Настройки › Блокировка и разблокировка."
 
 msgid "Emergency Calls"
 msgstr "Экстренные вызовы"
@@ -66,3 +66,9 @@ msgstr "Постоянно включённый экран"
 
 msgid "Turn it on in Settings › Displays to see the time and your notifications while the screen is off."
 msgstr "Включите его в Настройки › Дисплеи, чтобы видеть время и уведомления при выключенном экране."
+
+msgid "Your Accounts"
+msgstr "Ваши учётные записи"
+
+msgid "Add your mail, Nextcloud, Google or Microsoft account in Settings › Accounts › Online Accounts: tap its kind and sign in, and Mail, Calendar, Contacts and Files show its data. Under Settings › Accounts › Local Accounts others get an account of their own on this phone."
+msgstr "Добавьте почту, Nextcloud, Google или Microsoft в Настройки › Учётные записи › Сетевые учётные записи: коснитесь нужного типа и войдите, и Почта, Календарь, Контакты и Файлы покажут её данные. В Настройки › Учётные записи › Локальные учётные записи другие люди получают собственную учётную запись на этом телефоне."

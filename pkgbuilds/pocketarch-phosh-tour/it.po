@@ -22,8 +22,8 @@ msgstr "Tenendo premuto il pulsante di accensione si apre un menù per spegnere 
 msgid "Unlock Your Way"
 msgstr "Sbloccare a modo proprio"
 
-msgid "Instead of the PIN you can draw a pattern; your fingerprint and your face unlock the phone too. Set them up in Settings › System › Users."
-msgstr "Al posto del PIN si può disegnare una sequenza; anche l'impronta digitale e il volto sbloccano il telefono. Configurarli in Impostazioni › Sistema › Utenti."
+msgid "Instead of the PIN you can draw a pattern; your fingerprint and your face unlock the phone too. Set them up in Settings › Lock & Unlock."
+msgstr "Al posto del PIN si può disegnare una sequenza; anche l'impronta digitale e il volto sbloccano il telefono. Configurarli in Impostazioni › Blocco e sblocco."
 
 msgid "Emergency Calls"
 msgstr "Chiamate di emergenza"
@@ -80,6 +80,12 @@ msgstr "Per appassionati di Linux"
 
 msgid "Eventually postmarketOS will be usable for everyone. Right now we expect our users to have Linux experience and helping out with fixing bugs"
 msgstr "Un giorno postmarketOS sarà utilizzabile da tutti. Per ora ci aspettiamo che i nostri utenti abbiano esperienza con Linux e aiutino a correggere i bug"
+
+msgid "Your Accounts"
+msgstr "I tuoi account"
+
+msgid "Add your mail, Nextcloud, Google or Microsoft account in Settings › Accounts › Online Accounts: tap its kind and sign in, and Mail, Calendar, Contacts and Files show its data. Under Settings › Accounts › Local Accounts others get an account of their own on this phone."
+msgstr "Aggiungere l'account di posta, Nextcloud, Google o Microsoft in Impostazioni › Account › Account online: toccarne il tipo e accedere, poi Posta, Calendario, Contatti e File ne mostrano i dati. In Impostazioni › Account › Account locali altre persone ottengono un proprio account su questo telefono."
 
 msgid "Next Page"
 msgstr "Pagina successiva"

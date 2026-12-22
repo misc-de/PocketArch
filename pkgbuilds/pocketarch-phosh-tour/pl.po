@@ -22,8 +22,8 @@ msgstr "Przytrzymanie przycisku zasilania wyświetla menu, w którym można wył
 msgid "Unlock Your Way"
 msgstr "Odblokuj po swojemu"
 
-msgid "Instead of the PIN you can draw a pattern; your fingerprint and your face unlock the phone too. Set them up in Settings › System › Users."
-msgstr "Zamiast kodu PIN możesz narysować wzór; telefon odblokowuje też Twój odcisk palca i Twoja twarz. Skonfiguruj je w Ustawienia › System › Użytkownicy."
+msgid "Instead of the PIN you can draw a pattern; your fingerprint and your face unlock the phone too. Set them up in Settings › Lock & Unlock."
+msgstr "Zamiast kodu PIN możesz narysować wzór; telefon odblokowuje też Twój odcisk palca i Twoja twarz. Skonfiguruj je w Ustawienia › Blokowanie i odblokowywanie."
 
 msgid "Emergency Calls"
 msgstr "Połączenia alarmowe"
@@ -66,6 +66,12 @@ msgstr "Ekran zawsze włączony"
 
 msgid "Turn it on in Settings › Displays to see the time and your notifications while the screen is off."
 msgstr "Włącz go w Ustawienia › Ekrany, aby widzieć godzinę i powiadomienia przy wyłączonym ekranie."
+
+msgid "Your Accounts"
+msgstr "Twoje konta"
+
+msgid "Add your mail, Nextcloud, Google or Microsoft account in Settings › Accounts › Online Accounts: tap its kind and sign in, and Mail, Calendar, Contacts and Files show its data. Under Settings › Accounts › Local Accounts others get an account of their own on this phone."
+msgstr "Dodaj konto pocztowe, Nextcloud, Google lub Microsoft w Ustawienia › Konta › Konta online: dotknij jego rodzaju i zaloguj się, a Poczta, Kalendarz, Kontakty i Pliki pokażą jego dane. W Ustawienia › Konta › Konta lokalne inne osoby otrzymują własne konto na tym telefonie."
 
 msgid "Next Page"
 msgstr "Następna strona"

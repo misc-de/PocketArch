@@ -22,8 +22,8 @@ msgstr "Pressionar e segurar o botão de liga/desliga exibe um menu para desliga
 msgid "Unlock Your Way"
 msgstr "Desbloqueie do seu jeito"
 
-msgid "Instead of the PIN you can draw a pattern; your fingerprint and your face unlock the phone too. Set them up in Settings › System › Users."
-msgstr "Em vez do PIN você pode desenhar um padrão; sua impressão digital e seu rosto também desbloqueiam o telefone. Configure-os em Configurações › Sistema › Usuários."
+msgid "Instead of the PIN you can draw a pattern; your fingerprint and your face unlock the phone too. Set them up in Settings › Lock & Unlock."
+msgstr "Em vez do PIN você pode desenhar um padrão; sua impressão digital e seu rosto também desbloqueiam o telefone. Configure-os em Configurações › Bloqueio e desbloqueio."
 
 msgid "Emergency Calls"
 msgstr "Chamadas de emergência"
@@ -66,3 +66,9 @@ msgstr "Tela sempre ligada"
 
 msgid "Turn it on in Settings › Displays to see the time and your notifications while the screen is off."
 msgstr "Ative-a em Configurações › Telas para ver a hora e suas notificações com a tela desligada."
+
+msgid "Your Accounts"
+msgstr "Suas contas"
+
+msgid "Add your mail, Nextcloud, Google or Microsoft account in Settings › Accounts › Online Accounts: tap its kind and sign in, and Mail, Calendar, Contacts and Files show its data. Under Settings › Accounts › Local Accounts others get an account of their own on this phone."
+msgstr "Adicione sua conta de e-mail, Nextcloud, Google ou Microsoft em Configurações › Contas › Contas online: toque no tipo e entre, e E-mail, Agenda, Contatos e Arquivos mostram os dados dela. Em Configurações › Contas › Contas locais, outras pessoas ganham uma conta própria neste telefone."

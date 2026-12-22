@@ -22,8 +22,8 @@ msgstr "Halten Sie die Ein-/Aus-Taste gedrückt, um das Telefon auszuschalten od
 msgid "Unlock Your Way"
 msgstr "Entsperren, wie Sie wollen"
 
-msgid "Instead of the PIN you can draw a pattern; your fingerprint and your face unlock the phone too. Set them up in Settings › System › Users."
-msgstr "Statt der PIN können Sie ein Muster zeichnen; auch Ihr Fingerabdruck und Ihr Gesicht entsperren das Telefon. Richten Sie sie unter Einstellungen › System › Benutzer ein."
+msgid "Instead of the PIN you can draw a pattern; your fingerprint and your face unlock the phone too. Set them up in Settings › Lock & Unlock."
+msgstr "Statt der PIN können Sie ein Muster zeichnen; auch Ihr Fingerabdruck und Ihr Gesicht entsperren das Telefon. Richten Sie sie unter Einstellungen › Sperren & Entsperren ein."
 
 msgid "Emergency Calls"
 msgstr "Notrufe"
@@ -66,6 +66,12 @@ msgstr "Always-On-Display"
 
 msgid "Turn it on in Settings › Displays to see the time and your notifications while the screen is off."
 msgstr "Schalten Sie es unter Einstellungen › Bildschirme ein, um Uhrzeit und Benachrichtigungen auch bei ausgeschaltetem Bildschirm zu sehen."
+
+msgid "Your Accounts"
+msgstr "Ihre Konten"
+
+msgid "Add your mail, Nextcloud, Google or Microsoft account in Settings › Accounts › Online Accounts: tap its kind and sign in, and Mail, Calendar, Contacts and Files show its data. Under Settings › Accounts › Local Accounts others get an account of their own on this phone."
+msgstr "Fügen Sie Ihr Mail-, Nextcloud-, Google- oder Microsoft-Konto unter Einstellungen › Konten › Online-Konten hinzu: Art antippen und anmelden, dann zeigen Mail, Kalender, Kontakte und Dateien seine Daten. Unter Einstellungen › Konten › Lokale Konten bekommen andere ein eigenes Konto auf diesem Telefon."
 
 msgid "Next Page"
 msgstr "Nächste Seite"

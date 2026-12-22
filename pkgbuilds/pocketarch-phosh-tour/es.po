@@ -126,8 +126,8 @@ msgstr "Cuando el dispositivo está bloqueado, al deslizar hacia arriba aparece 
 msgid "Unlock Your Way"
 msgstr "Desbloquee a su manera"
 
-msgid "Instead of the PIN you can draw a pattern; your fingerprint and your face unlock the phone too. Set them up in Settings › System › Users."
-msgstr "En lugar del PIN puede dibujar un patrón; su huella digital y su cara también desbloquean el teléfono. Configúrelos en Configuración › Sistema › Usuarios."
+msgid "Instead of the PIN you can draw a pattern; your fingerprint and your face unlock the phone too. Set them up in Settings › Lock & Unlock."
+msgstr "En lugar del PIN puede dibujar un patrón; su huella digital y su cara también desbloquean el teléfono. Configúrelos en Configuración › Bloqueo y desbloqueo."
 
 msgid "Emergency Calls"
 msgstr "Llamadas de emergencia"
@@ -203,6 +203,12 @@ msgstr "Para saber más sobre @VENDOR@ o su dispositivo, consulte @URL@."
 
 msgid "Get Started"
 msgstr "Empezar"
+
+msgid "Your Accounts"
+msgstr "Sus cuentas"
+
+msgid "Add your mail, Nextcloud, Google or Microsoft account in Settings › Accounts › Online Accounts: tap its kind and sign in, and Mail, Calendar, Contacts and Files show its data. Under Settings › Accounts › Local Accounts others get an account of their own on this phone."
+msgstr "Añada su cuenta de correo, Nextcloud, Google o Microsoft en Configuración › Cuentas › Cuentas en línea: toque su tipo e inicie sesión, y Correo, Calendario, Contactos y Archivos muestran sus datos. En Configuración › Cuentas › Cuentas locales otras personas obtienen su propia cuenta en este teléfono."
 
 msgid "Next Page"
 msgstr "Página siguiente"

@@ -2,40 +2,48 @@ From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: misc-de <misc-de@users.noreply.github.com>
 Date: Sat, 28 Nov 2026 11:57:08 +0100
 Subject: [PATCH] window: Pages for what Phosh on the Plinius adds
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
 
 Plinius: phosh-plinius adds gestures and places that the tour did not
-show, so nobody found them. Nine pages explain them in the tour's own
+show, so nobody found them. Ten pages explain them in the tour's own
 look, each next to the page about the same part of Phosh:
 
 - Long Press a Tile, after Quick Settings: a long press opens the
   tile's page in Settings; the tiles of our own
 - Unlock Your Way and Emergency Calls, after Slide to Unlock: pattern,
-  fingerprint and face; the emergency button of the unlock page
+  fingerprint and face, set up in Settings › Lock & Unlock; the
+  emergency button of the unlock page
 - Force Quit and Arrange Your Apps, after Closing Applications: hold a
   card halfway away, or hold it to move it
 - Search from the Notch, after Launching Applications
 - Volume for Each Sound, Camera Light and Always-On Display, after See
   Your Notifications
+- Your Accounts, before the last page: mail, Nextcloud, Google or
+  Microsoft in Settings › Accounts › Online Accounts, accounts for
+  other people in Local Accounts
 
 The power menu is a list with Restart and Restart Phosh now: its page
 gets a picture of that and names the actions.
 
-The pictures are in data/pages/plinius/ (pkgbuilds/phosh-tour-plinius
+The pictures are in data/pages/plinius/ (pkgbuilds/pocketarch-phosh-tour
 puts them there), under the resource path pages/plinius/.
 ---
- src/phosh-tour.gresource.xml | 12 ++++++
- src/ui/pt-window.ui          | 78 +++++++++++++++++++++++++++++++++++-
- 2 files changed, 88 insertions(+), 2 deletions(-)
+ src/phosh-tour.gresource.xml | 13 ++++++
+ src/ui/pt-window.ui          | 87 +++++++++++++++++++++++++++++++++++-
+ 2 files changed, 98 insertions(+), 2 deletions(-)
 
 diff --git a/src/phosh-tour.gresource.xml b/src/phosh-tour.gresource.xml
-index 4487361..1772095 100644
+index 4487361..e244dd4 100644
 --- a/src/phosh-tour.gresource.xml
 +++ b/src/phosh-tour.gresource.xml
-@@ -21,4 +21,16 @@
+@@ -21,4 +21,17 @@
    <gresource prefix="/mobi/phosh/PhoshTour/pages/distro/postmarketos">
      <file alias="hacking.svg">../data/pages/distro/postmarketos/hacking.svg</file>
    </gresource>
 +  <gresource prefix="/mobi/phosh/PhoshTour/pages/plinius">
++    <file alias="accounts.svg">../data/pages/plinius/accounts.svg</file>
 +    <file alias="always-on.svg">../data/pages/plinius/always-on.svg</file>
 +    <file alias="arrange-apps.svg">../data/pages/plinius/arrange-apps.svg</file>
 +    <file alias="camera-light.svg">../data/pages/plinius/camera-light.svg</file>
@@ -49,7 +57,7 @@ index 4487361..1772095 100644
 +  </gresource>
  </gresources>
 diff --git a/src/ui/pt-window.ui b/src/ui/pt-window.ui
-index 8e4023f..d50416f 100644
+index 8e4023f..d4c2f3e 100644
 --- a/src/ui/pt-window.ui
 +++ b/src/ui/pt-window.ui
 @@ -72,10 +72,18 @@
@@ -81,8 +89,8 @@ index 8e4023f..d50416f 100644
 +                  <object class="PtPage">
 +                    <property name="image-uri">resource:///mobi/phosh/PhoshTour/pages/plinius/unlock-ways.svg</property>
 +                    <property name="summary" translatable="yes">Unlock Your Way</property>
-+                    <!-- Translators: “Settings › System › Users” are the names of the pages in GNOME Settings, as there -->
-+                    <property name="explanation" translatable="yes">Instead of the PIN you can draw a pattern; your fingerprint and your face unlock the phone too. Set them up in Settings › System › Users.</property>
++                    <!-- Translators: “Settings › Lock & Unlock” are the names of the pages in GNOME Settings, as there -->
++                    <property name="explanation" translatable="yes">Instead of the PIN you can draw a pattern; your fingerprint and your face unlock the phone too. Set them up in Settings › Lock &amp; Unlock.</property>
 +                  </object>
 +                </child>
 +
@@ -135,7 +143,7 @@ index 8e4023f..d50416f 100644
                  <child>
                    <object class="PtPage">
                      <property name="image-uri">resource:///mobi/phosh/PhoshTour/pages/see-notifications.svg</property>
-@@ -111,6 +160,31 @@
+@@ -111,6 +160,40 @@
                    </object>
                  </child>
  
@@ -164,9 +172,15 @@ index 8e4023f..d50416f 100644
 +                  </object>
 +                </child>
 +
++                <child>
++                  <object class="PtPage">
++                    <property name="image-uri">resource:///mobi/phosh/PhoshTour/pages/plinius/accounts.svg</property>
++                    <property name="summary" translatable="yes">Your Accounts</property>
++                    <!-- Translators: “Settings › Accounts › Online Accounts” and “Local Accounts” are the names of the pages in GNOME Settings, as there -->
++                    <property name="explanation" translatable="yes">Add your mail, Nextcloud, Google or Microsoft account in Settings › Accounts › Online Accounts: tap its kind and sign in, and Mail, Calendar, Contacts and Files show its data. Under Settings › Accounts › Local Accounts others get an account of their own on this phone.</property>
++                  </object>
++                </child>
++
                  <child>
                    <object class="PtDistroPage">
                      <property name="image-uri">resource:///mobi/phosh/PhoshTour/pages/distro/postmarketos/hacking.svg</property>
--- 
-2.56.1
-

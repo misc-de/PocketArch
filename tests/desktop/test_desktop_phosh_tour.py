@@ -111,12 +111,27 @@ def test_every_page_has_its_picture_and_every_picture_a_page():
     assert all((TOUR / p).is_file() for p in PAGES)
 
 
-def test_nine_new_pages_and_the_power_menu():
+def test_ten_new_pages_and_the_power_menu():
     ui = "\n".join(added("src/ui/pt-window.ui"))
-    assert ui.count('<object class="PtPage">') == 9
+    assert ui.count('<object class="PtPage">') == 10
     # The power menu page keeps its title and gets our picture and the actions of the list
     assert "pages/plinius/power-menu.svg" in ui
     assert "restart Phosh" in ui and "When set up" not in ui
+
+
+def test_accounts_page_and_unlock_page_name_where_they_are():
+    strings = new_strings()
+    # Users moved to Accounts, the ways to unlock to Lock & Unlock (pocketarch-gnome-control-center
+    # cc-plinius-hubs.c): the tour names the pages as Settings has them now
+    unlock = next(s for s in strings if s.startswith("Instead of the PIN"))
+    assert unlock.endswith("Settings › Lock & Unlock.") and "System › Users" not in unlock
+    accounts = next(s for s in strings if "Online Accounts" in s)
+    assert "Settings › Accounts › Online Accounts" in accounts
+    assert "Settings › Accounts › Local Accounts" in accounts
+    assert "Nextcloud" in accounts and "mail" in accounts
+    # Its page comes last before the distribution's and the closing page
+    ui = "\n".join(added("src/ui/pt-window.ui"))
+    assert ui.index("pages/plinius/accounts.svg") > ui.index("pages/plinius/always-on.svg")
 
 
 @pytest.mark.parametrize("lang", LANGS)
@@ -126,7 +141,7 @@ def test_every_new_string_is_translated(lang):
                    capture_output=True)
     have = translations(po)
     strings = new_strings()
-    assert len(strings) == 19
+    assert len(strings) == 21
     missing = [s for s in strings if not have.get(s)]
     assert not missing, f"{lang}: {missing}"
     # The paths in GNOME Settings keep their separators, so they read as in Settings

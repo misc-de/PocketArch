@@ -22,8 +22,8 @@ msgstr "Un appui prolongé sur le bouton d’alimentation affiche un menu pour �
 msgid "Unlock Your Way"
 msgstr "Déverrouillez à votre façon"
 
-msgid "Instead of the PIN you can draw a pattern; your fingerprint and your face unlock the phone too. Set them up in Settings › System › Users."
-msgstr "Au lieu du code PIN, vous pouvez tracer un schéma ; votre empreinte digitale et votre visage déverrouillent aussi le téléphone. Configurez-les dans Paramètres › Système › Utilisateurs."
+msgid "Instead of the PIN you can draw a pattern; your fingerprint and your face unlock the phone too. Set them up in Settings › Lock & Unlock."
+msgstr "Au lieu du code PIN, vous pouvez tracer un schéma ; votre empreinte digitale et votre visage déverrouillent aussi le téléphone. Configurez-les dans Paramètres › Verrouillage et déverrouillage."
 
 msgid "Emergency Calls"
 msgstr "Appels d’urgence"
@@ -74,6 +74,12 @@ msgstr "Visite guidée de %s"
 #, c-format
 msgid "About %s Tour"
 msgstr "À propos de la visite guidée de %s"
+
+msgid "Your Accounts"
+msgstr "Vos comptes"
+
+msgid "Add your mail, Nextcloud, Google or Microsoft account in Settings › Accounts › Online Accounts: tap its kind and sign in, and Mail, Calendar, Contacts and Files show its data. Under Settings › Accounts › Local Accounts others get an account of their own on this phone."
+msgstr "Ajoutez votre compte de messagerie, Nextcloud, Google ou Microsoft dans Paramètres › Comptes › Comptes en ligne : touchez son type et connectez-vous, puis Courriel, Agenda, Contacts et Fichiers affichent ses données. Dans Paramètres › Comptes › Comptes locaux, d'autres personnes obtiennent leur propre compte sur ce téléphone."
 
 msgid "Next Page"
 msgstr "Page suivante"
