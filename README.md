@@ -63,7 +63,7 @@ repository, in a stable and a beta channel.
 ### 📱 The hardware works
 
 GPU with OpenGL ES 3.2, Vulkan 1.3 and WebGL, display at 60/90/120&nbsp;Hz, all four cameras, fingerprint under
-the display, face unlock on the phone's own NPU, entirely local, calls with VoLTE, SMS, cell
+the display, face unlock on the phone's own NPU, entirely local, calls with VoLTE, VoNR and VoWiFi, SMS, cell
 broadcast warnings, NFC, eSIM, GPS and the sensors.
 
 </td>
@@ -334,7 +334,7 @@ you switch it on. It loads about 80&nbsp;KB every 6 hours and sends no data.
 <details>
 <summary><b>What works in the mobile network?</b></summary>
 
-Calls over VoLTE and over Wi-Fi (VoWiFi), SMS, mobile data, the hotspot and cell broadcast warnings
+Calls over VoLTE, over 5G (VoNR) and over Wi-Fi (VoWiFi), SMS, mobile data, the hotspot and cell broadcast warnings
 work, and eSIM profiles can be managed in Settings.
 
 MMS is built in but untested: German networks no longer offer MMS, so it could not be tried here.
