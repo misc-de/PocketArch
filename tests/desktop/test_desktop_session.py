@@ -1084,8 +1084,9 @@ def test_main_reads_the_command_line(mod, monkeypatch):
 
 # ----- the desktop on a monitor at the phone's port (--monitor) -----
 
-def state(enabled=True, mode=None, scale=None, position=None):
-    return {"enabled": enabled, "mode": mode, "scale": scale, "position": position}
+def state(enabled=True, mode=None, scale=None, position=None, transform="normal"):
+    return {"enabled": enabled, "mode": mode, "scale": scale, "position": position,
+            "transform": transform}
 
 
 # The Edge 50 Ultra in portrait at 240 % with a 1440p monitor, as phoc placed it by itself (on the
@@ -1114,8 +1115,10 @@ def test_follow_monitor_puts_the_desktop_on_the_first_monitor(monitor, mod, monk
     monitor.follow_monitor()
     assert monitor.output == "DP-1"
     assert open(mod.common.MONITOR_FILE).read() == "DP-1"
-    # Right of the phone's longer side: 2712 / 2.398438 = 1130.7, so no window lies on both
-    assert monitor.log == ["desktop", ["wlr-randr", "--output", "DP-1", "--pos", "1131,0"]]
+    # Right next to the portrait phone, so a mouse goes over: 1220 / 2.398438 = 508.7, rounded up
+    # so that no window lies on both (622 pixels between them before, and the pointer stuck on
+    # the phone)
+    assert monitor.log == ["desktop", ["wlr-randr", "--output", "DP-1", "--pos", "509,0"]]
 
 
 def test_follow_monitor_takes_the_sound_there_when_set_so(monitor, mod, monkeypatch):
@@ -1126,7 +1129,7 @@ def test_follow_monitor_takes_the_sound_there_when_set_so(monitor, mod, monkeypa
 
 
 def test_follow_monitor_leaves_a_placed_monitor_alone(monitor, mod, monkeypatch):
-    placed = dict(ULTRA, **{"DP-1": state(True, "2560x1440", 1.0, "1131,0")})
+    placed = dict(ULTRA, **{"DP-1": state(True, "2560x1440", 1.0, "509,0")})
     monkeypatch.setattr(mod.common, "outputs", lambda: placed)
     monitor.follow_monitor()
     monitor.follow_monitor()
@@ -1159,14 +1162,19 @@ def test_follow_monitor_without_a_monitor(monitor, mod, monkeypatch):
 
 
 @pytest.mark.parametrize("outs, position", [
-    # The phone in landscape: its longer side too
-    (dict(ULTRA, **{"DSI-1": state(True, "2712x1220", 2.398438, "0,0")}), "1131,0"),
+    # The phone turned to landscape, either way: right of its longer side now
+    (dict(ULTRA, **{"DSI-1": state(True, "1220x2712", 2.398438, "0,0", "90")}), "1131,0"),
+    (dict(ULTRA, **{"DSI-1": state(True, "1220x2712", 2.398438, "0,0", "flipped-270")}), "1131,0"),
+    # Upside down it is as wide as upright
+    (dict(ULTRA, **{"DSI-1": state(True, "1220x2712", 2.398438, "0,0", "180")}), "509,0"),
+    # Back upright after landscape: the monitor comes back next to it
+    (dict(ULTRA, **{"DP-1": state(True, "2560x1440", 1.0, "1131,0")}), "509,0"),
     # Phone switched off or without a usable mode: nothing to place against
     (dict(ULTRA, **{"DSI-1": state(False)}), None),
     (dict(ULTRA, **{"DSI-1": state(True, "1220x2712", 0, "0,0")}), None),
     (dict(ULTRA, **{"DSI-1": state(True, None, 2.0, "0,0")}), None),
     # A second monitor is no phone to keep clear of
-    (dict(ULTRA, **{"HDMI-A-1": state(True, "3840x2160", 1.0, "4000,0")}), "1131,0"),
+    (dict(ULTRA, **{"HDMI-A-1": state(True, "3840x2160", 1.0, "4000,0")}), "509,0"),
 ])
 def test_place_monitor(monitor, mod, outs, position):
     monitor.output = "DP-1"
@@ -1371,8 +1379,9 @@ include /etc/sway/config.d/*
 
 
 def nested_env(monkeypatch):
+    # The phone's session sets phoc's backends: never the nested compositor's
     for name, value in (("WAYLAND_DISPLAY", "wayland-0"), ("XDG_CURRENT_DESKTOP", "Phosh:GNOME"),
-                        ("__EGL_VENDOR_LIBRARY_FILENAMES",
+                        ("WLR_BACKENDS", "drm,libinput"), ("__EGL_VENDOR_LIBRARY_FILENAMES",
                          "/usr/share/glvnd/egl_vendor.d/10_libhybris.json")):
         monkeypatch.setenv(name, value)
     monkeypatch.delenv("WLR_RENDERER", raising=False)
@@ -1399,15 +1408,19 @@ def test_start_nested_session_sway_without_systemd_s_part(monitor, mod, monkeypa
         "# Default config for sway\nset $mod Mod4\nset $term foot\ninclude ~/.config/sway/extra\n"
         "bindsym $mod+Return exec $term\n")
     assert not (tmp_path / "screen" / "sway-config.new").exists()
-    # Drawn by the processor, its apps by Mesa's software renderer; phoc's display stays its own
-    assert {k: popen.env.get(k) for k in ("WAYLAND_DISPLAY", "WLR_RENDERER", "LIBGL_ALWAYS_SOFTWARE",
+    # In a window of phoc's (with drm Sway stopped: "Unable to create backend", phoc holds the
+    # display), drawn by the processor, its apps by Mesa's software renderer
+    assert {k: popen.env.get(k) for k in ("WAYLAND_DISPLAY", "WLR_BACKENDS", "WLR_RENDERER",
+                                          "LIBGL_ALWAYS_SOFTWARE",
                                           "__EGL_VENDOR_LIBRARY_FILENAMES", "XDG_CURRENT_DESKTOP",
                                           "DESKTOP_SESSION")} == {
-        "WAYLAND_DISPLAY": "wayland-0", "WLR_RENDERER": "pixman", "LIBGL_ALWAYS_SOFTWARE": "1",
+        "WAYLAND_DISPLAY": "wayland-0", "WLR_BACKENDS": "wayland", "WLR_RENDERER": "pixman",
+        "LIBGL_ALWAYS_SOFTWARE": "1",
         "__EGL_VENDOR_LIBRARY_FILENAMES": "/usr/share/glvnd/egl_vendor.d/50_mesa.json",
         "XDG_CURRENT_DESKTOP": "sway", "DESKTOP_SESSION": "sway"}
     # The phone's own environment is not changed
     assert "WLR_RENDERER" not in os.environ
+    assert os.environ["WLR_BACKENDS"] == "drm,libinput"
     assert os.environ["__EGL_VENDOR_LIBRARY_FILENAMES"].endswith("10_libhybris.json")
 
 
@@ -1425,6 +1438,7 @@ def test_start_nested_session_labwc_with_its_bar(monitor, mod, monkeypatch, tmp_
         ["/usr/lib/plinius-desktop/plinius-desktop-fullscreen", "labwc", "HDMI-A-1", "60"]]
     # It never hands its display to systemd and D-Bus
     assert popen.env["LABWC_UPDATE_ACTIVATION_ENV"] == "0"
+    assert popen.env["WLR_BACKENDS"] == "wayland"
     assert popen.env["WLR_RENDERER"] == "pixman"
     assert popen.env["XDG_CURRENT_DESKTOP"] == "labwc:wlroots"
 

@@ -210,12 +210,15 @@ def test_outputs_parses_wlr_randr(desk):
     desk.fake_bin.stub("wlr-randr", f"cat <<'EOF'\n{WLR_RANDR}EOF")
     out = desk.outputs()
     assert out["HWCOMPOSER-1"] == {"enabled": True, "position": "0,0", "mode": None,
-                                   "scale": 2.0}
+                                   "scale": 2.0, "transform": "90"}
     assert out["HEADLESS-1"] == {"enabled": True, "position": "1100,0", "mode": "3840x2160",
-                                 "scale": 1.5}
-    assert out["HEADLESS-2"] == {"enabled": False, "position": None, "mode": None, "scale": None}
-    # The current mode among other flags, a monitor's current mode not its preferred one
-    assert out["DSI-1"] == {"enabled": True, "position": "0,0", "mode": "1220x2712", "scale": 2.398438}
+                                 "scale": 1.5, "transform": "normal"}
+    assert out["HEADLESS-2"] == {"enabled": False, "position": None, "mode": None, "scale": None,
+                                 "transform": "normal"}
+    # The current mode among other flags, a monitor's current mode not its preferred one; no
+    # Transform line: not turned
+    assert out["DSI-1"] == {"enabled": True, "position": "0,0", "mode": "1220x2712", "scale": 2.398438,
+                            "transform": "normal"}
     assert out["DP-1"]["mode"] == "1920x1080"
 
 

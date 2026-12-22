@@ -339,19 +339,24 @@ class Session:
                     self.events.put({"method": "monitors-changed"})
 
     def place_monitor(self, outs):
-        """The monitor right of the phone's longer side, as the virtual screen: no window lies on
-        both in any orientation. phoc placed it right next to the portrait phone, rounded down to
-        a whole pixel, so it overlapped the phone by a fraction of one; a window at its left edge
-        was then on both screens and switched between their scales (Firefox kept relaying out).
-        Phosh keeps the positions when the phone turns. Only on a change: wlr-randr applies the
-        whole layout, which comes back as one more MonitorsChanged."""
+        """The monitor right next to the phone as it is turned now, so a mouse goes over from one
+        to the other: wlroots keeps the pointer on the screen closest to where it would go, and
+        right of the phone's longer side it never left a portrait phone (622 pixels between them
+        on the Edge 50 Ultra). The phone's width is rounded up: phoc placed the monitor on the
+        rounded-down width by itself, overlapping the phone by a fraction of a pixel, and a window
+        at its left edge was then on both screens and switched between their scales (Firefox kept
+        relaying out). The pointer still crosses the gap of less than a pixel left that way. A
+        turn of the phone comes as MonitorsChanged and places the monitor anew. Only on a change:
+        wlr-randr applies the whole layout, which comes back as one more MonitorsChanged."""
         right = 0
         for name, state in outs.items():
             if name.startswith(common.EXTERNAL_PREFIXES) or not state["enabled"]:
                 continue
             try:
                 width, height = (int(v) for v in state["mode"].split("x"))
-                right = max(right, math.ceil(max(width, height) / state["scale"]))
+                if state.get("transform", "normal").endswith(("90", "270")):
+                    width = height
+                right = max(right, math.ceil(width / state["scale"]))
             except (AttributeError, TypeError, ValueError, ZeroDivisionError):
                 continue
         state = outs.get(self.output)

@@ -41,7 +41,9 @@ GNOME_SESSION = {"name": "gnome", "exec": "gnome-shell --devkit --no-x11",
 # X session's Xwayland does: wlroots' renderer on the GPU hands phoc dma-bufs of gralloc, which
 # Adreno does not take (doc/graphics.md). Their apps draw with Mesa's software renderer: such a
 # compositor takes neither dma-bufs nor android_wlegl from libhybris.
-SOFTWARE_ENV = {"WLR_RENDERER": "pixman", "LIBGL_ALWAYS_SOFTWARE": "1",
+# wlroots' Wayland backend by name: the phone's session sets WLR_BACKENDS=drm,libinput for phoc,
+# and with that inherited Sway took the DRM device phoc holds ("Unable to create backend").
+SOFTWARE_ENV = {"WLR_BACKENDS": "wayland", "WLR_RENDERER": "pixman", "LIBGL_ALWAYS_SOFTWARE": "1",
                 "__EGL_VENDOR_LIBRARY_FILENAMES": "/usr/share/glvnd/egl_vendor.d/50_mesa.json"}
 # labwc with its windows in a bar of their own (its menu is a right click on the background).
 # It would hand its display to systemd and D-Bus on a DRM backend only; never from here, the
@@ -523,14 +525,16 @@ def click_catcher(monitor, on_click):
 
 
 def outputs():
-    """{name: {"enabled": bool, "position": "x,y"}} from wlr-randr: an output's lines are
-    indented below its name, the next unindented line starts the next output."""
+    """{name: {"enabled": bool, "position": "x,y", "mode": "WxH", "scale": float, "transform": str}}
+    from wlr-randr: an output's lines are indented below its name, the next unindented line
+    starts the next output."""
     result, current = {}, None
     out = subprocess.run(["wlr-randr"], capture_output=True, text=True).stdout
     for line in out.splitlines():
         if line and not line[0].isspace():
             current = line.split()[0]
-            result[current] = {"enabled": False, "position": None, "mode": None, "scale": None}
+            result[current] = {"enabled": False, "position": None, "mode": None, "scale": None,
+                               "transform": "normal"}
         elif current:
             text = line.strip()
             # "(current)", or with others: "(preferred, current)" (the phone's panel, a monitor)
@@ -543,6 +547,8 @@ def outputs():
                 result[current]["enabled"] = text.split(":", 1)[1].strip() == "yes"
             elif text.startswith("Position:"):
                 result[current]["position"] = text.split(":", 1)[1].strip()
+            elif text.startswith("Transform:"):
+                result[current]["transform"] = text.split(":", 1)[1].strip()
     return result
 
 

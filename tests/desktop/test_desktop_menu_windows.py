@@ -815,7 +815,7 @@ def test_info_popup_opens_nothing(common, tk, why):
 def test_outputs_skips_indented_lines_before_the_first_output(common):
     common.fake_bin.stub("wlr-randr", "printf '  stray line\\nHEADLESS-1 x\\n  Enabled: yes\\n'")
     assert common.outputs() == {"HEADLESS-1": {"enabled": True, "position": None, "mode": None,
-                                               "scale": None}}
+                                               "scale": None, "transform": "normal"}}
 
 
 # ===== desk-network.py and desk-battery.py as programs =====
