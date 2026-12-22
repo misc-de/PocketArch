@@ -33,8 +33,44 @@ encrypted, the called phone needs its SIM's switch on. Contacts does not show th
    person asked for encryption or the other phone was already known.
 
 After the first call, the phone keeps the peer's account and device in its own store
-(`peers.db`), never in the address book. If a known number comes back with another key, the
-phone warns ("key changed") and any earlier verification no longer counts.
+(`peers.db`), never in the address book. A key can also be stored before any call, from the other
+phone's QR code (below).
+
+## Trusting the other phone's key
+
+A key is in one of four states: **unverified** (taken on the first call or added by hand),
+**verified** (the symbols matched, or the code was scanned on the other phone), **changed** and
+**untrusted**.
+
+- **A changed key waits for the person.** If a known number offers or calls back with another
+  key, the phone does not take it: the encrypted call is not set up, the mobile call goes on, and
+  Calls says the key changed. Only tapping "Encrypt" and then "Use the New Key" in the dialog
+  takes it (`AcceptKey`). The offering side then offers once more and accepts exactly that key
+  when it calls back. Until then any earlier verification no longer counts.
+- **An untrusted key is blocked.** A number whose key the person no longer trusts ("Don't Trust"
+  in Settings, or symbols that differed) gets no encrypted call: offers from it are dropped, a
+  Jami call from it is refused, and "Encrypt" stays greyed with a warning. Forgetting the number
+  in Settings, or adding its key anew, ends that.
+- **Comparing symbols** settles whether anyone sits between the two phones. During an encrypted
+  call either person taps "Compare Symbols"; both phones then show the same 7 symbols (emoji with
+  their names, from a list of 64) if nobody is in the middle. The two people read them to each
+  other on the call and tap "They Match" or "They Differ" on both phones.
+  - Underneath: an X25519 exchange with a commitment over the Jami link (`commit`, `key`,
+    `reveal`, `mac`, `cancel` as Jami messages of the type `application/x-pocketarch-sas`). The
+    side that starts commits to its public key before it sees the other one, so neither side can
+    choose its key to hit given symbols. HKDF-SHA256 over the shared secret and both phones'
+    account and device gives 42 bits for the symbols and a key for the closing MAC over each
+    side's own account and device.
+  - Match on both sides: the key is stored as verified, and Calls shows "Key verified". Differ on
+    either side: the key becomes untrusted on both phones, since neither can tell where the man in
+    the middle sits. Each message has 30 s, reading the symbols 5 minutes; a timeout or a broken
+    message ends the comparison with "did not work out", and the key keeps its state.
+- **Adding a key by hand:** Settings shows the phone's own key as a QR code (the text
+  `pocketarch-key:1/<account>/<device>`). On the other phone, "Add Phone…" takes the number and
+  that key, typed in, or scanned with Camera: Camera's "Open" hands a `pocketarch-key:` link to
+  Settings, which opens "Add Phone" with the key filled in. "Scanned on the Other Phone" stores
+  the key as verified, since the code came from the phone itself and not over the network;
+  otherwise it is stored as unverified. A key added for a number replaces the one known before.
 
 ## Parts
 
@@ -52,7 +88,7 @@ closes the port in any case.
 
 ## In Calls
 
-`pocketarch-gnome-calls` 0009 and 0010. The mobile call stays the call Calls shows from start to
+`pocketarch-gnome-calls` 0009 to 0012. The mobile call stays the call Calls shows from start to
 end; there is no second call in the list and no second window.
 
 - **The button:** "Encrypt" sits in the free cell of the call's button grid, right of Hold and
@@ -64,6 +100,12 @@ end; there is no second call in the list and no second window.
 - **A line under "This call is encrypted"** says what is going on: the offer (while ringing,
   "answering accepts it"), "Trying to encrypt…", "Setting up an encrypted connection…", a changed
   key (in the warning color), "not possible", "did not come about". The last two go after 8 s.
+- **A changed key** leaves the button tappable with a warning; tapping it asks "Use the New Key?"
+  first. **An untrusted key** greys the button out and says the call is not encrypted.
+- **Once encrypted**, the line says "Key verified" or "Key not verified", and "Compare Symbols"
+  sits below it. The dialog shows a spinner while the phones agree, then the 7 symbols with
+  "They Match" and "They Differ". If the other phone starts, the dialog opens by itself. Differing
+  symbols leave a warning that someone may be listening in.
 - **Answering** a call with an offer goes to the service (`Answer`): Calls shows the call as
   active at once while the Jami call comes up; if it fails, the service answers the mobile call.
 - **Replacing:** the service hangs up the mobile call once the encrypted one stands. Calls ignores
@@ -79,7 +121,7 @@ no button.
 
 ## In Settings
 
-`pocketarch-gnome-control-center` 0130, with `cc-plinius-securecall-sim.c` and
+`pocketarch-gnome-control-center` 0130 and 0131, with `cc-plinius-securecall-sim.c` and
 `cc-plinius-securecall.c`. Nothing shows without the service.
 
 - **On each SIM card's page** (Mobile Network, below Data Usage): "Try Encrypted Calls
@@ -90,7 +132,11 @@ no button.
   Encrypted Calls" (`ReceiveOff`, inverted; its subtitle follows `Listening`: ready, ready once a
   SIM tries encrypted calls or another phone is known, or offers ignored), "Hide My IP Address"
   (`HideIp`, with the limit of libjami in its subtitle), "My Key" (`MyKey`, selectable, with a copy
-  button) and "Known Phones" (`GetPeers`, each number with the state of its key, and `Forget`).
+  button), "Show My Key as QR Code", "Known Phones" (`GetPeers`, each number with the state of its
+  key, and `Forget`) and "Add Phone…" (`AddKey`; with "Scan Code" when Camera is installed).
+- **The link handler** `pocketarch-key-handler.desktop` takes `pocketarch-key:` links and opens
+  the Privacy page with them (`gnome-control-center privacy <link>`): the key goes into "Add
+  Phone", nothing is stored before the person taps "Add".
 
 ## `org.pocketarch.SecureCall1`
 
@@ -101,8 +147,13 @@ no button.
 | `Hangup(o call) → b` | end the encrypted call that replaced this call |
 | `GetCall(o call) → (s kind, s note)` | for Calls, which may meet a call after its first note: `mobile`, `other` (a landline, short or service number) or `none` (a call the service does not know), and the latest note about the call |
 | `GetSim(s modem) → (b automatic, b contacts_only)`, `SetSim(…)` | the switch of the SIM in that modem (oFono or ModemManager path). Kept by a hash of the IMSI: another SIM starts with the switch off |
-| `GetPeers() → aa{sv}`, `Verify(s)`, `Distrust(s)`, `Forget(s)` | the known phones and their state |
-| signal `Note(s what, o call)` | `offer-for-call`, `trying`, `connecting`, `replaced`, `unencrypted`, `not-possible`, `failed`, `key-changed`, `key-offer`, `ended` |
+| `AcceptKey(o call) → b` | take the changed key of the call's number, after the person agreed |
+| `Compare(o call) → b` | start comparing symbols during an encrypted call |
+| `GetSymbols(o call) → ay` | the 7 symbols (0 to 63) once they are there (note `symbols`) |
+| `Confirm(o call, b match) → b` | the person's answer: the symbols match or differ |
+| `AddKey(s number, s key, b verified)` | store a key by hand; errors `…Error.BadKey`, `…Error.OwnKey` (this phone's key), `…Error.NotMobile` |
+| `GetPeers() → aa{sv}`, `Verify(s)`, `Distrust(s)`, `Forget(s)` | the known phones and their state (`unverified`, `verified`, `changed`, `untrusted`) |
+| signal `Note(s what, o call)` | `offer-for-call`, `trying`, `connecting`, `replaced`, `unencrypted`, `not-possible`, `failed`, `key-changed`, `key-offer`, `ended`, `untrusted`, `verified`, `compare-request`, `symbols`, `mismatch`, `compare-failed` |
 | `MyKey`, `Listening`, `ReceiveOff`, `HideIp` | properties |
 
 Calls are named by their ModemManager path. The signal carries no number: any program on the
@@ -114,8 +165,10 @@ call (ofono2mm 0022).
 - **IP address:** libjami 17 cannot keep a call on the relay. "Hide my IP address" sends the
   phone's DHT traffic through Jami's proxy, but the peer may still learn the address through ICE.
 - **The first call trusts the network:** the SMS's sender proves nothing, and the first key is
-  taken as it comes (trust on first use). Comparing symbols on both phones settles it; Contacts
-  does not offer that yet.
+  taken as it comes (trust on first use), unless a key was added from the other phone's QR code
+  before. Comparing symbols on both phones settles it; until then Calls says "Key not verified".
+- **Comparing needs the people:** 42 bits stop an attacker who must guess the symbols, but not
+  two people who tap "They Match" without reading them.
 - **Data of the service:** the Jami account's keys and the store live under
   `~/.local/share/pocketarch-securecall/`. Other programs of the person can read them; only the
   phone's encryption protects them at rest.
@@ -125,7 +178,8 @@ call (ofono2mm 0022).
 
 - `tests/telephony/test_securecall_offer.py`: the SMS format and the gate, with libFuzzer.
 - `tests/telephony/test_securecall_engine.py`: both sides of a call as a state machine, the
-  store, every row of "when it does not work out".
+  store, every row of "when it does not work out", changed and untrusted keys, and comparing
+  symbols (asked by either side, both starting at once, broken messages, timeouts).
 - `tests/telephony/test_securecall_service.py`: the service on a bus of the test's own, with
   oFono and ModemManager played by the test and libjami as a stand-in. It also checks the
   package, the unit, the label and oFono's grants against each other.
@@ -134,7 +188,8 @@ call (ofono2mm 0022).
 - `tests/telephony/test_ofono_datagram_agent.py`, `test_ofono_caller_policy.py`: oFono's two
   patches.
 - `tests/gcc/test_gcc_securecall.py`: both parts in Settings against a stand-in service on a bus
-  of the test's own, with the interface taken from `service.cpp`.
+  of the test's own, with the interface taken from `service.cpp`: the QR code, "Add Phone" with
+  its refusals, a scanned link and the link handler.
 - `tests/telephony/test_calls_encrypt.py`: Calls' part. The button's place and looks and their
   translations, the call's course from the service's notes (taken from the patched source, the
   rest of Calls played by the test), and Calls' client of the service on a bus of the test's

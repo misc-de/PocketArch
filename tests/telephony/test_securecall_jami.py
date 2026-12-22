@@ -88,8 +88,18 @@ def test_an_incoming_call_with_its_nonce(harness, tmp_path):
     assert out == [f"incoming j2 {A_ACCOUNT} - {NONCE}", "ended j2"]
 
 
+def test_messages_for_comparing_symbols(harness, tmp_path):
+    out, saw, _ = run(harness, tmp_path, f"message {A_ACCOUNT} early", "start open",
+                      f"message {A_ACCOUNT} commit 00ff", "wait 300", "stop",
+                      replies={"message": [f"message {A_ACCOUNT} key 11 22"]})
+    # Nothing goes out before the helper runs; the text is the rest of the line
+    assert saw[1:] == ["start open", f"message {A_ACCOUNT} commit 00ff", "eof"]
+    assert out == [f"message {A_ACCOUNT} [key 11 22]"]
+
+
 @pytest.mark.parametrize("line", ["incoming j2 aa - 0011", "incoming j2 aa - " + "zz" * 16,
-                                  "connected j1", "ended", "hello"])
+                                  "connected j1", "ended", "hello", f"message {A_ACCOUNT}",
+                                  f"message {A_ACCOUNT} "])
 def test_lines_the_service_does_not_know_are_logged(harness, tmp_path, line):
     out, _, err = run(harness, tmp_path, "start open", "wait 300", replies={"start": [line]})
     assert out == [] and line in err

@@ -1,0 +1,55 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 21:27:11 +0100
+Subject: [PATCH] qr-bottom-sheet: Open a code's link in the app for its scheme
+
+A QR code with a link other than http(s) could only be copied, even
+where an app takes its scheme: tel: numbers, geo: places, mailto:
+addresses, or the key of another phone to store for encrypted calls
+(pocketarch-key:, Settings).
+
+The button "Open Link" now also shows when an app is the default for
+the code's scheme. file: never opens: a code must not open what lies on
+the phone. Over the lock screen nothing opens, as before.
+---
+ src/widgets/qr_bottom_sheet.rs | 17 ++++++++++++++++-
+ 1 file changed, 16 insertions(+), 1 deletion(-)
+
+diff --git a/src/widgets/qr_bottom_sheet.rs b/src/widgets/qr_bottom_sheet.rs
+index 378fdac..f38b364 100644
+--- a/src/widgets/qr_bottom_sheet.rs
++++ b/src/widgets/qr_bottom_sheet.rs
+@@ -38,7 +38,7 @@ mod imp {
+             // Plinius: over the lock screen no browser can show, the link can be copied
+             let is_url = contents.starts_with("https://") || contents.starts_with("http://");
+             self.open_external_button
+-                .set_visible(is_url && !crate::utils::is_locked());
++                .set_visible((is_url || has_handler(&contents)) && !crate::utils::is_locked());
+ 
+             self.contents.replace(Some(contents));
+ 
+@@ -85,6 +85,21 @@ mod imp {
+     impl BinImpl for QrBottomSheet {}
+ }
+ 
++/// Whether an app takes links of this code's scheme (tel:, geo:, mailto:, a key to store, ...).
++/// Never file:, a code must not open what lies on the phone.
++fn has_handler(contents: &str) -> bool {
++    // RFC 3986: a letter, then letters, digits, "+", "-" or ".", up to the colon
++    let Some((scheme, _)) = contents.split_once(':') else {
++        return false;
++    };
++    let valid = scheme.starts_with(|c: char| c.is_ascii_alphabetic())
++        && scheme
++            .chars()
++            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'));
++    let scheme = scheme.to_ascii_lowercase();
++    valid && scheme != "file" && gtk::gio::AppInfo::default_for_uri_scheme(&scheme).is_some()
++}
++
+ glib::wrapper! {
+     pub struct QrBottomSheet(ObjectSubclass<imp::QrBottomSheet>)
+         @extends gtk::Widget, adw::Bin,
+-- 
+2.56.1
+

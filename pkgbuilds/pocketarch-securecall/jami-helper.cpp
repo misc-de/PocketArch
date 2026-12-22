@@ -11,10 +11,12 @@
 //       start hidden|open
 //       call ACCOUNT DEVICE NONCE relay|direct     send the nonce, then call that account
 //       accept ID          hangup ID
+//       message ACCOUNT TEXT  a message for comparing symbols (kSasMime) to that account
 //     and one event per line on stdout:
 //       connected ID ACCOUNT DEVICE      a call of ours has TLS with that device
 //       incoming ID ACCOUNT DEVICE NONCE a call came, with the nonce its caller sent just before
 //       ended ID
+//       message ACCOUNT TEXT             such a message came (letters, digits, spaces only)
 //   End of stdin: libjami stops, the process ends.
 //
 // libjami cannot carry data of ours in a call, so the side that calls sends the offer's nonce as
@@ -31,6 +33,7 @@
 #include <glib.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdio>
@@ -46,6 +49,8 @@ namespace {
 using Nonce = std::array<std::uint8_t, 16>;
 
 constexpr const char* kMime = "application/x-pocketarch-offer";
+constexpr const char* kSasMime = "application/x-pocketarch-sas";
+constexpr std::size_t kSasMax = 200;       // longest message for comparing symbols
 constexpr guint kNonceWait = 3;            // seconds a Jami call waits for its nonce
 constexpr std::int64_t kNonceKeep = 30;    // seconds a nonce waits for its call
 constexpr int kCreateWait = 60;            // seconds for a new account's keys
@@ -171,6 +176,23 @@ void message(const std::string& account, const std::string& value)
         }
 }
 
+// Only what a message for comparing symbols can hold goes on: one line on the service's input
+bool sas_text(const std::string& text)
+{
+    if (text.empty() || text.size() > kSasMax)
+        return false;
+    for (char c : text)
+        if (!(c == ' ' || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')))
+            return false;
+    return true;
+}
+
+void sas_message(const std::string& account, const std::string& text)
+{
+    if (sas_text(text))
+        say("message " + account + " " + text);
+}
+
 void changed(const std::string& id, const std::string& state)
 {
     if (state == "CURRENT") {
@@ -205,6 +227,11 @@ bool boot()
     h.insert(libjami::exportable_callback<libjami::ConfigurationSignal::IncomingAccountMessage>(
         [](const std::string&, const std::string& from, const std::string&,
            const std::map<std::string, std::string>& payloads) {
+            if (auto sas = payloads.find(kSasMime); sas != payloads.end()) {
+                std::string text = sas->second;
+                post([from, text] { sas_message(account_of(from), text); });
+                return;
+            }
             auto it = payloads.find(kMime);
             if (it == payloads.end())
                 return;
@@ -308,6 +335,13 @@ void command(const std::string& line)
             g_warning("the call was not placed");
         else
             outgoing[id] = {a, b};
+    } else if (cmd == "message") {
+        // "message ACCOUNT TEXT\n": the text is the rest of the line
+        std::string text = line.substr(std::min(line.size(), 9 + a.size()));
+        while (!text.empty() && text.back() == '\n')
+            text.pop_back();
+        if (sas_text(text))
+            libjami::sendAccountTextMessage(account_id, a, {{kSasMime, text}}, 0);
     } else if (cmd == "accept") {
         libjami::accept(account_id, a);
     } else if (cmd == "hangup") {

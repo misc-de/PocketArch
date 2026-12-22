@@ -30,10 +30,10 @@ T = 1797675961
 @pytest.fixture(scope="module")
 def harness(tmp_path_factory):
     d = tmp_path_factory.mktemp("securecall-engine")
-    sources = [SRC / f for f in ("engine.cpp", "store.cpp", "guard.cpp", "offer.cpp")]
+    sources = [SRC / f for f in ("engine.cpp", "store.cpp", "guard.cpp", "offer.cpp", "sas.cpp")]
     return compile_c(d / "harness", [HERE / "c" / "securecall_engine_harness.cpp", *sources],
                      cc="c++", flags=["-std=c++20", "-Wextra", f"-I{SRC}", *SANITIZE],
-                     pkgs=["sqlite3"])
+                     pkgs=["sqlite3", "hogweed", "nettle"])
 
 
 def run(harness, *commands):
@@ -386,13 +386,56 @@ def test_a_gone_mobile_call_without_jami_call_failed(harness):
 
 # ----- keys -----
 
-def test_a_changed_key_is_noted_and_kept_beside_the_old_one(harness):
+NONCE2 = "ffeeddccbbaa99887766554433221100"
+
+
+def test_a_changed_key_waits_for_the_person_as_caller(harness):
+    """The Jami call with another key is refused and the old key stays; once the person accepts
+    the new key, one more offer goes out and exactly that account is taken."""
     out = run(harness, LISTEN, f"learn {NUMBER} {OTHER_ACCOUNT} {OTHER_DEVICE} {T - 100}",
               f"verify {NUMBER} {T - 50}", f"nonce {NONCE}", f"dial c1 {NUMBER} /ril_0 {T}",
-              f"incoming j1 {A_ACCOUNT} {A_DEVICE} {NONCE} {T + 9}", f"peer {NUMBER}")
-    assert f"note key-changed c1 {NUMBER}" in out
+              f"incoming j1 {A_ACCOUNT} {A_DEVICE} {NONCE} {T + 9}", f"peer {NUMBER}",
+              f"nonce {NONCE2}", f"acceptkey c1 {T + 20}",
+              f"incoming j2 {A_ACCOUNT} {A_DEVICE} {NONCE2} {T + 22}", f"peer {NUMBER}")
+    first = out.index(f"note key-changed c1 {NUMBER}")
+    assert out[first - 1] == "jami hangup j1"
+    assert "jami accept j1" not in out and "mobile hangup c1" not in out[:first + 1]
+    assert out[first + 1] == (f"peer {NUMBER} {OTHER_ACCOUNT} {OTHER_DEVICE} verified origin 2 "
+                              f"previous - verified {T - 50} seen {T - 100}-{T - 100}")
+    again = out[first + 2:]
+    assert again[0].startswith(f"send /ril_0 {NUMBER} ") and NONCE2 in again[0]
+    assert again[1:4] == [f"note trying c1 {NUMBER}", "accept yes", "jami accept j2"]
+    assert again[4:6] == ["mobile hangup c1", f"note replaced c1 {NUMBER}"]
+    # Not verified any more: the old verification was for the old key
+    assert again[-1] == (f"peer {NUMBER} {A_ACCOUNT} {A_DEVICE} changed origin 0 previous "
+                         f"{OTHER_ACCOUNT} verified 0 seen {T - 100}-{T + 22}")
+
+
+def test_a_changed_key_waits_for_the_person_as_callee(harness):
+    out = run(harness, LISTEN, f"learn {NUMBER} {OTHER_ACCOUNT} {OTHER_DEVICE} {T - 100}",
+              offer(), f"ringing c1 {NUMBER} {T}", f"active c1 {T + 3}", f"tick {T + 10}",
+              f"acceptkey c1 {T + 20}", f"connected j1 {A_ACCOUNT} {A_DEVICE} {T + 22}",
+              f"peer {NUMBER}")
+    # Ringing and answering start nothing: it is a mobile call until the person decides
+    start = out.index("jami start")
+    assert f"note key-changed c1 {NUMBER}" in out[:start]
+    assert out[start:start + 4] == ["jami start", f"jami call {A_ACCOUNT} {A_DEVICE} {NONCE} relay",
+                                    f"note connecting c1 {NUMBER}", "accept yes"]
+    assert out[-2] == f"note replaced c1 {NUMBER}"
     assert out[-1] == (f"peer {NUMBER} {A_ACCOUNT} {A_DEVICE} changed origin 0 previous "
-                       f"{OTHER_ACCOUNT} verified 0 seen {T - 100}-{T + 9}")
+                       f"{OTHER_ACCOUNT} verified 0 seen {T - 100}-{T + 22}")
+
+
+def test_a_changed_key_untouched_stays_a_mobile_call(harness):
+    out = run(harness, LISTEN, f"learn {NUMBER} {OTHER_ACCOUNT} {OTHER_DEVICE} {T - 100}",
+              offer(), f"ringing c1 {NUMBER} {T}", f"answer c1 {T + 1}", f"encrypt c1 on {T + 2}",
+              f"acceptkey c2 {T + 3}", f"ended c1 {T + 30}", f"acceptkey c1 {T + 31}",
+              f"peer {NUMBER}")
+    assert not [l for l in out if l.startswith("jami call")]
+    assert out.count(f"note key-changed c1 {NUMBER}") == 2  # the offer, then the tap
+    assert ["encrypt no", "accept no"] == [l for l in out if l.startswith(("encrypt", "accept"))][:2]
+    assert out[-2] == "accept no"
+    assert out[-1].startswith(f"peer {NUMBER} {OTHER_ACCOUNT} {OTHER_DEVICE} unverified")
 
 
 def test_another_device_of_the_same_account_is_the_same_key(harness):
@@ -538,3 +581,222 @@ def test_hangup_ends_the_encrypted_call(harness):
 
 def test_a_jami_call_that_replaced_nothing_ends_quietly(harness):
     assert run(harness, LISTEN, f"jended j7 {T}") == []
+
+
+# ----- keys not trusted, verified keys -----
+
+def test_an_untrusted_key_is_never_used(harness):
+    out = run(harness, LISTEN, f"learn {NUMBER} {A_ACCOUNT} {A_DEVICE} {T - 100}",
+              f"distrust {NUMBER}", f"dial c0 {NUMBER} /ril_0 {T - 10}", f"ended c0 {T - 5}", offer(),
+              f"ringing c1 {NUMBER} {T}", f"answer c1 {T + 1}", f"encrypt c1 on {T + 2}")
+    # No automatic offer to it, its offer is refused, and a tap says why
+    assert not [l for l in out if l.startswith(("send", "jami"))]
+    assert out[-3:] == [f"note untrusted c1 {NUMBER}", f"note untrusted c1 {NUMBER}", "encrypt no"]
+
+
+def test_a_key_distrusted_while_offering_is_refused(harness):
+    out = run(harness, LISTEN, f"learn {NUMBER} {A_ACCOUNT} {A_DEVICE} {T - 100}",
+              f"nonce {NONCE}", f"dial c1 {NUMBER} /ril_0 {T}", f"distrust {NUMBER}",
+              f"incoming j1 {A_ACCOUNT} {A_DEVICE} {NONCE} {T + 5}")
+    assert out[-2:] == ["jami hangup j1", f"note untrusted c1 {NUMBER}"]
+    assert "jami accept j1" not in out
+
+
+def test_a_verified_key_is_told_as_the_call_goes_over(harness):
+    out = run(harness, LISTEN, f"learn {NUMBER} {A_ACCOUNT} {A_DEVICE} {T - 100}",
+              f"verify {NUMBER} {T - 50}", offer(), f"ringing c1 {NUMBER} {T}", f"answer c1 {T}",
+              f"connected j1 {A_ACCOUNT} {A_DEVICE} {T + 2}")
+    assert out[-2:] == [f"note replaced c1 {NUMBER}", f"note verified c1 {NUMBER}"]
+
+
+def test_a_key_added_by_hand(harness):
+    out = run(harness, f"put {NUMBER} {A_ACCOUNT} {A_DEVICE} yes {T}", f"peer {NUMBER}",
+              f"match {NUMBER} {A_ACCOUNT}", f"match {NUMBER} {OTHER_ACCOUNT}", "match +1555 x",
+              f"put {NUMBER} {OTHER_ACCOUNT} {OTHER_DEVICE} no {T + 5}", f"peer {NUMBER}",
+              f"distrust {NUMBER}", f"match {NUMBER} {OTHER_ACCOUNT}", "listening")
+    assert out[0] == (f"peer {NUMBER} {A_ACCOUNT} {A_DEVICE} verified origin 2 previous - "
+                      f"verified {T} seen {T}-{T}")
+    assert out[1:4] == ["match same", "match other", "match unknown"]
+    # Added again: replaced as it is, not verified, the first sighting kept
+    assert out[4] == (f"peer {NUMBER} {OTHER_ACCOUNT} {OTHER_DEVICE} unverified origin 2 "
+                      f"previous - verified 0 seen {T}-{T + 5}")
+    # A key stored by hand is enough to listen for offers
+    assert out[5:] == ["distrusted", "match untrusted", "listening"]
+
+
+# ----- comparing symbols -----
+
+from cryptography.hazmat.primitives import hashes, hmac as chmac  # noqa: E402
+from cryptography.hazmat.primitives.asymmetric.x25519 import (  # noqa: E402
+    X25519PrivateKey, X25519PublicKey)
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF  # noqa: E402
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat  # noqa: E402
+
+MY_SECRET = "a5" * 32
+THEIR_SECRET = "5a" * 32
+ME = (bytes.fromhex(ME_ACCOUNT), bytes.fromhex(ME_DEVICE))
+THEM = (bytes.fromhex(A_ACCOUNT), bytes.fromhex(A_DEVICE))
+
+
+def x_pub(secret):
+    key = X25519PrivateKey.from_private_bytes(bytes.fromhex(secret))
+    return key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+
+
+def x_shared(secret, their_pub):
+    return X25519PrivateKey.from_private_bytes(bytes.fromhex(secret)).exchange(
+        X25519PublicKey.from_public_bytes(their_pub))
+
+
+def commitment(pub):
+    h = hashes.Hash(hashes.SHA256())
+    h.update(pub + b"PocketArch SAS v1 commit")
+    return h.finalize()
+
+
+def derive(shared, initiator, responder, pub_i, pub_r):
+    """What both phones compute, written once more with another library (sas.h)"""
+    info = b"PocketArch SAS v1" + b"".join(initiator) + b"".join(responder) + pub_i + pub_r
+    bits = HKDF(hashes.SHA256(), 32, None, info + b"symbols").derive(shared)
+    v = int.from_bytes(bits[:6], "big")
+    symbols = [v >> (48 - 6 * (i + 1)) & 63 for i in range(7)]
+    return symbols, HKDF(hashes.SHA256(), 32, None, info + b"mac").derive(shared)
+
+
+def mac(key, initiator, ids):
+    h = chmac.HMAC(key, hashes.SHA256())
+    h.update(b"PocketArch SAS v1 mac" + (b"I" if initiator else b"R") + b"".join(ids))
+    return h.finalize().hex()
+
+
+# An encrypted call c1 / j1 with the phone of A_ACCOUNT, this phone the one called
+CALL_UP = [LISTEN, offer(), f"ringing c1 {NUMBER} {T}", f"answer c1 {T}",
+           f"connected j1 {A_ACCOUNT} {A_DEVICE} {T + 2}"]
+
+
+def msg(text, now=T + 20, account=A_ACCOUNT):
+    return f"message {account} {now} {text}"
+
+
+def test_comparing_started_here_verifies_the_key(harness):
+    mine, theirs = x_pub(MY_SECRET), x_pub(THEIR_SECRET)
+    symbols, key = derive(x_shared(THEIR_SECRET, mine), ME, THEM, mine, theirs)
+    out = run(harness, *CALL_UP, f"key {MY_SECRET}", "symbols c1", f"compare c1 {T + 10}",
+              f"compare c1 {T + 11}", msg(f"key {theirs.hex()}"), "symbols c1",
+              f"confirm c1 yes {T + 30}", f"confirm c1 yes {T + 31}",
+              msg(f"mac {mac(key, False, THEM)}", T + 32), f"peer {NUMBER}", "symbols c1")
+    start = out.index("symbols none")
+    assert out[start + 1:start + 4] == [f"jami send {A_ACCOUNT} commit {commitment(mine).hex()}",
+                                        "compare yes", "compare yes"]
+    assert out[start + 4:start + 7] == [f"jami send {A_ACCOUNT} reveal {mine.hex()}",
+                                        f"note symbols c1 {NUMBER}",
+                                        "symbols " + " ".join(map(str, symbols))]
+    assert out[start + 7:start + 10] == [f"jami send {A_ACCOUNT} mac {mac(key, True, ME)}",
+                                         "confirm yes", "confirm yes"]
+    assert out[start + 10] == f"note verified c1 {NUMBER}"
+    assert out[start + 11].startswith(f"peer {NUMBER} {A_ACCOUNT} {A_DEVICE} verified origin 0 "
+                                      f"previous - verified {T + 32}")
+    assert out[-1] == "symbols none"
+
+
+def test_comparing_asked_by_the_other_phone(harness):
+    mine, theirs = x_pub(MY_SECRET), x_pub(THEIR_SECRET)
+    symbols, key = derive(x_shared(MY_SECRET, theirs), THEM, ME, theirs, mine)
+    # Their MAC may come before their key is revealed: kept until the symbols are there
+    out = run(harness, *CALL_UP, f"key {MY_SECRET}", msg(f"commit {commitment(theirs).hex()}"),
+              msg(f"mac {mac(key, True, THEM)}"), msg(f"reveal {theirs.hex()}"), "symbols c1",
+              f"confirm c1 yes {T + 40}", f"peer {NUMBER}")
+    start = out.index(f"jami send {A_ACCOUNT} key {mine.hex()}")
+    assert out[start + 1:start + 4] == [f"note compare-request c1 {NUMBER}",
+                                        f"note symbols c1 {NUMBER}",
+                                        "symbols " + " ".join(map(str, symbols))]
+    assert out[start + 4:start + 7] == [f"jami send {A_ACCOUNT} mac {mac(key, False, ME)}",
+                                        f"note verified c1 {NUMBER}", "confirm yes"]
+    assert " verified origin 0 " in out[-1]
+
+
+def test_symbols_that_differ_distrust_the_key(harness):
+    theirs = x_pub(THEIR_SECRET)
+    out = run(harness, *CALL_UP, f"key {MY_SECRET}", f"compare c1 {T + 10}",
+              msg(f"key {theirs.hex()}"), f"confirm c1 no {T + 30}", f"peer {NUMBER}",
+              f"confirm c1 yes {T + 31}", f"ended c1 {T + 40}", f"jended j1 {T + 40}",
+              offer(nonce=NONCE2, now=T + 49, time=T + 49), f"ringing c2 {NUMBER} {T + 50}")
+    i = out.index(f"jami send {A_ACCOUNT} cancel mismatch")
+    assert out[i + 1:i + 3] == [f"note mismatch c1 {NUMBER}", "confirm yes"]
+    assert out[i + 3].startswith(f"peer {NUMBER} {A_ACCOUNT} {A_DEVICE} untrusted")
+    assert out[i + 4] == "confirm no"
+    # The next offer from that key is refused
+    assert out[-1] == f"note untrusted c2 {NUMBER}"
+
+
+def test_the_other_phone_saw_other_symbols(harness):
+    theirs = x_pub(THEIR_SECRET)
+    out = run(harness, *CALL_UP, f"key {MY_SECRET}", f"compare c1 {T + 10}",
+              msg(f"key {theirs.hex()}"), msg("cancel mismatch"), f"peer {NUMBER}",
+              msg("cancel mismatch"))
+    assert out[-2] == f"note mismatch c1 {NUMBER}"
+    assert " untrusted " in out[-1]
+
+
+def test_comparing_that_goes_wrong(harness):
+    mine, theirs = x_pub(MY_SECRET), x_pub(THEIR_SECRET)
+    _, key = derive(x_shared(THEIR_SECRET, mine), ME, THEM, mine, theirs)
+    failed = f"note compare-failed c1 {NUMBER}"
+    cases = {
+        # A key revealed that is not the one committed to
+        "reveal": [msg(f"commit {commitment(theirs).hex()}"), msg(f"reveal {mine.hex()}")],
+        # A MAC that does not fit
+        "mac": [f"compare c1 {T + 10}", msg(f"key {theirs.hex()}"), f"confirm c1 yes {T + 30}",
+                msg(f"mac {mac(key, True, THEM)}")],
+        # A public key of low order: no shared secret
+        "zero": [f"compare c1 {T + 10}", msg(f"key {'00' * 32}")],
+        # Garbage and steps out of turn
+        "garbage": [f"compare c1 {T + 10}", msg("key nothex")],
+        "turn": [f"compare c1 {T + 10}", msg(f"reveal {theirs.hex()}")],
+        "twice": [msg(f"commit {commitment(theirs).hex()}"), msg(f"commit {commitment(theirs).hex()}")],
+        "theirs": [f"compare c1 {T + 10}", msg("cancel timeout")],
+    }
+    for name, steps in cases.items():
+        out = run(harness, *CALL_UP, f"key {MY_SECRET}", *steps, f"peer {NUMBER}")
+        assert failed in out, name
+        assert " unverified " in out[-1], name
+        sent = [l for l in out if l.startswith(f"jami send {A_ACCOUNT} cancel")]
+        assert sent == ([] if name == "theirs" else [f"jami send {A_ACCOUNT} cancel error"]), name
+
+
+def test_comparing_times_out(harness):
+    theirs = x_pub(THEIR_SECRET)
+    out = run(harness, *CALL_UP, f"key {MY_SECRET}", f"compare c1 {T + 10}", f"tick {T + 39}",
+              f"tick {T + 40}", f"compare c1 {T + 50}", msg(f"key {theirs.hex()}", T + 51),
+              f"tick {T + 350}", f"tick {T + 351}")
+    assert out.count(f"jami send {A_ACCOUNT} cancel timeout") == 2
+    first = out.index(f"jami send {A_ACCOUNT} cancel timeout")
+    assert out[first - 1] == "compare yes" and out[first + 1] == f"note compare-failed c1 {NUMBER}"
+    assert out[-2:] == [f"jami send {A_ACCOUNT} cancel timeout", f"note compare-failed c1 {NUMBER}"]
+
+
+def test_both_start_at_once(harness):
+    theirs = x_pub(THEIR_SECRET)
+    # Our device id (22…) is lower than theirs (bb…): ours stands, theirs is dropped
+    out = run(harness, *CALL_UP, f"key {MY_SECRET}", f"compare c1 {T + 10}",
+              msg(f"commit {commitment(theirs).hex()}"))
+    assert out[-1] == "compare yes"
+    # With a lower device id on their side, this phone answers as responder
+    low = "01" * 32
+    out = run(harness, LISTEN, offer(device=low), f"ringing c1 {NUMBER} {T}", f"answer c1 {T}",
+              f"connected j1 {A_ACCOUNT} {low} {T + 2}", f"key {MY_SECRET}", f"compare c1 {T + 10}",
+              msg(f"commit {commitment(theirs).hex()}"))
+    assert out[-2:] == [f"jami send {A_ACCOUNT} key {x_pub(MY_SECRET).hex()}",
+                        f"note compare-request c1 {NUMBER}"]
+
+
+def test_comparing_needs_an_encrypted_call(harness):
+    out = run(harness, LISTEN, f"compare c1 {T}", f"confirm c1 yes {T}", "symbols c1",
+              *CALL_UP[1:], f"confirm c1 yes {T + 3}", msg("hello", T + 4),
+              msg(f"commit {'00' * 32}", account=OTHER_ACCOUNT), f"jended j1 {T + 5}",
+              msg(f"commit {'00' * 32}", T + 6), f"compare c1 {T + 7}")
+    assert out[:3] == ["compare no", "confirm no", "symbols none"]
+    assert "confirm no" in out[3:]
+    # Nothing goes out for garbage before comparing, from another account, or after the call
+    assert not [l for l in out if l.startswith("jami send")]
+    assert out[-1] == "compare no"

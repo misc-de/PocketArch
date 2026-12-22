@@ -1,7 +1,9 @@
 # pocketarch-gnome-calls 0009 and 0010: between two PocketArch phones a call can go on encrypted end
 # to end (pocketarch-securecall). The call display gets an Encrypt button and a line saying how
 # far it has come (0009, libcall-ui); the ModemManager provider follows the service and keeps a
-# mobile call that an encrypted one replaced (0010, Calls).
+# mobile call that an encrypted one replaced (0010, Calls). A changed key of the other phone waits
+# for the person to accept it, a key no longer trusted greys the button out, and an encrypted call
+# shows seven symbols to compare (0011 in the display, 0012 in Calls).
 #
 # Checked on the prepared tree, so what runs here is the code as shipped:
 # - the place of the button and the line in the display's .ui, and their translations;
@@ -28,6 +30,8 @@ from prepare_helper import Unavailable, run_prepare
 CALLS = PKG / "pocketarch-gnome-calls"
 DISPLAY_PATCH = next(CALLS.glob("0009-call-display-*.patch"))
 MM_PATCH = next(CALLS.glob("0010-mm-*.patch"))
+KEY_DISPLAY_PATCH = next(CALLS.glob("0011-call-display-*.patch"))
+KEY_MM_PATCH = next(CALLS.glob("0012-mm-*.patch"))
 SERVICE = PKG / "pocketarch-securecall"
 LANGS = ("de", "es", "fr", "it", "nl", "pl", "pt", "ru")
 CALL = "/org/freedesktop/ModemManager1/Call/7"
@@ -79,12 +83,13 @@ def props(obj):
 
 # ---- the package ----
 
-def test_the_pkgbuild_applies_both_patches_where_they_belong():
+def test_the_pkgbuild_applies_the_patches_where_they_belong():
     pkgbuild = (CALLS / "PKGBUILD").read_text()
-    assert f'patch -d libcall-ui -Np1 -i "$srcdir/{DISPLAY_PATCH.name}"' in pkgbuild
-    assert f'patch -d calls -Np1 -i "$srcdir/{MM_PATCH.name}"' in pkgbuild
     sources = pkgbuild.split("sha256sums")[0]
-    assert DISPLAY_PATCH.name in sources and MM_PATCH.name in sources
+    for patch, tree in ((DISPLAY_PATCH, "libcall-ui"), (MM_PATCH, "calls"),
+                        (KEY_DISPLAY_PATCH, "libcall-ui"), (KEY_MM_PATCH, "calls")):
+        assert f'patch -d {tree} -Np1 -i "$srcdir/{patch.name}"' in pkgbuild
+        assert patch.name in sources
 
 
 def test_every_phone_gets_the_service():
@@ -119,12 +124,16 @@ def test_calls_speaks_the_service_s_interface(prepared):
     assert '#define SECURECALL_PATH  "/org/pocketarch/SecureCall1"' in client
     assert '#define SECURECALL_IFACE "org.pocketarch.SecureCall1"' in client
     used = {name: args for name, args in
-            re.findall(r'calls_mm_securecall_call \("(\w+)", g_variant_new \("\((\w+)\)"', call)}
-    assert used == {"Encrypt": "ob", "Answer": "o", "Hangup": "o"}
+            re.findall(r'calls_mm_securecall_call \("(\w+)",\s*g_variant_new \("\((\w+)\)"', call)}
+    assert used == {"Encrypt": "ob", "Answer": "o", "Hangup": "o", "AcceptKey": "o",
+                    "Compare": "o", "Confirm": "ob", "GetSymbols": "o"}
     for name, args in used.items():
         assert methods[name][0] == args, name
-    # Hangup and Encrypt are read as (b)
-    assert methods["Hangup"][1] == methods["Encrypt"][1] == "b"
+    # Read as (b), the symbols as (ay)
+    for name in ("Hangup", "Encrypt", "AcceptKey", "Compare", "Confirm"):
+        assert methods[name][1] == "b", name
+    assert methods["GetSymbols"][1] == "ay"
+    assert 'g_variant_is_of_type (reply, G_VARIANT_TYPE ("(ay)"))' in call
     assert methods["GetCall"] == ("o", "ss")
     assert '"GetCall", g_variant_new ("(o)", path), G_VARIANT_TYPE ("(ss)")' in client
     assert re.search(r'<signal name="Note"><arg name="\w+" type="s"/><arg name="\w+" type="o"/>',
@@ -151,7 +160,16 @@ def test_the_states_mean_the_same_in_calls_and_in_the_display(prepared):
     theirs = members(block(cui_h, "typedef enum {\n  CUI_CALL_SECURE_HIDDEN", "} CuiCallSecureState;"))
     assert [m.removeprefix("CALLS_CALL_SECURE_") for m in ours] == \
         [m.removeprefix("CUI_CALL_SECURE_") for m in theirs]
-    assert len(ours) == 10
+    assert len(ours) == 11
+    for enum, calls_first, cui_first, count in (
+            ("Compare", "CALLS_CALL_COMPARE_NONE", "CUI_CALL_COMPARE_NONE", 6),
+            ("SecureAction", "CALLS_CALL_SECURE_ACCEPT_KEY", "CUI_CALL_SECURE_ACCEPT_KEY", 4)):
+        ours = members(block(calls_h, f"typedef enum {{\n  {calls_first}", f"}} CallsCall{enum};"))
+        theirs = members(block(cui_h, f"typedef enum {{\n  {cui_first}", f"}} CuiCall{enum};"))
+        assert [m.removeprefix("CALLS_CALL_") for m in ours] == \
+            [m.removeprefix("CUI_CALL_") for m in theirs]
+        assert len(ours) == count, enum
+    assert "#define CALLS_CALL_SYMBOLS 7" in calls_h and "#define CUI_CALL_SYMBOLS 7" in cui_h
 
 
 # ---- the display: where the button and the line are ----
@@ -197,18 +215,31 @@ def test_the_line_sits_under_the_network(prepared):
     root, objs = ui_objects(prepared)
     status = objs["call_status"]
     children = [c.find("object").get("id") for c in status.findall("child")]
-    assert children == ["status", "encryption_indicator", "network", "secure_note"]
+    assert children == ["status", "encryption_indicator", "network", "secure_note", "compare"]
     note = objs["secure_note"]
     assert props(note)["visible"] == "False"
     assert props(note)["wrap"] == "True", "the longest note takes two lines"
 
 
+def test_the_button_to_compare_symbols_sits_under_the_line(prepared):
+    root, objs = ui_objects(prepared)
+    button = objs["compare"]
+    assert button.get("class") == "GtkButton"
+    assert props(button)["visible"] == "False", "shown only in an encrypted call"
+    text = [p for p in button.findall("property") if p.get("name") == "label"][0]
+    assert (text.text, text.get("translatable")) == ("Compare Symbols", "True")
+    signal_ = button.find("signal")
+    assert (signal_.get("name"), signal_.get("handler")) == ("clicked", "compare_clicked_cb")
+
+
 def test_every_widget_is_bound_and_the_handler_exists(prepared):
     source = (prepared / "libcall-ui" / "src" / "cui-call-display.c").read_text()
-    for name in ("encrypt", "encrypt_icon", "encrypt_spinner", "encrypt_label", "secure_note"):
+    for name in ("encrypt", "encrypt_icon", "encrypt_spinner", "encrypt_label", "secure_note",
+                 "compare"):
         assert f"gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, {name});" \
             in source
-    assert "gtk_widget_class_bind_template_callback (widget_class, encrypt_toggled_cb);" in source
+    for handler in ("encrypt_toggled_cb", "compare_clicked_cb"):
+        assert f"gtk_widget_class_bind_template_callback (widget_class, {handler});" in source
     # The display follows the call: when it changes, when the call is set, when its state changes
     assert source.count("update_secure (self);") >= 3
     assert re.search(r'g_signal_connect_object \(call, "secure-changed",\s*'
@@ -220,6 +251,92 @@ def test_the_offer_pulses_and_a_changed_key_warns(prepared):
     assert re.search(r"\.secure-offered \{\s*animation: cui-secure-offered", css)
     assert "@keyframes cui-secure-offered" in css
     assert re.search(r"\.secure-warning \{\s*color: @warning_color;", css)
+    # The symbols sit in a dialog, outside the display: not under cui-call-display
+    assert re.search(r"^\.secure-symbol \{\s*font-size: 32px;", css, re.M)
+
+
+# ---- the display: a changed key and comparing symbols ----
+
+def test_a_tap_on_a_changed_key_asks_before_it_is_used(prepared):
+    source = (prepared / "libcall-ui" / "src" / "cui-call-display.c").read_text()
+    toggled = function(source, "static void\nencrypt_toggled_cb (CuiCallDisplay *self)\n{")
+    assert re.search(r"cui_call_get_secure_state \(self->call\) == CUI_CALL_SECURE_KEY_CHANGED\)\s*"
+                     r"ask_about_key \(self\);\s*else if", toggled), "never set_secure() for it"
+    ask = function(source, "static void\nask_about_key (CuiCallDisplay *self)")
+    assert 'adw_alert_dialog_set_response_appearance (dialog, "use", ADW_RESPONSE_DESTRUCTIVE);' in ask
+    assert 'adw_alert_dialog_set_default_response (dialog, "cancel");' in ask
+    assert 'adw_alert_dialog_set_close_response (dialog, "cancel");' in ask
+    response = function(source, "static void\non_key_dialog_response (")
+    # Only while the call still waits for it: the dialog may outlive a change of the call
+    assert re.search(r'g_strcmp0 \(response, "use"\) == 0 && self->call &&\s*'
+                     r'cui_call_get_secure_state \(self->call\) == CUI_CALL_SECURE_KEY_CHANGED\)\s*'
+                     r'cui_call_secure_action \(self->call, CUI_CALL_SECURE_ACCEPT_KEY\);', response)
+    update = function(source, "static void\nupdate_secure (CuiCallDisplay *self)")
+    assert re.search(r"if \(state != CUI_CALL_SECURE_KEY_CHANGED\)\s*"
+                     r"close_dialog \(self, &self->key_dialog\);", update)
+
+
+def test_the_comparison_dialog_follows_the_call(prepared):
+    source = (prepared / "libcall-ui" / "src" / "cui-call-display.c").read_text()
+    update = function(source, "static void\nupdate_compare_dialog (CuiCallDisplay *self, CuiCallCompare compare)\n{")
+    # Opens by itself only when the other phone asks, once
+    assert re.search(r"compare == CUI_CALL_COMPARE_REQUESTED && self->last_compare != "
+                     r"CUI_CALL_COMPARE_REQUESTED &&\s*!self->compare_dialog\)", update)
+    # Goes once there is nothing left to compare
+    assert re.search(r"if \(compare != CUI_CALL_COMPARE_REQUESTED && compare != "
+                     r"CUI_CALL_COMPARE_WAITING && !shown\) \{\s*close_dialog \(self, "
+                     r"&self->compare_dialog\);", update)
+    # The answers only once there are symbols to answer about
+    assert 'adw_alert_dialog_set_response_enabled (dialog, "differ", shown);' in update
+    assert 'adw_alert_dialog_set_response_enabled (dialog, "match", shown);' in update
+    assert "symbol_widget (symbols[i] % 64)" in update
+    response = function(source, "static void\non_compare_dialog_response (")
+    assert "cui_call_get_compare (self->call) != CUI_CALL_COMPARE_SHOWN" in response
+    assert re.search(r'"match"\) == 0\)\s*cui_call_secure_action \(self->call, CUI_CALL_SECURE_MATCH\)',
+                     response)
+    assert re.search(r'"differ"\) == 0\)\s*cui_call_secure_action \(self->call, '
+                     r'CUI_CALL_SECURE_NO_MATCH\)', response)
+    assert "close_response (dialog, \"close\")" in function(
+        source, "static void\nshow_compare_dialog (CuiCallDisplay *self)")
+    clicked = function(source, "static void\ncompare_clicked_cb (CuiCallDisplay *self)")
+    assert re.search(r"if \(compare == CUI_CALL_COMPARE_NONE \|\| compare == CUI_CALL_COMPARE_FAILED\)"
+                     r"\s*cui_call_secure_action \(self->call, CUI_CALL_SECURE_COMPARE\);", clicked)
+    # Neither dialog outlives the display or its call
+    for fn in ("static void\ncui_call_display_dispose (GObject *object)",
+               "void\ncui_call_display_set_call (CuiCallDisplay *self, CuiCall *call)"):
+        body = function(source, fn)
+        assert "close_dialog (self, &self->key_dialog);" in body, fn
+        assert "close_dialog (self, &self->compare_dialog);" in body, fn
+
+
+# Matrix's emoji verification (spec.matrix.org, "SAS method: emoji"), in its order
+MATRIX_SYMBOLS = [
+    ("🐶", "Dog"), ("🐱", "Cat"), ("🦁", "Lion"), ("🐎", "Horse"), ("🦄", "Unicorn"), ("🐷", "Pig"),
+    ("🐘", "Elephant"), ("🐰", "Rabbit"), ("🐼", "Panda"), ("🐓", "Rooster"), ("🐧", "Penguin"),
+    ("🐢", "Turtle"), ("🐟", "Fish"), ("🐙", "Octopus"), ("🦋", "Butterfly"), ("🌷", "Flower"),
+    ("🌳", "Tree"), ("🌵", "Cactus"), ("🍄", "Mushroom"), ("🌏", "Globe"), ("🌙", "Moon"),
+    ("☁️", "Cloud"), ("🔥", "Fire"), ("🍌", "Banana"), ("🍎", "Apple"), ("🍓", "Strawberry"),
+    ("🌽", "Corn"), ("🍕", "Pizza"), ("🎂", "Cake"), ("❤️", "Heart"), ("😀", "Smiley"),
+    ("🤖", "Robot"), ("🎩", "Hat"), ("👓", "Glasses"), ("🔧", "Spanner"), ("🎅", "Santa"),
+    ("👍", "Thumbs Up"), ("☂️", "Umbrella"), ("⌛", "Hourglass"), ("⏰", "Clock"), ("🎁", "Gift"),
+    ("💡", "Light Bulb"), ("📕", "Book"), ("✏️", "Pencil"), ("📎", "Paperclip"), ("✂️", "Scissors"),
+    ("🔒", "Lock"), ("🔑", "Key"), ("🔨", "Hammer"), ("☎️", "Telephone"), ("🏁", "Flag"),
+    ("🚂", "Train"), ("🚲", "Bicycle"), ("✈️", "Aeroplane"), ("🚀", "Rocket"), ("🏆", "Trophy"),
+    ("⚽", "Ball"), ("🎸", "Guitar"), ("🎺", "Trumpet"), ("🔔", "Bell"), ("⚓", "Anchor"),
+    ("🎧", "Headphones"), ("📁", "Folder"), ("📌", "Pin"),
+]
+
+
+def display_symbols(prepared):
+    source = (prepared / "libcall-ui" / "src" / "cui-call-display.c").read_text()
+    table = block(source, "} cui_symbols[64] = {", "};")
+    return re.findall(r'\{ "([^"]+)", NC_\("symbol", "([^"]+)"\) \}', table)
+
+
+def test_the_symbols_are_matrix_s_sixty_four(prepared):
+    """The service gives seven numbers below 64 (pocketarch-securecall sas.cpp); the phones of
+    both sides show the same symbol for each, whatever their language."""
+    assert display_symbols(prepared) == MATRIX_SYMBOLS
 
 
 # ---- the display: how each state looks ----
@@ -229,22 +346,28 @@ LOOK_HARNESS = r"""
 #include <stdio.h>
 #define _(s) (s)
 @ENUM@
+@COMPARE@
 @STRUCT@
 @SECURE_LOOK@
 int main(int argc, char **argv)
 {
-	for (int state = 0; state <= 10; state++)
-		for (int ringing = 0; ringing < 2; ringing++) {
-			CuiSecureLook l = secure_look(state, ringing);
-			printf("%d|%d|%d|%d|%d|%d|%d|%d|%s\n", state, ringing, l.visible, l.sensitive,
-			       l.active, l.busy, l.offered, l.warning, l.note ? l.note : "");
-		}
+	for (int state = 0; state <= 11; state++)
+		for (int ringing = 0; ringing < 2; ringing++)
+			for (int verified = 0; verified < 2; verified++)
+				for (int compare = 0; compare <= 6; compare++) {
+					CuiSecureLook l = secure_look(state, ringing, verified, compare);
+					printf("%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%s\n", state, ringing, verified,
+					       compare, l.visible, l.sensitive, l.active, l.busy, l.offered,
+					       l.warning, l.compare, l.note ? l.note : "");
+				}
 	return 0;
 }
 """
 
 STATES = ["HIDDEN", "UNAVAILABLE", "OFF", "OFFERED", "TRYING", "CONNECTING", "ON", "KEY_CHANGED",
-          "NOT_POSSIBLE", "FAILED", "UNKNOWN"]
+          "NOT_POSSIBLE", "FAILED", "UNTRUSTED", "UNKNOWN"]
+COMPARES = ["NONE", "REQUESTED", "WAITING", "SHOWN", "MISMATCH", "FAILED", "UNKNOWN"]
+FLAGS = ("visible", "sensitive", "active", "busy", "offered", "warning", "compare")
 
 
 @pytest.fixture(scope="module")
@@ -255,6 +378,8 @@ def looks(prepared, tmp_path_factory):
     text = (LOOK_HARNESS
             .replace("@ENUM@", block(header, "typedef enum {\n  CUI_CALL_SECURE_HIDDEN",
                                      "} CuiCallSecureState;"))
+            .replace("@COMPARE@", block(header, "typedef enum {\n  CUI_CALL_COMPARE_NONE",
+                                        "} CuiCallCompare;"))
             .replace("@STRUCT@", block(source, "typedef struct {\n  gboolean    visible;",
                                        "} CuiSecureLook;"))
             .replace("@SECURE_LOOK@", function(source, "static CuiSecureLook\nsecure_look (")))
@@ -263,16 +388,28 @@ def looks(prepared, tmp_path_factory):
     out = subprocess.run([str(exe)], capture_output=True, text=True, check=True).stdout
     table = {}
     for line in out.splitlines():
-        state, ringing, *flags, note = line.split("|")
-        table[(STATES[int(state)], ringing == "1")] = (
-            dict(zip(("visible", "sensitive", "active", "busy", "offered", "warning"),
-                     (f == "1" for f in flags))), note)
+        state, ringing, verified, compare, *flags, note = line.split("|")
+        table[(STATES[int(state)], ringing == "1", verified == "1", COMPARES[int(compare)])] = (
+            dict(zip(FLAGS, (f == "1" for f in flags))), note)
     return table
 
 
-def look(looks, state, ringing=False):
-    flags, note = looks[(state, ringing)]
+def look(looks, state, ringing=False, verified=False, compare="NONE"):
+    flags, note = looks[(state, ringing, verified, compare)]
     return {k for k, v in flags.items() if v}, note
+
+
+def test_only_an_encrypted_call_tells_its_key_and_comparison(looks):
+    """Outside an encrypted call nothing was checked of a key: neither changes how it looks."""
+    for state in STATES:
+        if state == "ON":
+            continue
+        for ringing in (False, True):
+            for verified in (False, True):
+                for compare in COMPARES:
+                    assert look(looks, state, ringing, verified, compare) == \
+                        look(looks, state, ringing), (state, ringing, verified, compare)
+                    assert "compare" not in look(looks, state, ringing)[0]
 
 
 @pytest.mark.parametrize("state", ["HIDDEN", "UNKNOWN"])
@@ -309,15 +446,49 @@ def test_while_it_is_set_up_a_spinner_turns(looks):
     assert note == "Setting up an encrypted connection…"
 
 
-def test_once_on_it_stays_on(looks):
+def test_once_on_it_stays_on_and_says_whether_the_key_is_verified(looks):
     """The indicator above says it; turning it off would mean another mobile call."""
-    assert look(looks, "ON") == ({"visible", "active"}, "")
+    assert look(looks, "ON") == ({"visible", "active", "compare"}, "Key not verified")
+    assert look(looks, "ON", verified=True) == ({"visible", "active"}, "Key verified")
 
 
-def test_a_changed_key_is_said_in_the_warning_color(looks):
+@pytest.mark.parametrize("compare,note", [
+    ("REQUESTED", "The other phone asks to compare symbols"),
+    ("WAITING", "Comparing symbols – waiting for the other phone…"),
+    ("SHOWN", "Compare the symbols with the other person"),
+    ("FAILED", "Comparing symbols did not work out"),
+])
+def test_while_symbols_are_compared_the_button_opens_them(looks, compare, note):
+    """Closed meanwhile, the dialog opens again from the button, verified or not."""
+    for verified in (False, True):
+        assert look(looks, "ON", verified=verified, compare=compare) == \
+            ({"visible", "active", "compare"}, note)
+
+
+def test_symbols_that_differed_are_said_in_the_warning_color(looks):
+    for verified in (False, True):
+        assert look(looks, "ON", verified=verified, compare="MISMATCH") == (
+            {"visible", "active", "warning"},
+            "The symbols differed: someone may be listening in. The key is no longer trusted")
+
+
+def test_a_comparison_it_does_not_know_is_none(looks):
+    assert look(looks, "ON", compare="UNKNOWN") == look(looks, "ON")
+    assert look(looks, "ON", True, True, "UNKNOWN") == look(looks, "ON", True, True)
+
+
+def test_a_changed_key_is_not_encrypted_and_a_tap_checks_it(looks):
     flags, note = look(looks, "KEY_CHANGED")
-    assert flags == {"visible", "active", "warning"}
-    assert note == "The other phone's key changed since the last call"
+    assert flags == {"visible", "sensitive", "warning"}
+    assert note == "The other phone's key changed – tap Encrypt to check it"
+    flags, note = look(looks, "KEY_CHANGED", True)
+    assert note == "The other phone's key changed – answer, then tap Encrypt to check it"
+
+
+def test_a_key_no_longer_trusted_greys_the_button_out(looks):
+    for ringing in (False, True):
+        assert look(looks, "UNTRUSTED", ringing) == (
+            {"visible", "warning"}, "Not encrypted: you no longer trust this phone's key")
 
 
 @pytest.mark.parametrize("state,note", [
@@ -337,14 +508,16 @@ def po_entries(path):
     for line in path.read_text().splitlines() + [""]:
         if line.startswith("#,"):
             fuzzy = "fuzzy" in line
-        elif line.startswith(("msgid ", "msgstr ")):
+        elif line.startswith(("msgctxt ", "msgid ", "msgstr ")):
             key = line.split(" ", 1)[0]
             cur[key] = unquote(line.split(" ", 1)[1][1:-1])
         elif line.startswith('"') and key:
             cur[key] += unquote(line[1:-1])
         elif not line.strip():
             if "msgid" in cur and "msgstr" in cur:
-                entries[cur["msgid"]] = (cur["msgstr"], fuzzy)
+                # A text with a context as gettext keeps it: context EOT text
+                key_ = cur["msgctxt"] + "\x04" + cur["msgid"] if "msgctxt" in cur else cur["msgid"]
+                entries[key_] = (cur["msgstr"], fuzzy)
             cur, key, fuzzy = {}, None, False
     return entries
 
@@ -352,12 +525,37 @@ def po_entries(path):
 @pytest.mark.parametrize("lang", LANGS)
 def test_every_word_of_it_is_translated(prepared, looks, lang):
     entries = po_entries(prepared / "libcall-ui" / "po" / f"{lang}.po")
-    texts = {note for _, note in looks.values() if note} | {"Encrypt"}
-    assert len(texts) == 8
+    source = (prepared / "libcall-ui" / "src" / "cui-call-display.c").read_text()
+    dialogs = set()
+    for fn in ("static void\nask_about_key (", "static void\nshow_compare_dialog (",
+               "static void\nupdate_compare_dialog (CuiCallDisplay *self, CuiCallCompare compare)\n{"):
+        dialogs |= c_texts(function(source, fn))
+    texts = {note for _, note in looks.values() if note} | {"Encrypt", "Compare Symbols"} | dialogs
+    assert len(texts) == 27
     for text in texts:
         assert text in entries, f"{lang}: {text}"
         translation, fuzzy = entries[text]
         assert translation and not fuzzy, f"{lang}: {text}"
+
+
+@pytest.mark.parametrize("lang", LANGS)
+def test_every_symbol_has_a_name_of_its_own(prepared, lang):
+    """Read out by name as well: two symbols with one name would hide a difference."""
+    entries = po_entries(prepared / "libcall-ui" / "po" / f"{lang}.po")
+    names = []
+    for _, name in display_symbols(prepared):
+        translation, fuzzy = entries.get("symbol\x04" + name, ("", False))
+        assert translation and not fuzzy, f"{lang}: {name}"
+        names.append(translation.casefold())
+    assert len(set(names)) == 64, lang
+
+
+def c_texts(code):
+    """The texts of _() in C code, with their pieces put together"""
+    found = set()
+    for pieces in re.findall(r'\b_\(((?:\s*"(?:[^"\\]|\\.)*")+)\s*\)', code):
+        found.add("".join(re.findall(r'"((?:[^"\\]|\\.)*)"', pieces)))
+    return found
 
 
 def test_the_translations_are_valid(prepared):
@@ -384,11 +582,16 @@ typedef int MMCallStateReason;
 #define MM_CALL_STATE_REASON_TERMINATED 99
 @CALL_STATE@
 @SECURE_STATE@
+@COMPARE@
+@ACTION@
+#define CALLS_CALL_SYMBOLS 7
 typedef struct _CallsMMCall CallsMMCall;
 @STRUCT@
 
 static const char *SECURE[] = { @SECURE_NAMES@ };
 static const char *STATE[] = { @STATE_NAMES@ };
+static const char *COMPARE[] = { @COMPARE_NAMES@ };
+static const char *ACTION[] = { @ACTION_NAMES@ };
 
 /* The call as the rest of Calls sees it */
 static CallsCallState state;
@@ -411,6 +614,26 @@ static CallsCallSecureState calls_call_get_secure_state(CallsCall *c) { return s
 static void calls_call_set_secure_state(CallsCall *c, CallsCallSecureState s)
 { if (s != secure) printf("secure=%s\n", SECURE[s]); secure = s; }
 static void calls_call_set_encrypted(CallsCall *c, gboolean on) { printf("encrypted=%d\n", on); }
+static gboolean verified;
+static CallsCallCompare compare;
+static guint8 symbols[CALLS_CALL_SYMBOLS];
+static void calls_call_set_secure_verified(CallsCall *c, gboolean v)
+{ if (v != verified) printf("verified=%d\n", v); verified = v; }
+static CallsCallCompare calls_call_get_compare(CallsCall *c) { return compare; }
+static void calls_call_set_compare(CallsCall *c, CallsCallCompare k, const guint8 *s)
+{
+	guint8 now[CALLS_CALL_SYMBOLS] = { 0 };
+	if (s)
+		memcpy(now, s, sizeof now);
+	if (k == compare && !memcmp(now, symbols, sizeof now))
+		return;
+	compare = k;
+	memcpy(symbols, now, sizeof now);
+	printf("compare=%s", COMPARE[k]);
+	for (int i = 0; s && i < CALLS_CALL_SYMBOLS; i++)
+		printf(" %u", s[i]);
+	printf("\n");
+}
 static void set_disconnect_reason(CallsMMCall *self, MMCallStateReason r) { printf("reason=%d\n", r); }
 static const char *mm_call_get_path(MMCall *m) { return "@CALL@"; }
 static void calls_mm_call_do_answer(CallsCall *c) { puts("mm=accept"); }
@@ -493,6 +716,11 @@ int main(int argc, char **argv)
 			calls_mm_call_hang_up(CALLS_CALL(&call));
 		else if (!strncmp(a, "encrypt:", 8))
 			calls_mm_call_set_secure(CALLS_CALL(&call), a[8] == '1');
+		else if (!strncmp(a, "action:", 7)) {
+			for (guint k = 0; k < G_N_ELEMENTS(ACTION); k++)
+				if (!strcmp(ACTION[k], a + 7))
+					calls_mm_call_secure_action(CALLS_CALL(&call), k);
+		}
 		else if (!strncmp(a, "fire:", 5)) {
 			for (guint t = 0; t < n_timers; t++)
 				if (timers[t].live && timers[t].secs == (guint) atoi(a + 5)) {
@@ -507,8 +735,20 @@ int main(int argc, char **argv)
 			memmove(pending_cb, pending_cb + 1, sizeof(pending_cb) - sizeof(*pending_cb));
 			memmove(pending_data, pending_data + 1, sizeof(pending_data) - sizeof(*pending_data));
 			n_pending--;
-			reply = strcmp(a + 6, "error") ? g_variant_ref_sink(g_variant_new("(b)", !strcmp(a + 6, "true")))
-			                               : NULL;
+			if (!strcmp(a + 6, "error"))
+				reply = NULL;
+			else if (!strncmp(a + 6, "ay:", 3)) {
+				/* The symbols: numbers, comma between */
+				guint8 bytes[16];
+				gsize n = 0;
+				for (char *s = a + 9; *s && n < sizeof bytes; s += strcspn(s, ","), s += !!*s)
+					bytes[n++] = atoi(s);
+				reply = g_variant_ref_sink(g_variant_new("(@ay)", g_variant_new_fixed_array(
+					G_VARIANT_TYPE_BYTE, bytes, n, 1)));
+			} else if (!strcmp(a + 6, "s"))
+				reply = g_variant_ref_sink(g_variant_new("(s)", "not what was asked"));
+			else
+				reply = g_variant_ref_sink(g_variant_new("(b)", !strcmp(a + 6, "true")));
 			cb(NULL, (GAsyncResult *) &call, data);
 		} else {
 			fprintf(stderr, "unknown step %s\n", a);
@@ -529,6 +769,8 @@ def call_harness(prepared, tmp_path_factory):
     header = (prepared / "calls" / "src" / "calls-call.h").read_text()
     call_state = block(header, "typedef enum {\n  CALLS_CALL_STATE_UNKNOWN", "} CallsCallState;")
     secure_state = block(header, "typedef enum {\n  CALLS_CALL_SECURE_HIDDEN", "} CallsCallSecureState;")
+    compare = block(header, "typedef enum {\n  CALLS_CALL_COMPARE_NONE", "} CallsCallCompare;")
+    action = block(header, "typedef enum {\n  CALLS_CALL_SECURE_ACCEPT_KEY", "} CallsCallSecureAction;")
     start = source.index("/* ----- end-to-end encryption (pocketarch-securecall) ----- */")
     end_fn = function(source, "gboolean\ncalls_mm_call_get_carried (CallsMMCall *self)\n{")
     section = source[start:source.index(end_fn) + len(end_fn)]
@@ -536,6 +778,10 @@ def call_harness(prepared, tmp_path_factory):
     text = (CALL_HARNESS
             .replace("@CALL_STATE@", call_state)
             .replace("@SECURE_STATE@", secure_state)
+            .replace("@COMPARE@", compare)
+            .replace("@ACTION@", action)
+            .replace("@COMPARE_NAMES@", names(compare, "CALLS_CALL_COMPARE_"))
+            .replace("@ACTION_NAMES@", names(action, "CALLS_CALL_SECURE_"))
             .replace("@STRUCT@", block(source, "struct _CallsMMCall {", "};"))
             .replace("@SECURE_NAMES@", names(secure_state, "CALLS_CALL_SECURE_"))
             .replace("@STATE_NAMES@", names(call_state, "CALLS_CALL_STATE_"))
@@ -543,7 +789,8 @@ def call_harness(prepared, tmp_path_factory):
             .replace("@SECTION@", section))
     (d / "call.c").write_text(text)
     return compile_c(d / "call", [d / "call.c"], pkgs=("gio-2.0",),
-                     flags=("-Wno-unused-variable", "-Wno-unused-but-set-variable"))
+                     flags=("-Wno-unused-variable", "-Wno-unused-but-set-variable",
+                            "-Wno-unused-function"))
 
 
 def steps(harness, *args):
@@ -662,9 +909,118 @@ def test_without_the_service_the_button_goes(call_harness):
     assert steps(call_harness, "note:mobile:", "note:-:gone") == ["secure=OFF", "secure=HIDDEN"]
 
 
-def test_a_changed_key_stays_said_once_replaced(call_harness):
-    out = steps(call_harness, "note:mobile:", "note:-:key-changed", "note:-:replaced")
-    assert out == ["secure=OFF", "secure=KEY_CHANGED", "encrypted=1", "state=ACTIVE"]
+def test_a_changed_key_is_not_encrypted_until_the_person_accepts_it(call_harness):
+    out = steps(call_harness, "note:mobile:", "note:-:key-changed", "action:ACCEPT_KEY",
+                "reply:true", "note:-:trying", "note:-:replaced")
+    assert out == ["secure=OFF", "secure=KEY_CHANGED", f"service=AcceptKey ('{CALL}',)",
+                   "secure=TRYING", "encrypted=1", "state=ACTIVE", "secure=ON"]
+    # A ringing call with a changed key is answered as a mobile call
+    assert steps(call_harness, "note:mobile:key-changed", "answer") == \
+        ["secure=KEY_CHANGED", "mm=accept"]
+    # Without the service the warning goes with the button: nothing is encrypted
+    assert steps(call_harness, "note:mobile:key-changed", "note:-:gone")[-1] == "secure=HIDDEN"
+
+
+@pytest.mark.parametrize("answer", ["false", "error"])
+def test_a_new_key_the_service_could_not_use_is_not_possible(call_harness, answer):
+    out = steps(call_harness, "note:mobile:key-changed", "action:ACCEPT_KEY", f"reply:{answer}")
+    assert out == ["secure=KEY_CHANGED", f"service=AcceptKey ('{CALL}',)", "secure=NOT_POSSIBLE",
+                   "timer+8"]
+
+
+def test_only_a_changed_key_is_accepted(call_harness):
+    assert steps(call_harness, "note:mobile:", "action:ACCEPT_KEY") == ["secure=OFF"]
+    assert steps(call_harness, "action:ACCEPT_KEY") == []
+
+
+def test_a_key_no_longer_trusted_is_said(call_harness):
+    assert steps(call_harness, "note:mobile:", "note:-:untrusted") == \
+        ["secure=OFF", "secure=UNTRUSTED"]
+    assert steps(call_harness, "note:mobile:untrusted") == ["secure=UNTRUSTED"]
+    # Encrypt asks the service, which refuses with a note of its own
+    out = steps(call_harness, "note:mobile:untrusted", "encrypt:1", "note:-:untrusted", "reply:false")
+    assert out == ["secure=UNTRUSTED", f"service=Encrypt ('{CALL}', true)", "secure=NOT_POSSIBLE",
+                   "timer+8"]
+
+
+def test_a_verified_key_is_said_until_the_encrypted_call_ends(call_harness):
+    out = steps(call_harness, "note:mobile:", "note:-:replaced", "note:-:verified", "note:-:ended")
+    assert out == ["secure=OFF", "encrypted=1", "state=ACTIVE", "secure=ON", "verified=1",
+                   "verified=0", "reason=99", "state=DISCONNECTED"]
+
+
+def test_the_answer_to_the_question_tells_no_comparison(call_harness):
+    """GetCall gives the latest note: how far the call got, not what was compared"""
+    for note in ("verified", "compare-request", "symbols", "mismatch", "compare-failed"):
+        assert steps(call_harness, f"note:mobile:{note}") == ["secure=ON"], note
+
+
+def test_comparing_symbols_started_here(call_harness):
+    out = steps(call_harness, "note:mobile:", "note:-:replaced", "action:COMPARE", "reply:true",
+                "note:-:symbols", "reply:ay:1,2,3,4,5,6,63", "action:MATCH", "reply:true",
+                "note:-:verified")
+    assert out[3:] == [
+        "secure=ON", "compare=WAITING", f"service=Compare ('{CALL}',)",
+        f"service=GetSymbols ('{CALL}',)", "compare=SHOWN 1 2 3 4 5 6 63",
+        # They match here: waiting for the other phone to say so too
+        "compare=WAITING", f"service=Confirm ('{CALL}', true)",
+        "verified=1", "compare=NONE",
+    ]
+
+
+def test_comparing_symbols_the_other_phone_asked_for(call_harness):
+    out = steps(call_harness, "note:mobile:", "note:-:replaced", "note:-:compare-request",
+                "note:-:symbols", "reply:ay:9,8,7,6,5,4,3", "action:NO_MATCH", "reply:true",
+                "note:-:mismatch")
+    assert out[4:] == [
+        "compare=REQUESTED", "compare=WAITING", f"service=GetSymbols ('{CALL}',)",
+        "compare=SHOWN 9 8 7 6 5 4 3",
+        # Other symbols: the service says what follows of it
+        f"service=Confirm ('{CALL}', false)", "compare=MISMATCH",
+    ]
+    # A key verified before is no longer
+    out = steps(call_harness, "note:mobile:", "note:-:replaced", "note:-:verified",
+                "note:-:mismatch")
+    assert out[-2:] == ["verified=0", "compare=MISMATCH"]
+
+
+@pytest.mark.parametrize("answer", ["error", "s", "ay:1,2,3"])
+def test_symbols_the_service_does_not_give_fail_the_comparison(call_harness, answer):
+    out = steps(call_harness, "note:mobile:", "note:-:replaced", "note:-:symbols", f"reply:{answer}")
+    assert out[-2:] == [f"service=GetSymbols ('{CALL}',)", "compare=FAILED"]
+
+
+def test_symbols_that_come_after_the_comparison_ended_are_left(call_harness):
+    out = steps(call_harness, "note:mobile:", "note:-:replaced", "note:-:symbols",
+                "note:-:compare-failed", "reply:ay:1,2,3,4,5,6,7")
+    assert out[-1] == "compare=FAILED"
+
+
+@pytest.mark.parametrize("answer", ["false", "error"])
+def test_a_comparison_the_service_refuses_fails(call_harness, answer):
+    out = steps(call_harness, "note:mobile:", "note:-:replaced", "action:COMPARE", f"reply:{answer}")
+    assert out[-1] == "compare=FAILED"
+    out = steps(call_harness, "note:mobile:", "note:-:replaced", "note:-:symbols",
+                "reply:ay:1,2,3,4,5,6,7", "action:NO_MATCH", f"reply:{answer}")
+    assert out[-2:] == [f"service=Confirm ('{CALL}', false)", "compare=FAILED"]
+    # Ended meanwhile: left so
+    out = steps(call_harness, "note:mobile:", "note:-:replaced", "action:COMPARE",
+                "note:-:verified", f"reply:{answer}")
+    assert out[-1] == "compare=NONE"
+
+
+def test_a_failed_comparison_can_start_again(call_harness):
+    out = steps(call_harness, "note:mobile:", "note:-:replaced", "note:-:compare-failed",
+                "action:COMPARE")
+    assert out[-3:] == ["compare=FAILED", "compare=WAITING", f"service=Compare ('{CALL}',)"]
+
+
+def test_symbols_are_compared_only_in_an_encrypted_call_and_once(call_harness):
+    assert steps(call_harness, "note:mobile:", "action:COMPARE") == ["secure=OFF"]
+    out = steps(call_harness, "note:mobile:", "note:-:replaced", "action:COMPARE", "reply:true",
+                "action:COMPARE", "action:MATCH", "action:NO_MATCH")
+    assert out[-2:] == ["compare=WAITING", f"service=Compare ('{CALL}',)"]
+    assert steps(call_harness, "action:COMPARE") == []
 
 
 def test_the_ended_note_of_a_call_never_replaced_changes_nothing(call_harness):
@@ -917,6 +1273,9 @@ class Program:
                                      stderr=subprocess.PIPE, text=True, env=env)
         self.sel = selectors.DefaultSelector()
         self.sel.register(self.proc.stdout, selectors.EVENT_READ)
+        # Read from the pipe itself: lines that come together must not hide in a file's buffer
+        # while select() waits for more
+        self.buf = b""
         assert self.read() == "ready"
 
     def send(self, line):
@@ -925,12 +1284,16 @@ class Program:
 
     def read(self, timeout=10):
         deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            if self.sel.select(deadline - time.monotonic()):
-                line = self.proc.stdout.readline()
-                assert line, f"ended: {self.proc.stderr.read()}"
-                return line.rstrip("\n")
-        raise AssertionError("no answer")
+        while b"\n" not in self.buf:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise AssertionError("no answer")
+            if self.sel.select(left):
+                chunk = os.read(self.proc.stdout.fileno(), 65536)
+                assert chunk, f"ended: {self.proc.stderr.read()}"
+                self.buf += chunk
+        line, self.buf = self.buf.split(b"\n", 1)
+        return line.decode()
 
     def nothing_more(self, mark):
         """Nothing came before this round trip through the harness's own main loop"""

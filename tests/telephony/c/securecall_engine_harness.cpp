@@ -15,8 +15,13 @@
 //   dial CALL NUMBER MODEM NOW                    an outgoing mobile call
 //   incoming JCALL ACCOUNT DEVICE NONCE NOW       a Jami call carrying NONCE arrives
 //   jended JCALL NOW
-//   listening, refused, peer NUMBER, silent NUMBER NOW, all
+//   acceptkey CALL NOW                            the person takes the other side's new key
+//   key HEX                                       the next random key (comparing symbols)
+//   compare CALL NOW, confirm CALL yes|no NOW, symbols CALL
+//   message ACCOUNT NOW TEXT                      a Jami message from ACCOUNT (rest of the line)
+//   listening, refused, peer NUMBER, silent NUMBER NOW, all, match NUMBER ACCOUNT
 //   learn NUMBER ACCOUNT DEVICE NOW, verify NUMBER NOW, distrust NUMBER, remove NUMBER
+//   put NUMBER ACCOUNT DEVICE yes|no NOW          a key added by hand (verified or not)
 //   open PATH NUMBER                 open another store in a file and look NUMBER up there
 #include "engine.h"
 #include "offer.h"
@@ -62,6 +67,12 @@ static const char* note_name(Note n)
     case Note::KeyChanged: return "key-changed";
     case Note::KeyOffer: return "key-offer";
     case Note::Ended: return "ended";
+    case Note::Untrusted: return "untrusted";
+    case Note::Verified: return "verified";
+    case Note::CompareRequest: return "compare-request";
+    case Note::Symbols: return "symbols";
+    case Note::Mismatch: return "mismatch";
+    case Note::CompareFailed: return "compare-failed";
     }
     return "?";
 }
@@ -83,7 +94,10 @@ struct FakePorts : Ports {
     std::map<std::string, NumberKind> kinds;
     bool send_fails = false;
 
+    sas::Key next_key {};
+
     Nonce random_nonce() override { return next_nonce; }
+    sas::Key random_key() override { return next_key; }
     NumberKind kind(const std::string& n) override
     {
         auto k = kinds.find(n);
@@ -112,6 +126,10 @@ struct FakePorts : Ports {
     }
     void jami_accept(const std::string& j) override { std::cout << "jami accept " << j << "\n"; }
     void jami_hangup(const std::string& j) override { std::cout << "jami hangup " << j << "\n"; }
+    void jami_send(const std::string& account, const std::string& text) override
+    {
+        std::cout << "jami send " << account << " " << text << "\n";
+    }
     void mobile_answer(const std::string& c) override { std::cout << "mobile answer " << c << "\n"; }
     void mobile_hangup(const std::string& c) override { std::cout << "mobile hangup " << c << "\n"; }
     void note(Note what, const std::string& call, const std::string& number) override
@@ -209,6 +227,44 @@ int main()
         } else if (cmd == "jended") {
             in >> a >> now;
             engine.jami_ended(a, now);
+        } else if (cmd == "acceptkey") {
+            in >> a >> now;
+            bool done = engine.accept_key(a, now);
+            std::cout << "accept " << (done ? "yes" : "no") << "\n";
+        } else if (cmd == "key") {
+            in >> a;
+            ports.next_key = fixed<32>(a);
+        } else if (cmd == "compare") {
+            in >> a >> now;
+            bool done = engine.compare(a, now);
+            std::cout << "compare " << (done ? "yes" : "no") << "\n";
+        } else if (cmd == "confirm") {
+            in >> a >> b >> now;
+            bool done = engine.confirm(a, b == "yes", now);
+            std::cout << "confirm " << (done ? "yes" : "no") << "\n";
+        } else if (cmd == "symbols") {
+            in >> a;
+            auto sym = engine.symbols(a);
+            std::cout << "symbols";
+            if (!sym)
+                std::cout << " none";
+            else
+                for (auto v : *sym)
+                    std::cout << " " << int(v);
+            std::cout << "\n";
+        } else if (cmd == "message") {
+            in >> a >> now;
+            std::string text;
+            std::getline(in, text);
+            engine.jami_message(a, text.empty() ? text : text.substr(1), now);
+        } else if (cmd == "match") {
+            in >> a >> b;
+            auto m = store.match(a, b);
+            std::cout << "match " << (m == Match::Unknown ? "unknown" : m == Match::Same ? "same"
+                                      : m == Match::Other ? "other" : "untrusted") << "\n";
+        } else if (cmd == "put") {
+            in >> a >> b >> c >> d >> now;
+            store.put(a, b, c, d == "yes", now);
         } else if (cmd == "listening") {
             std::cout << (engine.listening() ? "listening" : "not listening") << "\n";
         } else if (cmd == "refused") {

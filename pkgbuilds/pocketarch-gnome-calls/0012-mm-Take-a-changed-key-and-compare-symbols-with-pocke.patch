@@ -1,0 +1,518 @@
+From 973df0019438e25ea7a0e82b15aeb5dc26cf108c Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 21:39:28 +0100
+Subject: [PATCH] mm: Take a changed key and compare symbols with
+ pocketarch-securecall
+
+The service now holds a call back unencrypted when the other phone's key
+changed until the person accepts the new one, refuses a key the person
+no longer trusts, and compares symbols over the encrypted call. Calls
+followed none of it: a changed key still showed the call as encrypted.
+
+CallsCall gets whether the key is verified, where comparing symbols
+stands with the symbols to compare, and the optional method
+secure_action(); CallsUiCallData hands them to libcall-ui's display, and
+the state UNTRUSTED joins the others.
+
+The ModemManager provider follows the notes untrusted, verified,
+compare-request, symbols (then asks GetSymbols), mismatch and
+compare-failed. Accepting a new key goes to AcceptKey, comparing to
+Compare, what the person saw to Confirm. A changed key no longer counts
+as encrypted.
+---
+ plugins/provider/mm/calls-mm-call.c | 140 +++++++++++++++++++++++++++-
+ src/calls-call.c                    | 133 +++++++++++++++++++++++++-
+ src/calls-call.h                    |  43 +++++++++
+ src/calls-ui-call-data.c            |  51 ++++++++++
+ 4 files changed, 362 insertions(+), 5 deletions(-)
+
+diff --git a/plugins/provider/mm/calls-mm-call.c b/plugins/provider/mm/calls-mm-call.c
+index d006b4b..9d75847 100644
+--- a/plugins/provider/mm/calls-mm-call.c
++++ b/plugins/provider/mm/calls-mm-call.c
+@@ -288,10 +288,16 @@ secure_after (CallsCallSecureState now,
+     return CALLS_CALL_SECURE_TRYING;
+   if (g_strcmp0 (note, "connecting") == 0)
+     return CALLS_CALL_SECURE_CONNECTING;
++  /* Not encrypted until the person accepts the new key, or never with it */
+   if (g_strcmp0 (note, "key-changed") == 0)
+     return CALLS_CALL_SECURE_KEY_CHANGED;
+-  if (g_strcmp0 (note, "replaced") == 0)
+-    return now == CALLS_CALL_SECURE_KEY_CHANGED ? now : CALLS_CALL_SECURE_ON;
++  if (g_strcmp0 (note, "untrusted") == 0)
++    return CALLS_CALL_SECURE_UNTRUSTED;
++  /* Comparing symbols happens in an encrypted call */
++  if (g_strcmp0 (note, "replaced") == 0 || g_strcmp0 (note, "verified") == 0 ||
++      g_strcmp0 (note, "compare-request") == 0 || g_strcmp0 (note, "symbols") == 0 ||
++      g_strcmp0 (note, "mismatch") == 0 || g_strcmp0 (note, "compare-failed") == 0)
++    return CALLS_CALL_SECURE_ON;
+   if (g_strcmp0 (note, "unencrypted") == 0)
+     return CALLS_CALL_SECURE_OFF;
+   if (g_strcmp0 (note, "not-possible") == 0)
+@@ -299,8 +305,7 @@ secure_after (CallsCallSecureState now,
+   if (g_strcmp0 (note, "failed") == 0)
+     return CALLS_CALL_SECURE_FAILED;
+   if (g_strcmp0 (note, "gone") == 0)
+-    return now == CALLS_CALL_SECURE_ON || now == CALLS_CALL_SECURE_KEY_CHANGED ?
+-      now : CALLS_CALL_SECURE_HIDDEN;
++    return now == CALLS_CALL_SECURE_ON ? now : CALLS_CALL_SECURE_HIDDEN;
+   return now;
+ }
+ 
+@@ -368,6 +373,64 @@ on_secure_retry (gpointer user_data)
+ }
+ 
+ 
++static void
++on_secure_symbols (GObject *source, GAsyncResult *res, gpointer user_data)
++{
++  g_autoptr (CallsMMCall) self = user_data;
++  g_autoptr (GVariant) reply = NULL;
++  g_autoptr (GVariant) bytes = NULL;
++  g_autoptr (GError) error = NULL;
++  const guint8 *symbols = NULL;
++  gsize n = 0;
++
++  reply = calls_mm_securecall_call_finish (res, &error);
++  if (!reply)
++    g_warning ("Encrypted calls: %s", error->message);
++  else if (g_variant_is_of_type (reply, G_VARIANT_TYPE ("(ay)"))) {
++    bytes = g_variant_get_child_value (reply, 0);
++    symbols = g_variant_get_fixed_array (bytes, &n, 1);
++  }
++
++  /* Meanwhile the comparison may have ended */
++  if (calls_call_get_compare (CALLS_CALL (self)) != CALLS_CALL_COMPARE_WAITING)
++    return;
++  if (n == CALLS_CALL_SYMBOLS)
++    calls_call_set_compare (CALLS_CALL (self), CALLS_CALL_COMPARE_SHOWN, symbols);
++  else
++    calls_call_set_compare (CALLS_CALL (self), CALLS_CALL_COMPARE_FAILED, NULL);
++}
++
++
++/* What a note says about the other phone's key and comparing symbols */
++static void
++secure_compare_note (CallsMMCall *self, const char *note)
++{
++  CallsCall *call = CALLS_CALL (self);
++
++  if (g_strcmp0 (note, "verified") == 0) {
++    calls_call_set_secure_verified (call, TRUE);
++    calls_call_set_compare (call, CALLS_CALL_COMPARE_NONE, NULL);
++  } else if (g_strcmp0 (note, "compare-request") == 0) {
++    calls_call_set_compare (call, CALLS_CALL_COMPARE_REQUESTED, NULL);
++  } else if (g_strcmp0 (note, "symbols") == 0) {
++    /* Waiting until the service says which */
++    calls_call_set_compare (call, CALLS_CALL_COMPARE_WAITING, NULL);
++    calls_mm_securecall_call ("GetSymbols", g_variant_new ("(o)", self->secure_path),
++                              on_secure_symbols, g_object_ref (self));
++  } else if (g_strcmp0 (note, "mismatch") == 0) {
++    calls_call_set_secure_verified (call, FALSE);
++    calls_call_set_compare (call, CALLS_CALL_COMPARE_MISMATCH, NULL);
++  } else if (g_strcmp0 (note, "compare-failed") == 0) {
++    calls_call_set_compare (call, CALLS_CALL_COMPARE_FAILED, NULL);
++  } else if (g_strcmp0 (note, "replaced") == 0 || g_strcmp0 (note, "ended") == 0 ||
++             g_strcmp0 (note, "gone") == 0) {
++    /* Another encrypted call, or none: nothing checked of it yet */
++    calls_call_set_secure_verified (call, FALSE);
++    calls_call_set_compare (call, CALLS_CALL_COMPARE_NONE, NULL);
++  }
++}
++
++
+ static void
+ on_secure_note (const char *kind,
+                 const char *note,
+@@ -399,6 +462,9 @@ on_secure_note (const char *kind,
+     secure_end_now (self);
+   }
+ 
++  /* An answer of GetCall says only how far it got, not who checked what */
++  if (!kind)
++    secure_compare_note (self, note);
+   state = secure_after (calls_call_get_secure_state (call), kind, note);
+   calls_call_set_secure_state (call, state);
+   if (state == CALLS_CALL_SECURE_NOT_POSSIBLE || state == CALLS_CALL_SECURE_FAILED) {
+@@ -467,6 +533,71 @@ calls_mm_call_set_secure (CallsCall *call, gboolean on)
+ }
+ 
+ 
++static void
++on_secure_compare (GObject *source, GAsyncResult *res, gpointer user_data)
++{
++  g_autoptr (CallsMMCall) self = user_data;
++  g_autoptr (GVariant) reply = NULL;
++  g_autoptr (GError) error = NULL;
++  CallsCallCompare compare;
++  gboolean done = FALSE;
++
++  reply = calls_mm_securecall_call_finish (res, &error);
++  if (reply)
++    g_variant_get (reply, "(b)", &done);
++  else
++    g_warning ("Encrypted calls: %s", error->message);
++
++  /* Refused: no comparison where the display waits for one or shows one */
++  compare = calls_call_get_compare (CALLS_CALL (self));
++  if (!done && (compare == CALLS_CALL_COMPARE_WAITING || compare == CALLS_CALL_COMPARE_SHOWN))
++    calls_call_set_compare (CALLS_CALL (self), CALLS_CALL_COMPARE_FAILED, NULL);
++}
++
++
++static void
++calls_mm_call_secure_action (CallsCall *call, CallsCallSecureAction action)
++{
++  CallsMMCall *self = CALLS_MM_CALL (call);
++  CallsCallSecureState state = calls_call_get_secure_state (call);
++  CallsCallCompare compare = calls_call_get_compare (call);
++
++  if (!self->secure_path)
++    return;
++
++  switch (action) {
++  case CALLS_CALL_SECURE_ACCEPT_KEY:
++    /* The service offers again, or takes the offer that stands */
++    if (state == CALLS_CALL_SECURE_KEY_CHANGED)
++      calls_mm_securecall_call ("AcceptKey", g_variant_new ("(o)", self->secure_path),
++                                on_secure_encrypt, g_object_ref (self));
++    break;
++  case CALLS_CALL_SECURE_COMPARE:
++    if (state == CALLS_CALL_SECURE_ON &&
++        (compare == CALLS_CALL_COMPARE_NONE || compare == CALLS_CALL_COMPARE_FAILED)) {
++      calls_call_set_compare (call, CALLS_CALL_COMPARE_WAITING, NULL);
++      calls_mm_securecall_call ("Compare", g_variant_new ("(o)", self->secure_path),
++                                on_secure_compare, g_object_ref (self));
++    }
++    break;
++  case CALLS_CALL_SECURE_MATCH:
++  case CALLS_CALL_SECURE_NO_MATCH:
++    if (compare != CALLS_CALL_COMPARE_SHOWN)
++      break;
++    /* A match waits for the other phone's; other symbols the service says */
++    if (action == CALLS_CALL_SECURE_MATCH)
++      calls_call_set_compare (call, CALLS_CALL_COMPARE_WAITING, NULL);
++    calls_mm_securecall_call ("Confirm",
++                              g_variant_new ("(ob)", self->secure_path,
++                                             action == CALLS_CALL_SECURE_MATCH),
++                              on_secure_compare, g_object_ref (self));
++    break;
++  default:
++    break;
++  }
++}
++
++
+ static void
+ calls_mm_call_answer (CallsCall *call)
+ {
+@@ -695,6 +826,7 @@ calls_mm_call_class_init (CallsMMCallClass *klass)
+   call_class->hang_up = calls_mm_call_hang_up;
+   call_class->send_dtmf_tone = calls_mm_call_send_dtmf_tone;
+   call_class->set_secure = calls_mm_call_set_secure;
++  call_class->secure_action = calls_mm_call_secure_action;
+ 
+   props[PROP_MM_CALL] = g_param_spec_object ("mm-call",
+                                              "MM call",
+diff --git a/src/calls-call.c b/src/calls-call.c
+index f13a6d6..e198e81 100644
+--- a/src/calls-call.c
++++ b/src/calls-call.c
+@@ -28,6 +28,7 @@
+ #include "calls-util.h"
+ 
+ #include <glib/gi18n.h>
++#include <string.h>
+ 
+ 
+ /**
+@@ -76,6 +77,9 @@ typedef struct {
+   CallsCallType  call_type;
+   gboolean       hung_up;
+   CallsCallSecureState secure_state;
++  gboolean       secure_verified;
++  CallsCallCompare compare;
++  guint8         symbols[CALLS_CALL_SYMBOLS];
+ } CallsCallPrivate;
+ 
+ G_DEFINE_ABSTRACT_TYPE_WITH_PRIVATE (CallsCall, calls_call, G_TYPE_OBJECT)
+@@ -337,7 +341,8 @@ calls_call_class_init (CallsCallClass *klass)
+    * CallsCall::secure-changed:
+    * @self: The #CallsCall
+    *
+-   * The call's #CallsCallSecureState changed.
++   * The call's #CallsCallSecureState changed, whether its key is
++   * verified, or where comparing symbols stands.
+    */
+   signals[SECURE_CHANGED] =
+     g_signal_new ("secure-changed",
+@@ -747,3 +752,129 @@ calls_call_set_secure (CallsCall *self,
+   if (CALLS_CALL_GET_CLASS (self)->set_secure)
+     CALLS_CALL_GET_CLASS (self)->set_secure (self, on);
+ }
++
++
++/**
++ * calls_call_get_secure_verified:
++ * @self: The call
++ *
++ * Returns: Whether the person checked the other phone's key
++ */
++gboolean
++calls_call_get_secure_verified (CallsCall *self)
++{
++  CallsCallPrivate *priv;
++
++  g_return_val_if_fail (CALLS_IS_CALL (self), FALSE);
++  priv = calls_call_get_instance_private (self);
++
++  return priv->secure_verified;
++}
++
++/**
++ * calls_call_set_secure_verified:
++ * @self: The call
++ * @verified: Whether the person checked the other phone's key
++ *
++ * For the call's provider.
++ */
++void
++calls_call_set_secure_verified (CallsCall *self,
++                                gboolean   verified)
++{
++  CallsCallPrivate *priv;
++
++  g_return_if_fail (CALLS_IS_CALL (self));
++  priv = calls_call_get_instance_private (self);
++
++  if (priv->secure_verified == !!verified)
++    return;
++
++  priv->secure_verified = !!verified;
++  g_signal_emit (self, signals[SECURE_CHANGED], 0);
++}
++
++/**
++ * calls_call_get_compare:
++ * @self: The call
++ *
++ * Returns: Where comparing symbols stands
++ */
++CallsCallCompare
++calls_call_get_compare (CallsCall *self)
++{
++  CallsCallPrivate *priv;
++
++  g_return_val_if_fail (CALLS_IS_CALL (self), CALLS_CALL_COMPARE_NONE);
++  priv = calls_call_get_instance_private (self);
++
++  return priv->compare;
++}
++
++/**
++ * calls_call_get_symbols:
++ * @self: The call
++ *
++ * Returns: (nullable): %CALLS_CALL_SYMBOLS numbers below 64 to compare,
++ * while symbols are shown
++ */
++const guint8 *
++calls_call_get_symbols (CallsCall *self)
++{
++  CallsCallPrivate *priv;
++
++  g_return_val_if_fail (CALLS_IS_CALL (self), NULL);
++  priv = calls_call_get_instance_private (self);
++
++  return priv->compare == CALLS_CALL_COMPARE_SHOWN ? priv->symbols : NULL;
++}
++
++/**
++ * calls_call_set_compare:
++ * @self: The call
++ * @compare: Where comparing symbols stands
++ * @symbols: (nullable): %CALLS_CALL_SYMBOLS numbers below 64, for
++ *   %CALLS_CALL_COMPARE_SHOWN
++ *
++ * For the call's provider.
++ */
++void
++calls_call_set_compare (CallsCall        *self,
++                        CallsCallCompare  compare,
++                        const guint8     *symbols)
++{
++  CallsCallPrivate *priv;
++  guint8 now[CALLS_CALL_SYMBOLS] = { 0 };
++
++  g_return_if_fail (CALLS_IS_CALL (self));
++  g_return_if_fail (compare != CALLS_CALL_COMPARE_SHOWN || symbols);
++  priv = calls_call_get_instance_private (self);
++
++  if (compare == CALLS_CALL_COMPARE_SHOWN)
++    for (guint i = 0; i < CALLS_CALL_SYMBOLS; i++)
++      now[i] = symbols[i] % 64;
++  if (priv->compare == compare && memcmp (priv->symbols, now, sizeof now) == 0)
++    return;
++
++  priv->compare = compare;
++  memcpy (priv->symbols, now, sizeof now);
++  g_signal_emit (self, signals[SECURE_CHANGED], 0);
++}
++
++/**
++ * calls_call_secure_action:
++ * @self: The call
++ * @action: What the person did about the other phone's key
++ *
++ * Hands it to the call's provider; providers without end-to-end encryption
++ * ignore it.
++ */
++void
++calls_call_secure_action (CallsCall            *self,
++                          CallsCallSecureAction action)
++{
++  g_return_if_fail (CALLS_IS_CALL (self));
++
++  if (CALLS_CALL_GET_CLASS (self)->secure_action)
++    CALLS_CALL_GET_CLASS (self)->secure_action (self, action);
++}
+diff --git a/src/calls-call.h b/src/calls-call.h
+index 621f539..955212e 100644
+--- a/src/calls-call.h
++++ b/src/calls-call.h
+@@ -75,8 +75,39 @@ typedef enum {
+   CALLS_CALL_SECURE_KEY_CHANGED,
+   CALLS_CALL_SECURE_NOT_POSSIBLE,
+   CALLS_CALL_SECURE_FAILED,
++  CALLS_CALL_SECURE_UNTRUSTED,
+ } CallsCallSecureState;
+ 
++/**
++ * CallsCallCompare:
++ *
++ * Where comparing symbols stands; the same values, in the same order, as
++ * libcall-ui's CuiCallCompare.
++ */
++typedef enum {
++  CALLS_CALL_COMPARE_NONE = 0,
++  CALLS_CALL_COMPARE_REQUESTED,
++  CALLS_CALL_COMPARE_WAITING,
++  CALLS_CALL_COMPARE_SHOWN,
++  CALLS_CALL_COMPARE_MISMATCH,
++  CALLS_CALL_COMPARE_FAILED,
++} CallsCallCompare;
++
++/**
++ * CallsCallSecureAction:
++ *
++ * What the person did about the other phone's key; the same values, in the
++ * same order, as libcall-ui's CuiCallSecureAction.
++ */
++typedef enum {
++  CALLS_CALL_SECURE_ACCEPT_KEY = 0,
++  CALLS_CALL_SECURE_COMPARE,
++  CALLS_CALL_SECURE_MATCH,
++  CALLS_CALL_SECURE_NO_MATCH,
++} CallsCallSecureAction;
++
++#define CALLS_CALL_SYMBOLS 7
++
+ /**
+  * CallsCallClass:
+  * @hang_up: Called to hang up a call.
+@@ -91,6 +122,8 @@ struct _CallsCallClass {
+                                         char       key);
+   void         (*set_secure)           (CallsCall *self,
+                                         gboolean   on);
++  void         (*secure_action)        (CallsCall            *self,
++                                        CallsCallSecureAction action);
+ };
+ 
+ const char    *calls_call_get_id                 (CallsCall *self);
+@@ -119,6 +152,16 @@ void           calls_call_set_secure_state       (CallsCall            *self,
+                                                   CallsCallSecureState  state);
+ void           calls_call_set_secure             (CallsCall *self,
+                                                   gboolean   on);
++gboolean       calls_call_get_secure_verified    (CallsCall *self);
++void           calls_call_set_secure_verified    (CallsCall *self,
++                                                  gboolean   verified);
++CallsCallCompare calls_call_get_compare          (CallsCall *self);
++const guint8  *calls_call_get_symbols            (CallsCall *self);
++void           calls_call_set_compare            (CallsCall        *self,
++                                                  CallsCallCompare  compare,
++                                                  const guint8     *symbols);
++void           calls_call_secure_action          (CallsCall            *self,
++                                                  CallsCallSecureAction action);
+ 
+ gboolean       calls_call_state_parse_nick (CallsCallState *state,
+                                             const char     *nick);
+diff --git a/src/calls-ui-call-data.c b/src/calls-ui-call-data.c
+index aa41884..4c5d351 100644
+--- a/src/calls-ui-call-data.c
++++ b/src/calls-ui-call-data.c
+@@ -252,11 +252,62 @@ calls_ui_call_data_set_secure (CuiCall *call_data, gboolean on)
+ }
+ 
+ 
++static gboolean
++calls_ui_call_data_get_secure_verified (CuiCall *call_data)
++{
++  CallsUiCallData *self = (CallsUiCallData *) call_data;
++
++  g_return_val_if_fail (CALLS_IS_UI_CALL_DATA (self), FALSE);
++
++  return self->call ? calls_call_get_secure_verified (self->call) : FALSE;
++}
++
++
++static CuiCallCompare
++calls_ui_call_data_get_compare (CuiCall *call_data)
++{
++  CallsUiCallData *self = (CallsUiCallData *) call_data;
++
++  g_return_val_if_fail (CALLS_IS_UI_CALL_DATA (self), CUI_CALL_COMPARE_NONE);
++
++  /* Same values in the same order (calls-call.h) */
++  return self->call ? (CuiCallCompare) calls_call_get_compare (self->call)
++                    : CUI_CALL_COMPARE_NONE;
++}
++
++
++static const guint8 *
++calls_ui_call_data_get_symbols (CuiCall *call_data)
++{
++  CallsUiCallData *self = (CallsUiCallData *) call_data;
++
++  g_return_val_if_fail (CALLS_IS_UI_CALL_DATA (self), NULL);
++
++  return self->call ? calls_call_get_symbols (self->call) : NULL;
++}
++
++
++static void
++calls_ui_call_data_secure_action (CuiCall *call_data, CuiCallSecureAction action)
++{
++  CallsUiCallData *self = (CallsUiCallData *) call_data;
++
++  g_return_if_fail (CALLS_IS_UI_CALL_DATA (self));
++  g_return_if_fail (!!self->call);
++
++  calls_call_secure_action (self->call, (CallsCallSecureAction) action);
++}
++
++
+ static void
+ calls_ui_call_data_cui_call_interface_init (CuiCallInterface *iface)
+ {
+   iface->get_secure_state = calls_ui_call_data_get_secure_state;
+   iface->set_secure = calls_ui_call_data_set_secure;
++  iface->get_secure_verified = calls_ui_call_data_get_secure_verified;
++  iface->get_compare = calls_ui_call_data_get_compare;
++  iface->get_symbols = calls_ui_call_data_get_symbols;
++  iface->secure_action = calls_ui_call_data_secure_action;
+   iface->get_id = calls_ui_call_data_get_id;
+   iface->get_display_name = calls_ui_call_data_get_display_name;
+   iface->get_state = calls_ui_call_data_get_state;
+-- 
+2.56.1
+

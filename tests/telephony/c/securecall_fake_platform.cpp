@@ -4,9 +4,10 @@
 // platform.cpp, jami.cpp, numbers.cpp and contacts.cpp.
 //
 // libjami prints what it is asked to do on stdout ("jami start relay", "jami call ACCOUNT DEVICE
-// NONCE relay|direct", "jami accept ID", "jami hangup ID", "jami stop", "jami create") and takes
-// what it reports from stdin, one line each:
+// NONCE relay|direct", "jami accept ID", "jami hangup ID", "jami message ACCOUNT TEXT",
+// "jami stop", "jami create") and takes what it reports from stdin, one line each:
 //   connected ID ACCOUNT DEVICE     incoming ID ACCOUNT DEVICE NONCE     ended ID
+//   message ACCOUNT TEXT            a message for comparing symbols (rest of the line)
 //   advance SECONDS                 the clock moves on, the deadlines run
 // SECURECALL_FAKE_IDENTITY="ACCOUNT DEVICE": what create() makes ("fail": nothing).
 // Numbers: 0… is national in +49; +491… is mobile, other +… fixed, anything else special.
@@ -16,6 +17,7 @@
 
 #include <glib.h>
 
+#include <algorithm>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
@@ -62,6 +64,10 @@ public:
     }
     void accept(const std::string& id) override { say("jami accept " + id); }
     void hangup(const std::string& id) override { say("jami hangup " + id); }
+    void message(const std::string& account, const std::string& text) override
+    {
+        say("jami message " + account + " " + text);
+    }
 
 private:
     static gboolean on_input(GIOChannel* ch, GIOCondition, gpointer self)
@@ -91,6 +97,11 @@ private:
             events_.jami_incoming(a, b, c, n);
         } else if (cmd == "ended") {
             events_.jami_ended(a);
+        } else if (cmd == "message") {
+            std::string text = line.substr(std::min(line.size(), 9 + a.size()));
+            while (!text.empty() && text.back() == '\n')
+                text.pop_back();
+            events_.jami_message(a, text);
         } else if (cmd == "advance") {
             offset += std::atoll(a.c_str());
             dynamic_cast<Service&>(events_).tick();

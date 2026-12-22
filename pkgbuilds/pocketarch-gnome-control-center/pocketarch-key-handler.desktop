@@ -1,0 +1,26 @@
+[Desktop Entry]
+Name=Add Phone Key
+Name[de]=Telefonschlüssel hinzufügen
+Name[es]=Añadir clave de teléfono
+Name[fr]=Ajouter la clé d’un téléphone
+Name[it]=Aggiungi chiave del telefono
+Name[nl]=Telefoonsleutel toevoegen
+Name[pl]=Dodaj klucz telefonu
+Name[pt]=Adicionar chave de telefone
+Name[ru]=Добавить ключ телефона
+Comment=Adds the key of another PocketArch phone for encrypted calls
+Comment[de]=Fügt den Schlüssel eines anderen PocketArch-Telefons für verschlüsselte Anrufe hinzu
+Comment[es]=Añade la clave de otro teléfono PocketArch para llamadas cifradas
+Comment[fr]=Ajoute la clé d’un autre téléphone PocketArch pour les appels chiffrés
+Comment[it]=Aggiunge la chiave di un altro telefono PocketArch per le chiamate cifrate
+Comment[nl]=Voegt de sleutel van een andere PocketArch-telefoon toe voor versleutelde gesprekken
+Comment[pl]=Dodaje klucz innego telefonu PocketArch do szyfrowanych połączeń
+Comment[pt]=Adiciona a chave de outro telefone PocketArch para chamadas cifradas
+Comment[ru]=Добавляет ключ другого телефона PocketArch для зашифрованных звонков
+Exec=gnome-control-center privacy %u
+Icon=org.gnome.Settings
+Terminal=false
+Type=Application
+NoDisplay=true
+StartupNotify=true
+MimeType=x-scheme-handler/pocketarch-key;

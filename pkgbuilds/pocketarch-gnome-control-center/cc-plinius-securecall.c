@@ -11,8 +11,13 @@
  *   (its property Listening).
  * - "Hide My IP Address": HideIp. The phone looks for others through Jami's DHT proxy; libjami
  *   cannot keep a call on the relay, so the subtitle does not promise more than that.
- * - "My Key": MyKey, the phone's account and device as text to hand on, with a copy button.
+ * - "My Key": MyKey, the phone's account and device as text to hand on, with a copy button, and
+ *   "Show My Key as QR Code" for the other phone to scan.
  * - "Known Phones": GetPeers, one row per number with the state of its key, and Forget.
+ * - "Add Phone…": AddKey, a number with the other phone's key, typed, pasted or scanned (the
+ *   camera app opens a pocketarch-key: link with Settings, cc_plinius_securecall_open_key()). Only
+ *   a key scanned from the other phone's own screen counts as verified, and only if the person
+ *   says so.
  *
  * The group stays hidden without the service (no answer, or the bus cannot start it).
  * Our own strings use the gettext domain plinius-control-center (not GNOME's po/).
@@ -25,6 +30,9 @@
 
 #include "cc-plinius-securecall.h"
 
+#include <gio/gdesktopappinfo.h>
+#include <gnome-qr-gtk/gnome-qr-widget.h>
+
 #define PLINIUS_DOMAIN "plinius-control-center"
 #define P_(String) g_dgettext (PLINIUS_DOMAIN, String)
 
@@ -34,6 +42,9 @@
 #define PROPERTIES "org.freedesktop.DBus.Properties"
 /* The first call may start the service, which loads its key first */
 #define TIMEOUT_MS 10000
+#define KEY_PREFIX "pocketarch-key:"
+/* The camera app; it reads QR codes and opens their links */
+#define CAMERA_APP "org.gnome.Snapshot.desktop"
 
 typedef struct {
     GDBusConnection *bus;
@@ -42,11 +53,19 @@ typedef struct {
     AdwPreferencesGroup *group;
     AdwSwitchRow *receive_row, *hide_row;
     AdwActionRow *key_row;
+    AdwButtonRow *qr_row, *add_row;
     AdwExpanderRow *peers_row;
     GPtrArray *peer_rows;
     char *key;
     gboolean receive_off, listening;
     gboolean syncing; /* rows are being set from the service, not by the user */
+    gboolean ready;   /* the service answered */
+    char *pending_key; /* a key handed over before the service answered */
+    /* "Add Phone" while it is open */
+    AdwDialog *add_dialog;
+    AdwEntryRow *number_entry, *key_entry;
+    AdwSwitchRow *scanned_row;
+    GtkWidget *add_button, *add_error;
 } SecureCalls;
 
 static void
@@ -60,7 +79,11 @@ secure_calls_free (gpointer data)
     g_clear_object (&self->cancellable);
     g_clear_object (&self->bus);
     g_clear_pointer (&self->peer_rows, g_ptr_array_unref);
+    if (self->add_dialog)
+        adw_dialog_force_close (self->add_dialog);
+    g_clear_weak_pointer (&self->add_dialog);
     g_free (self->key);
+    g_free (self->pending_key);
     g_free (self);
 }
 
@@ -106,6 +129,7 @@ apply_property (SecureCalls *self, const char *name, GVariant *value)
         self->key = g_variant_dup_string (value, NULL);
         adw_action_row_set_subtitle (self->key_row, self->key);
         gtk_widget_set_visible (GTK_WIDGET (self->key_row), *self->key != '\0');
+        gtk_widget_set_visible (GTK_WIDGET (self->qr_row), *self->key != '\0');
     } else if (g_str_equal (name, "ReceiveOff") && g_variant_is_of_type (value, G_VARIANT_TYPE_BOOLEAN)) {
         self->receive_off = g_variant_get_boolean (value);
         self->syncing = TRUE;
@@ -345,6 +369,263 @@ copy_clicked_cb (GtkButton *button, AdwPreferencesGroup *group)
         gdk_clipboard_set_text (gtk_widget_get_clipboard (GTK_WIDGET (button)), self->key);
 }
 
+/* ------------------------------------------------------------------ the key as a QR code */
+
+static void
+qr_activated_cb (AdwButtonRow *row, AdwPreferencesGroup *group)
+{
+    SecureCalls *self = secure_calls_of (group);
+    GtkWidget *view, *box, *qr, *label;
+    AdwDialog *dialog;
+
+    if (self->key == NULL || *self->key == '\0')
+        return;
+
+    dialog = adw_dialog_new ();
+    adw_dialog_set_title (dialog, P_("My Key"));
+    adw_dialog_set_content_width (dialog, 360);
+    view = adw_toolbar_view_new ();
+    adw_toolbar_view_add_top_bar (ADW_TOOLBAR_VIEW (view), adw_header_bar_new ());
+
+    box = gtk_box_new (GTK_ORIENTATION_VERTICAL, 18);
+    gtk_widget_set_margin_top (box, 12);
+    gtk_widget_set_margin_bottom (box, 24);
+    gtk_widget_set_margin_start (box, 24);
+    gtk_widget_set_margin_end (box, 24);
+    qr = gnome_qr_widget_new (self->key);
+    gnome_qr_widget_set_size (GNOME_QR_WIDGET (qr), 240);
+    gnome_qr_widget_set_alternative_text (GNOME_QR_WIDGET (qr), P_("QR code of my key"));
+    gtk_widget_set_halign (qr, GTK_ALIGN_CENTER);
+    gtk_widget_add_css_class (qr, "card");
+    gtk_box_append (GTK_BOX (box), qr);
+    label = gtk_label_new (P_("Scan this code with the other phone: in its Settings under Privacy & Security, "
+                              "Encrypted Calls, Add Phone, or with its camera app. Scanned from this screen, the "
+                              "key counts as verified there."));
+    gtk_label_set_wrap (GTK_LABEL (label), TRUE);
+    gtk_label_set_justify (GTK_LABEL (label), GTK_JUSTIFY_CENTER);
+    gtk_box_append (GTK_BOX (box), label);
+    adw_toolbar_view_set_content (ADW_TOOLBAR_VIEW (view), box);
+    adw_dialog_set_child (dialog, view);
+    adw_dialog_present (dialog, GTK_WIDGET (self->group));
+}
+
+/* ------------------------------------------------------------------ adding a phone */
+
+static void add_dialog_present (SecureCalls *self, const char *key);
+
+/* A key as the QR code or the link has it: the service checks the rest */
+static char *
+key_of (const char *text)
+{
+    g_autofree char *key = g_strstrip (g_strdup (text != NULL ? text : ""));
+
+    if (!g_str_has_prefix (key, KEY_PREFIX))
+        return NULL;
+    return g_steal_pointer (&key);
+}
+
+static void
+add_check (SecureCalls *self)
+{
+    const char *number = gtk_editable_get_text (GTK_EDITABLE (self->number_entry));
+    g_autofree char *key = key_of (gtk_editable_get_text (GTK_EDITABLE (self->key_entry)));
+    g_autofree char *stripped = g_strstrip (g_strdup (number));
+
+    gtk_widget_set_sensitive (self->add_button, *stripped != '\0' && key != NULL);
+    gtk_widget_set_visible (self->add_error, FALSE);
+}
+
+static void
+add_error (SecureCalls *self, const char *text)
+{
+    gtk_label_set_label (GTK_LABEL (self->add_error), text);
+    gtk_widget_set_visible (self->add_error, TRUE);
+}
+
+static void
+add_key_cb (GObject *source, GAsyncResult *result, gpointer user_data)
+{
+    g_autoptr(AdwPreferencesGroup) group = user_data;
+    g_autoptr(GVariant) reply = NULL;
+    g_autoptr(GError) error = NULL;
+    g_autofree char *name = NULL;
+    SecureCalls *self;
+
+    reply = g_dbus_connection_call_finish (G_DBUS_CONNECTION (source), result, &error);
+    if (g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
+        return;
+    self = secure_calls_of (group);
+    if (reply != NULL) {
+        if (self->add_dialog)
+            adw_dialog_force_close (self->add_dialog);
+        load_peers (self);
+        return;
+    }
+    name = g_dbus_error_get_remote_error (error);
+    g_dbus_error_strip_remote_error (error);
+    if (self->add_dialog == NULL)
+        return;
+    gtk_widget_set_sensitive (GTK_WIDGET (self->add_dialog), TRUE);
+    if (g_strcmp0 (name, SC_INTERFACE ".Error.BadKey") == 0)
+        add_error (self, P_("This is not the key of a PocketArch phone"));
+    else if (g_strcmp0 (name, SC_INTERFACE ".Error.OwnKey") == 0)
+        add_error (self, P_("This is the key of this phone"));
+    else if (g_strcmp0 (name, SC_INTERFACE ".Error.NotMobile") == 0)
+        add_error (self, P_("Encrypted calls need a mobile number"));
+    else {
+        g_warning ("Cannot add the phone: %s", error->message);
+        add_error (self, P_("The phone could not be added"));
+    }
+}
+
+static void
+add_clicked_cb (SecureCalls *self)
+{
+    g_autofree char *number = g_strstrip (g_strdup (gtk_editable_get_text (GTK_EDITABLE (self->number_entry))));
+    g_autofree char *key = key_of (gtk_editable_get_text (GTK_EDITABLE (self->key_entry)));
+
+    if (*number == '\0' || key == NULL)
+        return;
+    gtk_widget_set_sensitive (GTK_WIDGET (self->add_dialog), FALSE);
+    g_dbus_connection_call (self->bus, SC_NAME, SC_PATH, SC_INTERFACE, "AddKey",
+                            g_variant_new ("(ssb)", number, key,
+                                           adw_switch_row_get_active (self->scanned_row)),
+                            NULL, G_DBUS_CALL_FLAGS_NONE, TIMEOUT_MS, self->cancellable, add_key_cb,
+                            g_object_ref (self->group));
+}
+
+static void
+scan_activated_cb (SecureCalls *self)
+{
+    g_autoptr(GDesktopAppInfo) camera = g_desktop_app_info_new (CAMERA_APP);
+    g_autoptr(GError) error = NULL;
+
+    /* Its link of the code comes back to Settings, into this dialog */
+    if (camera && !g_app_info_launch (G_APP_INFO (camera), NULL, NULL, &error))
+        g_warning ("Cannot open the camera: %s", error->message);
+}
+
+static void
+add_dialog_closed_cb (SecureCalls *self, AdwDialog *dialog)
+{
+    if (self->add_dialog == dialog)
+        g_clear_weak_pointer (&self->add_dialog);
+}
+
+static void
+add_dialog_present (SecureCalls *self, const char *key)
+{
+    g_autoptr(GDesktopAppInfo) camera = NULL;
+    GtkWidget *view, *header, *cancel, *page, *group, *scan;
+    g_autofree char *description = NULL;
+    AdwDialog *dialog;
+
+    if (self->add_dialog) {
+        /* A code scanned meanwhile goes into the dialog that is open */
+        if (key)
+            gtk_editable_set_text (GTK_EDITABLE (self->key_entry), key);
+        return;
+    }
+
+    dialog = adw_dialog_new ();
+    adw_dialog_set_title (dialog, P_("Add Phone"));
+    adw_dialog_set_content_width (dialog, 400);
+    view = adw_toolbar_view_new ();
+    header = adw_header_bar_new ();
+    adw_header_bar_set_show_start_title_buttons (ADW_HEADER_BAR (header), FALSE);
+    adw_header_bar_set_show_end_title_buttons (ADW_HEADER_BAR (header), FALSE);
+    cancel = gtk_button_new_with_mnemonic (P_("_Cancel"));
+    g_signal_connect_swapped (cancel, "clicked", G_CALLBACK (adw_dialog_close), dialog);
+    adw_header_bar_pack_start (ADW_HEADER_BAR (header), cancel);
+    self->add_button = gtk_button_new_with_mnemonic (P_("_Add"));
+    gtk_widget_add_css_class (self->add_button, "suggested-action");
+    g_signal_connect_swapped (self->add_button, "clicked", G_CALLBACK (add_clicked_cb), self);
+    adw_header_bar_pack_end (ADW_HEADER_BAR (header), self->add_button);
+    adw_toolbar_view_add_top_bar (ADW_TOOLBAR_VIEW (view), header);
+
+    page = adw_preferences_page_new ();
+    group = adw_preferences_group_new ();
+    /* The description is markup */
+    description = g_markup_escape_text (P_("The other phone shows its key as a QR code: in its Settings under "
+                                           "Privacy & Security, Encrypted Calls, Show My Key as QR Code. "
+                                           "Encrypted calls with this number then take only that key."), -1);
+    adw_preferences_group_set_description (ADW_PREFERENCES_GROUP (group), description);
+    self->number_entry = ADW_ENTRY_ROW (adw_entry_row_new ());
+    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->number_entry), P_("Phone Number"));
+    adw_entry_row_set_input_purpose (self->number_entry, GTK_INPUT_PURPOSE_PHONE);
+    g_signal_connect_swapped (self->number_entry, "changed", G_CALLBACK (add_check), self);
+    adw_preferences_group_add (ADW_PREFERENCES_GROUP (group), GTK_WIDGET (self->number_entry));
+    self->key_entry = ADW_ENTRY_ROW (adw_entry_row_new ());
+    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->key_entry), P_("Key"));
+    adw_entry_row_set_input_hints (self->key_entry, GTK_INPUT_HINT_NO_SPELLCHECK | GTK_INPUT_HINT_LOWERCASE);
+    g_signal_connect_swapped (self->key_entry, "changed", G_CALLBACK (add_check), self);
+    adw_preferences_group_add (ADW_PREFERENCES_GROUP (group), GTK_WIDGET (self->key_entry));
+    self->scanned_row = ADW_SWITCH_ROW (adw_switch_row_new ());
+    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->scanned_row), P_("Scanned on the Other Phone"));
+    adw_action_row_set_subtitle (ADW_ACTION_ROW (self->scanned_row),
+                                 P_("Only if the code came from the other phone's own screen: its key then "
+                                    "counts as verified"));
+    adw_preferences_group_add (ADW_PREFERENCES_GROUP (group), GTK_WIDGET (self->scanned_row));
+    camera = g_desktop_app_info_new (CAMERA_APP);
+    if (camera) {
+        scan = adw_button_row_new ();
+        adw_preferences_row_set_title (ADW_PREFERENCES_ROW (scan), P_("Scan Code"));
+        adw_button_row_set_start_icon_name (ADW_BUTTON_ROW (scan), "camera-photo-symbolic");
+        g_signal_connect_swapped (scan, "activated", G_CALLBACK (scan_activated_cb), self);
+        adw_preferences_group_add (ADW_PREFERENCES_GROUP (group), scan);
+    }
+    self->add_error = gtk_label_new (NULL);
+    gtk_label_set_wrap (GTK_LABEL (self->add_error), TRUE);
+    gtk_widget_set_margin_top (self->add_error, 12);
+    gtk_widget_add_css_class (self->add_error, "error");
+    gtk_widget_set_visible (self->add_error, FALSE);
+    adw_preferences_group_add (ADW_PREFERENCES_GROUP (group), self->add_error);
+    adw_preferences_page_add (ADW_PREFERENCES_PAGE (page), ADW_PREFERENCES_GROUP (group));
+    adw_toolbar_view_set_content (ADW_TOOLBAR_VIEW (view), page);
+    adw_dialog_set_child (dialog, view);
+
+    if (key)
+        gtk_editable_set_text (GTK_EDITABLE (self->key_entry), key);
+    add_check (self);
+    g_signal_connect_swapped (dialog, "closed", G_CALLBACK (add_dialog_closed_cb), self);
+    /* It may also go with the window, without "closed" */
+    g_set_weak_pointer (&self->add_dialog, dialog);
+    adw_dialog_present (dialog, GTK_WIDGET (self->group));
+    gtk_widget_grab_focus (GTK_WIDGET (key ? self->number_entry : self->key_entry));
+}
+
+static void
+add_activated_cb (AdwButtonRow *row, AdwPreferencesGroup *group)
+{
+    add_dialog_present (secure_calls_of (group), NULL);
+}
+
+/* A key handed to the Privacy page (the link of a scanned code, gnome-control-center privacy
+ * pocketarch-key:...): "Add Phone" with it, once the service answered. FALSE for other texts. */
+gboolean
+cc_plinius_securecall_open_key (AdwPreferencesPage *page, const char *text)
+{
+    g_autoptr(AdwPreferencesGroup) group = NULL;
+    g_autofree char *key = key_of (text);
+    GWeakRef *ref;
+    SecureCalls *self;
+
+    g_return_val_if_fail (ADW_IS_PREFERENCES_PAGE (page), FALSE);
+
+    ref = g_object_get_data (G_OBJECT (page), "plinius-securecall-group");
+    group = ref ? g_weak_ref_get (ref) : NULL;
+    if (key == NULL || group == NULL)
+        return FALSE;
+    self = secure_calls_of (group);
+    if (self->ready) {
+        add_dialog_present (self, key);
+    } else {
+        g_free (self->pending_key);
+        self->pending_key = g_steal_pointer (&key);
+    }
+    return TRUE;
+}
+
 static void
 properties_cb (GObject *source, GAsyncResult *result, gpointer user_data)
 {
@@ -368,11 +649,24 @@ properties_cb (GObject *source, GAsyncResult *result, gpointer user_data)
     g_variant_get (reply, "(@a{sv})", &dict);
     apply_properties (self, dict);
     gtk_widget_set_visible (GTK_WIDGET (self->group), TRUE);
+    self->ready = TRUE;
+    if (self->pending_key) {
+        g_autofree char *key = g_steal_pointer (&self->pending_key);
+
+        add_dialog_present (self, key);
+    }
 
     self->changed_id = g_dbus_connection_signal_subscribe (self->bus, SC_NAME, PROPERTIES, "PropertiesChanged",
                                                            SC_PATH, NULL, G_DBUS_SIGNAL_FLAGS_NONE, changed_cb,
                                                            self, NULL);
     load_peers (self);
+}
+
+static void
+weak_ref_free (gpointer data)
+{
+    g_weak_ref_clear (data);
+    g_free (data);
 }
 
 /* Adds the group "Encrypted Calls" to PAGE (the Privacy page); it shows once the service
@@ -384,6 +678,7 @@ cc_plinius_securecall_add (AdwPreferencesPage *page)
     SecureCalls *self;
     GDBusConnection *bus;
     GtkWidget *copy;
+    GWeakRef *ref;
 
     g_return_val_if_fail (ADW_IS_PREFERENCES_PAGE (page), FALSE);
 
@@ -436,12 +731,28 @@ cc_plinius_securecall_add (AdwPreferencesPage *page)
     gtk_widget_set_visible (GTK_WIDGET (self->key_row), FALSE);
     adw_preferences_group_add (self->group, GTK_WIDGET (self->key_row));
 
+    self->qr_row = ADW_BUTTON_ROW (adw_button_row_new ());
+    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->qr_row), P_("Show My Key as QR Code"));
+    g_signal_connect_object (self->qr_row, "activated", G_CALLBACK (qr_activated_cb), self->group, 0);
+    gtk_widget_set_visible (GTK_WIDGET (self->qr_row), FALSE);
+    adw_preferences_group_add (self->group, GTK_WIDGET (self->qr_row));
+
     self->peers_row = ADW_EXPANDER_ROW (adw_expander_row_new ());
     adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->peers_row), P_("Known Phones"));
     gtk_widget_set_visible (GTK_WIDGET (self->peers_row), FALSE);
     adw_preferences_group_add (self->group, GTK_WIDGET (self->peers_row));
 
+    self->add_row = ADW_BUTTON_ROW (adw_button_row_new ());
+    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->add_row), P_("Add Phone…"));
+    adw_button_row_set_start_icon_name (self->add_row, "list-add-symbolic");
+    g_signal_connect_object (self->add_row, "activated", G_CALLBACK (add_activated_cb), self->group, 0);
+    adw_preferences_group_add (self->group, GTK_WIDGET (self->add_row));
+
     adw_preferences_page_add (page, self->group);
+    /* For a key handed to the page; the group may go before it */
+    ref = g_new0 (GWeakRef, 1);
+    g_weak_ref_init (ref, self->group);
+    g_object_set_data_full (G_OBJECT (page), "plinius-securecall-group", ref, weak_ref_free);
 
     g_dbus_connection_call (self->bus, SC_NAME, SC_PATH, PROPERTIES, "GetAll", g_variant_new ("(s)", SC_INTERFACE),
                             G_VARIANT_TYPE ("(a{sv})"), G_DBUS_CALL_FLAGS_NONE, TIMEOUT_MS, self->cancellable,

@@ -2,12 +2,13 @@
 // jami.cpp of pocketarch-securecall in a harness, with a stand-in for its helper program
 // (test_securecall_jami.py). Commands on stdin, one per line, run in the main loop:
 //   create | start hidden|open | stop | call ACCOUNT DEVICE NONCE relay|direct | accept ID |
-//   hangup ID | wait MS
+//   hangup ID | message ACCOUNT TEXT | wait MS
 // Prints the events libjami reports and the results of create.
 #include "platform.h"
 
 #include <glib.h>
 
+#include <algorithm>
 #include <csignal>
 #include <iostream>
 #include <sstream>
@@ -29,6 +30,10 @@ struct Print final : JamiEvents {
                   << " " << hex(nonce.data(), nonce.size()) << std::endl;
     }
     void jami_ended(const std::string& id) override { std::cout << "ended " << id << std::endl; }
+    void jami_message(const std::string& account, const std::string& text) override
+    {
+        std::cout << "message " << account << " [" << text << "]" << std::endl;
+    }
 };
 
 Nonce parse(const std::string& s)
@@ -85,6 +90,8 @@ int main(int argc, char** argv)
             jami->accept(a);
         } else if (cmd == "hangup") {
             jami->hangup(a);
+        } else if (cmd == "message") {
+            jami->message(a, line.substr(std::min(line.size(), 9 + a.size())));
         } else if (cmd == "wait") {
             wait(std::stoi(a));
         }

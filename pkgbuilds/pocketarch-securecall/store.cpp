@@ -129,6 +129,16 @@ bool Store::any_key() const
     return s.row();
 }
 
+Match Store::match(const std::string& number, const std::string& account) const
+{
+    auto known = find(number);
+    if (!known)
+        return Match::Unknown;
+    if (known->account != account)
+        return Match::Other;
+    return known->trust == Trust::Untrusted ? Match::Untrusted : Match::Same;
+}
+
 Learned Store::learn(const std::string& number, const std::string& account,
                      const std::string& device, Origin origin, std::int64_t now)
 {
@@ -151,6 +161,27 @@ Learned Store::learn(const std::string& number, const std::string& account,
     s.bind(1, account).bind(2, device).bind(3, std::int64_t(origin));
     s.bind(4, std::int64_t(Trust::Changed)).bind(5, now).bind(6, number).row();
     return Learned::Changed;
+}
+
+void Store::replace(const std::string& number, const std::string& account,
+                    const std::string& device, std::int64_t now)
+{
+    learn(number, account, device, Origin::Call, now);
+}
+
+void Store::put(const std::string& number, const std::string& account, const std::string& device,
+                bool verified, std::int64_t now)
+{
+    Trust trust = verified ? Trust::Verified : Trust::Unverified;
+    Stmt s(db_, "INSERT INTO peers (number, account, device, previous_account, origin, trust,"
+                " verified_at, first_seen, last_seen) VALUES (?, ?, ?, '', ?, ?, ?, ?, ?)"
+                " ON CONFLICT(number) DO UPDATE SET account = excluded.account,"
+                " device = excluded.device, previous_account = '', origin = excluded.origin,"
+                " trust = excluded.trust, verified_at = excluded.verified_at,"
+                " last_seen = excluded.last_seen");
+    s.bind(1, number).bind(2, account).bind(3, device).bind(4, std::int64_t(Origin::Stored));
+    s.bind(5, std::int64_t(trust)).bind(6, verified ? now : std::int64_t(0)).bind(7, now);
+    s.bind(8, now).row();
 }
 
 bool Store::verify(const std::string& number, std::int64_t now)

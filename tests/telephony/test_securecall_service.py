@@ -73,10 +73,10 @@ OFONO_INTERFACES = ["org.ofono.SimManager", "org.ofono.MessageManager",
 def program(tmp_path_factory):
     d = tmp_path_factory.mktemp("securecall-service")
     sources = [SRC / f for f in ("main.cpp", "service.cpp", "engine.cpp", "store.cpp",
-                                 "guard.cpp", "offer.cpp")]
+                                 "guard.cpp", "offer.cpp", "sas.cpp")]
     return compile_c(d / "securecall", [*sources, HERE / "c" / "securecall_fake_platform.cpp"],
                      cc="c++", flags=["-std=c++20", "-Wextra", f"-I{SRC}", *SANITIZE],
-                     pkgs=["gio-2.0", "sqlite3"])
+                     pkgs=["gio-2.0", "sqlite3", "hogweed", "nettle"])
 
 
 def offer(nonce=NONCE, time_=T, account=A_ACCOUNT, device=A_DEVICE, type_=1, flags=0):
@@ -890,11 +890,19 @@ def test_a_changed_key_is_told(service, world):
         s.pump(lambda: len(world.calls_of("SendDataMessage")) == n)
         sms = bytes(world.calls_of("SendDataMessage")[-1][2][1])
         s.send(f"incoming j{n} {account} {A_DEVICE} {sms[4:20].hex()}")
-    # The warning first: Calls knows it as the call goes over
-    assert world.notes[-2:] == [("key-changed", "/org/freedesktop/ModemManager1/Call/2"),
-                                ("replaced", "/org/freedesktop/ModemManager1/Call/2")]
+    # Not encrypted: the other key waits for the person, the stored one stays
+    second = "/org/freedesktop/ModemManager1/Call/2"
+    s.pump(lambda: world.notes[-1] == ("key-changed", second))
+    p, = s.call("GetPeers")[0]
+    assert p["trust"] == "unverified" and p["account"] == A_ACCOUNT
+    assert s.call("AcceptKey", GLib.Variant("(o)", (second,))) == (True,)
+    s.pump(lambda: len(world.calls_of("SendDataMessage")) == 3)
+    sms = bytes(world.calls_of("SendDataMessage")[-1][2][1])
+    s.send(f"incoming j3 {'cc' * 20} {A_DEVICE} {sms[4:20].hex()}")
+    s.pump(lambda: world.notes[-1] == ("replaced", second))
     p, = s.call("GetPeers")[0]
     assert p["trust"] == "changed" and p["previous-account"] == A_ACCOUNT
+    assert s.call("AcceptKey", GLib.Variant("(o)", (second,))) == (False,)
 
 
 def test_the_mobile_call_gone_and_no_jami_call_failed(service, world):
@@ -908,6 +916,95 @@ def test_the_mobile_call_gone_and_no_jami_call_failed(service, world):
     s.settle()
     s.send("advance 6")
     assert world.notes[-1] == ("failed", CALL)
+
+
+# ----- keys by hand, comparing symbols -----
+
+def test_a_key_added_by_hand(service, world):
+    s = service()
+    assert s.prop("Listening") is False
+    key = f"pocketarch-key:1/{A_ACCOUNT.upper()}/{A_DEVICE}"
+    assert s.call("AddKey", GLib.Variant("(ssb)", ("015550100", key, True))) == ()
+    p, = s.call("GetPeers")[0]
+    assert (p["number"], p["account"], p["trust"], p["origin"]) == (MOBILE, A_ACCOUNT, "verified",
+                                                                    "stored")
+    # A stored key is enough to take offers
+    assert s.prop("Listening") is True
+    s.call("AddKey", GLib.Variant("(ssb)", (MOBILE, key, False)))
+    assert s.call("GetPeers")[0][0]["trust"] == "unverified"
+
+
+@pytest.mark.parametrize("number,key,error", [
+    (MOBILE, f"pocketarch-key:1/{A_ACCOUNT}", "BadKey"),
+    (MOBILE, f"pocketarch-key:2/{A_ACCOUNT}/{A_DEVICE}", "BadKey"),
+    (MOBILE, f"pocketarch-key:1/{A_ACCOUNT}-{A_DEVICE}", "BadKey"),
+    (MOBILE, f"pocketarch-key:1/{'zz' * 20}/{A_DEVICE}", "BadKey"),
+    (MOBILE, f"pocketarch-key:1/{A_ACCOUNT}/{'zz' * 32}", "BadKey"),
+    (MOBILE, f"pocketarch-key:1/{ME_ACCOUNT}/{ME_DEVICE}", "OwnKey"),
+    ("+49301234567", f"pocketarch-key:1/{A_ACCOUNT}/{A_DEVICE}", "NotMobile"),
+    ("110", f"pocketarch-key:1/{A_ACCOUNT}/{A_DEVICE}", "NotMobile"),
+])
+def test_a_key_by_hand_that_is_refused(service, world, number, key, error):
+    s = service()
+    with pytest.raises(GLib.Error, match=f"Error.{error}"):
+        s.call("AddKey", GLib.Variant("(ssb)", (number, key, True)))
+    assert s.call("GetPeers") == ([],)
+
+
+def encrypted_call(service, world):
+    s = listening(service)
+    s.receive(offer())
+    world.add_call(CALL, MOBILE, 1, 3)
+    s.pump(lambda: world.notes)
+    s.call("Answer", GLib.Variant("(o)", (CALL,)))
+    s.send(f"connected j1 {A_ACCOUNT} {A_DEVICE}")
+    return s
+
+
+def sent(s, what):
+    lines = [l for l in s.jami() if l.startswith(f"jami message {A_ACCOUNT} {what} ")]
+    return bytes.fromhex(lines[-1].split()[-1]) if lines else None
+
+
+def test_comparing_symbols_end_to_end(service, world):
+    from test_securecall_engine import (THEIR_SECRET, commitment, derive, mac, x_pub,
+                                        x_shared)
+    s = encrypted_call(service, world)
+    me = (bytes.fromhex(ME_ACCOUNT), bytes.fromhex(ME_DEVICE))
+    them = (bytes.fromhex(A_ACCOUNT), bytes.fromhex(A_DEVICE))
+    assert s.call("GetSymbols", GLib.Variant("(o)", (CALL,))) == ([],)
+    assert s.call("Compare", GLib.Variant("(o)", (CALL,))) == (True,)
+    s.pump(lambda: sent(s, "commit"))
+    commit = sent(s, "commit")
+    theirs = x_pub(THEIR_SECRET)
+    s.send(f"message {A_ACCOUNT} key {theirs.hex()}")
+    s.pump(lambda: world.notes[-1] == ("symbols", CALL))
+    mine = sent(s, "reveal")
+    # The key revealed is the one this phone committed to before it saw ours
+    assert commitment(mine) == commit
+    symbols, key = derive(x_shared(THEIR_SECRET, mine), me, them, mine, theirs)
+    assert s.call("GetSymbols", GLib.Variant("(o)", (CALL,))) == (symbols,)
+    assert s.call("GetCall", GLib.Variant("(o)", (CALL,))) == ("mobile", "symbols")
+    assert s.call("Confirm", GLib.Variant("(ob)", (CALL, True))) == (True,)
+    s.pump(lambda: sent(s, "mac"))
+    assert sent(s, "mac").hex() == mac(key, True, me)
+    s.send(f"message {A_ACCOUNT} mac {mac(key, False, them)}")
+    s.pump(lambda: world.notes[-1] == ("verified", CALL))
+    assert s.call("GetPeers")[0][0]["trust"] == "verified"
+    assert s.call("Confirm", GLib.Variant("(ob)", (CALL, True))) == (False,)
+
+
+def test_a_changed_key_or_a_mismatch_through_the_bus(service, world):
+    from test_securecall_engine import THEIR_SECRET, x_pub
+    s = encrypted_call(service, world)
+    assert s.call("AcceptKey", GLib.Variant("(o)", (CALL,))) == (False,)
+    s.call("Compare", GLib.Variant("(o)", (CALL,)))
+    s.send(f"message {A_ACCOUNT} key {x_pub(THEIR_SECRET).hex()}")
+    s.pump(lambda: world.notes[-1] == ("symbols", CALL))
+    assert s.call("Confirm", GLib.Variant("(ob)", (CALL, False))) == (True,)
+    assert s.jami()[-1] == f"jami message {A_ACCOUNT} cancel mismatch"
+    assert world.notes[-1] == ("mismatch", CALL)
+    assert s.call("GetPeers")[0][0]["trust"] == "untrusted"
 
 
 # ----- the package -----

@@ -338,3 +338,14 @@ def test_the_smaller_videos_switch_is_translated(lang, tmp_path):
     head = 'msgid ""\nmsgstr ""\n"Content-Type: text/plain; charset=UTF-8\\n"\n\n'
     (tmp_path / "x.po").write_text(head + po + "\n")
     subprocess.run(["msgfmt", "-c", "-o", "/dev/null", tmp_path / "x.po"], check=True)
+
+
+def test_a_code_opens_in_the_app_for_its_scheme_never_a_file():
+    qr = "\n".join(files(DIR / "0014-qr-bottom-sheet-Open-a-code-s-link-in-the-app-for-it.patch")
+                   ["src/widgets/qr_bottom_sheet.rs"])
+    # Still nothing over the lock screen
+    assert ".set_visible((is_url || has_handler(&contents)) && !crate::utils::is_locked());" in qr
+    assert 'valid && scheme != "file" && gtk::gio::AppInfo::default_for_uri_scheme(&scheme).is_some()' in qr
+    # The scheme as RFC 3986 has it, compared in lower case
+    assert "scheme.starts_with(|c: char| c.is_ascii_alphabetic())" in qr
+    assert "let scheme = scheme.to_ascii_lowercase();" in qr

@@ -6335,3 +6335,67 @@ msgid "%u phone"
 msgid_plural "%u phones"
 msgstr[0] "%u telefone"
 msgstr[1] "%u telefones"
+
+#: cc-plinius-securecall.c
+msgid "Show My Key as QR Code"
+msgstr "Mostrar a minha chave como código QR"
+
+#: cc-plinius-securecall.c
+msgid "Add Phone…"
+msgstr "Adicionar telefone…"
+
+#: cc-plinius-securecall.c
+msgid "QR code of my key"
+msgstr "Código QR da minha chave"
+
+#: cc-plinius-securecall.c
+msgid "Scan this code with the other phone: in its Settings under Privacy & Security, Encrypted Calls, Add Phone, or with its camera app. Scanned from this screen, the key counts as verified there."
+msgstr "Leia este código com o outro telefone: nas suas Definições, em Privacidade e segurança, Chamadas encriptadas, Adicionar telefone, ou com a sua aplicação de câmara. Lida a partir deste ecrã, a chave conta lá como verificada."
+
+#: cc-plinius-securecall.c
+msgid "This is not the key of a PocketArch phone"
+msgstr "Esta não é a chave de um telefone PocketArch"
+
+#: cc-plinius-securecall.c
+msgid "This is the key of this phone"
+msgstr "Esta é a chave deste telefone"
+
+#: cc-plinius-securecall.c
+msgid "Encrypted calls need a mobile number"
+msgstr "As chamadas encriptadas precisam de um número móvel"
+
+#: cc-plinius-securecall.c
+msgid "The phone could not be added"
+msgstr "Não foi possível adicionar o telefone"
+
+#: cc-plinius-securecall.c
+msgid "Add Phone"
+msgstr "Adicionar telefone"
+
+#: cc-plinius-securecall.c
+msgid "_Add"
+msgstr "_Adicionar"
+
+#: cc-plinius-securecall.c
+msgid "The other phone shows its key as a QR code: in its Settings under Privacy & Security, Encrypted Calls, Show My Key as QR Code. Encrypted calls with this number then take only that key."
+msgstr "O outro telefone mostra a sua chave como código QR: nas suas Definições, em Privacidade e segurança, Chamadas encriptadas, Mostrar a minha chave como código QR. As chamadas encriptadas com este número aceitam então só essa chave."
+
+#: cc-plinius-securecall.c
+msgid "Phone Number"
+msgstr "Número de telefone"
+
+#: cc-plinius-securecall.c
+msgid "Key"
+msgstr "Chave"
+
+#: cc-plinius-securecall.c
+msgid "Scanned on the Other Phone"
+msgstr "Lida no outro telefone"
+
+#: cc-plinius-securecall.c
+msgid "Only if the code came from the other phone's own screen: its key then counts as verified"
+msgstr "Só se o código veio do próprio ecrã do outro telefone: a sua chave conta então como verificada"
+
+#: cc-plinius-securecall.c
+msgid "Scan Code"
+msgstr "Ler código"

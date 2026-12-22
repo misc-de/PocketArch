@@ -6,6 +6,7 @@
 #include <sys/random.h>
 
 #include <cstring>
+#include <string_view>
 #include <fstream>
 #include <vector>
 
@@ -46,6 +47,23 @@ const char* kApi = R"(<node>
       <arg name="call" type="o" direction="in"/>
       <arg name="kind" type="s" direction="out"/><arg name="note" type="s" direction="out"/>
     </method>
+    <method name="AcceptKey">
+      <arg name="call" type="o" direction="in"/><arg name="done" type="b" direction="out"/>
+    </method>
+    <method name="Compare">
+      <arg name="call" type="o" direction="in"/><arg name="done" type="b" direction="out"/>
+    </method>
+    <method name="Confirm">
+      <arg name="call" type="o" direction="in"/><arg name="match" type="b" direction="in"/>
+      <arg name="done" type="b" direction="out"/>
+    </method>
+    <method name="GetSymbols">
+      <arg name="call" type="o" direction="in"/><arg name="symbols" type="ay" direction="out"/>
+    </method>
+    <method name="AddKey">
+      <arg name="number" type="s" direction="in"/><arg name="key" type="s" direction="in"/>
+      <arg name="verified" type="b" direction="in"/>
+    </method>
     <method name="GetSim">
       <arg name="modem" type="s" direction="in"/>
       <arg name="automatic" type="b" direction="out"/><arg name="contacts_only" type="b" direction="out"/>
@@ -83,7 +101,9 @@ const char* kAgent = R"(<node>
 
 // In the order of the enums (engine.h, store.h)
 const char* const kNotes[] = {"offer-for-call", "trying", "connecting", "replaced", "unencrypted",
-                              "not-possible", "failed", "key-changed", "key-offer", "ended"};
+                              "not-possible", "failed", "key-changed", "key-offer", "ended",
+                              "untrusted", "verified", "compare-request", "symbols", "mismatch",
+                              "compare-failed"};
 const char* const kTrust[] = {"unverified", "verified", "changed", "untrusted"};
 const char* const kOrigin[] = {"call", "exchange", "stored"};
 
@@ -300,6 +320,18 @@ Nonce Service::random_nonce()
     return n;
 }
 
+sas::Key Service::random_key()
+{
+    sas::Key k {};
+    std::size_t got = 0;
+    while (got < k.size()) {
+        ssize_t r = getrandom(k.data() + got, k.size() - got, 0);
+        if (r > 0)
+            got += std::size_t(r);
+    }
+    return k;
+}
+
 NumberKind Service::kind(const std::string& number) { return platform_.numbers->kind(number); }
 
 bool Service::is_contact(const std::string& number) { return platform_.contacts->has(number); }
@@ -329,6 +361,11 @@ void Service::jami_call(const std::string& account, const std::string& device, c
 
 void Service::jami_accept(const std::string& jami_call) { platform_.jami->accept(jami_call); }
 void Service::jami_hangup(const std::string& jami_call) { platform_.jami->hangup(jami_call); }
+
+void Service::jami_send(const std::string& account, const std::string& text)
+{
+    platform_.jami->message(account, text);
+}
 
 void Service::mobile_answer(const std::string& call)
 {
@@ -378,6 +415,12 @@ void Service::jami_incoming(const std::string& jami_call, const std::string& acc
 void Service::jami_ended(const std::string& jami_call)
 {
     engine_->jami_ended(jami_call, platform_.now());
+    after();
+}
+
+void Service::jami_message(const std::string& account, const std::string& text)
+{
+    engine_->jami_message(account, text, platform_.now());
     after();
 }
 
@@ -908,6 +951,26 @@ void Service::on_method(GDBusConnection*, const gchar*, const gchar*, const gcha
             g_dbus_method_invocation_return_value(inv, g_variant_new("(bb)", sim.automatic,
                                                                      sim.contacts_only));
         }
+    } else if (!std::strcmp(method, "AcceptKey") || !std::strcmp(method, "Compare")) {
+        g_variant_get(params, "(&o)", &str);
+        bool done = !std::strcmp(method, "AcceptKey") ? s->engine_->accept_key(str, now)
+                                                      : s->engine_->compare(str, now);
+        g_dbus_method_invocation_return_value(inv, g_variant_new("(b)", done));
+    } else if (!std::strcmp(method, "Confirm")) {
+        g_variant_get(params, "(&ob)", &str, &on);
+        bool done = s->engine_->confirm(str, on, now);
+        g_dbus_method_invocation_return_value(inv, g_variant_new("(b)", done));
+    } else if (!std::strcmp(method, "GetSymbols")) {
+        g_variant_get(params, "(&o)", &str);
+        auto symbols = s->engine_->symbols(str);
+        GVariant* list = g_variant_new_fixed_array(G_VARIANT_TYPE_BYTE,
+                                                   symbols ? symbols->data() : nullptr,
+                                                   symbols ? symbols->size() : 0, 1);
+        g_dbus_method_invocation_return_value(inv, g_variant_new_tuple(&list, 1));
+    } else if (!std::strcmp(method, "AddKey")) {
+        const char* key;
+        g_variant_get(params, "(&s&sb)", &str, &key, &on);
+        s->add_key(str, key, on, now, inv);
     } else if (!std::strcmp(method, "GetPeers")) {
         GVariant* list = s->peers();
         g_dbus_method_invocation_return_value(inv, g_variant_new_tuple(&list, 1));
@@ -920,6 +983,41 @@ void Service::on_method(GDBusConnection*, const gchar*, const gchar*, const gcha
         g_dbus_method_invocation_return_value(inv, g_variant_new("(b)", done));
     }
     s->after();
+}
+
+// A key the person adds by hand: the text of the other phone's QR code, as MyKey shows it
+void Service::add_key(const std::string& given, const std::string& key, bool verified,
+                      std::int64_t now, GDBusMethodInvocation* inv)
+{
+    constexpr std::string_view prefix = "pocketarch-key:1/";
+    std::array<std::uint8_t, 20> account {};
+    std::array<std::uint8_t, 32> device {};
+    bool parsed = key.size() == prefix.size() + 2 * account.size() + 1 + 2 * device.size()
+                  && key.compare(0, prefix.size(), prefix) == 0
+                  && key[prefix.size() + 2 * account.size()] == '/'
+                  && unhex(key.substr(prefix.size(), 2 * account.size()), account)
+                  && unhex(key.substr(prefix.size() + 2 * account.size() + 1), device);
+    if (!parsed) {
+        g_dbus_method_invocation_return_dbus_error(inv, "org.pocketarch.SecureCall1.Error.BadKey",
+                                                   "not the key of a PocketArch phone");
+        return;
+    }
+    if (account == identity_.account) {
+        g_dbus_method_invocation_return_dbus_error(inv, "org.pocketarch.SecureCall1.Error.OwnKey",
+                                                   "the key of this phone");
+        return;
+    }
+    std::string number = platform_.numbers->normalize(given);
+    if (platform_.numbers->kind(number) != NumberKind::Mobile) {
+        g_dbus_method_invocation_return_dbus_error(inv,
+                                                   "org.pocketarch.SecureCall1.Error.NotMobile",
+                                                   "not a mobile number");
+        return;
+    }
+    // In lower case, as the engine compares what libjami reports
+    store_->put(number, hex(account.data(), account.size()), hex(device.data(), device.size()),
+                verified, now);
+    g_dbus_method_invocation_return_value(inv, nullptr);
 }
 
 GVariant* Service::on_get(GDBusConnection*, const gchar*, const gchar*, const gchar*,

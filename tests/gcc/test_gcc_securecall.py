@@ -4,7 +4,8 @@
 #   pocketarch-securecall (GetSim/SetSim with ModemManager's path of the modem);
 # - cc-plinius-securecall.c: on the Privacy page the group "Encrypted Calls": receiving
 #   (ReceiveOff, inverted, with a subtitle that follows Listening), hiding the IP address (HideIp),
-#   the phone's own key with a copy button and the known phones with Forget.
+#   the phone's own key with a copy button and as a QR code, the known phones with Forget, and
+#   "Add Phone…" (AddKey) for another phone's key, typed or handed over as a scanned link (0131).
 # org.pocketarch.SecureCall1 is a fake on the test's session bus, with the interface taken from
 # the service's own source. Without the service nothing shows.
 
@@ -13,8 +14,8 @@ import re
 import pytest
 
 from conftest import PKG
-from gcc_harness import (build_panel, call, click, dump, gcc_session, gcc_world, select,  # noqa: F401
-                         set_active, settle, wait_for)
+from gcc_harness import (CDIR, build_panel, call, click, dump, gcc_session, gcc_world, select,  # noqa: F401
+                         set_active, set_text, settle, wait_for)
 
 NAME, PATH, IFACE = "org.pocketarch.SecureCall1", "/org/pocketarch/SecureCall1", "org.pocketarch.SecureCall1"
 MODEM = "/org/freedesktop/ModemManager1/Modem/0"
@@ -83,6 +84,9 @@ gcc_test_setup (GccTest *t)
 {
     page = t->page;
     added = cc_plinius_securecall_add (t->page);
+    /* A link handed over with the panel, before the service could answer */
+    if (gcc_test_param (t, "open") != NULL)
+        cc_plinius_securecall_open_key (page, gcc_test_param (t, "open"));
 }
 
 gboolean
@@ -103,6 +107,12 @@ gcc_test_call (GccTest *t, const char *name, JsonArray *args, JsonBuilder *resul
             json_builder_add_string_value (result, g_value_get_string (&value));
         else
             json_builder_add_null_value (result);
+        return TRUE;
+    }
+    if (g_str_equal (name, "open_key")) {
+        /* A key handed to the Privacy page (gnome-control-center privacy pocketarch-key:...) */
+        json_builder_add_boolean_value (result,
+                                        cc_plinius_securecall_open_key (page, json_array_get_string_element (args, 0)));
         return TRUE;
     }
     if (g_str_equal (name, "drop_group")) {
@@ -126,8 +136,10 @@ def sim_program(gcc_session, tmp_path_factory):
 
 @pytest.fixture(scope="module")
 def privacy_program(gcc_session, tmp_path_factory):
+    # gnome-desktop's QR code widget is not on the host: a label with its text stands in
     return build_panel(gcc_session, tmp_path_factory.mktemp("securecall"), "securecall",
-                       ["cc-plinius-securecall.c"], PRIVACY_GLUE)
+                       ["cc-plinius-securecall.c"], PRIVACY_GLUE,
+                       sources=[CDIR / "gnome_qr_stub.c"], flags=[f"-I{CDIR / 'gnome-desktop'}"])
 
 
 def securecall(world, automatic=False, contacts_only=False, receive_off=False, hide_ip=False, listening=False,
@@ -152,6 +164,14 @@ RECEIVE = {"type": "AdwSwitchRow", "text": "Receive Encrypted Calls"}
 HIDE = {"type": "AdwSwitchRow", "text": "Hide My IP Address"}
 KEY_ROW = {"type": "AdwActionRow", "text": "My Key"}
 PEERS = {"type": "AdwExpanderRow", "text": "Known Phones"}
+QR_ROW = {"type": "AdwButtonRow", "text": "Show My Key as QR Code"}
+ADD_ROW = {"type": "AdwButtonRow", "text": "Add Phone…"}
+ADD_DIALOG = {"type": "AdwDialog", "text": "Add Phone"}
+NUMBER = {"type": "AdwEntryRow", "text": "Phone Number"}
+KEY_ENTRY = {"type": "AdwEntryRow", "text": "Key"}
+SCANNED = {"type": "AdwSwitchRow", "text": "Scanned on the Other Phone"}
+ADD = {"type": "GtkButton", "text": "Add"}
+OTHER_KEY = "pocketarch-key:1/" + "12" * 20 + "/" + "34" * 32
 
 
 def sim_run(program, world, steps, modem=MODEM, **kw):
@@ -350,6 +370,147 @@ def test_no_key_no_row(privacy_program, gcc_world):
     securecall(gcc_world, key="")
     r = gcc_world.run(privacy_program, [wait_for(**GROUP), settle(200), dump("s")])
     assert not r.dump("s").has(**KEY_ROW)
+    assert not r.dump("s").has(**QR_ROW)
+    assert r.dump("s").has(**ADD_ROW), "adding another phone needs no key of its own"
+
+
+def test_the_key_as_a_qr_code(privacy_program, gcc_world):
+    securecall(gcc_world)
+    r = gcc_world.run(privacy_program, [wait_for(**QR_ROW), click(**QR_ROW),
+                                        wait_for(type="GnomeQrWidget"), dump("s")])
+    dialog = r.dump("s").within(type="AdwDialog", text="My Key")
+    # The stand-in of the QR code widget (waited for above) shows the text the code holds
+    assert KEY in dialog.texts()
+    assert any(t.startswith("Scan this code with the other phone: in its Settings under Privacy & Security, "
+                            "Encrypted Calls, Add Phone,") for t in dialog.texts())
+    assert not r.warnings()
+
+
+def add_steps(number=None, key=None, scanned=False):
+    steps = [wait_for(**ADD_ROW), click(**ADD_ROW), wait_for(**ADD_DIALOG)]
+    if number is not None:
+        steps.append(set_text(number, **NUMBER))
+    if key is not None:
+        steps.append(set_text(key, **KEY_ENTRY))
+    if scanned:
+        steps.append(set_active(True, **SCANNED))
+    return steps
+
+
+def test_add_phone_waits_for_a_number_and_a_key(privacy_program, gcc_world):
+    securecall(gcc_world)
+    r = gcc_world.run(privacy_program, [*add_steps(), dump("empty"), set_text("+4915550009", **NUMBER),
+                                        dump("number"), set_text("not a key", **KEY_ENTRY), dump("other"),
+                                        set_text(f"  {OTHER_KEY}\n", **KEY_ENTRY), dump("both")])
+    assert r.dump("empty").one(**ADD).get("sensitive", True) is False
+    assert r.dump("number").one(**ADD).get("sensitive", True) is False
+    assert r.dump("other").one(**ADD).get("sensitive", True) is False
+    assert r.dump("both").one(**ADD).get("sensitive", True) is True
+    scanned = r.dump("both").one(**SCANNED)
+    assert scanned["active"] is False, "verified only when the person says so"
+    assert scanned["subtitle"] == ("Only if the code came from the other phone's own screen: its key then counts "
+                                   "as verified")
+    assert calls(gcc_world, "AddKey") == []
+
+
+@pytest.mark.parametrize("scanned", [False, True])
+def test_add_phone_gives_the_service_number_and_key(privacy_program, gcc_world, scanned):
+    securecall(gcc_world, replies={"AddKey": "()", "GetPeers": [
+        "(@aa{sv} [],)", "([{'number': <'+4915550009'>, 'trust': <'verified'>}],)"]})
+    r = gcc_world.run(privacy_program, [*add_steps(" +4915550009 ", f" {OTHER_KEY} ", scanned), click(**ADD),
+                                        wait_for(gone=True, **ADD_DIALOG), wait_for(**PEERS), dump("s")])
+    assert calls(gcc_world, "AddKey") == [["+4915550009", OTHER_KEY, scanned]]
+    assert len(calls(gcc_world, "GetPeers")) == 2
+    assert r.dump("s").one(**PEERS)["subtitle"] == "1 phone"
+    assert not r.warnings()
+
+
+@pytest.mark.parametrize("error, text", [
+    ("org.pocketarch.SecureCall1.Error.BadKey", "This is not the key of a PocketArch phone"),
+    ("org.pocketarch.SecureCall1.Error.OwnKey", "This is the key of this phone"),
+    ("org.pocketarch.SecureCall1.Error.NotMobile", "Encrypted calls need a mobile number"),
+])
+def test_add_phone_says_why_the_service_refused(privacy_program, gcc_world, error, text):
+    securecall(gcc_world, replies={"AddKey": {"error": error, "message": "no"}})
+    r = gcc_world.run(privacy_program, [*add_steps("0301234567", OTHER_KEY), click(**ADD),
+                                        wait_for(type="GtkLabel", text=text), dump("s"),
+                                        set_text("+4915550009", **NUMBER), dump("typed")])
+    s = r.dump("s")
+    assert s.has(**ADD_DIALOG), "the dialog stays for another try"
+    assert s.one(**ADD).get("sensitive", True) is True
+    assert not r.dump("typed").has(type="GtkLabel", text=text), "typing again clears it"
+    assert not r.warnings()
+
+
+def test_add_phone_without_an_answer_is_logged(privacy_program, gcc_world):
+    securecall(gcc_world, replies={"AddKey": {"error": "org.freedesktop.DBus.Error.Failed", "message": "db"}})
+    r = gcc_world.run(privacy_program, [*add_steps("+4915550009", OTHER_KEY), click(**ADD),
+                                        wait_for(type="GtkLabel", text="The phone could not be added")])
+    assert [m["message"] for m in r.warnings()] == ["Cannot add the phone: db"]
+
+
+def test_add_phone_cancelled_adds_nothing(privacy_program, gcc_world):
+    securecall(gcc_world)
+    gcc_world.run(privacy_program, [*add_steps("+4915550009", OTHER_KEY),
+                                    click(type="GtkButton", text="Cancel"), wait_for(gone=True, **ADD_DIALOG)])
+    assert calls(gcc_world, "AddKey") == []
+
+
+def test_add_phone_closed_before_the_answer(privacy_program, gcc_world):
+    securecall(gcc_world, replies={"AddKey": {"delay_ms": 400, "error": "org.pocketarch.SecureCall1.Error.BadKey",
+                                              "message": "no"}})
+    r = gcc_world.run(privacy_program, [*add_steps("+4915550009", OTHER_KEY), click(**ADD),
+                                        call("drop_group"), settle(800), dump("s")])
+    assert not r.dump("s").has(**ADD_DIALOG)
+    assert not r.warnings()
+
+
+def test_scan_code_opens_the_camera(privacy_program, gcc_world):
+    gcc_world.fake_bin.stub("snapshot")
+    (gcc_world.data_dir / "applications" / "org.gnome.Snapshot.desktop").write_text(
+        "[Desktop Entry]\nType=Application\nName=Camera\n"
+        f"Exec={gcc_world.fake_bin.path / 'snapshot'}\n")
+    securecall(gcc_world)
+    gcc_world.run(privacy_program, [*add_steps(), click(type="AdwButtonRow", text="Scan Code"), settle(500)])
+    assert gcc_world.fake_bin.calls("snapshot") == [[]]
+
+
+def test_without_a_camera_no_scan(privacy_program, gcc_world):
+    """Not installed, or its program is gone"""
+    (gcc_world.data_dir / "applications" / "org.gnome.Snapshot.desktop").write_text(
+        "[Desktop Entry]\nType=Application\nName=Camera\nExec=/nonexistent/snapshot\n")
+    securecall(gcc_world)
+    r = gcc_world.run(privacy_program, [*add_steps(), dump("s")])
+    assert not r.dump("s").has(type="AdwButtonRow", text="Scan Code")
+
+
+def test_a_scanned_key_before_the_service_answers(privacy_program, gcc_world):
+    """The link opens Settings: the page is there before the service answered"""
+    securecall(gcc_world)
+    r = gcc_world.run(privacy_program, [wait_for(**ADD_DIALOG), dump("s")], params={"open": f" {OTHER_KEY}\n"})
+    s = r.dump("s")
+    assert s.one(**KEY_ENTRY)["value"] == OTHER_KEY
+    assert s.one(**ADD).get("sensitive", True) is False, "the number is still to be typed"
+
+
+def test_a_scanned_key_goes_into_the_dialog_that_is_open(privacy_program, gcc_world):
+    securecall(gcc_world)
+    r = gcc_world.run(privacy_program, [*add_steps("+4915550009"), call("open_key", OTHER_KEY), dump("s")])
+    s = r.dump("s")
+    assert len(s.find(**ADD_DIALOG)) == 1
+    assert s.one(**NUMBER)["value"] == "+4915550009"
+    assert s.one(**KEY_ENTRY)["value"] == OTHER_KEY
+
+
+def test_other_texts_are_not_keys(privacy_program, gcc_world):
+    securecall(gcc_world)
+    r = gcc_world.run(privacy_program, [wait_for(**GROUP), call("open_key", "location", label="subpage"),
+                                        call("open_key", "pocketarch-keys", label="almost"), settle(200),
+                                        call("drop_group"), call("open_key", OTHER_KEY, label="gone"), dump("s")])
+    assert r.value("subpage") is False
+    assert r.value("almost") is False
+    assert r.value("gone") is False
+    assert not r.dump("s").has(**ADD_DIALOG)
 
 
 def test_known_phones_with_their_state(privacy_program, gcc_world):
@@ -431,3 +592,148 @@ def test_odd_signal_is_ignored(privacy_program, gcc_world):
         settle(300), dump("s")])
     assert r.dump("s").one(**HIDE)["active"] is False
     assert not r.warnings()
+
+
+# ------------------------------------------------------------------ the link of a scanned key
+
+PARAMETERS_HARNESS = r'''
+#include <glib-object.h>
+#include <stdio.h>
+
+/* CcPanel as far as the Privacy panel's parameters go: a subpage by name */
+typedef struct { GObject parent; } CcPanel;
+typedef struct { GObjectClass parent; } CcPanelClass;
+G_DEFINE_TYPE (CcPanel, cc_panel, G_TYPE_OBJECT)
+static void
+panel_set (GObject *o, guint id, const GValue *v, GParamSpec *p)
+{
+    GVariant *params = g_value_get_variant (v);
+    g_autoptr(GVariant) first = NULL;
+
+    if (params == NULL || g_variant_n_children (params) == 0) {
+        printf ("no subpage\n");
+        return;
+    }
+    g_variant_get_child (params, 0, "v", &first);
+    printf ("subpage %s\n", g_variant_get_string (first, NULL));
+}
+static void cc_panel_init (CcPanel *self) {}
+static void
+cc_panel_class_init (CcPanelClass *klass)
+{
+    G_OBJECT_CLASS (klass)->set_property = panel_set;
+    g_object_class_install_property (G_OBJECT_CLASS (klass), 7,
+        g_param_spec_variant ("parameters", NULL, NULL, G_VARIANT_TYPE ("av"), NULL, G_PARAM_WRITABLE));
+}
+
+typedef struct { CcPanel parent; gpointer privacy_page; } CcPrivacyPanel;
+typedef struct { CcPanelClass parent; } CcPrivacyPanelClass;
+static GType cc_privacy_panel_get_type (void);
+#define CC_PRIVACY_PANEL(o) ((CcPrivacyPanel *) (o))
+static gpointer cc_privacy_panel_parent_class;
+
+static gboolean
+cc_plinius_securecall_open_key (gpointer page, const char *text)
+{
+    gboolean key = g_str_has_prefix (text, "pocketarch-key:");
+
+    printf ("open_key %s %s\n", text, key ? "taken" : "not a key");
+    return key;
+}
+
+@ENUM@
+@SET_PROPERTY@
+
+static void cc_privacy_panel_init (CcPrivacyPanel *self) {}
+static void
+cc_privacy_panel_class_init (CcPrivacyPanelClass *klass)
+{
+    GObjectClass *object_class = G_OBJECT_CLASS (klass);
+
+    cc_privacy_panel_parent_class = g_type_class_peek_parent (klass);
+@OVERRIDE@
+}
+G_DEFINE_TYPE (CcPrivacyPanel, cc_privacy_panel_x, cc_panel_get_type ())
+static GType cc_privacy_panel_get_type (void) { return cc_privacy_panel_x_get_type (); }
+static void cc_privacy_panel_x_init (CcPrivacyPanel *self) { cc_privacy_panel_init (self); }
+static void cc_privacy_panel_x_class_init (CcPrivacyPanelClass *klass) { cc_privacy_panel_class_init (klass); }
+
+int
+main (int argc, char **argv)
+{
+    GVariantBuilder b;
+
+    g_variant_builder_init (&b, G_VARIANT_TYPE ("av"));
+    for (int i = 1; i < argc; i++)
+        g_variant_builder_add (&b, "v", g_variant_new_string (argv[i]));
+    g_object_unref (g_object_new (cc_privacy_panel_get_type (), "parameters", g_variant_builder_end (&b), NULL));
+    return 0;
+}
+'''
+
+
+def function(text, signature):
+    """One function of a C file, from its signature to the brace that closes it"""
+    start = text.index(signature)
+    depth = 0
+    for i in range(text.index("{", start), len(text)):
+        depth += {"{": 1, "}": -1}.get(text[i], 0)
+        if text[i] == "}" and not depth:
+            return text[start:i + 1]
+    raise AssertionError(f"{signature} does not end")
+
+
+def block(text, start, end):
+    i = text.index(start)
+    return text[i:text.index(end, i) + len(end)]
+
+
+@pytest.fixture(scope="module")
+def parameters_program(gcc_session, tmp_path_factory):
+    from conftest import compile_c
+
+    source = (gcc_session.tree.root / "panels" / "privacy" / "cc-privacy-panel.c").read_text()
+    init = function(source, "static void\ncc_privacy_panel_class_init (CcPrivacyPanelClass *klass)")
+    override = "\n".join(line for line in init.splitlines()
+                         if "set_property" in line or "override_property" in line)
+    d = tmp_path_factory.mktemp("privacy-parameters")
+    text = (PARAMETERS_HARNESS
+            .replace("@ENUM@", block(source, "enum {\n    PROP_0,", "};"))
+            .replace("@SET_PROPERTY@", function(source, "static void\ncc_privacy_panel_set_property ("))
+            .replace("@OVERRIDE@", override))
+    (d / "parameters.c").write_text(text)
+    return compile_c(d / "parameters", [d / "parameters.c"], pkgs=("gobject-2.0",))
+
+
+def parameters(program, *args):
+    import subprocess
+    r = subprocess.run([str(program), *args], capture_output=True, text=True, timeout=10)
+    assert r.returncode == 0 and not r.stderr, r.stderr
+    return r.stdout.splitlines()
+
+
+def test_a_scanned_key_s_link_opens_add_phone(parameters_program):
+    """gnome-control-center privacy pocketarch-key:...: the key goes to the group, not to CcPanel"""
+    assert parameters(parameters_program, OTHER_KEY) == [f"open_key {OTHER_KEY} taken"]
+
+
+def test_other_parameters_of_the_privacy_panel_name_a_subpage_as_before(parameters_program):
+    assert parameters(parameters_program, "location") == ["open_key location not a key", "subpage location"]
+    # Nothing given: nothing to show, as before
+    assert parameters(parameters_program) == ["no subpage"]
+
+
+def test_the_link_of_a_key_opens_settings(gcc_session):
+    """The camera app opens the code's link with the app for its scheme: this one"""
+    entry = (PKG / "pocketarch-gnome-control-center" / "pocketarch-key-handler.desktop").read_text()
+    lines = dict(line.split("=", 1) for line in entry.splitlines() if "=" in line)
+    assert lines["MimeType"] == "x-scheme-handler/pocketarch-key;"
+    assert lines["Exec"] == "gnome-control-center privacy %u"
+    assert lines["NoDisplay"] == "true"
+    pkgbuild = (PKG / "pocketarch-gnome-control-center" / "PKGBUILD").read_text()
+    assert 'install -Dm644 pocketarch-key-handler.desktop -t "$pkgdir/usr/share/applications"' in pkgbuild
+    for lang in ("de", "es", "fr", "it", "nl", "pl", "pt", "ru"):
+        assert f"Name[{lang}]" in lines and f"Comment[{lang}]" in lines, lang
+    # The QR code is drawn by gnome-desktop's widget, which the panel links
+    meson = (gcc_session.tree.root / "panels" / "privacy" / "meson.build").read_text()
+    assert "gnome_qr_gtk_dep," in meson

@@ -1,0 +1,4063 @@
+From 0d1d2e14530993405b983d9c41d58020fb55fb6f Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 21:37:36 +0100
+Subject: [PATCH] call-display: Take a changed key and compare symbols
+
+An encrypted call is only as good as the key of the other phone. The
+display said once that the key changed, and the call went on encrypted
+with the new one anyway; nothing showed whether a key had ever been
+checked, and there was no way to check it.
+
+A changed key now holds the call back unencrypted: the line says so in
+the warning color, and a tap on Encrypt asks whether to use the new key
+and why that matters. A key the person no longer trusts greys the button
+out and says why (the new CuiCallSecureState UNTRUSTED).
+
+Once a call is encrypted the line says whether the key is verified, with
+a button "Compare Symbols" while it is not. Both phones then show the
+same seven symbols unless someone sits in the middle; a dialog shows
+them and asks whether they match. It opens by itself when the other
+phone asks, waits for it, and goes when there is nothing left to
+compare. Symbols that differ are said in the warning color.
+
+The symbols are the 64 emoji of Matrix's emoji verification, with their
+names in the dialog.
+
+CuiCall gets get_secure_verified(), get_compare(), get_symbols() and
+secure_action(), all optional; secure-changed covers them as well.
+---
+ po/de.po                | 404 +++++++++++++++++++++++++++++++++++++++-
+ po/es.po                | 404 +++++++++++++++++++++++++++++++++++++++-
+ po/fr.po                | 404 +++++++++++++++++++++++++++++++++++++++-
+ po/it.po                | 404 +++++++++++++++++++++++++++++++++++++++-
+ po/nl.po                | 404 +++++++++++++++++++++++++++++++++++++++-
+ po/pl.po                | 404 +++++++++++++++++++++++++++++++++++++++-
+ po/pt.po                | 404 +++++++++++++++++++++++++++++++++++++++-
+ po/ru.po                | 404 +++++++++++++++++++++++++++++++++++++++-
+ src/cui-call-display.c  | 342 ++++++++++++++++++++++++++++++++--
+ src/cui-call-display.ui |  11 ++
+ src/cui-call.c          |  75 +++++++-
+ src/cui-call.h          |  51 ++++-
+ src/style.css           |   5 +
+ 13 files changed, 3671 insertions(+), 45 deletions(-)
+
+diff --git a/po/de.po b/po/de.po
+index a4d06ce..f1c689a 100644
+--- a/po/de.po
++++ b/po/de.po
+@@ -118,10 +118,6 @@ msgstr "Verschlüsselung wird versucht…"
+ msgid "Setting up an encrypted connection…"
+ msgstr "Verschlüsselte Verbindung wird aufgebaut…"
+ 
+-#: src/cui-call-display.c
+-msgid "The other phone's key changed since the last call"
+-msgstr "Der Schlüssel des anderen Telefons hat sich seit dem letzten Anruf geändert"
+-
+ #: src/cui-call-display.c
+ msgid "Encryption not possible: the other phone is not a PocketArch phone or did not accept"
+ msgstr "Verschlüsselung nicht möglich: Das andere Telefon ist kein PocketArch-Telefon oder hat nicht angenommen"
+@@ -174,3 +170,403 @@ msgstr "Die verschlüsselte Verbindung kam nicht zustande"
+ 
+ #~ msgid "Key pad"
+ #~ msgstr "Nummernblock"
++
++#: src/cui-call-display.c
++msgid "The other phone asks to compare symbols"
++msgstr "Das andere Telefon möchte Symbole vergleichen"
++
++#: src/cui-call-display.c
++msgid "Comparing symbols – waiting for the other phone…"
++msgstr "Symbolvergleich – warten auf das andere Telefon…"
++
++#: src/cui-call-display.c
++msgid "Compare the symbols with the other person"
++msgstr "Die Symbole mit der anderen Person vergleichen"
++
++#: src/cui-call-display.c
++msgid "The symbols differed: someone may be listening in. The key is no longer trusted"
++msgstr "Die Symbole waren verschieden: Jemand könnte mithören. Dem Schlüssel wird nicht mehr vertraut"
++
++#: src/cui-call-display.c
++msgid "Comparing symbols did not work out"
++msgstr "Der Symbolvergleich hat nicht geklappt"
++
++#: src/cui-call-display.c
++msgid "Key verified"
++msgstr "Schlüssel geprüft"
++
++#: src/cui-call-display.c
++msgid "Key not verified"
++msgstr "Schlüssel nicht geprüft"
++
++#: src/cui-call-display.c
++msgid "The other phone's key changed – answer, then tap Encrypt to check it"
++msgstr "Der Schlüssel des anderen Telefons hat sich geändert – annehmen, dann zum Prüfen „Verschlüsseln“ tippen"
++
++#: src/cui-call-display.c
++msgid "The other phone's key changed – tap Encrypt to check it"
++msgstr "Der Schlüssel des anderen Telefons hat sich geändert – zum Prüfen „Verschlüsseln“ tippen"
++
++#: src/cui-call-display.c
++msgid "Not encrypted: you no longer trust this phone's key"
++msgstr "Nicht verschlüsselt: Dem Schlüssel dieses Telefons wird nicht mehr vertraut"
++
++#: src/cui-call-display.c
++msgid "Use the New Key?"
++msgstr "Neuen Schlüssel verwenden?"
++
++#: src/cui-call-display.c
++msgid "The other phone has another key than in earlier calls. That happens when it was set up anew – or when someone else's phone answers in its place. Use the new key only if you know why it changed, and compare symbols in the encrypted call."
++msgstr "Das andere Telefon hat einen anderen Schlüssel als bei früheren Anrufen. Das passiert, wenn es neu eingerichtet wurde – oder wenn ein fremdes Telefon an seiner Stelle antwortet. Den neuen Schlüssel nur verwenden, wenn der Grund für die Änderung bekannt ist, und im verschlüsselten Anruf die Symbole vergleichen."
++
++#: src/cui-call-display.c
++msgid "Cancel"
++msgstr "Abbrechen"
++
++#: src/cui-call-display.c
++msgid "Use New Key"
++msgstr "Neuen Schlüssel verwenden"
++
++#: src/cui-call-display.ui
++msgid "Compare Symbols"
++msgstr "Symbole vergleichen"
++
++#: src/cui-call-display.c
++msgid "Close"
++msgstr "Schließen"
++
++#: src/cui-call-display.c
++msgid "They Differ"
++msgstr "Verschieden"
++
++#: src/cui-call-display.c
++msgid "They Match"
++msgstr "Stimmen überein"
++
++#: src/cui-call-display.c
++msgid "Read them out to each other. Do both phones show the same symbols, in the same order?"
++msgstr "Gegenseitig vorlesen: Zeigen beide Telefone dieselben Symbole in derselben Reihenfolge?"
++
++#: src/cui-call-display.c
++msgid "Waiting for the other phone…"
++msgstr "Warten auf das andere Telefon…"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Dog"
++msgstr "Hund"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Cat"
++msgstr "Katze"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Lion"
++msgstr "Löwe"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Horse"
++msgstr "Pferd"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Unicorn"
++msgstr "Einhorn"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Pig"
++msgstr "Schwein"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Elephant"
++msgstr "Elefant"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Rabbit"
++msgstr "Hase"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Panda"
++msgstr "Panda"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Rooster"
++msgstr "Hahn"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Penguin"
++msgstr "Pinguin"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Turtle"
++msgstr "Schildkröte"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Fish"
++msgstr "Fisch"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Octopus"
++msgstr "Oktopus"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Butterfly"
++msgstr "Schmetterling"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Flower"
++msgstr "Blume"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Tree"
++msgstr "Baum"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Cactus"
++msgstr "Kaktus"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Mushroom"
++msgstr "Pilz"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Globe"
++msgstr "Globus"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Moon"
++msgstr "Mond"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Cloud"
++msgstr "Wolke"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Fire"
++msgstr "Feuer"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Banana"
++msgstr "Banane"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Apple"
++msgstr "Apfel"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Strawberry"
++msgstr "Erdbeere"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Corn"
++msgstr "Mais"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Pizza"
++msgstr "Pizza"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Cake"
++msgstr "Kuchen"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Heart"
++msgstr "Herz"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Smiley"
++msgstr "Smiley"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Robot"
++msgstr "Roboter"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Hat"
++msgstr "Hut"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Glasses"
++msgstr "Brille"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Spanner"
++msgstr "Schraubenschlüssel"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Santa"
++msgstr "Weihnachtsmann"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Thumbs Up"
++msgstr "Daumen hoch"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Umbrella"
++msgstr "Regenschirm"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Hourglass"
++msgstr "Sanduhr"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Clock"
++msgstr "Wecker"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Gift"
++msgstr "Geschenk"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Light Bulb"
++msgstr "Glühbirne"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Book"
++msgstr "Buch"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Pencil"
++msgstr "Stift"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Paperclip"
++msgstr "Büroklammer"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Scissors"
++msgstr "Schere"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Lock"
++msgstr "Schloss"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Key"
++msgstr "Schlüssel"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Hammer"
++msgstr "Hammer"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Telephone"
++msgstr "Telefon"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Flag"
++msgstr "Flagge"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Train"
++msgstr "Zug"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Bicycle"
++msgstr "Fahrrad"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Aeroplane"
++msgstr "Flugzeug"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Rocket"
++msgstr "Rakete"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Trophy"
++msgstr "Pokal"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Ball"
++msgstr "Ball"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Guitar"
++msgstr "Gitarre"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Trumpet"
++msgstr "Trompete"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Bell"
++msgstr "Glocke"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Anchor"
++msgstr "Anker"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Headphones"
++msgstr "Kopfhörer"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Folder"
++msgstr "Ordner"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Pin"
++msgstr "Stecknadel"
+diff --git a/po/es.po b/po/es.po
+index 61f8da5..b87ee7e 100644
+--- a/po/es.po
++++ b/po/es.po
+@@ -121,10 +121,6 @@ msgstr "Intentando cifrar…"
+ msgid "Setting up an encrypted connection…"
+ msgstr "Estableciendo una conexión cifrada…"
+ 
+-#: src/cui-call-display.c
+-msgid "The other phone's key changed since the last call"
+-msgstr "La clave del otro teléfono ha cambiado desde la última llamada"
+-
+ #: src/cui-call-display.c
+ msgid "Encryption not possible: the other phone is not a PocketArch phone or did not accept"
+ msgstr "No es posible cifrar: el otro teléfono no es un teléfono PocketArch o no aceptó"
+@@ -138,3 +134,403 @@ msgstr "No se pudo establecer la conexión cifrada"
+ 
+ #~ msgid "Hide the dial pad"
+ #~ msgstr "Esconder teclado"
++
++#: src/cui-call-display.c
++msgid "The other phone asks to compare symbols"
++msgstr "El otro teléfono pide comparar símbolos"
++
++#: src/cui-call-display.c
++msgid "Comparing symbols – waiting for the other phone…"
++msgstr "Comparando símbolos: esperando al otro teléfono…"
++
++#: src/cui-call-display.c
++msgid "Compare the symbols with the other person"
++msgstr "Compare los símbolos con la otra persona"
++
++#: src/cui-call-display.c
++msgid "The symbols differed: someone may be listening in. The key is no longer trusted"
++msgstr "Los símbolos eran distintos: alguien podría estar escuchando. Ya no se confía en la clave"
++
++#: src/cui-call-display.c
++msgid "Comparing symbols did not work out"
++msgstr "La comparación de símbolos no salió bien"
++
++#: src/cui-call-display.c
++msgid "Key verified"
++msgstr "Clave verificada"
++
++#: src/cui-call-display.c
++msgid "Key not verified"
++msgstr "Clave no verificada"
++
++#: src/cui-call-display.c
++msgid "The other phone's key changed – answer, then tap Encrypt to check it"
++msgstr "La clave del otro teléfono ha cambiado: conteste y luego toque «Cifrar» para comprobarla"
++
++#: src/cui-call-display.c
++msgid "The other phone's key changed – tap Encrypt to check it"
++msgstr "La clave del otro teléfono ha cambiado: toque «Cifrar» para comprobarla"
++
++#: src/cui-call-display.c
++msgid "Not encrypted: you no longer trust this phone's key"
++msgstr "Sin cifrar: ya no se confía en la clave de este teléfono"
++
++#: src/cui-call-display.c
++msgid "Use the New Key?"
++msgstr "¿Usar la clave nueva?"
++
++#: src/cui-call-display.c
++msgid "The other phone has another key than in earlier calls. That happens when it was set up anew – or when someone else's phone answers in its place. Use the new key only if you know why it changed, and compare symbols in the encrypted call."
++msgstr "El otro teléfono tiene una clave distinta a la de llamadas anteriores. Eso ocurre cuando se ha configurado de nuevo, o cuando el teléfono de otra persona responde en su lugar. Use la clave nueva solo si sabe por qué ha cambiado, y compare los símbolos en la llamada cifrada."
++
++#: src/cui-call-display.c
++msgid "Cancel"
++msgstr "Cancelar"
++
++#: src/cui-call-display.c
++msgid "Use New Key"
++msgstr "Usar clave nueva"
++
++#: src/cui-call-display.ui
++msgid "Compare Symbols"
++msgstr "Comparar símbolos"
++
++#: src/cui-call-display.c
++msgid "Close"
++msgstr "Cerrar"
++
++#: src/cui-call-display.c
++msgid "They Differ"
++msgstr "Son distintos"
++
++#: src/cui-call-display.c
++msgid "They Match"
++msgstr "Coinciden"
++
++#: src/cui-call-display.c
++msgid "Read them out to each other. Do both phones show the same symbols, in the same order?"
++msgstr "Léanselos el uno al otro. ¿Muestran ambos teléfonos los mismos símbolos, en el mismo orden?"
++
++#: src/cui-call-display.c
++msgid "Waiting for the other phone…"
++msgstr "Esperando al otro teléfono…"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Dog"
++msgstr "Perro"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Cat"
++msgstr "Gato"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Lion"
++msgstr "León"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Horse"
++msgstr "Caballo"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Unicorn"
++msgstr "Unicornio"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Pig"
++msgstr "Cerdo"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Elephant"
++msgstr "Elefante"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Rabbit"
++msgstr "Conejo"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Panda"
++msgstr "Panda"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Rooster"
++msgstr "Gallo"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Penguin"
++msgstr "Pingüino"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Turtle"
++msgstr "Tortuga"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Fish"
++msgstr "Pez"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Octopus"
++msgstr "Pulpo"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Butterfly"
++msgstr "Mariposa"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Flower"
++msgstr "Flor"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Tree"
++msgstr "Árbol"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Cactus"
++msgstr "Cactus"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Mushroom"
++msgstr "Seta"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Globe"
++msgstr "Mundo"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Moon"
++msgstr "Luna"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Cloud"
++msgstr "Nube"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Fire"
++msgstr "Fuego"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Banana"
++msgstr "Plátano"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Apple"
++msgstr "Manzana"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Strawberry"
++msgstr "Fresa"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Corn"
++msgstr "Maíz"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Pizza"
++msgstr "Pizza"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Cake"
++msgstr "Tarta"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Heart"
++msgstr "Corazón"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Smiley"
++msgstr "Emoticono"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Robot"
++msgstr "Robot"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Hat"
++msgstr "Sombrero"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Glasses"
++msgstr "Gafas"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Spanner"
++msgstr "Llave inglesa"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Santa"
++msgstr "Papá Noel"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Thumbs Up"
++msgstr "Pulgar arriba"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Umbrella"
++msgstr "Paraguas"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Hourglass"
++msgstr "Reloj de arena"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Clock"
++msgstr "Despertador"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Gift"
++msgstr "Regalo"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Light Bulb"
++msgstr "Bombilla"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Book"
++msgstr "Libro"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Pencil"
++msgstr "Lápiz"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Paperclip"
++msgstr "Clip"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Scissors"
++msgstr "Tijeras"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Lock"
++msgstr "Candado"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Key"
++msgstr "Llave"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Hammer"
++msgstr "Martillo"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Telephone"
++msgstr "Teléfono"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Flag"
++msgstr "Bandera"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Train"
++msgstr "Tren"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Bicycle"
++msgstr "Bicicleta"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Aeroplane"
++msgstr "Avión"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Rocket"
++msgstr "Cohete"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Trophy"
++msgstr "Trofeo"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Ball"
++msgstr "Balón"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Guitar"
++msgstr "Guitarra"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Trumpet"
++msgstr "Trompeta"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Bell"
++msgstr "Campana"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Anchor"
++msgstr "Ancla"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Headphones"
++msgstr "Auriculares"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Folder"
++msgstr "Carpeta"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Pin"
++msgstr "Chincheta"
+diff --git a/po/fr.po b/po/fr.po
+index 62e4133..6b54d02 100644
+--- a/po/fr.po
++++ b/po/fr.po
+@@ -113,10 +113,6 @@ msgstr "Tentative de chiffrement…"
+ msgid "Setting up an encrypted connection…"
+ msgstr "Établissement d’une connexion chiffrée…"
+ 
+-#: src/cui-call-display.c
+-msgid "The other phone's key changed since the last call"
+-msgstr "La clé de l’autre téléphone a changé depuis le dernier appel"
+-
+ #: src/cui-call-display.c
+ msgid "Encryption not possible: the other phone is not a PocketArch phone or did not accept"
+ msgstr "Chiffrement impossible : l’autre téléphone n’est pas un téléphone PocketArch ou n’a pas accepté"
+@@ -124,3 +120,403 @@ msgstr "Chiffrement impossible : l’autre téléphone n’est pas un téléphon
+ #: src/cui-call-display.c
+ msgid "The encrypted connection did not come about"
+ msgstr "La connexion chiffrée n’a pas abouti"
++
++#: src/cui-call-display.c
++msgid "The other phone asks to compare symbols"
++msgstr "L’autre téléphone demande de comparer les symboles"
++
++#: src/cui-call-display.c
++msgid "Comparing symbols – waiting for the other phone…"
++msgstr "Comparaison des symboles – en attente de l’autre téléphone…"
++
++#: src/cui-call-display.c
++msgid "Compare the symbols with the other person"
++msgstr "Comparez les symboles avec l’autre personne"
++
++#: src/cui-call-display.c
++msgid "The symbols differed: someone may be listening in. The key is no longer trusted"
++msgstr "Les symboles différaient : quelqu’un pourrait écouter. La clé n’est plus considérée comme fiable"
++
++#: src/cui-call-display.c
++msgid "Comparing symbols did not work out"
++msgstr "La comparaison des symboles n’a pas abouti"
++
++#: src/cui-call-display.c
++msgid "Key verified"
++msgstr "Clé vérifiée"
++
++#: src/cui-call-display.c
++msgid "Key not verified"
++msgstr "Clé non vérifiée"
++
++#: src/cui-call-display.c
++msgid "The other phone's key changed – answer, then tap Encrypt to check it"
++msgstr "La clé de l’autre téléphone a changé – répondez, puis touchez « Chiffrer » pour la vérifier"
++
++#: src/cui-call-display.c
++msgid "The other phone's key changed – tap Encrypt to check it"
++msgstr "La clé de l’autre téléphone a changé – touchez « Chiffrer » pour la vérifier"
++
++#: src/cui-call-display.c
++msgid "Not encrypted: you no longer trust this phone's key"
++msgstr "Non chiffré : vous ne faites plus confiance à la clé de ce téléphone"
++
++#: src/cui-call-display.c
++msgid "Use the New Key?"
++msgstr "Utiliser la nouvelle clé ?"
++
++#: src/cui-call-display.c
++msgid "The other phone has another key than in earlier calls. That happens when it was set up anew – or when someone else's phone answers in its place. Use the new key only if you know why it changed, and compare symbols in the encrypted call."
++msgstr "L’autre téléphone a une autre clé que lors des appels précédents. Cela arrive quand il a été réinstallé – ou quand le téléphone de quelqu’un d’autre répond à sa place. N’utilisez la nouvelle clé que si vous savez pourquoi elle a changé, et comparez les symboles pendant l’appel chiffré."
++
++#: src/cui-call-display.c
++msgid "Cancel"
++msgstr "Annuler"
++
++#: src/cui-call-display.c
++msgid "Use New Key"
++msgstr "Utiliser la nouvelle clé"
++
++#: src/cui-call-display.ui
++msgid "Compare Symbols"
++msgstr "Comparer les symboles"
++
++#: src/cui-call-display.c
++msgid "Close"
++msgstr "Fermer"
++
++#: src/cui-call-display.c
++msgid "They Differ"
++msgstr "Ils diffèrent"
++
++#: src/cui-call-display.c
++msgid "They Match"
++msgstr "Ils correspondent"
++
++#: src/cui-call-display.c
++msgid "Read them out to each other. Do both phones show the same symbols, in the same order?"
++msgstr "Lisez-les l’un à l’autre. Les deux téléphones affichent-ils les mêmes symboles, dans le même ordre ?"
++
++#: src/cui-call-display.c
++msgid "Waiting for the other phone…"
++msgstr "En attente de l’autre téléphone…"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Dog"
++msgstr "Chien"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Cat"
++msgstr "Chat"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Lion"
++msgstr "Lion"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Horse"
++msgstr "Cheval"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Unicorn"
++msgstr "Licorne"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Pig"
++msgstr "Cochon"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Elephant"
++msgstr "Éléphant"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Rabbit"
++msgstr "Lapin"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Panda"
++msgstr "Panda"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Rooster"
++msgstr "Coq"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Penguin"
++msgstr "Pingouin"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Turtle"
++msgstr "Tortue"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Fish"
++msgstr "Poisson"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Octopus"
++msgstr "Pieuvre"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Butterfly"
++msgstr "Papillon"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Flower"
++msgstr "Fleur"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Tree"
++msgstr "Arbre"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Cactus"
++msgstr "Cactus"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Mushroom"
++msgstr "Champignon"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Globe"
++msgstr "Globe"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Moon"
++msgstr "Lune"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Cloud"
++msgstr "Nuage"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Fire"
++msgstr "Feu"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Banana"
++msgstr "Banane"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Apple"
++msgstr "Pomme"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Strawberry"
++msgstr "Fraise"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Corn"
++msgstr "Maïs"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Pizza"
++msgstr "Pizza"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Cake"
++msgstr "Gâteau"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Heart"
++msgstr "Cœur"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Smiley"
++msgstr "Smiley"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Robot"
++msgstr "Robot"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Hat"
++msgstr "Chapeau"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Glasses"
++msgstr "Lunettes"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Spanner"
++msgstr "Clé à molette"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Santa"
++msgstr "Père Noël"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Thumbs Up"
++msgstr "Pouce levé"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Umbrella"
++msgstr "Parapluie"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Hourglass"
++msgstr "Sablier"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Clock"
++msgstr "Réveil"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Gift"
++msgstr "Cadeau"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Light Bulb"
++msgstr "Ampoule"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Book"
++msgstr "Livre"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Pencil"
++msgstr "Crayon"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Paperclip"
++msgstr "Trombone"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Scissors"
++msgstr "Ciseaux"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Lock"
++msgstr "Cadenas"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Key"
++msgstr "Clé"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Hammer"
++msgstr "Marteau"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Telephone"
++msgstr "Téléphone"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Flag"
++msgstr "Drapeau"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Train"
++msgstr "Train"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Bicycle"
++msgstr "Vélo"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Aeroplane"
++msgstr "Avion"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Rocket"
++msgstr "Fusée"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Trophy"
++msgstr "Trophée"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Ball"
++msgstr "Ballon"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Guitar"
++msgstr "Guitare"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Trumpet"
++msgstr "Trompette"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Bell"
++msgstr "Cloche"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Anchor"
++msgstr "Ancre"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Headphones"
++msgstr "Casque"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Folder"
++msgstr "Dossier"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Pin"
++msgstr "Punaise"
+diff --git a/po/it.po b/po/it.po
+index 9fae70b..7ca3f5f 100644
+--- a/po/it.po
++++ b/po/it.po
+@@ -71,10 +71,6 @@ msgstr "Tentativo di cifratura…"
+ msgid "Setting up an encrypted connection…"
+ msgstr "Connessione cifrata in corso…"
+ 
+-#: src/cui-call-display.c
+-msgid "The other phone's key changed since the last call"
+-msgstr "La chiave dell'altro telefono è cambiata dall'ultima chiamata"
+-
+ #: src/cui-call-display.c
+ msgid "Encryption not possible: the other phone is not a PocketArch phone or did not accept"
+ msgstr "Cifratura non possibile: l'altro telefono non è un telefono PocketArch o non ha accettato"
+@@ -82,3 +78,403 @@ msgstr "Cifratura non possibile: l'altro telefono non è un telefono PocketArch
+ #: src/cui-call-display.c
+ msgid "The encrypted connection did not come about"
+ msgstr "La connessione cifrata non è riuscita"
++
++#: src/cui-call-display.c
++msgid "The other phone asks to compare symbols"
++msgstr "L'altro telefono chiede di confrontare i simboli"
++
++#: src/cui-call-display.c
++msgid "Comparing symbols – waiting for the other phone…"
++msgstr "Confronto dei simboli – in attesa dell'altro telefono…"
++
++#: src/cui-call-display.c
++msgid "Compare the symbols with the other person"
++msgstr "Confronta i simboli con l'altra persona"
++
++#: src/cui-call-display.c
++msgid "The symbols differed: someone may be listening in. The key is no longer trusted"
++msgstr "I simboli erano diversi: qualcuno potrebbe ascoltare. La chiave non è più considerata affidabile"
++
++#: src/cui-call-display.c
++msgid "Comparing symbols did not work out"
++msgstr "Il confronto dei simboli non è riuscito"
++
++#: src/cui-call-display.c
++msgid "Key verified"
++msgstr "Chiave verificata"
++
++#: src/cui-call-display.c
++msgid "Key not verified"
++msgstr "Chiave non verificata"
++
++#: src/cui-call-display.c
++msgid "The other phone's key changed – answer, then tap Encrypt to check it"
++msgstr "La chiave dell'altro telefono è cambiata – rispondi, poi tocca «Cifra» per verificarla"
++
++#: src/cui-call-display.c
++msgid "The other phone's key changed – tap Encrypt to check it"
++msgstr "La chiave dell'altro telefono è cambiata – tocca «Cifra» per verificarla"
++
++#: src/cui-call-display.c
++msgid "Not encrypted: you no longer trust this phone's key"
++msgstr "Non cifrata: non ti fidi più della chiave di questo telefono"
++
++#: src/cui-call-display.c
++msgid "Use the New Key?"
++msgstr "Usare la nuova chiave?"
++
++#: src/cui-call-display.c
++msgid "The other phone has another key than in earlier calls. That happens when it was set up anew – or when someone else's phone answers in its place. Use the new key only if you know why it changed, and compare symbols in the encrypted call."
++msgstr "L'altro telefono ha una chiave diversa rispetto alle chiamate precedenti. Succede quando è stato configurato da capo, oppure quando il telefono di qualcun altro risponde al suo posto. Usa la nuova chiave solo se sai perché è cambiata, e confronta i simboli nella chiamata cifrata."
++
++#: src/cui-call-display.c
++msgid "Cancel"
++msgstr "Annulla"
++
++#: src/cui-call-display.c
++msgid "Use New Key"
++msgstr "Usa nuova chiave"
++
++#: src/cui-call-display.ui
++msgid "Compare Symbols"
++msgstr "Confronta simboli"
++
++#: src/cui-call-display.c
++msgid "Close"
++msgstr "Chiudi"
++
++#: src/cui-call-display.c
++msgid "They Differ"
++msgstr "Sono diversi"
++
++#: src/cui-call-display.c
++msgid "They Match"
++msgstr "Corrispondono"
++
++#: src/cui-call-display.c
++msgid "Read them out to each other. Do both phones show the same symbols, in the same order?"
++msgstr "Leggeteveli a vicenda. Entrambi i telefoni mostrano gli stessi simboli, nello stesso ordine?"
++
++#: src/cui-call-display.c
++msgid "Waiting for the other phone…"
++msgstr "In attesa dell'altro telefono…"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Dog"
++msgstr "Cane"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Cat"
++msgstr "Gatto"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Lion"
++msgstr "Leone"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Horse"
++msgstr "Cavallo"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Unicorn"
++msgstr "Unicorno"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Pig"
++msgstr "Maiale"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Elephant"
++msgstr "Elefante"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Rabbit"
++msgstr "Coniglio"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Panda"
++msgstr "Panda"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Rooster"
++msgstr "Gallo"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Penguin"
++msgstr "Pinguino"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Turtle"
++msgstr "Tartaruga"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Fish"
++msgstr "Pesce"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Octopus"
++msgstr "Polpo"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Butterfly"
++msgstr "Farfalla"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Flower"
++msgstr "Fiore"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Tree"
++msgstr "Albero"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Cactus"
++msgstr "Cactus"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Mushroom"
++msgstr "Fungo"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Globe"
++msgstr "Globo"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Moon"
++msgstr "Luna"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Cloud"
++msgstr "Nuvola"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Fire"
++msgstr "Fuoco"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Banana"
++msgstr "Banana"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Apple"
++msgstr "Mela"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Strawberry"
++msgstr "Fragola"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Corn"
++msgstr "Mais"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Pizza"
++msgstr "Pizza"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Cake"
++msgstr "Torta"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Heart"
++msgstr "Cuore"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Smiley"
++msgstr "Faccina"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Robot"
++msgstr "Robot"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Hat"
++msgstr "Cappello"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Glasses"
++msgstr "Occhiali"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Spanner"
++msgstr "Chiave inglese"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Santa"
++msgstr "Babbo Natale"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Thumbs Up"
++msgstr "Pollice in su"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Umbrella"
++msgstr "Ombrello"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Hourglass"
++msgstr "Clessidra"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Clock"
++msgstr "Sveglia"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Gift"
++msgstr "Regalo"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Light Bulb"
++msgstr "Lampadina"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Book"
++msgstr "Libro"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Pencil"
++msgstr "Matita"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Paperclip"
++msgstr "Graffetta"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Scissors"
++msgstr "Forbici"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Lock"
++msgstr "Lucchetto"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Key"
++msgstr "Chiave"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Hammer"
++msgstr "Martello"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Telephone"
++msgstr "Telefono"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Flag"
++msgstr "Bandiera"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Train"
++msgstr "Treno"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Bicycle"
++msgstr "Bicicletta"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Aeroplane"
++msgstr "Aereo"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Rocket"
++msgstr "Razzo"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Trophy"
++msgstr "Trofeo"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Ball"
++msgstr "Pallone"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Guitar"
++msgstr "Chitarra"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Trumpet"
++msgstr "Tromba"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Bell"
++msgstr "Campana"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Anchor"
++msgstr "Ancora"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Headphones"
++msgstr "Cuffie"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Folder"
++msgstr "Cartella"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Pin"
++msgstr "Puntina"
+diff --git a/po/nl.po b/po/nl.po
+index 636af9f..32c38d1 100644
+--- a/po/nl.po
++++ b/po/nl.po
+@@ -81,10 +81,6 @@ msgstr "Versleuteling wordt geprobeerd…"
+ msgid "Setting up an encrypted connection…"
+ msgstr "Versleutelde verbinding wordt opgezet…"
+ 
+-#: src/cui-call-display.c
+-msgid "The other phone's key changed since the last call"
+-msgstr "De sleutel van de andere telefoon is sinds het laatste gesprek veranderd"
+-
+ #: src/cui-call-display.c
+ msgid "Encryption not possible: the other phone is not a PocketArch phone or did not accept"
+ msgstr "Versleuteling niet mogelijk: de andere telefoon is geen PocketArch-telefoon of heeft niet geaccepteerd"
+@@ -173,3 +169,403 @@ msgstr "De versleutelde verbinding kwam niet tot stand"
+ 
+ #~ msgid "Key pad"
+ #~ msgstr "Toetsenblok"
++
++#: src/cui-call-display.c
++msgid "The other phone asks to compare symbols"
++msgstr "De andere telefoon vraagt om symbolen te vergelijken"
++
++#: src/cui-call-display.c
++msgid "Comparing symbols – waiting for the other phone…"
++msgstr "Symbolen vergelijken – wachten op de andere telefoon…"
++
++#: src/cui-call-display.c
++msgid "Compare the symbols with the other person"
++msgstr "Vergelijk de symbolen met de andere persoon"
++
++#: src/cui-call-display.c
++msgid "The symbols differed: someone may be listening in. The key is no longer trusted"
++msgstr "De symbolen verschilden: iemand luistert misschien mee. De sleutel wordt niet meer vertrouwd"
++
++#: src/cui-call-display.c
++msgid "Comparing symbols did not work out"
++msgstr "Het vergelijken van symbolen is niet gelukt"
++
++#: src/cui-call-display.c
++msgid "Key verified"
++msgstr "Sleutel geverifieerd"
++
++#: src/cui-call-display.c
++msgid "Key not verified"
++msgstr "Sleutel niet geverifieerd"
++
++#: src/cui-call-display.c
++msgid "The other phone's key changed – answer, then tap Encrypt to check it"
++msgstr "De sleutel van de andere telefoon is veranderd – neem op en tik daarna op ‘Versleutelen’ om hem te controleren"
++
++#: src/cui-call-display.c
++msgid "The other phone's key changed – tap Encrypt to check it"
++msgstr "De sleutel van de andere telefoon is veranderd – tik op ‘Versleutelen’ om hem te controleren"
++
++#: src/cui-call-display.c
++msgid "Not encrypted: you no longer trust this phone's key"
++msgstr "Niet versleuteld: je vertrouwt de sleutel van deze telefoon niet meer"
++
++#: src/cui-call-display.c
++msgid "Use the New Key?"
++msgstr "Nieuwe sleutel gebruiken?"
++
++#: src/cui-call-display.c
++msgid "The other phone has another key than in earlier calls. That happens when it was set up anew – or when someone else's phone answers in its place. Use the new key only if you know why it changed, and compare symbols in the encrypted call."
++msgstr "De andere telefoon heeft een andere sleutel dan bij eerdere gesprekken. Dat gebeurt als hij opnieuw is ingesteld – of als de telefoon van iemand anders in zijn plaats opneemt. Gebruik de nieuwe sleutel alleen als je weet waarom hij veranderd is, en vergelijk de symbolen in het versleutelde gesprek."
++
++#: src/cui-call-display.c
++msgid "Cancel"
++msgstr "Annuleren"
++
++#: src/cui-call-display.c
++msgid "Use New Key"
++msgstr "Nieuwe sleutel gebruiken"
++
++#: src/cui-call-display.ui
++msgid "Compare Symbols"
++msgstr "Symbolen vergelijken"
++
++#: src/cui-call-display.c
++msgid "Close"
++msgstr "Sluiten"
++
++#: src/cui-call-display.c
++msgid "They Differ"
++msgstr "Ze verschillen"
++
++#: src/cui-call-display.c
++msgid "They Match"
++msgstr "Ze komen overeen"
++
++#: src/cui-call-display.c
++msgid "Read them out to each other. Do both phones show the same symbols, in the same order?"
++msgstr "Lees ze elkaar voor. Tonen beide telefoons dezelfde symbolen, in dezelfde volgorde?"
++
++#: src/cui-call-display.c
++msgid "Waiting for the other phone…"
++msgstr "Wachten op de andere telefoon…"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Dog"
++msgstr "Hond"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Cat"
++msgstr "Kat"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Lion"
++msgstr "Leeuw"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Horse"
++msgstr "Paard"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Unicorn"
++msgstr "Eenhoorn"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Pig"
++msgstr "Varken"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Elephant"
++msgstr "Olifant"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Rabbit"
++msgstr "Konijn"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Panda"
++msgstr "Panda"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Rooster"
++msgstr "Haan"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Penguin"
++msgstr "Pinguïn"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Turtle"
++msgstr "Schildpad"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Fish"
++msgstr "Vis"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Octopus"
++msgstr "Octopus"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Butterfly"
++msgstr "Vlinder"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Flower"
++msgstr "Bloem"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Tree"
++msgstr "Boom"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Cactus"
++msgstr "Cactus"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Mushroom"
++msgstr "Paddenstoel"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Globe"
++msgstr "Wereldbol"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Moon"
++msgstr "Maan"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Cloud"
++msgstr "Wolk"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Fire"
++msgstr "Vuur"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Banana"
++msgstr "Banaan"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Apple"
++msgstr "Appel"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Strawberry"
++msgstr "Aardbei"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Corn"
++msgstr "Maïs"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Pizza"
++msgstr "Pizza"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Cake"
++msgstr "Taart"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Heart"
++msgstr "Hart"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Smiley"
++msgstr "Smiley"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Robot"
++msgstr "Robot"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Hat"
++msgstr "Hoed"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Glasses"
++msgstr "Bril"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Spanner"
++msgstr "Moersleutel"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Santa"
++msgstr "Kerstman"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Thumbs Up"
++msgstr "Duim omhoog"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Umbrella"
++msgstr "Paraplu"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Hourglass"
++msgstr "Zandloper"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Clock"
++msgstr "Wekker"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Gift"
++msgstr "Cadeau"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Light Bulb"
++msgstr "Gloeilamp"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Book"
++msgstr "Boek"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Pencil"
++msgstr "Potlood"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Paperclip"
++msgstr "Paperclip"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Scissors"
++msgstr "Schaar"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Lock"
++msgstr "Slot"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Key"
++msgstr "Sleutel"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Hammer"
++msgstr "Hamer"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Telephone"
++msgstr "Telefoon"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Flag"
++msgstr "Vlag"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Train"
++msgstr "Trein"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Bicycle"
++msgstr "Fiets"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Aeroplane"
++msgstr "Vliegtuig"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Rocket"
++msgstr "Raket"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Trophy"
++msgstr "Trofee"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Ball"
++msgstr "Bal"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Guitar"
++msgstr "Gitaar"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Trumpet"
++msgstr "Trompet"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Bell"
++msgstr "Bel"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Anchor"
++msgstr "Anker"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Headphones"
++msgstr "Koptelefoon"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Folder"
++msgstr "Map"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Pin"
++msgstr "Punaise"
+diff --git a/po/pl.po b/po/pl.po
+index daef645..a863ea1 100644
+--- a/po/pl.po
++++ b/po/pl.po
+@@ -118,10 +118,6 @@ msgstr "Próba szyfrowania…"
+ msgid "Setting up an encrypted connection…"
+ msgstr "Nawiązywanie szyfrowanego połączenia…"
+ 
+-#: src/cui-call-display.c
+-msgid "The other phone's key changed since the last call"
+-msgstr "Klucz drugiego telefonu zmienił się od ostatniej rozmowy"
+-
+ #: src/cui-call-display.c
+ msgid "Encryption not possible: the other phone is not a PocketArch phone or did not accept"
+ msgstr "Szyfrowanie niemożliwe: drugi telefon nie jest telefonem PocketArch lub nie zaakceptował"
+@@ -129,3 +125,403 @@ msgstr "Szyfrowanie niemożliwe: drugi telefon nie jest telefonem PocketArch lub
+ #: src/cui-call-display.c
+ msgid "The encrypted connection did not come about"
+ msgstr "Nie udało się nawiązać szyfrowanego połączenia"
++
++#: src/cui-call-display.c
++msgid "The other phone asks to compare symbols"
++msgstr "Drugi telefon prosi o porównanie symboli"
++
++#: src/cui-call-display.c
++msgid "Comparing symbols – waiting for the other phone…"
++msgstr "Porównywanie symboli – oczekiwanie na drugi telefon…"
++
++#: src/cui-call-display.c
++msgid "Compare the symbols with the other person"
++msgstr "Porównaj symbole z drugą osobą"
++
++#: src/cui-call-display.c
++msgid "The symbols differed: someone may be listening in. The key is no longer trusted"
++msgstr "Symbole się różniły: ktoś może podsłuchiwać. Klucz nie jest już zaufany"
++
++#: src/cui-call-display.c
++msgid "Comparing symbols did not work out"
++msgstr "Porównanie symboli się nie powiodło"
++
++#: src/cui-call-display.c
++msgid "Key verified"
++msgstr "Klucz zweryfikowany"
++
++#: src/cui-call-display.c
++msgid "Key not verified"
++msgstr "Klucz niezweryfikowany"
++
++#: src/cui-call-display.c
++msgid "The other phone's key changed – answer, then tap Encrypt to check it"
++msgstr "Klucz drugiego telefonu się zmienił – odbierz, a potem stuknij „Szyfruj”, aby go sprawdzić"
++
++#: src/cui-call-display.c
++msgid "The other phone's key changed – tap Encrypt to check it"
++msgstr "Klucz drugiego telefonu się zmienił – stuknij „Szyfruj”, aby go sprawdzić"
++
++#: src/cui-call-display.c
++msgid "Not encrypted: you no longer trust this phone's key"
++msgstr "Bez szyfrowania: klucz tego telefonu nie jest już zaufany"
++
++#: src/cui-call-display.c
++msgid "Use the New Key?"
++msgstr "Użyć nowego klucza?"
++
++#: src/cui-call-display.c
++msgid "The other phone has another key than in earlier calls. That happens when it was set up anew – or when someone else's phone answers in its place. Use the new key only if you know why it changed, and compare symbols in the encrypted call."
++msgstr "Drugi telefon ma inny klucz niż przy wcześniejszych połączeniach. Dzieje się tak, gdy został skonfigurowany od nowa – albo gdy zamiast niego odpowiada telefon kogoś innego. Użyj nowego klucza tylko wtedy, gdy wiesz, dlaczego się zmienił, i porównaj symbole w zaszyfrowanym połączeniu."
++
++#: src/cui-call-display.c
++msgid "Cancel"
++msgstr "Anuluj"
++
++#: src/cui-call-display.c
++msgid "Use New Key"
++msgstr "Użyj nowego klucza"
++
++#: src/cui-call-display.ui
++msgid "Compare Symbols"
++msgstr "Porównaj symbole"
++
++#: src/cui-call-display.c
++msgid "Close"
++msgstr "Zamknij"
++
++#: src/cui-call-display.c
++msgid "They Differ"
++msgstr "Różnią się"
++
++#: src/cui-call-display.c
++msgid "They Match"
++msgstr "Zgadzają się"
++
++#: src/cui-call-display.c
++msgid "Read them out to each other. Do both phones show the same symbols, in the same order?"
++msgstr "Przeczytajcie je sobie nawzajem. Czy oba telefony pokazują te same symbole w tej samej kolejności?"
++
++#: src/cui-call-display.c
++msgid "Waiting for the other phone…"
++msgstr "Oczekiwanie na drugi telefon…"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Dog"
++msgstr "Pies"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Cat"
++msgstr "Kot"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Lion"
++msgstr "Lew"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Horse"
++msgstr "Koń"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Unicorn"
++msgstr "Jednorożec"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Pig"
++msgstr "Świnia"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Elephant"
++msgstr "Słoń"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Rabbit"
++msgstr "Królik"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Panda"
++msgstr "Panda"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Rooster"
++msgstr "Kogut"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Penguin"
++msgstr "Pingwin"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Turtle"
++msgstr "Żółw"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Fish"
++msgstr "Ryba"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Octopus"
++msgstr "Ośmiornica"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Butterfly"
++msgstr "Motyl"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Flower"
++msgstr "Kwiat"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Tree"
++msgstr "Drzewo"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Cactus"
++msgstr "Kaktus"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Mushroom"
++msgstr "Grzyb"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Globe"
++msgstr "Glob"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Moon"
++msgstr "Księżyc"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Cloud"
++msgstr "Chmura"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Fire"
++msgstr "Ogień"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Banana"
++msgstr "Banan"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Apple"
++msgstr "Jabłko"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Strawberry"
++msgstr "Truskawka"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Corn"
++msgstr "Kukurydza"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Pizza"
++msgstr "Pizza"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Cake"
++msgstr "Tort"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Heart"
++msgstr "Serce"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Smiley"
++msgstr "Uśmiech"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Robot"
++msgstr "Robot"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Hat"
++msgstr "Kapelusz"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Glasses"
++msgstr "Okulary"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Spanner"
++msgstr "Klucz francuski"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Santa"
++msgstr "Mikołaj"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Thumbs Up"
++msgstr "Kciuk w górę"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Umbrella"
++msgstr "Parasol"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Hourglass"
++msgstr "Klepsydra"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Clock"
++msgstr "Budzik"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Gift"
++msgstr "Prezent"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Light Bulb"
++msgstr "Żarówka"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Book"
++msgstr "Książka"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Pencil"
++msgstr "Ołówek"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Paperclip"
++msgstr "Spinacz"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Scissors"
++msgstr "Nożyczki"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Lock"
++msgstr "Kłódka"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Key"
++msgstr "Klucz"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Hammer"
++msgstr "Młotek"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Telephone"
++msgstr "Telefon"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Flag"
++msgstr "Flaga"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Train"
++msgstr "Pociąg"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Bicycle"
++msgstr "Rower"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Aeroplane"
++msgstr "Samolot"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Rocket"
++msgstr "Rakieta"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Trophy"
++msgstr "Puchar"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Ball"
++msgstr "Piłka"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Guitar"
++msgstr "Gitara"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Trumpet"
++msgstr "Trąbka"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Bell"
++msgstr "Dzwonek"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Anchor"
++msgstr "Kotwica"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Headphones"
++msgstr "Słuchawki"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Folder"
++msgstr "Folder"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Pin"
++msgstr "Pinezka"
+diff --git a/po/pt.po b/po/pt.po
+index ffd5695..e61f18d 100644
+--- a/po/pt.po
++++ b/po/pt.po
+@@ -123,10 +123,6 @@ msgstr "A tentar cifrar…"
+ msgid "Setting up an encrypted connection…"
+ msgstr "A estabelecer uma ligação cifrada…"
+ 
+-#: src/cui-call-display.c
+-msgid "The other phone's key changed since the last call"
+-msgstr "A chave do outro telefone mudou desde a última chamada"
+-
+ #: src/cui-call-display.c
+ msgid "Encryption not possible: the other phone is not a PocketArch phone or did not accept"
+ msgstr "Cifra não possível: o outro telefone não é um telefone PocketArch ou não aceitou"
+@@ -177,3 +173,403 @@ msgstr "Não foi possível estabelecer a ligação cifrada"
+ 
+ #~ msgid "Hide the dial pad"
+ #~ msgstr "Ocultar o teclado"
++
++#: src/cui-call-display.c
++msgid "The other phone asks to compare symbols"
++msgstr "O outro telefone pede para comparar símbolos"
++
++#: src/cui-call-display.c
++msgid "Comparing symbols – waiting for the other phone…"
++msgstr "A comparar símbolos – a aguardar o outro telefone…"
++
++#: src/cui-call-display.c
++msgid "Compare the symbols with the other person"
++msgstr "Compare os símbolos com a outra pessoa"
++
++#: src/cui-call-display.c
++msgid "The symbols differed: someone may be listening in. The key is no longer trusted"
++msgstr "Os símbolos eram diferentes: alguém pode estar a ouvir. A chave deixou de ser de confiança"
++
++#: src/cui-call-display.c
++msgid "Comparing symbols did not work out"
++msgstr "A comparação dos símbolos não resultou"
++
++#: src/cui-call-display.c
++msgid "Key verified"
++msgstr "Chave verificada"
++
++#: src/cui-call-display.c
++msgid "Key not verified"
++msgstr "Chave não verificada"
++
++#: src/cui-call-display.c
++msgid "The other phone's key changed – answer, then tap Encrypt to check it"
++msgstr "A chave do outro telefone mudou – atenda e depois toque em «Cifrar» para a verificar"
++
++#: src/cui-call-display.c
++msgid "The other phone's key changed – tap Encrypt to check it"
++msgstr "A chave do outro telefone mudou – toque em «Cifrar» para a verificar"
++
++#: src/cui-call-display.c
++msgid "Not encrypted: you no longer trust this phone's key"
++msgstr "Sem cifra: já não confia na chave deste telefone"
++
++#: src/cui-call-display.c
++msgid "Use the New Key?"
++msgstr "Usar a nova chave?"
++
++#: src/cui-call-display.c
++msgid "The other phone has another key than in earlier calls. That happens when it was set up anew – or when someone else's phone answers in its place. Use the new key only if you know why it changed, and compare symbols in the encrypted call."
++msgstr "O outro telefone tem uma chave diferente da das chamadas anteriores. Isso acontece quando foi configurado de novo – ou quando o telefone de outra pessoa atende no seu lugar. Use a nova chave apenas se souber porque mudou, e compare os símbolos na chamada cifrada."
++
++#: src/cui-call-display.c
++msgid "Cancel"
++msgstr "Cancelar"
++
++#: src/cui-call-display.c
++msgid "Use New Key"
++msgstr "Usar nova chave"
++
++#: src/cui-call-display.ui
++msgid "Compare Symbols"
++msgstr "Comparar símbolos"
++
++#: src/cui-call-display.c
++msgid "Close"
++msgstr "Fechar"
++
++#: src/cui-call-display.c
++msgid "They Differ"
++msgstr "São diferentes"
++
++#: src/cui-call-display.c
++msgid "They Match"
++msgstr "Coincidem"
++
++#: src/cui-call-display.c
++msgid "Read them out to each other. Do both phones show the same symbols, in the same order?"
++msgstr "Leiam-nos um ao outro. Os dois telefones mostram os mesmos símbolos, pela mesma ordem?"
++
++#: src/cui-call-display.c
++msgid "Waiting for the other phone…"
++msgstr "A aguardar o outro telefone…"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Dog"
++msgstr "Cão"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Cat"
++msgstr "Gato"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Lion"
++msgstr "Leão"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Horse"
++msgstr "Cavalo"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Unicorn"
++msgstr "Unicórnio"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Pig"
++msgstr "Porco"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Elephant"
++msgstr "Elefante"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Rabbit"
++msgstr "Coelho"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Panda"
++msgstr "Panda"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Rooster"
++msgstr "Galo"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Penguin"
++msgstr "Pinguim"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Turtle"
++msgstr "Tartaruga"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Fish"
++msgstr "Peixe"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Octopus"
++msgstr "Polvo"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Butterfly"
++msgstr "Borboleta"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Flower"
++msgstr "Flor"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Tree"
++msgstr "Árvore"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Cactus"
++msgstr "Cato"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Mushroom"
++msgstr "Cogumelo"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Globe"
++msgstr "Globo"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Moon"
++msgstr "Lua"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Cloud"
++msgstr "Nuvem"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Fire"
++msgstr "Fogo"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Banana"
++msgstr "Banana"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Apple"
++msgstr "Maçã"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Strawberry"
++msgstr "Morango"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Corn"
++msgstr "Milho"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Pizza"
++msgstr "Pizza"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Cake"
++msgstr "Bolo"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Heart"
++msgstr "Coração"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Smiley"
++msgstr "Sorriso"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Robot"
++msgstr "Robô"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Hat"
++msgstr "Chapéu"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Glasses"
++msgstr "Óculos"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Spanner"
++msgstr "Chave inglesa"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Santa"
++msgstr "Pai Natal"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Thumbs Up"
++msgstr "Polegar para cima"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Umbrella"
++msgstr "Guarda-chuva"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Hourglass"
++msgstr "Ampulheta"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Clock"
++msgstr "Despertador"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Gift"
++msgstr "Presente"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Light Bulb"
++msgstr "Lâmpada"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Book"
++msgstr "Livro"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Pencil"
++msgstr "Lápis"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Paperclip"
++msgstr "Clipe"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Scissors"
++msgstr "Tesoura"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Lock"
++msgstr "Cadeado"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Key"
++msgstr "Chave"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Hammer"
++msgstr "Martelo"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Telephone"
++msgstr "Telefone"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Flag"
++msgstr "Bandeira"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Train"
++msgstr "Comboio"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Bicycle"
++msgstr "Bicicleta"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Aeroplane"
++msgstr "Avião"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Rocket"
++msgstr "Foguetão"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Trophy"
++msgstr "Troféu"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Ball"
++msgstr "Bola"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Guitar"
++msgstr "Guitarra"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Trumpet"
++msgstr "Trompete"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Bell"
++msgstr "Sino"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Anchor"
++msgstr "Âncora"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Headphones"
++msgstr "Auscultadores"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Folder"
++msgstr "Pasta"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Pin"
++msgstr "Pionés"
+diff --git a/po/ru.po b/po/ru.po
+index 79f8c04..fd02921 100644
+--- a/po/ru.po
++++ b/po/ru.po
+@@ -80,10 +80,6 @@ msgstr "Попытка шифрования…"
+ msgid "Setting up an encrypted connection…"
+ msgstr "Устанавливается зашифрованное соединение…"
+ 
+-#: src/cui-call-display.c
+-msgid "The other phone's key changed since the last call"
+-msgstr "Ключ другого телефона изменился с прошлого звонка"
+-
+ #: src/cui-call-display.c
+ msgid "Encryption not possible: the other phone is not a PocketArch phone or did not accept"
+ msgstr "Шифрование невозможно: другой телефон не является телефоном PocketArch или не принял предложение"
+@@ -133,3 +129,403 @@ msgstr "Зашифрованное соединение не удалось ус
+ 
+ #~ msgid "This call is encrypted"
+ #~ msgstr "Этот вызов зашифрован"
++
++#: src/cui-call-display.c
++msgid "The other phone asks to compare symbols"
++msgstr "Другой телефон предлагает сравнить символы"
++
++#: src/cui-call-display.c
++msgid "Comparing symbols – waiting for the other phone…"
++msgstr "Сравнение символов – ожидание другого телефона…"
++
++#: src/cui-call-display.c
++msgid "Compare the symbols with the other person"
++msgstr "Сравните символы с собеседником"
++
++#: src/cui-call-display.c
++msgid "The symbols differed: someone may be listening in. The key is no longer trusted"
++msgstr "Символы различались: возможно, кто-то подслушивает. Ключ больше не считается доверенным"
++
++#: src/cui-call-display.c
++msgid "Comparing symbols did not work out"
++msgstr "Сравнить символы не удалось"
++
++#: src/cui-call-display.c
++msgid "Key verified"
++msgstr "Ключ проверен"
++
++#: src/cui-call-display.c
++msgid "Key not verified"
++msgstr "Ключ не проверен"
++
++#: src/cui-call-display.c
++msgid "The other phone's key changed – answer, then tap Encrypt to check it"
++msgstr "Ключ другого телефона изменился – ответьте, затем нажмите «Шифровать», чтобы проверить его"
++
++#: src/cui-call-display.c
++msgid "The other phone's key changed – tap Encrypt to check it"
++msgstr "Ключ другого телефона изменился – нажмите «Шифровать», чтобы проверить его"
++
++#: src/cui-call-display.c
++msgid "Not encrypted: you no longer trust this phone's key"
++msgstr "Без шифрования: ключу этого телефона вы больше не доверяете"
++
++#: src/cui-call-display.c
++msgid "Use the New Key?"
++msgstr "Использовать новый ключ?"
++
++#: src/cui-call-display.c
++msgid "The other phone has another key than in earlier calls. That happens when it was set up anew – or when someone else's phone answers in its place. Use the new key only if you know why it changed, and compare symbols in the encrypted call."
++msgstr "У другого телефона не тот ключ, что при прежних звонках. Так бывает, если его настроили заново – или если вместо него отвечает чужой телефон. Используйте новый ключ, только если знаете, почему он изменился, и сравните символы в зашифрованном звонке."
++
++#: src/cui-call-display.c
++msgid "Cancel"
++msgstr "Отмена"
++
++#: src/cui-call-display.c
++msgid "Use New Key"
++msgstr "Использовать новый ключ"
++
++#: src/cui-call-display.ui
++msgid "Compare Symbols"
++msgstr "Сравнить символы"
++
++#: src/cui-call-display.c
++msgid "Close"
++msgstr "Закрыть"
++
++#: src/cui-call-display.c
++msgid "They Differ"
++msgstr "Различаются"
++
++#: src/cui-call-display.c
++msgid "They Match"
++msgstr "Совпадают"
++
++#: src/cui-call-display.c
++msgid "Read them out to each other. Do both phones show the same symbols, in the same order?"
++msgstr "Прочитайте их друг другу. Оба телефона показывают одни и те же символы в одном и том же порядке?"
++
++#: src/cui-call-display.c
++msgid "Waiting for the other phone…"
++msgstr "Ожидание другого телефона…"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Dog"
++msgstr "Собака"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Cat"
++msgstr "Кошка"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Lion"
++msgstr "Лев"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Horse"
++msgstr "Лошадь"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Unicorn"
++msgstr "Единорог"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Pig"
++msgstr "Свинья"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Elephant"
++msgstr "Слон"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Rabbit"
++msgstr "Кролик"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Panda"
++msgstr "Панда"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Rooster"
++msgstr "Петух"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Penguin"
++msgstr "Пингвин"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Turtle"
++msgstr "Черепаха"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Fish"
++msgstr "Рыба"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Octopus"
++msgstr "Осьминог"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Butterfly"
++msgstr "Бабочка"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Flower"
++msgstr "Цветок"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Tree"
++msgstr "Дерево"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Cactus"
++msgstr "Кактус"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Mushroom"
++msgstr "Гриб"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Globe"
++msgstr "Глобус"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Moon"
++msgstr "Луна"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Cloud"
++msgstr "Облако"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Fire"
++msgstr "Огонь"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Banana"
++msgstr "Банан"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Apple"
++msgstr "Яблоко"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Strawberry"
++msgstr "Клубника"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Corn"
++msgstr "Кукуруза"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Pizza"
++msgstr "Пицца"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Cake"
++msgstr "Торт"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Heart"
++msgstr "Сердце"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Smiley"
++msgstr "Смайлик"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Robot"
++msgstr "Робот"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Hat"
++msgstr "Шляпа"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Glasses"
++msgstr "Очки"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Spanner"
++msgstr "Гаечный ключ"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Santa"
++msgstr "Дед Мороз"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Thumbs Up"
++msgstr "Палец вверх"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Umbrella"
++msgstr "Зонт"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Hourglass"
++msgstr "Песочные часы"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Clock"
++msgstr "Будильник"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Gift"
++msgstr "Подарок"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Light Bulb"
++msgstr "Лампочка"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Book"
++msgstr "Книга"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Pencil"
++msgstr "Карандаш"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Paperclip"
++msgstr "Скрепка"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Scissors"
++msgstr "Ножницы"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Lock"
++msgstr "Замок"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Key"
++msgstr "Ключ"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Hammer"
++msgstr "Молоток"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Telephone"
++msgstr "Телефон"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Flag"
++msgstr "Флаг"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Train"
++msgstr "Поезд"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Bicycle"
++msgstr "Велосипед"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Aeroplane"
++msgstr "Самолёт"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Rocket"
++msgstr "Ракета"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Trophy"
++msgstr "Кубок"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Ball"
++msgstr "Мяч"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Guitar"
++msgstr "Гитара"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Trumpet"
++msgstr "Труба"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Bell"
++msgstr "Колокольчик"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Anchor"
++msgstr "Якорь"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Headphones"
++msgstr "Наушники"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Folder"
++msgstr "Папка"
++
++#: src/cui-call-display.c
++msgctxt "symbol"
++msgid "Pin"
++msgstr "Кнопка"
+diff --git a/src/cui-call-display.c b/src/cui-call-display.c
+index 6ba44b7..e0b2c2c 100644
+--- a/src/cui-call-display.c
++++ b/src/cui-call-display.c
+@@ -69,6 +69,13 @@ struct _CuiCallDisplay {
+   GtkWidget              *encrypt_spinner;
+   GtkWidget              *encrypt_label;
+   GtkLabel               *secure_note;
++  GtkButton              *compare;
++  AdwDialog              *key_dialog;
++  AdwDialog              *compare_dialog;
++  GtkStack               *compare_stack;
++  GtkFlowBox             *compare_symbols;
++  CuiCallCompare          last_compare;
++  gboolean                compare_shown;
+ 
+   GDBusProxy             *voice;
+   GCancellable           *voice_cancel;
+@@ -131,9 +138,9 @@ on_hang_up_clicked (CuiCallDisplay *self)
+ }
+ 
+ 
+-/* How the button "Encrypt" and the line under the encryption indicator look
+- * for a call's CuiCallSecureState. While a call rings only the line shows:
+- * answering takes an offer. */
++/* How the button "Encrypt", the line under the encryption indicator and the
++ * button "Compare Symbols" look for a call's CuiCallSecureState. While a call
++ * rings only the line shows: answering takes an offer. */
+ typedef struct {
+   gboolean    visible;    /* the button and its word */
+   gboolean    sensitive;
+@@ -141,13 +148,17 @@ typedef struct {
+   gboolean    busy;       /* a spinner in place of the lock */
+   gboolean    offered;    /* the other side offers: the button invites a tap */
+   gboolean    warning;    /* the line in the warning color */
++  gboolean    compare;    /* the button "Compare Symbols" */
+   const char *note;       /* the line, NULL for none */
+ } CuiSecureLook;
+ 
+ static CuiSecureLook
+-secure_look (CuiCallSecureState state, gboolean ringing)
++secure_look (CuiCallSecureState state,
++             gboolean           ringing,
++             gboolean           verified,
++             CuiCallCompare     compare)
+ {
+-  CuiSecureLook look = { TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, NULL };
++  CuiSecureLook look = { TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, NULL };
+ 
+   switch (state) {
+   case CUI_CALL_SECURE_UNAVAILABLE:
+@@ -172,12 +183,37 @@ secure_look (CuiCallSecureState state, gboolean ringing)
+   case CUI_CALL_SECURE_ON:
+     look.active = TRUE;
+     look.sensitive = FALSE;
++    /* Whether the key is the other phone's, as far as the person checked */
++    look.compare = TRUE;
++    switch (compare) {
++    case CUI_CALL_COMPARE_REQUESTED:
++      look.note = _("The other phone asks to compare symbols");
++      break;
++    case CUI_CALL_COMPARE_WAITING:
++      look.note = _("Comparing symbols – waiting for the other phone…");
++      break;
++    case CUI_CALL_COMPARE_SHOWN:
++      look.note = _("Compare the symbols with the other person");
++      break;
++    case CUI_CALL_COMPARE_MISMATCH:
++      look.compare = FALSE;
++      look.warning = TRUE;
++      look.note = _("The symbols differed: someone may be listening in. The key is no longer trusted");
++      break;
++    case CUI_CALL_COMPARE_FAILED:
++      look.note = _("Comparing symbols did not work out");
++      break;
++    case CUI_CALL_COMPARE_NONE:
++    default:
++      look.compare = !verified;
++      look.note = verified ? _("Key verified") : _("Key not verified");
++      break;
++    }
+     break;
+   case CUI_CALL_SECURE_KEY_CHANGED:
+-    look.active = TRUE;
+-    look.sensitive = FALSE;
+     look.warning = TRUE;
+-    look.note = _("The other phone's key changed since the last call");
++    look.note = ringing ? _("The other phone's key changed – answer, then tap Encrypt to check it")
++                        : _("The other phone's key changed – tap Encrypt to check it");
+     break;
+   case CUI_CALL_SECURE_NOT_POSSIBLE:
+     look.note = _("Encryption not possible: the other phone is not a PocketArch phone or did not accept");
+@@ -185,6 +221,11 @@ secure_look (CuiCallSecureState state, gboolean ringing)
+   case CUI_CALL_SECURE_FAILED:
+     look.note = _("The encrypted connection did not come about");
+     break;
++  case CUI_CALL_SECURE_UNTRUSTED:
++    look.sensitive = FALSE;
++    look.warning = TRUE;
++    look.note = _("Not encrypted: you no longer trust this phone's key");
++    break;
+   case CUI_CALL_SECURE_HIDDEN:
+   default:
+     look.visible = FALSE;
+@@ -195,21 +236,87 @@ secure_look (CuiCallSecureState state, gboolean ringing)
+ }
+ 
+ 
++/* The symbols both phones show, the list of Matrix's emoji verification
++ * (spec.matrix.org, "SAS method: emoji"): index, emoji, name */
++static const struct {
++  const char *emoji;
++  const char *name;
++} cui_symbols[64] = {
++  { "🐶", NC_("symbol", "Dog") },        { "🐱", NC_("symbol", "Cat") },
++  { "🦁", NC_("symbol", "Lion") },       { "🐎", NC_("symbol", "Horse") },
++  { "🦄", NC_("symbol", "Unicorn") },    { "🐷", NC_("symbol", "Pig") },
++  { "🐘", NC_("symbol", "Elephant") },   { "🐰", NC_("symbol", "Rabbit") },
++  { "🐼", NC_("symbol", "Panda") },      { "🐓", NC_("symbol", "Rooster") },
++  { "🐧", NC_("symbol", "Penguin") },    { "🐢", NC_("symbol", "Turtle") },
++  { "🐟", NC_("symbol", "Fish") },       { "🐙", NC_("symbol", "Octopus") },
++  { "🦋", NC_("symbol", "Butterfly") },  { "🌷", NC_("symbol", "Flower") },
++  { "🌳", NC_("symbol", "Tree") },       { "🌵", NC_("symbol", "Cactus") },
++  { "🍄", NC_("symbol", "Mushroom") },   { "🌏", NC_("symbol", "Globe") },
++  { "🌙", NC_("symbol", "Moon") },       { "☁️", NC_("symbol", "Cloud") },
++  { "🔥", NC_("symbol", "Fire") },       { "🍌", NC_("symbol", "Banana") },
++  { "🍎", NC_("symbol", "Apple") },      { "🍓", NC_("symbol", "Strawberry") },
++  { "🌽", NC_("symbol", "Corn") },       { "🍕", NC_("symbol", "Pizza") },
++  { "🎂", NC_("symbol", "Cake") },       { "❤️", NC_("symbol", "Heart") },
++  { "😀", NC_("symbol", "Smiley") },     { "🤖", NC_("symbol", "Robot") },
++  { "🎩", NC_("symbol", "Hat") },        { "👓", NC_("symbol", "Glasses") },
++  { "🔧", NC_("symbol", "Spanner") },    { "🎅", NC_("symbol", "Santa") },
++  { "👍", NC_("symbol", "Thumbs Up") },  { "☂️", NC_("symbol", "Umbrella") },
++  { "⌛", NC_("symbol", "Hourglass") },  { "⏰", NC_("symbol", "Clock") },
++  { "🎁", NC_("symbol", "Gift") },       { "💡", NC_("symbol", "Light Bulb") },
++  { "📕", NC_("symbol", "Book") },       { "✏️", NC_("symbol", "Pencil") },
++  { "📎", NC_("symbol", "Paperclip") },  { "✂️", NC_("symbol", "Scissors") },
++  { "🔒", NC_("symbol", "Lock") },       { "🔑", NC_("symbol", "Key") },
++  { "🔨", NC_("symbol", "Hammer") },     { "☎️", NC_("symbol", "Telephone") },
++  { "🏁", NC_("symbol", "Flag") },       { "🚂", NC_("symbol", "Train") },
++  { "🚲", NC_("symbol", "Bicycle") },    { "✈️", NC_("symbol", "Aeroplane") },
++  { "🚀", NC_("symbol", "Rocket") },     { "🏆", NC_("symbol", "Trophy") },
++  { "⚽", NC_("symbol", "Ball") },       { "🎸", NC_("symbol", "Guitar") },
++  { "🎺", NC_("symbol", "Trumpet") },    { "🔔", NC_("symbol", "Bell") },
++  { "⚓", NC_("symbol", "Anchor") },     { "🎧", NC_("symbol", "Headphones") },
++  { "📁", NC_("symbol", "Folder") },     { "📌", NC_("symbol", "Pin") },
++};
++
++
++/* A dialog of the display goes at once, its pointer with it */
++static void
++close_dialog (CuiCallDisplay *self, AdwDialog **dialog)
++{
++  AdwDialog *d = *dialog;
++
++  if (!d)
++    return;
++  *dialog = NULL;
++  if (dialog == &self->compare_dialog) {
++    self->compare_stack = NULL;
++    self->compare_symbols = NULL;
++  }
++  adw_dialog_force_close (d);
++}
++
++
+ static void
+ encrypt_toggled_cb (CuiCallDisplay *self);
+ 
++static void
++update_compare_dialog (CuiCallDisplay *self, CuiCallCompare compare);
++
+ static void
+ update_secure (CuiCallDisplay *self)
+ {
+   CuiCallSecureState state = CUI_CALL_SECURE_HIDDEN;
+-  gboolean ringing = FALSE;
++  CuiCallCompare compare = CUI_CALL_COMPARE_NONE;
++  gboolean ringing = FALSE, verified = FALSE;
+   CuiSecureLook look;
+ 
+   if (self->call) {
+     state = cui_call_get_secure_state (self->call);
+     ringing = cui_call_get_state (self->call) == CUI_CALL_STATE_INCOMING;
++    verified = cui_call_get_secure_verified (self->call);
++    compare = cui_call_get_compare (self->call);
+   }
+-  look = secure_look (state, ringing);
++  if (state != CUI_CALL_SECURE_ON)
++    compare = CUI_CALL_COMPARE_NONE;
++  look = secure_look (state, ringing, verified, compare);
+ 
+   /* The button follows the call; only a tap asks the call for a change */
+   g_signal_handlers_block_by_func (self->encrypt, encrypt_toggled_cb, self);
+@@ -232,13 +339,217 @@ update_secure (CuiCallDisplay *self)
+     gtk_widget_add_css_class (GTK_WIDGET (self->secure_note), "secure-warning");
+   else
+     gtk_widget_remove_css_class (GTK_WIDGET (self->secure_note), "secure-warning");
++  gtk_widget_set_visible (GTK_WIDGET (self->compare), look.compare && !ringing);
++
++  /* The key the person was asked about is no longer in question */
++  if (state != CUI_CALL_SECURE_KEY_CHANGED)
++    close_dialog (self, &self->key_dialog);
++  update_compare_dialog (self, compare);
++}
++
++
++/* ----- the other phone's key changed ----- */
++
++static void
++on_key_dialog_response (CuiCallDisplay *self, const char *response)
++{
++  if (g_strcmp0 (response, "use") == 0 && self->call &&
++      cui_call_get_secure_state (self->call) == CUI_CALL_SECURE_KEY_CHANGED)
++    cui_call_secure_action (self->call, CUI_CALL_SECURE_ACCEPT_KEY);
++}
++
++
++static void
++on_key_dialog_closed (CuiCallDisplay *self, AdwDialog *dialog)
++{
++  if (self->key_dialog == dialog)
++    self->key_dialog = NULL;
++}
++
++
++static void
++ask_about_key (CuiCallDisplay *self)
++{
++  AdwAlertDialog *dialog;
++
++  if (self->key_dialog)
++    return;
++
++  dialog = ADW_ALERT_DIALOG (adw_alert_dialog_new (_("Use the New Key?"),
++    _("The other phone has another key than in earlier calls. That happens when it was set up "
++      "anew – or when someone else's phone answers in its place. Use the new key only if you "
++      "know why it changed, and compare symbols in the encrypted call.")));
++  adw_alert_dialog_add_responses (dialog,
++                                  "cancel", _("Cancel"),
++                                  "use", _("Use New Key"),
++                                  NULL);
++  adw_alert_dialog_set_response_appearance (dialog, "use", ADW_RESPONSE_DESTRUCTIVE);
++  adw_alert_dialog_set_default_response (dialog, "cancel");
++  adw_alert_dialog_set_close_response (dialog, "cancel");
++  g_signal_connect_object (dialog, "response", G_CALLBACK (on_key_dialog_response),
++                           self, G_CONNECT_SWAPPED);
++  g_signal_connect_object (dialog, "closed", G_CALLBACK (on_key_dialog_closed),
++                           self, G_CONNECT_SWAPPED);
++  self->key_dialog = ADW_DIALOG (dialog);
++  adw_dialog_present (self->key_dialog, GTK_WIDGET (self));
++}
++
++
++/* ----- comparing symbols ----- */
++
++static GtkWidget *
++symbol_widget (guint index)
++{
++  GtkWidget *box = gtk_box_new (GTK_ORIENTATION_VERTICAL, 2);
++  GtkWidget *emoji = gtk_label_new (cui_symbols[index].emoji);
++  GtkWidget *name = gtk_label_new (g_dpgettext2 (GETTEXT_PACKAGE, "symbol",
++                                                 cui_symbols[index].name));
++
++  gtk_widget_add_css_class (emoji, "secure-symbol");
++  gtk_widget_add_css_class (name, "caption");
++  gtk_label_set_wrap (GTK_LABEL (name), TRUE);
++  gtk_label_set_justify (GTK_LABEL (name), GTK_JUSTIFY_CENTER);
++  gtk_label_set_max_width_chars (GTK_LABEL (name), 8);
++  gtk_box_append (GTK_BOX (box), emoji);
++  gtk_box_append (GTK_BOX (box), name);
++  return box;
++}
++
++
++static void
++on_compare_dialog_response (CuiCallDisplay *self, const char *response)
++{
++  if (!self->call || cui_call_get_compare (self->call) != CUI_CALL_COMPARE_SHOWN)
++    return;
++  if (g_strcmp0 (response, "match") == 0)
++    cui_call_secure_action (self->call, CUI_CALL_SECURE_MATCH);
++  else if (g_strcmp0 (response, "differ") == 0)
++    cui_call_secure_action (self->call, CUI_CALL_SECURE_NO_MATCH);
++}
++
++
++static void
++on_compare_dialog_closed (CuiCallDisplay *self, AdwDialog *dialog)
++{
++  if (self->compare_dialog != dialog)
++    return;
++  self->compare_dialog = NULL;
++  self->compare_stack = NULL;
++  self->compare_symbols = NULL;
++}
++
++
++static void
++show_compare_dialog (CuiCallDisplay *self)
++{
++  CuiCallCompare compare = self->call ? cui_call_get_compare (self->call)
++                                      : CUI_CALL_COMPARE_NONE;
++  AdwAlertDialog *dialog;
++  GtkWidget *spinner;
++
++  if (self->compare_dialog || (compare != CUI_CALL_COMPARE_REQUESTED &&
++                               compare != CUI_CALL_COMPARE_WAITING &&
++                               compare != CUI_CALL_COMPARE_SHOWN))
++    return;
++
++  dialog = ADW_ALERT_DIALOG (adw_alert_dialog_new (_("Compare Symbols"), NULL));
++  adw_alert_dialog_add_responses (dialog,
++                                  "close", _("Close"),
++                                  "differ", _("They Differ"),
++                                  "match", _("They Match"),
++                                  NULL);
++  adw_alert_dialog_set_response_appearance (dialog, "differ", ADW_RESPONSE_DESTRUCTIVE);
++  adw_alert_dialog_set_response_appearance (dialog, "match", ADW_RESPONSE_SUGGESTED);
++  adw_alert_dialog_set_close_response (dialog, "close");
++
++  self->compare_stack = GTK_STACK (gtk_stack_new ());
++  spinner = adw_spinner_new ();
++  gtk_widget_set_size_request (spinner, 48, 48);
++  gtk_stack_add_named (self->compare_stack, spinner, "wait");
++  self->compare_symbols = GTK_FLOW_BOX (gtk_flow_box_new ());
++  gtk_flow_box_set_selection_mode (self->compare_symbols, GTK_SELECTION_NONE);
++  gtk_flow_box_set_homogeneous (self->compare_symbols, TRUE);
++  gtk_flow_box_set_min_children_per_line (self->compare_symbols, 4);
++  gtk_flow_box_set_max_children_per_line (self->compare_symbols, 4);
++  gtk_flow_box_set_row_spacing (self->compare_symbols, 12);
++  gtk_stack_add_named (self->compare_stack, GTK_WIDGET (self->compare_symbols), "symbols");
++  adw_alert_dialog_set_extra_child (dialog, GTK_WIDGET (self->compare_stack));
++
++  g_signal_connect_object (dialog, "response", G_CALLBACK (on_compare_dialog_response),
++                           self, G_CONNECT_SWAPPED);
++  g_signal_connect_object (dialog, "closed", G_CALLBACK (on_compare_dialog_closed),
++                           self, G_CONNECT_SWAPPED);
++  self->compare_dialog = ADW_DIALOG (dialog);
++  self->compare_shown = FALSE;
++  update_compare_dialog (self, compare);
++  adw_dialog_present (self->compare_dialog, GTK_WIDGET (self));
++}
++
++
++/* The dialog follows the comparison: it opens when the other phone asks,
++ * waits, shows the symbols, and goes once there is nothing left to compare */
++static void
++update_compare_dialog (CuiCallDisplay *self, CuiCallCompare compare)
++{
++  AdwAlertDialog *dialog;
++  gboolean shown = compare == CUI_CALL_COMPARE_SHOWN;
++  const guint8 *symbols = NULL;
++
++  if (compare == CUI_CALL_COMPARE_REQUESTED && self->last_compare != CUI_CALL_COMPARE_REQUESTED &&
++      !self->compare_dialog) {
++    self->last_compare = compare;
++    show_compare_dialog (self);
++    return;
++  }
++  self->last_compare = compare;
++
++  if (!self->compare_dialog)
++    return;
++  if (compare != CUI_CALL_COMPARE_REQUESTED && compare != CUI_CALL_COMPARE_WAITING && !shown) {
++    close_dialog (self, &self->compare_dialog);
++    return;
++  }
++
++  dialog = ADW_ALERT_DIALOG (self->compare_dialog);
++  if (shown && self->call)
++    symbols = cui_call_get_symbols (self->call);
++  shown = shown && symbols;
++  adw_alert_dialog_set_body (dialog, shown ?
++    _("Read them out to each other. Do both phones show the same symbols, in the same order?") :
++    _("Waiting for the other phone…"));
++  adw_alert_dialog_set_response_enabled (dialog, "differ", shown);
++  adw_alert_dialog_set_response_enabled (dialog, "match", shown);
++  gtk_stack_set_visible_child_name (self->compare_stack, shown ? "symbols" : "wait");
++
++  if (shown && !self->compare_shown) {
++    gtk_flow_box_remove_all (self->compare_symbols);
++    for (guint i = 0; i < CUI_CALL_SYMBOLS; i++)
++      gtk_flow_box_append (self->compare_symbols, symbol_widget (symbols[i] % 64));
++  }
++  self->compare_shown = shown;
++}
++
++
++static void
++compare_clicked_cb (CuiCallDisplay *self)
++{
++  CuiCallCompare compare;
++
++  if (!self->call)
++    return;
++  compare = cui_call_get_compare (self->call);
++  if (compare == CUI_CALL_COMPARE_NONE || compare == CUI_CALL_COMPARE_FAILED)
++    cui_call_secure_action (self->call, CUI_CALL_SECURE_COMPARE);
++  show_compare_dialog (self);
+ }
+ 
+ 
+ static void
+ encrypt_toggled_cb (CuiCallDisplay *self)
+ {
+-  if (self->call)
++  if (self->call && cui_call_get_secure_state (self->call) == CUI_CALL_SECURE_KEY_CHANGED)
++    ask_about_key (self);
++  else if (self->call)
+     cui_call_set_secure (self->call, gtk_toggle_button_get_active (self->encrypt));
+   /* Back to what the call says until it reports the change */
+   update_secure (self);
+@@ -671,6 +982,9 @@ cui_call_display_dispose (GObject *object)
+   g_clear_object (&self->voice_cancel);
+   g_clear_object (&self->voice);
+ 
++  close_dialog (self, &self->key_dialog);
++  close_dialog (self, &self->compare_dialog);
++
+   g_clear_pointer (&overlay, gtk_widget_unparent);
+ 
+   if (self->call) {
+@@ -727,6 +1041,7 @@ cui_call_display_class_init (CuiCallDisplayClass *klass)
+   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, encrypt_spinner);
+   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, encrypt_label);
+   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, secure_note);
++  gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, compare);
+   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, primary_contact_info);
+   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, secondary_contact_info);
+   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, speaker);
+@@ -735,6 +1050,7 @@ cui_call_display_class_init (CuiCallDisplayClass *klass)
+   gtk_widget_class_bind_template_callback (widget_class, block_delete_cb);
+   gtk_widget_class_bind_template_callback (widget_class, hide_dial_pad_clicked_cb);
+   gtk_widget_class_bind_template_callback (widget_class, encrypt_toggled_cb);
++  gtk_widget_class_bind_template_callback (widget_class, compare_clicked_cb);
+   gtk_widget_class_bind_template_callback (widget_class, hold_toggled_cb);
+   gtk_widget_class_bind_template_callback (widget_class, insert_text_cb);
+   gtk_widget_class_bind_template_callback (widget_class, mute_toggled_cb);
+@@ -835,6 +1151,10 @@ cui_call_display_set_call (CuiCallDisplay *self, CuiCall *call)
+     g_clear_pointer (&self->avatar_icon_bind, g_binding_unbind);
+     g_clear_pointer (&self->encryption_bind, g_binding_unbind);
+   }
++  /* What was asked was about the call before */
++  close_dialog (self, &self->key_dialog);
++  close_dialog (self, &self->compare_dialog);
++  self->last_compare = CUI_CALL_COMPARE_NONE;
+ 
+   self->update_status_time = TRUE;
+   self->needs_cam_reset = FALSE;
+diff --git a/src/cui-call-display.ui b/src/cui-call-display.ui
+index 665505c..7dabbdc 100644
+--- a/src/cui-call-display.ui
++++ b/src/cui-call-display.ui
+@@ -89,6 +89,17 @@
+                         </style>
+                       </object>
+                     </child>
++                    <child>
++                      <object class="GtkButton" id="compare">
++                        <property name="visible">False</property>
++                        <property name="halign">center</property>
++                        <property name="label" translatable="True">Compare Symbols</property>
++                        <signal name="clicked" handler="compare_clicked_cb" swapped="yes"/>
++                        <style>
++                          <class name="pill"/>
++                        </style>
++                      </object>
++                    </child>
+                   </object>
+                 </child>
+               </object>
+diff --git a/src/cui-call.c b/src/cui-call.c
+index 3b64029..b8d624d 100644
+--- a/src/cui-call.c
++++ b/src/cui-call.c
+@@ -143,7 +143,8 @@ cui_call_default_init (CuiCallInterface *iface)
+   /**
+    * CuiCall::secure-changed:
+    *
+-   * The call's [enum@CallSecureState] changed. Optional: a call that
++   * The call's [enum@CallSecureState], whether its key is verified or
++   * where comparing symbols stands changed. Optional: a call that
+    * does not implement get_secure_state() is never encrypted end to end
+    * and shows no button for it.
+    */
+@@ -374,6 +375,78 @@ cui_call_set_secure (CuiCall *self, gboolean on)
+     iface->set_secure (self, on);
+ }
+ 
++/**
++ * cui_call_get_secure_verified:
++ * @self: The call
++ *
++ * Returns: Whether the person checked the other phone's key: by comparing
++ * symbols, or by scanning its code
++ */
++gboolean
++cui_call_get_secure_verified (CuiCall *self)
++{
++  CuiCallInterface *iface;
++
++  g_return_val_if_fail (CUI_IS_CALL (self), FALSE);
++
++  iface = CUI_CALL_GET_IFACE (self);
++  return iface->get_secure_verified ? iface->get_secure_verified (self) : FALSE;
++}
++
++/**
++ * cui_call_get_compare:
++ * @self: The call
++ *
++ * Returns: Where comparing symbols stands
++ */
++CuiCallCompare
++cui_call_get_compare (CuiCall *self)
++{
++  CuiCallInterface *iface;
++
++  g_return_val_if_fail (CUI_IS_CALL (self), CUI_CALL_COMPARE_NONE);
++
++  iface = CUI_CALL_GET_IFACE (self);
++  return iface->get_compare ? iface->get_compare (self) : CUI_CALL_COMPARE_NONE;
++}
++
++/**
++ * cui_call_get_symbols:
++ * @self: The call
++ *
++ * Returns: (nullable): %CUI_CALL_SYMBOLS numbers below 64, the symbols to
++ * compare while [method@Call.get_compare] says %CUI_CALL_COMPARE_SHOWN
++ */
++const guint8 *
++cui_call_get_symbols (CuiCall *self)
++{
++  CuiCallInterface *iface;
++
++  g_return_val_if_fail (CUI_IS_CALL (self), NULL);
++
++  iface = CUI_CALL_GET_IFACE (self);
++  return iface->get_symbols ? iface->get_symbols (self) : NULL;
++}
++
++/**
++ * cui_call_secure_action:
++ * @self: The call
++ * @action: What the person did
++ *
++ * Take a changed key, compare symbols or say how they compared.
++ */
++void
++cui_call_secure_action (CuiCall *self, CuiCallSecureAction action)
++{
++  CuiCallInterface *iface;
++
++  g_return_if_fail (CUI_IS_CALL (self));
++
++  iface = CUI_CALL_GET_IFACE (self);
++  if (iface->secure_action)
++    iface->secure_action (self, action);
++}
++
+ /**
+  * cui_call_state_to_string:
+  * @state: The #CuiCallState
+diff --git a/src/cui-call.h b/src/cui-call.h
+index 3b04685..103afc7 100644
+--- a/src/cui-call.h
++++ b/src/cui-call.h
+@@ -44,9 +44,12 @@ typedef enum
+  * @CUI_CALL_SECURE_TRYING: This side asked, waiting for the other side
+  * @CUI_CALL_SECURE_CONNECTING: Both agreed, the encrypted call is being set up
+  * @CUI_CALL_SECURE_ON: The call is encrypted
+- * @CUI_CALL_SECURE_KEY_CHANGED: Encrypted, with another key than the last time
++ * @CUI_CALL_SECURE_KEY_CHANGED: The other phone has another key than the
++ *   last time: not encrypted until the person accepts the new one
+  * @CUI_CALL_SECURE_NOT_POSSIBLE: Asked for, and the other side never came
+  * @CUI_CALL_SECURE_FAILED: The encrypted call did not come about
++ * @CUI_CALL_SECURE_UNTRUSTED: The person no longer trusts the other phone's
++ *   key: no encrypted call with it
+  *
+  * Whether a call can be, is being or is encrypted end to end, as opposed to
+  * the encryption the call's network gives it.
+@@ -62,8 +65,46 @@ typedef enum {
+   CUI_CALL_SECURE_KEY_CHANGED,
+   CUI_CALL_SECURE_NOT_POSSIBLE,
+   CUI_CALL_SECURE_FAILED,
++  CUI_CALL_SECURE_UNTRUSTED,
+ } CuiCallSecureState;
+ 
++/**
++ * CuiCallCompare:
++ * @CUI_CALL_COMPARE_NONE: No comparison going on
++ * @CUI_CALL_COMPARE_REQUESTED: The other phone asks to compare symbols
++ * @CUI_CALL_COMPARE_WAITING: Waiting for the other phone
++ * @CUI_CALL_COMPARE_SHOWN: Symbols to compare with the other person
++ * @CUI_CALL_COMPARE_MISMATCH: The two phones showed other symbols
++ * @CUI_CALL_COMPARE_FAILED: The comparison broke off
++ *
++ * Where comparing symbols stands: both phones of an encrypted call show
++ * the same symbols unless someone sits in the middle of it.
++ */
++typedef enum {
++  CUI_CALL_COMPARE_NONE = 0,
++  CUI_CALL_COMPARE_REQUESTED,
++  CUI_CALL_COMPARE_WAITING,
++  CUI_CALL_COMPARE_SHOWN,
++  CUI_CALL_COMPARE_MISMATCH,
++  CUI_CALL_COMPARE_FAILED,
++} CuiCallCompare;
++
++/**
++ * CuiCallSecureAction:
++ * @CUI_CALL_SECURE_ACCEPT_KEY: Take the other phone's new key
++ * @CUI_CALL_SECURE_COMPARE: Start comparing symbols
++ * @CUI_CALL_SECURE_MATCH: The person saw the same symbols on both phones
++ * @CUI_CALL_SECURE_NO_MATCH: The person saw other symbols
++ */
++typedef enum {
++  CUI_CALL_SECURE_ACCEPT_KEY = 0,
++  CUI_CALL_SECURE_COMPARE,
++  CUI_CALL_SECURE_MATCH,
++  CUI_CALL_SECURE_NO_MATCH,
++} CuiCallSecureAction;
++
++#define CUI_CALL_SYMBOLS 7
++
+ typedef enum {
+   CUI_CALL_TYPE_UNKNOWN = 0,
+   CUI_CALL_TYPE_CELLULAR,
+@@ -102,6 +143,10 @@ struct _CuiCallInterface {
+ 
+   CuiCallSecureState (*get_secure_state)   (CuiCall *self);
+   void               (*set_secure)         (CuiCall *self, gboolean on);
++  gboolean           (*get_secure_verified) (CuiCall *self);
++  CuiCallCompare     (*get_compare)        (CuiCall *self);
++  const guint8      *(*get_symbols)        (CuiCall *self);
++  void               (*secure_action)      (CuiCall *self, CuiCallSecureAction action);
+ };
+ 
+ GdkPaintable *cui_call_get_avatar_icon  (CuiCall *self);
+@@ -118,6 +163,10 @@ void          cui_call_hang_up          (CuiCall *self);
+ void          cui_call_send_dtmf (CuiCall *self, const gchar *dtmf);
+ CuiCallSecureState cui_call_get_secure_state (CuiCall *self);
+ void          cui_call_set_secure       (CuiCall *self, gboolean on);
++gboolean      cui_call_get_secure_verified (CuiCall *self);
++CuiCallCompare cui_call_get_compare     (CuiCall *self);
++const guint8 *cui_call_get_symbols      (CuiCall *self);
++void          cui_call_secure_action    (CuiCall *self, CuiCallSecureAction action);
+ 
+ const char   *cui_call_state_to_string  (CuiCallState state);
+ const char   *cui_call_type_to_string   (CuiCallType type);
+diff --git a/src/style.css b/src/style.css
+index bcba647..36be8c4 100644
+--- a/src/style.css
++++ b/src/style.css
+@@ -49,3 +49,8 @@ cui-call-display .secure-offered {
+ cui-call-display .secure-warning {
+   color: @warning_color;
+ }
++
++/* The symbols to compare with the other phone's */
++.secure-symbol {
++  font-size: 32px;
++}
+-- 
+2.56.1
+

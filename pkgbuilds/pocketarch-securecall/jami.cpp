@@ -113,6 +113,12 @@ public:
             send("hangup " + jami_call);
     }
 
+    void message(const std::string& account, const std::string& text) override
+    {
+        if (child_)
+            send("message " + account + " " + text);
+    }
+
 private:
     struct Child {
         HelperJami* self;
@@ -204,6 +210,9 @@ private:
         } else if (what == "ended" && id.size()) {
             c.calls.erase(id);
             events_.jami_ended(id);
+        } else if (what == "message" && id.size() && line.size() > 9 + id.size()) {
+            // "message ACCOUNT TEXT": the text is the rest of the line
+            events_.jami_message(id, line.substr(9 + id.size()));
         } else {
             g_warning("%s: %s", program_.c_str(), line.c_str());
         }

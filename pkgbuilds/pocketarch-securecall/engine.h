@@ -13,10 +13,17 @@
 //   the offer, the encrypted call replaces the mobile one. Not up within 5 s: a ringing call is
 //   answered after all, and shown as not encrypted.
 // If both sides offer at once, the phone with the lower device id stays the offering side.
+//
+// A known number that comes with another key is not encrypted: the engine says so (KeyChanged)
+// and goes on only once the person accepts the new key (accept_key()). A key the person marked
+// as not trusted is never used. During an encrypted call the two phones can compare symbols
+// (sas.h): the messages go over the Jami connection, the result marks the key verified or not
+// trusted.
 #pragma once
 
 #include "guard.h"
 #include "offer.h"
+#include "sas.h"
 #include "store.h"
 
 #include <array>
@@ -40,15 +47,23 @@ enum class Note {
     Unencrypted,      // it did not work out: the mobile call goes on unencrypted
     NotPossible,      // asked for, but the other side never called back encrypted
     Failed,           // the mobile call is gone and the encrypted one did not come up
-    KeyChanged,       // the other side comes with another key than before
+    KeyChanged,       // the other side comes with another key than before: not encrypted
+                      // until the person accepts it
     KeyOffer,         // someone offers to exchange keys (from Contacts, no call)
     Ended,            // the encrypted call that replaced this one ended
+    Untrusted,        // the other side's key is marked as not trusted: not encrypted
+    Verified,         // encrypted with a key that was verified (now or before)
+    CompareRequest,   // the other side wants to compare symbols
+    Symbols,          // the symbols to compare are there (symbols())
+    Mismatch,         // the symbols did not match: the key is not trusted from now on
+    CompareFailed,    // comparing did not come to an end (no answer, a wrong message)
 };
 
 struct Ports {
     virtual ~Ports() = default;
     // Outside world
     virtual Nonce random_nonce() = 0;
+    virtual sas::Key random_key() = 0;
     virtual NumberKind kind(const std::string& number) = 0;
     virtual bool is_contact(const std::string& number) = 0;
     virtual bool send_offer(const std::string& modem, const std::string& number,
@@ -60,6 +75,8 @@ struct Ports {
                            const Nonce& nonce, bool relay_only) = 0;
     virtual void jami_accept(const std::string& jami_call) = 0;
     virtual void jami_hangup(const std::string& jami_call) = 0;
+    // A message to that account over its Jami connection (comparing symbols)
+    virtual void jami_send(const std::string& account, const std::string& text) = 0;
     // The mobile call (ModemManager)
     virtual void mobile_answer(const std::string& call) = 0;
     virtual void mobile_hangup(const std::string& call) = 0;
@@ -85,6 +102,8 @@ public:
     static constexpr std::int64_t kStopAfter = 30;       // libjami stops this long after the last call
     static constexpr std::int64_t kKeyOfferFor = 86400;  // a key offer stays open this long
     static constexpr std::int64_t kCallbackWait = 20;    // an offer during a talking call waits this long
+    static constexpr std::int64_t kStepWait = 30;        // comparing: each message of the exchange
+    static constexpr std::int64_t kConfirmWait = 300;    // comparing: the persons read the symbols
 
     Engine(Ports& ports, Store& store, Identity self) : ports_(ports), store_(store), self_(self) {}
 
@@ -111,6 +130,12 @@ public:
     bool encrypt(const std::string& call, bool on, std::int64_t now);
     // Hangs up the encrypted call that replaced this mobile call; false if there is none
     bool hangup(const std::string& call);
+    // The person takes the other side's new key for this call (KeyChanged); false if there is none
+    bool accept_key(const std::string& call, std::int64_t now);
+    // Comparing symbols in an encrypted call: start it, then say whether they matched
+    bool compare(const std::string& call, std::int64_t now);
+    bool confirm(const std::string& call, bool match, std::int64_t now);
+    std::optional<sas::Symbols> symbols(const std::string& call) const;
     // The kind of number of a mobile call the engine knows, also one an encrypted call replaced
     std::optional<NumberKind> kind_of(const std::string& call) const;
 
@@ -124,6 +149,8 @@ public:
     void jami_incoming(const std::string& jami_call, const std::string& account,
                        const std::string& device, const Nonce& nonce, std::int64_t now);
     void jami_ended(const std::string& jami_call, std::int64_t now);
+    // A message from that account (comparing symbols)
+    void jami_message(const std::string& account, const std::string& text, std::int64_t now);
 
     void tick(std::int64_t now);
 
@@ -142,6 +169,7 @@ private:
         Connecting,  // we call over Jami
         Encrypted,   // the Jami call replaced the mobile one
         Unencrypted, // given up or declined: stays a mobile call
+        KeyChanged,  // the other side came with another key: waits for the person
     };
     struct Call {
         std::string number;
@@ -154,7 +182,30 @@ private:
         bool sent = false;       // an offer of ours went out for this call
         Nonce nonce {};          // Offering: our nonce
         std::int64_t wait_until = 0;
-        Offer offer;             // Offered, Connecting: theirs
+        Offer offer;             // Offered, Connecting, KeyChanged: theirs
+        std::int64_t deadline = 0;
+        bool accepted = false;   // the person accepted the new key of the offer
+        std::string new_account; // KeyChanged on the offering side: what came, hex
+        std::string new_device;
+        std::string accepted_account; // Offering again after the person accepted that account
+    };
+    struct Sas {
+        enum class Step {
+            None,
+            Committed, // initiator: the commitment went out, waiting for their key
+            Keyed,     // responder: our key went out, waiting for theirs
+            Shown,     // the symbols are there, waiting for the persons and the MACs
+        } step = Step::None;
+        bool initiator = false;
+        sas::Key secret {};
+        sas::Key pub {};
+        sas::Key their_pub {};
+        sas::Key commit {};      // responder: the initiator's commitment
+        sas::Key mac_key {};
+        sas::Symbols symbols {};
+        bool confirmed = false;  // our person said they match
+        bool have_mac = false;
+        sas::Key their_mac {};
         std::int64_t deadline = 0;
     };
 
@@ -165,6 +216,7 @@ private:
     void fall_back(const std::string& id, Call& c);
     void learn(const std::string& id, const std::string& number, const std::string& account,
                const std::string& device, std::int64_t now);
+    void encrypted(const std::string& id, const std::string& number);
     void start_jami();
     void maybe_stop(std::int64_t now);
     bool busy() const;
@@ -183,7 +235,14 @@ private:
     struct Link {
         std::string call;    // the mobile call it replaced
         std::string number;
+        std::string account; // the other side, as TLS showed it (hex)
+        std::string device;
+        Sas sas;
     };
+    Link* link_of(const std::string& call);
+    void show(Link& l);
+    void finish(Link& l, std::int64_t now);
+    void fail(Link& l, const char* reason);
     std::map<std::string, Link> jami_of_;        // jami call → what it replaced
     std::map<std::string, std::int64_t> key_offers_; // number → when its open key offer expires
     bool jami_running_ = false;

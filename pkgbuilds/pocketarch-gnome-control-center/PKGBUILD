@@ -3,7 +3,7 @@
 
 pkgname=pocketarch-gnome-control-center
 pkgver=51.2.1
-pkgrel=76
+pkgrel=77
 pkgdesc="GNOME Settings with the Plinius settings built in"
 url="https://apps.gnome.org/Settings/"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
@@ -320,6 +320,9 @@ source=(
 	# Encrypted calls (pocketarch-securecall): a switch on each SIM card's page, the rest on Privacy
 	cc-plinius-securecall-sim.c cc-plinius-securecall-sim.h cc-plinius-securecall.c cc-plinius-securecall.h
 	0130-Encrypted-calls-a-switch-on-each-SIM-card-s-page-the-rest-on-Privacy.patch
+	# Encrypted calls: the own key as a QR code, adding another phone's key, the handler of a
+	# scanned key's link
+	0131-Encrypted-calls-a-scanned-key-opens-Add-Phone.patch pocketarch-key-handler.desktop
 )
 sha256sums=('SKIP'
 	'SKIP'
@@ -481,14 +484,14 @@ sha256sums=('SKIP'
 	'ba916bba4c8ad3a428904544d162a979f31f2f3a4582b1c769e3d59aeec4fa18'
 	'cf2e15228ce733f39c1a4134512a8ba3830da222d63093e52341838670009deb'
 	'122f061952866892f077395ac086969715678980fc439ee1cb8a5852a33091ce'
-	'2f785b16629cab0bc4ed228caeab7461585072e346e21f5b69e0ca32d2a14fa3'
-	'70aedc0bca08a3d408564655f3c80d67cf8b6fdd97b76743b6ed752982f058aa'
-	'd1626b100b120983d1ccd52e8becd9965568b7c0cd018bae7e6fc61f40edfd1d'
-	'f98b6099b93cfa50c3acf99ffccf0fceed64ee95fa5f82a176b50bf9d6bad57a'
-	'76b4f1961a3b811789fde05b08a59422d6aebead8c7c470f0b232d4c166464da'
-	'b56055380ee621738446ec082a0d4aaed48bd299db2d9f9a06e4f95088555fdc'
-	'6259ec45ca55b751d3e381b00d310a8ca08a9ed69624223ac772518517d6c5f1'
-	'4e2ab65be612c1e03ea3f96c66f247c0b8e0c4d7d797d468ce3bf2dcd9dffd7f'
+	'1cdbe0bf4ccef0f6b278714416dab99b4f569cf48d444f209b894b78c41513cb'
+	'e52e0b2e6eacfdd01aa45555161d73ec4aca6ce74552f5e26ffaab0e57bbc092'
+	'85d9ef7141fdb24e71ac6ccb14423a5999d94339b8aef617966d14a91216cb23'
+	'922099eab1de2a86b3c3f2fd32294dc464f0989227064c4b8e314e46b75cc2a1'
+	'041e31b560ac22e97349407bbd54239c54475c348554b43000455526d42401e9'
+	'ca3e8fd1b16d59fcdbda10a492aef2d5bb0136543952ab5a9fe829b724066eba'
+	'2ead19a3ea3fc37edddf5e258a43e8d89307d5c7b7e088ffa97ddbcae8b61c8a'
+	'0a6ea3947ee2626abd48757e8ea73eb5203288160aff89151dc0d2d095a0f184'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
 	'cd363ab9e113fd69f654a4a4805dffd09dbbbcf6a08f0df78bb337305653cafa'
 	'b238880a59c73f259d9e46de6dd085459f2c4c5eed3c0d54b2590d516eafd9a8'
@@ -613,9 +616,11 @@ sha256sums=('SKIP'
 	'7dabb363cff02fc1407d24c244f210363873de056bcf984257dddb93b410ee6e'
 	'ce03beb5b726937215568f875724e96e110e2e5a616177ebda666b0ac18b909f'
 	'1eeaa83650b72433f5d6069883626b6f9df47b566eaf14d931f5408b708306ce'
-	'f8324332c3d7759912f0822ce7ea3d44173f88e2d8606ff81180a5156f903659'
-	'dffd5a305c7be05a7602ca20007a4db2942b529ca2b3724bc5a2e860f5de8889'
-	'a438c01d1214579cddfbaa8e61e0ce3e6a47d568f003cf0a592958ef4800f7bc')
+	'314a874d025a7bd7b19ab1dd10c5eb5b1c6bece4e53ba6f2d21ce05f535f6eee'
+	'920eabec7d075635626b8306ef51843b44cb6ee4ffbc780c46163f81f048db10'
+	'a438c01d1214579cddfbaa8e61e0ce3e6a47d568f003cf0a592958ef4800f7bc'
+	'3fe130d419b75a9efaa9241df4e93d82fc40d9a0447db45c407365780b8be891'
+	'7ff9f92ff574353a4f0eaf43b80a52b82b4b2c4cbc6e97a6e656e14cb6253e28')
 
 prepare() {
 	cd gnome-control-center
@@ -1061,6 +1066,8 @@ prepare() {
 	cp "$srcdir"/cc-plinius-securecall-sim.{c,h} panels/wwan/
 	cp "$srcdir"/cc-plinius-securecall.{c,h} panels/privacy/
 	patch -Np1 -i "$srcdir/0130-Encrypted-calls-a-switch-on-each-SIM-card-s-page-the-rest-on-Privacy.patch"
+	# The own key as a QR code and "Add Phone": a scanned key's link opens the Privacy page with it
+	patch -Np1 -i "$srcdir/0131-Encrypted-calls-a-scanned-key-opens-Add-Phone.patch"
 	sed -i 's/^Icon=org\.gnome\.Settings-wellbeing-symbolic$/Icon=org.gnome.Settings-screen-time-symbolic/' \
 		panels/wellbeing/gnome-wellbeing-panel.desktop.in
 	grep -qx 'Icon=org.gnome.Settings-screen-time-symbolic' panels/wellbeing/gnome-wellbeing-panel.desktop.in
@@ -1102,6 +1109,9 @@ package() {
 	# Sidebar icons of the NFC, Streaming, USB, AI, Health and Steps panels (Streaming and USB as
 	# in Phosh's tiles), and Android's icon for Android apps in the data usage
 	install -Dm644 plinius-{nfc,cast,usb,vibration,speech,android,android-app,ai,health,steps}-symbolic.svg -t "$pkgdir/usr/share/icons/hicolor/symbolic/apps"
+
+	# A scanned QR code of another phone's key (pocketarch-key:...) opens Settings with it
+	install -Dm644 pocketarch-key-handler.desktop -t "$pkgdir/usr/share/applications"
 
 	# Labels of the SIM cards (Mobile Network and the eSIM page)
 	install -Dm644 org.plinius.sim.gschema.xml -t "$pkgdir/usr/share/glib-2.0/schemas"

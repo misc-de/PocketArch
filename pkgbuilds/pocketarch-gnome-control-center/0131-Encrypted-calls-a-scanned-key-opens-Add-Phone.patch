@@ -1,0 +1,92 @@
+From 7c025fcbc1340766ca4f42ef07b7313db0742bb7 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 21:50:42 +0100
+Subject: [PATCH] Encrypted calls: a scanned key opens Add Phone
+
+PocketArch: the phone's key is shown as a QR code for the other phone to
+scan, in its Settings or with its camera app. The camera app opens the
+code's link, pocketarch-key:..., with the app for the scheme: Settings
+with "privacy" and the link (pocketarch-key-handler.desktop). The Privacy
+panel took any parameter for the name of a subpage.
+
+It now hands a pocketarch-key: link to the group "Encrypted Calls"
+(cc-plinius-securecall.c), which opens "Add Phone" with it once the
+service answered; other parameters go to CcPanel as before. The group
+draws the QR code with gnome-desktop's widget, as the Wi-Fi panel does.
+---
+ panels/privacy/cc-privacy-panel.c | 36 +++++++++++++++++++++++++++++++
+ panels/privacy/meson.build        |  2 ++
+ 2 files changed, 38 insertions(+)
+
+diff --git a/panels/privacy/cc-privacy-panel.c b/panels/privacy/cc-privacy-panel.c
+index 62138c8..9d5ae9a 100644
+--- a/panels/privacy/cc-privacy-panel.c
++++ b/panels/privacy/cc-privacy-panel.c
+@@ -50,6 +50,39 @@ struct _CcPrivacyPanel {
+ 
+ CC_PANEL_REGISTER (CcPrivacyPanel, cc_privacy_panel)
+ 
++enum {
++    PROP_0,
++    PROP_PARAMETERS,
++};
++
++/* PocketArch: a pocketarch-key: link, the QR code of another phone's key scanned with the
++ * camera app (gnome-control-center privacy pocketarch-key:...), opens "Add Phone" with it
++ * (cc-plinius-securecall.c). Other parameters go to CcPanel as before: a subpage to show. */
++static void
++cc_privacy_panel_set_property (GObject *object, guint prop_id, const GValue *value, GParamSpec *pspec)
++{
++    CcPrivacyPanel *self = CC_PRIVACY_PANEL (object);
++    GObjectClass *parent = G_OBJECT_CLASS (cc_privacy_panel_parent_class);
++    g_autoptr(GVariant) first = NULL;
++    GVariant *parameters;
++    GParamSpec *theirs;
++
++    if (prop_id != PROP_PARAMETERS) {
++        G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
++        return;
++    }
++
++    parameters = g_value_get_variant (value);
++    if (parameters != NULL && g_variant_n_children (parameters) > 0) {
++        g_variant_get_child (parameters, 0, "v", &first);
++        if (g_variant_is_of_type (first, G_VARIANT_TYPE_STRING) &&
++            cc_plinius_securecall_open_key (self->privacy_page, g_variant_get_string (first, NULL)))
++            return;
++    }
++    theirs = g_object_class_find_property (parent, "parameters");
++    parent->set_property (object, theirs->param_id, value, theirs);
++}
++
+ static const char *
+ cc_privacy_panel_get_help_uri (CcPanel *panel)
+ {
+@@ -77,8 +110,11 @@ cc_privacy_panel_class_init (CcPrivacyPanelClass *klass)
+ {
+     CcPanelClass *panel_class = CC_PANEL_CLASS (klass);
+     GtkWidgetClass *widget_class = GTK_WIDGET_CLASS (klass);
++    GObjectClass *object_class = G_OBJECT_CLASS (klass);
+ 
+     panel_class->get_help_uri = cc_privacy_panel_get_help_uri;
++    object_class->set_property = cc_privacy_panel_set_property;
++    g_object_class_override_property (object_class, PROP_PARAMETERS, "parameters");
+ 
+     gtk_widget_class_set_template_from_resource (widget_class, "/org/gnome/control-center/privacy/cc-privacy-panel.ui");
+ 
+diff --git a/panels/privacy/meson.build b/panels/privacy/meson.build
+index fcd3a76..e7d2689 100644
+--- a/panels/privacy/meson.build
++++ b/panels/privacy/meson.build
+@@ -113,6 +113,8 @@ deps = deps + [
+   json_glib_dep,
+   polkit_gobject_dep,
+   m_dep,
++  # PocketArch: the QR code of the phone's key (cc-plinius-securecall.c)
++  gnome_qr_gtk_dep,
+ ]
+ 
+ panels_libs += static_library(
+-- 
+2.56.1
+

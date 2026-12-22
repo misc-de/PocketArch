@@ -18,6 +18,39 @@ std::string hex(const std::uint8_t* data, std::size_t len)
     return out;
 }
 
+namespace {
+
+template<std::size_t N>
+bool unhex(const std::string& s, std::array<std::uint8_t, N>& out)
+{
+    if (s.size() != 2 * N)
+        return false;
+    for (std::size_t i = 0; i < N; i++) {
+        auto digit = [](char c) {
+            return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
+        };
+        int hi = digit(s[2 * i]), lo = digit(s[2 * i + 1]);
+        if (hi < 0 || lo < 0)
+            return false;
+        out[i] = std::uint8_t(hi << 4 | lo);
+    }
+    return true;
+}
+
+template<std::size_t N>
+std::string hexof(const std::array<std::uint8_t, N>& a)
+{
+    return hex(a.data(), a.size());
+}
+
+bool untrusted(const Store& store, const std::string& number)
+{
+    auto p = store.find(number);
+    return p && p->trust == Trust::Untrusted;
+}
+
+} // namespace
+
 bool Engine::listening() const
 {
     if (receive_off_)
@@ -157,9 +190,17 @@ bool Engine::encrypt(const std::string& call, bool on, std::int64_t now)
         case State::Offered:
             connect(call, c, now);
             return true;
+        case State::KeyChanged:
+            // Only accept_key() takes the new key
+            ports_.note(Note::KeyChanged, call, c.number);
+            return false;
         case State::Plain:
         case State::Unencrypted:
             break;
+        }
+        if (untrusted(store_, c.number)) {
+            ports_.note(Note::Untrusted, call, c.number);
+            return false;
         }
         c.wanted = true;
         // Only mobile numbers: a landline may read the SMS aloud, a service number ignores it
@@ -180,6 +221,7 @@ bool Engine::encrypt(const std::string& call, bool on, std::int64_t now)
         // A Jami call with our nonce is refused from now on; theirs is not placed
         c.state = State::Unencrypted;
         break;
+    case State::KeyChanged:
     case State::Plain:
     case State::Unencrypted:
         break;
@@ -208,8 +250,8 @@ bool Engine::may_offer(const std::string& number, const std::string& modem, std:
     // Never emergency, short and service numbers, never landlines (some read SMS aloud)
     if (ports_.kind(number) != NumberKind::Mobile)
         return false;
-    if (store_.find(number))
-        return true;
+    if (auto p = store_.find(number))
+        return p->trust != Trust::Untrusted;
     if (store_.silent(number, now))
         return false;
     return !sim->second.contacts_only || ports_.is_contact(number);
@@ -278,11 +320,13 @@ void Engine::sms(const std::string& number, const std::uint8_t* data, std::size_
                                              offer.device.begin(), offer.device.end()))
                 return;
             take(id, c, offer, now);
-            connect(id, c, now);
+            if (c.state == State::Offered)
+                connect(id, c, now);
             return;
         case State::Offered:
         case State::Connecting:
         case State::Encrypted:
+        case State::KeyChanged:
             // One attempt per call at a time
             refused_++;
             return;
@@ -294,8 +338,22 @@ void Engine::sms(const std::string& number, const std::uint8_t* data, std::size_
 void Engine::take(const std::string& id, Call& c, const Offer& offer, std::int64_t now)
 {
     (void)now;
-    c.state = State::Offered;
     c.offer = offer;
+    switch (store_.match(c.number, hexof(offer.account))) {
+    case Match::Untrusted:
+        c.state = State::Unencrypted;
+        ports_.note(Note::Untrusted, id, c.number);
+        return;
+    case Match::Other:
+        // Not on its own: the person decides (accept_key)
+        c.state = State::KeyChanged;
+        ports_.note(Note::KeyChanged, id, c.number);
+        return;
+    case Match::Unknown:
+    case Match::Same:
+        break;
+    }
+    c.state = State::Offered;
     // libjami starts at once (warm start, M3); it talks to the DHT only, not to the other side
     start_jami();
     ports_.note(Note::OfferForCall, id, c.number);
@@ -350,9 +408,12 @@ void Engine::jami_connected(const std::string& jami_call, const std::string& acc
             fall_back(id, c);
         } else {
             c.state = State::Encrypted;
-            jami_of_[jami_call] = {id, c.number};
-            learn(id, c.number, account, device, now);
-            ports_.note(Note::Replaced, id, c.number);
+            jami_of_[jami_call] = {id, c.number, account, device, {}};
+            if (c.accepted)
+                store_.replace(c.number, account, device, now);
+            else
+                learn(id, c.number, account, device, now);
+            encrypted(id, c.number);
         }
         if (c.gone)
             calls_.erase(it);
@@ -368,12 +429,34 @@ void Engine::jami_incoming(const std::string& jami_call, const std::string& acco
     for (auto& [id, c] : calls_) {
         if (c.state != State::Offering || c.nonce != nonce)
             continue;
+        if (account == c.accepted_account) {
+            // The new key the person accepted for this call
+            store_.replace(c.number, account, device, now);
+        } else {
+            switch (store_.match(c.number, account)) {
+            case Match::Untrusted:
+                ports_.jami_hangup(jami_call);
+                c.state = State::Unencrypted;
+                ports_.note(Note::Untrusted, id, c.number);
+                return;
+            case Match::Other:
+                ports_.jami_hangup(jami_call);
+                c.state = State::KeyChanged;
+                c.new_account = account;
+                c.new_device = device;
+                ports_.note(Note::KeyChanged, id, c.number);
+                return;
+            case Match::Unknown:
+            case Match::Same:
+                learn(id, c.number, account, device, now);
+                break;
+            }
+        }
         ports_.jami_accept(jami_call);
         ports_.mobile_hangup(id);
         c.state = State::Encrypted;
-        jami_of_[jami_call] = {id, c.number};
-        learn(id, c.number, account, device, now);
-        ports_.note(Note::Replaced, id, c.number);
+        jami_of_[jami_call] = {id, c.number, account, device, {}};
+        encrypted(id, c.number);
         return;
     }
     ports_.jami_hangup(jami_call);
@@ -398,6 +481,221 @@ void Engine::learn(const std::string& id, const std::string& number, const std::
         ports_.note(Note::KeyChanged, id, number);
 }
 
+void Engine::encrypted(const std::string& id, const std::string& number)
+{
+    ports_.note(Note::Replaced, id, number);
+    if (auto p = store_.find(number); p && p->trust == Trust::Verified)
+        ports_.note(Note::Verified, id, number);
+}
+
+bool Engine::accept_key(const std::string& call, std::int64_t now)
+{
+    auto it = calls_.find(call);
+    if (it == calls_.end() || it->second.state != State::KeyChanged || it->second.gone)
+        return false;
+    auto& c = it->second;
+    c.wanted = true;
+    if (!c.new_account.empty()) {
+        // The offering side: the Jami call with the new key was refused, so offer once more
+        // and take exactly that account when it calls back
+        c.accepted_account = c.new_account;
+        c.new_account.clear();
+        c.new_device.clear();
+        c.state = State::Plain;
+        if (send(call, c, now))
+            return true;
+        ports_.note(Note::NotPossible, call, c.number);
+        return false;
+    }
+    // The offered side: the offer still stands; the key is stored once TLS stands with it
+    c.accepted = true;
+    c.state = State::Offered;
+    start_jami();
+    if (c.active)
+        connect(call, c, now);
+    else
+        ports_.note(Note::OfferForCall, call, c.number);
+    return true;
+}
+
+// ----- comparing symbols -----
+
+Engine::Link* Engine::link_of(const std::string& call)
+{
+    for (auto& [jami_call, link] : jami_of_)
+        if (link.call == call)
+            return &link;
+    return nullptr;
+}
+
+bool Engine::compare(const std::string& call, std::int64_t now)
+{
+    Link* l = link_of(call);
+    if (!l)
+        return false;
+    auto& s = l->sas;
+    if (s.step != Sas::Step::None)
+        return true;
+    s = {};
+    s.initiator = true;
+    s.secret = ports_.random_key();
+    s.pub = sas::public_key(s.secret);
+    s.step = Sas::Step::Committed;
+    s.deadline = now + kStepWait;
+    ports_.jami_send(l->account, "commit " + hexof(sas::commitment(s.pub)));
+    return true;
+}
+
+bool Engine::confirm(const std::string& call, bool match, std::int64_t now)
+{
+    Link* l = link_of(call);
+    if (!l || l->sas.step != Sas::Step::Shown)
+        return false;
+    auto& s = l->sas;
+    if (!match) {
+        ports_.jami_send(l->account, "cancel mismatch");
+        store_.distrust(l->number);
+        ports_.note(Note::Mismatch, l->call, l->number);
+        s = {};
+        return true;
+    }
+    if (s.confirmed)
+        return true;
+    s.confirmed = true;
+    sas::Ids self {self_.account, self_.device};
+    ports_.jami_send(l->account, "mac " + hexof(sas::mac(s.mac_key, s.initiator, self)));
+    if (s.have_mac)
+        finish(*l, now);
+    return true;
+}
+
+std::optional<sas::Symbols> Engine::symbols(const std::string& call) const
+{
+    for (const auto& [jami_call, link] : jami_of_)
+        if (link.call == call && link.sas.step == Sas::Step::Shown)
+            return link.sas.symbols;
+    return std::nullopt;
+}
+
+void Engine::fail(Link& l, const char* reason)
+{
+    ports_.jami_send(l.account, std::string("cancel ") + reason);
+    ports_.note(Note::CompareFailed, l.call, l.number);
+    l.sas = {};
+}
+
+void Engine::show(Link& l)
+{
+    auto& s = l.sas;
+    sas::Ids self {self_.account, self_.device}, peer;
+    sas::Key secret;
+    if (!unhex(l.account, peer.account) || !unhex(l.device, peer.device)
+        || !sas::shared(s.secret, s.their_pub, secret)) {
+        fail(l, "error");
+        return;
+    }
+    auto d = s.initiator ? sas::derive(secret, self, peer, s.pub, s.their_pub)
+                         : sas::derive(secret, peer, self, s.their_pub, s.pub);
+    secret.fill(0);
+    s.secret.fill(0);
+    s.symbols = d.symbols;
+    s.mac_key = d.mac_key;
+    s.step = Sas::Step::Shown;
+    s.deadline = 0;
+    ports_.note(Note::Symbols, l.call, l.number);
+}
+
+void Engine::finish(Link& l, std::int64_t now)
+{
+    auto& s = l.sas;
+    sas::Ids peer;
+    bool ok = unhex(l.account, peer.account) && unhex(l.device, peer.device)
+              && sas::same(s.their_mac, sas::mac(s.mac_key, !s.initiator, peer));
+    if (!ok) {
+        fail(l, "error");
+        return;
+    }
+    store_.verify(l.number, now);
+    ports_.note(Note::Verified, l.call, l.number);
+    l.sas = {};
+}
+
+void Engine::jami_message(const std::string& account, const std::string& text, std::int64_t now)
+{
+    Link* l = nullptr;
+    for (auto& [jami_call, link] : jami_of_)
+        if (link.account == account)
+            l = &link;
+    if (!l)
+        return;
+    auto& s = l->sas;
+    auto space = text.find(' ');
+    std::string kind = text.substr(0, space);
+    std::string value = space == std::string::npos ? "" : text.substr(space + 1);
+
+    if (kind == "cancel") {
+        if (s.step == Sas::Step::None)
+            return;
+        if (value == "mismatch") {
+            // Their person saw other symbols: nobody can tell which side is in the middle
+            store_.distrust(l->number);
+            ports_.note(Note::Mismatch, l->call, l->number);
+        } else {
+            ports_.note(Note::CompareFailed, l->call, l->number);
+        }
+        s = {};
+        return;
+    }
+    sas::Key v;
+    if (!unhex(value, v)) {
+        if (s.step != Sas::Step::None)
+            fail(*l, "error");
+        return;
+    }
+    if (kind == "commit") {
+        if (s.step == Sas::Step::Committed && s.initiator) {
+            // Both started at once: the lower device id stays the initiator
+            if (hex(self_.device.data(), self_.device.size()) < l->device)
+                return;
+        } else if (s.step != Sas::Step::None) {
+            fail(*l, "error");
+            return;
+        }
+        s = {};
+        s.commit = v;
+        s.secret = ports_.random_key();
+        s.pub = sas::public_key(s.secret);
+        s.step = Sas::Step::Keyed;
+        s.deadline = now + kStepWait;
+        ports_.jami_send(l->account, "key " + hexof(s.pub));
+        ports_.note(Note::CompareRequest, l->call, l->number);
+    } else if (kind == "key" && s.step == Sas::Step::Committed) {
+        s.their_pub = v;
+        ports_.jami_send(l->account, "reveal " + hexof(s.pub));
+        show(*l);
+        if (l->sas.step == Sas::Step::Shown)
+            l->sas.deadline = now + kConfirmWait;
+    } else if (kind == "reveal" && s.step == Sas::Step::Keyed) {
+        if (!sas::same(sas::commitment(v), s.commit)) {
+            fail(*l, "error");
+            return;
+        }
+        s.their_pub = v;
+        show(*l);
+        if (l->sas.step == Sas::Step::Shown)
+            l->sas.deadline = now + kConfirmWait;
+    } else if (kind == "mac" && (s.step == Sas::Step::Shown || s.step == Sas::Step::Keyed)
+               && !s.have_mac) {
+        // It may overtake the reveal: kept until the symbols are there
+        s.their_mac = v;
+        s.have_mac = true;
+        if (s.step == Sas::Step::Shown && s.confirmed)
+            finish(*l, now);
+    } else if (s.step != Sas::Step::None) {
+        fail(*l, "error");
+    }
+}
+
 void Engine::tick(std::int64_t now)
 {
     for (auto it = pending_.begin(); it != pending_.end();)
@@ -416,6 +714,9 @@ void Engine::tick(std::int64_t now)
         }
         it = c.gone && c.state != State::Connecting ? calls_.erase(it) : std::next(it);
     }
+    for (auto& [jami_call, link] : jami_of_)
+        if (link.sas.step != Sas::Step::None && link.sas.deadline != 0 && now >= link.sas.deadline)
+            fail(link, "timeout");
     maybe_stop(now);
 }
 

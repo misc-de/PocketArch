@@ -57,6 +57,7 @@ private:
 
     // Ports
     Nonce random_nonce() override;
+    sas::Key random_key() override;
     NumberKind kind(const std::string& number) override;
     bool is_contact(const std::string& number) override;
     bool send_offer(const std::string& modem, const std::string& number,
@@ -67,6 +68,7 @@ private:
                    bool relay_only) override;
     void jami_accept(const std::string& jami_call) override;
     void jami_hangup(const std::string& jami_call) override;
+    void jami_send(const std::string& account, const std::string& text) override;
     void mobile_answer(const std::string& call) override;
     void mobile_hangup(const std::string& call) override;
     void note(Note what, const std::string& call, const std::string& number) override;
@@ -77,6 +79,7 @@ private:
     void jami_incoming(const std::string& jami_call, const std::string& account,
                        const std::string& device, const Nonce& nonce) override;
     void jami_ended(const std::string& jami_call) override;
+    void jami_message(const std::string& account, const std::string& text) override;
 
     bool load_identity(Identity& id);
     void load_settings();
@@ -127,6 +130,8 @@ private:
                            GError** error, gpointer self);
     std::string modem_of(const std::string& name) const;
     GVariant* peers() const;
+    void add_key(const std::string& number, const std::string& key, bool verified,
+                 std::int64_t now, GDBusMethodInvocation* inv);
     void emit_changed(const char* prop, GVariant* value);
 
     GDBusConnection* system_;

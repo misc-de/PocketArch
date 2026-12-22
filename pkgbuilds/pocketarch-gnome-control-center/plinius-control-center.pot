@@ -6785,3 +6785,67 @@ msgid "%u phone"
 msgid_plural "%u phones"
 msgstr[0] ""
 msgstr[1] ""
+
+#: cc-plinius-securecall.c
+msgid "Show My Key as QR Code"
+msgstr ""
+
+#: cc-plinius-securecall.c
+msgid "Add Phone…"
+msgstr ""
+
+#: cc-plinius-securecall.c
+msgid "QR code of my key"
+msgstr ""
+
+#: cc-plinius-securecall.c
+msgid "Scan this code with the other phone: in its Settings under Privacy & Security, Encrypted Calls, Add Phone, or with its camera app. Scanned from this screen, the key counts as verified there."
+msgstr ""
+
+#: cc-plinius-securecall.c
+msgid "This is not the key of a PocketArch phone"
+msgstr ""
+
+#: cc-plinius-securecall.c
+msgid "This is the key of this phone"
+msgstr ""
+
+#: cc-plinius-securecall.c
+msgid "Encrypted calls need a mobile number"
+msgstr ""
+
+#: cc-plinius-securecall.c
+msgid "The phone could not be added"
+msgstr ""
+
+#: cc-plinius-securecall.c
+msgid "Add Phone"
+msgstr ""
+
+#: cc-plinius-securecall.c
+msgid "_Add"
+msgstr ""
+
+#: cc-plinius-securecall.c
+msgid "The other phone shows its key as a QR code: in its Settings under Privacy & Security, Encrypted Calls, Show My Key as QR Code. Encrypted calls with this number then take only that key."
+msgstr ""
+
+#: cc-plinius-securecall.c
+msgid "Phone Number"
+msgstr ""
+
+#: cc-plinius-securecall.c
+msgid "Key"
+msgstr ""
+
+#: cc-plinius-securecall.c
+msgid "Scanned on the Other Phone"
+msgstr ""
+
+#: cc-plinius-securecall.c
+msgid "Only if the code came from the other phone's own screen: its key then counts as verified"
+msgstr ""
+
+#: cc-plinius-securecall.c
+msgid "Scan Code"
+msgstr ""

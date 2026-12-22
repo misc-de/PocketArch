@@ -2,8 +2,8 @@
 
 pkgname=pocketarch-gnome-calls
 pkgver=51.1
-pkgrel=19
-pkgdesc="GNOME Calls that doesn't lose an emergency call, dials through the SIM slot with a SIM, dials for no other program, answers in green, names the network a call runs on and encrypts calls between PocketArch phones"
+pkgrel=20
+pkgdesc="GNOME Calls that doesn't lose an emergency call, dials through the SIM slot with a SIM, dials for no other program, answers in green, names the network a call runs on and encrypts calls between PocketArch phones, with symbols to compare"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview and tests
 url="https://gitlab.gnome.org/GNOME/calls"
 license=(GPL-3.0-or-later)
@@ -36,6 +36,8 @@ source=(
 	0008-call-display-Name-the-network-a-call-runs-on.patch
 	0009-call-display-A-button-to-encrypt-a-call.patch
 	0010-mm-Encrypt-a-call-end-to-end-with-pocketarch-securec.patch
+	0011-call-display-Take-a-changed-key-and-compare-symbols.patch
+	0012-mm-Take-a-changed-key-and-compare-symbols-with-pocke.patch
 )
 sha256sums=('SKIP'
             'SKIP'
@@ -48,7 +50,9 @@ sha256sums=('SKIP'
             '4ba73dda95d2ac7cfe70b87e53923141615a37d282621122feaff227e094094d'
             '976a64b2494204cbebb97b32e28c33600e8eef63f4d75eca26270a481e9a51fe'
             'f8f23ab0c2404a0dab34c4c5e055ef4ea829d938ff65dc5fbc7da2835da6a1f5'
-            '96acdd75be8af963c0cb42a9cbdccea922dee634b41918e558e24768b1294d77')
+            '96acdd75be8af963c0cb42a9cbdccea922dee634b41918e558e24768b1294d77'
+            '87552bc6fc0db9e327d569278a7782afdfa254471ef085b697b024d0dc3ded0f'
+            '16a2de5ce9882dff96d3b3fa5e35a4dcdec20b4c2171836b011ee89d6fd50b5c')
 
 prepare() {
 	# With another call up an emergency call was dropped without a word, success was reported
@@ -81,6 +85,12 @@ prepare() {
 	# encrypted one replaced. Never for an emergency call; without the service there's no button
 	patch -d libcall-ui -Np1 -i "$srcdir/0009-call-display-A-button-to-encrypt-a-call.patch"
 	patch -d calls -Np1 -i "$srcdir/0010-mm-Encrypt-a-call-end-to-end-with-pocketarch-securec.patch"
+	# A changed key of the other phone no longer goes on encrypted by itself: the call waits
+	# for the person to accept it. A key no longer trusted greys the button out. In an
+	# encrypted call both phones show seven symbols to compare, and the line says whether
+	# the key is verified
+	patch -d libcall-ui -Np1 -i "$srcdir/0011-call-display-Take-a-changed-key-and-compare-symbols.patch"
+	patch -d calls -Np1 -i "$srcdir/0012-mm-Take-a-changed-key-and-compare-symbols-with-pocke.patch"
 }
 
 build() {

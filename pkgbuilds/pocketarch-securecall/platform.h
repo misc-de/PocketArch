@@ -24,6 +24,8 @@ struct JamiEvents {
     virtual void jami_incoming(const std::string& jami_call, const std::string& account,
                                const std::string& device, const Nonce& nonce) = 0;
     virtual void jami_ended(const std::string& jami_call) = 0;
+    // A message from that account over its connection (comparing symbols)
+    virtual void jami_message(const std::string& account, const std::string& text) = 0;
 };
 
 class Jami {
@@ -39,6 +41,8 @@ public:
                       bool relay_only) = 0;
     virtual void accept(const std::string& jami_call) = 0;
     virtual void hangup(const std::string& jami_call) = 0;
+    // text: lower-case letters, digits and spaces only
+    virtual void message(const std::string& account, const std::string& text) = 0;
 };
 
 class Numbers {
