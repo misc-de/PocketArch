@@ -6,9 +6,11 @@ phone then calls back over Jami, and the encrypted call replaces the mobile one.
 account, and there is no server of ours: Jami's DHT and its relay (`turn.jami.net`) carry the
 connection. The audio is protected with TLS and SRTP between the two phones' keys.
 
-State: the service `pocketarch-securecall` and oFono's part are in beta and start on the phone; a
-call between two phones has not been tried yet. Calls' part (below) is written and tested on the
-host, not built yet. Contacts and Settings do not show the feature yet.
+State: the service `pocketarch-securecall`, oFono's part and Calls' button (below) are in beta and
+start on the phone; a call between two phones has not been tried yet. Settings has no switch for a
+SIM yet, and a phone takes offers only once a SIM's switch is on or a key is known (see the port
+below): between two phones that have not called each other encrypted, the switch is set with
+`SetSim` on the bus until Settings offers it. Contacts does not show the feature yet.
 
 ## Course of a call
 
