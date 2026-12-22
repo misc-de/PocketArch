@@ -12,6 +12,7 @@ current state.
 | [boot-chain.md](boot-chain.md) | from power-on to systemd, new kernels and ramdisks on trial, the boot menu, failed starts |
 | [components.md](components.md) | the parts between Arch Linux ARM and the Android vendor side, where each comes from, the rule for its version |
 | [confinement.md](confinement.md) | how apps and the session are kept apart: AppArmor labels, the kernel rule, consent for SMS and calls, phoc's privileged globals |
+| [displays.md](displays.md) | the phone's display and second screens: a monitor at the port with Phosh, GNOME, labwc, Sway, XFCE or another X session, the desktop over VNC and on a TV |
 | [dns-filter.md](dns-filter.md) | the DNS filter: how lookups reach it, rules and blocklists, upstream servers, the query log, the Settings pages |
 | [emergency-calls.md](emergency-calls.md) | the way of an emergency call, retries, Advanced Mobile Location |
 | [encryption.md](encryption.md) | LUKS2 on the data partition, the password prompt in the Halium ramdisk, encrypting, recovery |

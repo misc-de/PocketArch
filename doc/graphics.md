@@ -240,6 +240,7 @@ A screen for the desktop over VNC or on a TV is a virtual output phoc makes on r
 `pocketarch-desktop`). It goes away with the bus connection that made it. On the phone windows stay
 maximized; on the second screen they float with the size and place they had there last time. How
 the desktop over VNC is reached and protected: [security.md](security.md#desktop-over-vnc).
+What each second screen shows and how it is set up: [displays.md](displays.md).
 
 ## The QEMU preview
 
