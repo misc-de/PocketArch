@@ -1186,6 +1186,8 @@ def test_place_monitor_needs_the_monitor_switched_on(monitor, mod):
 XFCE = {"name": "xfce", "exec": "startxfce4", "desktop_names": "XFCE", "wayland": False}
 GNOME = {"name": "gnome", "exec": "gnome-shell --devkit --no-x11", "desktop_names": "GNOME",
          "wayland": True, "window": "org.gnome.Mutter.Mdk"}
+SWAY = {"name": "sway", "exec": "sway -c /run/sway-config", "desktop_names": "sway",
+        "wayland": True, "window": "wlroots", "env": {}, "config": "/run/sway-config"}
 
 
 @pytest.fixture
@@ -1194,7 +1196,7 @@ def shows(monitor, mod, monkeypatch):
     monitor.output = "DP-1"
     monitor.start_mirror = lambda outs: monitor.log.append(("mirror", sorted(outs)))
     monitor.start_x_session = lambda session: monitor.log.append(("x", session["name"])) or True
-    monitor.start_nested_session = lambda session: monitor.log.append(("nested", session["name"]))
+    monitor.start_nested_session = lambda session: monitor.log.append(("nested", session["name"])) or True
     return monitor
 
 
@@ -1206,6 +1208,7 @@ def shows(monitor, mod, monkeypatch):
     (("desktop", "xfce"), XFCE, [("x", "xfce")]),
     (("desktop", "gnome"), GNOME, [("nested", "gnome")]),
     (("mirror", "gnome"), GNOME, [("mirror", ["DP-1", "DSI-1", "Virtual-1", "Virtual-2"])]),
+    (("desktop", "sway"), SWAY, [("nested", "sway")]),
     # A session that is gone (removed, or a Wayland one): the desktop
     (("desktop", "plasma"), None, ["desktop"]),
 ])
@@ -1222,6 +1225,16 @@ def test_start_monitor_falls_back_to_the_desktop_when_xwayland_fails(shows, mod,
     shows.start_x_session = lambda session: shows.log.append("x") and False
     shows.start_monitor(ULTRA)
     assert shows.log == ["x", "desktop"]
+
+
+def test_start_monitor_falls_back_to_the_desktop_when_a_nested_one_cannot_start(shows, mod, monkeypatch):
+    monkeypatch.setattr(mod.common, "monitor_setup", lambda: ("desktop", "sway"))
+    monkeypatch.setattr(mod.common, "find_session", lambda name: SWAY)
+    shows.start_nested_session = lambda session: shows.log.append("nested") and False
+    # Never as an X session: it has none
+    shows.start_x_session = lambda session: pytest.fail("not an X session")
+    shows.start_monitor(ULTRA)
+    assert shows.log == ["nested", "desktop"]
 
 
 def test_start_monitor_asks_for_the_outputs_itself(shows, mod, monkeypatch):
@@ -1326,7 +1339,7 @@ def test_start_nested_session_in_a_fullscreen_window(monitor, mod, monkeypatch):
                         ("__EGL_VENDOR_LIBRARY_FILENAMES",
                          "/usr/share/glvnd/egl_vendor.d/10_libhybris.json")):
         monkeypatch.setenv(name, value)
-    monitor.start_nested_session(GNOME)
+    assert monitor.start_nested_session(GNOME) is True
     assert monitor.log == [
         ["dbus-run-session", "--", "sh", "-c", "gnome-shell --devkit --no-x11"],
         ["/usr/lib/plinius-desktop/plinius-desktop-fullscreen", "org.gnome.Mutter.Mdk", "DP-1", "60"]]
@@ -1345,6 +1358,109 @@ def test_start_nested_session_in_a_fullscreen_window(monitor, mod, monkeypatch):
     assert monitor.x_session.name == "dbus-run-session"
     assert monitor.fullscreen.name == "/usr/lib/plinius-desktop/plinius-desktop-fullscreen"
     assert threads == [("watch_x_session", (monitor.x_session,))]
+
+
+SWAY_DEFAULTS = """# Default config for sway
+set $mod Mod4
+set $term foot
+include ~/.config/sway/extra
+bindsym $mod+Return exec $term
+include /etc/sway/config.d/*
+   include   /etc/sway/config.d/50-systemd-user.conf
+"""
+
+
+def nested_env(monkeypatch):
+    for name, value in (("WAYLAND_DISPLAY", "wayland-0"), ("XDG_CURRENT_DESKTOP", "Phosh:GNOME"),
+                        ("__EGL_VENDOR_LIBRARY_FILENAMES",
+                         "/usr/share/glvnd/egl_vendor.d/10_libhybris.json")):
+        monkeypatch.setenv(name, value)
+    monkeypatch.delenv("WLR_RENDERER", raising=False)
+
+
+def test_start_nested_session_sway_without_systemd_s_part(monitor, mod, monkeypatch, tmp_path):
+    monitor.output = "DP-1"
+    popen = FakePopen(monitor.log)
+    monkeypatch.setattr(mod.subprocess, "Popen", popen)
+    monkeypatch.setattr(mod.threading, "Thread", lambda **k: types.SimpleNamespace(start=lambda: None))
+    nested_env(monkeypatch)
+    defaults = tmp_path / "sway" / "config"
+    defaults.parent.mkdir()
+    defaults.write_text(SWAY_DEFAULTS)
+    monkeypatch.setattr(mod.common, "SWAY_DEFAULTS", str(defaults))
+    target = tmp_path / "screen" / "sway-config"
+    sway = dict(mod.common.SWAY_SESSION, exec=f"sway -c {target}", config=str(target))
+    assert monitor.start_nested_session(sway) is True
+    assert monitor.log == [
+        ["dbus-run-session", "--", "sh", "-c", f"sway -c {target}"],
+        ["/usr/lib/plinius-desktop/plinius-desktop-fullscreen", "wlroots", "DP-1", "60"]]
+    # Sway's defaults, without the files that would hand its display to systemd
+    assert target.read_text() == (
+        "# Default config for sway\nset $mod Mod4\nset $term foot\ninclude ~/.config/sway/extra\n"
+        "bindsym $mod+Return exec $term\n")
+    assert not (tmp_path / "screen" / "sway-config.new").exists()
+    # Drawn by the processor, its apps by Mesa's software renderer; phoc's display stays its own
+    assert {k: popen.env.get(k) for k in ("WAYLAND_DISPLAY", "WLR_RENDERER", "LIBGL_ALWAYS_SOFTWARE",
+                                          "__EGL_VENDOR_LIBRARY_FILENAMES", "XDG_CURRENT_DESKTOP",
+                                          "DESKTOP_SESSION")} == {
+        "WAYLAND_DISPLAY": "wayland-0", "WLR_RENDERER": "pixman", "LIBGL_ALWAYS_SOFTWARE": "1",
+        "__EGL_VENDOR_LIBRARY_FILENAMES": "/usr/share/glvnd/egl_vendor.d/50_mesa.json",
+        "XDG_CURRENT_DESKTOP": "sway", "DESKTOP_SESSION": "sway"}
+    # The phone's own environment is not changed
+    assert "WLR_RENDERER" not in os.environ
+    assert os.environ["__EGL_VENDOR_LIBRARY_FILENAMES"].endswith("10_libhybris.json")
+
+
+def test_start_nested_session_labwc_with_its_bar(monitor, mod, monkeypatch, tmp_path):
+    monitor.output = "HDMI-A-1"
+    popen = FakePopen(monitor.log)
+    monkeypatch.setattr(mod.subprocess, "Popen", popen)
+    monkeypatch.setattr(mod.threading, "Thread", lambda **k: types.SimpleNamespace(start=lambda: None))
+    nested_env(monkeypatch)
+    monkeypatch.setattr(mod.common, "SWAY_DEFAULTS", str(tmp_path / "gone"))
+    assert monitor.start_nested_session(mod.common.LABWC_SESSION) is True
+    assert monitor.log == [
+        ["dbus-run-session", "--", "sh", "-c",
+         "labwc -s 'waybar -c /usr/share/plinius-desktop/labwc/waybar.jsonc'"],
+        ["/usr/lib/plinius-desktop/plinius-desktop-fullscreen", "labwc", "HDMI-A-1", "60"]]
+    # It never hands its display to systemd and D-Bus
+    assert popen.env["LABWC_UPDATE_ACTIVATION_ENV"] == "0"
+    assert popen.env["WLR_RENDERER"] == "pixman"
+    assert popen.env["XDG_CURRENT_DESKTOP"] == "labwc:wlroots"
+
+
+@pytest.mark.parametrize("defaults", [None, b"\xff\xfe not UTF-8\n"])
+def test_start_nested_session_sway_without_its_defaults(monitor, mod, monkeypatch, tmp_path, capsys,
+                                                       defaults):
+    monitor.output = "DP-1"
+    monkeypatch.setattr(mod.subprocess, "Popen", lambda *a, **k: pytest.fail("nothing to start"))
+    path = tmp_path / "config"
+    if defaults is not None:
+        path.write_bytes(defaults)
+    monkeypatch.setattr(mod.common, "SWAY_DEFAULTS", str(path))
+    target = tmp_path / "screen" / "sway-config"
+    assert monitor.start_nested_session(dict(SWAY, config=str(target))) is False
+    assert not target.exists() and monitor.x_session is None
+    assert "sway settings:" in capsys.readouterr().out
+
+
+def test_write_sway_config_where_it_cannot_write(mod, tmp_path, capsys):
+    source = tmp_path / "config"
+    source.write_text(SWAY_DEFAULTS)
+    blocked = tmp_path / "file"
+    blocked.write_text("")
+    assert mod.write_sway_config(str(source), str(blocked / "sway-config")) is False
+    assert "sway settings:" in capsys.readouterr().out
+
+
+def test_labwc_s_bar_is_where_the_package_puts_it(mod):
+    text = (DESK / "labwc-waybar.jsonc").read_text()
+    bar = json.loads(re.sub(r"^\s*//.*$", "", text, flags=re.M))
+    assert bar["modules-left"] == ["wlr/taskbar"]
+    assert "clock" in bar["modules-right"]
+    pkgbuild = (DESK / "PKGBUILD").read_text()
+    assert f'install -Dm644 labwc-waybar.jsonc "$pkgdir{mod.common.LABWC_BAR}"' in pkgbuild
+    assert mod.common.LABWC_BAR in mod.common.LABWC_SESSION["exec"]
 
 
 def test_hide_autostarts_leaves_only_the_session_s_own(mod, tmp_path):

@@ -1,0 +1,31 @@
+// The bar of labwc on a monitor at the phone's port (plinius-desktop-session starts labwc with
+// it): the windows, the tray, sound, battery and the time. labwc's own menu opens with a right
+// click on the background, a terminal with Super+Return
+{
+  "layer": "top",
+  "position": "bottom",
+  "height": 32,
+  "modules-left": ["wlr/taskbar"],
+  "modules-right": ["tray", "pulseaudio", "battery", "clock"],
+  "wlr/taskbar": {
+    "format": "{icon} {title}",
+    "max-length": 32,
+    "on-click": "activate",
+    "on-click-middle": "close"
+  },
+  "tray": {
+    "spacing": 8
+  },
+  "pulseaudio": {
+    "format": "♪ {volume} %",
+    "format-muted": "♪ –",
+    "on-click": "pactl set-sink-mute @DEFAULT_SINK@ toggle"
+  },
+  "battery": {
+    "format": "▮ {capacity} %"
+  },
+  "clock": {
+    "format": "{:%H:%M}",
+    "tooltip-format": "{:%x}"
+  }
+}

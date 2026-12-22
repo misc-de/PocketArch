@@ -6089,13 +6089,13 @@ msgid "Installed when chosen"
 msgstr "Instalado ao ser escolhido"
 
 #: cc-plinius-external-display.c
-#. TRANSLATORS: %s is a desktop's name, GNOME or XFCE
+#. TRANSLATORS: %s is a desktop's name: GNOME, labwc, Sway or XFCE
 #, c-format
 msgid "Install %s?"
 msgstr "Instalar o %s?"
 
 #: cc-plinius-external-display.c
-#. TRANSLATORS: %s is a desktop's name, GNOME or XFCE
+#. TRANSLATORS: %s is a desktop's name: GNOME, labwc, Sway or XFCE
 #, c-format
 msgid "%s is downloaded from the package server and installed. Then the monitor shows it, the phone keeps Phosh."
 msgstr "O %s é transferido do servidor de pacotes e instalado. Depois o monitor mostra-o, o telefone mantém o Phosh."
@@ -6122,6 +6122,14 @@ msgstr "%d × %d, %.0f Hz"
 #: cc-plinius-external-display.c
 msgid "Drawn by the processor, slower than Phosh"
 msgstr "Desenhado pelo processador, mais lento que o Phosh"
+
+#: cc-plinius-external-display.c
+msgid "Light, with windows as on a computer"
+msgstr "Leve, com janelas como num computador"
+
+#: cc-plinius-external-display.c
+msgid "Windows side by side, used with the keyboard"
+msgstr "Janelas lado a lado, usadas com o teclado"
 
 #: cc-plinius-security.c
 msgid "Phone and Messages"

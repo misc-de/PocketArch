@@ -9,10 +9,10 @@
  *   tells them), or that none is;
  * - what it shows: a screen of its own, or the phone's screen mirrored (turned and scaled to fit);
  * - the desktop on a screen of its own: Phosh's apps with a taskbar, GNOME's shell (nested in a
- *   window of mutter-devkit, GNOME has no X session) or an X session found in
- *   /usr/share/xsessions (XFCE and whatever else is installed). GNOME and XFCE are offered also
- *   when they are not installed: choosing one installs it first ("pkexec plinius-pkg install",
- *   the PIN).
+ *   window of mutter-devkit, GNOME has no X session), labwc or Sway (nested in a window of
+ *   phoc's as well) or an X session found in /usr/share/xsessions (XFCE and whatever else is
+ *   installed). GNOME, labwc, Sway and XFCE are offered also when they are not installed:
+ *   choosing one installs it first ("pkexec plinius-pkg install", the PIN).
  * plinius-desktop-session --monitor (pocketarch-desktop) shows what is set, at once; the settings
  * are its keys monitor-mode and monitor-session in org.plinius.desktop.
  *
@@ -46,6 +46,12 @@
 #ifndef CC_PLINIUS_MUTTER_DEVKIT
 #define CC_PLINIUS_MUTTER_DEVKIT "/usr/lib/mutter-devkit"
 #endif
+#ifndef CC_PLINIUS_LABWC
+#define CC_PLINIUS_LABWC "/usr/bin/labwc"
+#endif
+#ifndef CC_PLINIUS_SWAY
+#define CC_PLINIUS_SWAY "/usr/bin/sway"
+#endif
 #ifndef CC_PLINIUS_PKG_TOOL
 #define CC_PLINIUS_PKG_TOOL "/usr/lib/plinius-software/plinius-pkg"
 #endif
@@ -55,20 +61,27 @@
 #define SESSION_KEY    "monitor-session"
 #define PHOSH          "phosh"
 #define GNOME          "gnome"
+#define LABWC          "labwc"
+#define SWAY           "sway"
 #define XFCE           "xfce"
 
 /* The kinds of connector a monitor is plugged into: card0-DP-1, card0-HDMI-A-1 */
 static const char *const connector_kinds[] = { "-DP-", "-HDMI-", "-DVI-", NULL };
 
 /* XFCE without the parts that would act for the phone (xfce4-power-manager: the power key,
- * suspend; thunar-volman: memory cards) */
+ * suspend; thunar-volman: memory cards); with Agata, the theme pocketarch-desktop sets for it */
 static const char *const xfce_packages[] = {
     "xfce4-session", "xfwm4", "xfce4-panel", "xfdesktop", "xfce4-settings", "xfconf",
-    "thunar", "tumbler", "xfce4-terminal", "xfce4-appfinder", NULL
+    "thunar", "tumbler", "xfce4-terminal", "xfce4-appfinder", "agata-gtk-theme", NULL
 };
 
 /* GNOME's shell comes with Phosh; the window it runs nested in does not */
 static const char *const gnome_packages[] = { "gnome-shell", "mutter-devkit", NULL };
+
+/* labwc and Sway with the terminal their defaults open; Sway's also with its background and
+ * its program menu. labwc's bar is Waybar, which pocketarch-desktop brings */
+static const char *const labwc_packages[] = { "labwc", "foot", NULL };
+static const char *const sway_packages[] = { "sway", "swaybg", "wmenu", "foot", NULL };
 
 /* A desktop offered before it is installed: its id (monitor-session), its name, its packages */
 typedef struct {
@@ -78,6 +91,8 @@ typedef struct {
 } Offer;
 
 static const Offer gnome_offer = { GNOME, "GNOME", gnome_packages };
+static const Offer labwc_offer = { LABWC, "labwc", labwc_packages };
+static const Offer sway_offer = { SWAY, "Sway", sway_packages };
 static const Offer xfce_offer = { XFCE, "XFCE", xfce_packages };
 
 struct _CcPliniusExternalDisplay {
@@ -345,7 +360,18 @@ gnome_installed (void)
            g_file_test (CC_PLINIUS_MUTTER_DEVKIT, G_FILE_TEST_IS_EXECUTABLE);
 }
 
-/* Phosh, GNOME, the X sessions there are, XFCE to install when it is not one of them */
+/* A nested desktop: its row, what it is when installed, or to install when chosen */
+static void
+add_nested_row (CcPliniusExternalDisplay *self, const Offer *offer, gboolean installed,
+                const char *subtitle)
+{
+    add_session_row (self, offer->id, offer->name,
+                     installed ? subtitle : P_("Installed when chosen"),
+                     installed ? NULL : offer);
+}
+
+/* Phosh, GNOME, labwc, Sway, the X sessions there are, XFCE to install when it is not one of
+ * them */
 static void
 fill_sessions (CcPliniusExternalDisplay *self)
 {
@@ -358,15 +384,19 @@ fill_sessions (CcPliniusExternalDisplay *self)
     g_ptr_array_set_size (self->session_rows, 0);
 
     add_session_row (self, PHOSH, "Phosh", P_("The phone's apps with a taskbar"), NULL);
-    add_session_row (self, GNOME, "GNOME",
-                     has_gnome ? P_("Drawn by the processor, slower than Phosh")
-                               : P_("Installed when chosen"),
-                     has_gnome ? NULL : &gnome_offer);
+    add_nested_row (self, &gnome_offer, has_gnome, P_("Drawn by the processor, slower than Phosh"));
+    add_nested_row (self, &labwc_offer,
+                    g_file_test (CC_PLINIUS_LABWC, G_FILE_TEST_IS_EXECUTABLE),
+                    P_("Light, with windows as on a computer"));
+    add_nested_row (self, &sway_offer,
+                    g_file_test (CC_PLINIUS_SWAY, G_FILE_TEST_IS_EXECUTABLE),
+                    P_("Windows side by side, used with the keyboard"));
     for (guint i = 0; i < sessions->len; i++) {
         Session *session = g_ptr_array_index (sessions, i);
 
-        /* GNOME is the nested one above, whatever X session has its name */
-        if (g_strcmp0 (session->id, GNOME) == 0)
+        /* The nested ones are above, whatever X session has their name */
+        if (g_strcmp0 (session->id, GNOME) == 0 || g_strcmp0 (session->id, LABWC) == 0 ||
+            g_strcmp0 (session->id, SWAY) == 0)
             continue;
         add_session_row (self, session->id, session->name, session->comment, NULL);
         has_xfce |= g_strcmp0 (session->id, XFCE) == 0;
@@ -376,7 +406,7 @@ fill_sessions (CcPliniusExternalDisplay *self)
     sync_rows (self);
 }
 
-/* ----- Installing GNOME or XFCE ----- */
+/* ----- Installing GNOME, labwc, Sway or XFCE ----- */
 
 typedef struct {
     CcPliniusExternalDisplay *self;
@@ -465,9 +495,9 @@ install_session (CcPliniusExternalDisplay *self, GtkWidget *row)
     install->self = self;
     install->row = row;
     install->offer = g_object_get_data (G_OBJECT (row), "install");
-    /* TRANSLATORS: %s is a desktop's name, GNOME or XFCE */
+    /* TRANSLATORS: %s is a desktop's name: GNOME, labwc, Sway or XFCE */
     heading = g_strdup_printf (P_("Install %s?"), install->offer->name);
-    /* TRANSLATORS: %s is a desktop's name, GNOME or XFCE */
+    /* TRANSLATORS: %s is a desktop's name: GNOME, labwc, Sway or XFCE */
     body = g_strdup_printf (P_("%s is downloaded from the package server and installed. "
                                "Then the monitor shows it, the phone keeps Phosh."),
                             install->offer->name);

@@ -1,0 +1,33 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+
+pkgname=agata-gtk-theme
+pkgver=1.1.5
+pkgrel=1
+pkgdesc="Agata GTK 2/3/4 and Xfwm4 theme in Nord and Gruvbox, dark and light"
+arch=(any)
+url="https://github.com/deividsonorio/agata-gtk-theme"
+# The repository's LICENSE is the GPL 3 (its README says MIT; the file is what holds, and Agata
+# is based on the Jasper theme, GPL-3.0)
+license=(GPL-3.0-only)
+# Why: XFCE on a monitor at the phone's port (pocketarch-desktop) starts with Agata-Nord-Dark;
+# GNOME Settings installs it along with XFCE. Only the parts for GTK and Xfwm4: the GNOME Shell
+# and Cinnamon themes would need the CSS of the running shell's version appended (upstream's
+# install.sh), and Phosh uses neither. GTK 2 programs need gtk-engine-murrine for its look.
+makedepends=(git)
+# The commit of tag v$pkgver: a tag can move, a commit hash does not
+_commit=4d12cfe67c7d23143e4a440f55b6f59e62913742
+source=("agata::git+https://github.com/deividsonorio/agata-gtk-theme.git#commit=$_commit")
+sha256sums=('SKIP')
+
+package() {
+	cd agata
+	local theme part
+	for theme in themes/Agata-*; do
+		install -Dm644 "$theme/index.theme" "$pkgdir/usr/share/themes/${theme##*/}/index.theme"
+		for part in gtk-2.0 gtk-3.0 gtk-4.0 metacity-1 xfwm4; do
+			cp -r --no-preserve=ownership "$theme/$part" "$pkgdir/usr/share/themes/${theme##*/}/"
+		done
+	done
+	find "$pkgdir/usr/share/themes" -type d -exec chmod 755 {} + -o -type f -exec chmod 644 {} +
+	install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

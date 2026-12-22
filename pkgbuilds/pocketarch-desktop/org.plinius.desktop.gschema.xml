@@ -32,9 +32,10 @@
       <default>'phosh'</default>
       <summary>The desktop on a monitor of its own</summary>
       <description>
-        "phosh": the phone's apps with a bar, as over VNC. Otherwise the name of a session file
-        without ".desktop" in /usr/share/xsessions or /usr/share/wayland-sessions (for example
-        "xfce"), started on the monitor only. A session that is gone counts as "phosh".
+        "phosh": the phone's apps with a bar, as over VNC. "gnome", "labwc" or "sway": that
+        desktop nested in a window of phoc's, fullscreen on the monitor. Otherwise the name of an
+        X session file without ".desktop" in /usr/share/xsessions (for example "xfce"), started
+        on the monitor only. A session that is gone counts as "phosh".
       </description>
     </key>
   </schema>

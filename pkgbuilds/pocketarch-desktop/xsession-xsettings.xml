@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Plinius: XFCE on a monitor at the phone's port (plinius-desktop-session) starts with Agata in
+     its Nord dark edition (agata-gtk-theme, installed with XFCE from GNOME Settings). A default:
+     xfconf merges it over XFCE's own, what the person sets wins. The phone's GTK settings stay
+     as they are (GSettings, not xfconf). -->
+<channel name="xsettings" version="1.0">
+  <property name="Net" type="empty">
+    <property name="ThemeName" type="string" value="Agata-Nord-Dark"/>
+  </property>
+</channel>

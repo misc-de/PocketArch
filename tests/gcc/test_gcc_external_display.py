@@ -1,11 +1,11 @@
 # The Displays page of a phone with a port for a monitor (cc-plinius-external-display.c): two rows,
 # "Phone Display" (the phone's own settings, a page GNOME's panel hands over) and "External
 # Display" with the monitor, the mode (a screen of its own or mirrored) and the desktop on a screen
-# of its own (Phosh, GNOME's nested shell or an X session; GNOME and XFCE installed through
-# plinius-pkg when chosen). Only DP, HDMI and DVI connectors count as a monitor's.
+# of its own (Phosh, GNOME's nested shell, labwc, Sway or an X session; GNOME, labwc, Sway and
+# XFCE installed through plinius-pkg when chosen). Only DP, HDMI and DVI connectors count as a monitor's.
 #
-# The connectors (/sys/class/drm), the X sessions (/usr/share/xsessions), gnome-shell and
-# mutter-devkit come from directories of the test (environment variables the copy reads instead of the paths); the settings are
+# The connectors (/sys/class/drm), the X sessions (/usr/share/xsessions), gnome-shell,
+# mutter-devkit, labwc and sway come from directories of the test (environment variables the copy reads instead of the paths); the settings are
 # pocketarch-desktop's org.plinius.desktop with the memory backend, or a copy without the
 # monitor's keys (an older pocketarch-desktop).
 
@@ -97,8 +97,12 @@ gcc_test_call (GccTest *t, const char *name, JsonArray *args, JsonBuilder *resul
 
 PKG_TOOL = "plinius-pkg"
 XFCE_PACKAGES = ["xfce4-session", "xfwm4", "xfce4-panel", "xfdesktop", "xfce4-settings", "xfconf",
-                 "thunar", "tumbler", "xfce4-terminal", "xfce4-appfinder"]
+                 "thunar", "tumbler", "xfce4-terminal", "xfce4-appfinder", "agata-gtk-theme"]
 GNOME_PACKAGES = ["gnome-shell", "mutter-devkit"]
+LABWC_PACKAGES = ["labwc", "foot"]
+SWAY_PACKAGES = ["sway", "swaybg", "wmenu", "foot"]
+LABWC_ROW = ("labwc", "Light, with windows as on a computer")
+SWAY_ROW = ("Sway", "Windows side by side, used with the keyboard")
 XFCE_SESSION = ("[Desktop Entry]\nVersion=1.0\nName=Xfce Session\nName[de]=Xfce-Sitzung\n"
                 "Comment=Use this session to run Xfce as your desktop environment\n"
                 "Exec=startxfce4\nTryExec=startxfce4\nType=Application\nDesktopNames=XFCE\n")
@@ -129,6 +133,8 @@ def program(gcc_session, tmp_path_factory):
                            ('"/usr/share/xsessions"', 'g_getenv ("TEST_XSESSIONS")'),
                            ('"/usr/bin/gnome-shell"', 'g_getenv ("TEST_GNOME_SHELL")'),
                            ('"/usr/lib/mutter-devkit"', 'g_getenv ("TEST_MUTTER_DEVKIT")'),
+                           ('"/usr/bin/labwc"', 'g_getenv ("TEST_LABWC")'),
+                           ('"/usr/bin/sway"', 'g_getenv ("TEST_SWAY")'),
                            ('"/usr/lib/plinius-software/plinius-pkg"', f'"{PKG_TOOL}"')]})
     base = out / "schemas"
     base.mkdir()
@@ -149,9 +155,12 @@ class Phone:
             (self.drm / name).mkdir()
         self.gnome_shell = world.tmp / "gnome" / "gnome-shell"
         self.devkit = world.tmp / "gnome" / "mutter-devkit"
+        self.labwc = world.tmp / "bin" / "labwc"
+        self.sway = world.tmp / "bin" / "sway"
         world.extra_env.update(TEST_DRM_DIR=str(self.drm), TEST_XSESSIONS=str(self.xsessions),
                                TEST_GNOME_SHELL=str(self.gnome_shell),
                                TEST_MUTTER_DEVKIT=str(self.devkit),
+                               TEST_LABWC=str(self.labwc), TEST_SWAY=str(self.sway),
                                GSETTINGS_SCHEMA_DIR=str(program.schemas[schema]))
         self.program = program
 
@@ -168,10 +177,19 @@ class Phone:
                 path.write_text("#!/bin/sh\n")
                 path.chmod(0o755)
 
+    def install_program(self, path, runnable=True):
+        """labwc or sway, as a program (or a file that is none)."""
+        path.parent.mkdir(exist_ok=True)
+        path.write_text("#!/bin/sh\n")
+        path.chmod(0o755 if runnable else 0o644)
+
     def pkexec(self, code=0, installs=None):
         """pkexec plinius-pkg install ...: ends with code; installs: what it brings, "xfce" (its
-        session file) or "gnome" (gnome-shell and mutter-devkit)."""
+        session file), "gnome" (gnome-shell and mutter-devkit), "labwc" or "sway" (the program)."""
         lines = []
+        if installs in ("labwc", "sway"):
+            path = getattr(self, installs)
+            lines.append(f"mkdir -p '{path.parent}'; printf '#!/bin/sh\\n' > '{path}'; chmod 755 '{path}'")
         if installs == "xfce":
             lines.append(f"cat > '{self.xsessions}/xfce.desktop' <<'EOF'\n{XFCE_SESSION}EOF")
             lines.append(f"ln -sf /bin/true '{self.world.fake_bin.path}/startxfce4'")
@@ -262,6 +280,8 @@ def test_the_monitor_and_what_it_shows(phone):
         ("Mirror", "The phone's screen, turned to fit the monitor"),
         ("Phosh", "The phone's apps with a taskbar"),
         ("GNOME", "Installed when chosen"),
+        ("labwc", "Installed when chosen"),
+        ("Sway", "Installed when chosen"),
         ("XFCE", "Installed when chosen"),
     ]
     assert checked(page) == ["Own Screen", "Phosh"]
@@ -325,6 +345,8 @@ def test_the_x_sessions_there_are(phone):
     assert rows(r.dump("page"))[3:] == [
         ("Phosh", "The phone's apps with a taskbar"),
         ("GNOME", "Installed when chosen"),
+        ("labwc", "Installed when chosen"),
+        ("Sway", "Installed when chosen"),
         ("MATE", None),
         ("noname", None),
         ("Xfce Session", "Use this session to run Xfce as your desktop environment"),
@@ -336,7 +358,7 @@ def test_no_xsessions_directory(phone):
     shutil.rmtree(phone.xsessions)
     r = phone.run([call("sessions"), click(type="AdwActionRow", text="External Display"), settle(300), dump("page")])
     assert r.value("sessions") == 0
-    assert [row[0] for row in rows(r.dump("page"))[3:]] == ["Phosh", "GNOME", "XFCE"]
+    assert [row[0] for row in rows(r.dump("page"))[3:]] == ["Phosh", "GNOME", "labwc", "Sway", "XFCE"]
 
 
 def test_choosing_an_installed_session(phone):
@@ -470,4 +492,55 @@ def test_an_x_session_named_gnome_is_not_listed_twice(phone):
     phone.gnome()
     phone.session("gnome", "[Desktop Entry]\nName=GNOME on Xorg\nExec=gnome-session\n")
     r = phone.run([click(type="AdwActionRow", text="External Display"), settle(300), dump("page")])
-    assert [row[0] for row in rows(r.dump("page"))[3:]] == ["Phosh", "GNOME", "XFCE"]
+    assert [row[0] for row in rows(r.dump("page"))[3:]] == ["Phosh", "GNOME", "labwc", "Sway", "XFCE"]
+
+
+# ----- labwc and Sway -----
+
+def test_labwc_and_sway_installed_are_chosen_at_once(phone):
+    phone.install_program(phone.labwc)
+    phone.install_program(phone.sway)
+    phone.pkexec(code=99)
+    r = phone.run([click(type="AdwActionRow", text="External Display"), settle(300), dump("page"),
+                   click(type="AdwActionRow", text="labwc"), settle(), call("settings", label="labwc"),
+                   click(type="AdwActionRow", text="Sway"), settle(), call("settings", label="sway"),
+                   dump("chosen")])
+    assert [row for row in rows(r.dump("page")) if row[0] in ("labwc", "Sway")] == [LABWC_ROW, SWAY_ROW]
+    assert r.value("labwc") == ["desktop", "labwc"] and r.value("sway") == ["desktop", "sway"]
+    assert checked(r.dump("chosen")) == ["Own Screen", "Sway"]
+    assert phone.world.fake_bin.calls("pkexec") == []
+
+
+def test_sway_that_is_no_program_is_installed_when_chosen(phone):
+    phone.install_program(phone.sway, runnable=False)
+    r = phone.run([call("set", "monitor-session", "sway"), click(type="AdwActionRow", text="External Display"),
+                   settle(300), dump("page")])
+    assert ("Sway", "Installed when chosen") in rows(r.dump("page"))
+    assert checked(r.dump("page")) == ["Own Screen", "Phosh"]
+
+
+@pytest.mark.parametrize("name, title, packages, row", [
+    ("labwc", "labwc", LABWC_PACKAGES, LABWC_ROW),
+    ("sway", "Sway", SWAY_PACKAGES, SWAY_ROW),
+])
+def test_labwc_and_sway_are_installed_when_chosen(phone, name, title, packages, row):
+    phone.pkexec(installs=name)
+    r = phone.run([click(type="AdwActionRow", text="External Display"), settle(300),
+                   click(type="AdwActionRow", text=title), wait_for(text=f"Install {title}?"), dump("question"),
+                   call("settings", label="asked"), click(type="GtkButton", text="Install"),
+                   wait_for(subtitle=row[1], timeout=10000), settle(), dump("installed"),
+                   call("settings", label="done")])
+    assert r.dump("question").has(text=f"{title} is downloaded from the package server and installed. "
+                                        "Then the monitor shows it, the phone keeps Phosh.")
+    assert r.value("asked") == ["desktop", "phosh"]
+    assert phone.world.fake_bin.calls("pkexec") == [[PKG_TOOL, "install", *packages]]
+    assert r.value("done") == ["desktop", name]
+    assert row in rows(r.dump("installed"))
+    assert checked(r.dump("installed")) == ["Own Screen", title]
+
+
+def test_x_sessions_named_labwc_or_sway_are_not_listed_twice(phone):
+    phone.session("labwc", "[Desktop Entry]\nName=labwc (X)\nExec=labwc\n")
+    phone.session("sway", "[Desktop Entry]\nName=Sway (X)\nExec=sway\n")
+    r = phone.run([click(type="AdwActionRow", text="External Display"), settle(300), dump("page")])
+    assert [row[0] for row in rows(r.dump("page"))[3:]] == ["Phosh", "GNOME", "labwc", "Sway", "XFCE"]

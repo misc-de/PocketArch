@@ -1,6 +1,7 @@
 """Shared by the session and the bar's menus of the desktop over VNC: settings (resolution, sound,
 keyboard; the bar's edge in GSettings), the virtual screen, sound through a tunnel to the viewer's PC, the menus' windows."""
 import configparser
+import copy
 import gettext
 import json
 import os
@@ -35,6 +36,28 @@ GNOME_SHELL = "gnome-shell"
 MUTTER_DEVKIT = "/usr/lib/mutter-devkit"
 GNOME_SESSION = {"name": "gnome", "exec": "gnome-shell --devkit --no-x11",
                  "desktop_names": "GNOME", "wayland": True, "window": "org.gnome.Mutter.Mdk"}
+# labwc and Sway run nested too, each in a window of phoc's (wlroots' Wayland backend: labwc names
+# it "labwc", Sway leaves wlroots' name). They draw with the processor into shared memory, as an
+# X session's Xwayland does: wlroots' renderer on the GPU hands phoc dma-bufs of gralloc, which
+# Adreno does not take (doc/graphics.md). Their apps draw with Mesa's software renderer: such a
+# compositor takes neither dma-bufs nor android_wlegl from libhybris.
+SOFTWARE_ENV = {"WLR_RENDERER": "pixman", "LIBGL_ALWAYS_SOFTWARE": "1",
+                "__EGL_VENDOR_LIBRARY_FILENAMES": "/usr/share/glvnd/egl_vendor.d/50_mesa.json"}
+# labwc with its windows in a bar of their own (its menu is a right click on the background).
+# It would hand its display to systemd and D-Bus on a DRM backend only; never from here, the
+# phone's apps would start on the monitor then
+LABWC_BAR = "/usr/share/plinius-desktop/labwc/waybar.jsonc"
+LABWC_SESSION = {"name": "labwc", "exec": f"labwc -s 'waybar -c {LABWC_BAR}'",
+                 "desktop_names": "labwc:wlroots", "wayland": True, "window": "labwc",
+                 "env": dict(SOFTWARE_ENV, LABWC_UPDATE_ACTIVATION_ENV="0")}
+# Sway with its own defaults, without the files of /etc/sway/config.d: Arch's
+# 50-systemd-user.conf there hands its display to systemd, the phone's apps would start on the
+# monitor. plinius-desktop-session writes that copy before Sway starts
+SWAY_DEFAULTS = "/etc/sway/config"
+SWAY_CONFIG = os.path.join(SCREEN_DIR, "sway-config")
+SWAY_SESSION = {"name": "sway", "exec": f"sway -c {SWAY_CONFIG}", "desktop_names": "sway",
+                "wayland": True, "window": "wlroots", "env": dict(SOFTWARE_ENV),
+                "config": SWAY_CONFIG}
 MONITOR_MODES = ("desktop", "mirror")
 CLIENT_FILE = os.path.join(RUNTIME_DIR, "client")
 # The port wayvnc takes over from plinius-desktop.socket
@@ -121,16 +144,21 @@ def monitor_setup():
 
 
 def find_session(name):
-    """The session of that name a monitor can show: GNOME's nested shell, or an X session (its
-    file without ".desktop" in XSESSIONS): {"name", "exec", "desktop_names", "wayland"}; None
-    when there is none or its program is gone. Other Wayland sessions are compositors of their
-    own, a monitor of the phone's cannot show them."""
+    """The session of that name a monitor can show: GNOME's shell, labwc or Sway nested in a
+    window of phoc's, or an X session (its file without ".desktop" in XSESSIONS):
+    {"name", "exec", "desktop_names", "wayland"}; None when there is none or its program is
+    gone. Other Wayland sessions are compositors of their own, a monitor of the phone's cannot
+    show them."""
     if not name or "/" in name or name == "phosh":
         return None
-    if name == GNOME_SESSION["name"]:
-        if shutil.which(GNOME_SHELL) and os.access(MUTTER_DEVKIT, os.X_OK):
-            return dict(GNOME_SESSION)
-        return None
+    nested = {GNOME_SESSION["name"]: (GNOME_SESSION, lambda: shutil.which(GNOME_SHELL)
+                                      and os.access(MUTTER_DEVKIT, os.X_OK)),
+              LABWC_SESSION["name"]: (LABWC_SESSION, lambda: shutil.which("labwc")),
+              SWAY_SESSION["name"]: (SWAY_SESSION, lambda: shutil.which("sway")
+                                     and os.path.isfile(SWAY_DEFAULTS))}
+    if name in nested:
+        session, there = nested[name]
+        return copy.deepcopy(session) if there() else None
     path = os.path.join(XSESSIONS, name + ".desktop")
     parser = configparser.ConfigParser(interpolation=None, strict=False)
     try:

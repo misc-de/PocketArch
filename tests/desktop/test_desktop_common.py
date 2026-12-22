@@ -842,6 +842,54 @@ def test_find_session_gnome_without_its_shell(desk, gnome, monkeypatch, tmp_path
     assert desk.find_session("gnome") is None
 
 
+def test_find_session_labwc_runs_nested(desk, fake_bin, monkeypatch):
+    fake_bin.stub("labwc")
+    monkeypatch.setenv("PATH", fake_bin.env(isolated=True)["PATH"])
+    found = desk.find_session("labwc")
+    assert found["exec"] == "labwc -s 'waybar -c /usr/share/plinius-desktop/labwc/waybar.jsonc'"
+    assert (found["wayland"], found["window"], found["desktop_names"]) == (True, "labwc", "labwc:wlroots")
+    assert found["env"]["LABWC_UPDATE_ACTIVATION_ENV"] == "0"
+    assert found["env"]["WLR_RENDERER"] == "pixman"
+    # A copy down to its environment: the caller cannot change the next one
+    found["env"]["WLR_RENDERER"] = "gles2"
+    assert desk.find_session("labwc")["env"]["WLR_RENDERER"] == "pixman"
+    assert desk.SOFTWARE_ENV["WLR_RENDERER"] == "pixman"
+
+
+def test_find_session_labwc_not_installed(desk, tmp_path, monkeypatch):
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    assert desk.find_session("labwc") is None
+
+
+@pytest.fixture
+def sway(desk, tmp_path, monkeypatch, fake_bin):
+    """sway on PATH, its defaults where the test puts them."""
+    fake_bin.stub("sway")
+    monkeypatch.setenv("PATH", fake_bin.env(isolated=True)["PATH"])
+    defaults = tmp_path / "sway-config"
+    monkeypatch.setattr(desk, "SWAY_DEFAULTS", str(defaults))
+    return defaults
+
+
+def test_find_session_sway_runs_nested_with_a_copy_of_its_defaults(desk, sway):
+    sway.write_text("set $mod Mod4\n")
+    found = desk.find_session("sway")
+    assert found["exec"] == f"sway -c {desk.SWAY_CONFIG}" and found["config"] == desk.SWAY_CONFIG
+    assert desk.SWAY_CONFIG.startswith(desk.SCREEN_DIR + "/")
+    assert (found["wayland"], found["window"], found["desktop_names"]) == (True, "wlroots", "sway")
+    assert found["env"] == desk.SOFTWARE_ENV and "LABWC_UPDATE_ACTIVATION_ENV" not in found["env"]
+
+
+def test_find_session_sway_without_its_defaults(desk, sway):
+    assert desk.find_session("sway") is None
+
+
+def test_find_session_sway_not_installed(desk, sway, tmp_path, monkeypatch):
+    sway.write_text("set $mod Mod4\n")
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    assert desk.find_session("sway") is None
+
+
 @pytest.mark.parametrize("name, text", [
     ("xfce", None),                                                  # no such file
     ("xfce", "[Desktop Entry]\nExec=startxfce4\nTryExec=gone-program\n"),  # its program is gone

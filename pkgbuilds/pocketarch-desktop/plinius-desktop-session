@@ -17,8 +17,9 @@ On a monitor at the phone's port (--monitor, plinius-desktop-monitor.service, fo
 session) there is no virtual screen: what GNOME Settings › Displays sets for the monitor comes
 with the first monitor phoc shows and goes when it is pulled. Phosh announces every change of the
 screens (MonitorsChanged). The monitor shows either a screen of its own, the bar's desktop, an
-X session (XFCE, ...) in a rootful Xwayland or GNOME's shell nested in a fullscreen window, or
-the phone's screen (wl-mirror, turned and scaled to fit). A change of the setting shows at once.
+X session (XFCE, ...) in a rootful Xwayland or GNOME's shell, labwc or Sway nested in a
+fullscreen window, or the phone's screen (wl-mirror, turned and scaled to fit). A change of the
+setting shows at once.
 
 phoc has one virtual screen. The session that makes it owns it: the bar, the app menu, the layout
 and, over VNC, the sound to the viewer's PC. A second session (VNC while the TV shows the desktop,
@@ -389,9 +390,9 @@ class Session:
         session = common.find_session(name)
         if mode == "mirror":
             self.start_mirror(common.outputs() if outs is None else outs)
-        elif session is not None and session["wayland"]:
-            self.start_nested_session(session)
-        elif session is not None and self.start_x_session(session):
+        elif session is not None and session["wayland"] and self.start_nested_session(session):
+            pass
+        elif session is not None and not session["wayland"] and self.start_x_session(session):
             pass
         else:
             if name != "phosh":
@@ -449,10 +450,14 @@ class Session:
         return True
 
     def start_nested_session(self, session):
-        """A Wayland session in a window of phoc's (GNOME's shell in mutter-devkit), on a bus of
-        its own: it would take the names Phosh has on the phone's bus. The window goes
-        fullscreen on the monitor when it comes."""
+        """A Wayland session in a window of phoc's (GNOME's shell in mutter-devkit, labwc, Sway),
+        on a bus of its own: it would take the names Phosh has on the phone's bus. The window
+        goes fullscreen on the monitor when it comes. False when Sway's settings cannot be
+        written."""
+        if "config" in session and not write_sway_config(common.SWAY_DEFAULTS, session["config"]):
+            return False
         env = dict(os.environ)
+        env.update(session.get("env", {}))
         env.update(XDG_SESSION_DESKTOP=session["name"], DESKTOP_SESSION=session["name"],
                    XDG_CURRENT_DESKTOP=session["desktop_names"])
         log("session", session["name"], "nested")
@@ -461,6 +466,7 @@ class Session:
         self.fullscreen = subprocess.Popen([FULLSCREEN_TOOL, session["window"], self.output,
                                             str(FULLSCREEN_WAIT)])
         threading.Thread(target=self.watch_x_session, args=(self.x_session,), daemon=True).start()
+        return True
 
     def watch_x_session(self, process):
         """Logging out of the session ends it: the monitor shows the desktop then."""
@@ -774,6 +780,25 @@ def hide_autostarts(base, desktop_names, config_dirs):
             with open(os.path.join(autostart, name), "w") as f:
                 f.write("[Desktop Entry]\nType=Application\nHidden=true\n")
     return base
+
+
+def write_sway_config(source, target):
+    """Sway's defaults (source) without the lines that include /etc/sway/config.d, to target:
+    Arch's 50-systemd-user.conf there hands Sway's display to systemd, and the phone's apps
+    would start on the monitor. False when the defaults cannot be read or the copy written."""
+    try:
+        with open(source, encoding="utf-8") as f:
+            lines = f.readlines()
+        kept = [line for line in lines
+                if not (line.split()[:1] == ["include"] and "/config.d" in line)]
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        with open(target + ".new", "w", encoding="utf-8") as f:
+            f.writelines(kept)
+        os.replace(target + ".new", target)
+    except (OSError, UnicodeDecodeError) as error:
+        log("sway settings:", error)
+        return False
+    return True
 
 
 def read_display(fd, timeout):
