@@ -2,7 +2,7 @@
 
 pkgname=ctwo-device
 pkgver=0.1
-pkgrel=18
+pkgrel=19
 pkgdesc="Device configuration for Motorola Edge 50 Ultra (ctwo): binder, vendor nodes, display, boot chain check"
 arch=(any)
 license=(MIT)
@@ -58,6 +58,8 @@ source=(
 	ctwo-thermal-rules.service
 	ctwo-metadata
 	ctwo-metadata.service
+	ctwo-touch-guard
+	ctwo-touch-guard.service
 	LICENSE
 )
 sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
@@ -90,6 +92,8 @@ sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
             '1264b3959d42fcf62a2c22d3324d9bfaff97e4ddcc5672081018ce11fbdfd275'
             '16b72c42762de35315667a2a102cf63ffe09a00df5c1e7eabca9ce7a6010bf02'
             'ab8aafbf12c7a45b9bb8c7b7a023045f66e3021ed42e1d01226bec9ab88e3578'
+            '274cd49076371456a13f06c7b05b13c30c41539d3616800c340c61c75c45de72'
+            '23abb6e47140c1a66ecdd60994e5ba9455de358b14f11172b1fbe853dab9e4c5'
             '1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 package() {
@@ -177,4 +181,9 @@ package() {
 	install -Dm644 ctwo-metadata.service -t "$pkgdir/usr/lib/systemd/system"
 	install -d "$pkgdir/usr/lib/systemd/system/mount-android-partitions.service.wants"
 	ln -s ../ctwo-metadata.service "$pkgdir/usr/lib/systemd/system/mount-android-partitions.service.wants/"
+	# Touch: the controller reset when Motorola's driver left it in its gesture mode at a display
+	# off, where it reports no touch until a reset (ctwo-touch-guard)
+	install -Dm755 ctwo-touch-guard -t "$pkgdir/usr/lib/ctwo"
+	install -Dm644 ctwo-touch-guard.service -t "$pkgdir/usr/lib/systemd/system"
+	ln -s ../ctwo-touch-guard.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
 }

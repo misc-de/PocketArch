@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+"""ctwo-touch-guard: takes the touch controller out of a gesture mode Motorola's driver left it in.
+
+The Edge 50 Ultra's touch controller (Goodix GT9916, vendor module goodix_brl_mmi) stopped
+reporting touches until it was reset (2026-12-22). The cause is a race in the driver: when the
+display goes off, goodix_ts_mmi_pre_suspend marks the controller suspended while its interrupt is
+still enabled. An interrupt in that moment goes to the gesture module (gsx_gesture_ist in
+goodix_ts_gesture.c), which takes the event for a broken gesture and sends the controller the
+command for its gesture mode (0xA6). The driver itself wanted deep sleep ("try to enter Deepsleep
+mode"), so waking up neither resets the controller nor takes it out of that mode: it stays in the
+firmware for the dark display (patch_pid GEST instead of 9916P) and reports no touch at all, over
+any number of display off and on.
+
+This service reads the kernel log and notices that sequence: a gesture command acknowledged while
+the display sleeps, where the driver did not ask for gestures. It then resets the controller
+through the driver's own reset file, while the display still sleeps, so the driver's next wake-up
+sets the fresh controller up as always. If the display wakes first, the reset follows the wake-up.
+At most one reset in each of the two places per display off, so a reset that raised the same
+race again cannot loop.
+"""
+import os
+import re
+import select
+import sys
+import time
+
+KMSG = "/dev/kmsg"
+RESET = "/sys/devices/platform/goodix_ts.0/reset"
+# After the driver's "Suspend end": its suspend has disabled the interrupt by then
+SETTLE = 0.5
+
+SUSPEND_START = re.compile(r"\[goodix_ts_mmi_pre_suspend:\d+\] Suspend start")
+SUSPEND_END = re.compile(r"\[goodix_ts_mmi_post_suspend:\d+\] Suspend end")
+RESUME_START = re.compile(r"\[goodix_ts_mmi_pre_resume:\d+\] Resume start")
+RESUME_DONE = "ts_mmi_queued_resume: done"
+GESTURE_WANTED = "ts_mmi_panel_off: try to enter Gesture mode"
+# brl_send_cmd logs the controller's acknowledgement: the fourth byte is the command
+GESTURE_ACK = re.compile(r"\[brl_send_cmd:\d+\] cmd ack data (?:[0-9a-f]{2} ){3}a6\b")
+
+
+def log(msg):
+    print(f"ctwo-touch-guard: {msg}", file=sys.stderr, flush=True)
+
+
+class Guard:
+    """The state of one display off and on, fed line by line from the kernel log."""
+
+    def __init__(self, reset_path=RESET, settle=SETTLE):
+        self.reset_path = reset_path
+        self.settle = settle
+        self.resets = 0
+        self._clear()
+
+    def _clear(self):
+        self.asleep = False
+        self.gesture_wanted = False
+        self.gesture_sent = False
+        self.settled_at = None
+        self.reset_asleep = False
+        self.reset_awake = False
+
+    def stuck(self):
+        return self.gesture_sent and not self.gesture_wanted
+
+    def feed(self, text, now):
+        if SUSPEND_START.search(text):
+            self._clear()
+            self.asleep = True
+        elif GESTURE_WANTED in text:
+            self.gesture_wanted = True
+        elif GESTURE_ACK.search(text):
+            # gsx_gesture_ist acts only while the driver counts as suspended, from "Suspend start"
+            # until the next "Resume start"
+            if self.asleep:
+                self.gesture_sent = True
+        elif SUSPEND_END.search(text):
+            if self.asleep:
+                self.settled_at = now
+        elif RESUME_START.search(text):
+            self.asleep = False
+        elif RESUME_DONE in text:
+            if self.stuck() and not self.reset_awake:
+                self.reset_awake = True
+                self.reset("after the display woke up")
+            self._clear()
+
+    def timeout(self, now):
+        """Milliseconds until tick() has work, None while there is none."""
+        if not (self.asleep and self.stuck() and self.settled_at is not None
+                and not self.reset_asleep):
+            return None
+        return max(0, int((self.settled_at + self.settle - now) * 1000))
+
+    def tick(self, now):
+        if self.timeout(now) == 0:
+            self.reset_asleep = True
+            # A gesture command after this reset is a new one: it waits for the wake-up. A failed
+            # reset is tried once more after the wake-up
+            if self.reset("while the display sleeps"):
+                self.gesture_sent = False
+
+    def reset(self, when):
+        try:
+            with open(self.reset_path, "w") as f:
+                f.write("1")
+        except OSError as e:
+            log(f"the touch controller was left in its gesture mode, reset failed: {e}")
+            return False
+        self.resets += 1
+        log(f"the touch controller was left in its gesture mode, reset {when}")
+        return True
+
+
+def records(data):
+    """The message texts of kernel log records: "prio,seq,usec,flags;text" lines, without the
+    continuation lines (" KEY=value") that follow some of them."""
+    for line in data.decode("utf-8", "replace").split("\n"):
+        if not line or line.startswith(" "):
+            continue
+        _, sep, text = line.partition(";")
+        if sep:
+            yield text
+
+
+def run(fd, guard, clock=time.monotonic):
+    """Feeds @guard from @fd until it ends (/dev/kmsg never does). /dev/kmsg hands out one whole
+    record per read; any other stream is cut into lines."""
+    poller = select.poll()
+    poller.register(fd, select.POLLIN)
+    rest = b""
+    while True:
+        if poller.poll(guard.timeout(clock())):
+            try:
+                data = os.read(fd, 8192)
+            except BrokenPipeError:
+                # Records overwritten before they were read: go on with the next one
+                continue
+            if not data:
+                return
+            data = rest + data
+            cut = data.rfind(b"\n") + 1
+            data, rest = data[:cut], data[cut:]
+            for text in records(data):
+                guard.feed(text, clock())
+        guard.tick(clock())
+
+
+def main():
+    fd = os.open(KMSG, os.O_RDONLY | os.O_NONBLOCK)
+    # Only what happens from now on: an old display off is over
+    os.lseek(fd, 0, os.SEEK_END)
+    run(fd, Guard(RESET))
+
+
+if __name__ == "__main__":
+    main()
