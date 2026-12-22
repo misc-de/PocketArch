@@ -104,11 +104,16 @@ to the current mirror state:
 1. **Resolution:** every package of the local repo and the package selection of the image
    (`image/mkimage.sh`, `devices/<codename>/packages`, `pocketarch-apps/recommended.list`) resolve
    and install together. `pocketarch-freigabe` counts as installed without its limits
-   (`--assume-installed`): they hold back exactly what is checked here.
-2. **File conflicts** with ALARM (`tools/check-conflicts.py` against the `.files` databases).
+   (`--assume-installed`): they hold back exactly what is checked here. Packages only other phones
+   get (their `devices/*/packages`) stay out: their device package conflicts with this phone's.
+2. **File conflicts** with ALARM (`tools/check-conflicts.py` against the `.files` databases),
+   with every ALARM package that has the file. Not reported: packages named in our `conflicts=`,
+   and packages whose own conflicts name our package or what it provides (`tuned-ppd` against
+   `pocketarch-powerhint`): pacman never installs both.
 3. **ABI:** `ldd -r` on every dynamically linked ELF file of our packages: missing libraries and
    undefined symbols. Plugins take part of their symbols from the program that loads them (oFono
-   plugins from `ofonod`, Phosh plugins from `phosh`, Python extensions from `libpython`); those
+   plugins from `ofonod`, Phosh plugins from `phosh`, Mutter plugins from `mutter`, Python
+   extensions from `libpython`); those
    count as resolved when that program exports them.
 4. **Couplings `ldd` does not see:** Python modules installed for another Python version, and
    packages built against another PipeWire than the mirrors have (`.BUILDINFO`).

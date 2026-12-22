@@ -7,10 +7,10 @@ account, and there is no server of ours: Jami's DHT and its relay (`turn.jami.ne
 connection. The audio is protected with TLS and SRTP between the two phones' keys.
 
 State: the service `pocketarch-securecall`, oFono's part and Calls' button (below) are in beta and
-start on the phone; a call between two phones has not been tried yet. Settings has no switch for a
-SIM yet, and a phone takes offers only once a SIM's switch is on or a key is known (see the port
-below): between two phones that have not called each other encrypted, the switch is set with
-`SetSim` on the bus until Settings offers it. Contacts does not show the feature yet.
+start on the phone; a call between two phones has not been tried yet. Settings has the switch of
+each SIM and the general settings (below). A phone takes offers only once a SIM's switch is on or a
+key is known (see the port below), so between two phones that have not called each other
+encrypted, the called phone needs its SIM's switch on. Contacts does not show the feature yet.
 
 ## Course of a call
 
@@ -77,6 +77,21 @@ the owner of `org.pocketarch.SecureCall1` only: another program cannot make a ca
 encrypted. On the phone Calls depends on the service; without it (the x86_64 preview) Calls shows
 no button.
 
+## In Settings
+
+`pocketarch-gnome-control-center` 0130, with `cc-plinius-securecall-sim.c` and
+`cc-plinius-securecall.c`. Nothing shows without the service.
+
+- **On each SIM card's page** (Mobile Network, below Data Usage): "Try Encrypted Calls
+  Automatically", with the subtitle that it sends one SMS to each new number, and below it while it
+  is on "For": all mobile numbers or contacts only. `GetSim`/`SetSim` with ModemManager's path of
+  the modem; off by default.
+- **On the Privacy page**, the group "Encrypted Calls" after Automatic Connections: "Receive
+  Encrypted Calls" (`ReceiveOff`, inverted; its subtitle follows `Listening`: ready, ready once a
+  SIM tries encrypted calls or another phone is known, or offers ignored), "Hide My IP Address"
+  (`HideIp`, with the limit of libjami in its subtitle), "My Key" (`MyKey`, selectable, with a copy
+  button) and "Known Phones" (`GetPeers`, each number with the state of its key, and `Forget`).
+
 ## `org.pocketarch.SecureCall1`
 
 | Member | |
@@ -118,6 +133,8 @@ call (ofono2mm 0022).
   helper (start, calls, a crash, a helper that stops reading).
 - `tests/telephony/test_ofono_datagram_agent.py`, `test_ofono_caller_policy.py`: oFono's two
   patches.
+- `tests/gcc/test_gcc_securecall.py`: both parts in Settings against a stand-in service on a bus
+  of the test's own, with the interface taken from `service.cpp`.
 - `tests/telephony/test_calls_encrypt.py`: Calls' part. The button's place and looks and their
   translations, the call's course from the service's notes (taken from the patched source, the
   rest of Calls played by the test), and Calls' client of the service on a bus of the test's

@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-powerhint
 pkgver=0.2
-pkgrel=2
+pkgrel=3
 pkgdesc="Power hints and power profiles: higher clocks while an app starts (Android's LAUNCH mode), Power Saver, Balanced and Performance for GNOME Settings"
 arch=(aarch64 x86_64)
 license=(MIT)

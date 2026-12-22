@@ -1,0 +1,94 @@
+From e1a3c61f40385ab8303938364e5848dc43a9d7b1 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 18:38:08 +0100
+Subject: [PATCH] Encrypted calls: a switch on each SIM card's page, the rest
+ on Privacy
+
+PocketArch: pocketarch-securecall turns a call between two PocketArch
+phones into one encrypted end to end. On the page of a SIM card in
+Mobile Network, below Data Usage, "Try Encrypted Calls Automatically"
+and "For" (all mobile numbers or contacts only) are that SIM's switch of
+the service (GetSim/SetSim with ModemManager's path of the modem). On the
+Privacy page, after Automatic Connections, a group "Encrypted Calls"
+holds what is the same for all SIM cards: receiving, hiding the IP
+address, the phone's own key and the known phones.
+
+The rows are files of their own, cc-plinius-securecall-sim.c and
+cc-plinius-securecall.c, which prepare() copies next to the panels; this
+only hooks them in. Without the service nothing shows.
+---
+ panels/privacy/cc-privacy-panel.c | 5 +++++
+ panels/privacy/meson.build        | 1 +
+ panels/wwan/cc-wwan-device-page.c | 4 ++++
+ panels/wwan/meson.build           | 1 +
+ 4 files changed, 11 insertions(+)
+
+diff --git a/panels/privacy/cc-privacy-panel.c b/panels/privacy/cc-privacy-panel.c
+index 002a1e0..62138c8 100644
+--- a/panels/privacy/cc-privacy-panel.c
++++ b/panels/privacy/cc-privacy-panel.c
+@@ -29,6 +29,7 @@
+ #include "camera/cc-camera-page.h"
+ #include "cc-list-row.h"
+ #include "cc-plinius-connections.h"
++#include "cc-plinius-securecall.h"
+ #include "cc-plinius-widevine.h"
+ #include "cc-privacy-resources.h"
+ #include "diagnostics/cc-diagnostics-page.h"
+@@ -138,6 +139,10 @@ cc_privacy_panel_init (CcPrivacyPanel *self)
+      * without plinius-software and the device package) */
+     cc_plinius_connections_add (self->privacy_page);
+ 
++    /* PocketArch: encrypted calls between PocketArch phones, what holds for all SIM cards, after
++     * Automatic Connections (cc-plinius-securecall.c, nothing without pocketarch-securecall) */
++    cc_plinius_securecall_add (self->privacy_page);
++
+     /* Plinius: which Bluetooth devices may read the contacts, the same row and page as on the
+      * Bluetooth panel, below Cameras (cc-plinius-bt-contacts.c, nothing without bluez-obex-plinius) */
+     contacts_row = cc_plinius_bt_contacts_row_new (CC_PANEL (self), TRUE);
+diff --git a/panels/privacy/meson.build b/panels/privacy/meson.build
+index fa7c0da..fcd3a76 100644
+--- a/panels/privacy/meson.build
++++ b/panels/privacy/meson.build
+@@ -55,6 +55,7 @@ sources = files(
+   'location/cc-plinius-beacondb.c',
+   'location/cc-plinius-epo.c',
+   'cc-plinius-connections.c',
++  'cc-plinius-securecall.c',
+   'cc-plinius-crypt.c',
+   'cc-plinius-security.c',
+   'cc-plinius-widevine.c',
+diff --git a/panels/wwan/cc-wwan-device-page.c b/panels/wwan/cc-wwan-device-page.c
+index d43989d..b73227b 100644
+--- a/panels/wwan/cc-wwan-device-page.c
++++ b/panels/wwan/cc-wwan-device-page.c
+@@ -34,6 +34,7 @@
+ #include "cc-esim-dialog.h"
+ #include "cc-list-row.h"
+ #include "cc-plinius-datausage.h"
++#include "cc-plinius-securecall-sim.h"
+ #include "cc-wwan-apn-dialog.h"
+ #include "cc-wwan-data.h"
+ #include "cc-wwan-details-dialog.h"
+@@ -632,6 +633,9 @@ cc_wwan_device_page_constructed (GObject *object)
+     wwan_mms_setup (self);
+     /* Plinius: data usage of this SIM card, with the data warning and the data limit */
+     cc_plinius_datausage_setup (self->data_settings_list, cc_wwan_device_get_sim_identifier (self->device));
++    /* PocketArch: this SIM's switch of encrypted calls below it (cc-plinius-securecall-sim.c,
++     * nothing without pocketarch-securecall) */
++    cc_plinius_securecall_sim_setup (self->data_settings_list, cc_wwan_device_get_path (self->device));
+ }
+ 
+ static void
+diff --git a/panels/wwan/meson.build b/panels/wwan/meson.build
+index 285ea0b..90397f2 100644
+--- a/panels/wwan/meson.build
++++ b/panels/wwan/meson.build
+@@ -46,6 +46,7 @@ sources = files(
+   'cc-wwan-sim-lock-dialog.c',
+   'cc-wwan-apn-dialog.c',
+   'cc-plinius-datausage.c',
++  'cc-plinius-securecall-sim.c',
+ )
+ 
+ sources += gnome.compile_resources(

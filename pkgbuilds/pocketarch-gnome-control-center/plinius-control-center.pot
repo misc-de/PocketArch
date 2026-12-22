@@ -6706,3 +6706,82 @@ msgstr ""
 msgctxt "access control mode"
 msgid "Off"
 msgstr ""
+
+#: cc-plinius-securecall-sim.c
+msgid "Try Encrypted Calls Automatically"
+msgstr ""
+
+#: cc-plinius-securecall-sim.c
+msgid "Sends one SMS to each new number to find other PocketArch phones"
+msgstr ""
+
+#: cc-plinius-securecall-sim.c
+msgid "All Mobile Numbers"
+msgstr ""
+
+#: cc-plinius-securecall-sim.c
+msgid "Contacts Only"
+msgstr ""
+
+#: cc-plinius-securecall-sim.c
+msgid "For"
+msgstr ""
+
+#: cc-plinius-securecall.c
+msgid "Verified"
+msgstr ""
+
+#: cc-plinius-securecall.c
+msgid "Key changed"
+msgstr ""
+
+#: cc-plinius-securecall.c
+msgid "Not trusted"
+msgstr ""
+
+#: cc-plinius-securecall.c
+msgid "Key not verified"
+msgstr ""
+
+#: cc-plinius-securecall.c
+msgid "Offers from other phones are ignored"
+msgstr ""
+
+#: cc-plinius-securecall.c
+msgid "Ready for offers from other PocketArch phones"
+msgstr ""
+
+#: cc-plinius-securecall.c
+msgid "Ready once a SIM card tries encrypted calls or another phone is known"
+msgstr ""
+
+#: cc-plinius-securecall.c
+msgid "Forget"
+msgstr ""
+
+#: cc-plinius-securecall.c
+msgid "Calls between PocketArch phones, encrypted end to end. Each SIM card's switch is in Mobile Network."
+msgstr ""
+
+#: cc-plinius-securecall.c
+msgid "Receive Encrypted Calls"
+msgstr ""
+
+#: cc-plinius-securecall.c
+msgid "Hide My IP Address"
+msgstr ""
+
+#: cc-plinius-securecall.c
+msgid "Looks for other phones through Jami's proxy. During a call, the other phone may still see the address"
+msgstr ""
+
+#: cc-plinius-securecall.c
+msgid "My Key"
+msgstr ""
+
+#: cc-plinius-securecall.c
+#, c-format
+msgid "%u phone"
+msgid_plural "%u phones"
+msgstr[0] ""
+msgstr[1] ""

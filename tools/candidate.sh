@@ -2,7 +2,8 @@
 # Checks whether our packages still work with the current state of the mirrors, before an
 # approval (doc/packaging.md, "The candidate check"). Runs without the device, in a fresh overlay
 # copy of the build chroot:
-#   1. resolution: every package of the local repo (except pocketarch-freigabe) installs together
+#   1. resolution: every package of the local repo (except pocketarch-freigabe and the packages
+#      only other phones get) installs together
 #      with the current mirror state, the image selection included
 #   2. file conflicts with ALARM (tools/check-conflicts.py)
 #   3. ABI: ldd -r on every ELF file of our packages (missing libraries, undefined symbols)
@@ -43,11 +44,18 @@ work=$(mktemp -d "$BUILD/work-candidate.XXXXXX")
 trap 'ns_rm "$work"' EXIT
 mkdir -p "$work"/{upper,ovl,merged}
 
-# Newest version of each of our packages, without debug packages and the approval itself
-mapfile -t ours < <(bsdtar -xOf "$LOCALREPO/plinius-local.db.tar.gz" '*/desc' |
-	awk '/^%NAME%/ { getline; print }' | sort -u | grep -vxE '.*-debug|pocketarch-freigabe')
-# The rest of the image (image/mkimage.sh, devices/DEVICE/packages) comes from ALARM and pulls in what users have
 load_supported_device
+# Packages only another phone gets (its devices/*/packages): they conflict with this phone's own
+# (ctwo-device <-> plinius-device), a phone never has both
+others=$(for f in "$VOLLA_DIR"/devices/*/packages; do
+	[[ $f -ef $DEVICE_DIR/packages ]] || sed 's/#.*//' "$f" | awk 'NF { print $1 }'
+done | sort -u | grep -vxF -f <(device_packages) || true)
+# Newest version of each of our packages, without debug packages, the approval itself and the
+# packages of other phones
+mapfile -t ours < <(bsdtar -xOf "$LOCALREPO/plinius-local.db.tar.gz" '*/desc' |
+	awk '/^%NAME%/ { getline; print }' | sort -u | grep -vxE '.*-debug|pocketarch-freigabe' |
+	grep -vxF -f <(printf '%s\n' $others) || true)
+# The rest of the image (image/mkimage.sh, devices/DEVICE/packages) comes from ALARM and pulls in what users have
 image_pkgs=$(sed -n '/^packages=(/,/)$/p' "$VOLLA_DIR/image/mkimage.sh" | tr -d '()' |
 	sed 's/^packages=//' | tr -s ' \t\n' '\n' | grep -v '^$'; device_packages)
 # snapshot, phosh-tour and gnome-clocks come as our -plinius builds of them (replaces=)
@@ -142,6 +150,7 @@ ns_run '
 		case $1 in
 			/usr/lib/ofono/plugins/*) echo /usr/bin/ofonod ;;
 			/usr/lib/phosh/plugins/*) echo /usr/lib/phosh/phosh ;;
+			/usr/lib/mutter-*/plugins/*) echo /usr/bin/mutter ;;
 			*.abi3.so | *.cpython-*.so) (cd "$r" && ls usr/lib/libpython3.*.so.1.0 2>/dev/null | sed "s|^|/|" | head -1) ;;
 		esac
 	}

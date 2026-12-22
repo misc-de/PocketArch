@@ -2,7 +2,7 @@
 
 pkgname=health-hal-bridge
 pkgver=0.1
-pkgrel=9
+pkgrel=10
 pkgdesc="The phone's health HAL (AIDL IHealth over binder) for Android apps in the Waydroid container"
 arch=(aarch64 x86_64)
 license=(MIT)

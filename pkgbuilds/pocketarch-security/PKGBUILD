@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-security
 pkgver=0.1
-pkgrel=38
+pkgrel=39
 pkgdesc="Data for the Device Security page: password ratings, known vulnerabilities of the installed packages and the kernel; post-quantum key exchange first in GnuTLS"
 arch=(aarch64 x86_64)
 license=(MIT)

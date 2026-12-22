@@ -2,7 +2,7 @@
 
 pkgname=nfc-hal-bridge
 pkgver=0.1
-pkgrel=8
+pkgrel=9
 pkgdesc="The phone's NFC HAL (AIDL INfc over binder) for Android apps in the Waydroid container, while NFC is off for Linux"
 arch=(aarch64 x86_64)
 license=(MIT)

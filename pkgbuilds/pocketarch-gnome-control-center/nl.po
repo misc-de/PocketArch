@@ -6256,3 +6256,82 @@ msgstr "Leren"
 msgctxt "access control mode"
 msgid "Off"
 msgstr "Uit"
+
+#: cc-plinius-securecall-sim.c
+msgid "Try Encrypted Calls Automatically"
+msgstr "Versleutelde oproepen automatisch proberen"
+
+#: cc-plinius-securecall-sim.c
+msgid "Sends one SMS to each new number to find other PocketArch phones"
+msgstr "Stuurt elk nieuw nummer één sms om andere PocketArch-telefoons te vinden"
+
+#: cc-plinius-securecall-sim.c
+msgid "All Mobile Numbers"
+msgstr "Alle mobiele nummers"
+
+#: cc-plinius-securecall-sim.c
+msgid "Contacts Only"
+msgstr "Alleen contacten"
+
+#: cc-plinius-securecall-sim.c
+msgid "For"
+msgstr "Voor"
+
+#: cc-plinius-securecall.c
+msgid "Verified"
+msgstr "Geverifieerd"
+
+#: cc-plinius-securecall.c
+msgid "Key changed"
+msgstr "Sleutel gewijzigd"
+
+#: cc-plinius-securecall.c
+msgid "Not trusted"
+msgstr "Niet vertrouwd"
+
+#: cc-plinius-securecall.c
+msgid "Key not verified"
+msgstr "Sleutel niet geverifieerd"
+
+#: cc-plinius-securecall.c
+msgid "Offers from other phones are ignored"
+msgstr "Aanbiedingen van andere telefoons worden genegeerd"
+
+#: cc-plinius-securecall.c
+msgid "Ready for offers from other PocketArch phones"
+msgstr "Klaar voor aanbiedingen van andere PocketArch-telefoons"
+
+#: cc-plinius-securecall.c
+msgid "Ready once a SIM card tries encrypted calls or another phone is known"
+msgstr "Klaar zodra een simkaart versleutelde oproepen probeert of een andere telefoon bekend is"
+
+#: cc-plinius-securecall.c
+msgid "Forget"
+msgstr "Vergeten"
+
+#: cc-plinius-securecall.c
+msgid "Calls between PocketArch phones, encrypted end to end. Each SIM card's switch is in Mobile Network."
+msgstr "Oproepen tussen PocketArch-telefoons, end-to-end versleuteld. De schakelaar van elke simkaart staat bij Mobiel netwerk."
+
+#: cc-plinius-securecall.c
+msgid "Receive Encrypted Calls"
+msgstr "Versleutelde oproepen ontvangen"
+
+#: cc-plinius-securecall.c
+msgid "Hide My IP Address"
+msgstr "Mijn IP-adres verbergen"
+
+#: cc-plinius-securecall.c
+msgid "Looks for other phones through Jami's proxy. During a call, the other phone may still see the address"
+msgstr "Zoekt andere telefoons via de proxy van Jami. Tijdens een oproep kan de andere telefoon het adres toch zien"
+
+#: cc-plinius-securecall.c
+msgid "My Key"
+msgstr "Mijn sleutel"
+
+#: cc-plinius-securecall.c
+#, c-format
+msgid "%u phone"
+msgid_plural "%u phones"
+msgstr[0] "%u telefoon"
+msgstr[1] "%u telefoons"

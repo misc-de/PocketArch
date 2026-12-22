@@ -2,7 +2,7 @@
 
 pkgname=vibrator-ff-bridge
 pkgver=0.5
-pkgrel=4
+pkgrel=5
 pkgdesc="Force-feedback input device for feedbackd, backed by the vendor haptics FF device, sysfs or the AIDL vibrator HAL, and the vibrator for Android apps in the Waydroid container"
 arch=(aarch64 x86_64)
 license=(MIT)

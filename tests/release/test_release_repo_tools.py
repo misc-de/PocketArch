@@ -1025,6 +1025,22 @@ def test_candidate_result_new_findings_then_accepted(repo):
     assert "green: nothing new" in r.stderr
 
 
+def test_candidate_leaves_out_the_packages_of_other_phones(repo):
+    """A package only another phone gets (its devices/*/packages) conflicts with this phone's own
+    device package: the check installs this phone's packages and those every phone gets."""
+    candidate_world(repo)
+    repo.local_repo({"foo": "1.2-3", "other-device": "1-1", "shared": "1-1"})
+    (repo.volla / "devices/ansuz/packages").write_text("device-foo\nshared  # both phones\n")
+    (repo.volla / "devices/other").mkdir()
+    (repo.volla / "devices/other/packages").write_text("# the other phone\nother-device\nshared\n")
+    repo.run("candidate.sh")
+    ns = [c for c in repo.fake_bin.calls("unshare") if "--fork" in c]
+    args = ns[0][ns[0].index("ns_run") + 1:]
+    ours = args[6:args.index("--")]
+    assert "other-device" not in ours
+    assert {"foo", "shared"} <= set(ours)
+
+
 def test_candidate_accept_without_a_run(repo):
     (repo.build / "chroot/root/usr").mkdir(parents=True)
     repo.local_repo({"foo": "1-1"})

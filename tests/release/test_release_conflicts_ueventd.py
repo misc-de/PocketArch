@@ -1,13 +1,15 @@
 # tools/check-conflicts.py (file conflicts of our packages with ALARM) and tools/ueventd2udev.py
 # (udev rules from a vendor ueventd.rc), on synthetic inputs.
 
+import io
 import subprocess
 import sys
+import tarfile
 
 import pytest
 
 from conftest import TOOLS, load_script
-from release_sim import write_db, write_tar
+from release_sim import desc_text, write_db, write_tar
 
 CONFLICTS = TOOLS / "check-conflicts.py"
 UEVENTD = TOOLS / "ueventd2udev.py"
@@ -25,8 +27,24 @@ def dbdir(tmp_path):
     return d
 
 
-def pkg(tmp_path, name, files, conflicts=()):
-    info = f"pkgname = {name}\npkgver = 1-1\n" + "".join(f"conflict = {c}\n" for c in conflicts)
+def files_db(path, entries):
+    """A .files database as the mirrors have it: desc and files of each entry =
+    {"name-ver-rel": (desc fields, files)}."""
+    with tarfile.open(path, "w:gz") as t:
+        for entry, (desc, files) in entries.items():
+            # The mirrors' databases keep %CONFLICTS% in depends
+            depends = {"CONFLICTS": desc.pop("CONFLICTS")} if "CONFLICTS" in desc else {}
+            for member, text in (("desc", desc_text(desc)), ("depends", desc_text(depends)),
+                                 ("files", desc_text({"FILES": files}))):
+                data = text.encode()
+                info = tarfile.TarInfo(f"{entry}/{member}")
+                info.size = len(data)
+                t.addfile(info, io.BytesIO(data))
+
+
+def pkg(tmp_path, name, files, conflicts=(), provides=()):
+    info = (f"pkgname = {name}\npkgver = 1-1\n" + "".join(f"conflict = {c}\n" for c in conflicts)
+            + "".join(f"provides = {p}\n" for p in provides))
     members = {".PKGINFO": info, ".MTREE": "x", "usr/": None}
     members.update({f: "content" for f in files})
     return write_tar(tmp_path / f"{name}-1-1-aarch64.pkg.tar.zst", members)
@@ -39,10 +57,11 @@ def run(*args):
 
 def test_alarm_files_maps_paths_to_packages(dbdir):
     cc = load_script(CONFLICTS)
-    owner = cc.alarm_files(str(dbdir))
-    assert owner == {"usr/lib/systemd/systemd": "core/systemd-259.1-1",
-                     "usr/bin/gnome-control-center": "core/gnome-control-center-51.1-1",
-                     "usr/bin/phosh": "extra/phosh-0.57.0-1"}
+    owner, conflicts = cc.alarm_files(str(dbdir))
+    assert owner == {"usr/lib/systemd/systemd": ["core/systemd-259.1-1"],
+                     "usr/bin/gnome-control-center": ["core/gnome-control-center-51.1-1"],
+                     "usr/bin/phosh": ["extra/phosh-0.57.0-1"]}
+    assert conflicts == {}
 
 
 def test_conflict_reported(dbdir, tmp_path):
@@ -61,6 +80,30 @@ def test_declared_conflicts_are_replaced_on_purpose(dbdir, tmp_path):
     r = run(dbdir, p, q)
     assert r.returncode == 0, r.stdout
     assert r.stdout.strip() == "0 conflict(s)"
+
+
+def test_every_owner_of_a_path_counts_and_their_own_conflicts(tmp_path):
+    """Two ALARM packages with the same file (power-profiles-daemon, tuned-ppd): each is checked.
+    One that conflicts with what our package provides is never installed next to it."""
+    d = tmp_path / "db"
+    d.mkdir()
+    service = "usr/share/dbus-1/system-services/org.freedesktop.UPower.PowerProfiles.service"
+    files_db(d / "extra.files.tar.gz", {
+        "power-profiles-daemon-0.30-1": ({"NAME": "power-profiles-daemon"}, [service]),
+        "tuned-ppd-2.29.0-1": ({"NAME": "tuned-ppd", "CONFLICTS": ["power-profiles-daemon>=0.1"],
+                                "PROVIDES": "power-profiles-daemon"}, [service]),
+        "tlp-pd-1.11.0-1": ({"NAME": "tlp-pd", "CONFLICTS": "power-profiles-daemon"}, [service]),
+        "other-ppd-1-1": ({"NAME": "other-ppd"}, [service])})
+    p = pkg(tmp_path, "pocketarch-powerhint", [service], conflicts=["power-profiles-daemon"],
+            provides=["power-profiles-daemon=0.30"])
+    r = run(d, p)
+    assert r.returncode == 1
+    assert r.stdout.splitlines() == [
+        f"pocketarch-powerhint-1-1-aarch64.pkg.tar.zst: {service}  <->  extra/other-ppd-1-1",
+        "1 conflict(s)"]
+    # Without what it provides, tuned-ppd's conflict does not name it
+    q = pkg(tmp_path, "pocketarch-powerhint", [service], conflicts=["power-profiles-daemon"])
+    assert "extra/tuned-ppd-2.29.0-1" in run(d, q).stdout
 
 
 def test_directories_and_metadata_never_conflict(dbdir, tmp_path):

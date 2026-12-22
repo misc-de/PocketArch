@@ -47,3 +47,4 @@ abi pocketarch-waybar /usr/lib/waybar/waybar-gps.so: undefined symbol: _ZTVN6way
 conflict pocketarch-apps: usr/lib/systemd/user/gnome-session.target.wants/calls-daemon.service
 conflict pocketarch-apps: usr/lib/systemd/user/gnome-session.target.wants/sm.puri.Chatty-daemon.service
 unit android-set-boot-completion-property.service: Failed to create android-set-boot-completion-property.service/start: Unit display-manager.service not found.
+conflict emilia: usr/share/icons/hicolor/scalable/actions/xsi-view-more-symbolic.svg

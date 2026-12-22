@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-pattern
 pkgver=0.5
-pkgrel=2
+pkgrel=3
 pkgdesc="Unlock pattern for the lock screen: PAM module and setup tool"
 arch=(aarch64 x86_64)
 license=(MIT)

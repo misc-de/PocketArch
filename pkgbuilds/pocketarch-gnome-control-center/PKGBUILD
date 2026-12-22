@@ -3,7 +3,7 @@
 
 pkgname=pocketarch-gnome-control-center
 pkgver=51.2.1
-pkgrel=75
+pkgrel=76
 pkgdesc="GNOME Settings with the Plinius settings built in"
 url="https://apps.gnome.org/Settings/"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
@@ -21,7 +21,7 @@ arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # cc-plinius-connections.*, cc-plinius-file-sharing.*,
 # cc-plinius-bt-contacts.*, cc-plinius-auracast.*, cc-feedback-panel.*, cc-plinius-appaccess.*, cc-plinius-selftest.*,
 # cc-speech-panel.*, cc-android-panel.*, cc-plinius-datausage.*, cc-password-store-dialog.*,
-# cc-ai-panel.*, cc-plinius-pkg.*, cc-plinius-widgets.*, cc-plinius-locale*, cc-steps-panel.*, *.ogg) are MIT; ce-plinius-ip-row.* (from ce-netmask-entry.c) GPL-2.0-or-later
+# cc-plinius-securecall*.*, cc-ai-panel.*, cc-plinius-pkg.*, cc-plinius-widgets.*, cc-plinius-locale*, cc-steps-panel.*, *.ogg) are MIT; ce-plinius-ip-row.* (from ce-netmask-entry.c) GPL-2.0-or-later
 license=(GPL-2.0-or-later MIT)
 # Why a custom build: GNOME Settings has no plugins, all pages are compiled in.
 # Our own settings should still live here, not in separate apps.
@@ -86,6 +86,7 @@ optdepends=(
 	'pocketarch-webapps: Search under Apps > Web Apps > Add (well-known websites with their settings)'
 	'pocketarch-widevine: Protected Content (DRM) on the Privacy page'
 	'mmsd4ofono>=1.3.2.20261111-4: the MMS switch of each SIM (Mobile Network)'
+	'pocketarch-securecall: encrypted calls, the switch of each SIM (Mobile Network) and the group on the Privacy page'
 	'pocketarch-appaccess: Access on each app'"'"'s page under Apps (USB camera, security key, network, microphone, SMS, calls: ask, allow or not, with the attempts)'
 )
 provides=("gnome-control-center=$pkgver")
@@ -316,6 +317,9 @@ source=(
 	cc-plinius-external-display.c cc-plinius-external-display.h
 	0129-display-Phone-Display-and-External-Display-on-a-phone-with-a-port.patch
 	click.ogg hum.ogg string.ogg swing.ogg
+	# Encrypted calls (pocketarch-securecall): a switch on each SIM card's page, the rest on Privacy
+	cc-plinius-securecall-sim.c cc-plinius-securecall-sim.h cc-plinius-securecall.c cc-plinius-securecall.h
+	0130-Encrypted-calls-a-switch-on-each-SIM-card-s-page-the-rest-on-Privacy.patch
 )
 sha256sums=('SKIP'
 	'SKIP'
@@ -477,14 +481,14 @@ sha256sums=('SKIP'
 	'ba916bba4c8ad3a428904544d162a979f31f2f3a4582b1c769e3d59aeec4fa18'
 	'cf2e15228ce733f39c1a4134512a8ba3830da222d63093e52341838670009deb'
 	'122f061952866892f077395ac086969715678980fc439ee1cb8a5852a33091ce'
-	'a97c13413d0ffc14f3b3c8646a11f1ded493f1687632775e75986b26bff93ed8'
-	'e8e52b77c30994ad4e0458167fdb290214736fc21aab9844251fa9b0f2ed1fdd'
-	'e94638371fedab1d8d6cbade9d617d006ea0f4a82e97caa71272ad8e89af9ac2'
-	'54837ed16849fb05e7703a2d0dbff754f0d79a184a9d2528cabc9555071d7d85'
-	'75959a643c278d061cc012e95cc869e51905009413dc70d2fe48baafb5081664'
-	'ba6834d442e68c142c6d6e11a2d8e69cf959057f4ebd664679fc65f0335536f8'
-	'f3cf75f8e144de05055055391d587d5ab264025c5cd7af6f2781c6fc5cf8e7a5'
-	'cf29c101cbb3c76d34898a63831aa67d7b7d9f3925627e5de912adc404fd5660'
+	'2f785b16629cab0bc4ed228caeab7461585072e346e21f5b69e0ca32d2a14fa3'
+	'70aedc0bca08a3d408564655f3c80d67cf8b6fdd97b76743b6ed752982f058aa'
+	'd1626b100b120983d1ccd52e8becd9965568b7c0cd018bae7e6fc61f40edfd1d'
+	'f98b6099b93cfa50c3acf99ffccf0fceed64ee95fa5f82a176b50bf9d6bad57a'
+	'76b4f1961a3b811789fde05b08a59422d6aebead8c7c470f0b232d4c166464da'
+	'b56055380ee621738446ec082a0d4aaed48bd299db2d9f9a06e4f95088555fdc'
+	'6259ec45ca55b751d3e381b00d310a8ca08a9ed69624223ac772518517d6c5f1'
+	'4e2ab65be612c1e03ea3f96c66f247c0b8e0c4d7d797d468ce3bf2dcd9dffd7f'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
 	'cd363ab9e113fd69f654a4a4805dffd09dbbbcf6a08f0df78bb337305653cafa'
 	'b238880a59c73f259d9e46de6dd085459f2c4c5eed3c0d54b2590d516eafd9a8'
@@ -606,7 +610,12 @@ sha256sums=('SKIP'
 	'd0d4b1211d055e397174def66dd3cda081143cbe40942dc1b5d4b439aaca7f0e'
 	'31f325f15d48f53fad46e2b2f31900909c64729d5c8d9999713a0766d57807b4'
 	'f2417266f9905245871121e410dcae026a723dc2d99321129c49f270f5f52da2'
-	'7dabb363cff02fc1407d24c244f210363873de056bcf984257dddb93b410ee6e')
+	'7dabb363cff02fc1407d24c244f210363873de056bcf984257dddb93b410ee6e'
+	'ce03beb5b726937215568f875724e96e110e2e5a616177ebda666b0ac18b909f'
+	'1eeaa83650b72433f5d6069883626b6f9df47b566eaf14d931f5408b708306ce'
+	'f8324332c3d7759912f0822ce7ea3d44173f88e2d8606ff81180a5156f903659'
+	'dffd5a305c7be05a7602ca20007a4db2942b529ca2b3724bc5a2e860f5de8889'
+	'a438c01d1214579cddfbaa8e61e0ce3e6a47d568f003cf0a592958ef4800f7bc')
 
 prepare() {
 	cd gnome-control-center
@@ -1046,6 +1055,12 @@ prepare() {
 	# org.plinius.desktop keys, plinius-desktop-session shows it. Other phones keep GNOME's page.
 	cp "$srcdir"/cc-plinius-external-display.{c,h} panels/display/
 	patch -Np1 -i "$srcdir/0129-display-Phone-Display-and-External-Display-on-a-phone-with-a-port.patch"
+	# Encrypted calls between PocketArch phones (pocketarch-securecall): "Try Encrypted Calls
+	# Automatically" and "For" on each SIM card's page below Data Usage, and on the Privacy page
+	# after Automatic Connections receiving, hiding the IP address, the own key and the known phones
+	cp "$srcdir"/cc-plinius-securecall-sim.{c,h} panels/wwan/
+	cp "$srcdir"/cc-plinius-securecall.{c,h} panels/privacy/
+	patch -Np1 -i "$srcdir/0130-Encrypted-calls-a-switch-on-each-SIM-card-s-page-the-rest-on-Privacy.patch"
 	sed -i 's/^Icon=org\.gnome\.Settings-wellbeing-symbolic$/Icon=org.gnome.Settings-screen-time-symbolic/' \
 		panels/wellbeing/gnome-wellbeing-panel.desktop.in
 	grep -qx 'Icon=org.gnome.Settings-screen-time-symbolic' panels/wellbeing/gnome-wellbeing-panel.desktop.in

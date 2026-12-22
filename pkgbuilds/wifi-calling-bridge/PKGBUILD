@@ -2,7 +2,7 @@
 
 pkgname=wifi-calling-bridge
 pkgver=0.1
-pkgrel=3
+pkgrel=4
 pkgdesc="The Wi-Fi reported to the modem (MediaTek's Mwi channel of IMtkRadioExIms) so that calls run over it, and the network a call runs on for the call screen"
 arch=(aarch64 x86_64)  # x86_64 only for the host tests
 license=(MIT)
