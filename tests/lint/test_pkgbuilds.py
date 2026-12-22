@@ -33,7 +33,7 @@ def known(kind, name):
 DUMP = r"""
 set +eu
 source ./PKGBUILD >/dev/null 2>&1 || exit 3
-for v in source{,_aarch64,_x86_64} sha256sums{,_aarch64,_x86_64} b2sums{,_aarch64,_x86_64}; do
+for v in source{,_aarch64,_x86_64} sha256sums{,_aarch64,_x86_64} sha512sums{,_aarch64,_x86_64} b2sums{,_aarch64,_x86_64}; do
 	declare -n a=$v
 	printf '%s\0' "@$v" "${a[@]}"
 	unset -n a
@@ -85,8 +85,8 @@ def local_name(entry):
 
 
 # The checksum arrays makepkg checks; a package may use any of them (pocketarch-gtk3 keeps Arch's
-# b2sums), with the hash to compare local files against
-SUMS = {"sha256sums": hashlib.sha256, "b2sums": hashlib.blake2b}
+# b2sums, pocketarch-xorg-xwayland Arch's sha512sums), with the hash to compare local files against
+SUMS = {"sha256sums": hashlib.sha256, "sha512sums": hashlib.sha512, "b2sums": hashlib.blake2b}
 
 
 def checksums(d, arch):
