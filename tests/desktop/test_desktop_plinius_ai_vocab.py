@@ -540,16 +540,19 @@ class Llama:
 
 @pytest.fixture
 def warm(ai, monkeypatch):
-    logged = []
+    logged, started = [], []
     monkeypatch.setattr(ai, "GLib", types.SimpleNamespace(idle_add=lambda fn, entry: logged.append((fn, entry))))
     monkeypatch.setattr(ai, "CURRENT", None)
+    monkeypatch.setattr(ai, "start_llm", lambda: started.append(1))
 
     def run(server, **kw):
         logged.clear()
+        started.clear()
         monkeypatch.setattr(ai.http.client, "HTTPConnection", server.connection)
         ai.warm_prompts(**kw)
         (fn, entry), = logged
         assert fn is ai.log
+        run.started = len(started)
         return entry
     return run
 
@@ -559,6 +562,7 @@ def test_warm_up_reads_every_fixed_prompt_once_when_the_model_is_there(ai, warm)
     slept = []
     entry = warm(server, sleep=slept.append)
     assert slept == [ai.WARM_POLL, ai.WARM_POLL]
+    assert warm.started == 1  # not listening: started (a server that runs stays as it is)
     posts = [body for method, path, body in server.asked if method == "POST"]
     assert [b["messages"][0]["content"] for b in posts] == [ai.S1, *ai.S2.values()]
     assert all(b["max_tokens"] == 1 and b["messages"][1] == {"role": "user", "content": "."} for b in posts)

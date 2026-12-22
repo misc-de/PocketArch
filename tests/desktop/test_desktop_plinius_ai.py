@@ -5567,8 +5567,59 @@ def test_music_down_whenever_the_microphone_opens(ai, bus):
 
 def test_the_model_through_a_missing_socket(ai, monkeypatch, tmp_path):
     monkeypatch.setattr(ai, "LLM_SOCKET", str(tmp_path / "none.sock"))
-    with pytest.raises(OSError):
+    started = []
+    monkeypatch.setattr(ai, "start_llm", lambda: started.append(1))
+    monkeypatch.setattr(ai, "LLM_START_WAIT", 1.2)
+    with pytest.raises(FileNotFoundError):
         ai.llm("system", "Wie spät ist es")
+    assert started  # asked to start the server while waiting for it
+
+
+def test_a_request_starts_the_model_that_is_not_there(ai, model, monkeypatch, tmp_path):
+    """Seen on 2026-12-22: after two quick Phosh restarts llama-server stayed off and every request failed.
+    The request starts it now and waits until its socket is there."""
+    seen, _gate = model
+    real, hidden = ai.LLM_SOCKET, str(tmp_path / "away.sock")
+    os.rename(real, hidden)
+    started = []
+
+    def start():
+        started.append(1)
+        if len(started) == 2:  # llama-server read its model, the socket is there
+            os.rename(hidden, real)
+    monkeypatch.setattr(ai, "start_llm", start)
+    assert ai.llm("system", "Wie spät ist es", None, 16) == "time - casual de"
+    assert len(started) == 2 and len(seen) == 1
+
+
+def test_only_a_missing_server_is_waited_for(ai, monkeypatch, tmp_path):
+    # A path too long for a socket address is no server still loading: it fails at once
+    monkeypatch.setattr(ai, "LLM_SOCKET", str(tmp_path / ("x" * 200)))
+    monkeypatch.setattr(ai, "start_llm", lambda: pytest.fail("started"))
+    with pytest.raises(OSError) as e:
+        ai.llm_connection(wait=30).connect()
+    assert not isinstance(e.value, (FileNotFoundError, ConnectionRefusedError))
+
+
+def test_start_llm_asks_systemd_at_most_every_half_minute(ai, monkeypatch, capsys):
+    calls, clock = [], [1000.0]
+    monkeypatch.setattr(ai.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(ai, "LLM_STARTED", [None])
+
+    def fake(bus, name, path, iface, method, args=None, **kw):
+        calls.append((name, iface, method, args.unpack()))
+        if len(calls) == 2:
+            raise GLib.Error("Access denied")
+    monkeypatch.setattr(ai, "call", fake)
+    ai.start_llm()
+    assert calls == [("org.freedesktop.systemd1", "org.freedesktop.systemd1.Manager", "StartUnit",
+                      ("plinius-ai-llm.service", "replace"))]
+    clock[0] += ai.LLM_START_EVERY - 1
+    ai.start_llm()
+    assert len(calls) == 1
+    clock[0] += 1
+    ai.start_llm()  # the manager refusing is said in the journal, the request goes on
+    assert len(calls) == 2 and "language model: Access denied" in capsys.readouterr().out
 
 
 # --- calendar: weeks, months, spans, times of day, titles ------------------------------------------------------

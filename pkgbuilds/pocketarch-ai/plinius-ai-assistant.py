@@ -632,18 +632,50 @@ class Cancelled(BaseException):
 WORK = []  # the model's answers being waited for; the button cancels them
 
 
-def llm_connection(timeout=60):
-    """An HTTP connection to llama-server through its Unix socket LLM_SOCKET."""
+LLM_UNIT = "plinius-ai-llm.service"
+LLM_START_WAIT = 30   # seconds a question waits for llama-server started anew (the model read cold: about 14 s)
+LLM_START_EVERY = 30  # seconds between two starts asked for
+LLM_STARTED = [None]  # time.monotonic() of the last start asked for
+
+
+def start_llm():
+    """Start llama-server when it is not there. A stop of the assistant stops it too (PartOf=); when the
+    session comes back twice within seconds (Phosh restarting), the start that the assistant's Wants= asks for
+    can be lost against that stop, and the server, ended cleanly, is not restarted (Restart=on-failure).
+    Seen on 2026-12-22: speech was recognized, every request then failed on the missing socket until the next
+    login. Starting a unit that runs is nothing; asked at most every LLM_START_EVERY seconds."""
+    now = time.monotonic()
+    if LLM_STARTED[0] is not None and now - LLM_STARTED[0] < LLM_START_EVERY:
+        return
+    LLM_STARTED[0] = now
+    try:
+        call(SESSION, *SYSTEMD, "StartUnit", GLib.Variant("(ss)", (LLM_UNIT, "replace")))
+    except GLib.Error as e:  # no model linked (ConditionPathExists) is no error; this is the manager refusing
+        print("language model:", e.message, flush=True)
+
+
+def llm_connection(timeout=60, wait=0, sleep=time.sleep):
+    """An HTTP connection to llama-server through its Unix socket LLM_SOCKET. With wait, a server that is not
+    there is started and waited for that many seconds: llama-server opens its socket once the model is read."""
     conn = http.client.HTTPConnection("localhost", timeout=timeout)
 
     def connect():
-        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        s.settimeout(timeout)
-        try:
-            s.connect(LLM_SOCKET)
-        except OSError:
-            s.close()
-            raise
+        deadline = time.monotonic() + wait
+        while True:
+            s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            s.settimeout(timeout)
+            try:
+                s.connect(LLM_SOCKET)
+                break
+            except (FileNotFoundError, ConnectionRefusedError):
+                s.close()
+                if time.monotonic() >= deadline:
+                    raise
+                start_llm()
+                sleep(0.5)
+            except OSError:
+                s.close()
+                raise
         conn.sock = s
     conn.connect = connect
     return conn
@@ -657,7 +689,7 @@ def llm(system, text, grammar=None, n=16, temp=0.0):
             "chat_template_kwargs": {"enable_thinking": False}}
     if grammar:
         body["grammar"] = grammar
-    job = {"conn": llm_connection(), "done": False, "cancelled": False, "result": None, "error": None}
+    job = {"conn": llm_connection(wait=LLM_START_WAIT), "done": False, "cancelled": False, "result": None, "error": None}
     ctx = GLib.MainContext.default()
 
     def ask():
@@ -713,7 +745,7 @@ def warm_prompts(sleep=time.sleep):
             if ask("GET", "/health") == 200:
                 break
         except OSError:
-            pass  # not listening yet
+            start_llm()  # not listening yet: still reading the model, or not started at all (start_llm)
         if time.monotonic() - start > WARM_WAIT:
             why = "no model"
             break
