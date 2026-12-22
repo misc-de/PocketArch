@@ -294,6 +294,14 @@ msgstr "Je naam (optioneel)"
 msgid "Username"
 msgstr "Gebruikersnaam"
 
-#: plinius-greeter:1756
-msgid "Your name is shown in Settings. The username names your account and your folder on the phone: lower-case letters and digits, starting with a letter."
-msgstr "Je naam staat in Instellingen. De gebruikersnaam is de naam van je account en van je map op de telefoon: kleine letters en cijfers, beginnend met een letter."
+msgid "Name and Username"
+msgstr "Naam en gebruikersnaam"
+
+msgid "Who you are on this phone. Both can be changed later in Settings › Accounts › Local Accounts."
+msgstr "Wie je bent op deze telefoon. Beide kun je later wijzigen via Instellingen › Accounts › Lokale accounts."
+
+msgid "Optional, written as you like. Settings shows it with your account."
+msgstr "Optioneel, geschreven zoals je wilt. Instellingen toont hem bij je account."
+
+msgid "The name of your account and of your folder on the phone: lower-case letters and digits, starting with a letter."
+msgstr "De naam van je account en van je map op de telefoon: kleine letters en cijfers, beginnend met een letter."

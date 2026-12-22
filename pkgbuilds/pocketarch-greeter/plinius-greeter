@@ -1460,13 +1460,14 @@ class Greeter(Adw.ApplicationWindow):
     def make_username_page(self, page, widgets):
         """The name shown in Settings, typed on the chosen keyboard, may stay empty; below it the
         username: one field that keeps only lower-case letters and digits, typed on a keyboard with
-        Latin letters."""
+        Latin letters. A short line below each field says what it is for."""
         full = Gtk.Entry(css_classes=["setup-try"], max_length=FULLNAME_LENGTH,
                          input_hints=Gtk.InputHints.NO_SPELLCHECK | Gtk.InputHints.UPPERCASE_WORDS
                          | Gtk.InputHints.NO_EMOJI)
         full.connect("changed", self.on_fullname_changed)
         self.keyboard_on_focus(full)
-        page.append(full)
+        full_hint = Gtk.Label(css_classes=["setup-row-subtitle"], wrap=True, xalign=0, margin_start=12, margin_end=12)
+        page.append(self.field_with_hint(full, full_hint))
         field = Gtk.Entry(css_classes=["setup-try"], max_length=USERNAME_LENGTH,
                           input_hints=Gtk.InputHints.NO_SPELLCHECK | Gtk.InputHints.LOWERCASE
                           | Gtk.InputHints.NO_EMOJI)
@@ -1476,10 +1477,19 @@ class Greeter(Adw.ApplicationWindow):
         focus.connect("enter", lambda _c: self.start_keyboard(latin_layout(self.choice["keyboard"])))
         field.add_controller(focus)
         full.connect("activate", lambda _e: field.grab_focus())
-        page.append(field)
-        widgets.update(fullname=full, name=field, rows=[])
+        name_hint = Gtk.Label(css_classes=["setup-row-subtitle"], wrap=True, xalign=0, margin_start=12, margin_end=12)
+        page.append(self.field_with_hint(field, name_hint))
+        widgets.update(fullname=full, name=field, fullname_hint=full_hint, name_hint=name_hint, rows=[])
         self.setup_pages["username"] = widgets
         return page
+
+    @staticmethod
+    def field_with_hint(field, hint):
+        """A field with the line that says what it is for close below it."""
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        box.append(field)
+        box.append(hint)
+        return box
 
     def on_username_changed(self, field):
         text = field.get_text()
@@ -1785,9 +1795,8 @@ class Greeter(Adw.ApplicationWindow):
             "keyboard": (_("Keyboard"), _("The layout of the on-screen keyboard. More layouts can be added in "
                                           "Settings later.")),
             "timezone": (_("Time Zone"), _("The clock shows the time of this place.")),
-            "username": (_("Username"), _("Your name is shown in Settings. The username names your account and "
-                                          "your folder on the phone: lower-case letters and digits, starting with "
-                                          "a letter.")),
+            "username": (_("Name and Username"), _("Who you are on this phone. Both can be changed later in "
+                                                   "Settings › Accounts › Local Accounts.")),
         }
         if self.first:
             title, subtitle = titles[self.step]
@@ -1806,6 +1815,10 @@ class Greeter(Adw.ApplicationWindow):
         pages["timezone"]["search"].set_placeholder_text(_("Search for a city or country"))
         pages["username"]["fullname"].set_placeholder_text(_("Your name (optional)"))
         pages["username"]["name"].set_placeholder_text(_("Username"))
+        pages["username"]["fullname_hint"].set_label(_("Optional, written as you like. Settings shows it with your "
+                                                       "account."))
+        pages["username"]["name_hint"].set_label(_("The name of your account and of your folder on the phone: "
+                                                   "lower-case letters and digits, starting with a letter."))
         # Gtk.PasswordEntry has no set_placeholder_text(), only the property
         pages["store"]["secret"].set_property("placeholder-text", _("Password"))
         pages["store"]["again"].set_property("placeholder-text", _("Repeat password"))

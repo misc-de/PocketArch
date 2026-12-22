@@ -2551,7 +2551,7 @@ def test_pages_follow_the_pin(mod, ui):
     keys(g, "2580>2580>")
     # The username first: the field and its keyboard, back and Continue below it
     assert g.step == "username" and g.stack.shown == "username" and g.setup_nav.visible
-    assert g.title.label == "Username" and g.setup_next.label == "Continue"
+    assert g.title.label == "Name and Username" and g.setup_next.label == "Continue"
     assert [("current" in d.css, "done" in d.css) for d in g.dots_of_steps] == [
         (False, True), (True, False), (False, False), (False, False), (False, False), (False, False)]
     type_username(g, "alex")
@@ -2937,7 +2937,7 @@ def test_username_field_keeps_lower_case_letters_and_digits(mod, ui):
     g = ui.make("alice", first="alice")
     g.go_to("username")
     field = g.setup_pages["username"]["name"]
-    assert g.title.label == "Username" and "lower-case letters and digits" in g.subtitle.label
+    assert g.title.label == "Name and Username" and "Settings › Accounts › Local Accounts" in g.subtitle.label
     assert field.placeholder_text == "Username" and field.props["max_length"] == mod.USERNAME_LENGTH == 32
     # The page opens with the shown name above it focused, so the keyboard comes at once
     assert g.setup_pages["username"]["fullname"].focused and not field.focused
@@ -2949,6 +2949,21 @@ def test_username_field_keeps_lower_case_letters_and_digits(mod, ui):
         assert field.text == kept and g.choice["username"] == kept
         # Typing hides what was said before
         assert g.status.opacity == 0
+
+
+def test_username_page_says_what_each_field_is_for(mod, ui):
+    g = ui.make("alice", first="alice")
+    g.go_to("username")
+    page = g.setup_pages["username"]
+    # Below each field a line in the look of the list's subtitles: the name may stay empty and is
+    # shown in Settings, the username names the account and its folder and takes only some letters
+    full, full_hint, name, name_hint = (page["fullname"], page["fullname_hint"], page["name"], page["name_hint"])
+    assert "Optional" in full_hint.label and "Settings" in full_hint.label
+    assert "folder" in name_hint.label and "lower-case letters and digits" in name_hint.label
+    assert all("setup-row-subtitle" in h.css for h in (full_hint, name_hint))
+    # Each field with its line close below it, the name above the username
+    boxes = g.stack.pages["username"].children
+    assert [b.children for b in boxes] == [[full, full_hint], [name, name_hint]]
 
 
 @pytest.mark.parametrize("name, text", [("", "Choose a username"), ("9lives", "starts with a letter"),
@@ -3023,11 +3038,12 @@ def test_fullname_field_above_the_username(mod, ui):
     g.go_to("username")
     page = g.setup_pages["username"]
     full = page["fullname"]
-    assert "shown in Settings" in g.subtitle.label
+    assert "Settings shows it" in page["fullname_hint"].label
     assert full.placeholder_text == "Your name (optional)"
     assert full.props["max_length"] == mod.FULLNAME_LENGTH == 64
     # Above the username, in the order of the page
-    assert g.stack.pages["username"].children.index(full) < g.stack.pages["username"].children.index(page["name"])
+    first, second = g.stack.pages["username"].children
+    assert full in first.children and page["name"] in second.children
 
 
 def test_fullname_keeps_what_a_name_has(mod, ui):

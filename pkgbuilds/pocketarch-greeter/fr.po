@@ -295,6 +295,14 @@ msgstr "Votre nom (facultatif)"
 msgid "Username"
 msgstr "Nom d’utilisateur"
 
-#: plinius-greeter:1756
-msgid "Your name is shown in Settings. The username names your account and your folder on the phone: lower-case letters and digits, starting with a letter."
-msgstr "Votre nom s’affiche dans les Paramètres. Le nom d’utilisateur est celui de votre compte et de votre dossier sur le téléphone : lettres minuscules et chiffres, en commençant par une lettre."
+msgid "Name and Username"
+msgstr "Nom et nom d’utilisateur"
+
+msgid "Who you are on this phone. Both can be changed later in Settings › Accounts › Local Accounts."
+msgstr "Qui vous êtes sur ce téléphone. Les deux peuvent être modifiés plus tard dans Paramètres › Comptes › Comptes locaux."
+
+msgid "Optional, written as you like. Settings shows it with your account."
+msgstr "Facultatif, écrit comme vous le souhaitez. Les Paramètres l’affichent avec votre compte."
+
+msgid "The name of your account and of your folder on the phone: lower-case letters and digits, starting with a letter."
+msgstr "Le nom de votre compte et de votre dossier sur le téléphone : lettres minuscules et chiffres, en commençant par une lettre."

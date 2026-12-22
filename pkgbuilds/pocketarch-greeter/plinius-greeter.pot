@@ -284,6 +284,14 @@ msgstr ""
 msgid "Username"
 msgstr ""
 
-#: plinius-greeter:1756
-msgid "Your name is shown in Settings. The username names your account and your folder on the phone: lower-case letters and digits, starting with a letter."
+msgid "Name and Username"
+msgstr ""
+
+msgid "Who you are on this phone. Both can be changed later in Settings › Accounts › Local Accounts."
+msgstr ""
+
+msgid "Optional, written as you like. Settings shows it with your account."
+msgstr ""
+
+msgid "The name of your account and of your folder on the phone: lower-case letters and digits, starting with a letter."
 msgstr ""

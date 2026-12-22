@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-greeter
 pkgver=0.1
-pkgrel=16
+pkgrel=17
 pkgdesc="Account picker in front of Phosh for phones with more than one account (greetd)"
 arch=(any)
 license=(MIT)
@@ -19,7 +19,8 @@ license=(MIT)
 # After a session ends the greeter shows instead of agreety. New accounts: Accounts > Local
 # Accounts > Add in pocketarch-gnome-control-center
 # (pocketarch-account's plinius-add-user). Strings are English, translated in *.po (template
-# plinius-greeter.pot). The username chosen at the first start: pocketarch-account renames the account.
+# plinius-greeter.pot). The username chosen at the first start: pocketarch-account renames the account;
+# a line below each field of that page says what the name and the username are for.
 depends=(greetd phoc python python-gobject gtk4 libadwaita accountsservice systemd dbus cryptsetup shadow
 	tzdata xkeyboard-config pocketarch-account)
 # The on-screen keyboard for a first password, its layouts; vibration on a tap; the names of
@@ -42,7 +43,7 @@ source=(plinius-greeter
 	plinius-greeter.tmpfiles
 	"${_langs[@]/%/.po}"
 	LICENSE)
-sha256sums=('17b2a4225114a6958419feb26c01571e0a45e1ade4678a42ca4c1f883c20832a'
+sha256sums=('810a880ed972950a026f8c106ea51cd4f2110c55f3a6af76874f34b478efed52'
 	'33e8f98a1b6a8b8d739088c3684b0f56e54d7382d35a5ecad1cc11303b574bfc'
 	'60b5a37f8bd2376891ebbba19c8c2d171f84a0209143e3dd2557c0ca726c0cc8'
 	'bd9988996caf07666961534b9df46b450f398c787987dc3be8a1229e77e8ff2a'
@@ -52,14 +53,14 @@ sha256sums=('17b2a4225114a6958419feb26c01571e0a45e1ade4678a42ca4c1f883c20832a'
 	'24381ae709f0cd33c43a094fd48b96f2b86b870249ac9c8deda52c0bb76a0a75'
 	'6c37a610b79879aa702f245696d579a9db4c14f911d01694f579e492d1380cc2'
 	'1231fd46473c544b0d0e4019ec2309ccaf41b1293ef2d21e241f7c52b5e6962a'
-	'f6943915df989caea79f4db5037350a3ee2e42bce7927a590ad0ee3866c4f9ff'
-	'0d5f5ae5fe4933c37c88a60e86bc64fd23135439b992cfe9b26312a8865ddc8a'
-	'2f767d7f380d8dabce007abeaea8e68babdbfb6ed44e0348f75e756e3f128a01'
-	'8dbc03b9edd1e66609453f910112702bffa6280023486c8cd698966560941f22'
-	'b1766bf133df9ad06283ccd0bae481fd256a3549b0c38ff227b7136ab4d6fc62'
-	'3fa830959ca77da9e4fe24353170da69716c04a7298fbbcd3609eea0176b9378'
-	'dee4395b734ad4212f626ec2b1dad1411c57cda6318aff17bb215896b8a66fb7'
-	'd6e8fa2a3588269b210447097d1ef4ba9d796a933f193a3189ce1d07ea2f3876'
+	'e97d77621e1657e9ff34cae4012f853fb10ec8e70e87a8501d6bc78f7180df24'
+	'7cf79468695c5db6c36ed6ff0eba8ab11c4fe2812c17625a2ab8e74c8f0b4a83'
+	'1abe0aade90129bc5fc248b03774a71de0dd63cbedc2c89aff389c5255e6ae19'
+	'12add4930c5c76a5dc1b686b7fdc5b1e6f0e7e9b9140c7f18095cf18522e3adc'
+	'4aff6f915ff8cef874c44818807d8088d5c44c927b1069ec73befdc6c454de75'
+	'8d1c362173fb327879bac04fb3a390c49ebc380cfba322c1a426541cd5deded2'
+	'bb92779dd25d5e23f5894be592ba1377c8e59b5ebc61422c76073e6cad2c7bf0'
+	'81ddcce6d439ef573e23fb3c78ad8635a475734ff802af7c70332865449c849d'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 build() {
