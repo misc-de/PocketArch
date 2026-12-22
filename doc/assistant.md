@@ -76,8 +76,9 @@ button ─► plinius-assist ─► Assistant1.Press
   timer, setting, contact, call, email, message, calendar, music, question, other), how formal the
   request was, and its language. A grammar in llama.cpp allows nothing else.
 - **Rules of the service** correct the model where it is known to slip: a question ("Is Wi-Fi
-  on?") never switches, sends or calls; "wake me" is an alarm, not a timer; dates come from the
-  clock, never from the model. Some kinds of request are recognized by rules alone: news, updates,
+  on?") never switches, sends or calls; "wake me" is an alarm, not a timer; dates, weekdays,
+  week numbers (ISO 8601, as GNOME's calendars count) and the time at other places (the time zone
+  database) come from the clock, never from the model. Some kinds of request are recognized by rules alone: news, updates,
   apps, photos, maps, the phone's figures, mail and SMS to read, translation, files, weather.
 - **Stage 2** runs only for the categories that need details: which setting and value, which
   person and field, whom to call on which line, recipient and text of an SMS or mail, the calendar
@@ -220,7 +221,7 @@ what waits for a spoken yes.
 
 | Area | Requests (examples) | Locked | Asks |
 |---|---|---|---|
-| Time, date, battery | "What time is it?", "What's the date?" | yes | |
+| Time, date, battery | "What time is it?", "And in New York?", "What day is tomorrow?", "What date is next Saturday?", "Which calendar week is it?", "What day is Easter?" | yes | |
 | Timer | "Timer ten minutes", "How long is left?", "Cancel the timer" | yes | |
 | Alarms (Clocks) | set once or on days, list, switch off, delete, snooze or stop while one rings | yes | switching off, deleting |
 | Settings | torch, silent, volume, brightness, Wi-Fi, Bluetooth, mobile data, mobile network, airplane mode, location, hotspot, do not disturb, dark style, night light, rotation, NFC, USB functions, file sharing, VNC desktop, streaming, business card, VPN, keeping the screen on, screenshot | torch, silent, volume, brightness | Wi-Fi off, mobile network off, airplane mode on, hotspot on, file sharing on, VNC on, USB file, network or internet sharing on |
@@ -268,7 +269,9 @@ Notes on some of them:
 ### Follow-up questions
 
 What the last answer named (events, contacts, numbers, files, alarms, missed calls and chats,
-updates) stays in memory for two minutes and is dropped when the phone locks. "Where is the second
+updates, the time or the date) stays in memory for two minutes and is dropped when the phone locks
+(updates and the time are nobody's: they stay). "And in Tokyo?" after the time or the date, "And
+tomorrow?" or "And the calendar week?" after the date. "Where is the second
 one?", "And tomorrow?", "And after that?", "The second one" refer to it, resolved by rules without
 the model. After a spoken answer the microphone stays open five seconds for the next request, seven
 after a question the assistant asked ("Which one do you mean?"); never on the locked phone. A short

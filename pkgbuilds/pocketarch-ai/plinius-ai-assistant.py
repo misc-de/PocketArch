@@ -87,7 +87,7 @@ words start once the link stands, and two short notes in the headset say so.
 import collections, contextlib, datetime, difflib, email.message, email.policy, email.utils, glob, html, http.client, imaplib
 import json, math, os, re, signal, smtplib, socket, sqlite3, ssl, struct, subprocess, sys
 import threading, time
-import unicodedata, urllib.parse, urllib.request, uuid
+import unicodedata, urllib.parse, urllib.request, uuid, zoneinfo
 import gi
 gi.require_version("Gio", "2.0")
 gi.require_version("EDataServer", "1.2")
@@ -272,6 +272,26 @@ NOW_PLAYING = re.compile(r"(was|welche[sr]?) (läuft|spielt|lied|song)|what('s| 
 
 DATE_Q = re.compile(r"\b(datum|wochentag|welche[rn]? tag|was für (ein|einen) tag|date|what day|weekday|quel jour|"
                     r"quelle date|on est quel|fecha|qué día|a qué estamos|día de la semana)\b", re.I)
+# The number of a week, never the model's guess: "Welche Kalenderwoche haben wir?", "In welcher KW liegt der 3. März?"
+WEEK_Q = re.compile(r"\b(kalenderwoche|kw|wievielte[nr]? woche|welche[rn]? woche (haben|ist|sind|war|hatten|liegt|lag)|"
+                    r"calendar week|week number|(what|which) week (is|was) (it|this|today)|what week of the year|"
+                    r"num[ée]ro de (la )?semaine|semaine num[ée]ro|quelle semaine (sommes|est|on)|semaine de l'ann[ée]e|"
+                    r"n[úu]mero de (la )?semana|semana n[úu]mero|qu[ée] semana (es|estamos|era)|semana del a[ñn]o)\b", re.I)
+# A weekday or a date asked for, which the model may take for the calendar: "Welcher Tag ist der nächste Samstag?"
+WEEKDAY_Q = re.compile(r"\b(wochentag|was für ein tag|welche[rn]? tag (ist|war|wird|fällt)|welches datum|"
+                       r"day of the week|weekday|what (day|date) (is|was|will)|quel jour (est|était|sera|tombe)|"
+                       r"quelle date|qu[ée] d[íi]a (es|era|fue|cae|será)|qu[ée] fecha|d[íi]a de la semana)\b", re.I)
+APPOINTMENT = re.compile(r"\b(termin\w*|appointments?|meetings?|events?|rendez-vous|r[ée]union\w*|citas?|reuni[óo]n\w*)\b",
+                         re.I)
+
+
+def day_question(text, intent):
+    """A question about the week number, or about the weekday or date of a day, for any category the model gave it
+    but the sending ones and changes to an appointment ("Verschieb den Termin in KW 3")."""
+    if intent in ("call", "email", "message") or APPOINTMENT.search(text) or EVENT_CHANGE.search(text) \
+            or SENDING.search(text):
+        return False
+    return bool(WEEK_Q.search(text)) or intent == "calendar" and bool(WEEKDAY_Q.search(text))
 TILE = re.compile(r"\b(nfc|usb|dateifreigabe|file sharing|vnc|visitenkarte|vpn|bildschirmfoto|screenshot|hotspot|"
                   r"flugmodus|airplane|mobilfunk|mobile daten|koffein|streaming|compartir archivos|tarjeta de visita|"
                   r"captura de pantalla|modo avión|datos móviles|red móvil)\b", re.I)
@@ -290,6 +310,11 @@ def rules(text, intent):
         return "music"  # new episodes or videos: Emilia's, before the phone's news ("Gibt's was Neues bei YouTube?")
     if update_request(text, intent):
         return "update"  # system updates and restarts: before the apps ("Starte das Telefon neu" is no app)
+    if day_question(text, intent):
+        return "date"  # "Welche Kalenderwoche haben wir?" is neither the Calendar app nor its appointments
+    if TIME_ELSEWHERE.search(text) and intent not in ("call", "email", "message", "timer", "alarm") \
+            and place_zone(text) is not None:
+        return "time"  # "Wie spät ist es in New York?": the time zone database, never the model's guess
     if MEMO.search(text) and not QFORM.search(text):
         return "music"
     if re.search(r"visitenkarte|business card|carte de visite", text, re.I) and re.search(
@@ -789,8 +814,289 @@ def battery():
     return int(round(p)), s in (1, 4)
 
 
-def reply_basic(intent, f, lang):
+LAST_WEEK = re.compile(r"\b(letzte[nrs]?|vorige[nrs]?|vergangene[nrs]?)\s+woche\b|\blast week\b|"
+                       r"\bsemaine (dernière|passée)\b|\bsemana (pasada|anterior)\b")
+LAST_DAY = re.compile(r"\b(letzte[nrs]?|vorige[nrs]?|vergangene[nrs]?|last|dernier|pasado)\b")
+PAST = {"de": r"\b(war|waren|lag|fiel)\b", "en": r"\b(was|were|fell)\b", "fr": r"\b(était|fut|c'était|tombait)\b",
+        "es": r"\b(era|fue|cayó|caía)\b"}
+DAY_WORDS = {"de": ("Vorgestern", "Gestern", "Heute", "Morgen", "Übermorgen"),
+             "en": ("The day before yesterday", "Yesterday", "Today", "Tomorrow", "The day after tomorrow"),
+             "fr": ("Avant-hier", "Hier", "Aujourd'hui", "Demain", "Après-demain"),
+             "es": ("Anteayer", "Ayer", "Hoy", "Mañana", "Pasado mañana")}
+
+
+def easter(year):
+    """Easter Sunday of a Gregorian year (the anonymous algorithm)."""
+    a, b, c = year % 19, year // 100, year % 100
+    d, e = divmod(b, 4)
+    g = (8 * b + 13) // 25
+    h = (19 * a + b - d - g + 15) % 30
+    i, k = divmod(c, 4)
+    m = (32 + 2 * e + 2 * i - h - k) % 7
+    n = h + m - 7 * ((a + 11 * h + 22 * m) // 451) + 114
+    return datetime.date(year, n // 31, n % 31 + 1)
+
+
+# Holidays with a day of their own, (month, day) or days from Easter; the longer names first
+HOLIDAYS = [(r"heilig(er )?abend|christmas eve|veille de no[ée]l|nochebuena", (12, 24)),
+            (r"zweite[nr]? weihnachtstag|boxing day|saint-[ée]tienne|san esteban", (12, 26)),
+            (r"weihnacht\w*|christmas|no[ée]l|navidad", (12, 25)),
+            (r"silvester|new year'?s eve|saint-sylvestre|r[ée]veillon|nochevieja", (12, 31)),
+            (r"neujahr|new year'?s( day)?|jour de l'an|a[ñn]o nuevo", (1, 1)),
+            (r"tag der (deutschen )?einheit", (10, 3)),
+            (r"karfreitag|good friday|vendredi saint|viernes santo", -2),
+            (r"ostermontag|easter monday|lundi de p[âa]ques|lunes de pascua", 1),
+            (r"ostern|ostersonntag|easter|p[âa]ques|pascua", 0),
+            (r"(christi )?himmelfahrt|ascension|ascensi[óo]n", 39),
+            (r"pfingstmontag|whit monday|lundi de pentec[ôo]te", 50),
+            (r"pfingsten|pentecost|whitsun|pentec[ôo]te|pentecost[ée]s", 49)]
+
+
+def holiday(text, today, past):
+    """The day of a holiday named in the text: the next time it comes, the last time when asked in the past."""
+    for rx, when in HOLIDAYS:
+        if re.search(r"\b(" + rx + r")\b", text, re.I):
+            def on(year):
+                return datetime.date(year, *when) if isinstance(when, tuple) else easter(year) + datetime.timedelta(when)
+            d = on(today.year)
+            if past and d > today:
+                return on(today.year - 1)
+            return on(today.year + 1) if d < today and not past else d
+    return None
+
+
+def named_day(text, today, lang):
+    """The day a date question is about and how it was named: "rel" (yesterday to the day after tomorrow), "weekday"
+    ("der nächste Samstag", "letzten Freitag"), "week" ("nächste Woche"), "date" (a date or a holiday); today else."""
+    t = text.lower()
+    past = bool(re.search(PAST.get(lang, PAST["en"]), t))
+    if re.search(r"vorgestern|day before yesterday|avant-hier|anteayer|antes de ayer", t):
+        return today - datetime.timedelta(2), "rel"
+    if re.search(r"gestern|yesterday|\bayer\b", t) or lang == "fr" and re.search(r"\bhier\b", t):
+        return today - datetime.timedelta(1), "rel"
+    d = holiday(t, today, past)
+    if d is not None:
+        return d, "date"
+    named = [i for i, rx in enumerate(WEEKDAYS) if re.search(rx, t)]
+    if named and LAST_DAY.search(t):  # "letzten Samstag": the one before today
+        return today - datetime.timedelta((today.weekday() - named[0]) % 7 or 7), "weekday"
+    if not named:
+        for k, rx in ((2, WEEK_AFTER_NEXT), (1, NEXT_WEEK), (0, THIS_WEEK), (-1, LAST_WEEK)):
+            if rx.search(t):
+                return today + datetime.timedelta(7 * k), "week"
+    span = parse_day(text, today)
+    if span is None or span[1] != 1:
+        return today, "rel"
+    d = span[0]
+    if past and d > today and not re.search(r"\b\d{4}\b", t) and not named:
+        try:  # "Welcher Tag war der 1. Mai?": the last one
+            d = d.replace(year=d.year - 1)
+        except ValueError:
+            pass
+    if -2 <= (d - today).days <= 2:
+        return d, "rel"
+    return d, "weekday" if named and not explicit_date(t, today) else "date"
+
+
+def date_of(d, today, lang):
+    """A day's date as said in a sentence, with its year when it is not this one."""
+    m = MONTHS[lang if lang in MONTHS else "en"][d.month - 1]
+    year = d.year != today.year
+    if lang == "de":
+        return f"{d.day}. {m}" + (f" {d.year}" if year else "")
+    if lang == "fr":
+        return f"{d.day} {m}" + (f" {d.year}" if year else "")
+    if lang == "es":
+        return f"{d.day} de {m}" + (f" de {d.year}" if year else "")
+    return f"{m} {d.day}" + (f", {d.year}" if year else "")
+
+
+def reply_day(text, f, lang, today):
+    """The answer to a question about the week number or the weekday or date of a day other than today."""
+    d, kind = named_day(text, today, lang)
+    lang = lang if lang in DAYS else "en"
+    day, date, delta = DAYS[lang][d.weekday()], date_of(d, today, lang), (d - today).days
+    was = delta < 0
+    if WEEK_Q.search(text):  # ISO weeks, as GNOME's calendars number them
+        w = d.isocalendar()[1]
+        if kind == "rel" and delta == 0 or kind == "week" and delta == 0:
+            return P(lang, f, de=(f"Wir haben Kalenderwoche {w}.", f"Kalenderwoche {w}."),
+                     en=(f"It is calendar week {w}.", f"Week {w}."), fr=(f"Nous sommes en semaine {w}.", f"Semaine {w}."),
+                     es=(f"Estamos en la semana {w}.", f"Semana {w}."))
+        if kind == "week":
+            k = delta // 7
+            return P(lang, f, de=({2: "Übernächste Woche ist", 1: "Nächste Woche ist", -1: "Letzte Woche war"}[k] +
+                                  f" Kalenderwoche {w}.", f"Kalenderwoche {w}."),
+                     en=({2: "The week after next is", 1: "Next week is", -1: "Last week was"}[k] + f" calendar week {w}.",
+                         f"Week {w}."),
+                     fr=({2: "Dans deux semaines, ce sera", 1: "La semaine prochaine, ce sera", -1: "La semaine dernière, "
+                          "c'était"}[k] + f" la semaine {w}.", f"Semaine {w}."),
+                     es=({2: "Dentro de dos semanas será", 1: "La semana que viene será", -1: "La semana pasada fue"}[k] +
+                         f" la semana {w}.", f"Semana {w}."))
+        return P(lang, f, de=(f"Der {date} {'lag' if was else 'liegt'} in Kalenderwoche {w}.", f"Kalenderwoche {w}."),
+                 en=(f"{date} {'was' if was else 'is'} in calendar week {w}.", f"Week {w}."),
+                 fr=(f"Le {date} {'était' if was else 'est'} en semaine {w}.", f"Semaine {w}."),
+                 es=(f"El {date} {'cayó' if was else 'cae'} en la semana {w}.", f"Semana {w}."))
+    if kind == "week":  # "Welcher Tag ist nächste Woche?": the day that week starts on
+        d = week_start(d)
+        day, date, was, kind = DAYS[lang][d.weekday()], date_of(d, today, lang), d < today, "date"
+    if kind == "rel":
+        word, cest = DAY_WORDS[lang][delta + 2], "c'était" if was else "c'est"
+        return P(lang, f, de=(f"{word} {'war' if was else 'ist'} {day}, der {date}.", f"{word} {'war' if was else 'ist'} {day}."),
+                 en=(f"{word} {'was' if was else 'is'} {day}, {date}.", f"{word} {'was' if was else 'is'} {day}."),
+                 fr=(f"{word}, {cest} {day} {date}.", f"{word}, {day} {date}."),
+                 es=(f"{word} {'fue' if was else 'es'} {day}, {date}.", f"{word}, {day} {date}."))
+    if kind == "weekday":
+        if was:
+            return P(lang, f, de=(f"Der letzte {day} war der {date}.", f"Der {date}."),
+                     en=(f"Last {day} was {date}.", f"{date}."), fr=(f"{day.capitalize()} dernier, c'était le {date}.",
+                                                                       f"Le {date}."),
+                     es=(f"El {day} pasado fue el {date}.", f"El {date}."))
+        after = delta > 7
+        return P(lang, f, de=(f"Der {'übernächste' if after else 'nächste'} {day} ist der {date}.", f"Der {date}."),
+                 en=(f"{f'{day} after next' if after else f'Next {day}'} is {date}.", f"{date}."),
+                 fr=(f"{day.capitalize()} {'en huit' if after else 'prochain'}, c'est le {date}.", f"Le {date}."),
+                 es=(f"El {day} {'de la semana siguiente' if after else 'que viene'} es el {date}.", f"El {date}."))
+    return P(lang, f, de=(f"Der {date} {'war' if was else 'ist'} ein {day}.", f"Ein {day}."),
+             en=(f"{date} {'was' if was else 'is'} a {day}.", f"A {day}."),
+             fr=(f"Le {date} {'était' if was else 'est'} un {day}.", f"Un {day}."),
+             es=(f"El {date} {'fue' if was else 'es'} {day}.", f"{day.capitalize()}."))
+
+
+# --- the time elsewhere -------------------------------------------------------------------------------------
+# Places by the names people say, folded: the cities of the time zone database ("tokyo", "new york") come from it,
+# these are the other names and the countries with a single time zone
+PLACE_ZONES = {
+    "America/New_York": "new york|nueva york|washington|boston|miami|florida|philadelphia|atlanta",
+    "America/Chicago": "texas|dallas|houston|new orleans|nouvelle-orleans|nueva orleans",
+    "America/Los_Angeles": "kalifornien|california|californie|san francisco|seattle|las vegas|silicon valley",
+    "America/Mexico_City": "mexiko|mexiko-stadt|mexico city|mexico|ciudad de mexico",
+    "America/Sao_Paulo": "brasilien|brazil|bresil|brasil|rio|rio de janeiro",
+    "America/Argentina/Buenos_Aires": "argentinien|argentina|argentine|buenos aires",
+    "America/Havana": "kuba|cuba|havanna|la havane|la habana",
+    "Pacific/Honolulu": "hawaii|hawai|honolulu",
+    "Europe/London": "london|londres|londra|england|angleterre|inglaterra|grossbritannien|great britain|britain|uk|"
+                     "united kingdom|royaume-uni|reino unido|schottland|scotland",
+    "Europe/Dublin": "irland|ireland|irlande|irlanda",
+    "Europe/Lisbon": "lissabon|lisbon|lisbonne|lisboa|portugal",
+    "Atlantic/Canary": "kanaren|kanarische inseln|teneriffa|tenerife|gran canaria|canary islands|canaries|canarias",
+    "Europe/Madrid": "spanien|spain|espagne|espana|mallorca|barcelona|barcelone",
+    "Europe/Paris": "frankreich|france|francia",
+    "Europe/Berlin": "deutschland|germany|allemagne|alemania",
+    "Europe/Vienna": "wien|vienne|viena|osterreich|austria|autriche",
+    "Europe/Zurich": "zurich|schweiz|switzerland|suisse|suiza|bern|berne|genf|geneva|geneve|ginebra",
+    "Europe/Rome": "rom|roma|italien|italy|italie|italia|mailand|milan|milano",
+    "Europe/Amsterdam": "holland|niederlande|netherlands|pays-bas|paises bajos",
+    "Europe/Brussels": "brussel|brussels|bruxelles|bruselas|belgien|belgium|belgique|belgica",
+    "Europe/Copenhagen": "kopenhagen|copenhague|danemark|denmark|danemark|dinamarca",
+    "Europe/Stockholm": "schweden|sweden|suede|suecia",
+    "Europe/Oslo": "norwegen|norway|norvege|noruega",
+    "Europe/Helsinki": "finnland|finland|finlande|finlandia",
+    "Europe/Warsaw": "warschau|warsaw|varsovie|varsovia|polen|poland|pologne|polonia",
+    "Europe/Prague": "prag|prague|praga|tschechien|czechia|tchequie|chequia",
+    "Europe/Budapest": "ungarn|hungary|hongrie|hungria",
+    "Europe/Athens": "athen|athens|athenes|atenas|griechenland|greece|grece|grecia",
+    "Europe/Istanbul": "istanbul|estambul|turkei|turkey|turquie|turquia|ankara",
+    "Europe/Kyiv": "kiew|kyiv|kiev|ukraine|ucrania",
+    "Europe/Moscow": "moskau|moscow|moscou|moscu",
+    "Asia/Jerusalem": "jerusalem|israel|tel aviv",
+    "Africa/Cairo": "kairo|cairo|le caire|el cairo|agypten|egypt|egypte|egipto",
+    "Africa/Johannesburg": "kapstadt|cape town|le cap|ciudad del cabo|sudafrika|south africa|afrique du sud|sudafrica",
+    "Asia/Dubai": "dubai|emirate|emirates|emirats",
+    "Asia/Tehran": "teheran|tehran|iran",
+    "Asia/Kolkata": "indien|india|inde|delhi|neu-delhi|new delhi|mumbai|bombay|bangalore",
+    "Asia/Bangkok": "thailand|thailande|tailandia",
+    "Asia/Singapore": "singapur|singapore|singapour",
+    "Asia/Hong_Kong": "hongkong|hong kong",
+    "Asia/Shanghai": "china|chine|peking|beijing|pekin",
+    "Asia/Seoul": "seoul|seul|sudkorea|korea|south korea|coree|corea",
+    "Asia/Tokyo": "tokio|japan|japon",
+    "Asia/Manila": "philippinen|philippines|filipinas|manila",
+    "Australia/Sydney": "sydney|sidney",
+    "Pacific/Auckland": "neuseeland|new zealand|nouvelle-zelande|nueva zelanda|auckland",
+}
+PLACES = {}  # folded name -> zone, filled on the first question
+PLACE_AT = re.compile(r"\b(?:in|à|a|en|au|aux)\s+([^?.!,;]+)", re.I)
+PLACE_FILLER = re.compile(r"\s+(gerade|jetzt|momentan|grad|right now|now|at the moment|maintenant|en ce moment|ahora|"
+                          r"ahora mismo|en este momento)\b.*$", re.I)
+TIME_ELSEWHERE = re.compile(r"\b(wie spät|wie viel uhr|wieviel uhr|uhrzeit|what time|time is it|quelle heure|qué hora)\b", re.I)
+
+
+def places():
+    if not PLACES:
+        for zone in zoneinfo.available_timezones():
+            if "/" in zone and not zone.startswith(("Etc/", "SystemV/", "US/", "posix/", "right/")):
+                PLACES.setdefault(fold(zone.rsplit("/", 1)[1].replace("_", " ")), zone)
+        for zone, names in PLACE_ZONES.items():
+            PLACES.update(dict.fromkeys(names.split("|"), zone))
+    return PLACES
+
+
+def place_zone(text):
+    """(the place as said, its time zone) for "in New York", "à Tokyo", "en Nueva York"; None when there is no place
+    of a known zone."""
+    for m in PLACE_AT.finditer(text):
+        words = PLACE_FILLER.sub("", m.group(1)).split()
+        for n in range(min(4, len(words)), 0, -1):
+            zone = places().get(fold(" ".join(words[:n])))
+            if zone is not None:
+                said = " ".join(words[:n])
+                return (said if said != said.lower() else said.title()), zone
+    return None
+
+
+def reply_clock(place, zone, f, lang):
+    """The time at a place, with its day when that is another one than here."""
+    here = datetime.datetime.now().astimezone()
+    there = here.astimezone(zoneinfo.ZoneInfo(zone))
+    lang = lang if lang in DAYS else "en"
+    gap = (there.date() - here.date()).days
+    day = DAYS[lang][there.weekday()]
+    diff = "" if not gap else P(lang, f, de=f", schon {day}" if gap > 0 else f", noch {day}",
+                                en=f", already {day}" if gap > 0 else f", still {day}",
+                                fr=f", déjà {day}" if gap > 0 else f", encore {day}",
+                                es=f", ya es {day}" if gap > 0 else f", todavía es {day}")
+    hm, h12 = f"{there:%H:%M}", f"{there:%I:%M %p}".lstrip("0")
+    return P(lang, f, de=(f"In {place} ist es {hm} Uhr{diff}.", f"In {place} ist's {hm}{diff}."),
+             en=(f"In {place} it is {h12}{diff}.", f"{h12} in {place}{diff}."),
+             fr=(f"À {place}, il est {there.hour} heures {there.minute:02d}{diff}.",
+                 f"À {place}, {there.hour} h {there.minute:02d}{diff}."),
+             es=(f"En {place} son las {hm}{diff}.", f"En {place}, las {hm}{diff}."))
+
+
+FOLLOW_PLACE = re.compile(r"^\s*(und|and|et|y)\s+(?:in|à|a|en|au|aux)\s+([^?.!,;]+?)[\s?.!]*$", re.I)
+
+
+def follow_clock(ctx, text, f, lang, rnd):
+    """After the time or the date: "Und in New York?", after the date "Und morgen?"; None for a new request."""
+    place = place_zone(text)
+    if place is not None and (FOLLOW_PLACE.match(text) or TIME_ELSEWHERE.search(text)):
+        ctx.at = time.monotonic()
+        return reply_clock(*place, f, lang)
+    m = FOLLOW_PLACE.match(text)
+    if m and len(m.group(2).split()) <= 3:  # a place of no zone known: said so, not made up by the model
+        ctx.at = time.monotonic()
+        return P(lang, f, de=f"Die Zeitzone von {m.group(2)} kenne ich nicht.",
+                 en=f"I don't know the time zone of {m.group(2)}.",
+                 fr=f"Je ne connais pas le fuseau horaire de {m.group(2)}.",
+                 es=f"No conozco la zona horaria de {m.group(2)}.")
+    if ctx.items == ["date"] and re.match(r"^\s*(und|and|et|y)\b", text, re.I) and len(text.split()) <= 6:
+        today = datetime.datetime.now().date()
+        if named_day(text, today, lang)[0] != today or WEEK_Q.search(text):
+            ctx.at = time.monotonic()
+            return reply_day(text, f, lang, today)
+    return None
+
+
+def reply_basic(intent, f, lang, text=""):
     now = datetime.datetime.now()
+    place = place_zone(text) if intent == "time" and text else None
+    if place is not None:
+        return reply_clock(*place, f, lang)
+    if intent == "date" and text:
+        d, kind = named_day(text, now.date(), lang)
+        if d != now.date() or WEEK_Q.search(text):
+            return reply_day(text, f, lang, now.date())
     if intent == "time":
         return P(lang, f, de=(f"Es ist {now:%H:%M} Uhr.", de_casual_time(now)),
                  en=(f"It is {now:%I:%M %p}.".replace(" 0", " "), f"It's {now:%I:%M}.".replace(" 0", " ")),
@@ -3525,7 +3831,7 @@ def parse_day(s, today):
             delta = (i - today.weekday()) % 7
             if delta == 0 and re.search(r"nächst|next|prochain|próximo|que viene", t):
                 delta = 7
-            if re.search(r"übernächst", t):  # "übernächsten Freitag": the one after the coming one
+            if re.search(r"übernächst|after next|en huit", t):  # "übernächsten Freitag": the one after the coming one
                 delta += 7
             return today + datetime.timedelta(delta), 1
     return None
@@ -5564,6 +5870,8 @@ def follow_up(ctx, text, f, lang, rnd):
     """Reply to a question about the last answer, or None when the text is a new request."""
     if ctx.kind == "updates":
         return follow_updates(ctx, text, f, lang, rnd)
+    if ctx.kind == "clock":  # "Und in New York?" after the time: no events, contacts or numbers to ask about
+        return follow_clock(ctx, text, f, lang, rnd)
     if ctx.kind == "news":  # "Lies die Nachrichten vor" names what FOREIGN takes for a new request
         return follow_news(ctx, text, f, lang, rnd)
     if ctx.kind == "alarms":  # "Den Wecker um sieben" names a Wecker, which FOREIGN takes for a new request
@@ -7727,8 +8035,8 @@ class Round:
 
     def follow(self, text, is_locked):
         """(f, lang, reply) when the text asks about the last answer, else None."""
-        if is_locked and (LAST is None or LAST.kind != "updates"):
-            forget()  # what the last answer named is personal (updates are nobody's)
+        if is_locked and (LAST is None or LAST.kind not in ("updates", "clock")):
+            forget()  # what the last answer named is personal (updates and the time are nobody's)
         ctx = context()
         if ctx is not None and ctx.kind in CONTEXT_AREA and CONTEXT_AREA[ctx.kind] not in ACCESS:
             forget()  # its area was switched off since
@@ -7819,7 +8127,9 @@ class Round:
             elif intent in INTENT_AREA and INTENT_AREA[intent] not in ACCESS:
                 reply = no_access(INTENT_AREA[intent], f, lang)
             elif intent in ("time", "date", "battery"):
-                reply = reply_basic(intent, f, lang)
+                reply = reply_basic(intent, f, lang, text)
+                if intent != "battery":
+                    remember(self, "clock", [intent], lang)  # "Und in New York?", "Und morgen?"
             elif intent == "timer":
                 reply = do_timer(text, minutes, f, lang, self)
             elif intent == "alarm":
