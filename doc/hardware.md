@@ -645,3 +645,5 @@ only from Android's system UIDs.
 - Host tests of the daemons and their hardware logic are under `tests/daemons-hw`, those of
   telephony under `tests/telephony` ([tests/README.md](../tests/README.md)).
 - `tools/lpm-night.sh` logs the SoC's low-power state over a night ([standby.md](standby.md#measuring)).
+- `tools/power-watch.sh` watches where the battery's power goes, for every boot
+  ([standby.md](standby.md#measuring)).

@@ -335,6 +335,9 @@ tools/kernel-checkbuild.sh [--package] <rev>   # check build of a kernel commit,
 tools/run-tests.sh            # the test suite; a full green run is the test gate of publish.sh
 tools/phone-check.py          # everyday functions of the phone live over SSH (reads and scans only)
 tools/lpm-night.sh start|status|fetch|stop   # passive night log of the SoC's low-power states and what blocks them
+tools/power-watch.sh install|status|fetch|stop   # passive power watch for every boot: battery power with
+                              # the screen on and off, deep sleep, and who takes it (CPU per process, GPU,
+                              # wakeup sources, interrupts, network)
 tools/bus-audit.sh start|status|fetch|stop   # passive log for days: which programs call oFono and ModemManager,
                               # which Wayland clients bind phoc's privileged globals; survives updates and restarts
 ```

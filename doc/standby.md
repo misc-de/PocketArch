@@ -254,6 +254,14 @@ failed attempts at the current place, so the receiver stays off while the phone 
   start [HOURS]` installs a passive logger on the phone (`plinius-lpmlog.service`) that writes
   them down with battery, current and `suspend_stats` once a minute; `fetch` brings the log back
   and sums it up.
+- `tools/power-watch.sh install` sets up a watch for every boot (`pocketarch-powerwatch.service`):
+  once a minute the power drawn from the battery (current × voltage, sampled every 10 s while
+  awake), the screen, CPU load and clock per cluster, GPU load, suspends, the share of time each
+  Qualcomm subsystem sleeps (`qcom_stats`, `aosd` is the whole SoC), and the busiest processes,
+  wakeup sources, interrupts and network interfaces. It never wakes the phone; the phone keeps 14
+  days. `fetch [HOURS]` brings the records back and sums them up with the screen on and off. With
+  the screen off the samples only see the awake moments, so the mean over the whole time comes from
+  the charge counter, which moves in coarse steps and needs an hour or more.
 - Timestamps of `dmesg --time-format iso` do not count the time asleep and fall behind by hours
   over a night; the SPM's lines carry the UTC time of each suspend start and end.
 - `/sys/power/suspend_stats` counts successes and failures (`failed_freeze`, `failed_suspend`).
