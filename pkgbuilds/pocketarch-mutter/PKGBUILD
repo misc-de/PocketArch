@@ -3,7 +3,7 @@
 
 pkgname=pocketarch-mutter
 pkgver=51.2
-pkgrel=1
+pkgrel=2
 pkgdesc="Window manager and compositor for GNOME, with buffer mappings of OpenGL ES 3 drivers that do not list GL_OES_mapbuffer"
 url="https://gitlab.gnome.org/GNOME/mutter"
 arch=(aarch64)
@@ -67,12 +67,14 @@ depends=(
 	wayland
 	xorg-xwayland
 )
-# As Arch's, without what the documentation needs
+# As Arch's, without what the documentation needs; libadwaita for the devkit, which Arch builds
+# too (its window comes from Arch's mutter-devkit, see package())
 makedepends=(
 	bash-completion
 	git
 	glib2-devel
 	gobject-introspection
+	libadwaita
 	meson
 	python-docutils
 	sysprof
@@ -110,11 +112,11 @@ prepare() {
 }
 
 build() {
-	# As Arch, without documentation (mutter-docs is a package of its own there) and devkit: that
-	# stays Arch's mutter-devkit, which uses no part of mutter's libraries (a client of its D-Bus
-	# interfaces and PipeWire streams); GNOME Settings installs it with GNOME
+	# As Arch, without documentation (mutter-docs is a package of its own there). The devkit is
+	# built as there: without it libmutter has no --devkit, and gnome-shell on a monitor (nested
+	# in mutter-devkit's window, pocketarch-desktop) stops with "Unknown option --devkit"
 	local meson_options=(
-		-D devkit=disabled
+		-D devkit=enabled
 		-D docs=false
 		-D installed_tests=false
 		-D tests=disabled
@@ -132,4 +134,15 @@ build() {
 
 package() {
 	meson install -C build --no-rebuild --destdir "$pkgdir"
+
+	# The devkit's window and its files stay Arch's mutter-devkit (a client of mutter's D-Bus
+	# interfaces and PipeWire streams, no part of its libraries); GNOME Settings installs it
+	# with GNOME
+	rm "$pkgdir"/usr/lib/mutter-devkit \
+		"$pkgdir"/usr/share/applications/org.gnome.Mutter.Mdk.desktop \
+		"$pkgdir"/usr/share/icons/hicolor/scalable/apps/org.gnome.Mutter.Mdk.Devel.svg \
+		"$pkgdir"/usr/share/icons/hicolor/scalable/apps/org.gnome.Mutter.Mdk.svg \
+		"$pkgdir"/usr/share/icons/hicolor/symbolic/apps/org.gnome.Mutter.Mdk-symbolic.svg
+	rmdir -p --ignore-fail-on-non-empty "$pkgdir"/usr/share/applications \
+		"$pkgdir"/usr/share/icons/hicolor/scalable/apps "$pkgdir"/usr/share/icons/hicolor/symbolic/apps
 }

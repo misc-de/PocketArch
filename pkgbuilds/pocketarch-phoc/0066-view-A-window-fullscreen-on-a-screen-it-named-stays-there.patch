@@ -1,0 +1,64 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 09:00:00 +0100
+Subject: [PATCH] view: A window fullscreen on a screen it named stays there
+
+With a monitor at the phone's port, a desktop chosen in Settings came
+up on the phone instead of the monitor: Xwayland, started rootful with
+-fullscreen -output DP-1, asks to be fullscreen on DP-1 with its first
+commit, but on map view_place_initially() moved it to the screen of the
+last tap, the phone's, where Settings was. wl-mirror's
+--fullscreen-output went the same way.
+
+A window that named the output of its fullscreen request now stays
+there. Without an output (Firefox restoring itself fullscreen) it still
+opens where the user last tapped or clicked.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/view.c | 10 +++++++++-
+ 1 file changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/src/view.c b/src/view.c
+index cc720399..7974d129 100644
+--- a/src/view.c
++++ b/src/view.c
+@@ -71,6 +71,8 @@ typedef struct _PhocViewPrivate {
+   char          *tag;
+ 
+   PhocOutput    *fullscreen_output;
++  /* The client named the output it wants to be fullscreen on */
++  gboolean       fullscreen_output_named;
+ 
+   gulong         notify_scale_to_fit_id;
+   gboolean       scale_to_fit;
+@@ -1313,6 +1315,7 @@ phoc_view_set_fullscreen (PhocView *self, bool fullscreen, PhocOutput *output)
+   if (fullscreen) {
+     PhocDesktop *desktop = phoc_server_get_desktop (server);
+ 
++    priv->fullscreen_output_named = output != NULL;
+     if (output == NULL)
+       output = phoc_view_get_output (self);
+ 
+@@ -2042,15 +2045,20 @@ phoc_view_set_initial_focus (PhocView *self)
+  * A new window opens on the screen where the user last clicked or tapped,
+  * a dialog on the one of its parent. That also holds for a window that is
+  * maximized or fullscreen from the start (e.g. Firefox restoring its
+- * state), which would otherwise stay where it was created.
++ * state), which would otherwise stay where it was created. A window that
++ * asked to be fullscreen on a screen it named stays there.
+  */
+ static void
+ view_place_initially (PhocView *self)
+ {
+   PhocDesktop *desktop = phoc_server_get_desktop (phoc_server_get_default ());
+   PhocInput *input = phoc_server_get_input (phoc_server_get_default ());
++  PhocViewPrivate *priv = phoc_view_get_instance_private (self);
+   PhocOutput *target;
+ 
++  if (phoc_view_is_fullscreen (self) && priv->fullscreen_output_named)
++    return;
++
+   if (self->parent)
+     target = phoc_view_get_output (self->parent);
+   else

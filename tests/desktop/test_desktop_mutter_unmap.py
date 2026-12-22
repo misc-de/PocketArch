@@ -197,5 +197,52 @@ def test_pkgbuild_applies_the_patch_and_replaces_mutter():
     # Every phone has mutter (pocketarch-phoc needs it): an update takes ours in its place
     for line in ("replaces=(mutter)", "conflicts=(mutter)", '"mutter=$pkgver"'):
         assert line in pkgbuild
-    # The devkit stays Arch's package (it uses no part of mutter's libraries)
-    assert "-D devkit=disabled" in pkgbuild
+    # Built with the devkit: gnome-shell's --devkit lives in libmutter (HAVE_DEVKIT), and the
+    # nested shell on a monitor stopped with "Unknown option --devkit" without it
+    assert "-D devkit=enabled" in pkgbuild
+    assert "-D devkit=disabled" not in pkgbuild
+    assert "\tlibadwaita\n" in pkgbuild.split("makedepends=(")[1].split(")")[0]
+
+
+# What meson installs of the devkit's window (as Arch's _pick for mutter-devkit)
+DEVKIT_FILES = [
+    "usr/lib/mutter-devkit",
+    "usr/share/applications/org.gnome.Mutter.Mdk.desktop",
+    "usr/share/icons/hicolor/scalable/apps/org.gnome.Mutter.Mdk.Devel.svg",
+    "usr/share/icons/hicolor/scalable/apps/org.gnome.Mutter.Mdk.svg",
+    "usr/share/icons/hicolor/symbolic/apps/org.gnome.Mutter.Mdk-symbolic.svg",
+]
+
+
+def package(tmp_path, extra=()):
+    """Runs package() with a meson that installs libmutter, the devkit's files and extra."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    files = ["usr/lib/libmutter-51.so.0", "usr/bin/gdctl", *DEVKIT_FILES, *extra]
+    (bin_dir / "meson").write_text(
+        "#!/bin/bash\nset -euo pipefail\n"
+        '[ "$1 $2 $3 $4" = "install -C build --no-rebuild" ] || exit 2\n'
+        "for f in " + " ".join(files) + '; do mkdir -p "$(dirname "$6/$f")"; echo x > "$6/$f"; done\n')
+    (bin_dir / "meson").chmod(0o755)
+    pkg = tmp_path / "pkg"
+    subprocess.run(["bash", "-c", f'set -euo pipefail; PATH="{bin_dir}:$PATH"; source "{MUTTER}/PKGBUILD"; '
+                    f'srcdir="{tmp_path}"; pkgdir="{pkg}"; cd "$srcdir"; package'], check=True)
+    return pkg
+
+
+def test_the_devkit_window_stays_arch_s(tmp_path):
+    # mutter-devkit (Arch) has the window and its files: ours must not own them as well
+    pkg = package(tmp_path)
+    assert (pkg / "usr/lib/libmutter-51.so.0").is_file()
+    assert (pkg / "usr/bin/gdctl").is_file()
+    for path in DEVKIT_FILES:
+        assert not (pkg / path).exists(), path
+    # No empty directories left behind
+    assert not (pkg / "usr/share/applications").exists()
+    assert not (pkg / "usr/share/icons").exists()
+
+
+def test_other_icons_stay(tmp_path):
+    pkg = package(tmp_path, extra=["usr/share/icons/hicolor/scalable/apps/other.svg"])
+    assert (pkg / "usr/share/icons/hicolor/scalable/apps/other.svg").is_file()
+    assert not (pkg / "usr/share/icons/hicolor/symbolic").exists()

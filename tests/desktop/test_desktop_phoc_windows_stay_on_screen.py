@@ -32,10 +32,10 @@ def run(program, *args):
     return r.stdout.split()
 
 
-def test_pkgbuild_applies_the_patch_last():
+def test_pkgbuild_applies_the_patch_after_0041():
     pkgbuild = (PHOC / "PKGBUILD").read_text()
     applied = re.findall(r'patch -d \S+ -Np1 -i "\$srcdir/(\d{4})-', pkgbuild)
-    assert applied[-1] == "0065"
+    assert applied.index("0065") > applied.index("0041")
     assert pkgbuild.count(PATCH.name) == 2  # in source=() and in prepare()
 
 
