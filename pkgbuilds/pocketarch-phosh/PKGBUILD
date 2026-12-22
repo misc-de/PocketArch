@@ -3,7 +3,7 @@
 
 pkgname=pocketarch-phosh
 pkgver=0.59.0
-pkgrel=96
+pkgrel=97
 pkgdesc="Phosh mobile shell with a restart button, NFC, cast and USB switches and settings for the notch, the app overview and the calendar week"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # Debug symbols in a -debug package (ALARM's makepkg.conf has !debug): perf names Phosh's functions
@@ -240,6 +240,7 @@ source=(
 	0173-top-panel-The-battery-at-the-right-end-feedback-left-of-NFC.patch
 	0174-lockscreen-The-PIN-field-as-the-greeter-s-fields.patch
 	0175-lockscreen-Without-an-enrolled-finger-the-unlock-page-is-centered.patch
+	0176-lockscreen-A-tap-on-the-keypad-that-slides-doesn-t-swipe-the-PIN-away.patch
 	phoc-ini-merge
 )
 sha256sums=('SKIP'
@@ -422,6 +423,7 @@ sha256sums=('SKIP'
 	'3d9d390ff8f194bf76805049431b9b8864f097223797d2b11b71fa642ec56ebf'
 	'61c517954313fb0d83d719dbdc0a30a9fcb0612c00618f1c2fa584a65436ea1b'
 	'401df2ffa0aa15236a94f350293b9f84bf5f502282d555718e05bbe8a23ceec4'
+	'8f6d2ec6630cab83e5400074739145357db8f3f84721b31ef1a810bf01841d41'
 	'f4ee3592e25f6a41fe0f3042097a060c54a09070dd3f6b55edc1905870af3be6')
 
 prepare() {
@@ -873,6 +875,9 @@ prepare() {
 	# Lock screen: without an enrolled finger the unlock page is centered and the emergency button
 	# in the middle, as without a sensor under the display
 	patch -d phosh -Np1 -i "$srcdir/0175-lockscreen-Without-an-enrolled-finger-the-unlock-page-is-centered.patch"
+	# Lock screen: a tap on the keypad that slides no longer swipes the unlock page away; a swipe
+	# that starts on the keypad goes back after one row of keys, elsewhere as before
+	patch -d phosh -Np1 -i "$srcdir/0176-lockscreen-A-tap-on-the-keypad-that-slides-doesn-t-swipe-the-PIN-away.patch"
 	# German: "WiFi" instead of "WLAN" in Phosh's own translation (msgstr lines only)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' phosh/po/de.po
 }

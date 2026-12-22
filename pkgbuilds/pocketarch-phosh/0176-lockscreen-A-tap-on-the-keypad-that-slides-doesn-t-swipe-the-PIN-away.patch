@@ -1,0 +1,194 @@
+From 9c1377d2efafbdb6d2997513db523135402f9004 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 18:56:59 +0100
+Subject: [PATCH] lockscreen: A tap on the keypad that slides doesn't swipe the
+ PIN away
+
+libhandy's carousel takes a press on a button as the start of a swipe
+as well: 16 px and a little speed are enough, so a tap that slid
+downwards while the PIN was typed threw the unlock page away and the
+lock screen showed the clock again.
+
+A finger that goes down on the keypad now leaves the carousel alone.
+Moved one row of keys (96 px) towards the previous page, further than
+across, it still goes back there, and the key it went down on lets go
+without its digit. A swipe that starts elsewhere on the page, above
+the keypad or beside it, goes as before.
+
+The window watches the presses on its capture phase, before the
+carousel does, through the same private hook of GTK 3 that libhandy's
+swipe tracker uses.
+---
+ src/lockscreen.c | 127 ++++++++++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 125 insertions(+), 2 deletions(-)
+
+diff --git a/src/lockscreen.c b/src/lockscreen.c
+index ddf4f8c5..7c3cb516 100644
+--- a/src/lockscreen.c
++++ b/src/lockscreen.c
+@@ -81,6 +81,11 @@
+ #define EMERGENCY_BOTTOM_MARGIN 16
+ /* Beside a sensor in the lower left corner: longer labels take a second line */
+ #define EMERGENCY_LABEL_MAX_CHARS 12
++/*
++ * A finger on the keypad swipes the carousel back only after it has moved this far (logical
++ * pixels, about one row of keys) along the carousel, not after the carousel's own 16 px.
++ */
++#define KEYPAD_SWIPE_DISTANCE 96
+ 
+ /*
+  * Unlock pattern (plinius-pattern): the pattern pad answers the password prompt with this marker
+@@ -172,6 +177,12 @@ typedef struct {
+   guint               pattern_status_id;
+   /* Button and digit size of the keypad, set from the lock screen's size */
+   GtkCssProvider     *keypad_css;
++  /* A finger down on the keypad (on_keypad_touch): where it started, whether it swiped back */
++  gboolean            keypad_touch;
++  GdkEventSequence   *keypad_sequence;
++  double              keypad_x;
++  double              keypad_y;
++  gboolean            keypad_swiped;
+   /* Pending centering of the unlock page after a layout */
+   guint               center_unlock_id;
+   GtkWidget          *btn_submit;
+@@ -1328,6 +1339,18 @@ on_biomd_proxy_ready (GObject *source_object, GAsyncResult *res, gpointer user_d
+ }
+ 
+ 
++/* Plinius keypad swipe: the carousel swipes unless a finger draws or is down on the keypad */
++static void
++update_carousel_interactive (PhoshLockscreen *self)
++{
++  PhoshLockscreenPrivate *priv = phosh_lockscreen_get_instance_private (self);
++  gboolean drawing = priv->pattern_pad &&
++                     phosh_pattern_pad_get_drawing (PHOSH_PATTERN_PAD (priv->pattern_pad));
++
++  hdy_carousel_set_interactive (HDY_CAROUSEL (priv->carousel), !drawing && !priv->keypad_touch);
++}
++
++
+ /* Keep the carousel from taking the finger's path as a swipe, and the page from timing out */
+ static void
+ on_pattern_drawing_changed (PhoshLockscreen *self, GParamSpec *pspec, PhoshPatternPad *pad)
+@@ -1335,9 +1358,106 @@ on_pattern_drawing_changed (PhoshLockscreen *self, GParamSpec *pspec, PhoshPatte
+   PhoshLockscreenPrivate *priv = phosh_lockscreen_get_instance_private (self);
+ 
+   priv->last_input = g_get_monotonic_time ();
+-  hdy_carousel_set_interactive (HDY_CAROUSEL (priv->carousel),
+-                                !phosh_pattern_pad_get_drawing (pad));
++  update_carousel_interactive (self);
++}
++
++
++/* How far the finger has moved since it touched the keypad towards the previous page, and across */
++static void
++keypad_touch_offset (PhoshLockscreen *self, double x, double y, double *along, double *across)
++{
++  PhoshLockscreenPrivate *priv = phosh_lockscreen_get_instance_private (self);
++  double dx = x - priv->keypad_x;
++  double dy = y - priv->keypad_y;
++
++  if (gtk_orientable_get_orientation (GTK_ORIENTABLE (priv->carousel)) == GTK_ORIENTATION_VERTICAL) {
++    /* The previous page comes down from above */
++    *along = dy;
++    *across = dx;
++  } else {
++    *along = gtk_widget_get_direction (priv->carousel) == GTK_TEXT_DIR_RTL ? -dx : dx;
++    *across = dy;
++  }
++}
++
++
++/* Back to the page before the unlock page, as a swipe of the carousel goes */
++static void
++keypad_swipe_back (PhoshLockscreen *self)
++{
++  PhoshLockscreenPrivate *priv = phosh_lockscreen_get_instance_private (self);
++  int index = round (hdy_carousel_get_position (HDY_CAROUSEL (priv->carousel)));
++  g_autoptr (GList) pages = gtk_container_get_children (GTK_CONTAINER (priv->carousel));
++  GtkWidget *previous = index > 0 ? g_list_nth_data (pages, index - 1) : NULL;
++
++  priv->keypad_swiped = TRUE;
++  /* The key the finger went down on lets go without its digit */
++  gtk_widget_set_sensitive (priv->keypad, FALSE);
++  gtk_widget_set_sensitive (priv->keypad, TRUE);
++
++  if (previous)
++    hdy_carousel_scroll_to (HDY_CAROUSEL (priv->carousel), previous);
++}
++
++
++/*
++ * Plinius: a finger on the keypad doesn't swipe the carousel. A tap that slid a little was more
++ * than the carousel's 16 px and threw the unlock page away while the PIN was typed. A swipe that
++ * starts on the keypad goes back once the finger has moved KEYPAD_SWIPE_DISTANCE towards the
++ * previous page, further than along the other axis; elsewhere on the page the carousel swipes as
++ * before. Runs before the carousel sees the event and lets every event go on.
++ */
++static gboolean
++on_keypad_touch (PhoshLockscreen *self, GdkEvent *event)
++{
++  PhoshLockscreenPrivate *priv = phosh_lockscreen_get_instance_private (self);
++  GdkEventSequence *sequence = gdk_event_get_event_sequence (event);
++  GtkWidget *target;
++  double x, y, along, across;
++  guint button;
++
++  switch (gdk_event_get_event_type (event)) {
++  case GDK_BUTTON_PRESS:
++    if (!gdk_event_get_button (event, &button) || button != GDK_BUTTON_PRIMARY)
++      break;
++    G_GNUC_FALLTHROUGH;
++  case GDK_TOUCH_BEGIN:
++    /* A new press: whatever was before has ended, also if its release never came here */
++    priv->keypad_touch = FALSE;
++    priv->keypad_sequence = sequence;
++    priv->keypad_swiped = FALSE;
++    target = gtk_get_event_widget (event);
++    if (phosh_lockscreen_get_page (self) == PHOSH_LOCKSCREEN_PAGE_UNLOCK && target &&
++        (target == priv->keypad || gtk_widget_is_ancestor (target, priv->keypad)) &&
++        gdk_event_get_root_coords (event, &priv->keypad_x, &priv->keypad_y))
++      priv->keypad_touch = TRUE;
++    update_carousel_interactive (self);
++    break;
++  case GDK_MOTION_NOTIFY:
++  case GDK_TOUCH_UPDATE:
++    if (!priv->keypad_touch || priv->keypad_swiped || sequence != priv->keypad_sequence ||
++        !gdk_event_get_root_coords (event, &x, &y))
++      break;
++    keypad_touch_offset (self, x, y, &along, &across);
++    if (along >= KEYPAD_SWIPE_DISTANCE && along > ABS (across))
++      keypad_swipe_back (self);
++    break;
++  case GDK_BUTTON_RELEASE:
++  case GDK_TOUCH_END:
++  case GDK_TOUCH_CANCEL:
++    if (!priv->keypad_touch || sequence != priv->keypad_sequence)
++      break;
++    priv->keypad_touch = FALSE;
++    priv->keypad_sequence = NULL;
++    update_carousel_interactive (self);
++    break;
++  default:
++    break;
++  }
++
++  return GDK_EVENT_PROPAGATE;
+ }
++/* Plinius keypad swipe end */
+ 
+ 
+ static void
+@@ -1521,6 +1641,9 @@ phosh_lockscreen_constructed (GObject *object)
+                     "show",
+                     G_CALLBACK (on_show),
+                     NULL);
++  /* Plinius: the window sees a press before the carousel does. GTK 3 has no public way to get
++   * events on the capture phase: libhandy's swipe tracker uses the same private hook */
++  g_object_set_data (G_OBJECT (self), "captured-event-handler", on_keypad_touch);
+ 
+   g_signal_connect_object (wall_clock,
+                            "notify::time",
+-- 
+2.56.1
+
