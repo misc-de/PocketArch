@@ -6,7 +6,7 @@
 # phoc as gralloc handles. Nothing changes where glamor ran before.
 pkgname=pocketarch-xorg-xwayland
 pkgver=26.1.0
-pkgrel=1
+pkgrel=2
 arch=('aarch64')
 # As Arch's xorg-xwayland
 license=(

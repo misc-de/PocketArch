@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-securecall
 pkgver=0.1
-pkgrel=6
+pkgrel=7
 pkgdesc="Encrypted calls between PocketArch phones: an offer by SMS, the call end to end encrypted over Jami"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 license=(MIT)

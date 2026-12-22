@@ -3,7 +3,7 @@
 
 pkgname=pocketarch-mutter
 pkgver=51.2
-pkgrel=2
+pkgrel=3
 pkgdesc="Window manager and compositor for GNOME, with buffer mappings of OpenGL ES 3 drivers that do not list GL_OES_mapbuffer"
 url="https://gitlab.gnome.org/GNOME/mutter"
 arch=(aarch64)

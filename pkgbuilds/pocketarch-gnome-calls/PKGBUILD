@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-gnome-calls
 pkgver=51.1
-pkgrel=20
+pkgrel=21
 pkgdesc="GNOME Calls that doesn't lose an emergency call, dials through the SIM slot with a SIM, dials for no other program, answers in green, names the network a call runs on and encrypts calls between PocketArch phones, with symbols to compare"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview and tests
 url="https://gitlab.gnome.org/GNOME/calls"

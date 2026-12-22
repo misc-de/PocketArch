@@ -6,7 +6,7 @@
 # wlroots built in (pocketarch-phoc), which carries 0001 to 0003 too.
 pkgname=pocketarch-wlroots0.20
 pkgver=0.20.3
-pkgrel=1
+pkgrel=2
 pkgdesc="Modular Wayland compositor library, with the GPU of Android drivers through libhybris in a nested compositor"
 url="https://gitlab.freedesktop.org/wlroots/wlroots"
 license=('MIT')

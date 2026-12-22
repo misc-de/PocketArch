@@ -1,7 +1,7 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=pocketarch-freigabe
-pkgver=20261222.2011
+pkgver=20261223.0052
 pkgrel=2
 pkgdesc="Approved versions of the packages the Plinius adaptations depend on"
 arch=(aarch64 x86_64)
@@ -33,7 +33,7 @@ conflicts_aarch64=(
 	"dconf>51.0-1"  # linked by pocketarch-phosh
 	"espeak-ng>1.52.0-1"  # linked by pocketarch-speech
 	"evince>1:48.6-1"  # linked by pocketarch-phosh
-	"evolution-data-server>3.62.2-1"  # linked by pocketarch-bluez-obex
+	"evolution-data-server>3.62.2-2"  # linked by pocketarch-bluez-obex
 	"feedbackd>0.8.9-2"  # linked by pocketarch-gnome-calls
 	"fftw>3.3.11-1"  # linked by pocketarch-pipewire-audio
 	"file>5.48-1"  # linked by nfcd
@@ -128,7 +128,7 @@ conflicts_aarch64=(
 	"libnma-gtk4>1.10.6-3"  # linked by pocketarch-gnome-control-center
 	"libnotify>0.8.9-1"  # linked by pocketarch-geoclue
 	"libpeas-2>2.2.1-1"  # linked by pocketarch-gnome-calls
-	"libphonenumber>1:9.0.46-1"  # linked by pocketarch-chatty
+	"libphonenumber>1:9.0.46-2"  # linked by pocketarch-chatty
 	"libpipewire>1:1.6.12-1"  # linked by audio-hal-bridge
 	"libpng>1.6.59-1"  # linked by pocketarch-gtk4
 	"libpulse>17.0+r134+g77d25a1e6-2"  # linked by pocketarch-gnome-control-center
@@ -164,9 +164,9 @@ conflicts_aarch64=(
 	"libxshmfence>1.3.3-1"  # linked by pocketarch-xorg-xwayland
 	"lilv>0.28.0-1"  # linked by pocketarch-pipewire-audio
 	"lxc>1:7.0.0-3"  # core list
-	"mesa>1:26.3.2-2"  # linked by pocketarch-mutter
+	"mesa>1:26.3.3-1"  # linked by pocketarch-mutter
 	"neatvnc>1.0.3-1"  # linked by pocketarch-wayvnc
-	"nettle>4.0-1"  # linked by pocketarch-xorg-xwayland
+	"nettle>4.0-1"  # linked by pocketarch-securecall
 	"networkmanager>1.58.1-3"  # core list
 	"openssh>10.6p2-1"  # core list
 	"openssl>4.1.1-1"  # linked by pocketarch-wpa_supplicant
