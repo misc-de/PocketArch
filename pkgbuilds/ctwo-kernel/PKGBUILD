@@ -29,7 +29,7 @@
 pkgname=ctwo-kernel
 _kcommit=322b8e2e4073d0e3109c6b5bda09d5eaef10cf44
 pkgver=6.1.196
-pkgrel=2
+pkgrel=3
 _krelease=$pkgver-ctwo$pkgrel
 pkgdesc="Kernel for Motorola Edge 50 Ultra: android14-6.1 with linux-6.1.y and the firmware's vendor module interface (draft)"
 arch=(aarch64)
@@ -44,7 +44,7 @@ source=("plinius-kernel-$_kcommit.tar.gz::$url/archive/$_kcommit.tar.gz"
         vendor-needs.txt
         system_dlkm-modules.load)
 sha256sums=('122df0ca31de82f065f41f1a0e30661c1100c68f10bb7e46ae9719c90f4ae92f'
-            'ec4951a0bca4a67c6506c947fa372069fea4cada1c4fc03e3432aeef977c2f8c'
+            '0b95d89a4147bd997fd1e555f234d0c15d3f315bab265bbc666cdc35470c98fb'
             '124c9009b8a250b0c337280916eaf101651ed41744780bf5a4a5fe7bc9942c28'
             '239ca0a8cefc2bae38d5c3f9212417fe27940547806190ab383df4282ed87bee')
 

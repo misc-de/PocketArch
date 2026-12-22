@@ -1,0 +1,24 @@
+[Unit]
+Description=Android's metadata partition on ext4
+# The mount point lies in the Android system image; mounted before mount-android-partitions, which
+# would mount it f2fs from Android's fstab (ctwo-metadata)
+DefaultDependencies=no
+After=mount-android-system.service systemd-remount-fs.service
+Before=mount-android-partitions.service
+# The copy of the old content (/var/lib/ctwo-device)
+RequiresMountsFor=/var/lib
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/ctwo/ctwo-metadata
+# The mount must reach the host's mount table and from there the container: no option that gives
+# the service a mount namespace of its own, PrivateNetwork= among them (systemd 262 sets one up for
+# it). Owners, modes and the SELinux labels of the container's files are carried over as root.
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_CHOWN CAP_FOWNER CAP_FSETID CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=mount-android-partitions.service

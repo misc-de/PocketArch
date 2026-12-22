@@ -10,11 +10,11 @@ Before=lxc-android-config.service
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/lib/ctwo/ctwo-gps-unlock
-# The bind mount must reach the host's mount table and from there the container: no mount
-# namespace of its own (no PrivateTmp=, ProtectSystem=, ProtectHome=)
+# The bind mount must reach the host's mount table and from there the container: no option that
+# gives the service a mount namespace of its own, PrivateNetwork= among them (systemd 262 sets one
+# up for it, and the bind never reached the container)
 CapabilityBoundingSet=CAP_SYS_ADMIN
 NoNewPrivileges=yes
-PrivateNetwork=yes
 RestrictAddressFamilies=AF_UNIX
 SystemCallArchitectures=native
 

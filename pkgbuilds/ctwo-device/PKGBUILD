@@ -2,7 +2,7 @@
 
 pkgname=ctwo-device
 pkgver=0.1
-pkgrel=17
+pkgrel=18
 pkgdesc="Device configuration for Motorola Edge 50 Ultra (ctwo): binder, vendor nodes, display, boot chain check"
 arch=(any)
 license=(MIT)
@@ -56,6 +56,8 @@ source=(
 	ctwo-gps-unlock.service
 	ctwo-thermal-rules
 	ctwo-thermal-rules.service
+	ctwo-metadata
+	ctwo-metadata.service
 	LICENSE
 )
 sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
@@ -83,9 +85,11 @@ sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
             'a6ec637909cb95c13095efa352f1be1013692876861e83c0b68871a60b9427d5'
             'd476ae7033d32648ac072c318e937d9acedcb81dd7999b1193df9def392723c9'
             'ee141a573e3c09cdc6454fd2bad152ab9e6e8f32da37e678bf6a83a345b2c6cb'
-            '1f76bd555a510f1b28127d3486c55016ed50e303ee1fd2e464ea56840f952f8e'
+            '3498b3c372b3de0fd662bc312872704d8645b180033110f03a6b6379bce698ae'
             '68e41e484c4e3a117ba503c7d58192d29c37c91566574cbe6392c6ed9a90f7f3'
-            '61ee2577be7b69bfc86d6c70d23965f1ed713e984830ae0fdddbce12f0a7b714'
+            '1264b3959d42fcf62a2c22d3324d9bfaff97e4ddcc5672081018ce11fbdfd275'
+            '16b72c42762de35315667a2a102cf63ffe09a00df5c1e7eabca9ce7a6010bf02'
+            'ab8aafbf12c7a45b9bb8c7b7a023045f66e3021ed42e1d01226bec9ab88e3578'
             '1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 package() {
@@ -167,4 +171,10 @@ package() {
 	ln -s ../ctwo-thermal-rules.service "$pkgdir/usr/lib/systemd/system/lxc-android-config.service.wants/"
 	# Performance in GNOME Settings > Power: Motorola's thermal rules for games (ctwo-power-profiles.conf)
 	install -Dm644 ctwo-power-profiles.conf "$pkgdir/usr/share/pocketarch-power-profiles/ctwo.conf"
+	# Android's metadata partition on ext4 instead of f2fs, so the kernel needs no f2fs
+	# (ctwo-metadata): converted once with its content, mounted before mount-android-partitions
+	install -Dm755 ctwo-metadata -t "$pkgdir/usr/lib/ctwo"
+	install -Dm644 ctwo-metadata.service -t "$pkgdir/usr/lib/systemd/system"
+	install -d "$pkgdir/usr/lib/systemd/system/mount-android-partitions.service.wants"
+	ln -s ../ctwo-metadata.service "$pkgdir/usr/lib/systemd/system/mount-android-partitions.service.wants/"
 }

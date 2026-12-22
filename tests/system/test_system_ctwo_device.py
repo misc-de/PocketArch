@@ -692,3 +692,178 @@ def test_thermal_rules_before_the_container():
     assert 'install -Dm755 ctwo-thermal-rules -t "$pkgdir/usr/lib/ctwo"' in pkgbuild
     assert ('ln -s ../ctwo-thermal-rules.service '
             '"$pkgdir/usr/lib/systemd/system/lxc-android-config.service.wants/"' in pkgbuild)
+
+
+# --- every unit that mounts for the container ------------------------------------------------------
+
+# Each of these gives a service a mount namespace of its own, and a mount made there never reaches
+# the host nor the Android container: PrivateNetwork= among them (systemd 262; the binds of
+# ctwo-gps-unlock and ctwo-thermal-rules stayed in theirs, measured 2026-12-22)
+NAMESPACE_KEYS = ("ProtectSystem", "ProtectHome", "PrivateTmp", "PrivateDevices", "PrivateMounts",
+                  "PrivateNetwork", "PrivateIPC", "PrivateUsers", "ProtectKernelTunables",
+                  "ProtectKernelModules", "ProtectKernelLogs", "ProtectControlGroups",
+                  "ProtectHostname", "ProtectClock", "ProtectProc", "ProcSubset", "ReadWritePaths",
+                  "ReadOnlyPaths", "InaccessiblePaths", "TemporaryFileSystem", "BindPaths",
+                  "BindReadOnlyPaths", "RootDirectory", "RootImage", "MountAPIVFS",
+                  "NetworkNamespacePath")
+
+
+@pytest.mark.parametrize("unit", ["ctwo-gps-unlock.service", "ctwo-thermal-rules.service",
+                                  "ctwo-metadata.service"])
+def test_mounts_reach_the_host_and_the_container(unit):
+    service = ini(CTWO / unit)["Service"]
+    assert not set(NAMESPACE_KEYS) & {key for key, _ in service.items()}, unit
+
+
+# --- Android's metadata partition on ext4 (ctwo-metadata) ------------------------------------------
+
+def metadata(tmp_path, fake_bin, fs="f2fs", kernel_f2fs=True, mounted=False, size=64 << 20,
+             fsck=0, f2fs_fails=False, keep=None, device=True):
+    """Runs ctwo-metadata on a stand-in partition: blkid answers @fs, mount -t f2fs fills its
+    target from tmp_path/old (the partition's content), the rest of the disk tools are stubs.
+    Returns (code, stderr, mount point, keep path)."""
+    import os
+    import subprocess
+    dev = tmp_path / "metadata.img"
+    if device:
+        dev.write_bytes(b"")
+    mnt = tmp_path / "mnt"
+    mnt.mkdir()
+    keep = keep or tmp_path / "var" / "ctwo-device" / "metadata-f2fs.tar"
+    (tmp_path / "filesystems").write_text("nodev\ttmpfs\n\text4\n" + ("\tf2fs\n" if kernel_f2fs else ""))
+    old = tmp_path / "old"
+    (old / "vold" / "metadata_encryption" / "key").mkdir(parents=True)
+    (old / "vold" / "metadata_encryption" / "key" / "secdiscardable").write_bytes(b"\1" * 16)
+    (old / "vold" / "metadata_encryption").chmod(0o700)
+    (old / "password_slots").mkdir()
+    (old / "password_slots" / "slot_map").write_text("0=1000\n")
+    (old / "password_slots" / "slot_map").chmod(0o600)
+    fake_bin.stub("blkid", f'[ -n "{fs}" ] && echo "{fs}" || exit 2')
+    fake_bin.stub("blockdev", f"echo {size}")
+    fake_bin.stub("mountpoint", f"exit {0 if mounted else 1}")
+    fake_bin.stub("mount", ('if [ "$2" = f2fs ]; then ' + ("exit 32; " if f2fs_fails else "")
+                            + f'cp -a "{old}/." "${{@: -1}}"; fi'))
+    fake_bin.stub("umount")
+    # Whether the copy of the old content was there before the partition was formatted
+    fake_bin.stub("mkfs.ext4", f'[ -f "{keep}" ] && touch "{tmp_path}/kept-before-mkfs"; exit 0')
+    fake_bin.stub("e2fsck", f"exit {fsck}")
+    script = tmp_path / "ctwo-metadata"
+    script.write_text((CTWO / "ctwo-metadata").read_text()
+                      .replace('[ -b "$dev" ]', '[ -e "$dev" ]')
+                      .replace("/proc/filesystems", str(tmp_path / "filesystems"))
+                      .replace("/run/ctwo-metadata", str(tmp_path / "work")))
+    env = fake_bin.env(CTWO_METADATA_DEV=str(dev), CTWO_METADATA_MNT=str(mnt),
+                       CTWO_METADATA_KEEP=str(keep))
+    r = subprocess.run(["bash", str(script)], capture_output=True, text=True, env=env)
+    return r.returncode, r.stderr, mnt, keep
+
+
+def calls(fake_bin, name):
+    return [" ".join(call) for call in fake_bin.calls(name)]
+
+
+def test_metadata_carried_over_from_f2fs_to_ext4(tmp_path, fake_bin):
+    code, err, mnt, keep = metadata(tmp_path, fake_bin)
+    assert code == 0, err
+    dev = tmp_path / "metadata.img"
+    # Read only from the old file system, formatted with 4 KiB blocks, mounted as Android does
+    old, new = calls(fake_bin, "mount")
+    assert old.startswith(f"-t f2fs -o ro {dev} {tmp_path}/work.")
+    assert new == f"-t ext4 -o noatime,nosuid,nodev {dev} {mnt}"
+    # Unmounted after reading, and once more (quietly) on the way out
+    assert calls(fake_bin, "umount") == [old.split()[-1], "-q " + old.split()[-1]]
+    assert calls(fake_bin, "mkfs.ext4") == [f"-q -F -b 4096 -L metadata -m 0 {dev}"]
+    # The container's files with their content and modes
+    assert (mnt / "password_slots" / "slot_map").read_text() == "0=1000\n"
+    assert oct((mnt / "password_slots" / "slot_map").stat().st_mode & 0o777) == "0o600"
+    assert oct((mnt / "vold" / "metadata_encryption").stat().st_mode & 0o777) == "0o700"
+    assert (mnt / "vold/metadata_encryption/key/secdiscardable").read_bytes() == b"\1" * 16
+    # The old content kept, for root only, and before the partition was formatted
+    assert (tmp_path / "kept-before-mkfs").exists()
+    assert oct(keep.stat().st_mode & 0o777) == "0o600"
+    assert "./password_slots/slot_map" in subprocess_tar_list(keep)
+    assert "now ext4 with its content" in err
+    # Nothing left in /run
+    assert not list(tmp_path.glob("work.*"))
+
+
+def subprocess_tar_list(tar):
+    import subprocess
+    return subprocess.run(["tar", "-tf", str(tar)], capture_output=True, text=True,
+                          check=True).stdout.splitlines()
+
+
+def test_metadata_carries_extended_attributes_and_acls():
+    """The SELinux labels of the container's files are extended attributes (security.selinux)."""
+    text = (CTWO / "ctwo-metadata").read_text()
+    assert 'tar_opts=(--xattrs "--xattrs-include=*" --acls --numeric-owner)' in text
+    assert text.count('"${tar_opts[@]}"') == 2
+
+
+def test_metadata_without_f2fs_in_the_kernel_becomes_an_empty_ext4(tmp_path, fake_bin):
+    code, err, mnt, keep = metadata(tmp_path, fake_bin, kernel_f2fs=False)
+    assert code == 0, err
+    assert len(calls(fake_bin, "mkfs.ext4")) == 1
+    assert [c for c in calls(fake_bin, "mount") if c.startswith("-t f2fs")] == []
+    assert not keep.exists() and list(mnt.iterdir()) == []
+    assert "was f2fs, now an empty ext4" in err
+
+
+def test_metadata_without_a_file_system_becomes_an_empty_ext4(tmp_path, fake_bin):
+    code, err, _, keep = metadata(tmp_path, fake_bin, fs="")
+    assert code == 0 and "was empty, now an empty ext4" in err and not keep.exists()
+
+
+@pytest.mark.parametrize("fsck, warned", [(0, False), (1, False), (4, True)])
+def test_metadata_on_ext4_checked_and_mounted_only(tmp_path, fake_bin, fsck, warned):
+    code, err, mnt, keep = metadata(tmp_path, fake_bin, fs="ext4", fsck=fsck)
+    assert code == 0
+    dev = tmp_path / "metadata.img"
+    assert calls(fake_bin, "e2fsck") == [f"-p {dev}"]
+    assert calls(fake_bin, "mount") == [f"-t ext4 -o noatime,nosuid,nodev {dev} {mnt}"]
+    assert calls(fake_bin, "mkfs.ext4") == [] and not keep.exists()
+    assert ("could not repair" in err) == warned
+
+
+def test_metadata_mounted_already_left_alone(tmp_path, fake_bin):
+    code, _, _, _ = metadata(tmp_path, fake_bin, mounted=True)
+    assert code == 0 and calls(fake_bin, "blkid") == [] and calls(fake_bin, "mount") == []
+
+
+def test_metadata_without_the_partition_does_nothing(tmp_path, fake_bin):
+    code, _, _, _ = metadata(tmp_path, fake_bin, device=False)
+    assert code == 0 and calls(fake_bin, "mountpoint") == [] and calls(fake_bin, "mount") == []
+
+
+def test_metadata_never_formats_a_large_partition(tmp_path, fake_bin):
+    code, err, _, _ = metadata(tmp_path, fake_bin, size=512 << 20)
+    assert code == 1 and "left as it is" in err
+    assert calls(fake_bin, "mkfs.ext4") == [] and calls(fake_bin, "mount") == []
+
+
+def test_metadata_stays_f2fs_when_it_cannot_be_read(tmp_path, fake_bin):
+    code, _, _, keep = metadata(tmp_path, fake_bin, f2fs_fails=True)
+    assert code != 0 and calls(fake_bin, "mkfs.ext4") == [] and not keep.exists()
+    assert not list(tmp_path.glob("work.*"))
+
+
+def test_metadata_stays_f2fs_without_a_copy_of_its_content(tmp_path, fake_bin):
+    (tmp_path / "var").write_text("")  # its directory cannot be made
+    code, _, _, _ = metadata(tmp_path, fake_bin, keep=tmp_path / "var" / "x" / "metadata-f2fs.tar")
+    assert code != 0 and calls(fake_bin, "mkfs.ext4") == []
+
+
+def test_metadata_mounted_before_the_android_partitions():
+    unit = ini(CTWO / "ctwo-metadata.service")
+    assert unit["Unit"]["Before"] == "mount-android-partitions.service"
+    assert set(unit["Unit"]["After"].split()) == {"mount-android-system.service",
+                                                  "systemd-remount-fs.service"}
+    assert unit["Unit"]["DefaultDependencies"] == "no"
+    assert unit["Unit"]["RequiresMountsFor"] == "/var/lib"
+    assert unit["Install"]["WantedBy"] == "mount-android-partitions.service"
+    assert unit["Service"]["ExecStart"] == "/usr/lib/ctwo/ctwo-metadata"
+    assert unit["Service"]["RemainAfterExit"] == "yes"
+    pkgbuild = (CTWO / "PKGBUILD").read_text()
+    assert 'install -Dm755 ctwo-metadata -t "$pkgdir/usr/lib/ctwo"' in pkgbuild
+    assert ('ln -s ../ctwo-metadata.service '
+            '"$pkgdir/usr/lib/systemd/system/mount-android-partitions.service.wants/"' in pkgbuild)

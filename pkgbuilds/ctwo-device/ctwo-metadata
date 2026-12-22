@@ -1,0 +1,57 @@
+#!/bin/bash
+# Android's metadata partition on ext4, mounted before mount-android-partitions, which skips a mount
+# point already mounted. The firmware formats it f2fs, and f2fs is the only reason the kernel would
+# carry that file system: the most kernel CVEs of the Ultra that the Plinius does not have were
+# f2fs's (2026-12-22). The container keeps little there (Gatekeeper's slots, vold's keys, apex and
+# OTA state, a few hundred KiB).
+# Converted once: while the kernel still reads f2fs, the content is carried over with owners,
+# modes, ACLs and extended attributes (the SELinux labels among them) and also kept in
+# /var/lib/ctwo-device/metadata-f2fs.tar (root only) before the partition is formatted; without
+# f2fs it becomes an empty ext4, which the container fills again. Every later boot checks and
+# mounts it only.
+set -euo pipefail
+dev=${CTWO_METADATA_DEV:-/dev/disk/by-partlabel/metadata}
+mnt=${CTWO_METADATA_MNT:-/android/metadata}
+keep=${CTWO_METADATA_KEEP:-/var/lib/ctwo-device/metadata-f2fs.tar}
+# 64 MiB on the Ultra; a larger partition under this name is not the one this was made for
+max=$((256 * 1024 * 1024))
+opts=noatime,nosuid,nodev
+tar_opts=(--xattrs "--xattrs-include=*" --acls --numeric-owner)
+
+[ -b "$dev" ] || exit 0
+mountpoint -q "$mnt" && exit 0
+type=$(blkid -o value -s TYPE "$dev" || true)
+
+if [ "$type" = ext4 ]; then
+	# 1: errors corrected; anything above is left to mount, which refuses a broken file system
+	e2fsck -p "$dev" >/dev/null || [ $? -le 1 ] || echo "ctwo-metadata: e2fsck could not repair $dev" >&2
+	mount -t ext4 -o "$opts" "$dev" "$mnt"
+	exit 0
+fi
+
+size=$(blockdev --getsize64 "$dev")
+if ((size > max)); then
+	echo "ctwo-metadata: $dev holds $size bytes, more than a metadata partition: left as it is" >&2
+	exit 1
+fi
+work=$(mktemp -d /run/ctwo-metadata.XXXXXX)
+trap 'umount -q "$work/old" 2>/dev/null || true; rm -rf "$work"' EXIT
+content=
+if [ "$type" = f2fs ] && grep -qw f2fs /proc/filesystems; then
+	mkdir "$work/old"
+	mount -t f2fs -o ro "$dev" "$work/old"
+	tar -C "$work/old" -cpf "$work/content.tar" "${tar_opts[@]}" .
+	umount "$work/old"
+	content=$work/content.tar
+	# Kept before the partition is formatted; without that copy it stays f2fs
+	mkdir -p "${keep%/*}"
+	install -m 0600 "$content" "$keep"
+fi
+mkfs.ext4 -q -F -b 4096 -L metadata -m 0 "$dev"
+mount -t ext4 -o "$opts" "$dev" "$mnt"
+if [ -n "$content" ]; then
+	tar -C "$mnt" -xpf "$content" "${tar_opts[@]}"
+	echo "ctwo-metadata: $dev was f2fs, now ext4 with its content (kept in $keep)" >&2
+else
+	echo "ctwo-metadata: $dev was ${type:-empty}, now an empty ext4" >&2
+fi
