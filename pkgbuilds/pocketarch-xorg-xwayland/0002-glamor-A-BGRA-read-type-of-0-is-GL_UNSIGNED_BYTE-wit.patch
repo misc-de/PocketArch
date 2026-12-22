@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 18:40:54 +0100
+Subject: [PATCH] glamor: A BGRA read type of 0 is GL_UNSIGNED_BYTE with
+ GL_EXT_read_format_bgra
+
+Qualcomm's Adreno reports GL_BGRA as the read format of a BGRA
+framebuffer but 0 as its type, so glamor kept depth 24 and 32 as
+textures only ("Implementation returned 0x80e1/0x0 read format/type")
+and drew them in software. The driver reads such a framebuffer back as
+BGRA/GL_UNSIGNED_BYTE correctly, which GL_EXT_read_format_bgra allows
+whatever the implementation's read type is.
+---
+ glamor/glamor.c | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/glamor/glamor.c b/glamor/glamor.c
+index 8f96ef3..4df07f6 100644
+--- a/glamor/glamor.c
++++ b/glamor/glamor.c
+@@ -490,6 +490,14 @@ glamor_add_format(ScreenPtr screen, int depth, CARD32 render_format,
+         if (!texture_only) {
+             glGetIntegerv(GL_IMPLEMENTATION_COLOR_READ_FORMAT, &read_format);
+             glGetIntegerv(GL_IMPLEMENTATION_COLOR_READ_TYPE, &read_type);
++            /* Qualcomm's Adreno answers 0 for the type of a BGRA framebuffer
++             * while it reads it back as BGRA/GL_UNSIGNED_BYTE, which
++             * GL_EXT_read_format_bgra lets glReadPixels take anyway.
++             */
++            if (read_type == 0 && read_format == format &&
++                format == GL_BGRA && type == GL_UNSIGNED_BYTE &&
++                epoxy_has_gl_extension("GL_EXT_read_format_bgra"))
++                read_type = type;
+         }
+ 
+         glDeleteTextures(1, &tex);

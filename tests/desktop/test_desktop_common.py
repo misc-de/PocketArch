@@ -852,11 +852,13 @@ def test_find_session_labwc_runs_nested(desk, fake_bin, monkeypatch):
     assert found["exec"] == "labwc -s 'waybar -c /usr/share/plinius-desktop/labwc/waybar.jsonc'"
     assert (found["wayland"], found["window"], found["desktop_names"]) == (True, "labwc", "labwc:wlroots")
     assert found["env"]["LABWC_UPDATE_ACTIVATION_ENV"] == "0"
-    assert found["env"]["WLR_RENDERER"] == "pixman"
+    # On the GPU, its apps' gralloc buffers taken over the EGL display
+    assert found["env"]["WLR_RENDERER"] == "gles2"
+    assert found["env"]["WLR_EGL_BIND_WAYLAND_DISPLAY"] == "1"
     # A copy down to its environment: the caller cannot change the next one
-    found["env"]["WLR_RENDERER"] = "gles2"
-    assert desk.find_session("labwc")["env"]["WLR_RENDERER"] == "pixman"
-    assert desk.SOFTWARE_ENV["WLR_RENDERER"] == "pixman"
+    found["env"]["WLR_RENDERER"] = "pixman"
+    assert desk.find_session("labwc")["env"]["WLR_RENDERER"] == "gles2"
+    assert desk.GPU_ENV["WLR_RENDERER"] == "gles2"
 
 
 def test_find_session_labwc_not_installed(desk, tmp_path, monkeypatch):
@@ -880,7 +882,9 @@ def test_find_session_sway_runs_nested_with_a_copy_of_its_defaults(desk, sway):
     assert found["exec"] == f"sway -c {desk.SWAY_CONFIG}" and found["config"] == desk.SWAY_CONFIG
     assert desk.SWAY_CONFIG.startswith(desk.SCREEN_DIR + "/")
     assert (found["wayland"], found["window"], found["desktop_names"]) == (True, "wlroots", "sway")
-    assert found["env"] == desk.SOFTWARE_ENV and "LABWC_UPDATE_ACTIVATION_ENV" not in found["env"]
+    assert found["env"] == desk.GPU_ENV and "LABWC_UPDATE_ACTIVATION_ENV" not in found["env"]
+    assert desk.GPU_ENV == {"WLR_BACKENDS": "wayland", "WLR_RENDERER": "gles2",
+                            "WLR_EGL_BIND_WAYLAND_DISPLAY": "1"}
 
 
 def test_find_session_sway_without_its_defaults(desk, sway):

@@ -1,6 +1,6 @@
 # hybris-gbm: GBM to Android pixel formats, which fd of a gralloc handle is the dma-buf (from
-# fdinfo: exp_name and size), stride in bytes, finding a buffer again by its dma-buf, and the
-# double-buffered surface. libhybris' gralloc functions are fakes in the harness; fdinfo is read
+# fdinfo: exp_name and size), stride in bytes, finding a buffer again by its dma-buf, its gralloc
+# handle for android_wlegl, and the double-buffered surface. libhybris' gralloc functions are fakes in the harness; fdinfo is read
 # from files in tmp instead of /proc/self.
 
 import functools
@@ -68,16 +68,16 @@ EGLBoolean eglplatformcommon_eglHybrisUnlockNativeBuffer(EGLClientBuffer b)
 {
 	return EGL_TRUE;
 }
-EGLBoolean eglplatformcommon_eglHybrisGetNativeBufferInfo(EGLClientBuffer b, int *num_ints, int *num_fds)
+void eglplatformcommon_eglHybrisGetNativeBufferInfo(EGLClientBuffer b, int *num_ints, int *num_fds)
 {
 	*num_ints = 20;
-	*num_fds = fail_info ? 9 : 3;
-	return EGL_TRUE;
+	*num_fds = fail_info == 1 ? 9 : fail_info == 2 ? -1 : 3;
 }
-EGLBoolean eglplatformcommon_eglHybrisSerializeNativeBuffer(EGLClientBuffer b, int *ints, int *fds)
+void eglplatformcommon_eglHybrisSerializeNativeBuffer(EGLClientBuffer b, int *ints, int *fds)
 {
 	memcpy(fds, fake_fds, sizeof fake_fds);
-	return EGL_TRUE;
+	for (int i = 0; i < 20; i++)
+		ints[i] = 100 + i;
 }
 
 static void fdinfo(int fd, const char *text)
@@ -112,6 +112,38 @@ int main(int argc, char **argv)
 			fake_stride = atoi(a + 7);
 		} else if (!strcmp(a, "bad-info")) {
 			fail_info = 1;
+		} else if (!strcmp(a, "negative-info")) {
+			fail_info = 2;
+		} else if (!strncmp(a, "handle:", 7)) {
+			/* handle:W,H,FORMAT,MAX_FDS,MAX_INTS: a buffer's handle, looked up by a dup of its
+			 * dma-buf (as another process's fd would be), into arrays of that many entries;
+			 * then with a handle of too many fds, and after the buffer is freed */
+			unsigned w, h, f;
+			int max_fds, max_ints;
+			sscanf(a + 7, "%u,%u,%x,%d,%d", &w, &h, &f, &max_fds, &max_ints);
+			struct hybris_bo *bo = alloc_bo(NULL, w, h, f);
+			if (!bo) {
+				printf("handle=no-buffer\n");
+				continue;
+			}
+			int other = dup(fake_fds[1]), info[5] = {0}, fds[8], ints[128];
+			int n_fds = max_fds, n_ints = max_ints;
+			int ret = hybris_gbm_buffer_handle(other, info, fds, &n_fds, ints, &n_ints);
+			printf("handle=%d info=%d,%d,%d,%d,0x%x fds=%d ints=%d\n", ret, info[0], info[1], info[2],
+			       info[3], info[4], n_fds, n_ints);
+			if (ret == 0)
+				printf("handle-fds=%d,%d,%d ints=%d..%d\n", fds[0] == fake_fds[0], fds[1] == fake_fds[1],
+				       fds[2] == fake_fds[2], ints[0], ints[n_ints - 1]);
+			n_fds = 8, n_ints = 128;
+			fail_info = 1;
+			printf("handle-too-many-fds=%d\n", hybris_gbm_buffer_handle(other, info, fds, &n_fds, ints, &n_ints));
+			fail_info = 2;
+			printf("handle-negative=%d\n", hybris_gbm_buffer_handle(other, info, fds, &n_fds, ints, &n_ints));
+			fail_info = 0;
+			free_bo(bo);
+			printf("handle-freed=%d\n", hybris_gbm_buffer_handle(other, info, fds, &n_fds, ints, &n_ints));
+			close(other);
+			printf("handle-bad-fd=%d\n", hybris_gbm_buffer_handle(-1, info, fds, &n_fds, ints, &n_ints));
 		} else if (!strncmp(a, "alloc:", 6)) {
 			unsigned w, h, f;
 			sscanf(a + 6, "%u,%u,%x", &w, &h, &f);
@@ -218,6 +250,35 @@ def test_alloc_with_too_many_fds_fails_cleanly(built):
     assert kv(out)["alloc"] == "failed created=1 released=1"
 
 
+def test_alloc_with_a_negative_count_fails_cleanly(built):
+    out = built(f"dmabuf-size:{10**9}", "negative-info", "alloc:16,16,34325258").stdout
+    assert kv(out)["alloc"] == "failed created=1 released=1"
+
+
+def test_buffer_handle_for_android_wlegl(built):
+    # What android_wlegl.create_buffer needs: size, stride in pixels, Android format, usage, and
+    # the handle's fds and ints as gralloc gave them
+    out = built(f"dmabuf-size:{1088 * 2400 * 4}", "handle:1080,2400,34325258,8,128").stdout
+    k = kv(out)
+    assert k["handle"] == "0 info=1080,2400,1088,5,0xb22 fds=3 ints=20"
+    assert k["handle-fds"] == "1,1,1 ints=100..119"
+    # A handle larger than taken, a buffer freed meanwhile, an fd that is none: not ours
+    assert k["handle-too-many-fds"] == "-1"
+    assert k["handle-negative"] == "-1"
+    assert k["handle-freed"] == "-1"
+    assert k["handle-bad-fd"] == "-1"
+
+
+@pytest.mark.parametrize("arrays", ["2,128", "8,19"])
+def test_buffer_handle_larger_than_the_arrays(built, arrays):
+    out = built(f"dmabuf-size:{10**9}", f"handle:64,64,34325258,{arrays}").stdout
+    assert kv(out)["handle"].startswith("-1 ")
+
+
+def test_buffer_handle_without_a_buffer(built):
+    assert kv(built("handle:64,64,3231564e,8,128").stdout)["handle"] == "no-buffer"
+
+
 def test_unsupported_format_allocates_nothing(built):
     assert kv(built("alloc:16,16,3231564e").stdout)["alloc"] == "failed created=0 released=0"
 
@@ -270,16 +331,14 @@ EGLBoolean eglplatformcommon_eglHybrisLockNativeBuffer(EGLClientBuffer b, EGLint
 	return lock_ok;
 }
 EGLBoolean eglplatformcommon_eglHybrisUnlockNativeBuffer(EGLClientBuffer b) { unlocked++; return EGL_TRUE; }
-EGLBoolean eglplatformcommon_eglHybrisGetNativeBufferInfo(EGLClientBuffer b, int *num_ints, int *num_fds)
+void eglplatformcommon_eglHybrisGetNativeBufferInfo(EGLClientBuffer b, int *num_ints, int *num_fds)
 {
 	*num_ints = 4;
 	*num_fds = 3;
-	return EGL_TRUE;
 }
-EGLBoolean eglplatformcommon_eglHybrisSerializeNativeBuffer(EGLClientBuffer b, int *ints, int *out)
+void eglplatformcommon_eglHybrisSerializeNativeBuffer(EGLClientBuffer b, int *ints, int *out)
 {
 	memcpy(out, fds, sizeof fds);
-	return EGL_TRUE;
 }
 
 static void fdinfo(int fd, const char *text)
@@ -432,7 +491,7 @@ def test_only_the_entry_points_are_exported(mesa):
     client, exports = mesa
     names = {line.split()[-1] for line in exports.splitlines() if " T " in line}
     names = {n for n in names if not n.startswith(("_", "gcov", "mangle_path"))}
-    assert names == {"gbmint_get_backend", "hybris_gbm_native_buffer"}
+    assert names == {"gbmint_get_backend", "hybris_gbm_native_buffer", "hybris_gbm_buffer_handle"}
 
 
 @pytest.mark.parametrize("kind", ["bo", "bo-modifiers"])

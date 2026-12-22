@@ -1,0 +1,94 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+# Based on Arch's xorg-xwayland (AndyRTR <andyrtr@archlinux.org>)
+
+# Xwayland for an X session (XFCE) on a monitor at the phone's port (pocketarch-desktop), with
+# glamor on the GPU through libhybris: its OpenGL ES on Qualcomm's Adreno, and its buffers to
+# phoc as gralloc handles. Nothing changes where glamor ran before.
+pkgname=pocketarch-xorg-xwayland
+pkgver=26.1.0
+pkgrel=1
+arch=('aarch64')
+# As Arch's xorg-xwayland
+license=(
+    LicenseRef-Adobe-Display-PostScript
+    BSD-3-Clause
+    LicenseRef-DEC-3-Clause
+    HPND
+    LicenseRef-HPND-sell-MIT-disclaimer-xserver
+    HPND-sell-variant
+    ICU
+    ISC
+    MIT
+    MIT-open-group
+    NTP
+    SGI-B-2.0
+    SMLNJ
+    X11
+    X11-distribute-modifications-variant
+)
+groups=('xorg')
+url="https://xorg.freedesktop.org"
+pkgdesc="run X clients under wayland, with glamor on Android drivers through libhybris"
+depends=('nettle' 'libepoxy' 'libxfont2' 'pixman'
+         'xorg-server-common' 'libxcvt' 'mesa'
+         'libglvnd' 'libxau' 'wayland' 'libdrm' 'libtirpc'
+         'libei' 'libxshmfence' 'libdecor' 'glibc')
+makedepends=('meson' 'xorgproto' 'xtrans' 'libxkbfile' 'dbus'
+             'xorg-font-util' 'wayland-protocols' 'mesa-libgl'
+             'systemd')
+# The release archive, pinned by its checksum (Arch checks its signature too)
+source=(https://xorg.freedesktop.org/archive/individual/xserver/xwayland-$pkgver.tar.xz
+        0001-glamor-Take-GL_EXT_texture_border_clamp-on-GLES-too.patch
+        0002-glamor-A-BGRA-read-type-of-0-is-GL_UNSIGNED_BYTE-wit.patch
+        0003-xwayland-glamor-gbm-gralloc-buffers-over-android_wle.patch)
+sha512sums=('fe3a3caedf82d2f7e7f7dc307ea7bb772021f3db5e3d42877839b24c36af4e566bbc79a6aa43c8ec4a01feb2ce29c469f9343beb969a9df4006e22aa3de538f8'
+            '3cf08d4f2a1894461eafdbf7eea53a17a4c45d15e09b4f636225d591761defe7fd5a9c19d8f45e0e612b155c056431a057d2890bedf07aadf735e65c44900dc6'
+            'c2352ac71bae8173c29be5a1903ae3515bdb60bc4d04f504a7a3c61fea8e498e103161912568b52cbe9a2535ba7c730feb8f3f89e0224c62293257d0f13bed6f'
+            '4762acbfde5f7aa3467a16f27eb1b3c485b350cd126b528ec51f7f2bd5ca8744035559f57911df39accf046be552ccd65d8239113d819aa560df75e860b025d9')
+provides=('xorg-server-xwayland' "xorg-xwayland=$pkgver")
+conflicts=('xorg-server-xwayland' 'xorg-xwayland')
+# An update takes pocketarch-xorg-xwayland in place of xorg-xwayland by itself: a plain conflict
+# asks "Remove xorg-xwayland?", which --noconfirm (plinius-pkg) answers with no, and the whole
+# update stops
+replaces=('xorg-server-xwayland' 'xorg-xwayland')
+
+prepare() {
+  cd xwayland-$pkgver
+  # Qualcomm's Adreno lists GL_EXT_texture_border_clamp, not the OES one glamor asked for
+  patch -Np1 -i ../0001-glamor-Take-GL_EXT_texture_border_clamp-on-GLES-too.patch
+  # and answers 0 for the read type of a BGRA framebuffer, which it reads back as
+  # BGRA/GL_UNSIGNED_BYTE: glamor drew depth 24 and 32 in software
+  patch -Np1 -i ../0002-glamor-A-BGRA-read-type-of-0-is-GL_UNSIGNED_BYTE-wit.patch
+  # glamor's buffers go to phoc as gralloc handles of hybris-gbm when phoc offers android_wlegl:
+  # Adreno imports no RGB dma-bufs
+  patch -Np1 -i ../0003-xwayland-glamor-gbm-gralloc-buffers-over-android_wle.patch
+}
+
+build() {
+  arch-meson xwayland-$pkgver build \
+    -D ipv6=true \
+    -D xvfb=false \
+    -D xdmcp=false \
+    -D xcsecurity=true \
+    -D dri3=true \
+    -D glamor=true \
+    -D libdecor=true \
+    -D xkb_dir=/usr/share/X11/xkb \
+    -D xkb_output_dir=/var/lib/xkb
+
+  # Print config
+  meson configure build
+  ninja -C build
+}
+
+package() {
+
+  DESTDIR="${pkgdir}" ninja -C build install
+  # xorg-server-common file /usr/lib/xorg/protocol.txt
+  rm "${pkgdir}"/usr/lib/xorg/protocol.txt
+  rmdir "${pkgdir}"/usr/lib/xorg
+  rm "${pkgdir}"/usr/share/man/man1/Xserver.1
+
+  # license
+  install -m644 -Dt "${pkgdir}/usr/share/licenses/${pkgname}" xwayland-$pkgver/COPYING
+}

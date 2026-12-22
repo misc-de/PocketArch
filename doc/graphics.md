@@ -86,6 +86,9 @@ is based on FuriLabs' libgbm-hybris and differs from it in these points (`hybris
   import it (patch 0002).
 - gralloc is initialised by the backend; functions without an `EGLDisplay` are called in
   `libhybris-eglplatformcommon` directly, because glvnd has no vendor to send them to.
+- `hybris_gbm_buffer_handle()` gives the gralloc handle behind a buffer's dma-buf (its fds and
+  ints, width, height, stride, Android format, usage), for a compositor nested in phoc that hands
+  its frames over through `android_wlegl` (below).
 
 `HYBRIS_GBM_DEBUG=1` logs what the backend does.
 
@@ -140,6 +143,17 @@ privileged globals are on [confinement.md](confinement.md#privileged-wayland-glo
   (patches 0062 for wlroots, 0063 for phoc; libhybris 0009): clients of libhybris then hand their
   gralloc buffers over through `android_wlegl`, and the GLES2 renderer imports them as Android
   native buffers. The Plinius stays on dma-bufs, which Mali imports.
+- **Desktops on a monitor.** GNOME's shell, labwc, Sway and Xwayland (XFCE) run nested in a
+  window of phoc's and draw on the GPU as well. Their frames are buffers of `hybris-gbm`; phoc on
+  Adreno could not import their dma-bufs, so `pocketarch-wlroots0.20` (patch 0005, for labwc and
+  Sway) and `pocketarch-xorg-xwayland` (0003) send the gralloc handle behind each one over
+  `android_wlegl` when phoc offers it, and the dma-buf otherwise. `pocketarch-desktop` starts
+  labwc and Sway with `WLR_RENDERER=gles2` and `WLR_EGL_BIND_WAYLAND_DISPLAY=1`, which binds their
+  display to the EGL display (0004), so that their own clients reach them the same way; a renderer
+  made after a GPU reset takes their buffers over. Xwayland runs with `-glamor es`: Adreno has no
+  desktop OpenGL, and patches 0001 and 0002 let glamor take `GL_EXT_texture_border_clamp` and the
+  read type 0 Adreno reports for BGRA framebuffers (which it reads back as `GL_UNSIGNED_BYTE`), so
+  depth 24 and 32 are drawn by the GPU. GNOME's shell draws through `pocketarch-mutter`.
 - **Outputs turned off in `phoc.ini`.** Qualcomm's display driver lists two writeback connectors,
   `Virtual-1` and `Virtual-2`, besides the Edge 50 Ultra's panel; no picture leaves them, and
   `ctwo-device`'s `phoc.ini` turns them off. Patch 0064 keeps an output turned off at start out of

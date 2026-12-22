@@ -1,0 +1,362 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 18:41:53 +0100
+Subject: [PATCH] xwayland/glamor-gbm: gralloc buffers over android_wlegl
+
+A compositor on Qualcomm's Adreno through libhybris (phoc with
+android-wlegl) cannot import glamor's dma-bufs: the driver takes dma-bufs
+in YUV formats only, and every frame failed with "Failed to upload
+buffer". When the compositor offers android_wlegl, a buffer of the GBM
+backend hybris_gbm goes there as the gralloc handle behind its dma-buf
+(hybris_gbm_buffer_handle()), as libhybris' own Wayland clients hand
+over theirs. Other buffers, and every buffer when the compositor has no
+android_wlegl, go as before.
+
+The protocol is libhybris' wayland-android.xml.
+---
+ hw/xwayland/android-wlegl.xml     | 127 ++++++++++++++++++++++++++++++
+ hw/xwayland/meson.build           |   3 +
+ hw/xwayland/xwayland-glamor-gbm.c | 112 +++++++++++++++++++++++++-
+ hw/xwayland/xwayland-glamor.c     |   2 +
+ hw/xwayland/xwayland-glamor.h     |   2 +
+ 5 files changed, 245 insertions(+), 1 deletion(-)
+ create mode 100644 hw/xwayland/android-wlegl.xml
+
+diff --git a/hw/xwayland/android-wlegl.xml b/hw/xwayland/android-wlegl.xml
+new file mode 100644
+index 0000000..24ef780
+--- /dev/null
++++ b/hw/xwayland/android-wlegl.xml
+@@ -0,0 +1,127 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<protocol name="android">
++
++  <copyright>
++    Copyright © 2012 Collabora, Ltd.
++
++    Permission to use, copy, modify, distribute, and sell this
++    software and its documentation for any purpose is hereby granted
++    without fee, provided that the above copyright notice appear in
++    all copies and that both that copyright notice and this permission
++    notice appear in supporting documentation, and that the name of
++    the copyright holders not be used in advertising or publicity
++    pertaining to distribution of the software without specific,
++    written prior permission.  The copyright holders make no
++    representations about the suitability of this software for any
++    purpose.  It is provided "as is" without express or implied
++    warranty.
++
++    THE COPYRIGHT HOLDERS DISCLAIM ALL WARRANTIES WITH REGARD TO THIS
++    SOFTWARE, INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND
++    FITNESS, IN NO EVENT SHALL THE COPYRIGHT HOLDERS BE LIABLE FOR ANY
++    SPECIAL, INDIRECT OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
++    WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN
++    AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
++    ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
++    THIS SOFTWARE.
++  </copyright>
++
++  <interface name="android_wlegl" version="2">
++    <description summary="Android EGL graphics buffer support">
++      Interface used in the Android wrapper libEGL to share
++      graphics buffers between the server and the client.
++    </description>
++
++    <enum name="error">
++      <entry name="bad_handle" value="0" />
++      <entry name="bad_value" value="1" />
++    </enum>
++
++    <request name="create_handle">
++      <description summary="Create an Android native_handle_t object">
++        This creator method initialises the native_handle_t object
++        with everything except the file descriptors, which have to be
++        submitted separately.
++      </description>
++
++      <arg name="id" type="new_id" interface="android_wlegl_handle" />
++      <arg name="num_fds" type="int" />
++      <arg name="ints" type="array" summary="an array of int32_t" />
++    </request>
++
++    <request name="create_buffer">
++      <description summary="Create a wl_buffer from the native handle">
++        Pass the Android native_handle_t to the server and attach it
++        to the new wl_buffer object.
++
++        The android_wlegl_handle object must be destroyed immediately
++        after this request.
++      </description>
++
++      <arg name="id" type="new_id" interface="wl_buffer" />
++      <arg name="width" type="int" />
++      <arg name="height" type="int" />
++      <arg name="stride" type="int" />
++      <arg name="format" type="int" />
++      <arg name="usage" type="int" />
++      <arg name="native_handle" type="object" interface="android_wlegl_handle" />
++    </request>
++
++
++    <request name="get_server_buffer_handle" since="2">
++        <arg name="id" type="new_id" interface="android_wlegl_server_buffer_handle"/>
++        <arg name="width" type="int"/>
++        <arg name="height" type="int"/>
++        <arg name="format" type="int"/>
++        <arg name="usage" type="int"/>
++    </request>
++
++  </interface>
++
++  <interface name="android_wlegl_handle" version="1">
++    <description summary="An Android native_handle_t object">
++      The Android native_handle_t is a semi-opaque object, that
++      contains an EGL implementation specific number of int32
++      values and file descriptors.
++
++      We cannot send a variable size array of file descriptors
++      over the Wayland protocol, so we send them one by one.
++    </description>
++
++    <enum name="error">
++      <entry name="too_many_fds" value="0" />
++    </enum>
++
++    <request name="add_fd">
++      <arg name="fd" type="fd" />
++    </request>
++
++    <request name="destroy" type="destructor" />
++
++  </interface>
++
++
++  <interface name="android_wlegl_server_buffer_handle" version="1">
++      <description summary="a server allocated buffer">
++          On creation a server_side_buffer object will immediately send
++          the "buffer_fd" and "buffer_ints" events needed by the client to
++          reference the gralloc buffer, followed by the "buffer" event carrying
++          the wl_buffer object.
++      </description>
++      <event name="buffer_fd">
++          <arg name="fd" type="fd"/>
++      </event>
++      <event name="buffer_ints">
++          <arg name="ints" type="array"/>
++      </event>
++      <event name="buffer">
++          <description summary="the wl_buffer">
++              This event will be sent after the ints and all the fds have been sent
++          </description>
++          <arg name="buffer" type="new_id" interface="wl_buffer"/>
++          <arg name="format" type="int"/>
++          <arg name="stride" type="int"/>
++      </event>
++  </interface>
++
++</protocol>
+diff --git a/hw/xwayland/meson.build b/hw/xwayland/meson.build
+index 5855aca..48fe748 100644
+--- a/hw/xwayland/meson.build
++++ b/hw/xwayland/meson.build
+@@ -124,6 +124,9 @@ if build_xwayland_glamor
+ 
+     srcs += client_header.process('drm.xml')
+     srcs += code.process('drm.xml')
++    # libhybris' protocol: gralloc buffers for a compositor on Qualcomm's Adreno
++    srcs += client_header.process('android-wlegl.xml')
++    srcs += code.process('android-wlegl.xml')
+     xwayland_dep += gbm_dep
+     xwayland_glamor += glamor
+ endif
+diff --git a/hw/xwayland/xwayland-glamor-gbm.c b/hw/xwayland/xwayland-glamor-gbm.c
+index bd11c8b..797df88 100644
+--- a/hw/xwayland/xwayland-glamor-gbm.c
++++ b/hw/xwayland/xwayland-glamor-gbm.c
+@@ -30,6 +30,8 @@
+ 
+ #include <xwayland-config.h>
+ 
++#include <dlfcn.h>
++#include <link.h>
+ #include <fcntl.h>
+ #include <errno.h>
+ #include <poll.h>
+@@ -53,6 +55,7 @@
+ #include <glamor.h>
+ #include <glamor_context.h>
+ #include <dri3.h>
++#include "android-wlegl-client-protocol.h"
+ #include "drm-client-protocol.h"
+ 
+ #include "xwayland-glamor.h"
+@@ -79,6 +82,9 @@ struct xwl_gbm_private {
+     /* Set if wl_drm is available */
+     struct wl_drm *drm;
+     uint32_t capabilities;
++
++    /* Set if the compositor takes gralloc buffers (libhybris' android_wlegl) */
++    struct android_wlegl *android_wlegl;
+ };
+ 
+ struct xwl_pixmap {
+@@ -524,6 +530,91 @@ init_buffer_params_fallback(struct xwl_pixmap *xwl_pixmap,
+     return TRUE;
+ }
+ 
++/*
++ * A buffer of the GBM backend hybris_gbm (gralloc through libhybris) goes to a
++ * compositor that offers android_wlegl as the gralloc handle behind its
++ * dma-buf: Qualcomm's Adreno imports dma-bufs in YUV formats only, so the
++ * compositor could not show the dma-buf. hybris_gbm has
++ * hybris_gbm_buffer_handle() for this; libgbm may load it with RTLD_LOCAL, so
++ * when the symbol is not global it is looked up in a loaded *_gbm.so.
++ */
++typedef int (*hybris_gbm_buffer_handle_fn)(int fd, int info[5], int *fds,
++                                           int *num_fds, int *ints,
++                                           int *num_ints);
++
++#define WLEGL_MAX_FDS 8
++#define WLEGL_MAX_INTS 128
++
++static int
++find_gbm_backend(struct dl_phdr_info *info, size_t size, void *data)
++{
++    const char *name = info->dlpi_name;
++    size_t len = name ? strlen(name) : 0;
++    void *lib;
++
++    if (len < 7 || strcmp(name + len - 7, "_gbm.so") != 0)
++        return 0;
++    lib = dlopen(name, RTLD_NOW | RTLD_NOLOAD);
++    if (!lib)
++        return 0;
++    *(hybris_gbm_buffer_handle_fn *) data =
++        (hybris_gbm_buffer_handle_fn) dlsym(lib, "hybris_gbm_buffer_handle");
++    dlclose(lib);
++    return *(hybris_gbm_buffer_handle_fn *) data != NULL;
++}
++
++static hybris_gbm_buffer_handle_fn
++get_hybris_gbm_buffer_handle(void)
++{
++    /* Kept once found: the backend stays loaded while its buffers live */
++    static hybris_gbm_buffer_handle_fn fn = NULL;
++
++    if (!fn)
++        fn = (hybris_gbm_buffer_handle_fn) dlsym(RTLD_DEFAULT,
++                                                 "hybris_gbm_buffer_handle");
++    if (!fn)
++        dl_iterate_phdr(find_gbm_backend, &fn);
++    return fn;
++}
++
++static struct wl_buffer *
++xwl_glamor_android_wlegl_buffer(struct xwl_gbm_private *xwl_gbm, int fd)
++{
++    hybris_gbm_buffer_handle_fn buffer_handle = get_hybris_gbm_buffer_handle();
++    /* width, height, stride in pixels, Android format, usage */
++    int info[5], fds[WLEGL_MAX_FDS], ints[WLEGL_MAX_INTS];
++    int num_fds = WLEGL_MAX_FDS, num_ints = WLEGL_MAX_INTS;
++    struct android_wlegl_handle *handle;
++    struct wl_buffer *buffer;
++    struct wl_array ints_array;
++    void *data;
++    int i;
++
++    if (!buffer_handle ||
++        buffer_handle(fd, info, fds, &num_fds, ints, &num_ints) != 0 ||
++        num_ints <= 0)
++        return NULL;
++
++    wl_array_init(&ints_array);
++    data = wl_array_add(&ints_array, num_ints * sizeof(int));
++    if (!data) {
++        wl_array_release(&ints_array);
++        return NULL;
++    }
++    memcpy(data, ints, num_ints * sizeof(int));
++    handle = android_wlegl_create_handle(xwl_gbm->android_wlegl, num_fds,
++                                         &ints_array);
++    wl_array_release(&ints_array);
++    /* The fds stay the buffer's; libwayland sends copies */
++    for (i = 0; i < num_fds; i++)
++        android_wlegl_handle_add_fd(handle, fds[i]);
++    buffer = android_wlegl_create_buffer(xwl_gbm->android_wlegl,
++                                         info[0], info[1], info[2], info[3],
++                                         info[4], handle);
++    android_wlegl_handle_destroy(handle);
++    return buffer;
++}
++
+ struct wl_buffer *
+ xwl_glamor_pixmap_get_wl_buffer(PixmapPtr pixmap)
+ {
+@@ -574,7 +665,13 @@ xwl_glamor_pixmap_get_wl_buffer(PixmapPtr pixmap)
+             return NULL;
+     }
+ 
+-    if (xwl_screen->dmabuf &&
++    if (xwl_gbm->android_wlegl && num_planes == 1)
++        xwl_pixmap->buffer = xwl_glamor_android_wlegl_buffer(xwl_gbm,
++                                                             prime_fds[0]);
++
++    if (xwl_pixmap->buffer) {
++        /* handed over as a gralloc handle */
++    } else if (xwl_screen->dmabuf &&
+         xwl_glamor_is_modifier_supported(xwl_screen, format, modifier)) {
+         struct zwp_linux_buffer_params_v1 *params;
+ 
+@@ -629,6 +726,8 @@ xwl_glamor_gbm_cleanup(struct xwl_screen *xwl_screen)
+         close(xwl_gbm->drm_fd);
+     if (xwl_gbm->drm)
+         wl_drm_destroy(xwl_gbm->drm);
++    if (xwl_gbm->android_wlegl)
++        android_wlegl_destroy(xwl_gbm->android_wlegl);
+     if (xwl_gbm->gbm)
+         gbm_device_destroy(xwl_gbm->gbm);
+     if (xwl_screen->explicit_sync)
+@@ -1342,6 +1441,17 @@ xwl_screen_set_drm_interface(struct xwl_screen *xwl_screen,
+     return TRUE;
+ }
+ 
++Bool
++xwl_screen_set_android_wlegl_interface(struct xwl_screen *xwl_screen,
++                                       uint32_t id, uint32_t version)
++{
++    struct xwl_gbm_private *xwl_gbm = xwl_gbm_get(xwl_screen);
++
++    xwl_gbm->android_wlegl =
++        wl_registry_bind(xwl_screen->registry, id, &android_wlegl_interface, 1);
++    return TRUE;
++}
++
+ Bool
+ xwl_screen_set_syncobj_interface(struct xwl_screen *xwl_screen,
+                                  uint32_t id, uint32_t version)
+diff --git a/hw/xwayland/xwayland-glamor.c b/hw/xwayland/xwayland-glamor.c
+index b7f98d3..397c5b0 100644
+--- a/hw/xwayland/xwayland-glamor.c
++++ b/hw/xwayland/xwayland-glamor.c
+@@ -123,6 +123,8 @@ xwl_glamor_init_wl_registry(struct xwl_screen *xwl_screen,
+         xwl_screen_set_dmabuf_interface(xwl_screen, id, version);
+     else if (strcmp(interface, wp_linux_drm_syncobj_manager_v1_interface.name) == 0)
+         xwl_screen_set_syncobj_interface(xwl_screen, id, version);
++    else if (strcmp(interface, "android_wlegl") == 0)
++        xwl_screen_set_android_wlegl_interface(xwl_screen, id, version);
+ }
+ 
+ static Bool
+diff --git a/hw/xwayland/xwayland-glamor.h b/hw/xwayland/xwayland-glamor.h
+index ef312a8..3099223 100644
+--- a/hw/xwayland/xwayland-glamor.h
++++ b/hw/xwayland/xwayland-glamor.h
+@@ -50,6 +50,8 @@ Bool xwl_glamor_init(struct xwl_screen *xwl_screen);
+ 
+ Bool xwl_screen_set_drm_interface(struct xwl_screen *xwl_screen,
+                                   uint32_t id, uint32_t version);
++Bool xwl_screen_set_android_wlegl_interface(struct xwl_screen *xwl_screen,
++                                            uint32_t id, uint32_t version);
+ Bool xwl_screen_set_syncobj_interface(struct xwl_screen *xwl_screen,
+                                       uint32_t id, uint32_t version);
+ struct wl_buffer *xwl_glamor_pixmap_get_wl_buffer(PixmapPtr pixmap);

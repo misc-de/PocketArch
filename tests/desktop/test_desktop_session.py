@@ -1302,8 +1302,10 @@ def test_start_x_session_on_the_monitor_only(monitor, mod, monkeypatch):
     monkeypatch.setattr(mod, "hide_autostarts", lambda base, names, dirs: hidden.append((names, dirs)) or base)
     assert monitor.start_x_session(XFCE) is True
     xwayland = monitor.log[0]
-    assert xwayland[0] == "Xwayland" and xwayland[3:] == ["-shm", "-fullscreen", "-output", "DP-1",
-                                                          "-hidpi", "-noreset", "-nolisten", "tcp"]
+    # glamor on OpenGL ES: the phone's driver has no desktop OpenGL, which aborts Xwayland
+    assert xwayland[0] == "Xwayland" and xwayland[3:] == ["-glamor", "es", "-fullscreen", "-output",
+                                                          "DP-1", "-hidpi", "-noreset", "-nolisten",
+                                                          "tcp"]
     assert monitor.log[1] == ["dbus-run-session", "--", "sh", "-c", "startxfce4"]
     # Its programs go to its X server, not to phoc; a group of its own to end it whole
     assert popen.new_session is True
@@ -1409,14 +1411,15 @@ def test_start_nested_session_sway_without_systemd_s_part(monitor, mod, monkeypa
         "bindsym $mod+Return exec $term\n")
     assert not (tmp_path / "screen" / "sway-config.new").exists()
     # In a window of phoc's (with drm Sway stopped: "Unable to create backend", phoc holds the
-    # display), drawn by the processor, its apps by Mesa's software renderer
+    # display), drawn on the GPU through libhybris, its apps too: their gralloc buffers come
+    # over the EGL display
     assert {k: popen.env.get(k) for k in ("WAYLAND_DISPLAY", "WLR_BACKENDS", "WLR_RENDERER",
-                                          "LIBGL_ALWAYS_SOFTWARE",
+                                          "WLR_EGL_BIND_WAYLAND_DISPLAY", "LIBGL_ALWAYS_SOFTWARE",
                                           "__EGL_VENDOR_LIBRARY_FILENAMES", "XDG_CURRENT_DESKTOP",
                                           "DESKTOP_SESSION")} == {
-        "WAYLAND_DISPLAY": "wayland-0", "WLR_BACKENDS": "wayland", "WLR_RENDERER": "pixman",
-        "LIBGL_ALWAYS_SOFTWARE": "1",
-        "__EGL_VENDOR_LIBRARY_FILENAMES": "/usr/share/glvnd/egl_vendor.d/50_mesa.json",
+        "WAYLAND_DISPLAY": "wayland-0", "WLR_BACKENDS": "wayland", "WLR_RENDERER": "gles2",
+        "WLR_EGL_BIND_WAYLAND_DISPLAY": "1", "LIBGL_ALWAYS_SOFTWARE": None,
+        "__EGL_VENDOR_LIBRARY_FILENAMES": "/usr/share/glvnd/egl_vendor.d/10_libhybris.json",
         "XDG_CURRENT_DESKTOP": "sway", "DESKTOP_SESSION": "sway"}
     # The phone's own environment is not changed
     assert "WLR_RENDERER" not in os.environ
@@ -1439,7 +1442,8 @@ def test_start_nested_session_labwc_with_its_bar(monitor, mod, monkeypatch, tmp_
     # It never hands its display to systemd and D-Bus
     assert popen.env["LABWC_UPDATE_ACTIVATION_ENV"] == "0"
     assert popen.env["WLR_BACKENDS"] == "wayland"
-    assert popen.env["WLR_RENDERER"] == "pixman"
+    assert popen.env["WLR_RENDERER"] == "gles2"
+    assert popen.env["WLR_EGL_BIND_WAYLAND_DISPLAY"] == "1"
     assert popen.env["XDG_CURRENT_DESKTOP"] == "labwc:wlroots"
 
 

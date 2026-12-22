@@ -28,7 +28,8 @@ EXTERNAL_PREFIXES = ("DP-", "HDMI-", "DVI-")
 # The phone's own panel
 PANEL_PREFIXES = ("DSI-", "eDP-", "LVDS-")
 # X sessions a monitor may show instead of the bar's desktop (GNOME Settings › Displays lists
-# them), each in a rootful Xwayland of its own on the monitor
+# them), each in a rootful Xwayland of its own on the monitor, drawn with glamor on the GPU
+# (pocketarch-xorg-xwayland)
 XSESSIONS = "/usr/share/xsessions"
 # GNOME has no X session any more: its shell runs nested, in a window of phoc's (mutter-devkit,
 # installed from GNOME Settings › Displays) that is made fullscreen on the monitor
@@ -37,28 +38,27 @@ MUTTER_DEVKIT = "/usr/lib/mutter-devkit"
 GNOME_SESSION = {"name": "gnome", "exec": "gnome-shell --devkit --no-x11",
                  "desktop_names": "GNOME", "wayland": True, "window": "org.gnome.Mutter.Mdk"}
 # labwc and Sway run nested too, each in a window of phoc's (wlroots' Wayland backend: labwc names
-# it "labwc", Sway leaves wlroots' name). They draw with the processor into shared memory, as an
-# X session's Xwayland does: wlroots' renderer on the GPU hands phoc dma-bufs of gralloc, which
-# Adreno does not take (doc/graphics.md). Their apps draw with Mesa's software renderer: such a
-# compositor takes neither dma-bufs nor android_wlegl from libhybris.
+# it "labwc", Sway leaves wlroots' name). They draw on the GPU with wlroots' GLES2 renderer
+# (pocketarch-wlroots0.20): their frames go to phoc as gralloc handles over android_wlegl, as
+# their apps' frames come to them, since Adreno imports no RGB dma-bufs (doc/graphics.md).
+# WLR_EGL_BIND_WAYLAND_DISPLAY lets their apps hand over gralloc buffers.
 # wlroots' Wayland backend by name: the phone's session sets WLR_BACKENDS=drm,libinput for phoc,
 # and with that inherited Sway took the DRM device phoc holds ("Unable to create backend").
-SOFTWARE_ENV = {"WLR_BACKENDS": "wayland", "WLR_RENDERER": "pixman", "LIBGL_ALWAYS_SOFTWARE": "1",
-                "__EGL_VENDOR_LIBRARY_FILENAMES": "/usr/share/glvnd/egl_vendor.d/50_mesa.json"}
+GPU_ENV = {"WLR_BACKENDS": "wayland", "WLR_RENDERER": "gles2", "WLR_EGL_BIND_WAYLAND_DISPLAY": "1"}
 # labwc with its windows in a bar of their own (its menu is a right click on the background).
 # It would hand its display to systemd and D-Bus on a DRM backend only; never from here, the
 # phone's apps would start on the monitor then
 LABWC_BAR = "/usr/share/plinius-desktop/labwc/waybar.jsonc"
 LABWC_SESSION = {"name": "labwc", "exec": f"labwc -s 'waybar -c {LABWC_BAR}'",
                  "desktop_names": "labwc:wlroots", "wayland": True, "window": "labwc",
-                 "env": dict(SOFTWARE_ENV, LABWC_UPDATE_ACTIVATION_ENV="0")}
+                 "env": dict(GPU_ENV, LABWC_UPDATE_ACTIVATION_ENV="0")}
 # Sway with its own defaults, without the files of /etc/sway/config.d: Arch's
 # 50-systemd-user.conf there hands its display to systemd, the phone's apps would start on the
 # monitor. plinius-desktop-session writes that copy before Sway starts
 SWAY_DEFAULTS = "/etc/sway/config"
 SWAY_CONFIG = os.path.join(SCREEN_DIR, "sway-config")
 SWAY_SESSION = {"name": "sway", "exec": f"sway -c {SWAY_CONFIG}", "desktop_names": "sway",
-                "wayland": True, "window": "wlroots", "env": dict(SOFTWARE_ENV),
+                "wayland": True, "window": "wlroots", "env": dict(GPU_ENV),
                 "config": SWAY_CONFIG}
 MONITOR_MODES = ("desktop", "mirror")
 CLIENT_FILE = os.path.join(RUNTIME_DIR, "client")

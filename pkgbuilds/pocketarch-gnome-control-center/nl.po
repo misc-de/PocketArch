@@ -6120,8 +6120,8 @@ msgid "%d × %d, %.0f Hz"
 msgstr "%d × %d, %.0f Hz"
 
 #: cc-plinius-external-display.c
-msgid "Drawn by the processor, slower than Phosh"
-msgstr "Getekend door de processor, trager dan Phosh"
+msgid "Activities overview and dash, as on a computer"
+msgstr "Activiteitenoverzicht en dash, zoals op een computer"
 
 #: cc-plinius-external-display.c
 msgid "Light, with windows as on a computer"

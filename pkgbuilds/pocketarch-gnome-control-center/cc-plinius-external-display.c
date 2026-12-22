@@ -10,7 +10,7 @@
  * - what it shows: a screen of its own, or the phone's screen mirrored (turned and scaled to fit);
  * - the desktop on a screen of its own: Phosh's apps with a taskbar, GNOME's shell (nested in a
  *   window of mutter-devkit, GNOME has no X session), labwc or Sway (nested in a window of
- *   phoc's as well) or an X session found in /usr/share/xsessions (XFCE and whatever else is
+ *   phoc's as well), each drawn on the GPU, or an X session found in /usr/share/xsessions (XFCE and whatever else is
  *   installed). GNOME, labwc, Sway and XFCE are offered also when they are not installed:
  *   choosing one installs it first ("pkexec plinius-pkg install", the PIN).
  * plinius-desktop-session --monitor (pocketarch-desktop) shows what is set, at once; the settings
@@ -79,9 +79,11 @@ static const char *const xfce_packages[] = {
 static const char *const gnome_packages[] = { "gnome-shell", "mutter-devkit", NULL };
 
 /* labwc and Sway with the terminal their defaults open; Sway's also with its background and
- * its program menu. labwc's bar is Waybar, which pocketarch-desktop brings */
-static const char *const labwc_packages[] = { "labwc", "foot", NULL };
-static const char *const sway_packages[] = { "sway", "swaybg", "wmenu", "foot", NULL };
+ * its program menu. labwc's bar is Waybar, which pocketarch-desktop brings. Both with our
+ * wlroots, which hands its window's buffers to phoc as gralloc buffers (android_wlegl): with
+ * ALARM's they could draw only on the processor */
+static const char *const labwc_packages[] = { "labwc", "pocketarch-wlroots0.20", "foot", NULL };
+static const char *const sway_packages[] = { "sway", "pocketarch-wlroots0.20", "swaybg", "wmenu", "foot", NULL };
 
 /* A desktop offered before it is installed: its id (monitor-session), its name, its packages */
 typedef struct {
@@ -384,7 +386,7 @@ fill_sessions (CcPliniusExternalDisplay *self)
     g_ptr_array_set_size (self->session_rows, 0);
 
     add_session_row (self, PHOSH, "Phosh", P_("The phone's apps with a taskbar"), NULL);
-    add_nested_row (self, &gnome_offer, has_gnome, P_("Drawn by the processor, slower than Phosh"));
+    add_nested_row (self, &gnome_offer, has_gnome, P_("Activities overview and dash, as on a computer"));
     add_nested_row (self, &labwc_offer,
                     g_file_test (CC_PLINIUS_LABWC, G_FILE_TEST_IS_EXECUTABLE),
                     P_("Light, with windows as on a computer"));

@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 18:40:54 +0100
+Subject: [PATCH] glamor: Take GL_EXT_texture_border_clamp on GLES too
+
+GL_EXT_texture_border_clamp has the same tokens as
+GL_OES_texture_border_clamp, and OpenGL ES 3.2 has them in its core.
+Qualcomm's Adreno lists only the EXT extension, and glamor refused to
+start on it ("GL_OES_texture_border_clamp required"), falling back to
+software.
+---
+ glamor/glamor.c | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/glamor/glamor.c b/glamor/glamor.c
+index 1f96bc2..8f96ef3 100644
+--- a/glamor/glamor.c
++++ b/glamor/glamor.c
+@@ -721,7 +721,12 @@ glamor_init(ScreenPtr screen, unsigned int flags)
+             goto fail;
+         }
+ 
+-        if (!epoxy_has_gl_extension("GL_OES_texture_border_clamp")) {
++        /* The EXT extension has the same tokens; OpenGL ES 3.2 has them in
++         * its core. Qualcomm's Adreno lists only GL_EXT_texture_border_clamp.
++         */
++        if (!epoxy_has_gl_extension("GL_OES_texture_border_clamp") &&
++            !epoxy_has_gl_extension("GL_EXT_texture_border_clamp") &&
++            epoxy_gl_version() < 32) {
+             ErrorF("GL_OES_texture_border_clamp required\n");
+             goto fail;
+         }

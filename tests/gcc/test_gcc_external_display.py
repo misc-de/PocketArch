@@ -99,8 +99,8 @@ PKG_TOOL = "plinius-pkg"
 XFCE_PACKAGES = ["xfce4-session", "xfwm4", "xfce4-panel", "xfdesktop", "xfce4-settings", "xfconf",
                  "thunar", "tumbler", "xfce4-terminal", "xfce4-appfinder", "agata-gtk-theme"]
 GNOME_PACKAGES = ["gnome-shell", "mutter-devkit"]
-LABWC_PACKAGES = ["labwc", "foot"]
-SWAY_PACKAGES = ["sway", "swaybg", "wmenu", "foot"]
+LABWC_PACKAGES = ["labwc", "pocketarch-wlroots0.20", "foot"]
+SWAY_PACKAGES = ["sway", "pocketarch-wlroots0.20", "swaybg", "wmenu", "foot"]
 LABWC_ROW = ("labwc", "Light, with windows as on a computer")
 SWAY_ROW = ("Sway", "Windows side by side, used with the keyboard")
 XFCE_SESSION = ("[Desktop Entry]\nVersion=1.0\nName=Xfce Session\nName[de]=Xfce-Sitzung\n"
@@ -449,7 +449,7 @@ def test_gnome_installed_is_chosen_at_once(phone):
     phone.pkexec(code=99)
     r = phone.run([click(type="AdwActionRow", text="External Display"), settle(300), dump("page"),
                    click(type="AdwActionRow", text="GNOME"), settle(), call("settings"), dump("chosen")])
-    assert ("GNOME", "Drawn by the processor, slower than Phosh") in rows(r.dump("page"))
+    assert ("GNOME", "Activities overview and dash, as on a computer") in rows(r.dump("page"))
     assert r.value("settings") == ["desktop", "gnome"]
     assert checked(r.dump("chosen")) == ["Own Screen", "GNOME"]
     assert phone.world.fake_bin.calls("pkexec") == []
@@ -470,7 +470,7 @@ def test_gnome_is_installed_when_chosen(phone):
     r = phone.run([click(type="AdwActionRow", text="External Display"), settle(300), click(type="AdwActionRow", text="GNOME"),
                    wait_for(text="Install GNOME?"), dump("question"), call("settings", label="asked"),
                    click(type="GtkButton", text="Install"),
-                   wait_for(subtitle="Drawn by the processor, slower than Phosh", timeout=10000), settle(),
+                   wait_for(subtitle="Activities overview and dash, as on a computer", timeout=10000), settle(),
                    dump("installed"), call("settings", label="done")])
     assert r.dump("question").has(text="GNOME is downloaded from the package server and installed. "
                                         "Then the monitor shows it, the phone keeps Phosh.")

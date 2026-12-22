@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-desktop
 pkgver=0.1
-pkgrel=36
+pkgrel=37
 pkgdesc="A desktop on a monitor at the phone's port, on another computer's screen over VNC or on a TV, in the phone's own session: Phosh stays on the phone"
 arch=(any)
 license=(MIT)
@@ -24,14 +24,18 @@ license=(MIT)
 # plinius-desktop-fullscreen puts its window fullscreen on the monitor through phoc's foreign
 # toplevels, with python-pywayland and modules generated from wlr-protocols (desk_protocol)
 # labwc and Sway on the monitor (0.1-35), installed from GNOME Settings › Displays: nested in a
-# window of phoc's as GNOME's shell, drawn by the processor (pixman, Mesa's software renderer for
-# their apps); labwc with a bar of its own (labwc-waybar.jsonc), Sway with its defaults but
-# without /etc/sway/config.d, whose systemd file would send the phone's apps to the monitor
+# window of phoc's as GNOME's shell; labwc with a bar of its own (labwc-waybar.jsonc), Sway with
+# its defaults but without /etc/sway/config.d, whose systemd file would send the phone's apps to
+# the monitor
+# Every desktop on the monitor draws on the phone's GPU (0.1-37): labwc and Sway with wlroots'
+# GLES2 renderer (pocketarch-wlroots0.20, which GNOME Settings installs with them), the X session
+# with glamor (pocketarch-xorg-xwayland). Both hand their frames to phoc as gralloc handles of
+# hybris-gbm (hybris_gbm_buffer_handle, 0.1-2): Adreno imports no RGB dma-bufs
 # XFCE starts with Agata in its Nord dark edition (0.1-35, agata-gtk-theme): xsettings and xfwm4
 # defaults in the session's own config directory
 depends=(bash bluez-utils dbus glib2 gtk-layer-shell gtk3 iptables libpulse networkmanager openssl
 	'pocketarch-phoc>=0.59.0-7' python python-cairo python-gobject python-pywayland systemd upower pocketarch-waybar
-	'pocketarch-wayvnc>=0.10.2-1' wl-mirror wlr-randr wtype xorg-xwayland)
+	'pocketarch-wayvnc>=0.10.2-1' wl-mirror wlr-randr wtype pocketarch-xorg-xwayland)
 makedepends=(gettext python-pywayland wayland wlr-protocols)
 backup=(etc/plinius-desktop.conf)
 install=pocketarch-desktop.install
@@ -42,6 +46,9 @@ conflicts+=('plinius-desktop<1:0')
 # 100 % CPU after shutting down (destructors of the Adreno driver at exit). pocketarch-mutter (cogl
 # takes glUnmapBuffer from GLES 3 core) replaces mutter by itself. No libhybris in the KVM preview
 conflicts+=('libhybris<0.1.0.20260624-15')
+# Before 0.1-2 hybris-gbm has no hybris_gbm_buffer_handle: glamor's and wlroots' frames would go
+# to phoc as dma-bufs, which Adreno does not import
+conflicts+=('hybris-gbm<0.1-2')
 source=(plinius-desktop-session
 	plinius-desktop-fullscreen
 	plinius-desktop-keys
@@ -81,11 +88,11 @@ source=(plinius-desktop-session
 	org.plinius.desktop.gschema.xml
 	"${_langs[@]/%/.po}"
 	LICENSE)
-sha256sums=('6613272abd8b7afc6775f0726a1c7d94c3ff6da8a84dc1e6a9592f0409080713'
+sha256sums=('07977c4c33f94ab3b8a52209d7eac701fc859ca772caad2027dd42252baaf4b3'
             '240bbf15c5e61856924d381a933c3af9863ecc3abd5178e245db55499283cc56'
             '8392839d0aaace5ca82c2d6b71f26dbdd7318096ce5fc870148fd6eed2adf3fb'
             '017fd376a229af469e731f2cbb80db1e461f3bf404a19ea2b67996a731c8c599'
-            '108c9d06af7152492e0159eea4e9a5fc366000eff9fccee1b44cdab82be3494f'
+            '57c7a158e03314f7584767e55e7266b802f060b2c05c7e72373da9d8beccf81e'
             'e51b4fffa07b43e129220c845c6c216abfdeed96965bab049f79ed2a8a6d10fa'
             '5124a7ee6fb7682c0e9c0aad923aec672c091a2d24b6b689d3aee8f8007d870e'
             '0bf37aa4512b2ceeede3541f20f3e7acc7452e7080e0f5a72e506a0f55cfb48d'

@@ -419,12 +419,13 @@ class Session:
     def start_x_session(self, session):
         """An X session on the monitor only: a rootful Xwayland fullscreen there, the session
         on a bus of its own (its services do not meet Phosh's). False when Xwayland does not
-        come up. Its buffers go through shared memory: glamor (GL through libhybris) aborts
-        Xwayland on the phone."""
+        come up. glamor draws on the GPU with OpenGL ES (desktop OpenGL aborts it: the phone's
+        driver has none); pocketarch-xorg-xwayland hands its buffers to phoc as gralloc
+        handles. Without a GPU Xwayland falls back to drawing with the processor."""
         read_end, write_end = os.pipe()
         try:
             self.xwayland = subprocess.Popen(
-                ["Xwayland", "-displayfd", str(write_end), "-shm", "-fullscreen", "-output",
+                ["Xwayland", "-displayfd", str(write_end), "-glamor", "es", "-fullscreen", "-output",
                  self.output, "-hidpi", "-noreset", "-nolisten", "tcp"], pass_fds=(write_end,))
         except OSError as error:
             log("Xwayland:", error)

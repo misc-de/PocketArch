@@ -6570,7 +6570,7 @@ msgid "%d × %d, %.0f Hz"
 msgstr ""
 
 #: cc-plinius-external-display.c
-msgid "Drawn by the processor, slower than Phosh"
+msgid "Activities overview and dash, as on a computer"
 msgstr ""
 
 #: cc-plinius-external-display.c

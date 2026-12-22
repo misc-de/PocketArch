@@ -1,0 +1,71 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+# Based on Arch's wlroots0.20 (Robin Candau <antiz@archlinux.org>)
+
+# wlroots for compositors nested on the phone's screens (Sway and labwc on a monitor at the
+# phone's port, pocketarch-desktop), drawing on the GPU through libhybris. phoc has its own
+# wlroots built in (pocketarch-phoc), which carries 0001 to 0003 too.
+pkgname=pocketarch-wlroots0.20
+pkgver=0.20.3
+pkgrel=1
+pkgdesc="Modular Wayland compositor library, with the GPU of Android drivers through libhybris in a nested compositor"
+url="https://gitlab.freedesktop.org/wlroots/wlroots"
+license=('MIT')
+arch=('aarch64')
+# As Arch's wlroots0.20
+depends=('glibc' 'libdisplay-info.so' 'libdrm' 'libglvnd' 'libinput' 'liblcms2.so' 'libliftoff.so' 'libpixman-1.so'
+         'libseat.so' 'libudev.so' 'libvulkan.so' 'libwayland-client.so' 'libwayland-server.so' 'libxcb' 'libxkbcommon.so'
+         'wayland-protocols' 'opengl-driver' 'xcb-util-errors' 'xcb-util-renderutil' 'xcb-util-wm')
+makedepends=('git' 'glslang' 'meson' 'ninja' 'systemd' 'vulkan-headers' 'xorg-xwayland')
+optdepends=('xorg-xwayland: Xwayland support'
+            'vulkan-validation-layers: validation layers for the experimental vulkan renderer backend')
+provides=("wlroots0.20=$pkgver" "libwlroots-${pkgver%.*}.so")
+conflicts=('wlroots0.20')
+# An update takes pocketarch-wlroots0.20 in place of wlroots0.20 by itself: a plain conflict asks
+# "Remove wlroots0.20?", which --noconfirm (plinius-pkg) answers with no, and the whole update stops
+replaces=('wlroots0.20')
+# The commit of tag 0.20.3: a tag can be moved later, a commit hash cannot
+_commit=4748d7d6088bf598e8f0858f128b9d2c99f3f6e0
+source=("wlroots::git+${url}.git#commit=${_commit}"
+        "libinput_1.33_support.patch::https://gitlab.freedesktop.org/wlroots/wlroots/-/commit/34faf7a8f48513729856b505324b9dcefc5247c9.patch"
+        0001-render-gles2-wait-for-the-GPU-without-implicit-sync.patch
+        0002-render-gles2-GL_EXT_unpack_subimage-is-core-in-OpenG.patch
+        0003-render-gles2-client-buffers-of-EGL_WL_bind_wayland_d.patch
+        0004-render-bind-the-Wayland-display-to-the-EGL-display-o.patch
+        0005-backend-wayland-gralloc-buffers-over-android_wlegl.patch)
+sha256sums=('SKIP'
+            '2593618feeabf2471130cc58d4951c30d8c6251733407d4be25dadb21cd208c4'
+            '337f016de29eaf2fb1e09a1d7bc7ee5135b9b23443710359a49f45d80dc77db6'
+            'ce83bdb693568624ad4f310a440244f47a4b26d5c2eba4e5e8194a80056aa2a8'
+            '80a66ff3470a63126db46a970591b2e0528b879fda4190f38f15d564748b4889'
+            '79421a9ab9e6d3e441bd80d7366600ecf5cb7980a017ca69684553caf8cbc396'
+            '86a2b6b42635cea4b5e02befa922d5ddf5dd9092fa789fc4423b6e4dc715ba9d')
+
+prepare() {
+	cd wlroots
+	# As Arch: support for libinput 1.33
+	patch -Np1 -i "${srcdir}/libinput_1.33_support.patch"
+	# Android drivers attach no implicit fences to dma-bufs: a render pass ends with glFinish(),
+	# or the parent compositor would show frames the GPU has not finished (doc/graphics.md)
+	patch -Np1 -i "${srcdir}/0001-render-gles2-wait-for-the-GPU-without-implicit-sync.patch"
+	# Adreno's OpenGL ES 3.2 does not list GL_EXT_unpack_subimage, which is core there; the
+	# renderer refused to start
+	patch -Np1 -i "${srcdir}/0002-render-gles2-GL_EXT_unpack_subimage-is-core-in-OpenG.patch"
+	# Clients hand over their gralloc buffers through libhybris' android_wlegl: Adreno imports
+	# dma-bufs in YUV formats only (0003), bound for every compositor with
+	# WLR_EGL_BIND_WAYLAND_DISPLAY=1, which pocketarch-desktop sets for Sway and labwc (0004)
+	patch -Np1 -i "${srcdir}/0003-render-gles2-client-buffers-of-EGL_WL_bind_wayland_d.patch"
+	patch -Np1 -i "${srcdir}/0004-render-bind-the-Wayland-display-to-the-EGL-display-o.patch"
+	# The nested compositor's frames go to phoc the same way, as gralloc handles of hybris-gbm's
+	# buffers (hybris_gbm_buffer_handle) when phoc offers android_wlegl
+	patch -Np1 -i "${srcdir}/0005-backend-wayland-gralloc-buffers-over-android_wlegl.patch"
+}
+
+build() {
+	arch-meson wlroots build
+	ninja -C build
+}
+
+package() {
+	DESTDIR="${pkgdir}" ninja -C build install
+	install -Dm 644 wlroots/LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+}

@@ -6,7 +6,11 @@
 // - its dma-buf is the fd of the gralloc handle that the kernel exports as a dma-buf (on the
 //   Plinius the second of three);
 // - hybris_gbm_native_buffer() maps a dma-buf back to its native buffer, so libhybris' EGL can
-//   import it as an EGL image (patched libhybris, EGL_LINUX_DMA_BUF_EXT).
+//   import it as an EGL image (patched libhybris, EGL_LINUX_DMA_BUF_EXT);
+// - hybris_gbm_buffer_handle() gives the gralloc handle behind a dma-buf, for a Wayland client
+//   that hands the buffer to its compositor over android_wlegl (pocketarch-wlroots0.20's Wayland
+//   backend, pocketarch-xorg-xwayland): Qualcomm's Adreno imports dma-bufs in YUV formats only,
+//   so a compositor on it takes RGB buffers as gralloc handles.
 // Mesa picks a backend by the DRM driver's name, e.g. /usr/lib/gbm/mediatek_gbm.so, or by
 // GBM_BACKEND=hybris.
 // Based on libgbm-hybris by D0gg0Man and Bardia Moshiri (FuriLabs).
@@ -30,9 +34,9 @@ EGLBoolean eglplatformcommon_eglHybrisReleaseNativeBuffer(EGLClientBuffer buffer
 EGLBoolean eglplatformcommon_eglHybrisLockNativeBuffer(EGLClientBuffer buffer, EGLint usage, EGLint l,
 						       EGLint t, EGLint w, EGLint h, void **vaddr);
 EGLBoolean eglplatformcommon_eglHybrisUnlockNativeBuffer(EGLClientBuffer buffer);
-EGLBoolean eglplatformcommon_eglHybrisGetNativeBufferInfo(EGLClientBuffer buffer, int *num_ints,
-							  int *num_fds);
-EGLBoolean eglplatformcommon_eglHybrisSerializeNativeBuffer(EGLClientBuffer buffer, int *ints, int *fds);
+// These two return nothing in libhybris
+void eglplatformcommon_eglHybrisGetNativeBufferInfo(EGLClientBuffer buffer, int *num_ints, int *num_fds);
+void eglplatformcommon_eglHybrisSerializeNativeBuffer(EGLClientBuffer buffer, int *ints, int *fds);
 
 // Android pixel formats and gralloc usage bits
 #define HAL_RGBA_8888 1
@@ -45,6 +49,10 @@ EGLBoolean eglplatformcommon_eglHybrisSerializeNativeBuffer(EGLClientBuffer buff
 #define USAGE_HW_RENDER 0x200
 #define USAGE_HW_COMPOSER 0x800
 
+// The most fds and ints of a gralloc handle taken
+#define MAX_FDS 8
+#define MAX_INTS 128
+
 #define LOG(...) do { if (getenv("HYBRIS_GBM_DEBUG")) fprintf(stderr, "hybris_gbm: " __VA_ARGS__); } while (0)
 
 struct hybris_bo {
@@ -53,6 +61,8 @@ struct hybris_bo {
 	int fd;         // the dma-buf, owned by this bo
 	ino_t ino;      // identifies the dma-buf across dup()s and processes
 	uint32_t stride; // bytes
+	// For android_wlegl.create_buffer: stride in pixels, Android format and usage
+	int stride_px, hal, usage;
 	struct hybris_bo *next;
 };
 
@@ -85,6 +95,44 @@ __attribute__((visibility("default"))) EGLClientBuffer hybris_gbm_native_buffer(
 		}
 	pthread_mutex_unlock(&bos_lock);
 	return found;
+}
+
+// The gralloc handle behind a dma-buf of ours and what android_wlegl.create_buffer needs:
+// info = width, height, stride in pixels, Android format, usage. fds and ints get at most
+// *num_fds and *num_ints entries, which are set to the handle's counts. The fds stay the
+// buffer's: valid while it lives, a Wayland client sends copies. -1 for a dma-buf that is not
+// ours or a handle larger than the arrays.
+__attribute__((visibility("default"))) int hybris_gbm_buffer_handle(int fd, int info[5], int *fds, int *num_fds,
+								    int *ints, int *num_ints)
+{
+	struct stat st;
+	int ret = -1;
+	if (fstat(fd, &st) < 0)
+		return -1;
+	pthread_mutex_lock(&bos_lock);
+	for (struct hybris_bo *b = bos; b; b = b->next) {
+		if (b->ino != st.st_ino)
+			continue;
+		int n_ints = 0, n_fds = 0, all_ints[MAX_INTS], all_fds[MAX_FDS];
+		eglplatformcommon_eglHybrisGetNativeBufferInfo(b->buffer, &n_ints, &n_fds);
+		if (n_ints < 0 || n_fds < 0 || n_ints > MAX_INTS || n_fds > MAX_FDS || n_ints > *num_ints ||
+		    n_fds > *num_fds)
+			break;
+		eglplatformcommon_eglHybrisSerializeNativeBuffer(b->buffer, all_ints, all_fds);
+		memcpy(ints, all_ints, n_ints * sizeof(int));
+		memcpy(fds, all_fds, n_fds * sizeof(int));
+		*num_ints = n_ints;
+		*num_fds = n_fds;
+		info[0] = b->base.v0.width;
+		info[1] = b->base.v0.height;
+		info[2] = b->stride_px;
+		info[3] = b->hal;
+		info[4] = b->usage;
+		ret = 0;
+		break;
+	}
+	pthread_mutex_unlock(&bos_lock);
+	return ret;
 }
 
 static int hal_format(uint32_t format)
@@ -149,11 +197,11 @@ static struct hybris_bo *alloc_bo(struct gbm_device *gbm, uint32_t width, uint32
 		free(bo);
 		return NULL;
 	}
-	int num_ints = 0, num_fds = 0, ints[128], fds[8];
-	if (!eglplatformcommon_eglHybrisGetNativeBufferInfo(bo->buffer, &num_ints, &num_fds) ||
-	    num_ints > 128 || num_fds > 8 ||
-	    !eglplatformcommon_eglHybrisSerializeNativeBuffer(bo->buffer, ints, fds))
+	int num_ints = 0, num_fds = 0, ints[MAX_INTS], fds[MAX_FDS];
+	eglplatformcommon_eglHybrisGetNativeBufferInfo(bo->buffer, &num_ints, &num_fds);
+	if (num_ints < 0 || num_fds < 0 || num_ints > MAX_INTS || num_fds > MAX_FDS)
 		goto fail;
+	eglplatformcommon_eglHybrisSerializeNativeBuffer(bo->buffer, ints, fds);
 	int fd = dmabuf_fd(fds, num_fds, (long long)stride * height * bpp);
 	struct stat st;
 	if (fd < 0 || (bo->fd = dup(fd)) < 0 || fstat(bo->fd, &st) < 0) {
@@ -162,6 +210,9 @@ static struct hybris_bo *alloc_bo(struct gbm_device *gbm, uint32_t width, uint32
 	}
 	bo->ino = st.st_ino;
 	bo->stride = stride * bpp;
+	bo->stride_px = stride;
+	bo->hal = hal;
+	bo->usage = usage;
 	bo->base.gbm = gbm;
 	bo->base.v0.width = width;
 	bo->base.v0.height = height;

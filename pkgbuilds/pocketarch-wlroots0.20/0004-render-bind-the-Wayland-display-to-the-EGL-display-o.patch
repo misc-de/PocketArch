@@ -1,0 +1,109 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 18:35:43 +0100
+Subject: [PATCH] render: bind the Wayland display to the EGL display on
+ request
+
+WLR_EGL_BIND_WAYLAND_DISPLAY=1 binds a compositor's wl_display to the
+GLES2 renderer's EGL display (wlr_gles2_renderer_bind_wayland_display)
+when the compositor hands the display to the renderer, which every
+compositor does through wlr_renderer_init_wl_shm(), directly (Sway,
+labwc) or through wlr_renderer_init_wl_display(). Its clients of
+libhybris then hand their gralloc buffers over through android_wlegl:
+Qualcomm's Adreno imports dma-bufs in YUV formats only, so windows drawn
+with GL never showed in a compositor nested on such a phone.
+
+A GLES2 renderer created after a GPU reset takes over the client
+buffers of the display bound before. Without the variable nothing
+changes.
+---
+ include/render/gles2.h   |  1 +
+ render/gles2/renderer.c  |  8 ++++++++
+ render/gles2/wl_buffer.c |  9 +++++++++
+ render/wlr_renderer.c    | 15 ++++++++++++++-
+ 4 files changed, 32 insertions(+), 1 deletion(-)
+
+diff --git a/include/render/gles2.h b/include/render/gles2.h
+index 5c1d681e2..5f86ede31 100644
+--- a/include/render/gles2.h
++++ b/include/render/gles2.h
+@@ -172,6 +172,7 @@ EGLImageKHR gles2_wl_buffer_create_image(struct wlr_egl *egl,
+ 	struct wlr_buffer *buffer, bool *external_only);
+ bool gles2_wl_buffer_has_alpha(struct wlr_buffer *buffer);
+ void gles2_wl_buffer_unbind_egl(struct wlr_egl *egl);
++void gles2_wl_buffer_take_over_egl(struct wlr_egl *egl);
+ 
+ void push_gles2_debug_(struct wlr_gles2_renderer *renderer,
+ 	const char *file, const char *func);
+diff --git a/render/gles2/renderer.c b/render/gles2/renderer.c
+index 230df3d9c..d542c64fd 100644
+--- a/render/gles2/renderer.c
++++ b/render/gles2/renderer.c
+@@ -19,6 +19,7 @@
+ #include "render/egl.h"
+ #include "render/gles2.h"
+ #include "render/pixel_format.h"
++#include "util/env.h"
+ #include "util/time.h"
+ 
+ #include "common_vert_src.h"
+@@ -712,6 +713,13 @@ struct wlr_renderer *wlr_gles2_renderer_create(struct wlr_egl *egl) {
+ 			egl->procs.eglWaitSyncKHR && cap_syncobj_timeline != 0;
+ 	}
+ 
++	// A renderer created after a GPU reset takes over the client buffers of
++	// the display bound before (WLR_EGL_BIND_WAYLAND_DISPLAY), while the old
++	// one still lives: compositors destroy it only afterwards
++	if (env_parse_bool("WLR_EGL_BIND_WAYLAND_DISPLAY")) {
++		gles2_wl_buffer_take_over_egl(egl);
++	}
++
+ 	return &renderer->wlr_renderer;
+ 
+ error:
+diff --git a/render/gles2/wl_buffer.c b/render/gles2/wl_buffer.c
+index 5fc9c9c08..c0742f6d2 100644
+--- a/render/gles2/wl_buffer.c
++++ b/render/gles2/wl_buffer.c
+@@ -159,6 +159,15 @@ void gles2_wl_buffer_unbind_egl(struct wlr_egl *egl) {
+ 	}
+ }
+ 
++void gles2_wl_buffer_take_over_egl(struct wlr_egl *egl) {
++	// The renderer made last answers, as one bound anew does: after a GPU
++	// reset compositors make the new renderer before they destroy the old
++	if (bound_display != NULL &&
++			egl->exts.WL_bind_wayland_display && egl->exts.KHR_image_base) {
++		bound_egl = egl;
++	}
++}
++
+ static void handle_display_destroy(struct wl_listener *listener, void *data) {
+ 	wl_list_remove(&display_destroy.link);
+ 	bound_display = NULL;
+diff --git a/render/wlr_renderer.c b/render/wlr_renderer.c
+index e65314ccc..48927e2fc 100644
+--- a/render/wlr_renderer.c
++++ b/render/wlr_renderer.c
+@@ -75,7 +75,20 @@ const struct wlr_drm_format_set *wlr_renderer_get_render_formats(
+ 
+ bool wlr_renderer_init_wl_shm(struct wlr_renderer *r,
+ 		struct wl_display *wl_display) {
+-	return wlr_shm_create_with_renderer(wl_display, 2, r) != NULL;
++	if (wlr_shm_create_with_renderer(wl_display, 2, r) == NULL) {
++		return false;
++	}
++#if WLR_HAS_GLES2_RENDERER
++	// Every compositor hands its display to the renderer here, through
++	// wlr_renderer_init_wl_display() or directly (Sway, labwc). With
++	// WLR_EGL_BIND_WAYLAND_DISPLAY=1 its clients may hand over buffers that only
++	// the EGL display knows, as for wlr_gles2_renderer_bind_wayland_display():
++	// for drivers whose dma-buf import does not take them.
++	if (env_parse_bool("WLR_EGL_BIND_WAYLAND_DISPLAY") && wlr_renderer_is_gles2(r)) {
++		wlr_gles2_renderer_bind_wayland_display(r, wl_display);
++	}
++#endif
++	return true;
+ }
+ 
+ bool wlr_renderer_init_wl_display(struct wlr_renderer *r,
