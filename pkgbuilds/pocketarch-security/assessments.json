@@ -1641,6 +1641,28 @@
         "https://git.kernel.org/stable/c/0cc21c1ffe15b4156b0bf744f32fd1faef0b7c73",
         "https://www.cve.org/CVERecord?id=CVE-2026-63819"
       ]
+    },
+    "CVE-2026-146253": {
+      "status": "mitigated",
+      "note": "Binding a UDP port with SO_REUSEPORT stops the check for other sockets too early, so a local program can slip in front of another user's UDP service on a fixed local address and receive its datagrams. The phone's own services are out of reach: they listen on every address or on a port below 1024, which only root may bind. Android apps have users of their own, so one of them could take the datagrams of another app that listens on a fixed local address.",
+      "date": "2026-12-23",
+      "sources": [
+        "https://git.kernel.org/stable/c/4c12ee54adde",
+        "https://git.kernel.org/stable/c/d9a0161cfc6a",
+        "https://git.kernel.org/stable/c/d77700039d09",
+        "https://www.cve.org/CVERecord?id=CVE-2026-146253"
+      ]
+    },
+    "CVE-2026-146327": {
+      "status": "not_affected",
+      "note": "Removing an NVMe drive that uses multipath (ANA) can leave a timer armed that later touches the freed controller. Neither phone has an NVMe drive and none can be attached: a drive in a USB case goes through the USB storage driver, and the kernel has no NVMe over the network (no NVMe/TCP or Fibre Channel).",
+      "date": "2026-12-23",
+      "sources": [
+        "https://git.kernel.org/stable/c/63b6eb4810ba",
+        "https://git.kernel.org/stable/c/e94fe4e097ed",
+        "https://git.kernel.org/stable/c/083775310ce4",
+        "https://www.cve.org/CVERecord?id=CVE-2026-146327"
+      ]
     }
   },
   "extra": [
