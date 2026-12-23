@@ -4,3 +4,6 @@ ctwo-device
 # Our kernel: plinius-kernel's source (android14-6.1 with linux-6.1.y) with the firmware's vendor
 # module interface (draft)
 ctwo-kernel
+# GPS orbit predictions (XTRA) for the modem's GNSS engine, a faster first fix
+# (Settings > Privacy > Location > Faster GPS Fix). Also a dependency of the device package.
+sm8635-xtra

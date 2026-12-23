@@ -1,0 +1,18 @@
+# pacman install script of sm8635-xtra: the first run right away (on a running phone), not only
+# two minutes after the next boot. In the image build nothing runs (no systemd).
+
+post_install() {
+	systemctl daemon-reload 2>/dev/null || true
+	systemctl start --no-block sm8635-xtra.timer sm8635-xtra.service 2>/dev/null || true
+}
+
+post_upgrade() {
+	systemctl daemon-reload 2>/dev/null || true
+}
+
+# The file goes with the package; what the engine holds runs out within its week
+pre_remove() {
+	systemctl stop sm8635-xtra.timer 2>/dev/null || true
+	/usr/lib/sm8635-xtra/sm8635-xtra clear 2>/dev/null || true
+	return 0
+}

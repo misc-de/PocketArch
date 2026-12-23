@@ -316,7 +316,9 @@ def test_dnsfilter_restarts_a_running_filter(tmp_path, fake_bin):
 ALLOWED_SERVICES = "".join(f"@@||{name}^\n" for name in (
     "repo.pocketarch.eu", "archlinuxarm.org", "dl.flathub.org", "openpgpkey.archlinux.org",
     "openpgpkey.master-key.archlinux.org", "security.archlinux.org", "uepodownload.mediatek.com",
-    "ugepodownload.mediatek.com"))
+    "ugepodownload.mediatek.com", "path1.xtracloud.net", "path2.xtracloud.net", "path3.xtracloud.net"))
+# Qualcomm's orbit file (sm8635-xtra), allowed with 0.1-23
+XTRA_RULES = "".join(f"@@||path{n}.xtracloud.net^\n" for n in (1, 2, 3))
 
 
 
@@ -370,9 +372,37 @@ def test_dnsfilter_update_allows_the_services_once(tmp_path, fake_bin):
     assert rules.read_text() == "! Own rules\n||ads.test^\n" + ALLOWED_SERVICES
     # Removed in Settings, they stay away
     rules.write_text("||ads.test^\n")
-    for old in ("0.1-19", "0.1-20"):
-        call(script, "post_upgrade", fake_bin, "0.1-21", old)
+    for old in ("0.1-23", "0.1-24"):
+        call(script, "post_upgrade", fake_bin, "0.1-25", old)
     assert rules.read_text() == "||ads.test^\n"
+
+
+@pytest.mark.parametrize("old", ["0.1-19", "0.1-21", "0.1-22"])
+def test_dnsfilter_update_allows_qualcomms_orbit_file_once(tmp_path, fake_bin, old):
+    script, _, state = dnsfilter(tmp_path, fake_bin)
+    rules = state / "rules"
+    rules.write_text("||ads.test^\n" + ALLOWED_SERVICES.replace(XTRA_RULES, ""))
+    call(script, "post_upgrade", fake_bin, "0.1-23", old)
+    # Only the new ones, after the user's
+    assert rules.read_text() == "||ads.test^\n" + ALLOWED_SERVICES
+    assert stat.S_IMODE(rules.stat().st_mode) == 0o600
+    # Removed in Settings, they stay away
+    rules.write_text("||ads.test^\n")
+    call(script, "post_upgrade", fake_bin, "0.1-24", "0.1-23")
+    assert rules.read_text() == "||ads.test^\n"
+
+
+@pytest.mark.parametrize("before", [
+    "||xtracloud.net^\n",     # blocked by the user, above the names
+    None,                      # no rules at all: nothing is written
+])
+def test_dnsfilter_update_leaves_the_users_choice_on_the_orbit_file(tmp_path, fake_bin, before):
+    script, _, state = dnsfilter(tmp_path, fake_bin)
+    rules = state / "rules"
+    if before is not None:
+        rules.write_text(before)
+    call(script, "post_upgrade", fake_bin, "0.1-23", "0.1-22")
+    assert (rules.read_text() if rules.exists() else None) == before
 
 
 def test_dnsfilter_update_never_overrules_a_rule_of_the_user(tmp_path, fake_bin):
@@ -397,11 +427,12 @@ def test_dnsfilter_update_follows_the_repository_to_its_new_address(tmp_path, fa
     rules = state / "rules"
     rules.write_text("||ads.test^\n" + OLD_REPO_RULE)
     call(script, "post_upgrade", fake_bin, "0.1-21", old)
-    assert rules.read_text() == "||ads.test^\n" + OLD_REPO_RULE + "@@||repo.pocketarch.eu^\n"
+    # (and Qualcomm's orbit file of 0.1-23, as the same update brings it)
+    assert rules.read_text() == "||ads.test^\n" + OLD_REPO_RULE + "@@||repo.pocketarch.eu^\n" + XTRA_RULES
     assert stat.S_IMODE(rules.stat().st_mode) == 0o600
     # Once: a rule removed later in Settings stays away
     rules.write_text(OLD_REPO_RULE)
-    call(script, "post_upgrade", fake_bin, "0.1-22", "0.1-21")
+    call(script, "post_upgrade", fake_bin, "0.1-24", "0.1-23")
     assert rules.read_text() == OLD_REPO_RULE
 
 
@@ -417,7 +448,8 @@ def test_dnsfilter_update_leaves_the_users_choice_on_the_repository(tmp_path, fa
     if before is not None:
         rules.write_text(before)
     call(script, "post_upgrade", fake_bin, "0.1-21", "0.1-20")
-    assert (rules.read_text() if rules.exists() else None) == before
+    # Qualcomm's orbit file comes with the same update where there are rules
+    assert (rules.read_text() if rules.exists() else None) == (before and before + XTRA_RULES)
 
 
 def test_dnsfilter_creates_a_missing_state_directory(tmp_path, fake_bin):
@@ -729,6 +761,31 @@ def test_epo_image_build_without_systemd(tmp_path, fake_bin):
         call(script, func, fake_bin)
 
 
+# --- sm8635-xtra: first run right away, the file removed with the package ---
+
+def test_xtra_units(tmp_path, fake_bin):
+    tool = fake_bin.stub("sm8635-xtra")
+    script = scriptlet("sm8635-xtra", tmp_path, {"/usr/lib/sm8635-xtra/sm8635-xtra": tool})
+    fake_bin.stub("systemctl")
+    call(script, "post_install", fake_bin)
+    assert fake_bin.calls("systemctl") == [
+        ["daemon-reload"], ["start", "--no-block", "sm8635-xtra.timer", "sm8635-xtra.service"]]
+    call(script, "post_upgrade", fake_bin)
+    assert fake_bin.calls("systemctl")[2:] == [["daemon-reload"]]
+    call(script, "pre_remove", fake_bin)
+    assert fake_bin.calls("systemctl")[3:] == [["stop", "sm8635-xtra.timer"]]
+    assert fake_bin.calls("sm8635-xtra") == [["clear"]]
+
+
+def test_xtra_image_build_without_systemd(tmp_path, fake_bin):
+    # In the image build systemctl fails and the tool may be missing: the scriptlet never does
+    script = scriptlet("sm8635-xtra", tmp_path, {
+        "/usr/lib/sm8635-xtra/sm8635-xtra": tmp_path / "missing"})
+    fake_bin.stub("systemctl", "exit 1")
+    for func in ("post_install", "post_upgrade", "pre_remove"):
+        call(script, func, fake_bin)
+
+
 # --- pocketarch-pipewire-pulse: Arch's socket for every user, as pipewire-pulse.install ---
 
 def test_pipewire_pulse_socket_for_every_user(tmp_path, fake_bin):
@@ -785,7 +842,7 @@ def test_every_install_script_is_tested():
               "pocketarch-apparmor", "pocketarch-crypt", "pocketarch-desktop", "pocketarch-dnsfilter",
               "pocketarch-keyring", "pocketarch-pdf-printer", "pocketarch-pinguard", "pocketarch-security",
               "pocketarch-ssh", "pocketarch-swap", "mt6878-vdec", "pocketarch-widevine",
-              "pocketarch-account", "pocketarch-games", "pocketarch-dos-installer", "mt6878-epo",
+              "pocketarch-account", "pocketarch-games", "pocketarch-dos-installer", "mt6878-epo", "sm8635-xtra",
               "pocketarch-pipewire-pulse", "pocketarch-benchmark",
               # tests/system/test_system_forward.py
               "pocketarch-forward",

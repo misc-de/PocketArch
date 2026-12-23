@@ -1,0 +1,16 @@
+# The directories Qualcomm's qcc-vendor waits for before it offers vendor_qccsdkservice. On
+# Motorola's Android the system side (qccsyshal) creates them, which the Halium image lacks:
+# qcc-vendor waited forever, xtra-daemon found no service, gave up after twelve tries a minute and
+# was started again, all day (measured 2026-12-23). With them it registers and stays. Its own
+# downloads still fail (no qccsyshal, no DNS in the container); sm8635-xtra brings XTRA from Linux.
+# The system's init files are read before the vendor's, so the parent comes first, as the vendor's
+# init.qccvendor.rc makes it.
+on post-fs-data
+    mkdir /data/vendor/qcc 0770 system system
+    mkdir /data/vendor/qcc/up 0770 system system
+    mkdir /data/vendor/qcc/up/1501 0770 system system
+    mkdir /data/vendor/qcc/down 0770 system system
+    mkdir /data/vendor/qcc/down/101 0770 system system
+    mkdir /data/vendor/qcc/down/1501 0770 system system
+    mkdir /data/vendor/qcc/local 0770 system system
+    mkdir /data/vendor/qcc/decoded_sessions 0770 system system

@@ -1,0 +1,12 @@
+[Unit]
+Description=Orbit predictions for a faster GPS fix, checked every hour
+
+[Timer]
+# Every hour, but sm8635-xtra only downloads when its file is older than a day: so a boot or a
+# missed run without network is made up within an hour, and a modem restart that lost the data too
+OnBootSec=2min
+OnUnitActiveSec=1h
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

@@ -2,7 +2,7 @@
 
 pkgname=ctwo-device
 pkgver=0.1
-pkgrel=20
+pkgrel=21
 pkgdesc="Device configuration for Motorola Edge 50 Ultra (ctwo): binder, vendor nodes, display, boot chain check"
 arch=(any)
 license=(MIT)
@@ -17,9 +17,11 @@ license=(MIT)
 # pocketarch-torch, pocketarch-phosh: the torch through Qualcomm's flash LEDs (--switch, from 0.5-9),
 #   and Phosh taking it before those LEDs (0172, from -92)
 # pocketarch-face: face unlock on the CPU, without the MediaTek parts of mt6878-face (from 0.3-16)
+# sm8635-xtra: Qualcomm's orbit predictions (XTRA) for the GNSS engine, a faster first GPS fix
+#   (Settings > Privacy > Location > Faster GPS Fix); here, so updated phones get it too
 depends=('pocketarch-base>=0.1' 'pocketarch-bootcheck>=0.2' hybris-gbm 'pocketarch-backlight-wake>=0.5-7' 'pocketarch-powerhint>=0.2'
 	'pocketarch-phoc>=0.59.0-39' 'libhybris>=0.1.0.20260624-12' 'pocketarch-torch>=0.5-9'
-	'pocketarch-phosh>=0.59.0-92' 'pocketarch-face>=0.3-16')
+	'pocketarch-phosh>=0.59.0-92' 'pocketarch-face>=0.3-16' sm8635-xtra)
 # The users of its ueventd.rc (aid_system and the others), for health-hal-bridge and the like
 provides=(pocketarch-android-users)
 # One device package per phone: both bring /etc/gbinder.d, phoc.ini and the panel data. Never the
@@ -62,6 +64,7 @@ source=(
 	ctwo-metadata.service
 	ctwo-touch-guard
 	ctwo-touch-guard.service
+	halium-qcc-dirs.rc
 	LICENSE
 )
 sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
@@ -98,6 +101,7 @@ sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
             'ab8aafbf12c7a45b9bb8c7b7a023045f66e3021ed42e1d01226bec9ab88e3578'
             '274cd49076371456a13f06c7b05b13c30c41539d3616800c340c61c75c45de72'
             '23abb6e47140c1a66ecdd60994e5ba9455de358b14f11172b1fbe853dab9e4c5'
+            'badad60c272678fe3517ff3e0afba4710ffe6371d002ebcf6eda97b145f44494'
             '1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 package() {
@@ -141,6 +145,8 @@ package() {
 	install -Dm644 halium-qti-framework.rc "$o/system/etc/init/qti-framework.rc"
 	# The media profiles of this hardware variant, for the camera service of face unlock
 	install -Dm644 halium-media-profiles.rc "$o/system/etc/init/media-profiles.rc"
+	# The directories qcc-vendor waits for, so xtra-daemon finds its service (halium-qcc-dirs.rc)
+	install -Dm644 halium-qcc-dirs.rc "$o/system/etc/init/qcc-dirs.rc"
 	# GTK on GL, not on Vulkan (60-ctwo-render.conf)
 	install -Dm644 60-ctwo-render.conf -t "$pkgdir/usr/lib/environment.d"
 	# The panel's light for plinius-backlight-wake

@@ -1,0 +1,2 @@
+# The user of sm8635-xtra.service: downloads the orbit file and hands it to the GNSS engine
+u sm8635-xtra - "GPS orbit predictions" -

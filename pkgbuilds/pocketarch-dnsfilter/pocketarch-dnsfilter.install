@@ -19,8 +19,9 @@ _allowed=(
 	repo.pocketarch.eu archlinuxarm.org dl.flathub.org
 	# pacman's keys, Arch's security notices
 	openpgpkey.archlinux.org openpgpkey.master-key.archlinux.org security.archlinux.org
-	# GPS assistance (plinius-epo)
+	# GPS assistance (mt6878-epo, sm8635-xtra)
 	uepodownload.mediatek.com ugepodownload.mediatek.com
+	path1.xtracloud.net path2.xtracloud.net path3.xtracloud.net
 )
 
 # Adds the rules for the names given, without any for _allowed. A name with a rule of the user, for
@@ -88,6 +89,11 @@ post_upgrade() {
 	# line). It is allowed where the old address still is: one the user took away stays so
 	if (($(vercmp "$2" 0.1-21) < 0)) && [[ -e $_rules ]] && grep -qxF '@@||plinius.cais.de^' "$_rules"; then
 		_allow_services repo.pocketarch.eu
+	fi
+	# Qualcomm's orbit file (sm8635-xtra) came with 0.1-23: allowed once where the rules are (before
+	# 0.1-19 the line above allowed it with the others)
+	if (($(vercmp "$2" 0.1-19) >= 0 && $(vercmp "$2" 0.1-23) < 0)) && [[ -e $_rules ]]; then
+		_allow_services path1.xtracloud.net path2.xtracloud.net path3.xtracloud.net
 	fi
 	# A running filter gets the new version; one that is off is started on demand anyway
 	if systemctl -q is-active plinius-dnsfilter.service 2>/dev/null; then

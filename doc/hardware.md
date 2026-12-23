@@ -194,6 +194,14 @@ new 8-character password at every start unless set public, and an end after five
   cannot fetch them itself (the container has no DNS). It runs as `aid_gps`, every 6 hours
   (24 on a metered connection), switched in Settings > Privacy > Location > Faster GPS Fix. With
   them a fix takes seconds instead of about a minute.
+- **XTRA.** On the Motorola Edge 50 Ultra `sm8635-xtra` does the same with Qualcomm's orbit file
+  (`xtra3Mgrbeji.bin`, a week of predictions), under the same switch. xtra-daemon in the container
+  cannot fetch it: Motorola's system side downloads it on Android (`qccsyshal`), and the Halium image
+  lacks it. So Linux downloads the file once a day (every three days on a metered connection) and
+  hands it to the modem's GNSS engine over QMI (the LOC service through QRTR, libqmi), with the
+  system clock once NTP has set it. An hourly check gives the file again when the engine lost it (a
+  modem restart). `ctwo-device` creates the directories `qcc-vendor` waits for, so xtra-daemon
+  finds its service and is no longer started again every minute.
 - `pocketarch-geoclue` reports every location after the first to `GClueSimple`. The location switch
   is `org.gnome.system.location enabled`.
 - `furios-gps-contribute` sends Wi-Fi observations with a GPS fix to beaconDB, only when switched on.

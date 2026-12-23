@@ -1,0 +1,49 @@
+[Unit]
+Description=Orbit predictions for a faster GPS fix
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# Downloads the file and hands it to the modem's GNSS engine over QRTR (sm8635-xtra)
+ExecStart=/usr/lib/sm8635-xtra/sm8635-xtra run
+# 75: nothing downloaded (no network) or the engine not reached (the modem not up yet); the next
+# timer run tries again, the unit is not failed
+SuccessExitStatus=75
+# A stuck download or engine must not hold the unit (and the hourly timer) forever
+TimeoutStartSec=5min
+User=sm8635-xtra
+Group=sm8635-xtra
+# GNOME Settings shows the time of the last download (last)
+StateDirectory=sm8635-xtra
+StateDirectoryMode=0755
+
+# Sandbox: the network for the download, QRTR for the engine, the state directory
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateIPC=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+# QRTR exists only in the host's network namespace: no PrivateNetwork=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_QIPCRTR
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+RemoveIPC=yes
+UMask=0022

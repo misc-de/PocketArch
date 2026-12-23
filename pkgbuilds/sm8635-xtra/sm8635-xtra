@@ -1,0 +1,392 @@
+#!/usr/bin/python3
+# sm8635-xtra: Qualcomm's satellite orbit predictions (XTRA) for the modem's GNSS engine, so the
+# GPS needs not wait for the satellites' own orbit data before its first position.
+#
+# On Motorola's Android, xtra-daemon has the file fetched by the system side (qccsyshal), which the
+# Halium image lacks, and the container has no DNS anyway. So Linux fetches it and hands it to the
+# engine itself, over QMI (the modem's LOC service through QRTR, with libqmi): in parts of 1024
+# bytes, each one answered by the engine, which checks the file's signature. Without it the engine
+# held nothing (valid from 1980 for 0 hours), with it a week from the file's day (measured on the
+# Edge 50 Ultra, 2026-12-23). The system clock goes along once NTP has set it: XTRA needs the time.
+# The request carries nothing of the phone (no ID, no model; curl's own User-Agent).
+#
+#   run    (user sm8635-xtra) download the file when the last one is older than a day (three days
+#          on a metered connection such as mobile data) and hand it to the engine when it is new or
+#          the engine lost it (a modem restart); with the setting off, remove it instead
+#   clear  remove the file (package removal)
+#
+# sm8635-xtra.service runs "run", sm8635-xtra.timer every hour; the switch is in GNOME Settings >
+# Privacy > Location (sm8635-xtra-set on|off).
+#
+# SPDX-License-Identifier: MIT
+import os
+import subprocess
+import sys
+import tempfile
+import time
+
+import gi
+
+gi.require_version("GLib", "2.0")
+gi.require_version("Gio", "2.0")
+from gi.repository import Gio, GLib  # noqa: E402
+
+CONF = "/etc/sm8635-xtra.conf"
+STATE_DIR = "/var/lib/sm8635-xtra"
+# The file, the time of its download (read by GNOME Settings) and what the engine made of it
+FILE = "xtra.bin"
+STAMP = "last"
+GIVEN = "given"
+# The file this chip's engine asks for (xtra-daemon's log): GPS, GLONASS, BeiDou, Galileo, QZSS
+# and NavIC. Three servers of Qualcomm with the same files, tried in this order.
+SERVERS = " ".join(f"https://path{n}.xtracloud.net/xtra3Mgrbeji.bin" for n in (1, 2, 3))
+HOUR = 3600
+# The server's file covers a week; xtra-daemon fetches it every 45 hours. Once a day keeps it
+# fresh, every three days on a metered connection still leaves four days of it.
+MAX_AGE = 24 * HOUR
+MAX_AGE_METERED = 72 * HOUR
+# Older than this, a file holds nothing for the engine any more
+WEEK = 7 * 24 * HOUR
+# Files are about 60 KB; QMI counts the parts in 16 bits
+MIN_SIZE = 1024
+MAX_SIZE = 1024 * 1024
+PART = 1024
+# The modem processor's QRTR node
+NODE = 0
+# Seconds for each answer of the engine
+TIMEOUT = 15
+# How far the clock handed to the engine may be off, in milliseconds (set by NTP)
+TIME_UNCERTAINTY_MS = 100
+# Nothing downloaded or the engine not reached: the timer tries again within an hour, the unit is
+# not failed (SuccessExitStatus=)
+TEMPFAIL = 75
+
+
+# Journal priorities through systemd's <N> prefix (the journal keeps notice and above)
+def notice(text):
+    print(f"<5>{text}", flush=True)
+
+
+def warn(text):
+    print(f"<4>{text}", flush=True)
+
+
+def path(name):
+    return os.path.join(STATE_DIR, name)
+
+
+def conf_get(key, default):
+    """KEY= of the config file, the last line counts; DEFAULT without the file or the key"""
+    value = ""
+    try:
+        with open(CONF, encoding="utf-8") as f:
+            for line in f:
+                line = line.rstrip("\n")
+                if line.startswith(key + "="):
+                    value = line[len(key) + 1:]
+    except OSError:
+        pass
+    return value or default
+
+
+def enabled():
+    return conf_get("enabled", "yes") == "yes"
+
+
+def dbus_property(name, obj, iface, prop):
+    """A property of a service on the system bus, or None when it gives none"""
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+        reply = bus.call_sync(name, obj, "org.freedesktop.DBus.Properties", "Get",
+                              GLib.Variant("(ss)", (iface, prop)), GLib.VariantType("(v)"),
+                              Gio.DBusCallFlags.NONE, 5000, None)
+    except GLib.Error:
+        return None
+    return reply.unpack()[0]
+
+
+def metered():
+    """True when NetworkManager calls the connection in use metered: 1 (yes) or 3 (guessed yes,
+    what it says for mobile data)"""
+    return dbus_property("org.freedesktop.NetworkManager", "/org/freedesktop/NetworkManager",
+                         "org.freedesktop.NetworkManager", "Metered") in (1, 3)
+
+
+def clock_synced():
+    """True once NTP has set the system clock (timedated's NTPSynchronized)"""
+    return dbus_property("org.freedesktop.timedate1", "/org/freedesktop/timedate1",
+                         "org.freedesktop.timedate1", "NTPSynchronized") is True
+
+
+def read_ints(name):
+    """The numbers in a state file, or () without one that holds only numbers"""
+    try:
+        with open(path(name), encoding="ascii") as f:
+            return tuple(int(v) for v in f.read().split())
+    except (OSError, ValueError, UnicodeDecodeError):
+        return ()
+
+
+def read_file():
+    """The downloaded file, or None without one of a fitting size"""
+    try:
+        with open(path(FILE), "rb") as f:
+            data = f.read(MAX_SIZE + 1)
+    except OSError:
+        return None
+    return data if MIN_SIZE <= len(data) <= MAX_SIZE else None
+
+
+def write_atomic(name, data):
+    """Written next to it and renamed over it: never half a file, never through a link"""
+    fd, tmp = tempfile.mkstemp(prefix=".xtra.", dir=STATE_DIR)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            os.fchmod(f.fileno(), 0o644)
+        os.replace(tmp, path(name))
+    except BaseException:
+        os.unlink(tmp)
+        raise
+
+
+def remove_files():
+    had = os.path.lexists(path(FILE))
+    for name in os.listdir(STATE_DIR) if os.path.isdir(STATE_DIR) else ():
+        if name in (FILE, STAMP, GIVEN) or name.startswith(".xtra."):
+            os.unlink(path(name))
+    if had:
+        notice("XTRA file removed")
+
+
+def download(servers):
+    """The file from the first server that serves one of a fitting size, or None"""
+    why = []
+    for url in servers:
+        host = url.split("/")[2] if url.count("/") >= 2 else url
+        fd, tmp = tempfile.mkstemp(prefix=".xtra.", dir=STATE_DIR)
+        os.close(fd)
+        try:
+            done = subprocess.run(["curl", "--proto", "=https", "--tlsv1.2", "-fsS",
+                                   "--connect-timeout", "20", "--max-time", "60", "-o", tmp, url],
+                                  stdin=subprocess.DEVNULL, capture_output=True, text=True)
+            if done.returncode:
+                lines = done.stderr.strip().splitlines()
+                why.append(f"{host}: {lines[-1] if lines else 'curl ' + str(done.returncode)}")
+                continue
+            with open(tmp, "rb") as f:
+                data = f.read(MAX_SIZE + 1)
+            if not MIN_SIZE <= len(data) <= MAX_SIZE:
+                why.append(f"{host}: {len(data)} bytes")
+                continue
+            return data
+        finally:
+            os.unlink(tmp)
+    warn(f"XTRA not downloaded ({'; '.join(why) or 'no server'}), next try within an hour")
+    return None
+
+
+def utc(seconds):
+    return time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(seconds))
+
+
+class EngineError(Exception):
+    pass
+
+
+class Loc:
+    """The modem's LOC service over QRTR, as calls that wait for their answer. Each request here
+    gets a response (taken or not) and an indication with the engine's result."""
+
+    def __init__(self, qmi=None, qrtr=None):
+        if qmi is None:
+            gi.require_version("Qmi", "1.0")
+            gi.require_version("Qrtr", "1.0")
+            from gi.repository import Qmi as qmi, Qrtr as qrtr
+        self.Qmi = qmi
+        self.Qrtr = qrtr
+        self.device = None
+        self.client = None
+
+    def _wait(self, start, finish, signal=None):
+        """start(callback), then finish(result) and with a signal also its indication; returns
+        (output, indication)"""
+        loop = GLib.MainLoop()
+        box = {}
+
+        def complete():
+            return "error" in box or "timeout" in box or (
+                "out" in box and (signal is None or "ind" in box))
+
+        def done(_source, result, *_):
+            try:
+                box["out"] = finish(result)
+            except GLib.Error as e:
+                box["error"] = e.message
+            if complete():
+                loop.quit()
+
+        def indication(_client, output):
+            box["ind"] = output
+            if complete():
+                loop.quit()
+
+        def expire():
+            box["timeout"] = True
+            loop.quit()
+            return GLib.SOURCE_REMOVE
+
+        handler = self.client.connect(signal, indication) if signal else None
+        timer = GLib.timeout_add_seconds(TIMEOUT, expire)
+        try:
+            start(done)
+            if not complete():
+                loop.run()
+        finally:
+            if handler is not None:
+                self.client.disconnect(handler)
+            if "timeout" not in box:
+                GLib.source_remove(timer)
+        if "error" in box:
+            raise EngineError(box["error"])
+        if "out" not in box or (signal and "ind" not in box):
+            raise EngineError("no answer")
+        return box["out"], box.get("ind")
+
+    @staticmethod
+    def _taken(finish):
+        """finish() of a request whose response must say it was taken"""
+        def run(result):
+            out = finish(result)
+            out.get_result()
+            return out
+        return run
+
+    def _check(self, ind, what):
+        status = ind.get_indication_status()
+        if status != self.Qmi.LocIndicationStatus.SUCCESS:
+            raise EngineError(f"{what}: {status.value_nick}")
+
+    def open(self):
+        Qmi, Qrtr = self.Qmi, self.Qrtr
+        bus, _ = self._wait(lambda cb: Qrtr.Bus.new(1000, None, cb), Qrtr.Bus.new_finish)
+        node, _ = self._wait(lambda cb: bus.wait_for_node(NODE, TIMEOUT * 1000, None, cb),
+                             bus.wait_for_node_finish)
+        self.device, _ = self._wait(lambda cb: Qmi.Device.new_from_node(node, None, cb),
+                                    Qmi.Device.new_from_node_finish)
+        self._wait(lambda cb: self.device.open(Qmi.DeviceOpenFlags.NONE, TIMEOUT, None, cb),
+                   self.device.open_finish)
+        self.client, _ = self._wait(
+            lambda cb: self.device.allocate_client(Qmi.Service.LOC, Qmi.CID_NONE, TIMEOUT, None, cb),
+            self.device.allocate_client_finish)
+
+    def close(self):
+        if self.client is None:
+            return
+        client, self.client = self.client, None
+        try:
+            self._wait(lambda cb: self.device.release_client(
+                client, self.Qmi.DeviceReleaseClientFlags.RELEASE_CID, TIMEOUT, None, cb),
+                self.device.release_client_finish)
+        except EngineError:
+            pass  # the socket goes with the process anyway
+
+    def validity(self):
+        """(start, hours) of the orbit data the engine holds; start in seconds since 1970"""
+        _, ind = self._wait(
+            lambda cb: self.client.get_predicted_orbits_data_validity(None, TIMEOUT, None, cb),
+            self._taken(self.client.get_predicted_orbits_data_validity_finish),
+            "get-predicted-orbits-data-validity")
+        try:
+            start, hours = ind.get_validity_info()
+        except GLib.Error:
+            return 0, 0
+        return start, hours
+
+    def inject_time(self, ms):
+        inp = self.Qmi.MessageLocInjectUtcTimeInput.new()
+        inp.set_utc_time(ms)
+        inp.set_time_uncertainty(TIME_UNCERTAINTY_MS)
+        _, ind = self._wait(lambda cb: self.client.inject_utc_time(inp, TIMEOUT, None, cb),
+                            self._taken(self.client.inject_utc_time_finish), "inject-utc-time")
+        self._check(ind, "time")
+
+    def inject_xtra(self, data):
+        parts = (len(data) + PART - 1) // PART
+        for i in range(parts):
+            inp = self.Qmi.MessageLocInjectXtraDataInput.new()
+            inp.set_total_size(len(data))
+            inp.set_total_parts(parts)
+            inp.set_part_number(i + 1)
+            inp.set_part_data(list(data[i * PART:(i + 1) * PART]))
+            _, ind = self._wait(lambda cb: self.client.inject_xtra_data(inp, TIMEOUT, None, cb),
+                                self._taken(self.client.inject_xtra_data_finish), "inject-xtra-data")
+            self._check(ind, f"part {i + 1} of {parts}")
+
+
+def hand_over(loc, data, last, now):
+    """Give the file to the engine when it is new to it, or when the engine lost what it took from
+    it while that should still hold (a modem restart). A file the engine did not take is not tried
+    again before the next download."""
+    start, hours = loc.validity()
+    given = read_ints(GIVEN)
+    if len(given) == 2 and given[0] == last and not (given[1] > now >= start + hours * HOUR):
+        return
+    loc.inject_xtra(data)
+    start, hours = loc.validity()
+    end = start + hours * HOUR
+    write_atomic(GIVEN, f"{last} {end if end > now else 0}\n".encode())
+    if end > now:
+        notice(f"XTRA handed to the GNSS engine: valid from {utc(start)} for {hours} hours")
+    else:
+        warn("XTRA file handed over, but the GNSS engine holds no valid orbit data")
+
+
+def cmd_run(loc_class=Loc):
+    if not enabled():
+        remove_files()
+        return 0
+    rc = 0
+    now = int(time.time())
+    stamp = read_ints(STAMP)
+    last = stamp[0] if len(stamp) == 1 else None
+    data = read_file()
+    max_age = MAX_AGE_METERED if metered() else MAX_AGE
+    if data is None or last is None or not 0 <= now - last < max_age:
+        got = download(conf_get("servers", SERVERS).split())
+        if got is None:
+            rc = TEMPFAIL
+        else:
+            write_atomic(FILE, got)
+            write_atomic(STAMP, f"{now}\n".encode())
+            data, last = got, now
+            notice(f"XTRA downloaded ({len(got)} bytes)")
+    # A file not renewed stays good for the rest of its week
+    give = data is not None and last is not None and 0 <= now - last < WEEK
+    loc = loc_class()
+    try:
+        loc.open()
+        if clock_synced():
+            loc.inject_time(int(time.time() * 1000))
+        if give:
+            hand_over(loc, data, last, now)
+    except EngineError as e:
+        warn(f"GNSS engine not reached ({e}), next try within an hour")
+        return TEMPFAIL
+    finally:
+        loc.close()
+    return rc
+
+
+def main(argv):
+    if len(argv) != 2 or argv[1] not in ("run", "clear"):
+        print("usage: sm8635-xtra run|clear", file=sys.stderr)
+        return 2
+    if argv[1] == "clear":
+        remove_files()
+        return 0
+    return cmd_run()
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

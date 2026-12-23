@@ -1,0 +1,43 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+
+pkgname=sm8635-xtra
+pkgver=0.1
+pkgrel=1
+pkgdesc="Qualcomm's orbit predictions (XTRA) for the modem's GNSS engine: a faster first GPS fix"
+arch=(any)
+license=(MIT)
+# The engine is the modem's LOC service, reached over QRTR through libqmi and libqrtr-glib (their
+# GObject bindings, from Python); timedated and NetworkManager are asked over the system bus. The
+# switch "Faster GPS Fix" is in pocketarch-gnome-control-center (Privacy > Location).
+depends=(python python-gobject libqmi libqrtr-glib curl systemd polkit)
+backup=(etc/sm8635-xtra.conf)
+install=sm8635-xtra.install
+source=(sm8635-xtra
+	sm8635-xtra-set
+	sm8635-xtra.service
+	sm8635-xtra.timer
+	sm8635-xtra.conf
+	sm8635-xtra.sysusers
+	org.pocketarch.xtra.policy
+	LICENSE)
+sha256sums=('6ed9fd52f917dc180b9530491e5a49e30f2a50364bdbd0b00123666f175e1e16'
+	'05da2e675f377d08f13fff8835f2c15d0bdedfe8e815ebfa0870237b3348411d'
+	'965d18f087bf6d27b7d3e293e0ceb6835038abf4d6225f23572ffcb3749ae954'
+	'797a1b7987353a1e57d9d73b7d9124585e91c3f7f0e05a4a7e9bb09f387ba4b8'
+	'6f71ad848958c0c8acf6447a5431b3f00b414d58cf14ceb2dd2642de8e682002'
+	'4135405808161b3229e46e1eba139f38e2e9f9c4de68cfa408733e1b71aa34d3'
+	'9bbd0e9e3050576f9abf341be79cf3bbb0f46214def72bb6f4167753027ba52e'
+	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
+
+package() {
+	install -Dm755 sm8635-xtra sm8635-xtra-set -t "$pkgdir/usr/lib/sm8635-xtra"
+	install -Dm644 sm8635-xtra.service sm8635-xtra.timer -t "$pkgdir/usr/lib/systemd/system"
+	# The timer is enabled by the package; it downloads only once the switch is on
+	# (sm8635-xtra.conf ships with enabled=no)
+	install -d "$pkgdir/usr/lib/systemd/system/timers.target.wants"
+	ln -s ../sm8635-xtra.timer "$pkgdir/usr/lib/systemd/system/timers.target.wants/"
+	install -Dm644 sm8635-xtra.conf "$pkgdir/etc/sm8635-xtra.conf"
+	install -Dm644 sm8635-xtra.sysusers "$pkgdir/usr/lib/sysusers.d/sm8635-xtra.conf"
+	install -Dm644 org.pocketarch.xtra.policy -t "$pkgdir/usr/share/polkit-1/actions"
+	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
+}

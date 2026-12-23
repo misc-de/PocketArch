@@ -408,6 +408,56 @@ def test_media_profiles_of_the_hardware_variant():
     assert 'install -Dm644 halium-media-profiles.rc "$o/system/etc/init/media-profiles.rc"' in pkgbuild
 
 
+# What the vendor's init.qccvendor.rc makes itself
+QCC_VENDOR_MADE = {"/data/vendor/qcc", "/data/vendor/qcc/shared", "/data/vendor/qcc/shared/3",
+                   "/data/vendor/qcc/shared/1501", "/data/vendor/qcc/shared/1503",
+                   "/data/vendor/qcc/shared/qmct"}
+
+
+def qcc_dirs():
+    """The directories halium-qcc-dirs.rc makes, in its order; each line checked on the way"""
+    rc = [l.strip() for l in (CTWO / "halium-qcc-dirs.rc").read_text().splitlines()
+          if l.strip() and not l.lstrip().startswith("#")]
+    # once data is mounted, before the late services (qcc-vendor among them) start
+    assert rc[0] == "on post-fs-data"
+    made = []
+    for line in rc[1:]:
+        verb, path, mode, user, group = line.split()
+        # as the vendor makes the others: qcc-vendor runs as system
+        assert (verb, mode, user, group) == ("mkdir", "0770", "system", "system")
+        # Android's init makes no parents: each one exists before, the first one is /data/vendor.
+        # The system's files are read before the vendor's, so qcc itself comes here first
+        assert path.rsplit("/", 1)[0] in ["/data/vendor", *made]
+        made.append(path)
+    return made
+
+
+def test_qcc_vendor_finds_the_directories_it_waits_for():
+    """qcc-vendor offers vendor_qccsdkservice only once these exist; xtra-daemon gave up without it
+    and was started again every minute (qccsyshal of Motorola's system makes them on Android)"""
+    made = qcc_dirs()
+    assert set(made) >= {"/data/vendor/qcc/up", "/data/vendor/qcc/up/1501", "/data/vendor/qcc/down",
+                         "/data/vendor/qcc/down/101", "/data/vendor/qcc/down/1501",
+                         "/data/vendor/qcc/local", "/data/vendor/qcc/decoded_sessions"}
+    assert len(made) == len(set(made))
+    pkgbuild = (CTWO / "PKGBUILD").read_text()
+    # a new file in the image's init directory: merged in like netbpfload.rc
+    assert 'install -Dm644 halium-qcc-dirs.rc "$o/system/etc/init/qcc-dirs.rc"' in pkgbuild
+    assert 'touch "$o/system/etc/init/.halium-overlay-dir"' in pkgbuild
+
+
+def test_qcc_dirs_cover_every_directory_of_the_vendors_qcc_vendor():
+    """Every directory below /data/vendor/qcc that Motorola's qcc-vendor names (files have a dot
+    in their name) is made by the vendor's rc or by ours (build/ctwo holds the unpacked firmware)"""
+    real = PKG.parent / "build" / "ctwo" / "a17" / "vendor" / "bin" / "qcc-vendor"
+    if not real.is_file():
+        pytest.skip("no unpacked Edge 50 Ultra firmware")
+    named = {m.decode() for m in re.findall(rb"/data/vendor/qcc[A-Za-z0-9_/.-]*", real.read_bytes())}
+    dirs = {p for p in named if "." not in p.rsplit("/", 1)[1]}
+    assert "/data/vendor/qcc/decoded_sessions" in dirs
+    assert dirs <= set(qcc_dirs()) | QCC_VENDOR_MADE
+
+
 def test_torch_through_the_flash_drivers_channels_and_switch():
     conf = (CTWO / "ctwo-torch.conf").read_text()
     lines = [l for l in conf.splitlines() if l and not l.startswith("#")]
