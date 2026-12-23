@@ -52,6 +52,19 @@ def mkimage(tree, fake_bin, *args):
                           text=True, env=fake_bin.env(isolated=True), stdin=subprocess.DEVNULL)
 
 
+def test_mkimage_writes_with_umask_022_whatever_the_builder_has(tree, fake_bin):
+    # A builder with umask 002 made /etc, /etc/hostname and /var/lib/pacman group-writable on the
+    # phone; what mkimage.sh runs sees 022 (sha256sum checks the UT files, the first thing it runs)
+    root, ut = tree
+    seen = root / "umask"
+    fake_bin.stub("sha256sum", f'umask > "{seen}"; exec "{shutil.which("sha256sum")}" "$@"')
+    r = subprocess.run(["bash", "-c", 'umask 002; exec bash "$0" "$@"', str(root / "image" / "mkimage.sh"),
+                        "-a", str(ut / "android" / "android-rootfs.img")], capture_output=True,
+                       text=True, env=fake_bin.env(isolated=True), stdin=subprocess.DEVNULL)
+    assert "build chroot missing" in r.stderr
+    assert seen.read_text().strip() == "0022"
+
+
 def test_mkimage_takes_the_pinned_ut_files(tree, fake_bin):
     _, ut = tree
     r = mkimage(tree, fake_bin, "-a", str(ut / "android" / "android-rootfs.img"))

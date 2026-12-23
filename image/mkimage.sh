@@ -61,6 +61,10 @@
 #   -o  output file (default: build/ and DEVICE_IMAGE of the device); only the builder can read it (0600), it
 #       holds /etc/shadow
 set -euo pipefail
+# What the build writes itself (/etc/hostname, /.writable_image, directories pacman finds already
+# there such as /var/lib/pacman) takes its mode from the umask: a builder's 002 would leave them
+# group-writable on the phone, and pacman then warns at every update that /etc differs
+umask 022
 . "$(dirname "$0")/../tools/lib.sh"
 load_device
 if [[ $DEVICE_STATUS != supported ]]; then
