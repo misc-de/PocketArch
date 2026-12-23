@@ -1,0 +1,222 @@
+From 92a6b0106a8d748acd87e39d51b2ed0a75bf8f33 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 15:50:00 +0100
+Subject: [PATCH] aod: The clock where the lock screen has it
+
+The always-on display showed its clock at about a quarter of the
+screen's height and a little smaller than the lock screen does. When the
+screen woke, the clock jumped down to the middle, where the lock screen
+shows it.
+
+The clock and the date now take the lock screen's names for its style
+sheet, so they get its sizes and margins, and stand where the lock
+screen without notifications has them: centered on the screen together
+with an empty notification list, 16 pixels above the bottom, as on the
+lock screen's info page. The battery and the notification icons hang
+below the date as before; the room above the clock asks for as much as
+they take, so the clock stays where it is with or without them. Against
+burn-in the content still moves each minute, now by up to 20 pixels up
+or down around that place.
+---
+ src/aod.c | 130 +++++++++++++++++++++++++++++++++++++++---------------
+ 1 file changed, 95 insertions(+), 35 deletions(-)
+
+diff --git a/src/aod.c b/src/aod.c
+index 0bebd9ad..e70757af 100644
+--- a/src/aod.c
++++ b/src/aod.c
+@@ -12,7 +12,10 @@
+  * Power: an OLED only spends power on lit pixels, so almost everything stays black and
+  * the text is grey. Nothing animates: phoc switches the CRTC off a second after the last
+  * frame and the panel keeps the picture on its own, so a new frame should only come
+- * once a minute with the clock. Against burn-in the content moves a little each minute.
++ * once a minute with the clock.
++ *
++ * The clock and the date stand where the lock screen shows them, so that nothing jumps when the
++ * screen wakes. Against burn-in the content moves a little around that place each minute.
+  *
+  * While it is shown, $XDG_RUNTIME_DIR/plinius-aod exists: plinius-suspend then wakes the
+  * phone at each full minute for the clock.
+@@ -40,11 +43,9 @@
+ 
+ /* Most app icons shown before a "+N" */
+ #define AOD_MAX_ICONS 5
+-/* How far the content moves against burn-in, in logical pixels */
++/* How far the content moves each way against burn-in, in logical pixels */
+ #define AOD_SHIFT_X 24
+-#define AOD_SHIFT_Y 40
+-/* Where the content starts, as fraction of the height */
+-#define AOD_TOP 0.22
++#define AOD_SHIFT_Y 20
+ 
+ /*
+  * Dark below AOD_DARK_LUX, light again from AOD_BRIGHT_LUX on: the gap keeps a flickering lamp or
+@@ -92,32 +93,101 @@ G_DEFINE_TYPE (PhoshAod, phosh_aod, PHOSH_TYPE_LAYER_SURFACE)
+ 
+ static const char aod_css[] =
+   "window.phosh-aod { background-color: black; }\n"
+-  ".phosh-aod-clock { color: #b4b4b4; font-size: 76px; font-weight: 300;"
+-  "  font-feature-settings: \"tnum\"; }\n"
+-  ".phosh-aod-date { color: #8c8c8c; font-size: 17px; }\n"
++  /* Size and place from the lock screen's style sheet (#phosh-lockscreen-clock and -date) */
++  ".phosh-aod-clock { color: #b4b4b4; text-shadow: none; transition: none; }\n"
++  ".phosh-aod-date { color: #8c8c8c; text-shadow: none; transition: none; }\n"
+   ".phosh-aod-info { color: #8c8c8c; font-size: 15px; }\n"
+   ".phosh-aod-info image { color: #8c8c8c; -gtk-icon-effect: dim; }\n";
+ 
+ 
++/* Plinius AoD place: the clock and the date where the lock screen has them */
++
++/*
++ * The lock screen's info page (box_info and box_datetime in lockscreen.ui) centers its clock, its
++ * date and its notification list, 5 pixels apart, on the whole screen less 16 pixels at the
++ * bottom. Without notifications the list is empty, but as a scrolled window it still asks for
++ * the height of a scroll bar.
++ */
++#define AOD_LOCKSCREEN_SPACING 5
++#define AOD_LOCKSCREEN_BOTTOM  16
++
++
++/*
++ * A column as high as the screen: the clock and the date under the lock screen's names, so that
++ * its style sheet gives them its sizes and margins, then @below for the always-on display's own
++ * rows, then an empty list as the lock screen's. The room above the clock asks for as much as
++ * @below, and both share what is left alike: the clock and the date stand where the lock screen
++ * has them, whatever @below holds.
++ */
++static GtkWidget *
++aod_column_new (GtkWidget **clock, GtkWidget **date, GtkWidget **below)
++{
++  g_autoptr (GtkSizeGroup) same_height = gtk_size_group_new (GTK_SIZE_GROUP_VERTICAL);
++  GtkWidget *column, *above, *list;
++
++  column = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
++  gtk_widget_set_halign (column, GTK_ALIGN_CENTER);
++
++  above = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
++  gtk_widget_set_vexpand (above, TRUE);
++  gtk_size_group_add_widget (same_height, above);
++  gtk_container_add (GTK_CONTAINER (column), above);
++
++  *clock = gtk_label_new (NULL);
++  gtk_widget_set_name (*clock, "phosh-lockscreen-clock");
++  gtk_label_set_single_line_mode (GTK_LABEL (*clock), TRUE);
++  gtk_style_context_add_class (gtk_widget_get_style_context (*clock), "phosh-aod-clock");
++  gtk_container_add (GTK_CONTAINER (column), *clock);
++
++  *date = gtk_label_new (NULL);
++  gtk_widget_set_name (*date, "phosh-lockscreen-date");
++  gtk_widget_set_margin_top (*date, AOD_LOCKSCREEN_SPACING);
++  gtk_style_context_add_class (gtk_widget_get_style_context (*date), "phosh-aod-date");
++  gtk_container_add (GTK_CONTAINER (column), *date);
++
++  *below = gtk_box_new (GTK_ORIENTATION_VERTICAL, 4);
++  gtk_widget_set_vexpand (*below, TRUE);
++  gtk_size_group_add_widget (same_height, *below);
++  gtk_container_add (GTK_CONTAINER (column), *below);
++
++  /* Nothing scrolls in it and it draws nothing */
++  list = gtk_scrolled_window_new (NULL, NULL);
++  gtk_scrolled_window_set_policy (GTK_SCROLLED_WINDOW (list),
++                                  GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
++  gtk_scrolled_window_set_propagate_natural_height (GTK_SCROLLED_WINDOW (list), TRUE);
++  gtk_widget_set_margin_top (list, AOD_LOCKSCREEN_SPACING);
++  gtk_container_add (GTK_CONTAINER (list), gtk_box_new (GTK_ORIENTATION_VERTICAL, 0));
++  gtk_container_add (GTK_CONTAINER (column), list);
++
++  return column;
++}
++
++
++/* The column @dx pixels to the right of and @dy pixels below the lock screen's place */
++static void
++aod_place_column (GtkWidget *column, int dx, int dy)
++{
++  /* Centered: a margin on one side only moves it by half that margin */
++  gtk_widget_set_margin_start (column, MAX (dx, 0) * 2);
++  gtk_widget_set_margin_end (column, MAX (-dx, 0) * 2);
++  gtk_widget_set_margin_top (column, MAX (dy, 0) * 2);
++  gtk_widget_set_margin_bottom (column, AOD_LOCKSCREEN_BOTTOM + MAX (-dy, 0) * 2);
++}
++
++/* Plinius AoD place end */
++
++
+ static void
+ move_content (PhoshAod *self)
+ {
+   /* The minute decides: the always-on display made anew when the phone locks stays in place */
+   g_autoptr (GRand) rand = g_rand_new_with_seed (g_get_real_time () / (60 * G_USEC_PER_SEC));
+-  int height, dx, dy;
++  int dx, dy;
+ 
+-  /* A new random place each minute, within a small box around the middle */
++  /* A new random place each minute, within a small box around the lock screen's place */
+   dx = g_rand_int_range (rand, -AOD_SHIFT_X, AOD_SHIFT_X + 1);
+-  dy = g_rand_int_range (rand, 0, AOD_SHIFT_Y + 1);
+-
+-  height = gtk_widget_get_allocated_height (GTK_WIDGET (self));
+-  if (height <= 1 && self->monitor)
+-    height = self->monitor->logical.height;
+-
+-  /* halign center: an uneven start and end margin moves the box sideways */
+-  gtk_widget_set_margin_start (self->box, MAX (dx, 0) * 2);
+-  gtk_widget_set_margin_end (self->box, MAX (-dx, 0) * 2);
+-  gtk_widget_set_margin_top (self->box, (int)(height * AOD_TOP) + dy);
++  dy = g_rand_int_range (rand, -AOD_SHIFT_Y, AOD_SHIFT_Y + 1);
++  aod_place_column (self->box, dx, dy);
+ }
+ 
+ 
+@@ -447,7 +517,7 @@ phosh_aod_constructed (GObject *object)
+   PhoshWallClock *wall_clock = phosh_wall_clock_get_default ();
+   PhoshNotifyManager *notify_manager = phosh_notify_manager_get_default ();
+   const char *runtime_dir;
+-  GtkWidget *info, *battery;
++  GtkWidget *info, *battery, *below;
+ 
+   if (self->monitor == NULL)
+     self->monitor = g_object_ref (phosh_shell_get_primary_monitor (phosh_shell_get_default ()));
+@@ -469,27 +539,17 @@ phosh_aod_constructed (GObject *object)
+ 
+   gtk_style_context_add_class (gtk_widget_get_style_context (GTK_WIDGET (self)), "phosh-aod");
+ 
+-  self->box = gtk_box_new (GTK_ORIENTATION_VERTICAL, 4);
+-  gtk_widget_set_halign (self->box, GTK_ALIGN_CENTER);
+-  gtk_widget_set_valign (self->box, GTK_ALIGN_START);
+-
+-  self->lbl_clock = gtk_label_new (NULL);
+-  gtk_style_context_add_class (gtk_widget_get_style_context (self->lbl_clock), "phosh-aod-clock");
+-  gtk_container_add (GTK_CONTAINER (self->box), self->lbl_clock);
+-
+-  self->lbl_date = gtk_label_new (NULL);
+-  gtk_style_context_add_class (gtk_widget_get_style_context (self->lbl_date), "phosh-aod-date");
+-  gtk_container_add (GTK_CONTAINER (self->box), self->lbl_date);
++  self->box = aod_column_new (&self->lbl_clock, &self->lbl_date, &below);
+ 
+   /* The battery in a row under the date */
+   info = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 14);
+   gtk_widget_set_halign (info, GTK_ALIGN_CENTER);
+-  gtk_widget_set_margin_top (info, 18);
++  gtk_widget_set_margin_top (info, 22);
+   gtk_style_context_add_class (gtk_widget_get_style_context (info), "phosh-aod-info");
+   battery = phosh_battery_info_new ();
+   g_object_set (battery, "show-detail", TRUE, NULL);
+   gtk_container_add (GTK_CONTAINER (info), battery);
+-  gtk_container_add (GTK_CONTAINER (self->box), info);
++  gtk_container_add (GTK_CONTAINER (below), info);
+ 
+   /* A row of their own, about two and a half lines below the battery */
+   self->box_icons = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, AOD_ICON_SPACING);
+@@ -497,7 +557,7 @@ phosh_aod_constructed (GObject *object)
+   gtk_widget_set_margin_top (self->box_icons, 48);
+   gtk_style_context_add_class (gtk_widget_get_style_context (self->box_icons), "phosh-aod-info");
+   gtk_widget_set_no_show_all (self->box_icons, TRUE);
+-  gtk_container_add (GTK_CONTAINER (self->box), self->box_icons);
++  gtk_container_add (GTK_CONTAINER (below), self->box_icons);
+ 
+   gtk_widget_show_all (self->box);
+   gtk_container_add (GTK_CONTAINER (self), self->box);
+-- 
+2.56.1
+

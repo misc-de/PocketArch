@@ -144,7 +144,9 @@ With the always-on display, the panel does not go off but dozes: MediaTek's CRTC
   surface gets frame callbacks (patch 0022): other clients drawing on would keep the CRTC and its
   wakelock on.
 - `pocketarch-phosh` shows the overlay without animation and creates
-  `$XDG_RUNTIME_DIR/plinius-aod` while it is shown. With that file, `plinius-suspend` sets an alarm
+  `$XDG_RUNTIME_DIR/plinius-aod` while it is shown. Its clock and date stand where the lock screen
+  shows them, in the same sizes, so nothing jumps when the screen wakes; against burn-in the
+  content moves each minute by up to 24 pixels sideways and 20 up or down around that place. With that file, `plinius-suspend` sets an alarm
   timer (`CLOCK_REALTIME_ALARM`) 0.3 s after each full minute: the phone wakes, Phosh draws the new
   time with the CRTC on for a moment, and the phone sleeps again.
 - Not during calls: the proximity sensor blanks the screen then.
