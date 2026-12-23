@@ -11,7 +11,7 @@ RestartSec=3
 StateDirectory=plinius-charge
 
 # Sandbox (docs/DIENSTE-HAERTEN.md): no capabilities, the sysfs nodes it writes belong to root
-# (device-volla-ansuz: halium-sysfs-perms.rc)
+# (plinius-device: halium-sysfs-perms.rc, ctwo-device: halium-powershare.rc)
 CapabilityBoundingSet=
 NoNewPrivileges=yes
 ProtectSystem=strict
@@ -36,9 +36,12 @@ SystemCallErrorNumber=EPERM
 UMask=0077
 PrivateNetwork=yes
 ProtectKernelTunables=yes
-ReadWritePaths=/sys/devices/platform/charger
-# The Qi chip's reverse charging (missing on the KVM preview)
+# MediaTek's charger (Plinius)
+ReadWritePaths=-/sys/devices/platform/charger
+# The Qi chip's reverse charging (Plinius; missing on the KVM preview)
 ReadWritePaths=-/sys/devices/platform/soc/11e00000.i2c/i2c-3/3-002b
+# Qualcomm's battery charger with Motorola's limit switch and reverse charging (Edge 50 Ultra)
+ReadWritePaths=-/sys/devices/platform/soc/soc:qcom,pmic_glink/soc:qcom,pmic_glink:qcom,battery_charger
 RestrictAddressFamilies=AF_UNIX
 
 [Install]

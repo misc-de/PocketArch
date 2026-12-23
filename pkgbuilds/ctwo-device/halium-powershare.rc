@@ -1,0 +1,18 @@
+# Halium overlay, bound over motorola.hardware.wireless.powershare-service.rc:
+#
+# 1. Motorola's powershare HAL stays off. plinius-charge (pocketarch-charge) switches reverse
+#    wireless charging itself (tx_mode of qti_glink_charger); a second writer would only fight it.
+# 2. Two files our services write belong to root again. The vendor gives them to the user system
+#    (0660), and our services run as root without capabilities, so they must own the file:
+#    - tx_mode, reverse charging, only plinius-charge;
+#    - the touch controller's gesture switch (touchscreen_mmi), double tap to wake of plinius-wake;
+#      the group system keeps it, as for the vendor's touch HAL in the container.
+#    force_charging_disable, plinius-charge's switch for the charge limit, belongs to root already.
+#
+# On sys.boot_completed: the container's init runs its actions in the order they were queued, so this
+# comes after the chown lines of the vendor's "on boot" (init.mmi.overlay.rc for the gesture switch).
+on property:sys.boot_completed=1
+    chown root root /sys/devices/platform/soc/soc:qcom,pmic_glink/soc:qcom,pmic_glink:qcom,battery_charger/tx_mode
+    chmod 0644 /sys/devices/platform/soc/soc:qcom,pmic_glink/soc:qcom,pmic_glink:qcom,battery_charger/tx_mode
+    chown root system /sys/class/touchscreen/primary/gesture
+    chmod 0664 /sys/class/touchscreen/primary/gesture

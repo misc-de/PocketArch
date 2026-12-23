@@ -1,18 +1,20 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
-pkgname=plinius-charge
-pkgver=0.2
+pkgname=pocketarch-charge
+pkgver=0.3
 pkgrel=1
-pkgdesc="Battery charging options for the Volla Phone Plinius: stop at 80 %, fast charging, reverse wireless charging"
+pkgdesc="Battery charging options: stop at 80 %, fast charging, reverse wireless charging (Volla Phone Plinius, Motorola Edge 50 Ultra)"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 license=(MIT)
 depends=(glib2)
+# Named plinius-charge before: pocketarch-transition brings phones over
+conflicts+=('plinius-charge<1:0')
 source=(plinius-charge.c
 	plinius-charge.service
 	org.plinius.Charge.conf
 	LICENSE)
-sha256sums=('135a9d30aa3e40e72deb6523d644c415da8774057f9f83005355029fe8c6bb6f'
-	'52899236afe619c32a1294dbdff4bfd896a8bd313ff8f4ecf7f37bbf9965a40e'
+sha256sums=('b807ce43c498264a9b3ff0978392874645924a3961dc057b40eb0ae97d7940ef'
+	'03e82b693c896ebe42a44cde8bae2ce7f828872ae0847ea2530f0dc1c44ae1a5'
 	'a690095c292506baae98b228c37c8d4cc0d68414ed37b2961c4e092a443547cf'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 

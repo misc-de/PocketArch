@@ -10,7 +10,7 @@ from gcc_harness import build_panel, call, dump, gcc_session, gcc_world, interfa
 
 CHARGE = "org.plinius.Charge"
 CHARGE_PATH = "/org/plinius/Charge"
-CHARGE_XML = interface_xml(PKG / "plinius-charge" / "plinius-charge.c", CHARGE)
+CHARGE_XML = interface_xml(PKG / "pocketarch-charge" / "plinius-charge.c", CHARGE)
 
 GLUE = r'''
 #include "gcc_driver.h"

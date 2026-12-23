@@ -40,12 +40,12 @@ WORLD_WRITABLE = [
         "state_aw", "vmax")
 ]
 
-# Written by our services as root without capabilities: they must own the file
+# Written by our services as root without capabilities: they must own the file. Package and unit
 ROOT_WRITERS = {
-    "/sys/devices/platform/charger/cmd_charge_disable": "plinius-charge",
-    "/sys/devices/platform/soc/11e00000.i2c/i2c-3/3-002b/enabletx": "plinius-charge",
-    "/sys/class/leds/vibrator/activate": "vibrator-ff-bridge",
-    "/sys/class/leds/vibrator/duration": "vibrator-ff-bridge",
+    "/sys/devices/platform/charger/cmd_charge_disable": ("pocketarch-charge", "plinius-charge"),
+    "/sys/devices/platform/soc/11e00000.i2c/i2c-3/3-002b/enabletx": ("pocketarch-charge", "plinius-charge"),
+    "/sys/class/leds/vibrator/activate": ("vibrator-ff-bridge", "vibrator-ff-bridge"),
+    "/sys/class/leds/vibrator/duration": ("vibrator-ff-bridge", "vibrator-ff-bridge"),
 }
 
 
@@ -104,14 +104,16 @@ def test_the_hals_keep_writing_through_their_group():
             assert not mode & stat.S_IWGRP, path
 
 
-@pytest.mark.parametrize("path,service", sorted(ROOT_WRITERS.items()))
-def test_our_services_own_what_they_write(path, service):
+@pytest.mark.parametrize("path,writer", sorted(ROOT_WRITERS.items()))
+def test_our_services_own_what_they_write(path, writer):
+    package, service = writer
     _, files, _ = parse()
     owner, _, mode = files[path]
     assert owner == "root" and mode & stat.S_IWUSR
     # The service writes that path, as root, with no capability to pass file permissions
-    sources = list((PKG / service).glob("*.c"))
-    unit = (PKG / service / f"{service}.service").read_text()
+    sources = list((PKG / package).glob("*.c"))
+    assert sources
+    unit = (PKG / package / f"{service}.service").read_text()
     assert "CapabilityBoundingSet=\n" in unit
     assert "User=" not in unit
     folder, name = path.rsplit("/", 1)

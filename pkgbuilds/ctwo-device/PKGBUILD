@@ -2,7 +2,7 @@
 
 pkgname=ctwo-device
 pkgver=0.1
-pkgrel=21
+pkgrel=22
 pkgdesc="Device configuration for Motorola Edge 50 Ultra (ctwo): binder, vendor nodes, display, boot chain check"
 arch=(any)
 license=(MIT)
@@ -19,9 +19,13 @@ license=(MIT)
 # pocketarch-face: face unlock on the CPU, without the MediaTek parts of mt6878-face (from 0.3-16)
 # sm8635-xtra: Qualcomm's orbit predictions (XTRA) for the GNSS engine, a faster first GPS fix
 #   (Settings > Privacy > Location > Faster GPS Fix); here, so updated phones get it too
+# pocketarch-charge: stop at 80 % and Battery Share through Motorola's charger (from 0.3), which
+#   halium-powershare.rc hands to it; pocketarch-wake: double tap through Motorola's touch driver
+#   (from 0.7)
 depends=('pocketarch-base>=0.1' 'pocketarch-bootcheck>=0.2' hybris-gbm 'pocketarch-backlight-wake>=0.5-7' 'pocketarch-powerhint>=0.2'
 	'pocketarch-phoc>=0.59.0-39' 'libhybris>=0.1.0.20260624-12' 'pocketarch-torch>=0.5-9'
-	'pocketarch-phosh>=0.59.0-92' 'pocketarch-face>=0.3-16' sm8635-xtra)
+	'pocketarch-phosh>=0.59.0-92' 'pocketarch-face>=0.3-16' sm8635-xtra 'pocketarch-charge>=0.3'
+	'pocketarch-wake>=0.7')
 # The users of its ueventd.rc (aid_system and the others), for health-hal-bridge and the like
 provides=(pocketarch-android-users)
 # One device package per phone: both bring /etc/gbinder.d, phoc.ini and the panel data. Never the
@@ -65,6 +69,7 @@ source=(
 	ctwo-touch-guard
 	ctwo-touch-guard.service
 	halium-qcc-dirs.rc
+	halium-powershare.rc
 	LICENSE
 )
 sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
@@ -102,7 +107,8 @@ sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
             '274cd49076371456a13f06c7b05b13c30c41539d3616800c340c61c75c45de72'
             '23abb6e47140c1a66ecdd60994e5ba9455de358b14f11172b1fbe853dab9e4c5'
             'badad60c272678fe3517ff3e0afba4710ffe6371d002ebcf6eda97b145f44494'
-            '1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
+            '76af5cb740e504674fe862b1623f570df6e6aad64a58dcc827444a5593ffec0f'
+	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 package() {
 	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
@@ -147,6 +153,9 @@ package() {
 	install -Dm644 halium-media-profiles.rc "$o/system/etc/init/media-profiles.rc"
 	# The directories qcc-vendor waits for, so xtra-daemon finds its service (halium-qcc-dirs.rc)
 	install -Dm644 halium-qcc-dirs.rc "$o/system/etc/init/qcc-dirs.rc"
+	# Motorola's powershare HAL off, reverse charging and the gesture switch to root for
+	# plinius-charge and plinius-wake (halium-powershare.rc)
+	install -Dm644 halium-powershare.rc "$o/vendor/etc/init/motorola.hardware.wireless.powershare-service.rc"
 	# GTK on GL, not on Vulkan (60-ctwo-render.conf)
 	install -Dm644 60-ctwo-render.conf -t "$pkgdir/usr/lib/environment.d"
 	# The panel's light for plinius-backlight-wake

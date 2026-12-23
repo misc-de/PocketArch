@@ -16,7 +16,7 @@
 
 pkgbase=pocketarch-transition
 pkgver=1
-pkgrel=3
+pkgrel=4
 epoch=3
 pkgdesc="Transitional package: renamed, the new name comes in as its dependency; can be removed"
 arch=(any)
@@ -60,6 +60,7 @@ _renamed=(
 	plinius-bootcheck:pocketarch-bootcheck
 	plinius-callfocus:pocketarch-callfocus
 	plinius-cardshare:pocketarch-cardshare
+	plinius-charge:pocketarch-charge
 	plinius-crypt:pocketarch-crypt
 	plinius-datausage:pocketarch-datausage
 	plinius-datawatch:pocketarch-datawatch

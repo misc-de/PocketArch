@@ -1,33 +1,61 @@
 // SPDX-License-Identifier: MIT
-// plinius-charge: battery charging options of the Volla Phone Plinius, set in GNOME Settings > Power
-// through org.plinius.Charge.
+// plinius-charge: battery charging options, set in GNOME Settings > Power through org.plinius.Charge.
 //
 // Limit ("Preserve Battery Health"): charging stops at LIMIT_STOP and starts again at LIMIT_START,
-// the levels UPower uses for batteries with charge_control_*_threshold. This battery has no such
-// attributes; MediaTek's charger driver only offers cmd_charge_disable, so this service watches
-// the level and switches it. The phone keeps running from USB while charging is stopped.
-// Fast charging: user_fast_charge_enabled of the same driver (higher voltage and current).
-// Reverse charging ("Share Battery"): the Qi chip (MediaTek MT5706) sends power from the back of
-// the phone to earbuds or a watch (enabletx, the file LineageOS' powershare HAL switches). It is
-// off at every start, as on Android, and switches itself off at REVERSE_STOP.
+// the levels UPower uses for batteries with charge_control_*_threshold. No phone's battery has such
+// attributes, only a switch that stops charging while the charger keeps running the phone, so this
+// service watches the level and switches it:
+// - Volla Phone Plinius: cmd_charge_disable of MediaTek's charger driver.
+// - Motorola Edge 50 Ultra: force_charging_disable of Motorola's mmi_charger (its vote MMI_USER),
+//   a file that can only be written. Motorola's own limit (qpnp_adaptive_charge) is not used: in
+//   its manual mode it cuts the charger off at the limit, so the phone runs from the battery down to
+//   the lower level and then charges again.
+// Fast charging: user_fast_charge_enabled of MediaTek's driver (higher voltage and current).
+// Reverse charging ("Share Battery"): the phone sends power from its back to earbuds or a watch.
+// Plinius: enabletx of the Qi chip (MediaTek MT5706), the file LineageOS' powershare HAL switches.
+// Ultra: tx_mode of Motorola's qti_glink_charger, which the charger firmware carries out; the
+// firmware can also end it by itself and then notifies tx_mode, watched here. Off at every start,
+// as on Android, and switched off here at REVERSE_STOP.
 //
 // When the service stops, charging is allowed again, so a stopped or crashed service never
 // leaves the battery without charge (Restart=on-failure brings the limit back).
 #include <errno.h>
+#include <fcntl.h>
 #include <gio/gio.h>
 #include <glib-unix.h>
 #include <string.h>
+#include <unistd.h>
 
 #define BUS_NAME "org.plinius.Charge"
 #define OBJECT_PATH "/org/plinius/Charge"
 #define INTERFACE "org.plinius.Charge"
 #define SETTINGS_FILE "/var/lib/plinius-charge/settings"
 
-#define CHARGER_DIR "/sys/devices/platform/charger"
-#define CHARGE_DISABLE CHARGER_DIR "/cmd_charge_disable"
-#define FAST_CHARGE CHARGER_DIR "/user_fast_charge_enabled"
 #define BATTERY_CAPACITY "/sys/class/power_supply/battery/capacity"
-#define REVERSE_TX "/sys/devices/platform/soc/11e00000.i2c/i2c-3/3-002b/enabletx"
+/* MediaTek's charger driver (Plinius) */
+#define MTK_CHARGER "/sys/devices/platform/charger"
+/* Qualcomm's battery charger with Motorola's mmi_charger and qti_glink_charger (Edge 50 Ultra) */
+#define QCOM_CHARGER "/sys/devices/platform/soc/soc:qcom,pmic_glink/soc:qcom,pmic_glink:qcom,battery_charger"
+
+/* The switches of one kind of charger */
+struct charger {
+	/* 1 stops charging; the charger keeps running the phone */
+	const char *disable;
+	/* Whether reading disable tells its state (Motorola's can only be written) */
+	gboolean disable_readable;
+	/* 1 charges fast; NULL: no such switch */
+	const char *fast;
+	/* 1 sends power from the back of the phone; NULL: none */
+	const char *reverse;
+	/* The firmware ends reverse charging by itself and notifies the file */
+	gboolean reverse_ends_itself;
+};
+
+static const struct charger chargers[] = {
+	{MTK_CHARGER "/cmd_charge_disable", TRUE, MTK_CHARGER "/user_fast_charge_enabled",
+	 "/sys/devices/platform/soc/11e00000.i2c/i2c-3/3-002b/enabletx", FALSE},
+	{QCOM_CHARGER "/force_charging_disable", FALSE, NULL, QCOM_CHARGER "/tx_mode", TRUE},
+};
 
 /* Same levels as UPower's default charge thresholds */
 #define LIMIT_STOP 80
@@ -56,29 +84,62 @@ static const char introspection[] =
 static struct {
 	GMainLoop *loop;
 	GDBusConnection *bus;
+	/* The phone's charger, once one was found */
+	const struct charger *charger;
 	gboolean limit;
 	gboolean fast_charge;
-	/* Charging stopped by the limit (cmd_charge_disable is 1) */
+	/* Charging stopped by the limit (the disable switch is 1); stopped_known while the switch's
+	 * state is what this service wrote or read */
 	gboolean stopped;
-	/* Reverse charging on (enabletx is 1) */
+	gboolean stopped_known;
+	/* Reverse charging on (its switch is 1) */
 	gboolean reverse;
 	guint check_source;
+	/* The reverse switch, watched for the firmware's notification */
+	int reverse_fd;
+	guint reverse_source;
 } self = {
 	.fast_charge = TRUE,
+	.reverse_fd = -1,
 };
 
 /* ---- Charger driver ---- */
 
+static gboolean exists(const char *path)
+{
+	return path && g_file_test(path, G_FILE_TEST_EXISTS);
+}
+
+/* The first charger whose switches are there; the driver may come after this service, so until
+ * one is found it is looked for again each time (the first one stands in) */
+static const struct charger *charger(void)
+{
+	if (self.charger)
+		return self.charger;
+	for (gsize i = 0; i < G_N_ELEMENTS(chargers); i++) {
+		if (exists(chargers[i].disable) || exists(chargers[i].reverse)) {
+			self.charger = &chargers[i];
+			return self.charger;
+		}
+	}
+	return &chargers[0];
+}
+
+/* Opened for writing only: Motorola's force_charging_disable cannot be read, and
+ * g_file_set_contents() opens for reading as well */
 static gboolean write_sysfs(const char *path, int value)
 {
-	g_autoptr(GError) error = NULL;
-	g_autofree char *text = g_strdup_printf("%d\n", value);
+	char text[16];
+	int len = g_snprintf(text, sizeof(text), "%d\n", value);
+	int fd = open(path, O_WRONLY | O_TRUNC | O_CLOEXEC);
+	gboolean ok = fd >= 0 && write(fd, text, len) == len;
+	int error = errno;
 
-	if (!g_file_set_contents_full(path, text, -1, G_FILE_SET_CONTENTS_NONE, 0644, &error)) {
-		g_warning("Cannot write %s: %s", path, error->message);
-		return FALSE;
-	}
-	return TRUE;
+	if (fd >= 0)
+		close(fd);
+	if (!ok)
+		g_warning("Cannot write %s: %s", path, g_strerror(error));
+	return ok;
 }
 
 static int read_sysfs(const char *path)
@@ -92,25 +153,97 @@ static int read_sysfs(const char *path)
 
 static void set_stopped(gboolean stopped)
 {
-	if (stopped == self.stopped)
+	if (self.stopped_known && stopped == self.stopped)
 		return;
-	if (write_sysfs(CHARGE_DISABLE, stopped)) {
+	if (write_sysfs(charger()->disable, stopped)) {
 		self.stopped = stopped;
+		self.stopped_known = TRUE;
 		g_message("Charging %s", stopped ? "stopped at the limit" : "allowed");
 	}
 }
 
+/* At start, from the driver: a previous instance may have stopped charging. A switch that cannot be
+ * read counts as unknown, so the next decision is written in any case */
+static void read_stopped(void)
+{
+	const struct charger *c = charger();
+
+	self.stopped = c->disable_readable && read_sysfs(c->disable) == 1;
+	self.stopped_known = c->disable_readable;
+}
+
 static void emit_changed(const char *property, GVariant *value);
 static void update_check(void);
+static gboolean set_reverse(gboolean on);
+
+static void unwatch_reverse(void)
+{
+	g_clear_handle_id(&self.reverse_source, g_source_remove);
+	if (self.reverse_fd >= 0) {
+		close(self.reverse_fd);
+		self.reverse_fd = -1;
+	}
+}
+
+/* Reverse charging is on here but the chip says off: the firmware ended it. Switched off here too,
+ * so the switch and the chip agree even if the chip only said so for a moment */
+static void reverse_ended(void)
+{
+	g_message("Reverse charging ended by the charger");
+	set_reverse(FALSE);
+}
+
+/* The firmware notified the reverse switch; reading from the start re-arms the notification */
+static gboolean on_reverse_notified(int fd, GIOCondition condition, gpointer user_data)
+{
+	char value = '0';
+
+	if (lseek(fd, 0, SEEK_SET) < 0 || read(fd, &value, 1) < 1) {
+		g_warning("Reading %s failed: %s", charger()->reverse, g_strerror(errno));
+		return G_SOURCE_CONTINUE;
+	}
+	if (value == '0' && self.reverse) {
+		/* set_reverse() removes this source; returning REMOVE as well would remove it twice */
+		self.reverse_source = 0;
+		reverse_ended();
+		return G_SOURCE_REMOVE;
+	}
+	return G_SOURCE_CONTINUE;
+}
+
+/* While reverse charging is on: the notification of a firmware that ends it by itself */
+static void watch_reverse(void)
+{
+	const struct charger *c = charger();
+	char value;
+
+	if (!c->reverse_ends_itself || self.reverse_fd >= 0)
+		return;
+	self.reverse_fd = open(c->reverse, O_RDONLY | O_CLOEXEC);
+	if (self.reverse_fd < 0) {
+		g_warning("Cannot open %s: %s", c->reverse, g_strerror(errno));
+		return;
+	}
+	/* A first read, otherwise poll() reports at once */
+	if (read(self.reverse_fd, &value, 1) < 0)
+		g_warning("Reading %s failed: %s", c->reverse, g_strerror(errno));
+	self.reverse_source = g_unix_fd_add(self.reverse_fd, G_IO_PRI | G_IO_ERR, on_reverse_notified, NULL);
+}
 
 /* Switches reverse charging and announces it; FALSE when the chip cannot be switched */
 static gboolean set_reverse(gboolean on)
 {
+	const char *path = charger()->reverse;
+
 	if (on == self.reverse)
 		return TRUE;
-	if (!g_file_test(REVERSE_TX, G_FILE_TEST_EXISTS) || !write_sysfs(REVERSE_TX, on))
+	if (!exists(path) || !write_sysfs(path, on))
 		return FALSE;
 	self.reverse = on;
+	if (on)
+		watch_reverse();
+	else
+		unwatch_reverse();
 	g_message("Reverse charging %s", on ? "on" : "off");
 	emit_changed("ReverseCharge", g_variant_new_boolean(on));
 	update_check();
@@ -118,11 +251,15 @@ static gboolean set_reverse(gboolean on)
 }
 
 /* Hysteresis between LIMIT_START and LIMIT_STOP, so charging does not toggle at every percent;
- * reverse charging ends at REVERSE_STOP */
+ * reverse charging ends at REVERSE_STOP. A firmware that ends reverse charging is asked here too,
+ * in case its notification got lost */
 static gboolean check_level(gpointer user_data)
 {
-	int capacity = read_sysfs(BATTERY_CAPACITY);
+	int capacity;
 
+	if (self.reverse && charger()->reverse_ends_itself && read_sysfs(charger()->reverse) == 0)
+		reverse_ended();
+	capacity = read_sysfs(BATTERY_CAPACITY);
 	if (capacity < 0)
 		return G_SOURCE_CONTINUE;
 	if (self.limit) {
@@ -159,15 +296,18 @@ static void apply_limit(void)
 /* At start and at the end: reverse charging off, also when a previous run left it on */
 static void reverse_off(void)
 {
-	if (read_sysfs(REVERSE_TX) > 0)
-		write_sysfs(REVERSE_TX, 0);
+	const char *path = charger()->reverse;
+
+	unwatch_reverse();
+	if (path && read_sysfs(path) > 0)
+		write_sysfs(path, 0);
 	self.reverse = FALSE;
 }
 
 static void apply_fast_charge(void)
 {
-	if (g_file_test(FAST_CHARGE, G_FILE_TEST_EXISTS))
-		write_sysfs(FAST_CHARGE, self.fast_charge);
+	if (exists(charger()->fast))
+		write_sysfs(charger()->fast, self.fast_charge);
 }
 
 /* ---- Settings and D-Bus ---- */
@@ -205,9 +345,9 @@ static GVariant *on_get_property(GDBusConnection *bus, const char *sender, const
 	if (!strcmp(property, "FastCharge"))
 		return g_variant_new_boolean(self.fast_charge);
 	if (!strcmp(property, "HasLimit"))
-		return g_variant_new_boolean(g_file_test(CHARGE_DISABLE, G_FILE_TEST_EXISTS));
+		return g_variant_new_boolean(exists(charger()->disable));
 	if (!strcmp(property, "HasFastCharge"))
-		return g_variant_new_boolean(g_file_test(FAST_CHARGE, G_FILE_TEST_EXISTS));
+		return g_variant_new_boolean(exists(charger()->fast));
 	if (!strcmp(property, "LimitStop"))
 		return g_variant_new_uint32(LIMIT_STOP);
 	if (!strcmp(property, "LimitStart"))
@@ -215,7 +355,7 @@ static GVariant *on_get_property(GDBusConnection *bus, const char *sender, const
 	if (!strcmp(property, "ReverseCharge"))
 		return g_variant_new_boolean(self.reverse);
 	if (!strcmp(property, "HasReverseCharge"))
-		return g_variant_new_boolean(g_file_test(REVERSE_TX, G_FILE_TEST_EXISTS));
+		return g_variant_new_boolean(exists(charger()->reverse));
 	if (!strcmp(property, "ReverseChargeStop"))
 		return g_variant_new_uint32(REVERSE_STOP);
 	g_set_error(error, G_DBUS_ERROR, G_DBUS_ERROR_UNKNOWN_PROPERTY, "Unknown property %s", property);
@@ -297,8 +437,7 @@ int main(void)
 	guint owner;
 
 	load_settings();
-	/* Start from what the driver has: a previous instance may have stopped charging */
-	self.stopped = read_sysfs(CHARGE_DISABLE) == 1;
+	read_stopped();
 	reverse_off();
 	apply_fast_charge();
 	apply_limit();

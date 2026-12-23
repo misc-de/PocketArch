@@ -37,7 +37,7 @@ project has one of its own.
 | Double tap, glove mode | sysfs of the FocalTech touch driver | `pocketarch-wake` |
 | Wi-Fi, hotspot | `wlan_drv_gen4m_6878`, `/dev/wmtWifi` | `plinius-device` (`plinius-wlan.service`), `pocketarch-wpa_supplicant` |
 | USB functions | configfs gadget on `mtu3`, Type-C class | `pocketarch-usb` |
-| Charging | sysfs of MediaTek's charger and the Qi chip | `plinius-charge` |
+| Charging | sysfs of MediaTek's charger and the Qi chip | `pocketarch-charge` (`plinius-charge`) |
 | Video | V4L2 `mtk-vcodec-dec`/`-enc`, the MDP | `mt6878-vdec` |
 | Power hints | AIDL `IPower` v4 | `pocketarch-powerhint` |
 | Power profiles | Android system properties per device | `pocketarch-powerhint` (`pocketarch-power-profiles`) |
@@ -469,6 +469,16 @@ Settings > Display) uses its sysfs files:
 - The driver registers a pen input (`fts_ts,pen`) on which no pen reports anything; a udev rule
   makes libinput ignore it and keeps it off Graphics Tablets.
 
+On the Motorola Edge 50 Ultra Motorola's touch driver `touchscreen_mmi` puts the chip into gesture
+mode when the display goes off only if a gesture is switched on in
+`/sys/class/touchscreen/primary/gesture`; otherwise the chip sleeps. The file takes the gesture
+code as a decimal number: 49 (`0x31`) switches double tap on, 48 (`0x30`) off. Read, it gives the
+gestures the panel supports in hex (`07`, double tap is `0x04`). The double tap arrives as
+`BTN_TRIGGER_HAPPY6` on the input device `double-tap`, which nothing else reads (single tap and zero
+tap arrive there as `BTN_TRIGGER_HAPPY3` to `5`). The vendor's `init.mmi.overlay.rc` gives the
+switch to the user system at boot; `halium-powershare.rc` of `ctwo-device` hands it back to root at
+`sys.boot_completed`. `pocketarch-wake` offers no glove mode there.
+
 ## Keys
 
 | Key | Device | Code | Handled by |
@@ -583,6 +593,15 @@ is no reason to ask. The decisions are in `pogo-port.h`, tested by `test-pogo-po
   - **Fast charging:** `user_fast_charge_enabled` of the same driver.
   - **Battery Share:** reverse Qi charging through `enabletx` of the Qi chip, off at every start and
     at 30 %. LineageOS' powershare HAL stays off, so nothing else writes it.
+- On the Motorola Edge 50 Ultra `plinius-charge` uses Motorola's switches on Qualcomm's battery
+  charger (`soc:qcom,pmic_glink:qcom,battery_charger`). The limit goes through
+  `force_charging_disable` of `mmi_charger` (its vote `MMI_USER`); the file can only be written, so
+  its state is never read back. Battery Share goes through `tx_mode` of `qti_glink_charger`, which
+  the charger firmware carries out and can end by itself; it then notifies `tx_mode`, and the
+  service switches off as well. Motorola's own limit (`qpnp_adaptive_charge`) stays unused: in its
+  manual mode it cuts the charger off at the limit, so the phone would run from the battery.
+  `ctwo-device` keeps Motorola's powershare HAL off and gives `tx_mode` to root
+  (`halium-powershare.rc`). There is no fast charging switch.
 - `charge_counter` is derived from the percentage, no real coulomb counter
   ([standby.md](standby.md#battery-readings)).
 - Android in Waydroid reads the battery through `health-hal-bridge`, which passes `IHealth` calls to

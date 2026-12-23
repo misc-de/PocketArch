@@ -1,15 +1,19 @@
 # plinius-charge: the charge limit (stop at 80 %, start again at 75 %), what it writes to the
-# charger driver, fast charging, reverse charging through the Qi chip and the settings. The driver's sysfs files are files in tmp; the
-# daemon's main() runs on a private dbus-daemon (dhw_daemon_bus).
+# charger driver, fast charging, reverse charging through the Qi chip and the settings; on the
+# Plinius's MediaTek charger and on the Edge 50 Ultra's Qualcomm charger with Motorola's switches
+# (a limit switch that can only be written, reverse charging the firmware can end by itself). The
+# drivers' sysfs files are files in tmp; the daemon's main() runs on a private dbus-daemon
+# (dhw_daemon_bus).
 
 import functools
+import shutil
 
 import pytest
 
 from dhw_daemon_bus import Daemon, PrivateBus, sanitized_env
 from dhw_harness import PKG, build_harness, kv, run, sandboxed_source
 
-SRC = PKG / "plinius-charge" / "plinius-charge.c"
+SRC = PKG / "pocketarch-charge" / "plinius-charge.c"
 
 HARNESS = r"""
 #include <glib.h>
@@ -37,9 +41,11 @@ static void put(const char *path, const char *text)
 
 static void state(const char *label)
 {
+	const struct charger *c = charger();
 	g_autofree char *disable = NULL, *fast = NULL;
-	g_file_get_contents(CHARGE_DISABLE, &disable, NULL, NULL);
-	g_file_get_contents(FAST_CHARGE, &fast, NULL, NULL);
+	g_file_get_contents(c->disable, &disable, NULL, NULL);
+	if (c->fast)
+		g_file_get_contents(c->fast, &fast, NULL, NULL);
 	printf("L %s stopped:%d disable:%s fast:%s\n", label, self.stopped, disable ? g_strstrip(disable) : "-",
 	       fast ? g_strstrip(fast) : "-");
 }
@@ -47,7 +53,7 @@ static void state(const char *label)
 static void reverse_state(const char *label)
 {
 	g_autofree char *tx = NULL;
-	g_file_get_contents(REVERSE_TX, &tx, NULL, NULL);
+	g_file_get_contents(charger()->reverse, &tx, NULL, NULL);
 	printf("R %s reverse:%d tx:%s check:%d\n", label, self.reverse, tx ? g_strstrip(tx) : "-",
 	       self.check_source != 0);
 }
@@ -56,7 +62,7 @@ static void reverse_state(const char *label)
 static void start(void)
 {
 	load_settings();
-	self.stopped = read_sysfs(CHARGE_DISABLE) == 1;
+	read_stopped();
 	reverse_off();
 	apply_fast_charge();
 	apply_limit();
@@ -84,6 +90,24 @@ int main(int argc, char **argv)
 			printf("limit=%d fastsetting=%d\n", self.limit, self.fast_charge);
 			state("start");
 			reverse_state("start");
+		} else if (g_str_has_prefix(a, "tx=")) {
+			/* The chip's reverse switch, as the firmware sets it: in place, as the daemon's
+			 * watched descriptor sees it */
+			g_file_set_contents_full(charger()->reverse, a + 3, -1, G_FILE_SET_CONTENTS_NONE, 0644, NULL);
+		} else if (!strcmp(a, "qcom-up")) {
+			/* Motorola's charger driver comes after the service */
+			g_mkdir_with_parents(QCOM_CHARGER, 0755);
+			put(QCOM_CHARGER "/force_charging_disable", "");
+			put(QCOM_CHARGER "/tx_mode", "0\n");
+		} else if (!strcmp(a, "notify")) {
+			/* The firmware's sysfs_notify on the watched reverse switch */
+			printf("watched=%d\n", self.reverse_fd >= 0);
+			if (self.reverse_source)
+				on_reverse_notified(self.reverse_fd, G_IO_PRI, NULL);
+			reverse_state(a);
+		} else if (!strcmp(a, "notify-unreadable")) {
+			on_reverse_notified(-1, G_IO_PRI, NULL);
+			reverse_state(a);
 		} else if (!strcmp(a, "stop")) {
 			/* main() after the loop */
 			set_stopped(FALSE);
@@ -120,6 +144,7 @@ def built(tmp_path_factory):
     d = tmp_path_factory.mktemp("charge")
     sandboxed_source(SRC, d, [
         ("/sys/devices/platform/charger", d / "charger"),
+        ("/sys/devices/platform/soc/soc:qcom,pmic_glink/soc:qcom,pmic_glink:qcom,battery_charger", d / "qcom"),
         ("/sys/class/power_supply/battery/capacity", d / "capacity"),
         ("/sys/devices/platform/soc/11e00000.i2c/i2c-3/3-002b/enabletx", d / "enabletx"),
         ("/var/lib/plinius-charge/settings", d / "settings"),
@@ -131,6 +156,7 @@ def built(tmp_path_factory):
 @pytest.fixture
 def charge(built):
     d, binary = built
+    shutil.rmtree(d / "qcom", ignore_errors=True)
     (d / "charger").mkdir(exist_ok=True)
     for f in ("charger/cmd_charge_disable", "charger/user_fast_charge_enabled", "capacity", "settings",
               "enabletx"):
@@ -329,7 +355,6 @@ def test_reverse_charging_properties(charge):
 
 def test_driver_that_cannot_be_written_is_not_taken_as_stopped(charge):
     d, binary = charge
-    import shutil
     shutil.rmtree(d / "charger")
     (d / "capacity").write_text("92\n")
     r = binary("set:Limit:1")
@@ -446,3 +471,147 @@ def test_daemon_without_a_bus(charge, tmp_path):
     assert "Lost or could not own" in p.stop()[1]
     # It stopped charging at start, but leaves the battery charging when it goes
     assert (d / "charger/cmd_charge_disable").read_text() == "0\n"
+
+
+# ---- Qualcomm's charger with Motorola's switches (Edge 50 Ultra) ----
+
+@pytest.fixture
+def qcom(charge):
+    """No MediaTek charger; Motorola's limit switch (write only on the phone) and tx_mode"""
+    d, binary = charge
+    shutil.rmtree(d / "charger")
+    (d / "enabletx").unlink()
+    (d / "qcom").mkdir()
+    (d / "qcom/force_charging_disable").write_text("")
+    (d / "qcom/tx_mode").write_text("0\n")
+    return d, binary
+
+
+def test_qcom_limit_through_motorola_switch(qcom):
+    d, binary = qcom
+    (d / "settings").write_text("[charge]\nlimit=true\n")
+    out = binary("start", "cap=50", "cap=79", "cap=80", "cap=81", "cap=76", "cap=75", "cap=80").stdout
+    assert [s.split()[0] for s in states(out)] == ["stopped:0", "stopped:0", "stopped:1", "stopped:1",
+                                                   "stopped:1", "stopped:0", "stopped:1"]
+    assert [s.split()[1] for s in states(out)] == ["disable:0", "disable:0", "disable:1", "disable:1",
+                                                   "disable:1", "disable:0", "disable:1"]
+    # No fast charging switch on this charger
+    assert state(out, "cap=50").endswith("fast:-")
+
+
+def test_qcom_switch_is_never_read(qcom):
+    d, binary = qcom
+    # On the phone the file can only be written: a stop left by a crashed run is not seen, so the
+    # start writes "allowed" without a limit
+    f = d / "qcom/force_charging_disable"
+    f.write_text("1\n")
+    f.chmod(0o200)
+    try:
+        (d / "capacity").write_text("90\n")
+        out = binary("start").stdout
+        assert state(out, "start").startswith("stopped:0 disable:-")
+    finally:
+        f.chmod(0o644)
+    assert f.read_text() == "0\n"
+
+
+def test_qcom_unknown_switch_is_written_at_the_end(qcom):
+    d, binary = qcom
+    # Between the levels nothing is decided at start; the end still allows charging
+    (d / "settings").write_text("[charge]\nlimit=true\n")
+    (d / "capacity").write_text("78\n")
+    out = binary("start", "stop").stdout
+    assert state(out, "start") == "stopped:0 disable: fast:-"
+    assert state(out, "stop").startswith("stopped:0 disable:0")
+
+
+def test_qcom_properties(qcom):
+    d, binary = qcom
+    out = kv(binary("get:HasLimit", "get:HasFastCharge", "get:HasReverseCharge").stdout)
+    assert (out["get:HasLimit"], out["get:HasFastCharge"], out["get:HasReverseCharge"]) == \
+        ("true", "false", "true")
+
+
+def test_qcom_reverse_charging_is_off_at_start(qcom):
+    d, binary = qcom
+    (d / "qcom/tx_mode").write_text("1\n")
+    (d / "capacity").write_text("80\n")
+    out = binary("start").stdout
+    assert reverse(out, "start") == "reverse:0 tx:0 check:0"
+
+
+def test_qcom_reverse_charging_ended_by_the_firmware(qcom):
+    d, binary = qcom
+    (d / "capacity").write_text("80\n")
+    out = binary("start", "set:ReverseCharge:1", "notify", "tx=0\n", "notify").stdout
+    assert reverse(out, "set:ReverseCharge:1") == "reverse:1 tx:1 check:1"
+    # Watched while on; a notification with the chip still sending changes nothing
+    lines = out.splitlines()
+    first = lines.index("watched=1")
+    assert [line for line in lines[first:] if line.startswith("R notify ")][0] == \
+        "R notify reverse:1 tx:1 check:1"
+    # The firmware ended it: off here too, announced, no longer watched
+    assert reverse(out, "notify") == "reverse:0 tx:0 check:0"
+    assert out.index("'ReverseCharge': <true>") < out.index("'ReverseCharge': <false>")
+
+
+def test_qcom_reverse_charging_end_found_by_the_level_check(qcom):
+    d, binary = qcom
+    (d / "capacity").write_text("80\n")
+    out = binary("set:ReverseCharge:1", "tx=0\n", "cap=70", "notify").stdout
+    # A lost notification: the minute's check notices it
+    assert reverse(out, "cap=70") == "reverse:0 tx:0 check:0"
+    assert "watched=0" in out
+
+
+def test_qcom_reverse_watch_without_a_readable_switch(qcom):
+    d, binary = qcom
+    (d / "capacity").write_text("80\n")
+    (d / "qcom/tx_mode").chmod(0o200)
+    try:
+        r = binary("set:ReverseCharge:1", "notify")
+    finally:
+        (d / "qcom/tx_mode").chmod(0o644)
+    # Switched on all the same, only not watched; the level check still covers it
+    assert reverse(r.stdout, "set:ReverseCharge:1").startswith("reverse:1")
+    assert "watched=0" in r.stdout
+    assert "Cannot open" in r.stderr
+
+
+def test_qcom_unreadable_notification_changes_nothing(qcom):
+    d, binary = qcom
+    (d / "capacity").write_text("80\n")
+    r = binary("set:ReverseCharge:1", "notify-unreadable")
+    assert reverse(r.stdout, "notify-unreadable") == "reverse:1 tx:1 check:1"
+    assert "Reading" in r.stderr and "tx_mode failed" in r.stderr
+
+
+def test_mediatek_reverse_charging_is_not_taken_as_ended(charge):
+    d, binary = charge
+    # The Qi chip of the Plinius does not end it by itself: what it reads is not taken as an end
+    (d / "capacity").write_text("80\n")
+    out = binary("set:ReverseCharge:1", "tx=0\n", "cap=70", "notify").stdout
+    assert reverse(out, "cap=70") == "reverse:1 tx:0 check:1"
+    assert "watched=0" in out
+
+
+def test_charger_driver_that_comes_late(charge):
+    d, binary = charge
+    shutil.rmtree(d / "charger")
+    (d / "enabletx").unlink()
+    out = kv(binary("get:HasLimit", "qcom-up", "get:HasReverseCharge").stdout)
+    # Nothing at first, Motorola's charger once its driver is there
+    assert out["get:HasLimit"] == "false"
+    assert out["get:HasReverseCharge"] == "true"
+
+
+def test_qcom_daemon_on_the_bus(qcom, bus):
+    d, binary = qcom
+    (d / "settings").write_text("[charge]\nlimit=true\n")
+    (d / "capacity").write_text("85\n")
+    p = daemon(qcom, bus.address)
+    bus.wait_name("org.plinius.Charge")
+    assert (d / "qcom/force_charging_disable").read_text() == "1\n"
+    code, err, out = p.stop()
+    assert code == 0
+    assert (d / "qcom/force_charging_disable").read_text() == "0\n"

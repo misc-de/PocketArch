@@ -458,6 +458,75 @@ def test_qcc_dirs_cover_every_directory_of_the_vendors_qcc_vendor():
     assert dirs <= set(qcc_dirs()) | QCC_VENDOR_MADE
 
 
+QCOM_CHARGER = "/sys/devices/platform/soc/soc:qcom,pmic_glink/soc:qcom,pmic_glink:qcom,battery_charger"
+TOUCH_GESTURE = "/sys/class/touchscreen/primary/gesture"
+FIRMWARE_INIT = PKG.parent / "build" / "ctwo" / "a17" / "vendor" / "etc" / "init"
+
+
+def powershare_rc():
+    return [l.strip() for l in (CTWO / "halium-powershare.rc").read_text().splitlines()
+            if l.strip() and not l.lstrip().startswith("#")]
+
+
+def test_powershare_hal_off_and_its_files_for_our_services():
+    """Motorola's powershare HAL stays off (plinius-charge switches reverse charging), and the two
+    files our services write as root without capabilities belong to root again"""
+    lines = powershare_rc()
+    # No service: the file it replaces defines only the HAL's
+    assert not any(l.startswith("service ") for l in lines)
+    # After the vendor's chown lines of "on boot"
+    assert lines[0] == "on property:sys.boot_completed=1"
+    chown = {l.split()[3]: tuple(l.split()[1:3]) for l in lines if l.startswith("chown ")}
+    chmod = {l.split()[2]: l.split()[1] for l in lines if l.startswith("chmod ")}
+    tx = QCOM_CHARGER + "/tx_mode"
+    assert chown == {tx: ("root", "root"), TOUCH_GESTURE: ("root", "system")}
+    assert chmod == {tx: "0644", TOUCH_GESTURE: "0664"}
+    assert len(lines) == 1 + len(chown) + len(chmod)
+    # The files the services write
+    charge = (PKG / "pocketarch-charge" / "plinius-charge.c").read_text()
+    assert f'#define QCOM_CHARGER "{QCOM_CHARGER}"' in charge
+    assert 'QCOM_CHARGER "/tx_mode"' in charge
+    wake = (PKG / "pocketarch-wake" / "plinius-wake.c").read_text()
+    touch, name = TOUCH_GESTURE.rsplit("/", 1)
+    assert f'#define MMI_TOUCH "{touch}"' in wake and f'#define MMI_GESTURE_NAME "{name}"' in wake
+    pkgbuild = (CTWO / "PKGBUILD").read_text()
+    assert ('install -Dm644 halium-powershare.rc '
+            '"$o/vendor/etc/init/motorola.hardware.wireless.powershare-service.rc"' in pkgbuild)
+    # Updated phones get both services with the device package
+    assert "'pocketarch-charge>=0.3'" in pkgbuild and "'pocketarch-wake>=0.7'" in pkgbuild
+
+
+def test_charge_limit_and_reverse_charging_writable_in_the_sandbox():
+    unit = (PKG / "pocketarch-charge" / "plinius-charge.service").read_text()
+    assert f"ReadWritePaths=-{QCOM_CHARGER}\n" in unit
+    # Each phone has one of the chargers only: none of them may stop the service from starting
+    paths = [l for l in unit.splitlines() if l.startswith("ReadWritePaths=")]
+    assert len(paths) == 3 and all(l.startswith("ReadWritePaths=-") for l in paths)
+
+
+def test_powershare_rc_replaces_only_the_hal():
+    """The vendor's file holds the HAL's service and nothing else that would be lost"""
+    real = FIRMWARE_INIT / "motorola.hardware.wireless.powershare-service.rc"
+    if not real.is_file():
+        pytest.skip("no unpacked Edge 50 Ultra firmware")
+    heads = [l for l in real.read_text().splitlines() if l.strip() and not l[0].isspace()]
+    assert heads == ["service vendor.mot.powershare-hal "
+                     "/vendor/bin/hw/motorola.hardware.wireless.powershare-service"]
+
+
+def test_vendor_gives_the_gesture_switch_away_before_boot_completed():
+    real = FIRMWARE_INIT / "hw" / "init.mmi.overlay.rc"
+    if not real.is_file():
+        pytest.skip("no unpacked Edge 50 Ultra firmware")
+    section, found = None, []
+    for line in real.read_text().splitlines():
+        if line.startswith("on "):
+            section = line
+        elif TOUCH_GESTURE in line:
+            found.append((section, line.split()[0]))
+    assert found == [("on boot", "chown"), ("on boot", "chmod")]
+
+
 def test_torch_through_the_flash_drivers_channels_and_switch():
     conf = (CTWO / "ctwo-torch.conf").read_text()
     lines = [l for l in conf.splitlines() if l and not l.startswith("#")]

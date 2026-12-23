@@ -3,7 +3,7 @@
 
 pkgname=pocketarch-gnome-control-center
 pkgver=51.2.1
-pkgrel=79
+pkgrel=80
 pkgdesc="GNOME Settings with the Plinius settings built in"
 url="https://apps.gnome.org/Settings/"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
@@ -58,7 +58,7 @@ optdepends=(
 	'lpac>=2.3.0.r122.2b8cfbc-2: eSIM management in Mobile Network (with ofono-sailfish; -2 brings the helpers plinius-esim-read and plinius-esim-manage, which Settings runs through pkexec)'
 	'pocketarch-assist: assistant button panel'
 	'pocketarch-wake: wake up by double tap or tilt, brighten when picked up, on the Display page'
-	'plinius-charge: charge limit and fast charging on the Power page'
+	'pocketarch-charge: charge limit, fast charging and Battery Share on the Power page'
 	'pocketarch-energy: the page Battery Usage (estimated energy per app) on the Power page'
 	'pocketarch-phosh: custom accent color on the Appearance page (org.plinius.appearance)'
 	'pocketarch-face: Face Unlock on the Users page'

@@ -5,6 +5,7 @@
 # GLib's real main loop for the QMI calls of Loc.
 
 import os
+import re
 import stat
 import sys
 import time
@@ -970,5 +971,6 @@ def test_package_installs_what_the_units_and_the_switch_name():
             '</annotate>') in policy
     # The chip's packages depend on it: the Edge 50 Ultra gets it with its device package
     ctwo = (PKG / "ctwo-device" / "PKGBUILD").read_text()
-    assert " sm8635-xtra)" in ctwo
+    depends = re.search(r"^depends=\((.*?)\)", ctwo, re.M | re.S).group(1)
+    assert "sm8635-xtra" in depends.split()
     assert "sm8635-xtra" in (PKG.parent / "devices" / "ctwo" / "packages").read_text().split()
