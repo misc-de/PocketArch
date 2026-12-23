@@ -195,5 +195,7 @@ Write the image to the phone with PocketArch Installer.
 - **Upstream releases and ALARM updates:** `tools/status.py` shows what is waiting: new upstream
   releases, ALARM moving past an approval. Approve ALARM updates as in step 6. Follow the
   current ALARM version of every package we patch, and never pin an old one.
+- **Another phone:** [devices/README.md](devices/README.md) says which files a phone has, and
+  [devices/CHECKLIST.md](devices/CHECKLIST.md) what to check and connect on it, area by area.
 - **Conventions:** [AGENTS.md](AGENTS.md) lists the conventions of the repository.
   [TECHNICAL.md](TECHNICAL.md) describes the architecture and the licenses of every package.

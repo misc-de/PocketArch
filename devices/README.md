@@ -74,7 +74,9 @@ under each old name that depends on the new one. The phone removes them by itsel
    `pocketarch-android-users`: the users of its `ueventd.rc` (`tools/ueventd2udev.py --sysusers`),
    which services such as `health-hal-bridge` run as.
 3. `packages` with these, and the pin files.
-4. `DEVICE_STATUS=supported` once an image starts on the phone and passes `tools/phone-check.py`.
+4. Every area of [CHECKLIST.md](CHECKLIST.md) checked and connected: what to look at on the phone,
+   where it gets connected, and what went wrong on the phones before.
+5. `DEVICE_STATUS=supported` once an image starts on the phone and passes `tools/phone-check.py`.
 
 All phones share one package repository: a phone installs its own device package, the others stay
 out of its image.

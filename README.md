@@ -32,7 +32,8 @@
 ## One project, several phones
 
 PocketArch is the project, and each phone it runs on has a directory of its own in
-[devices/](devices/README.md). Packages, image builder and tests are shared.
+[devices/](devices/README.md). Packages, image builder and tests are shared. What a new phone
+needs, area by area: [devices/CHECKLIST.md](devices/CHECKLIST.md).
 
 | Phone | Chip | Halium | State |
 |---|---|---|---|
