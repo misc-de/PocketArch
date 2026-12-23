@@ -1,11 +1,14 @@
 # plinius-wake: when a pick-up, a tilt out of lying flat or a double tap wakes the screen
 # (screen state from DRM and the always-on display flag, hold time while flat), the wake key
-# written to uinput, the touch chip's gesture mode and the settings. The proximity check talks
+# written to uinput, the touch chip's gesture mode (FocalTech's on the Plinius, Motorola's
+# touchscreen_mmi with its "double-tap" input device on the Edge 50 Ultra) and the settings. The
+# proximity check talks
 # to sensor-proxy-bridge over D-Bus and is not run here (no sensors proxy: wakes at once).
 
 import functools
 import os
 import shutil
+import struct
 
 import pytest
 
@@ -90,6 +93,15 @@ int main(int argc, char **argv)
 		} else if (!strcmp(a[0], "tap-event")) {
 			on_double_tap(self.tap_fd, G_IO_PRI, NULL);
 			keys();
+		} else if (!strcmp(a[0], "mmi-event")) {
+			/* Motorola's input device has events to read */
+			on_mmi_event(self.tap_fd, G_IO_IN, NULL);
+			keys();
+		} else if (!strcmp(a[0], "mmi-gone")) {
+			on_mmi_event(self.tap_fd, G_IO_HUP, NULL);
+		} else if (!strcmp(a[0], "mmi-state")) {
+			printf("mmi: input=%s fd=%d rescan=%d\n", self.mmi_input ? strrchr(self.mmi_input, '/') + 1 : "-",
+			       self.tap_fd >= 0, self.rescan_source != 0);
 		} else if (!strcmp(a[0], "load")) {
 			load_settings();
 			printf("settings=%d %d %d\n", self.double_tap, self.tilt, self.brighten);
@@ -121,6 +133,9 @@ def built(tmp_path_factory):
         ("/sys/class/drm", d / "drm"),
         ("/run/user/*", f"{d}/run-user/*"),
         ("/dev/uinput", d / "uinput"),
+        ("/sys/class/touchscreen/primary", d / "mmi"),
+        ("/sys/class/input", d / "input"),
+        ("/dev/input", d / "devinput"),
     ])
     exe = build_harness(d, "wake", HARNESS, pkgs=("gio-unix-2.0",))
     return d, functools.partial(run, exe)
@@ -129,7 +144,7 @@ def built(tmp_path_factory):
 @pytest.fixture
 def wake(built):
     d, binary = built
-    for sub in ("spi", "drm", "run-user"):
+    for sub in ("spi", "drm", "run-user", "mmi", "input", "devinput"):
         shutil.rmtree(d / sub, ignore_errors=True)
     (d / "settings").unlink(missing_ok=True)
     (d / "drm/card0").mkdir(parents=True)          # no dpms: the card itself
@@ -233,6 +248,95 @@ def test_double_tap_without_touch_driver_rescans(wake):
     out = binary("double-tap:1", "get:HasDoubleTap").stdout
     assert "tap: dir=0 fd=0 rescan=1" in out
     assert kv(out)["get HasDoubleTap"] == "false"
+
+
+def mmi_touch(d, supported="07", events=b""):
+    """Motorola's touch class device and its gesture input device (event9) among others"""
+    (d / "mmi").mkdir()
+    (d / "mmi/gesture").write_text(supported + "\n")
+    for n, name in (("event2", "pmic_pwrkey"), ("event9", "double-tap"), ("event10", "goodix_ts")):
+        (d / "input" / n / "device").mkdir(parents=True)
+        (d / "input" / n / "device/name").write_text(name + "\n")
+    (d / "input/mice").mkdir()
+    (d / "devinput").mkdir()
+    (d / "devinput/event9").write_bytes(events)
+
+
+def ev(kind, code, value):
+    """struct input_event on a 64-bit system"""
+    return struct.pack("llHHi", 0, 0, kind, code, value)
+
+
+EV_SYN, EV_KEY, BTN_TRIGGER_HAPPY3, BTN_TRIGGER_HAPPY6 = 0, 1, 0x2c2, 0x2c5
+
+
+def test_mmi_double_tap(wake):
+    d, binary = wake
+    # A single tap and a zero tap (other keys of the same device), then a double tap
+    mmi_touch(d, events=ev(EV_KEY, BTN_TRIGGER_HAPPY3, 1) + ev(EV_SYN, 0, 0) + ev(EV_KEY, BTN_TRIGGER_HAPPY3, 0)
+              + ev(EV_KEY, 0x2c3, 1) + ev(EV_KEY, BTN_TRIGGER_HAPPY6, 1) + ev(EV_SYN, 0, 0)
+              + ev(EV_KEY, BTN_TRIGGER_HAPPY6, 0) + ev(EV_SYN, 0, 0))
+    out = binary("get:HasDoubleTap", "double-tap:1", "mmi-state", "mmi-event").stdout
+    assert kv(out)["get HasDoubleTap"] == "true"
+    assert "mmi: input=event9 fd=1 rescan=0" in out
+    # The driver's switch: 0x31, in decimal, before the display goes off
+    assert (d / "mmi/gesture").read_text() == "49"
+    assert wake_keys(out) == [1]
+    # Read, the driver's file gives the supported gestures again, whatever was written
+    (d / "mmi/gesture").write_text("07\n")
+    out = binary("double-tap:1", "double-tap:0", "mmi-state").stdout
+    assert "mmi: input=event9 fd=0 rescan=0" in out
+    assert (d / "mmi/gesture").read_text() == "48"
+
+
+def test_mmi_panel_without_double_tap(wake):
+    d, binary = wake
+    mmi_touch(d, supported="03")
+    out = binary("get:HasDoubleTap", "double-tap:1", "mmi-state").stdout
+    assert kv(out)["get HasDoubleTap"] == "false"
+    assert "mmi: input=- fd=0 rescan=1" in out
+    assert (d / "mmi/gesture").read_text() == "03\n"
+
+
+def test_mmi_switch_not_writable_yet_rescans(wake):
+    d, binary = wake
+    mmi_touch(d)
+    (d / "mmi/gesture").chmod(0o444)
+    try:
+        r = binary("double-tap:1", "mmi-state")
+    finally:
+        (d / "mmi/gesture").chmod(0o644)
+    # Until the container's init gives it back to root: tried again
+    assert "mmi: input=event9 fd=0 rescan=1" in r.stdout
+    assert "Cannot write" in r.stderr
+
+
+def test_mmi_input_device_that_cannot_be_opened(wake):
+    d, binary = wake
+    mmi_touch(d)
+    (d / "devinput/event9").unlink()
+    r = binary("double-tap:1", "mmi-state")
+    assert "mmi: input=event9 fd=0 rescan=1" in r.stdout
+    assert "Cannot open" in r.stderr
+
+
+def test_mmi_input_device_gone_with_the_touch_module(wake):
+    d, binary = wake
+    mmi_touch(d)
+    r = binary("double-tap:1", "mmi-gone", "mmi-state")
+    # Looked for again, under whatever number it comes back
+    assert "mmi: input=- fd=0 rescan=1" in r.stdout
+    assert "is gone" in r.stderr
+
+
+def test_focaltech_comes_first(wake):
+    d, binary = wake
+    t = touch(d)
+    mmi_touch(d)
+    out = binary("double-tap:1", "mmi-state").stdout
+    assert "tap: dir=1 fd=1 rescan=0" in out and "mmi: input=- fd=1 rescan=0" in out
+    assert (t / "fts_gesture_mode").read_text() == "1"
+    assert (d / "mmi/gesture").read_text() == "07\n"
 
 
 def test_settings(wake):
@@ -496,6 +600,9 @@ def service_built(tmp_path_factory):
         ("/sys/class/drm", d / "drm"),
         ("/run/user/*", f"{d}/run-user/*"),
         ("/dev/uinput", d / "uinput"),
+        ("/sys/class/touchscreen/primary", d / "mmi"),
+        ("/sys/class/input", d / "input"),
+        ("/dev/input", d / "devinput"),
     ])
     exe = build_harness(d, "wake_service", SERVICE, pkgs=("gio-unix-2.0",))
     return d, lambda *args, **kw: run(exe, d / "uinput", *args, **kw)
@@ -504,7 +611,7 @@ def service_built(tmp_path_factory):
 @pytest.fixture
 def service(service_built):
     d, binary = service_built
-    for sub in ("spi", "drm", "run-user"):
+    for sub in ("spi", "drm", "run-user", "mmi", "input", "devinput"):
         shutil.rmtree(d / sub, ignore_errors=True)
     (d / "settings").unlink(missing_ok=True)
     (d / "uinput").write_bytes(b"")

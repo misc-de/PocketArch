@@ -3,12 +3,16 @@
 // and brighten a dimmed screen again when the phone is picked up.
 // Switched on and off in GNOME Settings > Display through org.plinius.Wake.
 //
-// Double tap: the FocalTech touch driver keeps the chip in gesture mode while the display is off
-// once fts_gesture_mode is 1, and reports a double tap only by setting double_tap_pressed to 1
-// (sysfs_notify), not as an input event. Tilt: the sensor hub's pick-up gesture, which
-// sensor-proxy-bridge offers as org.plinius.SensorProxyBridge.PickedUp; a wakeup sensor, so it also
-// works while the phone is suspended and costs no accelerometer running all the time. Without it,
-// iio-sensor-proxy's AccelerometerTilt: lying face up for a while and then tilted counts.
+// Double tap, Plinius: the FocalTech touch driver keeps the chip in gesture mode while the display
+// is off once fts_gesture_mode is 1, and reports a double tap only by setting double_tap_pressed to
+// 1 (sysfs_notify), not as an input event. Edge 50 Ultra: Motorola's touchscreen_mmi puts the chip
+// into gesture mode when the display goes off only if a gesture is switched on in its class device
+// (gesture, 0x31 double tap on, 0x30 off), and reports the double tap as BTN_TRIGGER_HAPPY6 of its
+// input device "double-tap", which nothing else reads.
+// Tilt: the sensor hub's pick-up gesture, which sensor-proxy-bridge offers as
+// org.plinius.SensorProxyBridge.PickedUp; a wakeup sensor, so it also works while the phone is
+// suspended and costs no accelerometer running all the time. Without it, iio-sensor-proxy's
+// AccelerometerTilt: lying face up for a while and then tilted counts.
 // The gesture fires whether the screen is on, dimmed or off (measured 2026-10-31); the DRM
 // connector's dpms tells which: with the screen off only Tilt wakes it, with the screen on
 // PickUpBrighten counts the pick-up as activity, which ends gsd-power's idle dimming. The
@@ -50,6 +54,19 @@
 /* The touch module can come after us: look again this often while double tap is on */
 #define TOUCH_RESCAN_S 5
 
+/* Motorola's touchscreen_mmi (Edge 50 Ultra): its gesture switch, and its input device */
+#define MMI_TOUCH "/sys/class/touchscreen/primary"
+#define MMI_GESTURE_NAME "gesture"
+#define INPUT_CLASS "/sys/class/input"
+#define DEV_INPUT "/dev/input"
+#define MMI_INPUT_NAME "double-tap"
+/* gesture_store reads a decimal number: 0x31 switches double tap on, 0x30 off. Reading gesture
+ * gives the gestures the panel supports, in hex: bit 2 is double tap */
+#define MMI_DOUBLE_TAP_ON "49"
+#define MMI_DOUBLE_TAP_OFF "48"
+#define MMI_SUPPORTS_DOUBLE_TAP 0x04
+#define MMI_DOUBLE_TAP_KEY BTN_TRIGGER_HAPPY6
+
 /* "On" in a connector's dpms while the screen is on; follows Phosh's PowerSaveMode */
 #define DRM_CLASS "/sys/class/drm"
 /* Created by pocketarch-phosh in the user's runtime directory while the always-on display is shown */
@@ -87,8 +104,10 @@ static struct {
 	gboolean tilt;
 	gboolean brighten;
 	gboolean glove;
-	/* Double tap: the touch device's sysfs directory, the watched double_tap_pressed */
+	/* Double tap: the touch device's sysfs directory, the watched double_tap_pressed; or with
+	 * Motorola's driver its input device (mmi_input), read from tap_fd */
 	char *touch_dir;
+	char *mmi_input;
 	int tap_fd;
 	guint tap_source;
 	guint rescan_source;
@@ -234,6 +253,69 @@ static char *find_touch_dir(void)
 	return NULL;
 }
 
+/* Motorola's input device for the gestures, when the panel can do double tap: /dev/input/eventN */
+static char *find_mmi_input(void)
+{
+	g_autofree char *supported = NULL;
+	g_autoptr(GDir) dir = NULL;
+	const char *name;
+	g_autofree char *gesture = g_build_filename(MMI_TOUCH, MMI_GESTURE_NAME, NULL);
+
+	if (!g_file_get_contents(gesture, &supported, NULL, NULL) ||
+	    !(g_ascii_strtoull(supported, NULL, 16) & MMI_SUPPORTS_DOUBLE_TAP))
+		return NULL;
+	dir = g_dir_open(INPUT_CLASS, 0, NULL);
+	while (dir && (name = g_dir_read_name(dir))) {
+		g_autofree char *path = NULL;
+		g_autofree char *device_name = NULL;
+
+		if (!g_str_has_prefix(name, "event"))
+			continue;
+		path = g_build_filename(INPUT_CLASS, name, "device", "name", NULL);
+		if (g_file_get_contents(path, &device_name, NULL, NULL) &&
+		    !strcmp(g_strstrip(device_name), MMI_INPUT_NAME))
+			return g_build_filename(DEV_INPUT, name, NULL);
+	}
+	return NULL;
+}
+
+/* Either driver's double tap, found now or before */
+static gboolean find_double_tap(void)
+{
+	if (!self.touch_dir)
+		self.touch_dir = find_touch_dir();
+	if (!self.touch_dir && !self.mmi_input)
+		self.mmi_input = find_mmi_input();
+	return self.touch_dir || self.mmi_input;
+}
+
+static void rescan_touch_later(void);
+
+/* The gesture events of Motorola's driver; a double tap is a press of MMI_DOUBLE_TAP_KEY */
+static gboolean on_mmi_event(int fd, GIOCondition condition, gpointer user_data)
+{
+	struct input_event events[16];
+	ssize_t n;
+
+	if (condition & (G_IO_ERR | G_IO_HUP)) {
+		/* The input device went away with the touch module: looked for again */
+		g_warning("%s is gone", self.mmi_input);
+		self.tap_source = 0;
+		close(self.tap_fd);
+		self.tap_fd = -1;
+		g_clear_pointer(&self.mmi_input, g_free);
+		rescan_touch_later();
+		return G_SOURCE_REMOVE;
+	}
+	while ((n = read(fd, events, sizeof(events))) > 0) {
+		for (size_t i = 0; i < (size_t)n / sizeof(events[0]); i++) {
+			if (events[i].type == EV_KEY && events[i].code == MMI_DOUBLE_TAP_KEY && events[i].value == 1)
+				request_wake("double tap");
+		}
+	}
+	return G_SOURCE_CONTINUE;
+}
+
 /* double_tap_pressed reports through POLLPRI; reading from the start re-arms it */
 static gboolean on_double_tap(int fd, GIOCondition condition, gpointer user_data)
 {
@@ -257,6 +339,25 @@ static void stop_double_tap(void)
 	}
 	if (self.touch_dir)
 		write_sysfs(self.touch_dir, TOUCH_GESTURE_MODE, "0");
+	else if (self.mmi_input)
+		write_sysfs(MMI_TOUCH, MMI_GESTURE_NAME, MMI_DOUBLE_TAP_OFF);
+}
+
+/* Motorola's driver: the switch first, as the driver decides on gesture mode when the display goes
+ * off; FALSE while the switch cannot be written (the vendor's init gives it to the user system,
+ * ctwo-device's halium-powershare.rc back to root at sys.boot_completed) */
+static gboolean start_mmi_double_tap(void)
+{
+	if (!write_sysfs(MMI_TOUCH, MMI_GESTURE_NAME, MMI_DOUBLE_TAP_ON))
+		return FALSE;
+	self.tap_fd = open(self.mmi_input, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+	if (self.tap_fd < 0) {
+		g_warning("Cannot open %s: %s", self.mmi_input, g_strerror(errno));
+		return FALSE;
+	}
+	self.tap_source = g_unix_fd_add(self.tap_fd, G_IO_IN | G_IO_ERR | G_IO_HUP, on_mmi_event, NULL);
+	g_message("Double tap to wake on (%s)", self.mmi_input);
+	return TRUE;
 }
 
 static gboolean start_double_tap(void)
@@ -264,10 +365,10 @@ static gboolean start_double_tap(void)
 	g_autofree char *path = NULL;
 	char value;
 
-	if (!self.touch_dir)
-		self.touch_dir = find_touch_dir();
-	if (!self.touch_dir)
+	if (!find_double_tap())
 		return FALSE;
+	if (!self.touch_dir)
+		return start_mmi_double_tap();
 
 	/* Must be set before the display goes off: the driver takes it over then */
 	if (!write_sysfs(self.touch_dir, TOUCH_GESTURE_MODE, "1"))
@@ -527,11 +628,8 @@ static GVariant *on_get_property(GDBusConnection *bus, const char *sender, const
 		return g_variant_new_boolean(self.glove);
 	if (!strcmp(property, "HasGloveMode"))
 		return g_variant_new_boolean(has_glove_mode());
-	if (!strcmp(property, "HasDoubleTap")) {
-		if (!self.touch_dir)
-			self.touch_dir = find_touch_dir();
-		return g_variant_new_boolean(self.touch_dir != NULL);
-	}
+	if (!strcmp(property, "HasDoubleTap"))
+		return g_variant_new_boolean(find_double_tap());
 	if (!strcmp(property, "HasTilt"))
 		return g_variant_new_boolean(has_tilt());
 	g_set_error(error, G_DBUS_ERROR, G_DBUS_ERROR_UNKNOWN_PROPERTY, "Unknown property %s", property);
