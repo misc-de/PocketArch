@@ -24,6 +24,13 @@ and under which license is in the tables of [TECHNICAL.md](../TECHNICAL.md#third
   files; their transaction codes were read from the device's vendor libraries, see
   [mediatek-radio-extension.md](mediatek-radio-extension.md).
 
+## Telephony on Qualcomm
+
+- UBports' Qualcomm extension of oFono's binder plugin (IImsRadio over HIDL and AIDL):
+  https://gitlab.com/ubports/development/core/hybris-support/ofono-binder-plugin-ext-qti
+- mer-hybris' stand-in for netd's OEM network interface, a comparison for `ctwo-netd`:
+  https://github.com/mer-hybris/dummy_netd
+
 ## Upstream of the hybris stack
 
 - libhybris: https://github.com/libhybris/libhybris

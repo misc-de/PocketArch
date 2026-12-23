@@ -4,10 +4,14 @@
 
 import configparser
 import json
+import os
 import re
+import shutil
+import subprocess
+
 import pytest
 
-from conftest import PKG
+from conftest import PKG, REPO
 
 CTWO = PKG / "ctwo-device"
 
@@ -152,6 +156,137 @@ def test_ofono_on_the_aidl_radio_hal_as_aid_radio():
     assert "etc/ofono/binder.conf" in pkgbuild.split("backup=(")[1].split(")")[0]
 
 
+def test_ims_through_qualcomms_extension():
+    # qcril serves IImsRadio as imsradio0/imsradio1; without the extension ofono never registers
+    # IMS and calls stay on GSM
+    conf = ini(CTWO / "ofono-binder.conf")
+    assert conf["Settings"]["extPlugin"] == "qti"
+    pkgbuild = (CTWO / "PKGBUILD").read_text()
+    depends = pkgbuild.split("\ndepends=(")[1].split(")")[0].split()
+    assert "ofono-binder-plugin-ext-qti" in depends
+    assert (PKG / "ofono-binder-plugin-ext-qti" / "PKGBUILD").is_file()
+    packages = (REPO / "devices" / "ctwo" / "packages").read_text().split("\n")
+    assert "ofono-binder-plugin-ext-qti" in packages
+
+
+
+# --- Mobile data: Qualcomm's nicmd, the tethering library it links against, netd's interface ------
+
+VENDOR = PKG.parent / "build" / "ctwo" / "a17" / "vendor"
+STAND_IN = "libcom.android.tethering.connectivity_native.so"
+
+
+def nicmd_vendor_files():
+    """The vendor's files that link against the Tethering APEX's library"""
+    if not (VENDOR / "bin" / "nicmd").is_file():
+        pytest.skip("no unpacked Edge 50 Ultra firmware")
+    return [VENDOR / "bin" / "qms", VENDOR / "lib64" / "libnicm_modemproxy.so"]
+
+
+def readelf(*args):
+    if shutil.which("readelf") is None:
+        pytest.skip("no readelf")
+    return subprocess.run(["readelf", "-W", *map(str, args)], capture_output=True, text=True, check=True).stdout
+
+
+@pytest.fixture(scope="module")
+def stand_in(tmp_path_factory):
+    """The stand-in, built with the PKGBUILD's own command (for the host's architecture)"""
+    if shutil.which("cc") is None:
+        pytest.skip("no C compiler")
+    d = tmp_path_factory.mktemp("connectivity-native")
+    for name in ("connectivity-native.c", "connectivity-native.map"):
+        shutil.copy2(CTWO / name, d)
+    build = (CTWO / "PKGBUILD").read_text().split("\nbuild() {\n")[1].split("\n}\n")[0]
+    command = re.search(r"\t\$\{CC:-cc\} -O2 -fPIC.*?connectivity-native\.c$", build, re.S | re.M).group(0)
+    subprocess.run(["bash", "-c", command], cwd=d, check=True, env={**os.environ, "CC": "cc"})
+    return d / STAND_IN
+
+
+def test_tethering_stand_in_for_androids_linker(stand_in):
+    dynamic = readelf("-d", stand_in)
+    # no libc: Android's linker has bionic, not glibc
+    assert "(NEEDED)" not in dynamic
+    assert f"Library soname: [{STAND_IN}]" in dynamic
+    assert "(GNU_HASH)" in dynamic and "(HASH)" in dynamic
+    symbols = {line.split()[-1] for line in readelf("--dyn-syms", stand_in).splitlines()
+               if " FUNC " in line and " GLOBAL " in line and " UND " not in line}
+    assert symbols == {f"AConnectivityNative_{name}@@LIBCONNECTIVITY_NATIVE" for name in (
+        "blockPortForBind", "unblockPortForBind", "unblockAllPortsForBind", "getPortsBlockedForBind")}
+    # no makepkg flags: their stack protector and fortified functions need a libc
+    assert "__stack_chk" not in readelf("--dyn-syms", stand_in)
+    page = [line for line in readelf("-l", stand_in).splitlines() if line.strip().startswith("LOAD")]
+    assert page and all(line.split()[-1] == "0x4000" for line in page)
+
+
+def test_tethering_stand_in_has_what_the_vendors_files_ask_for(stand_in):
+    ours = {line.split()[-1].replace("@@", "@") for line in readelf("--dyn-syms", stand_in).splitlines()
+            if " FUNC " in line and " UND " not in line}
+    for path in nicmd_vendor_files():
+        assert STAND_IN in readelf("-d", path), path.name
+        # name@version, as readelf shows an undefined symbol ("... UND name@version (n)")
+        wanted = set(re.findall(r"\bUND (AConnectivityNative_\w+@\w+)", readelf("--dyn-syms", path)))
+        assert wanted and wanted <= ours, path.name
+
+
+def test_tethering_stand_in_merged_into_the_vendors_libraries():
+    pkgbuild = (CTWO / "PKGBUILD").read_text()
+    assert f'install -Dm644 {STAND_IN} -t "$o/vendor/lib64"' in pkgbuild
+    # a file the image lacks can only be merged in: mount-halium-overlay binds only files that exist
+    assert 'touch "$o/vendor/lib64/.halium-overlay-dir"' in pkgbuild
+    for name in ("connectivity-native.c", "connectivity-native.map"):
+        assert f"\t{name}\n" in pkgbuild.split("\nsource=(")[1].split(")")[0] + "\n"
+
+
+def test_nicmd_starts_from_the_vendors_own_file():
+    # no overlay file in place of nicmd.rc: the vendor's makes its socket directory and starts it
+    pkgbuild = (CTWO / "PKGBUILD").read_text()
+    assert "/vendor/etc/init/nicmd.rc" not in pkgbuild
+    assert not re.search(r"for rc in [^;]*\bnicmd\b", pkgbuild)
+    real = FIRMWARE_INIT / "nicmd.rc"
+    if not real.is_file():
+        pytest.skip("no unpacked Edge 50 Ultra firmware")
+    text = real.read_text()
+    assert "service vendor.nicmd /system/vendor/bin/nicmd" in text
+    assert "mkdir /dev/socket/nicmd 0750 radio radio" in text
+
+
+def test_netd_interface_is_the_one_nicmd_asks_for():
+    src = (CTWO / "ctwo-netd.c").read_text()
+    name = re.search(r'#define NETD_IFACE "([^"]+)"', src).group(1)
+    digest = re.search(r'#define NETD_HASH "([0-9a-f]{40})"', src).group(1)
+    assert name == "android.system.net.netd.INetd"
+    assert '#define NETD_NAME NETD_IFACE "/default"' in src
+    # the vendor's client library of version 1: its name and hash
+    client = VENDOR / "lib64" / "android.system.net.netd-V1-ndk.so"
+    if not client.is_file():
+        pytest.skip("no unpacked Edge 50 Ultra firmware")
+    data = client.read_bytes()
+    assert name.encode() in data and digest.encode() in data
+    assert (f"{name}/default".encode() in (VENDOR / "lib64" / "libnicm_modemproxy.so").read_bytes())
+
+
+def test_netd_after_the_container_without_capabilities():
+    settings = unit_lines(CTWO / "ctwo-netd.service")
+    unit = {(s, k): v for s, k, v in settings}
+    assert unit["Unit", "After"] == unit["Unit", "Requires"] == "lxc-android-config.service"
+    assert unit["Service", "ExecStart"] == "/usr/lib/ctwo/ctwo-netd"
+    assert unit["Service", "Restart"] == "on-failure"
+    # root for the service manager (app IDs may not register), with no capabilities at all
+    assert "User" not in {k for s, k, v in settings} and "DynamicUser" not in {k for s, k, v in settings}
+    assert unit["Service", "CapabilityBoundingSet"] == ""
+    assert [v for s, k, v in settings if k == "DeviceAllow"] == ["/dev/binderfs/binder rw"]
+    assert unit["Service", "DevicePolicy"] == "closed"
+    assert unit["Service", "PrivateNetwork"] == "yes"
+    assert unit["Service", "RestrictAddressFamilies"] == "AF_UNIX"
+    assert unit["Install", "WantedBy"] == "multi-user.target"
+    pkgbuild = (CTWO / "PKGBUILD").read_text()
+    assert 'install -Dm755 ctwo-netd -t "$pkgdir/usr/lib/ctwo"' in pkgbuild
+    assert 'install -Dm644 ctwo-netd.service -t "$pkgdir/usr/lib/systemd/system"' in pkgbuild
+    assert 'ln -s ../ctwo-netd.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"' in pkgbuild
+    assert "-o ctwo-netd ctwo-netd.c" in pkgbuild
+    assert '#define BINDER_DEVICE "/dev/binder"' in (CTWO / "ctwo-netd.c").read_text()
+
 def modem_start(tmp_path, procs):
     """Runs ctwo-modem-start on a remoteproc tree of {name: state}; returns (code, states)."""
     import subprocess
@@ -206,12 +341,13 @@ def test_android_services_without_a_client_stay_off():
     rc = (CTWO / "halium-android-off.rc").read_text()
     assert all(l.startswith("#") for l in rc.splitlines() if l.strip())
     pkgbuild = (CTWO / "PKGBUILD").read_text()
-    assert "for rc in vendor.dpmd nicmd init.time_daemon qesdk-secmanager; do" in pkgbuild
+    assert "for rc in vendor.dpmd init.time_daemon qesdk-secmanager; do" in pkgbuild
     assert 'install -Dm644 halium-android-off.rc "$o/vendor/etc/init/$rc.rc"' in pkgbuild
     # Each service the comment names, with the file it is defined in replaced
-    for service in ("vendor.dpmd", "vendor.qms", "vendor.nicmd", "time_daemon",
-                    "vendor.qesdk-securitymgr"):
+    for service in ("vendor.dpmd", "vendor.qms", "time_daemon", "vendor.qesdk-securitymgr"):
         assert f"#   {service}" in rc or f", {service}" in rc
+    # nicmd runs: mobile data and IMS need it
+    assert "#   vendor.nicmd" not in rc and ", vendor.nicmd" not in rc
 
 
 def test_vendor_services_overridden_and_disabled():

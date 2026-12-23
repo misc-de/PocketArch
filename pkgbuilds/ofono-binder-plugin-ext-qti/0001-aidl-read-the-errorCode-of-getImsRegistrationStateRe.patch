@@ -1,0 +1,75 @@
+From 641cdb1ef2f529eb12801b44b929819b831ce78d Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 20:49:16 +0100
+Subject: [PATCH] aidl: read the errorCode of getImsRegistrationStateResponse
+
+IImsRadioResponse.getImsRegistrationStateResponse(token, errorCode,
+RegistrationInfo) has the errorCode before the RegistrationInfo, as
+Qualcomm's ims.apk writes and reads it. The AIDL reader took that
+errorCode for the parcelable's null marker, so with errorCode 0 every
+response failed to parse and the state came from the indications only.
+
+Read the errorCode first, as the HIDL reader does, and ignore a failed
+request; onImsRegistrationChanged sends the RegistrationInfo alone and
+keeps the plain parcelable reader.
+---
+ src/qti_radio_ext_aidl.c | 27 +++++++++++++++++++++++++--
+ 1 file changed, 25 insertions(+), 2 deletions(-)
+
+diff --git a/src/qti_radio_ext_aidl.c b/src/qti_radio_ext_aidl.c
+index 5238f48..26bcefa 100644
+--- a/src/qti_radio_ext_aidl.c
++++ b/src/qti_radio_ext_aidl.c
+@@ -79,9 +79,10 @@ qti_radio_ext_aidl_ind_name(
+  * Response payload parsing
+  *==========================================================================*/
+ 
++/* A RegistrationInfo parcelable, as onImsRegistrationChanged sends it */
+ static
+ QTI_RADIO_REG_STATE
+-qti_radio_ext_aidl_read_ims_reg_status_info(
++qti_radio_ext_aidl_parse_reg_info(
+     QtiRadioExt* self,
+     GBinderReader* reader)
+ {
+@@ -126,6 +127,28 @@ qti_radio_ext_aidl_read_ims_reg_status_info(
+     }
+ }
+ 
++static
++QTI_RADIO_REG_STATE
++qti_radio_ext_aidl_read_ims_reg_status_info(
++    QtiRadioExt* self,
++    GBinderReader* reader)
++{
++    gint32 error_code;
++
++    /* getImsRegistrationStateResponse(token, errorCode, RegistrationInfo),
++     * as Qualcomm's ims.apk reads it: the errorCode comes first */
++    if (!gbinder_reader_read_int32(reader, &error_code)) {
++        DBG("%s: failed to parse reg state response", self->slot);
++        return QTI_RADIO_REG_STATE_FAILED_TO_READ;
++    }
++    if (!qti_radio_ext_result_ok(self, error_code)) {
++        DBG("%s: reg state request failed, error %d", self->slot,
++            error_code);
++        return QTI_RADIO_REG_STATE_FAILED_TO_READ;
++    }
++    return qti_radio_ext_aidl_parse_reg_info(self, reader);
++}
++
+ static
+ QTI_RADIO_IMS_SMS_SEND_STATUS_RESULT
+ qti_radio_ext_aidl_read_sms_send_status(
+@@ -465,7 +488,7 @@ qti_radio_ext_aidl_handle_ims_reg_status_report(
+ 
+     gbinder_reader_copy(&reader, args);
+     QTI_RADIO_REG_STATE state =
+-        qti_radio_ext_aidl_read_ims_reg_status_info(self, &reader);
++        qti_radio_ext_aidl_parse_reg_info(self, &reader);
+ 
+     if (state != QTI_RADIO_REG_STATE_FAILED_TO_READ)
+         qti_radio_ext_emit_ims_reg_status(self, state);
+-- 
+2.56.1
+

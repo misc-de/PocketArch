@@ -189,9 +189,13 @@ from `wifi-calling-bridge`), which is the proof.
   middle of on the first of two messages.
 - **Per operator:** IMS works only for operators the modem's own configuration knows (MediaTek:
   the modem database; Qualcomm: its MBN files). Test with the SIM the phone will be used with.
-- **Qualcomm:** no IMS path in the tree yet. **Seen:** on the Ultra the radio HAL's IMS interface
-  went from version 12 to 15 with Android 17; which of Qualcomm's IMS services can run without
-  Android's framework is still to find.
+- **Qualcomm:** mobile data and IMS both go through Qualcomm's data service `nicmd`: without it
+  every data call fails at once with cause 4100 and IMS waits for it forever. Outside Android it
+  misses two things: a library of the tethering APEX (`connectivity-native.c` stands in) and
+  netd's interface for OEM networks, `android.system.net.netd.INetd/default` (`ctwo-netd`).
+  `extPlugin=qti` loads `ofono-binder-plugin-ext-qti` for IMS (`vendor.qti.hardware.radio.ims`).
+  **Seen:** on the Ultra the radio HAL's IMS interface went from version 12 to 15 with Android 17;
+  VoWiFi, which runs there through Qualcomm's IWLAN data service and CNE, is still to connect.
 - **Emergency calls:** over IMS and over the circuit-switched network, also without a SIM, and
   Advanced Mobile Location ([emergency-calls.md](../doc/emergency-calls.md)).
 - **Other calls and messages:** call audio on the earpiece (`callaudiod`), busy tone, call

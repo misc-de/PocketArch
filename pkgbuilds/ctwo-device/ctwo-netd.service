@@ -1,0 +1,43 @@
+[Unit]
+Description=Android's netd interface for Qualcomm's modem data service
+# Qualcomm's nicmd waits for android.system.net.netd.INetd/default before it brings up the
+# modem's data interfaces; without them there is no mobile data and no VoLTE (ctwo-netd.c in
+# ctwo-device's sources). It registers again whenever the container's service manager comes back.
+After=lxc-android-config.service
+Requires=lxc-android-config.service
+
+[Service]
+ExecStart=/usr/lib/ctwo/ctwo-netd
+Restart=on-failure
+RestartSec=3
+# Root for the service manager, which refuses services of app IDs (systemd's dynamic users are
+# among them); no capabilities. It talks to the binder driver only
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateIPC=yes
+PrivateNetwork=yes
+DevicePolicy=closed
+DeviceAllow=/dev/binderfs/binder rw
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

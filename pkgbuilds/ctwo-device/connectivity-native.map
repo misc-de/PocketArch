@@ -1,0 +1,9 @@
+LIBCONNECTIVITY_NATIVE {
+  global:
+    AConnectivityNative_blockPortForBind;
+    AConnectivityNative_unblockPortForBind;
+    AConnectivityNative_unblockAllPortsForBind;
+    AConnectivityNative_getPortsBlockedForBind;
+  local:
+    *;
+};

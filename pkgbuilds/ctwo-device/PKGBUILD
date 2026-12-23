@@ -2,7 +2,7 @@
 
 pkgname=ctwo-device
 pkgver=0.1
-pkgrel=23
+pkgrel=25
 pkgdesc="Device configuration for Motorola Edge 50 Ultra (ctwo): binder, vendor nodes, display, boot chain check"
 arch=(aarch64)
 license=(MIT)
@@ -21,13 +21,16 @@ license=(MIT)
 #   (Settings > Privacy > Location > Faster GPS Fix); here, so updated phones get it too
 # pocketarch-charge: stop at 80 % and Battery Share through Motorola's charger (from 0.3), which
 #   halium-powershare.rc hands to it; pocketarch-wake: double tap through Motorola's touch driver
-#   (from 0.7)
+#   (from 0.7); ofono-binder-plugin-ext-qti: VoLTE and SMS over IMS, which ofono-binder.conf
+#   switches on (extPlugin=qti)
 # glib2, libgbinder, systemd-libs: ctwo-display-config, the display services for the light sensor;
-#   sensor-proxy-bridge: what it restarts the sensors HAL for
+#   sensor-proxy-bridge: what it restarts the sensors HAL for; glib2 and libgbinder also ctwo-netd,
+#   netd's interface for Qualcomm's modem data service
 depends=('pocketarch-base>=0.1' 'pocketarch-bootcheck>=0.2' hybris-gbm 'pocketarch-backlight-wake>=0.5-7' 'pocketarch-powerhint>=0.2'
 	'pocketarch-phoc>=0.59.0-39' 'libhybris>=0.1.0.20260624-12' 'pocketarch-torch>=0.5-9'
 	'pocketarch-phosh>=0.59.0-92' 'pocketarch-face>=0.3-16' sm8635-xtra 'pocketarch-charge>=0.3'
-	'pocketarch-wake>=0.7' glib2 libgbinder systemd-libs sensor-proxy-bridge)
+	'pocketarch-wake>=0.7' glib2 libgbinder systemd-libs sensor-proxy-bridge
+	ofono-binder-plugin-ext-qti)
 # The users of its ueventd.rc (aid_system and the others), for health-hal-bridge and the like
 provides=(pocketarch-android-users)
 # One device package per phone: both bring /etc/gbinder.d, phoc.ini and the panel data. Never the
@@ -75,6 +78,10 @@ source=(
 	ctwo-display-config.c
 	ctwo-display-config.service
 	ctwo-sensor-proxy-bridge.conf
+	ctwo-netd.c
+	ctwo-netd.service
+	connectivity-native.c
+	connectivity-native.map
 	LICENSE
 )
 sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
@@ -88,11 +95,11 @@ sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
             'cfe8ba7b2196ba65cec4a0c6d7f4c8daa9a7c01511717cbce0bfdbaa0d6fe85e'
             '390e6110e72e9e40315696ff7cbe2b41605e7eddd942544b6e18340bcf4cb189'
             '2d8fe4628f651fc084d00757e7c7df669c1c5fc8e1b1b6106b1e0bd0ea79a6f4'
-            '7bf0d8d3911c59af6e49cdcd8d01552e3173784a3e4b7fff2b47a37b49a2d39d'
+            '14c4f14004ef37752b501c904fbca7abce80dd4f590a798b4b3fcfc6adb46020'
             'f05fc1f9de95270b383497ec09f773bd8e2fbf580967415e4fe8e94c67a6acee'
             '081b0e6ec8850d42500304ffe4c1b1c446f60a7f66452cfb808a577bb17880f3'
             'fe5d01a1301c581cb2c3274a4b41d3692cbec53fe6e25bcb48faf9500406e2bc'
-            '5acf8509530b6e327f229e2814600ac5b84a4f2244b3e5fabb8e9f1a339c73a1'
+            '294b22e74f3bfce423a7e989d4db695acdb74e7294d14019503b6ed55f2da22b'
             '2ca71797cd4ddab06735437fd2baf2b1635632a5c5107cdbf32d9a8f582b2c79'
             'cd785ff25de82e1a3a94e934cf5ca7d506659b1b19a195b5bce77c2809279dcd'
             'e414d8eab15357bd0ab275ab5e7917a0dac7609fe676a16283b3dddbdb4cae1d'
@@ -116,11 +123,23 @@ sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
             '28db0e0a29cd9bdb9012883f0258be4b76bede376c018303f79e718290e7823c'
             '8637710e24f7c6e9207ce50d387f26e10649937ffeec880c9c18f66b29c13d68'
             'e744cb793045bb42c9b04f5aa84755439b823c32a81890bb220fbcd9cb5593b1'
+            '427625d17743747ff0759ebe3d0ac15566de258524633125415aa252a8d79929'
+            '6e506ac6f36b5174545f307ff0baaeee29da7620aebe0fa05a8dba39e3584e12'
+            '163ff55298b8605d5c41a184a58d1ecd8af8cecf7df884f1081971ba95a80d79'
+            '54380b1432b727ea3c398f224d12f00761517563fc9c4e3fb8609ced1dac33b2'
             '1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 build() {
 	${CC:-cc} $CFLAGS $CPPFLAGS -std=gnu11 -Wall -Wextra -o ctwo-display-config ctwo-display-config.c \
 		$(pkg-config --cflags --libs libgbinder glib-2.0 libsystemd) $LDFLAGS
+	${CC:-cc} $CFLAGS $CPPFLAGS -std=gnu11 -Wall -Wextra -o ctwo-netd ctwo-netd.c \
+		$(pkg-config --cflags --libs libgbinder glib-2.0) $LDFLAGS
+	# For Android's linker, not for glibc: no libc and none of makepkg's flags, whose stack
+	# protector and fortified functions need one; Android's page size of 16 KiB
+	${CC:-cc} -O2 -fPIC -fno-stack-protector -nostdlib -shared -Wall -Wextra \
+		-Wl,-soname,libcom.android.tethering.connectivity_native.so \
+		-Wl,--version-script=connectivity-native.map -Wl,--hash-style=both -Wl,-z,max-page-size=16384 \
+		-Wl,-z,relro,-z,now -o libcom.android.tethering.connectivity_native.so connectivity-native.c
 }
 
 package() {
@@ -151,11 +170,21 @@ package() {
 	install -Dm644 halium-composer.rc "$o/vendor/etc/init/vendor.qti.hardware.display.composer-service.rc"
 	# android-off: services without a client on the Linux side, see halium-android-off.rc
 	local rc
-	for rc in vendor.dpmd nicmd init.time_daemon qesdk-secmanager; do
+	for rc in vendor.dpmd init.time_daemon qesdk-secmanager; do
 		install -Dm644 halium-android-off.rc "$o/vendor/etc/init/$rc.rc"
 	done
 	# Services the vendor defines in files that hold much else; in place of qms.rc
 	install -Dm644 halium-services-off.rc "$o/vendor/etc/init/qms.rc"
+	# Qualcomm's nicmd brings up the modem's data interfaces for mobile data and IMS: the library
+	# of Android's Tethering APEX it links against (connectivity-native.c), merged into the
+	# vendor's libraries (.halium-overlay-dir; nothing else is bound there), and netd's interface
+	# it waits for (ctwo-netd.c)
+	install -Dm644 libcom.android.tethering.connectivity_native.so -t "$o/vendor/lib64"
+	touch "$o/vendor/lib64/.halium-overlay-dir"
+	install -Dm755 ctwo-netd -t "$pkgdir/usr/lib/ctwo"
+	install -Dm644 ctwo-netd.service -t "$pkgdir/usr/lib/systemd/system"
+	install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
+	ln -s ../ctwo-netd.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
 	# A file the Android image lacks: merged into its init directory (.halium-overlay-dir), see
 	# halium-netbpfload.rc
 	install -Dm644 halium-netbpfload.rc "$o/system/etc/init/netbpfload.rc"

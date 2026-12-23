@@ -1,0 +1,44 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+
+pkgname=ofono-binder-plugin-ext-qti
+pkgver=0.0.1.20261220
+pkgrel=2
+pkgdesc="Qualcomm extension for ofono-binder-plugin: IMS registration, VoLTE calls and SMS over IMS through qcril's IImsRadio (HIDL and AIDL)"
+arch=(aarch64)
+url="https://gitlab.com/ubports/development/core/hybris-support/ofono-binder-plugin-ext-qti"
+license=(GPL-2.0-only AND BSD-3-Clause)
+depends=('ofono-binder-plugin>=1.1.44' libgbinder-radio 'libgbinder>=1.1.49' libglibutil glib2)
+makedepends=(git)
+# UBports' main: IImsRadio over HIDL (vendor.qti.hardware.radio.ims@1.x) and AIDL
+# (vendor.qti.hardware.radio.ims.IImsRadio/imsradio<N>, the Edge 50 Ultra's), and the ATeL UI
+# status over qcrilhook that qcril needs to deliver USSD and incoming SMS. No tags: commit pin on
+# main; pkgver = version from rpm/*.spec + commit date
+_commit=2f4b25ff194d67e7df06b3e3b0dfa3be89190263
+# 0001: the AIDL reply to getImsRegistrationState has its errorCode first (Qualcomm's ims.apk)
+source=("git+$url.git#commit=$_commit"
+	0001-aidl-read-the-errorCode-of-getImsRegistrationStateRe.patch)
+sha256sums=('SKIP'
+            'f94e53b139d8623804411217c270f6b27569178b51678a4e4f14010ea7d0a131')
+
+prepare() {
+	patch -d ofono-binder-plugin-ext-qti -Np1 -i "$srcdir/0001-aidl-read-the-errorCode-of-getImsRegistrationStateRe.patch"
+}
+
+build() {
+	cd ofono-binder-plugin-ext-qti
+	make PLUGINDIR="$(pkg-config ofono --variable=plugindir)" KEEP_SYMBOLS=1 release
+}
+
+check() {
+	# Upstream's host test of the [qti] code overrides read from binder.conf
+	make -C ofono-binder-plugin-ext-qti/unit
+	ofono-binder-plugin-ext-qti/unit/test_conf_info
+}
+
+package() {
+	cd ofono-binder-plugin-ext-qti
+	make DESTDIR="$pkgdir" PLUGINDIR="$(pkg-config ofono --variable=plugindir)" install
+	# The extension is switched on by the device package (extPlugin=qti in /etc/ofono/binder.conf)
+	install -Dm644 qti.conf README -t "$pkgdir/usr/share/doc/$pkgname"
+	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
+}

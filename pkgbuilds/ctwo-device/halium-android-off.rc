@@ -3,8 +3,9 @@
 # at "android-off".
 #   vendor.dpmd                Qualcomm's data port manager for Android's own mobile data (ofono runs
 #                              the data connection here): SIGSEGV in its AIDL registration
-#   vendor.qms, vendor.nicmd   Qualcomm's modem data services: they link against the tethering APEX
-#                              (libcom.android.tethering.connectivity_native.so), which Halium lacks
+#   vendor.qms                 Qualcomm's modem service: mobile data and IMS run without it. Like
+#                              nicmd it links against the tethering APEX, which Halium lacks; nicmd
+#                              runs, with connectivity-native.c in that library's place
 #   time_daemon                its start after post-fs-data; the vendor's init.qcom.rc defines it
 #                              once more, off through halium-services-off.rc
 #   vendor.qesdk-securitymgr   Qualcomm's SDK for Android apps: it asked every second for
