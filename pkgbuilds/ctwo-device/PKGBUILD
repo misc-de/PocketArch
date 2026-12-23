@@ -2,7 +2,7 @@
 
 pkgname=ctwo-device
 pkgver=0.1
-pkgrel=19
+pkgrel=20
 pkgdesc="Device configuration for Motorola Edge 50 Ultra (ctwo): binder, vendor nodes, display, boot chain check"
 arch=(any)
 license=(MIT)
@@ -54,6 +54,8 @@ source=(
 	ctwo-torch.conf
 	ctwo-gps-unlock
 	ctwo-gps-unlock.service
+	ctwo-wlan-filter
+	ctwo-wlan-filter.service
 	ctwo-thermal-rules
 	ctwo-thermal-rules.service
 	ctwo-metadata
@@ -78,7 +80,7 @@ sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
             '081b0e6ec8850d42500304ffe4c1b1c446f60a7f66452cfb808a577bb17880f3'
             'fe5d01a1301c581cb2c3274a4b41d3692cbec53fe6e25bcb48faf9500406e2bc'
             '5acf8509530b6e327f229e2814600ac5b84a4f2244b3e5fabb8e9f1a339c73a1'
-            'b15e9b9caa46a3ce74c398e0e149c36228488e91e52ecd3a014b92c3cea5be7f'
+            '2ca71797cd4ddab06735437fd2baf2b1635632a5c5107cdbf32d9a8f582b2c79'
             'cd785ff25de82e1a3a94e934cf5ca7d506659b1b19a195b5bce77c2809279dcd'
             'e414d8eab15357bd0ab275ab5e7917a0dac7609fe676a16283b3dddbdb4cae1d'
             '860c861a3deec547c971bc2396ca8b4c5654d0812b586f060a340598e097028f'
@@ -88,6 +90,8 @@ sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
             'd476ae7033d32648ac072c318e937d9acedcb81dd7999b1193df9def392723c9'
             'ee141a573e3c09cdc6454fd2bad152ab9e6e8f32da37e678bf6a83a345b2c6cb'
             '3498b3c372b3de0fd662bc312872704d8645b180033110f03a6b6379bce698ae'
+            '7e71c9035ebc12b300701821f3cd9931d933ef2a3fe1584d083ee8ed41f16ff1'
+            '0f57ac8beb11f120876f5fbbcd48197388b78537ebe85612e1a4e9525762ffb1'
             '68e41e484c4e3a117ba503c7d58192d29c37c91566574cbe6392c6ed9a90f7f3'
             '1264b3959d42fcf62a2c22d3324d9bfaff97e4ddcc5672081018ce11fbdfd275'
             '16b72c42762de35315667a2a102cf63ffe09a00df5c1e7eabca9ce7a6010bf02'
@@ -168,6 +172,11 @@ package() {
 	install -Dm644 ctwo-gps-unlock.service -t "$pkgdir/usr/lib/systemd/system"
 	install -d "$pkgdir/usr/lib/systemd/system/lxc-android-config.service.wants"
 	ln -s ../ctwo-gps-unlock.service "$pkgdir/usr/lib/systemd/system/lxc-android-config.service.wants/"
+	# Wi-Fi: broadcasts but ARP and multicasts but ICMPv6 dropped by the chip in suspend
+	# (ctwo-wlan-filter), bound over the driver settings before the container loads the driver
+	install -Dm755 ctwo-wlan-filter -t "$pkgdir/usr/lib/ctwo"
+	install -Dm644 ctwo-wlan-filter.service -t "$pkgdir/usr/lib/systemd/system"
+	ln -s ../ctwo-wlan-filter.service "$pkgdir/usr/lib/systemd/system/lxc-android-config.service.wants/"
 	# Balanced and Power Saver: Motorola's default thermal rules, throttling from 42 °C instead of 38 °C
 	# (ctwo-thermal-rules), bound over the vendor's before thermal-engine starts
 	install -Dm755 ctwo-thermal-rules -t "$pkgdir/usr/lib/ctwo"

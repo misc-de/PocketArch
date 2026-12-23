@@ -185,6 +185,13 @@ sync. The image enables `systemd-timesyncd`.
 - **Who wakes.** Over a night, Wi-Fi is the most frequent wake-up reason. The frames are mostly
   broadcasts and multicasts of other devices on the network (IPv6 router advertisements, group key
   renewals, vendor broadcasts), so the number depends on the network.
+- **Multicast on the Edge 50 Ultra.** Qualcomm's driver has no `/proc/net/wlan/driver`, so the
+  display-off hook's `SETSUSPENDMODE` reaches nothing, and it wakes the phone for every multicast
+  frame of a group the phone listens to, mDNS above all: 1.5 to 5 a second on a home network.
+  `ctwo-wlan-filter` turns on the driver's hardware filter instead (`gHwFilterMode=3`, in a copy of
+  the vendor's `WCNSS_qcom_cfg.ini` bound over it before the container loads the driver): in
+  suspend the chip drops broadcasts but ARP and multicasts but ICMPv6, before they wake its
+  firmware. As on the Plinius, a sleeping phone answers no mDNS (`.local` names, discovery).
 - **Incoming connections.** A packet on an open TCP connection wakes the phone; in a test with
   idle periods up to 60 min, every message was answered within the 2 s awake window, without
   keepalives.

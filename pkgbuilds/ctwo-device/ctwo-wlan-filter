@@ -1,0 +1,38 @@
+#!/bin/sh
+# Lets the Wi-Fi chip drop the network's multicast while the phone sleeps. Qualcomm's driver
+# (qca_cld3_kiwi_v2) wakes the phone for every multicast frame of a group it listens to, mDNS
+# above all: 1.5 to 5 wake-ups a second on a home network (measured 2026-12-23). Android drops
+# them through its own packet filter program, which nothing loads here; the plinius-mce hook's
+# SETSUSPENDMODE is MediaTek's. The driver's hardware filter does the same without either:
+# gHwFilterMode=3 drops, while the phone suspends, all broadcast frames but ARP and all
+# multicast frames but ICMPv6 (the router's and neighbours' messages IPv6 needs), before they
+# wake the firmware. Unicast passes, so open connections still wake the phone.
+#
+# The driver reads WCNSS_qcom_cfg.ini once, when Android's init loads it in the container (its
+# vendor.modprobe), and stops at the line END: the vendor's file with that one setting before END
+# is bound over it before the container starts. Built at every boot, so it follows the vendor's.
+set -eu
+ini=/android/vendor/etc/wifi/kiwi_v2/WCNSS_qcom_cfg.ini
+run=/run/ctwo-wlan
+if [ ! -f "$ini" ]; then
+	echo "ctwo-wlan-filter: no $ini" >&2
+	exit 1
+fi
+if ! grep -qx 'END[[:space:]]*' "$ini"; then
+	echo "ctwo-wlan-filter: no END line in $ini" >&2
+	exit 1
+fi
+# Bound already (a restart of the service): never build from our own file
+mountpoint -q "$ini" && exit 0
+mkdir -p "$run"
+awk '
+	/^[[:space:]]*gHwFilterMode[[:space:]]*=/ { next }
+	!done && /^END[[:space:]]*$/ {
+		print "# ctwo-wlan-filter: broadcasts but ARP and multicasts but ICMPv6 dropped in suspend"
+		print "gHwFilterMode=3"
+		done = 1
+	}
+	{ print }
+' "$ini" > "$run/WCNSS_qcom_cfg.ini"
+chmod 0644 "$run/WCNSS_qcom_cfg.ini"
+mount --bind "$run/WCNSS_qcom_cfg.ini" "$ini"

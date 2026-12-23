@@ -219,9 +219,16 @@ def test_vendor_services_overridden_and_disabled():
     lines = [l.strip() for l in text.splitlines() if l.strip() and not l.startswith("#")]
     blocks = "\n".join(lines).split("service ")[1:]
     services = {b.splitlines()[0]: set(b.splitlines()[1:]) for b in blocks}
-    assert set(services) == {"time_daemon /vendor/bin/time_daemon"}
+    assert set(services) == {"time_daemon /vendor/bin/time_daemon",
+                             "vendor.cnss_diag /system/vendor/bin/cnss_diag -q -f -t HELIUM"}
     # override replaces the vendor's definition, disabled keeps class_start from it
     assert all({"override", "disabled"} <= options for options in services.values())
+    # the vendor's user and groups stay: only override and disabled are added
+    assert services["vendor.cnss_diag /system/vendor/bin/cnss_diag -q -f -t HELIUM"] == {
+        "override", "class main", "user system",
+        "group system wifi inet sdcard_rw media_rw diag", "oneshot", "disabled"}
+    # each service the comment names
+    assert "#   time_daemon" in text and "#   vendor.cnss_diag" in text
     assert ('install -Dm644 halium-services-off.rc "$o/vendor/etc/init/qms.rc"'
             in (CTWO / "PKGBUILD").read_text())
 
@@ -534,6 +541,109 @@ def test_gps_unlock_before_the_container():
     pkgbuild = (CTWO / "PKGBUILD").read_text()
     assert 'install -Dm755 ctwo-gps-unlock -t "$pkgdir/usr/lib/ctwo"' in pkgbuild
     assert ('ln -s ../ctwo-gps-unlock.service '
+            '"$pkgdir/usr/lib/systemd/system/lxc-android-config.service.wants/"' in pkgbuild)
+
+
+# --- Wi-Fi hardware filter in suspend (ctwo-wlan-filter) -------------------------------------------
+
+WLAN_INI = """# The wifi ini file for rtwo
+
+gDot11Mode=0
+  gHwFilterMode = 1
+gEnableMCAddrList=1
+################# Moto Configuration End #################
+END
+
+# Note: Configuration parser would not read anything past the END marker
+gHwFilterMode=0
+"""
+
+
+def wlan_filter(tmp_path, text=WLAN_INI, bound=False):
+    """Runs ctwo-wlan-filter on a vendor WCNSS_qcom_cfg.ini in @tmp_path, with mount and
+    mountpoint as stubs that log their arguments."""
+    import os
+    import subprocess
+    vendor = tmp_path / "vendor" / "WCNSS_qcom_cfg.ini"
+    vendor.parent.mkdir()
+    if text is not None:
+        vendor.write_text(text)
+    run = tmp_path / "run"
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    log = tmp_path / "mount.log"
+    (bin_ / "mount").write_text(f'#!/bin/sh\necho "mount $*" >> "{log}"\n')
+    (bin_ / "mountpoint").write_text(f'#!/bin/sh\necho "mountpoint $*" >> "{log}"\n'
+                                     f'exit {0 if bound else 1}\n')
+    for f in bin_.iterdir():
+        f.chmod(0o755)
+    script = tmp_path / "ctwo-wlan-filter"
+    script.write_text((CTWO / "ctwo-wlan-filter").read_text()
+                      .replace("/android/vendor/etc/wifi/kiwi_v2/WCNSS_qcom_cfg.ini", str(vendor))
+                      .replace("/run/ctwo-wlan", str(run)))
+    env = dict(os.environ, PATH=f"{bin_}:{os.environ['PATH']}")
+    r = subprocess.run(["sh", str(script)], capture_output=True, text=True, env=env)
+    return r.returncode, r.stderr, log.read_text() if log.exists() else "", vendor, run
+
+
+def test_wlan_filter_drops_multicast_through_the_vendors_own_file(tmp_path):
+    code, _, log, vendor, run = wlan_filter(tmp_path)
+    assert code == 0
+    built = (run / "WCNSS_qcom_cfg.ini").read_text()
+    # What the driver reads (up to END): the vendor's settings, its own filter mode replaced by 3
+    head, _, tail = built.partition("\nEND\n")
+    assert "gDot11Mode=0\n" in head and "gEnableMCAddrList=1\n" in head
+    assert re.findall(r"^\s*gHwFilterMode\s*=.*$", head, re.M) == ["gHwFilterMode=3"]
+    assert head.rstrip().endswith("gHwFilterMode=3")
+    # Past END: only the vendor's note; its other setting there was never read and is gone
+    assert tail == "\n# Note: Configuration parser would not read anything past the END marker\n"
+    assert oct((run / "WCNSS_qcom_cfg.ini").stat().st_mode & 0o777) == "0o644"
+    # The vendor's file untouched, ours bound over it
+    assert vendor.read_text() == WLAN_INI
+    assert log.splitlines() == [f"mountpoint -q {vendor}",
+                                f"mount --bind {run}/WCNSS_qcom_cfg.ini {vendor}"]
+
+
+def test_wlan_filter_with_a_file_that_never_set_it(tmp_path):
+    code, _, _, _, run = wlan_filter(tmp_path, text="gDot11Mode=0\nEND\n")
+    assert code == 0
+    assert (run / "WCNSS_qcom_cfg.ini").read_text() == (
+        "gDot11Mode=0\n"
+        "# ctwo-wlan-filter: broadcasts but ARP and multicasts but ICMPv6 dropped in suspend\n"
+        "gHwFilterMode=3\nEND\n")
+
+
+def test_wlan_filter_twice_binds_once(tmp_path):
+    """A restart of the service never builds from the file it bound before."""
+    code, _, log, _, run = wlan_filter(tmp_path, bound=True)
+    assert code == 0 and not (run / "WCNSS_qcom_cfg.ini").exists()
+    assert "mount --bind" not in log
+
+
+@pytest.mark.parametrize("text, error", [(None, "no "), ("gDot11Mode=0\n", "no END line")])
+def test_wlan_filter_refuses_a_missing_or_unknown_file(tmp_path, text, error):
+    # Without END the driver would read a setting after the vendor's end: nothing is bound
+    code, err, log, _, run = wlan_filter(tmp_path, text=text)
+    assert code == 1 and error in err and log == ""
+    assert not (run / "WCNSS_qcom_cfg.ini").exists()
+
+
+def test_wlan_filter_before_the_container_loads_the_driver():
+    unit = ini(CTWO / "ctwo-wlan-filter.service")
+    assert unit["Unit"]["Before"] == "lxc-android-config.service"
+    assert set(unit["Unit"]["After"].split()) == {
+        "mount-android-system.service", "mount-android-partitions.service",
+        "mount-halium-overlay.service"}
+    assert unit["Install"]["WantedBy"] == "lxc-android-config.service"
+    assert unit["Service"]["ExecStart"] == "/usr/lib/ctwo/ctwo-wlan-filter"
+    # The bind mount has to reach the host's mount table: no mount namespace of its own
+    for key in ("PrivateTmp", "ProtectSystem", "ProtectHome", "PrivateMounts", "ReadWritePaths",
+                "PrivateNetwork"):
+        assert key not in unit["Service"]
+    assert unit["Service"]["CapabilityBoundingSet"] == "CAP_SYS_ADMIN"
+    pkgbuild = (CTWO / "PKGBUILD").read_text()
+    assert 'install -Dm755 ctwo-wlan-filter -t "$pkgdir/usr/lib/ctwo"' in pkgbuild
+    assert ('ln -s ../ctwo-wlan-filter.service '
             '"$pkgdir/usr/lib/systemd/system/lxc-android-config.service.wants/"' in pkgbuild)
 
 

@@ -1,0 +1,21 @@
+[Unit]
+Description=Let the Wi-Fi chip drop the network's multicast in suspend
+# The vendor's WCNSS_qcom_cfg.ini comes with the Android partitions; bound over it before the
+# container loads the Wi-Fi driver, which reads it once (ctwo-wlan-filter)
+DefaultDependencies=no
+After=mount-android-system.service mount-android-partitions.service mount-halium-overlay.service
+Before=lxc-android-config.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/ctwo/ctwo-wlan-filter
+# The bind mount must reach the host's mount table, where the kernel's firmware loader reads the
+# file: no option that gives the service a mount namespace of its own, PrivateNetwork= among them
+CapabilityBoundingSet=CAP_SYS_ADMIN
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=lxc-android-config.service
