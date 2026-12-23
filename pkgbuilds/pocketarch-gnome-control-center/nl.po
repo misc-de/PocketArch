@@ -5722,11 +5722,7 @@ msgstr "Bestanden en foto's"
 msgid "Finding files and showing photos in your folders"
 msgstr "Bestanden vinden en foto's tonen in je mappen"
 
-msgid "Recommended: understands best what you want, and quickly"
-msgstr "Aanbevolen: begrijpt het best wat je wilt, en snel"
 
-msgid "Larger, answers more slowly"
-msgstr "Groter, antwoordt trager"
 
 msgid "Smaller, misunderstands more often"
 msgstr "Kleiner, begrijpt vaker iets verkeerd"
@@ -6399,3 +6395,123 @@ msgstr "Alleen als de code van het scherm van de andere telefoon zelf kwam: zijn
 #: cc-plinius-securecall.c
 msgid "Scan Code"
 msgstr "Code scannen"
+
+#: cc-ai-panel.c
+msgid "Recommended: quick, understands what you want"
+msgstr "Aanbevolen: snel, begrijpt wat je wilt"
+
+#: cc-ai-panel.c
+msgid "More exact, but slow on this phone"
+msgstr "Nauwkeuriger, maar traag op deze telefoon"
+
+#: cc-ai-panel.c
+msgid "More exact, answers more slowly"
+msgstr "Nauwkeuriger, antwoordt trager"
+
+#: cc-ai-panel.c
+msgid "A little more exact, answers clearly more slowly"
+msgstr "Iets nauwkeuriger, antwoordt duidelijk trager"
+
+#: cc-ai-panel.c
+msgid "A little more exact, answers more slowly"
+msgstr "Iets nauwkeuriger, antwoordt trager"
+
+#: cc-ai-panel.c
+msgid "Most exact, but too slow on this phone"
+msgstr "Het nauwkeurigst, maar te traag op deze telefoon"
+
+#: cc-ai-panel.c
+msgid "Most exact, but slow"
+msgstr "Het nauwkeurigst, maar traag"
+
+#: cc-ai-panel.c
+msgid "For dictation: corrects best, answers slowly"
+msgstr "Voor dicteren: corrigeert het best, antwoordt traag"
+
+#: cc-ai-panel.c
+msgid "For dictation: corrects best"
+msgstr "Voor dicteren: corrigeert het best"
+
+#: cc-ai-panel.c
+msgid "Needs more memory than this phone has"
+msgstr "Heeft meer geheugen nodig dan deze telefoon heeft"
+
+#: cc-ai-panel.c
+#, c-format
+msgid "%1$u of %2$u requests in nine languages"
+msgstr "%1$u van %2$u verzoeken in negen talen"
+
+#: cc-ai-panel.c
+msgid "Understood"
+msgstr "Begrepen"
+
+#: cc-ai-panel.c
+#, c-format
+msgid "%1$u of %2$u requests"
+msgstr "%1$u van %2$u verzoeken"
+
+#: cc-ai-panel.c
+msgid "Language Recognized"
+msgstr "Taal herkend"
+
+#: cc-ai-panel.c
+#, c-format
+msgid "%1$u of %2$u names, numbers, times and texts"
+msgstr "%1$u van %2$u namen, nummers, tijden en teksten"
+
+#: cc-ai-panel.c
+msgid "Details Right"
+msgstr "Details juist"
+
+#: cc-ai-panel.c
+#, c-format
+msgid "Reads %.0f and writes %.0f tokens a second"
+msgstr "Leest %.0f en schrijft %.0f tokens per seconde"
+
+#: cc-ai-panel.c
+#, c-format
+msgid "%1$.1f s to understand a request\n%2$s"
+msgstr "%1$.1f s om een verzoek te begrijpen\n%2$s"
+
+#: cc-ai-panel.c
+msgid "Speed on This Phone"
+msgstr "Snelheid op deze telefoon"
+
+#: cc-ai-panel.c
+#, c-format
+msgid "%s while the assistant is on"
+msgstr "%s zolang de assistent aan staat"
+
+#: cc-ai-panel.c
+#, c-format
+msgid "%s from Hugging Face"
+msgstr "%s van Hugging Face"
+
+#: cc-ai-panel.c
+msgid "Use This Model"
+msgstr "Dit model gebruiken"
+
+#: cc-ai-panel.c
+#, c-format
+msgid "Adding %s"
+msgstr "%s wordt toegevoegd"
+
+#: cc-ai-panel.c
+msgid "Model Not Added"
+msgstr "Model niet toegevoegd"
+
+#: cc-ai-panel.c
+msgid "The file is no language model in the GGUF format."
+msgstr "Het bestand is geen taalmodel in GGUF-formaat."
+
+#: cc-ai-panel.c
+msgid "A model file of this name is there already."
+msgstr "Er is al een modelbestand met deze naam."
+
+#: cc-ai-panel.c
+msgid "Language Models"
+msgstr "Taalmodellen"
+
+#: cc-ai-panel.c
+msgid "Add Language Model"
+msgstr "Taalmodel toevoegen"

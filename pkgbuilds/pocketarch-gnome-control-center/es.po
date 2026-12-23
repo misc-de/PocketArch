@@ -5722,11 +5722,7 @@ msgstr "Archivos y fotos"
 msgid "Finding files and showing photos in your folders"
 msgstr "Buscar archivos y mostrar fotos en tus carpetas"
 
-msgid "Recommended: understands best what you want, and quickly"
-msgstr "Recomendado: entiende mejor lo que quieres, y rápido"
 
-msgid "Larger, answers more slowly"
-msgstr "Más grande, responde más despacio"
 
 msgid "Smaller, misunderstands more often"
 msgstr "Más pequeño, se equivoca más a menudo"
@@ -6399,3 +6395,123 @@ msgstr "Solo si el código vino de la propia pantalla del otro teléfono: su cla
 #: cc-plinius-securecall.c
 msgid "Scan Code"
 msgstr "Escanear código"
+
+#: cc-ai-panel.c
+msgid "Recommended: quick, understands what you want"
+msgstr "Recomendado: rápido, entiende lo que quieres"
+
+#: cc-ai-panel.c
+msgid "More exact, but slow on this phone"
+msgstr "Más preciso, pero lento en este teléfono"
+
+#: cc-ai-panel.c
+msgid "More exact, answers more slowly"
+msgstr "Más preciso, responde más despacio"
+
+#: cc-ai-panel.c
+msgid "A little more exact, answers clearly more slowly"
+msgstr "Algo más preciso, responde bastante más despacio"
+
+#: cc-ai-panel.c
+msgid "A little more exact, answers more slowly"
+msgstr "Algo más preciso, responde más despacio"
+
+#: cc-ai-panel.c
+msgid "Most exact, but too slow on this phone"
+msgstr "El más preciso, pero demasiado lento en este teléfono"
+
+#: cc-ai-panel.c
+msgid "Most exact, but slow"
+msgstr "El más preciso, pero lento"
+
+#: cc-ai-panel.c
+msgid "For dictation: corrects best, answers slowly"
+msgstr "Para dictados: corrige mejor, responde despacio"
+
+#: cc-ai-panel.c
+msgid "For dictation: corrects best"
+msgstr "Para dictados: corrige mejor"
+
+#: cc-ai-panel.c
+msgid "Needs more memory than this phone has"
+msgstr "Necesita más memoria de la que tiene este teléfono"
+
+#: cc-ai-panel.c
+#, c-format
+msgid "%1$u of %2$u requests in nine languages"
+msgstr "%1$u de %2$u peticiones en nueve idiomas"
+
+#: cc-ai-panel.c
+msgid "Understood"
+msgstr "Entendido"
+
+#: cc-ai-panel.c
+#, c-format
+msgid "%1$u of %2$u requests"
+msgstr "%1$u de %2$u peticiones"
+
+#: cc-ai-panel.c
+msgid "Language Recognized"
+msgstr "Idioma reconocido"
+
+#: cc-ai-panel.c
+#, c-format
+msgid "%1$u of %2$u names, numbers, times and texts"
+msgstr "%1$u de %2$u nombres, números, horas y textos"
+
+#: cc-ai-panel.c
+msgid "Details Right"
+msgstr "Detalles correctos"
+
+#: cc-ai-panel.c
+#, c-format
+msgid "Reads %.0f and writes %.0f tokens a second"
+msgstr "Lee %.0f y escribe %.0f tokens por segundo"
+
+#: cc-ai-panel.c
+#, c-format
+msgid "%1$.1f s to understand a request\n%2$s"
+msgstr "%1$.1f s para entender una petición\n%2$s"
+
+#: cc-ai-panel.c
+msgid "Speed on This Phone"
+msgstr "Velocidad en este teléfono"
+
+#: cc-ai-panel.c
+#, c-format
+msgid "%s while the assistant is on"
+msgstr "%s mientras el asistente está activado"
+
+#: cc-ai-panel.c
+#, c-format
+msgid "%s from Hugging Face"
+msgstr "%s de Hugging Face"
+
+#: cc-ai-panel.c
+msgid "Use This Model"
+msgstr "Usar este modelo"
+
+#: cc-ai-panel.c
+#, c-format
+msgid "Adding %s"
+msgstr "Añadiendo %s"
+
+#: cc-ai-panel.c
+msgid "Model Not Added"
+msgstr "Modelo no añadido"
+
+#: cc-ai-panel.c
+msgid "The file is no language model in the GGUF format."
+msgstr "El archivo no es un modelo de lenguaje en formato GGUF."
+
+#: cc-ai-panel.c
+msgid "A model file of this name is there already."
+msgstr "Ya hay un archivo de modelo con este nombre."
+
+#: cc-ai-panel.c
+msgid "Language Models"
+msgstr "Modelos de lenguaje"
+
+#: cc-ai-panel.c
+msgid "Add Language Model"
+msgstr "Añadir modelo de lenguaje"

@@ -44,11 +44,12 @@ written anywhere.
 ## Switching it on
 
 1. Install `pocketarch-ai`; it brings `llama.cpp`, the recognition models and the speech output.
-2. Settings › Assistant › Voice Assistant. The switch enables and starts
-   `plinius-ai-assistant.service` (`systemctl --user enable --now`); the model server goes with it.
-   It can be switched on before there is a language model: the assistant then waits for one
-   (`ConditionPathExists`, the button does what is set for it) and starts as soon as a model is
-   chosen or downloaded on the Language Model page.
+2. Settings › Assistant › Language Model › Voice Assistant. The switch on top of the page enables
+   and starts `plinius-ai-assistant.service` (`systemctl --user enable --now`); the model server
+   goes with it. Only while it is on does the page list the models. It can be switched on before
+   there is a language model: the assistant then waits for one (`ConditionPathExists`, the button
+   does what is set for it) and starts as soon as a model is chosen, downloaded or added below the
+   switch.
 3. At its first start the assistant puts itself on a short press of the assistant button, unless a
    press has it already. From then on only Settings › Assistant Button changes the presses.
    Without the button the microphone in the app Assistant starts a request the same way.
@@ -128,20 +129,56 @@ is as quick as the next.
 
 ### Models
 
-Settings › Assistant › Language Model lists four models and any GGUF file the user put into
-`~/.local/share/plinius-ai/models`. The chosen one is where the link `assistant.gguf` leads;
-choosing another sets the link and, while the assistant is on, restarts it with its model server.
-A catalog model is downloaded with curl from Hugging Face at a fixed revision, resumed where a
-download stopped, checked against its SHA-256 and only then put in place. The download is Settings',
-not the page's: it goes on when the page is left, the page opened again shows it and starts no
-second one, and it ends with Settings. A model that is not chosen can be removed.
+Settings › Assistant › Language Model lists, while the assistant is on, the models of its catalog
+and any GGUF file in `~/.local/share/plinius-ai/models`. The catalog comes in the order that serves
+the phone, told by its memory (`MemTotal`): below 10 GB, 10 to 14 GB (the 12 GB phones with the
+Dimensity 7300), 14 GB and more (the 16 GB Snapdragon 8s Gen 3). A model whose memory (below)
+would be more than 80 % of `MemTotal` comes last and cannot be downloaded. Each row says what the
+model is for on that phone; on its right, in one column, the choice of an installed model or the
+download of one not there. The chosen one is where the link `assistant.gguf` leads; choosing
+another sets the link and, while the assistant is on, restarts it with its model server.
 
-| Model | File | In Settings |
-|---|---|---|
-| Gemma 4 E2B (Q4_0) | 3.3 GB | recommended |
-| Gemma 4 E4B (Q4_0) | 5.2 GB | larger, answers more slowly |
-| Qwen3.5 2B (Q4_K_M) | 1.3 GB | smaller, misunderstands more often |
-| Qwen3.5 4B (Q4_0) | 2.6 GB | larger, answers more slowly |
+A tap on a row shows what we know of the model: how many of our test's requests it understood,
+in how many it recognized the language, how many details it got right, what was measured on the
+phone's processor (System › About, `device.conf`), its memory, size and license; and Remove for a
+model in the folder that is not chosen, or Download. A catalog model is downloaded with curl from
+Hugging Face at a fixed revision, resumed where a download stopped, checked against its SHA-256
+and only then put in place. The download is Settings', not the page's: it goes on when the page
+is left, the page opened again shows it and starts no second one, and it ends with Settings.
+
+Add in the header bar takes a GGUF file from anywhere (the file chooser portal). It must start as
+a GGUF file does; a name the folder has already is refused. On the same file system it gets a
+second name in the folder (at once, no storage more); otherwise it is copied there, shown like a
+download and one at a time with one. It then becomes the chosen model.
+
+| Model | File | License | 16 GB phone | 12 GB phone | Below 10 GB |
+|---|---|---|---|---|---|
+| Gemma 4 E2B (Q4_0) | 3.3 GB | Apache-2.0 | 1, recommended | 1, recommended | 1, recommended |
+| Nemotron 3.5 Bolt E4B (Q4_K_M) | 6.2 GB | OpenMDW-1.1 | 2, more exact, slower | 4, slow | 5 |
+| Gemma 4 E4B (Q4_0) | 5.2 GB | Apache-2.0 | 3, a little more exact, slower | 2, clearly slower | 4 |
+| Qwen3.5 9B (Q4_0) | 5.4 GB | Apache-2.0 | 4, most exact, slow | 5, too slow | 6 |
+| Qwen3.5 4B (Q4_0) | 2.6 GB | Apache-2.0 | 5, for dictation | 3, for dictation | 3 |
+| Qwen3.5 2B (Q4_K_M) | 1.3 GB | Apache-2.0 | 6, misunderstands more often | 6 | 2 |
+
+Our test (22.12.2026) gave each model the requests of the assistant's own stage 1 and stage 2
+prompts, 116 in nine languages, 76 of them with details to check (names, numbers, times, texts),
+at temperature 0, without the assistant's rules after the model:
+
+| Model | Understood | Language recognized | Details right | Stage 1 on the Edge 50 Ultra |
+|---|---|---|---|---|
+| Gemma 4 E2B | 111 | 103 | 69 | 0.47 s |
+| Gemma 4 E4B | 112 | 107 | 72 | 1.01 s |
+| Nemotron 3.5 Bolt E4B | 109 | 109 | 75 | 1.15 s |
+| Qwen3.5 9B | 113 | 115 | 75 | 2.14 s |
+| Qwen3.5 4B | 109 | 111 | 70 | |
+| Qwen3.5 2B | 103 | 106 | 63 | |
+
+The two Qwen3.5 models were tested on a PC (x86_64); Gemma 4 E2B gave the same there as on the
+phone, but for one request's language. On the PC Qwen3.5 4B took about as long against Gemma 4 E2B
+as Gemma 4 E4B does on the phone.
+Other small models of the time fell short: LFM3 1.7B and K2 Horizon took almost every request for
+the time (54 and 56 understood), MiniCPM5 2B (101) and Granite 4.2 3B (103) were weaker and
+slower than Gemma 4 E2B.
 
 The prompts, grammars and rules are made and measured for Gemma 4 E2B: on the phone it found the
 category and form of address most reliably, in about a second per stage. Settings shows each
@@ -282,8 +319,7 @@ after a question the assistant asked ("Which one do you mean?"); never on the lo
 | Row | Setting (`org.plinius.ai`) | Default |
 |---|---|---|
 | Assistant Button | the button's page | |
-| Voice Assistant | the user unit, enabled or not | off |
-| Language Model | the link `assistant.gguf` | none |
+| Language Model | the page: Voice Assistant (the user unit, enabled or not, off by default) and the link `assistant.gguf` (none) | |
 | Wait for Follow-up Questions | `follow-up-listening` | on |
 | Form of Address | `address`: Automatic, Formal, Informal | Automatic |
 | Language | `language`: Automatic, Deutsch, English, Français, Español | Automatic |
