@@ -13,7 +13,9 @@ modem wants to see the Wi-Fi go and come, and a stop followed by a start is not 
 state one phone's modem has been in since its radio was switched off and on again (last section). This page describes
 MediaTek's way of doing it on the Volla Phone Plinius, what the modem requires, what the daemon
 sends, how the modem's own log is read, and what was ruled out on the way — so that none of it has
-to be found twice.
+to be found twice. Qualcomm's way, on the Motorola Edge 50 Ultra, has a section of its own
+([How Qualcomm does it](#how-qualcomm-does-it)): there IMS registered over the Wi-Fi with a probe
+that sends what the daemon now sends.
 
 ## How MediaTek does it
 
@@ -352,6 +354,98 @@ times a minute, and is not worth a new look.
 
 Calls shows it in the call screen, under the line about encryption, as VoWiFi, VoNR, VoLTE or GSM
 (patch 0008 of `pocketarch-gnome-calls`, in the libcall-ui subproject).
+
+## How Qualcomm does it
+
+On the Motorola Edge 50 Ultra the modem builds the tunnel to the ePDG itself as well, but sends it
+through the application processor: IKE and ESP on UDP 4500 pass between the modem's reverse data
+interface (`r_rmnet_data*`) and `wlan0`, in both directions, with nothing on the phone's side
+doing more than forwarding. Whether IMS goes over the Wi-Fi at all is decided in the vendor
+partition, by cnd, Qualcomm's Connectivity Engine:
+
+1. The modem's IMS stack asks imsd for its connection (`QMI_IMS_DCM_PDP_ACTIVATE_REQ`, APN
+   `ims`). imsd asks cnd whether the network may be brought up and starts a data call on the
+   Wi-Fi RAT (DSI, RAT 12).
+2. cnd knows a Wi-Fi only when someone reports it. On Android that is CneApp, over
+   `ICneService`, which cnd hands out from `vendor.qti.data.factoryservice.IFactory/default`
+   (`createCneIService`).
+3. cnd asks back with `requestNetwork(enable, {type, slot})`: on Android the framework brings up a
+   network of that type on that SIM, and CneApp answers with `sendNetRequestResult`. Without the
+   answer imsd waits 120 seconds, tears the connection down ("PDN Disconnected: Couldn't be
+   retried") and starts over six seconds later; in the netd stand-in `ctwo-netd` that shows as
+   `r_rmnet_data*` taken out of and put back into an OEM network every two minutes.
+4. The modem moves nothing to the Wi-Fi until someone has registered with the IWLAN data service of
+   the slot (`vendor.qti.hardware.data.iwlandata.IIWlan/slot1`, `setResponseFunctions`), as
+   Android's IWLAN data service does. With the Wi-Fi reported to cnd and its request answered,
+   the hand-over from LTE followed that registration at once: IWLAN registered, IMS's preferred
+   access network IWLAN before EUTRAN, and the IMS registration with radio technology IWLAN.
+
+The modem's IMS configuration had VoWiFi on already when it was first read (`getConfig` items 28
+and 29: 1, item 30, the mode: 2, Wi-Fi preferred).
+
+### What the daemon sends to cnd
+
+`wifi-calling-bridge` looks for MediaTek's radio extension and for Qualcomm's interfaces until one
+vendor's answers, and from then on only for what is missing of that vendor's. On Qualcomm:
+
+- It takes `ICneService` from the factory and registers its callback on it as well
+  (`regServiceCallback`), as CneApp does. cnd hears nothing until NetworkManager has been read:
+  a Wi-Fi reported away, even for the moment before it is reported there, takes IMS off the
+  Wi-Fi for two minutes.
+- When the Wi-Fi comes, in CneApp's order: `sendDefaultNwMsg` (WLAN 1),
+  `notifyWlanConnectivityUp` (the address families, 1 IPv4, 2 IPv6, and that the network is
+  validated) and `sendWifiStatus`. The status is a RatInfo (WLAN 1, subtype 101, connected 1, the
+  IPv4 address and the first IPv6 address that reaches beyond the network — neither link-local
+  nor unique local —, the interface for each, validated, a network handle, slot 0), the band
+  (0 for 2.4, 1 for 5, 2 for 6 GHz, from the access point's frequency), the Wi-Fi switch (on, 2),
+  the level in dBm, SSID and BSSID, four name servers with `0.0.0.0` for the missing ones, the
+  country of the mobile network (the ISO code of oFono's `MobileCountryCode`, kept when the
+  network is lost), and a timestamp in milliseconds.
+- cnd weighs the Wi-Fi by its level, so it hears of none before wpa_supplicant gave one; a poll
+  that fails leaves it the level it was told last. A change of anything goes out as a new status,
+  a new address family also as a new `notifyWlanConnectivityUp`. When the Wi-Fi goes the
+  default network becomes WWAN (0) and the status says disconnected (4).
+- A daemon that stops tells cnd nothing. cnd keeps what a client that is gone told it, and the
+  next one is asked for the network again: restarted, the daemon left IMS on the Wi-Fi
+  throughout, while the same restart with the Wi-Fi reported away on the way out had IMS on LTE
+  for two minutes. A daemon stopped for good leaves cnd with the Wi-Fi it last reported.
+- Android has a handle for every network; there is no Android network here, and the status
+  carries a fixed one (any handle that is not 0 did).
+- `requestCountryCodeRefresh`, which cnd sends after every start of the radio, is answered with
+  the status again. `requestNetwork(true, …)` is answered with `sendNetRequestResult(RatInfo{type,
+  connected, slot}, SUCCESS)`: the modem brings up its own connection, and the framework has
+  nothing to add. `requestNatKeepAlive` (every 20 s to port 4500) is not answered: Android would
+  have the Wi-Fi chip keep the NAT mapping alive while the phone sleeps, and here the modem sends
+  the 29-byte keepalives itself, through the phone.
+
+### The IWLAN data service and the network of a call
+
+Each slot's `IIWlan` gets the daemon's response and indication objects and is asked for its
+registration (`getDataRegistrationState`) and its qualified networks
+(`getAllQualifiedNetworks`). Every answer starts with an `IWlanResponseInfo` of its own (serial,
+error, without the response type of the radio HAL's); the registration follows as
+`IWlanDataRegStateResult` (1 home, 5 roaming), the qualified networks as a list per APN type with
+the preferred access network first. The answer on the phone carried MMS (2) on EUTRAN, emergency
+(512) on EUTRAN and IWLAN, SUPL (4) on EUTRAN, and IMS (64) on IWLAN before EUTRAN. Indication 2
+says only that the registration changed and is answered with the question again; indication 4
+carries the APN types whose list changed, nothing else, and no indication type in front.
+
+`Access` says `wifi` while IWLAN is registered on a slot, IMS prefers IWLAN there and oFono says
+IMS is registered on that slot: the first two say the tunnel can carry IMS, only the third that
+calls can be made.
+
+### Open on the Qualcomm phone
+
+- The daemon has run on the phone started by hand, in the sandbox of its service, not yet from
+  boot: it found cnd and both slots, answered cnd's request, and `Access` said `wifi`.
+- A new IMS connection over the Wi-Fi, after a restart of the radio, hung with the `nicmd` that had
+  run since boot: DSI connected (event 18), then nothing, and the two-minute cycle above. After
+  `setprop ctl.restart vendor.nicmd` it came up at once, and two more restarts of the radio after
+  that registered over the Wi-Fi within seconds. Why the first `nicmd` cannot is not known; the
+  daemon cannot restart it from its sandbox.
+- A Wi-Fi lost for real and joined again, with a probe that sends what the daemon sends, came
+  back to IMS over the Wi-Fi by itself: IWLAN preferred again, the tunnel up, cnd asking for its
+  NAT keepalive. The switch in Settings is still to come, as on MediaTek.
 
 ## Tools
 

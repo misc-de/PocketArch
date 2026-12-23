@@ -2,8 +2,8 @@
 
 pkgname=wifi-calling-bridge
 pkgver=0.1
-pkgrel=4
-pkgdesc="The Wi-Fi reported to the modem (MediaTek's Mwi channel of IMtkRadioExIms) so that calls run over it, and the network a call runs on for the call screen"
+pkgrel=5
+pkgdesc="The Wi-Fi reported to the modem (MediaTek's Mwi channel of IMtkRadioExIms, Qualcomm's cnd and IWLAN data service) so that calls run over it, and the network a call runs on for the call screen"
 arch=(aarch64 x86_64)  # x86_64 only for the host tests
 license=(MIT)
 depends=(glib2 libgbinder networkmanager)
@@ -14,7 +14,7 @@ source=(wifi-calling-bridge.c
 	wifi-calling-bridge.service
 	org.plinius.WifiCalling.conf
 	LICENSE)
-sha256sums=('5eaa90dc75292991af248756ce5b603594f938f536d36aa578de9bd55d25d542'
+sha256sums=('fc5a94bfeaf54d9526e7b269584f95eab0b9a8d0251d9df90b5bb32884c98e8d'
             '4b1f8bcd45ec0c982bccd8166d93173f9367922c1fffaddeb3d08910915b3ae2'
             '83c28235652ab29515e1d128423b44ff42dcf33a8bf0e87032fce815c36ea0c8'
             '1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')

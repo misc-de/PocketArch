@@ -10,6 +10,9 @@ sm8635-xtra
 # Qualcomm's IMS extension for the binder plugin of ofono: VoLTE calls and SMS over IMS through
 # qcril's IImsRadio. Also a dependency of the device package.
 ofono-binder-plugin-ext-qti
+# Calls over Wi-Fi: tells Qualcomm's cnd about the Wi-Fi, answers its network requests and
+# registers with the IWLAN data service of each slot; names the network of a call for the call screen
+wifi-calling-bridge
 # Charges without a limit from the start; stopping at 80 % and Battery Share (reverse wireless
 # charging) are choices in Settings > Power. Enables itself; also a dependency of the device package.
 pocketarch-charge

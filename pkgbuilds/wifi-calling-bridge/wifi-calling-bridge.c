@@ -18,6 +18,14 @@
  * here, and a fix for every Wi-Fi the phone joins would start it each time; Volla OS, where
  * Wi-Fi calling works, sent no location at all.
  *
+ * Qualcomm's modem builds its tunnel itself as well, but it is cnd, the Connectivity Engine,
+ * that hands it the Wi-Fi, and cnd hears of the Wi-Fi from Android's CneApp, which Halium does
+ * not run either. This daemon says the same over cnd's own interface (ICneService), answers its
+ * network requests the way Android's framework would - without the answer IMS waits for it two
+ * minutes at a time - and registers with the IWLAN data service of each slot (IIWlan), without
+ * which the modem moves nothing to the Wi-Fi. Which of the two vendors it talks to decides
+ * itself: whichever one's interface the service manager has.
+ *
  * It also names, on the system bus, which network carries a call (org.plinius.WifiCalling1,
  * property Access), because it is the one component that sees the Wi-Fi tunnel come and go.
  * The call screen shows that as VoWiFi, VoNR, VoLTE or GSM.
@@ -74,6 +82,59 @@
 #define LOCATION_FIELD_COUNTRY 9
 #define DEFAULT_MTU 1500
 
+/* Qualcomm: codes and parcels from CneApp and the IWLAN data service of the Edge 50 Ultra's
+ * firmware (doc/wifi-calling.md) */
+#define QTI_FACTORY_NAME "vendor.qti.data.factoryservice.IFactory/default"
+#define QTI_FACTORY_IFACE "vendor.qti.data.factoryservice.IFactory"
+#define CNE_IFACE "vendor.qti.hardware.data.cneaidlservice.internal.server.ICneService"
+#define CNE_CALLBACK_IFACE "vendor.qti.hardware.data.cneaidlservice.internal.server.IServiceCallback"
+#define IWLAN_IFACE "vendor.qti.hardware.data.iwlandata.IIWlan"
+#define IWLAN_RESPONSE_IFACE "vendor.qti.hardware.data.iwlandata.IIWlanResponse"
+#define IWLAN_INDICATION_IFACE "vendor.qti.hardware.data.iwlandata.IIWlanIndication"
+
+/* IFactory.createCneIService, the one call that takes a reply */
+#define FACTORY_CREATE_CNE 2
+/* ICneService, all oneway */
+#define CNE_NOTIFY_WLAN_UP 3
+#define CNE_REG_CALLBACK 5
+#define CNE_DEFAULT_NETWORK 7
+#define CNE_NET_REQUEST_RESULT 9
+#define CNE_WIFI_STATUS 13
+/* IServiceCallback: what cnd asks for */
+#define CNE_CB_COUNTRY_REFRESH 3
+#define CNE_CB_NAT_KEEPALIVE 4
+#define CNE_CB_REQUEST_NETWORK 5
+/* The values of CneApp's parcels */
+#define CNE_NET_WWAN 0
+#define CNE_NET_WLAN 1
+#define CNE_SUBTYPE_WLAN 101
+#define CNE_STATE_CONNECTED 1
+#define CNE_STATE_DISCONNECTED 4
+#define CNE_SWITCH_ON 2
+#define CNE_FAMILY_V4 1
+#define CNE_FAMILY_V6 2
+#define CNE_DNS_SERVERS 4    /* CneApp always sends four, "0.0.0.0" where it has none */
+#define CNE_NET_REQUEST_SUCCESS 0
+#define CNE_RSSI_NONE (-127)
+/* Android gives every network a handle, and there is no Android network here. Any handle that
+ * is not 0 will do; calls first ran over the Wi-Fi with this one. */
+#define CNE_WIFI_HANDLE G_GINT64_CONSTANT(0x6ed2d8ee0)
+
+/* IIWlan, per slot: requests, the codes of their answers, indications */
+#define IWLAN_GET_QUALIFIED_NETWORKS 2
+#define IWLAN_GET_REG_STATE 4
+#define IWLAN_SET_RESPONSE_FUNCTIONS 7
+#define IWLAN_RESP_QUALIFIED_NETWORKS 3
+#define IWLAN_RESP_REG_STATE 5
+#define IWLAN_IND_REG_STATE_CHANGED 2
+#define IWLAN_IND_QUALIFIED_NETWORKS 4
+#define APN_TYPE_IMS 64
+#define ACCESS_NETWORK_EUTRAN 3
+#define ACCESS_NETWORK_IWLAN 5
+#define ACCESS_NETWORK_NGRAN 6
+#define REG_STATE_HOME 1
+#define REG_STATE_ROAMING 5
+
 #define NM_SERVICE "org.freedesktop.NetworkManager"
 #define NM_PATH "/org/freedesktop/NetworkManager"
 #define NM_IFACE "org.freedesktop.NetworkManager"
@@ -81,6 +142,7 @@
 #define NM_WIRELESS_IFACE "org.freedesktop.NetworkManager.Device.Wireless"
 #define NM_AP_IFACE "org.freedesktop.NetworkManager.AccessPoint"
 #define NM_IP4_IFACE "org.freedesktop.NetworkManager.IP4Config"
+#define NM_IP6_IFACE "org.freedesktop.NetworkManager.IP6Config"
 #define PROPERTIES_IFACE "org.freedesktop.DBus.Properties"
 
 #define WPA_SERVICE "fi.w1.wpa_supplicant1"
@@ -137,12 +199,29 @@ struct slot {
 	gulong death_id;
 	guint32 serial;
 	struct report sent;
+	/* MediaTek: the modem's tunnel carries IMS. Qualcomm: IWLAN is registered and IMS prefers it */
 	gboolean wifi_pdn_up;
+	/* Qualcomm: the IWLAN data service of this slot, and what it said last */
+	GBinderRemoteObject *iwlan_remote;
+	GBinderClient *iwlan_client;
+	GBinderLocalObject *iwlan_response;
+	GBinderLocalObject *iwlan_indication;
+	gulong iwlan_death_id;
+	gint32 iwlan_reg_state;
+	gint32 ims_access;  /* the access network IMS prefers, 0 while none is known */
+};
+
+/* Whose radio interface answered: until one did, both are looked for */
+enum backend {
+	BACKEND_NONE,
+	BACKEND_MTK,
+	BACKEND_QTI,
 };
 
 static struct {
 	GMainLoop *loop;
 	GBinderServiceManager *sm;
+	enum backend backend;
 	GPtrArray *slots;
 	guint retry_timer;
 	guint signal_timer;
@@ -153,11 +232,13 @@ static struct {
 	guint nm_signal_id;
 	guint device_signal_id;
 	guint ip4_signal_id;
+	guint ip6_signal_id;
 	guint ofono_watch_id;
 	guint ofono_netreg_id;
 	guint ofono_ims_id;
 	char *device_path;  /* NetworkManager's path of the Wi-Fi device */
 	char *ip4_path;     /* its IP4Config, which NM replaces rather than changes */
+	char *ip6_path;     /* and its IP6Config, the same */
 	char *wpa_path;     /* wpa_supplicant's path of the same interface */
 	/* The Wi-Fi as it is now; ifname empty means there is none */
 	char *ifname;
@@ -165,22 +246,41 @@ static struct {
 	char *bssid;
 	char *mac;
 	char *ipv4;
+	char *ipv6;         /* for Qualcomm: the first address that reaches beyond the network */
 	char *gateway;
-	char *dns;
+	char *dns;          /* for MediaTek: the servers as one string of quoted addresses */
+	char **nameservers; /* for Qualcomm: the same, one by one */
 	guint prefix;
 	guint mtu;
 	guint dns_count;
+	guint freq;         /* of the access point, in MHz */
 	int rssi;
 	int snr;
 	gboolean have_wifi;
 	gboolean have_signal; /* a level was really measured, so 0 dBm is not invented */
+	gboolean wifi_known;  /* NetworkManager was heard from, or of its absence */
+	char *country;      /* for Qualcomm: of the mobile network, kept while there is none */
 	char *access;       /* what Access says now */
 	gboolean monitor;   /* --monitor: watch and print, tell the modem nothing */
+	/* Qualcomm's Connectivity Engine, one for the phone, and what it was told */
+	struct {
+		GBinderRemoteObject *remote;
+		GBinderClient *client;
+		GBinderLocalObject *callback;
+		gulong death_id;
+		gboolean sent;
+		gboolean up;
+		gint32 family;
+		int rssi;
+		char *status;   /* everything the last report said, so that nothing is sent twice */
+	} cne;
 } self;
 
 static void slots_report(void);
 static void voice_update(void);
 static const char *request_name(guint code);
+static void cne_report(void);
+static void country_update(void);
 
 /* The country of a mobile country code (ISO 3166, as Android's Address.getCountryCode gives
  * it), from mobile-broadband-provider-info (public domain). A code that belongs to several,
@@ -322,13 +422,17 @@ static void wifi_clear(void)
 	g_clear_pointer(&self.bssid, g_free);
 	g_clear_pointer(&self.mac, g_free);
 	g_clear_pointer(&self.ipv4, g_free);
+	g_clear_pointer(&self.ipv6, g_free);
 	g_clear_pointer(&self.gateway, g_free);
 	g_clear_pointer(&self.dns, g_free);
-	/* NM destroys this object when the device goes down, so a kept path is a dead one */
+	g_clear_pointer(&self.nameservers, g_strfreev);
+	/* NM destroys these objects when the device goes down, so a kept path is a dead one */
 	g_clear_pointer(&self.ip4_path, g_free);
+	g_clear_pointer(&self.ip6_path, g_free);
 	self.prefix = 0;
 	self.mtu = DEFAULT_MTU;
 	self.dns_count = 0;
+	self.freq = 0;
 	self.rssi = 0;
 	self.snr = 0;
 	self.have_wifi = FALSE;
@@ -359,6 +463,7 @@ static void ip4_read_dns(const char *path)
 {
 	g_autoptr(GVariant) data = prop_get(NM_SERVICE, path, NM_IP4_IFACE, "NameserverData");
 	g_autoptr(GString) list = g_string_new(NULL);
+	g_autoptr(GStrvBuilder) plain = g_strv_builder_new();
 	gsize n;
 
 	if (!data || !g_variant_is_of_type(data, G_VARIANT_TYPE("aa{sv}")))
@@ -373,9 +478,39 @@ static void ip4_read_dns(const char *path)
 		if (list->len)
 			g_string_append_c(list, ',');
 		g_string_append_printf(list, "\"%s\"", g_variant_get_string(address, NULL));
+		g_strv_builder_add(plain, g_variant_get_string(address, NULL));
 		self.dns_count++;
 	}
 	self.dns = g_strdup(list->len ? list->str : "\"\"");
+	self.nameservers = g_strv_builder_end(plain);
+}
+
+/* The first address of the IP6Config that reaches beyond the network. cnd hands it to the
+ * modem, which may build its tunnel over IPv6, so neither a link-local one (fe80::/10) nor a
+ * unique local one (fc00::/7) will do. */
+static void ip6_read_address(const char *path)
+{
+	g_autoptr(GVariant) data = prop_get(NM_SERVICE, path, NM_IP6_IFACE, "AddressData");
+	gsize n;
+
+	if (!data || !g_variant_is_of_type(data, G_VARIANT_TYPE("aa{sv}")))
+		return;
+	n = g_variant_n_children(data);
+	for (gsize i = 0; i < n && !self.ipv6; i++) {
+		g_autoptr(GVariant) entry = g_variant_get_child_value(data, i);
+		g_autoptr(GVariant) address = g_variant_lookup_value(entry, "address", G_VARIANT_TYPE_STRING);
+		g_autoptr(GInetAddress) inet = NULL;
+		const guint8 *b;
+
+		if (address)
+			inet = g_inet_address_new_from_string(g_variant_get_string(address, NULL));
+		if (!inet || g_inet_address_get_family(inet) != G_SOCKET_FAMILY_IPV6)
+			continue;
+		b = g_inet_address_to_bytes(inet);
+		if ((b[0] == 0xfe && (b[1] & 0xc0) == 0x80) || (b[0] & 0xfe) == 0xfc)
+			continue;
+		self.ipv6 = g_inet_address_to_string(inet);
+	}
 }
 
 static void wpa_path_lookup(void);
@@ -490,6 +625,7 @@ static void wifi_read(void)
 		ssid = prop_get(NM_SERVICE, ap_path, NM_AP_IFACE, "Ssid");
 		self.ssid = ssid_to_string(ssid);
 		self.bssid = prop_get_string(NM_SERVICE, ap_path, NM_AP_IFACE, "HwAddress");
+		self.freq = prop_get_uint(NM_SERVICE, ap_path, NM_AP_IFACE, "Frequency", 0);
 	}
 
 	self.ip4_path = prop_get_object_path(NM_SERVICE, self.device_path, NM_DEVICE_IFACE, "Ip4Config");
@@ -498,6 +634,9 @@ static void wifi_read(void)
 		ip4_read_dns(self.ip4_path);
 		self.gateway = prop_get_string(NM_SERVICE, self.ip4_path, NM_IP4_IFACE, "Gateway");
 	}
+	self.ip6_path = prop_get_object_path(NM_SERVICE, self.device_path, NM_DEVICE_IFACE, "Ip6Config");
+	if (self.ip6_path && g_strcmp0(self.ip6_path, "/") != 0)
+		ip6_read_address(self.ip6_path);
 
 	wifi_read_signal();
 
@@ -731,14 +870,16 @@ static void slot_report(struct slot *s)
 static void slots_report(void)
 {
 	if (self.monitor) {
-		g_message("Wi-Fi %s: ssid %s, ap %s, own %s, %s/%u via %s, %u dns, mtu %u, %d dBm, snr %d",
-			  self.have_wifi ? "up" : "down", self.ssid ?: "-", self.bssid ?: "-",
+		g_message("Wi-Fi %s: ssid %s, ap %s, own %s, %s/%u via %s, %u dns, mtu %u, %d dBm, snr %d,"
+			  " %s, %u MHz", self.have_wifi ? "up" : "down", self.ssid ?: "-", self.bssid ?: "-",
 			  self.mac ?: "-", self.ipv4 ?: "-", self.prefix, self.gateway ?: "-",
-			  self.dns_count, self.mtu, self.rssi, self.snr);
+			  self.dns_count, self.mtu, self.rssi, self.snr, self.ipv6 ?: "no IPv6", self.freq);
 		return;
 	}
+	/* A slot has a client of the radio extension on MediaTek only, cnd one on Qualcomm only */
 	for (guint i = 0; self.slots && i < self.slots->len; i++)
 		slot_report(g_ptr_array_index(self.slots, i));
+	cne_report();
 }
 
 /*==========================================================================*
@@ -930,15 +1071,27 @@ static const char *cellular_access(void)
 	return plain ? "gsm" : "";
 }
 
+static gboolean ofono_ims_registered(guint index)
+{
+	g_autoptr(GVariant) ims = ofono_properties(ofono_paths[index], OFONO_IMS_IFACE);
+	g_autoptr(GVariant) registered = NULL;
+
+	if (ims)
+		registered = g_variant_lookup_value(ims, "Registered", G_VARIANT_TYPE_BOOLEAN);
+	return registered && g_variant_get_boolean(registered);
+}
+
 static void voice_update(void)
 {
 	const char *access = "";
 	g_autoptr(GError) error = NULL;
 
-	for (guint i = 0; self.slots && i < self.slots->len; i++) {
+	for (guint i = 0; self.slots && i < self.slots->len && !*access; i++) {
 		struct slot *s = g_ptr_array_index(self.slots, i);
 
-		if (s->wifi_pdn_up)
+		/* On Qualcomm the IWLAN data service says the Wi-Fi can carry IMS and that IMS
+		 * prefers it; that IMS is registered at all, and calls can be made, says oFono */
+		if (s->wifi_pdn_up && (self.backend != BACKEND_QTI || ofono_ims_registered(s->index)))
 			access = "wifi";
 	}
 	if (!*access)
@@ -970,6 +1123,12 @@ static void on_ofono_changed(GDBusConnection *bus, const char *sender, const cha
 	const char *name = NULL;
 
 	g_variant_get_child(params, 0, "&s", &name);
+	/* cnd is told the country with the Wi-Fi */
+	if (g_strcmp0(name, "MobileCountryCode") == 0) {
+		country_update();
+		cne_report();
+		return;
+	}
 	if (g_strcmp0(name, "Technology") && g_strcmp0(name, "Registered"))
 		return;
 	voice_update();
@@ -977,6 +1136,8 @@ static void on_ofono_changed(GDBusConnection *bus, const char *sender, const cha
 
 static void on_ofono_appeared(GDBusConnection *bus, const char *name, const char *owner, gpointer data)
 {
+	country_update();
+	cne_report();
 	voice_update();
 }
 
@@ -1040,37 +1201,41 @@ static void voice_publish(void)
 
 static void device_follow(const char *path);
 
-static void on_ip4_changed(GDBusConnection *bus, const char *sender, const char *path,
-			   const char *iface, const char *signal, GVariant *params, gpointer data)
+static void on_ip_changed(GDBusConnection *bus, const char *sender, const char *path,
+			  const char *iface, const char *signal, GVariant *params, gpointer data)
 {
 	wifi_read();
 	slots_report();
 	voice_update();
 }
 
-static void ip4_follow(void)
+static guint ip_subscribe(guint id, const char *path)
 {
-	if (self.ip4_signal_id) {
-		g_dbus_connection_signal_unsubscribe(self.bus, self.ip4_signal_id);
-		self.ip4_signal_id = 0;
-	}
-	if (!self.ip4_path || g_strcmp0(self.ip4_path, "/") == 0)
-		return;
-	/* NM swaps this object out on a DHCP renew, so the path is re-read every time */
-	self.ip4_signal_id = g_dbus_connection_signal_subscribe(self.bus, NM_SERVICE, PROPERTIES_IFACE,
-								"PropertiesChanged", self.ip4_path, NULL,
-								G_DBUS_SIGNAL_FLAGS_NONE, on_ip4_changed,
-								NULL, NULL);
+	if (id)
+		g_dbus_connection_signal_unsubscribe(self.bus, id);
+	if (!path || g_strcmp0(path, "/") == 0)
+		return 0;
+	return g_dbus_connection_signal_subscribe(self.bus, NM_SERVICE, PROPERTIES_IFACE, "PropertiesChanged",
+						  path, NULL, G_DBUS_SIGNAL_FLAGS_NONE, on_ip_changed,
+						  NULL, NULL);
+}
+
+/* NM swaps these objects out on a renewal, so the paths are re-read every time */
+static void ip_follow(void)
+{
+	self.ip4_signal_id = ip_subscribe(self.ip4_signal_id, self.ip4_path);
+	self.ip6_signal_id = ip_subscribe(self.ip6_signal_id, self.ip6_path);
 }
 
 static void on_device_changed(GDBusConnection *bus, const char *sender, const char *path,
 			      const char *iface, const char *signal, GVariant *params, gpointer data)
 {
 	g_autofree char *was_ip4 = g_strdup(self.ip4_path);
+	g_autofree char *was_ip6 = g_strdup(self.ip6_path);
 
 	wifi_read();
-	if (g_strcmp0(was_ip4, self.ip4_path))
-		ip4_follow();
+	if (g_strcmp0(was_ip4, self.ip4_path) || g_strcmp0(was_ip6, self.ip6_path))
+		ip_follow();
 	slots_report();
 	voice_update();
 }
@@ -1155,7 +1320,7 @@ static void on_nm_devices_changed(GDBusConnection *bus, const char *sender, cons
 	device_lookup();
 	if (g_strcmp0(was, self.device_path)) {
 		wifi_read();
-		ip4_follow();
+		ip_follow();
 		slots_report();
 		voice_update();
 	}
@@ -1164,9 +1329,10 @@ static void on_nm_devices_changed(GDBusConnection *bus, const char *sender, cons
 static void on_nm_appeared(GDBusConnection *bus, const char *name, const char *owner, gpointer data)
 {
 	g_message("NetworkManager is there");
+	self.wifi_known = TRUE;
 	device_lookup();
 	wifi_read();
-	ip4_follow();
+	ip_follow();
 	slots_report();
 	voice_update();
 }
@@ -1174,9 +1340,10 @@ static void on_nm_appeared(GDBusConnection *bus, const char *name, const char *o
 static void on_nm_vanished(GDBusConnection *bus, const char *name, gpointer data)
 {
 	g_warning("NetworkManager gone; the modem is told the Wi-Fi is away");
+	self.wifi_known = TRUE;
 	device_follow(NULL);
 	wifi_clear();
-	ip4_follow();
+	ip_follow();
 	slots_report();
 	voice_update();
 }
@@ -1211,26 +1378,24 @@ static void on_slot_died(GBinderRemoteObject *obj, void *user_data)
 		self.retry_timer = g_timeout_add_seconds(2, slots_connect, NULL);
 }
 
-/* Registering takes a reply, so this one transaction is not oneway */
-static gboolean slot_register(struct slot *s)
+/* Registering takes a reply, so this one transaction is not oneway. Both vendors register a
+ * response and an indication object this way. */
+static int callbacks_register(GBinderClient *client, guint code, GBinderLocalObject *response,
+			      GBinderLocalObject *indication)
 {
 	GBinderWriter w;
-	GBinderLocalRequest *req = gbinder_client_new_request2(s->client, REQ_SET_RESPONSE_FUNCTIONS_MWI);
+	GBinderLocalRequest *req = gbinder_client_new_request2(client, code);
 	GBinderRemoteReply *reply;
 	int status = 0;
 
 	gbinder_local_request_init_writer(req, &w);
-	gbinder_writer_append_local_object(&w, s->response);
-	gbinder_writer_append_local_object(&w, s->indication);
-	reply = gbinder_client_transact_sync_reply(s->client, REQ_SET_RESPONSE_FUNCTIONS_MWI, req, &status);
+	gbinder_writer_append_local_object(&w, response);
+	gbinder_writer_append_local_object(&w, indication);
+	reply = gbinder_client_transact_sync_reply(client, code, req, &status);
 	gbinder_local_request_unref(req);
 	if (reply)
 		gbinder_remote_reply_unref(reply);
-	if (status != GBINDER_STATUS_OK) {
-		g_warning("%s: the Wi-Fi calling channel refused us (%d)", s->name, status);
-		return FALSE;
-	}
-	return TRUE;
+	return status;
 }
 
 static gboolean slot_connect(struct slot *s)
@@ -1250,27 +1415,606 @@ static gboolean slot_connect(struct slot *s)
 	gbinder_local_object_set_stability(s->response, GBINDER_STABILITY_VENDOR);
 	gbinder_local_object_set_stability(s->indication, GBINDER_STABILITY_VENDOR);
 
-	if (!slot_register(s)) {
+	status = callbacks_register(s->client, REQ_SET_RESPONSE_FUNCTIONS_MWI, s->response, s->indication);
+	if (status != GBINDER_STATUS_OK) {
+		g_warning("%s: the Wi-Fi calling channel refused us (%d)", s->name, status);
 		slot_disconnect(s);
 		return FALSE;
 	}
+	self.backend = BACKEND_MTK;
 	g_message("%s: connected to the radio extension", s->name);
 	slot_report(s);
 	return TRUE;
 }
 
-/* Keeps trying while a slot is missing: the Android container may still be starting, or the
- * RIL restarted. A phone with one SIM has one slot, so a missing slot2 is normal. */
-static gboolean slots_connect(gpointer data)
+static gboolean mtk_connect(void)
 {
-	gboolean missing = FALSE;
+	gboolean complete = TRUE;
 
 	for (guint i = 0; i < self.slots->len; i++) {
 		struct slot *s = g_ptr_array_index(self.slots, i);
 
 		if (!s->client && !slot_connect(s))
-			missing = TRUE;
+			complete = FALSE;
 	}
+	return complete;
+}
+
+/*==========================================================================*
+ * Qualcomm: the Connectivity Engine
+ *==========================================================================*/
+
+static const char *cne_request_name(guint code)
+{
+	switch (code) {
+	case CNE_NOTIFY_WLAN_UP: return "the Wi-Fi's connectivity";
+	case CNE_REG_CALLBACK: return "its callback";
+	case CNE_DEFAULT_NETWORK: return "the default network";
+	case CNE_NET_REQUEST_RESULT: return "the answer to a network request";
+	default: return "the Wi-Fi status";
+	}
+}
+
+/* Oneway, but sent synchronously, for the same reason as the modem's reports */
+static void cne_send(guint code, GBinderLocalRequest *req)
+{
+	int status = gbinder_client_transact_sync_oneway(self.cne.client, code, req);
+
+	if (status != GBINDER_STATUS_OK)
+		g_warning("cnd: could not send %s (%d)", cne_request_name(code), status);
+	gbinder_local_request_unref(req);
+}
+
+/* CneApp's RatInfo: the type, subtype and state of a network, its addresses and the interface
+ * of each, whether Android validated it, its handle and the slot */
+static void cne_append_rat_info(GBinderWriter *w, gint32 type, gint32 subtype, gint32 state,
+				const char *ipv4, const char *ipv6, gboolean validated, gint64 handle,
+				gint32 slot)
+{
+	GBinderWriter p;
+	const char *ifname = self.ifname ?: WIFI_IFNAME_FALLBACK;
+
+	gbinder_writer_start_parcelable(w, &p);
+	gbinder_writer_append_int32(&p, type);
+	gbinder_writer_append_int32(&p, subtype);
+	gbinder_writer_append_int32(&p, state);
+	gbinder_writer_append_string16(&p, ipv4 ?: "");
+	gbinder_writer_append_string16(&p, ipv6 ?: "");
+	gbinder_writer_append_string16(&p, ipv4 ? ifname : "");
+	gbinder_writer_append_string16(&p, ipv6 ? ifname : "");
+	gbinder_writer_append_bool(&p, validated);
+	gbinder_writer_append_int64(&p, handle);
+	gbinder_writer_append_int32(&p, slot);
+	gbinder_writer_finish_parcelable(&p);
+}
+
+/* CneApp's bands: 2.4, 5 and 6 GHz */
+static gint32 wifi_band(guint freq)
+{
+	if (freq >= 5925)
+		return 2;
+	return freq >= 4900 ? 1 : 0;
+}
+
+/* sendDefaultNwMsg(DefaultNetwork): which network the phone's own traffic takes */
+static void cne_send_default_network(gint32 network)
+{
+	GBinderWriter w, p;
+	GBinderLocalRequest *req = gbinder_client_new_request2(self.cne.client, CNE_DEFAULT_NETWORK);
+
+	gbinder_local_request_init_writer(req, &w);
+	gbinder_writer_start_parcelable(&w, &p);
+	gbinder_writer_append_int32(&p, network);
+	gbinder_writer_finish_parcelable(&p);
+	cne_send(CNE_DEFAULT_NETWORK, req);
+}
+
+/* notifyWlanConnectivityUp(WlanConnectionInfo): the address families of the Wi-Fi, and that it
+ * reaches the internet. Android says so once it validated the network; NetworkManager has no
+ * such word for a device, and a Wi-Fi that does not reach the operator's ePDG costs the modem a
+ * failed attempt, after which it stays on the mobile network. */
+static void cne_send_wlan_up(gint32 family)
+{
+	GBinderWriter w, p;
+	GBinderLocalRequest *req = gbinder_client_new_request2(self.cne.client, CNE_NOTIFY_WLAN_UP);
+
+	gbinder_local_request_init_writer(req, &w);
+	gbinder_writer_start_parcelable(&w, &p);
+	gbinder_writer_append_int32(&p, family);
+	gbinder_writer_append_bool(&p, TRUE);
+	gbinder_writer_finish_parcelable(&p);
+	cne_send(CNE_NOTIFY_WLAN_UP, req);
+}
+
+/* sendWifiStatus(WlanInfo, timestamp): the network, its band, the switch, the level, its name,
+ * the router, four name servers and the country */
+static void cne_send_wifi_status(gboolean up, int rssi)
+{
+	GBinderWriter w, p;
+	GBinderLocalRequest *req = gbinder_client_new_request2(self.cne.client, CNE_WIFI_STATUS);
+	guint servers = up && self.nameservers ? g_strv_length(self.nameservers) : 0;
+	/* When it was measured, in milliseconds, as CneApp writes it */
+	g_autofree char *stamp = g_strdup_printf("%" G_GINT64_FORMAT, g_get_real_time() / 1000);
+
+	gbinder_local_request_init_writer(req, &w);
+	gbinder_writer_start_parcelable(&w, &p);
+	cne_append_rat_info(&p, CNE_NET_WLAN, CNE_SUBTYPE_WLAN, up ? CNE_STATE_CONNECTED : CNE_STATE_DISCONNECTED,
+			    up ? self.ipv4 : NULL, up ? self.ipv6 : NULL, up, CNE_WIFI_HANDLE, 0);
+	gbinder_writer_append_int32(&p, up ? wifi_band(self.freq) : 0);
+	/* A Wi-Fi that is switched off is simply not connected */
+	gbinder_writer_append_int32(&p, CNE_SWITCH_ON);
+	gbinder_writer_append_int32(&p, rssi);
+	gbinder_writer_append_string16(&p, up ? self.ssid : "");
+	gbinder_writer_append_string16(&p, up && self.bssid ? self.bssid : "");
+	gbinder_writer_append_int32(&p, CNE_DNS_SERVERS);
+	for (guint i = 0; i < CNE_DNS_SERVERS; i++)
+		gbinder_writer_append_string16(&p, i < servers ? self.nameservers[i] : "0.0.0.0");
+	gbinder_writer_append_string16(&p, self.country ?: "");
+	gbinder_writer_finish_parcelable(&p);
+	gbinder_writer_append_string16(&w, stamp);
+	cne_send(CNE_WIFI_STATUS, req);
+}
+
+/* Tells cnd whatever changed since it was last told: the default network and the connectivity
+ * when the Wi-Fi comes, its status on every change, the mobile network when it goes. The order
+ * is CneApp's. */
+static void cne_report(void)
+{
+	gboolean up;
+	int rssi;
+	gint32 family = 0;
+	g_autofree char *servers = NULL;
+	g_autofree char *status = NULL;
+
+	/* A Wi-Fi not read yet is no Wi-Fi gone: cnd told so at a start takes IMS off the Wi-Fi for
+	 * two minutes, even when the Wi-Fi is up and reported a moment later */
+	if (!self.cne.client || !self.wifi_known)
+		return;
+	/* cnd weighs the Wi-Fi by its level, so it hears of none before a level was measured; a
+	 * poll that failed leaves it the level it was told last */
+	up = self.have_wifi && (self.have_signal || self.cne.up);
+	rssi = self.have_signal ? self.rssi : self.cne.rssi;
+	if (up) {
+		family = (self.ipv4 ? CNE_FAMILY_V4 : 0) | (self.ipv6 ? CNE_FAMILY_V6 : 0);
+		servers = self.nameservers ? g_strjoinv(",", self.nameservers) : g_strdup("");
+		status = g_strdup_printf("up %s %s %s %s %s %d %u %s %s", self.ifname ?: "", self.ipv4,
+					 self.ipv6 ?: "", self.ssid, self.bssid ?: "", rssi, self.freq, servers,
+					 self.country ?: "");
+	} else {
+		status = g_strdup_printf("down %s", self.country ?: "");
+	}
+	if (self.cne.sent && g_strcmp0(status, self.cne.status) == 0)
+		return;
+
+	if (up) {
+		if (!self.cne.sent || !self.cne.up)
+			cne_send_default_network(CNE_NET_WLAN);
+		if (!self.cne.sent || !self.cne.up || family != self.cne.family)
+			cne_send_wlan_up(family);
+		cne_send_wifi_status(TRUE, rssi);
+	} else {
+		cne_send_default_network(CNE_NET_WWAN);
+		cne_send_wifi_status(FALSE, CNE_RSSI_NONE);
+	}
+	if (!self.cne.sent || up != self.cne.up)
+		g_message("cnd: told %s", up ? "the Wi-Fi is there" : "there is no Wi-Fi");
+	self.cne.sent = TRUE;
+	self.cne.up = up;
+	self.cne.family = family;
+	self.cne.rssi = rssi;
+	g_free(self.cne.status);
+	self.cne.status = g_steal_pointer(&status);
+}
+
+/* The country cnd is told with the Wi-Fi: that of the first slot on a mobile network. A phone
+ * that loses its network is still in the same country, so the last one known is kept. */
+static void country_update(void)
+{
+	const char *country = NULL;
+
+	if (self.backend != BACKEND_QTI)
+		return;
+	for (guint i = 0; !country && i < self.slots->len; i++)
+		country = slot_country(g_ptr_array_index(self.slots, i));
+	if (!country)
+		return;
+	g_free(self.country);
+	self.country = g_strdup(country);
+}
+
+/* requestNetwork(enable, NetRequestInfo{type, slot}): Android's framework would bring up a
+ * network of that type on that SIM and say so. Here the modem brings up its own and the
+ * framework has nothing to add, so the answer is that it is there: without one IMS waits for
+ * it, two minutes at a time, and then starts over. */
+static void cne_network_request(GBinderReader *r)
+{
+	GBinderReader p;
+	GBinderWriter w;
+	GBinderLocalRequest *req;
+	gboolean non_null = FALSE, readable;
+	gint32 enable = 0, type = 0, slot = 0;
+
+	if (!gbinder_reader_read_int32(r, &enable) || !gbinder_reader_start_parcelable(r, &p, &non_null)) {
+		g_warning("cnd: a network request that cannot be read");
+		return;
+	}
+	readable = non_null && gbinder_reader_read_int32(&p, &type) && gbinder_reader_read_int32(&p, &slot);
+	gbinder_reader_finish_parcelable(&p);
+	if (!readable) {
+		g_warning("cnd: a network request that names no network");
+		return;
+	}
+	if (!enable) {
+		g_message("cnd: network %d of slot %d no longer needed", type, slot);
+		return;
+	}
+	req = gbinder_client_new_request2(self.cne.client, CNE_NET_REQUEST_RESULT);
+	gbinder_local_request_init_writer(req, &w);
+	cne_append_rat_info(&w, type, 0, CNE_STATE_CONNECTED, NULL, NULL, FALSE, 0, slot);
+	gbinder_writer_append_int32(&w, CNE_NET_REQUEST_SUCCESS);
+	cne_send(CNE_NET_REQUEST_RESULT, req);
+	g_message("cnd: network %d of slot %d is up as far as Android goes", type, slot);
+}
+
+static GBinderLocalReply *on_cne_callback(GBinderLocalObject *obj, GBinderRemoteRequest *req, guint code,
+					  guint flags, int *status, void *user_data)
+{
+	GBinderReader r;
+	GBinderLocalReply *reply;
+
+	*status = GBINDER_STATUS_OK;
+	gbinder_remote_request_init_reader(req, &r);
+	switch (code) {
+	case CNE_CB_REQUEST_NETWORK:
+		cne_network_request(&r);
+		break;
+	case CNE_CB_COUNTRY_REFRESH:
+		/* It asks after every start of the radio: the status goes out again, whether
+		 * anything changed or not */
+		country_update();
+		g_clear_pointer(&self.cne.status, g_free);
+		cne_report();
+		break;
+	case CNE_CB_NAT_KEEPALIVE:
+		/* Android would have the Wi-Fi chip keep the tunnel's NAT mapping alive while the
+		 * phone sleeps; here the modem sends the keepalives itself */
+		g_debug("cnd: asked for keepalives of the tunnel");
+		break;
+	default:
+		g_debug("cnd: callback %u", code);
+		break;
+	}
+	if (flags & GBINDER_TX_FLAG_ONEWAY)
+		return NULL;
+	/* An AIDL reply starts with the exception: none */
+	reply = gbinder_local_object_new_reply(obj);
+	gbinder_local_reply_append_int32(reply, 0);
+	return reply;
+}
+
+static void cne_disconnect(void)
+{
+	if (self.cne.remote && self.cne.death_id)
+		gbinder_remote_object_remove_handler(self.cne.remote, self.cne.death_id);
+	self.cne.death_id = 0;
+	g_clear_pointer(&self.cne.client, gbinder_client_unref);
+	g_clear_pointer(&self.cne.remote, gbinder_remote_object_unref);
+	g_clear_pointer(&self.cne.callback, gbinder_local_object_unref);
+	g_clear_pointer(&self.cne.status, g_free);
+	self.cne.sent = FALSE;
+	self.cne.up = FALSE;
+	self.cne.family = 0;
+}
+
+static void on_cne_died(GBinderRemoteObject *obj, void *user_data)
+{
+	g_warning("cnd gone, waiting for it");
+	cne_disconnect();
+	if (!self.retry_timer)
+		self.retry_timer = g_timeout_add_seconds(2, slots_connect, NULL);
+}
+
+/* createCneIService(callback, inout Result) hands out cnd's interface for that callback, which
+ * is then registered on the interface itself as well, as CneApp does */
+static gboolean cne_connect(void)
+{
+	int status = 0;
+	GBinderRemoteObject *factory = gbinder_servicemanager_get_service_sync(self.sm, QTI_FACTORY_NAME, &status);
+	GBinderClient *client;
+	GBinderLocalRequest *req;
+	GBinderRemoteReply *reply;
+	GBinderWriter w, p;
+	GBinderReader r;
+	gint32 exception = -1;
+
+	if (!factory)
+		return FALSE;
+	self.cne.callback = gbinder_servicemanager_new_local_object(self.sm, CNE_CALLBACK_IFACE, on_cne_callback, NULL);
+	gbinder_local_object_set_stability(self.cne.callback, GBINDER_STABILITY_VENDOR);
+	client = gbinder_client_new(factory, QTI_FACTORY_IFACE);
+	req = gbinder_client_new_request2(client, FACTORY_CREATE_CNE);
+	gbinder_local_request_init_writer(req, &w);
+	gbinder_writer_append_local_object(&w, self.cne.callback);
+	gbinder_writer_start_parcelable(&w, &p);
+	gbinder_writer_append_int32(&p, 0);
+	gbinder_writer_finish_parcelable(&p);
+	reply = gbinder_client_transact_sync_reply(client, FACTORY_CREATE_CNE, req, &status);
+	gbinder_local_request_unref(req);
+	if (reply && status == GBINDER_STATUS_OK) {
+		gbinder_remote_reply_init_reader(reply, &r);
+		if (gbinder_reader_read_int32(&r, &exception) && !exception)
+			self.cne.remote = gbinder_reader_read_object(&r);
+	}
+	if (reply)
+		gbinder_remote_reply_unref(reply);
+	gbinder_client_unref(client);
+	if (!self.cne.remote) {
+		g_warning("cnd handed out no interface (%d, exception %d)", status, exception);
+		cne_disconnect();
+		return FALSE;
+	}
+	self.cne.death_id = gbinder_remote_object_add_death_handler(self.cne.remote, on_cne_died, NULL);
+	self.cne.client = gbinder_client_new(self.cne.remote, CNE_IFACE);
+	req = gbinder_client_new_request2(self.cne.client, CNE_REG_CALLBACK);
+	gbinder_local_request_init_writer(req, &w);
+	gbinder_writer_append_local_object(&w, self.cne.callback);
+	cne_send(CNE_REG_CALLBACK, req);
+
+	self.backend = BACKEND_QTI;
+	g_message("Connected to cnd");
+	country_update();
+	cne_report();
+	return TRUE;
+}
+
+/*==========================================================================*
+ * Qualcomm: the IWLAN data service of each slot
+ *==========================================================================*/
+
+static gboolean reg_state_registered(gint32 state)
+{
+	return state == REG_STATE_HOME || state == REG_STATE_ROAMING;
+}
+
+static const char *access_network_name(gint32 network)
+{
+	switch (network) {
+	case ACCESS_NETWORK_IWLAN: return "Wi-Fi";
+	case ACCESS_NETWORK_EUTRAN: return "LTE";
+	case ACCESS_NETWORK_NGRAN: return "5G";
+	case 0: return "no network";
+	default: return "another network";
+	}
+}
+
+static void iwlan_ask(struct slot *s, guint code)
+{
+	GBinderWriter w;
+	GBinderLocalRequest *req = gbinder_client_new_request2(s->iwlan_client, code);
+	int status;
+
+	gbinder_local_request_init_writer(req, &w);
+	gbinder_writer_append_int32(&w, ++s->serial);
+	status = gbinder_client_transact_sync_oneway(s->iwlan_client, code, req);
+	if (status != GBINDER_STATUS_OK)
+		g_warning("%s: could not ask the IWLAN data service for %s (%d)", s->name,
+			  code == IWLAN_GET_REG_STATE ? "its registration" : "the networks IMS may use", status);
+	gbinder_local_request_unref(req);
+}
+
+/* The Wi-Fi carries calls once IWLAN is registered and IMS prefers it */
+static void iwlan_update(struct slot *s)
+{
+	gboolean registered = reg_state_registered(s->iwlan_reg_state);
+	const char *why = "IWLAN is registered and IMS prefers it";
+
+	if (!registered)
+		why = "IWLAN is not registered";
+	else if (s->ims_access != ACCESS_NETWORK_IWLAN)
+		why = "IMS prefers another network";
+	slot_set_wifi_pdn(s, registered && s->ims_access == ACCESS_NETWORK_IWLAN, why);
+}
+
+/* Two ints in a parcelable of their own: IWlanResponseInfo (serial and error) and
+ * IWlanDataRegStateResult (state and the reason it was denied) */
+static gboolean iwlan_read_pair(GBinderReader *r, gint32 *a, gint32 *b)
+{
+	GBinderReader p;
+	gboolean non_null = FALSE, readable;
+
+	if (!gbinder_reader_start_parcelable(r, &p, &non_null))
+		return FALSE;
+	readable = non_null && gbinder_reader_read_int32(&p, a) && gbinder_reader_read_int32(&p, b);
+	gbinder_reader_finish_parcelable(&p);
+	return readable;
+}
+
+/* QualifiedNetworks[]: for each APN type the access networks it may use, the preferred first.
+ * Only IMS matters here, and an indication carries only the types whose list changed. */
+static void iwlan_read_qualified(struct slot *s, GBinderReader *r)
+{
+	gint32 n = 0;
+
+	if (!gbinder_reader_read_int32(r, &n))
+		return;
+	for (gint32 i = 0; i < n; i++) {
+		GBinderReader p;
+		gboolean non_null = FALSE;
+		gint32 type = 0, count = 0, first = 0;
+
+		if (!gbinder_reader_start_parcelable(r, &p, &non_null))
+			break;
+		if (non_null && gbinder_reader_read_int32(&p, &type) && type == APN_TYPE_IMS &&
+		    gbinder_reader_read_int32(&p, &count)) {
+			if (count < 1 || !gbinder_reader_read_int32(&p, &first))
+				first = 0;
+			if (first != s->ims_access)
+				g_message("%s: IMS prefers %s", s->name, access_network_name(first));
+			s->ims_access = first;
+		}
+		gbinder_reader_finish_parcelable(&p);
+	}
+	iwlan_update(s);
+}
+
+static void iwlan_set_reg_state(struct slot *s, gint32 state)
+{
+	if (state != s->iwlan_reg_state)
+		g_message("%s: IWLAN %s (%d)", s->name, reg_state_registered(state) ? "registered" : "not registered",
+			  state);
+	s->iwlan_reg_state = state;
+	iwlan_update(s);
+}
+
+static GBinderLocalReply *on_iwlan_response(GBinderLocalObject *obj, GBinderRemoteRequest *req, guint code,
+					    guint flags, int *status, void *user_data)
+{
+	struct slot *s = user_data;
+	GBinderReader r;
+	gint32 serial = 0, error = 0, state = 0, reason = 0;
+
+	*status = GBINDER_STATUS_OK;
+	/* Nothing else is asked */
+	if (code != IWLAN_RESP_REG_STATE && code != IWLAN_RESP_QUALIFIED_NETWORKS)
+		return NULL;
+	gbinder_remote_request_init_reader(req, &r);
+	if (!iwlan_read_pair(&r, &serial, &error)) {
+		g_warning("%s: unreadable answer %u of the IWLAN data service", s->name, code);
+		return NULL;
+	}
+	if (error) {
+		g_warning("%s: the IWLAN data service refused %s (%d)", s->name,
+			  code == IWLAN_RESP_REG_STATE ? "its registration" : "the networks IMS may use", error);
+		return NULL;
+	}
+	if (code == IWLAN_RESP_QUALIFIED_NETWORKS)
+		iwlan_read_qualified(s, &r);
+	else if (iwlan_read_pair(&r, &state, &reason))
+		iwlan_set_reg_state(s, state);
+	else
+		g_warning("%s: a registration of the IWLAN data service that cannot be read", s->name);
+	return NULL;
+}
+
+static GBinderLocalReply *on_iwlan_indication(GBinderLocalObject *obj, GBinderRemoteRequest *req, guint code,
+					      guint flags, int *status, void *user_data)
+{
+	struct slot *s = user_data;
+	GBinderReader r;
+
+	*status = GBINDER_STATUS_OK;
+	gbinder_remote_request_init_reader(req, &r);
+	switch (code) {
+	case IWLAN_IND_REG_STATE_CHANGED:
+		/* It says only that the registration changed, not how */
+		iwlan_ask(s, IWLAN_GET_REG_STATE);
+		break;
+	case IWLAN_IND_QUALIFIED_NETWORKS:
+		iwlan_read_qualified(s, &r);
+		break;
+	default:
+		g_debug("%s: IWLAN indication %u", s->name, code);
+		break;
+	}
+	return NULL;
+}
+
+static void iwlan_disconnect(struct slot *s)
+{
+	if (s->iwlan_remote && s->iwlan_death_id)
+		gbinder_remote_object_remove_handler(s->iwlan_remote, s->iwlan_death_id);
+	s->iwlan_death_id = 0;
+	g_clear_pointer(&s->iwlan_client, gbinder_client_unref);
+	g_clear_pointer(&s->iwlan_remote, gbinder_remote_object_unref);
+	g_clear_pointer(&s->iwlan_response, gbinder_local_object_unref);
+	g_clear_pointer(&s->iwlan_indication, gbinder_local_object_unref);
+	s->iwlan_reg_state = 0;
+	s->ims_access = 0;
+	s->wifi_pdn_up = FALSE;
+}
+
+static void on_iwlan_died(GBinderRemoteObject *obj, void *user_data)
+{
+	struct slot *s = user_data;
+
+	g_warning("%s: IWLAN data service gone, waiting for it", s->name);
+	iwlan_disconnect(s);
+	voice_update();
+	if (!self.retry_timer)
+		self.retry_timer = g_timeout_add_seconds(2, slots_connect, NULL);
+}
+
+/* Nobody else registers with it here, as Android's IWLAN data service would; without that the
+ * modem hands nothing over to the Wi-Fi, however well cnd knows it */
+static gboolean iwlan_connect(struct slot *s)
+{
+	int status = 0;
+	g_autofree char *fqname = g_strconcat(IWLAN_IFACE, "/", s->name, NULL);
+	GBinderRemoteObject *remote = gbinder_servicemanager_get_service_sync(self.sm, fqname, &status);
+
+	if (!remote)
+		return FALSE;
+	s->iwlan_remote = gbinder_remote_object_ref(remote);
+	s->iwlan_death_id = gbinder_remote_object_add_death_handler(s->iwlan_remote, on_iwlan_died, s);
+	s->iwlan_client = gbinder_client_new(s->iwlan_remote, IWLAN_IFACE);
+	s->iwlan_response = gbinder_servicemanager_new_local_object(self.sm, IWLAN_RESPONSE_IFACE,
+								    on_iwlan_response, s);
+	s->iwlan_indication = gbinder_servicemanager_new_local_object(self.sm, IWLAN_INDICATION_IFACE,
+								      on_iwlan_indication, s);
+	gbinder_local_object_set_stability(s->iwlan_response, GBINDER_STABILITY_VENDOR);
+	gbinder_local_object_set_stability(s->iwlan_indication, GBINDER_STABILITY_VENDOR);
+
+	status = callbacks_register(s->iwlan_client, IWLAN_SET_RESPONSE_FUNCTIONS, s->iwlan_response,
+				    s->iwlan_indication);
+	if (status != GBINDER_STATUS_OK) {
+		g_warning("%s: the IWLAN data service refused us (%d)", s->name, status);
+		iwlan_disconnect(s);
+		return FALSE;
+	}
+	self.backend = BACKEND_QTI;
+	g_message("%s: connected to the IWLAN data service", s->name);
+	iwlan_ask(s, IWLAN_GET_REG_STATE);
+	iwlan_ask(s, IWLAN_GET_QUALIFIED_NETWORKS);
+	return TRUE;
+}
+
+/* cnd first, as on the phone where calls first went over the Wi-Fi: the hand-over followed the
+ * registration with the IWLAN data service at once */
+static gboolean qti_connect(void)
+{
+	gboolean complete = TRUE;
+
+	if (!self.cne.client && !cne_connect())
+		complete = FALSE;
+	for (guint i = 0; i < self.slots->len; i++) {
+		struct slot *s = g_ptr_array_index(self.slots, i);
+
+		if (!s->iwlan_client && !iwlan_connect(s))
+			complete = FALSE;
+	}
+	return complete;
+}
+
+/*==========================================================================*
+ * Finding the radio
+ *==========================================================================*/
+
+/* Keeps trying while something is missing: the Android container may still be starting, or the
+ * RIL restarted. A phone with one SIM has one slot, so a missing slot2 is normal. Until one
+ * vendor's interface answered both are looked for, MediaTek's first. */
+static gboolean slots_connect(gpointer data)
+{
+	gboolean mtk_done = FALSE, qti_done = FALSE, missing = TRUE;
+
+	if (self.backend != BACKEND_QTI)
+		mtk_done = mtk_connect();
+	if (self.backend != BACKEND_MTK)
+		qti_done = qti_connect();
+	/* Only the vendor that answered counts: Qualcomm's phone has no MediaTek slot to wait for */
+	if (self.backend == BACKEND_MTK)
+		missing = !mtk_done;
+	else if (self.backend == BACKEND_QTI)
+		missing = !qti_done;
 	self.retry_timer = missing ? g_timeout_add_seconds(RETRY_S, slots_connect, NULL) : 0;
 	return G_SOURCE_REMOVE;
 }
@@ -1368,8 +2112,11 @@ int main(int argc, char **argv)
 
 	g_main_loop_run(self.loop);
 
-	/* Leaving with a Wi-Fi still reported would have the modem offer an access that is gone */
+	/* Leaving with a Wi-Fi still reported would have the modem offer an access that is gone.
+	 * cnd is not told: it keeps what a client that is gone told it, while a Wi-Fi reported away
+	 * takes IMS off it for two minutes, which every restart for an update would cost */
 	if (!self.monitor && self.slots) {
+		cne_disconnect();
 		wifi_clear();
 		slots_report();
 	}

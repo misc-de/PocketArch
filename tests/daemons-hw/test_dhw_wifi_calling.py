@@ -104,6 +104,44 @@ static GBinderServiceManager *fake_sm_new(const char *dev)
 }
 #define gbinder_servicemanager_new fake_sm_new
 
+/* Services that are not there, by the start of their name: a phone of the other vendor, or one
+ * whose Android side is still starting. "missing|" with nothing forgets them all again. */
+static char *missing_prefixes[8];
+static int n_missing;
+static GBinderRemoteObject *harness_get_service(GBinderServiceManager *sm, const char *name, int *status)
+{
+	for (int i = 0; i < n_missing; i++)
+		if (g_str_has_prefix(name, missing_prefixes[i])) {
+			fake_gb_logf("get-service %s\n", name);
+			if (status)
+				*status = 0;
+			return NULL;
+		}
+	return gbinder_servicemanager_get_service_sync(sm, name, status);
+}
+#define gbinder_servicemanager_get_service_sync harness_get_service
+
+/* createCneIService (code 2, the one call with a reply worth reading): no exception, cnd's
+ * interface and the Result; with cne-answer|1 an exception, with cne-answer|2 no interface */
+static int cne_answer;
+static GBinderRemoteReply *harness_transact_sync_reply(GBinderClient *c, guint32 code, GBinderLocalRequest *req,
+							int *status)
+{
+	static const FakeGbValue created[] = {
+		{ 'i', 0, 0, NULL }, { 'o', 0, 0, NULL }, { 'P', 1, 0, NULL }, { 'i', 0, 0, NULL },
+	};
+	static const FakeGbValue exception[] = { { 'i', -1, 0, NULL } };
+	static const FakeGbValue nothing[] = { { 'i', 0, 0, NULL } };
+	GBinderRemoteReply *reply = gbinder_client_transact_sync_reply(c, code, req, status);
+
+	if (code == 2) {
+		fake_gb_reply_vals = cne_answer == 1 ? exception : cne_answer == 2 ? nothing : created;
+		fake_gb_reply_n = cne_answer ? 1 : (int)G_N_ELEMENTS(created);
+	}
+	return reply;
+}
+#define gbinder_client_transact_sync_reply harness_transact_sync_reply
+
 #define main real_main
 #include "wifi-calling-bridge.c"
 #undef main
@@ -162,6 +200,8 @@ static gboolean command(char **a)
 			path = (g_free(path), g_strdup(self.device_path));
 		else if (!strcmp(a[1], "ip4"))
 			path = (g_free(path), g_strdup(self.ip4_path));
+		else if (!strcmp(a[1], "ip6"))
+			path = (g_free(path), g_strdup(self.ip6_path));
 		/* A copy: the daemon frees its own ip4_path inside the handler, and the fake bus
 		 * keeps reading the path while it looks for further subscriptions */
 		deliver(NM_SERVICE, path, PROPERTIES_IFACE, "PropertiesChanged",
@@ -260,6 +300,125 @@ static gboolean command(char **a)
 	} else if (!strcmp(a[0], "mcc")) {
 		/* mcc|code: the country the daemon makes of a mobile country code */
 		printf("mcc %s=%s\n", a[1] ?: "-", mcc_country(a[1]) ?: "-");
+	} else if (!strcmp(a[0], "missing")) {
+		if (a[1] && *a[1])
+			missing_prefixes[n_missing++] = g_strdup(a[1]);
+		else
+			n_missing = 0;
+	} else if (!strcmp(a[0], "cne-answer")) {
+		cne_answer = atoi(a[1]);
+	} else if (!strcmp(a[0], "cne-request")) {
+		/* cne-request|enable|type|slot: cnd's requestNetwork; a type of "short" ends before
+		 * the parcelable, "null" sends a null one */
+		FakeGbValue v[4] = { { 'i', atoi(a[1]), 0, NULL }, { 'P', 2, 0, NULL },
+				     { 'i', 0, 0, NULL }, { 'i', 0, 0, NULL } };
+		int n = G_N_ELEMENTS(v);
+		int status = -1;
+
+		if (!strcmp(a[2], "short")) {
+			n = 1;
+		} else if (!strcmp(a[2], "null")) {
+			v[1].i = -1;
+			n = 2;
+		} else {
+			v[2].i = atoi(a[2]);
+			v[3].i = atoi(a[3]);
+		}
+		scripted_values(v, n);
+		on_cne_callback(NULL, NULL, CNE_CB_REQUEST_NETWORK, GBINDER_TX_FLAG_ONEWAY, &status, NULL);
+		scripted_values(NULL, 0);
+	} else if (!strcmp(a[0], "cne-cb")) {
+		/* cne-cb|code|flags: a callback without anything in it, oneway unless flags say */
+		int status = -1;
+		GBinderLocalReply *reply = on_cne_callback(NULL, NULL, atoi(a[1]),
+							   a[2] ? atoi(a[2]) : GBINDER_TX_FLAG_ONEWAY,
+							   &status, NULL);
+
+		printf("cne-cb %s reply=%s status=%d\n", a[1], reply ? "yes" : "no", status);
+	} else if (!strcmp(a[0], "cne-died")) {
+		on_cne_died(NULL, NULL);
+	} else if (!strcmp(a[0], "iwlan-reg")) {
+		/* iwlan-reg|slot|state|error: the answer to getDataRegistrationState, as the modem
+		 * gave it (1 12 serial error, 1 12 state reason); a state of "short" ends early */
+		FakeGbValue v[6] = { { 'P', 2, 0, NULL }, { 'i', 1, 0, NULL }, { 'i', a[3] ? atoi(a[3]) : 0, 0, NULL },
+				     { 'P', 2, 0, NULL }, { 'i', atoi(a[2]), 0, NULL }, { 'i', 0, 0, NULL } };
+		int status = -1;
+
+		scripted_values(v, strcmp(a[2], "short") ? (int)G_N_ELEMENTS(v) : 3);
+		on_iwlan_response(NULL, NULL, IWLAN_RESP_REG_STATE, 0, &status, nth_slot(atoi(a[1])));
+		scripted_values(NULL, 0);
+	} else if (!strcmp(a[0], "iwlan-qual")) {
+		/* iwlan-qual|slot|resp or ind|64:5,3;512:3,5|count|error: the qualified networks, as an
+		 * answer (with its info first) or an indication; an entry "null" is a null parcelable,
+		 * count overrides how many entries the list claims */
+		g_autoptr(GArray) v = g_array_new(FALSE, TRUE, sizeof(FakeGbValue));
+		g_auto(GStrv) entries = g_strsplit(a[3], ";", -1);
+		gboolean answer = !strcmp(a[2], "resp");
+		int n = *a[3] ? (int)g_strv_length(entries) : 0;
+		int status = -1;
+		FakeGbValue x;
+
+		if (answer) {
+			x = (FakeGbValue){ 'P', 2, 0, NULL };
+			g_array_append_val(v, x);
+			x = (FakeGbValue){ 'i', 1, 0, NULL };
+			g_array_append_val(v, x);
+			x = (FakeGbValue){ 'i', a[4] && a[5] ? atoi(a[5]) : 0, 0, NULL };
+			g_array_append_val(v, x);
+		}
+		x = (FakeGbValue){ 'i', a[4] && *a[4] ? atoi(a[4]) : n, 0, NULL };
+		g_array_append_val(v, x);
+		for (int i = 0; i < n; i++) {
+			g_auto(GStrv) parts = g_strsplit(entries[i], ":", 2);
+			g_auto(GStrv) nets = NULL;
+			int count;
+
+			if (!strcmp(entries[i], "null")) {
+				x = (FakeGbValue){ 'P', -1, 0, NULL };
+				g_array_append_val(v, x);
+				continue;
+			}
+			nets = g_strsplit(parts[1], ",", -1);
+			count = *parts[1] ? (int)g_strv_length(nets) : 0;
+			x = (FakeGbValue){ 'P', 2 + count, 0, NULL };
+			g_array_append_val(v, x);
+			x = (FakeGbValue){ 'i', atoi(parts[0]), 0, NULL };
+			g_array_append_val(v, x);
+			x = (FakeGbValue){ 'i', count, 0, NULL };
+			g_array_append_val(v, x);
+			for (int j = 0; j < count; j++) {
+				x = (FakeGbValue){ 'i', atoi(nets[j]), 0, NULL };
+				g_array_append_val(v, x);
+			}
+		}
+		scripted_values((const FakeGbValue *)v->data, v->len);
+		if (answer)
+			on_iwlan_response(NULL, NULL, IWLAN_RESP_QUALIFIED_NETWORKS, 0, &status, nth_slot(atoi(a[1])));
+		else
+			on_iwlan_indication(NULL, NULL, IWLAN_IND_QUALIFIED_NETWORKS, 1, &status, nth_slot(atoi(a[1])));
+		scripted_values(NULL, 0);
+	} else if (!strcmp(a[0], "iwlan-ind")) {
+		/* iwlan-ind|slot|code: an indication with nothing in it */
+		int status = -1;
+
+		on_iwlan_indication(NULL, NULL, atoi(a[2]), 1, &status, nth_slot(atoi(a[1])));
+	} else if (!strcmp(a[0], "iwlan-resp")) {
+		/* iwlan-resp|slot|code: an answer with nothing in it */
+		int status = -1;
+
+		on_iwlan_response(NULL, NULL, atoi(a[2]), 1, &status, nth_slot(atoi(a[1])));
+	} else if (!strcmp(a[0], "iwlan-died")) {
+		on_iwlan_died(NULL, nth_slot(atoi(a[1])));
+	} else if (!strcmp(a[0], "qti")) {
+		printf("qti backend=%d cne=%d sent=%d up=%d family=%d country=%s v6=%s freq=%u\n", self.backend,
+		       self.cne.client != NULL, self.cne.sent, self.cne.up, self.cne.family, self.country ?: "-",
+		       self.ipv6 ?: "-", self.freq);
+		for (guint i = 0; self.slots && i < self.slots->len; i++) {
+			struct slot *s = nth_slot(i);
+
+			printf("iwlan %s connected=%d reg=%d ims=%d pdn=%d\n", s->name, s->iwlan_client != NULL,
+			       s->iwlan_reg_state, s->ims_access, s->wifi_pdn_up);
+		}
 	} else if (!strcmp(a[0], "name-lost")) {
 		name_lost(NULL, VOICE_SERVICE, NULL);
 	} else if (!strcmp(a[0], "sigterm")) {
@@ -1083,3 +1242,438 @@ def test_the_country_table_is_sorted_for_the_binary_search():
 def test_the_deactivation_of_the_wifi_connection_says_so(bridge):
     r = bridge(*wifi(), "main", "--", "nm-up", "ind|0|8|1,0", "ind|0|8|0,0")
     assert "calls no longer run over Wi-Fi (the modem deactivated the connection)" in r.stderr
+
+
+# ---- Qualcomm: cnd and the IWLAN data service ----
+
+QTI = "missing|vendor.mediatek"   # a phone without MediaTek's radio extension
+IP6 = "/org/freedesktop/NetworkManager/IP6Config/3"
+IP6_I = "org.freedesktop.NetworkManager.IP6Config"
+WIFI_HANDLE = f"i64 {0x6ed2d8ee0}"
+
+
+def network(mcc="262", tech="lte", registered="true", path="/ril_0"):
+    """oFono's slot on a mobile network: the country code, the technology and IMS"""
+    return [f"reply|GetProperties {path} org.ofono.NetworkRegistration|"
+            f"({{'Status': <'registered'>, 'Technology': <'{tech}'>, 'MobileCountryCode': <'{mcc}'>}},)",
+            f"reply|GetProperties {path} org.ofono.IpMultimediaSystem|({{'Registered': <{registered}>}},)"]
+
+
+def ipv6(*addresses):
+    entries = ", ".join("{'address': <'%s'>, 'prefix': <uint32 64>}" % a for a in addresses)
+    return [prop(DEV, DEV_I, "Ip6Config", f"objectpath '{IP6}'"),
+            prop(IP6, IP6_I, "AddressData", f"[{entries}]" if entries else "@aa{sv} []")]
+
+
+def calls(gb, code):
+    """The requests with this code in one flush, each as the text between its start and its end"""
+    parts = gb.split(f"request {code};")[1:]
+    return [p.split(f"tx-oneway {code};")[0] for p in parts if f"tx-oneway {code};" in p]
+
+
+def codes(gb):
+    """The oneway requests of one flush, in order"""
+    return [int(p.split()[1]) for p in gb.split(";") if p.startswith("tx-oneway ")]
+
+
+def qti(out):
+    return [line for line in out.splitlines() if line.startswith("qti ")][-1]
+
+
+def iwlan(out, slot="slot1"):
+    return [line for line in out.splitlines() if line.startswith(f"iwlan {slot} ")][-1]
+
+
+def wifi_status(gb):
+    """The last Wi-Fi status of a flush, without its timestamp"""
+    return calls(gb, 13)[-1].rsplit("s16 ", 1)[0]
+
+
+def test_qualcomm_is_found_by_its_interfaces(bridge):
+    r = bridge(QTI, "main", "--", "qti", "gb")
+    assert "backend=2 cne=1" in qti(r.stdout)
+    assert "iwlan slot1 connected=1" in r.stdout and "iwlan slot2 connected=1" in r.stdout
+    gb = gb_lines(r.stdout)[0]
+    assert "get-service vendor.qti.data.factoryservice.IFactory/default" in gb
+    # createCneIService takes the callback and a Result, then the callback is registered as well
+    assert "request 2;object set;parcelable {;i32 0;};tx 2;" in gb
+    assert "request 5;object set;tx-oneway 5;" in gb
+    # Each slot's IWLAN data service gets its callbacks, then is asked what it knows
+    assert gb.count("request 7;object set;object set;tx 7;") == 2
+    assert codes(gb).count(4) == 2 and codes(gb).count(2) == 2
+    assert "Connected to cnd" in r.stderr
+    assert "slot1: connected to the IWLAN data service" in r.stderr
+
+
+def test_mediatek_wins_when_its_extension_is_there(bridge):
+    r = bridge("main", "--", "qti", "gb")
+    assert "backend=1 cne=0" in qti(r.stdout)
+    assert "vendor.qti" not in gb_lines(r.stdout)[0], "a MediaTek phone is never asked for cnd"
+
+
+def test_a_phone_whose_radio_is_not_up_yet_is_looked_at_for_both(bridge):
+    r = bridge(QTI, "missing|vendor.qti", "main", "--", "qti", "gb",
+               "missing|", QTI, "fire|5000", "qti", "gb", "fire|5000")
+    assert "backend=0" in [line for line in r.stdout.splitlines() if line.startswith("qti ")][0]
+    first = gb_lines(r.stdout)[0]
+    assert "get-service vendor.mediatek" in first and "get-service vendor.qti" in first
+    assert "backend=2 cne=1" in qti(r.stdout)
+    # Once everything answered no timer is left to look again
+    assert r.stdout.count("fire 5000ms") == 1
+
+
+def test_only_what_is_missing_is_looked_for_again(bridge):
+    r = bridge(QTI, "missing|vendor.qti.hardware.data.iwlandata.IIWlan/slot2", "main", "--", "gb",
+               "fire|5000", "gb")
+    again = gb_lines(r.stdout)[1]
+    assert "get-service vendor.qti.hardware.data.iwlandata.IIWlan/slot2" in again
+    assert "vendor.mediatek" not in again and "IFactory" not in again and "slot1" not in again
+
+
+def test_cnd_hears_nothing_before_networkmanager_was_heard(bridge):
+    """A Wi-Fi not read yet is no Wi-Fi gone: told so at a start, cnd takes IMS off the Wi-Fi
+    for two minutes, even when the Wi-Fi is reported a moment later."""
+    r = bridge(QTI, *network(), "main", "--", "gb", "qti")
+    assert [c for c in codes(gb_lines(r.stdout)[0]) if c in (3, 7, 13, 14)] == []
+    assert "sent=0" in qti(r.stdout)
+    assert "cnd: told" not in r.stderr
+
+
+def test_cnd_hears_there_is_no_wifi_without_networkmanager(bridge):
+    r = bridge(QTI, *network(), "main", "--", "gb", "nm-down", "gb", "qti")
+    gb = gb_lines(r.stdout)[1]
+    assert codes(gb) == [7, 13]
+    assert calls(gb, 7) == ["parcelable {;i32 0;};"], "the default network is the mobile one"
+    assert wifi_status(gb) == ("parcelable {;parcelable {;i32 1;i32 101;i32 4;s16 ;s16 ;s16 ;s16 ;bool 0;"
+                               f"{WIFI_HANDLE};i32 0;}};i32 0;i32 2;i32 -127;s16 ;s16 ;i32 4;"
+                               "s16 0.0.0.0;s16 0.0.0.0;s16 0.0.0.0;s16 0.0.0.0;s16 DE;};")
+    assert "cnd: told there is no Wi-Fi" in r.stderr
+    assert "country=DE" in qti(r.stdout)
+
+
+def test_cnd_hears_of_the_wifi_in_cneapps_order(bridge):
+    r = bridge(QTI, *wifi(), *network(), "main", "--", "gb", "nm-up", "gb", "qti")
+    gb = gb_lines(r.stdout)[1]
+    # The default network, the connectivity, then the status: the order CneApp keeps
+    assert [c for c in codes(gb) if c in (3, 7, 13)] == [7, 3, 13]
+    assert calls(gb, 7) == ["parcelable {;i32 1;};"]
+    assert calls(gb, 3) == ["parcelable {;i32 1;bool 1;};"], "IPv4 only, and it reaches the internet"
+    assert wifi_status(gb) == ("parcelable {;parcelable {;i32 1;i32 101;i32 1;s16 192.0.2.2;s16 ;s16 wlan0;"
+                               f"s16 ;bool 1;{WIFI_HANDLE};i32 0;}};i32 0;i32 2;i32 -55;s16 Example;"
+                               "s16 02:00:00:00:00:99;i32 4;s16 192.0.2.1;s16 192.0.2.9;s16 0.0.0.0;"
+                               "s16 0.0.0.0;s16 DE;};")
+    stamp = calls(gb, 13)[0].rsplit("s16 ", 1)[1]
+    assert stamp.rstrip(";").isdigit() and len(stamp.rstrip(";")) >= 13, "milliseconds, as CneApp sends them"
+    assert "cnd: told the Wi-Fi is there" in r.stderr
+    assert "up=1 family=1" in qti(r.stdout)
+
+
+def test_the_status_names_the_band_and_an_address_that_reaches_out(bridge):
+    """Neither a link-local nor a unique local address is any use for a tunnel to the operator."""
+    r = bridge(QTI, *wifi(), *network(), prop(AP, AP_I, "Frequency", "uint32 5180"),
+               *ipv6("fe80::1", "192.0.2.5", "fd00::1", "2001:db8::2", "2001:db8::3"),
+               "main", "--", "nm-up", "gb", "qti")
+    gb = gb_lines(r.stdout)[0]
+    assert calls(gb, 3)[-1] == "parcelable {;i32 3;bool 1;};"
+    assert "s16 192.0.2.2;s16 2001:db8::2;s16 wlan0;s16 wlan0;" in wifi_status(gb)
+    assert f"{WIFI_HANDLE};i32 0;}};i32 1;i32 2;" in wifi_status(gb), "5 GHz"
+    assert "v6=2001:db8::2 freq=5180" in qti(r.stdout)
+    assert f"member=PropertiesChanged path={IP6}" in r.stdout, "the IPv6 address is followed too"
+
+
+@pytest.mark.parametrize("freq,band", [(2412, 0), (4899, 0), (4900, 1), (5825, 1), (5925, 2), (6115, 2)])
+def test_the_band_of_the_frequency(bridge, freq, band):
+    r = bridge(QTI, *wifi(), prop(AP, AP_I, "Frequency", f"uint32 {freq}"), "main", "--", "nm-up", "gb")
+    assert f"{WIFI_HANDLE};i32 0;}};i32 {band};i32 2;" in wifi_status(gb_lines(r.stdout)[0])
+
+
+def test_an_ipv6_object_without_a_usable_address(bridge):
+    r = bridge(QTI, *wifi(), *ipv6("fe80::1"), "main", "--", "nm-up", "qti")
+    assert "family=1" in qti(r.stdout) and "v6=-" in qti(r.stdout)
+    r = bridge(QTI, *wifi(), *ipv6(), "main", "--", "nm-up", "qti")
+    assert "v6=-" in qti(r.stdout)
+    r = bridge(QTI, *wifi(), prop(DEV, DEV_I, "Ip6Config", f"objectpath '{IP6}'"),
+               prop(IP6, IP6_I, "AddressData", "[{'prefix': <uint32 64>}]"), "main", "--", "nm-up", "qti")
+    assert "v6=-" in qti(r.stdout)
+    r = bridge(QTI, *wifi(), prop(DEV, DEV_I, "Ip6Config", f"objectpath '{IP6}'"),
+               prop(IP6, IP6_I, "AddressData", "'nonsense'"), "main", "--", "nm-up", "qti")
+    assert "v6=-" in qti(r.stdout)
+
+
+def test_an_ipv6_address_that_comes_later_is_said(bridge):
+    r = bridge(QTI, *wifi(), *ipv6(), "main", "--", "nm-up", "gb",
+               *ipv6("2001:db8::2"), "changed|ip6", "gb")
+    gb = gb_lines(r.stdout)[1]
+    assert calls(gb, 3) == ["parcelable {;i32 3;bool 1;};"], "a new address family is announced"
+    assert 7 not in codes(gb), "the default network stays what it was"
+    assert "s16 2001:db8::2;" in wifi_status(gb)
+
+
+def test_an_ipv6_object_that_is_replaced_is_followed(bridge):
+    new = "/org/freedesktop/NetworkManager/IP6Config/9"
+    r = bridge(QTI, *wifi(), *ipv6("2001:db8::2"), "main", "--", "nm-up",
+               prop(DEV, DEV_I, "Ip6Config", f"objectpath '{new}'"),
+               prop(new, IP6_I, "AddressData", "[{'address': <'2001:db8::7'>, 'prefix': <uint32 64>}]"),
+               "changed|device", "qti")
+    assert f"member=PropertiesChanged path={new}" in r.stdout
+    assert "v6=2001:db8::7" in qti(r.stdout)
+
+
+def test_cnd_is_told_nothing_twice(bridge):
+    r = bridge(QTI, *wifi(), "main", "--", "nm-up", "gb", "changed|device", "gb")
+    assert calls(gb_lines(r.stdout)[1], 13) == []
+
+
+def test_a_new_level_goes_out_with_the_status_alone(bridge):
+    r = bridge(QTI, *wifi(), "main", "--", "nm-up", "gb", signal_level(-70), "fire|20000", "gb")
+    gb = gb_lines(r.stdout)[1]
+    assert codes(gb) == [13]
+    assert "i32 2;i32 -70;s16 Example;" in wifi_status(gb)
+
+
+def test_cnd_hears_of_no_wifi_before_its_level_is_known(bridge):
+    """cnd weighs the Wi-Fi by its level; 0 dBm would make it the best network there is."""
+    replies = [x for x in wifi() if "SignalPoll" not in x]
+    r = bridge(QTI, *replies, "main", "--", "nm-up", "qti", "gb", signal_level(-61), "fire|20000", "qti", "gb")
+    assert "up=0" in [line for line in r.stdout.splitlines() if line.startswith("qti ")][0]
+    assert calls(gb_lines(r.stdout)[0], 3) == []
+    assert "up=1" in qti(r.stdout)
+    assert "i32 -61;" in wifi_status(gb_lines(r.stdout)[1])
+
+
+def test_a_level_that_cannot_be_read_again_leaves_the_last_one(bridge):
+    replies = [x for x in wifi() if "SignalPoll" not in x]
+    r = bridge(QTI, *replies, signal_level(-58), "main", "--", "nm-up", "gb",
+               f"reply|SignalPoll {WPA_IF} fi.w1.wpa_supplicant1.Interface|!gone", "changed|device", "qti", "gb")
+    assert "up=1" in qti(r.stdout), "a failed poll does not take the Wi-Fi away"
+    assert calls(gb_lines(r.stdout)[1], 13) == [], "and the level it was told stays"
+
+
+def test_a_wifi_that_goes_away_hands_back_to_the_mobile_network(bridge):
+    r = bridge(QTI, *wifi(), *network(), "main", "--", "nm-up", "gb", "nm-down", "gb", "qti")
+    gb = gb_lines(r.stdout)[1]
+    assert codes(gb) == [7, 13]
+    assert calls(gb, 7) == ["parcelable {;i32 0;};"]
+    assert "i32 4;s16 ;s16 ;s16 ;s16 ;bool 0;" in wifi_status(gb)
+    assert "i32 -127;s16 ;s16 ;i32 4;s16 0.0.0.0;" in wifi_status(gb)
+    assert "up=0 family=0" in qti(r.stdout)
+
+
+def test_leaving_leaves_cnd_with_the_wifi(bridge):
+    """cnd keeps what a client that is gone told it, while a Wi-Fi reported away takes IMS off
+    it for two minutes: a restart for an update would cost that every time."""
+    r = bridge(QTI, *wifi(), "main", "--", "nm-up", "gb", "sigterm")
+    assert "quit" in r.stdout
+    assert [c for c in codes(gb_lines(r.stdout)[-1]) if c in (3, 7, 13, 14)] == []
+    assert r.stderr.count("cnd: told") == 1, "only the Wi-Fi that came"
+
+
+def test_a_network_request_is_answered_as_android_would(bridge):
+    """Without the answer IMS waits for the framework, two minutes at a time."""
+    r = bridge(QTI, "main", "--", "gb", "cne-request|1|4|1", "gb")
+    assert calls(gb_lines(r.stdout)[1], 9) == [
+        f"parcelable {{;i32 4;i32 0;i32 1;s16 ;s16 ;s16 ;s16 ;bool 0;i64 0;i32 1;}};i32 0;"]
+    assert "cnd: network 4 of slot 1 is up as far as Android goes" in r.stderr
+
+
+def test_a_network_that_is_released_takes_no_answer(bridge):
+    r = bridge(QTI, "main", "--", "gb", "cne-request|0|4|1", "gb")
+    assert calls(gb_lines(r.stdout)[1], 9) == []
+    assert "network 4 of slot 1 no longer needed" in r.stderr
+
+
+def test_a_network_request_that_cannot_be_read_is_not_answered(bridge):
+    r = bridge(QTI, "main", "--", "gb", "cne-request|1|short", "cne-request|1|null", "gb")
+    assert calls(gb_lines(r.stdout)[1], 9) == []
+    assert "cnd: a network request that cannot be read" in r.stderr
+    assert "cnd: a network request that names no network" in r.stderr
+
+
+def test_cnd_asking_for_the_country_gets_the_status_again(bridge):
+    """It asks after every start of the radio, and the status has to follow even unchanged."""
+    r = bridge(QTI, *wifi(), *network(), "main", "--", "nm-up", "gb", "cne-cb|3", "gb")
+    assert codes(gb_lines(r.stdout)[1]) == [13]
+
+
+def test_callbacks_that_need_nothing_are_answered_when_they_wait(bridge):
+    r = bridge(QTI, "main", "--", "gb", "cne-cb|4", "cne-cb|1|0", "gb")
+    assert "cne-cb 4 reply=no status=0" in r.stdout
+    assert "cne-cb 1 reply=yes status=0" in r.stdout, "a two-way call gets its reply: no exception"
+    assert "reply-i32 0" in gb_lines(r.stdout)[1]
+    assert codes(gb_lines(r.stdout)[1]) == []
+
+
+def test_the_country_follows_the_mobile_network(bridge):
+    r = bridge(QTI, *wifi(), *network(), "main", "--", "nm-up", "gb",
+               *network(mcc="208"), "ofono|MobileCountryCode|'208'", "gb", "qti")
+    assert "s16 FR;};" in wifi_status(gb_lines(r.stdout)[1])
+    assert "country=FR" in qti(r.stdout)
+
+
+def test_a_phone_that_loses_its_network_stays_in_its_country(bridge):
+    r = bridge(QTI, *wifi(), *network(), "main", "--", "nm-up", "gb",
+               "reply|GetProperties /ril_0 org.ofono.NetworkRegistration|({'Status': <'searching'>},)",
+               "ofono|MobileCountryCode|''", "gb", "qti")
+    assert "country=DE" in qti(r.stdout)
+    assert calls(gb_lines(r.stdout)[1], 13) == []
+
+
+def test_an_ofono_that_starts_later_brings_the_country(bridge):
+    r = bridge(QTI, *wifi(), "main", "--", "nm-up", "gb", *network(), "ofono-up", "gb", "qti")
+    assert "s16 ;};" in wifi_status(gb_lines(r.stdout)[0]), "no country while nothing is known"
+    assert "s16 DE;};" in wifi_status(gb_lines(r.stdout)[1])
+
+
+def test_a_mediatek_phone_keeps_no_country_for_cnd(bridge):
+    r = bridge(*network(), "main", "--", "ofono|MobileCountryCode|'262'", "qti")
+    assert "country=-" in qti(r.stdout)
+
+
+def test_cnd_that_dies_is_waited_for_and_told_everything_again(bridge):
+    r = bridge(QTI, *wifi(), "main", "--", "nm-up", "gb", "cne-died", "qti", "fire|2000", "gb", "qti")
+    assert "cnd gone, waiting for it" in r.stderr
+    assert "cne=0 sent=0 up=0" in [line for line in r.stdout.splitlines() if line.startswith("qti ")][0]
+    gb = gb_lines(r.stdout)[1]
+    assert "request 2;" in gb and "IIWlan" not in gb, "only cnd is looked for again"
+    assert [c for c in codes(gb) if c in (3, 5, 7, 13)] == [5, 7, 3, 13]
+    assert "cne=1 sent=1 up=1" in qti(r.stdout)
+
+
+@pytest.mark.parametrize("command,expect", [
+    ("cne-answer|1", "cnd handed out no interface (0, exception -1)"),
+    ("cne-answer|2", "cnd handed out no interface (0, exception 0)"),
+    ("tx-status|-1", "cnd handed out no interface (-1, exception -1)"),
+])
+def test_cnd_that_hands_out_nothing_is_tried_again(bridge, command, expect):
+    r = bridge(QTI, command, "main", "--", "qti")
+    assert expect in r.stderr
+    assert "cne=0" in qti(r.stdout)
+    assert "timer+ 5000ms" in r.stdout
+
+
+def test_reports_cnd_will_not_take_are_named(bridge):
+    r = bridge(QTI, "transact-fails", *wifi(), "main", "--", "nm-up", "cne-request|1|4|1")
+    for what in ("its callback", "the default network", "the Wi-Fi's connectivity", "the Wi-Fi status",
+                 "the answer to a network request"):
+        assert f"cnd: could not send {what} (-1)" in r.stderr
+    assert "could not ask the IWLAN data service for its registration (-1)" in r.stderr
+    assert "could not ask the IWLAN data service for the networks IMS may use (-1)" in r.stderr
+
+
+def test_calls_run_over_wifi_once_iwlan_carries_ims(bridge):
+    r = bridge(QTI, *wifi(), *network(), "main", "--", "nm-up", "state",
+               "iwlan-reg|0|1", "state", "iwlan-qual|0|ind|64:5,3", "state", "get|Access", "qti")
+    assert "access=lte" in states(r.stdout)[0]
+    assert "access=lte" in states(r.stdout)[1], "a registered IWLAN alone does not carry IMS"
+    assert "access=wifi" in states(r.stdout)[2]
+    assert "property Access='wifi'" in r.stdout
+    assert "reg=1 ims=5 pdn=1" in iwlan(r.stdout)
+    assert "slot1: IWLAN registered (1)" in r.stderr
+    assert "slot1: IMS prefers Wi-Fi" in r.stderr
+    assert "slot1: calls now run over Wi-Fi (IWLAN is registered and IMS prefers it)" in r.stderr
+
+
+def test_ims_preferring_the_mobile_network_keeps_calls_there(bridge):
+    r = bridge(QTI, *wifi(), *network(), "main", "--", "nm-up", "iwlan-reg|0|1", "iwlan-qual|0|ind|64:5,3",
+               "iwlan-qual|0|ind|64:3,5", "state")
+    assert "access=lte" in state(r.stdout)
+    assert "slot1: IMS prefers LTE" in r.stderr
+    assert "no longer run over Wi-Fi (IMS prefers another network)" in r.stderr
+
+
+def test_iwlan_that_is_lost_takes_the_calls_back(bridge):
+    r = bridge(QTI, *wifi(), *network(), "main", "--", "nm-up", "iwlan-reg|0|1", "iwlan-qual|0|ind|64:5,3",
+               "iwlan-reg|0|0", "state")
+    assert "access=lte" in state(r.stdout)
+    assert "slot1: IWLAN not registered (0)" in r.stderr
+    assert "no longer run over Wi-Fi (IWLAN is not registered)" in r.stderr
+
+
+def test_iwlan_while_roaming_counts_as_registered(bridge):
+    r = bridge(QTI, *wifi(), *network(), "main", "--", "nm-up", "iwlan-reg|0|5", "iwlan-qual|0|ind|64:5", "state")
+    assert "access=wifi" in state(r.stdout)
+
+
+def test_without_an_ims_registration_the_wifi_carries_no_call(bridge):
+    """IWLAN registered and preferred says the tunnel can carry IMS, not that IMS is there."""
+    r = bridge(QTI, *wifi(), *network(registered="false"), "main", "--", "nm-up", "iwlan-reg|0|1",
+               "iwlan-qual|0|ind|64:5,3", "state", "qti")
+    assert "pdn=1" in iwlan(r.stdout)
+    assert "access=-" in state(r.stdout)
+
+
+def test_the_second_slot_can_carry_the_calls(bridge):
+    r = bridge(QTI, *wifi(), *network(registered="false"), *network(path="/ril_1"), "main", "--", "nm-up",
+               "iwlan-reg|1|1", "iwlan-qual|1|ind|64:5,3", "state")
+    assert "access=wifi" in state(r.stdout)
+
+
+def test_the_answer_with_every_apn_type_is_read_for_ims(bridge):
+    """What the modem answered on the phone: MMS, emergency, SUPL and IMS, each with its list."""
+    r = bridge(QTI, "main", "--", "iwlan-qual|0|resp|2:3;512:3,5;4:3;64:5,3", "qti")
+    assert "ims=5" in iwlan(r.stdout)
+
+
+def test_other_apn_types_and_odd_entries_change_nothing(bridge):
+    r = bridge(QTI, "main", "--", "iwlan-qual|0|ind|64:5,3", "iwlan-qual|0|ind|512:3;null;4:3", "qti",
+               "iwlan-qual|0|ind|64:", "qti")
+    lines = [line for line in r.stdout.splitlines() if line.startswith("iwlan slot1 ")]
+    assert "ims=5" in lines[0]
+    assert "ims=0" in lines[1], "IMS without a network it may use"
+    assert "slot1: IMS prefers no network" in r.stderr
+
+
+def test_a_list_that_claims_more_than_it_has(bridge):
+    r = bridge(QTI, "main", "--", "iwlan-qual|0|ind|64:5|3", "qti")
+    assert "ims=5" in iwlan(r.stdout)
+
+
+def test_the_names_of_the_networks_ims_may_prefer(bridge):
+    r = bridge(QTI, "main", "--", "iwlan-qual|0|ind|64:6", "iwlan-qual|0|ind|64:1")
+    assert "slot1: IMS prefers 5G" in r.stderr
+    assert "slot1: IMS prefers another network" in r.stderr
+
+
+def test_answers_of_the_iwlan_data_service_that_say_nothing(bridge):
+    r = bridge(QTI, "main", "--", "iwlan-resp|0|5", "iwlan-resp|0|4", "iwlan-reg|0|short",
+               "iwlan-reg|0|1|2", "iwlan-qual|0|resp|64:5|1|3", "iwlan-qual|0|ind|", "iwlan-ind|0|4", "qti")
+    assert "slot1: unreadable answer 5 of the IWLAN data service" in r.stderr
+    assert "answer 4" not in r.stderr, "an answer to nothing that was asked is passed over"
+    assert "a registration of the IWLAN data service that cannot be read" in r.stderr
+    assert "the IWLAN data service refused its registration (2)" in r.stderr
+    assert "the IWLAN data service refused the networks IMS may use (3)" in r.stderr
+    assert "reg=0 ims=0 pdn=0" in iwlan(r.stdout)
+
+
+def test_a_changed_registration_is_asked_for(bridge):
+    """The indication says only that it changed, not how."""
+    r = bridge(QTI, "main", "--", "gb", "iwlan-ind|0|2", "iwlan-ind|0|1", "gb")
+    assert calls(gb_lines(r.stdout)[1], 4) == [f"i32 {3};"]
+
+
+def test_an_iwlan_data_service_that_dies_is_waited_for(bridge):
+    r = bridge(QTI, *wifi(), *network(), "main", "--", "nm-up", "iwlan-reg|0|1", "iwlan-qual|0|ind|64:5,3",
+               "iwlan-died|0", "state", "qti", "gb", "fire|2000", "gb", "qti")
+    assert "slot1: IWLAN data service gone, waiting for it" in r.stderr
+    assert "access=lte" in state(r.stdout)
+    assert "connected=0 reg=0 ims=0 pdn=0" in [line for line in r.stdout.splitlines()
+                                               if line.startswith("iwlan slot1 ")][0]
+    again = gb_lines(r.stdout)[1]
+    assert "get-service vendor.qti.hardware.data.iwlandata.IIWlan/slot1" in again
+    assert "IFactory" not in again
+    assert "connected=1" in iwlan(r.stdout)
+
+
+def test_an_iwlan_data_service_that_refuses_us(bridge):
+    r = bridge(QTI, "cne-answer|0", "main", "--", "qti")
+    assert "refused us" not in r.stderr
+    r = bridge(QTI, "tx-status|-1", "main", "--", "qti")
+    assert "slot1: the IWLAN data service refused us (-1)" in r.stderr
+    assert "connected=0" in iwlan(r.stdout)
+
+
+def test_a_dead_iwlan_data_service_while_the_retry_runs_already(bridge):
+    r = bridge(QTI, "missing|vendor.qti.hardware.data.iwlandata.IIWlan/slot2", "main", "--",
+               "iwlan-died|0", "cne-died")
+    assert r.stdout.count("timer+ 5000ms") == 1
+    assert "timer+ 2000ms" not in r.stdout, "one retry timer is enough"

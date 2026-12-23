@@ -194,8 +194,10 @@ from `wifi-calling-bridge`), which is the proof.
   misses two things: a library of the tethering APEX (`connectivity-native.c` stands in) and
   netd's interface for OEM networks, `android.system.net.netd.INetd/default` (`ctwo-netd`).
   `extPlugin=qti` loads `ofono-binder-plugin-ext-qti` for IMS (`vendor.qti.hardware.radio.ims`).
-  **Seen:** on the Ultra the radio HAL's IMS interface went from version 12 to 15 with Android 17;
-  VoWiFi, which runs there through Qualcomm's IWLAN data service and CNE, is still to connect.
+  **Seen:** on the Ultra the radio HAL's IMS interface went from version 12 to 15 with Android 17.
+  VoWiFi runs through cnd and the IWLAN data service: `wifi-calling-bridge` reports the Wi-Fi to
+  cnd, answers its network requests and registers with `IIWlan` of each slot; without the last the
+  modem hands nothing over ([wifi-calling.md](../doc/wifi-calling.md#how-qualcomm-does-it)).
 - **Emergency calls:** over IMS and over the circuit-switched network, also without a SIM, and
   Advanced Mobile Location ([emergency-calls.md](../doc/emergency-calls.md)).
 - **Other calls and messages:** call audio on the earpiece (`callaudiod`), busy tone, call

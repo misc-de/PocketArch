@@ -28,7 +28,7 @@ current state.
 | [sim.md](sim.md) | SIM PIN and PUK, eSIM profiles through lpac and oFono, the Settings pages |
 | [sources.md](sources.md) | public sources for the device, the hybris stack, and projects for comparison |
 | [standby.md](standby.md) | suspend with the display off, what wakes the phone, the always-on display, battery |
-| [wifi-calling.md](wifi-calling.md) | Wi-Fi calling: MediaTek's interface, the Wi-Fi report the modem needs, what the daemon sends |
+| [wifi-calling.md](wifi-calling.md) | Wi-Fi calling: MediaTek's interface, the Wi-Fi report the modem needs, what the daemon sends; Qualcomm's cnd and IWLAN data service |
 
 ## Older references
 

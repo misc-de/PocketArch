@@ -310,6 +310,10 @@ static void gbinder_writer_append_int64(GBinderWriter *w, guint64 v)
 {
 	fake_gb_logf("i64 %" G_GINT64_FORMAT "\n", (gint64)v);
 }
+static void gbinder_writer_append_bool(GBinderWriter *w, gboolean v)
+{
+	fake_gb_logf("bool %d\n", v ? 1 : 0);
+}
 static void gbinder_writer_start_parcelable(GBinderWriter *w, GBinderWriter *parcelable)
 {
 	fake_gb_logf("parcelable {\n");
