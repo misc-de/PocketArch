@@ -3,7 +3,7 @@
 
 pkgname=pocketarch-gnome-control-center
 pkgver=51.2.1
-pkgrel=78
+pkgrel=79
 pkgdesc="GNOME Settings with the Plinius settings built in"
 url="https://apps.gnome.org/Settings/"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
@@ -64,6 +64,7 @@ optdepends=(
 	'pocketarch-face: Face Unlock on the Users page'
 	'furios-gps-contribute: Contribute to beaconDB on the Location page'
 	'mt6878-epo: Faster GPS Fix on the Location page (orbit predictions for the GPS)'
+	'sm8635-xtra: Faster GPS Fix on the Location page (orbit predictions for the GPS)'
 	'feedbackd: Sounds and Vibration panel (sound and vibration of calls, messages, alarms, keyboard, alert sound)'
 	'pocketarch-phoc>=0.59.0-3: the alert sound of Sounds and Vibration (phoc hands the bell of the apps to feedbackd)'
 	'pocketarch-speech: Speech Output panel (voice and speech rate of everything the phone says, caller announcement)'
@@ -484,14 +485,14 @@ sha256sums=('SKIP'
 	'ba916bba4c8ad3a428904544d162a979f31f2f3a4582b1c769e3d59aeec4fa18'
 	'cf2e15228ce733f39c1a4134512a8ba3830da222d63093e52341838670009deb'
 	'122f061952866892f077395ac086969715678980fc439ee1cb8a5852a33091ce'
-	'8a5d8663c34c3cfc86f95481bb3cdb888624c9048944ebe6205ee2834acd75ab'
-	'ecfee8a17a5e8e1a5d878b07221e65812382d06750926fd5669940972daa4b49'
-	'1cb97199cd2d6de7b91435fba890b0f8df07b7c3c9c962c6e72491e85024224d'
-	'87d71484b95cdbb22ca6610b71cf12eace583bad5d107b3fc6bfc4569c2aadca'
-	'bb2bcb796a522b1cfb0e406196024aafac9a47105691cc5dc555df6e5f231b10'
-	'737b0dfc62f6a9937c952f74eacd6815797a8f6d240b9f4c7c199c9ec8f15049'
-	'cb822d961aaa8885f005abdd25ebcb815809f493964222777f2db2d4f6a2df0d'
-	'2f89232328787293fb98c211ea26d65d105da6a2b837dcb85b98622797bb01b7'
+	'83f8505eda0c9afde432970b7e8dabc4ae964fff9e56186faaa37ce7e7b01e0a'
+	'5d8729929b567bf0d9521807714a29f56aa4de88f0b2f2ce3d2bb121ab85ab3c'
+	'98aa06c6a505b754ec376755332435fc56c73ca9c395a275a9fea1c9c4e48d89'
+	'a65b2a6683ca5152c55a8cd831b799773e171a7b34650250cd6fbe89b2552a17'
+	'09e8d5f98b283861d40c868117c16c4f806936cc3d0df9860900eeca79292970'
+	'0a45924b98f8b04acb8536a88145634d35dccdd1213e3fef79fc219140acd95c'
+	'2f6e9d5edb7258a4649a6746b46ff64a346d6a7016165bb8664cc04fd3814d06'
+	'd7e988f91326e4a3c8d28321be0b845737c749a576d56395f344ffd069b41f78'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
 	'cd363ab9e113fd69f654a4a4805dffd09dbbbcf6a08f0df78bb337305653cafa'
 	'b238880a59c73f259d9e46de6dd085459f2c4c5eed3c0d54b2590d516eafd9a8'
@@ -534,7 +535,7 @@ sha256sums=('SKIP'
 	'19c147d8d01187ec7866293d3399502d0da0a6df38afefec33c20f3606f0d36d'
 	'c9766e4cca804c90100d33f72c8708b9dc79ec6c64d3044b2e791b39b93587b0'
 	'f4b87990d23454ce08927d2096b4e95767ae97158a731e5afb65db72a94f7f4f'
-	'c87dd37e312b73e86920f1738a5d1bec9b289a268db66f358a672ddc1d4eddd6'
+	'a4b9bc75364935fd9c0c7cfd1aab0cf728f2e7401998ac0c3ddfa917cfa0e077'
 	'f3ef819f9b737d4592840881c55ab0b0fdf91f7b670d32b36b105f54543d520e'
 	'ede9cd65a24d15d9180d02b47a8fd34e63323610fc4902da423061a51131f7e2'
 	'06b07846e85ed5f795f9dc857766c2743b27c83fe2250989a1dcbb09edc34943'
@@ -945,7 +946,8 @@ prepare() {
 	# Sound: no group "Sounds"; Volume Levels at the end of Output, the alert sound in Sounds and
 	# Vibration (feedbackd plays it, pocketarch-phoc 0032 hands the bell to it)
 	patch -Np1 -i "$srcdir/0097-sound-Volume-Levels-at-the-end-of-Output-no-group-Sounds.patch"
-	# Location: "Faster GPS Fix" below the location switch (mt6878-epo; nothing shows without it)
+	# Location: "Faster GPS Fix" below the location switch (mt6878-epo or sm8635-xtra; nothing shows
+	# without one of them)
 	cp "$srcdir"/cc-plinius-epo.{c,h} panels/privacy/location/
 	patch -Np1 -i "$srcdir/0098-location-Faster-GPS-Fix-below-the-location-switch.patch"
 	# Access Points: Delete (with a question) on the page of an access point saved on the phone

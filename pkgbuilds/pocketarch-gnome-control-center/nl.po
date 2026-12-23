@@ -4230,6 +4230,10 @@ msgid "Downloads satellite orbit predictions from MediaTek every 6 hours (once a
 msgstr "Downloadt elke 6 uur (via mobiele data eenmaal per dag) baanvoorspellingen van de satellieten van MediaTek, ongeveer 80 KB. De GPS vindt de positie dan in seconden in plaats van in ongeveer een minuut. Er worden geen gegevens verzonden."
 
 #: cc-plinius-epo.c
+msgid "Downloads satellite orbit predictions from Qualcomm once a day (every three days on mobile data), about 60 KB. The GPS then finds the position faster. No data is sent."
+msgstr "Downloadt eenmaal per dag (via mobiele data elke drie dagen) baanvoorspellingen van de satellieten van Qualcomm, ongeveer 60 KB. De GPS vindt de positie dan sneller. Er worden geen gegevens verzonden."
+
+#: cc-plinius-epo.c
 msgid "Last Download"
 msgstr "Laatste download"
 

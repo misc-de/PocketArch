@@ -4250,6 +4250,10 @@ msgid "Downloads satellite orbit predictions from MediaTek every 6 hours (once a
 msgstr "Каждые 6 часов (через мобильные данные раз в день) загружает с MediaTek прогнозы орбит спутников, около 80 КБ. Тогда GPS находит местоположение за секунды, а не примерно за минуту. Никакие данные не передаются."
 
 #: cc-plinius-epo.c
+msgid "Downloads satellite orbit predictions from Qualcomm once a day (every three days on mobile data), about 60 KB. The GPS then finds the position faster. No data is sent."
+msgstr "Раз в день (через мобильные данные раз в три дня) загружает с Qualcomm прогнозы орбит спутников, около 60 КБ. Тогда GPS находит местоположение быстрее. Никакие данные не передаются."
+
+#: cc-plinius-epo.c
 msgid "Last Download"
 msgstr "Последняя загрузка"
 
