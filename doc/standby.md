@@ -18,6 +18,7 @@ one is active.
 | `plinius-backlight-wake` | `pocketarch-backlight-wake` | watches the DRM connector and the always-on display, runs the display hooks in `/usr/lib/plinius/display.d` |
 | `plinius-mce` | `pocketarch-mce` | the display, charger and battery state as Sailfish's MCE (`com.nokia.mce`) for ofono; Wi-Fi suspend mode |
 | `plinius-novt`, `plinius-btsuspend` | `plinius-kernel` (and `plinius-kmod` for UT's kernel) | kernel modules: no VT switch on suspend, no Bluetooth host suspend |
+| `VT_CONSOLE` off | `ctwo-kernel` | no VT switch on suspend on the Edge 50 Ultra |
 | patch 0013 of the embedded wlroots | `pocketarch-phoc` | the outputs stay over a session pause |
 | patch 0003 | `ofono-binder-plugin` | the modem reports only registration failures while the display is off |
 | `plinius-alarm-wake` | `pocketarch-gnome-clocks` | tells `plinius-suspend` when an alarm of GNOME Clocks rings |
@@ -78,7 +79,10 @@ The service runs in a sandbox with only `CAP_DAC_OVERRIDE` (the files in `/sys/p
   registers a placeholder device that declares the switch not required. It only helps while
   consoles are suspended along, so `plinius-kmod` sets `printk.console_suspend=Y` at boot, and the
   udev rule `90-plinius-console-suspend.rules` sets it again once MediaTek's
-  `mtk_lpm_dbg_common_v2` has loaded, which turns it off.
+  `mtk_lpm_dbg_common_v2` has loaded, which turns it off. The Edge 50 Ultra's kernel
+  (`ctwo-kernel`) is built without a kernel console on the VTs (`VT_CONSOLE`, the kernel writes to
+  `ttynull`), and with it goes the switch (`VT_CONSOLE_SLEEP`); the VTs themselves stay for greetd
+  and logind.
 - **A session pause keeps the outputs.** wlroots removes every output when the session is paused
   and adds it anew on resume. Phosh then lost its only screen, rebuilt its whole shell (over 2 s),
   and GTK 3 surfaces that committed a scale-1 buffer at scale 3 were disconnected
