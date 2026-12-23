@@ -1096,3 +1096,111 @@ def test_metadata_mounted_before_the_android_partitions():
     assert 'install -Dm755 ctwo-metadata -t "$pkgdir/usr/lib/ctwo"' in pkgbuild
     assert ('ln -s ../ctwo-metadata.service '
             '"$pkgdir/usr/lib/systemd/system/mount-android-partitions.service.wants/"' in pkgbuild)
+
+
+# --- Light sensor: the display composer's services (ctwo-display-config) ----------------------------
+
+def unit_lines(path):
+    """A unit's settings as (section, key, value), keys that come more than once included"""
+    section, out = None, []
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("["):
+            section = line.strip("[]")
+            continue
+        key, value = line.split("=", 1)
+        out.append((section, key, value))
+    return out
+
+
+def test_display_config_after_the_container_before_the_bridge():
+    settings = unit_lines(CTWO / "ctwo-display-config.service")
+    unit = {(s, k): v for s, k, v in settings}
+    assert unit["Unit", "After"] == unit["Unit", "Requires"] == "lxc-android-config.service"
+    assert unit["Unit", "Before"] == "sensor-proxy-bridge.service"
+    # Ready once the restarted services took its own: the bridge waits for that
+    assert unit["Service", "Type"] == "notify"
+    assert unit["Service", "Restart"] == "on-failure"
+    assert unit["Install", "WantedBy"] == "multi-user.target"
+    pkgbuild = (CTWO / "PKGBUILD").read_text()
+    assert 'install -Dm755 ctwo-display-config -t "$pkgdir/usr/lib/ctwo"' in pkgbuild
+    assert 'install -Dm644 ctwo-display-config.service -t "$pkgdir/usr/lib/systemd/system"' in pkgbuild
+    assert ('ln -s ../ctwo-display-config.service '
+            '"$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"' in pkgbuild)
+
+
+def test_display_config_describes_the_panel_of_the_backlight():
+    exec_start = dict(((s, k), v) for s, k, v in unit_lines(CTWO / "ctwo-display-config.service"))[
+        "Service", "ExecStart"]
+    program, connector, dpi = exec_start.split()
+    assert program == "/usr/lib/ctwo/ctwo-display-config"
+    # The connector whose backlight plinius-backlight-wake sets, and the panel's density
+    assert f"plinius-backlight-wake {connector} panel0-backlight" in (CTWO / "ctwo-backlight-wake.conf").read_text()
+    panel = json.loads((CTWO / "display-panel.json").read_text())
+    assert round(panel["x-res"] / (panel["width"] / 25.4)) == int(dpi)
+
+
+def test_display_config_reaches_binder_and_phocs_colour_only():
+    settings = unit_lines(CTWO / "ctwo-display-config.service")
+    unit = {(s, k): v for s, k, v in settings}
+    assert sorted(v for s, k, v in settings if k == "DeviceAllow") == [
+        "/dev/binderfs/binder rw", "/dev/binderfs/vndbinder rw"]
+    assert unit["Service", "DevicePolicy"] == "closed"
+    # /run/user/<uid> is 0700: reading phoc's file takes CAP_DAC_READ_SEARCH and /run/user itself
+    assert unit["Service", "CapabilityBoundingSet"] == "CAP_DAC_READ_SEARCH"
+    assert unit["Service", "ProtectHome"] == "read-only"
+    assert unit["Service", "RestrictAddressFamilies"] == "AF_UNIX"
+    src = (CTWO / "ctwo-display-config.c").read_text()
+    assert '#define ALS_FILE "/run/user/*/plinius-als-color"' in src
+    phoc = (PKG / "pocketarch-phoc" / "0034-output-Tell-the-light-sensor-what-the-panel-shows-over-it.patch").read_text()
+    assert '"plinius-als-color"' in phoc
+    assert '#define VNDBINDER_DEVICE "/dev/vndbinder"' in src and '#define BINDER_DEVICE "/dev/binder"' in src
+
+
+def test_bridge_comes_back_after_the_hals_restart():
+    dropin = unit_lines(CTWO / "ctwo-sensor-proxy-bridge.conf")
+    assert dropin == [("Unit", "After", "ctwo-display-config.service"), ("Service", "Restart", "always")]
+    assert ('install -Dm644 ctwo-sensor-proxy-bridge.conf \\\n'
+            '\t\t"$pkgdir/usr/lib/systemd/system/sensor-proxy-bridge.service.d/ctwo.conf"'
+            in (CTWO / "PKGBUILD").read_text())
+    # Why: the bridge ends with 0 when the HAL ends, which its own Restart= lets be
+    bridge = PKG / "sensor-proxy-bridge"
+    assert "Restart=on-failure" in (bridge / "sensor-proxy-bridge.service").read_text()
+    src = (bridge / "sensor-proxy-bridge.c").read_text()
+    died = src[src.index("static void on_hal_died"):]
+    assert "g_main_loop_quit(self.loop);" in died[:died.index("}")]
+    assert src.rstrip().endswith("return 0;\n}")
+
+
+def test_restarted_services_stay_on():
+    src = (CTWO / "ctwo-display-config.c").read_text()
+    names = re.findall(r'\{\.name = "([^"]+)", \.service = "([^"]+)"\}', src)
+    assert names == [("vendor.moto_sensorext", "motorola.hardware.sensors.ISensorExt/default"),
+                     ("vendor.sensors-hal-multihal", "android.hardware.sensors.ISensors/default")]
+    # None of the overlays switches them off
+    for rc in CTWO.glob("halium-*.rc"):
+        for name, _ in names:
+            assert name not in rc.read_text(), rc.name
+
+
+def test_phoc_reads_the_window_of_motorolas_light_sensor_service():
+    output = ini(CTWO / "phoc.ini")["output:DSI-1"]
+    # windowRect of the vendor's als_comp_config.xml; the light sensor service asked for the
+    # writeback of 669,73 to 773,177 (measured)
+    assert output["light-sensor"] == "669,73,104,104"
+    # Its pixels as shown: no weights, no gain
+    assert "light-sensor-weights" not in output and "light-sensor-gain" not in output
+    x, y, w, h = map(int, output["light-sensor"].split(","))
+    panel = json.loads((CTWO / "display-panel.json").read_text())
+    assert x + w <= panel["x-res"] and y + h <= panel["y-res"]
+
+
+def test_display_config_built_for_the_phone():
+    pkgbuild = (CTWO / "PKGBUILD").read_text()
+    assert re.search(r"^arch=\(aarch64\)$", pkgbuild, re.M)
+    depends = re.search(r"^depends=\((.*?)\)$", pkgbuild, re.M | re.S).group(1).split()
+    assert {"glib2", "libgbinder", "systemd-libs", "sensor-proxy-bridge"} <= set(depends)
+    assert "$(pkg-config --cflags --libs libgbinder glib-2.0 libsystemd)" in pkgbuild
+    assert "-o ctwo-display-config ctwo-display-config.c" in pkgbuild

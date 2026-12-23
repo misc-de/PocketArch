@@ -1,0 +1,52 @@
+[Unit]
+Description=Display services for the light sensor under the panel
+# Qualcomm's display composer is off (halium-composer.rc), and Motorola's light sensor service
+# reported no light without two of its services: this registers them in the container's service
+# managers, restarts the light sensor service and the sensors HAL so they take them, and is ready
+# after that (ctwo-display-config.c in ctwo-device's sources). sensor-proxy-bridge starts after
+# it (sensor-proxy-bridge.service.d/ctwo.conf)
+After=lxc-android-config.service
+Requires=lxc-android-config.service
+Before=sensor-proxy-bridge.service
+
+[Service]
+Type=notify
+ExecStart=/usr/lib/ctwo/ctwo-display-config card0-DSI-1 449
+Restart=on-failure
+RestartSec=3
+# The service managers, then both restarts: seconds as measured, minutes only if one never comes
+TimeoutStartSec=150
+# Root for binder, with CAP_DAC_READ_SEARCH only: phoc's colour lies in /run/user/<uid> (0700).
+# Talks to the binder driver and, through setprop, to the container's property service; the
+# writeback buffers come over binder
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+NoNewPrivileges=yes
+ProtectSystem=strict
+# Read-only, not "yes": that empties /run/user
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateIPC=yes
+PrivateNetwork=yes
+DevicePolicy=closed
+DeviceAllow=/dev/binderfs/binder rw
+DeviceAllow=/dev/binderfs/vndbinder rw
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

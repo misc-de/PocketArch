@@ -110,6 +110,10 @@ property below is true where the hardware exists, and `image/test-image.sh` pass
   its light; its firmware takes that off only when told the colour shown over it: phoc reads that
   part of the screen back (0034, `light-sensor`, `-weights` and `-gain` in `phoc.ini`) and writes
   `$XDG_RUNTIME_DIR/plinius-als-color`. Without it a white page counted as a brighter room.
+  The Ultra's sensor under the OLED reported no light at all: Motorola's light sensor service
+  takes the panel's light off with the help of the display composer (`display.qservice` and the
+  writeback of `IDisplayConfig`), which is off there; `ctwo-display-config` stands in for both and
+  fills the window with phoc's colour. Look in the vendor's log for what such a service waits for.
 - **Bright sunlight and darkness:** the panel's high brightness mode; DC dimming against
   flicker at low brightness (Ultra: `panelDC`).
 - **Picked up:** a dimmed screen brightens again (`PickUpBrighten` of `pocketarch-wake`).

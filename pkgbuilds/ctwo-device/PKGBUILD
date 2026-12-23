@@ -2,9 +2,9 @@
 
 pkgname=ctwo-device
 pkgver=0.1
-pkgrel=22
+pkgrel=23
 pkgdesc="Device configuration for Motorola Edge 50 Ultra (ctwo): binder, vendor nodes, display, boot chain check"
-arch=(any)
+arch=(aarch64)
 license=(MIT)
 # pocketarch-base: what every phone gets (SSH, session defaults, sandboxes, hardening, the start of the
 #   Halium services); this package holds only what is the Ultra's own (devices/README.md)
@@ -22,10 +22,12 @@ license=(MIT)
 # pocketarch-charge: stop at 80 % and Battery Share through Motorola's charger (from 0.3), which
 #   halium-powershare.rc hands to it; pocketarch-wake: double tap through Motorola's touch driver
 #   (from 0.7)
+# glib2, libgbinder, systemd-libs: ctwo-display-config, the display services for the light sensor;
+#   sensor-proxy-bridge: what it restarts the sensors HAL for
 depends=('pocketarch-base>=0.1' 'pocketarch-bootcheck>=0.2' hybris-gbm 'pocketarch-backlight-wake>=0.5-7' 'pocketarch-powerhint>=0.2'
 	'pocketarch-phoc>=0.59.0-39' 'libhybris>=0.1.0.20260624-12' 'pocketarch-torch>=0.5-9'
 	'pocketarch-phosh>=0.59.0-92' 'pocketarch-face>=0.3-16' sm8635-xtra 'pocketarch-charge>=0.3'
-	'pocketarch-wake>=0.7')
+	'pocketarch-wake>=0.7' glib2 libgbinder systemd-libs sensor-proxy-bridge)
 # The users of its ueventd.rc (aid_system and the others), for health-hal-bridge and the like
 provides=(pocketarch-android-users)
 # One device package per phone: both bring /etc/gbinder.d, phoc.ini and the panel data. Never the
@@ -70,6 +72,9 @@ source=(
 	ctwo-touch-guard.service
 	halium-qcc-dirs.rc
 	halium-powershare.rc
+	ctwo-display-config.c
+	ctwo-display-config.service
+	ctwo-sensor-proxy-bridge.conf
 	LICENSE
 )
 sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
@@ -78,7 +83,7 @@ sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
             'dc8f536dc5b92549fd45c036cbb216a4ca6d129495970eccded2e134b1c68100'
             'db7d177ca88ac8124715e73cc419f8e21797bf08fbb343d015958e0ede6c0b02'
             '08cdedd8f5287c4f0d6f078ff9727f135c29e76d35739d52a4105d18e2ec2894'
-            '47e44b139ad3545281a0850da30e4da8e1ea9bb3d49c82bb8dd68876268c54d3'
+            '732ddde4d2314047232fba57a690c14ace98b516a5f8e57536a726c7304e1c7f'
             'bc43078b28499755bec48046ab9bab18464e284d1b57050e43cc77178c3927ab'
             'cfe8ba7b2196ba65cec4a0c6d7f4c8daa9a7c01511717cbce0bfdbaa0d6fe85e'
             '390e6110e72e9e40315696ff7cbe2b41605e7eddd942544b6e18340bcf4cb189'
@@ -108,7 +113,15 @@ sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
             '23abb6e47140c1a66ecdd60994e5ba9455de358b14f11172b1fbe853dab9e4c5'
             'badad60c272678fe3517ff3e0afba4710ffe6371d002ebcf6eda97b145f44494'
             '76af5cb740e504674fe862b1623f570df6e6aad64a58dcc827444a5593ffec0f'
-	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
+            '28db0e0a29cd9bdb9012883f0258be4b76bede376c018303f79e718290e7823c'
+            '8637710e24f7c6e9207ce50d387f26e10649937ffeec880c9c18f66b29c13d68'
+            'e744cb793045bb42c9b04f5aa84755439b823c32a81890bb220fbcd9cb5593b1'
+            '1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
+
+build() {
+	${CC:-cc} $CFLAGS $CPPFLAGS -std=gnu11 -Wall -Wextra -o ctwo-display-config ctwo-display-config.c \
+		$(pkg-config --cflags --libs libgbinder glib-2.0 libsystemd) $LDFLAGS
+}
 
 package() {
 	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
@@ -210,4 +223,12 @@ package() {
 	install -Dm755 ctwo-touch-guard -t "$pkgdir/usr/lib/ctwo"
 	install -Dm644 ctwo-touch-guard.service -t "$pkgdir/usr/lib/systemd/system"
 	ln -s ../ctwo-touch-guard.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
+	# Light sensor: the display composer's services that Motorola's light sensor service needs
+	# to take the panel's own light off (ctwo-display-config.c), fed by phoc (light-sensor in
+	# phoc.ini); sensor-proxy-bridge after them, and back after the sensors HAL's restart
+	install -Dm755 ctwo-display-config -t "$pkgdir/usr/lib/ctwo"
+	install -Dm644 ctwo-display-config.service -t "$pkgdir/usr/lib/systemd/system"
+	ln -s ../ctwo-display-config.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
+	install -Dm644 ctwo-sensor-proxy-bridge.conf \
+		"$pkgdir/usr/lib/systemd/system/sensor-proxy-bridge.service.d/ctwo.conf"
 }
