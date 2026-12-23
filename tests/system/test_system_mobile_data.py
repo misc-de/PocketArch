@@ -300,6 +300,103 @@ def test_a_device_without_its_modem_in_modemmanager(md, phone):
     assert phone.added() == []
 
 
+# --- A SIM put in while the phone runs ---------------------------------------------------------
+
+PRESENT = "/ril_0: org.ofono.SimManager.PropertyChanged ('Present', <true>)"
+
+
+def gdbus(phone, *lines):
+    """gdbus monitor as a stub: oFono's signals as these lines, then the bus goes away"""
+    body = "".join(f"printf '%s\\n' {json.dumps(line)}\n" for line in lines)
+    phone.bin.stub("gdbus", body)
+
+
+def no_sim(phone):
+    phone.devices("/ril_0:gsm:unavailable\n/ril_1:gsm:unavailable\n")
+    phone.modem(0, "/ril_0", "--")
+
+
+def sim_in(phone):
+    phone.devices("/ril_0:gsm:disconnected\n/ril_1:gsm:unavailable\n")
+    phone.modem(0, "/ril_0", SIM_PATH)
+
+
+def count_setups(md, before_second=None):
+    calls = []
+    real = md.setup
+
+    def setup():
+        calls.append(len(calls))
+        if len(calls) == 2 and before_second:
+            before_second()
+        real()
+
+    md.setup = setup
+    return calls
+
+
+def test_a_sim_put_in_later_gets_its_access_point(md, phone, capsys):
+    no_sim(phone)
+    gdbus(phone, "Monitoring signals from all objects owned by org.ofono",
+          "/ril_0: org.ofono.NetworkRegistration.PropertyChanged ('Strength', <byte 0x05>)", PRESENT)
+    calls = count_setups(md, lambda: sim_in(phone))
+    # The bus went away at the end: an error, so that systemd starts it again
+    assert md.main() == 1
+    assert len(calls) == 2
+    (add,) = phone.added()
+    assert args(add)["gsm.apn"] == "web.example.net"
+    assert phone.bin.calls("gdbus") == [["monitor", "--system", "--dest", "org.ofono"]]
+    assert "oFono's signals ended" in capsys.readouterr().out
+
+
+def test_another_card_in_the_slot_counts(md, phone):
+    second = "8949000000000000333"
+    gdbus(phone, "/ril_0: org.ofono.SimManager.PropertyChanged ('CardIdentifier', <'x'>)")
+
+    def swap():
+        phone.sim(SIM_PATH, second)
+
+    calls = count_setups(md, swap)
+    assert md.main() == 1
+    assert len(calls) == 2
+    assert [args(a)["gsm.sim-id"] for a in phone.added()] == [ICCID, second]
+
+
+@pytest.mark.parametrize("line", [
+    "/ril_0: org.ofono.SimManager.PropertyChanged ('Present', <false>)",
+    "/ril_0: org.ofono.SimManager.PropertyChanged ('PinRequired', <'none'>)",
+    "/ril_0: org.ofono.NetworkRegistration.PropertyChanged ('Strength', <byte 0x05>)",
+    "The name org.ofono is owned by :1.511",
+])
+def test_other_signals_change_nothing(md, phone, line):
+    gdbus(phone, line)
+    calls = count_setups(md)
+    assert md.main() == 1
+    assert len(calls) == 1
+
+
+def test_a_sim_taken_out_and_put_back_is_left_alone(md, phone):
+    # Its stamp: no second access point after the user deleted the first
+    gdbus(phone, PRESENT)
+    calls = count_setups(md)
+    assert md.main() == 1
+    assert len(calls) == 2 and len(phone.added()) == 1
+
+
+def test_without_gdbus_only_the_boot_counts(md, phone, capsys):
+    calls = count_setups(md)
+    assert md.main() == 0
+    assert len(calls) == 1
+    assert "no gdbus: a SIM put in later is not set up" in capsys.readouterr().out
+
+
+def test_the_unit_comes_back_after_the_bus():
+    unit = (PKG / "pocketarch-base" / "plinius-mobile-data.service").read_text().splitlines()
+    assert "Restart=on-failure" in unit
+    # gdbus talks to the system bus: a socket file, AF_UNIX
+    assert "RestrictAddressFamilies=AF_UNIX" in unit
+
+
 def test_nmcli_fields_with_escapes(md):
     assert md.nm_split(r"/a\:b:gsm:x\\y") == ["/a:b", "gsm", "x\\y"]
     assert md.nm_split("a\\") == ["a\\"]

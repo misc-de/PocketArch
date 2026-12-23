@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-base
 pkgver=0.1
-pkgrel=12
+pkgrel=13
 pkgdesc="What every PocketArch phone gets: SSH over USB, session defaults, service sandboxes, hardening and the start of the Halium services"
 arch=(any)
 license=(MIT)
@@ -127,8 +127,8 @@ sha256sums=('ba5e6fb7d0b0fa1b4d69cb3aff66f8a416da2da0948a4b59e8304631d0e6753d'
             '28574eb527d7c6d86621c3799bb64b1e4e82974e3ba7d131ffaa37bce2339562'
             'cd83e1d166803da32ff15bceea1079accd90c1264aef18baf68a2768b4e6f466'
             'bb5006cf00c848b410da0252db89eb1a72ca538a692a444aeaa7475e70aa06c0'
-            '4d86a7924a324877c2b370cce22f9baf48512be65694e199720d6484504f3ffb'
-            '9099243f07ba94a278d7bcaee0780c67e96138fb6e54304b054dda02297529cb'
+            'a37447da8fc1bec5c6d37e4b91214e3b55a92cc316a3d8f7893fb385ebeb7064'
+            '29b9e70c60889d5ec55151c2a07c07963079390fdd9f2c46768fa76d0d52516f'
             'b8b93b5580bd4b2b2187d161338329dfbd79106b120df7a70c370b4a51518743'
             'e3737c369e25b4cbf9a1f4279fe78d1209c1c9e5b1ec407c0040982eebdfdd26'
             'a8fe2c9afc9ded36af4a526b3bd5669c5658a95fc9f4b907d1272e8be9bf321d'
@@ -349,7 +349,7 @@ package() {
 	install -Dm644 50-plinius-log-level.conf -t "$pkgdir/usr/lib/systemd/user/plinius-.service.d"
 	for _unit in gnss-nmea-bridge sensor-proxy-bridge vibrator-ff-bridge health-hal-bridge nfc-hal-bridge \
 		wifi-calling-bridge waydroid-plinius-screen ctwo-modem ctwo-boot-successful ctwo-gps-unlock ctwo-thermal-rules ctwo-touch-guard \
-		ctwo-metadata ctwo-wlan-filter sm8635-xtra pocketarch-power-profiles pocketarch-benchmark-npu@; do
+		ctwo-metadata ctwo-wlan-filter ctwo-display-config ctwo-netd sm8635-xtra pocketarch-power-profiles pocketarch-benchmark-npu@; do
 		install -Dm644 50-plinius-log-level.conf -t "$pkgdir/usr/lib/systemd/system/$_unit.service.d"
 	done
 	for _unit in audio-hal-bridge camera-hal-bridge mmsd-sim-gate firefox-preload pocketarch-securecall; do

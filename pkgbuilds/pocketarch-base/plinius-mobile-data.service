@@ -3,9 +3,12 @@ Description=Mobile data without setting it up: the first access point of a new S
 After=NetworkManager.service ModemManager.service ofono.service
 
 [Service]
-# Waits up to 10 minutes for the SIMs and their provisioned contexts; holds up nothing
+# Waits up to 10 minutes for the SIMs and their provisioned contexts; holds up nothing. Then it
+# waits for a SIM put in later (oFono's signals); it ends only when the system bus goes away
 Type=exec
 ExecStart=/usr/lib/plinius/plinius-mobile-data
+Restart=on-failure
+RestartSec=10
 # One stamp per SIM that had its first access point
 StateDirectory=plinius-mobile-data
 StateDirectoryMode=0700
