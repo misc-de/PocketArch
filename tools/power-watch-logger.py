@@ -250,7 +250,16 @@ class Watch:
             "self": sum(os.times()[:2]),
         }
 
+    def find_late(self):
+        """A battery or a screen that was not there at the start: the logger starts early in
+        boot, before the charger driver has registered its battery (the Edge 50 Ultra)."""
+        if self.bat is None:
+            self.bat = battery_dir()
+        if self.bl is None and self.dpms is None:
+            self.bl, self.dpms = screen_paths()
+
     def sample(self):
+        self.find_late()
         cur = volt = None
         if self.bat:
             cur, volt = number(f"{self.bat}/current_now"), number(f"{self.bat}/voltage_now")
@@ -265,6 +274,7 @@ class Watch:
         self.samples.append((mw, on, bl, gpu_load(), volt / 1000 if volt else None))
 
     def take(self):
+        self.find_late()
         new = self.counters()
         old, self.state = self.state, new
         samples, self.samples = self.samples, []

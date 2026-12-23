@@ -176,6 +176,31 @@ def test_logger_without_battery_gpu_or_counters(tmp_path, monkeypatch):
     assert rec["proc"] == {} and rec["irq"] == {} and rec["net"] == {} and rec["cpu"] == {}
 
 
+def test_logger_finds_a_battery_and_screen_that_come_late(phone, tmp_path, monkeypatch):
+    # At the start (early in boot) neither the charger's battery nor the panel is registered yet
+    real_sys = str(phone["sys"])
+    monkeypatch.setattr(logger, "SYS", str(tmp_path / "early"))
+    watch = logger.Watch()
+    assert watch.bat is None and watch.bl is None and watch.dpms is None
+    monkeypatch.setattr(logger, "SYS", real_sys)
+    watch.sample()
+    assert watch.bat == f"{real_sys}/class/power_supply/battery"
+    assert watch.dpms == f"{real_sys}/class/drm/card0-DSI-1/dpms"
+    assert watch.samples[0][0] == 1600 and watch.samples[0][1] is True
+    rec = watch.take()
+    assert (rec["cap"], rec["st"], rec["mw"], rec["scr"]) == (80, "Discharging", 1600, 1.0)
+
+
+def test_logger_finds_a_late_battery_for_the_record_alone(phone, tmp_path, monkeypatch):
+    # A record without a sample in between still looks again
+    real_sys = str(phone["sys"])
+    monkeypatch.setattr(logger, "SYS", str(tmp_path / "early"))
+    watch = logger.Watch()
+    monkeypatch.setattr(logger, "SYS", real_sys)
+    rec = watch.take()
+    assert rec["cap"] == 80 and "mw" not in rec
+
+
 def test_logger_odd_values(phone):
     write(phone["sys"], "class/kgsl/kgsl-3d0/gpu_busy_percentage", "n/a\n")
     write(phone["sys"], "class/power_supply/battery/voltage_now", "zero\n")
