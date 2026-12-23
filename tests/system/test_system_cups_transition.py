@@ -71,7 +71,9 @@ def add_shell(root, tools=SCRIPT_TOOLS):
     for d in ("tmp", "dev"):  # the script's 2>/dev/null lands in a file of the root
         (root / d).mkdir()
     for tool in tools:
-        path = shutil.which(tool)
+        # The system's own programs, not what comes first in PATH: a wrapper there (a script that
+        # stands in for rm) would not run inside the root, nor could ldd name its libraries
+        path = shutil.which(tool, path="/usr/bin:/bin")
         shutil.copy(path, root / "usr/bin" / tool)
         ldd = subprocess.run(["ldd", path], capture_output=True, text=True, check=True).stdout
         for lib in re.findall(r"(/\S+) \(0x", ldd):
