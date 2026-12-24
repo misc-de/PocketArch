@@ -1,24 +1,28 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="240" height="400" viewBox="0 0 240 400">
-  <!-- Time, battery and notifications on the dark screen (pocketarch-phosh 0032, 0064-0067) -->
+  <!-- Time, battery and notifications on the dark screen (pocketarch-phosh 0032, 0064-0067), the
+       clock and the date where the lock screen has them (0177): the phone's screen at 200/477 -->
   <path d="M30 10a15 15 0 0 0-15 15v375h210V25a15 15 0 0 0-15-15z" fill="#deddda" fill-opacity=".92"/>
   <rect x="105" y="17" width="30" height="5" rx="2.5" fill="#fff" fill-opacity=".92"/>
   <rect x="20" y="30" width="200" height="370" fill="#000"/>
-  <text x="120" y="176" fill="#9a9996" font-family="Cantarell, 'Adwaita Sans', sans-serif" font-size="52" font-weight="300" text-anchor="middle">12:37</text>
-  <rect x="80" y="192" width="80" height="6" rx="3" fill="#9a9996" fill-opacity=".7"/>
+  <!-- The lock screen's digits are all as wide (tnum), which librsvg leaves out: the spacing -->
+  <text x="120" y="251" fill="#9a9996" font-family="'Adwaita Sans', Cantarell, sans-serif" font-size="35.2" font-weight="300" letter-spacing="3.6" text-anchor="middle">12:34</text>
+  <rect x="73" y="271.6" width="94" height="6" rx="3" fill="#9a9996" fill-opacity=".7"/>
   <!-- battery -->
-  <rect x="104" y="212" width="22" height="11" rx="2.5" fill="none" stroke="#9a9996" stroke-width="1.5"/>
-  <rect x="127" y="215.5" width="2.5" height="4" rx="1" fill="#9a9996"/>
-  <rect x="106.5" y="214.5" width="13" height="6" rx="1" fill="#9a9996"/>
-  <rect x="132" y="215" width="10" height="5" rx="2.5" fill="#9a9996" fill-opacity=".7"/>
-  <!-- the apps with notifications -->
-  <g opacity=".75">
-    <circle cx="90" cy="262" r="11" fill="#62a0ea"/>
-    <circle cx="120" cy="262" r="11" fill="#57e389"/>
-    <circle cx="150" cy="262" r="11" fill="#f8e45c"/>
+  <rect x="103" y="291" width="16" height="8" rx="2" fill="none" stroke="#9a9996" stroke-width="1.2"/>
+  <rect x="119.8" y="293.5" width="2" height="3" rx=".8" fill="#9a9996"/>
+  <rect x="105" y="293" width="9" height="4" rx=".8" fill="#9a9996"/>
+  <rect x="125" y="293" width="12" height="4" rx="2" fill="#9a9996" fill-opacity=".7"/>
+  <!-- the apps with notifications, 66 pixels each and 20 apart on the phone -->
+  <g transform="translate(84 334.8) scale(1.255) translate(-90 -262)">
+    <circle cx="90" cy="262" r="11" fill="#62a0ea" opacity=".75"/>
+    <path d="M84 258h12v8H84zm0 0 6 5 6-5" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity=".6"/>
   </g>
-  <g fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity=".6">
-    <path d="M84 258h12v8H84zm0 0 6 5 6-5"/>
-    <path d="M114 266v-6a6 4 0 0 1 12 0v2a6 4 0 0 1-9 3z"/>
-    <path d="M150 256v12m-6-6h12"/>
+  <g transform="translate(120 334.8) scale(1.255) translate(-120 -262)">
+    <circle cx="120" cy="262" r="11" fill="#57e389" opacity=".75"/>
+    <path d="M114 266v-6a6 4 0 0 1 12 0v2a6 4 0 0 1-9 3z" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity=".6"/>
+  </g>
+  <g transform="translate(156 334.8) scale(1.255) translate(-150 -262)">
+    <circle cx="150" cy="262" r="11" fill="#f8e45c" opacity=".75"/>
+    <path d="M150 256v12m-6-6h12" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity=".6"/>
   </g>
 </svg>

@@ -8,10 +8,12 @@
  *   - aod_css and the block "Plinius AoD place" of src/aod.c (AOD_CSS_SOURCE, AOD_PLACE_SOURCE),
  *   - move_content () of src/aod.c with AOD_SHIFT_X and AOD_SHIFT_Y (AOD_MOVE_SOURCE), the time
  *     it reads set by the harness,
- * on real GTK widgets in offscreen windows (GDK_BACKEND=broadway; exit 77 without a display).
+ * on real GTK widgets in offscreen windows (GDK_BACKEND=broadway; exit 77 without a display), in
+ * the phone's font (PHONE_FONT).
  *
  *   stdin "lock W H"             the info page on a screen W×H: "screen X Y W H" (the page),
- *                                "clock X Y W H", "date X Y W H"
+ *                                "clock X Y W H", "date X Y W H", and where their glyphs are
+ *                                drawn: "ink clock X Y W H", "ink date X Y W H"
  *   stdin "aod W H DX DY ROWS"   aod_column_new () on a screen W×H, aod_place_column (DX, DY),
  *                                the always-on display's own rows below the date as a stand-in
  *                                ROWS high (0: none): "screen ...", "clock ...", "date ...",
@@ -79,6 +81,23 @@ geometry (const char *what, GtkWidget *widget, GtkWidget *window)
        gtk_widget_get_allocated_height (widget));
 }
 
+/* Where a label's text is drawn: the ink of its glyphs, in the window's coordinates */
+static void
+ink (const char *what, GtkWidget *label, GtkWidget *window)
+{
+  GtkAllocation alloc;
+  PangoRectangle glyphs;
+  int lx, ly, x = 0, y = 0;
+
+  gtk_widget_get_allocation (label, &alloc);
+  /* The layout's place in the coordinates the allocation has, so relative to the label first */
+  gtk_label_get_layout_offsets (GTK_LABEL (label), &lx, &ly);
+  pango_layout_get_pixel_extents (gtk_label_get_layout (GTK_LABEL (label)), &glyphs, NULL);
+  gtk_widget_translate_coordinates (label, window, lx - alloc.x + glyphs.x,
+                                    ly - alloc.y + glyphs.y, &x, &y);
+  say ("ink %s %d %d %d %d", what, x, y, glyphs.width, glyphs.height);
+}
+
 /*
  * An offscreen window with a screen W×H in it that gives its child all of its room, undecorated
  * as a layer surface (decorated, broadway would add a title bar's height)
@@ -121,6 +140,8 @@ lock (int width, int height)
   geometry ("screen", page, window);
   geometry ("clock", clock, window);
   geometry ("date", date, window);
+  ink ("clock", clock, window);
+  ink ("date", date, window);
   gtk_widget_destroy (window);
 }
 
@@ -214,6 +235,8 @@ main (int argc, char **argv)
 
   if (!gtk_init_check (&argc, &argv))
     return 77;
+  /* The phone's font (PHONE_FONT, pocketarch-gtk3's settings.ini), not this machine's */
+  g_object_set (gtk_settings_get_default (), "gtk-font-name", PHONE_FONT, NULL);
   hdy_init ();
   load_styles ();
   say ("ready");

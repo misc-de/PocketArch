@@ -28,6 +28,9 @@ PHONE = (477, 1059)
 SMALL = (360, 720)
 # The battery row and a row of notification icons below the date (aod.c: 22 + a line, 4 + 48 + 66)
 ROWS = 160
+# The font the phone's GTK 3 draws with, from the settings.ini of pocketarch-gtk3
+PHONE_FONT = re.search(r"^gtk-font-name = (.+)$", (PKG / "pocketarch-gtk3/PKGBUILD").read_text(),
+                       re.M).group(1)
 
 
 def test_pkgbuild_applies_the_patch_after_0176():
@@ -96,7 +99,8 @@ def harness(phosh, tmp_path_factory):
     move = aod_part(code, "static void\nmove_content (PhoshAod *self)\n", "\n}\n")
     (d / "aod_move.c").write_text("\n".join(shifts) + "\n\n" + move)
     return compile_c(d / "harness", [C / "phosh_aod_clock_harness.c"],
-                     flags=[f'-DLOCK_UI="{d / "lockscreen.ui"}"',
+                     flags=[f'-DPHONE_FONT="{PHONE_FONT}"',
+                            f'-DLOCK_UI="{d / "lockscreen.ui"}"',
                             f'-DLOCK_CSS="{d / "adwaita-dark.css"}"',
                             f'-DAOD_CSS_SOURCE="{d / "aod_css.c"}"',
                             f'-DAOD_PLACE_SOURCE="{d / "aod_place.c"}"',
@@ -129,10 +133,13 @@ def run(harness, display):
 
 
 def parse(step):
-    """{"clock": (x, y, w, h), …, "color": ("b4b4b4", "8c8c8c")} of a step"""
+    """{"clock": (x, y, w, h), "ink clock": (x, y, w, h), …, "color": ("b4b4b4", "8c8c8c")} of a
+    step"""
     out = {}
     for line in step:
         name, *values = line.split()
+        if name == "ink":
+            name = f"ink {values.pop(0)}"
         out[name] = tuple(values) if name == "color" else tuple(int(v) for v in values)
     return out
 
@@ -248,3 +255,80 @@ def test_the_lock_screen_s_shadow_and_transition_are_switched_off(phosh):
     for name in ("phosh-lockscreen-clock", "phosh-lockscreen-date"):
         assert f"#{name} {{" in sheet
         assert f'gtk_widget_set_name (*{name.rsplit("-", 1)[1]}, "{name}");' in code
+
+
+# --- The tour's picture of it -------------------------------------------------------------------
+# pocketarch-phosh-tour's page on the always-on display draws it with its clock and date where
+# the lock screen has them, in the phone's font and at the scale of the picture's screen
+
+TOUR = PKG / "pocketarch-phosh-tour" / "always-on.svg"
+# The phone's screen in the tour's pictures: 200 wide from x 20, from y 30 down to the picture's
+# foot at 400, which cuts off its lower part
+TOUR_LEFT, TOUR_TOP, TOUR_WIDTH, TOUR_FOOT = 20, 30, 200, 400
+
+
+def lit_blocks(png):
+    """What the picture lights on its black screen, from the top: per group of rows with lit
+    pixels (top, bottom, left, right), bottom and right exclusive"""
+    Image = pytest.importorskip("PIL.Image")
+    img = Image.open(png).convert("RGBA")
+    px = img.load()
+    rows = []
+    for y in range(TOUR_TOP + 1, TOUR_FOOT):
+        xs = [x for x in range(TOUR_LEFT + 1, TOUR_LEFT + TOUR_WIDTH - 1)
+              if px[x, y][3] > 0 and max(px[x, y][:3]) > 0x20]
+        if xs:
+            rows.append((y, min(xs), max(xs)))
+    blocks = []
+    for y, left, right in rows:
+        if blocks and blocks[-1][1] == y:
+            top, _, l, r = blocks[-1]
+            blocks[-1] = (top, y + 1, min(l, left), max(r, right + 1))
+        else:
+            blocks.append((y, y + 1, left, right + 1))
+    return blocks
+
+
+def on_the_tour_s_screen(rect):
+    """A rectangle of the phone's screen as the tour's picture draws it"""
+    scale = TOUR_WIDTH / PHONE[0]
+    return (TOUR_LEFT + rect[0] * scale, TOUR_TOP + rect[1] * scale,
+            rect[2] * scale, rect[3] * scale)
+
+
+def phone_font_installed():
+    family = PHONE_FONT.rsplit(" ", 1)[0]
+    r = subprocess.run(["fc-list", f":family={family}", "family"], capture_output=True, text=True)
+    return r.returncode == 0 and r.stdout.strip() != ""
+
+
+def test_the_tour_writes_the_time_in_the_phone_s_font():
+    text = ET.parse(TOUR).getroot().find("{http://www.w3.org/2000/svg}text")
+    family = PHONE_FONT.rsplit(" ", 1)[0]
+    assert text.get("font-family").split(",")[0].strip("'\" ") == family
+    # The lock screen's light clock, at the scale of the picture's screen
+    assert text.get("font-weight") == "300"
+    assert abs(float(text.get("font-size")) - 84 * TOUR_WIDTH / PHONE[0]) < 0.5
+
+
+@pytest.mark.skipif(not shutil.which("rsvg-convert") or not shutil.which("fc-list"),
+                    reason="rsvg-convert or fc-list missing")
+def test_the_tour_shows_the_clock_and_the_date_where_the_lock_screen_has_them(run, tmp_path):
+    if not phone_font_installed():
+        pytest.skip(f"{PHONE_FONT} is not installed: the picture and the harness would differ")
+    png = tmp_path / "always-on.png"
+    subprocess.run(["rsvg-convert", "-w", "240", str(TOUR), "-o", str(png)], check=True)
+    # From the top: the clock, the date, the battery, the icons of the apps with notifications
+    blocks = lit_blocks(png)
+    assert len(blocks) == 4, blocks
+    screen = lock(run, PHONE)
+    for block, name in zip(blocks, ("clock", "date")):
+        top, bottom, left, right = block
+        x, y, w, h = on_the_tour_s_screen(screen[f"ink {name}"])
+        # Its middle where the phone draws it, to a pixel or two of the picture's
+        assert abs((top + bottom) / 2 - (y + h / 2)) <= 2, (name, block, (x, y, w, h))
+        assert abs((left + right) / 2 - (x + w / 2)) <= 2, (name, block, (x, y, w, h))
+        # About as large: the digits as the phone's, the date's line a bar as long as its text
+        if name == "clock":
+            assert abs((bottom - top) - h) <= 0.15 * h, (block, (x, y, w, h))
+        assert abs((right - left) - w) <= 0.15 * w, (name, block, (x, y, w, h))

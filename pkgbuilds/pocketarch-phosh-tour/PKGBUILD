@@ -3,7 +3,7 @@
 
 pkgname=pocketarch-phosh-tour
 pkgver=0.59.0
-pkgrel=5
+pkgrel=6
 pkgdesc="Phosh Tour with pages for what phosh-plinius adds: long presses on tiles, pattern, fingerprint and face, the emergency button, force quit, the app order, the notch search, the volume per sound, the camera light, the always-on display and where to add accounts"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 url="https://gitlab.gnome.org/World/Phosh/phosh-tour"
@@ -40,7 +40,7 @@ source=(
 sha256sums=('SKIP'
             '0ecb52ec5db43f6845bb11cc910461d116a5bb6680f8b0f52b552a4375b5d928'
             'cd7d0fc242d918d504d5d4fdc0e295681fd3eebafa09527d14dec6c01906a6cf'
-            '9b08526e7c7edbec4f10b40020768cd1111eb291d3f3d64513b1ce135d5d1ec0'
+            '4ac8f41148bcb45535eec9c6b37864f68d74d678726e61d80494fbbd65c294e9'
             'b0ba90bf2e7e048c373e3d6e295cc012ddc77b1d226cd67f58e6dc740f527cc7'
             '1fd3e56eeec632ca3873f2145593f452fd7003ada0df13786a2830f96e4e5663'
             'fa72077ea0e7930cb939e95cb348cd13aa93c3f9e50f0834b73af52f67ea50f4'
