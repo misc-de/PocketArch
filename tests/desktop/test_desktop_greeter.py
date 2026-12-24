@@ -1262,7 +1262,7 @@ def ui(mod, tmp_path, monkeypatch):
         return 120
     monkeypatch.setattr(mod, "set_backlight", set_backlight)
     shares = []
-    monkeypatch.setattr(mod, "set_backlight_share", shares.append)
+    monkeypatch.setattr(mod, "set_backlight_share", lambda share, at_least=False: shares.append((share, at_least)))
     current = []
     monkeypatch.setattr(mod.accounts, "login_users", lambda: list(current))
 
@@ -2035,12 +2035,12 @@ def test_dark_after_a_while_and_back_on_a_tap(mod, ui):
 
 def test_first_start_is_bright(mod, ui):
     ui.make("alice", first="alice")
-    assert ui.shares == [0.8] and ui.light == []
+    assert ui.shares == [(0.8, False)] and ui.light == []
 
 
-def test_account_picker_keeps_the_brightness(mod, ui):
+def test_account_picker_keeps_the_brightness_unless_too_dark(mod, ui):
     ui.make("alice", "bob")
-    assert ui.shares == [] and ui.light == []
+    assert ui.shares == [(0.5, True)] and ui.light == []
 
 
 def test_any_event_restarts_the_timer(mod, ui):
@@ -2450,6 +2450,22 @@ def test_set_backlight_share(mod, sysfs, capsys):
     (d / "max_brightness").write_text("255\n")
     mod.set_backlight_share(0.8)
     assert [call[-1] for call in sysfs.bus.calls] == [("backlight", "panel0", 204)]
+
+
+def test_set_backlight_share_at_least(mod, sysfs, capsys):
+    d = sysfs.device("backlight", "panel0", "812\n")
+    (d / "max_brightness").write_text("16248\n")
+    mod.set_backlight_share(0.5, at_least=True)  # systemd's least after a restart in the dark
+    assert [call[-1] for call in sysfs.bus.calls] == [("backlight", "panel0", 8124)]
+    sysfs.bus.calls.clear()
+    (d / "brightness").write_text("8124\n")
+    mod.set_backlight_share(0.5, at_least=True)  # bright enough: kept
+    (d / "brightness").write_text("12000\n")
+    mod.set_backlight_share(0.5, at_least=True)
+    assert sysfs.bus.calls == []
+    (d / "brightness").write_text("n/a\n")
+    mod.set_backlight_share(0.5, at_least=True)  # not readable: left alone
+    assert sysfs.bus.calls == [] and "brightness" in capsys.readouterr().err
 
 
 # ----- main -----

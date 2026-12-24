@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-greeter
 pkgver=0.1
-pkgrel=18
+pkgrel=19
 pkgdesc="Account picker in front of Phosh for phones with more than one account (greetd)"
 arch=(any)
 license=(MIT)
@@ -43,7 +43,7 @@ source=(plinius-greeter
 	plinius-greeter.tmpfiles
 	"${_langs[@]/%/.po}"
 	LICENSE)
-sha256sums=('284561b9e7e18a5c3ed3a9f7ca2477978ef4c6ddd0d75bc942e795998cf83e7a'
+sha256sums=('6aea104c7fa8624be7a7af693e3b9d6cca79d2af9bf3ce69e3349c2680a60991'
 	'33e8f98a1b6a8b8d739088c3684b0f56e54d7382d35a5ecad1cc11303b574bfc'
 	'60b5a37f8bd2376891ebbba19c8c2d171f84a0209143e3dd2557c0ca726c0cc8'
 	'bd9988996caf07666961534b9df46b450f398c787987dc3be8a1229e77e8ff2a'

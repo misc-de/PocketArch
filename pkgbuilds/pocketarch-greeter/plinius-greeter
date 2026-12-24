@@ -431,6 +431,9 @@ COLUMN_TOP_FIRST = 72
 COLUMN_TOP_SETUP = 88
 # The panel's brightness on the first start, of its highest
 FIRST_BRIGHTNESS = 0.8
+# The least the account picker shows, as the password prompt at the start: a restart while the
+# screen was off has systemd restore its least, 5 %
+PICKER_BRIGHTNESS = 0.5
 
 
 def keypad_button_size(width, height):
@@ -1210,9 +1213,12 @@ class Greeter(Adw.ApplicationWindow):
         GLib.timeout_add_seconds(1, self.update_clock)
         self.show_mode()
         self.load_accounts()
-        # Nobody has chosen a brightness yet; the account picker keeps the one in use
+        # Nobody has chosen a brightness yet; the account picker keeps the one in use unless it is
+        # too dark to read
         if self.first:
             set_backlight_share(FIRST_BRIGHTNESS)
+        else:
+            set_backlight_share(PICKER_BRIGHTNESS, at_least=True)
         self.restart_idle()
         if TEST and self.first and os.environ.get("PLINIUS_GREETER_STEP") in STEPS:
             self.pending_secret = "0000"
@@ -2250,18 +2256,29 @@ def set_backlight(value):
         return None
 
 
-def set_backlight_share(share):
-    """Sets the panel's brightness to this share (0 to 1) of its highest."""
+def set_backlight_share(share, at_least=False):
+    """Sets the panel's brightness to this share (0 to 1) of its highest; with at_least only when
+    it is lower."""
     device = backlight_device()
     if device is None:
         return
+    base = "/sys/class/{}/{}".format(*device)
     try:
-        with open("/sys/class/{}/{}/max_brightness".format(*device), encoding="ascii") as f:
+        with open(f"{base}/max_brightness", encoding="ascii") as f:
             highest = int(f.read().strip())
     except (OSError, ValueError) as e:
         print(f"plinius-greeter: highest brightness: {e}", file=sys.stderr)
         return
-    set_backlight(round(highest * share))
+    value = round(highest * share)
+    if at_least:
+        try:
+            with open(f"{base}/brightness", encoding="ascii") as f:
+                if int(f.read().strip()) >= value:
+                    return
+        except (OSError, ValueError) as e:
+            print(f"plinius-greeter: brightness: {e}", file=sys.stderr)
+            return
+    set_backlight(value)
 
 
 def main():
