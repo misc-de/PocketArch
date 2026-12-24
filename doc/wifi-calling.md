@@ -434,18 +434,43 @@ carries the APN types whose list changed, nothing else, and no indication type i
 IMS is registered on that slot: the first two say the tunnel can carry IMS, only the third that
 calls can be made.
 
+### How long a hand-over takes
+
+Measured with the daemon started from boot as its service is, on one network and one SIM:
+
+- A Wi-Fi that comes after a while without one takes IMS within a second of being reported to cnd:
+  IMS prefers IWLAN, IWLAN registers, and the reverse interface joins an OEM network.
+- Once IMS has left the Wi-Fi, the modem brings it back no sooner than 120 seconds later, whatever
+  cnd hears in between: a Wi-Fi reported away and back at once keeps IMS on LTE for two minutes.
+  The connection moves without being torn down (DSI events 19 and 5), and IMS stays registered.
+- After boot IMS is registered only after about two and a half minutes. imsd's first connection
+  over the Wi-Fi stops after DSI's "connected" (event 18), is given up after 120 seconds, and the
+  second comes up at once; IMS waits for it, on LTE as well. A `nicmd` restarted before the Wi-Fi
+  was there did the same. Why the first connection hangs is not known.
+- Flight mode, oFono's `Online` off and on, has IMS back over the Wi-Fi within 20 seconds.
+
+### nicmd and a new start of oFono
+
+When oFono starts a second time since boot (an update of it or of its plugins, a crash, a
+restart by hand) and connects to the radio again, the `nicmd` that the container's init started
+brings up no new connection over the Wi-Fi: DSI connected (event 18), never `NET_IS_CONN`, given up
+after 120 seconds, and so on without end, and IMS stays away on LTE too, because the modem keeps
+preferring the Wi-Fi for it. A `nicmd` started again after that has IMS back over the Wi-Fi within
+20 seconds and keeps doing so through further starts of oFono; so does one restarted while a
+connection over the Wi-Fi was up. One restarted before the Wi-Fi was there does not. So
+ctwo-device restarts `nicmd` with every start of oFono but the first since boot, two seconds after
+it (`ctwo-nicmd-renew`, an `ExecStartPost` of `ofono.service`); mobile data stays up through that.
+In five starts of oFono, IMS was back over the Wi-Fi four times within 15 seconds; once imsd had
+begun its connection before the restart, and that connection took the 120 seconds above.
+`nicmd` keeps its own log in `/data/vendor/nicmd/`, in a form that cannot be read.
+
 ### Open on the Qualcomm phone
 
-- The daemon has run on the phone started by hand, in the sandbox of its service, not yet from
-  boot: it found cnd and both slots, answered cnd's request, and `Access` said `wifi`.
-- A new IMS connection over the Wi-Fi, after a restart of the radio, hung with the `nicmd` that had
-  run since boot: DSI connected (event 18), then nothing, and the two-minute cycle above. After
-  `setprop ctl.restart vendor.nicmd` it came up at once, and two more restarts of the radio after
-  that registered over the Wi-Fi within seconds. Why the first `nicmd` cannot is not known; the
-  daemon cannot restart it from its sandbox.
-- A Wi-Fi lost for real and joined again, with a probe that sends what the daemon sends, came
-  back to IMS over the Wi-Fi by itself: IWLAN preferred again, the tunnel up, cnd asking for its
-  NAT keepalive. The switch in Settings is still to come, as on MediaTek.
+- The two and a half minutes without IMS after boot.
+- `requestNatKeepAlive` is not answered (above), and the switch in Settings is still to come, as on
+  MediaTek. `ims_rtp_daemon` exits and is started again every five seconds.
+- A Wi-Fi lost for real and joined again came back to IMS over the Wi-Fi by itself, measured with
+  a probe that sends what the daemon sends.
 
 ## Tools
 

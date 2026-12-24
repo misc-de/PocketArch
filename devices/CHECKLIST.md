@@ -198,6 +198,9 @@ from `wifi-calling-bridge`), which is the proof.
   VoWiFi runs through cnd and the IWLAN data service: `wifi-calling-bridge` reports the Wi-Fi to
   cnd, answers its network requests and registers with `IIWlan` of each slot; without the last the
   modem hands nothing over ([wifi-calling.md](../doc/wifi-calling.md#how-qualcomm-does-it)).
+  Restart oFono once IMS runs over the Wi-Fi: the `nicmd` from boot then brings up no new
+  connection over it, and IMS stays away on LTE as well, until `nicmd` starts anew
+  (`ctwo-nicmd-renew`, [wifi-calling.md](../doc/wifi-calling.md#nicmd-and-a-new-start-of-ofono)).
 - **Emergency calls:** over IMS and over the circuit-switched network, also without a SIM, and
   Advanced Mobile Location ([emergency-calls.md](../doc/emergency-calls.md)).
 - **Other calls and messages:** call audio on the earpiece (`callaudiod`), busy tone, call

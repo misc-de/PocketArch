@@ -1,0 +1,28 @@
+#!/bin/sh
+# Restarts Qualcomm's nicmd with every start of oFono but the first since boot (ExecStartPost of
+# ofono.service, ctwo-ofono-nicmd.conf). Once oFono has connected to the radio a second time, the
+# nicmd that the container's init started brings up no new data call over the Wi-Fi: imsd's IMS
+# connection over it stops after DSI's "connected" (event 18, never NET_IS_CONN), is given up
+# after 120 s and tried again, over and over, and IMS stays away on the mobile network too, since
+# the modem keeps preferring the Wi-Fi for it. A nicmd started again after that, or started while
+# a connection over the Wi-Fi was up, does not do this; flight mode does not cause it at all
+# (measured 2026-12-24). An update of oFono or its plugins, a crash or a restart by hand is such a
+# second start. The first start comes before nicmd's, and nicmd then is left alone.
+set -eu
+flag=/run/ctwo-nicmd-renew
+if [ ! -e "$flag" ]; then
+	: > "$flag"
+	exit 0
+fi
+attach() {
+	timeout 20 lxc-attach -n android -- "$@"
+}
+state=$(attach /system/bin/getprop init.svc.vendor.nicmd 2>/dev/null || true)
+if [ "$state" != running ]; then
+	echo "ctwo-nicmd-renew: nicmd is not running (${state:-no answer}), left to the container" >&2
+	exit 0
+fi
+# As measured: oFono connected to the radio, then nicmd anew
+sleep 2
+attach /system/bin/setprop ctl.restart vendor.nicmd
+echo "ctwo-nicmd-renew: nicmd restarted after oFono's new start" >&2

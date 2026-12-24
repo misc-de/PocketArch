@@ -169,6 +169,18 @@ def test_ims_through_qualcomms_extension():
     assert "ofono-binder-plugin-ext-qti" in packages
 
 
+def test_calls_over_the_wifi_reach_updated_phones():
+    """The bridge's Qualcomm side came with 0.1-5; a phone set up before gets it as a dependency,
+    a new image from the device's list as well."""
+    pkgbuild = (CTWO / "PKGBUILD").read_text()
+    depends = pkgbuild.split("\ndepends=(")[1].split(")")[0].split()
+    assert "'wifi-calling-bridge>=0.1-5'" in depends
+    # the version in the tree is the one with cnd's factory in it
+    assert "vendor.qti.data.factoryservice.IFactory" in (
+        PKG / "wifi-calling-bridge" / "wifi-calling-bridge.c").read_text()
+    assert "wifi-calling-bridge" in (REPO / "devices" / "ctwo" / "packages").read_text().split("\n")
+
+
 
 # --- Mobile data: Qualcomm's nicmd, the tethering library it links against, netd's interface ------
 
@@ -286,6 +298,84 @@ def test_netd_after_the_container_without_capabilities():
     assert 'ln -s ../ctwo-netd.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"' in pkgbuild
     assert "-o ctwo-netd ctwo-netd.c" in pkgbuild
     assert '#define BINDER_DEVICE "/dev/binder"' in (CTWO / "ctwo-netd.c").read_text()
+
+
+def nicmd_renew(tmp_path, first=False, state="running", setprop_fails=False):
+    """Runs ctwo-nicmd-renew with timeout, sleep and lxc-attach as stubs that log their arguments;
+    @first: no start of oFono came before. Returns (code, stderr, calls, flag)."""
+    flag = tmp_path / "ofono-started"
+    if not first:
+        flag.write_text("")
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    log = tmp_path / "calls.log"
+    (bin_ / "timeout").write_text(f'#!/bin/sh\necho "timeout $1" >> "{log}"\nshift\nexec "$@"\n')
+    (bin_ / "sleep").write_text(f'#!/bin/sh\necho "sleep $*" >> "{log}"\n')
+    answer = f"echo {state}" if state is not None else "exit 1"
+    (bin_ / "lxc-attach").write_text(
+        f'#!/bin/sh\necho "lxc-attach $*" >> "{log}"\n'
+        f'case "$*" in *getprop*) {answer};; *setprop*) exit {1 if setprop_fails else 0};; esac\n')
+    for f in bin_.iterdir():
+        f.chmod(0o755)
+    script = tmp_path / "ctwo-nicmd-renew"
+    script.write_text((CTWO / "ctwo-nicmd-renew").read_text().replace("/run/ctwo-nicmd-renew", str(flag)))
+    env = dict(os.environ, PATH=f"{bin_}:{os.environ['PATH']}")
+    r = subprocess.run(["sh", str(script)], capture_output=True, text=True, env=env)
+    return r.returncode, r.stderr, log.read_text().splitlines() if log.exists() else [], flag
+
+
+GETPROP = "lxc-attach -n android -- /system/bin/getprop init.svc.vendor.nicmd"
+SETPROP = "lxc-attach -n android -- /system/bin/setprop ctl.restart vendor.nicmd"
+
+
+def test_nicmd_left_alone_at_oFonos_first_start(tmp_path):
+    """The first start of oFono comes before nicmd's own."""
+    code, err, calls, flag = nicmd_renew(tmp_path, first=True)
+    assert code == 0 and calls == [] and err == ""
+    assert flag.exists(), "the next start is a second one"
+
+
+def test_nicmd_restarted_with_every_later_start_of_oFono(tmp_path):
+    """After oFono's second connection to the radio the nicmd from boot brings up no data call
+    over the Wi-Fi, and IMS stays away until nicmd starts anew (measured 2026-12-24)."""
+    code, err, calls, flag = nicmd_renew(tmp_path)
+    assert code == 0
+    assert calls == ["timeout 20", GETPROP, "sleep 2", "timeout 20", SETPROP]
+    assert "ctwo-nicmd-renew: nicmd restarted after oFono's new start" in err
+    assert flag.exists()
+
+
+@pytest.mark.parametrize("state,said", [("stopped", "(stopped)"), ("", "(no answer)"),
+                                        (None, "(no answer)")])
+def test_nicmd_that_does_not_run_is_left_to_the_container(tmp_path, state, said):
+    """ctl.restart would start a nicmd that init has not started yet, or one that stopped."""
+    code, err, calls, _ = nicmd_renew(tmp_path, state=state)
+    assert code == 0 and SETPROP not in calls and "sleep 2" not in calls
+    assert f"nicmd is not running {said}, left to the container" in err
+
+
+def test_nicmd_restart_that_fails_is_an_error_oFono_ignores(tmp_path):
+    code, err, calls, _ = nicmd_renew(tmp_path, setprop_fails=True)
+    assert code != 0 and calls[-1] == SETPROP and "restarted" not in err
+    dropin = ini(CTWO / "ctwo-ofono-nicmd.conf")
+    assert dropin["Service"]["ExecStartPost"].startswith("-")
+
+
+def test_nicmd_renewed_after_oFonos_start_outside_its_sandbox():
+    dropin = ini(CTWO / "ctwo-ofono-nicmd.conf")
+    # "+": lxc-attach needs what oFono's sandbox takes away
+    assert dropin["Service"]["ExecStartPost"] == "-+/usr/lib/ctwo/ctwo-nicmd-renew"
+    assert set(dropin.sections()) == {"Service"}
+    pkgbuild = (CTWO / "PKGBUILD").read_text()
+    assert 'install -Dm755 ctwo-nicmd-renew -t "$pkgdir/usr/lib/ctwo"' in pkgbuild
+    assert ('install -Dm644 ctwo-ofono-nicmd.conf '
+            '"$pkgdir/usr/lib/systemd/system/ofono.service.d/ctwo-nicmd.conf"') in pkgbuild
+    # What the script writes reaches the journal: oFono's stderr is stored at notice
+    base = {(s, k): v for s, k, v in unit_lines(PKG / "pocketarch-base" / "ofono-plinius.conf")}
+    assert base["Service", "StandardError"] == "journal"
+    assert base["Service", "SyslogLevel"] == "notice"
+    assert (CTWO / "ctwo-nicmd-renew").read_text().startswith("#!/bin/sh\n")
+
 
 def modem_start(tmp_path, procs):
     """Runs ctwo-modem-start on a remoteproc tree of {name: state}; returns (code, states)."""

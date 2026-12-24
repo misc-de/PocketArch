@@ -2,7 +2,7 @@
 
 pkgname=ctwo-device
 pkgver=0.1
-pkgrel=25
+pkgrel=26
 pkgdesc="Device configuration for Motorola Edge 50 Ultra (ctwo): binder, vendor nodes, display, boot chain check"
 arch=(aarch64)
 license=(MIT)
@@ -22,7 +22,8 @@ license=(MIT)
 # pocketarch-charge: stop at 80 % and Battery Share through Motorola's charger (from 0.3), which
 #   halium-powershare.rc hands to it; pocketarch-wake: double tap through Motorola's touch driver
 #   (from 0.7); ofono-binder-plugin-ext-qti: VoLTE and SMS over IMS, which ofono-binder.conf
-#   switches on (extPlugin=qti)
+#   switches on (extPlugin=qti); wifi-calling-bridge: calls over the Wi-Fi through Qualcomm's cnd
+#   and IWLAN data service (from 0.1-5), here, so updated phones get it too
 # glib2, libgbinder, systemd-libs: ctwo-display-config, the display services for the light sensor;
 #   sensor-proxy-bridge: what it restarts the sensors HAL for; glib2 and libgbinder also ctwo-netd,
 #   netd's interface for Qualcomm's modem data service
@@ -30,7 +31,7 @@ depends=('pocketarch-base>=0.1' 'pocketarch-bootcheck>=0.2' hybris-gbm 'pocketar
 	'pocketarch-phoc>=0.59.0-39' 'libhybris>=0.1.0.20260624-12' 'pocketarch-torch>=0.5-9'
 	'pocketarch-phosh>=0.59.0-92' 'pocketarch-face>=0.3-16' sm8635-xtra 'pocketarch-charge>=0.3'
 	'pocketarch-wake>=0.7' glib2 libgbinder systemd-libs sensor-proxy-bridge
-	ofono-binder-plugin-ext-qti)
+	ofono-binder-plugin-ext-qti 'wifi-calling-bridge>=0.1-5')
 # The users of its ueventd.rc (aid_system and the others), for health-hal-bridge and the like
 provides=(pocketarch-android-users)
 # One device package per phone: both bring /etc/gbinder.d, phoc.ini and the panel data. Never the
@@ -82,6 +83,8 @@ source=(
 	ctwo-netd.service
 	connectivity-native.c
 	connectivity-native.map
+	ctwo-nicmd-renew
+	ctwo-ofono-nicmd.conf
 	LICENSE
 )
 sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
@@ -127,6 +130,8 @@ sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
             '6e506ac6f36b5174545f307ff0baaeee29da7620aebe0fa05a8dba39e3584e12'
             '163ff55298b8605d5c41a184a58d1ecd8af8cecf7df884f1081971ba95a80d79'
             '54380b1432b727ea3c398f224d12f00761517563fc9c4e3fb8609ced1dac33b2'
+            '47099e1e0991516e1bc9eeb37ba01c135658e5e44186fd05bd97c618ff83b046'
+            '6c596ac2d9cd43060a74e14374d171b460dc561b55fa4d4394bc289afc56f688'
             '1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 build() {
@@ -185,6 +190,10 @@ package() {
 	install -Dm644 ctwo-netd.service -t "$pkgdir/usr/lib/systemd/system"
 	install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
 	ln -s ../ctwo-netd.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
+	# nicmd from boot brings up no data call over the Wi-Fi after oFono's second start: every
+	# start of oFono but the first restarts it (ctwo-nicmd-renew)
+	install -Dm755 ctwo-nicmd-renew -t "$pkgdir/usr/lib/ctwo"
+	install -Dm644 ctwo-ofono-nicmd.conf "$pkgdir/usr/lib/systemd/system/ofono.service.d/ctwo-nicmd.conf"
 	# A file the Android image lacks: merged into its init directory (.halium-overlay-dir), see
 	# halium-netbpfload.rc
 	install -Dm644 halium-netbpfload.rc "$o/system/etc/init/netbpfload.rc"
