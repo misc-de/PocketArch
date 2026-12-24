@@ -1,7 +1,7 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=umtp-responder
-pkgver=1.8.1.r33.ea9d2e5
+pkgver=1.8.1.r54.0641154
 pkgrel=1
 pkgdesc="Lightweight MTP responder for USB gadgets (FunctionFS), file sharing with a computer"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
@@ -13,11 +13,14 @@ license=(GPL-3.0-or-later)
 # Without SYSTEMD=1: it runs as a child of plinius-usb, not as a service of its own.
 # master after 1.8.1, not the release: it fixes MTP path traversal (file names from the computer
 # could leave the shared folder, 2327db5, 96a94ca, 964d736) and runs without POSIX message queues,
-# which the GKI kernel lacks (920df09; our patch for that is no longer needed).
+# which the GKI kernel lacks (920df09; our patch for that is no longer needed). Since 2026-12 it
+# also checks the bounds of what it writes into its replies, against off-by-one, overflow and
+# negative sizes (3e91d9b, 2c9b52b, 36efd1a), and the shared folder on a path component
+# boundary, so that a sibling folder sharing its name as a prefix is not served (da491e1).
 depends=(glibc)
 makedepends=(git)
-# umtprd-1.8.1-29-g85a26f4: a commit hash cannot be moved later
-_commit=ea9d2e5377b10f09e03371ed24e11f4f9c119bdf
+# umtprd-1.8.1-54-g0641154: a commit hash cannot be moved later
+_commit=0641154e1a82514999369c93a8c3756bbe86c5a4
 source=("git+$url.git#commit=$_commit")
 sha256sums=('SKIP')
 
