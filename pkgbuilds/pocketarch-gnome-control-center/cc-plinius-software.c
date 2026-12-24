@@ -1544,6 +1544,25 @@ window_close_request (GtkWindow *window)
 
 static void operation_read_line (Operation *op);
 
+/* pkexec's 127: polkit refused, or found no agent to ask for the PIN; pkexec's own words are in
+ * the log under "Details" */
+static void
+operation_not_authorized (Operation *op)
+{
+    GtkTextIter start, end;
+    g_autofree char *log = NULL;
+
+    gtk_text_buffer_get_bounds (op->log, &start, &end);
+    log = gtk_text_buffer_get_text (op->log, &start, &end, FALSE);
+    if (strstr (log, "No authentication agent found"))
+        operation_finish (op, FALSE, P_("Could not ask for the PIN"),
+                          P_("The phone could not show its PIN prompt, so nothing was changed. Restart the "
+                             "phone, then try again."));
+    else
+        operation_finish (op, FALSE, P_("Not authorized"), P_("See “Details” for more information"));
+    operation_add_done (op);
+}
+
 static void
 operation_exited (GObject *source, GAsyncResult *result, gpointer data)
 {
@@ -1557,11 +1576,20 @@ operation_exited (GObject *source, GAsyncResult *result, gpointer data)
         code = g_subprocess_get_exit_status (op->proc);
     operation_busy = FALSE;
 
-    if (code == EXIT_PKEXEC_DISMISSED || code == EXIT_PKEXEC_NOT_AUTHORIZED) {
+    /* The PIN prompt was cancelled: back to where the operation was started */
+    if (code == EXIT_PKEXEC_DISMISSED) {
         adw_navigation_page_set_can_pop (op->page, TRUE);
         if (nav && adw_navigation_view_get_visible_page (nav) == op->page)
             adw_navigation_view_pop (nav);
         operation_free (op);
+        return;
+    }
+    /* Not authorized, or nobody to ask for the PIN: say so. Going back as for a cancelled prompt
+     * looked as if the button did nothing (Phosh's polkit agent was registered for an SSH login,
+     * pkexec found no agent). Nothing has changed: the pages behind stay. */
+    if (code == EXIT_PKEXEC_NOT_AUTHORIZED) {
+        operation_not_authorized (op);
+        g_object_set_data_full (G_OBJECT (op->page), "plinius-operation", op, (GDestroyNotify) operation_free);
         return;
     }
 

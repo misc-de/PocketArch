@@ -432,6 +432,18 @@ msgstr "Klaar"
 msgid "Could not start"
 msgstr "Kon niet starten"
 
+#: plinius-software
+msgid "Could not ask for the PIN"
+msgstr "Kon niet om de pincode vragen"
+
+#: plinius-software
+msgid "The phone could not show its PIN prompt, so nothing was changed. Restart the phone, then try again."
+msgstr "De telefoon kon de pincodevraag niet tonen, dus er is niets gewijzigd. Start de telefoon opnieuw op en probeer het daarna nog eens."
+
+#: plinius-software
+msgid "Not authorized"
+msgstr "Niet gemachtigd"
+
 #: plinius-software:1280
 msgid "Update the system first"
 msgstr "Werk eerst het systeem bij"

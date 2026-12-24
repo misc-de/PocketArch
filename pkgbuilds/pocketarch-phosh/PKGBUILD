@@ -3,7 +3,7 @@
 
 pkgname=pocketarch-phosh
 pkgver=0.59.0
-pkgrel=99
+pkgrel=100
 pkgdesc="Phosh mobile shell with a restart button, NFC, cast and USB switches and settings for the notch, the app overview and the calendar week"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # Debug symbols in a -debug package (ALARM's makepkg.conf has !debug): perf names Phosh's functions
@@ -242,6 +242,7 @@ source=(
 	0175-lockscreen-Without-an-enrolled-finger-the-unlock-page-is-centered.patch
 	0176-lockscreen-A-tap-on-the-keypad-that-slides-doesn-t-swipe-the-PIN-away.patch
 	0177-aod-The-clock-where-the-lock-screen-has-it.patch
+	0178-shell-The-phone-s-own-session-not-a-login-over-SSH.patch
 	phoc-ini-merge
 )
 sha256sums=('SKIP'
@@ -426,6 +427,7 @@ sha256sums=('SKIP'
 	'401df2ffa0aa15236a94f350293b9f84bf5f502282d555718e05bbe8a23ceec4'
 	'8f6d2ec6630cab83e5400074739145357db8f3f84721b31ef1a810bf01841d41'
 	'189268148d630044f3b14a34cbcdf8347fc3be7d6660b80039dca19606090396'
+	'94c0e1f2d9e04c58caa84c884c1989287c07adb7cf37acac106af73e463a4a92'
 	'f4ee3592e25f6a41fe0f3042097a060c54a09070dd3f6b55edc1905870af3be6')
 
 prepare() {
@@ -883,6 +885,10 @@ prepare() {
 	# Always-on display: the clock and the date where the lock screen shows them, in its sizes;
 	# against burn-in they move up to 24 pixels sideways and 20 up or down around that place
 	patch -d phosh -Np1 -i "$srcdir/0177-aod-The-clock-where-the-lock-screen-has-it.patch"
+	# Session: logind's display session only when it is a local one, else the user's local
+	# session on a seat, never a login over SSH; the polkit agent registers for the same session
+	# as the screen saver and says which (tools/phone-check.py)
+	patch -d phosh -Np1 -i "$srcdir/0178-shell-The-phone-s-own-session-not-a-login-over-SSH.patch"
 	# German: "WiFi" instead of "WLAN" in Phosh's own translation (msgstr lines only)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' phosh/po/de.po
 }

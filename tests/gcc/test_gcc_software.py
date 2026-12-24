@@ -1029,15 +1029,42 @@ def test_a_failed_install_without_internet_says_so(program, gcc_world, phone):
     assert page.has(type="GtkLabel", text="Details")
 
 
-@pytest.mark.parametrize("code", [126, 127])
-def test_dismissed_password_prompt_goes_back(program, gcc_world, phone, code):
+def test_dismissed_password_prompt_goes_back(program, gcc_world, phone):
     maps_catalog(phone)
-    phone.helper(["install", "gnome-maps"], code=code)
+    phone.helper(["install", "gnome-maps"], code=126)
     r = gcc_world.run(program, details_of("Maps") + [
         click(type="GtkButton", text="Install"), wait_for(type="GtkButton", text="Install"), settle(200),
         dump("back")])
     assert r.dump("back").has(type="AdwNavigationPage", text="Maps")
     assert not r.dump("back").has(type="AdwNavigationPage", text="Installing Maps")
+
+
+NO_AGENT = "Error executing command as another user: No authentication agent found."
+NO_PIN = ["Could not ask for the PIN", "The phone could not show its PIN prompt, so nothing was changed. "
+          "Restart the phone, then try again."]
+
+
+@pytest.mark.parametrize("lines, shown", [
+    # Phosh's polkit agent registered for an SSH login: pkexec finds no agent for Settings' session
+    ([NO_AGENT], NO_PIN),
+    (["Error executing command as another user: Not authorized", "", "This incident has been reported."],
+     ["Not authorized", "See “Details” for more information"]),
+])
+def test_a_refused_password_prompt_says_so(program, gcc_world, phone, lines, shown):
+    # pkexec's 127 no longer goes back as if the prompt had been cancelled: that looked as if the
+    # button did nothing
+    maps_catalog(phone)
+    phone.helper(["install", "gnome-maps"], lines=lines, code=127)
+    r = gcc_world.run(program, details_of("Maps") + [
+        click(type="GtkButton", text="Install"), wait_for(type="GtkLabel", text=shown[0]), dump("result"),
+        click(type="GtkButton", text="Done"), settle(200), dump("after")])
+    page = r.dump("result").within(type="AdwNavigationPage", text="Installing Maps")
+    assert [n["text"] for n in page.find(type="GtkLabel")][:2] == shown
+    assert page.has(type="GtkImage", icon="dialog-warning-symbolic", classes=["error"])
+    assert [b["text"] for b in page.find(type="GtkButton") if b.get("text")] == ["Done"]
+    # pkexec's words under Details
+    assert page.has(type="GtkLabel", text="Details")
+    assert not r.dump("after").has(type="AdwNavigationPage", text="Installing Maps")
 
 
 def test_without_pkexec_the_install_cannot_start(program, gcc_world, phone):
@@ -1776,6 +1803,17 @@ def test_update_results(program, gcc_world, phone, code, title, text):
     if text:
         assert shown[1] == text
     assert page.has(type="GtkButton", text="Done")
+
+
+def test_update_now_without_a_pin_prompt_says_so(program, gcc_world, phone):
+    # The case on the phone: "Update Now" showed its page for a moment and went back
+    upgrade(phone, code=127, lines=[NO_AGENT])
+    r = gcc_world.run(program, UPDATE_NOW + [wait_for(type="GtkLabel", text=NO_PIN[0], timeout=10000),
+                                             dump("done")], params=UPDATES)
+    page = r.dump("done").within(type="AdwNavigationPage", text="Updating the system")
+    assert [n["text"] for n in page.find(type="GtkLabel")][:2] == NO_PIN
+    assert page.has(type="GtkButton", text="Done")
+    assert phone.helper_calls() == [["upgrade"]]
 
 
 @pytest.mark.parametrize("state, connectivity, title", [

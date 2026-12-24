@@ -122,7 +122,8 @@ USER_AGENT = "Plinius Arch Linux"
 STALE_DB, STALE_FILE, FLATHUB_IN_USE, NOTHING_TO_DO, ONLY_FLATPAK = 3, 4, 5, 6, 7
 HELD, BUSY, LOW_BATTERY = 8, 9, 10
 REPO_UNVERIFIED = 12
-PKEXEC_CANCELLED = (126, 127)
+# pkexec: the PIN prompt was cancelled; not authorized, or no polkit agent to ask for the PIN
+PKEXEC_DISMISSED, PKEXEC_NOT_AUTHORIZED = 126, 127
 
 
 def load_shown():
@@ -1155,6 +1156,10 @@ class OperationPage(Adw.NavigationPage):
         self.detail.set_text(_("{done} of {total}").format(done=n, total=total) if total else "")
         self.bar.set_fraction(p.fraction())
 
+    def log_text(self):
+        buf = self.log.get_buffer()
+        return buf.get_text(buf.get_start_iter(), buf.get_end_iter(), False)
+
     def finish(self, ok, title, text=""):
         """Show the result; the log stays reachable under "Details" on failure."""
         self.set_can_pop(True)
@@ -1599,9 +1604,16 @@ class Window(Adw.ApplicationWindow):
             proc.wait_finish(result)
             self.busy = False
             code = proc.get_exit_status()
-            if code in PKEXEC_CANCELLED:
+            if code == PKEXEC_DISMISSED:
                 page.set_can_pop(True)
                 self.nav.pop()
+                return
+            # Not authorized, or nobody to ask for the PIN: say so. Going back as for a cancelled
+            # prompt looked as if the button did nothing (Phosh's polkit agent was registered for
+            # an SSH login). Nothing has changed: the pages behind stay.
+            if code == PKEXEC_NOT_AUTHORIZED:
+                self.not_authorized(page)
+                page.add_button(_("Done"), lambda: self.nav.pop_to_tag("main"))
                 return
             # Back leads to the overview; detail pages would show an outdated state after the operation
             self.nav.replace([self.main_page, page])
@@ -1625,6 +1637,17 @@ class Window(Adw.ApplicationWindow):
         page.finish(False, _("Update the system first"),
                     _("The app belongs to a newer state than the installed system."))
         page.add_button(_("Go to Updates"), self.show_updates, "suggested-action")
+
+    @staticmethod
+    def not_authorized(page):
+        """pkexec's 127: polkit refused, or found no agent to ask for the PIN; pkexec's own words
+        are in the log under "Details"."""
+        if "No authentication agent found" in page.log_text():
+            page.finish(False, _("Could not ask for the PIN"),
+                        _("The phone could not show its PIN prompt, so nothing was changed. "
+                          "Restart the phone, then try again."))
+        else:
+            page.finish(False, _("Not authorized"), _("See “Details” for more information"))
 
     def common_failure(self, code, page):
         """Failures any operation can have; True if code is one of them."""

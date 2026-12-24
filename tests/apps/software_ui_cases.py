@@ -511,9 +511,8 @@ def test_operation_page_progress_and_result(mod, ui):
     assert page.bar.get_fraction() == pytest.approx((1 + 4 * 0.5) / 10)
     page.add_line(":: Running post-transaction hooks...")
     assert page.step.get_text() == "Step 4 of 4: Finishing up" and page.detail.get_text() == ""
-    buf = page.log.get_buffer()
-    assert buf.get_text(buf.get_start_iter(), buf.get_end_iter(), False).splitlines()[0] == \
-        "warning: something before the first section"
+    assert page.log_text().splitlines()[0] == "warning: something before the first section"
+    assert page.log_text().endswith(" a-1-aarch64 downloading...\n:: Running post-transaction hooks...\n")
     page.finish(False, "Update failed", "See “Details” for more information")
     assert page.get_can_pop() and page.icon.get_icon_name() == "dialog-warning-symbolic"
     assert page.icon.has_css_class("error") and not page.icon.has_css_class("dim-label")
@@ -609,13 +608,22 @@ def test_install_cancelled_at_the_password_or_not_started(mod, ui):
                     extra="<launchable type='desktop-id'>org.plinius.uitest.Desktop.desktop</launchable>")
     ui.apps = [chat]
     win = ui.window()
-    for code in mod.PKEXEC_CANCELLED:
-        ui.helper(code)
-        catalogs = ui.catalogs
-        win.install(chat)
-        spin(mod, lambda: not win.busy)
-        # The page goes away again, nothing is reloaded
-        assert win.nav.get_visible_page() is win.main_page and ui.catalogs == catalogs
+    ui.helper(mod.PKEXEC_DISMISSED)
+    catalogs = ui.catalogs
+    win.install(chat)
+    spin(mod, lambda: not win.busy)
+    # The page goes away again, nothing is reloaded
+    assert win.nav.get_visible_page() is win.main_page and ui.catalogs == catalogs
+    # No agent to ask for the PIN (pkexec's 127): said on the page, nothing is reloaded either
+    ui.helper(mod.PKEXEC_NOT_AUTHORIZED,
+              b"Error executing command as another user: No authentication agent found.\n")
+    win.install(chat)
+    spin(mod, lambda: not win.busy)
+    page = win.nav.get_visible_page()
+    assert page.status.get_text() == "Could not ask for the PIN" and ui.catalogs == catalogs
+    assert page.details.get_visible() and "No authentication agent found" in page.log_text()
+    button(mod, page, "Done").emit("clicked")
+    assert win.nav.get_visible_page() is win.main_page
     # Rated for large screens: not added to Phosh's mobile filter
     settings = mod.Gio.Settings.new("mobi.phosh.shell")
     settings.reset("force-adaptive")

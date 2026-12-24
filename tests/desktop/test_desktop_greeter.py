@@ -3448,3 +3448,34 @@ def test_step_dots_are_below_the_camera(mod):
     assert mod.STEP_DOTS_TOP >= depth / scale + 4
     assert min(mod.COLUMN_TOP_FIRST, mod.COLUMN_TOP_SETUP) >= mod.STEP_DOTS_TOP + 8
     assert "set_margin_top(STEP_DOTS_TOP)" in pathlib.Path(mod.__file__).read_text()
+
+
+def unit_sections(text):
+    """The keys of a systemd unit file per section, repeated keys in order."""
+    sections, current = {}, None
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("["):
+            current = sections.setdefault(line.strip("[]"), [])
+        else:
+            current.append(tuple(part.strip() for part in line.split("=", 1)))
+    return sections
+
+
+def test_greetd_sessions_are_wayland_sessions_from_their_start():
+    """greetd names no session type, so pam_systemd made each greetd session a tty; a tty session
+    does not take logind's display from an older one (an SSH login), and Phosh's polkit agent went
+    to the SSH session after a restart of greetd. pam_systemd also reads XDG_SESSION_TYPE from the
+    environment of the process that opens the session: greetd's worker, forked and exec'd by
+    greetd, has the unit's environment."""
+    dropin = GREETER / "greetd-plinius-greeter.conf"
+    service = unit_sections(dropin.read_text())["Service"]
+    assert ("Environment", "XDG_SESSION_TYPE=wayland") in service
+    # Still greetd through plinius-greeter-config, which execs greetd (environment kept)
+    assert service[-3:-1] == [("ExecStart", ""),
+                              ("ExecStart", "/usr/lib/plinius-greeter/plinius-greeter-config greetd")]
+    pkgbuild = (GREETER / "PKGBUILD").read_text()
+    assert ('install -Dm644 greetd-plinius-greeter.conf '
+            '"$pkgdir/usr/lib/systemd/system/greetd.service.d/plinius-greeter.conf"') in pkgbuild

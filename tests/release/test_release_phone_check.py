@@ -71,6 +71,10 @@ Number of normal camera devices: 2
 
 GSM_AUTO = "802-11-wireless:yes\ngsm:yes\n"
 
+# Phosh's journal (journalctl -o cat) with its agent's line (pocketarch-phosh 0178)
+PHOSH_LOG = ("gvc_mixer_stream_get_port: assertion 'stream->priv->ports != NULL' failed\n"
+             "Authentication agent registered for session 14\n")
+
 # VK_PROBE's answers as measured on the phone (hybris-vulkan 0.2), and from a desktop's llvmpipe
 VK_ANSWER = {"devices": [{"name": "Mali-G615 MC2", "type": 1, "api": "1.3.247"}]}
 LLVMPIPE = {"name": "llvmpipe (LLVM 21.1.0, 128 bits)", "type": 4, "api": "1.4.318"}
@@ -152,7 +156,17 @@ class FakePhone:
                                              " - #0: right-thumb\n - #1: right-index-finger\n"),
             ("timedatectl",): (0, "yes\n"),
             ("gsettings", "get", "org.plinius.dictate", "enabled"): (0, "true\n"),
+            ("loginctl", "show-user", "plinius", "-p", "Display", "--value"): (0, "14\n"),
+            ("pgrep", "-u", "plinius", "-x", "phosh"): (0, "14881\n"),
+            ("journalctl", "-b", "_PID=14881"): (0, PHOSH_LOG),
         }
+        # logind's sessions as the phone had them: 14 from greetd, 7 a login over SSH
+        self.sessions = {"14": {"Remote": "no", "Seat": "seat0", "Type": "wayland"},
+                         "7": {"Remote": "yes", "Seat": "", "Type": "tty"}}
+        for sid, props in self.sessions.items():
+            for p, value in props.items():
+                self.answers[("loginctl", "show-session", sid, "-p", p, "--value")] = \
+                    (0, value + "\n")
         self.gl = {"es": (0, probe_out(GLES_ANSWER)), "gl": (0, probe_out(GL4ES_ANSWER))}
         self.vk = (0, probe_out(VK_ANSWER))
         gl4es = tmp_path / "usr/lib/gl4es"
@@ -271,6 +285,7 @@ def test_healthy_phone_passes_every_check(pc, phone):
     assert by_name["display"]["message"] == "touchscreen (fts_ts), backlight 82/259"
     assert by_name["torch"]["message"] == "torch LED with 10 levels"
     assert by_name["keyboard"]["message"] == "keyboard running, microphone key on"
+    assert by_name["polkit"]["message"] == "PIN prompt in display session 14 (seat0, wayland)"
     assert by_name["android"]["message"] == \
         "the update channel has Android 16 (LineageOS 23.2), version 23.2-20261130.1953"
     assert by_name["opengl"]["message"] == "OpenGL ES 3.2 on Mali-G615 MC2, OpenGL 2.1 through " \
@@ -1216,6 +1231,79 @@ def test_keyboard_and_its_microphone_key(pc, phone, tmp_path):
     assert pc.check_keyboard(phone) == ("fail", "on-screen keyboard not running (stevia, sm.puri.OSK0)")
     phone.user = ""
     assert pc.check_keyboard(phone) == ("skip", "no graphical session")
+
+
+DISPLAY = ("loginctl", "show-user", "plinius", "-p", "Display", "--value")
+PHOSH_JOURNAL = ("journalctl", "-b", "_PID=14881")
+
+
+def test_pin_prompt_in_the_display_session(pc, phone):
+    assert pc.check_polkit(phone) == ("ok", "PIN prompt in display session 14 (seat0, wayland)")
+    # Only Phosh's own lines of this boot, and nothing that could show a prompt
+    assert ("journalctl", "-b", "_PID=14881", "-o", "cat", "--no-pager") in phone.commands(
+        "journalctl")
+    assert not phone.commands("pkexec") and not phone.commands("pkcheck")
+
+
+def test_pin_prompt_with_a_login_over_ssh_as_display_session(pc, phone):
+    """23.12.: greetd restarted, its session a tty one, the SSH login stayed the display session"""
+    phone.answers[DISPLAY] = (0, "7\n")
+    assert pc.check_polkit(phone) == (
+        "fail", "logind's display session 7 is a login over SSH: no PIN prompt for apps "
+                "(restart the phone)")
+
+
+def test_pin_prompt_with_a_display_session_off_any_seat(pc, phone):
+    phone.answers[("loginctl", "show-session", "14", "-p", "Seat", "--value")] = (0, "\n")
+    assert pc.check_polkit(phone) == (
+        "fail", "logind's display session 14 is not on a seat: no PIN prompt for apps "
+                "(restart the phone)")
+    phone.answers[("loginctl", "show-session", "14", "-p", "Remote", "--value")] = (1, "")
+    assert pc.check_polkit(phone)[1].startswith("logind's display session 14 is not on a seat")
+
+
+@pytest.mark.parametrize("answer", [(0, "\n"), (1, "")])
+def test_pin_prompt_without_a_display_session(pc, phone, answer):
+    phone.answers[DISPLAY] = answer
+    assert pc.check_polkit(phone) == (
+        "fail", "logind has no display session for plinius: no PIN prompt for apps")
+
+
+def test_pin_prompt_left_in_the_session_phosh_started_in(pc, phone):
+    """24.12.: Phosh registered for session 7, display session 14 since: pkexec exited 127"""
+    phone.answers[PHOSH_JOURNAL] = (0, "Authentication agent registered for session 7\n")
+    assert pc.check_polkit(phone) == (
+        "fail", "Phosh's PIN prompt is in session 7, polkit asks in display session 14 "
+                "(seat0, wayland): no PIN prompt for apps (restart the phone)")
+
+
+def test_pin_prompt_that_failed_to_register(pc, phone):
+    phone.answers[PHOSH_JOURNAL] = (0, "Auth agent failed to register: An authentication agent "
+                                       "already exists for the given subject\n")
+    assert pc.check_polkit(phone) == (
+        "fail", "Phosh's PIN prompt did not register: An authentication agent already exists "
+                "for the given subject")
+    # What Phosh logged last counts
+    phone.answers[PHOSH_JOURNAL] = (0, "Auth agent failed to register: timeout\n" + PHOSH_LOG)
+    assert pc.check_polkit(phone)[0] == "ok"
+
+
+@pytest.mark.parametrize("answer", [(0, "gvc_mixer_stream_get_port: assertion failed\n"),
+                                    (1, "Authentication agent registered for session 14\n")])
+def test_pin_prompt_phosh_does_not_tell(pc, phone, answer):
+    """A Phosh before 0178, or a journal that cannot be read: only the display session counts"""
+    phone.answers[PHOSH_JOURNAL] = answer
+    assert pc.check_polkit(phone) == (
+        "warn", "display session 14 (seat0, wayland); Phosh did not log where its PIN prompt is")
+
+
+def test_pin_prompt_without_phosh_or_session(pc, phone):
+    phone.answers[("loginctl", "show-session", "14", "-p", "Type", "--value")] = (1, "")
+    phone.answers[("pgrep", "-u", "plinius", "-x", "phosh")] = (1, "")
+    assert pc.check_polkit(phone) == (
+        "fail", "Phosh is not running: no PIN prompt in display session 14 (seat0, no type)")
+    phone.user = ""
+    assert pc.check_polkit(phone) == ("skip", "no graphical session")
 
 
 @pytest.mark.parametrize("answer, expected", [

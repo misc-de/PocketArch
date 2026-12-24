@@ -1,0 +1,172 @@
+From 9c3584e06f612d3efe461e95e652465ba275aa79 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 10:49:24 +0100
+Subject: [PATCH] shell: The phone's own session, not a login over SSH
+
+Phosh runs in a user unit, outside of any session, and took logind's
+display session as its own. That can be a login over SSH: a session
+that starts as a tty does not take the display from an older tty
+session, not even when it turns into a Wayland session later. After a
+restart of greetd with PhoneBridge's SSH login open, the polkit agent
+was registered for the SSH session: pkexec from Settings found no
+agent ("No authentication agent found") and Update Now did nothing.
+The screen saver locked, inhibited and set the locked hint for that
+session too.
+
+logind's pick is taken when it is a local session on a seat; else the
+user's local session that fits best (on a seat, graphical, active).
+Only without any local session logind's pick stays. The polkit agent
+registers for the same session as the screen saver and says which.
+---
+ src/polkit-auth-agent.c | 21 ++++++++++---
+ src/util.c              | 67 +++++++++++++++++++++++++++++++++++++++--
+ 2 files changed, 80 insertions(+), 8 deletions(-)
+
+diff --git a/src/polkit-auth-agent.c b/src/polkit-auth-agent.c
+index b8ea178a..f97865d3 100644
+--- a/src/polkit-auth-agent.c
++++ b/src/polkit-auth-agent.c
+@@ -13,6 +13,7 @@
+ #include "polkit-auth-agent.h"
+ #include "polkit-auth-prompt.h"
+ #include "shell-priv.h"
++#include "util.h"
+ 
+ #include <sys/types.h>
+ #include <pwd.h>
+@@ -78,10 +79,16 @@ agent_register_thread (GTask        *task,
+   gpointer handle;
+   GError *err = NULL;
+   g_autoptr (PolkitSubject) subject = NULL;
++  g_autofree char *session_id = NULL;
+ 
+-  subject = polkit_unix_session_new_for_process_sync (getpid (),
+-                                                      cancellable,
+-                                                      &err);
++  /* The shell's own session, the same as the screen saver's: logind's display session only
++   * when it is a local one, never a login over SSH (phosh_find_systemd_session) */
++  if (phosh_find_systemd_session (&session_id))
++    subject = polkit_unix_session_new (session_id);
++  else
++    subject = polkit_unix_session_new_for_process_sync (getpid (),
++                                                        cancellable,
++                                                        &err);
+   if (subject == NULL) {
+     if (g_str_has_prefix (err->message, "No session for pid"))
+       g_message ("PolKit failed to properly get our session: %s", err->message);
+@@ -99,10 +106,14 @@ agent_register_thread (GTask        *task,
+                                            cancellable,
+                                            &err);
+ 
+-  if (handle)
++  if (handle) {
++    /* tools/phone-check.py compares it with logind's display session */
++    g_message ("Authentication agent registered for session %s",
++               polkit_unix_session_get_session_id (POLKIT_UNIX_SESSION (subject)));
+     g_task_return_pointer (task, handle, polkit_agent_listener_unregister);
+-  else
++  } else {
+     g_task_return_error (task, err);
++  }
+ 
+ }
+ 
+diff --git a/src/util.c b/src/util.c
+index bdd405c2..2cbe5cb8 100644
+--- a/src/util.c
++++ b/src/util.c
+@@ -171,11 +171,47 @@ phosh_strip_suffix_from_app_id (const char *app_id)
+ }
+ 
+ 
++/* Plinius session pick: Phosh runs in a user unit, outside of any session, and took logind's
++ * display session as its own. That can be a login over SSH: a session that starts as a tty does
++ * not take the display from an older tty session, not even when it becomes a Wayland session
++ * later. Bound to such a session the polkit agent never got the apps' requests (pkexec found no
++ * agent) and the screen saver locked and inhibited for the wrong session. Phosh belongs to the
++ * user's local session on a seat.
++ *
++ * How well @session fits as the shell's session: 0 if it cannot be it (a login over the network,
++ * a session without a seat such as SSH or the user's manager, one that is closing), more the
++ * better it fits (graphical, active). */
++static int
++plinius_session_fit (const char *session)
++{
++  g_autofree char *seat = NULL;
++  g_autofree char *state = NULL;
++  g_autofree char *type = NULL;
++  int fit = 1;
++
++  if (sd_session_is_remote (session) != 0)
++    return 0;
++  if (sd_session_get_seat (session, &seat) < 0 || seat == NULL || seat[0] == '\0')
++    return 0;
++  if (sd_session_get_state (session, &state) >= 0 && g_strcmp0 (state, "closing") == 0)
++    return 0;
++
++  if (sd_session_get_type (session, &type) >= 0 &&
++      (g_strcmp0 (type, "wayland") == 0 || g_strcmp0 (type, "x11") == 0))
++    fit += 2;
++  if (sd_session_is_active (session) > 0)
++    fit += 1;
++
++  return fit;
++}
++
++
+ gboolean
+ phosh_find_systemd_session (char **session_id)
+ {
+   g_autofree char *session = NULL;
+-  int r;
++  g_auto (GStrv) sessions = NULL;
++  int r, best = 0;
+ 
+   g_return_val_if_fail (session_id != NULL && *session_id == NULL, FALSE);
+ 
+@@ -185,15 +221,40 @@ phosh_find_systemd_session (char **session_id)
+     return TRUE;
+   }
+ 
+-  /* Not in a system session, so let logind make a pick */
++  /* Not in a system session, so let logind make a pick: if it is a local one */
+   r = sd_uid_get_display(getuid(), &session);
+-  if (r == 0) {
++  if (r == 0 && plinius_session_fit (session) > 0) {
++    *session_id = g_steal_pointer (&session);
++    return TRUE;
++  }
++
++  /* Else the user's local session that fits best */
++  if (sd_uid_get_sessions (getuid (), 0, &sessions) > 0 && sessions) {
++    for (int i = 0; sessions[i]; i++) {
++      int fit = plinius_session_fit (sessions[i]);
++
++      if (fit > best) {
++        best = fit;
++        g_free (*session_id);
++        *session_id = g_strdup (sessions[i]);
++      }
++    }
++  }
++  if (*session_id) {
++    g_message ("Session %s instead of logind's display session %s", *session_id,
++               session ? session : "(none)");
++    return TRUE;
++  }
++
++  /* No local session: logind's pick after all */
++  if (session) {
+     *session_id = g_steal_pointer (&session);
+     return TRUE;
+   }
+ 
+   return FALSE;
+ }
++/* Plinius session pick end */
+ 
+ /**
+  * phosh_async_error_warn:
+-- 
+2.56.1
+

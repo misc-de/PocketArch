@@ -6,7 +6,8 @@ a modem in ModemManager, wlan0, hci0. This tool asks whether the functions work:
 registered on a network, can calls ring and SMS go out, does mobile data reach the internet, does
 a Wi-Fi and a Bluetooth scan see anything, does the GPS receiver hear satellites, do the sensors,
 cameras, audio nodes, battery, fingerprint reader, NFC, torch and vibration motor answer, is the
-on-screen keyboard there with its microphone key, do OpenGL ES, gl4es and Vulkan reach the GPU
+on-screen keyboard there with its microphone key, is Phosh's PIN prompt (the polkit agent) in
+the session polkit asks for the apps' approvals, do OpenGL ES, gl4es and Vulkan reach the GPU
 (drawn off screen, nothing appears), does the update channel have the Android image that
 Settings sets Android up from.
 
@@ -975,6 +976,48 @@ def check_keyboard(phone):
     return OK, "keyboard running, microphone key on"
 
 
+# What Phosh logs when its polkit agent registers, or fails to (pocketarch-phosh 0178)
+AGENT_EVENT = re.compile(r"Authentication agent registered for session (\S+)"
+                         r"|Auth agent failed to register: ([^\n]*)")
+
+
+def check_polkit(phone):
+    """The PIN prompt for updates and settings: polkit takes an app of the user's units for
+    logind's display session and asks the agent registered there. A login over SSH as display
+    session, or Phosh's agent in another session, leaves Settings' "Update Now" without one
+    (pkexec: No authentication agent found)."""
+    if not phone.user:
+        return SKIP, "no graphical session"
+    rc, out = phone.run(["loginctl", "show-user", phone.user, "-p", "Display", "--value"])
+    display = out.strip() if rc == 0 else ""
+    if not display:
+        return FAIL, f"logind has no display session for {phone.user}: no PIN prompt for apps"
+    props = {}
+    for p in ("Remote", "Seat", "Type"):
+        rc, val = phone.run(["loginctl", "show-session", display, "-p", p, "--value"])
+        props[p] = val.strip() if rc == 0 else ""
+    if props["Remote"] != "no" or not props["Seat"]:
+        what = "a login over SSH" if props["Remote"] == "yes" else "not on a seat"
+        return FAIL, (f"logind's display session {display} is {what}: no PIN prompt for apps "
+                      "(restart the phone)")
+    where = f"display session {display} ({props['Seat']}, {props['Type'] or 'no type'})"
+    rc, out = phone.run(["pgrep", "-u", phone.user, "-x", "phosh"])
+    pid = out.split()[0] if rc == 0 and out.split() else ""
+    if not pid:
+        return FAIL, f"Phosh is not running: no PIN prompt in {where}"
+    rc, log = phone.run(["journalctl", "-b", f"_PID={pid}", "-o", "cat", "--no-pager"])
+    events = AGENT_EVENT.findall(log if rc == 0 else "")
+    if not events:
+        return WARN, f"{where}; Phosh did not log where its PIN prompt is"
+    session, error = events[-1]
+    if error:
+        return FAIL, f"Phosh's PIN prompt did not register: {error}"
+    if session != display:
+        return FAIL, (f"Phosh's PIN prompt is in session {session}, polkit asks in {where}: "
+                      "no PIN prompt for apps (restart the phone)")
+    return OK, f"PIN prompt in {where}"
+
+
 def check_time(phone):
     rc, out = phone.run(["timedatectl", "show", "-p", "NTPSynchronized", "--value"])
     if out.strip() == "yes":
@@ -1059,6 +1102,7 @@ CHECKS = [
     ("torch", "Torch", check_torch, "LED, plinius-torch"),
     ("vibration", "Vibration", check_vibration, "motor, feedbackd"),
     ("keyboard", "Keyboard", check_keyboard, "on-screen keyboard, microphone key, speech model"),
+    ("polkit", "PIN prompt", check_polkit, "Phosh's polkit agent in logind's display session"),
     ("android", "Android", check_android, "the update channel's Android image"),
     ("time", "Clock", check_time, "network time"),
     ("storage", "Storage", check_storage, "free space on / and /home"),

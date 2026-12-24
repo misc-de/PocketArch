@@ -11,6 +11,7 @@
 import builtins
 import datetime
 import json
+import locale
 import os
 import re
 import shutil
@@ -32,10 +33,16 @@ needs_vercmp = pytest.mark.skipif(shutil.which("vercmp") is None, reason="no ver
 @pytest.fixture(scope="module")
 def mod():
     pytest.importorskip("gi")
+    saved = locale.setlocale(locale.LC_ALL)
     try:
         return load_script(SCRIPT)
     except (ImportError, ValueError) as e:  # a GTK 4 / libadwaita / AppStream typelib missing
         pytest.skip(f"plinius-software cannot be imported here: {e}")
+    finally:
+        # Importing it sets the locale of the environment; a module fixture comes before the
+        # tests' own _keep_locale, so without this the PC's (strftime's %p empty in a German
+        # one) would stay for every later test file of the group
+        locale.setlocale(locale.LC_ALL, saved)
 
 
 @pytest.fixture
@@ -1353,6 +1360,100 @@ def test_launch_of_an_app_without_a_launcher_does_nothing(mod, monkeypatch):
     assert started == []
     mod.launch(mod.App(cpt, mod.FLATPAK, "app/org.a.Real/aarch64/stable", "", None, True))
     assert started == [["flatpak", "run", "org.a.Real"]]
+
+
+class OperationStub(Page):
+    """Stands in for OperationPage: keeps the lines of the log."""
+
+    def __init__(self, title, steps):
+        super().__init__()
+        self.title, self.lines, self.can_pop = title, [], None
+
+    def add_line(self, line):
+        self.lines.append(line)
+
+    def log_text(self):
+        return "".join(line + "\n" for line in self.lines)
+
+    def set_can_pop(self, value):
+        self.can_pop = value
+
+
+@pytest.fixture
+def helper_run(mod, monkeypatch):
+    """run_helper with pkexec played: its lines, then its exit code."""
+    def run(code, lines=()):
+        class Proc:
+            def get_stdout_pipe(self):
+                return "pipe"
+
+            def wait_async(self, _cancellable, callback):
+                callback(self, "result")
+
+            def wait_finish(self, _result):
+                return True
+
+            def get_exit_status(self):
+                return code
+
+        class Stream:
+            left = [*lines, None]
+
+            def read_line_async(self, _priority, _cancellable, callback):
+                callback(self, "result")
+
+            def read_line_finish_utf8(self, _result):
+                return self.left.pop(0), 0
+
+        argv, done = [], []
+        monkeypatch.setattr(mod, "Gio", Proxy(mod.Gio, Subprocess=types.SimpleNamespace(
+            new=lambda a, flags: argv.append(a) or Proc()), DataInputStream=types.SimpleNamespace(
+            new=lambda pipe: Stream())))
+        monkeypatch.setattr(mod, "OperationPage", OperationStub)
+        win = types.SimpleNamespace(nav=Recorder(), main_page="main", busy=False, reload=lambda: done.append("reload"),
+                                    not_authorized=mod.Window.not_authorized)
+        mod.Window.run_helper(win, ["upgrade"], "Updating the system", [],
+                              lambda c, page: done.append(c) or False)
+        page = next(c[1] for c in win.nav.calls if c[0] == "push")
+        return win, page, done, argv
+    return run
+
+
+def test_a_cancelled_pin_prompt_goes_back(mod, helper_run):
+    win, page, done, argv = helper_run(mod.PKEXEC_DISMISSED)
+    assert argv == [["pkexec", mod.HELPER, "upgrade"]]
+    assert page.can_pop is True and ("pop",) in win.nav.calls
+    assert done == [] and page.finished is None and not win.busy
+
+
+@pytest.mark.parametrize("lines, title, text", [
+    # Phosh's polkit agent registered for an SSH login: pkexec finds no agent for the app's session
+    (["Error executing command as another user: No authentication agent found."],
+     "Could not ask for the PIN", "The phone could not show its PIN prompt, so nothing was changed. "
+     "Restart the phone, then try again."),
+    (["Error executing command as another user: Not authorized", "", "This incident has been reported."],
+     "Not authorized", "See “Details” for more information"),
+])
+def test_a_refused_pin_prompt_says_so(mod, helper_run, lines, title, text):
+    # pkexec's 127 no longer goes back as if the prompt had been cancelled: that looked as if
+    # "Update Now" did nothing
+    win, page, done, _argv = helper_run(mod.PKEXEC_NOT_AUTHORIZED, lines)
+    assert page.finished == (False, title, text)
+    assert page.lines == lines
+    assert [label for label, _cb in page.buttons] == ["Done"]
+    # Nothing has changed: no result of the operation, the pages behind stay
+    assert done == [] and ("pop",) not in win.nav.calls
+    assert not any(c[0] == "replace" for c in win.nav.calls)
+    page.buttons[0][1]()
+    assert win.nav.calls[-1] == ("pop_to_tag", "main")
+
+
+def test_an_operation_reports_its_result(mod, helper_run):
+    win, page, done, _argv = helper_run(0, [":: Starting full system upgrade..."])
+    assert page.lines == [":: Starting full system upgrade..."]
+    assert done == [0, "reload"]
+    assert ("replace", ["main", page]) in win.nav.calls
+    assert [label for label, _cb in page.buttons] == ["Done"]
 
 
 def test_progress_hook_lines_without_a_counter(mod):

@@ -2117,6 +2117,14 @@ msgstr "Details"
 msgid "Could not start"
 msgstr "Konnte nicht starten"
 
+#: cc-plinius-software.c
+msgid "Could not ask for the PIN"
+msgstr "PIN konnte nicht abgefragt werden"
+
+#: cc-plinius-software.c
+msgid "The phone could not show its PIN prompt, so nothing was changed. Restart the phone, then try again."
+msgstr "Das Telefon konnte die PIN-Abfrage nicht anzeigen, daher wurde nichts geändert. Starte das Telefon neu und versuche es dann noch einmal."
+
 #: cc-plinius-software.c:1569
 msgid "{name} is installed"
 msgstr "{name} ist installiert"

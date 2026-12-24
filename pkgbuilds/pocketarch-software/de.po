@@ -434,6 +434,18 @@ msgstr "Fertig"
 msgid "Could not start"
 msgstr "Konnte nicht starten"
 
+#: plinius-software
+msgid "Could not ask for the PIN"
+msgstr "PIN konnte nicht abgefragt werden"
+
+#: plinius-software
+msgid "The phone could not show its PIN prompt, so nothing was changed. Restart the phone, then try again."
+msgstr "Das Telefon konnte die PIN-Abfrage nicht anzeigen, daher wurde nichts geändert. Starte das Telefon neu und versuche es dann noch einmal."
+
+#: plinius-software
+msgid "Not authorized"
+msgstr "Nicht berechtigt"
+
 #: plinius-software:1280
 msgid "Update the system first"
 msgstr "Erst das System aktualisieren"

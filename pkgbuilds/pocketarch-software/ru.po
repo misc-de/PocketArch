@@ -436,6 +436,18 @@ msgstr "Готово"
 msgid "Could not start"
 msgstr "Не удалось запустить"
 
+#: plinius-software
+msgid "Could not ask for the PIN"
+msgstr "Не удалось запросить PIN-код"
+
+#: plinius-software
+msgid "The phone could not show its PIN prompt, so nothing was changed. Restart the phone, then try again."
+msgstr "Телефон не смог показать запрос PIN-кода, поэтому ничего не изменено. Перезапустите телефон, затем повторите попытку."
+
+#: plinius-software
+msgid "Not authorized"
+msgstr "Нет прав"
+
 #: plinius-software:1280
 msgid "Update the system first"
 msgstr "Сначала обновите систему"

@@ -5198,7 +5198,8 @@ RESTARTER = "/usr/lib/plinius-software/plinius-restart"
 RESTART_RESULT = "/run/plinius-pkg/restart.json"  # what plinius-pkg upgrade found needs a restart
 UPDATE_CHECK_TIMEOUT = 180  # seconds for the check; the button ends it earlier
 UPDATE_NAMES = 6  # updates named at most; more are counted
-PKEXEC_CANCELLED = (126, 127)  # the PIN was not given
+# pkexec: the PIN prompt was cancelled; not authorized, or no polkit agent to ask for the PIN
+PKEXEC_DISMISSED, PKEXEC_NOT_AUTHORIZED = 126, 127
 UPDATE = {"running": False, "level": None, "apps": [], "proc": None}  # an installation under way (its pkexec), the
 # restart the last one needs
 # "Updates abbrechen", "Brich die Installation ab": while pkexec waits for the PIN it is still the user's process, and
@@ -5498,9 +5499,22 @@ def upgrade_done(code, f, lang):
         return  # "Abgebrochen" was said when it was asked for
     if code in (0, 7, 13):  # system packages, only Flatpak apps, only Android's image
         return installed(f, lang)
-    if code in PKEXEC_CANCELLED:
+    if code == PKEXEC_DISMISSED:
         text = P(lang, f, de="Abgebrochen, es wurde nichts installiert.", en="Cancelled, nothing was installed.",
                  fr="Annulé, rien n'a été installé.", es="Cancelado, no se ha instalado nada.")
+    elif code == PKEXEC_NOT_AUTHORIZED:
+        # Not "Cancelled": nobody was asked (Phosh's polkit agent was registered for an SSH login)
+        text = P(lang, f, de=("Ich konnte nicht nach der PIN fragen, es wurde nichts installiert. Starten Sie das "
+                              "Telefon neu und versuchen Sie es dann noch einmal.",
+                              "Ich konnte nicht nach der PIN fragen, es wurde nichts installiert. Starte das Telefon "
+                              "neu und versuche es dann noch einmal."),
+                 en="I couldn't ask for the PIN, so nothing was installed. Restart the phone, then try again.",
+                 fr="Je n'ai pas pu demander le code PIN, rien n'a été installé. Redémarrez le téléphone, puis "
+                    "réessayez.",
+                 es=("No he podido pedir el PIN, no se ha instalado nada. Reinicie el teléfono y vuelva a "
+                     "intentarlo.",
+                     "No he podido pedir el PIN, no se ha instalado nada. Reinicia el teléfono y vuelve a "
+                     "intentarlo."))
     elif code == 6:
         text = P(lang, f, de=("Es gab nichts zu installieren.", "Da war nichts zu installieren."),
                  en="There was nothing to install.", fr="Il n'y avait rien à installer.", es="No había nada que instalar.")

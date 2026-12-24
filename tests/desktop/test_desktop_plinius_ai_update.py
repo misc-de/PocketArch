@@ -592,7 +592,13 @@ def test_no_pkexec(ai, pkexec):
 
 @pytest.mark.parametrize("code, lang, said", [
     (126, "de", "Abgebrochen, es wurde nichts installiert."),
-    (127, "en", "Cancelled, nothing was installed."),
+    # 127: nobody was asked for the PIN (no polkit agent for the session), not "Cancelled"
+    (127, "en", "I couldn't ask for the PIN, so nothing was installed. Restart the phone, then try again."),
+    (127, "de", "Ich konnte nicht nach der PIN fragen, es wurde nichts installiert. Starte das Telefon neu und "
+     "versuche es dann noch einmal."),
+    (127, "fr", "Je n'ai pas pu demander le code PIN, rien n'a été installé. Redémarrez le téléphone, puis "
+     "réessayez."),
+    (127, "es", "No he podido pedir el PIN, no se ha instalado nada. Reinicia el teléfono y vuelve a intentarlo."),
     (6, "de", "Da war nichts zu installieren."),
     (6, "fr", "Il n'y avait rien à installer."),
     (9, "de", "Da läuft schon eine Installation."),
@@ -607,6 +613,13 @@ def test_an_upgrade_that_did_not_install(ai, spoken, code, lang, said):
     ai.UPDATE["running"] = True
     ai.upgrade_done(code, False, lang)
     assert spoken.said == [(said, None)] and not ai.UPDATE["running"]
+
+
+def test_no_pin_prompt_said_formally(ai, spoken):
+    ai.UPDATE["running"] = True
+    ai.upgrade_done(127, True, "de")
+    assert spoken.said == [("Ich konnte nicht nach der PIN fragen, es wurde nichts installiert. Starten Sie das "
+                            "Telefon neu und versuchen Sie es dann noch einmal.", None)]
 
 
 @pytest.fixture
