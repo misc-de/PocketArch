@@ -30,7 +30,7 @@ DEVICE=ansuz image/mkimage.sh -a ... -P -k ...
 | `ut-build.sha256` | the pinned Ubuntu Touch build with the Android and boot images (`tools/ut-fetch.sh`) |
 | `boot-files.sha256` | the pinned kernel and ramdisks taken from it (`tools/boot-files.sh`) |
 | `fallback-kernel.sha256` | the older kernel package a new system keeps as its fallback |
-| `firmware.sha256` | for a phone without an Ubuntu Touch build: the manufacturer's firmware its boot images and its kernel's module interface come from; `tools/halium-fetch.sh` fetches the Android system and Halium's start ramdisk, `tools/firmware-boot-files.sh` makes the boot images from both |
+| `firmware.sha256` | for a phone without an Ubuntu Touch build: the manufacturer's firmware its boot images and its kernel's module interface come from; `tools/halium-fetch.sh` fetches the Android system and Halium's start ramdisk, `tools/firmware-boot-files.sh` makes the boot images from both; `vendor_a.img` and `vendor_dlkm_a.img` give the password prompt the files its device package names (`tools/crypt-ramdisk.sh`) |
 
 | Variable of `device.conf` | Meaning |
 |---|---|

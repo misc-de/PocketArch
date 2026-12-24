@@ -1,0 +1,82 @@
+From 4aa39579364f9482d7e5b8f208d44742e739eb9e Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 23:06:10 +0100
+Subject: [PATCH] fix(drm): a display connector before a writeback or virtual
+ one
+
+drm_find_connector() took the first connected connector with modes. Qualcomm's
+SDE driver reports its writeback connectors (Virtual-1, Virtual-2) as connected
+at all times and lists them before the panel (DSI-1): the display then got the
+writeback connector, whose atomic check fails without an output framebuffer,
+and the panel showed nothing.
+
+Look for a connected connector that drives a display first, and only then take
+any connected one, as before: virtio-gpu has nothing but virtual connectors. A
+connector asked for by its id is taken whatever its type.
+---
+ src/drivers/display/drm/lv_linux_drm.c | 22 +++++++++++++++++++---
+ 1 file changed, 19 insertions(+), 3 deletions(-)
+
+diff --git a/src/drivers/display/drm/lv_linux_drm.c b/src/drivers/display/drm/lv_linux_drm.c
+index 2a6ca6ed0b..f50f69500d 100644
+--- a/src/drivers/display/drm/lv_linux_drm.c
++++ b/src/drivers/display/drm/lv_linux_drm.c
+@@ -99,6 +99,7 @@ static int drm_add_crtc_property(drm_dev_t * drm_dev, const char * name, uint64_
+ static int drm_add_conn_property(drm_dev_t * drm_dev, const char * name, uint64_t value);
+ static int find_plane(drm_dev_t * drm_dev, unsigned int fourcc, uint32_t * plane_id, uint32_t crtc_id,
+                       uint32_t crtc_idx);
++static bool drm_is_display_connector(const drmModeConnector * conn);
+ static int drm_find_connector(drm_dev_t * drm_dev, int64_t connector_id);
+ static int drm_open(const char * path);
+ static int drm_setup(drm_dev_t * drm_dev, const char * device_path, int64_t connector_id, unsigned int fourcc);
+@@ -549,12 +550,25 @@ out:
+     return ret;
+ }
+ 
++/* A connector that drives a display, not a writeback or virtual one. Some drivers report those as
++ * connected all the time and list them first (Qualcomm's SDE: Virtual-1 before DSI-1), but nothing
++ * shows what is drawn into them. */
++static bool drm_is_display_connector(const drmModeConnector * conn)
++{
++#ifdef DRM_MODE_CONNECTOR_WRITEBACK
++    if(conn->connector_type == DRM_MODE_CONNECTOR_WRITEBACK)
++        return false;
++#endif
++    return conn->connector_type != DRM_MODE_CONNECTOR_VIRTUAL;
++}
++
+ static int drm_find_connector(drm_dev_t * drm_dev, int64_t connector_id)
+ {
+     drmModeConnector * conn = NULL;
+     drmModeEncoder * enc = NULL;
+     drmModeRes * res;
+     int i;
++    int pass;
+     int ret = -1;
+ 
+     if((res = drmModeGetResources(drm_dev->fd)) == NULL) {
+@@ -567,8 +581,9 @@ static int drm_find_connector(drm_dev_t * drm_dev, int64_t connector_id)
+         goto free_res;
+     }
+ 
+-    /* find all available connectors */
+-    for(i = 0; i < res->count_connectors; i++) {
++    /* find all available connectors: first one that drives a display, then any (virtio-gpu has
++     * only virtual ones); a connector asked for by its id is taken whatever its type */
++    for(pass = 0; pass < 2 && !conn; pass++) for(i = 0; i < res->count_connectors; i++) {
+         conn = drmModeGetConnector(drm_dev->fd, res->connectors[i]);
+         if(!conn)
+             continue;
+@@ -591,7 +606,8 @@ static int drm_find_connector(drm_dev_t * drm_dev, int64_t connector_id)
+             LV_LOG_TRACE("drm: connector %d: unknown", conn->connector_id);
+         }
+ 
+-        if(conn->connection == DRM_MODE_CONNECTED && conn->count_modes > 0)
++        if(conn->connection == DRM_MODE_CONNECTED && conn->count_modes > 0 &&
++           (pass > 0 || connector_id >= 0 || drm_is_display_connector(conn)))
+             break;
+ 
+         drmModeFreeConnector(conn);
+-- 
+2.56.1
+

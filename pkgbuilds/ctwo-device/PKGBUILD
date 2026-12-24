@@ -2,7 +2,7 @@
 
 pkgname=ctwo-device
 pkgver=0.1
-pkgrel=26
+pkgrel=27
 pkgdesc="Device configuration for Motorola Edge 50 Ultra (ctwo): binder, vendor nodes, display, boot chain check"
 arch=(aarch64)
 license=(MIT)
@@ -27,11 +27,13 @@ license=(MIT)
 # glib2, libgbinder, systemd-libs: ctwo-display-config, the display services for the light sensor;
 #   sensor-proxy-bridge: what it restarts the sensors HAL for; glib2 and libgbinder also ctwo-netd,
 #   netd's interface for Qualcomm's modem data service
+# pocketarch-crypt: the password prompt of the encryption in the Halium ramdisk takes the files and
+#   steps of this phone (crypt-files, crypt-prepare) from 0.13-30 on
 depends=('pocketarch-base>=0.1' 'pocketarch-bootcheck>=0.2' hybris-gbm 'pocketarch-backlight-wake>=0.5-7' 'pocketarch-powerhint>=0.2'
 	'pocketarch-phoc>=0.59.0-39' 'libhybris>=0.1.0.20260624-12' 'pocketarch-torch>=0.5-9'
 	'pocketarch-phosh>=0.59.0-92' 'pocketarch-face>=0.3-16' sm8635-xtra 'pocketarch-charge>=0.3'
 	'pocketarch-wake>=0.7' glib2 libgbinder systemd-libs sensor-proxy-bridge
-	ofono-binder-plugin-ext-qti 'wifi-calling-bridge>=0.1-5')
+	ofono-binder-plugin-ext-qti 'wifi-calling-bridge>=0.1-5' 'pocketarch-crypt>=0.13-30')
 # The users of its ueventd.rc (aid_system and the others), for health-hal-bridge and the like
 provides=(pocketarch-android-users)
 # One device package per phone: both bring /etc/gbinder.d, phoc.ini and the panel data. Never the
@@ -85,6 +87,8 @@ source=(
 	connectivity-native.map
 	ctwo-nicmd-renew
 	ctwo-ofono-nicmd.conf
+	crypt-files
+	crypt-prepare
 	LICENSE
 )
 sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
@@ -132,6 +136,8 @@ sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
             '54380b1432b727ea3c398f224d12f00761517563fc9c4e3fb8609ced1dac33b2'
             '47099e1e0991516e1bc9eeb37ba01c135658e5e44186fd05bd97c618ff83b046'
             '6c596ac2d9cd43060a74e14374d171b460dc561b55fa4d4394bc289afc56f688'
+            '3a9096eca275715bb4bdf7e3a817ac0d31efb99b888c61c1b4b9a1ffba0e6898'
+            'f067a16aefa24d88df1986d66865daff86cebd2ab00f713593c2ae8a6e55518f'
             '1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 build() {
@@ -269,4 +275,8 @@ package() {
 	ln -s ../ctwo-display-config.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
 	install -Dm644 ctwo-sensor-proxy-bridge.conf \
 		"$pkgdir/usr/lib/systemd/system/sensor-proxy-bridge.service.d/ctwo.conf"
+	# The password prompt of the encryption: what it needs from vendor_dlkm and vendor in the
+	# Halium ramdisk (crypt-files: the touch driver), and the steps before it asks (crypt-prepare)
+	install -Dm644 crypt-files "$pkgdir/usr/lib/pocketarch-crypt/device/files"
+	install -Dm644 crypt-prepare "$pkgdir/usr/lib/pocketarch-crypt/device/prepare"
 }

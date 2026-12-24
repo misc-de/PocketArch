@@ -185,11 +185,48 @@ def test_build_vendor_is_deterministic(tmp_path):
     assert (tmp_path / "a").read_bytes() == (tmp_path / "b").read_bytes()
 
 
-def test_build_vendor_wants_uts_image(tmp_path):
+def test_build_vendor_takes_the_one_entry_of_a_phones_own_firmware(tmp_path):
+    # A phone without a UT build (tools/firmware-boot-files.sh): its maker's vendor_boot holds the
+    # platform ramdisk (lz4 legacy) as its one entry; the programs go in front of it as with UT's
+    need("zstd", "lz4")
+    platform = lz4_legacy(newc([("lib/modules/modules.load", 0o100644, b"msm_drm.ko\n")]))
+    firmware = write(tmp_path / "fw", vendor_boot([(platform, 1)], bootconfig=b"androidboot.x=1\n"))
+    programs = zstd_pipe(b"programs " * 999)
+    p, a = write(tmp_path / "p", programs), write(tmp_path / "a", b"ARCHIVE" * 9)
+    out = tmp_path / "new.img"
+    size = int(ok(run_boot_image("build-vendor", firmware, out, p, a)))
+    expect = programs + b"\0" * (-len(programs) % 4) + platform + b"ARCHIVE" * 9
+    assert size == len(expect)
+    ok(run_boot_image("ramdisk", out, tmp_path / "rd"))
+    assert (tmp_path / "rd").read_bytes() == expect
+    assert ok(run_boot_image("kind", out)).strip() == "plinius"
+    assert ok(run_boot_image("cmdline", out)) == ok(run_boot_image("cmdline", firmware))
+
+
+def test_base_names_what_a_ramdisk_can_be_built_on(tmp_path):
     need("zstd")
-    plinius = write(tmp_path / "pl", vendor_boot([(PLATFORM, 1)]))
-    p = write(tmp_path / "p", zstd_pipe(b"x"))
-    refused(run_boot_image("build-vendor", plinius, tmp_path / "o", p), "is not UT's vendor_boot")
+    assert ok(run_boot_image("base", write(tmp_path / "ut", ut_vendor()))).strip() == "ut"
+    firmware = write(tmp_path / "fw", vendor_boot([(lz4_legacy(b"platform"), 1)]))
+    assert ok(run_boot_image("base", firmware)).strip() == "firmware"
+    p = write(tmp_path / "p", zstd_pipe(b"x" * 99))
+    ok(run_boot_image("build-vendor", firmware, tmp_path / "built", p))
+    refused(run_boot_image("base", tmp_path / "built"), "holds the programs of the password prompt already")
+    refused(run_boot_image("base", write(tmp_path / "two", vendor_boot([(PLATFORM, 1), (RECOVERY, 1)]))),
+            "unexpected ramdisks")
+
+
+@pytest.mark.parametrize("ramdisk", ["programs in front", "packed by halium-rebuild"])
+def test_build_vendor_refuses_a_base_that_holds_the_programs_already(tmp_path, ramdisk):
+    # Its own output (programs in front) or the phone's packed ramdisk: both begin with a zstd
+    # frame, and building on them would put the programs in twice
+    need("zstd")
+    p = write(tmp_path / "p", zstd_pipe(b"x" * 99))
+    if ramdisk == "programs in front":
+        ok(run_boot_image("build-vendor", write(tmp_path / "ut", ut_vendor()), tmp_path / "base", p))
+    else:
+        write(tmp_path / "base", vendor_boot([(zstd_pipe(PLATFORM), 1)]))
+    refused(run_boot_image("build-vendor", tmp_path / "base", tmp_path / "o", p),
+            "holds the programs of the password prompt already")
     assert not (tmp_path / "o").exists()
 
 
@@ -675,6 +712,54 @@ def test_halium_script_refuses_an_unknown_script(tmp_path, change, text):
     need("lz4")
     r, out = run_halium_script(tmp_path, ut_init_ramdisk(halium=change(UT_HALIUM)))
     refused(r, text)
+    assert not (out / "scripts/halium").exists()
+
+
+# Halium's own scripts/halium (initramfs-tools-halium, dynparts-lvm), reduced like UT_HALIUM: it
+# loads the modules in a function of its own, with "modprobe -a"
+HALIUM_HALIUM = (
+    "#!/bin/sh\n"
+    "load_kernel_modules() {\n"
+    "\tcat modules.load | while read line; do\n"
+    "\t\tset -- $line\n"
+    "\t\t[ \"$1\" = \"#\" ] && continue\n"
+    "\t\tmodprobe -a \"$1\"\n"
+    "\tdone\n"
+    "}\n"
+    "mountroot() {\n"
+    "\tpartlist=\"userdata UDA DATAFS USERDATA\"\n"
+    "\tload_kernel_modules\n"
+    "\ttell_kmsg \"Finished loading kernel modules\"\n"
+    "\tsleep 1\n"
+    "\tpath=/dev/sda32\n"
+    "\t# Format a wiped userdata without a filesystem header\n"
+    "\tmount \"$path\" /tmpmnt\n"
+    "}\n"
+)
+
+
+def test_halium_script_of_halium_s_own_ramdisk(tmp_path):
+    # A phone without a UT build starts with Halium's ramdisk (tools/firmware-boot-files.sh): the
+    # unlock call and the wait for the data partition as with UT's, its module loop unchanged
+    need("lz4")
+    r, out = run_halium_script(tmp_path, ut_init_ramdisk(halium=HALIUM_HALIUM))
+    ok(r)
+    text = (out / "scripts/halium").read_text()
+    assert "( . /plinius/unlock \"$path\" )" in text
+    assert text.index("path=/dev/sda32") < text.index("/plinius/unlock") < text.index("mount \"$path\"")
+    assert "\tsleep 1\n" not in text and "sleep 0.1" in text
+    assert "\t\tmodprobe -a \"$1\"\n" in text and "battery" not in text
+    assert (out / "scripts/init-top/plinius-first").exists()
+    r = subprocess.run(["bash", "-n", str(out / "scripts/halium")], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+
+
+def test_halium_script_refuses_halium_s_module_loop_twice(tmp_path):
+    # Without UT's line and with Halium's twice: not a script it knows
+    need("lz4")
+    twice = HALIUM_HALIUM.replace("\t\tmodprobe -a \"$1\"\n", "\t\tmodprobe -a \"$1\"\n" * 2)
+    r, out = run_halium_script(tmp_path, ut_init_ramdisk(halium=twice))
+    refused(r, "start time change")
     assert not (out / "scripts/halium").exists()
 
 

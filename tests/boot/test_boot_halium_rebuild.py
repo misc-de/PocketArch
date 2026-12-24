@@ -39,6 +39,8 @@ def rewritten_script(t):
     for old, new in (("/var/lib/plinius-crypt/halium", t / "default-conf"),
                      ("/usr/share/plinius-boot", t / "default-boot"),
                      ("/usr/lib/plinius-crypt/ramdisk", t / "default-parts"),
+                     ("/usr/lib/pocketarch-crypt/device", t / "default-device"),
+                     ("/usr/share/pocketarch-crypt/base", t / "default-base"),
                      ("/var/lib/plinius-kernel/installed", t / "kernel/installed"),
                      ("/dev/disk/by-partlabel", t / "default-partitions"),
                      ("/dev/disk/by-partuuid/", f"{t}/by-partuuid/"),
@@ -144,7 +146,9 @@ exec "{real_dd}" "$@"''')
         fb.stub("lsblk", '[[ -n ${FAKE_LSBLK:-} ]] || exit 1\nprintf "%b" "$FAKE_LSBLK"')
 
     def run(self, *args, check=None, **env):
+        # The firmware's base next to the boot files, as base/
         settings = dict(PLINIUS_CRYPT_HALIUM=self.conf, PLINIUS_CRYPT_BOOT_FILES=self.boot,
+                        POCKETARCH_CRYPT_BASE=self.boot / "base",
                         PLINIUS_CRYPT_PARTS=self.offered, PLINIUS_CRYPT_PARTITIONS=self.parts,
                         PLINIUS_CRYPT_CMDLINE=self.cmdline,
                         PLINIUS_CRYPT_KERNEL_INSTALLED=self.t / "kernel/installed",
@@ -232,10 +236,20 @@ EMPTY = newc([])
 
 # --- writing new parts ---------------------------------------------------------------------------
 
-def footer(vbmeta_offset):
+def footer(vbmeta_offset, vbmeta_size=64):
     """An AVB footer (64 bytes at the end of a partition) naming where its vbmeta block starts."""
     return (b"AVBf" + struct.pack(">II", 1, 0)
-            + struct.pack(">QQQ", 1, vbmeta_offset, 64)).ljust(64, b"\0")
+            + struct.pack(">QQQ", 1, vbmeta_offset, vbmeta_size)).ljust(64, b"\0")
+
+
+# A vbmeta block as the footer names it: its magic, the rest stands for header and descriptors
+VBMETA = b"AVB0" + random.Random(7).randbytes(636)
+
+
+def footer_vbmeta(data):
+    """Where the AVB footer at the end of partition DATA names its vbmeta block, and the block."""
+    voff, vsize = struct.unpack_from(">QQ", data, len(data) - 64 + 20)
+    return voff, data[voff:voff + vsize]
 
 
 def test_update_writes_both_images_of_the_active_slot(rig):
@@ -373,7 +387,7 @@ def test_init_boot_that_is_no_image_is_left_alone(rig):
 def test_missing_ut_images(rig):
     (rig.boot / "vendor_boot.img").unlink()
     rig.run("--update", check=False)
-    assert "UT's vendor_boot.img and init_boot.img are in neither" in rig.last.stderr
+    assert "no base for the ramdisk: neither UT's vendor_boot.img and init_boot.img nor the firmware's" in rig.last.stderr
     assert rig.unchanged()
 
 
@@ -419,17 +433,74 @@ def test_wallpaper_is_left_out_when_the_ramdisk_would_not_fit(rig):
     assert rig.writes() == []
 
 
-def test_image_would_overwrite_the_vbmeta_block(rig):
-    # The vbmeta block right behind the old image; the new one is longer
+def test_image_would_overwrite_a_vbmeta_block_it_cannot_keep(rig):
+    # The footer names a block right behind the old image, but there is none: nothing to move,
+    # and the new image is longer
     rig.set_part("vendor_boot_b", rig.old_vendor, VENDOR_PART, tail=footer(len(rig.old_vendor)))
     rig.before = {p.name: p.read_bytes() for p in rig.parts.iterdir()}
     rig.run("--update", check=False)
+    assert "no vbmeta block at" in rig.last.stderr
     assert "would overwrite the vbmeta block" in rig.last.stderr
     # init_boot was written first: it goes back, an empty one would not start with the old
     # vendor_boot
     assert "writing init_boot_b back as it was" in rig.last.stderr
     assert rig.unchanged()
     assert not (rig.conf / "confirmed").exists()
+
+
+def test_a_longer_image_moves_the_vbmeta_block_behind_it_first(rig):
+    # The block right behind the old image, as a phone's firmware has it
+    old = rig.old_vendor + VBMETA
+    rig.set_part("vendor_boot_b", old, VENDOR_PART, tail=footer(len(rig.old_vendor), len(VBMETA)))
+    rig.run("--update", check=True)
+    vb = rig.part("vendor_boot_b")
+    vlen = BI["layout"](vb[:PAGE])["end"]
+    voff, block = footer_vbmeta(vb)
+    # Behind the new image with 1 MiB to spare, the same bytes; only the footer's offset changed
+    assert block == VBMETA and voff == page_up(vlen + MiB) and voff % PAGE == 0
+    assert vb[-64:-44] == footer(0)[:20] and vb[-36:] == footer(0, len(VBMETA))[-36:]
+    assert f"moved from {len(rig.old_vendor)} to {voff}" in rig.last.stderr
+    assert (rig.conf / "confirmed/programs.zst").exists()
+
+
+def keep_vbmeta(tmp_path, data, need, old_len):
+    """keep_vbmeta of halium-rebuild on a file holding partition DATA."""
+    part = write(tmp_path / "part", data)
+    script = "\n".join(["set -euo pipefail", "VBMETA_SPARE=1048576", function("keep_vbmeta"),
+                        f"keep_vbmeta {part} {need} {old_len}"])
+    r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30)
+    return r, part.read_bytes()
+
+
+def test_vbmeta_block_moves_without_spare_when_there_is_no_room_for_it(tmp_path):
+    size = 2 * MiB
+    data = bytearray(size)
+    data[8192:8192 + len(VBMETA)] = VBMETA
+    data[-64:] = footer(8192, len(VBMETA))
+    # Room for the block behind the image, but not with 1 MiB to spare as well
+    need = size - MiB
+    r, new = keep_vbmeta(tmp_path, bytes(data), need, 8192)
+    assert r.returncode == 0, r.stderr
+    voff, block = footer_vbmeta(new)
+    assert voff == need and block == VBMETA
+    # The old block stays where it was (the image will overwrite it)
+    assert new[8192:8192 + len(VBMETA)] == VBMETA
+    # Behind the image there now too, should that be the longer one
+    r, new = keep_vbmeta(tmp_path, bytes(data), 4096, 3 * PAGE)
+    assert footer_vbmeta(new)[0] == page_up(4096 + MiB)
+    r, new = keep_vbmeta(tmp_path, bytes(data), 8192, MiB + 5 * PAGE)
+    assert footer_vbmeta(new)[0] == MiB + 5 * PAGE
+
+
+def test_vbmeta_block_without_room_behind_the_image_stays(tmp_path):
+    size = 2 * MiB
+    data = bytearray(size)
+    data[8192:8192 + len(VBMETA)] = VBMETA
+    data[-64:] = footer(8192, len(VBMETA))
+    # The image reaches into the last page, where only the footer fits
+    r, new = keep_vbmeta(tmp_path, bytes(data), size - 1000, 8192)
+    assert r.returncode != 0 and "no room for its vbmeta block" in r.stderr
+    assert new == bytes(data)
 
 
 def test_image_must_leave_the_reserve_free(rig):
@@ -945,7 +1016,100 @@ def test_trial_needs_the_images_in_the_partitions(rig):
 
 # --- the scripts hook: a new halium-rebuild puts the ramdisk together anew -------------------------
 
+# --- a phone without a UT build: its firmware's images as the base ------------------------------
+
+def firmware_rig(rig, device=True):
+    """The base of a phone without a UT build in base/ (one platform entry; init_boot with the
+    start ramdisk), its partitions holding those images (the vbmeta block right behind
+    vendor_boot's, as the firmware has it), and a device package naming files of its own."""
+    init = rig.ut_init.read_bytes()
+    for f in ("vendor_boot.img", "init_boot.img"):
+        (rig.boot / f).unlink()
+    base_vendor = write(rig.boot / "base/vendor_boot.img", vendor_boot([(PLATFORM, 1)]))
+    base_init = write(rig.boot / "base/init_boot.img", init)
+    # The image's own images at the top level, with the programs: no base
+    write(rig.boot / "vendor_boot.img", rig.build_vendor(rig.programs, ut=base_vendor))
+    write(rig.boot / "init_boot.img", base_init.read_bytes())
+    write(rig.boot / "device", b"phone\n")
+    v = base_vendor.read_bytes()
+    rig.set_part("vendor_boot_b", v + VBMETA, VENDOR_PART, tail=footer(len(v), len(VBMETA)))
+    rig.set_part("init_boot_b", base_init.read_bytes(), INIT_PART)
+    rig.before = {p.name: p.read_bytes() for p in rig.parts.iterdir()}
+    if not device:
+        return {}
+    dev, root = rig.t / "device", rig.t / "root"
+    write(dev / "files", b"# the touch driver and its configuration\n"
+                         b"/android/vendor_dlkm/lib/modules/ts.ko pocketarch/modules/ts.ko\n\n"
+                         b"/vendor/firmware/ts-cfg.bin lib/firmware/ts-cfg.bin\n")
+    write(dev / "prepare", b"device_prepare() { :; }\n")
+    write(root / "android/vendor_dlkm/lib/modules/ts.ko", b"\x7fELF module")
+    write(root / "vendor/firmware/ts-cfg.bin", b"CFG" * 10)
+    return dict(POCKETARCH_CRYPT_DEVICE=dev, POCKETARCH_CRYPT_DEVICE_ROOT=root)
+
+
+def test_phone_without_a_ut_build_keeps_the_layout_of_its_image(rig):
+    env = firmware_rig(rig)
+    # No lk there: its limit does not count
+    rig.run("--update", check=True, PLINIUS_CRYPT_MAX_RAMDISK=10000, **env)
+    vb = rig.part("vendor_boot_b")
+    rd = vendor_ramdisk(vb)
+    # The programs in front of the platform ramdisk as they are, not one zstd archive of it all
+    programs = rig.programs.read_bytes()
+    at = len(programs) + (-len(programs) % 4)
+    assert rd.startswith(programs) and rd[at:at + len(PLATFORM)] == PLATFORM
+    files = {n: b for n, _, b in parse_newc(unlz4(rd[at + len(PLATFORM):]))}
+    # The device package's files and steps instead of the vibration motor's firmware, then the look
+    assert files["./pocketarch/modules/ts.ko"] == b"\x7fELF module"
+    assert files["./lib/firmware/ts-cfg.bin"] == b"CFG" * 10
+    assert files["./pocketarch/device"] == b"device_prepare() { :; }\n"
+    assert "./lib/firmware/haptic_ram.bin" not in files
+    assert files["./etc/unl0kr.conf.d/60-plinius-look.conf"] == b"[theme]\naccent=#123456\n"
+    # init_boot: the start ramdisk as it was, the scripts with the unlock call and the parts behind
+    ib = rig.part("init_boot_b")
+    ird = init_ramdisk(ib)
+    assert ird.startswith(rig.ut_init_rd) and len(ib) == INIT_PART
+    behind = {n: b for n, _, b in parse_newc(unlz4(ird[len(rig.ut_init_rd):]))}
+    assert "/plinius/unlock" in behind["./scripts/halium"].decode()
+    assert behind["plinius/unlock"] == UNLOCK
+    # The vbmeta block moved behind the longer image, the old images are kept
+    voff, block = footer_vbmeta(vb)
+    assert block == VBMETA and voff >= BI["layout"](vb[:PAGE])["end"]
+    assert (rig.conf / "vendor_boot_b.prev").read_bytes() == rig.before["vendor_boot_b"][:len(
+        (rig.boot / "base/vendor_boot.img").read_bytes())]
+    assert re.search(r"vendor_boot \d+ and init_boot \d+ bytes", rig.last.stderr)
+    assert (rig.conf / "confirmed/programs.zst").read_bytes() == programs
+    # A new look later: the confirmed parts in the same layout, nothing else to write
+    first = {p.name: p.read_bytes() for p in rig.parts.iterdir()}
+    rig.run(check=True, **env)
+    assert "vendor_boot_b is up to date" in rig.last.stderr
+    assert {p.name: p.read_bytes() for p in rig.parts.iterdir()} == first
+
+
+def test_phone_without_a_ut_build_needs_every_file_its_device_package_names(rig):
+    env = firmware_rig(rig)
+    (env["POCKETARCH_CRYPT_DEVICE_ROOT"] / "vendor/firmware/ts-cfg.bin").unlink()
+    rig.run("--update", check=False, **env)
+    assert "/vendor/firmware/ts-cfg.bin is missing, which the password prompt needs" in rig.last.stderr
+    assert rig.unchanged() and rig.writes() == []
+    for line in (b"/vendor/../etc/shadow lib/x\n", b"relative lib/x\n", b"/vendor/a /lib/x\n",
+                 b"/vendor/a\n"):
+        write(env["POCKETARCH_CRYPT_DEVICE"] / "files", line)
+        rig.run("--update", check=False, **env)
+        assert "not a file of the system and a path in the ramdisk" in rig.last.stderr, line
+    assert rig.unchanged() and not (rig.conf / "confirmed").exists()
+
+
+def test_phone_without_a_ut_build_has_no_boot_entry_on_a_card(rig):
+    env = firmware_rig(rig)
+    write(rig.conf / "target", CARD_TARGET)
+    rig.run("--update", check=False, **env)
+    assert "has no boot menu on a card" in rig.last.stderr
+    assert rig.unchanged() and rig.writes() == []
+
+
 def test_scripts_hook_also_follows_halium_rebuild():
     hook = (PKG / "pocketarch-crypt" / "96-plinius-crypt-scripts.hook").read_text()
     targets = re.findall(r"^Target = (\S+)$", hook, re.M)
-    assert targets == ["usr/lib/plinius-crypt/boot-image", "usr/lib/plinius-crypt/halium-rebuild"]
+    # and the files and steps of a phone's device package for the ramdisk
+    assert targets == ["usr/lib/plinius-crypt/boot-image", "usr/lib/plinius-crypt/halium-rebuild",
+                       "usr/lib/pocketarch-crypt/device/*"]

@@ -1,0 +1,30 @@
+# What the password prompt needs on the Motorola Edge 50 Ultra before it asks (pocketarch-crypt,
+# halium-unlock sources this in the Halium ramdisk as /pocketarch/device; busybox 1.22 ash).
+# The first stage has loaded vendor_boot's recovery list (tools/firmware-boot-files.sh): the display
+# (msm_drm) and the vibration motor (qcom-hv-haptics) are among it. The touch driver is not: it is
+# Motorola's, from vendor_dlkm, which the Android container loads much later. The ramdisk carries it
+# and the modules it needs in /pocketarch/modules (crypt-files), and insmod takes them in this order,
+# each after the ones it depends on; panel_event_notifier came with the first stage.
+
+# The boot logo sets this again once the session has taken the display (plinius-progress -L)
+POCKETARCH_CRYPT_BACKLIGHT=/sys/class/backlight/panel0-backlight/brightness
+
+device_prepare() {
+    local m bl=/sys/class/backlight/panel0-backlight max
+    for m in mmi_annotate mmi_info mmi_relay sensors_class touchscreen_mmi goodix_brl_mmi; do
+        /sbin/insmod "/pocketarch/modules/$m.ko" > /dev/kmsg 2>&1
+    done
+    # The driver names its input device goodix_ts once the chip answered. Unlike the Plinius's, it
+    # logs no touch with its coordinates (measured 24.12.2026: chip data at its start, suspend and
+    # resume), so nothing of the password typed here reaches the kernel log
+    for _ in $(seq 20); do
+        grep -q '^N: Name="goodix_ts"' /proc/bus/input/devices && break
+        sleep 0.5
+    done
+    udevadm settle
+    # The panel may come up dark: half brightness
+    if [ -e "$bl/brightness" ]; then
+        max=$(cat "$bl/max_brightness")
+        echo $((max / 2)) > "$bl/brightness"
+    fi
+}

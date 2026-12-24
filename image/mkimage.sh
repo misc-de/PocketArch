@@ -32,7 +32,12 @@
 #       initrd.img next to it. tools/firmware-boot-files.sh makes the boot images, the kernel of
 #       the phone's own kernel package goes into boot.img as above. vendor, vendor_dlkm and the
 #       rest stay on the phone's partitions; there is no boot entry (no zImage, no
-#       initrd.cpio.gz) and no password prompt in the ramdisk yet.
+#       initrd.cpio.gz). The ramdisks carry the password prompt as above (tools/crypt-ramdisk.sh),
+#       with the files the phone's device package names for it (its touch driver, say) from the
+#       firmware's vendor_a.img and vendor_dlkm_a.img of slot a (from its super image: simg2img,
+#       lpunpack), pinned in firmware.sha256: in the -f directory, or VENDOR_IMG and
+#       VENDOR_DLKM_IMG. The firmware's own vendor_boot and init_boot stay in
+#       /usr/share/pocketarch-crypt/base, the base the phone puts the prompt's ramdisk together on.
 #       A phone whose port is still planned (DEVICE_STATUS) gets an image only with PLANNED=1:
 #       a test image for its first start.
 #   -V  vendor.img and vendor_dlkm.img stay out of the image (an image for download: they are Volla's
@@ -531,6 +536,14 @@ cp "$PKGBUILDS/pocketarch-keyring/plinius.gpg" "$PKGBUILDS/pocketarch-keyring/pl
 # Before anything is installed: a kernel that does not fit should not cost a whole run
 if [[ -n $android_img ]] && (( firmware )); then
 	"$VOLLA_DIR/tools/firmware-boot-files.sh" "$firmware_dir" "$work/boot-files" "$(dirname "$android_img")/initrd.img"
+	# The password prompt of pocketarch-crypt in front of the firmware's platform ramdisk and behind
+	# Halium's start ramdisk (doc/encryption.md); the firmware's images stay in base/, where
+	# halium-rebuild in the system takes them from. PocketArch Installer reads only the top level.
+	VENDOR_IMG=${VENDOR_IMG:-$firmware_dir/vendor_a.img} VENDOR_DLKM_IMG=${VENDOR_DLKM_IMG:-$firmware_dir/vendor_dlkm_a.img} \
+		PKGS=$LOCALREPO "$VOLLA_DIR/tools/crypt-ramdisk.sh" "$work/boot-files" "$work/crypt-files"
+	mkdir -p "$work/boot-files/base"
+	mv "$work"/boot-files/{vendor_boot.img,init_boot.img} "$work/boot-files/base/"
+	cp "$work"/crypt-files/{vendor_boot.img,init_boot.img} "$work/boot-files/"
 	image_kernel "$work/boot-files" "$work"
 elif [[ -n $android_img ]]; then
 	# What PocketArch Installer compares the vendor partitions of Volla OS with (checked against the pins above)
@@ -616,9 +629,13 @@ ns_run '
 	[[ -z $android ]] || install -Dm644 /dev/stdin "$t/usr/share/plinius-boot/device" <<< "$device"
 	if [[ -n $android && $firmware == 1 ]]; then
 		# The system of Halium; vendor and the other Android partitions stay on the phone. The boot
-		# images for PocketArch Installer, without a boot entry and without the password prompt
+		# images for PocketArch Installer, without a boot entry; those of the firmware for
+		# halium-rebuild in /usr/share/pocketarch-crypt/base, the parts of the prompt in the
+		# ramdisks as the confirmed ones (as below)
 		cp "$android" "$t/var/lib/lxc/android/android-rootfs.img"
 		install -Dm644 -t "$t/usr/share/plinius-boot" "$work"/boot-files/*.img
+		install -Dm644 -t "$t/usr/share/pocketarch-crypt/base" "$work"/boot-files/base/*
+		install -Dm644 -t "$t/var/lib/plinius-crypt/halium/confirmed" "$work"/crypt-files/parts/*
 	elif [[ -n $android ]]; then
 		cp "$android" "$t/var/lib/lxc/android/android-rootfs.img"
 		for img in vendor vendor_dlkm system_dlkm; do

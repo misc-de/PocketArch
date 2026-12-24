@@ -12,6 +12,9 @@
 # it, as one zstd archive into vendor_boot's entry (set-ramdisk) and leaves init_boot only an
 # empty archive (set-init-ramdisk): lk's room for the ramdisk follows the kernel and ended at
 # 21,942,272 bytes with 6.1.193-plinius107, the lz4 archives took some 21.9 MB.
+# A phone without a UT build (tools/firmware-boot-files.sh) has its maker's vendor_boot, which
+# holds the platform ramdisk as its one entry, and Halium's start ramdisk in init_boot; the
+# programs go in front of that entry the same way.
 #
 # Usage: boot-image append VENDOR_BOOT ARCHIVE OUT   vendor_boot with ARCHIVE behind its ramdisk;
 #                                                    prints the new ramdisk size
@@ -23,9 +26,13 @@
 #                                                    ramdisk: owned by root, time 0, numbered in
 #                                                    order, so the same files give the same bytes
 #        boot-image kind VENDOR_BOOT                  "ut" (UT's two entries) or "plinius" (one)
+#        boot-image base VENDOR_BOOT                  "ut" or "firmware" for a vendor_boot as its maker
+#                                                    made it, one to build on (build-vendor); fails for
+#                                                    one that holds the programs already
 #        boot-image platform VENDOR_BOOT OUT         the platform ramdisk (first entry) into OUT
-#        boot-image build-vendor UT_VENDOR OUT PROGRAMS ARCHIVE...
-#                                                    UT's vendor_boot with one entry: PROGRAMS, its
+#        boot-image build-vendor BASE_VENDOR OUT PROGRAMS ARCHIVE...
+#                                                    UT's vendor_boot, or the one of a phone's own
+#                                                    firmware, with one entry: PROGRAMS, its
 #                                                    platform ramdisk and the archives behind it;
 #                                                    prints the ramdisk size
 #        boot-image contains FILE PART                exit status 0 if FILE holds the bytes of PART, or
@@ -201,6 +208,22 @@ def kind(path):
     print(vendor_kind(v, p))
 
 
+def base_kind(v, p, path):
+    """UT's vendor_boot with its recovery entry, or a phone's own firmware's with its one platform
+    ramdisk (tools/firmware-boot-files.sh). One whose ramdisk starts with a zstd frame holds the
+    programs already, put in front by build-vendor or packed by halium-rebuild: not a base."""
+    if vendor_kind(v, p) == "ut":
+        return "ut"
+    if v[p["first"]:p["first"] + 4] == ZSTD_MAGIC:
+        fail(f"{path} holds the programs of the password prompt already, not a base to build on")
+    return "firmware"
+
+
+def base(path):
+    v, p = read_vendor(path)
+    print(base_kind(v, p, path))
+
+
 def platform(path, out_path):
     v, p = read_vendor(path)
     vendor_kind(v, p)
@@ -229,11 +252,10 @@ def zstd_window(data):
     return base + base // 8 * (wd & 7)
 
 
-def build_vendor(ut_path, out_path, programs, *archives):
-    v, p = read_vendor(ut_path)
-    if vendor_kind(v, p) != "ut":
-        fail(f"{ut_path} is not UT's vendor_boot")
+def build_vendor(base_path, out_path, programs, *archives):
+    v, p = read_vendor(base_path)
     first, pad = p["first"], lambda data: data + b"\0" * (p["align"](len(data)) - len(data))
+    base_kind(v, p, base_path)
     entry = bytearray(v[p["table_at"]:p["table_at"] + p["entry_size"]])
     ramdisk = open(programs, "rb").read()
     if zstd_window(ramdisk) > ZSTD_WINDOW_MAX:
@@ -337,6 +359,8 @@ def cpio_files(data):
 
 
 def halium_script(ut_path, out_dir):
+    # UT_PATH: UT's init_boot, or one with Halium's own start ramdisk (tools/firmware-boot-files.sh,
+    # initramfs-tools-halium): the same scripts/halium but for how it loads the modules
     image, size = init_layout(ut_path)
     # lz4 legacy, as UT packs it; through a pipe, the whole stream
     cpio_data = unlz4(image[4096:4096 + size], f"the ramdisk of {ut_path}")
@@ -384,6 +408,10 @@ def halium_script(ut_path, out_dir):
                    "\t\t*)\n"
                    "\t\t\t/sbin/modprobe \"$modname\" > /dev/kmsg 2>&1 ;;\n"
                    "\t\tesac\n")
+    # Halium's own ramdisk loads the list with "modprobe -a" in load_kernel_modules; the phones that
+    # start with it have no such fuel gauge, so the loop stays as it is there
+    if text.count(modprobe) != 1 and text.count(HALIUM_MODPROBE) == 1:
+        modprobe = modprobe_bg = HALIUM_MODPROBE
     for old, new in ((sleep_after, wait_part), (modprobe, modprobe_bg)):
         if text.count(old) != 1:
             fail(f"scripts/halium: the place for the start time change was not found: {old.strip()}")
@@ -400,6 +428,11 @@ def halium_script(ut_path, out_dir):
     open(out, "w").write(text)
     os.chmod(out, mode & 0o7777)
     init_top(cpio_data, out_dir)
+
+
+# How Halium's own start ramdisk (initramfs-tools-halium, release dynparts-lvm) loads each module of
+# modules.load
+HALIUM_MODPROBE = "\t\tmodprobe -a \"$1\"\n"
 
 
 # 3. Up to 4.4 s pass in init-top (udevd, trigger, settle) without a line in the kernel log, and
@@ -618,6 +651,7 @@ def cmdline(path):
 # name: (function, number of arguments, None for "at least that many")
 commands = {"append": (append, 3), "length": (length, 1), "ramdisk": (ramdisk, 2),
             "ramdisk-size": (ramdisk_size, 1), "cpio": (cpio, 2), "kind": (kind, 1),
+            "base": (base, 1),
             "platform": (platform, 2), "build-vendor": (build_vendor, 3, None),
             "contains": (contains, 2),
             "init-ramdisk": (init_ramdisk, 2), "build-init": (build_init, 2, None),
@@ -634,8 +668,8 @@ def usage_ok():
 
 if not usage_ok():
     fail("usage: boot-image append VENDOR_BOOT ARCHIVE OUT | length VENDOR_BOOT | ramdisk VENDOR_BOOT OUT"
-         " | ramdisk-size INIT_BOOT | cpio DIR OUT | kind VENDOR_BOOT | platform VENDOR_BOOT OUT"
-         " | build-vendor UT_VENDOR OUT PROGRAMS ARCHIVE... | contains FILE PART | init-ramdisk INIT_BOOT OUT"
+         " | ramdisk-size INIT_BOOT | cpio DIR OUT | kind VENDOR_BOOT | base VENDOR_BOOT | platform VENDOR_BOOT OUT"
+         " | build-vendor BASE_VENDOR OUT PROGRAMS ARCHIVE... | contains FILE PART | init-ramdisk INIT_BOOT OUT"
          " | build-init UT_INIT OUT ARCHIVE... | set-ramdisk VENDOR_BOOT RAMDISK OUT"
          " | set-init-ramdisk INIT_BOOT RAMDISK OUT | halium-script UT_INIT OUT_DIR | kernel BOOT_IMG OUT"
          " | slim ARCHIVE OUT | shrink-background IN OUT"

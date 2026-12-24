@@ -3,7 +3,7 @@
 pkgname=pocketarch-crypt
 pkgver=0.13
 # 16 was built against cryptsetup 2.8.9 and held back (it would rebuild old card ramdisks)
-pkgrel=29
+pkgrel=30
 pkgdesc="Optional full-disk encryption for Plinius: initramfs hook with unl0kr and plinius-progress, offline in-place encryption on request"
 # Native for pam_plinius_crypt.so (a new PIN must differ from the encryption password)
 arch=(aarch64 x86_64)
@@ -63,14 +63,14 @@ sha256sums=('0e3b696ceefd68ae8cb9086531701531361caec734e1034bbff51d4cab03276b'
             '189699c2073f8a08f6c5141e71b51cbb210b76da1b9589556f52db32f81b4636'
             '934a633c4add9e5dfa4453eb384d2812d1d9445be128435aa528221fdd382afb'
             'fcc7047f605c3a62cf5b7c58ade8f6a99b28d58fa84104bd592b219bac947101'
-            '55e8f23159d5ad04ca954755a3a1f4de49083e7020ef7da447e7b16aafd813aa'
-            'd54626b004b1820e8525aca730dd94c0ba4c43185732e9df8c2a83e4d9cbe497'
+            'be22942db0d102ba1b79ee58e6531b78450e9010ad9b6d3b0168cc8f63595763'
+            '4981eb6d743ced6226b0a631c516599fa77630701d6eefcd53d62fe700fb5986'
             '27f3d26a3ab22be1167f25c727a83910d95aa5baeb4a5b0acef1fbc1f5b6ee0d'
             'bb75bb725311434ca6582fce8338e7d7598642d9661041a46d84171da3898ee4'
             '07e74df521d36563b411792151970060f24f33268b2253046f9ab19a2d96a14f'
             '8ef530b2d4361f0b509a32cd3de86790f015a9803180c8ccba2baad1c417fe68'
             '29b3245472b82f063ad18e7efa35bf250993ce15fa66b5fae2c8a19924c9d6f0'
-            '698d9a197ff1a6d695df5af012b63aeab0dcb55d5d805565d64882a43e62ae56'
+            'eb6a0ce5ce652e64ecf98e2bc062e0030143ab0d5589d78568b6ff03a61c60f3'
             '3e80bc6fd812a28272b161cbe9af766028b72246f85e4f760614a20186fdd9a7'
             '3593839829ec10105a6dddb7e753b0291852401d4aab92eb20eae4f99d9363b4'
             '2d4da0e8e6464ac29952f5441566eb5844b9b4601b723a3385b1899a40b20d81'
@@ -82,7 +82,7 @@ sha256sums=('0e3b696ceefd68ae8cb9086531701531361caec734e1034bbff51d4cab03276b'
             '18942e411e5ccc11ee3354ee56f1319277f757f33824974a68f7eae86c3e1eee'
             '79d77838f70dddb60f825b77121dc8f3b4b84a7ce1e0c5ff32b4ee175bdaf2e6'
             '1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
-            '725107db8c3f2d15d1107fa1ce53ac687315c331e877463cc7d90cf19c96850c')
+            '52db608a032da8b92e83603e03a5b8afb811f2ea75ce90e37ce576b2b08fb220')
 
 build() {
 	for l in "${_langs[@]}"; do

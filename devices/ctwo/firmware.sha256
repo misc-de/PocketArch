@@ -2,10 +2,12 @@
 # Motorola's XT2401-1_CTWO_RETEU_17_A171SUVH.42-20-1_subsidy-DEFAULT_regulatory-DEFAULT_cid50_CFC.xml.zip
 # (Android 17), its boot images, and the vendor_dlkm/system_dlkm partitions of slot a from its
 # super image (simg2img of the sparse chunks, lpunpack). flashfile.xml holds the MD5 of every
-# file of the package.
+# file of the package. vendor_a.img and vendor_dlkm_a.img also give the password prompt of the
+# encryption its touch driver (tools/crypt-ramdisk.sh, pkgbuilds/ctwo-device/crypt-files).
 ceaa21a4d6b1d79f6ddf165f464616a9fc9b1e38d7188a413fe189bf63da6307  flashfile.xml
 d7697c722652ec7db40f7bf23dc59c2387adecb8c81aa729c15fa56c4e887108  boot.img
 7d012912ba5ce997f80d3912d2031a233a41d87167fdfb951ceab9002b33040f  vendor_boot.img
 0707846434bcadd50915a52619997b28dbeac636df549588cfb53886a4b85a3e  init_boot.img
+4ddeb616f7be80f7534c14e4d41f14326a2353652aabc333c6fcef96331839b6  vendor_a.img
 cd97f2d73567f0120894d7d6e933547617ea421f0a5f28a41a3bce9f4e893eef  vendor_dlkm_a.img
 ac3dd7857056ba109951fba4857a038b0c824f038f68db99a8d7700682ca353a  system_dlkm_a.img

@@ -34,6 +34,14 @@ PLINIUS_CRYPT_LOGO=/plinius/share/boot-logo
 PLINIUS_CRYPT_LOGO_PID=/run/plinius-crypt/logo.pid
 # Safety net: the logo ends by itself after this many seconds, should nothing end it
 PLINIUS_CRYPT_LOGO_TIMEOUT=120
+# The brightness file the boot logo sets again once the session has taken the display
+POCKETARCH_CRYPT_BACKLIGHT=/sys/class/leds/lcd-backlight/brightness
+
+# The phone's own steps, from its device package (/usr/lib/pocketarch-crypt/device/prepare, in the
+# ramdisk as /pocketarch/device): device_prepare brings up what the prompts need and the first stage
+# does not load (touch, vibration, backlight), and it may name another POCKETARCH_CRYPT_BACKLIGHT.
+# Without it, the steps of the Plinius below (prepare_display).
+[ -f /pocketarch/device ] && . /pocketarch/device
 
 # The first start after Plinius Boot installed the system: the ramdisk speaks the language of the
 # image (English, US keyboard), as nothing has rebuilt it yet. Plinius Boot leaves the user's choice
@@ -59,6 +67,10 @@ take_language() {
 # depends on is loaded already.
 prepare_display() {
     local bl=/sys/class/leds/lcd-backlight max
+    if command -v device_prepare > /dev/null 2>&1; then
+        device_prepare
+        return
+    fi
     /sbin/insmod "/lib/modules/$(uname -r)/focaltech_ft3681_spi.ko" > /dev/kmsg 2>&1
     for _ in $(seq 20); do
         grep -q '^N: Name="fts_ts"' /proc/bus/input/devices && break
@@ -101,7 +113,7 @@ start_logo() {
     # Below the logo the step of the start, as phoc names its own ("Starting Phosh…"). -L: phoc's
     # modeset leaves the panel dark, the logo sets the backlight again once phoc has taken over.
     plinius-progress -l "$PLINIUS_CRYPT_LOGO" -H -T "$PLINIUS_CRYPT_LOGO_TIMEOUT" \
-        -L /sys/class/leds/lcd-backlight/brightness \
+        -L "$POCKETARCH_CRYPT_BACKLIGHT" \
         -m "$(tr_msg "Starting the system…")" < /dev/null > /dev/null 2> /dev/kmsg &
     echo $! > "$PLINIUS_CRYPT_LOGO_PID"
     # /run is mounted noexec in the system, hence sh with a script file. It ends only our

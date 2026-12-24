@@ -1430,3 +1430,77 @@ def test_display_config_built_for_the_phone():
     assert {"glib2", "libgbinder", "systemd-libs", "sensor-proxy-bridge"} <= set(depends)
     assert "$(pkg-config --cflags --libs libgbinder glib-2.0 libsystemd)" in pkgbuild
     assert "-o ctwo-display-config ctwo-display-config.c" in pkgbuild
+
+
+# --- the password prompt of the encryption in the Halium ramdisk --------------------------------
+
+TOUCH_MODULES = ["mmi_annotate", "mmi_info", "mmi_relay", "sensors_class", "touchscreen_mmi", "goodix_brl_mmi"]
+
+
+def crypt_files():
+    return [line.split() for line in (CTWO / "crypt-files").read_text().splitlines()
+            if line.strip() and not line.startswith("#")]
+
+
+def test_prompt_gets_the_touch_driver_and_what_it_loads():
+    files = crypt_files()
+    assert all(len(f) == 2 for f in files)
+    modules = [t.removeprefix("pocketarch/modules/").removesuffix(".ko") for _, t in files
+               if t.startswith("pocketarch/modules/")]
+    prepare = (CTWO / "crypt-prepare").read_text()
+    loaded = re.search(r"for m in ([\w ]+); do", prepare).group(1).split()
+    # Every module the steps load is in the ramdisk, the touch driver after what it depends on
+    assert loaded == modules == TOUCH_MODULES
+    for src, dst in files:
+        name = dst.rsplit("/", 1)[1]
+        if dst.startswith("pocketarch/modules/"):
+            assert src == f"/android/vendor_dlkm/lib/modules/{name}"
+        else:
+            # What the driver asks for, in /lib/firmware: the kernel tries it after firmware_class.path
+            assert dst == f"lib/firmware/{name}" and src == f"/vendor/firmware/{name}"
+    pkgbuild = (CTWO / "PKGBUILD").read_text()
+    assert 'install -Dm644 crypt-files "$pkgdir/usr/lib/pocketarch-crypt/device/files"' in pkgbuild
+    assert 'install -Dm644 crypt-prepare "$pkgdir/usr/lib/pocketarch-crypt/device/prepare"' in pkgbuild
+    # The pocketarch-crypt that takes them into the ramdisk
+    assert "'pocketarch-crypt>=0.13-30'" in pkgbuild
+
+
+def run_prepare(tmp_path, fake_bin, driver_comes=True):
+    """device_prepare of crypt-prepare with the phone's paths in tmp_path, as halium-unlock sources it."""
+    text = (CTWO / "crypt-prepare").read_text()
+    bl = tmp_path / "backlight"
+    bl.mkdir()
+    (bl / "max_brightness").write_text("16248\n")
+    (bl / "brightness").write_text("0\n")
+    devices = tmp_path / "devices"
+    devices.write_text('I: Bus=0000\nN: Name="qcom-hv-haptics"\n')
+    for old, new in (("/sys/class/backlight/panel0-backlight", str(bl)),
+                     ("/proc/bus/input/devices", str(devices)),
+                     ("/sbin/insmod", str(fake_bin.path / "insmod")), ("/pocketarch/modules", "/MODULES"),
+                     ("/dev/kmsg", str(tmp_path / "kmsg"))):
+        text = text.replace(old, new)
+    appear = f"echo 'N: Name=\"goodix_ts\"' >> {devices}" if driver_comes else ":"
+    fake_bin.stub("insmod", f"[[ $1 == */goodix_brl_mmi.ko ]] && {appear}; exit 0")
+    fake_bin.stub("udevadm")
+    fake_bin.stub("sleep")
+    r = subprocess.run(["sh", "-c", text + '\ndevice_prepare\necho "$POCKETARCH_CRYPT_BACKLIGHT"\n'],
+                       env=fake_bin.env(), capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, r.stderr
+    return r, bl
+
+
+def test_prompt_steps_load_the_driver_wait_for_it_and_light_the_panel(tmp_path, fake_bin):
+    r, bl = run_prepare(tmp_path, fake_bin)
+    assert [c[0] for c in fake_bin.calls("insmod")] == [f"/MODULES/{m}.ko" for m in TOUCH_MODULES]
+    # The driver came at once: no waiting
+    assert fake_bin.calls("sleep") == []
+    assert fake_bin.calls("udevadm") == [["settle"]]
+    assert (bl / "brightness").read_text() == "8124\n"
+    # The boot logo sets this panel's brightness again (halium-unlock, start_logo)
+    assert r.stdout.strip() == f"{bl}/brightness"
+
+
+def test_prompt_steps_go_on_after_ten_seconds_without_the_touch_driver(tmp_path, fake_bin):
+    run_prepare(tmp_path, fake_bin, driver_comes=False)
+    assert fake_bin.calls("sleep") == [["0.5"]] * 20
+    assert fake_bin.calls("udevadm") == [["settle"]]

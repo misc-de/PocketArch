@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-progress
 pkgver=0.1
-pkgrel=23
+pkgrel=25
 pkgdesc="Full-screen progress and message view for the initramfs, in the look of unl0kr"
 arch=(aarch64 x86_64)
 url="https://gitlab.postmarketos.org/postmarketOS/buffybox"
@@ -14,7 +14,8 @@ depends=(glibc libinih libinput systemd-libs libxkbcommon libdrm libevdev "buffy
 makedepends=(git meson)
 # Built inside the BuffyBox source tree for its shared display/input/theme code;
 # tag, lvgl commit and patches as in pkgbuilds/buffybox (the 00*.patch files link to its patches;
-# those only unl0kr needs, as 0009-0012, are left out)
+# those only unl0kr needs, as 0009-0012, are left out; lvgl-*.patch are patches of the lvgl
+# submodule)
 _bbx_tag=3.6.0
 # Commit of that tag: a tag can be moved later, a commit hash cannot
 _bbx_commit=d0f52495f7f3afa8839eef4b19f43f4ca1243107
@@ -37,6 +38,8 @@ source=(
 	0008-themes-Stevia-s-look-for-the-keys-an-accent-color-fr.patch
 	0013-shared-a-smooth-scaling-of-the-background-image.patch
 	0014-shared-touches-in-any-slot-of-the-touchscreen.patch
+	lvgl-0001-fix-drm-a-display-connector-before-a-writeback-or-vi.patch
+	lvgl-0002-fix-drm-a-blocking-first-modeset-the-plane-unrotated.patch
 	LICENSE
 )
 sha256sums=('SKIP'
@@ -54,6 +57,8 @@ sha256sums=('SKIP'
             '51719a7464372a711cc4aa80a74d77f9009bcacf5e7d86bc7c0f99862473b83c'
             '9342d6170c29969e6be2cb10bb44618e6270874c7ddde853a8ac477ccb4b5661'
             'f16472481a95efec695022ced719a3d27f5434a96bfd2f4ef00048f220aabb58'
+            'b510a4c094b4b3ce4a7485d85b5d8bb28da252df5698e41faf66f74b42c13d17'
+            '5a49dc21ce063f31b35921f0336cc05b6b384fe75dfdd845da9ee1f767419141'
             '1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 prepare() {
@@ -65,6 +70,9 @@ prepare() {
 	local p
 	for p in "$srcdir"/00*.patch; do
 		git apply "$p"
+	done
+	for p in "$srcdir"/lvgl-*.patch; do
+		git -C lvgl apply "$p"
 	done
 
 	mkdir -p plinius-progress

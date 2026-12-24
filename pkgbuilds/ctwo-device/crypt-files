@@ -1,0 +1,13 @@
+# What the password prompt in the Halium ramdisk needs from the Android partitions of the Motorola
+# Edge 50 Ultra (pocketarch-crypt: halium-rebuild on the phone, tools/crypt-ramdisk.sh for an image).
+# SOURCE TARGET: SOURCE as the system sees it (/android/PARTITION/... or /vendor/...), TARGET its
+# path in the ramdisk. The touch driver with the modules it depends on (crypt-prepare loads them),
+# and the configuration and firmware it asks for when it starts.
+/android/vendor_dlkm/lib/modules/mmi_annotate.ko pocketarch/modules/mmi_annotate.ko
+/android/vendor_dlkm/lib/modules/mmi_info.ko pocketarch/modules/mmi_info.ko
+/android/vendor_dlkm/lib/modules/mmi_relay.ko pocketarch/modules/mmi_relay.ko
+/android/vendor_dlkm/lib/modules/sensors_class.ko pocketarch/modules/sensors_class.ko
+/android/vendor_dlkm/lib/modules/touchscreen_mmi.ko pocketarch/modules/touchscreen_mmi.ko
+/android/vendor_dlkm/lib/modules/goodix_brl_mmi.ko pocketarch/modules/goodix_brl_mmi.ko
+/vendor/firmware/csot_goodix_cfg_group.bin lib/firmware/csot_goodix_cfg_group.bin
+/vendor/firmware/goodix-csot-gt9916P-2406280d-667e7d57-ctwo.bin lib/firmware/goodix-csot-gt9916P-2406280d-667e7d57-ctwo.bin

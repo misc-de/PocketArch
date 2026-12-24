@@ -6,18 +6,28 @@
 #
 # The ramdisk is put together from
 #  - UT's vendor_boot and init_boot of the installed system (/usr/share/plinius-boot, or its
-#    subdirectory ut/ when the image keeps the Plinius ones there for Plinius Boot)
+#    subdirectory ut/ when the image keeps the Plinius ones there for Plinius Boot); on a phone
+#    without a UT build its firmware's vendor_boot and an init_boot with Halium's start ramdisk
+#    (tools/firmware-boot-files.sh), in /usr/share/pocketarch-crypt/base or, in an image made
+#    before it had the prompt, at the top level of /usr/share/plinius-boot
 #  - the parts of plinius-crypt-ramdisk: programs.zst in front of vendor_boot's platform ramdisk,
 #    init.lz4 (hook and unlock script) behind init_boot's ramdisk
 #  - the firmware of the vibration motor (/vendor/firmware/haptic_ram.bin) and UT's scripts/halium
 #    with the call of the unlock script, both from the phone; boot-image makes the scripts (also
-#    init-top), so it counts as one of the parts: new scripts get a trial like new programs
+#    init-top), so it counts as one of the parts: new scripts get a trial like new programs. A
+#    device package with files of its own for the ramdisk (/usr/lib/pocketarch-crypt/device: files,
+#    prepare) brings those instead of the vibration motor's firmware (device_archive).
 #  - an archive with what look-files takes from the system (wallpaper, look and accent of the
 #    keyboard, layout, language). The kernel unpacks the archives in a row, so later files replace
 #    the defaults of the same names.
 # All of it, in that order, goes into vendor_boot as one zstd archive, with zeros behind it up to
 # RAMDISK_FILL; init_boot keeps only an empty one (pack). lk maps for the ramdisk of every start,
 # one from the card too, only as much room as vendor_boot and init_boot hold (RAMDISK_FILL).
+# A phone without a UT build has no lk and no boot menu on a card: there the parts stay in the
+# layout its image has (tools/crypt-ramdisk.sh), the programs, its own files and the look in front
+# of and behind vendor_boot's platform ramdisk, the scripts behind init_boot's, each image within
+# its partition. Its vendor_boot keeps a valid AVB footer: should a larger image reach the vbmeta
+# block the footer names, the block moves behind it first (keep_vbmeta).
 # The parts last known to start are kept in /var/lib/plinius-crypt/halium/confirmed, and a change of
 # the look uses those. New parts from the package first start from the memory card as a trial:
 # the entry "plinius-crypt-trial" in the boot menu runs the installed kernel with the new ramdisk.
@@ -64,8 +74,10 @@
 #                                       for tests); with the target vendor_boot, FILE.init_boot also
 #                                       gets init_boot when the parts are used
 # For tests: PLINIUS_CRYPT_HALIUM the configuration directory, PLINIUS_CRYPT_BOOT_FILES instead of
-# /usr/share/plinius-boot, PLINIUS_CRYPT_PARTS instead of the package's parts, PLINIUS_CRYPT_HAPTIC_FW
-# the firmware file, PLINIUS_CRYPT_INIT_BOOT the init_boot image to measure instead of the active
+# /usr/share/plinius-boot, POCKETARCH_CRYPT_BASE instead of /usr/share/pocketarch-crypt/base,
+# PLINIUS_CRYPT_PARTS instead of the package's parts, PLINIUS_CRYPT_HAPTIC_FW
+# the firmware file, POCKETARCH_CRYPT_DEVICE instead of /usr/lib/pocketarch-crypt/device and
+# POCKETARCH_CRYPT_DEVICE_ROOT a directory in front of the paths its files names, PLINIUS_CRYPT_INIT_BOOT the init_boot image to measure instead of the active
 # slot's partition (base only), PLINIUS_CRYPT_PARTITIONS a directory of files that stand in for
 # /dev/disk/by-partlabel (no card then), PLINIUS_CRYPT_CMDLINE instead of /proc/cmdline,
 # PLINIUS_CRYPT_KERNEL_INSTALLED instead of plinius-kernel's note of its kernel,
@@ -77,7 +89,11 @@ conf=${PLINIUS_CRYPT_HALIUM:-/var/lib/plinius-crypt/halium}
 # look-files and boot-image lie next to this script, in the package as in the source tree
 lib=$(dirname "$(readlink -f "$0")")
 boot_files=${PLINIUS_CRYPT_BOOT_FILES:-/usr/share/plinius-boot}
+# The firmware's own vendor_boot and init_boot on a phone without a UT build (image/mkimage.sh)
+boot_base=${POCKETARCH_CRYPT_BASE:-/usr/share/pocketarch-crypt/base}
 offered=${PLINIUS_CRYPT_PARTS:-/usr/lib/plinius-crypt/ramdisk}
+device=${POCKETARCH_CRYPT_DEVICE:-/usr/lib/pocketarch-crypt/device}
+device_root=${POCKETARCH_CRYPT_DEVICE_ROOT:-}
 # How much room lk gives the ramdisk: it copies the ramdisk to 0x66f00000 and maps there only as much
 # as vendor_boot's and init_boot's headers of the slot name, to the next 4 KiB page, for a start
 # from a boot entry on the card as well (03.12.2026, expdb and the headers: "data fault ... FAR
@@ -292,17 +308,20 @@ cleanup() {
 trap cleanup EXIT
 
 # --- the parts of the ramdisk ---
-# ut_files: UT's vendor_boot and init_boot into $ut_vendor and $ut_init
+# ut_files: the base of the ramdisk into $ut_vendor and $ut_init: UT's vendor_boot and init_boot,
+# or on a phone without a UT build its firmware's (boot-image base). Images that name their phone
+# (since 19.12.2026, /usr/share/plinius-boot/device) may have the firmware's at the top level; on a
+# Plinius that is where the image's own ramdisk lies, with the programs (no base then).
 ut_files() {
-	local d
-	for d in "$boot_files/ut" "$boot_files"; do
-		if [[ -f $d/vendor_boot.img && -f $d/init_boot.img ]] &&
-			[[ $("$lib/boot-image" kind "$d/vendor_boot.img" 2>/dev/null) == ut ]]; then
-			ut_vendor=$d/vendor_boot.img ut_init=$d/init_boot.img
-			return
-		fi
+	local d kind_of
+	for d in "$boot_files/ut" "$boot_base" "$boot_files"; do
+		[[ -f $d/vendor_boot.img && -f $d/init_boot.img ]] || continue
+		kind_of=$("$lib/boot-image" base "$d/vendor_boot.img" 2>/dev/null) || continue
+		[[ $kind_of == ut || $d != "$boot_files" || -f $boot_files/device ]] || continue
+		ut_vendor=$d/vendor_boot.img ut_init=$d/init_boot.img base_of=$kind_of
+		return
 	done
-	die "UT's vendor_boot.img and init_boot.img are in neither $boot_files/ut nor $boot_files"
+	die "no base for the ramdisk: neither UT's vendor_boot.img and init_boot.img nor the firmware's in $boot_files/ut, $boot_base or $boot_files"
 }
 
 # look_archive: what look-files takes from the system as $tmp/look.lz4, and the same without the
@@ -341,16 +360,41 @@ plain_look() {
 	cp "$tmp/look-plain.lz4" "$tmp/look.lz4"
 }
 
-# phone_archives PARTS_DIR: the firmware of the vibration motor ($tmp/fw.lz4, empty without it) and
-# UT's ramdisk scripts with the unlock call ($tmp/halium.lz4), made by the boot-image of the parts
-# (scripts_of): a change of the look keeps the confirmed scripts until new ones passed their trial
+# device_archive: what the device package names for the ramdisk ($device/files, one SOURCE TARGET
+# per line: SOURCE a file of the system, TARGET its path in the ramdisk) and its steps before the
+# prompt ($device/prepare, sourced by halium-unlock as /pocketarch/device) as $tmp/fw.lz4; false
+# without $device/files. A file it names that is missing stops the rebuild: without the touch
+# driver, say, nobody could type the password.
+device_archive() {
+	local src dst
+	[[ -f $device/files ]] || return 1
+	rm -rf "$tmp/fw-root"
+	mkdir "$tmp/fw-root"
+	[[ ! -f $device/prepare ]] || install -D -m644 "$device/prepare" "$tmp/fw-root/pocketarch/device"
+	while read -r src dst _; do
+		[[ -n $src && $src != \#* ]] || continue
+		[[ $src == /* && $src != *..* && -n $dst && $dst != /* && $dst != *..* ]] ||
+			die "$device/files: not a file of the system and a path in the ramdisk: $src $dst"
+		[[ -f $device_root$src ]] || die "$src is missing, which the password prompt needs ($device/files)"
+		install -D -m644 "$device_root$src" "$tmp/fw-root/$dst"
+	done < "$device/files"
+	"$lib/boot-image" cpio "$tmp/fw-root" "$tmp/fw.cpio"
+	lz4 -q -12 -l -c "$tmp/fw.cpio" > "$tmp/fw.lz4"
+}
+
+# phone_archives PARTS_DIR: the firmware of the vibration motor, or the device package's files
+# (device_archive), as $tmp/fw.lz4 (empty without either), and UT's ramdisk scripts with the unlock
+# call ($tmp/halium.lz4), made by the boot-image of the parts (scripts_of): a change of the look
+# keeps the confirmed scripts until new ones passed their trial
 phone_archives() {
 	local fw="" f scripts
 	for f in ${PLINIUS_CRYPT_HAPTIC_FW:-} /vendor/firmware/haptic_ram.bin; do
 		[[ -s $f ]] && { fw=$f; break; }
 	done
 	: > "$tmp/fw.lz4"
-	if [[ -n $fw ]]; then
+	if device_archive; then
+		:
+	elif [[ -n $fw ]]; then
 		# The driver loads it from firmware_class.path=/vendor/firmware, which the ramdisk does not
 		# have; /lib/firmware is among the paths the kernel tries after it
 		rm -rf "$tmp/fw-root"
@@ -409,13 +453,15 @@ pack() {
 # the phone's own partitions give it (card_room); for the phone's storage, a trial from the card is
 # made to fit at the update (make_room).
 assemble() {
-	local parts=$1 archives max=$MAX_RAMDISK
-	if [[ $kind == card ]]; then
+	local parts=$1 archives max=$MAX_RAMDISK vsize isize
+	ut_files
+	if [[ $base_of == firmware ]]; then
+		[[ $kind != card ]] || die "a phone without a UT build has no boot menu on a card to start from"
+	elif [[ $kind == card ]]; then
 		max=$(card_room)
 	elif ((CARD_MAX_RAMDISK < max)); then
 		max=$CARD_MAX_RAMDISK
 	fi
-	ut_files
 	phone_archives "$parts"
 	look_archive
 	archives=()
@@ -423,7 +469,15 @@ assemble() {
 	archives+=("$tmp/look.lz4")
 	# The parts' scripts without their comment lines: some 2.8 kB
 	"$lib/boot-image" slim "$parts/init.lz4" "$tmp/init.lz4"
-	"$lib/boot-image" build-init "$ut_init" "$tmp/init.raw" "$tmp/halium.lz4" "$tmp/init.lz4" > /dev/null
+	isize=$("$lib/boot-image" build-init "$ut_init" "$tmp/init.raw" "$tmp/halium.lz4" "$tmp/init.lz4")
+	if [[ $base_of == firmware ]]; then
+		# No lk: the layout of the image, no room to keep to but the partitions' (write_image)
+		vsize=$("$lib/boot-image" build-vendor "$ut_vendor" "$tmp/vendor_boot.img" "$parts/programs.zst" "${archives[@]}")
+		mv "$tmp/init.raw" "$tmp/init_boot.img"
+		size=$((vsize + isize))
+		log "ramdisk $size bytes (look $(stat -c %s "$tmp/look.lz4"), parts $(parts_id "$parts"), vendor_boot $vsize and init_boot $isize bytes)"
+		return
+	fi
 	"$lib/boot-image" build-vendor "$ut_vendor" "$tmp/vendor.raw" "$parts/programs.zst" "${archives[@]}" > /dev/null
 	pack
 	if ((size + BOOTCONFIG_ROOM > max)) && plain_look; then
@@ -466,6 +520,43 @@ readback() {
 	dd if="$1" of="$3" bs=4096 count=$(($2 / 4096)) $direct status=none
 }
 
+# keep_vbmeta PART LENGTH OLD_LENGTH: the vbmeta block named by PART's AVB footer moves behind the
+# first LENGTH bytes (with VBMETA_SPARE to spare for the next larger image, if there is room) and
+# behind OLD_LENGTH, the image there now. The copy is written and read back before the footer names
+# it, and the old block stays until then: a start always finds one. Only the block's place changes,
+# as halium-rebuild writes images without touching the block (an unlocked bootloader starts them).
+VBMETA_SPARE=1048576
+keep_vbmeta() {
+	python3 - "$1" "$2" "$3" "$VBMETA_SPARE" <<-'EOF'
+	import os, struct, sys
+	part, need, old_len, spare = sys.argv[1], *map(int, sys.argv[2:])
+	fd = os.open(part, os.O_RDWR)
+	size = os.lseek(fd, 0, os.SEEK_END)
+	footer = bytearray(os.pread(fd, 64, size - 64))
+	voff, vsize = struct.unpack_from('>QQ', footer, 20)
+	block = os.pread(fd, vsize, voff)
+	if block[:4] != b'AVB0':
+	    sys.exit(f'{part}: no vbmeta block at {voff}, nothing to keep')
+	page = lambda n: (n + 4095) // 4096 * 4096
+	for room in (spare, 0):
+	    new = page(max(need + room, voff + vsize, old_len))
+	    if new + vsize <= size - 64:
+	        break
+	else:
+	    sys.exit(f'{part}: no room for its vbmeta block behind {need} bytes')
+	os.pwrite(fd, block, new)
+	os.fsync(fd)
+	# Read back from the medium, not the page cache
+	os.posix_fadvise(fd, new, vsize, os.POSIX_FADV_DONTNEED)
+	if os.pread(fd, vsize, new) != block:
+	    sys.exit(f'{part}: the copy of its vbmeta block does not read back as written')
+	struct.pack_into('>Q', footer, 20, new)
+	os.pwrite(fd, bytes(footer), size - 64)
+	os.fsync(fd)
+	print(f'halium-rebuild: vbmeta block of {part} moved from {voff} to {new}', file=sys.stderr)
+	EOF
+}
+
 # write_image PART IMAGE OLD_LENGTH NAME [RESERVE]: the image onto the partition, flushed, read back;
 # the old image ($conf/NAME.prev) goes back should the new one not read back as written. Only the
 # image is written: the rest of the partition stays as it is, and RESERVE bytes at its end stay free
@@ -475,12 +566,6 @@ write_image() {
 	new_len=$(stat -c %s "$img")
 	((new_len % 4096 == 0)) || die "$name: image length $new_len is no multiple of 4096"
 	((new_len <= $(part_size "$part") - reserve)) || die "$name: the image does not fit into $part"
-	# With reserve (vendor_boot): the partition's vbmeta block, named by its AVB footer, must stay
-	# behind the image; lk loads nothing from a partition whose block is gone (see write_boot in
-	# plinius-kernel-install)
-	if ((reserve > 0)) && (($(vbmeta_offset "$part") < new_len)); then
-		die "$name: the image would overwrite the vbmeta block of $part"
-	fi
 	readback "$part" "$new_len" "$tmp/current"
 	if cmp -s "$img" "$tmp/current"; then
 		log "$name is up to date"
@@ -488,6 +573,12 @@ write_image() {
 	fi
 	((old_len % 4096 == 0 && old_len <= $(part_size "$part"))) ||
 		die "$name: unexpected image length $old_len"
+	# With reserve (vendor_boot): the partition's vbmeta block, named by its AVB footer, must stay
+	# behind the image; lk loads nothing from a partition whose block is gone (see write_boot in
+	# plinius-kernel-install). A larger image moves it first.
+	if ((reserve > 0)) && (($(vbmeta_offset "$part") < new_len)); then
+		keep_vbmeta "$part" "$new_len" "$old_len" || die "$name: the image would overwrite the vbmeta block of $part"
+	fi
 	prev=$conf/$name.prev
 	readback "$part" "$old_len" "$prev.new"
 	mv "$prev.new" "$prev"

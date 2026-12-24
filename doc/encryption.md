@@ -33,13 +33,15 @@ and no delay beyond two quick checks.
 | `look-files`, `background-sync`, `rebuild-initramfs` | `pocketarch-crypt` | keep the prompt's look, language and keyboard in step with the session |
 | `pam_plinius_crypt.so`, `login-password-check` | `pocketarch-crypt` | PIN and encryption password must differ |
 | `programs.zst`, `init.lz4` | `plinius-crypt-ramdisk` | the prompt's programs and scripts for the ramdisk, built by its `make-parts` |
+| `/usr/lib/pocketarch-crypt/device/files`, `prepare` | the phone's device package (`ctwo-device`) | what the prompt needs of the phone's own in the ramdisk (its touch driver), and the steps before it asks |
 | `plinius-bootcheck` | `pocketarch-bootcheck` | the reference of the boot chain, and its copy in the LUKS2 header |
 | `tools/crypt-ramdisk.sh` | this repository | the same ramdisk on the PC, for the image |
 
 ## The prompt in the Halium ramdisk
 
-The phone starts through UT's Halium ramdisk ([boot-chain.md](boot-chain.md#stages), stage 6).
-`boot-image` changes UT's `scripts/halium` in one place: once the script knows the data partition,
+The phone starts through UT's Halium ramdisk ([boot-chain.md](boot-chain.md#stages), stage 6),
+a phone without a UT build through Halium's own (`tools/firmware-boot-files.sh`).
+`boot-image` changes `scripts/halium` in one place: once the script knows the data partition,
 it runs `/plinius/unlock` in a subshell, and if that opened the partition, it mounts
 `/dev/mapper/plinius-data` instead. The rest of UT's start (mounting `rootfs.img`, the Android
 images, handing over to systemd) is unchanged. The same edit waits for the data partition instead
@@ -55,6 +57,11 @@ of a fixed second, and loads the fuel gauge's modules in the background.
 
 Before a prompt it loads the touch driver, sets the backlight to half and loads the waveform of the
 vibration motor (`haptic_ram.bin`, packed into the ramdisk), so keys vibrate from the first tap.
+A phone whose device package brings `/usr/lib/pocketarch-crypt/device/prepare` (in the ramdisk
+`/pocketarch/device`) runs its `device_prepare` instead, which may also name another backlight
+(`POCKETARCH_CRYPT_BACKLIGHT`). On the Motorola Edge 50 Ultra it loads Motorola's touch driver and
+the modules it depends on from `/pocketarch/modules` with `insmod`; display and vibration motor
+come up with the first stage.
 
 ### Programs and libraries
 
@@ -65,6 +72,12 @@ Arch packages into `/plinius/libexec`, with every library they need and Arch's l
 come the xkb data (only the `evdev` rules, no geometry, no vendor keyboards), libinput's data,
 unl0kr's configuration, the default background and the boot logo. Every file of the archives is
 owned by root with time 0, so the same packages give the same bytes.
+
+`unl0kr` and `plinius-progress` draw through DRM (LVGL's backend, set in the ramdisk's unl0kr
+configuration). Two patches of LVGL, the same in `buffybox` and `pocketarch-progress`, let them
+take over a panel from the boot loader. They draw on the first connected connector that drives a
+display, passing over writeback and virtual ones (Qualcomm's SDE lists two of those first). Their
+first frame is a blocking modeset with the plane unrotated, which replaces the boot logo.
 
 `plinius-crypt-ramdisk` holds copies of files of other packages. A new `buffybox`,
 `pocketarch-progress`, `cryptsetup`, `pocketarch-security`, or a new `hook` or `halium-unlock`,
@@ -86,6 +99,17 @@ All of it goes into `vendor_boot` as one zstd archive, filled up with zeros to 1
 `init_boot` keeps only an empty archive. The kernel unpacks the archives one after the other, and
 a later file replaces an earlier one of the same name. Why the size is fixed:
 [boot-chain.md](boot-chain.md#stages), stage 4.
+
+A phone without a UT build has no lk and no boot menu on a card. There the base is the
+firmware's `vendor_boot` and the `init_boot` with Halium's start ramdisk, both as
+`tools/firmware-boot-files.sh` made them (`/usr/share/pocketarch-crypt/base/`), and the ramdisk keeps
+the layout of the image: the programs in front of the firmware's platform ramdisk, then the files
+the device package names in `/usr/lib/pocketarch-crypt/device/files` (instead of the vibration
+motor's firmware) and the look, all in `vendor_boot`; Halium's ramdisk with the changed
+`scripts/halium` and `init.lz4` behind it in `init_boot`. No size is fixed but the partitions'.
+Should the longer image reach the vbmeta block the AVB footer names, the block moves behind it
+first: the copy is written and read back before the footer names it. A change of those files
+(an update of the device package) puts the ramdisk together again.
 
 It writes only over a ramdisk of the same UT build: `vendor_boot` must hold UT's platform ramdisk,
 `init_boot` UT's ramdisk or the empty archive. Before writing, the old image is kept as
@@ -115,7 +139,7 @@ described in [boot-chain.md](boot-chain.md#new-kernels-and-ramdisks).
 The same ramdisk on the PC, for the image:
 
 ```
-tools/crypt-ramdisk.sh <dir from tools/boot-files.sh> <output dir>
+tools/crypt-ramdisk.sh <dir from tools/boot-files.sh or tools/firmware-boot-files.sh> <output dir>
 ```
 
 It takes the parts from the newest `plinius-crypt-ramdisk` in `PKGS` (`image/mkimage.sh` passes
@@ -125,6 +149,14 @@ of the UT build (`dump.erofs`), or from `HAPTIC_FW`. Output: `vendor_boot.img` a
 for the phone's own storage, `initrd.cpio.gz` for a boot entry on the card (one zstd archive,
 `tools/card-initrd.py`) and `parts/`, which the image keeps as the confirmed parts. It writes to no
 device.
+
+For a phone without a UT build (`devices/DEVICE/firmware.sha256`) it takes the device package's
+files from the firmware's `vendor_a.img` and `vendor_dlkm_a.img` of slot a (`VENDOR_IMG`,
+`VENDOR_DLKM_IMG`; `image/mkimage.sh` looks for them in its `-f` directory), each checked against
+its pin. Its `vendor_boot.img` is the whole partition's content with the vbmeta block moved behind
+the image and its hash descriptor renewed (`plinius-kernel-avb`); there is no `initrd.cpio.gz`.
+On the Ultra the programs make `vendor_boot`'s ramdisk 16.6 MB (the firmware's: 8.5 MB), Halium's
+ramdisk with the scripts in `init_boot` 6.3 MB.
 
 ## The mkinitcpio counterpart
 

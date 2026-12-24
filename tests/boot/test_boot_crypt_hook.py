@@ -653,7 +653,8 @@ def unlock_copy(t):
     (plinius / "bin").mkdir(parents=True)
     hook_copy(t).rename(plinius / "hook")
     text = UNLOCK.read_text()
-    for old, new in (("/plinius/", f"{plinius}/"), ("ls /plinius ", f"ls {plinius} "), ("/run/", f"{t}/run/"),
+    for old, new in (("/plinius/", f"{plinius}/"), ("ls /plinius ", f"ls {plinius} "),
+                     ("/pocketarch/", f"{t}/pocketarch/"), ("/run/", f"{t}/run/"),
                      ("/dev/kmsg", t / "kmsg"), ("/sys/", f"{t}/sys/"), ("/proc/", f"{t}/proc/"),
                      ("/sbin/insmod", "insmod"), ("/lib/modules/", f"{t}/lib/modules/"),
                      ("/etc/unl0kr.conf.d/", f"{t}/unl0kr.conf.d/")):
@@ -732,6 +733,42 @@ def test_unlock_opens_the_data_partition(crypt, unlock):
     assert subprocess.run(["bash", "-n", str(quit_script)]).returncode == 0
     dropin = crypt.t / "run/systemd/system/user@.service.d/plinius-crypt-logo.conf"
     assert f"ExecStartPost=+-/bin/sh {quit_script}" in dropin.read_text()
+
+
+def test_unlock_takes_the_phones_own_steps_from_its_device_package(crypt, unlock):
+    # /pocketarch/device (the device package's prepare) brings up touch, vibration and backlight on
+    # a phone other than the Plinius, and names its brightness file for the boot logo
+    crypt.luks("pw")
+    crypt.answers("pw")
+    (crypt.t / "plinius/share/boot-logo").mkdir(parents=True)
+    (crypt.t / "plinius/share/boot-logo/mark.bin").write_bytes(b"logo")
+    bl = crypt.t / "sys/class/backlight/panel0-backlight/brightness"
+    bl.parent.mkdir(parents=True)
+    (crypt.t / "pocketarch").mkdir()
+    (crypt.t / "pocketarch/device").write_text(
+        f'POCKETARCH_CRYPT_BACKLIGHT={bl}\n'
+        f'device_prepare() {{ echo prepared >> "{crypt.t}/device-steps"; }}\n')
+    r = unlock()
+    assert r.returncode == 0, r.stderr
+    assert (crypt.t / "device-steps").read_text() == "prepared\n"
+    # None of the Plinius's steps: no touch driver of its own, its backlight and log level untouched
+    assert crypt.fb.calls("insmod") == []
+    assert (crypt.t / "sys/class/leds/lcd-backlight/brightness").read_text() == "0\n"
+    assert (crypt.t / "sys/bus/spi/drivers/fts_ts/spi1.0/fts_log_level").read_text() == "1\n"
+    (logo,) = [c for c in crypt.fb.calls("plinius-progress") if "-l" in c]
+    assert logo[logo.index("-L") + 1] == str(bl)
+    assert (crypt.t / "run/plinius-crypt/data-dev").read_text() == "/dev/mapper/plinius-data\n"
+
+
+def test_unlock_without_a_device_file_keeps_the_logo_on_the_pliniuss_backlight(crypt, unlock):
+    crypt.luks("pw")
+    crypt.answers("pw")
+    (crypt.t / "plinius/share/boot-logo").mkdir(parents=True)
+    (crypt.t / "plinius/share/boot-logo/mark.bin").write_bytes(b"logo")
+    r = unlock()
+    assert r.returncode == 0, r.stderr
+    (logo,) = [c for c in crypt.fb.calls("plinius-progress") if "-l" in c]
+    assert logo[logo.index("-L") + 1] == f"{crypt.t}/sys/class/leds/lcd-backlight/brightness"
 
 
 def test_unlock_request_on_the_data_partition(crypt, unlock):

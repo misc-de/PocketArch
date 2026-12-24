@@ -1,0 +1,41 @@
+From ba48dd8f6f2c8a1142b8c83266ffc048e7011d23 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 00:04:58 +0100
+Subject: [PATCH] fix(drm): a blocking first modeset, the plane unrotated
+
+The first commit, the one with the modeset, was nonblocking like every page
+flip after it. With Qualcomm's SDE driver, taking the display over from the
+boot loader's splash that way left the splash on the panel, although the
+driver's state showed the new framebuffer on the plane. A compositor's blocking
+modeset takes the same display over.
+
+Make the modeset blocking, as compositors do; its page flip event still comes
+and ends the wait of the next flush. Set the plane's rotation to
+DRM_MODE_ROTATE_0 on that commit as well, where the plane has the property: its
+state from the splash named no rotation at all.
+---
+ src/drivers/display/drm/lv_linux_drm.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/src/drivers/display/drm/lv_linux_drm.c b/src/drivers/display/drm/lv_linux_drm.c
+index f50f69500d..4cf4bd3873 100644
+--- a/src/drivers/display/drm/lv_linux_drm.c
++++ b/src/drivers/display/drm/lv_linux_drm.c
+@@ -467,7 +467,14 @@ static int drm_dmabuf_set_plane(drm_dev_t * drm_dev, drm_buffer_t * buf)
+         drm_add_crtc_property(drm_dev, "MODE_ID", drm_dev->blob_id);
+         drm_add_crtc_property(drm_dev, "ACTIVE", 1);
+ 
++        /* A blocking modeset, as compositors make it: with Qualcomm's SDE a nonblocking one that
++         * takes the display over from the boot loader's splash left the splash on the panel */
+         flags |= DRM_MODE_ATOMIC_ALLOW_MODESET;
++        flags &= ~DRM_MODE_ATOMIC_NONBLOCK;
++
++        /* The plane unrotated: the state it has from the splash may name no rotation at all */
++        if(get_plane_property_id(drm_dev, "rotation"))
++            drm_add_plane_property(drm_dev, "rotation", DRM_MODE_ROTATE_0);
+ 
+         first = 0;
+     }
+-- 
+2.56.1
+

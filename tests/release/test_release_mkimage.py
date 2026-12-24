@@ -214,15 +214,31 @@ def test_mkimage_firmware_dir_only_for_a_phone_without_a_ut_build(tree, fake_bin
     assert r.returncode != 0 and "-f is for a phone without a UT build" in r.stderr
 
 
-def test_the_build_puts_only_the_boot_images_of_a_firmware_phone_into_the_image():
+def test_the_build_puts_the_boot_images_of_a_firmware_phone_into_the_image():
     # What cannot run here: the namespace part, for a phone that starts from its firmware
     text = MKIMAGE.read_text()
     part = text[text.index('if [[ -n $android && $firmware == 1 ]]; then'):]
     part = part[:part.index("\telif [[ -n $android ]]; then")]
     assert 'cp "$android" "$t/var/lib/lxc/android/android-rootfs.img"' in part
     assert 'install -Dm644 -t "$t/usr/share/plinius-boot" "$work"/boot-files/*.img' in part
-    assert "zImage" not in part and "crypt" not in part and "vendor" not in part.split("\n", 3)[3]
+    # The firmware's own images: the base the phone puts the prompt's ramdisk together on; the
+    # prompt's parts in the image's ramdisks as the confirmed ones
+    assert 'install -Dm644 -t "$t/usr/share/pocketarch-crypt/base" "$work"/boot-files/base/*' in part
+    assert ('install -Dm644 -t "$t/var/lib/plinius-crypt/halium/confirmed" "$work"/crypt-files/parts/*'
+            in part)
+    # No boot entry, and vendor and vendor_dlkm stay on the phone
+    assert "zImage" not in part and "initrd.cpio.gz" not in part and "vendor.sha256" not in part
+    assert "lxc/android/vendor" not in part
     assert "'" not in part, "inside the single-quoted script of ns_run"
+    # The password prompt: crypt-ramdisk.sh on the boot files, with the firmware's vendor images,
+    # before the kernel goes into boot.img
+    fw = text[text.index("if [[ -n $android_img ]] && (( firmware )); then"):]
+    fw = fw[:fw.index("elif [[ -n $android_img ]]; then")]
+    assert "VENDOR_IMG=${VENDOR_IMG:-$firmware_dir/vendor_a.img}" in fw
+    assert "VENDOR_DLKM_IMG=${VENDOR_DLKM_IMG:-$firmware_dir/vendor_dlkm_a.img}" in fw
+    assert '"$VOLLA_DIR/tools/crypt-ramdisk.sh" "$work/boot-files" "$work/crypt-files"' in fw
+    assert fw.index("crypt-ramdisk.sh") < fw.index('mv "$work"/boot-files/{vendor_boot.img,init_boot.img} '
+                                                   '"$work/boot-files/base/"') < fw.index("image_kernel")
     # PocketArch Installer writes the boot images only to the phone the image names
     assert ('[[ -z $android ]] || install -Dm644 /dev/stdin "$t/usr/share/plinius-boot/device" <<< "$device"'
             in text)

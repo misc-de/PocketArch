@@ -6,7 +6,9 @@ all of them for a new phone instead of finding them one by one. Each item says w
 [README.md](README.md#adding-a-phone) say in which order the files of a phone come.
 
 A phone is done when `tools/phone-check.py` passes (a missing SIM card aside), every `Has…`
-property below is true where the hardware exists, and `image/test-image.sh` passes its image.
+property below is true where the hardware exists, `image/test-image.sh` passes its image, and
+its data partition can be encrypted and unlocked ([Encryption](#encryption-required)). No phone
+becomes `supported` without encryption.
 
 ## Probing safely
 
@@ -29,6 +31,49 @@ property below is true where the hardware exists, and `image/test-image.sh` pass
 | What our services found | `Has…` properties of `org.plinius.Wake`, `org.plinius.Charge`, `org.plinius.SensorProxyBridge` (`busctl --system get-property …`) |
 | Everyday functions | `tools/phone-check.py --host ADDRESS` (from the PC) |
 | Units that fail or restart | `systemctl --failed`, `journalctl -b -p warning` |
+
+## Encryption (required)
+
+The password prompt runs in the Halium ramdisk, before Android and the system
+([doc/encryption.md](../doc/encryption.md)). An image offers to encrypt at its first start; on a
+phone where the prompt cannot show, type and unlock, that offer must not be made, so this comes
+before everything else a phone gets.
+
+- **Display:** the DRM driver must load in the first stage, from vendor_boot's module list
+  (`tools/firmware-boot-files.sh`, `DEVICE_FIRST_STAGE`). Check the load order: the modules of the
+  first stage come first in `/proc/modules`. **Seen:** Ultra: `msm_drm` is in the recovery list,
+  which the first stage loads.
+- **Output:** the prompt draws on the first connected connector that drives a display, passing
+  over writeback and virtual ones (`lvgl-0001` of `pkgbuilds/buffybox`). Compare `modetest -c` in
+  the system: the panel must be connected and have modes. **Seen:** Ultra: Qualcomm's SDE lists two
+  writeback connectors (`Virtual-1`, `Virtual-2`) before `DSI-1`, always connected; without that
+  patch the prompt drew into one of them, the kernel logged `sde_encoder_phys_wb_atomic_check … no
+  out fb`, and the boot logo stayed.
+- **Boot logo:** the prompt's first frame must replace the logo the boot loader left on the panel.
+  It makes a blocking modeset with the plane unrotated (`lvgl-0002`), as compositors do. Check
+  `/sys/kernel/debug/dri/0/state` while the prompt shows: the primary plane holds its framebuffer.
+  **Seen:** Ultra (continuous splash): after a nonblocking first modeset the driver's state named
+  the prompt's framebuffer on the primary plane, but the panel kept showing "hello moto".
+- **Touch:** the touch driver usually comes later, from vendor_dlkm through the container. Name
+  its modules and the firmware it asks for in the device package's `crypt-files`, and load them in
+  `crypt-prepare` in the order of their dependencies (installed as
+  `/usr/lib/pocketarch-crypt/device/files` and `prepare`). Only the panel's firmware the vendor ships
+  is needed (`ls /vendor/firmware`; the chip's `config_id` names the file). The driver must log
+  no touch with its coordinates: the password would be in the kernel log. **Seen:** the Plinius's
+  FocalTech logs every touch at its default level (set to 0); the Ultra's Goodix logs none.
+- **Backlight and vibration:** the panel may come up dark (`POCKETARCH_CRYPT_BACKLIGHT` in
+  `crypt-prepare`, half brightness); keys vibrate through an FF input device (`FF_RUMBLE` or
+  `FF_CONSTANT`). **Seen:** the Plinius's motor needs its waveform RAM in the ramdisk; the Ultra's
+  `qcom-hv-haptics` refuses the sine wave the kernel makes of `FF_RUMBLE` ("Only support custom
+  waveforms"); unl0kr then takes `FF_CONSTANT`, which it lists.
+- **Room and AVB:** `vendor_boot` takes some 8 MB more (the programs), `init_boot` the scripts. The
+  vbmeta block of vendor_boot's AVB footer moves behind the larger image
+  (`plinius-kernel-avb`, `keep_vbmeta` of `halium-rebuild`).
+- **Pins:** the partition images the device files come from (`vendor_a.img`,
+  `vendor_dlkm_a.img`) in `firmware.sha256`; `tools/crypt-ramdisk.sh` takes them from there.
+- **On the phone:** encrypt from the first start, restart, unlock by touch; a wrong password; the
+  power menu of the prompt; the system starts after it. Keep the stock `vendor_boot` and
+  `init_boot` at hand to write back over fastboot before the first try.
 
 ## 1. From the firmware, before the phone runs PocketArch
 
@@ -136,7 +181,8 @@ property below is true where the hardware exists, and `image/test-image.sh` pass
 
 ## 7. Touch and waking
 
-- **Touch:** libinput sees it; ghost pen devices hidden; touch coordinates never logged.
+- **Touch:** libinput sees it; ghost pen devices hidden; touch coordinates never logged (also
+  in the ramdisk's prompt: [Encryption](#encryption-required)).
 - **Hangs:** the controller after the display was off or after suspend. **Seen:** the Ultra's
   Goodix stuck in gesture mode (`ctwo-touch-guard` resets it); a hang the guard does not catch.
 - **Double tap:** `HasDoubleTap` of `pocketarch-wake`. Plinius: FocalTech's `fts_gesture_mode` and
