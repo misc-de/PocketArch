@@ -4,7 +4,9 @@
 # QEMU, so the generic kernel of ALARM (linux-aarch64 from build/cache/pacman) boots it; its
 # modules come from a second disk mounted at /usr/lib/modules/<its version>. What needs the
 # phone (Android container, GPU, charger, sensors) fails there: image/test-image.expected names
-# those units, every other failed or restarting unit fails the test, so do a broken unit file, a
+# those units, and devices/CODENAME/test-image.expected those of the phone the image is made for
+# (image_device; a setting there replaces the same one of the common rules). Every other failed or
+# restarting unit fails the test, so do a broken unit file, a
 # missing dependency (pacman -Dk), a dead system bus, one of the units that must run or a setting
 # the image's user does not find as it must be (a feature the image brings, hidden while off).
 #
@@ -64,12 +66,20 @@ fi
 kver=$(cat "$kdir/version")
 
 mkdir -p "$out"
+# The rules: the common ones, then the phone's
+device=$(image_device "$img")
+[[ $device =~ ^[a-z0-9]+$ ]] || die "$img names no valid phone: $device"
+expected=$out/expected
+cat "$VOLLA_DIR/image/test-image.expected" > "$expected"
+if [[ -f $VOLLA_DIR/devices/$device/test-image.expected ]]; then
+	cat "$VOLLA_DIR/devices/$device/test-image.expected" >> "$expected"
+	msg "Rules of the boot test: image/test-image.expected and devices/$device/test-image.expected"
+fi
 # The check with the units that must be active and the settings to read (SCHEMA/KEY) in front
 # of it, padded to whole sectors
-active=$(awk -F'#' '{ split($1, w, " ") } w[1] == "active" && w[2] != "" { printf "%s ", w[2] }' \
-	"$VOLLA_DIR/image/test-image.expected")
-settings=$(awk -F'#' '{ split($1, w, " ") } w[1] == "setting" && w[4] != "" { printf "%s/%s ", w[2], w[3] }' \
-	"$VOLLA_DIR/image/test-image.expected")
+active=$(awk -F'#' '{ split($1, w, " ") } w[1] == "active" && w[2] != "" { printf "%s ", w[2] }' "$expected")
+settings=$(awk -F'#' '{ split($1, w, " ") } w[1] == "setting" && w[4] != "" && !seen[w[2] "/" w[3]]++ {
+	printf "%s/%s ", w[2], w[3] }' "$expected")
 {
 	echo "ACTIVE=\"$active\""
 	echo "SETTINGS=\"$settings\""
@@ -94,6 +104,6 @@ TMPDIR=$out timeout "$timeout" qemu-system-aarch64 -machine virt "${accel[@]}" -
 	-drive "file=$out/guest.img,format=raw,if=virtio,readonly=on" \
 	-drive "file=$kdir/modules.img,format=raw,if=virtio,snapshot=on" || status=$?
 ((status != 124)) || msg "the boot did not end within $timeout s"
-python3 "$VOLLA_DIR/tools/image-boot-report.py" "$out/serial.log" "$VOLLA_DIR/image/test-image.expected" \
+python3 "$VOLLA_DIR/tools/image-boot-report.py" "$out/serial.log" "$expected" \
 	--report "$out/report.txt" || die "$(basename "$img") failed the boot test, see $out/report.txt"
 msg "Report: $out/report.txt"

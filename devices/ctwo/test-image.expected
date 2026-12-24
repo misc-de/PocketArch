@@ -1,0 +1,10 @@
+# What image/test-image.sh allows an image for the Edge 50 Ultra beyond image/test-image.expected,
+# whose rules come first: services of ctwo-device and its packages that need the phone. On the phone
+# they run (tools/phone-check.py). Same form as image/test-image.expected.
+
+fails ctwo-boot-successful.service     # marks the started boot slot with bootctl in the Android container
+restarts ctwo-boot-successful.service  # the same, tried again while there is no container
+fails ctwo-gps-unlock.service          # gps.conf of the phone's vendor partition (/android/vendor)
+fails ctwo-thermal-rules.service       # the thermal engine's rules of the vendor partition
+fails ctwo-wlan-filter.service         # WCNSS_qcom_cfg.ini of the Wi-Fi chip on the vendor partition
+restarts bluebinder.service            # Android's Bluetooth HAL through binder, for the vhci proxy

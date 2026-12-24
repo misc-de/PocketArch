@@ -15,18 +15,36 @@
 # pinned in devices/DEVICE/ut-build.sha256, plinius-kernel's kernel in zImage and boot.img (there inside
 # valid AVB data) with an older plinius-kernel kept as the fallback, and the boot images and
 # ramdisk with the password prompt that PocketArch Installer writes.
+# A phone without a UT build (devices/DEVICE/firmware.sha256, mkimage.sh -f) differs: vendor.img and
+# vendor_dlkm.img stay on its partitions (no vendor.sha256, no room for them), android-rootfs.img is
+# Halium's generic one pinned in halium/N.conf, its boot.img holds the kernel of its own kernel package,
+# vendor_boot.img is the firmware's as pinned and init_boot.img carries Halium's start ramdisk instead
+# of the firmware's; no zImage, no boot entry, no password prompt yet.
 #
 # Usage: tools/image-check.sh IMAGE.img
+# The phone is the one the image names (image_device); DEVICE, when given, must be that one.
 # Prints one line per check and exits 1 if any fails.
 set -euo pipefail
+given=${DEVICE:-}
 . "$(dirname "$0")/lib.sh"
-load_supported_device
+[[ -z $given ]] || load_supported_device
 
 img=${1:?usage: tools/image-check.sh IMAGE.img}
 [[ -f $img ]] || die "$img missing"
 command -v debugfs > /dev/null || die "debugfs missing (package e2fsprogs)"
 debugfs -R "stats" "$img" 2>/dev/null | grep -q "^Filesystem volume name:" ||
 	die "$img is not an ext4 image (a .zst has to be unpacked first)"
+made_for=$(image_device "$img")
+if [[ -z $given ]]; then
+	DEVICE=$made_for
+	load_supported_device
+fi
+[[ $made_for == "$DEVICE" ]] || die "$img is made for $made_for, not for $DEVICE (DEVICE)"
+# A phone that starts from its own firmware's boot images, as image/mkimage.sh tells them apart
+firmware=0
+[[ -f $DEVICE_DIR/firmware.sha256 ]] && firmware=1
+kname=$(device_packages | grep -- '-kernel$' | head -n 1 || true)
+[[ -n $kname ]] || die "devices/$DEVICE/packages names no kernel package (*-kernel)"
 
 failed=0
 pass() { echo "ok: $*"; }
@@ -143,21 +161,28 @@ check exists /usr/lib/systemd/system/plinius-greeter-password.path \
 	-- "the phone asks for a PIN at its first start (pocketarch-greeter)"
 
 # --- nothing of Volla's and MediaTek's alone ---
-pins=$(content /usr/share/plinius-boot/vendor.sha256)
-need=0
-for name in vendor vendor_dlkm; do
-	check absent "/var/lib/lxc/android/$name.img" -- "no $name.img (PocketArch Installer copies it from the phone)"
-	want=$(awk -v n="android/$name.img" '$1 !~ /^#/ && $2 == n { print $1 }' "$DEVICE_DIR/ut-build.sha256")
-	line=$(awk -v n="$name" '$3 == n' <<< "$pins")
-	check eval '[[ $want =~ ^[0-9a-f]{64}$ && ${line%% *} == "$want" && $line =~ ^[0-9a-f]{64}\ [0-9]+\ [a-z_]+$ ]]' \
-		-- "vendor.sha256 names $name.img as pinned in devices/$DEVICE/ut-build.sha256"
-	size=$(awk '{ print $2 }' <<< "$line")
-	need=$((need + ${size:-0}))
-done
-stats=$(debugfs -R stats "$img" 2>/dev/null)
-free=$(( $(awk -F: '/^Free blocks:/ { print $2 }' <<< "$stats") * $(awk -F: '/^Block size:/ { print $2 }' <<< "$stats") ))
-# Some room beyond the two files themselves: their blocks and the journal of the copy
-check eval '(( free >= need + need / 50 + (64 << 20) ))' -- "room for vendor.img and vendor_dlkm.img"
+if ((firmware)); then
+	# Halium's container takes them from the phone's own partitions
+	for name in vendor vendor_dlkm; do
+		check absent "/var/lib/lxc/android/$name.img" -- "no $name.img (it stays on the phone's partitions)"
+	done
+else
+	pins=$(content /usr/share/plinius-boot/vendor.sha256)
+	need=0
+	for name in vendor vendor_dlkm; do
+		check absent "/var/lib/lxc/android/$name.img" -- "no $name.img (PocketArch Installer copies it from the phone)"
+		want=$(awk -v n="android/$name.img" '$1 !~ /^#/ && $2 == n { print $1 }' "$DEVICE_DIR/ut-build.sha256")
+		line=$(awk -v n="$name" '$3 == n' <<< "$pins")
+		check eval '[[ $want =~ ^[0-9a-f]{64}$ && ${line%% *} == "$want" && $line =~ ^[0-9a-f]{64}\ [0-9]+\ [a-z_]+$ ]]' \
+			-- "vendor.sha256 names $name.img as pinned in devices/$DEVICE/ut-build.sha256"
+		size=$(awk '{ print $2 }' <<< "$line")
+		need=$((need + ${size:-0}))
+	done
+	stats=$(debugfs -R stats "$img" 2>/dev/null)
+	free=$(( $(awk -F: '/^Free blocks:/ { print $2 }' <<< "$stats") * $(awk -F: '/^Block size:/ { print $2 }' <<< "$stats") ))
+	# Some room beyond the two files themselves: their blocks and the journal of the copy
+	check eval '(( free >= need + need / 50 + (64 << 20) ))' -- "room for vendor.img and vendor_dlkm.img"
+fi
 
 # --- everything a phone needs ---
 pacman_conf=$(content /etc/pacman.conf)
@@ -168,29 +193,45 @@ check eval '! grep -qx "\[aur\]" <<< "$pacman_conf"' -- "nothing from the AUR"
 installed=$(entries /var/lib/pacman/local)
 check eval 'grep -Eq " pocketarch-keyring-[^ ]+-[^ ]+ " <<< "$installed"' \
 	-- "pocketarch-keyring is installed"
-for name in android-rootfs system_dlkm; do
-	check matches "/var/lib/lxc/android/$name.img" "$DEVICE_DIR/ut-build.sha256" "android/$name.img" \
-		-- "$name.img as pinned in devices/$DEVICE/ut-build.sha256"
-done
-check matches /usr/share/plinius-boot/ut/init_boot.img "$DEVICE_DIR/ut-build.sha256" init_boot.img \
-	-- "UT's init_boot.img as pinned in devices/$DEVICE/ut-build.sha256"
-# UT's vendor_boot.img without systempart= on its command line (tools/boot-files.sh), so no pin
-check exists /usr/share/plinius-boot/ut/vendor_boot.img -- "UT's vendor_boot.img for halium-rebuild"
-for name in vendor_boot init_boot; do
-	# The ones with the password prompt of pocketarch-crypt, which PocketArch Installer writes
-	check exists "/usr/share/plinius-boot/$name.img" -- "$name.img with the password prompt"
-done
-# The kernel: plinius-kernel's, the one release installed (image/mkimage.sh, image_kernel)
+if ((firmware)); then
+	check eval '[[ $(content /var/lib/lxc/android/android-rootfs.img | sha256sum) == "$HALIUM_ROOTFS_SHA256  -" ]]' \
+		-- "android-rootfs.img as pinned in halium/$DEVICE_HALIUM.conf"
+	check matches /usr/share/plinius-boot/vendor_boot.img "$DEVICE_DIR/firmware.sha256" vendor_boot.img \
+		-- "the firmware's vendor_boot.img as pinned in devices/$DEVICE/firmware.sha256"
+	# The firmware's header with Halium's start ramdisk (tools/firmware-boot-files.sh): an Android
+	# boot image, but not the firmware's own, which would start Android
+	check eval 'exists /usr/share/plinius-boot/init_boot.img &&
+		[[ $(content /usr/share/plinius-boot/init_boot.img | head -c 8) == ANDROID! ]] &&
+		! matches /usr/share/plinius-boot/init_boot.img "$DEVICE_DIR/firmware.sha256" init_boot.img' \
+		-- "init_boot.img with Halium's start ramdisk"
+else
+	for name in android-rootfs system_dlkm; do
+		check matches "/var/lib/lxc/android/$name.img" "$DEVICE_DIR/ut-build.sha256" "android/$name.img" \
+			-- "$name.img as pinned in devices/$DEVICE/ut-build.sha256"
+	done
+	check matches /usr/share/plinius-boot/ut/init_boot.img "$DEVICE_DIR/ut-build.sha256" init_boot.img \
+		-- "UT's init_boot.img as pinned in devices/$DEVICE/ut-build.sha256"
+	# UT's vendor_boot.img without systempart= on its command line (tools/boot-files.sh), so no pin
+	check exists /usr/share/plinius-boot/ut/vendor_boot.img -- "UT's vendor_boot.img for halium-rebuild"
+	for name in vendor_boot init_boot; do
+		# The ones with the password prompt of pocketarch-crypt, which PocketArch Installer writes
+		check exists "/usr/share/plinius-boot/$name.img" -- "$name.img with the password prompt"
+	done
+fi
+# The kernel: that of the phone's kernel package, the one release installed (image/mkimage.sh,
+# image_kernel)
 releases=$(entries /usr/lib/plinius/kernel | awk '$1 ~ /^04/ { print $2 }')
 nrel=$(grep -c . <<< "$releases" || true)
-check eval '[[ $nrel == 1 ]]' -- "one release of plinius-kernel installed"
+check eval '[[ $nrel == 1 ]]' -- "one release of $kname installed"
 kdir=/usr/lib/plinius/kernel/$(head -1 <<< "$releases")
-check same /usr/share/plinius-boot/zImage "$kdir/Image.gz" -- "zImage is the kernel of plinius-kernel"
+((firmware)) || check same /usr/share/plinius-boot/zImage "$kdir/Image.gz" -- "zImage is the kernel of $kname"
 check boot_holds /usr/share/plinius-boot/boot.img "$kdir/boot.img" \
-	-- "boot.img holds the kernel of plinius-kernel, its AVB data valid"
-previous=$(content /var/lib/plinius-kernel/previous)
-check kept_fallback "$previous" "${kdir##*/}" -- "an older plinius-kernel kept as the fallback"
-check exists /usr/share/plinius-boot/initrd.cpio.gz -- "initrd.cpio.gz for a boot entry"
+	-- "boot.img holds the kernel of $kname, its AVB data valid"
+if [[ -f $DEVICE_DIR/fallback-kernel.sha256 ]]; then
+	previous=$(content /var/lib/plinius-kernel/previous)
+	check kept_fallback "$previous" "${kdir##*/}" -- "an older $kname kept as the fallback"
+fi
+((firmware)) || check exists /usr/share/plinius-boot/initrd.cpio.gz -- "initrd.cpio.gz for a boot entry"
 # The paths the services' sandboxes need (tools/unit-paths.py): a missing one stops the service
 # at every start of a newly installed phone (status 226/NAMESPACE)
 units=$(mktemp -d)

@@ -158,13 +158,25 @@ Reads the image with `debugfs`, mounts nothing and changes nothing. It fails whe
   every path a service's sandbox needs that neither systemd nor tmpfiles.d makes
   (`tools/unit-paths.py`).
 
+The phone is the one the image names in `/usr/share/plinius-boot/device` (none: the Plinius);
+`DEVICE`, when given, must be that one. A phone that starts from its own firmware
+(`devices/<codename>/firmware.sha256`, `-f`; the Edge 50 Ultra) is checked for what it has instead:
+`vendor.img` and `vendor_dlkm.img` stay on its partitions (no `vendor.sha256`, no room for them),
+`android-rootfs.img` is Halium's generic one as pinned in `halium/<N>.conf`, `vendor_boot.img` is
+the firmware's as pinned, `init_boot.img` an Android boot image but not the firmware's (it carries
+Halium's start ramdisk), and `boot.img` holds the kernel of the phone's own kernel package; no
+`zImage`, no `initrd.cpio.gz`, and a fallback kernel only for a phone with
+`devices/<codename>/fallback-kernel.sha256`.
+
 ### image/test-image.sh
 
 Boots the image itself in QEMU (aarch64, `snapshot=on`: the image is never written) up to
 `graphical.target`. The phone's kernel does not run in QEMU, so ALARM's generic `linux-aarch64`
 boots it, its modules on a second disk. A third disk carries `image/test-image-guest.sh`, started
 by a unit handed over as a systemd credential; it only reads, reports on the serial console and
-powers off. `tools/image-boot-report.py` judges the report against `image/test-image.expected`:
+powers off. `tools/image-boot-report.py` judges the report against `image/test-image.expected`,
+followed by `devices/<codename>/test-image.expected` of the phone the image names, if there is one
+(its units added, a setting it names again replacing the common one):
 
 | Rule | Meaning |
 |---|---|
@@ -185,16 +197,19 @@ DOWNLOAD_TARGET=user@host:/path tools/downloads.sh upload [images|app]
 ```
 
 - **image:** runs both checks (`IMAGE_BOOT_TEST=off` leaves the boot test out and says so), packs
-  with zstd (level 15, no `--long`, so Python's zstd unpacks it) and writes `images/latest.json`
-  with `version` (the date unless given), `url`, `size` and `sha256`, plus a `.sha256` file. The
-  name must follow PocketArch Installer's rule (letters, digits, `.`, `_`, `-`, ending in `.img.zst`). The
-  new image and the one before stay, older ones leave.
+  with zstd (level 15, no `--long`, so Python's zstd unpacks it) and writes the `latest.json` of
+  the phone the image names, with `version` (the date unless given), `url`, `size` and `sha256`,
+  plus a `.sha256` file: the Plinius's `images/latest.json`, where every PocketArch Installer looks,
+  another phone's `images/<codename>/latest.json` with its images beside it (PocketArch Installer
+  0.56 on). The name must follow PocketArch Installer's rule (letters, digits, `.`, `_`, `-`, ending
+  in `.img.zst`). Per phone the new image and the one before stay, older ones leave.
 - **app:** the Flatpaks (x86_64, aarch64) and the archive of PocketArch Installer under the names the web
   page links, each with a `.sha256`; for the archive `app.json`, pointing at a copy named with its
   version that no later release overwrites.
-- **upload:** images first, `latest.json` after them, so it never names an image not there yet;
-  then the images it no longer names leave. It stops before sending anything when the server's
-  `latest.json` names a newer image than the local one.
+- **upload:** phone by phone, images first, `latest.json` after them, so it never names an image
+  not there yet; then the images it no longer names leave. A phone not prepared here is left alone
+  on the server. It reads every phone's `latest.json` on the server first and stops before sending
+  anything when one names a newer image than the local one.
 
 `DOWNLOAD_URL` (default `https://dl.pocketarch.eu`, https only) is where `latest.json` points.
 Everything is put together in `build/downloads/` first, as the server will have it.
@@ -204,8 +219,9 @@ Everything is put together in `build/downloads/` first, as the server will have 
 PocketArch Installer is a separate app with a repository of its own
 ([github.com/misc-de/pocketarch-installer](https://github.com/misc-de/pocketarch-installer)). What this repository shows of it:
 
-- It finds the newest image through `images/latest.json` on the web server, which names its size
-  and SHA-256, and takes only an image from that same server.
+- It finds the newest image through `images/latest.json` on the web server (another phone's
+  through `images/<codename>/latest.json`, from 0.56 on), which names its size and SHA-256, and
+  takes only an image from that same server.
 - It reads the top level of `/usr/share/plinius-boot/`: the three boot images for the phone's own
   storage, `zImage` and `initrd.cpio.gz` for a boot entry on the memory card. A card installation
   gets an entry that names only its data partition (`datapart=`).

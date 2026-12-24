@@ -1,13 +1,16 @@
 #!/bin/bash
-# Prepares and uploads the downloads of the web server (doc/image.md, download): the image
-# under images/, which PocketArch Installer finds through images/latest.json, and PocketArch Installer itself under
-# downloads/. Everything is put together in build/downloads first, as the server will have it.
+# Prepares and uploads the downloads of the web server (doc/image.md, download): the images
+# under images/, which PocketArch Installer finds through a latest.json per phone, and PocketArch Installer
+# itself under downloads/. Everything is put together in build/downloads first, as the server will have it.
+# The Plinius's image is indexed by images/latest.json, where every PocketArch Installer looks for it;
+# another phone's by images/CODENAME/latest.json, its images beside it (PocketArch Installer 0.56 on).
 #
 #   tools/downloads.sh image IMAGE.img [VERSION]
 #       Checks the image (tools/image-check.sh) and boots it in QEMU (image/test-image.sh;
-#       IMAGE_BOOT_TEST=off leaves that out and says so), packs it with zstd and writes latest.json:
+#       IMAGE_BOOT_TEST=off leaves that out and says so), packs it with zstd and writes the
+#       latest.json of the phone it is made for (image_device):
 #       {"version", "url", "size", "sha256"} as PocketArch Installer reads it (latest_image), and
-#       IMAGE.img.zst.sha256 for a check by hand. VERSION defaults to the date. The image
+#       IMAGE.img.zst.sha256 for a check by hand. VERSION defaults to the date. The image that
 #       latest.json named before stays as the previous one, older ones leave.
 #   tools/downloads.sh app FILE...
 #       Puts PocketArch Installer under downloads/, from its release (tools/flatpak.sh --release of
@@ -22,12 +25,13 @@
 #       size and SHA-256 belong to, while pocketarch-installer.tar.gz already is the next one.
 #   DOWNLOAD_TARGET=user@host:/var/www/plinius [DOWNLOAD_SSH_PORT=22] tools/downloads.sh upload [images|app]
 #       Images first, latest.json after them (a phone's PC never finds a latest.json whose image
-#       is not there yet), then the images latest.json no longer names leave; the screenshots
-#       in images/ are not touched. Then downloads/. "images" or "app" uploads only that part;
-#       without one, whatever build/downloads holds. Before the images it reads the server's
-#       latest.json: when that names a newer image than build/downloads (an image uploaded from
-#       elsewhere, or after this folder was prepared), it stops before anything is sent, since
-#       the upload would put the older image back and remove the newer one.
+#       is not there yet), then the images latest.json no longer names leave, one phone after the
+#       other; the screenshots in images/ and the phones not prepared here are not touched. Then
+#       downloads/. "images" or "app" uploads only that part; without one, whatever build/downloads
+#       holds. Before the images it reads the server's latest.json of each phone: when one names a
+#       newer image than build/downloads (an image uploaded from elsewhere, or after this folder was
+#       prepared), it stops before anything is sent, since the upload would put the older image back
+#       and remove the newer one.
 #
 # DOWNLOAD_URL (default https://dl.pocketarch.eu) is where the server is reached: PocketArch Installer
 # takes only an image on the server of latest.json itself. ZSTD_LEVEL (default 15) is the
@@ -43,6 +47,24 @@ base=${DOWNLOAD_URL:-https://dl.pocketarch.eu}
 # The name rule of PocketArch Installer (IMAGE_NAME_RE), for the packed file
 name_ok() { [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.img\.zst$ ]]; }
 
+# index_of CODENAME: the folder below images/ that holds the phone's latest.json and images, with
+# a slash at its end; nothing for the Plinius, whose index is images/latest.json
+index_of() {
+	[[ $1 == ansuz ]] || echo "$1/"
+}
+
+# The folders below $out/images that hold a latest.json, as index_of names them (one empty line for
+# the Plinius's), the Plinius first
+indexes() {
+	local f
+	[[ ! -f $out/images/latest.json ]] || echo ""
+	for f in "$out"/images/*/latest.json; do
+		[[ -f $f ]] || continue
+		f=${f%/latest.json}
+		echo "${f##*/}/"
+	done
+}
+
 # Prints the file name latest.json in $1 points at, if there is one
 named_image() {
 	[[ -f $1/latest.json ]] || return 0
@@ -52,12 +74,17 @@ print(os.path.basename(urllib.parse.urlsplit(json.load(open(sys.argv[1]))["url"]
 
 do_image() {
 	local img=${1:?usage: tools/downloads.sh image IMAGE.img [VERSION]} version=${2:-$(date +%Y.%m.%d)}
-	local dir=$out/images name previous size sha f
+	local dir sub device name previous size sha f
 	[[ -f $img ]] || die "$img missing"
 	name=$(basename "$img").zst
 	name_ok "$name" || die "$name is not a name PocketArch Installer takes (letters, digits, . _ -, ending in .img.zst)"
 	[[ $version =~ ^[A-Za-z0-9._-]{1,40}$ ]] || die "invalid version: $version"
 	"$VOLLA_DIR/tools/image-check.sh" "$img" || die "$img failed the check, it is not offered"
+	# The check has loaded the phone the image names; here it only chooses the folder
+	device=$(image_device "$img")
+	[[ $device =~ ^[a-z0-9]+$ ]] || die "$img names no phone of devices/: $device"
+	sub=$(index_of "$device")
+	dir=$out/images${sub:+/${sub%/}}
 	if [[ ${IMAGE_BOOT_TEST:-on} == off ]]; then
 		msg "boot test left out (IMAGE_BOOT_TEST=off)"
 	else
@@ -77,7 +104,7 @@ do_image() {
 	python3 -I -c 'import json, sys
 version, url, size, sha = sys.argv[1:5]
 json.dump({"version": version, "url": url, "size": int(size), "sha256": sha}, sys.stdout, indent=2)
-print()' "$version" "$base/images/$name" "$size" "$sha" > "$dir/latest.json.part"
+print()' "$version" "$base/images/$sub$name" "$size" "$sha" > "$dir/latest.json.part"
 	mv -f "$dir/latest.json.part" "$dir/latest.json"
 	chmod 644 "$dir/$name.sha256" "$dir/latest.json"
 	# Only the new image and the one before stay
@@ -87,7 +114,7 @@ print()' "$version" "$base/images/$name" "$size" "$sha" > "$dir/latest.json.part
 		[[ -n $previous ]] && case ${f##*/} in "$previous" | "$previous.sha256") continue ;; esac
 		rm -f "$f"
 	done
-	msg "$name ($size bytes) in $dir, latest.json names version $version"
+	msg "$name ($size bytes) in $dir, images/${sub}latest.json names version $version"
 }
 
 # The version of PocketArch Installer in archive $1: the newest release its metainfo names
@@ -166,20 +193,21 @@ except Exception:
 print(version if isinstance(version, str) else "")'
 }
 
-# Stops when the server's latest.json names a newer image than the one in $out/images
+# check_server_image SUB: stops when the server's images/SUBlatest.json names a newer image than
+# the one in $out/images/SUB
 check_server_image() {
-	local host=${target%%:*} dir=${target#*:} remote status here there
+	local sub=$1 host=${target%%:*} dir=${target#*:} remote status here there
 	set +e
-	remote=$($ssh_cmd "$host" "f=$(printf %q "$dir/images/latest.json"); [ ! -e \"\$f\" ] || cat \"\$f\"")
+	remote=$($ssh_cmd "$host" "f=$(printf %q "$dir/images/${sub}latest.json"); [ ! -e \"\$f\" ] || cat \"\$f\"")
 	status=$?
 	set -e
-	((status == 0)) || die "cannot read $target/images/latest.json (ssh exit $status), nothing was uploaded"
+	((status == 0)) || die "cannot read $target/images/${sub}latest.json (ssh exit $status), nothing was uploaded"
 	[[ -n $remote ]] || return 0
-	here=$(json_version < "$out/images/latest.json")
+	here=$(json_version < "$out/images/${sub}latest.json")
 	there=$(json_version <<<"$remote")
 	[[ -n $there && $there != "$here" ]] || return 0
 	if [[ $(printf '%s\n%s\n' "$here" "$there" | sort -V | tail -n 1) == "$there" ]]; then
-		die "the server offers image $there, newer than $here in $out/images: uploading would put the older" \
+		die "the server offers image $there, newer than $here in $out/images/$sub: uploading would put the older" \
 			"one back and remove the newer one. Nothing was uploaded. Prepare the newer image with" \
 			"tools/downloads.sh image, or upload only the app: tools/downloads.sh upload app"
 	fi
@@ -187,10 +215,12 @@ check_server_image() {
 
 do_upload() {
 	local part=${1:-} target=${DOWNLOAD_TARGET:?set DOWNLOAD_TARGET=user@host:/path/to/web/root} ssh_cmd options images
-	local up_images=0 up_app=0
+	local up_images=0 up_app=0 sub
+	local -a subs
+	mapfile -t subs < <(indexes)
 	case $part in
-		"") [[ -f $out/images/latest.json ]] && up_images=1; [[ -d $out/downloads ]] && up_app=1 ;;
-		images) [[ -f $out/images/latest.json ]] || die "no image in $out, run tools/downloads.sh image first"; up_images=1 ;;
+		"") ((${#subs[@]})) && up_images=1; [[ -d $out/downloads ]] && up_app=1 ;;
+		images) ((${#subs[@]})) || die "no image in $out, run tools/downloads.sh image first"; up_images=1 ;;
 		app) [[ -d $out/downloads ]] || die "no app in $out, run tools/downloads.sh app first"; up_app=1 ;;
 		*) die "usage: tools/downloads.sh upload [images|app]" ;;
 	esac
@@ -199,15 +229,22 @@ do_upload() {
 	# Only what this script makes; anything else in images/ (the screenshots) stays as it is
 	images=(--include='*.img.zst' --include='*.img.zst.sha256' --include=latest.json --exclude='*')
 	((up_images || up_app)) || die "nothing in $out, run tools/downloads.sh image or app first"
-	# Checked before anything is sent: a refused image leaves the app unsent as well
-	((up_images)) && check_server_image
+	# Checked before anything is sent: a refused image leaves the other phones' and the app unsent as well
 	if ((up_images)); then
-		msg "Images to $target/images"
-		rsync "${options[@]}" --exclude=latest.json "${images[@]}" "$out/images/" "$target/images/"
-		msg "latest.json"
-		rsync "${options[@]}" --delay-updates "${images[@]}" "$out/images/" "$target/images/"
-		msg "Removing images latest.json no longer names"
-		rsync "${options[@]}" --delete-after "${images[@]}" "$out/images/" "$target/images/"
+		for sub in "${subs[@]}"; do
+			check_server_image "$sub"
+		done
+	fi
+	# The excludes keep the folders of the other phones out of each run, and so out of its --delete
+	if ((up_images)); then
+		for sub in "${subs[@]}"; do
+			msg "Images to $target/images/$sub"
+			rsync "${options[@]}" --exclude=latest.json "${images[@]}" "$out/images/$sub" "$target/images/$sub"
+			msg "images/${sub}latest.json"
+			rsync "${options[@]}" --delay-updates "${images[@]}" "$out/images/$sub" "$target/images/$sub"
+			msg "Removing images images/${sub}latest.json no longer names"
+			rsync "${options[@]}" --delete-after "${images[@]}" "$out/images/$sub" "$target/images/$sub"
+		done
 	fi
 	if ((up_app)); then
 		msg "PocketArch Installer to $target/downloads"

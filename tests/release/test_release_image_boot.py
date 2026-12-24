@@ -90,6 +90,20 @@ def test_the_expected_rules_of_the_repository_load(rep):
     assert ("org.plinius.dictate", "enabled", "true") in rules["settings"]
 
 
+@pytest.mark.parametrize("rules_file", sorted((REPO / "devices").glob("*/test-image.expected")),
+                         ids=lambda p: p.parent.name)
+def test_the_rules_of_each_phone_load_after_the_common_ones(rep, tmp_path, rules_file):
+    # A phone's own rules only add units that may fail or restart without the phone, never one
+    # that must run, and change no setting
+    both = tmp_path / "both"
+    both.write_text(EXPECTED.read_text() + rules_file.read_text())
+    rules, common = rep.read_rules(both), rep.read_rules(EXPECTED)
+    assert rules["active"] == common["active"] and rules["settings"] == common["settings"]
+    own = rep.read_rules(rules_file)
+    assert own["fails"] | own["restarts"] and not own["active"]
+    assert not (own["fails"] | own["restarts"]) & set(common["active"])
+
+
 def test_the_expected_settings_match_the_shipped_defaults(rep):
     # The host test of the defaults (test_release_image_settings.py) and the boot test of a real
     # image ask for the same
@@ -299,10 +313,14 @@ class Volla:
             buf.addfile(info, io.BytesIO(data))
         buf.close()
 
-    def ext4(self, path):
+    def ext4(self, path, device=None):
         content = self.tmp / "rootfs"
         (content / "etc").mkdir(parents=True, exist_ok=True)
         (content / "etc/hostname").write_text("plinius\n")
+        if device is not None:
+            # The phone the image is made for, as image/mkimage.sh names it
+            (content / "usr/share/plinius-boot").mkdir(parents=True, exist_ok=True)
+            (content / "usr/share/plinius-boot/device").write_text(device + "\n")
         subprocess.run(["mke2fs", "-q", "-t", "ext4", "-d", str(content), str(path), "8M"], check=True)
         return path
 
@@ -491,3 +509,72 @@ def test_the_guest_reads_roots_settings_without_the_user(fake_bin):
 def test_the_guest_reads_nothing_without_settings(fake_bin):
     assert guest_settings(fake_bin, "") == []
     assert fake_bin.calls("runuser") == []
+
+
+# --- the rules of the phone the image is made for -----------------------------------------------
+
+def test_a_setting_named_again_replaces_the_earlier_one(rep, tmp_path):
+    rules = tmp_path / "both"
+    rules.write_text(RULES + "setting org.example.feature enabled false   # the phone's own\n")
+    got = rep.read_rules(rules)["settings"]
+    assert got == [("org.example.feature", "enabled", "false"), *SETTINGS[1:]]
+
+
+CTWO_RULES = """\
+fails ctwo-only.service   # needs the Ultra
+setting org.plinius.display always-on-display false   # the Ultra's own
+"""
+
+
+def ctwo_image(volla, rules=CTWO_RULES):
+    """An image made for the Ultra, with the rules of devices/ctwo beside it if any"""
+    if rules is not None:
+        (volla.root / "devices/ctwo").mkdir(parents=True, exist_ok=True)
+        (volla.root / "devices/ctwo/test-image.expected").write_text(rules)
+    return volla.ext4(volla.tmp / "pocketarch-ctwo-test.img", "ctwo")
+
+
+def ctwo_log(*lines):
+    rules = load_script(REPORT).read_rules(EXPECTED)
+    settings = [(s, k, "false" if (s, k) == ("org.plinius.display", "always-on-display") else v)
+                for s, k, v in rules["settings"]]
+    return log(*lines, active=rules["active"], settings=settings)
+
+
+def test_the_phones_rules_come_after_the_common_ones(volla):
+    image = ctwo_image(volla)
+    volla.serial(ctwo_log("@@IMAGE-CHECK failed ctwo-only.service"))
+    r = volla.run(image)
+    assert r.returncode == 0, r.stderr
+    assert "image/test-image.expected and devices/ctwo/test-image.expected" in r.stderr
+    out = volla.out("pocketarch-ctwo-test")
+    assert (out / "expected").read_text() == EXPECTED.read_text() + CTWO_RULES
+    report = (out / "report.txt").read_text()
+    assert "Failed as expected without the phone:\n  ctwo-only.service" in report
+    # Each setting is read once, the phone's value judged
+    second = (out / "guest.img").read_bytes().rstrip(b"\0").decode().split("\n")[1]
+    assert second.count("org.plinius.display/always-on-display ") == 1
+
+
+def test_without_the_phones_rules_its_failures_count(volla):
+    image = ctwo_image(volla, rules=None)
+    volla.serial(volla.log("@@IMAGE-CHECK failed ctwo-only.service"))
+    r = volla.run(image)
+    assert r.returncode == 1 and "failed: ctwo-only.service" in r.stderr
+    assert "Rules of the boot test" not in r.stderr
+    assert (volla.out("pocketarch-ctwo-test") / "expected").read_text() == EXPECTED.read_text()
+
+
+def test_the_rules_of_one_phone_are_not_another_phones(volla):
+    ctwo_image(volla)
+    # The Plinius's image names no phone (one made before there was a second): only the common rules
+    volla.serial(volla.log("@@IMAGE-CHECK failed ctwo-only.service"))
+    r = volla.run()
+    assert r.returncode == 1 and "failed: ctwo-only.service" in r.stderr
+
+
+def test_an_image_that_names_no_valid_phone(volla):
+    image = volla.ext4(volla.tmp / "odd.img", "../ansuz")
+    r = volla.run(image)
+    assert r.returncode == 1 and "names no valid phone: ../ansuz" in r.stderr
+    assert not (volla.qemu / "append").exists()

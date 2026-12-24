@@ -154,12 +154,21 @@ def fw_mkimage(fw_tree, fake_bin, *args, planned="1"):
 
 
 def test_mkimage_for_a_planned_phone_only_as_a_test_image(fw_tree, fake_bin):
+    # The Ultra as it was before its first image started on it
+    conf = fw_tree[0] / "devices/ctwo/device.conf"
+    supported = conf.read_text()
+    assert "DEVICE_STATUS=supported\n" in supported
+    conf.write_text(supported.replace("DEVICE_STATUS=supported", "DEVICE_STATUS=planned"))
     r = fw_mkimage(fw_tree, fake_bin, planned="0")
     assert r.returncode != 0
     assert "Motorola Edge 50 Ultra (ctwo) is planned, there is no image for it yet (PLANNED=1" in r.stderr
     r = fw_mkimage(fw_tree, fake_bin)
     assert "Note: Motorola Edge 50 Ultra is planned, this is a test image for its first start" in r.stderr
     assert r.returncode != 0 and "build chroot missing" in r.stderr
+    # Supported now: an image without PLANNED and without the note
+    conf.write_text(supported)
+    r = fw_mkimage(fw_tree, fake_bin, planned="0")
+    assert "planned" not in r.stderr and r.returncode != 0 and "build chroot missing" in r.stderr
 
 
 def test_mkimage_takes_halium_s_system_and_the_firmware(fw_tree, fake_bin):

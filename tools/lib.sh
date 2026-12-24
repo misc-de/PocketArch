@@ -176,6 +176,15 @@ load_supported_device() {
 	[[ -f $DEVICE_DIR/packages ]] || die "devices/$DEVICE/packages missing"
 }
 
+# image_device IMAGE: the phone an image of image/mkimage.sh is made for, the name it carries in
+# /usr/share/plinius-boot/device (read with debugfs, nothing mounted). An image without that file was
+# made for the Plinius, before there was a second phone (PocketArch Installer reads it the same way).
+image_device() {
+	local d
+	d=$(debugfs -R 'cat /usr/share/plinius-boot/device' "$1" 2>/dev/null) || d=
+	echo "${d:-ansuz}"
+}
+
 # device_packages: the packages only $DEVICE gets (devices/$DEVICE/packages), one per line
 device_packages() {
 	sed 's/#.*//' "$DEVICE_DIR/packages" | awk 'NF { print $1 }'

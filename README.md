@@ -38,7 +38,7 @@ needs, area by area: [devices/CHECKLIST.md](devices/CHECKLIST.md).
 | Phone | Chip | Halium | State |
 |---|---|---|---|
 | **Volla Phone Plinius & Plinius Plus** | MediaTek Dimensity 7300 | 14 | ✅ Supported, [image to download](https://pocketarch.eu/download-plinius.html) |
-| **Motorola Edge 50 Ultra** | Qualcomm Snapdragon 8s Gen 3 | 16 | ⏳ Planned, nothing to install yet |
+| **Motorola Edge 50 Ultra** | Qualcomm Snapdragon 8s Gen 3 | 16 | ✅ Supported, image through [PocketArch Installer](https://github.com/misc-de/pocketarch-installer) (0.56 or later), in place of Android |
 
 Everything below describes the Volla Phone Plinius.
 

@@ -2,7 +2,8 @@
 # Judges the boot of an image in QEMU (image/test-image.sh) from its serial log: the lines
 # "@@IMAGE-CHECK KEY ..." that image/test-image-guest.sh prints, against the rules of
 # image/test-image.expected (units that must be active, units that may fail or restart without
-# the phone's hardware, settings the image's user must find after the first boot).
+# the phone's hardware, settings the image's user must find after the first boot), with those of
+# the phone after them: a setting named again replaces the earlier one.
 #
 # Usage: tools/image-boot-report.py SERIAL.log EXPECTED [--report FILE]
 # Prints the verdict and the problems, writes the full report to FILE; exits 1 if the image
@@ -18,6 +19,7 @@ GOOD_STATES = {"running", "degraded"}  # degraded: only with failed units, judge
 
 def read_rules(path):
     rules = {"active": [], "fails": set(), "restarts": set(), "settings": []}
+    settings = {}
     with open(path) as f:
         for n, line in enumerate(f, 1):
             # a comment starts at "#" after a space ('#1793d1' is a value)
@@ -26,7 +28,7 @@ def read_rules(path):
                 continue
             if line[0] == "setting" and len(line) >= 4:
                 # the value as gsettings prints it, spaces in it kept
-                rules["settings"].append((line[1], line[2], " ".join(line[3:])))
+                settings[(line[1], line[2])] = " ".join(line[3:])
                 continue
             if len(line) != 2 or line[0] not in ("active", "fails", "restarts"):
                 raise ValueError(f"{path}:{n}: expected 'active|fails|restarts UNIT' "
@@ -36,6 +38,7 @@ def read_rules(path):
                 rules[kind].append(unit)
             else:
                 rules[kind].add(unit)
+    rules["settings"] = [(schema, key, value) for (schema, key), value in settings.items()]
     return rules
 
 

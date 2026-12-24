@@ -17,7 +17,7 @@ import tarfile
 
 import pytest
 
-from conftest import TOOLS, device_files
+from conftest import REPO, TOOLS, device_files
 from release_sim import avb_partition, boot_img, kernel_blob
 
 pytestmark = pytest.mark.skipif(not (shutil.which("mkfs.ext4") and shutil.which("debugfs")),
@@ -125,6 +125,9 @@ def volla(tmp_path, fake_bin):
         f"{sha('content of ' + name)}  {name}\n" for name in UT_FILES) +
         f"{sha('ut vendor_boot as published')}  vendor_boot.img\n")
     (root / "devices/ansuz/boot-files.sha256").write_text(f"{sha('kernel')}  zImage\n{sha('ut ramdisk')}  initrd.cpio.gz\n")
+    # The Plinius keeps an older kernel as the fallback (image-check.sh asks for it only then)
+    (root / "devices/ansuz/fallback-kernel.sha256").write_text(
+        f"{sha('fallback')}  plinius-kernel-6.1.192-23-aarch64.pkg.tar.zst\n")
     (fake_bin.path / "debugfs").symlink_to(shutil.which("debugfs"))
     fake_bin.stub("rsync")
     # The server's latest.json: the file server-latest.json in tmp_path, none if it is missing;
@@ -136,6 +139,47 @@ cat "{tmp_path}/server-latest.json" 2>/dev/null
 exit 0''')
     boot_test(root, 0)
     return root
+
+
+# --- a phone that starts from its own firmware (devices/ctwo: firmware.sha256, mkimage.sh -f) ---
+
+CTWO_KREL = "6.1.196-ctwo4"
+
+
+def ultra_tree(root):
+    """The file tree of an image for the Ultra that may be offered: no vendor files and no pins of them,
+    Halium's Android system, the firmware's vendor_boot, init_boot with Halium's ramdisk, ctwo-kernel's
+    kernel in boot.img; no zImage, no boot entry, no UT images, no fallback."""
+    good_tree(root)
+    for path in ("usr/share/plinius-boot/ut", "usr/share/plinius-boot/zImage", "usr/share/plinius-boot/initrd.cpio.gz",
+                 "usr/share/plinius-boot/vendor.sha256", "var/lib/lxc/android/system_dlkm.img",
+                 "var/lib/plinius-kernel", "usr/lib/plinius/kernel"):
+        target = root / path
+        shutil.rmtree(target) if target.is_dir() else target.unlink()
+    share = root / "usr/share/plinius-boot"
+    (share / "device").write_text("ctwo\n")
+    (share / "vendor_boot.img").write_text("the firmware's vendor_boot")
+    (share / "init_boot.img").write_bytes(b"ANDROID!" + b"halium ramdisk")
+    (root / "var/lib/lxc/android/android-rootfs.img").write_text("halium android system")
+    d = root / "usr/lib/plinius/kernel" / CTWO_KREL
+    d.mkdir(parents=True)
+    (d / "boot.img").write_bytes(boot_img(CTWO_KREL))
+    (share / "boot.img").write_bytes(avb_partition(boot_img(CTWO_KREL), 256 * 1024, 160 * 1024))
+    return root
+
+
+def add_ultra(root):
+    """devices/ctwo as in the repository, with pins of the test's own: the firmware's boot images and
+    Halium's Android system"""
+    there = root / "devices/ctwo"
+    there.mkdir(parents=True)
+    for name in ("device.conf", "packages"):
+        shutil.copy2(REPO / "devices/ctwo" / name, there)
+    (root / "devices/ctwo/firmware.sha256").write_text("# A17\n" + "".join(
+        f"{sha(text)}  {name}\n" for name, text in (("vendor_boot.img", "the firmware's vendor_boot"),
+                                                    ("init_boot.img", "the firmware's init_boot"))))
+    conf = root / "halium/16.conf"
+    conf.write_text(conf.read_text() + f"HALIUM_ROOTFS_SHA256={sha('halium android system')}\n")
 
 
 def boot_test(root, status):
@@ -407,6 +451,79 @@ def test_the_check_leaves_the_image_as_it_was(tmp_path, volla, fake_bin):
     assert hashlib.sha256(image.read_bytes()).hexdigest() == before
 
 
+def test_a_clean_image_for_the_ultra_passes_its_checks(tmp_path, volla, fake_bin):
+    add_ultra(volla)
+    r = check(volla, fake_bin, make_image(ultra_tree(tmp_path / "t"), tmp_path / "a.img"))
+    assert r.returncode == 0, r.stdout + r.stderr
+    lines = r.stdout.splitlines()
+    assert all(l.startswith("ok: ") for l in lines) and len(lines) == 30
+    for line in ("ok: no vendor.img (it stays on the phone's partitions)",
+                 "ok: android-rootfs.img as pinned in halium/16.conf",
+                 "ok: the firmware's vendor_boot.img as pinned in devices/ctwo/firmware.sha256",
+                 "ok: init_boot.img with Halium's start ramdisk",
+                 "ok: one release of ctwo-kernel installed",
+                 "ok: boot.img holds the kernel of ctwo-kernel, its AVB data valid"):
+        assert line in lines
+    # Nothing of the Plinius's own: vendor pins, UT's images, zImage, boot entry, fallback
+    assert not any(w in r.stdout for w in ("vendor.sha256", "UT's", "zImage", "initrd", "fallback", "room for"))
+
+
+def ultra_spoil_vendor_boot(t):
+    (t / "usr/share/plinius-boot/vendor_boot.img").write_text("another vendor_boot")
+
+def ultra_spoil_firmware_init_boot(t):
+    (t / "usr/share/plinius-boot/init_boot.img").write_text("the firmware's init_boot")
+
+def ultra_spoil_no_boot_image(t):
+    (t / "usr/share/plinius-boot/init_boot.img").write_text("halium ramdisk without a header")
+
+def ultra_spoil_android(t):
+    (t / "var/lib/lxc/android/android-rootfs.img").write_text("another android system")
+
+def ultra_spoil_vendor(t):
+    (t / "var/lib/lxc/android/vendor.img").write_text("vendor")
+
+def ultra_spoil_kernel(t):
+    (t / "usr/share/plinius-boot/boot.img").write_bytes(avb_partition(boot_img(KREL), 256 * 1024, 160 * 1024))
+
+
+@pytest.mark.parametrize("spoil, line", [
+    (ultra_spoil_vendor_boot, "the firmware's vendor_boot.img as pinned"),
+    (ultra_spoil_firmware_init_boot, "init_boot.img with Halium's start ramdisk"),
+    (ultra_spoil_no_boot_image, "init_boot.img with Halium's start ramdisk"),
+    (ultra_spoil_android, "android-rootfs.img as pinned in halium/16.conf"),
+    (ultra_spoil_vendor, "no vendor.img (it stays on the phone's partitions)"),
+    (ultra_spoil_kernel, "boot.img holds the kernel of ctwo-kernel"),
+], ids=lambda v: v.__name__ if callable(v) else None)
+def test_an_image_for_the_ultra_with_a_flaw_is_refused(tmp_path, volla, fake_bin, spoil, line):
+    add_ultra(volla)
+    tree = ultra_tree(tmp_path / "t")
+    spoil(tree)
+    r = check(volla, fake_bin, make_image(tree, tmp_path / "a.img"))
+    assert r.returncode == 1
+    failed = [l for l in r.stdout.splitlines() if l.startswith("FAIL: ")]
+    assert len(failed) == 1 and failed[0].startswith("FAIL: " + line), r.stdout
+
+
+def test_the_phone_comes_from_the_image_and_device_must_agree(tmp_path, volla, fake_bin):
+    add_ultra(volla)
+    ultra = make_image(ultra_tree(tmp_path / "u"), tmp_path / "u.img")
+    plinius = make_image(good_tree(tmp_path / "p"), tmp_path / "p.img")
+    assert run(volla, fake_bin, "image-check.sh", ultra, DEVICE="ctwo").returncode == 0
+    r = run(volla, fake_bin, "image-check.sh", ultra, DEVICE="ansuz")
+    assert r.returncode == 1 and "is made for ctwo, not for ansuz (DEVICE)" in r.stderr and "ok: " not in r.stdout
+    # An image that names no phone was made for the Plinius
+    r = run(volla, fake_bin, "image-check.sh", plinius, DEVICE="ctwo")
+    assert r.returncode == 1 and "is made for ansuz, not for ctwo (DEVICE)" in r.stderr
+
+
+def test_a_phone_without_a_kernel_package_gets_no_check(tmp_path, volla, fake_bin):
+    add_ultra(volla)
+    (volla / "devices/ctwo/packages").write_text("ctwo-device\n")
+    r = check(volla, fake_bin, make_image(ultra_tree(tmp_path / "t"), tmp_path / "a.img"))
+    assert r.returncode == 1 and "devices/ctwo/packages names no kernel package (*-kernel)" in r.stderr
+
+
 # --- downloads.sh image -------------------------------------------------------------------------
 
 def downloads(volla):
@@ -510,6 +627,43 @@ def test_the_image_before_stays_older_ones_leave(tmp_path, volla, fake_bin):
         "latest.json", "plinius-arch-21112026.img.zst", "plinius-arch-21112026.img.zst.sha256",
         "plinius-arch-22112026.img.zst", "plinius-arch-22112026.img.zst.sha256"]
     assert json.loads((d / "latest.json").read_text())["version"] == "2026.11.22"
+
+
+def test_another_phone_gets_an_index_of_its_own(tmp_path, volla, fake_bin):
+    add_ultra(volla)
+    plinius = make_image(good_tree(tmp_path / "p"), tmp_path / "plinius-arch-24122026.img")
+    assert run(volla, fake_bin, "downloads.sh", "image", plinius, "2026.12.24").returncode == 0
+    ultra = make_image(ultra_tree(tmp_path / "u"), tmp_path / "pocketarch-ctwo-24122026.img")
+    r = run(volla, fake_bin, "downloads.sh", "image", ultra, "2026.12.24")
+    assert r.returncode == 0, r.stderr
+    assert "images/ctwo/latest.json names version 2026.12.24" in r.stderr
+    d = downloads(volla) / "images"
+    packed = d / "ctwo" / "pocketarch-ctwo-24122026.img.zst"
+    digest = hashlib.sha256(packed.read_bytes()).hexdigest()
+    assert json.loads((d / "ctwo" / "latest.json").read_text()) == {
+        "version": "2026.12.24", "url": "https://dl.pocketarch.eu/images/ctwo/pocketarch-ctwo-24122026.img.zst",
+        "size": packed.stat().st_size, "sha256": digest}
+    assert sorted(f.name for f in (d / "ctwo").iterdir()) == [
+        "latest.json", "pocketarch-ctwo-24122026.img.zst", "pocketarch-ctwo-24122026.img.zst.sha256"]
+    # The Plinius's index, where every PocketArch Installer looks, is untouched
+    assert json.loads((d / "latest.json").read_text())["url"] == \
+        "https://dl.pocketarch.eu/images/plinius-arch-24122026.img.zst"
+    assert (d / "plinius-arch-24122026.img.zst").exists()
+    assert boot_tests(volla) == [str(plinius), str(ultra)]
+
+
+def test_each_phone_keeps_its_own_image_before(tmp_path, volla, fake_bin):
+    add_ultra(volla)
+    tree = ultra_tree(tmp_path / "u")
+    for day in ("22", "23", "24"):
+        image = make_image(tree, tmp_path / f"pocketarch-ctwo-{day}122026.img")
+        assert run(volla, fake_bin, "downloads.sh", "image", image, f"2026.12.{day}").returncode == 0
+    plinius = make_image(good_tree(tmp_path / "p"), tmp_path / "plinius-arch-24122026.img")
+    assert run(volla, fake_bin, "downloads.sh", "image", plinius, "2026.12.24").returncode == 0
+    d = downloads(volla) / "images"
+    assert sorted(f.name for f in (d / "ctwo").glob("*.img.zst")) == [
+        "pocketarch-ctwo-23122026.img.zst", "pocketarch-ctwo-24122026.img.zst"]
+    assert sorted(f.name for f in d.glob("*.img.zst")) == ["plinius-arch-24122026.img.zst"]
 
 
 # --- downloads.sh app ---------------------------------------------------------------------------
@@ -779,3 +933,52 @@ def test_upload_of_the_app_alone_leaves_images_alone(tmp_path, volla, fake_bin):
     calls = fake_bin.calls("rsync")
     assert len(calls) == 1 and calls[0][-1] == "u@h:/srv/www/downloads/"
     assert calls[0][7] == "ssh -p 22 -o BatchMode=yes"
+
+
+def both_prepared(tmp_path, volla, fake_bin):
+    add_ultra(volla)
+    plinius = make_image(good_tree(tmp_path / "p"), tmp_path / "plinius-arch-24122026.img")
+    ultra = make_image(ultra_tree(tmp_path / "u"), tmp_path / "pocketarch-ctwo-24122026.img")
+    for image in (plinius, ultra):
+        assert run(volla, fake_bin, "downloads.sh", "image", image, "2026.12.24").returncode == 0
+
+
+def test_upload_goes_through_each_phones_folder_after_checking_all_of_them(tmp_path, volla, fake_bin):
+    both_prepared(tmp_path, volla, fake_bin)
+    r = run(volla, fake_bin, "downloads.sh", "upload", "images", DOWNLOAD_TARGET="u@h:/srv/www",
+            DOWNLOAD_SSH_PORT="2222")
+    assert r.returncode == 0, r.stderr
+    assert [c[5] for c in fake_bin.calls("ssh")] == [
+        'f=/srv/www/images/latest.json; [ ! -e "$f" ] || cat "$f"',
+        'f=/srv/www/images/ctwo/latest.json; [ ! -e "$f" ] || cat "$f"']
+    d = downloads(volla)
+    plinius = [f"{d}/images/", "u@h:/srv/www/images/"]
+    ultra = [f"{d}/images/ctwo/", "u@h:/srv/www/images/ctwo/"]
+    # The excludes keep each run out of the other phone's folder, its --delete as well
+    assert fake_bin.calls("rsync") == [
+        OPTIONS + ["--exclude=latest.json"] + ONLY_OURS + plinius,
+        OPTIONS + ["--delay-updates"] + ONLY_OURS + plinius,
+        OPTIONS + ["--delete-after"] + ONLY_OURS + plinius,
+        OPTIONS + ["--exclude=latest.json"] + ONLY_OURS + ultra,
+        OPTIONS + ["--delay-updates"] + ONLY_OURS + ultra,
+        OPTIONS + ["--delete-after"] + ONLY_OURS + ultra,
+    ]
+
+
+def test_an_image_of_one_phone_alone_is_uploaded_alone(tmp_path, volla, fake_bin):
+    add_ultra(volla)
+    ultra = make_image(ultra_tree(tmp_path / "u"), tmp_path / "pocketarch-ctwo-24122026.img")
+    assert run(volla, fake_bin, "downloads.sh", "image", ultra, "2026.12.24").returncode == 0
+    r = run(volla, fake_bin, "downloads.sh", "upload", DOWNLOAD_TARGET="u@h:/srv/www")
+    assert r.returncode == 0, r.stderr
+    assert {c[-1] for c in fake_bin.calls("rsync")} == {"u@h:/srv/www/images/ctwo/"}
+    assert len(fake_bin.calls("ssh")) == 1
+
+
+def test_a_newer_image_of_one_phone_on_the_server_stops_every_upload(tmp_path, volla, fake_bin):
+    both_prepared(tmp_path, volla, fake_bin)
+    # The stub answers every latest.json alike: newer than both
+    server_image(tmp_path, "2026.12.25")
+    r = run(volla, fake_bin, "downloads.sh", "upload", DOWNLOAD_TARGET="u@h:/srv/www")
+    assert r.returncode == 1 and "the server offers image 2026.12.25, newer than 2026.12.24" in r.stderr
+    assert fake_bin.calls("rsync") == []
