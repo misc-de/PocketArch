@@ -11,6 +11,8 @@
 #                            shape of the answer are the ones the modem's RIL really uses - those
 #                            were read off the phone, and a fake only plays back this file's own
 #                            idea of them.
+#   tools/mdm-trap.py      - the modem monitor's traps through md_monitor's callback, against the
+#                            same libgbinder; the same holds for its codes and parcels.
 
 import json
 import math
@@ -29,6 +31,7 @@ MOTION = TOOLS / "motion-probe.py"
 FLASH = TOOLS / "face-flash.py"
 ANALYZE = TOOLS / "face-flash-analyze.py"
 ATCI = TOOLS / "atci-probe.py"
+MDM_TRAP = TOOLS / "mdm-trap.py"
 
 
 @pytest.fixture
@@ -625,6 +628,23 @@ void gbinder_writer_append_local_object(void *writer, void *obj)
 	say("object");
 }
 
+void gbinder_writer_append_string16(void *writer, const char *text)
+{
+	say("string16 %s", text);
+}
+
+void *gbinder_local_object_new_reply(void *obj)
+{
+	say("reply");
+	return GINT_TO_POINTER(8);
+}
+
+void gbinder_local_reply_init_writer(void *reply, void *writer)
+{
+}
+
+static void deliver(const char *parcel_var, const char *from_var);
+
 void gbinder_local_object_set_stability(void *obj, int stability)
 {
 	say("stability %d", stability);
@@ -635,6 +655,10 @@ void *gbinder_client_transact_sync_reply(void *client, uint32_t code, void *req,
 	say("tx %u", code);
 	if (status)
 		*status = g_getenv("FAKE_REGISTER_FAILS") ? -1 : 0;
+	/* A callback that comes as soon as it is registered (md_monitor's traps; on the phone they
+	 * arrive later, in the main loop) */
+	if (g_getenv("FAKE_DELIVER_ON_REPLY"))
+		deliver("FAKE_PARCEL", "FAKE_FROM");
 	return GINT_TO_POINTER(6);
 }
 
@@ -894,3 +918,107 @@ def test_it_says_how_it_is_used(atci, capsys):
     # A slot without a name is no slot
     with pytest.raises(SystemExit):
         atci.run(["--slot"])
+
+
+# ---------------------------------------------------------------------------
+# tools/mdm-trap.py
+# ---------------------------------------------------------------------------
+
+MDM_SERVICE = "vendor.mediatek.hardware.mdmonitor.IMDMonitorService"
+MDM_CALLBACK = "vendor.mediatek.hardware.mdmonitor.IMDMonitorClientCallback"
+
+
+def trap_parcel(blob):
+    """MCPReceiver(byte[]): a frame of the modem monitor, or null for None"""
+    body = struct.pack("<i", -1) if blob is None else struct.pack("<i", len(blob)) + blob
+    return aidl_header(MDM_CALLBACK) + body
+
+
+@pytest.fixture
+def mdm(fake_gbinder, tmp_path, monkeypatch):
+    """The trap receiver with the compiled stand-in in place of libgbinder; glib stays the real
+    one, its main loop runs for the seconds asked for"""
+    tool = load_script(MDM_TRAP)
+    real = tool.C.CDLL
+    monkeypatch.setattr(tool.C, "CDLL",
+                        lambda name, *a, **kw: real(str(fake_gbinder) if "gbinder" in name
+                                                    else name, *a, **kw))
+    log = tmp_path / "calls.log"
+    monkeypatch.setenv("FAKE_LOG", str(log))
+
+    def delivers(parcel, code=1):
+        path = tmp_path / "trap.bin"
+        path.write_bytes(parcel)
+        monkeypatch.setenv("FAKE_PARCEL", str(path))
+        monkeypatch.setenv("FAKE_CODE", str(code))
+        monkeypatch.setenv("FAKE_DELIVER_ON_REPLY", "1")
+
+    def calls():
+        return log.read_text().splitlines() if log.exists() else []
+
+    return types.SimpleNamespace(tool=tool, run=lambda *a: tool.main(["mdm-trap.py", *a]),
+                                 delivers=delivers, calls=calls)
+
+
+def test_the_frame_is_read_out_of_the_parcel(mdm):
+    """The header with a descriptor that needs padding, and one that does not"""
+    for descriptor in (MDM_CALLBACK, MDM_CALLBACK + "X"):
+        assert mdm.tool.strip_header(aidl_header(descriptor) + b"rest") == b"rest"
+    assert (2 * len(MDM_CALLBACK + "X") + 2) % 4 != 0
+    assert mdm.tool.byte_array(struct.pack("<i", 3) + b"abcdef") == b"abc"
+    assert mdm.tool.byte_array(struct.pack("<i", -1)) == b""
+
+
+def test_it_registers_its_callback_under_session_and_name(mdm, capsys):
+    mdm.run("7", "pa_trap", "0.05")
+    assert capsys.readouterr().out == "registerTrapCallback 7pa_trap status=0\n"
+    calls = mdm.calls()
+    assert calls[:3] == ["servicemanager /dev/binder", f"get-service {MDM_SERVICE}/default",
+                         f"client {MDM_SERVICE}"]
+    # The callback object, with vendor stability, is what the registration carries
+    assert calls[3:] == [f"local-object {MDM_CALLBACK}", "stability 3", "request 2",
+                         "string16 7pa_trap", "object", "tx 2"]
+
+
+def test_every_frame_is_printed_as_hex_and_answered_true(mdm, capsys):
+    mdm.delivers(trap_parcel(bytes.fromhex("0102feff")))
+    mdm.run("7", "pa_trap", "0")
+    out = capsys.readouterr().out.splitlines()
+    assert out[1] == "registerTrapCallback 7pa_trap status=0"
+    stamp, size, data = out[0].split()
+    assert float(stamp) > 0 and (size, data) == ("4", "0102feff")
+    # No exception, and true: md_monitor keeps sending
+    assert mdm.calls()[-4:] == ["reply", "i32 0", "i32 1", "handled 0"]
+
+
+def test_a_null_frame_is_an_empty_one(mdm, capsys):
+    mdm.delivers(trap_parcel(None))
+    mdm.run("7", "pa_trap", "0")
+    assert capsys.readouterr().out.splitlines()[0].split()[1:] == ["0"]
+
+
+def test_another_call_is_answered_but_not_printed(mdm, capsys):
+    mdm.delivers(trap_parcel(b"\x01"), code=2)
+    mdm.run("7", "pa_trap", "0")
+    assert capsys.readouterr().out == "registerTrapCallback 7pa_trap status=0\n"
+    assert mdm.calls()[-1] == "handled 0"
+
+
+def test_a_monitor_that_is_not_running(mdm, monkeypatch):
+    monkeypatch.setenv("FAKE_NO_SERVICE", "1")
+    with pytest.raises(SystemExit) as e:
+        mdm.run("7", "pa_trap", "0")
+    assert str(e.value) == "md_monitor not found (7); start it with setprop ctl.start md_monitor"
+
+
+def test_it_runs_as_a_program_and_says_how_it_is_used(mdm, capsys, monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["mdm-trap.py", "7", "pa_trap", "0"])
+    runpy.run_path(str(MDM_TRAP), run_name="__main__")
+    assert "registerTrapCallback 7pa_trap status=0" in capsys.readouterr().out
+    for args in ([], ["7", "pa_trap"]):
+        with pytest.raises(SystemExit) as e:
+            mdm.run(*args)
+        assert "Usage: mdm-trap.py SESSION_ID NAME SECONDS" in str(e.value)
+    assert mdm.calls() == ["servicemanager /dev/binder", f"get-service {MDM_SERVICE}/default",
+                           f"client {MDM_SERVICE}", f"local-object {MDM_CALLBACK}",
+                           "stability 3", "request 2", "string16 7pa_trap", "object", "tx 2"]
