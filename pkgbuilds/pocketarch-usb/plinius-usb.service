@@ -47,7 +47,9 @@ SystemCallFilter=@system-service
 SystemCallErrorNumber=EPERM
 UMask=0022
 ProtectKernelTunables=yes
-ReadWritePaths=/sys/kernel/config /sys/usb/pogo_state /proc/sys/net/ipv4/ip_forward /run/systemd/network
+ReadWritePaths=/sys/kernel/config /proc/sys/net/ipv4/ip_forward /run/systemd/network
+# The pogo pins of the Plinius Plus, optional (other phones have none)
+ReadWritePaths=-/sys/usb/pogo_state
 # The power role of USB-C (powering the device): the port's real path, optional (KVM preview)
 ReadWritePaths=-/sys/devices/platform/rt-pd-manager/typec/port0/power_role
 # USB switched off: usbcore's default for host controllers created later, and the root hub and

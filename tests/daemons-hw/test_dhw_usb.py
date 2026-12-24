@@ -4,11 +4,11 @@
 # node, closing it before the gadget goes), plug-in and unplugging, and its D-Bus methods and
 # properties. configfs, sysfs, /proc and /run are directories in tmp (dhw_usb_phone.py); the
 # programs it runs are stubs. Power role and pogo pins: test_dhw_usb_power.py; main() on a private
-# bus: test_dhw_usb_daemon.py.
+# bus: test_dhw_usb_daemon.py; a USB-C partner charger detection cannot tell: test_dhw_usb_probe.py.
 #
-# Not run, as no input reaches them: plinius-usb.c:886 (webcam_set_device() with the value it has:
+# Not run, as no input reaches them: plinius-usb.c:960 (webcam_set_device() with the value it has:
 # its only callers pass a found node after the teardown emptied it, or "" for a non-empty one) and
-# :1403 (power_swap_free() with the invocation still set: on_power_swapped() always takes it first,
+# :1502 (power_swap_free() with the invocation still set: on_power_swapped() always takes it first,
 # and GLib runs a task's callback before it frees the task's data).
 
 import hashlib

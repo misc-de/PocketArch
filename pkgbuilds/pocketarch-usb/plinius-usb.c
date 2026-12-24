@@ -22,6 +22,13 @@
 // Rules (docs/HARDWARE.md, USB-Connect):
 // - A computer counts as attached when a USB power supply is online as SDP or CDP (charger
 //   detection, works without a gadget; a wall charger is DCP), or the UDC is configured.
+// - A USB-C partner charger detection cannot tell apart (USB PD on both: the Motorola Edge 50
+//   Ultra reports a computer's port as USB_PD like a wall charger's) is asked once per plug-in,
+//   when the phone takes power from it and is the USB device: the gadget is bound for PROBE_MS
+//   and a computer configures it, a charger never does. The probe offers the network preset
+//   when it is on, which a computer gets at plug-in anyway, and is kept when the computer takes
+//   it; without the preset a serial port nothing on the phone opens. A partner that answered
+//   counts as a computer until it goes. Not with USB switched off.
 // - Functions can only be switched on by the user of the active session on seat0 while it is
 //   unlocked (logind LockedHint), or by root. Switching off is always allowed; what runs keeps
 //   running when the phone locks.
@@ -129,6 +136,12 @@
 
 /* Plug-in and unplugging: charger detection takes a moment, the type may change once */
 #define SETTLE_MS 1000
+/* Asking a partner charger detection cannot tell: a computer configures the gadget within this
+ * time (enumeration takes well under a second), read every step */
+#define PROBE_MS 4000
+#define PROBE_STEP_MS 250
+/* The probe without the network preset: a serial port (CDC ACM) nothing on the phone opens */
+#define PROBE_FUNCTION "acm.probe"
 /* How long umtprd may take to write its descriptors (then the endpoints exist) */
 #define FFS_READY_TRIES 50
 #define FFS_READY_STEP_US (100 * 1000)
@@ -246,6 +259,19 @@ static struct {
 		gboolean low_battery_asked;
 	} power;
 	gboolean supply_power_on_connect;
+	/* Asking a USB-C partner charger detection cannot tell whether it is a computer */
+	struct {
+		/* While the probe's gadget waits for an answer: its function, NULL otherwise */
+		const char *function;
+		guint source;
+		guint steps;
+		/* This partner was asked already (answered or not) */
+		gboolean done;
+		/* It took the gadget: a computer, as long as it stays attached */
+		gboolean host;
+		/* The probe's gadget is the network preset and stays for the computer (set_connected) */
+		guint kept;
+	} probe;
 	/* Pogo pins, only on the Plinius Plus */
 	struct {
 		gboolean present;
@@ -271,6 +297,7 @@ static void emit_changed(const char *property, GVariant *value);
 static gboolean apply(guint functions, uid_t user, const char *why);
 static void schedule_settle(void);
 static void schedule_settle_in(guint ms);
+static void probe_reset(void);
 
 /* ---- Small helpers ---- */
 
@@ -464,8 +491,22 @@ static gboolean typec_powers_host(void)
 
 /* ---- Is a computer attached? ---- */
 
-/* usb_type lists the possible types and marks the detected one: "Unknown [SDP] CDP DCP" */
-static gboolean supply_is_computer(const char *dir)
+/* What charger detection says about the cable. Ordered: the strongest of all supplies counts. */
+typedef enum {
+	SUPPLY_NONE,	 /* no USB supply online */
+	SUPPLY_UNKNOWN,	 /* online, but its type tells nothing about data (USB PD, not detected) */
+	SUPPLY_CHARGER,	 /* a wall charger (DCP) */
+	SUPPLY_COMPUTER, /* a computer's port (SDP, CDP) */
+} SupplyKind;
+
+/* A USB supply is "USB" with the detected type marked in usb_type ("Unknown [SDP] CDP DCP"), or
+ * has the older type naming it (USB_DCP, USB_CDP; USB_PD, USB_C and the like name no data) */
+static gboolean supply_type_is_usb(const char *type)
+{
+	return type && (!strcmp(type, "USB") || g_str_has_prefix(type, "USB_"));
+}
+
+static SupplyKind supply_kind(const char *dir)
 {
 	g_autofree char *type_path = g_build_filename(dir, "type", NULL);
 	g_autofree char *online_path = g_build_filename(dir, "online", NULL);
@@ -474,13 +515,37 @@ static gboolean supply_is_computer(const char *dir)
 	g_autofree char *online = NULL;
 	g_autofree char *usb_type = NULL;
 
-	if (g_strcmp0(type, "USB"))
-		return FALSE;
+	if (!supply_type_is_usb(type))
+		return SUPPLY_NONE;
 	online = read_file(online_path);
 	if (!online || !g_strcmp0(online, "0"))
-		return FALSE;
+		return SUPPLY_NONE;
+	if (!strcmp(type, "USB_CDP"))
+		return SUPPLY_COMPUTER;
+	if (!strcmp(type, "USB_DCP"))
+		return SUPPLY_CHARGER;
+	if (strcmp(type, "USB"))
+		return SUPPLY_UNKNOWN;
 	usb_type = read_file(usb_type_path);
-	return usb_type && (strstr(usb_type, "[SDP]") || strstr(usb_type, "[CDP]"));
+	if (usb_type && (strstr(usb_type, "[SDP]") || strstr(usb_type, "[CDP]")))
+		return SUPPLY_COMPUTER;
+	if (usb_type && strstr(usb_type, "[DCP]"))
+		return SUPPLY_CHARGER;
+	return SUPPLY_UNKNOWN;
+}
+
+static SupplyKind supplies_kind(void)
+{
+	g_autoptr(GDir) dir = g_dir_open(POWER_SUPPLY_CLASS, 0, NULL);
+	SupplyKind kind = SUPPLY_NONE;
+	const char *name;
+
+	while (dir && (name = g_dir_read_name(dir))) {
+		g_autofree char *path = g_build_filename(POWER_SUPPLY_CLASS, name, NULL);
+
+		kind = MAX(kind, supply_kind(path));
+	}
+	return kind;
 }
 
 static gboolean udc_configured(void)
@@ -500,16 +565,10 @@ static gboolean udc_configured(void)
 
 static gboolean read_connected(void)
 {
-	g_autoptr(GDir) dir = g_dir_open(POWER_SUPPLY_CLASS, 0, NULL);
-	const char *name;
-
-	while (dir && (name = g_dir_read_name(dir))) {
-		g_autofree char *path = g_build_filename(POWER_SUPPLY_CLASS, name, NULL);
-
-		if (supply_is_computer(path))
-			return TRUE;
-	}
-	if (udc_configured() || typec_powers_host())
+	if (supplies_kind() == SUPPLY_COMPUTER || udc_configured() || typec_powers_host())
+		return TRUE;
+	/* It took the probe's gadget (probe_step), and it is still there */
+	if (self.probe.host && typec_partner_present(self.power.port))
 		return TRUE;
 	/* The power is changing direction: the cable is still in, the partner the same */
 	if (g_get_monotonic_time() < self.power.hold_until && typec_partner_present(self.power.port))
@@ -1051,10 +1110,12 @@ static void gadget_unlink_all(void)
 	g_autofree char *ncm = g_build_filename(CONFIG, "ncm.usb0", NULL);
 	g_autofree char *mtp = g_build_filename(CONFIG, "ffs.mtp", NULL);
 	g_autofree char *uvc = g_build_filename(CONFIG, "uvc.usb0", NULL);
+	g_autofree char *probe = g_build_filename(CONFIG, PROBE_FUNCTION, NULL);
 
 	g_unlink(ncm);
 	g_unlink(mtp);
 	g_unlink(uvc);
+	g_unlink(probe);
 }
 
 /* The first real controller; mtu3 is a module and may show up after the service */
@@ -1069,34 +1130,33 @@ static char *find_udc(void)
 	return NULL;
 }
 
-static gboolean gadget_bind(guint functions)
+/* Binds the gadget with its functions linked already; NULL if bound, else why not. functions 0:
+ * the probe's serial port. */
+static const char *gadget_bind(guint functions)
 {
 	g_autofree char *udc = find_udc();
 	/* A product ID per set of functions: hosts (Windows) remember the interfaces per ID.
 	 * 0x2004 is the NCM gadget the phone always had (rescue system, UT); with the webcam
-	 * 0x2010 plus 1 for MTP and 2 for NCM. */
+	 * 0x2010 plus 1 for MTP and 2 for NCM; 0x2020 the probe's serial port. */
 	g_autofree char *product =
-		(functions & FN_WEBCAM)
+		!functions ? g_strdup("0x2020\n")
+		: (functions & FN_WEBCAM)
 			? g_strdup_printf("0x%04x\n", 0x2010 | ((functions & FN_MTP) ? 1 : 0) | ((functions & FN_NCM) ? 2 : 0))
 			: g_strdup((functions & FN_MTP) ? ((functions & FN_NCM) ? "0x200a\n" : "0x2008\n") : "0x2004\n");
 	/* More than one function, or UVC (its two interfaces always come with an association):
 	 * interface association descriptors (Misc/Common/IAD) */
 	gboolean composite = ((functions & FN_MTP) && (functions & FN_NCM)) || (functions & FN_WEBCAM);
 
-	if (!udc) {
-		set_error("No USB controller found");
-		return FALSE;
-	}
+	if (!udc)
+		return "No USB controller found";
 	write_file(GADGET "/idProduct", product);
 	write_file(GADGET "/bDeviceClass", composite ? "0xef\n" : "0x00\n");
 	write_file(GADGET "/bDeviceSubClass", composite ? "0x02\n" : "0x00\n");
 	write_file(GADGET "/bDeviceProtocol", composite ? "0x01\n" : "0x00\n");
-	if (!write_file(GADGET "/UDC", udc)) {
-		/* EBUSY: another gadget (e.g. Android's in the container) holds the controller */
-		set_error("The USB controller is busy");
-		return FALSE;
-	}
-	return TRUE;
+	/* EBUSY: another gadget (e.g. Android's in the container) holds the controller */
+	if (!write_file(GADGET "/UDC", udc))
+		return "The USB controller is busy";
+	return NULL;
 }
 
 /* Back to charging only: nothing bound, no function, no gateway. A function can only go once
@@ -1104,6 +1164,10 @@ static gboolean gadget_bind(guint functions)
 static void teardown(void)
 {
 	g_clear_handle_id(&self.webcam_timeout, g_source_remove);
+	/* A probe still waiting ends with its gadget */
+	g_clear_handle_id(&self.probe.source, g_source_remove);
+	self.probe.function = NULL;
+	self.probe.kept = 0;
 	/* Before the unbind, which waits for the node to be closed (webcam_release) */
 	webcam_release();
 	gadget_unbind();
@@ -1112,6 +1176,7 @@ static void teardown(void)
 	ffs_unmount();
 	g_rmdir(GADGET "/functions/ffs.mtp");
 	g_rmdir(GADGET "/functions/ncm.usb0");
+	g_rmdir(GADGET "/functions/" PROBE_FUNCTION);
 	uvc_remove();
 	stop_child(&self.dnsmasq);
 	nat_off();
@@ -1120,6 +1185,8 @@ static void teardown(void)
 
 static gboolean setup(guint functions, uid_t user)
 {
+	const char *why;
+
 	if (!gadget_create()) {
 		set_error("The USB functions could not start");
 		return FALSE;
@@ -1158,8 +1225,10 @@ static gboolean setup(guint functions, uid_t user)
 		}
 		gadget_link("uvc.usb0");
 	}
-	if (!gadget_bind(functions))
+	if ((why = gadget_bind(functions))) {
+		set_error(why);
 		return FALSE;
+	}
 	if (functions & FN_WEBCAM) {
 		/* Binding creates the node; uaccess gives the user of the active session access */
 		g_autofree char *device = webcam_find_device();
@@ -1172,6 +1241,19 @@ static gboolean setup(guint functions, uid_t user)
 		self.webcam_timeout = g_timeout_add_seconds(WEBCAM_OPEN_TIMEOUT_S, on_webcam_timeout, NULL);
 	}
 	return TRUE;
+}
+
+/* What the gadget offers now, told when it changed */
+static void set_functions(guint functions)
+{
+	g_autofree char *text = NULL;
+
+	if (functions == self.functions)
+		return;
+	text = functions_text(functions);
+	self.functions = functions;
+	g_message("USB functions: %s", text);
+	emit_changed("Functions", functions_variant(functions));
 }
 
 /* Rebuild the gadget for a set of functions; on failure back to charging only.
@@ -1221,13 +1303,7 @@ static gboolean apply(guint functions, uid_t user, const char *why)
 	if (why && ok)
 		set_error(why);
 	self.user = (functions & (FN_MTP | FN_WEBCAM)) ? user : 0;
-	if (functions != self.functions) {
-		g_autofree char *text = functions_text(functions);
-
-		self.functions = functions;
-		g_message("USB functions: %s", text);
-		emit_changed("Functions", functions_variant(functions));
-	}
+	set_functions(functions);
 	return ok;
 }
 
@@ -1568,14 +1644,18 @@ static void power_partner_changed(gboolean partner)
 	if (!partner) {
 		/* The port goes back to its default role (sink) by itself */
 		g_clear_handle_id(&self.power.poll_source, g_source_remove);
-		return;
+	} else {
+		if (!self.power.poll_source)
+			self.power.poll_source = g_timeout_add_seconds(POWER_POLL_S, on_power_poll, NULL);
+		if (self.supply_power_on_connect) {
+			self.power.preset_tries = 0;
+			self.power.preset_source = g_timeout_add_seconds(1, on_power_preset, NULL);
+		}
 	}
-	if (!self.power.poll_source)
-		self.power.poll_source = g_timeout_add_seconds(POWER_POLL_S, on_power_poll, NULL);
-	if (self.supply_power_on_connect) {
-		self.power.preset_tries = 0;
-		self.power.preset_source = g_timeout_add_seconds(1, on_power_preset, NULL);
-	}
+	/* Another partner, or none: what the last one answered goes with it, and the cable is looked
+	 * at again (a partner charger detection cannot tell is asked then) */
+	probe_reset();
+	schedule_settle();
 }
 
 /* Read the port and tell what changed */
@@ -1740,20 +1820,109 @@ static void host_devices_allow(gboolean allow, gboolean present_too)
 
 static void set_connected(gboolean connected)
 {
+	guint preset = connected && self.enabled && self.network_on_connect ? FN_NCM : 0;
+
 	if (connected == self.connected)
 		return;
 	self.connected = connected;
 	g_message("Computer %s", connected ? "attached" : "detached");
 	emit_changed("Connected", g_variant_new_boolean(connected));
 	set_error("");
-	/* Unplugging resets everything, plugging in only brings the preset (not with USB off) */
-	apply(connected && self.enabled && self.network_on_connect ? FN_NCM : 0, 0, NULL);
+	/* Unplugging resets everything, plugging in only brings the preset (not with USB off). The
+	 * probe's gadget is the preset already and the computer has it configured: it stays. */
+	if (preset && self.probe.kept == preset) {
+		self.probe.kept = 0;
+		set_functions(preset);
+		return;
+	}
+	apply(preset, 0, NULL);
+}
+
+/* ---- Asking a partner charger detection cannot tell ---- */
+
+/* Plugged into such a partner, taking power from it as the USB device, nothing asked yet */
+static gboolean probe_wanted(void)
+{
+	g_autofree char *power = NULL;
+	g_autofree char *data = NULL;
+
+	if (!self.enabled || self.connected || self.functions || self.probe.done || self.probe.function ||
+	    !typec_partner_present(self.power.port) || g_get_monotonic_time() < self.power.hold_until)
+		return FALSE;
+	power = typec_selected(self.power.port, "power_role");
+	data = typec_selected(self.power.port, "data_role");
+	return !g_strcmp0(power, "sink") && !g_strcmp0(data, "device") && supplies_kind() == SUPPLY_UNKNOWN;
+}
+
+static gboolean on_probe_step(gpointer user_data);
+
+static void probe_start(void)
+{
+	/* The network preset is what a computer gets at plug-in anyway; without it nothing that
+	 * carries data: a serial port nobody on the phone opens */
+	gboolean network = self.network_on_connect;
+	const char *function = network ? "ncm.usb0" : PROBE_FUNCTION;
+	g_autofree char *dir = g_build_filename(GADGET, "functions", function, NULL);
+	const char *why = NULL;
+
+	self.probe.done = TRUE;
+	g_message("Charger detection cannot tell what the USB-C partner is: offering %s to see whether a "
+		  "computer takes it", network ? "the network" : "a serial port");
+	if (!gadget_create() || (!g_file_test(dir, G_FILE_TEST_IS_DIR) && g_mkdir(dir, 0755) < 0))
+		why = "the function could not be made";
+	else {
+		gadget_link(function);
+		why = gadget_bind(network ? FN_NCM : 0);
+	}
+	if (why) {
+		g_warning("Cannot ask the USB-C partner: %s", why);
+		teardown();
+		return;
+	}
+	self.probe.function = function;
+	self.probe.steps = 0;
+	self.probe.source = g_timeout_add(PROBE_STEP_MS, on_probe_step, NULL);
+}
+
+static gboolean on_probe_step(gpointer user_data)
+{
+	gboolean network = !strcmp(self.probe.function, "ncm.usb0");
+
+	if (!udc_configured() && ++self.probe.steps * PROBE_STEP_MS < PROBE_MS)
+		return G_SOURCE_CONTINUE;
+	self.probe.source = 0;
+	self.probe.host = udc_configured();
+	g_message("The USB-C partner %s", self.probe.host ? "took the gadget: a computer" : "did not answer: a charger");
+	if (self.probe.host && network) {
+		/* The computer has the network: it stays (set_connected) */
+		self.probe.function = NULL;
+		self.probe.kept = FN_NCM;
+	} else {
+		teardown();
+	}
+	if (self.probe.host)
+		set_connected(TRUE);
+	return G_SOURCE_REMOVE;
+}
+
+/* A new partner, or none */
+static void probe_reset(void)
+{
+	if (self.probe.function)
+		teardown();
+	self.probe.done = FALSE;
+	self.probe.host = FALSE;
 }
 
 static gboolean on_settled(gpointer user_data)
 {
 	self.settle_source = 0;
+	/* The probe's answer decides, the cable stays as it is meanwhile */
+	if (self.probe.function)
+		return G_SOURCE_REMOVE;
 	set_connected(read_connected());
+	if (probe_wanted())
+		probe_start();
 	return G_SOURCE_REMOVE;
 }
 
@@ -1775,12 +1944,16 @@ static void on_uevent(GUdevClient *client, const char *action, GUdevDevice *devi
 	/* USB-C and the data role: for the pogo pins; the partner and the power role */
 	if (g_strcmp0(subsystem, "power_supply")) {
 		pogo_kick();
-		if (!g_strcmp0(subsystem, "typec"))
+		if (!g_strcmp0(subsystem, "typec")) {
+			/* A port the driver registers after the service started (UCSI through the DSP) */
+			if (!self.power.port && (self.power.port = typec_find_port()))
+				g_message("Type-C port: %s", self.power.port);
 			power_refresh_soon();
+		}
 		return;
 	}
-	/* The battery reports its level here too; only USB supplies matter */
-	if (g_strcmp0(g_udev_device_get_sysfs_attr(device, "type"), "USB"))
+	/* The battery reports its level here too; only USB supplies matter (USB, USB_PD, …) */
+	if (!supply_type_is_usb(g_udev_device_get_sysfs_attr(device, "type")))
 		return;
 	pogo_kick();
 	schedule_settle();
@@ -1995,13 +2168,17 @@ static gboolean on_set_property(GDBusConnection *bus, const char *sender, const 
 			return FALSE;
 		self.enabled = on;
 		save_settings();
-		if (!on && self.functions)
+		/* Off: also a probe still waiting goes */
+		if (!on && (self.functions || self.probe.function))
 			apply(0, 0, NULL);
 		host_devices_allow(on, FALSE);
 		emit_changed(property, g_variant_new_boolean(on));
-		/* On again with a computer attached: the preset as at plug-in */
+		/* On again with a computer attached: the preset as at plug-in. Without one a partner
+		 * charger detection cannot tell was not asked while USB was off: it is now. */
 		if (on && self.connected && self.network_on_connect)
 			apply(FN_NCM, 0, NULL);
+		else if (on && !self.connected)
+			schedule_settle();
 		return TRUE;
 	}
 	if (strcmp(property, "NetworkOnConnect")) {

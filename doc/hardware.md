@@ -551,7 +551,11 @@ quick setting and Settings > USB choose:
 | Webcam (`webcam`) | UVC with MJPEG; `plinius-usb-webcam` in the session streams the chosen camera into it |
 
 - A computer counts as attached when the charger detection sees SDP or CDP on a USB supply, or the
-  UDC is configured. Functions are switched on only by the user of the unlocked session on seat0 or
+  UDC is configured. A USB PD partner that charger detection cannot tell apart (the Edge 50 Ultra
+  reports a computer's port as `USB_PD` like a wall charger's) is asked once per plug-in, while the
+  phone takes power from it as the USB device: the gadget is bound for 4 s, with NCM when
+  `NetworkOnConnect` is on (it then stays) or else a serial port, and only a computer configures it.
+  Functions are switched on only by the user of the unlocked session on seat0 or
   by root; switching off always works. Unplugging resets everything; `NetworkOnConnect` brings NCM
   up at every plug-in.
 - File sharing and the webcam do not run together. `f_uvc` keeps the whole gadget off the bus until

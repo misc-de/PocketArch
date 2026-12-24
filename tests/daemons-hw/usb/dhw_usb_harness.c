@@ -633,7 +633,7 @@ static const char *timer_name(GSourceFunc fn)
 	} names[] = {
 		{on_settled, "settle"},	      {on_webcam_timeout, "webcam"},   {on_pogo_window_over, "pogo-window"},
 		{on_pogo_tick, "pogo-tick"},  {on_power_preset, "power-preset"}, {on_power_poll, "power-poll"},
-		{on_power_refresh, "power-refresh"},
+		{on_power_refresh, "power-refresh"}, {on_probe_step, "probe"},
 	};
 
 	for (guint i = 0; i < G_N_ELEMENTS(names); i++)
@@ -668,6 +668,8 @@ static void print_state(void)
 	printf("pogo present=%d flag=%d active=%s question=%s before=%s data=%d window=%d\n", self.pogo.present,
 	       self.pogo.flag, pogo_port_name(self.pogo.active), pogo_port_name(self.pogo.question),
 	       pogo_port_name(self.pogo.before), self.pogo.has_data, self.pogo.window_source != 0);
+	printf("probe function=%s done=%d host=%d kept=%u\n", self.probe.function ?: "-", self.probe.done,
+	       self.probe.host, self.probe.kept);
 }
 
 static void call(const char *method, GVariant *params)
@@ -792,6 +794,9 @@ static void command(char *line)
 			self.power.busy = n != 0;
 		else if (!strcmp(a, "pogo_flag"))
 			self.pogo.flag = (int)n;
+		else if (!strcmp(a, "hold"))
+			/* The power changing direction for n ms more */
+			self.power.hold_until = fake_monotonic() + (gint64)n * 1000;
 	} else if ((x = arg(line, "set port ")) && sscanf(x, "%4095s", a) == 1) {
 		g_free(self.power.port);
 		self.power.port = strcmp(a, "-") ? g_strdup(a) : NULL;
