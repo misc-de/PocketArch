@@ -7,6 +7,9 @@
 # failure there holds no update back: plinius-pkg reads the old name as well. From 0.12-46 on it
 # also moves the Server line from plinius.cais.de/repo to repo.pocketarch.eu (the same channel),
 # on every update, so a pacman.conf written back later moves again; the old address keeps working.
+#
+# From 0.12-53 on Flathub is off until the owner turns it on (pocketarch-flathub-opt-in): the
+# remote Arch's flatpak added by itself goes once, on that update and on a new installation.
 
 post_install() {
 	# Renamed from plinius-software: on a phone that has it this is an update (pocketarch-transition)
@@ -17,6 +20,7 @@ post_install() {
 		return 0
 	done
 	/usr/lib/plinius-software/plinius-repo-rename --drop-aur || true
+	/usr/share/libalpm/scripts/pocketarch-flathub-opt-in --remote || true
 }
 
 post_upgrade() {
@@ -24,5 +28,8 @@ post_upgrade() {
 		/usr/lib/plinius-software/plinius-repo-rename --drop-aur || true
 	else
 		/usr/lib/plinius-software/plinius-repo-rename || true
+	fi
+	if (($(vercmp "$2" 0.12-53) < 0)); then
+		/usr/share/libalpm/scripts/pocketarch-flathub-opt-in --remote || true
 	fi
 }

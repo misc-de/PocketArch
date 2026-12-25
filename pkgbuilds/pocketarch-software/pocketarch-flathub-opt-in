@@ -1,0 +1,33 @@
+#!/bin/sh
+# Flathub stays off until the owner turns it on under Settings > Apps > Settings (plinius-pkg
+# flathub-enable adds the remote and fetches its catalog). Arch's flatpak brings
+# /usr/share/flatpak/remotes.d/flathub.flatpakrepo, and flatpak adds each file there as a system
+# remote when it opens its repository, without the catalog: Flathub then counts as on, but
+# "Explore" has none of its apps. The pacman hook runs this after every install and upgrade that
+# brings the file and removes it; pacman -Qk names it missing afterwards, which is expected.
+#
+# --remote (the install script, once): a flathub remote that came from the file goes as well.
+# It came from there if flatpak noted it as applied (xa.applied-remotes in its repository's
+# config) and its catalog was never fetched. It stays while anything is installed from it or
+# FuriHub is on, which takes its runtimes from Flathub.
+# SPDX-License-Identifier: MIT
+FLATPAKREPO=/usr/share/flatpak/remotes.d/flathub.flatpakrepo
+FLATPAK_DIR=/var/lib/flatpak
+
+has() { printf '%s\n' "$1" | grep -qx "$2"; }
+
+rm -f "$FLATPAKREPO"
+[ "${1:-}" = --remote ] || exit 0
+# Without a repository nothing was added (and asking flatpak would create one)
+grep -Eq '^xa\.applied-remotes=(.*;)?flathub;' "$FLATPAK_DIR/repo/config" 2>/dev/null || exit 0
+[ ! -d "$FLATPAK_DIR/appstream/flathub" ] || exit 0
+command -v flatpak >/dev/null || exit 0
+remotes=$(flatpak remotes --system --columns=name) || exit 0
+origins=$(flatpak list --system --columns=origin) || exit 0
+has "$remotes" flathub && ! has "$remotes" furihub && ! has "$origins" flathub || exit 0
+if flatpak remote-delete --system flathub; then
+	echo "Flathub is off until it is turned on in Settings"
+else
+	echo "pocketarch-flathub-opt-in: could not remove the remote flathub" >&2
+fi
+exit 0

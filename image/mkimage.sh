@@ -417,7 +417,8 @@ check_host
 # vim: the editor in the terminal ("vi" starts it, alias of pocketarch-base).
 # pocketarch-greeter: with more than one account (Settings > Accounts > Local Accounts > Add) the phone
 #   starts with an account picker in front of Phosh; with one it logs in at once as before.
-# flatpak: apps from outside the Arch repositories; no remote is set up by default.
+# flatpak: apps from outside the Arch repositories; no remote is set up by default: Flathub is on once
+#   the owner turns it on in Settings (pocketarch-software removes the one Arch's flatpak brings).
 # pocketarch-home: /home on the data partition. The only package here that is enabled below instead of
 #   by itself: on a phone that already runs, plinius-home-move has to copy the data first.
 # VPN: WireGuard is part of NetworkManager; networkmanager-openvpn covers nearly every commercial

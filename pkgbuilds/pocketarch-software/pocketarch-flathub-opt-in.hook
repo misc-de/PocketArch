@@ -1,0 +1,12 @@
+# Flathub stays off until the owner turns it on in Settings: the remote file Arch's flatpak
+# brings goes after every install and upgrade (see the script)
+[Trigger]
+Type = Path
+Operation = Install
+Operation = Upgrade
+Target = usr/share/flatpak/remotes.d/flathub.flatpakrepo
+
+[Action]
+Description = Keeping Flathub off until it is turned on in Settings...
+When = PostTransaction
+Exec = /usr/share/libalpm/scripts/pocketarch-flathub-opt-in
