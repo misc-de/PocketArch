@@ -8,12 +8,14 @@ import hashlib
 import json
 import os
 import re
+import shutil
+import struct
 import subprocess
 import time
 
 import pytest
 
-from conftest import PKG, bash_functions
+from conftest import PKG, REPO, bash_functions, compile_c
 
 HOOK = PKG / "pocketarch-crypt" / "hook"
 UNLOCK = PKG / "pocketarch-crypt" / "halium-unlock"
@@ -96,7 +98,9 @@ for a in "$@"; do
   [ "$a" = -B ] && {{ c=$(head -n 1 "{s}/choices" 2>/dev/null); sed -i 1d "{s}/choices" 2>/dev/null; exit "${{c:-0}}"; }}
 done
 exit 0''')
-        fake_bin.stub("e2fsck", f'exit "$(cat "{s}/e2fsck-rc" 2>/dev/null || echo 0)"')
+        fake_bin.stub("e2fsck", f'''
+echo "$E2FSCK_TIME" > "{s}/e2fsck-time"
+exit "$(cat "{s}/e2fsck-rc" 2>/dev/null || echo 0)"''')
         fake_bin.stub("resize2fs", f'''
 [ "$1" = -M ] || exit 0
 if [ -e "{s}/resize-out" ]; then cat "{s}/resize-out"; else
@@ -325,6 +329,110 @@ def test_unexpected_resize2fs_output_stops_a_fresh_encryption(crypt):
     crypt.run_hook()
     assert crypt.calls("blkdiscard") == [] and crypt.calls("cryptsetup", "reencrypt") == []
     assert crypt.root == "/dev/fake-root" and req.exists()
+
+
+def test_e2fsck_dates_its_check_with_a_clock_that_is_right(crypt):
+    crypt.request()
+    crypt.choices(0)
+    crypt.answers("pw", "pw")
+    crypt.run_hook()
+    assert abs(int((crypt.state / "e2fsck-time").read_text()) - time.time()) < 60
+
+
+def superblock(path, mtime, wtime):
+    """A device whose superblock holds these times of the last mount and the last write."""
+    data = bytearray(4096)
+    data[1024 + 44:1024 + 52] = struct.pack("<II", mtime, wtime)
+    path.write_bytes(bytes(data))
+    return path
+
+
+@pytest.mark.parametrize("clock, times, expected", [
+    # A clock past 2010 is taken as it is, whatever the superblock says
+    (1798200000, (1798300000, 1798400000), 1798200000),
+    # In 1970: the latest time of the superblock, the mount's or the write's
+    (10000000, (10000300, 10000200), 10000300),
+    (10000000, (10000200, 10000300), 10000300),
+    # In 1970 but after both: the clock
+    (10000000, (9990000, 9995000), 10000000),
+    # No superblock to read: the clock
+    (10000000, None, 10000000),
+])
+def test_check_time(crypt, clock, times, expected):
+    dev = crypt.t / "dev"
+    if times:
+        superblock(dev, *times)
+    crypt.fb.stub("date", f'[ "$1" = +%s ] && echo {clock}')
+    hook = hook_copy(crypt.t)
+    r = subprocess.run(["bash", "-c", f'. "{hook}"; check_time "{dev}"'],
+                       env=crypt.fb.env(isolated=True), capture_output=True, text=True,
+                       check=True, timeout=20)
+    assert r.stdout == f"{expected}\n"
+
+
+E2FSPROGS = ("mkfs.ext4", "e2fsck", "resize2fs", "dumpe2fs", "debugfs")
+
+
+@pytest.fixture
+def clock_1970(crypt):
+    """The real e2fsck and resize2fs in place of the stubs, under a clock in 1970."""
+    for prog in E2FSPROGS:
+        if shutil.which(prog) is None:
+            pytest.skip(f"no {prog} on the host")
+    shim = compile_c(crypt.t / "clock1970.so", [REPO / "tests/boot/c/clock1970.c"],
+                     flags=["-shared", "-fPIC", "-ldl"], counted=False)
+    for prog in ("e2fsck", "resize2fs"):
+        (crypt.fb.path / prog).unlink()
+        (crypt.fb.path / prog).symlink_to(shutil.which(prog))
+    return shim
+
+
+def blocks(img):
+    out = subprocess.run(["dumpe2fs", "-h", str(img)], capture_output=True, text=True,
+                         check=True).stdout
+    return int(re.search(r"^Block count:\s+(\d+)", out, re.M).group(1))
+
+
+@pytest.mark.parametrize("dated", [True, False])
+def test_fresh_encryption_with_the_clock_in_1970(crypt, clock_1970, dated):
+    # The Motorola Edge 50 Ultra's ramdisk: its clock runs in 1970, and so do the times its mounts
+    # wrote into the superblock. e2fsck keeps its check undated then; resize2fs took the
+    # filesystem for unchecked since its last mount and refused to shrink it, and the encryption
+    # failed (25.12.). Without check_time (dated=False) the test shows that failure.
+    img = crypt.t / "data.img"
+    env = crypt.fb.env(isolated=True, LD_PRELOAD=clock_1970, PLINIUS_TEST_CLOCK=9990000)
+    subprocess.run([shutil.which("mkfs.ext4"), "-q", "-F", str(img), "64M"], env=env, check=True,
+                   capture_output=True)
+    # Mounted once after it was made, at the image's first start (debugfs keeps the checksum)
+    subprocess.run(["debugfs", "-w", "-R", "ssv mtime @9995000", str(img)], check=True,
+                   capture_output=True)
+    assert "Last mount time:          Sun Apr 26 " in subprocess.run(
+        ["dumpe2fs", "-h", str(img)], capture_output=True, text=True, env={"TZ": "UTC"}).stdout
+    full = blocks(img)
+    hook = hook_copy(crypt.t)
+    if not dated:
+        text = hook.read_text()
+        assert 'E2FSCK_TIME=$(check_time "$dev") e2fsck' in text
+        hook.write_text(text.replace('E2FSCK_TIME=$(check_time "$dev") e2fsck', "e2fsck"))
+    code = ('msg() { echo "MSG: $*" >&2; }\nerr() { echo "ERR: $*" >&2; }\n'
+            f'. "{hook}"\necho pw | encrypt_device "{img}" fresh\necho "rc=$?"\n'
+            # resize2fs -M shortens a file with the filesystem, not a partition: the opened
+            # device spans it all again
+            f'truncate -s 64M "{img}"\ngrow_fresh "{img}"\n')
+    env["PLINIUS_TEST_CLOCK"] = "10000000"
+    r = subprocess.run(["bash", "-c", code], env=env, capture_output=True, text=True, timeout=60)
+    reencrypt = crypt.calls("cryptsetup", "reencrypt")
+    if not dated:
+        assert "rc=1" in r.stdout and "resize2fs -M failed" in r.stderr, r.stdout + r.stderr
+        assert reencrypt == [] and crypt.calls("blkdiscard") == []
+        return
+    assert "rc=0" in r.stdout, r.stdout + r.stderr
+    # Shrunk to the part in use, encrypted up to there, grown over the whole device again
+    (call,) = reencrypt
+    used = int(call[call.index("--device-size") + 1]) - HEADER
+    assert crypt.calls("blkdiscard") == [["-o", str(used), str(img)]]
+    assert 0 < used < full * 4096 // 4
+    assert blocks(img) == full, r.stderr
 
 
 def test_no_matching_password_after_five_rounds(crypt):

@@ -193,6 +193,22 @@ choose_encryption() {
     esac
 }
 
+# The time e2fsck dates its check of the filesystem on $1 with. Before 2010 it takes the clock
+# for wrong and keeps the date of the last check, and resize2fs then refuses a filesystem mounted
+# since ("Please run 'e2fsck -f' first"). The ramdisk of the Motorola Edge 50 Ultra runs in 1970
+# (measured 25.12.: the superblock's times of its mounts there): the check then gets the latest
+# time the superblock holds, last mount or write, which that clock wrote as well.
+check_time() {
+    local now t
+    now=$(date +%s) || now=0
+    [ "$now" -lt 1262322000 ] || { echo "$now"; return; }
+    # s_mtime and s_wtime, at 44 in the superblock (byte 1024), little endian like the CPU
+    for t in $(dd if="$1" bs=4 skip=267 count=2 2>/dev/null | od -An -tu4); do
+        [ "$t" -gt "$now" ] 2>/dev/null && now=$t
+    done
+    echo "$now"
+}
+
 # Shrink the filesystem on $1 by the header size and encrypt it in place, password on stdin.
 # With $2 = fresh (a request from the image on a freshly installed device) only the part in use is
 # encrypted: the filesystem shrinks to its smallest size, the rest of the device is discarded and
@@ -203,7 +219,7 @@ choose_encryption() {
 # Runs inside with_progress: stdout carries only cryptsetup's progress, all else goes to stderr.
 encrypt_device() {
     local dev=$1 fresh=$2 newk size rc
-    e2fsck -f -p "$dev" < /dev/null >&2
+    E2FSCK_TIME=$(check_time "$dev") e2fsck -f -p "$dev" < /dev/null >&2
     rc=$?
     [ $rc -le 1 ] || { err "e2fsck reported errors ($rc), not encrypting" >&2; return 1; }
     if [ "$fresh" = fresh ]; then

@@ -215,6 +215,10 @@ data partition) does not go over the whole partition: the file system shrinks to
 encrypted (`--device-size`), and the file system grows over the whole opened device again. That
 takes seconds instead of minutes. A request from `plinius-encrypt` never says `fresh`.
 
+`resize2fs` only changes a file system checked since its last mount. `e2fsck` records its check
+only with a clock past 2010, and the Motorola Edge 50 Ultra's ramdisk runs in 1970. There the check
+is dated with the latest time in the superblock (last mount or write), which that clock wrote too.
+
 ### Changing the password
 
 `plinius-encrypt --change-password` checks the current password first, then the new one, and runs
