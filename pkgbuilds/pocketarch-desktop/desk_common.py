@@ -49,9 +49,13 @@ GPU_ENV = {"WLR_BACKENDS": "wayland", "WLR_RENDERER": "gles2", "WLR_EGL_BIND_WAY
 # It would hand its display to systemd and D-Bus on a DRM backend only; never from here, the
 # phone's apps would start on the monitor then
 LABWC_BAR = "/usr/share/plinius-desktop/labwc/waybar.jsonc"
+# Our defaults for labwc (its theme labAdwaita-dark), first in XDG_CONFIG_DIRS: labwc takes the
+# first rc.xml it finds, one of the user's own in ~/.config/labwc before this one
+LABWC_CONFIG = "/usr/share/plinius-desktop/labwc/xdg"
 LABWC_SESSION = {"name": "labwc", "exec": f"labwc -s 'waybar -c {LABWC_BAR}'",
                  "desktop_names": "labwc:wlroots", "wayland": True, "window": "labwc",
-                 "env": dict(GPU_ENV, LABWC_UPDATE_ACTIVATION_ENV="0")}
+                 "env": dict(GPU_ENV, LABWC_UPDATE_ACTIVATION_ENV="0"),
+                 "config_dirs": LABWC_CONFIG}
 # Sway with its own defaults, without the files of /etc/sway/config.d: Arch's
 # 50-systemd-user.conf there hands its display to systemd, the phone's apps would start on the
 # monitor. plinius-desktop-session writes that copy before Sway starts

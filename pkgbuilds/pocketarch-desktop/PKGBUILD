@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-desktop
 pkgver=0.1
-pkgrel=37
+pkgrel=38
 pkgdesc="A desktop on a monitor at the phone's port, on another computer's screen over VNC or on a TV, in the phone's own session: Phosh stays on the phone"
 arch=(any)
 license=(MIT)
@@ -33,9 +33,12 @@ license=(MIT)
 # hybris-gbm (hybris_gbm_buffer_handle, 0.1-2): Adreno imports no RGB dma-bufs
 # XFCE starts with Agata in its Nord dark edition (0.1-35, agata-gtk-theme): xsettings and xfwm4
 # defaults in the session's own config directory
+# labwc's windows in labAdwaita-dark (0.1-38, labwc-themes): an rc.xml of ours first in its
+# XDG_CONFIG_DIRS, one of the user's own still before it. The themes come with this package, not
+# with labwc from GNOME Settings, so that a labwc installed before gets them too
 depends=(bash bluez-utils dbus glib2 gtk-layer-shell gtk3 iptables libpulse networkmanager openssl
 	'pocketarch-phoc>=0.59.0-7' python python-cairo python-gobject python-pywayland systemd upower pocketarch-waybar
-	'pocketarch-wayvnc>=0.10.2-1' wl-mirror wlr-randr wtype pocketarch-xorg-xwayland)
+	'pocketarch-wayvnc>=0.10.2-1' labwc-themes wl-mirror wlr-randr wtype pocketarch-xorg-xwayland)
 makedepends=(gettext python-pywayland wayland wlr-protocols)
 backup=(etc/plinius-desktop.conf)
 install=pocketarch-desktop.install
@@ -74,6 +77,7 @@ source=(plinius-desktop-session
 	waybar.jsonc
 	waybar.css
 	labwc-waybar.jsonc
+	labwc-rc.xml
 	xsession-xfce4-desktop.xml
 	xsession-xsettings.xml
 	xsession-xfwm4.xml
@@ -88,11 +92,11 @@ source=(plinius-desktop-session
 	org.plinius.desktop.gschema.xml
 	"${_langs[@]/%/.po}"
 	LICENSE)
-sha256sums=('07977c4c33f94ab3b8a52209d7eac701fc859ca772caad2027dd42252baaf4b3'
+sha256sums=('eab8490546efb3eb6292fd53d173625804875637091a13210c068c42559e25b6'
             '240bbf15c5e61856924d381a933c3af9863ecc3abd5178e245db55499283cc56'
             '8392839d0aaace5ca82c2d6b71f26dbdd7318096ce5fc870148fd6eed2adf3fb'
             '017fd376a229af469e731f2cbb80db1e461f3bf404a19ea2b67996a731c8c599'
-            '57c7a158e03314f7584767e55e7266b802f060b2c05c7e72373da9d8beccf81e'
+            '5eb06b088fc8b2a9f39ee6c674037214c1016440c90f5d910bfd38426b5117a2'
             'e51b4fffa07b43e129220c845c6c216abfdeed96965bab049f79ed2a8a6d10fa'
             '5124a7ee6fb7682c0e9c0aad923aec672c091a2d24b6b689d3aee8f8007d870e'
             '0bf37aa4512b2ceeede3541f20f3e7acc7452e7080e0f5a72e506a0f55cfb48d'
@@ -113,6 +117,7 @@ sha256sums=('07977c4c33f94ab3b8a52209d7eac701fc859ca772caad2027dd42252baaf4b3'
             '02a5c638eb55d4d35c0e6fa7b10dc5902b7f977fbfab273b8a31a7af18203797'
             '29aebdfa39e3cc99e012ea59651a6085b2ae657f59b06166fc9b92233b2d4d58'
             '7273140ea26ce2b5cd787d2e3f9a09d722938aaca476459077917db811a3159e'
+            'ae701995f29ddaae9a646beb6c7fc57b66f1ee60cd6cd13da8fc2a3a1b725f8d'
             'a16f7f3c31f2a9c98ff4f85772c9d912575416cc65dc4ae8881abced3ea7714d'
             '5d0524ec8d3d02cd4b3bd88459bcf0d545be9fd0c90dc8c1867fc84586a265a7'
             'dadbbd510be13da866e24456f5dc943e207d61d282ad81a5952a64434fc02ef9'
@@ -157,6 +162,7 @@ package() {
 	install -Dm644 -t "$lib/desk_protocol" desk_protocol/*.py
 	install -Dm644 -t "$pkgdir/usr/share/plinius-desktop" waybar.jsonc waybar.css
 	install -Dm644 labwc-waybar.jsonc "$pkgdir/usr/share/plinius-desktop/labwc/waybar.jsonc"
+	install -Dm644 labwc-rc.xml "$pkgdir/usr/share/plinius-desktop/labwc/xdg/labwc/rc.xml"
 	install -Dm644 xsession-xfce4-desktop.xml \
 		"$pkgdir/usr/share/plinius-desktop/xsession/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml"
 	install -Dm644 xsession-xsettings.xml \

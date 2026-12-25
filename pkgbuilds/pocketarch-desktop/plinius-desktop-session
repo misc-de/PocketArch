@@ -464,6 +464,10 @@ class Session:
             return False
         env = dict(os.environ)
         env.update(session.get("env", {}))
+        if "config_dirs" in session:
+            # Our defaults before the system's (labwc's theme); the user's own come first still
+            config_dirs = os.environ.get("XDG_CONFIG_DIRS") or "/etc/xdg"
+            env["XDG_CONFIG_DIRS"] = f"{session['config_dirs']}:{config_dirs}"
         env.update(XDG_SESSION_DESKTOP=session["name"], DESKTOP_SESSION=session["name"],
                    XDG_CURRENT_DESKTOP=session["desktop_names"])
         log("session", session["name"], "nested")

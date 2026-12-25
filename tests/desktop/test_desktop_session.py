@@ -1433,6 +1433,7 @@ def test_start_nested_session_labwc_with_its_bar(monitor, mod, monkeypatch, tmp_
     monkeypatch.setattr(mod.subprocess, "Popen", popen)
     monkeypatch.setattr(mod.threading, "Thread", lambda **k: types.SimpleNamespace(start=lambda: None))
     nested_env(monkeypatch)
+    monkeypatch.delenv("XDG_CONFIG_DIRS", raising=False)
     monkeypatch.setattr(mod.common, "SWAY_DEFAULTS", str(tmp_path / "gone"))
     assert monitor.start_nested_session(mod.common.LABWC_SESSION) is True
     assert monitor.log == [
@@ -1445,6 +1446,34 @@ def test_start_nested_session_labwc_with_its_bar(monitor, mod, monkeypatch, tmp_
     assert popen.env["WLR_RENDERER"] == "gles2"
     assert popen.env["WLR_EGL_BIND_WAYLAND_DISPLAY"] == "1"
     assert popen.env["XDG_CURRENT_DESKTOP"] == "labwc:wlroots"
+    # Our rc.xml (its theme) before the system's, without XDG_CONFIG_DIRS before /etc/xdg
+    assert popen.env["XDG_CONFIG_DIRS"] == "/usr/share/plinius-desktop/labwc/xdg:/etc/xdg"
+    # The phone's own environment is not changed
+    assert "XDG_CONFIG_DIRS" not in os.environ
+
+
+@pytest.mark.parametrize("name, expected", [
+    ("labwc", "/usr/share/plinius-desktop/labwc/xdg:/etc/xdg:/usr/share/example"),
+    ("sway", "/etc/xdg:/usr/share/example"),
+    ("gnome", "/etc/xdg:/usr/share/example")])
+def test_start_nested_session_config_dirs_of_the_phone(monitor, mod, monkeypatch, tmp_path,
+                                                        name, expected):
+    """Only labwc gets a directory of ours in front of the phone's XDG_CONFIG_DIRS."""
+    monitor.output = "HDMI-A-1"
+    popen = FakePopen(monitor.log)
+    monkeypatch.setattr(mod.subprocess, "Popen", popen)
+    monkeypatch.setattr(mod.threading, "Thread", lambda **k: types.SimpleNamespace(start=lambda: None))
+    nested_env(monkeypatch)
+    monkeypatch.setenv("XDG_CONFIG_DIRS", "/etc/xdg:/usr/share/example")
+    defaults = tmp_path / "sway" / "config"
+    defaults.parent.mkdir()
+    defaults.write_text(SWAY_DEFAULTS)
+    monkeypatch.setattr(mod.common, "SWAY_DEFAULTS", str(defaults))
+    session = {"labwc": mod.common.LABWC_SESSION, "gnome": mod.common.GNOME_SESSION,
+               "sway": dict(mod.common.SWAY_SESSION, config=str(tmp_path / "screen" / "sway-config"))}
+    assert monitor.start_nested_session(session[name]) is True
+    assert popen.env["XDG_CONFIG_DIRS"] == expected
+    assert os.environ["XDG_CONFIG_DIRS"] == "/etc/xdg:/usr/share/example"
 
 
 @pytest.mark.parametrize("defaults", [None, b"\xff\xfe not UTF-8\n"])
@@ -1479,6 +1508,21 @@ def test_labwc_s_bar_is_where_the_package_puts_it(mod):
     pkgbuild = (DESK / "PKGBUILD").read_text()
     assert f'install -Dm644 labwc-waybar.jsonc "$pkgdir{mod.common.LABWC_BAR}"' in pkgbuild
     assert mod.common.LABWC_BAR in mod.common.LABWC_SESSION["exec"]
+
+
+def test_labwc_s_theme_is_where_the_package_puts_it(mod):
+    """labwc reads rc.xml from labwc/ in each of XDG_CONFIG_DIRS: the package puts ours there,
+    with the window theme of labwc-themes, which it depends on, and the phone's icons."""
+    import xml.etree.ElementTree as ET
+    theme = ET.parse(DESK / "labwc-rc.xml").getroot().find("theme")
+    assert theme.findtext("name") == "labAdwaita-dark"
+    assert theme.findtext("icon") == "Adwaita"
+    pkgbuild = (DESK / "PKGBUILD").read_text()
+    rc = mod.common.LABWC_CONFIG + "/labwc/rc.xml"
+    assert f'install -Dm644 labwc-rc.xml "$pkgdir{rc}"' in pkgbuild
+    assert "\tlabwc-rc.xml\n" in pkgbuild
+    depends = re.search(r"^depends=\((.*?)\)", pkgbuild, re.M | re.S).group(1).split()
+    assert "labwc-themes" in depends
 
 
 def test_hide_autostarts_leaves_only_the_session_s_own(mod, tmp_path):

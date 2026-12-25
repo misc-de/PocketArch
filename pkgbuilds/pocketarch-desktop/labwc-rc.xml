@@ -1,0 +1,11 @@
+<?xml version="1.0"?>
+<!-- labwc on a monitor at the phone's port: plinius-desktop-session puts this file's directory
+     first in labwc's XDG_CONFIG_DIRS, so an rc.xml of the user's own (~/.config/labwc) still
+     comes before it. The windows in labAdwaita-dark (labwc-themes), their icons from Adwaita as
+     the phone's apps: without <icon> labwc looks for an icon theme of the window theme's name -->
+<labwc_config>
+  <theme>
+    <name>labAdwaita-dark</name>
+    <icon>Adwaita</icon>
+  </theme>
+</labwc_config>

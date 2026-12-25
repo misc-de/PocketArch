@@ -852,6 +852,8 @@ def test_find_session_labwc_runs_nested(desk, fake_bin, monkeypatch):
     assert found["exec"] == "labwc -s 'waybar -c /usr/share/plinius-desktop/labwc/waybar.jsonc'"
     assert (found["wayland"], found["window"], found["desktop_names"]) == (True, "labwc", "labwc:wlroots")
     assert found["env"]["LABWC_UPDATE_ACTIVATION_ENV"] == "0"
+    # With our defaults (its theme) before the system's
+    assert found["config_dirs"] == desk.LABWC_CONFIG == "/usr/share/plinius-desktop/labwc/xdg"
     # On the GPU, its apps' gralloc buffers taken over the EGL display
     assert found["env"]["WLR_RENDERER"] == "gles2"
     assert found["env"]["WLR_EGL_BIND_WAYLAND_DISPLAY"] == "1"
@@ -883,6 +885,7 @@ def test_find_session_sway_runs_nested_with_a_copy_of_its_defaults(desk, sway):
     assert desk.SWAY_CONFIG.startswith(desk.SCREEN_DIR + "/")
     assert (found["wayland"], found["window"], found["desktop_names"]) == (True, "wlroots", "sway")
     assert found["env"] == desk.GPU_ENV and "LABWC_UPDATE_ACTIVATION_ENV" not in found["env"]
+    assert "config_dirs" not in found
     assert desk.GPU_ENV == {"WLR_BACKENDS": "wayland", "WLR_RENDERER": "gles2",
                             "WLR_EGL_BIND_WAYLAND_DISPLAY": "1"}
 

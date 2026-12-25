@@ -70,7 +70,7 @@ selects it. Other X sessions appear when they are installed.
 |---|---|---|---|
 | Phosh | the phone's session | the phone's apps on a desktop with a taskbar, app menu, settings, sound, network, Bluetooth, notifications and streaming in the bar; the same desktop as over VNC and on a TV | nothing (part of `pocketarch-desktop`) |
 | GNOME | nested Wayland compositor | GNOME's shell with the Activities overview and the dash, as on a computer | `gnome-shell`, `mutter-devkit` |
-| labwc | nested Wayland compositor | light, with stacking windows as on a computer; a bar of its own (Waybar), its menu is a right click on the background | `labwc`, `pocketarch-wlroots0.20`, `foot` |
+| labwc | nested Wayland compositor | light, with stacking windows as on a computer, in the dark theme labAdwaita; a bar of its own (Waybar), its menu is a right click on the background | `labwc`, `pocketarch-wlroots0.20`, `foot` |
 | Sway | nested Wayland compositor | tiling: windows side by side, used mostly with the keyboard; Sway's own defaults, a background and a program menu | `sway`, `pocketarch-wlroots0.20`, `swaybg`, `wmenu`, `foot` |
 | XFCE | X session in Xwayland | a classic desktop with panel, desktop icons, file manager (Thunar) and terminal; starts with the Agata theme in its Nord dark edition | `xfce4-session`, `xfwm4`, `xfce4-panel`, `xfdesktop`, `xfce4-settings`, `xfconf`, `thunar`, `tumbler`, `xfce4-terminal`, `xfce4-appfinder`, `agata-gtk-theme` |
 | other X sessions | X session in Xwayland | whatever is installed with a file in `/usr/share/xsessions` | installed by hand |
@@ -89,10 +89,13 @@ phone.
 Wayland backend, fullscreen on the monitor like GNOME. They draw with wlroots' GLES2 renderer of
 `pocketarch-wlroots0.20`, which hands their frames to phoc as gralloc buffers; with ALARM's
 wlroots they could draw only on the processor. labwc starts with the bar of
-`/usr/share/plinius-desktop/labwc/waybar.jsonc`. Sway starts with its own defaults
-(`/etc/sway/config`), copied without the lines that include `/etc/sway/config.d`: Arch's
-`50-systemd-user.conf` there would hand Sway's display to systemd, and the phone's apps would then
-start on the monitor.
+`/usr/share/plinius-desktop/labwc/waybar.jsonc` and its windows in labAdwaita-dark
+(`labwc-themes`, which comes with `pocketarch-desktop`), with Adwaita's icons:
+`/usr/share/plinius-desktop/labwc/xdg` comes first in its `XDG_CONFIG_DIRS`, and labwc takes the
+first `rc.xml` it finds, so one of the user's own in `~/.config/labwc` replaces ours. Sway starts
+with its own defaults (`/etc/sway/config`), copied without the lines that include
+`/etc/sway/config.d`: Arch's `50-systemd-user.conf` there would hand Sway's display to systemd,
+and the phone's apps would then start on the monitor.
 
 **XFCE** and every other **X session** run in a rootful Xwayland of their own, fullscreen on the
 monitor only, drawn by glamor on OpenGL ES (`pocketarch-xorg-xwayland`). XFCE is installed
@@ -165,6 +168,7 @@ while it is there.
 | TVs | `schwupp`, `pocketarch-xdg-desktop-portal-wlr` |
 | GPU for nested desktops | `pocketarch-wlroots0.20`, `pocketarch-xorg-xwayland`, `pocketarch-mutter`, `hybris-gbm` |
 | XFCE's theme | `agata-gtk-theme` |
+| labwc's theme | `labwc-themes` |
 
 The settings for the monitor and the bar are the GSettings schema `org.plinius.desktop`:
 `monitor-mode` (`desktop` or `mirror`), `monitor-session` (`phosh`, `gnome`, `labwc`, `sway`, or
