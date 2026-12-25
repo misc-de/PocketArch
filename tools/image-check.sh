@@ -17,9 +17,10 @@
 # ramdisk with the password prompt that PocketArch Installer writes.
 # A phone without a UT build (devices/DEVICE/firmware.sha256, mkimage.sh -f) differs: vendor.img and
 # vendor_dlkm.img stay on its partitions (no vendor.sha256, no room for them), android-rootfs.img is
-# Halium's generic one pinned in halium/N.conf, its boot.img holds the kernel of its own kernel package,
-# vendor_boot.img is the firmware's as pinned and init_boot.img carries Halium's start ramdisk instead
-# of the firmware's; no zImage, no boot entry, no password prompt yet.
+# Halium's generic one pinned in halium/N.conf, its boot.img holds the kernel of its own kernel package;
+# the base halium-rebuild puts the prompt together on is the firmware's vendor_boot.img as pinned and
+# init_boot.img with Halium's start ramdisk instead of the firmware's (/usr/share/pocketarch-crypt/base),
+# the boot images PocketArch Installer writes carry the prompt on top; no zImage, no boot entry.
 #
 # Usage: tools/image-check.sh IMAGE.img
 # The phone is the one the image names (image_device); DEVICE, when given, must be that one.
@@ -196,14 +197,23 @@ check eval 'grep -Eq " pocketarch-keyring-[^ ]+-[^ ]+ " <<< "$installed"' \
 if ((firmware)); then
 	check eval '[[ $(content /var/lib/lxc/android/android-rootfs.img | sha256sum) == "$HALIUM_ROOTFS_SHA256  -" ]]' \
 		-- "android-rootfs.img as pinned in halium/$DEVICE_HALIUM.conf"
-	check matches /usr/share/plinius-boot/vendor_boot.img "$DEVICE_DIR/firmware.sha256" vendor_boot.img \
+	# The base of halium-rebuild in the system (image/mkimage.sh): the firmware's vendor_boot.img, and
+	# its header with Halium's start ramdisk (tools/firmware-boot-files.sh), an Android boot image
+	# but not the firmware's own init_boot.img, which would start Android
+	base=/usr/share/pocketarch-crypt/base
+	check matches "$base/vendor_boot.img" "$DEVICE_DIR/firmware.sha256" vendor_boot.img \
 		-- "the firmware's vendor_boot.img as pinned in devices/$DEVICE/firmware.sha256"
-	# The firmware's header with Halium's start ramdisk (tools/firmware-boot-files.sh): an Android
-	# boot image, but not the firmware's own, which would start Android
-	check eval 'exists /usr/share/plinius-boot/init_boot.img &&
-		[[ $(content /usr/share/plinius-boot/init_boot.img | head -c 8) == ANDROID! ]] &&
-		! matches /usr/share/plinius-boot/init_boot.img "$DEVICE_DIR/firmware.sha256" init_boot.img' \
+	check eval 'exists "$base/init_boot.img" && [[ $(content "$base/init_boot.img" | head -c 8) == ANDROID! ]] &&
+		! matches "$base/init_boot.img" "$DEVICE_DIR/firmware.sha256" init_boot.img' \
 		-- "init_boot.img with Halium's start ramdisk"
+	# What PocketArch Installer writes: the same with the password prompt of pocketarch-crypt, boot
+	# images still, and neither the firmware's own
+	for name in vendor_boot:VNDRBOOT init_boot:ANDROID!; do
+		f=/usr/share/plinius-boot/${name%:*}.img
+		check eval 'exists "$f" && [[ $(content "$f" | head -c 8) == "${name#*:}" ]] &&
+			! matches "$f" "$DEVICE_DIR/firmware.sha256" "${name%:*}.img"' \
+			-- "${name%:*}.img with the password prompt"
+	done
 else
 	for name in android-rootfs system_dlkm; do
 		check matches "/var/lib/lxc/android/$name.img" "$DEVICE_DIR/ut-build.sha256" "android/$name.img" \

@@ -144,11 +144,15 @@ exit 0''')
 # --- a phone that starts from its own firmware (devices/ctwo: firmware.sha256, mkimage.sh -f) ---
 
 CTWO_KREL = "6.1.196-ctwo4"
+# The firmware's own boot images, with the magic of their headers
+FW_VENDOR_BOOT = "VNDRBOOT the firmware's vendor_boot"
+FW_INIT_BOOT = "ANDROID! the firmware's init_boot"
 
 
 def ultra_tree(root):
     """The file tree of an image for the Ultra that may be offered: no vendor files and no pins of them,
-    Halium's Android system, the firmware's vendor_boot, init_boot with Halium's ramdisk, ctwo-kernel's
+    Halium's Android system, as halium-rebuild's base the firmware's vendor_boot and init_boot with
+    Halium's ramdisk, both with the password prompt on top for PocketArch Installer, ctwo-kernel's
     kernel in boot.img; no zImage, no boot entry, no UT images, no fallback."""
     good_tree(root)
     for path in ("usr/share/plinius-boot/ut", "usr/share/plinius-boot/zImage", "usr/share/plinius-boot/initrd.cpio.gz",
@@ -158,8 +162,12 @@ def ultra_tree(root):
         shutil.rmtree(target) if target.is_dir() else target.unlink()
     share = root / "usr/share/plinius-boot"
     (share / "device").write_text("ctwo\n")
-    (share / "vendor_boot.img").write_text("the firmware's vendor_boot")
-    (share / "init_boot.img").write_bytes(b"ANDROID!" + b"halium ramdisk")
+    base = root / "usr/share/pocketarch-crypt/base"
+    base.mkdir(parents=True)
+    (base / "vendor_boot.img").write_text(FW_VENDOR_BOOT)
+    (base / "init_boot.img").write_bytes(b"ANDROID!" + b"halium ramdisk")
+    (share / "vendor_boot.img").write_bytes(b"VNDRBOOT" + b"firmware's ramdisks with the prompt")
+    (share / "init_boot.img").write_bytes(b"ANDROID!" + b"halium ramdisk with the prompt")
     (root / "var/lib/lxc/android/android-rootfs.img").write_text("halium android system")
     d = root / "usr/lib/plinius/kernel" / CTWO_KREL
     d.mkdir(parents=True)
@@ -176,8 +184,8 @@ def add_ultra(root):
     for name in ("device.conf", "packages"):
         shutil.copy2(REPO / "devices/ctwo" / name, there)
     (root / "devices/ctwo/firmware.sha256").write_text("# A17\n" + "".join(
-        f"{sha(text)}  {name}\n" for name, text in (("vendor_boot.img", "the firmware's vendor_boot"),
-                                                    ("init_boot.img", "the firmware's init_boot"))))
+        f"{sha(text)}  {name}\n" for name, text in (("vendor_boot.img", FW_VENDOR_BOOT),
+                                                    ("init_boot.img", FW_INIT_BOOT))))
     conf = root / "halium/16.conf"
     conf.write_text(conf.read_text() + f"HALIUM_ROOTFS_SHA256={sha('halium android system')}\n")
 
@@ -456,11 +464,13 @@ def test_a_clean_image_for_the_ultra_passes_its_checks(tmp_path, volla, fake_bin
     r = check(volla, fake_bin, make_image(ultra_tree(tmp_path / "t"), tmp_path / "a.img"))
     assert r.returncode == 0, r.stdout + r.stderr
     lines = r.stdout.splitlines()
-    assert all(l.startswith("ok: ") for l in lines) and len(lines) == 30
+    assert all(l.startswith("ok: ") for l in lines) and len(lines) == 32
     for line in ("ok: no vendor.img (it stays on the phone's partitions)",
                  "ok: android-rootfs.img as pinned in halium/16.conf",
                  "ok: the firmware's vendor_boot.img as pinned in devices/ctwo/firmware.sha256",
                  "ok: init_boot.img with Halium's start ramdisk",
+                 "ok: vendor_boot.img with the password prompt",
+                 "ok: init_boot.img with the password prompt",
                  "ok: one release of ctwo-kernel installed",
                  "ok: boot.img holds the kernel of ctwo-kernel, its AVB data valid"):
         assert line in lines
@@ -469,13 +479,26 @@ def test_a_clean_image_for_the_ultra_passes_its_checks(tmp_path, volla, fake_bin
 
 
 def ultra_spoil_vendor_boot(t):
-    (t / "usr/share/plinius-boot/vendor_boot.img").write_text("another vendor_boot")
+    (t / "usr/share/pocketarch-crypt/base/vendor_boot.img").write_text("another vendor_boot")
 
 def ultra_spoil_firmware_init_boot(t):
-    (t / "usr/share/plinius-boot/init_boot.img").write_text("the firmware's init_boot")
+    (t / "usr/share/pocketarch-crypt/base/init_boot.img").write_text(FW_INIT_BOOT)
 
 def ultra_spoil_no_boot_image(t):
-    (t / "usr/share/plinius-boot/init_boot.img").write_text("halium ramdisk without a header")
+    (t / "usr/share/pocketarch-crypt/base/init_boot.img").write_text("halium ramdisk without a header")
+
+def ultra_spoil_prompt_vendor_boot_is_the_firmwares(t):
+    # Without the prompt in front, an encrypted phone could not be unlocked at its next start
+    (t / "usr/share/plinius-boot/vendor_boot.img").write_text(FW_VENDOR_BOOT)
+
+def ultra_spoil_prompt_init_boot_is_the_firmwares(t):
+    (t / "usr/share/plinius-boot/init_boot.img").write_text(FW_INIT_BOOT)
+
+def ultra_spoil_prompt_vendor_boot_no_image(t):
+    (t / "usr/share/plinius-boot/vendor_boot.img").write_text("ramdisks without a header")
+
+def ultra_spoil_prompt_init_boot_missing(t):
+    (t / "usr/share/plinius-boot/init_boot.img").unlink()
 
 def ultra_spoil_android(t):
     (t / "var/lib/lxc/android/android-rootfs.img").write_text("another android system")
@@ -491,6 +514,10 @@ def ultra_spoil_kernel(t):
     (ultra_spoil_vendor_boot, "the firmware's vendor_boot.img as pinned"),
     (ultra_spoil_firmware_init_boot, "init_boot.img with Halium's start ramdisk"),
     (ultra_spoil_no_boot_image, "init_boot.img with Halium's start ramdisk"),
+    (ultra_spoil_prompt_vendor_boot_is_the_firmwares, "vendor_boot.img with the password prompt"),
+    (ultra_spoil_prompt_init_boot_is_the_firmwares, "init_boot.img with the password prompt"),
+    (ultra_spoil_prompt_vendor_boot_no_image, "vendor_boot.img with the password prompt"),
+    (ultra_spoil_prompt_init_boot_missing, "init_boot.img with the password prompt"),
     (ultra_spoil_android, "android-rootfs.img as pinned in halium/16.conf"),
     (ultra_spoil_vendor, "no vendor.img (it stays on the phone's partitions)"),
     (ultra_spoil_kernel, "boot.img holds the kernel of ctwo-kernel"),
