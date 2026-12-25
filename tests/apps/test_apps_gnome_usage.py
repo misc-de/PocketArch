@@ -116,7 +116,7 @@ GPU_MEMORY = """mali0                 121136
 
 HARNESS = """
 int main (string[] args) {
-    var bytes = args.length > 2 ? Usage.GpuMemory.read (args[1])
+    var bytes = args.length > 2 ? Usage.GpuMemory.read (args[1], args.length > 3 ? args[3] : "/nonexistent")
                                 : Usage.GpuMemory.parse (args[1], 4096);
     var pids = bytes.get_keys ();
     pids.sort ((a, b) => a - b);
@@ -129,7 +129,7 @@ int main (string[] args) {
 
 @pytest.fixture(scope="module")
 def gpu_memory(tmp_path_factory):
-    # The parser of the patch, built with a small main: parse(contents) or read(path)
+    # The parser of the patch, built with a small main: parse(contents) or read(path[, kgsl directory])
     if not shutil.which("valac"):
         pytest.skip("valac is not installed")
     d = tmp_path_factory.mktemp("gpu-memory")
@@ -169,6 +169,56 @@ def test_gpu_memory_is_read_with_the_page_size_and_empty_without_the_driver(gpu_
     assert gpu_memory(tmp_path / "missing", "read") == {}
     assert 'public const string MTK_MALI_GPU_MEMORY = "/proc/mtk_mali/gpu_memory";' in \
         new_file(MEMORY, "src/gpu-memory.vala")
+
+
+def kgsl_proc(root, entries):
+    # /sys/class/kgsl/kgsl/proc as Qualcomm's Adreno driver keeps it: a directory per process with
+    # a GPU context, named by its PID; "kernel" holds the bytes the driver allocated for it
+    root.mkdir()
+    for name, files in entries.items():
+        (root / name).mkdir()
+        for f, value in files.items():
+            (root / name / f).write_text(value)
+    return root
+
+
+def test_adreno_memory_is_charged_to_the_process_its_directory_names(gpu_memory, tmp_path):
+    import os
+    kgsl = kgsl_proc(tmp_path / "proc", {
+        "12122": {"kernel": "153387008\n", "gpumem_mapped": "151482368\n", "imported_mem": "0\n"},
+        # Imported buffers are another process's: the compositor and its clients share them
+        "27816": {"kernel": "55767040\n", "imported_mem": "52420608\n", "user": "4096\n"},
+        "13643": {"kernel": "  3678208  \n"},
+        "077": {"kernel": "4096\n"},       # decimal, as the Mali lines
+        "500": {"kernel": "xyz\n"},        # unreadable number
+        "501": {"kernel": ""},
+        "600": {"imported_mem": "4096\n"},  # the process is gone, or no file of its own
+        "0": {"kernel": "5\n"},
+        "abc": {"kernel": "5\n"},
+        "99999999999": {"kernel": "5\n"},   # beyond int
+    })
+    (kgsl / "notes").write_text("not a directory\n")
+    assert gpu_memory(tmp_path / "missing", "read", kgsl) == {
+        77: 4096, 12122: 153387008, 13643: 3678208, 27816: 55767040}
+    # A phone has one of the two drivers; with both, a process gets what each lists for it
+    mali = tmp_path / "gpu_memory"
+    mali.write_text("  kctx-0x0000000000000001        10      12122\n")
+    page = os.sysconf("SC_PAGESIZE")
+    assert gpu_memory(mali, "read", kgsl)[12122] == 153387008 + 10 * page
+    assert gpu_memory(mali, "read", tmp_path / "no-kgsl") == {12122: 10 * page}
+    assert gpu_memory(tmp_path / "missing", "read", kgsl_proc(tmp_path / "empty", {})) == {}
+
+
+def test_adreno_is_read_from_the_drivers_directory_by_default():
+    source = new_file(MEMORY, "src/gpu-memory.vala")
+    assert 'public const string KGSL_PROC = "/sys/class/kgsl/kgsl/proc";' in source
+    assert "read (string path = MTK_MALI_GPU_MEMORY, string kgsl = KGSL_PROC)" in source
+    # Only the driver's own allocation: neither imported buffers nor user memory, which already is
+    # in the process's resident set
+    assert 'Path.build_filename (dir, (!) name, "kernel")' in source
+    assert "imported_mem\"" not in source.split("namespace Usage.GpuMemory", 1)[1]
+    # Usage reads both every update, the call stays the one of the Mali patch
+    assert "gpu_memory = GpuMemory.read ();" in "\n".join(lines(MEMORY, "+"))
 
 
 def test_apps_carry_their_gpu_memory_and_system_the_rest():

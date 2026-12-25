@@ -1,4 +1,4 @@
-From 4e54dd4d705578996fded92831b6892659a43fbb Mon Sep 17 00:00:00 2001
+From f4ae580cdfdb42929171a59fc5e90a83e3dbb45e Mon Sep 17 00:00:00 2001
 From: misc-de <misc-de@users.noreply.github.com>
 Date: Sun, 29 Nov 2026 12:04:13 +0100
 Subject: [PATCH] memory: Charge apps their GPU memory, list the rest under
@@ -10,19 +10,26 @@ leaves out what the GPU driver allocates for it (phoc 210 MB, Firefox
 180 MB), and the kernel, compressed swap, graphics buffers and the
 kernel's reserve belong to no process at all.
 
-The Mali driver lists the pages of every GPU context with the process
-that opened it in /proc/mtk_mali/gpu_memory, readable by everyone.
+Two drivers tell whose GPU memory it is, readable by everyone. The Mali
+driver lists the pages of every GPU context with the process that
+opened it in /proc/mtk_mali/gpu_memory. Qualcomm's Adreno driver (kgsl)
+has a directory per process in /sys/class/kgsl/kgsl/proc/, whose file
+"kernel" holds the bytes allocated for it (phoc 146 MB, Settings
+53 MB). What a process maps of it is a shared mapping and already left
+out of resident minus shared; imported buffers are not counted, the
+compositor and its clients import the same ones.
+
 Each process is charged its GPU memory from there, and what the apps
 do not account for of the memory in use is added to "System", so the
-list adds up to the total. Without the driver nothing changes for the
-apps.
+list adds up to the total. Without either driver nothing changes for
+the apps.
 ---
- src/app-item.vala       |  4 +++
- src/gpu-memory.vala     | 64 +++++++++++++++++++++++++++++++++++++++++
- src/memory-monitor.vala |  8 +++++-
- src/meson.build         |  1 +
- src/system-monitor.vala | 16 +++++++++++
- 5 files changed, 92 insertions(+), 1 deletion(-)
+ src/app-item.vala       |   4 ++
+ src/gpu-memory.vala     | 115 ++++++++++++++++++++++++++++++++++++++++
+ src/memory-monitor.vala |   8 ++-
+ src/meson.build         |   1 +
+ src/system-monitor.vala |  16 ++++++
+ 5 files changed, 143 insertions(+), 1 deletion(-)
  create mode 100644 src/gpu-memory.vala
 
 diff --git a/src/app-item.vala b/src/app-item.vala
@@ -42,10 +49,10 @@ index fa65080..8ca97c5 100644
          processes.remove (process.pid);
 diff --git a/src/gpu-memory.vala b/src/gpu-memory.vala
 new file mode 100644
-index 0000000..357206c
+index 0000000..320b25b
 --- /dev/null
 +++ b/src/gpu-memory.vala
-@@ -0,0 +1,64 @@
+@@ -0,0 +1,115 @@
 +/* gpu-memory.vala
 + *
 + * This program is free software: you can redistribute it and/or modify
@@ -62,26 +69,73 @@ index 0000000..357206c
 + * along with this program.  If not, see <http://www.gnu.org/licenses/>.
 + */
 +
-+/* MediaTek's Mali driver lists the memory of every GPU context together with
-+ * the process that opened it, readable by everyone:
++/* The GPU driver allocates the memory of a GPU context itself, it is not part
++ * of a process's resident set, so no app was charged for it. Two drivers tell
++ * whose it is, readable by everyone.
++ *
++ * MediaTek's Mali driver lists every GPU context together with the process
++ * that opened it:
 + *
 + *   mali0                 121136
 + *     kctx-0x0000000094603dd8       6154     172471
 + *
-+ * (pages, then the process ID). The driver allocates this memory itself, it
-+ * is not part of a process's resident set, so no app was charged for it. */
++ * (pages, then the process ID).
++ *
++ * Qualcomm's Adreno driver (kgsl) has a directory for every process with a GPU
++ * context, named by its process ID. Its file "kernel" holds the bytes the
++ * driver allocated for the process, mapped into it or not:
++ *
++ *   /sys/class/kgsl/kgsl/proc/12122/kernel    153387008
++ *
++ * What a process maps of it is a shared mapping and so left out of resident
++ * minus shared already. Buffers it imported ("imported_mem") are left out:
++ * another process allocated them, and the compositor and its clients import
++ * the same ones. */
 +namespace Usage.GpuMemory {
 +    public const string MTK_MALI_GPU_MEMORY = "/proc/mtk_mali/gpu_memory";
++    public const string KGSL_PROC = "/sys/class/kgsl/kgsl/proc";
 +
-+    /* Bytes of GPU memory by process ID, empty without the driver */
-+    public HashTable<int, uint64?> read (string path = MTK_MALI_GPU_MEMORY) {
++    /* Bytes of GPU memory by process ID, empty without either driver */
++    public HashTable<int, uint64?> read (string path = MTK_MALI_GPU_MEMORY, string kgsl = KGSL_PROC) {
 +        string contents;
 +        try {
 +            FileUtils.get_contents (path, out contents);
 +        } catch (FileError e) {
 +            contents = "";
 +        }
-+        return parse (contents, (uint64) Posix.sysconf (Posix._SC_PAGESIZE));
++        var bytes = parse (contents, (uint64) Posix.sysconf (Posix._SC_PAGESIZE));
++        read_kgsl (kgsl, bytes);
++        return bytes;
++    }
++
++    /* Adds what kgsl allocated for each process; nothing without the driver */
++    public void read_kgsl (string dir, HashTable<int, uint64?> bytes) {
++        Dir procs;
++        try {
++            procs = Dir.open (dir);
++        } catch (FileError e) {
++            return;
++        }
++
++        unowned string? name;
++        while ((name = procs.read_name ()) != null) {
++            uint64 pid = 0, size = 0;
++            unowned string rest;
++            if (!uint64.try_parse ((!) name, out pid, out rest, 10) || pid == 0 || pid > int.MAX)
++                continue;
++
++            /* The process may be gone by now */
++            string contents;
++            try {
++                FileUtils.get_contents (Path.build_filename (dir, (!) name, "kernel"), out contents);
++            } catch (FileError e) {
++                continue;
++            }
++            string text = contents.strip ();
++            if (text == "" || !uint64.try_parse (text, out size, out rest, 10))
++                continue;
++            charge (bytes, (int) pid, size);
++        }
 +    }
 +
 +    public HashTable<int, uint64?> parse (string contents, uint64 page_size) {
@@ -104,10 +158,14 @@ index 0000000..357206c
 +                continue;
 +
 +            /* A process can hold more than one context */
-+            uint64? had = bytes[(int) pid];
-+            bytes[(int) pid] = (had ?? 0) + pages * page_size;
++            charge (bytes, (int) pid, pages * page_size);
 +        }
 +        return bytes;
++    }
++
++    private void charge (HashTable<int, uint64?> bytes, int pid, uint64 size) {
++        uint64? had = bytes[pid];
++        bytes[pid] = (had ?? 0) + size;
 +    }
 +}
 diff --git a/src/memory-monitor.vala b/src/memory-monitor.vala
