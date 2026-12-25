@@ -2,7 +2,7 @@
 
 pkgname=libhybris
 pkgver=0.1.0.20260624
-pkgrel=15
+pkgrel=16
 pkgdesc="Use Android (bionic) drivers from glibc userspace (upstream, glvnd vendor)"
 arch=(aarch64)
 url="https://github.com/libhybris/libhybris"
@@ -24,6 +24,7 @@ source=(
 	0009-wayland-android_wlegl-buffers-for-a-compositor-on-a-.patch
 	0010-properties-the-SDK-level-from-build.prop-libcutils-k.patch
 	0011-hooks-Android-exit-time-destructors-only-when-a-libr.patch
+	0012-wayland-report-the-real-age-of-each-buffer.patch
 	hybris-tls-padding.c
 )
 sha256sums=('SKIP'
@@ -38,6 +39,7 @@ sha256sums=('SKIP'
             '795328f0828df70d9c1a6781db2d991290384b8a3286a8e451e4be109ea31ad3'
             'b8f9a9ff053ddc0b0cbe2344efe51759d62c7376c04a1ea39caad52080045ba6'
             '3873d53141ad6a6891bbff59539fc4ac79624ae83e2d294e68852bb78c949af9'
+            '117da450a8b2b84ea51ede034e4c26fcee362f0482841515d74395ab8e69bf1c'
             '35b754c3be546de8cd1288a3bcabacb34853fe2eceee912edc3c91350347d0cd')
 
 prepare() {
@@ -72,6 +74,9 @@ prepare() {
 	# into freed objects of libllvm-qgl (gnome-shell spun at 100 % after shutting down, short GL
 	# programs aborted). They run only when the linker unloads a library
 	patch -Np1 -i ../0011-hooks-Android-exit-time-destructors-only-when-a-libr.patch
+	# Every buffer age was 2: Adreno's EGL takes the window's answer, and Firefox, which redraws only
+	# what changed, drew into buffers three frames old or new and empty (pages flickered loading)
+	patch -Np1 -i ../0012-wayland-report-the-real-age-of-each-buffer.patch
 	cd hybris
 	# test_audio is built with -std=c99, where glibc hides strdup, which the
 	# Halium header system/audio.h uses. GCC >= 14 errors out on implicit

@@ -1,0 +1,133 @@
+From c6dc994ea23ae58037610ee66f3d6be30de9eba1 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 23:57:51 +0100
+Subject: [PATCH] wayland: report the real age of each buffer
+
+BaseNativeWindow answers NATIVE_WINDOW_BUFFER_AGE with a fixed 2. Adreno's
+EGL takes that answer for EGL_BUFFER_AGE_EXT, so a client that redraws only
+what changed since a buffer's last frame (Firefox's partial present) drew
+into buffers that held the frame from three swaps before, or into new ones
+that held none: pages flickered while they loaded. Mali's EGL counts the
+age itself and was not affected.
+
+The wayland window numbers the frames queued into it, marks each buffer
+with its frame and answers the query with the age of the buffer dequeued
+last, as Android's Surface does: 1 for the previous frame, 0 for a buffer
+that holds none yet (new, or allocated anew for another size or format).
+---
+ .../egl/platforms/wayland/wayland_window.cpp  | 20 +++++++++++++++++++
+ hybris/egl/platforms/wayland/wayland_window.h |  6 ++++++
+ .../wayland/wayland_window_common.cpp         |  6 ++++++
+ .../platforms/wayland/wayland_window_common.h |  4 ++++
+ 4 files changed, 36 insertions(+)
+
+diff --git a/hybris/egl/platforms/wayland/wayland_window.cpp b/hybris/egl/platforms/wayland/wayland_window.cpp
+index 90756e6..1da28b2 100644
+--- a/hybris/egl/platforms/wayland/wayland_window.cpp
++++ b/hybris/egl/platforms/wayland/wayland_window.cpp
+@@ -127,6 +127,11 @@ int WaylandNativeWindow::dequeueBuffer(BaseNativeWindowBuffer **buffer, int *fen
+         wnb = addBuffer();
+     }
+ 
++    /* Frames since this buffer was queued, as Android's BufferQueue counts them: 1 holds
++     * the last frame, 0 nothing yet (new, or allocated anew for another size or format). */
++    uint64_t age = wnb->frame ? m_frames + 1 - wnb->frame : 0;
++    m_bufferAge = age > INT32_MAX ? 0 : (int) age;
++
+     wnb->busy = 1;
+     *buffer = wnb;
+     queue.push_back(wnb);
+@@ -234,6 +239,20 @@ void WaylandNativeWindow::finishSwap()
+     unlock();
+ }
+ 
++int WaylandNativeWindow::_query(const struct ANativeWindow *window, int what, int *value)
++{
++    const WaylandNativeWindow *self = static_cast<const WaylandNativeWindow *>(window);
++
++#if ANDROID_VERSION_MAJOR>=8
++    /* Asked after dequeueBuffer, as of Android's Surface: the age of that buffer */
++    if (what == NATIVE_WINDOW_BUFFER_AGE) {
++        *value = self->m_bufferAge;
++        return NO_ERROR;
++    }
++#endif
++    return self->m_baseQuery(window, what, value);
++}
++
+ static int debugenvchecked = 0;
+ 
+ int WaylandNativeWindow::queueBuffer(BaseNativeWindowBuffer* buffer, int fenceFd)
+@@ -242,6 +261,7 @@ int WaylandNativeWindow::queueBuffer(BaseNativeWindowBuffer* buffer, int fenceFd
+ 
+     HYBRIS_TRACE_BEGIN("wayland-platform", "queueBuffer", "-%p", wnb);
+     lock();
++    wnb->frame = ++m_frames;
+ 
+     if (debugenvchecked == 0)
+     {
+diff --git a/hybris/egl/platforms/wayland/wayland_window.h b/hybris/egl/platforms/wayland/wayland_window.h
+index 52bacd7..444bdec 100644
+--- a/hybris/egl/platforms/wayland/wayland_window.h
++++ b/hybris/egl/platforms/wayland/wayland_window.h
+@@ -112,6 +112,12 @@ private:
+     EGLint *m_damage_rects, m_damage_n_rects;
+     struct wl_callback *frame_callback;
+     int m_swap_interval;
++    // EGL_EXT_buffer_age: frames queued so far, the age of the buffer dequeued last, and the
++    // query of BaseNativeWindow, which answers everything else
++    uint64_t m_frames;
++    int m_bufferAge;
++    int (*m_baseQuery)(const struct ANativeWindow *window, int what, int *value);
++    static int _query(const struct ANativeWindow *window, int what, int *value);
+     struct wl_display *wl_dpy_wrapper;
+     struct wl_surface *wl_surface_wrapper;
+ };
+diff --git a/hybris/platforms/wayland/wayland_window_common.cpp b/hybris/platforms/wayland/wayland_window_common.cpp
+index 69ac2be..f84299f 100644
+--- a/hybris/platforms/wayland/wayland_window_common.cpp
++++ b/hybris/platforms/wayland/wayland_window_common.cpp
+@@ -263,6 +263,12 @@ WaylandNativeWindow::WaylandNativeWindow(struct wl_egl_window *window,
+     m_freeBufs = 0;
+     m_damage_rects = NULL;
+     m_damage_n_rects = 0;
++    m_frames = 0;
++    m_bufferAge = 0;
++    // BaseNativeWindow answers NATIVE_WINDOW_BUFFER_AGE with a fixed 2; Adreno's EGL takes
++    // that for EGL_BUFFER_AGE_EXT. This window knows the real age of each buffer.
++    m_baseQuery = ANativeWindow::query;
++    ANativeWindow::query = _query;
+     WaylandNativeWindow::setBufferCount(3);
+     HYBRIS_TRACE_END("wayland-platform", "create_window", "");
+ }
+diff --git a/hybris/platforms/wayland/wayland_window_common.h b/hybris/platforms/wayland/wayland_window_common.h
+index fab46fe..a38de7c 100644
+--- a/hybris/platforms/wayland/wayland_window_common.h
++++ b/hybris/platforms/wayland/wayland_window_common.h
+@@ -46,6 +46,7 @@ public:
+         : wlbuffer(0)
+         , busy(0)
+         , youngest(0)
++        , frame(0)
+         , other(0)
+         , creation_callback(0)
+         , linux_dmabuf(0)
+@@ -63,12 +64,15 @@ public:
+         this->busy = 0;
+         this->other = other;
+         this->youngest = 0;
++        this->frame = 0;
+         this->linux_dmabuf = NULL;
+     }
+ 
+     struct wl_buffer *wlbuffer;
+     int busy;
+     int youngest;
++    // Number of the frame last queued into this buffer, 0 while it holds none
++    uint64_t frame;
+     ANativeWindowBuffer *other;
+     struct wl_callback *creation_callback;
+     // Set when the compositor has no android_wlegl: the buffer goes as dma-buf
+-- 
+2.56.1
+

@@ -1,6 +1,7 @@
 /*
- * A compositor for the hybris-vulkan WSI tests (tests/daemons-hw/test_dhw_hybris_vulkan_wsi.py):
- * wl_compositor with wl_surface, and zwp_linux_dmabuf_v1 that turns params into wl_buffers.
+ * A compositor for the hybris-vulkan WSI tests (tests/daemons-hw/test_dhw_hybris_vulkan_wsi.py) and
+ * libhybris' wayland window (test_dhw_hybris_buffer_age.py): wl_compositor with wl_surface, and
+ * zwp_linux_dmabuf_v1 that turns params into wl_buffers (create and create_immed).
  * It serves one client on the socket fd given as argv[1] and logs what it gets on stdout,
  * prefixed "server:". Behaviour from the further arguments:
  *   no-dmabuf      no linux-dmabuf global
@@ -193,7 +194,9 @@ static void params_create(struct wl_client *c, struct wl_resource *r, int32_t w,
 static void params_create_immed(struct wl_client *c, struct wl_resource *r, uint32_t id, int32_t w, int32_t h,
 				uint32_t format, uint32_t flags)
 {
-	printf("server: create_immed (unexpected)\n");
+	printf("server: create_immed %dx%d format=%.4s flags=%u\n", w, h, (const char *)&format, flags);
+	struct wl_resource *buffer = wl_resource_create(c, &wl_buffer_interface, 1, id);
+	wl_resource_set_implementation(buffer, &buffer_impl, NULL, buffer_destroyed);
 }
 
 static const struct zwp_linux_buffer_params_v1_interface params_impl = {
