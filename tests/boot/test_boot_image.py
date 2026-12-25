@@ -39,12 +39,12 @@ def refused(r, text=None):
     return r.stderr.decode()
 
 
-# --- the copy in plinius-crypt-ramdisk -----------------------------------------------------------
+# --- the copy in pocketarch-crypt-ramdisk ---------------------------------------------------------
 
 def test_ramdisk_package_uses_the_same_boot_image():
-    # plinius-crypt-ramdisk builds its parts with this file: a diverging copy would make parts
+    # pocketarch-crypt-ramdisk builds its parts with this file: a diverging copy would make parts
     # that halium-rebuild (plinius-crypt's copy) puts together differently
-    other = PKG / "plinius-crypt-ramdisk" / "boot-image"
+    other = PKG / "pocketarch-crypt-ramdisk" / "boot-image"
     assert other.read_bytes() == BOOT_IMAGE.read_bytes()
 
 

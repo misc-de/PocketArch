@@ -32,7 +32,7 @@ and no delay beyond two quick checks.
 | `halium-rebuild`, `boot-image` | `pocketarch-crypt` | put the phone's ramdisk together and write it to `vendor_boot` and `init_boot` |
 | `look-files`, `background-sync`, `rebuild-initramfs` | `pocketarch-crypt` | keep the prompt's look, language and keyboard in step with the session |
 | `pam_plinius_crypt.so`, `login-password-check` | `pocketarch-crypt` | PIN and encryption password must differ |
-| `programs.zst`, `init.lz4` | `plinius-crypt-ramdisk` | the prompt's programs and scripts for the ramdisk, built by its `make-parts` |
+| `programs.zst`, `init.lz4` | `pocketarch-crypt-ramdisk` | the prompt's programs and scripts for the ramdisk, built by its `make-parts` |
 | `/usr/lib/pocketarch-crypt/device/files`, `prepare` | the phone's device package (`ctwo-device`) | what the prompt needs of the phone's own in the ramdisk (its touch driver), and the steps before it asks |
 | `plinius-bootcheck` | `pocketarch-bootcheck` | the reference of the boot chain, and its copy in the LUKS2 header |
 | `tools/crypt-ramdisk.sh` | this repository | the same ramdisk on the PC, for the image |
@@ -61,7 +61,9 @@ A phone whose device package brings `/usr/lib/pocketarch-crypt/device/prepare` (
 `/pocketarch/device`) runs its `device_prepare` instead, which may also name another backlight
 (`POCKETARCH_CRYPT_BACKLIGHT`). On the Motorola Edge 50 Ultra it loads Motorola's touch driver and
 the modules it depends on from `/pocketarch/modules` with `insmod`; display and vibration motor
-come up with the first stage.
+come up with the first stage. Its haptics driver (`qcom-hv-haptics`) counts the length of a tap
+from the tap's upload and ignores a stop, so `unl0kr` uploads the tap again before each key press
+(buffybox, patch 0020).
 
 ### Programs and libraries
 
@@ -79,7 +81,7 @@ take over a panel from the boot loader. They draw on the first connected connect
 display, passing over writeback and virtual ones (Qualcomm's SDE lists two of those first). Their
 first frame is a blocking modeset with the plane unrotated, which replaces the boot logo.
 
-`plinius-crypt-ramdisk` holds copies of files of other packages. A new `buffybox`,
+`pocketarch-crypt-ramdisk` holds copies of files of other packages. A new `buffybox`,
 `pocketarch-progress`, `cryptsetup`, `pocketarch-security`, or a new `hook` or `halium-unlock`,
 needs a new build of it; `tools/freigabe.py --check` reports when one is due
 ([packaging.md](packaging.md#the-approval-pocketarch-freigabe)).
@@ -121,7 +123,7 @@ Afterwards `halium-rebuild` accepts the partitions it wrote with `plinius-bootch
 
 | Call | When |
 |---|---|
-| `halium-rebuild --update` | pacman hooks of `plinius-crypt-ramdisk` (new programs) and `pocketarch-crypt` (new scripts) |
+| `halium-rebuild --update` | pacman hooks of `pocketarch-crypt-ramdisk` (new programs) and `pocketarch-crypt` (new scripts) |
 | `halium-rebuild --boot` | `plinius-crypt-halium.service`, at every start while a trial is pending |
 | `halium-rebuild` | a change of the look, language or keyboard (`rebuild-initramfs`) |
 | `halium-rebuild --status` | what is confirmed, on trial or failed |
@@ -142,7 +144,7 @@ The same ramdisk on the PC, for the image:
 tools/crypt-ramdisk.sh <dir from tools/boot-files.sh or tools/firmware-boot-files.sh> <output dir>
 ```
 
-It takes the parts from the newest `plinius-crypt-ramdisk` in `PKGS` (`image/mkimage.sh` passes
+It takes the parts from the newest `pocketarch-crypt-ramdisk` in `PKGS` (`image/mkimage.sh` passes
 the local repo), or makes them with `make-parts` from the packages when that package is missing or
 `UNLOCK_SCRIPT` names a script to try. The firmware of the vibration motor comes from `vendor.img`
 of the UT build (`dump.erofs`), or from `HAPTIC_FW`. Output: `vendor_boot.img` and `init_boot.img`

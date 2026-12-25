@@ -1,8 +1,9 @@
 #!/bin/bash
-# Keeps the password prompt in the phone's Halium ramdisk up to date (docs/PLAN-VERSCHLUESSELUNG.md):
-# the counterpart of mkinitcpio for systems that start through the Halium ramdisk. Called by
-# rebuild-initramfs when the look of the prompt changed, by the pacman hook of plinius-crypt-ramdisk
-# when its programs changed (--update), and at every start by plinius-crypt-halium.service (--boot).
+# Keeps the password prompt in the phone's Halium ramdisk up to date
+# (docs/PLAN-VERSCHLUESSELUNG.md): the counterpart of mkinitcpio for systems that start through the
+# Halium ramdisk. Called by rebuild-initramfs when the look of the prompt changed, by the pacman
+# hook of pocketarch-crypt-ramdisk when its programs changed (--update), and at every start by
+# plinius-crypt-halium.service (--boot).
 #
 # The ramdisk is put together from
 #  - UT's vendor_boot and init_boot of the installed system (/usr/share/plinius-boot, or its
@@ -10,7 +11,7 @@
 #    without a UT build its firmware's vendor_boot and an init_boot with Halium's start ramdisk
 #    (tools/firmware-boot-files.sh), in /usr/share/pocketarch-crypt/base or, in an image made
 #    before it had the prompt, at the top level of /usr/share/plinius-boot
-#  - the parts of plinius-crypt-ramdisk: programs.zst in front of vendor_boot's platform ramdisk,
+#  - the parts of pocketarch-crypt-ramdisk: programs.zst in front of vendor_boot's platform ramdisk,
 #    init.lz4 (hook and unlock script) behind init_boot's ramdisk
 #  - the firmware of the vibration motor (/vendor/firmware/haptic_ram.bin) and UT's scripts/halium
 #    with the call of the unlock script, both from the phone; boot-image makes the scripts (also
@@ -65,8 +66,8 @@
 # result equals what is there.
 #
 # Usage: halium-rebuild                 renew the look in the ramdisk at the target
-#        halium-rebuild --update        new parts of plinius-crypt-ramdisk (or a new halium-rebuild):
-#                                       trial or write
+#        halium-rebuild --update        new parts of pocketarch-crypt-ramdisk (or a new
+#                                       halium-rebuild): trial or write
 #        halium-rebuild --retry         the same, also for parts whose trial failed before
 #        halium-rebuild --boot          confirm or drop a trial (plinius-crypt-halium.service)
 #        halium-rebuild --status        what is confirmed, on trial, failed
@@ -832,7 +833,7 @@ confirm_parts() {
 # update: new parts of the package
 cmd_update() {
 	local id s
-	[[ -f $offered/programs.zst && -f $offered/init.lz4 ]] || die "no parts in $offered (plinius-crypt-ramdisk)"
+	[[ -f $offered/programs.zst && -f $offered/init.lz4 ]] || die "no parts in $offered (pocketarch-crypt-ramdisk)"
 	id=$(parts_id "$offered")
 	mkdir -p "$conf"
 	if [[ $id == "$(parts_id "$conf/confirmed")" ]]; then
@@ -1026,7 +1027,7 @@ look_base() {
 	look_archive
 	# The room: a card entry has what the phone's own partitions hold (card_room). The look stays
 	# behind the base there, as the entry has to start with it; a base too large for the card is the
-	# earlier lz4 one, which the programs of plinius-crypt-ramdisk replace with one zstd archive
+	# earlier lz4 one, which the programs of pocketarch-crypt-ramdisk replace with one zstd archive
 	# (--update).
 	local max=$MAX_RAMDISK
 	[[ $kind != card ]] || max=$(card_room)

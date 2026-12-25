@@ -22,10 +22,10 @@ HEADER = 32 * 1024 * 1024
 
 
 def test_ramdisk_package_carries_the_same_scripts():
-    # plinius-crypt-ramdisk packs these into init.lz4; a copy that drifted would put another
+    # pocketarch-crypt-ramdisk packs these into init.lz4; a copy that drifted would put another
     # prompt into the phone's ramdisk than into mkinitcpio's
     for name in ("hook", "halium-unlock"):
-        assert (PKG / "plinius-crypt-ramdisk" / name).read_bytes() == \
+        assert (PKG / "pocketarch-crypt-ramdisk" / name).read_bytes() == \
             (PKG / "pocketarch-crypt" / name).read_bytes()
 
 
@@ -639,7 +639,7 @@ def test_install_adds_what_the_hook_runs(tmp_path):
 
 def test_make_parts_carries_the_same_programs():
     # The Halium ramdisk runs the same hook: it needs the same programs
-    text = (PKG / "plinius-crypt-ramdisk/make-parts").read_text()
+    text = (PKG / "pocketarch-crypt-ramdisk/make-parts").read_text()
     block = text[text.index("programs = {"):text.index("}", text.index("programs = {"))]
     for prog in ("cryptsetup", "unl0kr", "plinius-progress", "e2fsck", "resize2fs", "blkdiscard",
                  "plinius-pwrate"):

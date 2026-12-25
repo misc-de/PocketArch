@@ -1,4 +1,4 @@
-# make-parts of plinius-crypt-ramdisk: packs the password prompt's programs and scripts for the
+# make-parts of pocketarch-crypt-ramdisk: packs the password prompt's programs and scripts for the
 # phone's Halium ramdisk. Run against a small system root in tmp_path whose "programs" are tiny
 # shared objects compiled for the host (readelf only reads their NEEDED entries); the output goes
 # into tmp_path. The parts must be what boot-image and the kernel take: one zstd frame with at most
@@ -14,7 +14,7 @@ from boot_helpers import (boot_image_namespace, lvgl_xrgb, need, parse_newc, run
                           unlz4, vendor_boot, write)
 from conftest import PKG, compile_c
 
-MAKE_PARTS = PKG / "plinius-crypt-ramdisk" / "make-parts"
+MAKE_PARTS = PKG / "pocketarch-crypt-ramdisk" / "make-parts"
 PROGRAMS = {"cryptsetup": "usr/bin/cryptsetup", "unl0kr": "usr/bin/unl0kr",
             "plinius-progress": "usr/bin/plinius-progress", "e2fsck": "usr/bin/e2fsck",
             "resize2fs": "usr/bin/resize2fs", "blkdiscard": "usr/bin/blkdiscard",

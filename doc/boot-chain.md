@@ -35,10 +35,10 @@ The slot never changes: `lk` would then start the other system (Volla OS of the 
   to "Arch Linux" again. Without a card, `plinius-kernel-install restore` writes the fallback back.
   On a card installation the new kernel goes into the system's own entry, and the old one becomes
   `<entry>-kernel-previous`.
-- **Ramdisk** (`halium-rebuild`): new parts of `plinius-crypt-ramdisk` first start from the memory
-  card as a trial (entry `plinius-crypt-trial`: the installed kernel with the new ramdisk). Once
-  the system is up, `plinius-crypt-halium.service` writes the same images into `vendor_boot` and
-  `init_boot`. If the trial does not come up, choosing "Arch Linux" in the menu starts the old
+- **Ramdisk** (`halium-rebuild`): new parts of `pocketarch-crypt-ramdisk` first start from the
+  memory card as a trial (entry `plinius-crypt-trial`: the installed kernel with the new ramdisk).
+  Once the system is up, `plinius-crypt-halium.service` writes the same images into `vendor_boot`
+  and `init_boot`. If the trial does not come up, choosing "Arch Linux" in the menu starts the old
   ramdisk, and the next start drops the trial. Without a card the new parts are written at once.
   Before writing, the old image is kept and written back should the partition not read back as
   written.

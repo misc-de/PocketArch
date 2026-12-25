@@ -26,7 +26,7 @@ chain check notices changes; neither stops someone from changing the start syste
 
 | Part | Package | What it does |
 |---|---|---|
-| Encryption | `pocketarch-crypt`, `plinius-crypt-ramdisk` | LUKS2 on the data partition, password prompt in the Halium ramdisk ([encryption.md](encryption.md)) |
+| Encryption | `pocketarch-crypt`, `pocketarch-crypt-ramdisk` | LUKS2 on the data partition, password prompt in the Halium ramdisk ([encryption.md](encryption.md)) |
 | Boot chain check | `pocketarch-bootcheck`, list in `plinius-device` | hashes of the start system against the last accepted state |
 | Wait after wrong PINs | `pocketarch-pinguard` | a root daemon that checks the PIN and keeps the count; PAM module for the lock screen, sudo, su, polkit, SSH and VNC |
 | Unlock pattern | `pocketarch-pattern` | a pattern instead of the PIN on the lock screen, counted like a PIN |

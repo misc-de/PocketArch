@@ -43,11 +43,11 @@ SESSION_CORE = re.compile(r"^(init\.scope|dbus-broker\.service|dbus\.service|gno
                           r"gnome-keyring-daemon\.service|at-spi-dbus-bus\.service|"
                           r"dbus-:[^-]+-org\.freedesktop\.secrets@.*)$")
 # Files that only take effect at boot; plinius-kernel keeps its kernels and modules under
-# /usr/lib/plinius, plinius-crypt-ramdisk the password prompt of the Halium ramdisk under
+# /usr/lib/plinius, pocketarch-crypt-ramdisk the password prompt of the Halium ramdisk under
 # /usr/lib/plinius-crypt/ramdisk
 BOOT_FILES = re.compile(r"^/(boot/|usr/lib/modules/|usr/lib/firmware/|usr/lib/initcpio/|"
                         r"usr/lib/plinius/kernel/|usr/lib/plinius/modules/|usr/lib/plinius-crypt/ramdisk/)")
-# Set by halium-rebuild (plinius-crypt) while a new password prompt waits for its trial start
+# Set by halium-rebuild (pocketarch-crypt) while a new password prompt waits for its trial start
 RAMDISK_TRIAL = "/var/lib/plinius-crypt/halium/trial"
 # Interpreters whose script is a command line argument (the script itself is not mapped)
 INTERPRETERS = re.compile(r"^(python[0-9.]*|perl|bash|sh|dash|ruby|lua[0-9.]*|gjs.*|node)$")

@@ -15,7 +15,7 @@ Only what was built together is approved: for every linked library, the version 
 must be the one our package was built against (.BUILDINFO; tools/build.sh builds with
 pacman -Syu against the current state). If the mirror has moved on since, or a package is
 older, the script aborts and names the packages that need to be rebuilt. The same holds for
-copies packed into an archive of ours (ARCHIVES: the password prompt in plinius-crypt-ramdisk):
+copies packed into an archive of ours (ARCHIVES: the password prompt in pocketarch-crypt-ramdisk):
 an Arch package newer on the mirror than at build time, or a file of one of our packages that
 differs from its copy, asks for a new build. Those packages are not coupled: the copies are the
 archive's own.
@@ -174,9 +174,9 @@ def package_file(pkgfile, path):
 
 
 def sources(path):
-    """Where make-parts of plinius-crypt-ramdisk took a file of its archive from, most likely first:
-    the programs from /usr/bin or a directory of their package in /usr/lib, the libraries from
-    /usr/lib, data from its own path or a link above it (usr/share/X11/xkb points to
+    """Where make-parts of pocketarch-crypt-ramdisk took a file of its archive from, most likely
+    first: the programs from /usr/bin or a directory of their package in /usr/lib, the libraries
+    from /usr/lib, data from its own path or a link above it (usr/share/X11/xkb points to
     xkeyboard-config's directory)."""
     folder, name = os.path.split(path)
     if folder == "plinius/libexec":
@@ -215,7 +215,7 @@ def path_owners(wanted):
 # pacman nor needed() sees them: package → the archive. A newer version of what was copied
 # (cryptsetup, unl0kr of buffybox, pocketarch-progress, plinius-pwrate of pocketarch-security, ...)
 # reaches the phone only with a new build of the package.
-ARCHIVES = {"plinius-crypt-ramdisk": "usr/lib/plinius-crypt/ramdisk/programs.zst"}
+ARCHIVES = {"pocketarch-crypt-ramdisk": "usr/lib/plinius-crypt/ramdisk/programs.zst"}
 
 
 def stale_copies(ours, have):

@@ -410,7 +410,8 @@ check_host
 #   or with a password of its own, as the user chose at the first start (Settings > Lock & Unlock).
 # pocketarch-crypt: optional encryption of the data partition (Settings > Device Security), with the
 #   password prompt in the ramdisk; keeps the prompt's look in line with the session.
-# plinius-crypt-ramdisk: the programs of that prompt; an update reaches the ramdisk through a trial start.
+# pocketarch-crypt-ramdisk: the programs of that prompt; an update reaches the ramdisk through a
+#   trial start.
 # pocketarch-satellite: tells when the phone is on a satellite network (Starlink Direct to Cell and
 #   alike), meters the connection meanwhile and says what works; Phosh shows a satellite then.
 # vim: the editor in the terminal ("vi" starts it, alias of pocketarch-base).
@@ -496,7 +497,7 @@ packages=(base openssh sudo pocketarch-base hybris-tls-relocate
 	pocketarch-health pocketarch-rollback pocketarch-mce pocketarch-security pocketarch-netlog
 	pocketarch-ambient plinius-suspend pocketarch-dictate pocketarch-bluez-obex pocketarch-callfocus pocketarch-screentime pocketarch-satellite
 	pocketarch-pipewire-audio pocketarch-pipewire-pulse pocketarch-ssh pocketarch-forward pocketarch-desktop pocketarch-cardshare pocketarch-swap pocketarch-login-keyring vim pocketarch-gnome-calls pocketarch-home flatpak
-	pocketarch-crypt plinius-crypt-ramdisk pocketarch-energy pocketarch-dnsfilter pocketarch-apparmor
+	pocketarch-crypt pocketarch-crypt-ramdisk pocketarch-energy pocketarch-dnsfilter pocketarch-apparmor
 	hybris-vulkan
 	pocketarch-dictate-models furios-audio-bt-reconnect biomd-pam libgbinder-tools
 	android-headers mce-dev python-evdev pocketarch-greeter pocketarch-appaccess
@@ -560,7 +561,8 @@ elif [[ -n $android_img ]]; then
 	[[ -n ${HAPTIC_FW:-} ]] || export VENDOR_IMG=$(dirname "$android_img")/vendor.img
 	PKGS=$LOCALREPO "$VOLLA_DIR/tools/crypt-ramdisk.sh" "$work/boot-files" "$work/crypt-files"
 	# UT's own images stay in ut/: the phone puts the prompt's ramdisk together from them after an
-	# update of plinius-crypt-ramdisk (halium-rebuild); PocketArch Installer reads only the top level
+	# update of pocketarch-crypt-ramdisk (halium-rebuild); PocketArch Installer reads only the top
+	# level
 	mkdir -p "$work/boot-files/ut"
 	cp "$work"/boot-files/{vendor_boot.img,init_boot.img} "$work/boot-files/ut/"
 	cp "$work"/crypt-files/{vendor_boot.img,init_boot.img,initrd.cpio.gz} "$work/boot-files/"
@@ -649,7 +651,7 @@ ns_run '
 			"$work"/boot-files/initrd.cpio.gz
 		install -Dm644 -t "$t/usr/share/plinius-boot/ut" "$work"/boot-files/ut/*
 		# The parts of the prompt in those ramdisks are the confirmed ones: they start, as the
-		# installation shows, and an update of plinius-crypt-ramdisk compares against them
+		# installation shows, and an update of pocketarch-crypt-ramdisk compares against them
 		install -Dm644 -t "$t/var/lib/plinius-crypt/halium/confirmed" "$work"/crypt-files/parts/*
 	fi
 	# The fallback kernel, kept as plinius-kernel-install keeps a release whose package is gone:

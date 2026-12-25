@@ -2,7 +2,7 @@
 
 pkgname=buffybox
 pkgver=3.6.0
-pkgrel=26
+pkgrel=27
 pkgdesc="Framebuffer/DRM tools from postmarketOS: unl0kr (disk unlocker with on-screen keyboard), buffyboard"
 arch=(aarch64 x86_64)
 url="https://gitlab.postmarketos.org/postmarketOS/buffybox"
@@ -42,6 +42,7 @@ source=(
 	0017-fonts-Stevia-s-pictograms-and-the-characters-of-its-.patch
 	0018-unl0kr-the-keys-of-Phosh-s-keyboard-Stevia-with-its-.patch
 	0019-unl0kr-a-power-menu-that-also-restarts-in-the-look-.patch
+	0020-shared-the-FF_CONSTANT-tap-uploaded-again-before-eac.patch
 	lvgl-0001-fix-drm-a-display-connector-before-a-writeback-or-vi.patch
 	lvgl-0002-fix-drm-a-blocking-first-modeset-the-plane-unrotated.patch
 	stevia2lv.py
@@ -67,6 +68,7 @@ sha256sums=('SKIP'
             '6c50a3055fb4fa764d2241e102c5ca7bf8ef9f9c706b227b20713455a6c651d5'
             'c6c417e018abc650296570eaab22fe7c9de21a94005a7f16980e4352f3d45582'
             '08adafb000242bf63baad33eedb01f52b8cc19e16b9ad69a2877e767587ed374'
+            '3489c836b842110e17371900a539abe68b448f993d0a9f0fca57f6f6a1295558'
             'b510a4c094b4b3ce4a7485d85b5d8bb28da252df5698e41faf66f74b42c13d17'
             '5a49dc21ce063f31b35921f0336cc05b6b384fe75dfdd845da9ee1f767419141'
             'f2dd627040f582f124348f33e6f695a0a1ad212a7a9914b46e784accfe1d20c5'
@@ -122,6 +124,11 @@ prepare() {
 	# The power button opens a menu that switches off or restarts, in the look of Phosh's
 	# (--power-off-label, --restart-label, used by pocketarch-crypt; only unl0kr)
 	git apply "$srcdir/0019-unl0kr-a-power-menu-that-also-restarts-in-the-look-.patch"
+	# The tap of 0010 uploaded again before each key press: Qualcomm's haptics driver (Motorola
+	# Edge 50 Ultra) counts its length from the upload and ignores a stop, so from the first key
+	# press on the phone vibrated until the prompt closed (only unl0kr, plinius-progress does not
+	# vibrate)
+	git apply "$srcdir/0020-shared-the-FF_CONSTANT-tap-uploaded-again-before-eac.patch"
 	# LVGL's DRM backend takes a connector that drives a display before a writeback one: Qualcomm's
 	# SDE lists its always connected writeback connector first, and the prompt stayed invisible
 	# (same patch in pocketarch-progress; a patch of the lvgl submodule, applied there)

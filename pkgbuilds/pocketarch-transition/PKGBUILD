@@ -15,8 +15,10 @@
 # keeps its old packages until it is installed anew.
 
 pkgbase=pocketarch-transition
+# Epoch and version mark the empty packages in pacman's database for plinius-renamed.service of
+# pocketarch-software and the install script: '*-3:1-[0-9]*'
 pkgver=1
-pkgrel=4
+pkgrel=5
 epoch=3
 pkgdesc="Transitional package: renamed, the new name comes in as its dependency; can be removed"
 arch=(any)
@@ -62,6 +64,7 @@ _renamed=(
 	plinius-cardshare:pocketarch-cardshare
 	plinius-charge:pocketarch-charge
 	plinius-crypt:pocketarch-crypt
+	plinius-crypt-ramdisk:pocketarch-crypt-ramdisk
 	plinius-datausage:pocketarch-datausage
 	plinius-datawatch:pocketarch-datawatch
 	plinius-desktop:pocketarch-desktop

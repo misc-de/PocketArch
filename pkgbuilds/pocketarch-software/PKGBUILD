@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-software
 pkgver=0.12
-pkgrel=51
+pkgrel=52
 pkgdesc="Install phone-ready apps and update the whole system, without partial upgrades"
 arch=(any)
 # The app icon is GNOME Software's (GPL-2.0-or-later), renamed so it does not clash with an
@@ -90,6 +90,8 @@ _weather_radar=ae5dd7c087baa645dbb7fbef77fb6d2b82bd4f57
 # 0.12-49: Benchmark is org.pocketarch.Benchmark (pocketarch-benchmark 0.1-4).
 # 0.12-50: plinius.xml lists the voice assistant (pocketarch-ai, "Assistant"): not preinstalled, offered
 # under "Recommended" (recommended.list); its catalog icon is drawn from a copy of the app's own.
+# 0.12-52: plinius-renamed.service starts with any empty package of pocketarch-transition (3:1-*),
+# not only the empty plinius-software: a later renaming (plinius-crypt-ramdisk) is cleaned up too.
 depends=(python python-gobject gtk4 libadwaita appstream archlinux-appstream-data libsoup3 glycin
 	pacman pacman-contrib fakeroot polkit systemd util-linux pocketarch-freigabe gnupg)
 makedepends=(gettext librsvg)
@@ -123,10 +125,10 @@ source=(plinius-software
 	LICENSE)
 sha256sums=('9fcdc101f78dc6f0517fc7b4c54508ac590e76066cf973ffbf55c31e6002677a'
 	'520fff8db1a3bebd1b9ebb5b56b8e7eb59c0960f9bf3fc524b79cd29bb984d35'
-	'771e3f481a9275a17070aab914c3d7b305c22752d3c27b71b74046d36223990c'
+	'f470dd8182bf99c04d7014608c66c3601b1cf834605d4c6e533d940857f51214'
 	'bb9848412dc0ce341552076332ea7ae4cb74bed35b766be923ee0ce94962d999'
 	'4998d154f7fc34e41f63becc39b7db13d720e9267278776742d92a6b4d5b16c1'
-	'2e46749f2b1cd7cc33592ae8aa29e83d1997aa88ed1bd0fa9bca652fe0a203db'
+	'4de7bd5faabdc9760773b200b784a005530dd6c9f75c76931a6da776f61b3e20'
 	'715abd83dfada7330f52fdafdf749e6ab085199371fee035267924183762e84a'
 	'68accc620ff01a76f75d39006043a67e44d24ba3f0837f2b5dec2a8dceb73073'
 	'23fc3c8992abfb69e2f0c511d6840a6e42b90c15679c5affcebc02dba09fda0c'

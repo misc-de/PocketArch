@@ -83,8 +83,8 @@ built together: for every coupled library the version on the mirrors must be the
 `.BUILDINFO` of each package linking against it. If the mirror has moved on since the build, it
 stops and names the packages to rebuild (`--force` approves anyway, for a mirror move that needs
 no rebuild). The same holds for copies of other packages' files packed into an archive of ours
-(the password prompt in `plinius-crypt-ramdisk`): an ALARM package newer than at build time, or a
-file of one of our packages that differs from its copy, asks for a new build.
+(the password prompt in `pocketarch-crypt-ramdisk`): an ALARM package newer than at build time, or
+a file of one of our packages that differs from its copy, asks for a new build.
 
 `tools/freigabe.py --check` writes nothing and fails when the committed approval does not match
 the local repo and the mirrors; `tools/build.sh` and `tools/publish.sh` run it.

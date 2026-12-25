@@ -12,7 +12,7 @@
 #  - init_boot: the original ramdisk stays byte for byte; small archives behind it replace
 #    scripts/halium by a copy with the call of the unlock script, and add that script.
 #    On a plain data partition without a request the result starts like the original.
-# The parts are those of the package plinius-crypt-ramdisk (programs.zst, init.lz4), put together
+# The parts are those of the package pocketarch-crypt-ramdisk (programs.zst, init.lz4), put together
 # by boot-image of pocketarch-crypt the same way the phone does it after an update (halium-rebuild).
 # Without that package in PKGS they are made here from the packages (its make-parts).
 # A phone without a UT build (devices/DEVICE/firmware.sha256, boot files from
@@ -116,7 +116,7 @@ elif [[ -z ${HAPTIC_FW:-} ]]; then
 	command -v dump.erofs >/dev/null || die "dump.erofs missing (package erofs-utils), or set HAPTIC_FW"
 fi
 
-ramdisk_pkg=$(newest_pkg "$PKGS" plinius-crypt-ramdisk)
+ramdisk_pkg=$(newest_pkg "$PKGS" pocketarch-crypt-ramdisk)
 if [[ -n $ramdisk_pkg && -z ${UNLOCK_SCRIPT:-} ]]; then
 	msg "Parts from ${ramdisk_pkg##*/}"
 	bsdtar -xf "$ramdisk_pkg" -C "$tmp" usr/lib/plinius-crypt/ramdisk
@@ -136,14 +136,14 @@ else
 		extract_pkg "$PKGS" "$p"
 	done
 	# Whatever make-parts reports as missing belongs in this list (and in the makedepends of
-	# plinius-crypt-ramdisk)
+	# pocketarch-crypt-ramdisk)
 	for p in cryptsetup e2fsprogs glibc libgcc openssl device-mapper json-c popt util-linux util-linux-libs zlib \
 		brotli zstd libinih libinput systemd-libs libxkbcommon libdrm libevdev mtdev libcap xz lz4 \
 		libgudev glib2 pcre2 libffi libwacom lua xkeyboard-config; do
 		extract_pkg "$CACHE" "$p"
 	done
 	UNLOCK_SCRIPT=${UNLOCK_SCRIPT:-$crypt_src/halium-unlock} \
-		"$PKGBUILDS/plinius-crypt-ramdisk/make-parts" "$sysroot" "$out/parts"
+		"$PKGBUILDS/pocketarch-crypt-ramdisk/make-parts" "$sysroot" "$out/parts"
 fi
 
 # What comes from the phone where it puts the ramdisk together itself: the firmware of the vibration

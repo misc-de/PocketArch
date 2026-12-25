@@ -257,24 +257,28 @@ def installed_dir(name):
 
 
 def test_the_service_starts_while_the_empty_packages_are_there(tmp_path):
-    # Its condition on a database with the empty plinius-software, and on one with the real one it replaced
+    # Its condition on a database with an empty package of the first renaming (plinius-software) or
+    # of a later one alone (plinius-crypt-ramdisk), and on ones with real packages only: the real
+    # plinius-software it replaced, the new name, an ALARM package with an epoch
     unit = (PKG / "pocketarch-software/plinius-renamed.service").read_text()
     pattern = re.search(r"^ConditionPathExistsGlob=/var/lib/pacman/local/(\S+)$", unit, re.M)[1]
 
-    def met(directory):
-        local = tmp_path / directory
+    def met(*installed):
+        local = tmp_path / str(len(list(tmp_path.iterdir())))
         local.mkdir()
-        (local / installed).mkdir()
+        for name in installed:
+            (local / name).mkdir()
         return subprocess.run(["bash", "-c", 'cd "$1" && compgen -G "$2"', "_", str(local), pattern],
                               capture_output=True, check=False).returncode == 0
 
-    installed = installed_dir("plinius-software")
-    assert met("empty")
-    installed = "plinius-software-0.12-42"
-    assert not met("old")
+    assert met(installed_dir("plinius-software"), "pocketarch-software-0.12-52")
+    assert met(installed_dir("plinius-crypt-ramdisk"), "pocketarch-software-0.12-52")
+    assert not met("plinius-software-0.12-42")
+    assert not met("pocketarch-crypt-ramdisk-0.1-22", "pocketarch-gtk3-1:3.24.52-2", "glib2-2.88.1-1")
 
 
-@pytest.mark.parametrize("present,starts", [("empty", True), ("old", False), ("none", False)])
+@pytest.mark.parametrize("present,starts", [("empty", True), ("later", True), ("several", True),
+                                            ("old", False), ("none", False)])
 def test_the_install_script_starts_the_cleanup(tmp_path, present, starts):
     # The real scriptlet, its absolute paths moved into tmp_path, systemctl a stand-in that logs
     local = tmp_path / "var/lib/pacman/local"
@@ -282,9 +286,13 @@ def test_the_install_script_starts_the_cleanup(tmp_path, present, starts):
     (tmp_path / "run/systemd/system").mkdir(parents=True)
     (tmp_path / "usr/lib/systemd/system").mkdir(parents=True)
     (tmp_path / "usr/lib/systemd/system/plinius-renamed.service").write_text("")
-    if present == "empty":
+    # The empty plinius-software of the first renaming; the one of a later renaming alone, after the
+    # first ones were removed; several at once
+    if present in ("empty", "several"):
         (local / installed_dir("plinius-software")).mkdir()
-    elif present == "old":
+    if present in ("later", "several"):
+        (local / installed_dir("plinius-crypt-ramdisk")).mkdir()
+    if present == "old":
         (local / "plinius-software-0.12-42").mkdir()
     text = (PKG / "pocketarch-transition/pocketarch-transition.install").read_text()
     text = re.sub(r"(?<=[ >])(?=/(run|usr/lib/systemd|var/lib/pacman)/)", str(tmp_path), text)

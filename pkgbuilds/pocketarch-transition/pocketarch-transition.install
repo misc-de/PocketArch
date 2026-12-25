@@ -6,7 +6,10 @@ post_install() {
 	[ -d /run/systemd/system ] && [ ! -e /run/plinius-renamed ] || return 0
 	# Only once pocketarch-software is there (the first names may come before it)
 	[ -e /usr/lib/systemd/system/plinius-renamed.service ] || return 0
-	[ -d /var/lib/pacman/local/plinius-software-[0-9]*:* ] 2>/dev/null || return 0
+	# The condition of the service: an empty package in pacman's database, each with this package's
+	# version (pacman writes the entry before it runs this script)
+	set -- /var/lib/pacman/local/*-3:1-[0-9]*
+	[ -d "$1" ] || return 0
 	: >/run/plinius-renamed
 	systemctl daemon-reload 2>/dev/null || true
 	systemctl start --no-block plinius-renamed.service 2>/dev/null || true

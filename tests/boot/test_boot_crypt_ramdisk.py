@@ -124,8 +124,9 @@ def tree(tmp_path):
     write(phone / "firmware.sha256", f"# the firmware of the test\n{sha(vendor)}  vendor_a.img\n"
                                      f"{sha(dlkm)}  vendor_dlkm_a.img\n".encode())
     repo = tmp_path / "repo"
-    package(repo, "plinius-crypt-ramdisk", {"usr/lib/plinius-crypt/ramdisk/programs.zst": PROGRAMS,
-                                            "usr/lib/plinius-crypt/ramdisk/init.lz4": INIT})
+    package(repo, "pocketarch-crypt-ramdisk",
+            {"usr/lib/plinius-crypt/ramdisk/programs.zst": PROGRAMS,
+             "usr/lib/plinius-crypt/ramdisk/init.lz4": INIT})
     package(repo, "soon-kernel", {"usr/lib/modules/x": b"x"})
     package(repo, "soon-device", {"usr/lib/pocketarch-crypt/device/files": FILES,
                                   "usr/lib/pocketarch-crypt/device/prepare": PREPARE})

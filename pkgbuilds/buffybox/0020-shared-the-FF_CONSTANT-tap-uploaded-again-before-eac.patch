@@ -1,0 +1,76 @@
+From cfa1959081b4b569f45df5aa0a1d5e0690d44d0b Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 10:44:26 +0100
+Subject: [PATCH] shared: the FF_CONSTANT tap uploaded again before each key
+ press
+
+Qualcomm's "qcom-hv-haptics" driver of the Motorola Edge 50 Ultra queues the work that stops an
+FF_CONSTANT effect when the effect is uploaded, not when it is played, and a play with the value 0
+does nothing. Uploaded once at the start, the tap ran from the first key press until unl0kr closed
+the device. Upload it again before each press: an upload with the id of an effect replaces it.
+If that upload fails, the press gets no tap rather than one that does not end.
+---
+ shared/force_feedback.c | 25 ++++++++++++++++++++++++-
+ 1 file changed, 24 insertions(+), 1 deletion(-)
+
+diff --git a/shared/force_feedback.c b/shared/force_feedback.c
+index 6f86aa8..0864dc8 100644
+--- a/shared/force_feedback.c
++++ b/shared/force_feedback.c
+@@ -9,6 +9,7 @@
+ #include <linux/input.h>
+ #include <sys/ioctl.h>
+ #include <fcntl.h>
++#include <errno.h>
+ #include <libudev.h>
+ #include <stdbool.h>
+ #include <stdint.h>
+@@ -29,6 +30,9 @@ static struct input_event ff_event = {
+     .code = 0,
+     .value = 1
+ };
++/* The FF_CONSTANT tap of the fallback, uploaded again before each key press */
++static struct ff_effect constant_tap;
++static bool upload_each_tap = false;
+ 
+ /**
+  * Public functions
+@@ -94,8 +98,11 @@ void bbx_force_feedback_connect(struct udev_device* device) {
+             .u.constant.level = 0x7FFF
+         };
+         uploaded = ioctl(fd_event, EVIOCSFF, &effect) != -1;
+-        if (uploaded)
++        if (uploaded) {
+             bbx_log(BBX_LOG_LEVEL_VERBOSE, "%s: using FF_CONSTANT", node);
++            constant_tap = effect;
++            upload_each_tap = true;
++        }
+     }
+ 
+     if (!uploaded) {
+@@ -124,6 +131,22 @@ void bbx_force_feedback_play() {
+     if (fd < 0)
+         return;
+ 
++    /* Qualcomm's "qcom-hv-haptics" of the Motorola Edge 50 Ultra counts the length of an
++       FF_CONSTANT effect from its upload, not from the start of its play, and ignores a stop:
++       uploaded once at the start, the tap ran without end from the first key press on, until
++       unl0kr closed the device and the effect with it. So the tap is uploaded again before each
++       press, whatever the driver: an upload with the id of an effect replaces it. If that upload
++       fails, the press gets no tap rather than one that does not end. */
++    if (upload_each_tap && ioctl(fd, EVIOCSFF, &constant_tap) == -1) {
++        if (errno == ENODEV) {
++            close(fd);
++            fd = -1;
++        } else {
++            bbx_log(BBX_LOG_LEVEL_WARNING, "Can't upload the effect again");
++        }
++        return;
++    }
++
+     if (write(fd, &ff_event, sizeof(ff_event)) != sizeof(ff_event)) {
+         // Assume that the force feedback device was disconnected
+         close(fd);
+-- 
+2.56.1
+

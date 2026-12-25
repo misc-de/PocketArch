@@ -1,9 +1,9 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
-pkgname=plinius-crypt-ramdisk
+pkgname=pocketarch-crypt-ramdisk
 pkgver=0.1
-pkgrel=21
-pkgdesc="Password prompt of plinius-crypt for the phone's Halium ramdisk: programs and scripts, put into vendor_boot and init_boot by the phone after a trial start"
+pkgrel=22
+pkgdesc="Password prompt of pocketarch-crypt for the phone's Halium ramdisk: programs and scripts, put into vendor_boot and init_boot by the phone after a trial start"
 # The programs run on the phone only
 arch=(aarch64)
 # Own scripts MIT; the archives hold the programs and libraries of the packages below, each under
@@ -16,7 +16,7 @@ license=(MIT GPL-2.0-or-later GPL-3.0-or-later LGPL-2.1-or-later)
 # Everything the archives are made of. A new version of one of these, or of hook and halium-unlock
 # of pocketarch-crypt, needs a new build of this package: the archives hold copies, pacman does not
 # see them as files of those packages.
-makedepends=("buffybox>=3.6.0-26" "pocketarch-progress>=0.1-25" pocketarch-security
+makedepends=("buffybox>=3.6.0-27" "pocketarch-progress>=0.1-25" pocketarch-security
 	cryptsetup e2fsprogs util-linux glibc libgcc openssl device-mapper json-c popt zlib brotli zstd
 	libinih libinput systemd-libs libxkbcommon libdrm libevdev mtdev libcap xz lz4 libgudev glib2
 	pcre2 libffi libwacom lua xkeyboard-config
@@ -24,18 +24,20 @@ makedepends=("buffybox>=3.6.0-26" "pocketarch-progress>=0.1-25" pocketarch-secur
 # The PNGs phoc shows at its start (links into pocketarch-base) and the scripts of pocketarch-crypt
 # that run in the ramdisk or make its background small (links into pocketarch-crypt); tools/build.sh
 # copies what they point to
-source=(make-parts 95-plinius-crypt-ramdisk.hook boot-logo-mark.png boot-logo-wordmark.png
+source=(make-parts 95-pocketarch-crypt-ramdisk.hook boot-logo-mark.png boot-logo-wordmark.png
 	hook halium-unlock 50-plinius.conf glass-background.py boot-image LICENSE)
 sha256sums=('75adc6d905d47a93b5e61a56956895bcbbec64edff5465fd6e37367d3f25e1ce'
-            'f18cf16928f6b4649cee659484fb3147f2d83c628b2169ec68eb6798ea64dd8e'
+            '5371680ab86ab5cbc04a7d2c5944562ad010db1aaf380da33bcc07df52a79507'
             '34075e83a93029c4a3c1caf582a63bb55db96e177c37d107b3731ea646d66ba3'
             'b6c4b6de424d46cb7197e794429733476176a40da27a7d09821490b4822bea0c'
             '0e3b696ceefd68ae8cb9086531701531361caec734e1034bbff51d4cab03276b'
             'eb6a0ce5ce652e64ecf98e2bc062e0030143ab0d5589d78568b6ff03a61c60f3'
             '9bf3784ca181735eb32a6cab58ce16ff4b1e2a8f939934eedb2fdc548d9b5941'
             'd79037b58587fac40b50da1f7e2253167b7afa6b84799730d0746c361d2c6335'
-            '4981eb6d743ced6226b0a631c516599fa77630701d6eefcd53d62fe700fb5986'
+            'b389fca90f8300ee6ab6f7769e539f9bd96953f5e6d12aea2136202dd20a13a2'
             '1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
+# Named plinius-crypt-ramdisk before: pocketarch-transition brings phones over
+conflicts+=('plinius-crypt-ramdisk<1:0')
 # Nothing to strip or compress: the archives are packed already
 options=(!strip !debug)
 
@@ -51,7 +53,7 @@ package() {
 	install -Dm644 -t "$pkgdir/usr/lib/plinius-crypt/ramdisk" \
 		parts/programs.zst parts/init.lz4 parts/versions
 	# After an install or upgrade: a trial start of the new ramdisk, then into the boot partitions
-	install -Dm644 95-plinius-crypt-ramdisk.hook -t "$pkgdir/usr/share/libalpm/hooks"
+	install -Dm644 95-pocketarch-crypt-ramdisk.hook -t "$pkgdir/usr/share/libalpm/hooks"
 	# Our scripts (MIT); the programs in the archives keep the licenses of their packages
 	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
 }

@@ -3,7 +3,7 @@
 pkgname=pocketarch-crypt
 pkgver=0.13
 # 16 was built against cryptsetup 2.8.9 and held back (it would rebuild old card ramdisks)
-pkgrel=30
+pkgrel=31
 pkgdesc="Optional full-disk encryption for Plinius: initramfs hook with unl0kr and plinius-progress, offline in-place encryption on request"
 # Native for pam_plinius_crypt.so (a new PIN must differ from the encryption password)
 arch=(aarch64 x86_64)
@@ -32,7 +32,7 @@ depends=(cryptsetup "buffybox>=3.6.0-22" "pocketarch-progress>=0.1-18" e2fsprogs
 makedepends=(gettext)
 _langs=(de es fr it nl pl pt ru)
 # On the phone: the programs of the prompt for its Halium ramdisk, which an update brings along
-depends_aarch64=(plinius-crypt-ramdisk)
+depends_aarch64=(pocketarch-crypt-ramdisk)
 # pocketarch-security: the strength of the encryption password for GNOME Settings
 optdepends=('pocketarch-security: rate the encryption password for the Device Security page')
 backup=(etc/unl0kr.conf.d/50-plinius.conf)
@@ -63,8 +63,8 @@ sha256sums=('0e3b696ceefd68ae8cb9086531701531361caec734e1034bbff51d4cab03276b'
             '189699c2073f8a08f6c5141e71b51cbb210b76da1b9589556f52db32f81b4636'
             '934a633c4add9e5dfa4453eb384d2812d1d9445be128435aa528221fdd382afb'
             'fcc7047f605c3a62cf5b7c58ade8f6a99b28d58fa84104bd592b219bac947101'
-            'be22942db0d102ba1b79ee58e6531b78450e9010ad9b6d3b0168cc8f63595763'
-            '4981eb6d743ced6226b0a631c516599fa77630701d6eefcd53d62fe700fb5986'
+            '1396038e96cc593255afd62de555ec52129d7c0c360b698753880438654c3a84'
+            'b389fca90f8300ee6ab6f7769e539f9bd96953f5e6d12aea2136202dd20a13a2'
             '27f3d26a3ab22be1167f25c727a83910d95aa5baeb4a5b0acef1fbc1f5b6ee0d'
             'bb75bb725311434ca6582fce8338e7d7598642d9661041a46d84171da3898ee4'
             '07e74df521d36563b411792151970060f24f33268b2253046f9ab19a2d96a14f'
@@ -82,7 +82,7 @@ sha256sums=('0e3b696ceefd68ae8cb9086531701531361caec734e1034bbff51d4cab03276b'
             '18942e411e5ccc11ee3354ee56f1319277f757f33824974a68f7eae86c3e1eee'
             '79d77838f70dddb60f825b77121dc8f3b4b84a7ce1e0c5ff32b4ee175bdaf2e6'
             '1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
-            '52db608a032da8b92e83603e03a5b8afb811f2ea75ce90e37ce576b2b08fb220')
+            'efcbc0c09e64f0a3f3c4682ff29ce26839a6024d36a509576fcc6e9e67838edb')
 
 build() {
 	for l in "${_langs[@]}"; do
@@ -124,12 +124,12 @@ package() {
 	install -Dm755 card-initrd -t "$pkgdir/usr/lib/plinius-crypt"
 	# New ramdisk scripts (boot-image) go through a trial start like new programs
 	install -Dm644 96-plinius-crypt-scripts.hook -t "$pkgdir/usr/share/libalpm/hooks"
-	# The unlock script that scripts/halium calls in the phone's Halium ramdisk; plinius-crypt-ramdisk
-	# takes it into its archive
+	# The unlock script that scripts/halium calls in the phone's Halium ramdisk;
+	# pocketarch-crypt-ramdisk takes it into its archive
 	install -Dm644 halium-unlock -t "$pkgdir/usr/lib/plinius-crypt"
 	install -Dm644 plinius-crypt-initramfs.service plinius-crypt-locale.path plinius-crypt-strength.service \
 		plinius-crypt-halium.service -t "$pkgdir/usr/lib/systemd/system"
-	# A new password prompt from plinius-crypt-ramdisk starts on trial; confirmed or dropped at the
+	# A new password prompt from pocketarch-crypt-ramdisk starts on trial; confirmed or dropped at the
 	# next start (the unit runs only while there is one)
 	install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
 	ln -s ../plinius-crypt-halium.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"

@@ -590,8 +590,8 @@ def slim(in_path, out_path):
     open(out_path, "wb").write(packed)
 
 
-# The background of the prompt in the phone's ramdisk (halium-rebuild, plinius-crypt-ramdisk): lz4
-# packs smooth gradients poorly, a wallpaper took some 70 kB at 108x240 and takes some 6.5 kB at
+# The background of the prompt in the phone's ramdisk (halium-rebuild, pocketarch-crypt-ramdisk):
+# lz4 packs smooth gradients poorly, a wallpaper took some 70 kB at 108x240 and takes some 6.5 kB at
 # this size, 9:20 as the screen; unl0kr (buffybox 3.6.0-13) scales it up smoothly, at 429 dpi it
 # looks almost as the 108x240 one. zstd packs the default one in the programs into some 5 kB.
 SMALL_BACKGROUND = (27, 60)

@@ -3,7 +3,7 @@
 #
 # The mirror is a directory of synthetic databases (urlopen is replaced), the local repo and
 # PKGBUILD lie in tmp_path, readelf is a stub that reads "NEEDED" lines from the fake ELF files.
-# The password prompt's archive in plinius-crypt-ramdisk is a tar inside the package (bsdtar
+# The password prompt's archive in pocketarch-crypt-ramdisk is a tar inside the package (bsdtar
 # reads it as it reads the zstd cpio of the real one).
 
 import os
@@ -296,7 +296,7 @@ def test_x86_64_uses_its_own_repo_and_mirror(monkeypatch):
     assert fg.MIRROR.format(repo="core") == "https://geo.mirror.pkgbuild.com/core/os/x86_64/core"
 
 
-# --- copies packed into an archive: plinius-crypt-ramdisk -----------------------------------------
+# --- copies packed into an archive: pocketarch-crypt-ramdisk --------------------------------------
 
 PROGRAMS = "usr/lib/plinius-crypt/ramdisk/programs.zst"
 UNL0KR, PWRATE = b"unl0kr of buffybox\n", b"plinius-pwrate\n"
@@ -318,7 +318,7 @@ def ramdisk_world(w, cryptsetup="2.8.9-1", xkb="2.49-1"):
 
 
 def ramdisk(w, tmp_path, copies=None, built=()):
-    """plinius-crypt-ramdisk 0.1-10 with the archive of make-parts' layout."""
+    """pocketarch-crypt-ramdisk 0.1-10 with the archive of make-parts' layout."""
     copies = copies if copies is not None else {
         "plinius/bin/unl0kr": "#!/bin/sh\nexec ...\n",  # wrapper, made by the build
         "plinius/libexec/unl0kr": UNL0KR,
@@ -331,7 +331,7 @@ def ramdisk(w, tmp_path, copies=None, built=()):
         "usr/share/X11/xkb/symbols/us": "xkb_symbols\n",
         "usr/share/plinius-crypt/glass-background.bin": "made small by the build\n"}
     files = {PROGRAMS: write_tar(tmp_path / "programs", copies).read_bytes()}
-    w.package("plinius-crypt-ramdisk", "0.1-10", files=files, built=(
+    w.package("pocketarch-crypt-ramdisk", "0.1-10", files=files, built=(
         "buffybox-3.6.0-19-aarch64", "plinius-security-0.1-24-aarch64", "cryptsetup-2.8.9-1-aarch64",
         "glibc-2.42-1-aarch64", "xkeyboard-config-2.49-1-any", "python-pillow-13.0.0-1-aarch64",
         *built))
@@ -390,7 +390,7 @@ def test_ramdisk_behind_the_mirror_needs_a_new_build(world, monkeypatch, tmp_pat
     assert e.value.code == 1
     err = capsys.readouterr().err
     # xkeyboard-config through the link usr/share/X11/xkb; no limit for either in the approval
-    assert ("approval aarch64: plinius-crypt-ramdisk was built against a different state "
+    assert ("approval aarch64: pocketarch-crypt-ramdisk was built against a different state "
             "(cryptsetup 2.8.9-1 → 2.8.10-1, xkeyboard-config 2.49-1 → 2.50-1)") in err
     assert "missing" not in err and "outdated" not in err
 
@@ -402,13 +402,13 @@ def test_ramdisk_with_a_changed_file_of_ours(world, monkeypatch, tmp_path, capsy
     our_parts(world, unl0kr=b"unl0kr with a fix\n", buffybox="3.6.0-20", conf=False)
     with pytest.raises(SystemExit):
         world.run(monkeypatch, "--check")
-    assert ("plinius-crypt-ramdisk was built against a different state "
+    assert ("pocketarch-crypt-ramdisk was built against a different state "
             "(buffybox 3.6.0-19 → 3.6.0-20: etc/unl0kr.conf, usr/bin/unl0kr)") in capsys.readouterr().err
     # Writing the approval names the build to do
     with pytest.raises(SystemExit) as e:
         world.run(monkeypatch)
     assert "No approval written" in str(e.value.code)
-    assert "tools/build.sh plinius-crypt-ramdisk   # buffybox" in capsys.readouterr().err
+    assert "tools/build.sh pocketarch-crypt-ramdisk   # buffybox" in capsys.readouterr().err
 
 
 def test_ramdisk_copy_through_a_link_of_ours_goes_by_version(world, monkeypatch, tmp_path, capsys):
@@ -428,7 +428,8 @@ def test_ramdisk_copy_through_a_link_of_ours_goes_by_version(world, monkeypatch,
 
 def test_ramdisk_without_its_archive_stops(world, monkeypatch, tmp_path):
     ramdisk_world(world)
-    world.package("plinius-crypt-ramdisk", "0.1-10", files={"usr/share/doc/x": "x\n"})
+    world.package("pocketarch-crypt-ramdisk", "0.1-10", files={"usr/share/doc/x": "x\n"})
     with pytest.raises(SystemExit) as e:
         world.run(monkeypatch, "--check")
-    assert str(e.value.code) == f"plinius-crypt-ramdisk-0.1-10-aarch64.pkg.tar.zst holds no {PROGRAMS}"
+    assert str(e.value.code) == \
+        f"pocketarch-crypt-ramdisk-0.1-10-aarch64.pkg.tar.zst holds no {PROGRAMS}"
