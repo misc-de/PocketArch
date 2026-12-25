@@ -266,6 +266,19 @@ def test_update_items(pw, cve, monkeypatch):
          "text": "pocketarch-phoc: ALARM has phoc 128-3"}]
 
 
+def test_update_id_leaves_out_commits_and_build_numbers(pw):
+    # llama.cpp tags several builds a day: one item while we are behind, not a new one each day
+    assert pw.update_id("upstream", "llama.cpp: build b13710 past b13023") == \
+        "upstream:llama.cpp: build * past *"
+    assert pw.update_id("upstream", "llama.cpp: build b13711 past b13100") == \
+        pw.update_id("upstream", "llama.cpp: build b13710 past b13023")
+    # A release stays in the id: a newer one is news
+    assert pw.update_id("upstream", "ptts: release v0.10.2 (we have 0.10.0)") == \
+        "upstream:ptts: release v0.10.2 (we have 0.10.0)"
+    assert pw.update_id("upstream", "biomd: HEAD 5a9b5b6f7a past pin 84055a18c8") == \
+        "upstream:biomd: HEAD * past pin *"
+
+
 def test_read_file_url_and_limit(pw, tmp_path, monkeypatch):
     f = tmp_path / "x"
     f.write_bytes(b"12345")

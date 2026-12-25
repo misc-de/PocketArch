@@ -27,7 +27,8 @@ Result (OUTPUT, written atomically; "-" prints it):
    "counts": {kind: number, ..., "known": number},
    "items": [{"id", "kind", "text", "first_seen": UNIX_TIME}, ...]}
 "first_seen" comes from the previous result in OUTPUT, by "id": the id leaves out what changes
-without news (commit ids of a branch that moved on), so an item stays the same item.
+without news (commit ids of a branch that moved on, the build numbers of a project that tags
+every build), so an item stays the same item.
 tools/project-check.py reports the items not seen before.
 
 Usage: tools/project-watch.py [--channel beta] [--channel-db PATH] [--tracker PATH|URL]
@@ -65,6 +66,14 @@ LIMIT = 64 * 1024 * 1024
 # Commit ids in status.py's lines ("HEAD 1a2b3c4d5e past pin ..."): they change as a branch
 # moves, the item does not
 COMMIT = re.compile(r"\b[0-9a-f]{10}\b")
+# Build numbers of a project that tags every build ("llama.cpp: build b13710 past b13023"):
+# several new ones a day, the item stays the same
+BUILD = re.compile(r"\bbuild \S+ past \S+")
+
+
+def update_id(kind, line):
+    """The id of an item from one of status.py's lines: without commit ids and build numbers."""
+    return f"{kind}:{BUILD.sub('build * past *', COMMIT.sub('*', line))}"
 
 
 def cve_update():
@@ -289,7 +298,7 @@ def update_items(ours, mirror, limits, upstream, vercmp):
         mirror_versions = {name: f["VERSION"][0] for name, f in mirror.items()}
         lines = [("upstream", line) for p in pkgs for line in status.check_upstream(p, infos[p], infos)]
         lines += [("alarm", line) for p in pkgs for line in status.check_alarm(p, infos[p], mirror_versions)]
-        items += [{"id": f"{kind}:{COMMIT.sub('*', line)}", "kind": kind, "text": line} for kind, line in lines]
+        items += [{"id": update_id(kind, line), "kind": kind, "text": line} for kind, line in lines]
     for name, limit in sorted(limits.items()):
         if name in mirror and vercmp(mirror[name]["VERSION"][0], limit) > 0:
             items.append({"id": f"approval:{name}:{mirror[name]['VERSION'][0]}", "kind": "approval",

@@ -5,10 +5,13 @@ Three questions, one report:
   1. Upstream: is there a newer release (tag) of the project a package builds from, or has the
      branch we follow moved past the pinned commit? (git ls-remote, no clone) A pin on a release
      follows the stable branch of that release, if there is one: the default branch holds the next
-     version, not an update. Also: point releases of further git sources that are pinned on a
-     release (wlroots in phoc), newer versions and known vulnerabilities of vendored PyPI packages.
+     version, not an update. A project that tags every build (llama.cpp) has a newer build.
+     Also: point releases of further git sources that are pinned on a release (wlroots in phoc),
+     newer versions and known vulnerabilities of vendored PyPI packages.
   2. ALARM: is a package we fork (provides=, e.g. pocketarch-gnome-control-center → gnome-control-center)
-     newer on the mirrors than our pkgver? Has ALARM started shipping a package under our name?
+     newer on the mirrors than our pkgver? Not asked of an interface a program of our own serves
+     (pocketarch-powerhint: power-profiles-daemon). Has ALARM started shipping a package under
+     our name?
   3. Approval: which coupled packages are newer on the mirrors than pocketarch-freigabe allows?
      Devices hold back every -Syu until they are approved; this is the trigger for tools/candidate.sh.
 
@@ -47,6 +50,15 @@ FOLLOW_BRANCH = {"android-headers": "halium-14.0"}
 # Tags that say nothing about our state: ofono2mm's 1.0.4.1 is from 2024, on a side branch, and
 # sorts above the snapshot version of the current default branch
 NO_RELEASES = {"ofono2mm"}
+
+# Projects that tag every build instead of releases (llama.cpp: b13710, several a day): the
+# newest build is the highest number behind the prefix. newest_release takes numbers of four
+# digits and more for dated snapshots and would never report them.
+BUILD_TAGS = {"llama.cpp": "b"}
+
+# Provides that are no fork: a program of our own offers the same interface, its version says
+# nothing about ours. pocketarch-powerhint serves power-profiles-daemon's D-Bus API.
+NOT_FORKS = {"pocketarch-powerhint": {"power-profiles-daemon"}}
 
 # Packages that follow one release series of a project whose repository also holds the next one:
 # pocketarch-gtk3 builds GTK 3.24, the tags of GTK 4 (and its 3.9x previews) are no update for it;
@@ -169,6 +181,29 @@ def has_release(refs, version):
     return False
 
 
+def newest_build(refs, prefix):
+    """(tag, number) of the highest build tag (prefix and digits, b13710), or (None, None)."""
+    best = (None, None)
+    for ref in refs:
+        number = ref[len(f"refs/tags/{prefix}"):] if ref.startswith(f"refs/tags/{prefix}") else ""
+        if number.isdigit() and (best[1] is None or int(number) > best[1]):
+            best = (ref[len("refs/tags/"):], int(number))
+    return best
+
+
+def check_builds(pkg, info, pin, refs):
+    """Report line for a project that tags every build: a newer build than the one we pin."""
+    prefix = BUILD_TAGS[pkg]
+    ours = next((v for v in (pin, info["pkgver"])
+                 if v and v.startswith(prefix) and v[len(prefix):].isdigit()), None)
+    tag, number = newest_build(refs, prefix)
+    if not ours:
+        return f"{pkg}: pin {pin or info['pkgver']} is no build tag ({prefix}<number>)"
+    if number is not None and number > int(ours[len(prefix):]):
+        return f"{pkg}: build {tag} past {ours}"
+    return None
+
+
 def project_name(url):
     """Name of a repository from its URL: libhandy for https://gitlab.gnome.org/GNOME/libhandy.git."""
     name = url.rstrip("/").rsplit("/", 1)[-1]
@@ -289,6 +324,8 @@ def check_main_source(pkg, info, infos):
         refs = ls_remote(url)
     except (subprocess.SubprocessError, OSError) as e:
         return f"{pkg}: {url} not reachable ({e.__class__.__name__})"
+    if pkg in BUILD_TAGS:
+        return check_builds(pkg, info, pin, refs)
     notes = []
     tag, version = (None, None) if pkg in NO_RELEASES else \
         newest_release(refs, RELEASE_SERIES.get(pkg))
@@ -326,7 +363,7 @@ def check_alarm(pkg, info, mirror):
                          f"{info['pkgver']}), drop ours?")
     for p in info["provides"]:
         name, _, version = p.partition("=")
-        if name not in mirror or name in info["pkgname"]:
+        if name not in mirror or name in info["pkgname"] or name in NOT_FORKS.get(pkg, ()):
             continue
         ours = (version.rsplit("-", 1)[0] if version else info["pkgver"]).split(":")[-1]
         theirs = mirror[name].split(":")[-1].rsplit("-", 1)[0]

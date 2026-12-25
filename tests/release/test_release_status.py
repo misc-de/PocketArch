@@ -207,6 +207,45 @@ def test_no_releases_for_packages_whose_tags_mean_nothing(st, monkeypatch):
     assert line is None
 
 
+LLAMA = ["llama.cpp-b13023.tar.gz::https://github.com/ggml-org/llama.cpp/archive/refs/tags/b13023.tar.gz"]
+
+
+def test_build_tags_report_a_newer_build(st, monkeypatch):
+    # Build numbers have five digits: newest_release takes them for dated snapshots, and the
+    # semantic version tags (v1.2.0) are no newer state than build 13023
+    r = refs(tags={"b13023": C1, "b13710": C2, "b9999": C3, "v1.2.0": C4, "b13800-rc": C5,
+                   "bindings": C5}, head=C2)
+    assert st.newest_release(r) == ("v1.2.0", "1.2.0")
+    assert st.newest_build(r, "b") == ("b13710", 13710)
+    line = upstream(st, monkeypatch, "llama.cpp", LLAMA, r, pkgver="b13023")
+    assert line == "llama.cpp: build b13710 past b13023"
+
+
+def test_build_tags_at_the_newest_build_say_nothing(st, monkeypatch):
+    r = refs(tags={"b13023": C1, "b12000": C2}, head=C1)
+    assert upstream(st, monkeypatch, "llama.cpp", LLAMA, r, pkgver="b13023") is None
+    assert st.newest_build(refs(tags={"v1.0": C1}, head=C1), "b") == (None, None)
+    assert upstream(st, monkeypatch, "llama.cpp", LLAMA, refs(tags={"v1.0": C1}, head=C1),
+                    pkgver="b13023") is None
+
+
+def test_build_tags_take_pkgver_when_the_pin_is_a_commit(st, monkeypatch):
+    r = refs(tags={"b13710": C2}, head=C2)
+    line = upstream(st, monkeypatch, "llama.cpp",
+                    [f"git+https://github.com/ggml-org/llama.cpp.git#commit={C1}"], r, pkgver="b13023")
+    assert line == "llama.cpp: build b13710 past b13023"
+
+
+def test_build_tags_name_a_pin_that_is_no_build(st, monkeypatch):
+    r = refs(tags={"b13710": C2}, head=C2)
+    line = upstream(st, monkeypatch, "llama.cpp",
+                    [f"git+https://github.com/ggml-org/llama.cpp.git#commit={C1}"], r, pkgver="1.2.0")
+    assert line == f"llama.cpp: pin {C1} is no build tag (b<number>)"
+    line = upstream(st, monkeypatch, "llama.cpp", ["git+https://github.com/ggml-org/llama.cpp.git"],
+                    r, pkgver="1.2.0")
+    assert line == "llama.cpp: pin 1.2.0 is no build tag (b<number>)"
+
+
 def test_unreachable_upstream(st, monkeypatch):
     line = upstream(st, monkeypatch, "p", ["git+https://h/p.git#tag=v1"], None)
     assert line == "p: https://h/p.git not reachable (CalledProcessError)"
@@ -394,6 +433,16 @@ def test_alarm_ignores_provides_of_our_own_names(st):
     assert st.check_alarm("foo", info, {"foo-libs-x": "9-1"}) == []
     assert st.check_alarm("foo", info, {"foo-libs": "9-1"}) == [
         "foo-libs: ALARM now ships foo-libs 9-1 itself (we have 1.0), drop ours?"]
+
+
+def test_alarm_leaves_out_an_interface_a_program_of_ours_serves(st):
+    # pocketarch-powerhint is no fork of power-profiles-daemon: its 0.2 is not behind ALARM's 0.30
+    info = {"pkgver": "0.2", "pkgname": ["pocketarch-powerhint"], "provides": ["power-profiles-daemon"]}
+    mirror = {"power-profiles-daemon": "0.30-2"}
+    assert st.check_alarm("pocketarch-powerhint", info, mirror) == []
+    # The same provides of another package is still compared
+    assert st.check_alarm("other", info, mirror) == [
+        "other: ALARM has power-profiles-daemon 0.30-2, our fork is at 0.2"]
 
 
 def test_main_upstream_section(st, monkeypatch, tmp_path, capsys):

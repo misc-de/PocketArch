@@ -95,8 +95,10 @@ no coupled package come at once.
 ## The candidate check
 
 `tools/status.py --waiting` names the coupled packages that are newer on the mirrors than the
-approval allows (`--upstream`: new upstream releases of what we build; `--alarm`: forks whose ALARM
-package is newer than ours, or names ALARM now ships itself). Exit status 1 when anything waits.
+approval allows (`--upstream`: new upstream releases of what we build, for llama.cpp, which tags
+every build, a newer build; `--alarm`: forks whose ALARM package is newer than ours, or names ALARM
+now ships itself; an interface a program of our own serves is no fork, like
+`pocketarch-powerhint`'s power-profiles-daemon). Exit status 1 when anything waits.
 
 Then `tools/candidate.sh` checks, without a phone, in a fresh overlay of the build chroot brought
 to the current mirror state:
