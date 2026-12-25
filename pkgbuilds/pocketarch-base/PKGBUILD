@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-base
 pkgver=0.1
-pkgrel=13
+pkgrel=14
 pkgdesc="What every PocketArch phone gets: SSH over USB, session defaults, service sandboxes, hardening and the start of the Halium services"
 arch=(any)
 license=(MIT)
@@ -129,7 +129,7 @@ sha256sums=('ba5e6fb7d0b0fa1b4d69cb3aff66f8a416da2da0948a4b59e8304631d0e6753d'
             'bb5006cf00c848b410da0252db89eb1a72ca538a692a444aeaa7475e70aa06c0'
             'a37447da8fc1bec5c6d37e4b91214e3b55a92cc316a3d8f7893fb385ebeb7064'
             '29b9e70c60889d5ec55151c2a07c07963079390fdd9f2c46768fa76d0d52516f'
-            'b8b93b5580bd4b2b2187d161338329dfbd79106b120df7a70c370b4a51518743'
+            '91f49ee18f62ad7f0011b54b439d049892ac78d32fcaed39d647491b464e3c09'
             'e3737c369e25b4cbf9a1f4279fe78d1209c1c9e5b1ec407c0040982eebdfdd26'
             'a8fe2c9afc9ded36af4a526b3bd5669c5658a95fc9f4b907d1272e8be9bf321d'
             'a26c066cf7290c1a4fdf37e01c5a43062d74610680b4a27f7c28657c0146f196'

@@ -80,6 +80,11 @@ before everything else a phone gets.
 - **Kernel interface:** the symbol CRCs the vendor modules import, against our kernel
   (`ctwo-kernel` checks all of them in `build()`). **Seen:** the Edge 50 Neo's modules match
   `plinius-kernel`; the Ultra needed its own kernel.
+- **nf_tables:** built with `plinius-kernel`'s patches 0001 and 0002 (no `struct netns_nftables`
+  in `struct net`, only root reaches it). The firmware's kernel must have
+  `NETFILTER_XT_TARGET_TRACE`, or `struct sk_buff` gains the `nf_trace` bit; `NF_FLOW_TABLE`
+  stays off ([security.md](../doc/security.md#nf_tables)). **Seen:** UT's 6.1.145 and GKI both have
+  the target.
 - **Halium generation:** vendor API level and VNDK version (`ro.vndk.version`) → `halium/*.conf`,
   `ApiLevel` of the gbinder configuration.
 - **Linking:** the vendor libraries against libhybris. **Seen:** Hexagon DSP libraries and parts

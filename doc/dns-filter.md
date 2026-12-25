@@ -23,7 +23,7 @@ own way, through DNS over HTTPS for instance, is not filtered.
 | profile `plinius.dnsfilter` (`pocketarch-apparmor`) | AppArmor, enforced ([confinement.md](confinement.md)) |
 
 The package is `pocketarch-dnsfilter`. The service needs NetworkManager (the network's servers),
-iptables-legacy (the GKI kernel has no nf_tables), libsoup (DNS over HTTPS and list downloads) and
+iptables-legacy (the firewall of the phone's own rules, [security.md](security.md#nf_tables)), libsoup (DNS over HTTPS and list downloads) and
 glib-networking (TLS).
 
 ## How DNS reaches the filter

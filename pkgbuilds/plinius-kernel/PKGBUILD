@@ -15,8 +15,13 @@
 # download it: tools/kernel-source.sh packs the same commit under the same name next to this file.
 # config: /proc/config.gz of UT's kernel 6.1.145, through olddefconfig.
 # Numbered patches (git format-patch) on top of that commit, applied in prepare() in source order:
-# fixes that came after the commit, until the next kernel commit carries them (none at present).
-# None may change a type the vendor modules reach (tests/release/test_release_kernel_patches.py).
+# changes and fixes that came after the commit, until the next kernel commit carries them. None
+# may change a type the vendor modules reach (tests/release/test_release_kernel_patches.py).
+# 0001: nf_tables keeps its generation cursor in its own per-namespace data (struct
+# nftables_pernet) instead of struct net, which stays as the vendor modules know it, so nf_tables
+# can be built (doc/security.md#nf_tables)
+# 0002: nf_tables and nft_compat answer only to CAP_NET_ADMIN of the initial user namespace: a
+# program does not reach them from an unprivileged user namespace of its own
 #
 # Built as a cross build in the x86_64 chroot (tools/build.sh, "plinius-build: cross" above):
 # under qemu-user the kernel would take many hours.
@@ -34,7 +39,7 @@
 pkgname=plinius-kernel
 _kcommit=322b8e2e4073d0e3109c6b5bda09d5eaef10cf44
 pkgver=6.1.196
-pkgrel=4
+pkgrel=5
 _krelease=$pkgver-plinius$pkgrel
 pkgdesc="Kernel for Volla Phone Plinius: Halium kernel on android14-6.1 with the prebuilt MediaTek modules' interface"
 arch=(aarch64)
@@ -60,7 +65,9 @@ source=("plinius-kernel-$_kcommit.tar.gz::$url/archive/$_kcommit.tar.gz"
         Kbuild
         plinius-backlight.c
         plinius-novt.c
-        plinius-btsuspend.c)
+        plinius-btsuspend.c
+        0001-netfilter-nf_tables-Keep-the-generation-cursor-out-o.patch
+        0002-netfilter-nfnetlink-nf_tables-only-for-CAP_NET_ADMIN.patch)
 sha256sums=('122df0ca31de82f065f41f1a0e30661c1100c68f10bb7e46ae9719c90f4ae92f'
             '00d3c30120119f4440872f67bbc4a0bf3b09183836808c1550dfad6dedda19b2'
             'df1e4652b80fd5c4704a64eea6294c7530d8e21ab99426740095d5c7fed028b4'
@@ -75,7 +82,9 @@ sha256sums=('122df0ca31de82f065f41f1a0e30661c1100c68f10bb7e46ae9719c90f4ae92f'
             'fe99da3b4e6d5314c7c9d4afd375763c3f6d326eca55adcf4f828de9319178e1'
             '04ca4ad3d4acfd5ec0e7b4a3254aa34c352dd9ebabc5db15e6fed8a48ea4a313'
             '1e635c7d3c6cf779377eca7e08b674dc057960d8d40a2a261375a0950dfcc49f'
-            '858d2953ab665e1c0a820e2a4aac8b3deb168304ce1feddd1b0fbcd846ec9289')
+            '858d2953ab665e1c0a820e2a4aac8b3deb168304ce1feddd1b0fbcd846ec9289'
+            'f34074e9e83978f3681651e5a1f0c61f7990c34baa64a7a9195dd67af93034c3'
+            'badb79900c7e1ced83a60336159563cf03e1b99d40127c0970ad697e7bb74da6')
 
 _make() {
 	make -C "$srcdir/plinius-kernel-$_kcommit" O="$srcdir/obj" ARCH=arm64 LLVM=1 \
@@ -133,6 +142,19 @@ prepare() {
 	# from phones that offer RNDIS. Modules only, loaded through system_dlkm-modules.load: the
 	# Arch side has no /lib/modules to load them from when a device appears.
 	"$s" --file "$c" -m USB_SERIAL_CH341 -m USB_SERIAL_CP210X -m USB_SERIAL_PL2303 -m USB_NET_RNDIS_HOST
+	# nf_tables, for programs that bring an nftables firewall of their own (the kill switch of
+	# NymVPN or Mullvad, firewalld, Podman, nft). Built in, like the rest of netfilter. Its trace
+	# in the KMI, struct netns_nftables in struct net, stays out (0001); struct sk_buff's nf_trace
+	# bit is there already (NETFILTER_XT_TARGET_TRACE). Measured 25.12.2026 on 519 exported
+	# symbols of net/ (118 of them imported by the vendor modules): every CRC as without nf_tables,
+	# and 105 of the 118 changed without 0001. Left out: NFT_FLOW_OFFLOAD (NF_FLOW_TABLE puts
+	# struct netns_ft into struct net), NFT_SYNPROXY (a conntrack extension of its own), the arp,
+	# bridge and netdev families. Only root reaches it (0002); the phone's own rules stay with
+	# iptables-legacy, Waydroid's too (pocketarch-waydroid).
+	"$s" --file "$c" -e NF_TABLES -e NF_TABLES_INET -e NF_TABLES_IPV4 -e NF_TABLES_IPV6 \
+		-e NFT_CT -e NFT_NAT -e NFT_MASQ -e NFT_REDIR -e NFT_REJECT -e NFT_SOCKET -e NFT_LIMIT \
+		-e NFT_LOG -e NFT_QUOTA -e NFT_HASH -e NFT_NUMGEN -e NFT_CONNLIMIT -e NFT_QUEUE \
+		-e NFT_TPROXY -e NFT_COMPAT -e NFT_FIB_IPV4 -e NFT_FIB_IPV6 -e NFT_FIB_INET
 	cp Kbuild plinius-backlight.c plinius-novt.c plinius-btsuspend.c mod/
 	cp "plinius-kernel-$_kcommit/drivers/leds/uleds.c" "plinius-kernel-$_kcommit/net/ipv4/netfilter/ipt_ah.c" \
 		"plinius-kernel-$_kcommit/net/ipv6/netfilter/ip6t_ah.c" mod/

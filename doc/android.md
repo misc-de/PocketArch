@@ -213,7 +213,10 @@ link and sets the ACL through the descriptor.
 
 ## Network
 
-Android's network is Waydroid's bridge `waydroid0` with nftables (patch 0006):
+Android's network is Waydroid's bridge `waydroid0`, set up with iptables like the phone's other
+rules (patch 0006, which has the same rules for nftables; the package leaves Waydroid's nftables
+switch off, as forwarding's policy is in iptables-legacy,
+[security.md](security.md#forwarding-between-networks)):
 
 - into the container only packets of connections it made itself;
 - from the container to the phone only DNS and DHCP, none of the phone's services;

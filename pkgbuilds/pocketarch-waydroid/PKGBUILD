@@ -4,7 +4,7 @@
 pkgname=pocketarch-waydroid
 _pkgname=waydroid
 pkgver=1.6.3
-pkgrel=37
+pkgrel=38
 pkgdesc="A container-based approach to boot a full Android system on a regular Linux system (Plinius: the phone's devices and NFC stay as they are, Android gets the phone's hardware through the HAL bridges)"
 arch=('any')
 url="https://waydro.id/"
@@ -14,7 +14,9 @@ depends=(
 	'python'
 	'python-gbinder>=1.3.0'
 	'python-gobject'
-	'nftables'
+	# waydroid-net.sh sets up waydroid0 with iptables (Arch's iptables or iptables-legacy, as
+	# pocketarch-ssh)
+	'iptables'
 	'dnsmasq'
 	'gtk3'
 	'python-dbus'
@@ -166,7 +168,12 @@ prepare() {
 }
 
 package() {
-	DESTDIR="$pkgdir" USE_NFTABLES=1 make -C "$_pkgname" install
+	# Without USE_NFTABLES=1 (Arch's package sets it), waydroid-net.sh stays with iptables also on a
+	# kernel with nf_tables (plinius-kernel and ctwo-kernel since 6.1.196-5): the phone's firewall
+	# is iptables-legacy, and with forwarding off (plinius-forward-set) its FORWARD drops what no
+	# rule there accepts. Android's ACCEPT rules in an nftables table would not let its traffic
+	# past that drop, and the container would lose its network.
+	DESTDIR="$pkgdir" make -C "$_pkgname" install
 
 	# Byte-compile Python files during the packaging process instead of at runtime
 	python -m compileall -o 0 -o 1 -p / -s "$pkgdir" "$pkgdir/usr/lib/waydroid/tools/"

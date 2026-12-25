@@ -531,8 +531,9 @@ display and the panel's doze mode: [standby.md](standby.md#always-on-display).
 - The driver rejects stations that associate with PSK-SHA256 (status 43). NetworkManager sets
   `wifi-sec.pmf=1` for `ap0`, and `pocketarch-wpa_supplicant` offers no PSK-SHA256 without PMF:
   plain WPA2-PSK.
-- The kernel has no nf_tables: `iptables-legacy`, NetworkManager's `firewall-backend=iptables`, and
-  dnsmasq for DHCP. The uplink is the default route, Wi-Fi or mobile data.
+- NAT and firewall of the hotspot go through `iptables-legacy` (NetworkManager's
+  `firewall-backend=iptables`), as all of the phone's own rules
+  ([security.md](security.md#nf_tables)), and dnsmasq does DHCP. The uplink is the default route, Wi-Fi or mobile data.
 
 ## USB
 

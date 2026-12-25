@@ -245,6 +245,21 @@ VPN tunnel, between the hotspot and the USB network, and new connections from ei
 The switch is "Forward Between Networks" in Settings › Security; switching it on needs an
 administrator's PIN.
 
+### nf_tables
+
+The phone's own rules are in `iptables-legacy`: the mobile data chain, SSH, forwarding, the
+desktop over VNC, the DNS filter, the hotspot (NetworkManager's `firewall-backend=iptables`) and
+Android (Waydroid without its nftables switch). The kernels also build nf_tables, for programs
+that bring an nftables firewall of their own, such as the kill switch of a VPN app. Both work side
+by side: a packet gets through only where both let it.
+
+Only root reaches nf_tables. Its messages need `CAP_NET_ADMIN` in the initial user namespace
+(kernel patch 0002), so a program cannot build rulesets from an unprivileged user namespace of
+its own, the way most local privilege escalations through netfilter went. The vendor modules
+were built against a kernel without nf_tables: its generation cursor lives in nf_tables' own data
+per network namespace instead of `struct net` (patch 0001), which keeps every CRC and offset they
+use.
+
 ### Desktop over VNC
 
 `pocketarch-desktop` with `pocketarch-wayvnc`, off until switched on in Settings › Remote Access,

@@ -1094,10 +1094,11 @@
       ]
     },
     "CVE-2026-90237": {
-      "status": "not_affected",
-      "note": "The bug is in nf_tables' ct expectation support (nft_ct). This kernel does not build nf_tables (CONFIG_NF_TABLES is not set); the phone's firewall uses iptables.",
-      "date": "2026-12-03",
+      "status": "fixed",
+      "note": "The bug is in nf_tables' ct expectation support (nft_ct), which plinius-kernel and ctwo-kernel build since 6.1.196-5 for the firewalls of VPN apps (only root reaches nf_tables). linux-6.1.y 6.1.194 fixes it (7191bc4054fb, \"netfilter: nft_ct: move custom expectation support to helper\"), and the source of both kernels has that fix; earlier releases do not build nf_tables at all.",
+      "date": "2026-12-25",
       "sources": [
+        "https://git.kernel.org/stable/c/7191bc4054fb197669a6081103f85e340c5e4c22",
         "https://git.kernel.org/stable/c/af3fe52fd108fd38235e4813df62442ed0f1d8ff",
         "https://git.kernel.org/stable/c/3679da4ad8be84cddaf40bc307fef1fe13e051ff",
         "https://www.cve.org/CVERecord?id=CVE-2026-90237"
@@ -1662,6 +1663,48 @@
         "https://git.kernel.org/stable/c/e94fe4e097ed",
         "https://git.kernel.org/stable/c/083775310ce4",
         "https://www.cve.org/CVERecord?id=CVE-2026-146327"
+      ]
+    },
+    "CVE-2023-54035": {
+      "status": "not_affected",
+      "note": "A failed set element insertion in nf_tables released a chain reference twice. The change that caused it never reached 6.1: the error path here frees the element without its data, then releases the data with its chain reference once and the object once. Only root reaches nf_tables on these kernels (kernel patch 0002: CAP_NET_ADMIN of the initial user namespace), so no app or user can trigger it, not even from a user namespace of its own.",
+      "date": "2026-12-25",
+      "sources": [
+        "https://git.kernel.org/stable/c/b389139f12f287b8ed2e2628b72df89a081f0b59",
+        "https://www.cve.org/CVERecord?id=CVE-2023-54035"
+      ]
+    },
+    "CVE-2026-63858": {
+      "status": "not_affected",
+      "note": "Deleting a device hook of an nf_tables base chain or flowtable moves it out of a list that a netlink dump may be reading at the same time. Only root reaches nf_tables on these kernels (kernel patch 0002: CAP_NET_ADMIN of the initial user namespace), so no app or user can trigger it, not even from a user namespace of its own. The kernels build no flowtables (NF_FLOW_TABLE is off).",
+      "date": "2026-12-25",
+      "sources": [
+        "https://git.kernel.org/stable/c/10f79dbd7719d1da9f5884d13060322d8729f091",
+        "https://www.cve.org/CVERecord?id=CVE-2026-63858"
+      ]
+    },
+    "CVE-2025-71160": {
+      "status": "not_affected",
+      "note": "Deeply nested nf_tables rulesets are validated again on every change, which can stall a CPU. Only root reaches nf_tables on these kernels (kernel patch 0002: CAP_NET_ADMIN of the initial user namespace), so no app or user can trigger it, not even from a user namespace of its own.",
+      "date": "2026-12-25",
+      "sources": [
+        "https://www.cve.org/CVERecord?id=CVE-2025-71160"
+      ]
+    },
+    "CVE-2026-45901": {
+      "status": "not_affected",
+      "note": "Resetting nf_tables counters while ipset is listed can deadlock the kernel. Only root reaches nf_tables on these kernels (kernel patch 0002: CAP_NET_ADMIN of the initial user namespace), so no app or user can trigger it, not even from a user namespace of its own. The kernels build no ipset either.",
+      "date": "2026-12-25",
+      "sources": [
+        "https://www.cve.org/CVERecord?id=CVE-2026-45901"
+      ]
+    },
+    "CVE-2026-99285": {
+      "status": "not_affected",
+      "note": "nf_tables' byteorder expression converts several 64-bit registers from the wrong offsets, so a ruleset can read past its registers. Only root reaches nf_tables on these kernels (kernel patch 0002: CAP_NET_ADMIN of the initial user namespace), so no app or user can trigger it, not even from a user namespace of its own.",
+      "date": "2026-12-25",
+      "sources": [
+        "https://www.cve.org/CVERecord?id=CVE-2026-99285"
       ]
     }
   },

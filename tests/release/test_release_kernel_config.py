@@ -129,6 +129,36 @@ def test_added_modules_load_after_what_they_need():
     assert len(loaded) == len(set(loaded))
 
 
+# nf_tables for programs with an nftables firewall of their own (NymVPN's kill switch: inet table,
+# filter, route and nat chains, ct, meta, reject, masquerade, socket cgroupv2 for split tunnelling)
+NF_TABLES_ON = ("NF_TABLES", "NF_TABLES_INET", "NF_TABLES_IPV4", "NF_TABLES_IPV6", "NFT_CT",
+                "NFT_NAT", "NFT_MASQ", "NFT_REDIR", "NFT_REJECT", "NFT_SOCKET", "NFT_LIMIT",
+                "NFT_LOG", "NFT_QUOTA", "NFT_HASH", "NFT_NUMGEN", "NFT_CONNLIMIT", "NFT_QUEUE",
+                "NFT_TPROXY", "NFT_COMPAT", "NFT_FIB_IPV4", "NFT_FIB_IPV6", "NFT_FIB_INET")
+# Options that would change a type the vendor modules reach: NF_FLOW_TABLE adds struct netns_ft
+# to struct net, NETFILTER_SYNPROXY a conntrack extension
+NF_TABLES_OFF = ("NFT_FLOW_OFFLOAD", "NF_FLOW_TABLE", "NFT_SYNPROXY", "NETFILTER_SYNPROXY")
+
+
+def test_nf_tables_is_built_in_with_what_vpn_firewalls_use(config):
+    for option in NF_TABLES_ON:
+        assert config.get(option) == "y", option
+
+
+def test_nf_tables_leaves_out_what_changes_vendor_types(config):
+    for option in NF_TABLES_OFF:
+        assert config.get(option) is None, option
+    # struct sk_buff's nf_trace bit comes with nf_tables or this target; the target is on, so
+    # the bit is in the vendor modules' sk_buff already
+    assert config["NETFILTER_XT_TARGET_TRACE"] == "y"
+    # Everything nf_tables selects was on before
+    for option in ("NETFILTER_NETLINK", "LIBCRC32C", "NF_NAT_MASQUERADE", "NF_NAT_REDIRECT",
+                   "NETFILTER_CONNCOUNT", "NF_SOCKET_IPV4", "NF_SOCKET_IPV6", "NF_TPROXY_IPV4",
+                   "NF_TPROXY_IPV6", "NF_DEFRAG_IPV4", "NF_DEFRAG_IPV6", "NF_REJECT_IPV4",
+                   "NF_REJECT_IPV6", "NETFILTER_NETLINK_QUEUE"):
+        assert config[option] == "y", option
+
+
 def test_earlier_options_stay(config):
     # The options of earlier releases: Yama, POSIX ACLs on tmpfs, no f2fs, no -Werror
     assert config["SECURITY_YAMA"] == "y"

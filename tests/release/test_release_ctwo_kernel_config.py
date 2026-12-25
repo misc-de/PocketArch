@@ -1,7 +1,8 @@
 # ctwo-kernel's ctwo.config for the Edge 50 Ultra's standby: VTs for greetd and logind, but no
-# kernel console on them, so that no VT switch comes before a suspend (doc/standby.md). The reason
-# is read from the real source: the files come from the commit's tarball next to the PKGBUILD
-# (tools/kernel-source.sh); without it those tests are skipped.
+# kernel console on them, so that no VT switch comes before a suspend (doc/standby.md). And
+# nf_tables as on the Plinius, without what would change a type the Qualcomm modules reach. The
+# reasons are read from the real source: the files come from the commit's tarball next to the
+# PKGBUILD (tools/kernel-source.sh); without it those tests are skipped.
 
 import re
 import tarfile
@@ -82,6 +83,33 @@ def test_the_option_can_be_switched_off(source):
     assert re.search(r'^\s*bool "[^"]+" if EXPERT$', console, re.M)
     assert re.search(r"^\s*select EXPERT$", kconfig_entry(source["init/Kconfig"], "EMBEDDED"), re.M)
     assert "CONFIG_EMBEDDED=y" in source["arch/arm64/configs/gki_defconfig"].splitlines()
+
+
+# What ctwo.config switches on for nftables firewalls, as plinius-kernel's prepare(), and what
+# stays off because it would change a type the Qualcomm modules reach
+NF_TABLES_ON = ("NF_TABLES", "NF_TABLES_INET", "NF_TABLES_IPV4", "NF_TABLES_IPV6", "NFT_CT",
+                "NFT_NAT", "NFT_MASQ", "NFT_REDIR", "NFT_REJECT", "NFT_SOCKET", "NFT_LIMIT",
+                "NFT_LOG", "NFT_QUOTA", "NFT_HASH", "NFT_NUMGEN", "NFT_CONNLIMIT", "NFT_QUEUE",
+                "NFT_TPROXY", "NFT_COMPAT", "NFT_FIB_IPV4", "NFT_FIB_IPV6", "NFT_FIB_INET")
+NF_TABLES_OFF = ("NFT_FLOW_OFFLOAD", "NF_FLOW_TABLE", "NFT_SYNPROXY", "NETFILTER_SYNPROXY")
+
+
+def test_nf_tables_as_on_the_plinius():
+    lines = config_lines()
+    for option in NF_TABLES_ON:
+        assert f"CONFIG_{option}=y" in lines, option
+    assert not [line for line in lines if any(f"CONFIG_{o}=" in line for o in NF_TABLES_OFF)]
+    # The same options as plinius-kernel's prepare()
+    plinius = (PKG / "plinius-kernel/PKGBUILD").read_text()
+    assert set(re.findall(r"-e (NFT?_\w+)", plinius)) == set(NF_TABLES_ON)
+
+
+def test_sk_buff_has_its_nf_trace_bit_in_gki_already(source):
+    # nf_trace comes with nf_tables or NETFILTER_XT_TARGET_TRACE; GKI builds the target, so the
+    # Qualcomm modules' sk_buff has the bit
+    defconfig = source["arch/arm64/configs/gki_defconfig"].splitlines()
+    assert "CONFIG_NETFILTER_XT_TARGET_TRACE=y" in defconfig
+    assert not [line for line in defconfig if line.startswith("CONFIG_NF_TABLES")]
 
 
 def test_vendor_modules_use_nothing_vt_console_provides(source):

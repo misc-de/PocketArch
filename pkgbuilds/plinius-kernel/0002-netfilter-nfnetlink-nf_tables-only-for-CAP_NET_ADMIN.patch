@@ -1,0 +1,65 @@
+From 5759fbaf9ce54993f013fefcfe6f6083cb61bfc6 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 09:27:54 +0100
+Subject: [PATCH 2/2] netfilter: nfnetlink: nf_tables only for CAP_NET_ADMIN of
+ the initial user namespace
+
+Unprivileged user namespaces stay open on the phone (Flatpak's bubblewrap
+and other sandboxes use them). With a network namespace of its own, any
+program holds CAP_NET_ADMIN there and could build nf_tables rulesets,
+the netfilter code most local privilege escalations of recent years went
+through.
+
+Messages to nf_tables and nft_compat, single or in a batch, now need
+CAP_NET_ADMIN in the initial user namespace, of the socket's opener and
+of the sender. A firewall run by root (a VPN's kill switch, nft) works as
+before; ctnetlink, nfqueue, nflog and the other subsystems keep the check
+against the network namespace's own user namespace.
+---
+ net/netfilter/nfnetlink.c | 16 ++++++++++++++++
+ 1 file changed, 16 insertions(+)
+
+diff --git a/net/netfilter/nfnetlink.c b/net/netfilter/nfnetlink.c
+index c9fbe0f..625d378 100644
+--- a/net/netfilter/nfnetlink.c
++++ b/net/netfilter/nfnetlink.c
+@@ -213,6 +213,18 @@ void nfnetlink_broadcast(struct net *net, struct sk_buff *skb, __u32 portid,
+ EXPORT_SYMBOL_GPL(nfnetlink_broadcast);
+ 
+ /* Process one complete nfnetlink message. */
++/* nf_tables (and nft_compat's revision queries) answer only to CAP_NET_ADMIN of the
++ * initial user namespace, both of the socket's opener and of the sender: an unprivileged
++ * user namespace with its own network namespace does not reach them. Every other
++ * subsystem keeps the check against the network namespace's own user namespace.
++ */
++static bool nfnetlink_nft_denied(const struct sk_buff *skb, u16 subsys_id)
++{
++	return (subsys_id == NFNL_SUBSYS_NFTABLES ||
++		subsys_id == NFNL_SUBSYS_NFT_COMPAT) &&
++	       !netlink_capable(skb, CAP_NET_ADMIN);
++}
++
+ static int nfnetlink_rcv_msg(struct sk_buff *skb, struct nlmsghdr *nlh,
+ 			     struct netlink_ext_ack *extack)
+ {
+@@ -226,6 +238,8 @@ static int nfnetlink_rcv_msg(struct sk_buff *skb, struct nlmsghdr *nlh,
+ 		return 0;
+ 
+ 	type = nlh->nlmsg_type;
++	if (nfnetlink_nft_denied(skb, NFNL_SUBSYS_ID(type)))
++		return -EPERM;
+ replay:
+ 	rcu_read_lock();
+ 
+@@ -382,6 +396,8 @@ static void nfnetlink_rcv_batch(struct sk_buff *skb, struct nlmsghdr *nlh,
+ 
+ 	if (subsys_id >= NFNL_SUBSYS_COUNT)
+ 		return netlink_ack(skb, nlh, -EINVAL, NULL);
++	if (nfnetlink_nft_denied(skb, subsys_id))
++		return netlink_ack(skb, nlh, -EPERM, NULL);
+ replay:
+ 	status = 0;
+ replay_abort:
+-- 
+2.56.1
+

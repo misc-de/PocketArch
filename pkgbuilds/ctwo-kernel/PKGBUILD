@@ -19,6 +19,10 @@
 # (android14-6.1-2025-12_r30). Its vendor is still an Android 14 build (API 34), which Halium 16
 # takes. While the repository is private, tools/kernel-source.sh packs the commit next to this file.
 #
+# Numbered patches on top of that commit, applied in prepare() in source order: the same files as
+# plinius-kernel's (0001: nf_tables without struct netns_nftables in struct net, 0002: nf_tables
+# only for root of the initial user namespace).
+#
 # Built as a cross build in the x86_64 chroot (tools/build.sh, "plinius-build: cross" above).
 #
 # In /usr/lib/plinius/kernel/<release>: boot.img for the boot partition (header v4, kernel only,
@@ -29,7 +33,7 @@
 pkgname=ctwo-kernel
 _kcommit=322b8e2e4073d0e3109c6b5bda09d5eaef10cf44
 pkgver=6.1.196
-pkgrel=4
+pkgrel=5
 _krelease=$pkgver-ctwo$pkgrel
 pkgdesc="Kernel for Motorola Edge 50 Ultra: android14-6.1 with linux-6.1.y and the firmware's vendor module interface (draft)"
 arch=(aarch64)
@@ -42,11 +46,15 @@ options=(!strip !debug)
 source=("plinius-kernel-$_kcommit.tar.gz::$url/archive/$_kcommit.tar.gz"
         ctwo.config
         vendor-needs.txt
-        system_dlkm-modules.load)
+        system_dlkm-modules.load
+        0001-netfilter-nf_tables-Keep-the-generation-cursor-out-o.patch
+        0002-netfilter-nfnetlink-nf_tables-only-for-CAP_NET_ADMIN.patch)
 sha256sums=('122df0ca31de82f065f41f1a0e30661c1100c68f10bb7e46ae9719c90f4ae92f'
-            '292fb71bed8c6967c5d1a9a99c797c2372d57f761272f7562df2431d4e5a0d08'
+            'f18f23c4bae5394a514b15f91d59b8343aa73494c54023dc4cce0798dc24b2f1'
             '124c9009b8a250b0c337280916eaf101651ed41744780bf5a4a5fe7bc9942c28'
-            '239ca0a8cefc2bae38d5c3f9212417fe27940547806190ab383df4282ed87bee')
+            '239ca0a8cefc2bae38d5c3f9212417fe27940547806190ab383df4282ed87bee'
+            'f34074e9e83978f3681651e5a1f0c61f7990c34baa64a7a9195dd67af93034c3'
+            'badb79900c7e1ced83a60336159563cf03e1b99d40127c0970ad697e7bb74da6')
 
 _make() {
 	make -C "$srcdir/plinius-kernel-$_kcommit" O="$srcdir/obj" ARCH=arm64 LLVM=1 \

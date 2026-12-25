@@ -85,6 +85,12 @@
 # dma_mask_bits (VIA VL805) in KABI slot 2, sdhci_host's tuning_err, ucsi_connector's lock_key,
 # i3c_device's node and the sound/core.h include of sound/pcm.h are hidden from genksyms.
 #
+# 6.1.196-5, patches 0001-0002 (no CVE, doc/security.md#nf_tables): nf_tables is built for the
+# firewalls of VPN apps. Its generation cursor lives in struct nftables_pernet instead of struct
+# net (0001), so struct net is what the vendor modules were built against, without nf_tables; the
+# helpers that read it are compiled only with nf_tables, which the vendor modules never had. Only
+# CAP_NET_ADMIN of the initial user namespace reaches nf_tables and nft_compat (0002).
+#
 # 6.1.194: sk_buff keeps vlan_present (the vendor modules have the old VLAN helpers compiled in)
 # and GRO compares the protocol on that check (CVE-2026-143201); l2cap_conn_del() cancels the
 # works, which take conn->lock since 6.1.194, before it takes the lock, and deletes the HCI
@@ -258,6 +264,27 @@ PRIVATE_TYPES = {
 }
 
 
+# Types patch 0001 changes, each with the test that shows no vendor module sees the change
+NF_TABLES_TYPES = {
+    ("include/net/net_namespace.h", "net"): "test_struct_net_is_the_one_without_nf_tables",
+    ("include/net/netfilter/nf_tables.h", "nftables_pernet"):
+        "test_vendor_modules_import_nothing_of_nf_tables",
+}
+
+# Header inlines patch 0001 changes: compiled only with nf_tables, which the vendor modules' kernel
+# (UT's config) does not build
+NF_TABLES_INLINES = {
+    ("include/net/netfilter/nf_tables.h", ("inline", "nft_gencursor_next")),
+    ("include/net/netfilter/nf_tables.h", ("inline", "nft_genmask_cur")),
+}
+
+NET_H = "include/net/net_namespace.h"
+NFT_H = "include/net/netfilter/nf_tables.h"
+# Upstream's member of struct net, there only with nf_tables
+NFT_MEMBER = ("#if defined(CONFIG_NF_TABLES) || defined(CONFIG_NF_TABLES_MODULE)\n"
+              "\tstruct netns_nftables\tnft;\n#endif\n")
+
+
 def changed_files(trees):
     orig, new, _ = trees
     return [p.relative_to(new) for p in new.rglob("*") if p.is_file()
@@ -271,7 +298,8 @@ def test_patches_change_no_type_definitions(trees):
         old = KMI.definitions((orig / rel).read_text(errors="replace"), genksyms=True)
         now = KMI.definitions((new / rel).read_text(errors="replace"), genksyms=True)
         changed += [f"{rel}: {k[0]} {k[1]}" for k in sorted(set(old) | set(now))
-                    if old.get(k) != now.get(k) and (str(rel), k[1]) not in PRIVATE_TYPES]
+                    if old.get(k) != now.get(k) and (str(rel), k[1]) not in PRIVATE_TYPES
+                    and (str(rel), k[1]) not in NF_TABLES_TYPES]
     assert not changed, f"KMI types changed by a patch: {changed}"
 
 
@@ -289,9 +317,33 @@ def test_header_inlines_change_only_in_unused_stubs(trees):
             # A new inline cannot be compiled into a vendor module built before it existed
             if key not in old:
                 continue
+            if (str(rel), key) in NF_TABLES_INLINES:
+                assert "\n# CONFIG_NF_TABLES is not set\n" in config
+                assert inside_nf_tables_block((new / rel).read_text(), key[1])
+                continue
             assert key in DISABLED_STUBS, f"{rel}: inline {key} changed, compiled into modules"
             assert f"\nCONFIG_{DISABLED_STUBS[key]}=y\n" in config, (
                 f"{key[1]}: its stub is compiled without CONFIG_{DISABLED_STUBS[key]}")
+
+
+def inside_nf_tables_block(src, name):
+    """True when the definition of the static inline name lies in an #if IS_ENABLED(CONFIG_NF_TABLES)
+    block of src (nested conditionals counted)."""
+    depth, inside = 0, None
+    for line in src.splitlines():
+        if re.match(r"\s*#\s*if", line):
+            depth += 1
+            if inside is None and line.strip() == "#if IS_ENABLED(CONFIG_NF_TABLES)":
+                inside = depth
+        elif re.match(r"\s*#\s*(else|elif)\b", line) and depth == inside:
+            inside = None
+        elif re.match(r"\s*#\s*endif\b", line):
+            if depth == inside:
+                inside = None
+            depth -= 1
+        elif re.match(rf"static inline [\w *]+\b{name}\(", line):
+            return inside is not None
+    raise AssertionError(f"no definition of {name}")
 
 
 def function(src, name):
@@ -1218,3 +1270,74 @@ def test_new_members_of_qualcomm_reached_types_keep_the_layout(trees):
     pcm = (new / "include/sound/pcm.h").read_text()
     assert re.search(r"#ifndef __GENKSYMS__\n(/\*.*\*/\n)?#include <sound/core.h>\n#endif", pcm)
 
+
+def test_struct_net_is_the_one_without_nf_tables(trees):
+    orig, new, _ = trees
+    before, after = (orig / NET_H).read_text(), (new / NET_H).read_text()
+    struct = ("struct", "net")
+    # The vendor modules' kernel built struct net without nf_tables, so without upstream's member
+    assert "\n# CONFIG_NF_TABLES is not set\n" in (KPKG / "config").read_text()
+    assert NFT_MEMBER in before
+    without = KMI.definitions(before.replace(NFT_MEMBER, ""), genksyms=True)[struct]
+    # With nf_tables on, the patched struct is that one, member for member
+    assert KMI.definitions(after, genksyms=True)[struct] == without
+    assert "netns_nftables" not in KMI.definitions(after)[struct]
+    # The member is what would have changed it
+    assert KMI.definitions(before, genksyms=True)[struct] != without
+
+
+def test_generation_cursor_lives_in_nftables_pernet(trees):
+    _, new, _ = trees
+    header = (new / NFT_H).read_text()
+    pernet = KMI.definitions(header)[("struct", "nftables_pernet")]
+    assert re.search(r"\bu8 gencursor;", pernet)
+    # Every reader and the one writer go through nft_pernet(); struct net has no cursor to read
+    for rel in (NFT_H, "net/netfilter/nf_tables_api.c", "net/netfilter/nf_tables_core.c"):
+        code = KMI.strip_comments((new / rel).read_text())
+        assert "->nft." not in code and "net->nft" not in code, rel
+    assert "nft_pernet(net)->gencursor + 1 == 1 ? 1 : 0" in header
+    assert "READ_ONCE(nft_pernet(net)->gencursor)" in header
+    assert "READ_ONCE(nft_pernet(net)->gencursor)" in (new / "net/netfilter/nf_tables_core.c").read_text()
+    commit = function((new / "net/netfilter/nf_tables_api.c").read_text(), "nf_tables_commit")
+    assert "struct nftables_pernet *nft_net = nft_pernet(net);" in commit
+    assert "nft_net->gencursor = nft_gencursor_next(net);" in commit
+    # nft_pernet() is defined before the helpers that use it, outside the nf_tables block
+    assert header.index("static inline struct nftables_pernet *nft_pernet(") < header.index(
+        "static inline unsigned int nft_gencursor_next(")
+    assert not inside_nf_tables_block(header, "nft_pernet")
+
+
+@pytest.mark.parametrize("package", ["plinius-kernel", "ctwo-kernel"])
+def test_vendor_modules_import_nothing_of_nf_tables(package):
+    # struct nftables_pernet and the nf_tables helpers reach a module only through an nf_tables
+    # symbol (all of them named nft_*, __nft_* or nf_tables_*); neither phone's vendor modules
+    # import one (their kernels had no nf_tables)
+    needs = (PKG / package / "vendor-needs.txt").read_text().splitlines()
+    imported = {line.split()[1] for line in needs if line and not line.startswith("#")}
+    assert len(imported) > 1000
+    assert not [s for s in imported if s.startswith(("nft_", "__nft_", "nf_tables_"))], package
+
+
+def test_nf_tables_answers_only_to_the_initial_namespace_admin(trees):
+    _, new, _ = trees
+    src = (new / "net/netfilter/nfnetlink.c").read_text()
+    denied = function(src, "nfnetlink_nft_denied")
+    # nf_tables and nft_compat, against the initial user namespace (netlink_capable), not the
+    # network namespace's own (netlink_net_capable, which every subsystem keeps)
+    assert "NFNL_SUBSYS_NFTABLES" in denied and "NFNL_SUBSYS_NFT_COMPAT" in denied
+    assert "!netlink_capable(skb, CAP_NET_ADMIN)" in denied
+    assert "netlink_net_capable" not in denied
+    assert "if (!netlink_net_capable(skb, CAP_NET_ADMIN)) {" in function(src, "nfnetlink_rcv")
+    # Single messages: before the subsystem is looked up or its module requested
+    single = function(src, "nfnetlink_rcv_msg")
+    check = single.index("if (nfnetlink_nft_denied(skb, NFNL_SUBSYS_ID(type)))\n\t\treturn -EPERM;")
+    assert check < single.index("replay:") < single.index("nfnetlink_get_subsys(type)")
+    # Batches: on the subsystem of the batch, before it is cloned, locked or its module requested
+    batch = function(src, "nfnetlink_rcv_batch")
+    check = batch.index("if (nfnetlink_nft_denied(skb, subsys_id))\n"
+                        "\t\treturn netlink_ack(skb, nlh, -EPERM, NULL);")
+    assert batch.index("if (subsys_id >= NFNL_SUBSYS_COUNT)") < check < batch.index("replay:")
+    assert check < batch.index("netlink_skb_clone(oskb") < batch.index("nfnl_lock(subsys_id)")
+    # Every message of a batch belongs to the batch's subsystem
+    assert re.search(r"if \(NFNL_SUBSYS_ID\(type\) != subsys_id\) \{\n\t\t\terr = -EINVAL;",
+                     batch)

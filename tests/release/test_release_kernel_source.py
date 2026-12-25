@@ -42,11 +42,18 @@ def test_both_kernels_build_from_one_source_commit():
     assert len(sums) == 1 and "SKIP" not in sums
 
 
-def test_ctwo_kernel_keeps_no_patches_the_source_has():
-    # SysV IPC in task_struct's KMI padding and sign-file without ENGINE are in the source commit
-    src, _ = sources("ctwo-kernel")
-    assert not [s for s in src if s.endswith(".patch")]
-    assert not list((PKG / "ctwo-kernel").glob("*.patch"))
+def test_ctwo_kernel_carries_only_plinius_kernel_s_patches():
+    # SysV IPC in task_struct's KMI padding and sign-file without ENGINE are in the source commit;
+    # what comes on top of it is the same for both phones, plinius-kernel's numbered patches
+    # (test_release_kernel_patches.py checks them against the source and the KMI)
+    def patches(pkg):
+        src, sums = sources(pkg)
+        return [(s, c) for s, c in zip(src, sums) if s.endswith(".patch")]
+    ours, theirs = patches("ctwo-kernel"), patches("plinius-kernel")
+    assert ours == theirs
+    assert sorted(p.name for p in (PKG / "ctwo-kernel").glob("*.patch")) == sorted(s for s, _ in ours)
+    for name, _ in ours:
+        assert (PKG / "ctwo-kernel" / name).read_bytes() == (PKG / "plinius-kernel" / name).read_bytes()
     text = (PKG / "ctwo-kernel" / "PKGBUILD").read_text()
     assert 'patch -d "plinius-kernel-$_kcommit"' in text
     assert "googlesource" not in text and "_ktree" not in text
