@@ -1,7 +1,7 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=umtp-responder
-pkgver=1.8.1.r54.0641154
+pkgver=1.8.1.r141.440d897
 pkgrel=1
 pkgdesc="Lightweight MTP responder for USB gadgets (FunctionFS), file sharing with a computer"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
@@ -17,10 +17,15 @@ license=(GPL-3.0-or-later)
 # also checks the bounds of what it writes into its replies, against off-by-one, overflow and
 # negative sizes (3e91d9b, 2c9b52b, 36efd1a), and the shared folder on a path component
 # boundary, so that a sibling folder sharing its name as a prefix is not served (da491e1).
+# It runs as root: since v2.0.0 it no longer follows a symlink out of the shared folder to
+# write, delete or rename (e219995, 7b58d4e), checks the storage's access rights in every
+# operation (0014bcf), the size of every dataset it receives (7aaff65), never sends the data of
+# another file (13fd878) and opens no pipes, sockets or devices (187db0d).
 depends=(glibc)
-makedepends=(git)
-# umtprd-1.8.1-54-g0641154: a commit hash cannot be moved later
-_commit=0641154e1a82514999369c93a8c3756bbe86c5a4
+makedepends=(git python)
+# umtprd-1.8.1-141-g440d897, the commit of v2.0.0 (not yet tagged): a commit hash cannot be
+# moved later
+_commit=440d897553a5adb2f1c46d3d5d57fc45f07840d9
 source=("git+$url.git#commit=$_commit")
 sha256sums=('SKIP')
 
@@ -28,6 +33,13 @@ build() {
 	cd uMTP-Responder
 	# The Makefile strips with -s and sets -O3; makepkg strips itself and brings its own flags
 	make CFLAGS="$CFLAGS -I./inc -Wall" LDFLAGS="$LDFLAGS -lpthread -lrt"
+}
+
+check() {
+	cd uMTP-Responder
+	# Upstream's tests: the built umtprd against a computer simulated over a fake FunctionFS
+	# (LD_PRELOAD), no USB hardware and no root needed
+	make test
 }
 
 package() {
