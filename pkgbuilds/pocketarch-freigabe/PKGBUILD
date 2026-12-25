@@ -1,7 +1,7 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=pocketarch-freigabe
-pkgver=20261224.0839
+pkgver=20261225.0826
 pkgrel=2
 pkgdesc="Approved versions of the packages the Plinius adaptations depend on"
 arch=(aarch64 x86_64)
@@ -37,7 +37,7 @@ conflicts_aarch64=(
 	"feedbackd>0.8.9-2"  # linked by pocketarch-gnome-calls
 	"fftw>3.3.11-1"  # linked by pocketarch-pipewire-audio
 	"file>5.48-1"  # linked by nfcd
-	"fmt>12.2.0-1"  # linked by pocketarch-waybar
+	"fmt>12.2.1-1"  # linked by pocketarch-waybar
 	"folks>0.15.12-2"  # linked by pocketarch-gnome-calls
 	"fontconfig>2:2.18.4-1"  # linked by pocketarch-gnome-control-center
 	"fribidi>1.0.18-1"  # linked by pocketarch-gtk3
@@ -192,14 +192,14 @@ conflicts_aarch64=(
 	"spdlog>1.17.0-2"  # linked by pocketarch-waybar
 	"sqlite>3.55.0-1"  # linked by biomd
 	"startup-notification>0.12-9"  # linked by pocketarch-mutter
-	"systemd>262.3-1"  # core list
-	"systemd-libs>262.3-1"  # linked by bluebinder
+	"systemd>263-1"  # core list
+	"systemd-libs>263-1"  # linked by bluebinder
 	"tinysparql>3.12.0-1"  # linked by pocketarch-gnome-usage
 	"udisks2>2.12.1-1"  # linked by pocketarch-gnome-control-center
 	"upower>1.91.6-1"  # linked by pocketarch-gnome-bluetooth
 	"vulkan-icd-loader>1.4.370.0-1"  # linked by pocketarch-gtk4
 	"wayland>1.26.0-1"  # linked by hybris-vulkan
-	"webkitgtk-6.0>2.54.5-1"  # linked by salutations
+	"webkitgtk-6.0>2.54.6-1"  # linked by salutations
 	"webrtc-audio-processing-1>1.3-6"  # linked by audio-hal-bridge
 	"wireplumber>0.5.21-1"  # core list
 	"xcb-util-errors>1.0.1-2"  # linked by pocketarch-phoc
