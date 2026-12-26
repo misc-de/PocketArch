@@ -2,16 +2,19 @@
 
 pkgname=audio-hal-bridge
 pkgver=0.6
-pkgrel=30
-pkgdesc="Vendor legacy audio HAL (through libhybris) as PipeWire speaker, earpiece and microphone, with callaudiod's call API, echo cancellation for voice apps, Bluetooth hands-free through the HAL and the FM tuner's sound as a source"
+pkgrel=31
+pkgdesc="Vendor legacy audio HAL (through libhybris) as PipeWire speaker, earpiece and microphone, with callaudiod's call API, echo cancellation for voice apps, Bluetooth hands-free through the HAL, the FM tuner's sound as a source and qcril's call state for Qualcomm's HAL"
 arch=(aarch64)  # needs the Android HAL through libhybris
 license=(MIT)
-depends=(libhybris pipewire wireplumber glib2 webrtc-audio-processing-1 alsa-lib)
+# libgbinder: qcril's call parameters on Qualcomm (qcril-audio.c), which its HAL needs for a call
+depends=(libhybris pipewire wireplumber glib2 webrtc-audio-processing-1 alsa-lib libgbinder)
 # The sounds of a call (call-*.wav, 16 bit stereo PCM, 48 kHz): "call end", "call busy" and "call
 # connected" of the AER sounds (sound-theme-freedesktop-plinius). PCM, as the bridge mixes them into
 # its output.
 makedepends=(android-headers)
 source=(audio-hal-bridge.c
+	qcril-audio.c
+	qcril-audio.h
 	aec.cpp
 	aec.h
 	audio-hal-bridge.service
@@ -22,7 +25,9 @@ source=(audio-hal-bridge.c
 	call-busy.wav
 	call-connected.wav
 	LICENSE)
-sha256sums=('e7ada9ab8f456f8b522ce6859cefe2305dc0cf4bd938a82e28e2d96bafcb8e45'
+sha256sums=('39b2dc58d62a66b7eadd71a1b90589780e1cb76f90bec75e7241c867916530d4'
+	'46de86a650a47da7918c083a7ee2e814c6ae49687cc71262a786eeac7f299044'
+	'47cf933269e7bab1986bee9f96ae44966b5eba456a724dcbcdcd5ae3e8ea0658'
 	'2116e3e2264ffe5f110b2146bdeb5691080fdf27220a47d8cae93f0b8f1dc207'
 	'27cc88e004e0d73e60ed2f650c397d3c9708012e21d316498572021f17fad79e'
 	'df0f5f7b5ccbee7a9b6ac1f323bebc58d0d6f7f97f943da06309183cdc4a23d7'
@@ -40,8 +45,8 @@ build() {
 		$(pkg-config --cflags webrtc-audio-processing-1)
 	# shellcheck disable=SC2046
 	${CC:-cc} $CFLAGS $CPPFLAGS -std=gnu11 -Wall -Wextra -Wno-unused-parameter \
-		-o audio-hal-bridge audio-hal-bridge.c aec.o \
-		$(pkg-config --cflags --libs libhardware libpipewire-0.3 gio-unix-2.0 webrtc-audio-processing-1 alsa) \
+		-o audio-hal-bridge audio-hal-bridge.c qcril-audio.c aec.o \
+		$(pkg-config --cflags --libs libhardware libpipewire-0.3 gio-unix-2.0 webrtc-audio-processing-1 alsa libgbinder) \
 		-lstdc++ -lpthread -lm $LDFLAGS
 }
 

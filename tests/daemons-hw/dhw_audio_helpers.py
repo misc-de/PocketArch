@@ -44,7 +44,9 @@ def harness(tmp_path_factory):
         sandboxed_source(SRC, d, [('"/dev/input', '"input'), ('"/dev/fm"', '"fm"'),
                                   ('"/usr/share/audio-hal-bridge/call-', '"call-'),
                                   # The display controller's extcon devices: in the test directory
-                                  ('"/sys/class/extcon"', '"extcon"')])
+                                  ('"/sys/class/extcon"', '"extcon"')],
+                         # qcril-audio's binder device: the harness stands in for qcril-audio
+                         allow=("/dev/binder",))
         _built["exe"] = build_harness(d, "audio", HARNESS.read_text(),
                                       flags=[f"-I{SRC.parent}", *_cflags("libpipewire-0.3", "alsa")],
                                       pkgs=("gio-unix-2.0",))

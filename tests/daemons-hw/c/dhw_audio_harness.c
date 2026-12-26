@@ -187,6 +187,22 @@ static bool fails(const char *fmt, ...)
 	return fail;
 }
 
+/* ---- qcril (qcril-audio.c, which has tests of its own): what the bridge asks of it ---- */
+static char qcril_token;
+struct qcril_audio *qcril_audio_new(const char *device, qcril_audio_set_fn set, qcril_audio_get_fn get, void *data)
+{
+	say("qcril-new %s set=%d get=%d", device, set == qcril_set_parameters, get == qcril_get_parameters);
+	return fails("qcril_new") ? NULL : (struct qcril_audio *)&qcril_token;
+}
+void qcril_audio_renew(struct qcril_audio *q)
+{
+	say("qcril-renew %s", q == (struct qcril_audio *)&qcril_token ? "ours" : "other");
+}
+void qcril_audio_free(struct qcril_audio *q)
+{
+	say("qcril-free %s", q ? "ours" : "none");
+}
+
 /* ---- Actions at events: at:<event>:<n>:<sync|async>:<command> ---- */
 
 static pthread_mutex_t event_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -376,7 +392,16 @@ static int dev_set_mic_mute(struct audio_hw_device *dev, int state)
 static int dev_set_parameters(struct audio_hw_device *dev, const char *kv)
 {
 	say("hal %s", kv);
-	return 0;
+	return fails("set_parameters") ? -EINVAL : 0;
+}
+
+/* Qualcomm's HAL answers qcril's query of isCRSsupported; anything else it does not know */
+static char *dev_get_parameters(const struct audio_hw_device *dev, const char *keys)
+{
+	say("hal-get %s", keys);
+	if (fails("get_parameters"))
+		return NULL;
+	return strdup(!strcmp(keys, "isCRSsupported") ? "isCRSsupported=0" : "");
 }
 
 static int dev_open_output_stream(struct audio_hw_device *dev, audio_io_handle_t handle, audio_devices_t devices,
@@ -442,6 +467,7 @@ static struct audio_hw_device fake_dev = {
 	.set_mode = dev_set_mode,
 	.set_mic_mute = dev_set_mic_mute,
 	.set_parameters = dev_set_parameters,
+	.get_parameters = dev_get_parameters,
 	.open_output_stream = dev_open_output_stream,
 	.close_output_stream = dev_close_output_stream,
 	.open_input_stream = dev_open_input_stream,
@@ -1414,7 +1440,7 @@ static bool unlocked_cmd(const char *cmd)
 					    "ring", "ref-reset", "active", "open-hal", "report-wired", "phones-update",
 					    "display", "display-update", "display-thread", "extcon",
 					    "process", "trigger-done", "fill", "call-end", "jingle-load", "call-signal",
-					    "mm-own", "mm-call"};
+					    "mm-own", "mm-call", "qcril-set", "qcril-get"};
 	for (size_t i = 0; i < G_N_ELEMENTS(names); i++)
 		if (!strcmp(cmd, names[i]))
 			return true;
@@ -1758,6 +1784,21 @@ static void exec_locked(char **a, const char *line)
 	} else if (!strcmp(cmd, "idle")) {
 		while (g_main_context_iteration(NULL, FALSE))
 			;
+	} else if (!strcmp(cmd, "qcril")) {
+		/* qcril:<1 or 0>: qcril-audio is there (registered with qcril) or not */
+		B->qcril = atoi(a[1]) ? (struct qcril_audio *)&qcril_token : NULL;
+	} else if (!strcmp(cmd, "qcril-set")) {
+		/* qcril-set:<pairs>: qcril's setParameters, as qcril-audio hands it to the bridge */
+		say("qcril-set ret=%d", qcril_set_parameters(B, ARG(1)));
+	} else if (!strcmp(cmd, "qcril-get")) {
+		/* qcril-get:<keys>[:nohal]: qcril's queryParameters; nohal: a HAL without get_parameters */
+		char *(*get)(const struct audio_hw_device *, const char *) = B->dev->get_parameters;
+		if (!strcmp(ARG(2), "nohal"))
+			B->dev->get_parameters = NULL;
+		char *values = qcril_get_parameters(B, ARG(1));
+		B->dev->get_parameters = get;
+		say("qcril-get %s", values ? values : "(null)");
+		free(values);
 	} else if (!strcmp(cmd, "fire")) {
 		if (main_mode) {
 			g_main_context_invoke(NULL, fire_timeout, GUINT_TO_POINTER(atoi(a[1])));

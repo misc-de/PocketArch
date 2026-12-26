@@ -75,6 +75,7 @@ struct audio_hw_device {
 	int (*set_mode)(struct audio_hw_device *dev, audio_mode_t mode);
 	int (*set_mic_mute)(struct audio_hw_device *dev, int state);
 	int (*set_parameters)(struct audio_hw_device *dev, const char *kv_pairs);
+	char *(*get_parameters)(const struct audio_hw_device *dev, const char *keys);
 	int (*open_output_stream)(struct audio_hw_device *dev, audio_io_handle_t handle, audio_devices_t devices,
 				  audio_output_flags_t flags, struct audio_config *config,
 				  struct audio_stream_out **stream_out, const char *address);

@@ -370,6 +370,13 @@ only has to be in call mode and routed. `audio-hal-bridge` serves callaudiod's D
 (`org.mobian_project.CallAudio`: `SelectMode`, `EnableSpeaker`, `MuteMic`), which GNOME Calls uses;
 `pocketarch-base` makes every activation of that name start the bridge.
 
+- On Qualcomm the HAL (AudioReach) also has to know the call's state: without it a call connects
+  but stays silent both ways. qcril sends it as parameters (`vsid=…;call_state=2` when a call
+  becomes active, `call_state=1` when it ends) to whoever registers with
+  `vendor.qti.hardware.radio.am.IQcRilAudio/slotN`, on Android QtiTelephony. The bridge registers
+  there itself (`qcril-audio.c`) and hands them to its HAL; it looks for qcril for two minutes after
+  its start, again whenever a call starts to ring or call mode begins, and after qcril went away
+  until it is back.
 - The call volume is MediaTek's speech downlink gain (`set_voice_volume`), 7 steps, stored in
   `~/.local/state/audio-hal-bridge/call-volume` (step 6 by default). During a call the volume keys
   change it a whole step at a time.

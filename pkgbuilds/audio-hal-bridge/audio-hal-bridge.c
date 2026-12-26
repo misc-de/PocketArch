@@ -27,17 +27,23 @@
 //
 // Calls: the bridge serves the D-Bus API of callaudiod (org.mobian_project.CallAudio), which
 // GNOME Calls uses. The modem's voice runs inside the device between modem and codec; the HAL
-// only has to be in call mode and routed to earpiece, speaker or headset. When a call ends
-// (SelectMode(0) after call mode; GNOME Calls asks for call mode only once a mobile call is
-// active or dialling) a short sound plays where the call was: the bridge stays in call mode on
-// the call's route (earpiece, speaker, or a Bluetooth headset over SCO, whose hands-free link
-// stays meanwhile), mixes the sound (/usr/share/audio-hal-bridge/call-end.wav) into its output
-// as loud as the call, and only then goes to normal mode. Not with feedbackd's profile "silent";
-// a call that starts meanwhile cuts it short. The reply to SelectMode does not wait for it.
+// only has to be in call mode and routed to earpiece, speaker or headset (and on Qualcomm know the
+// call's state, see below). When a call ends (SelectMode(0) after call mode; GNOME Calls asks for
+// call mode only once a mobile call is active or dialling) a short sound plays where the call
+// was: the bridge stays in call mode on the call's route (earpiece, speaker, or a Bluetooth
+// headset over SCO, whose hands-free link stays meanwhile), mixes the sound
+// (/usr/share/audio-hal-bridge/call-end.wav) into its output as loud as the call, and only then
+// goes to normal mode. Not with feedbackd's profile "silent"; a call that starts meanwhile cuts
+// it short. The reply to SelectMode does not wait for it.
 // What SelectMode does not tell comes from the calls' own signals (org.freedesktop.ModemManager1
 // .Call, ofono2mm): an outgoing call the other side refused or was busy for ends with the busy
 // tone instead (call-busy.wav, twice), and when the other side answers, a short sound says so
 // (call-connected.wav), on top of the call.
+// Qualcomm's HAL (AudioReach) opens the voice path of a call only when it gets the call's state
+// as parameters, vsid= and call_state=, which come from qcril over binder: the bridge registers
+// with qcril as Android's QtiTelephony does and hands them to its HAL (qcril-audio.c). It
+// registers anew whenever a call starts to ring or call mode begins: qcril takes one interface per
+// slot, and another process (a second bridge while sessions change) may have taken it meanwhile.
 //
 // Conversations in apps (VoIP, SIP, a voice chat in the browser): while the microphone feeds a
 // stream with the role "Communication" or "Phone", or a stream of a process that plays at the
@@ -130,6 +136,7 @@
 #include <spa/utils/ringbuffer.h>
 
 #include "aec.h"
+#include "qcril-audio.h"
 
 #define RATE 48000
 #define RING_SIZE (1u << 16) /* bytes, a power of two */
@@ -399,9 +406,12 @@ struct bridge {
 	bool call_ending;
 	unsigned call_end_gen;
 	guint call_end_timeout;
+	/* qcril's call parameters for the HAL (Qualcomm), main loop; NULL without a binder */
+	struct qcril_audio *qcril;
 };
 
 static void route(struct bridge *b);
+static gboolean on_qcril_renew(gpointer data);
 
 /* The playback thread hands the end of the jingle to the main loop */
 struct jingle_played {
@@ -2552,6 +2562,8 @@ static gboolean bt_update(gpointer data)
 		if (b->ring_gap)
 			g_source_remove(b->ring_gap);
 		b->ring_gap = 0;
+		if (!b->ringing && b->qcril)
+			g_idle_add(on_qcril_renew, b);
 		b->ringing = true;
 		atomic_store(&b->quiet_ms, 0); /* the ringtone is heard */
 	} else if (b->ringing && !b->ring_gap) {
@@ -2853,12 +2865,42 @@ static void call_audio_changed(struct bridge *b)
 				      g_variant_new("(sa{sv}as)", "org.mobian_project.CallAudio", &changed, NULL), NULL);
 }
 
+/* qcril's call parameters (qcril-audio.c), such as vsid=...;call_state=2 when a call becomes
+ * active: the HAL takes them as Android's AudioManager.setParameters() hands them on */
+static int qcril_set_parameters(void *data, const char *kv_pairs)
+{
+	struct bridge *b = data;
+	pthread_mutex_lock(&b->route_lock);
+	int ret = b->dev->set_parameters(b->dev, kv_pairs);
+	pthread_mutex_unlock(&b->route_lock);
+	return ret;
+}
+
+static char *qcril_get_parameters(void *data, const char *keys)
+{
+	struct bridge *b = data;
+	pthread_mutex_lock(&b->route_lock);
+	char *values = b->dev->get_parameters ? b->dev->get_parameters(b->dev, keys) : NULL;
+	pthread_mutex_unlock(&b->route_lock);
+	return values;
+}
+
+/* A call starts: with qcril again, in the main loop and outside every lock (a binder call) */
+static gboolean on_qcril_renew(gpointer data)
+{
+	struct bridge *b = data;
+	qcril_audio_renew(b->qcril);
+	return G_SOURCE_REMOVE;
+}
+
 /* Call mode on or off. Call with route_lock held. */
 static void select_mode(struct bridge *b, bool call)
 {
 	bool was_call = b->call;
 	b->call = call;
 	b->call_speaker = false;
+	if (call && !was_call && b->qcril)
+		g_idle_add(on_qcril_renew, b);
 	b->dev->set_mode(b->dev, b->call ? AUDIO_MODE_IN_CALL : AUDIO_MODE_NORMAL);
 	if (was_call && !b->call)
 		reopen_input(b);
@@ -3221,9 +3263,13 @@ int main(int argc, char *argv[])
 	guint owner = g_bus_own_name(G_BUS_TYPE_SESSION, "org.mobian_project.CallAudio", G_BUS_NAME_OWNER_FLAGS_NONE,
 				     on_session_bus, NULL, NULL, &b, NULL);
 	g_bus_get(G_BUS_TYPE_SYSTEM, NULL, on_system_bus, &b);
+	/* Qualcomm: the calls' state for the HAL, from qcril */
+	b.qcril = qcril_audio_new("/dev/binder", qcril_set_parameters, qcril_get_parameters, &b);
 	g_unix_signal_add(SIGINT, on_quit_signal, &b);
 	g_unix_signal_add(SIGTERM, on_quit_signal, &b);
 	g_main_loop_run(b.main_loop);
+	qcril_audio_free(b.qcril);
+	b.qcril = NULL;
 	g_bus_unown_name(owner);
 	g_clear_object(&b.system_bus);
 	/* The headset back in its profile, the HAL off Bluetooth */

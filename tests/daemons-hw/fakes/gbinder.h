@@ -440,6 +440,10 @@ static gulong gbinder_servicemanager_add_presence_handler(GBinderServiceManager 
 }
 static void gbinder_local_object_set_stability(GBinderLocalObject *o, int stability) {}
 static void gbinder_local_object_unref(GBinderLocalObject *o) {}
+static void gbinder_local_object_drop(GBinderLocalObject *o)
+{
+	fake_gb_logf("drop\n");
+}
 static GBinderRemoteObject *gbinder_remote_object_ref(GBinderRemoteObject *o)
 {
 	return o;

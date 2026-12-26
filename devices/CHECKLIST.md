@@ -252,6 +252,10 @@ from `wifi-calling-bridge`), which is the proof.
   Restart oFono once IMS runs over the Wi-Fi: the `nicmd` from boot then brings up no new
   connection over it, and IMS stays away on LTE as well, until `nicmd` starts anew
   (`ctwo-nicmd-renew`, [wifi-calling.md](../doc/wifi-calling.md#nicmd-and-a-new-start-of-ofono)).
+  Call audio: Qualcomm's AudioReach HAL opens the voice path of a call only when it is told the
+  call's state (`vsid`, `call_state`), which qcril sends to whoever registers with
+  `vendor.qti.hardware.radio.am.IQcRilAudio/slotN`; `audio-hal-bridge` does (`qcril-audio.c`).
+  **Seen:** on the Ultra a call connected without it, silent both ways.
 - **Emergency calls:** over IMS and over the circuit-switched network, also without a SIM, and
   Advanced Mobile Location ([emergency-calls.md](../doc/emergency-calls.md)).
 - **Other calls and messages:** call audio on the earpiece (`callaudiod`), busy tone, call
