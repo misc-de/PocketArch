@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-charge
 pkgver=0.3
-pkgrel=1
+pkgrel=2
 pkgdesc="Battery charging options: stop at 80 %, fast charging, reverse wireless charging (Volla Phone Plinius, Motorola Edge 50 Ultra)"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 license=(MIT)

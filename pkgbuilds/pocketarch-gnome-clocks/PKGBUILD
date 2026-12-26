@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-gnome-clocks
 pkgver=51.0
-pkgrel=3
+pkgrel=4
 pkgdesc="GNOME Clocks whose alarms ring without the app opened and wake the phone from suspend, set also by the voice assistant"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 url="https://apps.gnome.org/Clocks"

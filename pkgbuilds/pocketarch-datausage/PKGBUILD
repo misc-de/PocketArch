@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-datausage
 pkgver=0.1
-pkgrel=4
+pkgrel=5
 pkgdesc="Mobile data usage per SIM card, billing period and app, with a data warning and a data limit that pauses mobile data"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 license=(MIT GPL-2.0-only)

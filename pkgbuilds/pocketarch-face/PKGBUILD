@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-face
 pkgver=0.3
-pkgrel=16
+pkgrel=17
 pkgdesc="Face recognition for unlocking the phone (YuNet, Face Mesh, SFace), on the NPU of the Plinius, elsewhere on the CPU"
 arch=(aarch64 x86_64)  # x86_64 only the probe without the camera, for tests with saved frames
 license=(MIT Apache-2.0)  # own code and YuNet MIT; Face Mesh (MediaPipe) and SFace Apache-2.0

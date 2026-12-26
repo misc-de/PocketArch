@@ -3,7 +3,7 @@
 
 pkgname=pocketarch-gnome-user-share
 pkgver=48.3
-pkgrel=3
+pkgrel=4
 pkgdesc="GNOME's user-level file sharing (the Public folder over WebDAV), only for computers on local networks"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 url="https://gitlab.gnome.org/GNOME/gnome-user-share"

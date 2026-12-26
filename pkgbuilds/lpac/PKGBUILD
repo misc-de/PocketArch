@@ -3,7 +3,7 @@
 
 pkgname=lpac
 pkgver=2.3.0.r122.2b8cfbc
-pkgrel=2
+pkgrel=3
 pkgdesc="eUICC local profile assistant (eSIM profiles), with an APDU backend through oFono"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 url="https://github.com/estkme-group/lpac"

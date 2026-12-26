@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-appaccess
 pkgver=0.2
-pkgrel=16
+pkgrel=17
 pkgdesc="Per app: cameras, FIDO keys, network, microphone, SMS and calls allowed, refused or asked for, with the attempts counted (cgroup BPF, WirePlumber, ofono2mm), for GNOME Settings"
 arch=(aarch64 x86_64)
 # The daemon and the agent are MIT; the BPF programs are GPL-2.0-only (the kernel's helpers ask for it)

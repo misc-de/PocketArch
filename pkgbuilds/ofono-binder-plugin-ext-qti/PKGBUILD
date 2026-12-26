@@ -2,7 +2,7 @@
 
 pkgname=ofono-binder-plugin-ext-qti
 pkgver=0.0.1.20261220
-pkgrel=2
+pkgrel=3
 pkgdesc="Qualcomm extension for ofono-binder-plugin: IMS registration, VoLTE calls and SMS over IMS through qcril's IImsRadio (HIDL and AIDL)"
 arch=(aarch64)
 url="https://gitlab.com/ubports/development/core/hybris-support/ofono-binder-plugin-ext-qti"

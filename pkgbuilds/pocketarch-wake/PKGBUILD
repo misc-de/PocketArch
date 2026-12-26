@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-wake
 pkgver=0.7
-pkgrel=1
+pkgrel=2
 pkgdesc="Wake the screen by a double tap on it or by picking the phone up, brighten it or end the always-on display when picked up, glove mode of the touch screen (Volla Phone Plinius, double tap also Motorola Edge 50 Ultra)"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 license=(MIT)
