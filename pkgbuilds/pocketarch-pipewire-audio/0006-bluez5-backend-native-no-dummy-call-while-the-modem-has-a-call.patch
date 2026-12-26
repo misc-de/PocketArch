@@ -1,0 +1,95 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 14:30:00 +0100
+Subject: [PATCH] bluez5: backend-native: no dummy call while the modem has a
+ call
+
+When the SCO link comes up, the hands-free gateway announces a dummy
+call (+CIEV: 2,1) so that headsets play the audio; it ends the dummy
+when SCO is released. With in-band ringing the link comes up while a
+call rings: the headset then had a call in progress and a ringing one,
+and its button hung up (AT+CHUP) instead of answering (ATA). Seen with
+a headset on a phone whose SCO runs through the audio DSP.
+
+No dummy call while the modem has a call, ringing, dialing or in
+progress: the headset has the real call indicators then. A dummy call
+announced before the modem's call is ended for the headset before it
+hears of the ringing call, and is no longer one once the real call is
+in progress, so that releasing SCO does not end that call for the
+headset.
+---
+ spa/plugins/bluez5/backend-native.c | 40 +++++++++++++++++++++++++++--
+ 1 file changed, 38 insertions(+), 2 deletions(-)
+
+diff --git a/spa/plugins/bluez5/backend-native.c b/spa/plugins/bluez5/backend-native.c
+index d15e940..086dd65 100644
+--- a/spa/plugins/bluez5/backend-native.c
++++ b/spa/plugins/bluez5/backend-native.c
+@@ -1085,6 +1085,36 @@ static void process_hfp_hf_indicator(struct rfcomm *rfcomm, unsigned int indicat
+ 	}
+ }
+ 
++/*
++ * A call of the modem: ringing, dialing or in progress. While there is one,
++ * SCO audio announces no dummy call: the headset already has the real call
++ * indicators, and with in-band ringing the SCO link comes up while the call
++ * rings. A dummy "+CIEV: 2,1" then told the headset a call was in progress,
++ * and its button hung up (AT+CHUP) instead of answering (ATA).
++ */
++static bool modem_has_call(struct impl *backend)
++{
++	return backend->modem.active_call || backend->modem.call_setup != CIND_CALLSETUP_NONE;
++}
++
++/*
++ * A real call replaces a dummy call already announced: the headset is told
++ * the dummy has ended before it hears of the ringing call, and once the
++ * real call is in progress, releasing SCO no longer ends it for the headset.
++ */
++static void rfcomm_hfp_ag_drop_dummy_calls(struct impl *backend)
++{
++	struct rfcomm *rfcomm;
++
++	spa_list_for_each(rfcomm, &backend->rfcomm_list, link) {
++		if (rfcomm->profile != SPA_BT_PROFILE_HFP_HF || !rfcomm->cind_call_active)
++			continue;
++		rfcomm->cind_call_active = false;
++		if (rfcomm->cind_call_notify && !backend->modem.active_call)
++			rfcomm_send_reply(rfcomm, "+CIEV: 2,0");
++	}
++}
++
+ static void rfcomm_hfp_ag_set_cind(struct rfcomm *rfcomm, bool call_active)
+ {
+ 	if (rfcomm->profile != SPA_BT_PROFILE_HFP_HF)
+@@ -2917,8 +2947,10 @@ static int sco_acquire_cb(void *data, bool optional)
+ 
+ #ifdef HAVE_BLUEZ_5_BACKEND_HFP_NATIVE
+ 	/* Not for voice recognition: in a call the headset's button would hang up
+-	 * (AT+CHUP) instead of ending voice recognition (AT+BVRA=0) */
+-	if (!td->rfcomm->device->disable_dummy_call && !td->rfcomm->voice_recognition)
++	 * (AT+CHUP) instead of ending voice recognition (AT+BVRA=0). Nor while
++	 * the modem has a call: the headset knows of that one */
++	if (!td->rfcomm->device->disable_dummy_call && !td->rfcomm->voice_recognition &&
++	    !modem_has_call(backend))
+ 		rfcomm_hfp_ag_set_cind(td->rfcomm, true);
+ #endif
+ 
+@@ -4094,6 +4126,8 @@ static void set_call_active(bool active, void *user_data)
+ 
+ 	if (backend->modem.active_call != active) {
+ 		backend->modem.active_call = active;
++		if (active)
++			rfcomm_hfp_ag_drop_dummy_calls(backend);
+ 		send_ciev_for_each_rfcomm(backend, CIND_CALL, active);
+ 	}
+ }
+@@ -4104,6 +4138,8 @@ static void set_call_setup(enum call_setup value, void *user_data)
+ 	enum call_setup old = backend->modem.call_setup;
+ 
+ 	if (backend->modem.call_setup != value) {
++		if (value != CIND_CALLSETUP_NONE)
++			rfcomm_hfp_ag_drop_dummy_calls(backend);
+ 		backend->modem.call_setup = value;
+ 		send_ciev_for_each_rfcomm(backend, CIND_CALLSETUP, value);
+ 	}

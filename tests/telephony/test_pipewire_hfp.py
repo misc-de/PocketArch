@@ -10,6 +10,11 @@
 # A headset's AT+BVRA=1 (patch 0004) came after the checks for a modem and its network: without
 # them it got ERROR and the voice assistant never heard of it. The gateway's AT command parser
 # runs in hfp_bvra_harness against fake_assistant.py, with and without modem and network.
+#
+# A headset that rings in-band (patch 0003) gets the SCO link while the call rings. The gateway
+# announced a dummy call for it (+CIEV: 2,1), so the headset had a call in progress besides the
+# ringing one, and its button hung up (AT+CHUP) instead of answering (patch 0006). The dummy
+# call next to the modem's calls runs in hfp_dummy_call_harness.
 
 import json
 import shutil
@@ -71,6 +76,12 @@ def harness(tree, tmp_path_factory):
 @pytest.fixture(scope="module")
 def bvra(tree, tmp_path_factory):
     return build(tree, tmp_path_factory.mktemp("hfp-bvra"), "hfp_bvra_harness",
+                 ("dbus-1", "ModemManager", "bluez"))
+
+
+@pytest.fixture(scope="module")
+def dummy(tree, tmp_path_factory):
+    return build(tree, tmp_path_factory.mktemp("hfp-dummy"), "hfp_dummy_call_harness",
                  ("dbus-1", "ModemManager", "bluez"))
 
 
@@ -263,3 +274,68 @@ def test_enhanced_voice_recognition_is_left_to_the_parser(bvra, tmp_path):
     replies, heard = headset(bvra, tmp_path, True, True, "AT+BVRA=2")
     assert replies["AT+BVRA=2"] == "unhandled"
     assert heard == []
+
+
+# --- the dummy call (patch 0006) ---
+
+CALL_ON, CALL_OFF = "+CIEV: 2,1", "+CIEV: 2,0"
+INCOMING, DIALING, NO_SETUP = "+CIEV: 3,1", "+CIEV: 3,2", "+CIEV: 3,0"
+
+
+def events(dummy, *evs):
+    """What the headset is sent per event, in order: [(event, [reply, ...]), ...]."""
+    r = subprocess.run([str(dummy), *evs], capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, r.stderr
+    out = []
+    for line in r.stdout.splitlines():
+        event, replies = line.split(" -> ", 1)
+        out.append((event, replies.split("|") if replies else []))
+    assert [e for e, _ in out] == list(evs)
+    return out
+
+
+def test_audio_without_a_call_announces_the_dummy_call(dummy):
+    """As before: SCO for audio of its own (the assistant aside) is a call to the headset, so that
+    it plays it, and ends with it."""
+    assert events(dummy, "acquire", "release") == [("acquire", [CALL_ON]), ("release", [CALL_OFF])]
+
+
+def test_a_call_ringing_in_band_gets_no_dummy_call(dummy):
+    """The ringtone's SCO link comes up while the call rings: the headset hears of the ringing call
+    only, so its button answers (ATA); answered, the real call is in progress until it ends."""
+    out = events(dummy, "setup=1", "acquire", "ring", "active=1", "setup=0", "active=0", "release")
+    assert out == [
+        ("setup=1", [INCOMING]),      # the first RING waits for the audio (patch 0003)
+        ("acquire", []),
+        ("ring", ["RING"]),
+        ("active=1", [CALL_ON]),
+        ("setup=0", [NO_SETUP]),
+        ("active=0", [CALL_OFF]),
+        ("release", []),
+    ]
+
+
+def test_no_dummy_call_while_a_call_is_in_progress_or_dialing(dummy):
+    out = events(dummy, "setup=2", "active=1", "setup=0", "acquire", "release", "active=0")
+    assert out == [("setup=2", [DIALING]), ("active=1", [CALL_ON]), ("setup=0", [NO_SETUP]),
+                   ("acquire", []), ("release", []), ("active=0", [CALL_OFF])]
+
+
+@pytest.mark.parametrize("setup,indicator", [(1, INCOMING), (2, DIALING)], ids=["incoming", "dialing"])
+def test_a_dummy_call_gives_way_to_the_modems_call(dummy, setup, indicator):
+    """SCO already up (the assistant's microphone, an app) when a call starts: the headset is told
+    the dummy has ended before it hears of the call, and releasing SCO later does not end the
+    real call for it."""
+    out = events(dummy, "acquire", f"setup={setup}", "active=1", "setup=0", "release", "active=0")
+    assert out[0] == ("acquire", [CALL_ON])
+    assert out[1][1][:2] == [CALL_OFF, indicator]
+    assert out[2:] == [("active=1", [CALL_ON]), ("setup=0", [NO_SETUP]), ("release", []),
+                       ("active=0", [CALL_OFF])]
+
+
+def test_a_dummy_call_becomes_the_call_in_progress(dummy):
+    """A call in progress without a setup before (the modem reported it at once): the dummy is
+    the real call now, and releasing SCO leaves that call."""
+    out = events(dummy, "acquire", "active=1", "release", "active=0")
+    assert out == [("acquire", [CALL_ON]), ("active=1", [CALL_ON]), ("release", []),
+                   ("active=0", [CALL_OFF])]

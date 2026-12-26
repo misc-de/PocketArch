@@ -400,6 +400,12 @@ a silent stream and reopens both HAL streams on the SCO devices (`bt_wbs=on` for
 in-band. WirePlumber's own switch to the headset profile is off, and playback meant for the headset
 while it is in hands-free goes to the bridge (`sco-to-hal.lua`).
 
+No dummy call while the modem has one: PipeWire's gateway announces a call (`+CIEV: 2,1`) whenever
+the SCO link comes up, so that headsets play the audio. With in-band ringing the link comes up while
+the call rings, and the headset's button then hung up (`AT+CHUP`) instead of answering. Patch 0006 of
+`pocketarch-pipewire-audio` leaves that dummy out while a call rings, is dialed or runs, and a dummy
+already announced gives way to the real call.
+
 A headset keeps a volume of its own for hands-free (`AT+VGS`), apart from its music volume. While the
 bridge carries its voice, that volume is the call channel ("Calls" among the sliders next to the
 volume keys): the headset takes the slider when hands-free starts and with every change of it, and

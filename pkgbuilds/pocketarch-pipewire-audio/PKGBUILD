@@ -3,7 +3,7 @@
 pkgname=pocketarch-pipewire-audio
 pkgver=1.6.12
 _archrel=1
-pkgrel=11
+pkgrel=12
 epoch=1
 pkgdesc="Arch's pipewire-audio, with a Bluetooth plugin whose hands-free gateway knows the modem"
 arch=(aarch64)
@@ -18,9 +18,10 @@ license=(MIT)
 # ModemManager, patch 0001 (call index from 1 in +CLCC; a car drops a call with index 0,
 # found by furios_audio), patch 0002 (an AT+CHUP is answered when the call ends first),
 # patch 0003 (in-band ringing for headsets and headphones: no second ring tone of their own),
-# patch 0004 (voice recognition: a headset's long press starts the voice assistant) and
+# patch 0004 (voice recognition: a headset's long press starts the voice assistant),
 # patch 0005 (a failed modem, the empty slot of a dual-SIM phone, is never taken; the slot with
-# the SIM is once it is ready, seconds after the gateway started).
+# the SIM is once it is ready, seconds after the gateway started) and patch 0006 (no dummy call
+# while the modem has a call: a headset's button answers a call that rings in-band).
 # Only the plugin is built: the rest of PipeWire stays Arch's.
 # The Arch package comes from the ALARM mirror, which keeps only the current release: when
 # PipeWire is updated there, pkgver/_archrel/_commit and the checksums follow.
@@ -42,7 +43,8 @@ source=("pipewire::git+https://gitlab.freedesktop.org/pipewire/pipewire.git#comm
         0002-bluez5-modemmanager-answer-the-AT-command-when-its-call-goes-away.patch
         0003-bluez5-backend-native-in-band-ringing-for-headsets-and-headphones.patch
         0004-bluez5-backend-native-voice-recognition-for-the-voice-assistant.patch
-        0005-bluez5-modemmanager-never-take-a-failed-modem.patch)
+        0005-bluez5-modemmanager-never-take-a-failed-modem.patch
+        0006-bluez5-backend-native-no-dummy-call-while-the-modem-has-a-call.patch)
 noextract=("$_archpkg")
 sha256sums=('SKIP'
             '0c0108e7ec05458223d960c2a53b574a8c1607f00a472eaefaf81d24dbfdec47'
@@ -50,7 +52,8 @@ sha256sums=('SKIP'
             '09c67dd766b53fc1e393fa6bb11a20dff97b8948d7158f9ba96c2a3c2fb5f158'
             '1afc45dd504165482e32dcc9707e6ad5999463d084ff8c080d0f1d638a4a6745'
             '55d2e07de48f2e03de69b36ba05beac3bf35f23000e2b674d2367b7b39846eb2'
-            '6dce7aecc15f7452854d75070ae5eb1d87d7511f8d4bb5d19cfeb65474b91b44')
+            '6dce7aecc15f7452854d75070ae5eb1d87d7511f8d4bb5d19cfeb65474b91b44'
+            'c0189ba04f8103bf9859d2dd542d9ec14d9f930db14447aee8b79c98ed5da64e')
 
 prepare() {
 	cd pipewire
@@ -68,6 +71,9 @@ prepare() {
 	# no network for headsets and cars, their call commands got ERROR. At boot both slots are FAILED
 	# for a moment: the modems are listed again when one leaves that state
 	patch -Np1 -i ../0005-bluez5-modemmanager-never-take-a-failed-modem.patch
+	# A headset's button hung up a call that rang in-band (AT+CHUP instead of ATA): the SCO link
+	# for the ringtone had announced a dummy call in progress
+	patch -Np1 -i ../0006-bluez5-backend-native-no-dummy-call-while-the-modem-has-a-call.patch
 }
 
 build() {
