@@ -171,6 +171,12 @@ asks for the user's PIN. lpac gets the GSMA CI roots and the system's CAs, so it
 - **Voice over SCO** never crosses HCI on this chip: it reaches the application processor as the ALSA
   device BTCVSD, and only the audio HAL codes it. Headset microphones and calls therefore go through
   `audio-hal-bridge` (see [Audio](#bluetooth-headsets)).
+- On the Motorola Edge 50 Ultra SCO voice runs through the audio DSP, which reaches the Bluetooth
+  chip over SLIMbus. Qualcomm's HAL never answers SCO data sent over HCI: bluebinder then waited
+  for the reply at full load until the controller's link timed out, and all of Bluetooth stopped.
+  So PipeWire moves no SCO data there (`bluez5.hw-offload-sco`); it opens the link with the vendor
+  data path (`bluez5.hw-offload-datapath = 1`), which needs the kernel's codec offload, switched
+  on by bluetoothd (`--kernel=…,a6695ace-…`, `ctwo-device`).
 - `mpris-proxy` runs in the session, so play, pause and next from a car or headset reach the players.
 
 ### LE Audio and Auracast
@@ -405,6 +411,17 @@ the SCO link comes up, so that headsets play the audio. With in-band ringing the
 the call rings, and the headset's button then hung up (`AT+CHUP`) instead of answering. Patch 0006 of
 `pocketarch-pipewire-audio` leaves that dummy out while a call rings, is dialed or runs, and a dummy
 already announced gives way to the real call.
+
+On the Motorola Edge 50 Ultra the HAL plays and records the headset's voice through the audio DSP
+(see [Bluetooth](#bluetooth)). PipeWire opens the SCO link only while the device's
+`bluetoothOffloadActive` is set; WirePlumber's own hook for that never fires (its loopback nodes
+keep the Bluetooth nodes' names), so `ctwo/sco-offload.lua` sets it while the headset's hands-free
+nodes run. Qualcomm's HAL also needs the SCO devices connected (`connect=` on the HAL for
+`OUT_BLUETOOTH_SCO` and `IN_BLUETOOTH_SCO_HEADSET`, "BT device 7 not connected" without it), which
+the bridge sends when hands-free starts and undoes when it ends. WirePlumber's loopback for the
+headset's microphone records from the bridge's headset input: the bridge knows it by its link
+group in the node's full properties (the registry leaves it out), so it is no recording that keeps
+the headset in hands-free after a call.
 
 A headset keeps a volume of its own for hands-free (`AT+VGS`), apart from its music volume. While the
 bridge carries its voice, that volume is the call channel ("Calls" among the sliders next to the

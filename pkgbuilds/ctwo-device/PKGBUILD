@@ -2,7 +2,7 @@
 
 pkgname=ctwo-device
 pkgver=0.1
-pkgrel=28
+pkgrel=29
 pkgdesc="Device configuration for Motorola Edge 50 Ultra (ctwo): binder, vendor nodes, display, boot chain check"
 arch=(aarch64)
 license=(MIT)
@@ -29,11 +29,15 @@ license=(MIT)
 #   netd's interface for Qualcomm's modem data service
 # pocketarch-crypt: the password prompt of the encryption in the Halium ramdisk takes the files and
 #   steps of this phone (crypt-files, crypt-prepare) from 0.13-30 on
+# audio-hal-bridge, pocketarch-pipewire-audio: calls on a Bluetooth headset through the audio DSP
+#   (50-ctwo-audio.conf) need the bridge to connect the HAL's SCO devices (from 0.6-32) and the
+#   hands-free gateway without a dummy call while the modem has a call (from 1:1.6.12-12)
 depends=('pocketarch-base>=0.1' 'pocketarch-bootcheck>=0.2' hybris-gbm 'pocketarch-backlight-wake>=0.5-7' 'pocketarch-powerhint>=0.2'
 	'pocketarch-phoc>=0.59.0-39' 'libhybris>=0.1.0.20260624-12' 'pocketarch-torch>=0.5-9'
 	'pocketarch-phosh>=0.59.0-92' 'pocketarch-face>=0.3-16' sm8635-xtra 'pocketarch-charge>=0.3'
 	'pocketarch-wake>=0.7' glib2 libgbinder systemd-libs sensor-proxy-bridge
-	ofono-binder-plugin-ext-qti 'wifi-calling-bridge>=0.1-5' 'pocketarch-crypt>=0.13-30')
+	ofono-binder-plugin-ext-qti 'wifi-calling-bridge>=0.1-5' 'pocketarch-crypt>=0.13-30'
+	'audio-hal-bridge>=0.6-32' 'pocketarch-pipewire-audio>=1:1.6.12-12')
 # The users of its ueventd.rc (aid_system and the others), for health-hal-bridge and the like
 provides=(pocketarch-android-users)
 # One device package per phone: both bring /etc/gbinder.d, phoc.ini and the panel data. Never the
@@ -90,6 +94,8 @@ source=(
 	crypt-files
 	crypt-prepare
 	60-ctwo-wifi-direct.conf
+	ctwo-sco-offload.lua
+	ctwo-bluetooth-offload.conf
 	LICENSE
 )
 sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
@@ -109,7 +115,7 @@ sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
             'fe5d01a1301c581cb2c3274a4b41d3692cbec53fe6e25bcb48faf9500406e2bc'
             '294b22e74f3bfce423a7e989d4db695acdb74e7294d14019503b6ed55f2da22b'
             '2ca71797cd4ddab06735437fd2baf2b1635632a5c5107cdbf32d9a8f582b2c79'
-            'cd785ff25de82e1a3a94e934cf5ca7d506659b1b19a195b5bce77c2809279dcd'
+            'bfeada660accbe09f90bcfd329367216ac25f148c57f9d0d63418654a34c4357'
             'e414d8eab15357bd0ab275ab5e7917a0dac7609fe676a16283b3dddbdb4cae1d'
             '860c861a3deec547c971bc2396ca8b4c5654d0812b586f060a340598e097028f'
             'a5f7c7fd60e5e75c8e7340f89e4ca020a3286be0d574107ad59cd146f0f92d15'
@@ -140,6 +146,8 @@ sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
             '3a9096eca275715bb4bdf7e3a817ac0d31efb99b888c61c1b4b9a1ffba0e6898'
             'f067a16aefa24d88df1986d66865daff86cebd2ab00f713593c2ae8a6e55518f'
             'd3b00869d30f77463262e47f28c02506f34008d367cf932ead610cd04882d8dc'
+            '025f84c1375259a0630d1463cb9d60ae62154791f4c8fb8d6aad0925eba6b462'
+            '21557a2a107c10983022637fb36d37196a32ee5b4fea9d9e73ca621228512f9b'
             '1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 build() {
@@ -241,6 +249,11 @@ package() {
 	# Speaker, earpiece and microphone through audio-hal-bridge, the raw sound card hidden
 	# (50-ctwo-audio.conf); the bridge loads Qualcomm's HAL once the system heap is open (60-ctwo.rules)
 	install -Dm644 50-ctwo-audio.conf -t "$pkgdir/usr/share/wireplumber/wireplumber.conf.d"
+	# A Bluetooth headset's voice through the audio DSP: the hook that lets PipeWire open the SCO
+	# link (ctwo-sco-offload.lua), the kernel's codec offload for it (ctwo-bluetooth-offload.conf)
+	install -Dm644 ctwo-sco-offload.lua "$pkgdir/usr/share/wireplumber/scripts/ctwo/sco-offload.lua"
+	install -Dm644 ctwo-bluetooth-offload.conf \
+		"$pkgdir/usr/lib/systemd/system/bluetooth.service.d/60-ctwo-sco-offload.conf"
 	# The torch through the flash driver's channel and switch LEDs (ctwo-torch.conf)
 	install -Dm644 ctwo-torch.conf "$pkgdir/usr/lib/systemd/system/plinius-torch.service.d/ctwo.conf"
 	# GNSS: the modem's engine lock lifted before the location HAL starts (ctwo-gps-unlock)

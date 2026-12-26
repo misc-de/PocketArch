@@ -75,7 +75,8 @@ local function matches (obj, interest)
       local key, verb, value = c [1], c [2], c [3]
       local have
       if c.type == "gobject" then have = obj [key] else have = obj.properties [key] end
-      if verb == "=" and have ~= value then return false end
+      -- Properties are strings; WirePlumber compares a number with what the string holds
+      if verb == "=" and tostring (have) ~= tostring (value) then return false end
     end
   end
   return true
@@ -88,6 +89,17 @@ function ObjectManager (objects)
       if matches (o, interest) then return o end
     end
     return nil
+  end
+  function om:iterate (interest)
+    local i = 0
+    return function ()
+      repeat
+        i = i + 1
+        local o = self.objects [i]
+        if o and matches (o, interest) then return o end
+      until o == nil
+      return nil
+    end
   end
   return om
 end
@@ -103,10 +115,30 @@ function Metadata (values)
   return m
 end
 
+-- Properties: a table of strings, with get_int as WpProperties has it
+local properties_mt = { __index = {
+  get_int = function (self, k)
+    local n = tonumber (rawget (self, k))
+    return n and math.tointeger (n)
+  end,
+} }
+
 function Node (props)
-  local n = { properties = props }
+  local n = { properties = setmetatable (props or {}, properties_mt) }
   return n
 end
+
+-- A device whose params are set: each set_params (id, pod) goes into PARAMS
+PARAMS = {}
+function Device (props)
+  local d = { properties = setmetatable (props or {}, properties_mt) }
+  d ["bound-id"] = tonumber (d.properties ["object.id"])
+  function d:set_params (id, pod) table.insert (PARAMS, { device = self, id = id, pod = pod }) end
+  return d
+end
+
+-- Pods as the tables they are built from
+Pod = { Object = function (t) return t end }
 
 -- A session item linked to a node
 function SessionItem (node, props)
@@ -121,10 +153,11 @@ function Client (props)
   return c
 end
 
-function Event (source, subject, data)
-  local e = { source = source, subject = subject, data = data or {} }
+function Event (source, subject, data, props)
+  local e = { source = source, subject = subject, data = data or {}, props = props or {} }
   function e:get_source () return self.source end
   function e:get_subject () return self.subject end
+  function e:get_properties () return self.props end
   function e:get_data (k) return self.data [k] end
   function e:set_data (k, v) self.data [k] = v end
   return e

@@ -550,8 +550,9 @@ def test_raw_sound_card_hidden():
     conf = (CTWO / "50-ctwo-audio.conf").read_text()
     body = "\n".join(l for l in conf.splitlines() if not l.lstrip().startswith("#"))
     # WirePlumber's name for the card of the AudioReach platform device (soc:spf_core_platform:sound)
-    assert re.findall(r'device\.name = "([^"]+)"', body) == ["alsa_card.platform-soc_spf_core_platform_sound"]
-    assert "monitor.alsa.rules" in body and re.search(r"device\.disabled = true", body)
+    alsa = body[body.index("monitor.alsa.rules"):body.index("wireplumber.components")]
+    assert re.findall(r'device\.name = "([^"]+)"', alsa) == ["alsa_card.platform-soc_spf_core_platform_sound"]
+    assert re.search(r"device\.disabled = true", alsa)
     assert body.count("{") == body.count("}") and body.count("[") == body.count("]")
     assert ('install -Dm644 50-ctwo-audio.conf -t "$pkgdir/usr/share/wireplumber/wireplumber.conf.d"'
             in (CTWO / "PKGBUILD").read_text())
@@ -566,6 +567,93 @@ def test_bluetooth_only_in_the_roles_of_a_phone():
     # The same roles as the Plinius's
     plinius = (PKG / "plinius-device" / "50-plinius-audio.conf").read_text()
     assert "bluez5.roles = [ a2dp_source hfp_ag hsp_ag ]" in plinius
+
+
+def audio_conf():
+    conf = (CTWO / "50-ctwo-audio.conf").read_text()
+    return "\n".join(l for l in conf.splitlines() if not l.lstrip().startswith("#"))
+
+
+def test_bluetooth_headset_rules_as_on_the_plinius():
+    body = audio_conf()
+    plinius = (PKG / "plinius-device" / "50-plinius-audio.conf").read_text()
+    # The hooks of pocketarch-base: a new headset becomes the default, hands-free only while the
+    # bridge needs it; the settings that go with them, word for word as on the Plinius
+    for line in ("name = plinius/new-device-default.lua, type = script/lua",
+                 "name = plinius/bt-hands-free-profile.lua, type = script/lua",
+                 "policy.plinius-new-device = required", "policy.plinius-bt-hands-free = required",
+                 "bluetooth.autoswitch-to-headset-profile = false",
+                 'bluez5.hfphsp-backend-native-modem = "any"',
+                 "bluez5.auto-connect = [ a2dp_sink hfp_hf hsp_hs ]"):
+        assert line in body and line in plinius, line
+    base = (PKG / "pocketarch-base" / "PKGBUILD").read_text()
+    for script in ("new-device-default", "bt-hands-free-profile"):
+        assert f'"$pkgdir/usr/share/wireplumber/scripts/plinius/{script}.lua"' in base
+    assert body.count("{") == body.count("}") and body.count("[") == body.count("]")
+
+
+def test_headset_voice_through_the_audio_dsp():
+    body = audio_conf()
+    # PipeWire moves no SCO data (Qualcomm's HAL never answers it over HCI), the vendor data path
+    assert "bluez5.hw-offload-sco = true" in body and "bluez5.hw-offload-datapath = 1" in body
+    # The hook that lets PipeWire open the link, behind a virtual component
+    assert re.search(r"name = ctwo/sco-offload\.lua, type = script/lua\s*provides = hooks\.device\.ctwo-sco-offload",
+                     body)
+    assert re.search(r"provides = policy\.ctwo-sco-offload\s*wants = \[ hooks\.device\.ctwo-sco-offload \]", body)
+    assert "policy.ctwo-sco-offload = required" in body
+    # The gateway leaves out the dummy call itself while the modem has a call (pipewire-audio
+    # 0006): no device rule that drops it for every SCO link
+    assert "disable-dummy-call" not in body
+    pkgbuild = (CTWO / "PKGBUILD").read_text()
+    assert re.search(r"^\tctwo-sco-offload\.lua$", pkgbuild, re.M)
+    assert ('install -Dm644 ctwo-sco-offload.lua "$pkgdir/usr/share/wireplumber/scripts/ctwo/sco-offload.lua"'
+            in pkgbuild)
+    assert "'audio-hal-bridge>=0.6-32'" in pkgbuild and "'pocketarch-pipewire-audio>=1:1.6.12-12'" in pkgbuild
+
+
+def test_audio_conf_as_wireplumber_reads_it():
+    dump = shutil.which("spa-json-dump")
+    if dump is None:
+        pytest.skip("no spa-json-dump (pipewire) on the host")
+    r = subprocess.run([dump, str(CTWO / "50-ctwo-audio.conf")], capture_output=True, text=True,
+                       timeout=10)
+    assert r.returncode == 0, r.stderr
+    conf = json.loads(r.stdout)
+    components = conf["wireplumber.components"]
+    hooks = {c["provides"]: c["name"] for c in components if c["type"] == "script/lua"}
+    assert sorted(hooks.values()) == ["ctwo/sco-offload.lua", "plinius/bt-hands-free-profile.lua",
+                                      "plinius/new-device-default.lua"]
+    # Each hook through a required virtual component that only wants it: a broken hook does not
+    # stop WirePlumber
+    policies = {c["provides"]: c["wants"] for c in components if c["type"] == "virtual"}
+    assert conf["wireplumber.profiles"]["main"] == {p: "required" for p in policies}
+    assert sorted(w for wants in policies.values() for w in wants) == sorted(hooks)
+    bluez = conf["monitor.bluez.properties"]
+    assert bluez["bluez5.hw-offload-sco"] is True and bluez["bluez5.hw-offload-datapath"] == 1
+    assert conf["wireplumber.settings"] == {"bluetooth.autoswitch-to-headset-profile": False}
+
+
+# The kernel's codec offload (net/bluetooth/mgmt.c offload_codecs_uuid; the one
+# `btmgmt exp-offload` switches)
+CODEC_OFFLOAD = "a6695ace-ee7f-4fb9-881a-5fac66c629af"
+
+
+def test_bluetoothd_with_codec_offload_next_to_le_audio():
+    def lines(path):
+        return [l for l in path.read_text().splitlines() if l and not l.startswith("#")]
+    le_audio = lines(PKG / "pocketarch-base" / "bluetooth-le-audio.conf")
+    ours = lines(CTWO / "ctwo-bluetooth-offload.conf")
+    # LE Audio's start line (-E, the ISO socket) with the offload added
+    assert ours == le_audio[:2] + [le_audio[2] + "," + CODEC_OFFLOAD]
+    pkgbuild = (CTWO / "PKGBUILD").read_text()
+    assert re.search(r"^\tctwo-bluetooth-offload\.conf$", pkgbuild, re.M)
+    name = re.search(r'install -Dm644 ctwo-bluetooth-offload\.conf \\\n\t\t'
+                     r'"\$pkgdir/usr/lib/systemd/system/bluetooth\.service\.d/([^"]+)"', pkgbuild).group(1)
+    # Read after LE Audio's drop-in, which it replaces; the later ones set no start line
+    # (test_system_bluetooth_le_audio)
+    base = (PKG / "pocketarch-base" / "PKGBUILD").read_text()
+    assert "bluetooth.service.d/50-plinius-le-audio.conf" in base
+    assert "50-plinius-le-audio.conf" < name < "80-plinius-apparmor.conf"
 
 
 def test_netbpfload_version_for_android_16s_libmeminfo():

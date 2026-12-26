@@ -290,7 +290,12 @@ from `wifi-calling-bridge`), which is the proof.
 
 - **Audio:** speaker, earpiece and microphones through `audio-hal-bridge`; the raw ALSA card
   hidden from WirePlumber; the HAL loaded only once its heap is open.
-- **Headsets:** Bluetooth HFP and A2DP, wired headsets, the headset's buttons.
+- **Headsets:** Bluetooth HFP and A2DP, wired headsets, the headset's buttons. Find out where SCO
+  voice goes: over HCI to PipeWire, to the HAL as an ALSA device (MediaTek: BTCVSD), or through
+  the audio DSP (Qualcomm: offload, `bluez5.hw-offload-sco`, the kernel's codec offload, the HAL's
+  SCO devices connected). Answer a ringing call with the headset's button. **Seen:** on the Ultra
+  PipeWire sent SCO over HCI, which Qualcomm's HAL never answers: bluebinder hung at full load and
+  all of Bluetooth stopped; and the button hung up while a dummy call was announced.
 - **Cameras:** every camera in the bridge, flash, HDR. **Seen:** udev's `v4l_id` opening the
   Plinius's imgsys node panicked the kernel (rules masked).
 - **Torch:** the flash LEDs for `pocketarch-torch` (drop-in per phone).
