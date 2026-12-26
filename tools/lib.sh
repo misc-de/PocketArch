@@ -240,10 +240,17 @@ drop_aur() {
 # is SigLevel = Optional). When ROOT/repo holds any, the keyring of the chroot ROOT takes the
 # repository key of KEYDIR (pkgbuilds/pocketarch-keyring), as a phone does. For an overlay: the
 # key goes with it. Runs in ns_run (in_chroot).
+# gpg-agent, which --lsign-key needs, gets its socket on a tmpfs: gpg takes /run/user/0 over its
+# home when that exists. In its home, /etc/pacman.d/gnupg, the sockets of pacman-key --init are
+# left; through fuse-overlayfs (a build host whose kernel allows no overlay of its own) the agent
+# could neither remove nor reuse them ("Address already in use"), and every build stopped there.
 trust_local_key() {
 	local r=$1 keydir=$2 fpr
 	compgen -G "$r/repo/*.sig" > /dev/null || return 0
 	cp "$keydir/plinius.gpg" "$r/tmp/plinius.gpg"
+	mkdir -p "$r/run/user"
+	mount -t tmpfs -o mode=0755 tmpfs "$r/run/user"
+	mkdir -m 0700 "$r/run/user/0"
 	in_chroot "$r" pacman-key --add /tmp/plinius.gpg > /dev/null
 	while IFS=: read -r fpr _; do
 		if [[ $fpr =~ ^[0-9A-F]{40}$ ]]; then in_chroot "$r" pacman-key --lsign-key "$fpr" > /dev/null; fi

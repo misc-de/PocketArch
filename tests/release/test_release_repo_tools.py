@@ -1067,6 +1067,7 @@ def trust_local_key(repo, tmp_path, files):
     reaches the host's pacman-key. Returns the chroot and the commands run in it."""
     repo.fake_bin.stub("unshare", 'while [[ $1 != -- ]]; do shift; done; shift; exec "$@"')
     repo.fake_bin.stub("chroot")
+    repo.fake_bin.stub("mount")
     root, keydir = tmp_path / "root", tmp_path / "keys"
     for d in (root / "repo", root / "tmp", keydir):
         d.mkdir(parents=True)
@@ -1089,11 +1090,22 @@ def test_trust_local_key_takes_the_repository_key_for_fetched_packages(repo, tmp
     assert calls == [["pacman-key", "--add", "/tmp/plinius.gpg"], ["pacman-key", "--lsign-key", FPR]]
 
 
+def test_trust_local_key_gives_gpg_agent_a_socket_on_a_tmpfs(repo, tmp_path):
+    """The keyring's home keeps the sockets of pacman-key --init: through fuse-overlayfs (the
+    FuriPhone's kernel 4.19) gpg-agent could not replace them, "Address already in use", and
+    --lsign-key found no secret key. gpg takes /run/user/0, on a tmpfs of its own, when it exists."""
+    root, _ = trust_local_key(repo, tmp_path, ["foo-1-1-aarch64.pkg.tar.zst.sig"])
+    assert repo.fake_bin.calls("mount") == [["-t", "tmpfs", "-o", "mode=0755", "tmpfs", str(root / "run/user")]]
+    # owned by root and only for it, or gpg does not use it
+    assert (root / "run/user/0").is_dir() and (root / "run/user/0").stat().st_mode & 0o777 == 0o700
+
+
 def test_trust_local_key_leaves_a_repo_without_signatures_alone(repo, tmp_path):
     """Packages built here carry no signature: nothing to check, and no gpg run under qemu."""
     root, calls = trust_local_key(repo, tmp_path, ["foo-1-1-aarch64.pkg.tar.zst"])
     assert calls == []
     assert not (root / "tmp/plinius.gpg").exists()
+    assert repo.fake_bin.calls("mount") == [] and not (root / "run").exists()
 
 
 def test_every_chroot_with_the_local_repo_trusts_the_repository_key():
