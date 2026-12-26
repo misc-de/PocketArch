@@ -526,13 +526,28 @@ display and the panel's doze mode: [standby.md](standby.md#always-on-display).
 - NetworkManager leaves `p2p*` and `usb0` alone, uses Wake on WLAN on `wlan0`
   (`wifi.wake-on-wlan=2`) and no random MAC per scan on `ap0` (`50-plinius-nm.conf`). The driver's
   suspend mode is switched with the display by `plinius-mce` ([standby.md](standby.md#wi-fi)).
-- On the Motorola Edge 50 Ultra NetworkManager also manages Wi-Fi Direct: the P2P device it makes
-  for `wlan0` (`p2p-dev-wlan0`) and the groups it forms, for Miracast in Schwupp
-  (`60-ctwo-wifi-direct.conf` of `ctwo-device`). `p2p0`, the P2P interface of Qualcomm's driver that
-  Android's wpa_supplicant uses, stays unmanaged. Neither phone's driver offers a P2P-device role,
-  so the search runs on `wlan0` itself; on the Plinius a search hung the driver, so Wi-Fi Direct
-  stays off there.
 - wpa_supplicant runs in a sandbox (`pocketarch-wpa_supplicant`, [service-sandboxes.md](service-sandboxes.md)).
+
+### Wi-Fi Direct
+
+- Schwupp mirrors to Miracast receivers over Wi-Fi Direct, which NetworkManager runs: the P2P
+  device it makes for `wlan0` (`p2p-dev-wlan0`) searches, and a group it forms gets an interface
+  of its own. `50-plinius-nm.conf` leaves `p2p*` alone on every phone; each phone frees these two
+  (`60-ctwo-wifi-direct.conf` of `ctwo-device`, `60-plinius-wifi-direct.conf` of
+  `plinius-device`). Neither phone's driver offers a P2P-device role (`iw phy`), so wpa_supplicant
+  cannot make a P2P device of its own.
+- On the Motorola Edge 50 Ultra the search runs on `wlan0` itself. `p2p0`, the P2P interface of
+  Qualcomm's driver that Android's wpa_supplicant uses, stays unmanaged.
+- On the Plinius a search on `wlan0` left the driver scanning on channel 6 only, until a reboot.
+  Android keeps P2P off on `wlan0` (`p2p_disabled=1`) and runs it on `p2p0`, the P2P interface of
+  MediaTek's driver; wpa_supplicant does the same here. `-n wlan0:p2p0` (patch 0011 of
+  `pocketarch-wpa_supplicant`) makes `p2p0` the P2P device of `wlan0`, switched to client mode as
+  on Android, with the values of Android's `p2p_supplicant_overlay.conf`
+  (`/usr/lib/plinius/wpa_supplicant-p2p0.conf`, read by `-m`), and no other interface does P2P
+  (`wpa_supplicant.service.d/60-plinius-wifi-direct.conf`). NetworkManager talks to `wlan0`'s object
+  as before: wpa_supplicant hands it the peers and groups of `p2p0`. `p2p0` itself and the P2P
+  device NetworkManager makes for `ap0` stay unmanaged. A group gets an interface of its own
+  (`p2p-p2p0-0`), next to `wlan0`, `ap0` and `p2p0`, as on Android.
 
 ## Hotspot
 

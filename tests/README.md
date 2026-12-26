@@ -28,7 +28,7 @@ behind blanket `pragma: no cover`.
 | `apps/` | Python programs with network or package access (Software, CVE list, Widevine, accounts) |
 | `desktop/` | Python UI programs: their logic without a display; the on-screen keyboard (Stevia with our patches) built on the host |
 | `system/` | shell scripts and Lua scripts that change the system |
-| `daemons-security/`, `daemons-hw/` | C programs: their parsing and decision logic, compiled for the host |
+| `daemons-security/`, `daemons-hw/` | C programs: their parsing and decision logic, compiled for the host; wpa_supplicant with our patches built for the host with a small configuration (driver `none`) and driven over its global control socket |
 | `gcc/` | our GNOME Control Center panel files, each compiled into a small GTK program and driven headless against fake D-Bus services (see below) |
 
 The packages' own `check()` functions (`test-*.c` next to a PKGBUILD) stay; the tests here also

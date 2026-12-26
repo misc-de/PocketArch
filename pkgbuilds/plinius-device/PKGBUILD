@@ -2,7 +2,7 @@
 
 pkgname=plinius-device
 pkgver=0.5
-pkgrel=130
+pkgrel=131
 pkgdesc="Device configuration for Volla Phone Plinius (ansuz): binder, Android container, vendor nodes, boot chain check"
 arch=(any)
 license=(MIT)
@@ -16,7 +16,9 @@ license=(MIT)
 #   Settings > Privacy > Location > Faster GPS Fix); here, so updated phones get it too
 # pocketarch-auracast: Share Audio, the phone as an Auracast broadcast (quick setting, Settings >
 #   Bluetooth); image/mkimage.sh installs it, here for updated phones
-depends=('pocketarch-base>=0.1' 'pocketarch-bootcheck>=0.2' 'pocketarch-backlight-wake>=0.3' hybris-gbm pocketarch-usb mt6878-epo pocketarch-auracast)
+depends=('pocketarch-base>=0.1' 'pocketarch-bootcheck>=0.2' 'pocketarch-backlight-wake>=0.3' hybris-gbm pocketarch-usb mt6878-epo pocketarch-auracast
+         # -n of wpa_supplicant-wifi-direct.conf: an older one would not start, and WLAN with it
+         'pocketarch-wpa_supplicant>=2:2.12.2-8')
 # Camera nodes and the group input on an update (the rest moved to pocketarch-base.install)
 install=plinius-device.install
 backup=(etc/gbinder.d/50-plinius.conf etc/phosh/phoc.ini etc/ofono/binder.conf)
@@ -74,6 +76,9 @@ source=(
 	plinius-charger-boot.service
 	plinius-faced-mt6878.conf
 	71-mt6878-npu.rules
+	wpa_supplicant-p2p0.conf
+	wpa_supplicant-wifi-direct.conf
+	60-plinius-wifi-direct.conf
 )
 sha256sums=('c526c3b2a5936c082d8b9b18d52479961112ba821a4caac6d2948015a5dc2a29'
             'c66d0dbe1a21d368d72215222f4fcdc8e2f53ddbb078d86603555fdfd28c9cc5'
@@ -123,7 +128,10 @@ sha256sums=('c526c3b2a5936c082d8b9b18d52479961112ba821a4caac6d2948015a5dc2a29'
             'c671326e637d7481e5c779d057d1516d3b7567a200c5324a0784c57838aef2d8'
             'ac1fdd97dbd0a08db2bba94887aff68e93501afb349cad9a953ecf6c09e9f8d6'
             'c988079a579fcd153774466dccdf2a53e67f49272f7993a7b0567cf483543397'
-            'dbf0306594fe9964bc48b017fa7553878ab0708b702975f2867156cf2a885ab6')
+            'dbf0306594fe9964bc48b017fa7553878ab0708b702975f2867156cf2a885ab6'
+            '1a4168161dcd4403629020ec9193bf06ca592bb94ffcab55a74885ca5ff71a85'
+            '5811228f9d020fd01fae1211beac699df0a3a23a2f0a5723cbfcb355b0fb0c5b'
+            '74f4d4da4addcff64e8763be396fe19dd272e46ad5f46a971d2c2a70989d121a')
 
 package() {
 	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
@@ -199,6 +207,11 @@ package() {
 	install -Dm644 plinius-wlan.service -t "$pkgdir/usr/lib/systemd/system"
 	install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
 	ln -s ../plinius-wlan.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
+	# Wi-Fi Direct on p2p0 as on Android, not on wlan0 (doc/hardware.md, Wi-Fi Direct)
+	install -Dm644 wpa_supplicant-p2p0.conf -t "$pkgdir/usr/lib/plinius"
+	install -Dm644 wpa_supplicant-wifi-direct.conf \
+		"$pkgdir/usr/lib/systemd/system/wpa_supplicant.service.d/60-plinius-wifi-direct.conf"
+	install -Dm644 60-plinius-wifi-direct.conf -t "$pkgdir/usr/lib/NetworkManager/conf.d"
 	# Chip and firmware versions for Settings > System > Hardware, collected as root at boot
 	install -Dm755 plinius-hardware-info -t "$pkgdir/usr/lib/plinius"
 	install -Dm644 plinius-hardware-info.service -t "$pkgdir/usr/lib/systemd/system"

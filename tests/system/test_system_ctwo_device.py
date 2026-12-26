@@ -3,7 +3,6 @@
 # display service, /dev/block/by-name); these tests keep them consistent with each other.
 
 import configparser
-import fnmatch
 import json
 import os
 import re
@@ -13,6 +12,7 @@ import subprocess
 import pytest
 
 from conftest import PKG, REPO
+from system_helpers import left_alone, nm_unmanaged
 
 CTWO = PKG / "ctwo-device"
 
@@ -1508,33 +1508,6 @@ def test_prompt_steps_go_on_after_ten_seconds_without_the_touch_driver(tmp_path,
 
 
 # ----- Wi-Fi Direct (Miracast) -----
-
-def nm_unmanaged(*paths):
-    """unmanaged-devices of [keyfile] as NetworkManager merges it (src/core/nm-config.c): the files
-    in name order, a device list split at ";" and ",", key+= adding what is missing, key-= taking
-    out what it names."""
-    specs = []
-    for path in sorted(paths, key=lambda p: p.name):
-        parser = configparser.ConfigParser(interpolation=None, delimiters=("=",))
-        parser.optionxform = str
-        parser.read_string(path.read_text())
-        if not parser.has_section("keyfile"):
-            continue
-        for key, value in parser.items("keyfile"):
-            named = [v.strip() for v in re.split(r"[;,]", value) if v.strip()]
-            if key == "unmanaged-devices":
-                specs = named
-            elif key == "unmanaged-devices+":
-                specs += [v for v in named if v not in specs]
-            elif key == "unmanaged-devices-":
-                specs = [v for v in specs if v not in named]
-    return specs
-
-
-def left_alone(specs, interface):
-    return any(fnmatch.fnmatchcase(interface, spec.removeprefix("interface-name:"))
-               for spec in specs if spec.startswith("interface-name:"))
-
 
 def test_wifi_direct_is_managed_on_this_phone_only():
     base = PKG / "pocketarch-base" / "50-plinius-nm.conf"

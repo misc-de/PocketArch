@@ -267,8 +267,12 @@ from `wifi-calling-bridge`), which is the proof.
 - **Wi-Fi:** driver from `vendor_dlkm`, MAC address from NVRAM, power on; hotspot.
 - **Wi-Fi Direct** (Miracast in Schwupp): which P2P roles the driver offers (`iw phy`: a
   P2P-device role, or P2P only on `wlan0` or the vendor's `p2p0`). NetworkManager searches on the
-  P2P device it makes for `wlan0`; free it per phone (Ultra: `60-ctwo-wifi-direct.conf`) only after
-  a search there has run without hanging the driver (Plinius: it hung).
+  P2P device it makes for `wlan0`; free it per phone (`60-<phone>-wifi-direct.conf`) and try a
+  search with a reboot at hand: a search can hang the driver. If it does on `wlan0`, run P2P where
+  Android does (its `p2p_supplicant_overlay.conf`): `-n wlan0:p2p0` of wpa_supplicant (patch 0011
+  of `pocketarch-wpa_supplicant`) makes the vendor's netdev the P2P device of `wlan0`, and
+  NetworkManager stays on `wlan0`. **Seen:** the Ultra searches on `wlan0`; on the Plinius a search
+  there left the driver scanning on channel 6 only, until a reboot, so it searches on `p2p0`.
 - **Bluetooth:** `bluebinder`, its address; LE audio and Auracast (kernel patch for the broadcast
   code).
 - **NFC:** `nfcd` and its power; FIDO keys over NFC.

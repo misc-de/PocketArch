@@ -3,6 +3,9 @@
 # The scripts here hardcode absolute paths (/etc, /run, /proc, /home ...). They are only ever run
 # as a copy whose paths were rewritten into tmp_path, never in place.
 
+import configparser
+import fnmatch
+import re
 import subprocess
 from pathlib import Path
 
@@ -80,3 +83,33 @@ def call_scriptlet(script, func, env, *args, cwd=None):
     """Source a pacman install script and run one of its functions, as pacman does (bash)."""
     q = " ".join("'" + a.replace("'", "'\\''") + "'" for a in args)
     return run_bash(f'. "{script}"; {func} {q}', env, cwd=cwd)
+
+
+# ----- NetworkManager configuration -----
+
+def nm_unmanaged(*paths):
+    """unmanaged-devices of [keyfile] as NetworkManager merges it (src/core/nm-config.c): the files
+    in name order, a device list split at ";" and ",", key+= adding what is missing, key-= taking
+    out what it names."""
+    specs = []
+    for path in sorted(paths, key=lambda p: p.name):
+        parser = configparser.ConfigParser(interpolation=None, delimiters=("=",))
+        parser.optionxform = str
+        parser.read_string(path.read_text())
+        if not parser.has_section("keyfile"):
+            continue
+        for key, value in parser.items("keyfile"):
+            named = [v.strip() for v in re.split(r"[;,]", value) if v.strip()]
+            if key == "unmanaged-devices":
+                specs = named
+            elif key == "unmanaged-devices+":
+                specs += [v for v in named if v not in specs]
+            elif key == "unmanaged-devices-":
+                specs = [v for v in specs if v not in named]
+    return specs
+
+
+def left_alone(specs, interface):
+    """Whether one of the interface-name: specs NetworkManager leaves alone names interface"""
+    return any(fnmatch.fnmatchcase(interface, spec.removeprefix("interface-name:"))
+               for spec in specs if spec.startswith("interface-name:"))

@@ -1,0 +1,274 @@
+From e41439ce77435fba849a92728954f19f8c84e7d8 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 10:25:47 +0100
+Subject: [PATCH] P2P: An existing netdev as the P2P Device of an interface
+
+Some drivers have no P2P Device role but a netdev of their own for P2P
+(MediaTek gen4m: p2p0 next to wlan0 and its hotspot interface ap0).
+Android's wpa_supplicant runs P2P only there (p2p_disabled=1 on wlan0).
+NetworkManager, however, runs P2P through the supplicant interface of
+the Wi-Fi device it manages and takes its peers and groups only from
+that interface's D-Bus object: P2P ran on wlan0, where a P2P search
+left the MediaTek driver scanning on channel 6 only until a reboot.
+
+-n<ifname>:<netdev> makes the netdev the P2P Device of <ifname>, as if
+the driver had created one: it is added as a P2P management interface
+of <ifname>, whose D-Bus object carries its peers and groups, and it is
+removed with it, but it is neither created nor deleted. No interface
+other than that netdev initializes P2P, and it asks for no P2P Device
+of its own when P2P does not start on it.
+---
+ wpa_supplicant/main.c             | 16 +++++-
+ wpa_supplicant/p2p_supplicant.c   | 85 +++++++++++++++++++++++++++++++
+ wpa_supplicant/p2p_supplicant.h   |  2 +
+ wpa_supplicant/wpa_supplicant.c   | 12 +++++
+ wpa_supplicant/wpa_supplicant_i.h | 11 ++++
+ 5 files changed, 125 insertions(+), 1 deletion(-)
+
+diff --git a/wpa_supplicant/main.c b/wpa_supplicant/main.c
+index 4326b3a53..3c10ee632 100644
+--- a/wpa_supplicant/main.c
++++ b/wpa_supplicant/main.c
+@@ -53,6 +53,7 @@ static void usage(void)
+ 	       "[-D<driver>] \\\n"
+ #ifdef CONFIG_P2P
+ 	       "        [-m<P2P Device config file>] \\\n"
++	       "        [-n<ifname>:<P2P Device netdev>] \\\n"
+ #endif /* CONFIG_P2P */
+ 	       "        [-p<driver_param>] [-b<br_ifname>] [-I<config file>] "
+ 	       "...]\n"
+@@ -87,6 +88,8 @@ static void usage(void)
+ 	       "  -L = show license (BSD)\n"
+ #ifdef CONFIG_P2P
+ 	       "  -m = Configuration file for the P2P Device interface\n"
++	       "  -n = existing netdev as the P2P Device of an interface\n"
++	       "       (<ifname>:<netdev>, P2P runs only there)\n"
+ #endif /* CONFIG_P2P */
+ #ifdef CONFIG_MATCH_IFACE
+ 	       "  -M = start describing new matching interface\n"
+@@ -216,7 +219,7 @@ int main(int argc, char *argv[])
+ 
+ 	for (;;) {
+ 		c = getopt(argc, argv,
+-			   "b:Bc:C:D:de:f:g:G:hi:I:KLMm:No:O:p:P:qsTtuvWx:yz:");
++			   "b:Bc:C:D:de:f:g:G:hi:I:KLMm:n:No:O:p:P:qsTtuvWx:yz:");
+ 		if (c < 0)
+ 			break;
+ 		switch (c) {
+@@ -281,6 +284,16 @@ int main(int argc, char *argv[])
+ 			os_free(params.conf_p2p_dev);
+ 			params.conf_p2p_dev = os_rel2abs_path(optarg);
+ 			break;
++		case 'n':
++			if (wpas_p2p_netdev_check(optarg) < 0) {
++				fprintf(stderr, "-n%s: expected <ifname>:<netdev>, "
++					"two different interface names\n", optarg);
++				usage();
++				goto out;
++			}
++			os_free(params.p2p_netdev);
++			params.p2p_netdev = os_strdup(optarg);
++			break;
+ #endif /* CONFIG_P2P */
+ 		case 'o':
+ 			params.override_driver = optarg;
+@@ -443,6 +456,7 @@ out:
+ 	os_free(params.pid_file);
+ #ifdef CONFIG_P2P
+ 	os_free(params.conf_p2p_dev);
++	os_free(params.p2p_netdev);
+ #endif /* CONFIG_P2P */
+ 
+ 	crypto_unload();
+diff --git a/wpa_supplicant/p2p_supplicant.c b/wpa_supplicant/p2p_supplicant.c
+index c1946c799..cc23eabd2 100644
+--- a/wpa_supplicant/p2p_supplicant.c
++++ b/wpa_supplicant/p2p_supplicant.c
+@@ -4944,6 +4944,66 @@ static void wpas_p2p_debug_print(void *ctx, int level, const char *msg)
+ }
+ 
+ 
++/* The netdev that -n<ifname>:<netdev> names for @ifname, or NULL */
++static const char * wpas_p2p_netdev_of(struct wpa_global *global,
++				       const char *ifname)
++{
++	const char *spec = global->params.p2p_netdev;
++	const char *sep;
++
++	if (!spec)
++		return NULL;
++	sep = os_strchr(spec, ':');
++	if (!sep || (size_t) (sep - spec) != os_strlen(ifname) ||
++	    os_strncmp(spec, ifname, sep - spec) != 0)
++		return NULL;
++	return sep + 1;
++}
++
++
++/**
++ * wpas_p2p_netdev_check - Check the argument of -n
++ * @spec: "<ifname>:<netdev>", two different interface names
++ * Returns: 0 if it is valid, -1 if not
++ */
++int wpas_p2p_netdev_check(const char *spec)
++{
++	const char *sep = os_strchr(spec, ':');
++	size_t len;
++
++	if (!sep || sep == spec || !sep[1] || os_strchr(sep + 1, ':'))
++		return -1;
++	len = sep - spec;
++	if (len >= IFNAMSIZ || os_strlen(sep + 1) >= IFNAMSIZ)
++		return -1;
++	if (os_strlen(sep + 1) == len && os_strncmp(spec, sep + 1, len) == 0)
++		return -1;
++	return 0;
++}
++
++
++/**
++ * wpas_p2p_netdev_capa - The P2P Device role of -n
++ * @wpa_s: Interface whose driver capabilities have just been read
++ * @p2p_mgmt: Whether it is added as a P2P Device
++ *
++ * The interface named in -n and the netdev added as its P2P Device behave
++ * as with a driver that has a P2P Device role: the former does no P2P
++ * itself and gets the netdev as P2P Device (wpas_p2p_add_p2pdev_interface),
++ * which is not a control interface of its own; its events go to the parent.
++ */
++void wpas_p2p_netdev_capa(struct wpa_supplicant *wpa_s, int p2p_mgmt)
++{
++	const char *spec = wpa_s->global->params.p2p_netdev;
++
++	if (!spec)
++		return;
++	if (wpas_p2p_netdev_of(wpa_s->global, wpa_s->ifname) ||
++	    (p2p_mgmt && os_strcmp(os_strchr(spec, ':') + 1, wpa_s->ifname) == 0))
++		wpa_s->drv_flags |= WPA_DRIVER_FLAGS_DEDICATED_P2P_DEVICE;
++}
++
++
+ int wpas_p2p_add_p2pdev_interface(struct wpa_supplicant *wpa_s,
+ 				  const char *conf_p2p_dev)
+ {
+@@ -4953,6 +5013,26 @@ int wpas_p2p_add_p2pdev_interface(struct wpa_supplicant *wpa_s,
+ 	char force_name[100];
+ 	int ret;
+ 	const u8 *if_addr = NULL;
++	const char *netdev = wpas_p2p_netdev_of(wpa_s->global, wpa_s->ifname);
++
++	/*
++	 * With -n the netdev added as P2P Device gets none of its own, also
++	 * when P2P did not start on it: the driver has no P2P Device role.
++	 */
++	if (wpa_s->p2p_mgmt && wpa_s->global->params.p2p_netdev)
++		return 0;
++
++	if (netdev) {
++		/*
++		 * The driver has no P2P Device role but a netdev of its own
++		 * for P2P: that one is the P2P Device, nothing is created.
++		 */
++		wpa_printf(MSG_INFO, "P2P: Use %s as the P2P Device of %s",
++			   netdev, wpa_s->ifname);
++		os_strlcpy(wpa_s->pending_interface_name, netdev,
++			   sizeof(wpa_s->pending_interface_name));
++		goto add;
++	}
+ 
+ 	ret = os_snprintf(ifname, sizeof(ifname), P2P_MGMT_DEVICE_PREFIX "%s",
+ 			  wpa_s->ifname);
+@@ -4978,6 +5058,7 @@ int wpas_p2p_add_p2pdev_interface(struct wpa_supplicant *wpa_s,
+ 	os_strlcpy(wpa_s->pending_interface_name, ifname,
+ 		   sizeof(wpa_s->pending_interface_name));
+ 
++add:
+ 	os_memset(&iface, 0, sizeof(iface));
+ 	iface.p2p_mgmt = 1;
+ 	iface.ifname = wpa_s->pending_interface_name;
+@@ -5880,6 +5961,10 @@ int wpas_p2p_init(struct wpa_global *global, struct wpa_supplicant *wpa_s)
+ 	if (wpa_s->conf->p2p_disabled)
+ 		return 0;
+ 
++	/* With -n, P2P runs only on the netdev named there */
++	if (global->params.p2p_netdev && !wpa_s->p2p_mgmt)
++		return 0;
++
+ 	if (!(wpa_s->drv_flags & WPA_DRIVER_FLAGS_P2P_CAPABLE))
+ 		return 0;
+ 
+diff --git a/wpa_supplicant/p2p_supplicant.h b/wpa_supplicant/p2p_supplicant.h
+index bf145de89..5980b4141 100644
+--- a/wpa_supplicant/p2p_supplicant.h
++++ b/wpa_supplicant/p2p_supplicant.h
+@@ -194,6 +194,8 @@ int wpas_p2p_remove_all_identity(struct wpa_supplicant *wpa_s);
+ #ifdef CONFIG_P2P
+ 
+ int wpas_p2p_init(struct wpa_global *global, struct wpa_supplicant *wpa_s);
++int wpas_p2p_netdev_check(const char *spec);
++void wpas_p2p_netdev_capa(struct wpa_supplicant *wpa_s, int p2p_mgmt);
+ void wpas_p2p_deinit(struct wpa_supplicant *wpa_s);
+ void wpas_p2p_completed(struct wpa_supplicant *wpa_s);
+ void wpas_p2p_update_config(struct wpa_supplicant *wpa_s);
+diff --git a/wpa_supplicant/wpa_supplicant.c b/wpa_supplicant/wpa_supplicant.c
+index 991b9a450..2fb1b465a 100644
+--- a/wpa_supplicant/wpa_supplicant.c
++++ b/wpa_supplicant/wpa_supplicant.c
+@@ -8220,6 +8220,10 @@ static int wpa_supplicant_init_iface(struct wpa_supplicant *wpa_s,
+ 	if (wpa_s->max_remain_on_chan == 0)
+ 		wpa_s->max_remain_on_chan = 1000;
+ 
++#ifdef CONFIG_P2P
++	wpas_p2p_netdev_capa(wpa_s, iface->p2p_mgmt);
++#endif /* CONFIG_P2P */
++
+ 	/*
+ 	 * Only take p2p_mgmt parameters when P2P Device is supported.
+ 	 * Doing it here as it determines whether l2_packet_init() will be done
+@@ -8935,6 +8939,13 @@ struct wpa_global * wpa_supplicant_init(struct wpa_params *params)
+ 			return NULL;
+ 		}
+ 	}
++	if (params->p2p_netdev) {
++		global->params.p2p_netdev = os_strdup(params->p2p_netdev);
++		if (!global->params.p2p_netdev) {
++			wpa_supplicant_deinit(global);
++			return NULL;
++		}
++	}
+ #endif /* CONFIG_P2P */
+ 	wpa_debug_level = global->params.wpa_debug_level =
+ 		params->wpa_debug_level;
+@@ -9102,6 +9113,7 @@ void wpa_supplicant_deinit(struct wpa_global *global)
+ #endif /* CONFIG_MATCH_IFACE */
+ #ifdef CONFIG_P2P
+ 	os_free(global->params.conf_p2p_dev);
++	os_free(global->params.p2p_netdev);
+ #endif /* CONFIG_P2P */
+ 
+ 	os_free(global->p2p_disallow_freq.range);
+diff --git a/wpa_supplicant/wpa_supplicant_i.h b/wpa_supplicant/wpa_supplicant_i.h
+index 6016c3269..4609b94f4 100644
+--- a/wpa_supplicant/wpa_supplicant_i.h
++++ b/wpa_supplicant/wpa_supplicant_i.h
+@@ -256,6 +256,17 @@ struct wpa_params {
+ 	 * interfaces is created, the main configuration file will be used.
+ 	 */
+ 	char *conf_p2p_dev;
++
++	/**
++	 * p2p_netdev - Existing netdev used as the P2P Device of an interface
++	 *
++	 * "<ifname>:<netdev>" (-n), for drivers without a P2P Device role that
++	 * offer a netdev of their own for P2P, as Android's p2p_supplicant
++	 * uses it (MediaTek: p2p0). The netdev then is the P2P Device of
++	 * <ifname>, managed through <ifname> like a P2P Device the driver
++	 * creates, and P2P runs nowhere else. %NULL: P2P as usual.
++	 */
++	char *p2p_netdev;
+ #endif /* CONFIG_P2P */
+ 
+ #ifdef CONFIG_MATCH_IFACE
+-- 
+2.56.1
+
