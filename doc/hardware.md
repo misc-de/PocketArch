@@ -166,7 +166,8 @@ asks for the user's PIN. lpac gets the GSMA CI roots and the system's CAs, so it
 - The upstream unit allows only `AF_BLUETOOTH`; the package adds `AF_UNIX` for `sd_notify` and
   `CAP_NET_ADMIN` for the power-on retry.
 - **Standby.** The Bluetooth core's suspend notifier is skipped by the `plinius-btsuspend` module
-  ([standby.md](standby.md#what-else-has-to-be-in-place)).
+  on the Plinius and never registered for vhci on the Edge 50 Ultra (patch 0003 of `ctwo-kernel`;
+  [standby.md](standby.md#what-else-has-to-be-in-place)).
 - **Voice over SCO** never crosses HCI on this chip: it reaches the application processor as the ALSA
   device BTCVSD, and only the audio HAL codes it. Headset microphones and calls therefore go through
   `audio-hal-bridge` (see [Audio](#bluetooth-headsets)).

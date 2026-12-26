@@ -277,7 +277,10 @@ from `wifi-calling-bridge`), which is the proof.
   NetworkManager stays on `wlan0`. **Seen:** the Ultra searches on `wlan0`; on the Plinius a search
   there left the driver scanning on channel 6 only, until a reboot, so it searches on `p2p0`.
 - **Bluetooth:** `bluebinder`, its address; LE audio and Auracast (kernel patch for the broadcast
-  code).
+  code). Before every suspend the Bluetooth core disconnects every link on vhci unless its
+  suspend notifier is kept away (Plinius: `plinius-btsuspend`, Ultra: `ctwo-kernel` 0003); btmon
+  shows the reason "terminated by local host for suspend". **Seen:** the Ultra's headset dropped
+  and came back every ten seconds while the display was off.
 - **NFC:** `nfcd` and its power; FIDO keys over NFC.
 - **GNSS:** the HAL, an engine lock to lift (Ultra: `ctwo-gps-unlock`), orbit predictions for a fast
   first fix (`mt6878-epo`, `sm8635-xtra`).

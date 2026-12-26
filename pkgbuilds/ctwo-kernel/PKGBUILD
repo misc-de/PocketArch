@@ -21,7 +21,9 @@
 #
 # Numbered patches on top of that commit, applied in prepare() in source order: the same files as
 # plinius-kernel's (0001: nf_tables without struct netns_nftables in struct net, 0002: nf_tables
-# only for root of the initial user namespace).
+# only for root of the initial user namespace), and one of its own: 0003, vhci devices register no
+# suspend notifier, so Bluetooth links stay up across a suspend (doc/standby.md; the Plinius gets
+# the same from its plinius-btsuspend module, which UT's kernel needs as well).
 #
 # Built as a cross build in the x86_64 chroot (tools/build.sh, "plinius-build: cross" above).
 #
@@ -33,7 +35,7 @@
 pkgname=ctwo-kernel
 _kcommit=322b8e2e4073d0e3109c6b5bda09d5eaef10cf44
 pkgver=6.1.196
-pkgrel=5
+pkgrel=6
 _krelease=$pkgver-ctwo$pkgrel
 pkgdesc="Kernel for Motorola Edge 50 Ultra: android14-6.1 with linux-6.1.y and the firmware's vendor module interface (draft)"
 arch=(aarch64)
@@ -48,13 +50,15 @@ source=("plinius-kernel-$_kcommit.tar.gz::$url/archive/$_kcommit.tar.gz"
         vendor-needs.txt
         system_dlkm-modules.load
         0001-netfilter-nf_tables-Keep-the-generation-cursor-out-o.patch
-        0002-netfilter-nfnetlink-nf_tables-only-for-CAP_NET_ADMIN.patch)
+        0002-netfilter-nfnetlink-nf_tables-only-for-CAP_NET_ADMIN.patch
+        0003-Bluetooth-vhci-No-suspend-notifier.patch)
 sha256sums=('122df0ca31de82f065f41f1a0e30661c1100c68f10bb7e46ae9719c90f4ae92f'
             'f18f23c4bae5394a514b15f91d59b8343aa73494c54023dc4cce0798dc24b2f1'
             '124c9009b8a250b0c337280916eaf101651ed41744780bf5a4a5fe7bc9942c28'
             '239ca0a8cefc2bae38d5c3f9212417fe27940547806190ab383df4282ed87bee'
             'f34074e9e83978f3681651e5a1f0c61f7990c34baa64a7a9195dd67af93034c3'
-            'badb79900c7e1ced83a60336159563cf03e1b99d40127c0970ad697e7bb74da6')
+            'badb79900c7e1ced83a60336159563cf03e1b99d40127c0970ad697e7bb74da6'
+            '3571ff58031d2fe2d4987d8d425efd4412048d8eac694bf06e99ee38a7b841ec')
 
 _make() {
 	make -C "$srcdir/plinius-kernel-$_kcommit" O="$srcdir/obj" ARCH=arm64 LLVM=1 \

@@ -42,17 +42,21 @@ def test_both_kernels_build_from_one_source_commit():
     assert len(sums) == 1 and "SKIP" not in sums
 
 
-def test_ctwo_kernel_carries_only_plinius_kernel_s_patches():
+def test_ctwo_kernel_carries_plinius_kernel_s_patches_first():
     # SysV IPC in task_struct's KMI padding and sign-file without ENGINE are in the source commit;
-    # what comes on top of it is the same for both phones, plinius-kernel's numbered patches
-    # (test_release_kernel_patches.py checks them against the source and the KMI)
+    # what comes on top of it is first the same for both phones, plinius-kernel's numbered patches
+    # (test_release_kernel_patches.py checks them against the source and the KMI), then the
+    # Ultra's own, numbered after them (test_release_ctwo_kernel_patches.py)
     def patches(pkg):
         src, sums = sources(pkg)
         return [(s, c) for s, c in zip(src, sums) if s.endswith(".patch")]
     ours, theirs = patches("ctwo-kernel"), patches("plinius-kernel")
-    assert ours == theirs
+    assert ours[:len(theirs)] == theirs
+    own = [s for s, _ in ours[len(theirs):]]
+    assert [int(s[:4]) for s in own] == list(range(len(theirs) + 1, len(ours) + 1))
+    assert not any((PKG / "plinius-kernel" / s).exists() for s in own)
     assert sorted(p.name for p in (PKG / "ctwo-kernel").glob("*.patch")) == sorted(s for s, _ in ours)
-    for name, _ in ours:
+    for name, _ in theirs:
         assert (PKG / "ctwo-kernel" / name).read_bytes() == (PKG / "plinius-kernel" / name).read_bytes()
     text = (PKG / "ctwo-kernel" / "PKGBUILD").read_text()
     assert 'patch -d "plinius-kernel-$_kcommit"' in text

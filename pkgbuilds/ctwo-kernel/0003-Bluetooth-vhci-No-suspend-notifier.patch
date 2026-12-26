@@ -1,0 +1,37 @@
+From 16fed6f3f2e1a020dff1fc7e0b6c68813ddcad1a Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 10:47:43 +0100
+Subject: [PATCH] Bluetooth: vhci: No suspend notifier
+
+The controller behind vhci belongs to the Android Bluetooth HAL
+(bluebinder). Before every suspend the Bluetooth core's suspend notifier
+disconnects every link, as vhci reports no wakeup support; the
+controller's driver stays busy with that and the freezing of tasks
+aborts. A connected headset then drops and reconnects every ten seconds
+while the display is off. Android keeps the links instead, so vhci
+devices no longer register the notifier.
+---
+ drivers/bluetooth/hci_vhci.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/drivers/bluetooth/hci_vhci.c b/drivers/bluetooth/hci_vhci.c
+index 793af89..b74d0c5 100644
+--- a/drivers/bluetooth/hci_vhci.c
++++ b/drivers/bluetooth/hci_vhci.c
+@@ -337,6 +337,13 @@ static int __vhci_create_device(struct vhci_data *data, __u8 opcode)
+ 
+ 	set_bit(HCI_QUIRK_VALID_LE_STATES, &hdev->quirks);
+ 
++	/* The controller behind vhci belongs to the Android Bluetooth HAL (bluebinder), and
++	 * Android keeps its links across a suspend. The suspend notifier would disconnect every
++	 * link before each suspend (vhci reports no wakeup), and the controller's driver, busy
++	 * with that, refuses the suspend: a headset drops and reconnects every few seconds.
++	 */
++	set_bit(HCI_QUIRK_NO_SUSPEND_NOTIFIER, &hdev->quirks);
++
+ 	if (hci_register_dev(hdev) < 0) {
+ 		BT_ERR("Can't register HCI device");
+ 		hci_free_dev(hdev);
+-- 
+2.56.1
+
