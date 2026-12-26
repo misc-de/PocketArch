@@ -583,14 +583,7 @@ ns_run '
 	sed -i "0,/^\[core\]/s//[plinius-local]\nSigLevel = Optional TrustAll\nServer = file:\/\/\/repo\n\n[core]/" \
 		"$r/etc/pacman.conf"
 	drop_aur "$r/etc/pacman.conf"
-
-	if compgen -G "$repo/*.sig" > /dev/null; then
-		cp "$work/plinius.gpg" "$r/tmp/plinius.gpg"
-		in_chroot "$r" pacman-key --add /tmp/plinius.gpg > /dev/null
-		while IFS=: read -r fpr _; do
-			if [[ $fpr =~ ^[0-9A-F]{40}$ ]]; then in_chroot "$r" pacman-key --lsign-key "$fpr" > /dev/null; fi
-		done < "$work/plinius-trusted"
-	fi
+	trust_local_key "$r" "$work"
 	install_root "$r" /target "$@"
 	cp "$r/etc/pacman.d/mirrorlist" "$t/etc/pacman.d/mirrorlist"
 	# Our repo before the ALARM repos (rule 5), signed only (rule 6). The key comes from

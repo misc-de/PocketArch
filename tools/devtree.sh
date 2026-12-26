@@ -42,8 +42,8 @@ case $cmd in
 esac
 
 ns_run '
-	lower=$1 tree=$2 src=$3 repo=$4 jobs=$5 srccache=$6 hostdir=$7 cmd=$8
-	shift 8
+	lower=$1 tree=$2 src=$3 repo=$4 jobs=$5 srccache=$6 hostdir=$7 keydir=$8 cmd=$9
+	shift 9
 	r=$tree/merged
 	overlay_mount "$lower" "$tree/upper" "$tree/ovl" "$r"
 	chroot_mounts "$r"
@@ -65,6 +65,7 @@ ns_run '
 			echo "MAKEFLAGS=\"-j$jobs\"" >> "$r/etc/makepkg.conf"
 			echo "SRCDEST=/build/sources" >> "$r/etc/makepkg.conf"
 		fi
+		trust_local_key "$r" "$keydir"
 		rm -rf "$r/build/pkg"
 		mkdir "$r/build/pkg"
 		# As tools/build.sh: links followed, what git ignores left out
@@ -102,4 +103,5 @@ ns_run '
 		ls "$r/host/out"
 		;;
 	esac
-' "$CHROOT" "$tree" "$src" "$LOCALREPO" "$(build_jobs)" "$SRCCACHE" "$hostdir" "$cmd" "$@"
+' "$CHROOT" "$tree" "$src" "$LOCALREPO" "$(build_jobs)" "$SRCCACHE" "$hostdir" \
+	"$PKGBUILDS/pocketarch-keyring" "$cmd" "$@"

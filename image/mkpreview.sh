@@ -66,7 +66,7 @@ mkdir -p "$work"/{upper,ovl,merged,target}
 
 msg "Installing ${#packages[@]} packages plus dependencies (takes a while under qemu)"
 ns_run '
-	lower=$1 work=$2 size=$3 out=$4 debug=$5 repo=$6 kernel_file=$7; shift 7
+	lower=$1 work=$2 size=$3 out=$4 debug=$5 repo=$6 kernel_file=$7 keydir=$8; shift 8
 	r=$work/merged t=$work/target
 	overlay_mount "$lower" "$work/upper" "$work/ovl" "$r"
 	chroot_mounts "$r"
@@ -76,6 +76,7 @@ ns_run '
 	sed -i "0,/^\[core\]/s//[plinius-local]\nSigLevel = Optional TrustAll\nServer = file:\/\/\/repo\n\n[core]/" \
 		"$r/etc/pacman.conf"
 	drop_aur "$r/etc/pacman.conf"
+	trust_local_key "$r" "$keydir"
 
 	install_root "$r" /target "$@"
 	cp "$r/etc/pacman.d/mirrorlist" "$t/etc/pacman.d/mirrorlist"
@@ -189,6 +190,7 @@ ns_run '
 	# $t is a separate mount without the submounts (dev/proc/sys) of $r/target
 	rm -f "$out/preview.img"
 	mkfs.ext4 -q -L plinius-preview -d "$t" "$out/preview.img" "$size"
-' "$CHROOT" "$work" "$size" "$out" "$debug" "$LOCALREPO" "$kernel_file" "${packages[@]}"
+' "$CHROOT" "$work" "$size" "$out" "$debug" "$LOCALREPO" "$kernel_file" \
+	"$PKGBUILDS/pocketarch-keyring" "${packages[@]}"
 
 msg "Preview done: $out (start with ARCH=$ARCH image/run-preview.sh)"

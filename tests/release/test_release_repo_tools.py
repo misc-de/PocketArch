@@ -1014,7 +1014,9 @@ def test_candidate_result_new_findings_then_accepted(repo):
     assert len(ns) == 1
     args = ns[0][ns[0].index("ns_run") + 1:]
     assert args[0] == str(repo.build / "chroot/root") and args[2] == str(repo.local)
-    assert args[6:] == ["foo", "pocketarch-keyring", "--", "base", "phosh", "modemmanager", "device-foo",
+    # The repository key for fetched packages (trust_local_key)
+    assert args[6] == str(repo.volla / "pkgbuilds/pocketarch-keyring")
+    assert args[7:] == ["foo", "pocketarch-keyring", "--", "base", "phosh", "modemmanager", "device-foo",
                         "firefox"]
     report = sorted((repo.build / "candidate").glob("*-aarch64.txt"))[-1].read_text()
     assert "== 2. File conflicts" in report and "== Result" in report
@@ -1058,6 +1060,49 @@ def test_in_chroot_gives_pacman_our_user_agent(repo):
     r = ok(repo.lib("ns_run 'in_chroot /r printenv HTTP_USER_AGENT HOME; in_chroot /r printenv SECRET || echo gone'",
                     SECRET="from the host"))
     assert r.stdout.splitlines() == ["Plinius Arch Linux", "/root", "gone"]
+
+
+def trust_local_key(repo, tmp_path, files):
+    """trust_local_key in ns_run on a chroot whose /repo holds files; chroot only logs, so nothing
+    reaches the host's pacman-key. Returns the chroot and the commands run in it."""
+    repo.fake_bin.stub("unshare", 'while [[ $1 != -- ]]; do shift; done; shift; exec "$@"')
+    repo.fake_bin.stub("chroot")
+    root, keydir = tmp_path / "root", tmp_path / "keys"
+    for d in (root / "repo", root / "tmp", keydir):
+        d.mkdir(parents=True)
+    for name in files:
+        (root / "repo" / name).write_text(name)
+    (keydir / "plinius.gpg").write_text("the repository key")
+    (keydir / "plinius-trusted").write_text(f"# repository key\n{FPR}:4:\nnot-a-fingerprint:4:\n")
+    ok(repo.lib(f"PKGCACHE={tmp_path}/cache\nns_run 'trust_local_key \"$1\" \"$2\"' {root} {keydir}"))
+    calls = repo.fake_bin.calls("chroot")
+    assert all(c[0] == str(root) for c in calls)
+    return root, [c[c.index("PATH=/usr/local/sbin:/usr/local/bin:/usr/bin") + 1:] for c in calls]
+
+
+def test_trust_local_key_takes_the_repository_key_for_fetched_packages(repo, tmp_path):
+    """Packages of tools/repo-fetch.sh come into the local repo with their signatures, which
+    pacman checks: the chroot's keyring takes the key of pocketarch-keyring, as a phone does."""
+    root, calls = trust_local_key(repo, tmp_path, ["foo-1-1-aarch64.pkg.tar.zst",
+                                                   "foo-1-1-aarch64.pkg.tar.zst.sig"])
+    assert (root / "tmp/plinius.gpg").read_text() == "the repository key"
+    assert calls == [["pacman-key", "--add", "/tmp/plinius.gpg"], ["pacman-key", "--lsign-key", FPR]]
+
+
+def test_trust_local_key_leaves_a_repo_without_signatures_alone(repo, tmp_path):
+    """Packages built here carry no signature: nothing to check, and no gpg run under qemu."""
+    root, calls = trust_local_key(repo, tmp_path, ["foo-1-1-aarch64.pkg.tar.zst"])
+    assert calls == []
+    assert not (root / "tmp/plinius.gpg").exists()
+
+
+def test_every_chroot_with_the_local_repo_trusts_the_repository_key():
+    """build.sh, devtree.sh, candidate.sh and the image builders install from [plinius-local],
+    which may hold fetched, signed packages: each takes the repository key for them."""
+    scripts = [*TOOLS.glob("*.sh"), *(TOOLS.parent / "image").glob("*.sh")]
+    local = {s.name: s.read_text() for s in scripts if "Server = file:\\/\\/\\/repo" in s.read_text()}
+    assert set(local) == {"build.sh", "devtree.sh", "candidate.sh", "mkimage.sh", "mkpreview.sh"}
+    assert [name for name, text in local.items() if "trust_local_key " not in text] == []
 
 
 

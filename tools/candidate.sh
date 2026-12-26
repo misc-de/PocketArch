@@ -92,7 +92,7 @@ EOF
 
 msg "Chroot: upgrade, install ${#ours[@]} own packages and the image selection"
 ns_run '
-	lower=$1 work=$2 repo=$3 arch=$4 report=$5 findings=$6; shift 6
+	lower=$1 work=$2 repo=$3 arch=$4 report=$5 findings=$6 keydir=$7; shift 7
 	r=$work/merged
 	overlay_mount "$lower" "$work/upper" "$work/ovl" "$r"
 	chroot_mounts "$r"
@@ -101,6 +101,7 @@ ns_run '
 	sed -i "0,/^\[core\]/s//[plinius-local]\nSigLevel = Optional TrustAll\nServer = file:\/\/\/repo\n\n[core]/" \
 		"$r/etc/pacman.conf"
 	drop_aur "$r/etc/pacman.conf"
+	trust_local_key "$r" "$keydir"
 	# Deleting files of the lower layer fails in an unprivileged overlay; pacman then keeps two
 	# database entries of a package. Only a current base chroot avoids that.
 	if ! out=$(in_chroot "$r" pacman -Syu --noconfirm 2>&1 >/dev/null) || grep -q "could not remove" <<< "$out"; then
@@ -223,7 +224,8 @@ ns_run '
 		echo "$(wc -w <<< "$mods") Python modules imported"
 		echo
 	} >> "$report"
-' "$CHROOT" "$work" "$LOCALREPO" "$ARCH" "$report" "$findings" "${ours[@]}" -- $image_pkgs $recommended
+' "$CHROOT" "$work" "$LOCALREPO" "$ARCH" "$report" "$findings" \
+	"$PKGBUILDS/pocketarch-keyring" "${ours[@]}" -- $image_pkgs $recommended
 
 # 6. Result: findings that are not known yet
 sort -u -o "$findings" "$findings"

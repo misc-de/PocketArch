@@ -38,7 +38,7 @@ pkg_copy_excludes "$src" > "$work/excludes"
 
 msg "Building $pkg"
 ns_run '
-	lower=$1 work=$2 src=$3 repo=$4 jobs=$5 arch=$6 srccache=$7 cross=$8 excludes=$9
+	lower=$1 work=$2 src=$3 repo=$4 jobs=$5 arch=$6 srccache=$7 cross=$8 excludes=$9 keydir=${10}
 	r=$work/merged
 	overlay_mount "$lower" "$work/upper" "$work/ovl" "$r"
 	chroot_mounts "$r"
@@ -56,6 +56,7 @@ ns_run '
 	if [[ $cross == 0 ]]; then
 		sed -i "0,/^\[core\]/s//[plinius-local]\nSigLevel = Optional TrustAll\nServer = file:\/\/\/repo\n\n[core]/" \
 			"$r/etc/pacman.conf"
+		trust_local_key "$r" "$keydir"
 	else
 		echo "CARCH=\"$arch\"" >> "$r/etc/makepkg.conf"
 	fi
@@ -99,7 +100,8 @@ ns_run '
 		in_chroot "$r" repo-add -q /repo/plinius-local.db.tar.gz "/repo/${f##*/}"
 		echo "  -> ${f##*/}"
 	done
-' "$CHROOT" "$work" "$src" "$out" "$(build_jobs)" "$ARCH" "$SRCCACHE" "$cross" "$work/excludes"
+' "$CHROOT" "$work" "$src" "$out" "$(build_jobs)" "$ARCH" "$SRCCACHE" "$cross" "$work/excludes" \
+	"$PKGBUILDS/pocketarch-keyring"
 
 msg "Done: $pkg (repo: $out)"
 # A package outside the local repo is no part of the approval

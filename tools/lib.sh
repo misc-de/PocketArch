@@ -235,6 +235,21 @@ drop_aur() {
 	sed -i '/^\[aur\]/,/^\[/{/^\[aur\]/d;/^\[/!d}' "$1"
 }
 
+# trust_local_key ROOT KEYDIR: packages fetched from [pocketarch] (tools/repo-fetch.sh) come with
+# their signatures into the local repo, and pacman checks every signature there is ([plinius-local]
+# is SigLevel = Optional). When ROOT/repo holds any, the keyring of the chroot ROOT takes the
+# repository key of KEYDIR (pkgbuilds/pocketarch-keyring), as a phone does. For an overlay: the
+# key goes with it. Runs in ns_run (in_chroot).
+trust_local_key() {
+	local r=$1 keydir=$2 fpr
+	compgen -G "$r/repo/*.sig" > /dev/null || return 0
+	cp "$keydir/plinius.gpg" "$r/tmp/plinius.gpg"
+	in_chroot "$r" pacman-key --add /tmp/plinius.gpg > /dev/null
+	while IFS=: read -r fpr _; do
+		if [[ $fpr =~ ^[0-9A-F]{40}$ ]]; then in_chroot "$r" pacman-key --lsign-key "$fpr" > /dev/null; fi
+	done < "$keydir/plinius-trusted"
+}
+
 # repo_db_name URL: the name of our repo's database at the channel URL: pocketarch, or plinius on
 # a server where nothing was published since the repo was renamed (only plinius.db there)
 repo_db_name() {
@@ -300,13 +315,13 @@ overlay_mount() {
 # Runs a bash script as namespace root (own mount and PID namespace; everything mounted
 # disappears with it). ARGS become $1... of the script. The script can use the helpers
 # chroot_mounts, install_root, image_first_boot and in_chroot defined below, and die, msg,
-# overlay_mount and drop_aur from this file.
+# overlay_mount, drop_aur and trust_local_key from this file.
 ns_run() {
 	local script=$1; shift
 	mkdir -p "$PKGCACHE"
 	PKGCACHE=$PKGCACHE KEYRING=$KEYRING unshare --map-auto --map-root-user --mount --pid --fork --kill-child -- \
 		/bin/bash -euo pipefail -c "
-			$(declare -f die msg overlay_mount drop_aur)
+			$(declare -f die msg overlay_mount drop_aur trust_local_key)
 			# Prepares \$r as a chroot: dev/proc/sys/tmp, shared pacman cache, host resolv.conf
 			chroot_mounts() {
 				local r=\$1
