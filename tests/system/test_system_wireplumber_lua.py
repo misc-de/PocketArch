@@ -344,20 +344,30 @@ print (select_target (H, { ["node.name"] = "music" }, hfp_sink, om))''')
 
 OFFLOAD_SETUP = '''
 devices = ObjectManager { Device { ["object.id"] = "40" }, Device { ["object.id"] = "41" } }
-source = Source { device = devices }
-function hfp (id, dev, class)
+nodes = ObjectManager {}
+source = Source { device = devices, node = nodes }
+function hfp (dev, class, profile)
   local n = Node { ["device.id"] = dev, ["media.class"] = class,
-                   ["api.bluez5.profile"] = "headset-head-unit" }
-  n ["bound-id"] = id
+                   ["api.bluez5.profile"] = profile or "headset-head-unit" }
+  n.state = "suspended"
+  table.insert (nodes.objects, n)
+  n ["bound-id"] = 80 + #nodes.objects -- the lowest free one, as PipeWire gives them out again
   return n
 end
-sink40, source40 = hfp (80, "40", "Audio/Sink"), hfp (81, "40", "Audio/Source")
-sink41 = hfp (90, "41", "Audio/Sink")
+sink40, source40 = hfp ("40", "Audio/Sink"), hfp ("40", "Audio/Source")
+sink41 = hfp ("41", "Audio/Sink")
 function state (n, s)
+  n.state = s
   run_hook ("ctwo/sco-offload-active", Event (source, n, nil, { ["event.subject.new-state"] = s }))
 end
-function removed (n) run_hook ("ctwo/sco-offload-node-removed", Event (source, n)) end
--- The params set since the last call: device, param id, pod type and id, the value
+-- A node goes away as in WirePlumber: out of the manager, no state event, nothing left to read
+function gone (n)
+  for i, o in ipairs (nodes.objects) do
+    if o == n then table.remove (nodes.objects, i) break end
+  end
+  n.properties, n.state, n ["bound-id"] = nil, nil, 0xffffffff
+end
+-- What was set since the last call: device, param id, pod type and id, the value
 function params (label)
   for _, p in ipairs (PARAMS) do
     print (label, p.device ["bound-id"], p.id, p.pod [1], p.pod [2], tostring (p.pod.bluetoothOffloadActive))
@@ -368,65 +378,71 @@ end
 '''
 
 
+def offload(scenario):
+    """[label, device, value] of each set param, [label, "-"] where nothing was set"""
+    rows = [line.split("\t") for line in lua(OFFLOAD, OFFLOAD_SETUP + scenario).splitlines()]
+    assert all(r[2:5] == ["Props", "Spa:Pod:Object:Param:Props", "Props"] for r in rows if len(r) > 2)
+    return [[r[0], r[1], r[5]] if len(r) > 2 else r for r in rows]
+
+
 def test_offload_hook_interests():
     out = lua(OFFLOAD, '''
-for _, name in ipairs { "ctwo/sco-offload-active", "ctwo/sco-offload-node-removed" } do
-  local parts = {}
-  for _, c in ipairs (HOOKS [name].interests [1]) do
-    table.insert (parts, table.concat ({ c [1], c [2], c [3] or "", c [4] or "" }, " "))
-  end
-  print (table.concat (parts, ";"))
-end''')
-    active, removed = out.splitlines()
+local parts = {}
+for _, c in ipairs (HOOKS ["ctwo/sco-offload-active"].interests [1]) do
+  table.insert (parts, table.concat ({ c [1], c [2], c [3] or "", c [4] or "" }, " "))
+end
+print (table.concat (parts, ";"))''')
     # Only the hands-free nodes of a Bluetooth device: its sink and source
-    assert active.split(";") == ["event.type = node-state-changed ", "api.bluez5.profile = headset-head-unit ",
-                                 "media.class c Audio/Sink Audio/Source", "device.id +  "]
-    assert removed.split(";") == ["event.type = node-removed ", "api.bluez5.profile = headset-head-unit ",
-                                  "device.id +  "]
+    assert out.strip().split(";") == ["event.type = node-state-changed ", "api.bluez5.profile = headset-head-unit ",
+                                      "media.class c Audio/Sink Audio/Source", "device.id +"]
 
 
 def test_offload_follows_the_running_hands_free_nodes():
-    """On with the device's first running hands-free node, off with its last; once each."""
-    out = lua(OFFLOAD, OFFLOAD_SETUP + '''
+    """On while one of the device's hands-free nodes runs, off with its last."""
+    assert offload('''
 state (sink40, "running") params ("sink")
 state (source40, "running") params ("source")
-state (sink40, "running") params ("again")
 state (sink40, "suspended") params ("sink off")
-state (source40, "idle") params ("source off")
-state (source40, "idle") params ("still off")''')
-    assert out.splitlines() == [
-        "sink\t40\tProps\tSpa:Pod:Object:Param:Props\tProps\ttrue",
-        "source\t-", "again\t-", "sink off\t-",
-        "source off\t40\tProps\tSpa:Pod:Object:Param:Props\tProps\tfalse",
-        "still off\t-"]
+state (source40, "idle") params ("source off")''') == [
+        ["sink", "40", "true"], ["source", "40", "true"], ["sink off", "40", "true"],
+        ["source off", "40", "false"]]
 
 
-def test_offload_ends_when_a_running_node_goes_away():
-    out = lua(OFFLOAD, OFFLOAD_SETUP + '''
-removed (sink40) params ("idle removed")
-state (sink40, "running") params ("running")
-removed (sink40) params ("removed")''')
-    assert out.splitlines() == ["idle removed\t-",
-                                "running\t40\tProps\tSpa:Pod:Object:Param:Props\tProps\ttrue",
-                                "removed\t40\tProps\tSpa:Pod:Object:Param:Props\tProps\tfalse"]
+def test_offload_comes_back_for_the_next_call():
+    """The nodes of a call go away while they run (the profile goes back to music): the next call's
+    nodes, with the same ids, get the link again."""
+    assert offload('''
+gone (sink41)
+state (sink40, "running") state (source40, "running") params ("first")
+gone (source40) gone (sink40) params ("over")
+next_sink = hfp ("40", "Audio/Sink")
+state (next_sink, "running") params ("second")
+state (next_sink, "idle") params ("second over")''') == [
+        ["first", "40", "true"], ["first", "40", "true"], ["over", "-"],
+        ["second", "40", "true"], ["second over", "40", "false"]]
+
+
+def test_offload_ignores_running_music_nodes():
+    assert offload('''
+hfp ("40", "Audio/Sink", "a2dp-sink").state = "running"
+hfp ("40", "Stream/Output/Audio").state = "running"
+state (sink40, "idle") params ("idle")''') == [["idle", "40", "false"]]
 
 
 def test_offload_per_device():
     """Two headsets: each device's offload follows its own nodes."""
-    out = lua(OFFLOAD, OFFLOAD_SETUP + '''
+    assert offload('''
 state (sink40, "running") params ("40 on")
 state (sink41, "running") params ("41 on")
 state (sink40, "idle") params ("40 off")
-state (sink41, "idle") params ("41 off")''')
-    assert [l.split("\t")[:2] + l.split("\t")[-1:] for l in out.splitlines()] == [
+state (sink41, "idle") params ("41 off")''') == [
         ["40 on", "40", "true"], ["41 on", "41", "true"], ["40 off", "40", "false"],
         ["41 off", "41", "false"]]
 
 
 def test_offload_leaves_nodes_without_a_device():
-    out = lua(OFFLOAD, OFFLOAD_SETUP + '''
-local n = hfp (99, nil, "Audio/Sink")
-state (n, "running") params ("no device")
-state (hfp (98, "42", "Audio/Sink"), "running") params ("unknown device")''')
     # A device the manager does not have (gone already) gets nothing either
-    assert out.splitlines() == ["no device\t-", "unknown device\t-"]
+    assert offload('''
+state (hfp (nil, "Audio/Sink"), "running") params ("no device")
+state (hfp ("42", "Audio/Sink"), "running") params ("unknown device")''') == [
+        ["no device", "-"], ["unknown device", "-"]]

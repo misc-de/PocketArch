@@ -77,6 +77,12 @@ local function matches (obj, interest)
       if c.type == "gobject" then have = obj [key] else have = obj.properties [key] end
       -- Properties are strings; WirePlumber compares a number with what the string holds
       if verb == "=" and tostring (have) ~= tostring (value) then return false end
+      -- "c": one of the values listed
+      if verb == "c" then
+        local listed = false
+        for i = 3, #c do listed = listed or tostring (have) == tostring (c [i]) end
+        if not listed then return false end
+      end
     end
   end
   return true

@@ -423,7 +423,8 @@ On the Motorola Edge 50 Ultra the HAL plays and records the headset's voice thro
 (see [Bluetooth](#bluetooth)). PipeWire opens the SCO link only while the device's
 `bluetoothOffloadActive` is set; WirePlumber's own hook for that never fires (its loopback nodes
 keep the Bluetooth nodes' names), so `ctwo/sco-offload.lua` sets it while the headset's hands-free
-nodes run. Qualcomm's HAL also needs the SCO devices connected (`connect=` on the HAL for
+nodes run. It asks the nodes there are at each change and remembers none: a node that goes away while
+it runs reports nothing usable, and PipeWire gives the link back itself with the profile. Qualcomm's HAL also needs the SCO devices connected (`connect=` on the HAL for
 `OUT_BLUETOOTH_SCO` and `IN_BLUETOOTH_SCO_HEADSET`, "BT device 7 not connected" without it), which
 the bridge sends when hands-free starts and undoes when it ends. WirePlumber's loopback for the
 headset's microphone records from the bridge's headset input: the bridge knows it by its link
