@@ -519,6 +519,12 @@ display and the panel's doze mode: [standby.md](standby.md#always-on-display).
 - NetworkManager leaves `p2p*` and `usb0` alone, uses Wake on WLAN on `wlan0`
   (`wifi.wake-on-wlan=2`) and no random MAC per scan on `ap0` (`50-plinius-nm.conf`). The driver's
   suspend mode is switched with the display by `plinius-mce` ([standby.md](standby.md#wi-fi)).
+- On the Motorola Edge 50 Ultra NetworkManager also manages Wi-Fi Direct: the P2P device it makes
+  for `wlan0` (`p2p-dev-wlan0`) and the groups it forms, for Miracast in Schwupp
+  (`60-ctwo-wifi-direct.conf` of `ctwo-device`). `p2p0`, the P2P interface of Qualcomm's driver that
+  Android's wpa_supplicant uses, stays unmanaged. Neither phone's driver offers a P2P-device role,
+  so the search runs on `wlan0` itself; on the Plinius a search hung the driver, so Wi-Fi Direct
+  stays off there.
 - wpa_supplicant runs in a sandbox (`pocketarch-wpa_supplicant`, [service-sandboxes.md](service-sandboxes.md)).
 
 ## Hotspot

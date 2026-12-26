@@ -3,6 +3,7 @@
 # display service, /dev/block/by-name); these tests keep them consistent with each other.
 
 import configparser
+import fnmatch
 import json
 import os
 import re
@@ -1504,3 +1505,52 @@ def test_prompt_steps_go_on_after_ten_seconds_without_the_touch_driver(tmp_path,
     run_prepare(tmp_path, fake_bin, driver_comes=False)
     assert fake_bin.calls("sleep") == [["0.5"]] * 20
     assert fake_bin.calls("udevadm") == [["settle"]]
+
+
+# ----- Wi-Fi Direct (Miracast) -----
+
+def nm_unmanaged(*paths):
+    """unmanaged-devices of [keyfile] as NetworkManager merges it (src/core/nm-config.c): the files
+    in name order, a device list split at ";" and ",", key+= adding what is missing, key-= taking
+    out what it names."""
+    specs = []
+    for path in sorted(paths, key=lambda p: p.name):
+        parser = configparser.ConfigParser(interpolation=None, delimiters=("=",))
+        parser.optionxform = str
+        parser.read_string(path.read_text())
+        if not parser.has_section("keyfile"):
+            continue
+        for key, value in parser.items("keyfile"):
+            named = [v.strip() for v in re.split(r"[;,]", value) if v.strip()]
+            if key == "unmanaged-devices":
+                specs = named
+            elif key == "unmanaged-devices+":
+                specs += [v for v in named if v not in specs]
+            elif key == "unmanaged-devices-":
+                specs = [v for v in specs if v not in named]
+    return specs
+
+
+def left_alone(specs, interface):
+    return any(fnmatch.fnmatchcase(interface, spec.removeprefix("interface-name:"))
+               for spec in specs if spec.startswith("interface-name:"))
+
+
+def test_wifi_direct_is_managed_on_this_phone_only():
+    base = PKG / "pocketarch-base" / "50-plinius-nm.conf"
+    ultra = CTWO / "60-ctwo-wifi-direct.conf"
+    # Every other phone: the P2P device of wlan0 and its groups stay with nobody
+    others = nm_unmanaged(base)
+    for interface in ("usb0", "p2p0", "p2p-dev-wlan0", "p2p-wlan0-0"):
+        assert left_alone(others, interface), interface
+    # The Ultra: NetworkManager searches and forms groups; p2p0 belongs to Qualcomm's driver
+    ctwo = nm_unmanaged(base, ultra)
+    assert left_alone(ctwo, "usb0") and left_alone(ctwo, "p2p0")
+    for interface in ("wlan0", "p2p-dev-wlan0", "p2p-wlan0-0"):
+        assert not left_alone(ctwo, interface), interface
+    # Both land in the same directory, where NetworkManager reads them in name order
+    assert sorted([ultra.name, base.name]) == [base.name, ultra.name]
+    assert ('install -Dm644 60-ctwo-wifi-direct.conf -t "$pkgdir/usr/lib/NetworkManager/conf.d"'
+            in (CTWO / "PKGBUILD").read_text())
+    assert ('install -Dm644 50-plinius-nm.conf -t "$pkgdir/usr/lib/NetworkManager/conf.d"'
+            in (PKG / "pocketarch-base" / "PKGBUILD").read_text())

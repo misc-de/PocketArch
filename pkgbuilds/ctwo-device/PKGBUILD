@@ -2,7 +2,7 @@
 
 pkgname=ctwo-device
 pkgver=0.1
-pkgrel=27
+pkgrel=28
 pkgdesc="Device configuration for Motorola Edge 50 Ultra (ctwo): binder, vendor nodes, display, boot chain check"
 arch=(aarch64)
 license=(MIT)
@@ -89,6 +89,7 @@ source=(
 	ctwo-ofono-nicmd.conf
 	crypt-files
 	crypt-prepare
+	60-ctwo-wifi-direct.conf
 	LICENSE
 )
 sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
@@ -138,6 +139,7 @@ sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
             '6c596ac2d9cd43060a74e14374d171b460dc561b55fa4d4394bc289afc56f688'
             '3a9096eca275715bb4bdf7e3a817ac0d31efb99b888c61c1b4b9a1ffba0e6898'
             'f067a16aefa24d88df1986d66865daff86cebd2ab00f713593c2ae8a6e55518f'
+            'd3b00869d30f77463262e47f28c02506f34008d367cf932ead610cd04882d8dc'
             '1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 build() {
@@ -231,6 +233,8 @@ package() {
 	ln -s ../ctwo-boot-successful.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
 	# Partition names for Motorola's utags driver, NetworkManager off the factory test link
 	install -Dm644 60-ctwo.rules -t "$pkgdir/usr/lib/udev/rules.d"
+	# Wi-Fi Direct for Miracast: NetworkManager manages the P2P device of wlan0 here, not p2p0
+	install -Dm644 60-ctwo-wifi-direct.conf -t "$pkgdir/usr/lib/NetworkManager/conf.d"
 	# hvc0 is the hypervisor's console (Gunyah): the kernel lists it, but it cannot be opened, and
 	# systemd's getty generator started a login on it that failed at every boot
 	ln -s /dev/null "$pkgdir/usr/lib/systemd/system/serial-getty@hvc0.service"

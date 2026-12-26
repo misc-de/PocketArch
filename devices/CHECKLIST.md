@@ -261,6 +261,10 @@ from `wifi-calling-bridge`), which is the proof.
 ## 10. Wireless and location
 
 - **Wi-Fi:** driver from `vendor_dlkm`, MAC address from NVRAM, power on; hotspot.
+- **Wi-Fi Direct** (Miracast in Schwupp): which P2P roles the driver offers (`iw phy`: a
+  P2P-device role, or P2P only on `wlan0` or the vendor's `p2p0`). NetworkManager searches on the
+  P2P device it makes for `wlan0`; free it per phone (Ultra: `60-ctwo-wifi-direct.conf`) only after
+  a search there has run without hanging the driver (Plinius: it hung).
 - **Bluetooth:** `bluebinder`, its address; LE audio and Auracast (kernel patch for the broadcast
   code).
 - **NFC:** `nfcd` and its power; FIDO keys over NFC.

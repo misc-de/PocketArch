@@ -1,8 +1,8 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=schwupp
-pkgver=0.7.7
-pkgrel=2
+pkgver=0.8.0
+pkgrel=1
 pkgdesc="Cast the screen, YouTube and media to TVs, and all sound to Cast, Sonos, DLNA and AirPlay speakers"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 url="https://github.com/misc-de/Schwupp"
@@ -18,6 +18,9 @@ license=(MIT)
 # offers only that: LG TVs accept ALAC but stay silent; the pairing made when connecting also
 # covers it). Only devices that require FairPlay (Apple TV) would need doubletake, which is not
 # packaged. HLS (hlssink2 from gst-plugins-bad) stays for AirPlay TVs that take video URLs.
+# Miracast devices (Fire TV) get the screen over Wi-Fi Direct through NetworkManager, as H.264
+# and AAC (fdkaacenc) in an MPEG transport stream (mpegtsmux, both from gst-plugins-bad); a phone
+# offers it where its device package lets NetworkManager manage the P2P device (ctwo-device).
 # Speakers get all sound of the phone: a virtual output (pactl) feeds a live MP3 stream
 # (lamemp3enc from gst-plugins-good) for Cast, Sonos and DLNA; AirPlay speakers go through
 # PipeWire's RAOP sink (pipewire-zeroconf, Avahi).
@@ -37,7 +40,7 @@ optdepends=(
 	'gst-plugins-ugly: x264enc where no hardware H.264 encoder exists'
 )
 # Commit of tag v$pkgver: a tag can be moved later, a commit hash cannot
-_commit=4576fa1541273c940796afa968e60134a9eb2a8b
+_commit=a266bf19f725ba8e1772a3dbed6f3c9b32002019
 source=(
 	"git+$url.git#commit=$_commit"
 	schwupp.sh
