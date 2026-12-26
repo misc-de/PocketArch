@@ -1,7 +1,9 @@
 # Update check for plinius-software every 4 hours (user timer, enabled for all users by the
 # package). Runs plinius-software-check.service, which notifies once about a new set of updates.
+# Only for people: root and system users have no session to notify (see the service).
 [Unit]
 Description=Check for system updates every 4 hours
+ConditionUser=!@system
 
 [Timer]
 OnBootSec=15min

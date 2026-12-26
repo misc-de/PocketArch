@@ -1533,6 +1533,22 @@ def test_update_check_runs_every_four_hours_and_catches_up():
         assert sorted(set(hours)) == ["00", "04", "08", "12", "16", "20"]
 
 
+@pytest.mark.parametrize("unit", ["plinius-software-check.service", "plinius-software-check.timer"])
+def test_update_check_never_runs_for_root(unit):
+    # Every SSH login as root starts root's user manager; with Persistent=true the timer caught up
+    # at once and its checkupdates (a pacman process) made an update started from Software stop
+    # with "pacman is already running". Root and system users get no check, people still do.
+    text = (PKG / "pocketarch-software" / unit).read_text()
+    section = text.split("[Unit]", 1)[1].split("\n[", 1)[0]
+    keys = [line.split("=", 1) for line in section.splitlines() if "=" in line and not line.startswith("#")]
+    assert ["ConditionUser", "!@system"] in keys
+    if shutil.which("systemd-analyze") and os.getuid() >= 1000:
+        # The condition holds for an ordinary user, so the check still reaches the phone's user
+        r = subprocess.run(["systemd-analyze", "condition", "ConditionUser=!@system"],
+                           capture_output=True, text=True)
+        assert r.returncode == 0, r.stdout + r.stderr
+
+
 # The catalog of [plinius] (plinius.xml) as plinius-software and Settings read it
 CATALOG = PKG / "pocketarch-software" / "plinius.xml"
 LANGS = ("de", "es", "fr", "it", "nl", "pl", "pt", "ru")
