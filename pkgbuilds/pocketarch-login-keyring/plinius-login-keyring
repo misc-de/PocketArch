@@ -91,7 +91,8 @@ HASH_ITERATED = 0
 MODE_FILE = os.path.join(GLib.get_user_config_dir(), "plinius-login-keyring", "mode")
 
 _ = gettext.translation("plinius-login-keyring", fallback=True).gettext
-# "lock-screen" runs without a journal stream (pam_exec): its messages also go to syslog
+# "lock-screen" runs without a journal stream (pam_exec): its messages also go to syslog, at
+# notice, the lowest level the journal stores (pocketarch-base, 50-plinius-journald.conf)
 USE_SYSLOG = False
 
 
@@ -99,7 +100,7 @@ def log(message):
     # stderr goes to the journal (journalctl --user -u plinius-login-keyring)
     print(message, file=sys.stderr, flush=True)
     if USE_SYSLOG:
-        syslog.syslog(syslog.LOG_INFO, message)
+        syslog.syslog(syslog.LOG_NOTICE, message)
 
 
 def notify(state):

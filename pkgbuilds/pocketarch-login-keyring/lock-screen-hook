@@ -6,15 +6,20 @@
 #
 # stdin is always read to the end: pam_exec writes the PIN after starting us, and a pipe whose
 # reader is gone would kill the lock screen with SIGPIPE.
+#
+# pam_exec passes the PAM environment only (PAM_SERVICE, PAM_TYPE, PAM_USER), not the lock
+# screen's: the session's runtime directory and bus are named here, or the program finds no
+# Secret Service and the keyring stays locked.
 set -u
 
 secret=
 IFS= read -r -d '' secret || true
 
-dir=/run/user/$(id -u)/plinius-login-keyring
+run=/run/user/$(id -u)
+dir=$run/plinius-login-keyring
 [[ -e $dir/hold || -e $dir/migrate ]] || exit 0
 [[ ${1:-} == pin || ${1:-} == pattern ]] || exit 0
 
-printf '%s' "$secret" | /usr/lib/plinius-login-keyring/plinius-login-keyring lock-screen "$1" \
-	>/dev/null 2>&1 &
+printf '%s' "$secret" | XDG_RUNTIME_DIR=$run DBUS_SESSION_BUS_ADDRESS=unix:path=$run/bus \
+	/usr/lib/plinius-login-keyring/plinius-login-keyring lock-screen "$1" >/dev/null 2>&1 &
 exit 0

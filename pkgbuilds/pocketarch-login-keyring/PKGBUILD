@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-login-keyring
 pkgver=0.2
-pkgrel=3
+pkgrel=4
 pkgdesc="The login keyring (Password Store) opens with the lock screen's PIN or a password of the user's own"
 arch=(any)
 license=(MIT)
@@ -26,8 +26,8 @@ source=(plinius-login-keyring
 	plinius-login-keyring.service
 	"${_langs[@]/%/.po}"
 	LICENSE)
-sha256sums=('b9c6d9252596843e96bc22a9f2dcc89640b17a6ba2ec16344560ab4d49831df8'
-            '82ffbd92a084f3e0ad08eca5c5eb59fe6dc93da231367c829f3080b9d82a4bc8'
+sha256sums=('27ed532d106cd4dae4d00b465246d56c4f80e0a833ce6e2765e61e433293ed76'
+            '067e51778d322e043755f02af8d43c8615d154c16c72270fa416996ba453c1ed'
             '89a4e84dacdec7e021492499670c75e302400d439c18a8b7d789c091a8754bc1'
             '355189c8efe1e0b72712cf473b409f0d8f257987ccc27111e2802e1cdaa0e87f'
             '16b121a63eb7bb19cc1c3aac53ba67749f96ad94bb7056fb847937687676c80f'

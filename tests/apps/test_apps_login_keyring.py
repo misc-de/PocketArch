@@ -159,11 +159,14 @@ def test_notify_to_an_abstract_socket(mod, monkeypatch):
 
 def test_log_also_to_syslog_when_run_as_a_program(mod, monkeypatch, capsys):
     sent = []
-    monkeypatch.setattr(mod.syslog, "syslog", lambda prio, text: sent.append(text))
+    monkeypatch.setattr(mod.syslog, "syslog", lambda prio, text: sent.append((prio, text)))
     mod.log("quiet")
     monkeypatch.setattr(mod, "USE_SYSLOG", True)
     mod.log("loud")
-    assert sent == ["loud"] and capsys.readouterr().err == "quiet\nloud\n"
+    # At notice: the journal of the phone stores nothing below it (pocketarch-base)
+    assert sent == [(mod.syslog.LOG_NOTICE, "loud")] and capsys.readouterr().err == "quiet\nloud\n"
+    journald = (PKG / "pocketarch-base" / "50-plinius-journald.conf").read_text()
+    assert "\nMaxLevelStore=notice\n" in journald
 
 
 # --- Markers, mode, the greeter's choice ------------------------------------------------------
@@ -1168,6 +1171,48 @@ def test_hook_reads_the_pin_and_returns_at_once(tmp_path):
         done = subprocess.run([str(DIR / "lock-screen-hook"), *args], input=b"2580\0",
                               capture_output=True, timeout=10)
         assert done.returncode == 0 and done.stdout == b"" and done.stderr == b""
+
+
+@pytest.mark.parametrize("method, secret", [("pin", PIN), ("pattern", b"")])
+def test_hook_names_the_session_bus_for_the_program(tmp_path, method, secret):
+    """pam_exec starts the hook with the PAM environment only (measured on the phone: PAM_SERVICE,
+    PAM_TYPE, PAM_USER, no PATH): the program gets the session's runtime directory and bus from
+    the hook, or it finds no Secret Service and the keyring stays locked."""
+    import sys
+    import time
+    hook = (DIR / "lock-screen-hook").read_text()
+    program = "/usr/lib/plinius-login-keyring/plinius-login-keyring"
+    assert hook.count("/run/user/") == 1 and hook.count(program) == 1
+    seen = tmp_path / "seen.json"
+    stub = tmp_path / "program"
+    stub.write_text(f"#!{sys.executable} -I\n"
+                    "import json, os, sys\n"
+                    "data = sys.stdin.buffer.read().decode()\n"
+                    f"tmp = {str(seen) + '.tmp'!r}\n"
+                    "json.dump({'argv': sys.argv[1:], 'env': dict(os.environ), 'stdin': data},"
+                    " open(tmp, 'w'))\n"
+                    f"os.replace(tmp, {str(seen)!r})\n")
+    stub.chmod(0o755)
+    copy = tmp_path / "lock-screen-hook"
+    copy.write_text(hook.replace("/run/user/", f"{tmp_path}/run/").replace(program, str(stub)))
+    copy.chmod(0o755)
+    run = tmp_path / "run" / str(os.getuid())
+    (run / "plinius-login-keyring").mkdir(parents=True)
+    (run / "plinius-login-keyring" / "hold").touch()
+
+    pam_env = {"PAM_SERVICE": "phosh", "PAM_TYPE": "auth", "PAM_USER": "user"}
+    done = subprocess.run([str(copy), method], input=secret + b"\0", env=pam_env,
+                          capture_output=True, timeout=10)
+    assert done.returncode == 0 and done.stdout == b"" and done.stderr == b""
+    for _ in range(200):
+        if seen.exists():
+            break
+        time.sleep(0.05)
+    got = json.loads(seen.read_text())
+    assert got["argv"] == ["lock-screen", method] and got["stdin"] == secret.decode()
+    assert got["env"]["XDG_RUNTIME_DIR"] == str(run)
+    assert got["env"]["DBUS_SESSION_BUS_ADDRESS"] == f"unix:path={run}/bus"
+    assert {k: v for k, v in got["env"].items() if k.startswith("PAM_")} == pam_env
 
 
 def test_hook_is_listed_after_the_pin_and_the_pattern():
