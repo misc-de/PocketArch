@@ -454,6 +454,34 @@ static void dev_close_input_stream(struct audio_hw_device *dev, struct audio_str
 	event(device == AUDIO_DEVICE_IN_FM_TUNER ? "fm-close" : "in-close");
 }
 
+/* An audio patch's port as the log shows it: "source mix 1 stream -1", "sink device 0x1" */
+static const char *port_text(char *buf, size_t size, const struct audio_port_config *p)
+{
+	const char *role = p->role == AUDIO_PORT_ROLE_SOURCE ? "source" : p->role == AUDIO_PORT_ROLE_SINK ? "sink" : "none";
+	if (p->type == AUDIO_PORT_TYPE_MIX)
+		snprintf(buf, size, "%s mix %d %s %d", role, p->ext.mix.handle, p->role == AUDIO_PORT_ROLE_SOURCE ? "stream" : "source",
+			 p->ext.mix.usecase.stream);
+	else
+		snprintf(buf, size, "%s %s %#x", role, p->type == AUDIO_PORT_TYPE_DEVICE ? "device" : "port", p->ext.device.type);
+	return buf;
+}
+
+/* Patches made by this HAL get handles from 1; fail:patch refuses one */
+static int next_patch;
+static int dev_create_audio_patch(struct audio_hw_device *dev, unsigned int num_sources,
+				  const struct audio_port_config *sources, unsigned int num_sinks,
+				  const struct audio_port_config *sinks, audio_patch_handle_t *handle)
+{
+	char src[64], snk[64];
+	say("hal-patch %u:%s -> %u:%s, patch %d", num_sources, port_text(src, sizeof(src), &sources[0]), num_sinks,
+	    port_text(snk, sizeof(snk), &sinks[0]), *handle);
+	if (fails("patch"))
+		return -EINVAL;
+	if (*handle == AUDIO_PATCH_HANDLE_NONE)
+		*handle = ++next_patch;
+	return 0;
+}
+
 static int dev_close(struct hw_device_t *d)
 {
 	say("hal-close");
@@ -461,7 +489,7 @@ static int dev_close(struct hw_device_t *d)
 }
 
 static struct audio_hw_device fake_dev = {
-	.common = {.close = dev_close},
+	.common = {.version = AUDIO_DEVICE_API_VERSION_3_0, .close = dev_close},
 	.init_check = dev_init_check,
 	.set_voice_volume = dev_set_voice_volume,
 	.set_mode = dev_set_mode,
@@ -472,6 +500,7 @@ static struct audio_hw_device fake_dev = {
 	.close_output_stream = dev_close_output_stream,
 	.open_input_stream = dev_open_input_stream,
 	.close_input_stream = dev_close_input_stream,
+	.create_audio_patch = dev_create_audio_patch,
 };
 
 static int module_open(const struct hw_module_t *module, const char *id, struct hw_device_t **device)
@@ -1620,6 +1649,11 @@ static void exec_locked(char **a, const char *line)
 	} else if (!strcmp(cmd, "delay")) {
 		g_usleep(atoi(a[1]) * 1000);
 		exec_cmd(a[2]);
+	} else if (!strcmp(cmd, "hal")) {
+		/* hal:<module name>:<device API version>:<create_audio_patch 0|1>: the HAL open-hal finds */
+		fake_module.name = g_strdup(ARG(1));
+		fake_dev.common.version = strtoul(ARG(2), NULL, 0);
+		fake_dev.create_audio_patch = atoi(ARG(3)) ? dev_create_audio_patch : NULL;
 	} else if (!strcmp(cmd, "open-hal")) {
 		int r = open_hal(B);
 		say("open-hal=%d", r);

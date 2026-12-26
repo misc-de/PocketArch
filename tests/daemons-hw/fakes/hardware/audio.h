@@ -15,13 +15,22 @@ typedef uint32_t audio_output_flags_t;
 typedef uint32_t audio_input_flags_t;
 typedef int audio_source_t;
 typedef int audio_mode_t;
+typedef int audio_port_handle_t;
+typedef int audio_patch_handle_t;
+typedef int audio_module_handle_t;
+typedef int audio_stream_type_t;
+typedef int audio_port_role_t;
+typedef int audio_port_type_t;
 
 #define AUDIO_HARDWARE_MODULE_ID "audio"
 #define AUDIO_HARDWARE_MODULE_ID_PRIMARY "primary"
 #define AUDIO_HARDWARE_INTERFACE "audio_hw_if"
 #define AUDIO_PARAMETER_STREAM_ROUTING "routing"
+#define AUDIO_PARAMETER_DEVICE_CONNECT "connect"
+#define AUDIO_PARAMETER_DEVICE_DISCONNECT "disconnect"
 
 enum {
+	AUDIO_DEVICE_NONE = 0x0,
 	AUDIO_DEVICE_OUT_EARPIECE = 0x1,
 	AUDIO_DEVICE_OUT_SPEAKER = 0x2,
 	AUDIO_DEVICE_OUT_WIRED_HEADSET = 0x4,
@@ -39,6 +48,11 @@ enum { AUDIO_OUTPUT_FLAG_PRIMARY = 0x2 };
 enum { AUDIO_INPUT_FLAG_NONE = 0 };
 enum { AUDIO_SOURCE_MIC = 1, AUDIO_SOURCE_FM_TUNER = 1998 };
 enum { AUDIO_MODE_NORMAL = 0, AUDIO_MODE_IN_CALL = 2 };
+enum { AUDIO_STREAM_DEFAULT = -1 };
+enum { AUDIO_PORT_ROLE_NONE, AUDIO_PORT_ROLE_SOURCE, AUDIO_PORT_ROLE_SINK };
+enum { AUDIO_PORT_TYPE_NONE, AUDIO_PORT_TYPE_DEVICE, AUDIO_PORT_TYPE_MIX, AUDIO_PORT_TYPE_SESSION };
+enum { AUDIO_PATCH_HANDLE_NONE = 0, AUDIO_MODULE_HANDLE_NONE = 0 };
+#define AUDIO_DEVICE_API_VERSION_3_0 0x0300u /* HARDWARE_DEVICE_API_VERSION(3, 0) */
 
 static inline uint32_t audio_channel_count_from_in_mask(audio_channel_mask_t mask)
 {
@@ -49,6 +63,32 @@ struct audio_config {
 	uint32_t sample_rate;
 	audio_channel_mask_t channel_mask;
 	audio_format_t format;
+};
+
+/* An audio patch's port, as in system/audio.h (gain and flags left out: the bridge sets neither) */
+struct audio_port_config {
+	audio_port_handle_t id;
+	audio_port_role_t role;
+	audio_port_type_t type;
+	unsigned int config_mask;
+	unsigned int sample_rate;
+	audio_channel_mask_t channel_mask;
+	audio_format_t format;
+	union {
+		struct {
+			audio_module_handle_t hw_module;
+			audio_devices_t type;
+			char address[32];
+		} device;
+		struct {
+			audio_module_handle_t hw_module;
+			audio_io_handle_t handle;
+			union {
+				audio_stream_type_t stream;
+				audio_source_t source;
+			} usecase;
+		} mix;
+	} ext;
 };
 
 struct audio_stream {
@@ -84,5 +124,8 @@ struct audio_hw_device {
 				 struct audio_config *config, struct audio_stream_in **stream_in,
 				 audio_input_flags_t flags, const char *address, audio_source_t source);
 	void (*close_input_stream)(struct audio_hw_device *dev, struct audio_stream_in *stream_in);
+	int (*create_audio_patch)(struct audio_hw_device *dev, unsigned int num_sources,
+				  const struct audio_port_config *sources, unsigned int num_sinks,
+				  const struct audio_port_config *sinks, audio_patch_handle_t *handle);
 };
 #endif

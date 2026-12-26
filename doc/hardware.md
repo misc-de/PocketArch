@@ -377,6 +377,12 @@ only has to be in call mode and routed. `audio-hal-bridge` serves callaudiod's D
   there itself (`qcril-audio.c`) and hands them to its HAL; it looks for qcril for two minutes after
   its start, again whenever a call starts to ring or call mode begins, and after qcril went away
   until it is back.
+- That HAL also takes no `routing=` parameter on its streams (it answers 0 and does nothing): it
+  routes only through audio patches (`create_audio_patch`), as Android's audio policy makes them,
+  and the output's patch in call mode is where it starts the call's voice path
+  (`AudioVoice::RouteStream`). So on the "QTI Audio HAL" the bridge routes its streams with patches,
+  a new one only when the device or call mode changes (in a call each one switches the call's
+  devices anew); MediaTek's HAL keeps the parameter.
 - The call volume is MediaTek's speech downlink gain (`set_voice_volume`), 7 steps, stored in
   `~/.local/state/audio-hal-bridge/call-volume` (step 6 by default). During a call the volume keys
   change it a whole step at a time.

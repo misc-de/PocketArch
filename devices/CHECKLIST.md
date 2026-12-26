@@ -255,7 +255,10 @@ from `wifi-calling-bridge`), which is the proof.
   Call audio: Qualcomm's AudioReach HAL opens the voice path of a call only when it is told the
   call's state (`vsid`, `call_state`), which qcril sends to whoever registers with
   `vendor.qti.hardware.radio.am.IQcRilAudio/slotN`; `audio-hal-bridge` does (`qcril-audio.c`).
-  **Seen:** on the Ultra a call connected without it, silent both ways.
+  It starts that path only when the primary output is routed in call mode, and it routes only
+  through audio patches (`create_audio_patch`), not by `routing=`: the bridge patches on the "QTI
+  Audio HAL". Check in logcat (`AHAL: AudioVoice`) that `UpdateCallState` reports `in_call:1`.
+  **Seen:** on the Ultra a call connected without either, silent both ways.
 - **Emergency calls:** over IMS and over the circuit-switched network, also without a SIM, and
   Advanced Mobile Location ([emergency-calls.md](../doc/emergency-calls.md)).
 - **Other calls and messages:** call audio on the earpiece (`callaudiod`), busy tone, call

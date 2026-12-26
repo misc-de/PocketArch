@@ -44,6 +44,17 @@
 // with qcril as Android's QtiTelephony does and hands them to its HAL (qcril-audio.c). It
 // registers anew whenever a call starts to ring or call mode begins: qcril takes one interface per
 // slot, and another process (a second bridge while sessions change) may have taken it meanwhile.
+// That HAL also takes no routing= parameter on its streams (it answers 0 and does nothing): it
+// routes only through audio patches, as Android's audio policy makes them for every HAL from
+// device API 3.0, and the patch on the primary output in call mode is where it starts the voice
+// path (AudioDevice::CreateAudioPatch, AudioVoice::RouteStream). Without one a call stays silent
+// although the HAL knows its state (measured on the Edge 50 Ultra, 2026-12-26). So on that HAL the
+// bridge routes its streams with patches; MediaTek's routes by the parameter, as it always did.
+// It opens a Bluetooth SCO device only once it was told the device is connected, as Android's
+// audio policy tells it when a headset comes (connect=, PAL_PARAM_ID_DEVICE_CONNECTION); without
+// that every write on SCO ends in "BT device 7 not connected" and a headset hears nothing
+// (measured on the Edge 50 Ultra, 2026-12-26). So on that HAL hands-free connects both SCO devices
+// and disconnects them again; MediaTek's needs BT_SCO alone.
 //
 // Conversations in apps (VoIP, SIP, a voice chat in the browser): while the microphone feeds a
 // stream with the role "Communication" or "Phone", or a stream of a process that plays at the
@@ -288,6 +299,12 @@ struct bridge {
 	guint hf_settle;
 	bool hf_from_headset; /* that change came from the headset */
 	audio_devices_t routed_out;   /* as last routed */
+	/* Routing through audio patches (Qualcomm's HAL, see top): their handles (NONE until made),
+	 * the devices and the call mode they were made for */
+	bool patches;
+	audio_patch_handle_t out_patch, in_patch;
+	audio_devices_t patched_out, patched_in;
+	bool patched_call;
 	atomic_bool speaker_routed;   /* routed_out is the speaker */
 	atomic_bool speakerphone;     /* a conversation in an app over the speaker: see top */
 	/* Echo cancellation, on while a voice stream records from the microphone */
@@ -321,7 +338,7 @@ struct bridge {
 		bool voice;     /* role of a call */
 		bool ringtone;  /* feedbackd's ringtone of a ringing call */
 		bool known;     /* its full properties are here (or never come) */
-		bool meter;     /* a level meter, no recording */
+		bool meter;     /* a level meter or a loopback's inner stream, no recording */
 		char pid[16];   /* application.process.id, "" until known */
 		struct pw_proxy *proxy;
 		struct spa_hook listener;
@@ -1322,13 +1339,17 @@ static void describe_ports(struct bridge *b)
 	b->fm.cond = &b->fm_cond;
 }
 
+/* The I/O handles of the HAL streams: the HAL knows them by these, also in audio patches */
+#define OUT_HANDLE 1
+#define IN_HANDLE 2
+
 /* The HAL's output on a device, 48 kHz stereo 16 bit; NULL if it offers something else */
 static struct audio_stream_out *open_output(struct bridge *b, audio_devices_t device)
 {
 	struct audio_config cfg = {.sample_rate = RATE, .channel_mask = AUDIO_CHANNEL_OUT_STEREO,
 				   .format = AUDIO_FORMAT_PCM_16_BIT};
 	struct audio_stream_out *out = NULL;
-	if (b->dev->open_output_stream(b->dev, 1, device, AUDIO_OUTPUT_FLAG_PRIMARY, &cfg, &out, NULL) || !out)
+	if (b->dev->open_output_stream(b->dev, OUT_HANDLE, device, AUDIO_OUTPUT_FLAG_PRIMARY, &cfg, &out, NULL) || !out)
 		return NULL;
 	if (cfg.sample_rate != RATE || cfg.channel_mask != AUDIO_CHANNEL_OUT_STEREO || cfg.format != AUDIO_FORMAT_PCM_16_BIT) {
 		b->dev->close_output_stream(b->dev, out);
@@ -1346,7 +1367,7 @@ static struct audio_stream_in *open_input(struct bridge *b, audio_devices_t devi
 		struct audio_config cfg = {.sample_rate = RATE, .channel_mask = masks[i],
 					   .format = AUDIO_FORMAT_PCM_16_BIT};
 		struct audio_stream_in *in = NULL;
-		if (b->dev->open_input_stream(b->dev, 2, device, &cfg, &in, AUDIO_INPUT_FLAG_NONE, NULL, AUDIO_SOURCE_MIC) ||
+		if (b->dev->open_input_stream(b->dev, IN_HANDLE, device, &cfg, &in, AUDIO_INPUT_FLAG_NONE, NULL, AUDIO_SOURCE_MIC) ||
 		    !in)
 			continue;
 		if (cfg.sample_rate != RATE || cfg.channel_mask != masks[i] || cfg.format != AUDIO_FORMAT_PCM_16_BIT) {
@@ -1357,6 +1378,13 @@ static struct audio_stream_in *open_input(struct bridge *b, audio_devices_t devi
 		return in;
 	}
 	return NULL;
+}
+
+/* Qualcomm's HAL routes only through audio patches (see top) */
+static bool routes_by_patch(const struct hw_module_t *mod, const struct audio_hw_device *dev)
+{
+	return mod->name && strstr(mod->name, "QTI") && dev->common.version >= AUDIO_DEVICE_API_VERSION_3_0 &&
+	       dev->create_audio_patch;
 }
 
 static int open_hal(struct bridge *b)
@@ -1372,6 +1400,10 @@ static int open_hal(struct bridge *b)
 		return -1;
 	}
 	b->dev->set_mode(b->dev, AUDIO_MODE_NORMAL);
+	b->patches = routes_by_patch(mod, b->dev);
+	b->out_patch = b->in_patch = AUDIO_PATCH_HANDLE_NONE;
+	b->patched_out = b->patched_in = AUDIO_DEVICE_NONE;
+	b->patched_call = false;
 
 	b->out = open_output(b, AUDIO_DEVICE_OUT_SPEAKER);
 	if (!b->out) {
@@ -1469,6 +1501,50 @@ static void update_speakerphone(struct bridge *b)
 	}
 }
 
+/* Routes a HAL stream with an audio patch, as Android's audio policy does: the output as source
+ * to the device, or the device as source to the input. The patch made first is changed from then
+ * on (the HAL keeps it while it runs, also across a new stream of the same handle). Returns 0 or
+ * the HAL's error. Call with route_lock held. */
+static int patch_stream(struct bridge *b, audio_patch_handle_t *handle, audio_devices_t device, bool output)
+{
+	struct audio_port_config mix = {
+		.role = output ? AUDIO_PORT_ROLE_SOURCE : AUDIO_PORT_ROLE_SINK,
+		.type = AUDIO_PORT_TYPE_MIX,
+		.ext.mix = {.hw_module = AUDIO_MODULE_HANDLE_NONE, .handle = output ? OUT_HANDLE : IN_HANDLE},
+	};
+	struct audio_port_config port = {
+		.role = output ? AUDIO_PORT_ROLE_SINK : AUDIO_PORT_ROLE_SOURCE,
+		.type = AUDIO_PORT_TYPE_DEVICE,
+		.ext.device = {.hw_module = AUDIO_MODULE_HANDLE_NONE, .type = device},
+	};
+	if (output)
+		mix.ext.mix.usecase.stream = AUDIO_STREAM_DEFAULT;
+	else
+		mix.ext.mix.usecase.source = AUDIO_SOURCE_MIC;
+	int err = b->dev->create_audio_patch(b->dev, 1, output ? &mix : &port, 1, output ? &port : &mix, handle);
+	if (err)
+		pw_log_warn("%s patch to %#x refused (%d)", output ? "output" : "input", device, err);
+	return err;
+}
+
+/* The patches for out and in, as the audio policy makes them: only for a change, since in a call
+ * each one switches the call's devices anew, and anew when call mode begins or ends: the output's
+ * patch in call mode starts the call's voice path. A refused patch is tried again next time. */
+static void patch_streams(struct bridge *b, audio_devices_t out, audio_devices_t in)
+{
+	bool mode = b->call != b->patched_call;
+	bool out_ok = !mode && out == b->patched_out, in_ok = !mode && in == b->patched_in;
+	if (!out_ok && !patch_stream(b, &b->out_patch, out, true))
+		b->patched_out = out, out_ok = true;
+	if (!in_ok && !patch_stream(b, &b->in_patch, in, false))
+		b->patched_in = in, in_ok = true;
+	if (!out_ok)
+		b->patched_out = AUDIO_DEVICE_NONE;
+	if (!in_ok)
+		b->patched_in = AUDIO_DEVICE_NONE;
+	b->patched_call = b->call;
+}
+
 /* Routes the HAL streams by jack, call state and the sinks in use. Call with route_lock held. */
 static void route(struct bridge *b)
 {
@@ -1488,10 +1564,14 @@ static void route(struct bridge *b)
 			out = AUDIO_DEVICE_OUT_SPEAKER;
 		in = b->headphones && b->headset_mic ? AUDIO_DEVICE_IN_WIRED_HEADSET : AUDIO_DEVICE_IN_BUILTIN_MIC;
 	}
-	snprintf(value, sizeof(value), "%s=%u", AUDIO_PARAMETER_STREAM_ROUTING, out);
-	b->out->common.set_parameters(&b->out->common, value);
-	snprintf(value, sizeof(value), "%s=%u", AUDIO_PARAMETER_STREAM_ROUTING, in);
-	b->in->common.set_parameters(&b->in->common, value);
+	if (b->patches) {
+		patch_streams(b, out, in);
+	} else {
+		snprintf(value, sizeof(value), "%s=%u", AUDIO_PARAMETER_STREAM_ROUTING, out);
+		b->out->common.set_parameters(&b->out->common, value);
+		snprintf(value, sizeof(value), "%s=%u", AUDIO_PARAMETER_STREAM_ROUTING, in);
+		b->in->common.set_parameters(&b->in->common, value);
+	}
 	b->routed_out = out;
 	atomic_store(&b->speaker_routed, out == AUDIO_DEVICE_OUT_SPEAKER);
 	update_speakerphone(b);
@@ -1801,7 +1881,12 @@ static void on_stream_info(void *data, const struct pw_node_info *info)
 	 * pipewire-pulse marks so (PA_STREAM_PEAK_DETECT). It must not put a headset into hands-free:
 	 * the music fell to a call's quality while that page was open (2026-12-15) */
 	const char *monitor = spa_dict_lookup(info->props, PW_KEY_STREAM_MONITOR);
-	bool meter = !s->playback && monitor && spa_atob(monitor);
+	/* Nor the inner stream of a filter or loopback, which on_global cannot tell: the registry
+	 * leaves the link group out. WirePlumber's loopback for a headset's offloaded source records
+	 * from the default source, which is the bridge's headset input then: taken for an app, it kept
+	 * the headset in hands-free after every call (Edge 50 Ultra, 2026-12-26) */
+	bool inner = spa_dict_lookup(info->props, PW_KEY_NODE_LINK_GROUP) != NULL;
+	bool meter = !s->playback && ((monitor && spa_atob(monitor)) || inner);
 	if (!s->known || s->meter != meter) {
 		s->known = true;
 		s->meter = meter;
@@ -2379,6 +2464,22 @@ static void sco_hold_stop(struct bridge *b)
 	b->sco_hold_streaming = false;
 }
 
+/* Tells a HAL routed by patches (Qualcomm's, see top) that the SCO devices are there or gone, as
+ * Android's audio policy does: the device as a signed number, the way it writes an int. */
+static void hal_sco_connection(struct bridge *b, bool connected)
+{
+	static const audio_devices_t devices[] = {AUDIO_DEVICE_OUT_BLUETOOTH_SCO,
+						   AUDIO_DEVICE_IN_BLUETOOTH_SCO_HEADSET};
+	char kv[48];
+	if (!b->patches)
+		return;
+	for (size_t i = 0; i < sizeof(devices) / sizeof(devices[0]); i++) {
+		snprintf(kv, sizeof(kv), "%s=%d", connected ? AUDIO_PARAMETER_DEVICE_CONNECT
+			 : AUDIO_PARAMETER_DEVICE_DISCONNECT, (int)devices[i]);
+		b->dev->set_parameters(b->dev, kv);
+	}
+}
+
 /* Puts both HAL streams on Bluetooth SCO, or back. The HAL picks its PCM device while opening a
  * stream (BTCVSD for Bluetooth), and BT_SCO and bt_wbs have to reach it before: a route set on
  * an open stream leaves the sound where it was (furios_audio, and here: the probe opened
@@ -2393,6 +2494,7 @@ static void hal_sco(struct bridge *b, bool on, bool wbs)
 	b->out = NULL;
 	b->in = NULL;
 	if (on) {
+		hal_sco_connection(b, true);
 		b->dev->set_parameters(b->dev, wbs ? "bt_wbs=on" : "bt_wbs=off");
 		b->dev->set_parameters(b->dev, "BT_SCO=on");
 		b->out = open_output(b, AUDIO_DEVICE_OUT_BLUETOOTH_SCO);
@@ -2408,6 +2510,7 @@ static void hal_sco(struct bridge *b, bool on, bool wbs)
 	}
 	if (!on) {
 		b->dev->set_parameters(b->dev, "BT_SCO=off");
+		hal_sco_connection(b, false);
 		b->out = open_output(b, AUDIO_DEVICE_OUT_SPEAKER);
 		b->in = open_input(b, AUDIO_DEVICE_IN_BUILTIN_MIC, &b->in_channels);
 		if (!b->out || !b->in) {

@@ -2,8 +2,8 @@
 
 pkgname=audio-hal-bridge
 pkgver=0.6
-pkgrel=31
-pkgdesc="Vendor legacy audio HAL (through libhybris) as PipeWire speaker, earpiece and microphone, with callaudiod's call API, echo cancellation for voice apps, Bluetooth hands-free through the HAL, the FM tuner's sound as a source and qcril's call state for Qualcomm's HAL"
+pkgrel=32
+pkgdesc="Vendor legacy audio HAL (through libhybris) as PipeWire speaker, earpiece and microphone, with callaudiod's call API, echo cancellation for voice apps, Bluetooth hands-free through the HAL, the FM tuner's sound as a source and qcril's call state and audio patches for Qualcomm's HAL"
 arch=(aarch64)  # needs the Android HAL through libhybris
 license=(MIT)
 # libgbinder: qcril's call parameters on Qualcomm (qcril-audio.c), which its HAL needs for a call
@@ -25,7 +25,7 @@ source=(audio-hal-bridge.c
 	call-busy.wav
 	call-connected.wav
 	LICENSE)
-sha256sums=('39b2dc58d62a66b7eadd71a1b90589780e1cb76f90bec75e7241c867916530d4'
+sha256sums=('056a32cb9bb6f7d376cbe3eae7193485d164a5bd100f138bd6fc38805a0030ee'
 	'46de86a650a47da7918c083a7ee2e814c6ae49687cc71262a786eeac7f299044'
 	'47cf933269e7bab1986bee9f96ae44966b5eba456a724dcbcdcd5ae3e8ea0658'
 	'2116e3e2264ffe5f110b2146bdeb5691080fdf27220a47d8cae93f0b8f1dc207'

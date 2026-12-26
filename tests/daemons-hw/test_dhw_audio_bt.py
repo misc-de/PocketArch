@@ -523,6 +523,24 @@ def test_loopback_on_the_headset_source_is_no_recording(audio):
     assert bt(out)[-1]["links"] == "1" and bt(out)[-1]["sco_state"] == "0"
 
 
+@pytest.mark.parametrize("order", [
+    ["node-info:80:node.link-group=loopback-1-18;node.passive=true", "link:90:hal_headset_input:80"],
+    ["link:90:hal_headset_input:80", "idle", "node-info:80:node.link-group=loopback-1-18"],  # linked first
+])
+def test_loopback_known_by_its_full_properties_is_no_recording(audio, order):
+    # The registry leaves node.link-group out: WirePlumber's loopback for an offloaded headset
+    # source records from the headset input, and kept hands-free up after every call
+    out = audio(*HEADSET, STREAM, *order, "idle", "bt")
+    assert "hands-free on" not in out and "set-profile" not in out
+    assert bt(out)[-1]["links"] == "1" and bt(out)[-1]["sco_state"] == "0"
+
+
+def test_loopback_known_by_its_full_properties_is_no_conversation(audio):
+    out = audio("setup", STREAM, "global:81:Node:media.class=Stream/Output/Audio;client.id=5",
+                "node-info:80:node.link-group=loopback-1-18", "link:90:hal_input:80", "voice")
+    assert lines_of(out, "voice ")[-1] == "voice aec_on=0 speakerphone=0 mic_links=1"
+
+
 def test_headset_links_table_full(audio):
     out = audio(*HEADSET, "links:400:65:hal_headset_input:100", "bt", "remove:400", "bt")
     assert [s["links"] for s in bt(out)] == ["64", "63"]
