@@ -114,8 +114,8 @@ msgstr "Spróbuj _ponownie"
 msgid "Profiles"
 msgstr "Profile"
 
-msgid "Only one profile can be active at a time."
-msgstr "Naraz może być aktywny tylko jeden profil."
+msgid "Only one profile on this eSIM can be active at a time. A SIM card in the other slot works alongside it."
+msgstr "Naraz może być aktywny tylko jeden profil tej karty eSIM. Karta SIM w drugim slocie działa równolegle."
 
 msgid "There are no profiles on this eSIM yet."
 msgstr "Na tej eSIM nie ma jeszcze profili."
@@ -149,6 +149,9 @@ msgstr "Etykieta"
 
 msgid "Shown instead of the network's name."
 msgstr "Wyświetlana zamiast nazwy sieci."
+
+msgid "Show in Top Bar"
+msgstr "Pokaż na górnym pasku"
 
 msgid "Provider"
 msgstr "Operator"

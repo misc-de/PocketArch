@@ -2,7 +2,7 @@
 
 pkgname=ofono2mm
 pkgver=1.0.1.20260109
-pkgrel=36
+pkgrel=37
 pkgdesc="ModemManager D-Bus API on top of ofono, so gnome-calls, chatty and NetworkManager work unchanged"
 arch=(any)
 url="https://github.com/droidian/oFono2MM"
@@ -48,6 +48,7 @@ source=("git+$url.git#commit=$_commit"
 	0027-Tell-a-busy-call-from-one-that-ended.patch
 	0028-Let-a-car-or-headset-dial-through-the-hands-free-gat.patch
 	0029-Ask-the-person-before-the-SIM-lock-is-used-or-change.patch
+	0030-Move-mobile-data-to-the-SIM-being-connected.patch
 	org.plinius.ofono2mm.policy)
 sha256sums=('SKIP'
 	'8e809917a52af949478c894b2d24ea16d9a0df8c5828e680f49c9066dbc60233'
@@ -83,6 +84,7 @@ sha256sums=('SKIP'
 	'936ef8bdc62a18fdec77ddf900d429f3775547a08b592d027fb14b3a0d108e59'
 	'3a2689b9bdd1c92576a92a893a3ae5f43107ed48823f6cee5bd7caad5bc761ae'
 	'2122cff1aea6f271ff076456a4eb4ae6ab37eeda0ecc6b0eed33b742bc1163fe'
+	'79e827e76e783b0d6e8e82aa0cf51958195f8489271d9bf517446370cca7b5ce'
 	'331b34378180d1d27723471230a9b0596660a65dc150f05ab2b4becb17df3feb')
 
 prepare() {
@@ -172,6 +174,10 @@ prepare() {
 	# could change or switch off the PIN and use up the tries of PIN and PUK. Now polkit asks the
 	# person for their PIN (org.plinius.ofono2mm.policy)
 	patch -d oFono2MM -Np1 -i "$srcdir/0029-Ask-the-person-before-the-SIM-lock-is-used-or-change.patch"
+	# With dual SIM a connection through the other SIM waited for an attach that never came: one
+	# SIM at a time carries mobile data. A connection now moves it to its own SIM once the other
+	# gives it up (Settings > Mobile Network > Data Connection switches it off there first)
+	patch -d oFono2MM -Np1 -i "$srcdir/0030-Move-mobile-data-to-the-SIM-being-connected.patch"
 }
 
 package() {

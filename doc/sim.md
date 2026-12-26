@@ -12,8 +12,13 @@ any other, so everything about the PIN below applies to a card and to an active 
 
 Settings > Mobile Network has a tab for each slot, *SIM 1* and *SIM 2*. The tab follows the slot,
 not the order in which ModemManager lists the modems (`pocketarch-gnome-control-center` 0007).
-Settings does not offer a choice of the SIM for mobile data (0025); `ofono2mm` picks it
-([hardware.md](hardware.md#mobile-data)).
+One SIM at a time carries mobile data. With two SIMs that have an access point, *Data Connection*
+chooses it (0132): it switches mobile data off on the other SIM, then on for the chosen one, and
+switching mobile data on in a SIM's tab does the same ([hardware.md](hardware.md#mobile-data)).
+
+With two SIMs the top bar shows a signal icon for each, the one with mobile data first
+(`pocketarch-phosh` 0179). *Show in Top Bar* on a SIM's *Network* page, below its label, leaves
+it out (0133); Settings keeps the SIMs left out by ICCID (`org.plinius.sim` `top-bar-hidden`).
 
 An eUICC without an active profile has no ICCID and counts as no SIM (`ofono2mm` 0024): its tab
 shows *No SIM*, with the button *Manage eSIM*.

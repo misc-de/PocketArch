@@ -1,0 +1,154 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 14:34:00 +0100
+Subject: [PATCH] Move mobile data to the SIM being connected
+
+With dual SIM oFono lets one SIM at a time carry mobile data, the data
+SIM. Until now a connection used the SIM of its modem only while oFono
+had none; with a data SIM chosen, a connection through the other SIM
+waited for an attach that never came, until NetworkManager timed out.
+
+GNOME Settings now chooses the SIM for mobile data: it disconnects the
+other SIM and connects the chosen one. A connection now moves the data
+SIM to its own SIM once the SIM that has it gives it up, after up to
+ten seconds. A SIM that keeps it (NetworkManager connects or keeps it
+connected, or oFono has its internet context up) keeps it, and the
+connection fails at once with WrongState instead of hanging: with mobile
+data on for both SIMs they would otherwise take it from each other in
+turn.
+---
+ ofono2mm/mm_modem_simple.py | 75 ++++++++++++++++++++++++++++++++++---
+ 1 file changed, 70 insertions(+), 5 deletions(-)
+
+diff --git a/ofono2mm/mm_modem_simple.py b/ofono2mm/mm_modem_simple.py
+index 7a28f50..6723ea1 100644
+--- a/ofono2mm/mm_modem_simple.py
++++ b/ofono2mm/mm_modem_simple.py
+@@ -1,16 +1,33 @@
+ from dbus_next.service import (ServiceInterface, method, dbus_property, signal)
+ from dbus_next.constants import PropertyAccess
+-from dbus_next import Message, MessageType, Variant
++from dbus_next import DBusError, Message, MessageType, Variant
+ 
+ from ofono2mm.mm_types import ModemManagerState, ModemManagerAccessTechnology
+ from ofono2mm.logger import Logger
+ 
+ import asyncio
+ 
++# How long a connection waits for the other SIM to give mobile data up, in seconds
++DATA_HANDOVER_S = 10
++
++
++class DataSimBusy(DBusError):
++    """The other SIM carries mobile data and keeps it"""
++    def __init__(self, modem):
++        super().__init__('org.freedesktop.ModemManager1.Error.Core.WrongState',
++                         f'Mobile data runs through the SIM of {modem}')
++        self.modem = modem
++
++
+ class MMModemSimpleInterface(ServiceInterface):
++    # Each modem by its oFono path: with dual SIM a connection asks whether the other one wants data
++    modems = {}
++
+     def __init__(self, mm_modem, ofono_interfaces, ofono_interface_props):
+         super().__init__('org.freedesktop.ModemManager1.Modem.Simple')
+         self.mm_modem = mm_modem
++        self.connecting = False
++        MMModemSimpleInterface.modems[mm_modem.modem_name] = self
+         self.ofono_interfaces = ofono_interfaces
+         self.ofono_interface_props = ofono_interface_props
+         self.props = {
+@@ -102,19 +119,57 @@ class MMModemSimpleInterface(ServiceInterface):
+             raise Exception(f'{member}: {reply.body}')
+         return reply.body
+ 
++    def wants_data(self):
++        """Whether NetworkManager connects this modem or keeps it connected"""
++        return self.connecting or any(b.active for b in self.mm_modem.bearers.values())
++
++    async def internet_active(self, modem):
++        """Whether oFono has an internet context of the modem up"""
++        reply = await self.mm_modem.bus.call(Message(destination='org.ofono', path=modem,
++                                                     interface='org.ofono.ConnectionManager',
++                                                     member='GetContexts'))
++        if reply.message_type == MessageType.ERROR:
++            return False
++        for _path, props in reply.body[0]:
++            kind, active = props.get('Type'), props.get('Active')
++            if kind is not None and kind.value == 'internet' and active is not None and active.value:
++                return True
++        return False
++
++    async def data_kept(self, modem):
++        """Whether the modem that carries mobile data keeps it"""
++        other = MMModemSimpleInterface.modems.get(modem)
++        if other is not None and other is not self and other.wants_data():
++            return True
++        return await self.internet_active(modem)
++
+     async def ensure_data_sim(self):
+         # oFono only picks a data SIM by itself once every present SIM has an IMSI. The eSIM chip
+         # counts as present and has none without a profile. Without a stored choice (a new system,
+-        # another SIM) no modem may attach, and activating a context waits forever. A choice that
+-        # matches a SIM in the phone stays: GetDefaultDataModem is empty only if there is none.
+-        if (await self.call_ofono_manager('GetDefaultDataModem'))[0]:
++        # another SIM) no modem may attach, and activating a context waits forever.
++        data_modem = (await self.call_ofono_manager('GetDefaultDataModem'))[0]
++        if data_modem == self.mm_modem.modem_name:
+             return
+ 
+         imsi = self.ofono_interface_props.get('org.ofono.SimManager', {}).get('SubscriberIdentity')
+         if imsi is None or not imsi.value:
+             return
+ 
+-        Logger.info('No data SIM selected, using the SIM of %s', self.mm_modem.modem_name)
++        if data_modem:
++            # Dual SIM: one SIM at a time carries mobile data. Settings switches it off on the other
++            # SIM before it connects this one; a moment is left for that. A SIM that keeps it (both
++            # with mobile data on, both connected at boot) keeps it: taking it would make the two
++            # take it from each other in turn.
++            for _ in range(DATA_HANDOVER_S):
++                if not await self.data_kept(data_modem):
++                    break
++                await asyncio.sleep(1)
++            else:
++                raise DataSimBusy(data_modem)
++            Logger.info('Moving mobile data from the SIM of %s to the SIM of %s', data_modem,
++                        self.mm_modem.modem_name)
++        else:
++            Logger.info('No data SIM selected, using the SIM of %s', self.mm_modem.modem_name)
+         await self.call_ofono_manager('SetDefaultDataSim', 's', [imsi.value])
+ 
+         # Activating the context before the attach would fail
+@@ -131,6 +186,8 @@ class MMModemSimpleInterface(ServiceInterface):
+         except Exception as e:
+             pass
+ 
++        # From here on this modem wants data: a connection of the other SIM leaves it to this one
++        self.connecting = True
+         try:
+             path = self.mm_modem.get_bearer_path_for_apn(properties['apn'].value)
+             if path is None:
+@@ -146,13 +203,21 @@ class MMModemSimpleInterface(ServiceInterface):
+ 
+             try:
+                 await self.ensure_data_sim()
++            except DataSimBusy:
++                raise
+             except Exception as e:
+                 Logger.error("Could not select a data SIM: %s", e)
+ 
+             Logger.info('Using bearer %s for %s', path, properties['apn'].value)
+             await bearer.doConnect()
++        except DataSimBusy as e:
++            Logger.info('Not connecting %s: mobile data stays with the SIM of %s',
++                        self.mm_modem.modem_name, e.modem)
++            raise
+         except Exception as e:
+             Logger.error("Error while connecting bearer: %s", e)
++        finally:
++            self.connecting = False
+ 
+         return path
+ 

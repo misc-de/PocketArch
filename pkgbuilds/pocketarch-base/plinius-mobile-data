@@ -10,6 +10,9 @@ Settings took another provider's access point, which ended mobile data).
 So, once per SIM, when NetworkManager has no mobile connection for it: a connection from oFono's
 internet context, saved as Settings saves one (Settings > Mobile Network shows and changes it),
 with mobile data on and roaming off, as Settings starts. NetworkManager connects it at once.
+With dual SIM one SIM at a time carries mobile data: a SIM that comes while mobile data is on for
+another one gets its connection with mobile data off (Settings > Mobile Network > Data Connection
+moves it), else the two would take it from each other.
 
 Never twice for a SIM: a stamp per SIM (a hash of its ICCID) in the state directory. A user who
 switches mobile data off (autoconnect off) or deletes the access point keeps it that way.
@@ -124,6 +127,22 @@ def has_connection(iccid):
     return False
 
 
+def data_on_other_sim(iccid):
+    """Whether mobile data is on (autoconnect) for a connection of another SIM"""
+    out = run("nmcli", "-t", "-f", "UUID,TYPE", "connection", "show") or ""
+    for line in out.splitlines():
+        f = nm_split(line)
+        if len(f) < 2 or f[1] != "gsm":
+            continue
+        sim_id = (run("nmcli", "-g", "gsm.sim-id", "connection", "show", f[0]) or "").strip()
+        if not sim_id or sim_id == iccid:
+            continue
+        autoconnect = run("nmcli", "-g", "connection.autoconnect", "connection", "show", f[0])
+        if (autoconnect or "").strip() == "yes":
+            return True
+    return False
+
+
 def internet_context(device):
     """oFono's internet context of the modem (its path is NetworkManager's device name)"""
     out = run("busctl", "--json=short", "call", "org.ofono", device,
@@ -147,8 +166,9 @@ def stamp(iccid):
 
 def create(device, iccid, ctx):
     name = ctx.get("Name") or "Mobile Broadband"
+    elsewhere = data_on_other_sim(iccid)
     cmd = ["nmcli", "connection", "add", "type", "gsm", "con-name", name,
-           "connection.autoconnect", "yes", "gsm.apn", ctx["AccessPointName"],
+           "connection.autoconnect", "no" if elsewhere else "yes", "gsm.apn", ctx["AccessPointName"],
            "gsm.sim-id", iccid, "gsm.home-only", "yes"]
     if ctx.get("Username"):
         cmd += ["gsm.username", ctx["Username"]]
@@ -163,8 +183,12 @@ def create(device, iccid, ctx):
     if run(*cmd) is None:
         log(f"{device}: could not save the access point {ctx['AccessPointName']}")
         return False
-    log(f"{device}: mobile data with access point {ctx['AccessPointName']} ({name}), "
-        "as oFono provisioned it for the SIM")
+    if elsewhere:
+        log(f"{device}: access point {ctx['AccessPointName']} ({name}) as oFono provisioned it for "
+            "the SIM, mobile data stays with the other SIM")
+    else:
+        log(f"{device}: mobile data with access point {ctx['AccessPointName']} ({name}), "
+            "as oFono provisioned it for the SIM")
     return True
 
 

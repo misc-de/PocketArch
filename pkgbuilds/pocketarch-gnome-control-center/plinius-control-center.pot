@@ -149,7 +149,7 @@ msgstr ""
 msgid "Profiles"
 msgstr ""
 
-msgid "Only one profile can be active at a time."
+msgid "Only one profile on this eSIM can be active at a time. A SIM card in the other slot works alongside it."
 msgstr ""
 
 msgid "There are no profiles on this eSIM yet."
@@ -183,6 +183,9 @@ msgid "Label"
 msgstr ""
 
 msgid "Shown instead of the network's name."
+msgstr ""
+
+msgid "Show in Top Bar"
 msgstr ""
 
 msgid "Provider"

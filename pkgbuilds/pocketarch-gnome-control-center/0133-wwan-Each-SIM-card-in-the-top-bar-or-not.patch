@@ -1,0 +1,75 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 14:41:27 +0100
+Subject: [PATCH] wwan: Each SIM card in the top bar or not
+
+PocketArch: with two SIM cards Phosh shows each one's signal in its top
+bar, the one with mobile data first. The Network page of a SIM card gets
+a switch Show in Top Bar below its label. The cards left out are kept by
+ICCID in the key top-bar-hidden of org.plinius.sim
+(cc_sim_top_bar_*() in cc-esim-dialog.c), which Phosh follows at once.
+
+As the label, the switch is only there with the schema installed and a
+card with an ICCID.
+---
+ panels/wwan/cc-wwan-network-dialog.c | 25 +++++++++++++++++++++++--
+ 1 file changed, 23 insertions(+), 2 deletions(-)
+
+diff --git a/panels/wwan/cc-wwan-network-dialog.c b/panels/wwan/cc-wwan-network-dialog.c
+index 37476be1a..27b40bee1 100644
+--- a/panels/wwan/cc-wwan-network-dialog.c
++++ b/panels/wwan/cc-wwan-network-dialog.c
+@@ -54,6 +54,7 @@ struct _CcWwanNetworkDialog {
+     GtkListBox *operator_list_box;
+     GtkButton *refresh_button;
+     AdwEntryRow *label_row;
++    AdwSwitchRow *top_bar_row;
+ 
+     CcWwanDevice *device;
+     GList *operator_list;
+@@ -417,12 +418,20 @@ cc_wwan_network_label_apply_cb (CcWwanNetworkDialog *self)
+                       gtk_editable_get_text (GTK_EDITABLE (self->label_row)));
+ }
+ 
++/* PocketArch: with two SIM cards Phosh shows each one's signal in its top bar, this one or not */
++static void
++cc_wwan_network_top_bar_changed_cb (CcWwanNetworkDialog *self)
++{
++    cc_sim_top_bar_set_shown (cc_wwan_device_get_sim_identifier (self->device),
++                              adw_switch_row_get_active (self->top_bar_row));
++}
++
+ static void
+ cc_wwan_network_label_setup (CcWwanNetworkDialog *self)
+ {
+     const gchar *iccid = cc_wwan_device_get_sim_identifier (self->device);
+     g_autofree gchar *label = NULL;
+-    GtkWidget *group;
++    GtkWidget *group, *top_bar_group, *box;
+ 
+     /* Only with a card that has an ICCID */
+     if (!cc_sim_label_settings () || !iccid || !*iccid)
+@@ -441,7 +450,19 @@ cc_wwan_network_label_setup (CcWwanNetworkDialog *self)
+     g_signal_connect_swapped (self->label_row, "apply", G_CALLBACK (cc_wwan_network_label_apply_cb), self);
+     adw_preferences_group_add (ADW_PREFERENCES_GROUP (group), GTK_WIDGET (self->label_row));
+ 
+-    gtk_box_prepend (GTK_BOX (adw_toast_overlay_get_child (self->toast_overlay)), group);
++    top_bar_group = adw_preferences_group_new ();
++    gtk_widget_set_margin_bottom (top_bar_group, 18);
++    self->top_bar_row = ADW_SWITCH_ROW (adw_switch_row_new ());
++    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->top_bar_row),
++                                   g_dgettext (PLINIUS_DOMAIN, "Show in Top Bar"));
++    adw_switch_row_set_active (self->top_bar_row, cc_sim_top_bar_shown (iccid));
++    g_signal_connect_swapped (self->top_bar_row, "notify::active", G_CALLBACK (cc_wwan_network_top_bar_changed_cb),
++                              self);
++    adw_preferences_group_add (ADW_PREFERENCES_GROUP (top_bar_group), GTK_WIDGET (self->top_bar_row));
++
++    box = adw_toast_overlay_get_child (self->toast_overlay);
++    gtk_box_prepend (GTK_BOX (box), group);
++    gtk_box_insert_child_after (GTK_BOX (box), top_bar_group, group);
+ }
+ 
+ /* Plinius: a new dialog for every opening (it is a page now), set up once constructed instead of
+-- 
+2.56.1
+

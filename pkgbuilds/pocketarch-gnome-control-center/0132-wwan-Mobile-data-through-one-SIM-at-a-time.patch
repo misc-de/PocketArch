@@ -1,0 +1,373 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 14:39:43 +0100
+Subject: [PATCH] wwan: Mobile data through one SIM at a time
+
+PocketArch: the SIM cards share one modem (dual SIM, dual standby), and one
+SIM at a time carries mobile data, oFono's data SIM. The choice "Data
+Connection" (SIM card used for internet) only set which connection's
+routes come first, with both connections up, so it was hidden.
+
+Now it shows with two SIMs that have an access point, while one of them
+has mobile data on, and lists both, not only those with data on.
+Choosing a SIM switches mobile data off on the other SIM first, then on
+for the chosen one; ofono2mm moves the data SIM once the other has given
+it up. Switching mobile data on on a SIM's page switches it off on the
+other SIM too, and the pages' switches follow. While mobile data moves
+the choice keeps its state, so the row does not vanish meanwhile.
+---
+ panels/wwan/cc-wwan-device-page.c |  26 ++++
+ panels/wwan/cc-wwan-device-page.h |   1 +
+ panels/wwan/cc-wwan-panel.blp     |   2 +
+ panels/wwan/cc-wwan-panel.c       | 192 +++++++++++++++++++++++++++---
+ 4 files changed, 205 insertions(+), 16 deletions(-)
+
+diff --git a/panels/wwan/cc-wwan-device-page.c b/panels/wwan/cc-wwan-device-page.c
+index b73227b71..1784b2a72 100644
+--- a/panels/wwan/cc-wwan-device-page.c
++++ b/panels/wwan/cc-wwan-device-page.c
+@@ -112,6 +112,14 @@ enum {
+ 
+ static GParamSpec *properties[N_PROPS];
+ 
++/* PocketArch: mobile data switched on here; the panel switches it off on the other SIM */
++enum {
++    DATA_ENABLED,
++    N_SIGNALS
++};
++
++static guint signals[N_SIGNALS];
++
+ static void
+ wwan_device_page_handle_data_row (CcWwanDevicePage *self, AdwSwitchRow *data_row)
+ {
+@@ -133,6 +141,9 @@ wwan_device_page_handle_data_row (CcWwanDevicePage *self, AdwSwitchRow *data_row
+         cc_wwan_data_set_roaming_enabled (self->wwan_data, active);
+ 
+     cc_wwan_data_save_settings (self->wwan_data, self->cancellable, NULL, NULL);
++
++    if (data_row == self->data_enable_row && active)
++        g_signal_emit (self, signals[DATA_ENABLED], 0);
+ }
+ 
+ static void
+@@ -411,6 +422,18 @@ cc_wwan_device_page_update_data (CcWwanDevicePage *self)
+     if (!has_data)
+         return;
+ 
++    cc_wwan_device_page_sync_data (self);
++}
++
++/* The switches as the SIM's data connection stands, also after the panel changed it */
++void
++cc_wwan_device_page_sync_data (CcWwanDevicePage *self)
++{
++    g_return_if_fail (CC_IS_WWAN_DEVICE_PAGE (self));
++
++    if (!self->wwan_data)
++        return;
++
+     g_signal_handlers_block_by_func (self->data_roaming_row, wwan_data_settings_changed_cb, self);
+     g_signal_handlers_block_by_func (self->data_enable_row, wwan_data_settings_changed_cb, self);
+ 
+@@ -673,6 +696,9 @@ cc_wwan_device_page_class_init (CcWwanDevicePageClass *klass)
+ 
+     g_object_class_install_properties (object_class, N_PROPS, properties);
+ 
++    signals[DATA_ENABLED] = g_signal_new ("data-enabled", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL,
++                                          NULL, NULL, G_TYPE_NONE, 0);
++
+     gtk_widget_class_set_template_from_resource (widget_class, "/org/gnome/control-center/wwan/cc-wwan-device-page.ui");
+ 
+     gtk_widget_class_bind_template_child (widget_class, CcWwanDevicePage, advanced_settings_list);
+diff --git a/panels/wwan/cc-wwan-device-page.h b/panels/wwan/cc-wwan-device-page.h
+index f242f5ef4..9b38590e8 100644
+--- a/panels/wwan/cc-wwan-device-page.h
++++ b/panels/wwan/cc-wwan-device-page.h
+@@ -35,5 +35,6 @@ G_DECLARE_FINAL_TYPE (CcWwanDevicePage, cc_wwan_device_page, CC, WWAN_DEVICE_PAG
+ CcWwanDevicePage *cc_wwan_device_page_new (CcWwanDevice *device, GtkWidget *toast_overlay);
+ CcWwanDevice *cc_wwan_device_page_get_device (CcWwanDevicePage *self);
+ void cc_wwan_device_page_set_sim_index (CcWwanDevicePage *self, gint sim_index);
++void cc_wwan_device_page_sync_data (CcWwanDevicePage *self);
+ 
+ G_END_DECLS
+diff --git a/panels/wwan/cc-wwan-panel.blp b/panels/wwan/cc-wwan-panel.blp
+index 8970a0a70..68de22852 100644
+--- a/panels/wwan/cc-wwan-panel.blp
++++ b/panels/wwan/cc-wwan-panel.blp
+@@ -87,7 +87,9 @@ template $CcWwanPanel: $CcPanel {
+                     child: Box {
+                       orientation: vertical;
+ 
++                      /* PocketArch: shown with two SIMs to choose from (cc-wwan-panel.c) */
+                       ListBox data_sim_select_listbox {
++                        visible: false;
+                         margin-bottom: 32;
+ 
+                         styles [
+diff --git a/panels/wwan/cc-wwan-panel.c b/panels/wwan/cc-wwan-panel.c
+index a7e4de6b8..729d351fe 100644
+--- a/panels/wwan/cc-wwan-panel.c
++++ b/panels/wwan/cc-wwan-panel.c
+@@ -65,6 +65,10 @@ struct _CcWwanPanel {
+     GListStore *devices;
+     GListStore *data_devices;
+     GListStore *data_devices_name_list;
++    /* PocketArch: set while the choice of the data SIM is rebuilt, whose selection then changes */
++    gboolean updating_data_list;
++    /* PocketArch: moves of mobile data to another SIM under way; the choice waits for their end */
++    guint data_moves;
+     GCancellable *cancellable;
+ 
+     CmdlineOperation arg_operation;
+@@ -230,10 +234,161 @@ cc_wwan_panel_update_data_selection (CcWwanPanel *self)
+         adw_combo_row_set_selected (self->data_list_row, i);
+ }
+ 
++/*
++ * PocketArch: the SIM cards share one modem (dual SIM, dual standby), and one SIM at a time
++ * carries mobile data, oFono's data SIM. Choosing a SIM switches mobile data off on the
++ * others first, then on for the chosen one; ofono2mm moves the data SIM once the other has
++ * given it up. Switching mobile data on on a SIM's page switches it off on the others too.
++ */
++static void cc_wwan_panel_update_data_connections (CcWwanPanel *self);
++
++typedef struct {
++    CcWwanPanel *panel;
++    CcWwanDevice *device; /* to switch on once the others are off, or NULL */
++    guint pending;
++} DataMove;
++
++static void
++data_move_free (DataMove *move)
++{
++    g_clear_object (&move->panel);
++    g_clear_object (&move->device);
++    g_free (move);
++}
++
++static void
++wwan_panel_sync_device_pages (CcWwanPanel *self)
++{
++    for (GtkWidget *child = gtk_widget_get_first_child (GTK_WIDGET (self->devices_stack)); child;
++         child = gtk_widget_get_next_sibling (child))
++        cc_wwan_device_page_sync_data (CC_WWAN_DEVICE_PAGE (child));
++}
++
++static void
++wwan_panel_data_changed (CcWwanPanel *self)
++{
++    wwan_panel_sync_device_pages (self);
++    cc_wwan_panel_update_data_connections (self);
++}
++
++static void
++wwan_panel_move_done (CcWwanPanel *self)
++{
++    g_return_if_fail (self->data_moves > 0);
++
++    self->data_moves--;
++    wwan_panel_data_changed (self);
++}
++
++static void
++wwan_panel_data_on_cb (GObject *object, GAsyncResult *result, gpointer user_data)
++{
++    g_autoptr(CcWwanPanel) self = user_data;
++    g_autoptr(GError) error = NULL;
++
++    if (!cc_wwan_data_save_settings_finish (CC_WWAN_DATA (object), result, &error)) {
++        if (g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED)) {
++            self->data_moves--;
++            return;
++        }
++        g_warning ("Could not switch mobile data on: %s", error->message);
++    }
++    wwan_panel_move_done (self);
++}
++
++static void
++wwan_panel_data_on (DataMove *move)
++{
++    CcWwanData *data = cc_wwan_device_get_data (move->device);
++
++    if (data && cc_wwan_data_get_default_apn (data)) {
++        cc_wwan_data_set_enabled (data, TRUE);
++        cc_wwan_data_set_priority (data, CC_WWAN_APN_PRIORITY_HIGH);
++        cc_wwan_data_save_settings (data, move->panel->cancellable, wwan_panel_data_on_cb, g_object_ref (move->panel));
++    } else {
++        wwan_panel_move_done (move->panel);
++    }
++    data_move_free (move);
++}
++
++static void
++wwan_panel_data_off_cb (GObject *object, GAsyncResult *result, gpointer user_data)
++{
++    DataMove *move = user_data;
++    g_autoptr(GError) error = NULL;
++
++    if (!cc_wwan_data_save_settings_finish (CC_WWAN_DATA (object), result, &error)) {
++        if (g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED)) {
++            if (--move->pending == 0) {
++                move->panel->data_moves--;
++                data_move_free (move);
++            }
++            return;
++        }
++        g_warning ("Could not switch mobile data off: %s", error->message);
++    }
++
++    if (--move->pending > 0)
++        return;
++
++    wwan_panel_sync_device_pages (move->panel);
++    if (move->device) {
++        wwan_panel_data_on (move);
++    } else {
++        wwan_panel_move_done (move->panel);
++        data_move_free (move);
++    }
++}
++
++/* Mobile data off on every SIM but @device's, then on for @device if @switch_on */
++static void
++wwan_panel_move_data (CcWwanPanel *self, CcWwanDevice *device, gboolean switch_on)
++{
++    DataMove *move = g_new0 (DataMove, 1);
++    guint n_items;
++
++    move->panel = g_object_ref (self);
++    move->device = switch_on ? g_object_ref (device) : NULL;
++    self->data_moves++;
++    n_items = g_list_model_get_n_items (G_LIST_MODEL (self->devices));
++
++    for (guint i = 0; i < n_items; i++) {
++        g_autoptr(CcWwanDevice) other = g_list_model_get_item (G_LIST_MODEL (self->devices), i);
++        CcWwanData *data = cc_wwan_device_get_data (other);
++
++        if (other == device || !data || !cc_wwan_data_get_default_apn (data) || !cc_wwan_data_get_enabled (data))
++            continue;
++
++        cc_wwan_data_set_enabled (data, FALSE);
++        cc_wwan_data_set_priority (data, CC_WWAN_APN_PRIORITY_LOW);
++        move->pending++;
++        cc_wwan_data_save_settings (data, self->cancellable, wwan_panel_data_off_cb, move);
++    }
++
++    self->data_device = device;
++    if (move->pending > 0)
++        return;
++
++    if (move->device) {
++        wwan_panel_data_on (move);
++    } else {
++        wwan_panel_move_done (self);
++        data_move_free (move);
++    }
++}
++
++static void
++wwan_panel_page_data_enabled_cb (CcWwanPanel *self, CcWwanDevicePage *device_page)
++{
++    wwan_panel_move_data (self, cc_wwan_device_page_get_device (device_page), FALSE);
++}
++
+ static void
+ cc_wwan_data_item_activate_cb (CcWwanPanel *self, CcWwanDevice *device)
+ {
+-    CcWwanData *data;
++    /* The choice is being rebuilt: its selection follows the SIM that has mobile data */
++    if (self->updating_data_list)
++        return;
+ 
+     if (device == self->data_device)
+         return;
+@@ -241,18 +396,7 @@ cc_wwan_data_item_activate_cb (CcWwanPanel *self, CcWwanDevice *device)
+     if (!self->data_device)
+         return;
+ 
+-    /* Set lower priority for previously selected APN */
+-    data = cc_wwan_device_get_data (self->data_device);
+-    cc_wwan_data_set_priority (data, CC_WWAN_APN_PRIORITY_LOW);
+-    cc_wwan_data_save_settings (data, NULL, NULL, NULL);
+-
+-    /* Set high priority for currently selected APN */
+-    data = cc_wwan_device_get_data (device);
+-    cc_wwan_data_set_priority (data, CC_WWAN_APN_PRIORITY_HIGH);
+-    cc_wwan_data_save_settings (data, NULL, NULL, NULL);
+-
+-    self->data_device = device;
+-    cc_wwan_panel_update_data_selection (self);
++    wwan_panel_move_data (self, device, TRUE);
+ }
+ 
+ static void
+@@ -375,6 +519,8 @@ cc_wwan_panel_add_device (CcWwanPanel *self, CcWwanDevice *device)
+ 
+     device_page = cc_wwan_device_page_new (device, GTK_WIDGET (self->toast_overlay));
+     cc_wwan_device_page_set_sim_index (device_page, wwan_panel_sim_number (self, device, n_items - 1));
++    g_signal_connect_object (device_page, "data-enabled", G_CALLBACK (wwan_panel_page_data_enabled_cb), self,
++                             G_CONNECT_SWAPPED);
+     gtk_stack_add_titled (self->devices_stack, GTK_WIDGET (device_page), stack_name, operator_name);
+ 
+     gtk_stack_set_visible_child_name (self->main_stack, "device-settings");
+@@ -471,13 +617,19 @@ cc_wwan_panel_update_data_connections (CcWwanPanel *self)
+     guint n_items;
+     gint i;
+ 
++    /* PocketArch: while mobile data moves to another SIM the choice waits; the move's end updates it */
++    if (self->data_moves > 0)
++        return;
++
+     /*
+      * We can’t predict the order in which the data of device is enabled.
+      * But we have to keep data store in the same order as device store.
+      * So let’s remove every data device and re-add.
+      */
++    self->updating_data_list = TRUE;
+     g_list_store_remove_all (self->data_devices);
+     g_list_store_remove_all (self->data_devices_name_list);
++    self->data_device = NULL;
+     n_items = g_list_model_get_n_items (G_LIST_MODEL (self->devices));
+ 
+     for (i = 0; i < n_items; i++) {
+@@ -486,7 +638,8 @@ cc_wwan_panel_update_data_connections (CcWwanPanel *self)
+         device = g_list_model_get_item (G_LIST_MODEL (self->devices), i);
+         device_data = cc_wwan_device_get_data (device);
+ 
+-        if (!device_data)
++        /* PocketArch: every SIM with an access point can be chosen, not only one with data on */
++        if (!device_data || !cc_wwan_data_get_default_apn (device_data))
+             continue;
+ 
+         if ((!active_data || cc_wwan_data_get_priority (device_data) > cc_wwan_data_get_priority (active_data))
+@@ -495,9 +648,13 @@ cc_wwan_panel_update_data_connections (CcWwanPanel *self)
+             self->data_device = device;
+         }
+ 
+-        if (cc_wwan_data_get_enabled (device_data))
+-            wwan_panel_add_data_device_to_list (self, device);
++        wwan_panel_add_data_device_to_list (self, device);
+     }
++    self->updating_data_list = FALSE;
++
++    /* PocketArch: the choice with two SIMs to choose from, while one of them has mobile data */
++    gtk_widget_set_visible (GTK_WIDGET (self->data_sim_select_listbox),
++                            g_list_model_get_n_items (G_LIST_MODEL (self->data_devices)) > 1 && active_data);
+ 
+     if (active_data)
+         cc_wwan_panel_update_data_selection (self);
+@@ -686,6 +843,9 @@ cc_wwan_panel_init (CcWwanPanel *self)
+         self->nm_client = cc_object_storage_get_object (CC_OBJECT_NMCLIENT);
+         g_signal_connect_object (self->nm_client, "notify::wwan-enabled", G_CALLBACK (cc_wwan_panel_update_view), self,
+                                  G_CONNECT_SWAPPED);
++        /* PocketArch: a data connection that came or went shows in the choice and on the pages */
++        g_signal_connect_object (self->nm_client, "notify::active-connections", G_CALLBACK (wwan_panel_data_changed),
++                                 self, G_CONNECT_SWAPPED);
+ 
+     } else {
+         g_warn_if_reached ();
+-- 
+2.56.1
+

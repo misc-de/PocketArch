@@ -54,6 +54,7 @@ case "$*" in
 "-t -f DEVICE,TYPE,STATE device") cat "{d}/devices" ;;
 "-t -f UUID,TYPE connection show") [ -e "{d}/no-nm" ] && exit 8; cat "{d}/connections" ;;
 "-g gsm.sim-id connection show "*) f="{d}/sim-id-$5"; [ -e "$f" ] || exit 10; cat "$f" ;;
+"-g connection.autoconnect connection show "*) f="{d}/autoconnect-$5"; [ -e "$f" ] || exit 10; cat "$f" ;;
 "connection add "*) exit ${{ADD_RC:-0}} ;;
 *) exit 2 ;;
 esac''')
@@ -72,8 +73,10 @@ esac''')
     def connections(self, text):
         (self.d / "connections").write_text(text)
 
-    def connection(self, uuid, sim_id):
+    def connection(self, uuid, sim_id, autoconnect=None):
         (self.d / f"sim-id-{uuid}").write_text(sim_id + "\n")
+        if autoconnect is not None:
+            (self.d / f"autoconnect-{uuid}").write_text(autoconnect + "\n")
 
     def modem(self, n, device, sim):
         (self.d / f"modem-{n}").write_text(
@@ -192,6 +195,31 @@ def test_another_sims_access_point_does_not_count(md, phone):
     phone.devices("/ril_0:gsm:disconnected\n")
     assert md.main() == 0
     assert len(phone.added()) == 1
+
+
+def test_a_sim_beside_one_with_mobile_data_on_gets_it_off(md, phone, capsys):
+    """Dual SIM: one SIM at a time carries mobile data; Settings > Data Connection moves it."""
+    phone.connections("2222:gsm\n")
+    phone.connection("2222", "8949000000000000999", "yes")
+    phone.devices("/ril_0:gsm:disconnected\n")
+    assert md.main() == 0
+    (add,) = phone.added()
+    assert args(add)["connection.autoconnect"] == "no"
+    assert args(add)["gsm.apn"] == "web.example.net"
+    assert len(phone.stamps()) == 1
+    assert ("/ril_0: access point web.example.net (Mobile Broadband) as oFono provisioned it for the "
+            "SIM, mobile data stays with the other SIM") in capsys.readouterr().out
+
+
+def test_a_sim_beside_one_with_mobile_data_off_gets_it_on(md, phone):
+    phone.connections("1111:802-3-ethernet\n2222:gsm\n3333:gsm\n")
+    phone.connection("2222", "8949000000000000999", "no")
+    # Without an answer about autoconnect it counts as off
+    phone.connection("3333", "8949000000000000888")
+    phone.devices("/ril_0:gsm:disconnected\n")
+    assert md.main() == 0
+    (add,) = phone.added()
+    assert args(add)["connection.autoconnect"] == "yes"
 
 
 def test_the_sim_and_ofonos_context_may_come_late(md, phone):

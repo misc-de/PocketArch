@@ -3,7 +3,7 @@
 
 pkgname=pocketarch-gnome-control-center
 pkgver=51.2.1
-pkgrel=81
+pkgrel=82
 pkgdesc="GNOME Settings with the Plinius settings built in"
 url="https://apps.gnome.org/Settings/"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
@@ -128,7 +128,6 @@ source=(
 	0022-power-Battery-condition-and-charging-options.patch
 	0023-users-No-Add-User-on-the-phone.patch
 	0024-privacy-Encryption-page-for-plinius-crypt.patch
-	0025-wwan-No-choice-of-the-SIM-for-mobile-data.patch
 	0026-display-Rotation-speed-right-below-Auto-Rotate.patch
 	0027-shell-Form-dialogs-as-pages-of-the-navigation.patch
 	0028-users-Say-when-the-new-password-is-the-encryption-password.patch
@@ -324,6 +323,8 @@ source=(
 	# Encrypted calls: the own key as a QR code, adding another phone's key, the handler of a
 	# scanned key's link
 	0131-Encrypted-calls-a-scanned-key-opens-Add-Phone.patch pocketarch-key-handler.desktop
+	0132-wwan-Mobile-data-through-one-SIM-at-a-time.patch
+	0133-wwan-Each-SIM-card-in-the-top-bar-or-not.patch
 )
 sha256sums=('SKIP'
 	'SKIP'
@@ -351,7 +352,6 @@ sha256sums=('SKIP'
 	'241ca166db71916e328e6b29506129f071febca68562358eb2df7dc5e072fbe7'
 	'06e817f9c87610e22b7f01b34ee0ce445d44f8c1f566c2bf8b115d9d79ce8405'
 	'6d6ee2858b17f5511d57d612c725b8627ba54afda5455c871eccff239f5e3b69'
-	'7c881cdf0678989bd35343423c7e57df68ebb7b51e9993d3f73d7f72c561ae5a'
 	'bded283ac3a05b33de7e3eaaf7705d748d8809423f13924b3f43deb553d92725'
 	'10c1d0a9832feee5952532fe72e4c0d58cd84261ff7aa33f63413ec8bb941f24'
 	'21d590d93bae06bbdb0c581a8583be1412355ce684b16a9238adba6f2166698d'
@@ -415,9 +415,9 @@ sha256sums=('SKIP'
 	'a436c952f40e705b77bc870b047ae2d36ec736f72f4c5efe8945460da9e0eb86'
 	'565919687923151a9ee7e2021d52660f8ece06751d005064b2afb1b431fbdd3d'
 	'd4e611ead698bfd229ac67d67516260a19850c52b2e2ffc02243f22ccc0523fc'
-	'265095baf41ab24262e4dd1907ccc55e5975c5818543ba3c765d4cb469128c23'
-	'3e02532ea5db08b9884106d5fcd4a8b41bf070c9cb27d6e02ec980f17a805282'
-	'a9de78616ad185fc3d5529c36f92c292a9eac31857e96da58f5e0ced6fb792f0'
+	'da8b4a8ef1328164543e27c796de382fd4be56dfa7b484f7343ddf5e95552592'
+	'95141b231ec410dfefb8d53e9adcd13f2a03c13a741194cc0318fa74b48eb4f1'
+	'c9b5deb201bb9a5ea35c52c82297f73303223c043f158a4391c19be401e65e1b'
 	'62fd0c47f4f5fe0761ae2e6dece132300690a796b34e3ad1fda921cea3e2c0b6'
 	'96498572a4414a1b1f8cf436e25d48f77b674ae58ebb62c8236736d8706a82d7'
 	'eb3350ec8662f5642172ee1f074d86697ef4ea79f4410b9a04c410f5ae52b410'
@@ -485,14 +485,14 @@ sha256sums=('SKIP'
 	'ba916bba4c8ad3a428904544d162a979f31f2f3a4582b1c769e3d59aeec4fa18'
 	'cf2e15228ce733f39c1a4134512a8ba3830da222d63093e52341838670009deb'
 	'122f061952866892f077395ac086969715678980fc439ee1cb8a5852a33091ce'
-	'c0362b69d62943b2f7907d0c5f63050fffdd069697045d1e80813aae90d6776f'
-	'37206c65777d4100464c09aaa786d022c9b0acdb87885b5d13b049fc98d53b26'
-	'd110db5a5a19d9655dff3309b22852a4f052460f98ecaf35cb69a3dae493499b'
-	'06683e1080b1bdf21db8639bcf9ed25c4c59a6256e8315dd296459d48e480c33'
-	'd3c976437c1524558be7d536fc03a4d0f4eb613192c922969e38356fd034c392'
-	'0dc4d97958f1687aefbc10d75abe57e3c627c960bfddafe22c6cf6b85d1ec5a9'
-	'b56cf32cf368553030a61d78e2ddd4718b6927988c4d23e9d4a789b17dd1c9d7'
-	'088f00cd9422e83f6f122cac7a836d22e5fe8e0c78aa70c09fb10f62c1b01b44'
+	'7d76f661a06e94f6b79d2df1cd068fa8c5374bee11eabed0ff94442e8467d134'
+	'3aa14aa5656d6e3932743bb96b4ce58cba11fce802584babf5d000cb35ff7f67'
+	'5092ac0f8713fea5704cbe759c2cafc5567164f1ba83f0c55e60dec5aa6c3400'
+	'24e55d9e39f36ef36caa8e977adbd0d4a589b4fe0b6752424a767fa7d0820cdc'
+	'2ae6903b544dc26f27ea0ccca20b373b8e42c37e0a665d99f62f4aedb5f70d53'
+	'7a612c28191c920c295a86d131e9d50e7e4ed1b0b47fee281f697e25d7adf537'
+	'de6f7e891fc8183c3801d98eb15f796b679947a7ee39bc21a1878ffaf3b5624f'
+	'7195c3b37cc2b5e93232c5b592a285c63dfcc819ee3c5c34b87a080666895546'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
 	'cd363ab9e113fd69f654a4a4805dffd09dbbbcf6a08f0df78bb337305653cafa'
 	'b238880a59c73f259d9e46de6dd085459f2c4c5eed3c0d54b2590d516eafd9a8'
@@ -526,7 +526,7 @@ sha256sums=('SKIP'
 	'2db3c954ff14419ac0a8c3d5092dac9d77ea4c97505660439f8917c0329547f6'
 	'aa8e7553818883ab95a98749ff9936b1d24499607d719acc14e97d09477db2bb'
 	'777c37ee6a95fe2c72e1bf1c3489b779e067ed2b475d8705817ae437e73c4163'
-	'3f6e7a1bdda909f8eaeb6c585f8757396f4072dcb184cf543066f6ef92cea394'
+	'bacee3c1e2e2a7b059be3a6479c80a3f1f8dd9ced38134a0fb22e7ee569762d6'
 	'2f57fa26e1cf70e2c815dfe6a0d701768789c97c0e24828810d7eb40833eb34c'
 	'ad17b1dee02033d8a8e2aaa5297f6b67cf6497b68630eddd748cb9430ec3d413'
 	'c8881e32c3465c8df4969459823925502aaa6cd17431ab51a9eb0f4d05ca9931'
@@ -621,7 +621,9 @@ sha256sums=('SKIP'
 	'920eabec7d075635626b8306ef51843b44cb6ee4ffbc780c46163f81f048db10'
 	'a438c01d1214579cddfbaa8e61e0ce3e6a47d568f003cf0a592958ef4800f7bc'
 	'3fe130d419b75a9efaa9241df4e93d82fc40d9a0447db45c407365780b8be891'
-	'7ff9f92ff574353a4f0eaf43b80a52b82b4b2c4cbc6e97a6e656e14cb6253e28')
+	'7ff9f92ff574353a4f0eaf43b80a52b82b4b2c4cbc6e97a6e656e14cb6253e28'
+	'ce601b25c997d964ccb738c82e62140f309be72d83b09cc4ee6d88c794693a99'
+	'6ac3b021b9e3d9e6317df68d43a12022b5adea5bca343a543d5e2c2c9ddfb11f')
 
 prepare() {
 	cd gnome-control-center
@@ -694,8 +696,6 @@ prepare() {
 	# the page as a file of its own
 	cp "$srcdir"/cc-plinius-crypt.{c,h} panels/privacy/
 	patch -Np1 -i "$srcdir/0024-privacy-Encryption-page-for-plinius-crypt.patch"
-	# Mobile Network: no "Data Connection" choice of the SIM for internet
-	patch -Np1 -i "$srcdir/0025-wwan-No-choice-of-the-SIM-for-mobile-data.patch"
 	# Displays: rotation speed right below Auto Rotate instead of a group of its own
 	patch -Np1 -i "$srcdir/0026-display-Rotation-speed-right-below-Auto-Rotate.patch"
 	# Form dialogs as pages of the window's navigation instead of sheets over it: the executable
@@ -1070,6 +1070,12 @@ prepare() {
 	patch -Np1 -i "$srcdir/0130-Encrypted-calls-a-switch-on-each-SIM-card-s-page-the-rest-on-Privacy.patch"
 	# The own key as a QR code and "Add Phone": a scanned key's link opens the Privacy page with it
 	patch -Np1 -i "$srcdir/0131-Encrypted-calls-a-scanned-key-opens-Add-Phone.patch"
+	# Mobile Network: one SIM at a time carries mobile data (dual SIM); "Data Connection" chooses
+	# which, and mobile data on on one SIM's page switches it off on the other (ofono2mm moves it)
+	patch -Np1 -i "$srcdir/0132-wwan-Mobile-data-through-one-SIM-at-a-time.patch"
+	# Mobile Network: Show in Top Bar on a SIM card's Network page; Phosh shows each card's signal
+	# but those left out (org.plinius.sim top-bar-hidden)
+	patch -Np1 -i "$srcdir/0133-wwan-Each-SIM-card-in-the-top-bar-or-not.patch"
 	sed -i 's/^Icon=org\.gnome\.Settings-wellbeing-symbolic$/Icon=org.gnome.Settings-screen-time-symbolic/' \
 		panels/wellbeing/gnome-wellbeing-panel.desktop.in
 	grep -qx 'Icon=org.gnome.Settings-screen-time-symbolic' panels/wellbeing/gnome-wellbeing-panel.desktop.in

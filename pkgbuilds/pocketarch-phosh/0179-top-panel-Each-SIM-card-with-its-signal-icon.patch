@@ -1,0 +1,783 @@
+From 501d2e5ce3dedfb67c438d2b412a93cfc10e8ea9 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 14:56:56 +0100
+Subject: [PATCH] top-panel: Each SIM card with its signal icon
+
+With two SIM cards (a card and an eSIM, or two cards) the top bar
+showed one modem only, so the second SIM card looked as if it was not
+in use. Now each SIM card has its signal icon. The second icon follows
+a second modem tracker that takes a modem with a SIM other than the
+first tracker's and shows only while there is one. It has no mobile
+data of its own (no NetworkManager client, the bars without data) and
+leaves cell broadcasts to the first. The first tracker prefers the
+modem with mobile data, as the data icon is its own.
+
+Each SIM card can be left out of the top bar in GNOME Settings
+(org.plinius.sim top-bar-hidden, by ICCID as the labels). Without that
+key every SIM card shows.
+---
+ src/top-panel.c          |  55 ++++++++-
+ src/ui/top-panel.ui      |   3 +-
+ src/wwan-info.c          |  73 +++++++++++-
+ src/wwan/phosh-wwan-mm.c | 236 ++++++++++++++++++++++++++++++++++++++-
+ src/wwan/phosh-wwan-mm.h |   2 +
+ src/wwan/wwan-manager.c  |  41 ++++++-
+ 6 files changed, 396 insertions(+), 14 deletions(-)
+
+diff --git a/src/top-panel.c b/src/top-panel.c
+index e1eac7a1..74a5a6c2 100644
+--- a/src/top-panel.c
++++ b/src/top-panel.c
+@@ -26,8 +26,11 @@
+ #include "top-panel.h"
+ #include "top-panel-bg.h"
+ #include "arrow.h"
++#include "revealer.h"
+ #include "util.h"
+ #include "wall-clock.h"
++#include "wwan-info.h"
++#include "wwan/phosh-wwan-mm.h"
+ 
+ #include <handy.h>
+ #include <gio/gdesktopappinfo.h>
+@@ -115,6 +118,7 @@ typedef struct _PhoshTopPanel {
+   GtkWidget *batteryinfo;
+   /* Plinius: the status icons the top bar waits for at startup (setup_loaded) */
+   GtkWidget *wwaninfo;
++  GtkWidget *wwaninfo2;      /* PocketArch: the second SIM card, see setup_second_sim () */
+   GtkWidget *wifiinfo;
+   GtkWidget *btinfo;
+   GStrv      expected_icons;
+@@ -904,6 +908,7 @@ typedef struct {
+ 
+ static const TopBarIcon top_bar_icons[] = {
+   { "wwan", G_STRUCT_OFFSET (PhoshTopPanel, wwaninfo) },
++  { "wwan2", G_STRUCT_OFFSET (PhoshTopPanel, wwaninfo2) },
+   { "wifi", G_STRUCT_OFFSET (PhoshTopPanel, wifiinfo) },
+   { "bt", G_STRUCT_OFFSET (PhoshTopPanel, btinfo) },
+   { "battery", G_STRUCT_OFFSET (PhoshTopPanel, batteryinfo) },
+@@ -1062,6 +1067,44 @@ setup_loaded (PhoshTopPanel *self)
+ }
+ 
+ 
++/*
++ * PocketArch: with two SIM cards (a card and an eSIM, or two cards) each gets its signal icon,
++ * the second one right after the first. It follows the SIM card the first doesn't, and it shows
++ * only while there is one (and it is not left out in GNOME Settings, as the first may be too).
++ */
++static void
++setup_second_sim (PhoshTopPanel *self)
++{
++  PhoshWWan *wwan = phosh_shell_get_wwan (phosh_shell_get_default ());
++  PhoshWWanMM *secondary;
++  GtkWidget *revealer;
++
++  if (!PHOSH_IS_WWAN_MM (wwan))
++    return;
++
++  secondary = phosh_wwan_mm_get_secondary (PHOSH_WWAN_MM (wwan));
++  if (!secondary)
++    return;
++
++  self->wwaninfo2 = g_object_new (PHOSH_TYPE_WWAN_INFO,
++                                  "wwan", secondary,
++                                  "margin-end", 8,
++                                  "pixel-size", 16,
++                                  "show-detail", TRUE,
++                                  NULL);
++  gtk_style_context_add_class (gtk_widget_get_style_context (self->wwaninfo2),
++                               "phosh-wwan-indicator");
++
++  revealer = g_object_new (PHOSH_TYPE_REVEALER,
++                           "visible", TRUE,
++                           "child", self->wwaninfo2,
++                           NULL);
++  g_object_bind_property (self->wwaninfo2, "shown", revealer, "show-child", G_BINDING_SYNC_CREATE);
++  gtk_box_pack_start (GTK_BOX (self->box_network), revealer, FALSE, FALSE, 0);
++  gtk_box_reorder_child (GTK_BOX (self->box_network), revealer, 1);
++}
++
++
+ static void
+ phosh_top_panel_constructed (GObject *object)
+ {
+@@ -1079,6 +1122,7 @@ phosh_top_panel_constructed (GObject *object)
+                           self, "on-lockscreen",
+                           G_BINDING_SYNC_CREATE);
+ 
++  setup_second_sim (self);
+   setup_loaded (self);
+ 
+   /* Plinius: set by update_top_bar_clock (), with the calendar week */
+@@ -1568,15 +1612,16 @@ get_content_width (GtkWidget *box)
+ }
+ 
+ 
+-/* Modem and Wi-Fi come first in the network box (top-panel.ui) */
+-#define NETWORK_LEFT_ICONS 2
++/* Modem, second SIM card's modem (setup_second_sim) and Wi-Fi come first in the network box
++ * (top-panel.ui) */
++#define NETWORK_LEFT_ICONS 3
+ #define NETWORK_SPLIT_MARGIN 4 /* px */
+ 
+ /*
+  * Plinius: the network box is too wide for the room between a clock on the left and the notch as
+- * soon as a few icons show, and then all of it jumps past the notch. So the two icons that show
+- * nearly always, modem and Wi-Fi, stay there when they fit; the others go to the front of the
+- * indicators. Always these two, so that nothing moves when another icon comes or goes.
++ * soon as a few icons show, and then all of it jumps past the notch. So the icons that show
++ * nearly always, modem (one per SIM card) and Wi-Fi, stay there when they fit; the others go to
++ * the front of the indicators. Always these, so that nothing moves when another icon comes or goes.
+  */
+ static void
+ split_network_box (PhoshTopPanel *self, gboolean split)
+diff --git a/src/ui/top-panel.ui b/src/ui/top-panel.ui
+index 271ef651..632c98c7 100644
+--- a/src/ui/top-panel.ui
++++ b/src/ui/top-panel.ui
+@@ -252,7 +252,8 @@
+                         <child>
+                           <object class="PhoshRevealer">
+                             <property name="visible">1</property>
+-                            <property name="show-child" bind-source="wwaninfo" bind-property="present" bind-flags="sync-create"/>
++                            <!-- PocketArch: not for a SIM card left out of the top bar -->
++                            <property name="show-child" bind-source="wwaninfo" bind-property="shown" bind-flags="sync-create"/>
+                             <property name="child">wwaninfo</property>
+                           </object>
+                         </child>
+diff --git a/src/wwan-info.c b/src/wwan-info.c
+index bb8cd169..7476ea86 100644
+--- a/src/wwan-info.c
++++ b/src/wwan-info.c
+@@ -13,6 +13,7 @@
+ #include "phosh-config.h"
+ #include "wwan-info.h"
+ #include "wwan/wwan-manager.h"
++#include "wwan/phosh-wwan-mm.h"
+ 
+ #include "shell-priv.h"
+ 
+@@ -29,6 +30,10 @@
+  * and alike), a satellite shows instead of the signal bars and "SAT" instead of the
+  * access technology. plinius-satellite tells it on the system bus
+  * (org.plinius.Satellite, property Active); without it nothing changes.
++ *
++ * PocketArch: #PhoshWWanInfo:wwan picks the modem, the shell's by default; the top bar's
++ * second signal icon follows the second SIM card with it. #PhoshWWanInfo:shown also leaves
++ * out a SIM card that is not to be in the top bar.
+  */
+ 
+ #define SATELLITE_NAME      "org.plinius.Satellite"
+@@ -40,6 +45,8 @@ enum {
+   PROP_SHOW_DETAIL,
+   PROP_PRESENT,
+   PROP_ENABLED,
++  PROP_WWAN,
++  PROP_SHOWN,
+   PROP_LAST_PROP,
+ };
+ static GParamSpec *props[PROP_LAST_PROP];
+@@ -55,6 +62,7 @@ struct _PhoshWWanInfo
+   gboolean         present;
+   gboolean         enabled;
+   gboolean         show_detail;
++  gboolean         shown;
+ };
+ 
+ G_DEFINE_TYPE (PhoshWWanInfo, phosh_wwan_info, PHOSH_TYPE_STATUS_ICON)
+@@ -71,6 +79,9 @@ phosh_wwan_info_set_property (GObject *object,
+   case PROP_SHOW_DETAIL:
+     phosh_wwan_info_set_show_detail (self, g_value_get_boolean (value));
+     break;
++  case PROP_WWAN:
++    self->wwan = g_value_dup_object (value);
++    break;
+   default:
+     G_OBJECT_WARN_INVALID_PROPERTY_ID (object, property_id, pspec);
+     break;
+@@ -96,6 +107,12 @@ phosh_wwan_info_get_property (GObject *object,
+   case PROP_ENABLED:
+     g_value_set_boolean (value, self->enabled);
+     break;
++  case PROP_WWAN:
++    g_value_set_object (value, self->wwan);
++    break;
++  case PROP_SHOWN:
++    g_value_set_boolean (value, self->shown);
++    break;
+   default:
+     G_OBJECT_WARN_INVALID_PROPERTY_ID (object, property_id, pspec);
+     break;
+@@ -161,6 +178,23 @@ satellite_active (PhoshWWanInfo *self)
+ }
+ 
+ 
++/* PocketArch: present, unless the SIM card is one left out of the top bar */
++static void
++update_shown (PhoshWWanInfo *self)
++{
++  gboolean shown = self->present;
++
++  if (shown && PHOSH_IS_WWAN_MM (self->wwan))
++    shown = phosh_wwan_mm_get_shown (PHOSH_WWAN_MM (self->wwan));
++
++  if (shown == self->shown)
++    return;
++
++  self->shown = shown;
++  g_object_notify_by_pspec (G_OBJECT (self), props[PROP_SHOWN]);
++}
++
++
+ static void
+ update_icon_data(PhoshWWanInfo *self, GParamSpec *psepc, PhoshWWan *wwan)
+ {
+@@ -177,6 +211,7 @@ update_icon_data(PhoshWWanInfo *self, GParamSpec *psepc, PhoshWWan *wwan)
+     self->present = present;
+     g_object_notify_by_pspec (G_OBJECT (self), props[PROP_PRESENT]);
+   }
++  update_shown (self);
+ 
+   access_tec_widget = phosh_status_icon_get_extra_widget (PHOSH_STATUS_ICON (self));
+ 
+@@ -293,6 +328,7 @@ static void
+ phosh_wwan_info_constructed (GObject *object)
+ {
+   PhoshWWanInfo *self = PHOSH_WWAN_INFO (object);
++  gboolean secondary = FALSE;
+   GStrv signals = (char *[]) {"notify::signal-quality",
+                               "notify::access-tec",
+                               "notify::unlocked",
+@@ -305,7 +341,9 @@ phosh_wwan_info_constructed (GObject *object)
+ 
+   G_OBJECT_CLASS (phosh_wwan_info_parent_class)->constructed (object);
+ 
+-  self->wwan = g_object_ref (phosh_shell_get_wwan (phosh_shell_get_default ()));
++  if (!self->wwan)
++    self->wwan = g_object_ref (phosh_shell_get_wwan (phosh_shell_get_default ()));
++  secondary = self->wwan != phosh_shell_get_wwan (phosh_shell_get_default ());
+ 
+   for (int i = 0; i < g_strv_length(signals); i++) {
+     g_signal_connect_swapped (self->wwan, signals[i],
+@@ -318,8 +356,18 @@ phosh_wwan_info_constructed (GObject *object)
+                             G_CALLBACK (update_info),
+                             self);
+ 
+-  /* Follows plinius-satellite when it comes later, and does nothing without it */
++  if (PHOSH_IS_WWAN_MM (self->wwan))
++    g_signal_connect_swapped (self->wwan,
++                              "notify::shown",
++                              G_CALLBACK (update_shown),
++                              self);
++
++  /* The satellite link is the shell modem's, a second SIM card's icon keeps its bars */
+   self->cancel = g_cancellable_new ();
++  if (secondary)
++    return;
++
++  /* Follows plinius-satellite when it comes later, and does nothing without it */
+   g_dbus_proxy_new_for_bus (G_BUS_TYPE_SYSTEM,
+                             G_DBUS_PROXY_FLAGS_DO_NOT_AUTO_START,
+                             NULL,
+@@ -396,6 +444,27 @@ phosh_wwan_info_class_init (PhoshWWanInfoClass *klass)
+                           FALSE,
+                           G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
+ 
++  /**
++   * PhoshWWanInfo:wwan:
++   *
++   * PocketArch: The modem to show, the shell's when %NULL
++   */
++  props[PROP_WWAN] =
++    g_param_spec_object ("wwan", "", "",
++                         PHOSH_TYPE_WWAN,
++                         G_PARAM_READWRITE | G_PARAM_CONSTRUCT_ONLY | G_PARAM_STATIC_STRINGS);
++
++  /**
++   * PhoshWWanInfo:shown:
++   *
++   * PocketArch: Whether the icon belongs in the top bar: the hardware is present and the
++   * SIM card is not one left out in GNOME Settings
++   */
++  props[PROP_SHOWN] =
++    g_param_spec_boolean ("shown", "", "",
++                          FALSE,
++                          G_PARAM_READABLE | G_PARAM_STATIC_STRINGS | G_PARAM_EXPLICIT_NOTIFY);
++
+   g_object_class_install_properties (object_class, PROP_LAST_PROP, props);
+ }
+ 
+diff --git a/src/wwan/phosh-wwan-mm.c b/src/wwan/phosh-wwan-mm.c
+index e0c75e68..b7d29a7c 100644
+--- a/src/wwan/phosh-wwan-mm.c
++++ b/src/wwan/phosh-wwan-mm.c
+@@ -23,6 +23,8 @@
+ /* Labels of one's own for the SIM cards, set in GNOME Settings > Mobile Network */
+ #define SIM_SCHEMA "org.plinius.sim"
+ #define SIM_LABELS_KEY "labels"
++/* The SIM cards left out of the top bar, by ICCID as the labels */
++#define SIM_TOP_BAR_HIDDEN_KEY "top-bar-hidden"
+ 
+ /**
+  * PhoshWWanMM:
+@@ -41,6 +43,8 @@ enum {
+   PROP_PRESENT,
+   PROP_ENABLED,
+   PROP_OPERATOR,
++  PROP_SHOWN,
++  PROP_MODEM_PATH,
+   PROP_LAST_PROP,
+ };
+ static GParamSpec *props[PROP_LAST_PROP];
+@@ -68,6 +72,14 @@ typedef struct _PhoshWWanMM {
+   char                           *sim_path;
+   char                           *sim_id;
+   GSettings                      *sim_settings;
++  gboolean                        has_top_bar_key;
++  gboolean                        shown;
++
++  /* PocketArch: with two SIM cards the top bar shows a second modem, tracked by another
++   * instance (secondary) that takes a modem with a SIM other than the primary's */
++  gboolean                        is_secondary;
++  PhoshWWanMM                    *primary;
++  PhoshWWanMM                    *secondary;
+ 
+   GListStore                     *cbms;
+ } PhoshWWanMM;
+@@ -173,6 +185,28 @@ phosh_wwan_mm_dup_sim_label (PhoshWWanMM *self)
+ }
+ 
+ 
++/* Whether the SIM card is not one of those left out of the top bar (GNOME Settings) */
++static void
++phosh_wwan_mm_update_shown (PhoshWWanMM *self)
++{
++  g_autofree char *key = sim_label_key (self->sim_id);
++  g_auto (GStrv) hidden = NULL;
++  gboolean shown = TRUE;
++
++  if (self->has_top_bar_key && key != NULL) {
++    hidden = g_settings_get_strv (self->sim_settings, SIM_TOP_BAR_HIDDEN_KEY);
++    shown = !g_strv_contains ((const char * const *) hidden, key);
++  }
++
++  if (shown == self->shown)
++    return;
++
++  g_debug ("SIM card %s in the top bar", shown ? "shown" : "left out");
++  self->shown = shown;
++  g_object_notify_by_pspec (G_OBJECT (self), props[PROP_SHOWN]);
++}
++
++
+ /* The label of the SIM card, else the name the network gives */
+ static void
+ phosh_wwan_mm_refresh_operator (PhoshWWanMM *self)
+@@ -229,6 +263,7 @@ on_sim_ready (GObject *source_object, GAsyncResult *res, gpointer user_data)
+   self->sim_id = mm_sim_dup_identifier (sim);
+   g_debug ("SIM card at %s identified", self->sim_path);
+   phosh_wwan_mm_refresh_operator (self);
++  phosh_wwan_mm_update_shown (self);
+ }
+ 
+ 
+@@ -243,6 +278,7 @@ phosh_wwan_mm_update_sim_id (PhoshWWanMM *self, const char *sim_path)
+   self->sim_path = g_strdup (sim_path);
+   g_clear_pointer (&self->sim_id, g_free);
+   phosh_wwan_mm_refresh_operator (self);
++  phosh_wwan_mm_update_shown (self);
+ 
+   if (self->sim_path == NULL)
+     return;
+@@ -395,6 +431,12 @@ phosh_wwan_mm_get_property (GObject    *object,
+   case PROP_OPERATOR:
+     g_value_set_string (value, self->operator);
+     break;
++  case PROP_SHOWN:
++    g_value_set_boolean (value, self->shown);
++    break;
++  case PROP_MODEM_PATH:
++    g_value_set_string (value, self->object ? g_dbus_object_get_object_path (G_DBUS_OBJECT (self->object)) : NULL);
++    break;
+   default:
+     G_OBJECT_WARN_INVALID_PROPERTY_ID (object, property_id, pspec);
+     break;
+@@ -445,6 +487,8 @@ phosh_wwan_mm_destroy_modem (PhoshWWanMM *self)
+   g_clear_pointer (&self->network_operator, g_free);
+   g_clear_pointer (&self->operator, g_free);
+   g_object_notify_by_pspec (G_OBJECT (self), props[PROP_OPERATOR]);
++  phosh_wwan_mm_update_shown (self);
++  g_object_notify_by_pspec (G_OBJECT (self), props[PROP_MODEM_PATH]);
+ }
+ 
+ 
+@@ -590,8 +634,13 @@ on_cbm_added (PhoshWWanMM *self, const char *cbm_path, MMModemCellBroadcast *mod
+ static void
+ modem_init_cellbroadcast (PhoshWWanMM *self, MMObject *object)
+ {
+-  PhoshWWanMMCbmListData *data = g_new0 (PhoshWWanMMCbmListData, 1);
++  PhoshWWanMMCbmListData *data;
+ 
++  /* The warnings come through the primary, which the cell broadcast manager follows */
++  if (self->is_secondary)
++    return;
++
++  data = g_new0 (PhoshWWanMMCbmListData, 1);
+   self->cellbroadcast = mm_object_get_modem_cell_broadcast (object);
+   g_assert (self->cellbroadcast);
+ 
+@@ -653,6 +702,8 @@ phosh_wwan_mm_track_modem (PhoshWWanMM *self, MMObject *object)
+     modem_init_3gpp (self, object);
+   if (mm_object_peek_modem_cell_broadcast (object))
+     modem_init_cellbroadcast (self, object);
++
++  g_object_notify_by_pspec (G_OBJECT (self), props[PROP_MODEM_PATH]);
+ }
+ 
+ 
+@@ -677,20 +728,95 @@ modem_has_sim (MMObject *object)
+ }
+ 
+ 
++static gboolean
++modem_is_connected (MMObject *object)
++{
++  MMModem *modem = mm_object_peek_modem (object);
++
++  return modem && mm_modem_get_state (modem) == MM_MODEM_STATE_CONNECTED;
++}
++
++
++/* PocketArch: whether the primary tracks the modem, so the secondary leaves it out */
++static gboolean
++phosh_wwan_mm_taken_by_primary (PhoshWWanMM *self, MMObject *object)
++{
++  if (!self->primary || !self->primary->object)
++    return FALSE;
++
++  /* Each instance has its own manager, so the objects differ: compare the paths */
++  return g_strcmp0 (g_dbus_object_get_object_path (G_DBUS_OBJECT (object)),
++                    g_dbus_object_get_object_path (G_DBUS_OBJECT (self->primary->object))) == 0;
++}
++
++
++/* PocketArch: the second SIM card, if any: a modem with a SIM the primary doesn't track */
++static MMObject *
++phosh_wwan_mm_pick_secondary (PhoshWWanMM *self, GList *modems, GDBusObject *removed)
++{
++  if (self->object && G_DBUS_OBJECT (self->object) != removed &&
++      modem_has_sim (self->object) && !phosh_wwan_mm_taken_by_primary (self, self->object))
++    return self->object;
++
++  for (GList *l = modems; l; l = l->next) {
++    MMObject *object = MM_OBJECT (l->data);
++
++    if (l->data != removed && modem_has_sim (object) &&
++        !phosh_wwan_mm_taken_by_primary (self, object))
++      return object;
++  }
++
++  return NULL;
++}
++
++
+ /* Phosh shows a single modem. With several (dual SIM) prefer one with a
+  * SIM and keep it as long as it has one, so the status icon doesn't
+- * show "no SIM" because an empty slot happened to be listed first. */
++ * show "no SIM" because an empty slot happened to be listed first.
++ * PocketArch: a modem with mobile data goes first, as the data icon is the
++ * primary's; the secondary takes another modem with a SIM, else none. */
+ static void
+ phosh_wwan_mm_select_modem (PhoshWWanMM *self, GDBusObject *removed)
+ {
+   g_autolist (GDBusObject) modems = NULL;
+   MMObject *best = NULL;
+ 
+-  if (self->object && modem_has_sim (self->object))
++  if (!self->manager)
+     return;
+ 
+   modems = g_dbus_object_manager_get_objects (G_DBUS_OBJECT_MANAGER (self->manager));
+-  for (GList *l = modems; l; l = l->next) {
++
++  if (self->is_secondary) {
++    best = phosh_wwan_mm_pick_secondary (self, modems, removed);
++    if (best == self->object)
++      return;
++    if (!best) {
++      g_debug ("No second SIM card");
++      phosh_wwan_mm_destroy_modem (self);
++      return;
++    }
++  }
++
++  if (!self->is_secondary && self->object && modem_has_sim (self->object) &&
++      modem_is_connected (self->object))
++    return;
++
++  for (GList *l = modems; l && !self->is_secondary; l = l->next) {
++    MMObject *object = MM_OBJECT (l->data);
++
++    if (l->data == removed)
++      continue;
++
++    if (modem_has_sim (object) && modem_is_connected (object)) {
++      best = object;
++      break;
++    }
++  }
++
++  if (!best && !self->is_secondary && self->object && modem_has_sim (self->object))
++    return;
++
++  for (GList *l = modems; l && !best; l = l->next) {
+     if (l->data == removed)
+       continue;
+ 
+@@ -698,7 +824,10 @@ phosh_wwan_mm_select_modem (PhoshWWanMM *self, GDBusObject *removed)
+       best = MM_OBJECT (l->data);
+       break;
+     }
+-    if (!best && !self->object)
++  }
++
++  for (GList *l = modems; l && !best && !self->object; l = l->next) {
++    if (l->data != removed)
+       best = MM_OBJECT (l->data);
+   }
+ 
+@@ -808,6 +937,14 @@ phosh_wwan_mm_dispose (GObject *object)
+   g_cancellable_cancel (self->cancel);
+   g_clear_object (&self->cancel);
+ 
++  if (self->secondary) {
++    g_signal_handlers_disconnect_by_data (self, self->secondary);
++    g_clear_object (&self->secondary);
++  }
++  if (self->primary)
++    g_object_remove_weak_pointer (G_OBJECT (self->primary), (gpointer *) &self->primary);
++  self->primary = NULL;
++
+   phosh_wwan_mm_destroy_modem (self);
+ 
+   if (self->manager) {
+@@ -853,6 +990,30 @@ phosh_wwan_mm_class_init (PhoshWWanMMClass *klass)
+ 
+   g_object_class_override_property (object_class, PROP_OPERATOR, "operator");
+   props[PROP_OPERATOR] = g_object_class_find_property (object_class, "operator");
++
++  /**
++   * PhoshWWanMM:shown:
++   *
++   * PocketArch: Whether the SIM card belongs in the top bar: TRUE unless it is one
++   * left out in GNOME Settings (org.plinius.sim top-bar-hidden).
++   */
++  props[PROP_SHOWN] =
++    g_param_spec_boolean ("shown", "", "",
++                          TRUE,
++                          G_PARAM_READABLE | G_PARAM_STATIC_STRINGS | G_PARAM_EXPLICIT_NOTIFY);
++
++  /**
++   * PhoshWWanMM:modem-path:
++   *
++   * PocketArch: The object path of the tracked modem, NULL without one.
++   */
++  props[PROP_MODEM_PATH] =
++    g_param_spec_string ("modem-path", "", "",
++                         NULL,
++                         G_PARAM_READABLE | G_PARAM_STATIC_STRINGS | G_PARAM_EXPLICIT_NOTIFY);
++
++  g_object_class_install_property (object_class, PROP_SHOWN, props[PROP_SHOWN]);
++  g_object_class_install_property (object_class, PROP_MODEM_PATH, props[PROP_MODEM_PATH]);
+ }
+ 
+ 
+@@ -989,6 +1150,7 @@ phosh_wwan_mm_init (PhoshWWanMM *self)
+   g_autoptr (GSettingsSchema) schema = NULL;
+ 
+   self->cancel = g_cancellable_new ();
++  self->shown = TRUE;
+ 
+   /* The labels come with GNOME Settings, without it the network's name stays */
+   if (source)
+@@ -999,6 +1161,13 @@ phosh_wwan_mm_init (PhoshWWanMM *self)
+                               "changed::" SIM_LABELS_KEY,
+                               G_CALLBACK (phosh_wwan_mm_refresh_operator),
+                               self);
++    /* An older GNOME Settings has the labels only: every SIM card shows */
++    self->has_top_bar_key = g_settings_schema_has_key (schema, SIM_TOP_BAR_HIDDEN_KEY);
++    if (self->has_top_bar_key)
++      g_signal_connect_swapped (self->sim_settings,
++                                "changed::" SIM_TOP_BAR_HIDDEN_KEY,
++                                G_CALLBACK (phosh_wwan_mm_update_shown),
++                                self);
+   }
+ 
+   g_bus_get (G_BUS_TYPE_SYSTEM,
+@@ -1013,3 +1182,60 @@ phosh_wwan_mm_new (void)
+ {
+   return g_object_new (PHOSH_TYPE_WWAN_MM, NULL);
+ }
++
++
++static void
++on_primary_modem_path_changed (PhoshWWanMM *self)
++{
++  phosh_wwan_mm_select_modem (self, NULL);
++}
++
++
++/**
++ * phosh_wwan_mm_get_secondary:
++ * @self: The primary modem tracker
++ *
++ * PocketArch: The tracker of a second SIM card, for a second signal icon in the
++ * top bar. It takes a modem with a SIM other than the one @self tracks and leaves
++ * mobile data and cell broadcasts to @self.
++ *
++ * Returns: (transfer none) (nullable): The secondary tracker, %NULL for a secondary
++ */
++PhoshWWanMM *
++phosh_wwan_mm_get_secondary (PhoshWWanMM *self)
++{
++  g_return_val_if_fail (PHOSH_IS_WWAN_MM (self), NULL);
++
++  if (self->is_secondary)
++    return NULL;
++
++  if (self->secondary)
++    return self->secondary;
++
++  self->secondary = g_object_new (PHOSH_TYPE_WWAN_MM, "follow-data", FALSE, NULL);
++  self->secondary->is_secondary = TRUE;
++  self->secondary->primary = self;
++  g_object_add_weak_pointer (G_OBJECT (self), (gpointer *) &self->secondary->primary);
++  g_signal_connect_object (self,
++                           "notify::modem-path",
++                           G_CALLBACK (on_primary_modem_path_changed),
++                           self->secondary,
++                           G_CONNECT_SWAPPED);
++
++  return self->secondary;
++}
++
++
++/**
++ * phosh_wwan_mm_get_shown:
++ * @self: The modem tracker
++ *
++ * Returns: Whether the tracked SIM card belongs in the top bar
++ */
++gboolean
++phosh_wwan_mm_get_shown (PhoshWWanMM *self)
++{
++  g_return_val_if_fail (PHOSH_IS_WWAN_MM (self), TRUE);
++
++  return self->shown;
++}
+diff --git a/src/wwan/phosh-wwan-mm.h b/src/wwan/phosh-wwan-mm.h
+index b24be2a2..db30b01c 100644
+--- a/src/wwan/phosh-wwan-mm.h
++++ b/src/wwan/phosh-wwan-mm.h
+@@ -16,5 +16,7 @@ G_BEGIN_DECLS
+ G_DECLARE_FINAL_TYPE (PhoshWWanMM, phosh_wwan_mm, PHOSH, WWAN_MM, PhoshWWanManager)
+ 
+ PhoshWWanMM * phosh_wwan_mm_new                (void);
++PhoshWWanMM * phosh_wwan_mm_get_secondary      (PhoshWWanMM *self);
++gboolean      phosh_wwan_mm_get_shown          (PhoshWWanMM *self);
+ 
+ G_END_DECLS
+diff --git a/src/wwan/wwan-manager.c b/src/wwan/wwan-manager.c
+index bd8a961b..003d8e25 100644
+--- a/src/wwan/wwan-manager.c
++++ b/src/wwan/wwan-manager.c
+@@ -32,6 +32,7 @@ enum {
+   PROP_DATA_ENABLED,
+   PROP_HAS_DATA,
+   PROP_LAST_CONNECTION,
++  PROP_FOLLOW_DATA,
+   PROP_LAST_PROP
+ };
+ static GParamSpec *props[PROP_LAST_PROP];
+@@ -51,6 +52,7 @@ typedef struct _PhoshWWanManagerPrivate {
+ 
+   gboolean            has_data;
+   char               *last_uuid;
++  gboolean            follow_data;
+ } PhoshWWanManagerPrivate;
+ 
+ G_DEFINE_TYPE_WITH_PRIVATE (PhoshWWanManager, phosh_wwan_manager, G_TYPE_OBJECT);
+@@ -184,6 +186,26 @@ phosh_wwan_manager_deactivate_all_connections (PhoshWWanManager *self)
+ }
+ 
+ 
++static void
++phosh_wwan_manager_set_property (GObject      *object,
++                                 guint         property_id,
++                                 const GValue *value,
++                                 GParamSpec   *pspec)
++{
++  PhoshWWanManager *self = PHOSH_WWAN_MANAGER (object);
++  PhoshWWanManagerPrivate *priv = phosh_wwan_manager_get_instance_private (self);
++
++  switch (property_id) {
++  case PROP_FOLLOW_DATA:
++    priv->follow_data = g_value_get_boolean (value);
++    break;
++  default:
++    G_OBJECT_WARN_INVALID_PROPERTY_ID (object, property_id, pspec);
++    break;
++  }
++}
++
++
+ static void
+ phosh_wwan_manager_get_property (GObject    *object,
+                                  guint       property_id,
+@@ -203,6 +225,9 @@ phosh_wwan_manager_get_property (GObject    *object,
+   case PROP_LAST_CONNECTION:
+     g_value_set_string (value, priv->last_uuid);
+     break;
++  case PROP_FOLLOW_DATA:
++    g_value_set_boolean (value, priv->follow_data);
++    break;
+   default:
+     G_OBJECT_WARN_INVALID_PROPERTY_ID (object, property_id, pspec);
+     break;
+@@ -370,7 +395,9 @@ phosh_wwan_manager_constructed (GObject *object)
+   G_OBJECT_CLASS (phosh_wwan_manager_parent_class)->constructed (object);
+ 
+   priv->cancel = g_cancellable_new ();
+-  nm_client_new_async (priv->cancel, on_nm_client_ready, self);
++  /* PocketArch: the second SIM's modem in the top bar leaves mobile data to the first one */
++  if (priv->follow_data)
++    nm_client_new_async (priv->cancel, on_nm_client_ready, self);
+ }
+ 
+ static void
+@@ -401,6 +428,7 @@ phosh_wwan_manager_class_init (PhoshWWanManagerClass *klass)
+   object_class->constructed = phosh_wwan_manager_constructed;
+   object_class->dispose = phosh_wwan_manager_dispose;
+   object_class->get_property = phosh_wwan_manager_get_property;
++  object_class->set_property = phosh_wwan_manager_set_property;
+ 
+   /**
+    * PhoshWwanManager:data-enabled:
+@@ -430,6 +458,17 @@ phosh_wwan_manager_class_init (PhoshWWanManagerClass *klass)
+                          NULL,
+                          G_PARAM_READABLE | G_PARAM_STATIC_STRINGS | G_PARAM_EXPLICIT_NOTIFY);
+ 
++  /**
++   * PhoshWWanManager:follow-data:
++   *
++   * Whether the mobile data connection is followed through NetworkManager. Without it
++   * data is never enabled.
++   */
++  props[PROP_FOLLOW_DATA] =
++    g_param_spec_boolean ("follow-data", "", "",
++                          TRUE,
++                          G_PARAM_READWRITE | G_PARAM_CONSTRUCT_ONLY | G_PARAM_STATIC_STRINGS);
++
+   g_object_class_install_properties (object_class, PROP_LAST_PROP, props);
+ 
+   /**

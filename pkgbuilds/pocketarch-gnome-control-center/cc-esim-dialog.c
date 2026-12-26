@@ -561,6 +561,47 @@ cc_sim_label_set (const char *iccid,
     g_settings_set_value (settings, "labels", g_variant_builder_end (&builder));
 }
 
+/* ----- The SIM cards in the top bar ----- */
+
+/* With two SIM cards Phosh shows each one's signal in its top bar; the key top-bar-hidden of
+ * org.plinius.sim lists the cards it leaves out, by ICCID as the labels */
+gboolean
+cc_sim_top_bar_shown (const char *iccid)
+{
+    GSettings *settings = cc_sim_label_settings ();
+    g_autofree char *key = sim_label_key (iccid);
+    g_auto(GStrv) hidden = NULL;
+
+    if (settings == NULL || key == NULL)
+        return TRUE;
+    hidden = g_settings_get_strv (settings, "top-bar-hidden");
+    return !g_strv_contains ((const char * const *) hidden, key);
+}
+
+void
+cc_sim_top_bar_set_shown (const char *iccid,
+                          gboolean    shown)
+{
+    GSettings *settings = cc_sim_label_settings ();
+    g_autofree char *key = sim_label_key (iccid);
+    g_auto(GStrv) hidden = NULL;
+    g_autoptr(GStrvBuilder) builder = NULL;
+    g_auto(GStrv) result = NULL;
+
+    if (settings == NULL || key == NULL)
+        return;
+
+    hidden = g_settings_get_strv (settings, "top-bar-hidden");
+    builder = g_strv_builder_new ();
+    for (char **h = hidden; *h; h++)
+        if (g_strcmp0 (*h, key) != 0)
+            g_strv_builder_add (builder, *h);
+    if (!shown)
+        g_strv_builder_add (builder, key);
+    result = g_strv_builder_end (builder);
+    g_settings_set_strv (settings, "top-bar-hidden", (const char * const *) result);
+}
+
 /* ----- Dialog ----- */
 
 static void
@@ -754,7 +795,7 @@ rebuild_profile_rows (CcEsimDialog *self)
     if (json_array_get_length (profiles) == 0)
         adw_preferences_group_set_description (self->profiles_group, P_("There are no profiles on this eSIM yet."));
     else
-        adw_preferences_group_set_description (self->profiles_group, P_("Only one profile can be active at a time."));
+        adw_preferences_group_set_description (self->profiles_group, P_("Only one profile on this eSIM can be active at a time. A SIM card in the other slot works alongside it."));
 }
 
 static void

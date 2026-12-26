@@ -66,7 +66,7 @@
                                 <child>
                                   <object class="AdwPreferencesGroup" id="profiles_group">
                                     <property name="title" translatable="yes">Profiles</property>
-                                    <property name="description" translatable="yes">Only one profile can be active at a time.</property>
+                                    <property name="description" translatable="yes">Only one profile on this eSIM can be active at a time. A SIM card in the other slot works alongside it.</property>
                                     <child type="header-suffix">
                                       <object class="AdwSpinner" id="busy_spinner">
                                         <property name="visible">false</property>

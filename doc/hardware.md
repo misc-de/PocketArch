@@ -111,9 +111,16 @@ Settings > System > Hardware shows the chips and their firmware versions, collec
 - With two slots oFono picks no SIM for data unless one is chosen. `/etc/ofono/main.conf` sets
   `AutoSelectDataSim=on`; it still waits for an IMSI on every card, and an eUICC without a profile
   has none, so `ofono2mm` 0017 picks the SIM of the modem that connects.
+- One SIM at a time carries mobile data (dual SIM, dual standby). Settings > Mobile Network >
+  *Data Connection* moves it ([sim.md](sim.md#slots)): Settings disconnects the other SIM and
+  connects the chosen one, and `ofono2mm` 0030 moves oFono's data SIM to the SIM being connected
+  once the other has given it up, after up to ten seconds. While the other SIM keeps it, the
+  connection fails at once with `WrongState`, so two SIMs with mobile data on do not take it from
+  each other in turn.
 - `plinius-mobile-data` creates the NetworkManager connection of a new SIM once, from the internet
-  context oFono provisioned for it, with roaming off. A stamp per SIM (a hash of its ICCID) keeps it
-  from coming back after the user changed or deleted it.
+  context oFono provisioned for it, with roaming off, and with mobile data off while another SIM
+  has it on. A stamp per SIM (a hash of its ICCID) keeps it from coming back after the user changed
+  or deleted it.
 - `pocketarch-datawatch` reconnects mobile data that is up but carries nothing.
   `plinius-mobile-firewall` drops new connections from outside on the data interfaces
   (`ccmni*` brought up by NetworkManager); the IMS interface for VoLTE stays open.

@@ -28,4 +28,9 @@ char *cc_sim_label_dup (const char *iccid);
 void cc_sim_label_set (const char *iccid,
                        const char *label);
 
+/* Whether Phosh shows the SIM card's signal in its top bar, by its ICCID */
+gboolean cc_sim_top_bar_shown (const char *iccid);
+void cc_sim_top_bar_set_shown (const char *iccid,
+                               gboolean    shown);
+
 G_END_DECLS

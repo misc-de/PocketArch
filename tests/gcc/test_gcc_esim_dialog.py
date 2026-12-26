@@ -153,6 +153,26 @@ gcc_test_call (GccTest *t, const char *name, JsonArray *args, JsonBuilder *resul
         json_builder_add_null_value (result);
         return TRUE;
     }
+    if (g_str_equal (name, "top_bar")) {
+        json_builder_add_boolean_value (result, cc_sim_top_bar_shown (json_array_get_string_element (args, 0)));
+        return TRUE;
+    }
+    if (g_str_equal (name, "top_bar_set")) {
+        cc_sim_top_bar_set_shown (json_array_get_string_element (args, 0), json_array_get_boolean_element (args, 1));
+        json_builder_add_null_value (result);
+        return TRUE;
+    }
+    if (g_str_equal (name, "top_bar_hidden")) {
+        GSettings *settings = cc_sim_label_settings ();
+        g_autoptr(GVariant) hidden = settings ? g_settings_get_value (settings, "top-bar-hidden") : NULL;
+        g_autofree char *text = hidden ? g_variant_print (hidden, FALSE) : NULL;
+
+        if (text)
+            json_builder_add_string_value (result, text);
+        else
+            json_builder_add_null_value (result);
+        return TRUE;
+    }
     if (g_str_equal (name, "labels")) {
         GSettings *settings = cc_sim_label_settings ();
         g_autoptr(GVariant) labels = settings ? g_settings_get_value (settings, "labels") : NULL;
@@ -369,7 +389,7 @@ def test_chip_and_profiles_are_shown(world, lpac):
     assert subtitle(s, "Specification") == "2.3.1"
     assert subtitle(s, "Free Memory") == "123.5\u00a0kB"
     assert s.one(type="AdwPreferencesGroup", text="Profiles")["subtitle"] == \
-        "Only one profile can be active at a time."
+        "Only one profile on this eSIM can be active at a time. A SIM card in the other slot works alongside it."
     assert profile_rows(s) == [
         # The operator's icon (no icon name), the tick of the active one
         ("Telco Prepaid", "Active · Telco", ["object-select-symbolic"]),
@@ -1047,6 +1067,35 @@ def test_an_empty_label_is_no_label(world, root):
     assert r.value("labels") == f"{{'{ICCID_A}': ''}}"
 
 
+# ----- The SIM cards in the top bar -----
+
+def test_every_card_shows_in_the_top_bar_until_left_out(world, root):
+    r = run(world, [call("top_bar", ICCID_A), call("top_bar_hidden"),
+                    call("top_bar_set", ICCID_A, False), call("top_bar_set", ICCID_B, False),
+                    call("top_bar", ICCID_A, label="a_off"), call("top_bar", ICCID_B, label="b_off"),
+                    call("top_bar_hidden", label="both"),
+                    # Twice left out stays one entry; with the filler F it is the same card
+                    call("top_bar_set", ICCID_A + "F", False), call("top_bar_hidden", label="again"),
+                    call("top_bar_set", ICCID_A.lower() + "f", True),
+                    call("top_bar", ICCID_A, label="a_on"), call("top_bar_hidden", label="after")],
+            modem=None)
+    assert r.value("top_bar") is True
+    assert r.value("top_bar_hidden") == "[]"
+    assert r.value("a_off") is False and r.value("b_off") is False
+    assert r.value("both") == f"['{ICCID_A}', '{ICCID_B}']"
+    assert r.value("again") == f"['{ICCID_B}', '{ICCID_A}']"
+    assert r.value("a_on") is True
+    assert r.value("after") == f"['{ICCID_B}']"
+
+
+@pytest.mark.parametrize("iccid", [None, "", "FFFF"])
+def test_a_card_without_an_iccid_always_shows(world, root, iccid):
+    r = run(world, [call("top_bar_set", iccid, False), call("top_bar", iccid), call("top_bar_hidden")],
+            modem=None)
+    assert r.value("top_bar") is True
+    assert r.value("top_bar_hidden") == "[]"
+
+
 def test_without_the_schema_there_are_no_labels(world, lpac, tmp_path):
     # Schemas without org.plinius.sim
     import subprocess
@@ -1058,7 +1107,10 @@ def test_without_the_schema_there_are_no_labels(world, lpac, tmp_path):
     subprocess.run(["glib-compile-schemas", str(schemas)], check=True)
     world.extra_env["GSETTINGS_SCHEMA_DIR"] = str(schemas)
     r = run(world, [loaded(), call("label_set", ICCID_A, "X"), call("label", ICCID_A),
-                    call("labels"), dump("main")])
+                    call("labels"), call("top_bar_set", ICCID_A, False), call("top_bar", ICCID_A),
+                    call("top_bar_hidden"), dump("main")])
     assert r.value("label") is None and r.value("labels") is None
+    # Without the schema every card shows in the top bar
+    assert r.value("top_bar") is True and r.value("top_bar_hidden") is None
     # The nickname still names the profile
     assert [t for t, _s, _i in profile_rows(r.dump("main"))] == ["Telco Prepaid", "Travel"]
