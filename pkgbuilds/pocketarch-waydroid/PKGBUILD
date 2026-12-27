@@ -4,7 +4,7 @@
 pkgname=pocketarch-waydroid
 _pkgname=waydroid
 pkgver=1.6.3
-pkgrel=39
+pkgrel=40
 pkgdesc="A container-based approach to boot a full Android system on a regular Linux system (Plinius: the phone's devices and NFC stay as they are, Android gets the phone's hardware through the HAL bridges)"
 arch=('any')
 url="https://waydro.id/"
@@ -125,7 +125,7 @@ sha256sums=('SKIP'
 	'7ae05ae479f7c3292e0bb43f8c761331789eb26b65556236f9b0b17ea50a8a4e'
 	'2623c9a30df1bc691c5adfb45fefff41596c9a8c2ec529e7e939c1b26d6fd791'
 	'3dff51e7f558a02cb5244d5c035a6dc3c1de52b0d96205b43c326e194f8b05b2'
-	'8e56b668cbc330b65332265c09f4c940a30a4a4d3e5ccbdba2f01e60e801c774'
+	'07747f52c28d2cdcdbde1fc759b66e92a970fbad75c06219fafa16617f5ca13d'
 	'6f9aa104fac228b3e7c7acf644f8897340a9578734c43655e63555d883b658b3'
 	'44659655295edc5471fa2b128b8a714e6d36a3b9133941658c1503c005242034'
 	'd5b84d381578303bd071846ae490accc5514432b9fb7433f3951d6b80fc7c290'

@@ -143,4 +143,11 @@ profile plinius.waydroid flags=(attach_disconnected, attach_disconnected.path=/p
   deny /proc/detached/storag[^e]*{,/**} wkl,
   deny /proc/detached/storage?*{,/**} wkl,
   deny /proc/detached/{kcore,kmsg,sysrq-trigger} rwkl,
+  # But apexd sets the read-ahead and the scheduler of the loop devices its modules are on, in the
+  # sysfs of its own, and gives up without the first: then Android does not start
+  priority=1 allow /proc/detached/devices/virtual/block/loop[0-9]*/queue/{read_ahead_kb,scheduler} w,
+  # And the two sockets of the session Waydroid binds in: the kernel checks a connection by the path
+  # the other side made its socket at, which is outside the container (the screen, Android's sound)
+  priority=1 allow /proc/detached/run/user/[0-9]*/wayland-[0-9]{,[0-9]} w,
+  priority=1 allow /proc/detached/run/user/[0-9]*/pocketarch-android-pulse/native w,
 }

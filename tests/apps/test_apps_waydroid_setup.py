@@ -1183,6 +1183,10 @@ DETACHED = "/proc/detached"
 def denied(path, access="w"):
     rules = re.findall(r"^  deny (/\S+) ([a-z]+),$", PROFILE, re.M)
     assert len(rules) > 40
+    # A rule with a priority goes before every deny without one
+    allowed = re.findall(r"^  priority=1 allow (/\S+) ([a-z]+),$", PROFILE, re.M)
+    if any(access in perms and aare(pattern).fullmatch(path) for pattern, perms in allowed):
+        return False
     return any(access in perms and aare(pattern).fullmatch(path) for pattern, perms in rules)
 
 
@@ -1206,6 +1210,35 @@ def test_a_file_system_without_a_place_is_not_written():
     # Android's init reads its own sysfs, and everything in place is as before
     assert not denied(DETACHED + "/devices/platform/x/uevent", "r")
     assert not denied("/data/x") and not denied("/proc/sys/net/ipv4/ip_forward") and denied("/sys/power/state")
+
+
+def test_apexd_sets_up_the_loop_devices_of_its_modules():
+    """apexd writes these two in a sysfs of its own (block/loopN is a link to devices/virtual/block/
+    loopN) and gives up when the read-ahead is refused: init then shuts Android down at once."""
+    queue = DETACHED + "/devices/virtual/block/%s/queue/%s"
+    for name in ("read_ahead_kb", "scheduler"):
+        for loop in ("loop0", "loop29"):
+            assert not denied(queue % (loop, name))
+        # No other block device, and only in the sysfs of its own
+        for device in ("zram0", "dm-0", "loop"):
+            assert denied(queue % (device, name)), device
+        assert denied("/sys/devices/virtual/block/loop29/queue/" + name)
+    assert denied(queue % ("loop29", "nr_requests"))
+    assert denied(DETACHED + "/devices/virtual/block/loop29/uevent")
+    assert denied(DETACHED + "/devices/platform/x/block/sda/queue/scheduler")
+
+
+def test_android_reaches_the_two_sockets_of_the_session_and_nothing_beside_them():
+    """The kernel checks connect() to a socket with a path by the path it was made at, seen from the
+    container: without these hwcomposer finds no screen and Android loads for ever, or is silent."""
+    lxc = (PATCHES / "0011-lxc-Bind-the-session-s-paths-only-as-root-s-own-moun.patch").read_text()
+    assert '+PLINIUS_PULSE_SOCKET = "pocketarch-android-pulse/native"' in lxc
+    for path in ("wayland-0", "wayland-1", "wayland-12", "pocketarch-android-pulse/native"):
+        assert not denied(DETACHED + "/run/user/32011/" + path), path
+    for path in ("wayland-0.lock", "wayland-", "bus", "pulse/native", "pipewire-0", "keyring/control",
+                 "systemd/private", "pocketarch-android-pulse/other", "x/wayland-0", "gnupg/S.gpg-agent"):
+        assert denied(DETACHED + "/run/user/32011/" + path), path
+    assert denied(DETACHED + "/run/dbus/system_bus_socket")
 
 
 def test_a_file_system_without_a_place_gets_none_by_mount():
