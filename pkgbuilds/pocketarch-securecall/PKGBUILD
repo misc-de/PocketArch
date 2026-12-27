@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-securecall
 pkgver=0.1
-pkgrel=9
+pkgrel=10
 pkgdesc="Encrypted calls between PocketArch phones: an offer by SMS, the call end to end encrypted over Jami"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 license=(MIT)
@@ -10,9 +10,13 @@ license=(MIT)
 # (ofono-sailfish 0004, allowed for the label plinius.securecall by 0005), the mobile calls are
 # watched in ModemManager (ofono2mm), the call itself runs over libjami in a helper process,
 # started only for a call. Numbers are compared with libphonenumber, contacts read from
-# evolution-data-server. Comparing symbols uses nettle (X25519, SHA-256, HMAC).
+# evolution-data-server. Comparing symbols uses nettle (X25519, SHA-256, HMAC). Who may call the
+# service it learns from the bus: Calls by its label (pocketarch-apparmor), Settings by its file.
 depends=(glib2 sqlite nettle jami-daemon libphonenumber evolution-data-server
 	'ofono-sailfish>=1.29.20261204-5' 'pocketarch-apparmor>=0.1-18')
+# An older Calls takes an offer through the service and leaves the call ringing if that refuses, as
+# it does with the profile of Calls on Learning or Off
+conflicts=('pocketarch-gnome-calls<51.1-23')
 source=(engine.cpp engine.h
 	store.cpp store.h
 	guard.cpp guard.h
@@ -20,30 +24,33 @@ source=(engine.cpp engine.h
 	sas.cpp sas.h
 	service.cpp service.h
 	platform.cpp platform.h
+	callers.cpp callers.h
 	jami.cpp jami-helper.cpp numbers.cpp contacts.cpp main.cpp
 	pocketarch-securecall.service
 	org.pocketarch.SecureCall1.service
 	LICENSE)
-sha256sums=('3001c8e18331daaa340f454f8d41816c6a3d6a8af07a4bfa0ccfca92d1c78b92'
-	'6e91970133607701503240c6b1d3db90095f105b40694110fac22a0112a0a79d'
+sha256sums=('ea74a6e96bf54375a99a4c549da472812356322cc3704badd69bb94b4e4d5786'
+	'e13fb4bfe8b2b1566acb8f2164f39602ff061582829903f8e926265e42b70b3a'
 	'7e2ebf4e4172a71323b4f0487f7efa377f5084cc86425da07011466845230738'
-	'24e83e329987fea4230e113db79d0d06415b23482d0a21c89bb632617a1616ff'
+	'01d0ac3bf45fd02452601c6a319774f9478159849411d7250ec4b01969d74cc9'
 	'52b6f043407a5cd459c5608c2f522a9bc548c6ead3bb96c6a8e72d3571923f91'
 	'9adefdfe6cdb91f5818dfffee2f26f7a0a68589f09258149852e420c56dc14f7'
 	'21d4a21c6ca333867944c8fd6f1d81fa51d6b806526e0c1c076d2cde1be11b3e'
 	'adf7e5c7818e9e7e62831e1fb26a277662f5f2c8ad7460061e9cc7b6382620ca'
 	'0a7a466c8ea4d6849fd7fb0785ae801816a3a774008bc0b91da96a5bc399f644'
 	'b54aed5e1451fff3e62559ac2e7cbda5b42d4a6eee3399be934d4543cd5c8a64'
-	'e1bf95f45b5d963767997976d437317e37c39f71d2f868fc8c413c93faa04151'
-	'e68863591226ff24565351ead410186df3e1c778abf76dcc16b1216cb10307d3'
-	'a8834a5f3b38effba0de507df8afb3dc7a90555450f3aabd80933da57cdb17d2'
-	'0e2aee59da247e5b039aa201fbc7655817ee4a384c5faca6dcc8b1405ae99bc7'
+	'0118240dc11fe567dafaa5965aaef32b90ebbb6c8ecb547d34278c3adf4bab34'
+	'dad5dac55d5d13584425b5eb02478a5874f0a1a485cf8fdb4db01ab82faeead6'
+	'7d238bbb51f4947506f760ff595452e0c2fdf3efb62b57a51a11e1f378ad9e4f'
+	'3cf396b52e27dcce93eedd271ac6746caa196d4d90aa2db11bf45cd2f0e425e9'
+	'cfd4a25d77d9bbf11db9ab7712b7e3259a052222f16788fbbf715228729587f4'
+	'846421f7aff7d5b6d3cfd4d7217146f5b122d0662c7d19312eba5c00fb9147eb'
 	'848f97d99cb5ddb7d1c1ec41de93ed35fc7e1746aef29c60db7b72445fe425cf'
 	'e58e94fe4e764ab79af80e4296148aebe3e70191805686ff3ecc7a075952fd47'
 	'e7a6b1a7dbb43e417e7700cbb04c573907c17ec03b584361ef4bc7f576b3bfb7'
-	'ef584ed16a28bd8a58ecdaf797c406a158c4341bf05abad128a7c9970d8e59b5'
-	'e928969fa835aebe9e4ecfcaa4c506a836853a8bfa2be9450d5ebf5bb7274c19'
-	'9e792598e62233117bb4bc2af46d1eb33a70e7db6cbbd9cfb33ca7a3c875e0be'
+	'f51c3f99d9239d0f21641c2afbca7d35d27cf001c24f9a4313b10221009a4e94'
+	'ce7ffcba283dbb07784b8eb79c05333eb23524ab4d4117c67d77ba2f98f49359'
+	'd02a042f58c01974373203ad4e290d088864915aba4d75a59c50f7089884b7e5'
 	'b41cc02064055c87c959b8f3c4d95691e1ddea6930dff1cbed579844eddd7061'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
@@ -53,7 +60,7 @@ build() {
 	${CXX:-c++} $CXXFLAGS $CPPFLAGS -std=c++20 -Wall -Wextra -I. \
 		-o pocketarch-securecall \
 		main.cpp service.cpp engine.cpp store.cpp guard.cpp offer.cpp sas.cpp \
-		platform.cpp jami.cpp numbers.cpp contacts.cpp \
+		platform.cpp jami.cpp numbers.cpp contacts.cpp callers.cpp \
 		$(pkg-config --cflags --libs gio-unix-2.0 sqlite3 libebook-1.2 hogweed nettle) \
 		-lphonenumber $LDFLAGS
 	# libjami in a process of its own, started for a call

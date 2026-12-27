@@ -15,8 +15,9 @@ The ModemManager provider asks the service what it knows of each call
 (GetCall: is the number a mobile one, the latest note) and follows its
 Note signals, from the service only. The mobile call stays the call
 shown: answering it while an offer stands goes to the service, which
-then sets up the encrypted call; hanging up an encrypted call goes there
-as well. The end of the mobile call, which the service hangs up once it
+then sets up the encrypted call; should it refuse or go away, the mobile
+call is answered after all. Hanging up an encrypted call goes there as
+well. The end of the mobile call, which the service hangs up once it
 is replaced, does not end the call shown; it waits three seconds while
 the encrypted call comes up. The origin keeps a replaced call after
 ModemManager deleted it, until the service says it ended or is gone.
@@ -24,21 +25,21 @@ ModemManager deleted it, until the service says it ended or is gone.
 Never for an emergency call, which hangs up encrypted calls before it
 is dialed. Without the service nothing changes: there is no button.
 ---
- plugins/provider/mm/calls-mm-call.c       | 317 +++++++++++++++++++++-
+ plugins/provider/mm/calls-mm-call.c       | 344 +++++++++++++++++++++-
  plugins/provider/mm/calls-mm-call.h       |   2 +
  plugins/provider/mm/calls-mm-origin.c     |  53 +++-
- plugins/provider/mm/calls-mm-securecall.c | 209 ++++++++++++++
- plugins/provider/mm/calls-mm-securecall.h |  46 ++++
+ plugins/provider/mm/calls-mm-securecall.c | 209 +++++++++++++
+ plugins/provider/mm/calls-mm-securecall.h |  46 +++
  plugins/provider/mm/meson.build           |   3 +-
  src/calls-call.c                          |  75 +++++
  src/calls-call.h                          |  26 ++
  src/calls-ui-call-data.c                  |  40 +++
- 9 files changed, 765 insertions(+), 6 deletions(-)
+ 9 files changed, 792 insertions(+), 6 deletions(-)
  create mode 100644 plugins/provider/mm/calls-mm-securecall.c
  create mode 100644 plugins/provider/mm/calls-mm-securecall.h
 
 diff --git a/plugins/provider/mm/calls-mm-call.c b/plugins/provider/mm/calls-mm-call.c
-index 2abbf70..d006b4b 100644
+index 2abbf70..ae9c226 100644
 --- a/plugins/provider/mm/calls-mm-call.c
 +++ b/plugins/provider/mm/calls-mm-call.c
 @@ -25,6 +25,7 @@
@@ -49,7 +50,7 @@ index 2abbf70..d006b4b 100644
  #include "calls-call.h"
  #include "calls-message-source.h"
  #include "calls-util.h"
-@@ -38,6 +39,15 @@ struct _CallsMMCall {
+@@ -38,6 +39,16 @@ struct _CallsMMCall {
    MMCall *mm_call;
    char   *disconnect_reason;
    gboolean hung_up_here;
@@ -57,6 +58,7 @@ index 2abbf70..d006b4b 100644
 +  /* End-to-end encryption (pocketarch-securecall) */
 +  char    *secure_path;      /* the path the service knows the call by, while watched */
 +  gboolean secure_replaced;  /* an encrypted call carries it on */
++  gboolean secure_answering; /* the service is to answer it, in one way or the other */
 +  guint    secure_tries;     /* GetCall asked again while the service did not know it */
 +  guint    secure_retry_id;
 +  guint    secure_reset_id;  /* "not possible" shows for a while */
@@ -65,7 +67,7 @@ index 2abbf70..d006b4b 100644
  };
  
  static void calls_mm_call_message_source_interface_init (CallsMessageSourceInterface *iface);
-@@ -138,6 +148,8 @@ static const struct CallsMMCallStateMap STATE_MAP[] = {
+@@ -138,6 +149,8 @@ static const struct CallsMMCallStateMap STATE_MAP[] = {
    { -1, -1 }
  };
  
@@ -74,7 +76,7 @@ index 2abbf70..d006b4b 100644
  static void
  state_changed_cb (CallsMMCall      *self,
                    MMCallState       old_state,
-@@ -150,6 +162,10 @@ state_changed_cb (CallsMMCall      *self,
+@@ -150,6 +163,10 @@ state_changed_cb (CallsMMCall      *self,
    const char *reason_str = "reason unmatched";
    CallsCallState call_state = CALLS_CALL_STATE_UNKNOWN;
  
@@ -85,7 +87,7 @@ index 2abbf70..d006b4b 100644
    if (new_state == MM_CALL_STATE_TERMINATED)
      set_disconnect_reason (self, reason);
  
-@@ -242,16 +258,306 @@ operation_cb (MMCall                      *mm_call,
+@@ -242,16 +259,332 @@ operation_cb (MMCall                      *mm_call,
         data);                                           \
    }
  
@@ -200,6 +202,24 @@ index 2abbf70..d006b4b 100644
 +}
 +
 +
++/* The service will not answer the ringing call after all (it refused, broke or
++ * is gone), though the person did: answer the mobile call */
++static void
++secure_answer_mobile (CallsMMCall *self)
++{
++  MMCallState state = mm_call_get_state (self->mm_call);
++
++  if (!self->secure_answering)
++    return;
++  self->secure_answering = FALSE;
++  if (calls_call_get_secure_state (CALLS_CALL (self)) == CALLS_CALL_SECURE_CONNECTING)
++    calls_call_set_secure_state (CALLS_CALL (self), CALLS_CALL_SECURE_OFF);
++  if (!self->hung_up_here &&
++      (state == MM_CALL_STATE_RINGING_IN || state == MM_CALL_STATE_WAITING))
++    calls_mm_call_do_answer (CALLS_CALL (self));
++}
++
++
 +static void
 +on_secure_note (const char *kind,
 +                const char *note,
@@ -218,6 +238,7 @@ index 2abbf70..d006b4b 100644
 +
 +  if (g_strcmp0 (note, "replaced") == 0) {
 +    self->secure_replaced = TRUE;
++    self->secure_answering = FALSE;
 +    g_clear_handle_id (&self->secure_end_id, g_source_remove);
 +    calls_call_set_encrypted (call, TRUE);
 +    if (calls_call_get_state (call) != CALLS_CALL_STATE_ACTIVE)
@@ -238,6 +259,9 @@ index 2abbf70..d006b4b 100644
 +    self->secure_reset_id = g_timeout_add_seconds (8, on_secure_reset, self);
 +  }
 +
++  if (g_strcmp0 (note, "gone") == 0)
++    secure_answer_mobile (self);
++
 +  /* The encrypted call ended, or the service with it */
 +  if (self->secure_replaced && !kind &&
 +      (g_strcmp0 (note, "ended") == 0 || g_strcmp0 (note, "gone") == 0)) {
@@ -256,8 +280,10 @@ index 2abbf70..d006b4b 100644
 +  g_autoptr (GError) error = NULL;
 +
 +  reply = calls_mm_securecall_call_finish (res, &error);
-+  if (!reply)
++  if (!reply) {
 +    g_warning ("Encrypted calls: %s", error->message);
++    secure_answer_mobile (self);
++  }
 +}
 +
 +
@@ -305,9 +331,11 @@ index 2abbf70..d006b4b 100644
 +  CallsMMCall *self = CALLS_MM_CALL (call);
 +
 +  /* An offer stands: answering takes it, and the service sets up the encrypted
-+   * call while the mobile one still rings; it answers that one if it fails */
++   * call while the mobile one still rings; it answers that one if it fails,
++   * and we do if the service does not (secure_answer_mobile) */
 +  if (self->secure_path &&
 +      calls_call_get_secure_state (call) == CALLS_CALL_SECURE_OFFERED) {
++    self->secure_answering = TRUE;
 +    calls_mm_securecall_call ("Answer", g_variant_new ("(o)", self->secure_path),
 +                              on_secure_done, g_object_ref (self));
 +    calls_call_set_secure_state (call, CALLS_CALL_SECURE_CONNECTING);
@@ -394,7 +422,7 @@ index 2abbf70..d006b4b 100644
  DEFINE_OPERATION (start, calls_mm_call_start_call, "starting outgoing call");
  
  
-@@ -350,6 +656,12 @@ dispose (GObject *object)
+@@ -350,6 +683,12 @@ dispose (GObject *object)
  {
    CallsMMCall *self = CALLS_MM_CALL (object);
  
@@ -407,7 +435,7 @@ index 2abbf70..d006b4b 100644
    g_clear_object (&self->mm_call);
  
    G_OBJECT_CLASS (calls_mm_call_parent_class)->dispose (object);
-@@ -382,6 +694,7 @@ calls_mm_call_class_init (CallsMMCallClass *klass)
+@@ -382,6 +721,7 @@ calls_mm_call_class_init (CallsMMCallClass *klass)
    call_class->answer = calls_mm_call_answer;
    call_class->hang_up = calls_mm_call_hang_up;
    call_class->send_dtmf_tone = calls_mm_call_send_dtmf_tone;

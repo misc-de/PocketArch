@@ -13,9 +13,10 @@ and Respond now also need the app's consent, every time (not covered by the
 60 s polkit cache):
 - root needs none;
 - the messaging and phone apps and SSH sessions (PhoneBridge) are trusted
-  by their AppArmor label (plinius.chatty, plinius.calls, plinius.ssh, in
-  enforce or complain mode), read with GetConnectionCredentials; a program
-  of the user cannot take one (plinius-kernel 0013);
+  by their AppArmor label (plinius.chatty, plinius.calls, plinius.ssh),
+  read with GetConnectionCredentials, only while the profile is enforced;
+  a program of the user cannot take one (plinius-kernel 0013), and in
+  complain mode it could start the app with a library of its own;
 - for every other sender ofono2mm calls org.plinius.AppAccess1.Ask(label,
   pid, "sms"|"call", number or "USSD <request>"); plinius-appaccess asks
   the person and answers within 60 s. No answer, an error or no
@@ -25,8 +26,8 @@ A refused call gets Error.Core.Unauthorized like a polkit refusal.
 Emergency calls never wait for consent.
 ---
  main.py                   | 46 ++++++++++++++++++++-
- ofono2mm/authorization.py | 84 +++++++++++++++++++++++++++++++++++++++
- 2 files changed, 128 insertions(+), 2 deletions(-)
+ ofono2mm/authorization.py | 87 +++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 131 insertions(+), 2 deletions(-)
 
 diff --git a/main.py b/main.py
 index 19e07bf..08c4d6d 100755
@@ -117,10 +118,10 @@ index 19e07bf..08c4d6d 100755
          Logger.info(f'{msg.interface}.{msg.member} from {msg.sender} (uid {uid}): '
                      f'not authorized ({action})')
 diff --git a/ofono2mm/authorization.py b/ofono2mm/authorization.py
-index 8fe7546..9cd1d53 100644
+index 8fe7546..c7da6fa 100644
 --- a/ofono2mm/authorization.py
 +++ b/ofono2mm/authorization.py
-@@ -230,3 +230,87 @@ class AllowCache:
+@@ -230,3 +230,90 @@ class AllowCache:
  
      def __len__(self):
          return len(self._until)
@@ -134,12 +135,15 @@ index 8fe7546..9cd1d53 100644
 +# plinius-appaccess asks the person ("Fractal wants to send an SMS to ...") and waits for the
 +# answer. root needs no consent. Emergency calls never get here.
 +#
-+# Complain mode counts as well: the kernel keeps a user's unconfined process out of these
-+# profiles in either mode, and the profiles only start in complain while their rules are tried.
++# Only an enforced profile counts. The kernel keeps a user's process from choosing a label, but
++# a program of the user may start the labelled program itself, with a library (LD_PRELOAD) or a
++# module of its own: in complain mode nothing stops that code, which then runs under the label.
++# Learning (complain) or Off for one of these profiles in the Access Control settings therefore
++# means a question for each SMS and call of that app, as for any other.
 +
 +APPACCESS = ('org.plinius.AppAccess1', '/org/plinius/AppAccess1', 'org.plinius.AppAccess1')
 +TRUSTED_LABELS = frozenset(('plinius.chatty', 'plinius.calls', 'plinius.ssh'))
-+TRUSTED_MODES = frozenset(('enforce', 'complain'))
++TRUSTED_MODES = frozenset(('enforce',))
 +# plinius-appaccessd answers within 60 s (no answer from the person: refused)
 +CONSENT_TIMEOUT = 65.0
 +

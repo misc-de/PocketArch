@@ -1,0 +1,41 @@
+[Unit]
+Description=bluetoothd with LE Audio while audio is shared (Auracast)
+Documentation=https://github.com/misc-de/PocketArch
+# Sharing again before the last switching off was over: that ends, LE Audio stays
+Conflicts=pocketarch-le-audio-off.service
+After=dbus.socket pocketarch-le-audio-off.service
+
+[Service]
+# What it writes stays in the journal, which stores notice and above
+SyslogLevel=notice
+Type=oneshot
+RemainAfterExit=yes
+# Started and stopped by plinius-auracast-daemon in the session (60-pocketarch-le-audio.rules)
+ExecStart=/usr/bin/python3 -I /usr/lib/pocketarch-auracast/pocketarch-le-audio on
+ExecStopPost=/usr/bin/python3 -I /usr/lib/pocketarch-auracast/pocketarch-le-audio off
+TimeoutStartSec=20
+TimeoutStopSec=30
+RuntimeDirectory=pocketarch-le-audio
+# Root for systemctl (over D-Bus) and the link in /run, nothing else
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+PrivateIPC=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM

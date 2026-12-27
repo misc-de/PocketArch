@@ -247,6 +247,14 @@ def test_the_build_puts_the_boot_images_of_a_firmware_phone_into_the_image():
             '"$(dirname "$android_img")/initrd.img"') in text
 
 
+def test_the_image_gets_the_phones_mirrorlist_not_the_chroot_s():
+    # What cannot run here: the namespace part. The list itself: test_release_repo_tools.py
+    text = MKIMAGE.read_text()
+    assert text.index('phone_mirrorlist > "$work/mirrorlist"\nns_run') < text.index(
+        'install -m 644 "$work/mirrorlist" "$t/etc/pacman.d/mirrorlist"')
+    assert text.count("pacman.d/mirrorlist") == 1
+
+
 # --- the PIN -----------------------------------------------------------------------------------
 
 def libcrypt():

@@ -16,12 +16,17 @@ holds the password while the broadcast runs (0600); it is removed at Stop(), whe
 starts, and before WirePlumber starts at login (plinius-auracast-clean.service), so a broadcast
 never comes back by itself.
 
+bluetoothd offers a broadcast source only with its LE Audio options, which it has while a broadcast
+runs: Start() has the system service pocketarch-le-audio start bluetoothd anew with them, Stop()
+ends that service. The start ends every Bluetooth connection. What was connected is connected again,
+a device for sound only after the broadcast (its output would take the sound).
+
 The broadcast ends with Stop(), after five minutes in which nothing played, and when Bluetooth is
 switched off (airplane mode). After it, the output chosen before is the default again.
 
 On the session bus as org.plinius.Auracast: Start(), Stop(), NewCode() (a new password, which
-restarts a running broadcast), the properties Available (Bluetooth on and BlueZ with the ISO
-socket), Active, Code and Quality, and PropertiesChanged.
+restarts a running broadcast), the properties Available (Bluetooth on), Active, Code and Quality,
+and PropertiesChanged.
 """
 
 import json
@@ -40,9 +45,11 @@ CONFIG_HOME = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config
 STATE_HOME = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
 FRAGMENT = os.path.join(CONFIG_HOME, "wireplumber", "wireplumber.conf.d", "90-plinius-auracast.conf")
 DEFAULT_NODES = os.path.join(STATE_HOME, "wireplumber", "default-nodes")
-# BlueZ' experimental ISO socket (bluetoothd --kernel, plinius-device)
-ISO_SOCKET = "6fbaf188-05e0-496a-9885-d6ddfdb4e03e"
+# bluetoothd with the LE Audio options (a system service, 60-pocketarch-le-audio.rules)
+LE_AUDIO = "pocketarch-le-audio.service"
 ADAPTER = "/org/bluez/hci0"
+# Bluetooth services of devices that take the phone's sound: A2DP sink, HFP hands-free, HSP headset
+SOUND_UUIDS = ("0000110b", "0000111e", "00001108")
 NODE_PREFIX = "bluez_output.00_00_00_00_00_00."
 # The roles of plinius-device' 50-plinius-audio.conf and the broadcast source: an array of
 # a fragment replaces the one before
@@ -155,8 +162,8 @@ def wait_until(test, timeout):
     return None
 
 
-def run(*args):
-    return subprocess.run(args, capture_output=True, text=True, timeout=15)
+def run(*args, timeout=15):
+    return subprocess.run(args, capture_output=True, text=True, timeout=timeout)
 
 
 def pw_dump():
@@ -173,6 +180,7 @@ class Auracast:
         self.active = False
         self.code = ""
         self.previous_sink = None
+        self.lost_sound = []  # devices for sound the start of the broadcast disconnected
         self.silent = 0
         self.check_id = 0
         self.available = self.read_available()
@@ -184,6 +192,7 @@ class Auracast:
         # A fragment left behind (a crash): no broadcast without a Start()
         if remove(FRAGMENT):
             self.restart_wireplumber()
+            self.le_audio(False)
 
     # --- state -------------------------------------------------------------------------------
 
@@ -195,14 +204,13 @@ class Auracast:
                 Gio.DBusCallFlags.NONE, 3000, None)
         except GLib.Error:
             return False
-        props = reply.unpack()[0]
-        return bool(props.get("Powered")) and ISO_SOCKET in (props.get("ExperimentalFeatures") or [])
+        return bool(reply.unpack()[0].get("Powered"))
 
     def on_adapter(self, _conn, _sender, _path, _iface, _signal, params):
         iface, changed, _ = params.unpack()
         if iface != "org.bluez.Adapter1":
             return
-        if "Powered" in changed or "ExperimentalFeatures" in changed:
+        if "Powered" in changed:
             self.set_available(self.read_available())
 
     def set_available(self, available):
@@ -226,6 +234,38 @@ class Auracast:
         # A running broadcast gets a password or loses it at once
         if self.active:
             self.start()
+
+    # --- bluetoothd --------------------------------------------------------------------------
+
+    def le_audio(self, on):
+        """bluetoothd with or without its LE Audio options; False when it did not come."""
+        try:
+            r = run("systemctl", "--system", "--no-ask-password", "start" if on else "stop", LE_AUDIO, timeout=35)
+        except (OSError, subprocess.SubprocessError) as e:
+            print(f"{LE_AUDIO}: {e}", file=sys.stderr)
+            return False
+        if r.returncode:
+            print(f"{LE_AUDIO}: {r.stderr.strip()}", file=sys.stderr)
+        return r.returncode == 0
+
+    def connected_devices(self):
+        """[(path, whether it takes sound)] of the connected Bluetooth devices."""
+        try:
+            objects = self.system.call_sync(
+                "org.bluez", "/", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects", None,
+                GLib.VariantType("(a{oa{sa{sv}}})"), Gio.DBusCallFlags.NONE, 3000, None).unpack()[0]
+        except GLib.Error:
+            return []
+        devices = [(path, ifaces["org.bluez.Device1"]) for path, ifaces in objects.items()
+                   if "org.bluez.Device1" in ifaces]
+        return [(path, any(u.startswith(SOUND_UUIDS) for u in device.get("UUIDs") or []))
+                for path, device in devices if device.get("Connected")]
+
+    def reconnect(self, paths):
+        """Connects devices again, without waiting: one that is out of reach just stays away."""
+        for path in paths:
+            self.system.call("org.bluez", path, "org.bluez.Device1", "Connect", None, None,
+                             Gio.DBusCallFlags.NONE, 30000, None, None)
 
     # --- WirePlumber -------------------------------------------------------------------------
 
@@ -273,31 +313,52 @@ class Auracast:
             raise Failure("Unavailable", "Bluetooth is off")
         if code is None:
             code = "" if self.settings.get_boolean("public") else new_code()
-        old = None
+        old, others = None, []
         if self.active:
             old = broadcast_node(pw_dump())
         else:
             self.previous_sink = configured_sink()
+            before = self.connected_devices()
+            if not self.le_audio(True):
+                self.le_audio(False)
+                self.reconnect(self.gone(before))
+                raise Failure("Failed", "bluetoothd did not come with LE Audio")
+            gone = self.gone(before)
+            self.lost_sound = [path for path, sound in before if sound and path in gone]
+            others = [path for path in gone if path not in self.lost_sound]
         write_private(FRAGMENT, fragment_text(code, self.quality()))
         if not self.restart_wireplumber() or self.wait_for_node(old) is None:
-            remove(FRAGMENT)
-            self.restart_wireplumber()
-            self.restore_sink()
+            self.end_broadcast()
+            self.reconnect(others)
             self.set_active(False, "")
             raise Failure("Failed", "The broadcast did not start")
+        self.reconnect(others)
         self.silent = 0
         if not self.check_id:
             self.check_id = GLib.timeout_add_seconds(CHECK, self.check)
         self.set_active(True, code)
 
+    def gone(self, before):
+        """The devices of before that are no longer connected."""
+        still = [path for path, _sound in self.connected_devices()]
+        return [path for path, _sound in before if path not in still]
+
+    def end_broadcast(self):
+        """WirePlumber and bluetoothd without the broadcast, the sound where it was before."""
+        remove(FRAGMENT)
+        self.restart_wireplumber()
+        # Before the headset comes back: bluetoothd only starts anew while nothing is connected
+        self.le_audio(False)
+        self.reconnect(self.lost_sound)
+        self.lost_sound = []
+        self.restore_sink()
+
     def stop(self):
         if self.check_id:
             GLib.source_remove(self.check_id)
             self.check_id = 0
-        removed = remove(FRAGMENT)
-        if removed or self.active:
-            self.restart_wireplumber()
-            self.restore_sink()
+        if self.active or os.path.exists(FRAGMENT):
+            self.end_broadcast()
         self.set_active(False, "")
 
     def check(self):

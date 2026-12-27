@@ -1,0 +1,28 @@
+_setup() {
+	# Camera nodes: 72-ctwo-camera-no-uaccess.rules keeps the session off them from the next boot on;
+	# what uaccess gave on the running /dev goes now. The webcam gadget's node and the video decoder
+	# and encoder keep theirs, as in the rule. No new udev event for them: it would open each node
+	# (v4l_id) beside the camera HAL
+	# Only on the running phone: an image is built with the build host's /sys
+	[[ -d /run/systemd/system ]] || return 0
+	local node
+	for node in /sys/class/video4linux/* /sys/bus/media/devices/*; do
+		[[ -e $node && $(readlink -f "$node") != */gadget* ]] || continue
+		case ${node##*/} in video32 | video33) continue ;; esac
+		[[ -c /dev/${node##*/} ]] && setfacl -b "/dev/${node##*/}" 2>/dev/null
+	done
+	# Raw I2C and SPI buses (71-ctwo-raw-bus.rules): root's from now on, not only after the next boot
+	for node in /sys/class/i2c-dev/* /sys/class/spidev/*; do
+		[[ -c /dev/${node##*/} ]] || continue
+		chown root:root "/dev/${node##*/}" && chmod 0600 "/dev/${node##*/}"
+	done
+	return 0
+}
+
+post_install() {
+	_setup
+}
+
+post_upgrade() {
+	_setup
+}

@@ -186,21 +186,22 @@ Some profiles confine almost nothing. They exist so that a service can tell who 
 | Label | Program | Entered by | Mode | Trusted by, for |
 |---|---|---|---|---|
 | `plinius.chatty` | `/usr/bin/chatty` (Messages) | path | enforce | ofono2mm: SMS, calls and USSD without a question |
-| `plinius.calls` | `/usr/bin/gnome-calls` (Phone) | path | enforce | ofono2mm: SMS, calls and USSD without a question |
+| `plinius.calls` | `/usr/bin/gnome-calls` (Phone) | path | enforce | ofono2mm: SMS, calls and USSD without a question; `pocketarch-securecall`: encrypting a call ([encrypted-calls.md](encrypted-calls.md#who-may-call-it)) |
 | `plinius.wireplumber` | `/usr/bin/wireplumber` | path | enforce | ofono2mm: `Voice.CreateCall` alone, while enforced (a number dialed on a paired car or headset comes through PipeWire's hands-free gateway); the voice assistant: a headset's long press |
 | `plinius.ai` | `/usr/lib/plinius-ai/plinius-ai-assistant` (voice assistant) | path | enforce | Messages: `org.plinius.Chatty1.SendSms`; Phone: `org.plinius.Calls1.Dial`; speech to text: `org.plinius.Dictate1` |
 | `plinius.ai-conversations` | `/usr/bin/plinius-ai-conversations` (the app Assistant) | path | enforce | the voice assistant: `org.plinius.Assistant1.Press` and `Stop` (its microphone button), the conversation's turns (signal `Turn`) |
+| `plinius.appaccess-agent` | `/usr/lib/plinius-appaccess/plinius-appaccess-agent` (user unit) | path | enforce | `plinius-appaccessd`: the person's answer to an app's question ([below](#the-question)) |
 | `plinius.assist` | `/usr/bin/plinius-assist` (the assistant button) | path | enforce | the voice assistant: `org.plinius.Assistant1.Press` and `Stop` |
 | `plinius.remote` | `/usr/bin/plinius-remote` (Remote Input) | path | enforce | `plinius-remote-input`: a virtual mouse and keyboard ([below](#virtual-mouse-and-keyboard)) |
 | `plinius.dictated` | `/usr/lib/plinius-dictate/plinius-dictated` (speech to text) | path | enforce | the voice assistant: what it hears ([below](#the-assistants-ears-and-its-voice)) |
 | `plinius.speechd` | `/usr/lib/plinius-speech/plinius-speechd` (speech output) | path | enforce | the voice assistant: what it has read out, and when that is over |
 | `plinius.securecall` | `/usr/lib/pocketarch-securecall/pocketarch-securecall` (encrypted calls, user unit) | path | enforce | oFono: the offer SMS of an encrypted call and its port ([oFono itself](#ofono-itself)) |
 | `plinius.ssh` | every SSH session | sshd's drop-in | enforce | ofono2mm: SMS, calls, USSD (PhoneBridge's agent and `mmcli` over SSH) |
-| `plinius.phosh` | `/usr/lib/phosh/phosh` | path | complain | phoc: privileged Wayland globals |
+| `plinius.phosh` | `/usr/lib/phosh/phosh` | path | complain | phoc: privileged Wayland globals; `plinius-appaccess-agent`: shows its questions, in either mode ([below](#the-question)) |
 | `plinius.stevia` | `/usr/bin/phosh-osk-stevia` | path | enforce | phoc: privileged Wayland globals; speech to text: `org.plinius.Dictate1` |
 
-The application labels (`chatty`, `calls`, `wireplumber`, `ai`, `ai-conversations`, `assist`,
-`remote`, `dictated`, `speechd`, `securecall`, `phosh`, `stevia`) allow everything except what would
+The application labels (`chatty`, `calls`, `wireplumber`, `ai`, `ai-conversations`,
+`appaccess-agent`, `assist`, `remote`, `dictated`, `speechd`, `securecall`, `phosh`, `stevia`) allow everything except what would
 let another program run its code under them:
 
 - executable mappings (`m`) only from where root alone writes: `/usr`, the directories of Android's
@@ -232,11 +233,11 @@ key of the owner and comes only from the networks chosen in Settings (`pocketarc
 
 Together with the kernel rule and Yama 2, a label names the program that holds it: another program
 of the person can neither choose the label, nor start the program as its child and trace it, nor
-load its own code into it. Speech to text, the voice assistant and
-`plinius-remote-input` take a label only while it is enforced, and only from a process in the
-system's user namespace; set to log only, its program no longer gets through to them. With
-`plinius.dictated` or `plinius.speechd` set to log only or off the assistant neither listens nor
-speaks.
+load its own code into it. Speech to text, the voice assistant, `plinius-remote-input`, ofono2mm
+and `plinius-appaccessd` take a label only while it is enforced, and only from a process in the
+system's user namespace; set to log only, its program no longer gets through to them (Phone and
+Messages are then asked about like any app). With `plinius.dictated` or `plinius.speechd` set to log
+only or off the assistant neither listens nor speaks.
 
 #### The assistant's ears and its voice
 
@@ -286,7 +287,7 @@ consent of the person every time, not covered by polkit's cache:
 - `Ussd.Initiate` and `Ussd.Respond`.
 
 ofono2mm reads the sender's label with `GetConnectionCredentials`. root and the trusted labels
-above go through. Any other sender makes ofono2mm call
+above go through, a label only while its profile is enforced. Any other sender makes ofono2mm call
 `org.plinius.AppAccess1.Ask(label, pid, "sms"|"call", number)` on `plinius-appaccessd` (a USSD
 request is a call, its detail `USSD <request>`) and wait up to 65 s. No answer, an error or no
 daemon: refused, with `Error.Core.Unauthorized` as for a polkit refusal. An emergency call never
@@ -303,7 +304,27 @@ asked about every time, and "Allow Once" holds only for that process (pid, start
 and label) until it ends.
 
 The question goes only to the agent (`plinius-appaccess-agent`) registered by the account the
-process runs as, and appears as Phosh's access dialog with the number:
+process runs as, and appears as Phosh's access dialog with the number.
+
+`plinius-appaccessd` knows the agent by its label, `plinius.appaccess-agent` in enforce mode, as the
+bus got it when the agent connected; the program file alone says nothing. It also wants the process in
+the system's user namespace, without `no_new_privs` and without a seccomp filter. While an agent of the
+account is on the bus, a second one is refused (`Error.AgentExists`). Whoever starts the agent does not
+choose its surroundings: it runs itself again in an environment of its own, on the account's session
+bus. Phosh's names on that bus can be taken over by any program of the session, so the agent looks up
+who has them, asks only a process with the label `plinius.phosh`, by its unique name, and takes an
+answer only from there; anyone else behind the name means Don't Allow.
+
+Still to do: Phosh asking over the system bus, with `plinius-appaccessd` checking its label.
+
+| Access Control in Settings | Effect on the questions |
+|---|---|
+| "Questions from Apps" on Learning or Off | the agent is refused (`Error.NotConfined`): SMS and calls of apps without a trusted label are refused, and so is every other access that would be asked about. A notification says so and where to turn it on; it counts after a restart |
+| "Phone Shell" on Off | the same, as Phosh has no label; Learning is its recommended mode |
+| all profiles off (`/etc/plinius-apparmor/off`), or a kernel without AppArmor | the agent is known by its program file, and whoever has Phosh's names is asked: Phone and Messages have no trusted label then either, and without questions nobody could call |
+| all profiles only logging (`/etc/plinius-apparmor/complain`) | the agent's label counts in complain mode |
+
+The answers:
 
 | Answer | Effect |
 |---|---|
@@ -355,14 +376,15 @@ oFono's gdbus, set by the built-in plugin `caller_policy`):
 |---|---|
 | everyone | read: every method named `Get…`, `Introspect` |
 | root | everything (ofono2mm, NetworkManager, the system services: emergency SMS, satellite, Wi-Fi calling, mobile data) |
-| `plinius.mmsd` | `ConnectionContext.SetProperty` (the MMS context's settings and switch), `PushNotification.RegisterAgent` and `UnregisterAgent` (WAP push of MMS) |
-| `plinius.securecall` | `MessageManager.SendDataMessage` (the offer SMS of an encrypted call), `DatagramManager.RegisterAgent` and `UnregisterAgent` (its port) |
+| `plinius.mmsd`, in either mode | `ConnectionContext.SetProperty` on a context of type `mms` alone, for its switch, access point, proxy, message centre, user name, password and protocol; `PushNotification.RegisterAgent` and `UnregisterAgent` (WAP push of MMS) |
+| `plinius.securecall`, enforced | `MessageManager.SendDataMessage` (the offer SMS of an encrypted call), `DatagramManager.RegisterAgent` and `UnregisterAgent` (its port) |
 | the eUICC channels | their own check: root and `plinius-esim` ([sim.md](sim.md)) |
 | anyone else | nothing: `org.ofono.Error.AccessDenied`, and a journal line of ofono with the method, the caller's uid and label (no arguments) |
 
 The caller's uid and label come from the bus (`GetConnectionCredentials`) for every method that is
-not a reading one. `plinius.mmsd` is not yet held to the rules of the [trusted labels](#labels);
-that is still to do.
+not a reading one. What `plinius.mmsd` opens is kept to what concerns MMS: the MMS context and the WAP
+push of MMS, not the contexts of mobile data or IMS, nor the type of a context. The profile itself is
+not yet held to the rules of the [trusted labels](#labels); that is still to do.
 
 Tests: `tests/telephony/test_ofono_caller_policy.py` (the plugin's code from the patch in a
 harness, every row of the table, the bus's odd answers, the gdbus and Makefile hunks).
@@ -399,8 +421,8 @@ source for every kind of id, interface and node.
 Some Wayland globals of phoc give a client power over others: virtual pointer and keyboard, screen
 capture (screencopy, image-copy-capture with its output source, export-dmabuf), the clipboard
 (data-control), the input method, layer shell, window lists (foreign toplevel), output management,
-power and gamma control, keyboard shortcut inhibition, phosh-private, and the camera over the lock
-screen (`plinius_lock_camera_manager_v1`). `pocketarch-phoc` 0052 filters them by a list.
+power and gamma control, keyboard shortcut inhibition and phosh-private. `pocketarch-phoc` 0052
+filters them by a list.
 
 - A client is known by the AppArmor label of its Wayland socket (`SO_PEERSEC`).
 - Flatpak apps (with a security context) never get these globals; the session phoc starts itself
@@ -417,6 +439,13 @@ screen (`plinius_lock_camera_manager_v1`). `pocketarch-phoc` 0052 filters them b
 The file sets the mode. Its list names `plinius.phosh`, `plinius.stevia`,
 `plinius.wayvnc` (PhoneBridge's VNC) and `plinius.screenshot`; `pocketarch-apparmor` provides the
 first two. Tests: `tests/desktop/test_desktop_phoc_privileged.py`.
+
+One global is not decided by the list: `plinius_lock_camera_manager_v1` (0053), with which a client
+names the process whose windows show above the lock screen. Only the label `plinius.phosh` sees it,
+in every mode; without AppArmor nobody does, and the lock screen has no camera button. Phosh names
+the camera by a pidfd. phoc takes a client for that camera only if process id, start time and
+program all agree with what they were when the client connected, and ends it with the process, even
+if a child still holds the connection. Tests: `tests/desktop/test_desktop_phoc_lock_camera.py`.
 
 ## Virtual mouse and keyboard
 

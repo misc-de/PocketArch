@@ -5691,7 +5691,7 @@ def upgrade_done(code, f, lang):
                  fr="La batterie est trop faible. Branchez le chargeur.",
                  es=("La batería está demasiado baja. Conecte el cargador.",
                      "La batería está demasiado baja. Conecta el cargador."))
-    elif code == 12:
+    elif code in (12, 14):
         text = P(lang, f, de="Die Updates ließen sich nicht überprüfen, es wurde nichts installiert.",
                  en="The updates could not be verified; nothing was installed.",
                  fr="Les mises à jour n'ont pas pu être vérifiées ; rien n'a été installé.",

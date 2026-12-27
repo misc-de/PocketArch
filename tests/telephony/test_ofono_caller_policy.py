@@ -64,9 +64,10 @@ def run(harness, *commands):
     return out[2:]
 
 
-def verdict(harness, sender_creds, interface, member):
-    out = run(harness, f"creds :1.5 {sender_creds}", f"call :1.5 {interface} {member}")
-    return [l for l in out if not l.startswith("bus ")]
+def verdict(harness, sender_creds, interface, member, *args):
+    out = run(harness, f"creds :1.5 {sender_creds}",
+              " ".join(("call :1.5", interface, member) + args))
+    return [l for l in out if not l.startswith(("bus ", "context "))]
 
 
 # ----- what stays open -----
@@ -153,19 +154,66 @@ def test_without_label_the_journal_says_so(harness):
 
 # ----- the named programs -----
 
-MMSD = [("org.ofono.ConnectionContext", "SetProperty"),
-        ("org.ofono.PushNotification", "RegisterAgent"),
+MMSD = [("org.ofono.PushNotification", "RegisterAgent"),
         ("org.ofono.PushNotification", "UnregisterAgent")]
 SECURECALL = [("org.ofono.MessageManager", "SendDataMessage"),
               ("org.pocketarch.ofono.DatagramManager", "RegisterAgent"),
               ("org.pocketarch.ofono.DatagramManager", "UnregisterAgent")]
+CONTEXT = ("org.ofono.ConnectionContext", "SetProperty")
+# What mmsd4ofono sets on the MMS context (ALLOWED_MMS_PROPERTIES, and Active)
+MMS_SETTINGS = ["Active", "AccessPointName", "MessageProxy", "MessageCenter", "Username",
+                "Password", "Protocol"]
+# Its profile ships in complain mode; the owner may set it to On in Settings
+MMSD_LABELS = ["plinius.mmsd (complain)", "plinius.mmsd (enforce)"]
 
 
-@pytest.mark.parametrize("label", ["plinius.mmsd", "plinius.mmsd (complain)",
-                                   "plinius.mmsd (enforce)"])
+@pytest.mark.parametrize("label", MMSD_LABELS)
 @pytest.mark.parametrize("interface,member", MMSD)
-def test_mmsd_may_switch_its_context_and_take_wap_push(harness, label, interface, member):
+def test_mmsd_may_take_wap_push(harness, label, interface, member):
     assert verdict(harness, f"{USER} {label}", interface, member) == ["allowed"]
+
+
+def test_mmsd_s_profile_as_it_ships_is_one_that_counts(harness):
+    # Were only an enforced label to count, no phone would get an MMS
+    flags = (PKG / "pocketarch-apparmor/plinius.mmsd").read_text().split("flags=(", 1)[1]
+    mode = "complain" if "complain" in flags.split(")", 1)[0] else "enforce"
+    assert f"plinius.mmsd ({mode})" in MMSD_LABELS
+
+
+@pytest.mark.parametrize("label", MMSD_LABELS)
+@pytest.mark.parametrize("setting", MMS_SETTINGS)
+def test_mmsd_may_switch_the_mms_context_and_set_the_carrier_s_settings(harness, label, setting):
+    out = run(harness, f"creds :1.5 {USER} {label}",
+              f"call :1.5 {CONTEXT[0]} {CONTEXT[1]} {setting} mms")
+    # The context is looked up only for a caller that has the label
+    assert out[1:] == ["context mms", "allowed"]
+
+
+@pytest.mark.parametrize("label", MMSD_LABELS)
+@pytest.mark.parametrize("context", ["internet", "ims", "wap", "none"])
+@pytest.mark.parametrize("setting", ["Active", "AccessPointName", "MessageProxy"])
+def test_whoever_has_mmsd_s_label_keeps_off_every_other_context(harness, label, context, setting):
+    # Mobile data, VoLTE and Wi-Fi calling (the IMS context): any program of the user can start
+    # mmsd's script and so have this label
+    assert verdict(harness, f"{USER} {label}", *CONTEXT, setting, context) == [
+        f"warn {CONTEXT[0]}.{CONTEXT[1]} refused for uid {USER} ({label})", DENIED]
+
+
+@pytest.mark.parametrize("setting", ["Type", "Name", "AuthenticationMethod", "Preferred",
+                                     "active", "#", "-"])
+def test_mmsd_sets_only_what_it_needs_on_the_mms_context(harness, setting):
+    # Not the Type (it would turn the context into another one), nothing it never sets, nothing
+    # that is not a name (a number, no argument at all)
+    label = MMSD_LABELS[0]
+    assert verdict(harness, f"{USER} {label}", *CONTEXT, setting, "mms") == [
+        f"warn {CONTEXT[0]}.{CONTEXT[1]} refused for uid {USER} ({label})", DENIED]
+
+
+@pytest.mark.parametrize("label", ["plinius.mmsd", "plinius.mmsd (kill)", "plinius.mmsd (enforce)x",
+                                   "plinius.mmsd (complain)x", "plinius.mmsd (enforce) (complain)"])
+@pytest.mark.parametrize("args", [MMSD[0], MMSD[1], CONTEXT + ("Active", "mms")])
+def test_a_label_counts_only_in_a_mode_the_table_knows(harness, label, args):
+    assert verdict(harness, f"{USER} {label}", *args)[-1] == DENIED
 
 
 @pytest.mark.parametrize("interface,member", SECURECALL)
@@ -175,21 +223,29 @@ def test_the_encrypted_call_service_may_send_its_offer_and_listen_on_its_port(
         "allowed"]
 
 
+@pytest.mark.parametrize("interface,member", SECURECALL)
+def test_the_encrypted_call_service_in_complain_mode_gets_nothing(harness, interface, member):
+    # In complain mode a program of the user could start it with code of its own in it
+    assert verdict(harness, f"{USER} plinius.securecall (complain)", interface, member)[-1] == \
+        DENIED
+
+
 @pytest.mark.parametrize("label,interface,member", [
     # Each only what it needs
-    ("plinius.mmsd", "org.ofono.MessageManager", "SendDataMessage"),
-    ("plinius.mmsd", "org.ofono.MessageManager", "SendMessage"),
-    ("plinius.mmsd", "org.ofono.ConnectionManager", "SetProperty"),
-    ("plinius.securecall", "org.ofono.MessageManager", "SendMessage"),
-    ("plinius.securecall", "org.ofono.PushNotification", "RegisterAgent"),
+    ("plinius.mmsd (enforce)", "org.ofono.MessageManager", "SendDataMessage"),
+    ("plinius.mmsd (enforce)", "org.ofono.MessageManager", "SendMessage"),
+    ("plinius.mmsd (enforce)", "org.ofono.ConnectionManager", "SetProperty"),
+    ("plinius.securecall (enforce)", "org.ofono.MessageManager", "SendMessage"),
+    ("plinius.securecall (enforce)", "org.ofono.PushNotification", "RegisterAgent"),
+    ("plinius.securecall (enforce)", "org.ofono.ConnectionContext", "SetProperty"),
     # Trusted elsewhere, not here
-    ("plinius.chatty", "org.ofono.MessageManager", "SendMessage"),
-    ("plinius.calls", "org.ofono.VoiceCallManager", "Dial"),
-    ("plinius.ssh", "org.ofono.VoiceCallManager", "Dial"),
+    ("plinius.chatty (enforce)", "org.ofono.MessageManager", "SendMessage"),
+    ("plinius.calls (enforce)", "org.ofono.VoiceCallManager", "Dial"),
+    ("plinius.ssh (enforce)", "org.ofono.VoiceCallManager", "Dial"),
     # A label that only begins like a granted one
-    ("plinius.mmsdx", "org.ofono.ConnectionContext", "SetProperty"),
-    ("plinius.mmsd-helper", "org.ofono.ConnectionContext", "SetProperty"),
-    ("plinius.mms", "org.ofono.ConnectionContext", "SetProperty"),
+    ("plinius.mmsdx (enforce)", "org.ofono.PushNotification", "RegisterAgent"),
+    ("plinius.mmsd-helper (enforce)", "org.ofono.PushNotification", "RegisterAgent"),
+    ("plinius.mms (enforce)", "org.ofono.PushNotification", "RegisterAgent"),
 ])
 def test_labels_get_exactly_their_grants(harness, label, interface, member):
     assert verdict(harness, f"{USER} {label}", interface, member) == [
@@ -229,8 +285,8 @@ def test_without_sender_nothing_is_asked(harness):
 
 
 def test_a_label_without_uid_is_not_enough(harness):
-    assert verdict(harness, "nouid plinius.mmsd", "org.ofono.ConnectionContext",
-                   "SetProperty")[-1] == DENIED
+    assert verdict(harness, "nouid plinius.mmsd (enforce)", "org.ofono.PushNotification",
+                   "RegisterAgent")[-1] == DENIED
 
 
 def test_the_filter_goes_with_the_plugin(harness):
@@ -239,6 +295,28 @@ def test_the_filter_goes_with_the_plugin(harness):
 
 
 # ----- gdbus and the build -----
+
+def test_gdbus_hands_the_filter_the_object_of_the_call(harness):
+    # The user_data of the interface: for org.ofono.ConnectionContext its pri_context, which
+    # tells whether it is the MMS context
+    header = hunks("ofono/gdbus/gdbus.h")
+    assert "+\t\t\t\t\tDBusMessage *message, void *user_data);" in header
+    body = hunks("ofono/gdbus/object.c").split("@@ static DBusHandlerResult generic_message(",
+                                                1)[1].split("\n@@", 1)[0]
+    assert "+\t\t\t\t\t\tmessage, iface->user_data);" in body
+
+
+def test_oFono_tells_the_plugin_which_context_is_the_mms_one():
+    gprs = hunks("ofono/src/gprs.c")
+    added = "\n".join(l[1:] for l in gprs.splitlines() if l.startswith("+"))
+    assert ("ofono_bool_t __ofono_gprs_context_object_is_mms(const void *object)\n{\n"
+            "\tconst struct pri_context *ctx = object;\n\n"
+            "\treturn ctx != NULL && ctx->type == OFONO_GPRS_CONTEXT_TYPE_MMS;\n}") in added
+    # Its object: the context's interface is registered with the pri_context as user_data
+    # (gprs.c, pri_context_create), upstream as it is
+    assert "+ofono_bool_t __ofono_gprs_context_object_is_mms(const void *object);" in hunks(
+        "ofono/src/ofono.h")
+
 
 def test_gdbus_asks_the_filter_before_any_handler(harness):
     obj = hunks("ofono/gdbus/object.c")

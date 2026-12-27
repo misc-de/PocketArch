@@ -9,7 +9,12 @@
  *   creds SENDER UID LABEL            the bus knows SENDER: its uid, its label ("-": none)
  *   creds SENDER nouid|error|string|oddtypes   no uid, an error, a string instead of the dict,
  *                                     a dict whose values have other types than expected
- *   call SENDER INTERFACE MEMBER      a method call ("-": no sender or no interface)
+ *   call SENDER INTERFACE MEMBER [PROPERTY [CONTEXT]]
+ *                                     a method call ("-": no sender or no interface);
+ *                                     PROPERTY: its first argument (a SetProperty's name, with
+ *                                     the value true; "#": a number; "-": no argument);
+ *                                     CONTEXT: the type of the context the
+ *                                     call is for (internet, mms, ims, ...), none: no object
  *   oom                               the next message the plugin builds finds no memory
  */
 
@@ -25,12 +30,21 @@
 #define VERSION "test"
 #define OFONO_PLUGIN_PRIORITY_HIGH 100
 
-typedef DBusMessage *(*GDBusMethodFilter)(DBusConnection *connection, DBusMessage *message);
+typedef DBusMessage *(*GDBusMethodFilter)(DBusConnection *connection, DBusMessage *message,
+					void *user_data);
 static GDBusMethodFilter filter;
 static void g_dbus_set_method_filter(GDBusMethodFilter f)
 {
 	filter = f;
 	printf("filter %s\n", f ? "set" : "cleared");
+}
+
+/* ofono.h: in the harness the object of a ConnectionContext call is its type as a string */
+typedef int ofono_bool_t;
+static ofono_bool_t __ofono_gprs_context_object_is_mms(const void *object)
+{
+	printf("context %s\n", object ? (const char *) object : "none");
+	return object != NULL && strcmp(object, "mms") == 0;
 }
 
 static void ofono_warn(const char *format, ...)
@@ -168,10 +182,10 @@ int main(void)
 	known = g_hash_table_new(g_str_hash, g_str_equal);
 
 	while (fgets(line, sizeof line, stdin)) {
-		char cmd[32] = "", a[128] = "", b[128] = "", c[256] = "";
+		char cmd[32] = "", a[128] = "", b[128] = "", c[256] = "", d[64] = "", e[64] = "";
 
 		line[strcspn(line, "\n")] = 0;
-		sscanf(line, "%31s %127s %127s %255s", cmd, a, b, c);
+		sscanf(line, "%31s %127s %127s %255s %63s %63s", cmd, a, b, c, d, e);
 
 		if (strcmp(cmd, "init") == 0) {
 			printf("plugin %s, priority %d: %d\n", plugin.name, plugin.priority,
@@ -205,10 +219,26 @@ int main(void)
 
 			if (strcmp(a, "-") != 0)
 				dbus_message_set_sender(msg, a);
+			if (strcmp(d, "#") == 0) {
+				dbus_int32_t n = 1;	/* "#": a number instead of a name */
+
+				dbus_message_append_args(msg, DBUS_TYPE_INT32, &n, DBUS_TYPE_INVALID);
+			} else if (d[0] && strcmp(d, "-") != 0) {
+				const char *name = d;
+				dbus_bool_t on = TRUE;
+				DBusMessageIter iter, var;
+
+				dbus_message_iter_init_append(msg, &iter);
+				dbus_message_iter_append_basic(&iter, DBUS_TYPE_STRING, &name);
+				dbus_message_iter_open_container(&iter, DBUS_TYPE_VARIANT, "b", &var);
+				dbus_message_iter_append_basic(&var, DBUS_TYPE_BOOLEAN, &on);
+				dbus_message_iter_close_container(&iter, &var);
+			}
 			dbus_message_set_serial(msg, 7);
 			if (filter == NULL) {
 				printf("no filter\n");
-			} else if ((reply = filter(NULL, msg)) == NULL) {
+			} else if ((reply = filter(NULL, msg,
+					e[0] && strcmp(e, "none") ? e : NULL)) == NULL) {
 				printf("allowed\n");
 			} else {
 				printf("refused %s to serial %u\n", dbus_message_get_error_name(reply),

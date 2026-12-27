@@ -1,5 +1,5 @@
-# The daily project watch (tools/project-watch.py, run from a clone of the public repository by
-# pocketarch-project-watch); installed on the project server by tools/publish-project-watch.sh,
+# The daily project watch (tools/project-watch.py, which looks at a clone of the public repository
+# that pocketarch-project-watch brings up to date); installed on the project server by tools/publish-project-watch.sh,
 # read by tools/project-check.py.
 [Unit]
 Description=Check what the project has to do for the phones of the beta channel
@@ -9,7 +9,7 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 ExecStart=/usr/local/lib/pocketarch-project-watch/pocketarch-project-watch \
-	/var/lib/pocketarch-project-watch/repo \
+	/var/lib/pocketarch-project-watch/repo --cache /var/lib/pocketarch-project-watch/mirrors \
 	--channel beta --channel-db /var/www/plinius/repo/beta/aarch64/pocketarch.db \
 	--tracker /var/www/plinius/security/arch/issues.json \
 	--assessments /var/www/plinius/security/assessments.json \
@@ -19,7 +19,7 @@ User=pocketarch-pw
 Group=pocketarch-pw
 # The clone of the repository and the cache of the mirror databases (about 30 MB)
 StateDirectory=pocketarch-project-watch
-# git and makepkg (status.py reads every PKGBUILD with makepkg --printsrcinfo) want a home
+# git wants a home
 Environment=HOME=/var/lib/pocketarch-project-watch
 ReadWritePaths=/var/www/plinius/security/project
 UMask=0022

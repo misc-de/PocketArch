@@ -641,6 +641,10 @@ msgid "The update server's package list does not match its signed state. Nothing
 msgstr "Lista pakietów serwera aktualizacji nie zgadza się z jego podpisanym stanem. Nic nie zostało zmienione. Spróbuj ponownie później."
 
 #: plinius-software
+msgid "The update server gave no proof of how current its updates are. No system updates were installed. The phone checks again by itself and tells you when there are updates it can install."
+msgstr "Serwer aktualizacji nie potwierdził, jak aktualne są jego aktualizacje. Nie zainstalowano żadnych aktualizacji systemu. Telefon sprawdzi ponownie samodzielnie i powiadomi, gdy będą aktualizacje, które może zainstalować."
+
+#: plinius-software
 msgid "Android {android} (LineageOS {lineage})"
 msgstr "Android {android} (LineageOS {lineage})"
 

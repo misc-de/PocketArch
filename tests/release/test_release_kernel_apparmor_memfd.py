@@ -72,6 +72,6 @@ def test_the_labels_name_the_kernels_name(tree):  # noqa: F811
     assert name == NAME
     denying = [f.name for f in (PKG / "pocketarch-apparmor").glob("plinius.*")
                if f"\n  deny {name}{{,**}} m,\n" in f.read_text()]
-    assert len(denying) == 12
+    assert len(denying) == 13
     # Android's runtime maps its compiled code from a memfd: its profile allows every file
     assert "\n  file,\n" in (PKG / "pocketarch-waydroid" / "plinius.waydroid").read_text()

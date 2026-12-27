@@ -1,11 +1,14 @@
 #!/usr/bin/python3 -I
 """Runs the daily project watch on the project server: brings its shallow clone of the public
-repository to the newest commit of main and runs tools/project-watch.py from it, with the
-remaining arguments (the channel files this server serves, the result file).
+repository to the newest commit of main and has the project-watch.py installed next to this script
+look at it, with the remaining arguments (the channel files this server serves, the result file).
+
+Nothing of the clone is run: this server hands out our packages, and whoever can write to the
+repository must not thereby run programs here. A changed watch comes with
+tools/publish-project-watch.sh.
 
 The watch reads the tree as it is on main, which matches the beta channel (AGENTS.md); the clone
-is the service user's own, so nothing of it needs to stay between runs but the mirror cache in
-its build/ directory.
+is the service user's own, and nothing of it needs to stay between runs.
 
 Usage: pocketarch-project-watch CLONE [project-watch.py arguments...]
 """
@@ -16,10 +19,12 @@ import sys
 
 REPOSITORY = "https://github.com/misc-de/PocketArch.git"
 BRANCH = "main"
+WATCH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "project-watch.py")
 
 
 def git(*args, cwd=None):
-    subprocess.run(["git", *args], cwd=cwd, check=True,
+    # A symbolic link of the repository becomes a text file: none leads out of the clone
+    subprocess.run(["git", "-c", "core.symlinks=false", *args], cwd=cwd, check=True,
                    env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
 
 
@@ -36,8 +41,7 @@ def main(argv):
         sys.exit(__doc__)
     clone = argv[0]
     update(clone)
-    return subprocess.run([sys.executable, "-I", os.path.join(clone, "tools", "project-watch.py"),
-                           *argv[1:]]).returncode
+    return subprocess.run([sys.executable, "-I", WATCH, "--tree", clone, *argv[1:]]).returncode
 
 
 if __name__ == "__main__":

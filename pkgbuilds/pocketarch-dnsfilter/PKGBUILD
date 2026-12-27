@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-dnsfilter
 pkgver=0.1
-pkgrel=24
+pkgrel=25
 pkgdesc="DNS filter of the Volla Phone Plinius: blocklists, own rules, own DNS servers (also DoT/DoH), statistics and a query log, for the phone, its hotspot and USB clients"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 license=(MIT)
@@ -26,7 +26,7 @@ source=(plinius-dnsfilter.c
 	org.plinius.DnsFilter.service
 	plinius-dnsfilter.tmpfiles
 	LICENSE)
-sha256sums=('418b9aba40b3f1a3259ad8015750099b0f6e6db8f1758f98fec7b5f3a368e241'
+sha256sums=('4e7447084f6cde56b516f686baad47597dae101a2b7ef812211080dc51f2ac24'
 	'3edb9703a08b597a5d57a21859f390ccafbed34dd8c2e6dfd4f0e1e9d04a5182'
 	'cdcd1bee9e4f8a71501ed73331ca4434e580f61a7d5f1f0f459a31bc8290b9bf'
 	'9d5d757bcb5925653368fc4e34c6c3895362d06a1ee8605fa56140a54df6f699'

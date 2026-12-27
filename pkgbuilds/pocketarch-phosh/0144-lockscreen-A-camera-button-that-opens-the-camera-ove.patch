@@ -17,9 +17,17 @@ Phosh starts the camera itself in its locked mode (SNAPSHOT_LOCKED=1:
 an instance of its own whose gallery shows only the pictures taken
 since and that opens no other app), puts it into an app scope as the
 app tracker does, and names its process to phoc
-(plinius_lock_camera_manager_v1, phoc-plinius 0053), which draws its
+(plinius_lock_camera_manager_v1, pocketarch-phoc 0053), which draws its
 windows over the lock screen and hands them the touches there. Every
 other window stays under the lock screen, the keyboard with it.
+
+What runs above the lock screen must be the camera and nothing else of
+the session, so Phosh starts /usr/bin/snapshot by its path and in an
+environment made anew: its own is the session's, where any program of
+the person can set LD_PRELOAD or a search path. The settings libhybris
+and GTK need on the phone come from the environment.d files root alone
+writes. The process is named by a pidfd, not by its id, which can mean
+another process later.
 
 Only for a camera allowed for good: access dialogs wait while the phone
 is locked and "Allow Once" ends with the lock, so the permission store
@@ -29,22 +37,23 @@ button asks for the PIN and opens the camera as usual once unlocked.
 The camera goes back under the lock screen at once and is asked to quit
 (killed after 5 s) when the screen goes off, on a call and on
 unlocking; its own close button ends it too. The button shows while the
-setting is on, Snapshot is installed and phoc has the global.
+setting is on, Snapshot is installed and phoc has the global (for Phosh
+alone, by its AppArmor label) in version 2.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  protocol/meson.build                |   1 +
- protocol/plinius-lock-camera-v1.xml |  35 ++
- src/lock-camera.c                   | 511 ++++++++++++++++++++++++++++
+ protocol/plinius-lock-camera-v1.xml |  46 +++
+ src/lock-camera.c                   | 611 ++++++++++++++++++++++++++++++++++++
  src/lock-camera.h                   |  22 ++
  src/lockscreen.c                    |  31 ++
  src/meson.build                     |   1 +
- src/phosh-wayland.c                 |  25 ++
+ src/phosh-wayland.c                 |  26 ++
  src/phosh-wayland.h                 |   3 +
  src/shell.c                         |   5 +
  src/stylesheet/common.css           |   7 +
  src/ui/lockscreen.ui                |  31 ++
- 11 files changed, 672 insertions(+)
+ 11 files changed, 784 insertions(+)
  create mode 100644 protocol/plinius-lock-camera-v1.xml
  create mode 100644 src/lock-camera.c
  create mode 100644 src/lock-camera.h
@@ -63,10 +72,10 @@ index 3007a1c1..d9594b22 100644
    ['wlr-gamma-control-unstable-v1.xml'],
 diff --git a/protocol/plinius-lock-camera-v1.xml b/protocol/plinius-lock-camera-v1.xml
 new file mode 100644
-index 00000000..9355bcf8
+index 00000000..dac7f414
 --- /dev/null
 +++ b/protocol/plinius-lock-camera-v1.xml
-@@ -0,0 +1,35 @@
+@@ -0,0 +1,46 @@
 +<?xml version="1.0" encoding="UTF-8"?>
 +<protocol name="plinius_lock_camera_v1">
 +  <copyright>
@@ -75,16 +84,17 @@ index 00000000..9355bcf8
 +    SPDX-License-Identifier: MIT
 +  </copyright>
 +
-+  <interface name="plinius_lock_camera_manager_v1" version="1">
++  <interface name="plinius_lock_camera_manager_v1" version="2">
 +    <description summary="the camera opened from the lock screen, over it">
 +      The shell starts a camera from its lock screen and shows it over the lock screen
 +      without unlocking. The compositor draws the windows of that one process above all
 +      layer surfaces, the lock screen included, and hands them the touches and the pointer
 +      there; every other window stays under the lock screen.
 +
-+      The process is named by its id: the shell starts it itself and knows it before the
-+      camera connects, which no app id can say for sure (an app picks its own). Only the
-+      shell may bind this global (a privileged one).
++      The process is named by a pidfd: the shell starts it itself and knows it before the
++      camera connects, which no app id can say for sure (an app picks its own), and unlike a
++      process id a pidfd never comes to mean another process. Only the shell may bind this
++      global.
 +    </description>
 +
 +    <request name="destroy" type="destructor">
@@ -94,20 +104,30 @@ index 00000000..9355bcf8
 +    </request>
 +
 +    <request name="set_camera">
-+      <description summary="the process whose windows show over the lock screen">
-+        From now on the windows of the client with this process id show over the lock
-+        screen; 0 ends it. The last request of any manager object counts.
++      <description summary="no window shows over the lock screen any more">
++        The camera goes back under the lock screen. An id names no process for sure, so any
++        other value than 0 means the same.
 +      </description>
-+      <arg name="pid" type="int" summary="the camera's process id, 0 for none"/>
++      <arg name="pid" type="int" summary="0"/>
++    </request>
++
++    <request name="set_camera_process" since="2">
++      <description summary="the process whose windows show over the lock screen">
++        From now on the windows of the client that is this process show over the lock screen,
++        until it ends. A connection of another process does not count, also one that had the
++        same process id before or that shares the camera's connection. The last request of
++        any manager object counts.
++      </description>
++      <arg name="process" type="fd" summary="pidfd of the camera's process"/>
 +    </request>
 +  </interface>
 +</protocol>
 diff --git a/src/lock-camera.c b/src/lock-camera.c
 new file mode 100644
-index 00000000..76a5ff3f
+index 00000000..192ebedd
 --- /dev/null
 +++ b/src/lock-camera.c
-@@ -0,0 +1,511 @@
+@@ -0,0 +1,611 @@
 +/*
 + * Copyright (C) 2026 misc-de
 + *
@@ -130,8 +150,14 @@ index 00000000..76a5ff3f
 +#include <gio/gdesktopappinfo.h>
 +#include <libgnome-desktop/gnome-systemd.h>
 +
++#include <glib/gstdio.h>
++
++#include <errno.h>
++#include <pwd.h>
 +#include <signal.h>
++#include <sys/pidfd.h>
 +#include <sys/types.h>
++#include <unistd.h>
 +
 +/**
 + * PhoshLockCamera:
@@ -142,9 +168,13 @@ index 00000000..76a5ff3f
 + * locked mode (SNAPSHOT_LOCKED=1: a process of its own whose gallery shows only
 + * the pictures taken since, nothing that opens other apps), puts it into an
 + * app scope as any app Phosh starts, and names its process to the compositor
-+ * (plinius_lock_camera_manager_v1, phoc-plinius), which draws its windows over
++ * (plinius_lock_camera_manager_v1, pocketarch-phoc), which draws its windows over
 + * the lock screen and hands them the touches there. Everything else stays
 + * under the lock screen.
++ *
++ * What runs there is the packaged camera and no other code of the session: the
++ * program is started by its path, in an environment made here (camera_environment()),
++ * and named by a pidfd, which unlike its id never means another process.
 + *
 + * Only for a camera the user allowed for good: Phosh's access dialogs wait while
 + * the phone is locked (they would lie under the camera anyway), and "Allow Once"
@@ -166,7 +196,10 @@ index 00000000..76a5ff3f
 +#define CAMERA_APP_ID    "org.gnome.Snapshot"
 +#define CAMERA_DESKTOP   CAMERA_APP_ID ".desktop"
 +#ifndef LOCK_CAMERA_EXEC
-+#define LOCK_CAMERA_EXEC "snapshot"
++#define LOCK_CAMERA_EXEC "/usr/bin/snapshot"
++#endif
++#ifndef ENVIRONMENT_GENERATOR
++#define ENVIRONMENT_GENERATOR "/usr/lib/systemd/user-environment-generators/30-systemd-environment-d-generator"
 +#endif
 +#define LOCKED_ENV       "SNAPSHOT_LOCKED"
 +#define DISPLAY_SCHEMA   "org.plinius.display"
@@ -206,15 +239,102 @@ index 00000000..76a5ff3f
 +G_DEFINE_TYPE (PhoshLockCamera, phosh_lock_camera, G_TYPE_OBJECT)
 +
 +
-+/* Tell the compositor whose windows go over the lock screen; 0: nobody's */
++/* Tell the compositor whose windows go over the lock screen: a pidfd, -1: nobody's */
 +static void
-+set_compositor_camera (GPid pid)
++set_compositor_camera (int process)
 +{
 +  struct plinius_lock_camera_manager_v1 *manager;
 +
 +  manager = phosh_wayland_get_plinius_lock_camera_manager_v1 (phosh_wayland_get_default ());
-+  if (manager)
-+    plinius_lock_camera_manager_v1_set_camera (manager, pid);
++  if (manager == NULL)
++    return;
++
++  if (process >= 0)
++    plinius_lock_camera_manager_v1_set_camera_process (manager, process);
++  else
++    plinius_lock_camera_manager_v1_set_camera (manager, 0);
++}
++
++
++/* The phone's own settings for programs (libhybris, GTK, the video codecs), from the files in
++ * environment.d that root alone writes: systemd's generator, asked without the person's home */
++static GStrv
++phone_environment (void)
++{
++  char *argv[] = { (char *)ENVIRONMENT_GENERATOR, NULL };
++  char *nobody[] = { (char *)"HOME=/", (char *)"PATH=/usr/bin", NULL };
++  g_autoptr (GError) err = NULL;
++  g_autofree char *out = NULL;
++  g_auto (GStrv) lines = NULL;
++  GStrv envp = g_new0 (char *, 1);
++  int status;
++
++  if (!g_spawn_sync ("/", argv, nobody, G_SPAWN_DEFAULT, NULL, NULL, &out, NULL, &status, &err) ||
++      !g_spawn_check_wait_status (status, &err)) {
++    g_warning ("No settings from environment.d for the camera: %s", err->message);
++    return envp;
++  }
++
++  lines = g_strsplit (out, "\n", -1);
++  for (int i = 0; lines[i]; i++) {
++    char *value = strchr (lines[i], '=');
++    g_autofree char *plain = NULL;
++
++    if (value == NULL)
++      continue;
++    *value++ = '\0';
++    plain = g_shell_unquote (value, NULL);
++    if (plain)
++      envp = g_environ_setenv (envp, lines[i], plain, TRUE);
++  }
++  return envp;
++}
++
++
++/*
++ * The camera's environment. Phosh's own is the session's: any program of the person can set it
++ * (systemctl --user set-environment, ~/.config/environment.d), and LD_PRELOAD or a search path
++ * for plugins and libraries in it would be its code above the lock screen. So it is made anew;
++ * from Phosh's comes only where the session is, and its language.
++ */
++static GStrv
++camera_environment (void)
++{
++  static const char * const session[] = {
++    "DBUS_SESSION_BUS_ADDRESS", "WAYLAND_DISPLAY", "XDG_CURRENT_DESKTOP", "XDG_RUNTIME_DIR",
++    "XDG_SESSION_TYPE",
++  };
++  static const char * const language[] = {
++    "LANG", "LANGUAGE", "LC_ALL", "LC_COLLATE", "LC_CTYPE", "LC_MEASUREMENT", "LC_MESSAGES",
++    "LC_MONETARY", "LC_NUMERIC", "LC_TIME",
++  };
++  const struct passwd *account = getpwuid (getuid ());
++  GStrv envp = phone_environment ();
++
++  for (guint i = 0; i < G_N_ELEMENTS (session); i++) {
++    const char *value = g_getenv (session[i]);
++
++    if (value)
++      envp = g_environ_setenv (envp, session[i], value, TRUE);
++  }
++  for (guint i = 0; i < G_N_ELEMENTS (language); i++) {
++    const char *value = g_getenv (language[i]);
++
++    /* A path would name files to read the language from */
++    if (value && strchr (value, '/') == NULL)
++      envp = g_environ_setenv (envp, language[i], value, TRUE);
++  }
++  if (account) {
++    envp = g_environ_setenv (envp, "HOME", account->pw_dir, TRUE);
++    envp = g_environ_setenv (envp, "USER", account->pw_name, TRUE);
++    envp = g_environ_setenv (envp, "LOGNAME", account->pw_name, TRUE);
++  }
++  envp = g_environ_setenv (envp, "PATH", "/usr/bin", TRUE);
++  /* Otherwise GStreamer takes plugins from ~/.local/share and PipeWire names of modules from
++   * ~/.config too */
++  envp = g_environ_setenv (envp, "GST_PLUGIN_SYSTEM_PATH_1_0", "/usr/lib/gstreamer-1.0", TRUE);
++  envp = g_environ_setenv (envp, "PIPEWIRE_CONFIG_DIR", "/usr/share/pipewire", TRUE);
++  return g_environ_setenv (envp, LOCKED_ENV, "1", TRUE);
 +}
 +
 +
@@ -238,7 +358,7 @@ index 00000000..76a5ff3f
 +    return;
 +
 +  g_debug ("Ending the camera over the lock screen: %s", why);
-+  set_compositor_camera (0);
++  set_compositor_camera (-1);
 +  kill (self->pid, SIGTERM);
 +  self->kill_id = g_timeout_add (LOCK_CAMERA_KILL_MS, on_kill_timeout, self);
 +}
@@ -255,7 +375,7 @@ index 00000000..76a5ff3f
 +  g_clear_handle_id (&self->kill_id, g_source_remove);
 +  if (self->pid == pid) {
 +    self->pid = 0;
-+    set_compositor_camera (0);
++    set_compositor_camera (-1);
 +    g_object_notify_by_pspec (G_OBJECT (self), props[PROP_RUNNING]);
 +  }
 +}
@@ -275,26 +395,26 @@ index 00000000..76a5ff3f
 +start_camera (PhoshLockCamera *self, GDBusConnection *bus)
 +{
 +  g_autoptr (GError) err = NULL;
-+  g_auto (GStrv) envp = g_get_environ ();
++  g_auto (GStrv) envp = camera_environment ();
 +  char *argv[] = { (char *)LOCK_CAMERA_EXEC, NULL };
++  g_autofd int process = -1;
 +  GPid pid;
 +
-+  envp = g_environ_setenv (envp, LOCKED_ENV, "1", TRUE);
-+  /* Not a launch of the shell's app grid: no startup notification to finish */
-+  envp = g_environ_unsetenv (envp, "DESKTOP_STARTUP_ID");
-+  envp = g_environ_unsetenv (envp, "XDG_ACTIVATION_TOKEN");
-+
-+  if (!g_spawn_async (NULL, argv, envp, G_SPAWN_SEARCH_PATH | G_SPAWN_DO_NOT_REAP_CHILD, NULL, NULL,
-+                      &pid, &err)) {
++  if (!g_spawn_async ("/", argv, envp, G_SPAWN_DO_NOT_REAP_CHILD, NULL, NULL, &pid, &err)) {
 +    g_warning ("Cannot start the camera: %s", err->message);
 +    return;
 +  }
++
++  /* Its own for sure: nobody waited for the child yet, so its id is not free even if it ended */
++  process = pidfd_open (pid, 0);
++  if (process < 0)
++    g_warning ("Camera %d stays under the lock screen: %s", (int)pid, g_strerror (errno));
 +
 +  g_debug ("Camera %d over the lock screen", (int)pid);
 +  self->pid = pid;
 +  self->child_watch_id = g_child_watch_add (pid, on_child_exited, self);
 +  /* Before its first window: the compositor knows it when it maps */
-+  set_compositor_camera (pid);
++  set_compositor_camera (process);
 +  g_object_notify_by_pspec (G_OBJECT (self), props[PROP_RUNNING]);
 +
 +  /* As the app tracker does for apps it launches: the portal knows the app by its scope */
@@ -554,7 +674,7 @@ index 00000000..76a5ff3f
 +
 +  /* Phosh goes: so does the camera over its lock screen */
 +  if (self->pid) {
-+    set_compositor_camera (0);
++    set_compositor_camera (-1);
 +    kill (self->pid, SIGTERM);
 +    self->pid = 0;
 +  }
@@ -724,7 +844,7 @@ index d6a21dbc..29a9b68c 100644
    'lockscreen-manager.c',
    'lockscreen.c',
 diff --git a/src/phosh-wayland.c b/src/phosh-wayland.c
-index bd9acd5e..cab3c9ca 100644
+index bd9acd5e..a1859246 100644
 --- a/src/phosh-wayland.c
 +++ b/src/phosh-wayland.c
 @@ -58,6 +58,7 @@ struct _PhoshWayland {
@@ -735,20 +855,21 @@ index bd9acd5e..cab3c9ca 100644
    struct wl_shm                           *wl_shm;
    GHashTable                              *wl_outputs;
    PhoshWaylandSeatCapabilities             seat_capabilities;
-@@ -95,6 +96,12 @@ registry_handle_global (void               *data,
+@@ -95,6 +96,13 @@ registry_handle_global (void               *data,
                                                      name,
                                                      &zphoc_device_state_v1_interface,
                                                      1);
-+  } else if (!strcmp (interface, plinius_lock_camera_manager_v1_interface.name)) {
-+    /* Plinius: the camera opened from the lock screen over it (phoc-plinius) */
++  } else if (!strcmp (interface, plinius_lock_camera_manager_v1_interface.name) && version >= 2) {
++    /* Plinius: the camera opened from the lock screen over it (pocketarch-phoc). Version 1, of a
++     * phoc still running from before an update, only knew process ids: no camera until then */
 +    self->plinius_lock_camera_manager_v1 = wl_registry_bind (registry,
 +                                                             name,
 +                                                             &plinius_lock_camera_manager_v1_interface,
-+                                                             1);
++                                                             2);
    } else if (!strcmp (interface, zwlr_layer_shell_v1_interface.name)) {
      self->layer_shell = wl_registry_bind (registry,
                                            name,
-@@ -331,6 +338,7 @@ phosh_wayland_dispose (GObject *object)
+@@ -331,6 +339,7 @@ phosh_wayland_dispose (GObject *object)
    g_clear_pointer (&self->zxdg_output_manager_v1, zxdg_output_manager_v1_destroy);
    g_clear_pointer (&self->zphoc_layer_shell_effects_v1, zphoc_layer_shell_effects_v1_destroy);
    g_clear_pointer (&self->zphoc_device_state_v1, zphoc_device_state_v1_destroy);
@@ -756,7 +877,7 @@ index bd9acd5e..cab3c9ca 100644
  
    g_clear_pointer (&self->wl_outputs, g_hash_table_destroy);
  
-@@ -601,3 +609,20 @@ phosh_wayland_get_zphoc_device_state_v1 (PhoshWayland *self)
+@@ -601,3 +610,20 @@ phosh_wayland_get_zphoc_device_state_v1 (PhoshWayland *self)
  
    return self->zphoc_device_state_v1;
  }

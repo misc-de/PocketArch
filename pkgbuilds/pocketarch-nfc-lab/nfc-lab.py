@@ -6,8 +6,13 @@ Uses nfcd's D-Bus API (org.sailfishos.nfc.*): the adapter reports tags as they c
 each tag tells its technology, protocol and NDEF records, Type 2 tags (NTAG, Ultralight) can be
 read and written, ISO-DEP cards (payment cards, ID cards) take APDUs, and every tag takes raw
 frames. Everything sent and received is written to the log at the bottom.
+
+nfcd takes APDUs and raw frames only from the group nfc-tags: they go through Exchange, which
+asks for the PIN once per window.
 """
 
+import socket
+import subprocess
 import sys
 import time
 
@@ -18,6 +23,9 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
 
 APP_ID = "org.plinius.NfcLab"
+
+EXCHANGE = ["pkexec", "--user", "pocketarch-nfc-lab",
+            "/usr/lib/pocketarch-nfc-lab/pocketarch-nfc-lab-exchange"]
 
 NFCD = "org.sailfishos.nfc.daemon"
 NFC_SETTINGS = "org.sailfishos.nfc.settings"
@@ -106,12 +114,75 @@ def type2_tlv(message):
     return bytes([0x03, 0xFF, len(message) >> 8, len(message) & 0xFF]) + message + b"\xFE"
 
 
+class Exchange:
+    """Raw frames and APDUs, sent by pocketarch-nfc-lab-exchange. It starts with the first one,
+    when the person is asked for the PIN, and ends with NFC Lab."""
+
+    def __init__(self):
+        self.sock = None
+        self.waiting = []       # (reply type, done), oldest first
+        self.received = b""
+
+    def start(self):
+        # A socket and not two pipes: a pipe of NFC Lab could be opened by the person's other
+        # programs (/proc/PID/fd), which would then speak with the card as well
+        ours, theirs = socket.socketpair()
+        with theirs:
+            try:
+                proc = subprocess.Popen(EXCHANGE, stdin=theirs, stdout=theirs)
+            except OSError as e:
+                ours.close()
+                raise GLib.Error(str(e)) from e
+        ours.setblocking(False)
+        self.sock = ours
+        GLib.child_watch_add(GLib.PRIORITY_DEFAULT, proc.pid, lambda *_: None)
+        GLib.io_add_watch(ours.fileno(), GLib.PRIORITY_DEFAULT,
+                          GLib.IOCondition.IN | GLib.IOCondition.HUP, self.on_answer)
+
+    def call(self, path, method, params, reply, done):
+        """Asynchronous call; done(result_or_None, error_or_None)."""
+        try:
+            if self.sock is None:
+                self.start()
+            self.sock.sendall(f"{method} {path} {params.print_(False)}\n".encode())
+        except (GLib.Error, OSError) as e:
+            done(None, e if isinstance(e, GLib.Error) else GLib.Error(str(e)))
+            return
+        self.waiting.append((reply, done))
+
+    def on_answer(self, _fd, _condition):
+        try:
+            data = self.sock.recv(65536)
+        except BlockingIOError:
+            return True
+        except OSError:
+            data = b""
+        if not data:
+            # Not confirmed, or it ended: the next exchange asks again
+            self.sock.close()
+            self.sock, self.received = None, b""
+            waiting, self.waiting = self.waiting, []
+            for _reply, done in waiting:
+                done(None, GLib.Error("not allowed"))
+            return False
+        *lines, self.received = (self.received + data).split(b"\n")
+        for line in lines:
+            reply, done = self.waiting.pop(0)
+            state, _, text = line.decode().partition(" ")
+            if state == "ok":
+                done(GLib.Variant.parse(GLib.VariantType(reply), text, None, None).unpack(), None)
+            else:
+                done(None, GLib.Error(text))
+        return True
+
+
 class NfcLab(Adw.Application):
     def __init__(self):
         super().__init__(application_id=APP_ID)
         self.bus = None
         self.adapter = None
         self.tag_path = None
+        self.exchange = Exchange()
 
     # ----- D-Bus -----
 
@@ -405,7 +476,8 @@ class NfcLab(Adw.Application):
     # ----- ISO-DEP cards: APDUs -----
 
     def show_isodep(self, path):
-        group = self.add_group("Card (ISO-DEP)", "Commands (APDUs) to the card's applications")
+        group = self.add_group("Card (ISO-DEP)", "Commands (APDUs) to the card's applications; "
+                                                 "the first one asks for the PIN")
         try:
             params = self.call_sync(path, ISODEP_IFACE, "GetActivationParameters",
                                     reply="(a{sv})")[0]
@@ -453,15 +525,16 @@ class NfcLab(Adw.Application):
             printable = "".join(chr(b) if 32 <= b < 127 else "." for b in resp)
             if resp:
                 self.log(f"  {printable}")
-        self.call(path, ISODEP_IFACE, "Transmit",
-                  GLib.Variant("(yyyyayu)", (cla, ins, p1, p2, data, le)),
-                  reply="(ayyy)", done=done)
+        self.exchange.call(path, "Transmit",
+                           GLib.Variant("(yyyyayu)", (cla, ins, p1, p2, data, le)),
+                           "(ayyy)", done)
 
     # ----- Any tag: raw frames -----
 
     def show_raw(self, path):
         group = self.add_group("Raw Frames", "Send bytes as they are, e.g. 30 00 reads "
-                                             "4 blocks of a Type 2 tag")
+                                             "4 blocks of a Type 2 tag; the first frame asks "
+                                             "for the PIN")
         entry = Adw.EntryRow(title="Frame (hex)", show_apply_button=True)
         entry.connect("apply", lambda e: self.send_raw(path, e.get_text()))
         group.add(entry)
@@ -479,8 +552,7 @@ class NfcLab(Adw.Application):
                 self.log(f"failed: {err.message}", "←")
             else:
                 self.log(hexs(bytes(res[0])), "←")
-        self.call(path, TAG_IFACE, "Transceive", GLib.Variant("(ay)", (frame,)),
-                  reply="(ay)", done=done)
+        self.exchange.call(path, "Transceive", GLib.Variant("(ay)", (frame,)), "(ay)", done)
 
     # ----- Log actions -----
 

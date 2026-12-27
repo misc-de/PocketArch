@@ -10,7 +10,7 @@ State: the service `pocketarch-securecall`, oFono's part and Calls' button (belo
 start on the phone; a call between two phones has not been tried yet. Settings has the switch of
 each SIM and the general settings (below). A phone takes offers only once a SIM's switch is on or a
 key is known (see the port below), so between two phones that have not called each other
-encrypted, the called phone needs its SIM's switch on. Contacts does not show the feature yet.
+encrypted, the called phone needs its SIM's switch on, and its person taps "Encrypt" once. Contacts does not show the feature yet.
 
 ## Course of a call
 
@@ -19,22 +19,51 @@ encrypted, the called phone needs its SIM's switch on. Contacts does not show th
    itself only if the SIM's switch is on and the number qualifies: a mobile number, not silent
    after an offer that went unanswered in the last 30 days, and a contact if the SIM is set to
    contacts only. A person can also send the offer by tapping "Encrypt" during a call, with the
-   switch off. The tap works only for a mobile number.
+   switch off. The tap works only for a mobile number. One call sends three offers at most, however
+   often "Encrypt" is switched off and on.
 2. On the other phone, oFono hands the SMS to the service and to nothing else: no message, no
    notification. The service checks the SMS before it does anything (format, time window, nonce
    not seen before, limits per number and in all). It then waits for a mobile call from that
    number, and starts libjami while the call still rings.
-3. That phone's person agrees to the offer by answering the call, in Calls, with a headset's
-   button, or through the service. The phone then sends the nonce to the offering account as a
+3. That phone's person agrees to the offer. If the offer names the key stored for the number,
+   answering the call is enough, in Calls, on the lock screen or with a headset's button. If no key is
+   stored for it, answering only answers the mobile call; Calls shows the offer once the call is up,
+   and a tap on "Encrypt" takes it ([why](#the-first-call)). The phone then sends the nonce to the offering account as a
    Jami message and calls it over Jami. Once TLS stands with the device the offer named, the
    encrypted call replaces the mobile one. The offering phone accepts only a Jami call that
    carries its nonce, then hangs up the mobile call.
-4. If no encrypted call comes, the mobile call goes on unencrypted. Calls says so only if the
-   person asked for encryption or the other phone was already known.
+4. If no encrypted call comes within a minute of answering, the mobile call goes on unencrypted.
+   Calls says so only if the person asked for encryption or the other phone was already known.
+
+If both phones offer at the same time, the one with the lower device id waits and the other one calls
+it: by itself with the stored key, otherwise after the tap. Until then its own offer stays open, so
+the phone really called can still take it.
+
+"Hide My IP Address" and "contacts only" depend on the address book. It is asked once as the call
+comes or goes out, and nothing waits for it but an automatic offer, 3 s at most; a number it has not
+answered for by then counts as no contact.
 
 After the first call, the phone keeps the peer's account and device in its own store
 (`peers.db`), never in the address book. A key can also be stored before any call, from the other
 phone's QR code (below).
+
+### The first call
+
+An SMS can be sent in anyone's name, so an offer from a number without a stored key says nothing
+about who sent it. The phone therefore calls the account in such an offer only if its person taps
+"Encrypt" in the call. Answering does not count: a call answered on the lock screen or with a headset
+shows no offer, and everyone answers calls. While the call rings, Calls hears nothing of the offer (its
+line would say that answering accepts it); libjami starts, which talks to the DHT and not to the
+account of the offer. If nobody taps, no account is called and no key is stored.
+
+A tap cannot tell a true offer from a forged one either. What it settles is that the person knows of
+it, talks to someone at that moment, and hears who carries on the call. The key is stored as unverified
+once the encrypted call stands, and Calls says "Key not verified" until the symbols were compared. If
+the wrong person is on the line, "Forget" in Settings takes the key away again. Without the tap, two phones
+that never talked before would need a QR code first.
+
+On the calling phone the dialed call is the agreement: it takes the call that brings its nonce, and
+stores a first key as unverified too.
 
 ## Trusting the other phone's key
 
@@ -46,7 +75,8 @@ A key is in one of four states: **unverified** (taken on the first call or added
   key, the phone does not take it: the encrypted call is not set up, the mobile call goes on, and
   Calls says the key changed. Only tapping "Encrypt" and then "Use the New Key" in the dialog
   takes it (`AcceptKey`). The offering side then offers once more and accepts exactly that key
-  when it calls back. Until then any earlier verification no longer counts.
+  when it calls back. Before that its first offer stays open for the phone with the stored key: whoever
+  read the SMS cannot keep that one out. Until then any earlier verification no longer counts.
 - **An untrusted key is blocked.** A number whose key the person no longer trusts ("Don't Trust"
   in Settings, or symbols that differed) gets no encrypted call: offers from it are dropped, a
   Jami call from it is refused, and "Encrypt" stays greyed with a warning. Forgetting the number
@@ -82,6 +112,11 @@ A key is in one of four states: **unverified** (taken on the first call or added
 | libjami | `pocketarch-securecall` | the helper `pocketarch-securecall-jami`, started by the service for a call and ended about 30 s after it: libjami cannot start again in a process it stopped in, and a crash of it ends the helper, not the service |
 | Label | `pocketarch-apparmor` | `plinius.securecall`, attached to the service's path, enforced |
 
+Without a Jami identity (libjami could not make an account: a full disk, a broken data folder) the
+service ends and stays off until the next login, or until Settings opens the Privacy page, which starts
+it over the bus. No failure starts it more than five times in 15 minutes: each start may run libjami for a
+minute.
+
 The port stays closed until the feature is in use: until a SIM's switch is on or a key is known,
 the service registers no agent, and oFono drops SMS on that port. "Receive encrypted calls" off
 closes the port in any case.
@@ -98,7 +133,7 @@ end; there is no second call in the list and no second window.
   while the encrypted call is set up, pressed and greyed once it stands. An offer from the other
   phone makes it pulse in the accent color.
 - **A line under "This call is encrypted"** says what is going on: the offer (while ringing,
-  "answering accepts it"), "Trying to encrypt…", "Setting up an encrypted connection…", a changed
+  "answering accepts it", for a stored key only), "Trying to encrypt…", "Setting up an encrypted connection…", a changed
   key (in the warning color), "not possible", "did not come about". The last two go after 8 s.
 - **A changed key** leaves the button tappable with a warning; tapping it asks "Use the New Key?"
   first. **An untrusted key** greys the button out and says the call is not encrypted.
@@ -106,8 +141,9 @@ end; there is no second call in the list and no second window.
   sits below it. The dialog shows a spinner while the phones agree, then the 7 symbols with
   "They Match" and "They Differ". If the other phone starts, the dialog opens by itself. Differing
   symbols leave a warning that someone may be listening in.
-- **Answering** a call with an offer goes to the service (`Answer`): Calls shows the call as
-  active at once while the Jami call comes up; if it fails, the service answers the mobile call.
+- **Answering** a call that shows an offer goes to the service (`Answer`): Calls shows the call as
+  active at once while the Jami call comes up; if it fails, the service answers the mobile call. If the
+  service refuses or goes away while the mobile call still rings, Calls answers that one itself.
 - **Replacing:** the service hangs up the mobile call once the encrypted one stands. Calls ignores
   that end, also for 3 s while the encrypted call is still coming up, keeps the call after
   ModemManager has deleted it and ends it when the service says `ended` or goes away. Hanging up
@@ -142,7 +178,7 @@ no button.
 
 | Member | |
 |---|---|
-| `Answer(o call)` | take the offer of a ringing call: the Jami call is set up while it still rings |
+| `Answer(o call)` | take the offer of a ringing call: the Jami call is set up while it still rings. Without a stored key it answers the mobile call |
 | `Encrypt(o call, b on) → b` | ask for encryption during a call, or give it up |
 | `Hangup(o call) → b` | end the encrypted call that replaced this call |
 | `GetCall(o call) → (s kind, s note)` | for Calls, which may meet a call after its first note: `mobile`, `other` (a landline, short or service number) or `none` (a call the service does not know), and the latest note about the call |
@@ -156,6 +192,25 @@ no button.
 | signal `Note(s what, o call)` | `offer-for-call`, `trying`, `connecting`, `replaced`, `unencrypted`, `not-possible`, `failed`, `key-changed`, `key-offer`, `ended`, `untrusted`, `verified`, `compare-request`, `symbols`, `mismatch`, `compare-failed` |
 | `MyKey`, `Listening`, `ReceiveOff`, `HideIp` | properties |
 
+### Who may call it
+
+The session bus is open to every program of the person. The service asks the bus who is behind each
+call (`GetConnectionCredentials`) before it does or says anything; anyone else gets
+`…Error.NotAllowed`.
+
+| Caller | Known by | May |
+|---|---|---|
+| Phone (GNOME Calls) | the label `plinius.calls`, enforced | `Answer`, `Encrypt`, `Hangup`, `GetCall`, `AcceptKey`, `Compare`, `Confirm`, `GetSymbols` |
+| Phone with its profile on Learning or Off | its program file, `/usr/bin/gnome-calls` | `Hangup`, so that no encrypted call goes on after Phone ended it |
+| GNOME Settings, also with a scanned key | its program file, `/usr/bin/gnome-control-center`, as it has no label | everything else: `AddKey`, `GetPeers`, `Verify`, `Distrust`, `Forget`, `GetSim`, `SetSim` and the properties |
+
+So no program accepts a changed key, sends offers or says that symbols match in the person's place.
+With the profile of Phone on Learning or Off,
+Calls starts no encrypted call: its button is missing, or shows once a note of the service comes in, and
+then a tap says "not possible". Calls answers a call that shows an offer as a mobile call once the
+service has refused; with a stored key the service then sets up the encrypted call, as after answering
+with a headset's button.
+
 Calls are named by their ModemManager path. The signal carries no number: any program on the
 session bus can listen, and the number of a call belongs to the programs allowed to see the
 call (ofono2mm 0022).
@@ -165,24 +220,30 @@ call (ofono2mm 0022).
 - **IP address:** libjami 17 cannot keep a call on the relay. "Hide my IP address" sends the
   phone's DHT traffic through Jami's proxy, but the peer may still learn the address through ICE.
 - **The first call trusts the network:** the SMS's sender proves nothing, and the first key is
-  taken as it comes (trust on first use), unless a key was added from the other phone's QR code
-  before. Comparing symbols on both phones settles it; until then Calls says "Key not verified".
+  taken as it comes once the person took part ([above](#the-first-call)), unless a key was added
+  from the other phone's QR code before. Comparing symbols on both phones settles
+  who is on the other side; until then Calls says "Key not verified".
 - **Comparing needs the people:** 42 bits stop an attacker who must guess the symbols, but not
   two people who tap "They Match" without reading them.
-- **Data of the service:** the Jami account's keys and the store live under
-  `~/.local/share/pocketarch-securecall/`. Other programs of the person can read them; only the
-  phone's encryption protects them at rest.
+- **Data of the service:** the Jami account's keys, the store and the settings live under
+  `~/.local/share/pocketarch-securecall/`. Other programs of the person can read and change them; only
+  the phone's encryption protects them at rest.
 - **No post-quantum key exchange:** libjami asks GnuTLS for X25519 and NIST curves only.
 
 ## Tests
 
 - `tests/telephony/test_securecall_offer.py`: the SMS format and the gate, with libFuzzer.
 - `tests/telephony/test_securecall_engine.py`: both sides of a call as a state machine, the
-  store, every row of "when it does not work out", changed and untrusted keys, and comparing
-  symbols (asked by either side, both starting at once, broken messages, timeouts).
+  store, every row of "when it does not work out", forged offers, the number of offers, changed and
+  untrusted keys, a slow address book, and comparing symbols (asked by either side, both starting at once, broken messages, timeouts).
 - `tests/telephony/test_securecall_service.py`: the service on a bus of the test's own, with
-  oFono and ModemManager played by the test and libjami as a stand-in. It also checks the
+  oFono and ModemManager played by the test and libjami as a stand-in, called as Calls, as Settings
+  and as a stranger. It also checks the
   package, the unit, the label and oFono's grants against each other.
+- `tests/telephony/test_securecall_callers.py`: how a caller is known, from its label, its program file
+  and a real bus daemon.
+- `tests/telephony/test_securecall_contacts.py`: the address book, with a stand-in for libebook
+  whose address books are slow, broken or never answer.
 - `tests/telephony/test_securecall_jami.py`: the service's side of the helper, with a stand-in
   helper (start, calls, a crash, a helper that stops reading).
 - `tests/telephony/test_ofono_datagram_agent.py`, `test_ofono_caller_policy.py`: oFono's two

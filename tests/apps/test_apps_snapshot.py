@@ -210,7 +210,7 @@ def test_the_locked_mode_is_the_one_phosh_starts():
     phosh = phosh_lock_camera()
     # The same variable and value on both sides
     env = re.search(r'#define LOCKED_ENV\s+"(\w+)"', phosh).group(1)
-    assert f'envp = g_environ_setenv (envp, LOCKED_ENV, "1", TRUE);' in phosh
+    assert 'g_environ_setenv (envp, LOCKED_ENV, "1", TRUE);' in phosh
     assert f'std::env::var_os("{env}").is_some_and(|value| value == "1")' in utils
     # The app id Phosh moves into a scope and asks the permission store about is Snapshot's own:
     # the locked instance keeps it, as one of its own (NON_UNIQUE), never the running one

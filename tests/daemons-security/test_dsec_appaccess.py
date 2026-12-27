@@ -46,6 +46,7 @@ RELATIVE = [
     '"/proc/%u/cgroup"',
     '"/proc/%u/stat"',
     '"/proc/%u/status"',
+    '"/proc/%u/uid_map"',
     '"/proc/%u/attr/apparmor/current"',
     '"/proc/%u/attr/current"',
     '"/usr/share/applications"',
@@ -66,6 +67,10 @@ INVALID = "error g-dbus-error-quark:16: "
 GCC = "/usr/bin/gnome-control-center"
 AGENT_EXE = "/usr/lib/plinius-appaccess/plinius-appaccess-agent"
 BRIDGE = "/usr/bin/camera-hal-bridge"
+AGENT_LABEL = "plinius.appaccess-agent (enforce)"
+# What plinius-appaccessd refuses an agent with
+NOT_CONFINED = "error org.plinius.AppAccess1.Error.NotConfined: "
+AGENT_EXISTS = "error org.plinius.AppAccess1.Error.AgentExists: "
 
 U1000 = "/user.slice/user-1000.slice/user@1000.service"
 U1001 = "/user.slice/user-1001.slice/user@1001.service"
@@ -153,6 +158,28 @@ class Phone:
         if link.is_symlink():
             link.unlink()
         link.symlink_to(target)
+
+    def agent(self, pid=4242, exe=AGENT_EXE, label=AGENT_LABEL, uid_map="0 0 4294967295", nnp=0, seccomp=0):
+        """The caller of the next runs is the agent: its label as the bus has it (None: none), its
+        user namespace and what its starter took from it in /proc"""
+        self.exe(pid, exe)
+        d = self.root / f"proc/{pid}"
+        (d / "uid_map").write_text(f"{uid_map}\n")
+        (d / "status").write_text(f"Name:\tplinius-appacce\nUid:\t1000\t1000\t1000\t1000\nNoNewPrivs:\t{nnp}\n"
+                                  f"Seccomp:\t{seccomp}\nSeccomp_filters:\t{seccomp and 1}\n")
+        (self.root / "buslabel").write_text(label or "-")
+        return self
+
+    def labels(self, lsm="lockdown,capability,yama,apparmor", brake=None):
+        """The kernel's security modules, and the owner's emergency brake for all profiles"""
+        f = self.root / "sys/kernel/security/lsm"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(lsm)
+        if brake:
+            f = self.root / "etc/plinius-apparmor" / brake
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.touch()
+        return self
 
     def proc(self, pid, exe, uid=1000, label="unconfined", start=777, attr="current", comm="x"):
         """A process as Ask reads it: stat (start time in field 22), status (uid), exe and its
@@ -532,6 +559,7 @@ def test_a_policy_reaches_the_cgroups_below_an_app_scope(phone):
 
 
 def test_a_cgroup_made_later_in_an_instance_allowed_once_is_allowed_too(phone):
+    phone.agent()
     phone.cgroup(SNAP1)
     worker, other = SNAP1 + "/worker", SLICE1 + "/app-gnome-org.gnome.Maps-6.scope/worker"
     out = phone.run("scan /user.slice", CALLS["AllowOnce"], f"mkdir sys/fs/cgroup{worker}", f"scan {worker}",
@@ -860,22 +888,32 @@ CALLS = {
 }
 READ = {"Get", "List"}
 OWN = READ | {"AllowOnce"}
+SETTINGS = READ | {"SetPolicy", "Forget"}
 ADMIN = OWN | {"SetPolicy", "Forget"}
 
 
 @pytest.mark.parametrize("setup,allowed", [
     (["bus caller 0", "pid -1"], ADMIN | {"CountUse", "CountRefused", "CountAttempt"}),  # root, whatever runs it
     (["bus caller -1"], set()),                                        # the bus does not know it
-    ([], ADMIN),                                                       # an administrator in Settings
-    (["exe 4242 " + AGENT_EXE], ADMIN | {"CountRefused", "CountAttempt"}),  # … or answering the agent
+    ([], SETTINGS),                                                    # an administrator in Settings
+    (["agent"], ADMIN | {"CountRefused", "CountAttempt"}),             # … or answering the agent
+    # The agent's program without its label is any program
+    (["agent label=unconfined"], READ),
+    (["agent label=plinius.appaccess-agent_(complain)"], READ),
+    (["agent label=plinius.appaccess-agent"], READ),
+    (["agent label=plinius.appaccess-agent-x_(enforce)"], READ),
+    (["agent label=plinius.chatty_(enforce)"], READ),
+    (["agent label="], READ),
     # The agent of another account: not for 1001's app
-    (["exe 4242 " + AGENT_EXE, "bus caller 1002", "bus groups 1002", "user 1002"], OWN),
-    (["exe 4242 " + AGENT_EXE, "bus caller 975"], set()),              # a system account
-    (["bus caller 1002", "bus groups 1002", "user 1002"], OWN),        # not in wheel
-    (["bus wheel -1"], OWN),                                           # no group wheel
-    (["bus groups -"], OWN),                                           # the bus gives no groups
-    (["bus groups none"], OWN),
-    (["creds fail"], OWN),                                             # no credentials: no admin
+    (["agent", "bus caller 1002", "bus groups 1002", "user 1002"], OWN),
+    (["agent", "bus caller 975"], set()),                              # a system account
+    (["agent", "bus groups -"], OWN | {"CountRefused", "CountAttempt"}),   # the bus gives no groups
+    (["agent", "creds fail"], READ),                                   # no credentials: no label
+    (["bus caller 1002", "bus groups 1002", "user 1002"], READ),       # Settings, not in wheel
+    (["bus wheel -1"], READ),                                          # no group wheel
+    (["bus groups -"], READ),
+    (["bus groups none"], READ),
+    (["creds fail"], READ),                                            # no credentials: no admin
     (["exe 4242 /usr/bin/python3"], READ),                             # another program
     (["exe 4242 /usr/bin/gnome-control-center (deleted)"], READ),
     (["exe 4242 /usr/bin/gnome-control-center-x"], READ),
@@ -883,7 +921,7 @@ ADMIN = OWN | {"SetPolicy", "Forget"}
     (["pid 0"], READ),
     (["pid 4243"], READ),                                              # gone from /proc
     (["nouser 1001"], set()),                                          # no session at logind
-    (["user 1001 online"], ADMIN),
+    (["user 1001 online"], SETTINGS),
     (["user 1001 closing"], set()),
     (["bus caller 999", "user 999"], set()),                           # a system account
     (["bus caller 975", "exe 4242 " + BRIDGE], {"CountUse"}),          # camera-hal-bridge
@@ -891,9 +929,12 @@ ADMIN = OWN | {"SetPolicy", "Forget"}
 ])
 def test_who_may_call_what(phone, setup, allowed):
     cmds = []
+    phone.labels()
     for s in setup:
         word, *rest = s.split(" ", 1)
-        if word == "exe":
+        if word == "agent":
+            phone.agent(**dict([rest[0].replace("_", " ").split("=")] if rest else []))
+        elif word == "exe":
             pid, target = rest[0].split(" ", 1)
             phone.exe(int(pid), target)
         elif word == "user":
@@ -1007,6 +1048,7 @@ def test_set_policy_of_an_app_that_is_not_running(phone):
 
 
 def test_allow_once_reaches_only_the_callers_own_instances(phone):
+    phone.agent()
     phone.cgroup(SNAP, SNAP1, FOX)
     later = SLICE1 + "/app-gnome-org.gnome.Snapshot-100.scope"
     out = phone.run("scan /user.slice", CALLS["AllowOnce"], "cgroups", "signals",
@@ -1030,6 +1072,7 @@ def test_allow_once_by_root_reaches_every_account(phone):
 
 
 def test_allow_once_ends_with_the_instance(phone):
+    phone.agent()
     phone.cgroup(SNAP1)
     again = SLICE1 + "/app-gnome-org.gnome.Snapshot-101.scope"
     out = phone.run("scan /user.slice", CALLS["AllowOnce"], f"remove {SNAP1}", f"rmdir sys/fs/cgroup{SNAP1}",
@@ -1038,6 +1081,7 @@ def test_allow_once_ends_with_the_instance(phone):
 
 
 def test_deny_ends_an_allow_once(phone):
+    phone.agent()
     # Don't Allow in Settings closes the running instance at once, also after it is set back
     phone.cgroup(SNAP1)
     out = phone.run("scan /user.slice", CALLS["AllowOnce"], "call SetPolicy ('org.gnome.Snapshot', 'camera', uint32 2)",
@@ -1052,6 +1096,7 @@ def test_deny_ends_an_allow_once(phone):
     "call Forget ('org.gnome.Snapshot',)",
 ])
 def test_ask_and_forget_end_an_allow_once(phone, call):
+    phone.agent()
     phone.cgroup(SNAP1)
     out = phone.run("scan /user.slice", CALLS["AllowOnce"],
                     "call AllowOnce ('org.gnome.Snapshot', 'security-key')", call, "cgroups")
@@ -1060,12 +1105,14 @@ def test_ask_and_forget_end_an_allow_once(phone, call):
 
 
 def test_a_policy_for_one_resource_leaves_the_others_allowed_once(phone):
+    phone.agent()
     phone.cgroup(SNAP1)
     assert verdicts(phone, "scan /user.slice", CALLS["AllowOnce"],
                     "call SetPolicy ('org.gnome.Snapshot', 'network', uint32 2)") == {SNAP1: "1,3,2"}
 
 
 def test_allow_once_does_not_open_an_app_set_to_deny(phone):
+    phone.agent()
     # A user who is not an administrator (and may not change policies, L15) must not open an
     # app an administrator set to Don't Allow; the agent only offers Allow Once for apps that ask
     snap2 = SLICE.replace("1000", "1002") + "/app-gnome-org.gnome.Snapshot-5.scope"
@@ -1115,12 +1162,14 @@ def test_forget_resets_policies_and_counts(phone):
     ("call Forget ('org.gnome.Snapshot',)", False),
 ])
 def test_an_allowed_key_is_announced_again(phone, call, announced):
+    phone.agent()
     key, _ = devices_tree(phone)
     assert phone.run("devices", call)[1] == "ok"
     assert (key / "uevent").exists() == announced
 
 
 def test_allow_once_of_a_denied_key_announces_nothing(phone):
+    phone.agent()
     key, _ = devices_tree(phone)
     phone.state.write_text("[org.gnome.Snapshot]\nsecurity-key=deny\n")
     assert phone.run("load", "devices", "call AllowOnce ('org.gnome.Snapshot', 'security-key')")[2] == "ok"
@@ -1164,7 +1213,7 @@ def test_count_refused_counts_a_denied_attempt_without_a_question(phone):
     # The agent of uid 1000 saw the camera portal refuse a camera to its Snapshot
     phone.cgroup(SNAP)
     phone.proc_cgroup(5000, f"0::{SNAP}\n")
-    phone.exe(4242, AGENT_EXE)
+    phone.agent()
     out = phone.run("scan /user.slice", "bus caller 1000", "call CountRefused (uint32 5000, 'camera')",
                     "signals", "clock 5100 1800000100", "call CountRefused (uint32 5000, 'camera')", "signals",
                     CALLS["Get"], "timer save")
@@ -1180,7 +1229,7 @@ def test_count_refused_only_for_the_callers_own_apps(phone):
     # The agent of uid 1001 for an app of uid 1000: refused, nothing counted; root may
     phone.cgroup(SNAP)
     phone.proc_cgroup(5000, f"0::{SNAP}\n")
-    phone.exe(4242, AGENT_EXE)
+    phone.agent()
     out = phone.run("scan /user.slice", "call CountRefused (uint32 5000, 'camera')", "signals",
                     f"app {SNAPSHOT}", "bus caller 0", "call CountRefused (uint32 5000, 'camera')",
                     f"app {SNAPSHOT}")
@@ -1342,7 +1391,7 @@ REGISTERED = [*AS_AGENT, "call RegisterAgent", *AS_OFONO]
 @pytest.fixture
 def chat(phone):
     """Process 5100 runs Chat, confined, in uid 1000's session; the agent runs as process 4242"""
-    phone.exe(4242, AGENT_EXE)
+    phone.agent()
     phone.desktop("org.example.Chat.desktop", CHAT_DESKTOP)
     phone.proc(5100, CHAT_EXE, label=CONFINED)
     return phone
@@ -1411,7 +1460,7 @@ def test_the_home_is_shortened_only_when_it_is_the_users(chat, exe, setup, shown
       "readme.txt": CHAT_DESKTOP}, "", CHAT_EXE, ""),
 ])
 def test_which_desktop_file_names_the_program(phone, files, app, name, icon):
-    phone.exe(4242, AGENT_EXE)
+    phone.agent()
     phone.proc(5100, CHAT_EXE, label=CONFINED)
     for f, text in files.items():
         phone.desktop(f, text)
@@ -1420,7 +1469,7 @@ def test_which_desktop_file_names_the_program(phone, files, app, name, icon):
 
 
 def test_without_desktop_files_at_all(phone):
-    phone.exe(4242, AGENT_EXE)
+    phone.agent()
     phone.proc(5100, CHAT_EXE, label=CONFINED)
     out = phone.run(*REGISTERED, ask(), "signals")
     assert signals(out[-1]) == [question(1, "", CHAT_EXE, "", "sms", "0900 123", False)]
@@ -1622,10 +1671,37 @@ def test_several_questions_at_once(chat):
     assert out[-3:] == ["ok (false,)", "ok (true,)", "-"]
 
 
-def test_a_new_agent_of_the_account_is_asked(chat):
+def test_a_living_agent_is_not_replaced(chat):
+    # A second agent, the real program with the label: whoever started it, the first one goes on
     out = chat.run(*REGISTERED, "bus caller 1000", "sender :1.70", "call RegisterAgent", *AS_OFONO, ask(),
                    "signals")
+    assert out[len(REGISTERED) + 2] == AGENT_EXISTS + "This account has an agent already"
+    assert signals(out[-1]) == [question(1, CHAT, "Chat", CHAT, "sms", "0900 123", True)]
+    assert "A second agent of user 1000: refused" in chat.stderr
+
+
+def test_the_agent_registers_again_and_after_one_that_left(chat):
+    # The same one again (the daemon's name came back), a new one after the old left the bus
+    out = chat.run(*AS_AGENT, "call RegisterAgent", "call RegisterAgent", f"gone {AGENT_NAME}", "sender :1.70",
+                   "call RegisterAgent", *AS_OFONO, ask(), "signals")
+    assert [out[i] for i in (2, 3, 6)] == ["ok"] * 3
     assert signals(out[-1]) == [question(1, CHAT, "Chat", CHAT, "sms", "0900 123", True, to=":1.70")]
+
+
+def test_an_agent_the_bus_no_longer_knows_makes_way(chat):
+    # Its questions are refused, as if its leaving had been seen
+    out = chat.run(*REGISTERED, ask(), "pid -1", "bus caller 1000", "sender :1.70", "call RegisterAgent",
+                   "asked 1", "pending", *AS_OFONO, ask(), "signals")
+    assert [out[i] for i in (len(REGISTERED) + 4, len(REGISTERED) + 5, len(REGISTERED) + 6)] == ["ok", "ok (false,)", "-"]
+    assert signals(out[-1])[-1] == question(2, CHAT, "Chat", CHAT, "sms", "0900 123", True, to=":1.70")
+
+
+def test_agents_of_two_accounts(chat):
+    chat.proc(5101, CHAT_EXE, label=CONFINED, uid=1001)
+    out = chat.run(*AS_AGENT, "call RegisterAgent", "bus caller 1001", "sender :1.70", "call RegisterAgent", *AS_OFONO,
+                   ask(), ask(pid=5101), "pending")
+    assert (out[2], out[5]) == ("ok", "ok")
+    assert out[-1] == f"1 {AGENT_NAME} 5100 sms {CHAT} | 2 :1.70 5101 sms {CHAT}"
 
 
 @pytest.mark.parametrize("setup", [
@@ -1633,14 +1709,11 @@ def test_a_new_agent_of_the_account_is_asked(chat):
     ["bus caller 999", "user 999"],         # a system account
     ["bus caller -1"],
     ["bus caller 1000", "nouser 1000"],     # not signed in
-    ["bus caller 1000", "exe 4242 /usr/bin/python3"],   # not the agent
 ])
 def test_who_may_register_as_agent(chat, setup):
     cmds = []
     for s in setup:
-        if s.startswith("exe "):
-            chat.exe(4242, s.split()[2])
-        elif s.startswith("user "):
+        if s.startswith("user "):
             chat.user(int(s.split()[1]))
         elif s.startswith("nouser "):
             (chat.root / f"run/systemd/users/{s.split()[1]}").unlink()
@@ -1649,6 +1722,75 @@ def test_who_may_register_as_agent(chat, setup):
     out = chat.run(*cmds, f"sender {AGENT_NAME}", "call RegisterAgent", *AS_OFONO, ask())
     assert out[len(cmds) + 1] == DENIED
     assert out[-1] == "ok (false,)"
+
+
+def register(chat, *cmds):
+    """What a RegisterAgent is answered, and an Ask after it"""
+    out = chat.run(*AS_AGENT, *cmds, "call RegisterAgent", *AS_OFONO, ask())
+    return out[2 + len(cmds)], out[-1]
+
+
+@pytest.mark.parametrize("agent", [
+    {"exe": "/usr/bin/python3", "label": "unconfined"},                  # any other program
+    {"exe": "/usr/bin/python3", "label": "plinius.chatty (enforce)"},
+    {"exe": "/usr/bin/python3", "label": "plinius.appaccess-agent (complain)"},
+    # The label, but a starter that can put another file in place or answer the program's system calls
+    {"uid_map": "0 1000 1"},
+    {"uid_map": "1000 1000 1"},
+    {"uid_map": "0 0 65536"},
+    {"uid_map": ""},
+    {"nnp": 1},
+    {"seccomp": 2},
+])
+def test_programs_that_are_not_the_agent(chat, agent):
+    chat.labels().agent(**agent)
+    assert register(chat) == (DENIED, "ok (false,)")
+
+
+@pytest.mark.parametrize("gone", ["uid_map", "status"])
+def test_an_agent_proc_says_nothing_about(chat, gone):
+    (chat.root / "proc/4242" / gone).unlink()
+    assert register(chat) == (DENIED, "ok (false,)")
+
+
+@pytest.mark.parametrize("label", ["unconfined", "plinius.appaccess-agent (complain)", None])
+def test_the_agents_program_without_its_enforced_label(chat, label):
+    # Started by a stranger's hand, or its own profile set to Learning or Off in Settings: the
+    # program file says nothing, and the agent gets to know why
+    chat.labels().agent(label=label)
+    assert register(chat) == (NOT_CONFINED + "Not in the enforced AppArmor profile plinius.appaccess-agent",
+                              "ok (false,)")
+    assert "does not run in its enforced profile plinius.appaccess-agent" in chat.stderr
+
+
+def test_without_the_kernels_list_only_the_label_counts(chat):
+    assert register(chat) == ("ok", "pending")
+    chat.agent(label="unconfined")
+    assert register(chat)[0].startswith(NOT_CONFINED)
+
+
+@pytest.mark.parametrize("lsm,brake,label,exe,ok", [
+    # No AppArmor in the kernel, or none of the profiles loaded: the program file
+    ("lockdown,capability,yama", None, None, AGENT_EXE, True),
+    ("lockdown,capability,yama", None, None, "/usr/bin/python3", False),
+    ("capability,apparmor", "off", "unconfined", AGENT_EXE, True),
+    ("capability,apparmor", "off", "unconfined", "/usr/bin/python3", False),
+    # All of them only logging: the label in that mode, not the program file alone
+    ("capability,apparmor", "complain", "plinius.appaccess-agent (complain)", AGENT_EXE, True),
+    ("capability,apparmor", "complain", "unconfined", AGENT_EXE, False),
+    ("capability,apparmor", "complain", "plinius.chatty (complain)", "/usr/bin/chatty", False),
+])
+def test_where_no_profile_holds_the_agent_still_asks(chat, lsm, brake, label, exe, ok):
+    chat.labels(lsm, brake).agent(exe=exe, label=label)
+    said, asked = register(chat)
+    assert (said == "ok", asked) == (ok, "pending" if ok else "ok (false,)")
+    assert ("AppArmor's profiles do not hold on this phone" in chat.stderr) == ok
+
+
+def test_the_label_is_the_one_from_connecting(chat):
+    # An agent that runs on through a change of the brake or the modes keeps what the bus saw
+    chat.labels(brake="complain")
+    assert register(chat) == ("ok", "pending")
 
 
 def test_sms_and_calls_are_not_allowed_once_or_counted_by_others(chat):
@@ -1752,6 +1894,7 @@ def test_a_session_without_apps_is_published_and_the_json_is_escaped(phone):
 
 
 def test_answers_and_policies_reach_the_published_verdicts(phone):
+    phone.agent()
     # The default caller (uid 1001, an administrator in Settings) allows its own Snapshot once
     phone.cgroup(SNAP, SNAP1)
     out = phone.run("scan /user.slice", "attach", "call AllowOnce ('org.gnome.Snapshot', 'microphone')", "mic")
@@ -1827,7 +1970,7 @@ def agent_of_1000(phone):
     phone.proc_cgroup(5001, f"0::{FOX}\n")
     phone.proc_cgroup(5002, f"0::{PORTAL}\n")
     phone.proc_cgroup(5003, f"0::{SNAP1}\n")
-    phone.exe(4242, AGENT_EXE)
+    phone.agent()
     return ["scan /user.slice", "bus caller 1000"]
 
 
@@ -1945,7 +2088,9 @@ def calls(line):
     return [] if line == "-" else line.split(" | ")
 
 
-NOTIFY = "session org.freedesktop.Notifications /org/freedesktop/Notifications org.freedesktop.Notifications Notify "
+NOTIFY = "session :1.5 /org/freedesktop/Notifications org.freedesktop.Notifications Notify "
+# What only says something goes to whoever has the name, a question to Phosh alone (":1.5")
+SAY = NOTIFY.replace(":1.5", "org.freedesktop.Notifications")
 DAEMON_CALL = "system org.plinius.AppAccess1 /org/plinius/AppAccess1 org.plinius.AppAccess1 "
 STORE = ("session org.freedesktop.impl.portal.PermissionStore /org/freedesktop/impl/portal/PermissionStore "
          "org.freedesktop.impl.portal.PermissionStore SetPermission ")
@@ -1954,7 +2099,7 @@ ADMIN_ACTIONS = "once,Allow Once,always,Always Allow,never,Don't Allow"
 USER_ACTIONS = "once,Allow Once,dismiss,Don't Allow"
 
 
-DIALOG = ("session mobi.phosh.Shell.Portal /org/freedesktop/portal/desktop org.freedesktop.impl.portal.Access "
+DIALOG = ("session :1.5 /org/freedesktop/portal/desktop org.freedesktop.impl.portal.Access "
           "AccessDialog ")
 ADMIN_BUTTONS = "['once', 'always', 'never']"
 USER_BUTTONS = "['once', 'never']"
@@ -2281,10 +2426,10 @@ def q_dialog(title, body, app=CHAT, icon=CHAT, buttons=ADMIN_BUTTONS, n=1):
     return dialog(app, title, icon, buttons, n=n, body=body)
 
 
-def q_notify(title, body, icon, actions, desktop=None):
+def q_notify(title, body, icon, actions, desktop=None, to=NOTIFY):
     hints = "{'urgency': <byte 0x01>, 'category': <'device'>"
     hints += f", 'desktop-entry': <'{desktop}'>}}" if desktop else "}"
-    return (NOTIFY + f"app=plinius-appaccess replaces=0 icon={icon} title={title} body={body} "
+    return (to + f"app=plinius-appaccess replaces=0 icon={icon} title={title} body={body} "
             f"actions={actions} hints={hints} expire=-1 timeout=2000")
 
 
@@ -2365,7 +2510,7 @@ def test_while_the_phone_is_locked_it_is_no_and_a_notification_says_so(chat_sess
     out = chat_session.run(*setup, "dialog wait", q_signal(), "log", "dialogs", "questions")
     assert calls(out[-3]) == [q_answer(1, 0), q_notify(
         "SMS Blocked", "Chat tried to send an SMS to 0900 123 while the phone was locked.", "mail-message-new-symbolic",
-        "", desktop=CHAT)]
+        "", desktop=CHAT, to=SAY)]
     assert out[-2:] == ["-", "-"]
 
 
@@ -2377,7 +2522,7 @@ def test_while_the_phone_is_locked_it_is_no_and_a_notification_says_so(chat_sess
 def test_what_was_blocked_while_locked(chat_session, res, detail, title, body):
     out = chat_session.run("bus locked 1", q_signal(app="", name="~/a<b>", icon="", res=res, detail=detail,
                                                     persistent=False), "log")
-    assert calls(out[-1]) == [q_answer(1, 0), q_notify(title, body, "call-start-symbolic", "")]
+    assert calls(out[-1]) == [q_answer(1, 0), q_notify(title, body, "call-start-symbolic", "", to=SAY)]
 
 
 @pytest.mark.parametrize("signal", [
@@ -2420,11 +2565,13 @@ def test_a_notification_closed_without_a_button_is_no(chat_session):
 
 
 def test_no_notification_server_leaves_no_question_of_the_daemon(chat_session):
-    out = chat_session.run("notify fail", q_signal(), "questions")
-    assert out[-1] == "-"
+    # Nobody to ask: no, at once
+    out = chat_session.run("notify fail", q_signal(), "questions", "log")
+    assert out[-2] == "-"
+    assert calls(out[-1])[-1] == q_answer(1, 0)
 
 
-CLOSE_DIALOG = ("session mobi.phosh.Shell.Portal /org/plinius/AppAccessAgent/dialog/1 "
+CLOSE_DIALOG = ("session :1.5 /org/plinius/AppAccessAgent/dialog/1 "
                 "org.freedesktop.impl.portal.Request Close ()")
 
 
@@ -2487,7 +2634,170 @@ def test_the_question_about_an_sms_in_german(chat_session):
                                         "Plaudern möchte die Anfrage *100# an dein Mobilfunknetz senden.", n=2)
     out = chat_session.run("bus locked 1", q_signal(res="call", detail="112"), "log", **de)
     assert calls(out[-1])[1] == q_notify("Anruf blockiert", "Plaudern hat versucht, 112 anzurufen, während das "
-                                         "Telefon gesperrt war.", "call-start-symbolic", "", desktop=CHAT)
+                                         "Telefon gesperrt war.", "call-start-symbolic", "", desktop=CHAT, to=SAY)
+
+
+# ---- plinius-appaccess-agent: who answers, and who it is itself ----
+
+def hint(title, replaces=0):
+    body = (f"SMS, calls and other access of apps are refused, because Access Control is not on for “{title}”. Turn it "
+            "on in Settings › Security › Access Control, then restart the phone.")
+    return (SAY + f"app=plinius-appaccess replaces={replaces} icon=security-medium-symbolic title=Apps Cannot Ask "
+            f"body={body} actions= hints={{'urgency': <byte 0x01>, 'category': <'device'>}} expire=-1 timeout=2000")
+
+
+IMPOSTORS = ["shell :1.66 unconfined", "shell :1.66 -", "shell :1.66 plinius.phosh-x (enforce)",
+             "shell :1.66 plinius.chatty (enforce)"]
+
+
+@pytest.mark.parametrize("impostor", IMPOSTORS)
+def test_a_program_that_took_phoshs_names_is_not_asked(chat_session, impostor):
+    # Any program of the session may take the names of Phosh's dialog and of the notifications
+    (chat_session.root / "lsm").write_text("capability,apparmor")
+    out = chat_session.run("dialog wait", impostor, q_signal(), "log", "denied org.gnome.Snapshot camera 0 1000",
+                           "log", "dialogs", "questions")
+    # The daemon's question: no, at once; the camera's: nobody to ask, it stays refused
+    assert calls(out[3]) == [q_answer(1, 0), hint("Phone Shell")]
+    assert calls(out[5]) == [hint("Phone Shell", replaces=7)]
+    assert out[6:] == ["-", "-"]
+    assert "mobi.phosh.Shell.Portal is not Phosh's" in chat_session.stderr
+
+
+@pytest.mark.parametrize("impostor", IMPOSTORS)
+def test_an_impostor_that_comes_while_the_dialog_is_open_gets_no_notification(chat_session, impostor):
+    out = chat_session.run("dialog wait", q_signal(), "denied org.gnome.Snapshot camera 0 1000", impostor, "log",
+                           "choose error", "log", "dialogs", "questions")
+    assert calls(out[6]) == [q_answer(1, 0), hint("Phone Shell"), hint("Phone Shell", replaces=7)]
+    assert out[7:] == ["-", "-"]
+
+
+@pytest.mark.parametrize("state,asked", [
+    ("plinius.phosh (complain)", True), ("plinius.phosh (enforce)", True)])
+def test_phosh_is_known_in_either_mode(chat_session, state, asked):
+    out = chat_session.run("dialog wait", f"shell :1.5 {state}", q_signal(), "log")
+    assert calls(out[-1]) == [q_dialog("Send SMS?", SMS_BODY)]
+
+
+@pytest.mark.parametrize("lsm,brake,asked", [
+    ("capability,yama", None, True), ("capability,apparmor", "brake-off", True),
+    ("capability,apparmor", "brake-complain", False), ("capability,apparmor", None, False)])
+def test_without_any_profile_whoever_has_the_name_is_asked(chat_session, lsm, brake, asked):
+    (chat_session.root / "lsm").write_text(lsm)
+    if brake:
+        (chat_session.root / brake).touch()
+    out = chat_session.run("dialog wait", "shell :1.5 unconfined", q_signal(), "log")
+    assert calls(out[-1]) == ([q_dialog("Send SMS?", SMS_BODY)] if asked else [q_answer(1, 0), hint("Phone Shell")])
+
+
+def test_without_phosh_there_is_nobody_to_ask(chat_session):
+    out = chat_session.run("shell -", q_signal(), "log", "denied org.gnome.Snapshot camera 0 1000", "log", "questions")
+    assert calls(out[2]) == [q_answer(1, 0)]
+    assert out[4:] == ["-", "-"]
+
+
+def test_only_the_phosh_that_was_asked_answers_a_notification(chat_session):
+    # A program that takes the name afterwards can send the signals, but not as Phosh
+    out = chat_session.run(q_signal(), "log", "from :1.66", "action 7 always", "closed 7", "log", "questions",
+                           "from :1.5", "action 7 once", "log", "questions")
+    assert out[5:7] == ["-", "7 #1 sms"]
+    assert calls(out[9]) == [q_answer(1, 1)]
+    assert out[10] == "-"
+
+
+def test_without_its_own_profile_the_agent_says_so_and_asks_nothing(session):
+    refused = "answer org.plinius.AppAccess1.Error.NotConfined"
+    out = session.run("dialog wait", refused, "register", "log", "denied org.gnome.Snapshot camera 0 1000", "log",
+                      "dialogs", "answer ok", "register", "denied org.gnome.Snapshot camera 0 1000", "log")
+    assert calls(out[3]) == [DAEMON_CALL + "RegisterAgent ()", hint("Questions from Apps")]
+    # The daemon would not take the answer: said again in its place
+    assert calls(out[5]) == [hint("Questions from Apps", replaces=7)]
+    assert out[6] == "-"
+    # With the profile again
+    assert calls(out[10]) == [DAEMON_CALL + "RegisterAgent ()", SNAP_CAMERA]
+
+
+def test_the_hint_in_german(session):
+    if shutil.which("msgfmt") is None:
+        pytest.skip("msgfmt missing")
+    if "de_DE.utf8" not in subprocess.run(["locale", "-a"], capture_output=True, text=True).stdout:
+        pytest.skip("no German locale on the host")
+    mo = session.root / "locale/de/LC_MESSAGES/plinius-appaccess.mo"
+    mo.parent.mkdir(parents=True)
+    subprocess.run(["msgfmt", "--check", "-o", str(mo), str(APPACCESS / "de.po")], check=True)
+    out = session.run("shell :1.66 unconfined", "denied org.gnome.Snapshot camera 0 1000", "log",
+                      LC_ALL="de_DE.UTF-8", LANGUAGE="de")
+    line, = calls(out[2])
+    assert "title=Apps können nicht fragen " in line
+    assert "weil die Zugriffskontrolle für „Telefonoberfläche“ nicht eingeschaltet ist. " in line
+
+
+def test_a_second_agent_ends(session):
+    assert session.main(AA_BUSES="ok", AA_ANSWER="org.plinius.AppAccess1.Error.AgentExists")[-1] == "exit 1"
+    assert "Error.AgentExists: fake: refused" in session.stderr
+
+
+def test_the_agent_makes_its_own_environment(session):
+    # Whoever starts it chooses neither the session bus it asks on nor what its libraries read
+    r = harness_run(session.binary, session.root, "", args=("environment", "x"), **{
+        **session.env, "LD_LIBRARY_PATH": "/nowhere", "GIO_EXTRA_MODULES": "/nowhere", "PATH": "/nowhere",
+        "G_MESSAGES_DEBUG": "all", "DBUS_SESSION_BUS_ADDRESS": "unix:path=/nowhere/bus", "LANG": "de_DE.UTF-8",
+        "LC_ALL": "C", "LANGUAGE": "de"})
+    import pwd
+    home = pwd.getpwuid(1000).pw_dir
+    *env, argv, comm = r.stdout.splitlines()
+    assert env == [
+        "PATH=/usr/bin", f"HOME={home}", "XDG_RUNTIME_DIR=/run/user/1000",
+        "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus",
+        f"XDG_DATA_DIRS={home}/.local/share/flatpak/exports/share:/var/lib/flatpak/exports/share:/usr/local/share:"
+        "/usr/share",
+        "LANG=de_DE.UTF-8", "LANGUAGE=de", "LC_ALL=C"]
+    assert argv == f"argv {session.binary} environment x"
+    assert comm == "comm " + Path(session.binary).name[:15]
+
+
+def test_the_agent_is_built_with_an_environment_of_its_own():
+    # Only the test harness switches it off
+    assert "#define AA_OWN_ENVIRONMENT TRUE" in AGENT.read_text()
+    assert "AA_OWN_ENVIRONMENT" not in (APPACCESS / "PKGBUILD").read_text()
+
+
+def test_the_program_with_the_label_is_the_one_the_session_starts():
+    # The profile is attached to the path the unit starts and the daemon knows
+    profile = (PKG / "pocketarch-apparmor/plinius.appaccess-agent").read_text()
+    head = re.search(r"^profile (\S+) (\S+) flags=\(([^)]*)\)", profile, re.M)
+    assert head[2] == AGENT_EXE and "complain" not in head[3]
+    assert f'#define AGENT_PROFILE "{head[1]}"' in (APPACCESS / "appaccess-label.h").read_text()
+    assert f"\nExecStart={AGENT_EXE}\n" in (APPACCESS / "plinius-appaccess-agent.service").read_text()
+    # … which leaves the starter's hands off its system calls (proc_unsteered)
+    assert not re.search(r"^(NoNewPrivileges|SystemCall|Restrict|Private|Protect|Lock|MemoryDeny)",
+                         (APPACCESS / "plinius-appaccess-agent.service").read_text(), re.M)
+
+
+def upgrade(tmp_path, users, booted=True):
+    """What post_upgrade of the package calls; the session bus of the host is never touched"""
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    for name, body in {"loginctl": f"printf '%s' '{users}'", "systemctl": f'echo "$*" >> {tmp_path}/calls; exit 1',
+                       "timeout": 'shift; exec "$@"'}.items():
+        (bindir / name).write_text(f"#!/bin/sh\n{body}\n")
+        (bindir / name).chmod(0o755)
+    text = (APPACCESS / "pocketarch-appaccess.install").read_text()
+    assert text.count("/run/systemd/system") == 1
+    text = text.replace("/run/systemd/system", str(tmp_path if booted else tmp_path / "none"))
+    subprocess.run(["bash", "-c", "set -e\n" + text + "\npost_upgrade 0.2-19 0.2-18"], check=True,
+                   env={"PATH": f"{bindir}:/usr/bin"})
+    log = tmp_path / "calls"
+    return log.read_text().splitlines() if log.exists() else []
+
+
+def test_an_update_starts_the_agents_again(tmp_path):
+    # So that they get their label at once; a failure does not stop the update
+    assert upgrade(tmp_path, "1000 user no active\n0 root no active\n973 greeter no closing\n1001 second no online\n") == [
+        f"--user --machine={u}@.host --quiet try-restart plinius-appaccess-agent.service" for u in ("user", "second")]
+
+
+def test_an_update_without_a_running_system_starts_nothing(tmp_path):
+    assert upgrade(tmp_path, "1000 user no active\n", booted=False) == []
 
 
 # ---- plinius-appaccess-agent: refusals of the camera portal ----
@@ -2666,7 +2976,8 @@ def dhw():
 class RealSession:
     """A session bus with a camera portal, a system bus with plinius-appaccessd, the agent"""
 
-    def __init__(self, dhw, session, root, deny_monitor=False, monkeypatch=None, phosh_choice=None):
+    def __init__(self, dhw, session, root, deny_monitor=False, monkeypatch=None, phosh_choice=None,
+                 lsm="capability,yama"):
         from gi.repository import GLib
         self.GLib = GLib
         self.dhw = dhw
@@ -2691,6 +3002,8 @@ class RealSession:
         self.portal = dhw.FakeService(self.session_bus, "org.freedesktop.portal.Desktop",
                                       "/org/freedesktop/portal/desktop", PORTAL_XML,
                                       {"AccessCamera": lambda p: GLib.Variant("(o)", (REQUEST + "x/y",))})
+        # The programs of the test have no label: as on a kernel without AppArmor, unless the test asks for one
+        (root / "lsm").write_text(lsm)
         env = san_env(**{**session.env, "AA_BUSES": "real", "G_MESSAGES_DEBUG": "all",
                          "DBUS_SESSION_BUS_ADDRESS": self.session_bus.address,
                          "DBUS_SYSTEM_BUS_ADDRESS": self.system_bus.address})
@@ -2806,6 +3119,23 @@ def test_on_real_buses_the_question_is_phoshs_dialog(dhw, session, tmp_path):
         code, stderr, stdout = real.close()
     assert code == 0 and "exit 0" in stdout, stderr
     assert "a notification instead" not in stderr
+
+
+def test_on_real_buses_another_program_with_phoshs_name_is_not_asked(dhw, session, tmp_path):
+    # The label comes from the kernel over the real bus: this test's own is not Phosh's
+    from gi.repository import GLib
+    real = RealSession(dhw, session, tmp_path, phosh_choice="once", lsm="capability,apparmor")
+    try:
+        dhw.poll(lambda: any(COUNTING in line for line in real.agent.out), what="the monitor")
+        real.daemon.emit("/org/plinius/AppAccess1", "org.plinius.AppAccess1", "AccessDenied",
+                         GLib.Variant("(ssuu)", ("org.gnome.Snapshot", "camera", 0, 1000)))
+        real.agent.wait_for("mobi.phosh.Shell.Portal is not Phosh's")
+        time.sleep(0.3)
+        assert real.phosh.calls == []
+        assert not [c for c in real.daemon.calls if c[0] == "AllowOnce"]
+    finally:
+        code, stderr, stdout = real.close()
+    assert code == 0 and "exit 0" in stdout, stderr
 
 
 def test_on_real_buses_a_question_reaches_this_agent_alone(dhw, session, tmp_path):

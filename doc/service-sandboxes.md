@@ -25,6 +25,7 @@ files that root owns.
 | plinius-pinguard | `pocketarch-pinguard` | none | none | none |
 | plinius-faced | `pocketarch-face` | DAC_READ_SEARCH | none | binder, hwbinder, vndbinder, ashmem, dma-heap, pmsg; NPU and GPU through `mt6878-device` |
 | gnss-nmea-bridge | `gnss-nmea-bridge` | own user, group `geoclue`, none | none | binder |
+| plinius-fido-nfc | `pocketarch-fido-nfc` | own user, group `nfc-tags`, none | none | uhid (opened by systemd) |
 | nfc-hal-bridge | `nfc-hal-bridge` | own user, none | none | binder |
 | health-hal-bridge | `health-hal-bridge` | `aid_system`, none | none | binder |
 | sensor-proxy-bridge | `sensor-proxy-bridge` | none | none | binder |
@@ -43,7 +44,9 @@ files that root owns.
 | plinius-datausage | `pocketarch-datausage` | BPF NET_ADMIN | Unix | – |
 | plinius-datawatch, plinius-satellite, plinius-aml | own packages | none | none | – |
 | plinius-powerhint | `pocketarch-powerhint` | dynamic user, none | none | binder |
+| pocketarch-android-sockets | `lxc-android-halium` | FOWNER | Unix | none (Android's sockets in `/dev/halium`) |
 | pocketarch-power-profiles | `pocketarch-powerhint` | none | Unix | none (Android's property socket) |
+| pocketarch-le-audio, pocketarch-le-audio-off | `pocketarch-auracast` | none | none | none |
 | plinius-energy | `pocketarch-energy` | CHOWN | none | – |
 | plinius-swap | `pocketarch-swap` | SYS_ADMIN | none (`IPAddressDeny=any`) | – |
 | plinius-preload | `plinius-device` | none, nothing writable | none | – |

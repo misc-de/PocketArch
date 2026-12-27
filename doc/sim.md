@@ -96,7 +96,10 @@ them through `org.plinius.ofono.EuiccChannel`, an interface `ofono-sailfish` 000
 modem whose driver has logical channels. The interface opens channels only to the ISD-R (the
 eUICC's management application, not the USIM), serves one client at a time, closes its channels
 when that client leaves the bus, and gives up on a request after 30 s, since the card restarts
-after a profile switch and the request can get lost.
+after a profile switch and the request can get lost. On an open channel it passes only what a profile
+assistant sends: `STORE DATA` (`80 E2`) and `GET RESPONSE` (`80 C0`) with the channel's number in the
+class byte. No `SELECT` and no `MANAGE CHANNEL`: the channel stays on the ISD-R, and none of its
+commands reaches the SIM's own applications on another one.
 
 Only root and the system user `plinius-esim` may use the interface. oFono checks that itself: it
 asks the bus for the caller's user before any method answers, since the `at_console` rule of

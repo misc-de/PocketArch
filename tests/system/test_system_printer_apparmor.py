@@ -471,6 +471,7 @@ def rules(name):
     ("plinius.ai", "/usr/lib/plinius-ai/plinius-ai-assistant"),
     ("plinius.wireplumber", "/usr/bin/wireplumber"),
     ("plinius.ai-conversations", "/usr/bin/plinius-ai-conversations"),
+    ("plinius.appaccess-agent", "/usr/lib/plinius-appaccess/plinius-appaccess-agent"),
     ("plinius.assist", "/usr/bin/plinius-assist"),
     ("plinius.remote", "/usr/bin/plinius-remote"),
     ("plinius.dictated", "/usr/lib/plinius-dictate/plinius-dictated"),
@@ -499,7 +500,7 @@ def test_the_bus_starts_the_program_with_the_label(package, program, name):
 
 
 TRUSTED = ["plinius.chatty", "plinius.calls", "plinius.ai", "plinius.wireplumber",
-           "plinius.ai-conversations", "plinius.assist", "plinius.dictated", "plinius.remote",
+           "plinius.ai-conversations", "plinius.appaccess-agent", "plinius.assist", "plinius.dictated", "plinius.remote",
            "plinius.securecall", "plinius.speechd",
            "plinius.stevia", "plinius.phosh"]
 

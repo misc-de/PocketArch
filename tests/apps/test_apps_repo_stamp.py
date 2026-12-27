@@ -570,9 +570,34 @@ def test_missing_signature_counts_as_missing_stamp(stamp):
     assert stamp.check()[1]["result"] == "missing"
 
 
-def test_missing_stamp_after_the_deadline_is_a_warning_on_a_new_device(stamp, mod, monkeypatch):
+def test_own_server_that_never_had_a_stamp_keeps_working(stamp, mod, monkeypatch):
+    # A project of its own without stamps: a warning (Software), but its updates install (exit 0)
     monkeypatch.setattr(mod, "HASH_REQUIRED_FROM", int(time.time()) - 1)
-    assert stamp.check()[:1] == (4,)
+    rc, verdict = stamp.check()
+    assert (rc, verdict["result"]) == (0, "unstamped")
+    # Until it has its first one
+    stamp.serve()
+    assert stamp.check()[0] == 0
+    stamp.state["files"].clear()
+    assert stamp.check()[1]["result"] == "missing"
+
+
+@pytest.mark.parametrize("server", ["https://repo.pocketarch.eu/aarch64", "https://repo.pocketarch.eu/beta/aarch64",
+                                    "https://REPO.pocketarch.eu:443/$arch"])
+@pytest.mark.parametrize("after_deadline", [False, True])
+def test_pocketarch_s_server_always_has_a_stamp(stamp, mod, monkeypatch, server, after_deadline):
+    # Also on a phone that never saw one: a server that hides it is noticed at the first update
+    if after_deadline:
+        monkeypatch.setattr(mod, "HASH_REQUIRED_FROM", int(time.time()) - 1)
+    stamp.use_server(server)
+    rc, verdict = stamp.check()
+    assert (rc, verdict["result"]) == (4, "missing")
+
+
+def test_a_state_with_only_hashed_still_wants_a_stamp(stamp):
+    stamp.user.parent.mkdir(parents=True, exist_ok=True)
+    stamp.user.with_name("repo-stamp-stable").write_text('{"hashed": true}')
+    assert stamp.check()[1]["result"] == "missing"
 
 
 def test_http_error(stamp):
@@ -655,6 +680,8 @@ def test_user_state_without_a_value_is_none(mod, monkeypatch, capsys):
     ({"result": "ok", "channel": "beta"}, 0, "the stamp of beta matches the database"),
     ({"result": "skip"}, 0, "no https server for [pocketarch], nothing to check"),
     ({"result": "none"}, 0, "the update server has no stamp yet"),
+    ({"result": "unstamped"}, 0,
+     "the update server has no stamp and never had one here: nothing shows how current it is"),
     ({"result": "stale", "days": 40}, 2, "the stamp is 40 days old"),
     ({"result": "mismatch"}, 3, "the database does not match the stamp"),
     ({"result": "unreachable"}, 4, "the update server did not hand out its stamp"),
@@ -669,7 +696,7 @@ def test_user_state_without_a_value_is_none(mod, monkeypatch, capsys):
      "the database /d could not be read: Permission denied"),
 ])
 def test_exit_code_and_message_of_every_verdict(mod, monkeypatch, capsys, verdict, code, message):
-    # plinius-pkg acts on the exit code (0/2 install, 3 fetch again, 4 warn and install, else stop),
+    # plinius-pkg acts on the exit code (0/2 install, 3/4 fetch again, else stop),
     # plinius-software on "result"
     monkeypatch.setattr(mod, "check", lambda db, user_state: dict(verdict))
     assert mod.main(["plinius-repo-stamp", "check", "--db", "/d"]) == code
@@ -679,7 +706,7 @@ def test_exit_code_and_message_of_every_verdict(mod, monkeypatch, capsys, verdic
 
 
 def test_every_result_has_a_message(mod):
-    results = {"ok", "skip", "none", "unreachable", "missing", "http", "unsigned", "malformed",
+    results = {"ok", "skip", "none", "unstamped", "unreachable", "missing", "http", "unsigned", "malformed",
                "channel", "replay", "unhashed", "mismatch", "unreadable", "stale", "noandroid",
                "android_mismatch", "android_unreachable", "android_unwritable"}
     assert set(mod.MESSAGES) == results and set(mod.EXIT) <= results

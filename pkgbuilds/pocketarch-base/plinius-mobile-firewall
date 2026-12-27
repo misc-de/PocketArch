@@ -55,8 +55,10 @@ if [[ -n $event_ip_if ]]; then
 fi
 
 # One family through *-restore --noflush: declaring the chain empties it, the new rules take
-# effect in one step. The jump from INPUT is added once, as the first rule.
-apply_family() {
+# effect in one step. The jump from INPUT is added once, as the first rule. Every call waits up to
+# 5 s for the xtables lock (-w): other services (DNS filter, USB, hotspot, SSH) change their own
+# chains at the same moments, and without -w a held lock fails the call at once.
+apply_family_once() {
 	local tool=$1 icmp=$2 i
 	{
 		echo '*filter'
@@ -67,12 +69,26 @@ apply_family() {
 			echo "-A $chain -i $i -j DROP"
 		done
 		echo 'COMMIT'
-	} | "$tool-restore" --noflush || return 1
-	"$tool" -C INPUT -j "$chain" 2>/dev/null || "$tool" -I INPUT 1 -j "$chain"
+	} | "$tool-restore" -w 5 --noflush || return 1
+	"$tool" -w 5 -C INPUT -j "$chain" 2>/dev/null || "$tool" -w 5 -I INPUT 1 -j "$chain"
+}
+
+# A policy of INPUT cannot fail closed (it would cut Wi-Fi and USB too), so a failed attempt is
+# repeated with a growing pause (1, 2, 4 s) before it is given up and logged as an error. Even with
+# the lock held throughout, the run ends within NetworkManager's dispatcher timeout (10 minutes).
+attempts=4
+apply_family() {
+	local n pause=1
+	for ((n = 1; n <= attempts; n++)); do
+		apply_family_once "$@" && return 0
+		((n < attempts)) && sleep "$pause" && pause=$((pause * 2))
+	done
+	return 1
 }
 
 rc=0
 apply_family iptables-legacy icmp || rc=1
 apply_family ip6tables-legacy ipv6-icmp || rc=1
-[[ $rc == 0 ]] || logger -t plinius-mobile-firewall "could not apply the rules for: ${!ifaces[*]}"
+[[ $rc == 0 ]] || logger -p daemon.err -t plinius-mobile-firewall \
+	"could not apply the rules after $attempts attempts for: ${!ifaces[*]}"
 exit $rc

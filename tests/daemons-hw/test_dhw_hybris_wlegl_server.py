@@ -11,11 +11,16 @@
 # - The EGL image of such a buffer keeps a reference to the native buffer, so a client may
 #   destroy the wl_buffer while phoc still shows the image.
 #
+# libhybris 0013: what a client says about its handle and buffer is checked before gralloc and EGL
+# get it, and the compositor allocates no buffers for clients. The whole server (server_wlegl*.cpp)
+# runs against a client process over a real Wayland connection, with the protocol's own code.
+#
 # server_wlegl_buffer.cpp of the prepared tree (from the source cache) runs against the real
 # libwayland-server, with stand-ins for Android's headers, gralloc and the native buffer, which
 # counts its references. eglCreateImageKHR and eglDestroyImageKHR of egl/egl.c run against a
 # stand-in for Android's EGL and the window system's passthrough as eglplatformcommon has it.
 
+import os
 import re
 import shutil
 import subprocess
@@ -30,11 +35,20 @@ PATCH = next(HYBRIS.glob("0009-wayland-android_wlegl-*.patch"))
 
 ANDROID = {
     "android-config.h": "#pragma once\n",
-    "hardware/gralloc.h": "#pragma once\n",
+    "hardware/gralloc.h": "#pragma once\n#define GRALLOC_USAGE_HW_COMPOSER 0x800\n",
     "cutils/native_handle.h": r"""
 #pragma once
 typedef struct native_handle { int version, numFds, numInts; int data[0]; } native_handle_t;
 typedef const native_handle_t *buffer_handle_t;
+#ifdef __cplusplus
+extern "C" {
+#endif
+native_handle_t *native_handle_create(int numFds, int numInts);
+int native_handle_close(const native_handle_t *h);
+int native_handle_delete(native_handle_t *h);
+#ifdef __cplusplus
+}
+#endif
 """,
     "system/window.h": r"""
 #pragma once
@@ -45,6 +59,10 @@ typedef struct android_native_base_t {
 	void (*incRef)(struct android_native_base_t *base);
 	void (*decRef)(struct android_native_base_t *base);
 } android_native_base_t;
+/* system/graphics-base-v1.0.h */
+enum { HAL_PIXEL_FORMAT_RGBA_8888 = 1, HAL_PIXEL_FORMAT_RGBX_8888, HAL_PIXEL_FORMAT_RGB_888,
+       HAL_PIXEL_FORMAT_RGB_565, HAL_PIXEL_FORMAT_BGRA_8888, HAL_PIXEL_FORMAT_RGBA_FP16 = 22,
+       HAL_PIXEL_FORMAT_RGBA_1010102 = 43 };
 typedef struct ANativeWindowBuffer {
 	struct android_native_base_t common;
 	int width, height, stride, format;
@@ -58,7 +76,9 @@ typedef struct ANativeWindowBuffer {
 #ifdef __cplusplus
 extern "C" {
 #endif
+#include <stdint.h>
 int hybris_gralloc_release(buffer_handle_t handle, int was_allocated);
+int hybris_gralloc_allocate(int width, int height, int format, int usage, buffer_handle_t *handle, uint32_t *stride);
 int hybris_gralloc_import_buffer(buffer_handle_t raw_handle, buffer_handle_t *out_handle);
 #ifdef __cplusplus
 }
@@ -303,6 +323,152 @@ int main(int argc, char **argv)
 """
 
 
+CLIENT_HARNESS = r"""
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/socket.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include <wayland-client.h>
+#include <wayland-server.h>
+#include "wayland-android-client-protocol.h"
+#include "server_wlegl.h"
+#include <hybris/gralloc/gralloc.h>
+
+/* The compositor's side of gralloc: it tells what reached it */
+int live_buffers;
+static native_handle_t imported = { 12, 0, 0 };
+extern "C" int hybris_gralloc_import_buffer(buffer_handle_t raw, buffer_handle_t *out)
+{
+	printf("gralloc got %d fds, %d ints ending in %d\n", raw->numFds, raw->numInts,
+	       raw->numInts ? raw->data[raw->numFds + raw->numInts - 1] : -1);
+	fflush(stdout);
+	*out = &imported;
+	return 0;
+}
+extern "C" int hybris_gralloc_release(buffer_handle_t, int) { return 0; }
+extern "C" int hybris_gralloc_allocate(int w, int h, int, int, buffer_handle_t *handle, uint32_t *stride)
+{
+	printf("gralloc allocates %dx%d\n", w, h);
+	fflush(stdout);
+	*handle = &imported;
+	*stride = w;
+	return 0;
+}
+extern "C" native_handle_t *native_handle_create(int fds, int ints)
+{
+	native_handle_t *h = (native_handle_t *) malloc(sizeof(native_handle_t) + sizeof(int) * (fds + ints));
+	h->version = sizeof(native_handle_t);
+	h->numFds = fds;
+	h->numInts = ints;
+	return h;
+}
+extern "C" int native_handle_close(const native_handle_t *h)
+{
+	for (int i = 0; i < h->numFds; i++)
+		close(h->data[i]);
+	return 0;
+}
+extern "C" int native_handle_delete(native_handle_t *h) { free(h); return 0; }
+
+static struct android_wlegl *wlegl;
+static void global(void *, struct wl_registry *registry, uint32_t name, const char *interface, uint32_t version)
+{
+	if (!strcmp(interface, "android_wlegl"))
+		wlegl = (struct android_wlegl *) wl_registry_bind(registry, name, &android_wlegl_interface, version);
+}
+static void global_remove(void *, struct wl_registry *, uint32_t) {}
+static const struct wl_registry_listener listener = { global, global_remove };
+
+static void client(int fd, char **a)
+{
+	struct wl_display *display = wl_display_connect_to_fd(fd);
+	wl_registry_add_listener(wl_display_get_registry(display), &listener, NULL);
+	wl_display_roundtrip(display);
+	assert(wlegl);
+	if (!strcmp(a[1], "server-buffer")) {
+		android_wlegl_get_server_buffer_handle(wlegl, atoi(a[2]), atoi(a[3]), 1, 0x200);
+	} else {
+		/* num_fds, fds sent, bytes of the first fd, bytes of the ints; width height stride format */
+		int n[8];
+		for (int i = 0; i < 8; i++)
+			n[i] = atoi(a[i + 1]);
+		struct wl_array ints;
+		wl_array_init(&ints);
+		int32_t *data = (int32_t *) wl_array_add(&ints, n[3] + 4);
+		for (int i = 0; i <= n[3] / 4; i++)
+			data[i] = i + 1;
+		ints.size = n[3];
+		struct android_wlegl_handle *handle = android_wlegl_create_handle(wlegl, n[0], &ints);
+		for (int i = 0; i < n[1]; i++) {
+			int p[2], m = memfd_create("pixels", MFD_CLOEXEC);
+			assert(m >= 0 && ftruncate(m, i ? 1 << 30 : n[2] < 0 ? 0 : n[2]) == 0);
+			if (n[2] < 0 && !i && pipe(p) == 0)
+				dup2(p[0], m);
+			android_wlegl_handle_add_fd(handle, m);
+			close(m);
+		}
+		android_wlegl_create_buffer(wlegl, n[4], n[5], n[6], n[7], 0x200, handle);
+		android_wlegl_handle_destroy(handle);
+	}
+	if (wl_display_roundtrip(display) >= 0)
+		puts("accepted");
+	fflush(stdout);
+	_exit(0);
+}
+
+/* The first error the server sends its client. Read here: the client may find the connection
+ * closed before it reads why */
+static void log_error(void *, enum wl_protocol_logger_type type, const struct wl_protocol_logger_message *m)
+{
+	static bool refused;
+	if (type != WL_PROTOCOL_LOGGER_EVENT || strcmp(m->message->name, "error") || refused)
+		return;
+	refused = true;
+	printf("refused %s %u\n", wl_resource_get_class((struct wl_resource *) m->arguments[0].o), m->arguments[1].u);
+	fflush(stdout);
+}
+
+int main(int, char **argv)
+{
+	int fds[2], status;
+	assert(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, fds) == 0);
+	pid_t child = fork();
+	if (child == 0) {
+		close(fds[0]);
+		client(fds[1], argv);
+	}
+	close(fds[1]);
+	struct wl_display *display = wl_display_create();
+	server_wlegl_create(display);
+	wl_display_add_protocol_logger(display, log_error, NULL);
+	struct wl_client *c = wl_client_create(display, fds[0]);
+	static bool gone;
+	static struct wl_listener destroyed;
+	destroyed.notify = [](struct wl_listener *, void *) { gone = true; };
+	wl_client_add_destroy_listener(c, &destroyed);
+	while (!gone) {
+		wl_event_loop_dispatch(wl_display_get_event_loop(display), 100);
+		wl_display_flush_clients(display);
+	}
+	assert(waitpid(child, &status, 0) == child && status == 0);
+	/* What the client left behind is freed: no fd of it stays with the compositor */
+	int left = 0;
+	for (int fd = 3; fd < 256; fd++) {
+		char path[64], target[64] = "";
+		snprintf(path, sizeof path, "/proc/self/fd/%d", fd);
+		if (readlink(path, target, sizeof target - 1) > 0 && strstr(target, "memfd:pixels"))
+			left++;
+	}
+	printf("fds left %d live %d\n", left, live_buffers);
+	return 0;
+}
+"""
+
+
 @pytest.fixture(scope="module")
 def prepared(tmp_path_factory):
     if not SRCDEST.is_dir():
@@ -350,6 +516,38 @@ def server(prepared, tmp_path_factory):
 
 
 @pytest.fixture(scope="module")
+def compositor(prepared, tmp_path_factory):
+    """Runs a client with the given requests; what gralloc got, the client's answer, what is left"""
+    if shutil.which("c++") is None or shutil.which("wayland-scanner") is None:
+        pytest.skip("no C++ compiler or wayland-scanner")
+    d = tmp_path_factory.mktemp("wlegl-client")
+    common = prepared / "platforms/common"
+    for path in common.glob("server_wlegl*"):
+        shutil.copy(path, d / path.name)
+    for kind, name in (("server-header", "server-protocol.h"), ("client-header", "client-protocol.h"),
+                       ("private-code", "protocol.c")):
+        subprocess.run(["wayland-scanner", kind, common / "wayland-android.xml",
+                        d / f"wayland-android-{name}"], check=True)
+    compile_c(d / "protocol.o", [d / "wayland-android-protocol.c"], flags=["-c"], pkgs=["wayland-server"])
+    (d / "logging.h").write_text("#pragma once\n#define HYBRIS_ERROR_LOG(...) do { } while (0)\n")
+    (d / "windowbuffer.h").write_text(WINDOWBUFFER)
+    (d / "client.cpp").write_text(CLIENT_HARNESS)
+    program = compile_c(d / "client", [*sorted(d.glob("server_wlegl*.cpp")), d / "client.cpp", d / "protocol.o"],
+                        cc="c++", pkgs=["wayland-server", "wayland-client"],
+                        # As configured in build(): --disable-wayland_serverside_buffers
+                        flags=["-std=gnu++17", "-fsanitize=address", "-DHYBRIS_NO_SERVER_SIDE_BUFFERS",
+                               "-I", str(d), "-I", str(android_headers(d))])
+
+    def run(*args):
+        # No leak check: the display lives as long as the process
+        r = subprocess.run([str(program), *map(str, args)], capture_output=True, text=True, timeout=30,
+                           env={**os.environ, "ASAN_OPTIONS": "detect_leaks=0"})
+        assert r.returncode == 0, r.stdout + r.stderr
+        return r.stdout.splitlines()
+    return run
+
+
+@pytest.fixture(scope="module")
 def image(prepared, tmp_path_factory):
     d = tmp_path_factory.mktemp("wlegl-image")
     text = (prepared / "egl/egl.c").read_text()
@@ -364,8 +562,9 @@ def image(prepared, tmp_path_factory):
 def test_pkgbuild_applies_the_patch_last():
     pkgbuild = (HYBRIS / "PKGBUILD").read_text()
     applied = re.findall(r"patch -Np1 -i \.\./(\d{4})-", pkgbuild)
-    # Only 0010 (properties), 0011 (exit destructors) and 0012 (buffer age), other files, follow it
-    assert applied[-4:] == ["0009", "0010", "0011", "0012"] and applied == sorted(applied)
+    # Only 0010 (properties), 0011 (exit destructors) and 0012 (buffer age), other files, and 0013
+    # (what clients say about their buffers) follow it
+    assert applied[-5:] == ["0009", "0010", "0011", "0012", "0013"] and applied == sorted(applied)
     assert PATCH.name in pkgbuild
 
 
@@ -402,3 +601,61 @@ def test_no_reference_without_an_image(image):
 
 def test_images_of_other_targets_take_no_reference(image):
     assert image("native") == ["created 1 refs 0", "destroyed 1 refs 0"]
+
+
+RGBA, RGB565, FP16, VENDOR = 1, 4, 22, 0x7fa30c06
+FULL_HD = 1920 * 1080
+BAD_HANDLE, BAD_VALUE = 0, 1
+
+
+@pytest.mark.parametrize("size,width,height,stride,pixel_format", [
+    # A window as Adreno's gralloc makes it, plain and compressed 2:1
+    (1280 * 2720 * 4, 1220, 2712, 1280, RGBA), (1280 * 2712 * 2, 1220, 2712, 1280, RGBA),
+    (FULL_HD * 2, 1920, 1080, 1920, RGB565), (FULL_HD * 8, 1920, 1080, 1920, FP16),
+    # NV12 and formats of the vendor: a stride in whatever unit, or none
+    (FULL_HD * 3 // 2, 1920, 1080, 1920, VENDOR), (FULL_HD * 3 // 2, 1920, 1080, 0, VENDOR),
+    (4096, 1, 1, 64, RGBA)])
+def test_buffers_of_programs_are_taken(compositor, size, width, height, stride, pixel_format):
+    assert compositor(2, 2, size, 96, width, height, stride, pixel_format) == [
+        "gralloc got 2 fds, 24 ints ending in 24", "accepted", "fds left 0 live 0"]
+
+
+@pytest.mark.parametrize("args,error", [
+    # Small memory said to be a large image, by its height, its width, its stride or its format
+    ((2, 2, 4096, 96, 16384, 16384, 16384, RGBA), BAD_HANDLE),
+    ((2, 2, FULL_HD, 96, 1920, 1080, 1920, RGBA), BAD_HANDLE),
+    ((2, 2, FULL_HD * 2, 96, 1920, 1080, 4096, RGBA), BAD_HANDLE),
+    ((2, 2, FULL_HD * 2, 96, 1920, 1080, 0, FP16), BAD_HANDLE),
+    ((2, 2, 4096, 96, 1920, 1080, 1920, VENDOR), BAD_HANDLE),
+    # No memory at all, a pipe in its place, no fd, fewer than announced
+    ((1, 1, 0, 96, 1, 1, 1, RGBA), BAD_HANDLE), ((1, 1, -1, 96, 1, 1, 1, RGBA), BAD_HANDLE),
+    ((0, 0, 0, 96, 1, 1, 1, RGBA), BAD_HANDLE), ((2, 1, 4096, 96, 1, 1, 1, RGBA), BAD_HANDLE),
+    # Sizes no GPU has
+    ((2, 2, 1 << 30, 96, 16385, 1, 16385, RGBA), BAD_VALUE), ((2, 2, 1 << 30, 96, 1, 16385, 1, RGBA), BAD_VALUE),
+    ((2, 2, 1 << 30, 96, 0x7fffffff, 0x7fffffff, 0, RGBA), BAD_VALUE), ((2, 2, 4096, 96, 0, 1, 1, RGBA), BAD_VALUE),
+    ((2, 2, 1 << 30, 96, 1, 1, 32769, RGBA), BAD_VALUE), ((2, 2, 1 << 30, 96, 1, 1, -1, RGBA), BAD_VALUE),
+    # Handles no gralloc makes
+    ((17, 0, 0, 96, 1, 1, 1, RGBA), BAD_VALUE), ((-1, 0, 0, 96, 1, 1, 1, RGBA), BAD_VALUE),
+    ((2, 2, 4096, 513 * 4, 1, 1, 1, RGBA), BAD_VALUE),
+    # Three bytes more than whole ints: copied past the end of the handle before
+    ((2, 2, 4096, 99, 1, 1, 1, RGBA), BAD_VALUE)])
+def test_what_does_not_fit_never_reaches_gralloc(compositor, args, error):
+    assert compositor(*args) == [f"refused android_wlegl {error}", "fds left 0 live 0"]
+
+
+def test_more_fds_than_announced(compositor):
+    # The handle's own error, as before
+    assert compositor(1, 2, 4096, 96, 1, 1, 1, RGBA) == ["refused android_wlegl_handle 0", "fds left 0 live 0"]
+
+
+@pytest.mark.parametrize("width,height", [(64, 64), (16384, 16384), (-1, -1)])
+def test_the_compositor_allocates_nothing_for_clients(compositor, width, height):
+    assert compositor("server-buffer", width, height) == [f"refused android_wlegl {BAD_VALUE}", "fds left 0 live 0"]
+
+
+def test_the_server_knows_that_clients_allocate_themselves(prepared):
+    """The switch build() gives configure reaches the server's sources, as it does the clients'"""
+    assert "--disable-wayland_serverside_buffers" in (HYBRIS / "PKGBUILD").read_text()
+    makefile = (prepared / "platforms/common/Makefile.am").read_text()
+    assert re.search(r"^if !WANT_WL_SERVERSIDE_BUFFERS\n"
+                     r"libhybris_platformcommon_la_CXXFLAGS \+= -DHYBRIS_NO_SERVER_SIDE_BUFFERS\nendif$", makefile, re.M)

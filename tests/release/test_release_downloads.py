@@ -14,14 +14,15 @@ import json
 import shutil
 import subprocess
 import tarfile
+import time
 
 import pytest
 
 from conftest import REPO, TOOLS, device_files
-from release_sim import avb_partition, boot_img, kernel_blob
+from release_sim import Keys, avb_partition, boot_img, kernel_blob
 
-pytestmark = pytest.mark.skipif(not (shutil.which("mkfs.ext4") and shutil.which("debugfs")),
-                                reason="e2fsprogs missing")
+pytestmark = pytest.mark.skipif(
+    not all(map(shutil.which, ("mkfs.ext4", "debugfs", "gpg", "gpgv", "gpgconf"))), reason="e2fsprogs or gnupg missing")
 
 UT_FILES = {
     "android/android-rootfs.img": "var/lib/lxc/android/android-rootfs.img",
@@ -48,6 +49,7 @@ def good_tree(root):
         "etc/shadow": SHADOW,
         "etc/passwd": PASSWD,
         "etc/pacman.conf": PACMAN_CONF,
+        "etc/pacman.d/mirrorlist": "Server = https://mirror.example.org/$arch/$repo\n",
         "etc/ssh/sshd_config": "PasswordAuthentication no\n",
         "var/lib/pacman/local/pocketarch-keyring-1-1/desc": "%NAME%\npocketarch-keyring\n",
         "usr/lib/systemd/system/plinius-greeter-password.path": "[Path]\n",
@@ -114,9 +116,21 @@ def sha(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+@pytest.fixture(scope="module")
+def signing(tmp_path_factory):
+    """The repository key, and one that is not it."""
+    base = tmp_path_factory.mktemp("k")
+    with Keys(base, "repo") as repo, Keys(base, "other") as other:
+        yield repo, other
+
+
 @pytest.fixture
-def volla(tmp_path, fake_bin):
+def volla(tmp_path, fake_bin, signing):
     root = tmp_path / "volla"
+    shutil.copytree(signing[0].dir, root / "pkgbuilds/pocketarch-keyring")
+    use_key(root, signing[0])
+    for tool in ("gpg", "gpgv"):
+        (fake_bin.path / tool).symlink_to(shutil.which(tool))
     (root / "tools").mkdir(parents=True)
     for script in ("lib.sh", "image-check.sh", "downloads.sh", "unit-paths.py"):
         shutil.copy2(TOOLS / script, root / "tools" / script)
@@ -203,7 +217,28 @@ def boot_tests(root):
     return log.read_text().splitlines() if log.exists() else []
 
 
+def use_key(root, key):
+    (root / "signing-key").write_text(str(key.home) if key else str(root / "no-key"))
+
+
+def signed_index(f):
+    """What a signed latest.json or app.json says, without its time, once the time is one of now."""
+    data = json.loads(f.read_text())
+    assert type(data["signed"]) is int and abs(data.pop("signed") - time.time()) < 300
+    return data
+
+
+def good_signature(volla, f):
+    """As PocketArch Installer checks it: gpgv with the key of pocketarch-keyring alone."""
+    keyring = volla.parent / "check.kbx"
+    if not keyring.exists():
+        subprocess.run(["gpg", "--batch", "--homedir", str(volla), "--dearmor", "-o", str(keyring),
+                        str(volla / "pkgbuilds/pocketarch-keyring/plinius.gpg")], check=True, capture_output=True)
+    return subprocess.run(["gpgv", "--keyring", str(keyring), f"{f}.sig", str(f)], capture_output=True).returncode == 0
+
+
 def run(volla, fake_bin, script, *args, **env):
+    env.setdefault("SIGN_GNUPG", (volla / "signing-key").read_text())
     return subprocess.run(["bash", str(volla / "tools" / script), *map(str, args)], capture_output=True,
                           text=True, env=fake_bin.env(isolated=True, **env), stdin=subprocess.DEVNULL)
 
@@ -218,7 +253,7 @@ def test_a_clean_image_passes_every_check(tmp_path, volla, fake_bin):
     r = check(volla, fake_bin, make_image(good_tree(tmp_path / "t"), tmp_path / "a.img"))
     assert r.returncode == 0, r.stdout + r.stderr
     assert "FAIL" not in r.stdout
-    assert r.stdout.count("ok: ") == 39
+    assert r.stdout.count("ok: ") == 40
     assert "can be offered for download" in r.stderr
 
 
@@ -285,6 +320,15 @@ def spoil_http(t):
 
 def spoil_aur(t):
     (t / "etc/pacman.conf").write_text(PACMAN_CONF + "\n[aur]\nInclude = /etc/pacman.d/mirrorlist\n")
+
+
+def spoil_http_mirror(t):
+    with open(t / "etc/pacman.d/mirrorlist", "a") as f:
+        f.write("Server = http://mirror.example.org/$arch/$repo\n")
+
+
+def spoil_no_mirror(t):
+    (t / "etc/pacman.d/mirrorlist").write_text("# none\n")
 
 
 def spoil_no_keyring(t):
@@ -378,6 +422,8 @@ def spoil_sandbox_path(t):
     (spoil_optional_sig, "[pocketarch] takes signed packages only"),
     (spoil_http, "[pocketarch] comes from an https server"),
     (spoil_aur, "nothing from the AUR"),
+    (spoil_http_mirror, "only https mirrors of Arch Linux ARM"),
+    (spoil_no_mirror, "only https mirrors of Arch Linux ARM"),
     (spoil_no_keyring, "pocketarch-keyring is installed"),
     (spoil_vendor, "no vendor.img"),
     (spoil_vendor_dlkm, "no vendor_dlkm.img"),
@@ -464,7 +510,7 @@ def test_a_clean_image_for_the_ultra_passes_its_checks(tmp_path, volla, fake_bin
     r = check(volla, fake_bin, make_image(ultra_tree(tmp_path / "t"), tmp_path / "a.img"))
     assert r.returncode == 0, r.stdout + r.stderr
     lines = r.stdout.splitlines()
-    assert all(l.startswith("ok: ") for l in lines) and len(lines) == 32
+    assert all(l.startswith("ok: ") for l in lines) and len(lines) == 33
     for line in ("ok: no vendor.img (it stays on the phone's partitions)",
                  "ok: android-rootfs.img as pinned in halium/16.conf",
                  "ok: the firmware's vendor_boot.img as pinned in devices/ctwo/firmware.sha256",
@@ -565,9 +611,10 @@ def test_image_is_packed_with_a_latest_json_plinius_boot_takes(tmp_path, volla, 
     packed = d / "plinius-arch-22112026.img.zst"
     assert subprocess.run(["zstd", "-dc", str(packed)], capture_output=True, check=True).stdout == image.read_bytes()
     digest = hashlib.sha256(packed.read_bytes()).hexdigest()
-    assert json.loads((d / "latest.json").read_text()) == {
+    assert signed_index(d / "latest.json") == {
         "version": "2026.11.22", "url": "https://dl.pocketarch.eu/images/plinius-arch-22112026.img.zst",
-        "size": packed.stat().st_size, "sha256": digest}
+        "size": packed.stat().st_size, "sha256": digest, "device": "ansuz"}
+    assert good_signature(volla, d / "latest.json")
     assert (d / "plinius-arch-22112026.img.zst.sha256").read_text() == f"{digest}  plinius-arch-22112026.img.zst\n"
     for f in d.iterdir():
         assert f.stat().st_mode & 0o777 == 0o644, f
@@ -651,7 +698,7 @@ def test_the_image_before_stays_older_ones_leave(tmp_path, volla, fake_bin):
         assert run(volla, fake_bin, "downloads.sh", "image", image, f"2026.11.{day}").returncode == 0
     d = downloads(volla) / "images"
     assert sorted(f.name for f in d.iterdir()) == [
-        "latest.json", "plinius-arch-21112026.img.zst", "plinius-arch-21112026.img.zst.sha256",
+        "latest.json", "latest.json.sig", "plinius-arch-21112026.img.zst", "plinius-arch-21112026.img.zst.sha256",
         "plinius-arch-22112026.img.zst", "plinius-arch-22112026.img.zst.sha256"]
     assert json.loads((d / "latest.json").read_text())["version"] == "2026.11.22"
 
@@ -667,11 +714,12 @@ def test_another_phone_gets_an_index_of_its_own(tmp_path, volla, fake_bin):
     d = downloads(volla) / "images"
     packed = d / "ctwo" / "pocketarch-ctwo-24122026.img.zst"
     digest = hashlib.sha256(packed.read_bytes()).hexdigest()
-    assert json.loads((d / "ctwo" / "latest.json").read_text()) == {
+    assert signed_index(d / "ctwo" / "latest.json") == {
         "version": "2026.12.24", "url": "https://dl.pocketarch.eu/images/ctwo/pocketarch-ctwo-24122026.img.zst",
-        "size": packed.stat().st_size, "sha256": digest}
+        "size": packed.stat().st_size, "sha256": digest, "device": "ctwo"}
+    assert good_signature(volla, d / "ctwo" / "latest.json")
     assert sorted(f.name for f in (d / "ctwo").iterdir()) == [
-        "latest.json", "pocketarch-ctwo-24122026.img.zst", "pocketarch-ctwo-24122026.img.zst.sha256"]
+        "latest.json", "latest.json.sig", "pocketarch-ctwo-24122026.img.zst", "pocketarch-ctwo-24122026.img.zst.sha256"]
     # The Plinius's index, where every PocketArch Installer looks, is untouched
     assert json.loads((d / "latest.json").read_text())["url"] == \
         "https://dl.pocketarch.eu/images/plinius-arch-24122026.img.zst"
@@ -767,7 +815,7 @@ def test_the_archive_goes_beside_the_flatpak_under_the_name_the_homepage_links(t
     assert run(volla, fake_bin, "downloads.sh", "app", flatpak, archive).returncode == 0
     d = downloads(volla) / "downloads"
     assert sorted(f.name for f in d.iterdir()) == [
-        "app.json", "eu.pocketarch.Installer-x86_64.flatpak", "eu.pocketarch.Installer-x86_64.flatpak.sha256",
+        "app.json", "app.json.sig", "eu.pocketarch.Installer-x86_64.flatpak", "eu.pocketarch.Installer-x86_64.flatpak.sha256",
         "pocketarch-installer-0.17.tar.gz", "pocketarch-installer-0.17.tar.gz.sha256", "pocketarch-installer.tar.gz",
         "pocketarch-installer.tar.gz.sha256"]
     assert (d / "pocketarch-installer.tar.gz").read_bytes() == archive.read_bytes()
@@ -781,7 +829,8 @@ def test_app_json_names_the_archive_as_latest_json_names_the_image(tmp_path, vol
     assert r.returncode == 0 and "app.json names PocketArch Installer 0.18" in r.stderr + r.stdout
     d = downloads(volla) / "downloads"
     data = archive.read_bytes()
-    assert json.loads((d / "app.json").read_text()) == {
+    assert good_signature(volla, d / "app.json")
+    assert signed_index(d / "app.json") == {
         "version": "0.18", "url": "https://dl.pocketarch.eu/downloads/pocketarch-installer-0.18.tar.gz",
         "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
     assert (d / "app.json").stat().st_mode & 0o777 == 0o644
@@ -837,11 +886,79 @@ def test_one_wrong_file_puts_none_of_them_there(tmp_path, volla, fake_bin):
     assert not (downloads(volla) / "downloads").exists()
 
 
+# --- downloads.sh: the signatures ---------------------------------------------------------------
+
+def test_without_the_repository_key_nothing_is_packed(tmp_path, volla, fake_bin, signing):
+    image = make_image(good_tree(tmp_path / "t"), tmp_path / "plinius-arch-22112026.img")
+    archive = make_archive(tmp_path / "pocketarch-installer.tar.gz")
+    for key, error in ((None, "no signing key"), (signing[1], "pocketarch-keyring does not contain the key")):
+        use_key(volla, key)
+        for args in (("image", image), ("app", archive), ("sign",)):
+            r = run(volla, fake_bin, "downloads.sh", *args)
+            assert r.returncode == 1 and error in r.stderr
+    assert boot_tests(volla) == [] and not downloads(volla).exists()
+
+
+def test_a_signature_that_fails_is_made_up_for_later_and_nothing_goes_up_before(tmp_path, volla, fake_bin):
+    image = make_image(good_tree(tmp_path / "t"), tmp_path / "plinius-arch-22112026.img")
+    gpg = fake_bin.path / "gpg"
+    gpg.unlink()
+    fake_bin.stub("gpg", f'[[ " $* " != *" --detach-sign "* ]] || exit 2\nexec {shutil.which("gpg")} "$@"')
+    r = run(volla, fake_bin, "downloads.sh", "image", image, "2026.11.22")
+    assert r.returncode == 1 and "tools/downloads.sh sign does it later" in r.stderr
+    d = downloads(volla) / "images"
+    assert sorted(f.name for f in d.iterdir()) == ["latest.json", "plinius-arch-22112026.img.zst",
+                                                   "plinius-arch-22112026.img.zst.sha256"]
+    up = run(volla, fake_bin, "downloads.sh", "upload", DOWNLOAD_TARGET="u@h:/srv/www")
+    assert up.returncode == 1 and "images/latest.json has no good signature" in up.stderr
+    assert fake_bin.calls("rsync") == fake_bin.calls("ssh") == []
+    gpg.unlink()
+    gpg.symlink_to(shutil.which("gpg"))
+    assert run(volla, fake_bin, "downloads.sh", "sign").returncode == 0
+    assert good_signature(volla, d / "latest.json")
+    assert run(volla, fake_bin, "downloads.sh", "upload", DOWNLOAD_TARGET="u@h:/srv/www").returncode == 0
+
+
+def test_sign_signs_what_was_prepared_before_there_were_signatures(tmp_path, volla, fake_bin):
+    old = {"version": "2026.12.24", "url": "https://dl.pocketarch.eu/images/x.img.zst", "size": 1, "sha256": "0" * 64}
+    files = {name: downloads(volla) / name for name in
+             ("images/latest.json", "images/ctwo/latest.json", "downloads/app.json")}
+    assert "nothing in" in run(volla, fake_bin, "downloads.sh", "sign").stderr
+    for f in files.values():
+        f.parent.mkdir(parents=True)
+        f.write_text(json.dumps(old))
+    r = run(volla, fake_bin, "downloads.sh", "sign")
+    assert r.returncode == 0, r.stderr
+    assert [signed_index(f) for f in files.values()] == [{**old, "device": "ansuz"}, {**old, "device": "ctwo"}, old]
+    assert all(good_signature(volla, f) for f in files.values())
+
+
+@pytest.mark.parametrize("name, part", [("images/latest.json", "images"), ("downloads/app.json", "app")])
+def test_an_index_changed_after_it_was_signed_is_not_uploaded(tmp_path, volla, fake_bin, signing, name, part):
+    f = downloads(volla) / name
+    f.parent.mkdir(parents=True)
+    f.write_text(json.dumps({"version": "1", "url": "https://dl.pocketarch.eu/x", "size": 1, "sha256": "0" * 64}))
+    assert run(volla, fake_bin, "downloads.sh", "sign").returncode == 0
+    good = f.read_bytes()
+    f.write_bytes(good.replace(b'"size": 1', b'"size": 2'))
+    r = run(volla, fake_bin, "downloads.sh", "upload", part, DOWNLOAD_TARGET="u@h:/srv/www")
+    assert r.returncode == 1 and "has no good signature" in r.stderr
+    # By a key that is not the repository's
+    f.write_bytes(good)
+    f.with_name(f.name + ".sig").unlink()
+    signing[1].sign(f)
+    r = run(volla, fake_bin, "downloads.sh", "upload", part, DOWNLOAD_TARGET="u@h:/srv/www")
+    assert r.returncode == 1 and "has no good signature" in r.stderr
+    assert fake_bin.calls("rsync") == []
+
+
 # --- downloads.sh upload ------------------------------------------------------------------------
 
 OPTIONS = ["-rltz", "--mkpath", "--no-owner", "--no-group", "--chmod=D755,F644", "--partial-dir=.upload",
            "-e", "ssh -p 2222 -o BatchMode=yes"]
-ONLY_OURS = ["--include=*.img.zst", "--include=*.img.zst.sha256", "--include=latest.json", "--exclude=*"]
+ONLY_OURS = ["--include=*.img.zst", "--include=*.img.zst.sha256", "--include=latest.json",
+             "--include=latest.json.sig", "--exclude=*"]
+NO_INDEX = ["--exclude=latest.json", "--exclude=latest.json.sig"]
 
 
 def test_upload_images_first_latest_json_after_then_the_app(tmp_path, volla, fake_bin):
@@ -855,7 +972,7 @@ def test_upload_images_first_latest_json_after_then_the_app(tmp_path, volla, fak
     d = downloads(volla)
     images = [f"{d}/images/", "u@h:/srv/www/images/"]
     assert fake_bin.calls("rsync") == [
-        OPTIONS + ["--exclude=latest.json"] + ONLY_OURS + images,
+        OPTIONS + NO_INDEX + ONLY_OURS + images,
         OPTIONS + ["--delay-updates"] + ONLY_OURS + images,
         OPTIONS + ["--delete-after"] + ONLY_OURS + images,
         OPTIONS + ["--delay-updates", f"{d}/downloads/", "u@h:/srv/www/downloads/"],
@@ -983,10 +1100,10 @@ def test_upload_goes_through_each_phones_folder_after_checking_all_of_them(tmp_p
     ultra = [f"{d}/images/ctwo/", "u@h:/srv/www/images/ctwo/"]
     # The excludes keep each run out of the other phone's folder, its --delete as well
     assert fake_bin.calls("rsync") == [
-        OPTIONS + ["--exclude=latest.json"] + ONLY_OURS + plinius,
+        OPTIONS + NO_INDEX + ONLY_OURS + plinius,
         OPTIONS + ["--delay-updates"] + ONLY_OURS + plinius,
         OPTIONS + ["--delete-after"] + ONLY_OURS + plinius,
-        OPTIONS + ["--exclude=latest.json"] + ONLY_OURS + ultra,
+        OPTIONS + NO_INDEX + ONLY_OURS + ultra,
         OPTIONS + ["--delay-updates"] + ONLY_OURS + ultra,
         OPTIONS + ["--delete-after"] + ONLY_OURS + ultra,
     ]

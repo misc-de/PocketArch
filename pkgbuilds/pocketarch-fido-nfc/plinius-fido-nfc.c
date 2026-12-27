@@ -19,7 +19,12 @@
  *
  * The tag's lock at nfcd: exclusive while a request runs, so that nothing comes between the parts
  * of a chained APDU, not even nfcd's presence check; in between one that lets the presence check
- * through, which is how nfcd notices that the key is gone.
+ * through, which is how nfcd notices that the key is gone. The next lock is always asked for
+ * before the one held goes, and nfcd hands its locks out in the order they were asked for: no
+ * one who asks after that gets the tag in between. nfcd's D-Bus policy (its patch 0001) gives locks
+ * and APDUs only to root and the group nfc-tags: this service, and NFC Lab once the person has
+ * entered the PIN for it. Other programs reach the key only through the HID device, where the access
+ * per app applies.
  *
  * Nothing of what is exchanged is logged.
  */

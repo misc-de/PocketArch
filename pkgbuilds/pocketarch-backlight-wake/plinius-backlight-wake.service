@@ -5,6 +5,9 @@ Description=Set the backlight again when the display is switched on
 ExecStart=/usr/bin/plinius-backlight-wake
 Restart=on-failure
 RestartSec=5
+# The loop tells systemd it runs at a third of this (sd_notify WATCHDOG=1), also between two display
+# hooks; a loop that stopped is restarted (Restart=on-failure counts the watchdog)
+WatchdogSec=60
 # Reads two sysfs files, writes the LED brightness and the light sensor's screen colour; runs the
 # hooks in /usr/lib/plinius/display.d
 ProtectSystem=strict

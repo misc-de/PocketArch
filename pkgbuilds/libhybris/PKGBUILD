@@ -2,7 +2,7 @@
 
 pkgname=libhybris
 pkgver=0.1.0.20260624
-pkgrel=16
+pkgrel=17
 pkgdesc="Use Android (bionic) drivers from glibc userspace (upstream, glvnd vendor)"
 arch=(aarch64)
 url="https://github.com/libhybris/libhybris"
@@ -25,6 +25,7 @@ source=(
 	0010-properties-the-SDK-level-from-build.prop-libcutils-k.patch
 	0011-hooks-Android-exit-time-destructors-only-when-a-libr.patch
 	0012-wayland-report-the-real-age-of-each-buffer.patch
+	0013-wayland-check-what-clients-of-android_wlegl-say-abou.patch
 	hybris-tls-padding.c
 )
 sha256sums=('SKIP'
@@ -40,6 +41,7 @@ sha256sums=('SKIP'
             'b8f9a9ff053ddc0b0cbe2344efe51759d62c7376c04a1ea39caad52080045ba6'
             '3873d53141ad6a6891bbff59539fc4ac79624ae83e2d294e68852bb78c949af9'
             '117da450a8b2b84ea51ede034e4c26fcee362f0482841515d74395ab8e69bf1c'
+            '59f12dbe050322f9f6c70b04e0fe6486083b5122a78cc2670845ebf1c9ac4f02'
             '35b754c3be546de8cd1288a3bcabacb34853fe2eceee912edc3c91350347d0cd')
 
 prepare() {
@@ -77,6 +79,9 @@ prepare() {
 	# Every buffer age was 2: Adreno's EGL takes the window's answer, and Firefox, which redraws only
 	# what changed, drew into buffers three frames old or new and empty (pages flickered loading)
 	patch -Np1 -i ../0012-wayland-report-the-real-age-of-each-buffer.patch
+	# phoc took the size, fds and ints of a client's android_wlegl buffer as told, and allocated
+	# buffers for any client without a limit
+	patch -Np1 -i ../0013-wayland-check-what-clients-of-android_wlegl-say-abou.patch
 	cd hybris
 	# test_audio is built with -std=c99, where glibc hides strdup, which the
 	# Halium header system/audio.h uses. GCC >= 14 errors out on implicit

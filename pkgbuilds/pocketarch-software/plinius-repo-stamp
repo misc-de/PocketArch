@@ -18,13 +18,15 @@
 #                 (android.json next to the database, which the stamp names by its SHA-256):
 #                 written to --out when it matches; "noandroid" when the channel has none
 # Output: {"result": …, "message": English text, "channel": …, "time": …, "days": …}
-# Exit:   0 ok, or nothing to check (no https Server for [pocketarch], or no stamp yet before
-#         HASH_REQUIRED_FROM on a device that never saw one), 2 genuine and matching, but older
-#         than MAX_AGE_DAYS, 3 the database does not match the stamp (an upload may be switching
-#         them over: fetch both again, then check once more), 4 no stamp could be had (no
-#         answer, an HTTP error, or none on the server once one was seen): a warning, but for
-#         now plinius-pkg installs anyway, 1 any other warning (a stamp that is there but wrong,
-#         or a database that could not be read here, "unreadable": no verdict on the server);
+# Exit:   0 ok, or nothing to check (no https Server for [pocketarch], or a server of someone's
+#         own that has no stamp and never had one on this device: "none", from HASH_REQUIRED_FROM
+#         on "unstamped"), 2 genuine and matching, but older than MAX_AGE_DAYS, 3 the database
+#         does not match the stamp (an upload may be switching them over: fetch both again, then
+#         check once more), 4 no stamp could be had (no answer, an HTTP error, or none on a server
+#         that has one: STAMPED_SERVER, or one was seen before): plinius-pkg installs nothing
+#         then, or a server that only withholds the stamp would switch the check off, 1 any other
+#         warning (a stamp that is there but wrong, or a database that could not be read here,
+#         "unreadable": no verdict on the server);
 #         android: 3 also when android.json does not match the stamp, 0 for "noandroid"
 # SPDX-License-Identifier: MIT
 
@@ -52,11 +54,15 @@ REVOKED = "/usr/share/pacman/keyrings/plinius-revoked"
 # everyone reads it; a new account starts from there, not from nothing.
 SYSTEM_STATE = "/var/lib/plinius-pkg/repo-stamp"
 MAX_AGE_DAYS = 30
-# From 2026-12-01 00:00 UTC on, every stamp must name its database (db_sha256), and a missing
-# stamp is a warning even on a device that never saw one. Before, an old stamp without it is
-# accepted until a stamp with it has been seen on that channel. Both channels are stamped with
-# the database since plinius-software 0.12-23 (tools/lib.sh write_stamp).
+# From 2026-12-01 00:00 UTC on, every stamp must name its database (db_sha256), and a server
+# without a stamp is a warning even on a device that never saw one. Before, an old stamp without
+# it is accepted until a stamp with it has been seen on that channel. tools/lib.sh write_stamp
+# always names the database.
 HASH_REQUIRED_FROM = 1796083200
+# PocketArch's own server, whose channels all have a stamp: a missing one is never normal there,
+# also on a new phone. Any other server (a project of its own, FORK.md) may do without until this
+# device has seen its first one.
+STAMPED_SERVER = re.compile(r"^https://repo\.pocketarch\.eu(:443)?/", re.IGNORECASE)
 USER_AGENT = "Plinius Arch Linux"  # every request says who asks
 TIMEOUT = 30
 # A stamp that could not be fetched is fetched once more after this many seconds
@@ -71,6 +77,7 @@ MESSAGES = {
     "ok": "the stamp of {channel} matches the database",
     "skip": "no https server for [pocketarch], nothing to check",
     "none": "the update server has no stamp yet",
+    "unstamped": "the update server has no stamp and never had one here: nothing shows how current it is",
     "unreachable": "the update server did not hand out its stamp",
     "missing": "the update server has no stamp",
     "http": "the update server refused its stamp (HTTP {status})",
@@ -87,7 +94,7 @@ MESSAGES = {
     "android_unreachable": "the update server did not hand out the description of the Android image",
     "android_unwritable": "the description of the Android image could not be written to {out}: {error}",
 }
-EXIT = {"ok": 0, "skip": 0, "none": 0, "noandroid": 0, "stale": 2, "mismatch": 3,
+EXIT = {"ok": 0, "skip": 0, "none": 0, "unstamped": 0, "noandroid": 0, "stale": 2, "mismatch": 3,
         "android_mismatch": 3, "unreachable": 4, "http": 4, "missing": 4, "android_unreachable": 4}
 
 
@@ -244,10 +251,12 @@ def verified_stamp(user_state=None):
             stamp, signature = fetch(server, repo)
             break
         except urllib.error.HTTPError as e:
-            # Before the first stamped publication there was none; once one was seen (on this
-            # device, by anyone) or from HASH_REQUIRED_FROM on, it must be there
+            # Once one was seen (on this device, by anyone) it must be there, on PocketArch's own
+            # server always
             if e.code == 404:
-                return dict(verdict, result="missing" if seen or required else "none"), None
+                if seen or hashed or STAMPED_SERVER.match(server):
+                    return dict(verdict, result="missing"), None
+                return dict(verdict, result="unstamped" if required else "none"), None
             return dict(verdict, result="http", status=e.code), None
         except (OSError, ValueError):
             # Reset, timeout, no route: checkupdates reached the server a moment ago, so a

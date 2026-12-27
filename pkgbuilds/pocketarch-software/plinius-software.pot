@@ -622,6 +622,10 @@ msgid "The update server's package list does not match its signed state. Nothing
 msgstr ""
 
 #: plinius-software
+msgid "The update server gave no proof of how current its updates are. No system updates were installed. The phone checks again by itself and tells you when there are updates it can install."
+msgstr ""
+
+#: plinius-software
 msgid "Android {android} (LineageOS {lineage})"
 msgstr ""
 

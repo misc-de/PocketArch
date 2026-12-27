@@ -1,6 +1,7 @@
 # plinius-pkg upgrade (pkgbuilds/pocketarch-software): the system update as two pacman runs with the
 # stamp check of [pocketarch] in between (plinius-repo-stamp, verify_repo): what each exit code of
-# the check does to the update (install, fetch again, warn and install, stop with exit 12), that
+# the check does to the update (install, fetch again, stop with exit 12 or 14), that a person at a
+# terminal can go on without a stamp (--without-stamp), that
 # the sync databases are put back whenever nothing is installed (restore_sync), and that a hold
 # by pocketarch-freigabe still leaves the system alone.
 #
@@ -8,6 +9,7 @@
 # the unit's inner invocation (PLINIUS_PKG_UNIT=1). pacman, pacman-conf, plinius-repo-stamp,
 # plinius-restart, id ("root"), systemd-inhibit and sleep are stubs on an isolated PATH.
 
+import os
 import re
 import shutil
 import subprocess
@@ -125,8 +127,8 @@ def upgrade(fake_bin, tmp_path):
         run_dir = root / "run"
 
         @staticmethod
-        def __call__(**env):
-            r = subprocess.run(["bash", str(script), "upgrade"], capture_output=True, text=True, timeout=60,
+        def __call__(*args, **env):
+            r = subprocess.run(["bash", str(script), "upgrade", *args], capture_output=True, text=True, timeout=60,
                                env=fake_bin.env(isolated=True, PLINIUS_PKG_UNIT=1, STATE=state, ORDER=order,
                                                 SYNC=sync, **env))
             Upgrade.order = order.read_text().splitlines() if order.exists() else []
@@ -141,6 +143,7 @@ def upgrade(fake_bin, tmp_path):
             return fake_bin.calls("sleep")
 
     Upgrade.before = before
+    Upgrade.script = script
     Upgrade.state = state
     return Upgrade()
 
@@ -226,8 +229,8 @@ def test_mismatch_and_the_second_sync_fails(upgrade):
     r = upgrade(STAMP_RCS="3", SY_RCS="0 1")
     assert r.returncode == 1
     assert upgrade.order == ["pacman -Sy", "stamp: database of sync 1", "pacman -Sy"]
-    assert ("plinius-pkg: fetching the package lists once more (after a stamp that did not match "
-            "yet) failed; nothing was installed") in r.stderr
+    assert ("plinius-pkg: fetching the package lists once more (after a stamp that was missing or did not "
+            "match yet) failed; nothing was installed") in r.stderr
     assert "does not match the signed stamp" not in r.stderr
     assert "error: failed to synchronize all databases" in r.stdout
     put_back(upgrade)
@@ -244,13 +247,104 @@ def test_mismatch_and_the_second_sync_finds_the_database_gone(upgrade, fake_bin)
     put_back(upgrade)
 
 
-@pytest.mark.parametrize("rcs", ["4", "3 4"])
-def test_no_stamp_to_be_had_warns_and_updates(upgrade, rcs):
-    # A server problem never holds back security updates (for now)
+@pytest.mark.parametrize("rcs", ["4 4", "3 4"])
+def test_no_stamp_to_be_had_installs_nothing(upgrade, fake_bin, rcs):
+    # A server that only withholds the stamp would otherwise switch the whole check off
+    android(fake_bin, 0)
     r = upgrade(STAMP_RCS=rcs)
-    assert r.returncode == 0
-    assert "plinius-pkg: warning: the stamp of [pocketarch] could not be checked, updating anyway" in r.stdout
-    assert upgrade.order[-1].endswith("-Su")
+    assert r.returncode == 14, r.stdout + r.stderr
+    assert "gives no signed stamp of [pocketarch]" in r.stderr
+    assert upgrade.order == ["pacman -Sy", "stamp: database of sync 1", "pacman -Sy", "stamp: database of sync 2"]
+    put_back(upgrade)
+    assert not (upgrade.run_dir / "restart.json").exists()
+    # Nothing sticks: the next update with a stamp installs as ever
+    (upgrade.state / "stamp").unlink()
+    r = upgrade()
+    assert r.returncode == 0 and upgrade.order[-2].endswith("-Su")
+
+
+def test_a_stamp_missing_for_a_moment_does_not_stop_the_update(upgrade):
+    r = upgrade(STAMP_RCS="4 0")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert upgrade.sleeps() == [["15"]]
+    assert upgrade.sync_dir()["pocketarch.db"] == "database of sync 2"
+
+
+def test_connection_lost_before_the_stamp_is_a_failed_sync(upgrade):
+    # The phone went offline after the first sync: Software's message for a missing connection,
+    # no word about the server's trustworthiness
+    r = upgrade(STAMP_RCS="4", SY_RCS="0 1")
+    assert r.returncode == 1
+    assert "gives no signed stamp" not in r.stderr and "does not match" not in r.stderr
+    put_back(upgrade)
+
+
+def test_flatpak_apps_are_updated_without_a_stamp(upgrade, fake_bin):
+    # They come from Flathub: our server cannot hold them back
+    fake_bin.stub("flatpak", '''[[ $1 == remotes ]] && echo flathub
+[[ $1 == update ]] && echo "flatpak update" >> "$ORDER"
+exit 0''')
+    fake_bin.stub("md5sum", f'exec {shutil.which("md5sum")} "$@"')
+    r = upgrade(STAMP_RCS="4 4")
+    assert r.returncode == 14, r.stdout + r.stderr
+    assert upgrade.order[-1] == "flatpak update"
+    assert not any("-Su" in step for step in upgrade.order)
+
+
+# --- upgrade --without-stamp ----------------------------------------------------------------------
+
+def test_without_stamp_updates_when_there_is_none(upgrade):
+    r = upgrade("--without-stamp", STAMP_RCS="4")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "warning: no stamp of [pocketarch] to be had, updating without it as asked" in r.stdout
+    assert upgrade.order == ["pacman -Sy", "stamp: database of sync 1", "pacman --noconfirm --noprogressbar -Su"]
+
+
+@pytest.mark.parametrize("rcs, code", [("1", 12), ("3 3", 12), ("3 1", 12)])
+def test_without_stamp_does_not_excuse_a_wrong_one(upgrade, rcs, code):
+    r = upgrade("--without-stamp", STAMP_RCS=rcs)
+    assert r.returncode == code
+    put_back(upgrade)
+
+
+def terminal(upgrade, fake_bin, answer, **env):
+    """The outer invocation in a terminal of its own, answer typed at its question; systemd-run
+    only notes what it would start. Returns (exit code, output)."""
+    fake_bin.stub("systemctl", '[[ $1 == is-active ]] && exit 3; [[ $1 == show ]] && echo 0; exit 0')
+    fake_bin.stub("systemd-run", f'echo 0 > "{upgrade.run_dir}/rc"')
+    fake_bin.stub("install", f'mkdir -p "{upgrade.run_dir}"')
+    master, slave = os.openpty()
+    try:
+        os.write(master, answer.encode())
+        r = subprocess.run(["bash", str(upgrade.script), "upgrade", "--without-stamp"], stdin=slave, stderr=slave,
+                           stdout=subprocess.PIPE, text=True, timeout=60, env=fake_bin.env(isolated=True, **env))
+        said = os.read(master, 65536).decode()
+    finally:
+        os.close(slave)
+        os.close(master)
+    return r.returncode, said
+
+
+def test_without_stamp_asks_the_person_at_the_terminal(upgrade, fake_bin):
+    rc, said = terminal(upgrade, fake_bin, "yes\n")
+    assert rc == 0, said
+    assert "an old state with known security holes" in said
+    assert fake_bin.calls("systemd-run")[0][-2:] == ["upgrade", "--without-stamp"]
+
+
+@pytest.mark.parametrize("answer, env", [("no\n", {}), ("\n", {}), ("\x04", {}), ("yes\n", {"PKEXEC_UID": "1000"})])
+def test_without_stamp_needs_a_yes_and_no_pkexec(upgrade, fake_bin, answer, env):
+    rc, said = terminal(upgrade, fake_bin, answer, **env)
+    assert rc == 1, said
+    assert fake_bin.calls("systemd-run") == []
+
+
+def test_without_stamp_is_refused_without_a_terminal(upgrade, fake_bin):
+    fake_bin.stub("systemd-run")
+    r = subprocess.run(["bash", str(upgrade.script), "upgrade", "--without-stamp"], input="yes\n",
+                       capture_output=True, text=True, timeout=60, env=fake_bin.env(isolated=True))
+    assert r.returncode == 1 and "run it in a terminal" in r.stderr
+    assert fake_bin.calls("systemd-run") == []
 
 
 def test_failed_sync_puts_the_databases_back_without_a_stamp_check(upgrade):

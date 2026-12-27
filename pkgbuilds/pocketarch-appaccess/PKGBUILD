@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-appaccess
 pkgver=0.2
-pkgrel=18
+pkgrel=19
 pkgdesc="Per app: cameras, FIDO keys, network, microphone, SMS and calls allowed, refused or asked for, with the attempts counted (cgroup BPF, WirePlumber, ofono2mm), for GNOME Settings"
 arch=(aarch64 x86_64)
 # The daemon and the agent are MIT; the BPF programs are GPL-2.0-only (the kernel's helpers ask for it)
@@ -13,7 +13,9 @@ license=(MIT GPL-2.0-only)
 # is decided in WirePlumber (find-plinius-microphone-access.lua: permission managers, ProcUtils,
 # Conf of a single file, file-monitor-api); PipeWire makes the stand-in an asked app sees
 # (60-plinius-microphone-ask.conf).
-depends=(glib2 libbpf systemd)
+# The agent is known by its AppArmor label (pocketarch-apparmor 0.1-21: plinius.appaccess-agent)
+depends=(glib2 libbpf "pocketarch-apparmor>=0.1-21" systemd)
+install=pocketarch-appaccess.install
 # The questions in Phosh's access dialog with its three buttons (0109); without it notifications
 optdepends=("pocketarch-phosh>=0.59.0-21: the questions in Phosh's access dialog"
 	"wireplumber>=0.5.19: the microphone per app")
@@ -22,6 +24,7 @@ _langs=(de es fr it nl pl pt ru)
 # Named plinius-appaccess before: pocketarch-transition brings phones over
 conflicts+=('plinius-appaccess<1:0')
 source=(appaccess.h
+	appaccess-label.h
 	appaccess.bpf.c
 	plinius-appaccessd.c
 	plinius-appaccess-agent.c
@@ -36,26 +39,27 @@ source=(appaccess.h
 	LICENSE
 	"${_langs[@]/%/.po}")
 sha256sums=('032858997d14510200c52add27e5d065c08342a3ee83d587e316f347c4af451a'
+	'f417856f7d8fe3a95899db4bba6f0479c1876f8406f1cc4ea29c141315777e67'
 	'09cb4e0cb3a27e2f76c216d26d61f6e6ba2d9e59873255542df1d349f1a27b0c'
-	'ff0242012d766808cbebda30f3782eb8655fe347882e34218ae0e99e04834d10'
-	'5dbd2568b5ededbb0162f616f7a17fa3fdd2004e91e6849a2aaf62518f9c2c28'
+	'b050721203795db04135afe734a6f4d49ebce67bab91bc58aac95227f505c81e'
+	'8000e414c8c88aa812104343a0a1a1c74b6f65e97518e6b1d84601f1c276ae98'
 	'59b6e7211aa8859fa6e686fbca442db86bc121fb68aa2f2be5e976f5cd7522c9'
 	'eb0babe5d6011e68c4d64ef7aee063edb34f9763db76fb9c2e88f7cc57a499d8'
-	'9a2d317ba5fee917ef4af03a2c3b6a91d0ca95de03ca555ab36c701c0691da71'
+	'633e8d65170b319eeebd886df60af548ef6f929fe043580f97b53ce5268e5c7b'
 	'd70007d74bf1885397cb1e4994fd5a07ce70996045f7db79825b7ad5cd8e3e41'
 	'f163b1ac2e6e75b5c2071763ebc9f05fa976dae8b3544a46e93fb5c1a82149e7'
 	'f275dd80d429277206ff23b5948d2691de70dc86dc209bace250d951e004fdef'
 	'92afd5acca56fdbeb243da3b6a0cb48480039cc3c5c9232391cb4895e608ad27'
 	'ef1da4ab76a4eaa88c3a1e5c9fc518e63b4a831bdcec509bdab6533ee22e2636'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
-	'4470a14101a6263bbb6bd196a0caa68f03f442bfce7c3348ddaceeae955566ef'
-	'1cd40563a1a6202f17e2060eb87b9e455d0e712ed45ca98dbbbdb131f0404093'
-	'6533dcd1fc4aedc9660dcecd14eae33bc8810af87dc6f43b6b2f409c48dc947f'
-	'9414c0928ecc6798adcc0fe22bba895165387b4a8440b87a01329aee199d8411'
-	'57f2ff29911a5f02362381198fb1164d1d596716e27803f97628b811a0061dca'
-	'97220808840bcb948b346e504371229a863b2ad9205cf8e3c7e4b85892c9ee96'
-	'5ccdcf47a3bbaafe14f6b00770f498a8cfc5d59748a86c2bb3c298b50be852bb'
-	'15e1266223883c12c411957ca4b8f5882b4bd1764d8e963e0713d6e255134030')
+	'5a72eadcb6f4229f88a2b50b2577dd113ba6ded849b4db61d88af61c9997b299'
+	'db95f91146bb84026de3dfd9bb97fb05b5922ed3848107e4b1b06e8cc0d54d3e'
+	'bccd1db439295dbd50a004a7aa71a9ab5b4244033f5bdfa0e2798737cfc4ec33'
+	'3543a55d2b70c3d24e3195f09bc154612ceae29761bc22578a63d6e5b229e30e'
+	'a295fa13dd52caccd8626f0043f3d204c621cf84e9e16f1d9acc7e360237a0e6'
+	'9ee5eb8e99ddd03ffbf92646c4c51e0b85292e5d6785825c1b830dfa7369568f'
+	'4b602bfae2ddacc893059503fa5eaea5d9b51a587c554b040e173124d5201f52'
+	'e37f7dd903884f02d73ca32064e9b0550189d06f5800eebe3c44998cc8120694')
 
 build() {
 	# -g: libbpf reads the map definitions from the BTF
@@ -68,7 +72,7 @@ build() {
 	${CC:-cc} $CPPFLAGS $CFLAGS -std=gnu11 -Wall -Wextra -Wno-unused-parameter -I. \
 		-o plinius-appaccessd plinius-appaccessd.c $(pkg-config --cflags --libs gio-unix-2.0 libbpf) $LDFLAGS
 	# shellcheck disable=SC2086,SC2046
-	${CC:-cc} $CPPFLAGS $CFLAGS -std=gnu11 -Wall -Wextra -Wno-unused-parameter \
+	${CC:-cc} $CPPFLAGS $CFLAGS -std=gnu11 -Wall -Wextra -Wno-unused-parameter -I. \
 		-o plinius-appaccess-agent plinius-appaccess-agent.c $(pkg-config --cflags --libs gio-unix-2.0) $LDFLAGS
 	for l in "${_langs[@]}"; do
 		msgfmt --check -o "$l.mo" "$l.po"

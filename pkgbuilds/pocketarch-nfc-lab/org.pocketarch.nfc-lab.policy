@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- NFC Lab sends APDUs and raw frames through
+     /usr/lib/pocketarch-nfc-lab/pocketarch-nfc-lab-exchange, started once per window with pkexec
+     as the user pocketarch-nfc-lab. With them a FIDO key signs and a payment card tells its
+     number: the PIN each time, nothing kept for another program. -->
+<policyconfig>
+  <vendor>PocketArch</vendor>
+
+  <action id="org.pocketarch.nfc-lab.exchange">
+    <description>Speak with an NFC card</description>
+    <description xml:lang="de">Mit einer NFC-Karte sprechen</description>
+    <description xml:lang="es">Comunicarse con una tarjeta NFC</description>
+    <description xml:lang="fr">Communiquer avec une carte NFC</description>
+    <description xml:lang="it">Comunicare con una carta NFC</description>
+    <description xml:lang="nl">Communiceren met een NFC-kaart</description>
+    <description xml:lang="pl">Komunikacja z kartą NFC</description>
+    <description xml:lang="pt">Comunicar com um cartão NFC</description>
+    <description xml:lang="ru">Обмен данными с картой NFC</description>
+    <message>NFC Lab wants to send commands to the card or key held to the phone</message>
+    <message xml:lang="de">NFC Lab möchte Befehle an die Karte oder den Schlüssel am Telefon senden</message>
+    <message xml:lang="es">NFC Lab quiere enviar órdenes a la tarjeta o llave situada junto al teléfono</message>
+    <message xml:lang="fr">NFC Lab veut envoyer des commandes à la carte ou à la clé placée contre le téléphone</message>
+    <message xml:lang="it">NFC Lab vuole inviare comandi alla carta o alla chiave appoggiata al telefono</message>
+    <message xml:lang="nl">NFC Lab wil opdrachten sturen naar de kaart of sleutel tegen de telefoon</message>
+    <message xml:lang="pl">NFC Lab chce wysłać polecenia do karty lub klucza przy telefonie</message>
+    <message xml:lang="pt">O NFC Lab quer enviar comandos para o cartão ou a chave junto ao telefone</message>
+    <message xml:lang="ru">NFC Lab хочет отправить команды карте или ключу, приложенному к телефону</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/pocketarch-nfc-lab/pocketarch-nfc-lab-exchange</annotate>
+  </action>
+</policyconfig>

@@ -20,6 +20,8 @@
  *   bus KEY VALUE                  see dsec_fakebus.h
  *   pid N                          GetConnectionUnixProcessID answers N (-1: an error)
  *   creds ok|fail                  whether GetConnectionCredentials answers
+ *   label TEXT                     the caller's LinuxSecurityLabel there ("-" none); without the
+ *                                  command the one in the file buslabel of the test directory
  *   clock MONO_S UNIX_S            the monotonic and the wall clock
  *   bpf fail WHAT[,WHAT]           make faked libbpf calls fail: update, lookup, open, load,
  *                                  attach:PROGRAM, map:NAME, ringbuf ("-" none)
@@ -184,6 +186,7 @@ fake_fchown (int fd, uid_t owner, gid_t group)
 
 static gint64 fake_pid = 4242;
 static gboolean creds_fail;
+static char *bus_label;
 static GString *signals_log;
 
 static GVariant *
@@ -206,6 +209,20 @@ aa_call_sync (GDBusConnection *bus, const char *dest, const char *path, const ch
             g_variant_unref (g_variant_ref_sink (params));
         g_set_error (error, G_DBUS_ERROR, G_DBUS_ERROR_FAILED, "fake bus: no credentials");
         return NULL;
+    }
+    if (g_strcmp0 (method, "GetConnectionCredentials") == 0) {
+        g_autoptr (GVariant) reply = fake_call_sync (bus, dest, path, iface, method, params, reply_type, flags,
+                                                     timeout, cancellable, error);
+        g_autoptr (GVariant) creds = NULL;
+        GVariantDict d;
+
+        if (!reply)
+            return NULL;
+        creds = g_variant_get_child_value (reply, 0);
+        g_variant_dict_init (&d, creds);
+        if (bus_label && strcmp (bus_label, "-"))
+            g_variant_dict_insert_value (&d, "LinuxSecurityLabel", g_variant_new_bytestring (bus_label));
+        return g_variant_ref_sink (g_variant_new ("(@a{sv})", g_variant_dict_end (&d)));
     }
     return fake_call_sync (bus, dest, path, iface, method, params, reply_type, flags, timeout,
                            cancellable, error);
@@ -658,6 +675,11 @@ fake_ring_consume (struct ring_buffer *rb)
 #define ring_buffer__epoll_fd fake_ring_epoll_fd
 #define ring_buffer__consume fake_ring_consume
 
+/* appaccess-label.h, in the test directory */
+#define AA_LSM_FILE "sys/kernel/security/lsm"
+#define AA_BRAKE_OFF "etc/plinius-apparmor/off"
+#define AA_BRAKE_COMPLAIN "etc/plinius-apparmor/complain"
+
 #define main appaccessd_main
 #include AA_DAEMON_SOURCE
 #undef main
@@ -901,6 +923,7 @@ main (int argc, char **argv)
     }
     init_state ();
 
+    g_file_get_contents ("buslabel", &bus_label, NULL, NULL);
     while (fgets (line, sizeof line, stdin)) {
         static char a[4096], b[4096];
         long long n1, n2, n3, n4, n5;
@@ -911,6 +934,10 @@ main (int argc, char **argv)
             continue;
         if (sscanf (line, "pid %lld", &n1) == 1) {
             fake_pid = n1;
+            puts ("ok");
+        } else if (!strncmp (line, "label ", 6)) {
+            g_free (bus_label);
+            bus_label = g_strdup (line + 6);
             puts ("ok");
         } else if (sscanf (line, "creds %15s", a) == 1) {
             creds_fail = strcmp (a, "fail") == 0;

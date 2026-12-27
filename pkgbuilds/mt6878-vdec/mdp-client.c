@@ -2,7 +2,8 @@
 /*
  * The MDP conversion of mdp.h for the plugin: each frame goes to plinius-vdec-mdpd, which alone
  * may open the MDP (see mdp-proto.h). One connection per decoder instance; the daemon starts on
- * the first connection (socket activation).
+ * the first connection (socket activation). The daemon lets go of an idle connection when all
+ * its places are taken (mdpd.c): a connection found gone is made again once.
  *
  * PLINIUS_VDEC_MDP_SOCKET names another socket (tests).
  */
@@ -25,7 +26,8 @@ struct PvMdp {
 	int fd;
 };
 
-PvMdp *pv_mdp_new(GError **error)
+/* A connection to the daemon, -1 with @error set if there is none */
+static int mdp_connect(GError **error)
 {
 	struct sockaddr_un addr = { .sun_family = AF_UNIX };
 	struct timeval timeout = { REPLY_TIMEOUT, 0 };
@@ -36,7 +38,7 @@ PvMdp *pv_mdp_new(GError **error)
 		path = PV_MDP_SOCKET;
 	if (strlen(path) >= sizeof addr.sun_path) {
 		g_set_error(error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT, "socket path too long");
-		return NULL;
+		return -1;
 	}
 	strcpy(addr.sun_path, path);
 	fd = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
@@ -46,11 +48,19 @@ PvMdp *pv_mdp_new(GError **error)
 			close(fd);
 		g_set_error(error, G_IO_ERROR, g_io_error_from_errno(saved),
 			"MDP service %s: %s", path, g_strerror(saved));
-		return NULL;
+		return -1;
 	}
 	setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof timeout);
 	setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof timeout);
+	return fd;
+}
 
+PvMdp *pv_mdp_new(GError **error)
+{
+	int fd = mdp_connect(error);
+
+	if (fd < 0)
+		return NULL;
 	PvMdp *mdp = g_new0(PvMdp, 1);
 	mdp->fd = fd;
 	return mdp;
@@ -94,12 +104,25 @@ gboolean pv_mdp_hyfbc_to_nv12(PvMdp *mdp, int src_fd, guint src_size, guint code
 	cm->cmsg_len = CMSG_LEN(sizeof fds);
 	memcpy(CMSG_DATA(cm), fds, sizeof fds);
 
-	if (sendmsg(mdp->fd, &msg, MSG_NOSIGNAL) != sizeof req) {
-		g_set_error(error, G_IO_ERROR, g_io_error_from_errno(errno),
-			"MDP service: %s", g_strerror(errno));
-		return FALSE;
+	for (int again = 1;; again = 0) {
+		int fd;
+
+		if (sendmsg(mdp->fd, &msg, MSG_NOSIGNAL) == sizeof req)
+			n = recv(mdp->fd, &reply, sizeof reply, 0);
+		else
+			n = -1;
+		/* The daemon let go of the connection (before the request, or with it unread): once
+		 * more on a new one. Without a new one the first error counts. */
+		if (n >= 0 || !again || (errno != EPIPE && errno != ECONNRESET && errno != ENOTCONN))
+			break;
+		int saved = errno;
+		if ((fd = mdp_connect(NULL)) < 0) {
+			errno = saved;
+			break;
+		}
+		close(mdp->fd);
+		mdp->fd = fd;
 	}
-	n = recv(mdp->fd, &reply, sizeof reply, 0);
 	if (n != sizeof reply) {
 		g_set_error(error, G_IO_ERROR, n < 0 ? g_io_error_from_errno(errno) : G_IO_ERROR_CLOSED,
 			"MDP service: %s", n < 0 ? g_strerror(errno) : "no answer");

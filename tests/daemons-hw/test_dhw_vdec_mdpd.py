@@ -1,6 +1,7 @@
 # plinius-vdec-mdpd (mdpd.c), the only process that may drive the MDP: its request checks, how
 # it is started (socket activation with its idle exit, --listen, --fake, usage), and that it
-# survives clients that misbehave or leave early. The daemon runs with its own main; only the
+# survives clients that misbehave, leave early or hold on to all its places (none of them holds
+# up the others). The daemon runs with its own main; only the
 # MDP is a stub that logs each call, and a file named dmabuf-* counts as a dma-buf (readlink of
 # /proc/self/fd says "/dmabuf:" for those). tests/daemons-security/test_dsec_vdec.py covers the
 # same checks from the security side; this file also counts the daemon's lines (its main is
@@ -12,6 +13,7 @@ import signal
 import socket
 import struct
 import subprocess
+import sys
 import time
 
 import pytest
@@ -301,12 +303,18 @@ def test_one_stream_per_connection_made_on_the_first_request(daemon, tmp_path):
 ])
 def test_request_checks(daemon, tmp_path, kw, answer):
     files, req = frame(tmp_path, **kw)
+    good, req2 = frame(tmp_path, src="dmabuf-s2", dst="dmabuf-d2")
     with daemon.connect() as c:
         assert ask(c, req, files) == answer
-        # Answered: the connection stays for the next request
-        good, req2 = frame(tmp_path, src="dmabuf-s2", dst="dmabuf-d2")
+        if answer[0]:
+            # Converted: the connection stays for the next request
+            assert ask(c, req2, good) == (1, "")
+        else:
+            # Refused: answered, then the connection ends
+            assert c.recv(256) == b""
+    with daemon.connect() as c:
         assert ask(c, req2, good) == (1, "")
-    assert len([line for line in daemon.log() if line.startswith("convert")]) == 1 + (answer[0] == 1)
+    assert len([line for line in daemon.log() if line.startswith("convert")]) == 1 + 2 * (answer[0] == 1)
 
 
 @pytest.mark.parametrize("variant", ["magic", "short", "one-fd", "three-fds"])
@@ -456,3 +464,119 @@ def test_socket_activated_it_serves_and_exits_when_idle(daemon_exe, tmp_path):
         if proc.poll() is None:
             proc.kill()
         proc.communicate()
+
+
+def closed_by_the_daemon(c):
+    """True once @c reads its end (what was queued first is read and dropped); a reset counts
+    too: the daemon closed with requests of it unread"""
+    c.setblocking(True)
+    c.settimeout(5 * SCALE)
+    try:
+        while c.recv(256):
+            pass
+    except ConnectionResetError:
+        pass
+    return True
+
+
+def test_a_client_that_never_reads_is_let_go(daemon_exe, tmp_path):
+    """Requests without reading the answers: once an answer does not fit into its socket, the
+    connection ends, and the daemon never waits for it. Another client is served all along."""
+    d = Daemon(daemon_exe, tmp_path, G_MESSAGES_DEBUG="all")
+    files, req = frame(tmp_path)
+    try:
+        greedy = d.connect()
+        greedy.setblocking(False)
+        other = d.connect()
+        deadline = time.monotonic() + 20 * SCALE
+        sent = 0
+        while time.monotonic() < deadline:
+            try:
+                send(greedy, req, files)
+            except BlockingIOError:
+                time.sleep(0.001)
+                continue
+            except (BrokenPipeError, ConnectionResetError):
+                break
+            sent += 1
+            if sent % 100 == 0:
+                assert ask(other, req, files) == (1, "")
+        assert closed_by_the_daemon(greedy)
+        greedy.close()
+        assert ask(other, req, files) == (1, "")
+        other.close()
+    finally:
+        code, out = d.stop()
+    assert code == 0
+    assert "reply: Resource temporarily unavailable" in out
+
+
+def test_all_places_taken_the_longest_idle_goes(daemon_exe, tmp_path):
+    """16 connections that never ask hold no place against a new one: it takes the place of the
+    one idle the longest, and is served at once."""
+    d = Daemon(daemon_exe, tmp_path, G_MESSAGES_DEBUG="all")
+    files, req = frame(tmp_path)
+    try:
+        idle = []
+        for _ in range(16):
+            idle.append(d.connect())
+            time.sleep(0.01)
+        # The newest of them asks now: no longer the idle one
+        assert ask(idle[0], req, files) == (1, "")
+        late = d.connect()
+        assert ask(late, req, files) == (1, "")
+        # The first that never asked was let go, the others stay
+        assert idle[1].recv(256) == b""
+        for c in idle[2:] + [idle[0]]:
+            c.settimeout(0.05)
+            with pytest.raises(socket.timeout):
+                c.recv(256)
+        assert ask(idle[0], req, files) == (1, "")
+        for c in idle + [late]:
+            c.close()
+    finally:
+        code, out = d.stop()
+    assert code == 0
+    assert out.count("all 16 places taken") == 1
+
+
+def test_a_program_with_many_connections_loses_its_own(daemon_exe, tmp_path):
+    """One program holds 15 places, this one the longest idle of all: new connections, whoever
+    makes them, take the places of the greedy one."""
+    d = Daemon(daemon_exe, tmp_path, G_MESSAGES_DEBUG="all")
+    files, req = frame(tmp_path)
+    try:
+        first = d.connect()
+        greedy = subprocess.Popen([sys.executable, "-c", (
+            "import select, socket, sys\n"
+            "def connect():\n"
+            "    s = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET); s.connect(sys.argv[1]); return s\n"
+            "held, gone = [connect() for _ in range(15)], 0\n"
+            "print('held', flush=True)\n"
+            # connect() returns before the daemon has accepted: only once it let go of one more of
+            # this program's connections (the first for the test's own, below) is the new one in
+            "for n, line in enumerate(sys.stdin, 2):\n"
+            "    held.append(connect())\n"
+            "    while gone < n:\n"
+            "        lost = select.select(held, [], [], float(sys.argv[2]))[0][0]\n"
+            "        assert lost.recv(1) == b''\n"
+            "        held.remove(lost); gone += 1\n"
+            "    print('more', flush=True)\n"), str(d.sock), str(10 * SCALE)],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        assert greedy.stdout.readline() == "held\n"
+        second = d.connect()
+        assert ask(second, req, files) == (1, "")
+        for _ in range(20):
+            greedy.stdin.write("\n")
+            greedy.stdin.flush()
+            assert greedy.stdout.readline() == "more\n"
+        # Both kept their places
+        for c in (first, second):
+            assert ask(c, req, files) == (1, "")
+            c.close()
+        greedy.communicate()
+    finally:
+        code, out = d.stop()
+    assert code == 0
+    assert out.count("all 16 places taken") == 21
+    assert out.count(f"connection of process {greedy.pid}") == 21

@@ -1,0 +1,3 @@
+# The user NFC Lab's exchanges with a tag run as (org.pocketarch.nfc-lab.policy), with the group
+# nfc-tags (nfcd's sysusers) as its primary group: nfcd takes raw frames and APDUs only from there
+u pocketarch-nfc-lab -:nfc-tags "NFC Lab" - -

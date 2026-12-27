@@ -15,17 +15,19 @@
  *   Setting (b)             org.plinius.display lockscreen-camera
  *   Dispose ()              drops the PhoshLockCamera, as Phosh's shell does when it ends
  *
- * Environment: FAKE_CAMERA the program started for the camera, LOCK_CAMERA_GLOBAL=0 the
+ * Environment: FAKE_CAMERA the program started for the camera, FAKE_GENERATOR the one asked for
+ * the phone's environment (systemd's own without it), LOCK_CAMERA_GLOBAL=0 the
  * compositor without the global, LOCK_CAMERA_CALLS=0 a shell without calls manager,
  * LOCK_CAMERA_SCREEN=0 one without lock screen. TEST_BUS is the bus of the test (the session
  * bus of lock-camera.c is DBUS_SESSION_BUS_ADDRESS, the same one unless a test takes it away).
  *
- * Printed on stdout: "compositor PID" (set_camera), "page unlock", "launch DESKTOP-ID",
+ * Printed on stdout: "compositor PID" (set_camera_process, or 0 for set_camera), "page unlock", "launch DESKTOP-ID",
  * "scope APP-ID PID"; "ready" once the name is owned; SIGTERM ends it ("exit").
  */
 #include <gio/gio.h>
 #include <glib-unix.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "shell.h"
@@ -42,6 +44,14 @@ fake_camera (void)
   return g_getenv ("FAKE_CAMERA");
 }
 #define LOCK_CAMERA_EXEC fake_camera ()
+
+static const char *
+generator (void)
+{
+  return g_getenv ("FAKE_GENERATOR") ?:
+    "/usr/lib/systemd/user-environment-generators/30-systemd-environment-d-generator";
+}
+#define ENVIRONMENT_GENERATOR generator ()
 
 /* ---- the shell ---------------------------------------------------------------------------- */
 
@@ -221,7 +231,24 @@ void
 plinius_lock_camera_manager_v1_set_camera (struct plinius_lock_camera_manager_v1 *manager, int32_t pid)
 {
   g_assert (manager == &compositor_global);
-  printf ("compositor %d\n", pid);
+  g_assert (pid == 0);
+  printf ("compositor 0\n");
+}
+
+/* The process a pidfd stands for, as phoc finds it */
+void
+plinius_lock_camera_manager_v1_set_camera_process (struct plinius_lock_camera_manager_v1 *manager,
+                                                   int32_t                                process)
+{
+  g_autofree char *path = g_strdup_printf ("/proc/self/fdinfo/%d", process);
+  g_autofree char *info = NULL;
+  const char *pid;
+
+  g_assert (manager == &compositor_global);
+  g_assert (g_file_get_contents (path, &info, NULL, NULL));
+  pid = strstr (info, "\nPid:");
+  g_assert (pid);
+  printf ("compositor %d\n", atoi (pid + 5));
 }
 
 void

@@ -10,6 +10,9 @@
 #
 # From 0.12-53 on Flathub is off until the owner turns it on (pocketarch-flathub-opt-in): the
 # remote Arch's flatpak added by itself goes once, on that update and on a new installation.
+#
+# From 0.12-56 on the mirrorlist has only https mirrors: the http ones of older images go once, on
+# that update (pocketarch-https-mirrors); new images have none.
 
 post_install() {
 	# Renamed from plinius-software: on a phone that has it this is an update (pocketarch-transition)
@@ -31,5 +34,8 @@ post_upgrade() {
 	fi
 	if (($(vercmp "$2" 0.12-53) < 0)); then
 		/usr/share/libalpm/scripts/pocketarch-flathub-opt-in --remote || true
+	fi
+	if (($(vercmp "$2" 0.12-56) < 0)); then
+		/usr/lib/plinius-software/pocketarch-https-mirrors || true
 	fi
 }

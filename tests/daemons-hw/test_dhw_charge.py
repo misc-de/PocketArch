@@ -3,14 +3,14 @@
 # Plinius's MediaTek charger and on the Edge 50 Ultra's Qualcomm charger with Motorola's switches
 # (a limit switch that can only be written, reverse charging the firmware can end by itself). The
 # drivers' sysfs files are files in tmp; the daemon's main() runs on a private dbus-daemon
-# (dhw_daemon_bus).
+# (dhw_daemon_bus) with a fake polkit: a change needs root or polkit, reading does not.
 
 import functools
 import shutil
 
 import pytest
 
-from dhw_daemon_bus import Daemon, PrivateBus, sanitized_env
+from dhw_daemon_bus import Daemon, FakeService, PrivateBus, sanitized_env
 from dhw_harness import PKG, build_harness, kv, run, sandboxed_source
 
 SRC = PKG / "pocketarch-charge" / "plinius-charge.c"
@@ -20,6 +20,7 @@ HARNESS = r"""
 #include <gio/gio.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 static gboolean fake_emit_signal(GDBusConnection *c, const char *dest, const char *path, const char *iface,
 				 const char *name, GVariant *params, GError **error)
 {
@@ -29,7 +30,33 @@ static gboolean fake_emit_signal(GDBusConnection *c, const char *dest, const cha
 	g_variant_unref(params);
 	return TRUE;
 }
+/* FAKE_UID stands in for the bus's answer about the caller (root cannot be had in a test); the
+ * daemon asks without blocking, so the fake answers through a GTask of its own */
+static void fake_call(GDBusConnection *c, const char *dest, const char *path, const char *iface, const char *method,
+		      GVariant *params, const GVariantType *reply, GDBusCallFlags flags, int timeout,
+		      GCancellable *cancel, GAsyncReadyCallback callback, gpointer data)
+{
+	if (!strcmp(method, "GetConnectionUnixUser") && getenv("FAKE_UID")) {
+		GTask *task = g_task_new(c, cancel, callback, data);
+
+		g_task_set_source_tag(task, fake_call);
+		g_variant_unref(g_variant_ref_sink(params));
+		g_task_return_pointer(task, g_variant_ref_sink(g_variant_new("(u)", (guint32)atoi(getenv("FAKE_UID")))),
+				      (GDestroyNotify)g_variant_unref);
+		g_object_unref(task);
+		return;
+	}
+	g_dbus_connection_call(c, dest, path, iface, method, params, reply, flags, timeout, cancel, callback, data);
+}
+static GVariant *fake_call_finish(GDBusConnection *c, GAsyncResult *result, GError **error)
+{
+	if (g_task_is_valid(result, c) && g_task_get_source_tag(G_TASK(result)) == fake_call)
+		return g_task_propagate_pointer(G_TASK(result), error);
+	return g_dbus_connection_call_finish(c, result, error);
+}
 #define g_dbus_connection_emit_signal fake_emit_signal
+#define g_dbus_connection_call fake_call
+#define g_dbus_connection_call_finish fake_call_finish
 #define main real_main
 #include "plinius-charge.c"
 #undef main
@@ -392,6 +419,28 @@ def test_setting_the_same_value_changes_nothing(charge, prop, value):
     assert not (d / "settings").exists()
 
 
+POLKIT_XML = """<node><interface name='org.freedesktop.PolicyKit1.Authority'>
+<method name='CheckAuthorization'>
+ <arg type='(sa{sv})' direction='in'/><arg type='s' direction='in'/><arg type='a{ss}' direction='in'/>
+ <arg type='u' direction='in'/><arg type='s' direction='in'/><arg type='(bba{ss})' direction='out'/>
+</method></interface></node>"""
+
+
+class Polkit:
+    def __init__(self, bus):
+        self.answer = True
+        self.service = FakeService(bus, "org.freedesktop.PolicyKit1", "/org/freedesktop/PolicyKit1/Authority",
+                                   POLKIT_XML, {"CheckAuthorization": self.check})
+
+    def check(self, params):
+        from gi.repository import GLib
+        return GLib.Variant("((bba{ss}))", ((self.answer, False, {}),))
+
+    def calls(self):
+        """(subject kind, action, flags) of each question"""
+        return [(c[1][0][0], c[1][1], c[1][3]) for c in self.service.calls]
+
+
 @pytest.fixture
 def bus(tmp_path):
     b = PrivateBus(tmp_path)
@@ -399,12 +448,108 @@ def bus(tmp_path):
     b.close()
 
 
-def daemon(built, bus_address):
+@pytest.fixture
+def polkit(bus):
+    pk = Polkit(bus)
+    yield pk
+    pk.service.close()
+
+
+def daemon(built, bus_address, **env):
     d, binary = built
-    return Daemon([binary.args[0], "main"], sanitized_env(DBUS_SYSTEM_BUS_ADDRESS=bus_address))
+    return Daemon([binary.args[0], "main"], sanitized_env(DBUS_SYSTEM_BUS_ADDRESS=bus_address, **env))
 
 
-def test_daemon_on_the_bus(charge, bus):
+def set_prop(bus, prop, on):
+    from gi.repository import GLib
+    bus.call("org.plinius.Charge", "/org/plinius/Charge", "org.freedesktop.DBus.Properties", "Set",
+             GLib.Variant("(ssv)", ("org.plinius.Charge", prop, GLib.Variant("b", on))))
+
+
+def get_prop(bus, prop):
+    from gi.repository import GLib
+    return bus.call("org.plinius.Charge", "/org/plinius/Charge", "org.freedesktop.DBus.Properties", "Get",
+                    GLib.Variant("(ss)", ("org.plinius.Charge", prop)), "(v)")[0]
+
+
+def denied(bus, prop, on):
+    from gi.repository import GLib
+    with pytest.raises(GLib.Error) as e:
+        set_prop(bus, prop, on)
+    return e.value.message
+
+
+def test_daemon_changes_need_polkit(charge, bus, polkit):
+    d, binary = charge
+    (d / "capacity").write_text("60\n")
+    polkit.answer = False
+    p = daemon(charge, bus.address)
+    bus.wait_name("org.plinius.Charge")
+    # Another account, a session in the background, a system service: refused, nothing switched
+    assert "Not allowed to change the charging options" in denied(bus, "ReverseCharge", True)
+    assert "Not allowed" in denied(bus, "Limit", True)
+    assert "Not allowed" in denied(bus, "FastCharge", False)
+    assert (d / "enabletx").read_text() == "0\n"
+    assert (d / "charger/user_fast_charge_enabled").read_text() == "1\n"
+    assert not (d / "settings").exists()
+    assert polkit.calls() == [("system-bus-name", "org.plinius.charge.set", 0)] * 3
+    # Reading stays open
+    assert get_prop(bus, "ReverseCharge") is False and get_prop(bus, "Limit") is False
+    # The user of the active session: allowed
+    polkit.answer = True
+    set_prop(bus, "ReverseCharge", True)
+    assert (d / "enabletx").read_text() == "1\n" and get_prop(bus, "ReverseCharge") is True
+    # Errors of the change itself still reach the caller once allowed; read-only properties and
+    # wrong types are refused by GDBus without a question to polkit
+    from gi.repository import GLib
+    set_prop(bus, "ReverseCharge", False)
+    (d / "enabletx").unlink()
+    assert "Cannot switch reverse charging" in denied(bus, "ReverseCharge", True)
+    n = len(polkit.calls())
+    assert "not writable" in denied(bus, "LimitStop", True)
+    with pytest.raises(GLib.Error):
+        bus.call("org.plinius.Charge", "/org/plinius/Charge", "org.freedesktop.DBus.Properties", "Set",
+                 GLib.Variant("(ssv)", ("org.plinius.Charge", "Limit", GLib.Variant("s", "yes"))))
+    assert len(polkit.calls()) == n
+    p.stop()
+
+
+def test_daemon_root_needs_no_polkit(charge, bus, polkit):
+    d, binary = charge
+    polkit.answer = False
+    p = daemon(charge, bus.address, FAKE_UID="0")
+    bus.wait_name("org.plinius.Charge")
+    set_prop(bus, "FastCharge", False)
+    assert (d / "charger/user_fast_charge_enabled").read_text() == "0\n"
+    assert polkit.calls() == []
+    p.stop()
+
+
+def test_daemon_without_polkit_nobody_changes(charge, bus):
+    d, binary = charge
+    p = daemon(charge, bus.address)
+    bus.wait_name("org.plinius.Charge")
+    assert "Not allowed" in denied(bus, "Limit", True)
+    assert not (d / "settings").exists()
+    _code, err, _out = p.stop()
+    assert "polkit: " in err
+
+
+def test_policy_allows_only_the_active_session():
+    import xml.etree.ElementTree as ET
+    root = ET.parse(PKG / "pocketarch-charge" / "org.plinius.charge.policy").getroot()
+    (action,) = root.findall("action")
+    assert action.get("id") == "org.plinius.charge.set"
+    defaults = {e.tag: e.text for e in action.find("defaults")}
+    assert defaults == {"allow_any": "no", "allow_inactive": "no", "allow_active": "yes"}
+    langs = {e.get("{http://www.w3.org/XML/1998/namespace}lang") for e in action.findall("message")}
+    assert langs == {None, "de", "es", "fr", "it", "nl", "pl", "pt", "ru"}
+    pkgbuild = (PKG / "pocketarch-charge" / "PKGBUILD").read_text()
+    assert 'install -Dm644 org.plinius.charge.policy -t "$pkgdir/usr/share/polkit-1/actions"' in pkgbuild
+    assert "polkit" in pkgbuild.split("depends=(")[1].split(")")[0]
+
+
+def test_daemon_on_the_bus(charge, bus, polkit):
     from gi.repository import GLib
     d, binary = charge
     (d / "settings").write_text("[charge]\nlimit=true\n")

@@ -2393,6 +2393,10 @@ msgstr "Обновление остановлено"
 msgid "The update server's package list does not match its signed state. Nothing was installed. Try again later; if it stays like this, the server may not be trustworthy."
 msgstr "Список пакетов сервера обновлений не совпадает с его подписанным состоянием. Ничего не установлено. Попробуйте позже; если так и останется, серверу, возможно, нельзя доверять."
 
+#: cc-plinius-software.c
+msgid "The update server gave no proof of how current its updates are. No system updates were installed. The phone checks again by itself and tells you when there are updates it can install."
+msgstr "Сервер обновлений не подтвердил, насколько актуальны его обновления. Системные обновления не установлены. Телефон проверит ещё раз сам и сообщит, когда появятся обновления, которые можно установить."
+
 #: cc-plinius-software.c:2861
 msgid "Updating the system"
 msgstr "Обновление системы"
@@ -5838,8 +5842,8 @@ msgstr "Новый при каждом запуске"
 msgid "Anyone nearby can listen"
 msgstr "Слушать может любой поблизости"
 
-msgid "Everyone nearby with an Auracast receiver can listen to what the phone plays. Sharing ends after five minutes without sound and when Bluetooth goes off."
-msgstr "Любой поблизости с приёмником Auracast может слушать то, что играет телефон. Трансляция завершается после пяти минут без звука и при выключении Bluetooth."
+msgid "Everyone nearby with an Auracast receiver can listen to what the phone plays. Sharing ends after five minutes without sound and when Bluetooth goes off. Bluetooth devices disconnect for a moment when it starts."
+msgstr "Любой поблизости с приёмником Auracast может слушать то, что играет телефон. Трансляция завершается после пяти минут без звука и при выключении Bluetooth. В начале устройства Bluetooth ненадолго отключаются."
 
 msgid "For Auracast earbuds, hearing aids and speakers"
 msgstr "Для наушников, слуховых аппаратов и колонок Auracast"
@@ -6220,6 +6224,10 @@ msgstr "Secure Shell"
 #: cc-plinius-security.c
 msgid "Phone Shell"
 msgstr "Оболочка телефона"
+
+#: cc-plinius-security.c
+msgid "Questions from Apps"
+msgstr "Вопросы приложений"
 
 #: cc-plinius-security.c
 msgid "Assistant Conversations"

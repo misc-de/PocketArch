@@ -9,8 +9,10 @@
 # (c/mtk_voice_harness.c), the capability retries shortened, and its two config files in tmp.
 
 import contextlib
+import os
 import subprocess
 import time
+import xml.etree.ElementTree as ET
 
 import pytest
 from gi.repository import GLib
@@ -44,12 +46,16 @@ def prepared(tmp_path_factory):
     return work / "src" / "ofono-binder-plugin-ext-mtk" / "src"
 
 
-@pytest.fixture(scope="module")
-def built(prepared, tmp_path_factory):
-    """The file as shipped, with the paths it writes to moved out of the system and the
-    capability retry shortened from ten seconds to five milliseconds."""
-    d = tmp_path_factory.mktemp("voice-domains-build")
+ADMIN = "#define VOICE_ADMIN_UID    0\n"
+
+
+def build(prepared, d, admin_uid):
+    """The file as shipped, with the paths it writes to moved out of the system, the capability
+    retry shortened from ten seconds to five milliseconds, and the one uid that may change the
+    domains (root on the phone) set to admin_uid."""
     source = (prepared / "mtk_voice.c").read_text()
+    assert source.count(ADMIN) == 1, "the uid that may change the domains moved"
+    source = source.replace(ADMIN, f"#define VOICE_ADMIN_UID    {admin_uid}\n")
     for path, where in (("/var/lib/ofono/plinius-voice.conf", d / "state.conf"),
                         ("/etc/ofono/plinius-voice.conf", d / "config.conf")):
         assert f'"{path}"' in source, f"{path} is not where the code looks any more"
@@ -61,6 +67,20 @@ def built(prepared, tmp_path_factory):
     program = compile_c(d / "voice", [d / "mtk_voice.c", f"{HERE}/c/mtk_voice_harness.c"],
                         flags=(f"-I{prepared}", f"-I{HERE}/fakes"), pkgs=("gio-2.0",))
     return program, d
+
+
+@pytest.fixture(scope="module")
+def built(prepared, tmp_path_factory):
+    """Built so that the test's own uid stands in for root."""
+    return build(prepared, tmp_path_factory.mktemp("voice-domains-build"), os.getuid())
+
+
+@pytest.fixture(scope="module")
+def built_as_shipped(prepared, tmp_path_factory):
+    """Only root may change the domains, as on the phone."""
+    if os.getuid() == 0:
+        pytest.skip("the test runs as root")
+    return build(prepared, tmp_path_factory.mktemp("voice-domains-root"), 0)
 
 
 class Voice:
@@ -413,6 +433,57 @@ def test_a_user_who_never_switched_wi_fi_on_gets_none(built, tmp_path):
         assert f"{VOLTE} 1 0" in out, "VoLTE on the other hand is on from the start"
     finally:
         v.close()
+
+
+# ---- who may change them ----
+
+@pytest.mark.parametrize("domain,on", [("lte", False), ("nr", False), ("gsm", False),
+                                       ("wifi", True), ("satellite", True)])
+def test_only_root_may_change_the_domains(built_as_shipped, tmp_path, bus, domain, on):
+    """LTE and 5G off is kept across restarts and leaves GSM, gone in many networks: an app of
+    the user would leave the phone without calls. The answer comes before any argument is looked
+    at, and nothing reaches the modem or the state file."""
+    v = start(built_as_shipped, tmp_path, address=bus.address)
+    try:
+        v("new", "caps 1 1 1", "ims on", "answer")
+        state = (built_as_shipped[1] / "state.conf").read_text()
+        with serving(v) as lines:
+            wait_for_the_name(bus)
+            with pytest.raises(GLib.Error) as e:
+                set_enabled(bus, domain, on)
+            assert get(bus, "Lte") is True, "reading stays open"
+        assert remote_error(e.value) == "org.freedesktop.DBus.Error.AccessDenied"
+        assert modem(lines) == []
+        assert any("SetEnabled refused for :" in line for line in lines)
+        assert (built_as_shipped[1] / "state.conf").read_text() == state
+    finally:
+        v.close()
+
+
+def test_the_caller_is_checked_before_anything_else(prepared):
+    source = (prepared / "mtk_voice.c").read_text()
+    body = source.split("\nmtk_voice_method_call(", 1)[1].split("\n}\n", 1)[0]
+    check = body.index("if (!mtk_voice_caller_allowed(connection, sender)) {")
+    assert check < body.index('g_variant_get(parameters, "(&sb)", &key, &on);')
+    assert check < body.index("mtk_voice_save(self);")
+    helper = source.split("\nmtk_voice_caller_allowed(", 1)[1].split("\n}\n", 1)[0]
+    # The bus says who the sender is; an unknown sender or no answer is a refusal
+    assert '"GetConnectionUnixUser"' in helper
+    assert "if (!reply) {\n        return FALSE;" in helper
+    assert "return uid == VOICE_ADMIN_UID;" in helper
+
+
+def test_the_bus_lets_the_group_radio_read_and_nothing_else():
+    root = ET.parse(MTK / "org.plinius.Voice.conf").getroot()
+    radio = root.find("policy[@group='radio']")
+    rules = [(r.tag, r.get("send_interface"), r.get("send_member")) for r in radio]
+    assert rules == [("allow", "org.freedesktop.DBus.Properties", "Get"),
+                     ("allow", "org.freedesktop.DBus.Properties", "GetAll"),
+                     ("allow", "org.freedesktop.DBus.Introspectable", None)]
+    assert all(r.get("send_destination") == SERVICE for r in radio)
+    # Only root owns the name and calls SetEnabled
+    owners = [p.get("user") for p in root.iter("policy") if p.find("allow[@own]") is not None]
+    assert owners == ["root"]
 
 
 def test_the_source_says_why_the_wait_is_there(prepared):

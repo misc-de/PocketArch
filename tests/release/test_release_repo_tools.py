@@ -8,10 +8,12 @@
 # repo-add and unshare are stubs as well. bsdtar is the real one (it only reads).
 
 import hashlib
+import io
 import json
 import os
 import shutil
 import subprocess
+import tarfile
 import time
 import types
 
@@ -22,7 +24,7 @@ from release_sim import write_db, write_tar
 
 FPR = "0123456789ABCDEF0123456789ABCDEF01234567"
 SCRIPTS = ("lib.sh", "publish.sh", "release.sh", "upload-repo.sh", "stamp.sh", "candidate.sh",
-           "publish-android.sh", "remote-build.sh")
+           "publish-android.sh", "remote-build.sh", "package-changes.sh")
 
 GPG = r'''
 last=${@: -1}
@@ -191,6 +193,17 @@ def test_mirrorlist(repo):
                                      "first https://a"]
     r = ok(repo.lib("mirrorlist | head -1", ARCH="x86_64"))
     assert r.stdout.strip() == "Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch"
+
+
+def test_phone_mirrorlist_is_https_only(repo):
+    # Whatever the builder uses for the chroot
+    r = ok(repo.lib("phone_mirrorlist", MIRRORS="http://printer.local/alarm"))
+    lines = r.stdout.splitlines()
+    assert len(lines) >= 2 and all(line.startswith("Server = https://") for line in lines)
+    r = ok(repo.lib("phone_mirrorlist", PHONE_MIRRORS="https://mirror.example.org/alarm"))
+    assert r.stdout == "Server = https://mirror.example.org/alarm/$arch/$repo\n"
+    fails(repo.lib("phone_mirrorlist", PHONE_MIRRORS="https://a.example.org http://b.example.org"),
+          "http://b.example.org is not https")
 
 
 def test_db_versions_sorted_by_name(repo, tmp_path):
@@ -488,11 +501,64 @@ def test_repo_send_filter_with_rsync(repo, tmp_path):
     assert (host / "plinius-local.db.tar.gz").read_bytes() == (repo.local / "plinius-local.db.tar.gz").read_bytes()
 
 
+def foo_pkgbuild(repo, extra=""):
+    d = repo.volla / "pkgbuilds" / "foo"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "PKGBUILD").write_text("pkgname=foo\npkgver=3\npkgrel=1\narch=(aarch64)\n" + extra)
+    (d / "foo.install").write_text("post_install() { :; }\n")
+
+
+RETURNS = """
+last=${@: -1}
+case $last in
+builder@*) exit 0 ;;
+*/remote-in.*) cp -a "$HOST/." "$last" ;;
+esac
+"""
+
+
+class RemoteHost:
+    """The build host's repo directory: whatever is put there comes back, as from an rsync that
+    the host controls (the options that ask it for less do not bind it)."""
+
+    def __init__(self, repo, tmp_path):
+        self.repo, self.dir = repo, tmp_path / "hostrepo"
+        self.dir.mkdir()
+        repo.fake_bin.stub("rsync", RETURNS)
+        # The names repo-add was given, one a line
+        repo.fake_bin.stub("repo-add", f'printf "%s\\n" "${{@:3}}" >> "{tmp_path}/added"')
+        self.added = tmp_path / "added"
+
+    def package(self, name="foo", version="3-1", arch="aarch64", file=None, info=None, members=None):
+        write_tar(self.dir / (file or f"{name}-{version}-{arch}.pkg.tar.xz"),
+                  {".PKGINFO": info or f"pkgname = {name}\npkgbase = foo\npkgver = {version}\narch = {arch}\n",
+                   **(members or {})})
+
+    def run(self, *args):
+        self.repo.local.mkdir(parents=True, exist_ok=True)
+        return self.repo.run("remote-build.sh", *(args or ("foo",)), REMOTE="builder@host.example", HOST=self.dir)
+
+    def taken(self):
+        return [os.path.basename(p) for p in self.added.read_text().splitlines()] if self.added.exists() else []
+
+
+@pytest.fixture
+def host(repo, tmp_path):
+    foo_pkgbuild(repo)
+    return RemoteHost(repo, tmp_path)
+
+
+def no_leftovers(repo):
+    assert not list(repo.build.glob("remote-in.*"))
+
+
 def test_remote_build_sends_only_what_the_database_names(repo, tmp_path):
     local_repo_with_old_builds(repo)
+    foo_pkgbuild(repo)
     # the filter file is gone when the script ends: the rsync stand-in keeps a copy
     repo.fake_bin.stub("rsync", f'for a; do [[ $a != "--filter=. "* ]] || cp "${{a#--filter=. }}" "{tmp_path}/sent"; done')
-    ok(repo.run("remote-build.sh", "foo", REMOTE="builder@host.example"))
+    fails(repo.run("remote-build.sh", "foo", REMOTE="builder@host.example"),
+          "foo-3-1-aarch64 is not there")  # the stand-in brings nothing back
     send = [c for c in repo.fake_bin.calls("rsync") if c[-1] == "builder@host.example:volla/build/repo/local/"]
     assert len(send) == 1
     assert "--delete-excluded" in send[0] and send[0][-2] == f"{repo.local}/"
@@ -505,7 +571,7 @@ def test_remote_build_from_a_worktree_keeps_the_host_s_build_directory(repo, tmp
     """A git worktree has build/ as a link to the main tree's and .git as a file: the tree sent
     from there must neither replace the host's build directory (its chroot and repo) nor its .git."""
     repo.fake_bin.stub("rsync")
-    ok(repo.run("remote-build.sh", "foo", REMOTE="builder@host.example"))
+    ok(repo.run("remote-build.sh", "--init", REMOTE="builder@host.example"))
     tree = [c for c in repo.fake_bin.calls("rsync") if c[-1] == "builder@host.example:volla/"]
     assert len(tree) == 1
     # The same options with the real rsync, from a worktree to the host's directory
@@ -528,6 +594,151 @@ def test_remote_build_from_a_worktree_keeps_the_host_s_build_directory(repo, tmp
     assert (host / "pkgbuilds" / "foo" / "PKGBUILD").is_file()
     # The rest of the tree follows the sender's
     assert not (host / "gone.txt").exists()
+
+
+def test_remote_build_takes_only_the_packages_of_the_run(repo, host):
+    """A host that returns another package, one of another version or architecture, odd names and
+    links: only the one asked for reaches the local repo and its database."""
+    local_repo_with_old_builds(repo)
+    (repo.local / "pocketarch-base-1-1-any.pkg.tar.xz").write_text("ours")
+    before = {p.name: p.read_bytes() for p in repo.local.iterdir() if p.is_file() and p.name != ".lock"}
+    host.package()
+    host.package("pocketarch-base", "1-1", "any")
+    host.package("foo", "4-1")
+    host.package("foo", "3-1", "any")
+    host.package(file="foo-3-1-aarch64.pkg.tar.xz.pkg.tar.xz")
+    host.package(file="x y.pkg.tar.xz")
+    (host.dir / ".hidden").write_text("x")
+    (host.dir / "sub").mkdir()
+    r = fails(host.run(), "not taken")
+    assert host.taken() == ["foo-3-1-aarch64.pkg.tar.xz"]
+    after = {p.name: p.read_bytes() for p in repo.local.iterdir() if p.is_file() and p.name != ".lock"}
+    assert set(after) - set(before) == {"foo-3-1-aarch64.pkg.tar.xz"}
+    assert all(after[n] == before[n] for n in before)
+    assert r.stderr.count("Refused, not a package of this run") == 7
+    no_leftovers(repo)
+
+
+def test_remote_build_asks_the_host_for_these_names_alone(repo, host):
+    host.package()
+    ok(host.run())
+    back, = [c for c in repo.fake_bin.calls("rsync") if c[-2] == "builder@host.example:volla/build/repo/local/"]
+    includes = sorted(a for a in back if a.startswith("--include="))
+    assert includes == sorted(f"--include=/foo{d}-3-1-aarch64.pkg.tar.{e}" for d in ("", "-debug") for e in ("xz", "zst"))
+    assert "--exclude=*" in back and "--no-links" in back
+    assert not {"-a", "--update", "-l"} & set(back)
+
+
+@pytest.mark.parametrize("case", ["link", "name", "version", "arch", "twice", "install", "second-info", "garbage"])
+def test_remote_build_refuses_a_package_that_is_not_what_its_name_says(repo, host, tmp_path, case):
+    base = "pkgname = foo\npkgver = 3-1\narch = aarch64\n"
+    name = "foo-3-1-aarch64.pkg.tar.xz"
+    if case == "link":
+        host.package(file="../elsewhere.pkg.tar.xz")
+        (host.dir / name).symlink_to(tmp_path / "elsewhere.pkg.tar.xz")
+    elif case == "garbage":
+        (host.dir / name).write_text("no archive")
+    elif case == "install":
+        host.package(members={".INSTALL": "post_install() { evil; }\n"})
+    elif case == "second-info":
+        host.package(members={"./.PKGINFO": base})
+    else:
+        host.package(info={"name": base.replace("= foo", "= pocketarch-base"), "version": base.replace("3-1", "9-1"),
+                           "arch": base.replace("aarch64", "any"), "twice": base + "pkgname = glibc\n"}[case])
+    fails(host.run(), "not taken")
+    assert host.taken() == [] and not (repo.local / name).exists()
+
+
+def test_remote_build_takes_split_debug_and_install(repo, host):
+    foo_pkgbuild(repo, "pkgbase=foobase\npkgname=(foo foo-data)\nepoch=1\ninstall=foo.install\n"
+                       "options=(debug)\n")
+    script = (repo.volla / "pkgbuilds/foo/foo.install").read_text()
+    for n in ("foo", "foo-data", "foobase-debug"):
+        host.package(n, "1:3-1", members=None if n == "foobase-debug" else {".INSTALL": script})
+    ok(host.run())
+    assert sorted(host.taken()) == [f"{n}-1:3-1-aarch64.pkg.tar.xz" for n in ("foo", "foo-data", "foobase-debug")]
+
+
+def test_remote_build_refuses_a_package_without_the_install_script_of_the_tree(repo, host):
+    foo_pkgbuild(repo, "install=foo.install\n")
+    host.package()
+    r = fails(host.run(), "not taken")
+    assert "the install script of the tree is missing" in r.stderr
+    assert host.taken() == []
+
+
+def test_remote_build_replaces_its_own_package_and_the_signature_of_the_old_one(repo, host):
+    repo.local.mkdir(parents=True)
+    name = "foo-3-1-aarch64.pkg.tar.xz"
+    (repo.local / name).write_text("the build before")
+    (repo.local / f"{name}.sig").write_text("of the build before")
+    host.package()
+    ok(host.run())
+    assert (repo.local / name).read_bytes() == (host.dir / name).read_bytes()
+    assert not (repo.local / f"{name}.sig").exists()
+    # What comes back as it is here is no new package
+    host.added.unlink()
+    ok(host.run())
+    assert host.taken() == []
+
+
+def test_remote_build_keeps_what_was_built_here_meanwhile(repo, host):
+    host.package()
+    name = "foo-3-1-aarch64.pkg.tar.xz"
+    repo.local.mkdir(parents=True)
+    repo.fake_bin.stub("ssh", f'echo local > "{repo.local / name}"')
+    r = ok(host.run())
+    assert "was built here in the meantime" in r.stderr
+    assert (repo.local / name).read_text() == "local\n" and host.taken() == []
+
+
+def test_remote_build_failed_build_keeps_its_status_and_the_earlier_packages(repo, host):
+    d = repo.volla / "pkgbuilds" / "bar"
+    d.mkdir()
+    (d / "PKGBUILD").write_text("pkgname=bar\npkgver=1\npkgrel=1\narch=(any)\n")
+    host.package()
+    repo.fake_bin.stub("ssh", '[[ $* != *tools/build.sh* ]] || exit 7')
+    assert host.run("foo", "bar").returncode == 7
+    assert host.taken() == ["foo-3-1-aarch64.pkg.tar.xz"]
+    fails(host.run("../foo"), "no package")
+    fails(host.run("nothere"), "no package pkgbuilds/nothere")
+    foo_pkgbuild(repo, "arch=(x86_64)\n")
+    fails(host.run(), "not made for aarch64")
+
+
+def test_remote_build_shows_what_differs_from_the_published_package(repo, host):
+    entry = {"FILENAME": "foo-2-1-aarch64.pkg.tar.xz", "NAME": "foo", "VERSION": "2-1"}
+    repo.beta.mkdir(parents=True)
+    write_db(repo.beta / "pocketarch.db.tar.gz", {"foo-2-1": entry})
+    write_tar(repo.beta / entry["FILENAME"], {".PKGINFO": "pkgname = foo\npkgver = 2-1\narch = aarch64\n",
+                                              "usr/bin/foo": "a"})
+    host.package(members={"usr/bin/foo": "b", "etc/sudoers.d/foo": "ALL"},
+                 info="pkgname = foo\npkgver = 3-1\narch = aarch64\nreplaces = glibc\n")
+    r = ok(host.run())
+    assert "foo-3-1-aarch64.pkg.tar.xz against foo-2-1-aarch64.pkg.tar.xz:" in r.stdout
+    assert "+replaces = glibc" in r.stdout and "+./etc/sudoers.d/foo" in r.stdout
+    assert "usr/bin/foo" not in r.stdout
+    assert "the word of that host" in r.stderr
+
+
+def test_package_changes(repo, tmp_path):
+    def package(name, mode, script, extra=""):
+        write_tar(tmp_path / name, {".PKGINFO": f"pkgname = foo\npkgver = {name}\n{extra}", ".INSTALL": script,
+                                    "usr/bin/foo": "x"})
+        with tarfile.open(tmp_path / name) as t:
+            members = [(m, t.extractfile(m).read()) for m in t.getmembers() if m.isfile()]
+        with tarfile.open(tmp_path / name, "w:gz") as t:
+            for m, data in members:
+                m.mode = mode if m.name == "usr/bin/foo" else m.mode
+                t.addfile(m, io.BytesIO(data))
+    package("1", 0o755, "a\n")
+    package("2", 0o4755, "a\x1b[2Jb\n")
+    package("3", 0o755, "a\n")
+    r = ok(repo.run("package-changes.sh", tmp_path / "1", tmp_path / "2"))
+    assert "mode=4755" in r.stdout and "\x1b" not in r.stdout and "+a^[[2Jb" in r.stdout
+    assert "same dependencies, install script and list of files" in ok(
+        repo.run("package-changes.sh", tmp_path / "1", tmp_path / "3")).stdout
+    fails(repo.run("package-changes.sh", tmp_path / "1"), "usage")
 
 
 def test_pkg_info_takes_a_path(repo, tmp_path):

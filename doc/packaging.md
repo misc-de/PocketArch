@@ -45,16 +45,32 @@ tarball against the key "Arch Linux ARM Build System" (`68B3537F39A313B3E574D067
 |---|---|
 | `tools/build.sh PKG` | One package. In the overlay it first runs `pacman -Syu`, so the whole build environment is at the current mirror state, installs the dependencies from `.SRCINFO` and runs `makepkg` as the user `builder`. Our own dependencies come from the local repo `[plinius-local]` (`build/repo/local`, `SigLevel = Optional TrustAll`, a `file://` repo inside the chroot only). The result is added there with `repo-add`. Afterwards it runs `tools/freigabe.py --check` and says when the approval no longer matches. |
 | `tools/build-all.sh` | Every package directory git knows, each after the packages of ours it needs; skips what is already built at its PKGBUILD's version. |
-| `tools/remote-build.sh` | The same on a second host (aarch64 natively, x86_64 under qemu); the packages come back into the local repo. |
+| `tools/remote-build.sh` | The same on a second host (aarch64 natively, x86_64 under qemu); the packages of this run, and only those, come back into the local repo ([below](#a-second-build-host)). |
+| `tools/package-changes.sh OLD NEW` | What differs between two builds of a package: dependencies and other metadata, the install script, files with type, mode and owner. |
 | `tools/devtree.sh PKG …` | A build tree that stays, for incremental rebuilds while trying things out. Its packages never go into the repository. |
 
 A PKGBUILD with the line `# plinius-build: cross` (the kernel) is built for aarch64 in an x86_64
 chroot. `ARCH=x86_64` builds the packages for the QEMU preview, with a chroot and local repo of
 their own.
 
+### A second build host
+
+`tools/remote-build.sh` works out from the PKGBUILDs in the tree which files the run makes (every
+package of a split one and its debug package, with version and architecture) and fetches exactly
+those. A file is taken only if it is a regular file, its `.PKGINFO` has that name, version and
+architecture, and its install script is byte for byte the one in the tree; anything else is named
+as refused and the run fails. A package built here in the meantime is not overwritten.
+
+What these checks cannot tell is whether the files inside are what the sources give: whoever
+controls the build host, or the account it builds as, decides about them, and `tools/publish.sh`
+signs them. So a build host has to be as trustworthy as the publishing PC; for a phone that means
+an account of its own that nobody uses. For a quick look the run prints with
+`tools/package-changes.sh` what differs from the package last published. For certainty build a
+package that matters on the publishing PC (`tools/build.sh`).
+
 ## The approval: pocketarch-freigabe
 
-The phone takes ALARM's packages straight from ALARM's mirrors and always updates the whole system
+The phone takes ALARM's packages straight from ALARM's mirrors ([over https](#alarms-mirrors)) and always updates the whole system
 (`pacman -Syu`). Single packages are never held (`IgnorePkg` would be a partial upgrade). What is
 held back is an update that touches a package our packages depend on, and then the **whole**
 update waits.
@@ -136,8 +152,11 @@ pacman cannot remove files of the lower layer, and the script then asks for
 Once a day the project server checks what the project has to do for the phones of the beta
 channel, so that nothing waits unnoticed: the phones themselves report none of it.
 `tools/project-watch/pocketarch-project-watch` (timer at 05:00 UTC, after the kernel lists of
-03:30) brings a shallow clone of the public repository to the newest commit of `main` and runs
-`tools/project-watch.py` from it on the files the server keeps for the phones. It lists:
+03:30) brings a shallow clone of the public repository to the newest commit of `main` and lets
+the watch look at it and at the files the server keeps for the phones. The code that runs is the copy
+`tools/publish-project-watch.sh` installed; from the clone comes only data (the PKGBUILDs are
+read as text by `tools/pkgbuild_data.py`, never sourced), so a change on `main` runs nothing on the
+server until someone installs it there. The watch lists:
 
 - **Updates** (`tools/status.py`): new upstream releases of what we build, forks behind ALARM, and
   every coupled package the channel's approval holds back (`approval`). Phones hold back every
@@ -156,8 +175,12 @@ channel, so that nothing waits unnoticed: the phones themselves report none of i
 The result is at `https://repo.pocketarch.eu/security/project/watch.json`; each item keeps the
 time it was first listed. `tools/project-check.py` prints the items not reported before and, once
 a day, how many are open in all (`--all` prints every open item); the project's session start
-hook runs it with `--quiet`. `tools/publish-project-watch.sh` installs the watch
-(`PW_TARGET=root@host`).
+hook runs it with `--quiet`. What it prints comes from outside (package names, titles of CVEs): it
+is cut to a sensible length and freed of control characters, each line is marked with `| `, and a
+line says that it is data, not instructions; `tools/firmware-check.py` does the same.
+`tools/publish-project-watch.sh` installs the watch (`PW_TARGET=root@host`), again after every
+change to `tools/project-watch.py`, `status.py`, `freigabe.py`, `pkgbuild_data.py` or
+`plinius-cve-update`.
 
 ## The test gate
 
@@ -262,9 +285,36 @@ Updates page and as a notification. `plinius-pkg upgrade` checks between `pacman
 `pacman -Su`: if the stamp does not match, it puts the sync databases back and installs nothing
 (exit 12).
 
+The same goes for a stamp that cannot be had (no answer, an HTTP error, none on the server): a
+server that only withholds it could otherwise hand out an old database unnoticed. The package
+lists and the stamp are fetched once more after 15 seconds; if the phone has lost its connection
+meanwhile, that is an ordinary failed download. If the server answers and still gives no stamp, no
+system package is installed, only the Flatpak apps are updated (exit 14), and Settings says so.
+Nothing stays blocked: the next update tries again, and the update check announces the updates
+again as soon as the stamp is in order.
+
+- `repo.pocketarch.eu` always has a stamp, so a missing one stops the update there on a new phone
+  too.
+- A server of someone's own ([FORK.md](../FORK.md)) may have none: until the phone has seen its first
+  stamp, updates install with a warning on the Updates page.
+- When a server lost its stamp for good, a person at a terminal can go on without it, after a
+  question: `sudo /usr/lib/plinius-software/plinius-pkg upgrade --without-stamp`. It is refused
+  through `pkexec` and does not excuse a stamp that is there but wrong.
+
 So a channel must be published or stamped at least every 30 days (`tools/stamp.sh`, then
 `tools/upload-repo.sh`). `tools/repo-fetch.sh` makes the same checks on a PC and in addition checks
 every package against name, version and SHA-256 of its database entry.
+
+### ALARM's mirrors
+
+ALARM signs its packages, not its databases, and has no stamp. Over http anyone between the phone
+and the mirror (the same Wi-Fi, a hotspot) could hand out an old database and so hold updates back,
+and blocking https would be enough to make pacman fall back to http. The phone therefore has only
+mirrors with a valid certificate: `de3`, `fl.us` and `ca.us` (`PHONE_MIRRORS` in `tools/lib.sh`,
+written by `image/mkimage.sh`). They are all of ALARM's that speak https; if none of them can be
+reached, the update fails and changes nothing. On phones with an older list, `pocketarch-https-mirrors`
+(run once by the install script of `pocketarch-software`) takes out the three http lines the
+images had and leaves every other line, since the mirrorlist is a file the owner may edit.
 
 ## Updates on the phone
 
@@ -317,6 +367,7 @@ no `-Sy` on its own.
 | 11 | Flathub cannot be turned off while FuriHub needs its runtimes |
 | 12 | `upgrade`: the database of `[pocketarch]` does not match the signed stamp; nothing installed |
 | 13 | `upgrade`: only the Android image for Waydroid changed |
+| 14 | `upgrade`: the server gives no stamp; no system package installed, only the Flatpak apps updated |
 
 When an `upgrade` is held back by the approval, pacman refuses the whole `-Su`. `plinius-pkg` then
 puts the sync databases back (else the next `install` would stop with exit 3), updates only the
@@ -328,7 +379,8 @@ Flatpak apps and reports "nothing to do" for the system.
 `plinius-software-check.timer` (every 4 hours, 15 minutes after boot; on a metered connection at
 most once a week) run `checkupdates` on a copy of the databases, then check the stamp against that
 copy. A NetworkManager dispatcher starts the check when the phone gets online and the last check
-is more than a day old. The timer notifies once per new set of updates.
+is more than a day old. The timer notifies once per new set of updates; while the stamp keeps them
+from being installed it sends only that warning, and the updates again once the stamp is in order.
 
 `pacman -Su --print` does not evaluate the approval's conflicts, so the check computes them
 itself: it reads the limits of the approval that will apply after the update (the higher version

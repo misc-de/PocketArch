@@ -1,0 +1,90 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 09:41:40 +0100
+Subject: [PATCH] D-Bus policy: tag locks, raw frames and APDUs only for
+ nfc-tags
+
+The default policy let every local program call Tag.Acquire,
+Tag.Transceive and IsoDep.Transmit on any tag held to the phone. A
+program could so talk to a FIDO key while its owner held it to the
+phone for a login (where being held counts as the user's presence) or
+to a payment card, past the permissions of the programs meant for them.
+
+Those methods (and Tag.Deactivate, IsoDep.Reset) are now for root and
+the group nfc-tags. What nfcd found on a tag, its NDEF records and the
+memory of a Type 2 tag stay open to everyone: such a tag has no
+commands that sign or pay.
+---
+ .../org.sailfishos.nfc.daemon.conf            | 57 +++++++++++++++++++
+ 1 file changed, 57 insertions(+)
+
+diff --git a/plugins/dbus_service/org.sailfishos.nfc.daemon.conf b/plugins/dbus_service/org.sailfishos.nfc.daemon.conf
+index 9fa6ce9..6af901e 100644
+--- a/plugins/dbus_service/org.sailfishos.nfc.daemon.conf
++++ b/plugins/dbus_service/org.sailfishos.nfc.daemon.conf
+@@ -34,5 +34,62 @@
+                send_interface="org.sailfishos.nfc.NDEF"/>
+         <allow send_destination="org.sailfishos.nfc.daemon"
+                send_interface="org.nemomobile.Logger"/>
++        <!-- What speaks with a tag held to the phone past nfcd: its lock, raw frames and
++             APDUs, taking it off the field. For root and the group nfc-tags alone (below):
++             any program could otherwise talk to a FIDO key or a payment card while it is
++             held to the phone. Reading what nfcd found on a tag (NDEF, its kind) and the
++             memory of a Type 2 tag (stickers, never a FIDO key) stays open to everyone. -->
++        <deny send_destination="org.sailfishos.nfc.daemon"
++              send_interface="org.sailfishos.nfc.Tag" send_member="Acquire"/>
++        <deny send_destination="org.sailfishos.nfc.daemon"
++              send_interface="org.sailfishos.nfc.Tag" send_member="Acquire2"/>
++        <deny send_destination="org.sailfishos.nfc.daemon"
++              send_interface="org.sailfishos.nfc.Tag" send_member="Release"/>
++        <deny send_destination="org.sailfishos.nfc.daemon"
++              send_interface="org.sailfishos.nfc.Tag" send_member="Release2"/>
++        <deny send_destination="org.sailfishos.nfc.daemon"
++              send_interface="org.sailfishos.nfc.Tag" send_member="Transceive"/>
++        <deny send_destination="org.sailfishos.nfc.daemon"
++              send_interface="org.sailfishos.nfc.Tag" send_member="Deactivate"/>
++        <deny send_destination="org.sailfishos.nfc.daemon"
++              send_interface="org.sailfishos.nfc.IsoDep" send_member="Transmit"/>
++        <deny send_destination="org.sailfishos.nfc.daemon"
++              send_interface="org.sailfishos.nfc.IsoDep" send_member="Reset"/>
++    </policy>
++    <policy user="root">
++        <allow send_destination="org.sailfishos.nfc.daemon"
++               send_interface="org.sailfishos.nfc.Tag" send_member="Acquire"/>
++        <allow send_destination="org.sailfishos.nfc.daemon"
++               send_interface="org.sailfishos.nfc.Tag" send_member="Acquire2"/>
++        <allow send_destination="org.sailfishos.nfc.daemon"
++               send_interface="org.sailfishos.nfc.Tag" send_member="Release"/>
++        <allow send_destination="org.sailfishos.nfc.daemon"
++               send_interface="org.sailfishos.nfc.Tag" send_member="Release2"/>
++        <allow send_destination="org.sailfishos.nfc.daemon"
++               send_interface="org.sailfishos.nfc.Tag" send_member="Transceive"/>
++        <allow send_destination="org.sailfishos.nfc.daemon"
++               send_interface="org.sailfishos.nfc.Tag" send_member="Deactivate"/>
++        <allow send_destination="org.sailfishos.nfc.daemon"
++               send_interface="org.sailfishos.nfc.IsoDep" send_member="Transmit"/>
++        <allow send_destination="org.sailfishos.nfc.daemon"
++               send_interface="org.sailfishos.nfc.IsoDep" send_member="Reset"/>
++    </policy>
++    <policy group="nfc-tags">
++        <allow send_destination="org.sailfishos.nfc.daemon"
++               send_interface="org.sailfishos.nfc.Tag" send_member="Acquire"/>
++        <allow send_destination="org.sailfishos.nfc.daemon"
++               send_interface="org.sailfishos.nfc.Tag" send_member="Acquire2"/>
++        <allow send_destination="org.sailfishos.nfc.daemon"
++               send_interface="org.sailfishos.nfc.Tag" send_member="Release"/>
++        <allow send_destination="org.sailfishos.nfc.daemon"
++               send_interface="org.sailfishos.nfc.Tag" send_member="Release2"/>
++        <allow send_destination="org.sailfishos.nfc.daemon"
++               send_interface="org.sailfishos.nfc.Tag" send_member="Transceive"/>
++        <allow send_destination="org.sailfishos.nfc.daemon"
++               send_interface="org.sailfishos.nfc.Tag" send_member="Deactivate"/>
++        <allow send_destination="org.sailfishos.nfc.daemon"
++               send_interface="org.sailfishos.nfc.IsoDep" send_member="Transmit"/>
++        <allow send_destination="org.sailfishos.nfc.daemon"
++               send_interface="org.sailfishos.nfc.IsoDep" send_member="Reset"/>
+     </policy>
+ </busconfig>
+-- 
+2.56.1
+

@@ -418,10 +418,10 @@ index 8db4f93..c0403f4 100644
      }
 diff --git a/src/mtk_voice.c b/src/mtk_voice.c
 new file mode 100644
-index 0000000..4803d4d
+index 0000000..464eefd
 --- /dev/null
 +++ b/src/mtk_voice.c
-@@ -0,0 +1,605 @@
+@@ -0,0 +1,651 @@
 +/*
 + * Voice domains per SIM slot (Volla Phone Plinius).
 + *
@@ -444,6 +444,13 @@ index 0000000..4803d4d
 + * The last way left on cannot be switched off; emergency calls are up to the
 + * modem in any case.
 + *
++ * Reading is open to the group radio (org.plinius.Voice.conf). SetEnabled is
++ * root's alone, checked here as well as by the bus: switching LTE and 5G off
++ * is kept across restarts and leaves GSM, which is gone in many networks, so
++ * any app of the user could otherwise silence the phone for good, and an app
++ * could take Wi-Fi calling away. The objects live on a connection of their own,
++ * so oFono's caller policy does not see these calls.
++ *
 + * Copyright (C) 2026 misc-de <misc-de@users.noreply.github.com>
 + *
 + * This program is free software; you can redistribute it and/or modify
@@ -464,6 +471,11 @@ index 0000000..4803d4d
 +#define VOICE_ERROR        "org.plinius.Voice.Error"
 +#define VOICE_STATE_FILE   "/var/lib/ofono/plinius-voice.conf"
 +#define VOICE_CONFIG_FILE  "/etc/ofono/plinius-voice.conf"
++
++/* Who may call SetEnabled: root */
++#define VOICE_ADMIN_UID    0
++/* The bus answers at once; a caller that is gone gets no answer anyway */
++#define VOICE_CALLER_TIMEOUT_MS 2000
 +
 +/* MTK ImsConfig feature ids and networks (as Volla OS' MtkImsConfigImpl
 + * sends them with setMultiFeatureValues) */
@@ -824,6 +836,32 @@ index 0000000..4803d4d
 + * D-Bus
 + *==========================================================================*/
 +
++/* Whether the sender is VOICE_ADMIN_UID, as the bus knows it */
++static
++gboolean
++mtk_voice_caller_allowed(
++    GDBusConnection* connection,
++    const char* sender)
++{
++    GVariant* reply;
++    guint32 uid;
++
++    if (!sender) {
++        return FALSE;
++    }
++    reply = g_dbus_connection_call_sync(connection, "org.freedesktop.DBus",
++        "/org/freedesktop/DBus", "org.freedesktop.DBus",
++        "GetConnectionUnixUser", g_variant_new("(s)", sender),
++        G_VARIANT_TYPE("(u)"), G_DBUS_CALL_FLAGS_NONE,
++        VOICE_CALLER_TIMEOUT_MS, NULL, NULL);
++    if (!reply) {
++        return FALSE;
++    }
++    g_variant_get(reply, "(u)", &uid);
++    g_variant_unref(reply);
++    return uid == VOICE_ADMIN_UID;
++}
++
 +static
 +void
 +mtk_voice_method_call(
@@ -844,6 +882,14 @@ index 0000000..4803d4d
 +    if (g_strcmp0(method_name, "SetEnabled")) {
 +        g_dbus_method_invocation_return_dbus_error(invocation,
 +            VOICE_ERROR ".UnknownMethod", method_name);
++        return;
++    }
++
++    if (!mtk_voice_caller_allowed(connection, sender)) {
++        ofono_warn("voice: SetEnabled refused for %s", sender ? sender : "?");
++        g_dbus_method_invocation_return_error_literal(invocation,
++            G_DBUS_ERROR, G_DBUS_ERROR_ACCESS_DENIED,
++            "Only root may change the voice domains");
 +        return;
 +    }
 +

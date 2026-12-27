@@ -3,7 +3,7 @@
 
 pkgname=pocketarch-phosh
 pkgver=0.59.0
-pkgrel=108
+pkgrel=109
 pkgdesc="Phosh mobile shell with a restart button, NFC, cast and USB switches and settings for the notch, the app overview and the calendar week"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # Debug symbols in a -debug package (ALARM's makepkg.conf has !debug): perf names Phosh's functions
@@ -35,7 +35,8 @@ license=(GPL-3.0-or-later)
 # Dependencies as in ALARM. pocketarch-phoc >= 0.59.0-1: Phosh 0.59 draws the overview's thumbnails
 # through phoc and uses the newer layer-shell-effects protocol; the doze power mode of the
 # always-on display needs our phoc patches too. pocketarch-phoc >= 0.59.0-8: with 0106 the OSK stays
-# on when docked, phoc 0038 keeps it on the phone's panel.
+# on when docked, phoc 0038 keeps it on the phone's panel. pocketarch-phoc >= 0.59.0-48: the camera
+# over the lock screen is named by a pidfd (0144), phoc 0053 knows that request since then.
 depends=(
 	appstream at-spi2-core bash cairo callaudiod dconf evince evolution-data-server feedbackd fribidi gcr
 	gdk-pixbuf2 glib2 glibc gnome-bluetooth-3.0 gnome-desktop gnome-session gnome-shell
@@ -45,7 +46,7 @@ depends=(
 	# pocketarch-gtk3: scrolling the app grid follows the finger, it jumped back and forth by whole rows
 	'pocketarch-gtk3>=1:3.24.52-1'
 	# pocketarch-libhandy 1.8.3-3 draws a held card where the finger is (0076)
-	'pocketarch-libhandy>=1.8.3-3' 'pocketarch-phoc>=0.59.0-8' phosh-osk-provider 'pocketarch-pattern>=0.3' polkit qrcodegen systemd-libs upower wayland xdg-desktop-portal-gtk
+	'pocketarch-libhandy>=1.8.3-3' 'pocketarch-phoc>=0.59.0-48' phosh-osk-provider 'pocketarch-pattern>=0.3' polkit qrcodegen systemd-libs upower wayland xdg-desktop-portal-gtk
 	xdg-desktop-portal-phosh xdg-desktop-portal-wlr
 )
 makedepends=(git glib2-devel meson python-docutils wayland-protocols)
@@ -248,6 +249,7 @@ source=(
 	0182-glance-The-always-on-display-for-a-moment-where-the-panel-can-t-doze.patch
 	0183-keyboard-No-run-dialog-and-only-the-phone-s-own-keys.patch
 	0184-overview-Swiping-an-Android-app-away-ends-it.patch
+	0185-end-session-dialog-No-app-names-and-reasons-while-locked.patch
 	phoc-ini-merge
 )
 sha256sums=('SKIP'
@@ -398,7 +400,7 @@ sha256sums=('SKIP'
 	'e656044a02225b295b1d63791abb15ce67c0dd5725a72bbe0d759c623af55029'
 	'edd23938dddd873642a1e1bc4f4ad621c353241bc629ef6104ca2ef97547ebf5'
 	'dd1f02f5ae249c7f2d7c62a5e35c11b3bde7510ebbab90868f3f62a9f477ed20'
-	'efc0aa804889cd8257820d8d89396cab27516f09553a4ef751acf0fd955567d8'
+	'355782a99ee24537c6cbb79f5dca8a5553ebcd9545a67c902427e79d109d61e8'
 	'cf1c5d9b53cc292873e9ce50148e69158ccdbfc47fbd57371bd1fa1cd2df0946'
 	'4b80f28218d2b853fc45d1f963f7bffe80311ab7f7472d4d1d0e48b123b6fa20'
 	'46452feb96bd8d81273f8a457ba6a769828a29e09b42cbd17ee7265c0fef3d99'
@@ -438,6 +440,7 @@ sha256sums=('SKIP'
 	'2e712b6f499528292f8803eb8ca3274477518178ca5cfb925ba02daef9071a0e'
 	'8c5e8edad189f42befd9dda293851ca7bbf5504b9270e8cb22d8080b2d956e9e'
 	'75459d8764c3011656f57d215f6162788b1b4200f02513e12b7f66b084146855'
+	'32b4fc524c5af6aad9ee70172164711f181d7e8ccea0e24f3fc36b4b89bdd951'
 	'f4ee3592e25f6a41fe0f3042097a060c54a09070dd3f6b55edc1905870af3be6')
 
 prepare() {
@@ -810,7 +813,8 @@ prepare() {
 	# Lock screen: a camera button in the lower right corner of the PIN and pattern page, in the
 	# emergency button's row (org.plinius.display lockscreen-camera). It opens Snapshot over the
 	# lock screen without unlocking (its locked mode, pocketarch-snapshot; pocketarch-phoc 0053 shows
-	# it); without the camera always allowed, the PIN first
+	# it); without the camera always allowed, the PIN first. The program is /usr/bin/snapshot with
+	# an environment of its own, nothing the session set for programs to load
 	patch -d phosh -Np1 -i "$srcdir/0144-lockscreen-A-camera-button-that-opens-the-camera-ove.patch"
 	patch -d phosh -Np1 -i "$srcdir/0145-po-The-lock-screen-s-camera-button-in-every-language.patch"
 	# Quick settings: with a status page open (or many notifications) the content scrolls and only
@@ -915,6 +919,9 @@ prepare() {
 	patch -d phosh -Np1 -i "$srcdir/0183-keyboard-No-run-dialog-and-only-the-phone-s-own-keys.patch"
 	# An Android app whose card is swiped away ends, music included; Android itself stays
 	patch -d phosh -Np1 -i "$srcdir/0184-overview-Swiping-an-Android-app-away-ends-it.patch"
+	# Lock screen: the question before Power Off and Restart names no apps and no reasons, only
+	# that some are busy, and confirms nothing but these two
+	patch -d phosh -Np1 -i "$srcdir/0185-end-session-dialog-No-app-names-and-reasons-while-locked.patch"
 	# German: "WiFi" instead of "WLAN" in Phosh's own translation (msgstr lines only)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' phosh/po/de.po
 }

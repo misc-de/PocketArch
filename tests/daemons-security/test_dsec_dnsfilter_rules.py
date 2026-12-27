@@ -92,6 +92,12 @@ ALLOWED = [f"@@||{name}^" for name in re.findall(
         r"^_allowed=\((.*?)^\)", (PKG / "pocketarch-dnsfilter/pocketarch-dnsfilter.install").read_text(), re.M | re.S).group(1)))]
 
 
+# oFono's MMS context of the SIM card: the MMSC and the proxy
+MMS_CONTEXT = ("mmsctx [('/ril_0/context2', {'Type': <'mms'>, "
+               "'MessageCenter': <'http://mms.provider.test/servlets/mms'>, "
+               "'MessageProxy': <'proxy.provider.test:8080'>})]")
+
+
 @pytest.mark.parametrize("name,app,rules,result", [
     # No rule: blocked, also for an app and for a service of the system
     ("shop.test", None, [], "BLOCKED_UNLISTED -"),
@@ -110,7 +116,15 @@ ALLOWED = [f"@@||{name}^" for name in re.findall(
     ("ping.nolog.pocketarch.eu", None, [], "ALLOWED_SYSTEM -"),
     ("api.beacondb.net", None, [], "ALLOWED_SYSTEM -"),
     ("mms.provider.test", "user/mmsd.service", [], "ALLOWED_SYSTEM -"),
+    ("MMS.Provider.Test.", "user/mmsd.service", [], "ALLOWED_SYSTEM -"),
+    ("proxy.provider.test", "user/mmsd.service", [], "ALLOWED_SYSTEM -"),
+    ("mmsc2.provider.test", "user/mmsd.service", [], "ALLOWED_SYSTEM -"),
     ("mms.provider.test", "app/firefox", [], "BLOCKED_UNLISTED -"),
+    # mmsd's unit name is no key to every name: anyone can start a unit called mmsd.service
+    ("shop.test", "user/mmsd.service", [], "BLOCKED_UNLISTED -"),
+    ("provider.test", "user/mmsd.service", [], "BLOCKED_UNLISTED -"),
+    ("mms.provider.test.evil.test", "user/mmsd.service", [], "BLOCKED_UNLISTED -"),
+    ("evilprovider.test", "user/mmsd.service", [], "BLOCKED_UNLISTED -"),
     # ... which an own rule still blocks, unlike the connectivity check
     ("mms.provider.test", "user/mmsd.service", ["||provider.test^"], "BLOCKED_RULE ||provider.test^"),
     # Updates and GPS assistance: by the rules of pocketarch-dnsfilter.install, so gone with them
@@ -132,7 +146,32 @@ ALLOWED = [f"@@||{name}^" for name in re.findall(
 ])
 def test_only_allowed_names_pass(harness, tmp_path, name, app, rules, result):
     assert decide(harness, tmp_path, name, app, rules,
-                  pre=["only 1", "domain ~home.example"]) == result
+                  pre=["only 1", "domain ~home.example", MMS_CONTEXT]) == result
+
+
+def test_mms_servers_from_the_contexts(harness):
+    ctx = "mmsctx [('/ril_{n}/context{n}', {{'Type': <'{type}'>, 'MessageCenter': <'{mc}'>, 'MessageProxy': <'{px}'>}})]"
+    out = run(harness, "mmsclear",
+              # Proxy as host:port, MMSC as a URL with a port; names in lower case, no trailing dot
+              ctx.format(n=0, type="mms", mc="http://MMS.Carrier.Example.:8002/mms", px="Proxy.Gateway.Example:80"),
+              # Another SIM card: an MMSC of two labels has no domain of its own, addresses need no lookup
+              ctx.format(n=1, type="mms", mc="https://carrier2.example/", px="[2001:db8::1]:8080"),
+              ctx.format(n=2, type="mms", mc="http://192.0.2.1/mms", px="192.0.2.2"),
+              # Contexts of other types, empty and broken values add nothing
+              ctx.format(n=3, type="internet", mc="http://web.example/", px="web-proxy.example"),
+              ctx.format(n=4, type="mms", mc="", px=""),
+              ctx.format(n=5, type="mms", mc="http://", px=":80"),
+              "mmsctx [('/ril_6/context1', {'MessageCenter': <'http://notype.example/'>})]",
+              "mmsserver mms.carrier.example", "mmsserver mmsc.carrier.example",
+              "mmsserver carrier.example", "mmsserver carrier2.example", "mmsserver www.carrier2.example",
+              "mmsserver proxy.gateway.example.", "mmsserver sub.proxy.gateway.example", "mmsclear",
+              "mmsserver mms.carrier.example")
+    assert out[1] == "mms.carrier.example,proxy.gateway.example carrier.example"
+    assert out[2] == "mms.carrier.example,proxy.gateway.example,carrier2.example carrier.example"
+    assert out[3:8] == [out[2]] * 5
+    # Hosts of the MMSC's domain count (mmsd fetches from them too), the domain itself and the
+    # proxy's do not; with nothing known, nothing passes
+    assert out[8:] == ["yes", "yes", "no", "yes", "no", "yes", "no", "ok", "no"]
 
 
 def test_the_lists_have_no_say_in_an_allowlist(harness, tmp_path):

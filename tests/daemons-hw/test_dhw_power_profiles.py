@@ -26,22 +26,37 @@ HARNESS = r"""
 #include <gio/gio.h>
 #include <stdlib.h>
 #include <string.h>
-/* FAKE_UID stands in for the bus's answer about the caller (root cannot be had in a test) */
-static GVariant *fake_call_sync(GDBusConnection *c, const char *dest, const char *path, const char *iface,
-				const char *method, GVariant *params, const GVariantType *reply, GDBusCallFlags flags,
-				int timeout, GCancellable *cancel, GError **error)
+/* FAKE_UID stands in for the bus's answer about the caller (root cannot be had in a test); the
+ * daemon asks without blocking, so the fake answers through a GTask of its own */
+static void fake_call(GDBusConnection *c, const char *dest, const char *path, const char *iface, const char *method,
+		      GVariant *params, const GVariantType *reply, GDBusCallFlags flags, int timeout,
+		      GCancellable *cancel, GAsyncReadyCallback callback, gpointer data)
 {
 	if (!strcmp(method, "GetConnectionUnixUser") && getenv("FAKE_UID")) {
+		GTask *task = g_task_new(c, cancel, callback, data);
+
+		g_task_set_source_tag(task, fake_call);
 		g_variant_unref(g_variant_ref_sink(params));
-		return g_variant_ref_sink(g_variant_new("(u)", (guint32)atoi(getenv("FAKE_UID"))));
+		g_task_return_pointer(task, g_variant_ref_sink(g_variant_new("(u)", (guint32)atoi(getenv("FAKE_UID")))),
+				      (GDestroyNotify)g_variant_unref);
+		g_object_unref(task);
+		return;
 	}
-	return g_dbus_connection_call_sync(c, dest, path, iface, method, params, reply, flags, timeout, cancel, error);
+	g_dbus_connection_call(c, dest, path, iface, method, params, reply, flags, timeout, cancel, callback, data);
 }
-#define g_dbus_connection_call_sync fake_call_sync
+static GVariant *fake_call_finish(GDBusConnection *c, GAsyncResult *result, GError **error)
+{
+	if (g_task_is_valid(result, c) && g_task_get_source_tag(G_TASK(result)) == fake_call)
+		return g_task_propagate_pointer(G_TASK(result), error);
+	return g_dbus_connection_call_finish(c, result, error);
+}
+#define g_dbus_connection_call fake_call
+#define g_dbus_connection_call_finish fake_call_finish
 #define main real_main
 #include "pocketarch-power-profiles.c"
 #undef main
-#undef g_dbus_connection_call_sync
+#undef g_dbus_connection_call
+#undef g_dbus_connection_call_finish
 
 int main(void)
 {
@@ -67,7 +82,8 @@ def built(tmp_path_factory):
         ('"/sys/devices/system/cpu/cpufreq"', f'"{d}/cpufreq"'),
     ])
     return d, build_harness(d, "power_profiles", HARNESS, pkgs=("gio-unix-2.0",),
-                            flags=("-DRETRY_S=1", "-DPROPERTY_TIMEOUT_S=1", "-DDEGRADED_S=1"))
+                            flags=("-DRETRY_S=1", "-DPROPERTY_TIMEOUT_S=1", "-DDEGRADED_S=1",
+                                   "-DMAX_HOLDS=6"))
 
 
 class PropertyService:
@@ -122,11 +138,14 @@ class PropertyService:
 class Polkit:
     def __init__(self, bus):
         self.answer = True
+        # Seconds polkit takes for each answer (its thread waits, the daemon must not)
+        self.delay = 0
         self.service = FakeService(bus, "org.freedesktop.PolicyKit1", "/org/freedesktop/PolicyKit1/Authority",
                                    POLKIT_XML, {"CheckAuthorization": self.check})
 
     def check(self, params):
         from gi.repository import GLib
+        time.sleep(self.delay)
         return GLib.Variant("((bba{ss}))", ((self.answer, False, {}),))
 
     def actions(self):
@@ -212,6 +231,19 @@ class Client:
         from gi.repository import GLib
         return self.call("HoldProfile", GLib.Variant("(sss)", (profile, "Testing", app)), "(u)")[0]
 
+    def hold_async(self, profile, results):
+        """HoldProfile without waiting; its answer (cookie or error message) lands in results"""
+        from gi.repository import Gio, GLib
+
+        def done(conn, res):
+            try:
+                results.append(conn.call_finish(res).unpack()[0])
+            except GLib.Error as e:
+                results.append(e.message)
+
+        self.conn.call(NAME, PATH, NAME, "HoldProfile", GLib.Variant("(sss)", (profile, "Testing", "org.example.App")),
+                       GLib.VariantType("(u)"), Gio.DBusCallFlags.NONE, 10000, None, done)
+
     def release(self, cookie):
         from gi.repository import GLib
         return self.call("ReleaseProfile", GLib.Variant("(u)", (cookie,)))
@@ -249,6 +281,11 @@ def test_without_device_file_power_saver_and_balanced(setup):
     from gi.repository import GLib
     assert "not writable" in dbus_error(bus.call, NAME, PATH, PROPS, "Set",
                                      GLib.Variant("(ssv)", (NAME, "Version", GLib.Variant("s", "1"))))
+    # Set reaches the daemon's own handler (polkit is asked without blocking); a wrong type is
+    # still refused, and nothing is switched
+    assert dbus_error(bus.call, NAME, PATH, PROPS, "Set",
+                      GLib.Variant("(ssv)", (NAME, "ActiveProfile", GLib.Variant("u", 1))))
+    assert get(bus, "ActiveProfile") == "balanced"
     c = Client(bus)
     assert "Cannot hold profile performance" in dbus_error(c.hold, "performance")
     assert "Cannot hold profile balanced" in dbus_error(c.hold, "balanced")
@@ -363,6 +400,142 @@ def test_holds(setup):
     saver.close()
     _code, err, _out = p.stop()
     assert "Hold 1 of org.example.Game (performance): Testing" in err and f"Hold {third} of" in err
+
+
+def test_holds_per_caller_and_in_all_are_limited(setup):
+    d, exe, bus, _s = setup
+    ultra(d)
+    props(setup), polkit(setup)
+    p = start(setup)
+    a, b = Client(bus), Client(bus)
+    cookies = [a.hold("performance") for _i in range(4)]
+    assert "At most 4 holds per caller" in dbus_error(a.hold, "power-saver")
+    # Another caller has holds of its own, up to the limit of all (6 in this build)
+    b.hold("performance")
+    b.hold("performance")
+    assert "At most 6 holds" in dbus_error(b.hold, "performance")
+    assert len(get(bus, "ActiveProfileHolds")) == 6
+    # A released hold makes room again
+    a.release(cookies[0])
+    b.hold("power-saver")
+    assert get(bus, "ActiveProfile") == "power-saver"
+    # A caller that leaves the bus takes its holds along
+    a.close()
+    poll(lambda: len(get(bus, "ActiveProfileHolds")) == 3, what="holds of the gone caller end")
+    b.close()
+    poll(lambda: get(bus, "ActiveProfileHolds") == [], what="all holds end")
+    _code, err, _out = p.stop()
+    assert err.count("ended") == 7
+
+
+def signals(conn):
+    """Counts and contents of the PropertiesChanged signals conn's bus carries, newest last"""
+    from gi.repository import Gio
+    seen = []
+    conn.signal_subscribe(NAME, PROPS, "PropertiesChanged", PATH, None, Gio.DBusSignalFlags.NONE,
+                          lambda *a: seen.append(a[5].unpack()[1]))
+    return seen
+
+
+def test_changes_of_the_holds_are_announced_together_and_short(setup):
+    d, exe, bus, _s = setup
+    ultra(d)
+    props(setup), polkit(setup)
+    p = start(setup)
+    watcher, c = Client(bus), Client(bus)
+    seen = signals(watcher.conn)
+    get(bus, "ActiveProfile")
+    for _i in range(20):
+        c.release(c.hold("performance"))
+    # The reason and the name of an app do not swell what everyone gets with each change
+    from gi.repository import GLib
+    c.call("HoldProfile", GLib.Variant("(sss)", ("performance", "\u00e4" * 100000, "x" * 100000)), "(u)")
+    watcher.pump(lambda: any(len(s.get("ActiveProfileHolds", [])) == 1 and
+                             s["ActiveProfileHolds"][0]["Reason"] == "\u00e4" * 200 for s in seen), "the last hold")
+    lists = [s for s in seen if "ActiveProfileHolds" in s]
+    # 41 changes of the list: far fewer announcements; the active profile's own ones come at once
+    assert len(lists) < 20
+    assert all(set(s) == {"ActiveProfileHolds"} for s in lists)
+    assert {"ActiveProfile": "performance"} in seen
+    (hold,) = get(bus, "ActiveProfileHolds")
+    assert hold["ApplicationId"] == "x" * 200 and hold["Reason"] == "\u00e4" * 200
+    p.stop()
+
+
+def test_picks_waiting_for_polkit_are_limited_per_caller(setup):
+    from gi.repository import Gio, GLib
+    d, exe, bus, _s = setup
+    ultra(d)
+    props(setup)
+    pk = polkit(setup)
+    pk.delay = 0.3
+    p = start(setup)
+    c, results = Client(bus), []
+
+    def done(conn, res):
+        try:
+            conn.call_finish(res)
+            results.append("ok")
+        except GLib.Error as e:
+            results.append(e.message)
+
+    for _i in range(6):
+        c.conn.call(NAME, PATH, PROPS, "Set",
+                    GLib.Variant("(ssv)", (NAME, "ActiveProfile", GLib.Variant("s", "performance"))),
+                    None, Gio.DBusCallFlags.NONE, 10000, None, done)
+    c.pump(lambda: len(results) == 6, "the answers")
+    assert sorted(results) == ["GDBus.Error:org.freedesktop.DBus.Error.LimitsExceeded: Too many changes at once"] * 2 \
+        + ["ok"] * 4
+    assert get(bus, "ActiveProfile") == "performance"
+    # Someone else's pick is not held up by them, and none of them stays counted
+    set_profile(bus, "balanced")
+    c.hold("performance")
+    p.stop()
+
+
+def test_polkit_does_not_block_the_service(setup):
+    d, exe, bus, _s = setup
+    ultra(d)
+    props(setup)
+    pk = polkit(setup)
+    pk.delay = 1.0
+    p = start(setup)
+    c = Client(bus)
+    results = []
+    # Five at once from one caller: those waiting for polkit count, the fifth is refused at once
+    for _i in range(5):
+        c.hold_async("performance", results)
+    c.pump(lambda: len(results) >= 1, "the refusal")
+    assert results == ["GDBus.Error:org.freedesktop.DBus.Error.LimitsExceeded: At most 4 holds per caller"]
+    # While polkit thinks, the service answers others at once
+    t = time.monotonic()
+    assert get(bus, "ActiveProfile") == "balanced"
+    assert time.monotonic() - t < 0.5
+    c.pump(lambda: len(results) == 5, "the holds")
+    assert sorted(r for r in results if isinstance(r, int)) == [1, 2, 3, 4]
+    assert get(bus, "ActiveProfile") == "performance"
+    c.close()
+    p.stop()
+
+
+def test_hold_of_a_caller_gone_while_polkit_thinks(setup):
+    d, exe, bus, _s = setup
+    ultra(d)
+    service = props(setup)
+    pk = polkit(setup)
+    pk.delay = 0.5
+    p = start(setup)
+    c = Client(bus)
+    c.hold_async("performance", [])
+    c.conn.flush_sync(None)
+    c.close()
+    # The hold comes after its caller left: it ends at once
+    p.wait_for("Hold 1 of org.example.App (performance): Testing")
+    p.wait_for("Hold 1 of org.example.App (performance) ended")
+    poll(lambda: get(bus, "ActiveProfile") == "balanced" and get(bus, "ActiveProfileHolds") == [],
+         what="no hold left")
+    p.stop()
+    assert service.sets[-1] == ("vendor.thermal.mode", "")
 
 
 def test_a_hold_does_not_change_the_kept_choice(setup):

@@ -1,8 +1,9 @@
 # plinius-vdec, the plugin's side of the MDP (mdp-client.c) where
 # tests/daemons-security/test_dsec_vdec.py does not reach: the socket the plugin uses without
 # PLINIUS_VDEC_MDP_SOCKET (the system's, here a copy of mdp-proto.h names one in tmp), a daemon
-# that went away before the request, and a buffer that is no open fd. The daemon is a small
-# fake server in the test that records what arrives.
+# that went away before the request, one that let go of the connection (made again once), and a
+# buffer that is no open fd. The daemon is a small fake server in the test that records what
+# arrives.
 
 import array
 import os
@@ -66,20 +67,31 @@ def client(tmp_path_factory):
 
 
 class Server:
-    """Accepts one connection; answers ok, or closes at once with close_at_once"""
+    """Accepts one connection; answers ok, or closes at once with close_at_once. With gone it
+    stops listening as well (a daemon that went away); with again it takes one more connection
+    after that first one and answers on it (a daemon that let go of an idle connection)."""
 
-    def __init__(self, path, close_at_once=False):
+    def __init__(self, path, close_at_once=False, gone=False, again=False):
         if path.exists():
             path.unlink()
         self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
         self.sock.bind(str(path))
         self.sock.listen(1)
         self.requests = []
-        self.thread = threading.Thread(target=self.serve, args=(close_at_once,))
+        self.connections = 0
+        self.thread = threading.Thread(target=self.run, args=(close_at_once, gone, again))
         self.thread.start()
+
+    def run(self, close_at_once, gone, again):
+        self.serve(close_at_once)
+        if gone:
+            self.sock.close()
+        elif again:
+            self.serve(False)
 
     def serve(self, close_at_once):
         conn, _ = self.sock.accept()
+        self.connections += 1
         with conn:
             if close_at_once:
                 return
@@ -131,13 +143,29 @@ def test_without_a_socket_named_the_systems_is_used(client, tmp_path, env):
 def test_a_daemon_gone_before_the_request(client, tmp_path):
     exe, _ = client
     path = tmp_path / "gone.socket"
-    srv = Server(path, close_at_once=True)
+    srv = Server(path, close_at_once=True, gone=True)
     src, dst = files(tmp_path)
     try:
         out = call(exe, src, 32, 32, 16, dst, 32, 300, PLINIUS_VDEC_MDP_SOCKET=path)
     finally:
         srv.close()
     assert out == "error MDP service: Broken pipe"
+
+
+def test_a_connection_let_go_is_made_again(client, tmp_path):
+    """The daemon let go of the connection while the decoder was idle (all its places taken):
+    the request goes over a new one."""
+    exe, _ = client
+    path = tmp_path / "again.socket"
+    srv = Server(path, close_at_once=True, again=True)
+    src, dst = files(tmp_path)
+    try:
+        out = call(exe, src, 32, 32, 16, dst, 32, 300, PLINIUS_VDEC_MDP_SOCKET=path)
+    finally:
+        srv.close()
+    assert out == "ok"
+    assert srv.connections == 2
+    assert srv.requests == [((MAGIC, 32, 32, 16, 32), ["src", "dst"])]
 
 
 def test_a_buffer_that_is_no_fd(client, tmp_path):

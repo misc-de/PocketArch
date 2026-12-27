@@ -2,3 +2,7 @@ u nfc - "NFC daemon"
 # Sailfish OS lets the group "privileged" switch NFC (nfcd's built-in access policy); the phone's
 # user is added to it when the image is made (image/mkimage.sh)
 g privileged - -
+# May lock a tag held to the phone and exchange raw frames and APDUs with it (patch 0001): the
+# users of programs that speak with a tag themselves, such as the FIDO bridge
+# (pocketarch-fido-nfc). No person's account is in it: every program of the account would be too.
+g nfc-tags - -

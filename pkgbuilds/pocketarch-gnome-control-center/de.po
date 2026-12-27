@@ -2385,6 +2385,10 @@ msgstr "Aktualisieren angehalten"
 msgid "The update server's package list does not match its signed state. Nothing was installed. Try again later; if it stays like this, the server may not be trustworthy."
 msgstr "Die Paketliste des Update-Servers passt nicht zu seinem signierten Stand. Es wurde nichts installiert. Versuche es später noch einmal. Bleibt es so, ist dem Server womöglich nicht zu trauen."
 
+#: cc-plinius-software.c
+msgid "The update server gave no proof of how current its updates are. No system updates were installed. The phone checks again by itself and tells you when there are updates it can install."
+msgstr "Der Update-Server hat nicht nachgewiesen, wie aktuell seine Updates sind. Es wurden keine Systemupdates installiert. Das Telefon prüft von selbst erneut und meldet sich, sobald es Updates installieren kann."
+
 #: cc-plinius-software.c:2861
 msgid "Updating the system"
 msgstr "System wird aktualisiert"
@@ -5812,8 +5816,8 @@ msgstr "Bei jedem Start ein neues"
 msgid "Anyone nearby can listen"
 msgstr "Jeder in der Nähe kann mithören"
 
-msgid "Everyone nearby with an Auracast receiver can listen to what the phone plays. Sharing ends after five minutes without sound and when Bluetooth goes off."
-msgstr "Alle in der Nähe mit einem Auracast-Empfänger können hören, was das Telefon abspielt. Das Teilen endet nach fünf Minuten ohne Ton und wenn Bluetooth ausgeht."
+msgid "Everyone nearby with an Auracast receiver can listen to what the phone plays. Sharing ends after five minutes without sound and when Bluetooth goes off. Bluetooth devices disconnect for a moment when it starts."
+msgstr "Alle in der Nähe mit einem Auracast-Empfänger können hören, was das Telefon abspielt. Das Teilen endet nach fünf Minuten ohne Ton und wenn Bluetooth ausgeht. Beim Start trennen sich Bluetooth-Geräte kurz."
 
 msgid "For Auracast earbuds, hearing aids and speakers"
 msgstr "Für Auracast-Ohrhörer, -Hörgeräte und -Lautsprecher"
@@ -6194,6 +6198,10 @@ msgstr "Secure Shell"
 #: cc-plinius-security.c
 msgid "Phone Shell"
 msgstr "Telefonoberfläche"
+
+#: cc-plinius-security.c
+msgid "Questions from Apps"
+msgstr "Fragen von Apps"
 
 #: cc-plinius-security.c
 msgid "Assistant Conversations"

@@ -7,6 +7,12 @@
  * last client left. Each connection gets a DpBlitStream of its own, created on its first
  * request; requests are served one at a time (one conversion takes about 3 ms).
  *
+ * Any program may connect, so no client may hold up the others: the connections are non-blocking,
+ * an answer that does not fit into the client's socket at once (a client that sends without
+ * reading) ends its connection, and so does a request that is refused. With all MAX_CLIENTS
+ * places taken, a new connection takes the place of the one idle the longest of the program that
+ * holds the most; the plugin connects again when it finds its connection gone (mdp-client.c).
+ *
  * What a client can make the MDP do is limited to converting between two dma-bufs it sends:
  * both must be dma-bufs, both large enough for the picture asked for (sizes from the buffers
  * themselves, not from the client), the picture within PV_MDP_MIN_SIZE..PV_MDP_MAX_SIZE.
@@ -41,6 +47,8 @@
 typedef struct {
 	int fd; /* -1: free */
 	PvMdp *mdp;
+	struct ucred peer; /* the program that connected */
+	gint64 used; /* connected or last asked, monotonic µs */
 } Client;
 
 static Client clients[MAX_CLIENTS];
@@ -64,9 +72,10 @@ static long long dmabuf_size(int fd)
 	return size < 0 ? -1 : (long long)size;
 }
 
-static void reply(int fd, gboolean ok, const char *fmt, ...) G_GNUC_PRINTF(3, 4);
+static gboolean reply(int fd, gboolean ok, const char *fmt, ...) G_GNUC_PRINTF(3, 4);
 
-static void reply(int fd, gboolean ok, const char *fmt, ...)
+/* FALSE if the answer could not go out at once: the connection is closed then */
+static gboolean reply(int fd, gboolean ok, const char *fmt, ...)
 {
 	PvMdpReply r = { .ok = ok };
 	va_list args;
@@ -76,11 +85,15 @@ static void reply(int fd, gboolean ok, const char *fmt, ...)
 		vsnprintf(r.message, sizeof r.message, fmt, args);
 		va_end(args);
 	}
-	if (send(fd, &r, sizeof r, MSG_NOSIGNAL) < 0)
+	if (send(fd, &r, sizeof r, MSG_NOSIGNAL | MSG_DONTWAIT) < 0) {
 		g_debug("reply: %s", g_strerror(errno));
+		return FALSE;
+	}
+	return TRUE;
 }
 
-/* Checks one request and converts. FALSE: the connection is closed (malformed message). */
+/* Checks one request and converts. FALSE: the connection is closed (a malformed or refused
+ * request, an answer that could not be sent). */
 static gboolean serve(Client *c)
 {
 	PvMdpRequest req;
@@ -94,9 +107,10 @@ static gboolean serve(Client *c)
 	gboolean keep = TRUE;
 	ssize_t n;
 
-	n = recvmsg(c->fd, &msg, MSG_CMSG_CLOEXEC);
+	n = recvmsg(c->fd, &msg, MSG_CMSG_CLOEXEC | MSG_DONTWAIT);
 	if (n <= 0)
 		return FALSE;
+	c->used = g_get_monotonic_time();
 	for (struct cmsghdr *cm = CMSG_FIRSTHDR(&msg); cm; cm = CMSG_NXTHDR(&msg, cm)) {
 		if (cm->cmsg_level != SOL_SOCKET || cm->cmsg_type != SCM_RIGHTS)
 			continue;
@@ -117,6 +131,9 @@ static gboolean serve(Client *c)
 		keep = FALSE;
 		goto out;
 	}
+	/* Refused from here on: answered, then the connection ends (the plugin gives up on a refused
+	 * picture anyway) */
+	keep = FALSE;
 
 	if (req.width < PV_MDP_MIN_SIZE || req.width > PV_MDP_MAX_SIZE || req.width % 2 ||
 	    req.height < PV_MDP_MIN_SIZE || req.height > PV_MDP_MAX_SIZE || req.height % 2 ||
@@ -139,21 +156,22 @@ static gboolean serve(Client *c)
 		goto out;
 	}
 
+	/* A request that passed: the MDP's own failures leave the connection open */
 	if (fake) {
-		reply(c->fd, TRUE, NULL);
+		keep = reply(c->fd, TRUE, NULL);
 		goto out;
 	}
 
 	if (!c->mdp && !(c->mdp = pv_mdp_new(&error))) {
-		reply(c->fd, FALSE, "%s", error->message);
+		keep = reply(c->fd, FALSE, "%s", error->message);
 		goto out;
 	}
 	/* The checked size, never more than the buffer holds */
 	if (pv_mdp_hyfbc_to_nv12(c->mdp, fds[0], (guint)MIN(src, (long long)G_MAXUINT),
 		req.coded_width, req.width, req.height, fds[1], req.dst_pitch, &error))
-		reply(c->fd, TRUE, NULL);
+		keep = reply(c->fd, TRUE, NULL);
 	else
-		reply(c->fd, FALSE, "%s", error->message);
+		keep = reply(c->fd, FALSE, "%s", error->message);
 
 out:
 	for (int i = 0; i < 2; i++)
@@ -169,6 +187,38 @@ static void drop(Client *c)
 		pv_mdp_free(c->mdp);
 	c->fd = -1;
 	c->mdp = NULL;
+}
+
+/* The place for a new connection of @peer: a free one, else one let go. Of the user holding the
+ * most and of its program holding the most, both with the new connection counted, the one idle
+ * the longest goes: a program that takes many places loses its own, not those of the others. */
+static Client *place(const struct ucred *peer)
+{
+	Client *goes = NULL;
+	int most_user = 0, most_program = 0;
+
+	for (int i = 0; i < MAX_CLIENTS; i++) {
+		Client *c = &clients[i];
+		int user = c->peer.uid == peer->uid, program = c->peer.pid == peer->pid;
+
+		if (c->fd < 0)
+			return c;
+		for (int j = 0; j < MAX_CLIENTS && clients[j].fd >= 0; j++) {
+			user += clients[j].peer.uid == c->peer.uid;
+			program += clients[j].peer.pid == c->peer.pid;
+		}
+		if (!goes || user > most_user ||
+		    (user == most_user && (program > most_program ||
+		     (program == most_program && c->used < goes->used)))) {
+			goes = c;
+			most_user = user;
+			most_program = program;
+		}
+	}
+	g_debug("all %d places taken: letting go of an idle connection of process %d",
+		MAX_CLIENTS, (int)goes->peer.pid);
+	drop(goes);
+	return goes;
 }
 
 static int listen_on(const char *path)
@@ -237,7 +287,8 @@ int main(int argc, char **argv)
 		Client *polled[MAX_CLIENTS + 1];
 		int n = 0, active = 0, r;
 
-		/* No new connection while all slots are taken: it waits in the backlog */
+		/* The listening socket last: requests already there are served before a new connection
+		 * may take the place of an idle one */
 		for (int i = 0; i < MAX_CLIENTS; i++) {
 			if (clients[i].fd < 0)
 				continue;
@@ -245,10 +296,8 @@ int main(int argc, char **argv)
 			polled[n++] = &clients[i];
 			active++;
 		}
-		if (active < MAX_CLIENTS) {
-			pfds[n] = (struct pollfd){ .fd = listen_fd, .events = POLLIN };
-			polled[n++] = NULL;
-		}
+		pfds[n] = (struct pollfd){ .fd = listen_fd, .events = POLLIN };
+		polled[n++] = NULL;
 
 		r = poll(pfds, n, active || listen_path ? -1 : IDLE_EXIT * 1000);
 		if (r == 0)
@@ -263,17 +312,16 @@ int main(int argc, char **argv)
 			if (!pfds[i].revents)
 				continue;
 			if (!polled[i]) {
-				int fd = accept4(listen_fd, NULL, NULL, SOCK_CLOEXEC);
+				int fd = accept4(listen_fd, NULL, NULL, SOCK_CLOEXEC | SOCK_NONBLOCK);
 				if (fd < 0)
 					continue;
-				for (int j = 0; j < MAX_CLIENTS; j++)
-					if (clients[j].fd < 0) {
-						clients[j].fd = fd;
-						fd = -1;
-						break;
-					}
-				if (fd >= 0)
-					close(fd);
+				struct ucred peer = { .uid = (uid_t)-1 };
+				socklen_t len = sizeof peer;
+				getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &peer, &len);
+				Client *c = place(&peer);
+				c->fd = fd;
+				c->peer = peer;
+				c->used = g_get_monotonic_time();
 			} else if ((pfds[i].revents & (POLLHUP | POLLERR)) && !(pfds[i].revents & POLLIN)) {
 				drop(polled[i]);
 			} else if (!serve(polled[i])) {

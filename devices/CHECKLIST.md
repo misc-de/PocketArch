@@ -137,6 +137,11 @@ before everything else a phone gets.
   root without `CAP_DAC_OVERRIDE` and cannot write them. An rc on
   `property:sys.boot_completed=1` gives them back to root (`halium-sysfs-perms.rc`,
   `halium-powershare.rc`).
+- **Sockets of the container:** programs outside reach only those `pocketarch-android-sockets`
+  shares, and set only the Android properties it names. A HAL library that runs outside the
+  container (audio, camera) and needs another one: `strings` for `/dev/socket`, and the refused
+  properties in the journal of that service. **Seen:** MediaTek's audio HAL keeps its state in
+  properties; Motorola's radio HAL waits for `cutback`.
 - **Vendor HALs that compete with our services:** their rc replaced by one without the service
   (Plinius and Ultra: powershare).
 - **Directories and lists vendor daemons wait for:** Ultra: `/data/vendor/qcc` for XTRA, the

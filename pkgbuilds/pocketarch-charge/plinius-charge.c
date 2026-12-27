@@ -19,6 +19,11 @@
 //
 // When the service stops, charging is allowed again, so a stopped or crashed service never
 // leaves the battery without charge (Restart=on-failure brings the limit back).
+//
+// Everyone may read the options. A change needs root or polkit's org.plinius.charge.set (the user
+// of the active session, without a question): another account or a system service would otherwise
+// drain the battery through the coil or switch the limit off for good. The bus and polkit are
+// asked without blocking.
 #include <errno.h>
 #include <fcntl.h>
 #include <gio/gio.h>
@@ -56,6 +61,10 @@ static const struct charger chargers[] = {
 	 "/sys/devices/platform/soc/11e00000.i2c/i2c-3/3-002b/enabletx", FALSE},
 	{QCOM_CHARGER "/force_charging_disable", FALSE, NULL, QCOM_CHARGER "/tx_mode", TRUE},
 };
+
+#define POLKIT_SET "org.plinius.charge.set"
+/* How long an answer of the bus or polkit may take */
+#define CALL_TIMEOUT_MS 5000
 
 /* Same levels as UPower's default charge thresholds */
 #define LIMIT_STOP 80
@@ -373,6 +382,7 @@ static void emit_changed(const char *property, GVariant *value)
 				      NULL);
 }
 
+/* A change, once allowed (set_authorized) */
 static gboolean on_set_property(GDBusConnection *bus, const char *sender, const char *path, const char *iface,
 				const char *property, GVariant *value, GError **error, gpointer user_data)
 {
@@ -409,7 +419,77 @@ static gboolean on_set_property(GDBusConnection *bus, const char *sender, const 
 	return TRUE;
 }
 
-static const GDBusInterfaceVTable vtable = {NULL, on_get_property, on_set_property, {0}};
+/* ---- Who may change the options ---- */
+
+static void set_authorized(GDBusMethodInvocation *invocation, gboolean allowed)
+{
+	GError *error = NULL;
+	const char *property;
+	g_autoptr(GVariant) value = NULL;
+
+	if (!allowed) {
+		g_dbus_method_invocation_return_error(invocation, G_DBUS_ERROR, G_DBUS_ERROR_ACCESS_DENIED,
+						      "Not allowed to change the charging options");
+		return;
+	}
+	g_variant_get(g_dbus_method_invocation_get_parameters(invocation), "(&s&sv)", NULL, &property, &value);
+	if (on_set_property(NULL, NULL, NULL, NULL, property, value, &error, NULL))
+		g_dbus_method_invocation_return_value(invocation, NULL);
+	else
+		g_dbus_method_invocation_return_gerror(invocation, error);
+	g_clear_error(&error);
+}
+
+static void on_polkit_answer(GObject *source, GAsyncResult *result, gpointer data)
+{
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GVariant) reply = g_dbus_connection_call_finish(G_DBUS_CONNECTION(source), result, &error);
+	gboolean yes = FALSE, challenge = FALSE;
+
+	if (reply)
+		g_variant_get(reply, "((bb@a{ss}))", &yes, &challenge, NULL);
+	else
+		g_warning("polkit: %s", error->message);
+	set_authorized(data, yes);
+}
+
+/* root may; everyone else as polkit says, without asking */
+static void on_caller_uid(GObject *source, GAsyncResult *result, gpointer data)
+{
+	GDBusMethodInvocation *invocation = data;
+	g_autoptr(GVariant) reply = g_dbus_connection_call_finish(G_DBUS_CONNECTION(source), result, NULL);
+	GVariantBuilder subject;
+	guint uid = G_MAXUINT;
+
+	if (reply)
+		g_variant_get(reply, "(u)", &uid);
+	if (uid == 0) {
+		set_authorized(invocation, TRUE);
+		return;
+	}
+	g_variant_builder_init(&subject, G_VARIANT_TYPE("a{sv}"));
+	g_variant_builder_add(&subject, "{sv}", "name",
+			      g_variant_new_string(g_dbus_method_invocation_get_sender(invocation)));
+	g_dbus_connection_call(G_DBUS_CONNECTION(source), "org.freedesktop.PolicyKit1",
+			       "/org/freedesktop/PolicyKit1/Authority", "org.freedesktop.PolicyKit1.Authority",
+			       "CheckAuthorization",
+			       g_variant_new("((sa{sv})sa{ss}us)", "system-bus-name", &subject, POLKIT_SET, NULL, 0, ""),
+			       G_VARIANT_TYPE("((bba{ss}))"), G_DBUS_CALL_FLAGS_NONE, CALL_TIMEOUT_MS, NULL,
+			       on_polkit_answer, invocation);
+}
+
+/* Properties.Set comes here (no set_property in the vtable), so the answer can wait for polkit;
+ * GDBus has refused read-only properties and wrong types already */
+static void on_method_call(GDBusConnection *bus, const char *sender, const char *path, const char *iface,
+			   const char *method, GVariant *parameters, GDBusMethodInvocation *invocation,
+			   gpointer user_data)
+{
+	g_dbus_connection_call(bus, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+			       "GetConnectionUnixUser", g_variant_new("(s)", sender), G_VARIANT_TYPE("(u)"),
+			       G_DBUS_CALL_FLAGS_NONE, CALL_TIMEOUT_MS, NULL, on_caller_uid, invocation);
+}
+
+static const GDBusInterfaceVTable vtable = {on_method_call, on_get_property, NULL, {0}};
 
 static void on_bus_acquired(GDBusConnection *bus, const char *name, gpointer user_data)
 {

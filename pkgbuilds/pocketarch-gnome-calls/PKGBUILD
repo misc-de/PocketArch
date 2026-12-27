@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-gnome-calls
 pkgver=51.1
-pkgrel=22
+pkgrel=23
 pkgdesc="GNOME Calls that doesn't lose an emergency call, dials through the SIM slot with a SIM, dials for no other program, answers in green, names the network a call runs on and encrypts calls between PocketArch phones, with symbols to compare"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview and tests
 url="https://gitlab.gnome.org/GNOME/calls"
@@ -50,9 +50,9 @@ sha256sums=('SKIP'
             '4ba73dda95d2ac7cfe70b87e53923141615a37d282621122feaff227e094094d'
             '976a64b2494204cbebb97b32e28c33600e8eef63f4d75eca26270a481e9a51fe'
             'f8f23ab0c2404a0dab34c4c5e055ef4ea829d938ff65dc5fbc7da2835da6a1f5'
-            '96acdd75be8af963c0cb42a9cbdccea922dee634b41918e558e24768b1294d77'
+            '0e3d334ad578dce0d73c67749c8320c1841a0c4a5e24ebb46b89bc233c00dea0'
             '87552bc6fc0db9e327d569278a7782afdfa254471ef085b697b024d0dc3ded0f'
-            '16a2de5ce9882dff96d3b3fa5e35a4dcdec20b4c2171836b011ee89d6fd50b5c')
+            'f9a32073f58f87bf17a6f1dfa2868328b231d0a1b8e0669ded6e789ed51d86f1')
 
 prepare() {
 	# With another call up an emergency call was dropped without a word, success was reported

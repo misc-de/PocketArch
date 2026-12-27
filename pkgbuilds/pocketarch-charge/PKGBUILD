@@ -2,20 +2,22 @@
 
 pkgname=pocketarch-charge
 pkgver=0.3
-pkgrel=2
+pkgrel=3
 pkgdesc="Battery charging options: stop at 80 %, fast charging, reverse wireless charging (Volla Phone Plinius, Motorola Edge 50 Ultra)"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 license=(MIT)
-depends=(glib2)
+depends=(glib2 polkit)
 # Named plinius-charge before: pocketarch-transition brings phones over
 conflicts+=('plinius-charge<1:0')
 source=(plinius-charge.c
 	plinius-charge.service
 	org.plinius.Charge.conf
+	org.plinius.charge.policy
 	LICENSE)
-sha256sums=('b807ce43c498264a9b3ff0978392874645924a3961dc057b40eb0ae97d7940ef'
+sha256sums=('4954816a288a8565ab413d979258af56edd06e14fe82fcd23ccfd606d4b1a1eb'
 	'03e82b693c896ebe42a44cde8bae2ce7f828872ae0847ea2530f0dc1c44ae1a5'
-	'a690095c292506baae98b228c37c8d4cc0d68414ed37b2961c4e092a443547cf'
+	'ab61f7563a5cc5d485d7f3e057e8fb1f69029994b5f873d3ec733034ba522423'
+	'437e635b92fe46be2fc5a381f22dd0b0784f3050567d7531cfcab32c7d2049c4'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 build() {
@@ -32,5 +34,6 @@ package() {
 	install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
 	ln -s ../plinius-charge.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
 	install -Dm644 org.plinius.Charge.conf -t "$pkgdir/usr/share/dbus-1/system.d"
+	install -Dm644 org.plinius.charge.policy -t "$pkgdir/usr/share/polkit-1/actions"
 	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
 }

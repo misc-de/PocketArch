@@ -151,7 +151,7 @@ Reads the image with `debugfs`, mounts nothing and changes nothing. It fails whe
 - **something only Volla and MediaTek may pass on is there:** `vendor.img` or `vendor_dlkm.img`;
 - **something a phone needs is missing:** the first-start PIN prompt (`pocketarch-greeter`),
   `vendor.sha256` naming both files as pinned and room for them, `[pocketarch]` signed and over
-  https, no `[aur]`, `pocketarch-keyring`, `android-rootfs.img`, `system_dlkm.img` and UT's
+  https, only https mirrors, no `[aur]`, `pocketarch-keyring`, `android-rootfs.img`, `system_dlkm.img` and UT's
   `init_boot.img` as pinned, UT's `vendor_boot.img`, both boot images with the password prompt,
   exactly one release of `plinius-kernel` whose kernel is `zImage` and is inside `boot.img` with a
   valid AVB hash descriptor, an older `plinius-kernel` kept as the fallback, `initrd.cpio.gz`, and
@@ -193,23 +193,45 @@ the test. About 6 to 10 minutes; result in `build/image-test/<image>/report.txt`
 ```
 tools/downloads.sh image IMAGE.img [VERSION]   # check, boot test, pack, latest.json
 tools/downloads.sh app FILE...                 # PocketArch Installer: Flatpaks and the archive
+tools/downloads.sh sign                        # sign every latest.json and app.json anew
 DOWNLOAD_TARGET=user@host:/path tools/downloads.sh upload [images|app]
 ```
 
 - **image:** runs both checks (`IMAGE_BOOT_TEST=off` leaves the boot test out and says so), packs
   with zstd (level 15, no `--long`, so Python's zstd unpacks it) and writes the `latest.json` of
-  the phone the image names, with `version` (the date unless given), `url`, `size` and `sha256`,
+  the phone the image names, with `version` (the date unless given), `url`, `size`, `sha256`,
+  `device` (the codename) and `signed` (when it was signed), its signature `latest.json.sig`,
   plus a `.sha256` file: the Plinius's `images/latest.json`, where every PocketArch Installer looks,
   another phone's `images/<codename>/latest.json` with its images beside it (PocketArch Installer
   0.56 on). The name must follow PocketArch Installer's rule (letters, digits, `.`, `_`, `-`, ending
   in `.img.zst`). Per phone the new image and the one before stay, older ones leave.
 - **app:** the Flatpaks (x86_64, aarch64) and the archive of PocketArch Installer under the names the web
-  page links, each with a `.sha256`; for the archive `app.json`, pointing at a copy named with its
+  page links, each with a `.sha256`; for the archive `app.json` and `app.json.sig`, pointing at a copy named with its
   version that no later release overwrites.
+- **sign:** signs every `latest.json` and the `app.json` anew with the time of now. PocketArch
+  Installer takes no `latest.json` signed more than 180 days ago: when no new image comes, sign and
+  upload at least every 150 days.
 - **upload:** phone by phone, images first, `latest.json` after them, so it never names an image
   not there yet; then the images it no longer names leave. A phone not prepared here is left alone
   on the server. It reads every phone's `latest.json` on the server first and stops before sending
-  anything when one names a newer image than the local one.
+  anything when one names a newer image than the local one, and nothing goes up without a good
+  signature.
+
+The signatures are made with the repository's key ([packaging.md](packaging.md#signing)), which is not
+on the web server: whoever takes the server over can offer neither an image of their own nor another
+phone's or an old one as the newest.
+
+To check a downloaded image by hand (`plinius.gpg` is in this repository under
+`pkgbuilds/pocketarch-keyring/`; take it from there, not from the download server):
+
+```
+gpg --dearmor < plinius.gpg > pocketarch-key.gpg
+gpgv --keyring ./pocketarch-key.gpg latest.json.sig latest.json   # "Good signature"
+sha256sum plinius-arch-<date>.img.zst                             # the "sha256" in latest.json
+```
+
+`latest.json` and its signature are at `https://dl.pocketarch.eu/images/` (the Edge 50 Ultra's at
+`images/ctwo/`); `device` in it must be your phone's codename.
 
 `DOWNLOAD_URL` (default `https://dl.pocketarch.eu`, https only) is where `latest.json` points.
 Everything is put together in `build/downloads/` first, as the server will have it.
@@ -221,7 +243,10 @@ PocketArch Installer is a separate app with a repository of its own
 
 - It finds the newest image through `images/latest.json` on the web server (another phone's
   through `images/<codename>/latest.json`, from 0.56 on), which names its size and SHA-256, and
-  takes only an image from that same server.
+  takes only an image from that same server. It has the repository's public key built in and stops
+  when the signature is missing or wrong, when the file is for another phone, was signed more than
+  180 days ago, or names an older image than one it has seen on this PC. An image file chosen by
+  hand is not checked against a signature.
 - It reads the top level of `/usr/share/plinius-boot/`: the three boot images for the phone's own
   storage, `zImage` and `initrd.cpio.gz` for a boot entry on the memory card. A card installation
   gets an entry that names only its data partition (`datapart=`).

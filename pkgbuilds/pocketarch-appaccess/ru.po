@@ -110,3 +110,23 @@ msgstr "%s: отправка запроса %s в вашу мобильную с
 #, c-format
 msgid "%s tried to call %s while the phone was locked."
 msgstr "%s: звонок на номер %s запрещён, так как телефон был заблокирован."
+
+#. TRANSLATORS: %s is an entry of the list Settings > Security > Access Control
+#: plinius-appaccess-agent.c
+#, c-format
+msgid "SMS, calls and other access of apps are refused, because Access Control is not on for “%s”. Turn it on in Settings › Security › Access Control, then restart the phone."
+msgstr "SMS, звонки и другой доступ приложений отклоняются, так как контроль доступа не включён для «%s». Включите его в Настройки › Безопасность › Контроль доступа и перезагрузите телефон."
+
+#: plinius-appaccess-agent.c
+msgid "Apps Cannot Ask"
+msgstr "Приложения не могут спрашивать"
+
+#. TRANSLATORS: the entry of Phosh in the list Settings > Security > Access Control
+#: plinius-appaccess-agent.c
+msgid "Phone Shell"
+msgstr "Оболочка телефона"
+
+#. TRANSLATORS: the entry of this program in the list Settings > Security > Access Control
+#: plinius-appaccess-agent.c
+msgid "Questions from Apps"
+msgstr "Вопросы приложений"

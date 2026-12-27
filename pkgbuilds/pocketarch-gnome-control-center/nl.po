@@ -2385,6 +2385,10 @@ msgstr "Bijwerken gestopt"
 msgid "The update server's package list does not match its signed state. Nothing was installed. Try again later; if it stays like this, the server may not be trustworthy."
 msgstr "De pakketlijst van de updateserver komt niet overeen met de ondertekende stand. Er is niets geïnstalleerd. Probeer het later opnieuw; blijft het zo, dan is de server misschien niet te vertrouwen."
 
+#: cc-plinius-software.c
+msgid "The update server gave no proof of how current its updates are. No system updates were installed. The phone checks again by itself and tells you when there are updates it can install."
+msgstr "De updateserver heeft niet aangetoond hoe actueel zijn updates zijn. Er zijn geen systeemupdates geïnstalleerd. De telefoon controleert vanzelf opnieuw en laat het weten zodra er updates zijn die hij kan installeren."
+
 #: cc-plinius-software.c:2861
 msgid "Updating the system"
 msgstr "Systeem wordt bijgewerkt"
@@ -5812,8 +5816,8 @@ msgstr "Bij elke start een nieuw"
 msgid "Anyone nearby can listen"
 msgstr "Iedereen in de buurt kan meeluisteren"
 
-msgid "Everyone nearby with an Auracast receiver can listen to what the phone plays. Sharing ends after five minutes without sound and when Bluetooth goes off."
-msgstr "Iedereen in de buurt met een Auracast-ontvanger kan horen wat de telefoon afspeelt. Delen stopt na vijf minuten zonder geluid en als Bluetooth uitgaat."
+msgid "Everyone nearby with an Auracast receiver can listen to what the phone plays. Sharing ends after five minutes without sound and when Bluetooth goes off. Bluetooth devices disconnect for a moment when it starts."
+msgstr "Iedereen in de buurt met een Auracast-ontvanger kan horen wat de telefoon afspeelt. Delen stopt na vijf minuten zonder geluid en als Bluetooth uitgaat. Aan het begin wordt de verbinding met Bluetooth-apparaten even verbroken."
 
 msgid "For Auracast earbuds, hearing aids and speakers"
 msgstr "Voor Auracast-oordopjes, -hoortoestellen en -luidsprekers"
@@ -6194,6 +6198,10 @@ msgstr "Secure Shell"
 #: cc-plinius-security.c
 msgid "Phone Shell"
 msgstr "Telefooninterface"
+
+#: cc-plinius-security.c
+msgid "Questions from Apps"
+msgstr "Vragen van apps"
 
 #: cc-plinius-security.c
 msgid "Assistant Conversations"

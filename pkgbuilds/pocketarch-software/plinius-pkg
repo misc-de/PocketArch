@@ -8,7 +8,7 @@
 # take them from Flathub: turning FuriHub on turns Flathub on too, Flathub stays on while
 # FuriHub is.
 #
-# Usage:  plinius-pkg install PACKAGE... | remove PACKAGE... | upgrade
+# Usage:  plinius-pkg install PACKAGE... | remove PACKAGE... | upgrade [--without-stamp]
 #         plinius-pkg flathub-enable | flathub-disable | furihub-enable | furihub-disable
 #         plinius-pkg flatpak-install REF | flatpak-remove APP-ID
 #         plinius-pkg channel-beta | channel-stable
@@ -25,7 +25,15 @@
 #         11 cannot disable Flathub, FuriHub is on and needs its runtimes,
 #         12 upgrade: the database of [pocketarch] does not match the signed stamp of its server
 #         (plinius-repo-stamp); the sync databases are put back, nothing is installed,
-#         13 upgrade: only the Android image for Waydroid changed (plinius-android-image)
+#         13 upgrade: only the Android image for Waydroid changed (plinius-android-image),
+#         14 upgrade: the server of [pocketarch] is there but gives no stamp; the sync databases are
+#         put back, no system package is installed, only the Flatpak apps are updated
+#
+# upgrade --without-stamp installs the system packages although no stamp could be had (what else
+# ends with 14; a stamp that is wrong still stops it): for a person at a terminal, who has to
+# confirm it there, e.g. when the server lost its stamp for good. Settings and Software never pass
+# it, and it is refused through pkexec, where another program of the session could use a recent
+# authentication.
 #
 # Every operation runs as its own system unit (plinius-pkg.service). Otherwise, if Software
 # crashed or the session ended, pacman would get SIGPIPE or SIGTERM mid-transaction.
@@ -52,7 +60,7 @@ ANDROID_IMAGE=/usr/lib/waydroid-plinius/plinius-android-image
 MIN_BATTERY=10
 
 die() { echo "plinius-pkg: $*" >&2; exit 1; }
-usage() { die "usage: plinius-pkg install PACKAGE... | remove PACKAGE... | upgrade | flathub-enable | flathub-disable | furihub-enable | furihub-disable | flatpak-install REF | flatpak-remove APP-ID | channel-beta | channel-stable | aur-enable | aur-disable"; }
+usage() { die "usage: plinius-pkg install PACKAGE... | remove PACKAGE... | upgrade [--without-stamp] | flathub-enable | flathub-disable | furihub-enable | furihub-disable | flatpak-install REF | flatpak-remove APP-ID | channel-beta | channel-stable | aur-enable | aur-disable"; }
 
 [[ $(id -u) -eq 0 ]] || die "must run as root"
 # pkexec passes the caller's umask on; with umask 0 $RUN would become world-writable and its
@@ -73,6 +81,14 @@ if [[ -z ${PLINIUS_PKG_UNIT:-} ]]; then
 		install|remove|upgrade|flathub-enable|flathub-disable|furihub-enable|furihub-disable|flatpak-install|flatpak-remove|channel-beta|channel-stable|aur-enable|aur-disable) ;;
 		*) usage ;;
 	esac
+	if [[ $cmd == upgrade && ${1:-} == --without-stamp ]]; then
+		[[ -z ${PKEXEC_UID:-} ]] || die "--without-stamp is not available through pkexec: use sudo or a root shell"
+		[[ -t 0 && -t 2 ]] || die "--without-stamp asks for a confirmation: run it in a terminal"
+		echo "Without its signed stamp nothing shows whether the update server hands out the current packages" >&2
+		echo "or an old state with known security holes. The packages' own signatures are still checked." >&2
+		read -rp 'Update anyway? Type "yes": ' answer || answer=
+		[[ $answer == yes ]] || die "nothing was changed"
+	fi
 	# Held until this invocation ends: two starts at the same moment cannot both pass the
 	# is-active check (the second one would empty the log of the first).
 	# Only root may open the file: whoever can read it can hold the lock, and with it keep off
@@ -200,24 +216,26 @@ restore_sync() {
 # The freshness stamp of [pocketarch] against the database pacman just fetched (plinius-repo-stamp,
 # as root it also keeps the system-wide state of the stamps seen). Exit 0 there is ok, 2 is a
 # genuine but old stamp: the database is the signed one, installing from it does no harm. 3 can be
-# an upload switching database and stamp over: both are fetched once more. 4 means no stamp
-# could be had (no answer, an HTTP error, none on the server): for now only a warning (in the log
-# and in Software), the upgrade goes on, so a server problem never holds back security updates.
+# an upload switching database and stamp over, 4 (no stamp could be had: no answer, an HTTP error,
+# none on the server) a short failure of the server or the network: both are fetched once more.
+# Returns 3 when there is still no stamp: a server that withholds it could be handing out an old
+# database, so nothing is installed from it unless --without-stamp says so ($without_stamp).
 # Anything else (a foreign or replayed stamp, another channel, a database other than the stamped
-# one) stops the upgrade: returns 1. Returns 2 when fetching once more failed (pacman's output in
-# $OUT): then nothing could be checked, which is no mismatch.
+# one) returns 1. Returns 2 when fetching once more failed (pacman's output in $OUT), e.g. because
+# the phone lost its connection: then nothing could be checked, which says nothing about the server.
 verify_repo() {
 	local rc=0 db
 	db=$sync/$(own_repo).db
 	"$STAMP" check --db "$db" --text || rc=$?
-	if ((rc == 3)); then
+	if ((rc == 3 || (rc == 4 && !without_stamp))); then
 		sleep 15
 		run -Sy || return 2
 		rc=0
 		"$STAMP" check --db "$db" --text || rc=$?
 	fi
 	if ((rc == 4)); then
-		echo "plinius-pkg: warning: the stamp of [pocketarch] could not be checked, updating anyway"
+		((without_stamp)) || return 3
+		echo "plinius-pkg: warning: no stamp of [pocketarch] to be had, updating without it as asked"
 		rc=0
 	fi
 	((rc == 0 || rc == 2))
@@ -397,6 +415,11 @@ remove)
 	run -Rs "$@" || classify
 	;;
 upgrade)
+	without_stamp=0
+	if [[ ${1:-} == --without-stamp ]]; then
+		without_stamp=1
+		shift
+	fi
 	(($# == 0)) || usage
 	if ! battery_ok; then
 		echo "plinius-pkg: battery below $MIN_BATTERY % and no charger connected" >&2
@@ -412,7 +435,9 @@ upgrade)
 	# result is "nothing to do" for the system: Software names such updates as held back.
 	# Sync and upgrade are two runs: between them the stamp of [pocketarch] is checked against the
 	# database just fetched (verify_repo); if it does not match, the databases are put back too
-	# and nothing is installed (exit 12).
+	# and nothing is installed (exit 12). If the server gives no stamp, the system packages wait the
+	# same way, but the Flatpak apps, which come from elsewhere, are updated (exit 14). The next
+	# update tries again; the update check says when there is one to install (plinius-software).
 	sync="$(pacman-conf DBPath)sync"
 	rm -rf "$RUN/sync.before"
 	cp -a "$sync" "$RUN/sync.before"
@@ -422,18 +447,23 @@ upgrade)
 	fi
 	verified=0
 	verify_repo || verified=$?
-	if ((verified)); then
+	unproven=0
+	if ((verified == 3)); then
+		restore_sync
+		unproven=1
+		echo "plinius-pkg: the update server gives no signed stamp of [pocketarch], so nothing shows how current its packages are; no system packages were installed" >&2
+	elif ((verified)); then
 		restore_sync
 		rm -rf "$RUN/sync.before"
 		if ((verified == 2)); then
 			# The network or the server, as with the first -Sy: classify tells which
-			echo "plinius-pkg: fetching the package lists once more (after a stamp that did not match yet) failed; nothing was installed" >&2
+			echo "plinius-pkg: fetching the package lists once more (after a stamp that was missing or did not match yet) failed; nothing was installed" >&2
 			classify
 		fi
 		echo "plinius-pkg: the package list of [pocketarch] does not match the signed stamp of its server; nothing was installed" >&2
 		exit 12
 	fi
-	if ! run -Su; then
+	if ((!unproven)) && ! run -Su; then
 		if held; then
 			restore_sync
 			echo "plinius-pkg: system packages wait for approval (pocketarch-freigabe); only Flatpak apps are updated" >&2
@@ -461,8 +491,9 @@ upgrade)
 	fi
 	# Android's image for Waydroid from the update channel (pocketarch-waydroid): checked against its
 	# signed description and put in place for Android's next start. A failure (network, space)
-	# leaves the old image and does not undo the system update.
-	if [[ -x $ANDROID_IMAGE ]]; then
+	# leaves the old image and does not undo the system update. Its description hangs on the same
+	# stamp: without one there is nothing to ask for.
+	if ((!unproven)) && [[ -x $ANDROID_IMAGE ]]; then
 		echo "::plinius:: android"
 		android=0
 		"$ANDROID_IMAGE" upgrade || android=$?
@@ -472,6 +503,7 @@ upgrade)
 			echo "plinius-pkg: updating the Android image failed" >&2
 		fi
 	fi
+	((!unproven)) || exit 14
 	[[ -n $changed || $code == 7 || $code == 13 ]] || exit 6
 	# What the update needs to take effect: nothing, apps, the user interface or a reboot.
 	# Without an answer the app offers a reboot. With a time limit: it looks into every process,

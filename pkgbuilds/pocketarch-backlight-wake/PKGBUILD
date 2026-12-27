@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-backlight-wake
 pkgver=0.5
-pkgrel=7
+pkgrel=8
 pkgdesc="Sets the backlight again when the display is switched on (Plinius panel driver leaves it dark; an LED or a backlight device) and keeps the light sensor's screen colour (from phoc-plinius); display state hooks"
 arch=(aarch64 x86_64)
 license=(MIT)
@@ -12,12 +12,12 @@ conflicts+=('plinius-backlight-wake<1:0')
 source=(plinius-backlight-wake.c
 	plinius-backlight-wake.service
 	LICENSE)
-sha256sums=('6825ee65ef3d73c07ab2a47f7036ecf0a19925bf8c9d371b2f8a00dc7a72c784'
-	'04fd0eaf6d773685ca305e3988331ba29ec39f3a88ffdb425c1151ef9035a028'
+sha256sums=('41114b61ca91a337958c8c4f3712421fb10de95cd7b026f11942ad7cad00be3c'
+	'fa7fafe6b9915bd0f5b917746cff70558e05dea65d44a3b9dc56b1dc04f145eb'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 build() {
-	${CC:-cc} $CFLAGS $CPPFLAGS -std=gnu11 -Wall -Wextra -o plinius-backlight-wake plinius-backlight-wake.c $LDFLAGS
+	${CC:-cc} $CFLAGS $CPPFLAGS -std=gnu11 -pthread -Wall -Wextra -o plinius-backlight-wake plinius-backlight-wake.c $LDFLAGS
 }
 
 package() {

@@ -914,8 +914,12 @@ def test_every_install_script_is_tested():
               "pocketarch-usb",
               # tests/system/test_system_forward.py
               "pocketarch-forward",
+              # tests/daemons-security/test_dsec_appaccess.py
+              "pocketarch-appaccess",
               # tests/system/test_system_transition.py
               "pocketarch-transition",
+              # tests/system/test_system_ctwo_device.py
+              "ctwo-device",
               # tests/apps/test_apps_waydroid_units.py
               "pocketarch-waydroid",
               "pocketarch-gnome-keyring",

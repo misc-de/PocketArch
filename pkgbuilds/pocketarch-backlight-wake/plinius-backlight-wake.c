@@ -18,16 +18,27 @@
 // polls (240 ms measured with quick presses of the power key), so inotify reports the flag.
 // The display being on, it also keeps the screen colour the light sensor's firmware works with: see
 // ALS_COLOR and ALS_FILE.
+// The files in the runtime directories belong to the session's user, and any of the user's processes
+// can put something else under their names: a FIFO, whose open would never return, or a FUSE mount,
+// where every call reaching it waits for the user's own server. They are looked at in a thread of
+// their own (see ask_user_files), so the loop that keeps the backlight goes on whatever they do, and
+// only regular files of the directory's owner count. A watchdog (WatchdogSec= of the unit) restarts
+// the service should the loop itself stop.
 // SPDX-License-Identifier: MIT
 #include <dirent.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <glob.h>
 #include <poll.h>
+#include <pthread.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/inotify.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/un.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -59,6 +70,8 @@
 #define ALS_COLOR_MAX sizeof("A:255R:255G:255B:255")
 
 static char als_color[ALS_COLOR_MAX] = ALS_COLOR;
+// What phoc writes is far shorter; a longer file is not one of its
+#define ALS_FILE_MAX 64
 
 #define INTERVAL_MS 250
 
@@ -100,10 +113,36 @@ static int write_value(const char *path, int value)
 	return r;
 }
 
+// 0 if path (from a glob of /run/user/*/NAME) is a regular file of the owner of its directory, not
+// a link: *st is then its status. Nothing else of a runtime directory counts, and only a regular file
+// is ever opened.
+static int user_file(const char *path, struct stat *st)
+{
+	char dir[256];
+	const char *slash = strrchr(path, '/');
+	struct stat dst;
+
+	if (!slash || (size_t)(slash - path) >= sizeof(dir))
+		return -1;
+	memcpy(dir, path, slash - path);
+	dir[slash - path] = 0;
+	if (lstat(path, st) != 0 || !S_ISREG(st->st_mode) || stat(dir, &dst) != 0 ||
+	    st->st_uid != dst.st_uid)
+		return -1;
+	return 0;
+}
+
 static int aod_shown(void)
 {
 	glob_t g;
-	int shown = glob(AOD_FLAG, GLOB_NOSORT, NULL, &g) == 0 && g.gl_pathc > 0;
+	int shown = 0;
+
+	if (glob(AOD_FLAG, GLOB_NOSORT, NULL, &g) == 0) {
+		for (size_t i = 0; i < g.gl_pathc && !shown; i++) {
+			struct stat st;
+			shown = user_file(g.gl_pathv[i], &st) == 0;
+		}
+	}
 	globfree(&g);
 	return shown;
 }
@@ -159,8 +198,8 @@ static int parse_als_color(const char *text, char *out, size_t len)
 	return 0;
 }
 
-// The colour from the newest ALS_FILE, ALS_COLOR without a valid one
-static void load_als_color(void)
+// The colour from the newest ALS_FILE into out (ALS_COLOR_MAX bytes), ALS_COLOR without a valid one
+static void load_als_color(char *out)
 {
 	char best[ALS_COLOR_MAX] = ALS_COLOR;
 	struct timespec newest = {0, 0};
@@ -168,13 +207,18 @@ static void load_als_color(void)
 
 	if (glob(ALS_FILE, GLOB_NOSORT, NULL, &g) == 0) {
 		for (size_t i = 0; i < g.gl_pathc; i++) {
-			char text[64], color[ALS_COLOR_MAX];
-			struct stat st;
-			int fd = open(g.gl_pathv[i], O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+			char text[ALS_FILE_MAX + 1], color[ALS_COLOR_MAX];
+			struct stat lst, st;
+			int fd;
 
+			if (user_file(g.gl_pathv[i], &lst) != 0 || lst.st_size > ALS_FILE_MAX)
+				continue;
+			// Non-blocking: should a FIFO have taken the file's place since, open returns
+			fd = open(g.gl_pathv[i], O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
 			if (fd < 0)
 				continue;
-			if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) &&
+			if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_ino == lst.st_ino &&
+			    st.st_dev == lst.st_dev &&
 			    (st.st_mtim.tv_sec > newest.tv_sec ||
 			     (st.st_mtim.tv_sec == newest.tv_sec && st.st_mtim.tv_nsec > newest.tv_nsec)) &&
 			    read_text(fd, text, sizeof(text)) == 0 &&
@@ -186,7 +230,125 @@ static void load_als_color(void)
 		}
 	}
 	globfree(&g);
-	memcpy(als_color, best, sizeof(als_color));
+	memcpy(out, best, ALS_COLOR_MAX);
+}
+
+/*
+ * The runtime directories are looked at by user_thread, one request after the other. The loop asks
+ * and waits at most USER_WAIT_MS for the answer, a few microseconds normally; without one it goes on
+ * with the last answer, and the thread's late answer counts at a later request.
+ */
+#define USER_WAIT_MS 100
+
+static pthread_mutex_t user_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t user_cond;
+static int user_inotify = -1;
+static unsigned user_asked, user_answered;
+static int user_als_asked;
+static int user_aod;
+static char user_als[ALS_COLOR_MAX] = ALS_COLOR;
+
+static void *user_thread(void *arg)
+{
+	(void)arg;
+	pthread_mutex_lock(&user_lock);
+	for (;;) {
+		while (user_answered == user_asked)
+			pthread_cond_wait(&user_cond, &user_lock);
+		unsigned asked = user_asked;
+		int als = user_als_asked;
+		char color[ALS_COLOR_MAX];
+
+		user_als_asked = 0;
+		pthread_mutex_unlock(&user_lock);
+		watch_flag_dirs(user_inotify);
+		int aod = aod_shown();
+		if (als)
+			load_als_color(color);
+		pthread_mutex_lock(&user_lock);
+		user_aod = aod;
+		if (als)
+			memcpy(user_als, color, sizeof(user_als));
+		user_answered = asked;
+		pthread_cond_broadcast(&user_cond);
+	}
+	return NULL;
+}
+
+// The thread, adding the runtime directories to inotify's watches with each request
+static int user_thread_start(int inotify)
+{
+	pthread_condattr_t attr;
+	pthread_t thread;
+
+	pthread_condattr_init(&attr);
+	pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
+	pthread_cond_init(&user_cond, &attr);
+	pthread_condattr_destroy(&attr);
+	user_inotify = inotify;
+	return pthread_create(&thread, NULL, user_thread, NULL);
+}
+
+// Whether an always-on display is shown; with als, the colour from ALS_FILE also taken into
+// als_color. Both as the thread last answered.
+static int ask_user_files(int als)
+{
+	static int warned;
+	struct timespec until;
+	int aod, answered = 1;
+
+	clock_gettime(CLOCK_MONOTONIC, &until);
+	until.tv_nsec += USER_WAIT_MS * 1000000L;
+	until.tv_sec += until.tv_nsec / 1000000000L;
+	until.tv_nsec %= 1000000000L;
+	pthread_mutex_lock(&user_lock);
+	user_asked++;
+	user_als_asked |= als;
+	pthread_cond_broadcast(&user_cond);
+	while (user_answered != user_asked && answered)
+		answered = pthread_cond_timedwait(&user_cond, &user_lock, &until) != ETIMEDOUT;
+	aod = user_aod;
+	memcpy(als_color, user_als, sizeof(als_color));
+	pthread_mutex_unlock(&user_lock);
+	if (!answered && !warned) {
+		fprintf(stderr, "plinius-backlight-wake: a runtime directory does not answer, going on without it\n");
+		warned = 1;
+	}
+	return aod;
+}
+
+// A message to systemd (sd_notify), if it listens: WATCHDOG_USEC tells how often it wants to hear
+// "WATCHDOG=1". Sent at a third of that, so that the phone's PID 1 is not woken four times a second.
+static void watchdog_ping(void)
+{
+	static long long every_ms = -1, last_ms;
+	static struct sockaddr_un addr = {.sun_family = AF_UNIX};
+	static socklen_t addr_len;
+	static int fd = -1;
+	static const char msg[] = "WATCHDOG=1";
+
+	if (every_ms < 0) {
+		const char *socket_path = getenv("NOTIFY_SOCKET");
+		const char *usec = getenv("WATCHDOG_USEC");
+		size_t len = socket_path ? strlen(socket_path) : 0;
+
+		every_ms = 0;
+		if (!usec || atoll(usec) <= 0 || len < 2 || len >= sizeof(addr.sun_path) ||
+		    (socket_path[0] != '/' && socket_path[0] != '@'))
+			return;
+		memcpy(addr.sun_path, socket_path, len);
+		// An abstract socket's name starts with a zero byte
+		if (addr.sun_path[0] == '@')
+			addr.sun_path[0] = 0;
+		addr_len = offsetof(struct sockaddr_un, sun_path) + len;
+		fd = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+		if (fd >= 0)
+			every_ms = atoll(usec) / 3000;
+	}
+	if (every_ms <= 0 || (last_ms && now_ms() - last_ms < every_ms))
+		return;
+	last_ms = now_ms();
+	sendto(fd, msg, sizeof(msg) - 1, MSG_NOSIGNAL, (struct sockaddr *)&addr, addr_len);
 }
 
 // Sets the colour if it isn't there; a device without the driver has nothing to do here
@@ -222,6 +384,8 @@ static void run_hooks(int on)
 			}
 			if (pid > 0)
 				waitpid(pid, NULL, 0);
+			// A hook may take a while (D-Bus): the watchdog bounds each one, not all together
+			watchdog_ping();
 		}
 		free(names[i]);
 	}
@@ -245,28 +409,31 @@ int main(int argc, char **argv)
 		fprintf(stderr, "plinius-backlight-wake: %s or %s missing\n", dpms_path, brightness_path);
 		return 1;
 	}
-	int was_on = read_text(dpms, state, sizeof(state)) == 0 && strcmp(state, "On") == 0 && !aod_shown();
-	run_hooks(was_on);
-	load_als_color();
 	// Without inotify this still polls: poll() skips a negative fd
 	int inotify = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+	if (user_thread_start(inotify) != 0) {
+		fprintf(stderr, "plinius-backlight-wake: no thread for the runtime directories\n");
+		return 1;
+	}
+	int aod = ask_user_files(1);
+	int was_on = read_text(dpms, state, sizeof(state)) == 0 && strcmp(state, "On") == 0 && !aod;
+	run_hooks(was_on);
 	struct pollfd pfd = {.fd = inotify, .events = POLLIN};
 	int ended = 0;
 	long long settle_at = 0;
 	for (;;) {
 		int als_changed = 0;
 
-		watch_flag_dirs(inotify);
+		watchdog_ping();
 		poll(&pfd, 1, INTERVAL_MS);
 		if (read_events(inotify, &als_changed)) {
 			ended = 1;
 			settle_at = now_ms() + AOD_SETTLE_MS;
 		}
-		if (als_changed)
-			load_als_color();
+		aod = ask_user_files(als_changed);
 		if (read_text(dpms, state, sizeof(state)) < 0)
 			continue;
-		int on = strcmp(state, "On") == 0 && !aod_shown();
+		int on = strcmp(state, "On") == 0 && !aod;
 		int settled = settle_at && now_ms() >= settle_at;
 		if (on && (!was_on || ended || settled) && read_text(brightness, value, sizeof(value)) == 0) {
 			int v = 0;

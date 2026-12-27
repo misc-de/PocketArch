@@ -2,6 +2,10 @@
 Description=Encrypted calls between PocketArch phones
 PartOf=graphical-session.target
 After=graphical-session.target
+# Something that fails at every start stays off after a few of them: each may run libjami for a
+# minute, longer than systemd's own limit looks back
+StartLimitIntervalSec=15min
+StartLimitBurst=5
 
 [Service]
 Type=dbus
@@ -11,6 +15,9 @@ BusName=org.pocketarch.SecureCall1
 ExecStart=/usr/lib/pocketarch-securecall/pocketarch-securecall
 Restart=on-failure
 RestartSec=10
+# No Jami identity (main.cpp): trying again at once does not help. The next login does, or Settings,
+# whose page starts the service over the bus
+RestartPreventExitStatus=69
 # What a user unit can have without user namespaces: seccomp filters and no new privileges.
 # Network for libjami (DHT, ICE, TURN), netlink for the list of interfaces, Unix sockets for
 # the buses and PipeWire's Pulse socket

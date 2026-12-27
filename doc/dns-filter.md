@@ -112,10 +112,13 @@ A blocked name gets the answer chosen in Settings › Answer for Blocked Names:
 
 The mode row of the main page switches between Blocklist (the lists and own rules decide) and
 Allowlist. In allowlist mode the lists are out of use, exceptions included, and only names that an
-own rule allows pass, besides the names of step 3. Names of the local network (below) and the
-questions of the MMS service (`user/mmsd.service`, whose server differs for each provider) pass
-without a rule as well, unless an own rule blocks them. Login pages of public Wi-Fi networks need
-a rule or a pause.
+own rule allows pass, besides the names of step 3. Names of the local network (below) pass without
+a rule as well, and so do the carrier's MMS servers when the MMS service (`user/mmsd.service`)
+asks: the hosts of MessageCenter and MessageProxy of each MMS context in oFono, and other hosts of
+the MMSC's domain, which mmsd fetches from too. The filter asks oFono again when a modem, an MMS
+context or its servers change. Other names of that unit need a rule like any app's: the unit's name
+proves nothing, any user can start a unit called mmsd.service. An own rule still blocks all of
+these. Login pages of public Wi-Fi networks need a rule or a pause.
 
 A fresh install writes allowing rules for what the phone's own services ask: the package
 repositories (ours, Arch Linux ARM and its mirrors), Flathub, pacman's key servers, Arch's security

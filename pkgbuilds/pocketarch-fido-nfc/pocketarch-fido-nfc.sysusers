@@ -1,0 +1,3 @@
+# The FIDO bridge's own user, with the group nfc-tags (nfcd's sysusers) as its primary group: only
+# that group may lock a tag at nfcd and exchange APDUs with it (nfcd's patch 0001)
+u pocketarch-fido-nfc -:nfc-tags "FIDO keys over NFC" - -

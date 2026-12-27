@@ -6,8 +6,8 @@
 #include <sys/random.h>
 
 #include <cstring>
-#include <string_view>
 #include <fstream>
+#include <string_view>
 #include <vector>
 
 namespace securecall {
@@ -151,7 +151,7 @@ Service::Service(GDBusConnection* system, GDBusConnection* session, const std::s
       session_(G_DBUS_CONNECTION(g_object_ref(session))),
       dir_(dir)
 {
-    platform_ = make_platform(*this, dir_);
+    platform_ = make_platform(*this, dir_, session_);
     settings_ = g_key_file_new();
     load_settings();
 
@@ -168,7 +168,9 @@ Service::Service(GDBusConnection* system, GDBusConnection* session, const std::s
 
     api_ = g_dbus_node_info_new_for_xml(kApi, nullptr);
     agent_ = g_dbus_node_info_new_for_xml(kAgent, nullptr);
-    static const GDBusInterfaceVTable vtable = {on_method, on_get, on_set, {}};
+    // Without functions for the properties GDBus checks a call to them (name, access, type) and
+    // hands it to on_method, which can wait for the caller's name
+    static const GDBusInterfaceVTable vtable = {on_method, nullptr, nullptr, {}};
     object_id_ = g_dbus_connection_register_object(session_, kPath, api_->interfaces[0], &vtable,
                                                    this, nullptr, nullptr);
     name_id_ = g_bus_own_name_on_connection(session_, kName, G_BUS_NAME_OWNER_FLAGS_NONE, nullptr,
@@ -334,7 +336,13 @@ sas::Key Service::random_key()
 
 NumberKind Service::kind(const std::string& number) { return platform_.numbers->kind(number); }
 
-bool Service::is_contact(const std::string& number) { return platform_.contacts->has(number); }
+void Service::ask_contact(const std::string& number)
+{
+    platform_.contacts->has(number, [this, number](bool yes) {
+        engine_->contact(number, yes, platform_.now());
+        after();
+    });
+}
 
 bool Service::send_offer(const std::string& modem, const std::string& number,
                          const std::array<std::uint8_t, kOfferSize>& sms)
@@ -898,71 +906,116 @@ GVariant* Service::peers() const
     return g_variant_builder_end(&b);
 }
 
-void Service::on_method(GDBusConnection*, const gchar*, const gchar*, const gchar*,
-                        const gchar* method, GVariant* params, GDBusMethodInvocation* inv,
-                        gpointer self)
+namespace {
+
+// What Calls uses; everything else, the properties too, is for Settings: the known phones and their
+// numbers, this phone's key, and the switches
+constexpr const char* kPhoneMethods[] = {"Answer",  "Encrypt",   "Hangup",  "GetCall",
+                                         "Compare", "AcceptKey", "Confirm", "GetSymbols"};
+
+Caller whose(const char* method)
+{
+    for (const char* m : kPhoneMethods)
+        if (!std::strcmp(method, m))
+            return Caller::Phone;
+    return Caller::Settings;
+}
+
+bool may(Caller who, bool ours, const char* method)
+{
+    if (who == Caller::PhoneByFile)
+        return ours && !std::strcmp(method, "Hangup");
+    return who == (ours ? whose(method) : Caller::Settings);
+}
+
+} // namespace
+
+void Service::on_method(GDBusConnection*, const gchar* sender, const gchar*, const gchar* iface,
+                        const gchar*, GVariant*, GDBusMethodInvocation* inv, gpointer self)
 {
     auto* s = static_cast<Service*>(self);
-    std::int64_t now = s->platform_.now();
+    bool ours = !std::strcmp(iface, kName);
+    // inv stays until it is answered
+    s->platform_.callers->ask(sender, [s, ours, inv](Caller who) {
+        const char* name = g_dbus_method_invocation_get_method_name(inv);
+        GVariant* params = g_dbus_method_invocation_get_parameters(inv);
+        if (!may(who, ours, name)) {
+            g_warning("%s refused to %s", name, g_dbus_method_invocation_get_sender(inv));
+            g_dbus_method_invocation_return_dbus_error(
+                inv, "org.pocketarch.SecureCall1.Error.NotAllowed",
+                "for GNOME Calls or GNOME Settings only");
+            return;
+        }
+        if (ours)
+            s->method(name, params, inv);
+        else
+            s->property(name, params, inv);
+        s->after();
+    });
+}
+
+void Service::method(const char* method, GVariant* params, GDBusMethodInvocation* inv)
+{
+    std::int64_t now = platform_.now();
     const char* str;
     gboolean on, contacts_only;
 
     if (!std::strcmp(method, "Answer")) {
         g_variant_get(params, "(&o)", &str);
-        s->engine_->answer(str, now);
+        engine_->answer(str, now);
         g_dbus_method_invocation_return_value(inv, nullptr);
     } else if (!std::strcmp(method, "Encrypt")) {
         g_variant_get(params, "(&ob)", &str, &on);
-        bool done = s->engine_->encrypt(str, on, now);
+        bool done = engine_->encrypt(str, on, now);
         g_dbus_method_invocation_return_value(inv, g_variant_new("(b)", done));
     } else if (!std::strcmp(method, "Hangup")) {
         g_variant_get(params, "(&o)", &str);
-        bool done = s->engine_->hangup(str);
+        bool done = engine_->hangup(str);
         g_dbus_method_invocation_return_value(inv, g_variant_new("(b)", done));
     } else if (!std::strcmp(method, "GetCall")) {
         g_variant_get(params, "(&o)", &str);
-        auto kind = s->engine_->kind_of(str);
-        auto note = s->last_note_.find(str);
+        auto kind = engine_->kind_of(str);
+        auto note = last_note_.find(str);
         g_dbus_method_invocation_return_value(
             inv, g_variant_new("(ss)", !kind ? "none" : *kind == NumberKind::Mobile ? "mobile" : "other",
-                               note == s->last_note_.end() ? "" : kNotes[int(note->second)]));
+                               note == last_note_.end() ? "" : kNotes[int(note->second)]));
     } else if (!std::strcmp(method, "GetSim") || !std::strcmp(method, "SetSim")) {
         bool set = !std::strcmp(method, "SetSim");
         if (set)
             g_variant_get(params, "(&sbb)", &str, &on, &contacts_only);
         else
             g_variant_get(params, "(&s)", &str);
-        std::string modem = s->modem_of(str);
-        auto it = s->modems_.find(modem);
-        if (it == s->modems_.end() || it->second.imsi_hash.empty()) {
+        std::string modem = modem_of(str);
+        auto it = modems_.find(modem);
+        if (it == modems_.end() || it->second.imsi_hash.empty()) {
             g_dbus_method_invocation_return_dbus_error(inv, "org.pocketarch.SecureCall1.Error.NoSim",
                                                        "no SIM in this modem");
             return;
         }
         std::string group = "sim " + it->second.imsi_hash;
         if (set) {
-            g_key_file_set_boolean(s->settings_, group.c_str(), "automatic", on);
-            g_key_file_set_boolean(s->settings_, group.c_str(), "contacts-only", contacts_only);
-            s->save_settings();
-            s->apply_sim(modem);
+            g_key_file_set_boolean(settings_, group.c_str(), "automatic", on);
+            g_key_file_set_boolean(settings_, group.c_str(), "contacts-only", contacts_only);
+            save_settings();
+            apply_sim(modem);
             g_dbus_method_invocation_return_value(inv, nullptr);
         } else {
-            SimSetting sim = s->sim_setting(it->second.imsi_hash);
+            SimSetting sim = sim_setting(it->second.imsi_hash);
             g_dbus_method_invocation_return_value(inv, g_variant_new("(bb)", sim.automatic,
                                                                      sim.contacts_only));
         }
     } else if (!std::strcmp(method, "AcceptKey") || !std::strcmp(method, "Compare")) {
         g_variant_get(params, "(&o)", &str);
-        bool done = !std::strcmp(method, "AcceptKey") ? s->engine_->accept_key(str, now)
-                                                      : s->engine_->compare(str, now);
+        bool done = !std::strcmp(method, "AcceptKey") ? engine_->accept_key(str, now)
+                                                      : engine_->compare(str, now);
         g_dbus_method_invocation_return_value(inv, g_variant_new("(b)", done));
     } else if (!std::strcmp(method, "Confirm")) {
         g_variant_get(params, "(&ob)", &str, &on);
-        bool done = s->engine_->confirm(str, on, now);
+        bool done = engine_->confirm(str, on, now);
         g_dbus_method_invocation_return_value(inv, g_variant_new("(b)", done));
     } else if (!std::strcmp(method, "GetSymbols")) {
         g_variant_get(params, "(&o)", &str);
-        auto symbols = s->engine_->symbols(str);
+        auto symbols = engine_->symbols(str);
         GVariant* list = g_variant_new_fixed_array(G_VARIANT_TYPE_BYTE,
                                                    symbols ? symbols->data() : nullptr,
                                                    symbols ? symbols->size() : 0, 1);
@@ -970,19 +1023,18 @@ void Service::on_method(GDBusConnection*, const gchar*, const gchar*, const gcha
     } else if (!std::strcmp(method, "AddKey")) {
         const char* key;
         g_variant_get(params, "(&s&sb)", &str, &key, &on);
-        s->add_key(str, key, on, now, inv);
+        add_key(str, key, on, now, inv);
     } else if (!std::strcmp(method, "GetPeers")) {
-        GVariant* list = s->peers();
+        GVariant* list = peers();
         g_dbus_method_invocation_return_value(inv, g_variant_new_tuple(&list, 1));
     } else {
         g_variant_get(params, "(&s)", &str);
-        std::string number = s->platform_.numbers->normalize(str);
-        bool done = !std::strcmp(method, "Verify")     ? s->store_->verify(number, now)
-                    : !std::strcmp(method, "Distrust") ? s->store_->distrust(number)
-                                                       : s->store_->remove(number);
+        std::string number = platform_.numbers->normalize(str);
+        bool done = !std::strcmp(method, "Verify")     ? store_->verify(number, now)
+                    : !std::strcmp(method, "Distrust") ? store_->distrust(number)
+                                                       : store_->remove(number);
         g_dbus_method_invocation_return_value(inv, g_variant_new("(b)", done));
     }
-    s->after();
 }
 
 // A key the person adds by hand: the text of the other phone's QR code, as MyKey shows it
@@ -1020,35 +1072,51 @@ void Service::add_key(const std::string& given, const std::string& key, bool ver
     g_dbus_method_invocation_return_value(inv, nullptr);
 }
 
-GVariant* Service::on_get(GDBusConnection*, const gchar*, const gchar*, const gchar*,
-                          const gchar* prop, GError**, gpointer self)
+// org.freedesktop.DBus.Properties: GDBus has checked that the property exists, may be read or set
+// and has that type
+void Service::property(const char* method, GVariant* params, GDBusMethodInvocation* inv)
 {
-    auto* s = static_cast<Service*>(self);
-    if (!std::strcmp(prop, "MyKey"))
-        return g_variant_new_string(s->my_key_.c_str());
-    if (!std::strcmp(prop, "Listening"))
-        return g_variant_new_boolean(s->engine_->listening());
-    if (!std::strcmp(prop, "ReceiveOff"))
-        return g_variant_new_boolean(s->receive_off_);
-    return g_variant_new_boolean(s->hide_ip_);
+    if (!std::strcmp(method, "GetAll")) {
+        GVariantBuilder b;
+        g_variant_builder_init(&b, G_VARIANT_TYPE("a{sv}"));
+        for (const char* prop : {"MyKey", "Listening", "ReceiveOff", "HideIp"})
+            g_variant_builder_add(&b, "{sv}", prop, get(prop));
+        g_dbus_method_invocation_return_value(inv, g_variant_new("(a{sv})", &b));
+        return;
+    }
+    const char* prop;
+    g_variant_get_child(params, 1, "&s", &prop);
+    if (!std::strcmp(method, "Get")) {
+        g_dbus_method_invocation_return_value(inv, g_variant_new("(v)", get(prop)));
+        return;
+    }
+    GVariant* value;
+    g_variant_get_child(params, 2, "v", &value);
+    set(prop, g_variant_get_boolean(value));
+    g_variant_unref(value);
+    g_dbus_method_invocation_return_value(inv, nullptr);
 }
 
-gboolean Service::on_set(GDBusConnection*, const gchar*, const gchar*, const gchar*,
-                         const gchar* prop, GVariant* value, GError**, gpointer self)
+GVariant* Service::get(const std::string& prop) const
 {
-    auto* s = static_cast<Service*>(self);
-    bool v = g_variant_get_boolean(value);
-    if (!std::strcmp(prop, "ReceiveOff")) {
-        s->receive_off_ = v;
-        s->engine_->set_receive_off(v);
+    if (prop == "MyKey")
+        return g_variant_new_string(my_key_.c_str());
+    if (prop == "Listening")
+        return g_variant_new_boolean(engine_->listening());
+    return g_variant_new_boolean(prop == "ReceiveOff" ? receive_off_ : hide_ip_);
+}
+
+void Service::set(const std::string& prop, bool value)
+{
+    if (prop == "ReceiveOff") {
+        receive_off_ = value;
+        engine_->set_receive_off(value);
     } else {
-        s->hide_ip_ = v;
-        s->engine_->set_hide_ip(v);
+        hide_ip_ = value;
+        engine_->set_hide_ip(value);
     }
-    s->save_settings();
-    s->emit_changed(prop, g_variant_new_boolean(v));
-    s->after();
-    return TRUE;
+    save_settings();
+    emit_changed(prop.c_str(), g_variant_new_boolean(value));
 }
 
 void Service::emit_changed(const char* prop, GVariant* value)

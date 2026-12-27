@@ -28,9 +28,11 @@ line=$(awk -v d="$5" '$1 == d' "{self.devices}")
 case $2 in GENERAL.TYPE) echo "$line" | awk '{{ print $2 }}' ;; GENERAL.IP-IFACE) echo "$line" | awk '{{ print $NF }}' ;; esac''')
         for tool in ("iptables-legacy", "ip6tables-legacy"):
             fake_bin.stub(tool + "-restore", f'cat > "{tmp_path}/{tool}.rules"')
-            fake_bin.stub(tool, f'case $1 in -C) [ -e "{tmp_path}/{tool}.jump" ] ;; '
+            fake_bin.stub(tool, f'[ "$1" = -w ] && shift 2; '
+                          f'case $1 in -C) [ -e "{tmp_path}/{tool}.jump" ] ;; '
                           f'-I) touch "{tmp_path}/{tool}.jump" ;; esac')
         fake_bin.stub("logger")
+        fake_bin.stub("sleep")
 
     def set_devices(self, rows):
         self.devices.write_text("".join(" ".join(r) + "\n" for r in rows))
@@ -67,7 +69,10 @@ def test_apply_filters_every_connected_mobile_interface(fw):
                                      f"-A plinius-mobile -i {i} -j DROP"]
     assert "-A plinius-mobile -i ccmni2 -p ipv6-icmp -j RETURN" in fw.rules(6)
     assert not any("-p icmp " in r for r in fw.rules(6))
-    assert fw.bin.calls("iptables-legacy-restore") == [["--noflush"]]
+    # Every call waits for the xtables lock instead of failing when another service holds it
+    assert fw.bin.calls("iptables-legacy-restore") == [["-w", "5", "--noflush"]]
+    assert all(c[:2] == ["-w", "5"] for c in fw.bin.calls("iptables-legacy"))
+    assert fw.bin.calls("sleep") == []
 
 
 def test_without_arguments_means_apply(fw):
@@ -78,8 +83,8 @@ def test_without_arguments_means_apply(fw):
 def test_jump_inserted_first_and_only_once(fw):
     assert fw.run("apply").returncode == 0
     assert fw.run("apply").returncode == 0
-    inserts = [c for c in fw.bin.calls("iptables-legacy") if c[0] == "-I"]
-    assert inserts == [["-I", "INPUT", "1", "-j", "plinius-mobile"]]
+    inserts = [c for c in fw.bin.calls("iptables-legacy") if c[2] == "-I"]
+    assert inserts == [["-w", "5", "-I", "INPUT", "1", "-j", "plinius-mobile"]]
 
 
 def test_no_mobile_data_empty_chain(fw):
@@ -122,13 +127,46 @@ def test_other_actions_are_ignored(fw, action):
     assert fw.rules() is None and fw.bin.calls("nmcli") == []
 
 
-def test_failure_is_logged_and_reported(fw, fake_bin):
+def test_failure_is_retried_then_logged_as_error(fw, fake_bin):
     fake_bin.stub("ip6tables-legacy-restore", "cat > /dev/null; exit 1")
     r = fw.run("apply")
     assert r.returncode == 1
-    # IPv4 was still applied
+    # IPv4 was still applied, once
     assert fw.interfaces(4) == ["ccmni1x", "ccmni2"]
+    assert len(fake_bin.calls("iptables-legacy-restore")) == 1
+    # IPv6: four attempts with growing pauses between them
+    assert len(fake_bin.calls("ip6tables-legacy-restore")) == 4
+    assert fake_bin.calls("sleep") == [["1"], ["2"], ["4"]]
     (call,) = fake_bin.calls("logger")
-    assert call[:2] == ["-t", "plinius-mobile-firewall"] and "ccmni2" in call[2]
+    assert call[:4] == ["-p", "daemon.err", "-t", "plinius-mobile-firewall"]
+    assert "4 attempts" in call[4] and "ccmni2" in call[4]
     # No jump to a chain that may not exist
-    assert not [c for c in fake_bin.calls("ip6tables-legacy") if c[0] == "-I"]
+    assert not [c for c in fake_bin.calls("ip6tables-legacy") if "-I" in c]
+
+
+def test_held_lock_is_retried_until_the_chain_is_in_place(fw, fake_bin, tmp_path):
+    # The first two attempts find the xtables lock held (exit 4, RESOURCE_PROBLEM), the third
+    # gets through: the chain and the jump are in place and nothing is logged
+    count = tmp_path / "attempts"
+    fake_bin.stub("iptables-legacy-restore", f'''n=$(( $(cat "{count}" 2>/dev/null || echo 0) + 1 ))
+echo $n > "{count}"
+if [ $n -lt 3 ]; then cat > /dev/null; echo "Another app is currently holding the xtables lock" >&2; exit 4; fi
+cat > "{tmp_path}/iptables-legacy.rules"''')
+    r = fw.run("apply")
+    assert r.returncode == 0, r.stderr
+    assert fw.interfaces(4) == ["ccmni1x", "ccmni2"]
+    assert fake_bin.calls("sleep") == [["1"], ["2"]]
+    assert (tmp_path / "iptables-legacy.jump").exists()
+    assert fake_bin.calls("logger") == []
+
+
+def test_failed_jump_is_retried(fw, fake_bin, tmp_path):
+    # The chain is declared but inserting the jump from INPUT fails once
+    flag = tmp_path / "failed-once"
+    fake_bin.stub("ip6tables-legacy", f'''[ "$1" = -w ] && shift 2
+case $1 in -C) [ -e "{tmp_path}/ip6.jump" ] ;;
+-I) if [ ! -e "{flag}" ]; then touch "{flag}"; exit 4; fi; touch "{tmp_path}/ip6.jump" ;; esac''')
+    r = fw.run("apply")
+    assert r.returncode == 0, r.stderr
+    assert len(fake_bin.calls("ip6tables-legacy-restore")) == 2
+    assert (tmp_path / "ip6.jump").exists() and fake_bin.calls("sleep") == [["1"]]

@@ -1,0 +1,33 @@
+[Unit]
+Description=bluetoothd without LE Audio again once no device is connected
+Documentation=https://github.com/misc-de/PocketArch
+After=dbus.socket
+
+[Service]
+# What it writes stays in the journal, which stores notice and above
+SyslogLevel=notice
+# Started by pocketarch-le-audio when sharing ends while devices are connected
+ExecStart=/usr/bin/python3 -I /usr/lib/pocketarch-auracast/pocketarch-le-audio off-later
+# Root for systemctl (over D-Bus) and the link in /run, nothing else
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+PrivateIPC=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM

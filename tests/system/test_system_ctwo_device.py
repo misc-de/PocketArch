@@ -77,6 +77,116 @@ def test_no_hypervisor_node_for_everyone():
     assert re.search(r'KERNEL=="kgsl-3d0".*MODE="0666"', rules)
 
 
+def udev_rules_valid(*names):
+    """udevadm verify on rule files of the package, where the host has it (systemd 254 on)."""
+    import shutil
+    import subprocess
+    if not shutil.which("udevadm"):
+        pytest.skip("no udevadm")
+    r = subprocess.run(["udevadm", "verify", "--no-style", *(str(CTWO / n) for n in names)],
+                       capture_output=True, text=True)
+    if "Unknown command verb" in r.stderr or "Unknown operation" in r.stderr:
+        pytest.skip("udevadm without verify")
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_camera_nodes_without_the_sessions_acl():
+    """The session's uaccess ACL never reaches the camera stack's nodes (ctwo-kernel has ACLs on
+    /dev), as plinius-device's rule keeps it off the Plinius's; the webcam gadget keeps it, and
+    so do the decoder and encoder, which apps open themselves (sm8635-vidc)."""
+    assert "CONFIG_TMPFS_POSIX_ACL=y" in (PKG / "ctwo-kernel" / "ctwo.config").read_text()
+    rules = [l for l in (CTWO / "72-ctwo-camera-no-uaccess.rules").read_text().splitlines()
+             if l and not l.startswith("#")]
+    assert rules == [
+        'ACTION=="remove", GOTO="ctwo_camera_no_uaccess_end"',
+        'SUBSYSTEM=="video4linux", KERNEL=="video32|video33", GOTO="ctwo_camera_no_uaccess_end"',
+        'SUBSYSTEM=="video4linux|media", DEVPATH!="*/gadget*", TAG-="uaccess"',
+        'LABEL="ctwo_camera_no_uaccess_end"']
+    codec = (PKG / "sm8635-vidc" / "vidc.h").read_text()
+    assert set(re.findall(r'NODE "/dev/(\w+)"', codec)) == {"video32", "video33"}
+    # After systemd's 70-uaccess.rules tags them, before 73-seat-late.rules applies the tag
+    assert "70-uaccess.rules" < "72-ctwo-camera-no-uaccess.rules" < "73-seat-late.rules"
+    # Every camera node of the vendor's list is one of those subsystems' nodes
+    vendor = (CTWO / "70-ctwo-android.rules").read_text()
+    for node in ("video*", "media*", "v4l-subdev*"):
+        assert re.search(rf'KERNEL=="{re.escape(node)}", OWNER="aid_system", GROUP="aid_camera"', vendor)
+    udev_rules_valid("72-ctwo-camera-no-uaccess.rules")
+
+
+def test_raw_buses_for_root_alone():
+    """The vendor's list gives raw I2C and SPI buses to aid_audio and aid_media, which every
+    account is in; the rule after it takes them back for root, and nothing later can undo it."""
+    vendor = (CTWO / "70-ctwo-android.rules").read_text()
+    buses = re.findall(r'KERNEL=="((?:i2c-|spidev)[^"]*)", OWNER="\w+", GROUP="(\w+)"', vendor)
+    assert sorted(buses) == [("i2c-5", "aid_media"), ("i2c-7", "aid_audio"),
+                             ("spidev0.0", "aid_audio"), ("spidev2.0", "aid_audio")]
+    rules = [l for l in (CTWO / "71-ctwo-raw-bus.rules").read_text().splitlines()
+             if l and not l.startswith("#")]
+    assert rules == [
+        'ACTION=="remove", GOTO="ctwo_raw_bus_end"',
+        'SUBSYSTEM=="i2c-dev|spidev", OWNER:="root", GROUP:="root", MODE:="0600"',
+        'LABEL="ctwo_raw_bus_end"']
+    assert "70-ctwo-android.rules" < "71-ctwo-raw-bus.rules"
+    pkgbuild = (CTWO / "PKGBUILD").read_text()
+    assert ('install -Dm644 71-ctwo-raw-bus.rules 72-ctwo-camera-no-uaccess.rules '
+            '-t "$pkgdir/usr/lib/udev/rules.d"') in pkgbuild
+    assert re.search(r"^install=ctwo-device\.install$", pkgbuild, re.M)
+    udev_rules_valid("71-ctwo-raw-bus.rules")
+
+
+def run_install(tmp_path, hook, running=True):
+    """Runs @hook of ctwo-device.install on a /sys and /dev in @tmp_path, with setfacl, chown and
+    chmod as stubs that log their arguments; returns the log lines."""
+    import os
+    import subprocess
+    sys_, dev, bin_ = tmp_path / "sys", tmp_path / "dev", tmp_path / "bin"
+    for d in ("class/video4linux", "bus/media/devices", "class/i2c-dev", "class/spidev"):
+        (sys_ / d).mkdir(parents=True)
+    dev.mkdir()
+    bin_.mkdir()
+    gadget = sys_ / "devices" / "gadget.0" / "video4linux" / "video2"
+    gadget.mkdir(parents=True)
+    (sys_ / "class/video4linux/video2").symlink_to(gadget)
+    for name, d in (("video0", "class/video4linux"), ("media0", "bus/media/devices"),
+                    ("video32", "class/video4linux"), ("video33", "class/video4linux"),
+                    ("v4l-subdev3", "class/video4linux"), ("i2c-7", "class/i2c-dev"),
+                    ("spidev0.0", "class/spidev")):
+        (sys_ / d / name).mkdir()
+        (dev / name).write_text("")
+    (dev / "video2").write_text("")
+    # A class entry without a node in /dev is left alone
+    (sys_ / "class/i2c-dev/i2c-9").mkdir()
+    log = tmp_path / "log"
+    for tool in ("setfacl", "chown", "chmod"):
+        (bin_ / tool).write_text(f'#!/bin/sh\necho "{tool} $*" >> "{log}"\n')
+        (bin_ / tool).chmod(0o755)
+    script = ((CTWO / "ctwo-device.install").read_text()
+              .replace("/sys/", f"{sys_}/").replace("/dev/", f"{dev}/")
+              .replace("/run/systemd/system", str(tmp_path if running else tmp_path / "none"))
+              .replace("[[ -c ", "[[ -f "))
+    env = dict(os.environ, PATH=f"{bin_}:{os.environ['PATH']}")
+    r = subprocess.run(["bash", "-c", f"{script}\n{hook} 0.1-18 0.1-17"],
+                       capture_output=True, text=True, env=env)
+    assert r.returncode == 0, r.stderr
+    return sorted(log.read_text().splitlines()) if log.exists() else [], dev
+
+
+@pytest.mark.parametrize("hook", ["post_install", "post_upgrade"])
+def test_install_takes_back_what_the_old_rules_gave(tmp_path, hook):
+    """A running /dev keeps the ACLs and modes of the old rules until the next boot: the install
+    clears the camera nodes' ACLs (not the webcam gadget's nor the video codec's) and hands the
+    buses to root now."""
+    lines, dev = run_install(tmp_path, hook)
+    assert lines == sorted([
+        f"setfacl -b {dev}/video0", f"setfacl -b {dev}/media0", f"setfacl -b {dev}/v4l-subdev3",
+        f"chown root:root {dev}/i2c-7", f"chmod 0600 {dev}/i2c-7",
+        f"chown root:root {dev}/spidev0.0", f"chmod 0600 {dev}/spidev0.0"])
+
+
+def test_install_leaves_the_build_hosts_nodes_alone(tmp_path):
+    assert run_install(tmp_path, "post_install", running=False)[0] == []
+
+
 def test_binder_protocol_of_halium_16():
     assert re.search(r"^ApiLevel=36$", (CTWO / "50-ctwo.gbinder.conf").read_text(), re.M)
 
@@ -771,22 +881,16 @@ def test_audio_conf_as_wireplumber_reads_it():
 CODEC_OFFLOAD = "a6695ace-ee7f-4fb9-881a-5fac66c629af"
 
 
-def test_bluetoothd_with_codec_offload_next_to_le_audio():
-    def lines(path):
-        return [l for l in path.read_text().splitlines() if l and not l.startswith("#")]
-    le_audio = lines(PKG / "pocketarch-base" / "bluetooth-le-audio.conf")
-    ours = lines(CTWO / "ctwo-bluetooth-offload.conf")
-    # LE Audio's start line (-E, the ISO socket) with the offload added
-    assert ours == le_audio[:2] + [le_audio[2] + "," + CODEC_OFFLOAD]
+def test_bluetoothd_with_codec_offload_and_no_other_experiment():
+    ours = [l for l in (CTWO / "ctwo-bluetooth-offload.conf").read_text().splitlines()
+            if l and not l.startswith("#")]
+    # The offload alone: no -E (BlueZ's LE Audio plugins), no ISO socket
+    assert ours == ["[Service]", "ExecStart=",
+                    f"ExecStart=/usr/lib/bluetooth/bluetoothd --kernel={CODEC_OFFLOAD}"]
     pkgbuild = (CTWO / "PKGBUILD").read_text()
     assert re.search(r"^\tctwo-bluetooth-offload\.conf$", pkgbuild, re.M)
-    name = re.search(r'install -Dm644 ctwo-bluetooth-offload\.conf \\\n\t\t'
-                     r'"\$pkgdir/usr/lib/systemd/system/bluetooth\.service\.d/([^"]+)"', pkgbuild).group(1)
-    # Read after LE Audio's drop-in, which it replaces; the later ones set no start line
-    # (test_system_bluetooth_le_audio)
-    base = (PKG / "pocketarch-base" / "PKGBUILD").read_text()
-    assert "bluetooth.service.d/50-plinius-le-audio.conf" in base
-    assert "50-plinius-le-audio.conf" < name < "80-plinius-apparmor.conf"
+    assert re.search(r'install -Dm644 ctwo-bluetooth-offload\.conf \\\n\t\t'
+                     r'"\$pkgdir/usr/lib/systemd/system/bluetooth\.service\.d/60-[^"]+\.conf"', pkgbuild)
 
 
 def test_netbpfload_version_for_android_16s_libmeminfo():
@@ -1072,9 +1176,12 @@ def test_gps_engine_unlocked_through_the_vendors_own_file(tmp_path):
     code, _, log, vendor, run = gps_unlock(tmp_path)
     assert code == 0
     built = (run / "gps.conf").read_text()
-    # The vendor's settings kept, its own GPS_LOCK replaced by one unlocked line
+    # The vendor's settings kept, its own GPS_LOCK replaced by one line: bit 0 (the phone's own
+    # fixes) clear, bits 1 to 11 (the kinds of client outside the phone, SUPL and the network's
+    # signalling as 10 and 11) all set
     assert "DEBUG_LEVEL = 3\n" in built and "NMEA_PROVIDER=0\n" in built
-    assert re.findall(r"^\s*GPS_LOCK\s*=.*$", built, re.M) == ["GPS_LOCK = 0"]
+    assert re.findall(r"^\s*GPS_LOCK\s*=.*$", built, re.M) == ["GPS_LOCK = 4094"]
+    assert 4094 == sum(1 << bit for bit in range(1, 12))
     assert oct((run / "gps.conf").stat().st_mode & 0o777) == "0o644"
     # The vendor's file untouched, ours bound over it
     assert vendor.read_text() == GPS_CONF

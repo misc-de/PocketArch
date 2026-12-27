@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- plinius-charge: the person at the phone switches the charging options (GNOME Settings > Power)
+     without a question; other accounts, sessions in the background and system services do not.
+     root needs no polkit. Reading the options stays open to everyone. -->
+<policyconfig>
+  <vendor>PocketArch</vendor>
+
+  <action id="org.plinius.charge.set">
+    <description>Change the charging options</description>
+    <description xml:lang="de">Ladeoptionen ändern</description>
+    <description xml:lang="es">Cambiar las opciones de carga</description>
+    <description xml:lang="fr">Modifier les options de charge</description>
+    <description xml:lang="it">Modificare le opzioni di ricarica</description>
+    <description xml:lang="nl">De laadopties wijzigen</description>
+    <description xml:lang="pl">Zmiana opcji ładowania</description>
+    <description xml:lang="pt">Alterar as opções de carregamento</description>
+    <description xml:lang="ru">Изменение параметров зарядки</description>
+    <message>Authentication is required to change the charging options</message>
+    <message xml:lang="de">Zum Ändern der Ladeoptionen ist eine Legitimierung erforderlich</message>
+    <message xml:lang="es">Se requiere autenticación para cambiar las opciones de carga</message>
+    <message xml:lang="fr">Une authentification est nécessaire pour modifier les options de charge</message>
+    <message xml:lang="it">È richiesta l'autenticazione per modificare le opzioni di ricarica</message>
+    <message xml:lang="nl">Authenticatie is vereist om de laadopties te wijzigen</message>
+    <message xml:lang="pl">Wymagane jest uwierzytelnienie, aby zmienić opcje ładowania</message>
+    <message xml:lang="pt">É necessária autenticação para alterar as opções de carregamento</message>
+    <message xml:lang="ru">Для изменения параметров зарядки требуется аутентификация</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+</policyconfig>

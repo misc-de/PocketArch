@@ -20,13 +20,13 @@ under the label.
  1 file changed, 10 insertions(+), 2 deletions(-)
 
 diff --git a/ofono2mm/authorization.py b/ofono2mm/authorization.py
-index 9cd1d53..86b0ebe 100644
+index c7da6fa..2738173 100644
 --- a/ofono2mm/authorization.py
 +++ b/ofono2mm/authorization.py
-@@ -246,6 +246,11 @@ class AllowCache:
+@@ -249,6 +249,11 @@ class AllowCache:
  APPACCESS = ('org.plinius.AppAccess1', '/org/plinius/AppAccess1', 'org.plinius.AppAccess1')
  TRUSTED_LABELS = frozenset(('plinius.chatty', 'plinius.calls', 'plinius.ssh'))
- TRUSTED_MODES = frozenset(('enforce', 'complain'))
+ TRUSTED_MODES = frozenset(('enforce',))
 +# WirePlumber holds PipeWire's hands-free gateway: a number dialed on a paired car or headset is
 +# a CreateCall from there. It may dial, nothing else, and only with its profile enforced: in
 +# complain mode a library a program of the user preloads would dial under its label
@@ -35,7 +35,7 @@ index 9cd1d53..86b0ebe 100644
  # plinius-appaccessd answers within 60 s (no answer from the person: refused)
  CONSENT_TIMEOUT = 65.0
  
-@@ -290,8 +295,11 @@ def label_text(raw):
+@@ -293,8 +298,11 @@ def label_text(raw):
      return f'{name} ({mode})' if mode else name
  
  
@@ -48,7 +48,7 @@ index 9cd1d53..86b0ebe 100644
      return name in TRUSTED_LABELS and mode in TRUSTED_MODES
  
  
-@@ -305,7 +313,7 @@ async def has_consent(call, uid, credentials, interface, member, body):
+@@ -308,7 +316,7 @@ async def has_consent(call, uid, credentials, interface, member, body):
      if uid == 0:
          return True
      label = credentials.get('LinuxSecurityLabel')

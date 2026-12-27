@@ -12,7 +12,7 @@ been heard on a receiver yet ([TECHNICAL.md](../TECHNICAL.md#works)). The short 
 | Layer | Package | What it does |
 |---|---|---|
 | Kernel | `plinius-kernel` (patches 0014, 0015) | reports the controller's ISO broadcaster and sync receiver; takes a Broadcast Code |
-| bluetoothd | `pocketarch-base` (`bluetooth-le-audio.conf`) | BlueZ's LE Audio profiles and the kernel's ISO socket |
+| bluetoothd | `pocketarch-auracast` (`pocketarch-le-audio`) | BlueZ's LE Audio profiles and the kernel's ISO socket, while audio is shared |
 | Broadcast | `pocketarch-auracast` | `plinius-auracast-daemon`, a user service on the session bus (`org.plinius.Auracast`) |
 | Sound | PipeWire, WirePlumber | the role `bap_bcast_source` of WirePlumber's Bluetooth monitor, LC3 |
 | Quick setting | `pocketarch-phosh` (patch 0147) | the tile "Share Audio" |
@@ -38,17 +38,36 @@ ISO data over HCI. Linux 6.1 lacks two pieces BlueZ needs:
 
 ## bluetoothd
 
-BlueZ offers BAP, BASS and its other LE Audio profiles only with its experimental interfaces, and a
-broadcast source only with the kernel's ISO socket, an experimental kernel feature. The drop-in
-`/usr/lib/systemd/system/bluetooth.service.d/50-plinius-le-audio.conf` replaces the start line:
+BlueZ offers its LE Audio profiles only with its experimental interfaces, and a broadcast source
+only with the kernel's ISO socket, an experimental kernel feature. Both are chosen when bluetoothd
+starts, and both bring services and parsers any device in range can reach. So bluetoothd runs with
+Arch's start line and gets these options only while audio is shared:
 
 ```
-ExecStart=/usr/lib/bluetooth/bluetoothd -E --kernel=6fbaf188-05e0-496a-9885-d6ddfdb4e03e
+-E --kernel=6fbaf188-05e0-496a-9885-d6ddfdb4e03e --noplugin=asha,bass,csip,gmap,tmap,hfp,mcp,micp,vcp,fastpair,rap,admin
 ```
 
-The UUID is the ISO socket, the same feature `btmgmt exp-iso on` switches. `main.conf` stays as Arch
-ships it. A classic headset still connects with A2DP. The phone's GATT database adds ASCS, PACS,
-BASS, VCS, VOCS, AICS, MICS and GMCS.
+The UUID is the ISO socket, the same feature `btmgmt exp-iso on` switches, and the only kernel
+experiment switched on. A broadcast source needs BlueZ's `bap` plugin alone; `-E` would load every
+other experimental plugin as well (BlueZ 5.88), so `--noplugin` keeps them out: the broadcast
+assistant (BASS), volume, microphone and media control (VCS, VOCS, AICS, MICS, GMCS), coordinated
+sets, the gaming and telephony roles, ASHA, BlueZ's own hands-free unit, Fast Pair, ranging and the
+admin policy. The phone's GATT database then adds PACS and ASCS (from `bap`).
+
+- The options are in `/usr/lib/pocketarch-auracast/bluetoothd-le-audio.env`. The drop-in
+  `bluetooth.service.d/55-pocketarch-le-audio.conf` reads them through the link
+  `/run/pocketarch-le-audio/bluetoothd.env`, which exists only while `pocketarch-le-audio.service`
+  runs. The person at the phone may start and stop that unit without a question
+  (`60-pocketarch-le-audio.rules`), and with it any program of theirs; the unit takes no options.
+- **Starting** restarts bluetoothd, which ends every Bluetooth connection. Settings says so. The
+  daemon connects the devices again: a keyboard or watch at once, a headset after the broadcast,
+  whose output would otherwise go to it.
+- **Ending** cuts nothing off: bluetoothd starts anew without the options at once if no device is
+  connected, otherwise `pocketarch-le-audio-off.service` looks every 30 s and does it when the last
+  one has left. Until then the experimental interfaces stay on.
+- Bluetooth that is off stays off across the restart.
+
+`main.conf` stays as Arch ships it. A classic headset still connects with A2DP.
 
 WirePlumber's Bluetooth roles stay `a2dp_source hfp_ag hsp_ag` (`50-plinius-audio.conf`) until a
 broadcast starts. LE Audio unicast (the roles `bap_sink` and `bap_source`) is not switched on.
@@ -59,14 +78,15 @@ broadcast starts. LE Audio unicast (the roles `bap_sink` and `bap_source`) is no
 `plinius-auracast.service`). PipeWire's broadcast source is configured only as WirePlumber starts,
 so:
 
-1. **Start** writes a WirePlumber fragment,
+1. **Start** has bluetoothd start with its LE Audio options (above) and writes a WirePlumber fragment,
    `~/.config/wireplumber/wireplumber.conf.d/90-plinius-auracast.conf` (mode 0600): the roles
    with `bap_bcast_source` added, and `bluez5.bcast_source.config` with the quality and the
    password. Then it restarts WirePlumber and waits up to 10 s for the broadcast's output
    (`bluez_output.00_00_00_00_00_00.*`), unmutes it, and it becomes the default output. What plays
    goes there instead of the speaker or a headset.
-2. **Stop** removes the fragment, restarts WirePlumber and sets the output chosen before as the
-   default again.
+2. **Stop** removes the fragment, restarts WirePlumber, takes the options from bluetoothd,
+   connects a headset that was connected before and sets the output chosen before as the default
+   again.
 
 | Setting (`org.plinius.auracast`) | Values | Default |
 |---|---|---|
@@ -82,8 +102,8 @@ so:
   30 s), when Bluetooth goes off (airplane mode included), and when WirePlumber loses the output.
   Locking the phone does not end it.
 - **Never by itself.** The fragment is removed when the daemon starts and, before WirePlumber
-  starts at login, by `plinius-auracast-clean.service`, so a broadcast never comes back after a
-  crash or a new login.
+  starts at login, by `plinius-auracast-clean.service`, which also takes LE Audio options left
+  behind from bluetoothd, so a broadcast never comes back after a crash or a new login.
 
 On the session bus, `org.plinius.Auracast` at `/org/plinius/Auracast`:
 
@@ -91,7 +111,7 @@ On the session bus, `org.plinius.Auracast` at `/org/plinius/Auracast`:
 |---|---|
 | `Start()`, `Stop()` | start or end the broadcast; `Start` fails with `…Error.Unavailable` while Bluetooth is off and `…Error.Failed` when the output does not come |
 | `NewCode()` | a new password; only for a running broadcast with one |
-| `Available` | Bluetooth is on and BlueZ has the ISO socket |
+| `Available` | Bluetooth is on |
 | `Active`, `Code`, `Quality` | the broadcast's state, its password (empty when public), the quality |
 
 ## Quick setting and Settings
@@ -111,7 +131,7 @@ Both are translated into de, es, fr, it, nl, pl, pt and ru.
 | Test | What |
 |---|---|
 | `tests/release/test_release_kernel_patches.py` | patches 0014 and 0015 in the kernel tree |
-| `tests/system/test_system_bluetooth_le_audio.py` | the bluetoothd drop-in |
+| `tests/system/test_system_bluetooth_le_audio.py` | bluetoothd's options, `pocketarch-le-audio` and its rule |
 | `tests/desktop/test_desktop_auracast.py` | the daemon |
 | `tests/desktop/test_desktop_phosh_auracast_tile.py` | the quick setting |
 | `tests/gcc/test_gcc_auracast.py` | the page in Settings |

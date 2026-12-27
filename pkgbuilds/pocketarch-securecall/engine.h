@@ -7,12 +7,20 @@
 // - the offering side sends an offer SMS (by itself when dialing, if this SIM, this number and the
 //   settings allow it, or when the person taps "Encrypt" in the call) and waits for a Jami call
 //   carrying the offer's nonce; it accepts that call and hangs up the mobile one;
-// - the offered side holds the offer until its person agrees (answers the ringing call, or taps
-//   "Encrypt" during the call; answering the call anywhere else counts as well), then calls over
-//   Jami. Once TLS stands with exactly the device of
-//   the offer, the encrypted call replaces the mobile one. Not up within 5 s: a ringing call is
-//   answered after all, and shown as not encrypted.
-// If both sides offer at once, the phone with the lower device id stays the offering side.
+// - the offered side holds the offer until its person agrees, then calls over Jami. Once TLS stands
+//   with exactly the device of the offer, the encrypted call replaces the mobile one. Not up within
+//   5 s: a ringing call is answered after all, and shown as not encrypted.
+// If both sides offer at once, the phone with the lower device id stays the offering side, and the
+// other one takes its offer.
+//
+// The sender number of an SMS proves nothing, so what agreeing means depends on the key:
+// - the key stored for the number: answering the call is enough, wherever it is answered, and with
+//   two offers at once the phone calls by itself, as its person asked already;
+// - no key stored: only "Encrypt", tapped during the call. The offer is not shown while the call
+//   rings: answering, perhaps on the lock screen or with a headset, says nothing about it, and
+//   answers the mobile call. It is shown once the call is up. An offer of our own stays open beside
+//   it, so a forged one cannot stand in for the call back of the other phone.
+// A first key is stored only once TLS stands with it in such a call, as unverified.
 //
 // A known number that comes with another key is not encrypted: the engine says so (KeyChanged)
 // and goes on only once the person accepts the new key (accept_key()). A key the person marked
@@ -65,7 +73,8 @@ struct Ports {
     virtual Nonce random_nonce() = 0;
     virtual sas::Key random_key() = 0;
     virtual NumberKind kind(const std::string& number) = 0;
-    virtual bool is_contact(const std::string& number) = 0;
+    // Whether the number belongs to a contact: the answer comes through Engine::contact()
+    virtual void ask_contact(const std::string& number) = 0;
     virtual bool send_offer(const std::string& modem, const std::string& number,
                             const std::array<std::uint8_t, kOfferSize>& sms) = 0;
     // libjami
@@ -101,7 +110,10 @@ public:
     static constexpr std::int64_t kSilentFor = 30 * 86400; // a number that never answered
     static constexpr std::int64_t kStopAfter = 30;       // libjami stops this long after the last call
     static constexpr std::int64_t kKeyOfferFor = 86400;  // a key offer stays open this long
-    static constexpr std::int64_t kCallbackWait = 20;    // an offer during a talking call waits this long
+    // An offer during a talking call waits this long: the other person may have to notice it first
+    static constexpr std::int64_t kCallbackWait = 60;
+    static constexpr std::int64_t kContactWait = 3;      // an automatic offer waits for the address book
+    static constexpr int kOffersPerCall = 3;             // offer SMS of one mobile call, at most
     static constexpr std::int64_t kStepWait = 30;        // comparing: each message of the exchange
     static constexpr std::int64_t kConfirmWait = 300;    // comparing: the persons read the symbols
 
@@ -138,6 +150,9 @@ public:
     std::optional<sas::Symbols> symbols(const std::string& call) const;
     // The kind of number of a mobile call the engine knows, also one an encrypted call replaced
     std::optional<NumberKind> kind_of(const std::string& call) const;
+
+    // The address book's answer (Ports::ask_contact)
+    void contact(const std::string& number, bool yes, std::int64_t now);
 
     // An offer SMS
     void sms(const std::string& number, const std::uint8_t* data, std::size_t len, std::int64_t now);
@@ -179,14 +194,17 @@ private:
         bool gone = false;       // the mobile call ended while the Jami call was coming up
         State state = State::Plain;
         bool wanted = false;     // the person asked for it, or a known phone: say if it fails
-        bool sent = false;       // an offer of ours went out for this call
-        Nonce nonce {};          // Offering: our nonce
-        std::int64_t wait_until = 0;
+        int offers = 0;          // offers of ours that went out for this call
+        bool open = false;       // our last offer still stands: a Jami call with its nonce is taken
+        Nonce nonce {};          // open: our nonce
+        std::int64_t wait_until = 0; // open: until when, 0 while nobody answered the mobile call
+        bool asked = false;      // the address book was asked about the number
+        std::optional<bool> contact; // its answer
+        std::int64_t offer_due = 0;  // an automatic offer waits for that answer, at most until then
         Offer offer;             // Offered, Connecting, KeyChanged: theirs
         std::int64_t deadline = 0;
         bool accepted = false;   // the person accepted the new key of the offer
         std::string new_account; // KeyChanged on the offering side: what came, hex
-        std::string new_device;
         std::string accepted_account; // Offering again after the person accepted that account
     };
     struct Sas {
@@ -209,13 +227,17 @@ private:
         std::int64_t deadline = 0;
     };
 
-    bool may_offer(const std::string& number, const std::string& modem, std::int64_t now);
+    bool may_offer(const Call& c, std::int64_t now);
+    void ask(Call& c);
+    bool hidden_from(const Call& c) const;
+    bool usable(const Call& c, const std::string& account) const;
+    bool agreed(const Call& c) const;
+    void refused_key(const std::string& id, Call& c, const std::string& account);
+    void offer(const std::string& id, Call& c, std::int64_t now);
     bool send(const std::string& id, Call& c, std::int64_t now);
-    void take(const std::string& id, Call& c, const Offer& offer, std::int64_t now);
+    void take(const std::string& id, Call& c, const Offer& offer);
     void connect(const std::string& id, Call& c, std::int64_t now);
     void fall_back(const std::string& id, Call& c);
-    void learn(const std::string& id, const std::string& number, const std::string& account,
-               const std::string& device, std::int64_t now);
     void encrypted(const std::string& id, const std::string& number);
     void start_jami();
     void maybe_stop(std::int64_t now);

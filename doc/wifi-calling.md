@@ -276,7 +276,11 @@ can run it against a scripted bus) and sends it on over the Mwi channel:
   it, so the daemon follows the new object as well.
 - Without an SSID, a MAC address, an IPv4 address or a prefix length the report would leave the
   modem's device down anyway, so nothing is sent until all four are there. An SSID that is not
-  text is refused.
+  text is refused. The name comes from outside and reaches the modem
+  only in a plain form: a double quote, comma,
+  semicolon, backslash or control character in the name goes to the modem as `_`, every other
+  character as it is, and a BSSID or MAC that is not of the form `02:00:00:00:00:01` goes empty.
+  The Wi-Fi counts all the same. Qualcomm's cnd gets the name in the same form.
 - The signal level in dBm comes from wpa_supplicant (`SignalPoll`), the only one that has it:
   NetworkManager turns it into a percent on the way in and there is no way back. It is polled
   every 20 seconds, because the driver only pushes a change when `bgscan` sets thresholds, and a
@@ -315,7 +319,10 @@ call is tested, and on a host that has no modem.
 The daemon reports the Wi-Fi; whether the modem may use it at all is the voice domains' business.
 The radio extension ([`ofono-binder-plugin-ext-mtk`](../pkgbuilds/ofono-binder-plugin-ext-mtk),
 patch 0001) carries one switch per slot on `org.plinius.Voice1` (`Wifi`, `WifiAvailable`,
-`SetEnabled`) and sends `setImsCfgFeatureValue` (VoWiFi, IWLAN) when it is on. It offers the switch
+`SetEnabled`) and sends `setImsCfgFeatureValue` (VoWiFi, IWLAN) when it is on. The group `radio`
+reads the switches; only root may change them (bus policy and a uid check in the plugin), since
+LTE and 5G switched off stay off across restarts and leave GSM alone, which many networks no
+longer have. It offers the switch
 only where `/etc/ofono/plinius-voice.conf` has `[Settings] WifiCalling=true`, which was how it was
 kept out of reach while the data path did not work; with the key there the modem answers that it
 has the capability. With Wi-Fi calling on, the same round asks the modem to prefer Wi-Fi first

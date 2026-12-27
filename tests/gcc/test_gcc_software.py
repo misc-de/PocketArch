@@ -1789,6 +1789,8 @@ def test_update_steps_with_and_without_flathub(program, gcc_world, phone, flathu
      "interrupted by an empty battery can leave the system unable to start."),
     (12, "Update stopped", "The update server's package list does not match its signed state. Nothing was "
      "installed. Try again later; if it stays like this, the server may not be trustworthy."),
+    (14, "Update stopped", "The update server gave no proof of how current its updates are. No system updates "
+     "were installed. The phone checks again by itself and tells you when there are updates it can install."),
     (13, "Android has been updated", "Android uses the new version from its next start."),
     (9, "Another operation is running", "Wait until it has finished and try again."),
     (1, "Update failed", "See “Details” for more information"),

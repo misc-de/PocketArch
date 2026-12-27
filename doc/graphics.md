@@ -75,6 +75,7 @@ Our patches to libhybris:
 | 0010 | the SDK level comes from `build.prop`, since Android 8 and later answer no `PROP_MSG_GETPROP`; `libcutils` stays loaded until exit (`getprop` aborted at exit under Android 16 libraries) |
 | 0011 | destructors of Android libraries run only when the linker unloads a library, not at exit in glibc's order (Adreno's driver called into freed objects of `libllvm-qgl`) |
 | 0012 | the Wayland window reports the real age of each buffer (`NATIVE_WINDOW_BUFFER_AGE`, 0 for a buffer that holds no frame yet); it was always 2. Adreno's EGL gives that out as `EGL_BUFFER_AGE_EXT`, and Firefox, which redraws only what changed, flickered while pages loaded; Mali's EGL counts the age itself |
+| 0013 | a compositor with `android_wlegl` checks what clients say about their buffers: at most 16 fds and 512 ints, sides up to 16384, and the first fd (the pixels) large enough for them; it refuses to allocate buffers for clients, which allocate their own |
 
 ## Buffers: hybris-gbm
 

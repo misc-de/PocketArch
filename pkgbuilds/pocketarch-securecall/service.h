@@ -2,7 +2,8 @@
 // The service around the engine (docs/PLAN-E2E-ANRUFE.md, "Dienst"): it watches the mobile calls
 // in ModemManager, receives offer SMS from oFono as the agent of port 16180 (ofono-sailfish 0004)
 // and sends them with MessageManager.SendDataMessage, runs libjami through the platform, and
-// offers org.pocketarch.SecureCall1 on the session bus to Calls, Contacts and Settings.
+// offers org.pocketarch.SecureCall1 on the session bus to Calls and Settings, each its own part of it
+// (callers.h).
 //
 // Calls are named by their ModemManager object path, modems by their oFono path (ofono2mm gives
 // it as the Device of a ModemManager modem). The settings of a SIM follow its IMSI, stored as a
@@ -59,7 +60,7 @@ private:
     Nonce random_nonce() override;
     sas::Key random_key() override;
     NumberKind kind(const std::string& number) override;
-    bool is_contact(const std::string& number) override;
+    void ask_contact(const std::string& number) override;
     bool send_offer(const std::string& modem, const std::string& number,
                     const std::array<std::uint8_t, kOfferSize>& sms) override;
     void jami_start() override;
@@ -123,11 +124,10 @@ private:
     static void on_method(GDBusConnection*, const gchar* sender, const gchar* path,
                           const gchar* iface, const gchar* method, GVariant* params,
                           GDBusMethodInvocation* inv, gpointer self);
-    static GVariant* on_get(GDBusConnection*, const gchar* sender, const gchar* path,
-                            const gchar* iface, const gchar* prop, GError** error, gpointer self);
-    static gboolean on_set(GDBusConnection*, const gchar* sender, const gchar* path,
-                           const gchar* iface, const gchar* prop, GVariant* value,
-                           GError** error, gpointer self);
+    void method(const char* name, GVariant* params, GDBusMethodInvocation* inv);
+    void property(const char* method, GVariant* params, GDBusMethodInvocation* inv);
+    GVariant* get(const std::string& prop) const;
+    void set(const std::string& prop, bool value);
     std::string modem_of(const std::string& name) const;
     GVariant* peers() const;
     void add_key(const std::string& number, const std::string& key, bool verified,

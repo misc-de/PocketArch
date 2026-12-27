@@ -112,6 +112,7 @@ enum {
     EXIT_FURIHUB_ON = 11,
     EXIT_REPO_UNVERIFIED = 12,
     EXIT_ONLY_ANDROID = 13,
+    EXIT_REPO_UNPROVEN = 14,
     EXIT_PKEXEC_DISMISSED = 126,
     EXIT_PKEXEC_NOT_AUTHORIZED = 127,
 };
@@ -4198,6 +4199,11 @@ upgrade_done (Operation *op, gint code)
                           P_("The update server's package list does not match its signed state. Nothing was "
                              "installed. Try again later; if it stays like this, the server may not be "
                              "trustworthy."));
+    else if (code == EXIT_REPO_UNPROVEN && !no_internet ())
+        operation_finish (op, FALSE, P_("Update stopped"),
+                          P_("The update server gave no proof of how current its updates are. No system updates "
+                             "were installed. The phone checks again by itself and tells you when there are "
+                             "updates it can install."));
     else if (!common_failure (op, code) && !offline_failure (op))
         operation_finish (op, FALSE, P_("Update failed"), P_("See “Details” for more information"));
     return FALSE;

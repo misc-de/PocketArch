@@ -579,6 +579,9 @@ CALL_HARNESS = r"""
 typedef struct _MMCall MMCall;
 typedef struct _CallsCall CallsCall;
 typedef int MMCallStateReason;
+/* libmm-glib's (ModemManager-enums.h) */
+typedef enum { MM_CALL_STATE_RINGING_IN = 3, MM_CALL_STATE_ACTIVE = 4, MM_CALL_STATE_WAITING = 6,
+               MM_CALL_STATE_TERMINATED = 7 } MMCallState;
 #define MM_CALL_STATE_REASON_TERMINATED 99
 @CALL_STATE@
 @SECURE_STATE@
@@ -658,6 +661,10 @@ static gboolean fake_remove(guint id)
 #define g_timeout_add_seconds fake_timeout
 #define g_source_remove fake_remove
 
+/* ModemManager's own state of the call: rings unless told otherwise (mm:STATE) */
+static MMCallState mm_state = MM_CALL_STATE_RINGING_IN;
+static MMCallState mm_call_get_state(MMCall *c) { return mm_state; }
+
 /* The service */
 static void (*watcher)(const char *, const char *, gpointer);
 static gpointer watcher_data;
@@ -706,7 +713,10 @@ int main(int argc, char **argv)
 			for (guint s = 0; s < G_N_ELEMENTS(STATE); s++)
 				if (!strcmp(STATE[s], a + 6))
 					state = s;
-		} else if (!strcmp(a, "end"))
+		} else if (!strncmp(a, "mm:", 3))
+			mm_state = !strcmp(a + 3, "active") ? MM_CALL_STATE_ACTIVE :
+				!strcmp(a + 3, "waiting") ? MM_CALL_STATE_WAITING : MM_CALL_STATE_TERMINATED;
+		else if (!strcmp(a, "end"))
 			printf("holds=%d\n", secure_holds_end(&call, 5));
 		else if (!strcmp(a, "carried"))
 			printf("carried=%d\n", calls_mm_call_get_carried(&call));
@@ -836,9 +846,44 @@ def test_answering_takes_an_offer(call_harness):
                    "state=ACTIVE"]
     assert steps(call_harness, "note:mobile:offer-for-call", "answer", "reply:true")[-1] == \
         "state=ACTIVE"
-    # The service gone meanwhile: its note says so (on_name_vanished)
-    assert steps(call_harness, "note:mobile:offer-for-call", "answer", "reply:error")[-1] == \
-        "state=ACTIVE"
+
+
+@pytest.mark.parametrize("mm", ["", "mm:waiting"])
+def test_a_service_that_does_not_answer_leaves_no_call_ringing(call_harness, mm):
+    """The call shows as active already: Calls answers the mobile call itself, once."""
+    ringing = ["note:mobile:offer-for-call", *([mm] if mm else []), "answer"]
+    # Refused, no answer in time, or gone before it could answer
+    out = steps(call_harness, *ringing, "reply:error")
+    assert out[-3:] == ["state=ACTIVE", "secure=OFF", "mm=accept"]
+    # Gone after it took the answer (it crashed while the encrypted call came up)
+    out = steps(call_harness, *ringing, "reply:true", "note:-:gone")
+    assert out[-3:] == ["state=ACTIVE", "secure=HIDDEN", "mm=accept"]
+    for both in (("reply:error", "note:-:gone"), ("note:-:gone", "reply:error")):
+        assert steps(call_harness, *ringing, *both).count("mm=accept") == 1
+
+
+def test_a_call_the_service_does_not_tell_calls_about_is_answered(call_harness):
+    """The service refuses GetCall and Answer to a Calls whose profile is not enforced, but its notes
+    are signals and come all the same: the offer after the last question shows, answering it works."""
+    asked = ["note:none:", "fire:1"] * 3 + ["note:none:"]
+    out = steps(call_harness, *asked, "note:-:offer-for-call", "answer", "reply:error")
+    assert out[-6:] == ["secure=OFFERED", f"service=Answer ('{CALL}',)", "secure=CONNECTING",
+                        "state=ACTIVE", "secure=OFF", "mm=accept"]
+
+
+def test_only_a_call_that_still_rings_is_answered_after_all(call_harness):
+    ringing = ["note:mobile:offer-for-call", "answer"]
+    # The service answered it itself as Jami failed, or the other side gave up
+    for mm in ("mm:active", "mm:terminated"):
+        for end in (["reply:error"], ["reply:true", "note:-:gone"]):
+            assert "mm=accept" not in steps(call_harness, *ringing, mm, *end)
+    # Hung up here meanwhile
+    out = steps(call_harness, *ringing, "hangup", "reply:error")
+    assert out[-2:] == ["mm=hangup", "secure=OFF"]
+    # Replaced: the encrypted call goes with the service, the mobile one is not touched
+    assert "mm=accept" not in steps(call_harness, *ringing, "reply:true", "note:-:replaced", "note:-:gone")
+    # Not answered: nobody but the person does that
+    assert "mm=accept" not in steps(call_harness, ringing[0], "note:-:gone")
 
 
 def test_without_an_offer_answering_is_as_before(call_harness):

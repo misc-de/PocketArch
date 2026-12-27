@@ -32,7 +32,7 @@
 #define BUS_NAME "org.plinius.Auracast"
 #define BUS_PATH "/org/plinius/Auracast"
 #define TAG "plinius-share-audio"
-/* Starting restarts WirePlumber and waits for the broadcast's output */
+/* Starting restarts bluetoothd and WirePlumber and waits for the broadcast's output */
 #define CALL_TIMEOUT 30000
 
 typedef struct {
@@ -195,7 +195,8 @@ page_new (Share *self)
 
     adw_preferences_group_set_description (
         group, P_("Everyone nearby with an Auracast receiver can listen to what the phone plays. Sharing ends after "
-                  "five minutes without sound and when Bluetooth goes off."));
+                  "five minutes without sound and when Bluetooth goes off. Bluetooth devices disconnect for a "
+                  "moment when it starts."));
     self->switch_row = ADW_SWITCH_ROW (adw_switch_row_new ());
     adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->switch_row), P_("Share Audio"));
     g_signal_connect_swapped (self->switch_row, "notify::active", G_CALLBACK (on_switch), self);

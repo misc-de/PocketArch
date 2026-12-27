@@ -113,7 +113,10 @@ The service runs in a sandbox with only `CAP_DAC_OVERRIDE` (the files in `/sys/p
 
 `plinius-backlight-wake` reads the connector's `dpms` four times a second and runs the hooks in
 `/usr/lib/plinius/display.d` with `on` or `off` on each change. While the always-on display is
-shown, the display counts as off. The hooks:
+shown, the display counts as off. The always-on display's flag and phoc's screen colour lie in the
+user's runtime directory: a thread of their own looks at them, only regular files of the
+directory's owner count, and the loop never waits for that thread longer than 100 ms. A loop that
+stops all the same is restarted by systemd's watchdog (`WatchdogSec=60`). The hooks:
 
 - **`plinius-mce`** passes the state on as `display_status_ind` (and `system_inactivity_ind`), which
   `plinius-suspend` and ofono follow, and switches the Wi-Fi driver's suspend mode

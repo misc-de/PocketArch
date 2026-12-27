@@ -13,23 +13,32 @@ the user could so send SMS and dial past the consent that ModemManager's
 API (ofono2mm) asks for, forward every call elsewhere or change the
 access point.
 
-gdbus gets a method filter, asked before every method call is handled.
-The new builtin plugin caller_policy sets it:
+gdbus gets a method filter, asked before every method call is handled
+with the object the call is for. The new builtin plugin caller_policy
+sets it:
 - reading (a method named Get..., Introspect, the SIM's phonebook) stays
   open to everyone;
 - root may do everything: ofono2mm, NetworkManager, system services;
 - any other caller only what a table grants the AppArmor label of its
-  process: mmsd the MMS context's properties and the push agent, the
-  encrypted-call service the offer SMS and its datagram port;
+  process, and only while that profile is enforced (in complain mode a
+  program of the user could start the labelled program with code of its
+  own in it): the encrypted-call service the offer SMS and its datagram
+  port;
+- mmsd, whose profile only logs, the switch and the carrier settings of
+  the MMS context and the push agent. No other context: the internet and
+  the IMS access point (mobile data, VoLTE, Wi-Fi calling) are out of
+  reach for whoever has that label;
 - the eUICC channels keep their own check (root and plinius-esim).
 Everything else is refused with org.ofono.Error.AccessDenied, and the
 journal names the method, the caller's uid and its label.
 ---
  ofono/Makefile.am             |   3 +
- ofono/gdbus/gdbus.h           |   6 +
- ofono/gdbus/object.c          |  16 +++
- ofono/plugins/caller-policy.c | 253 ++++++++++++++++++++++++++++++++++
- 4 files changed, 278 insertions(+)
+ ofono/gdbus/gdbus.h           |   7 +
+ ofono/gdbus/object.c          |  16 ++
+ ofono/plugins/caller-policy.c | 320 ++++++++++++++++++++++++++++++++++
+ ofono/src/gprs.c              |   7 +
+ ofono/src/ofono.h             |   4 +
+ 6 files changed, 357 insertions(+)
  create mode 100644 ofono/plugins/caller-policy.c
 
 diff --git a/ofono/Makefile.am b/ofono/Makefile.am
@@ -47,24 +56,25 @@ index 822e5058..63e902c8 100644
  builtin_sources += plugins/push-notification.c
  
 diff --git a/ofono/gdbus/gdbus.h b/ofono/gdbus/gdbus.h
-index d99c2549..8845b47e 100644
+index d99c2549..958ad680 100644
 --- a/ofono/gdbus/gdbus.h
 +++ b/ofono/gdbus/gdbus.h
-@@ -218,6 +218,12 @@ struct GDBusSecurityTable {
+@@ -218,6 +218,13 @@ struct GDBusSecurityTable {
  void g_dbus_set_flags(int flags);
  int g_dbus_get_flags(void);
  
 +/* Asked before every method call is handled: a reply (an error) refuses the
-+ * call and is sent instead, NULL lets the call through */
++ * call and is sent instead, NULL lets the call through. user_data is the one
++ * the interface was registered with (the object the call is for). */
 +typedef DBusMessage * (* GDBusMethodFilter) (DBusConnection *connection,
-+							DBusMessage *message);
++					DBusMessage *message, void *user_data);
 +void g_dbus_set_method_filter(GDBusMethodFilter filter);
 +
  gboolean g_dbus_register_interface(DBusConnection *connection,
  					const char *path, const char *name,
  					const GDBusMethodTable *methods,
 diff --git a/ofono/gdbus/object.c b/ofono/gdbus/object.c
-index 96db5166..e598a2dd 100644
+index 96db5166..1e6dff78 100644
 --- a/ofono/gdbus/object.c
 +++ b/ofono/gdbus/object.c
 @@ -278,6 +278,7 @@ static DBusHandlerResult process_message(DBusConnection *connection,
@@ -81,7 +91,7 @@ index 96db5166..e598a2dd 100644
  
 +		if (method_filter != NULL) {
 +			DBusMessage *refusal = method_filter(connection,
-+								message);
++						message, iface->user_data);
 +
 +			if (refusal != NULL) {
 +				g_dbus_send_message(connection, refusal);
@@ -106,10 +116,10 @@ index 96db5166..e598a2dd 100644
  	return global_flags;
 diff --git a/ofono/plugins/caller-policy.c b/ofono/plugins/caller-policy.c
 new file mode 100644
-index 00000000..a5cfb9b7
+index 00000000..a8f76b41
 --- /dev/null
 +++ b/ofono/plugins/caller-policy.c
-@@ -0,0 +1,253 @@
+@@ -0,0 +1,320 @@
 +/*
 + *
 + *  oFono - Open Source Telephony
@@ -144,7 +154,11 @@ index 00000000..a5cfb9b7
 + *   open to everyone;
 + * - root may do everything: ofono2mm, NetworkManager, the system services;
 + * - any other caller only what the table below grants the AppArmor label of
-+ *   its process (the kernel lets no program of the user choose a label);
++ *   its process, and only while that profile is enforced: in complain mode a
++ *   program of the user could start the labelled program with code of its own
++ *   in it, which then runs under the label. Learning mode (complain) or Off
++ *   for such a profile in the Access Control settings takes its grants away.
++ *   mmsd is the exception (see the table);
 + * - an interface that checks its callers itself is left to that check.
 + * Everything else is refused with org.ofono.Error.AccessDenied, and the
 + * journal gets the method, the caller's uid and its label, no arguments.
@@ -167,24 +181,79 @@ index 00000000..a5cfb9b7
 +/* The bus answers at once; a caller that is gone gets no answer anyway */
 +#define CREDENTIALS_TIMEOUT 2000
 +
++/* The modes of a label. Only an enforced profile keeps foreign code out of the
++ * program its label names. */
++#define ENFORCED " (enforce)"
++#define LOGGING " (complain)"
++
 +struct grant {
 +	const char *interface;
 +	const char *member;
 +	const char *label;
++	/* The label counts while its profile only logs, too */
++	gboolean logging;
++	/* NULL, or what the call itself must also meet; object is the
++	 * user_data of the interface the call is for */
++	gboolean (*check)(DBusMessage *msg, void *object);
 +};
 +
++/* What mmsd sets on the MMS context: its switch and the carrier's settings
++ * (mmsd4ofono's ALLOWED_MMS_PROPERTIES). Not the Type, which would turn the
++ * context into another one. */
++static const char *const mms_settings[] = {
++	"Active", "AccessPointName", "MessageProxy", "MessageCenter",
++	"Username", "Password", "Protocol", NULL
++};
++
++/* SetProperty on the MMS context, one of mms_settings: the internet and IMS
++ * contexts (mobile data, VoLTE, Wi-Fi calling) stay out of mmsd's reach */
++static gboolean caller_policy_mms_setting(DBusMessage *msg, void *object)
++{
++	DBusMessageIter iter;
++	const char *name;
++	const char *const *s;
++
++	if (!__ofono_gprs_context_object_is_mms(object))
++		return FALSE;
++
++	/* gdbus checked the signature (sv) before */
++	if (!dbus_message_iter_init(msg, &iter) ||
++			dbus_message_iter_get_arg_type(&iter) != DBUS_TYPE_STRING)
++		return FALSE;
++
++	dbus_message_iter_get_basic(&iter, &name);
++
++	for (s = mms_settings; *s; s++)
++		if (strcmp(*s, name) == 0)
++			return TRUE;
++
++	return FALSE;
++}
++
 +static const struct grant grants[] = {
-+	/* mmsd (mmsd4ofono): the MMS context's settings and switch, WAP push */
-+	{ "org.ofono.ConnectionContext", "SetProperty", "plinius.mmsd" },
-+	{ "org.ofono.PushNotification", "RegisterAgent", "plinius.mmsd" },
-+	{ "org.ofono.PushNotification", "UnregisterAgent", "plinius.mmsd" },
++	/*
++	 * mmsd (mmsd4ofono): the MMS context's settings and switch, WAP push.
++	 * Its profile ships in complain mode, and mmsd is a Python script, so
++	 * any program of the user can have this label; enforcing the profile
++	 * would not change that. So these grants are no more than what every
++	 * such program has anyway: mmsd sets the MMS context for whoever asks
++	 * it on the session bus (SetMMSContextProperties), and the messages a
++	 * push announces are files in the user's home.
++	 */
++	{ "org.ofono.ConnectionContext", "SetProperty", "plinius.mmsd",
++					TRUE, caller_policy_mms_setting },
++	{ "org.ofono.PushNotification", "RegisterAgent", "plinius.mmsd",
++					TRUE, NULL },
++	{ "org.ofono.PushNotification", "UnregisterAgent", "plinius.mmsd",
++					TRUE, NULL },
 +	/* pocketarch-securecall: the offer SMS of an encrypted call, its port */
-+	{ "org.ofono.MessageManager", "SendDataMessage", "plinius.securecall" },
++	{ "org.ofono.MessageManager", "SendDataMessage", "plinius.securecall",
++					FALSE, NULL },
 +	{ "org.pocketarch.ofono.DatagramManager", "RegisterAgent",
-+						"plinius.securecall" },
++					"plinius.securecall", FALSE, NULL },
 +	{ "org.pocketarch.ofono.DatagramManager", "UnregisterAgent",
-+						"plinius.securecall" },
-+	{ NULL, NULL, NULL }
++					"plinius.securecall", FALSE, NULL },
++	{ NULL, NULL, NULL, FALSE, NULL }
 +};
 +
 +/* Interfaces that decide themselves who may call them */
@@ -209,17 +278,23 @@ index 00000000..a5cfb9b7
 +					g_strcmp0(member, "Introspect") == 0;
 +}
 +
-+/* The profile of a label: "plinius.mmsd (complain)" is plinius.mmsd */
-+static gboolean caller_policy_label_is(const char *label, const char *name)
++/* Whether the label is the profile of the grant in a mode that counts:
++ * "plinius.securecall (enforce)", for some also "plinius.mmsd (complain)" */
++static gboolean caller_policy_label_is(const char *label,
++						const struct grant *g)
 +{
-+	size_t n = strlen(name);
++	size_t n = strlen(g->label);
 +
-+	return label != NULL && strncmp(label, name, n) == 0 &&
-+				(label[n] == '\0' || label[n] == ' ');
++	if (label == NULL || strncmp(label, g->label, n) != 0)
++		return FALSE;
++
++	return strcmp(label + n, ENFORCED) == 0 ||
++			(g->logging && strcmp(label + n, LOGGING) == 0);
 +}
 +
-+static gboolean caller_policy_allows(const char *interface,
-+			const char *member, dbus_uint32_t uid, const char *label)
++static gboolean caller_policy_allows(DBusMessage *msg, void *object,
++			const char *interface, const char *member,
++			dbus_uint32_t uid, const char *label)
 +{
 +	const struct grant *g;
 +
@@ -229,7 +304,8 @@ index 00000000..a5cfb9b7
 +	for (g = grants; g->interface; g++)
 +		if (strcmp(g->interface, interface) == 0 &&
 +				strcmp(g->member, member) == 0 &&
-+				caller_policy_label_is(label, g->label))
++				caller_policy_label_is(label, g) &&
++				(g->check == NULL || g->check(msg, object)))
 +			return TRUE;
 +
 +	return FALSE;
@@ -311,7 +387,7 @@ index 00000000..a5cfb9b7
 +}
 +
 +static DBusMessage *caller_policy_filter(DBusConnection *conn,
-+							DBusMessage *msg)
++					DBusMessage *msg, void *object)
 +{
 +	const char *interface = dbus_message_get_interface(msg);
 +	const char *member = dbus_message_get_member(msg);
@@ -338,7 +414,8 @@ index 00000000..a5cfb9b7
 +		return __ofono_error_access_denied(msg);
 +	}
 +
-+	allowed = caller_policy_allows(interface, member, uid, label);
++	allowed = caller_policy_allows(msg, object, interface, member, uid,
++									label);
 +
 +	if (!allowed)
 +		ofono_warn("%s.%s refused for uid %u (%s)", interface, member,
@@ -363,6 +440,39 @@ index 00000000..a5cfb9b7
 +OFONO_PLUGIN_DEFINE(caller_policy, "Who may change anything through oFono",
 +			VERSION, OFONO_PLUGIN_PRIORITY_HIGH,
 +			caller_policy_init, caller_policy_exit)
+diff --git a/ofono/src/gprs.c b/ofono/src/gprs.c
+index 836fa56b..c4e5246c 100644
+--- a/ofono/src/gprs.c
++++ b/ofono/src/gprs.c
+@@ -1749,6 +1749,13 @@ static struct pri_context *pri_context_create(struct ofono_gprs *gprs,
+ 	return context;
+ }
+ 
++ofono_bool_t __ofono_gprs_context_object_is_mms(const void *object)
++{
++	const struct pri_context *ctx = object;
++
++	return ctx != NULL && ctx->type == OFONO_GPRS_CONTEXT_TYPE_MMS;
++}
++
+ static void pri_context_destroy(gpointer userdata)
+ {
+ 	struct pri_context *ctx = userdata;
+diff --git a/ofono/src/ofono.h b/ofono/src/ofono.h
+index f3f8c63d..0c133d1e 100644
+--- a/ofono/src/ofono.h
++++ b/ofono/src/ofono.h
+@@ -273,6 +273,10 @@ gboolean __ofono_call_settings_is_busy(struct ofono_call_settings *cs);
+ #include <ofono/phonebook.h>
+ #include <ofono/gprs.h>
+ #include <ofono/gprs-context.h>
++
++/* For caller_policy: whether the object of an org.ofono.ConnectionContext
++ * call (the user_data of its interface) is an MMS context */
++ofono_bool_t __ofono_gprs_context_object_is_mms(const void *object);
+ #include <ofono/radio-settings.h>
+ #include <ofono/audio-settings.h>
+ #include <ofono/ctm.h>
 -- 
 2.56.1
 

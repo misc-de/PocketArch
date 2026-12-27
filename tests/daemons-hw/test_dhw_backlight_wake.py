@@ -1,6 +1,8 @@
 # plinius-backlight-wake: the end of an always-on display from inotify events, the light
 # sensor's screen colour (fixed, or from phoc's file in the runtime directory), the display hooks, and the loop itself (display Off -> On sets the
 # backlight again and runs the hooks). Every path (DRM, LED, runtime dirs, hooks) is in tmp.
+# Also: what a user's process can put into the runtime directory instead of those files (a FIFO,
+# a link, a large file) holds nothing up, and the loop pings systemd's watchdog.
 
 import os
 import signal
@@ -34,9 +36,35 @@ int main(int argc, char **argv)
 		int r = parse_als_color(argv[2], out, sizeof(out));
 		printf("parse=%d\nout=%s\n", r, out);
 	} else if (!strcmp(cmd, "load")) {
-		load_als_color();
+		load_als_color(als_color);
 		printf("color=%s\n", als_color);
 		keep_als_color();
+	} else if (!strcmp(cmd, "ask")) {
+		/* Through the thread, as the loop asks */
+		user_thread_start(-1);
+		int aod = ask_user_files(1);
+		printf("aod=%d\ncolor=%s\n", aod, als_color);
+		aod = ask_user_files(0);
+		printf("aod2=%d\ncolor2=%s\n", aod, als_color);
+	} else if (!strcmp(cmd, "stuck")) {
+		/* A thread that never answers (here none at all): the last answers, after USER_WAIT_MS,
+		 * reported once */
+		pthread_condattr_t attr;
+		pthread_condattr_init(&attr);
+		pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
+		pthread_cond_init(&user_cond, &attr);
+		long long start = now_ms();
+		int aod = ask_user_files(1);
+		aod |= ask_user_files(1);
+		printf("aod=%d\ncolor=%s\nwaited=%lld\n", aod, als_color, now_ms() - start);
+	} else if (!strcmp(cmd, "userfile")) {
+		struct stat st;
+		printf("userfile=%d\n", user_file(argv[2], &st));
+	} else if (!strcmp(cmd, "ping")) {
+		for (int i = 0; i < atoi(argv[2]); i++) {
+			watchdog_ping();
+			usleep(atoi(argv[3]) * 1000);
+		}
 	} else if (!strcmp(cmd, "shown")) {
 		printf("shown=%d\n", aod_shown());
 	} else if (!strcmp(cmd, "als")) {
@@ -457,3 +485,192 @@ def test_loop_with_unreadable_display_state_does_nothing(blw):
         stop_daemon(p)
     assert log.read_text() == "10-log off\n"
     assert bright.stat().st_mtime_ns == before
+
+
+# --- files of the runtime directories that are not what they should be, and the watchdog
+
+
+def test_fifo_as_colour_file_is_passed_over(blw):
+    """A FIFO under the colour file's name (any process of the user can put one there) never
+    blocks the loading: open would wait for a writer forever."""
+    d, helpers, daemon = blw
+    os.mkfifo(d / "run-user/1000/plinius-als-color")
+    r = run(helpers, "load", timeout=5)
+    assert kv(r.stdout)["color"] == "A:255R:128G:128B:128"
+
+
+def test_oversized_colour_file_is_passed_over(blw):
+    d, helpers, daemon = blw
+    (d / "run-user/1000/plinius-als-color").write_text("A:255R:1G:1B:1" + " " * 60)
+    assert kv(run(helpers, "load").stdout)["color"] == "A:255R:128G:128B:128"
+    # Exactly the limit is still read (and then judged by its content)
+    (d / "run-user/1000/plinius-als-color").write_text("A:255R:1G:1B:1\n".ljust(64, "\n"))
+    assert kv(run(helpers, "load").stdout)["color"] == "A:255R:1G:1B:1"
+
+
+@pytest.mark.parametrize("kind", ["fifo", "dir", "link"])
+def test_aod_flag_only_as_a_regular_file(blw, kind):
+    d, helpers, daemon = blw
+    flag = d / "run-user/1000/plinius-aod"
+    if kind == "fifo":
+        os.mkfifo(flag)
+    elif kind == "dir":
+        flag.mkdir()
+    else:
+        (d / "elsewhere").write_text("")
+        flag.symlink_to(d / "elsewhere")
+    assert kv(run(helpers, "shown").stdout)["shown"] == "0"
+
+
+@pytest.mark.parametrize("path,ok", [
+    ("plinius-aod", -1),                       # no directory
+    ("/" + "x" * 300 + "/plinius-aod", -1),    # a directory longer than any runtime directory
+])
+def test_user_file_needs_its_directory(blw, path, ok):
+    d, helpers, daemon = blw
+    assert kv(run(helpers, "userfile", path).stdout)["userfile"] == str(ok)
+
+
+def test_user_file_of_the_directorys_owner(blw):
+    d, helpers, daemon = blw
+    f = d / "run-user/1000/plinius-aod"
+    f.write_text("")
+    assert kv(run(helpers, "userfile", f).stdout)["userfile"] == "0"
+    if os.geteuid() == 0:
+        os.chown(f, 4321, 4321)
+        assert kv(run(helpers, "userfile", f).stdout)["userfile"] == "-1"
+
+
+def test_answers_through_the_thread(blw):
+    d, helpers, daemon = blw
+    (d / "run-user/1000/plinius-aod").write_text("")
+    (d / "run-user/1000/plinius-als-color").write_text("A:255R:9G:9B:9")
+    out = kv(run(helpers, "ask").stdout)
+    assert out == {"aod": "1", "color": "A:255R:9G:9B:9", "aod2": "1", "color2": "A:255R:9G:9B:9"}
+
+
+def test_a_thread_that_does_not_answer_holds_nothing_up(blw):
+    d, helpers, daemon = blw
+    r = run(helpers, "stuck")
+    out = kv(r.stdout)
+    # The last answers (none yet: no always-on display, the fixed colour), each after the wait
+    assert out["aod"] == "0" and out["color"] == "A:255R:128G:128B:128"
+    assert 200 <= int(out["waited"]) < 2000
+    assert r.stderr.count("does not answer") == 1
+
+
+def test_loop_goes_on_past_a_fifo(blw):
+    """With FIFOs under both names from the start, the loop still follows the display: hooks
+    run, the backlight is set again, the fixed colour kept."""
+    d, helpers, daemon = blw
+    hook(d, "10-log")
+    os.mkfifo(d / "run-user/1000/plinius-als-color")
+    os.mkfifo(d / "run-user/1000/plinius-aod")
+    dpms = d / "drm/card0-DSI-1/dpms"
+    bright = d / "leds/lcd-backlight/brightness"
+    set_dpms(dpms, "Off")
+    bright.write_text("100\n")
+    (d / "als_color").write_text("A:0")
+    log = d / "hook.log"
+    p = start_daemon(daemon)
+    try:
+        assert wait_for(lambda: log.read_text() == "10-log off\n")
+        before = bright.stat().st_mtime_ns
+        time.sleep(0.05)
+        # Moved over again as an attack would do it: an event for the colour file
+        os.unlink(d / "run-user/1000/plinius-als-color")
+        os.mkfifo(d / "run-user/1000/plinius-als-color.x")
+        os.rename(d / "run-user/1000/plinius-als-color.x", d / "run-user/1000/plinius-als-color")
+        set_dpms(dpms, "On")
+        assert wait_for(lambda: log.read_text() == "10-log off\n10-log on\n")
+        assert wait_for(lambda: bright.stat().st_mtime_ns > before)
+        assert wait_for(lambda: (d / "als_color").read_bytes() == b"A:255R:128G:128B:128")
+        assert p.poll() is None
+    finally:
+        stop_daemon(p)
+
+
+@pytest.fixture
+def notify_socket():
+    """systemd's end of sd_notify: a datagram socket, at a path (in /tmp: the test's own directory
+    can be longer than a socket address) or abstract; returns (socket, NOTIFY_SOCKET value)."""
+    import shutil
+    import socket
+    import tempfile
+    made = []
+
+    def make(abstract=False):
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        if abstract:
+            name = f"\0blwake-{os.getpid()}-{time.monotonic_ns()}"
+        else:
+            short = tempfile.mkdtemp(prefix="blwake-", dir="/tmp")
+            made.append(short)
+            name = f"{short}/notify"
+        s.bind(name)
+        s.settimeout(3)
+        made.append(s)
+        return s, ("@" + name[1:]) if abstract else name
+    yield make
+    for m in made:
+        if isinstance(m, str):
+            shutil.rmtree(m, ignore_errors=True)
+        else:
+            m.close()
+
+
+@pytest.mark.parametrize("abstract", [False, True])
+def test_watchdog_pinged_at_a_third(blw, notify_socket, abstract):
+    d, helpers, daemon = blw
+    sock, name = notify_socket(abstract)
+    env = dict(os.environ, NOTIFY_SOCKET=name, WATCHDOG_USEC="300000")
+    # Ten calls 20 ms apart over 200 ms: the first, then one each 100 ms
+    run(helpers, "ping", 10, 20, env=env)
+    sock.settimeout(0.2)
+    got = []
+    try:
+        while True:
+            got.append(sock.recv(64))
+    except OSError:
+        pass
+    assert got and set(got) == {b"WATCHDOG=1"}
+    assert 2 <= len(got) <= 3, got
+
+
+@pytest.mark.parametrize("env", [
+    {},                                                      # not under systemd
+    {"NOTIFY_SOCKET": "relative", "WATCHDOG_USEC": "300000"},
+    {"NOTIFY_SOCKET": "/x", "WATCHDOG_USEC": "0"},           # no watchdog
+    {"NOTIFY_SOCKET": "/" + "x" * 200, "WATCHDOG_USEC": "300000"},
+])
+def test_watchdog_silent_without_one(blw, env):
+    d, helpers, daemon = blw
+    e = {k: v for k, v in os.environ.items() if k not in ("NOTIFY_SOCKET", "WATCHDOG_USEC")}
+    run(helpers, "ping", 2, 1, env={**e, **env})
+
+
+def test_daemon_pings_the_watchdog(blw, notify_socket):
+    d, helpers, daemon = blw
+    hook(d, "10-log")
+    set_dpms(d / "drm/card0-DSI-1/dpms", "On")
+    (d / "leds/lcd-backlight/brightness").write_text("100\n")
+    sock, name = notify_socket()
+    env = dict(os.environ, ASAN_OPTIONS="detect_leaks=0", NOTIFY_SOCKET=name, WATCHDOG_USEC="600000")
+    p = subprocess.Popen([str(daemon)], env=env, stderr=subprocess.PIPE, text=True)
+    try:
+        # From the hook at start and from the loop
+        assert sock.recv(64) == b"WATCHDOG=1"
+        assert sock.recv(64) == b"WATCHDOG=1"
+        assert p.poll() is None
+    finally:
+        stop_daemon(p)
+
+
+def test_unit_has_a_watchdog():
+    import configparser
+    unit = configparser.ConfigParser(interpolation=None, strict=False)
+    unit.read_string((PKG / "pocketarch-backlight-wake" / "plinius-backlight-wake.service").read_text())
+    assert int(unit["Service"]["WatchdogSec"]) == 60
+    assert unit["Service"]["Restart"] == "on-failure"
+    # sd_notify goes over a Unix socket: the sandbox lets it through
+    assert unit["Service"]["RestrictAddressFamilies"] == "AF_UNIX"

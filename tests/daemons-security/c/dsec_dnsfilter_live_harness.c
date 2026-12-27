@@ -28,6 +28,13 @@
  *   fire NAME / timers NAME      run (or list) the daemon's timers with callback NAME
  *   clock SECONDS                the daemon's clocks forward
  *   nm GVARIANT|- / nmbad / conn N / metered N / users U,U|- / nmchanged / userschanged
+ *   ofono MODEMS|- / ofonoctx CONTEXTS|-   oFono's answers to GetModems / GetContexts (GVariant
+ *                                text of the reply's array; "-": oFono does not answer)
+ *   ofonobusy 0|1                oFono is on the bus but its answers time out
+ *   ofonowait / ofonoanswer      its next answer waits, and comes (no oFono)
+ *   ofonosig IFACE MEMBER PARAMS  a signal of oFono (or NameOwnerChanged) reaches the daemon
+ *   mms                          the MMS servers it knows and the calls to oFono since the last
+ *                                time: "mms HOSTS|- DOMAINS|- CALLS|-" ("mms none" before any)
  *   ifname INDEX NAME / app KEY|- / signals / show WHAT / vanish NAME / namelost / sigterm
  *   resolve NAME [4|6] / resolvesync NAME / reverse ADDR
  *   writefile PATH TEXT (\n escapes) / chmod PATH OCTAL / quit
@@ -75,6 +82,13 @@ static struct {
 	gboolean no_creds; /* the sender left between the bus daemon's two answers */
 	gint64 connectivity, metered; /* -1: no answer */
 	char users[256];	      /* "1000,1001", "" none, "-": logind does not answer */
+	GVariant *ofono_modems;	      /* a(oa{sv}), NULL: oFono does not answer */
+	GVariant *ofono_contexts;     /* a(oa{sv}) of every modem, NULL: no answer */
+	gboolean ofono_busy;	      /* oFono is on the bus but answers too late */
+	gboolean ofono_wait;	      /* the next call is only answered by "ofonoanswer" */
+	GAsyncReadyCallback waiting_callback;
+	gpointer waiting_data;
+	GString *ofono_calls;	      /* "METHOD PATH" of each call to oFono */
 	char *app;
 	char ifnames[64][IF_NAMESIZE];
 	gint64 real_off, mono_off;
@@ -176,6 +190,42 @@ static GVariant *live_call_sync(GDBusConnection *bus, const char *dest, const ch
 		return g_variant_ref_sink(g_variant_new("(a(uso))", &b));
 	}
 	return fake_call_sync(bus, dest, path, iface, method, p, reply_type, flags, timeout, cancellable, error);
+}
+
+/* The daemon's calls without waiting go to oFono alone. Answered at once, or (ofonolate) kept until
+ * "ofonoanswer" */
+static GVariant *live_answer;
+static GError *live_answer_error;
+
+static void live_call(GDBusConnection *bus, const char *dest, const char *path, const char *iface, const char *method,
+		      GVariant *params, const GVariantType *reply_type, GDBusCallFlags flags, int timeout,
+		      GCancellable *cancellable, GAsyncReadyCallback callback, gpointer data)
+{
+	GVariant *answer = !g_strcmp0(method, "GetModems") ? live.ofono_modems : live.ofono_contexts;
+
+	g_assert_cmpstr(dest, ==, "org.ofono");
+	if (!live.ofono_calls)
+		live.ofono_calls = g_string_new(NULL);
+	g_string_append_printf(live.ofono_calls, "%s%s %s", live.ofono_calls->len ? "," : "", method, path);
+	if (live.ofono_wait) {
+		live.waiting_callback = callback;
+		live.waiting_data = data;
+		return;
+	}
+	if (live.ofono_busy)
+		live_answer_error = g_error_new(G_IO_ERROR, G_IO_ERROR_TIMED_OUT, "fake bus: no answer in time");
+	else if (!answer)
+		live_answer_error = g_error_new(G_DBUS_ERROR, G_DBUS_ERROR_SERVICE_UNKNOWN, "fake bus: no oFono");
+	else
+		live_answer = g_variant_ref_sink(g_variant_new("(@a(oa{sv}))", answer));
+	callback((GObject *)bus, NULL, data);
+}
+
+static GVariant *live_call_finish(GDBusConnection *bus, GAsyncResult *result, GError **error)
+{
+	if (live_answer_error)
+		g_propagate_error(error, g_steal_pointer(&live_answer_error));
+	return g_steal_pointer(&live_answer);
 }
 
 static gboolean live_emit_signal(GDBusConnection *bus, const char *dest, const char *path, const char *iface,
@@ -289,6 +339,9 @@ static char *live_appid_for_peer(int protocol, const struct sockaddr_storage *pe
 #undef g_dbus_connection_call_sync
 #undef g_dbus_connection_emit_signal
 #define g_dbus_connection_call_sync live_call_sync
+#undef g_dbus_connection_call
+#define g_dbus_connection_call live_call
+#define g_dbus_connection_call_finish live_call_finish
 #define g_dbus_connection_emit_signal live_emit_signal
 #define g_bus_watch_name_on_connection live_watch_name
 #define g_bus_unwatch_name live_unwatch_name
@@ -942,6 +995,50 @@ static void live_loop_run(GMainLoop *loop)
 			on_nm_changed(LIVE_BUS, ":1.1", "/org/freedesktop/NetworkManager", "org.freedesktop.DBus.Properties",
 				      "PropertiesChanged", NULL, NULL);
 			puts("ok");
+		} else if (IS("ofono") && sscanf(line, "ofono %4095s", a) == 1) {
+			g_clear_pointer(&live.ofono_modems, g_variant_unref);
+			if (strcmp(line + 6, "-"))
+				live.ofono_modems = g_variant_ref_sink(g_variant_parse(G_VARIANT_TYPE("a(oa{sv})"), line + 6,
+										     NULL, NULL, NULL));
+			puts(live.ofono_modems || !strcmp(line + 6, "-") ? "ok" : "<bad variant>");
+		} else if (IS("ofonoctx") && sscanf(line, "ofonoctx %4095s", a) == 1) {
+			g_clear_pointer(&live.ofono_contexts, g_variant_unref);
+			if (strcmp(line + 9, "-"))
+				live.ofono_contexts = g_variant_ref_sink(
+					g_variant_parse(G_VARIANT_TYPE("a(oa{sv})"), line + 9, NULL, NULL, NULL));
+			puts(live.ofono_contexts || !strcmp(line + 9, "-") ? "ok" : "<bad variant>");
+		} else if (IS("ofonobusy")) {
+			live.ofono_busy = line[10] == '1';
+			puts("ok");
+		} else if (IS("ofonowait")) {
+			live.ofono_wait = TRUE;
+			puts("ok");
+		} else if (IS("ofonoanswer")) {
+			live.ofono_wait = FALSE;
+			live_answer_error = g_error_new(G_DBUS_ERROR, G_DBUS_ERROR_SERVICE_UNKNOWN, "fake bus: no oFono");
+			live.waiting_callback((GObject *)LIVE_BUS, NULL, live.waiting_data);
+			puts("ok");
+		} else if (IS("ofonosig") && sscanf(line, "ofonosig %4095s %4095s", a, b) == 2) {
+			const char *text = line + 9 + strlen(a) + 1 + strlen(b) + 1;
+			g_autoptr(GVariant) params = g_variant_ref_sink(g_variant_parse(NULL, text, NULL, NULL, NULL));
+
+			on_ofono_signal(LIVE_BUS, "org.ofono", "/ril_0", a, b, params, NULL);
+			puts("ok");
+		} else if (!strcmp(line, "mms") && !self.mms_hosts) {
+			puts("mms none");
+		} else if (!strcmp(line, "mms")) {
+			g_autofree char *hosts = NULL, *domains = NULL;
+
+			g_ptr_array_add(self.mms_hosts, NULL);
+			g_ptr_array_add(self.mms_domains, NULL);
+			hosts = g_strjoinv(",", (char **)self.mms_hosts->pdata);
+			domains = g_strjoinv(",", (char **)self.mms_domains->pdata);
+			g_ptr_array_set_size(self.mms_hosts, self.mms_hosts->len - 1);
+			g_ptr_array_set_size(self.mms_domains, self.mms_domains->len - 1);
+			printf("mms %s %s %s\n", *hosts ? hosts : "-", *domains ? domains : "-",
+			       live.ofono_calls && live.ofono_calls->len ? live.ofono_calls->str : "-");
+			if (live.ofono_calls)
+				g_string_truncate(live.ofono_calls, 0);
 		} else if (!strcmp(line, "userschanged")) {
 			on_users_changed(LIVE_BUS, ":1.2", "/org/freedesktop/login1", "org.freedesktop.login1.Manager",
 					 "UserNew", NULL, NULL);

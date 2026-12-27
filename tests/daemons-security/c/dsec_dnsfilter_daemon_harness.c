@@ -15,6 +15,9 @@
  *   appkey K / usable D / local N / system N / self ADDR   yes or no
  *   upstream SPEC         "udp ADDRESS" / "tls HOST PORT" / "https URL" / "ERROR"
  *   caller SENDER         check_caller(): "allowed" or "denied MESSAGE"
+ *   mmsctx CONTEXTS       oFono's MMS contexts of a modem (GVariant text, a(oa{sv})) taken in
+ *                         mms_take_contexts(): "HOSTS|- DOMAINS|-" known since the last mmsclear
+ *   mmsclear              no MMS servers known      mmsserver NAME   mms_server(): yes or no
  *   bus KEY VALUE         see dsec_fakebus.h
  */
 #define _GNU_SOURCE
@@ -149,6 +152,28 @@ main (void)
             }
             if (u)
                 upstream_unref (u);
+        } else if (!strncmp (line, "mmsctx ", 7)) {
+            g_autoptr (GVariant) v = g_variant_parse (G_VARIANT_TYPE ("a(oa{sv})"), line + 7, NULL, NULL, NULL);
+            g_autofree char *hosts = NULL, *domains = NULL;
+
+            if (!self.mms_hosts) {
+                self.mms_hosts = g_ptr_array_new_with_free_func (g_free);
+                self.mms_domains = g_ptr_array_new_with_free_func (g_free);
+            }
+            mms_take_contexts (v, self.mms_hosts, self.mms_domains);
+            g_ptr_array_add (self.mms_hosts, NULL);
+            g_ptr_array_add (self.mms_domains, NULL);
+            hosts = g_strjoinv (",", (char **) self.mms_hosts->pdata);
+            domains = g_strjoinv (",", (char **) self.mms_domains->pdata);
+            g_ptr_array_set_size (self.mms_hosts, self.mms_hosts->len - 1);
+            g_ptr_array_set_size (self.mms_domains, self.mms_domains->len - 1);
+            printf ("%s %s\n", *hosts ? hosts : "-", *domains ? domains : "-");
+        } else if (!strcmp (line, "mmsclear")) {
+            g_clear_pointer (&self.mms_hosts, g_ptr_array_unref);
+            g_clear_pointer (&self.mms_domains, g_ptr_array_unref);
+            puts ("ok");
+        } else if (!strncmp (line, "mmsserver ", 10)) {
+            puts (yes (mms_server (line + 10)));
         } else if (sscanf (line, "caller %4095s", a) == 1) {
             g_autoptr (GError) error = NULL;
 

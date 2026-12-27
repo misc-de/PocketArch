@@ -4,6 +4,9 @@
 //
 //   sim MODEM auto|off [contacts]   the setting of a SIM ("contacts": for contacts only)
 //   receive on|off, hide on|off      "Receive encrypted calls", "Hide my IP address"
+//   books slow                       the address book does not answer by itself any more
+//   books NUMBER yes|no NOW          it answers now (otherwise: right after the command)
+//   count contacts                   how often it was asked since the last count
 //   contact NUMBER, kind NUMBER mobile|fixed|special
 //   nonce HEX                        the next random nonce
 //   sendfail                         the next offer SMS cannot be sent
@@ -93,6 +96,8 @@ struct FakePorts : Ports {
     std::set<std::string> contacts;
     std::map<std::string, NumberKind> kinds;
     bool send_fails = false;
+    int contacts_asked = 0;
+    std::vector<std::string> asked;  // numbers the address book has not answered for
 
     sas::Key next_key {};
 
@@ -103,7 +108,11 @@ struct FakePorts : Ports {
         auto k = kinds.find(n);
         return k == kinds.end() ? NumberKind::Mobile : k->second;
     }
-    bool is_contact(const std::string& n) override { return contacts.count(n) > 0; }
+    void ask_contact(const std::string& n) override
+    {
+        contacts_asked++;
+        asked.push_back(n);
+    }
     bool send_offer(const std::string& modem, const std::string& number,
                     const std::array<std::uint8_t, kOfferSize>& sms) override
     {
@@ -149,7 +158,18 @@ int main()
     Engine engine(ports, store, self);
 
     std::string line;
+    long long last = 0;
+    bool slow = false;
+    auto books_answer = [&] {
+        auto numbers = std::move(ports.asked);
+        ports.asked.clear();
+        for (const auto& n : numbers)
+            engine.contact(n, ports.contacts.count(n) > 0, last);
+    };
     while (std::getline(std::cin, line)) {
+        // As on the phone the address book answers later, though before anything else happens
+        if (!slow)
+            books_answer();
         std::istringstream in(line);
         std::string cmd, a, b, c, d;
         long long now = 0;
@@ -164,6 +184,15 @@ int main()
         } else if (cmd == "hide") {
             in >> a;
             engine.set_hide_ip(a == "on");
+        } else if (cmd == "books") {
+            in >> a >> b >> now;
+            if (a == "slow")
+                slow = true;
+            else
+                engine.contact(a, b == "yes", now);
+        } else if (cmd == "count") {
+            std::cout << "contacts asked " << ports.contacts_asked << "\n";
+            ports.contacts_asked = 0;
         } else if (cmd == "contact") {
             in >> a;
             ports.contacts.insert(a);
@@ -194,6 +223,7 @@ int main()
             engine.sms(a, bytes.data(), bytes.size(), now);
         } else if (cmd == "ringing") {
             in >> a >> b >> now >> c;
+            last = now;
             engine.ringing(a, b, c.empty() ? "/ril_0" : c, now);
         } else if (cmd == "active") {
             in >> a >> now;
@@ -220,6 +250,7 @@ int main()
             engine.jami_connected(a, b, c, now);
         } else if (cmd == "dial") {
             in >> a >> b >> c >> now;
+            last = now;
             engine.dialing(a, b, c, now);
         } else if (cmd == "incoming") {
             in >> a >> b >> c >> d >> now;
@@ -316,5 +347,7 @@ int main()
         }
         std::cout.flush();
     }
+    if (!slow)
+        books_answer();
     return 0;
 }

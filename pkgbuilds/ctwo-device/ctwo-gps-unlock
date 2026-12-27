@@ -3,8 +3,17 @@
 # outlasts a new system: Android sets it while its location setting is off, and then the engine
 # never ran under PocketArch (QMI_LOC_START answered without an engine, no NMEA sentence; measured
 # 2026-12-21). The HAL writes the lock only from GPS_LOCK in /vendor/etc/gps.conf, which the
-# vendor's file does not name: the vendor's own file with GPS_LOCK = 0 is bound over it before the
+# vendor's file does not name: the vendor's own file with our GPS_LOCK is bound over it before the
 # Android container starts the HAL. Built at every boot, so it follows the vendor's file.
+# GPS_LOCK is a mask, and this HAL (libgnss.so, libloc_api_v02.so) counts the network's requests one
+# by one: bit 0 locks the fixes the phone starts itself (geoclue's, SUPL and XTRA for them), bits 1
+# to 11 the eleven kinds of client outside the phone (SUPL and the network's own requests over the
+# signalling, IMS, SIM, drive tests and so on). 4094 (0xffe) is what the HAL sets itself on
+# Android while the location setting is on and no app has let the network in: the phone's own fixes
+# run, a request of the network gets no position. 0 would let the network in, unasked and unseen,
+# as nothing here shows such a request; 2, the network's lock of older HALs, locks the first of the
+# eleven alone. A location for an emergency call is the modem's own affair, as on Android with this
+# lock.
 set -eu
 conf=/android/vendor/etc/gps.conf
 run=/run/ctwo-gps
@@ -16,6 +25,6 @@ fi
 mountpoint -q "$conf" && exit 0
 mkdir -p "$run"
 sed '/^[[:space:]]*GPS_LOCK[[:space:]]*=/d' "$conf" > "$run/gps.conf"
-printf '\n# ctwo-gps-unlock: the engine unlocked for every session\nGPS_LOCK = 0\n' >> "$run/gps.conf"
+printf '\n# ctwo-gps-unlock: fixes of the phone unlocked, requests of the network locked (0xffe)\nGPS_LOCK = 4094\n' >> "$run/gps.conf"
 chmod 0644 "$run/gps.conf"
 mount --bind "$run/gps.conf" "$conf"

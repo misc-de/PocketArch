@@ -9,6 +9,8 @@ Type=oneshot
 # Once per session: a restart of WirePlumber (a broadcast starting) must keep the fragment
 RemainAfterExit=yes
 ExecStart=/usr/bin/rm -f %h/.config/wireplumber/wireplumber.conf.d/90-plinius-auracast.conf
+# bluetoothd's LE Audio options a session left behind that ended while it shared
+ExecStart=-/bin/sh -c 'systemctl --system --quiet is-active pocketarch-le-audio.service && systemctl --system --no-ask-password --no-block stop pocketarch-le-audio.service'
 
 [Install]
 WantedBy=wireplumber.service

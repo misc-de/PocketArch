@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-phoc
 pkgver=0.59.0
-pkgrel=47
+pkgrel=48
 pkgdesc="Phosh compositor with embedded, patched wlroots 0.20.3 as upstream intends"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 url="https://gitlab.gnome.org/World/Phosh/phoc"
@@ -148,8 +148,8 @@ sha256sums=('SKIP'
 	'f417bd8169f3ae6cae024a615477ac0196d36a80f49f9323668461cb115f1a9b'
 	'3d96afe561dcc9508ef43f023c8d3ccbba284d5672818044397f7df46cf24d31'
 	'7d6838de307f6a8bd497166029ccf18904503f6654a564fe587167fcdb354b61'
-	'ea14249fbeb51dee42d38f7cc85fb9f4118da6523e8670766cb79f68819af0e6'
-	'50027c30ca92785d5ba9af03cd7a54ef495147e0f540e69973d59345ae863b58'
+	'5a78f76a6de8e9aeb2f8c839f2d9fe1308c368e15183cb40af15713d116d11e6'
+	'39db20bfb155adc62e6ed57353b73b827a523fad6e21e5e6db32decf3a4946ba'
 	'3b6cfe67d8cb67a06d90dd0105324d61854929d740f26c529932d6b27884b6e2'
 	'6f3e24faa064ca436c3acaf6cbffaf0c53f33c1a1bc6ed39900bcb7c2a9bbe3d'
 	'612b50efd164bc6ded7aba16e305d1d7cf56cc9770638b49b5a687ae6652dfa6'
@@ -166,7 +166,7 @@ sha256sums=('SKIP'
 	'71018cc90a1ecd82e5357b95b9f5e76ecbc95a0efc4b1dca2e3c9d543540f953'
 	'81713683c6c639aef77dabdf332e6d0ecc4f2065ed1cc2b9442d5bacab2fcbd6'
 	'8ee24f6e23c48a39432bd123036bdbeeba27155eb024814a8915d13b8597c0d7'
-	'f655a2b6f07926f207313c93ed39c3a3f1235b7b8db3697e4d1004f8e13ec308')
+	'096141bec7faf42c41d6ad53b8ef3adbcf5d06fcc8c70a6558fcd67dc0955c6d')
 
 prepare() {
 	# Place the subprojects where phoc's .wrap files expect them (no download during build)
@@ -319,7 +319,8 @@ prepare() {
 	# who binds what, enforce hides them (docs/PLAN-SANDBOX.md, B1)
 	patch -d phoc -Np1 -i "$srcdir/0052-server-Privileged-globals-only-for-clients-on-a-list.patch"
 	# The camera Phosh opens from its lock screen shows over it: the windows of the process the
-	# shell names (plinius_lock_camera_manager_v1, a privileged global) are drawn above the
+	# shell names by a pidfd (plinius_lock_camera_manager_v1, a global for the label plinius.phosh
+	# alone, whatever the mode of the list) are drawn above the
 	# overlay layer and get the touches there; everything else stays under the lock screen. The
 	# camera covers the whole screen: black in the strip of the top bar, no touch reaches it (-27)
 	patch -d phoc -Np1 -i "$srcdir/0053-desktop-The-camera-opened-from-the-lock-screen-above-it.patch"

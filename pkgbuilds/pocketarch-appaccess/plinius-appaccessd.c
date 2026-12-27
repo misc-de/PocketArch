@@ -77,7 +77,9 @@
  *                                               ("call") to @detail (the number, "USSD *100#")?
  *                                               Answers within 60 s.
  *     RegisterAgent ()                          the agent of a session: the questions of its account
- *                                               go to it (the last to register), until it leaves the bus
+ *                                               go to it until it leaves the bus. A second one is
+ *                                               refused meanwhile (Error.AgentExists), as is one whose
+ *                                               profile is not enforced (Error.NotConfined)
  *     Answer (u id, u choice)                   the agent's answer to question @id: 0 Don't Allow,
  *                                               1 Allow Once, 2 Always Allow (only for a question
  *                                               about an app). Always Allow and Don't Allow set the
@@ -93,21 +95,26 @@
  *                                               number as it may be shown, @uid the account
  *     signal QuestionClosed (u id)              to the asked agent alone: decided without it (no
  *                                               answer in time)
- *   Get and List: root and regular users (uid >= 1000) with a session at logind. SetPolicy,
- *   AllowOnce and Forget: root, or such a user calling from GNOME Settings or the agent; the
- *   policies are per app for every account on the phone, so SetPolicy and Forget only if that
- *   user is an administrator (group wheel), and AllowOnce only reaches the running instances of
- *   the caller's own account (attack review 2026-11-18, L15).
+ *   Get and List: root and regular users (uid >= 1000) with a session at logind. SetPolicy and
+ *   Forget: root, or such a user calling from GNOME Settings or the agent; the policies are per
+ *   app for every account on the phone, so only if that user is an administrator (group wheel).
+ *   AllowOnce: root, or such a user's agent; it only reaches the running instances of the
+ *   caller's own account.
  *   CountUse: root or camera-hal-bridge. CountRefused and CountAttempt: root, or the agent for an
  *   app that runs in the caller's own account (no account adds refusals to another account's apps).
  *   Ask: root. RegisterAgent: the agent of a regular user with a session. Answer: the agent the
- *   question went to. Get and List show "sms" and "call" only for an app that has a policy or a
+ *   question went to. The agent is known by its AppArmor label in enforce mode (agent_check).
+ *   Get and List show "sms" and "call" only for an app that has a policy or a
  *   count for them: only an app with an id of its own (above) ever has one.
  *
  * Limits: a native app runs as the user like every other one and can start a scope under any
  * name, so for it the app id is what it says it is: these switches keep honest apps from
  * cameras and keys and show what they tried, they do not stop an app built to get around
  * them. Flatpak apps cannot do that (no access to systemd); for them the portals decide too.
+ * GNOME Settings and camera-hal-bridge have no label and are known by their program file only: a
+ * program of an administrator's account can set policies as Settings does, and one of any account
+ * can add uses to the counts. Neither lets a program without a label send an SMS or call
+ * unasked: it has no application id a policy could be for.
  *
  * /etc/plinius-appaccess/off: start nothing (nothing is refused while the daemon is not running:
  * the programs end with it).
@@ -135,6 +142,7 @@
 #include <glib-unix.h>
 
 #include "appaccess.h"
+#include "appaccess-label.h"
 
 #define DEFAULT_BPF   "/usr/lib/plinius-appaccess/appaccess.bpf.o"
 #define DEFAULT_STATE "/var/lib/plinius-appaccess/apps.ini"
@@ -151,16 +159,14 @@
 /* What Exec= runs without a folder: everything the phone installs is in /usr/bin */
 #define BIN_DIR       "/usr/bin/"
 
-/* Who may change policies besides root: GNOME Settings and the agent's question */
-static const char *const changers[] = {
-    "/usr/bin/gnome-control-center",
-    "/usr/lib/plinius-appaccess/plinius-appaccess-agent",
-    NULL
-};
+/* Who may change policies besides root and the agent's question: GNOME Settings, by its program
+ * file, as it has no label (see Limits) */
+static const char *const changers[] = { "/usr/bin/gnome-control-center", NULL };
 /* Who may count uses it saw: camera-hal-bridge, for the phone's own cameras */
 static const char *const counters[] = { "/usr/bin/camera-hal-bridge", NULL };
-/* Who may count refusals it saw: the agent, which watches the camera portal in the session */
-static const char *const refusers[] = { "/usr/lib/plinius-appaccess/plinius-appaccess-agent", NULL };
+/* The agent's program file: it is known by its label (agent_check), by the file only where the
+ * phone has no labels at all */
+static const char *const agents[] = { "/usr/lib/plinius-appaccess/plinius-appaccess-agent", NULL };
 
 #define HARVEST_EVERY 30
 #define SAVE_EVERY    60
@@ -1400,6 +1406,60 @@ caller_runs (GDBusConnection *bus, const char *sender, const char *const *exes)
     return g_strv_contains (exes, target);
 }
 
+/* Whether process @pid runs in the system's user namespace (only that one maps all ids: in one of
+ * its own an account can mount another file over a program) and has neither no_new_privs nor a
+ * seccomp filter (whoever set one may answer the process's system calls). Unknown counts as no. */
+static gboolean
+proc_unsteered (guint32 pid)
+{
+    static const char *const zero[] = { "\nNoNewPrivs:\t0\n", "\nSeccomp:\t0\n" };
+    g_autofree char *map_file = g_strdup_printf ("/proc/%u/uid_map", pid);
+    g_autofree char *status_file = g_strdup_printf ("/proc/%u/status", pid);
+    g_autofree char *map = NULL, *status = NULL;
+    guint32 inside, outside, count;
+
+    if (!g_file_get_contents (map_file, &map, NULL, NULL) || !g_file_get_contents (status_file, &status, NULL, NULL) ||
+        sscanf (map, "%u %u %u", &inside, &outside, &count) != 3 || inside != 0 || outside != 0 ||
+        count != G_MAXUINT32)
+        return FALSE;
+    for (gsize i = 0; i < G_N_ELEMENTS (zero); i++)
+        if (!strstr (status, zero[i]))
+            return FALSE;
+    return TRUE;
+}
+
+enum { AGENT_NO, AGENT_NOT_CONFINED, AGENT_YES };
+
+/*
+ * Whether @sender is the agent: by its label, as the bus got it when the agent connected, and only
+ * in enforce mode, which keeps every other code out of it. Where the owner has all profiles only
+ * log or none loaded (labels_state) nothing on the phone has an enforced label, Phone and Messages
+ * included: each of their calls and SMS is asked about, and without an agent all of them would be
+ * refused. There the label in complain mode counts, or the program file. AGENT_NOT_CONFINED: the
+ * agent's program, but its own profile is set to Learning or Off, or not loaded: not trusted.
+ */
+static int
+agent_check (GDBusConnection *bus, const char *sender)
+{
+    g_autoptr(GVariant) creds = credentials_of (bus, sender);
+    g_autofree char *label = creds ? credentials_label (creds) : NULL;
+    gboolean is_agent = g_strcmp0 (label, AGENT_PROFILE " (enforce)") == 0;
+    guint32 pid = 0;
+
+    if (!creds || !g_variant_lookup (creds, "ProcessID", "u", &pid) || pid == 0)
+        return AGENT_NO;
+    if (!is_agent) {
+        int state = labels_state ();
+        gboolean program = caller_runs (bus, sender, agents);
+
+        is_agent = (state == LABELS_LOG && g_strcmp0 (label, AGENT_PROFILE " (complain)") == 0) ||
+                   (state == LABELS_OFF && program);
+        if (!is_agent)
+            return program ? AGENT_NOT_CONFINED : AGENT_NO;
+    }
+    return proc_unsteered (pid) ? AGENT_YES : AGENT_NO;
+}
+
 /*
  * The caller is in the group wheel: its groups from the bus daemon (GetConnectionCredentials,
  * UnixGroupIDs: the process as it connected), wheel's id from the group database. Anything
@@ -1408,7 +1468,6 @@ caller_runs (GDBusConnection *bus, const char *sender, const char *const *exes)
 static gboolean
 caller_in_wheel (GDBusConnection *bus, const char *sender)
 {
-    g_autoptr(GVariant) reply = NULL;
     g_autoptr(GVariant) creds = NULL;
     g_autoptr(GVariant) gids = NULL;
     struct group *wheel = getgrnam ("wheel");
@@ -1419,13 +1478,9 @@ caller_in_wheel (GDBusConnection *bus, const char *sender)
     if (!wheel)
         return FALSE;
     wheel_gid = wheel->gr_gid;
-    reply = g_dbus_connection_call_sync (bus, "org.freedesktop.DBus", "/org/freedesktop/DBus",
-                                         "org.freedesktop.DBus", "GetConnectionCredentials",
-                                         g_variant_new ("(s)", sender), G_VARIANT_TYPE ("(a{sv})"),
-                                         G_DBUS_CALL_FLAGS_NONE, -1, NULL, NULL);
-    if (!reply)
+    creds = credentials_of (bus, sender);
+    if (!creds)
         return FALSE;
-    creds = g_variant_get_child_value (reply, 0);
     gids = g_variant_lookup_value (creds, "UnixGroupIDs", G_VARIANT_TYPE ("au"));
     if (!gids)
         return FALSE;
@@ -1458,14 +1513,15 @@ caller_allowed (GDBusConnection *bus, const char *sender, int what, guint32 *uid
     if (what == CALL_COUNT)
         return caller_runs (bus, sender, counters);
     if (what == CALL_REFUSED)
-        return caller_runs (bus, sender, refusers);
+        return agent_check (bus, sender) == AGENT_YES;
     if (uid < 1000 || !uid_has_session (uid))
         return FALSE;
     if (what == CALL_READ)
         return TRUE;
-    if (!caller_runs (bus, sender, changers))
-        return FALSE;
-    return what == CALL_ONCE || caller_in_wheel (bus, sender);
+    if (what == CALL_ONCE)
+        return agent_check (bus, sender) == AGENT_YES;
+    return (caller_runs (bus, sender, changers) || agent_check (bus, sender) == AGENT_YES) &&
+           caller_in_wheel (bus, sender);
 }
 
 /* The rows of @app; an app the daemon does not know gets the defaults, and is not added */
@@ -2067,12 +2123,35 @@ static void
 on_register_agent (GDBusConnection *bus, const char *sender, GDBusMethodInvocation *invocation)
 {
     guint32 uid = caller_uint (bus, sender, "GetConnectionUnixUser");
+    int check = uid == G_MAXUINT32 || uid < 1000 || !uid_has_session (uid) ? AGENT_NO : agent_check (bus, sender);
+    const char *current;
 
-    if (uid == G_MAXUINT32 || uid < 1000 || !uid_has_session (uid) || !caller_runs (bus, sender, refusers)) {
+    if (check == AGENT_NOT_CONFINED) {
+        g_warning ("The agent of user %u does not run in its enforced profile %s: not asked", uid, AGENT_PROFILE);
+        g_dbus_method_invocation_return_dbus_error (invocation, ERROR_NOT_CONFINED,
+                                                    "Not in the enforced AppArmor profile " AGENT_PROFILE);
+        return;
+    }
+    if (check != AGENT_YES) {
         g_dbus_method_invocation_return_error_literal (invocation, G_DBUS_ERROR, G_DBUS_ERROR_ACCESS_DENIED,
                                                        "Not allowed");
         return;
     }
+    /* The agent that is there goes on: a second one, started by whoever, gets no question */
+    current = g_hash_table_lookup (aa.agents, GUINT_TO_POINTER (uid));
+    if (current && !g_str_equal (current, sender)) {
+        g_autofree char *other = g_strdup (current);
+
+        if (caller_uint (bus, other, "GetConnectionUnixProcessID") != G_MAXUINT32) {
+            g_warning ("A second agent of user %u: refused", uid);
+            g_dbus_method_invocation_return_dbus_error (invocation, ERROR_AGENT_EXISTS,
+                                                        "This account has an agent already");
+            return;
+        }
+        agent_gone (other);
+    }
+    if (labels_state () != LABELS_ON)
+        g_warning ("AppArmor's profiles do not hold on this phone: the agent of user %u is known by less", uid);
     g_hash_table_replace (aa.agents, GUINT_TO_POINTER (uid), g_strdup (sender));
     g_dbus_method_invocation_return_value (invocation, NULL);
 }

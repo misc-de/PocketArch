@@ -334,8 +334,12 @@ def test_parse_label(auth, raw, parsed):
 
 @pytest.mark.parametrize("raw,trusted", [
     (b"plinius.chatty (enforce)\0", True),
-    (b"plinius.calls (complain)\0", True),
+    (b"plinius.calls (enforce)\0", True),
     (b"plinius.ssh (enforce)\0", True),
+    # complain mode (Learning in Settings) keeps no preloaded library out: the app is asked about
+    (b"plinius.calls (complain)\0", False),
+    (b"plinius.chatty (complain)\0", False),
+    (b"plinius.ssh (complain)\0", False),
     (b"plinius.ai (enforce)\0", False),       # asks Chatty or Calls, never ModemManager itself
     (b"plinius.chatty (kill)\0", False),
     (b"plinius.chatty (unconfined)\0", False),
@@ -402,12 +406,22 @@ def test_consent_root_is_never_asked(auth):
     assert appaccess.calls == []
 
 
-@pytest.mark.parametrize("label", [b"plinius.chatty (enforce)\0", b"plinius.calls (complain)\0",
+@pytest.mark.parametrize("label", [b"plinius.chatty (enforce)\0", b"plinius.calls (enforce)\0",
                                    b"plinius.ssh (enforce)\0"])
 def test_consent_trusted_apps_are_not_asked(auth, label):
     appaccess = AppAccess(answer=False)
     assert consent(auth, appaccess, credentials={"LinuxSecurityLabel": label, "ProcessID": 7}) is True
     assert appaccess.calls == []
+
+
+@pytest.mark.parametrize("answer", [True, False])
+def test_consent_a_trusted_app_in_complain_mode_is_asked_about(auth, answer):
+    # In complain mode a program of the person could start Phone with a library of its own
+    appaccess = AppAccess(answer=answer)
+    label = {"LinuxSecurityLabel": b"plinius.calls (complain)\0", "ProcessID": 7}
+    assert consent(auth, appaccess, credentials=label, interface=PREFIX + "Modem.Voice",
+                   member="CreateCall", body=[{"number": V("0301234")}]) is answer
+    assert appaccess.calls == [("Ask", "suss", ["plinius.calls (complain)", 7, "call", "0301234"])]
 
 
 @pytest.mark.parametrize("answer", [True, False])
@@ -474,15 +488,16 @@ def test_main_asks_for_consent_after_polkit(tree):
 
 
 def test_needs_the_appaccess_that_asks():
-    # Ask came with pocketarch-appaccess 0.2-14: an older one refuses every app that is not trusted
+    # The answers count only from the agent with a label of its own (pocketarch-appaccess 0.2-19), which
+    # pocketarch-apparmor 0.1-21 gives it
     from conftest import PKG
     depends = (PKG / "ofono2mm/PKGBUILD").read_text()
-    assert '"pocketarch-appaccess>=0.2-14"' in depends
+    assert '"pocketarch-appaccess>=0.2-19" "pocketarch-apparmor>=0.1-21"' in depends
     import re
     appaccess = (PKG / "pocketarch-appaccess/PKGBUILD").read_text()
     ver = re.search(r"^pkgver=(\S+)", appaccess, re.M)[1]
     rel = int(re.search(r"^pkgrel=(\d+)", appaccess, re.M)[1])
-    assert ver != "0.2" or rel >= 14
+    assert ver != "0.2" or rel >= 19
 
 
 # --- the SIM lock asks the person (0029) ------------------------------------------------------

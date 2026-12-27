@@ -11,6 +11,9 @@
 #include <cstdio>
 #include <string>
 
+// The unit does not start it again after this one (RestartPreventExitStatus)
+constexpr int kNoIdentity = 69;
+
 int main(int argc, char** argv)
 {
     // A helper that ended (jami.cpp) must not take the service with it
@@ -42,7 +45,7 @@ int main(int argc, char** argv)
             g_main_loop_run(loop);
             g_main_loop_unref(loop);
         } else {
-            rc = 1;
+            rc = kNoIdentity;
         }
     }
     g_object_unref(session);

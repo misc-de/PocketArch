@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-auracast
 pkgver=0.1
-pkgrel=2
+pkgrel=3
 pkgdesc="Share Audio: the phone as an Auracast broadcast that LE Audio earbuds, hearing aids and speakers nearby can listen to"
 arch=(any)
 license=(MIT)
@@ -12,10 +12,11 @@ license=(MIT)
 # new password at each start unless org.plinius.auracast says public. plinius-auracast-clean
 # removes a fragment left behind before WirePlumber starts. The quick setting (pocketarch-phosh) and
 # the page in Settings > Bluetooth (pocketarch-gnome-control-center) call the daemon.
-# Needs the kernel's ISO broadcaster setting and Broadcast Code (plinius-kernel 6.1.194-6) and
-# bluetoothd with the ISO socket (bluetooth-le-audio.conf of plinius-device, which depends on
-# this package).
-depends=(python python-gobject glib2 pipewire pipewire-audio wireplumber bluez systemd
+# bluetoothd has its LE Audio options and the kernel's ISO socket only while audio is shared:
+# pocketarch-le-audio (a system service the daemon starts, 60-pocketarch-le-audio.rules) starts it
+# anew with them, and without them once sharing is over and no device is connected.
+# Needs the kernel's ISO broadcaster setting and Broadcast Code (plinius-kernel 6.1.194-6).
+depends=(python python-gobject glib2 pipewire pipewire-audio wireplumber bluez polkit systemd
 	'plinius-kernel>=6.1.194-6')
 # Named plinius-auracast before: pocketarch-transition brings phones over
 conflicts+=('plinius-auracast<1:0')
@@ -24,12 +25,24 @@ source=(plinius-auracast-daemon.py
 	plinius-auracast-clean.service
 	org.plinius.Auracast.service
 	org.plinius.auracast.gschema.xml
+	pocketarch-le-audio.py
+	pocketarch-le-audio.service
+	pocketarch-le-audio-off.service
+	bluetoothd-le-audio.env
+	bluetooth-le-audio.conf
+	60-pocketarch-le-audio.rules
 	LICENSE)
-sha256sums=('b0b73b1e26345ac51a0e2977567425882258f5f1c2ff1ce973791d7dbf8ed44f'
+sha256sums=('5da3ded081973e6a32244e3dc621b866f7b7acee8cc5d49a4dabdd438294f696'
             '6108f29e0f65575a0680fbb7b2d7a7b6d4aceb8317741ba3f86a36a322edaa7d'
-            '2920f3aa6e0deddeb812af0ef404f5f5cb7ed3fbb15e8cf8224535d29b23d23c'
+            'e31d5b5c85fbfa6fc37c38bb5d0517f28fe244b5741a19d93f1279215f3878d4'
             '526c8f776472eab3cc8f889c9131595429ad35181aa18e267a94201612675651'
             'ac2d06ab8ac9cc4a912cd6a6481d6570d5ae68cd3c754cfe1a66e6058799d719'
+            'e2e3884e2ab98fa7be01dc37ee0ae74c3f1523500c7284ab89b9a2d69fea3ad0'
+            'ee0d925cbbcd75d78d01c800adbd3bc93e5946a70a7e448ed8a846b2c3988fb1'
+            '879ef1a5b0199040e55bce5417fb001a631b6d3baad800854fbc4c86c56b7c87'
+            'a6c3f43266de08e4ce3aa79da1d743e6eaa213e61d200d91b5f3156337b1fc01'
+            'e57533deaa196db6403b61ebe702f55c4ace010264a3e3d1f09b3255ddeee2c2'
+            '5f734188fb28f4d787cbeb5c4793baed53ce722ac10ccc1f15bc6cae60498b2c'
             '1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 package() {
@@ -39,5 +52,10 @@ package() {
 	ln -s ../plinius-auracast-clean.service "$pkgdir/usr/lib/systemd/user/wireplumber.service.wants/plinius-auracast-clean.service"
 	install -Dm644 org.plinius.Auracast.service -t "$pkgdir/usr/share/dbus-1/services"
 	install -Dm644 org.plinius.auracast.gschema.xml -t "$pkgdir/usr/share/glib-2.0/schemas"
+	install -Dm755 pocketarch-le-audio.py "$pkgdir/usr/lib/pocketarch-auracast/pocketarch-le-audio"
+	install -Dm644 bluetoothd-le-audio.env -t "$pkgdir/usr/lib/pocketarch-auracast"
+	install -Dm644 pocketarch-le-audio.service pocketarch-le-audio-off.service -t "$pkgdir/usr/lib/systemd/system"
+	install -Dm644 bluetooth-le-audio.conf "$pkgdir/usr/lib/systemd/system/bluetooth.service.d/55-pocketarch-le-audio.conf"
+	install -Dm644 60-pocketarch-le-audio.rules -t "$pkgdir/usr/share/polkit-1/rules.d"
 	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
 }

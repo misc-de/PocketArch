@@ -9,6 +9,7 @@ import hashlib
 import io
 import re
 import struct
+import subprocess
 import tarfile
 from pathlib import Path
 
@@ -56,6 +57,47 @@ def copy_script(src, dst, mapping, root=None, allowed=("/dev/zero", "/dev/null")
     dst.write_text(text)
     dst.chmod(0o755)
     return dst
+
+
+# --- a repository key ---------------------------------------------------------------------------
+
+class Keys:
+    """A GnuPG home with one signing key, and a keyring directory in plinius-keyring's form.
+
+    gpg starts an agent for the home that outlives the test unless stop() ends it (also as a
+    context manager)."""
+
+    def __init__(self, tmp_path, name):
+        self.home = tmp_path / f"gnupg-{name}"
+        self.home.mkdir(mode=0o700)
+        self.gpg(["--quick-gen-key", "--passphrase", "", f"{name} <{name}@example.org>",
+                  "ed25519", "sign", "never"])
+        out = self.gpg(["--with-colons", "--list-keys"]).stdout
+        self.fpr = next(line.split(":")[9] for line in out.splitlines() if line.startswith("fpr"))
+        self.dir = tmp_path / f"keyring-{name}"
+        self.dir.mkdir()
+        (self.dir / "plinius.gpg").write_text(self.gpg(["--armor", "--export", self.fpr]).stdout)
+        (self.dir / "plinius-trusted").write_text(f"{self.fpr}:4:\n")
+        (self.dir / "plinius-revoked").write_text("")
+
+    def gpg(self, args):
+        return subprocess.run(["gpg", "--batch", "--yes", "--pinentry-mode", "loopback",
+                               "--homedir", str(self.home), *args],
+                              capture_output=True, text=True, check=True)
+
+    def sign(self, path):
+        self.gpg(["--detach-sign", "-o", f"{path}.sig", str(path)])
+
+    def stop(self):
+        """End the agent and drop its socket directory (/run/user/UID/gnupg/d.*)."""
+        for args in (["--kill", "all"], ["--remove-socketdir"]):
+            subprocess.run(["gpgconf", "--homedir", str(self.home), *args], capture_output=True)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.stop()
 
 
 # --- Android boot images ----------------------------------------------------------------------

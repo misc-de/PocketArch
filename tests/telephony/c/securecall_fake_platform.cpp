@@ -1,17 +1,22 @@
 // SPDX-License-Identifier: MIT
 // Stand-ins for what pocketarch-securecall needs besides its buses (platform.h), for the tests of
 // the service (test_securecall_service.py). Built with service.cpp and main.cpp in place of
-// platform.cpp, jami.cpp, numbers.cpp and contacts.cpp.
+// platform.cpp, jami.cpp, numbers.cpp, contacts.cpp and callers.cpp.
 //
 // libjami prints what it is asked to do on stdout ("jami start relay", "jami call ACCOUNT DEVICE
 // NONCE relay|direct", "jami accept ID", "jami hangup ID", "jami message ACCOUNT TEXT",
 // "jami stop", "jami create") and takes what it reports from stdin, one line each:
 //   connected ID ACCOUNT DEVICE     incoming ID ACCOUNT DEVICE NONCE     ended ID
 //   message ACCOUNT TEXT            a message for comparing symbols (rest of the line)
+//   book NUMBER yes|no              the address book's answer (SECURECALL_FAKE_SLOW_BOOK)
+//   caller NAME phone|file|settings  who has that unique name on the bus; anyone else is a stranger
+//   answer callers                  the answers to those questions (SECURECALL_FAKE_SLOW_CALLERS)
 //   advance SECONDS                 the clock moves on, the deadlines run
 // SECURECALL_FAKE_IDENTITY="ACCOUNT DEVICE": what create() makes ("fail": nothing).
 // Numbers: 0… is national in +49; +491… is mobile, other +… fixed, anything else special.
-// SECURECALL_FAKE_CONTACTS: the contacts' numbers, separated by commas.
+// SECURECALL_FAKE_CONTACTS: the contacts' numbers, separated by commas. SECURECALL_FAKE_SLOW_BOOK:
+// the address book says "book asked NUMBER" and answers only when told. SECURECALL_FAKE_SLOW_CALLERS:
+// who calls is not known before the test says so.
 #include "platform.h"
 #include "service.h"
 
@@ -22,13 +27,19 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <sstream>
+#include <vector>
 
 namespace securecall {
 
 namespace {
 
 std::int64_t offset = 0;
+
+std::multimap<std::string, std::function<void(bool)>> book;
+std::map<std::string, Caller> callers;
+std::vector<std::function<void()>> asked_callers;
 
 void say(const std::string& line)
 {
@@ -102,6 +113,24 @@ private:
             while (!text.empty() && text.back() == '\n')
                 text.pop_back();
             events_.jami_message(a, text);
+        } else if (cmd == "book") {
+            while (!book.empty()) {
+                auto it = book.find(a);
+                if (it == book.end())
+                    break;
+                auto done = std::move(it->second);
+                book.erase(it);
+                done(b == "yes");
+            }
+        } else if (cmd == "caller") {
+            callers[a] = b == "phone"  ? Caller::Phone
+                         : b == "file" ? Caller::PhoneByFile
+                                       : Caller::Settings;
+        } else if (cmd == "answer") {
+            auto asked = std::move(asked_callers);
+            asked_callers.clear();
+            for (auto& answer : asked)
+                answer();
         } else if (cmd == "advance") {
             offset += std::atoll(a.c_str());
             dynamic_cast<Service&>(events_).tick();
@@ -134,7 +163,18 @@ public:
 
 class FakeContacts final : public Contacts {
 public:
-    bool has(const std::string& number) override
+    void has(const std::string& number, std::function<void(bool)> done) override
+    {
+        if (std::getenv("SECURECALL_FAKE_SLOW_BOOK")) {
+            say("book asked " + number);
+            book.emplace(number, std::move(done));
+        } else {
+            done(known(number));
+        }
+    }
+
+private:
+    static bool known(const std::string& number)
     {
         const char* list = std::getenv("SECURECALL_FAKE_CONTACTS");
         if (!list)
@@ -148,14 +188,30 @@ public:
     }
 };
 
+class FakeCallers final : public Callers {
+public:
+    void ask(const std::string& sender, std::function<void(Caller)> done) override
+    {
+        auto answer = [sender, done = std::move(done)] {
+            auto it = callers.find(sender);
+            done(it == callers.end() ? Caller::Other : it->second);
+        };
+        if (std::getenv("SECURECALL_FAKE_SLOW_CALLERS"))
+            asked_callers.push_back(answer);
+        else
+            answer();
+    }
+};
+
 } // namespace
 
-Platform make_platform(JamiEvents& events, const std::string&)
+Platform make_platform(JamiEvents& events, const std::string&, GDBusConnection*)
 {
     Platform p;
     p.jami = std::make_unique<FakeJami>(events);
     p.numbers = std::make_unique<FakeNumbers>();
     p.contacts = std::make_unique<FakeContacts>();
+    p.callers = std::make_unique<FakeCallers>();
     // A fixed start, so that the offers' times are known to the test
     p.now = [] { return std::int64_t(1797675961) + offset; };
     return p;

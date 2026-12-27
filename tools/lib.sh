@@ -1,6 +1,6 @@
 # Shared paths and helper functions for the build scripts (sourced, not executed).
 # Everything runs without root: user namespace (unshare --map-auto) + qemu-binfmt.
-# ARCH selects the target (aarch64 default, x86_64 for the KVM preview); MIRRORS and
+# ARCH selects the target (aarch64 default, x86_64 for the KVM preview); MIRRORS, PHONE_MIRRORS and
 # SIGN_GNUPG can be overridden from the environment.
 
 VOLLA_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -201,10 +201,11 @@ case $ARCH in
 		KEYRING=archlinuxarm
 		# Directly from ALARM's mirrors (doc/packaging.md).
 		# Several, because individual mirrors hang now and then; pacman then tries the next one.
-		# de3 is the only one with a valid certificate: first, over https. The databases of
-		# ALARM are unsigned, over http they could be swapped for old ones (updates held back);
-		# the others only as a fallback. Packages are signed either way.
-		MIRRORS=${MIRRORS:-"https://de3.mirror.archlinuxarm.org http://de.mirror.archlinuxarm.org http://eu.mirror.archlinuxarm.org http://mirror.archlinuxarm.org"}
+		# These are all of ALARM's with a valid certificate (Germany, Florida, California): its
+		# databases are unsigned, and over http anyone on the way, e.g. on the same Wi-Fi, could
+		# swap them for old ones (updates held back). Packages are signed either way.
+		PHONE_MIRRORS=${PHONE_MIRRORS:-"https://de3.mirror.archlinuxarm.org https://fl.us.mirror.archlinuxarm.org https://ca.us.mirror.archlinuxarm.org"}
+		MIRRORS=${MIRRORS:-$PHONE_MIRRORS}
 		MIRROR_PATH='$arch/$repo'
 		;;
 	x86_64)
@@ -226,6 +227,17 @@ MIRROR=${MIRRORS%% *}
 mirrorlist() {
 	local m
 	for m in $MIRRORS; do echo "Server = $m/$MIRROR_PATH"; done
+}
+
+# Prints the mirrorlist an image gets: $PHONE_MIRRORS, not what the build chroot has. Only https: a
+# phone updates in any network (pocketarch-https-mirrors in pocketarch-software brings the list to
+# phones that have an older one)
+phone_mirrorlist() {
+	local m
+	for m in $PHONE_MIRRORS; do
+		[[ $m == https://* ]] || die "PHONE_MIRRORS: $m is not https"
+	done
+	MIRRORS=$PHONE_MIRRORS mirrorlist
 }
 
 # drop_aur CONF: the pacman.conf CONF without the [aur] section ALARM's pacman brings: nothing of a
@@ -388,8 +400,9 @@ ns_rm() {
 
 # pkg_info DIR: what the PKGBUILD in pkgbuilds/DIR (or in DIR, a path with a slash) says, one item
 # per line:
-#   name NAME (each package it makes), version V, arch A (each), dep NAME (each dependency,
-#   without its version), cross (built for aarch64 in the x86_64 chroot), src FILE (each local
+#   base NAME (what the package it makes from its debugging symbols is named after), name NAME
+#   (each package it makes), version V, arch A (each), install FILE (its install script), dep NAME
+#   (each dependency, without its version), cross (built for aarch64 in the x86_64 chroot), src FILE (each local
 #   source file), dl FILE (the file name of each http, https or ftp download: NAME of "NAME::URL", else the
 #   URL's last part). Read in a clean environment; a PKGBUILD that does not load stops the run.
 pkg_info() {
@@ -398,7 +411,9 @@ pkg_info() {
 	(cd "$dir" && env -i PATH=/usr/bin:/bin CARCH="$ARCH" bash -c '
 		set -e
 		source ./PKGBUILD >/dev/null
+		echo "base ${pkgbase:-${pkgname[0]}}"
 		for n in "${pkgname[@]}"; do echo "name $n"; done
+		[[ -z ${install:-} ]] || echo "install $install"
 		echo "version ${epoch:+$epoch:}$pkgver-$pkgrel"
 		for a in "${arch[@]}"; do echo "arch $a"; done
 		for d in "${depends[@]}" "${makedepends[@]}" "${checkdepends[@]}"; do echo "dep $d"; done
@@ -421,6 +436,49 @@ pkg_info() {
 		done
 		grep -qx "# plinius-build: cross" PKGBUILD && echo cross || true
 	') || die "${dir#"$VOLLA_DIR/"}/PKGBUILD does not load"
+}
+
+# pkg_files DIR: the package files a build of pkgbuilds/DIR makes, one "FILE NAME VERSION ARCH" a
+# line, FILE without its extension (.pkg.tar.xz or .pkg.tar.zst, as the chroot packs): every
+# package of the PKGBUILD, and the one with the debugging symbols that options=(debug) adds, which
+# need not be there. A PKGBUILD that is not made for $ARCH, or whose names could mean another file
+# or a pattern, stops the run.
+pkg_files() {
+	local info version arch n
+	info=$(pkg_info "$1") || return
+	version=$(awk '$1 == "version" { print $2 }' <<< "$info")
+	arch=$(awk -v a="$ARCH" '$1 == "arch" && ($2 == a || $2 == "any") { print $2; exit }' <<< "$info")
+	[[ -n $arch ]] || die "pkgbuilds/$1 is not made for $ARCH"
+	while read -r n; do
+		[[ $n =~ ^[a-zA-Z0-9@_+][a-zA-Z0-9@._+-]*$ && $version =~ ^[a-zA-Z0-9:._+~]+-[0-9.]+$ ]] ||
+			die "pkgbuilds/$1: odd name or version: $n $version"
+		echo "$n-$version-$arch $n $version $arch"
+	done < <(awk '$1 == "name" { print $2 } $1 == "base" { print $2 "-debug" }' <<< "$info")
+}
+
+# package_ok FILE NAME VERSION ARCH INSTALL: true when FILE is the package its name says: a regular
+# file (no link) whose one .PKGINFO names NAME, VERSION and ARCH, each once, and whose install
+# script, which runs as root on every phone, is the file INSTALL (empty: it must have none). Says
+# what is wrong. It says nothing about the files in the package.
+package_ok() {
+	local f=$1 list info key want
+	[[ -f $f && ! -L $f ]] || { msg "${f##*/} is no regular file"; return 1; }
+	list=$(bsdtar -tf "$f" 2>/dev/null) || { msg "${f##*/} is no readable package"; return 1; }
+	[[ $(grep -cE '^(\./)*\.PKGINFO$' <<< "$list") == 1 ]] || { msg "${f##*/} has not exactly one .PKGINFO"; return 1; }
+	info=$(bsdtar -xOqf "$f" .PKGINFO 2>/dev/null | tr -d '\0') || { msg "${f##*/}: .PKGINFO is not readable"; return 1; }
+	for key in "pkgname $2" "pkgver $3" "arch $4"; do
+		want=${key#* } key=${key%% *}
+		[[ $(sed -nE "s/^[[:space:]]*$key[[:space:]]*=[[:space:]]*//p" <<< "$info") == "$want" ]] ||
+			{ msg "${f##*/}: its .PKGINFO does not say $key = $want"; return 1; }
+	done
+	if grep -qE '^(\./)*\.INSTALL$' <<< "$list"; then
+		[[ -n $5 ]] && bsdtar -xOf "$f" .INSTALL 2>/dev/null | cmp -s - "$5" ||
+			{ msg "${f##*/}: its install script is not the one of the tree"; return 1; }
+	elif [[ -n $5 && $2 != *-debug ]]; then
+		# makepkg gives none to the package with the debugging symbols
+		msg "${f##*/}: the install script of the tree is missing"
+		return 1
+	fi
 }
 
 # pkg_copy_excludes DIR: the files and directories git ignores in DIR (downloaded sources, bare

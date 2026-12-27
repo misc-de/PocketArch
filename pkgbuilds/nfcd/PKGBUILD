@@ -2,7 +2,7 @@
 
 pkgname=nfcd
 pkgver=1.2.11
-pkgrel=2
+pkgrel=3
 pkgdesc="NFC daemon from Sailfish OS; hardware access via plugins (nfcd-binder-plugin on Halium)"
 arch=(aarch64 x86_64)
 url="https://github.com/sailfishos/nfcd"
@@ -11,11 +11,20 @@ depends=(glib2 libglibutil libnfcdef libdbusaccess file)
 makedepends=(glib2-devel)
 # As upstream, not enabled automatically; the device package enables the service
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/$pkgver.tar.gz"
+	0001-D-Bus-policy-tag-locks-raw-frames-and-APDUs-only-for.patch
 	nfcd.sysusers
 	nfcd.tmpfiles)
 sha256sums=('32ea39dda0368cd36ae39d70dd40a0284a1ca018da51cd6d37a4559bd9ee1a53'
-            '5909971e94323a6220f74d7d4abb55c2d384f07b01fe076ece1b52dfe20d75a2'
+            '920eefd4abca3e4248ab06ac6748ff53c69a1f5381f5c5c7d75d211ee6e3e38d'
+            '44b231542d0cbc7f5b7c65514fe5a14dbf621865141e2dae9f31fdf194e1ea6e'
             'c288fd0094b6294c1656deaf3247f4af68626acb350c305469d84d637c00e485')
+
+prepare() {
+	cd "$pkgname-$pkgver"
+	# Locks, raw frames and APDUs only for root and the group nfc-tags (the FIDO bridge
+	# pocketarch-fido-nfc, NFC Lab after the PIN); reading tags stays open to every program
+	patch -Np1 -i ../0001-D-Bus-policy-tag-locks-raw-frames-and-APDUs-only-for.patch
+}
 
 build() {
 	cd "$pkgname-$pkgver"

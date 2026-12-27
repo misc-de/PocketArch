@@ -5,6 +5,8 @@ import ast
 import re
 import subprocess
 
+import pytest
+
 from conftest import PKG
 
 LXC = PKG / "lxc-android-halium"
@@ -68,3 +70,65 @@ def test_no_tmpfs_of_android_is_open_to_all():
     assert set(options) == {"/android/mnt", "/android/apex"}
     for given in options.values():
         assert {"mode=0755", "uid=0", "nosuid", "nodev"} <= set(given.split(","))
+
+
+def socket_mount_commands():
+    """The grep and the sed of package() that move the container's /dev/socket."""
+    text = package_lines().replace("\\\n", "")
+    return [l.strip().replace("$pkgdir/$l/", "") for l in text.splitlines() if "lxc.mount.entry" in l]
+
+
+@pytest.mark.parametrize("line,moved", [
+    ("lxc.mount.entry = /dev/socket dev/socket bind bind,create=dir 0 0",
+     "lxc.mount.entry = /dev/halium/socket dev/socket bind bind,create=dir 0 0"),
+    # Changed upstream: the build stops, the sockets never stay open by accident
+    ("lxc.mount.entry = /dev/socket dev/socket none bind,create=dir 0 0", None)])
+def test_the_containers_sockets_lie_where_only_root_enters(tmp_path, line, moved):
+    grep, sed = socket_mount_commands()
+    other = "lxc.mount.entry = /dev/binderfs dev/binderfs bind bind,create=dir,optional 0 0"
+    (tmp_path / "config").write_text(f"{other}\n{line}\n")
+    r = subprocess.run(["bash", "-euc", f"cd {tmp_path}\n{grep}\n{sed}\n"])
+    assert (r.returncode == 0) == bool(moved)
+    assert (tmp_path / "config").read_text() == f"{other}\n{moved or line}\n"
+
+
+def test_directories_of_the_containers_sockets():
+    entries = [l.split() for l in (LXC / "lxc-android-halium.tmpfiles").read_text().splitlines()
+               if l and not l.startswith("#")]
+    by_path = {e[1]: (e[0], *e[2:5]) for e in entries}
+    assert by_path["/dev/halium"] == ("d", "0700", "root", "root")
+    # Android's services, which are not root, go through the container's own mount of this one
+    assert by_path["/dev/halium/socket"] == ("d", "0755", "root", "root")
+    assert by_path["/dev/socket"] == ("d", "0755", "root", "root")
+    # The recording service's FIFO is one of the container's; nothing lies in the host's by itself
+    assert by_path["/dev/halium/socket/micshm"] == ("p", "0660", "1013", "1013")
+    assert not [p for p in by_path if p.startswith("/dev/socket/")]
+
+
+def unit(name):
+    found = {}
+    for l in (LXC / name).read_text().splitlines():
+        if "=" in l and not l.startswith("#"):
+            key, value = l.split("=", 1)
+            found.setdefault(key, []).append(value)
+    return found
+
+
+def test_the_hosts_sockets_come_with_the_container():
+    service, container = unit("pocketarch-android-sockets.service"), unit("lxc-android-config.service")
+    name = "pocketarch-android-sockets.service"
+    # lxc-android-ready waits for the property socket this service makes
+    assert name in " ".join(container["Wants"]).split() and name in " ".join(container["After"]).split()
+    assert "lxc-android-config.service" in " ".join(service["Before"]).split()
+    assert service["Type"] == ["notify"] and service["Restart"] == ["always"]
+    assert service["StartLimitIntervalSec"] == ["0"] and service["DefaultDependencies"] == ["no"]
+    # Early in the boot: ordered after nothing that waits for sysinit.target itself
+    assert service["After"] == ["systemd-tmpfiles-setup-dev.service"]
+    program = service["ExecStart"][0]
+    assert f'install -Dm755 "$srcdir/{program.rsplit("/", 1)[1]}" -t "$pkgdir{program.rsplit("/", 1)[0]}"' \
+        in package_lines()
+    assert f'install -Dm644 "$srcdir/{name}" -t "$pkgdir/usr/lib/systemd/system"' in package_lines()
+    # Linking Android's sockets needs one capability, and no mount of its own below /dev
+    assert service["CapabilityBoundingSet"] == ["CAP_FOWNER"]
+    assert not {"PrivateDevices", "ReadWritePaths", "ReadOnlyPaths", "BindPaths", "InaccessiblePaths",
+                "User"} & set(service)

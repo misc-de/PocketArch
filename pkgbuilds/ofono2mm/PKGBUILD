@@ -2,14 +2,14 @@
 
 pkgname=ofono2mm
 pkgver=1.0.1.20260109
-pkgrel=37
+pkgrel=38
 pkgdesc="ModemManager D-Bus API on top of ofono, so gnome-calls, chatty and NetworkManager work unchanged"
 arch=(any)
 url="https://github.com/droidian/oFono2MM"
 license=(BSD-3-Clause)
 # modemmanager stays installed: its unit (redirected to ofono2mm via drop-in), libmm-glib
 depends=(python python-dbus-next python-gobject geoclue modemmanager ofono-sailfish polkit
-	"pocketarch-appaccess>=0.2-14" "pocketarch-apparmor>=0.1-12")
+	"pocketarch-appaccess>=0.2-19" "pocketarch-apparmor>=0.1-21")
 makedepends=(git)
 # Droidian original; the FuriLabs offshoot has more fixes but counts as a fork (docs/HARDWARE.md).
 # Last tag 1.0.1 is from 2023: commit pin on the droidian branch, pkgver = tag + commit date
@@ -79,10 +79,10 @@ sha256sums=('SKIP'
 	'd8083b475433a4f83c375f2f6028cfc39b2945bbeffbc95a2a7453741cd8474f'
 	'9f99978d944cb73f41acfc2d11467666c4a12333158ed94191fd8dc0c537b18b'
 	'c4d1f52540eff9ddd4234bceeb4a4383a2c0650dd6b9fffacc27344c82350cb0'
-	'024f8bc69b934635a16923359e6ae482aa61b604b82c9e27803892022d2ece98'
+	'9f445cbfdbf2a3c21cc1a5024ac57a75751301922abba0876fee5e0010ce6533'
 	'95cf5dcc09ed75ab15deee8cea5891c00093657b6edeee8339442112a57eb1ab'
 	'936ef8bdc62a18fdec77ddf900d429f3775547a08b592d027fb14b3a0d108e59'
-	'3a2689b9bdd1c92576a92a893a3ae5f43107ed48823f6cee5bd7caad5bc761ae'
+	'a5574d194d26170a79b1f056896570f217d938b2e6a7ed0f4b8f51d52f75543f'
 	'2122cff1aea6f271ff076456a4eb4ae6ab37eeda0ecc6b0eed33b742bc1163fe'
 	'79e827e76e783b0d6e8e82aa0cf51958195f8489271d9bf517446370cca7b5ce'
 	'331b34378180d1d27723471230a9b0596660a65dc150f05ab2b4becb17df3feb')
@@ -160,7 +160,8 @@ prepare() {
 	# data went to its modem and timed out every 400 s, the modem with the real SIM stayed unused
 	patch -d oFono2MM -Np1 -i "$srcdir/0024-Count-a-card-without-an-ICCID-as-no-SIM.patch"
 	# An app sends an SMS, dials or sends USSD only with the person's consent, asked through
-	# pocketarch-appaccess; Messages, Phone and SSH sessions are trusted by their AppArmor label
+	# pocketarch-appaccess; Messages, Phone and SSH sessions are trusted by their AppArmor
+	# label, while its profile is enforced
 	patch -d oFono2MM -Np1 -i "$srcdir/0025-Ask-the-person-before-an-app-sends-an-SMS-dials-or-s.patch"
 	# Only the phone's own modems: oFono's hands-free modem of each paired phone showed as a SIM
 	patch -d oFono2MM -Np1 -i "$srcdir/0026-Export-only-the-phone-s-own-modems-also-when-oFono-a.patch"

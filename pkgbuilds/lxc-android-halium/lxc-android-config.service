@@ -12,6 +12,11 @@ Before=sysinit.target
 Requires=mount-android-system.service mount-halium-overlay.service mount-android-partitions.service lxc-android-config-mount-apexes.service
 After=mount-android-system.service mount-halium-overlay.service mount-android-partitions.service lxc-android-config-mount-apexes.service
 
+# /dev/socket/property_service, which lxc-android-ready below waits for, and the container's other
+# sockets for programs outside
+Wants=pocketarch-android-sockets.service
+After=pocketarch-android-sockets.service systemd-tmpfiles-setup-dev.service
+
 Conflicts=shutdown.target
 Before=shutdown.target
 

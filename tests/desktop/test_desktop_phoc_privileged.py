@@ -30,6 +30,7 @@ VP = "zwlr_virtual_pointer_manager_v1"
 SC = "zwlr_screencopy_manager_v1"
 DC = "ext_data_control_manager_v1"
 PRIVILEGED = [VP, SC, DC]
+LC = "plinius_lock_camera_manager_v1"           # the shell's alone (0053)
 
 HARNESS = r"""
 #include "privileged-clients.h"
@@ -55,8 +56,12 @@ IFACE (plain_iface, "wl_harness_plain");
 IFACE (vp_iface, "zwlr_virtual_pointer_manager_v1");
 IFACE (sc_iface, "zwlr_screencopy_manager_v1");
 IFACE (dc_iface, "ext_data_control_manager_v1");
-static const struct wl_interface *ifaces[] = { &plain_iface, &vp_iface, &sc_iface, &dc_iface };
-#define N_IFACES 4
+IFACE (lc_iface, "plinius_lock_camera_manager_v1");
+static const struct wl_interface *ifaces[] = {
+  &plain_iface, &vp_iface, &sc_iface, &dc_iface, &lc_iface
+};
+#define N_IFACES 5
+#define SHELL_ONLY 4
 
 /* SO_PEERSEC as the kernel answers it: the label a test gave the server's end of a client */
 #define MAX_FD 1024
@@ -93,10 +98,13 @@ __wrap_getsockopt (int fd, int level, int name, void *val, socklen_t *len)
 static struct wl_global *globals[N_IFACES];
 static PhocPrivilegedClients *privileged;
 
-/* As phoc_server_filter_globals (): the privileged ones go through the patch's filter */
+/* As phoc_server_filter_globals (): the privileged ones go through the patch's filter, the
+ * shell's own past the list */
 static bool
 filter (const struct wl_client *client, const struct wl_global *global, void *data)
 {
+  if (global == globals[SHELL_ONLY])
+    return phoc_privileged_clients_is_shell (privileged, client);
   for (int i = 1; i < N_IFACES; i++)
     if (global == globals[i])
       return phoc_privileged_clients_filter (privileged, client, global);
@@ -195,7 +203,9 @@ run_client (int idx, gboolean force)
 
   if (force) {
     /* The privileged globals come after the plain one: a hidden one cannot be bound by name */
-    wl_registry_bind (registry, seen.names[0] + 1, ifaces[1], 1);
+    for (int i = 1; i < N_IFACES; i++)
+      if (!seen.seen[i])
+        wl_registry_bind (registry, seen.names[0] + i, ifaces[i], 1);
     wl_display_roundtrip (display);
   }
 
@@ -423,7 +433,7 @@ def test_an_unreadable_label_is_only_logged_even_in_enforce(run, raw):
 def test_log_lets_everyone_bind_and_lists_only_those_not_on_the_list(run):
     out = run(label("plinius.phosh (enforce)\0"), label("unconfined\0"),
               label("plinius.stevia (enforce)\0"), conf=conf("log"))
-    assert "client 1 sees wl_harness_plain " + " ".join(PRIVILEGED) in out
+    assert "client 1 sees wl_harness_plain " + " ".join([*PRIVILEGED, LC]) in out
     assert "client 2 sees wl_harness_plain " + " ".join(PRIVILEGED) in out
     assert "client 3 sees wl_harness_plain " + " ".join(PRIVILEGED) in out
     assert len(binds(out)) == 3
@@ -433,7 +443,7 @@ def test_log_lets_everyone_bind_and_lists_only_those_not_on_the_list(run):
 def test_enforce_hides_them_from_clients_not_on_the_list(run):
     out = run(label("plinius.phosh (enforce)\0"), label("org.example.app (enforce)\0"),
               label("unconfined\0") + "+force", conf=conf("enforce"))
-    assert "client 1 sees wl_harness_plain " + " ".join(PRIVILEGED) in out
+    assert "client 1 sees wl_harness_plain " + " ".join([*PRIVILEGED, LC]) in out
     assert "client 2 sees wl_harness_plain" in out
     assert "client 3 sees wl_harness_plain" in out
     # Hidden means not bindable either: phoc's filter is asked again on bind
@@ -450,7 +460,29 @@ def test_off_is_phoc_as_before(run):
     assert plain(out)[0] == "mode 0 apparmor 1"
     assert "client 1 sees wl_harness_plain " + " ".join(PRIVILEGED) in out
     assert logs(out)[1:] == []                           # only the line about the configuration
-    assert "client 1 label read 0 times" in out          # nothing is looked up
+    assert "client 1 label read 1 times" in out          # for the shell's own global, not the list
+
+
+# What is the shell's alone
+
+
+@pytest.mark.parametrize("apparmor", [True, False, None])
+@pytest.mark.parametrize("mode", ["off", "log", "enforce"])
+def test_the_shell_s_own_global_is_for_the_shell_in_every_mode(run, mode, apparmor):
+    everyone = conf(mode, allow="plinius.phosh;plinius.stevia;unconfined;org.example.app")
+    out = run(label("plinius.phosh (complain)\0"), label("plinius.phosh (enforce)\0"),
+              label("plinius.stevia (enforce)\0") + "+force", label("unconfined\0") + "+force",
+              label("org.example.app (enforce)\0") + "+force", "!ENOPROTOOPT+force",
+              label("unconfined\0") + "+session+force", conf=everyone, apparmor=apparmor)
+    sees = {int(l.split()[1]): l.split()[3:] for l in out if re.match(r"client \d sees", l)}
+    assert sees.pop(1)[-1] == LC and sees.pop(2)[-1] == LC
+    # On the list or not, with a label or without, also the session phoc spawned: neither
+    # listed nor bound by its name
+    assert len(sees) == 5
+    for client, globals_ in sees.items():
+        assert globals_ == ["wl_harness_plain", *PRIVILEGED]
+        assert f"client {client} bound 6, then a protocol error" in out
+    assert not [l for l in logs(out) if LC in l]
 
 
 def test_without_apparmor_enforce_only_logs(run):
@@ -499,7 +531,7 @@ def test_the_shipped_file_logs_and_lists_the_four_profiles(run):
 def test_the_file_in_etc_counts_instead(run, tmp_path):
     etc = tmp_path / "etc.conf"
     etc.write_text(conf("enforce", allow="org.example.app"))
-    out = run(label("plinius.phosh (enforce)\0"), confs=[etc, CONF])
+    out = run(label("plinius.stevia (enforce)\0"), confs=[etc, CONF])
     assert plain(out)[0] == "mode 2 apparmor 1"
     assert NONE in out                                    # the shipped list does not add up
 

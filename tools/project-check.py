@@ -18,7 +18,9 @@ import json
 import os
 import sys
 import time
-import urllib.request
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import outside  # noqa: E402  (what comes from a server: limited, cleaned, marked)
 
 URL = "https://repo.pocketarch.eu/security/project/watch.json"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -26,6 +28,8 @@ STATE = os.path.join(ROOT, "build", "project-watch-seen.json")
 TIMEOUT = 10
 # The watch runs once a day; a list older than this means it stopped
 STALE = 36 * 3600
+# More than this at once is not read by anybody; the rest is counted
+MOST = 60
 KINDS = {
     "cve-approval": "Fix held back by the approval (renew pocketarch-freigabe)",
     "cve-ours": "Fix missing in our package",
@@ -38,9 +42,7 @@ KINDS = {
 
 
 def fetch(url):
-    request = urllib.request.Request(url, headers={"User-Agent": "pocketarch-project-check"})
-    with urllib.request.urlopen(request, timeout=TIMEOUT) as answer:
-        return json.loads(answer.read().decode("utf-8"))
+    return outside.fetch_json(url, "pocketarch-project-check", TIMEOUT)
 
 
 def read_state(path):
@@ -65,22 +67,32 @@ def items_of(data):
             if isinstance(i, dict) and isinstance(i.get("id"), str)]
 
 
-def print_items(items):
+def print_items(items, most):
+    print(f"  ({outside.NOTE})")
+    left = len(items) - most
+    items = items[:most]
     for kind, title in KINDS.items():
         group = [i for i in items if i.get("kind") == kind]
         if group:
             print(f"  {title}:")
             for item in group:
-                print(f"    {item.get('text')}")
+                print(f"    | {outside.clean(item.get('text'))}")
     for item in items:
-        if item.get("kind") not in KINDS:
-            print(f"    {item.get('text')}")
+        if not known(item):
+            print(f"    | {outside.clean(item.get('text'))}")
+    if left > 0:
+        print(f"    and {left} more")
+
+
+def known(item):
+    return isinstance(item.get("kind"), str) and item["kind"] in KINDS
 
 
 def summary(items):
     counts = {}
     for item in items:
-        counts[item.get("kind")] = counts.get(item.get("kind"), 0) + 1
+        kind = item["kind"] if known(item) else "other"
+        counts[kind] = counts.get(kind, 0) + 1
     return ", ".join(f"{n} {kind}" for kind, n in sorted(counts.items()))
 
 
@@ -95,7 +107,7 @@ def main(argv=None, fetcher=None, now=None):
     try:
         data = (fetcher or fetch)(args.url)
     except (OSError, ValueError) as e:
-        print(f"project-check: the list of the project watch could not be read: {e}")
+        print(f"project-check: the list of the project watch could not be read: {outside.clean(e)}")
         return 2
     items = items_of(data)
     checked = data.get("checked") if isinstance(data, dict) else None
@@ -103,17 +115,18 @@ def main(argv=None, fetcher=None, now=None):
         when = time.strftime("%Y-%m-%d %H:%M", time.localtime(checked)) if isinstance(checked, (int, float)) else "never"
         print(f"project-check: the project watch has not run since {when} "
               "(pocketarch-project-watch.timer on the project server)")
-    for error in (data.get("errors") or []) if isinstance(data, dict) else []:
-        print(f"project-check: the watch could not check {error}")
+    errors = data.get("errors") if isinstance(data, dict) else None
+    for error in errors[:10] if isinstance(errors, list) else []:
+        print(f"project-check: the watch could not check | {outside.clean(error)}")
     seen, summary_day = read_state(args.state)
     new = [i for i in items if i["id"] not in seen]
     today = time.strftime("%Y-%m-%d", time.localtime(now))
     if args.all:
         print(f"project-check: {len(items)} open:")
-        print_items(items)
+        print_items(items, len(items))
     elif new:
         print(f"project-check: {len(new)} new from the daily project watch:")
-        print_items(new)
+        print_items(new, MOST)
     if items and (new or summary_day != today) and not args.all:
         print(f"project-check: open in all: {summary(items)} (tools/project-check.py --all)")
         summary_day = today

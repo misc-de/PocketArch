@@ -10,6 +10,7 @@
 # screen (the button on the PIN and pattern page, in the emergency button's row), and their
 # translation (0145).
 
+import os
 import re
 import subprocess
 import xml.etree.ElementTree as ET
@@ -77,6 +78,8 @@ struct plinius_lock_camera_manager_v1 *
                         phosh_wayland_get_plinius_lock_camera_manager_v1 (PhoshWayland *self);
 void                    plinius_lock_camera_manager_v1_set_camera (struct plinius_lock_camera_manager_v1 *m,
                                                                    int32_t pid);
+void                    plinius_lock_camera_manager_v1_set_camera_process (struct plinius_lock_camera_manager_v1 *m,
+                                                                           int32_t process);
 """
 SYSTEMD = r"""
 #pragma once
@@ -92,10 +95,22 @@ HEADERS = ["phosh-config.h", "shell.h", "shell-priv.h", "app-tracker.h", "calls-
 # Snapshot as far as Phosh sees it: what it was started with, then it waits for SIGTERM (or, as
 # a stubborn one, ignores it)
 FAKE_CAMERA = """#!/bin/sh
-echo "$$ ${SNAPSHOT_LOCKED-unset} ${DESKTOP_STARTUP_ID-unset} ${XDG_ACTIVATION_TOKEN-unset}" >> "$CAMERA_LOG"
-if [ -n "${CAMERA_STUBBORN-}" ]; then trap '' TERM; fi
+tr '\\0' '\\n' < /proc/$$/environ > '@LOG@.env'
+echo "$$ ${SNAPSHOT_LOCKED-unset} ${DESKTOP_STARTUP_ID-unset} ${XDG_ACTIVATION_TOKEN-unset}" >> '@LOG@'
+@STUBBORN@
 exec sleep 30
 """
+# systemd's generator: what the files in environment.d say, for the home it is asked with
+FAKE_GENERATOR = r"""#!/bin/sh
+tr '\0' '\n' < /proc/$$/environ > '@LOG@.generator'
+echo 'HYBRIS_LD_LIBRARY_PATH=/system/lib64:/vendor/lib64/hw'
+echo 'GDK_DISABLE=vulkan'
+echo 'SOME_TEXT="two words, a \"quote\""'
+echo 'PATH=/opt/bin:/usr/bin'
+echo 'no assignment'
+echo 'BROKEN="open'
+"""
+SYSTEMD_GENERATOR = Path("/usr/lib/systemd/user-environment-generators/30-systemd-environment-d-generator")
 
 
 def new_file(name):
@@ -153,7 +168,7 @@ class World:
     ({app: [permissions]}), None for no store on the bus; `slow`: seconds the store takes."""
 
     def __init__(self, dhw, harness, schemas, tmp, store=None, slow=0, desktop=True, stubborn=False,
-                 exe=None, **env):
+                 exe=None, generator=FAKE_GENERATOR, **env):
         from gi.repository import GLib
         self.dhw = dhw
         self.tmp = tmp
@@ -171,16 +186,22 @@ class World:
             (data / f"applications/{APP}.desktop").write_text(
                 "[Desktop Entry]\nType=Application\nName=Camera\nExec=true\n")
         camera = tmp / "snapshot"
-        camera.write_text(FAKE_CAMERA)
-        camera.chmod(0o755)
         self.log = tmp / "camera.log"
-        extra = {"CAMERA_STUBBORN": "1"} if stubborn else {}
+        camera.write_text(FAKE_CAMERA.replace("@LOG@", str(self.log))
+                          .replace("@STUBBORN@", "trap '' TERM" if stubborn else ""))
+        camera.chmod(0o755)
+        extra = {}
+        if generator:
+            fake = tmp / "generator"
+            fake.write_text(generator.replace("@LOG@", str(self.log)))
+            fake.chmod(0o755)
+            extra["FAKE_GENERATOR"] = fake
         settings = {"GSETTINGS_BACKEND": "memory", "GSETTINGS_SCHEMA_DIR": schemas,
                     "DBUS_SESSION_BUS_ADDRESS": self.bus.address, **extra, **env}
         environ = dhw.sanitized_env(
             TEST_BUS=self.bus.address, G_MESSAGES_DEBUG="all",
             G_DEBUG="fatal-criticals", XDG_DATA_DIRS=data, XDG_DATA_HOME=tmp / "nothing",
-            FAKE_CAMERA=exe or camera, CAMERA_LOG=self.log, DESKTOP_STARTUP_ID="from-the-app-grid",
+            FAKE_CAMERA=exe or camera, DESKTOP_STARTUP_ID="from-the-app-grid",
             XDG_ACTIVATION_TOKEN="token-of-the-app-grid", **settings)
         self.harness = dhw.Daemon([harness], environ)
         dhw.poll(lambda: "ready\n" in self.harness.out, what="the harness")
@@ -209,6 +230,10 @@ class World:
     def started(self):
         """The cameras started: (pid, SNAPSHOT_LOCKED, DESKTOP_STARTUP_ID, XDG_ACTIVATION_TOKEN)"""
         return [tuple(line.split()) for line in self.log.read_text().splitlines()] if self.log.exists() else []
+
+    def environment(self):
+        """The environment the camera was started with"""
+        return dict(line.split("=", 1) for line in Path(f"{self.log}.env").read_text().splitlines())
 
     def open_camera(self):
         """Activates the button's action and waits for the camera; returns its pid"""
@@ -294,6 +319,67 @@ def test_allowed_for_good_it_opens_over_the_lock_screen(world):
     assert w.running() is True
     # The permission store as xdg-desktop-portal keeps the camera
     assert w.store.calls == [("Lookup", ("devices", "camera"))]
+
+
+def test_the_camera_runs_in_an_environment_of_its_own(world, tmp_path):
+    """A program of the session can put anything into Phosh's environment (systemctl --user
+    set-environment, ~/.config/environment.d); none of it reaches the camera above the lock."""
+    import pwd
+    account = pwd.getpwuid(os.getuid())
+    evil = str(tmp_path / "evil")
+    w = world(store=ALLOWED, LD_PRELOAD=f"{evil}.so", LD_LIBRARY_PATH=evil, GTK_MODULES=f"{evil}.so",
+              GST_PLUGIN_PATH=evil, GST_PLUGIN_SYSTEM_PATH_1_0=evil, GIO_EXTRA_MODULES=evil,
+              HYBRIS_LD_LIBRARY_PATH=evil, PIPEWIRE_CONFIG_DIR=evil, PIPEWIRE_MODULE_DIR=evil,
+              PATH=f"{evil}:/usr/bin", HOME=evil, XDG_CONFIG_HOME=evil, BASH_ENV=evil,
+              LANG="de_DE.UTF-8", LC_ALL=f"{evil}/locale", LC_TIME="fr_FR.UTF-8",
+              WAYLAND_DISPLAY="wayland-7", XDG_RUNTIME_DIR="/run/user/7", XDG_SESSION_TYPE="wayland",
+              XDG_CURRENT_DESKTOP="Phosh:GNOME")
+    w.open_camera()
+    assert w.environment() == {
+        # From Phosh: where the session is, and its language
+        "DBUS_SESSION_BUS_ADDRESS": w.bus.address, "WAYLAND_DISPLAY": "wayland-7",
+        "XDG_RUNTIME_DIR": "/run/user/7", "XDG_SESSION_TYPE": "wayland",
+        "XDG_CURRENT_DESKTOP": "Phosh:GNOME", "LANG": "de_DE.UTF-8", "LC_TIME": "fr_FR.UTF-8",
+        # The phone's settings, from the files root writes
+        "HYBRIS_LD_LIBRARY_PATH": "/system/lib64:/vendor/lib64/hw", "GDK_DISABLE": "vulkan",
+        "SOME_TEXT": 'two words, a "quote"',
+        # Made by Phosh
+        "PATH": "/usr/bin", "HOME": account.pw_dir, "USER": account.pw_name,
+        "LOGNAME": account.pw_name, "GST_PLUGIN_SYSTEM_PATH_1_0": "/usr/lib/gstreamer-1.0",
+        "PIPEWIRE_CONFIG_DIR": "/usr/share/pipewire", "SNAPSHOT_LOCKED": "1"}
+    # The generator was asked without the person's home and without anything of the session
+    assert sorted(Path(f"{w.log}.generator").read_text().split()) == ["HOME=/", "PATH=/usr/bin"]
+
+
+def test_systemd_s_generator_leaves_the_person_s_files_out(world, tmp_path):
+    if not SYSTEMD_GENERATOR.exists():
+        pytest.skip("no systemd on the host")
+    home = tmp_path / "person"
+    (home / ".config/environment.d").mkdir(parents=True)
+    (home / ".config/environment.d/x.conf").write_text("LD_PRELOAD=/home/x.so\nMINE=1\n")
+    own = subprocess.run([SYSTEMD_GENERATOR], env={"HOME": str(home), "PATH": "/usr/bin"},
+                         capture_output=True, text=True, check=True).stdout
+    assert "MINE=1" in own
+    w = world(store=ALLOWED, generator=None, HOME=home)
+    w.open_camera()
+    environment = w.environment()
+    assert environment["SNAPSHOT_LOCKED"] == "1"
+    assert "MINE" not in environment and "LD_PRELOAD" not in environment
+
+
+def test_without_the_phone_s_settings_the_camera_still_opens(world):
+    w = world(store=ALLOWED, generator="#!/bin/sh\necho GDK_DISABLE=vulkan\nexit 1\n")
+    w.open_camera()
+    w.harness.wait_for("No settings from environment.d for the camera")
+    environment = w.environment()
+    assert "GDK_DISABLE" not in environment and environment["PATH"] == "/usr/bin"
+
+
+def test_the_packaged_camera_by_its_path():
+    camera = new_file("src/lock-camera.c")
+    assert '#define LOCK_CAMERA_EXEC "/usr/bin/snapshot"\n' in camera
+    assert f'#define ENVIRONMENT_GENERATOR "{SYSTEMD_GENERATOR}"\n' in camera
+    assert "G_SPAWN_SEARCH_PATH" not in camera and "g_get_environ" not in camera
 
 
 def test_a_second_tap_opens_no_second_camera(world):
@@ -591,6 +677,9 @@ def block(text, start, end):
 def test_the_compositor_global_is_bound_by_phosh_wayland():
     wayland = added_lines("src/phosh-wayland.c")
     assert "plinius_lock_camera_manager_v1_interface" in wayland
+    # A phoc from before an update still runs with version 1, which knows no pidfd: no button then
+    assert "!strcmp (interface, plinius_lock_camera_manager_v1_interface.name) && version >= 2)" in wayland
+    assert re.search(r"&plinius_lock_camera_manager_v1_interface,\s+2\);", wayland)
     header = added_lines("src/phosh-wayland.h")
     assert "phosh_wayland_get_plinius_lock_camera_manager_v1" in header
     # The same protocol as phoc's

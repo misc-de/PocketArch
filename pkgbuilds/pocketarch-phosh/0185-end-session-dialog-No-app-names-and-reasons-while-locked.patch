@@ -1,0 +1,135 @@
+From 0a2ff793cad850af6bd93b4710db5efc5d817d8f Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 09:49:28 +0100
+Subject: [PATCH] end-session-dialog: No app names and reasons while locked
+
+Plinius: Power Off and Restart are in the power menu of the locked phone
+too, and gnome-session asks through this dialog, which shows above the
+lock screen. It listed every app that asked not to be interrupted, with
+the reason in the app's own words, to whoever holds the phone.
+
+While locked it only says that applications are busy, so that the owner
+knows to unlock first. The list hides when the phone locks with the
+dialog open, and comes back when it unlocks. Only Power Off and Restart
+can be confirmed there: nobody logs the owner out from the lock screen,
+as in the power menu; the countdown of a log out the owner chose goes on.
+
+Busy apps don't hold the power off back: a long press of the keys turns
+the phone off as well. What must not be cut off, software being
+installed, holds a block inhibitor of logind, which refuses the power
+off and the restart whatever was confirmed here.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/end-session-dialog.c     | 33 ++++++++++++++++++++++++++++++++-
+ src/ui/end-session-dialog.ui |  1 -
+ 2 files changed, 32 insertions(+), 2 deletions(-)
+
+diff --git a/src/end-session-dialog.c b/src/end-session-dialog.c
+index c458ee1a..fcc3fe98 100644
+--- a/src/end-session-dialog.c
++++ b/src/end-session-dialog.c
+@@ -15,6 +15,7 @@
+ 
+ #include "phosh-config.h"
+ #include "end-session-dialog.h"
++#include "shell.h"
+ #include "util.h"
+ 
+ #include <gmobile.h>
+@@ -31,6 +32,12 @@
+  *
+  * The #PhoshEndSessionDialog is used to confirm/decline the end of the session
+  * and is spawned by the #PhoshSessionManager.
++ *
++ * Plinius: the dialog lies above the lock screen, where Power Off and Restart
++ * stay possible. While the phone is locked it only says that applications are
++ * busy, not which ones or with what, and confirms nothing but these two. What
++ * must not be cut off (software being installed) holds a block inhibitor of
++ * logind, which refuses the power off no matter what is confirmed here.
+  */
+ 
+ /* Taken from gnome-session/gsm-inhibitor-flag.h */
+@@ -68,6 +75,7 @@ typedef struct _PhoshEndSessionDialog {
+   int                    timeout;
+   int                    timeout_id;
+   GStrv                  inhibitor_paths;
++  gboolean               has_inhibitors; /* the list has rows */
+ 
+   GtkWidget             *lbl_subtitle;
+   GtkWidget             *lbl_warn;
+@@ -153,6 +161,22 @@ maybe_start_timer (PhoshEndSessionDialog *self)
+ }
+ 
+ 
++/* Plinius: what the dialog shows and offers depends on the lock */
++static void
++end_session_dialog_update_locked (PhoshEndSessionDialog *self)
++{
++  gboolean locked = phosh_shell_get_locked (phosh_shell_get_default ());
++  gboolean power = (self->action == PHOSH_END_SESSION_ACTION_SHUTDOWN ||
++                    self->action == PHOSH_END_SESSION_ACTION_REBOOT);
++
++  gtk_widget_set_visible (self->lbl_warn, self->has_inhibitors);
++  /* Names and reasons only for who unlocked the phone */
++  gtk_widget_set_visible (self->sw_inhibitors, self->has_inhibitors && !locked);
++  /* As in the power menu: nobody logs the owner out from the lock screen */
++  gtk_widget_set_sensitive (self->btn_confirm, !locked || power);
++}
++
++
+ static void
+ end_session_dialog_update (PhoshEndSessionDialog *self)
+ {
+@@ -208,6 +232,7 @@ end_session_dialog_update (PhoshEndSessionDialog *self)
+   /* Plinius: the title of the restart question is too long for half of the dialog */
+   gtk_button_set_label (GTK_BUTTON (self->btn_confirm),
+                         self->action == PHOSH_END_SESSION_ACTION_RESTART_UI ? _("Restart") : title);
++  end_session_dialog_update_locked (self);
+ }
+ 
+ 
+@@ -361,7 +386,8 @@ add_inhibitor (PhoshEndSessionDialog *self, GDBusProxy *inhibitor)
+   gtk_box_pack_end (GTK_BOX (box), box_text, FALSE, FALSE, 0);
+ 
+   gtk_list_box_insert (GTK_LIST_BOX (self->listbox), GTK_WIDGET (box), -1);
+-  gtk_widget_set_visible (GTK_WIDGET (self->sw_inhibitors), TRUE);
++  self->has_inhibitors = TRUE;
++  end_session_dialog_update_locked (self);
+ }
+ 
+ 
+@@ -397,6 +423,8 @@ clear_inhibitors (PhoshEndSessionDialog *self)
+   for (GList *child = children; child; child = child->next)
+     gtk_container_remove (GTK_CONTAINER (self->listbox), child->data);
+ 
++  self->has_inhibitors = FALSE;
++  gtk_widget_set_visible (self->lbl_warn, FALSE);
+   gtk_widget_set_visible (self->sw_inhibitors, FALSE);
+ }
+ 
+@@ -560,6 +588,9 @@ static void
+ phosh_end_session_dialog_init (PhoshEndSessionDialog *self)
+ {
+   gtk_widget_init_template (GTK_WIDGET (self));
++
++  g_signal_connect_object (phosh_shell_get_default (), "notify::locked",
++                           G_CALLBACK (end_session_dialog_update_locked), self, G_CONNECT_SWAPPED);
+ }
+ 
+ 
+diff --git a/src/ui/end-session-dialog.ui b/src/ui/end-session-dialog.ui
+index 87989e7e..cb08c337 100644
+--- a/src/ui/end-session-dialog.ui
++++ b/src/ui/end-session-dialog.ui
+@@ -20,7 +20,6 @@
+         </child>
+         <child>
+           <object class="GtkLabel" id="lbl_warn">
+-            <property name="visible" bind-source="sw_inhibitors" bind-property="visible" bind-flags="sync-create"/>
+             <property name="margin-top">12</property>
+             <property name="halign">center</property>
+             <property name="wrap">1</property>
+-- 
+2.56.1
+

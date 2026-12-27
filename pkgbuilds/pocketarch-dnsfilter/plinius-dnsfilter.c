@@ -24,8 +24,10 @@
 //
 // With "AllowedOnly" the lists are out of use and the own rules are an allowlist: a name that no
 // own rule allows is blocked, except what the phone itself needs (system_allowed(),
-// allowlist_base()) and names of the local network. Updates, Flathub and GPS assistance are own
-// rules from the start (plinius-dnsfilter.install), so they show in Settings.
+// allowlist_base()) and names of the local network. mmsd (a user unit) may look up the servers of
+// the MMS contexts oFono holds and nothing else: a unit name proves nothing, any user can start
+// a unit called mmsd.service. Updates, Flathub and GPS assistance are own rules from the start
+// (plinius-dnsfilter.install), so they show in Settings.
 //
 // Settings, lists, own rules, statistics and the query log go through org.plinius.DnsFilter on
 // the system bus. Only root and the user of the active session may use it, and that user only if
@@ -480,6 +482,14 @@ static struct {
 	GPtrArray *log_batch; /* GVariant* waiting for the live signal */
 	guint log_batch_source;
 	GHashTable *watchers; /* bus name -> watch id */
+
+	/* MMS servers of oFono's MMS contexts (mms_refresh): host names, and domains whose hosts
+	 * count too (that of an MMSC of three labels or more) */
+	GPtrArray *mms_hosts;
+	GPtrArray *mms_domains;
+	guint mms_source;
+	gboolean mms_asking; /* a question to oFono runs */
+	gboolean mms_again;  /* ... and something changed meanwhile */
 
 	SoupSession *soup;
 	guint update_source;
@@ -1055,12 +1065,243 @@ static gboolean system_allowed(const char *name)
 static gboolean local_name(const char *name);
 static gboolean network_domain(const char *name);
 
+/* ---- MMS ---- */
+
+/* The carrier's MMS servers come from oFono's MMS contexts (one per SIM card): the hosts of
+ * MessageCenter (the MMSC, a URL) and MessageProxy (host:port), and other hosts of the MMSC's
+ * domain, as mmsd fetches from those too (mmsd4ofono 0009: mms.carrier.example and
+ * mmsc.carrier.example). An address needs no lookup. */
+#define OFONO "org.ofono"
+#define OFONO_TIMEOUT_MS 5000
+#define OFONO_RETRY_MS 10000
+/* A burst of oFono's signals ends within this */
+#define MMS_SETTLE_MS 200
+
+static void mms_add_unique(GPtrArray *names, const char *name)
+{
+	if (!g_ptr_array_find_with_equal_func(names, name, g_str_equal, NULL))
+		g_ptr_array_add(names, g_strdup(name));
+}
+
+/* A name without a trailing dot, in lower case */
+static char *plain_name(const char *name)
+{
+	gsize n = strlen(name);
+
+	return g_ascii_strdown(name, n && name[n - 1] == '.' ? (gssize)n - 1 : (gssize)n);
+}
+
+static void mms_add_server(GPtrArray *hosts, GPtrArray *domains, const char *text, gboolean mmsc)
+{
+	g_autofree char *url = NULL, *host = NULL;
+	g_autoptr(GUri) uri = NULL;
+	const char *dot;
+
+	if (!text || !*text)
+		return;
+	url = strstr(text, "://") ? g_strdup(text) : g_strconcat("http://", text, NULL);
+	uri = g_uri_parse(url, G_URI_FLAGS_NONE, NULL);
+	if (!uri || !g_uri_get_host(uri) || !*g_uri_get_host(uri))
+		return;
+	host = plain_name(g_uri_get_host(uri));
+	if (!*host || g_hostname_is_ip_address(host))
+		return;
+	mms_add_unique(hosts, host);
+	/* The MMSC's domain without its first label, at least two labels deep */
+	if (mmsc && (dot = strchr(host, '.')) && strchr(dot + 1, '.'))
+		mms_add_unique(domains, dot + 1);
+}
+
+/* The MMS contexts of one modem (ConnectionManager.GetContexts: a(oa{sv})) */
+static void mms_take_contexts(GVariant *contexts, GPtrArray *hosts, GPtrArray *domains)
+{
+	GVariantIter it;
+	GVariant *props;
+
+	g_variant_iter_init(&it, contexts);
+	while (g_variant_iter_next(&it, "(&o@a{sv})", NULL, &props)) {
+		const char *type = NULL, *center = NULL, *proxy = NULL;
+
+		g_variant_lookup(props, "Type", "&s", &type);
+		if (!g_strcmp0(type, "mms")) {
+			g_variant_lookup(props, "MessageCenter", "&s", &center);
+			g_variant_lookup(props, "MessageProxy", "&s", &proxy);
+			mms_add_server(hosts, domains, center, TRUE);
+			mms_add_server(hosts, domains, proxy, FALSE);
+		}
+		g_variant_unref(props);
+	}
+}
+
+/* One question to oFono: its modems, then the contexts of each */
+typedef struct {
+	GPtrArray *hosts, *domains;
+	guint waiting; /* calls without an answer yet */
+	gboolean late; /* oFono is there but did not answer in time */
+} MmsQuery;
+
+static void mms_refresh(void);
+
+static gboolean on_mms_refresh(gpointer data)
+{
+	self.mms_source = 0;
+	mms_refresh();
+	return G_SOURCE_REMOVE;
+}
+
+static void mms_refresh_in(guint ms)
+{
+	if (!self.mms_source)
+		self.mms_source = g_timeout_add(ms, on_mms_refresh, NULL);
+}
+
+/* An answer came (or failed); after the last one the servers found count. Those known before stay
+ * if oFono was too busy to answer: it is asked again later. */
+static void mms_answered(MmsQuery *q, const GError *error)
+{
+	q->late |= g_error_matches(error, G_IO_ERROR, G_IO_ERROR_TIMED_OUT) ||
+		   g_error_matches(error, G_DBUS_ERROR, G_DBUS_ERROR_NO_REPLY);
+	if (--q->waiting)
+		return;
+	if (q->late) {
+		g_ptr_array_unref(q->hosts);
+		g_ptr_array_unref(q->domains);
+		mms_refresh_in(OFONO_RETRY_MS);
+	} else {
+		g_clear_pointer(&self.mms_hosts, g_ptr_array_unref);
+		g_clear_pointer(&self.mms_domains, g_ptr_array_unref);
+		self.mms_hosts = q->hosts;
+		self.mms_domains = q->domains;
+	}
+	g_free(q);
+	self.mms_asking = FALSE;
+	if (self.mms_again) {
+		self.mms_again = FALSE;
+		mms_refresh_in(MMS_SETTLE_MS);
+	}
+}
+
+static void ofono_call(MmsQuery *q, const char *path, const char *iface, const char *method,
+		       GAsyncReadyCallback answer)
+{
+	q->waiting++;
+	g_dbus_connection_call(self.system_bus, OFONO, path, iface, method, NULL, G_VARIANT_TYPE("(a(oa{sv}))"),
+			       G_DBUS_CALL_FLAGS_NO_AUTO_START, OFONO_TIMEOUT_MS, NULL, answer, q);
+}
+
+static void on_mms_contexts(GObject *bus, GAsyncResult *result, gpointer data)
+{
+	MmsQuery *q = data;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GVariant) reply = g_dbus_connection_call_finish((GDBusConnection *)bus, result, &error);
+
+	if (reply) {
+		g_autoptr(GVariant) contexts = g_variant_get_child_value(reply, 0);
+
+		mms_take_contexts(contexts, q->hosts, q->domains);
+	}
+	mms_answered(q, error);
+}
+
+static void on_mms_modems(GObject *bus, GAsyncResult *result, gpointer data)
+{
+	MmsQuery *q = data;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GVariant) reply = g_dbus_connection_call_finish((GDBusConnection *)bus, result, &error);
+
+	if (reply) {
+		g_autoptr(GVariant) modems = g_variant_get_child_value(reply, 0);
+		GVariantIter it;
+		const char *path;
+		GVariant *props;
+
+		g_variant_iter_init(&it, modems);
+		while (g_variant_iter_next(&it, "(&o@a{sv})", &path, &props)) {
+			g_autofree const char **interfaces = NULL;
+
+			if (g_variant_lookup(props, "Interfaces", "^a&s", &interfaces) &&
+			    g_strv_contains(interfaces, OFONO ".ConnectionManager"))
+				ofono_call(q, path, OFONO ".ConnectionManager", "GetContexts", on_mms_contexts);
+			g_variant_unref(props);
+		}
+	}
+	mms_answered(q, error);
+}
+
+/* The servers of every modem's MMS contexts, asked anew without holding up the lookups; none
+ * without oFono */
+static void mms_refresh(void)
+{
+	MmsQuery *q;
+
+	if (self.mms_asking) {
+		self.mms_again = TRUE;
+		return;
+	}
+	self.mms_asking = TRUE;
+	q = g_new0(MmsQuery, 1);
+	q->hosts = g_ptr_array_new_with_free_func(g_free);
+	q->domains = g_ptr_array_new_with_free_func(g_free);
+	ofono_call(q, "/", OFONO ".Manager", "GetModems", on_mms_modems);
+}
+
+/* oFono came or went, a modem, an MMS context or its servers changed: asked anew once the burst
+ * of signals is over. Other changes (signal strength, a context going active) do not count. */
+static void on_ofono_signal(GDBusConnection *bus, const char *sender, const char *path, const char *iface,
+			    const char *member, GVariant *params, gpointer data)
+{
+	static const char *const context_props[] = {"Type", "MessageCenter", "MessageProxy", NULL};
+	const char *name = NULL;
+
+	if (!strcmp(member, "PropertyChanged")) {
+		if (!g_variant_is_of_type(params, G_VARIANT_TYPE("(sv)")))
+			return;
+		g_variant_get(params, "(&sv)", &name, NULL);
+		if (!strcmp(iface, OFONO ".ConnectionContext") ? !g_strv_contains(context_props, name)
+							      : strcmp(iface, OFONO ".Modem") || strcmp(name, "Interfaces"))
+			return;
+	}
+	mms_refresh_in(MMS_SETTLE_MS);
+}
+
+static void mms_watch(void)
+{
+	static const char *const ifaces[] = {OFONO ".Manager", OFONO ".Modem", OFONO ".ConnectionManager",
+					     OFONO ".ConnectionContext"};
+
+	for (guint i = 0; i < G_N_ELEMENTS(ifaces); i++)
+		g_dbus_connection_signal_subscribe(self.system_bus, OFONO, ifaces[i], NULL, NULL, NULL,
+						   G_DBUS_SIGNAL_FLAGS_NONE, on_ofono_signal, NULL, NULL);
+	/* oFono (re)started or ended */
+	g_dbus_connection_signal_subscribe(self.system_bus, "org.freedesktop.DBus", "org.freedesktop.DBus",
+					   "NameOwnerChanged", "/org/freedesktop/DBus", OFONO, G_DBUS_SIGNAL_FLAGS_NONE,
+					   on_ofono_signal, NULL, NULL);
+	mms_refresh();
+}
+
+/* Is @name a server of an MMS context? */
+static gboolean mms_server(const char *name)
+{
+	g_autofree char *plain = plain_name(name);
+
+	if (self.mms_hosts && g_ptr_array_find_with_equal_func(self.mms_hosts, plain, g_str_equal, NULL))
+		return TRUE;
+	for (guint i = 0; self.mms_domains && i < self.mms_domains->len; i++) {
+		const char *domain = g_ptr_array_index(self.mms_domains, i);
+		gsize n = strlen(plain), l = strlen(domain);
+
+		if (n > l + 1 && plain[n - l - 1] == '.' && !strcmp(plain + n - l, domain))
+			return TRUE;
+	}
+	return FALSE;
+}
+
 /* What works with an allowlist without a rule; an own rule still blocks it. The servers of the
  * system services are own rules instead (plinius-dnsfilter.install) */
 static gboolean allowlist_base(const char *name, const char *app)
 {
-	/* MMS: the provider's server, another one for each SIM card */
-	if (!g_strcmp0(app, "user/mmsd.service"))
+	/* MMS: the carrier's servers, for mmsd only */
+	if (!g_strcmp0(app, "user/mmsd.service") && mms_server(name))
 		return TRUE;
 	return local_name(name) || network_domain(name);
 }
@@ -5725,6 +5966,7 @@ int main(int argc, char **argv)
 		read_nm_dns();
 		self.connectivity = nm_uint("Connectivity");
 		self.metered = nm_uint("Metered");
+		mms_watch();
 	}
 	{
 		g_autoptr(GFile) f = g_file_new_for_path(NM_RESOLV);

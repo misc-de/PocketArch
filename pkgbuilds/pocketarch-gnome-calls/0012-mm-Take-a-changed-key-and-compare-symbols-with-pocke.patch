@@ -27,10 +27,10 @@ as encrypted.
  4 files changed, 362 insertions(+), 5 deletions(-)
 
 diff --git a/plugins/provider/mm/calls-mm-call.c b/plugins/provider/mm/calls-mm-call.c
-index d006b4b..9d75847 100644
+index ae9c226..e665f29 100644
 --- a/plugins/provider/mm/calls-mm-call.c
 +++ b/plugins/provider/mm/calls-mm-call.c
-@@ -288,10 +288,16 @@ secure_after (CallsCallSecureState now,
+@@ -289,10 +289,16 @@ secure_after (CallsCallSecureState now,
      return CALLS_CALL_SECURE_TRYING;
    if (g_strcmp0 (note, "connecting") == 0)
      return CALLS_CALL_SECURE_CONNECTING;
@@ -49,7 +49,7 @@ index d006b4b..9d75847 100644
    if (g_strcmp0 (note, "unencrypted") == 0)
      return CALLS_CALL_SECURE_OFF;
    if (g_strcmp0 (note, "not-possible") == 0)
-@@ -299,8 +305,7 @@ secure_after (CallsCallSecureState now,
+@@ -300,8 +306,7 @@ secure_after (CallsCallSecureState now,
    if (g_strcmp0 (note, "failed") == 0)
      return CALLS_CALL_SECURE_FAILED;
    if (g_strcmp0 (note, "gone") == 0)
@@ -59,7 +59,7 @@ index d006b4b..9d75847 100644
    return now;
  }
  
-@@ -368,6 +373,64 @@ on_secure_retry (gpointer user_data)
+@@ -387,6 +392,64 @@ secure_answer_mobile (CallsMMCall *self)
  }
  
  
@@ -124,7 +124,7 @@ index d006b4b..9d75847 100644
  static void
  on_secure_note (const char *kind,
                  const char *note,
-@@ -399,6 +462,9 @@ on_secure_note (const char *kind,
+@@ -419,6 +482,9 @@ on_secure_note (const char *kind,
      secure_end_now (self);
    }
  
@@ -134,7 +134,7 @@ index d006b4b..9d75847 100644
    state = secure_after (calls_call_get_secure_state (call), kind, note);
    calls_call_set_secure_state (call, state);
    if (state == CALLS_CALL_SECURE_NOT_POSSIBLE || state == CALLS_CALL_SECURE_FAILED) {
-@@ -467,6 +533,71 @@ calls_mm_call_set_secure (CallsCall *call, gboolean on)
+@@ -492,6 +558,71 @@ calls_mm_call_set_secure (CallsCall *call, gboolean on)
  }
  
  
@@ -206,7 +206,7 @@ index d006b4b..9d75847 100644
  static void
  calls_mm_call_answer (CallsCall *call)
  {
-@@ -695,6 +826,7 @@ calls_mm_call_class_init (CallsMMCallClass *klass)
+@@ -722,6 +853,7 @@ calls_mm_call_class_init (CallsMMCallClass *klass)
    call_class->hang_up = calls_mm_call_hang_up;
    call_class->send_dtmf_tone = calls_mm_call_send_dtmf_tone;
    call_class->set_secure = calls_mm_call_set_secure;

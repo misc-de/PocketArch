@@ -1,4 +1,4 @@
-From e14193b8eee48d6de049381668d7fc48d36bd235 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: misc-de <misc-de@users.noreply.github.com>
 Date: Thu, 29 Oct 2026 10:26:38 +0100
 Subject: [PATCH] [ofono] Add logical channels to the eUICC's ISD-R
@@ -6,8 +6,11 @@ Subject: [PATCH] [ofono] Add logical channels to the eUICC's ISD-R
 A local profile assistant such as lpac needs logical channels to the
 ISD-R to manage eSIM profiles. oFono owns the modem, so add an interface
 org.plinius.ofono.EuiccChannel with Open, Transmit and Close. It only
-accepts ISD-R AIDs (SGP.22), so it cannot reach the USIM. One client at a
-time owns the channels; they are closed when it leaves the bus.
+accepts ISD-R AIDs (SGP.22), so it cannot reach the USIM. Transmit keeps
+it that way: it passes only the two commands of ES10, STORE DATA and GET
+RESPONSE, for the channel they are sent on, so no SELECT, no MANAGE
+CHANNEL and nothing for another channel. One client at a time owns the
+channels; they are closed when it leaves the bus.
 
 A request the driver does not answer within 30 s (the card restarts
 after a profile switch and the request gets lost) fails with TimedOut,
@@ -20,9 +23,9 @@ user instead.
 ---
  ofono/Makefile.am     |   2 +-
  ofono/src/ofono.h     |  11 +
- ofono/src/sim-euicc.c | 506 ++++++++++++++++++++++++++++++++++++++++++
+ ofono/src/sim-euicc.c | 534 ++++++++++++++++++++++++++++++++++++++++++
  ofono/src/sim.c       |  34 +++
- 4 files changed, 552 insertions(+), 1 deletion(-)
+ 4 files changed, 580 insertions(+), 1 deletion(-)
  create mode 100644 ofono/src/sim-euicc.c
 
 diff --git a/ofono/Makefile.am b/ofono/Makefile.am
@@ -62,10 +65,10 @@ index b6fd6cfd..f3f8c63d 100644
  #include <ofono/stk.h>
 diff --git a/ofono/src/sim-euicc.c b/ofono/src/sim-euicc.c
 new file mode 100644
-index 00000000..d8f6cc17
+index 00000000..00240803
 --- /dev/null
 +++ b/ofono/src/sim-euicc.c
-@@ -0,0 +1,506 @@
+@@ -0,0 +1,534 @@
 +/*
 + *
 + *  oFono - Open Source Telephony
@@ -89,8 +92,9 @@ index 00000000..d8f6cc17
 + * channels itself; it sends its APDUs through this interface instead.
 + *
 + * Only ISD-R AIDs are accepted, so the interface cannot reach the USIM or
-+ * other applications on the card. One client at a time owns the channels;
-+ * they are closed when it leaves the bus.
++ * other applications on the card: Open takes no other AID, and Transmit
++ * passes only the commands of an LPA (see apdu_allowed). One client at a
++ * time owns the channels; they are closed when it leaves the bus.
 + *
 + * Only root and the LPA's system user may call it. The bus cannot be relied
 + * on for that: the at_console rule of ofono.conf lets every local user
@@ -120,6 +124,10 @@ index 00000000..d8f6cc17
 +	0xFF, 0xFF, 0xFF, 0xFF, 0x89
 +};
 +#define ISD_R_AID_LEN 16
++
++/* The commands of ES10, all that goes over the ISD-R's channel */
++#define INS_STORE_DATA 0xE2
++#define INS_GET_RESPONSE 0xC0
 +
 +/*
 + * The driver may never answer, e.g. when the card restarts after a profile
@@ -275,6 +283,24 @@ index 00000000..d8f6cc17
 +	return g_slist_find(euicc->channels, GINT_TO_POINTER(channel)) != NULL;
 +}
 +
++/*
++ * Whether an APDU may go to the ISD-R's channel. The channel was opened to
++ * the ISD-R, but a command on it could still leave it: SELECT picks another
++ * application (the USIM) or a file on that channel, MANAGE CHANNEL opens
++ * channels past Open, and a CLA byte that names another channel reaches the
++ * application there if the modem keeps it. So only what an LPA needs passes,
++ * the two commands of ES10 (SGP.22): STORE DATA with the request, in several
++ * blocks if it is long, and GET RESPONSE for the rest of an answer. Their CLA
++ * has to be the one of GlobalPlatform (80) with the number of the channel in
++ * the low nibble, as lpac sends it (euicc.c, es10x_transmit).
++ */
++static gboolean apdu_allowed(int channel, const unsigned char *apdu, int len)
++{
++	/* The drivers expect at least CLA INS P1 P2 P3 */
++	return len >= 5 && apdu[0] == (0x80 | (channel & 0x0F)) &&
++		(apdu[1] == INS_STORE_DATA || apdu[1] == INS_GET_RESPONSE);
++}
++
 +static void open_cb(const struct ofono_error *error, int session_id,
 +								void *data)
 +{
@@ -423,9 +449,14 @@ index 00000000..d8f6cc17
 +	if (!caller_may_use(euicc, msg))
 +		return __ofono_error_in_use(msg);
 +
-+	/* The drivers expect at least CLA INS P1 P2 P3 */
 +	if (!channel_known(euicc, channel) || apdu_len < 5)
 +		return __ofono_error_invalid_args(msg);
++
++	if (!apdu_allowed(channel, apdu, apdu_len)) {
++		ofono_warn("eUICC APDU %02X %02X %02X refused on channel %d",
++				apdu[0], apdu[1], apdu[2], channel);
++		return __ofono_error_access_denied(msg);
++	}
 +
 +	req = request_new(euicc, msg, channel);
 +	copy = g_memdup2(apdu, apdu_len);

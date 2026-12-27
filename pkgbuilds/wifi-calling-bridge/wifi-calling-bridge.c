@@ -412,6 +412,50 @@ static char *ssid_to_string(GVariant *v)
 	return g_strndup((const char *) data, len);
 }
 
+/* The longest name a Wi-Fi network can have (IEEE 802.11), in bytes */
+#define SSID_MAX_LEN 32
+
+/*
+ * The network's name as the vendor's side is told it (MediaTek's radio extension, Qualcomm's
+ * cnd). Whoever runs a Wi-Fi chooses its name, and the radio extension may well put it into an
+ * AT command as it is: a double quote, comma, semicolon, backslash or control character could
+ * end the string there and add a command of the network's choosing. Each of these goes as "_",
+ * and a name ends where a Wi-Fi name has to. Every other character, also beyond ASCII, stays;
+ * a network with such a name still counts, the modem goes by the connection state and the MACs.
+ */
+static char *ssid_for_modem(const char *ssid)
+{
+	GString *s = g_string_new(NULL);
+
+	/* ssid_to_string let only valid UTF-8 through */
+	for (const char *p = ssid ?: ""; *p; p = g_utf8_next_char(p)) {
+		gunichar c = g_utf8_get_char(p);
+		gsize size = g_utf8_next_char(p) - p;
+
+		if (s->len + size > SSID_MAX_LEN)
+			break;
+		if (g_unichar_iscntrl(c) || (c < 0x80 && strchr("\",;\\", (int) c)))
+			g_string_append_c(s, '_');
+		else
+			g_string_append_len(s, p, size);
+	}
+	return g_string_free(s, FALSE);
+}
+
+/* A MAC address as NetworkManager writes it (02:00:00:00:00:01), else nothing for the modem */
+static const char *mac_for_modem(const char *mac)
+{
+	int i;
+
+	if (!mac || strlen(mac) != 17)
+		return "";
+	for (i = 0; i < 17; i++) {
+		if (i % 3 == 2 ? mac[i] != ':' : !g_ascii_isxdigit(mac[i]))
+			return "";
+	}
+	return mac;
+}
+
 /*==========================================================================*
  * The Wi-Fi, as NetworkManager sees it
  *==========================================================================*/
@@ -709,14 +753,15 @@ static void slot_set_associated(struct slot *s, gboolean on)
 	GBinderWriter w;
 	GBinderLocalRequest *req = slot_request(s, REQ_SET_WIFI_ASSOCIATED, &w);
 	g_autofree char *mtu = g_strdup_printf("%u", on ? self.mtu : DEFAULT_MTU);
+	g_autofree char *ssid = ssid_for_modem(self.ssid);
 
 	gbinder_writer_append_int32(&w, 7);
 	gbinder_writer_append_string16(&w, self.ifname ?: WIFI_IFNAME_FALLBACK);
 	gbinder_writer_append_string16(&w, on ? "1" : "0");
-	gbinder_writer_append_string16(&w, on ? self.ssid : "");
-	gbinder_writer_append_string16(&w, on ? self.bssid ?: "" : "");
+	gbinder_writer_append_string16(&w, on ? ssid : "");
+	gbinder_writer_append_string16(&w, on ? mac_for_modem(self.bssid) : "");
 	gbinder_writer_append_string16(&w, mtu);
-	gbinder_writer_append_string16(&w, self.mac ?: "");
+	gbinder_writer_append_string16(&w, mac_for_modem(self.mac));
 	/* The whole of Wi-Fi calling hangs on this field being 1 when associated */
 	gbinder_writer_append_string16(&w, on ? CONN_STATE_CONNECTED : "0");
 	slot_send(s, REQ_SET_WIFI_ASSOCIATED, req, &w);
@@ -1535,6 +1580,7 @@ static void cne_send_wifi_status(gboolean up, int rssi)
 	guint servers = up && self.nameservers ? g_strv_length(self.nameservers) : 0;
 	/* When it was measured, in milliseconds, as CneApp writes it */
 	g_autofree char *stamp = g_strdup_printf("%" G_GINT64_FORMAT, g_get_real_time() / 1000);
+	g_autofree char *ssid = ssid_for_modem(self.ssid);
 
 	gbinder_local_request_init_writer(req, &w);
 	gbinder_writer_start_parcelable(&w, &p);
@@ -1544,8 +1590,8 @@ static void cne_send_wifi_status(gboolean up, int rssi)
 	/* A Wi-Fi that is switched off is simply not connected */
 	gbinder_writer_append_int32(&p, CNE_SWITCH_ON);
 	gbinder_writer_append_int32(&p, rssi);
-	gbinder_writer_append_string16(&p, up ? self.ssid : "");
-	gbinder_writer_append_string16(&p, up && self.bssid ? self.bssid : "");
+	gbinder_writer_append_string16(&p, up ? ssid : "");
+	gbinder_writer_append_string16(&p, up ? mac_for_modem(self.bssid) : "");
 	gbinder_writer_append_int32(&p, CNE_DNS_SERVERS);
 	for (guint i = 0; i < CNE_DNS_SERVERS; i++)
 		gbinder_writer_append_string16(&p, i < servers ? self.nameservers[i] : "0.0.0.0");

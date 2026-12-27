@@ -1,0 +1,17 @@
+# Motorola Edge 50 Ultra: the camera's device nodes stay with Android's camera HAL, not with every app
+# of the session. systemd's 70-uaccess.rules tags all video4linux and media nodes "uaccess", and on
+# a /dev with ACLs (ctwo-kernel has CONFIG_TMPFS_POSIX_ACL) 73-seat-late.rules then gives the active
+# user rw on each of them: the request manager, ISP, sensor and media-controller nodes of Qualcomm's
+# camera stack. No app of the session needs them: the camera reaches apps through the HAL in the
+# container, camera-hal-bridge and PipeWire, where the camera permission of each app applies (GNOME
+# Settings > Privacy > Camera), and opening them beside the HAL can upset its drivers. The rule
+# matches the subsystems, not the names, so a node of the camera stack that the vendor's ueventd.rc
+# does not list (70-ctwo-android.rules) loses the tag as well.
+# Kept: the video node of a USB webcam gadget (under the UDC's gadget), and the hardware video
+# decoder and encoder, which sm8635-vidc opens in the apps. Qualcomm's driver gives those two their
+# numbers itself, 32 and 33, and no name in sysfs to match; they have no group either, so an account
+# reaches them while it is the active session. plinius-device has the same rule for the Plinius.
+ACTION=="remove", GOTO="ctwo_camera_no_uaccess_end"
+SUBSYSTEM=="video4linux", KERNEL=="video32|video33", GOTO="ctwo_camera_no_uaccess_end"
+SUBSYSTEM=="video4linux|media", DEVPATH!="*/gadget*", TAG-="uaccess"
+LABEL="ctwo_camera_no_uaccess_end"

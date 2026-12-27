@@ -110,3 +110,23 @@ msgstr "%s tentou enviar o pedido %s para a sua rede móvel enquanto o telefone 
 #, c-format
 msgid "%s tried to call %s while the phone was locked."
 msgstr "%s tentou ligar para %s enquanto o telefone estava bloqueado."
+
+#. TRANSLATORS: %s is an entry of the list Settings > Security > Access Control
+#: plinius-appaccess-agent.c
+#, c-format
+msgid "SMS, calls and other access of apps are refused, because Access Control is not on for “%s”. Turn it on in Settings › Security › Access Control, then restart the phone."
+msgstr "Os SMS, as chamadas e outros acessos das aplicações são recusados, porque o controlo de acesso não está ativado para «%s». Ative-o em Definições › Segurança › Controlo de acesso e reinicie o telefone."
+
+#: plinius-appaccess-agent.c
+msgid "Apps Cannot Ask"
+msgstr "As aplicações não podem perguntar"
+
+#. TRANSLATORS: the entry of Phosh in the list Settings > Security > Access Control
+#: plinius-appaccess-agent.c
+msgid "Phone Shell"
+msgstr "Interface do telefone"
+
+#. TRANSLATORS: the entry of this program in the list Settings > Security > Access Control
+#: plinius-appaccess-agent.c
+msgid "Questions from Apps"
+msgstr "Perguntas das aplicações"

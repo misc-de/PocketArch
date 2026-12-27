@@ -191,6 +191,9 @@ ours=$(awk '/^\[/ { on = ($0 == "[pocketarch]") } on' <<< "$pacman_conf")
 check eval 'grep -qx "SigLevel = Required" <<< "$ours"' -- "[pocketarch] takes signed packages only"
 check eval 'grep -Eqx "Server = https://[A-Za-z0-9._:/-]+" <<< "$ours"' -- "[pocketarch] comes from an https server"
 check eval '! grep -qx "\[aur\]" <<< "$pacman_conf"' -- "nothing from the AUR"
+mirrorlist=$(content /etc/pacman.d/mirrorlist)
+check eval 'grep -q "^Server = https://" <<< "$mirrorlist" && ! grep -Eq "^[[:space:]]*Server[[:space:]]*=[[:space:]]*http://" <<< "$mirrorlist"' \
+	-- "only https mirrors of Arch Linux ARM"
 installed=$(entries /var/lib/pacman/local)
 check eval 'grep -Eq " pocketarch-keyring-[^ ]+-[^ ]+ " <<< "$installed"' \
 	-- "pocketarch-keyring is installed"

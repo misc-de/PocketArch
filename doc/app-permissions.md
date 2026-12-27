@@ -22,7 +22,7 @@ programs the kernel can name have a lasting choice there, is on
 | Microphone hook | `pocketarch-appaccess` | WirePlumber script `find-plinius-microphone-access.lua` and a silent stand-in source |
 | Camera hook | `camera-hal-bridge` | WirePlumber script `find-plinius-camera-access.lua`: the phone's cameras only through the camera portal |
 | Camera portal | `pocketarch-xdg-desktop-portal`, `pocketarch-phosh` | asks about the phone's cameras and keeps the answer in the permission store |
-| Device nodes | `mt6878-device` | `72-plinius-camera-no-uaccess.rules`: the camera's kernel nodes stay with Android's camera HAL |
+| Device nodes | `mt6878-device`, `ctwo-device` | `72-plinius-camera-no-uaccess.rules`, `72-ctwo-camera-no-uaccess.rules`: the camera's kernel nodes stay with Android's camera HAL |
 | Settings | `pocketarch-gnome-control-center` | the group "Access" on an app's page (`cc-plinius-appaccess.c`) |
 
 ## Choices and defaults
@@ -84,10 +84,15 @@ The phone's four cameras reach the apps as PipeWire nodes of `camera-hal-bridge`
 - **Device nodes.** systemd would give the active session read and write access to every
   video4linux and media node, some 50 nodes of MediaTek's ISP and sensors. `72-plinius-camera-no-uaccess.rules`
   takes that away; only the node of the USB webcam function and the hardware video decoder and
-  encoder keep it.
+  encoder keep it. On the Edge 50 Ultra `72-ctwo-camera-no-uaccess.rules` does the same for
+  Qualcomm's camera stack, with the same exceptions (its decoder and encoder are `/dev/video32` and
+  `/dev/video33`).
 - **Photos** through `TakePicture` of the bridge are taken only for a client the camera streams to.
 - **The lock screen's camera button** opens Snapshot without unlocking only while Snapshot's
-  camera is allowed for good; otherwise it asks for the PIN first.
+  camera is allowed for good; otherwise it asks for the PIN first. Phosh starts the packaged
+  `/usr/bin/snapshot` with an environment made for it, without search paths or preloaded libraries
+  from the session, and phoc shows only the windows of that process above the lock screen
+  ([confinement.md](confinement.md#privileged-wayland-globals)).
 
 Cameras on USB are V4L2 and media nodes under a USB device; for them `plinius-appaccessd`'s BPF
 program decides.
@@ -121,7 +126,8 @@ A FIDO key is a `hidraw` node whose report descriptor declares the FIDO Alliance
 (`0xF1D0`). Keys on USB count, and keys held to the phone: `pocketarch-fido-nfc` makes a HID device
 for them through `/dev/uhid`, which udev, this check and the programs treat like a key on USB. An
 app that may not use keys cannot open the node, so Firefox, `ssh` or `pam_u2f` in it cannot use
-the key.
+the key. Nor can it speak with a key held to the phone through nfcd: raw frames and APDUs are for the
+group `nfc-tags` alone ([hardware.md](hardware.md#nfc)).
 
 ## Network
 
@@ -145,8 +151,10 @@ attempts that were blocked and the app's connections of the last 24 hours from `
   `/var/lib/plinius-appaccess/apps.ini`.
 - **D-Bus.** `org.plinius.AppAccess1` on the system bus: `Get` and `List` for root and users with a
   session; `SetPolicy` and `Forget` for root, or an administrator from GNOME Settings or the agent;
-  `AllowOnce` only for the caller's own account; `Ask` for root only (ofono2mm). The signals
-  `Changed` and `AccessDenied` keep Settings and the agent up to date.
+  `AllowOnce` for root or the agent, only for apps of its own account; `Ask` for root only (ofono2mm). The signals
+  `Changed` and `AccessDenied` keep Settings and the agent up to date. The agent is known by its
+  AppArmor label ([confinement.md](confinement.md#the-question)), GNOME Settings and `camera-hal-bridge`
+  by their program file.
 
 ## Android apps
 

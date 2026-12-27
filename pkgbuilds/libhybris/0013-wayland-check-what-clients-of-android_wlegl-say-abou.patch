@@ -1,0 +1,248 @@
+From 4443e1522337a8aa4663d95f5581077c4aeb68aa Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 09:18:08 +0100
+Subject: [PATCH] wayland: check what clients of android_wlegl say about their
+ buffers
+
+Every client of a compositor with android_wlegl hands over a gralloc
+handle and says what is in it. Only negative fd counts and sizes below 1
+were refused, the rest went on to the vendor's gralloc and EGL inside the
+compositor, which is the whole user interface.
+
+- An array of ints whose bytes are no multiple of 4 was copied past the
+  end of the native handle.
+- A handle has at most 16 fds and 512 ints; running out of memory ends
+  the client's connection, not the compositor.
+- Width and height are at most 16384, the stride twice that, and the first
+  fd, the memory of the pixels, has to be large enough for them: half of
+  their plain size, which fixed compression of 2:1 may need.
+- get_server_buffer_handle let any client make the compositor allocate
+  buffers without a limit. Clients built with
+  --disable-wayland_serverside_buffers allocate themselves and never ask,
+  so the compositor built that way refuses it.
+
+The ints of a handle are the vendor's own and stay unchecked.
+---
+ hybris/platforms/common/Makefile.am           |  3 +
+ hybris/platforms/common/server_wlegl.cpp      | 87 +++++++++++++++++--
+ .../platforms/common/server_wlegl_handle.cpp  | 22 +++--
+ 3 files changed, 99 insertions(+), 13 deletions(-)
+
+diff --git a/hybris/platforms/common/Makefile.am b/hybris/platforms/common/Makefile.am
+index 9efecc6..1860cec 100644
+--- a/hybris/platforms/common/Makefile.am
++++ b/hybris/platforms/common/Makefile.am
+@@ -52,6 +52,9 @@ endif
+ 
+ if WANT_WAYLAND
+ libhybris_platformcommon_la_CXXFLAGS += $(WAYLAND_CLIENT_CFLAGS) $(WAYLAND_SERVER_CFLAGS) $(ANDROID_HEADERS_CFLAGS)
++if !WANT_WL_SERVERSIDE_BUFFERS
++libhybris_platformcommon_la_CXXFLAGS += -DHYBRIS_NO_SERVER_SIDE_BUFFERS
++endif
+ endif
+ 
+ if WANT_TRACE
+diff --git a/hybris/platforms/common/server_wlegl.cpp b/hybris/platforms/common/server_wlegl.cpp
+index 55c4af1..a570630 100644
+--- a/hybris/platforms/common/server_wlegl.cpp
++++ b/hybris/platforms/common/server_wlegl.cpp
+@@ -23,6 +23,7 @@
+ 
+ #include <android-config.h>
+ #include <cstring>
++#include <unistd.h>
+ 
+ #include "server_wlegl.h"
+ 
+@@ -40,6 +41,48 @@ extern "C" {
+ 
+ #include <hybris/gralloc/gralloc.h>
+ 
++/* What a client may claim about a handle and its buffer. Real handles have a few fds and some
++ * dozens of ints (cutils' native_handle.h allows 1024 of each), and no GPU samples a larger
++ * image; the stride is the width rounded up. */
++#define MAX_HANDLE_FDS 16
++#define MAX_HANDLE_INTS 512
++#define MAX_SIDE 16384
++#define MAX_STRIDE (2 * MAX_SIDE)
++
++/* The bytes a buffer of this size has at least. Half of the pixels' own size, as drivers may
++ * store them with a fixed compression of 2:1; formats not listed (YUV, the vendor's own) count
++ * as one byte per pixel. */
++static uint64_t
++buffer_min_bytes(int32_t width, int32_t height, int32_t stride, int32_t format)
++{
++	uint64_t pixels = (uint64_t)(stride > width ? stride : width) * (uint64_t)height;
++
++	switch (format) {
++	case HAL_PIXEL_FORMAT_RGBA_FP16:
++		return pixels * 8 / 2;
++	case HAL_PIXEL_FORMAT_RGBA_8888:
++	case HAL_PIXEL_FORMAT_RGBX_8888:
++	case HAL_PIXEL_FORMAT_BGRA_8888:
++	case HAL_PIXEL_FORMAT_RGBA_1010102:
++		return pixels * 4 / 2;
++	case HAL_PIXEL_FORMAT_RGB_888:
++		return pixels * 3 / 2;
++	case HAL_PIXEL_FORMAT_RGB_565:
++		return pixels * 2 / 2;
++	default:
++		return pixels / 2;
++	}
++}
++
++/* The first fd of a gralloc handle is the memory of the pixels, a dma-buf that knows its size */
++static bool
++handle_holds(buffer_handle_t handle, uint64_t bytes)
++{
++	off_t size = handle->numFds > 0 ? lseek(handle->data[0], 0, SEEK_END) : -1;
++
++	return size > 0 && (uint64_t)size >= bytes;
++}
++
+ static void
+ server_wlegl_create_handle(struct wl_client *client,
+ 			   struct wl_resource *resource,
+@@ -47,16 +90,22 @@ server_wlegl_create_handle(struct wl_client *client,
+ 			   int32_t num_fds,
+ 			   struct wl_array *ints)
+ {
+-	server_wlegl_handle *handle;
+-
+-	if (num_fds < 0) {
++	if (num_fds < 0 || num_fds > MAX_HANDLE_FDS) {
++		wl_resource_post_error(resource,
++				       ANDROID_WLEGL_ERROR_BAD_VALUE,
++				       "bad num_fds: %d", num_fds);
++		return;
++	}
++	/* An array of the protocol has any number of bytes */
++	if (ints->size % sizeof(int32_t) || ints->size / sizeof(int32_t) > MAX_HANDLE_INTS) {
+ 		wl_resource_post_error(resource,
+ 				       ANDROID_WLEGL_ERROR_BAD_VALUE,
+-				       "num_fds is negative: %d", num_fds);
++				       "bad size of the ints: %zu bytes", ints->size);
+ 		return;
+ 	}
+ 
+-	handle = server_wlegl_handle_create(client, id, num_fds, ints);
++	if (!server_wlegl_handle_create(client, id, num_fds, ints))
++		wl_client_post_no_memory(client);
+ }
+ 
+ static void
+@@ -75,7 +124,7 @@ server_wlegl_create_buffer(struct wl_client *client,
+ 	server_wlegl_buffer *buffer;
+ 	buffer_handle_t native;
+ 
+-	if (width < 1 || height < 1) {
++	if (width < 1 || height < 1 || width > MAX_SIDE || height > MAX_SIDE) {
+ 		wl_resource_post_error(resource,
+ 				       ANDROID_WLEGL_ERROR_BAD_VALUE,
+ 				       "bad width (%d) or height (%d)",
+@@ -83,6 +132,13 @@ server_wlegl_create_buffer(struct wl_client *client,
+ 		return;
+ 	}
+ 
++	if (stride < 0 || stride > MAX_STRIDE) {
++		wl_resource_post_error(resource,
++				       ANDROID_WLEGL_ERROR_BAD_VALUE,
++				       "bad stride (%d)", stride);
++		return;
++	}
++
+ 	native = server_wlegl_handle_to_native(handle);
+ 	if (!native) {
+ 		wl_resource_post_error(resource,
+@@ -90,6 +146,15 @@ server_wlegl_create_buffer(struct wl_client *client,
+ 				       "bad handle or fd count mismatch");
+ 		return;
+ 	}
++	if (!handle_holds(native, buffer_min_bytes(width, height, stride, format))) {
++		native_handle_close((native_handle_t *)native);
++		native_handle_delete((native_handle_t *)native);
++		wl_resource_post_error(resource,
++				       ANDROID_WLEGL_ERROR_BAD_HANDLE,
++				       "the handle's memory is too small for %dx%d, stride %d, format %d",
++				       width, height, stride, format);
++		return;
++	}
+ 
+ 	buffer = server_wlegl_buffer_create(client, id, width, height, stride,
+ 					    format, usage, native, wlegl);
+@@ -108,7 +173,14 @@ server_wlegl_create_buffer(struct wl_client *client,
+ static void
+ server_wlegl_get_server_buffer_handle(wl_client *client, wl_resource *res, uint32_t id, int32_t width, int32_t height, int32_t format, int32_t usage)
+ {
+-	if (width == 0 || height == 0) {
++#ifdef HYBRIS_NO_SERVER_SIDE_BUFFERS
++	/* Built for clients that allocate their buffers themselves: none asks, and what the
++	 * compositor allocates for a client has no limit */
++	wl_resource_post_error(res,
++			       ANDROID_WLEGL_ERROR_BAD_VALUE,
++			       "server-side buffers are switched off");
++#else
++	if (width < 1 || height < 1 || width > MAX_SIDE || height > MAX_SIDE) {
+ 		wl_resource_post_error(res,
+ 				       ANDROID_WLEGL_ERROR_BAD_VALUE,
+ 				       "bad width (%d) or height (%d)",
+@@ -164,6 +236,7 @@ server_wlegl_get_server_buffer_handle(wl_client *client, wl_resource *res, uint3
+ 
+ 	android_wlegl_server_buffer_handle_send_buffer(resource, buffer->resource, format, _stride);
+ 	wl_resource_destroy(resource);
++#endif
+ }
+ 
+ static const struct android_wlegl_interface server_wlegl_impl = {
+diff --git a/hybris/platforms/common/server_wlegl_handle.cpp b/hybris/platforms/common/server_wlegl_handle.cpp
+index 3d3dc7b..c11d11a 100644
+--- a/hybris/platforms/common/server_wlegl_handle.cpp
++++ b/hybris/platforms/common/server_wlegl_handle.cpp
+@@ -42,6 +42,11 @@ add_fd(struct wl_client *client, struct wl_resource *resource, int32_t fd)
+ 	}
+ 
+ 	int *ptr = (int *)wl_array_add(&handle->fds, sizeof(int));
++	if (!ptr) {
++		close(fd);
++		wl_client_post_no_memory(client);
++		return;
++	}
+ 	*ptr = fd;
+ }
+ 
+@@ -88,13 +93,16 @@ server_wlegl_handle_create(wl_client *client, uint32_t id, int32_t num_fds, wl_a
+ 
+ 	memset(handle, 0, sizeof(*handle));
+ 
+-	handle->resource = wl_resource_create(client, &android_wlegl_handle_interface, 1, id);
+-	wl_resource_set_implementation(handle->resource, &server_handle_impl, handle, server_wlegl_handle_dtor);
+-
+ 	wl_array_init(&handle->ints);
+ 	wl_array_init(&handle->fds);
+-
+-	wl_array_copy(&handle->ints, ints);
++	if (wl_array_copy(&handle->ints, ints) == 0)
++		handle->resource = wl_resource_create(client, &android_wlegl_handle_interface, 1, id);
++	if (!handle->resource) {
++		wl_array_release(&handle->ints);
++		delete handle;
++		return NULL;
++	}
++	wl_resource_set_implementation(handle->resource, &server_handle_impl, handle, server_wlegl_handle_dtor);
+ 	handle->num_fds = num_fds;
+ 
+ 	return handle;
+@@ -114,7 +122,9 @@ server_wlegl_handle_to_native(server_wlegl_handle *handle)
+ 		return NULL;
+ 
+ 	native = native_handle_create(numFds, numInts);
+-	
++	if (!native)
++		return NULL;
++
+ 	memcpy(&native->data[0], handle->fds.data, handle->fds.size);
+ 	memcpy(&native->data[numFds], handle->ints.data, handle->ints.size);
+ 	/* ownership of fds passed to native_handle_t */
+-- 
+2.56.1
+

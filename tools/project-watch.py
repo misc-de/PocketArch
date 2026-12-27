@@ -31,9 +31,14 @@ without news (commit ids of a branch that moved on, the build numbers of a proje
 every build), so an item stays the same item.
 tools/project-check.py reports the items not seen before.
 
-Usage: tools/project-watch.py [--channel beta] [--channel-db PATH] [--tracker PATH|URL]
+On the project server this is a copy installed with the files it imports (tools/publish-project-watch.sh),
+and --tree names a clone of the repository as it is on GitHub: read as data, nothing in it is run
+(its PKGBUILDs by tools/pkgbuild_data.py).
+
+Usage: tools/project-watch.py [--tree DIR] [--cache DIR] [--channel beta] [--channel-db PATH] [--tracker PATH|URL]
            [--assessments PATH|URL] [--kernel PATH|URL with {release}] [--no-upstream] OUTPUT
-Without the options, everything comes from the channel on repo.pocketarch.eu.
+Without the options, everything comes from the channel on repo.pocketarch.eu, for the tree this
+script is in; --cache is where the mirrors' databases go (build/cache there).
 """
 import argparse
 import importlib.machinery
@@ -48,6 +53,7 @@ import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import freigabe  # noqa: E402  (mirror databases, ARCH, paths)
+import pkgbuild_data  # noqa: E402  (PKGBUILDs read without running them)
 import status  # noqa: E402  (upstream and fork checks)
 
 SERVER = "https://repo.pocketarch.eu"
@@ -55,11 +61,10 @@ CHANNEL_DB = SERVER + "/{channel}/{arch}/pocketarch.db"
 TRACKER = SERVER + "/security/arch/issues.json"
 ASSESSMENTS = SERVER + "/security/assessments.json"
 KERNEL = SERVER + "/security/kernel/{release}.json"
-CVE_UPDATE = os.path.join(freigabe.ROOT, "pkgbuilds", "pocketarch-security", "plinius-cve-update")
-PACKAGED_ASSESSMENTS = os.path.join(freigabe.ROOT, "pkgbuilds", "pocketarch-security", "assessments.json")
-MKIMAGE = os.path.join(freigabe.ROOT, "image", "mkimage.sh")
-DEVICES = os.path.join(freigabe.ROOT, "devices")
-RECOMMENDED = os.path.join(freigabe.ROOT, "pkgbuilds", "pocketarch-apps", "recommended.list")
+# The program of the phones, next to this script where it is installed; never from --tree
+CVE_UPDATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "plinius-cve-update")
+if not os.path.exists(CVE_UPDATE):
+    CVE_UPDATE = os.path.join(freigabe.ROOT, "pkgbuilds", "pocketarch-security", "plinius-cve-update")
 KERNEL_SUFFIX = "-kernel"
 TIMEOUT = 120
 LIMIT = 64 * 1024 * 1024
@@ -69,6 +74,19 @@ COMMIT = re.compile(r"\b[0-9a-f]{10}\b")
 # Build numbers of a project that tags every build ("llama.cpp: build b13710 past b13023"):
 # several new ones a day, the item stays the same
 BUILD = re.compile(r"\bbuild \S+ past \S+")
+
+
+def use_tree(root):
+    """The repository to look at: where its files are read from."""
+    global PACKAGED_ASSESSMENTS, MKIMAGE, DEVICES, RECOMMENDED
+    PACKAGED_ASSESSMENTS = os.path.join(root, "pkgbuilds", "pocketarch-security", "assessments.json")
+    MKIMAGE = os.path.join(root, "image", "mkimage.sh")
+    DEVICES = os.path.join(root, "devices")
+    RECOMMENDED = os.path.join(root, "pkgbuilds", "pocketarch-apps", "recommended.list")
+    status.PKGBUILDS = os.path.join(root, "pkgbuilds")
+
+
+use_tree(freigabe.ROOT)
 
 
 def update_id(kind, line):
@@ -288,13 +306,21 @@ def kernel_items(kernels):
     return result, known
 
 
-def update_items(ours, mirror, limits, upstream, vercmp):
-    """Items for status.py's upstream and fork lines and for what the approval holds back."""
+def update_items(ours, mirror, limits, upstream, vercmp, errors):
+    """Items for status.py's upstream and fork lines and for what the approval holds back; a
+    PKGBUILD that cannot be read goes to errors."""
     items = []
     if upstream:
         pkgs = sorted(d for d in os.listdir(status.PKGBUILDS)
                       if os.path.isfile(os.path.join(status.PKGBUILDS, d, "PKGBUILD")))
-        infos = {p: status.srcinfo(os.path.join(status.PKGBUILDS, p)) for p in pkgs}
+        infos = {}
+        for p in pkgs:
+            try:
+                infos[p] = pkgbuild_data.srcinfo(os.path.join(status.PKGBUILDS, p, "PKGBUILD"), freigabe.ARCH)
+            except (OSError, ValueError) as e:
+                errors.append(f"pkgbuilds/{p}: {e}")
+        # (a package built on another one's upstream needs that one's version as well)
+        pkgs = [p for p in infos if status.SAME_UPSTREAM.get(p, p) in infos]
         mirror_versions = {name: f["VERSION"][0] for name, f in mirror.items()}
         lines = [("upstream", line) for p in pkgs for line in status.check_upstream(p, infos[p], infos)]
         lines += [("alarm", line) for p in pkgs for line in status.check_alarm(p, infos[p], mirror_versions)]
@@ -314,7 +340,7 @@ def watch(args, previous):
     ours = channel_packages(read(args.channel_db or CHANNEL_DB.format(channel=args.channel, arch=freigabe.ARCH)))
     mirror = mirror_packages()
     limits = approval_limits(ours)
-    items += update_items(ours, mirror, limits, args.upstream, vercmp)
+    items += update_items(ours, mirror, limits, args.upstream, vercmp, errors)
 
     try:
         packaged = json.load(open(PACKAGED_ASSESSMENTS, encoding="utf-8"))
@@ -381,6 +407,8 @@ def write(path, result):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    parser.add_argument("--tree")
+    parser.add_argument("--cache")
     parser.add_argument("--channel", default="beta")
     parser.add_argument("--channel-db")
     parser.add_argument("--tracker", default=TRACKER)
@@ -389,6 +417,10 @@ def main(argv=None):
     parser.add_argument("--no-upstream", dest="upstream", action="store_false")
     parser.add_argument("output")
     args = parser.parse_args(argv)
+    if args.tree:
+        use_tree(args.tree)
+    if args.cache:
+        freigabe.CACHE = args.cache
     previous = None
     if args.output != "-":
         try:

@@ -63,6 +63,13 @@ Changed for Arch:
   `/persist`, `/metadata`, `/firmware` and `/cache` are links into `/android`, as in UT's rootfs:
   libhybris loads the Android libraries from there, the kernel its firmware.
 - **Shell.** The scripts run with `/bin/sh` instead of `dash`.
+- **`/dev/socket`.** Android lets every program connect to its services' sockets and leaves the
+  rest to SELinux, which the kernel runs without. The
+  container's sockets therefore lie in `/dev/halium/socket`, below a directory only root enters.
+  `pocketarch-android-sockets` puts three of them into the host's `/dev/socket`:
+  `property_service`, which it answers itself (root sets every property, everyone else only the 43
+  in which MediaTek's audio HAL keeps its state, as it runs in the session), and Android's log
+  (`logdw`) and Motorola's `cutback` as they are. A refused property is in the service's journal.
 - **`/mnt`.** The container's `/mnt` is mounted as Android mounts it (mode 0755, group system),
   not with tmpfs's default 1777 (patch 0001).
 - **`/apex`.** The same for the tmpfs of `/android/apex` (patch 0002): libraries are loaded from

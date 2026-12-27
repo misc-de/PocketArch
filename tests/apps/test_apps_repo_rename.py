@@ -253,7 +253,10 @@ def test_install_script_drops_the_aur_once_and_never_fails(tmp_path, fake_bin, f
     assert "/var/lib/pacman/local/" in text
     # The Flathub step (test_apps_flathub_opt_in.py) never reaches the real system
     opt_in = fake_bin.stub("pocketarch-flathub-opt-in")
+    # The mirrorlist (test_apps_https_mirrors.py) neither
+    mirrors = fake_bin.stub("pocketarch-https-mirrors")
     script.write_text(text.replace("/usr/lib/plinius-software/plinius-repo-rename", str(tool))
+                      .replace("/usr/lib/plinius-software/pocketarch-https-mirrors", str(mirrors))
                       .replace("/usr/share/libalpm/scripts/pocketarch-flathub-opt-in", str(opt_in))
                       .replace("/var/lib/pacman/local/", f"{local}/"))
     log = tmp_path / "log"

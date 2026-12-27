@@ -2,16 +2,19 @@
 
 pkgname=pocketarch-fido-nfc
 pkgver=0.1
-pkgrel=5
+pkgrel=6
 pkgdesc="FIDO keys held to the phone (NFC) work in Firefox and ssh like keys on USB"
 arch=(aarch64 x86_64)
 license=(MIT)
-depends=(glib2 nfcd systemd-libs)
+# nfcd with the group nfc-tags, which alone may lock a tag and send it APDUs
+depends=(glib2 'nfcd>=1.2.11-3' systemd-libs)
 source=(plinius-fido-nfc.c
 	plinius-fido-nfc.service
+	pocketarch-fido-nfc.sysusers
 	LICENSE)
-sha256sums=('359aca672838b63a3d776c52feedb7f34ed773c3b0c746fd9633a2c347382394'
-	'b2d459f164481d9f1e30228fd9d3b1cde364e3dc5dc1112acb6b297a2794cd8b'
+sha256sums=('196f4f092b633a4198a9447c18a32808a8eae3b7823e00dc971f1a6e71014144'
+	'99fbf2de7f4ace97a7d94527275dcd56023ee3f31aed9841180aa7e8461e1f73'
+	'730bddecfc69fda63eb2b1d1a9f116a4e66b7fcd37d795ce01ead4df5a81aab7'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 build() {
@@ -24,6 +27,7 @@ build() {
 package() {
 	install -Dm755 plinius-fido-nfc -t "$pkgdir/usr/bin"
 	install -Dm644 plinius-fido-nfc.service -t "$pkgdir/usr/lib/systemd/system"
+	install -Dm644 pocketarch-fido-nfc.sysusers "$pkgdir/usr/lib/sysusers.d/pocketarch-fido-nfc.conf"
 	# Runs with nfcd, nothing to enable
 	install -d "$pkgdir/usr/lib/systemd/system/nfcd.service.wants"
 	ln -s ../plinius-fido-nfc.service "$pkgdir/usr/lib/systemd/system/nfcd.service.wants/"

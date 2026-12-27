@@ -7,8 +7,12 @@
  * recorded ("log"), the answer to it comes at once ("answer ok|fail"). getuid/getgid/getgroups and the group wheel (dsec_fakebus.h) are
  * scripted; the desktop files come from XDG_DATA_DIRS in the test directory.
  *
+ * "environment" as the first argument prints the environment own_environment() runs the program in,
+ * one "NAME=VALUE" per line, then "argv ..." and "comm NAME".
+ *
  * "main" as the first argument runs the agent's main(): AA_BUSES=ok|nosession|nosystem|real,
- * AA_TERM_MS sends SIGTERM that many ms into the main loop. With "real" both buses are the
+ * AA_TERM_MS sends SIGTERM that many ms into the main loop, AA_ANSWER is an "answer ERROR" from the
+ * start. With "real" both buses are the
  * ones of DBUS_SESSION_BUS_ADDRESS and DBUS_SYSTEM_BUS_ADDRESS (private buses of the test):
  * every call and subscription on them is GDBus's own. The monitor connection is always real; in
  * the command loop the messages it would see are made with "msg" and handed to its filter.
@@ -25,7 +29,13 @@
  *                                  error (no reply)
  *   dialogs                        the dialog's question and those waiting for it:
  *                                  "APP RES | wait APP RES ..." ("-" none)
- *   answer ok|fail                 how the daemon and the permission store answer
+ *   answer ok|fail|ERROR           how the daemon and the permission store answer (ERROR: the name
+ *                                  of a D-Bus error)
+ *   shell NAME LABEL               who has the names of Phosh's dialog and of the notifications on
+ *                                  the session bus, and its AppArmor label ("-" none); "shell -":
+ *                                  nobody. At first ":1.5 plinius.phosh (complain)". The questions
+ *                                  about it are not in the log.
+ *   from NAME                      who sends the next "action", "closed" and "notifysig" (":1.5")
  *   denied APP RES POLICY UID      the daemon's AccessDenied signal
  *   signal NAME GVARIANT           any signal from the daemon's interface
  *   action ID KEY / closed ID      ActionInvoked / NotificationClosed of the notification server
@@ -94,6 +104,9 @@ static gboolean pid_defer;
 static gint64 clock_offset;        /* microseconds */
 static gboolean dialog_wait;
 static const char *dialog_answer = "error";
+static char *shell_owner, *shell_label;
+static char *signal_from;
+static char *answer_error;         /* the name of the D-Bus error for "answer ERROR" */
 
 typedef struct {
     GAsyncReadyCallback callback;
@@ -193,6 +206,20 @@ agent_call_sync (GDBusConnection *bus, const char *dest, const char *path, const
                                error);
     p = params ? g_variant_ref_sink (params) : NULL;
     text = p ? g_variant_print (p, FALSE) : g_strdup ("");
+    if (strcmp (method, "GetNameOwner") == 0) {
+        if (shell_owner)
+            return g_variant_ref_sink (g_variant_new ("(s)", shell_owner));
+        g_set_error (error, G_DBUS_ERROR, G_DBUS_ERROR_NAME_HAS_NO_OWNER, "fake: nobody has it");
+        return NULL;
+    }
+    if (strcmp (method, "GetConnectionCredentials") == 0) {
+        GVariantDict d;
+
+        g_variant_dict_init (&d, NULL);
+        if (shell_label)
+            g_variant_dict_insert_value (&d, "LinuxSecurityLabel", g_variant_new_bytestring (shell_label));
+        return g_variant_ref_sink (g_variant_new ("(@a{sv})", g_variant_dict_end (&d)));
+    }
     if (strcmp (method, "Notify") == 0) {
         const char *app_name, *icon, *summary, *body;
         g_autofree const char **actions = NULL;
@@ -288,6 +315,10 @@ agent_call_finish (GDBusConnection *bus, GAsyncResult *result, GError **error)
         g_set_error (error, G_DBUS_ERROR, G_DBUS_ERROR_NAME_HAS_NO_OWNER, "fake: no such name");
         return NULL;
     }
+    if (answer_error) {
+        g_propagate_error (error, g_dbus_error_new_for_dbus_error (answer_error, "fake: refused"));
+        return NULL;
+    }
     if (!answer_ok) {
         g_set_error (error, G_DBUS_ERROR, G_DBUS_ERROR_ACCESS_DENIED, "fake: Not allowed");
         return NULL;
@@ -354,6 +385,11 @@ fake_signal_subscribe (GDBusConnection *bus, const char *sender, const char *ifa
 #define g_get_monotonic_time fake_monotonic_time
 
 #define AA_SYSTEM_APPS "share/applications"
+#define AA_LSM_FILE "lsm"
+#define AA_BRAKE_OFF "brake-off"
+#define AA_BRAKE_COMPLAIN "brake-complain"
+/* The test's private buses and directories; own_environment() has a mode of its own */
+#define AA_OWN_ENVIRONMENT FALSE
 #define main agent_main
 #include "plinius-appaccess-agent.c"
 #undef main
@@ -482,7 +518,7 @@ notify_signal (const char *name, GVariant *params)
 {
     g_autoptr (GVariant) p = g_variant_ref_sink (params);
 
-    on_notify_signal ((GDBusConnection *) &session_bus_marker, NOTIFY_NAME, NOTIFY_PATH, NOTIFY_INTERFACE, name,
+    on_notify_signal ((GDBusConnection *) &session_bus_marker, signal_from, NOTIFY_PATH, NOTIFY_INTERFACE, name,
                       p, NULL);
 }
 
@@ -494,19 +530,38 @@ main (int argc, char **argv)
     g_autofree char *locale_dir = g_build_filename (cwd, "locale", NULL);
 
     setvbuf (stdout, NULL, _IOLBF, 0);
+    shell_owner = g_strdup (":1.5");
+    shell_label = g_strdup ("plinius.phosh (complain)");
+    signal_from = g_strdup (":1.5");
     /* The catalogs of the test directory, never the system's */
     bindtextdomain (GETTEXT_DOMAIN, locale_dir);
     if (argc > 1 && strcmp (argv[1], "main") == 0) {
         int r;
 
+        answer_error = g_strdup (g_getenv ("AA_ANSWER"));
+
         if (g_getenv ("AA_TERM_MS"))
             g_timeout_add (atoi (g_getenv ("AA_TERM_MS")), send_term, NULL);
-        r = agent_main ();
+        r = agent_main (argc, argv);
         printf ("exit %d\n", r);
+        return 0;
+    }
+    if (argc > 1 && strcmp (argv[1], "environment") == 0) {
+        g_autofree char *comm = NULL;
+
+        own_environment (argv);
+        for (char **e = environ; *e; e++)
+            puts (*e);
+        printf ("argv");
+        for (int i = 0; i < argc; i++)
+            printf (" %s", argv[i]);
+        g_file_get_contents ("/proc/self/comm", &comm, NULL, NULL);
+        printf ("\ncomm %s", comm);
         return 0;
     }
     setlocale (LC_ALL, "");
     textdomain (GETTEXT_DOMAIN);
+    self.loop = g_main_loop_new (NULL, FALSE);
     fb.session_uid = fake_uid;
     self.system = (GDBusConnection *) &system_bus_marker;
     self.session = (GDBusConnection *) &session_bus_marker;
@@ -539,8 +594,20 @@ main (int argc, char **argv)
             notify_id = -1;
         } else if (sscanf (line, "notify %lld", &n1) == 1) {
             notify_id = n1;
-        } else if (sscanf (line, "answer %15s", a) == 1) {
+        } else if (sscanf (line, "answer %99s", a) == 1) {
             answer_ok = strcmp (a, "ok") == 0;
+            g_free (answer_error);
+            answer_error = answer_ok || strcmp (a, "fail") == 0 ? NULL : g_strdup (a);
+        } else if (!strncmp (line, "shell ", 6)) {
+            g_auto (GStrv) f = g_strsplit (line + 6, " ", 2);
+
+            g_free (shell_owner);
+            g_free (shell_label);
+            shell_owner = strcmp (f[0], "-") ? g_strdup (f[0]) : NULL;
+            shell_label = f[1] && strcmp (f[1], "-") ? g_strdup (f[1]) : NULL;
+        } else if (sscanf (line, "from %15s", a) == 1) {
+            g_free (signal_from);
+            signal_from = g_strdup (a);
         } else if (sscanf (line, "denied %4095s %4095s %lld %lld", a, b, &n1, &n2) == 4) {
             aa_signal ("AccessDenied", g_variant_new ("(ssuu)", a, b, (guint32) n1, (guint32) n2));
         } else if (sscanf (line, "signal %4095s %4095[^\n]", a, b) == 2) {

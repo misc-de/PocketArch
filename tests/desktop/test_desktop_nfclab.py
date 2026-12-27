@@ -1,6 +1,8 @@
 # NFC Lab (plinius-nfc-lab): hex parsing, NDEF records read and written, the Type 2 TLV, APDU
 # cases and what goes to nfcd. GTK/Adw are faked; nfcd is a fake bus.
 
+import sys
+import time
 import types
 
 import pytest
@@ -132,6 +134,9 @@ class Lab:
         self.tag_path = None
         self.cleared = 0
         self.shown = []
+        # Frames and APDUs: recorded like the others, without an interface
+        self.exchange = types.SimpleNamespace(
+            call=lambda path, method, params, reply, done: self.call(path, None, method, params, reply, done=done))
 
     def call(self, path, iface, method, params=None, reply="()", name=None, done=None):
         # "ay" unpacks as a list of ints; bytes compare more readably
@@ -167,7 +172,8 @@ def test_send_apdu_cases(mod, apdu, sent):
     lab = Lab(mod)
     lab.send_apdu("/nfc0/tag0", mod.parse_hex(apdu))
     ((path, iface, method, params, reply),) = lab.calls
-    assert (iface, method, reply) == ("org.sailfishos.nfc.IsoDep", "Transmit", "(ayyy)")
+    # Not on NFC Lab's own connection: nfcd refuses the person's programs
+    assert (iface, method, reply) == (None, "Transmit", "(ayyy)")
     assert params == sent
     assert lab.logs == [("→", mod.hexs(mod.parse_hex(apdu)))]
 
@@ -192,7 +198,7 @@ def test_send_apdu_too_short_and_not_hex(mod):
 def test_send_raw(mod):
     lab = Lab(mod)
     lab.send_raw("/t", "30 00")
-    assert lab.calls == [("/t", "org.sailfishos.nfc.Tag", "Transceive", (b"\x30\x00",), "(ay)")]
+    assert lab.calls == [("/t", None, "Transceive", (b"\x30\x00",), "(ay)")]
     lab.done((b"\x04\x11",), None)
     assert lab.logs[-1] == ("←", "04 11")
     lab.send_raw("/t", "zz 3")
@@ -476,6 +482,15 @@ def nfcd_table(enabled=True, powered=True, tags=(TAG,)):
     }
 
 
+def app_done(bus, res, done):
+    try:
+        result = bus.call_finish(res)
+    except GLib.Error as e:
+        done(None, e)
+    else:
+        done(result.unpack(), None)
+
+
 @pytest.fixture
 def window(mod, monkeypatch):
     """NFC Lab activated against nfcd: returns (app, bus, widgets made)."""
@@ -491,6 +506,10 @@ def window(mod, monkeypatch):
         monkeypatch.setattr(mod, "Gio", fakes.Proxy(mod.Gio, bus_get_sync=lambda *a: bus))
         monkeypatch.setattr(mod.time, "strftime", lambda fmt: "12:00:00")
         app = mod.NfcLab()
+        # nfcd answers frames and APDUs through the exchange program, in the same queue here
+        app.exchange = types.SimpleNamespace(call=lambda path, method, params, reply, done: bus.call(
+            "exchange", path, None, method, params, GLib.VariantType(reply), 0, 0, None,
+            lambda conn, res: app_done(conn, res, done)))
         app.props = types.SimpleNamespace(active_window=None)
         app.do_activate()
         (win,) = made("ApplicationWindow")
@@ -563,7 +582,7 @@ def test_window_buttons_talk_to_the_tag(mod, window):
     # An APDU preset and one typed in
     card.children[1].emit("activated")
     name, path, method, params = bus.answer((b"o\x00", 0x90, 0x00))
-    assert (path, method) == (TAG, "Transmit")
+    assert (name, path, method) == ("exchange", TAG, "Transmit")
     assert params == (0x00, 0xA4, 4, 0, bytes.fromhex("325041592E5359532E4444463031"), 256)
     assert log_lines(app)[-2:] == ["← 6F 00  SW 9000", "  o."]
     (apdu_entry,) = [r for r in card.children if r.kind == "EntryRow"]
@@ -683,6 +702,71 @@ def test_window_copy_and_clear_the_log(mod, window):
     assert toasts(app) == ["Log copied"]
     clear_btn.emit("clicked")
     assert app.log_buffer.text == ""
+
+
+# ----- frames and APDUs: the exchange program -----
+
+@pytest.fixture
+def exchange(mod, monkeypatch, tmp_path):
+    """An Exchange whose program is `script` in place of pkexec, and a loop until n answers came"""
+    def make(script):
+        program = tmp_path / "exchange.py"
+        program.write_text(script)
+        monkeypatch.setattr(mod, "EXCHANGE", [sys.executable, "-I", str(program)])
+        done = []
+        context = GLib.MainContext.default()
+
+        def wait(n):
+            end = time.monotonic() + 20
+            while len(done) < n and time.monotonic() < end:
+                context.iteration(False) or time.sleep(0.005)
+            assert len(done) == n
+            return done
+        return mod.Exchange(), done, wait
+    return make
+
+
+ECHO = """import sys
+print("started", file=open(sys.argv[0] + ".log", "a"))
+for line in sys.stdin:
+    method, path, args = line.strip().split(" ", 2)
+    if path == "/gone/t":
+        print("error tag gone", flush=True)
+    elif path == "/end/t":
+        sys.exit(126)
+    else:
+        print("ok " + args, flush=True)
+"""
+
+
+def test_exchange_answers_in_order_from_one_program(mod, exchange, tmp_path):
+    ex, done, wait = exchange(ECHO)
+    for path, frame in (("/n/t", b"\x30\x00\n"), ("/gone/t", b""), ("/n/t", bytes(range(256)))):
+        ex.call(path, "Transceive", GLib.Variant("(ay)", (frame,)), "(ay)",
+                lambda res, err: done.append((res and bytes(res[0]), err and err.message)))
+    assert wait(3) == [(b"\x30\x00\n", None), (None, "tag gone"), (bytes(range(256)), None)]
+    assert (tmp_path / "exchange.py.log").read_text() == "started\n"     # the PIN once
+    ex.sock.close()
+
+
+def test_exchange_refused_and_asked_again(mod, exchange, tmp_path):
+    ex, done, wait = exchange(ECHO)
+    answer = lambda res, err: done.append(err and err.message)  # noqa: E731
+    params = GLib.Variant("(ay)", (b"\x30",))
+    ex.call("/end/t", "Transceive", params, "(ay)", answer)
+    ex.call("/n/t", "Transceive", params, "(ay)", answer)
+    assert wait(2) == ["not allowed"] * 2
+    ex.call("/n/t", "Transceive", params, "(ay)", answer)
+    assert wait(3)[2] is None
+    assert (tmp_path / "exchange.py.log").read_text() == "started\n" * 2
+    ex.sock.close()
+
+
+def test_exchange_without_pkexec(mod, monkeypatch):
+    monkeypatch.setattr(mod, "EXCHANGE", ["/nonexistent/pkexec"])
+    ex, errors = mod.Exchange(), []
+    ex.call("/n/t", "Transceive", GLib.Variant("(ay)", (b"",)), "(ay)", lambda res, err: errors.append(err))
+    assert "No such file" in errors[0].message and ex.sock is None and ex.waiting == []
 
 
 def test_program_runs_the_application(mod):

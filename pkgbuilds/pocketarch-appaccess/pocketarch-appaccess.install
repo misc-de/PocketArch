@@ -1,0 +1,15 @@
+# pacman install script of pocketarch-appaccess: the agent of each session that is signed in starts
+# again, as its AppArmor label (plinius.appaccess-agent) comes only with a start. The daemon goes
+# on with the program it runs until the next boot and takes the agent's registration as before;
+# the new one takes it only with the label. A question open at that moment is refused.
+
+post_upgrade() {
+	[ -d /run/systemd/system ] || return 0
+	local uid user
+	while read -r uid user _; do
+		[ "${uid:-0}" -ge 1000 ] 2>/dev/null || continue
+		timeout 10 systemctl --user --machine="$user@.host" --quiet try-restart \
+			plinius-appaccess-agent.service </dev/null 2>/dev/null || true
+	done < <(loginctl list-users --no-legend 2>/dev/null)
+	return 0
+}

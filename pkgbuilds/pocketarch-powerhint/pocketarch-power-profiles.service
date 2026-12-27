@@ -11,8 +11,9 @@ RestartSec=3
 StateDirectory=pocketarch-power-profiles
 
 # Sandbox (docs/DIENSTE-HAERTEN.md): root without capabilities, as plinius-charge (a dynamic user
-# could not own a name of the system bus). It sets Android properties through the container's
-# property socket (/dev/socket/property_service, open to every user) and asks polkit over D-Bus.
+# could not own a name of the system bus). It sets Android properties through
+# /dev/socket/property_service, where pocketarch-android-sockets (lxc-android-halium) takes them
+# from root alone, and asks polkit over D-Bus.
 CapabilityBoundingSet=
 NoNewPrivileges=yes
 ProtectSystem=strict

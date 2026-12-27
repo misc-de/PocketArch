@@ -65,6 +65,7 @@ def env(mod, tmp_path, monkeypatch):
     net = FakeNet()
     monkeypatch.setattr(mod.urllib.request, "urlopen", net)
     monkeypatch.setattr(mod, "NETWORK_RETRY_DELAY", 0)
+    monkeypatch.setattr(mod, "MIN_GROUPS", 1)  # the lists here are short
     # Never the PC's own NetworkManager: not metered unless a test says so
     monkeypatch.setattr(mod, "metered", lambda: False)
     return tmp_path, net
@@ -466,6 +467,32 @@ def test_valid_kernel_cves(mod):
     assert not mod.valid_kernel_cves([good], "6.1.192-plinius4")
 
 
+def test_kernel_list_from_the_future_is_refused(mod):
+    # Every real list after it would be "older than the kept one"
+    soon = int(mod.time.time()) + 3600
+    assert mod.valid_kernel_cves(kernel_list([], generated=soon), "6.1.192-plinius4")
+    assert not mod.valid_kernel_cves(kernel_list([], generated=soon + 2 * 86400), "6.1.192-plinius4")
+    assert not mod.valid_kernel_cves(kernel_list([], generated=True), "6.1.192-plinius4")
+
+
+@pytest.mark.parametrize("issue, ok", [
+    ({"cve": "CVE-2026-1", "score": 7.8, "title": "t", "fixed": "6.1.200", "branch_fixed": True, "cvss": "CVSS:3.1/AV:L"}, True),
+    ({"cve": "CVE-2026-1", "score": None, "title": "", "fixed": None, "branch_fixed": False, "cvss": None}, True),
+    ({"cve": "CVE-2026-1", "score": 11}, False),
+    ({"cve": "CVE-2026-1", "score": float("nan")}, False),
+    ({"cve": "CVE-2026-1", "score": True}, False),
+    ({"cve": "CVE-2026-1", "score": "9"}, False),
+    ({"cve": "CVE-2026-1", "title": "x" * 1001}, False),
+    ({"cve": "CVE-2026-1", "fixed": ["6.1.1"]}, False),
+    ({"cve": "CVE-2026-1", "branch_fixed": "no"}, False),
+    ({"cve": "<b>CVE-2026-1</b>"}, False),
+    ({"score": 9.0}, False),
+    ("junk", False),
+])
+def test_valid_kernel_issue(mod, issue, ok):
+    assert mod.valid_kernel_issue(issue) is ok
+
+
 def kernel_url(release):
     return "https://repo.pocketarch.eu/security/kernel/" + release + ".json"
 
@@ -474,19 +501,121 @@ def test_download_kernel_cves_quotes_the_release_and_refuses_older_lists(mod, en
     tmp, net = env
     release = "6.1.192+/x"
     url = kernel_url("6.1.192%2B%2Fx")
-    net.answers[url] = json.dumps(kernel_list([], release=release, generated=2000)).encode()
+    net.answers[url] = json.dumps(kernel_list([{"cve": "CVE-W"}], release=release, generated=2000)).encode()
     mod.download_kernel_cves(release)
     assert net.calls == [url]
     assert mod.load_kernel_cves(release)["generated"] == 2000
-    net.answers[url] = json.dumps(kernel_list([{"cve": "X"}], release=release,
+    net.answers[url] = json.dumps(kernel_list([{"cve": "CVE-X"}], release=release,
                                               generated=1999)).encode()
     with pytest.raises(ValueError, match="older"):
         mod.download_kernel_cves(release)
-    assert mod.load_kernel_cves(release)["issues"] == []
+    assert mod.load_kernel_cves(release)["issues"] == [{"cve": "CVE-W"}]
     # A list for another release is not taken
     net.answers[url] = json.dumps(kernel_list([], release="other", generated=3000)).encode()
     with pytest.raises(ValueError, match="unexpected"):
         mod.download_kernel_cves(release)
+
+
+def test_a_new_kernel_list_does_not_hide_what_the_kept_one_listed(mod, env):
+    tmp, net = env
+    url = kernel_url("6.1.192-plinius4")
+
+    def serve(generated, *issues):
+        net.answers[url] = json.dumps(kernel_list(list(issues), generated=generated)).encode()
+    a = {"cve": "CVE-A", "score": 7.8, "fixed": "6.1.200", "branch_fixed": True}
+    b = {"cve": "CVE-B", "score": 9.8, "fixed": None}
+    c = {"cve": "CVE-C", "score": 7.1}
+    serve(1000, a, b, c)
+    mod.download_kernel_cves("6.1.192-plinius4")
+    # Left out, a lower score, "only fixed in a newer branch"; a new issue comes in
+    d = {"cve": "CVE-D", "score": 8.0}
+    serve(2000, dict(b, score=1.0), dict(c, fixed="6.6.5", branch_fixed=False), d)
+    mod.download_kernel_cves("6.1.192-plinius4")
+    kept = mod.load_kernel_cves("6.1.192-plinius4")
+    assert kept["generated"] == 2000
+    listed, _summary = mod.kernel_issues(kept, "6.1.192", {}, set())
+    assert {i["cve"] for i in listed} == {"CVE-A", "CVE-B", "CVE-C", "CVE-D"}
+    # Corrections that leave it listed are taken; a signed assessment still ends it
+    serve(3000, dict(a, score=8.8, fixed="6.1.201"))
+    mod.download_kernel_cves("6.1.192-plinius4")
+    kept = mod.load_kernel_cves("6.1.192-plinius4")
+    listed, _summary = mod.kernel_issues(kept, "6.1.192", {"CVE-B": {"status": "not_affected"}}, set())
+    by_cve = {i["cve"]: i for i in listed}
+    assert set(by_cve) == {"CVE-A", "CVE-C", "CVE-D"} and by_cve["CVE-A"]["fixed"] == "6.1.201"
+
+
+@pytest.mark.parametrize("issues, message", [([], "without issues"), (["junk", {"cve": 1}], "without issues"),
+                                             ([{"cve": f"CVE-{n}"} for n in range(6)], "more than 5")])
+def test_an_empty_or_endless_kernel_list_is_refused(mod, env, monkeypatch, issues, message):
+    monkeypatch.setattr(mod, "KERNEL_MAX_ISSUES", 5)
+    _tmp, net = env
+    release = "6.1.192-plinius4"
+    net.answers[kernel_url(release)] = json.dumps(kernel_list(issues)).encode()
+    with pytest.raises(ValueError, match=message):
+        mod.download_kernel_cves(release)
+    assert mod.load_kernel_cves(release) is None
+
+
+# --- The tracker list -----------------------------------------------------------------------------
+
+GROUP = {"name": "AVG-1", "packages": ["openssl"], "status": "Vulnerable", "severity": "High", "type": "dos",
+         "affected": "3.5.0-1", "fixed": None, "ticket": None, "issues": ["CVE-2026-1"], "advisories": []}
+
+
+@pytest.mark.parametrize("change, ok", [
+    ({}, True), ({"fixed": "1:3.5.1+r2.g12ab-1"}, True), ({"severity": None}, True),
+    ({"name": "x"}, False), ({"name": None}, False), ({"packages": []}, False), ({"packages": "openssl"}, False),
+    ({"packages": ["-S"]}, False), ({"packages": [["openssl"]]}, False), ({"issues": ["<a href=x>"]}, False),
+    ({"issues": None}, False), ({"fixed": "--help"}, False), ({"fixed": 3}, False), ({"affected": "1 2"}, False),
+    ({"status": "x" * 65}, False), ({"type": {}}, False), ({"packages": ["p"] * 501}, False),
+])
+def test_valid_group(mod, change, ok):
+    assert bool(mod.valid_group({**GROUP, **change})) is ok
+
+
+def test_valid_groups_drops_what_is_malformed(mod):
+    assert mod.valid_groups([GROUP, "junk", None, {**GROUP, "name": "AVG-2", "issues": [1]}]) == [GROUP]
+
+
+@needs_vercmp
+def test_merge_tracker_takes_additions_and_keeps_the_rest(mod):
+    gone = {**GROUP, "name": "AVG-2"}
+    fixed = {**GROUP, "name": "AVG-3", "fixed": "3.6.0-1"}
+    harmless = {**GROUP, "name": "AVG-4", "status": "Not affected"}
+    new = [{**GROUP, "status": "Not affected", "packages": ["vim"], "issues": ["CVE-2026-2"]},
+           {**fixed, "fixed": "3.4.0-1"}, {**harmless, "severity": "Low"}, {**GROUP, "name": "AVG-5"}]
+    merged = {g["name"]: g for g in mod.merge_tracker([GROUP, gone, fixed, harmless], new)}
+    assert set(merged) == {"AVG-1", "AVG-2", "AVG-3", "AVG-4", "AVG-5"}
+    assert merged["AVG-1"]["status"] == "Vulnerable"
+    assert merged["AVG-1"]["packages"] == ["vim", "openssl"]
+    assert merged["AVG-1"]["issues"] == ["CVE-2026-2", "CVE-2026-1"]
+    assert merged["AVG-2"] == gone and merged["AVG-3"]["fixed"] == "3.6.0-1"
+    assert merged["AVG-4"] == {**harmless, "severity": "Low"}
+    # Upwards, and from "no fix known" to one, is a correction
+    assert mod.merge_tracker([fixed], [{**fixed, "fixed": "3.6.1-1"}])[0]["fixed"] == "3.6.1-1"
+    assert mod.merge_tracker([GROUP], [{**GROUP, "fixed": "3.6.1-1"}])[0]["fixed"] == "3.6.1-1"
+
+
+def test_tracker_list_sizes(mod, env, monkeypatch):
+    _tmp, net = env
+    net.answers[TRACKER_URL] = json.dumps([{**GROUP, "name": f"AVG-{n}"} for n in range(20)]).encode()
+    monkeypatch.setattr(mod, "MIN_GROUPS", 21)
+    with pytest.raises(ValueError, match="only 20 usable groups"):
+        mod.download()
+    monkeypatch.setattr(mod, "MIN_GROUPS", 1)
+    monkeypatch.setattr(mod, "MAX_GROUPS", 19)
+    with pytest.raises(ValueError, match="more than 19 groups"):
+        mod.download()
+    monkeypatch.setattr(mod, "TRACKER_LIMIT", 500)
+    with pytest.raises(ValueError, match="larger than 500 bytes"):
+        mod.download()
+    assert mod.load_tracker() == (None, None)
+
+
+def test_the_tracker_s_real_size_passes(mod):
+    # 2444 groups in December 2026
+    fresh = load_script(SCRIPT, "cve_update_sizes")
+    assert fresh.MIN_GROUPS < 2444 < fresh.MAX_GROUPS
 
 
 def test_network_error_classification(mod):
@@ -582,6 +711,87 @@ def test_packaged_mali_entry_requires_a_mali_gpu():
     data = json.loads((PKG / "pocketarch-security" / "assessments.json").read_text())
     (mali,) = [e for e in data["extra"] if e["package"] == "Mali GPU driver"]
     assert mali["requires"] == "/sys/class/misc/mali0"
+
+
+def shown(result):
+    return {i["cve"] for i in result["issues"]}
+
+
+@needs_vercmp
+@pytest.mark.parametrize("change", [
+    None,                                       # the group is left out
+    {"status": "Not affected"},
+    {"fixed": "3.0.0-1", "status": "Fixed"},    # "fixed" before the installed version
+    {"fixed": "3.5.0-1", "status": "Fixed"},
+    {"packages": ["vim"]},
+    {"issues": ["CVE-OTHER"]},
+])
+def test_main_a_cleaned_tracker_list_hides_nothing_known(mod, env, run, change):
+    tmp, net = env
+    net.answers[TRACKER_URL] = json.dumps(TRACKER).encode()
+    before = run()
+    assert {"CVE-A", "CVE-B", "CVE-G1", "CVE-G2"} == shown(before)
+    cleaned = [{**g, **change} if g["name"] in ("AVG-1", "AVG-6") else g for g in TRACKER
+               if change is not None or g["name"] not in ("AVG-1", "AVG-6")]
+    net.answers[TRACKER_URL] = json.dumps(cleaned).encode()
+    for _ in range(2):  # not only in the first run after it
+        assert shown(before) <= shown(run())
+    assert shown(before) <= shown(run("--offline"))
+
+
+@needs_vercmp
+def test_main_an_empty_tracker_list_is_an_error_and_keeps_the_old_one(mod, env, run):
+    _tmp, net = env
+    net.answers[TRACKER_URL] = json.dumps(TRACKER).encode()
+    before = run()
+    net.answers[TRACKER_URL] = b"[]"
+    after = run()
+    assert "only 0 usable groups" in after["error"] and shown(after) == shown(before)
+
+
+@needs_vercmp
+def test_main_an_update_or_an_assessment_ends_an_issue(mod, env, run):
+    tmp, net = env
+    net.answers[TRACKER_URL] = json.dumps(TRACKER).encode()
+    assert {"CVE-G1", "CVE-G2", "CVE-A"} <= shown(run())
+
+    def install(version):
+        shutil.rmtree(tmp / "local")
+        (tmp / "local").mkdir()
+        write_desc(tmp / "local", "openssl", version)
+    # The update brought the fix before the tracker knew: still listed
+    install("3.5.1-1")
+    result = run()
+    assert shown(result) == {"CVE-G1", "CVE-G2"}
+    assert {i["installed"] for i in result["issues"]} == {"3.5.1-1"}
+    assert {i["listed_at"] for i in result["issues"]} == {"3.5.0-1"}
+    # Now it does: gone, the package has changed since the issue was listed
+    net.answers[TRACKER_URL] = json.dumps(
+        [{**g, "fixed": "3.5.1-1", "status": "Fixed"} if g["name"] == "AVG-6" else g for g in TRACKER]).encode()
+    assert shown(run()) == set()
+
+
+@needs_vercmp
+def test_still_open_ends_with_the_package_or_a_signed_word(mod):
+    last = {("CVE-1", "phosh-x"): {"cve": "CVE-1", "package": "phosh-x", "group": "AVG-1", "installed": "1.0",
+                                   "fixed": None, "assessment": None}}
+    provides = {"phosh": ("phosh-x", "1.0")}
+    kept = mod.still_open([], last, {"phosh-x": "1.0-3"}, provides, {})
+    assert [i["cve"] for i in kept] == ["CVE-1"]
+    assert mod.still_open([], last, {"phosh-x": "1.0-3"}, provides, {"AVG-1": {"status": "mitigated"}})[0][
+        "assessment"] == {"status": "mitigated"}
+    for name in ("CVE-1", "AVG-1"):
+        assert mod.still_open([], last, {"phosh-x": "1.0-3"}, provides, {name: {"status": "not_affected"}}) == []
+    assert mod.still_open([], last, {"phosh-x": "1.1-1"}, {"phosh": ("phosh-x", "1.1")}, {}) == []
+    assert mod.still_open([], last, {}, {}, {}) == []
+
+
+def test_last_issues_of_an_unusable_result(mod, env):
+    tmp, _net = env
+    assert mod.last_issues() == {}
+    for text in ("x", "[]", '{"issues": [1]}', '{"issues": [{"group": "AVG-1"}]}'):
+        (tmp / "state" / "cve.json").write_text(text)
+        assert mod.last_issues() == {}
 
 
 @needs_vercmp
@@ -680,7 +890,7 @@ def test_main_retries_only_network_errors(mod, env, run):
 @needs_vercmp
 def test_main_kernel_list_unreachable_leaves_no_unlisted_mark(mod, env, run):
     tmp, net = env
-    net.answers[TRACKER_URL] = b"[]"
+    net.answers[TRACKER_URL] = json.dumps(TRACKER).encode()
     result = run()
     assert result["error"] is None
     assert net.calls.count(kernel_url(RELEASE)) == mod.NETWORK_TRIES

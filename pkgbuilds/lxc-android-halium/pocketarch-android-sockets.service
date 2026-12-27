@@ -1,0 +1,49 @@
+[Unit]
+Description=The Android container's sockets for the programs of the phone
+# Android's init asks SELinux who may set a property, which this kernel runs without: the
+# container's sockets lie where only root enters, and this service gives the host what it needs of
+# them (pocketarch-android-sockets.c). Wanted by lxc-android-config.service and ready before it,
+# whose lxc-android-ready waits for /dev/socket/property_service
+DefaultDependencies=no
+After=systemd-tmpfiles-setup-dev.service
+Before=lxc-android-config.service sysinit.target
+Conflicts=shutdown.target
+Before=shutdown.target
+# Without it no sound HAL, no Wi-Fi and no power profile reaches Android's properties
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+ExecStart=/usr/lib/lxc-android-halium/pocketarch-android-sockets
+Restart=always
+RestartSec=1
+# A refused property has to reach the journal, which stores notice and above
+SyslogLevel=notice
+
+# Sandbox (doc/service-sandboxes.md): root, as only root sets every property; the kernel lets only
+# CAP_FOWNER link another user's socket (fs.protected_hardlinks). No option that mounts below /dev:
+# a hard link does not cross mounts
+CapabilityBoundingSet=CAP_FOWNER
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateIPC=yes
+PrivateNetwork=yes
+DevicePolicy=closed
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+UMask=0077

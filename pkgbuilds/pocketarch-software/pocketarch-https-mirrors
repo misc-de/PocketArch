@@ -1,0 +1,44 @@
+#!/bin/bash
+# Only https mirrors of Arch Linux ARM in pacman's mirrorlist. Images up to December 2026 had one
+# https mirror and three http ones behind it. ALARM's databases are unsigned: whoever is on the way
+# (the same Wi-Fi, a hotspot) could block the https mirror and hand out an old database over http,
+# and no update would arrive any more. The three http lines go, all of ALARM's mirrors with a valid
+# certificate take their place (the list of tools/lib.sh PHONE_MIRRORS, which images have).
+#
+# The mirrorlist is a file the owner may edit: every other line stays, also an http mirror of the
+# owner's choice. The install script therefore runs this once, on the update that brings it; without
+# one of the three lines nothing changes.
+#
+# Usage: pocketarch-https-mirrors (as root)
+#        POCKETARCH_MIRRORLIST overrides /etc/pacman.d/mirrorlist
+set -euo pipefail
+
+list=${POCKETARCH_MIRRORLIST:-/etc/pacman.d/mirrorlist}
+[[ -f $list ]] || exit 0
+# Given to awk through the environment: awk -v would take the backslashes out
+export HTTP='^[ \t]*Server[ \t]*=[ \t]*http://((de|eu)\.)?mirror\.archlinuxarm\.org/\$arch/\$repo/?[ \t]*$'
+grep -qE "${HTTP//\\t/$'\t'}" "$list" || exit 0
+
+tmp=$(mktemp "$(dirname "$list")/.mirrorlist.XXXXXX")
+trap 'rm -f "$tmp"' EXIT
+# The https mirrors come where the first of the old lines was (de3 or an http one), each once
+awk '
+	function host(line) { sub(/^[ \t]*Server[ \t]*=[ \t]*https:\/\//, "", line); sub(/\/.*/, "", line); return line }
+	BEGIN { n = split("de3 fl.us ca.us", name, " ") }
+	NR == FNR { if ($0 ~ /^[ \t]*Server[ \t]*=[ \t]*https:/) have[host($0)] = 1; next }
+	function add(  i, h) {
+		if (done++) return
+		for (i = 1; i <= n; i++) {
+			h = name[i] ".mirror.archlinuxarm.org"
+			if (!(h in have) || h == skip) print "Server = https://" h "/$arch/$repo"
+		}
+	}
+	$0 ~ ENVIRON["HTTP"] { add(); next }
+	/^[ \t]*Server[ \t]*=/ && host($0) == "de3.mirror.archlinuxarm.org" { skip = host($0); if (!done) { add(); next } }
+	{ print }' "$list" "$list" > "$tmp"
+chmod --reference="$list" "$tmp"
+chown --reference="$list" "$tmp"
+sync "$tmp"
+mv -f "$tmp" "$list"
+trap - EXIT
+echo "pocketarch-https-mirrors: $list: only https mirrors of Arch Linux ARM now"

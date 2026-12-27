@@ -3,8 +3,8 @@
 // (docs/PLAN-E2E-ANRUFE.md, "Speicher je Gegenstelle"): their Jami account and device, where the
 // key came from, whether it was verified, and when a number last stayed silent to an offer.
 //
-// A key is stored only after a TLS connection with exactly that device, never from an SMS alone
-// (the sender number of an SMS proves nothing), or when the person adds it by hand (a QR code of
+// A key is stored only after a TLS connection with exactly that device in a call its person agreed to
+// encrypt, never from an SMS alone (the sender number of an SMS proves nothing), or when the person adds it by hand (a QR code of
 // the other phone, or its text). A known number that comes with another account is never taken
 // on its own: the engine asks match() first and goes on only once the person accepted the new key
 // (replace(): the row keeps the new account, marked Changed, with the old one beside it, and any

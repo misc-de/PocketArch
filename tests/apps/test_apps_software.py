@@ -409,6 +409,7 @@ def test_check_repo_stamp_with_the_real_helper(mod, sw, monkeypatch):
     ({"result": "unreachable"}, "The update server did not hand out its signed state. Updates may be held back."),
     ({"result": "missing"}, "The update server gives no proof of how current its updates are."),
     ({"result": "http", "status": 500}, "The update server gives no proof of how current its updates are."),
+    ({"result": "unstamped"}, "The update server gives no proof of how current its updates are."),
     ({"result": "malformed"}, "The update server gives no proof of how current its updates are."),
     ({"result": "unsigned"}, "The update server's state is not signed by Plinius. Updates are not trustworthy."),
     ({"result": "channel", "got": "stable", "want": "beta"},
@@ -435,9 +436,18 @@ def test_every_verdict_of_the_helper_is_known(mod, sw):
         # from the check of the database that stamp_warning words
         if result == "noandroid" or result.startswith("android_"):
             continue
-        # Only the three results without a word of their own share the generic warning
+        # Only the four results without a word of their own share the generic warning
         assert (mod.stamp_warning({"result": result, "days": 31}) == generic) is (
-            result in ("missing", "http", "malformed")), result
+            result in ("missing", "http", "malformed", "unstamped")), result
+
+
+def test_the_app_and_plinius_pkg_agree_on_what_stops_an_upgrade(mod):
+    # plinius-pkg installs with exit code 0 and 2 of the helper only (test_apps_pkg_upgrade.py)
+    helper = load_script(STAMP_SCRIPT, "repo_stamp_for_software_2")
+    for result in helper.MESSAGES:
+        if result != "noandroid" and not result.startswith("android_"):
+            assert mod.stamp_stops_upgrade({"result": result}) is (helper.EXIT.get(result, 1) not in (0, 2)), result
+    assert mod.stamp_stops_upgrade(None) and mod.stamp_stops_upgrade({})
 
 
 @pytest.fixture
@@ -465,19 +475,19 @@ UPDATES = (0, [("glibc", "1", "2")], [])
 
 def test_check_all_failed_check_asks_for_no_stamp(mod, checks):
     checks["updates"] = [(1, [], [])]
-    assert mod.check_all() == (1, [], [], None)
+    assert mod.check_all() == (1, [], [], None, False)
     assert checks["asked"] == 0
 
 
 def test_check_all_good_stamp(mod, checks):
     checks.update(updates=[UPDATES], verdicts=[{"result": "ok"}])
-    assert mod.check_all() == (*UPDATES, None)
+    assert mod.check_all() == (*UPDATES, None, False)
     assert checks["slept"] == []
 
 
 def test_check_all_warning_without_a_second_round(mod, checks):
     checks.update(updates=[UPDATES], verdicts=[{"result": "replay"}])
-    assert mod.check_all()[3] == mod.stamp_warning({"result": "replay"})
+    assert mod.check_all()[3:] == (mod.stamp_warning({"result": "replay"}), True)
     assert (checks["found"], checks["asked"], checks["slept"]) == (1, 1, [])
 
 
@@ -485,7 +495,7 @@ def test_check_all_mismatch_fetches_both_again(mod, checks):
     # An upload switching database and stamp over: the second round sees both new
     second = (0, [("glibc", "1", "3")], [])
     checks.update(updates=[UPDATES, second], verdicts=[{"result": "mismatch"}, {"result": "ok"}])
-    assert mod.check_all() == (*second, None)
+    assert mod.check_all() == (*second, None, False)
     assert checks["slept"] == [mod.STAMP_RETRY_DELAY]
     checks.update(updates=[UPDATES, UPDATES], verdicts=[{"result": "mismatch"}, {"result": "mismatch"}])
     assert mod.check_all()[3] == mod.stamp_warning({"result": "mismatch"})
@@ -494,7 +504,7 @@ def test_check_all_mismatch_fetches_both_again(mod, checks):
 
 def test_check_all_mismatch_then_a_failed_check(mod, checks):
     checks.update(updates=[UPDATES, (1, [], [])], verdicts=[{"result": "mismatch"}])
-    assert mod.check_all() == (1, [], [], None)
+    assert mod.check_all() == (1, [], [], None, False)
     assert checks["asked"] == 1
 
 
@@ -642,6 +652,28 @@ def test_repo_warning_notified_once_per_text(mod, timer):
     timer["verdict"] = {"result": "unsigned"}
     mod.notify_updates()
     assert [b for _s, b in timer["sent"]] == [replay, unsigned, unsigned]
+
+
+@pytest.mark.parametrize("result", ["unreachable", "missing", "http", "replay", "mismatch"])
+def test_updates_are_announced_again_once_the_stamp_is_back(mod, timer, result):
+    # The person tapped the update and was told that the phone reports when it can be installed
+    timer["result"] = (0, [("glibc", "1", "2")], [])
+    mod.notify_updates()
+    assert [s for s, _b in timer["sent"]] == ["System update available"]
+    timer["verdict"] = {"result": result}
+    mod.notify_updates()
+    # Not an update that would be refused
+    assert [s for s, _b in timer["sent"]] == ["System update available", "Updates could not be verified"]
+    timer["verdict"] = {"result": "ok"}
+    mod.notify_updates()
+    assert [s for s, _b in timer["sent"]][2:] == ["System update available"]
+
+
+def test_flatpak_updates_are_announced_without_a_stamp(mod, timer):
+    timer["verdict"] = {"result": "missing"}
+    timer["result"] = (0, [("glibc", "1", "2")], [("org.a", "3", "flathub")])
+    mod.notify_updates()
+    assert timer["sent"][-1] == ("System update available", "1 package can be updated.")
 
 
 # --- The Updates tab of the app ----------------------------------------------------------------
@@ -1506,13 +1538,15 @@ def test_updates_json_on_the_command_line(program):
 def test_check_updates_on_the_command_line_tells_nothing_twice(program):
     run, state = program
     state.mkdir(parents=True)
-    # The timer already told about this update and this warning; no notification (and no bus
-    # that could show one) is needed
+    # The timer already told about this warning; no notification (and no bus that could show one)
+    # is needed. The update cannot be installed without the stamp (no helper here gives a
+    # verdict): it is forgotten, and announced once the stamp is in order
     (state / "notified").write_text("glibc 2.44-1")
     (state / "repo-warning").write_text("The update server gives no proof of how current its updates are.")
     r = run("--check-updates")
     assert r.returncode == 0, r.stderr
-    assert (state / "notified").read_text() == "glibc 2.44-1"
+    assert (state / "repo-warning").read_text() == "The update server gives no proof of how current its updates are."
+    assert not (state / "notified").exists()
 
 
 def test_update_check_runs_every_four_hours_and_catches_up():

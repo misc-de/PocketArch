@@ -571,6 +571,7 @@ elif [[ -n $android_img ]]; then
 fi
 
 msg "Installing ${packages[*]}"
+phone_mirrorlist > "$work/mirrorlist"
 ns_run '
 	lower=$1 work=$2 repo=$3 key=$4 android=$5 size=$6 out=$7 repo_url=$8 vendor_phone=$9 device_hostname=${10}
 	account=${11} firmware=${12} device=${13}; shift 13
@@ -585,7 +586,7 @@ ns_run '
 	drop_aur "$r/etc/pacman.conf"
 	trust_local_key "$r" "$work"
 	install_root "$r" /target "$@"
-	cp "$r/etc/pacman.d/mirrorlist" "$t/etc/pacman.d/mirrorlist"
+	install -m 644 "$work/mirrorlist" "$t/etc/pacman.d/mirrorlist"
 	# Our repo before the ALARM repos (rule 5), signed only (rule 6). The key comes from
 	# pocketarch-keyring; the device takes it into its keyring on the first start (image_first_boot).
 	if [[ -n $repo_url ]]; then

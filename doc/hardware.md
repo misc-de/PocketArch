@@ -53,6 +53,9 @@ the Plinius's own.
 - **Binder.** `/etc/gbinder.d/50-plinius.conf` sets `ApiLevel=34`, so libgbinder speaks Android 14's
   protocol. Transaction codes of the AIDL interfaces follow their frozen definitions (the n-th
   method has code n); each bridge names the version it uses.
+- **Sockets.** Only root reaches those of Android's services; programs outside get the property
+  service (filtered) and Android's log in `/dev/socket`
+  ([components.md](components.md#the-android-container-lxc-android-halium)).
 - **Device nodes.** The container's ueventd cannot set owners under Halium. `tools/ueventd2udev.py`
   turns the vendor's `ueventd.rc` into `70-plinius-android.rules`, with the Android IDs as host
   users `aid_<name>` (`plinius-android.sysusers`). Nodes that Android sets up in an init script
@@ -158,8 +161,13 @@ asks for the user's PIN. lpac gets the GSMA CI roots and the system's CAs, so it
   with the active modes, and no tag was ever found.
 - The adapter polls only while the display is on, as on Sailfish OS: `plinius-nfc-power` at the start
   of nfcd and the display hook `/usr/lib/plinius/display.d/50-nfc` set `Powered`.
-- Tags and cards are read; `pocketarch-nfc-lab` shows their NDEF, memory and APDUs. Card
-  emulation (NFC Type 4) is used by `pocketarch-cardshare` to hand out a contact card.
+- Tags and cards are read; `pocketarch-nfc-lab` shows their NDEF, memory and APDUs.
+- Every program may read what nfcd found on a tag, and read and write a memory tag (NFC Type 2).
+  Its lock, raw frames and APDUs are for root and the group `nfc-tags` (nfcd's D-Bus policy, patch
+  0001), so no app can speak with a FIDO key or a payment card held to the phone. Two users have
+  the group: `pocketarch-fido-nfc`, and `pocketarch-nfc-lab`, as which NFC Lab sends its commands
+  after an administrator's PIN, asked once per window. No person's account is in it.
+- Card emulation (NFC Type 4) is used by `pocketarch-cardshare` to hand out a contact card.
 - The controller has one user at a time. `nfc-hal-bridge` serves `INfc` to Android in the Waydroid
   container while NFC is off for Linux.
 
@@ -185,17 +193,19 @@ asks for the user's PIN. lpac gets the GSMA CI roots and the system's CAs, so it
   for the reply at full load until the controller's link timed out, and all of Bluetooth stopped.
   So PipeWire moves no SCO data there (`bluez5.hw-offload-sco`); it opens the link with the vendor
   data path (`bluez5.hw-offload-datapath = 1`), which needs the kernel's codec offload, switched
-  on by bluetoothd (`--kernel=…,a6695ace-…`, `ctwo-device`).
+  on by bluetoothd (`--kernel=a6695ace-…`, `ctwo-device`).
 - `mpris-proxy` runs in the session, so play, pause and next from a car or headset reach the players.
 
 ### LE Audio and Auracast
 
-The controller takes ISO data over HCI. bluetoothd runs with `-E` and the kernel's experimental ISO
-socket (`bluetooth-le-audio.conf`); the kernel sets the ISO broadcaster and sync receiver settings
-from the LE features and passes a Broadcast Code to LE Create BIG. `pocketarch-auracast`
-(`org.plinius.Auracast`) makes the phone an Auracast broadcast source through WirePlumber's
-`bap_bcast_source`: LC3, 24 kHz mono or 48 kHz stereo in one BIS (6.1 creates one BIS per BIG), a
-new 8-character password at every start unless set public, and an end after five minutes of silence.
+The controller takes ISO data over HCI. While audio is shared, and only then, bluetoothd runs with
+`-E` and the kernel's experimental ISO socket (`pocketarch-le-audio`), with every experimental
+plugin but `bap` left out; starting it ends the Bluetooth connections for a moment. The kernel sets
+the ISO broadcaster and sync receiver settings from the LE features and passes a Broadcast Code to
+LE Create BIG. `pocketarch-auracast` (`org.plinius.Auracast`) makes the phone an Auracast
+broadcast source through WirePlumber's `bap_bcast_source`: LC3, 24 kHz mono or 48 kHz stereo in one
+BIS (6.1 creates one BIS per BIG), a new 8-character password at every start unless set public, and
+an end after five minutes of silence.
 
 ## GPS
 
@@ -218,6 +228,9 @@ new 8-character password at every start unless set public, and an end after five
   system clock once NTP has set it. An hourly check gives the file again when the engine lost it (a
   modem restart). `ctwo-device` creates the directories `qcc-vendor` waits for, so xtra-daemon
   finds its service and is no longer started again every minute.
+- **Engine lock.** The Edge 50 Ultra's modem comes with its GNSS engine locked. `ctwo-gps-unlock`
+  gives the location HAL `GPS_LOCK = 4094`: open for the phone's own fixes, locked for those the
+  network asks for (SUPL, control plane), which would run past the location switch and the icon.
 - `pocketarch-geoclue` reports every location after the first to `GClueSimple`. The location switch
   is `org.gnome.system.location enabled`.
 - `furios-gps-contribute` sends Wi-Fi observations with a GPS fix to beaconDB, only when switched on.
@@ -351,8 +364,10 @@ Ultra's kernel (`CONFIG_LEDS_USER=y` in `ctwo-kernel`).
   MediaTek's compressed HyFBC (N12H), whatever `S_FMT` asks for.
 - The MDP turns HyFBC into NV12, through `libdpframework` in libhybris. Only `plinius-vdec-mdpd`
   (socket activated, its own user) may open `/dev/mtk_mdp` and `/dev/mdp_sync`; it converts between
-  two dma-bufs a client sends and checks their sizes itself. The decoder runs in the app (group
-  `video`).
+  two dma-bufs a client sends and checks their sizes itself. No client holds up the others: an
+  answer that does not fit into a client's socket at once, or a refused request, ends that
+  connection, and with all 16 places taken a new connection replaces the one idle the longest of the
+  program that holds the most (the plugin connects again then). The decoder runs in the app (group `video`).
 - The result is bit-exact against FFmpeg's software decoder.
 - The encoder `mtk-vcodec-enc` takes raw frames from dma-bufs of the `mtk_mm` heap. H.264 High up to
   level 5.1, H.265 Main only; up to 3840×2160. H.264 bit rates follow Android's camcorder profiles
@@ -702,6 +717,9 @@ is no reason to ask. The decisions are in `pogo-port.h`, tested by `test-pogo-po
   manual mode it cuts the charger off at the limit, so the phone would run from the battery.
   `ctwo-device` keeps Motorola's powershare HAL off and gives `tx_mode` to root
   (`halium-powershare.rc`). There is no fast charging switch.
+- Anyone may read the options; changing them needs root or polkit's `org.plinius.charge.set`,
+  which only the user of the active session has, without a question. Another account and a system
+  service cannot switch them.
 - `charge_counter` is derived from the percentage, no real coulomb counter
   ([standby.md](standby.md#battery-readings)).
 - Android in Waydroid reads the battery through `health-hal-bridge`, which passes `IHealth` calls to
@@ -748,9 +766,11 @@ Motorola's thermal-engine then throttles from 45 °C (CPU) and 48 °C (GPU) on t
 
 Apps may hold a profile while they need it, as with power-profiles-daemon: the benchmark app holds
 Performance while it measures. A held Power Saver wins over a held Performance; a hold ends when its
-app releases it or leaves the bus, or when the user picks a profile. Only the user's pick is kept
-across restarts. When the service stops, the properties go back to the vendor's defaults; when the
-container restarts, they are set again.
+app releases it or leaves the bus, or when the user picks a profile. An app has at most four holds
+and all apps together at most 32; picking a profile and holding one are allowed to the active
+session (polkit), asked without stopping the service. Changes of the holds are announced together,
+at most ten times a second. Only the user's pick is kept across restarts. When the service stops,
+the properties go back to the vendor's defaults; when the container restarts, they are set again.
 
 The vendor's init scripts pin CPU and memory clocks to their maximum until `sys.boot_completed`;
 `lxc-android-halium` sets that property once the display manager runs.

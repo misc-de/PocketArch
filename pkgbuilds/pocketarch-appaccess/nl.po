@@ -110,3 +110,23 @@ msgstr "%s probeerde het verzoek %s naar je mobiele netwerk te sturen terwijl de
 #, c-format
 msgid "%s tried to call %s while the phone was locked."
 msgstr "%s probeerde %s te bellen terwijl de telefoon vergrendeld was."
+
+#. TRANSLATORS: %s is an entry of the list Settings > Security > Access Control
+#: plinius-appaccess-agent.c
+#, c-format
+msgid "SMS, calls and other access of apps are refused, because Access Control is not on for “%s”. Turn it on in Settings › Security › Access Control, then restart the phone."
+msgstr "Sms'en, oproepen en andere toegang van apps worden geweigerd, omdat de toegangscontrole niet aan staat voor ‘%s’. Zet deze aan in Instellingen › Beveiliging › Toegangscontrole en start de telefoon opnieuw op."
+
+#: plinius-appaccess-agent.c
+msgid "Apps Cannot Ask"
+msgstr "Apps kunnen niets vragen"
+
+#. TRANSLATORS: the entry of Phosh in the list Settings > Security > Access Control
+#: plinius-appaccess-agent.c
+msgid "Phone Shell"
+msgstr "Telefooninterface"
+
+#. TRANSLATORS: the entry of this program in the list Settings > Security > Access Control
+#: plinius-appaccess-agent.c
+msgid "Questions from Apps"
+msgstr "Vragen van apps"

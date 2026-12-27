@@ -22,7 +22,8 @@ XML = f"""<node><interface name="{IFACE}">
  <property name="Code" type="s" access="read"/><property name="Quality" type="s" access="read"/>
 </interface></node>"""
 DESCRIPTION = ("Everyone nearby with an Auracast receiver can listen to what the phone plays. "
-               "Sharing ends after five minutes without sound and when Bluetooth goes off.")
+               "Sharing ends after five minutes without sound and when Bluetooth goes off. "
+               "Bluetooth devices disconnect for a moment when it starts.")
 
 GLUE = r'''
 #include "gcc_driver.h"

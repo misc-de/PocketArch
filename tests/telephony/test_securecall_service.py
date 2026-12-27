@@ -2,7 +2,9 @@
 # the test plays oFono (modems, SIM, the DatagramManager of ofono-sailfish 0004, SendDataMessage)
 # and ModemManager as ofono2mm shows it (modems with their oFono path as Device, Voice, calls).
 # libjami, the numbers and the address book are stand-ins (c/securecall_fake_platform.cpp): libjami
-# prints what the service asks of it and takes its events from stdin.
+# prints what the service asks of it and takes its events from stdin. Who calls the service is a
+# stand-in too: the test calls as GNOME Calls and as Settings, each from a connection of its own
+# (how the real ones are known: test_securecall_callers.py).
 
 import os
 import queue
@@ -35,6 +37,9 @@ T = 1797675961
 MOBILE = "+4915550100"       # the fake numbers: +491… is mobile
 FIXED = "+4930555010"
 IMSI = "001010123456789"     # a test network's IMSI
+KEY = f"pocketarch-key:1/{A_ACCOUNT}/{A_DEVICE}"
+# What GNOME Calls may do; everything else, the properties too, is for Settings
+PHONE = {"Answer", "Encrypt", "Hangup", "GetCall", "AcceptKey", "Compare", "Confirm", "GetSymbols"}
 
 OFONO_XML = """<node>
  <interface name="org.ofono.Manager">
@@ -82,6 +87,12 @@ def program(tmp_path_factory):
 def offer(nonce=NONCE, time_=T, account=A_ACCOUNT, device=A_DEVICE, type_=1, flags=0):
     return (b"PA" + bytes([1, type_]) + bytes.fromhex(nonce) + time_.to_bytes(4, "big")
             + bytes.fromhex(account) + bytes.fromhex(device) + bytes([flags]))
+
+
+def connect(bus):
+    return Gio.DBusConnection.new_for_address_sync(
+        bus.address, Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT |
+        Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION, None, None)
 
 
 class World:
@@ -217,18 +228,23 @@ class Service:
 
     def started(self):
         self.pump(lambda: self.bus.owned(NAME))
+        self.phone, self.settings = connect(self.bus), connect(self.bus)
+        self.send(f"caller {self.phone.get_unique_name()} phone", 0)
+        self.send(f"caller {self.settings.get_unique_name()} settings", 0)
         self.settle()
         return self
 
-    def send(self, line):
+    def send(self, line, settle=0.1):
         self.proc.stdin.write(line + "\n")
         self.proc.stdin.flush()
         cmd = line.split()[0]
         self.pump(lambda: f"done {cmd}" in self.lines)
         self.lines.remove(f"done {cmd}")
-        self.settle(0.1)
+        self.settle(settle)
 
-    def call(self, method, args=None, sig=None):
+    def call(self, method, args=None, conn=None, iface=NAME):
+        """A call as the program that may make it, or over @conn."""
+        conn = conn or (self.phone if method in PHONE else self.settings)
         result = []
 
         def done(conn, res):
@@ -237,8 +253,7 @@ class Service:
             except GLib.Error as e:
                 result.append(e)
 
-        self.bus.conn.call(NAME, PATH, NAME, method, args, None, Gio.DBusCallFlags.NONE, 10000,
-                           None, done)
+        conn.call(NAME, PATH, iface, method, args, None, Gio.DBusCallFlags.NONE, 10000, None, done)
         self.pump(lambda: result)
         if isinstance(result[0], GLib.Error):
             raise result[0]
@@ -247,11 +262,10 @@ class Service:
 
     def prop(self, name, value=None):
         if value is None:
-            return self.bus.call(NAME, PATH, "org.freedesktop.DBus.Properties", "Get",
-                                 GLib.Variant("(ss)", (NAME, name)))[0]
-        self.bus.call(NAME, PATH, "org.freedesktop.DBus.Properties", "Set",
-                      GLib.Variant("(ssv)", (NAME, name, value)))
-        self.settle(0.1)
+            return self.call("Get", GLib.Variant("(ss)", (NAME, name)),
+                             iface="org.freedesktop.DBus.Properties")[0]
+        self.call("Set", GLib.Variant("(ssv)", (NAME, name, value)),
+                  iface="org.freedesktop.DBus.Properties")
 
     def receive(self, data, sender=MOBILE, conn=None):
         conn = conn or self.bus.conn
@@ -335,7 +349,7 @@ def test_first_start_makes_the_identity_once(service, tmp_path):
                                       f"{ME_ACCOUNT} {'zz' * 32}"])
 def test_without_an_identity_the_service_ends(program, world, tmp_path, identity):
     s = Service(program, world.bus, world, tmp_path / "data", identity=identity)
-    assert s.proc.wait(timeout=10) == 1
+    assert s.proc.wait(timeout=10) == 69    # the unit does not start it again after this one
     assert "no Jami identity" in s.proc.stderr.read()
     assert not (tmp_path / "data" / "identity").exists()
 
@@ -563,9 +577,12 @@ def test_a_sim_that_cannot_be_read_is_asked_again(service, world):
 
 # ----- offers coming in -----
 
-def listening(service):
-    s = service()
+def listening(service, met=False, **env):
+    """The SIM's switch is on; met: the key of the number is stored since an earlier call."""
+    s = service(**env)
     s.call("SetSim", GLib.Variant("(sbb)", ("/ril_0", True, False)))
+    if met:
+        s.call("AddKey", GLib.Variant("(ssb)", (MOBILE, KEY, False)))
     return s
 
 
@@ -574,10 +591,15 @@ def test_an_offer_and_its_call_as_callee(service, world):
     # The network gives the sender nationally, ModemManager internationally: one number
     assert s.receive(offer(), sender="015550100") == "ok"
     world.add_call(CALL, MOBILE, 1, 3)
-    s.pump(lambda: world.notes)
-    assert world.notes == [("offer-for-call", CALL)]
-    assert s.jami() == ["jami create", "jami start hidden"]
+    s.pump(lambda: s.jami() == ["jami create", "jami start hidden"])
+    # An unknown key: answering answers the mobile call, the offer shows once it is up
+    assert world.notes == []
     s.call("Answer", GLib.Variant("(o)", (CALL,)))
+    assert world.calls_of("Accept") == [("Accept", CALL, ())]
+    world.state(CALL, 4, 3)
+    s.pump(lambda: world.notes == [("offer-for-call", CALL)])
+    assert s.call("GetPeers") == ([],)
+    assert s.call("Encrypt", GLib.Variant("(ob)", (CALL, True))) == (True,)
     assert s.jami()[-1] == f"jami call {A_ACCOUNT} {A_DEVICE} {NONCE} relay"
     s.send(f"connected j1 {A_ACCOUNT} {A_DEVICE}")
     assert world.notes[-2:] == [("connecting", CALL), ("replaced", CALL)]
@@ -596,7 +618,7 @@ def test_an_offer_and_its_call_as_callee(service, world):
 
 def test_calls_learns_kind_and_latest_note_of_a_call(service, world):
     # Calls may meet a call after its first note: GetCall tells it what it missed
-    s = listening(service)
+    s = listening(service, met=True)
     get = lambda: s.call("GetCall", GLib.Variant("(o)", (CALL,)))
     assert get() == ("none", "")
     s.receive(offer())
@@ -628,7 +650,7 @@ def test_calls_learns_that_a_landline_cannot_be_encrypted(service, world):
 
 
 def test_answering_in_calls_takes_the_offer(service, world):
-    s = listening(service)
+    s = listening(service, met=True)
     s.receive(offer())
     world.add_call(CALL, MOBILE, 1, 3)
     s.settle()
@@ -641,7 +663,7 @@ def test_answering_in_calls_takes_the_offer(service, world):
 
 
 def test_answered_through_the_service_without_jami_answers_the_mobile_call(service, world):
-    s = listening(service)
+    s = listening(service, met=True)
     s.receive(offer())
     world.add_call(CALL, MOBILE, 1, 3)
     s.settle()
@@ -653,9 +675,7 @@ def test_answered_through_the_service_without_jami_answers_the_mobile_call(servi
 
 def test_only_ofono_hands_over_sms(service, world):
     s = listening(service)
-    stranger = Gio.DBusConnection.new_for_address_sync(
-        world.bus.address, Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT |
-        Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION, None, None)
+    stranger = connect(world.bus)
     assert s.receive(offer(), conn=stranger) == "org.freedesktop.DBus.Error.AccessDenied"
     world.add_call(CALL, MOBILE, 1, 3)
     s.settle()
@@ -677,6 +697,23 @@ def test_refused_offers_are_counted_once_a_minute(service):
     for _ in range(60):
         s.send("advance 1")
     assert any("1 offer SMS refused" in l for l in warnings(s))
+
+
+def test_a_slow_address_book_keeps_nothing_waiting(service, world):
+    # No answer of the address book when the person answers: the service goes on answering Calls,
+    # the encrypted call is set up at once and has its five seconds
+    s = listening(service, met=True, SECURECALL_FAKE_SLOW_BOOK="1")
+    s.receive(offer())
+    world.add_call(CALL, MOBILE, 1, 3)
+    s.pump(lambda: world.notes == [("offer-for-call", CALL)])
+    s.call("Answer", GLib.Variant("(o)", (CALL,)))
+    assert s.jami()[-1] == f"jami call {A_ACCOUNT} {A_DEVICE} {NONCE} relay"
+    assert s.call("GetCall", GLib.Variant("(o)", (CALL,))) == ("mobile", "connecting")
+    s.send("advance 4")
+    assert s.lines.count(f"book asked {MOBILE}") == 1
+    s.send(f"book {MOBILE} yes")
+    s.send(f"connected j1 {A_ACCOUNT} {A_DEVICE}")
+    assert world.notes[-1] == ("replaced", CALL)
 
 
 # ----- offers going out -----
@@ -704,6 +741,26 @@ def test_contacts_get_no_relay_flag(service, world):
     world.add_call(CALL, MOBILE, 2, 1)
     s.pump(lambda: world.calls_of("SendDataMessage"))
     assert bytes(world.calls_of("SendDataMessage")[0][2][1])[76] == 0
+
+
+def test_the_offer_goes_out_with_the_address_books_answer(service, world):
+    s = listening(service, SECURECALL_FAKE_SLOW_BOOK="1")
+    world.add_call(CALL, MOBILE, 2, 1)
+    s.pump(lambda: f"book asked {MOBILE}" in s.lines)
+    s.settle()
+    assert world.calls_of("SendDataMessage") == []
+    s.send(f"book {MOBILE} yes")
+    s.pump(lambda: world.calls_of("SendDataMessage"))
+    assert bytes(world.calls_of("SendDataMessage")[0][2][1])[76] == 0
+
+
+def test_a_call_sends_three_offers_at_most(service, world):
+    s = service()
+    world.add_call(CALL, MOBILE, 2, 4)
+    s.settle()
+    done = [s.call("Encrypt", GLib.Variant("(ob)", (CALL, on))) for _ in range(5) for on in (True, False)]
+    assert done[::2] == [(True,)] * 3 + [(False,)] * 2
+    assert len(world.calls_of("SendDataMessage")) == 3
 
 
 def test_encrypt_in_a_call_without_the_switch(service, world):
@@ -748,7 +805,7 @@ def test_failing_sms_and_hangup_are_reported(service, world):
 # ----- the mobile calls as ModemManager tells them -----
 
 def test_a_change_before_the_properties_counts(service, world):
-    s = listening(service)
+    s = listening(service, met=True)
     s.receive(offer())
     # Answered before the service had read the call: it is active, not ringing
     world.add_call(CALL, MOBILE, 1, 3)
@@ -906,7 +963,7 @@ def test_a_changed_key_is_told(service, world):
 
 
 def test_the_mobile_call_gone_and_no_jami_call_failed(service, world):
-    s = listening(service)
+    s = listening(service, met=True)
     s.receive(offer())
     world.add_call(CALL, MOBILE, 1, 3)
     s.settle()
@@ -952,7 +1009,7 @@ def test_a_key_by_hand_that_is_refused(service, world, number, key, error):
 
 
 def encrypted_call(service, world):
-    s = listening(service)
+    s = listening(service, met=True)
     s.receive(offer())
     world.add_call(CALL, MOBILE, 1, 3)
     s.pump(lambda: world.notes)
@@ -1007,6 +1064,108 @@ def test_a_changed_key_or_a_mismatch_through_the_bus(service, world):
     assert s.call("GetPeers")[0][0]["trust"] == "untrusted"
 
 
+# ----- who calls -----
+
+CALLS = {
+    "Answer": ("(o)", (CALL,)), "Encrypt": ("(ob)", (CALL, True)), "Hangup": ("(o)", (CALL,)),
+    "GetCall": ("(o)", (CALL,)), "AcceptKey": ("(o)", (CALL,)), "Compare": ("(o)", (CALL,)),
+    "Confirm": ("(ob)", (CALL, True)), "GetSymbols": ("(o)", (CALL,)),
+    "AddKey": ("(ssb)", (MOBILE, f"pocketarch-key:1/{'cc' * 20}/{A_DEVICE}", True)),
+    "GetSim": ("(s)", ("/ril_0",)), "SetSim": ("(sbb)", ("/ril_0", False, True)), "GetPeers": None,
+    "Verify": ("(s)", (MOBILE,)), "Distrust": ("(s)", (MOBILE,)), "Forget": ("(s)", (MOBILE,)),
+}
+PROPERTIES = "org.freedesktop.DBus.Properties"
+
+
+def test_every_method_is_listed_here():
+    text = (SRC / "service.cpp").read_text()
+    api = text[text.index('kApi = R"('):text.index(')";')]
+    assert set(re.findall(r'<method name="(\w+)"', api)) == set(CALLS)
+    phone = re.search(r"kPhoneMethods\[\] = \{(.*?)\}", text, re.S).group(1)
+    assert set(re.findall(r'"(\w+)"', phone)) == PHONE
+
+
+def test_only_phone_and_settings_each_their_part(service, world, tmp_path):
+    s = listening(service, met=True)
+    world.add_call(CALL, MOBILE, 1, 4)
+    s.settle()
+    before = (s.call("GetPeers"), s.call("GetSim", GLib.Variant("(s)", ("/ril_0",))))
+    ini = (tmp_path / "data" / "settings.ini").read_text()
+    stranger = connect(world.bus)
+
+    def refused(conn, method, args, iface=NAME):
+        with pytest.raises(GLib.Error) as e:
+            s.call(method, args, conn=conn, iface=iface)
+        # Not one of the refusals of the method itself, and no number in it
+        assert remote_error(e.value) == f"{NAME}.Error.NotAllowed", method
+        assert MOBILE not in e.value.message
+
+    for method, args in CALLS.items():
+        args = GLib.Variant(*args) if args else None
+        wrong = s.settings if method in PHONE else s.phone
+        for conn in (stranger, wrong):
+            refused(conn, method, args)
+    for conn in (stranger, s.phone):
+        for name in ("MyKey", "Listening", "ReceiveOff", "HideIp"):
+            refused(conn, "Get", GLib.Variant("(ss)", (NAME, name)), PROPERTIES)
+        refused(conn, "GetAll", GLib.Variant("(s)", (NAME,)), PROPERTIES)
+        for name in ("ReceiveOff", "HideIp"):
+            refused(conn, "Set", GLib.Variant("(ssv)", (NAME, name, GLib.Variant("b", False))), PROPERTIES)
+    # Nothing happened for any of them
+    assert world.calls_of("SendDataMessage") == [] and world.calls_of("Accept") == []
+    assert world.notes == []
+    assert (s.call("GetPeers"), s.call("GetSim", GLib.Variant("(s)", ("/ril_0",)))) == before
+    assert (tmp_path / "data" / "settings.ini").read_text() == ini
+    stranger.close_sync(None)
+
+
+def test_phone_without_its_label_only_hangs_up(service, world):
+    """Its profile on Learning or Off: the end of a call in Phone ends the encrypted one too, or it
+    would go on unseen; nothing else is done for it."""
+    s = encrypted_call(service, world)
+    phone = connect(world.bus)
+    s.send(f"caller {phone.get_unique_name()} file")
+    before, notes = s.call("GetPeers"), list(world.notes)
+    for method, args in CALLS.items():
+        if method == "Hangup":
+            continue
+        with pytest.raises(GLib.Error) as e:
+            s.call(method, GLib.Variant(*args) if args else None, conn=phone)
+        assert remote_error(e.value) == f"{NAME}.Error.NotAllowed", method
+    # Settings' part has nothing named Hangup, the properties are none of Phone's either
+    with pytest.raises(GLib.Error) as e:
+        s.call("GetAll", GLib.Variant("(s)", (NAME,)), conn=phone, iface=PROPERTIES)
+    assert remote_error(e.value) == f"{NAME}.Error.NotAllowed"
+    assert s.call("GetPeers") == before and world.notes == notes
+    assert s.call("Hangup", GLib.Variant("(o)", (CALL,)), conn=phone) == (True,)
+    assert s.jami()[-1].startswith("jami hangup ")
+    phone.close_sync(None)
+
+
+def test_settings_reads_all_properties_at_once(service):
+    s = service()
+    assert s.call("GetAll", GLib.Variant("(s)", (NAME,)), iface=PROPERTIES) == ({
+        "MyKey": f"pocketarch-key:1/{ME_ACCOUNT}/{ME_DEVICE}", "Listening": False,
+        "ReceiveOff": False, "HideIp": True},)
+    # A property that is not to be written, a type that is not its own: refused before anything
+    for name, value in (("MyKey", GLib.Variant("s", "x")), ("HideIp", GLib.Variant("s", "x"))):
+        with pytest.raises(GLib.Error):
+            s.prop(name, value)
+    assert s.prop("HideIp") is True
+
+
+def test_a_call_waits_until_its_caller_is_known(service, world):
+    s = service(SECURECALL_FAKE_SLOW_CALLERS="1")
+    result = []
+    s.settings.call(NAME, PATH, NAME, "GetPeers", None, None, Gio.DBusCallFlags.NONE, 10000, None,
+                    lambda c, res: result.append(c.call_finish(res).unpack()))
+    s.settle(0.3)
+    assert result == []
+    s.send("answer callers")
+    s.pump(lambda: result)
+    assert result == [([],)]
+
+
 # ----- the package -----
 
 def pkgbuild_sources():
@@ -1040,6 +1199,17 @@ def test_unit_bus_name_and_activation_agree():
     assert pkgbuild.count("-ljami") == 1 and "-o pocketarch-securecall-jami jami-helper.cpp" in pkgbuild
 
 
+def test_the_unit_gives_up_when_starting_does_not_help():
+    lines = (SRC / "pocketarch-securecall.service").read_text().splitlines()
+    service = lines.index("[Service]")
+    # In [Unit]; the window is longer than five starts that each run libjami for a minute
+    assert "StartLimitIntervalSec=15min" in lines[:service] and "StartLimitBurst=5" in lines[:service]
+    assert "constexpr int kCreateWait = 60;" in (SRC / "jami-helper.cpp").read_text()
+    assert "RestartSec=10" in lines and 5 * (60 + 10) < 15 * 60
+    code = re.search(r"kNoIdentity = (\d+);", (SRC / "main.cpp").read_text()).group(1)
+    assert f"RestartPreventExitStatus={code}" in lines[service:]
+
+
 def test_the_label_ofono_trusts_is_the_programs_profile():
     profile = (PKG / "pocketarch-apparmor" / "plinius.securecall").read_text()
     assert "profile plinius.securecall /usr/lib/pocketarch-securecall/pocketarch-securecall " in profile
@@ -1060,7 +1230,7 @@ def test_the_label_ofono_trusts_is_the_programs_profile():
     assert " securecall " in apparmor[apparmor.index("_profiles=("):]
     assert "plinius.securecall" in (PKG / "pocketarch-apparmor" / "expected").read_text().split()
     policy = next((PKG / "ofono-sailfish").glob("0005-*.patch")).read_text()
-    grants = re.findall(r'\{ "([\w.]+)", "(\w+)",\s*\+?\s*"([\w.]+)" \}', policy)
+    grants = re.findall(r'\{ "([\w.]+)", "(\w+)",\s*\+?\s*"([\w.]+)"', policy)
     assert {(i, m) for i, m, label in grants if label == "plinius.securecall"} == {
         ("org.ofono.MessageManager", "SendDataMessage"),
         ("org.pocketarch.ofono.DatagramManager", "RegisterAgent"),

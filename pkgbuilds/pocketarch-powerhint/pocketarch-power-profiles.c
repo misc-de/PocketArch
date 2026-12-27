@@ -17,7 +17,13 @@
 // Holds as in power-profiles-daemon: an app may ask for Performance or Power Saver while it needs it
 // (the benchmark app while it measures, gsd-power at low battery). Power Saver wins over
 // Performance; a hold ends with ReleaseProfile, when its app leaves the bus, or when the user picks
-// a profile. Only the profile the user picked is kept across restarts.
+// a profile. Only the profile the user picked is kept across restarts. A caller has at most
+// MAX_HOLDS_PER_CALLER holds and all together at most MAX_HOLDS (those waiting for polkit count),
+// so no app can grow the service or the hold list without end; a hold's reason and app name are cut
+// at MAX_TEXT characters, and changes of the list are announced together, HOLDS_SIGNAL_MS after the
+// first, not one by one. The active profile is announced at once.
+//
+// polkit and the bus are asked without blocking: the service goes on answering while a check runs.
 //
 // While Performance is active, PerformanceDegraded says whether the phone holds its processor below
 // the top clock all the same: a cpufreq policy whose scaling_max_freq is below cpuinfo_max_freq is
@@ -62,6 +68,19 @@
 #ifndef DEGRADED_S
 #define DEGRADED_S 5
 #endif
+#ifndef MAX_HOLDS_PER_CALLER
+#define MAX_HOLDS_PER_CALLER 4
+#endif
+#ifndef MAX_HOLDS
+#define MAX_HOLDS 32
+#endif
+/* Of a hold's reason and app name; both go to everyone with each change of the holds */
+#define MAX_TEXT 200
+#ifndef HOLDS_SIGNAL_MS
+#define HOLDS_SIGNAL_MS 100
+#endif
+/* How long an answer of the bus or polkit may take */
+#define CALL_TIMEOUT_MS 5000
 
 enum { SAVER, BALANCED, PERFORMANCE, N_PROFILES };
 static const char *const PROFILE_NAMES[N_PROFILES] = {"power-saver", "balanced", "performance"};
@@ -74,6 +93,15 @@ typedef struct {
 	char *sender;
 	guint watch;
 } Hold;
+
+/* A HoldProfile or a Set of ActiveProfile waiting for polkit */
+typedef struct {
+	GDBusMethodInvocation *invocation;
+	int profile;
+	char *reason;
+	char *app_id;
+	char *sender;
+} Request;
 
 static const char introspection[] =
 	"<node>"
@@ -115,6 +143,10 @@ static struct {
 	/* The profile whose properties are set; -1: none yet, or the container started anew */
 	int applied;
 	GList *holds;
+	/* A change of the holds waits to be announced */
+	guint holds_signal;
+	/* HoldProfile and Set calls waiting for polkit (Request) */
+	GList *pending;
 	guint next_cookie;
 	guint retry;
 	GFileMonitor *monitor;
@@ -356,21 +388,31 @@ static GVariant *holds_variant(void)
 	return g_variant_builder_end(&holds);
 }
 
-static void emit_changed(gboolean active, gboolean holds)
+static void emit_property(const char *name, GVariant *value)
 {
 	GVariantBuilder changed;
 
-	if (!self.bus || !(active || holds))
-		return;
 	g_variant_builder_init(&changed, G_VARIANT_TYPE("a{sv}"));
-	if (active)
-		g_variant_builder_add(&changed, "{sv}", "ActiveProfile",
-				      g_variant_new_string(PROFILE_NAMES[self.active]));
-	if (holds)
-		g_variant_builder_add(&changed, "{sv}", "ActiveProfileHolds", holds_variant());
+	g_variant_builder_add(&changed, "{sv}", name, value);
 	g_dbus_connection_emit_signal(self.bus, NULL, OBJECT_PATH, "org.freedesktop.DBus.Properties",
 				      "PropertiesChanged", g_variant_new("(sa{sv}as)", INTERFACE, &changed, NULL),
 				      NULL);
+}
+
+static gboolean on_holds_signal(gpointer user_data)
+{
+	self.holds_signal = 0;
+	if (self.bus)
+		emit_property("ActiveProfileHolds", holds_variant());
+	return G_SOURCE_REMOVE;
+}
+
+static void emit_changed(gboolean active, gboolean holds)
+{
+	if (self.bus && active)
+		emit_property("ActiveProfile", g_variant_new_string(PROFILE_NAMES[self.active]));
+	if (holds && !self.holds_signal)
+		self.holds_signal = g_timeout_add(HOLDS_SIGNAL_MS, on_holds_signal, NULL);
 }
 
 /* ---- Throttling ---- */
@@ -408,19 +450,12 @@ static gboolean cpu_held_down(void)
 
 static void set_degraded(const char *degraded)
 {
-	GVariantBuilder changed;
-
 	if (!strcmp(degraded, self.degraded))
 		return;
 	self.degraded = degraded;
 	g_message("Performance %s", *degraded ? "held down by the phone's temperature" : "at full clock again");
-	if (!self.bus)
-		return;
-	g_variant_builder_init(&changed, G_VARIANT_TYPE("a{sv}"));
-	g_variant_builder_add(&changed, "{sv}", "PerformanceDegraded", g_variant_new_string(degraded));
-	g_dbus_connection_emit_signal(self.bus, NULL, OBJECT_PATH, "org.freedesktop.DBus.Properties",
-				      "PropertiesChanged", g_variant_new("(sa{sv}as)", INTERFACE, &changed, NULL),
-				      NULL);
+	if (self.bus)
+		emit_property("PerformanceDegraded", g_variant_new_string(degraded));
 }
 
 static gboolean on_degraded_check(gpointer user_data)
@@ -491,42 +526,89 @@ static void on_holder_vanished(GDBusConnection *bus, const char *name, gpointer 
 
 /* ---- D-Bus ---- */
 
-/* The caller's uid; G_MAXUINT when the bus does not say */
-static guint caller_uid(GDBusConnection *bus, const char *sender)
+/* root may; everyone else as polkit says, without asking (allowed in the active session). Both
+ * questions go out without waiting; done() gets the answer later from the main loop. */
+typedef void (*AuthDone)(gboolean allowed, Request *request);
+
+typedef struct {
+	GDBusConnection *bus;
+	const char *action;
+	AuthDone done;
+	Request *request;
+} Auth;
+
+static void auth_end(Auth *a, gboolean allowed)
 {
-	g_autoptr(GVariant) reply = g_dbus_connection_call_sync(
-		bus, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "GetConnectionUnixUser",
-		g_variant_new("(s)", sender), G_VARIANT_TYPE("(u)"), G_DBUS_CALL_FLAGS_NONE, 5000, NULL, NULL);
+	a->done(allowed, a->request);
+	g_object_unref(a->bus);
+	g_free(a);
+}
+
+static void on_polkit_answer(GObject *source, GAsyncResult *result, gpointer data)
+{
+	Auth *a = data;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GVariant) reply = g_dbus_connection_call_finish(G_DBUS_CONNECTION(source), result, &error);
+	gboolean yes = FALSE, challenge = FALSE;
+
+	if (reply)
+		g_variant_get(reply, "((bb@a{ss}))", &yes, &challenge, NULL);
+	else
+		g_warning("polkit: %s", error->message);
+	auth_end(a, yes);
+}
+
+static void on_caller_uid(GObject *source, GAsyncResult *result, gpointer data)
+{
+	Auth *a = data;
+	g_autoptr(GVariant) reply = g_dbus_connection_call_finish(G_DBUS_CONNECTION(source), result, NULL);
+	GVariantBuilder subject;
 	guint uid = G_MAXUINT;
 
 	if (reply)
 		g_variant_get(reply, "(u)", &uid);
-	return uid;
+	if (uid == 0) {
+		auth_end(a, TRUE);
+		return;
+	}
+	g_variant_builder_init(&subject, G_VARIANT_TYPE("a{sv}"));
+	g_variant_builder_add(&subject, "{sv}", "name", g_variant_new_string(a->request->sender));
+	g_dbus_connection_call(a->bus, "org.freedesktop.PolicyKit1", "/org/freedesktop/PolicyKit1/Authority",
+			       "org.freedesktop.PolicyKit1.Authority", "CheckAuthorization",
+			       g_variant_new("((sa{sv})sa{ss}us)", "system-bus-name", &subject, a->action, NULL, 0, ""),
+			       G_VARIANT_TYPE("((bba{ss}))"), G_DBUS_CALL_FLAGS_NONE, CALL_TIMEOUT_MS, NULL,
+			       on_polkit_answer, a);
 }
 
-/* root may; everyone else as polkit says, without asking (allowed in the active session) */
-static gboolean authorized(GDBusConnection *bus, const char *sender, const char *action)
+static void authorize(GDBusConnection *bus, const char *action, Request *request, AuthDone done)
 {
-	g_autoptr(GVariant) reply = NULL;
-	g_autoptr(GError) error = NULL;
-	GVariantBuilder subject;
-	gboolean yes = FALSE, challenge = FALSE;
+	Auth *a = g_new0(Auth, 1);
 
-	if (caller_uid(bus, sender) == 0)
-		return TRUE;
-	g_variant_builder_init(&subject, G_VARIANT_TYPE("a{sv}"));
-	g_variant_builder_add(&subject, "{sv}", "name", g_variant_new_string(sender));
-	reply = g_dbus_connection_call_sync(bus, "org.freedesktop.PolicyKit1", "/org/freedesktop/PolicyKit1/Authority",
-					    "org.freedesktop.PolicyKit1.Authority", "CheckAuthorization",
-					    g_variant_new("((sa{sv})sa{ss}us)", "system-bus-name", &subject, action, NULL,
-							  0, ""),
-					    G_VARIANT_TYPE("((bba{ss}))"), G_DBUS_CALL_FLAGS_NONE, 5000, NULL, &error);
-	if (!reply) {
-		g_warning("polkit: %s", error->message);
-		return FALSE;
-	}
-	g_variant_get(reply, "((bb@a{ss}))", &yes, &challenge, NULL);
-	return yes;
+	a->bus = g_object_ref(bus);
+	a->action = action;
+	a->done = done;
+	a->request = request;
+	g_dbus_connection_call(bus, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+			       "GetConnectionUnixUser", g_variant_new("(s)", request->sender), G_VARIANT_TYPE("(u)"),
+			       G_DBUS_CALL_FLAGS_NONE, CALL_TIMEOUT_MS, NULL, on_caller_uid, a);
+}
+
+static Request *request_new(GDBusMethodInvocation *invocation, const char *sender, int profile)
+{
+	Request *r = g_new0(Request, 1);
+
+	r->invocation = invocation;
+	r->sender = g_strdup(sender);
+	r->profile = profile;
+	return r;
+}
+
+static void request_free(Request *r)
+{
+	g_free(r->reason);
+	g_free(r->app_id);
+	g_free(r->sender);
+	g_free(r);
 }
 
 static GVariant *profiles_variant(void)
@@ -569,37 +651,116 @@ static GVariant *on_get_property(GDBusConnection *bus, const char *sender, const
 	return g_variant_new_string(VERSION);
 }
 
-/* The user picks a profile: holds end, as in power-profiles-daemon. ActiveProfile is the only
- * writable property; GDBus refuses the others. */
-static gboolean on_set_property(GDBusConnection *bus, const char *sender, const char *path, const char *iface,
-				const char *property, GVariant *value, GError **error, gpointer user_data)
+/* Requests of a caller that wait for polkit */
+static guint waiting_of(const char *sender)
 {
-	int p;
+	guint n = 0;
+
+	for (GList *l = self.pending; l; l = l->next)
+		n += !g_strcmp0(((Request *)l->data)->sender, sender);
+	return n;
+}
+
+/* Holds of a caller, with those still waiting for polkit */
+static guint holds_of(const char *sender)
+{
+	guint n = waiting_of(sender);
+
+	for (GList *l = self.holds; l; l = l->next)
+		n += !g_strcmp0(((Hold *)l->data)->sender, sender);
+	return n;
+}
+
+/* The user picks a profile: holds end, as in power-profiles-daemon */
+static void on_switch_authorized(gboolean allowed, Request *r)
+{
 	gboolean had_holds = self.holds != NULL;
 
-	p = profile_index(g_variant_get_string(value, NULL));
+	self.pending = g_list_remove(self.pending, r);
+	if (!allowed) {
+		g_dbus_method_invocation_return_error(r->invocation, G_DBUS_ERROR, G_DBUS_ERROR_ACCESS_DENIED,
+						      "Not allowed to switch the profile");
+	} else {
+		while (self.holds)
+			end_hold(self.holds->data);
+		self.selected = r->profile;
+		save_state();
+		update(had_holds);
+		g_dbus_method_invocation_return_value(r->invocation, NULL);
+	}
+	request_free(r);
+}
+
+/* Properties.Set comes here (no set_property in the vtable), so polkit is asked without blocking.
+ * ActiveProfile is the only writable property; GDBus refuses the others and wrong types. */
+static void set_profile(GDBusConnection *bus, const char *sender, GVariant *parameters,
+			GDBusMethodInvocation *invocation)
+{
+	g_autoptr(GVariant) value = NULL;
+	const char *name;
+	Request *r;
+	int p;
+
+	g_variant_get(parameters, "(&s&sv)", NULL, NULL, &value);
+	name = g_variant_is_of_type(value, G_VARIANT_TYPE_STRING) ? g_variant_get_string(value, NULL) : "";
+	p = profile_index(name);
 	if (p < 0 || !self.offered[p]) {
-		g_set_error(error, G_DBUS_ERROR, G_DBUS_ERROR_INVALID_ARGS, "No profile %s",
-			    g_variant_get_string(value, NULL));
-		return FALSE;
+		g_dbus_method_invocation_return_error(invocation, G_DBUS_ERROR, G_DBUS_ERROR_INVALID_ARGS, "No profile %s",
+						      name);
+		return;
 	}
-	if (!authorized(bus, sender, POLKIT_SWITCH)) {
-		g_set_error(error, G_DBUS_ERROR, G_DBUS_ERROR_ACCESS_DENIED, "Not allowed to switch the profile");
-		return FALSE;
+	/* As many questions to polkit at a time as holds; those of others do not count, so no one keeps
+	 * the user from picking a profile */
+	if (waiting_of(sender) >= MAX_HOLDS_PER_CALLER) {
+		g_dbus_method_invocation_return_error(invocation, G_DBUS_ERROR, G_DBUS_ERROR_LIMITS_EXCEEDED,
+						      "Too many changes at once");
+		return;
 	}
-	while (self.holds)
-		end_hold(self.holds->data);
-	self.selected = p;
-	save_state();
-	update(had_holds);
-	return TRUE;
+	r = request_new(invocation, sender, p);
+	self.pending = g_list_append(self.pending, r);
+	authorize(bus, POLKIT_SWITCH, r, on_switch_authorized);
+}
+
+/* At most MAX_TEXT characters of a text from the bus (valid UTF-8) */
+static char *short_text(const char *text)
+{
+	return g_utf8_strlen(text, -1) > MAX_TEXT ? g_utf8_substring(text, 0, MAX_TEXT) : g_strdup(text);
+}
+
+static void on_hold_authorized(gboolean allowed, Request *r)
+{
+	Hold *h;
+
+	self.pending = g_list_remove(self.pending, r);
+	if (!allowed) {
+		g_dbus_method_invocation_return_error(r->invocation, G_DBUS_ERROR, G_DBUS_ERROR_ACCESS_DENIED,
+						      "Not allowed to hold a profile");
+		request_free(r);
+		return;
+	}
+	h = g_new0(Hold, 1);
+	h->cookie = ++self.next_cookie;
+	h->profile = r->profile;
+	h->reason = g_steal_pointer(&r->reason);
+	h->app_id = g_steal_pointer(&r->app_id);
+	h->sender = g_steal_pointer(&r->sender);
+	self.holds = g_list_append(self.holds, h);
+	g_message("Hold %u of %s (%s): %s", h->cookie, h->app_id, PROFILE_NAMES[h->profile], h->reason);
+	/* A caller already gone is reported at once, and its hold ends right away */
+	h->watch = g_bus_watch_name_on_connection(g_dbus_method_invocation_get_connection(r->invocation), h->sender,
+						  G_BUS_NAME_WATCHER_FLAGS_NONE, NULL, on_holder_vanished,
+						  GUINT_TO_POINTER(h->cookie), NULL);
+	/* Returning hands the invocation back to GDBus */
+	g_dbus_method_invocation_return_value(r->invocation, g_variant_new("(u)", h->cookie));
+	request_free(r);
+	update(TRUE);
 }
 
 static void hold_profile(GDBusConnection *bus, const char *sender, GVariant *parameters,
 			 GDBusMethodInvocation *invocation)
 {
 	const char *profile, *reason, *app_id;
-	Hold *h;
+	Request *r;
 	int p;
 
 	g_variant_get(parameters, "(&s&s&s)", &profile, &reason, &app_id);
@@ -609,23 +770,21 @@ static void hold_profile(GDBusConnection *bus, const char *sender, GVariant *par
 						      "Cannot hold profile %s", profile);
 		return;
 	}
-	if (!authorized(bus, sender, POLKIT_HOLD)) {
-		g_dbus_method_invocation_return_error(invocation, G_DBUS_ERROR, G_DBUS_ERROR_ACCESS_DENIED,
-						      "Not allowed to hold a profile");
+	if (holds_of(sender) >= MAX_HOLDS_PER_CALLER) {
+		g_dbus_method_invocation_return_error(invocation, G_DBUS_ERROR, G_DBUS_ERROR_LIMITS_EXCEEDED,
+						      "At most %d holds per caller", MAX_HOLDS_PER_CALLER);
 		return;
 	}
-	h = g_new0(Hold, 1);
-	h->cookie = ++self.next_cookie;
-	h->profile = p;
-	h->reason = g_strdup(reason);
-	h->app_id = g_strdup(app_id);
-	h->sender = g_strdup(sender);
-	self.holds = g_list_append(self.holds, h);
-	g_message("Hold %u of %s (%s): %s", h->cookie, app_id, profile, reason);
-	g_dbus_method_invocation_return_value(invocation, g_variant_new("(u)", h->cookie));
-	h->watch = g_bus_watch_name_on_connection(bus, sender, G_BUS_NAME_WATCHER_FLAGS_NONE, NULL,
-						  on_holder_vanished, GUINT_TO_POINTER(h->cookie), NULL);
-	update(TRUE);
+	if (g_list_length(self.holds) + g_list_length(self.pending) >= MAX_HOLDS) {
+		g_dbus_method_invocation_return_error(invocation, G_DBUS_ERROR, G_DBUS_ERROR_LIMITS_EXCEEDED,
+						      "At most %d holds", MAX_HOLDS);
+		return;
+	}
+	r = request_new(invocation, sender, p);
+	r->reason = short_text(reason);
+	r->app_id = short_text(app_id);
+	self.pending = g_list_append(self.pending, r);
+	authorize(bus, POLKIT_HOLD, r, on_hold_authorized);
 }
 
 /* Only the app that holds may release */
@@ -652,13 +811,16 @@ static void on_method_call(GDBusConnection *bus, const char *sender, const char 
 			   const char *method, GVariant *parameters, GDBusMethodInvocation *invocation,
 			   gpointer user_data)
 {
-	if (!strcmp(method, "HoldProfile"))
+	if (!strcmp(iface, "org.freedesktop.DBus.Properties"))
+		set_profile(bus, sender, parameters, invocation);
+	else if (!strcmp(method, "HoldProfile"))
 		hold_profile(bus, sender, parameters, invocation);
 	else
 		release_profile(sender, parameters, invocation);
 }
 
-static const GDBusInterfaceVTable vtable = {on_method_call, on_get_property, on_set_property, {0}};
+/* No set_property: GDBus hands Properties.Set to on_method_call, which answers once polkit has */
+static const GDBusInterfaceVTable vtable = {on_method_call, on_get_property, NULL, {0}};
 
 static void on_bus_acquired(GDBusConnection *bus, const char *name, gpointer user_data)
 {
@@ -706,5 +868,6 @@ int main(void)
 		apply();
 	g_clear_handle_id(&self.retry, g_source_remove);
 	g_clear_handle_id(&self.degraded_check, g_source_remove);
+	g_clear_handle_id(&self.holds_signal, g_source_remove);
 	return 0;
 }

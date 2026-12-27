@@ -2385,6 +2385,10 @@ msgstr "Mise à jour interrompue"
 msgid "The update server's package list does not match its signed state. Nothing was installed. Try again later; if it stays like this, the server may not be trustworthy."
 msgstr "La liste des paquets du serveur de mises à jour ne correspond pas à son état signé. Rien n’a été installé. Réessayez plus tard ; si cela persiste, le serveur n’est peut-être pas digne de confiance."
 
+#: cc-plinius-software.c
+msgid "The update server gave no proof of how current its updates are. No system updates were installed. The phone checks again by itself and tells you when there are updates it can install."
+msgstr "Le serveur de mises à jour n’a pas prouvé que ses mises à jour sont récentes. Aucune mise à jour du système n’a été installée. Le téléphone vérifie à nouveau de lui-même et vous prévient lorsqu’il y a des mises à jour qu’il peut installer."
+
 #: cc-plinius-software.c:2861
 msgid "Updating the system"
 msgstr "Mise à jour du système"
@@ -5812,8 +5816,8 @@ msgstr "Un nouveau à chaque démarrage"
 msgid "Anyone nearby can listen"
 msgstr "Toute personne à proximité peut écouter"
 
-msgid "Everyone nearby with an Auracast receiver can listen to what the phone plays. Sharing ends after five minutes without sound and when Bluetooth goes off."
-msgstr "Toute personne à proximité équipée d’un récepteur Auracast peut écouter ce que joue le téléphone. Le partage s’arrête après cinq minutes sans son et quand le Bluetooth s’éteint."
+msgid "Everyone nearby with an Auracast receiver can listen to what the phone plays. Sharing ends after five minutes without sound and when Bluetooth goes off. Bluetooth devices disconnect for a moment when it starts."
+msgstr "Toute personne à proximité équipée d’un récepteur Auracast peut écouter ce que joue le téléphone. Le partage s’arrête après cinq minutes sans son et quand le Bluetooth s’éteint. Au début, les appareils Bluetooth se déconnectent un instant."
 
 msgid "For Auracast earbuds, hearing aids and speakers"
 msgstr "Pour écouteurs, aides auditives et enceintes Auracast"
@@ -6194,6 +6198,10 @@ msgstr "Secure Shell"
 #: cc-plinius-security.c
 msgid "Phone Shell"
 msgstr "Interface du téléphone"
+
+#: cc-plinius-security.c
+msgid "Questions from Apps"
+msgstr "Questions des applications"
 
 #: cc-plinius-security.c
 msgid "Assistant Conversations"

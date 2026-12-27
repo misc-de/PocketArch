@@ -8,13 +8,24 @@ The lock screen is a layer surface on the overlay layer, every window
 lies below it, so the camera's window would never show.
 
 A new privileged global, plinius_lock_camera_manager_v1, lets the shell
-name the process of that camera. Phosh starts it itself and knows its
-id before it connects; an app id would be the app's own word. The
+name the process of that camera. Phosh starts it itself and has a pidfd
+of it before it connects; an app id would be the app's own word. The
 windows of that process now count as visible above the overlay layer,
 are drawn after it, and get the touches and the pointer there first.
 Every other window stays under the lock screen and suspended, and the
 keyboard stays with the lock screen. The camera goes back under the
-lock screen with set_camera(0) or the manager object that named it.
+lock screen with set_camera(0), the end of its process or the manager
+object that named it.
+
+A process id alone says too little: a client keeps the id its socket was
+connected with, also when that process is gone, its child holds the
+connection and the kernel gave the id to somebody else. Each client's
+process is looked up when it connects, and it is the camera only if id,
+start time and program are those of the process behind the pidfd.
+
+Whoever names the camera decides what shows over the lock screen, so
+only the shell sees and binds this global, by its AppArmor label, also
+in mode "log" of the list of privileged clients (0052).
 
 While a window of the camera shows, the camera covers the whole output:
 a maximized window leaves out the shell's top bar, and the lock screen
@@ -24,15 +35,16 @@ the camera, and a touch there reaches nothing.
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  protocols/meson.build                |   1 +
- protocols/plinius-lock-camera-v1.xml |  35 +++++
- src/desktop.c                        | 144 +++++++++++++++++++
- src/desktop.h                        |   5 +
- src/lock-camera.c                    | 199 +++++++++++++++++++++++++++
- src/lock-camera.h                    |  31 +++++
+ protocols/plinius-lock-camera-v1.xml |  46 +++++
+ src/desktop.c                        | 166 ++++++++++++++++
+ src/desktop.h                        |   7 +
+ src/lock-camera.c                    | 371 +++++++++++++++++++++++++++++++++++
+ src/lock-camera.h                    |  31 +++
  src/meson.build                      |   2 +
  src/output.c                         |  10 +-
- src/render.c                         |  40 +++++-
- 9 files changed, 464 insertions(+), 3 deletions(-)
+ src/render.c                         |  40 +++-
+ src/server.c                         |   4 +
+ 10 files changed, 675 insertions(+), 3 deletions(-)
  create mode 100644 protocols/plinius-lock-camera-v1.xml
  create mode 100644 src/lock-camera.c
  create mode 100644 src/lock-camera.h
@@ -51,10 +63,10 @@ index 79c741d0..3b931524 100644
    ['wlr-output-power-management-unstable-v1.xml'],
 diff --git a/protocols/plinius-lock-camera-v1.xml b/protocols/plinius-lock-camera-v1.xml
 new file mode 100644
-index 00000000..9355bcf8
+index 00000000..dac7f414
 --- /dev/null
 +++ b/protocols/plinius-lock-camera-v1.xml
-@@ -0,0 +1,35 @@
+@@ -0,0 +1,46 @@
 +<?xml version="1.0" encoding="UTF-8"?>
 +<protocol name="plinius_lock_camera_v1">
 +  <copyright>
@@ -63,16 +75,17 @@ index 00000000..9355bcf8
 +    SPDX-License-Identifier: MIT
 +  </copyright>
 +
-+  <interface name="plinius_lock_camera_manager_v1" version="1">
++  <interface name="plinius_lock_camera_manager_v1" version="2">
 +    <description summary="the camera opened from the lock screen, over it">
 +      The shell starts a camera from its lock screen and shows it over the lock screen
 +      without unlocking. The compositor draws the windows of that one process above all
 +      layer surfaces, the lock screen included, and hands them the touches and the pointer
 +      there; every other window stays under the lock screen.
 +
-+      The process is named by its id: the shell starts it itself and knows it before the
-+      camera connects, which no app id can say for sure (an app picks its own). Only the
-+      shell may bind this global (a privileged one).
++      The process is named by a pidfd: the shell starts it itself and knows it before the
++      camera connects, which no app id can say for sure (an app picks its own), and unlike a
++      process id a pidfd never comes to mean another process. Only the shell may bind this
++      global.
 +    </description>
 +
 +    <request name="destroy" type="destructor">
@@ -82,16 +95,26 @@ index 00000000..9355bcf8
 +    </request>
 +
 +    <request name="set_camera">
-+      <description summary="the process whose windows show over the lock screen">
-+        From now on the windows of the client with this process id show over the lock
-+        screen; 0 ends it. The last request of any manager object counts.
++      <description summary="no window shows over the lock screen any more">
++        The camera goes back under the lock screen. An id names no process for sure, so any
++        other value than 0 means the same.
 +      </description>
-+      <arg name="pid" type="int" summary="the camera's process id, 0 for none"/>
++      <arg name="pid" type="int" summary="0"/>
++    </request>
++
++    <request name="set_camera_process" since="2">
++      <description summary="the process whose windows show over the lock screen">
++        From now on the windows of the client that is this process show over the lock screen,
++        until it ends. A connection of another process does not count, also one that had the
++        same process id before or that shares the camera's connection. The last request of
++        any manager object counts.
++      </description>
++      <arg name="process" type="fd" summary="pidfd of the camera's process"/>
 +    </request>
 +  </interface>
 +</protocol>
 diff --git a/src/desktop.c b/src/desktop.c
-index dd45624e..e6e12869 100644
+index dd45624e..4b3bb58f 100644
 --- a/src/desktop.c
 +++ b/src/desktop.c
 @@ -34,6 +34,7 @@
@@ -253,10 +276,32 @@ index dd45624e..e6e12869 100644
    g_clear_pointer (&priv->gtk_shell, phoc_gtk_shell_destroy);
    g_clear_object (&priv->layer_shell_effects);
    g_clear_pointer (&self->layout, wlr_output_layout_destroy);
-@@ -1336,6 +1439,46 @@ phoc_desktop_get_phosh_private (PhocDesktop *self)
+@@ -1336,6 +1439,68 @@ phoc_desktop_get_phosh_private (PhocDesktop *self)
    return priv->phosh;
  }
  
++
++/**
++ * phoc_desktop_is_shell_protocol:
++ * @self: The `PhocDesktop`
++ * @global: A privileged global
++ *
++ * Plinius: whether @global is for the shell alone, also while the list of privileged clients
++ * only logs: whoever names the camera decides what shows over the lock screen.
++ *
++ * Returns: %TRUE for such a global
++ */
++gboolean
++phoc_desktop_is_shell_protocol (PhocDesktop *self, const struct wl_global *global)
++{
++  PhocDesktopPrivate *priv;
++
++  g_assert (PHOC_IS_DESKTOP (self));
++  priv = phoc_desktop_get_instance_private (self);
++
++  return global == phoc_lock_camera_get_global (priv->lock_camera);
++}
++
 +
 +/**
 + * phoc_desktop_view_is_above_lock:
@@ -300,7 +345,7 @@ index dd45624e..e6e12869 100644
  void
  phoc_desktop_notify_activity (PhocDesktop *self, PhocSeat *seat)
  {
-@@ -1359,6 +1502,7 @@ phoc_desktop_is_privileged_protocol (PhocDesktop *self, const struct wl_global *
+@@ -1359,6 +1524,7 @@ phoc_desktop_is_privileged_protocol (PhocDesktop *self, const struct wl_global *
    is_priv = (
      global == phoc_layer_shell_effects_get_global (priv->layer_shell_effects) ||
      global == phoc_phosh_private_get_global (priv->phosh) ||
@@ -309,13 +354,15 @@ index dd45624e..e6e12869 100644
      global == priv->screencopy_manager_v1->global ||
      global == self->export_dmabuf_manager_v1->global ||
 diff --git a/src/desktop.h b/src/desktop.h
-index 4d290d88..7ae39cb4 100644
+index 4d290d88..1687382f 100644
 --- a/src/desktop.h
 +++ b/src/desktop.h
-@@ -178,6 +178,11 @@ GSList *                phoc_desktop_get_layer_surface_stacks    (PhocDesktop *s
+@@ -178,6 +178,13 @@ GSList *                phoc_desktop_get_layer_surface_stacks    (PhocDesktop *s
  
  PhocGtkShell *          phoc_desktop_get_gtk_shell               (PhocDesktop *self);
  PhocPhoshPrivate *      phoc_desktop_get_phosh_private           (PhocDesktop *self);
++gboolean                phoc_desktop_is_shell_protocol           (PhocDesktop *self,
++                                                                  const struct wl_global *global);
 +gboolean                phoc_desktop_view_is_above_lock          (PhocDesktop *self,
 +                                                                  PhocView    *view);
 +gboolean                phoc_desktop_has_lock_camera             (PhocDesktop *self);
@@ -326,10 +373,10 @@ index 4d290d88..7ae39cb4 100644
                                                                    PhocSeat    *seat);
 diff --git a/src/lock-camera.c b/src/lock-camera.c
 new file mode 100644
-index 00000000..c7d6cbc8
+index 00000000..428b7d68
 --- /dev/null
 +++ b/src/lock-camera.c
-@@ -0,0 +1,199 @@
+@@ -0,0 +1,371 @@
 +/*
 + * Copyright (C) 2026 misc-de
 + *
@@ -344,9 +391,14 @@ index 00000000..c7d6cbc8
 +
 +#include "plinius-lock-camera-v1-protocol.h"
 +
-+#include <sys/types.h>
++#include <glib/gstdio.h>
 +
-+#define LOCK_CAMERA_VERSION 1
++#include <poll.h>
++#include <stdlib.h>
++#include <sys/types.h>
++#include <unistd.h>
++
++#define LOCK_CAMERA_VERSION 2
 +
 +/**
 + * PhocLockCamera:
@@ -355,13 +407,38 @@ index 00000000..c7d6cbc8
 + * The windows of the process the shell names draw above every layer surface, the lock screen
 + * included, and get the touches and the pointer there (desktop.c, render.c, output.c ask
 + * phoc_lock_camera_has_view()). One process at a time: the last set_camera of any manager
-+ * object counts, and destroying the object that made it ends it.
++ * object counts, and destroying the object that made it or the end of the process ends it.
++ *
++ * A client's process id is the one its socket was connected with: it stays when that process
++ * is gone, its child keeps the connection and the kernel gives the id to somebody else. So each
++ * client's process is looked up when it connects, with the time it was started at and its
++ * program, and only a client whose process agrees with the camera's in all three is the camera.
 + */
++
++/* A process for sure: an id alone can belong to several, one after the other */
++typedef struct {
++  pid_t    pid;         /* 0: none */
++  guint64  start_time;  /* since boot, in clock ticks */
++  char    *exe;
++} Process;
++
++typedef struct {
++  PhocLockCamera     *self;
++  struct wl_client   *client;
++  struct wl_listener  destroy;
++  Process             process;
++} Client;
++
 +struct _PhocLockCamera {
++  struct wl_display     *display;
 +  struct wl_global      *global;
 +  GSList                *resources; /* the manager objects */
 +  struct wl_resource    *owner;   /* the manager object that named the process */
-+  pid_t                  pid;     /* 0: none */
++  Process                camera;
++  struct wl_event_source *ended;   /* the camera's pidfd: readable once it ended */
++
++  struct wl_listener     client_created;
++  GHashTable            *clients; /* struct wl_client * → Client */
 +
 +  PhocLockCameraChanged  changed;
 +  gpointer               user_data;
@@ -369,18 +446,126 @@ index 00000000..c7d6cbc8
 +
 +
 +static void
-+lock_camera_set (PhocLockCamera *self, struct wl_resource *owner, pid_t pid)
++process_clear (Process *process)
 +{
-+  gboolean changed = self->pid != pid;
++  g_free (process->exe);
++  *process = (Process){ 0 };
++}
 +
-+  self->owner = pid ? owner : NULL;
-+  self->pid = pid;
++
++/* Which process has @pid now; none when it cannot be told */
++static void
++process_read (Process *process, pid_t pid)
++{
++  g_autofree char *stat_path = g_strdup_printf ("/proc/%d/stat", (int)pid);
++  g_autofree char *exe_path = g_strdup_printf ("/proc/%d/exe", (int)pid);
++  g_autofree char *stat = NULL;
++  g_auto (GStrv) fields = NULL;
++  const char *rest;
++
++  *process = (Process){ 0 };
++  if (pid <= 0 || !g_file_get_contents (stat_path, &stat, NULL, NULL))
++    return;
++
++  /* The name in parentheses can hold anything; the third field follows it, the 22nd counts */
++  rest = strrchr (stat, ')');
++  fields = g_strsplit (rest ? rest + 1 : "", " ", 22);
++  if (g_strv_length (fields) < 21)
++    return;
++
++  process->exe = g_file_read_link (exe_path, NULL);
++  if (process->exe == NULL)
++    return;
++  process->start_time = g_ascii_strtoull (fields[20], NULL, 10);
++  process->pid = pid;
++}
++
++
++/* The process of a pidfd; none if it ended or the descriptor is not a pidfd */
++static void
++process_read_pidfd (Process *process, int pidfd)
++{
++  g_autofree char *path = g_strdup_printf ("/proc/self/fdinfo/%d", pidfd);
++  g_autofree char *info = NULL;
++  struct pollfd ended = { .fd = pidfd, .events = POLLIN };
++  const char *line;
++
++  *process = (Process){ 0 };
++  if (!g_file_get_contents (path, &info, NULL, NULL))
++    return;
++
++  line = strstr (info, "\nPid:");
++  if (line == NULL)
++    return;
++  process_read (process, atoi (line + strlen ("\nPid:")));
++
++  /* Not ended yet: until here the id was its own */
++  if (poll (&ended, 1, 0) != 0)
++    process_clear (process);
++}
++
++
++static void
++client_free (Client *info)
++{
++  wl_list_remove (&info->destroy.link);
++  process_clear (&info->process);
++  g_free (info);
++}
++
++
++static void
++on_client_destroy (struct wl_listener *listener, void *data)
++{
++  Client *info = wl_container_of (listener, info, destroy);
++
++  g_hash_table_remove (info->self->clients, info->client);
++}
++
++
++static void
++on_client_created (struct wl_listener *listener, void *data)
++{
++  PhocLockCamera *self = wl_container_of (listener, self, client_created);
++  Client *info = g_new0 (Client, 1);
++  pid_t pid = 0;
++
++  info->self = self;
++  info->client = data;
++  wl_client_get_credentials (info->client, &pid, NULL, NULL);
++  process_read (&info->process, pid);
++  info->destroy.notify = on_client_destroy;
++  wl_client_add_destroy_listener (info->client, &info->destroy);
++  g_hash_table_insert (self->clients, info->client, info);
++}
++
++
++/* Takes over what @camera holds; pid 0: none */
++static void
++lock_camera_set (PhocLockCamera *self, struct wl_resource *owner, Process camera)
++{
++  gboolean changed = (self->camera.pid != camera.pid ||
++                      self->camera.start_time != camera.start_time);
++
++  process_clear (&self->camera);
++  self->camera = camera;
++  self->owner = camera.pid ? owner : NULL;
++  if (camera.pid == 0)
++    g_clear_pointer (&self->ended, wl_event_source_remove);
 +  if (!changed)
 +    return;
 +
-+  g_debug ("Camera over the lock screen: %s %d", pid ? "process" : "none", (int)pid);
++  g_debug ("Camera over the lock screen: %s %d", camera.pid ? "process" : "none", (int)camera.pid);
 +  if (self->changed)
 +    self->changed (self->user_data);
++}
++
++
++static int
++on_camera_ended (int fd, uint32_t mask, void *data)
++{
++  lock_camera_set (data, NULL, (Process){ 0 });
++  return 0;
 +}
 +
 +
@@ -392,7 +577,29 @@ index 00000000..c7d6cbc8
 +  if (self == NULL)
 +    return;
 +
-+  lock_camera_set (self, resource, pid > 0 ? pid : 0);
++  lock_camera_set (self, NULL, (Process){ 0 });
++}
++
++
++static void
++handle_set_camera_process (struct wl_client *client, struct wl_resource *resource, int32_t fd)
++{
++  PhocLockCamera *self = wl_resource_get_user_data (resource);
++  g_autofd int pidfd = fd;
++  Process camera;
++
++  if (self == NULL)
++    return;
++
++  g_clear_pointer (&self->ended, wl_event_source_remove);
++  process_read_pidfd (&camera, pidfd);
++  if (camera.pid) {
++    self->ended = wl_event_loop_add_fd (wl_display_get_event_loop (self->display), pidfd,
++                                        WL_EVENT_READABLE, on_camera_ended, self);
++    if (self->ended == NULL)
++      process_clear (&camera);
++  }
++  lock_camera_set (self, resource, camera);
 +}
 +
 +
@@ -406,6 +613,7 @@ index 00000000..c7d6cbc8
 +static const struct plinius_lock_camera_manager_v1_interface lock_camera_impl = {
 +  .destroy = handle_destroy,
 +  .set_camera = handle_set_camera,
++  .set_camera_process = handle_set_camera_process,
 +};
 +
 +
@@ -419,7 +627,7 @@ index 00000000..c7d6cbc8
 +
 +  self->resources = g_slist_remove (self->resources, resource);
 +  if (self->owner == resource)
-+    lock_camera_set (self, NULL, 0);
++    lock_camera_set (self, NULL, (Process){ 0 });
 +}
 +
 +
@@ -452,6 +660,7 @@ index 00000000..c7d6cbc8
 +{
 +  PhocLockCamera *self = g_new0 (PhocLockCamera, 1);
 +
++  self->display = display;
 +  self->changed = changed;
 +  self->user_data = user_data;
 +  self->global = wl_global_create (display, &plinius_lock_camera_manager_v1_interface,
@@ -460,6 +669,10 @@ index 00000000..c7d6cbc8
 +    g_free (self);
 +    return NULL;
 +  }
++  self->clients = g_hash_table_new_full (g_direct_hash, g_direct_equal, NULL,
++                                         (GDestroyNotify)client_free);
++  self->client_created.notify = on_client_created;
++  wl_display_add_client_created_listener (display, &self->client_created);
 +  return self;
 +}
 +
@@ -474,6 +687,10 @@ index 00000000..c7d6cbc8
 +  for (GSList *l = self->resources; l; l = l->next)
 +    wl_resource_set_user_data (l->data, NULL);
 +  g_slist_free (self->resources);
++  wl_list_remove (&self->client_created.link);
++  g_hash_table_destroy (self->clients);
++  g_clear_pointer (&self->ended, wl_event_source_remove);
++  process_clear (&self->camera);
 +  wl_global_destroy (self->global);
 +  g_free (self);
 +}
@@ -489,7 +706,7 @@ index 00000000..c7d6cbc8
 +gboolean
 +phoc_lock_camera_is_active (PhocLockCamera *self)
 +{
-+  return self && self->pid != 0;
++  return self && self->camera.pid != 0;
 +}
 +
 +
@@ -498,18 +715,20 @@ index 00000000..c7d6cbc8
 + * @self: (nullable): The handler
 + * @client: (nullable): A Wayland client
 + *
-+ * Returns: whether @client is the camera's process
++ * Returns: whether @client was connected by the camera's process
 + */
 +gboolean
 +phoc_lock_camera_has_client (PhocLockCamera *self, struct wl_client *client)
 +{
-+  pid_t pid = 0;
++  const Client *info;
 +
 +  if (!phoc_lock_camera_is_active (self) || client == NULL)
 +    return FALSE;
 +
-+  wl_client_get_credentials (client, &pid, NULL, NULL);
-+  return pid == self->pid;
++  info = g_hash_table_lookup (self->clients, client);
++  return (info && info->process.pid == self->camera.pid &&
++          info->process.start_time == self->camera.start_time &&
++          g_strcmp0 (info->process.exe, self->camera.exe) == 0);
 +}
 +
 +
@@ -675,3 +894,18 @@ index d1f806d6..f7ed8cc7 100644
    render_output_blings (output, ctx);
  
    wlr_output_add_software_cursors_to_render_pass (wlr_output, ctx->render_pass, damage);
+diff --git a/src/server.c b/src/server.c
+index 53022e26..87129501 100644
+--- a/src/server.c
++++ b/src/server.c
+@@ -462,6 +462,10 @@ phoc_server_filter_globals (const struct wl_client *client,
+     if (phoc_server_client_has_security_context (self, client))
+       return false;
+ 
++    /* The camera over the lock screen is the shell's to name, whatever the list's mode */
++    if (phoc_desktop_is_shell_protocol (self->desktop, global))
++      return phoc_privileged_clients_is_shell (self->privileged_clients, client);
++
+     /* Others only with an AppArmor label on the list (plinius-privileged.conf) */
+     return phoc_privileged_clients_filter (self->privileged_clients, client, global);
+   }

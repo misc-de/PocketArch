@@ -19,6 +19,10 @@ list with its pid, program and label; mode "enforce" hides them from
 it, "off" is phoc as before. Without AppArmor, or when a client's
 label cannot be read, a client is only logged, never shut out.
 
+What is for the shell alone (0053's camera over the lock screen) asks
+phoc_privileged_clients_is_shell () instead: the label plinius.phosh, in
+every mode, and nobody without a label.
+
 The output capture source of image-copy-capture counts as privileged
 too, like image-copy-capture itself.
 
@@ -26,10 +30,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  meson.build              |   2 +
  src/meson.build          |   2 +
- src/privileged-clients.c | 393 +++++++++++++++++++++++++++++++++++++++
- src/privileged-clients.h |  49 +++++
+ src/privileged-clients.c | 413 +++++++++++++++++++++++++++++++++++++++++++++++
+ src/privileged-clients.h |  51 ++++++
  src/server.c             |  32 +++-
- 5 files changed, 472 insertions(+), 6 deletions(-)
+ 5 files changed, 494 insertions(+), 6 deletions(-)
  create mode 100644 src/privileged-clients.c
  create mode 100644 src/privileged-clients.h
 
@@ -61,10 +65,10 @@ index 69e811a4..53832b00 100644
    'render.h',
 diff --git a/src/privileged-clients.c b/src/privileged-clients.c
 new file mode 100644
-index 00000000..e80d4374
+index 00000000..d88f5c76
 --- /dev/null
 +++ b/src/privileged-clients.c
-@@ -0,0 +1,393 @@
+@@ -0,0 +1,413 @@
 +/*
 + * Copyright (C) 2026 The Plinius Developers
 + *
@@ -83,6 +87,7 @@ index 00000000..e80d4374
 +
 +#define CONF_GROUP "Privileged"
 +#define LABEL_SIZE 256
++#define SHELL_PROFILE "plinius.phosh"
 +
 +static const char * const mode_names[] = { "off", "log", "enforce" };
 +
@@ -421,6 +426,25 @@ index 00000000..e80d4374
 +}
 +
 +/**
++ * phoc_privileged_clients_is_shell:
++ * @self: The filter
++ * @client: A client
++ *
++ * For the globals that are the shell's alone. Unlike the list this holds in every mode, and a
++ * client without a label (AppArmor off) is not the shell.
++ *
++ * Returns: Whether @client has the shell's AppArmor label
++ */
++gboolean
++phoc_privileged_clients_is_shell (PhocPrivilegedClients *self, const struct wl_client *client)
++{
++  g_return_val_if_fail (self, FALSE);
++
++  return g_strcmp0 (client_info_get (self, (struct wl_client *)client)->profile,
++                    SHELL_PROFILE) == 0;
++}
++
++/**
 + * phoc_privileged_clients_filter:
 + * @self: The filter
 + * @client: A client without a security context
@@ -460,10 +484,10 @@ index 00000000..e80d4374
 +}
 diff --git a/src/privileged-clients.h b/src/privileged-clients.h
 new file mode 100644
-index 00000000..5caafba5
+index 00000000..4b762041
 --- /dev/null
 +++ b/src/privileged-clients.h
-@@ -0,0 +1,49 @@
+@@ -0,0 +1,51 @@
 +/*
 + * Copyright (C) 2026 The Plinius Developers
 + *
@@ -504,6 +528,8 @@ index 00000000..5caafba5
 +gboolean               phoc_privileged_clients_get_apparmor    (PhocPrivilegedClients *self);
 +gboolean               phoc_privileged_clients_is_allowed      (PhocPrivilegedClients *self,
 +                                                                const char            *profile);
++gboolean               phoc_privileged_clients_is_shell        (PhocPrivilegedClients *self,
++                                                                const struct wl_client *client);
 +gboolean               phoc_privileged_clients_filter          (PhocPrivilegedClients *self,
 +                                                                const struct wl_client *client,
 +                                                                const struct wl_global *global);

@@ -1,6 +1,11 @@
 # Bind mount sources for the Android container (from UT's lxc-android-config). Numeric IDs:
 # Android's AIDs, which have no names on Arch (1013 = AID_MEDIA).
 d	/dev/__properties__	0755	root	root	-	-
+# The container's /dev/socket, in a directory only root enters: Android lets everyone connect to
+# these sockets and leaves the rest to SELinux, which this kernel runs without
+d	/dev/halium	0700	root	root	-	-
+d	/dev/halium/socket	0755	root	root	-	-
+# What of them the programs of the phone get (pocketarch-android-sockets)
 d	/dev/socket	0755	root	root	-	-
 # Sound from apps to the video recording service in the container
-p	/dev/socket/micshm	0660	1013	1013	-	-
+p	/dev/halium/socket/micshm	0660	1013	1013	-	-

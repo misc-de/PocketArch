@@ -237,7 +237,9 @@ host needs `qemu-user-static-binfmt`, `android-tools`, `e2fsprogs`, `erofs-utils
 A second build host for `tools/remote-build.sh` may also be aarch64: there the chroot runs natively,
 without qemu, about six times as fast at compiling; a kernel older than 5.11, such as a phone's
 vendor kernel, allows no overlay in a user namespace and needs `fuse-overlayfs`. That host receives
-the working tree and of the local repo only the packages its database names.
+the working tree and of the local repo only the packages its database names. Back come only the
+packages of the run, checked for name, version, architecture and install script; what is inside
+them is the host's word ([doc/packaging.md](doc/packaging.md#a-second-build-host)).
 
 AI coding agents find a short guide to the repository in [AGENTS.md](AGENTS.md). [FORK.md](FORK.md)
 describes how to make a project of your own from this repository: your own signing key and package
@@ -307,12 +309,14 @@ container, GPU, charger, sensors), a unit that must run and does not, broken pac
 (`pacman -Dk`) or a dead system bus stop the download; a phone's own rules come from
 `devices/<codename>/test-image.expected`. PocketArch Installer finds the Plinius's image through
 `images/latest.json` on the web server, another phone's through `images/<codename>/latest.json`
-(the Edge 50 Ultra's: `images/ctwo/`, PocketArch Installer 0.56 on).
+(the Edge 50 Ultra's: `images/ctwo/`, PocketArch Installer 0.56 on). Both are signed with the
+repository's key, and PocketArch Installer checks that.
 
 ```
 tools/downloads.sh image build/plinius-arch-<date>.img   # check, boot test, pack, latest.json → build/downloads/images
 image/test-image.sh build/plinius-arch-<date>.img        # the boot test alone (about 6 to 10 minutes) → build/image-test/
 tools/downloads.sh app eu.pocketarch.Installer-x86_64.flatpak pocketarch-installer.tar.gz   # PocketArch Installer → build/downloads/downloads
+tools/downloads.sh sign       # sign latest.json and app.json anew, at least every 150 days
 DOWNLOAD_TARGET=user@host:/path tools/downloads.sh upload [images|app] # never an older image over a newer one
 ```
 
@@ -372,7 +376,7 @@ are recorded in its `PKGBUILD` (`license=`).
 | Package | Upstream project | License | Our changes |
 |---|---|---|---|
 | `android-headers` | [Halium/android-headers](https://github.com/Halium/android-headers) | Apache-2.0 | none |
-| `libhybris` | [libhybris/libhybris](https://github.com/libhybris/libhybris) | Apache-2.0, BSD-2-Clause | patches: rename libcamera to libcamera-hybris, GBM platform and dma-buf import, linux-dmabuf buffers for Wayland clients, swap with damage through the window system, the driver's shader cache on disk, windows of the surfaces that eglTerminate ends released, no window configs in formats that cannot go out as dma-bufs (FP16, 10 bit), destructors of Android libraries only when a library unloads, not at the end of a process; own TLS padding for executables with TLS of their own (Firefox) |
+| `libhybris` | [libhybris/libhybris](https://github.com/libhybris/libhybris) | Apache-2.0, BSD-2-Clause | patches: rename libcamera to libcamera-hybris, GBM platform and dma-buf import, linux-dmabuf buffers for Wayland clients, swap with damage through the window system, the driver's shader cache on disk, windows of the surfaces that eglTerminate ends released, no window configs in formats that cannot go out as dma-bufs (FP16, 10 bit), destructors of Android libraries only when a library unloads, not at the end of a process, checks of what clients of `android_wlegl` say about their buffers; own TLS padding for executables with TLS of their own (Firefox) |
 | `hybris-gbm` | libgbm-hybris by D0gg0Man and Bardia Moshiri (FuriLabs) | BSD-2-Clause | reworked for linear gralloc buffers on real KMS, and gives the gralloc handle behind a buffer for `android_wlegl`, see `hybris_gbm.c` |
 | `gl4es` | [ptitSeb/gl4es](https://github.com/ptitSeb/gl4es) | MIT | patches: builds with GCC 14, the EGL wrapper asks a GLES driver for a GLES config, a deleted program no longer stays the current one; a starter `gl4es <program>` |
 | `pocketarch-vkmark` | [vkmark/vkmark](https://github.com/vkmark/vkmark) | LGPL-2.1-only | patches: fills the screen at a fractional output scale and in portrait, shows the scene and the score on screen |
@@ -404,7 +408,7 @@ are recorded in its `PKGBUILD` (`license=`).
 | `libmce-glib` | [sailfishos/libmce-glib](https://github.com/sailfishos/libmce-glib) | BSD-3-Clause | none |
 | `libnfcdef` | [sailfishos/libnfcdef](https://github.com/sailfishos/libnfcdef) | BSD-3-Clause | none |
 | `mce-dev` | [sailfishos/mce-dev](https://github.com/sailfishos/mce-dev) | LGPL-2.1-or-later | none |
-| `nfcd` | [sailfishos/nfcd](https://github.com/sailfishos/nfcd) | BSD-3-Clause | own sysusers/tmpfiles |
+| `nfcd` | [sailfishos/nfcd](https://github.com/sailfishos/nfcd) | BSD-3-Clause | patch: tag locks, raw frames and APDUs only for the group `nfc-tags`; own sysusers/tmpfiles |
 | `ofono-binder-plugin-ext-mtk` | [UBports hybris-support/ofono-binder-plugin-ext-mtk](https://gitlab.com/ubports/development/core/hybris-support/ofono-binder-plugin-ext-mtk) | GPL-2.0-only AND BSD-3-Clause | patches: voice domains per SIM (GSM, LTE, 5G, Wi-Fi), emergency calls through emergencyDial on the IMS slot and when the modem wants to redial |
 | `ofono-binder-plugin-ext-qti` | [UBports hybris-support/ofono-binder-plugin-ext-qti](https://gitlab.com/ubports/development/core/hybris-support/ofono-binder-plugin-ext-qti) | GPL-2.0-only AND BSD-3-Clause | patch: the AIDL reply to the IMS registration state read with its error code first |
 | `ofono2mm` | [droidian/oFono2MM](https://github.com/droidian/oFono2MM) | BSD-3-Clause | patches: modems that appear later, SIM locks, online once a SIM is inserted, a data SIM if oFono has none, call waiting through oFono, ModemManager's CellBroadcast interface, radio on for an emergency call, busy calls told from ended ones; own udev rule and sysusers |

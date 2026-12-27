@@ -92,7 +92,12 @@ def test_every_service_of_the_tree_gets_it(installed):
     assert (services["plinius-charge"], services["plinius-cardshare"], services["gnss-nmea-bridge"],
             services["audio-hal-bridge"]) == ("system", "user", "system", "user")
     missing = []
+    # A unit that sets the level itself needs no drop-in
+    own = {p.stem for p in PKG.glob("*/*.service")
+           if settings(p).get("Service", {}).get("SyslogLevel") == "notice"}
     for name, manager in sorted(services.items()):
+        if name in own:
+            continue
         # systemd applies plinius-.service.d to plinius-x.service and to plinius-x@i.service
         dirs = [f"{name}.service.d"] + (["plinius-.service.d"] if name.startswith("plinius-") else [])
         if not any((installed / f"usr/lib/systemd/{manager}" / d / DROPIN.name).is_file() for d in dirs):

@@ -3,8 +3,10 @@
 # broadcast's output of the new WirePlumber and unmutes it; Stop removes the fragment, restarts
 # WirePlumber and gives the output chosen before back. The broadcast ends after five minutes
 # without playing, when its output goes away and when Bluetooth goes off. Leftover fragments go at
-# the daemon's start and before WirePlumber's first start (the clean unit). The buses, pw-dump,
-# wpctl and pw-metadata are fakes; the files live in tmp_path.
+# the daemon's start and before WirePlumber's first start (the clean unit). bluetoothd has its LE
+# Audio options only while the broadcast runs (pocketarch-le-audio, whose start disconnects every
+# device: they are connected again). The buses, pw-dump, wpctl, pw-metadata and systemctl are fakes;
+# the files live in tmp_path.
 
 import configparser
 import json
@@ -20,7 +22,8 @@ from desktop_mainrun import run_as_main
 
 DIR = PKG / "pocketarch-auracast"
 DAEMON = DIR / "plinius-auracast-daemon.py"
-ISO = "6fbaf188-05e0-496a-9885-d6ddfdb4e03e"
+LE_AUDIO = "pocketarch-le-audio.service"
+HEADSET, KEYBOARD, WATCH = (f"/org/bluez/hci0/dev_{i}" for i in ("AA", "BB", "CC"))
 
 
 @pytest.fixture(scope="module")
@@ -49,29 +52,39 @@ class Settings:
 
 
 class System:
-    """BlueZ on the system bus: the adapter's properties."""
+    """BlueZ on the system bus: the adapter's power and the devices (path -> [connected, UUIDs])."""
 
-    def __init__(self, powered=True, features=(ISO,), fail=False):
-        self.props = {"Powered": powered, "ExperimentalFeatures": list(features)}
-        self.fail = fail
+    def __init__(self, powered=True, fail=False):
+        self.powered, self.fail = powered, fail
+        self.devices = {}
+        self.connects = []
         self.subscriptions = []
 
     def call_sync(self, name, path, iface, method, params, reply, flags, timeout, cancel):
-        assert (name, path, method) == ("org.bluez", "/org/bluez/hci0", "GetAll")
+        assert name == "org.bluez"
         if self.fail:
             raise GLib.Error("no BlueZ")
-        return GLib.Variant("(a{sv})", ({
-            "Powered": GLib.Variant("b", self.props["Powered"]),
-            "ExperimentalFeatures": GLib.Variant("as", self.props["ExperimentalFeatures"]),
-        },))
+        if method == "GetManagedObjects":
+            assert path == "/"
+            V = GLib.Variant
+            objects = {"/org/bluez/hci0": {"org.bluez.Adapter1": {"Powered": V("b", self.powered)}}}
+            objects.update({p: {"org.bluez.Device1": {"Connected": V("b", c), "UUIDs": V("as", u)}}
+                            for p, (c, u) in self.devices.items()})
+            return V("(a{oa{sa{sv}}})", (objects,))
+        assert (path, method) == ("/org/bluez/hci0", "GetAll")
+        return GLib.Variant("(a{sv})", ({"Powered": GLib.Variant("b", self.powered)},))
+
+    def call(self, name, path, iface, method, params, reply, flags, timeout, cancel, callback):
+        assert (name, iface, method, callback) == ("org.bluez", "org.bluez.Device1", "Connect", None)
+        self.connects.append(path)
 
     def signal_subscribe(self, *args):
         self.subscriptions.append(args)
 
     def changed(self, iface="org.bluez.Adapter1", **props):
-        self.props.update(props)
+        self.powered = props.get("Powered", self.powered)
         handler = self.subscriptions[0][-1]
-        values = {k: GLib.Variant("b" if k == "Powered" else "as", v) for k, v in props.items()}
+        values = {k: GLib.Variant("b", v) for k, v in props.items()}
         handler(None, "org.bluez", "/org/bluez/hci0", "org.freedesktop.DBus.Properties", "PropertiesChanged",
                 GLib.Variant("(sa{sv}as)", (iface, values, [])))
 
@@ -136,17 +149,28 @@ def env(mod, tmp_path, monkeypatch):
     monkeypatch.setattr(mod, "FRAGMENT", str(fragment))
     monkeypatch.setattr(mod, "DEFAULT_NODES", str(nodes))
     monkeypatch.setattr(mod, "pw_dump", world.dump)
-    monkeypatch.setattr(mod, "run", lambda *args: world.commands.append(args))
+    e = type("Env", (), {})()
+    e.bluetoothd, e.le_audio_fails = [], False
+
+    def run(*args, timeout=15):
+        if args[0] != "systemctl":
+            world.commands.append(args)
+            return None
+        assert args[:3] == ("systemctl", "--system", "--no-ask-password") and args[4] == LE_AUDIO
+        e.bluetoothd.append(args[3])
+        # bluetoothd starts anew at the start, and at the end while nothing is connected
+        if args[3] == "start" or not any(d[0] for d in e.system.devices.values()):
+            for device in e.system.devices.values():
+                device[0] = False
+        failed = args[3] == "start" and e.le_audio_fails
+        return mod.subprocess.CompletedProcess(args, int(failed), "", "no ISO socket" if failed else "")
+    monkeypatch.setattr(mod, "run", run)
     monkeypatch.setattr(mod.GLib, "usleep", lambda us: None)
     timers = []
     monkeypatch.setattr(mod.GLib, "timeout_add_seconds", lambda s, f: timers.append((s, f)) or len(timers))
     removed = []
     monkeypatch.setattr(mod.GLib, "source_remove", removed.append)
 
-    class Env:
-        pass
-
-    e = Env()
     e.mod, e.world, e.fragment, e.nodes, e.timers, e.removed = mod, world, fragment, nodes, timers, removed
     e.settings, e.system = Settings(), System()
     e.session = Session(world)
@@ -273,15 +297,16 @@ def test_run_has_a_timeout(mod, monkeypatch):
     monkeypatch.setattr(mod.subprocess, "run", lambda args, **kw: seen.update(args=args, **kw) or "r")
     assert mod.run("wpctl", "status") == "r"
     assert seen == {"args": ("wpctl", "status"), "capture_output": True, "text": True, "timeout": 15}
+    mod.run("systemctl", timeout=35)
+    assert seen["timeout"] == 35
 
 
 # --- the daemon -----------------------------------------------------------------------------------
 
-def test_available_needs_power_and_the_iso_socket(env):
+def test_available_needs_power(env):
+    # bluetoothd without its LE Audio options (its usual state) does not keep anyone from sharing
     assert env.make().available is True
     env.system = System(powered=False)
-    assert env.make().available is False
-    env.system = System(features=())
     assert env.make().available is False
     env.system = System(fail=True)
     assert env.make().available is False
@@ -305,6 +330,63 @@ def test_start_writes_the_fragment_and_unmutes_the_output(env):
     code = d.code
     assert call(d, "Start") is None
     assert env.session.restarts == 1 and d.code == code
+    assert env.bluetoothd == ["start"]
+
+
+def test_bluetoothd_has_le_audio_only_while_sharing(env):
+    d = env.make()
+    assert env.bluetoothd == []
+    call(d, "Start")
+    call(d, "NewCode")
+    env.settings.set("quality", "high")
+    assert env.bluetoothd == ["start"]      # once, not with each restart of the broadcast
+    call(d, "Stop")
+    call(d, "Stop")
+    assert env.bluetoothd == ["start", "stop"]
+
+
+def test_devices_the_start_disconnected_come_back(env):
+    env.system.devices = {
+        HEADSET: [True, ["0000110b-0000-1000-8000-00805f9b34fb", "0000111e-0000-1000-8000-00805f9b34fb"]],
+        KEYBOARD: [True, ["00001124-0000-1000-8000-00805f9b34fb"]],
+        WATCH: [False, []]}
+    d = env.make()
+    call(d, "Start")
+    # The keyboard at once; the headset would take the sound away from the broadcast
+    assert env.system.connects == [KEYBOARD]
+    call(d, "Stop")
+    assert env.system.connects == [KEYBOARD, HEADSET]
+    assert env.session.restarts == 2
+    # A second broadcast knows only what was connected at its own start
+    call(d, "Start")
+    call(d, "Stop")
+    assert env.system.connects == [KEYBOARD, HEADSET]
+
+
+def test_devices_still_connected_are_left_alone(env, monkeypatch):
+    # bluetoothd had its LE Audio options still: nothing was cut off
+    env.system.devices = {KEYBOARD: [True, []], HEADSET: [True, ["0000110b-0000-1000-8000-00805f9b34fb"]]}
+    d = env.make()
+    monkeypatch.setattr(d, "le_audio", lambda on: True)
+    call(d, "Start")
+    call(d, "Stop")
+    assert env.system.connects == []
+
+
+def test_start_fails_without_le_audio_in_bluetoothd(env, capsys, monkeypatch):
+    env.le_audio_fails = True
+    env.system.devices = {HEADSET: [True, ["0000110b-0000-1000-8000-00805f9b34fb"]]}
+    d = env.make()
+    assert call(d, "Start") == ("org.plinius.Auracast.Error.Failed", "bluetoothd did not come with LE Audio")
+    assert not env.fragment.exists() and env.session.restarts == 0 and not d.active
+    assert env.bluetoothd == ["start", "stop"] and env.system.connects == [HEADSET]
+    assert f"{LE_AUDIO}: no ISO socket" in capsys.readouterr().err
+    # systemctl that does not come back
+    def hangs(*args, timeout=15):
+        raise env.mod.subprocess.TimeoutExpired(args, timeout)
+    monkeypatch.setattr(env.mod, "run", hangs)
+    assert d.le_audio(True) is False
+    assert "timed out" in capsys.readouterr().err
 
 
 def test_public_broadcast_has_no_password(env):
@@ -366,7 +448,7 @@ def test_start_fails_when_no_output_comes(env):
     assert not env.fragment.exists()
     assert d.active is False and d.code == ""
     # Started, then taken back
-    assert env.session.restarts == 2
+    assert env.session.restarts == 2 and env.bluetoothd == ["start", "stop"]
 
 
 def test_start_fails_when_wireplumber_cannot_restart(env, capsys):
@@ -468,12 +550,13 @@ def test_bluetooth_off_ends_the_broadcast(env):
     assert d.active
     env.system.changed(Powered=False)
     assert d.available is False and d.active is False
+    assert env.bluetoothd == ["start", "stop"]
     assert env.session.signals[-2][1] == {"Available": False}
     env.system.changed(Powered=True)
     assert d.available is True
     # Other properties of the adapter change nothing
     n = len(env.session.signals)
-    env.system.changed(ExperimentalFeatures=[ISO])
+    env.system.changed(Discovering=True)
     assert len(env.session.signals) == n
 
 
@@ -482,6 +565,7 @@ def test_leftover_fragment_goes_at_the_start(env):
     env.fragment.write_text("old")
     env.make()
     assert not env.fragment.exists() and env.session.restarts == 1
+    assert env.bluetoothd == ["stop"]
     env.make()
     assert env.session.restarts == 1
 
@@ -553,7 +637,14 @@ def test_main(mod, monkeypatch, tmp_path):
 
     FakeGio = GioNamespace()
 
+    # The leftover fragment's options of bluetoothd go as well: a stand-in for systemctl
+    calls = tmp_path / "systemctl.calls"
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin/systemctl").write_text(f'#!/bin/sh\necho "$@" >> "{calls}"\n')
+    (tmp_path / "bin/systemctl").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}:{os.environ['PATH']}")
     assert run_as_main(DAEMON, GLib=FakeGLib, Gio=FakeGio) == 0
+    assert calls.read_text() == f"--system --no-ask-password stop {LE_AUDIO}\n"
     assert not leftover.exists() and FakeGio.buses[Gio.BusType.SESSION].restarts == 1
     assert events == ["own", "run"]
     assert len(FakeGLib.handlers) == 2
@@ -564,7 +655,13 @@ def test_main(mod, monkeypatch, tmp_path):
 # --- the package ----------------------------------------------------------------------------------
 
 def unit(name):
-    parser = configparser.ConfigParser(strict=False, interpolation=None)
+    class Lists(dict):
+        """Several lines of a key (ExecStart=) as one text"""
+        def __setitem__(self, key, value):
+            if key in self and isinstance(value, list) and isinstance(self[key], list):
+                value = self[key] + value
+            super().__setitem__(key, value)
+    parser = configparser.ConfigParser(strict=False, interpolation=None, dict_type=Lists)
     parser.optionxform = str
     parser.read(DIR / name)
     return parser
@@ -580,8 +677,10 @@ def test_units():
     clean = unit("plinius-auracast-clean.service")
     assert clean["Unit"]["Before"] == "wireplumber.service"
     assert clean["Service"]["RemainAfterExit"] == "yes"
-    assert clean["Service"]["ExecStart"] == (
-        "/usr/bin/rm -f %h/.config/wireplumber/wireplumber.conf.d/90-plinius-auracast.conf")
+    first, second = clean["Service"]["ExecStart"].split("\n")
+    assert first == "/usr/bin/rm -f %h/.config/wireplumber/wireplumber.conf.d/90-plinius-auracast.conf"
+    # bluetoothd's LE Audio options go as well, without holding up the login or failing it
+    assert second.startswith("-/bin/sh -c ") and f"--no-ask-password --no-block stop {LE_AUDIO}" in second
     activation = unit("org.plinius.Auracast.service")["D-BUS Service"]
     assert activation["SystemdService"] == "plinius-auracast.service"
     pkgbuild = (DIR / "PKGBUILD").read_text()

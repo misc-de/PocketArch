@@ -1790,6 +1790,7 @@ static const struct {
     { "plinius.ssh",              AREA_REMOTE,    N_("Secure Shell") },
     { "plinius.remote",           AREA_REMOTE,    N_("Remote Input") },
     { "plinius.phosh",            AREA_DESKTOP,   N_("Phone Shell") },
+    { "plinius.appaccess-agent",  AREA_DESKTOP,   N_("Questions from Apps") },
     { "plinius.stevia",           AREA_DESKTOP,   N_("On-Screen Keyboard") },
     { "plinius.wireplumber",      AREA_DESKTOP,   N_("Sound") },
     { "plinius.ai",               AREA_ASSISTANT, N_("Assistant") },

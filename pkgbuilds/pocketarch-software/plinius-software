@@ -122,6 +122,7 @@ USER_AGENT = "Plinius Arch Linux"
 STALE_DB, STALE_FILE, FLATHUB_IN_USE, NOTHING_TO_DO, ONLY_FLATPAK = 3, 4, 5, 6, 7
 HELD, BUSY, LOW_BATTERY = 8, 9, 10
 REPO_UNVERIFIED = 12
+REPO_UNPROVEN = 14  # no stamp to be had
 # pkexec: the PIN prompt was cancelled; not authorized, or no polkit agent to ask for the PIN
 PKEXEC_DISMISSED, PKEXEC_NOT_AUTHORIZED = 126, 127
 
@@ -670,8 +671,15 @@ def stamp_warning(verdict):
         return ngettext("The update server's state is {n} day old. Updates may be held back.",
                         "The update server's state is {n} days old. Updates may be held back.",
                         days).format(n=days)
-    # missing, http, malformed, or the helper failed
+    # missing, http, malformed, unstamped, or the helper failed
     return _("The update server gives no proof of how current its updates are.")
+
+
+def stamp_stops_upgrade(verdict):
+    """Whether plinius-pkg upgrade installs no system packages with this verdict of
+    check_repo_stamp (verify_repo there): with any but a good stamp, an old but genuine one, or
+    a server that has none to check."""
+    return (verdict or {}).get("result") not in ("ok", "skip", "none", "unstamped", "stale")
 
 
 def android_update():
@@ -695,24 +703,25 @@ def android_update():
 
 def check_all():
     """One update check with the stamp (app-less callers: --updates-json and the timer):
-    (code, packages, flatpaks, repo warning). Only a check that reached the servers says
-    anything about the stamp. A database that does not match it may be an upload in progress:
-    both are fetched once more before that is a warning. A new Android image for Waydroid is
-    one more entry of packages (android_update), also while system packages are held back."""
+    (code, packages, flatpaks, repo warning, whether that keeps the packages from being
+    installed). Only a check that reached the servers says anything about the stamp. A database
+    that does not match it may be an upload in progress: both are fetched once more before that
+    is a warning. A new Android image for Waydroid is one more entry of packages
+    (android_update), also while system packages are held back."""
     code, packages, flatpaks = find_updates()
     if code not in (0, 2):
-        return code, packages, flatpaks, None
+        return code, packages, flatpaks, None, False
     verdict = check_repo_stamp()
     if verdict and verdict.get("result") == "mismatch":
         time.sleep(STAMP_RETRY_DELAY)
         code, packages, flatpaks = find_updates()
         if code not in (0, 2):
-            return code, packages, flatpaks, None
+            return code, packages, flatpaks, None, False
         verdict = check_repo_stamp()
     android = android_update()
     if android:
         packages = list(packages) + [android]
-    return code, packages, flatpaks, stamp_warning(verdict)
+    return code, packages, flatpaks, stamp_warning(verdict), stamp_stops_upgrade(verdict)
 
 
 def updates_json():
@@ -720,7 +729,7 @@ def updates_json():
     the localized time of the last successful check (last_check_text), or null; "repo_warning"
     a warning about the update server (check_all), or null. Updates waiting for approval are
     not among the packages (find_updates)."""
-    code, packages, flatpaks, warning = check_all()
+    code, packages, flatpaks, warning, _stopped = check_all()
     print(json.dumps({"code": code, "packages": packages,
                       "flatpaks": flatpaks, "last_check": last_check_text(),
                       "repo_warning": warning}))
@@ -755,12 +764,16 @@ def notify_repo_warning(warning):
 def notify_updates():
     """Timer (plinius-software --check-updates): notifies once per new set of updates (packages
     waiting for approval are not among them, see find_updates),
-    and about a warning on the update server. On a metered connection only once a week
+    and about a warning on the update server. While the server's stamp keeps the system packages
+    from being installed only that warning is sent; the packages are announced (again) by the
+    first check that finds the stamp in order. On a metered connection only once a week
     (METERED_CHECK_INTERVAL)."""
     if metered() and checked_within(METERED_CHECK_INTERVAL):
         print("plinius-software: metered connection, the last check is less than a week old")
         return 0
-    code, packages, flatpaks, warning = check_all()
+    code, packages, flatpaks, warning, stopped = check_all()
+    if stopped:
+        packages = []
     state = os.path.join(GLib.get_user_state_dir(), "plinius-software", "notified")
     items = [f"{n} {new}" for n, _old, new in packages] + [f"{n} {v}" for n, v, _r in flatpaks]
     if code not in (0, 2):
@@ -1720,6 +1733,11 @@ class Window(Adw.ApplicationWindow):
                 page.finish(False, _("Updates could not be verified"),
                             _("The update server's package list does not match its signed state. "
                               "Nothing was changed. Try again later."))
+            elif code == REPO_UNPROVEN:
+                page.finish(False, _("Updates could not be verified"),
+                            _("The update server gave no proof of how current its updates are. No system updates "
+                              "were installed. The phone checks again by itself and tells you when there are "
+                              "updates it can install."))
             elif not self.common_failure(code, page):
                 page.finish(False, _("Update failed"), _("See “Details” for more information"))
         steps = [SYNC, DOWNLOAD, CHECK, INSTALL, HOOKS]

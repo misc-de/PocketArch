@@ -148,11 +148,13 @@ def test_size_checks(daemon, tmp_path, kw, why):
             assert (ok, msg) == (1, "")
         else:
             assert ok == 0 and why in msg
-            # A request out of range is answered; the connection stays usable
-            src2, dst2, good = frame(tmp_path, w=64, h=64, src_name="dsec-dmabuf-s2",
-                                     dst_name="dsec-dmabuf-d2")
-            assert ask(c, good, [src2, dst2]) == (1, "")
+            # A refused request is answered, then its connection ends; a new one is served
+            assert c.recv(256) == b""
     if why is not None:
+        src2, dst2, good = frame(tmp_path, w=64, h=64, src_name="dsec-dmabuf-s2",
+                                 dst_name="dsec-dmabuf-d2")
+        with daemon.connect() as c:
+            assert ask(c, good, [src2, dst2]) == (1, "")
         assert len(daemon.conversions()) == 1
 
 
@@ -160,7 +162,8 @@ def test_only_dma_bufs_reach_the_mdp(daemon, tmp_path):
     src, dst, req = frame(tmp_path, src_name="plain-src")
     with daemon.connect() as c:
         assert ask(c, req, [src, dst]) == (0, "both buffers must be dma-bufs")
-        # A socket or a pipe is no dma-buf either
+    # A socket or a pipe is no dma-buf either
+    with daemon.connect() as c:
         r, w = os.pipe()
         s1, s2 = socket.socketpair()
         try:
@@ -225,11 +228,12 @@ def test_no_fd_leaks(daemon, tmp_path):
     # The daemon closes the warm-up connection after the client did: count once that settled
     base = settled(daemon)
     for i in range(30):
-        with daemon.connect() as c:
-            ask(c, good, [src, dst])
-            ask(c, good, [plain, dst])
-            ask(c, struct.pack("<5I", MAGIC, 8, 8, 8, 8), [src, dst])
-            ask(c, good, [src, dst, extra, extra, extra])
+        # A refused request ends its connection: each on one of its own
+        for payload, files in ((good, [src, dst]), (good, [plain, dst]),
+                               (struct.pack("<5I", MAGIC, 8, 8, 8, 8), [src, dst]),
+                               (good, [src, dst, extra, extra, extra])):
+            with daemon.connect() as c:
+                ask(c, payload, files)
     # Every fd that came in went again, also the ones beyond two. The daemon closes the last
     # connection after the client did: wait for it (under load that takes more than 0.1 s)
     deadline = time.monotonic() + 5
@@ -251,24 +255,60 @@ def test_mdp_errors_are_passed_on(binaries, tmp_path):
             d.sock.unlink()
 
 
-def test_all_slots_taken_waits_instead_of_dropping(daemon, tmp_path):
-    idle = [daemon.connect() for _ in range(16)]
+def test_idle_connections_hold_no_place_against_a_new_one(daemon, tmp_path):
+    """Any program can open connections and never ask: with all 16 places taken, a new
+    connection takes the place of the one idle the longest and is served at once, instead of
+    waiting in the backlog until a client gives up."""
+    idle = []
+    for _ in range(16):
+        idle.append(daemon.connect())
+        time.sleep(0.01)
     src, dst, req = frame(tmp_path, w=64, h=64)
-    late = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
-    late.settimeout(0.5)
-    late.connect(str(daemon.sock))     # waits in the backlog
-    fds = [os.open(f, os.O_RDWR) for f in (src, dst)]
-    late.sendmsg([req], [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array("i", fds))])
-    with pytest.raises(socket.timeout):
-        late.recv(256)
-    idle.pop().close()
-    late.settimeout(5)
-    assert REPLY.unpack(late.recv(256))[0] == 1
-    for fd in fds:
-        os.close(fd)
-    late.close()
-    for c in idle:
+    late = daemon.connect()
+    late.settimeout(2)
+    assert ask(late, req, [src, dst]) == (1, "")
+    assert idle[0].recv(256) == b""
+    # As many more as there are places: each served, the idle ones let go one after the other
+    for i in range(1, 16):
+        with daemon.connect() as c:
+            c.settimeout(2)
+            assert ask(c, req, [src, dst]) == (1, "")
+    for c in idle + [late]:
         c.close()
+
+
+def test_a_client_that_does_not_read_holds_up_nobody(daemon, tmp_path):
+    """Requests sent without reading a single answer: the daemon never waits for that client to
+    read; once an answer does not fit, the connection ends, and others are served meanwhile."""
+    src, dst, req = frame(tmp_path, w=64, h=64)
+    greedy = daemon.connect()
+    greedy.setblocking(False)
+    other = daemon.connect()
+    other.settimeout(2)
+    fds = [os.open(f, os.O_RDWR) for f in (src, dst)]
+    anc = [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array("i", fds))]
+    deadline = time.monotonic() + 20
+    sent = 0
+    try:
+        while time.monotonic() < deadline:
+            try:
+                greedy.sendmsg([req], anc)
+            except BlockingIOError:
+                time.sleep(0.001)
+                continue
+            except (BrokenPipeError, ConnectionResetError):
+                break
+            sent += 1
+            if sent % 100 == 0:
+                assert ask(other, req, [src, dst]) == (1, "")
+        else:
+            pytest.fail("the daemon kept the connection of a client that does not read")
+    finally:
+        for fd in fds:
+            os.close(fd)
+    assert ask(other, req, [src, dst]) == (1, "")
+    greedy.close()
+    other.close()
 
 
 # ---- The client in the plugin ----

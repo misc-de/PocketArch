@@ -1,0 +1,12 @@
+# Raw I2C and SPI buses for root alone. The vendor's ueventd.rc (70-ctwo-android.rules) gives
+# /dev/i2c-7, /dev/spidev0.0 and /dev/spidev2.0 to the group aid_audio and /dev/i2c-5 to aid_media,
+# and every account of the phone is in both groups (for the sound and media nodes): any process
+# could then send its own transfers to the parts on those buses (amplifiers, touch, charger) and
+# rewrite their registers or hang them. On Android SELinux keeps everyone but Motorola's factory
+# test daemon off them (i2c_device: tcmd alone; spidev has no label of its own), and that daemon
+# (vendor.tcmd, init.mmi.tcmd.rc) starts only in the factory mode. The drivers of those parts and
+# the vendor's HALs reach them through the kernel, not through these nodes. Fixed with := so that
+# no later rule hands them out again.
+ACTION=="remove", GOTO="ctwo_raw_bus_end"
+SUBSYSTEM=="i2c-dev|spidev", OWNER:="root", GROUP:="root", MODE:="0600"
+LABEL="ctwo_raw_bus_end"

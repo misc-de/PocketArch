@@ -192,6 +192,7 @@ def test_install_script_removes_the_remote_once_and_never_fails(tmp_path, fake_b
                                                                installed, runs):
     tool = fake_bin.stub("pocketarch-flathub-opt-in", 'echo "ran $*" >> "$LOG"; exit 1')
     rename = fake_bin.stub("plinius-repo-rename")
+    mirrors = fake_bin.stub("pocketarch-https-mirrors")
     fake_bin.stub("vercmp", VERCMP)
     text = INSTALL.read_text()
     assert text.count(INSTALLED + " --remote || true") == 2
@@ -202,6 +203,7 @@ def test_install_script_removes_the_remote_once_and_never_fails(tmp_path, fake_b
     script = tmp_path / "pocketarch-software.install"
     script.write_text(text.replace(INSTALLED, str(tool))
                       .replace("/usr/lib/plinius-software/plinius-repo-rename", str(rename))
+                      .replace("/usr/lib/plinius-software/pocketarch-https-mirrors", str(mirrors))
                       .replace("/var/lib/pacman/local/", f"{local}/"))
     log = tmp_path / "log"
     r = subprocess.run(["bash", "-c", f'set -e; . "{script}"; {func} {" ".join(args)}'],

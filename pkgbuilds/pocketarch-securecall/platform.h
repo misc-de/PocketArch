@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: MIT
-// What the service needs from outside its buses: libjami, the rules of phone numbers and the
-// address book. platform.cpp puts the real ones together (jami.cpp with its helper program,
-// numbers.cpp, contacts.cpp); the tests link stand-ins in their place
+// What the service needs from outside its buses: libjami, the rules of phone numbers, the address
+// book, and who a program that calls the service is. platform.cpp puts the real ones together
+// (jami.cpp with its helper program, numbers.cpp, contacts.cpp, callers.cpp); the tests link stand-ins in their place
 // (tests/telephony/c/securecall_fake_platform.cpp).
 #pragma once
 
+#include "callers.h"
 #include "engine.h"
+
+#include <gio/gio.h>
 
 #include <cstdint>
 #include <functional>
@@ -57,18 +60,22 @@ public:
 class Contacts {
 public:
     virtual ~Contacts() = default;
-    virtual bool has(const std::string& number) = 0;
+    // Whether the number belongs to a contact. Never waits: done is called on the main thread, at
+    // once or later, and exactly once
+    virtual void has(const std::string& number, std::function<void(bool)> done) = 0;
 };
 
 struct Platform {
     std::unique_ptr<Jami> jami;
     std::unique_ptr<Numbers> numbers;
     std::unique_ptr<Contacts> contacts;
+    std::unique_ptr<Callers> callers;
     std::function<std::int64_t()> now; // Unix seconds
 };
 
-// dir: the service's data directory (libjami keeps its account below it)
-Platform make_platform(JamiEvents& events, const std::string& dir);
+// dir: the service's data directory (libjami keeps its account below it); session: the bus the
+// callers are on
+Platform make_platform(JamiEvents& events, const std::string& dir, GDBusConnection* session);
 
 // libjami through its helper program (jami.cpp, jami-helper.cpp)
 std::unique_ptr<Jami> make_jami(JamiEvents& events, const std::string& dir,

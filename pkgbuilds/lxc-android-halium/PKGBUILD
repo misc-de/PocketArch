@@ -7,9 +7,9 @@
 # Host udev rules with Android groups follow when the host needs device access (phase 4/5).
 pkgname=lxc-android-halium
 pkgver=0.20261020
-pkgrel=9
+pkgrel=10
 pkgdesc="Start of the Android container on Halium devices (subset of UT lxc-android-config)"
-arch=(any)
+arch=(aarch64)
 url="https://gitlab.com/ubports/development/core/hybris-support/lxc-android-config"
 license=(GPL-3.0-or-later)
 # getprop/setprop for lxc-android-ready and apply-sysctls come from libhybris; run-parts for the
@@ -22,14 +22,18 @@ source=("git+$url.git#commit=$_commit"
 	lxc-android-halium.tmpfiles
 	0001-mount-android-partitions-mnt-as-Android-mounts-it-not-world-writable.patch
 	0002-mount-apexes-apex-as-Android-mounts-it-not-world-writable.patch
-	boot-completion-in-container.conf)
+	boot-completion-in-container.conf
+	pocketarch-android-sockets.c
+	pocketarch-android-sockets.service)
 sha256sums=('SKIP'
-	'3cf52d8f93b0e507538f4815bc0da5e5c12c732facd67a4d72be9ea02555e5f1'
+	'7d6266477f60f48180388dd8e6d84ddeb5c5c3146568f5583bcc800a64514628'
 	'f19b81d5caddce117155f9a0561a3043a3761b46646cb998dcfdc05f3672e374'
-	'4059a799136f390c1619ca4b388472a878f23c3aca6f4eef2e153dd1060e36a6'
+	'3cfbe67bb285d1e7c8dd089b20fbe59ba72b411ab5d200c2f633dba6c68d439d'
 	'8062692e0bec7efdf869927f5f89cd173472682e5f067fa7b2a9dd7a44a6c3d6'
 	'612a67adb92641efa061d18260c199e66bb1454a6dbb93001f9e065e21affc80'
-	'7f7cca3e67dd9bfec08c9bcbbf2705318f10d3964e3bdfc75fdfbb65cd45cb15')
+	'7f7cca3e67dd9bfec08c9bcbbf2705318f10d3964e3bdfc75fdfbb65cd45cb15'
+	'16f8a6e1e4acb84a2a4b28c89cb88379495c528ec30e3d8b2873c99c645c7e74'
+	'fe84b03bef906ab4bf5b062a4a143b15a5a4fe7d80d977c33c7f85c8a882da1a')
 
 prepare() {
 	cd lxc-android-config
@@ -43,6 +47,12 @@ prepare() {
 	for f in mount-android-system mount-halium-overlay start-android-container apply-sysctls; do
 		sed -i '1s|^#!/bin/dash|#!/bin/sh|' "usr/libexec/lxc-android-config/$f"
 	done
+}
+
+build() {
+	# shellcheck disable=SC2086 # the flags of makepkg.conf are lists
+	${CC:-cc} $CFLAGS $CPPFLAGS -std=gnu11 -Wall -Wextra -pthread \
+		-o pocketarch-android-sockets pocketarch-android-sockets.c $LDFLAGS
 }
 
 package() {
@@ -91,6 +101,15 @@ package() {
 	# keys of the pacman keyring as made in the future (Edge 50 Ultra, 2026-12-20)
 	grep -qx 'lxc.cap.drop = mac_admin mac_override' "$pkgdir/$l/config"
 	sed -i 's/^lxc.cap.drop = mac_admin mac_override$/& sys_time/' "$pkgdir/$l/config"
+	# The container's /dev/socket in /dev/halium, which only root enters: every program of the phone
+	# could otherwise connect to Android's services there and set any property, which starts and
+	# stops services and powers the phone off. pocketarch-android-sockets gives the host's
+	# /dev/socket what programs outside need
+	grep -qx 'lxc.mount.entry = /dev/socket dev/socket bind bind,create=dir 0 0' "$pkgdir/$l/config"
+	sed -i 's|^lxc.mount.entry = /dev/socket dev/socket |lxc.mount.entry = /dev/halium/socket dev/socket |' \
+		"$pkgdir/$l/config"
+	install -Dm755 "$srcdir/pocketarch-android-sockets" -t "$pkgdir/usr/lib/lxc-android-halium"
+	install -Dm644 "$srcdir/pocketarch-android-sockets.service" -t "$pkgdir/usr/lib/systemd/system"
 	install -Dm755 $l/mount.sh $l/pre-start.sh $l/post-stop.sh -t "$pkgdir/$l"
 	install -Dm755 $l/pre-start.d/* -t "$pkgdir/$l/pre-start.d"
 	# overrides: copied into the container by a pre-start hook; rootfs: /android is bound there

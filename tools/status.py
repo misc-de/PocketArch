@@ -115,8 +115,10 @@ def upstream_of(pkg, sources):
 
 def ls_remote(url):
     """{ref: commit} of a remote repository; peeled tags (^{}) replace the tag object."""
-    out = subprocess.run(["git", "ls-remote", url], capture_output=True, text=True, timeout=60,
-                         env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}, check=True).stdout
+    # The URL comes from a PKGBUILD: never an option, and no transport that starts a program
+    out = subprocess.run(["git", "ls-remote", "--", url], capture_output=True, text=True, timeout=60,
+                         env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_ALLOW_PROTOCOL": "https:http:git"},
+                         check=True).stdout
     refs = {}
     for line in out.splitlines():
         commit, ref = line.split("\t")

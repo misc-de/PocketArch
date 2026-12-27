@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-software
 pkgver=0.12
-pkgrel=55
+pkgrel=56
 pkgdesc="Install phone-ready apps and update the whole system, without partial upgrades"
 arch=(any)
 # The app icon is GNOME Software's (GPL-2.0-or-later), renamed so it does not clash with an
@@ -49,8 +49,7 @@ _weather_radar=ae5dd7c087baa645dbb7fbef77fb6d2b82bd4f57
 # (db_sha256, sig_sha256, tools/lib.sh write_stamp). plinius-repo-stamp compares it with the
 # database pacman fetched, in the update check and in plinius-pkg upgrade between -Sy and -Su
 # (exit 12 if it does not match; the sync databases are put back). The stamps seen are kept
-# system-wide in /var/lib/plinius-pkg (by root). A stamp that cannot be had (no answer, HTTP
-# error, none on the server) is a warning and the upgrade goes on; a wrong or badly signed one
+# system-wide in /var/lib/plinius-pkg (by root). A wrong or badly signed one
 # also stops plinius-pkg upgrade (exit 12), plinius-revoked counts. Updates held back by pocketarch-freigabe are reported again:
 # "held" in --updates-json and a notification, at the start and after 7 days.
 # 0.12-24: a database plinius-repo-stamp cannot read here is "unreadable" (exit 1), no longer
@@ -96,6 +95,11 @@ _weather_radar=ae5dd7c087baa645dbb7fbef77fb6d2b82bd4f57
 # which flatpak adds without the catalog: Flathub counted as on, but Explore had none of its apps.
 # A pacman hook removes the file (pocketarch-flathub-opt-in), the install script once the remote
 # that came from it, if nothing is installed from there.
+# 0.12-56: without a stamp plinius-pkg upgrade installs no system packages (exit 14; Flatpak apps
+# are updated) and --updates-json's timer reports the updates again once the stamp is there; upgrade
+# --without-stamp is the way on for a person at a terminal. A server that never had a stamp keeps
+# working ("unstamped"), ours always has one. pocketarch-https-mirrors: once, only ALARM's https
+# mirrors in the mirrorlist.
 depends=(python python-gobject gtk4 libadwaita appstream archlinux-appstream-data libsoup3 glycin
 	pacman pacman-contrib fakeroot polkit systemd util-linux pocketarch-freigabe gnupg)
 makedepends=(gettext librsvg)
@@ -110,6 +114,7 @@ source=(plinius-software
 	plinius-renamed
 	plinius-renamed.service
 	plinius-repo-rename
+	pocketarch-https-mirrors
 	pocketarch-flathub-opt-in
 	pocketarch-flathub-opt-in.hook
 	apps.conf
@@ -129,13 +134,14 @@ source=(plinius-software
 	org.plinius.Assistant.svg
 	de.po fr.po es.po it.po pt.po nl.po pl.po ru.po
 	LICENSE)
-sha256sums=('9fcdc101f78dc6f0517fc7b4c54508ac590e76066cf973ffbf55c31e6002677a'
-	'bfbe19442a124a65927b62f6e0aeb475a16358dd61d6c420b8a68e7fb4892079'
+sha256sums=('a3421ea89257c4f8e812745de434dadb03b6e2c0525fdd0f4bc6b4195aa8f3d6'
+	'a1a2e38d933ed186db403ee48e7ea66eee28068228c563ee652e590de760b004'
 	'e1d04c7a27cbf1606f84a441627381458f7ee83023c10b2e0303db1743128141'
-	'bb9848412dc0ce341552076332ea7ae4cb74bed35b766be923ee0ce94962d999'
+	'f66ac3e6f8030ab6d0e5e9d4d5e7e4e678ed8ee507cd60a27f0477a3e410bead'
 	'4998d154f7fc34e41f63becc39b7db13d720e9267278776742d92a6b4d5b16c1'
 	'4de7bd5faabdc9760773b200b784a005530dd6c9f75c76931a6da776f61b3e20'
 	'715abd83dfada7330f52fdafdf749e6ab085199371fee035267924183762e84a'
+	'1708dde438f0747f1537decf5c6fab245e731fbb5e2ecf2314baf0b50103dca1'
 	'bf5d47166505be3772a903a7356df4a7ddaf0c8954e743b03b31e9f2304a9658'
 	'2b495035ad80cdc3720a86a8d344aa2b2f459c8edbf266c28975ab77b047d391'
 	'68accc620ff01a76f75d39006043a67e44d24ba3f0837f2b5dec2a8dceb73073'
@@ -153,14 +159,14 @@ sha256sums=('9fcdc101f78dc6f0517fc7b4c54508ac590e76066cf973ffbf55c31e6002677a'
 	'7ee70f0a990e80961280ecc7851fd49f046ba2b9993e81f3548296084fb0c966'
 	'493c20a4ae63af5d4272aa68208c73c688ae4785b892b5885803bc7473e16dc4'
 	'e29d7900159412db5825eab4e5e44e28cc2f6b0e21b3e0c04063ffa7f6c05dc5'
-	'ef4e851f2b87125b90eaedf46ced60c602ca8053fb692eaf50e614fc565e4029'
-	'ae8b83315c00d1b1bba53638344b21580eed7a24e1002fc0de9195e9443fccf6'
-	'7921c45fdac15e03cb61766c43d0a574a2b060fcdb7b3ab832267fc47b1b2736'
-	'555462bc2fb41579fb71b76b4954ac51fb688cec8d5089b1013f5579f9c8fd38'
-	'cb5650e3e15e06108e3978bec6ae2cc699bc3690f8cf84fe6a86d850fc2e1d16'
-	'977dc29ba5d8474a1edac1fffedc65b8839a2b0239d389a10e970389830a9587'
-	'86051a2b11c0b02fdd1e6071f2784417cb8a55033f72ef704b6a3e0c79895a8e'
-	'ea2c118ad6247de19c4377774bf9247ba0463be433171cb5722fa2fa97a7d8bd'
+	'627648f4521d89281c05dddfa1fd967c2f19895207c21021223cfdc8e1ef1ce1'
+	'148a3310a3599db563f5b618dc4d755217d85bb19bdb4f0268ae363d87573a42'
+	'2c3f58d86a287c42d49883bdae10e0c72f09f92943d3ee7f6ba76e4d965953cb'
+	'950c243880a780ef28febfa85cad177ca2dc9ee5154aa93b3528f4b79c962604'
+	'78f76fb4392bf43fe91b6b3378a3c0042901eb3640750f95b2d37be62ea4405d'
+	'6d92e40ffe82529e4af7ba3c2596ee5a1b1ac44ca15e4e96a55e641a54279a05'
+	'678c90245b965f28d66541c5ec4aa2e9964e7362cfbb7c77380c636a55086ea6'
+	'58bdd94af75316265bbe18cb085c89f88b45af9ac091b5dcf48d7474b8629f8c'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 # Compile the translations; --check catches broken format strings in *.po
@@ -185,7 +191,7 @@ package() {
 	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
 	install -Dm755 plinius-software -t "$pkgdir/usr/bin"
 	install -Dm755 plinius-pkg plinius-restart plinius-repo-stamp plinius-renamed \
-		plinius-repo-rename -t "$pkgdir/usr/lib/plinius-software"
+		plinius-repo-rename pocketarch-https-mirrors -t "$pkgdir/usr/lib/plinius-software"
 	install -Dm755 pocketarch-flathub-opt-in -t "$pkgdir/usr/share/libalpm/scripts"
 	install -Dm644 pocketarch-flathub-opt-in.hook -t "$pkgdir/usr/share/libalpm/hooks"
 	install -Dm644 apps.conf -t "$pkgdir/usr/share/plinius-software"

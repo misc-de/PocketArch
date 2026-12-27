@@ -177,6 +177,15 @@ satellite, app permissions) asks logind for the `LockedHint` of the session in f
 sets with its lock screen. `org.gnome.ScreenSaver.GetActive` does not say it: in Phosh it is only
 whether the display is off, false on a lit lock screen.
 
+### Power off at the locked phone
+
+Power Off and Restart work without a PIN; holding the keys would do the same. The dialog says only
+that apps are busy or have unsaved work, not which ones or why, also when the phone locks while it
+is open, and no other question of the session (such as Log Out) can be confirmed in it while locked
+(`pocketarch-phosh` 0185). A busy app does not keep a locked phone on. Installing software does:
+its block inhibitor makes logind refuse to power off or restart until it is done, locked or not.
+Holding the keys until the hardware switches off cannot be prevented.
+
 ### Pattern
 
 `pocketarch-pattern`: a pattern of at least 6 points on a grid of 3×3 to 6×6. With a pattern set,
@@ -334,6 +343,15 @@ how it affects the phone:
 Each entry has a note, a date and links to the CVE record and the tracker. `extra` entries add
 issues the tracker cannot know, of the kernel or the phone maker's firmware.
 
+The tracker's list and the kernel list are not signed: the project server makes them, and it has no
+key. The phone therefore lets them add issues and correct them, but not take one away it already
+knows. It limits their size, checks every field, refuses a list that is far too short, and keeps
+what the last good list had when a new one leaves it out, calls it "Not affected" or names a lower
+fixed version. An issue listed as not fixed stays listed, even if a new list calls the installed
+version fixed, until the package changes; a kernel issue stays until the kernel does. Only a signed
+assessment ends it earlier. The price is an entry that lingers now and then after the tracker
+withdrew it. The first list a phone gets is taken as it is.
+
 The assessments live in `pkgbuilds/pocketarch-security/assessments.json`.
 `tools/publish-assessments.sh` stamps the file with its publication time, signs it with the
 repository key and uploads it to the project server; phones fetch it with the tracker list. The
@@ -383,7 +401,11 @@ without an assessment ([packaging.md](packaging.md#the-project-watch)).
 
 Packages, databases and the channel stamps are signed with one Ed25519 key; the phone takes only
 what that key signed, refuses a stamp older than one it has seen, and checks the database against
-the stamp before it installs anything ([packaging.md](packaging.md#the-stamp)). After an update
+the stamp before it installs anything; without a stamp it installs nothing
+([packaging.md](packaging.md#the-stamp)). Arch Linux ARM's own databases carry no signature: they come
+only over https ([packaging.md](packaging.md#alarms-mirrors)). The index that names the newest image
+is signed with the same key, and PocketArch Installer checks it
+([image.md](image.md#toolsdownloadssh)). After an update
 a self-test runs, and the last update can be taken back
 ([packaging.md](packaging.md#self-test-and-rollback)).
 

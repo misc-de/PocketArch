@@ -12,8 +12,13 @@ Restart=on-failure
 RestartSec=2
 # systemd opens /dev/uhid and hands it over: whoever can open it could create a keyboard
 OpenFile=/dev/uhid:uhid
-# A user of its own without any rights; nfcd takes tag requests from everyone on the bus
-DynamicUser=yes
+# A user of its own without any rights (pocketarch-fido-nfc.sysusers), in the group nfc-tags: nfcd's
+# D-Bus policy lets only that group (and root) lock a tag and send it APDUs, so no other
+# program can speak with a FIDO key held to the phone past the access per app to the HID device.
+# Its primary group, which the bus sees whatever way it learns a peer's groups.
+User=pocketarch-fido-nfc
+Group=nfc-tags
+RemoveIPC=yes
 CapabilityBoundingSet=
 NoNewPrivileges=yes
 DevicePolicy=closed

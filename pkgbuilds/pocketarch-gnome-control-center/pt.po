@@ -2385,6 +2385,10 @@ msgstr "Atualização interrompida"
 msgid "The update server's package list does not match its signed state. Nothing was installed. Try again later; if it stays like this, the server may not be trustworthy."
 msgstr "A lista de pacotes do servidor de atualizações não corresponde ao seu estado assinado. Nada foi instalado. Tente novamente mais tarde; se continuar assim, o servidor pode não ser confiável."
 
+#: cc-plinius-software.c
+msgid "The update server gave no proof of how current its updates are. No system updates were installed. The phone checks again by itself and tells you when there are updates it can install."
+msgstr "O servidor de atualizações não comprovou quão recentes são as suas atualizações. Nenhuma atualização do sistema foi instalada. O telefone volta a verificar por si só e avisa quando houver atualizações que possa instalar."
+
 #: cc-plinius-software.c:2861
 msgid "Updating the system"
 msgstr "Atualizando o sistema"
@@ -5812,8 +5816,8 @@ msgstr "Uma nova em cada início"
 msgid "Anyone nearby can listen"
 msgstr "Qualquer pessoa por perto pode ouvir"
 
-msgid "Everyone nearby with an Auracast receiver can listen to what the phone plays. Sharing ends after five minutes without sound and when Bluetooth goes off."
-msgstr "Qualquer pessoa por perto com um recetor Auracast pode ouvir o que o telemóvel reproduz. A partilha termina após cinco minutos sem som e quando o Bluetooth é desligado."
+msgid "Everyone nearby with an Auracast receiver can listen to what the phone plays. Sharing ends after five minutes without sound and when Bluetooth goes off. Bluetooth devices disconnect for a moment when it starts."
+msgstr "Qualquer pessoa por perto com um recetor Auracast pode ouvir o que o telemóvel reproduz. A partilha termina após cinco minutos sem som e quando o Bluetooth é desligado. No início, os dispositivos Bluetooth desligam-se por um momento."
 
 msgid "For Auracast earbuds, hearing aids and speakers"
 msgstr "Para auriculares, aparelhos auditivos e altifalantes Auracast"
@@ -6194,6 +6198,10 @@ msgstr "Secure Shell"
 #: cc-plinius-security.c
 msgid "Phone Shell"
 msgstr "Interface do telefone"
+
+#: cc-plinius-security.c
+msgid "Questions from Apps"
+msgstr "Perguntas das aplicações"
 
 #: cc-plinius-security.c
 msgid "Assistant Conversations"

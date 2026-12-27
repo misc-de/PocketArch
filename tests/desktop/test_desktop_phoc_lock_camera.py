@@ -1,7 +1,9 @@
 # pocketarch-phoc 0053: the camera Phosh opens from its lock screen shows over it. The lock screen is
 # a layer surface on the overlay layer, every window lies below it; a new privileged global,
 # plinius_lock_camera_manager_v1, lets the shell name the process of the camera, whose windows
-# are then drawn above the overlay layer and get the touches there.
+# are then drawn above the overlay layer and get the touches there. The process is named by a
+# pidfd, and a client counts as that process only by id, start time and program: a client keeps
+# the id its socket was connected with, also when its process is gone and the id is another's.
 #
 # The new src/lock-camera.c runs here as the patch adds it, against the real libwayland and the
 # protocol as the patch adds it (wayland-scanner): a server with a socket and clients in child
@@ -34,10 +36,12 @@ HARNESS = r"""
 #include "plinius-lock-camera-v1-client-protocol.h"
 
 #include <glib.h>
+#include <fcntl.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/pidfd.h>
 #include <sys/select.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -68,7 +72,7 @@ registry_global (void *data, struct wl_registry *registry, uint32_t name, const 
   if (strcmp (iface, plinius_lock_camera_manager_v1_interface.name) != 0)
     return;
   for (int i = 0; i < 2; i++)
-    managers[i] = wl_registry_bind (registry, name, &plinius_lock_camera_manager_v1_interface, 1);
+    managers[i] = wl_registry_bind (registry, name, &plinius_lock_camera_manager_v1_interface, version);
 }
 
 static void
@@ -78,9 +82,38 @@ registry_remove (void *data, struct wl_registry *registry, uint32_t name)
 
 static const struct wl_registry_listener registry_listener = { registry_global, registry_remove };
 
-/* Steps, comma separated: "set:N" (N a pid, "self" or "peer"), "set2:N" (the second manager
- * object), "drop" and "drop2" (destroy one), "wait" (until the parent says go on, a line on
- * stdin), "sync" (a roundtrip, then a line "synced" on stdout); the client ends after them */
+/* The descriptor that names a process: "self", "peer" (PEER), "server" (runs, but is no client),
+ * "ended" (a child that ended) or "file" (no process at all) */
+static int
+process_fd (const char *who, pid_t peer)
+{
+  int fd;
+
+  if (g_str_equal (who, "file"))
+    return open ("/dev/null", O_RDONLY);
+  if (g_str_equal (who, "ended")) {
+    pid_t child = fork ();
+    siginfo_t info;
+
+    if (child == 0)
+      _exit (0);
+    fd = pidfd_open (child, 0);
+    g_assert (waitid (P_PID, child, &info, WEXITED | WNOWAIT) == 0);
+  } else {
+    fd = pidfd_open (g_str_equal (who, "self") ? getpid () :
+                     g_str_equal (who, "server") ? getppid () : peer, 0);
+  }
+  g_assert (fd >= 0);
+  return fd;
+}
+
+/* Steps, comma separated: "set:WHO" names a process (see process_fd), "set2:WHO" with the
+ * second manager object, "id:N" is the request that takes an id (N a number, "self" or "peer"),
+ * "drop" and "drop2" (destroy a manager), "wait" (until the parent says go on, a line on
+ * stdin), "sync" (a roundtrip, then a line "synced" on stdout), "leave" (the process ends, a
+ * child keeps its connection until the next "wait" is over), "exec" (the process becomes
+ * another program and keeps its connection until a line on stdin), "other" (waits until PEER
+ * is another program); the client ends after them */
 static int
 client (const char *steps, pid_t peer)
 {
@@ -97,9 +130,28 @@ client (const char *steps, pid_t peer)
   for (char **s = parts; *s && **s; s++) {
     int which = g_str_has_prefix (*s, "set2:") || g_str_equal (*s, "drop2");
     if (g_str_has_prefix (*s, "set")) {
-      const char *arg = strchr (*s, ':') + 1;
+      int fd = process_fd (strchr (*s, ':') + 1, peer);
+      plinius_lock_camera_manager_v1_set_camera_process (managers[which], fd);
+      close (fd);
+    } else if (g_str_has_prefix (*s, "id:")) {
+      const char *arg = *s + 3;
       int pid = g_str_equal (arg, "self") ? getpid () : g_str_equal (arg, "peer") ? peer : atoi (arg);
-      plinius_lock_camera_manager_v1_set_camera (managers[which], pid);
+      plinius_lock_camera_manager_v1_set_camera (managers[0], pid);
+    } else if (g_str_equal (*s, "leave")) {
+      if (fork ())
+        _exit (0);
+    } else if (g_str_equal (*s, "other")) {
+      g_autofree char *path = g_strdup_printf ("/proc/%d/exe", peer);
+      g_autofree char *own = g_file_read_link ("/proc/self/exe", NULL);
+
+      for (gboolean same = TRUE; same; g_usleep (1000)) {
+        g_autofree char *exe = g_file_read_link (path, NULL);
+        same = g_strcmp0 (exe, own) == 0;
+      }
+    } else if (g_str_equal (*s, "exec")) {
+      fcntl (wl_display_get_fd (display), F_SETFD, 0);
+      execl ("/usr/bin/head", "head", "-n1", NULL);
+      _exit (127);
     } else if (g_str_has_prefix (*s, "drop")) {
       plinius_lock_camera_manager_v1_destroy (managers[which]);
     } else if (g_str_equal (*s, "wait")) {
@@ -174,6 +226,15 @@ on_client_created (struct wl_listener *listener, void *data)
   wl_client_add_destroy_listener (data, l);
 }
 
+/* A handler of its own: the first process of a pid namespace ignores the default action */
+static void
+on_timeout (int signum)
+{
+  static const char text[] = "timed out\n";
+
+  _exit (write (2, text, sizeof text - 1) < 0 ? 3 : 2);
+}
+
 int
 main (int argc, char **argv)
 {
@@ -182,9 +243,12 @@ main (int argc, char **argv)
   pid_t pids[4];
   int to_child[4][2];
   int n = 0, alive;
+  gboolean left = FALSE;
   struct wlr_surface no_resource = { NULL };
   PhocView view = { &no_resource }, no_surface = { NULL };
 
+  signal (SIGALRM, on_timeout);
+  alarm (20);
   if (argc > 1 && g_str_equal (argv[1], "client"))
     return client (argv[2], argc > 3 ? atoi (argv[3]) : 0);
 
@@ -206,18 +270,37 @@ main (int argc, char **argv)
   g_assert (camera && phoc_lock_camera_get_global (camera));
   g_assert (!phoc_lock_camera_has_view (camera, &view));
 
-  /* argv: one argument per client, its steps; "peer" is the first client's pid */
+  /* argv: one argument per client, its steps; "peer" is the first client's pid. With "again "
+   * before them the client gets the pid of the first one, which ended */
   for (int i = 1; i < argc; i++) {
+    const char *steps = argv[i];
+
     g_assert (pipe (to_child[n]) == 0);
+    if (g_str_has_prefix (steps, "again ")) {
+      g_autofree char *last = g_strdup_printf ("%d", pids[0] - 1);
+      int fd = open ("/proc/sys/kernel/ns_last_pid", O_WRONLY), status;
+
+      steps += strlen ("again ");
+      while (waitpid (pids[0], &status, WNOHANG) == 0) {
+        wl_event_loop_dispatch (wl_display_get_event_loop (display), 10);
+        wl_display_flush_clients (display);
+      }
+      left = TRUE;
+      g_usleep (50 * 1000);  /* a later start: the kernel counts in 10 ms */
+      g_assert (fd >= 0 && write (fd, last, strlen (last)) == (ssize_t)strlen (last));
+      close (fd);
+    }
     pids[n] = fork ();
     if (pids[n] == 0) {
       char peer[16];
       dup2 (to_child[n][0], 0);
       close (to_child[n][1]);
       snprintf (peer, sizeof peer, "%d", n ? pids[0] : 0);
-      execl ("/proc/self/exe", argv[0], "client", argv[i], peer, NULL);
+      execl ("/proc/self/exe", argv[0], "client", steps, peer, NULL);
       _exit (127);
     }
+    if (steps != argv[i])
+      g_assert (pids[n] == pids[0]);
     close (to_child[n][0]);
     printf ("client %d pid %d\n", n, pids[n]);
     fflush (stdout);
@@ -228,10 +311,12 @@ main (int argc, char **argv)
     }
     n++;
   }
+  if (left)
+    pids[0] = 0;
   g_assert (!phoc_lock_camera_has_view (camera, &no_surface));
 
   /* Serve until every client is gone; commands come from our own stdin, a line each */
-  alive = n;
+  alive = n - left;
   while (alive) {
     char line[32];
     fd_set fds;
@@ -318,10 +403,10 @@ def harness(tmp_path_factory):
                      pkgs=["glib-2.0", "wayland-server", "wayland-client"])
 
 
-def run(harness, tmp_path, *clients, commands=()):
+def run(harness, tmp_path, *clients, commands=(), namespace=()):
     """The server with one client per argument (its steps); commands go to the server's stdin
     as the given output lines appear: [(after line, command), ...]"""
-    p = subprocess.Popen([str(harness), *clients], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    p = subprocess.Popen([*namespace, str(harness), *clients], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                          stderr=subprocess.PIPE, text=True,
                          env={"XDG_RUNTIME_DIR": str(tmp_path), "PATH": "/usr/bin:/bin",
                               "ASAN_OPTIONS": "detect_leaks=0"})
@@ -352,18 +437,60 @@ def test_the_shell_names_its_own_process(harness, tmp_path):
 
 def test_only_the_named_process(harness, tmp_path):
     # Client 0 stays connected; client 1 (the shell) names client 0, then sets 0 again
-    lines = run(harness, tmp_path, "wait", "set:peer,sync,wait,set:0,sync",
+    lines = run(harness, tmp_path, "wait", "set:peer,sync,wait,id:0,sync",
                 commands=[("^changed: active 1", "go 1"), ("^changed: active 0", "go 0")])
     assert changed(lines) == ["changed: active 1 c0 1/1 c1 0/0", "changed: active 0 c0 0/0 c1 0/0"]
 
 
-def test_the_same_pid_again_or_none_changes_nothing(harness, tmp_path):
-    lines = run(harness, tmp_path, "set:0,set:-5,sync,set:self,set:self,sync,set:0,set:0,sync")
+def test_the_same_process_again_or_none_changes_nothing(harness, tmp_path):
+    lines = run(harness, tmp_path, "id:0,id:-5,sync,set:self,set:self,sync,id:0,id:0,sync")
     assert changed(lines) == ["changed: active 1 c0 1/1", "changed: active 0 c0 0/0"]
 
 
+def test_an_id_names_nobody(harness, tmp_path):
+    """An id is no proof of the process behind it: the request that takes one only ends the camera."""
+    lines = run(harness, tmp_path, "id:self,sync,set:self,sync,id:self,sync")
+    assert changed(lines) == ["changed: active 1 c0 1/1", "changed: active 0 c0 0/0"]
+
+
+@pytest.mark.parametrize("who", ["ended", "file"])
+def test_a_descriptor_of_no_running_process_names_nobody(harness, tmp_path, who):
+    lines = run(harness, tmp_path, f"set:{who},sync")
+    assert changed(lines) == []
+    # And it takes the place of the camera named before, as any other request does
+    lines = run(harness, tmp_path, f"set:self,sync,set:{who},sync")
+    assert changed(lines) == ["changed: active 1 c0 1/1", "changed: active 0 c0 0/0"]
+
+
+def test_the_id_of_a_process_that_is_gone_is_not_enough(harness, tmp_path):
+    """Client 0 connects and ends, its child keeps the connection. The camera gets the same id,
+    and the shell names it: the old connection stays under the lock screen."""
+    namespace = ["unshare", "-rpf", "--mount-proc"]
+    if subprocess.run([*namespace, "true"], capture_output=True).returncode:
+        pytest.skip("no user namespaces here")
+    lines = run(harness, tmp_path, "sync,leave,wait", "again wait", "set:peer,sync,wait",
+                commands=[("^changed: active 1", "go 2"), ("^changed: active 0", "go 1")],
+                namespace=namespace)
+    pids = re.findall(r"^client \d pid (\d+)$", "\n".join(lines), re.M)
+    assert pids[0] == pids[1] != pids[2]
+    assert changed(lines)[0] == "changed: active 1 c0 0/0 c1 1/1 c2 0/0"
+
+
+def test_the_end_of_the_process_ends_it_also_while_a_child_holds_its_connection(harness, tmp_path):
+    lines = run(harness, tmp_path, "wait,leave,wait", "set:peer,sync,wait",
+                commands=[("^changed: active 1", "go 0"), ("^changed: active 0", "go 1")])
+    # Still connected (not "gone"), but the shell said nothing: phoc saw the process end
+    assert changed(lines) == ["changed: active 1 c0 1/1 c1 0/0", "changed: active 0 c0 0/0 c1 0/0"]
+
+
+def test_a_process_that_became_another_program_is_not_the_client_it_was(harness, tmp_path):
+    lines = run(harness, tmp_path, "exec", "other,set:peer,sync,wait",
+                commands=[("^changed: active 1", "go 0"), ("^changed: active 0", "go 1")])
+    assert changed(lines)[0] == "changed: active 1 c0 0/0 c1 0/0"
+
+
 def test_a_process_that_is_not_connected(harness, tmp_path):
-    lines = run(harness, tmp_path, "set:1,sync,drop,sync")
+    lines = run(harness, tmp_path, "set:server,sync,drop,sync")
     # Active, but no client of that process: no window of anyone shows over the lock screen
     assert changed(lines) == ["changed: active 1 c0 0/0", "changed: active 0 c0 0/0"]
 
@@ -371,7 +498,7 @@ def test_a_process_that_is_not_connected(harness, tmp_path):
 def test_the_last_request_counts_and_only_its_object_ends_it(harness, tmp_path):
     # Manager 1 names a process, manager 2 another one; dropping manager 1 changes nothing,
     # dropping manager 2 ends it
-    lines = run(harness, tmp_path, "set:1,sync,set2:self,sync,drop,sync,wait,drop2,sync",
+    lines = run(harness, tmp_path, "set:server,sync,set2:self,sync,drop,sync,wait,drop2,sync",
                 commands=[("^synced", "show"), ("^synced", "show"), ("^synced", "show"),
                           ("^now", "go 0")])
     assert changed(lines) == ["changed: active 1 c0 0/0", "changed: active 1 c0 1/1",
@@ -389,7 +516,7 @@ def test_a_disconnecting_shell_ends_it(harness, tmp_path):
 def test_manager_objects_outlive_the_global(harness, tmp_path):
     # The global goes (phoc shutting down) while the client holds both objects and names
     # itself; later requests and the disconnect reach nothing
-    lines = run(harness, tmp_path, "set:self,sync,wait,set:self,set2:0,drop,drop2,sync",
+    lines = run(harness, tmp_path, "set:self,sync,wait,set:self,set2:self,id:0,drop,drop2,sync",
                 commands=[("^synced", "destroy"), ("^destroyed", "go 0")])
     assert "destroyed" in lines
     assert changed(lines) == ["changed: active 1 c0 1/1"]
@@ -411,6 +538,18 @@ def test_desktop_render_and_output_use_it():
     output = "\n".join(added_lines("src/output.c"))
     assert "phoc_desktop_view_is_above_lock (desktop, view)" in output
     assert "Co-Authored-By" in PATCH.read_text()
+
+
+def test_only_the_shell_gets_the_global_whatever_the_list_s_mode():
+    """phoc's filter asks for the shell before it asks the list, which only logs in mode log."""
+    text = PATCH.read_text().split("+++ b/src/server.c\n", 1)[1].split("\ndiff --git", 1)[0]
+    after = "\n".join(l[1:] for l in text.splitlines()[1:] if l[:1] in (" ", "+"))
+    assert "    if (phoc_desktop_is_shell_protocol (self->desktop, global))\n" \
+        "      return phoc_privileged_clients_is_shell (self->privileged_clients, client);\n" in after
+    assert after.index("return false;") < after.index("phoc_desktop_is_shell_protocol") \
+        < after.index("Others only with an AppArmor label on the list")
+    desktop = "\n".join(added_lines("src/desktop.c"))
+    assert "return global == phoc_lock_camera_get_global (priv->lock_camera);" in desktop
 
 
 def test_the_camera_covers_the_whole_output():

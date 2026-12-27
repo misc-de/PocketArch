@@ -12,21 +12,21 @@ Exit status: 0 nothing new, 1 new builds, 2 the list could not be read.
 """
 
 import argparse
-import json
 import os
 import sys
-import urllib.request
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import outside  # noqa: E402  (what comes from a server: limited, cleaned, marked)
 
 URL = "https://repo.pocketarch.eu/security/firmware/ansuz.json"
 EXAMINED = os.path.join(os.path.dirname(os.path.abspath(__file__)), "firmware-watch", "examined")
 TIMEOUT = 10
+MOST = 40
 SOURCE_NAMES = {"volla-os": "Volla OS", "ubports": "Ubuntu Touch"}
 
 
 def fetch(url):
-    request = urllib.request.Request(url, headers={"User-Agent": "plinius-firmware-check"})
-    with urllib.request.urlopen(request, timeout=TIMEOUT) as answer:
-        return json.loads(answer.read().decode("utf-8"))
+    return outside.fetch_json(url, "plinius-firmware-check", TIMEOUT)
 
 
 def read_examined(path):
@@ -49,7 +49,8 @@ def new_builds(data, examined):
             continue
         if source.get("error"):
             errors.append(f"{key}: {source['error']}")
-        for build in source.get("builds") or []:
+        builds = source.get("builds")
+        for build in builds if isinstance(builds, list) else []:
             if isinstance(build, dict) and (key, build.get("id")) not in examined:
                 found.append((key, build))
     return found, errors
@@ -58,7 +59,7 @@ def new_builds(data, examined):
 def describe(key, build):
     size = build.get("size")
     text = f"{SOURCE_NAMES.get(key, key)} {build.get('id')} (published {build.get('published')}"
-    if size:
+    if isinstance(size, (int, float)) and size:
         text += f", {size / 1e9:.1f} GB"
     return text + f"): {build.get('url')}"
 
@@ -72,16 +73,19 @@ def main(argv=None, fetcher=None):
     try:
         data = (fetcher or fetch)(args.url)
     except (OSError, ValueError) as e:
-        print(f"firmware-check: the list of firmware builds could not be read: {e}")
+        print(f"firmware-check: the list of firmware builds could not be read: {outside.clean(e)}")
         return 2
     found, errors = new_builds(data, read_examined(args.examined))
     for error in errors:
-        print(f"firmware-check: the server could not read {error}")
+        print(f"firmware-check: the server could not read | {outside.clean(error)}")
     if found:
         print("firmware-check: new firmware builds for the phone, not examined yet "
               "(compare them with the phone's, then add them to tools/firmware-watch/examined):")
-        for key, build in found:
-            print(f"  {describe(key, build)}")
+        print(f"  ({outside.NOTE})")
+        for key, build in found[:MOST]:
+            print(f"  | {outside.clean(describe(key, build))}")
+        if len(found) > MOST:
+            print(f"  and {len(found) - MOST} more")
         return 1
     if not args.quiet and not errors:
         print("firmware-check: no new firmware builds")

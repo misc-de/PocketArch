@@ -130,7 +130,7 @@ def test_ls_remote_parses_and_peels_tags(st, fake_bin, monkeypatch):
 printf '%s\\tHEAD\\n{C1}\\trefs/heads/main\\n{C2}\\trefs/tags/v1.0\\n{C3}\\trefs/tags/v1.0^{{}}\\n' {C1}''')
     monkeypatch.setenv("PATH", f"{fake_bin.path}:{os.environ['PATH']}")
     assert st.ls_remote("https://x") == {"HEAD": C1, "refs/heads/main": C1, "refs/tags/v1.0": C3}
-    assert fake_bin.calls("git") == [["ls-remote", "https://x"]]
+    assert fake_bin.calls("git") == [["ls-remote", "--", "https://x"]]
 
 
 def test_srcinfo_reads_names_provides_and_architecture_sources(st, fake_bin, monkeypatch, tmp_path):

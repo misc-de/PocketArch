@@ -45,13 +45,27 @@
 // directories, where any program may put one; a program without an app is named by its path.
 // While the phone is locked (logind's LockedHint of the session in front, or that session is not
 // this user's) nobody can answer: Don't Allow at once, and a notification says what was blocked.
+//
+// Who the answer comes from: plinius-appaccessd takes this program for the agent by its AppArmor
+// label (plinius.appaccess-agent, enforced), which it has whoever starts it. So it runs in an
+// environment of its own (own_environment), on the session bus of its account. The names of
+// Phosh's dialog and of the notifications can be taken over by any program of the session: only
+// one with Phosh's label (plinius.phosh) is asked, by its unique name, and only its answers count.
+// Anyone else behind such a name: Don't Allow. If the agent's own profile is set to Learning or
+// Off, the daemon refuses it, and a notification says where to turn it on again.
 #include <gio/gdesktopappinfo.h>
 #include <grp.h>
 #include <gio/gio.h>
 #include <glib-unix.h>
 #include <glib/gi18n.h>
 #include <locale.h>
+#include <pwd.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/prctl.h>
 #include <unistd.h>
+
+#include "appaccess-label.h"
 
 #define GETTEXT_DOMAIN "plinius-appaccess"
 
@@ -111,6 +125,7 @@ typedef struct {
 	char *detail;	    /* the number, or "USSD " and the request */
 	gboolean persistent; /* an app the daemon knows: Always Allow can be answered */
 	char *handle;	    /* the dialog's request handle while it shows */
+	char *shell;	    /* the unique name of the Phosh that shows it */
 	gboolean closed;    /* the daemon took it back: no answer any more */
 } Question;
 
@@ -146,6 +161,9 @@ static struct {
 	char *mic_file;           /* the hook's reports */
 	GFileMonitor *mic_monitor;
 	GHashTable *mic_seen;     /* the reports passed on already (their keys) */
+	gboolean refused;         /* the daemon does not take this program for the agent */
+	guint32 hint;             /* the notification that says so, 0 none */
+	int exit_code;
 } self;
 
 static Question *question_new(const char *app, const char *resource)
@@ -165,6 +183,7 @@ static void question_free(Question *q)
 	g_free(q->icon);
 	g_free(q->detail);
 	g_free(q->handle);
+	g_free(q->shell);
 	g_free(q);
 }
 
@@ -362,11 +381,38 @@ static gboolean is_admin(void)
 	return FALSE;
 }
 
+/* The unique name of the Phosh behind @name on the session bus; NULL if nobody or somebody else
+ * has it (@other TRUE then). Phosh's profile only logs, but keeps other code out all the same (its
+ * "deny m" rules). Without labels on this phone (labels_state): whoever has the name. */
+static char *shell_of(const char *name, gboolean *other)
+{
+	g_autoptr(GVariant) reply = NULL;
+	g_autoptr(GVariant) creds = NULL;
+	g_autofree char *label = NULL;
+	g_autofree char *owner = NULL;
+
+	*other = FALSE;
+	reply = g_dbus_connection_call_sync(self.session, DBUS_NAME, DBUS_PATH, DBUS_NAME, "GetNameOwner",
+					    g_variant_new("(s)", name), G_VARIANT_TYPE("(s)"),
+					    G_DBUS_CALL_FLAGS_NONE, 2000, NULL, NULL);
+	if (!reply)
+		return NULL;
+	g_variant_get(reply, "(s)", &owner);
+	creds = credentials_of(self.session, owner);
+	label = creds ? credentials_label(creds) : NULL;
+	if ((label && g_str_has_prefix(label, SHELL_PROFILE " (")) || labels_state() == LABELS_OFF)
+		return g_steal_pointer(&owner);
+	*other = TRUE;
+	g_warning("%s is not Phosh's (%s): not asked", name, label ? label : "no label");
+	return NULL;
+}
+
 #define BODY N_("Access was blocked. If you allow it, try again in the app.")
 
-/* Notification bodies may be markup: a program's path is taken as text */
+/* Notification bodies may be markup: a program's path is taken as text. @shell: who shows it, for
+ * one with buttons (shell_of); NULL: whoever has the name, for one that only says something */
 static void notify(const char *icon, const char *title, const char *body, const char *const *actions,
-		   const char *desktop, guint32 replaces, guint32 *id)
+		   const char *desktop, guint32 replaces, const char *shell, guint32 *id)
 {
 	g_autofree char *escaped = g_markup_escape_text(body, -1);
 	g_autoptr(GVariant) reply = NULL;
@@ -378,7 +424,8 @@ static void notify(const char *icon, const char *title, const char *body, const 
 	g_variant_builder_add(&hints, "{sv}", "category", g_variant_new_string("device"));
 	if (desktop)
 		g_variant_builder_add(&hints, "{sv}", "desktop-entry", g_variant_new_string(desktop));
-	reply = g_dbus_connection_call_sync(self.session, NOTIFY_NAME, NOTIFY_PATH, NOTIFY_INTERFACE, "Notify",
+	reply = g_dbus_connection_call_sync(self.session, shell ? shell : NOTIFY_NAME, NOTIFY_PATH, NOTIFY_INTERFACE,
+					    "Notify",
 					    g_variant_new("(susss^asa{sv}i)", "plinius-appaccess", replaces, icon, title,
 							  escaped, actions, &hints, -1),
 					    G_VARIANT_TYPE("(u)"), G_DBUS_CALL_FLAGS_NONE, 2000, NULL, &error);
@@ -388,6 +435,20 @@ static void notify(const char *icon, const char *title, const char *body, const 
 	}
 	if (id)
 		g_variant_get(reply, "(u)", id);
+}
+
+/* Why nothing is asked: the profile Access Control lists as @title is not on. One notification,
+ * shown again in its place */
+static void notify_hint(const char *title)
+{
+	/* TRANSLATORS: %s is an entry of the list Settings > Security > Access Control */
+	g_autofree char *body = g_strdup_printf(_("SMS, calls and other access of apps are refused, because Access "
+						  "Control is not on for “%s”. Turn it on in Settings › Security › "
+						  "Access Control, then restart the phone."),
+						title);
+
+	notify("security-medium-symbolic", _("Apps Cannot Ask"), body, (const char *const[]){NULL}, NULL, self.hint,
+	       NULL, &self.hint);
 }
 
 /* The question as a notification: without Phosh's dialog */
@@ -403,6 +464,8 @@ static void notify_ask(const char *app, const char *resource)
 	GHashTableIter iter;
 	gpointer key;
 	Question *q;
+	g_autofree char *shell = NULL;
+	gboolean other = FALSE;
 	guint32 id = 0, replaces = 0;
 
 	/* The same question still open: show it again instead of a second one */
@@ -413,11 +476,20 @@ static void notify_ask(const char *app, const char *resource)
 			g_hash_table_iter_remove(&iter);
 			break;
 		}
+	shell = shell_of(NOTIFY_NAME, &other);
+	if (!shell) {
+		if (other)
+			notify_hint(_("Phone Shell"));
+		return;
+	}
 	/* Not Settings: a button would open it (at its top level); the app itself is where to go on */
 	notify(icon_for(resource), title, _(BODY), is_admin() ? admin_actions : user_actions, has_desktop ? app : NULL,
-	       replaces, &id);
-	if (id)
-		g_hash_table_replace(self.questions, GUINT_TO_POINTER(id), question_new(app, resource));
+	       replaces, shell, &id);
+	if (id) {
+		q = question_new(app, resource);
+		q->shell = g_steal_pointer(&shell);
+		g_hash_table_replace(self.questions, GUINT_TO_POINTER(id), q);
+	}
 }
 
 /* The buttons of a question of the daemon: Always Allow only about an app, for an administrator */
@@ -426,6 +498,8 @@ static gboolean ask_always(const Question *q)
 	return q->persistent && is_admin();
 }
 
+static void answer(const Question *q, const char *key);
+
 /* A question of the daemon as a notification: without Phosh's dialog */
 static void notify_question(const Question *q)
 {
@@ -433,12 +507,28 @@ static void notify_question(const Question *q)
 					     _("Don't Allow"), NULL};
 	const char *const user_actions[] = {"once", _("Allow Once"), "never", _("Don't Allow"), NULL};
 	g_autofree char *body = ask_body(q);
+	g_autofree char *shell = NULL;
+	gboolean other = FALSE;
 	guint32 id = 0;
 
+	shell = shell_of(NOTIFY_NAME, &other);
+	if (!shell) {
+		/* Nobody to ask, the app waits for the answer */
+		answer(q, "never");
+		if (other)
+			notify_hint(_("Phone Shell"));
+		return;
+	}
 	notify(*q->icon ? q->icon : icon_for(q->resource), ask_title(q), body,
-	       ask_always(q) ? admin_actions : user_actions, q->persistent ? q->app : NULL, 0, &id);
-	if (id)
-		g_hash_table_replace(self.questions, GUINT_TO_POINTER(id), question_dup(q));
+	       ask_always(q) ? admin_actions : user_actions, q->persistent ? q->app : NULL, 0, shell, &id);
+	if (id) {
+		Question *shown = question_dup(q);
+
+		shown->shell = g_steal_pointer(&shell);
+		g_hash_table_replace(self.questions, GUINT_TO_POINTER(id), shown);
+	} else {
+		answer(q, "never");
+	}
 }
 
 static void on_answered(GObject *source, GAsyncResult *result, gpointer user_data)
@@ -547,6 +637,23 @@ static void dialog_open(Question *q)
 	g_autofree char *body = q->id ? ask_body(q) : g_strdup(_(BODY));
 	GVariantBuilder options;
 
+	gboolean other = FALSE;
+
+	g_free(q->shell);
+	q->shell = shell_of(DIALOG_NAME, &other);
+	if (!q->shell) {
+		if (other && q->id)
+			answer(q, "never");
+		if (other)
+			notify_hint(_("Phone Shell"));
+		else if (q->id)
+			notify_question(q);
+		else
+			notify_ask(q->app, q->resource);
+		question_free(q);
+		dialog_next();
+		return;
+	}
 	g_free(q->handle);
 	q->handle = g_strdup_printf(DIALOG_HANDLE "%u", ++self.dialogs);
 	g_variant_builder_init(&options, G_VARIANT_TYPE_VARDICT);
@@ -557,7 +664,7 @@ static void dialog_open(Question *q)
 	self.dialog = q;
 	/* No timeout: the dialog stays until it is answered (or the daemon takes the question back).
 	 * A program without an app is no app for Phosh either */
-	g_dbus_connection_call(self.session, DIALOG_NAME, DIALOG_PATH, DIALOG_INTERFACE, "AccessDialog",
+	g_dbus_connection_call(self.session, q->shell, DIALOG_PATH, DIALOG_INTERFACE, "AccessDialog",
 			       g_variant_new("(osssssa{sv})", q->handle, q->id && !q->persistent ? "" : q->app, "",
 					     title, "", body, &options),
 			       G_VARIANT_TYPE("(ua{sv})"), G_DBUS_CALL_FLAGS_NO_AUTO_START, G_MAXINT, NULL,
@@ -619,7 +726,7 @@ static void on_question(GVariant *params)
 		/* Nobody can answer now: no, and say what was blocked */
 		answer(q, "never");
 		notify(icon_for(q->resource), locked_title(q), body, (const char *const[]){NULL},
-		       persistent ? app : NULL, 0, NULL);
+		       persistent ? app : NULL, 0, NULL, NULL);
 		question_free(q);
 		return;
 	}
@@ -636,7 +743,7 @@ static void on_question_closed(guint32 id)
 	if (self.dialog && self.dialog->id == id) {
 		/* Phosh answers the dialog's call once it is closed; that answer is no answer */
 		self.dialog->closed = TRUE;
-		g_dbus_connection_call(self.session, DIALOG_NAME, self.dialog->handle, DIALOG_REQUEST_INTERFACE, "Close",
+		g_dbus_connection_call(self.session, self.dialog->shell, self.dialog->handle, DIALOG_REQUEST_INTERFACE, "Close",
 				       NULL, NULL, G_DBUS_CALL_FLAGS_NO_AUTO_START, -1, NULL, NULL, NULL);
 		return;
 	}
@@ -649,7 +756,7 @@ static void on_question_closed(guint32 id)
 	g_hash_table_iter_init(&iter, self.questions);
 	while (g_hash_table_iter_next(&iter, &key, (gpointer *)&q))
 		if (q->id == id) {
-			g_dbus_connection_call(self.session, NOTIFY_NAME, NOTIFY_PATH, NOTIFY_INTERFACE,
+			g_dbus_connection_call(self.session, q->shell, NOTIFY_PATH, NOTIFY_INTERFACE,
 					       "CloseNotification", g_variant_new("(u)", GPOINTER_TO_UINT(key)), NULL,
 					       G_DBUS_CALL_FLAGS_NONE, -1, NULL, NULL, NULL);
 			g_hash_table_iter_remove(&iter);
@@ -678,7 +785,11 @@ static void on_aa_signal(GDBusConnection *connection, const char *sender, const 
 	/* Only the apps of this session, and only what is to be asked */
 	if (uid != getuid() || policy != POLICY_ASK)
 		return;
-	ask(app, resource);
+	/* The daemon would not take the answer */
+	if (self.refused)
+		notify_hint(_("Questions from Apps"));
+	else
+		ask(app, resource);
 }
 
 static void on_notify_signal(GDBusConnection *connection, const char *sender, const char *path, const char *iface,
@@ -691,8 +802,10 @@ static void on_notify_signal(GDBusConnection *connection, const char *sender, co
 
 		g_variant_get(params, "(uu)", &id, NULL);
 		q = g_hash_table_lookup(self.questions, GUINT_TO_POINTER(id));
+		if (!q || g_strcmp0(sender, q->shell) != 0)
+			return;
 		/* A question of the daemon closed without a button: Don't Allow, the app waits for it */
-		if (q && q->id)
+		if (q->id)
 			answer(q, "never");
 		g_hash_table_remove(self.questions, GUINT_TO_POINTER(id));
 	} else if (g_str_equal(signal_name, "ActionInvoked")) {
@@ -701,7 +814,8 @@ static void on_notify_signal(GDBusConnection *connection, const char *sender, co
 
 		g_variant_get(params, "(u&s)", &id, &key);
 		q = g_hash_table_lookup(self.questions, GUINT_TO_POINTER(id));
-		if (!q)
+		/* Only the Phosh that was asked: anyone may send such a signal once it has the name */
+		if (!q || g_strcmp0(sender, q->shell) != 0)
 			return;
 		answer(q, key);
 		g_hash_table_remove(self.questions, GUINT_TO_POINTER(id));
@@ -972,10 +1086,22 @@ static void on_registered(GObject *source, GAsyncResult *result, gpointer user_d
 {
 	g_autoptr(GVariant) reply = NULL;
 	g_autoptr(GError) error = NULL;
+	g_autofree char *name = NULL;
 
 	reply = g_dbus_connection_call_finish(G_DBUS_CONNECTION(source), result, &error);
-	if (!reply)
-		g_warning("No questions about SMS and calls: %s", error->message);
+	self.refused = FALSE;
+	if (reply)
+		return;
+	g_warning("No questions about SMS and calls: %s", error->message);
+	name = g_dbus_error_get_remote_error(error);
+	if (g_strcmp0(name, ERROR_NOT_CONFINED) == 0) {
+		self.refused = TRUE;
+		notify_hint(_("Questions from Apps"));
+	} else if (g_strcmp0(name, ERROR_AGENT_EXISTS) == 0) {
+		/* That one asks: two would show each question of an app twice */
+		self.exit_code = 1;
+		g_main_loop_quit(self.loop);
+	}
 }
 
 /* The daemon sends the questions about SMS and calls of this account here */
@@ -1004,10 +1130,64 @@ static gboolean on_signal(gpointer user_data)
 	return G_SOURCE_REMOVE;
 }
 
-int main(void)
+#ifndef AA_OWN_ENVIRONMENT
+#define AA_OWN_ENVIRONMENT TRUE
+#endif
+
+extern char **environ;
+
+/*
+ * Runs the program again in an environment made here, unless it is in it already. Whoever starts
+ * the agent chooses its environment, and with it the session bus it asks on, the libraries' own
+ * modules and settings and the files the names of the apps come from; the daemon trusts the answers.
+ * Only the language is taken over. Run again rather than cleaned: the libraries have read their
+ * variables before main().
+ */
+static void own_environment(char **argv)
+{
+	static const char *const kept[] = {"LANG", "LANGUAGE", "LC_ALL", "LC_MESSAGES"};
+	const struct passwd *account = getpwuid(getuid());
+	g_autoptr(GPtrArray) own = g_ptr_array_new_with_free_func(g_free);
+	const char *slash = strrchr(argv[0], '/');
+	guint same = 0;
+
+	if (!account) {
+		g_printerr("No account for user %u\n", (guint)getuid());
+		exit(1);
+	}
+	g_ptr_array_add(own, g_strdup("PATH=/usr/bin"));
+	g_ptr_array_add(own, g_strdup_printf("HOME=%s", account->pw_dir));
+	g_ptr_array_add(own, g_strdup_printf("XDG_RUNTIME_DIR=/run/user/%u", (guint)getuid()));
+	g_ptr_array_add(own, g_strdup_printf("DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/%u/bus", (guint)getuid()));
+	/* The apps of the phone and the Flatpak apps, of the account and of the phone */
+	g_ptr_array_add(own, g_strdup_printf("XDG_DATA_DIRS=%s/.local/share/flatpak/exports/share:"
+					     "/var/lib/flatpak/exports/share:/usr/local/share:/usr/share",
+					     account->pw_dir));
+	for (gsize i = 0; i < G_N_ELEMENTS(kept); i++) {
+		const char *value = getenv(kept[i]);
+
+		if (value)
+			g_ptr_array_add(own, g_strdup_printf("%s=%s", kept[i], value));
+	}
+	while (environ && environ[same] && same < own->len && strcmp(environ[same], own->pdata[same]) == 0)
+		same++;
+	if (same == own->len && environ[same] == NULL) {
+		/* The kernel names a program after the path it was run by, "exe" */
+		prctl(PR_SET_NAME, slash ? slash + 1 : argv[0]);
+		return;
+	}
+	g_ptr_array_add(own, NULL);
+	execve("/proc/self/exe", argv, (char **)own->pdata);
+	perror("Cannot start in an environment of its own");
+	exit(1);
+}
+
+int main(int argc, char **argv)
 {
 	g_autoptr(GError) error = NULL;
 
+	if (AA_OWN_ENVIRONMENT)
+		own_environment(argv);
 	setlocale(LC_ALL, "");
 	textdomain(GETTEXT_DOMAIN);
 	bind_textdomain_codeset(GETTEXT_DOMAIN, "UTF-8");
@@ -1022,6 +1202,7 @@ int main(void)
 		g_warning("No system bus: %s", error->message);
 		return 1;
 	}
+	self.loop = g_main_loop_new(NULL, FALSE);
 	self.questions = g_hash_table_new_full(NULL, NULL, NULL, (GDestroyNotify)question_free);
 	self.requests = g_ptr_array_new_with_free_func((GDestroyNotify)request_release);
 
@@ -1040,9 +1221,10 @@ int main(void)
 	monitor_start();
 	mic_start();
 
-	self.loop = g_main_loop_new(NULL, FALSE);
 	g_unix_signal_add(SIGTERM, on_signal, NULL);
 	g_unix_signal_add(SIGINT, on_signal, NULL);
-	g_main_loop_run(self.loop);
-	return 0;
+	/* Refused already (another agent)? */
+	if (!self.exit_code)
+		g_main_loop_run(self.loop);
+	return self.exit_code;
 }
