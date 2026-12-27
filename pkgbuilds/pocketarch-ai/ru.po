@@ -206,3 +206,51 @@ msgstr "Все разговоры с ассистентом будут удал�
 #: plinius-ai-conversations.py:767
 msgid "Delete"
 msgstr "Удалить"
+
+#: plinius-ai-conversations.py
+msgid "Picture"
+msgstr "Изображение"
+
+#: plinius-ai-conversations.py
+msgid "Pictures"
+msgstr "Изображения"
+
+#: plinius-ai-conversations.py
+msgid "Ask About a Picture"
+msgstr "Спросить об изображении"
+
+#: plinius-ai-conversations.py
+msgid "What is in this picture?"
+msgstr "Что на этом изображении?"
+
+#: plinius-ai-conversations.py
+msgid "No Model for Pictures"
+msgstr "Нет модели для изображений"
+
+#: plinius-ai-conversations.py
+msgid "Choose one in Settings under Assistant, Image Description."
+msgstr "Выберите её в Параметрах в разделе Ассистент, Описание изображений."
+
+#: plinius-ai-conversations.py
+msgid "The Picture Cannot Be Read"
+msgstr "Не удаётся прочитать изображение"
+
+#: plinius-ai-conversations.py
+msgid "Choose another one."
+msgstr "Выберите другое."
+
+#: plinius-ai-conversations.py
+msgid "Stop the Answer"
+msgstr "Остановить ответ"
+
+#: plinius-ai-conversations.py
+msgid "Ask"
+msgstr "Спросить"
+
+#: plinius-ai-conversations.py
+msgid "No Answer"
+msgstr "Нет ответа"
+
+#: plinius-ai-conversations.py
+msgid "The model could not answer. Try again, or choose another one in Settings under Assistant, Image Description."
+msgstr "Модель не смогла ответить. Попробуйте ещё раз или выберите другую в Параметрах в разделе Ассистент, Описание изображений."

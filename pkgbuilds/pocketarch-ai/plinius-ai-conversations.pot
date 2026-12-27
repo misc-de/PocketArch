@@ -204,3 +204,51 @@ msgstr ""
 #: plinius-ai-conversations.py:767
 msgid "Delete"
 msgstr ""
+
+#: plinius-ai-conversations.py
+msgid "Picture"
+msgstr ""
+
+#: plinius-ai-conversations.py
+msgid "Pictures"
+msgstr ""
+
+#: plinius-ai-conversations.py
+msgid "Ask About a Picture"
+msgstr ""
+
+#: plinius-ai-conversations.py
+msgid "What is in this picture?"
+msgstr ""
+
+#: plinius-ai-conversations.py
+msgid "No Model for Pictures"
+msgstr ""
+
+#: plinius-ai-conversations.py
+msgid "Choose one in Settings under Assistant, Image Description."
+msgstr ""
+
+#: plinius-ai-conversations.py
+msgid "The Picture Cannot Be Read"
+msgstr ""
+
+#: plinius-ai-conversations.py
+msgid "Choose another one."
+msgstr ""
+
+#: plinius-ai-conversations.py
+msgid "Stop the Answer"
+msgstr ""
+
+#: plinius-ai-conversations.py
+msgid "Ask"
+msgstr ""
+
+#: plinius-ai-conversations.py
+msgid "No Answer"
+msgstr ""
+
+#: plinius-ai-conversations.py
+msgid "The model could not answer. Try again, or choose another one in Settings under Assistant, Image Description."
+msgstr ""

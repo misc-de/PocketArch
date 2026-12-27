@@ -207,3 +207,51 @@ msgstr "Wszystkie rozmowy z asystentem zostaną usunięte z tego telefonu."
 #: plinius-ai-conversations.py:767
 msgid "Delete"
 msgstr "Usuń"
+
+#: plinius-ai-conversations.py
+msgid "Picture"
+msgstr "Obraz"
+
+#: plinius-ai-conversations.py
+msgid "Pictures"
+msgstr "Obrazy"
+
+#: plinius-ai-conversations.py
+msgid "Ask About a Picture"
+msgstr "Zapytaj o obraz"
+
+#: plinius-ai-conversations.py
+msgid "What is in this picture?"
+msgstr "Co jest na tym obrazie?"
+
+#: plinius-ai-conversations.py
+msgid "No Model for Pictures"
+msgstr "Brak modelu do obrazów"
+
+#: plinius-ai-conversations.py
+msgid "Choose one in Settings under Assistant, Image Description."
+msgstr "Wybierz go w Ustawieniach w sekcji Asystent, Opis obrazów."
+
+#: plinius-ai-conversations.py
+msgid "The Picture Cannot Be Read"
+msgstr "Nie można odczytać obrazu"
+
+#: plinius-ai-conversations.py
+msgid "Choose another one."
+msgstr "Wybierz inny."
+
+#: plinius-ai-conversations.py
+msgid "Stop the Answer"
+msgstr "Zatrzymaj odpowiedź"
+
+#: plinius-ai-conversations.py
+msgid "Ask"
+msgstr "Zapytaj"
+
+#: plinius-ai-conversations.py
+msgid "No Answer"
+msgstr "Brak odpowiedzi"
+
+#: plinius-ai-conversations.py
+msgid "The model could not answer. Try again, or choose another one in Settings under Assistant, Image Description."
+msgstr "Model nie mógł odpowiedzieć. Spróbuj ponownie lub wybierz inny w Ustawieniach w sekcji Asystent, Opis obrazów."

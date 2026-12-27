@@ -28,6 +28,7 @@ from gcc_harness import (apply, build_panel, call, click, dump, gcc_session, gcc
 
 SCHEMA = "org.plinius.ai"
 UNIT = "plinius-ai-assistant.service"
+IMAGE_UNIT = "plinius-ai-image.service"
 GB = 1000 * 1000 * 1000
 SRC = REPO / "pkgbuilds/pocketarch-gnome-control-center/cc-ai-panel.c"
 ENTRY = re.compile(r'\{ "([^"]+)", "([^"]+)",\s*"([^"]+)"\s*"([^"]+)",\s*"([0-9a-f]{64})", '
@@ -45,6 +46,18 @@ def read_catalog():
 CATALOG = read_catalog()
 BY_NAME = {m["name"]: m for m in CATALOG}
 E2B, NEMO, E4B, Q9B, Q4B, Q2B = (m["name"] for m in CATALOG)
+
+
+IMAGE_ENTRY = re.compile(r'\{ "([^"]+)", "([^"]+)",\s*"([^"]+)"\s*"([^"]+)",\s*"([0-9a-f]{64})", '
+                         r'G_GUINT64_CONSTANT \((\d+)\),\s*"([^"]+)", 0, 0, 0, \{ (\d), (\d), (\d) \},\s*'
+                         r'\{ "([^"]+)",\s*"([^"]+)"\s*"([^"]+)",\s*"([0-9a-f]{64})", G_GUINT64_CONSTANT \((\d+)\) \} \}')
+# The models that see pictures: two files each
+IMAGES = [{"name": m[0], "license": m[6], "rank": [int(x) for x in m[7:10]],
+           "files": [{"file": m[1], "url": m[2] + m[3], "sha256": m[4], "size": int(m[5])},
+                     {"file": m[10], "url": m[11] + m[12], "sha256": m[13], "size": int(m[14])}]}
+          for m in IMAGE_ENTRY.findall(SRC.read_text())]
+IMAGE_BY_NAME = {m["name"]: m for m in IMAGES}
+LFM3, LFM25 = "LFM3-VL-2B", "LFM2.5-VL-450M"
 
 
 def fetched(url):
@@ -69,6 +82,19 @@ def test_the_catalog():
         assert CATALOG[0]["rank"][phone] == 1
 
 
+def test_the_models_that_see_pictures():
+    # The assistant's default is the default here too, and the same file: downloaded once for both
+    assert [m["name"] for m in IMAGES] == [E2B, LFM3, LFM25]
+    assert IMAGES[0]["files"][0] == {k: CATALOG[0][k] for k in ("file", "url", "sha256", "size")}
+    for i, m in enumerate(IMAGES):
+        assert m["rank"] == [i + 1] * 3 and m["license"] in ("Apache-2.0", "LFM Open License 1.0")
+        for f in m["files"]:
+            assert re.fullmatch(r"https://huggingface\.co/[\w.-]+/[\w.-]+/resolve/[0-9a-f]{40}/" + re.escape(f["file"]),
+                                f["url"]), f["url"]
+        assert "mmproj" in m["files"][1]["file"] and "mmproj" not in m["files"][0]["file"]
+        assert m["files"][0]["url"].rsplit("/", 1)[0] == m["files"][1]["url"].rsplit("/", 1)[0]  # one revision
+
+
 def catalog_replacements():
     out = []
     for m in CATALOG:
@@ -78,6 +104,14 @@ def catalog_replacements():
         if m["name"] == Q4B:
             sha, size = m["sha256"], 10 ** 15
         out.append((f'"{m["sha256"]}", G_GUINT64_CONSTANT ({m["size"]})', f'"{sha}", G_GUINT64_CONSTANT ({size})'))
+    for m in IMAGES[1:] + [{"files": IMAGES[0]["files"][1:]}]:  # Gemma's first file is done above
+        for f in m["files"]:
+            sha = "0" * 64 if f["file"] == IMAGE_BY_NAME[LFM25]["files"][1]["file"] else \
+                hashlib.sha256(fetched(f["url"])).hexdigest()
+            out.append((f'"{f["sha256"]}", G_GUINT64_CONSTANT ({f["size"]})', f'"{sha}", G_GUINT64_CONSTANT (1000)'))
+    # Whether plinius-ai has the server for pictures
+    out.append(('#define IMAGE_UNIT_FILE "/usr/lib/systemd/user/" IMAGE_UNIT',
+                '#define IMAGE_UNIT_FILE (g_getenv ("AI_TEST_IMAGE_UNIT"))'))
     # Memory and processor of the phone as the test writes them
     out.append(('#define MEMINFO "/proc/meminfo"', '#define MEMINFO (g_getenv ("AI_TEST_MEMINFO"))'))
     out.append(('#define DEVICE_CONF "/usr/share/plinius/device.conf"',
@@ -122,7 +156,7 @@ gcc_test_setup (GccTest *t)
 static void
 close_panel (GccTest *t)
 {
-    const char *tags[] = { "ai-language-model", "ai-dictation-model", "ai-data-access" };
+    const char *tags[] = { "ai-language-model", "ai-dictation-model", "ai-image-model", "ai-data-access" };
 
     adw_navigation_view_replace (t->nav, NULL, 0);
     for (guint i = 0; i < G_N_ELEMENTS (tags); i++) {
@@ -194,6 +228,10 @@ class Phone:
         self.memory(11680728)
         world.extra_env["AI_TEST_MEMINFO"] = str(self.meminfo)
         world.extra_env["AI_TEST_DEVICE_CONF"] = str(self.conf)
+        # Its plinius-ai answers questions about pictures
+        self.image_unit = world.tmp / IMAGE_UNIT
+        self.image_unit.write_text("")
+        world.extra_env["AI_TEST_IMAGE_UNIT"] = str(self.image_unit)
         # Its keys: with the assistant button
         self.input = world.tmp / "input"
         input_device(self.input, "input0", ASSISTANT_KEYS)
@@ -327,7 +365,7 @@ def test_page_with_the_assistant_off_and_a_model(program, gcc_world, phone):
         return [n["text"] for n in group.walk() if n.get("type") in ("AdwActionRow", "AdwSwitchRow")]
 
     assert rows_of(groups[0]) == ["Hub Rows of ai"]
-    assert rows_of(groups[1]) == [ASSISTANT, "Dictation", DATA]
+    assert rows_of(groups[1]) == [ASSISTANT, "Dictation", "Image Description", DATA]
     dictation = s.one(type="AdwActionRow", text="Dictation")
     assert dictation["subtitle"] == "Off"
     assert not s.has(type="AdwSwitchRow", text=ASSISTANT)
@@ -1149,6 +1187,278 @@ def test_no_dictation_without_spoken_corrections(program, gcc_world, phone, gcc_
     r = gcc_world.run(program, [settle(), dump("main"), *models_page(), dump("models")])
     assert not r.dump("main").has(type="AdwActionRow", text=DICTATION)
     assert "my-model" in [n["text"] for n in model_rows(r.dump("models"))]
+    assert not r.warnings()
+
+
+# --- Image Description: models of two files ------------------------------------------------------------------------
+IMAGE = "Image Description"
+IMAGE_STOPPED = ["--user", "stop", IMAGE_UNIT]
+
+
+def image_page():
+    return [settle(), click(type="AdwActionRow", text=IMAGE), settle()]
+
+
+def image_files(phone, name):
+    return [phone.models / f["file"] for f in IMAGE_BY_NAME[name]["files"]]
+
+
+def image_links(phone):
+    """Where the task's two links lead, None for one that is not there"""
+    return [os.readlink(link) if (link := phone.models / n).is_symlink() else None
+            for n in ("image.gguf", "image-mmproj.gguf")]
+
+
+def have_image(phone, name, choose=False):
+    files = image_files(phone, name)
+    for f in files:
+        phone.own(f.name)
+    if choose:
+        for f, link in zip(files, ("image.gguf", "image-mmproj.gguf"), strict=True):
+            os.symlink(f, phone.models / link)
+    return [str(f) for f in files]
+
+
+def test_image_description_offers_the_models_that_see(program, gcc_world, phone):
+    phone.own("my-model.gguf")  # writes only
+    r = gcc_world.run(program, [settle(), dump("main"), *image_page(), dump("models"), *facts(E2B)])
+    main, s = r.dump("main"), r.dump("models")
+    tasks = [n["text"] for n in main.find(type="AdwActionRow") if n["text"] in (ASSISTANT, DICTATION, IMAGE, DATA)]
+    assert tasks == [ASSISTANT, DICTATION, IMAGE, DATA]
+    assert main.one(type="AdwActionRow", text=IMAGE)["subtitle"] == "Off"
+    assert s.one(type="AdwNavigationPage")["text"] == IMAGE and not s.has(type="AdwSwitchRow")
+    assert [(n["text"], n.get("subtitle") or "") for n in model_rows(s)] == [(E2B, "Default"), (LFM3, ""), (LFM25, "")]
+    assert all(buttons(s, m) == ["Download"] for m in (E2B, LFM3, LFM25))
+    # What was measured writing text says nothing here
+    assert fact_rows(r.dump("facts")) == [("Memory", "1.3\xa0GB while you ask about a picture"),
+                                          ("Download", "2.0\xa0kB from Hugging Face"), ("License", "Apache-2.0")]
+    assert not r.warnings()
+
+
+def test_no_image_description_without_its_server(program, gcc_world, phone):
+    phone.image_unit.unlink()
+    have_image(phone, LFM3, choose=True)
+    r = gcc_world.run(program, [settle(), dump("main")])
+    assert not r.dump("main").has(type="AdwActionRow", text=IMAGE) and not r.warnings()
+
+
+def test_downloading_both_files_of_a_model(program, gcc_world, phone):
+    phone.curl()
+    r = gcc_world.run(program, [*image_page(), *download(LFM3), wait(2000), dump("done"), {"op": "back"}, settle(),
+                                dump("main")])
+    assert "(2.0\xa0kB)" in r.dump("asked").one(type="AdwAlertDialog")["subtitle"]
+    files = image_files(phone, LFM3)
+    assert image_links(phone) == [str(f) for f in files]
+    assert [f.read_bytes() for f in files] == [fetched(f["url"]) for f in IMAGE_BY_NAME[LFM3]["files"]]
+    assert not list(phone.models.glob("*.part"))
+    # The server reads the new model with the next question; the assistant is left alone
+    assert phone.progs.calls("systemctl") == [IMAGE_STOPPED] and phone.chosen() is None
+    assert checked(r.dump("done"), LFM3) == [True]
+    assert r.dump("main").one(type="AdwActionRow", text=IMAGE)["subtitle"] == LFM3
+    assert not r.warnings()
+
+
+def test_the_assistants_model_needs_only_the_part_that_reads_pictures(program, gcc_world, phone):
+    model, image = image_files(phone, E2B)
+    phone.own(model.name)
+    os.symlink(model, phone.models / "assistant.gguf")
+    phone.curl("hang", amount=100)
+    r = gcc_world.run(program, [*image_page(), *facts(E2B), click(type="GtkButton", text="Close"), settle(),
+                                *download(E2B), wait(700), dump("going")])
+    assert ("Download", "1.0\xa0kB from Hugging Face") in fact_rows(r.dump("facts"))
+    assert r.dump("facts").one(type="AdwAlertDialog")["subtitle"].endswith("1.0\xa0kB of 2.0\xa0kB downloaded")
+    going = r.dump("going").one(type="AdwActionRow", contains="Step")
+    assert going["text"] == f"Step 1 of 2: Downloading {E2B}"
+    phone.curl()
+    r = gcc_world.run(program, [*image_page(), *download(E2B), wait(1500), dump("done")])
+    assert image_links(phone) == [str(model), str(image)] and phone.chosen() == str(model)
+    assert checked(r.dump("done"), E2B) == [True] and not r.warnings()
+
+
+def test_the_steps_of_two_files(program, gcc_world, phone):
+    phone.curl("hang", amount=100)
+    step = {"type": "AdwActionRow", "contains": "Step"}
+    r = gcc_world.run(program, [*image_page(), *download(LFM3), wait(700), dump("first"),
+                                click(type="GtkButton", text="Cancel"), settle(), dump("stopped")])
+    assert r.dump("first").one(**step)["text"] == f"Step 1 of 4: Downloading {LFM3}"
+    assert subtitle(r.dump("stopped"), LFM3) == "100 bytes of 2.0\xa0kB downloaded"
+    phone.own(image_files(phone, LFM3)[0].name)
+    phone.curl("hang", amount=300)
+    r = gcc_world.run(program, [*image_page(), *download(LFM3), wait(700), dump("second")])
+    assert r.dump("second").one(**step)["text"] == f"Step 1 of 2: Downloading {LFM3}"
+    assert image_links(phone) == [None, None]
+
+
+def test_a_second_file_that_is_not_the_one(program, gcc_world, phone):
+    phone.curl()
+    r = gcc_world.run(program, [*image_page(), *download(LFM25), wait_for(type="AdwAlertDialog",
+                                                                         text="Language Model Not Installed"),
+                                click(type="GtkButton", text="Close"), settle(), dump("after")])
+    model, image = image_files(phone, LFM25)
+    # The first file is right and stays: only the other is missing the next time
+    assert model.exists() and not image.exists() and image_links(phone) == [None, None]
+    assert subtitle(r.dump("after"), LFM25) == "1.0\xa0kB of 2.0\xa0kB downloaded"
+    assert [m["message"].split(" ", 1)[1] for m in r.warnings()] == ["is not the file it should be"]
+
+
+def test_choosing_another_model_for_pictures(program, gcc_world, phone):
+    have_image(phone, LFM3, choose=True)
+    other = have_image(phone, LFM25)
+    r = gcc_world.run(program, [*image_page(), dump("before"), *choose(LFM25), dump("after")])
+    assert checked(r.dump("before"), LFM3) == [True]
+    assert image_links(phone) == other and phone.progs.calls("systemctl") == [IMAGE_STOPPED]
+    assert checked(r.dump("after"), LFM25) == [True] and checked(r.dump("after"), LFM3) == [False]
+    assert not r.warnings()
+
+
+def test_removing_both_files(program, gcc_world, phone):
+    files = have_image(phone, LFM3)
+    r = gcc_world.run(program, [*image_page(), *facts(LFM3), click(type="GtkButton", text="Remove"),
+                                wait_for(type="AdwAlertDialog", text="Remove Language Model?"), dump("ask"),
+                                click(type="GtkButton", text="Remove"), settle(), dump("after")])
+    assert "frees 2.0\xa0kB" in r.dump("ask").one(type="AdwAlertDialog")["subtitle"]
+    assert not any(os.path.exists(f) for f in files) and buttons(r.dump("after"), LFM3) == ["Download"]
+    assert not r.warnings()
+
+
+@pytest.mark.parametrize("page", [image_page, models_page])
+def test_removing_leaves_what_another_task_uses(program, gcc_world, phone, page):
+    """Gemma on the image page while the assistant uses it: only the part that reads pictures goes. On the
+    assistant's page while pictures use it: nothing to remove."""
+    model, image = have_image(phone, E2B, choose=page is models_page)
+    phone.enabled()
+    if page is image_page:
+        os.symlink(model, phone.models / "assistant.gguf")
+    r = gcc_world.run(program, [*page(), *facts(E2B)])
+    if page is models_page:
+        assert responses(r.dump("facts")) == [("Close", True)]
+        return
+    r = gcc_world.run(program, [*page(), *facts(E2B), click(type="GtkButton", text="Remove"),
+                                wait_for(type="AdwAlertDialog", text="Remove Language Model?"), dump("ask"),
+                                click(type="GtkButton", text="Remove"), settle()])
+    assert "frees 1.0\xa0kB" in r.dump("ask").one(type="AdwAlertDialog")["subtitle"]
+    assert os.path.exists(model) and not os.path.exists(image) and phone.chosen() == model
+
+
+def test_removing_on_the_assistants_page_takes_the_part_for_pictures_along(program, gcc_world, phone):
+    """Else a gigabyte would stay that no page can remove"""
+    gemma = have_image(phone, E2B)
+    mine = [phone.own("mine.gguf"), phone.own("mmproj-mine.gguf")]
+    mine[1].write_bytes(WRITES_NOT["picture-part"])
+    phone.enabled()
+    for name in (E2B, "mine"):
+        gcc_world.run(program, [*models_page(), *facts(name), click(type="GtkButton", text="Remove"),
+                                wait_for(type="AdwAlertDialog", text="Remove Language Model?"),
+                                click(type="GtkButton", text="Remove"), settle()])
+    assert not any(os.path.exists(f) for f in (*gemma, *mine))
+
+
+def test_models_of_ones_own_that_see(program, gcc_world, phone):
+    see = WRITES_NOT["picture-part"]
+    for name in ("mine", "blind"):
+        phone.own(f"{name}.gguf")
+    phone.own("mmproj-mine.gguf").write_bytes(see)
+    # llama.cpp's own downloads: the part lies beside the model under any name, two of them say nothing
+    one = hub_model(gcc_world, "one-eye")
+    hub_model(gcc_world, "two-eyes")
+    for repo, names in (("one-eye", ["mmproj-f16"]), ("two-eyes", ["mmproj-f16", "mmproj-q8"])):
+        folder = gcc_world.home / f".cache/huggingface/hub/models--someone--{repo}/snapshots" / ("0" * 40)
+        for n in names:
+            (folder / f"{n}.gguf").write_bytes(see)
+    r = gcc_world.run(program, [*image_page(), dump("models"), *choose("one-eye"), dump("hub"), *choose("mine"),
+                                dump("mine")])
+    assert [n["text"] for n in model_rows(r.dump("models"))[len(IMAGES):]] == ["mine", "one-eye"]
+    assert checked(r.dump("hub"), "one-eye") == [True] and one.exists()
+    assert image_links(phone) == [str(phone.models / "mine.gguf"), str(phone.models / "mmproj-mine.gguf")]
+    assert checked(r.dump("mine"), "mine") == [True] and not r.warnings()
+
+
+def test_a_model_for_pictures_chosen_where_it_lies(program, gcc_world, phone):
+    """Links set by hand, out of the folder: a catalog model and one of one's own; not this page's to remove"""
+    store = gcc_world.home / "store"
+    phone.models.mkdir(parents=True)
+    for names, title in (([f["file"] for f in IMAGE_BY_NAME[LFM3]["files"]], LFM3), (["x.gguf", "y.gguf"], "x")):
+        for name, link in zip(names, ("image.gguf", "image-mmproj.gguf"), strict=True):
+            gguf(store / name)
+            (phone.models / link).unlink(missing_ok=True)
+            (phone.models / link).symlink_to(store / name)
+        r = gcc_world.run(program, [*image_page(), *facts(title)])
+        assert responses(r.dump("facts")) == [("Close", True)]
+        assert ("Size", "2.0\xa0kB") in fact_rows(r.dump("facts"))
+
+
+@pytest.mark.parametrize("default_there", [True, False])
+@pytest.mark.parametrize("gone", [0, 1])
+def test_a_model_for_pictures_that_loses_a_file(program, gcc_world, phone, default_there, gone):
+    files = have_image(phone, LFM3, choose=True)
+    default = have_image(phone, E2B) if default_there else [None, None]
+    os.unlink(files[gone])
+    r = gcc_world.run(program, [settle(), dump("main")])
+    assert image_links(phone) == default
+    assert r.dump("main").one(type="AdwActionRow", text=IMAGE)["subtitle"] == (E2B if default_there else "Off")
+    assert not r.warnings()
+
+
+def test_files_in_place_of_the_links_for_pictures_are_kept(program, gcc_world, phone):
+    phone.own("image.gguf").write_bytes(b"GGUF mine")
+    phone.own("image-mmproj.gguf").write_bytes(WRITES_NOT["picture-part"])
+    have_image(phone, LFM3)
+    r = gcc_world.run(program, [*image_page(), *choose(LFM3), dump("after")])
+    assert (phone.models / "image-own.gguf").read_bytes() == b"GGUF mine"
+    assert (phone.models / "mmproj-image-own.gguf").exists()
+    assert "image-own" in [n["text"] for n in model_rows(r.dump("after"))] and not r.warnings()
+
+
+def test_links_for_pictures_that_cannot_be_set(program, gcc_world, phone):
+    have_image(phone, LFM3)
+    phone.models.chmod(0o555)
+    try:
+        r = gcc_world.run(program, [*image_page(), *choose(LFM3), dump("after")])
+    finally:
+        phone.models.chmod(0o755)
+    assert image_links(phone) == [None, None] and phone.progs.calls("systemctl") == []
+    assert [m["message"].split(" ")[1] for m in r.warnings()] == ["link"]
+
+
+@pytest.mark.parametrize("name, there", [("mmproj-eyes.gguf", True), ("mmproj-F16.gguf", True), (None, False)])
+def test_adding_a_model_for_pictures(program, gcc_world, phone, name, there):
+    src = gguf(gcc_world.home / "Downloads/eyes.gguf")
+    if name:
+        gguf(src.parent / name, WRITES_NOT["picture-part"])
+    r = gcc_world.run(program, [*image_page(), *add(gcc_world, src), dump("added")])
+    if there:
+        assert image_links(phone) == [str(phone.models / "eyes.gguf"), str(phone.models / "mmproj-eyes.gguf")]
+        assert checked(r.dump("added"), "eyes") == [True]
+    else:
+        assert r.dump("added").one(type="AdwAlertDialog", text="Model Not Added")["subtitle"] == \
+            "The part of the model that reads pictures (mmproj) is not in the same folder."
+        assert image_links(phone) == [None, None] and not (phone.models / "eyes.gguf").exists()
+    assert not r.warnings()
+
+
+def test_adding_a_model_for_pictures_whose_part_has_a_name_taken(program, gcc_world, phone):
+    phone.own("mmproj-eyes.gguf")
+    src = gguf(gcc_world.home / "Downloads/eyes.gguf")
+    gguf(src.parent / "mmproj-eyes.gguf", WRITES_NOT["picture-part"])
+    r = gcc_world.run(program, [*image_page(), *add(gcc_world, src), dump("refused")])
+    assert r.dump("refused").one(type="AdwAlertDialog")["subtitle"] == "A model file of this name is there already."
+    assert not (phone.models / "eyes.gguf").exists()
+
+
+def test_adding_a_model_for_pictures_from_other_storage(program, gcc_world, phone):
+    shm = Path("/dev/shm") / f"ai-test-{os.getpid()}-{time.monotonic_ns()}"
+    try:
+        src = gguf(shm / "eyes.gguf")
+        gguf(shm / "mmproj-eyes.gguf", WRITES_NOT["picture-part"])
+        r = gcc_world.run(program, [*image_page(), *add(gcc_world, src), wait(700), settle(), dump("added")])
+    finally:
+        for f in shm.glob("*"):
+            f.unlink()
+        shm.rmdir()
+    assert (phone.models / "eyes.gguf").read_bytes() == GGUF
+    assert (phone.models / "mmproj-eyes.gguf").read_bytes() == WRITES_NOT["picture-part"]
+    assert image_links(phone) == [str(phone.models / "eyes.gguf"), str(phone.models / "mmproj-eyes.gguf")]
+    assert checked(r.dump("added"), "eyes") == [True] and not list(phone.models.glob("*.part"))
     assert not r.warnings()
 
 

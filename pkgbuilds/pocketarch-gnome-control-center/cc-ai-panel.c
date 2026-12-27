@@ -20,7 +20,7 @@
  *   order that serves this kind of phone (by MemTotal; one that would leave the apps too little
  *   memory last, not to download), then model files of the user's own: those in
  *   ~/.local/share/plinius-ai/models and those llama.cpp keeps of its own downloads
- *   (~/.cache/huggingface/hub), if they are models that write text (is_text_model()). The list
+ *   (~/.cache/huggingface/hub), if they are models that write text (file_kind()). The list
  *   follows both folders while the panel is open. On the right of a row, in one column, the choice
  *   of an installed model or the download of one not there. A tap on the row shows what we know of
  *   it: the results of our test, what was measured on this phone's processor (device.conf), memory,
@@ -41,6 +41,12 @@
  *   the voice assistant's model, whatever it is (no link dictation.gguf). Another one answers from
  *   a server of its own, plinius-ai-dictation.service, which plinius-dictated starts and stops as
  *   one dictates: without the assistant too, and beside its model while both are in use.
+ * - The Image Description page, with a plinius-ai that answers questions about pictures: the models
+ *   that see pictures, in place of the others. Such a model is two files, the language model and
+ *   the part that reads pictures (mmproj); both are downloaded, linked (image.gguf,
+ *   image-mmproj.gguf), added and removed together, but for a file another task uses. The Assistant
+ *   app starts their server, plinius-ai-image.service, with a question and stops it. Without a
+ *   model the task is off: it needs no switch.
  * - Conversation: the settings org.plinius.ai, which the assistant reads at every press of the
  *   button: waiting for follow-up questions, the form of address, the language of the answers,
  *   reading out new SMS as they come (off, only with a headset, always; only with access to
@@ -84,9 +90,13 @@
 #define DICTATE_SCHEMA "org.plinius.dictate"
 #define UNIT "plinius-ai-assistant.service"
 #define DICTATION_UNIT "plinius-ai-dictation.service"
+#define IMAGE_UNIT "plinius-ai-image.service"
+#define IMAGE_UNIT_FILE "/usr/lib/systemd/user/" IMAGE_UNIT
 /* What the model needs besides its file while the assistant is on: context and buffers of the
  * language model, speech recognition, one voice (measured, docs/PLAN-KI.md) */
 #define EXTRA_BYTES (2.7 * 1000 * 1000 * 1000)
+/* And a model that sees pictures: context and buffers only (measured with Gemma 4 E2B, 2026-12-27) */
+#define IMAGE_EXTRA_BYTES (1.3 * 1000 * 1000 * 1000)
 /* Rate and time left of a download only after it has run this long */
 #define RATE_AFTER_US (2 * G_USEC_PER_SEC)
 
@@ -146,6 +156,14 @@ typedef enum {
 #define TESTED_REQUESTS 116
 #define TESTED_DETAILS 76
 
+/* The second file of a model that sees pictures: the part that reads them */
+typedef struct {
+    const char *file; /* NULL: the model is one file */
+    const char *url;
+    const char *sha256;
+    guint64 size;
+} Part;
+
 /* A language model to download: from Hugging Face at a fixed revision, checked against the
  * SHA-256 Hugging Face gives for that file (none gated; checked 2026-12-23) */
 typedef struct {
@@ -162,11 +180,11 @@ typedef struct {
     guint details;
     /* Its place on the page on such a phone (1 first) */
     guint rank[N_PHONES];
+    Part image;
 } Model;
 
 /* The first is the default on every phone: the assistant is made and measured for it
  * (docs/PLAN-KI.md, M3e and M6). The others in the order they serve on each kind of phone. */
-#define DEFAULT_MODEL (&catalog[0])
 static const Model catalog[] = {
     { "Gemma 4 E2B", "gemma-4-E2B_q4_0-it.gguf",
       "https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf/resolve/"
@@ -200,6 +218,38 @@ static const Model catalog[] = {
       "Apache-2.0", 103, 106, 63, { 2, 6, 6 } },
 };
 
+/* The models that see pictures, the first the default: the most accurate of them in our test
+ * (describing photos, reading a receipt and a sign, 2026-12-27) */
+static const Model image_catalog[] = {
+    { "Gemma 4 E2B", "gemma-4-E2B_q4_0-it.gguf",
+      "https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf/resolve/"
+      "675cff42a74c774d6cb76f76d8eacb49b48c9b93/gemma-4-E2B_q4_0-it.gguf",
+      "fa401b55b07ee70a54c6dae3903c783a6e65064312529ea57175cb5f8dec6634", G_GUINT64_CONSTANT (3349516256),
+      "Apache-2.0", 0, 0, 0, { 1, 1, 1 },
+      { "gemma-4-E2B-it-mmproj.gguf",
+        "https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf/resolve/"
+        "675cff42a74c774d6cb76f76d8eacb49b48c9b93/gemma-4-E2B-it-mmproj.gguf",
+        "021059cce659fe7f9170d5599761d7bbaf644b798dab9503aca30dc43e6beb14", G_GUINT64_CONSTANT (986833664) } },
+    { "LFM3-VL-2B", "LFM3-VL-2B-QAD-Q4_0.gguf",
+      "https://huggingface.co/LiquidAI/LFM3-VL-2B-GGUF/resolve/"
+      "1add221a5ea6c047fcf1eaaf2d247939d7cf8849/LFM3-VL-2B-QAD-Q4_0.gguf",
+      "621c455376cb96a20891697deb9975c6fb47dd5ea98ed3ad1f3b7e8f24f0b1e6", G_GUINT64_CONSTANT (1049615648),
+      "LFM Open License 1.0", 0, 0, 0, { 2, 2, 2 },
+      { "mmproj-LFM3-VL-2B-Q8_0.gguf",
+        "https://huggingface.co/LiquidAI/LFM3-VL-2B-GGUF/resolve/"
+        "1add221a5ea6c047fcf1eaaf2d247939d7cf8849/mmproj-LFM3-VL-2B-Q8_0.gguf",
+        "c5c5b58d544a18da919172d2d0368090ea1a4a351b6feb7f8a326a264a5918ab", G_GUINT64_CONSTANT (203031872) } },
+    { "LFM2.5-VL-450M", "LFM2.5-VL-450M-Q4_0.gguf",
+      "https://huggingface.co/LiquidAI/LFM2.5-VL-450M-GGUF/resolve/"
+      "1abed04b6fe71314d8c446a1371c03d7c332266d/LFM2.5-VL-450M-Q4_0.gguf",
+      "6d2757dd0f0b98aea7dc90477bb5b3a0df1089be85ef92943f8cecb05121ccbf", G_GUINT64_CONSTANT (219311264),
+      "LFM Open License 1.0", 0, 0, 0, { 3, 3, 3 },
+      { "mmproj-LFM2.5-VL-450m-Q8_0.gguf",
+        "https://huggingface.co/LiquidAI/LFM2.5-VL-450M-GGUF/resolve/"
+        "1abed04b6fe71314d8c446a1371c03d7c332266d/mmproj-LFM2.5-VL-450m-Q8_0.gguf",
+        "ebfc428baa37efad8bae93864f914b2634a09009f91ad59f974fe1a1565d8561", G_GUINT64_CONSTANT (102815168) } },
+};
+
 /* How fast a model was on a processor (System > About names it from device.conf): tokens read
  * and written a second (llama-bench, 4 threads), and the median time stage 1 took for one request
  * (0: not measured). The Snapdragon 8s Gen 3 on battery, cooled between the models, 2026-12-21/22;
@@ -225,6 +275,7 @@ static const Speed speeds[] = {
 typedef enum {
     TASK_ASSISTANT,
     TASK_DICTATION,
+    TASK_IMAGE,
     N_TASKS
 } TaskId;
 
@@ -234,16 +285,34 @@ typedef struct {
     const char *tag;         /* of its page */
     const char *link;        /* in the models folder, leads to the chosen file */
     const char *keep;        /* a model file found in place of the link is kept as this */
+    const char *image_link;  /* the same for the part that reads pictures; NULL: no such part */
+    const char *image_keep;
     const char *description; /* above the models, translated when shown */
+    const char *memory;      /* how long it takes the memory, translated when shown */
+    const Model *catalog;    /* the first is the default */
+    guint n_catalog;
+    double extra;            /* memory a model needs besides its files */
 } Task;
 
 static const Task tasks[N_TASKS] = {
     { N_("Voice Assistant"), "plinius-ai-symbolic", "ai-language-model", "assistant.gguf", "assistant-own.gguf",
+      NULL, NULL,
       N_("The assistant thinks with the model chosen here. The models are "
-         "downloaded from Hugging Face and then work on the phone only.") },
+         "downloaded from Hugging Face and then work on the phone only."),
+      /* TRANSLATORS: %s is an amount of memory, e.g. "6.0 GB" */
+      N_("%s while the assistant is on"), catalog, G_N_ELEMENTS (catalog), EXTRA_BYTES },
     { N_("Dictation"), "audio-input-microphone-symbolic", "ai-dictation-model", "dictation.gguf", "dictation-own.gguf",
+      NULL, NULL,
       N_("The model chosen here understands spoken corrections. Another one than the voice assistant's "
-         "takes memory of its own, only while you dictate.") },
+         "takes memory of its own, only while you dictate."),
+      /* TRANSLATORS: %s is an amount of memory, e.g. "6.0 GB" */
+      N_("%s while you dictate"), catalog, G_N_ELEMENTS (catalog), EXTRA_BYTES },
+    { N_("Image Description"), "image-x-generic-symbolic", "ai-image-model", "image.gguf", "image-own.gguf",
+      "image-mmproj.gguf", "mmproj-image-own.gguf",
+      N_("The model chosen here answers questions about pictures in the Assistant app. It takes memory "
+         "only while you ask."),
+      /* TRANSLATORS: %s is an amount of memory, e.g. "6.0 GB" */
+      N_("%s while you ask about a picture"), image_catalog, G_N_ELEMENTS (image_catalog), IMAGE_EXTRA_BYTES },
 };
 
 /* A row of a task's page: a model of the catalog or a file of the user's own */
@@ -252,10 +321,12 @@ typedef struct {
     const Model *model; /* NULL: a file of the user's own */
     char *name;
     char *path;         /* where it is, or where its download goes */
-    guint64 size;       /* of the file, or of the download */
-    guint64 part;       /* bytes of a download that stopped */
+    char *image;        /* the same for the part that reads pictures; NULL: none */
+    guint64 size;       /* of the files, there or to download */
+    guint64 missing;    /* of those not there */
+    guint64 part;       /* bytes there of a model not complete */
     gboolean installed;
-    gboolean removable; /* in the models folder and chosen for no task */
+    gboolean removable; /* in the models folder, not chosen, and a file of it for no other task */
     gboolean active;    /* the one the task's link leads to */
     gboolean fits;      /* leaves the apps enough memory on this phone */
 } Entry;
@@ -264,7 +335,7 @@ typedef struct {
 typedef struct {
     AdwActionRow *row;
     AdwNavigationPage *page; /* NULL: the phone does not have this task */
-    AdwSwitchRow *on_row;
+    AdwSwitchRow *on_row;    /* NULL: on with a model, off without */
     GtkWidget *add_button;
     AdwPreferencesGroup *models_group;
     GPtrArray *model_rows;
@@ -304,10 +375,19 @@ struct _CcAiPanel {
 
 G_DEFINE_TYPE (CcAiPanel, cc_ai_panel, CC_TYPE_PANEL)
 
+/* A file to copy into the models folder */
+typedef struct {
+    char *from;
+    char *to;
+} Copy;
+
 /* The download of a model: one at a time for the whole program, whichever panel started it. A panel
  * opened again finds it here; two curl on one <file>.part would spoil the file. */
 static struct {
     const Model *model;        /* NULL: no download */
+    guint file;                /* which of its files: 0 the model, 1 the part that reads pictures */
+    guint step;                /* of steps: two for every file not there */
+    guint steps;
     gboolean checking;         /* downloaded, its SHA-256 is computed */
     gint checked_kib;          /* how far the check is, written by its thread */
     GSubprocess *curl;
@@ -319,8 +399,11 @@ static struct {
     /* A model file of one's own being copied into the models folder (Add), in place of a
      * download: NULL while there is none */
     char *copy_name;
-    char *copy_to;             /* <file>.part in the models folder */
-    guint64 copy_size;
+    GPtrArray *copies;         /* the files still to copy, the first now */
+    char *add_path;            /* what is chosen once they are there */
+    char *add_image;
+    guint64 copy_size;         /* of all files */
+    guint64 copied_before;     /* of the files done */
     guint64 copied;
 } download;
 
@@ -356,13 +439,21 @@ phone_class (void)
     return total >= LARGE_BYTES ? PHONE_LARGE : total >= MEDIUM_BYTES ? PHONE_MEDIUM : PHONE_SMALL;
 }
 
-/* Whether the memory a model keeps leaves the apps enough; unknown memory counts as enough */
+/* The file (0: the model, 1: the part that reads pictures) of a model; file NULL: there is none */
+static Part
+file_of (const Model *m, guint i)
+{
+    return i == 0 ? (Part) { m->file, m->url, m->sha256, m->size } : m->image;
+}
+
+/* Whether the memory a model keeps for the task leaves the apps enough; unknown memory counts as
+ * enough */
 static gboolean
-fits (guint64 size)
+fits (TaskId task, const Model *m)
 {
     guint64 total = mem_total ();
 
-    return total == 0 || size + EXTRA_BYTES <= total * FITS_SHARE;
+    return total == 0 || m->size + m->image.size + tasks[task].extra <= total * FITS_SHARE;
 }
 
 /* What was measured with the model file on this phone's processor; NULL: nothing */
@@ -397,11 +488,10 @@ models_dir (void)
     return g_build_filename (g_get_user_data_dir (), "plinius-ai", "models", NULL);
 }
 
-/* The link to the model chosen for the task */
 static char *
-model_path (TaskId task)
+in_models_dir (const char *name)
 {
-    return g_build_filename (g_get_user_data_dir (), "plinius-ai", "models", tasks[task].link, NULL);
+    return g_build_filename (g_get_user_data_dir (), "plinius-ai", "models", name, NULL);
 }
 
 /* Whether a file of this name in the models folder is a task's link, no model to list */
@@ -409,7 +499,7 @@ static gboolean
 is_link (const char *name)
 {
     for (guint i = 0; i < N_TASKS; i++)
-        if (g_str_equal (name, tasks[i].link))
+        if (g_str_equal (name, tasks[i].link) || g_strcmp0 (name, tasks[i].image_link) == 0)
             return TRUE;
     return FALSE;
 }
@@ -435,15 +525,33 @@ file_size (const char *path)
     return g_stat (path, &st) == 0 ? (guint64) st.st_size : 0;
 }
 
-/* The model chosen for any task: not to remove */
+/* Where a task's link of this name leads; NULL: nowhere */
+static char *
+linked_file (const char *link)
+{
+    g_autofree char *path = link ? in_models_dir (link) : NULL;
+
+    return path ? real_file (path) : NULL;
+}
+
+/* The model chosen for the task; NULL without one, or with a part of it missing */
+static char *
+chosen_file (TaskId task)
+{
+    g_autofree char *image = linked_file (tasks[task].image_link);
+
+    return tasks[task].image_link && !image ? NULL : linked_file (tasks[task].link);
+}
+
+/* A file chosen for any task: not to remove */
 static gboolean
 in_use (const char *real)
 {
     for (guint i = 0; i < N_TASKS; i++) {
-        g_autofree char *link = model_path (i);
-        g_autofree char *chosen = real_file (link);
+        g_autofree char *model = linked_file (tasks[i].link);
+        g_autofree char *image = linked_file (tasks[i].image_link);
 
-        if (g_strcmp0 (chosen, real) == 0)
+        if (g_strcmp0 (model, real) == 0 || g_strcmp0 (image, real) == 0)
             return TRUE;
     }
     return FALSE;
@@ -491,11 +599,18 @@ static const guint8 value_bytes[] = { 1, 1, 2, 2, 4, 4, 4, 1, 0, 0, 8, 8, 8 };
 #define GGUF_ARRAY 9
 #define HEADER_BYTES 65536
 
-/* Whether a model file writes text, by the start of its header: not the picture or sound part of a
- * model (general.type mmproj, architecture clip), an adapter or a vocabulary, nor a decision model
- * (<architecture>.decision.type), which only picks answers. What does not say is taken for one. */
-static gboolean
-is_text_model (const char *path)
+typedef enum {
+    FILE_TEXT,  /* writes text */
+    FILE_IMAGE, /* the part of a model that reads pictures or sound */
+    FILE_OTHER
+} FileKind;
+
+/* What a model file is, by the start of its header: the picture or sound part of a model has
+ * general.type mmproj or the architecture clip; an adapter or a vocabulary writes no text, nor does a
+ * decision model (<architecture>.decision.type), which only picks answers. What does not say is
+ * taken for one that writes text. */
+static FileKind
+file_kind (const char *path)
 {
     g_autofree char *head = g_malloc (HEADER_BYTES);
     const char *p = head, *end;
@@ -504,30 +619,32 @@ is_text_model (const char *path)
     FILE *f = g_fopen (path, "rb");
 
     if (f == NULL)
-        return FALSE;
+        return FILE_OTHER;
     end = head + fread (head, 1, HEADER_BYTES, f);
     fclose (f);
     if (end - head < 4 || memcmp (head, "GGUF", 4) != 0)
-        return TRUE;
+        return FILE_TEXT;
     p += 4;
     if (!take (&p, end, &version, sizeof version) || !take (&p, end, &tensors, sizeof tensors) ||
         !take (&p, end, &count, sizeof count))
-        return TRUE;
+        return FILE_TEXT;
     for (guint64 i = 0; i < count; i++) {
         g_autofree char *key = take_text (&p, end);
 
         if (!key || !take (&p, end, &type, sizeof type))
             break;
         if (g_str_has_suffix (key, ".decision.type"))
-            return FALSE;
+            return FILE_OTHER;
         if (type == GGUF_TEXT) {
             g_autofree char *value = take_text (&p, end);
 
             if (!value)
                 break;
-            if ((g_str_equal (key, "general.type") && !g_str_equal (value, "model")) ||
+            if ((g_str_equal (key, "general.type") && g_str_equal (value, "mmproj")) ||
                 (g_str_equal (key, "general.architecture") && g_str_equal (value, "clip")))
-                return FALSE;
+                return FILE_IMAGE;
+            if (g_str_equal (key, "general.type") && !g_str_equal (value, "model"))
+                return FILE_OTHER;
         } else if (type == GGUF_ARRAY) {
             guint32 of;
             guint64 n;
@@ -542,7 +659,7 @@ is_text_model (const char *path)
             break;
         }
     }
-    return TRUE;
+    return FILE_TEXT;
 }
 
 /* Where llama.cpp keeps the models it downloads itself (-hf), as other Hugging Face programs do:
@@ -591,6 +708,7 @@ entry_free (gpointer data)
 
     g_free (e->name);
     g_free (e->path);
+    g_free (e->image);
     g_free (e);
 }
 
@@ -606,28 +724,63 @@ entry_by_name (gconstpointer a, gconstpointer b)
 static gboolean
 in_catalog (const char *file)
 {
-    for (guint i = 0; i < G_N_ELEMENTS (catalog); i++)
-        if (g_str_equal (catalog[i].file, file))
-            return TRUE;
+    for (guint t = 0; t < N_TASKS; t++)
+        for (guint i = 0; i < tasks[t].n_catalog; i++)
+            if (g_str_equal (tasks[t].catalog[i].file, file) ||
+                g_strcmp0 (tasks[t].catalog[i].image.file, file) == 0)
+                return TRUE;
     return FALSE;
 }
 
+/* The part that reads pictures of the model file at path, beside it: mmproj-<its name>, or where
+ * others put it the only one in the folder; NULL without one */
+static char *
+image_beside (const char *path, gboolean only)
+{
+    g_autofree char *dir = g_path_get_dirname (path);
+    g_autofree char *base = g_path_get_basename (path);
+    g_autofree char *named = g_strconcat ("mmproj-", base, NULL);
+    g_autofree char *beside = g_build_filename (dir, named, NULL);
+    g_autoptr(GPtrArray) paths = NULL;
+    char *found = NULL;
+
+    if (g_file_test (beside, G_FILE_TEST_IS_REGULAR))
+        return g_steal_pointer (&beside);
+    if (!only)
+        return NULL;
+    paths = children (dir);
+    for (guint i = 0; i < paths->len; i++) {
+        if (!g_str_has_suffix (paths->pdata[i], ".gguf") || !g_file_test (paths->pdata[i], G_FILE_TEST_IS_REGULAR) ||
+            file_kind (paths->pdata[i]) != FILE_IMAGE)
+            continue;
+        if (found) {
+            /* Which one, it does not say */
+            g_free (found);
+            return NULL;
+        }
+        found = g_strdup (paths->pdata[i]);
+    }
+    return found;
+}
+
 static Entry *
-own_entry (const char *path, const char *active, gboolean removable)
+own_entry (const char *path, const char *image, gboolean active, gboolean removable)
 {
     Entry *e = g_new0 (Entry, 1);
 
     e->name = model_name (path);
     e->path = g_strdup (path);
-    e->size = file_size (path);
+    e->image = g_strdup (image);
+    e->size = file_size (path) + (image ? file_size (image) : 0);
     e->installed = TRUE;
-    e->active = active && g_strcmp0 (active, path) == 0;
-    e->removable = removable && !e->active;
+    e->active = active;
+    e->removable = removable && !active;
     e->fits = TRUE;
     return e;
 }
 
 static PhoneClass sort_class;
+static TaskId sort_task;
 
 /* The catalog in the order of this kind of phone, the models that do not fit it last */
 static int
@@ -635,7 +788,7 @@ model_by_rank (gconstpointer a, gconstpointer b)
 {
     const Model *x = *(const Model *const *) a;
     const Model *y = *(const Model *const *) b;
-    gboolean fx = fits (x->size), fy = fits (y->size);
+    gboolean fx = fits (sort_task, x), fy = fits (sort_task, y);
 
     if (fx != fy)
         return fx ? -1 : 1;
@@ -643,21 +796,23 @@ model_by_rank (gconstpointer a, gconstpointer b)
 }
 
 static GPtrArray *
-ranked_catalog (void)
+ranked_catalog (TaskId task)
 {
     GPtrArray *models = g_ptr_array_new ();
 
-    for (guint i = 0; i < G_N_ELEMENTS (catalog); i++)
-        g_ptr_array_add (models, (gpointer) &catalog[i]);
+    for (guint i = 0; i < tasks[task].n_catalog; i++)
+        g_ptr_array_add (models, (gpointer) &tasks[task].catalog[i]);
     sort_class = phone_class ();
+    sort_task = task;
     g_ptr_array_sort (models, model_by_rank);
     return models;
 }
 
-/* The user's own models in dir, each file once (seen: the files as they really lie). Remove is for
- * the models folder only: what llama.cpp downloaded is its own to clean up. */
+/* The user's own models in dir, each file once (seen: the files as they really lie), for pictures
+ * only those with the part that reads them. Remove is for the models folder only: what llama.cpp
+ * downloaded is its own to clean up. */
 static void
-add_own (GPtrArray *own, GHashTable *seen, const char *dir, const char *active, gboolean removable)
+add_own (TaskId task, GPtrArray *own, GHashTable *seen, const char *dir, const char *active, gboolean removable)
 {
     g_autoptr(GPtrArray) paths = children (dir);
 
@@ -665,35 +820,87 @@ add_own (GPtrArray *own, GHashTable *seen, const char *dir, const char *active, 
         const char *path = paths->pdata[i];
         g_autofree char *name = g_path_get_basename (path);
         g_autofree char *real = NULL;
+        g_autofree char *image = NULL;
 
         if (name[0] == '.' || !g_str_has_suffix (name, ".gguf") || is_link (name) ||
-            (removable && in_catalog (name)) || !(real = real_file (path)) || !is_text_model (real) ||
+            (removable && in_catalog (name)) || !(real = real_file (path)) || file_kind (real) != FILE_TEXT ||
             g_hash_table_contains (seen, real))
             continue;
-        g_ptr_array_add (own, own_entry (path, g_strcmp0 (real, active) == 0 ? path : NULL,
-                                         removable && !in_use (real)));
+        if (tasks[task].image_link && !(image = image_beside (path, !removable)))
+            continue;
+        g_ptr_array_add (own, own_entry (path, image, g_strcmp0 (real, active) == 0, removable && !in_use (real)));
         g_hash_table_add (seen, g_steal_pointer (&real));
     }
 }
 
-/* The rows of a task's page: for another task than the voice assistant first the assistant's model,
- * then the catalog in the order of this kind of phone, then the user's own files by name, then the
- * chosen file if it is none of these (a link out of the folder) */
+/* The entry of a catalog model: whether its files are there, and how much of them */
+static Entry *
+catalog_entry (TaskId task, const Model *m, const char *active, GHashTable *seen)
+{
+    Entry *e = g_new0 (Entry, 1);
+    g_autofree char *active_base = active ? g_path_get_basename (active) : NULL;
+    gboolean unused = FALSE;
+    char **paths[] = { &e->path, &e->image };
+
+    e->model = m;
+    e->name = g_strdup (m->name);
+    e->fits = fits (task, m);
+    for (guint i = 0; i < 2 && file_of (m, i).file; i++) {
+        Part file = file_of (m, i);
+        g_autofree char *real = NULL;
+
+        *paths[i] = in_models_dir (file.file);
+        real = real_file (*paths[i]);
+        if (real) {
+            guint64 size = file_size (real);
+
+            e->size += size;
+            e->part += size;
+            unused |= !in_use (real);
+            if (i == 0)
+                e->active = g_strcmp0 (real, active) == 0;
+            g_hash_table_add (seen, g_steal_pointer (&real));
+        } else {
+            g_autofree char *part = g_strconcat (*paths[i], ".part", NULL);
+
+            e->size += file.size;
+            e->missing += file.size;
+            e->part += MIN (file_size (part), file.size);
+        }
+    }
+    if (e->missing > 0 && g_strcmp0 (active_base, m->file) == 0) {
+        /* Chosen where it lies (a link out of the folder): not this page's to remove */
+        g_free (e->path);
+        g_free (e->image);
+        e->path = g_strdup (active);
+        e->image = linked_file (tasks[task].image_link);
+        e->size = file_size (active) + (e->image ? file_size (e->image) : 0);
+        e->missing = 0;
+        e->active = TRUE;
+        unused = FALSE;
+    }
+    e->installed = e->missing == 0;
+    e->active &= e->installed;
+    e->removable = e->installed && !e->active && unused;
+    return e;
+}
+
+/* The rows of a task's page: for dictation first the assistant's model, then the catalog in the
+ * order of this kind of phone, then the user's own files by name, then the chosen file if it is
+ * none of these (a link out of the folder) */
 static GPtrArray *
 collect_entries (TaskId task)
 {
     GPtrArray *entries = g_ptr_array_new_with_free_func (entry_free);
     g_autoptr(GPtrArray) own = g_ptr_array_new ();
     g_autofree char *dir = models_dir ();
-    g_autofree char *link = model_path (task);
-    g_autofree char *active = real_file (link);
-    g_autofree char *active_base = active ? g_path_get_basename (active) : NULL;
-    g_autoptr(GPtrArray) ranked = ranked_catalog ();
+    g_autofree char *active = chosen_file (task);
+    g_autoptr(GPtrArray) ranked = ranked_catalog (task);
     g_autoptr(GPtrArray) revisions = hub_revisions ();
     g_autoptr(GHashTable) seen = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
     gboolean listed = FALSE;
 
-    if (task != TASK_ASSISTANT) {
+    if (task == TASK_DICTATION) {
         Entry *e = g_new0 (Entry, 1);
 
         e->same = e->installed = e->fits = TRUE;
@@ -702,48 +909,26 @@ collect_entries (TaskId task)
         g_ptr_array_add (entries, e);
     }
     for (guint i = 0; i < ranked->len; i++) {
-        const Model *m = ranked->pdata[i];
-        Entry *e = g_new0 (Entry, 1);
-        g_autofree char *real = NULL;
+        Entry *e = catalog_entry (task, ranked->pdata[i], active, seen);
 
-        e->model = m;
-        e->name = g_strdup (m->name);
-        e->path = g_build_filename (dir, m->file, NULL);
-        e->size = m->size;
-        e->fits = fits (m->size);
-        real = real_file (e->path);
-        if (real) {
-            e->installed = TRUE;
-            e->active = g_strcmp0 (real, active) == 0;
-            e->removable = !in_use (real);
-            e->size = file_size (real);
-            g_hash_table_add (seen, g_steal_pointer (&real));
-        } else if (g_strcmp0 (active_base, m->file) == 0) {
-            /* Chosen where it lies (a link out of the folder): not this page's to remove */
-            g_free (e->path);
-            e->path = g_strdup (active);
-            e->installed = e->active = TRUE;
-            e->size = file_size (active);
-        } else {
-            g_autofree char *part = g_strconcat (e->path, ".part", NULL);
-
-            e->part = MIN (file_size (part), e->size);
-        }
         listed |= e->active;
         g_ptr_array_add (entries, e);
     }
 
-    add_own (own, seen, dir, active, TRUE);
+    add_own (task, own, seen, dir, active, TRUE);
     for (guint i = 0; i < revisions->len; i++)
-        add_own (own, seen, revisions->pdata[i], active, FALSE);
+        add_own (task, own, seen, revisions->pdata[i], active, FALSE);
     g_ptr_array_sort (own, entry_by_name);
     for (guint i = 0; i < own->len; i++) {
         listed |= ((Entry *) own->pdata[i])->active;
         g_ptr_array_add (entries, own->pdata[i]);
     }
 
-    if (active && !listed)
-        g_ptr_array_add (entries, own_entry (active, active, FALSE));
+    if (active && !listed) {
+        g_autofree char *image = linked_file (tasks[task].image_link);
+
+        g_ptr_array_add (entries, own_entry (active, image, TRUE, FALSE));
+    }
     return entries;
 }
 
@@ -837,6 +1022,21 @@ sync_dictation (CcAiPanel *self)
     adw_action_row_set_subtitle (t->row, usable && on ? model->name : P_("Off"));
 }
 
+/* Image description's: on once it has a model */
+static void
+sync_image (CcAiPanel *self)
+{
+    TaskPage *t = &self->tasks[TASK_IMAGE];
+    g_autoptr(GPtrArray) entries = NULL;
+    Entry *model;
+
+    if (t->page == NULL)
+        return;
+    entries = collect_entries (TASK_IMAGE);
+    model = active_entry (entries);
+    adw_action_row_set_subtitle (t->row, model ? model->name : P_("Off"));
+}
+
 /* All rows as the system and the settings say */
 static void
 sync_panel (CcAiPanel *self)
@@ -853,6 +1053,7 @@ sync_panel (CcAiPanel *self)
 
     sync_assistant (self);
     sync_dictation (self);
+    sync_image (self);
     for (guint i = 0; i < N_TASKS; i++)
         if (self->tasks[i].page)
             gtk_widget_set_sensitive (self->tasks[i].add_button, !busy ());
@@ -947,13 +1148,14 @@ restarted_cb (GObject *source, GAsyncResult *result, gpointer user_data)
 
 /* The model server takes a new model only when it starts anew, and one that waited for a model
  * starts only now: the assistant restarted brings it along (Wants=, PartOf=) and warms it up. Not
- * on, nothing runs that needs it. Dictation's server is only stopped: plinius-dictated starts it the
- * next time one dictates, if there still is one to start. */
+ * on, nothing runs that needs it. The others' servers are only stopped: plinius-dictated starts the one
+ * for dictation the next time one dictates, the Assistant app the one for pictures with the next question. */
 static void
 restart_server (TaskId task)
 {
     const char *restart[] = { "systemctl", "--user", "restart", UNIT, NULL };
-    const char *stop[] = { "systemctl", "--user", "stop", DICTATION_UNIT, NULL };
+    const char *stop[] = { "systemctl", "--user", "stop",
+                           task == TASK_IMAGE ? IMAGE_UNIT : DICTATION_UNIT, NULL };
     g_autoptr(GSubprocess) process = NULL;
     g_autoptr(GError) error = NULL;
 
@@ -968,20 +1170,18 @@ restart_server (TaskId task)
     g_subprocess_wait_check_async (process, NULL, restarted_cb, NULL);
 }
 
-/* The task's link leads to target from now on (replaced at once, never missing); NULL: no link, the
- * task has the voice assistant's model. A model file there in place of the link is kept. */
+/* The link in the models folder leads to target from now on (replaced at once, never missing); NULL: no
+ * link. A model file there in place of the link is kept. */
 static gboolean
-choose_file (TaskId task, const char *target)
+set_link (const char *name, const char *keep_name, const char *target)
 {
-    g_autofree char *dir = models_dir ();
-    g_autofree char *link = model_path (task);
-    g_autofree char *hidden = g_strdup_printf (".%s.new", tasks[task].link);
-    g_autofree char *next = g_build_filename (dir, hidden, NULL);
+    g_autofree char *link = in_models_dir (name);
+    g_autofree char *hidden = g_strdup_printf (".%s.new", name);
+    g_autofree char *next = in_models_dir (hidden);
     GStatBuf st;
 
-    g_mkdir_with_parents (dir, 0755);
     if (g_lstat (link, &st) == 0 && S_ISREG (st.st_mode)) {
-        g_autofree char *keep = g_build_filename (dir, tasks[task].keep, NULL);
+        g_autofree char *keep = in_models_dir (keep_name);
 
         if (g_file_test (keep, G_FILE_TEST_EXISTS) || g_rename (link, keep) != 0) {
             g_warning ("Cannot keep the model file %s", link);
@@ -991,7 +1191,6 @@ choose_file (TaskId task, const char *target)
     g_unlink (next);
     if (target == NULL) {
         g_unlink (link);
-        restart_server (task);
         return TRUE;
     }
     if (symlink (target, next) != 0 || g_rename (next, link) != 0) {
@@ -999,8 +1198,21 @@ choose_file (TaskId task, const char *target)
         g_unlink (next);
         return FALSE;
     }
-    restart_server (task);
     return TRUE;
+}
+
+/* The task has this model from now on, image the part that reads pictures (NULL for a task without);
+ * target NULL: none of its own, dictation has the voice assistant's then */
+static void
+choose_file (TaskId task, const char *target, const char *image)
+{
+    g_autofree char *dir = models_dir ();
+
+    g_mkdir_with_parents (dir, 0755);
+    if (tasks[task].image_link && !set_link (tasks[task].image_link, tasks[task].image_keep, image))
+        return;
+    if (set_link (tasks[task].link, tasks[task].keep, target))
+        restart_server (task);
 }
 
 /* The task whose page a button, row or dialog belongs to */
@@ -1024,7 +1236,7 @@ on_model_toggled (GtkCheckButton *check, CcAiPanel *self)
     if (self->syncing || !gtk_check_button_get_active (check))
         return;
     e = g_object_get_data (G_OBJECT (check), "plinius-entry");
-    choose_file (task_of (check), e->path);
+    choose_file (task_of (check), e->path, e->image);
     sync_panel (self);
     rebuild_models (self);
 }
@@ -1032,23 +1244,53 @@ on_model_toggled (GtkCheckButton *check, CcAiPanel *self)
 static void
 remove_response_cb (AdwAlertDialog *alert, const char *response, CcAiPanel *self)
 {
-    const char *path = g_object_get_data (G_OBJECT (alert), "plinius-path");
+    char **paths = g_object_get_data (G_OBJECT (alert), "plinius-paths");
 
     if (g_strcmp0 (response, "remove") != 0)
         return;
-    if (g_unlink (path) != 0)
-        g_warning ("Cannot remove %s: %s", path, g_strerror (errno));
+    for (guint i = 0; paths[i]; i++)
+        if (g_unlink (paths[i]) != 0)
+            g_warning ("Cannot remove %s: %s", paths[i], g_strerror (errno));
     sync_panel (self);
     rebuild_models (self);
 }
 
-static void
-ask_remove (CcAiPanel *self, const char *name, const char *path, guint64 bytes)
+/* The part that reads pictures of a model in the models folder, whichever page shows it */
+static char *
+image_part (const char *path)
 {
-    g_autofree char *size = g_format_size (bytes);
+    g_autofree char *base = g_path_get_basename (path);
+
+    for (guint i = 0; i < G_N_ELEMENTS (image_catalog); i++)
+        if (g_str_equal (image_catalog[i].file, base)) {
+            g_autofree char *image = in_models_dir (image_catalog[i].image.file);
+
+            return g_file_test (image, G_FILE_TEST_EXISTS) ? g_steal_pointer (&image) : NULL;
+        }
+    return image_beside (path, FALSE);
+}
+
+/* The files of the model that no task uses: both its parts, whichever page it is removed on */
+static void
+ask_remove (CcAiPanel *self, const char *name, const char *path)
+{
+    g_autofree char *image = image_part (path);
+    const char *files[] = { path, image };
+    g_autoptr(GStrvBuilder) builder = g_strv_builder_new ();
+    guint64 bytes = 0;
+    g_autofree char *size = NULL;
     g_autofree char *body = NULL;
     AdwDialog *alert;
 
+    for (guint i = 0; i < G_N_ELEMENTS (files) && files[i]; i++) {
+        g_autofree char *real = real_file (files[i]);
+
+        if (real && !in_use (real)) {
+            g_strv_builder_add (builder, files[i]);
+            bytes += file_size (files[i]);
+        }
+    }
+    size = g_format_size (bytes);
     /* TRANSLATORS: %1$s is the model's name, %2$s its size, e.g. "3.3 GB" */
     body = g_strdup_printf (P_("%1$s is removed from the phone and frees %2$s. It can be downloaded again."),
                             name, size);
@@ -1056,7 +1298,7 @@ ask_remove (CcAiPanel *self, const char *name, const char *path, guint64 bytes)
     adw_alert_dialog_add_responses (ADW_ALERT_DIALOG (alert), "cancel", P_("_Cancel"), "remove", P_("_Remove"), NULL);
     adw_alert_dialog_set_response_appearance (ADW_ALERT_DIALOG (alert), "remove", ADW_RESPONSE_DESTRUCTIVE);
     adw_alert_dialog_set_close_response (ADW_ALERT_DIALOG (alert), "cancel");
-    g_object_set_data_full (G_OBJECT (alert), "plinius-path", g_strdup (path), g_free);
+    g_object_set_data_full (G_OBJECT (alert), "plinius-paths", g_strv_builder_end (builder), (GDestroyNotify) g_strfreev);
     g_signal_connect_object (alert, "response", G_CALLBACK (remove_response_cb), self, 0);
     adw_dialog_present (alert, GTK_WIDGET (self));
 }
@@ -1090,7 +1332,7 @@ entry_subtitle (TaskId task, Entry *e)
     g_autoptr(GStrvBuilder) lines = g_strv_builder_new ();
     g_auto(GStrv) parts = NULL;
 
-    if (task == TASK_ASSISTANT ? e->model == DEFAULT_MODEL : e->same)
+    if (task == TASK_DICTATION ? e->same : e->model == tasks[task].catalog)
         g_strv_builder_add (lines, P_("Default"));
     if (!e->fits && !e->installed)
         g_strv_builder_add (lines, P_("Needs more memory than this phone has"));
@@ -1127,8 +1369,7 @@ facts_response_cb (AdwAlertDialog *alert, const char *response, CcAiPanel *self)
 
     if (g_strcmp0 (response, "remove") == 0)
         ask_remove (self, g_object_get_data (G_OBJECT (alert), "plinius-name"),
-                    g_object_get_data (G_OBJECT (alert), "plinius-path"),
-                    GPOINTER_TO_SIZE (g_object_get_data (G_OBJECT (alert), "plinius-size")));
+                    g_object_get_data (G_OBJECT (alert), "plinius-path"));
     else if (g_strcmp0 (response, "download") == 0 && !busy ())
         ask_download (self, task_of (alert), m);
 }
@@ -1139,11 +1380,12 @@ static void
 show_facts (CcAiPanel *self, TaskId task, Entry *e)
 {
     const Model *m = e->model;
-    const Speed *speed = m ? speed_of (m->file) : NULL;
+    /* Measured writing text, not reading pictures */
+    const Speed *speed = m && !m->image.file ? speed_of (m->file) : NULL;
     GtkWidget *list = gtk_list_box_new ();
     g_autofree char *subtitle = entry_subtitle (task, e);
     g_autofree char *size = g_format_size (e->size);
-    g_autofree char *memory = g_format_size ((guint64) (e->size + EXTRA_BYTES));
+    g_autofree char *memory = g_format_size ((guint64) (e->size + tasks[task].extra));
     g_autofree char *kept = NULL;
     AdwDialog *alert;
 
@@ -1179,16 +1421,14 @@ show_facts (CcAiPanel *self, TaskId task, Entry *e)
             add_fact (list, P_("Speed on This Phone"), rate);
         }
     }
-    /* TRANSLATORS: %s is an amount of memory, e.g. "6.0 GB" */
-    kept = g_strdup_printf (task == TASK_ASSISTANT ? P_("%s while the assistant is on")
-                                                   /* TRANSLATORS: %s is an amount of memory, e.g. "6.0 GB" */
-                                                   : P_("%s while you dictate"), memory);
+    kept = g_strdup_printf (P_(tasks[task].memory), memory);
     add_fact (list, P_("Memory"), kept);
     if (e->installed || !m) {
         add_fact (list, P_("Size"), size);
     } else {
+        g_autofree char *left = g_format_size (e->missing);
         /* TRANSLATORS: %s is the download size, e.g. "3.3 GB" */
-        g_autofree char *from = g_strdup_printf (P_("%s from Hugging Face"), size);
+        g_autofree char *from = g_strdup_printf (P_("%s from Hugging Face"), left);
 
         add_fact (list, P_("Download"), from);
     }
@@ -1212,7 +1452,6 @@ show_facts (CcAiPanel *self, TaskId task, Entry *e)
     g_object_set_data (G_OBJECT (alert), "plinius-model", (gpointer) m);
     g_object_set_data_full (G_OBJECT (alert), "plinius-name", g_strdup (e->name), g_free);
     g_object_set_data_full (G_OBJECT (alert), "plinius-path", g_strdup (e->path), g_free);
-    g_object_set_data (G_OBJECT (alert), "plinius-size", GSIZE_TO_POINTER ((gsize) e->size));
     g_signal_connect_object (alert, "response", G_CALLBACK (facts_response_cb), self, 0);
     adw_dialog_present (alert, GTK_WIDGET (self));
 }
@@ -1289,23 +1528,33 @@ rebuild_models (CcAiPanel *self)
 
 /* ----- The folders of the models ----- */
 
-/* The chosen file is gone (removed by hand): the default model in its place, if it is there; for
- * another task than the assistant its default, the assistant's model */
+/* The chosen file is gone (removed by hand): the default model in its place, if it is there, else no
+ * model; for dictation its default, the assistant's model */
 static void
 replace_missing_model (TaskId task)
 {
-    g_autofree char *link = model_path (task);
-    g_autofree char *dir = models_dir ();
-    g_autofree char *path = g_build_filename (dir, DEFAULT_MODEL->file, NULL);
-    g_autofree char *chosen = real_file (link);
+    const Model *m = tasks[task].catalog;
+    const char *links[] = { tasks[task].link, tasks[task].image_link };
+    g_autofree char *chosen = chosen_file (task);
+    g_autofree char *path = in_models_dir (m->file);
+    g_autofree char *image = m->image.file ? in_models_dir (m->image.file) : NULL;
     g_autofree char *there = real_file (path);
+    g_autofree char *image_there = image ? real_file (image) : NULL;
+    gboolean set = FALSE;
 
-    if (chosen || !g_file_test (link, G_FILE_TEST_IS_SYMLINK))
+    for (guint i = 0; i < G_N_ELEMENTS (links) && links[i]; i++) {
+        g_autofree char *link = in_models_dir (links[i]);
+
+        set |= g_file_test (link, G_FILE_TEST_IS_SYMLINK);
+    }
+    if (chosen || !set)
         return;
-    if (task != TASK_ASSISTANT)
-        choose_file (task, NULL);
-    else if (there)
-        choose_file (task, path);
+    if (task == TASK_DICTATION)
+        choose_file (task, NULL, NULL);
+    else if (there && (!image || image_there))
+        choose_file (task, path, image);
+    else if (task == TASK_IMAGE)
+        choose_file (task, NULL, NULL);
 }
 
 static void watch_folders (CcAiPanel *self);
@@ -1376,12 +1625,25 @@ watch_folders (CcAiPanel *self)
 /* ----- Downloading a model ----- */
 
 static char *
-part_path (const Model *m)
+part_path (const char *file)
 {
-    g_autofree char *dir = models_dir ();
-    g_autofree char *part = g_strconcat (m->file, ".part", NULL);
+    g_autofree char *part = g_strconcat (file, ".part", NULL);
 
-    return g_build_filename (dir, part, NULL);
+    return in_models_dir (part);
+}
+
+/* The model's next file that is not there, from the i-th on; 2: all are */
+static guint
+next_missing (const Model *m, guint i)
+{
+    for (; i < 2 && file_of (m, i).file; i++) {
+        g_autofree char *path = in_models_dir (file_of (m, i).file);
+        g_autofree char *real = real_file (path);
+
+        if (real == NULL)
+            return i;
+    }
+    return 2;
 }
 
 static gboolean poll_download (gpointer data);
@@ -1415,7 +1677,9 @@ download_finished (const char *heading, const char *message)
     download.checking = FALSE;
     g_clear_object (&download.curl);
     g_clear_pointer (&download.copy_name, g_free);
-    g_clear_pointer (&download.copy_to, g_free);
+    g_clear_pointer (&download.copies, g_ptr_array_unref);
+    g_clear_pointer (&download.add_path, g_free);
+    g_clear_pointer (&download.add_image, g_free);
     if (self == NULL)
         return;
     show_download (self);
@@ -1450,6 +1714,7 @@ poll_download (gpointer data)
 {
     CcAiPanel *self = data;
     const Model *m = download.model;
+    Part file;
     gint64 now = g_get_monotonic_time ();
     guint64 done;
     g_autofree char *have = NULL;
@@ -1475,24 +1740,25 @@ poll_download (gpointer data)
         show_progress (self, title, download.copy_size ? (double) download.copied / download.copy_size : 0, amount);
         return G_SOURCE_CONTINUE;
     }
-    all = g_format_size (m->size);
+    file = file_of (m, download.file);
+    all = g_format_size (file.size);
     if (download.checking) {
-        done = MIN ((guint64) g_atomic_int_get (&download.checked_kib) * 1024, m->size);
-        /* TRANSLATORS: %s is the model's name */
-        title = g_strdup_printf (P_("Step 2 of 2: Checking %s"), m->name);
+        done = MIN ((guint64) g_atomic_int_get (&download.checked_kib) * 1024, file.size);
+        /* TRANSLATORS: %1$u and %2$u are numbers, %3$s is the model's name */
+        title = g_strdup_printf (P_("Step %1$u of %2$u: Checking %3$s"), download.step, download.steps, m->name);
     } else {
-        g_autofree char *part = part_path (m);
+        g_autofree char *part = part_path (file.file);
 
-        done = MIN (file_size (part), m->size);
-        /* TRANSLATORS: %s is the model's name */
-        title = g_strdup_printf (P_("Step 1 of 2: Downloading %s"), m->name);
+        done = MIN (file_size (part), file.size);
+        /* TRANSLATORS: %1$u and %2$u are numbers, %3$s is the model's name */
+        title = g_strdup_printf (P_("Step %1$u of %2$u: Downloading %3$s"), download.step, download.steps, m->name);
     }
     have = g_format_size (done);
     amount = g_strdup_printf (P_("%s of %s"), have, all);
-    if (!download.checking && done < m->size && now - download.rate_since >= RATE_AFTER_US
+    if (!download.checking && done < file.size && now - download.rate_since >= RATE_AFTER_US
         && done > download.rate_start) {
         double rate = (done - download.rate_start) / ((now - download.rate_since) / (double) G_USEC_PER_SEC);
-        guint left = (guint) ((m->size - done) / rate);
+        guint left = (guint) ((file.size - done) / rate);
         g_autofree char *speed = g_format_size ((guint64) rate);
         g_autofree char *eta = NULL;
         g_autofree char *text = NULL;
@@ -1503,9 +1769,9 @@ poll_download (gpointer data)
             eta = g_strdup_printf (NP_("about %u minute left", "about %u minutes left", (left + 30) / 60),
                                    (left + 30) / 60);
         text = g_strdup_printf (P_("%s · %s/s · %s"), amount, speed, eta);
-        show_progress (self, title, (double) done / m->size, text);
+        show_progress (self, title, (double) done / file.size, text);
     } else {
-        show_progress (self, title, (double) done / m->size, amount);
+        show_progress (self, title, (double) done / file.size, amount);
     }
     return G_SOURCE_CONTINUE;
 }
@@ -1547,35 +1813,46 @@ check_thread (GTask *task, gpointer source, gpointer data, GCancellable *cancell
     g_task_return_boolean (task, in && g_str_equal (g_checksum_get_string (sum), c->sha256));
 }
 
+static void fetch_file (void);
+
 static void
 check_done_cb (GObject *source, GAsyncResult *result, gpointer user_data)
 {
     g_autoptr(GError) error = NULL;
     gboolean ok = g_task_propagate_boolean (G_TASK (result), &error);
     const Model *m = download.model;
+    Part file;
     g_autofree char *part = NULL;
-    g_autofree char *dir = NULL;
     g_autofree char *path = NULL;
+    g_autofree char *image = NULL;
 
     if (g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
         return;
-    part = part_path (m);
+    file = file_of (m, download.file);
+    part = part_path (file.file);
     if (!ok) {
-        g_warning ("%s is not the file it should be", m->url);
+        g_warning ("%s is not the file it should be", file.url);
         g_unlink (part);
         download_finished (P_("Language Model Not Installed"),
                            P_("The downloaded file is not the one expected. Try again later."));
         return;
     }
-    dir = models_dir ();
-    path = g_build_filename (dir, m->file, NULL);
+    path = in_models_dir (file.file);
     if (g_rename (part, path) != 0) {
         g_warning ("Cannot put %s in place: %s", path, g_strerror (errno));
         download_finished (P_("Language Model Not Installed"), P_("The model could not be stored on the phone."));
         return;
     }
+    download.file = next_missing (m, download.file + 1);
+    if (download.file < 2) {
+        fetch_file ();
+        return;
+    }
     /* Chosen, and the assistant, if on, starts with it */
-    choose_file (download.task, path);
+    g_free (path);
+    path = in_models_dir (m->file);
+    image = m->image.file ? in_models_dir (m->image.file) : NULL;
+    choose_file (download.task, path, image);
     download_finished (NULL, NULL);
 }
 
@@ -1586,9 +1863,10 @@ start_check (void)
     g_autoptr(GTask) task = g_task_new (NULL, download.cancellable, check_done_cb, NULL);
 
     download.checking = TRUE;
+    download.step++;
     g_atomic_int_set (&download.checked_kib, 0);
-    c->path = part_path (download.model);
-    c->sha256 = g_strdup (download.model->sha256);
+    c->path = part_path (file_of (download.model, download.file).file);
+    c->sha256 = g_strdup (file_of (download.model, download.file).sha256);
     g_task_set_task_data (task, c, check_free);
     g_task_run_in_thread (task, check_thread);
     if (download.panel)
@@ -1620,40 +1898,51 @@ die_with_parent (gpointer data)
     prctl (PR_SET_PDEATHSIG, SIGTERM);
 }
 
-/* curl, https only (also after a redirect), on from what is there in <file>.part */
+/* The model's file now: curl, https only (also after a redirect), on from what is there in
+ * <file>.part; all there already is a check that was stopped */
 static void
-start_download (CcAiPanel *self, TaskId task, const Model *m)
+fetch_file (void)
 {
     g_autoptr(GSubprocessLauncher) launcher = NULL;
     g_autoptr(GError) error = NULL;
-    g_autofree char *part = part_path (m);
+    Part file = file_of (download.model, download.file);
+    g_autofree char *part = part_path (file.file);
 
-    if (download.cancellable == NULL)
-        download.cancellable = g_cancellable_new ();
-    download.model = m;
-    download.task = task;
     download.checking = FALSE;
+    download.step++;
     download.rate_since = g_get_monotonic_time ();
     download.rate_start = file_size (part);
-    rebuild_models (self);
-    if (download.rate_start >= m->size) {
-        /* All there already: a check that was stopped */
+    if (download.rate_start >= file.size) {
         start_check ();
-        show_download (self);
         return;
     }
-    show_download (self);
     launcher = g_subprocess_launcher_new (G_SUBPROCESS_FLAGS_STDOUT_SILENCE | G_SUBPROCESS_FLAGS_STDERR_SILENCE);
     g_subprocess_launcher_set_child_setup (launcher, die_with_parent, NULL, NULL);
     download.curl = g_subprocess_launcher_spawn (launcher, &error, "curl", "-fsSL", "--proto", "=https",
                                                  "--proto-redir", "=https", "--retry", "2", "--connect-timeout",
-                                                 "20", "-C", "-", "-o", part, m->url, NULL);
+                                                 "20", "-C", "-", "-o", part, file.url, NULL);
     if (download.curl == NULL) {
         g_warning ("Cannot run curl: %s", error->message);
         download_finished (P_("Download Failed"), P_("The download could not be started."));
         return;
     }
     g_subprocess_wait_check_async (download.curl, download.cancellable, curl_done_cb, NULL);
+}
+
+/* The files of the model that are not there, one after the other */
+static void
+start_download (CcAiPanel *self, TaskId task, const Model *m)
+{
+    if (download.cancellable == NULL)
+        download.cancellable = g_cancellable_new ();
+    download.model = m;
+    download.task = task;
+    download.file = next_missing (m, 0);
+    download.step = 0;
+    download.steps = download.file == 0 && next_missing (m, 1) == 1 ? 4 : 2;
+    fetch_file ();
+    rebuild_models (self);
+    show_download (self);
 }
 
 /* Stops the download; what came stays in <file>.part for the next time */
@@ -1723,12 +2012,19 @@ enough_storage (CcAiPanel *self, const char *name, guint64 need)
 static void
 ask_download (CcAiPanel *self, TaskId task, const Model *m)
 {
-    g_autofree char *part = part_path (m);
-    guint64 need = m->size - MIN (file_size (part), m->size);
-    g_autofree char *size = g_format_size (m->size);
+    guint64 bytes = 0, need = 0;
+    g_autofree char *size = NULL;
     g_autofree char *body = NULL;
     AdwDialog *alert;
 
+    for (guint i = next_missing (m, 0); i < 2; i = next_missing (m, i + 1)) {
+        Part file = file_of (m, i);
+        g_autofree char *part = part_path (file.file);
+
+        bytes += file.size;
+        need += file.size - MIN (file_size (part), file.size);
+    }
+    size = g_format_size (bytes);
     if (!enough_storage (self, m->name, need))
         return;
     /* TRANSLATORS: %1$s is the model's name, %2$s the download size, e.g. "3.3 GB" */
@@ -1764,11 +2060,11 @@ is_gguf (const char *path)
 
 /* The file is in the models folder: chosen for the task */
 static void
-added (TaskId task, const char *path)
+added (TaskId task, const char *path, const char *image)
 {
     CcAiPanel *self = download.panel;
 
-    choose_file (task, path);
+    choose_file (task, path, image);
     if (self) {
         sync_panel (self);
         rebuild_models (self);
@@ -1778,14 +2074,28 @@ added (TaskId task, const char *path)
 static void
 copy_progress_cb (goffset current, goffset total, gpointer data)
 {
-    download.copied = current;
+    download.copied = download.copied_before + current;
 }
+
+static void
+copy_free (gpointer data)
+{
+    Copy *c = data;
+
+    g_free (c->from);
+    g_free (c->to);
+    g_free (c);
+}
+
+static void copy_next (void);
 
 static void
 copy_done_cb (GObject *source, GAsyncResult *result, gpointer user_data)
 {
     g_autofree char *part = user_data;
     g_autofree char *path = g_strndup (part, strlen (part) - strlen (".part"));
+    g_autofree char *model = NULL;
+    g_autofree char *image = NULL;
     g_autoptr(GError) error = NULL;
 
     if (!g_file_copy_finish (G_FILE (source), result, &error)) {
@@ -1803,8 +2113,29 @@ copy_done_cb (GObject *source, GAsyncResult *result, gpointer user_data)
         download_finished (P_("Model Not Added"), P_("The model could not be stored on the phone."));
         return;
     }
+    download.copied_before += file_size (path);
+    g_ptr_array_remove_index (download.copies, 0);
+    if (download.copies->len > 0) {
+        copy_next ();
+        return;
+    }
+    model = g_steal_pointer (&download.add_path);
+    image = g_steal_pointer (&download.add_image);
     download_finished (NULL, NULL);
-    added (download.task, path);
+    added (download.task, model, image);
+}
+
+/* The first of the files to copy, as <file>.part first */
+static void
+copy_next (void)
+{
+    Copy *c = download.copies->pdata[0];
+    g_autofree char *part = g_strconcat (c->to, ".part", NULL);
+    g_autoptr(GFile) from = g_file_new_for_path (c->from);
+    g_autoptr(GFile) to = g_file_new_for_path (part);
+
+    g_file_copy_async (from, to, G_FILE_COPY_OVERWRITE, G_PRIORITY_DEFAULT, download.cancellable,
+                       copy_progress_cb, NULL, copy_done_cb, g_strdup (part));
 }
 
 /* The names in the models folder that are a task's: its link, and what is kept in place of one */
@@ -1812,26 +2143,44 @@ static gboolean
 is_own_name (const char *name)
 {
     for (guint i = 0; i < N_TASKS; i++)
-        if (g_str_equal (name, tasks[i].keep))
+        if (g_str_equal (name, tasks[i].keep) || g_strcmp0 (name, tasks[i].image_keep) == 0)
             return TRUE;
     return is_link (name);
 }
 
+/* Whether to is free for the file, or the file itself already */
+static gboolean
+can_take (const char *from, const char *to)
+{
+    g_autofree char *base = g_path_get_basename (to);
+    GStatBuf a, b;
+
+    if (g_stat (to, &a) == 0)
+        return g_stat (from, &b) == 0 && a.st_dev == b.st_dev && a.st_ino == b.st_ino;
+    return !is_own_name (base) && !in_catalog (base);
+}
+
 /* Into the models folder: as a second name of the same file where it can (the same file system,
- * at once and without more storage), copied otherwise, as <file>.part first */
+ * at once and without more storage), copied otherwise; for pictures with the part that reads them,
+ * which lies beside it */
 static void
 add_file (CcAiPanel *self, TaskId task, const char *path)
 {
     g_autofree char *dir = models_dir ();
     g_autofree char *base = g_path_get_basename (path);
+    g_autofree char *image = NULL;
     g_autofree char *dest = NULL;
-    g_autofree char *part = NULL;
-    g_autoptr(GFile) src = NULL;
-    g_autoptr(GFile) to = NULL;
-    GStatBuf a, b;
+    g_autofree char *image_dest = NULL;
+    g_autoptr(GPtrArray) copies = g_ptr_array_new_with_free_func (copy_free);
+    guint64 need = 0;
 
-    if (!is_gguf (path) || !is_text_model (path)) {
+    if (!is_gguf (path) || file_kind (path) != FILE_TEXT) {
         tell (self, P_("Model Not Added"), P_("The file is no language model in the GGUF format."));
+        return;
+    }
+    if (tasks[task].image_link && !(image = image_beside (path, TRUE))) {
+        tell (self, P_("Model Not Added"),
+              P_("The part of the model that reads pictures (mmproj) is not in the same folder."));
         return;
     }
     if (!g_str_has_suffix (base, ".gguf")) {
@@ -1842,38 +2191,45 @@ add_file (CcAiPanel *self, TaskId task, const char *path)
     }
     g_mkdir_with_parents (dir, 0755);
     dest = g_build_filename (dir, base, NULL);
-    if (g_stat (dest, &a) == 0) {
-        /* The file itself, already there: only chosen */
-        if (g_stat (path, &b) == 0 && a.st_dev == b.st_dev && a.st_ino == b.st_ino) {
-            added (task, dest);
-            return;
-        }
+    if (image) {
+        g_autofree char *named = g_strconcat ("mmproj-", base, NULL);
+
+        image_dest = g_build_filename (dir, named, NULL);
+    }
+    if (!can_take (path, dest) || (image && !can_take (image, image_dest))) {
         tell (self, P_("Model Not Added"), P_("A model file of this name is there already."));
         return;
     }
-    if (is_own_name (base) || in_catalog (base)) {
-        tell (self, P_("Model Not Added"), P_("A model file of this name is there already."));
+    for (guint i = 0; i < (image ? 2 : 1); i++) {
+        const char *from = i == 0 ? path : image;
+        const char *to = i == 0 ? dest : image_dest;
+        Copy *c;
+
+        if (g_file_test (to, G_FILE_TEST_EXISTS) || link (from, to) == 0)
+            continue;
+        c = g_new0 (Copy, 1);
+        c->from = g_strdup (from);
+        c->to = g_strdup (to);
+        g_ptr_array_add (copies, c);
+        need += file_size (from);
+    }
+    if (copies->len == 0) {
+        added (task, dest, image_dest);
         return;
     }
-    if (link (path, dest) == 0) {
-        added (task, dest);
-        return;
-    }
-    if (!enough_storage (self, base, file_size (path)))
+    if (!enough_storage (self, base, need))
         return;
 
-    part = g_strconcat (dest, ".part", NULL);
     if (download.cancellable == NULL)
         download.cancellable = g_cancellable_new ();
     download.task = task;
     download.copy_name = model_name (dest);
-    download.copy_to = g_strdup (part);
-    download.copy_size = file_size (path);
-    download.copied = 0;
-    src = g_file_new_for_path (path);
-    to = g_file_new_for_path (part);
-    g_file_copy_async (src, to, G_FILE_COPY_OVERWRITE, G_PRIORITY_DEFAULT, download.cancellable,
-                       copy_progress_cb, NULL, copy_done_cb, g_strdup (part));
+    download.copies = g_steal_pointer (&copies);
+    download.add_path = g_steal_pointer (&dest);
+    download.add_image = g_steal_pointer (&image_dest);
+    download.copy_size = need;
+    download.copied = download.copied_before = 0;
+    copy_next ();
     sync_panel (self);
     rebuild_models (self);
     show_download (self);
@@ -2037,14 +2393,13 @@ on_task_row_activated (AdwActionRow *row, CcAiPanel *self)
     cc_panel_push_subpage (CC_PANEL (self), self->tasks[task].page);
 }
 
-/* The task's row in the panel, and its page: on_row, the task on and off, the download's progress,
+/* The task's row in the panel, and its page: on_row, the task on and off (NULL without), the download's progress,
  * then the models */
 static void
 build_task (CcAiPanel *self, TaskId task, AdwPreferencesGroup *group, AdwSwitchRow *on_row)
 {
     TaskPage *t = &self->tasks[task];
     GtkWidget *page = adw_preferences_page_new ();
-    GtkWidget *on_group = adw_preferences_group_new ();
     GtkWidget *progress = adw_preferences_group_new ();
     GtkWidget *bar = gtk_progress_bar_new ();
     GtkWidget *stop = gtk_button_new_with_mnemonic (P_("_Cancel"));
@@ -2055,9 +2410,13 @@ build_task (CcAiPanel *self, TaskId task, AdwPreferencesGroup *group, AdwSwitchR
     g_signal_connect (t->row, "activated", G_CALLBACK (on_task_row_activated), self);
     adw_preferences_group_add (group, GTK_WIDGET (t->row));
 
-    t->on_row = on_row;
-    adw_preferences_group_add (ADW_PREFERENCES_GROUP (on_group), GTK_WIDGET (on_row));
-    adw_preferences_page_add (ADW_PREFERENCES_PAGE (page), ADW_PREFERENCES_GROUP (on_group));
+    if (on_row) {
+        GtkWidget *on_group = adw_preferences_group_new ();
+
+        t->on_row = on_row;
+        adw_preferences_group_add (ADW_PREFERENCES_GROUP (on_group), GTK_WIDGET (on_row));
+        adw_preferences_page_add (ADW_PREFERENCES_PAGE (page), ADW_PREFERENCES_GROUP (on_group));
+    }
 
     t->progress_row = ADW_ACTION_ROW (adw_action_row_new ());
     t->bar = GTK_PROGRESS_BAR (bar);
@@ -2185,6 +2544,8 @@ cc_ai_panel_init (CcAiPanel *self)
         build_task (self, TASK_DICTATION, ADW_PREFERENCES_GROUP (assistant_group), on_row);
         g_signal_connect_object (self->dictate, "changed", G_CALLBACK (sync_panel), self, G_CONNECT_SWAPPED);
     }
+    if (g_file_test (IMAGE_UNIT_FILE, G_FILE_TEST_EXISTS))
+        build_task (self, TASK_IMAGE, ADW_PREFERENCES_GROUP (assistant_group), NULL);
     /* Last in the same list: what the assistant may know, on a page of its own */
     self->data_row = page_row (P_("Access to Your Data"));
     adw_action_row_add_prefix (self->data_row, gtk_image_new_from_icon_name ("preferences-system-privacy-symbolic"));

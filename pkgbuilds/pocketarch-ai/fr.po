@@ -203,3 +203,51 @@ msgstr ""
 #: plinius-ai-conversations.py:767
 msgid "Delete"
 msgstr "Supprimer"
+
+#: plinius-ai-conversations.py
+msgid "Picture"
+msgstr "Image"
+
+#: plinius-ai-conversations.py
+msgid "Pictures"
+msgstr "Images"
+
+#: plinius-ai-conversations.py
+msgid "Ask About a Picture"
+msgstr "Poser une question sur une image"
+
+#: plinius-ai-conversations.py
+msgid "What is in this picture?"
+msgstr "Que montre cette image ?"
+
+#: plinius-ai-conversations.py
+msgid "No Model for Pictures"
+msgstr "Aucun modèle pour les images"
+
+#: plinius-ai-conversations.py
+msgid "Choose one in Settings under Assistant, Image Description."
+msgstr "Choisissez-en un dans Paramètres, sous Assistant, Description d’images."
+
+#: plinius-ai-conversations.py
+msgid "The Picture Cannot Be Read"
+msgstr "L’image ne peut pas être lue"
+
+#: plinius-ai-conversations.py
+msgid "Choose another one."
+msgstr "Choisissez-en une autre."
+
+#: plinius-ai-conversations.py
+msgid "Stop the Answer"
+msgstr "Arrêter la réponse"
+
+#: plinius-ai-conversations.py
+msgid "Ask"
+msgstr "Demander"
+
+#: plinius-ai-conversations.py
+msgid "No Answer"
+msgstr "Pas de réponse"
+
+#: plinius-ai-conversations.py
+msgid "The model could not answer. Try again, or choose another one in Settings under Assistant, Image Description."
+msgstr "Le modèle n’a pas pu répondre. Réessayez ou choisissez-en un autre dans Paramètres, sous Assistant, Description d’images."

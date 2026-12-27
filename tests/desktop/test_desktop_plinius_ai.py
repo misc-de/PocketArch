@@ -459,7 +459,7 @@ def test_dictations_language_model_unit():
     assert '#define OWN_LLM_UNIT "plinius-ai-dictation.service"' in source
     assert '#define OWN_LLM_SOCKET "plinius-ai-dictation/llm.sock"' in source
     assert own["Service"]["ExecStart"].endswith("--host %t/plinius-ai-dictation/llm.sock")
-    assert "plinius-ai-dictation.service -t" in (DIR / "PKGBUILD").read_text()
+    assert "plinius-ai-llm.service plinius-ai-dictation.service " in (DIR / "PKGBUILD").read_text()
 
 
 # --- follow-up questions -----------------------------------------------------------------------------------

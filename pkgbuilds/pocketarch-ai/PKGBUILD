@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-ai
 pkgver=0.1
-pkgrel=46
+pkgrel=47
 pkgdesc="Voice assistant on the assistant button (prototype): local language model, speech in and out"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 license=(MIT)
@@ -38,7 +38,7 @@ license=(MIT)
 # and in a program of our own (plinius-launch.c), as a label attached to a script could be taken.
 # System updates as Settings has them: checked by pocketarch-software, installed by its plinius-pkg through
 # pkexec (Phosh asks for the PIN), the restart they need (apps, Phosh, the phone) after a spoken yes.
-depends=(python python-gobject glib2 gtk4 libadwaita llama.cpp 'pocketarch-assist>=0.3-4' 'pocketarch-dictate>=0.6-6' 'pocketarch-dictate-models>=1-3' pocketarch-dictate-canary 'pocketarch-speech>=0.1-12'
+depends=(python python-gobject glib2 gtk4 libadwaita gdk-pixbuf2 llama.cpp 'pocketarch-assist>=0.3-4' 'pocketarch-dictate>=0.6-6' 'pocketarch-dictate-models>=1-3' pocketarch-dictate-canary 'pocketarch-speech>=0.1-12'
 	evolution-data-server libical libsecret pipewire wireplumber networkmanager systemd
 	'pocketarch-apparmor>=0.1-20')
 # The wake word (plinius-wakeword) is gone: an update removes it with its service and settings
@@ -66,6 +66,7 @@ source=(plinius-ai-assistant.py
 	plinius-ai-assistant.service
 	plinius-ai-llm.service
 	plinius-ai-dictation.service
+	plinius-ai-image.service
 	org.plinius.ai.gschema.xml
 	plinius-ai-conversations.py
 	org.plinius.Assistant.desktop
@@ -78,21 +79,22 @@ sha256sums=('56c9b0c1f76be10b75971366b47e0c0512d6d11b4d8a36b700153c97bf68530b'
 	'92508cde09c34a711bef5d1d8fb68b15384749913a73af39876513cdf4d6ba87'
 	'4242ee79a55ac2b93b70f8e32ccba1271a488c9603803d6cf6075d55a423b340'
 	'd88d7e6f5c5eed155c807c7d004b2ebd2d67c66bdd61fcf7f56d2310931a9151'
+	'a39c2a58a5809574a38787c834e0ac7f13cd7cab2b1487339eccfce899e3d032'
 	'a1021dbd851ecec18b628739a4e33c0f2016d1d5a702ddf47306fea98a5fd787'
-	'26ed29210d41cebe609bc2613afe76ef8b9775f6d75c8519ce20885c3409a049'
-	'89dece99897e69473ed31e7d58c27106fa4b23e4fe7d3fdc8a9994a099542d50'
+	'31fe6dc23c321c383fd548ce2c23777fe77b0a5bffbe0d2aa75bbc21edbc326e'
+	'df8676a308de613b4573febd2744262b5cdf1ea1ab52549f0143121e0bedb41c'
 	'e29d7900159412db5825eab4e5e44e28cc2f6b0e21b3e0c04063ffa7f6c05dc5'
 	'452abda2b8eab4af3d0221b87c3b275cd005f59461a9dd35da9b2d1d7fedc015'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
 	'7e4c704ca1abd6002d039e38453de4e7e5eee0c2467aaf358256808e25477d6a'
-	'81fdef78984bfd28e0b7a94d4e0e46e7f728d1a836f1d70dad81a5c370a7115f'
-	'cf5de4e1ba591156fbe5953cdfe626246bbab4056923b1fbb6167840aa5771aa'
-	'346c0890b0b6c0e28911f2f20fb3a3cc8fa040775d02c82c9885ba1968d6694b'
-	'fd9e21027d9ffc0d54d974d48275749f503cca97f30575ebd23c5a945b43934a'
-	'99f2d0c677bf4478d4c84102c0fc8b9d0087bb3df4fe4f5e0350df1b6fbe2f55'
-	'830e61d36e42f3d3d4fa42baceb34e4708fca5d92f3b08be1b82a0b067745f80'
-	'48b4c9eebc3305d2e9278243bbcf2f2389ecf8c31388577172e8d19d41f64fb7'
-	'8e8ac9f73011b739e1a55654a0f9ca2a3393eb0f60dd52d156ffac4f3d3da000')
+	'6d9dd07bc4223a06e7f79e625625b0b68e8dc6ac468d264a3958e2285a2ccb66'
+	'daf70564a2d16f0b48064fd093ab7bc6ac62e550c35d118f121ed4ea4aa85d20'
+	'ef8f9653d114b9969565d63f844acb835049ff9a3e457855df3551d7de3b9da1'
+	'6f6cdb57dd38b0cd30621c3bc0137b4400f8a5182b831e6f18d687036f22cfba'
+	'e0297e5e5e4b736ba9ea8d826ffae8fce81a73f6f19431396428f5bc28b76e46'
+	'd46c4702e6ed368cf814d0b6dcd729b8ae4bc31943d0e4cafeb4ce1df8d74e4f'
+	'e9820de415e2d6745aa4867a73a120ec03462993c7ebcffeb0db0a8d817ff4f6'
+	'027bbb48cefc2bea1697de4013d7d7dcd2d26e73d6bce7a162f544315077a39e')
 
 build() {
 	for l in "${_langs[@]}"; do
@@ -119,7 +121,7 @@ package() {
 	for l in "${_langs[@]}"; do
 		install -Dm644 "$l.mo" "$pkgdir/usr/share/locale/$l/LC_MESSAGES/plinius-ai-conversations.mo"
 	done
-	install -Dm644 plinius-ai-assistant.service plinius-ai-llm.service plinius-ai-dictation.service -t "$pkgdir/usr/lib/systemd/user"
+	install -Dm644 plinius-ai-assistant.service plinius-ai-llm.service plinius-ai-dictation.service plinius-ai-image.service -t "$pkgdir/usr/lib/systemd/user"
 	install -Dm644 org.plinius.ai.gschema.xml -t "$pkgdir/usr/share/glib-2.0/schemas"
 	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
 }

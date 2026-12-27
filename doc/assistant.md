@@ -15,7 +15,7 @@ Dictation and speech output are in the image.
 | Part | Package | What it does |
 |---|---|---|
 | Voice assistant | `pocketarch-ai` | `plinius-ai-assistant` (user unit `plinius-ai-assistant.service`), D-Bus `org.plinius.Assistant1`; the app Assistant (`plinius-ai-conversations`) |
-| Language model server | `pocketarch-ai`, `llama.cpp` | `llama-server` as user unit `plinius-ai-llm.service`, part of the assistant's unit; `plinius-ai-dictation.service` for dictation with a model of its own |
+| Language model server | `pocketarch-ai`, `llama.cpp` | `llama-server` as user unit `plinius-ai-llm.service`, part of the assistant's unit; `plinius-ai-dictation.service` for dictation with a model of its own, `plinius-ai-image.service` for questions about pictures |
 | Speech recognition | `pocketarch-dictate`, `pocketarch-dictate-models`, `pocketarch-dictate-canary`, `sherpa-onnx` | `plinius-dictated`, D-Bus `org.plinius.Dictate1`, started on demand |
 | Speech output | `pocketarch-speech`, `pocketarch-speech-voice-*`, `ptts` | `plinius-speechd`, D-Bus `org.plinius.Speech1`, started on demand |
 | Assistant button | `pocketarch-assist` | short, double and long press; one of the actions is the voice assistant |
@@ -132,15 +132,25 @@ first correction waits up to six seconds for the model to be read, then the sent
 heard. While the assistant runs with the same file, dictation asks its server instead of loading
 the model twice.
 
+Questions about pictures, asked in the Assistant app, have a model that sees them, of two files: the
+language model and the part that reads pictures (mmproj), the links `image.gguf` and
+`image-mmproj.gguf`. Their server is `plinius-ai-image.service`, confined the same way; the first to
+go when memory runs out (`OOMScoreAdjust=600`). The app starts it with a question and stops it a
+minute after the last answer; should the app end without that, the server gives the model's memory
+back after two minutes (`--sleep-idle-seconds`). The app reads the picture, turns it upright, makes
+it at most 1024 pixels long and writes it anew as JPEG: that is all the server gets to see.
+
 Right after a start the assistant has the model read its fixed prompts once, so the first request
 is as quick as the next.
 
 ### Models
 
 Settings › Assistant lists under AI Models what language models are used for, each task with its
-model: the voice assistant and dictation (its spoken corrections). Each opens a page with the choice
+model: the voice assistant, dictation (its spoken corrections) and image description. Each opens a page with the choice
 of its model. The Voice Assistant page offers it while the assistant is on; the Dictation page always,
-its first choice being "Same as Voice Assistant", the default there. Listed are the models of the
+its first choice being "Same as Voice Assistant", the default there. The Image Description page has
+a list of its own, the models that see pictures, and no switch: without a model the task is off.
+The other two list the models of the
 catalog, any GGUF file in `~/.local/share/plinius-ai/models` and those llama.cpp
 downloaded itself (`llama-server -hf …`, in `~/.cache/huggingface/hub`). Left out are GGUF files
 that write no text, told by their header: the picture part of a model (`mmproj`), adapters and
@@ -149,15 +159,15 @@ decision models. The catalog comes in the order that serves the phone, told by i
 (the 16 GB Snapdragon 8s Gen 3). A model whose memory (below) would be more than 80 % of `MemTotal`
 comes last and cannot be downloaded. A row has the model's name, and Default for Gemma 4 E2B; on
 its right, in one column, the choice of an installed model or the download of one not there. The
-chosen one is where the task's link leads (`assistant.gguf`, `dictation.gguf`); choosing another sets
-the link. The assistant, while it is on, is restarted with its model server; dictation's server is
-stopped and takes the new model the next time one dictates. A download or an added file is chosen for
+chosen one is where the task's link leads (`assistant.gguf`, `dictation.gguf`, for pictures
+`image.gguf` with `image-mmproj.gguf`); choosing another sets the link. The assistant, while it is on, is restarted with its model server; dictation's server is
+stopped and takes the new model the next time one dictates, that for pictures with the next question. A download or an added file is chosen for
 the task on whose page it was started. The 80 % count one model: two different ones in use at once
 need the memory of both.
 
 The list follows the folders while it is open. If the chosen file is gone, Settings chooses the
-default model where that is installed; otherwise the assistant waits for a model. Dictation goes back
-to the assistant's.
+default model where that is installed; otherwise the assistant waits for a model and image description
+is off. Dictation goes back to the assistant's.
 
 A tap on a row shows what we know of the model: how many of our test's requests it understood,
 in how many it recognized the language, how many details it got right, what was measured on the
@@ -172,6 +182,20 @@ Add in the header bar takes a GGUF file from anywhere (the file chooser portal).
 a GGUF file does; a name the folder has already is refused. On the same file system it gets a
 second name in the folder (at once, no storage more); otherwise it is copied there, shown like a
 download and one at a time with one. It then becomes the chosen model.
+
+A model that sees pictures is downloaded, added and removed with both its files; a file another task
+uses stays, and one that is there already is not downloaded again (with Gemma 4 E2B as the
+assistant's model only the part that reads pictures, 1 GB, is missing). One of the user's own is
+listed with that part beside it: `mmproj-<name of the model file>` in the models folder, the only
+such file in the folder of a llama.cpp download. Add takes it along from the folder of the model.
+
+| Model that sees pictures | Files | License | Memory | In our test |
+|---|---|---|---|---|
+| Gemma 4 E2B (Q4_0), default | 4.3 GB | Apache-2.0 | 5.6 GB | right about every picture |
+| LFM3-VL-2B (Q4_0) | 1.3 GB | LFM Open License 1.0 | 2.6 GB | reads text right, mistakes objects now and then |
+| LFM2.5-VL-450M (Q4_0) | 0.3 GB | LFM Open License 1.0 | 0.8 GB | reads text right, invents details |
+
+That test (27.12.2026, on a PC) asked each about three photos, a receipt and a sign.
 
 | Model | File | License | 16 GB phone | 12 GB phone | Below 10 GB |
 |---|---|---|---|---|---|
@@ -362,6 +386,7 @@ after a question the assistant asked ("Which one do you mean?"); never on the lo
 | Assistant Button | the button's page; there only on a phone with such a button | |
 | Voice Assistant | the page: the user unit, enabled or not (off by default), and the link `assistant.gguf` (none) | |
 | Dictation | the page: `apply-corrections` of `org.plinius.dictate` (off), and the link `dictation.gguf` | the assistant's model |
+| Image Description | the page: the links `image.gguf` and `image-mmproj.gguf` | off |
 | Access to Your Data | the page: `data-access`, one switch per area; the row names what is allowed | nothing allowed |
 | Wait for Follow-up Questions | `follow-up-listening` | on |
 | Form of Address | `address`: Automatic, Formal, Informal | Automatic |
@@ -467,13 +492,19 @@ the music.
   (`plinius.assist`, `plinius.ai-conversations`), and a headset's long press only from WirePlumber's
   (`plinius.wireplumber`; [confinement.md](confinement.md#labels)); no other program may open the
   microphone through it.
+- **A question about a picture**: the button beside the microphone chooses a picture, which opens a
+  conversation of its own with a line to type in (sent empty, it asks what is in the picture); further
+  questions about it go in the same line. The answer grows as the model writes it and can be stopped.
+  The assistant itself is not needed, only a model under Settings › Assistant › Image Description.
+  The picture is deleted with its conversation; with `history-days` 0 both are gone once the app is
+  closed.
 
 ## Files
 
 | Path | Content |
 |---|---|
 | `~/.local/share/plinius-ai/models/` | language models; `assistant.gguf` is the link to the chosen one |
-| `~/.local/share/plinius-ai/conversations.sqlite` | the conversation history (table `turns`) and the conversations' titles (table `titles`), kept `history-days` days, nothing at 0 |
+| `~/.local/share/plinius-ai/conversations.sqlite` | the conversation history (table `turns`), the conversations' titles (table `titles`) and the pictures asked about, at most 1024 pixels long (table `pictures`), kept `history-days` days, nothing at 0 |
 | `~/.local/share/plinius-ai/learned.json` | contact names learned by sound |
 | `~/.local/state/plinius-ai/assistant.log` | the log |
 | `/usr/share/plinius-dictate/` | Parakeet, Silero VAD, Canary |

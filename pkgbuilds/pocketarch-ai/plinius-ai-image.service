@@ -1,0 +1,35 @@
+[Unit]
+Description=Language model that sees pictures, for the Assistant app (llama.cpp, local only)
+# Only with a model chosen in GNOME Settings > Assistant > Image Description: two links, to the model and to
+# the part of it that reads pictures. The Assistant app starts this when a question about a picture is asked
+# and stops it a minute after the last answer: nothing enables it
+ConditionPathExists=%h/.local/share/plinius-ai/models/image.gguf
+ConditionPathExists=%h/.local/share/plinius-ai/models/image-mmproj.gguf
+
+[Service]
+# As plinius-ai-llm.service, which says why: 4 threads, one slot, the model mapped and not locked, the
+# first to go when memory runs out. A picture takes up to about 300 tokens, so more context than there. Should
+# the app end without stopping it, it gives the model's memory back by itself
+ExecStart=/usr/bin/llama-server -m %h/.local/share/plinius-ai/models/image.gguf \
+	--mmproj %h/.local/share/plinius-ai/models/image-mmproj.gguf \
+	-t 4 -c 4096 -np 1 --jinja --load-mode mmap --sleep-idle-seconds 120 --host %t/plinius-ai-image/llm.sock
+OOMScoreAdjust=600
+# Its socket is in the runtime directory (0700), no port: only this account reaches it
+RuntimeDirectory=plinius-ai-image
+RuntimeDirectoryMode=0700
+CPUAffinity=4-7
+# Reads its model, writes nothing but its socket, no network. Pictures come through the socket, decoded
+# and written anew as JPEG by the app
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service

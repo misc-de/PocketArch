@@ -5756,15 +5756,15 @@ msgstr "Taalmodel verwijderen?"
 msgid "%s of %s downloaded"
 msgstr "%s van %s gedownload"
 
-#. TRANSLATORS: %s is the model's name
+#. TRANSLATORS: %1$u and %2$u are numbers, %3$s is the model's name
 #, c-format
-msgid "Step 2 of 2: Checking %s"
-msgstr "Stap 2 van 2: %s controleren"
+msgid "Step %1$u of %2$u: Checking %3$s"
+msgstr "Stap %1$u van %2$u: %3$s controleren"
 
-#. TRANSLATORS: %s is the model's name
+#. TRANSLATORS: %1$u and %2$u are numbers, %3$s is the model's name
 #, c-format
-msgid "Step 1 of 2: Downloading %s"
-msgstr "Stap 1 van 2: %s downloaden"
+msgid "Step %1$u of %2$u: Downloading %3$s"
+msgstr "Stap %1$u van %2$u: %3$s downloaden"
 
 msgid "Language Model Not Installed"
 msgstr "Taalmodel niet geïnstalleerd"
@@ -6623,3 +6623,17 @@ msgstr "5G of LTE"
 #: cc-plinius-power-options.c
 msgid "GPS and contributing to beaconDB"
 msgstr "GPS en bijdragen aan beaconDB"
+
+msgid "Image Description"
+msgstr "Beeldbeschrijving"
+
+msgid "The model chosen here answers questions about pictures in the Assistant app. It takes memory only while you ask."
+msgstr "Het hier gekozen model beantwoordt vragen over afbeeldingen in de app Assistent. Het gebruikt alleen geheugen terwijl je vragen stelt."
+
+#. TRANSLATORS: %s is an amount of memory, e.g. "6.0 GB"
+#, c-format
+msgid "%s while you ask about a picture"
+msgstr "%s terwijl je vragen over een afbeelding stelt"
+
+msgid "The part of the model that reads pictures (mmproj) is not in the same folder."
+msgstr "Het deel van het model dat afbeeldingen leest (mmproj) staat niet in dezelfde map."

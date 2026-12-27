@@ -202,3 +202,51 @@ msgstr "Alle gesprekken met de assistent worden van deze telefoon verwijderd."
 #: plinius-ai-conversations.py:767
 msgid "Delete"
 msgstr "Verwijderen"
+
+#: plinius-ai-conversations.py
+msgid "Picture"
+msgstr "Afbeelding"
+
+#: plinius-ai-conversations.py
+msgid "Pictures"
+msgstr "Afbeeldingen"
+
+#: plinius-ai-conversations.py
+msgid "Ask About a Picture"
+msgstr "Vraag over een afbeelding stellen"
+
+#: plinius-ai-conversations.py
+msgid "What is in this picture?"
+msgstr "Wat staat er op deze afbeelding?"
+
+#: plinius-ai-conversations.py
+msgid "No Model for Pictures"
+msgstr "Geen model voor afbeeldingen"
+
+#: plinius-ai-conversations.py
+msgid "Choose one in Settings under Assistant, Image Description."
+msgstr "Kies er een in Instellingen onder Assistent, Beeldbeschrijving."
+
+#: plinius-ai-conversations.py
+msgid "The Picture Cannot Be Read"
+msgstr "De afbeelding kan niet worden gelezen"
+
+#: plinius-ai-conversations.py
+msgid "Choose another one."
+msgstr "Kies een andere."
+
+#: plinius-ai-conversations.py
+msgid "Stop the Answer"
+msgstr "Antwoord stoppen"
+
+#: plinius-ai-conversations.py
+msgid "Ask"
+msgstr "Vragen"
+
+#: plinius-ai-conversations.py
+msgid "No Answer"
+msgstr "Geen antwoord"
+
+#: plinius-ai-conversations.py
+msgid "The model could not answer. Try again, or choose another one in Settings under Assistant, Image Description."
+msgstr "Het model kon niet antwoorden. Probeer het opnieuw of kies een ander in Instellingen onder Assistent, Beeldbeschrijving."
