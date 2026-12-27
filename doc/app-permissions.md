@@ -110,9 +110,8 @@ account in `/run/plinius-appaccess/microphone-<uid>.conf` (readable by that acco
 - Flatpak apps are decided the same way. GNOME's own microphone switch of a Flatpak app is hidden
   while the row shows.
 - Everything that runs outside the apps' scopes (the session's services, a login shell) records
-  without a question. Which one a process is, its cgroup says, and a program of the person can move
-  itself to any cgroup of its `systemd --user`, or name another process to pipewire-pulse. The choice
-  holds for apps that go the ordinary way; a program built to get around it reaches the microphone.
+  without a question. Which one a process is, its cgroup says; the rule decides for apps, not for
+  programs of the person's own.
 - Each new recording is reported through `~/.local/state/wireplumber/plinius-appaccess-microphone`
   to the agent, which counts it. Level meters and recordings of what plays are not counted.
 

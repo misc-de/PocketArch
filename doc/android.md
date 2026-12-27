@@ -295,15 +295,12 @@ Android's root stays in its container. Before every start `waydroid-plinius-setu
 If the configuration or the filter is missing or the profile is not loaded, the container does not
 start.
 
-Two groups of system calls stay open to Android's root because Android 16 does not run without them:
+Two groups of system calls stay with Android's root, because Android 16 does not run without them:
 
 - `fsopen`, `fsconfig`, `fsmount` and `fspick`: Android's `init` and `apexd` open a sysfs of their own
-  with them and abort without one. A file system made this way (a second `/proc`, debugfs) cannot be
-  mounted; it is reached only through its descriptor, and the AppArmor profile refuses every write in
-  it. Reading in it is possible.
-- `bpf`: Android's network needs it (`bpfloader`, `netd`). A filter cannot tell a network program from
-  one that traces the kernel, so for a process that is root inside Android this remains a way to the
-  kernel. Apps in Android are not root.
+  with them. A file system made this way cannot be mounted, and the AppArmor profile refuses every
+  write in it.
+- `bpf`: Android's network needs it (`bpfloader`, `netd`). Apps in Android are not root.
 
 Waydroid's services on the container's binder (suspend and shutdown, notifications, launchers,
 clipboard) run as root or as the user on the phone. They answer Android's system server and its
