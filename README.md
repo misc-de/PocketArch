@@ -38,7 +38,7 @@ needs, area by area: [devices/CHECKLIST.md](devices/CHECKLIST.md).
 | Phone | Chip | Halium | State |
 |---|---|---|---|
 | **Volla Phone Plinius & Plinius Plus** | MediaTek Dimensity 7300 | 14 | ✅ Supported, [image to download](https://pocketarch.eu/download-plinius.html) |
-| **Motorola Edge 50 Ultra** | Qualcomm Snapdragon 8s Gen 3 | 16 | ✅ Supported, image through [PocketArch Installer](https://github.com/misc-de/pocketarch-installer) (0.56 or later), in place of Android |
+| **Motorola Edge 50 Ultra** | Qualcomm Snapdragon 8s Gen 3 | 16 | ✅ Supported, image through [PocketArch Installer](https://github.com/misc-de/pocketarch-installer) (0.59 or later), in place of Android |
 
 Everything below describes the Volla Phone Plinius.
 
@@ -179,10 +179,11 @@ Free app for Linux PCs, as a Flatpak on [GitHub](https://github.com/misc-de/Phon
 The PC app **PocketArch Installer** guides you through everything. It installs to a microSD card by
 default, so the system you have now stays on the phone.
 
-1. **Start PocketArch Installer.** Start PocketArch Installer on a Linux PC and connect the phone with a USB-C
-   cable.
+1. **Start PocketArch Installer.** Start PocketArch Installer on a Linux PC, connect the phone with a USB-C
+   cable and start its bootloader; the app shows which keys to press for that.
 2. **First check, unlock if needed.** The app checks the phone and shows what is still missing. If
-   the bootloader is locked, it guides you through unlocking step by step.
+   the bootloader is locked, it guides you through unlocking step by step; turn on "OEM unlocking" in
+   the developer options of Volla OS beforehand.
 3. **Choose the image, set up, install.** Download the newest image right in the app or choose a
    file on the PC. Then pick the microSD card or the internal storage and the language, and the
    app installs.
@@ -300,8 +301,8 @@ stays as it is: without the card, or picked in the boot menu, the phone starts V
 Touch as before.
 
 If Arch Linux has replaced Volla OS inside the phone, PocketArch Installer first saved a backup of Volla OS
-on your computer, and under Advanced it writes that backup back. Volla's own installation packages
-for Volla OS and the UBports Installer for Ubuntu Touch work as well.
+on your computer, and its page **Back to Volla OS or Ubuntu Touch** writes that backup back. Volla's
+own installation packages for Volla OS and the UBports Installer for Ubuntu Touch work as well.
 
 </details>
 
