@@ -22,7 +22,8 @@
  *    Android the platform loader builds it. This file adds VK_KHR_surface,
  *    VK_KHR_wayland_surface and VK_KHR_swapchain to the extension lists, keeps them away from
  *    the driver when an application enables them, and enables the driver extensions the
- *    swapchain is built on (dma-buf import, sync files) in their place.
+ *    swapchain is built on in their place: dma-buf import and sync files where the driver has
+ *    them (Mali), else VK_ANDROID_native_buffer for images on gralloc buffers (Adreno).
  *
  * The driver is bionic code: the process needs libhybris' environment (HYBRIS_LD_LIBRARY_PATH,
  * the TLS padding from /etc/ld.so.preload, GLIBC_TUNABLES), as for EGL. The session has it.
@@ -58,7 +59,7 @@ typedef struct hwvulkan_device_t {
 
 /* Device extensions the driver reports that no application may see */
 static const char *const hidden_device_extensions[] = {
-	"VK_ANDROID_native_buffer",
+	HV_ANDROID_NATIVE_BUFFER_EXTENSION_NAME,
 };
 
 /* Instance extensions the WSI needs on a Vulkan 1.0 instance (on 1.1 they are core); added
@@ -70,8 +71,8 @@ static const char *const wsi_instance_dependencies[] = {
 	VK_KHR_EXTERNAL_FENCE_CAPABILITIES_EXTENSION_NAME,
 };
 
-/* Device extensions a swapchain cannot do without: its images are dma-bufs imported with an
- * explicit LINEAR layout (the driver cannot export them, measured 2026-11-20) */
+/* Device extensions a swapchain on dma-bufs cannot do without: its images are dma-bufs imported
+ * with an explicit LINEAR layout (the driver cannot export them, measured 2026-11-20) */
 static const char *const swapchain_required_extensions[] = {
 	VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME,
 	VK_EXT_EXTERNAL_MEMORY_DMA_BUF_EXTENSION_NAME,
@@ -288,6 +289,37 @@ static VkResult driver_device_extensions(void *ctx, uint32_t *count, VkExtension
 	return hv_drv.EnumerateDeviceExtensionProperties((VkPhysicalDevice)ctx, NULL, count, props);
 }
 
+/* The swapchain path the driver's device extensions allow: dma-bufs where it has all that path
+ * needs, else gralloc buffers through VK_ANDROID_native_buffer. HYBRIS_VULKAN_WSI=gralloc takes
+ * the gralloc path where the driver could do both (to try it out); =dmabuf never takes it. */
+static enum hv_wsi wsi_kind(const VkExtensionProperties *have, uint32_t n_have)
+{
+	bool dmabuf = true;
+	for (size_t i = 0; i < ARRAY_SIZE(swapchain_required_extensions); i++)
+		dmabuf = dmabuf && extension_in(have, n_have, swapchain_required_extensions[i]);
+	bool gralloc = extension_in(have, n_have, HV_ANDROID_NATIVE_BUFFER_EXTENSION_NAME);
+	const char *want = getenv("HYBRIS_VULKAN_WSI");
+	if (want && !strcmp(want, "gralloc") && gralloc)
+		return HV_WSI_GRALLOC;
+	if (dmabuf)
+		return HV_WSI_DMABUF;
+	if (want && !strcmp(want, "dmabuf"))
+		return HV_WSI_NONE;
+	return gralloc ? HV_WSI_GRALLOC : HV_WSI_NONE;
+}
+
+enum hv_wsi hv_physical_device_wsi(VkPhysicalDevice physical_device)
+{
+	VkExtensionProperties *have;
+	uint32_t n_have;
+	if (!hv_drv.EnumerateDeviceExtensionProperties ||
+	    driver_list(driver_device_extensions, physical_device, &have, &n_have) != VK_SUCCESS)
+		return HV_WSI_NONE;
+	enum hv_wsi kind = wsi_kind(have, n_have);
+	free(have);
+	return kind;
+}
+
 static VKAPI_ATTR VkResult VKAPI_CALL enumerate_device_extensions(VkPhysicalDevice physical_device,
 								 const char *layer, uint32_t *count,
 								 VkExtensionProperties *properties)
@@ -297,15 +329,13 @@ static VKAPI_ATTR VkResult VKAPI_CALL enumerate_device_extensions(VkPhysicalDevi
 	if (layer)
 		return hv_drv.EnumerateDeviceExtensionProperties(physical_device, layer, count, properties);
 
-	/* VK_KHR_swapchain only where the driver has what it is built on */
+	/* VK_KHR_swapchain only where the driver has what one of the paths is built on */
 	VkExtensionProperties *have;
 	uint32_t n_have;
 	VkResult r = driver_list(driver_device_extensions, physical_device, &have, &n_have);
 	if (r != VK_SUCCESS)
 		return r;
-	bool wsi = true;
-	for (size_t i = 0; i < ARRAY_SIZE(swapchain_required_extensions); i++)
-		wsi = wsi && extension_in(have, n_have, swapchain_required_extensions[i]);
+	bool wsi = wsi_kind(have, n_have) != HV_WSI_NONE;
 	free(have);
 	return answer_list(driver_device_extensions, physical_device, hidden_device_extensions,
 			   ARRAY_SIZE(hidden_device_extensions), hv_wsi_device_extensions,
@@ -333,6 +363,12 @@ static void load_device_functions(struct hv_device *dev)
 	DEVICE_FN(dev, ResetFences);
 	DEVICE_FN(dev, ImportSemaphoreFdKHR);
 	DEVICE_FN(dev, ImportFenceFdKHR);
+	if (dev->wsi == HV_WSI_GRALLOC) {
+		DEVICE_FN(dev, GetSwapchainGrallocUsageANDROID);
+		DEVICE_FN(dev, GetSwapchainGrallocUsage2ANDROID);
+		DEVICE_FN(dev, AcquireImageANDROID);
+		DEVICE_FN(dev, QueueSignalReleaseImageANDROID);
+	}
 }
 
 struct hv_device *hv_device_find(VkDevice device)
@@ -373,14 +409,25 @@ static VKAPI_ATTR VkResult VKAPI_CALL create_device(VkPhysicalDevice physical_de
 		VkExtensionProperties *have;
 		uint32_t n_have;
 		r = driver_list(driver_device_extensions, physical_device, &have, &n_have);
-		for (size_t i = 0; r == VK_SUCCESS && i < ARRAY_SIZE(swapchain_required_extensions); i++) {
-			const char *ext = swapchain_required_extensions[i];
-			if (!extension_in(have, n_have, ext))
+		if (r == VK_SUCCESS) {
+			dev->wsi = wsi_kind(have, n_have);
+			if (dev->wsi == HV_WSI_NONE)
 				r = VK_ERROR_EXTENSION_NOT_PRESENT;
-			else if (!name_in(names, n, ext))
+		}
+		if (r == VK_SUCCESS && dev->wsi == HV_WSI_GRALLOC) {
+			/* The driver binds the images to gralloc buffers and signals acquire and present
+			 * itself (vkAcquireImageANDROID, vkQueueSignalReleaseImageANDROID) */
+			if (!name_in(names, n, HV_ANDROID_NATIVE_BUFFER_EXTENSION_NAME))
+				names[n++] = HV_ANDROID_NATIVE_BUFFER_EXTENSION_NAME;
+		}
+		for (size_t i = 0; r == VK_SUCCESS && dev->wsi == HV_WSI_DMABUF && i < ARRAY_SIZE(swapchain_required_extensions);
+		     i++) {
+			const char *ext = swapchain_required_extensions[i];
+			if (!name_in(names, n, ext))
 				names[n++] = ext;
 		}
-		for (size_t i = 0; r == VK_SUCCESS && i < ARRAY_SIZE(swapchain_optional_extensions); i++) {
+		for (size_t i = 0; r == VK_SUCCESS && dev->wsi == HV_WSI_DMABUF && i < ARRAY_SIZE(swapchain_optional_extensions);
+		     i++) {
 			const char *ext = swapchain_optional_extensions[i];
 			if (extension_in(have, n_have, ext) && !name_in(names, n, ext))
 				names[n++] = ext;

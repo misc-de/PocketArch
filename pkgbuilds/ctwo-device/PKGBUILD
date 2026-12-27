@@ -2,7 +2,7 @@
 
 pkgname=ctwo-device
 pkgver=0.1
-pkgrel=31
+pkgrel=32
 pkgdesc="Device configuration for Motorola Edge 50 Ultra (ctwo): binder, vendor nodes, display, boot chain check"
 arch=(aarch64)
 license=(MIT)
@@ -35,13 +35,15 @@ license=(MIT)
 #   (50-ctwo-audio.conf) need the bridge to connect the HAL's SCO devices (from 0.6-32; from
 #   0.6-33 it tells the modem when the earpiece is at the head) and the
 #   hands-free gateway without a dummy call while the modem has a call (from 1:1.6.12-12)
+# hybris-vulkan: Qt Quick draws with Vulkan (60-ctwo-render.conf), whose swapchain on Adreno, on
+#   gralloc buffers, comes with 0.3; before it Qt aborted without VK_KHR_swapchain
 depends=('pocketarch-base>=0.1' 'pocketarch-bootcheck>=0.2' hybris-gbm 'pocketarch-backlight-wake>=0.5-7' 'pocketarch-powerhint>=0.2'
 	'pocketarch-phoc>=0.59.0-39' 'libhybris>=0.1.0.20260624-12' 'pocketarch-torch>=0.5-9'
 	'pocketarch-phosh>=0.59.0-92' 'pocketarch-face>=0.3-16' sm8635-xtra sm8635-vidc
 	'pocketarch-charge>=0.3'
 	'pocketarch-wake>=0.7' glib2 libgbinder systemd-libs 'sensor-proxy-bridge>=0.11'
 	ofono-binder-plugin-ext-qti 'wifi-calling-bridge>=0.1-5' 'pocketarch-crypt>=0.13-30'
-	'audio-hal-bridge>=0.6-33' 'pocketarch-pipewire-audio>=1:1.6.12-12')
+	'audio-hal-bridge>=0.6-33' 'pocketarch-pipewire-audio>=1:1.6.12-12' 'hybris-vulkan>=0.3')
 # The users of its ueventd.rc (aid_system and the others), for health-hal-bridge and the like
 provides=(pocketarch-android-users)
 # One device package per phone: both bring /etc/gbinder.d, phoc.ini and the panel data. Never the
@@ -113,7 +115,7 @@ sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
             '732ddde4d2314047232fba57a690c14ace98b516a5f8e57536a726c7304e1c7f'
             'bc43078b28499755bec48046ab9bab18464e284d1b57050e43cc77178c3927ab'
             'cfe8ba7b2196ba65cec4a0c6d7f4c8daa9a7c01511717cbce0bfdbaa0d6fe85e'
-            '390e6110e72e9e40315696ff7cbe2b41605e7eddd942544b6e18340bcf4cb189'
+            '7a8679150fa1cddacde53ce2ed27b7f63e683d9571f19cfb8c1f58b1b0246868'
             '2d8fe4628f651fc084d00757e7c7df669c1c5fc8e1b1b6106b1e0bd0ea79a6f4'
             '14c4f14004ef37752b501c904fbca7abce80dd4f590a798b4b3fcfc6adb46020'
             'f05fc1f9de95270b383497ec09f773bd8e2fbf580967415e4fe8e94c67a6acee'
@@ -240,7 +242,7 @@ package() {
 	# Motorola's powershare HAL off, reverse charging and the gesture switch to root for
 	# plinius-charge and plinius-wake (halium-powershare.rc)
 	install -Dm644 halium-powershare.rc "$o/vendor/etc/init/motorola.hardware.wireless.powershare-service.rc"
-	# GTK on GL, not on Vulkan (60-ctwo-render.conf)
+	# GTK on GL, not on Vulkan; Qt Quick on Vulkan (60-ctwo-render.conf)
 	install -Dm644 60-ctwo-render.conf -t "$pkgdir/usr/lib/environment.d"
 	# The panel's light for plinius-backlight-wake
 	install -Dm644 ctwo-backlight-wake.conf \

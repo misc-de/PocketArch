@@ -2,9 +2,11 @@
 # Vulkan HAL), which functions come from the HAL device, from the driver or from the ICD itself,
 # the extension lists (VK_ANDROID_native_buffer hidden, the WSI extensions added), and how
 # vkCreateInstance and vkCreateDevice keep the WSI extensions away from the driver and enable
-# what the swapchain is built on in their place. The HAL and the driver are fakes in the
-# harness, scripted per argument.
+# what the swapchain is built on in their place: dma-buf import where the driver has it, else
+# VK_ANDROID_native_buffer (HYBRIS_VULKAN_WSI chooses where both are there). The HAL and the
+# driver are fakes in the harness, scripted per argument.
 
+import os
 import shutil
 import subprocess
 
@@ -36,6 +38,20 @@ static void *test_realloc(void *p, size_t size)
 #undef calloc
 #undef realloc
 #include "wsi_wayland.c"
+
+/* gralloc: no swapchain is made here */
+void hybris_gralloc_initialize(int framebuffer)
+{
+	abort();
+}
+int hybris_gralloc_allocate(int w, int h, int format, int usage, const struct hv_native_handle **out, uint32_t *stride)
+{
+	abort();
+}
+int hybris_gralloc_release(const struct hv_native_handle *handle, int was_allocated)
+{
+	abort();
+}
 
 /* What the fake HAL gets wrong, from argv[1] */
 static const char *hal_mode = "ok";
@@ -139,6 +155,10 @@ static PFN_vkVoidFunction VKAPI_CALL drv_gdpa(VkDevice device, const char *name)
 		return no_queue_fn ? NULL : (PFN_vkVoidFunction)drv_get_device_queue;
 	if (!strcmp(name, "vkCreateImage"))
 		return (PFN_vkVoidFunction)drv_create_image;
+	if (strstr(name, "ANDROID")) {
+		printf("driver-gdpa %s\n", name);
+		return (PFN_vkVoidFunction)drv_create_image;
+	}
 	return NULL;
 }
 static VkResult device_result = VK_SUCCESS;
@@ -308,8 +328,12 @@ int main(int argc, char **argv)
 						 .enabledExtensionCount = n, .ppEnabledExtensionNames = names};
 			VkResult r = create_device(pd, &ci, NULL, &device);
 			struct hv_device *dev = r == VK_SUCCESS ? hv_device_find(device) : NULL;
-			printf("create-device result=%d found=%d swapchain=%d sync_fd=%d queue=%d\n", r, dev != NULL,
-			       dev ? dev->swapchain : -1, dev ? dev->sync_fd_import : -1, dev ? dev->queue != NULL : -1);
+			printf("create-device result=%d found=%d swapchain=%d sync_fd=%d queue=%d wsi=%d android=%d\n", r,
+			       dev != NULL, dev ? dev->swapchain : -1, dev ? dev->sync_fd_import : -1,
+			       dev ? dev->queue != NULL : -1, dev ? (int)dev->wsi : -1,
+			       dev ? dev->AcquireImageANDROID && dev->QueueSignalReleaseImageANDROID &&
+					     dev->GetSwapchainGrallocUsageANDROID && dev->GetSwapchainGrallocUsage2ANDROID
+				   : -1);
 		} else if (!strcmp(a, "destroy-device")) {
 			destroy_device(device, NULL);
 			printf("after-destroy found=%d\n", hv_device_find(device) != NULL);
@@ -327,6 +351,8 @@ int main(int argc, char **argv)
 			uint32_t n = 0;
 			VkResult r = enumerate_instance_extensions("VK_LAYER_x", &n, NULL);
 			printf("instance-layer result=%d count=%u\n", r, n);
+		} else if (!strcmp(a, "physical-wsi")) {
+			printf("physical-wsi=%d\n", (int)hv_physical_device_wsi(pd));
 		} else if (!strcmp(a, "count")) {
 			uint32_t n = 99;
 			VkResult r = enumerate_device_extensions(pd, NULL, &n, NULL);
@@ -541,8 +567,9 @@ def test_too_little_room_is_incomplete(harness):
 
 
 def test_exact_room_is_success(harness):
-    out = with_instance(harness, "device-exts:VK_KHR_a,VK_ANDROID_native_buffer,VK_KHR_b", "list:2")
-    assert "list result=0 count=2 names=VK_KHR_a,VK_KHR_b" in out
+    # native_buffer hidden, the swapchain built on it added
+    out = with_instance(harness, "device-exts:VK_KHR_a,VK_ANDROID_native_buffer,VK_KHR_b", "list:3")
+    assert "list result=0 count=3 names=VK_KHR_a,VK_KHR_b,VK_KHR_swapchain" in out
 
 
 def test_driver_without_extensions(harness):
@@ -659,9 +686,9 @@ def test_destroying_null_and_unknown_devices(harness):
 def test_library_exports_only_the_icd_entry_points(tmp_path):
     if shutil.which("nm") is None:
         pytest.skip("no nm")
-    protocol = generate_protocol(tmp_path)
+    protocols = generate_protocol(tmp_path)
     shutil.copy(PKG / "hybris-vulkan" / "hybris_vulkan.h", tmp_path)
-    lib = compile_c(tmp_path / "libvulkan_hybris.so", [CORE, WSI, protocol],
+    lib = compile_c(tmp_path / "libvulkan_hybris.so", [CORE, WSI, *protocols],
                     flags=[f"-I{FAKES}", f"-I{tmp_path}", *(VULKAN_FLAGS or []), "-fPIC", "-shared",
                            "-fvisibility=hidden", "-pthread", "-Wl,-z,nodelete"],
                     pkgs=("wayland-client",), counted=False)
@@ -672,6 +699,9 @@ def test_library_exports_only_the_icd_entry_points(tmp_path):
     undefined = subprocess.run(["nm", "-D", "--undefined-only", str(lib)], capture_output=True,
                                text=True, check=True).stdout
     assert "hw_get_module" in undefined
+    # gralloc comes from libhybris' libgralloc, which the PKGBUILD links
+    for fn in ("hybris_gralloc_initialize", "hybris_gralloc_allocate", "hybris_gralloc_release"):
+        assert fn in undefined
     if shutil.which("readelf"):
         dyn = subprocess.run(["readelf", "-d", str(lib)], capture_output=True, text=True, check=True).stdout
         assert "NODELETE" in dyn
@@ -687,8 +717,77 @@ def test_package_builds_what_it_installs():
     assert "-Wl,-soname,libvulkan_hybris.so" in pkgbuild
     # The loader's dlclose would take libhybris away under the driver's running threads
     assert "-Wl,-z,nodelete" in pkgbuild
-    for src in ("hybris_vulkan.c", "wsi_wayland.c", "linux-dmabuf-v1-protocol.c"):
-        assert src in pkgbuild.split("build()")[1]
+    build_fn = pkgbuild.split("build()")[1].split("package()")[0]
+    for src in ("hybris_vulkan.c", "wsi_wayland.c", "linux-dmabuf-v1-protocol.c", "android-wlegl-protocol.c"):
+        assert src in build_fn
     assert "linux-dmabuf/linux-dmabuf-v1.xml" in pkgbuild
+    # android_wlegl from the package's own copy of libhybris' protocol, gralloc from libhybris
+    assert "wayland-scanner client-header android-wlegl.xml android-wlegl-client-protocol.h" in build_fn
+    assert "libgralloc" in build_fn
+    assert "android-wlegl.xml" in pkgbuild.split("source=(")[1].split(")")[0]
+    xml = (PKG / "hybris-vulkan" / "android-wlegl.xml").read_text()
+    assert '<interface name="android_wlegl" version="2">' in xml
+    # Its notice goes with the package
+    assert "HPND-sell-variant" in pkgbuild.split("license=(")[1].split(")")[0]
+    assert '"$pkgdir/usr/share/licenses/$pkgname/android-wlegl"' in pkgbuild
     assert manifest["file_format_version"] == "1.0.1"
     assert re.fullmatch(r"\d+\.\d+\.\d+", manifest["ICD"]["api_version"])
+
+
+# The gralloc path: drivers with VK_ANDROID_native_buffer but without dma-buf import
+
+NATIVE_ONLY = "device-exts:VK_KHR_a,VK_ANDROID_native_buffer,VK_KHR_external_memory_fd"
+
+
+def test_native_buffer_alone_brings_the_swapchain(harness):
+    out = with_instance(harness, NATIVE_ONLY, "list:8", "physical-wsi")
+    # Still hidden from the application, the swapchain it is built on offered in its place
+    assert "list result=0 count=3 names=VK_KHR_a,VK_KHR_external_memory_fd,VK_KHR_swapchain" in out
+    assert "physical-wsi=2" in out  # HV_WSI_GRALLOC
+
+
+def test_gralloc_device_enables_native_buffer_only(harness):
+    out = with_instance(harness, NATIVE_ONLY, "create-device:VK_KHR_swapchain,VK_KHR_a")
+    assert "driver-device-exts=VK_KHR_a,VK_ANDROID_native_buffer\n" in out
+    assert "create-device result=0 found=1 swapchain=1 sync_fd=0 queue=1 wsi=2 android=1" in out
+    for fn in ("vkGetSwapchainGrallocUsageANDROID", "vkGetSwapchainGrallocUsage2ANDROID", "vkAcquireImageANDROID",
+               "vkQueueSignalReleaseImageANDROID"):
+        assert f"driver-gdpa {fn}" in out
+
+
+def test_native_buffer_named_by_the_application_is_enabled_once(harness):
+    out = with_instance(harness, NATIVE_ONLY, "create-device:VK_ANDROID_native_buffer,VK_KHR_swapchain")
+    assert "driver-device-exts=VK_ANDROID_native_buffer\n" in out
+
+
+def test_dma_buf_device_loads_no_android_functions(harness):
+    out = with_instance(harness, "create-device:VK_KHR_swapchain", "physical-wsi")
+    assert "wsi=1 android=0" in out  # HV_WSI_DMABUF
+    assert "physical-wsi=1" in out
+    assert "driver-gdpa" not in out
+
+
+@pytest.mark.parametrize("want,exts,wsi", [
+    ("gralloc", None, 2),             # where the driver could do both: gralloc on request
+    ("gralloc", REQUIRED, 1),         # without native_buffer the request cannot be met
+    ("dmabuf", None, 1),
+    ("dmabuf", NATIVE_ONLY[12:], 0),  # gralloc refused: no swapchain at all
+    ("other", NATIVE_ONLY[12:], 2),
+])
+def test_hybris_vulkan_wsi_chooses(harness, want, exts, wsi):
+    args = ["negotiate:7", "create-instance:-", *([f"device-exts:{exts}"] if exts else []), "physical-wsi",
+            "create-device:VK_KHR_swapchain"]
+    out = run(harness, "ok", *args, env={**os.environ, "HYBRIS_VULKAN_WSI": want}).stdout
+    assert f"physical-wsi={wsi}" in out
+    if wsi:
+        # Sync files only on the dma-buf path, where the driver has them (the default list)
+        sync = int(wsi == 1 and exts is None)
+        assert f"create-device result=0 found=1 swapchain=1 sync_fd={sync} queue=1 wsi={wsi}" in out
+    else:
+        assert "create-device result=-7 found=0" in out
+
+
+def test_physical_device_wsi_without_driver_answer(harness):
+    # Before an instance, and when the driver's list fails: no path
+    assert "physical-wsi=0" in call(harness, "ok", "negotiate:7", "physical-wsi")
+    assert "physical-wsi=0" in with_instance(harness, "fail-call:1", "physical-wsi")

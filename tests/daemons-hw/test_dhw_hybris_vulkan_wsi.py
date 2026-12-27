@@ -1,9 +1,12 @@
 # hybris-vulkan, the Wayland WSI (wsi_wayland.c): surface queries, swapchain creation on
 # imported dma-bufs with an explicit LINEAR layout, wl_buffers through linux-dmabuf, acquire and
 # present against the compositor's releases and frame callbacks, the CPU wait for the GPU before
-# a commit, and what happens when the driver, the heap or the compositor fail. The compositor is
-# a real libwayland-server process (c/hv_fake_compositor.c) on a socket pair; the driver's device
-# functions and the DMA heap are fakes in the harness.
+# a commit, and what happens when the driver, the heap or the compositor fail. The same for the
+# gralloc path (drivers without dma-buf import, "gralloc" in the arguments): images on gralloc
+# buffers through VK_ANDROID_native_buffer, wl_buffers through android_wlegl, acquire and release
+# by the driver, the wait for its sync file. The compositor is a real libwayland-server process
+# (c/hv_fake_compositor.c) on a socket pair; the driver's device functions, gralloc and the DMA
+# heap are fakes in the harness.
 
 import os
 import re
@@ -20,12 +23,14 @@ HARNESS = r"""
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/eventfd.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -54,14 +59,63 @@ static void *test_malloc(size_t s)
 {
 	return malloc_fail ? NULL : malloc(s);
 }
+/* The wait for the driver's sync file: as it is, timed out, or interrupted first */
+static int poll_timeout, poll_eintr;
+static int test_poll(struct pollfd *p, nfds_t n, int t)
+{
+	printf("poll timeout=%d events=0x%x\n", t, p->events);
+	if (poll_eintr) {
+		poll_eintr--;
+		errno = EINTR;
+		return -1;
+	}
+	return poll_timeout ? 0 : poll(p, n, t);
+}
 #define ioctl test_ioctl
 #define calloc test_calloc
 #define malloc test_malloc
+#define poll test_poll
 #include "hybris_vulkan.c"
 #include "wsi_wayland.c"
 #undef ioctl
 #undef calloc
 #undef malloc
+#undef poll
+
+/* libhybris' gralloc: handles with two memfds and three ints, a stride rounded up to 32 pixels */
+static int gralloc_fail, gralloc_no_fds, gralloc_short_stride, gralloc_no_ints, gralloc_allocated, gralloc_released;
+void hybris_gralloc_initialize(int framebuffer)
+{
+	printf("gralloc-init framebuffer=%d\n", framebuffer);
+}
+int hybris_gralloc_allocate(int w, int h, int format, int usage, const struct hv_native_handle **out, uint32_t *stride)
+{
+	printf("gralloc-alloc %dx%d format=%d usage=0x%x\n", w, h, format, (unsigned)usage);
+	if (gralloc_fail)
+		return -ENOMEM;
+	int nfds = gralloc_no_fds ? 0 : 2, nints = gralloc_no_ints ? 0 : 3;
+	struct hv_native_handle *hd = malloc(sizeof *hd + (size_t)(nfds + nints) * sizeof(int));
+	hd->version = (int)sizeof *hd;
+	hd->numFds = nfds;
+	hd->numInts = nints;
+	for (int i = 0; i < nfds; i++)
+		hd->data[i] = memfd_create("gralloc", MFD_CLOEXEC);
+	for (int i = 0; i < nints; i++)
+		hd->data[nfds + i] = 100 + i;
+	*out = hd;
+	*stride = gralloc_short_stride ? (uint32_t)w - 1 : ((uint32_t)w + 31) & ~31u;
+	gralloc_allocated++;
+	return 0;
+}
+int hybris_gralloc_release(const struct hv_native_handle *hd, int was_allocated)
+{
+	printf("gralloc-release allocated=%d\n", was_allocated);
+	for (int i = 0; i < hd->numFds; i++)
+		close(hd->data[i]);
+	free((void *)hd);
+	gralloc_released++;
+	return 0;
+}
 
 /* The HAL is not used here: the device is built by hand below */
 int hw_get_module(const char *id, const struct hw_module_t **m)
@@ -85,6 +139,14 @@ static VkResult VKAPI_CALL drv_create_image(VkDevice d, const VkImageCreateInfo 
 	const char *kind = "none";
 	uint32_t pitch = 0;
 	for (; p; p = p->pNext) {
+		if (p->sType == HV_STRUCTURE_TYPE_NATIVE_BUFFER_ANDROID) {
+			const struct hv_native_buffer *nb = (const void *)p;
+			kind = "native";
+			printf("native-buffer fds=%d ints=%d stride=%d format=%d usage=0x%x producer=0x%llx consumer=0x%llx "
+			       "usage3=0x%llx\n", nb->handle->numFds, nb->handle->numInts, nb->stride, nb->format,
+			       (unsigned)nb->usage, (unsigned long long)nb->usage2.producer,
+			       (unsigned long long)nb->usage2.consumer, (unsigned long long)nb->usage3);
+		}
 		if (p->sType == VK_STRUCTURE_TYPE_IMAGE_DRM_FORMAT_MODIFIER_LIST_CREATE_INFO_EXT)
 			kind = "list";
 		if (p->sType == VK_STRUCTURE_TYPE_IMAGE_DRM_FORMAT_MODIFIER_EXPLICIT_CREATE_INFO_EXT) {
@@ -176,6 +238,53 @@ static VkResult VKAPI_CALL drv_import_fence(VkDevice d, const VkImportFenceFdInf
 	return import_fence_fail ? VK_ERROR_INVALID_EXTERNAL_HANDLE : VK_SUCCESS;
 }
 
+/* The driver's VK_ANDROID_native_buffer functions */
+static int usage2_fail, usage_fail, acquire_android_fail, release_fail, release_fd_none;
+static VkResult VKAPI_CALL drv_usage2(VkDevice d, VkFormat f, VkImageUsageFlags u, VkFlags su, uint64_t *consumer,
+				      uint64_t *producer)
+{
+	printf("usage2 format=%d usage=0x%x swapchain-usage=0x%x\n", f, u, su);
+	if (usage2_fail)
+		return VK_ERROR_FORMAT_NOT_SUPPORTED;
+	*consumer = 0x100;	/* GPU_TEXTURE */
+	*producer = 0x10000200; /* a vendor bit and GPU_RENDER_TARGET, as Adreno asks */
+	return VK_SUCCESS;
+}
+static VkResult VKAPI_CALL drv_usage(VkDevice d, VkFormat f, VkImageUsageFlags u, int *usage)
+{
+	printf("usage format=%d usage=0x%x\n", f, u);
+	if (usage_fail)
+		return VK_ERROR_FORMAT_NOT_SUPPORTED;
+	*usage = 0x333; /* SW_READ_OFTEN, SW_WRITE_OFTEN, HW_TEXTURE, HW_RENDER */
+	return VK_SUCCESS;
+}
+static VkResult VKAPI_CALL drv_acquire_android(VkDevice d, VkImage img, int fd, VkSemaphore s, VkFence f)
+{
+	printf("acquire-image image=0x%llx fd=%d semaphore=%d fence=%d\n", (unsigned long long)(uintptr_t)img, fd,
+	       s != VK_NULL_HANDLE, f != VK_NULL_HANDLE);
+	return acquire_android_fail ? VK_ERROR_DEVICE_LOST : VK_SUCCESS;
+}
+static VkResult VKAPI_CALL drv_release_android(VkQueue q, uint32_t n, const VkSemaphore *w, VkImage img, int *fd)
+{
+	printf("release-image queue=%p image=0x%llx waits=%u\n", (void *)q, (unsigned long long)(uintptr_t)img, n);
+	if (release_fail)
+		return VK_ERROR_DEVICE_LOST;
+	/* A sync file that has signalled: an eventfd with a count is readable */
+	*fd = release_fd_none ? -1 : eventfd(1, EFD_CLOEXEC);
+	return VK_SUCCESS;
+}
+/* The driver's device extensions, for the surface formats: gralloc only */
+static VkResult VKAPI_CALL drv_enumerate_native(VkPhysicalDevice pd, const char *layer, uint32_t *count,
+						VkExtensionProperties *props)
+{
+	if (props && *count) {
+		memset(props, 0, sizeof *props);
+		strcpy(props->extensionName, "VK_ANDROID_native_buffer");
+	}
+	*count = 1;
+	return VK_SUCCESS;
+}
+
 static struct hv_device fake_dev;
 
 /* Wayland: the application's side */
@@ -253,7 +362,8 @@ int main(int argc, char **argv)
 			sopts[nsopts++] = argv[i];
 	compositor_version = atoi(opt(argc, argv, "client-compositor", "4"));
 
-	fake_dev = (struct hv_device){.handle = (VkDevice)(uintptr_t)0x2000, .swapchain = true, .sync_fd_import = true,
+	fake_dev = (struct hv_device){.handle = (VkDevice)(uintptr_t)0x2000, .swapchain = true, .wsi = HV_WSI_DMABUF,
+				      .sync_fd_import = true,
 				      .queue = (VkQueue)(uintptr_t)0x3000, .QueueSubmit = drv_submit,
 				      .CreateImage = drv_create_image, .DestroyImage = drv_destroy_image,
 				      .GetImageSubresourceLayout = drv_layout, .GetImageMemoryRequirements = drv_memreq,
@@ -272,6 +382,8 @@ int main(int argc, char **argv)
 	VkSemaphore sem = (VkSemaphore)(uintptr_t)0x777;
 	VkFence fence = (VkFence)(uintptr_t)0x778;
 	int fds_before = count_fds();
+	/* The second surface's format: one each path offers */
+	VkFormat second_format = VK_FORMAT_B8G8R8A8_UNORM;
 
 	for (i++; i < argc; i++) {
 		const char *a = argv[i];
@@ -299,7 +411,7 @@ int main(int argc, char **argv)
 		} else if (!strcmp(a, "second-surface")) {
 			surface2 = make_surface();
 			VkSwapchainCreateInfoKHR ci = {.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR, .surface = surface2,
-						       .minImageCount = 2, .imageFormat = VK_FORMAT_B8G8R8A8_UNORM, .imageExtent = {8, 8},
+						       .minImageCount = 2, .imageFormat = second_format, .imageExtent = {8, 8},
 						       .imageArrayLayers = 1, .presentMode = VK_PRESENT_MODE_MAILBOX_KHR};
 			printf("second result=%d\n", create_swapchain(dev, &ci, NULL, &sc2));
 		} else if (!strcmp(a, "images")) {
@@ -320,6 +432,9 @@ int main(int argc, char **argv)
 		} else if (!strncmp(a, "acquire-old:", 12)) {
 			uint32_t idx = 99;
 			printf("acquire-old result=%d\n", acquire_next_image(dev, old, 0, sem, VK_NULL_HANDLE, &idx));
+		} else if (!strcmp(a, "acquire-second")) {
+			uint32_t idx = 99;
+			printf("acquire-second result=%d index=%u\n", acquire_next_image(dev, sc2, 0, sem, VK_NULL_HANDLE, &idx), idx);
 		} else if (!strcmp(a, "acquire2")) {
 			uint32_t idx = 99;
 			VkAcquireNextImageInfoKHR ai = {.sType = VK_STRUCTURE_TYPE_ACQUIRE_NEXT_IMAGE_INFO_KHR, .swapchain = sc,
@@ -339,8 +454,9 @@ int main(int argc, char **argv)
 			sscanf(a + 13, "%u,%u", &idx[0], &idx[1]);
 			VkSwapchainKHR both[2] = {sc, sc2};
 			VkResult res[2] = {123, 123};
-			VkPresentInfoKHR pi = {.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, .swapchainCount = 2,
-					       .pSwapchains = both, .pImageIndices = idx, .pResults = res};
+			VkPresentInfoKHR pi = {.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, .waitSemaphoreCount = 1,
+					       .pWaitSemaphores = &sem, .swapchainCount = 2, .pSwapchains = both,
+					       .pImageIndices = idx, .pResults = res};
 			VkResult r = queue_present(queue, &pi);
 			printf("present-both result=%d results=%d,%d\n", r, res[0], res[1]);
 		} else if (!strcmp(a, "present-none")) {
@@ -368,8 +484,50 @@ int main(int argc, char **argv)
 			destroy_swapchain(dev, sc, NULL);
 			destroy_swapchain(dev, VK_NULL_HANDLE, NULL);
 			wl_display_roundtrip(display);
-			printf("destroyed images=%d memory=%d fds-leaked=%d\n", destroyed_images, freed_memory, count_fds() - fds_before);
+			printf("destroyed images=%d memory=%d fds-leaked=%d gralloc=%d/%d\n", destroyed_images, freed_memory,
+			       count_fds() - fds_before, gralloc_released, gralloc_allocated);
 			sc = VK_NULL_HANDLE;
+		} else if (!strcmp(a, "fds")) {
+			printf("fds-leaked=%d gralloc=%d/%d\n", count_fds() - fds_before, gralloc_released, gralloc_allocated);
+		} else if (!strcmp(a, "gralloc")) {
+			/* A driver without dma-buf import: the gralloc path */
+			fake_dev.wsi = HV_WSI_GRALLOC;
+			fake_dev.GetSwapchainGrallocUsage2ANDROID = drv_usage2;
+			fake_dev.GetSwapchainGrallocUsageANDROID = drv_usage;
+			fake_dev.AcquireImageANDROID = drv_acquire_android;
+			fake_dev.QueueSignalReleaseImageANDROID = drv_release_android;
+			hv_drv.EnumerateDeviceExtensionProperties = drv_enumerate_native;
+			second_format = VK_FORMAT_R8G8B8A8_UNORM;
+		} else if (!strcmp(a, "no-usage2")) {
+			fake_dev.GetSwapchainGrallocUsage2ANDROID = NULL;
+		} else if (!strcmp(a, "no-usage")) {
+			fake_dev.GetSwapchainGrallocUsageANDROID = NULL;
+		} else if (!strcmp(a, "no-acquire-android")) {
+			fake_dev.AcquireImageANDROID = NULL;
+		} else if (!strcmp(a, "no-release-android")) {
+			fake_dev.QueueSignalReleaseImageANDROID = NULL;
+		} else if (!strcmp(a, "usage2-fail")) {
+			usage2_fail = 1;
+		} else if (!strcmp(a, "usage-fail")) {
+			usage_fail = 1;
+		} else if (!strcmp(a, "acquire-android-fail")) {
+			acquire_android_fail = 1;
+		} else if (!strcmp(a, "release-fail")) {
+			release_fail = 1;
+		} else if (!strcmp(a, "release-fd-none")) {
+			release_fd_none = 1;
+		} else if (!strcmp(a, "gralloc-fail")) {
+			gralloc_fail = 1;
+		} else if (!strcmp(a, "gralloc-no-fds")) {
+			gralloc_no_fds = 1;
+		} else if (!strcmp(a, "gralloc-short-stride")) {
+			gralloc_short_stride = 1;
+		} else if (!strcmp(a, "gralloc-no-ints")) {
+			gralloc_no_ints = 1;
+		} else if (!strcmp(a, "poll-timeout")) {
+			poll_timeout = 1;
+		} else if (!strcmp(a, "poll-eintr")) {
+			poll_eintr = 1;
 		} else if (!strcmp(a, "destroy-surface")) {
 			destroy_surface(VK_NULL_HANDLE, surface, NULL);
 			surface = VK_NULL_HANDLE;
@@ -474,9 +632,8 @@ def harness(tmp_path_factory):
                 replacements_wsi=[("/dev/dma_heap/mtk_mm-uncached", d / "heap_mtk_mm_uncached"),
                                   ("/dev/dma_heap/mtk_mm\"", f"{d / 'heap_mtk_mm'}\""),
                                   ("/dev/dma_heap/system", d / "heap_system")])
-    generate_protocol(d, server=True)
-    server = compile_c(d / "hv_fake_compositor", [HERE / "c" / "hv_fake_compositor.c",
-                                                   d / "linux-dmabuf-v1-protocol.c"],
+    protocols = generate_protocol(d, server=True)
+    server = compile_c(d / "hv_fake_compositor", [HERE / "c" / "hv_fake_compositor.c", *protocols],
                        flags=[f"-I{d}"], pkgs=("wayland-server",), counted=False)
     return exe, server, d
 
@@ -715,7 +872,8 @@ def test_present_of_an_image_not_acquired(harness):
 def test_present_without_swapchains_and_out_of_memory(harness):
     out = call(harness, "present-none", "create:64x64,2,2,44,0", "acquire:0", "malloc-fail", "present:0")
     assert "present-none result=0" in out
-    assert "present result=-1 per-swapchain=123" in out
+    # Every swapchain's result says so
+    assert "present result=-1 per-swapchain=-1" in out
 
 
 def test_two_swapchains_in_one_present(harness):
@@ -773,3 +931,161 @@ def test_debug_log_goes_to_stderr_only(harness):
     assert "hybris-vulkan:" not in r.stdout
     quiet = run(exe, server, "--", "++", "create:64x64,2,2,44,0", env={**os.environ, "HYBRIS_VULKAN_DEBUG": "0"})
     assert "hybris-vulkan:" not in quiet.stderr
+
+
+# The gralloc path: a driver without dma-buf import (Adreno)
+
+def gralloc(harness, *args, server_opts=("wlegl",), env=None):
+    return call(harness, "gralloc", *args, server_opts=list(server_opts), env=env)
+
+
+def test_gralloc_surface_formats_are_rgba_only(harness):
+    # The driver behind the physical device decides; B8G8R8A8 has no gralloc format
+    out = gralloc(harness, "queries")
+    assert "formats=0 count=2 partial=0/2 first=37 " in out
+
+
+def test_gralloc_swapchain_images_are_native_buffers(harness):
+    out = gralloc(harness, "create:476x1011,3,2,37,0", "images", "destroy")
+    assert "create result=0" in out
+    # The driver says what it needs once; the compositor's texture and composer bits are added
+    assert lines(out, "usage2 ") == ["usage2 format=37 usage=0x10 swapchain-usage=0x0"]
+    assert "usage format" not in out
+    assert lines(out, "gralloc-init") == ["gralloc-init framebuffer=0"]
+    assert lines(out, "gralloc-alloc") == ["gralloc-alloc 476x1011 format=1 usage=0x10000b00"] * 3
+    # The driver binds each image to its buffer: no layout probe, no memory of ours
+    assert lines(out, "native-buffer") == ["native-buffer fds=2 ints=3 stride=480 format=1 usage=0x10000b00 "
+                                           "producer=0x200 consumer=0x900 usage3=0x10000b00"] * 3
+    assert lines(out, "image ") == ["image native pitch=0 476x1011 format=37 tiling=0 usage=0x10"] * 3
+    assert "layout" not in out and "alloc size" not in out
+    # The compositor gets the handle's fds and ints, then the buffer, over android_wlegl only
+    assert "server: bind android_wlegl version 1" in out
+    assert "server: bind linux-dmabuf" not in out
+    assert lines(out, "server: wlegl buffer") == [
+        "server: wlegl buffer 476x1011 stride=480 format=1 usage=0x10000b00 fds=2/2 ints=3 first=100 last=102"] * 3
+    assert len(lines(out, "server: wlegl handle destroyed")) == 3
+    assert "images count=3 partial-result=5 partial=1" in out
+    # Images go back to the driver before their buffers to gralloc, no fd is left open
+    assert "destroyed images=3 memory=0 fds-leaked=0 gralloc=3/3" in out
+    assert out.index("gralloc-release allocated=1") > out.index("create result=0")
+
+
+@pytest.mark.parametrize("args,usage,producer,consumer", [
+    # The older query: gralloc0 bits, CPU ones too, turned into gralloc1 as Android does
+    (["usage2-fail"], 0xb33, 0x266, 0x906),
+    (["no-usage2"], 0xb33, 0x266, 0x906),
+    # Neither answers: render target and texture
+    (["usage2-fail", "usage-fail"], 0xb00, 0x200, 0x900),
+    (["no-usage2", "no-usage"], 0xb00, 0x200, 0x900),
+])
+def test_gralloc_usage_without_the_newer_query(harness, args, usage, producer, consumer):
+    out = gralloc(harness, *args, "create:64x64,2,2,37,0")
+    assert "create result=0" in out
+    assert lines(out, "gralloc-alloc")[0] == f"gralloc-alloc 64x64 format=1 usage={usage:#x}"
+    assert (f"native-buffer fds=2 ints=3 stride=64 format=1 usage={usage:#x} producer={producer:#x} "
+            f"consumer={consumer:#x} usage3={usage:#x}") in out
+    assert ("usage format=37 usage=0x10" in out) == ("no-usage" not in args)
+
+
+def test_gralloc_handle_without_ints(harness):
+    out = gralloc(harness, "gralloc-no-ints", "create:64x64,2,2,37,0", "destroy")
+    assert "create result=0" in out
+    assert "fds=2/2 ints=0 first=0 last=0" in out
+    assert "fds-leaked=0 gralloc=2/2" in out
+
+
+def test_gralloc_acquire_present_cycle(harness):
+    out = gralloc(harness, "create:64x64,3,2,37,0", "loop:12", env={"HYBRIS_VULKAN_DEBUG": "1"})
+    assert "loop done=12 " in out
+    assert len(lines(out, "server: commit")) == 12
+    # The driver takes each image back (no fence to wait for) and signals the semaphore itself
+    acquires = lines(out, "acquire-image")
+    assert len(acquires) == 12 and all(a.endswith(" fd=-1 semaphore=1 fence=0") for a in acquires)
+    assert "import-semaphore" not in out and "submit " not in out and "wait-fence" not in out
+    # Each present: the driver's release on the present queue, then the wait for its sync file
+    releases = lines(out, "release-image")
+    assert len(releases) == 12 and all(r.startswith("release-image queue=0x3001 ") for r in releases)
+    assert lines(out, "poll ") == ["poll timeout=5000 events=0x1"] * 12  # POLLIN, RENDER_WAIT_NS
+    assert len(lines(out, "server: frame")) == 12
+
+
+def test_gralloc_present_waits_for_the_semaphores(harness):
+    out = gralloc(harness, "create:64x64,2,2,37,0", "acquire:0", "present:0")
+    # The first image (no fence before it: the gralloc path waits for the driver's sync file)
+    assert "release-image queue=0x3001 image=0x100 waits=1" in out
+    assert "present result=0 per-swapchain=0" in out
+    assert "server: commit 1 buffer=yes" in out
+
+
+def test_gralloc_two_swapchains_wait_once(harness):
+    # A binary semaphore is waited for once: by the first image the driver releases
+    out = gralloc(harness, "create:64x64,2,2,37,0", "second-surface", "acquire:0", "acquire-second",
+                  "present-both:0,0")
+    assert "second result=0" in out
+    assert [l.split()[-1] for l in lines(out, "release-image")] == ["waits=1", "waits=0"]
+    assert "present-both result=0 results=0,0" in out
+    # The first image not acquired: the driver is not asked for it, the second waits instead
+    out = gralloc(harness, "create:64x64,2,2,37,0", "second-surface", "acquire-second", "present-both:0,0")
+    assert [l.split()[-1] for l in lines(out, "release-image")] == ["waits=1"]
+    assert "present-both result=-1000001004 results=-1000001004,0" in out
+
+
+@pytest.mark.parametrize("args,result,polls", [
+    (["release-fail"], -4, 0),                  # the driver's error, nothing to wait for
+    (["poll-timeout"], -4, 1),                  # not rendered in time: VK_ERROR_DEVICE_LOST
+    (["release-fd-none"], 0, 0),                # fd -1: already done
+    (["poll-eintr"], 0, 2),                     # a signal in between: waited again
+])
+def test_gralloc_release_and_wait(harness, args, result, polls):
+    out = gralloc(harness, "create:64x64,2,2,37,0", "acquire:0", *args, "present:0", "fds")
+    assert f"present result={result} per-swapchain={result}" in out
+    assert len(lines(out, "poll ")) == polls
+    assert ("server: commit 1 buffer=yes" in out) == (result == 0)
+    # The sync file is closed in every case: open are only the two buffers' fds
+    assert "fds-leaked=4 gralloc=0/2" in out
+
+
+def test_gralloc_acquire_failure_is_the_drivers(harness):
+    out = gralloc(harness, "create:64x64,2,2,37,0", "acquire-android-fail", "acquire:0")
+    assert "acquire result=-4 index=99" in out
+
+
+@pytest.mark.parametrize("args,server_opts,result", [
+    (["gralloc-fail"], ["wlegl"], -2),            # no buffer: VK_ERROR_OUT_OF_DEVICE_MEMORY
+    (["gralloc-no-fds"], ["wlegl"], -3),          # a handle without memory
+    (["gralloc-short-stride"], ["wlegl"], -3),    # rows shorter than the image
+    (["fail-image:1"], ["wlegl"], -2),            # the driver refuses the first buffer
+    (["fail-image:2"], ["wlegl"], -2),            # or a later one
+    (["no-acquire-android"], ["wlegl"], -3),      # a driver that cannot hand images back
+    (["no-release-android"], ["wlegl"], -3),
+    ([], [], -3),                                 # a compositor without android_wlegl
+    ([], ["wlegl", "die-at-wlegl"], -1000000000),  # gone while importing: VK_ERROR_SURFACE_LOST_KHR
+])
+def test_gralloc_creation_failures(harness, args, server_opts, result):
+    out = gralloc(harness, *args, "create:64x64,2,2,37,0", "fds", server_opts=server_opts)
+    assert f"create result={result}" in out
+    assert "swapchain count" not in out
+    # Whatever gralloc gave back went to it again, no fd is left open
+    m = re.search(r"fds-leaked=(-?\d+) gralloc=(\d+)/(\d+)", out)
+    assert m.group(1) == "0" and m.group(2) == m.group(3)
+
+
+def test_gralloc_refuses_bgra(harness):
+    out = gralloc(harness, "create:64x64,2,2,44,0")
+    assert "create result=-3" in out
+    assert "gralloc-alloc" not in out
+
+
+def test_gralloc_debug_log(harness):
+    exe, server, d = harness
+    r = run(exe, server, "--", "wlegl", "++", "gralloc", "create:64x64,2,2,37,0",
+            env={**os.environ, "HYBRIS_VULKAN_DEBUG": "1"})
+    assert "hybris-vulkan: gralloc usage 0x10000b00 (driver: consumer 0x100 producer 0x10000200)" in r.stderr
+    assert re.search(r"hybris-vulkan: wl_buffer 0x[0-9a-f]+ for gralloc handle 0x[0-9a-f]+, 64x64 stride 64 px, "
+                     r"2 fds 3 ints", r.stderr)
+    r = run(exe, server, "--", "++", "gralloc", "create:64x64,2,2,37,0",
+            env={**os.environ, "HYBRIS_VULKAN_DEBUG": "1"})
+    assert "hybris-vulkan: compositor offers no android_wlegl" in r.stderr
+    r = run(exe, server, "--", "wlegl", "++", "gralloc", "gralloc-fail", "create:64x64,2,2,37,0",
+            env={**os.environ, "HYBRIS_VULKAN_DEBUG": "1"})
+    assert "hybris-vulkan: gralloc: no 64x64 buffer (-12)" in r.stderr

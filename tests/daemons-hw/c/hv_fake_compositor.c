@@ -1,10 +1,13 @@
 /*
  * A compositor for the hybris-vulkan WSI tests (tests/daemons-hw/test_dhw_hybris_vulkan_wsi.py) and
- * libhybris' wayland window (test_dhw_hybris_buffer_age.py): wl_compositor with wl_surface, and
- * zwp_linux_dmabuf_v1 that turns params into wl_buffers (create and create_immed).
+ * libhybris' wayland window (test_dhw_hybris_buffer_age.py): wl_compositor with wl_surface,
+ * zwp_linux_dmabuf_v1 that turns params into wl_buffers (create and create_immed), and libhybris'
+ * android_wlegl that turns gralloc handles (fds and ints) into wl_buffers.
  * It serves one client on the socket fd given as argv[1] and logs what it gets on stdout,
  * prefixed "server:". Behaviour from the further arguments:
  *   no-dmabuf      no linux-dmabuf global
+ *   wlegl          an android_wlegl global too (libhybris' window would take it over linux-dmabuf)
+ *   die-at-wlegl   exit on the first android_wlegl create_buffer
  *   fail-params    answer every params create with failed
  *   no-release     never release a buffer
  *   no-frames      never answer frame callbacks
@@ -21,9 +24,10 @@
 
 #include <wayland-server.h>
 
+#include "android-wlegl-server-protocol.h"
 #include "linux-dmabuf-v1-server-protocol.h"
 
-static bool no_dmabuf, fail_params, no_release, no_frames, die_at_create;
+static bool no_dmabuf, wlegl, fail_params, no_release, no_frames, die_at_create, die_at_wlegl;
 static int die_after, commits;
 static uint32_t compositor_version = 4;
 
@@ -234,6 +238,75 @@ static void bind_dmabuf(struct wl_client *c, void *data, uint32_t version, uint3
 	wl_resource_set_implementation(r, &dmabuf_impl, NULL, NULL);
 }
 
+/* android_wlegl: a handle collects the fds announced in create_handle, create_buffer takes it */
+
+struct wlegl_handle {
+	int num_fds, fds, num_ints, first_int, last_int;
+};
+
+static void handle_add_fd(struct wl_client *c, struct wl_resource *r, int32_t fd)
+{
+	struct wlegl_handle *h = wl_resource_get_user_data(r);
+	h->fds++;
+	close(fd);
+}
+
+static const struct android_wlegl_handle_interface handle_impl = {
+	.add_fd = handle_add_fd,
+	.destroy = destroy_request,
+};
+
+static void handle_gone(struct wl_resource *r)
+{
+	printf("server: wlegl handle destroyed\n");
+	free(wl_resource_get_user_data(r));
+}
+
+static void wlegl_create_handle(struct wl_client *c, struct wl_resource *r, uint32_t id, int32_t num_fds,
+				struct wl_array *ints)
+{
+	struct wlegl_handle *h = calloc(1, sizeof *h);
+	h->num_fds = num_fds;
+	h->num_ints = (int)(ints->size / sizeof(int32_t));
+	if (h->num_ints) {
+		h->first_int = ((int32_t *)ints->data)[0];
+		h->last_int = ((int32_t *)ints->data)[h->num_ints - 1];
+	}
+	struct wl_resource *hr = wl_resource_create(c, &android_wlegl_handle_interface, 1, id);
+	wl_resource_set_implementation(hr, &handle_impl, h, handle_gone);
+}
+
+static void wlegl_create_buffer(struct wl_client *c, struct wl_resource *r, uint32_t id, int32_t w, int32_t h,
+				int32_t stride, int32_t format, int32_t usage, struct wl_resource *handle)
+{
+	struct wlegl_handle *wh = wl_resource_get_user_data(handle);
+	printf("server: wlegl buffer %dx%d stride=%d format=%d usage=0x%x fds=%d/%d ints=%d first=%d last=%d\n", w, h,
+	       stride, format, (unsigned)usage, wh->fds, wh->num_fds, wh->num_ints, wh->first_int, wh->last_int);
+	fflush(stdout);
+	if (die_at_wlegl)
+		exit(0);
+	struct wl_resource *buffer = wl_resource_create(c, &wl_buffer_interface, 1, id);
+	wl_resource_set_implementation(buffer, &buffer_impl, NULL, buffer_destroyed);
+}
+
+static void wlegl_server_buffer(struct wl_client *c, struct wl_resource *r, uint32_t id, int32_t w, int32_t h,
+				int32_t format, int32_t usage)
+{
+}
+
+static const struct android_wlegl_interface wlegl_impl = {
+	.create_handle = wlegl_create_handle,
+	.create_buffer = wlegl_create_buffer,
+	.get_server_buffer_handle = wlegl_server_buffer,
+};
+
+static void bind_wlegl(struct wl_client *c, void *data, uint32_t version, uint32_t id)
+{
+	printf("server: bind android_wlegl version %u\n", version);
+	struct wl_resource *r = wl_resource_create(c, &android_wlegl_interface, version, id);
+	wl_resource_set_implementation(r, &wlegl_impl, NULL, NULL);
+}
+
 static void client_gone(struct wl_listener *l, void *data)
 {
 	fflush(stdout);
@@ -246,6 +319,8 @@ int main(int argc, char **argv)
 	for (int i = 2; i < argc; i++) {
 		const char *a = argv[i];
 		no_dmabuf |= !strcmp(a, "no-dmabuf");
+		wlegl |= !strcmp(a, "wlegl");
+		die_at_wlegl |= !strcmp(a, "die-at-wlegl");
 		fail_params |= !strcmp(a, "fail-params");
 		no_release |= !strcmp(a, "no-release");
 		no_frames |= !strcmp(a, "no-frames");
@@ -259,6 +334,8 @@ int main(int argc, char **argv)
 	wl_global_create(display, &wl_compositor_interface, compositor_version, NULL, bind_compositor);
 	if (!no_dmabuf)
 		wl_global_create(display, &zwp_linux_dmabuf_v1_interface, 4, NULL, bind_dmabuf);
+	if (wlegl)
+		wl_global_create(display, &android_wlegl_interface, 2, NULL, bind_wlegl);
 	struct wl_client *client = wl_client_create(display, atoi(argv[1]));
 	static struct wl_listener gone = {.notify = client_gone};
 	wl_client_add_destroy_listener(client, &gone);

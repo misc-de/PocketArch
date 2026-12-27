@@ -118,7 +118,7 @@ def test_gtk_draws_with_gl_not_vulkan():
     # GL goes to phoc over android_wlegl (android-wlegl in phoc.ini); GTK's Vulkan stays off as on
     # the Plinius, whose file says the same
     conf = (CTWO / "60-ctwo-render.conf").read_text()
-    assert re.findall(r"^[A-Z_]+=.*$", conf, re.M) == ["GDK_DISABLE=vulkan"]
+    assert "GDK_DISABLE=vulkan" in re.findall(r"^[A-Z_]+=.*$", conf, re.M)
     plinius = (PKG / "plinius-device" / "60-plinius-render.conf").read_text()
     assert "GDK_DISABLE=vulkan" in re.findall(r"^[A-Z_]+=.*$", plinius, re.M)
     assert ('install -Dm644 60-ctwo-render.conf -t "$pkgdir/usr/lib/environment.d"'
@@ -126,15 +126,24 @@ def test_gtk_draws_with_gl_not_vulkan():
     assert ini(CTWO / "phoc.ini")["core"]["android-wlegl"] == "true"
 
 
-def test_qt_quick_draws_with_vulkan_on_the_plinius_only():
-    # Arch's Qt asks EGL for desktop OpenGL, which libhybris lacks; on the Plinius Qt Quick draws
-    # with Vulkan instead. The Ultra's Adreno has not shown a Qt window yet, so it keeps the default.
+def test_qt_quick_draws_with_vulkan_on_both_phones():
+    # Arch's Qt asks EGL for desktop OpenGL, which libhybris lacks; Qt Quick draws with Vulkan
+    # instead, on both phones the same two lines
     plinius = (PKG / "plinius-device" / "60-plinius-render.conf").read_text()
-    assert re.findall(r"^[A-Z_]+=.*$", plinius, re.M) == [
-        "GDK_DISABLE=vulkan", "QSG_RHI_BACKEND=vulkan"]
+    ctwo = (CTWO / "60-ctwo-render.conf").read_text()
+    for conf in (plinius, ctwo):
+        assert re.findall(r"^[A-Z_]+=.*$", conf, re.M) == ["GDK_DISABLE=vulkan", "QSG_RHI_BACKEND=vulkan"]
     assert ('install -Dm644 60-plinius-render.conf -t "$pkgdir/usr/lib/environment.d"'
             in (PKG / "plinius-device" / "PKGBUILD").read_text())
-    assert "QSG_RHI_BACKEND" not in (CTWO / "60-ctwo-render.conf").read_text()
+
+
+def test_qt_quick_on_vulkan_needs_the_gralloc_swapchain():
+    # Adreno has no dma-buf import: VK_KHR_swapchain comes from hybris-vulkan's gralloc path, from
+    # 0.3 on; before it Qt aborted at its device. An update must not bring the line without it.
+    depends = re.search(r"^depends=\((.*?)\)", (CTWO / "PKGBUILD").read_text(), re.S | re.M).group(1)
+    assert "'hybris-vulkan>=0.3'" in depends.split()
+    hv = (PKG / "hybris-vulkan" / "PKGBUILD").read_text()
+    assert tuple(map(int, re.search(r"^pkgver=([\d.]+)$", hv, re.M).group(1).split("."))) >= (0, 3)
 
 
 def test_backlight_wake_gets_the_panel_backlight():

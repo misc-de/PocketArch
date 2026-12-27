@@ -247,9 +247,8 @@ def window(prepared, tmp_path_factory):
                     flags=["-std=gnu++17", "-pthread", "-DHYBRIS_NO_SERVER_SIDE_BUFFERS", *includes],
                     pkgs=["wayland-client", "wayland-egl"])
     s = tmp_path_factory.mktemp("buffer-age-compositor")
-    generate_protocol(s, server=True)
-    server = compile_c(s / "hv_fake_compositor", [HERE / "c" / "hv_fake_compositor.c",
-                                                   s / "linux-dmabuf-v1-protocol.c"],
+    protocols = generate_protocol(s, server=True)
+    server = compile_c(s / "hv_fake_compositor", [HERE / "c" / "hv_fake_compositor.c", *protocols],
                        flags=[f"-I{s}"], pkgs=("wayland-server",), counted=False)
 
     def run(*commands):

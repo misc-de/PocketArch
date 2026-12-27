@@ -1,5 +1,5 @@
-# Shared by the hybris-vulkan tests: the generated linux-dmabuf protocol code and the build of a
-# harness that includes the ICD's two C files.
+# Shared by the hybris-vulkan tests: the generated linux-dmabuf and android_wlegl protocol code and
+# the build of a harness that includes the ICD's two C files.
 
 import os
 import shutil
@@ -16,6 +16,7 @@ DIR = PKG / "hybris-vulkan"
 CORE = DIR / "hybris_vulkan.c"
 WSI = DIR / "wsi_wayland.c"
 PROTOCOL_XML = "stable/linux-dmabuf/linux-dmabuf-v1.xml"
+WLEGL_XML = DIR / "android-wlegl.xml"
 
 
 # Without vulkan-headers on the host the headers come from the package in the ALARM cache: it is
@@ -79,31 +80,35 @@ needs_vulkan = pytest.mark.skipif(not vulkan_headers_present(),
 
 
 def generate_protocol(out_dir, *, server=False):
-    """Client (and server) header plus the interface code for linux-dmabuf, into out_dir"""
+    """Client (and server) headers plus the interface code for linux-dmabuf and android_wlegl, as
+    the PKGBUILD generates them, into out_dir; the paths of the two interface code files"""
     if shutil.which("wayland-scanner") is None or shutil.which("pkg-config") is None:
         pytest.skip("no wayland-scanner")
     r = subprocess.run(["pkg-config", "--variable=pkgdatadir", "wayland-protocols"],
                        capture_output=True, text=True)
     if r.returncode != 0:
         pytest.skip("no wayland-protocols on the host")
-    xml = Path(r.stdout.strip()) / PROTOCOL_XML
     out_dir = Path(out_dir)
-    kinds = [("client-header", "linux-dmabuf-v1-client-protocol.h"),
-             ("private-code", "linux-dmabuf-v1-protocol.c")]
-    if server:
-        kinds.append(("server-header", "linux-dmabuf-v1-server-protocol.h"))
-    for kind, name in kinds:
-        subprocess.run(["wayland-scanner", kind, str(xml), str(out_dir / name)], check=True)
-    return out_dir / "linux-dmabuf-v1-protocol.c"
+    codes = []
+    for xml, base in ((Path(r.stdout.strip()) / PROTOCOL_XML, "linux-dmabuf-v1"),
+                      (WLEGL_XML, "android-wlegl")):
+        kinds = [("client-header", f"{base}-client-protocol.h"), ("private-code", f"{base}-protocol.c")]
+        if server:
+            kinds.append(("server-header", f"{base}-server-protocol.h"))
+        for kind, name in kinds:
+            subprocess.run(["wayland-scanner", kind, str(xml), str(out_dir / name)], check=True)
+        codes.append(out_dir / f"{base}-protocol.c")
+    return codes
 
 
 def build(out_dir, name, harness_code, *, replacements_wsi=(), pkgs=("wayland-client",), server=False):
     """Copy both C files (and the header) into out_dir and compile the harness that includes
     them; the protocol code is compiled into it"""
     out_dir = Path(out_dir)
-    protocol = generate_protocol(out_dir, server=server)
+    protocols = generate_protocol(out_dir, server=server)
     sandboxed_source(CORE, out_dir, [])
     sandboxed_source(WSI, out_dir, list(replacements_wsi))
     shutil.copy(DIR / "hybris_vulkan.h", out_dir / "hybris_vulkan.h")
-    return build_harness(out_dir, name, harness_code + f'\n#include "{protocol}"\n', pkgs=pkgs,
+    includes = "".join(f'\n#include "{p}"' for p in protocols)
+    return build_harness(out_dir, name, harness_code + includes + "\n", pkgs=pkgs,
                          flags=["-pthread", *(VULKAN_FLAGS or [])])

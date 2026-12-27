@@ -195,9 +195,10 @@ The display cannot set a gamma LUT: MediaTek's driver reports a legacy gamma siz
   sets `GDK_DISABLE=vulkan`: GTK's Vulkan renderer crashed in its dma-buf path, and the driver
   imports dma-bufs but cannot export them. Phosh passes the environment to the apps it starts.
 - **Qt** comes from Arch built for desktop OpenGL, and libhybris offers only OpenGL ES: Qt finds no
-  EGL config and its windows stay empty. On the Plinius the same file sets
-  `QSG_RHI_BACKEND=vulkan`, so Qt Quick draws with Vulkan through the driver's Wayland swapchain.
-  It does not cover Qt apps that draw with OpenGL themselves (`QOpenGLWidget`), nor Qt 5.
+  EGL config and its windows stay empty. The same file (`60-ctwo-render.conf` on the Edge 50
+  Ultra) sets `QSG_RHI_BACKEND=vulkan`, so Qt Quick draws with Vulkan through the swapchain of
+  `hybris-vulkan` (below). It does not cover Qt apps that draw with OpenGL themselves
+  (`QOpenGLWidget`), nor Qt 5.
 - **WebKitGTK** (Salutations and any other WebKit view) draws pages on the CPU. Its web process runs in a
   bubblewrap sandbox that holds neither `/android` nor the links to it, so libhybris finds none of the
   vendor's libraries there and WebKit aborts at its EGL display; `WEBKIT_DISABLE_DMABUF_RENDERER=1`
@@ -214,8 +215,8 @@ The display cannot set a gamma LUT: MediaTek's driver reports a legacy gamma siz
 ## Vulkan
 
 `hybris-vulkan` registers `/usr/share/vulkan/icd.d/hybris_icd.aarch64.json` with the Khronos
-loader. The library loads Android's Vulkan HAL module (`vulkan.mali.so`) through libhybris; the
-driver reports Vulkan 1.3.
+loader. The library loads Android's Vulkan HAL module through libhybris (`vulkan.mali.so` on the
+Plinius, `vulkan.adreno.so` on the Edge 50 Ultra); both drivers report Vulkan 1.3.
 
 - Android drivers already keep a slot for the loader's dispatch table in their dispatchable
   objects, so the loader calls the driver's functions directly. Without an Android driver the ICD
@@ -223,12 +224,20 @@ driver reports Vulkan 1.3.
 - `VK_ANDROID_native_buffer`, the private interface between Android's loader and the driver, is
   hidden from applications.
 - **WSI.** The driver has none. `wsi_wayland.c` adds `VK_KHR_surface`, `VK_KHR_wayland_surface`
-  and `VK_KHR_swapchain`. Swapchain images are dma-bufs from MediaTek's DMA heap (the one gralloc
-  uses; `HYBRIS_VULKAN_DMA_HEAP` names another to try first), imported with an explicit linear
-  layout and sent to the compositor through `zwp_linux_dmabuf_v1`.
-- A present waits on the CPU until the GPU has finished the image, for the same reason as phoc.
-  FIFO waits for the previous frame's callback, at most 100 ms (a hidden surface gets none);
-  MAILBOX commits at once.
+  and `VK_KHR_swapchain`, on one of two paths, by what the driver can do:
+  - **dma-bufs** (Mali): swapchain images are dma-bufs from MediaTek's DMA heap (the one gralloc
+    uses; `HYBRIS_VULKAN_DMA_HEAP` names another to try first), imported with an explicit linear
+    layout and sent to the compositor through `zwp_linux_dmabuf_v1`.
+  - **gralloc** (Adreno, which imports dma-bufs only in YUV formats and has neither
+    `VK_EXT_external_memory_dma_buf` nor `VK_EXT_image_drm_format_modifier`): as on Android, the
+    images are gralloc buffers with the usage the driver asks for, bound by the driver itself
+    through `VK_ANDROID_native_buffer`, and go to phoc through `android_wlegl` (`android-wlegl`
+    in `phoc.ini`) like the windows of GL apps. Formats are `R8G8B8A8` (UNORM and sRGB).
+    `HYBRIS_VULKAN_WSI=gralloc` takes this path where a driver could do both.
+- A present waits on the CPU until the GPU has finished the image, for the same reason as phoc:
+  on the dma-buf path for an empty submission's fence, on the gralloc path for the sync file of
+  `vkQueueSignalReleaseImageANDROID`. FIFO waits for the previous frame's callback, at most
+  100 ms (a hidden surface gets none); MAILBOX commits at once.
 - The library is linked with `-z nodelete`: the loader unloads an ICD after its last instance,
   while the driver's threads still run.
 - `HYBRIS_VULKAN_DEBUG=1` logs what the swapchains do.

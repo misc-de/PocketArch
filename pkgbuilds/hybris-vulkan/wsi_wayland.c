@@ -2,17 +2,29 @@
  * hybris-vulkan: VK_KHR_surface, VK_KHR_wayland_surface and VK_KHR_swapchain for the Android
  * Vulkan driver, which has no window system integration of its own.
  *
- * Swapchain images are dma-bufs that the driver imports (it cannot export them: LINEAR images
- * are import-only, measured 2026-11-20 on the Mali-G615). They come from a DMA heap (MediaTek's
- * mtk_mm, where gralloc allocates too), are bound to VkImages with an explicit LINEAR layout,
- * and reach the compositor as wl_buffers through zwp_linux_dmabuf_v1.
+ * Two ways to the compositor, by what the driver can do (hv_physical_device_wsi):
+ *
+ * DMABUF (Mali on the Plinius): swapchain images are dma-bufs that the driver imports (it
+ * cannot export them: LINEAR images are import-only, measured 2026-11-20 on the Mali-G615). They
+ * come from a DMA heap (MediaTek's mtk_mm, where gralloc allocates too), are bound to VkImages
+ * with an explicit LINEAR layout, and reach the compositor as wl_buffers through
+ * zwp_linux_dmabuf_v1.
+ *
+ * GRALLOC (Adreno on the Edge 50 Ultra, which imports dma-bufs in YUV formats only and has
+ * neither VK_EXT_external_memory_dma_buf nor VK_EXT_image_drm_format_modifier, measured
+ * 2026-12-27): as on Android, the images are gralloc buffers (libhybris' gralloc, with the usage
+ * the driver asks for) that the driver binds itself through VK_ANDROID_native_buffer. They reach
+ * the compositor as wl_buffers through libhybris' android_wlegl, as gralloc handles, the way
+ * GL clients on that phone hand over theirs (phoc's android-wlegl).
  *
  * Synchronisation: Mali attaches no implicit fences to its dma-bufs, so a compositor would read
- * half-rendered images. vkQueuePresentKHR therefore waits on the CPU until the queue has
- * finished everything submitted before (an empty submission with a fence) and only then
- * commits the buffer. Acquiring an image waits for the compositor's wl_buffer.release and
- * signals the application's semaphore and fence by importing an already signalled sync file
- * (fd -1), or with an empty submission where the driver lacks sync file import.
+ * half-rendered images. vkQueuePresentKHR therefore waits on the CPU until the GPU is done and
+ * only then commits the buffer: on DMABUF until the queue has finished everything submitted
+ * before (an empty submission with a fence), on GRALLOC for the sync file that
+ * vkQueueSignalReleaseImageANDROID returns. Acquiring an image waits for the compositor's
+ * wl_buffer.release; DMABUF signals the application's semaphore and fence by importing an
+ * already signalled sync file (fd -1), or with an empty submission where the driver lacks sync
+ * file import; GRALLOC has the driver do it (vkAcquireImageANDROID with fd -1).
  *
  * Present modes: FIFO waits for the previous frame's wl_surface.frame callback before the next
  * commit (at most FRAME_WAIT_NS: a hidden surface gets no callbacks); MAILBOX commits at once.
@@ -23,6 +35,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <poll.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -34,6 +47,7 @@
 #include <linux/dma-heap.h>
 #include <wayland-client.h>
 
+#include "android-wlegl-client-protocol.h"
 #include "hybris_vulkan.h"
 #include "linux-dmabuf-v1-client-protocol.h"
 
@@ -87,6 +101,31 @@ static const struct {
 	{VK_FORMAT_B8G8R8A8_UNORM, DRM_FORMAT_XRGB8888, DRM_FORMAT_ARGB8888},
 	{VK_FORMAT_R8G8B8A8_SRGB, DRM_FORMAT_XBGR8888, DRM_FORMAT_ABGR8888},
 	{VK_FORMAT_R8G8B8A8_UNORM, DRM_FORMAT_XBGR8888, DRM_FORMAT_ABGR8888},
+};
+
+/* Android pixel formats and gralloc usage bits (system/graphics.h, hardware/gralloc.h) */
+#define HAL_PIXEL_FORMAT_RGBA_8888 1
+#define GRALLOC_USAGE_HW_TEXTURE 0x100u
+#define GRALLOC_USAGE_HW_RENDER 0x200u
+#define GRALLOC_USAGE_HW_COMPOSER 0x800u
+#define GRALLOC_USAGE_SW_READ_OFTEN 0x3u
+#define GRALLOC_USAGE_SW_WRITE_OFTEN 0x30u
+/* gralloc1 producer and consumer bits a gralloc0 usage carries over unchanged
+ * (libgrallocusage's android_convertGralloc0To1Usage), and the CPU_*_OFTEN bits */
+#define GRALLOC1_PRODUCER_MASK 0xc24222ull
+#define GRALLOC1_CONSUMER_MASK 0x1159902ull
+#define GRALLOC1_USAGE_CPU_READ_OFTEN 0x4ull
+#define GRALLOC1_PRODUCER_USAGE_CPU_WRITE_OFTEN 0x40ull
+
+/* Swapchain formats on gralloc buffers: the ones Android's own loader offers for 8-bit RGBA.
+ * B8G8R8A8 has no gralloc format there. Always with alpha, as libhybris' GL windows: the
+ * compositor learns the alpha from the format (eglQueryWaylandBufferWL), and knows no RGBX. */
+static const struct {
+	VkFormat format;
+	int hal;
+} gralloc_formats[] = {
+	{VK_FORMAT_R8G8B8A8_UNORM, HAL_PIXEL_FORMAT_RGBA_8888},
+	{VK_FORMAT_R8G8B8A8_SRGB, HAL_PIXEL_FORMAT_RGBA_8888},
 };
 
 static const VkPresentModeKHR present_modes[] = {
@@ -195,10 +234,16 @@ static VKAPI_ATTR VkResult VKAPI_CALL surface_formats(VkPhysicalDevice physical_
 {
 	if (!wayland_surface(surface))
 		return VK_ERROR_SURFACE_LOST_KHR;
-	VkSurfaceFormatKHR list[ARRAY_SIZE(formats)];
-	for (size_t i = 0; i < ARRAY_SIZE(formats); i++)
-		list[i] = (VkSurfaceFormatKHR){formats[i].format, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR};
-	return answer(out, list, sizeof *list, ARRAY_SIZE(list), count);
+	VkSurfaceFormatKHR list[ARRAY_SIZE(formats) + ARRAY_SIZE(gralloc_formats)];
+	uint32_t n = 0;
+	if (hv_physical_device_wsi(physical_device) == HV_WSI_GRALLOC) {
+		for (size_t i = 0; i < ARRAY_SIZE(gralloc_formats); i++)
+			list[n++] = (VkSurfaceFormatKHR){gralloc_formats[i].format, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR};
+	} else {
+		for (size_t i = 0; i < ARRAY_SIZE(formats); i++)
+			list[n++] = (VkSurfaceFormatKHR){formats[i].format, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR};
+	}
+	return answer(out, list, sizeof *list, n, count);
 }
 
 static VKAPI_ATTR VkResult VKAPI_CALL surface_present_modes(VkPhysicalDevice physical_device, VkSurfaceKHR surface,
@@ -245,17 +290,25 @@ enum image_state {
 struct sc_image {
 	VkImage image;
 	VkDeviceMemory memory;
+	/* GRALLOC: the buffer gralloc allocated and its stride in pixels */
+	const struct hv_native_handle *handle;
+	uint32_t stride_px;
 	struct wl_buffer *buffer;
 	enum image_state state;
 };
 
 struct swapchain {
 	struct hv_device *dev;
+	enum hv_wsi wsi;
 	struct wl_display *display;
 	struct wl_event_queue *queue;
 	struct wl_display *display_wrapper;
 	struct wl_registry *registry;
 	struct zwp_linux_dmabuf_v1 *dmabuf;
+	struct android_wlegl *wlegl;
+	/* GRALLOC: Android format and gralloc usage of the buffers (usage2 for the driver) */
+	int hal_format, gralloc_usage;
+	struct hv_native_buffer_usage2 usage2;
 	/* The application's surface, wrapped onto this swapchain's queue */
 	struct wl_surface *surface;
 	struct wl_callback *frame;
@@ -303,8 +356,11 @@ static void registry_global(void *data, struct wl_registry *registry, uint32_t n
 {
 	struct swapchain *sc = data;
 	/* Version 3 has everything used here (params with created/failed, modifiers in add) */
-	if (!sc->dmabuf && !strcmp(interface, zwp_linux_dmabuf_v1_interface.name))
+	if (sc->wsi == HV_WSI_DMABUF && !sc->dmabuf && !strcmp(interface, zwp_linux_dmabuf_v1_interface.name))
 		sc->dmabuf = wl_registry_bind(registry, name, &zwp_linux_dmabuf_v1_interface, version < 3 ? version : 3);
+	/* Version 1 has create_handle and create_buffer */
+	if (sc->wsi == HV_WSI_GRALLOC && !sc->wlegl && !strcmp(interface, android_wlegl_interface.name))
+		sc->wlegl = wl_registry_bind(registry, name, &android_wlegl_interface, 1);
 }
 
 static void registry_global_remove(void *data, struct wl_registry *registry, uint32_t name)
@@ -467,7 +523,7 @@ static VkResult create_image(struct swapchain *sc, const VkImageCreateInfo *info
 	return r;
 }
 
-static VkResult create_images(struct swapchain *sc, const VkSwapchainCreateInfoKHR *info)
+static VkResult create_dmabuf_images(struct swapchain *sc, const VkSwapchainCreateInfoKHR *info)
 {
 	struct hv_device *dev = sc->dev;
 	uint64_t linear = DRM_FORMAT_MOD_LINEAR;
@@ -526,6 +582,149 @@ static VkResult create_images(struct swapchain *sc, const VkSwapchainCreateInfoK
 	return r;
 }
 
+/* GRALLOC: the usage the buffers are allocated with, as Android's loader asks the driver
+ * (swapchain.cpp): GetSwapchainGrallocUsage2ANDROID's producer and consumer bits ORed
+ * (convertGralloc1ToBufferUsage; a swapchain image is never mapped, so its CPU bits do not
+ * matter), else the older GetSwapchainGrallocUsageANDROID, else render target and texture. The
+ * compositor adds what SurfaceFlinger would: texture and composer. */
+static void choose_gralloc_usage(struct swapchain *sc, const VkSwapchainCreateInfoKHR *info)
+{
+	struct hv_device *dev = sc->dev;
+	uint64_t consumer = 0, producer = 0;
+	int usage = 0;
+	if (dev->GetSwapchainGrallocUsage2ANDROID &&
+	    dev->GetSwapchainGrallocUsage2ANDROID(dev->handle, info->imageFormat, info->imageUsage, 0, &consumer,
+						  &producer) == VK_SUCCESS)
+		usage = (int)(uint32_t)(consumer | producer);
+	else if (!dev->GetSwapchainGrallocUsageANDROID ||
+		 dev->GetSwapchainGrallocUsageANDROID(dev->handle, info->imageFormat, info->imageUsage, &usage) !=
+			 VK_SUCCESS)
+		usage = (int)(GRALLOC_USAGE_HW_RENDER | GRALLOC_USAGE_HW_TEXTURE);
+	usage |= (int)(GRALLOC_USAGE_HW_TEXTURE | GRALLOC_USAGE_HW_COMPOSER);
+	sc->gralloc_usage = usage;
+
+	/* VkNativeBufferANDROID.usage2 of that usage, as Android fills it in
+	 * (android_convertGralloc0To1Usage) */
+	uint32_t u = (uint32_t)usage;
+	sc->usage2.producer = u & GRALLOC1_PRODUCER_MASK;
+	sc->usage2.consumer = u & GRALLOC1_CONSUMER_MASK;
+	if ((u & GRALLOC_USAGE_SW_READ_OFTEN) == GRALLOC_USAGE_SW_READ_OFTEN) {
+		sc->usage2.producer |= GRALLOC1_USAGE_CPU_READ_OFTEN;
+		sc->usage2.consumer |= GRALLOC1_USAGE_CPU_READ_OFTEN;
+	}
+	if ((u & GRALLOC_USAGE_SW_WRITE_OFTEN) == GRALLOC_USAGE_SW_WRITE_OFTEN)
+		sc->usage2.producer |= GRALLOC1_PRODUCER_USAGE_CPU_WRITE_OFTEN;
+	hv_log("gralloc usage 0x%x (driver: consumer 0x%llx producer 0x%llx)", (unsigned)usage,
+	       (unsigned long long)consumer, (unsigned long long)producer);
+}
+
+/* libhybris' gralloc, once per process: the compositor's and libhybris' EGL use the same */
+static pthread_once_t gralloc_once = PTHREAD_ONCE_INIT;
+
+static void gralloc_init(void)
+{
+	hybris_gralloc_initialize(0);
+}
+
+/* The wl_buffer of a gralloc buffer: its handle's fds and ints, then the buffer, through
+ * android_wlegl. The compositor imports it into its own gralloc; one it cannot take ends the
+ * connection with a protocol error, so create_gralloc_images checks with a roundtrip. */
+static struct wl_buffer *create_wlegl_buffer(struct swapchain *sc, struct sc_image *img)
+{
+	const struct hv_native_handle *h = img->handle;
+	struct wl_array ints;
+	wl_array_init(&ints);
+	int *data = wl_array_add(&ints, (size_t)h->numInts * sizeof(int));
+	if (!data && h->numInts) {
+		wl_array_release(&ints);
+		return NULL;
+	}
+	if (h->numInts)
+		memcpy(data, h->data + h->numFds, (size_t)h->numInts * sizeof(int));
+	struct android_wlegl_handle *wh = android_wlegl_create_handle(sc->wlegl, h->numFds, &ints);
+	wl_array_release(&ints);
+	for (int i = 0; i < h->numFds; i++)
+		android_wlegl_handle_add_fd(wh, h->data[i]);
+	struct wl_buffer *buffer = android_wlegl_create_buffer(sc->wlegl, (int32_t)sc->width, (int32_t)sc->height,
+							       (int32_t)img->stride_px, sc->hal_format,
+							       sc->gralloc_usage, wh);
+	android_wlegl_handle_destroy(wh);
+	if (buffer)
+		wl_buffer_add_listener(buffer, &buffer_listener, img);
+	hv_log("wl_buffer %p for gralloc handle %p, %ux%u stride %u px, %d fds %d ints", (void *)buffer, (void *)h,
+	       sc->width, sc->height, img->stride_px, h->numFds, h->numInts);
+	return buffer;
+}
+
+static VkResult create_gralloc_images(struct swapchain *sc, const VkSwapchainCreateInfoKHR *info)
+{
+	struct hv_device *dev = sc->dev;
+	choose_gralloc_usage(sc, info);
+	pthread_once(&gralloc_once, gralloc_init);
+
+	VkResult r = VK_SUCCESS;
+	for (uint32_t i = 0; r == VK_SUCCESS && i < sc->count; i++) {
+		struct sc_image *img = &sc->images[i];
+		img->state = IMAGE_FREE;
+		const struct hv_native_handle *handle = NULL;
+		uint32_t stride = 0;
+		int err = hybris_gralloc_allocate((int)sc->width, (int)sc->height, sc->hal_format, sc->gralloc_usage,
+						  &handle, &stride);
+		if (err || !handle) {
+			hv_log("gralloc: no %ux%u buffer (%d)", sc->width, sc->height, err);
+			return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+		}
+		img->handle = handle;
+		img->stride_px = stride;
+		if (stride < sc->width || handle->numFds < 1 || handle->numInts < 0)
+			return VK_ERROR_INITIALIZATION_FAILED;
+
+		/* As Android's loader: the driver binds the image to the buffer itself */
+		struct hv_native_buffer native = {
+			.sType = HV_STRUCTURE_TYPE_NATIVE_BUFFER_ANDROID,
+			.handle = handle,
+			.stride = (int)stride,
+			.format = sc->hal_format,
+			.usage = sc->gralloc_usage,
+			.usage2 = sc->usage2,
+			.usage3 = (uint64_t)(uint32_t)sc->gralloc_usage,
+		};
+		VkImageCreateInfo ci = {
+			.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+			.pNext = &native,
+			.imageType = VK_IMAGE_TYPE_2D,
+			.format = info->imageFormat,
+			.extent = {sc->width, sc->height, 1},
+			.mipLevels = 1,
+			.arrayLayers = 1,
+			.samples = VK_SAMPLE_COUNT_1_BIT,
+			.tiling = VK_IMAGE_TILING_OPTIMAL,
+			.usage = info->imageUsage,
+			.sharingMode = info->imageSharingMode,
+			.queueFamilyIndexCount = info->queueFamilyIndexCount,
+			.pQueueFamilyIndices = info->pQueueFamilyIndices,
+			.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+		};
+		r = dev->CreateImage(dev->handle, &ci, NULL, &img->image);
+		if (r != VK_SUCCESS) {
+			hv_log("driver refused gralloc buffer %u: %d", i, r);
+			return r;
+		}
+		img->buffer = create_wlegl_buffer(sc, img);
+		if (!img->buffer)
+			r = VK_ERROR_OUT_OF_HOST_MEMORY;
+	}
+	/* The compositor has imported every buffer, or the connection is gone */
+	if (r == VK_SUCCESS && wl_display_roundtrip_queue(sc->display, sc->queue) < 0)
+		r = lost(sc);
+	return r;
+}
+
+static VkResult create_images(struct swapchain *sc, const VkSwapchainCreateInfoKHR *info)
+{
+	return sc->wsi == HV_WSI_GRALLOC ? create_gralloc_images(sc, info) : create_dmabuf_images(sc, info);
+}
+
 /* Every Wayland object on the swapchain's queue, then the queue */
 static void swapchain_free(struct swapchain *sc)
 {
@@ -538,6 +737,9 @@ static void swapchain_free(struct swapchain *sc)
 			dev->DestroyImage(dev->handle, img->image, NULL);
 		if (img->memory)
 			dev->FreeMemory(dev->handle, img->memory, NULL);
+		/* After the image: the driver holds the buffer until then */
+		if (img->handle)
+			hybris_gralloc_release(img->handle, 1);
 	}
 	if (sc->fence)
 		dev->DestroyFence(dev->handle, sc->fence, NULL);
@@ -545,6 +747,9 @@ static void swapchain_free(struct swapchain *sc)
 		wl_callback_destroy(sc->frame);
 	if (sc->dmabuf)
 		zwp_linux_dmabuf_v1_destroy(sc->dmabuf);
+	/* android_wlegl has no destructor request; the proxy goes on this side only */
+	if (sc->wlegl)
+		android_wlegl_destroy(sc->wlegl);
 	if (sc->registry)
 		wl_registry_destroy(sc->registry);
 	if (sc->surface)
@@ -571,8 +776,13 @@ static VkResult connect_compositor(struct swapchain *sc, struct wl_surface *surf
 	wl_registry_add_listener(sc->registry, &registry_listener, sc);
 	if (wl_display_roundtrip_queue(sc->display, sc->queue) < 0)
 		return lost(sc);
-	/* A compositor without linux-dmabuf cannot show these images */
-	return sc->dmabuf ? VK_SUCCESS : VK_ERROR_INITIALIZATION_FAILED;
+	/* A compositor without linux-dmabuf (DMABUF) or android_wlegl (GRALLOC: phoc only with
+	 * android-wlegl in phoc.ini) cannot show these images */
+	if (sc->wsi == HV_WSI_GRALLOC ? !sc->wlegl : !sc->dmabuf) {
+		hv_log("compositor offers no %s", sc->wsi == HV_WSI_GRALLOC ? "android_wlegl" : "zwp_linux_dmabuf_v1");
+		return VK_ERROR_INITIALIZATION_FAILED;
+	}
+	return VK_SUCCESS;
 }
 
 static uint32_t drm_format(VkFormat format, bool alpha)
@@ -580,6 +790,14 @@ static uint32_t drm_format(VkFormat format, bool alpha)
 	for (size_t i = 0; i < ARRAY_SIZE(formats); i++)
 		if (formats[i].format == format)
 			return alpha ? formats[i].alpha : formats[i].opaque;
+	return 0;
+}
+
+static int hal_format(VkFormat format)
+{
+	for (size_t i = 0; i < ARRAY_SIZE(gralloc_formats); i++)
+		if (gralloc_formats[i].format == format)
+			return gralloc_formats[i].hal;
 	return 0;
 }
 
@@ -592,8 +810,16 @@ static VKAPI_ATTR VkResult VKAPI_CALL create_swapchain(VkDevice device, const Vk
 		return VK_ERROR_INITIALIZATION_FAILED;
 	if (!surface)
 		return VK_ERROR_SURFACE_LOST_KHR;
-	uint32_t format = drm_format(info->imageFormat, info->compositeAlpha == VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR);
-	if (!format || info->imageArrayLayers != 1 || !info->imageExtent.width || !info->imageExtent.height ||
+	bool gralloc = dev->wsi == HV_WSI_GRALLOC;
+	/* Without these two the driver cannot hand gralloc images back and forth */
+	if (gralloc && (!dev->AcquireImageANDROID || !dev->QueueSignalReleaseImageANDROID))
+		return VK_ERROR_INITIALIZATION_FAILED;
+	uint32_t format = gralloc ? 0
+				  : drm_format(info->imageFormat,
+					       info->compositeAlpha == VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR);
+	int hal = gralloc ? hal_format(info->imageFormat) : 0;
+	if ((gralloc ? !hal : !format) || info->imageArrayLayers != 1 || !info->imageExtent.width ||
+	    !info->imageExtent.height ||
 	    info->imageExtent.width > MAX_EXTENT || info->imageExtent.height > MAX_EXTENT)
 		return VK_ERROR_INITIALIZATION_FAILED;
 	uint32_t count = info->minImageCount < MIN_IMAGES   ? MIN_IMAGES
@@ -603,6 +829,8 @@ static VKAPI_ATTR VkResult VKAPI_CALL create_swapchain(VkDevice device, const Vk
 	if (!sc)
 		return VK_ERROR_OUT_OF_HOST_MEMORY;
 	sc->dev = dev;
+	sc->wsi = dev->wsi;
+	sc->hal_format = hal;
 	sc->display = surface->display;
 	/* IMMEDIATE and FIFO_RELAXED are not offered; what comes closest */
 	sc->mode = info->presentMode == VK_PRESENT_MODE_MAILBOX_KHR || info->presentMode == VK_PRESENT_MODE_IMMEDIATE_KHR
@@ -614,7 +842,8 @@ static VKAPI_ATTR VkResult VKAPI_CALL create_swapchain(VkDevice device, const Vk
 	sc->count = count;
 
 	VkResult r = connect_compositor(sc, surface->surface);
-	if (r == VK_SUCCESS) {
+	/* DMABUF waits for the GPU with an empty submission's fence; GRALLOC with the driver's sync file */
+	if (r == VK_SUCCESS && !gralloc) {
 		VkFenceCreateInfo fci = {.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
 		r = dev->CreateFence(dev->handle, &fci, NULL, &sc->fence);
 	}
@@ -708,7 +937,12 @@ static VkResult acquire(struct swapchain *sc, uint64_t timeout, VkSemaphore sema
 		for (uint32_t i = 0; i < sc->count; i++) {
 			if (sc->images[i].state != IMAGE_FREE)
 				continue;
-			VkResult r = signal_acquired(sc->dev, semaphore, fence);
+			/* GRALLOC: the driver takes the image back from the compositor (fd -1: nothing
+			 * left to wait for) and signals semaphore and fence itself */
+			VkResult r = sc->wsi == HV_WSI_GRALLOC
+					     ? sc->dev->AcquireImageANDROID(sc->dev->handle, sc->images[i].image, -1,
+									   semaphore, fence)
+					     : signal_acquired(sc->dev, semaphore, fence);
 			if (r != VK_SUCCESS)
 				return r;
 			sc->images[i].state = IMAGE_ACQUIRED;
@@ -777,16 +1011,43 @@ static VkResult present_image(struct swapchain *sc, uint32_t index)
 	return VK_SUCCESS;
 }
 
-static VKAPI_ATTR VkResult VKAPI_CALL queue_present(VkQueue queue, const VkPresentInfoKHR *info)
+/* GRALLOC: the driver gives the image back with a sync file that signals once rendering to it
+ * is done, after the application's semaphores. A binary semaphore is waited for once, so only
+ * the first image of a present waits for them (*wait_count is 0 after). The compositor takes no
+ * fence with an android_wlegl buffer: the wait is here. */
+static VkResult release_gralloc_image(struct swapchain *sc, VkQueue queue, uint32_t index, uint32_t *wait_count,
+				      const VkSemaphore *waits)
 {
-	if (!info->swapchainCount)
-		return VK_SUCCESS;
-	struct swapchain *first = (struct swapchain *)(uintptr_t)info->pSwapchains[0];
-	struct hv_device *dev = first->dev;
+	if (sc->status != VK_SUCCESS)
+		return sc->status;
+	if (index >= sc->count || sc->images[index].state != IMAGE_ACQUIRED)
+		return VK_ERROR_OUT_OF_DATE_KHR;
+	int fd = -1;
+	VkResult r = sc->dev->QueueSignalReleaseImageANDROID(queue, *wait_count, waits, sc->images[index].image, &fd);
+	*wait_count = 0;
+	if (r != VK_SUCCESS || fd < 0)
+		return r;
+	int64_t deadline = now_ns() + (int64_t)RENDER_WAIT_NS;
+	struct pollfd p = {.fd = fd, .events = POLLIN};
+	int n;
+	do {
+		int64_t left = deadline - now_ns();
+		n = poll(&p, 1, left > 0 ? (int)((left + 999999) / 1000000) : 0);
+	} while (n < 0 && errno == EINTR);
+	close(fd);
+	if (n <= 0) {
+		hv_log("image %u not rendered in time", index);
+		return VK_ERROR_DEVICE_LOST;
+	}
+	return VK_SUCCESS;
+}
 
-	/* The GPU has to be done before the compositor reads: everything submitted to this queue
-	 * so far (an empty submission signals its fence only after all of it) and the
-	 * application's semaphores */
+/* DMABUF: the GPU has to be done before the compositor reads: everything submitted to this
+ * queue so far (an empty submission signals its fence only after all of it) and the
+ * application's semaphores */
+static VkResult wait_rendered(struct swapchain *first, VkQueue queue, const VkPresentInfoKHR *info)
+{
+	struct hv_device *dev = first->dev;
 	VkPipelineStageFlags *stages = NULL;
 	if (info->waitSemaphoreCount) {
 		stages = malloc(info->waitSemaphoreCount * sizeof *stages);
@@ -809,11 +1070,27 @@ static VKAPI_ATTR VkResult VKAPI_CALL queue_present(VkQueue queue, const VkPrese
 			r = VK_ERROR_DEVICE_LOST;
 		dev->ResetFences(dev->handle, 1, &first->fence);
 	}
+	return r;
+}
+
+static VKAPI_ATTR VkResult VKAPI_CALL queue_present(VkQueue queue, const VkPresentInfoKHR *info)
+{
+	if (!info->swapchainCount)
+		return VK_SUCCESS;
+	/* Every swapchain of a present belongs to the queue's device, so to the same path */
+	struct swapchain *first = (struct swapchain *)(uintptr_t)info->pSwapchains[0];
+	bool gralloc = first->wsi == HV_WSI_GRALLOC;
+	VkResult r = gralloc ? VK_SUCCESS : wait_rendered(first, queue, info);
 
 	VkResult result = r;
+	uint32_t wait_count = info->waitSemaphoreCount;
 	for (uint32_t i = 0; i < info->swapchainCount; i++) {
 		struct swapchain *sc = (struct swapchain *)(uintptr_t)info->pSwapchains[i];
-		VkResult ri = r == VK_SUCCESS ? present_image(sc, info->pImageIndices[i]) : r;
+		VkResult ri = r;
+		if (ri == VK_SUCCESS && gralloc)
+			ri = release_gralloc_image(sc, queue, info->pImageIndices[i], &wait_count, info->pWaitSemaphores);
+		if (ri == VK_SUCCESS)
+			ri = present_image(sc, info->pImageIndices[i]);
 		if (info->pResults)
 			info->pResults[i] = ri;
 		if (result == VK_SUCCESS)
