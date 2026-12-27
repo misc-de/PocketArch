@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-base
 pkgver=0.1
-pkgrel=15
+pkgrel=16
 pkgdesc="What every PocketArch phone gets: SSH over USB, session defaults, service sandboxes, hardening and the start of the Halium services"
 arch=(any)
 license=(MIT)
@@ -352,7 +352,8 @@ package() {
 		ctwo-metadata ctwo-wlan-filter ctwo-display-config ctwo-netd sm8635-xtra pocketarch-power-profiles pocketarch-benchmark-npu@; do
 		install -Dm644 50-plinius-log-level.conf -t "$pkgdir/usr/lib/systemd/system/$_unit.service.d"
 	done
-	for _unit in audio-hal-bridge camera-hal-bridge mmsd-sim-gate firefox-preload pocketarch-securecall; do
+	for _unit in audio-hal-bridge camera-hal-bridge mmsd-sim-gate firefox-preload pocketarch-securecall \
+		pocketarch-android-pulse; do
 		install -Dm644 50-plinius-log-level.conf -t "$pkgdir/usr/lib/systemd/user/$_unit.service.d"
 	done
 }
