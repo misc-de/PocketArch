@@ -2,7 +2,7 @@
 
 pkgname=ofono-sailfish
 pkgver=1.29.20261204
-pkgrel=8
+pkgrel=9
 pkgdesc="Mobile telephony daemon, Sailfish OS fork (required by ofono-binder-plugin)"
 arch=(aarch64 x86_64)
 url="https://github.com/sailfishos/ofono"
@@ -20,6 +20,7 @@ source=("git+$url.git#commit=$_commit"
 	0003-voicecall-Tell-when-the-other-side-is-busy.patch
 	0004-ofono-Hand-port-addressed-SMS-to-agents-on-the-bus.patch
 	0005-ofono-Let-only-root-and-named-programs-change-anything.patch
+	0006-ofono-Answer-GetServingCellInformation-once-and-with-the-right-values.patch
 	plinius-euicc.conf
 	pocketarch-datagram.conf)
 sha256sums=('SKIP'
@@ -28,6 +29,7 @@ sha256sums=('SKIP'
 	'4f462bcfd911f4cf52cea9897de935e204df2de5eefd743e8704e7bd493cbbae'
 	'0ed9aae98d75f7f38575a4eed2fab3a01599347edd3284ed7b1c8db27d3c8d65'
 	'13b777d2be9503ad0f63ef4293372bdcce3360c757138b8680a53d3c9aad235b'
+	'fcbd0c6115f303ea8edae7de83f05d2dce883aaf04c6c8cdc998398d12adcbd4'
 	'8a22bc2b53c3d9b6bc339630b8e8d5f593875ac571544bfb2089f05383636b1f'
 	'f397938d32f04f71ff0a7d513353254ea5f79bbffd557cd785ec79e73c6d5758')
 
@@ -46,6 +48,9 @@ prepare() {
 	# every local user reaches it on the bus, and the phone's user is in the group "privileged"
 	# (for NFC), which Sailfish's access rules let do everything they know of
 	patch -d ofono -Np1 -i "$srcdir/0005-ofono-Let-only-root-and-named-programs-change-anything.patch"
+	# Asking for the serving cell (the desktop's network card) made oFono abort, and RSRP and RSRQ
+	# were swapped
+	patch -d ofono -Np1 -i "$srcdir/0006-ofono-Answer-GetServingCellInformation-once-and-with-the-right-values.patch"
 	cd ofono/ofono
 	autoreconf --force --install
 }

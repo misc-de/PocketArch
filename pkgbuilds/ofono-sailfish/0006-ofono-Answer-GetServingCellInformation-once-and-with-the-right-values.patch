@@ -1,0 +1,94 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 12:00:00 +0100
+Subject: [PATCH] [ofono] Answer GetServingCellInformation once and with the
+ right values
+
+The request connected its change handler before it enabled the cell info
+updates. Enabling them reports the cells known from before synchronously,
+so the handler ran while the request was still being set up: it replied,
+but had no timeout to remove yet (g_source_remove: assertion 'tag > 0'
+failed) and stayed connected. The next update completed the same request
+again, and oFono aborted in dbus_message_new_method_return(NULL). The
+mobile network was gone until oFono had started again. The handler is
+now connected after the updates are enabled, and an unchanged list is
+answered after 1.5 seconds instead of 5: callers wait 2 seconds.
+
+RSRP was given as RSRQ and the other way round, and both in dB instead
+of the index of 3GPP TS 27.007 which networkmonitor-api.txt promises.
+---
+ ofono/plugins/cellinfo-netmon.c | 33 +++++++++++++++++++++++++--------
+ 1 file changed, 25 insertions(+), 8 deletions(-)
+
+diff --git a/ofono/plugins/cellinfo-netmon.c b/ofono/plugins/cellinfo-netmon.c
+index d981ceb..460c2a9 100644
+--- a/ofono/plugins/cellinfo-netmon.c
++++ b/ofono/plugins/cellinfo-netmon.c
+@@ -52,7 +52,11 @@ struct cellinfo_netmon_update_cbd {
+ 	} while (0)
+ 
+ #define NETMON_UPDATE_INTERVAL_MS 500
+-#define NETMON_UPDATE_SHORT_TIMEOUT_MS 5000
++/*
++ * The modem has been asked for its cells when this starts to run. If the
++ * list hasn't changed by then, what is known is what there is.
++ */
++#define NETMON_UPDATE_SHORT_TIMEOUT_MS 1500
+ #define NETMON_UPDATE_LONG_TIMEOUT_MS 10000
+ 
+ /* This number must be in sync with cellinfo_netmon_notify: */
+@@ -246,15 +250,20 @@ static void cellinfo_netmon_notify_lte(struct ofono_netmon *netmon,
+ 		n++;
+ 	}
+ 
+-	if (lte->rsrp != OFONO_CELL_INVALID_VALUE) {
+-		params[n].type = OFONO_NETMON_INFO_RSRQ;
+-		params[n].value = lte->rsrp;
++	/*
++	 * Both come in dB(m) multiplied by -1 (LteSignalStrength of the
++	 * Android radio HAL), the D-Bus API has them as <rsrp> and <rsrq>
++	 * of 3GPP TS 27.007, section 8.69.
++	 */
++	if (lte->rsrp >= 44 && lte->rsrp <= 140) {
++		params[n].type = OFONO_NETMON_INFO_RSRP;
++		params[n].value = 141 - lte->rsrp;
+ 		n++;
+ 	}
+ 
+ 	if (lte->rsrq != OFONO_CELL_INVALID_VALUE) {
+-		params[n].type = OFONO_NETMON_INFO_RSRP;
+-		params[n].value = lte->rsrq;
++		params[n].type = OFONO_NETMON_INFO_RSRQ;
++		params[n].value = CLAMP(lte->rsrq, 3, 20) * -2 + 40;
+ 		n++;
+ 	}
+ 
+@@ -388,8 +397,6 @@ static void cellinfo_netmon_request_update(struct ofono_netmon *netmon,
+ 	cbd->data = data;
+ 	cbd->nm = nm;
+ 	cbd->info = ofono_cell_info_ref(info);
+-	cbd->event_id = ofono_cell_info_add_change_handler(info,
+-				cellinfo_netmon_request_update_event, cbd);
+ 
+ 	/* Temporarily enable updates and wait */
+ 	DBG("%s waiting for update", nm->ctl->path);
+@@ -397,6 +404,16 @@ static void cellinfo_netmon_request_update(struct ofono_netmon *netmon,
+ 				NETMON_UPDATE_INTERVAL_MS);
+ 	cell_info_control_set_enabled(nm->ctl, cbd, TRUE);
+ 
++	/*
++	 * Enabling the updates reports the cells known from before, right
++	 * away. That's not the update we are waiting for, and the timeout
++	 * which the handler removes doesn't exist yet: the request would be
++	 * completed now and once again later, without a D-Bus call to reply
++	 * to. Therefore the handler gets connected after that.
++	 */
++	cbd->event_id = ofono_cell_info_add_change_handler(info,
++				cellinfo_netmon_request_update_event, cbd);
++
+ 	/* Use shorter timeout if we already have something */
+ 	nm->update_id = g_timeout_add_full(G_PRIORITY_DEFAULT_IDLE,
+ 				cellinfo_netmon_have_registered_cells(info) ?
+-- 
+2.56.1
+

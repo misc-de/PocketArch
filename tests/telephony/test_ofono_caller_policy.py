@@ -261,9 +261,13 @@ def test_the_plugin_is_built_in():
     assert "+builtin_modules += caller_policy\n+builtin_sources += plugins/caller-policy.c" in make
 
 
-def test_the_pkgbuild_applies_it_last():
+def test_the_pkgbuild_applies_it_after_the_patches_that_add_methods():
     pkgbuild = (OFONO / "PKGBUILD").read_text()
     assert PATCH.name in pkgbuild.split("source=(", 1)[1].split(")", 1)[0]
     prepare = pkgbuild.split("prepare() {", 1)[1].split("\n}", 1)[0]
     applied = [l for l in prepare.splitlines() if "patch -d ofono" in l]
-    assert applied[-1].endswith(f'"$srcdir/{PATCH.name}"')
+    before = applied[:[PATCH.name in l for l in applied].index(True)]
+    adding = [p.name for p in sorted(OFONO.glob("*.patch"))
+              if p != PATCH and "\n+\t{ GDBUS_" in p.read_text()]
+    assert adding
+    assert all(any(name in l for l in before) for name in adding)
