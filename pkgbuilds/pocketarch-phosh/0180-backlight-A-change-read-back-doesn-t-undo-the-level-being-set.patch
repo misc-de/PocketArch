@@ -1,0 +1,85 @@
+From 8ed93e730c775b5dce06628c24b6e0451950d16c Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 01:20:00 +0100
+Subject: [PATCH] backlight: A change read back doesn't undo the level being
+ set
+
+Now and then the screen stayed dim after the idle dimming. Each level
+written through logind comes back as a uevent, whose handler reads the
+level from sysfs and took it as the new target. Read while the next
+level was still waiting for the answer to the last one, or on its way,
+that was the old level: the waiting one was never written, or was
+replaced by the old one. During a transition the next step hides this,
+the last step has none. If the main loop was busy while the screen came
+back, the last step is also the first, and the backlight stays at the
+dim level until something else changes it; auto brightness does that
+sooner or later, a brightness set by hand doesn't.
+
+While a level is being set, changes no longer move the target. If one
+reported another level, the target is written once more after the
+answer, so the hardware ends up at it whoever wrote in between.
+---
+ src/backlight.c | 23 +++++++++++++++++++----
+ 1 file changed, 19 insertions(+), 4 deletions(-)
+
+diff --git a/src/backlight.c b/src/backlight.c
+index e8903d4..bf7c5f9 100644
+--- a/src/backlight.c
++++ b/src/backlight.c
+@@ -44,6 +44,8 @@ typedef struct _PhoshBacklightPrivate {
+   PhoshBacklightScale scale;
+ 
+   gboolean pending;
++  /* Plinius: while a level is being set the hardware reported another one */
++  gboolean contested;
+ 
+   /* Brightness levels as exposed by the backlight hardware */
+   struct {
+@@ -206,6 +208,17 @@ phosh_backlight_backend_update_level (PhoshBacklight *self, int level)
+   PhoshBacklightPrivate *priv = phosh_backlight_get_instance_private (self);
+   int new_level;
+ 
++  /*
++   * Plinius: every level we set comes back as a change as well, and it can be read before the
++   * next one has arrived: that one was then forgotten and e.g. undimming ended at the dim level.
++   * What we are setting wins, on_level_set() makes sure of it.
++   */
++  if (priv->pending) {
++    if (priv->level.target != level)
++      priv->contested = TRUE;
++    return;
++  }
++
+   if (priv->level.target == level)
+     return;
+ 
+@@ -274,9 +287,11 @@ on_level_set (GObject *source_object, GAsyncResult *res, gpointer user_data)
+   PhoshBacklight *self = PHOSH_BACKLIGHT (source_object);
+   PhoshBacklightPrivate *priv = phosh_backlight_get_instance_private (self);
+   g_autoptr (GError) err = NULL;
++  gboolean contested = priv->contested;
+   int level;
+ 
+   priv->pending = FALSE;
++  priv->contested = FALSE;
+ 
+   level = PHOSH_BACKLIGHT_GET_CLASS (self)->set_level_finish (self, res, &err);
+   if (level < 0) {
+@@ -287,10 +302,10 @@ on_level_set (GObject *source_object, GAsyncResult *res, gpointer user_data)
+     return;
+   }
+ 
+-  /* Brightness got updated from the system and we tried to set it at
+-   * the same time. Let's try to set the brightness the system was
+-   * setting to make sure we're in the correct state. */
+-  if (priv->level.target != level) {
++  /* Plinius: a newer level is waiting, or the hardware had another one
++   * in the meantime, from us or from someone else. Set what we want
++   * (again) to make sure we're in the correct state. */
++  if (priv->level.target != level || contested) {
+     priv->pending = TRUE;
+ 
+     PHOSH_BACKLIGHT_GET_CLASS (self)->set_level (self,
+-- 
+2.56.1
+
