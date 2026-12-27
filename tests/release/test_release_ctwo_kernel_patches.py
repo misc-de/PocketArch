@@ -1,5 +1,5 @@
 # ctwo-kernel's patches on top of its source commit (plinius-kernel's): the files plinius-kernel
-# applies as well, and 0003 of its own. vhci devices register no suspend notifier: the Bluetooth
+# applies as well, and 0008 of its own. vhci devices register no suspend notifier: the Bluetooth
 # core would disconnect every link before each suspend, the Edge 50 Ultra's Bluetooth driver,
 # busy with that, refused the suspend, and a headset dropped and reconnected every ten seconds
 # while the display was off (doc/standby.md). The Plinius gets the same from its plinius-btsuspend
@@ -84,13 +84,13 @@ def test_patches_apply_without_fuzz(trees):
 
 
 def test_shared_patches_are_plinius_kernels():
-    # The PKGBUILD names them the same files as plinius-kernel's, and only 0003 as its own
+    # The PKGBUILD names them the same files as plinius-kernel's, and only 0008 as its own
     shared = [p for p in patches() if p not in own_patches()]
-    assert [p.name[:4] for p in shared] == ["0001", "0002"]
+    assert [p.name[:4] for p in shared] == ["0001", "0002", "0003", "0004", "0005", "0006", "0007"]
     for p in shared:
         assert p.read_bytes() == (PKG / "plinius-kernel" / p.name).read_bytes(), p.name
-    assert [p.name for p in own_patches()] == ["0003-Bluetooth-vhci-No-suspend-notifier.patch"]
-    assert "0003, vhci devices register no" in (KPKG / "PKGBUILD").read_text()
+    assert [p.name for p in own_patches()] == ["0008-Bluetooth-vhci-No-suspend-notifier.patch"]
+    assert "0008, vhci devices register no suspend notifier" in (KPKG / "PKGBUILD").read_text()
 
 
 def test_own_patches_change_no_type_definitions(trees):

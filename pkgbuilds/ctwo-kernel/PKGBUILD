@@ -21,9 +21,16 @@
 #
 # Numbered patches on top of that commit, applied in prepare() in source order: the same files as
 # plinius-kernel's (0001: nf_tables without struct netns_nftables in struct net, 0002: nf_tables
-# only for root of the initial user namespace), and one of its own: 0003, vhci devices register no
-# suspend notifier, so Bluetooth links stay up across a suspend (doc/standby.md; the Plinius gets
-# the same from its plinius-btsuspend module, which UT's kernel needs as well).
+# only for root of the initial user namespace, 0003: login accounts and apps send nothing to the
+# modem over QRTR, that is no QMI, while the audio DSP's services stay open to audio-hal-bridge,
+# 0004: no binder transaction from them to the radio and IMS HALs, except qcril's call parameters
+# for audio-hal-bridge; both doc/confinement.md#the-modem-past-ofono, 0005: AppArmor checks
+# executable mappings of a memfd, 0006: it gives no label by path in a user namespace, 0007: a
+# person's program chooses no profile through one in complain mode, all three
+# doc/confinement.md#labels), and one of its own:
+# 0008, vhci devices register no suspend notifier, so Bluetooth links stay up across a suspend
+# (doc/standby.md; the Plinius gets the same from its plinius-btsuspend module, which UT's kernel
+# needs as well).
 #
 # Built as a cross build in the x86_64 chroot (tools/build.sh, "plinius-build: cross" above).
 #
@@ -35,7 +42,7 @@
 pkgname=ctwo-kernel
 _kcommit=322b8e2e4073d0e3109c6b5bda09d5eaef10cf44
 pkgver=6.1.196
-pkgrel=6
+pkgrel=7
 _krelease=$pkgver-ctwo$pkgrel
 pkgdesc="Kernel for Motorola Edge 50 Ultra: android14-6.1 with linux-6.1.y and the firmware's vendor module interface (draft)"
 arch=(aarch64)
@@ -51,13 +58,23 @@ source=("plinius-kernel-$_kcommit.tar.gz::$url/archive/$_kcommit.tar.gz"
         system_dlkm-modules.load
         0001-netfilter-nf_tables-Keep-the-generation-cursor-out-o.patch
         0002-netfilter-nfnetlink-nf_tables-only-for-CAP_NET_ADMIN.patch
-        0003-Bluetooth-vhci-No-suspend-notifier.patch)
+        0003-net-socket-The-modem-on-AF_QIPCRTR-only-for-the-phone-s-services.patch
+        0004-binder-the-radio-HALs-only-for-the-phone-s-services.patch
+        0005-apparmor-Executable-mappings-of-files-without-a-path.patch
+        0006-apparmor-No-label-by-path-in-a-user-namespace.patch
+        0007-apparmor-No-choice-of-a-profile-through-one-in-complain-mode.patch
+        0008-Bluetooth-vhci-No-suspend-notifier.patch)
 sha256sums=('122df0ca31de82f065f41f1a0e30661c1100c68f10bb7e46ae9719c90f4ae92f'
             'f18f23c4bae5394a514b15f91d59b8343aa73494c54023dc4cce0798dc24b2f1'
             '124c9009b8a250b0c337280916eaf101651ed41744780bf5a4a5fe7bc9942c28'
             '239ca0a8cefc2bae38d5c3f9212417fe27940547806190ab383df4282ed87bee'
             'f34074e9e83978f3681651e5a1f0c61f7990c34baa64a7a9195dd67af93034c3'
             'badb79900c7e1ced83a60336159563cf03e1b99d40127c0970ad697e7bb74da6'
+            '850f677a9902fe3ceceb668d82d9d99b4aad661c35bee896d1bb097508259b26'
+            '9ef21d77e0e37d3abbdbca075bcefd2f3e6e4bcd6066401a61229c77d6010805'
+            '2694128d47b83296016780e9aa17be302697c889159abeb1041bbd2d849eedef'
+            'eab80b1ae7852d9b86384ab18c6aba19a5a205778d6ce0d970e101973b2ff355'
+            'ff99b16cf14daee36b370a1b73cf2c89bdc36d08c62bfe15dd6eb03b361821d3'
             '3571ff58031d2fe2d4987d8d425efd4412048d8eac694bf06e99ee38a7b841ec')
 
 _make() {

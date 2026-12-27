@@ -1,0 +1,120 @@
+From d6064094fc6725f6c39132218304ed9c7ef873d2 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 04:30:00 +0100
+Subject: [PATCH] apparmor: No label by path in a user namespace
+
+AppArmor attaches a profile by the path of the program as the task's mount
+namespace shows it. In a user namespace of its own (unshare, bwrap) any
+program may mount its file over a trusted one, /usr/bin/chatty for example,
+and got the label ofono2mm, oFono, Messages, Phone and phoc trust.
+
+Outside the initial user namespace a path now names no profile. An
+unconfined task stays unconfined. A confined one, whose rule sends it to
+the profile of the path, gets what that rule says for a program without
+one: pux unconfined, pix its own profile, px a refusal. Child profiles
+(cx), profiles a rule names (px -> name) and change_onexec, which systemd
+and LXC use, do not depend on it.
+
+A profile that restricts a program no longer reaches it there. It never held
+one that wants out, which only has to start a copy from another path.
+
+The same namespace had a second way: newuidmap gives a person the ids of
+/etc/subuid, and aa_change_profile() took those from 100000 for system
+accounts, which may choose any profile. They count as the person's now.
+DynamicUser= services and system accounts keep choosing.
+---
+ security/apparmor/domain.c | 46 ++++++++++++++++++++++++++++++++------
+ 1 file changed, 39 insertions(+), 7 deletions(-)
+
+diff --git a/security/apparmor/domain.c b/security/apparmor/domain.c
+index 1e7fcf4..3f00fa1 100644
+--- a/security/apparmor/domain.c
++++ b/security/apparmor/domain.c
+@@ -497,6 +497,35 @@ static struct aa_label *find_attach(const struct linux_binprm *bprm,
+ 	return &candidate->label;
+ }
+ 
++/**
++ * find_attach_by_path - the profile of the namespace attached to a path
++ * @bprm: binprm structure of transitioning task
++ * @ns: the current namespace  (NOT NULL)
++ * @name: to match against  (NOT NULL)
++ * @info: info message if there was an error (NOT NULL)
++ *
++ * The path is the one the task's mount namespace shows. In a user namespace
++ * of its own any program may mount its file over /usr/bin/chatty, and
++ * services would take it for Messages by its label. So outside the initial
++ * user namespace a path names no profile, whether the task is unconfined or
++ * a rule of its profile (px, pix, pux) sends it to the profile of the path:
++ * an unconfined task stays unconfined, a confined one gets what its rule
++ * says for a program without a profile. A task cannot come back from a user
++ * namespace, nor enter a mount namespace that belongs to one without
++ * entering both, so this one check covers what it does later.
++ *
++ * Returns: label or NULL if no match found
++ */
++static struct aa_label *find_attach_by_path(const struct linux_binprm *bprm,
++					    struct aa_ns *ns, const char *name,
++					    const char **info)
++{
++	if (current_user_ns() != &init_user_ns)
++		return NULL;
++
++	return find_attach(bprm, ns, &ns->base.profiles, name, info);
++}
++
+ static const char *next_name(int xtype, const char *name)
+ {
+ 	return NULL;
+@@ -589,8 +618,7 @@ static struct aa_label *x_to_label(struct aa_profile *profile,
+ 					  name, info);
+ 		else
+ 			/* released by caller */
+-			new = find_attach(bprm, ns, &ns->base.profiles,
+-					  name, info);
++			new = find_attach_by_path(bprm, ns, name, info);
+ 		*lookupname = name;
+ 		break;
+ 	}
+@@ -653,8 +681,7 @@ static struct aa_label *profile_transition(struct aa_profile *profile,
+ 	}
+ 
+ 	if (profile_unconfined(profile)) {
+-		new = find_attach(bprm, profile->ns,
+-				  &profile->ns->base.profiles, name, &info);
++		new = find_attach_by_path(bprm, profile->ns, name, &info);
+ 		if (new) {
+ 			AA_DEBUG("unconfined attached to new label");
+ 			return new;
+@@ -1316,12 +1343,16 @@ static int change_profile_perms_wrapper(const char *op, const char *name,
+ 	return error;
+ }
+ 
+-/* systemd's range of regular (human) users, see aa_change_profile() */
++/*
++ * systemd's range of regular (human) users, and the ids above it a person can
++ * take on: those /etc/subuid gives the user (newuidmap in a user namespace,
++ * or a setuid file from there), see aa_change_profile()
++ */
+ static bool aa_regular_user(kuid_t kuid)
+ {
+ 	uid_t uid = from_kuid(&init_user_ns, kuid);
+ 
+-	return uid >= 1000 && uid <= 60000;
++	return (uid >= 1000 && uid <= 60000) || uid_is_login_or_app(kuid);
+ }
+ 
+ /**
+@@ -1389,7 +1420,8 @@ int aa_change_profile(const char *fqname, int flags)
+ 	 * SMS without asking, which Wayland clients get privileged globals)
+ 	 * could be fooled by any program a person runs. So an unconfined
+ 	 * task of a regular user (uid 1000-60000, systemd's range for
+-	 * people) may no longer choose, unless it has CAP_MAC_ADMIN.
++	 * people, or an id of a user namespace of theirs) may no longer
++	 * choose, unless it has CAP_MAC_ADMIN.
+ 	 * System accounts keep choosing: systemd enters AppArmorProfile=
+ 	 * after it has switched to the service's User=, without
+ 	 * capabilities. Confined tasks keep following the change_profile
+-- 
+2.56.1
+

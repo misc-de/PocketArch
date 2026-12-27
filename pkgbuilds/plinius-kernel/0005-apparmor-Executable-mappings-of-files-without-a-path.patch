@@ -1,0 +1,71 @@
+From db5c23646643b55c0640553764bbe856faa7be33 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 03:03:37 +0100
+Subject: [PATCH] apparmor: Executable mappings of files without a path
+
+AppArmor checks what a program maps as code by the file's path, and lets a
+file without one through: a memfd or shared memory of the kernel's own
+tmpfs mount. The phone's services know some programs by their label, whose
+rules keep out executable mappings from every place a person can write to.
+Put into a memfd, the same library got past them:
+LD_PRELOAD=/proc/self/fd/N ran any code under any such label.
+
+Such a mapping, by mmap() or a later mprotect(), is now checked against the
+profile's file rules under one fixed name, "/memfd:". A profile that allows
+executable mappings everywhere ("file,") keeps them, Android's in Waydroid
+among them, whose runtime maps its compiled code this way. Unconfined
+programs, and anonymous memory, are as before.
+---
+ security/apparmor/file.c | 29 +++++++++++++++++++++++++++++
+ 1 file changed, 29 insertions(+)
+
+diff --git a/security/apparmor/file.c b/security/apparmor/file.c
+index 866272cf9..dc387ae8f 100644
+--- a/security/apparmor/file.c
++++ b/security/apparmor/file.c
+@@ -587,6 +587,32 @@ static int __file_sock_perm(const char *op, struct aa_label *label,
+ 	return error;
+ }
+ 
++/*
++ * What the rules call a regular file that has no path: a memfd or shared memory of
++ * the kernel's own mount of tmpfs. Whoever made it chose its name, so all have one.
++ */
++#define AA_NO_PATH_NAME "/memfd:"
++
++/*
++ * Reading and writing such a file is not mediated, but an executable mapping is
++ * code: without a check, a program could put its own under any label with
++ * LD_PRELOAD=/proc/self/fd/N, past the rules that keep out files of others.
++ */
++static int __file_no_path_perm(const char *op, struct aa_label *label,
++			       struct file *file)
++{
++	struct aa_profile *profile;
++	struct aa_perms perms = {};
++	struct path_cond cond = {
++		.uid = i_uid_into_mnt(file_mnt_user_ns(file), file_inode(file)),
++		.mode = file_inode(file)->i_mode
++	};
++
++	return fn_for_each_confined(label, profile,
++			__aa_path_perm(op, profile, AA_NO_PATH_NAME,
++				       AA_EXEC_MMAP, &cond, 0, &perms));
++}
++
+ /**
+  * aa_file_perm - do permission revalidation check & audit for @file
+  * @op: operation being checked
+@@ -639,6 +665,9 @@ int aa_file_perm(const char *op, struct aa_label *label, struct file *file,
+ 	else if (S_ISSOCK(file_inode(file)->i_mode))
+ 		error = __file_sock_perm(op, label, flabel, file, request,
+ 					 denied);
++	else if (file->f_path.mnt && (request & AA_EXEC_MMAP) &&
++		 S_ISREG(file_inode(file)->i_mode))
++		error = __file_no_path_perm(op, label, file);
+ 	aa_put_label(flabel);
+ 
+ done:
+-- 
+2.56.1
+

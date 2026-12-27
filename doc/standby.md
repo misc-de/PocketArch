@@ -19,7 +19,7 @@ one is active.
 | `plinius-mce` | `pocketarch-mce` | the display, charger and battery state as Sailfish's MCE (`com.nokia.mce`) for ofono; Wi-Fi suspend mode |
 | `plinius-novt`, `plinius-btsuspend` | `plinius-kernel` (and `plinius-kmod` for UT's kernel) | kernel modules: no VT switch on suspend, no Bluetooth host suspend |
 | `VT_CONSOLE` off | `ctwo-kernel` | no VT switch on suspend on the Edge 50 Ultra |
-| patch 0003, vhci without suspend notifier | `ctwo-kernel` | no Bluetooth host suspend on the Edge 50 Ultra |
+| patch 0008, vhci without suspend notifier | `ctwo-kernel` | no Bluetooth host suspend on the Edge 50 Ultra |
 | patch 0013 of the embedded wlroots | `pocketarch-phoc` | the outputs stay over a session pause |
 | patch 0003 | `ofono-binder-plugin` | the modem reports only registration failures while the display is off |
 | `plinius-alarm-wake` | `pocketarch-gnome-clocks` | tells `plinius-suspend` when an alarm of GNOME Clocks rings |
@@ -99,7 +99,7 @@ The service runs in a sandbox with only `CAP_DAC_OVERRIDE` (the files in `/sys/p
   puts a kprobe on the entry of `hci_suspend_notifier` and returns `NOTIFY_DONE` at once, for
   suspend and resume. `/sys/module/plinius_btsuspend/parameters/skipped` counts the skipped
   calls. The links stay up, as on Android. The Edge 50 Ultra's kernel is built from source, so
-  patch 0003 of `ctwo-kernel` sets `HCI_QUIRK_NO_SUSPEND_NOTIFIER` on every vhci device and the
+  patch 0008 of `ctwo-kernel` sets `HCI_QUIRK_NO_SUSPEND_NOTIFIER` on every vhci device and the
   notifier is never registered. Without it a connected headset dropped every ten seconds while
   the display was off: the disconnect kept Qualcomm's Bluetooth UART busy (wakeup sources
   `hal_bluetooth_lock` and `qcom,qup_uart`), the suspend was refused, and the headset connected

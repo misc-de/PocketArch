@@ -173,7 +173,7 @@ asks for the user's PIN. lpac gets the GSMA CI roots and the system's CAs, so it
 - The upstream unit allows only `AF_BLUETOOTH`; the package adds `AF_UNIX` for `sd_notify` and
   `CAP_NET_ADMIN` for the power-on retry.
 - **Standby.** The Bluetooth core's suspend notifier is skipped by the `plinius-btsuspend` module
-  on the Plinius and never registered for vhci on the Edge 50 Ultra (patch 0003 of `ctwo-kernel`;
+  on the Plinius and never registered for vhci on the Edge 50 Ultra (patch 0008 of `ctwo-kernel`;
   [standby.md](standby.md#what-else-has-to-be-in-place)).
 - **Voice over SCO** never crosses HCI on this chip: it reaches the application processor as the ALSA
   device BTCVSD, and only the audio HAL codes it. Headset microphones and calls therefore go through
@@ -557,7 +557,7 @@ switch to the user system at boot; `halium-powershare.rc` of `ctwo-device` hands
 |---|---|---|---|
 | Power | `mtk-pmic-keys` | `KEY_POWER` | Phosh; logind only for a long press (`HandlePowerKeyLongPress=poweroff`) |
 | Volume down / up | `mtk-pmic-keys` / `gpio-keys` | `KEY_VOLUMEDOWN` / `KEY_VOLUMEUP` | Phosh |
-| Assistant button | `gpio-keys` | `KEY_ASSISTANT` | `pocketarch-assist`: short, double and long press, actions set in Settings > Assistant Button |
+| Assistant button | `gpio-keys` | `KEY_ASSISTANT` | `pocketarch-assist`: short, double and long press, actions set in Settings > Assistant Button. Programs of the session may read the node but not write to it (`72-plinius-input-session.rules`): what is written to it counts as a key press for everyone |
 | Hall sensor (flip cover) | `gpio-keys` | `KEY_F2` → `KEY_MACRO1` | `61-plinius-keys.hwdb` (no app sees it, phoc does not wake); `pocketarch-assist` blanks or wakes the screen |
 
 There is no notification LED.
@@ -640,7 +640,7 @@ quick setting and Settings > USB choose:
 |---|---|
 | none | charging only, the gadget is unbound |
 | File Sharing (`mtp`) | the home folder over MTP, `umtprd` on FunctionFS (`umtp-responder`) |
-| Network (`ncm`) | NCM with a fixed address for the phone and DHCP for the computer (`40-plinius-usb.network`); no RNDIS |
+| Network (`ncm`) | NCM with a fixed address for the phone and DHCP for the computer (`40-plinius-usb.network`); IPv4 only: the phone takes no Router Advertisement from the other end, which could otherwise lead its IPv6 traffic over the cable; no RNDIS |
 | Internet (`gateway`) | NCM plus NAT through the phone's connection, dnsmasq as DNS |
 | Webcam (`webcam`) | UVC with MJPEG; `plinius-usb-webcam` in the session streams the chosen camera into it |
 

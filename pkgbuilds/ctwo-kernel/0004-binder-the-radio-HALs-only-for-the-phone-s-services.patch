@@ -1,0 +1,108 @@
+From ecfb75f8962a734994135dc6b38b2d25a7b86e9f Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 02:10:33 +0100
+Subject: [PATCH] binder: the radio HALs only for the phone's services
+
+The radio and IMS HALs of the Android container (both vendors run them as
+AID_RADIO) carry out an SMS or a call for whoever sends the transaction,
+and the binder devices are open to every process, as on Android, where
+SELinux decides. Any program of a person could so pass the question
+ofono2mm asks for an SMS or a call.
+
+A transaction from a login account, one of its subordinate ids or an
+Android app id to a process with that id is now refused with
+BR_FAILED_REPLY. The sender counts by the credentials its binder device
+was opened with. Left open is Qualcomm's IQcRilAudio, which hands
+audio-hal-bridge in the person's session the parameters of a call; without
+them a call is silent. Waydroid's own devices (anbox-*) are left out: its
+phone process has the same id and serves the apps there.
+
+No type changes, and no exported function.
+---
+ drivers/android/binder.c | 63 ++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 63 insertions(+)
+
+diff --git a/drivers/android/binder.c b/drivers/android/binder.c
+index c10326700..7552a0d9d 100644
+--- a/drivers/android/binder.c
++++ b/drivers/android/binder.c
+@@ -3206,6 +3206,61 @@ static void binder_set_txn_from_error(struct binder_transaction *t, int id,
+ 	binder_thread_dec_tmpref(from);
+ }
+ 
++/* AID_RADIO, which the radio and IMS HALs of the Android container run as */
++#define BINDER_RADIO_UID	KUIDT_INIT(1001)
++/* LAST_CALL_TRANSACTION: codes above are libbinder's own (dump, shell, ping) */
++#define BINDER_LAST_CALL	0x00ffffff
++/* An AIDL call starts with strict mode policy, work source, header, name length */
++#define BINDER_AIDL_NAME_OFFSET	(4 * sizeof(u32))
++
++/**
++ * binder_radio_denied() - whether a transaction to the radio HALs is refused
++ * @proc:	sending process
++ * @target_proc:	receiving process
++ * @t:		transaction, its data already in the target's buffer
++ *
++ * The HALs that send SMS and place calls do not ask who calls them, and SELinux,
++ * which decides that on Android, decides nothing here. Programs of a person and
++ * Android apps may not call them; oFono and the phone's other services may.
++ * Checked for every transaction, as a handle can be passed on, and by the
++ * credentials the binder device was opened with.
++ *
++ * One package stays open: the audio bridge runs in the person's session and gets
++ * the parameters of a call for the audio HAL from Qualcomm's IQcRilAudio. Its name
++ * is read from the target's buffer, which the sender cannot change any more, and
++ * libbinder there refuses a call whose name is not the called object's own.
++ *
++ * The anbox-* devices are Waydroid's: its phone process has the same id, and apps
++ * talk to it.
++ */
++static bool binder_radio_denied(struct binder_proc *proc,
++				struct binder_proc *target_proc,
++				struct binder_transaction *t)
++{
++	static const char allowed[] = "vendor.qti.hardware.radio.am.I";
++	const struct cred *from = proc->cred, *to = target_proc->cred;
++	__le16 name[sizeof(allowed) - 1];
++	int i;
++
++	if (!uid_is_login_or_app(from->uid) && !uid_is_login_or_app(from->euid))
++		return false;
++	if (!uid_eq(to->uid, BINDER_RADIO_UID) &&
++	    !uid_eq(to->euid, BINDER_RADIO_UID))
++		return false;
++	if (!strncmp(proc->context->name, "anbox-", 6))
++		return false;
++
++	if (!t->code || t->code > BINDER_LAST_CALL ||
++	    t->buffer->data_size < BINDER_AIDL_NAME_OFFSET + sizeof(name) ||
++	    binder_alloc_copy_from_buffer(&target_proc->alloc, name, t->buffer,
++					  BINDER_AIDL_NAME_OFFSET, sizeof(name)))
++		return true;
++	for (i = 0; i < ARRAY_SIZE(name); i++)
++		if (le16_to_cpu(name[i]) != allowed[i])
++			return true;
++	return false;
++}
++
+ static void binder_transaction(struct binder_proc *proc,
+ 			       struct binder_thread *thread,
+ 			       struct binder_transaction_data *tr, int reply,
+@@ -3918,6 +3973,14 @@ static void binder_transaction(struct binder_proc *proc,
+ 		return_error_line = __LINE__;
+ 		goto err_copy_data_failed;
+ 	}
++	if (!reply && binder_radio_denied(proc, target_proc, t)) {
++		binder_txn_error("%d:%d no access to the radio HAL\n",
++			thread->pid, proc->pid);
++		return_error = BR_FAILED_REPLY;
++		return_error_param = -EPERM;
++		return_error_line = __LINE__;
++		goto err_copy_data_failed;
++	}
+ 	if (t->buffer->oneway_spam_suspect)
+ 		tcomplete->type = BINDER_WORK_TRANSACTION_ONEWAY_SPAM_SUSPECT;
+ 	else
+-- 
+2.56.1
+

@@ -90,6 +90,13 @@
 # net (0001), so struct net is what the vendor modules were built against, without nf_tables; the
 # helpers that read it are compiled only with nf_tables, which the vendor modules never had. Only
 # CAP_NET_ADMIN of the initial user namespace reaches nf_tables and nft_compat (0002).
+# 6.1.196-6, patches 0003-0004 (no CVE, doc/confinement.md#the-modem-past-ofono): the way to the
+# modem for the phone's services only (test_release_kernel_modem_access.py runs them). Patch 0005
+# (doc/confinement.md#labels): executable mappings of a memfd are checked as "/memfd:"
+# (test_release_kernel_apparmor_memfd.py runs it). Patch 0006 (same page): no label by path in a user
+# namespace (test_release_kernel_apparmor_userns.py runs it).
+# Patch 0007 (same page): a person's program chooses no profile through one in complain mode either
+# (test_release_kernel_apparmor_complain.py runs it).
 #
 # 6.1.194: sk_buff keeps vlan_present (the vendor modules have the old VLAN helpers compiled in)
 # and GRO compares the protocol on that check (CVE-2026-143201); l2cap_conn_del() cancels the
@@ -991,10 +998,12 @@ def test_apparmor_unconfined_regular_user_cannot_choose_a_profile(trees):
     src = (new / "security/apparmor/domain.c").read_text()
     helper = function(src, "aa_regular_user")
     assert "from_kuid(&init_user_ns, kuid)" in helper
-    assert "return uid >= 1000 && uid <= 60000;" in helper
+    assert "return (uid >= 1000 && uid <= 60000) || uid_is_login_or_app(kuid);" in helper
     body = function(src, "aa_change_profile")
-    guard = body.index("if (unconfined(label) && !(flags & AA_CHANGE_TEST) &&\n"
-                       "\t    aa_regular_user(current_uid()) && !capable(CAP_MAC_ADMIN)) {")
+    person = body.index("person = !(flags & AA_CHANGE_TEST) && aa_regular_user(current_uid()) &&\n"
+                        "\t\t !capable(CAP_MAC_ADMIN);\n")
+    guard = body.index("if (person && unconfined(label)) {")
+    assert person < guard
     refusal = body[guard:body.index("}", guard)]
     assert "error = -EPERM;" in refusal and "goto audit;" in refusal
     # After the request is known (the audit names it), before the name is parsed or a null

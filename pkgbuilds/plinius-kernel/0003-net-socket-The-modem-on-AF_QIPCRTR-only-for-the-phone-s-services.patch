@@ -1,0 +1,141 @@
+From 42543ec875175f1813d091a4d32d1d3b28a0d8d7 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 03:02:50 +0100
+Subject: [PATCH] net: socket: The modem on AF_QIPCRTR only for the phone's
+ services
+
+On a Qualcomm phone the modem's services (SMS, voice, USSD, SIM, network)
+are QMI services on QRTR. The vendor's qrtr module asks for no permission
+to open a client, and SELinux, which keeps apps away from it on Android,
+decides nothing here, so any program of a person could send an SMS or
+place a call past the question ofono2mm asks for it.
+
+Sending to the modem's node, and connecting to it, is now refused with
+EACCES to login accounts, to the subordinate ids they get for user
+namespaces and to Android's app ids. Services keep it: those of the
+Android container (ids below 10000), system accounts and DynamicUser=
+services, and the kernel's own sockets.
+
+The socket itself and every other node stay open: the vendor's audio HAL
+runs in the person's session (audio-hal-bridge) and asks the protection
+domain mapper on this node and the audio DSP over QRTR before it starts;
+without them the phone has no sound.
+
+The check sits where every send passes, sendmmsg(), write(), splice() and
+io_uring included, as the module is the vendor's; no type changes. A
+kernel without QRTR has no such family either way.
+---
+ include/linux/uidgid.h | 15 +++++++++++++
+ net/socket.c           | 50 +++++++++++++++++++++++++++++++++++++++---
+ 2 files changed, 62 insertions(+), 3 deletions(-)
+
+diff --git a/include/linux/uidgid.h b/include/linux/uidgid.h
+index b0542cd11..5068e2cc3 100644
+--- a/include/linux/uidgid.h
++++ b/include/linux/uidgid.h
+@@ -118,6 +118,21 @@ static inline bool gid_valid(kgid_t gid)
+ 	return __kgid_val(gid) != (gid_t) -1;
+ }
+ 
++/*
++ * Whether uid belongs to a person or an app, as opposed to a service of the
++ * phone: login accounts (32011 is the first user's), the ids /etc/subuid hands
++ * to user namespaces (from 100000) and Android's apps (10000-19999). Not the
++ * system accounts, nor the ids of Android's services, which all lie below 10000,
++ * nor systemd's DynamicUser= services (61184-65519) and nobody (65534).
++ * The kuid counts: a user namespace of a person's own changes nothing about it.
++ */
++static inline bool uid_is_login_or_app(kuid_t uid)
++{
++	uid_t val = __kuid_val(uid);
++
++	return val >= 10000 && (val < 61184 || val > 65535);
++}
++
+ #ifdef CONFIG_USER_NS
+ 
+ extern kuid_t make_kuid(struct user_namespace *from, uid_t uid);
+diff --git a/net/socket.c b/net/socket.c
+index 03261d789..725eb1efe 100644
+--- a/net/socket.c
++++ b/net/socket.c
+@@ -106,6 +106,7 @@
+ #include <net/busy_poll.h>
+ #include <linux/errqueue.h>
+ #include <linux/ptp_clock_kernel.h>
++#include <linux/qrtr.h>
+ 
+ #ifdef CONFIG_NET_RX_BUSY_POLL
+ unsigned int sysctl_net_busy_read __read_mostly;
+@@ -707,15 +708,53 @@ void __sock_tx_timestamp(__u16 tsflags, __u8 *tx_flags)
+ }
+ EXPORT_SYMBOL(__sock_tx_timestamp);
+ 
++/* The modem's node on QRTR; the DSPs and the phone itself have others */
++#define QRTR_NODE_MODEM		0
++
++/**
++ * sock_qrtr_denied - whether a program may not send to the modem over QRTR
++ * @sock: the sending socket
++ * @address: where to, in kernel memory; NULL for the address it is connected to
++ * @addrlen: its length
++ *
++ * QRTR carries QMI, the modem's own interface: its services send SMS, place calls
++ * and answer about the SIM for whoever asks. The protocol comes as a vendor module
++ * that asks for no permission, and SELinux, which keeps apps away from it on
++ * Android, decides nothing here. Services of the phone, in the Android container
++ * and outside, use it under ids of their own.
++ *
++ * Only the modem is closed to people and apps: the audio HAL in the person's
++ * session finds the audio DSP's services through QRTR. The kernel's own sockets
++ * have no file; its drivers send in whatever task runs.
++ */
++static bool sock_qrtr_denied(struct socket *sock, const void *address,
++			     int addrlen)
++{
++	const struct sockaddr_qrtr *addr = address;
++
++	if (likely(sock->ops->family != PF_QIPCRTR) || !sock->file)
++		return false;
++	if (!addr || addrlen < (int)sizeof(*addr) ||
++	    addr->sq_node != QRTR_NODE_MODEM)
++		return false;
++	return uid_is_login_or_app(current_uid()) ||
++	       uid_is_login_or_app(current_euid());
++}
++
+ INDIRECT_CALLABLE_DECLARE(int inet_sendmsg(struct socket *, struct msghdr *,
+ 					   size_t));
+ INDIRECT_CALLABLE_DECLARE(int inet6_sendmsg(struct socket *, struct msghdr *,
+ 					    size_t));
+ static inline int sock_sendmsg_nosec(struct socket *sock, struct msghdr *msg)
+ {
+-	int ret = INDIRECT_CALL_INET(sock->ops->sendmsg, inet6_sendmsg,
+-				     inet_sendmsg, sock, msg,
+-				     msg_data_left(msg));
++	int ret;
++
++	if (sock_qrtr_denied(sock, msg->msg_name, msg->msg_namelen))
++		return -EACCES;
++
++	ret = INDIRECT_CALL_INET(sock->ops->sendmsg, inet6_sendmsg,
++				 inet_sendmsg, sock, msg,
++				 msg_data_left(msg));
+ 	BUG_ON(ret == -EIOCBQUEUED);
+ 	return ret;
+ }
+@@ -1998,6 +2037,11 @@ int __sys_connect_file(struct file *file, struct sockaddr_storage *address,
+ 	if (err)
+ 		goto out;
+ 
++	/* A connected socket sends without naming the address again */
++	err = -EACCES;
++	if (sock_qrtr_denied(sock, address, addrlen))
++		goto out;
++
+ 	err = sock->ops->connect(sock, (struct sockaddr *)address, addrlen,
+ 				 sock->file->f_flags | file_flags);
+ out:
+-- 
+2.56.1
+

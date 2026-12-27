@@ -22,6 +22,15 @@
 # can be built (doc/security.md#nf_tables)
 # 0002: nf_tables and nft_compat answer only to CAP_NET_ADMIN of the initial user namespace: a
 # program does not reach them from an unprivileged user namespace of its own
+# 0003: login accounts and apps send nothing to a Qualcomm modem over QRTR; this phone has no QRTR,
+# the check costs one comparison per message (doc/confinement.md#the-modem-past-ofono)
+# 0004: no binder transaction from login accounts and apps to the radio and IMS HALs
+# 0005: AppArmor checks executable mappings of files without a path (memfd), so that the labels keep
+# out code of others that comes this way (doc/confinement.md#labels)
+# 0006: AppArmor gives no label by path in a user namespace, where any program can mount its file
+# over a trusted one, and no choice of a profile to the ids /etc/subuid gives a person (same page)
+# 0007: a person's program chooses no profile through one in complain mode either, whose change_profile
+# rules would only be logged (same page)
 #
 # Built as a cross build in the x86_64 chroot (tools/build.sh, "plinius-build: cross" above):
 # under qemu-user the kernel would take many hours.
@@ -39,7 +48,7 @@
 pkgname=plinius-kernel
 _kcommit=322b8e2e4073d0e3109c6b5bda09d5eaef10cf44
 pkgver=6.1.196
-pkgrel=5
+pkgrel=6
 _krelease=$pkgver-plinius$pkgrel
 pkgdesc="Kernel for Volla Phone Plinius: Halium kernel on android14-6.1 with the prebuilt MediaTek modules' interface"
 arch=(aarch64)
@@ -67,7 +76,12 @@ source=("plinius-kernel-$_kcommit.tar.gz::$url/archive/$_kcommit.tar.gz"
         plinius-novt.c
         plinius-btsuspend.c
         0001-netfilter-nf_tables-Keep-the-generation-cursor-out-o.patch
-        0002-netfilter-nfnetlink-nf_tables-only-for-CAP_NET_ADMIN.patch)
+        0002-netfilter-nfnetlink-nf_tables-only-for-CAP_NET_ADMIN.patch
+        0003-net-socket-The-modem-on-AF_QIPCRTR-only-for-the-phone-s-services.patch
+        0004-binder-the-radio-HALs-only-for-the-phone-s-services.patch
+        0005-apparmor-Executable-mappings-of-files-without-a-path.patch
+        0006-apparmor-No-label-by-path-in-a-user-namespace.patch
+        0007-apparmor-No-choice-of-a-profile-through-one-in-complain-mode.patch)
 sha256sums=('122df0ca31de82f065f41f1a0e30661c1100c68f10bb7e46ae9719c90f4ae92f'
             '00d3c30120119f4440872f67bbc4a0bf3b09183836808c1550dfad6dedda19b2'
             'df1e4652b80fd5c4704a64eea6294c7530d8e21ab99426740095d5c7fed028b4'
@@ -84,7 +98,12 @@ sha256sums=('122df0ca31de82f065f41f1a0e30661c1100c68f10bb7e46ae9719c90f4ae92f'
             '1e635c7d3c6cf779377eca7e08b674dc057960d8d40a2a261375a0950dfcc49f'
             '858d2953ab665e1c0a820e2a4aac8b3deb168304ce1feddd1b0fbcd846ec9289'
             'f34074e9e83978f3681651e5a1f0c61f7990c34baa64a7a9195dd67af93034c3'
-            'badb79900c7e1ced83a60336159563cf03e1b99d40127c0970ad697e7bb74da6')
+            'badb79900c7e1ced83a60336159563cf03e1b99d40127c0970ad697e7bb74da6'
+            '850f677a9902fe3ceceb668d82d9d99b4aad661c35bee896d1bb097508259b26'
+            '9ef21d77e0e37d3abbdbca075bcefd2f3e6e4bcd6066401a61229c77d6010805'
+            '2694128d47b83296016780e9aa17be302697c889159abeb1041bbd2d849eedef'
+            'eab80b1ae7852d9b86384ab18c6aba19a5a205778d6ce0d970e101973b2ff355'
+            'ff99b16cf14daee36b370a1b73cf2c89bdc36d08c62bfe15dd6eb03b361821d3')
 
 _make() {
 	make -C "$srcdir/plinius-kernel-$_kcommit" O="$srcdir/obj" ARCH=arm64 LLVM=1 \

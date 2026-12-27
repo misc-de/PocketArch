@@ -1,0 +1,115 @@
+From ef4cdfcd7dc04c442892968556bedfcd51211eea Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 05:30:00 +0100
+Subject: [PATCH] apparmor: No choice of a profile through one in complain mode
+
+A program a person runs may choose no profile: its label would no longer
+tell which program it is, and services trust labels. The check looked at
+unconfined tasks alone, and a confined one follows the change_profile rules
+of its profile. In complain mode those are only logged. obexd and mmsd have
+such profiles, attached to their paths: started with LD_PRELOAD they run
+anybody's code, which then wrote "changeprofile plinius.chatty" to
+/proc/self/attr/current, or named the label for its next exec.
+
+For a regular user's task the change_profile rules now hold in complain mode
+as well. An SSH session whose profile only logs can still drop its label,
+which a rule allows. A name without a profile, for which complain mode makes
+up a learning profile, is refused like any other. Root, system accounts and
+everything else in complain mode are as before.
+---
+ security/apparmor/domain.c | 42 ++++++++++++++++++++++++--------------
+ 1 file changed, 27 insertions(+), 15 deletions(-)
+
+diff --git a/security/apparmor/domain.c b/security/apparmor/domain.c
+index 3f00fa1..d40d482 100644
+--- a/security/apparmor/domain.c
++++ b/security/apparmor/domain.c
+@@ -1324,23 +1324,31 @@ fail:
+ }
+ 
+ 
++/*
++ * @person: the task is a regular user's, see aa_change_profile(): what the
++ *	rules do not allow stays refused although complain mode lets it pass
++ */
+ static int change_profile_perms_wrapper(const char *op, const char *name,
+ 					struct aa_profile *profile,
+ 					struct aa_label *target, bool stack,
+-					u32 request, struct aa_perms *perms)
++					u32 request, struct aa_perms *perms,
++					bool person)
+ {
+ 	const char *info = NULL;
+-	int error = 0;
++	int error, audited;
+ 
++	error = change_profile_perms(profile, target, stack, request,
++				     profile->file.start, perms);
+ 	if (!error)
+-		error = change_profile_perms(profile, target, stack, request,
+-					     profile->file.start, perms);
+-	if (error)
+-		error = aa_audit_file(profile, perms, op, request, name,
+-				      NULL, target, GLOBAL_ROOT_UID, info,
+-				      error);
++		return 0;
+ 
+-	return error;
++	if (person && COMPLAIN_MODE(profile))
++		info = "regular user, refused in complain mode too";
++	/* in complain mode the audit turns the refusal into 0 */
++	audited = aa_audit_file(profile, perms, op, request, name, NULL,
++				target, GLOBAL_ROOT_UID, info, error);
++
++	return person ? error : audited;
+ }
+ 
+ /*
+@@ -1380,6 +1388,7 @@ int aa_change_profile(const char *fqname, int flags)
+ 	int error = 0;
+ 	char *op;
+ 	u32 request;
++	bool person;
+ 
+ 	label = aa_get_current_label();
+ 
+@@ -1424,11 +1433,14 @@ int aa_change_profile(const char *fqname, int flags)
+ 	 * choose, unless it has CAP_MAC_ADMIN.
+ 	 * System accounts keep choosing: systemd enters AppArmorProfile=
+ 	 * after it has switched to the service's User=, without
+-	 * capabilities. Confined tasks keep following the change_profile
+-	 * rules of their profile. Queries (AA_CHANGE_TEST) stay allowed.
++	 * capabilities. Confined tasks follow the change_profile rules of
++	 * their profile, those of a regular user in complain mode too: such
++	 * a profile keeps no code out, so any program a person runs could
++	 * take its way to every label. Queries (AA_CHANGE_TEST) stay allowed.
+ 	 */
+-	if (unconfined(label) && !(flags & AA_CHANGE_TEST) &&
+-	    aa_regular_user(current_uid()) && !capable(CAP_MAC_ADMIN)) {
++	person = !(flags & AA_CHANGE_TEST) && aa_regular_user(current_uid()) &&
++		 !capable(CAP_MAC_ADMIN);
++	if (person && unconfined(label)) {
+ 		info = "unconfined regular user";
+ 		error = -EPERM;
+ 		goto audit;
+@@ -1450,7 +1462,7 @@ int aa_change_profile(const char *fqname, int flags)
+ 		 * TODO: fixme using labels_profile is not right - do profile
+ 		 * per complain profile
+ 		 */
+-		if ((flags & AA_CHANGE_TEST) ||
++		if (person || (flags & AA_CHANGE_TEST) ||
+ 		    !COMPLAIN_MODE(labels_profile(label)))
+ 			goto audit;
+ 		/* released below */
+@@ -1476,7 +1488,7 @@ int aa_change_profile(const char *fqname, int flags)
+ 	error = fn_for_each_in_ns(label, profile,
+ 			change_profile_perms_wrapper(op, auditname,
+ 						     profile, target, stack,
+-						     request, &perms));
++						     request, &perms, person));
+ 	if (error)
+ 		/* auditing done in change_profile_perms_wrapper */
+ 		goto out;
+-- 
+2.56.1
+
