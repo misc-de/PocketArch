@@ -3982,8 +3982,16 @@ msgstr "Które urządzenia mogą je odczytać"
 msgid "Which Bluetooth devices may read them"
 msgstr "Które urządzenia Bluetooth mogą je odczytywać"
 
-msgid "Devices switched on here may read your contacts over Bluetooth, a car for example to show who is calling. A device that is not listed asks first. Changes apply when the device connects again."
-msgstr "Urządzenia włączone tutaj mogą odczytywać Twoje kontakty przez Bluetooth, na przykład samochód, aby pokazać, kto dzwoni. Urządzenie spoza listy najpierw pyta. Zmiany obowiązują po ponownym połączeniu urządzenia."
+msgid "Devices switched on here may read your contacts over Bluetooth, a car for example to show who is calling. A new device asks first. Changes apply when the device connects again."
+msgstr "Urządzenia włączone tutaj mogą odczytywać Twoje kontakty przez Bluetooth, na przykład samochód, aby pokazać, kto dzwoni. Nowe urządzenie najpierw pyta. Zmiany obowiązują po ponownym połączeniu urządzenia."
+
+#, c-format
+msgid "Share Contacts with “%s”?"
+msgstr "Udostępnić kontakty urządzeniu „%s”?"
+
+#, c-format
+msgid "“%s” can then show who is calling and call your contacts. You can change this under Contacts."
+msgstr "„%s” będzie pokazywać, kto dzwoni, i dzwonić do Twoich kontaktów. Możesz to zmienić w „Kontakty”."
 
 msgid "No device has asked for the contacts yet"
 msgstr "Żadne urządzenie nie poprosiło jeszcze o kontakty"

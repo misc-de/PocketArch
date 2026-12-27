@@ -13,7 +13,8 @@
 #   plinius-pbap-ask --init       first start after the update: every device that is paired
 #                                 already is allowed, so a car keeps its phone book
 #   plinius-pbap-ask <address>    a device not decided yet asked for the contacts: ask the user
-#                                 in a notification and keep the answer
+#                                 in a notification and keep the answer. It lights the screen
+#                                 and stays until it is answered, here or in GNOME Settings
 #
 # obexd starts it and does not wait for it; the device is refused meanwhile and gets the
 # contacts at its next try once the user allowed it.
@@ -26,8 +27,8 @@ import time
 from gi.repository import Gio, GLib
 
 ADDRESS = re.compile(r'^[0-9A-F]{2}(:[0-9A-F]{2}){5}$')
-# How long a question stays open; obexd asks again after 10 minutes at the soonest
-ANSWER_TIMEOUT_S = 600
+NOTIFICATIONS = 'org.freedesktop.Notifications'
+NOTIFICATIONS_PATH = '/org/freedesktop/Notifications'
 
 TEXTS = {
     'en': ('Share contacts with “{name}”?',
@@ -140,6 +141,13 @@ def ask(address):
         pass
     summary, body, allow, deny = texts()
     bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+    # One question per device: obexd starts this again every 10 minutes while the device tries
+    # and the last question may still be open. 1: the name is ours; 4: do not queue for it
+    unique = 'eu.pocketarch.PbapAsk.d' + address.replace(':', '')
+    if bus.call_sync('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus',
+                     'RequestName', GLib.Variant('(su)', (unique, 4)), GLib.VariantType('(u)'),
+                     Gio.DBusCallFlags.NONE, 5000).unpack()[0] != 1:
+        return 0
     loop = GLib.MainLoop()
     state = {'id': None, 'answer': None}
 
@@ -149,34 +157,49 @@ def ask(address):
             return
         if signal == 'ActionInvoked':
             state['answer'] = args[1]
+        else:
+            state['id'] = None
         loop.quit()
 
-    bus.signal_subscribe('org.freedesktop.Notifications', 'org.freedesktop.Notifications', None,
-                         '/org/freedesktop/Notifications', None, Gio.DBusSignalFlags.NONE,
-                         on_signal)
-    hints = {'urgency': GLib.Variant('y', 1), 'resident': GLib.Variant('b', True),
+    def on_shell_gone(*_args):
+        # The question went with the shell: asked again at the device's next try
+        state['id'] = None
+        loop.quit()
+
+    def on_store_changed(*_args):
+        if decided(load(), address):
+            loop.quit()
+
+    bus.signal_subscribe(NOTIFICATIONS, NOTIFICATIONS, None, NOTIFICATIONS_PATH, None,
+                         Gio.DBusSignalFlags.NONE, on_signal)
+    # Critical: the screen comes on and the notification does not leave by itself. A car asks
+    # from the pocket, a normal one was never seen
+    hints = {'urgency': GLib.Variant('y', 2), 'resident': GLib.Variant('b', True),
              'category': GLib.Variant('s', 'device'),
              'desktop-entry': GLib.Variant('s', 'gnome-bluetooth-panel')}
-    reply = bus.call_sync('org.freedesktop.Notifications', '/org/freedesktop/Notifications',
-                          'org.freedesktop.Notifications', 'Notify',
+    reply = bus.call_sync(NOTIFICATIONS, NOTIFICATIONS_PATH, NOTIFICATIONS, 'Notify',
                           GLib.Variant('(susssasa{sv}i)', (
                               'Bluetooth', 0, 'bluetooth-active-symbolic',
                               summary.format(name=name), body.format(name=name),
                               ['allow', allow, 'deny', deny], hints, 0)),
                           GLib.VariantType('(u)'), Gio.DBusCallFlags.NONE, 10000)
     state['id'] = reply.unpack()[0]
-    GLib.timeout_add_seconds(ANSWER_TIMEOUT_S, loop.quit)
-    loop.run()
+    bus.signal_subscribe('org.freedesktop.DBus', 'org.freedesktop.DBus', 'NameOwnerChanged',
+                         '/org/freedesktop/DBus', NOTIFICATIONS, Gio.DBusSignalFlags.NONE,
+                         on_shell_gone)
+    # Answered in GNOME Settings meanwhile (its dialog after pairing, or the page Contacts)
+    monitor = Gio.File.new_for_path(store_path()).monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, None)
+    monitor.connect('changed', on_store_changed)
+    if not decided(load(), address):
+        loop.run()
+    if state['id'] is not None:
+        try:
+            bus.call_sync(NOTIFICATIONS, NOTIFICATIONS_PATH, NOTIFICATIONS, 'CloseNotification',
+                          GLib.Variant('(u)', (state['id'],)), None, Gio.DBusCallFlags.NONE, 2000)
+        except GLib.Error:
+            pass
     if state['answer'] not in ('allow', 'deny'):
         # Closed without an answer: asked again at the device's next try
-        if state['answer'] is None:
-            try:
-                bus.call_sync('org.freedesktop.Notifications', '/org/freedesktop/Notifications',
-                              'org.freedesktop.Notifications', 'CloseNotification',
-                              GLib.Variant('(u)', (state['id'],)), None, Gio.DBusCallFlags.NONE,
-                              2000)
-            except GLib.Error:
-                pass
         return 0
     kf = load()
     kf.set_boolean('devices', address, state['answer'] == 'allow')

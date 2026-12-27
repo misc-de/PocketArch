@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-bluez-obex
 pkgver=5.88
-pkgrel=10
+pkgrel=11
 pkgdesc="Object Exchange daemon for sharing content, with the phone book from evolution-data-server"
 arch=(aarch64 x86_64)
 url="http://www.bluez.org/"
@@ -33,7 +33,7 @@ sha256sums=('SKIP'
             '6b2fb3797756be0293fa05305883bef7154d5104a2d60e825fca3a1722a78cad'
             'a06bb1d987f7d18e57faa338162e1c9f367119b76532b6990b273f0b51f3e63a'
             '37675e80b7a2eb30d1e5972253954717dcc4aa73ae9a7aa05c8a06135488be64'
-            'ad8cadb7f2e08b86e16ac287c8848b3b8d21ebd4ba49ffdcf393f8bf602c67fe'
+            'dd582d4ec47f9e2fa051b78936713037e1fa0cfab564f2e21d2aa0bbbb1e054c'
             '773b3a14da0c6c1bd9d72c9a3215cc354313acb6882336d973ce7e471a2f4c3d')
 
 prepare() {

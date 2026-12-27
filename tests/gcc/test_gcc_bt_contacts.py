@@ -2,7 +2,8 @@
 # shows only with pocketarch-bluez-obex' plinius-pbap-ask (in the program's root), its page lists the
 # devices of $XDG_DATA_HOME/plinius/bluetooth-contacts named after BlueZ' devices (a fake
 # org.bluez ObjectManager on the private system bus), and each switch writes its single entry
-# into the file as it is at that moment.
+# into the file as it is at that moment. Paired devices not decided yet are listed switched off. While
+# the panel is open, a car that has just been paired gets the question in a dialog.
 
 import re
 import stat
@@ -19,7 +20,7 @@ OM_XML = f"""<node><interface name="{OM}">
  <method name="GetManagedObjects"><arg type="a{{oa{{sa{{sv}}}}}}" name="objects" direction="out"/></method>
 </interface></node>"""
 DESCRIPTION = ("Devices switched on here may read your contacts over Bluetooth, a car for example "
-               "to show who is calling. A device that is not listed asks first. Changes apply "
+               "to show who is calling. A new device asks first. Changes apply "
                "when the device connects again.")
 EMPTY = "No device has asked for the contacts yet"
 
@@ -364,3 +365,141 @@ def test_after_a_change_that_could_not_be_kept_the_next_one_is_kept(program, gcc
     assert device_rows(r.dump("kept")) == [("AA:BB:CC:DD:EE:01", None, False)]
     assert "AA:BB:CC:DD:EE:01=false" in f.read_text()
     assert len(r.warnings()) == 1
+
+
+# --- Paired devices not decided yet --------------------------------------------------------------
+
+CAR = "AA:BB:CC:DD:EE:01"
+CAR_PATH = "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_01"
+DEVICE = "org.bluez.Device1"
+DEVICE_XML = f"""<node><interface name="{DEVICE}">
+ <property name="Address" type="s" access="read"/><property name="Alias" type="s" access="read"/>
+ <property name="Class" type="u" access="read"/><property name="Paired" type="b" access="read"/>
+ <property name="UUIDs" type="as" access="read"/><property name="Connected" type="b" access="read"/>
+</interface></node>"""
+HANDS_FREE = "0000111e-0000-1000-8000-00805f9b34fb"
+PBAP_CLIENT = "0000112e-0000-1000-8000-00805f9b34fb"
+AUDIO_SINK = "0000110b-0000-1000-8000-00805f9b34fb"
+# Class of Device: audio/video with the minor class hands-free, car audio, headphones; a computer
+HANDS_FREE_CLASS, CAR_CLASS, HEADPHONES_CLASS, LAPTOP_CLASS = 0x240408, 0x240420, 0x240418, 0x10C
+
+
+def managed(*devices):
+    """GetManagedObjects' answer for (address, alias, class, paired, uuids)."""
+    return "({" + ", ".join(
+        f"objectpath '/org/bluez/hci0/dev_{i}': {{'{DEVICE}': {{'Address': <'{a}'>, 'Alias': <'{n}'>, "
+        f"'Class': <uint32 {c}>, 'Paired': <{str(p).lower()}>, 'UUIDs': <@as {u!r}>}}}}"
+        for i, (a, n, c, p, u) in enumerate(devices)) + "},)"
+
+
+def test_paired_devices_not_decided_yet_are_listed_switched_off(program, gcc_world, obex):
+    f = write_store(gcc_world, "[devices]\nAA:00:00:00:00:01=true\n")
+    bluez(gcc_world, reply=managed(
+        ("AA:00:00:00:00:01", "Allowed Car", CAR_CLASS, True, [HANDS_FREE]),
+        ("AA:00:00:00:00:02", "New Car", CAR_CLASS, True, []),
+        ("AA:00:00:00:00:03", "Car Kit", HEADPHONES_CLASS, True, [HANDS_FREE]),
+        ("AA:00:00:00:00:04", "Laptop", LAPTOP_CLASS, True, [PBAP_CLIENT]),
+        ("AA:00:00:00:00:05", "Speaker", HEADPHONES_CLASS, True, [AUDIO_SINK]),
+        ("AA:00:00:00:00:06", "Other Car", CAR_CLASS, False, [HANDS_FREE])))
+    r = gcc_world.run(program, [*OPEN, dump("page"), set_active(True, type="AdwSwitchRow", text="New Car"),
+                                settle()])
+    assert device_rows(r.dump("page")) == [("Allowed Car", "AA:00:00:00:00:01", True),
+                                           ("Car Kit", "AA:00:00:00:00:03", False),
+                                           ("Laptop", "AA:00:00:00:00:04", False),
+                                           ("New Car", "AA:00:00:00:00:02", False)]
+    # Only the one switched on is decided now
+    assert set(f.read_text().split()) == {"[devices]", "AA:00:00:00:00:01=true", "AA:00:00:00:00:02=true"}
+    assert not r.warnings()
+
+
+# --- The question after pairing ------------------------------------------------------------------
+
+def car(world, alias="My Car", cls=HANDS_FREE_CLASS, uuids=()):
+    """A device BlueZ has found, not paired yet; the steps that pair it."""
+    world.service("system", BLUEZ, CAR_PATH, DEVICE_XML, properties={
+        "Address": f"'{CAR}'", "Alias": f"'{alias}'", "Class": f"uint32 {cls}", "Paired": "false",
+        "UUIDs": f"@as {list(uuids)!r}", "Connected": "false"})
+    ctl = world.control()
+    return lambda prop="Paired", value="true": ctl.set_property(CAR_PATH, DEVICE, prop, value)
+
+
+ASKED = wait_for(type="AdwAlertDialog")
+
+
+@pytest.mark.parametrize("cls", [HANDS_FREE_CLASS, CAR_CLASS])
+@pytest.mark.parametrize("answer, kept", [("Allow", "true"), ("Don't Allow", "false")])
+def test_a_car_just_paired_gets_the_question(program, gcc_world, obex, cls, answer, kept):
+    change = car(gcc_world, cls=cls)
+    r = gcc_world.run(program, [settle(), change(), ASKED, dump("asked"),
+                                click(type="GtkButton", text=answer), settle(), dump("after")])
+    alert = r.dump("asked").one(type="AdwAlertDialog")
+    assert alert["text"] == "Share Contacts with “My Car”?"
+    assert alert["subtitle"].startswith("“My Car” can then show who is calling")
+    assert store(gcc_world).read_text() == f"[devices]\n{CAR}={kept}\n"
+    assert stat.S_IMODE(store(gcc_world).stat().st_mode) == 0o600
+    assert not r.dump("after").has(type="AdwAlertDialog")
+    assert not r.warnings()
+
+
+def test_the_question_closed_decides_nothing(program, gcc_world, obex):
+    change = car(gcc_world)
+    r = gcc_world.run(program, [settle(), change(), ASKED, {"op": "close_dialog"},
+                                wait_for(type="AdwAlertDialog", gone=True)])
+    assert not store(gcc_world).exists()
+    assert not r.warnings()
+
+
+def test_a_device_whose_services_say_it_later_is_asked_once(program, gcc_world, obex):
+    change = car(gcc_world, alias="", cls=LAPTOP_CLASS)
+    uuids = f"['{PBAP_CLIENT}']"
+    r = gcc_world.run(program, [settle(), change(), settle(200), dump("paired"), change("UUIDs", uuids), ASKED,
+                                dump("asked"), {"op": "close_dialog"},
+                                wait_for(type="AdwAlertDialog", gone=True),
+                                change("UUIDs", uuids), settle(200), dump("again")])
+    assert not r.dump("paired").has(type="AdwAlertDialog")
+    # Without a name: the address
+    assert r.dump("asked").one(type="AdwAlertDialog")["text"] == f"Share Contacts with “{CAR}”?"
+    assert not r.dump("again").has(type="AdwAlertDialog")
+
+
+@pytest.mark.parametrize("why", ["headphones", "decided", "connected", "unpaired", "gone"])
+def test_no_question(program, gcc_world, obex, why):
+    change = car(gcc_world, cls=HEADPHONES_CLASS if why in ("headphones", "unpaired") else CAR_CLASS,
+                 uuids=[HANDS_FREE])
+    steps = [change()]
+    if why == "decided":
+        write_store(gcc_world, f"[devices]\n{CAR}=false\n")
+    elif why == "connected":  # paired long ago
+        steps = [change("Connected"), change("UUIDs", f"['{PBAP_CLIENT}']")]
+    elif why == "unpaired":
+        steps += [change("Paired", "false"), change("UUIDs", f"['{PBAP_CLIENT}']")]
+    elif why == "gone":  # BlueZ says so of a device it no longer has
+        path = "/org/bluez/hci0/dev_gone"
+        steps = [gcc_world.control().emit_raw(path, "org.freedesktop.DBus.Properties", "PropertiesChanged",
+                                              f"('{DEVICE}', {{'Paired': <true>}}, @as [])")]
+    r = gcc_world.run(program, [settle(), *steps, settle(300), dump("panel")])
+    assert not r.dump("panel").has(type="AdwAlertDialog")
+    assert not r.warnings()
+
+
+def test_a_signal_of_another_shape_is_ignored(program, gcc_world, obex):
+    car(gcc_world)
+    odd = gcc_world.control().emit_raw(CAR_PATH, "org.freedesktop.DBus.Properties", "PropertiesChanged",
+                                       f"('{DEVICE}',)")
+    r = gcc_world.run(program, [settle(), odd, settle(200), dump("panel")])
+    assert not r.dump("panel").has(type="AdwAlertDialog")
+    assert not r.warnings()
+
+
+def test_without_pocketarch_bluez_obex_no_question(program, gcc_world):
+    change = car(gcc_world)
+    r = gcc_world.run(program, [settle(), change(), settle(200), dump("panel")])
+    assert not r.dump("panel").has(type="AdwAlertDialog")
+
+
+def test_an_answer_that_cannot_be_kept_is_said(program, gcc_world, obex):
+    f = write_store(gcc_world, "[devices\n")
+    change = car(gcc_world)
+    r = gcc_world.run(program, [settle(), change(), ASKED, click(type="GtkButton", text="Allow"), settle()])
+    assert f.read_text() == "[devices\n"
+    assert first_warning(r.stderr).startswith(f"Could not keep the contacts permission of {CAR}: ")

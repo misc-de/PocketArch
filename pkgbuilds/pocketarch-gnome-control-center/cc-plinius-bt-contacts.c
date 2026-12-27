@@ -12,10 +12,13 @@
  *   AA:BB:CC:DD:EE:FF=true      allowed
  *   11:22:33:44:55:66=false     refused
  *
- * A device not listed there is refused, and plinius-pbap-ask asks the user in a notification;
- * the answer goes into the same file. This page shows the file and changes single entries: it
- * reads the file again before each change, so an answer given meanwhile is kept. obexd reads
- * the file at each connection, so a change applies when the device connects next.
+ * While the Bluetooth panel is open, a car or hands-free set that has just been paired gets the
+ * question in a dialog, so the answer is there before it asks for the phone book. A device not
+ * listed in the file is refused, and plinius-pbap-ask asks the user in a notification; the
+ * answer goes into the same file. The page shows the file, and switched off the paired devices
+ * not decided yet that could ask. It changes single entries: it reads the file again before each
+ * change, so an answer given meanwhile is kept. obexd reads the file at each connection, so a
+ * change applies when the device connects next.
  *
  * The names come from BlueZ (Device1.Alias); a device BlueZ no longer knows shows its address.
  * Nothing of this shows without pocketarch-bluez-obex. Our own strings use the gettext domain
@@ -40,6 +43,10 @@
 /* Installed by pocketarch-bluez-obex together with the obexd that reads the file */
 #define PBAP_ASK "/usr/lib/bluetooth/plinius-pbap-ask"
 #define GROUP "devices"
+
+/* The profiles of a device that shows calls: Hands-Free, and the phone book's reading side */
+#define UUID_HANDS_FREE "0000111e-0000-1000-8000-00805f9b34fb"
+#define UUID_PBAP_CLIENT "0000112e-0000-1000-8000-00805f9b34fb"
 
 static char *
 store_path (void)
@@ -88,11 +95,49 @@ store_set (const char *address, gboolean allowed, GError **error)
     return g_file_set_contents_full (path, data, length, G_FILE_SET_CONTENTS_CONSISTENT, 0600, error);
 }
 
+/* Whether obexd finds a decision on ADDRESS in the file */
+static gboolean
+store_decided (const char *address)
+{
+    g_autofree char *path = store_path ();
+    g_autoptr(GKeyFile) kf = g_key_file_new ();
+    g_autoptr(GError) error = NULL;
+
+    if (!g_key_file_load_from_file (kf, path, G_KEY_FILE_NONE, NULL))
+        return FALSE;
+    g_key_file_get_boolean (kf, GROUP, address, &error);
+    return error == NULL;
+}
+
+/* DEVICE: the properties of a Device1 */
+static gboolean
+device_has_uuid (GVariant *device, const char *uuid)
+{
+    g_autofree const char **uuids = NULL;
+
+    return g_variant_lookup (device, "UUIDs", "^a&s", &uuids) && g_strv_contains (uuids, uuid);
+}
+
+/* A car or a hands-free set by its class (audio/video: hands-free, car audio), or a device that
+ * says it reads phone books. Headphones have Hands-Free as well, but another class */
+static gboolean
+device_reads_contacts (GVariant *device)
+{
+    guint32 class = 0;
+
+    if (device_has_uuid (device, UUID_PBAP_CLIENT))
+        return TRUE;
+    g_variant_lookup (device, "Class", "u", &class);
+    return ((class >> 8) & 0x1f) == 4 && (((class >> 2) & 0x3f) == 2 || ((class >> 2) & 0x3f) == 8);
+}
+
 typedef struct {
     AdwPreferencesGroup *group;
     GPtrArray *rows;
     /* address -> alias, from BlueZ */
     GHashTable *names;
+    /* The addresses of paired devices that could ask, from BlueZ */
+    GHashTable *candidates;
 } Page;
 
 static void
@@ -100,6 +145,7 @@ page_free (Page *page)
 {
     g_clear_pointer (&page->rows, g_ptr_array_unref);
     g_clear_pointer (&page->names, g_hash_table_unref);
+    g_clear_pointer (&page->candidates, g_hash_table_unref);
     g_free (page);
 }
 
@@ -123,6 +169,18 @@ entry_compare (gconstpointer a, gconstpointer b)
     const Entry *x = *(Entry **) a, *y = *(Entry **) b;
 
     return g_utf8_collate (x->name, y->name);
+}
+
+static void
+add_entry (Page *page, GPtrArray *entries, const char *address, gboolean allowed)
+{
+    const char *name = g_hash_table_lookup (page->names, address);
+    Entry *entry = g_new0 (Entry, 1);
+
+    entry->address = g_strdup (address);
+    entry->name = g_strdup (name && *name ? name : address);
+    entry->allowed = allowed;
+    g_ptr_array_add (entries, entry);
 }
 
 static void switch_changed (AdwSwitchRow *row, GParamSpec *pspec, gpointer data);
@@ -162,6 +220,8 @@ page_fill (Page *page)
     g_autoptr(GKeyFile) kf = g_key_file_new ();
     g_auto(GStrv) keys = NULL;
     g_autoptr(GPtrArray) entries = g_ptr_array_new_with_free_func ((GDestroyNotify) entry_free);
+    GHashTableIter candidates;
+    gpointer candidate;
 
     for (guint i = 0; i < page->rows->len; i++)
         adw_preferences_group_remove (page->group, g_ptr_array_index (page->rows, i));
@@ -172,18 +232,17 @@ page_fill (Page *page)
     for (guint i = 0; keys && keys[i]; i++) {
         g_autoptr(GError) error = NULL;
         gboolean allowed = g_key_file_get_boolean (kf, GROUP, keys[i], &error);
-        const char *name = page->names ? g_hash_table_lookup (page->names, keys[i]) : NULL;
-        Entry *entry;
 
         /* obexd takes only these; anything else would be a switch that does nothing */
         if (error || !valid_address (keys[i]))
             continue;
-        entry = g_new0 (Entry, 1);
-        entry->address = g_strdup (keys[i]);
-        entry->name = g_strdup (name && *name ? name : keys[i]);
-        entry->allowed = allowed;
-        g_ptr_array_add (entries, entry);
+        add_entry (page, entries, keys[i], allowed);
+        g_hash_table_remove (page->candidates, keys[i]);
     }
+    /* Not decided yet: obexd refuses them until they are switched on or the question is answered */
+    g_hash_table_iter_init (&candidates, page->candidates);
+    while (g_hash_table_iter_next (&candidates, &candidate, NULL))
+        add_entry (page, entries, candidate, FALSE);
     g_ptr_array_sort (entries, entry_compare);
 
     for (guint i = 0; i < entries->len; i++) {
@@ -228,11 +287,16 @@ names_received (GObject *source, GAsyncResult *result, gpointer data)
         while (g_variant_iter_loop (objects, "{&o@a{sa{sv}}}", NULL, &interfaces)) {
             g_autoptr(GVariant) device = g_variant_lookup_value (interfaces, "org.bluez.Device1", G_VARIANT_TYPE_VARDICT);
             const char *address = NULL, *alias = NULL;
+            gboolean paired = FALSE;
 
-            if (device && g_variant_lookup (device, "Address", "&s", &address) &&
-                g_variant_lookup (device, "Alias", "&s", &alias) &&
-                !g_hash_table_contains (page->names, address))
+            if (!device || !g_variant_lookup (device, "Address", "&s", &address))
+                continue;
+            if (g_variant_lookup (device, "Alias", "&s", &alias) && !g_hash_table_contains (page->names, address))
                 g_hash_table_insert (page->names, g_strdup (address), g_strdup (alias));
+            /* Headphones too: some car kits have their class */
+            if (g_variant_lookup (device, "Paired", "b", &paired) && paired && valid_address (address) &&
+                (device_reads_contacts (device) || device_has_uuid (device, UUID_HANDS_FREE)))
+                g_hash_table_add (page->candidates, g_strdup (address));
         }
     }
     page_fill (page);
@@ -246,6 +310,7 @@ page_showing (AdwNavigationPage *navigation_page, gpointer data)
     g_autoptr(GDBusConnection) bus = g_bus_get_sync (G_BUS_TYPE_SYSTEM, NULL, NULL);
 
     /* A notification may have been answered since the page was last shown */
+    g_hash_table_remove_all (page->candidates);
     if (bus == NULL) {
         page_fill (page);
         return;
@@ -268,12 +333,13 @@ contacts_page_new (void)
     page->group = group;
     page->rows = g_ptr_array_new ();
     page->names = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_free);
+    page->candidates = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
     g_object_set_data_full (G_OBJECT (group), "plinius-page", page, (GDestroyNotify) page_free);
 
     adw_preferences_group_set_title (group, P_("Devices"));
     adw_preferences_group_set_description (
         group, P_("Devices switched on here may read your contacts over Bluetooth, a car for example to show who is "
-                  "calling. A device that is not listed asks first. Changes apply when the device connects again."));
+                  "calling. A new device asks first. Changes apply when the device connects again."));
     adw_preferences_page_add (ADW_PREFERENCES_PAGE (prefs), group);
     adw_toolbar_view_add_top_bar (ADW_TOOLBAR_VIEW (toolbar), adw_header_bar_new ());
     adw_toolbar_view_set_content (ADW_TOOLBAR_VIEW (toolbar), prefs);
@@ -306,6 +372,133 @@ cc_plinius_bt_contacts_row_new (CcPanel *panel, gboolean on_privacy)
     return row;
 }
 
+/* The question right after pairing */
+typedef struct {
+    CcPanel *panel;
+    GDBusConnection *bus;
+    guint subscription;
+    GCancellable *cancellable;
+    /* Object paths of the devices paired since the panel opened that were not asked about yet */
+    GHashTable *fresh;
+} Watch;
+
+static void
+watch_free (Watch *watch)
+{
+    g_cancellable_cancel (watch->cancellable);
+    g_dbus_connection_signal_unsubscribe (watch->bus, watch->subscription);
+    g_object_unref (watch->cancellable);
+    g_object_unref (watch->bus);
+    g_hash_table_unref (watch->fresh);
+    g_free (watch);
+}
+
+static void
+question_answered (GObject *source, GAsyncResult *result, gpointer data)
+{
+    g_autofree char *address = data;
+    const char *response = adw_alert_dialog_choose_finish (ADW_ALERT_DIALOG (source), result);
+    g_autoptr(GError) error = NULL;
+
+    /* Closed without an answer: plinius-pbap-ask asks when the device wants the contacts */
+    if (g_str_equal (response, "close"))
+        return;
+    if (!store_set (address, g_str_equal (response, "allow"), &error))
+        g_warning ("Could not keep the contacts permission of %s: %s", address, error->message);
+}
+
+static void
+ask_contacts (CcPanel *panel, const char *address, const char *name)
+{
+    g_autofree char *heading = g_strdup_printf (P_("Share Contacts with “%s”?"), name);
+    g_autofree char *body = g_strdup_printf (
+        P_("“%s” can then show who is calling and call your contacts. You can change this under Contacts."), name);
+    AdwAlertDialog *dialog = ADW_ALERT_DIALOG (adw_alert_dialog_new (heading, body));
+
+    adw_alert_dialog_add_responses (dialog, "deny", P_("Don't Allow"), "allow", P_("Allow"), NULL);
+    adw_alert_dialog_set_response_appearance (dialog, "allow", ADW_RESPONSE_SUGGESTED);
+    adw_alert_dialog_choose (dialog, GTK_WIDGET (panel), NULL, question_answered, g_strdup (address));
+}
+
+typedef struct {
+    Watch *watch;
+    char *path;
+} Check;
+
+static void
+paired_device_received (GObject *source, GAsyncResult *result, gpointer data)
+{
+    Check *check = data;
+    Watch *watch = check->watch;
+    g_autofree char *path = check->path;
+    g_autoptr(GError) error = NULL;
+    g_autoptr(GVariant) reply = g_dbus_connection_call_finish (G_DBUS_CONNECTION (source), result, &error);
+    g_autoptr(GVariant) device = NULL;
+    const char *address = NULL, *alias = NULL;
+
+    g_free (check);
+    /* Cancelled: the panel is gone, and the watch with it. Another error: the device is */
+    if (reply == NULL)
+        return;
+    device = g_variant_get_child_value (reply, 0);
+    /* Not (yet) known as one that reads contacts: its services may still come */
+    if (!device_reads_contacts (device) || !g_variant_lookup (device, "Address", "&s", &address) ||
+        !valid_address (address) || !g_hash_table_remove (watch->fresh, path))
+        return;
+    if (store_decided (address))
+        return;
+    g_variant_lookup (device, "Alias", "&s", &alias);
+    ask_contacts (watch->panel, address, alias && *alias ? alias : address);
+}
+
+static void
+device_changed (GDBusConnection *bus, const char *sender, const char *path, const char *interface, const char *signal,
+                GVariant *parameters, gpointer data)
+{
+    Watch *watch = data;
+    g_autoptr(GVariant) changed = NULL;
+    g_autoptr(GVariant) uuids = NULL;
+    gboolean paired = FALSE, has_paired;
+    Check *check;
+
+    if (!g_variant_is_of_type (parameters, G_VARIANT_TYPE ("(sa{sv}as)")))
+        return;
+    changed = g_variant_get_child_value (parameters, 1);
+    has_paired = g_variant_lookup (changed, "Paired", "b", &paired);
+    uuids = g_variant_lookup_value (changed, "UUIDs", NULL);
+    if (has_paired && paired)
+        g_hash_table_add (watch->fresh, g_strdup (path));
+    else if (has_paired)
+        g_hash_table_remove (watch->fresh, path);
+    if ((!has_paired && !uuids) || !g_hash_table_contains (watch->fresh, path))
+        return;
+    check = g_new0 (Check, 1);
+    check->watch = watch;
+    check->path = g_strdup (path);
+    g_dbus_connection_call (bus, "org.bluez", path, "org.freedesktop.DBus.Properties", "GetAll",
+                            g_variant_new ("(s)", "org.bluez.Device1"), G_VARIANT_TYPE ("(a{sv})"),
+                            G_DBUS_CALL_FLAGS_NONE, 5000, watch->cancellable, paired_device_received, check);
+}
+
+static void
+watch_pairing (CcPanel *panel)
+{
+    g_autoptr(GDBusConnection) bus = g_bus_get_sync (G_BUS_TYPE_SYSTEM, NULL, NULL);
+    Watch *watch;
+
+    if (bus == NULL)
+        return;
+    watch = g_new0 (Watch, 1);
+    watch->panel = panel;
+    watch->bus = g_steal_pointer (&bus);
+    watch->cancellable = g_cancellable_new ();
+    watch->fresh = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+    watch->subscription = g_dbus_connection_signal_subscribe (
+        watch->bus, "org.bluez", "org.freedesktop.DBus.Properties", "PropertiesChanged", NULL, "org.bluez.Device1",
+        G_DBUS_SIGNAL_FLAGS_NONE, device_changed, watch, NULL);
+    g_object_set_data_full (G_OBJECT (panel), "plinius-contacts-watch", watch, (GDestroyNotify) watch_free);
+}
+
 /* Below the header bar, so that they show also with Bluetooth off: Contacts and Share Audio
  * (cc-plinius-auracast.c), each only with its package */
 void
@@ -315,6 +508,8 @@ cc_plinius_bt_contacts_add (CcPanel *panel, AdwToolbarView *toolbar)
 
     row = cc_plinius_bt_contacts_row_new (panel, FALSE);
     share = cc_plinius_auracast_row_new (panel);
+    if (row != NULL)
+        watch_pairing (panel);
     if (row == NULL && share == NULL)
         return;
     list = gtk_list_box_new ();

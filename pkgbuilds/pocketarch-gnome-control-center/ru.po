@@ -3982,8 +3982,16 @@ msgstr "Какие устройства могут их читать"
 msgid "Which Bluetooth devices may read them"
 msgstr "Каким Bluetooth-устройствам разрешено их читать"
 
-msgid "Devices switched on here may read your contacts over Bluetooth, a car for example to show who is calling. A device that is not listed asks first. Changes apply when the device connects again."
-msgstr "Включённые здесь устройства могут читать ваши контакты по Bluetooth, например автомобиль, чтобы показывать, кто звонит. Устройство, которого нет в списке, сначала спрашивает. Изменения вступают в силу при следующем подключении устройства."
+msgid "Devices switched on here may read your contacts over Bluetooth, a car for example to show who is calling. A new device asks first. Changes apply when the device connects again."
+msgstr "Включённые здесь устройства могут читать ваши контакты по Bluetooth, например автомобиль, чтобы показывать, кто звонит. Новое устройство сначала спрашивает. Изменения вступают в силу при следующем подключении устройства."
+
+#, c-format
+msgid "Share Contacts with “%s”?"
+msgstr "Поделиться контактами с «%s»?"
+
+#, c-format
+msgid "“%s” can then show who is calling and call your contacts. You can change this under Contacts."
+msgstr "«%s» сможет показывать, кто звонит, и звонить вашим контактам. Это можно изменить в разделе «Контакты»."
 
 msgid "No device has asked for the contacts yet"
 msgstr "Ни одно устройство ещё не запрашивало контакты"

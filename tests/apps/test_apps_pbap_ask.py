@@ -115,35 +115,66 @@ def test_init_waits_for_bluetoothd_and_gives_up(mod, store, monkeypatch):
 class FakeBus:
     def __init__(self, mod, answer):
         self.mod, self.answer, self.calls, self.handler = mod, answer, [], None
+        self.shell_gone, self.name_reply = None, 1
 
     def signal_subscribe(self, sender, iface, member, path, arg0, flags, callback):
-        self.handler = callback
+        if member == "NameOwnerChanged":
+            assert arg0 == "org.freedesktop.Notifications"
+            self.shell_gone = callback
+        else:
+            self.handler = callback
 
     def call_sync(self, name, path, iface, method, params, reply_type, flags, timeout):
         self.calls.append((method, params.unpack() if params is not None else None))
         if method == "Notify":
             return self.mod.GLib.Variant("(u)", (42,))
+        if method == "RequestName":
+            return self.mod.GLib.Variant("(u)", (self.name_reply,))
         return None
+
+    def notify(self):
+        """The arguments of the one Notify."""
+        (args,) = [args for method, args in self.calls if method == "Notify"]
+        return args
+
+    def closed(self):
+        return [args for method, args in self.calls if method == "CloseNotification"]
 
 
 @pytest.fixture
 def notification(mod, store, monkeypatch):
     """The session bus with a notification server that answers `answer` to notification 42."""
-    setup = {"answer": None, "bus": None, "devices": [(CAR, "My Car", True)]}
+    setup = {"answer": "allow", "bus": None, "devices": [(CAR, "My Car", True)], "name_reply": 1}
     monkeypatch.setattr(mod, "bluez_devices", lambda: setup["devices"])
 
     class Gio:
         BusType = mod.Gio.BusType
         DBusSignalFlags = mod.Gio.DBusSignalFlags
         DBusCallFlags = mod.Gio.DBusCallFlags
+        FileMonitorFlags = mod.Gio.FileMonitorFlags
+
+        class File:
+            @staticmethod
+            def new_for_path(path):
+                assert path == str(store)
+                return Gio.File()
+
+            def monitor_file(self, flags, cancellable):
+                return self
+
+            def connect(self, signal, callback):
+                setup["store_changed"] = callback
 
         @staticmethod
         def bus_get_sync(bus_type):
             assert bus_type == mod.Gio.BusType.SESSION
             setup["bus"] = FakeBus(mod, setup["answer"])
+            setup["bus"].name_reply = setup["name_reply"]
             return setup["bus"]
 
     class MainLoop:
+        quits = 0
+
         def run(self):
             bus, answer = setup["bus"], setup["answer"]
             V = mod.GLib.Variant
@@ -151,17 +182,28 @@ def notification(mod, store, monkeypatch):
             bus.handler(None, None, None, None, "ActionInvoked", V("(us)", (7, "allow")))
             if answer == "closed":
                 bus.handler(None, None, None, None, "NotificationClosed", V("(uu)", (42, 2)))
-            elif answer is not None:
+            elif answer == "shell gone":
+                bus.shell_gone()
+            elif answer == "settings":
+                setup["store_changed"]()
+                assert self.quits == 0  # the file changed, but not about this device
+                kf = mod.load()
+                kf.set_boolean("devices", CAR, False)
+                mod.save(kf)
+                setup["store_changed"]()
+            else:
                 bus.handler(None, None, None, None, "ActionInvoked", V("(us)", (42, answer)))
 
+            # The question ends only through one of these, never by itself
+            assert self.quits == 1
+
         def quit(self):
-            pass
+            self.quits += 1
 
     real_glib = mod.GLib
     proxy = type("GLibProxy", (), {
         "__getattr__": lambda self, name: getattr(real_glib, name),
         "MainLoop": MainLoop,
-        "timeout_add_seconds": staticmethod(lambda seconds, function: setup.setdefault("timeout", seconds)),
     })()
     monkeypatch.setattr(mod, "Gio", Gio)
     monkeypatch.setattr(mod, "GLib", proxy)
@@ -173,25 +215,50 @@ def test_answer_is_kept(mod, notification, answer, expected):
     notification["answer"] = answer
     assert mod.ask(CAR) == 0
     assert allowed(mod, CAR) is expected
-    method, (app, _id, _icon, summary, body, actions, hints, _t) = notification["bus"].calls[0]
-    assert method == "Notify"
+    app, _id, _icon, summary, body, actions, hints, timeout = notification["bus"].notify()
     assert "My Car" in summary and "My Car" in body
     assert actions[0::2] == ["allow", "deny"]
-    assert notification["timeout"] == mod.ANSWER_TIMEOUT_S
+    # Critical lights the screen (mobi.phosh.shell.notifications wakeup-screen-urgency), and it
+    # stays until it is answered
+    assert hints["urgency"] == 2 and timeout == 0
+    # Answered: it goes, although it is resident
+    assert notification["bus"].closed() == [(42,)]
 
 
-@pytest.mark.parametrize("answer", ["closed", "default"])
-def test_closed_without_answer_decides_nothing(mod, notification, store, answer):
+@pytest.mark.parametrize("answer, closed", [("closed", []), ("default", [(42,)]), ("shell gone", [])])
+def test_closed_without_answer_decides_nothing(mod, notification, store, answer, closed):
     notification["answer"] = answer
     assert mod.ask(CAR) == 0
     assert allowed(mod, CAR) is None
+    assert notification["bus"].closed() == closed
 
 
-def test_timeout_withdraws_the_question(mod, notification, store):
-    notification["answer"] = None  # nobody answers until the timeout
+def test_an_answer_in_settings_withdraws_the_question(mod, notification, store):
+    notification["answer"] = "settings"
     assert mod.ask(CAR) == 0
-    assert allowed(mod, CAR) is None
-    assert notification["bus"].calls[-1] == ("CloseNotification", (42,))
+    assert allowed(mod, CAR) is False
+    assert notification["bus"].closed() == [(42,)]
+
+
+def test_an_answer_while_the_question_goes_out_withdraws_it(mod, notification, store, monkeypatch):
+    real_call = FakeBus.call_sync
+
+    def call_sync(self, name, path, iface, method, *args):
+        if method == "Notify":
+            store.parent.mkdir(parents=True)
+            store.write_text(f"[devices]\n{CAR}=true\n")
+        return real_call(self, name, path, iface, method, *args)
+    monkeypatch.setattr(FakeBus, "call_sync", call_sync)
+    notification["answer"] = "deny"  # would be taken if the loop ran
+    assert mod.ask(CAR) == 0
+    assert allowed(mod, CAR) is True
+    assert notification["bus"].closed() == [(42,)]
+
+
+def test_one_question_per_device_at_a_time(mod, notification, store):
+    notification["name_reply"] = 3  # DBUS_REQUEST_NAME_REPLY_EXISTS
+    assert mod.ask(CAR) == 0
+    assert notification["bus"].calls == [("RequestName", ("eu.pocketarch.PbapAsk.dAABBCCDDEEFF", 4))]
 
 
 def test_decided_device_is_not_asked_again(mod, notification, store):
@@ -205,7 +272,7 @@ def test_unknown_device_is_named_by_its_address(mod, notification):
     notification["devices"] = []
     notification["answer"] = "deny"
     mod.ask(CAR)
-    assert CAR in notification["bus"].calls[0][1][3]
+    assert CAR in notification["bus"].notify()[3]
 
 
 def test_answer_keeps_other_entries_and_comments(mod, notification, store):
@@ -274,7 +341,7 @@ def test_ask_names_the_device_among_others(mod, notification):
                                ("22:33:44:55:66:77", "Watch", False)]
     notification["answer"] = "deny"
     mod.ask(CAR)
-    summary = notification["bus"].calls[0][1][3]
+    summary = notification["bus"].notify()[3]
     assert "My Car" in summary and "Headphones" not in summary and "Watch" not in summary
 
 
@@ -284,10 +351,10 @@ def test_ask_without_bluetoothd_names_the_address(mod, notification, monkeypatch
     monkeypatch.setattr(mod, "bluez_devices", unavailable)
     notification["answer"] = "allow"
     assert mod.ask(CAR) == 0
-    assert CAR in notification["bus"].calls[0][1][3] and allowed(mod, CAR) is True
+    assert CAR in notification["bus"].notify()[3] and allowed(mod, CAR) is True
 
 
-def test_timeout_withdraw_failing_is_harmless(mod, notification, store, monkeypatch):
+def test_withdraw_failing_is_harmless(mod, notification, store, monkeypatch):
     real_call = FakeBus.call_sync
 
     def call_sync(self, name, path, iface, method, params, reply_type, flags, timeout):
@@ -296,10 +363,10 @@ def test_timeout_withdraw_failing_is_harmless(mod, notification, store, monkeypa
             raise mod.GLib.Error("notification server gone")
         return result
     monkeypatch.setattr(FakeBus, "call_sync", call_sync)
-    notification["answer"] = None
+    notification["answer"] = "allow"
     assert mod.ask(CAR) == 0
     assert notification["bus"].calls[-1] == ("CloseNotification", (42,))
-    assert allowed(mod, CAR) is None
+    assert allowed(mod, CAR) is True
 
 
 def test_main_init(mod, monkeypatch):
