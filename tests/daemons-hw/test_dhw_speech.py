@@ -2,7 +2,7 @@
 # (voice.json files, the choice per language, the default voice), cutting a text into clauses and
 # sentences as Piper's phonemizer does (with a stand-in phonemizer, and with the host's real
 # espeak-ng), and the service as it runs: Speak/Stop/Prepare over a scripted bus, the queue, the
-# player (pw-cat stub on PATH), Stop mid-speech, the settings, the exit after keep-voice; Piper's
+# player (a stub in pw-cat's place), Stop mid-speech, the settings, the exit after keep-voice; Piper's
 # config (phoneme ids, vowel clusters, inference values). ONNX Runtime is replaced by
 # fakes/onnxruntime_c_api.h. Phonon: its voice folders (several voices on one model, the user's
 # folder), the time stretch and the level of its audio, and the service with a stand-in for
@@ -20,7 +20,7 @@ import sys
 import pytest
 
 from conftest import compile_c
-from dhw_harness import PKG, build_harness, kv, run, sandboxed_source
+from dhw_harness import OWN_ENVIRONMENT, PKG, build_harness, kv, run, sandboxed_source
 
 SRC = PKG / "pocketarch-speech" / "plinius-speechd.c"
 PKGS = ("gio-unix-2.0", "json-glib-1.0", "espeak-ng")
@@ -30,7 +30,9 @@ FLAGS = ("-ldl", "-lpthread")
 def sandbox(d):
     """The service's copy in @d, Phonon's library in d/lib"""
     return sandboxed_source(SRC, d, [("/usr/share/plinius-speech/voices", d / "voices"),
-                                     ('"libptts_ffi.so"', f'"{d}/lib/libptts_ffi.so"')])
+                                     ('"/usr/bin/pw-cat"', f'"{d}/bin/pw-cat"'),
+                                     ('"libptts_ffi.so"', f'"{d}/lib/libptts_ffi.so"')],
+                            allow=OWN_ENVIRONMENT)
 
 # A Piper 1.5 config: markers, some phonemes, a vowel cluster
 PIPER_MAP = {"_": [0], "^": [1], "$": [2], " ": [3], ".": [10], "a": [14], "ɪ": [74], "aɪ": [160],
@@ -85,6 +87,10 @@ def make_phonon(root, folder, language, voices, locale=None, config=True, files=
 UNIT = r"""
 #include <glib.h>
 #include <stdio.h>
+/* The service's own environment has its own tests (test_dhw_own_environment.py): here the stand-ins
+ * take their orders from the environment */
+#include "plinius-own-environment.h"
+#define own_environment(argv) ((void)(argv))
 #define main real_main
 #include "plinius-speechd.c"
 #undef main
@@ -562,6 +568,24 @@ SERVICE = r"""
 
 static void script_loop(GMainLoop *loop);
 #define g_main_loop_run script_loop
+
+/* No descriptor left for the player's socket */
+#include <errno.h>
+#include <sys/socket.h>
+static int no_socket;
+static int wrap_socketpair(int domain, int type, int protocol, int ends[2])
+{
+	if (!no_socket)
+		return socketpair(domain, type, protocol, ends);
+	errno = EMFILE;
+	return -1;
+}
+#define socketpair wrap_socketpair
+
+/* The service's own environment has its own tests (test_dhw_own_environment.py): here the stand-ins
+ * take their orders from the environment */
+#include "plinius-own-environment.h"
+#define own_environment(argv) ((void)(argv))
 #define main real_main
 #include "plinius-speechd.c"
 #undef main
@@ -625,11 +649,11 @@ static void command(const char *a)
 	} else if (!strcmp(w[0], "value")) {
 		fake_ort_value = g_ascii_strtod(w[1], NULL);
 	} else if (!strcmp(w[0], "fail")) {
-		/* fail:env|memory|api|tensor|run|empty */
+		/* fail:env|memory|api|tensor|run|empty|socket */
 		int *flags[] = {&fake_ort_fail_env, &fake_ort_fail_memory, &fake_ort_no_api, &fake_ort_fail_tensor,
-				&fake_ort_fail_run, &fake_ort_empty};
-		const char *names[] = {"env", "memory", "api", "tensor", "run", "empty"};
-		for (int k = 0; k < 6; k++)
+				&fake_ort_fail_run, &fake_ort_empty, &no_socket};
+		const char *names[] = {"env", "memory", "api", "tensor", "run", "empty", "socket"};
+		for (int k = 0; k < 7; k++)
 			if (!strcmp(w[1], names[k]))
 				*flags[k] = 1;
 	} else if (!strcmp(w[0], "heal")) {
@@ -841,8 +865,6 @@ def service_built(tmp_path_factory):
     subprocess.run(["glib-compile-schemas", str(d / "schemas")], check=True)
     (d / "no-schemas").mkdir()
     (d / "bin").mkdir()
-    (d / "bin/pw-cat").write_text(PW_CAT.format(python=sys.executable))
-    (d / "bin/pw-cat").chmod(0o755)
     (d / "fake_neural.c").write_text(FAKE_NEURAL)
     compile_c(d / "fake-neural.so", [d / "fake_neural.c"], flags=["-shared", "-fPIC"], counted=False)
     compile_c(d / "fake-broken.so", [d / "fake_neural.c"], flags=["-shared", "-fPIC", "-DBROKEN"], counted=False)
@@ -869,6 +891,10 @@ def service(service_built):
     (d / "lib").mkdir()
 
     def binary(*args, settings="", schema=True, mode="", lang="de_DE", path=True, libs="good", fail="", **kw):
+        (d / "bin/pw-cat").unlink(missing_ok=True)
+        if path:
+            (d / "bin/pw-cat").write_text(PW_CAT.format(python=sys.executable))
+            (d / "bin/pw-cat").chmod(0o755)
         (d / "lib/libptts_ffi.so").unlink(missing_ok=True)
         if libs != "none":
             shutil.copy(d / f"fake-{'neural' if libs == 'good' else 'broken'}.so", d / "lib/libptts_ffi.so")
@@ -877,8 +903,7 @@ def service(service_built):
                    XDG_DATA_DIRS=str(d / "no-schemas"), GSETTINGS_BACKEND="keyfile",
                    XDG_CONFIG_HOME=str(d / "config"), FAKE_PW_LOG=str(d / "pw.log"),
                    FAKE_PW_MODE=mode, LANGUAGE=lang, XDG_DATA_HOME=str(d / "data"),
-                   FAKE_NEURAL_LOG=str(d / "neural.log"), FAKE_NEURAL_FAIL=fail,
-                   PATH=str(d / "bin") if path else str(d / "no-schemas"))
+                   FAKE_NEURAL_LOG=str(d / "neural.log"), FAKE_NEURAL_FAIL=fail)
         return run(exe, *args, env=env, **kw)
     return d, binary
 
@@ -1051,8 +1076,8 @@ def test_onnx_runtime_does_not_start(service, what):
 def test_model_run_fails(service, what):
     d, binary = service
     out = binary(f"fail:{what}", "start", SPEAK, "wait-idle", "state").stdout
-    # The player gets nothing and ends normally
-    assert "Finished(1, true)" in out
+    # The player gets nothing and ends normally; nothing was heard, and the caller learns it
+    assert "Finished(1, false)" in out
     assert pw_log(d)[1].startswith("samples 0 ")
     assert state(out)["values"] == "0"
 
@@ -1060,7 +1085,7 @@ def test_model_run_fails(service, what):
 def test_espeak_without_the_voice(service):
     d, binary = service
     out = binary("start", "Speak::1.42:('x', {'voice': <'de-noespeak'>})", "wait-idle").stdout
-    assert "Finished(1, true)" in out          # nothing to say
+    assert "Finished(1, false)" in out         # not said: the assistant waits for no answer to it
     assert pw_log(d) == []
 
 
@@ -1070,6 +1095,13 @@ def test_player_fails_or_is_missing(service):
     assert "Finished(1, false)" in out
     out = binary("start", SPEAK, "wait-idle", path=False).stdout
     assert "Finished(1, false)" in out
+
+
+def test_no_socket_for_the_player(service):
+    d, binary = service
+    r = binary("start", "fail:socket", SPEAK, "wait-idle")
+    assert "Finished(1, false)" in r.stdout and "no player: socketpair: " in r.stderr
+    assert pw_log(d) == []
 
 
 def test_nothing_to_say(service):
@@ -1234,8 +1266,8 @@ def test_phonon_that_does_not_load(service):
 def test_engine_run_fails(service):
     d, binary = service
     out = binary("start", SPEAK, "wait-idle", settings=PHONON, fail="speak").stdout
-    # As with Piper: the player gets nothing and ends normally
-    assert "Finished(1, true)" in out
+    # As with Piper: the player gets nothing and ends normally, the text was not said
+    assert "Finished(1, false)" in out
     assert pw_log(d)[1].startswith("samples 0 ")
 
 

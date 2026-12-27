@@ -6,6 +6,7 @@
 
 import contextlib
 import io
+import os
 import random
 import re
 import shutil
@@ -815,6 +816,13 @@ def function(name):
     return m.group(0)
 
 
+def one_line(name):
+    """The same for one written in a single line, or a variable (NAME=)."""
+    m = re.search(rf"^{re.escape(name)}(?:\(\) {{ .* }}|.*)$", SCRIPT.read_text(), re.M)
+    assert m, name
+    return m.group(0)
+
+
 def drop_trial(tmp_path, fake_bin, bootcheck="", **env):
     card = tmp_path / "card"
     (card / "db/entries").mkdir(parents=True)
@@ -829,7 +837,8 @@ def drop_trial(tmp_path, fake_bin, bootcheck="", **env):
     script = "\n".join([
         "set -euo pipefail", "TRIAL=plinius-crypt-trial REAL=real",
         "log() { echo \"log: $*\" >&2; }", "have_card() { :; }", f"card_mount() {{ echo {card}; }}",
-        "card_order() { :; }", "card_autostart() { :; }",
+        "card_order() { :; }", "card_autostart() { :; }", "card_umount() { :; }",
+        one_line("card_plain"), function("card_check"),
         function("bootcheck_forget"), function("card_drop_trial"), "card_drop_trial"])
     r = subprocess.run(["bash", "-c", script], env=fake_bin.env(isolated=True, **env),
                        capture_output=True, text=True, timeout=30)
@@ -851,6 +860,247 @@ def test_bootcheck_left_out_with_test_partitions_or_when_it_fails(tmp_path, fake
     assert all(not s.startswith("forget") for s in steps)
     _, _, r = drop_trial(tmp_path / "b", fake_bin, bootcheck="exit 1")
     assert "did not forget the removed entries" in r.stderr
+
+
+# --- a card someone had in hand: symlinks on it lead nowhere -------------------------------------
+
+OPTS = "nosymfollow,nodev,nosuid,noexec"
+CARD_FUNCTIONS = ("have_card", "card_mount", "card_check", "card_umount", "card_order", "card_autostart",
+                  "card_index", "card_drop_trial", "write_card_entry", "bootcheck_accept",
+                  "bootcheck_forget")
+
+
+class MenuCard:
+    """The boot menu's file system as a directory, and a "phone" beside it whose files a planted
+    link names. mount, findmnt and debugfs are stubs; block devices are plain files here."""
+
+    def __init__(self, tmp_path, fake_bin):
+        self.t, self.fake_bin = tmp_path, fake_bin
+        self.root = tmp_path / "card"
+        self.entries = self.root / "db/entries"
+        self.entries.mkdir(parents=True)
+        for name in ("real", "b-other", "plinius-crypt-trial"):
+            (self.entries / f"{name}.conf").write_text(f"title {name}\n")
+        (self.root / "db/last_index").write_bytes(b"2" + bytes(127))
+        (self.root / "plinius-crypt-trial").mkdir()
+        self.phone = tmp_path / "phone"
+        self.phone.mkdir()
+        self.secret = self.phone / "shadow"
+        self.secret.write_text("user:secret\n")
+        self.dev = tmp_path / "mmcblk0p1"
+        self.dev.touch()
+        fake_bin.stub("sync")
+        fake_bin.stub("plinius-bootcheck")
+        for tool in ("rmdir", "chown"):
+            fake_bin.stub(tool, f'exec {shutil.which(tool)} "$@"')
+        # debugfs lists the directory as it lies there
+        fake_bin.stub("debugfs", f"""case "$*" in
+*ls*) for f in "{self.entries}"/*; do echo "/1/100600/0/0/${{f##*/}}/1/"; done ;;
+*stat*) [ -e "{self.entries}/real.conf" ] && echo "Inode: 12   Type: regular" ;; esac; exit 0""")
+
+    def tree(self, top=None):
+        top = top or self.root
+        return {str(p.relative_to(top)): os.readlink(p) if p.is_symlink() else p.is_dir() or p.read_bytes()
+                for p in sorted(top.rglob("*"))}
+
+    def run(self, call, **env):
+        script = "\n".join([
+            "set -euo pipefail", "TRIAL=plinius-crypt-trial REAL=real", f'lib={self.t} lock={self.t}/lock mnt=""',
+            'log() { echo "log: $*" >&2; }', 'die() { log "$*"; exit 1; }',
+            f"card_dev() {{ echo {self.dev}; }}", f"card_root={self.t}/run/card",
+            one_line("card_opts="), one_line("card_plain"), one_line("starts_with"), *map(function, CARD_FUNCTIONS)])
+        for real, here in (("[[ -b $dev && $dev == /dev/mmcblk* ]]", "[[ -f $dev ]]"), ("[[ -b $dev ]]", "[[ -f $dev ]]"),
+                           ("dev=/dev/disk/by-partuuid/$1", f"dev={self.dev}"),
+                           ("/run/plinius-crypt-halium.", f"{self.t}/mnt.")):
+            assert real in script, real
+            script = script.replace(real, here)
+        return subprocess.run(["bash", "-c", script + f"\ncard_root={self.t}/run/card\n" + call],
+                              env=self.fake_bin.env(isolated=True, **env), capture_output=True, text=True, timeout=30)
+
+    def mounted(self, options="rw,nosuid,nodev,noexec,relatime,nosymfollow"):
+        self.fake_bin.stub("findmnt", f'[ "$3" = TARGET,OPTIONS ] || exit 1; echo "{self.root} {options}"')
+
+
+@pytest.fixture
+def menu(tmp_path, fake_bin):
+    m = MenuCard(tmp_path, fake_bin)
+    m.mounted()
+    return m
+
+
+def test_the_card_is_mounted_without_symlinks_and_device_files(menu):
+    # Mounted elsewhere with the options (its own mount): used as it is
+    r = menu.run("card_mount")
+    assert r.returncode == 0 and r.stdout.strip() == str(menu.root), r.stderr
+    # Not at all, or by Files (without nosymfollow and noexec): mounted once more
+    menu.fake_bin.stub("mount")
+    for stub in ("exit 1", f'[ "$3" = TARGET,OPTIONS ] && echo "{menu.root} rw,nosuid,nodev,relatime"; exit 1'):
+        menu.fake_bin.stub("findmnt", stub)
+        r = menu.run("card_mount")
+        assert r.returncode == 0 and r.stdout.strip() == f"{menu.t}/run/card", r.stderr
+        assert menu.fake_bin.calls("mount")[-1] == ["-t", "ext4", "-o", OPTS, str(menu.dev), f"{menu.t}/run/card"]
+    assert not re.search(r"^\s*mount (?!.*\$card_opts)", SCRIPT.read_text(), re.M)
+
+
+def test_a_card_without_the_boot_menu_is_none(menu):
+    assert menu.run("have_card").returncode == 0
+    # debugfs ends with 0 for a missing file as well
+    (menu.entries / "real.conf").unlink()
+    assert menu.run("have_card").returncode == 1
+
+
+@pytest.mark.parametrize("name", ["real.conf", "plinius-previous.conf", "plinius-trial.conf", "z-other.conf"])
+def test_sorting_the_menu_copies_no_file_of_the_phone(menu, name):
+    # Even without the mount's nosymfollow and card_check: a link stays a link
+    (menu.entries / name).unlink(missing_ok=True)
+    (menu.entries / name).symlink_to(menu.secret)
+    r = menu.run(f'card_order "{menu.root}"')
+    assert r.returncode == 0, r.stderr
+    assert os.readlink(menu.entries / name) == str(menu.secret)
+    assert "secret" not in "".join(p.read_text() for p in menu.entries.iterdir() if not p.is_symlink())
+    assert {p.name for p in menu.entries.iterdir()} == {"real.conf", "b-other.conf", "plinius-crypt-trial.conf", name}
+
+
+def plant(menu, what):
+    """A symlink into the phone's files (a pipe for "pipe") in the place of WHAT on the card"""
+    path = menu.root / ("db/last_index" if what == "pipe" else what)
+    if path.is_dir():
+        shutil.rmtree(path)
+        path.symlink_to(menu.phone)
+        (menu.phone / "entries").mkdir()
+        for place in (menu.phone, menu.phone / "entries"):
+            (place / "real.conf").write_text("title real\n")
+        return
+    path.unlink(missing_ok=True)
+    if what == "pipe":
+        os.mkfifo(path)
+    else:
+        path.symlink_to(menu.secret)
+
+
+PLANTED = ["db", "db/entries", "db/last_index", "db/entries/real.conf", "db/entries/plinius-previous.conf",
+           "db/entries/plinius-trial.conf", "db/entries/plinius-crypt-trial.conf", "pipe"]
+
+
+@pytest.mark.parametrize("what", PLANTED)
+def test_a_refused_card_is_left_alone_and_the_trial_ends(menu, what):
+    plant(menu, what)
+    before = [p for p in sorted(menu.root.rglob("*"))], menu.tree(menu.phone)
+    # The trial has ended: its caller goes on to forget it, as without a card
+    r = menu.run("card_drop_trial; echo went on")
+    assert r.returncode == 0 and r.stdout == "went on\n", r.stderr
+    assert "the boot menu on the memory card is refused" in r.stderr
+    assert ([p for p in sorted(menu.root.rglob("*"))], menu.tree(menu.phone)) == before
+    assert menu.fake_bin.calls("plinius-bootcheck") == []
+
+
+def test_the_trial_leaves_a_card_that_is_in_order(menu):
+    # Files beside the ones it writes: links there go, nothing is written through them
+    (menu.root / "db/last_index.new").symlink_to(menu.secret)
+    r = menu.run("card_drop_trial")
+    assert r.returncode == 0, r.stderr
+    assert sorted(p.name for p in menu.entries.iterdir()) == ["b-other.conf", "real.conf"]
+    assert (menu.root / "db/last_index").read_bytes() == b"1" + bytes(127)
+    assert not (menu.root / "db/last_index.new").is_symlink() and menu.secret.read_text() == "user:secret\n"
+    assert menu.fake_bin.calls("plinius-bootcheck") == [["forget"]]
+
+
+def card_entry_rewritten(menu):
+    (menu.t / "new").write_bytes(b"base and new look")
+    (menu.t / "base").write_bytes(b"base")
+    menu.fake_bin.stub("mount", f'[ "$2" = {OPTS} ] || exit 9; rmdir "$4"; ln -s "{menu.root}" "$4"')
+    menu.fake_bin.stub("umount", 'rm "$1"; mkdir "$1"')
+    return menu.run(f"write_card_entry 01234567-89ab-cdef-0123-456789abcdef rom3 {menu.t}/new {menu.t}/base start")
+
+
+def test_the_ramdisk_of_an_entry_is_written_beside_no_link(menu):
+    entry = menu.root / "rom3"
+    entry.mkdir()
+    (entry / "initrd.cpio.gz").write_bytes(b"base and old look")
+    (entry / "initrd.cpio.gz.new").symlink_to(menu.secret)
+    (entry / "initrd.cpio.gz.prev").symlink_to(menu.phone)
+    r = card_entry_rewritten(menu)
+    assert r.returncode == 0, r.stderr
+    assert (entry / "initrd.cpio.gz").read_bytes() == b"base and new look"
+    assert (entry / "initrd.cpio.gz.prev").read_bytes() == b"base and old look"
+    assert not (entry / "initrd.cpio.gz.prev").is_symlink()
+    assert [p.name for p in menu.phone.iterdir()] == ["shadow"] and menu.secret.read_text() == "user:secret\n"
+
+
+@pytest.mark.parametrize("what", ["entry", "file"])
+def test_an_entry_that_is_a_link_is_none(menu, what):
+    elsewhere = menu.phone / "rom3"
+    elsewhere.mkdir()
+    (elsewhere / "initrd.cpio.gz").write_bytes(b"base and old look")
+    if what == "entry":
+        (menu.root / "rom3").symlink_to(elsewhere)
+    else:
+        (menu.root / "rom3").mkdir()
+        (menu.root / "rom3/initrd.cpio.gz").symlink_to(elsewhere / "initrd.cpio.gz")
+    r = card_entry_rewritten(menu)
+    assert r.returncode == 1 and "no boot entry rom3" in r.stderr
+    assert (elsewhere / "initrd.cpio.gz").read_bytes() == b"base and old look" and len(list(elsewhere.iterdir())) == 1
+
+
+def refusing_card(rig):
+    text = (rig.lib / "halium-rebuild").read_text()
+    card = rig.t / "bad-card"
+    (card / "db").mkdir(parents=True)
+    (card / "db/entries").symlink_to(rig.t)
+    stubs = f'have_card() {{ :; }}\ncard_mount() {{ echo "{card}"; }}\ncard_umount() {{ :; }}\n'
+    (rig.lib / "halium-rebuild").write_text(text.replace("\ncase $mode in\n", "\n" + stubs + "case $mode in\n"))
+
+
+def test_no_trial_with_a_refused_card(rig):
+    refusing_card(rig)
+    before = {p.name: p.read_bytes() for p in rig.parts.iterdir()}
+    rig.run("--update")
+    assert rig.last.returncode == 1 and "db/entries is no directory" in rig.last.stderr
+    # Refused before anything: no trial, and nothing in the phone's storage to make room for one
+    assert not (rig.conf / "trial").exists()
+    assert {p.name: p.read_bytes() for p in rig.parts.iterdir()} == before
+
+
+def test_a_refused_card_leaves_the_new_prompt_to_the_next_start(rig):
+    script = (rig.lib / "halium-rebuild").read_text()
+    # Tried again by hand after a failed trial: the retry is not forgotten with the refusal
+    rig.run("--status", check=True)
+    offered = re.search(r"offered: +(\S+)", rig.last.stdout).group(1)
+    write(rig.conf / "failed", (offered + "\n").encode())
+    refusing_card(rig)
+    rig.run("--retry", check=False)
+    assert "the next start tries again" in rig.last.stderr
+    # Still the same card: the unit does not fail for it, and waits on
+    for _ in range(2):
+        rig.run("--boot", check=True)
+        assert "waits for the next start without this card" in rig.last.stderr
+        assert (rig.conf / "waiting").exists() and rig.unchanged() and rig.writes() == []
+    # The card is out
+    (rig.lib / "halium-rebuild").write_text(script)
+    rig.run("--boot", check=True)
+    assert rig.part("vendor_boot_b") != rig.before["vendor_boot_b"]
+    assert not (rig.conf / "waiting").exists() and not (rig.conf / "failed").exists()
+
+
+def test_a_trial_a_new_kernel_overtook_waits_for_a_card_in_order(rig):
+    make_trial(rig)
+    refusing_card(rig)
+    write(rig.t / "kernel/installed", b"6.1.193-plinius105\n")
+    write(rig.cmdline, b"androidboot.slot_suffix=_b\n")
+    rig.run("--boot", check=True)
+    assert "setting it up again" in rig.last.stderr and "waits for the next start" in rig.last.stderr
+    assert (rig.conf / "waiting").exists() and not (rig.conf / "trial").exists() and rig.unchanged()
+
+
+def test_a_good_trial_is_confirmed_with_a_card_refused_meanwhile(rig):
+    make_trial(rig)
+    refusing_card(rig)
+    write(rig.cmdline, b"plinius.ramdisk=trial\n")
+    write(rig.conf / "slot", b"_a\n")
+    rig.run("--boot", check=True)
+    assert "is refused" in rig.last.stderr and "confirmed and written to" in rig.last.stderr
+    assert not (rig.conf / "trial").exists() and (rig.conf / "confirmed/programs.zst").exists()
+    assert not (rig.conf / "failed").exists()
 
 
 # --- the room lk gives a start: what vendor_boot and init_boot hold ------------------------------
@@ -937,7 +1187,7 @@ def test_ramdisk_in_the_phones_storage_is_filled_up(rig):
 
 def card_phone(rig):
     text = (rig.lib / "halium-rebuild").read_text()
-    stubs = (f'have_card() {{ :; }}\n'
+    stubs = (f'have_card() {{ :; }}\ncard_check() {{ :; }}\ncard_umount() {{ :; }}\n'
              f'card_trial_entry() {{ cp "$2" "{rig.t}/trial-initrd"; echo "$1" > "{rig.t}/trial-slot"; }}\n')
     assert text.count("\ncase $mode in\n") == 1
     (rig.lib / "halium-rebuild").write_text(text.replace("\ncase $mode in\n", "\n" + stubs + "case $mode in\n"))

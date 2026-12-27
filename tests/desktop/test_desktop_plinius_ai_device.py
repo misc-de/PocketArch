@@ -31,6 +31,9 @@ RFKILL = "org.gnome.SettingsDaemon.Rfkill"
 USB = "org.plinius.Usb"
 SHARING = "org.gnome.SettingsDaemon.Sharing"
 MPRIS = "org.mpris.MediaPlayer2.Player"
+LOGIN = "org.freedesktop.login1"
+LOGIN_SESSION = "/org/freedesktop/login1/session/_32"
+LOCKED_HINT = (LOGIN + ".Session", "LockedHint")  # logind's, which Phosh sets with its lock screen
 
 
 class Bus:
@@ -136,7 +139,10 @@ def phone(ai, monkeypatch, tmp_path):
     monkeypatch.setattr(ai, "HOLD", 0)
     monkeypatch.setattr(ai, "log", w.logged.append)
     monkeypatch.setattr(ai, "record", lambda *a: None)
-    w.session.methods["GetActive"] = GLib.Variant("(b)", (False,))  # the screen is unlocked
+    w.session.methods["GetActive"] = GLib.Variant("(b)", (False,))  # the display is on, no more than that
+    w.system.props.update({(LOGIN + ".Seat", "ActiveSession"): GLib.Variant("(so)", ("2", LOGIN_SESSION)),
+                           (LOGIN + ".Session", "User"): GLib.Variant("(uo)", (os.getuid(), "/user")),
+                           LOCKED_HINT: GLib.Variant("b", False)})
     w.torch = lambda: int((w.sys / "class/leds/white:torch/brightness").read_text())
     return w
 
@@ -180,9 +186,27 @@ def test_settings_are_read_and_written_at_once(ai, phone):
     assert phone.gs[("org.gnome.system.location", "enabled")].unpack() is True and phone.synced == [1]
 
 
-def test_locked_asks_the_screensaver(ai, phone):
+def test_locked_is_logind_s_locked_hint(ai, phone):
     assert ai.locked() is False
-    phone.session.methods["GetActive"] = GLib.Variant("(b)", (True,))
+    phone.system.props[LOCKED_HINT] = GLib.Variant("b", True)  # the lock screen, lit: GetActive stays false
+    assert ai.locked() is True
+    phone.system.props[LOCKED_HINT] = GLib.Variant("s", "no")  # anything but a clear no
+    assert ai.locked() is True
+
+
+@pytest.mark.parametrize("prop, value", [
+    ((LOGIN + ".Seat", "ActiveSession"), GLib.Error("no logind")),
+    ((LOGIN + ".Session", "User"), GLib.Error("no session in front")),
+    ((LOGIN + ".Session", "User"), GLib.Variant("(uo)", (os.getuid() + 1, "/user"))),
+    (LOCKED_HINT, GLib.Error("timeout")),
+])
+def test_locked_without_a_clear_answer_of_logind(ai, phone, prop, value):
+    phone.system.props[prop] = value
+    assert ai.locked() is True
+
+
+def test_locked_while_the_screen_is_off(ai, phone):
+    phone.session.methods["GetActive"] = GLib.Variant("(b)", (True,))  # about to lock (the lock delay)
     assert ai.locked() is True
     phone.session.methods["GetActive"] = GLib.Error("no screensaver")
     assert ai.locked() is True  # Phosh restarting or hanging: the phone may be locked, nothing personal
@@ -607,7 +631,7 @@ def heard(ai, phone, monkeypatch):
     monkeypatch.setattr(ai, "prefs", lambda: out.prefs)
     monkeypatch.setattr(ai, "log", out.logged.append)
     monkeypatch.setattr(ai, "record", lambda kind, text="": out.turns.append((kind, text)))
-    monkeypatch.setattr(ai, "speak", lambda text, lang, then=None: out.said.append(text))
+    monkeypatch.setattr(ai, "speak", lambda text, lang, then=None, otherwise=None: out.said.append(text))
     monkeypatch.setattr(ai, "end_round", lambda: setattr(ai, "CURRENT", None))
 
     def say(text):
@@ -696,7 +720,7 @@ def test_a_question_whose_switch_is_refused_says_why_after_the_yes(ai, phone, mo
 
 
 def test_locked_only_the_harmless_switches(ai, phone, monkeypatch):
-    phone.session.methods["GetActive"] = v("(b)", (True,))
+    phone.system.props[LOCKED_HINT] = v("b", True)
     answer(ai, monkeypatch, "wifi on")
     assert ai.do_setting("WLAN an", False, "de", Rnd()) == "Entsperr erst mal das Handy."
     answer(ai, monkeypatch, "torch on")
@@ -723,7 +747,7 @@ def test_a_timer_runs_and_tells_what_is_left(ai, phone, monkeypatch):
     clock = [1000.0]
     monkeypatch.setattr(ai, "time", Proxy(time, monotonic=lambda: clock[0]))
     said = []
-    monkeypatch.setattr(ai, "speak", lambda text, lang, then=None: said.append(text))
+    monkeypatch.setattr(ai, "speak", lambda text, lang, then=None, otherwise=None: said.append(text))
     rnd = Rnd()
     assert ai.do_timer("Timer acht Minuten", 8, True, "de", rnd) == "Gerne, der Timer läuft 8 Minuten."
     assert rnd.silent
@@ -755,7 +779,7 @@ def test_cancelling_timers(ai, phone):
 
 
 def test_a_timer_cancelled_before_it_rang(ai, phone, monkeypatch):
-    monkeypatch.setattr(ai, "speak", lambda text, lang, then=None: None)
+    monkeypatch.setattr(ai, "speak", lambda text, lang, then=None, otherwise=None: None)
     ai.timer_done([0, 0.0, 3, "es"])  # not in the list any more
     assert ai.TIMERS == []
 
@@ -886,7 +910,7 @@ def test_what_the_player_cannot(ai, player, monkeypatch, raw):
 
 
 def test_locked_only_the_plain_player(ai, player, monkeypatch):
-    player.session.methods["GetActive"] = v("(b)", (True,))
+    player.system.props[LOCKED_HINT] = v("b", True)
     monkeypatch.setattr(ai, "name_owner", lambda name: None)  # Emilia is closed
     assert music(ai, monkeypatch, "play_artist | Queen")[0] == "Entsperr erst mal das Handy."
     assert music(ai, monkeypatch, "next")[0] == "Nächstes."
@@ -1445,7 +1469,7 @@ def test_a_plain_list_goes_to_the_day(ai, monkeypatch):
 @pytest.fixture
 def dialog(ai, phone, monkeypatch):
     said, entries = [], []
-    monkeypatch.setattr(ai, "speak", lambda text, lang, then=None: said.append((text, then)))
+    monkeypatch.setattr(ai, "speak", lambda text, lang, then=None, otherwise=None: said.append((text, then)))
     monkeypatch.setattr(ai, "prefs", lambda: dict(ai.PREFS))
     monkeypatch.setattr(ai, "rules", lambda text, model: model)
     monkeypatch.setattr(ai, "duck", lambda: None)
@@ -1478,6 +1502,22 @@ def test_each_intent_reaches_its_action(ai, dialog, intent, action):
     if intent == "timer":
         assert rest[0] == 5  # the minutes heard by the first stage
     assert dialog.said[-1][0] == "Erledigt." and dialog.entries[-1]["intent"] == intent
+
+
+@pytest.mark.parametrize("text, stage1, action", [
+    ("Gibt's was Neues?", "news - casual de", "do_news"),
+    ("Schreib Anna, ich komme", "message - casual de", "do_send"),
+    ("Wie ist die Nummer von Anna?", "contact - casual de", "do_contact"),
+    ("Zeig mir die Fotos von gestern", "files - casual de", "do_files"),
+])
+def test_the_lit_lock_screen_gives_nothing_away(ai, dialog, phone, text, stage1, action):
+    got = []
+    phone.system.props[LOCKED_HINT] = v("b", True)
+    dialog.ask(text, stage1, **{action: lambda *a, **k: got.append(a) or "Anna: Der Code ist 123456."})
+    assert got == [] and "ntsperr" in dialog.said[-1][0]
+    phone.system.props[LOCKED_HINT] = v("b", False)
+    dialog.ask(text, stage1)
+    assert len(got) == 1 and dialog.said[-1][0] == "Anna: Der Code ist 123456."
 
 
 def test_a_question_about_a_setting_is_not_asked_of_the_model(ai, dialog, phone):
@@ -1534,8 +1574,13 @@ def test_a_confirmed_action_that_fails_is_said(ai, dialog, monkeypatch):
 
 def test_stopping_survives_a_dictation_that_is_gone(ai, phone):
     phone.session.methods["Stop"] = GLib.Error("plinius-dictate gone")
+    ai.OWNERS[ai.DICTATE] = ":1.9"
     r = ai.Round.__new__(ai.Round)
     r.sub, r.timeout, r.listening = [], 0, True
+    r.stop()
+    assert r.listening is False and phone.session.made("Stop") == [None]
+    ai.OWNERS.clear()  # none known to be the phone's: nobody is told
+    r.listening = True
     r.stop()
     assert r.listening is False and phone.session.made("Stop") == [None]
 
@@ -1550,12 +1595,35 @@ def test_an_empty_text_is_no_request(ai, phone, monkeypatch):
 
 
 # --- the program: its start and its dry run ------------------------------------------------------------------------
-class StartBus(Bus):
-    """The session bus of a start: signal subscriptions and the exported object are kept too."""
+PHONES = {":1.9": b"plinius.dictated (enforce)\0", ":1.5": b"plinius.speechd (enforce)\0"}
+PHONES_PROC = {"/proc/4711/uid_map": "0 0 4294967295\n", "/proc/4711/status": "NoNewPrivs:\t0\nSeccomp:\t0\n"}
 
-    def __init__(self):
+
+class StartBus(Bus):
+    """The session bus of a start: signal subscriptions and the exported object are kept too. The phone's own
+    plinius-dictate and plinius-speech are started when they are first asked for."""
+
+    def __init__(self, labels=PHONES):
         super().__init__()
-        self.subscribed, self.registered = [], []
+        self.subscribed, self.registered, self.owners, self.told = [], [], {}, []
+        self.methods |= {"GetNameOwner": self.owner, "StartServiceByName": self.start,
+                         "GetConnectionCredentials": lambda a: GLib.Variant("(a{sv})", ({
+                             "ProcessID": GLib.Variant("u", 4711),
+                             "LinuxSecurityLabel": GLib.Variant("ay", labels[a[0]])},))}
+
+    def call_sync(self, name, *a):
+        if name.startswith((":", "org.plinius.")):
+            self.told.append((name, a[2]))
+        return super().call_sync(name, *a)
+
+    def owner(self, a):
+        if a[0] not in self.owners:
+            raise GLib.Error("org.freedesktop.DBus.Error.NameHasNoOwner")
+        return GLib.Variant("(s)", (self.owners[a[0]],))
+
+    def start(self, a):
+        self.owners[a[0]] = {"org.plinius.Dictate1": ":1.9", "org.plinius.Speech1": ":1.5"}[a[0]]
+        return GLib.Variant("(u)", (1,))
 
     def signal_subscribe(self, sender, iface, member, path, arg0, flags, callback, data):
         self.subscribed.append((iface, member, path))
@@ -1601,9 +1669,12 @@ def start(monkeypatch, tmp_path):
     Model.asked = []
     slept, owned = [], []
     monkeypatch.setattr(time, "sleep", slept.append)
+    real_open = open
+    monkeypatch.setattr("builtins.open", lambda path, *a, **k: io.StringIO(PHONES_PROC[path]) if path in PHONES_PROC
+                        else real_open(path, *a, **k))
 
-    def run(*argv, glib=None, capsys):
-        bus = StartBus()
+    def run(*argv, glib=None, capsys, bus=None):
+        bus = bus or StartBus()
         gio = Proxy(Gio, bus_get_sync=lambda *a: bus,
                     SettingsSchemaSource=types.SimpleNamespace(get_default=lambda: None),
                     bus_own_name_on_connection=lambda conn, name, *a: owned.append(name))
@@ -1632,7 +1703,8 @@ def test_the_start_warms_up_and_waits_on_the_bus(start, monkeypatch, capsys, tmp
     code, bus, out = start(glib=glib, capsys=capsys)
     assert code is None
     assert ("org.plinius.HandsFree1", "VoiceRecognition", "/org/plinius/HandsFree1") in bus.subscribed
-    assert [c[0] for c in bus.calls] == ["Prepare", "Start", "Stop"] and start.slept == [1.5]
+    # Each by the unique name of the process that was checked
+    assert bus.told == [(":1.5", "Prepare"), (":1.9", "Start"), (":1.9", "Stop")] and start.slept == [1.5]
     assert bus.registered and start.owned and threads == [("warm_prompts", True)]
     (sid,) = glib.of_kind("seconds")
     assert glib.sources[sid][2].__name__ == "watch_messages"
@@ -1643,14 +1715,27 @@ def test_the_start_warms_up_and_waits_on_the_bus(start, monkeypatch, capsys, tmp
 
 def test_a_start_without_dictation_still_comes_up(start, monkeypatch, capsys, tmp_path):
     monkeypatch.setattr(threading, "Thread", lambda target, daemon: types.SimpleNamespace(start=lambda: None))
-    real = StartBus.call_sync
+    real = StartBus.start
 
-    def no_dictation(self, name, *a):
-        if name == "org.plinius.Dictate1":
+    def no_dictation(self, a):
+        if a[0] == "org.plinius.Dictate1":
             raise GLib.Error("plinius-dictate not running")
-        return real(self, name, *a)
-    monkeypatch.setattr(StartBus, "call_sync", no_dictation)
+        return real(self, a)
+    monkeypatch.setattr(StartBus, "start", no_dictation)
     code, bus, out = start(glib=FakeGLib(MainLoop=lambda: types.SimpleNamespace(run=lambda: None)), capsys=capsys)
     entry = json.loads((tmp_path / "state/plinius-ai/assistant.log").read_text().splitlines()[-1])
     assert "warm-up: plinius-dictate not running" in out and entry["started"] is True
-    assert start.slept == []
+    assert start.slept == [] and bus.told == [(":1.5", "Prepare")]
+
+
+def test_a_start_tells_strangers_nothing(start, monkeypatch, capsys):
+    """Other programs hold both names already: the start goes on, but neither hears of it."""
+    monkeypatch.setattr(threading, "Thread", lambda target, daemon: types.SimpleNamespace(start=lambda: None))
+    bus = StartBus({n: b"unconfined\0" for n in PHONES})
+    for name in ("org.plinius.Dictate1", "org.plinius.Speech1"):
+        bus.start((name,))
+    code, bus, out = start(glib=FakeGLib(MainLoop=lambda: types.SimpleNamespace(run=lambda: None)), capsys=capsys,
+                           bus=bus)
+    assert code is None and bus.registered and bus.told == [] and start.slept == []
+    assert "voice: org.plinius.Speech1 is not the phone's own service" in out
+    assert "warm-up: org.plinius.Dictate1 is not the phone's own service" in out

@@ -7,7 +7,7 @@
 # Host udev rules with Android groups follow when the host needs device access (phase 4/5).
 pkgname=lxc-android-halium
 pkgver=0.20261020
-pkgrel=8
+pkgrel=9
 pkgdesc="Start of the Android container on Halium devices (subset of UT lxc-android-config)"
 arch=(any)
 url="https://gitlab.com/ubports/development/core/hybris-support/lxc-android-config"
@@ -21,18 +21,23 @@ source=("git+$url.git#commit=$_commit"
 	var-lib-android-data.mount
 	lxc-android-halium.tmpfiles
 	0001-mount-android-partitions-mnt-as-Android-mounts-it-not-world-writable.patch
+	0002-mount-apexes-apex-as-Android-mounts-it-not-world-writable.patch
 	boot-completion-in-container.conf)
 sha256sums=('SKIP'
 	'3cf52d8f93b0e507538f4815bc0da5e5c12c732facd67a4d72be9ea02555e5f1'
 	'f19b81d5caddce117155f9a0561a3043a3761b46646cb998dcfdc05f3672e374'
 	'4059a799136f390c1619ca4b388472a878f23c3aca6f4eef2e153dd1060e36a6'
 	'8062692e0bec7efdf869927f5f89cd173472682e5f067fa7b2a9dd7a44a6c3d6'
+	'612a67adb92641efa061d18260c199e66bb1454a6dbb93001f9e065e21affc80'
 	'7f7cca3e67dd9bfec08c9bcbbf2705318f10d3964e3bdfc75fdfbb65cd45cb15')
 
 prepare() {
 	cd lxc-android-config
 	# /mnt mounted as Android mounts it (0755, gid system), not with tmpfs's default 1777
 	patch -Np1 -i "$srcdir/0001-mount-android-partitions-mnt-as-Android-mounts-it-not-world-writable.patch"
+	# The same for /apex, where the profiles of trusted programs let libraries come from
+	# (pocketarch-apparmor)
+	patch -Np1 -i "$srcdir/0002-mount-apexes-apex-as-Android-mounts-it-not-world-writable.patch"
 	# Arch has no dash by default; the scripts are POSIX sh
 	local f
 	for f in mount-android-system mount-halium-overlay start-android-container apply-sysctls; do

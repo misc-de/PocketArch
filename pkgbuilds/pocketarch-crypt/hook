@@ -370,6 +370,10 @@ bootcheck_fill() {
 bootcheck_name() {
     local label part
     case $1 in
+        boot:slot)
+            tr_msg "Active Slot (the phone started from the other one)"
+            echo
+            return ;;
         abm:/db/entries/*.conf)
             label=${1#abm:/db/entries/}
             bootcheck_fill "$(tr_msg "Boot menu entry “%s”")" "${label%.conf}"
@@ -391,6 +395,25 @@ bootcheck_name() {
     printf '%s (%s)\n' "$part" "$label"
 }
 
+# The slot the phone started from ("_a", "_b"); nothing when the bootloader does not say so (a start
+# from a boot menu entry may come without bootconfig)
+bootcheck_slot() {
+    { sed -n 's/^androidboot\.slot_suffix = "\(_[ab]\)"$/\1/p' /proc/bootconfig
+      tr ' ' '\n' < /proc/cmdline | sed -n 's/^androidboot\.slot_suffix=\(_[ab]\)$/\1/p'
+    } 2>/dev/null | sed -n 1p
+}
+
+# Whether the partitions of entries file $1 are those of the other slot than the active one: then
+# they may all be untouched, and something else is starting. As plinius-bootcheck finds it
+# (boot:slot), which holds the entries of one slot only
+bootcheck_moved() {
+    local s other
+    s=$(bootcheck_slot)
+    case $s in _a) other=_b ;; _b) other=_a ;; *) return 1 ;; esac
+    grep -q " /dev/disk/by-partlabel/[^/]*$other\$" "$1" &&
+        ! grep -q " /dev/disk/by-partlabel/[^/]*$s\$" "$1"
+}
+
 # Hash what the token in PLINIUS_BOOTCHECK_DIR names; the paths that differ go to "changed" there,
 # partitions this ramdisk does not see to "unseen" (they are left to the system's check)
 bootcheck_hash() {
@@ -398,6 +421,7 @@ bootcheck_hash() {
     card=$(sed -n 's/.*"card": *"\([A-Za-z0-9_.\/@+-]*\)".*/\1/p' "$d/token")
     bootcheck_entries < "$d/token" > "$d/entries"
     : > "$d/changed.new"
+    ! bootcheck_moved "$d/entries" || echo boot:slot >> "$d/changed.new"
     if [ -n "$card" ] && [ -b "$card" ] && grep -q ' abm:/' "$d/entries"; then
         mkdir -p "$PLINIUS_BOOTCHECK_CARD"
         # noload: no journal replay, nothing is written to the card

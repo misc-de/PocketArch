@@ -313,7 +313,7 @@ On an encrypted phone, `plinius-bootcheck` keeps a copy of its reference of the 
 token in the LUKS2 header. Before the password, the prompt compares the partitions of the active
 slot (`lk`, `boot`, `vendor_boot`, `init_boot`, `dtbo`, the three `vbmeta`) and the system's own
 entries on the boot menu card with that copy, hashing in the background while display and touch
-come up.
+come up. It also compares the slot the phone started from with that of the copy.
 
 - **Unchanged:** nothing is shown. The prompt never shows an all-clear, since a swapped ramdisk
   could show one too.
@@ -327,7 +327,7 @@ come up.
 After the start `plinius-bootcheck check` compares the partitions with its own reference inside the
 encrypted system, and the copy in the header with that reference (`luks:token`); a start of the
 encrypted system without the prompt's mark, after starts with one, counts as a change too
-(`ramdisk:prompt`). Until a change
+(`ramdisk:prompt`), and so does a start from another slot than the reference's (`boot:slot`). Until a change
 is accepted in Settings › Security › Boot Chain, phoc's start-up logo stays red and the backgrounds
 of the desktop and the lock screen are plain red; a notification leads there. The first start after
 encrypting has no copy in the header yet, so the check before the password begins with the next one.

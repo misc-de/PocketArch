@@ -1,0 +1,43 @@
+From 82332231561aef51e7af5d23832078e53a209263 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 05:40:00 +0100
+Subject: [PATCH] mount-apexes: /apex as Android mounts it, not world-writable
+
+The tmpfs for /android/apex had no mode, so it got tmpfs's default 1777:
+every user could put a library there, below the path Android's own are
+loaded from, which programs with a label (AppArmor) accept as root's.
+Android mounts its /apex with nodev, noexec, nosuid, mode=0755, uid 0 and
+gid 0; use the same. The APEXes are mounts of their own below it, with
+their own flags.
+---
+ usr/libexec/lxc-android-config/mount-apexes.py | 13 ++++++++++++-
+ 1 file changed, 12 insertions(+), 1 deletion(-)
+
+diff --git a/usr/libexec/lxc-android-config/mount-apexes.py b/usr/libexec/lxc-android-config/mount-apexes.py
+index 19216f9..bc7d186 100755
+--- a/usr/libexec/lxc-android-config/mount-apexes.py
++++ b/usr/libexec/lxc-android-config/mount-apexes.py
+@@ -156,8 +156,19 @@ def main() -> int:
+     apex_globs: list = args.apex_globs
+ 
+     if not os.path.ismount("/android/apex"):
++        # As Android mounts its /apex: tmpfs defaults to 1777, which lets every user put
++        # files where libraries are loaded from
+         subprocess.run(
+-            ["mount", "-t", "tmpfs", "android_apex", "/android/apex"], check=True
++            [
++                "mount",
++                "-t",
++                "tmpfs",
++                "-o",
++                "nodev,noexec,nosuid,mode=0755,uid=0,gid=0",
++                "android_apex",
++                "/android/apex",
++            ],
++            check=True,
+         )
+ 
+     for dir in APEX_PREINSTALLED_DIRS:
+-- 
+2.56.1
+

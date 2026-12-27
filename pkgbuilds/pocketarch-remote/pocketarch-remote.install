@@ -1,0 +1,38 @@
+# pacman install script of pocketarch-remote
+
+# /dev/uinput belongs to root alone. On a phone that ran with the udev rule that opened it, the person at the
+# screen still has the access (an ACL, set again with each session change while udev keeps the tag "uaccess"),
+# and the helper's socket starts by itself only at the next boot. The image build has no systemd: nothing to
+# do there.
+_setup() {
+	[ -d /run/systemd/system ] || return 0
+	udevadm control --reload 2>/dev/null
+	udevadm trigger --settle --name-match=/dev/uinput 2>/dev/null
+	setfacl -b /dev/uinput 2>/dev/null
+	systemctl daemon-reload 2>/dev/null
+	systemctl restart plinius-remote-input.socket 2>/dev/null
+	return 0
+}
+
+post_install() {
+	# Renamed from plinius-remote: on a phone that has it this is an update (pocketarch-transition)
+	local renamed
+	for renamed in /var/lib/pacman/local/plinius-remote-[0-9]*; do
+		[ -d "$renamed" ] && [[ $renamed != */plinius-remote-1:1-* ]] || continue
+		post_upgrade "$1" "${renamed##*/plinius-remote-}"
+		return 0
+	done
+	_setup
+}
+
+post_upgrade() {
+	_setup
+}
+
+pre_remove() {
+	# The way back to plinius-remote (plinius-rollback): nothing is taken down, it goes on with it
+	[ ! -e /run/plinius-rollback-renamed ] || return 0
+	[ -d /run/systemd/system ] || return 0
+	systemctl stop plinius-remote-input.socket 2>/dev/null
+	return 0
+}

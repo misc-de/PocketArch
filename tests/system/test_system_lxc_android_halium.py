@@ -1,6 +1,8 @@
 # lxc-android-halium: what PocketArch changes in UT's container start (boot completion through the
-# container's setprop, no clock setting from Android).
+# container's setprop, no clock setting from Android, no world-writable tmpfs).
 
+import ast
+import re
 import subprocess
 
 from conftest import PKG
@@ -47,3 +49,22 @@ def test_changed_upstream_line_stops_the_build(tmp_path):
     r = subprocess.run(["bash", "-euc", script])
     assert r.returncode != 0
     assert config.read_text() == "lxc.cap.drop = mac_admin\n"
+
+
+def test_no_tmpfs_of_android_is_open_to_all():
+    # tmpfs defaults to 1777. Libraries are loaded from below /android/apex, and the profiles of
+    # programs services trust allow them as root's (pocketarch-apparmor)
+    patches = {p.name: p.read_text() for p in LXC.glob("000*.patch")}
+    options = {}
+    for name, text in patches.items():
+        assert f'patch -Np1 -i "$srcdir/{name}"' in package_lines(), name
+        added = "\n".join(l[1:] for l in text.splitlines() if l.startswith("+") and l[:3] != "+++")
+        if name.startswith("0001"):
+            options["/android/mnt"] = re.search(r"mount -t tmpfs -o (\S+) android_mnt /android/mnt", added)[1]
+        else:
+            command = ast.literal_eval(re.search(r"\[.*\]", added, re.S)[0])
+            assert command[:4] == ["mount", "-t", "tmpfs", "-o"] and command[-1] == "/android/apex"
+            options[command[-1]] = command[4]
+    assert set(options) == {"/android/mnt", "/android/apex"}
+    for given in options.values():
+        assert {"mode=0755", "uid=0", "nosuid", "nodev"} <= set(given.split(","))

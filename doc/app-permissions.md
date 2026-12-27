@@ -109,6 +109,10 @@ account in `/run/plinius-appaccess/microphone-<uid>.conf` (readable by that acco
   are not counted.
 - Flatpak apps are decided the same way. GNOME's own microphone switch of a Flatpak app is hidden
   while the row shows.
+- Everything that runs outside the apps' scopes (the session's services, a login shell) records
+  without a question. Which one a process is, its cgroup says, and a program of the person can move
+  itself to any cgroup of its `systemd --user`, or name another process to pipewire-pulse. The choice
+  holds for apps that go the ordinary way; a program built to get around it reaches the microphone.
 - Each new recording is reported through `~/.local/state/wireplumber/plinius-appaccess-microphone`
   to the agent, which counts it. Level meters and recordings of what plays are not counted.
 
@@ -151,6 +155,11 @@ Android apps run in the Waydroid container and keep Android's own permissions. T
 Settings says so and shows Android's permission groups (camera, microphone, location, contacts …)
 with a switch each, set through `waydroid-plinius-app` while the person's Android runs; a button
 starts it when it does not.
+
+Android's sound comes through a PulseAudio server of its own (`pocketarch-android-pulse`), and by that
+service the microphone rule knows its clients: they record from the microphones without a question
+here, as Android asks its apps itself, and from nothing else. A stream of theirs is never linked to
+the monitor of an output or to another app's sound.
 
 ## Tests
 

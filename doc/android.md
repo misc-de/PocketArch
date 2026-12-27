@@ -11,7 +11,7 @@ not is in [TECHNICAL.md](../TECHNICAL.md#partly-working); the bridges are in
 
 | Part | Package | What it does |
 |---|---|---|
-| Waydroid | `pocketarch-waydroid` | Waydroid 1.6.3 with 14 patches, the container service, the helpers below (`/usr/lib/waydroid-plinius/`) |
+| Waydroid | `pocketarch-waydroid` | Waydroid 1.6.3 with 15 patches, the container service, the helpers below (`/usr/lib/waydroid-plinius/`) |
 | Set-up of the container | `waydroid-plinius-setup` (`ExecStartPre` of `waydroid-container.service`) | binder protocol, VINTF entries of the bridges, graphics, cameras, display, devices, containment |
 | Android follows the phone | `waydroid-plinius-screen.service` | lock, status bar, time zone, language, keyboard and more (below) |
 | The image | `plinius-android-image` | download, check and installation of Android's image from the update channel |
@@ -146,8 +146,8 @@ starts with the first Android app.
 | GPU | the vendor's AIDL graphics allocator through the phone's binder (`/dev/host_binder`, patch 0004), the vendor's mapper and Mali EGL from `/vendor_extra` |
 | Cameras | the vendor's AIDL camera provider through the same binder, declared in VINTF (`plinius-camera.xml`); Halium's `libcamera_metadata` where Halium's Android is newer than the image's. The provider takes a callback per client: Linux keeps its cameras, a camera is used by one side at a time |
 | Sensors, GPS, vibration, battery, NFC | the HAL bridges on `/dev/anbox-binder` ([hardware.md](hardware.md#android-apps)) |
-| Sound | PipeWire through `pipewire-pulse` at an address of Android's own (`$XDG_RUNTIME_DIR/pulse/android`) |
-| Microphone | as sound; `plinius-appaccess` knows these clients as Android's and leaves the microphone to Android, which asks per app |
+| Sound | PipeWire through a PulseAudio server of Android's own (`pocketarch-android-pulse`, a user service started by its socket), which loads no modules for its clients; the session's `pipewire-pulse` is not in the container |
+| Microphone | as sound; `plinius-appaccess` knows the clients of that server as Android's and leaves the microphone to Android, which asks per app. The server cannot tell Android's apps apart, so its socket is in a directory only Android's audio HAL enters. What the phone's own apps play it does not give to Android |
 | Network | Waydroid's bridge `waydroid0` (below) |
 
 Before each start, `waydroid-plinius-setup`:
@@ -286,12 +286,31 @@ Android's root stays in its container. Before every start `waydroid-plinius-setu
   device, the device-mapper or the memory devices; loop devices only from the lowest free ones,
   never one of the phone's own;
 - the AppArmor profile `plinius.waydroid` ([confinement.md](confinement.md#confinements-of-services));
+- a filter that answers `open_tree`, `move_mount` and `mount_setattr` with "not implemented", on top
+  of Waydroid's own (kernel modules, kexec, the clock): the AppArmor of a 6.1 kernel sees `mount()`
+  only;
 - no debugfs, no vibrator in sysfs, no capability to set the clock;
 - an empty writable layer over system and vendor (`overlay_rw`), which every user shares.
 
-If the configuration is missing or the profile is not loaded, the container does not start.
+If the configuration or the filter is missing or the profile is not loaded, the container does not
+start.
 
-The paths a session hands the container (the Wayland and PulseAudio sockets, the user's data,
+Two groups of system calls stay open to Android's root because Android 16 does not run without them:
+
+- `fsopen`, `fsconfig`, `fsmount` and `fspick`: Android's `init` and `apexd` open a sysfs of their own
+  with them and abort without one. A file system made this way (a second `/proc`, debugfs) cannot be
+  mounted; it is reached only through its descriptor, and the AppArmor profile refuses every write in
+  it. Reading in it is possible.
+- `bpf`: Android's network needs it (`bpfloader`, `netd`). A filter cannot tell a network program from
+  one that traces the kernel, so for a process that is root inside Android this remains a way to the
+  kernel. Apps in Android are not root.
+
+Waydroid's services on the container's binder (suspend and shutdown, notifications, launchers,
+clipboard) run as root or as the user on the phone. They answer Android's system server and its
+root only; an app's call is refused and logged once (patch 0015). None of them replaces Android's
+images: these come only from `plinius-android-image`.
+
+The paths a session hands the container (the Wayland socket, Android's PulseAudio socket, the user's data,
 `/metadata`) are checked by `waydroid-plinius-setup --bind`, opened from `/` without following a
 link and bound through their descriptors as root's own mounts under `/run/waydroid-plinius`
 (patches 0007, 0011). Android's `/metadata` holds its feature flags, which Android 16 needs. The
@@ -306,5 +325,5 @@ bridges and Google's services are shared; each user has an Android of their own 
 ## Tests
 
 `tests/apps/test_apps_waydroid_*.py` (set-up, screen, image, manage, stores, Google, app page,
-freeze, full UI, splash, units, stop) and `tests/gcc/test_gcc_android.py` run on the host
+freeze, full UI, splash, units, stop, sound, the callers of Waydroid's services) and `tests/gcc/test_gcc_android.py` run on the host
 ([tests/README.md](../tests/README.md)).

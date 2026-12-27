@@ -30,6 +30,7 @@ def ai(monkeypatch, tmp_path):
     mod.forget()
     mod.ACCESS = set(ALL)
     mod.LEARN = None
+    mod.OWNERS.update({mod.DICTATE: ":1.9", mod.SPEECH: ":1.5"})  # who they are has its own tests
     return mod
 
 

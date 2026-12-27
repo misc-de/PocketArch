@@ -27,7 +27,9 @@ the system then restarts once into the normal mode (`plinius-charger-boot`).
 
 ## New kernels and ramdisks
 
-The slot never changes: `lk` would then start the other system (Volla OS of the delivery).
+The slot never changes: `lk` would then start the other system (Volla OS of the delivery). A start
+from another slot than the accepted one therefore raises an alarm of the start check
+([security.md](security.md)).
 
 - **Kernel** (`plinius-kernel-install`): a new kernel becomes the default at once and is written to
   `boot` of the active slot; the kernel that was there stays as the fallback. With a memory card,
@@ -49,6 +51,11 @@ The first partition of the card (`abm_settings`, ext4) holds the menu of Volla's
 Manager: `db/db.conf` (default entry, timeout), `db/last_index` (the autostart, written by the
 bootloader) and one file per entry in `db/entries/`. `real.conf` (`xtype droid`) starts the system
 in the phone's own storage. The menu lists the entries in the order of their files.
+
+The card is not encrypted, so what is on it counts as foreign: `plinius-kernel-install` and
+`halium-rebuild` use it only through a mount that follows no symlink (`nosymfollow`), and refuse a
+menu whose directories or files are links or no plain files. Nothing is written there then: a new
+ramdisk stays unwritten, and every start tries again until the card is out or in order.
 
 ## When a start fails
 

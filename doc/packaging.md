@@ -84,7 +84,9 @@ built together: for every coupled library the version on the mirrors must be the
 stops and names the packages to rebuild (`--force` approves anyway, for a mirror move that needs
 no rebuild). The same holds for copies of other packages' files packed into an archive of ours
 (the password prompt in `pocketarch-crypt-ramdisk`): an ALARM package newer than at build time, or
-a file of one of our packages that differs from its copy, asks for a new build.
+a file of one of our packages that differs from its copy, asks for a new build. The mirror's
+databases are not signed and the PKGBUILD is sourced as bash, so a coupled package whose name or
+version has a character pacman's own never have also ends the run, with nothing written.
 
 `tools/freigabe.py --check` writes nothing and fails when the committed approval does not match
 the local repo and the mirrors; `tools/build.sh` and `tools/publish.sh` run it.
@@ -281,6 +283,9 @@ no `-Sy` on its own.
   `/run/plinius-pkg/log` and on to the caller. If Settings crashes or the session ends, pacman
   finishes its transaction instead of dying in the middle of it. `systemd-inhibit` blocks suspend
   and shutdown meanwhile.
+- One operation at a time, and no other account can keep it off: the lock of the start can be opened
+  only by root, only root's own `/usr/bin/pacman` counts as a running pacman, and what
+  `plinius-restart` reads from other accounts' processes and home directories is limited in kind, size and time.
 - pacman runs with `LC_ALL=C` and `--noprogressbar`; Settings derives its progress (step x of y,
   n of N packages) from that output.
 - `install` downloads first (`-Sw`), so a missing file leaves the system untouched, then installs.
@@ -342,7 +347,8 @@ package names:
   "(deleted)"), scripts whose file is newer than the process, Flatpak apps whose app or runtime is
   no longer the active one;
 - running units whose unit file or drop-in changed (SHA-256 before and after);
-- files that act only at boot (kernel, modules, firmware, the ramdisk parts).
+- files that act only at boot (kernel, modules, firmware, the ramdisk parts, the AppArmor profiles:
+  a running program keeps the label it was started with, or none).
 
 Each process is sorted by its cgroup. The highest level is offered: none, restart the apps, restart
 the user interface (user units, Phosh last; the apps with it), or restart the phone (system

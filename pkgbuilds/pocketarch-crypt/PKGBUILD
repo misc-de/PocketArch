@@ -3,7 +3,7 @@
 pkgname=pocketarch-crypt
 pkgver=0.13
 # 16 was built against cryptsetup 2.8.9 and held back (it would rebuild old card ramdisks)
-pkgrel=32
+pkgrel=33
 pkgdesc="Optional full-disk encryption for Plinius: initramfs hook with unl0kr and plinius-progress, offline in-place encryption on request"
 # Native for pam_plinius_crypt.so (a new PIN must differ from the encryption password)
 arch=(aarch64 x86_64)
@@ -49,7 +49,7 @@ source=(hook install mkinitcpio.conf 50-plinius.conf plinius-encrypt glass-backg
 	"${_langs[@]/%/.po}"
 	LICENSE
 	96-plinius-crypt-scripts.hook)
-sha256sums=('961bba115012c3c5efa4b6eeda5054abc629caabb13804a7c85b0a9e6c0b4a46'
+sha256sums=('ae64ce7953fbcec6dac9c97e3584898780ce8a7e974ba704f51a1cf5e609cfba'
             '4cbee7a52fc6aa8385df6bfa4fbb08ab0580d08b2d79c717622cdc2bbc848805'
             'b6ec0041aa3d508b50416de60ca77eb83570703c4910fbe453d0eb3469d1fd72'
             '9bf3784ca181735eb32a6cab58ce16ff4b1e2a8f939934eedb2fdc548d9b5941'
@@ -63,7 +63,7 @@ sha256sums=('961bba115012c3c5efa4b6eeda5054abc629caabb13804a7c85b0a9e6c0b4a46'
             '189699c2073f8a08f6c5141e71b51cbb210b76da1b9589556f52db32f81b4636'
             '934a633c4add9e5dfa4453eb384d2812d1d9445be128435aa528221fdd382afb'
             'fcc7047f605c3a62cf5b7c58ade8f6a99b28d58fa84104bd592b219bac947101'
-            '1396038e96cc593255afd62de555ec52129d7c0c360b698753880438654c3a84'
+            '2527d0197db8e12bbdbdd4de73f839302d112bfc1a1957fceb18eee325788d66'
             'b389fca90f8300ee6ab6f7769e539f9bd96953f5e6d12aea2136202dd20a13a2'
             '27f3d26a3ab22be1167f25c727a83910d95aa5baeb4a5b0acef1fbc1f5b6ee0d'
             'bb75bb725311434ca6582fce8338e7d7598642d9661041a46d84171da3898ee4'
@@ -71,16 +71,16 @@ sha256sums=('961bba115012c3c5efa4b6eeda5054abc629caabb13804a7c85b0a9e6c0b4a46'
             '8ef530b2d4361f0b509a32cd3de86790f015a9803180c8ccba2baad1c417fe68'
             '29b3245472b82f063ad18e7efa35bf250993ce15fa66b5fae2c8a19924c9d6f0'
             'eb6a0ce5ce652e64ecf98e2bc062e0030143ab0d5589d78568b6ff03a61c60f3'
-            '3e80bc6fd812a28272b161cbe9af766028b72246f85e4f760614a20186fdd9a7'
+            '0aa11eef20801958f2071c819f73483871e13f0a6f9e360321f8735158f507d2'
             '3593839829ec10105a6dddb7e753b0291852401d4aab92eb20eae4f99d9363b4'
-            '2d4da0e8e6464ac29952f5441566eb5844b9b4601b723a3385b1899a40b20d81'
-            '6cd220f45bff97c5422806580f2534196c38c4c2c6279b0a6259a504f272a2dd'
-            'c01c651154ef7330a287ad17c6512686ab623190f28d1270f1265d05c51abbb0'
-            '93b13e9fa92af1187d0c503d20c47bd80e9c862fb5b4d1f13a616d472db32e4f'
-            '72117d69e434599f0dba19a143ab61c4e0a801b9060082257bf0461309612e36'
-            '8354a37b2bdb2f24117f25f6256bfc9b1f06edf2deebcb098602b3ae803dd148'
-            '18942e411e5ccc11ee3354ee56f1319277f757f33824974a68f7eae86c3e1eee'
-            '79d77838f70dddb60f825b77121dc8f3b4b84a7ce1e0c5ff32b4ee175bdaf2e6'
+            '649e664bad4bdaff1c898efcc01bf0197c911a357f22fc35f421a357c7f20d4a'
+            'a9e993027d56b0d838bbc6e1aaae270c6faff9971de5676ca55cf09337741b57'
+            'cf9fc083835cf6a118a9ee40aa5a274b901bd082144a2911a9dbc06a545eb1ff'
+            '355db499bb28394362d5abce5c6db3a04eb99b72c016f7e1321e74650ca4b97d'
+            '8cea52f7f254c984a6806daa2b9f167faf37e8b44c68186405f2f1dc0c21bdc5'
+            'd4b8915fa7366a42caac865de33f8f7bca137be9f7c3d917cf81c130d09c5bc7'
+            '5a64e1d5c7a0a4e39a516754e4431300fdb6bb01657a86cb5fec455fde050586'
+            '7db72d88d8411ef9b67baa76109a1cdce4f95ab866820b015565be958bddc77f'
             '1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
             'efcbc0c09e64f0a3f3c4682ff29ce26839a6024d36a509576fcc6e9e67838edb')
 

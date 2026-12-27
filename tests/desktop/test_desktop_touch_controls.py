@@ -4,12 +4,15 @@
 # surface, the pads and the overlay with GTK faked, and the program from start to end.
 
 import array
+import importlib
+import importlib.util
 import math
 import os
 import re
 import select
 import socket
 import struct
+import sys
 import types
 
 import cairo
@@ -171,10 +174,15 @@ def test_key_table(mod):
     assert all(re.fullmatch(r"[a-z0-9]{1,10}", n) for n in list(keys) + list(mod.ACTIONS))
 
 
-def test_the_dos_installers_games_get_keys_the_controls_have(mod):
+def test_the_dos_installers_games_get_keys_the_controls_have(mod, monkeypatch):
     """Each game's controls in the DOS Installer (presets.TOUCH_GAMES) fit: known keys, no list
     longer than the controls take, the same limits."""
-    presets = load_script(PKG / "pocketarch-dos-installer" / "presets.py", "presets_for_touch")
+    dos = PKG / "pocketarch-dos-installer"
+    # A module of the package dosinstall: its imports from there need the package
+    spec = importlib.util.spec_from_file_location(
+        "dosinstall_for_touch", dos / "__init__.py", submodule_search_locations=[str(dos)])
+    monkeypatch.setitem(sys.modules, spec.name, importlib.util.module_from_spec(spec))
+    presets = importlib.import_module(f"{spec.name}.presets")
     assert presets.TOUCH_LISTS == {"buttons": mod.MAX_BUTTONS, "small": mod.MAX_SMALL,
                                    "keys": mod.MAX_KEYS}
     assert set(presets.TOUCH_STICKS) == set(mod.STICKS)

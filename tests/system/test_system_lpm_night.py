@@ -270,6 +270,20 @@ def test_control_fetch_without_a_log(tmp_path, fake_bin):
     assert r.returncode == 1 and "no log on the phone" in r.stderr
 
 
+@pytest.mark.parametrize("name", ["../../.bashrc", "../20261125-220000.txt", "/etc/x.txt",
+                                  "-n.txt", "20261125-220000.txt.sh", "night.txt"])
+def test_control_fetch_takes_no_name_that_is_not_the_loggers(tmp_path, fake_bin, name):
+    night = tmp_path / "night.txt"
+    night.write_text("".join(night_lines()))
+    # The good name first: nothing of the phone is copied or removed before all are checked
+    fake_bin.stub("ssh", FAKE_SSH.replace("220000.txt\\n'", f"220000.txt\\n{name}\\n'", 1).replace(
+        '"cat "*/20261125-220000.txt)', '"cat "*)'))
+    r = control(fake_bin, tmp_path, "fetch", NIGHT_FILE=night)
+    assert r.returncode == 1 and f"odd file name on the phone: {name}" in r.stderr
+    assert list((tmp_path / "fetched").iterdir()) == []
+    assert not any(c.startswith(("cat ", "rm -f")) for c in ssh_commands(fake_bin))
+
+
 def test_control_start_installs_a_unit_that_survives_a_restart(tmp_path, fake_bin):
     fake_bin.stub("ssh", FAKE_SSH)
     r = control(fake_bin, tmp_path, "start", "12")

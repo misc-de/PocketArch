@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3 -I
 # SPDX-License-Identifier: MIT
 """Remote Input: use the phone as touchpad and keyboard for another computer, TV or phone.
 
@@ -16,8 +16,11 @@ visible nor pairable through this app, and BlueZ's adapter settings are as befor
 "--desktop": the touchpad and keyboard work this phone's own desktop on a TV or over VNC instead
 (Phosh's cast quick setting starts the app like this once the TV shows it, through Schwupp and
 plinius-desktop). The app does the same when it is started while such a desktop is up. The same
-reports go to a virtual mouse and keyboard (uinput); the pointer is set absolutely and stays on
-the desktop's screen, whatever the phone's own screen does. The app is an ordinary window on the
+reports go to a virtual mouse and keyboard; the pointer is set absolutely and stays on the
+desktop's screen, whatever the phone's own screen does. Only root may make such a device: the
+helper plinius-remote-input makes it for this program, which it knows by its AppArmor label (Python
+runs with -I, so PYTHONPATH and the person's site-packages bring no code of others under that
+label). The app is an ordinary window on the
 phone: the phone stays usable beside it (phoc leaves the keyboard with the window on the
 desktop, see phoc's setting keyboard-elsewhere), and the app ends when the desktop's screen goes
 away.
@@ -28,6 +31,8 @@ import locale
 import math
 import os
 import signal
+import socket
+import struct
 import sys
 
 import gi
@@ -331,7 +336,10 @@ CC_AC_HOME, CC_AC_BACK = 0x223, 0x224
 
 # ----- The desktop on a TV or over VNC (--desktop) -----
 
-UINPUT_NAME = "Plinius Remote Input"
+# plinius-remote-input: gives this program (its AppArmor label) a virtual mouse and keyboard
+INPUT_SOCKET = "/run/plinius-remote-input.sock"
+INPUT_TIMEOUT_S = 10
+INPUT_EVENT = struct.Struct("@llHHi")   # struct input_event
 # The pointer goes to the middle of the desktop's screen a moment after the window is up (phoc
 # puts a new window on the screen with the pointer)
 POINTER_DELAY_MS = 500
@@ -375,8 +383,32 @@ CONSUMER_KEYS = {0xCD: "KEY_PLAYPAUSE", 0xE2: "KEY_MUTE", 0xE9: "KEY_VOLUMEUP",
                  0x223: "KEY_HOMEPAGE", 0x224: "KEY_BACK"}
 
 
+class VirtualDevice:
+    """The virtual mouse and keyboard from plinius-remote-input: its open uinput file. The device is
+    there as long as the file is open."""
+
+    def __init__(self, path=INPUT_SOCKET):
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            sock.settimeout(INPUT_TIMEOUT_S)
+            sock.connect(path)
+            _data, fds, _flags, _addr = socket.recv_fds(sock, 16, 1)
+        if not fds:
+            raise PermissionError("plinius-remote-input refused, its journal says why")
+        self.fd = fds[0]
+        os.set_inheritable(self.fd, False)   # no program started from here gets it
+
+    def write(self, kind, code, value):
+        os.write(self.fd, INPUT_EVENT.pack(0, 0, kind, code, value))
+
+    def syn(self):
+        self.write(0, 0, 0)              # EV_SYN, SYN_REPORT
+
+    def close(self):
+        os.close(self.fd)
+
+
 class LocalInput:
-    """The HID reports as a virtual mouse and keyboard of this phone (uinput).
+    """The HID reports as a virtual mouse and keyboard of this phone (VirtualDevice).
 
     Takes the same reports that go to a Bluetooth host, so the touchpad and keyboard behave
     the same; the compositor sees one more mouse and keyboard, as with a Bluetooth one.
@@ -387,18 +419,11 @@ class LocalInput:
     not cross back, and phoc accelerated it a second time.
     """
 
-    def __init__(self, evdev=None, screens=None):
+    def __init__(self, evdev=None, screens=None, device=None):
         if evdev is None:
             import evdev
-        self.ecodes = e = evdev.ecodes
-        keys = sorted({k for k in HID_TO_EVDEV if k}
-                      | {getattr(e, name) for name in MOUSE_BUTTONS}
-                      | {getattr(e, name) for name in CONSUMER_KEYS.values()})
-        axis = evdev.AbsInfo(value=0, min=0, max=ABS_MAX, fuzz=0, flat=0, resolution=0)
-        self.device = evdev.UInput({e.EV_KEY: keys,
-                                    e.EV_ABS: [(e.ABS_X, axis), (e.ABS_Y, axis)],
-                                    e.EV_REL: [e.REL_WHEEL, e.REL_HWHEEL]},
-                                   name=UINPUT_NAME)
+        self.ecodes = evdev.ecodes
+        self.device = device or VirtualDevice()
         # () -> (screen, layout) as (x, y, width, height) in layout pixels, or None
         self.screens = screens or screen_boxes
         self.pos = None              # the pointer's place in the layout, None: not placed yet
@@ -1954,7 +1979,7 @@ class RemoteApp(Adw.Application):
             if self.peripheral:
                 self.peripheral.stop()
             self.reports.reset()
-            # uinput takes every motion as it comes: summed up every 15 ms for Bluetooth, the
+            # The device takes every motion as it comes: summed up every 15 ms for Bluetooth, the
             # pointer moved in steps of varying size
             self.reports.interval = 0
             self.monitors = Gdk.Display.get_default().get_monitors()

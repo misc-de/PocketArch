@@ -23,7 +23,9 @@ lets the phone in.
 
 The bands come from the modem: `AT+EPBSE?` answers with two masks, bands 1 to 32 and bands 33 to
 64. [`tools/modem-at.py`](../tools/modem-at.py) sends AT commands as root on the phone through the
-socket of MediaTek's AT daemon (atcid) in the Android container, which must be running for it.
+socket of MediaTek's AT daemon (atcid) in the Android container, which must be running for it. It
+is off, and only root starts it: `lxc-attach -n android -- /system/bin/setprop ctl.start
+atcid-daemon-u` (`ctl.stop` when done; why: [confinement.md](confinement.md#the-modem-past-ofono)).
 
 ## Detection
 

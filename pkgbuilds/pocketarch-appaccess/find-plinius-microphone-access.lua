@@ -32,6 +32,10 @@
 -- never the room, so every app sees it, its recordings are not reported and not ended (a radio
 -- app finds out at start whether the source is there, without recording).
 --
+-- Android's clients (its own pipewire-pulse) record from the sources without a question, Android asks
+-- per app itself; no capture stream of theirs is linked to anything else: a sink's monitor or
+-- an app's stream is what the phone's own apps play, which Android would not ask about.
+--
 -- Each new capture stream is reported to plinius-appaccess-agent through the state file
 -- plinius-appaccess-microphone (~/.local/state/wireplumber): refused ones bring its question,
 -- allowed ones are counted as uses. Not reported: level meters and recordings of what plays.
@@ -235,24 +239,37 @@ SimpleEventHook {
 -- A capture stream of a client that may not record is not linked to a source (see the top): the
 -- target the other hooks chose is taken away after linking/prepare-link (which sends an error
 -- to a client without a target) and before linking/link-target. Monitors of sinks and the radio
--- are no microphone.
+-- are no microphone; Android gets no monitor either (mic.may_record_from).
 function hold (event)
   local target = event:get_data ("target")
   local tnode = target and target:get_associated_proxy ("node")
   local tprops = tnode and tnode.properties or {}
+  local class = tprops["media.class"] or ""
+  local source = class:find ("^Audio/Source") ~= nil
 
-  if not (tprops["media.class"] or ""):find ("^Audio/Source") or tprops["node.name"] == mic.FM_SOURCE then
+  if tnode == nil or tprops["node.name"] == mic.FM_SOURCE then
     return
   end
   local si = event:get_subject ()
   local node = si:get_associated_proxy ("node")
-  local client = node and by_id (clients_om, node.properties["client.id"])
-  -- A stream of a client not seen yet waits for the next rescan
-  if client and mic.allowed (decide (client).verdict) then
+  local props = node and node.properties or {}
+  -- Playback, and what no client made
+  if not source and (props["client.id"] == nil or
+      not (props["media.class"] or ""):find ("^Stream/Input/Audio")) then
     return
   end
-  log:info (si, "microphone held back from stream " .. tostring (node and node["bound-id"]) ..
-            " until its app may record")
+  local client = by_id (clients_om, props["client.id"])
+  local c = client and decide (client)
+  -- A stream of a client not seen yet waits for the next rescan
+  if c and mic.may_record_from (c.who, class) and (not source or mic.allowed (c.verdict)) then
+    return
+  end
+  if source then
+    log:info (si, "microphone held back from stream " .. tostring (node and node["bound-id"]) ..
+              " until its app may record")
+  else
+    log:info (si, "what the phone plays held back from stream " .. tostring (node["bound-id"]))
+  end
   event:set_data ("target", nil)
 end
 

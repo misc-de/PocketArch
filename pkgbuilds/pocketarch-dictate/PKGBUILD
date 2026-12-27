@@ -2,13 +2,15 @@
 
 pkgname=pocketarch-dictate
 pkgver=0.6
-pkgrel=5
+pkgrel=6
 pkgdesc="Speech to text for the on-screen keyboard: session service on sherpa-onnx, on the phone only"
 arch=(aarch64 x86_64)  # x86_64 for the KVM preview
 license=(MIT)
 # The C API's config structs grow from release to release (2.0.4: Kaldi and w2v-BERT models) while
 # the soname stays: built against exactly this release, rebuilt with each new one
-depends=(glib2 glibc json-glib pipewire 'sherpa-onnx=2.0.4')
+# pocketarch-apparmor: the labels of the keyboard (enforced) and the voice assistant, the only callers, and
+# the service's own (plinius.dictated), by which the assistant knows it
+depends=(glib2 glibc json-glib pipewire 'sherpa-onnx=2.0.4' 'pocketarch-apparmor>=0.1-20')
 # The model (about 640 MB) is not in the image: GNOME Settings (Keyboard > Speech to Text)
 # installs it through pocketarch-software when dictation is switched on
 optdepends=('pocketarch-dictate-models: the speech model, required to dictate'
@@ -18,10 +20,12 @@ makedepends=(gcc pkgconf)
 # Named plinius-dictate before: pocketarch-transition brings phones over
 conflicts+=('plinius-dictate<1:0')
 source=(plinius-dictated.c
+	plinius-own-environment.h
 	org.plinius.Dictate1.service
 	org.plinius.dictate.gschema.xml
 	LICENSE)
 sha256sums=('SKIP'
+	'SKIP'
 	'SKIP'
 	'SKIP'
 	'SKIP')

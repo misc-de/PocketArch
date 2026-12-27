@@ -1,0 +1,33 @@
+[Unit]
+Description=Mouse and keyboard for the phone's desktop on a TV
+CollectMode=inactive-or-failed
+
+[Service]
+ExecStart=/usr/lib/plinius-remote/plinius-remote-input
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
+RuntimeMaxSec=20
+# Root only for the file mode of /dev/uinput (0600): no capability, no other device, no network
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+DevicePolicy=closed
+DeviceAllow=/dev/uinput rw
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+UMask=0077

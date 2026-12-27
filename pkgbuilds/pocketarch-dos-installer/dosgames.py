@@ -258,21 +258,30 @@ def play(game, setup=False):
 
 
 def _run_in_sandbox(game, conf, tools):
-    """DOSBox in the game's sandbox (sandbox.py): the game's folder writable, its record
-    (plinius-game.json) only readable, so a game cannot change what the next start runs; the
-    configuration, the mouse program and DOSBox's own settings only readable. Returns DOSBox's
-    exit code, 1 when there is no sandbox for it: the game does not start without one."""
+    """DOSBox in the game's sandbox (sandbox.py): the game's drive C: writable, with its saved
+    games; its CD, the configuration, the mouse program and DOSBox's own settings only readable.
+    The game's folder itself is not in the sandbox: it holds the record (plinius-game.json) that
+    says what the next start runs, and it is written from outside. Returns DOSBox's exit code, 1
+    when there is no sandbox for it: the game does not start without one."""
     real = sandbox.allowed(game.folder)
     if real is None:
         print(f"{game.folder}: a game's folder must lie in the home folder or on a memory card",
               file=sys.stderr)
         return 1
-    ro = [(real / library.RECORD, game.folder / library.RECORD), conf, Path.home() / ".dosbox"]
+    c = drive(real)
+    # A link would put the folder it leads to into the sandbox
+    if c.is_symlink() or not c.is_dir():
+        print(f"{game.folder / c.name}: the game's drive C: is not a folder", file=sys.stderr)
+        return 1
+    ro = [conf, Path.home() / ".dosbox"]
+    cd = real / "cd"
+    if game.cd and cd.is_dir() and not cd.is_symlink():
+        ro.append((cd, game.folder / "cd"))
     if tools:
         ro.append(tools)
     try:
         return sandbox.run(["dosbox", "-userconf", "-conf", conf], _app_id(game),
-                           rw=[(real, game.folder)], ro=ro, env=ENV)
+                           rw=[(c, game.folder / c.name)], ro=ro, env=ENV)
     except sandbox.SandboxError as e:
         print(f"no sandbox for {game.title}: {e}", file=sys.stderr)
         return 1

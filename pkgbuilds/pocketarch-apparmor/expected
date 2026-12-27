@@ -1,10 +1,12 @@
 plinius.ai
 plinius.ai-conversations
+plinius.assist
 plinius.avahi-daemon
 plinius.bluetoothd
 plinius.calls
 plinius.chatty
 plinius.cupsd
+plinius.dictated
 plinius.dnsfilter
 plinius.geoclue
 plinius.gnss-nmea-bridge
@@ -15,7 +17,9 @@ plinius.obexd
 plinius.ofono2mm
 plinius.ofonod
 plinius.phosh
+plinius.remote
 plinius.securecall
+plinius.speechd
 plinius.ssh
 plinius.stevia
 plinius.wireplumber

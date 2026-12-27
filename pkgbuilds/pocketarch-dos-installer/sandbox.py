@@ -4,9 +4,10 @@ ScummVM and DOSBox read game files nobody checked, and a flaw in one of their ma
 formats would otherwise run with everything the user may do. In the sandbox a game sees:
 
 - the system's programs and settings (/usr, /etc), read-only;
-- of the home folder only the files of its own: a DOS game's folder, ScummVM's settings, saved
-  games and cache, and read-only the folders of ScummVM's games in ~/Games/dos
-  (sandbox.scummvm). Nothing writable comes from a file the game can change;
+- of the home folder only the files of its own: a DOS game's drive C: (not the folder around it,
+  where its record lies), ScummVM's settings, saved games and cache, and read-only the folders
+  of ScummVM's games in ~/Games/dos (sandbox.scummvm). Nothing writable comes from a file the
+  game can change;
 - no network (a network namespace of its own with only lo), no D-Bus, no other process, of /dev
   only null, zero, random, tty and the like: no Android binder, no GPU, no camera, no input;
 - one Wayland socket made for it through wp_security_context_v1: phoc keeps the privileged
@@ -38,10 +39,12 @@ and ScummVM looks at a game's files and adds it in one without a display and wit
 import array
 import configparser
 import contextlib
+import errno
 import json
 import os
 import shutil
 import socket
+import stat
 import struct
 import subprocess
 import sys
@@ -102,6 +105,45 @@ def allowed(path):
         if p.is_relative_to(base) and len(p.relative_to(base).parts) >= depth:
             return p
     return None
+
+
+# ----- files in folders a game may write -----
+
+_OPEN_FLAGS = {"rb": os.O_RDONLY, "r+b": os.O_RDWR, "wb": os.O_WRONLY | os.O_CREAT}
+
+
+def open_below(root, path, mode="rb"):
+    """Opens the file path (relative) below root, a folder a program in the sandbox may write or
+    could have written: outside the sandbox a link in it would lead anywhere the user may go, so
+    none below root is followed, also not one put there meanwhile, and only a regular file is
+    opened. mode "rb", "r+b" or "wb", which makes the folders on the way. OSError otherwise."""
+    *folders, name = Path(path).parts
+    if ".." in (*folders, name) or os.path.isabs(path):
+        raise OSError(errno.EINVAL, os.strerror(errno.EINVAL), str(path))
+    directory = os.open(root, os.O_PATH | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        for folder in folders:
+            if mode == "wb":
+                with contextlib.suppress(FileExistsError):
+                    os.mkdir(folder, dir_fd=directory)
+            below = os.open(folder, os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
+                            dir_fd=directory)
+            os.close(directory)
+            directory = below
+        # O_NONBLOCK: a pipe does not hold us up
+        fd = os.open(name, _OPEN_FLAGS[mode] | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC,
+                     0o666, dir_fd=directory)
+    finally:
+        os.close(directory)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError(errno.EINVAL, "not a regular file", str(path))
+        if mode == "wb":
+            os.ftruncate(fd, 0)
+        return os.fdopen(fd, mode)
+    except BaseException:
+        os.close(fd)
+        raise
 
 
 # ----- Wayland: a socket of a security context -----
@@ -468,8 +510,8 @@ SCUMMVM_GAME_PATHS = ("path", "extrapath")
 # when they lie outside what the sandbox has)
 SCUMMVM_PATHS = ("path", "extrapath", "themepath", "iconspath", "soundfont", "savepath",
                  "screenshotpath")
-# The DOS Installer's games (library.GAMES and library.RECORD; this module stands alone, as
-# plinius-game-sandbox loads it)
+# The DOS Installer's games (library.GAMES; this module stands alone, as plinius-game-sandbox
+# loads it)
 RECORD = "plinius-game.json"
 
 
@@ -477,11 +519,26 @@ def _games_dir():
     return Path(os.environ.get("PLINIUS_DOS_GAMES") or home() / "Games/dos")
 
 
+def read_record(folder):
+    """The record of the game in folder as a dict; None without a usable one. A link is none, nor
+    is a file with a second name: a game whose folder was writable as a whole could keep
+    that name on its drive C: and go on changing the record through it."""
+    try:
+        with open_below(folder, RECORD) as f:
+            if os.fstat(f.fileno()).st_nlink != 1:
+                print(f"{folder / RECORD}: not used, the file has a second name", file=sys.stderr)
+                return None
+            data = json.loads(f.read().decode())
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
 def installed_scummvm_games():
     """The folders of the ScummVM games the DOS Installer installed, as (real path, path)
     pairs: the folders directly in ~/Games/dos whose record (plinius-game.json) says "scummvm".
-    No sandbox can make one: ScummVM's sees these folders only read-only, a DOS game's its own
-    folder with its record read-only, and neither sees ~/Games/dos itself."""
+    No sandbox can make one: ScummVM's sees these folders only read-only, a DOS game's only its
+    drive C: and its CD inside its folder, and neither sees ~/Games/dos itself."""
     base = _games_dir()
     try:
         real_base = base.resolve(strict=True)
@@ -490,16 +547,10 @@ def installed_scummvm_games():
         return []
     found = []
     for folder in folders:
-        record = folder / RECORD
-        try:
-            if record.is_symlink() or not record.is_file():
-                continue
-            kind = json.loads(record.read_text(encoding="utf-8")).get("kind")
-        except (OSError, ValueError, AttributeError):
-            continue
+        record = read_record(folder)
         real = allowed(folder)
         # Not through a link to somewhere else
-        if kind == "scummvm" and real and real.parent == real_base:
+        if record and record.get("kind") == "scummvm" and real and real.parent == real_base:
             found.append((real, folder))
     return found
 

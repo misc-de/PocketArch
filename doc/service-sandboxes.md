@@ -36,6 +36,7 @@ files that root owns.
 | plinius-backlight-wake | `pocketarch-backlight-wake` | DAC_READ_SEARCH, group `aid_system` | none | none |
 | plinius-torch | `pocketarch-torch` | none, group `aid_system` | none | uleds, the flash's V4L2 devices |
 | plinius-wake | `pocketarch-wake` | DAC_READ_SEARCH | none | uinput, input (read) |
+| plinius-remote-input | `pocketarch-remote` | none | none (its connection) | uinput |
 | plinius-mce | `pocketarch-mce` | none, group `aid_wifi` | Unix, Netlink | none |
 | plinius-usb | `pocketarch-usb` | 13 caps (FunctionFS, NAT, dnsmasq, MTP) | Unix, Netlink, Inet | none |
 | plinius-dnsfilter | `pocketarch-dnsfilter` | NET_BIND_SERVICE NET_ADMIN NET_RAW | Unix, Netlink, Inet | – |
@@ -107,7 +108,9 @@ RestrictAddressFamilies=AF_UNIX …
   only a link; `DeviceAllow` goes by its target.
 - **Binder and users:** binder does not ask for the caller's UID on this device (`/dev/binderfs/binder`
   is 0666, SELinux is permissive), so a service that needs only binder and a socket can run as a
-  user of its own. The Android service itself may still check: measure, do not assume.
+  user of its own. The Android service itself may still check: measure, do not assume. The kernel
+  keeps accounts and apps, not services, away from the radio HALs
+  ([confinement.md](confinement.md#the-modem-past-ofono)).
 - **Writing to sysfs** (charge, wake, torch, backlight): `ProtectKernelTunables=yes` makes `/sys`
   read-only. Use `ReadWritePaths=` for the exact nodes, or leave tunables out.
 - **`/proc/sys` and wpa_supplicant:** nl80211 writes frame filters per interface

@@ -869,6 +869,26 @@ def test_benchmark_socket_right_after_the_installation(tmp_path, fake_bin, runni
                                             ["restart", socket], ["stop", socket]] if running else [])
 
 
+@pytest.mark.parametrize("running", [True, False])
+def test_remote_takes_uinput_back_and_starts_its_socket(tmp_path, fake_bin, running):
+    # The access udev gave the person at the screen would stay until the next boot: the tag and the ACL
+    if running:
+        (tmp_path / "systemd").mkdir()
+    script = scriptlet("pocketarch-remote", tmp_path, {"/run/systemd/system": tmp_path / "systemd"},
+                       check_left=("/run/",))
+    # A failure does not fail the transaction
+    for tool in ("systemctl", "udevadm", "setfacl"):
+        fake_bin.stub(tool, "exit 1")
+    for func in ("post_install", "post_upgrade", "pre_remove"):
+        call(script, func, fake_bin)
+    socket = "plinius-remote-input.socket"
+    n = 2 if running else 0
+    assert fake_bin.calls("udevadm") == [["control", "--reload"],
+                                         ["trigger", "--settle", "--name-match=/dev/uinput"]] * n
+    assert fake_bin.calls("setfacl") == [["-b", "/dev/uinput"]] * n
+    assert fake_bin.calls("systemctl") == [["daemon-reload"], ["restart", socket]] * n + [["stop", socket]] * (n // 2)
+
+
 @pytest.mark.parametrize("running, active, reloads", [(True, True, 2), (True, False, 0), (False, True, 0)])
 def test_usb_update_reaches_the_running_networkd(tmp_path, fake_bin, running, active, reloads):
     # networkd keeps the network file it started with, also for the next plug-in
@@ -890,7 +910,8 @@ def test_every_install_script_is_tested():
               "pocketarch-keyring", "pocketarch-pdf-printer", "pocketarch-pinguard", "pocketarch-security",
               "pocketarch-ssh", "pocketarch-swap", "mt6878-vdec", "pocketarch-widevine",
               "pocketarch-account", "pocketarch-games", "pocketarch-dos-installer", "mt6878-epo", "sm8635-xtra",
-              "pocketarch-pipewire-pulse", "pocketarch-benchmark", "pocketarch-usb",
+              "pocketarch-pipewire-pulse", "pocketarch-benchmark", "pocketarch-remote",
+              "pocketarch-usb",
               # tests/system/test_system_forward.py
               "pocketarch-forward",
               # tests/system/test_system_transition.py

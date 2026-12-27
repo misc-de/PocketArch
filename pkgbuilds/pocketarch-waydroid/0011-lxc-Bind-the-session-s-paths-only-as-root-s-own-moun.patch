@@ -1,4 +1,4 @@
-From 2066377530c66bed6e78c9dac57568af41d88bf3 Mon Sep 17 00:00:00 2001
+From 2fdb5006b9ac1d85643d8eb3f224a6f1ef9a3333 Mon Sep 17 00:00:00 2001
 From: misc-de <misc-de@users.noreply.github.com>
 Date: Tue, 1 Dec 2026 10:00:00 +0100
 Subject: [PATCH] lxc: Bind the session's paths only as root's own mounts
@@ -18,14 +18,19 @@ container binds those mounts; they go again as the container stops
 (--unbind). A path that is not the user's stops the start as before
 (the Wayland socket, the data) or is left out (PulseAudio).
 
-The PulseAudio socket is Android's own address of the session's
-pipewire-pulse ("android", pipewire-pulse.conf.d/50-waydroid-plinius.conf),
-whose clients pipewire-pulse marks as Android's (client.access), where
-there is one; else the common one ("native"), as before.
+The PulseAudio socket is that of Android's own sound server
+(pocketarch-android-pulse, a user service of pocketarch-waydroid), which
+loads no modules for its clients, and never the session's, which does.
+Without it Android has no sound. In the container the socket is in a
+directory only Android's audio HAL enters (its user "host", the user of
+the session, and its group audioserver): the server cannot tell the
+apps of Android apart, so one that got to the socket would record past
+Android's own question about the microphone.
 ---
  tools/actions/container_manager.py |  3 +++
- tools/helpers/lxc.py               | 24 +++++++++++++++++++-----
- 2 files changed, 22 insertions(+), 5 deletions(-)
+ tools/actions/session_manager.py   |  8 ++++++++
+ tools/helpers/lxc.py               | 32 +++++++++++++++++++++++-------
+ 3 files changed, 36 insertions(+), 7 deletions(-)
 
 diff --git a/tools/actions/container_manager.py b/tools/actions/container_manager.py
 index 6f67e82..3ca1ed0 100644
@@ -41,11 +46,37 @@ index 6f67e82..3ca1ed0 100644
          # Backwards compatibility
          with suppress(Exception):
              helpers.mount.umount_all(args, tools.config.defaults["data"])
+diff --git a/tools/actions/session_manager.py b/tools/actions/session_manager.py
+index 2604029..3aa86b2 100644
+--- a/tools/actions/session_manager.py
++++ b/tools/actions/session_manager.py
+@@ -3,6 +3,7 @@
+ import logging
+ import os
+ import signal
++import subprocess
+ import sys
+ import tools.config
+ import tools.helpers.ipc
+@@ -86,6 +87,13 @@ def start(args, unlocked_cb=None, background=True):
+ 
+     session["background_start"] = "true" if background else "false"
+ 
++    # Plinius: the socket of Android's sound server (helpers.lxc.PLINIUS_PULSE_SOCKET) opens with the user's
++    # session; after an update that brought it, here. Without it Android starts without sound
++    try:
++        subprocess.run(["systemctl", "--user", "start", "pocketarch-android-pulse.socket"], timeout=10)
++    except (OSError, subprocess.SubprocessError) as e:
++        logging.warning("Android's sound server: " + str(e))
++
+     mainloop = GLib.MainLoop()
+ 
+     def sigint_handler(data):
 diff --git a/tools/helpers/lxc.py b/tools/helpers/lxc.py
-index 13a6bee..68b819c 100644
+index 13a6bee..dd40384 100644
 --- a/tools/helpers/lxc.py
 +++ b/tools/helpers/lxc.py
-@@ -199,17 +199,28 @@ def generate_session_lxc_config(args, session):
+@@ -199,17 +199,27 @@ def generate_session_lxc_config(args, session):
      if not make_entry("tmpfs", tools.config.defaults["container_xdg_runtime_dir"], options="create=dir 0 0"):
          raise OSError("Failed to create XDG_RUNTIME_DIR mount point")
  
@@ -58,20 +89,21 @@ index 13a6bee..68b819c 100644
 +    if not wayland_host_socket or not make_entry(wayland_host_socket, wayland_container_socket[1:]):
          raise OSError("Failed to bind Wayland socket")
  
-     # Make sure PULSE_RUNTIME_DIR exists
+-    # Make sure PULSE_RUNTIME_DIR exists
 -    pulse_host_socket = os.path.join(session["pulse_runtime_path"], "native")
-+    # Plinius: Android's own address of the session's pipewire-pulse (pipewire-pulse.conf.d/
-+    # 50-waydroid-plinius.conf): its clients are known as Android, which no client of the common one
-+    # can claim to be (plinius-appaccess gives Android the microphone, Android asks per app); without
-+    # it (pipewire-pulse not started anew since) the common one, where Android gets no microphone
-+    pulse_host_path = os.path.join(session["pulse_runtime_path"], "android")
-+    if not os.path.exists(pulse_host_path):
-+        pulse_host_path = os.path.join(session["pulse_runtime_path"], "native")
-+    pulse_host_socket = plinius_bind(session, "pulse", pulse_host_path)
-     pulse_container_socket = os.path.join(tools.config.defaults["container_pulse_runtime_path"], "native")
+-    pulse_container_socket = os.path.join(tools.config.defaults["container_pulse_runtime_path"], "native")
 -    make_entry(pulse_host_socket, pulse_container_socket[1:])
++    # Plinius: Android's own sound server (pocketarch-android-pulse.socket of the session), never the
++    # session's: that one loads modules for every client. Android asks its apps about the microphone,
++    # the server does not, so only Android's audio HAL gets to the socket: the directory around it is
++    # closed to everyone but the HAL's user (Android's "host", the user of the session) and group
++    pulse_container_dir = tools.config.defaults["container_pulse_runtime_path"][1:]
++    make_entry("tmpfs", pulse_container_dir, "tmpfs", PLINIUS_PULSE_DIR.format(int(session["user_id"])))
++    pulse_host_socket = plinius_bind(session, "pulse", os.path.join(session["xdg_runtime_dir"], PLINIUS_PULSE_SOCKET))
 +    if pulse_host_socket:
-+        make_entry(pulse_host_socket, pulse_container_socket[1:])
++        make_entry(pulse_host_socket, os.path.join(pulse_container_dir, "native"))
++    else:
++        logging.warning("No sound in Android: its sound server's socket is not there")
  
 -    if not make_entry(session["waydroid_data"], "data", options="rbind 0 0"):
 +    waydroid_data = plinius_bind(session, "data", session["waydroid_data"])
@@ -79,10 +111,15 @@ index 13a6bee..68b819c 100644
          raise OSError("Failed to bind userdata")
  
      # Android's /metadata (aconfig flags, APEX sessions, vold), next to the user's data; only a
-@@ -438,6 +449,9 @@ def plinius_bind(session, kind, path):
+@@ -438,6 +448,14 @@ def plinius_bind(session, kind, path):
          logging.warning(line)
      return bind.stdout.strip()
  
++# Plinius: Android's sound server in the user's runtime directory, and the directory of its socket in
++# the container: the user's and of the group audioserver (1041), those of Android's audio HAL
++PLINIUS_PULSE_SOCKET = "pocketarch-android-pulse/native"
++PLINIUS_PULSE_DIR = "nosuid,nodev,noexec,mode=0750,uid={},gid=1041,create=dir 0 0"
++
 +# Plinius: takes root's mounts of the session's paths away again (as the container stops)
 +PLINIUS_UNBIND = ["/usr/lib/waydroid-plinius/waydroid-plinius-setup", "--unbind"]
 +

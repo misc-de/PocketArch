@@ -2,12 +2,14 @@
 # plinius-apparmor-load (loads only the phone's own profiles), with their install scripts and
 # the "expected" list GNOME Settings compares against. lpstat/lpadmin/apparmor_parser are stubs.
 
+import os
 import re
+import stat
 import subprocess
 
 import pytest
 
-from conftest import PKG
+from conftest import PKG, REPO
 from system_helpers import call_scriptlet, rewritten_copy, run, scriptlet
 
 PDF = PKG / "pocketarch-pdf-printer"
@@ -468,6 +470,13 @@ def rules(name):
     ("plinius.calls", "/usr/bin/gnome-calls"),
     ("plinius.ai", "/usr/lib/plinius-ai/plinius-ai-assistant"),
     ("plinius.wireplumber", "/usr/bin/wireplumber"),
+    ("plinius.ai-conversations", "/usr/bin/plinius-ai-conversations"),
+    ("plinius.assist", "/usr/bin/plinius-assist"),
+    ("plinius.remote", "/usr/bin/plinius-remote"),
+    ("plinius.dictated", "/usr/lib/plinius-dictate/plinius-dictated"),
+    ("plinius.speechd", "/usr/lib/plinius-speech/plinius-speechd"),
+    ("plinius.securecall", "/usr/lib/pocketarch-securecall/pocketarch-securecall"),
+    ("plinius.stevia", "/usr/bin/phosh-osk-stevia"),
 ])
 def test_programs_of_the_user_attach_by_path(name, path):
     # A user's service manager or Phosh may not put a process into a profile (plinius-kernel
@@ -475,19 +484,127 @@ def test_programs_of_the_user_attach_by_path(name, path):
     assert profile_head(name)[0] == path
 
 
-@pytest.mark.parametrize("name", ["plinius.chatty", "plinius.calls", "plinius.ai",
-                                  "plinius.wireplumber"])
+@pytest.mark.parametrize("package,program,name", [
+    ("dictate", "plinius-dictated", "org.plinius.Dictate1"), ("speech", "plinius-speechd", "org.plinius.Speech1"),
+])
+def test_the_bus_starts_the_program_with_the_label(package, program, name):
+    # The voice assistant tells these two services only by the label: what the bus starts has to be the very
+    # file the profile is attached to, and the assistant has to know the label by its name
+    path = profile_head(program.replace("plinius-", "plinius."))[0]
+    pkg = REPO / "pkgbuilds" / f"pocketarch-{package}"
+    assert f"\nExec={path}\n" in (pkg / f"{name}.service").read_text()
+    assert re.search(rf'install -Dm755 {program}\b.* -t "\$pkgdir{os.path.dirname(path)}"', (pkg / "PKGBUILD").read_text())
+    assistant = (REPO / "pkgbuilds/pocketarch-ai/plinius-ai-assistant.py").read_text()
+    assert f'("{program.replace("plinius-", "plinius.")}", "{path}")' in assistant
+
+
+TRUSTED = ["plinius.chatty", "plinius.calls", "plinius.ai", "plinius.wireplumber",
+           "plinius.ai-conversations", "plinius.assist", "plinius.dictated", "plinius.remote",
+           "plinius.securecall", "plinius.speechd",
+           "plinius.stevia", "plinius.phosh"]
+
+
+def pattern(glob):
+    """AppArmor's file globs as a regular expression, of what these profiles use."""
+    out = ""
+    for part in re.findall(r"\*\*|[*{},]|[^*{},]+", glob):
+        out += {"**": ".*", "*": "[^/]*", "{": "(", ",": "|", "}": ")"}.get(part) or re.escape(part)
+    # Behind a slash something has to follow
+    return re.compile(re.sub(r"/(\.\*|\[\^/\]\*)$", r"/[^/]\1", out))
+
+
+def code_from(name, path):
+    """What the profile says to an executable mapping: "allow", "deny" (holds in complain mode as
+    well) or None (no rule: refused, logged)."""
+    said = None
+    for line in rules(name):
+        m = re.fullmatch(r"(deny )?(/\S*) ([a-z]*m[a-z]*),", line)
+        if m and pattern(m[2]).fullmatch(path):
+            if m[1]:
+                return "deny"
+            said = "allow"
+    return said
+
+
+@pytest.mark.parametrize("name", TRUSTED)
 def test_trusted_app_labels_keep_foreign_code_out(name):
     attach, flags = profile_head(name)
     r = rules(name)
-    # Enforced from the start: the deny rules are the point, everything else is allowed
-    assert "complain" not in flags
-    for place in ("@{HOME}/**", "/tmp/**", "/var/tmp/**", "/dev/shm/**", "@{run}/user/**"):
-        assert f"deny {place} m," in r
+    # Enforced: everything is allowed but code of others (Phosh's not yet, see its file)
+    assert ("complain" in flags) == (name == "plinius.phosh")
+    # Files of another mount namespace (LD_PRELOAD=/proc/PID/root/…, a tmpfs mounted there at a place
+    # with another name) get names below a directory of their own, and files without a path one name
+    # (the kernels' patch 0005); neither may bring code in
+    assert "attach_disconnected.path=/disconnected" in flags
+    assert "deny /disconnected/** m," in r and "deny /memfd:{,**} m," in r
     # Programs they start never carry the label; the label never changes
     assert "/** pux," in r
     assert not [l for l in r if l.startswith("change_profile")]
-    assert not [l for l in r if re.search(r"\b(ix|pix|Ix|PIx)\b", l)]
+    # (encrypted calls have their engine in a program of its own, from the same package)
+    assert not [l for l in r if re.search(r"\b(ix|pix|Ix|PIx)\b", l)
+                and l != "/usr/lib/pocketarch-securecall/pocketarch-securecall-jami ix,"]
+
+
+@pytest.mark.parametrize("name", TRUSTED)
+@pytest.mark.parametrize("place", [
+    "/home/user", "/home/user/.local/lib", "/root", "/run/user/32011", "/dev/shm",
+    "/run/media/user/STICK", "/media/stick", "/mnt/stick",  # a stick the person mounts
+    "/tmp", "/var/tmp", "/var/spool/mail",                  # 1777 in Arch's filesystem package
+    "/userdata/home/user",                                  # /home is bound from there (home.mount)
+    "/userdata/.fscrypt/policies",                          # 1777 (mount-android-partitions)
+    # Android's /data, with directories its rc files make 0777, and its other names on the host
+    "/android/data/vendor/vcodec", "/var/lib/android-data/vendor/vcodec",
+    "/userdata/android-data/vendor/vcodec", "/var/lib/lxc/android/rootfs/data/vendor/vcodec",
+    "/disconnected/opt", "/memfd:",
+])
+def test_no_code_from_where_others_can_write(name, place):
+    # Refused by a rule of its own: only that holds while a profile just logs (Phosh's, and all of
+    # them with /etc/plinius-apparmor/complain)
+    assert code_from(name, f"{place}/x.so") == "deny"
+
+
+@pytest.mark.parametrize("name", TRUSTED)
+def test_code_from_programs_and_android_libraries_is_allowed(name):
+    for path in (profile_head(name)[0], "/usr/lib/libc.so.6", "/usr/lib/purple-2/x.so",
+                 "/usr/lib/python3.14/lib-dynload/x.so", "/usr/lib/libhybris/linker/q.so",
+                 "/android/system/lib64/libEGL.so", "/android/system/system_ext/lib64/x.so",
+                 "/android/system/product/lib64/x.so", "/android/system_ext/lib64/x.so",
+                 "/android/product/lib64/x.so", "/android/odm/lib64/x.so",
+                 "/android/vendor/lib64/egl/mt6878/libGLES_mali.so",
+                 "/android/apex/com.android.vndk.v34/lib64/x.so",
+                 "/android/apex/com.android.runtime/lib64/bionic/libc.so", "/dev/mali0"):
+        assert code_from(name, path) == "allow", path
+    # Nowhere else, whatever a later package or the owner puts there; reading stays open
+    for path in ("/opt/x.so", "/srv/x.so", "/etc/x.so", "/android/x.so", "/android/metadata/x.so",
+                 "/x.so", "/dev/mqueue/x"):
+        assert code_from(name, path) is None, path
+    assert "/{,**} rwlk," in rules(name)
+
+
+def test_every_directory_all_can_write_to_is_refused():
+    # The base system of the build chroot, with Arch's filesystem package
+    root = REPO / "build/chroot/root"
+    if not (root / "usr/bin").is_dir():
+        pytest.skip("no build chroot")
+    open_to_all = []
+    for d, subdirs, _ in os.walk(root):
+        kept = []
+        for s in subdirs:
+            path = os.path.join(d, s)
+            try:
+                mode = os.lstat(path).st_mode
+            except OSError:
+                continue
+            if stat.S_ISDIR(mode):
+                kept.append(s)
+                if mode & stat.S_IWOTH:
+                    open_to_all.append("/" + os.path.relpath(path, root))
+        subdirs[:] = [s for s in kept if os.path.join(d, s) not in
+                      (f"{root}/proc", f"{root}/sys", f"{root}/dev")]
+    assert {"/tmp", "/var/tmp", "/var/spool/mail"} <= set(open_to_all)
+    for name in TRUSTED:
+        for d in open_to_all:
+            assert code_from(name, f"{d}/x.so") == "deny", (name, d)
 
 
 def test_ssh_sessions_keep_their_label_and_may_only_drop_it():

@@ -35,3 +35,7 @@ msgstr ""
 #: notify
 msgid "password prompt"
 msgstr ""
+
+#: notify
+msgid "active slot (the phone started from the other one)"
+msgstr ""

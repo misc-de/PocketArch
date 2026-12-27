@@ -585,7 +585,7 @@ def test_a_memo_on_the_locked_phone_but_no_music_by_name(ai, emilia, music, monk
 @pytest.fixture
 def memo(ai, emilia, monkeypatch):
     said, logged, recorded = [], [], []
-    monkeypatch.setattr(ai, "speak", lambda text, lang, then=None: said.append(text))
+    monkeypatch.setattr(ai, "speak", lambda text, lang, then=None, otherwise=None: said.append(text))
     monkeypatch.setattr(ai, "log", logged.append)
     monkeypatch.setattr(ai, "record", lambda kind, text="": recorded.append((kind, text)))
     emilia.answers["record_memo"] = lambda args: {
@@ -603,6 +603,12 @@ def test_memo_is_announced_then_recorded(ai, emilia, memo):
     reply.then()  # the announcement is spoken: now it records
     assert emilia.calls[-1][1] == {"action": "start"}
     assert ai.MEMO_STATE == {"on": True, "lang": "de", "f": False} and logged[-1] == {"memo": "recording"}
+
+
+def test_a_memo_nobody_was_told_of_does_not_record(ai, emilia, memo):
+    _said, logged, _ = memo
+    ai.start_memo(False, "de", Rnd()).otherwise()  # the announcement could not be said
+    assert emilia.tools() == ["record_memo"] and not ai.MEMO_STATE["on"] and logged[-1] == {"memo": "not announced"}
 
 
 @pytest.mark.parametrize("lang, f, said", [
@@ -676,7 +682,7 @@ def test_memo_that_cannot_be_saved(ai, emilia, memo, error):
 def test_press_stop_and_headset_end_a_memo_first(ai, memo, monkeypatch):
     monkeypatch.setattr(ai, "start_round", lambda *a, **k: pytest.fail("no new request"))
     monkeypatch.setattr(ai, "interrupt", lambda: pytest.fail("nothing to interrupt"))
-    monkeypatch.setattr(ai, "from_unit", lambda sender, units: True)  # WirePlumber's
+    monkeypatch.setattr(ai, "from_handsfree", lambda sender: True)  # WirePlumber's
     ai.CURRENT = None
     for end in (ai.press, ai.stop,
                 lambda: ai.on_voice_recognition(None, None, None, None, None,
@@ -690,7 +696,7 @@ def test_press_stop_and_headset_end_a_memo_first(ai, memo, monkeypatch):
 def test_reply_speaks_then_acts_without_listening(ai, monkeypatch):
     spoken, ended = [], []
     monkeypatch.setattr(ai, "GLib", FakeGLib())
-    monkeypatch.setattr(ai, "speak", lambda text, lang, then=None: spoken.append((text, then)))
+    monkeypatch.setattr(ai, "speak", lambda text, lang, then=None, otherwise=None: spoken.append((text, then)))
     monkeypatch.setattr(ai, "listen_again", lambda s: pytest.fail("the microphone stays closed"))
     monkeypatch.setattr(ai, "log", lambda e: None)
     monkeypatch.setattr(ai, "record", lambda *a: None)

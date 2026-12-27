@@ -65,6 +65,9 @@ Changed for Arch:
 - **Shell.** The scripts run with `/bin/sh` instead of `dash`.
 - **`/mnt`.** The container's `/mnt` is mounted as Android mounts it (mode 0755, group system),
   not with tmpfs's default 1777 (patch 0001).
+- **`/apex`.** The same for the tmpfs of `/android/apex` (patch 0002): libraries are loaded from
+  below it, and the profiles of trusted programs allow them as root's
+  ([confinement.md](confinement.md#labels)).
 
 Left out: Lomiri, Click, APT, system-image, AppArmor easyprof, rsyslog, UT's oFono and RIL
 wrappers, and the rules of older devices.

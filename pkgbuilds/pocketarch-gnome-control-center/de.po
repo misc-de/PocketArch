@@ -6538,3 +6538,15 @@ msgstr "Sprachmodelle"
 #: cc-ai-panel.c
 msgid "Add Language Model"
 msgstr "Sprachmodell hinzufügen"
+
+#: cc-plinius-security.c
+msgid "Active slot (the phone started from the other one)"
+msgstr "Aktiver Slot (das Telefon ist vom anderen gestartet)"
+
+#: cc-plinius-security.c
+msgid "Remote Input"
+msgstr "Eingabegerät"
+
+#: cc-plinius-security.c
+msgid "Speech Recognition"
+msgstr "Spracherkennung"

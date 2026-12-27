@@ -454,7 +454,7 @@ def spoken(ai, monkeypatch):
     glib = FakeGLib()
     monkeypatch.setattr(ai, "GLib", glib)
     monkeypatch.setattr(ai, "record", lambda kind, text="": None)
-    monkeypatch.setattr(ai, "speak", lambda text, lang, then=None: said.append((text, then)))
+    monkeypatch.setattr(ai, "speak", lambda text, lang, then=None, otherwise=None: said.append((text, then)))
     monkeypatch.setattr(ai, "CURRENT", None)
     monkeypatch.setattr(ai, "SPEAKING", None)
     return types.SimpleNamespace(said=said, glib=glib)
@@ -742,7 +742,7 @@ def test_announce_while_speaking(ai, spoken, monkeypatch):
 
 
 def test_announce_without_a_voice(ai, spoken, monkeypatch):
-    def speak(text, lang, then=None):
+    def speak(text, lang, then=None, otherwise=None):
         raise GLib.Error("no speech")
     monkeypatch.setattr(ai, "speak", speak)
     assert ai.announce("Fertig.", False, "de") is False
@@ -879,7 +879,7 @@ def round_(ai, check, monkeypatch):
     monkeypatch.setattr(ai, "record", lambda kind, text="": None)
     monkeypatch.setattr(ai, "set_phase", lambda phase: None)
     monkeypatch.setattr(ai, "end_round", lambda: None)
-    monkeypatch.setattr(ai, "speak", lambda text, lang, then=None: said.append(text))
+    monkeypatch.setattr(ai, "speak", lambda text, lang, then=None, otherwise=None: said.append(text))
     monkeypatch.setattr(ai, "prefs", lambda: dict(ai.PREFS, **{"follow-up-listening": False}))
     monkeypatch.setattr(ai, "llm", lambda *a, **k: "question - casual de")
 

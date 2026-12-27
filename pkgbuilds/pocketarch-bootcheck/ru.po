@@ -36,3 +36,7 @@ msgstr "контрольные данные запроса пароля"
 #: notify
 msgid "password prompt"
 msgstr "запрос пароля"
+
+#: notify
+msgid "active slot (the phone started from the other one)"
+msgstr "активный слот (телефон запустился с другого)"

@@ -7,12 +7,13 @@
 # reads it as it reads the zstd cpio of the real one).
 
 import os
+import re
 import shutil
 import time
 
 import pytest
 
-from conftest import TOOLS, load_script
+from conftest import PKG, TOOLS, load_script
 from release_sim import write_db, write_tar
 
 PKGBUILD = """# Maintainer: misc-de
@@ -271,6 +272,48 @@ def test_stale_build_names_the_pkgbase(world, monkeypatch, capsys):
     with pytest.raises(SystemExit):
         world.run(monkeypatch)
     assert "tools/build.sh pipewire-plinius" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("version", [
+    "259.1-1$(id)", "259.1-1`id`", '259.1-1" "$(id)', "259.1-1;id", "259.1-1\\", "259.1-1 x",
+    "259.1", "-1", "a:259.1-1", "259.1-1\u00e4"])
+@pytest.mark.parametrize("flag", [(), ("--force",), ("--check",)])
+def test_a_version_that_is_none_stops_before_anything_is_written(world, monkeypatch, version, flag):
+    # The PKGBUILD is sourced as bash, the mirror's database is not signed; systemd is only on the
+    # core list, no package of ours says what it was built against
+    standard_packages(world)
+    world.approval(GOOD)
+    before = world.pkgbuild.read_text()
+    world.mirror_state({"glibc": "2.42-1", "alsa-lib": "1.2.16.1-1", "systemd": version,
+                        "avahi": "1:0.9rc5-2"}, {})
+    with pytest.raises(SystemExit) as stop:
+        world.run(monkeypatch, *flag)
+    assert "no valid package version: 'systemd'" in str(stop.value)
+    assert world.pkgbuild.read_text() == before
+
+
+def test_an_odd_entry_that_is_not_coupled_does_not_stop_the_run(world, monkeypatch):
+    standard_packages(world)
+    world.mirror_state({"glibc": "2.42-1", "alsa-lib": "1.2.16.1-1", "systemd": "259.1-1",
+                        "avahi": "1:0.9rc5-2", "other": "$(id)"}, {})
+    world.approval([])
+    world.run(monkeypatch)
+    assert "$(id)" not in world.pkgbuild.read_text()
+
+
+def test_limit_takes_only_pacmans_own_characters(world):
+    assert world.fg.limit("gtk4", "1:4.22.0+3+gabc_1~rc-1.2") == '"gtk4>1:4.22.0+3+gabc_1~rc-1.2"'
+    for name in ("$(id)", "", "-x", ".x", "a b", 'a"', "a\n", "a>b"):
+        with pytest.raises(SystemExit):
+            world.fg.limit(name, "1-1")
+
+
+def test_every_present_entry_is_one_the_run_would_write(world):
+    text = (PKG / "pocketarch-freigabe/PKGBUILD").read_text()
+    entries = re.findall(r'^\t"([^"]*)"', text, re.M)
+    assert len(entries) > 100
+    for entry in entries:
+        assert world.fg.limit(*entry.split(">")) == f'"{entry}"'
 
 
 def test_core_list_package_missing_on_the_mirror_is_skipped(world, monkeypatch, capsys):

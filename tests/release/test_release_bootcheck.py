@@ -142,6 +142,116 @@ def test_other_slot_is_not_judged(check):
     code(check.run("check"), 0)
 
 
+def other_slot_active(check):
+    """The reference is of slot b; someone filled slot a and made it the active one."""
+    code(check.run("check"), 0)
+    (check.parts / "boot_a").write_bytes(b"kernel that records the password")
+    (check.parts / "vendor_boot_a").write_bytes(b"ramdisk that records the password")
+    check.slot("_a")
+    return check.reference()
+
+
+def slot_paths(check, s):
+    return {f"{check.parts}/{name}{s}" for name in ("lk", "boot", "vendor_boot")}
+
+
+def test_another_active_slot_raises_the_alarm_until_accepted(check):
+    before = other_slot_active(check)
+    for _ in range(2):
+        r = code(check.run("check"), 2)
+        assert "started from slot a" in r.stderr and "new entries recorded" not in r.stdout
+        assert check.changed() == ["boot:slot"]
+        # The new slot's content is no reference before that
+        assert check.reference() == before and set(before) == slot_paths(check, "_b")
+    # Back in the own slot the alarm stays: a start from the other one was there
+    check.slot("_b")
+    code(check.run("check"), 2)
+    assert check.changed() == ["boot:slot"] and check.reference() == before
+    # Taken back there it takes nothing else with it
+    (check.parts / "boot_b").write_bytes(b"changed too")
+    code(check.run("check"), 2)
+    assert code(check.run("accept", "boot:slot"), 0).stdout.strip() == "plinius-bootcheck: accepted boot:slot"
+    assert check.changed() == [f"{check.parts}/boot_b"] and check.reference() == before
+
+
+@pytest.mark.parametrize("paths", [["boot:slot"], []])
+def test_accepting_the_slot_takes_its_partitions(check, paths):
+    check.boot_menu()
+    before = other_slot_active(check)
+    (check.card / "real/zImage").write_bytes(b"new kernel")
+    # The reference's slot goes on being judged
+    (check.parts / "boot_b").write_bytes(b"changed as well")
+    code(check.run("check"), 2)
+    assert set(check.changed()) == {"boot:slot", f"{check.parts}/boot_b", "abm:/real/zImage"}
+    code(check.run("accept", *paths), 0)
+    ref = check.reference()
+    assert {p for p in ref if not p.startswith("abm:")} == slot_paths(check, "_a")
+    import hashlib
+    assert ref[f"{check.parts}/boot_a"] == hashlib.sha256(b"kernel that records the password").hexdigest()
+    # Only what was named: the card's change is another finding
+    assert check.changed() == (["abm:/real/zImage"] if paths else [])
+    assert (ref["abm:/real/zImage"] == before["abm:/real/zImage"]) == bool(paths)
+    code(check.run("check"), 2 if paths else 0)
+    # From then on slot a is the one that is judged
+    (check.parts / "boot_a").write_bytes(b"and again")
+    code(check.run("check"), 2)
+    assert f"{check.parts}/boot_a" in check.changed()
+
+
+def test_accepting_the_slot_with_other_findings(check):
+    # As GNOME Settings does it: every reported part by its name
+    check.boot_menu()
+    other_slot_active(check)
+    (check.card / "real/zImage").write_bytes(b"new kernel")
+    (check.parts / "boot_b").write_bytes(b"changed as well")
+    code(check.run("check"), 2)
+    code(check.run("accept", *check.changed()), 0)
+    assert check.changed() == []
+    assert {p for p in check.reference() if not p.startswith("abm:")} == slot_paths(check, "_a")
+    code(check.run("check"), 0)
+
+
+def test_no_package_takes_the_slot_back(check):
+    check.boot_menu()
+    before = other_slot_active(check)
+    # Also before the check of this start ran
+    for _ in range(2):
+        # A kernel update writes boot of the active slot
+        r = code(check.run("accept", "--written", f"{check.parts}/boot_a"), 1)
+        assert "not in the lists" in r.stderr
+        assert "not a path a package writes" in code(check.run("accept", "--written", "boot:slot"), 1).stderr
+        code(check.run("accept", "--written", "abm-entry:plinius-previous"), 0)
+        code(check.run("forget"), 0)
+        assert check.reference() == before
+        code(check.run("check"), 2)
+        assert check.changed() == ["boot:slot"]
+
+
+def test_the_reference_s_slot_comes_from_its_own_paths(check):
+    # A first start has no reference, an installation of before has no note of its slot: no alarm.
+    # Nor is the note of the last start's slot worth anything: it follows the bootloader
+    code(check.run("check"), 0)
+    (check.state / "slot").write_text("_a\n")
+    code(check.run("check"), 0)
+    check.slot("_a")
+    code(check.run("check"), 2)
+    # A list that names a partition of the other slot itself does not make that slot the reference's
+    check.slot("_b")
+    code(check.run("accept"), 0)
+    check.write_list([f"{check.parts}/boot_a", f"{check.parts}/lk_?"], name="more.list")
+    code(check.run("check"), 0)
+    check.slot("_a")
+    code(check.run("check"), 2)
+    assert "boot:slot" in check.changed()
+
+
+def test_lists_without_a_slot_know_none(check):
+    check.write_list([f"{check.parts}/boot_a"])
+    code(check.run("check"), 0)
+    check.slot("_a")
+    code(check.run("check"), 0)
+
+
 def test_new_list_entry_is_recorded_without_alarm(check):
     code(check.run("check"), 0)
     check.write_list([f"{check.parts}/dtbo@slot"], name="more.list")
@@ -619,6 +729,19 @@ def test_card_device_outside_the_plain_characters(check, luks):
     assert luks.token()["card"] == ""
 
 
+def test_copy_stays_that_of_the_reference_s_slot(check, luks):
+    code(check.run("check"), 0)
+    token = luks.token()
+    check.slot("_a")
+    code(check.run("check"), 2)
+    assert check.changed() == ["boot:slot"]
+    # The prompt goes on comparing with what was accepted, and warns
+    assert luks.token() == token and len(luks.imports()) == 1
+    code(check.run("accept", "boot:slot"), 0)
+    entries = " ".join(luks.token()["entries"])
+    assert "boot_a" in entries and "boot_b" not in entries
+
+
 def test_prompt_mark(check, luks):
     # Before a prompt of this version ever ran: no alarm (older ramdisks leave no mark)
     code(check.run("check"), 0)
@@ -752,13 +875,15 @@ def test_notify_tap_opens_the_boot_chain_page(tmp_path, fake_bin):
 def test_notify_names_the_findings_without_a_path(tmp_path, fake_bin):
     n = Notify(tmp_path, fake_bin)
     (n.run_dir / "done").touch()
-    (n.run_dir / "changed").write_text("/dev/disk/by-partlabel/boot_b\n\nluks:token\nramdisk:prompt\n")
+    (n.run_dir / "changed").write_text(
+        "/dev/disk/by-partlabel/boot_b\n\nluks:token\nramdisk:prompt\nboot:slot\n")
     n.stub_gdbus([SIG + "NotificationClosed (uint32 7, uint32 2)"])
     r = n.run()
     assert r.returncode == 0, r.stderr
     notify = n.calls()[0]
     body = notify[notify.index("dialog-warning-symbolic") + 2]
-    assert "changed: boot_b, check data of the password prompt, password prompt. If" in body
+    assert ("changed: boot_b, check data of the password prompt, password prompt, "
+            "active slot (the phone started from the other one). If") in body
 
 
 def test_notify_closed_by_the_user_ends_quietly(tmp_path, fake_bin):

@@ -467,12 +467,15 @@ boot_part_name (const char *path)
     g_autofree char *partition = NULL;
     gsize len;
 
-    /* The two findings of plinius-bootcheck that are no paths: the copy of its reference for the
-       password prompt was changed, or a start ran without the prompt's check */
+    /* The findings of plinius-bootcheck that are no paths: the copy of its reference for the
+       password prompt was changed, a start ran without the prompt's check, or the phone started
+       from the other slot */
     if (g_str_equal (path, "luks:token"))
         return g_strdup (P_("Check data of the password prompt"));
     if (g_str_equal (path, "ramdisk:prompt"))
         return g_strdup (P_("Password prompt"));
+    if (g_str_equal (path, "boot:slot"))
+        return g_strdup (P_("Active slot (the phone started from the other one)"));
     if (g_str_has_prefix (path, entries) && g_str_has_suffix (path, ".conf")) {
         g_autofree char *entry = g_strndup (path + strlen (entries), strlen (path) - strlen (entries) - strlen (".conf"));
         return g_strdup_printf (P_("Boot menu entry “%s”"), entry);
@@ -1785,11 +1788,15 @@ static const struct {
     { "plinius.geoclue",          AREA_LOCATION,  N_("Location Service") },
     { "plinius.gnss-nmea-bridge", AREA_LOCATION,  N_("Satellite Positioning") },
     { "plinius.ssh",              AREA_REMOTE,    N_("Secure Shell") },
+    { "plinius.remote",           AREA_REMOTE,    N_("Remote Input") },
     { "plinius.phosh",            AREA_DESKTOP,   N_("Phone Shell") },
     { "plinius.stevia",           AREA_DESKTOP,   N_("On-Screen Keyboard") },
     { "plinius.wireplumber",      AREA_DESKTOP,   N_("Sound") },
     { "plinius.ai",               AREA_ASSISTANT, N_("Assistant") },
     { "plinius.ai-conversations", AREA_ASSISTANT, N_("Assistant Conversations") },
+    { "plinius.assist",           AREA_ASSISTANT, N_("Assistant Button") },
+    { "plinius.dictated",         AREA_ASSISTANT, N_("Speech Recognition") },
+    { "plinius.speechd",          AREA_ASSISTANT, N_("Speech Output") },
 };
 
 /* The choices of a row, in its order; "recommended" has no line in the file. Their labels are

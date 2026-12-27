@@ -259,6 +259,10 @@ msgid "Device Tree"
 msgstr ""
 
 #: hook
+msgid "Active Slot (the phone started from the other one)"
+msgstr ""
+
+#: hook
 msgid "Boot Verification Data"
 msgstr ""
 

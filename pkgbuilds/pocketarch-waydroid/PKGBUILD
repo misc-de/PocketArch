@@ -4,7 +4,7 @@
 pkgname=pocketarch-waydroid
 _pkgname=waydroid
 pkgver=1.6.3
-pkgrel=38
+pkgrel=39
 pkgdesc="A container-based approach to boot a full Android system on a regular Linux system (Plinius: the phone's devices and NFC stay as they are, Android gets the phone's hardware through the HAL bridges)"
 arch=('any')
 url="https://waydro.id/"
@@ -21,6 +21,8 @@ depends=(
 	'gtk3'
 	'python-dbus'
 	'pulse-native-provider'
+	# Android's own server of it (pocketarch-android-pulse.service runs pipewire itself)
+	'pipewire'
 	# The battery and NFC for Android: only of use with Waydroid
 	'health-hal-bridge'
 	'nfc-hal-bridge'
@@ -56,6 +58,7 @@ source=("$_pkgname::git+https://github.com/waydroid/waydroid.git#commit=$_commit
 	0012-container-Freeze-two-seconds-after-Android-asks-to-s.patch
 	0013-data-Waydroid-s-desktop-file-in-eight-languages.patch
 	0014-lxc-Keep-the-log-writable-for-root-only.patch
+	0015-interfaces-Only-Android-s-system-calls-Waydroid-s-services.patch
 	waydroid-plinius-setup
 	waydroid-plinius-screen
 	waydroid-plinius-screen.service
@@ -68,7 +71,9 @@ source=("$_pkgname::git+https://github.com/waydroid/waydroid.git#commit=$_commit
 	plinius-android-image
 	org.plinius.waydroid.policy
 	50-plinius.conf
-	pipewire-pulse-android.conf
+	pocketarch-android-pulse.conf
+	pocketarch-android-pulse.socket
+	pocketarch-android-pulse.service
 	display_settings.xml
 	plinius-sensors.xml
 	plinius-gnss.xml
@@ -93,11 +98,12 @@ sha256sums=('SKIP'
 	'3fef263a7d51b9aa58fdf2d843e2d19a2db2da5c39d43762c0e14e683cab5ff1'
 	'9d22c4f9f35f435721a0c778ddea7fd04f05de00d275fb43feb3551310500e5a'
 	'71497f528acbabc31d8c4903653feaf0310ef7d7cd7d64cc65c725e90836b101'
-	'b965ff9c1b5c132262f08415c355813af5ce262136d40bcc60691e12a316890e'
+	'4391b72cd1e23dacdac54f8b18071fb4317492c91d05e99bd3a655d7c8623302'
 	'8a19c0ded5da991e89ddf21cfcbd4992620c34bb4160f37bebb1975fb2d476db'
 	'9ced37a5f3f2959a04439059da89a67799e0a07a20167133fa64a4acb774b3ba'
 	'3b5859a8e47193b8b33525f52cb2fa4f142d1d47dbfbaceae14274e61ec9ed54'
-	'250b1764e3040510c2fc102baf16e47ee99319cf11da6839435b4cd1982e6f48'
+	'baff6a153532178ae6d650feec9328cf90d7a0e0df7faf9c1631037588850c79'
+	'b4dcfefc02239b20349f25363029a9f22a11ddd63f93194b36c8d3b289e9b3b2'
 	'69c3aaa2dba538ffcf58a1b40aa1555c39fdf136ebdb3092d14b5c96e33301f0'
 	'a1b70adf318961fa72cd545476a317053faaa5b3ddcbebd2b9fd299c7094c6d6'
 	'89fa3599e3d56b8264f0e3a81347d2dd6fc1bed322dec47bf2039fdfed81433d'
@@ -109,7 +115,9 @@ sha256sums=('SKIP'
 	'284d9df83ff525e1022256cfc3e404939b19c18fe691880893644a975f7dacaf'
 	'8bf3f67e9e53d92ed523c476b3ccac096eb9f37549727e05ab4844bf360ccb85'
 	'2e0b4c7707f5f3744cb42eaf83c9f3bd38a8a213e823dae4296c475c6b4d98c6'
-	'58f6c8beb004ac2097e257116f6b809506cc890abb6348f5c87e0f5ad8432cfd'
+	'2fdc039af4a2121a42c8befbfd459b8ac8fd6a9ce1f370b704b28f2b6fc753f5'
+	'16c42ce1e158e25bd4a30b98be182da59bc860118331f16a3bb2e27cc94f39cb'
+	'966d45c858a0cfdf21724ae3e6996d143dfe4378a2250176a4e81fd9be83adb0'
 	'5eee68d553baf9f2f4c2214c6d1a146f38c4a5a376d8b64dbc894f0e783797a1'
 	'a34c61ca80fe9ac73ffaac0ca95c9fbe0fce1665d8f32554aef60d3b1899593d'
 	'3a6d92171607fe70d09e920d8863e8076718ef09f9435e796fdd7e092fc7abf7'
@@ -117,7 +125,7 @@ sha256sums=('SKIP'
 	'7ae05ae479f7c3292e0bb43f8c761331789eb26b65556236f9b0b17ea50a8a4e'
 	'2623c9a30df1bc691c5adfb45fefff41596c9a8c2ec529e7e939c1b26d6fd791'
 	'3dff51e7f558a02cb5244d5c035a6dc3c1de52b0d96205b43c326e194f8b05b2'
-	'9218f8c98bfeee4df15fc150cf6683bc732135aa37828ea13c22ded5c7cddedb'
+	'8e56b668cbc330b65332265c09f4c940a30a4a4d3e5ccbdba2f01e60e801c774'
 	'6f9aa104fac228b3e7c7acf644f8897340a9578734c43655e63555d883b658b3'
 	'44659655295edc5471fa2b128b8a714e6d36a3b9133941658c1503c005242034'
 	'd5b84d381578303bd071846ae490accc5514432b9fb7433f3951d6b80fc7c290'
@@ -154,7 +162,8 @@ prepare() {
 	patch -d "$_pkgname" -Np1 -i "$srcdir/0010-app_manager-Full-ui-without-the-status-bar-hack.patch"
 	# The session's paths (the Wayland and PulseAudio sockets, the data) only as checked and bound
 	# by waydroid-plinius-setup --bind as root's own mounts, like /metadata; they
-	# go as the container stops
+	# go as the container stops. PulseAudio is Android's own server (pocketarch-android-pulse), in
+	# the container for Android's audio HAL only
 	patch -d "$_pkgname" -Np1 -i "$srcdir/0011-lxc-Bind-the-session-s-paths-only-as-root-s-own-moun.patch"
 	# The freeze Android asks for when it suspends waits two seconds, so that SurfaceFlinger finishes
 	# its last frame (frozen in the middle of it, the GPU driver reset the whole GPU); an unfreeze
@@ -165,6 +174,10 @@ prepare() {
 	patch -d "$_pkgname" -Np1 -i "$srcdir/0013-data-Waydroid-s-desktop-file-in-eight-languages.patch"
 	# The container service's log: readable for everyone, writable for root only (it was 0666)
 	patch -d "$_pkgname" -Np1 -i "$srcdir/0014-lxc-Keep-the-log-writable-for-root-only.patch"
+	# The binder services of the host (suspend, notifications, clipboard …) answer Android's root
+	# and system only, not its apps; no upgrade from inside Android (the image comes from the
+	# update channel)
+	patch -d "$_pkgname" -Np1 -i "$srcdir/0015-interfaces-Only-Android-s-system-calls-Waydroid-s-services.patch"
 }
 
 package() {
@@ -188,9 +201,13 @@ package() {
 	install -Dm644 org.plinius.waydroid.policy -t "$pkgdir/usr/share/polkit-1/actions"
 	install -Dm644 waydroid-plinius-screen.service -t "$pkgdir/usr/lib/systemd/system"
 	install -Dm644 50-plinius.conf -t "$pkgdir/usr/lib/systemd/system/waydroid-container.service.d"
-	# Android's own address of the session's pipewire-pulse: its clients known as Android's (0011)
-	install -Dm644 pipewire-pulse-android.conf \
-		"$pkgdir/usr/share/pipewire/pipewire-pulse.conf.d/50-waydroid-plinius.conf"
+	# Android's own PulseAudio server (0011): no modules, its clients known as Android's. Its socket
+	# is there in every session, the server starts with the first sound
+	install -Dm644 pocketarch-android-pulse.conf -t "$pkgdir/usr/share/pipewire"
+	install -Dm644 pocketarch-android-pulse.socket pocketarch-android-pulse.service \
+		-t "$pkgdir/usr/lib/systemd/user"
+	install -d "$pkgdir/usr/lib/systemd/user/sockets.target.wants"
+	ln -s ../pocketarch-android-pulse.socket -t "$pkgdir/usr/lib/systemd/user/sockets.target.wants"
 	install -Dm644 display_settings.xml plinius-no-trust.xml -t "$pkgdir/usr/share/waydroid-plinius"
 	# The app stores Settings' Android page offers (waydroid-plinius-stores): each APK fixed by its SHA-256
 	install -Dm644 stores.json -t "$pkgdir/usr/share/waydroid-plinius"

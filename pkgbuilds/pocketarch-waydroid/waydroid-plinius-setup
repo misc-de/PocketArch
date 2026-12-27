@@ -179,6 +179,16 @@ DROPPED_MOUNTS = {"sys/kernel/debug", "sys/class/leds/vibrator",
 # into a no-op already). Not syslog: without it vold failed and Android rebooted (measured
 # 2026-11-28), so Android can read the phone's kernel log
 DROPPED_CAPS = {"sys_time"}
+# System calls Waydroid's filter (waydroid.seccomp) leaves open and the AppArmor profile does not
+# see: the kernels' AppArmor checks mount(2) alone, so these would mount /proc, /sys or debugfs
+# where no rule looks. "Not there" (ENOSYS) sends a program back to mount(2). Android's
+# waydroid-preinit calls the first two for /proc/sys/net and logs that they failed. Not fsopen, fsconfig,
+# fsmount and fspick: Android's init and apexd abort without them, and what they make cannot be
+# mounted without move_mount (the profile has the rest). Not bpf either: Android's bpfloader and
+# netd need it for every connection, and a filter sees the call but not what it is asked for.
+SECCOMP = "waydroid.seccomp"
+ENOSYS = 38
+REFUSED_CALLS = ("open_tree", "move_mount", "mount_setattr")
 # Devices Android makes in its own /dev and needs, besides the ones Waydroid binds in; every other
 # device is closed to it (the device filter), block devices always: they are the phone's storage
 FIXED_DEVICES = (
@@ -993,17 +1003,32 @@ def report(text):
     syslog.closelog()
 
 
+def seccomp_rules(text):
+    """Waydroid's filter with REFUSED_CALLS; None if it is no list of refused calls ("2", then
+    "blacklist"), where a line more would mean something else."""
+    lines = text.splitlines()
+    if [l.strip() for l in lines[:2]] != ["2", "blacklist"]:
+        return None
+    # A call named twice makes two rules for libseccomp: what the file says of these goes
+    kept = [l for l in lines[2:] if l.split()[:1] and l.split()[0] not in REFUSED_CALLS]
+    return "\n".join(lines[:2] + ["%s errno %d" % (c, ENOSYS) for c in REFUSED_CALLS] + kept) + "\n"
+
+
 def setup_containment():
     """Keeps Android's root inside the container: the mounts of DROPPED_MOUNTS go, the device
-    filter gets the devices Waydroid binds in and FIXED_DEVICES, and the configuration the
-    capabilities without DROPPED_CAPS and the AppArmor profile. Runs before every start of the
-    container (0005), so that it holds after Waydroid's upgrade as well; without the
-    configuration or the profile loaded it fails, and the container does not start."""
+    filter gets the devices Waydroid binds in and FIXED_DEVICES, the system call filter
+    REFUSED_CALLS, and the configuration the capabilities without DROPPED_CAPS and the AppArmor
+    profile. Runs before every start of the container (0005), so that it holds after Waydroid's
+    upgrade as well; without the configuration, the filter or the profile loaded it fails, and the
+    container does not start."""
     config = os.path.join(LXC_DIR, "config")
     nodes = os.path.join(LXC_DIR, "config_nodes")
+    seccomp = os.path.join(LXC_DIR, SECCOMP)
     try:
         with open(config) as f:
             config_text = f.read()
+        with open(seccomp) as f:
+            seccomp_text = f.read()
         with open(nodes) as f:
             node_lines = f.read().splitlines()
     except OSError as e:
@@ -1012,6 +1037,11 @@ def setup_containment():
     if APPARMOR_PROFILE not in loaded_profiles():
         report("The AppArmor profile %s is not loaded: Android does not start without it "
                "(plinius-apparmor loads it at boot)" % APPARMOR_PROFILE)
+        return 1
+    refused = seccomp_rules(seccomp_text)
+    if refused is None:
+        report("Waydroid's system call filter %s is not the list of refused calls it was: Android "
+               "does not start with it" % seccomp)
         return 1
     kept, rules = [], list(FIXED_DEVICES)
     for line in node_lines:
@@ -1039,6 +1069,7 @@ def setup_containment():
                      "# Written by waydroid-plinius-setup before every start of the container: the "
                      "devices Android may use\nlxc.cgroup2.devices.deny = a\n" +
                      "".join("lxc.cgroup2.devices.allow = %s\n" % r for r in dict.fromkeys(rules)))
+    write_if_changed(seccomp, refused)
     drop_overlay_rw()
     write_if_changed(config, containment_config(config_text, APPARMOR_PROFILE))
     return 0

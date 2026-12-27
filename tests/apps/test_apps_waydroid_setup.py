@@ -7,6 +7,7 @@
 
 import configparser
 import os
+import re
 import stat
 import shutil
 import struct
@@ -979,6 +980,16 @@ lxc.include = /var/lib/waydroid/lxc/waydroid/config_nodes
 lxc.apparmor.profile = unconfined
 lxc.no_new_privs = 1
 """
+WAYDROID_SECCOMP = """2
+blacklist
+init_module
+finit_module
+kexec_load
+reboot
+open_by_handle_at errno 38
+clock_settime errno 0
+swapon errno 0
+"""
 
 
 @pytest.fixture
@@ -1011,6 +1022,7 @@ def contained(setup, tmp_path, monkeypatch):
     monkeypatch.setattr(setup.syslog, "syslog", lambda priority, text: setup.journal.append((priority, text)))
     monkeypatch.setattr(setup.syslog, "closelog", lambda: setup.journal.append(("close",)))
     (lxc / "config").write_text(WAYDROID_CONFIG)
+    (lxc / "waydroid.seccomp").write_text(WAYDROID_SECCOMP)
     (lxc / "config_nodes").write_text("\n".join([
         "lxc.mount.entry = tmpfs dev tmpfs nosuid 0 0",
         "lxc.mount.entry = /dev/null dev/null none bind,create=file,optional 0 0",
@@ -1096,6 +1108,120 @@ def test_containment_without_configuration_fails(contained, capsys):
     (contained.lxc / "config_nodes").unlink()
     assert contained.setup_containment() == 1
     assert "configuration is missing" in capsys.readouterr().err
+
+
+REFUSED = ["open_tree errno 38", "move_mount errno 38", "mount_setattr errno 38"]
+
+
+def test_containment_refuses_the_mount_calls_apparmor_does_not_see(contained):
+    loaded(contained, "plinius.waydroid")
+    assert contained.setup_containment() == 0
+    lines = (contained.lxc / "waydroid.seccomp").read_text().splitlines()
+    assert lines[:5] == ["2", "blacklist"] + REFUSED
+    # Waydroid's own rules stay as they are, in the "2, blacklist" form LXC reads
+    assert lines[5:] == WAYDROID_SECCOMP.splitlines()[2:]
+    # Android's init and apexd abort without these, its network needs bpf
+    for call in ("bpf", "fsopen", "fsconfig", "fsmount", "fspick", "mount"):
+        assert not [l for l in lines if l.split()[0] == call]
+    # The next start changes nothing, and a call Waydroid's file names itself is there once
+    before = (contained.lxc / "waydroid.seccomp").stat().st_mtime_ns
+    assert contained.setup_containment() == 0
+    assert (contained.lxc / "waydroid.seccomp").stat().st_mtime_ns == before
+    (contained.lxc / "waydroid.seccomp").write_text(WAYDROID_SECCOMP + "move_mount errno 1\n\nadd_key errno 0\n")
+    assert contained.setup_containment() == 0
+    assert (contained.lxc / "waydroid.seccomp").read_text().splitlines() == lines + ["add_key errno 0"]
+
+
+@pytest.mark.parametrize("text", ["", "2\n", "1\nblacklist\nreboot\n", "2\nwhitelist\nread\n",
+                                  "2\nallowlist\nread\n"])
+def test_containment_with_another_kind_of_filter_stops_the_start(contained, capsys, text):
+    loaded(contained, "plinius.waydroid")
+    (contained.lxc / "waydroid.seccomp").write_text(text)
+    assert contained.setup_containment() == 1
+    assert "is not the list of refused calls" in capsys.readouterr().err
+    assert (contained.lxc / "waydroid.seccomp").read_text() == text
+    assert not (contained.lxc / "config_plinius").exists()
+
+
+def test_containment_without_the_filter_fails(contained, capsys):
+    loaded(contained, "plinius.waydroid")
+    (contained.lxc / "waydroid.seccomp").unlink()
+    assert contained.setup_containment() == 1
+    assert "configuration is missing" in capsys.readouterr().err
+
+
+def aare(pattern):
+    """An AppArmor path pattern as a regular expression (what the profile's rules use of it)."""
+    out, depth, i = "", 0, 0
+    while i < len(pattern):
+        c = pattern[i]
+        if pattern.startswith("**", i):
+            out, i = out + ".*", i + 1
+        elif c == "*":
+            out += "[^/]*"
+        elif c == "?":
+            out += "[^/]"
+        elif c == "[":
+            end = pattern.index("]", i)
+            out, i = out + pattern[i:end] + "/]", end
+        elif c == "{":
+            out, depth = out + "(?:", depth + 1
+        elif c == "}":
+            out, depth = out + ")", depth - 1
+        elif c == "," and depth:
+            out += "|"
+        else:
+            out += re.escape(c)
+        i += 1
+    return re.compile(out)
+
+
+PROFILE = (PATCHES / "plinius.waydroid").read_text().replace("@{PROC}", "/proc")
+DETACHED = "/proc/detached"
+
+
+def denied(path, access="w"):
+    rules = re.findall(r"^  deny (/\S+) ([a-z]+),$", PROFILE, re.M)
+    assert len(rules) > 40
+    return any(access in perms and aare(pattern).fullmatch(path) for pattern, perms in rules)
+
+
+def test_a_file_system_without_a_place_is_not_written():
+    assert "profile plinius.waydroid flags=(attach_disconnected, attach_disconnected.path=%s, " % DETACHED in PROFILE
+    for path in ("/sys/kernel/core_pattern", "/sys/vm/drop_caches", "/sys/fs/suid_dumpable", "/sys/net/ipv4/ip_forward",
+                 "/sysrq-trigger", "/kcore", "/irq/1/smp_affinity", "/bus/pci/00/00.0", "/1/oom_score_adj",  # proc
+                 "/kernel/mm/ksm/run", "/power/state", "/devices/virtual/block/zram0/reset", "/module/x/parameters/y",
+                 "/devices/platform/x/uevent", "/bus/platform/drivers/x/unbind", "/class/gpio/export",
+                 "/firmware/fdt", "/fs/ext4/x/y", "/block/x/y",  # sysfs
+                 "/usb_gadget/g1/UDC", "/kprobe_events", "/trace_marker", "/events/enable", "/set_event",
+                 "/dynamic_events", "/stack_max_size", "/snapshot",  # configfs, tracefs
+                 "/regmap/x/registers", "/mmc0/ios", "/dri/0/x", "/dma_buf/x", "/stm/x"):  # debugfs
+        assert denied(DETACHED + path), path
+    for path in ("/kcore", "/kmsg", "/sysrq-trigger"):
+        assert denied(DETACHED + path, "r")
+    # What a process with mounts of its own still holds of Android's own trees
+    for path in ("/data/data/org.example/files/x", "/data_mirror/x", "/dev/null", "/dev/pts/3", "/mnt/user/0/x",
+                 "/storage/emulated/0/x"):
+        assert not denied(DETACHED + path), path
+    # Android's init reads its own sysfs, and everything in place is as before
+    assert not denied(DETACHED + "/devices/platform/x/uevent", "r")
+    assert not denied("/data/x") and not denied("/proc/sys/net/ipv4/ip_forward") and denied("/sys/power/state")
+
+
+def test_a_file_system_without_a_place_gets_none_by_mount():
+    # mount --move or --bind of /proc/self/fd/N: its source has the prefix's path
+    sources = re.findall(r"^  mount options=\(rw, (?:r?bind|move)\) (/\S+) -> ", PROFILE, re.M)
+    assert len(sources) == 24
+    for path in (DETACHED + "/", DETACHED + "/sys", DETACHED + "/devices/x"):
+        assert not [s for s in sources if aare(s).fullmatch(path)]
+    assert [s for s in sources if aare(s).fullmatch("/data/x")]
+
+
+@pytest.mark.skipif(not shutil.which("apparmor_parser"), reason="no apparmor_parser")
+def test_the_profile_compiles():
+    r = subprocess.run(["apparmor_parser", "-Q", "-K", str(PATCHES / "plinius.waydroid")],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
 
 
 def test_containment_is_all_the_flag_does(contained, monkeypatch, fake_bin):
@@ -1292,7 +1418,7 @@ def added_code(patch, path):
     return hunk_code(patch, path, 0)
 
 
-def session_config(code, session, bind):
+def session_config(code, session, bind, extra=()):
     """Runs a part of generate_session_lxc_config with plinius_bind as bind(kind, path); the
     entries it would put into the config and the binds it asked for."""
     import logging
@@ -1311,7 +1437,7 @@ def session_config(code, session, bind):
         "container_xdg_runtime_dir": "/run/xdg", "container_wayland_display": "wayland-0",
         "container_pulse_runtime_path": "/run/xdg/pulse"}))
     exec(code, {"os": os, "stat": stat, "logging": logging, "session": session, "make_entry": make_entry,
-                "plinius_bind": plinius_bind, "tools": tools})
+                "plinius_bind": plinius_bind, "tools": tools, **dict(extra)})
     return entries, asked
 
 
@@ -1424,21 +1550,29 @@ def test_plinius_bind_without_the_helper(fake_bin, tmp_path, caplog):
 # --- the session's sockets and data (0011): only as root's mounts ---
 
 def session_paths(session, bind=root_bind):
-    return session_config(hunk_code(SESSION_PATCH, "tools/helpers/lxc.py", 0, context=True), session, bind)
+    constants = {}
+    exec(hunk_code(SESSION_PATCH, "tools/helpers/lxc.py", 1), constants)
+    return session_config(hunk_code(SESSION_PATCH, "tools/helpers/lxc.py", 0, context=True), session, bind, constants)
 
 
 SESSION = {"user_id": "32011", "xdg_runtime_dir": "/run/user/32011", "wayland_display": "wayland-0",
            "pulse_runtime_path": "/run/user/32011/pulse", "waydroid_data": "/home/u/.local/share/waydroid/data"}
 
 
+# Around the PulseAudio socket: only Android's audio HAL (init.waydroid.rc of the image: user host,
+# the user of the session, and group audioserver, 1041) enters it, no app
+PULSE_DIR = ("tmpfs", "run/xdg/pulse", "nosuid,nodev,noexec,mode=0750,uid=32011,gid=1041,create=dir 0 0")
+
+
 def test_the_session_s_paths_are_bound_as_root_s_mounts():
     # The user's paths reach lxc-start only as root's mounts of what was checked: a name swapped
     # for a link after the check (or a path of someone else's to begin with) never reaches it
     entries, asked = session_paths(dict(SESSION))
-    assert asked == [("wayland", "/run/user/32011/wayland-0"), ("pulse", "/run/user/32011/pulse/native"),
+    assert asked == [("wayland", "/run/user/32011/wayland-0"), ("pulse", "/run/user/32011/pocketarch-android-pulse/native"),
                      ("data", "/home/u/.local/share/waydroid/data")]
     assert entries == [("tmpfs", "/run/xdg", "create=dir 0 0"),
                        (ROOT_BIND + "wayland", "run/xdg/wayland-0", "rbind,create=file 0 0"),
+                       PULSE_DIR,
                        (ROOT_BIND + "pulse", "run/xdg/pulse/native", "rbind,create=file 0 0"),
                        (ROOT_BIND + "data", "data", "rbind 0 0")]
     assert not any(src.startswith(("/home", "/run/user")) for src, _, _ in entries)
@@ -1451,37 +1585,42 @@ def test_no_start_without_the_users_own_socket_or_data(kind, error):
         session_paths(dict(SESSION), bind=lambda k, path: "" if k == kind else root_bind(k, path))
 
 
-def test_android_s_own_pulseaudio_address_where_there_is_one(tmp_path):
-    # pipewire-pulse.conf.d/50-waydroid-plinius.conf gives the session's pipewire-pulse an address
-    # of Android's own ("android"), whose clients it marks as Android's; until pipewire-pulse has
-    # read it the common one, as before
-    pulse = tmp_path / "pulse"
-    pulse.mkdir()
-    session = dict(SESSION, pulse_runtime_path=str(pulse))
-    _, asked = session_paths(dict(session))
-    assert ("pulse", str(pulse / "native")) in asked
-    (pulse / "android").touch()
-    entries, asked = session_paths(dict(session))
-    assert ("pulse", str(pulse / "android")) in asked and ("pulse", str(pulse / "native")) not in asked
-    # In the container it stays Android's PulseAudio socket
-    assert (ROOT_BIND + "pulse", "run/xdg/pulse/native", "rbind,create=file 0 0") in entries
+def test_android_never_gets_the_session_s_pulseaudio(tmp_path):
+    # The session's server loads modules for every client. Without Android's own there is no sound,
+    # also where the session's socket is there
+    session = dict(SESSION, xdg_runtime_dir=str(tmp_path), pulse_runtime_path=str(tmp_path / "pulse"))
+    (tmp_path / "pulse").mkdir()
+    (tmp_path / "pulse" / "native").touch()
+    entries, asked = session_paths(session, bind=lambda k, path: "" if k == "pulse" else root_bind(k, path))
+    assert [a for a in asked if a[0] == "pulse"] == [("pulse", str(tmp_path / "pocketarch-android-pulse" / "native"))]
+    assert [e[1] for e in entries] == ["/run/xdg", "run/xdg/wayland-0", "run/xdg/pulse", "data"]
+    assert not any("native" in str(part) for e in entries for part in e)
 
 
-def test_the_pulseaudio_address_of_android_comes_with_the_package():
-    conf = (PATCHES / "pipewire-pulse-android.conf").read_text()
-    body = conf[conf.index("pulse.properties"):]
-    # The list replaces pipewire-pulse.conf's: the common address stays in it
-    assert '"unix:native"' in body
-    assert '{ address = "unix:android" client.access = "plinius-android" }' in body
-    pkgbuild = (PATCHES / "PKGBUILD").read_text()
-    assert "\tpipewire-pulse-android.conf\n" in pkgbuild
-    assert ('install -Dm644 pipewire-pulse-android.conf \\\n'
-            '\t\t"$pkgdir/usr/share/pipewire/pipewire-pulse.conf.d/50-waydroid-plinius.conf"') in pkgbuild
+def test_the_session_opens_the_socket_of_android_s_sound_server(caplog):
+    # A session that began before the update has no socket yet: "waydroid session start" opens it
+    # before it asks for the container; without systemd Android starts, without sound
+    import logging
+    code = hunk_code(SESSION_PATCH, "tools/actions/session_manager.py", 1)
+    calls = []
 
+    class Fake:
+        SubprocessError = subprocess.SubprocessError
+        error = None
 
-def test_no_pulseaudio_socket_of_the_users_leaves_it_out():
-    entries, _ = session_paths(dict(SESSION), bind=lambda k, path: "" if k == "pulse" else root_bind(k, path))
-    assert [e[1] for e in entries] == ["/run/xdg", "run/xdg/wayland-0", "data"]
+        @classmethod
+        def run(cls, command, timeout):
+            calls.append(command)
+            if cls.error:
+                raise cls.error
+    exec(code, {"subprocess": Fake, "logging": logging})
+    assert calls == [["systemctl", "--user", "start", "pocketarch-android-pulse.socket"]]
+    assert caplog.text == ""
+    for error in (FileNotFoundError("no systemctl"), subprocess.TimeoutExpired("systemctl", 10)):
+        Fake.error = error
+        caplog.clear()
+        exec(code, {"subprocess": Fake, "logging": logging})
+        assert "Android's sound server: " + str(error) in caplog.text
 
 
 def test_root_s_mounts_go_as_the_container_stops():
@@ -1500,9 +1639,10 @@ def test_the_package_applies_the_session_patch_after_those_it_builds_on():
     applied = [line.split('$srcdir/')[1].rstrip('"') for line in body.splitlines() if "patch -d" in line]
     assert applied == sorted(p.name for p in PATCHES.glob("00*.patch"))
     # Only the delayed freeze (0012: container and hardware manager, not lxc), the launcher's
-    # translations (0013: data/ alone) and the log's mode (0014: the end of lxc's start) come after it
+    # translations (0013: data/ alone), the log's mode (0014: the end of lxc's start) and the
+    # services' callers (0015: the binder interfaces) come after it
     later = applied[applied.index(SESSION_PATCH.name) + 1:]
-    assert [p[:4] for p in later] == ["0012", "0013", "0014"]
+    assert [p[:4] for p in later] == ["0012", "0013", "0014", "0015"]
 
 
 # --- --bind, --unbind: root's own mounts of the session's paths ---

@@ -261,6 +261,20 @@ def version_of(pkgfile, name):
     return os.path.basename(pkgfile)[len(name) + 1:].rsplit("-", 1)[0]
 
 
+NAME = re.compile(r"[a-z0-9@_+][a-z0-9@._+-]*")
+VERSION = re.compile(r"(?:[0-9]+:)?[A-Za-z0-9._+~]+-[0-9]+(?:\.[0-9]+)?")
+
+
+def limit(name, version):
+    """The conflicts entry name>version for the PKGBUILD. makepkg and our tools source that file as
+    bash, and the mirror's databases carry no signature: a name or version with any character
+    pacman's own do not have ends the run before anything is written."""
+    if not NAME.fullmatch(name) or not VERSION.fullmatch(version):
+        sys.exit(f"{ARCH}: the mirror names no valid package version: {name!r} {version!r}. "
+                 "No approval written.")
+    return f'"{name}>{version}"'
+
+
 def main():
     """Collects the coupled packages, then checks (--check) or rewrites the conflicts_ARCH block."""
     check = "--check" in sys.argv[1:]
@@ -292,7 +306,7 @@ def main():
         if pkg not in have:
             print(f"skipped, not in {ARCH}: {pkg}", file=sys.stderr)
             continue
-        lines.append(f'\t"{pkg}>{have[pkg]}"  # {coupled[pkg]}')
+        lines.append(f"\t{limit(pkg, have[pkg])}  # {coupled[pkg]}")
         for name, version in linked_by.get(pkg, []):
             if version != have[pkg]:
                 stale.setdefault(name, []).append(f"{pkg} {version or '?'} → {have[pkg]}")

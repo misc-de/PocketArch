@@ -9,6 +9,9 @@ drive C: for an installer, game/ the files of a game that needed none) and plini
      "touch": its touch controls, "mouse": the mouse driver's sensitivity, [x, y] or [],
      "controls": whether the touch controls show while it runs (true when missing)}
 
+The record says what runs at the next start and is read and written outside the game's sandbox:
+the sandbox has only c/ or game/ and cd/ (dosgames._run_in_sandbox), never the folder itself.
+
 ScummVM games that were added some other way show up as well, without a folder of their own;
 removing one of them only takes it out of ScummVM.
 """
@@ -18,13 +21,14 @@ import json
 import os
 import re
 import shutil
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import presets, scummvm
+from . import presets, sandbox, scummvm
 
 GAMES = Path(os.environ.get("PLINIUS_DOS_GAMES") or Path.home() / "Games/dos")
-RECORD = "plinius-game.json"
+RECORD = sandbox.RECORD
 
 
 @dataclass
@@ -90,19 +94,29 @@ def remove_leftovers(log=print):
             log(f"removed the leftover {name}")
 
 
+def _write(path, text):
+    """Replaces the file path with text. The temporary file is a new one with a random name: a
+    fixed name could be a link a game left there, and writing would follow it."""
+    fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        with open(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        os.unlink(tmp)
+        raise
+
+
 def save(game):
     data = {"title": game.title, "kind": game.kind, "targets": game.targets,
             "dir": game.dir, "program": game.program, "cd": game.cd, "dosbox": game.dosbox,
             "touch": game.touch, "mouse": game.mouse, "controls": game.controls}
-    tmp = game.folder / (RECORD + ".tmp")
-    tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n")
-    os.replace(tmp, game.folder / RECORD)
+    _write(game.folder / RECORD, json.dumps(data, indent=1, ensure_ascii=False) + "\n")
 
 
 def load(folder):
-    try:
-        data = json.loads((folder / RECORD).read_text())
-    except (OSError, ValueError):
+    data = sandbox.read_record(folder)
+    if data is None:
         return None
     return Game(data.get("title") or folder.name, data.get("kind", "dosbox"), folder,
                 list(data.get("targets", [])), data.get("dir", ""), data.get("program", ""),
@@ -143,20 +157,21 @@ def games():
 
 def remove_targets(targets):
     """Takes the targets out of scummvm.ini. ScummVM has no command for it; the file is
-    rewritten line by line, so everything else in it stays as it was."""
+    rewritten line by line, so everything else in it stays as it was. Its folder is writable in
+    ScummVM's sandbox: a link there is neither read nor written through."""
     if not targets or not scummvm.INI.exists():
         return
     drop = {t.lower() for t in targets}
     out, skipping = [], False
-    for line in scummvm.INI.read_text(encoding="utf-8", errors="replace").splitlines(True):
+    with sandbox.open_below(scummvm.INI.parent, scummvm.INI.name) as f:
+        text = f.read().decode("utf-8", errors="replace")
+    for line in text.splitlines(True):
         m = re.match(r"^\s*\[(.+)\]\s*$", line)
         if m:
             skipping = m.group(1).lower() in drop
         if not skipping:
             out.append(line)
-    tmp = scummvm.INI.with_name(scummvm.INI.name + ".tmp")
-    tmp.write_text("".join(out), encoding="utf-8")
-    os.replace(tmp, scummvm.INI)
+    _write(scummvm.INI, "".join(out))
 
 
 def remove(game, delete_files=True):

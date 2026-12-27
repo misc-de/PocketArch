@@ -20,6 +20,7 @@ import struct
 import threading
 import time
 
+from . import sandbox
 from .fat import FatError, read_image
 
 IN_ACCESS = 0x001
@@ -98,8 +99,9 @@ class FloppySet:
             for path, v in self.varying.items():
                 if index not in v:
                     continue
-                # In place, so the file keeps its inode: DOSBox caches the directory
-                with open(self._host(path), "r+b") as f:
+                # In place, so the file keeps its inode: DOSBox caches the directory. The
+                # installer runs and may write the drive: no link is followed
+                with sandbox.open_below(self.dir, path, "r+b") as f:
                     f.write(v[index])
                     f.truncate()
             self.current = index

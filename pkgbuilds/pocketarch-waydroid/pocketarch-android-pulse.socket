@@ -1,0 +1,14 @@
+[Unit]
+Description=Sound of the Android apps
+ConditionUser=!root
+
+[Socket]
+Priority=6
+ListenStream=%t/pocketarch-android-pulse/native
+# Only the user: in the container that is Android's "host", who runs its audio HAL. pipewire-pulse
+# opens a socket it makes itself to everyone, Android's apps among them
+SocketMode=0600
+DirectoryMode=0700
+
+[Install]
+WantedBy=sockets.target

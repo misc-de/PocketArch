@@ -18,11 +18,12 @@ for _ in $(seq 300); do
 done
 [[ -s $RUN/changed ]] || exit 0
 
-# A name for each part: the partition or file, or what the two findings without a path stand for
+# A name for each part: the partition or file, or what the findings without a path stand for
 name() {
 	case $1 in
 	luks:token) gettext "check data of the password prompt" ;;
 	ramdisk:prompt) gettext "password prompt" ;;
+	boot:slot) gettext "active slot (the phone started from the other one)" ;;
 	*) basename "$1" ;;
 	esac
 }

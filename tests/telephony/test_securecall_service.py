@@ -1044,8 +1044,8 @@ def test_the_label_ofono_trusts_is_the_programs_profile():
     profile = (PKG / "pocketarch-apparmor" / "plinius.securecall").read_text()
     assert "profile plinius.securecall /usr/lib/pocketarch-securecall/pocketarch-securecall " in profile
     # The rules that make a label trustworthy (doc/confinement.md)
-    for rule in ("deny @{HOME}/** m,", "deny /tmp/** m,", "deny /dev/shm/** m,",
-                 "deny @{run}/user/** m,", "/** pux,"):
+    for rule in ("deny /{home,media,mnt,root,run,tmp,userdata,var}/** m,", "deny /dev/shm/** m,",
+                 "/** pux,"):
         assert rule in profile
     assert "complain" not in profile.split("profile plinius.securecall")[1].split("{")[0]
     # The unit sets NoNewPrivileges: the kernel refuses the step from a profile to none (pux),

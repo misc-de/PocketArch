@@ -222,8 +222,12 @@ only.
 - **Headset.** `StartWith({"microphone": "headset"})` records from audio-hal-bridge's
   `hal_headset_input` ([hardware.md](hardware.md)); without a voice link after a few seconds the
   phone's microphone takes over.
-- **Who may dictate.** The service holds the microphone itself and hands out text only as the
-  caller's own microphone permission (`pocketarch-appaccess`) allows.
+- **Who may dictate.** The service holds the microphone itself, so only the keyboard and the voice
+  assistant may use it, by their enforced AppArmor labels `plinius.stevia` and `plinius.ai`
+  ([confinement.md](confinement.md#labels)). Anyone else gets `Error.NotAllowed`.
+- **Whom the assistant hears.** Only the service itself, by its label `plinius.dictated`: a "yes"
+  from another program that took the name on the bus confirms nothing
+  ([confinement.md](confinement.md#the-assistants-ears-and-its-voice)).
 
 **On the keyboard.** Settings › Keyboard › Speech to Text shows a microphone key left of the space
 bar in Stevia; tapping it types what one says until it is tapped again. The image brings the model;
@@ -250,6 +254,21 @@ once; `Prepare()` loads the voice ahead. Requests queue in order; text is never 
   every speech output.
 - The system speaks in the system language. The assistant asks for the voice of the language it
   answers in, the one chosen in Settings for that language, else its default voice.
+- The assistant sends what is to be read out only to the service itself, by its label
+  `plinius.speechd` ([confinement.md](confinement.md#the-assistants-ears-and-its-voice)).
+- **When it is over.** `Finished(id, completed)` says whether all of the text was said: not when it was
+  stopped, when the voice or the player failed, or without a voice for it.
+
+**The microphone after an answer.** The assistant opens it only after `Finished` with
+`completed`, never after a time worked out from the text: digits take many times longer than
+letters, and a microphone opened during a mail read aloud would hear the mail. If more is said
+meanwhile (a timer ran out), it waits for that too. If the text was not said to its end, or the service
+went away, the microphone stays closed, nothing that was asked about is done, and the request is
+over. Speech that has not ended after 15 minutes is stopped the same way. A voice memo whose
+announcement was not said does not record.
+
+**Mail and messages in HTML** come from strangers. Their text is taken out in one pass, from at most
+512 KB of the source and at most 16 KB of text, so none of them can keep the assistant busy.
 
 ## What the assistant can do
 
@@ -364,10 +383,11 @@ Settings are translated into de, es, fr, it, nl, pl, pt and ru.
 
 ## On the lock screen and in confirmations
 
-- **Locked.** Whether the phone is locked is asked of Phosh at every request; without an answer it
-  counts as locked. Requests outside the "Locked" column above get "Please unlock the phone
-  first." With On the Lock Screen off, every request gets that answer, except an emergency call and
-  answering a ringing phone.
+- **Locked.** Whether the phone is locked is asked of logind at every request (the `LockedHint` of
+  the session in front, which Phosh sets with its lock screen); a screen that is off counts as
+  locked too, and so does a missing answer. Requests outside the "Locked" column above get "Please
+  unlock the phone first." With On the Lock Screen off, every request gets that answer, except an
+  emergency call and answering a ringing phone.
 - **Emergency calls** come before the lock and the data areas: "Call the emergency number 1 1 2?";
   after a yes, Phone dials it through `org.gnome.Calls.EmergencyCalls`, with the number Phone
   offers for the country the phone is in. If Phone does not take it as an emergency number, an
@@ -417,9 +437,10 @@ the music.
   at once, or several marked after a long press on one in the list. The assistant sends each turn
   (signal `Turn`) to this app alone, recognized by its AppArmor label, not by its bus name. Its microphone button starts a request as the assistant button
   does (`Press`) and becomes a stop button while the assistant listens, thinks or speaks
-  (`Stop`). The assistant takes both only from the button, from parts of the phone outside the
-  apps and from this app's AppArmor label `plinius.ai-conversations`
-  ([confinement.md](confinement.md#labels)); no other app may open the microphone through it.
+  (`Stop`). The assistant takes both only from the button's and this app's AppArmor labels
+  (`plinius.assist`, `plinius.ai-conversations`), and a headset's long press only from WirePlumber's
+  (`plinius.wireplumber`; [confinement.md](confinement.md#labels)); no other program may open the
+  microphone through it.
 
 ## Files
 

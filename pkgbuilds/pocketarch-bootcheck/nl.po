@@ -36,3 +36,7 @@ msgstr "controlegegevens van de wachtwoordvraag"
 #: notify
 msgid "password prompt"
 msgstr "wachtwoordvraag"
+
+#: notify
+msgid "active slot (the phone started from the other one)"
+msgstr "actief slot (de telefoon is vanaf het andere gestart)"

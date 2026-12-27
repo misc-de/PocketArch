@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: MIT
+# AppArmor profile of the phone (plinius-apparmor), attached to the program's path: the program of
+# the assistant button (plinius-assist) gets it whoever starts it (the session's autostart, a shell).
+abi <abi/4.0>,
+include <tunables/global>
+
+# The assistant button: its press starts the voice assistant (Press on org.plinius.Assistant1), which
+# then opens the microphone. The assistant takes that only from this label and the Assistant app's:
+# another program would have it listen without the microphone's permission. The label is what matters
+# here, so everything is allowed except what would let another program run its code under it:
+# - executable mappings only from where root alone writes (no LD_PRELOAD, no GIO module dropped into
+#   the home directory, /tmp or a stick);
+# - what the button starts (the camera, the command of one's own) gets its own profile or none (pux),
+#   never this label; no change of profile.
+profile plinius.assist /usr/bin/plinius-assist flags=(attach_disconnected, attach_disconnected.path=/disconnected) {
+  /{,**} rwlk,
+  # Code comes from where root alone writes: Arch's programs and libraries, and Android's, which
+  # libhybris loads through the links /system, /vendor, /apex, ... Device nodes hold no file.
+  /usr/** m,
+  /android/{apex,odm,product,system,system_ext,vendor}/** m,
+  /dev/* m,
+  /** pux,
+  # Refused without a message, and while the profile only logs as well: the places of the person,
+  # of everyone (/tmp, /var/spool/mail), of Android's /data, and /userdata, which shows /home again
+  deny /{home,media,mnt,root,run,tmp,userdata,var}/** m,
+  deny /dev/shm/** m,
+  deny /android/{cache,data,mnt}/** m,
+  # A file of another mount namespace (/proc/PID/root), and one without a path (memfd): both can be
+  # anyone's (doc/confinement.md, Labels)
+  deny /disconnected/** m,
+  deny /memfd:{,**} m,
+  capability,
+  network,
+  signal,
+  ptrace,
+  unix,
+  dbus,
+  mount, remount, umount, pivot_root,
+  mqueue,
+  userns,
+  io_uring,
+}

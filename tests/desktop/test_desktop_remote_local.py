@@ -1,6 +1,6 @@
 # plinius-remote --desktop: the touchpad and keyboard work the phone's own desktop on a TV or over
-# VNC. The HID reports go to a virtual mouse and keyboard (uinput, faked here), the window is an
-# ordinary one on the phone, the app starts like this while such a desktop is up and ends when
+# VNC. The HID reports go to a virtual mouse and keyboard (plinius-remote-input's, faked here; its own
+# tests: test_desktop_remote_input.py), the window is an ordinary one on the phone, the app starts like this while such a desktop is up and ends when
 # the desktop's screen goes away. GTK and the screens are faked as in the other remote tests;
 # nothing reaches the kernel, BlueZ or the compositor.
 
@@ -12,9 +12,8 @@ from gi.repository import GLib
 from test_desktop_remote_more import Bus, app, glib, mod  # noqa: F401 (fixtures)
 
 
-class FakeUInput:
-    def __init__(self, caps, name=None):
-        self.caps, self.name = caps, name
+class FakeDevice:
+    def __init__(self):
         self.events, self.closed = [], False
 
     def write(self, kind, code, value):
@@ -46,8 +45,7 @@ ECODES = _ecodes()
 
 
 def fake_evdev():
-    return types.SimpleNamespace(ecodes=ECODES, UInput=FakeUInput,
-                                 AbsInfo=lambda **info: info)
+    return types.SimpleNamespace(ecodes=ECODES)
 
 
 # The phone in portrait at 0,0 and the TV's screen at 1100,0 (plinius-desktop)
@@ -57,7 +55,7 @@ LAYOUT = (0, 0, 3020, 1080)
 
 @pytest.fixture
 def local(mod):  # noqa: F811
-    return mod.LocalInput(fake_evdev(), screens=lambda: (TV, LAYOUT))
+    return mod.LocalInput(fake_evdev(), screens=lambda: (TV, LAYOUT), device=FakeDevice())
 
 
 def absolute(x, y):
@@ -71,19 +69,6 @@ def keys(events, e):
 
 
 # ----- the virtual device -----
-
-def test_the_device_has_every_key_button_and_axis(mod, local):  # noqa: F811
-    e = local.ecodes
-    caps = local.device.caps
-    assert local.device.name == "Plinius Remote Input"
-    assert {e.KEY_A, e.KEY_LEFTSHIFT, e.BTN_LEFT, e.BTN_EXTRA, e.KEY_PLAYPAUSE,
-            e.KEY_HOMEPAGE} <= set(caps[e.EV_KEY])
-    assert 0 not in caps[e.EV_KEY]
-    # An absolute pointer (it stays on the desktop's screen), a relative wheel
-    axis = dict(value=0, min=0, max=32767, fuzz=0, flat=0, resolution=0)
-    assert caps[e.EV_ABS] == [(e.ABS_X, axis), (e.ABS_Y, axis)]
-    assert caps[e.EV_REL] == [e.REL_WHEEL, e.REL_HWHEEL]
-
 
 def test_the_table_is_the_kernels(mod):  # noqa: F811
     e = fake_evdev().ecodes
@@ -182,7 +167,9 @@ def test_closing_lets_go_of_held_keys(mod, local):  # noqa: F811
 def test_the_real_evdev_is_imported_when_none_is_given(mod, monkeypatch):  # noqa: F811
     import sys
     monkeypatch.setitem(sys.modules, "evdev", fake_evdev())
-    assert isinstance(mod.LocalInput().device, FakeUInput)
+    monkeypatch.setattr(mod, "VirtualDevice", FakeDevice)
+    local = mod.LocalInput()
+    assert isinstance(local.device, FakeDevice) and local.ecodes is ECODES
 
 
 # ----- the app in desktop mode -----
@@ -335,7 +322,7 @@ def test_a_start_from_the_icon_while_a_desktop_is_up_works_it(mod, desktop):  # 
 
 def test_without_a_virtual_device_it_says_so(mod, desktop, monkeypatch):  # noqa: F811
     def fail():
-        raise PermissionError("/dev/uinput")
+        raise PermissionError("refused")
 
     monkeypatch.setattr(mod, "LocalInput", fail)
     start(desktop)

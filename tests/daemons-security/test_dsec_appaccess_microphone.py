@@ -26,6 +26,7 @@ SNAP = SLICE + "/app-gnome-org.gnome.Snapshot-1234.scope"
 RECORDER = SLICE + "/app-gnome-org.example.Recorder-77.scope"
 BRIDGE = SLICE + "/audio-hal-bridge.service"
 PULSE = U + "/session.slice/pipewire-pulse.service"
+ANDROID = U + "/session.slice/pocketarch-android-pulse.service"
 PORTAL = U + "/session.slice/xdg-desktop-portal.service"
 FLATPAK = SLICE + "/app-flatpak-org.example.Flat-31.scope"
 GAME = SLICE + "/app-gnome-org.example.Game-5.scope"
@@ -61,9 +62,12 @@ def lua_table(v):
 
 # The processes of the world below, as /proc/<pid>/cgroup starts: 3776 pipewire-pulse, 5000 an app
 # that asks, 5001 one that may record, 5005 a Flatpak app, 5006 a game's own pulse server, 5671
-# the portal, 6000 a shell of the account, 2 a kernel thread, 7000 a process of another account
+# the portal, 5700 Android's own pipewire-pulse, 6000 a shell of the account, 2 a kernel thread,
+# 7000 a process of another account
 PROCS = {5000: f"0::{SNAP}", 5001: f"0::{RECORDER}", 3776: f"0::{PULSE}", 5005: f"0::{FLATPAK}",
-         5006: f"0::{GAME}", 5671: f"0::{PORTAL}", 6000: f"0::{SHELL}", 2: "0::/", 7000: f"0::{OTHER}"}
+         5006: f"0::{GAME}", 5671: f"0::{PORTAL}", 5700: f"0::{ANDROID}",
+         5701: f"0::{SLICE}/pocketarch-android-pulse.service",
+         6000: f"0::{SHELL}", 2: "0::/", 7000: f"0::{OTHER}"}
 PA = {"client.api": "pipewire-pulse", "pipewire.sec.pid": "3776"}
 
 
@@ -104,13 +108,18 @@ PA = {"client.api": "pipewire-pulse", "pipewire.sec.pid": "3776"}
     # No socket: a client inside PipeWire
     ({}, {}),
     ({"pipewire.access.portal.app_id": "org.example.Flat"}, {"app": "org.example.Flat"}),
-    # Android (Waydroid) at its own address of pipewire-pulse: pipewire-pulse marks its clients
-    # (a Pulse client cannot set pipewire.* keys); a part of the system, whatever pid it names
-    (PA | {"pipewire.client.access": "plinius-android", "application.process.id": "2"}, {"system": "android"}),
-    (PA | {"pipewire.client.access": "plinius-android"}, {"system": "android"}),
-    # … only from pipewire-pulse: an app's own client that names it is that app, a service is itself
+    # Android (Waydroid): whoever connects from its own pipewire-pulse, whatever it says of itself
+    ({"pipewire.sec.pid": "5700", "pipewire.client.access": "plinius-android", "application.process.id": "2"},
+     {"system": "android"}),
+    ({"pipewire.sec.pid": "5700", "application.process.id": "5001"}, {"system": "android"}),
+    ({"pipewire.sec.pid": "5700", "pipewire.access.portal.app_id": "org.example.Flat"}, {"system": "android"}),
+    # … and nobody else by naming its access: not through the session's pipewire-pulse, no app, no
+    # service, and no unit of that name in an app's slice
+    (PA | {"pipewire.client.access": "plinius-android", "application.process.id": "2"},
+     {"unknown": "a Pulse client naming 2, no process of this account"}),
     ({"pipewire.sec.pid": "5000", "pipewire.client.access": "plinius-android"}, {"pid": 5000, "cgroup": SNAP}),
     ({"pipewire.sec.pid": "5671", "pipewire.client.access": "plinius-android"}, {"pid": 5671, "cgroup": PORTAL}),
+    ({"pipewire.sec.pid": "5701"}, {"pid": 5701, "cgroup": SLICE + "/pocketarch-android-pulse.service"}),
     # Nothing to be trusted: nobody
     ({"pipewire.sec.pid": "0"}, {"unknown": "pipewire.sec.pid 0"}),
     ({"pipewire.sec.pid": "abc"}, {"unknown": "pipewire.sec.pid abc"}),
@@ -283,7 +292,8 @@ def hook(setup, actions, files=None, env=None, monitor=True, rescan=True):
 
 WORLD = f'''
 W.cgroups = {{ [5000] = "0::{SNAP}", [5001] = "0::{RECORDER}", [5002] = "0::{BRIDGE}",
-              [5003] = "0::{SLICE}/app-gnome-org.example.New-9.scope", [3776] = "0::{PULSE}", [2] = "0::/" }}
+              [5003] = "0::{SLICE}/app-gnome-org.example.New-9.scope", [3776] = "0::{PULSE}",
+              [5700] = "0::{ANDROID}", [2] = "0::/" }}
 snap = W.object ("clients", 40, {{ ["pipewire.sec.pid"] = "5000" }})
 recorder = W.object ("clients", 41, {{ ["client.api"] = "pipewire-pulse", ["pipewire.sec.pid"] = "3776",
                                         ["application.process.id"] = "5001" }})
@@ -319,8 +329,8 @@ renamed = W.object ("clients", 49, { ["client.api"] = "native", ["pipewire.sec.p
 -- A Pulse client in a pid namespace of its own: its pid 2 is the host's kernel thread
 inner = W.object ("clients", 50, { ["client.api"] = "pipewire-pulse", ["pipewire.sec.pid"] = "3776",
                                     ["application.process.id"] = "2" })
--- Android at its own address of pipewire-pulse (also a pid of its own namespace)
-android = W.object ("clients", 51, { ["client.api"] = "pipewire-pulse", ["pipewire.sec.pid"] = "3776",
+-- Android through its own pipewire-pulse (also a pid of its own namespace)
+android = W.object ("clients", 51, { ["client.api"] = "pipewire-pulse", ["pipewire.sec.pid"] = "5700",
                                       ["pipewire.client.access"] = "plinius-android",
                                       ["application.process.id"] = "2" })
 '''
@@ -579,10 +589,34 @@ print (W.json (list))''')
     assert out == ["refused 5000 -", "refused 5000 -"]
 
 
-def test_android_s_address_is_the_one_waydroid_plinius_gives_pipewire_pulse():
-    conf = (PKG / "pocketarch-waydroid" / "pipewire-pulse-android.conf").read_text()
-    assert lua('print (W.json ({ mic.ANDROID_ACCESS }))') == ["plinius-android"]
-    assert '{ address = "unix:android" client.access = "plinius-android" }' in conf
+def test_android_s_service_is_the_one_of_waydroid():
+    unit = PKG / "pocketarch-waydroid" / "pocketarch-android-pulse.service"
+    assert "\nSlice=session.slice\n" in unit.read_text()
+    assert lua(f'print (W.json ({{ ("{U}/session.slice/{unit.name}"):match (mic.ANDROID_SERVICE) ~= nil, '
+               f'("{PULSE}"):match (mic.ANDROID_SERVICE) ~= nil }}))') == [True, False]
+
+
+def test_android_records_from_microphones_and_nothing_else():
+    out = hook(FORGERS + '''
+player = W.object ("nodes", 90, { ["media.class"] = "Stream/Output/Audio", ["client.id"] = "41" })
+duplex = W.object ("nodes", 91, { ["media.class"] = "Audio/Duplex" })
+fm_node = W.object ("nodes", 80, { ["media.class"] = "Audio/Source", ["node.name"] = "hal_fm_input" })
+''', '''
+local s, play = stream (150, android), stream (151, android, { ["media.class"] = "Stream/Output/Audio" })
+local other, late, own = stream (152, recorder), stream (153, { ["bound-id"] = 99 }), stream (154, recorder)
+own.properties["client.id"] = nil
+print (W.json ({ mic = W.select_target (s, mic_node), monitor = W.select_target (s, sink),
+                 app = W.select_target (s, player), duplex = W.select_target (s, duplex),
+                 radio = W.select_target (s, fm_node), plays = W.select_target (play, sink),
+                 other = W.select_target (other, sink), other_app = W.select_target (other, player),
+                 late = W.select_target (late, sink), own = W.select_target (own, sink), log = W.log }))''')
+    # The microphone (Android asks per app) and playing; not the monitor of a sink or an app's
+    # stream (parec --monitor-stream). Everyone else records what plays as before; a stream whose
+    # client is not known yet could be Android's and waits
+    held = "I what the phone plays held back from stream "
+    assert out == {"mic": True, "monitor": False, "app": False, "duplex": False, "radio": True, "plays": True,
+                   "other": True, "other_app": True, "late": False, "own": True,
+                   "log": [held + "150"] * 3 + [held + "153"]}
 
 
 def test_a_client_or_stream_that_is_gone_is_forgotten():

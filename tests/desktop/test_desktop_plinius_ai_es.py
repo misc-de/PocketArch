@@ -180,7 +180,7 @@ def test_emergency_in_spanish(ai, calls, text, number):
 ])
 def test_a_spanish_request_is_answered_in_spanish(ai, dialog, monkeypatch, stage1, text, said):
     spoken, voices = dialog[0], []
-    monkeypatch.setattr(ai, "speak", lambda t, lang, then=None: (spoken.append((t, then)), voices.append(lang)))
+    monkeypatch.setattr(ai, "speak", lambda t, lang, then=None, otherwise=None: (spoken.append((t, then)), voices.append(lang)))
     ai.forget()
     monkeypatch.setattr(ai, "SYSLANG", "es")
     monkeypatch.setattr(ai, "llm", lambda *a, **k: stage1)
@@ -193,7 +193,7 @@ def test_a_spanish_request_is_answered_in_spanish(ai, dialog, monkeypatch, stage
 
 def test_thanks_in_spanish(ai, dialog, monkeypatch):
     spoken, voices = dialog[0], []
-    monkeypatch.setattr(ai, "speak", lambda t, lang, then=None: (spoken.append((t, then)), voices.append(lang)))
+    monkeypatch.setattr(ai, "speak", lambda t, lang, then=None, otherwise=None: (spoken.append((t, then)), voices.append(lang)))
     monkeypatch.setattr(ai, "SYSLANG", "es")
     r = ai.Round()
     r.kind, r.style = "follow", "casual"

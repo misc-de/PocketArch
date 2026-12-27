@@ -8,18 +8,18 @@
 # Profiles start in complain mode and go to enforce one by one, once the logged accesses are in
 # their rules (tools/aa-denials.sh). The owner may set each one to enforce, complain or off in
 # GNOME Settings › Security › Access Control (plinius-apparmor-set, /etc/plinius-apparmor/modes).
-# ssh, chatty, calls, ai, ai-conversations, phosh, securecall, stevia and wireplumber are labels
-# rather than confinements: services trust them (docs/PLAN-SANDBOX.md).
+# ssh, chatty, calls, ai, ai-conversations, assist, dictated, phosh, remote, securecall, speechd, stevia and
+# wireplumber are labels rather than confinements: services trust them (docs/PLAN-SANDBOX.md).
 pkgname=pocketarch-apparmor
 pkgver=0.1
-pkgrel=19
-pkgdesc="AppArmor profiles for the network and radio services of Volla Phone Plinius, and the labels of SSH, Messages, Phone, encrypted calls, the assistant and its app"
+pkgrel=20
+pkgdesc="AppArmor profiles for the network and radio services of Volla Phone Plinius, and the labels of SSH, Messages, Phone, encrypted calls, the keyboard, Remote Input, the assistant, its button, its app, its speech to text and its voice"
 arch=(any)
 license=(MIT)
 depends=(apparmor polkit systemd)
 install=pocketarch-apparmor.install
-_profiles=(ai ai-conversations avahi-daemon bluetoothd calls chatty cupsd dnsfilter geoclue gnss-nmea-bridge mmsd netlogd nfcd
-	obexd ofono2mm ofonod phosh securecall ssh stevia wireplumber wpa_supplicant)
+_profiles=(ai ai-conversations assist avahi-daemon bluetoothd calls chatty cupsd dictated dnsfilter geoclue gnss-nmea-bridge mmsd netlogd nfcd
+	obexd ofono2mm ofonod phosh remote securecall speechd ssh stevia wireplumber wpa_supplicant)
 # systemd unit -> profile
 _units=(avahi-daemon:avahi-daemon bluetooth:bluetoothd cups:cupsd plinius-dnsfilter:dnsfilter
 	geoclue:geoclue gnss-nmea-bridge:gnss-nmea-bridge plinius-netlogd:netlogd nfcd:nfcd
@@ -39,15 +39,17 @@ sha256sums=('15c1f9386a106ca4ffab30d528c6b4d1bc2e09824afc3ca44564b1404b17cd36'
 	'15160461db8923d5f1ef8e58bb1b8ce9823a607dd255f453e4733c8f96296c9a'
 	'bcf7b16a1d3df228bad36fc376da30922f26a17132bd2acc0e48751f291b8114'
 	'b9cc4f8cd1300c2801a8f2228973347500413db2eaa8f92744612b6cfdb20bb9'
-	'fc657015917dac64767f5dbbb40939bfbd11ba606de82e892c3eb0e4d3940f5a'
+	'b9cf6d066fb72e1bf85d3e692da8a4031323f5e010560938b3ed93097cd36eaa'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
-	'11c5bbdedfa2468719b143e7af2bc1b6f1cfd5d43090ea9c2a1b71a608ebe859'
-	'c26a93f3663a68310d29cece91ce339d9a22fcf72d4c109114ad510ca4ef9dce'
+	'a1966cb801dc8372763a039e2a2bf3771c3f7acbb6ec12256a3f0cac29c544a3'
+	'a807f6d4c879b4f7116594a652155231e5cb1114664984946cff30c88667ba31'
+	'39527ee225b9434cdb3fbc458fb3e0f12d51036462dfd929761bcfdc8e93157e'
 	'192c405e21faf5ba2b3abdfd33a5a16d7c6229e31cf5e1e44256b11acc8bc4ba'
 	'ea86d2d0b4fb1f046df0d13e5499cc93ed2729f5a4c8c6a2b0961736c725685f'
-	'e966c8568acbb56e0d9de0ed1bf098f1414fd7c5fd329a1bf391d9b82891912f'
-	'b4e5c5c45c1946af5379699d64857aa367d26a8ac0edc49dbee08b3b75eeb536'
+	'b9d08bddcced2fcd251324102bc9893d28a721501045abcc690118dbf01e9d5e'
+	'a6f8bdc33e387cfeb50753d8cac846d9ee775a9739977d5b65cc01571891af65'
 	'7fcbc98346dea478b523ac73ec42aa000eb34498eeac650b08804c72910d37db'
+	'5f89ad7d01b5729c8e9a82fef7dce84c98b2f7cbda36b2d6ffec37ed9ff9bb4b'
 	'4518b1f3d021a3af90c6fd8d309b4c7e4eb79d527bf8fe06fc4c48a5674ec8ac'
 	'4acb6873ad0d167044fea5a388b8a9c80ef9730ab73c0f6cf551189c42e980b3'
 	'2b71f460f260a6ef7a4d5474fba65f4a31648c4c072ea1fe0dd68c01c39e1828'
@@ -57,11 +59,13 @@ sha256sums=('15c1f9386a106ca4ffab30d528c6b4d1bc2e09824afc3ca44564b1404b17cd36'
 	'd9cfd2aca3d7ff57d18bf41b6834fc0d6164b070fc5120549e354cfad260a263'
 	'fa8345aebc4705c4200f18f1c06afe3e3472e0962c3669902c3f6a4c23e2cd87'
 	'e601c35c29443b1af741c1beb8347405deb74c1e27eaf813a2c17fef8af1f248'
-	'a119e00fbc44ca3798a70574f702fe3c27088a0301b50eda0b76dd1d57cb16f7'
-	'3e28cccb5acf80cca87654b6f42459222d375013e6979ef7c1031ec68d4aff8f'
+	'fb0b8afb22a89312a7e55c901267c731ad2b7bf6f2d3bc0c07c33fb7faf85770'
+	'9018f924444ead8a6118ea2b3e0dcc05130bb7dc0b981c1d3ee7a739635ecc35'
+	'f1b16eaea8f9548379e97da4f106f82fba61c4bd674e24421fc9de06c5104588'
+	'a4e9a419fb64f9da05eb64aaafda7c50f9d173215077c32c3f224a4a53b48301'
 	'1763644e11eaac2bd30fe0ab3a6a328ab37b6b016f6def52c598ad3cb0754125'
-	'9d3c297a2b7b2c8e6060be90dfdd13c73a65f295085d81514b579457b96b21ea'
-	'3978b6aaed8ed66a1599a51e31cf507191d2f2e4023d1bc688e2425bdf14f5b1'
+	'0e500cf94d7249efa14e44deb2df5b30d64eede9ee1c830447dc98371b34766e'
+	'1c8adf17810b555f45bad57601bebf13ef01c37da99033639a2094711bb22507'
 	'5e916ac255c44a4fd250fba7612bf28f8abe9e2c04d1a86e04267cee69013fa5')
 
 

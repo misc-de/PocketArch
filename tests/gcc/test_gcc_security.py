@@ -275,9 +275,9 @@ def test_encryption(program, gcc_world, system, state, strength, subtitle, icon)
      "Data (vbmeta_system_a), Ramdisk (init_boot), /dev/disk/by-partlabel/userdata changed since "
      "the last accepted state.", BAD),
     # The findings of plinius-bootcheck that are no paths
-    ("luks:token\nramdisk:prompt\n",
-     "Tampering detected: Check data of the password prompt, Password prompt changed since the "
-     "last accepted state.", BAD),
+    ("luks:token\nramdisk:prompt\nboot:slot\n",
+     "Tampering detected: Check data of the password prompt, Password prompt, Active slot (the phone "
+     "started from the other one) changed since the last accepted state.", BAD),
 ])
 def test_boot_chain(program, gcc_world, system, changed, subtitle, icon):
     system.remove("/run/plinius-bootcheck/done")
@@ -1353,3 +1353,17 @@ def test_services_in_the_order_of_their_area(program, gcc_world, system):
         "Wi-Fi", "DNS Filter", "Network Discovery", "Printing"]
     other = page.within(type="AdwPreferencesGroup", text="Other Services")
     assert [x["text"] for x in other.find(type="AdwComboRow")] == ["zzz", "aaa"]
+
+
+def test_every_profile_of_the_package_has_a_name(program, gcc_world, system):
+    # A profile the page does not know would stand under "Other Services" as "dictated" or "remote"
+    expected = (PKG / "pocketarch-apparmor/expected").read_text()
+    aa_system(system, expected=expected)
+    netlog(gcc_world)
+    page = mac_page(gcc_world.run(program, open_mac(dump("mac"))).dump("mac"))
+    assert "Other Services" not in [g.get("text") for g in page.find(type="AdwPreferencesGroup")]
+    remote = page.within(type="AdwPreferencesGroup", text="Remote Access")
+    assert [x["text"] for x in remote.find(type="AdwComboRow")] == ["Secure Shell", "Remote Input"]
+    assistant = page.within(type="AdwPreferencesGroup", text="Assistant")
+    assert [x["text"] for x in assistant.find(type="AdwComboRow")] == [
+        "Assistant", "Assistant Conversations", "Assistant Button", "Speech Recognition", "Speech Output"]

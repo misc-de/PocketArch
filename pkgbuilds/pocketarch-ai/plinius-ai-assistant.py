@@ -454,14 +454,22 @@ def call(bus, name, path, iface, method, args=None, rtype=None, timeout=5000):
     return r.unpack() if r is not None else None
 
 
-OWNERS = {}  # a well-known bus name -> the unique name that owned it when last asked
+OWNERS = {}  # DICTATE and SPEECH -> the unique name of the service that owns it, once it is known to be the phone's
 DBUS = ("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus")
-# Where the apps of an account run; what runs elsewhere (Phosh, the keyboard, a login shell) is the phone's own
-APP_SLICE = re.compile(r"/user\.slice/user-\d+\.slice/user@\d+\.service/app\.slice/")
-ASSIST = "/usr/bin/plinius-assist"  # the assistant button's program: an app (XDG autostart)
-# The Assistant app's AppArmor label (pocketarch-apparmor, attached to /usr/bin/plinius-ai-conversations):
-# its microphone button starts the assistant on a phone without the assistant button
+# AppArmor labels (pocketarch-apparmor, attached to the programs' paths) by which the assistant knows who calls:
+# the assistant button's program; the Assistant app, whose microphone button starts the assistant on a phone
+# without the assistant button; WirePlumber, where PipeWire's hands-free gateway for headsets runs
+ASSIST_PROFILE = "plinius.assist"
 APP_PROFILE = "plinius.ai-conversations"
+HANDSFREE_PROFILE = "plinius.wireplumber"
+LSM_FILE = "/sys/kernel/security/lsm"  # the kernel's active security modules
+ASSIST = "/usr/bin/plinius-assist"  # the button's program, which has to do on a kernel without AppArmor
+# The assistant's ears and its voice: whoever owns these names hears the contacts' names and all that is read out,
+# and says what was heard. Any program can take a name while its service does not run, so what counts is the
+# owner's label (without AppArmor its program)
+DICTATE, SPEECH = "org.plinius.Dictate1", "org.plinius.Speech1"
+OWN_SERVICES = {DICTATE: ("plinius.dictated", "/usr/lib/plinius-dictate/plinius-dictated"),
+                SPEECH: ("plinius.speechd", "/usr/lib/plinius-speech/plinius-speechd")}
 
 
 def name_owner(name):
@@ -472,14 +480,55 @@ def name_owner(name):
         return None
 
 
+def genuine(name, owner):
+    """Whether the process behind the unique bus name owner is the phone's own service of the well-known name."""
+    profile, program = OWN_SERVICES[name]
+    label, pid = peer_label(owner)
+    if label == profile:
+        return not steered(pid)
+    return not apparmor() and (peer(owner) or ("", ""))[1] == program
+
+
 def from_owner(name, sender):
-    """Whether a signal from the unique bus name sender comes from the owner of the well-known name: another
+    """Whether a signal from the unique bus name sender comes from the phone's own service of that name: another
     program on the session bus must not speak for plinius-dictate or plinius-speech (a "ja" that confirms a
-    call). The owner is asked again only when a signal comes from someone else (a service started anew)."""
-    if sender and OWNERS.get(name) == sender:
-        return True
-    OWNERS[name] = name_owner(name)
-    return bool(sender) and OWNERS[name] == sender
+    call). Asked again only when a signal comes from someone else (a service started anew)."""
+    if not sender:
+        return False
+    if OWNERS.get(name) != sender:
+        if name_owner(name) != sender or not genuine(name, sender):
+            return False
+        OWNERS[name] = sender
+    return True
+
+
+def service_owner(name):
+    """The unique bus name of the phone's own service of that name, started if it does not run. GLib.Error when it
+    does not start or another program holds its name: that one is told nothing."""
+    owner = name_owner(name)
+    if owner is None:
+        call(SESSION, *DBUS, "StartServiceByName", GLib.Variant("(su)", (name, 0)))
+        owner = name_owner(name)
+    if owner is None or not genuine(name, owner):
+        OWNERS.pop(name, None)
+        raise GLib.Error(f"{name} is not the phone's own service")
+    OWNERS[name] = owner
+    return owner
+
+
+def service(name, method, args=None, rtype=None):
+    """Call plinius-dictate or plinius-speech, never by the well-known name: the call goes to the process that was
+    checked. The service leaves the bus when it is not used, and is then started anew."""
+    def ask(owner):
+        return call(SESSION, owner, "/" + name.replace(".", "/"), name, method, args, rtype)
+    if name in OWNERS:
+        try:
+            return ask(OWNERS[name])
+        except GLib.Error as e:
+            if not any(e.matches(Gio.DBusError.quark(), gone)
+                       for gone in (Gio.DBusError.SERVICE_UNKNOWN, Gio.DBusError.NAME_HAS_NO_OWNER)):
+                raise
+    return ask(service_owner(name))
 
 
 def peer(sender):
@@ -509,30 +558,79 @@ def from_unit(sender, units):
     return f"user@{os.getuid()}.service" in parts and parts[-1] in units
 
 
-def peer_profile(sender):
-    """The AppArmor profile of the process behind the unique bus name sender, as the bus tells it (the label
-    without its mode: "plinius.ai" of "plinius.ai (enforce)"); None without one."""
+def own_user_namespace(pid):
+    """Whether a process runs in a user namespace other than the system's: only there does the map of ids cover
+    less than all of them (an account may map no more than itself and its range of /etc/subuid)."""
+    try:
+        with open(f"/proc/{pid}/uid_map") as fh:
+            return fh.read().split() != ["0", "0", "4294967295"]
+    except OSError:
+        return True
+
+
+def steered(pid):
+    """Whether a process is one another program of the account may answer for: under a seccomp filter with a
+    listener its starter decides what each of its system calls returns, and which file, pipe or socket it gets.
+    The kernel takes a filter from a program of the account only with no_new_privs, and neither ever goes away
+    again. The two services run without both (D-Bus activation sets none)."""
+    try:
+        with open(f"/proc/{pid}/status") as fh:
+            state = dict(line.split(":", 1) for line in fh if ":" in line)
+        return any(state[key].strip() != "0" for key in ("NoNewPrivs", "Seccomp"))
+    except (OSError, KeyError):
+        return True
+
+
+def peer_label(sender):
+    """(profile, pid): the AppArmor profile that confines the process behind the unique bus name sender, as the
+    kernel told the bus when it connected ("plinius.ai" of "plinius.ai (enforce)"), and the process; (None, None)
+    without one. A profile that only logs does not count: it keeps nobody's code out. Nor does a process in a user
+    namespace of its own: there a program can mount its own file over the one the profile belongs to and gets the
+    profile for it."""
     try:
         creds = call(SESSION, *DBUS, "GetConnectionCredentials", GLib.Variant("(s)", (sender,)), timeout=1000)[0]
     except (GLib.Error, TypeError):
-        return None
-    label = creds.get("LinuxSecurityLabel")
-    if label is None:
-        return None
-    text = bytes(label).decode("utf-8", "replace").rstrip("\0\n")
-    if text.endswith(")") and " (" in text:
-        text = text[:text.rindex(" (")]
-    return text
+        return None, None
+    label, pid = creds.get("LinuxSecurityLabel"), creds.get("ProcessID")
+    if label is None or not pid:
+        return None, None
+    name, enforced, rest = bytes(label).decode("utf-8", "replace").rstrip("\0\n").partition(" (enforce)")
+    return (name, pid) if enforced and not rest and not own_user_namespace(pid) else (None, None)
+
+
+def peer_profile(sender):
+    """The AppArmor profile of the process behind the unique bus name sender (peer_label), None without one."""
+    return peer_label(sender)[0]
+
+
+def apparmor():
+    """Whether AppArmor runs in this kernel. Without it nobody has a label and the caller's program or unit has
+    to do, which any program of the account can imitate."""
+    try:
+        with open(LSM_FILE) as fh:
+            return "apparmor" in fh.read().strip().split(",")
+    except OSError:
+        return False
 
 
 def from_button(sender):
-    """Whether a caller of Press or Stop is the assistant button (plinius-assist), the Assistant app's
-    microphone button (its AppArmor label) or a part of the phone outside the apps: no other app may open
-    the microphone through the assistant."""
-    p = peer(sender) if sender else None
-    if p is None:
+    """Whether a caller of Press or Stop is the assistant button (plinius-assist) or the Assistant app's
+    microphone button, by their labels: no other program may open the microphone through the assistant. Neither
+    a caller's program file nor its cgroup says who it is: LD_PRELOAD puts any code into plinius-assist, and
+    a program of the account moves to any cgroup of its systemd --user."""
+    if not sender:
         return False
-    return p[1] == ASSIST or not APP_SLICE.match(p[0]) or peer_profile(sender) == APP_PROFILE
+    if peer_profile(sender) in (ASSIST_PROFILE, APP_PROFILE):
+        return True
+    return not apparmor() and (peer(sender) or ("", ""))[1] == ASSIST
+
+
+def from_handsfree(sender):
+    """Whether a signal about a headset's long press comes from PipeWire's hands-free gateway: it opens the
+    microphone as the button does."""
+    if not sender:
+        return False
+    return peer_profile(sender) == HANDSFREE_PROFILE or not apparmor() and from_unit(sender, HANDSFREE_UNITS)
 
 
 def prop_get(bus, name, path, iface, prop):
@@ -616,12 +714,22 @@ def apply_prefs(p, f, lang):
 
 
 def locked():
-    """Whether the lock screen is up. Without an answer (Phosh restarting or hanging, the bus timing out) the
-    phone counts as locked: nothing personal is read out or done on a phone that may be locked."""
+    """Whether the phone is locked: logind's LockedHint of the session in front, which Phosh sets with its lock
+    screen. This is a user service without a session of its own, so the session is the one on seat0, and it has to be
+    this user's. A screen that is off counts too: it is about to lock. (Phosh's GetActive says no more than that, it is
+    false on a lit lock screen.) Without a clear answer (Phosh restarting or hanging, the bus timing out) the phone
+    counts as locked: nothing personal is read out or done on a phone that may be locked."""
     try:
-        return bool(call(SESSION, "org.gnome.ScreenSaver", "/org/gnome/ScreenSaver", "org.gnome.ScreenSaver",
-                         "GetActive")[0])
-    except (GLib.Error, TypeError):
+        sysb = Gio.bus_get_sync(Gio.BusType.SYSTEM)
+
+        def login(path, kind, prop):
+            return prop_get(sysb, "org.freedesktop.login1", path, "org.freedesktop.login1." + kind, prop)
+        _name, path = login("/org/freedesktop/login1/seat/seat0", "Seat", "ActiveSession")
+        if login(path, "Session", "User")[0] != os.getuid() or login(path, "Session", "LockedHint") is not False:
+            return True
+        return call(SESSION, "org.gnome.ScreenSaver", "/org/gnome/ScreenSaver", "org.gnome.ScreenSaver",
+                    "GetActive")[0] is not False
+    except (GLib.Error, TypeError, ValueError, IndexError):
         return True
 
 
@@ -3384,6 +3492,62 @@ def unread_mail(limit=5):
             m.logout()
 
 
+# HTML of a mail or a message is a stranger's: one pass from left to right, however it is made
+HTML_MAX = 512 * 1024  # characters of it that are looked at
+TEXT_MAX = 16 * 1024   # characters of text taken out of it: far more than is read out
+HTML_TAG = re.compile(r"[a-zA-Z/!?]")  # what follows "<" in a tag; else it is a "<" of the text
+HTML_NAME = re.compile(r"[a-zA-Z]*")
+HTML_UNREAD = {name: re.compile("</" + name, re.I) for name in ("script", "style")}  # where what nobody reads ends
+HTML_NUMBER = re.compile(r"&#[0-9]{8,};?")  # a character's number has seven digits at most
+HTML_BLANKS = re.compile(r"\s+")
+
+
+def unescape(text):
+    """html.unescape for a stranger's text: it raises ValueError for a number of thousands of digits."""
+    try:
+        return html.unescape(text)
+    except ValueError:
+        return html.unescape(HTML_NUMBER.sub("\ufffd", text))
+
+
+def html_text(source):
+    """The text of an HTML document: tags as blanks, a line break for <br> and </p>, scripts, style sheets and
+    comments left out, blanks and lines folded. What is opened and never closed ends the text. No place is searched
+    twice, so the time grows with the size alone."""
+    source, at, out, size = source[:HTML_MAX], 0, [], 0
+
+    def blank(run):
+        return "\n" if "\n" in run[0] else " "
+    while size < TEXT_MAX:
+        opening = source.find("<", at)
+        text = source[at:] if opening < 0 else source[at:opening]
+        if text:
+            text = HTML_BLANKS.sub(blank, unescape(text))[:TEXT_MAX - size]
+            out.append(text)
+            size += len(text)
+        if opening < 0:
+            break
+        if not HTML_TAG.match(source, opening + 1):
+            out.append("<")
+            size, at = size + 1, opening + 1
+            continue
+        comment = source.startswith("<!--", opening)
+        end = source.find("-->" if comment else ">", opening + (4 if comment else 1))
+        if end < 0:
+            break
+        name = HTML_NAME.match(source, opening + 1)[0].lower()
+        gap = "\n" if name == "br" or source[opening:end].lower().rstrip() == "</p" else " "
+        if not out or out[-1] not in (gap, "\n"):  # thousands of tags in a row are one blank
+            out.append(gap)
+        at = end + (3 if comment else 1)
+        if name in HTML_UNREAD:
+            closing = HTML_UNREAD[name].search(source, at)
+            if closing is None:
+                break
+            at = closing.start()
+    return "".join(out)
+
+
 def plain_text(msg):
     """The readable text of a mail: its plain part, else its HTML without tags; quoted lines and signatures
     left out, white space folded."""
@@ -3395,9 +3559,7 @@ def plain_text(msg):
     except (LookupError, ValueError):
         return ""
     if part.get_content_subtype() == "html":
-        text = re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", text)
-        text = html.unescape(re.sub(r"(?s)<br\s*/?>|</p>", "\n", text))
-        text = re.sub(r"(?s)<[^>]+>", " ", text)
+        text = html_text(text)
     text = re.split(r"\r?\n-- ?\r?\n", text)[0]
     lines = [ln for ln in text.splitlines() if not ln.lstrip().startswith(">")]
     return re.sub(r"\s+", " ", " ".join(lines)).strip()
@@ -4595,9 +4757,9 @@ def message_texts(thread_id, lang, path=None):
     out = []
     for _, _, body, kind in read_db(path or CHATTY_DB, CHATTY_TEXTS, (thread_id,)):
         if kind in (3, 4):  # HTML
-            body = html.unescape(re.sub(r"<[^>]+>", " ", body))
+            body = html_text(body)
         elif kind == 2:  # HTML-escaped text
-            body = html.unescape(body)
+            body = unescape(body)
         elif kind not in (0, 1):  # a link, a place, a file, a picture
             body = {"de": "ein Anhang", "en": "an attachment", "fr": "une pièce jointe",
                                                                "es": "un archivo adjunto"}[lang]
@@ -5667,17 +5829,11 @@ def announce(text, f, lang, confirm=None):
     record("a", text)
     log({"intent": "update", "text": text, "asks": confirm is not None})
 
-    def listen():
-        global CURRENT
-        feedback("button-pressed")
-        try:
-            CURRENT = Round("confirm", confirm, lang, "formal" if f else "casual")
-        except GLib.Error as e:
-            log({"result": "dictate failed", "error": e.message})
-            end_round()
-
     try:
-        speak(text, lang, then=listen if confirm is not None else None)
+        if confirm is None:
+            speak(text, lang)
+        else:
+            speak(text, lang, lambda: open_round("confirm", confirm, lang, "formal" if f else "casual"), unheard)
     except GLib.Error:
         pass  # no voice: Settings' Updates page still has it
     return False
@@ -5717,9 +5873,9 @@ def calls_busy():
 
 def message_body(body, kind, lang):
     if kind in (3, 4):  # HTML
-        body = html.unescape(re.sub(r"<[^>]+>", " ", body or ""))
+        body = html_text(body or "")
     elif kind == 2:  # HTML-escaped text
-        body = html.unescape(body or "")
+        body = unescape(body or "")
     elif kind not in (0, 1):  # a link, a place, a file, a picture
         return {"de": "ein Anhang", "en": "an attachment", "fr": "une pièce jointe", "es": "un archivo adjunto"}[lang]
     body = re.sub(r"\s+", " ", body or "").strip()
@@ -6889,10 +7045,11 @@ def subscriptions_reply(found, f, lang):
 
 class SpeakThen(str):
     """A reply spoken without listening afterwards; then() runs once it is spoken (a memo starts recording only
-    after its announcement, which would otherwise be in it)."""
-    def __new__(cls, text, then):
+    after its announcement, which would otherwise be in it). When it could not be said, otherwise() runs instead:
+    the same, as the user asked for it, unless the call says what else."""
+    def __new__(cls, text, then, otherwise=None):
         obj = super().__new__(cls, text)
-        obj.then = then
+        obj.then, obj.otherwise = then, otherwise or then
         return obj
 
 
@@ -6979,7 +7136,8 @@ def start_memo(f, lang, rnd):
         return "[MCP record_memo start]"
     return SpeakThen(P(lang, f, de="Ich nehme auf.", en="Recording.", fr="J'enregistre.",
                                                                       es="Grabando.") + " " + stop_hint,
-                     lambda: memo_started(lang, f))
+                     lambda: memo_started(lang, f),
+                     lambda: log({"memo": "not announced"}))  # nobody knows that it would record: it does not
 
 
 def emilia_reply(hit, arg, f, lang):
@@ -7237,69 +7395,103 @@ def voices():
     return out
 
 
-SPEAKING = None  # what the assistant says now, until then() has run: the button stops it
+SAYING = []  # everything the assistant has said to plinius-speech that is not over yet (a timer may run out meanwhile)
+SPEAKING = None  # the latest of it, until what follows it has run: the button stops it all
+SPEECH_MAX = 15 * 60  # seconds: speech that has not ended by then hangs and is stopped
 
 
-def speak(text, lang, then=None):
-    """Speak; call then() once the speech has finished (or after a fallback delay), unless the button
-    stopped it."""
+def speak(text, lang, then=None, otherwise=None):
+    """Speak. Once plinius-speech says that all of it was said: then(). When it was not (no voice, stopped by
+    another program, the service gone, hung): otherwise(). Neither when the button stopped it. No length of the
+    text says how long it takes (digits are written out), so nothing here goes by an estimate: a microphone opened
+    too early would take what is still read out, a stranger's mail, for the user's words."""
     global SPEAKING
     v = voices()
     opts = {"voice": GLib.Variant("s", v[lang])} if lang in v else {}
     if SPEAKER["on"]:
         opts["target"] = GLib.Variant("s", SPEAKER_SINK)
-    st = {"id": 0, "done": False, "stopped": False, "sub": 0}
+    st = {"id": 0, "owner": None, "done": False, "stopped": False, "subs": [], "watch": 0, "after": []}
 
     def after():
         global SPEAKING
+        if st in SAYING:
+            SAYING.remove(st)
         if SPEAKING is st:
-            SPEAKING = None
-        if then and not st["stopped"]:
-            then()
+            SPEAKING = SAYING[-1] if SAYING else None
+        for go in [] if st["stopped"] else st["after"]:
+            if SAYING:  # more is being said meanwhile: what follows waits for its end too
+                SAYING[-1]["after"].append(go)
+            else:
+                go()
         return False
 
-    def fire(*args):
-        params = args[5] if len(args) > 5 else None  # the signal, not the fallback timeout
-        if params is not None and not from_owner("org.plinius.Speech1", args[1]):
-            return False
-        if params is not None and params.unpack()[0] != st["id"]:
-            return False  # an earlier, stopped utterance
+    def over(said):
         if not st["done"]:
-            st["done"] = True
-            SESSION.signal_unsubscribe(st["sub"])
+            said_out(st)
+            st["after"].insert(0, (then if said else otherwise) or (lambda: None))
             GLib.timeout_add(250, after)
+
+    def finished(conn, sender, path, iface, signal, params, data):
+        uid, said = params.unpack()
+        if sender == st["owner"] and uid == st["id"]:  # else another program, or an earlier, stopped utterance
+            over(said)
+
+    def owner_changed(conn, sender, path, iface, signal, params, data):
+        if params.unpack()[1] == st["owner"]:
+            over(False)
+
+    def hung():
+        st["watch"] = 0
+        if not st["done"]:
+            log({"speech": "hangs"})
+            hush(st)
+            over(False)
         return False
-    st["sub"] = SESSION.signal_subscribe("org.plinius.Speech1", "org.plinius.Speech1", "Finished", "/org/plinius/Speech1",
-                                         None, 0, fire, None)
-    GLib.timeout_add(int(1500 + 90 * len(text)), fire)
+    st["subs"] = [SESSION.signal_subscribe(SPEECH, SPEECH, "Finished", "/org/plinius/Speech1", None, 0, finished, None),
+                  SESSION.signal_subscribe(DBUS[0], DBUS[2], "NameOwnerChanged", DBUS[1], SPEECH, 0, owner_changed, None)]
     try:
-        r = call(SESSION, "org.plinius.Speech1", "/org/plinius/Speech1", "org.plinius.Speech1", "Speak",
-                 GLib.Variant("(sa{sv})", (text, opts)), GLib.VariantType("(u)"))
+        r = service(SPEECH, "Speak", GLib.Variant("(sa{sv})", (text, opts)), GLib.VariantType("(u)"))
     except GLib.Error:
-        st["done"] = True
-        SESSION.signal_unsubscribe(st["sub"])
+        said_out(st)
         raise
-    st["id"] = r[0] if r else 0
+    st["id"], st["owner"] = r[0] if r else 0, OWNERS.get(SPEECH)
+    st["watch"] = GLib.timeout_add_seconds(SPEECH_MAX, hung)
+    SAYING.append(st)
     SPEAKING = st
     return lang in v
+
+
+def said_out(st):
+    """Nothing more is expected of the utterance."""
+    st["done"] = True
+    for sub in st["subs"]:
+        SESSION.signal_unsubscribe(sub)
+    if st["watch"]:
+        GLib.source_remove(st["watch"])
+        st["watch"] = 0
+
+
+def hush(st):
+    """Silence for one utterance, now."""
+    try:
+        call(SESSION, st["owner"], "/org/plinius/Speech1", SPEECH, "Stop", GLib.Variant("(u)", (st["id"],)))
+    except GLib.Error:
+        pass
 
 
 def stop_speaking():
     """Stop what the assistant says and what was to follow it (the microphone for an answer). True if
     it was saying something."""
     global SPEAKING
-    st, SPEAKING = SPEAKING, None
-    if st is None:
+    if SPEAKING is None:
         return False
-    st["stopped"] = True
-    if not st["done"]:
-        st["done"] = True
-        SESSION.signal_unsubscribe(st["sub"])
-        try:
-            call(SESSION, "org.plinius.Speech1", "/org/plinius/Speech1", "org.plinius.Speech1", "Stop",
-                 GLib.Variant("(u)", (st["id"],)))
-        except GLib.Error:
-            pass
+    stopped, SPEAKING = SAYING[:], None
+    SAYING.clear()
+    for st in stopped:
+        st["stopped"] = True
+        if not st["done"]:
+            said_out(st)
+            hush(st)
     return True
 
 
@@ -7510,8 +7702,8 @@ def on_get_property(conn, sender, path, iface, name):
 
 def on_method_call(conn, sender, path, iface, method, params, invocation):
     """The assistant button through plinius-assist (or the Assistant app's microphone button): Press as the
-    button does, Stop only stops. Only from them or a part of the phone: an app would hear what is said
-    without the microphone's permission."""
+    button does, Stop only stops. Only from them: another program would hear what is said without the
+    microphone's permission."""
     if not from_button(sender):
         invocation.return_dbus_error(ASSISTANT_NAME + ".Error.NotAllowed", "Only the assistant button may do this")
         return
@@ -7539,10 +7731,9 @@ def start_dictation(language, headset=False, words=()):
     if words:
         opts["hotwords"] = GLib.Variant("as", list(words))
     if opts:
-        call(SESSION, "org.plinius.Dictate1", "/org/plinius/Dictate1", "org.plinius.Dictate1", "StartWith",
-             GLib.Variant("(a{sv})", (opts,)))
+        service(DICTATE, "StartWith", GLib.Variant("(a{sv})", (opts,)))
     else:
-        call(SESSION, "org.plinius.Dictate1", "/org/plinius/Dictate1", "org.plinius.Dictate1", "Start")
+        service(DICTATE, "Start")
 
 
 # --- the words the user is likely to say: hotwords for plinius-dictate ------------------------------------
@@ -7854,7 +8045,7 @@ class Round:
         self.headset = HEADSET["on"]  # heard through the headset's microphone
         self.seconds = seconds or (12 if kind == "command" else 7)
         duck()  # music down while the microphone is open (a song's "ok" is no answer), up again once all is done
-        self.sub = [SESSION.signal_subscribe("org.plinius.Dictate1", "org.plinius.Dictate1", sig, "/org/plinius/Dictate1",
+        self.sub = [SESSION.signal_subscribe(DICTATE, DICTATE, sig, "/org/plinius/Dictate1",
                                              None, 0, self.on_signal, None) for sig in ("Text", "Unsure", "Activity", "Level")]
         set_phase("listening")
         try:
@@ -7897,7 +8088,8 @@ class Round:
             SESSION.signal_unsubscribe(s)
         self.sub = []
         try:
-            call(SESSION, "org.plinius.Dictate1", "/org/plinius/Dictate1", "org.plinius.Dictate1", "Stop")
+            if DICTATE in OWNERS:  # gone: nothing to stop, and nobody else is told
+                call(SESSION, OWNERS[DICTATE], "/org/plinius/Dictate1", DICTATE, "Stop")
         except GLib.Error:
             pass
         if self.timeout:
@@ -7939,7 +8131,7 @@ class Round:
         return {k: round(v - self.t["press"], 2) for k, v in self.t.items()}
 
     def on_signal(self, conn, sender, path, iface, signal, params, data):
-        if not from_owner("org.plinius.Dictate1", sender):
+        if not from_owner(DICTATE, sender):
             return
         if signal == "Level":
             send_level(params.unpack()[0])
@@ -8044,7 +8236,7 @@ class Round:
             record("a", reply)
             if isinstance(reply, Ask) and not locked():  # "SMS ist unterwegs. Noch eine … Vorlesen?"
                 log({"confirm": yes, "t": self.rel(), "listen": FOLLOW_ASK})
-                speak(reply, self.lang, then=lambda: listen_again(FOLLOW_ASK))
+                speak(reply, self.lang, lambda: listen_again(FOLLOW_ASK), unheard)
                 return False
             speak(reply, self.lang)
         elif text:
@@ -8246,25 +8438,22 @@ class Round:
                 print("  ->", reply.question if not personal else "[question]", "(dry: answered no)")
                 end_round()
                 return False
-            confirm = reply
-            def listen():
-                global CURRENT
-                feedback("button-pressed")
-                CURRENT = Round("confirm", confirm, lang, "formal" if f else "casual")
-            speak(confirm.question, lang, then=listen)
+            speak(reply.question, lang, lambda: open_round("confirm", reply, lang, "formal" if f else "casual"), unheard)
             return False
         if DRY:
             print("  ->", "[silent]" if self.silent else "[spoken]", reply if not personal else "[reply]")
         elif isinstance(reply, SpeakThen):  # spoken, then its action; the microphone stays closed
-            speak(reply, lang, then=reply.then)
+            speak(reply, lang, reply.then, reply.otherwise)
         elif not self.silent:  # commands just happen; only answers and failures are spoken
             # a question ("Wen meinst du?") always waits for its answer, any other answer with the setting, never on
             # the locked phone: whoever is near it would be heard without a press of the button
             seconds = FOLLOW_ASK if self.listen == FOLLOW_ASK or isinstance(reply, Ask) else \
                 FOLLOW_LISTEN if self.prefs["follow-up-listening"] \
                 and not held else 0
-            speak(reply, lang, then=(lambda: listen_again(seconds)) if seconds else None)
-            if seconds:
+            if not seconds:
+                speak(reply, lang)
+            else:
+                speak(reply, lang, lambda: listen_again(seconds), unheard)
                 entry["listen"] = seconds
                 log(entry)
                 return False  # the round lasts until the follow-up round has opened
@@ -8273,15 +8462,27 @@ class Round:
         return False
 
 
-def listen_again(seconds):
-    """After a spoken answer: the microphone stays open a few seconds for the next request."""
+def open_round(*args, **kwargs):
+    """The microphone opens after what was said; without it the request is over."""
     global CURRENT
     feedback("button-pressed")
     try:
-        CURRENT = Round("follow", seconds=seconds)
+        CURRENT = Round(*args, **kwargs)
     except GLib.Error as e:
         log({"result": "dictate failed", "error": e.message})
         end_round()
+
+
+def listen_again(seconds):
+    """After a spoken answer: the microphone stays open a few seconds for the next request."""
+    open_round("follow", seconds=seconds)
+
+
+def unheard():
+    """What was to be answered was not said to its end: the request is over and the microphone stays closed. What
+    a question asked for is not done."""
+    log({"result": "not said"})
+    end_round()
 
 
 def end_round():
@@ -8388,7 +8589,7 @@ def on_voice_recognition(conn, sender, path, iface, name, params, data):
     """A headset's long press (AT+BVRA through pocketarch-pipewire-audio 0004). On: a request through its
     microphone, as the button starts one. Off (pressed again): listening ends, or what the assistant says or
     works on stops, and nothing new starts."""
-    if not from_unit(sender, HANDSFREE_UNITS):
+    if not from_handsfree(sender):
         return
     _address, active = params.unpack()
     log({"headset": "voice recognition " + ("on" if active else "off")})
@@ -8468,11 +8669,14 @@ if __name__ == "__main__":
     claim_button()
     SESSION.signal_subscribe(None, "org.plinius.HandsFree1", "VoiceRecognition", "/org/plinius/HandsFree1", None, 0,
                              on_voice_recognition, None)
-    call(SESSION, "org.plinius.Speech1", "/org/plinius/Speech1", "org.plinius.Speech1", "Prepare")
+    try:
+        service(SPEECH, "Prepare")
+    except GLib.Error as e:
+        print("voice:", e.message, flush=True)
     try:  # warm up the microphone path once, so the first press keeps its first words
-        call(SESSION, "org.plinius.Dictate1", "/org/plinius/Dictate1", "org.plinius.Dictate1", "Start")
+        service(DICTATE, "Start")
         time.sleep(1.5)
-        call(SESSION, "org.plinius.Dictate1", "/org/plinius/Dictate1", "org.plinius.Dictate1", "Stop")
+        service(DICTATE, "Stop")
     except GLib.Error as e:
         print("warm-up:", e.message, flush=True)
     export_phase()

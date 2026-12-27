@@ -85,6 +85,15 @@ before everything else a phone gets.
   `NETFILTER_XT_TARGET_TRACE`, or `struct sk_buff` gains the `nf_trace` bit; `NF_FLOW_TABLE`
   stays off ([security.md](../doc/security.md#nf_tables)). **Seen:** UT's 6.1.145 and GKI both have
   the target.
+- **Ways to the modem:** the kernel keeps programs of the session away from HALs that run as
+  `radio` and from the modem's node on QRTR (patches 0003 and 0004,
+  [confinement.md](../doc/confinement.md#the-modem-past-ofono)): node 0 is the modem on the SM8635,
+  check it with `qrtr-lookup`.
+  Check in the vendor's `*.rc` that the radio and IMS daemons are `user radio`, which services under
+  other ids pass requests on to the modem, and whether the audio HAL needs an interface of the
+  radio HAL. A `disabled` service with an `interface aidl` line starts for whoever asks for that
+  name. **Seen:** the Ultra's audio HAL needs qcril's `IQcRilAudio` and QRTR to the audio DSP;
+  MediaTek's AT daemon `atcid` is such a service, as `system` (`plinius-device` replaces its file).
 - **Halium generation:** vendor API level and VNDK version (`ro.vndk.version`) → `halium/*.conf`,
   `ApiLevel` of the gbinder configuration.
 - **Linking:** the vendor libraries against libhybris. **Seen:** Hexagon DSP libraries and parts
@@ -285,7 +294,7 @@ from `wifi-calling-bridge`), which is the proof.
   there left the driver scanning on channel 6 only, until a reboot, so it searches on `p2p0`.
 - **Bluetooth:** `bluebinder`, its address; LE audio and Auracast (kernel patch for the broadcast
   code). Before every suspend the Bluetooth core disconnects every link on vhci unless its
-  suspend notifier is kept away (Plinius: `plinius-btsuspend`, Ultra: `ctwo-kernel` 0003); btmon
+  suspend notifier is kept away (Plinius: `plinius-btsuspend`, Ultra: `ctwo-kernel` 0008); btmon
   shows the reason "terminated by local host for suspend". **Seen:** the Ultra's headset dropped
   and came back every ten seconds while the display was off.
 - **NFC:** `nfcd` and its power; FIDO keys over NFC.

@@ -2,11 +2,13 @@
 
 pkgname=pocketarch-remote
 pkgver=0.8
-pkgrel=5
+pkgrel=6
 pkgdesc="Use the phone as Bluetooth touchpad and keyboard for a computer, tablet or TV (HID over GATT), or for its own desktop on a TV"
-arch=(any)
+arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 license=(MIT)
-depends=(python python-gobject gtk4 libadwaita bluez python-evdev)
+# pocketarch-apparmor: the label plinius.remote, by which plinius-remote-input knows Remote Input
+depends=(python python-gobject gtk4 libadwaita bluez python-evdev systemd-libs 'pocketarch-apparmor>=0.1-20')
+install=pocketarch-remote.install
 # Named plinius-remote before: pocketarch-transition brings phones over
 conflicts+=('plinius-remote<1:0')
 source=(plinius-remote.py
@@ -15,23 +17,40 @@ source=(plinius-remote.py
 	org.plinius.Remote.svg
 	org.plinius.Remote-symbolic.svg
 	LICENSE
-	70-plinius-remote-uinput.rules)
-sha256sums=('d9c5ea5af98858c031e5a91ba4d4908b9233aebc4e0810676380a0b0af5cdece'
+	plinius-remote-input.py
+	plinius-remote-input.socket
+	plinius-remote-input@.service
+	plinius-launch.c)
+sha256sums=('2f7203e4186fa42c666d8242347b9f2544bd432c57274f995aed88686c8a3166'
 	'e3d4354bfb1a8994406eb82f3ecf70b6c6fb6468054106a4444f3dc5a824d2c7'
 	'e8105c3ba238cbddf0cd41cf83189552a9ff093dfc6472f4bf694acc4cd99a68'
 	'1d2404cb0bac5da02b1e6c51577d78a7c543f162e6939ce824d2ccb15cacd320'
 	'dad335939cf64898e4c8fa3035445862363ff53194c06780c5a2188f0033d2c2'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
-	'8c02a178ccb4323b41ead78f214b79821c889d08f062e618eb0952758f38de3d')
+	'8d7829ff7bf71c3939a6b4f1420c9c8e20faccab3c74e7ca5252e5f48a09aa9f'
+	'76ea9c55712b869559465c9fcb4b864d42dc3bd8e7a4168dd2b26feadb7cbde4'
+	'eddc5b58a66016ce8030c19510cc83a5e4a024cea51a89e48705a733f5052675'
+	'7e4c704ca1abd6002d039e38453de4e7e5eee0c2467aaf358256808e25477d6a')
+
+build() {
+	# The program file the label plinius.remote belongs to: it runs the Python program below it
+	# shellcheck disable=SC2086
+	${CC:-cc} $CFLAGS $CPPFLAGS -std=gnu11 -Wall -Wextra -DSCRIPT='"/usr/lib/plinius-remote/plinius-remote"' \
+		-o plinius-remote plinius-launch.c $LDFLAGS
+}
 
 package() {
-	install -Dm755 plinius-remote.py "$pkgdir/usr/bin/plinius-remote"
+	install -Dm755 plinius-remote -t "$pkgdir/usr/bin"
+	install -Dm644 plinius-remote.py "$pkgdir/usr/lib/plinius-remote/plinius-remote"
 	install -Dm644 org.plinius.Remote.desktop -t "$pkgdir/usr/share/applications"
 	# --desktop: its window (app id org.plinius.Remote.Desktop) in Phosh's overview
 	install -Dm644 org.plinius.Remote.Desktop.desktop -t "$pkgdir/usr/share/applications"
 	install -Dm644 org.plinius.Remote.svg -t "$pkgdir/usr/share/icons/hicolor/scalable/apps"
 	install -Dm644 org.plinius.Remote-symbolic.svg -t "$pkgdir/usr/share/icons/hicolor/symbolic/apps"
 	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
-	# --desktop: the virtual mouse and keyboard (uinput) for the user at the phone
-	install -Dm644 70-plinius-remote-uinput.rules -t "$pkgdir/usr/lib/udev/rules.d"
+	# --desktop: the virtual mouse and keyboard, from a root helper that gives it to plinius-remote alone
+	install -Dm755 plinius-remote-input.py "$pkgdir/usr/lib/plinius-remote/plinius-remote-input"
+	install -Dm644 plinius-remote-input.socket plinius-remote-input@.service -t "$pkgdir/usr/lib/systemd/system"
+	install -d "$pkgdir/usr/lib/systemd/system/sockets.target.wants"
+	ln -s ../plinius-remote-input.socket "$pkgdir/usr/lib/systemd/system/sockets.target.wants/"
 }

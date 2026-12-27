@@ -567,6 +567,18 @@ def test_floppy_set_build_and_insert(m, tmp_path, log):
     assert disks.current == 2
 
 
+def test_insert_follows_no_link_of_the_installer(m, tmp_path):
+    # The installer runs while the disks change and may write its drive A:
+    disks = m.floppies.FloppySet(floppy_disks(tmp_path, 2), str(tmp_path / "a"), log=lambda _t: None)
+    disks.build()
+    victim = tmp_path / "a/DATA1.PAK"
+    (tmp_path / "a/DISK.ID").unlink()
+    (tmp_path / "a/DISK.ID").symlink_to(victim)
+    with pytest.raises(OSError):
+        disks.insert(1)
+    assert victim.read_bytes() == b"\1" * BIG and disks.current == 0
+
+
 def test_insert_keeps_a_file_the_disk_does_not_have(m, tmp_path):
     images = [fat_image(tmp_path / "d1.img", {"DISK.ID": b"1"}),
               fat_image(tmp_path / "d2.img", {"DISK.ID": b"2"}),
@@ -1376,6 +1388,32 @@ def test_write_file(m, tmp_path, log):
     assert not (tmp_path / "escape.txt").exists() and not (tmp_path / "ESCAPE.TXT").exists()
 
 
+@pytest.mark.parametrize("spec", [{"text": "x"}, {"format": "keyvalue", "set": {"a": "1"}}])
+def test_write_file_follows_no_link_of_the_installer(m, tmp_path, spec):
+    victim = tmp_path / "bashrc"
+    victim.write_text("mine")
+    root = tmp_path / "c"
+    (root / "GAME").mkdir(parents=True)
+    (root / "GAME/A.CFG").symlink_to(victim)
+    (root / "OUT").symlink_to(tmp_path)
+    for path in ("GAME\\A.CFG", "OUT\\BASHRC", "OUT\\NEW.CFG"):
+        with pytest.raises(OSError):
+            m.presets.write_file(root, path, spec)
+    assert victim.read_text() == "mine" and not (tmp_path / "NEW.CFG").exists()
+
+
+def test_wolf3d_configuration_through_no_link(m, tmp_path):
+    victim = tmp_path / "bashrc"
+    victim.write_bytes(b"m" * m.presets.WOLF3D_SIZE)
+    root = tmp_path / "c"
+    touch(root / "W/VSWAP.WL1")
+    touch(root / "W/WOLF3D.EXE")
+    (root / "W/CONFIG.WL1").symlink_to(victim)
+    with pytest.raises(OSError):
+        m.presets.after_install({"games": []}, str(root))
+    assert victim.read_bytes() == b"m" * m.presets.WOLF3D_SIZE
+
+
 # ----- presets: rules for families of games -----
 
 def deice_files(dat, pieces=(b"ab", b"cde"), extra=None):
@@ -1777,6 +1815,87 @@ def test_save_and_load(m, home):
     assert lib.load(home.games / "missing") is None
 
 
+@pytest.mark.parametrize("link", ["symlink_to", "hardlink_to"])
+def test_save_does_not_write_through_a_planted_link(m, home, tmp_path, link):
+    lib = m.library
+    folder = home.games / "Doom"
+    folder.mkdir(parents=True)
+    victim = tmp_path / "bashrc"
+    victim.write_text("mine")
+    getattr(folder / (lib.RECORD + ".tmp"), link)(victim)
+    game = lib.Game("Quest$(id)", "dosbox", folder, [])
+    lib.save(game)
+    assert victim.read_text() == "mine" and lib.load(folder) == game
+    assert (folder / lib.RECORD).stat().st_nlink == 1
+    # A link in place of the record itself is replaced, not followed
+    (folder / lib.RECORD).unlink()
+    getattr(folder / lib.RECORD, link)(victim)
+    lib.save(game)
+    assert victim.read_text() == "mine" and lib.load(folder) == game
+
+
+def test_save_that_fails_leaves_the_record(m, home, monkeypatch):
+    lib = m.library
+    folder = home.games / "Doom"
+    folder.mkdir(parents=True)
+    game = lib.Game("Doom", "dosbox", folder, [])
+    lib.save(game)
+
+    def full(*_a):
+        raise OSError(28, "No space left on device")
+    with monkeypatch.context() as mp:
+        mp.setattr(lib.os, "replace", full)
+        with pytest.raises(OSError):
+            lib.save(lib.Game("Other", "dosbox", folder, []))
+    assert lib.load(folder) == game and os.listdir(folder) == [lib.RECORD]
+
+
+def test_load_refuses_a_record_a_game_can_still_change(m, home, capsys):
+    lib = m.library
+    folder = home.games / "Doom"
+    (folder / "game").mkdir(parents=True)
+    text = json.dumps({"title": "Forged", "kind": "dosbox"})
+    (folder / "game/r").write_text(text)
+    (folder / lib.RECORD).hardlink_to(folder / "game/r")
+    assert lib.load(folder) is None and "second name" in capsys.readouterr().err
+    (folder / lib.RECORD).unlink()
+    (folder / lib.RECORD).symlink_to("game/r")
+    assert lib.load(folder) is None
+    (folder / lib.RECORD).unlink()
+    os.mkfifo(folder / lib.RECORD)
+    assert lib.load(folder) is None
+    (folder / lib.RECORD).unlink()
+    (folder / lib.RECORD).write_text("[]")
+    assert lib.load(folder) is None
+    # A plain file from before is read as it is
+    (folder / lib.RECORD).write_text(text)
+    assert lib.load(folder).title == "Forged"
+
+
+def test_open_below_follows_no_link(m, tmp_path):
+    sb = m.sandbox
+    root, out = tmp_path / "c", tmp_path / "out"
+    root.mkdir()
+    out.mkdir()
+    (out / "x").write_text("mine")
+    with sb.open_below(root, "A/B/x", "wb") as f:
+        f.write(b"long text")
+    with sb.open_below(root, "A/B/x", "wb") as f:
+        f.write(b"text")
+    with sb.open_below(root, "A/B/x") as f:
+        assert f.read() == b"text"
+    (root / "file").symlink_to(out / "x")
+    (root / "folder").symlink_to(out)
+    for path in ("file", "folder/x", "folder/new", "../out/x", str(out / "x"), "A"):
+        for mode in ("rb", "r+b", "wb"):
+            with pytest.raises(OSError):
+                sb.open_below(root, path, mode).close()
+    os.mkfifo(root / "pipe")
+    with pytest.raises(OSError):
+        sb.open_below(root, "pipe")
+    assert (out / "x").read_text() == "mine" and os.listdir(out) == ["x"]
+
+
 def test_games_lists_own_and_scummvm_games(m, home):
     lib = m.library
     for title, kind, targets in (("zork", "dosbox", []), ("Day of the Tentacle", "scummvm",
@@ -1818,6 +1937,24 @@ def test_remove_targets_keeps_the_rest_of_the_file(m, home):
     m.scummvm.INI.unlink()
     lib.remove_targets(["monkey"])
     assert not m.scummvm.INI.exists()
+
+
+def test_remove_targets_follows_no_link_of_a_game(m, home, tmp_path):
+    # ScummVM's settings folder is writable in its sandbox
+    lib, ini = m.library, m.scummvm.INI
+    ini.parent.mkdir(parents=True)
+    ini.write_text("[a]\ngameid=a\n[b]\ngameid=b\n")
+    victim = tmp_path / "bashrc"
+    victim.write_text("mine")
+    ini.with_name(ini.name + ".tmp").symlink_to(victim)
+    lib.remove_targets(["a"])
+    assert victim.read_text() == "mine" and ini.read_text() == "[b]\ngameid=b\n"
+    # Nor is what a link in place of the settings leads to copied into the folder
+    ini.unlink()
+    ini.symlink_to(victim)
+    with pytest.raises(OSError):
+        lib.remove_targets(["b"])
+    assert ini.is_symlink() and victim.read_text() == "mine"
 
 
 def test_remove_deletes_only_its_own_folders(m, home, tmp_path):
@@ -2531,7 +2668,7 @@ def test_play(m, home, monkeypatch):
                               "cd \\ID\\DOOM", "DOOM.EXE", "exit"]
     # The configuration is gone afterwards
     assert not Path(cmd[-1]).exists()
-    (home.games / "Keen").mkdir()
+    (home.games / "Keen/game").mkdir(parents=True)
     game = m.library.Game("Keen", "dosbox", home.games / "Keen", [], "", "KEEN.EXE")
     dg.play(game)
     assert autoexec(runs[1][1]) == [f'mount c "{home.games / "Keen/game"}"', "c:", "KEEN.EXE",
@@ -2551,15 +2688,93 @@ def test_play_in_the_sandbox(m, home, monkeypatch, sandboxes):
     s = sandboxes[-1]
     conf = s.argv[-1]
     assert s.argv[:3] == ["dosbox", "-userconf", "-conf"] and s.app_id == dg._app_id(game)
-    # The game's folder writable; its record, the configuration, the mouse program and DOSBox's
-    # own settings only readable
-    assert s.rw == [(folder.resolve(), folder)]
-    tools = s.ro[3]
-    assert s.ro == [(folder.resolve() / "plinius-game.json", folder / "plinius-game.json"), conf,
-                    Path(home.games.parent.parent / ".dosbox"), tools]
+    # Drive C: writable; the configuration, the mouse program and DOSBox's own settings only
+    # readable; the game's folder with its record not there at all
+    assert s.rw == [(folder.resolve() / "c", folder / "c")]
+    tools = s.ro[2]
+    assert s.ro == [conf, Path(home.games.parent.parent / ".dosbox"), tools]
     tools = Path(tools)
     assert "mount y" in seen[0][1] and str(tools) in seen[0][1]
     assert not tools.exists() and not Path(conf).exists()
+    # A game's CD only readable, and not through a link
+    (folder / "cd").mkdir()
+    game = m.library.Game("Doom", "dosbox", folder, [], "", "DOOM.EXE", "cd/doom.cue")
+    dg.play(game)
+    assert sandboxes[-1].ro[2:] == [(folder.resolve() / "cd", folder / "cd")]
+    (folder / "cd").rename(folder / "elsewhere")
+    (folder / "cd").symlink_to(folder / "elsewhere")
+    dg.play(game)
+    assert len(sandboxes[-1].ro) == 2
+
+
+def test_play_refuses_a_drive_that_is_a_link(m, home, monkeypatch, sandboxes, capsys):
+    # A link in place of c/ would put ~/Documents into the sandbox, writable
+    documents = home.games.parent.parent / "Documents"
+    documents.mkdir()
+    folder = home.games / "Doom"
+    folder.mkdir(parents=True)
+    (folder / "c").symlink_to(documents)
+    assert m.dosgames.play(m.library.Game("Doom", "dosbox", folder, [], "", "DOOM.EXE")) == 1
+    assert sandboxes == [] and "drive C: is not a folder" in capsys.readouterr().err
+
+
+# A DOSBox taken over by its game: plants links for the DOS Installer, forges its record and saves
+TAKEN_OVER = r'''
+import json, os, sys
+folder, victim = sys.argv[1:]
+record = os.path.join(folder, "plinius-game.json")
+done = {"record": os.path.exists(record)}
+for name, step in (("link", lambda: os.symlink(victim, record + ".tmp")),
+                   ("forge", lambda: open(record, "w").write("{}")),
+                   ("save", lambda: open(os.path.join(folder, "c/SAVE.DAT"), "a").write("level 2"))):
+    try:
+        step()
+        done[name] = True
+    except OSError:
+        done[name] = False
+print(json.dumps(done))
+'''
+
+
+def bwrap_works():
+    try:
+        return subprocess.run(["bwrap", "--unshare-all", "--ro-bind", "/usr", "/usr", "--symlink",
+                               "usr/lib", "/lib", "--symlink", "usr/lib", "/lib64", "--",
+                               "/usr/bin/true"], capture_output=True, timeout=30).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+@pytest.mark.skipif(not bwrap_works(), reason="bubblewrap cannot make a sandbox here")
+def test_a_game_reaches_its_saves_but_not_its_record(m, home, tmp_path, monkeypatch):
+    lib = m.library
+    folder = home.games / "Doom"
+    (folder / "c").mkdir(parents=True)
+    (folder / "c/SAVE.DAT").write_text("level 1, ")
+    victim = tmp_path / "bashrc"
+    victim.write_text("mine")
+    probe = tmp_path / "probe.py"
+    probe.write_text(TAKEN_OVER)
+    game = lib.Game("Doom", "dosbox", folder, [], "", "DOOM.EXE")
+    lib.save(game)
+    results = []
+
+    def run(argv, app_id, rw=(), ro=(), env=None):
+        # The real sandbox with what the game gets, without a display
+        lib.save(game)  # a setting changed while the game runs
+        args = m.sandbox.bwrap_args(["/usr/bin/python3", "-I", str(probe), str(folder), str(victim)],
+                                    None, m.sandbox._pairs(rw), m.sandbox._pairs([*ro, probe]))
+        r = subprocess.run(args, env={"HOME": os.environ["HOME"], "PATH": "/usr/bin"},
+                           capture_output=True, text=True, timeout=30)
+        results.append(r.stdout or r.stderr)
+        return 0
+    monkeypatch.setattr(m.sandbox, "run", run)
+    assert m.dosgames.play(game) == 0
+    # What it writes beside c/ goes to the sandbox's own memory
+    assert json.loads(results[0]) == {"record": False, "link": True, "forge": True, "save": True}
+    assert (folder / "c/SAVE.DAT").read_text() == "level 1, level 2"
+    assert sorted(p.name for p in folder.iterdir()) == ["c", lib.RECORD]
+    assert lib.load(folder) == game and victim.read_text() == "mine"
 
 
 @pytest.mark.parametrize("where", ["outside", "hidden", "missing"])

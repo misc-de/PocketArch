@@ -36,3 +36,7 @@ msgstr "dane kontrolne zapytania o hasło"
 #: notify
 msgid "password prompt"
 msgstr "zapytanie o hasło"
+
+#: notify
+msgid "active slot (the phone started from the other one)"
+msgstr "aktywny slot (telefon uruchomił się z drugiego)"

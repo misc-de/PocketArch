@@ -47,14 +47,20 @@
  * leaves the bus, or after a long silence). Audio is never written anywhere. Signals are
  * sent to the caller only, not broadcast on the bus.
  *
- * Who may dictate: the service itself has the microphone (plinius-appaccessd's mic_own), so it
- * hands out what is said only as the caller's own microphone permission allows. The caller's
- * process (the bus's ProcessFD, so a pid used again in between is not taken for it; ProcessID on
- * a bus without it) names its cgroup: outside the account's app.slice (the keyboard, Phosh) or a
- * user service in it (the voice assistant) is a part of the phone; an app dictates only while
- * plinius-appaccessd's verdict for its cgroup allows the microphone (the file WirePlumber decides
- * by, /run/plinius-appaccess/microphone-<uid>.conf; without that file, as there, nothing is
- * refused). Only a part of the phone takes over a session another caller holds.
+ * Who may dictate: the service itself has the microphone (plinius-appaccessd's mic_own), so what is
+ * said goes only to the two programs that use it, the keyboard and the voice assistant. They are
+ * known by their AppArmor label (caller_labels, pocketarch-apparmor), which the bus read from the
+ * kernel when they connected, and only while the profile is enforced: the caller's program file, its
+ * cgroup and its unit are whatever a program of the account wants them to be (LD_PRELOAD, systemd-run
+ * --user, a write to cgroup.procs). In a user namespace of its own a program can mount its file over
+ * the keyboard's and gets its label, so a caller in one is refused. A kernel without AppArmor tells
+ * no labels: the caller's unit has to do there.
+ *
+ * Who speaks for this service: any program may take its bus name while it does not run, so the voice
+ * assistant knows it by its own AppArmor label, plinius.dictated. Whoever starts this program gets a
+ * process with that label; what it hears must not depend on the starter: it makes its own environment
+ * first (plinius-own-environment.h) and starts pw-record by its path. The samples come through a
+ * socket: any program of the account can open a pipe by /proc/PID/fd and write into it, a socket not.
  *
  * Memory: the recognizer needs about 1 GB. It is loaded on the first Start(), while the user
  * already speaks (audio is buffered meanwhile), Canary (about 0.5 GB) the first time an utterance
@@ -65,17 +71,22 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include <errno.h>
 #include <gio/gio.h>
 #include <gio/gunixfdlist.h>
+#include <gio/gunixinputstream.h>
 #include <gio/gunixsocketaddress.h>
 #include <glib-unix.h>
 #include <json-glib/json-glib.h>
 #include <math.h>
 #include <signal.h>
+#include <stdio.h>
 #include <string.h>
+#include <sys/socket.h>
 #include <sys/syscall.h>
 #include <unistd.h>
 #include <sherpa-onnx/c-api/c-api.h>
+#include "plinius-own-environment.h"
 
 #define BUS_NAME "org.plinius.Dictate1"
 #define OBJECT_PATH "/org/plinius/Dictate1"
@@ -89,11 +100,10 @@
 /* Parakeet's BPE merges ("▁ s"), by rank; without them hotwords are ignored */
 #define MERGES MODEL_DIR "/merges.txt"
 #define TOKENS MODEL_DIR "/tokens.txt"
-/* The microphone's verdicts of plinius-appaccessd, microphone-<uid>.conf, and the processes */
-#define APPACCESS_DIR "/run/plinius-appaccess"
+/* The callers' processes, and the kernel's active security modules */
 #define PROC_DIR "/proc"
-/* Where the apps of an account run: /user.slice/user-<uid>.slice/user@<uid>.service/app.slice/… */
-#define APP_SLICE_RE "^/user\\.slice/user-[0-9]+\\.slice/user@[0-9]+\\.service/app\\.slice/"
+#define LSM_FILE "/sys/kernel/security/lsm"
+#define PW_RECORD "/usr/bin/pw-record"
 #ifndef SYS_pidfd_send_signal
 #define SYS_pidfd_send_signal 424
 #endif
@@ -170,6 +180,7 @@ typedef struct {
   gboolean connecting;              /* recording from the headset, its voice link not there yet */
   guint headset_wait;               /* HEADSET_WAIT_S for the link */
   GSubprocess *recorder;            /* pw-record writing raw float samples to stdout */
+  GInputStream *recorded;           /* what it writes, our end of the socket */
   GCancellable *read_cancel;
   guint8 readbuf[16384];
   float window[VAD_WINDOW];         /* samples not yet given to the VAD */
@@ -1123,12 +1134,9 @@ on_read (GObject *source, GAsyncResult *res, gpointer data)
 static void
 read_more (Dictate *d)
 {
-  GInputStream *out;
-
   if (d->recorder == NULL)
     return;
-  out = g_subprocess_get_stdout_pipe (d->recorder);
-  g_input_stream_read_async (out, d->readbuf, sizeof d->readbuf, G_PRIORITY_HIGH,
+  g_input_stream_read_async (d->recorded, d->readbuf, sizeof d->readbuf, G_PRIORITY_HIGH,
                              d->read_cancel, on_read, d);
 }
 
@@ -1154,6 +1162,20 @@ static gboolean on_headset_wait (gpointer data);
 static gboolean
 start_recording (Dictate *d, gboolean headset, GError **error)
 {
+  g_autoptr (GSubprocessLauncher) launcher = g_subprocess_launcher_new (G_SUBPROCESS_FLAGS_NONE);
+  int ends[2];
+
+  /* A socket, not GSubprocess's pipe: a program that opened pw-record's /proc/PID/fd/1 could put
+   * words of its own among the user's, a "yes" for the voice assistant. A socket has no such way in */
+  if (socketpair (AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, ends) < 0) {
+    int code = errno;
+
+    g_set_error (error, G_IO_ERROR, g_io_error_from_errno (code), "socketpair: %s", g_strerror (code));
+    return FALSE;
+  }
+  g_subprocess_launcher_take_stdout_fd (launcher, ends[1]);
+  d->recorded = g_unix_input_stream_new (ends[0], TRUE);
+
   /*
    * Raw 16 kHz mono float32 to stdout; the role marks it as voice input for the session.
    * The phone's own microphone (the HAL's input, also a wired headset's) unless the caller asks
@@ -1161,14 +1183,16 @@ start_recording (Dictate *d, gboolean headset, GError **error)
    * music to hands-free for every dictation, and its microphone only opens about a second
    * later, while the user already speaks into the phone that shows the keyboard.
    */
-  d->recorder = g_subprocess_new (G_SUBPROCESS_FLAGS_STDOUT_PIPE, error,
-                                  "pw-record", "--raw", "--rate", "16000", "--channels", "1",
-                                  "--format", "f32", "--media-role", "Communication",
-                                  "--latency", "64ms", "--target", headset ? HEADSET_MICROPHONE : MICROPHONE,
-                                  "-P", "{ application.name = \"Dictation\" node.description = \"Dictation\" }",
-                                  "-", NULL);
-  if (d->recorder == NULL)
+  d->recorder = g_subprocess_launcher_spawn (launcher, error,
+                                             PW_RECORD, "--raw", "--rate", "16000", "--channels", "1",
+                                             "--format", "f32", "--media-role", "Communication", "--latency", "64ms",
+                                             "--target", headset ? HEADSET_MICROPHONE : MICROPHONE,
+                                             "-P", "{ application.name = \"Dictation\" node.description = \"Dictation\" }",
+                                             "-", NULL);
+  if (d->recorder == NULL) {
+    g_clear_object (&d->recorded);
     return FALSE;
+  }
   d->connecting = headset;
   if (headset)
     d->headset_wait = g_timeout_add_seconds (HEADSET_WAIT_S, on_headset_wait, d);
@@ -1197,6 +1221,7 @@ stop_recorder (Dictate *d)
   if (d->recorder) {
     g_subprocess_send_signal (d->recorder, SIGTERM);
     g_clear_object (&d->recorder);
+    g_clear_object (&d->recorded);
   }
 }
 
@@ -1276,39 +1301,70 @@ models_present (void)
 
 /* ---- callers ---------------------------------------------------------------------------- */
 
-typedef enum {
-  CALLER_REFUSED,                   /* an app without the microphone, or one that cannot be told */
-  CALLER_APP,                       /* an app the microphone is allowed to */
-  CALLER_SYSTEM,                    /* a part of the phone: may also take over a session */
-} Caller;
+/* The labels of the callers, with the mode they count in, and (without AppArmor) their units */
+static const char *const caller_labels[] = { "plinius.stevia (enforce)", "plinius.ai (enforce)", NULL };
+static const char *const caller_units[] = { "mobi.phosh.OSK.service", "plinius-ai-assistant.service", NULL };
 
-/* The cgroup path in the first line of @pid's cgroup file ("0::/user.slice/…"), NULL without */
+/* The first line of a file of process @pid, NULL without */
 static char *
-cgroup_of_pid (guint32 pid)
+proc_line (guint32 pid, const char *name)
 {
-  g_autofree char *path = g_strdup_printf (PROC_DIR "/%u/cgroup", pid);
+  g_autofree char *path = g_strdup_printf (PROC_DIR "/%u/%s", pid, name);
   g_autofree char *text = NULL;
-  char *nl;
 
-  if (!g_file_get_contents (path, &text, NULL, NULL) || !g_str_has_prefix (text, "0::/"))
+  if (!g_file_get_contents (path, &text, NULL, NULL))
     return NULL;
-  if ((nl = strchr (text, '\n')))
-    *nl = '\0';
-  return g_strdup (text + 3);
+  return g_strndup (text, strcspn (text, "\n"));
 }
 
-/* The cgroup of the process behind bus name @sender, NULL if it cannot be told */
+/* Whether @pid runs in the system's user namespace: only that one maps all ids (an account may map
+ * no more than its own and its range of /etc/subuid into one it makes) */
+static gboolean
+in_system_userns (guint32 pid)
+{
+  g_autofree char *line = proc_line (pid, "uid_map");
+  guint32 inside, outside, count;
+
+  return line && sscanf (line, "%u %u %u", &inside, &outside, &count) == 3 &&
+         inside == 0 && outside == 0 && count == G_MAXUINT32;
+}
+
+static gboolean
+apparmor_active (void)
+{
+  g_autofree char *text = NULL;
+  g_auto (GStrv) names = NULL;
+
+  if (!g_file_get_contents (LSM_FILE, &text, NULL, NULL))
+    return FALSE;
+  names = g_strsplit (g_strstrip (text), ",", -1);
+  return g_strv_contains ((const char *const *) names, "apparmor");
+}
+
+/* The AppArmor label in the bus's @creds ("plinius.ai (enforce)"), NULL without one */
 static char *
-cgroup_of_sender (Dictate *d, const char *sender)
+label_of (GVariant *creds)
+{
+  g_autoptr (GVariant) bytes = g_variant_lookup_value (creds, "LinuxSecurityLabel", G_VARIANT_TYPE_BYTESTRING);
+  gsize len = 0;
+  const char *text = bytes ? g_variant_get_fixed_array (bytes, &len, 1) : NULL;
+
+  return text ? g_strndup (text, len) : NULL;
+}
+
+/* Whether the process behind bus name @sender may dictate; @who describes it for the journal */
+static gboolean
+caller_allowed (Dictate *d, const char *sender, char **who)
 {
   g_autoptr (GError) err = NULL;
   g_autoptr (GUnixFDList) fds = NULL;
   g_autoptr (GVariant) reply = NULL, creds = NULL;
-  g_autofree char *cgroup = NULL;
+  g_autofree char *label = NULL;
   guint32 pid = 0;
   gint32 index = -1;
-  int pidfd;
+  gboolean allowed;
 
+  *who = NULL;
   reply = g_dbus_connection_call_with_unix_fd_list_sync (d->bus, "org.freedesktop.DBus",
                                                          "/org/freedesktop/DBus", "org.freedesktop.DBus",
                                                          "GetConnectionCredentials",
@@ -1317,69 +1373,32 @@ cgroup_of_sender (Dictate *d, const char *sender)
                                                          2000, NULL, &fds, NULL, &err);
   if (reply == NULL) {
     g_warning ("Cannot tell who %s is: %s", sender, err->message);
-    return NULL;
+    return FALSE;
   }
   creds = g_variant_get_child_value (reply, 0);
+  label = label_of (creds);
+  *who = g_strdup (label);
   if (!g_variant_lookup (creds, "ProcessID", "u", &pid) || pid == 0)
-    return NULL;
-  cgroup = cgroup_of_pid (pid);
-  if (!g_variant_lookup (creds, "ProcessFD", "h", &index))
-    return g_steal_pointer (&cgroup);
-  /* The process the bus saw still runs, so the pid read was its own and not a later one's */
-  pidfd = fds ? g_unix_fd_list_get (fds, index, NULL) : -1;
-  if (pidfd < 0 || syscall (SYS_pidfd_send_signal, pidfd, 0, NULL, 0) != 0)
-    g_clear_pointer (&cgroup, g_free);
-  if (pidfd >= 0)
-    close (pidfd);
-  return g_steal_pointer (&cgroup);
-}
+    return FALSE;
+  if (label != NULL || apparmor_active ()) {
+    allowed = label && g_strv_contains (caller_labels, label);
+  } else {
+    g_autofree char *cgroup = proc_line (pid, "cgroup");
+    const char *unit = cgroup ? strrchr (cgroup, '/') : NULL;
 
-/* What a process in @cgroup may do, by plinius-appaccessd's verdicts for the microphone */
-static Caller
-caller_of_cgroup (const char *cgroup)
-{
-  g_autofree char *conf = g_strdup_printf (APPACCESS_DIR "/microphone-%u.conf", (guint) getuid ());
-  g_autoptr (JsonParser) parser = NULL;
-  g_autoptr (GError) err = NULL;
-  g_autofree char *path = NULL;
-  JsonNode *root, *member;
-  JsonObject *cgroups = NULL;
-
-  if (cgroup == NULL)
-    return CALLER_REFUSED;
-  /* Outside the apps: Phosh, the keyboard, a login shell */
-  if (!g_regex_match_simple (APP_SLICE_RE, cgroup, 0, 0))
-    return CALLER_SYSTEM;
-  parser = json_parser_new ();
-  if (!json_parser_load_from_file (parser, conf, &err)) {
-    /* No verdicts (plinius-appaccessd does not run): nothing is refused, as by WirePlumber */
-    if (g_error_matches (err, G_FILE_ERROR, G_FILE_ERROR_NOENT))
-      return CALLER_SYSTEM;
-    g_warning ("Cannot read %s: %s", conf, err->message);
-    return CALLER_REFUSED;
+    *who = g_strdup (cgroup);
+    allowed = unit && g_strv_contains (caller_units, unit + 1);
   }
-  root = json_parser_get_root (parser);
-  member = root && JSON_NODE_HOLDS_OBJECT (root) ?
-           json_object_get_member (json_node_get_object (root), "cgroups") : NULL;
-  if (member && JSON_NODE_HOLDS_OBJECT (member))
-    cgroups = json_node_get_object (member);
-  if (cgroups == NULL)
-    return CALLER_REFUSED;
-  /* The cgroup or the nearest one above it the daemon has: an app's own cgroups are the app's */
-  path = g_strdup (cgroup);
-  while (g_regex_match_simple (APP_SLICE_RE, path, 0, 0)) {
-    JsonNode *node = json_object_get_member (cgroups, path);
-    const char *verdict = node && JSON_NODE_HOLDS_VALUE (node) ? json_node_get_string (node) : NULL;
+  allowed = allowed && in_system_userns (pid);
+  if (allowed && g_variant_lookup (creds, "ProcessFD", "h", &index)) {
+    /* The process the bus saw still runs, so what was read of the pid was its own and not a later one's */
+    int pidfd = fds ? g_unix_fd_list_get (fds, index, NULL) : -1;
 
-    if (verdict != NULL) {
-      if (g_str_equal (verdict, "service"))
-        return CALLER_SYSTEM;
-      return g_str_equal (verdict, "allow") ? CALLER_APP : CALLER_REFUSED;
-    }
-    *strrchr (path, '/') = '\0';
+    allowed = pidfd >= 0 && syscall (SYS_pidfd_send_signal, pidfd, 0, NULL, 0) == 0;
+    if (pidfd >= 0)
+      close (pidfd);
   }
-  /* An app the daemon has not decided yet */
-  return CALLER_REFUSED;
+  return allowed;
 }
 
 /* Start(), or StartWith() with the language the caller expects (NULL: none), the microphone, the
@@ -1402,22 +1421,14 @@ handle_start (Dictate *d, GDBusMethodInvocation *inv, const char *language, gboo
     return;
   }
 
-  /* An app hears what is said only as its own microphone permission allows */
   {
-    g_autofree char *cgroup = cgroup_of_sender (d, sender);
-    Caller caller = caller_of_cgroup (cgroup);
+    g_autofree char *who = NULL;
 
-    if (caller == CALLER_REFUSED) {
-      g_message ("Refused %s (%s): no microphone for it", sender, cgroup ? cgroup : "unknown process");
+    if (!caller_allowed (d, sender, &who)) {
+      g_message ("Refused %s (%s): neither the keyboard nor the voice assistant", sender,
+                 who ? who : "unknown process");
       g_dbus_method_invocation_return_dbus_error (inv, IFACE ".Error.NotAllowed",
-                                                  "The microphone is not allowed for this app");
-      return;
-    }
-    /* A part of the phone takes over (the keyboard may have been restarted), an app does not
-     * while another caller's microphone is open */
-    if (d->recorder != NULL && caller != CALLER_SYSTEM && g_strcmp0 (sender, d->client) != 0) {
-      g_dbus_method_invocation_return_dbus_error (inv, IFACE ".Error.Busy",
-                                                  "Dictation is in use by another program");
+                                                  "Only the keyboard and the voice assistant may dictate");
       return;
     }
   }
@@ -1566,10 +1577,12 @@ int
 main (int argc, char **argv)
 {
   Dictate d = { 0 };
-  GSettingsSchemaSource *src = g_settings_schema_source_get_default ();
+  GSettingsSchemaSource *src;
   g_autoptr (GSettingsSchema) schema = NULL;
   guint owner;
 
+  own_environment (argv);
+  src = g_settings_schema_source_get_default ();
   if (src)
     schema = g_settings_schema_source_lookup (src, SETTINGS_SCHEMA, TRUE);
   if (schema)

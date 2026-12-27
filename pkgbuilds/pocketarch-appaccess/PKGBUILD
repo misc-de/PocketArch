@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-appaccess
 pkgver=0.2
-pkgrel=17
+pkgrel=18
 pkgdesc="Per app: cameras, FIDO keys, network, microphone, SMS and calls allowed, refused or asked for, with the attempts counted (cgroup BPF, WirePlumber, ofono2mm), for GNOME Settings"
 arch=(aarch64 x86_64)
 # The daemon and the agent are MIT; the BPF programs are GPL-2.0-only (the kernel's helpers ask for it)
@@ -43,8 +43,8 @@ sha256sums=('032858997d14510200c52add27e5d065c08342a3ee83d587e316f347c4af451a'
 	'eb0babe5d6011e68c4d64ef7aee063edb34f9763db76fb9c2e88f7cc57a499d8'
 	'9a2d317ba5fee917ef4af03a2c3b6a91d0ca95de03ca555ab36c701c0691da71'
 	'd70007d74bf1885397cb1e4994fd5a07ce70996045f7db79825b7ad5cd8e3e41'
-	'fa7ceca165818b58fd7c8989ac83838cb2d3d493940207f02e197b9dca598d0c'
-	'e4a85409c0d84faa96b4c26d4bbd076c6c096e1a34b07a869b532af0eb2e7a0d'
+	'f163b1ac2e6e75b5c2071763ebc9f05fa976dae8b3544a46e93fb5c1a82149e7'
+	'f275dd80d429277206ff23b5948d2691de70dc86dc209bace250d951e004fdef'
 	'92afd5acca56fdbeb243da3b6a0cb48480039cc3c5c9232391cb4895e608ad27'
 	'ef1da4ab76a4eaa88c3a1e5c9fc518e63b4a831bdcec509bdab6533ee22e2636'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'

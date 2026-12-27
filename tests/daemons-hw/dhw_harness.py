@@ -18,6 +18,8 @@ FAKES = HERE / "fakes"
 
 SANITIZE = ("-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-fno-sanitize-recover=undefined")
 SYSTEM_PREFIXES = ("/sys/", "/dev/", "/proc/", "/run/", "/var/", "/etc/", "/usr/lib/", "/usr/share/")
+# plinius-own-environment.h names them; a harness puts a macro in the place of its function
+OWN_ENVIRONMENT = ("/proc/self/exe",)
 STRING_LITERAL = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
 LOCAL_INCLUDE = re.compile(r'^#include "([^"/]+\.h)"', re.M)
 
@@ -98,4 +100,4 @@ def kv(output):
     return out
 
 
-__all__ = ["PKG", "sandboxed_source", "build_harness", "run", "kv", "FAKES"]
+__all__ = ["PKG", "sandboxed_source", "build_harness", "run", "kv", "FAKES", "OWN_ENVIRONMENT"]

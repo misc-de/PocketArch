@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-speech
 pkgver=0.1
-pkgrel=11
+pkgrel=12
 pkgdesc="Speech output for the Plinius: one voice and rate for every speech output, and the caller announcement in a Bluetooth headset"
 arch=(aarch64 x86_64)  # x86_64 for the KVM preview
 # The service links libespeak-ng (GPL-3.0-or-later)
@@ -10,9 +10,10 @@ license=(GPL-3.0-or-later)
 # Piper voices run on ONNX Runtime as Piper does (sherpa-onnx cannot load Piper 1.5 voices: their
 # vowel clusters are tokens of two codepoints); espeak-ng turns text into phonemes; pw-cat plays;
 # pactl and BlueZ for the caller announcement; ptts speaks the Phonon voices GNOME Settings
-# downloads, which no package brings along
+# downloads, which no package brings along; pocketarch-apparmor has the label plinius.speechd, by which the
+# assistant knows the service before it has mail and messages read out
 depends=(glib2 glibc json-glib espeak-ng pipewire libpulse 'pocketarch-onnxruntime>=1.32.0'
-	python python-gobject ptts)
+	python python-gobject ptts 'pocketarch-apparmor>=0.1-20')
 # The voices are packages of their own (pocketarch-speech-voices): the image has the default voice of
 # its language, GNOME Settings (Sound > Speech Output) installs more through pocketarch-software
 optdepends=('pocketarch-speech-voice-en-us-joe: the default voice for US English'
@@ -27,6 +28,7 @@ backup=(etc/speech-dispatcher/modules/plinius.conf)
 # Named plinius-speech before: pocketarch-transition brings phones over
 conflicts+=('plinius-speech<1:0')
 source=(plinius-speechd.c
+	plinius-own-environment.h
 	plinius-speak
 	plinius-callannounce
 	plinius-callannounce.desktop
@@ -35,7 +37,8 @@ source=(plinius-speechd.c
 	plinius.conf
 	voices.json
 	"${_langs[@]/%/.po}")
-sha256sums=('395415cd634414b911d8a20311e67b80dcd09a3be26ffbd946ca2411f92fe8ee'
+sha256sums=('426d3955ac9d8f63fc2ea1f437d6e61a731a868091793c15704f828b388b6423'
+	'4befa142135c0b4ff01d969c37878b09ce3490b585069ed3fd7d0bfcfc7b7975'
 	'ee3404c58abf739b223cbdbbeb12ad3ec041df8fe6d66231d9e51568b4149000'
 	'f2a061fc7e12180f67241ad8693ccd4155d98f526d6316bee9eaab383c2dae72'
 	'b4c51715817cfa357f825c07129aed6b34e532f35e038513a75c4ea9b205fb77'

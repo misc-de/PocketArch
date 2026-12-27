@@ -1,0 +1,14 @@
+[Unit]
+Description=Mouse and keyboard for the phone's desktop on a TV (socket)
+
+[Socket]
+ListenStream=/run/plinius-remote-input.sock
+# Everyone may connect; the helper gives the device to Remote Input alone
+SocketMode=0666
+Accept=yes
+MaxConnections=8
+# A program that keeps connecting only slows the socket down (PollLimitBurst=), it never fails for good
+TriggerLimitIntervalSec=0
+
+[Install]
+WantedBy=sockets.target

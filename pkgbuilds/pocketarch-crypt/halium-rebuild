@@ -53,8 +53,8 @@
 #           Without it: that file in /usr/share/plinius-boot.
 # State: confirmed/ (parts known to start), trial/ (parts and images on trial, the slot, the kernel
 # in boot<slot>), failed (the parts that did not come up: not tried again until new ones come, or
-# --retry), waiting (new parts that waited for a kernel trial of older plinius-kernel versions: set
-# up at the next start).
+# --retry), waiting (new parts that found a memory card they refuse, or that waited for a kernel
+# trial of older plinius-kernel versions: set up at the next start).
 #
 # Only a ramdisk of the same UT build is replaced: vendor_boot (or the card's entry) must hold UT's
 # platform ramdisk (at its start up to plinius-crypt 0.12, behind the programs up to 0.13-19, packed
@@ -636,6 +636,16 @@ write_internal() {
 	bootcheck_accept "$partitions/init_boot$s" "$partitions/vendor_boot$s"
 }
 
+# The card's boot partition is not encrypted: whoever had the card in hand may have put symlinks or
+# device files on it, pointing at the phone's own files (/etc/shadow), which root would then copy
+# onto the card in clear, or overwrite. As in plinius-kernel-install (keep both alike): it is used
+# only through a mount that follows no symlink and takes no device file, set-uid bit or program from
+# it, and the names used on it are checked besides (card_check).
+card_opts=nosymfollow,nodev,nosuid,noexec
+
+# card_plain PATH: a regular file or missing, no symlink (nor a pipe, which would block the reader)
+card_plain() { [[ ! -L $1 && ( ! -e $1 || -f $1 ) ]]; }
+
 # write_card_entry PARTUUID ENTRY INITRD PART [start]: the ramdisk of a boot entry on the card, if that
 # entry holds the bytes of PART (with "start": begins with them)
 write_card_entry() {
@@ -648,9 +658,10 @@ write_card_entry() {
 	dev=/dev/disk/by-partuuid/$1
 	[[ -b $dev ]] || die "partition $1 not found (no card?)"
 	mnt=$(mktemp -d /run/plinius-crypt-halium.XXXXXX)
-	mount -o noexec,nosuid,nodev "$dev" "$mnt"
+	mount -o "$card_opts" "$dev" "$mnt"
 	dir=$mnt/$2
-	[[ -f $dir/initrd.cpio.gz ]] || die "no boot entry $2 on $1"
+	[[ -d $dir && ! -L $dir ]] && card_plain "$dir/initrd.cpio.gz" && [[ -f $dir/initrd.cpio.gz ]] ||
+		die "no boot entry $2 on $1"
 	if cmp -s "$3" "$dir/initrd.cpio.gz"; then
 		log "boot entry $2 is up to date"
 		return
@@ -662,6 +673,7 @@ write_card_entry() {
 	fi
 	# Written beside the old one and checked before it takes its place; the bootloader only ever
 	# sees a complete file
+	rm -rf "$dir/initrd.cpio.gz.new"
 	cp "$3" "$dir/initrd.cpio.gz.new"
 	# Owner and mode as the bootloader's tools left them (on the card: aid_system, 0600)
 	chown --reference="$dir/initrd.cpio.gz" "$dir/initrd.cpio.gz.new"
@@ -670,8 +682,8 @@ write_card_entry() {
 	# Read back from the card, not from the page cache: drop the file's cached pages (written by now)
 	dd if="$dir/initrd.cpio.gz.new" iflag=nocache count=0 status=none
 	cmp -s "$3" "$dir/initrd.cpio.gz.new" || die "the ramdisk on the card differs from what was written"
-	ln -f "$dir/initrd.cpio.gz" "$dir/initrd.cpio.gz.prev"
-	mv "$dir/initrd.cpio.gz.new" "$dir/initrd.cpio.gz"
+	ln -fT "$dir/initrd.cpio.gz" "$dir/initrd.cpio.gz.prev"
+	mv -T "$dir/initrd.cpio.gz.new" "$dir/initrd.cpio.gz"
 	sync -f "$dir/initrd.cpio.gz"
 	log "boot entry $2 rewritten ($(sha256sum "$dir/initrd.cpio.gz" | cut -c1-12)), the old ramdisk is $2/initrd.cpio.gz.prev"
 	umount "$mnt"; rmdir "$mnt"; mnt=""
@@ -687,22 +699,57 @@ card_dev() { part abm_settings 2>/dev/null || true; }
 have_card() {
 	local dev
 	dev=$(card_dev)
-	[[ -b $dev && $dev == /dev/mmcblk* ]] && debugfs -c -R "stat /db/entries/$REAL.conf" "$dev" > /dev/null 2>&1
+	# debugfs ends with 0 also for a missing file or a card it cannot read: only its "Inode:" line
+	# says the boot menu is there. grep reads all of it (-q could end debugfs with SIGPIPE, which
+	# pipefail takes as a failure).
+	[[ -b $dev && $dev == /dev/mmcblk* ]] &&
+		debugfs -c -R "stat /db/entries/$REAL.conf" "$dev" 2> /dev/null | grep '^Inode:' > /dev/null
 }
 
 card_root=/run/plinius-crypt/card
-# card_mount: the card's boot menu partition, mounted (or where it is mounted already)
+# card_mount: the card's boot menu partition, mounted with card_opts: a mount of it elsewhere (Files)
+# only when it has them, else the card is mounted once more
 card_mount() {
-	local dev at
+	local dev at opts o ok
 	dev=$(card_dev)
-	at=$(findmnt -rno TARGET -S "$dev" | head -n 1 || true)
-	if [[ -n $at ]]; then
-		echo "$at"
-		return
-	fi
-	install -d "$card_root"
-	mount -t ext4 -o nosuid,nodev,noexec "$dev" "$card_root"
+	while read -r at opts; do
+		ok=1
+		for o in ${card_opts//,/ }; do
+			[[ ,$opts, == *,$o,* ]] || ok=
+		done
+		if [[ -n $at && -n $ok ]]; then
+			echo "$at"
+			return
+		fi
+	done < <(findmnt -rn -o TARGET,OPTIONS -S "$dev" || true)
+	# A mount of ours without these options (an older version, cut off) goes first
+	card_umount
+	install -d -m 700 "$card_root"
+	mount -t ext4 -o "$card_opts" "$dev" "$card_root"
 	echo "$card_root"
+}
+
+# card_check: what this script reads and writes in the card's boot menu stays on the card: db and
+# db/entries are real directories, the files it copies or replaces plain ones. Fails (and says
+# why) for a card that is not like that; it is mounted no longer then.
+card_check() {
+	local root f
+	root=$(card_mount)
+	for f in db db/entries; do
+		if [[ ! -d $root/$f || -L $root/$f ]]; then
+			log "the boot menu on the memory card is refused, nothing written there: $f is no directory"
+			card_umount
+			return 1
+		fi
+	done
+	for f in db/last_index "db/entries/$REAL.conf" db/entries/plinius-previous.conf \
+		db/entries/plinius-trial.conf "db/entries/$TRIAL.conf"; do
+		if ! card_plain "$root/$f"; then
+			log "the boot menu on the memory card is refused, nothing written there: $f is no plain file"
+			card_umount
+			return 1
+		fi
+	done
 }
 
 card_umount() {
@@ -727,16 +774,16 @@ card_index() {
 # plinius-previous.conf and plinius-trial.conf, then all others by name (so plinius-crypt-trial.conf
 # comes after plinius-trial.conf). Built anew and swapped in at once, as card_order of
 # plinius-kernel-install does it (keep both alike); the indexes change, so last_index is written
-# after it.
+# after it. Copied as they are (-PR): a symlink stays one, nothing is read through it.
 card_order() {
 	local d=$1/db/entries new=$1/db/.entries.new f
 	rm -rf "$new"
 	install -d -m "$(stat -c %a "$d")" -o "$(stat -c %u "$d")" -g "$(stat -c %g "$d")" "$new"
 	for f in "$REAL.conf" plinius-previous.conf plinius-trial.conf; do
-		if [[ -e $d/$f ]]; then cp -p "$d/$f" "$new/"; fi
+		if [[ -e $d/$f || -L $d/$f ]]; then cp -pPR "$d/$f" "$new/"; fi
 	done
 	for f in "$d"/*; do
-		if [[ -e $f && ! -e $new/${f##*/} ]]; then cp -pr "$f" "$new/"; fi
+		if [[ ( -e $f || -L $f ) && ! -e $new/${f##*/} && ! -L $new/${f##*/} ]]; then cp -pPR "$f" "$new/"; fi
 	done
 	sync
 	# One atomic swap (renameat2 RENAME_EXCHANGE): the menu never sees the directory missing
@@ -751,8 +798,9 @@ card_autostart() {
 	card_umount
 	index=$(card_index "$1")
 	root=$(card_mount)
+	rm -rf "$root/db/last_index.new"
 	{ printf '%s' "$index"; head -c $((128 - ${#index})) /dev/zero; } > "$root/db/last_index.new"
-	mv "$root/db/last_index.new" "$root/db/last_index"
+	mv -T "$root/db/last_index.new" "$root/db/last_index"
 	card_umount
 }
 
@@ -779,19 +827,24 @@ card_trial_entry() {
 	EOF
 	sync -f "$dir.new/initrd.cpio.gz"
 	rm -rf "$dir"
-	mv "$dir.new" "$dir"
+	mv -T "$dir.new" "$dir"
 	# A new entry file goes in through a rename from outside db/entries, in one step
+	rm -rf "$root/db/$TRIAL.conf.new"
 	cp "$dir/entry.conf" "$root/db/$TRIAL.conf.new"
-	mv "$root/db/$TRIAL.conf.new" "$root/db/entries/$TRIAL.conf"
+	mv -T "$root/db/$TRIAL.conf.new" "$root/db/entries/$TRIAL.conf"
 	card_order "$root"
 	card_autostart "$TRIAL"
 	# A new own entry on the card would raise the alarm at the next start
 	bootcheck_accept "abm-entry:$TRIAL"
 }
 
+# card_drop_trial: the trial entry off the card, its autostart back to "Arch Linux". A card that is
+# refused (card_check) is left alone like one that is not there: the trial has ended either way,
+# and the caller goes on to forget it
 card_drop_trial() {
 	local root
 	have_card || return 0
+	card_check || return 0
 	root=$(card_mount)
 	rm -f "$root/db/entries/$TRIAL.conf"
 	rm -rf "${root:?}/$TRIAL"
@@ -867,6 +920,19 @@ cmd_update() {
 		assemble "$offered"
 		check_parts_target "$(part "vendor_boot$s")" "$(part "init_boot$s")"
 		if have_card; then
+			# Before anything is written, on the card or in the phone's storage
+			if ! card_check; then
+				# Tried again at every start, until the card is out or in order. Asked for
+				# with --retry, the parts' failed trial does not count any more then either
+				[[ -z $retry ]] || rm -f "$conf/failed"
+				: > "$conf/waiting"
+				[[ $mode != boot ]] || {
+					log "the new password prompt (parts $id) waits for the next start without this card"
+					return 0
+				}
+				die "no trial of the new password prompt with this card; the next start tries again"
+			fi
+			card_umount
 			make_room "$s"
 			rm -rf "$conf/trial.new"
 			copy_parts "$offered" "$conf/trial.new"
@@ -904,8 +970,8 @@ system_up() {
 	systemctl -q is-active graphical.target
 }
 
-# boot: at every start, confirm or drop a trial; set up parts that waited for a kernel trial of
-# older plinius-kernel versions
+# boot: at every start, confirm or drop a trial; set up parts that waited for a card in order, or
+# for a kernel trial of older plinius-kernel versions
 cmd_boot() {
 	local id s
 	if [[ -e $conf/waiting && ! -d $conf/trial ]]; then
@@ -1005,7 +1071,7 @@ look_base() {
 		[[ -b $settings && $settings == /dev/mmcblk* ]] || die "no $conf/target, and no boot menu on the card"
 		partuuid=$(lsblk -n -o PARTUUID "$settings")
 		search=$(mktemp -d /run/plinius-crypt-halium.XXXXXX)
-		mount -o ro,noexec,nosuid,nodev "$settings" "$search"
+		mount -o "ro,$card_opts" "$settings" "$search"
 		found=()
 		for f in "$search"/*/initrd.cpio.gz; do
 			[[ -f $f ]] && starts_with "$f" "$base" && found+=("$(basename "$(dirname "$f")")")

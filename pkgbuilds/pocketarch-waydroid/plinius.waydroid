@@ -10,11 +10,20 @@
 # that would show /proc or /sys at a place the rules below do not watch, and writes to the
 # kernel's settings (/proc/sys beyond the container's own network, sysfs beyond its own bpf,
 # cgroup and fuse entries, interrupts, power). The device filter (config_plinius) keeps the
-# phone's storage from it, seccomp kernel modules, kexec and the clock.
+# phone's storage from it, seccomp kernel modules, kexec, the clock and the mount calls this
+# profile does not see.
+#
+# The kernels' AppArmor (6.1) checks mount(2) only. Of the newer calls the seccomp filter refuses
+# open_tree, move_mount and mount_setattr (waydroid-plinius-setup, REFUSED_CALLS), so a file system
+# made with fsopen and fsmount gets no place in the tree. The two themselves stay: Android's init
+# and apexd open a sysfs of their own with them and abort without one. What is in such a file
+# system is reached through its file descriptor alone and has its path below /proc/detached here
+# (attach_disconnected.path): by that prefix no mount rule matches it as a source, and the last
+# rules below take writing to it away.
 abi <abi/4.0>,
 include <tunables/global>
 
-profile plinius.waydroid flags=(attach_disconnected, mediate_deleted) {
+profile plinius.waydroid flags=(attach_disconnected, attach_disconnected.path=/proc/detached, mediate_deleted) {
   # Inside the container
   file,
   network,
@@ -112,4 +121,26 @@ profile plinius.waydroid flags=(attach_disconnected, mediate_deleted) {
   deny /sys/fs/fus[^e]*{,/**} wklx,
   deny /sys/fs/fuse?*{,/**} wklx,
   deny /sys/kernel/{debug,tracing,security}/{,**} rwklx,
+
+  # File systems without a place in the tree (above): nothing in them is written, whatever they
+  # are (proc, sysfs, configfs, debugfs, tracefs). Open to writing are only the names of Android's
+  # own trees with files to write, which a process with mounts of its own (every app) may still
+  # hold from before it had them: /data (and /data_mirror), /dev, /mnt and /storage
+  deny /proc/detached/[^dms]*{,/**} wkl,
+  deny /proc/detached/d[^ae]*{,/**} wkl,
+  deny /proc/detached/da[^t]*{,/**} wkl,
+  deny /proc/detached/dat[^a]*{,/**} wkl,
+  deny /proc/detached/de[^v]*{,/**} wkl,
+  deny /proc/detached/dev?*{,/**} wkl,
+  deny /proc/detached/m[^n]*{,/**} wkl,
+  deny /proc/detached/mn[^t]*{,/**} wkl,
+  deny /proc/detached/mnt?*{,/**} wkl,
+  deny /proc/detached/s[^t]*{,/**} wkl,
+  deny /proc/detached/st[^o]*{,/**} wkl,
+  deny /proc/detached/sto[^r]*{,/**} wkl,
+  deny /proc/detached/stor[^a]*{,/**} wkl,
+  deny /proc/detached/stora[^g]*{,/**} wkl,
+  deny /proc/detached/storag[^e]*{,/**} wkl,
+  deny /proc/detached/storage?*{,/**} wkl,
+  deny /proc/detached/{kcore,kmsg,sysrq-trigger} rwkl,
 }

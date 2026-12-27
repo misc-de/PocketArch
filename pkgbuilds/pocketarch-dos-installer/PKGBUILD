@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-dos-installer
 pkgver=0.1
-pkgrel=21
+pkgrel=22
 pkgdesc="Installs MS-DOS games from floppy disk images, CDs, archives or GOG installers, each with a launcher and the game's icon"
 arch=(any)
 license=(MIT)
@@ -86,6 +86,12 @@ license=(MIT)
 #   record stream (quirk block-record-stream) and connects them with restricted access (RX, as
 #   Flatpak apps; from PipeWire 1.6.12 on a client cannot change that through its properties).
 #   Playing goes on as before.
+# - Of a DOS game's folder its sandbox has only drive C: (c/ or game/, writable, with the saved
+#   games) and cd/ (read-only), not the folder itself with plinius-game.json: the app reads and
+#   writes that record outside the sandbox, so a game must neither reach it nor put a link beside
+#   it. Records keep their place. Whatever the app writes where a sandbox may write (C: after an
+#   installer, A: while one runs, scummvm.ini) it opens without following links (open_below), and
+#   it takes no record that is a link or has a second name (0.1-22).
 # The hook hides the launchers of ScummVM and DOSBox, also when they were installed first; they
 # come back on removal.
 depends=(python python-gobject gtk4 libadwaita dosbox scummvm 7zip innoextract
@@ -128,16 +134,16 @@ sha256sums=('8f227261a499571556a36964be662c64e4564066f02386fcc764274d048c6517'
 	'fe723610d30ad277d4c78829f194481b4ccd598d5fd9ecfff3491c21769de6fd'
 	'cd30265b61c93e4a48cedc9b4d4aa5f65c096b5adf5d2047ff3e24a90695b122'
 	'f6f879e4fd6ade352a1c4792ff336712f0dbfed91ffaf70546c6587b854ddf08'
-	'9082a8c74c85fac329845b2f7da003de4808482f0fcfdc1386c412219d71b588'
+	'97047affc0ac8ac3de9912302822409d06e281eeab5614f594634795a5db24d8'
 	'fa7193b8e7d2dd0d4dacb143dee318014936b0ddc5207351e9f493a60e784061'
 	'7edfbdd60453edbcdc345ff848b26b10ee4ef72b41d8a48507579de61545fd32'
-	'0c94470cbe1ab1e2030122d89a381cb660cd7dae5acbf6fc270030feb362a252'
+	'3845464ab6ec0fadd73caaea5e7db21fd38999c5d4f587b87b532245824453e9'
 	'ab03ec80a2a46494c7b8b7df5e963013f767c2f22209d37329b69a9a012bf05d'
 	'4ecfeb7c72553202d88b18587ab2b877a93bed33f15b17d31c770f10cb700dec'
 	'7a0dd02e01fd7d3a14813aff47921060df8ec4351ec21429f9709cf5dada1499'
-	'9539c5955843d40560530d80e74069d58189a53a3481a2b1ac9af44f3e291004'
-	'f261e4ecbc0bb8919e85d05b20191d75cb5e19e1f5e274000136487a53970178'
-	'bc89e0848dcd546da6f5cf67171a606074e8b31eaefeb97b8ac7429d5de7161f'
+	'7dbeb70283bef1fe0eacf1454a14f6fa68297d568604845ba188b78568c08c21'
+	'4b1ea4433b4c697ae71fd8864d9600125ef131bc43d7c7113ea2df4a2ac5ac82'
+	'7ad041741e23bd00bd7dd390a69059aa291cc1a359d4c3f950695b8b10f65ca7'
 	'9cfab4d1d7b889d7a7ed63048be60d5c7cde59f4077802ad6ecc6fde8131f56d'
 	'621326e1c3031b6801e968da478ac1956bc5f31d8c89b8869b0a2fbaf10f0e30'
 	'a351ae17b518a6e916ceb760685563e13a51c72d408aa91804863a93b720f53f'

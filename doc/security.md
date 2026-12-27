@@ -28,7 +28,7 @@ chain check notices changes; neither stops someone from changing the start syste
 |---|---|---|
 | Encryption | `pocketarch-crypt`, `pocketarch-crypt-ramdisk` | LUKS2 on the data partition, password prompt in the Halium ramdisk ([encryption.md](encryption.md)) |
 | Boot chain check | `pocketarch-bootcheck`, list in `plinius-device` | hashes of the start system against the last accepted state |
-| Wait after wrong PINs | `pocketarch-pinguard` | a root daemon that checks the PIN and keeps the count; PAM module for the lock screen, sudo, su, polkit, SSH and VNC |
+| Wait after wrong PINs | `pocketarch-pinguard` | a root daemon that checks the PIN and keeps the count; PAM module for the lock screen, the text consoles, sudo, su, polkit, SSH and VNC |
 | Unlock pattern | `pocketarch-pattern` | a pattern instead of the PIN on the lock screen, counted like a PIN |
 | Password Store | `pocketarch-login-keyring`, `pocketarch-gnome-keyring` | the login keyring opens with the PIN or a password of its own |
 | SSH | `pocketarch-ssh` | allowed networks, keys and algorithms of the SSH server |
@@ -48,8 +48,8 @@ What it judges comes from `/usr/lib/plinius-bootcheck.d/*.list` of the device pa
 Plinius:
 
 - the partitions `lk`, `boot`, `vendor_boot`, `init_boot`, `dtbo`, `vbmeta`, `vbmeta_system` and
-  `vbmeta_vendor` of the active slot. The other slot holds Volla OS as delivered; its updates
-  raise no alarm. A start without the slot in `/proc/bootconfig` uses the slot of the last normal
+  `vbmeta_vendor` of the slot that was accepted. The other slot holds Volla OS as delivered; its
+  updates raise no alarm, but a start from it does (`boot:slot`, below). A start without the slot in `/proc/bootconfig` uses the slot of the last normal
   start; if none is known, the check stops rather than drop entries silently;
 - on a boot menu card, read with `debugfs` without mounting it: the entries that start this system
   (`real.conf`, the trial and fallback entries of `plinius-kernel-install` and `halium-rebuild`,
@@ -96,11 +96,16 @@ written without the password, so the system checks it after the start:
 
 | Finding | Meaning |
 |---|---|
+| `boot:slot` | the phone started from the other slot than the reference's, also where none of the partitions named in it changed; on a phone without encryption too |
 | `luks:token` | the copy in the LUKS2 header differs from the encrypted reference, or is gone after it was written once |
 | `ramdisk:prompt` | this start ran without the prompt's check, after one had run before |
 
-Both stay until the user accepts them; a package cannot accept them with `--written`. Settings
-names them "Check data of the password prompt" and "Password prompt".
+They stay until the user accepts them; a package cannot accept them with `--written`. Settings
+names the last two "Check data of the password prompt" and "Password prompt". Until `boot:slot` is
+accepted, the reference stays that of its slot, and going back to that slot does not clear the
+finding; with it, the partitions of the active slot become the reference. The prompt compares the
+slot too and warns before the password ("Active Slot"). The first start of an installation has no
+reference yet and takes the slot it runs from.
 
 The check detects, it does not prevent. A check in the ramdisk cannot vouch for that ramdisk
 itself, which is why the system compares again after the start, against a reference that lies
@@ -145,15 +150,32 @@ against `/etc/shadow` itself and keeps the count in `/var/lib/plinius-pinguard`:
 - only root and the user may ask for a user (`SO_PEERCRED`).
 
 The module stands in `/etc/pam.d/phosh` (`pocketarch-phosh`), `/etc/pam.d/polkit-1` (this
-package), and through the install script in `/etc/pam.d/sudo`, `/etc/pam.d/su` and
-`/etc/pam.d/su-l`. In `su` and `su-l` it comes with `pam_wheel.so use_uid`: only members of
-`wheel` may use `su` at all. Phosh shows the module's messages ("Next try in …").
+package), and through the install script in `/etc/pam.d/sudo`, `/etc/pam.d/login`, `/etc/pam.d/su`
+and `/etc/pam.d/su-l`. `login` is the prompt of the text consoles, which a keyboard at the locked
+phone reaches with Ctrl+Alt+F2 to F6: wrong PINs there count with those of the lock screen. In `su`
+and `su-l` it comes with `pam_wheel.so use_uid`: only members of `wheel` may use `su` at all. Phosh
+shows the module's messages ("Next try in …").
 
 The wait is on from the start: a fresh install writes `/etc/plinius-pinguard/enabled`, an update
 never changes it. The switch is "Wait After Wrong PINs" in Settings › Lock & Unlock
 (`pkexec plinius-pinguard-set on|off`): switching on needs nothing and starts from a clean count,
 switching off needs an administrator's PIN (`org.plinius.pinguard.disable`, `auth_admin_keep`), as
 it applies to every account.
+
+### A keyboard at the locked phone
+
+A USB or paired Bluetooth keyboard works on the lock screen, so that a PIN can be typed when the
+touchscreen is broken. Beyond that Phosh takes only the phone's own keys there: power, volume,
+brightness and media keys, with any modifier. It drops every other shortcut while locked,
+those of `gnome-settings-daemon` and custom commands included, and shows no "Run command" dialog
+(Alt+F2); an open one goes away when the phone locks (`pocketarch-phosh` 0181). phoc's own shortcuts
+stay: those for windows (closing one, moving to another) and Ctrl+Alt+F2 to F6 to a text console,
+which asks for the PIN and is the way in when Phosh does not start.
+
+What else depends on the lock (the voice assistant, the desktop's menus, the contact card, USB,
+satellite, app permissions) asks logind for the `LockedHint` of the session in front, which Phosh
+sets with its lock screen. `org.gnome.ScreenSaver.GetActive` does not say it: in Phosh it is only
+whether the display is off, false on a lit lock screen.
 
 ### Pattern
 

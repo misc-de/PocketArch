@@ -30,23 +30,34 @@
  * plays as soon as it is ready. Stop() is immediate: the player is killed (no fade-out) and the
  * computation is terminated in the middle of the model run.
  *
- * Requests queue up in order. Signals (Started, Finished) go to the caller only. Text is never
- * logged or written anywhere.
+ * Requests queue up in order. Signals (Started, Finished) go to the caller only; Finished says whether
+ * the whole text was said (not stopped, no step failed). Text is never logged or written anywhere.
+ *
+ * The voice assistant reads mails and questions out through this service and opens the microphone when
+ * it hears that they were said. Any program may take the bus name while the service does not run, so
+ * the assistant knows it by its AppArmor label, plinius.speechd. Whoever starts this program gets a
+ * process with that label; what it says and where must not depend on the starter: it makes its own
+ * environment first (plinius-own-environment.h) and starts pw-cat by its path. pw-cat gets the
+ * samples through a socket: any program of the account can open a pipe by /proc/PID/fd, a socket not.
  *
  * SPDX-License-Identifier: GPL-3.0-or-later (links libespeak-ng)
  */
 
+#include <errno.h>
 #include <gio/gio.h>
+#include <gio/gunixoutputstream.h>
 #include <glib-unix.h>
 #include <json-glib/json-glib.h>
 #include <espeak-ng/speak_lib.h>
 #include <math.h>
 #include <signal.h>
 #include <string.h>
+#include <sys/socket.h>
 #include <onnxruntime_c_api.h>
 #include <dlfcn.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include "plinius-own-environment.h"
 
 #define BUS_NAME "org.plinius.Speech1"
 #define OBJECT_PATH "/org/plinius/Speech1"
@@ -59,6 +70,9 @@
 /* Below the user's data folder */
 #define USER_VOICES_SUBDIR "plinius-speech/voices"
 #define PTTS_LIB "libptts_ffi.so"
+#define PW_CAT "/usr/bin/pw-cat"
+/* Holds espeak-ng-data. Named, or espeak-ng would take ~/espeak-ng-data if there is one */
+#define ESPEAK_DATA "/usr/share"
 
 /* Defaults if the schema is missing */
 #define DEFAULT_RATE 1.2
@@ -172,7 +186,7 @@ typedef struct {
   gint cancelled;      /* atomic */
   gboolean started;    /* Started was sent */
   GSubprocess *player; /* pw-cat, under s->lock */
-  GOutputStream *player_in;
+  GOutputStream *player_in; /* the samples for it, our end of the socket */
   OrtRunOptions *run;  /* of the model run, under s->lock: Stop terminates it */
   Stretch *stretch;    /* the other engines, when the rate is not 1 */
   int sample_rate;     /* the other engines: of their audio */
@@ -776,7 +790,7 @@ static void normalize_peak (float *samples, gsize n)
 static gboolean worker_espeak (Speech *s, const char *voice)
 {
   if (!s->espeak_ready) {
-    if (espeak_Initialize (AUDIO_OUTPUT_SYNCHRONOUS, 0, NULL, 0) < 0) {
+    if (espeak_Initialize (AUDIO_OUTPUT_SYNCHRONOUS, 0, ESPEAK_DATA, 0) < 0) {
       g_warning ("espeak-ng does not start");
       return FALSE;
     }
@@ -979,14 +993,26 @@ static float *synthesize (Speech *s, Job *job, GArray *ids, gsize *n_samples)
   return result;
 }
 
-/* pw-cat reading mono float samples from its stdin */
+/* pw-cat reading mono float samples from its stdin, which job->player_in writes. A socket, not GSubprocess's
+ * pipe: a program that opened pw-cat's /proc/PID/fd/0 could take what is read out away before it is heard,
+ * or put words of its own into it. A socket has no such way in */
 static GSubprocess *start_player (Job *job, int rate, GError **error)
 {
   g_autofree char *rate_s = g_strdup_printf ("%d", rate);
   g_autofree char *props = g_strdup_printf ("{ application.name = \"Speech\" node.description = \"Speech\" "
                                             "media.role = \"%s\" }", job->role);
   g_autoptr (GPtrArray) argv = g_ptr_array_new ();
-  g_ptr_array_add (argv, "pw-cat");
+  g_autoptr (GSubprocessLauncher) launcher = g_subprocess_launcher_new (G_SUBPROCESS_FLAGS_NONE);
+  GSubprocess *player;
+  int ends[2];
+  if (socketpair (AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, ends) < 0) {
+    int code = errno;
+    g_set_error (error, G_IO_ERROR, g_io_error_from_errno (code), "socketpair: %s", g_strerror (code));
+    return NULL;
+  }
+  g_subprocess_launcher_take_stdin_fd (launcher, ends[1]);
+  job->player_in = g_unix_output_stream_new (ends[0], TRUE);
+  g_ptr_array_add (argv, PW_CAT);
   g_ptr_array_add (argv, "--playback");
   g_ptr_array_add (argv, "--raw");
   g_ptr_array_add (argv, "--rate");
@@ -1005,7 +1031,10 @@ static GSubprocess *start_player (Job *job, int rate, GError **error)
   g_ptr_array_add (argv, props);
   g_ptr_array_add (argv, "-");
   g_ptr_array_add (argv, NULL);
-  return g_subprocess_newv ((const char * const *) argv->pdata, G_SUBPROCESS_FLAGS_STDIN_PIPE, error);
+  player = g_subprocess_launcher_spawnv (launcher, (const char * const *) argv->pdata, error);
+  if (!player)
+    g_clear_object (&job->player_in);
+  return player;
 }
 
 /* FALSE when the player is gone (killed by Stop, or PipeWire) */
@@ -1214,11 +1243,8 @@ static void run_neural (Speech *s, Job *job)
 {
   g_autoptr (GError) error = NULL;
   g_mutex_lock (&s->lock);
-  if (!g_atomic_int_get (&job->cancelled)) {
+  if (!g_atomic_int_get (&job->cancelled))
     job->player = start_player (job, s->neural_rate, &error);
-    if (job->player)
-      job->player_in = g_subprocess_get_stdin_pipe (job->player);
-  }
   g_mutex_unlock (&s->lock);
   if (!job->player) {
     if (error)
@@ -1232,12 +1258,14 @@ static void run_neural (Speech *s, Job *job)
   /* libptts_ffi writes its result without looking */
   PttsResult ptts_result;
   gboolean ok = s->ptts.ptts_speak (s->neural, job->text, neural_frames, job, &ptts_result);
-  if (!ok && !g_atomic_int_get (&job->cancelled) && !job->play_failed)
+  if (!ok && !g_atomic_int_get (&job->cancelled) && !job->play_failed) {
     g_warning ("voice %s: %s", job->voice->id, s->ptts.ptts_last_error (s->neural));
+    job->play_failed = TRUE;
+  }
   if (job->stretch && !g_atomic_int_get (&job->cancelled) && !job->play_failed) {
     g_autoptr (GArray) out = g_array_new (FALSE, FALSE, sizeof (float));
     stretch_flush (job->stretch, out);
-    play (job, (const float *) out->data, out->len);
+    job->play_failed = !play (job, (const float *) out->data, out->len);
   }
   g_clear_pointer (&job->stretch, stretch_free);
   /* End of input: pw-cat plays what it has and exits */
@@ -1261,10 +1289,12 @@ static void run_job (gpointer data, gpointer user_data)
   }
   g_autoptr (GArray) codepoints = g_array_new (FALSE, FALSE, sizeof (gint32));
   g_autoptr (GArray) lens = g_array_new (FALSE, FALSE, sizeof (gint32));
-  if (worker_espeak (s, s->config->espeak)) {
-    g_autoptr (GString) buf = g_string_new (NULL);
-    phonemize_text (job->text, espeak_phonemize, buf, codepoints, lens);
+  if (!worker_espeak (s, s->config->espeak)) {
+    finish_from_worker (job, FALSE);
+    return;
   }
+  g_autoptr (GString) buf = g_string_new (NULL);
+  phonemize_text (job->text, espeak_phonemize, buf, codepoints, lens);
   if (lens->len == 0 || g_atomic_int_get (&job->cancelled)) {
     finish_from_worker (job, lens->len == 0 && !g_atomic_int_get (&job->cancelled));
     return;
@@ -1276,8 +1306,6 @@ static void run_job (gpointer data, gpointer user_data)
   if (!g_atomic_int_get (&job->cancelled) && ort_ok (s, s->ort->CreateRunOptions (&run), "run options")) {
     job->run = run;
     job->player = start_player (job, s->config->sample_rate, &error);
-    if (job->player)
-      job->player_in = g_subprocess_get_stdin_pipe (job->player);
   }
   g_mutex_unlock (&s->lock);
   if (!job->player) {
@@ -1300,10 +1328,11 @@ static void run_job (gpointer data, gpointer user_data)
     at += n;
     gsize n_samples = 0;
     g_autofree float *samples = synthesize (s, job, ids, &n_samples);
-    if (!samples)
-      break;
-    normalize_peak (samples, n_samples);
-    if ((i > 0 && !play (job, silence, gap)) || !play (job, samples, n_samples))
+    if (samples)
+      normalize_peak (samples, n_samples);
+    /* A sentence that is not heard: the text was not said to its end */
+    job->play_failed = !samples || (i > 0 && !play (job, silence, gap)) || !play (job, samples, n_samples);
+    if (job->play_failed)
       break;
   }
   g_mutex_lock (&s->lock);
@@ -1325,6 +1354,7 @@ static void job_free (Job *job)
   g_free (job->target);
   g_free (job->role);
   g_clear_object (&job->player);
+  g_clear_object (&job->player_in);
   g_free (job);
 }
 
@@ -1574,6 +1604,7 @@ static void speech_init (Speech *s, const char *voices_dir)
 int main (int argc, char **argv)
 {
   Speech s = {0};
+  own_environment (argv);
   /* A write to a player Stop() killed fails with EPIPE instead of ending the service */
   signal (SIGPIPE, SIG_IGN);
   speech_init (&s, VOICES_DIR);
@@ -1587,5 +1618,13 @@ int main (int argc, char **argv)
   schedule_keep (&s);
   g_main_loop_run (s.loop);
   g_bus_unown_name (owner);
+  /* Stopped mid-speech: GLib sends the player's SIGKILL from its worker thread. Without the wait this
+   * process can end first, and the player says what it has got to its end */
+  g_mutex_lock (&s.lock);
+  g_autoptr (GSubprocess) player = s.current && s.current->player && s.current->cancelled
+                                 ? g_object_ref (s.current->player) : NULL;
+  g_mutex_unlock (&s.lock);
+  if (player)
+    g_subprocess_wait (player, NULL, NULL);
   return 0;
 }

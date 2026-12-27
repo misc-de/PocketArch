@@ -7,19 +7,28 @@ include <tunables/global>
 # Chatty (Messages): sends SMS and MMS without a question on the phone (ofono2mm trusts the label,
 # docs/PLAN-SANDBOX.md B4). The label is what matters here, so everything is allowed except what
 # would let another program run its code under it:
-# - no executable mappings from places a program of the user can write to (LD_PRELOAD, plugins
-#   or modules dropped into the home directory, /tmp, /dev/shm, the runtime directory);
+# - executable mappings only from where root alone writes (no LD_PRELOAD, no plugin or module
+#   dropped into the home directory, /tmp or a stick);
 # - programs Chatty starts (a browser for a link) get their own profile or none (pux), never this
 #   label; no change of profile.
 # Purple's plugins load from /usr/lib/purple-2, which stays allowed.
-profile plinius.chatty /usr/bin/chatty flags=(attach_disconnected) {
-  /{,**} rwlkm,
+profile plinius.chatty /usr/bin/chatty flags=(attach_disconnected, attach_disconnected.path=/disconnected) {
+  /{,**} rwlk,
+  # Code comes from where root alone writes: Arch's programs and libraries, and Android's, which
+  # libhybris loads through the links /system, /vendor, /apex, ... Device nodes hold no file.
+  /usr/** m,
+  /android/{apex,odm,product,system,system_ext,vendor}/** m,
+  /dev/* m,
   /** pux,
-  deny @{HOME}/** m,
-  deny /tmp/** m,
-  deny /var/tmp/** m,
+  # Refused without a message, and while the profile only logs as well: the places of the person,
+  # of everyone (/tmp, /var/spool/mail), of Android's /data, and /userdata, which shows /home again
+  deny /{home,media,mnt,root,run,tmp,userdata,var}/** m,
   deny /dev/shm/** m,
-  deny @{run}/user/** m,
+  deny /android/{cache,data,mnt}/** m,
+  # A file of another mount namespace (/proc/PID/root), and one without a path (memfd): both can be
+  # anyone's (doc/confinement.md, Labels)
+  deny /disconnected/** m,
+  deny /memfd:{,**} m,
   capability,
   network,
   signal,

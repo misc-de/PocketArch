@@ -262,7 +262,7 @@ def test_a_dry_run_sends_nothing(ai, phone, monkeypatch):
 
 def test_a_sent_reply_that_offers_the_next_listens_for_the_answer(ai, monkeypatch):
     said, heard = [], []
-    monkeypatch.setattr(ai, "speak", lambda text, lang, then=None: said.append(text) or then and then())
+    monkeypatch.setattr(ai, "speak", lambda text, lang, then=None, otherwise=None: said.append(text) or then and then())
     monkeypatch.setattr(ai, "listen_again", heard.append)
     monkeypatch.setattr(ai, "locked", lambda: False)
     monkeypatch.setattr(ai, "end_round", lambda: heard.append("end"))

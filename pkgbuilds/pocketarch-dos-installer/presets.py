@@ -30,6 +30,8 @@ import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import sandbox
+
 URL = "https://repo.pocketarch.eu/dos/presets.json"
 BUNDLED = Path(__file__).with_name("presets.json")
 CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "plinius-dos-installer"
@@ -447,23 +449,26 @@ def _set_ini(text, values):
 
 
 def write_file(root, path, spec, log=print):
-    """Writes or changes one file below root (drive C:) as spec says."""
-    target = _host_file(root, path)
+    """Writes or changes one file below root (drive C:) as spec says. The installer wrote there in
+    its sandbox: links it left are not followed (sandbox.open_below)."""
+    target = _host_file(root, path).relative_to(root)
     if "text" in spec:
         content = spec["text"].replace("\r\n", "\n").replace("\n", "\r\n").encode("cp437")
     elif "base64" in spec:
         content = base64.b64decode(spec["base64"], validate=True)
     elif spec.get("format") in ("keyvalue", "ini"):
         try:
-            old = target.read_bytes().decode("cp437")
+            with sandbox.open_below(root, target) as f:
+                old = f.read().decode("cp437")
         except OSError:
             old = ""
         fn = _set_keyvalue if spec["format"] == "keyvalue" else _set_ini
         content = fn(old, spec.get("set", {})).encode("cp437")
     else:
         raise PresetError(f"{path}: nothing to write")
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(content)
+    os.makedirs(root, exist_ok=True)
+    with sandbox.open_below(root, target, "wb") as f:
+        f.write(content)
     log(f"presets: wrote {path}")
 
 
@@ -696,17 +701,18 @@ def _wolf3d(root, log):
         upper = {f.upper(): f for f in files}
         for ext, exe in WOLF3D.items():
             if f"VSWAP.{ext}" in upper and exe in upper:
-                cfg = os.path.join(dirpath, upper.get(f"CONFIG.{ext}", f"CONFIG.{ext}"))
+                cfg = os.path.normpath(os.path.join(
+                    rel, upper.get(f"CONFIG.{ext}", f"CONFIG.{ext}")))
                 try:
-                    with open(cfg, "rb") as f:
+                    with sandbox.open_below(root, cfg) as f:
                         data = bytearray(f.read())
                 except OSError:
                     data = bytearray(_wolf3d_default())
                 if len(data) == WOLF3D_SIZE:
                     struct.pack_into("<4h", data, WOLF3D_MOUSE, *WOLF3D_BUTTONS)
-                    with open(cfg, "wb") as f:
+                    with sandbox.open_below(root, cfg, "wb") as f:
                         f.write(data)
-                    log(f"presets: wrote {os.path.relpath(cfg, root)}")
+                    log(f"presets: wrote {cfg}")
                 dos_dir = "" if rel == "." else rel.replace(os.sep, "\\").upper()
                 found.append((dos_dir, exe))
                 break

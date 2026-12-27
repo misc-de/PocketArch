@@ -37,8 +37,14 @@
 # On an encrypted system the reference also goes into the LUKS2 header, as token TOKEN_ID: the
 # password prompt of plinius-crypt (hook, bootcheck_begin) compares the boot chain with it before
 # the password is typed and warns of a change. That copy can be forged without the password, so
-# "check" compares it with the encrypted reference here. Two findings of "check" are no paths of
-# the lists, they stay until accepted ("accept" with them, or without paths):
+# "check" compares it with the encrypted reference here.
+#
+# Three findings of "check" are no paths of the lists, they stay until accepted ("accept" with them,
+# or without paths):
+#   boot:slot       the active slot is another one than that of the reference. This system never
+#                   changes it, but whoever holds the phone can put a start system of their own into
+#                   the other slot and make that one active. Until it is accepted the reference stays
+#                   that of its slot, and that slot goes on being judged
 #   luks:token      the copy in the LUKS2 header differs from the reference, or is gone
 #   ramdisk:prompt  this start ran without the prompt's check (PROMPT_MARK), after one had run
 set -euo pipefail
@@ -72,10 +78,12 @@ slot() {
 }
 
 # Fills "files" (paths from the lists; a glob without matches stays as a literal path, then
-# counts as missing) and "card" (boot menu partition, empty without an abm line)
+# counts as missing), "slot_files" (those of them with "@slot"), "slot_lines" (their lines) and
+# "card" (boot menu partition, empty without an abm line). "@slot" is the slot $1, or without it
+# the active one, which "active" then holds
 read_lists() {
-	local list p rest s=
-	files=() card=
+	local list p rest line s=${1:-}
+	files=() slot_files=() slot_lines=() card=
 	shopt -s nullglob
 	for list in "$LISTS"/*.list; do
 		while read -r p rest; do
@@ -84,9 +92,15 @@ read_lists() {
 				[[ -n $card ]] || card=${rest%%[[:space:]]*}
 				continue
 			fi
+			line=
 			if [[ $p == *@slot* ]]; then
 				# Without the slot an unchecked entry would vanish from the reference: stop instead
-				[[ -n $s ]] || s=$(slot) || die "active slot unknown (androidboot.slot_suffix in /proc/bootconfig)"
+				if [[ -z $s ]]; then
+					s=$(slot) || die "active slot unknown (androidboot.slot_suffix in /proc/bootconfig)"
+					active=$s
+				fi
+				line=$p
+				slot_lines+=("$p")
 				p=${p//@slot/$s}
 			fi
 			# Unquoted: globs like lk_? are meant to expand
@@ -94,11 +108,44 @@ read_lists() {
 			local m=($p)
 			((${#m[@]})) || m=("$p")
 			files+=("${m[@]}")
+			[[ -z $line ]] || slot_files+=("${m[@]}")
 		done < "$list"
 	done
 	shopt -u nullglob
 	((${#files[@]})) || return 0
 	mapfile -t files < <(printf '%s\n' "${files[@]}" | sort -u)
+}
+
+# The slot of the reference, by the paths it holds of the lists' "@slot" lines; the active one when
+# it holds none (no reference yet, new lists) or as many of both
+ref_slot() {
+	local s p path best=$active most=0 n
+	[[ -s $REF ]] || { echo "$active"; return; }
+	for s in "$active" _a _b; do
+		n=0
+		for p in "${slot_lines[@]}"; do
+			while read -r _ path; do
+				# The line may hold a glob
+				# shellcheck disable=SC2053
+				[[ $path != ${p//@slot/$s} ]] || n=$((n + 1))
+			done < "$REF"
+		done
+		((n <= most)) || { most=$n best=$s; }
+	done
+	echo "$best"
+}
+
+# The lists as the reference has them: of its slot, also while another one is active ("moved" then
+# holds the active one, see boot:slot at the top)
+reference_lists() {
+	local s
+	active='' moved=''
+	read_lists
+	[[ -n $active ]] || return 0
+	s=$(ref_slot)
+	[[ $s != "$active" ]] || return 0
+	moved=$active
+	read_lists "$s"
 }
 
 # --- boot menu card, read with debugfs: no mount, read-only, the menu's files stay untouched ---
@@ -276,7 +323,7 @@ prompt_check() {
 }
 
 # The findings that are no paths of the lists (see the top), kept until accepted
-is_alarm() { [[ $1 == luks:token || $1 == ramdisk:prompt ]]; }
+is_alarm() { [[ $1 == luks:token || $1 == ramdisk:prompt || $1 == boot:slot ]]; }
 alarm_add() {
 	grep -qxF -- "$1" "$STATE/alarms" 2>/dev/null || echo "$1" >> "$STATE/alarms"
 }
@@ -323,7 +370,7 @@ check)
 	(($# == 0)) || die "usage: plinius-bootcheck check"
 	mkdir -p "$RUN"
 	rm -f "$RUN/changed" "$RUN/done"
-	read_lists
+	reference_lists
 	mapfile -t list < <(all_paths)
 	[[ ${list[*]:-} ]] || { echo "plinius-bootcheck: no lists in $LISTS, nothing to check"; touch "$RUN/done"; exit 0; }
 	luks=$(luks_dev) || luks=
@@ -334,6 +381,10 @@ check)
 		echo "plinius-bootcheck: no reference yet, recorded the current state (${#list[@]} entries)"
 		touch "$RUN/done"
 		exit 0
+	fi
+	if [[ -n $moved ]]; then
+		echo "plinius-bootcheck: the phone started from slot ${moved#_}, the reference is of the other one" >&2
+		alarm_add boot:slot
 	fi
 	# Before the reference changes: its copy for the prompt, and whether the prompt ran
 	if [[ -n $luks ]]; then
@@ -375,9 +426,18 @@ accept)
 	[[ $(id -u) -eq 0 ]] || die "must run as root"
 	written=
 	if [[ ${1:-} == --written ]]; then written=1; shift; fi
-	read_lists
+	reference_lists
 	luks=$(luks_dev) || luks=
 	mapfile -t list < <(all_paths)
+	# With the active slot accepted, the lists are its own from here on, and what this start
+	# reported of the slot of the reference is of no interest any more ("old")
+	old=()
+	take_slot() {
+		[[ -n $moved ]] || return 0
+		old=("${slot_files[@]}")
+		read_lists "$moved"
+		mapfile -t list < <(all_paths)
+	}
 	if (($#)); then
 		all=$(printf '%s\n' "${list[@]}")
 		want=() findings=()
@@ -405,6 +465,15 @@ accept)
 			fi
 			set -- "$@" "$p"
 		done
+		if [[ -n $moved && " ${findings[*]:-} " == *" boot:slot "* ]]; then
+			take_slot
+			# The new slot's partitions in place of the other one's, and what else was named
+			want=("$@")
+			set -- "${slot_files[@]}"
+			for p in "${want[@]}"; do
+				grep -qxF -- "$p" <<< "$(printf '%s\n' "$@" "${old[@]}")" || set -- "$@" "$p"
+			done
+		fi
 		if ((${#findings[@]})); then
 			alarm_remove "${findings[@]}"
 			unreport "${findings[@]}"
@@ -413,6 +482,7 @@ accept)
 		(($#)) || exit 0
 		new=$(hashes "$@")
 	else
+		take_slot
 		new=$(hashes "${list[@]}")
 		if [[ -s $STATE/alarms ]]; then
 			mapfile -t findings < "$STATE/alarms"
@@ -424,14 +494,14 @@ accept)
 	{ ref_named | awk 'NR == FNR { skip[$2] = 1; next } !($2 in skip)' <(printf '%s\n' "$new") -
 	  printf '%s\n' "$new"; } | save_ref
 	mapfile -t accepted < <(cut -d' ' -f3- <<< "$new")
-	unreport "${accepted[@]}"
+	unreport "${accepted[@]}" "${old[@]}"
 	echo "plinius-bootcheck: accepted $(wc -l <<< "$new") entries"
 	;;
 forget)
 	[[ $(id -u) -eq 0 ]] || die "must run as root"
 	(($# == 0)) || die "usage: plinius-bootcheck forget"
 	[[ -s $REF ]] || exit 0
-	read_lists
+	reference_lists
 	luks=$(luks_dev) || luks=
 	mapfile -t list < <(all_paths)
 	kept=$(ref_named)

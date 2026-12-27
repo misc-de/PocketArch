@@ -45,8 +45,8 @@ DICTATE, SPEECH = ":1.9", ":1.5"
 def ai(monkeypatch, tmp_path):
     mod = load(monkeypatch, tmp_path)
     mod.OWNERS.update({"org.plinius.Dictate1": DICTATE, "org.plinius.Speech1": SPEECH})
-    # WirePlumber's long press of a headset comes from :1.7 (from_unit has its own tests)
-    monkeypatch.setattr(mod, "from_unit", lambda sender, units: sender == ":1.7" and units == mod.HANDSFREE_UNITS)
+    # WirePlumber's long press of a headset comes from :1.7 (from_handsfree has its own tests)
+    monkeypatch.setattr(mod, "from_handsfree", lambda sender: sender == ":1.7")
     # No tone, player or hold ever runs on the host: subs below shows what was started
     monkeypatch.setattr(FakeSub, "started", [])
     monkeypatch.setattr(FakeSub, "fail", False)
@@ -397,7 +397,7 @@ def test_units_match_the_package(ai):
     pkgbuild = (DIR / "PKGBUILD").read_text()
     assistant = unit("plinius-ai-assistant.service")
     assert assistant["Service"]["ExecStart"] == "/usr/lib/plinius-ai/plinius-ai-assistant"
-    assert '"$pkgdir/usr/lib/plinius-ai/plinius-ai-assistant"' in pkgbuild
+    assert 'install -Dm755 plinius-ai-assistant -t "$pkgdir/usr/lib/plinius-ai"' in pkgbuild
     # Python isolated: PYTHONPATH (systemctl --user set-environment) and the user's site-packages would bring
     # code of another program into the one Chatty and Calls act for
     assert SCRIPT.read_text().splitlines()[0] == "#!/usr/bin/python3 -I"
@@ -711,7 +711,7 @@ def dialog(ai, cal, monkeypatch):
     monkeypatch.setattr(ai, "locked", lambda: False)
     monkeypatch.setattr(ai, "feedback", lambda e: None)
     monkeypatch.setattr(ai, "log", logged.append)
-    monkeypatch.setattr(ai, "speak", lambda text, lang, then=None: said.append((text, then)))
+    monkeypatch.setattr(ai, "speak", lambda text, lang, then=None, otherwise=None: said.append((text, then)))
     monkeypatch.setattr(ai, "llm", lambda *a, **k: pytest.fail("a follow-up never asks the model"))
     monkeypatch.setattr(ai, "prefs", lambda: dict(ai.PREFS))
     monkeypatch.setattr(ai, "duck", lambda: None)
@@ -1408,7 +1408,7 @@ def test_a_language_set_that_the_assistant_lacks_is_passed_over(ai):
 def test_another_system_language_is_answered_in_english(ai, dialog, monkeypatch, stage1, text):
     said, _rounds, logged = dialog
     spoken = []
-    monkeypatch.setattr(ai, "speak", lambda t, lang, then=None: (said.append((t, then)), spoken.append(lang)))
+    monkeypatch.setattr(ai, "speak", lambda t, lang, then=None, otherwise=None: (said.append((t, then)), spoken.append(lang)))
     ai.forget()
     monkeypatch.setattr(ai, "SYSLANG", "it")
     monkeypatch.setattr(ai, "llm", lambda *a, **k: stage1)
@@ -1422,7 +1422,7 @@ def test_another_system_language_is_answered_in_english(ai, dialog, monkeypatch,
 def test_thanks_and_emergencies_in_english_on_another_system_language(ai, dialog, calls, monkeypatch):
     said, _rounds, logged = dialog
     spoken = []
-    monkeypatch.setattr(ai, "speak", lambda t, lang, then=None: (said.append((t, then)), spoken.append(lang)))
+    monkeypatch.setattr(ai, "speak", lambda t, lang, then=None, otherwise=None: (said.append((t, then)), spoken.append(lang)))
     monkeypatch.setattr(ai, "SYSLANG", "it")
     assert ai.emergency_request("911") == ("911", "en")  # no word of a language the assistant speaks
     r = ai.Round()
@@ -1481,7 +1481,7 @@ def bus(ai, monkeypatch):
     monkeypatch.setattr(ai, "locked", lambda: False)
     monkeypatch.setattr(ai, "feedback", lambda e: None)
     monkeypatch.setattr(ai, "log", logged.append)
-    monkeypatch.setattr(ai, "speak", lambda text, lang, then=None: said.append(text))
+    monkeypatch.setattr(ai, "speak", lambda text, lang, then=None, otherwise=None: said.append(text))
     monkeypatch.setattr(ai, "prefs", lambda: dict(ai.PREFS))
     monkeypatch.setattr(ai, "default_source", lambda: "hal_input")  # no headset
     monkeypatch.setattr(ai, "hotwords", lambda language, access: [])  # their own tests below
@@ -1592,7 +1592,7 @@ def test_dictation_starts_in_the_language_set(ai, bus, monkeypatch, language, st
 
 def test_dictation_depends_on_the_second_try():
     pkgbuild = (PKG / "pocketarch-ai" / "PKGBUILD").read_text()
-    assert "'pocketarch-dictate>=0.5'" in pkgbuild and " pocketarch-dictate-canary " in pkgbuild
+    assert "'pocketarch-dictate>=0.6-6'" in pkgbuild and " pocketarch-dictate-canary " in pkgbuild
     # The tokenizer for the hotwords comes with the model
     assert "'pocketarch-dictate-models>=1-3'" in pkgbuild
 
@@ -1627,7 +1627,7 @@ def test_a_request_on_the_open_microphone_is_carried_out(ai, bus, monkeypatch):
 def test_a_question_back_listens_again(ai, bus, monkeypatch):
     session, _owned, _calls, _said, _logged = bus
     asked = []
-    monkeypatch.setattr(ai, "speak", lambda text, lang, then=None: asked.append(then))
+    monkeypatch.setattr(ai, "speak", lambda text, lang, then=None, otherwise=None: asked.append(then))
     monkeypatch.setattr(ai, "llm", lambda *a, **k: "call - casual de")
     monkeypatch.setattr(ai, "do_call", lambda *a: ai.Confirm("Daniel anrufen?", lambda: None))
     r = ai.CURRENT = ai.Round()
@@ -1813,7 +1813,10 @@ def test_chosen_voices_from_the_settings(ai, monkeypatch):
 def voice(ai, monkeypatch):
     session, calls = Session(), []
 
+    session.told = []
+
     def call(bus, name, path, iface, method, args=None, rtype=None, timeout=5000):
+        session.told.append((name, method))
         calls.append((method, args.unpack() if args is not None else None))
         if method == "Speak":
             return (7,)
@@ -1825,34 +1828,212 @@ def voice(ai, monkeypatch):
     return session, calls
 
 
-def finished(session, sub, uid):
+def finished(session, sub, uid, said=True, sender=SPEECH):
     *_, fire, data = session.subs[sub - 1]
-    return fire(None, ":1.5", "/org/plinius/Speech1", "org.plinius.Speech1", "Finished",
-                GLib.Variant("(ub)", (uid, True)), data)
+    return fire(None, sender, "/org/plinius/Speech1", "org.plinius.Speech1", "Finished",
+                GLib.Variant("(ub)", (uid, said)), data)
+
+
+def left_the_bus(session, sub, owner, new=""):
+    *_, fire, data = session.subs[sub - 1]
+    return fire(None, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "NameOwnerChanged",
+                GLib.Variant("(sss)", ("org.plinius.Speech1", owner, new)), data)
+
+
+def fire_all(ai):
+    """Every timer that may run out does: what would open a microphone by the clock opens it now."""
+    while ai.GLib.sources:
+        ai.GLib.fire(min(ai.GLib.sources))
+
+
+def pause_over(ai):
+    """The short pause after the last word."""
+    for sid in [sid for sid, src in ai.GLib.sources.items() if src[:2] == ("timeout", 250)]:
+        ai.GLib.fire(sid)
 
 
 def test_spoken_then_what_follows(ai, voice):
     session, calls = voice
     after = []
-    assert ai.speak("Zwei Termine.", "de", then=lambda: after.append(1)) is True
+    assert ai.speak("Zwei Termine.", "de", lambda: after.append(1), lambda: after.append("unsaid")) is True
     assert calls == [("Speak", ("Zwei Termine.", {"voice": "de_thorsten"}))] and ai.SPEAKING["id"] == 7
+    assert session.told == [(":1.5", "Speak")]  # to the process that was checked, not to whoever has the name by now
     finished(session, 1, 3)  # an earlier utterance, stopped: not this one
     assert session.unsubs == []
     finished(session, 1, 7)
     finished(session, 1, 7)
-    assert session.unsubs == [1] and after == []
-    (wait,) = [sid for sid, src in ai.GLib.sources.items() if src[1] == 250]
-    ai.GLib.fire(wait)
-    assert after == [1] and ai.SPEAKING is None
+    assert session.unsubs == [1, 2] and after == []
+    pause_over(ai)
+    assert after == [1] and ai.SPEAKING is None and ai.SAYING == [] and ai.GLib.sources == {}
 
 
-def test_speech_ends_by_the_fallback_without_a_voice(ai, voice):
+def test_a_language_without_a_chosen_voice(ai, voice):
+    session, calls = voice
+    assert ai.speak("Hello.", "en") is False  # the service takes its default voice
+    finished(session, 1, 7)
+    pause_over(ai)
+    assert calls == [("Speak", ("Hello.", {}))] and ai.SPEAKING is None
+
+
+# 60 digits are 60 characters and take half a minute; the clock says nothing about it
+DIGITS = "Dein Code: " + " ".join("4711 0815 9999 1234".split() * 4)
+
+
+def test_no_length_of_a_text_ends_the_speech(ai, voice):
     session, _calls = voice
-    assert ai.speak("Hello.", "en") is False
-    fallback = max(ai.GLib.of_kind("timeout"))
-    ai.GLib.fire(fallback)
-    ai.GLib.fire(max(ai.GLib.of_kind("timeout")))
-    assert ai.SPEAKING is None and session.unsubs == [1]
+    after = []
+    ai.speak(DIGITS, "de", lambda: after.append(1), lambda: after.append("unsaid"))
+    # All that runs is the watchdog, far beyond any speech, and it does not open the microphone either
+    ((kind, seconds, _hung, _args),) = ai.GLib.sources.values()
+    assert (kind, seconds) == ("seconds", 15 * 60)
+    fire_all(ai)
+    assert after == ["unsaid"]
+
+
+@pytest.mark.parametrize("how", ["not completed", "service gone", "service started anew"])
+def test_what_was_not_said_to_its_end(ai, voice, how):
+    """No voice, a player that failed, another program's Stop(0), a crash: then() does not run."""
+    session, calls = voice
+    after = []
+    ai.speak("Eine Mail von Anna.", "de", lambda: after.append(1), lambda: after.append("unsaid"))
+    left_the_bus(session, 2, "", ":1.66")  # somebody else's coming and going
+    left_the_bus(session, 2, ":1.66")
+    assert session.unsubs == []
+    if how == "not completed":
+        finished(session, 1, 7, said=False)
+    else:
+        left_the_bus(session, 2, SPEECH, ":1.70" if how.endswith("anew") else "")
+    assert session.unsubs == [1, 2]
+    fire_all(ai)
+    assert after == ["unsaid"] and ai.SPEAKING is None and [c[0] for c in calls] == ["Speak"]
+
+
+def test_speech_that_hangs_is_stopped(ai, voice, monkeypatch):
+    session, calls = voice
+    logged, after = [], []
+    monkeypatch.setattr(ai, "log", logged.append)
+    ai.speak("Eine Mail von Anna.", "de", lambda: after.append(1), lambda: after.append("unsaid"))
+    fire_all(ai)
+    assert calls[-1] == ("Stop", (7,)) and session.told[-1] == (":1.5", "Stop") and session.unsubs == [1, 2]
+    assert after == ["unsaid"] and logged == [{"speech": "hangs"}] and ai.SPEAKING is None
+
+
+def test_the_microphone_waits_for_a_timer_that_ran_out_meanwhile(ai, voice, monkeypatch):
+    """Two utterances: what follows the first would hear the second."""
+    session, _calls = voice
+    ids = iter((7, 8))
+    real = ai.call
+    monkeypatch.setattr(ai, "call", lambda *a, **k: real(*a, **k) and (next(ids),))
+    after = []
+    ai.speak("Ruf Anna an?", "de", lambda: after.append("microphone"))
+    ai.speak("Der Timer ist abgelaufen.", "de", lambda: after.append("timer"))
+    finished(session, 1, 7)
+    pause_over(ai)
+    assert after == [] and ai.SPEAKING["id"] == 8  # the button still finds something to stop
+    finished(session, 3, 8)
+    pause_over(ai)
+    assert after == ["timer", "microphone"] and ai.SPEAKING is None and ai.SAYING == []
+
+
+def test_the_button_stops_all_that_is_said(ai, voice, monkeypatch):
+    session, calls = voice
+    ids = iter((7, 8))
+    real = ai.call
+    monkeypatch.setattr(ai, "call", lambda *a, **k: real(*a, **k) and (next(ids),))
+    ai.speak("Ruf Anna an?", "de", lambda: pytest.fail("stopped"), lambda: pytest.fail("stopped"))
+    ai.speak("Der Timer ist abgelaufen.", "de")
+    assert ai.stop_speaking() is True
+    assert calls[-2:] == [("Stop", (7,)), ("Stop", (8,))] and session.unsubs == [1, 2, 3, 4]
+    fire_all(ai)
+    assert ai.SAYING == [] and ai.stop_speaking() is False
+
+
+# --- what follows an answer: every way out ends the request ---------------------------------------------------
+@pytest.fixture
+def real_speak(ai):
+    return ai.speak  # before bus puts its own in the place
+
+
+@pytest.fixture
+def talk(ai, real_speak, bus, voice, monkeypatch):
+    """The assistant with its own speak(): a request, what it says and the microphone after it. The rounds that
+    open are in rounds."""
+    session, _calls = voice
+    rounds, ended = [], []
+    real_round, real_end = ai.Round, ai.end_round
+    monkeypatch.setattr(ai, "speak", real_speak)
+    monkeypatch.setattr(ai, "Round", type("Round", (real_round,), {
+        "__init__": lambda self, *a, **k: (rounds.append(a[0] if a else "command"),
+                                           real_round.__init__(self, *a, **k))[1]}))
+    monkeypatch.setattr(ai, "end_round", lambda: ended.append(1) or real_end())
+    monkeypatch.setattr(ai, "llm", lambda *a, **k: "call - casual de")
+    return types.SimpleNamespace(session=session, rounds=rounds, ended=ended, logged=bus[4])
+
+
+def ask_aloud(ai, talk, reply, monkeypatch):
+    """A request with that reply, which is being said now; the number of the subscription to Finished."""
+    monkeypatch.setattr(ai, "do_call", lambda *a: reply)
+    r = ai.CURRENT = ai.Round()
+    heard(r, "Ruf Daniel an")
+    for sid in ai.GLib.of_kind("idle"):
+        ai.GLib.fire(sid)
+    assert talk.rounds == ["command"] and ai.SPEAKING is not None
+    return len(talk.session.subs) - 1
+
+
+@pytest.mark.parametrize("kind, opens", [("confirm", "confirm"), ("ask", "follow")])
+def test_the_microphone_opens_once_all_is_said(ai, talk, monkeypatch, kind, opens):
+    reply = ai.Confirm("Daniel anrufen?", lambda: None) if kind == "confirm" else ai.Ask("Wen meinst du?")
+    sub = ask_aloud(ai, talk, reply, monkeypatch)
+    finished(talk.session, sub, 7)
+    pause_over(ai)
+    assert talk.rounds == ["command", opens] and ai.CURRENT.kind == opens and ai.CURRENT.listening
+
+
+@pytest.mark.parametrize("kind", ["confirm", "ask"])
+@pytest.mark.parametrize("how", ["not completed", "service gone", "hangs"])
+def test_the_microphone_stays_closed_and_the_request_ends(ai, talk, monkeypatch, kind, how):
+    done = []
+    reply = ai.Confirm("Daniel anrufen?", lambda: done.append(1)) if kind == "confirm" else ai.Ask("Wen meinst du?")
+    sub = ask_aloud(ai, talk, reply, monkeypatch)
+    if how == "not completed":
+        finished(talk.session, sub, 7, said=False)
+    elif how == "service gone":
+        left_the_bus(talk.session, sub + 1, SPEECH)
+    else:
+        (hung,) = [sid for sid, src in ai.GLib.sources.items() if src[1] == ai.SPEECH_MAX]
+        ai.GLib.fire(hung)
+    pause_over(ai)
+    assert talk.rounds == ["command"] and talk.ended == [1] and ai.CURRENT is None and done == []
+    assert talk.session.states()[-1] == "idle" and {"result": "not said"} in talk.logged
+
+
+@pytest.mark.parametrize("kind", ["confirm", "ask"])
+def test_a_microphone_that_fails_after_the_question_ends_the_request(ai, talk, monkeypatch, kind):
+    reply = ai.Confirm("Daniel anrufen?", lambda: None) if kind == "confirm" else ai.Ask("Wen meinst du?")
+    sub = ask_aloud(ai, talk, reply, monkeypatch)
+    real = ai.call
+
+    def broken(bus, name, path, iface, method, *a, **k):
+        if iface == "org.plinius.Dictate1":
+            raise GLib.Error("no dictation")
+        return real(bus, name, path, iface, method, *a, **k)
+    monkeypatch.setattr(ai, "call", broken)
+    finished(talk.session, sub, 7)
+    pause_over(ai)
+    assert ai.CURRENT is None and talk.ended[-1:] == [1] and talk.session.states()[-1] == "idle"
+    assert talk.logged[-1]["result"] == "dictate failed"
+
+
+@pytest.mark.parametrize("otherwise", [False, True])
+def test_an_action_after_its_announcement(ai, talk, monkeypatch, otherwise):
+    """What the user asked for happens unsaid too, except for what they have to know of first."""
+    done = []
+    then = [lambda: done.append("done")] + ([lambda: done.append("not announced")] if otherwise else [])
+    sub = ask_aloud(ai, talk, ai.SpeakThen("Ich nehme auf.", *then), monkeypatch)
+    finished(talk.session, sub, 7, said=False)
+    pause_over(ai)
+    assert done == (["not announced"] if otherwise else ["done"]) and talk.rounds == ["command"]
 
 
 def test_the_button_stops_speech_and_what_follows(ai, voice):
@@ -1860,7 +2041,7 @@ def test_the_button_stops_speech_and_what_follows(ai, voice):
     after = []
     ai.speak("Daniel anrufen?", "de", then=lambda: after.append(1))
     assert ai.stop_speaking() is True
-    assert calls[-1] == ("Stop", (7,)) and session.unsubs == [1] and ai.SPEAKING is None
+    assert calls[-1] == ("Stop", (7,)) and session.unsubs == [1, 2] and ai.SPEAKING is None
     for sid in list(ai.GLib.sources):
         ai.GLib.fire(sid)
     assert after == [] and ai.stop_speaking() is False
@@ -1894,7 +2075,7 @@ def test_speech_that_cannot_start(ai, voice, monkeypatch):
     monkeypatch.setattr(ai, "call", gone)
     with pytest.raises(GLib.Error):
         ai.speak("Hallo.", "de", then=lambda: pytest.fail("never spoken"))
-    assert session.unsubs == [1] and ai.SPEAKING is None
+    assert session.unsubs == [1, 2] and ai.SPEAKING is None and ai.SAYING == []
 
 
 def test_interrupting_speech_alone(ai, voice, monkeypatch):
@@ -4086,6 +4267,83 @@ def test_plain_text_of_odd_mails(ai, parts, said):
     assert ai.plain_text(msg) == said
 
 
+@pytest.mark.parametrize("source, text", [
+    ("<p>Hallo&nbsp;<b>Anna</b>,</p><p>bis morgen &amp; tsch&uuml;ss</p>", "Hallo Anna , bis morgen & tschüss"),
+    ("<P>eins</P >zwei<BR>drei<br/>vier", "eins zwei drei vier"),
+    ("<html><head><style type='text/css'>p > a { color: red }</style><SCRIPT>if (a < b) x()</Script ></head>da", "da"),
+    ("eins<!-- <b>nicht</b> > --->zwei<!DOCTYPE html><?x y?>drei", "eins zwei drei"),
+    ("3 < 4 und 5<6, a <3", "3 < 4 und 5<6, a <3"),  # no tags
+    ("davor<script>x", "davor"), ("davor<!-- offen", "davor"), ("davor<a href='", "davor"), ("davor<", "davor<"),
+    ("<scripture>Buch</scripture><strong>fett</strong>", "Buch fett"),
+    ("&#" + "1" * 5000 + "; und &#65;", "\ufffd und A"),  # more digits than Python makes a number of
+    ("", ""),
+])
+def test_the_text_of_html(ai, source, text):
+    assert re.sub(r"\s+", " ", ai.html_text(source)).strip() == text
+
+
+def test_lines_of_html(ai):
+    # plain_text goes by lines: quoted ones and what follows the signature mark are left out
+    assert ai.html_text("eins<br>zwei</p>drei") == "eins\nzwei\ndrei"
+
+
+HOSTILE = {"script": "<script>", "style": "<style>x", "half of a tag": "<a ", "less than": "<", "slash": "</",
+           "comment": "<!--", "almost a comment": "<!-- --", "entity": "&", "number": "&#1", "br": "<br", "tags": "<a>",
+           "closed scripts": "<script></script>", "script in a tag": "<script <script>", "space": "<br" + " " * 50}
+
+
+@pytest.mark.parametrize("piece", HOSTILE.values(), ids=HOSTILE)
+def test_html_takes_time_by_its_size_alone(ai, piece):
+    """400 KB of it, as a mail of a stranger's may be, in a moment: a search that starts over for each "<script>" or
+    "<" takes hours on the phone's one thread that also listens to the button."""
+    import time as clock
+    source = piece * (400_000 // len(piece))
+    before = clock.process_time()
+    text = ai.html_text(source)
+    assert clock.process_time() - before < 2 and len(text) <= 2 * ai.TEXT_MAX
+
+
+@pytest.mark.parametrize("piece", ["Hallo<script>", "<", "<style>"])
+def test_a_strangers_mail_and_message_are_read_in_a_moment(ai, piece):
+    import email.message as em
+    import time as clock
+    source = piece * (200_000 // len(piece))
+    msg = em.EmailMessage()
+    msg.set_content(source, subtype="html")
+    before = clock.process_time()
+    ai.plain_text(msg)
+    ai.message_body(source, 3, "de")
+    assert clock.process_time() - before < 2
+
+
+def test_no_more_of_html_than_is_read_out(ai):
+    assert ai.html_text("x" * 100_000) == "x" * ai.TEXT_MAX
+    assert ai.html_text(" " * ai.HTML_MAX + "hinter allem").strip() == ""
+    text = ai.html_text("<p>wort</p>" * 40_000)
+    assert ai.TEXT_MAX <= len(text) <= 2 * ai.TEXT_MAX and text.startswith(" wort")
+    # The markup and the indentation of a newsletter do not count: its text is still found
+    assert ai.html_text(("<td>\n" + " " * 40 + "</td>") * 5000 + "Angebot").strip() == "Angebot"
+
+
+def test_every_strangers_html_goes_the_same_way(ai, monkeypatch, tmp_path):
+    """Mail, the texts of a chat, a new message read aloud."""
+    import email.message as em
+    hostile = "Hallo<script>" * 30_000
+    msg = em.EmailMessage()
+    msg.set_content(hostile, subtype="html")
+    db = tmp_path / "c.db"
+    sqlite3.connect(db).close()
+    monkeypatch.setattr(ai, "read_db", lambda *a: [(1, 1, hostile, kind) for kind in (3, 4)])
+    looked = []
+    real = ai.html_text
+    monkeypatch.setattr(ai, "html_text", lambda source: looked.append(len(source)) or real(source))
+    assert ai.plain_text(msg) == "Hallo"
+    assert ai.message_texts(1, "de", str(db)) == ["Hallo", "Hallo"]
+    assert ai.message_body(hostile, 3, "de") == ai.message_body(hostile, 4, "de") == "Hallo" and len(looked) == 5
+    # HTML-escaped text of a chat
+    assert ai.message_body("a &lt; b &#" + "9" * 5000 + ";", 2, "de") == "a < b \ufffd"
+
+
 def test_plain_text_with_a_broken_charset(ai):
     import email
     msg = email.message_from_bytes(b"Content-Type: text/plain; charset=nonsense-9\r\n\r\nhallo",
@@ -4328,7 +4586,7 @@ def aloud(ai, tmp_path, monkeypatch):
     monkeypatch.setattr(ai, "CHATTY_DB", str(path))
     monkeypatch.setattr(ai, "READ_ALOUD", {"last": None})
     said = []
-    monkeypatch.setattr(ai, "speak", lambda text, lang, then=None: said.append((text, lang)))
+    monkeypatch.setattr(ai, "speak", lambda text, lang, then=None, otherwise=None: said.append((text, lang)))
     monkeypatch.setattr(ai, "record", lambda kind, text="": None)
     monkeypatch.setattr(ai, "SYSLANG", "de")
     monkeypatch.setattr(ai, "CURRENT", None)
@@ -5216,7 +5474,7 @@ def translate(ai, monkeypatch):
             system.split(" in ")[1].split(".")[0], "?")
     monkeypatch.setattr(ai, "llm", llm)
     monkeypatch.setattr(ai, "voices", lambda: {"de": "thorsten", "pl": "gosia", "en": "amy"})
-    monkeypatch.setattr(ai, "speak", lambda text, lang, then=None: spoken.append((text, lang)))
+    monkeypatch.setattr(ai, "speak", lambda text, lang, then=None, otherwise=None: spoken.append((text, lang)))
     monkeypatch.setattr(ai, "record", lambda who, text: recorded.append((who, text)))
 
     def ask(text, f=False, lang="de"):
@@ -5387,19 +5645,143 @@ class OwnerBus:
         return GLib.Variant("(s)" if method == "GetNameOwner" else "(u)", (table[arg],))
 
 
-def test_signals_only_from_the_owner_of_the_name(ai, monkeypatch):
-    bus = OwnerBus({"org.plinius.Dictate1": ":1.30"})
-    monkeypatch.setattr(ai, "SESSION", bus)
+PROGRAMS = {"org.plinius.Dictate1": "/usr/lib/plinius-dictate/plinius-dictated",
+            "org.plinius.Speech1": "/usr/lib/plinius-speech/plinius-speechd"}
+LABELS = {"org.plinius.Dictate1": b"plinius.dictated (enforce)\0", "org.plinius.Speech1": b"plinius.speechd (enforce)\0"}
+
+
+@pytest.fixture
+def strangers(ai, monkeypatch):
+    """The session bus with processes in /proc: add(pid, label) is one more, with the name :1.<pid>."""
     ai.OWNERS.clear()
-    assert ai.from_owner("org.plinius.Dictate1", ":1.30") is True
-    assert ai.from_owner("org.plinius.Dictate1", ":1.30") is True and len(bus.asked) == 1  # kept
-    # Another program on the bus: refused, the owner asked again (it may have been started anew)
-    assert ai.from_owner("org.plinius.Dictate1", ":1.66") is False and len(bus.asked) == 2
-    bus.owners["org.plinius.Dictate1"] = ":1.31"  # started anew
-    assert ai.from_owner("org.plinius.Dictate1", ":1.31") is True
-    assert ai.from_owner("org.plinius.Dictate1", None) is False
-    assert ai.from_owner("org.plinius.Speech1", ":1.31") is False  # nobody owns it
-    assert ai.OWNERS["org.plinius.Speech1"] is None
+    bus, exes = OwnerBus({}), {}
+    monkeypatch.setattr(ai, "SESSION", bus)
+
+    def add(pid, label, *, uid_map=None, status="NoNewPrivs:\t0\nSeccomp:\t0\n", exe=None, lsm="yama,apparmor\n"):
+        bus.pids[f":1.{pid}"] = pid
+        if label is not None:
+            bus.labels[f":1.{pid}"] = label
+        if exe:
+            exes[pid] = exe
+        proc_of(ai, monkeypatch, {p: APP_SLICE + "x.service" for p in bus.pids.values()}, exes,
+                {pid: uid_map} if uid_map is not None else None, lsm=lsm, status={pid: status})
+        return f":1.{pid}"
+    bus.add = add
+    return bus
+
+
+@pytest.mark.parametrize("name", PROGRAMS)
+def test_signals_only_from_the_phones_own_service(ai, strangers, name):
+    own = strangers.owners[name] = strangers.add(30, LABELS[name])
+    assert ai.from_owner(name, own) is True
+    asked = len(strangers.asked)
+    assert ai.from_owner(name, own) is True and len(strangers.asked) == asked  # kept
+    other = strangers.add(66, b"unconfined\0")
+    assert ai.from_owner(name, other) is False and ai.OWNERS[name] == own  # not the owner of the name
+    strangers.owners[name] = other
+    assert ai.from_owner(name, other) is False  # who took the name while the service was away
+    again = strangers.owners[name] = strangers.add(31, LABELS[name])  # the service, started anew
+    assert ai.from_owner(name, again) is True and ai.OWNERS[name] == again
+    # The other services' label, and the label without the name
+    assert ai.from_owner(next(n for n in PROGRAMS if n != name), again) is False
+    assert ai.from_owner(name, None) is False
+
+
+@pytest.mark.parametrize("name", PROGRAMS)
+@pytest.mark.parametrize("what", [
+    dict(label=b"unconfined\0"), dict(label=None), dict(label=b"plinius.ai (enforce)\0"),
+    dict(label="complain"),                                         # a profile that only logs keeps no code out
+    dict(uid_map="         0       1000          1\n"),             # its own file mounted over the program
+    # Its starter answers its system calls (seccomp's user notification), or could
+    dict(status="NoNewPrivs:\t1\nSeccomp:\t0\n"), dict(status="NoNewPrivs:\t0\nSeccomp:\t2\n"),
+    dict(status="Name:\tx\n"), dict(status=None),
+])
+def test_a_stranger_with_the_name_is_told_nothing(ai, strangers, name, what):
+    what = dict(what)
+    label = what.pop("label", LABELS[name])
+    if label == "complain":
+        label = LABELS[name].replace(b"enforce", b"complain")
+    # The program file is no proof: LD_PRELOAD puts any code into it
+    strangers.owners[name] = strangers.add(66, label, exe=PROGRAMS[name], **what)
+    with pytest.raises(GLib.Error, match="not the phone's own service"):
+        ai.service(name, "Speak")
+    assert name not in ai.OWNERS and ai.from_owner(name, ":1.66") is False
+    assert {method for method, _ in strangers.asked} <= {"GetNameOwner", "GetConnectionCredentials",
+                                                         "GetConnectionUnixProcessID"}
+
+
+@pytest.mark.parametrize("name", PROGRAMS)
+def test_the_services_on_a_kernel_without_apparmor(ai, strangers, name):
+    strangers.owners[name] = strangers.add(30, None, exe=PROGRAMS[name], lsm="yama\n")
+    assert ai.service_owner(name) == ":1.30"
+    strangers.owners[name] = strangers.add(66, None, exe="/usr/bin/python3", lsm="yama\n")
+    with pytest.raises(GLib.Error):
+        ai.service_owner(name)
+
+
+def test_a_service_is_started_checked_and_started_anew(ai, strangers, monkeypatch):
+    """It leaves the bus when nobody needs it: the next call starts it again, and checks it again."""
+    told, starts = [], iter(((30, True), (31, True), (66, False)))
+    real = ai.call
+
+    def call(bus, name, path, iface, method, args=None, *a, **k):
+        if method == "StartServiceByName":
+            pid, own = next(starts)
+            assert args.unpack() == ("org.plinius.Speech1", 0)
+            strangers.owners["org.plinius.Speech1"] = strangers.add(pid, LABELS["org.plinius.Speech1"] if own else None)
+        elif name.startswith(":"):
+            told.append((name, path, iface, method))
+            if name not in strangers.owners.values():
+                raise GLib.Error.new_literal(Gio.DBusError.quark(), "gone", Gio.DBusError.SERVICE_UNKNOWN)
+        else:
+            return real(bus, name, path, iface, method, args, *a, **k)
+    monkeypatch.setattr(ai, "call", call)
+    speech = ("/org/plinius/Speech1", "org.plinius.Speech1")
+    ai.service(ai.SPEECH, "Prepare")
+    ai.service(ai.SPEECH, "Speak")
+    assert told == [(":1.30", *speech, "Prepare"), (":1.30", *speech, "Speak")]
+    strangers.owners.clear()
+    ai.service(ai.SPEECH, "Speak")
+    assert told[2:] == [(":1.30", *speech, "Speak"), (":1.31", *speech, "Speak")]
+    strangers.owners.clear()  # and now another program is quicker
+    with pytest.raises(GLib.Error):
+        ai.service(ai.SPEECH, "Speak")
+    assert told[4:] == [(":1.31", *speech, "Speak")] and ai.OWNERS == {}
+
+
+def test_an_error_of_the_service_is_no_reason_to_start_it_anew(ai, monkeypatch):
+    told = []
+
+    def call(bus, name, *a, **k):
+        told.append(name)
+        raise GLib.Error.new_literal(Gio.DBusError.quark(), "busy", Gio.DBusError.FAILED)
+    monkeypatch.setattr(ai, "call", call)
+    with pytest.raises(GLib.Error, match="busy"):
+        ai.service(ai.DICTATE, "Start")
+    assert told == [DICTATE]
+
+
+def test_a_service_that_starts_and_takes_no_name(ai, monkeypatch):
+    monkeypatch.setattr(ai, "call", lambda *a, **k: None)
+    monkeypatch.setattr(ai, "name_owner", lambda name: None)
+    ai.OWNERS.clear()
+    with pytest.raises(GLib.Error):
+        ai.service(ai.DICTATE, "Start")
+
+
+def test_the_kernel_tells_who_can_be_steered(monkeypatch, tmp_path):
+    ai = load(monkeypatch, tmp_path)
+    p = subprocess.Popen(["setpriv", "--no-new-privs", "sh", "-c", "echo; exec sleep 60"], stdout=subprocess.PIPE)
+    try:
+        p.stdout.readline()
+        assert ai.steered(p.pid) is True
+    finally:
+        p.kill()
+        p.wait()
+        p.stdout.close()
+    assert ai.steered(p.pid) is True  # gone
+    if "NoNewPrivs:\t0" in (state := open("/proc/self/status").read()) and "Seccomp:\t0" in state:
+        assert ai.steered("self") is False
 
 
 def test_a_yes_from_another_program_is_not_heard(ai, bus, monkeypatch):
@@ -5416,29 +5798,33 @@ def test_a_yes_from_another_program_is_not_heard(ai, bus, monkeypatch):
     assert done == [1]
 
 
-def test_speech_finished_only_from_plinius_speech(ai, voice, monkeypatch):
+def test_speech_finished_only_from_plinius_speech(ai, voice):
     session, _calls = voice
-    monkeypatch.setattr(ai, "name_owner", lambda name: SPEECH)
     after = []
     ai.speak("Zwei Termine.", "de", then=lambda: after.append(1))
-    *_, fire, data = session.subs[0]
-    fire(None, ":1.66", "/org/plinius/Speech1", "org.plinius.Speech1", "Finished", GLib.Variant("(ub)", (7, True)), data)
+    finished(session, 1, 7, sender=":1.66")
     assert session.unsubs == [] and ai.SPEAKING is not None
     finished(session, 1, 7)
-    assert session.unsubs == [1]
+    assert session.unsubs == [1, 2]
 
 
-def proc_of(ai, monkeypatch, cgroups, exes):
-    """/proc/<pid>/cgroup and /proc/<pid>/exe as the assistant reads them."""
-    real_open = open
+SYSTEM_IDS = "         0          0 4294967295\n"  # uid_map of a process in the system's user namespace
 
-    def fake_open(path, *a, **k):
-        m = re.fullmatch(r"/proc/(\d+)/cgroup", str(path))
-        if not m:
-            return real_open(path, *a, **k)
-        if int(m[1]) not in cgroups:
+
+def proc_of(ai, monkeypatch, cgroups, exes, maps=None, lsm="landlock,yama,apparmor,bpf\n", status=None):
+    """/proc/<pid>/cgroup, exe, uid_map and status and the kernel's security modules as the assistant reads them.
+    A process of cgroups has the system's ids unless maps says otherwise (None: unreadable) and neither
+    no_new_privs nor a seccomp filter unless status does."""
+    files = {f"/proc/{pid}/cgroup": f"0::{path}\n" for pid, path in cgroups.items()}
+    files |= {f"/proc/{pid}/uid_map": text for pid, text in ({p: SYSTEM_IDS for p in cgroups} | (maps or {})).items()}
+    files |= {f"/proc/{pid}/status": text for pid, text in
+              ({p: "NoNewPrivs:\t0\nSeccomp:\t0\n" for p in cgroups} | (status or {})).items()}
+    files[ai.LSM_FILE] = lsm
+
+    def fake_open(path, *a):
+        if files.get(path) is None:
             raise FileNotFoundError(path)
-        return io.StringIO(f"0::{cgroups[int(m[1])]}\n")
+        return io.StringIO(files[path])
 
     def readlink(path):
         pid = int(path.split("/")[2])
@@ -5449,57 +5835,92 @@ def proc_of(ai, monkeypatch, cgroups, exes):
     monkeypatch.setattr(ai, "os", Proxy(os, readlink=readlink))
 
 
-APP_SLICE = "/user.slice/user-1000.slice/user@1000.service/app.slice/"
+USER = "/user.slice/user-1000.slice/user@1000.service/"
+APP_SLICE = USER + "app.slice/"
 
 
-def test_press_only_from_the_button_or_the_phone(ai, monkeypatch):
-    monkeypatch.setattr(ai, "SESSION", OwnerBus({}, {":1.20": 20, ":1.21": 21, ":1.22": 22, ":1.23": 23, ":1.24": 24}))
-    proc_of(ai, monkeypatch, {20: APP_SLICE + "app-plinius\\x2dassist@autostart.service", 21: APP_SLICE + "app-gnome-org.example.Spy-9.scope",
-                              22: "/user.slice/user-1000.slice/session-2.scope", 24: APP_SLICE + "app-x.scope"},
-            {20: "/usr/bin/plinius-assist (deleted)", 21: "/usr/bin/python3", 22: "/usr/bin/bash"})
+@pytest.mark.parametrize("label, ok", [
+    (b"plinius.assist (enforce)\0", True),               # the button
+    (b"plinius.ai-conversations (enforce)\0", True),     # the Assistant app's microphone button
+    (b"plinius.assist (enforce)", True),                 # a bus that hands on SO_PEERSEC as it is
+    # A profile that only logs keeps nobody's code out
+    (b"plinius.assist (complain)\0", False), (b"plinius.ai-conversations (complain)\0", False),
+    (b"plinius.assist\n", False),
+    (b"plinius.assist2 (enforce)\0", False), (b"plinius.ai-conversations//&other (enforce)\0", False),
+    (b"plinius.wireplumber (enforce)\0", False), (b"unconfined\0", False), (None, False),
+])
+def test_press_only_by_the_label_of_the_button_or_the_app(ai, monkeypatch, label, ok):
+    """The program file and the cgroup are whatever a program of the account wants: plinius-assist started with
+    LD_PRELOAD, a unit of any name and slice, a write to cgroup.procs."""
+    places = {40: APP_SLICE + "app-plinius\\x2dassist@autostart.service", 41: USER + "session.slice/run-u12.service",
+              42: USER + "session.slice/mobi.phosh.Shell.service", 43: "/user.slice/user-1000.slice/session-2.scope"}
+    names = {f":1.{pid}": pid for pid in places}
+    monkeypatch.setattr(ai, "SESSION", OwnerBus({}, names, {n: label for n in names} if label is not None else {}))
+    proc_of(ai, monkeypatch, places, {pid: "/usr/bin/plinius-assist" for pid in places})
+    assert [ai.from_button(name) for name in names] == [ok] * 4
+    assert ai.from_button(":1.99") is False and ai.from_button(None) is False  # not on the bus
+
+
+@pytest.mark.parametrize("uid_map", ["         0       1000          1\n", "0 1000 1\n1 100000 65536\n", "", None])
+def test_no_label_from_a_user_namespace_of_ones_own(ai, monkeypatch, uid_map):
+    """There a program can mount its own file over plinius-assist and gets its label."""
+    monkeypatch.setattr(ai, "SESSION", OwnerBus({}, {":1.40": 40}, {":1.40": b"plinius.assist (enforce)\0"}))
+    proc_of(ai, monkeypatch, {40: APP_SLICE + "app-x.scope"}, {40: "/usr/bin/plinius-assist"}, {40: uid_map})
+    assert ai.peer_profile(":1.40") is None and ai.from_button(":1.40") is False
+
+
+def test_the_kernel_tells_a_user_namespace_of_ones_own(monkeypatch, tmp_path):
+    ai = load(monkeypatch, tmp_path)
+    if ai.own_user_namespace("self"):
+        pytest.skip("the tests run in a user namespace")
+    p = subprocess.Popen(["unshare", "-Ur", "sh", "-c", "echo; exec sleep 60"], stdout=subprocess.PIPE,
+                         stderr=subprocess.DEVNULL)
+    try:
+        if not p.stdout.readline():
+            pytest.skip("no user namespaces here")
+        assert ai.own_user_namespace(p.pid) is True
+    finally:
+        p.kill()
+        p.wait()
+        p.stdout.close()
+    assert ai.own_user_namespace(p.pid) is True  # gone
+
+
+@pytest.mark.parametrize("lsm", ["capability,yama,bpf\n", None])
+def test_press_on_a_kernel_without_apparmor(ai, monkeypatch, lsm):
+    monkeypatch.setattr(ai, "SESSION", OwnerBus({}, {":1.20": 20, ":1.21": 21, ":1.22": 22, ":1.23": 23}))
+    proc_of(ai, monkeypatch, {20: APP_SLICE + "app-plinius\\x2dassist@autostart.service", 21: APP_SLICE + "app-x.scope",
+                              22: USER + "session.slice/x.service"},
+            {20: "/usr/bin/plinius-assist (deleted)", 21: "/usr/bin/python3"}, lsm=lsm)
     assert ai.from_button(":1.20") is True     # the button, updated while it runs
-    assert ai.from_button(":1.21") is False    # an app
-    assert ai.from_button(":1.22") is True     # a login shell: outside the apps
+    assert ai.from_button(":1.21") is False    # another program
+    assert ai.from_button(":1.22") is False    # one that cannot be read, whatever its slice
     assert ai.from_button(":1.23") is False    # its process has gone
-    assert ai.from_button(":1.24") is False    # an app whose program cannot be read
-    assert ai.from_button(":1.99") is False    # not on the bus
-    assert ai.from_button(None) is False
-
-
-def test_press_from_the_assistant_app_by_its_label(ai, monkeypatch):
-    labels = {":1.40": b"plinius.ai-conversations (enforce)\0", ":1.41": b"plinius.ai-conversations (complain)\0",
-              ":1.42": b"plinius.ai-conversations\n", ":1.43": b"plinius.ai-conversations2 (enforce)\0",
-              ":1.44": b"plinius.ai-conversations//&other (enforce)\0", ":1.45": b"unconfined\0"}
-    pids = {name: 40 for name in labels} | {":1.46": 40}
-    monkeypatch.setattr(ai, "SESSION", OwnerBus({}, pids, labels))
-    proc_of(ai, monkeypatch, {40: APP_SLICE + "app-gnome-org.plinius.Assistant-7.scope"}, {40: "/usr/bin/python3.14"})
-    assert ai.from_button(":1.40") is True     # the Assistant app
-    assert ai.from_button(":1.41") is True     # the profile counts, not its mode
-    assert ai.from_button(":1.42") is True     # a label without mode
-    assert ai.from_button(":1.43") is False    # another profile
-    assert ai.from_button(":1.44") is False    # a stack is not the profile itself
-    assert ai.from_button(":1.45") is False    # an app without a profile
-    assert ai.from_button(":1.46") is False    # no label at all (AppArmor off)
-    assert ai.peer_profile(":1.99") is None    # not on the bus
 
 
 def test_headset_press_only_from_wireplumber(monkeypatch, tmp_path):
-    ai = load(monkeypatch, tmp_path)  # without the fixture's stand-in for from_unit
+    ai = load(monkeypatch, tmp_path)  # without the fixture's stand-in for from_handsfree
     me = os.getuid()
-    monkeypatch.setattr(ai, "SESSION", OwnerBus({}, {":1.7": 7, ":1.8": 8, ":1.9": 9}))
-    proc_of(ai, monkeypatch, {7: f"/user.slice/user-{me}.slice/user@{me}.service/session.slice/wireplumber.service",
-                              8: f"/user.slice/user-{me}.slice/user@{me}.service/app.slice/app-x.scope",
-                              9: "/system.slice/wireplumber.service"}, {})
-    assert ai.from_unit(":1.7", ai.HANDSFREE_UNITS) is True
-    assert ai.from_unit(":1.8", ai.HANDSFREE_UNITS) is False
-    assert ai.from_unit(":1.9", ai.HANDSFREE_UNITS) is False  # not this account's
-    assert ai.from_unit(None, ai.HANDSFREE_UNITS) is False
+    unit = f"/user.slice/user-{me}.slice/user@{me}.service/session.slice/wireplumber.service"
+    names = {":1.7": 7, ":1.8": 8, ":1.9": 9}
+    monkeypatch.setattr(ai, "SESSION", OwnerBus({}, names, {
+        ":1.7": b"plinius.wireplumber (enforce)\0", ":1.8": b"unconfined\0", ":1.9": b"plinius.assist (enforce)\0"}))
+    proc_of(ai, monkeypatch, {7: unit, 8: unit, 9: unit}, {})
+    assert ai.from_handsfree(":1.7") is True
+    assert ai.from_handsfree(":1.8") is False  # in WirePlumber's unit, where any program can put itself
+    assert ai.from_handsfree(":1.9") is False
+    assert ai.from_handsfree(None) is False
     started = []
     monkeypatch.setattr(ai, "start_round", lambda **k: started.append(k))
     monkeypatch.setattr(ai, "log", lambda e: None)
     ai.on_voice_recognition(None, ":1.8", "/org/plinius/HandsFree1", "org.plinius.HandsFree1", "VoiceRecognition",
                             GLib.Variant("(sb)", ("00:11:22:33:44:55", True)), None)
     assert started == []
+    # A kernel without AppArmor: the unit has to do
+    monkeypatch.setattr(ai, "SESSION", OwnerBus({}, names))
+    proc_of(ai, monkeypatch, {7: unit, 8: f"/user.slice/user-{me}.slice/user@{me}.service/app.slice/app-x.scope",
+                              9: "/system.slice/wireplumber.service"}, {}, lsm="yama\n")
+    assert [ai.from_handsfree(n) for n in names] == [True, False, False]  # :1.9 is not this account's
 
 
 @pytest.mark.parametrize("text, yes", [

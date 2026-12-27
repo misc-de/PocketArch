@@ -63,6 +63,11 @@ fetch)
 	mkdir -p "$local_dir"
 	files=$(on_phone "cd $remote_dir 2>/dev/null && ls *.txt 2>/dev/null || true")
 	[ -n "$files" ] || die "no log on the phone"
+	# The phone names the files written here: all as its logger names them (%Y%m%d-%H%M%S), before
+	# the first is copied or removed
+	for f in $files; do
+		[[ $f =~ ^[0-9]{8}-[0-9]{6}\.txt$ ]] || die "odd file name on the phone: $f"
+	done
 	for f in $files; do
 		on_phone "cat $remote_dir/$f" > "$local_dir/$f"
 		remote_sum=$(on_phone "sha256sum < $remote_dir/$f" | cut -d' ' -f1)

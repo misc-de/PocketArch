@@ -17,7 +17,7 @@ import time
 
 import pytest
 
-from dhw_harness import PKG, build_harness, kv, run, sandboxed_source
+from dhw_harness import OWN_ENVIRONMENT, PKG, build_harness, kv, run, sandboxed_source
 
 SRC = PKG / "pocketarch-dictate" / "plinius-dictated.c"
 
@@ -43,6 +43,10 @@ static gboolean fake_emit_signal(GDBusConnection *c, const char *dest, const cha
 	return TRUE;
 }
 #define g_dbus_connection_emit_signal fake_emit_signal
+/* The service's own environment has its own tests (test_dhw_own_environment.py): here the stand-ins
+ * take their orders from the environment */
+#include "plinius-own-environment.h"
+#define own_environment(argv) ((void)(argv))
 #define main real_main
 #include "plinius-dictated.c"
 #undef main
@@ -238,7 +242,8 @@ int main(int argc, char **argv)
 def dictate_built(tmp_path_factory):
     d = tmp_path_factory.mktemp("dictate")
     sandboxed_source(SRC, d, [("/usr/share/plinius-dictate", d / "data"),
-                              ('"/run/plinius-appaccess"', f'"{d}/appaccess"'), ('"/proc"', f'"{d}/proc"')])
+                              ('"/sys/kernel/security/lsm"', f'"{d}/lsm"'), ('"/proc"', f'"{d}/proc"'),
+                              ('"/usr/bin/pw-record"', f'"{d}/bin/pw-record"')], allow=OWN_ENVIRONMENT)
     exe = build_harness(d, "dictate", HARNESS, pkgs=("gio-unix-2.0", "json-glib-1.0"))
     return d, exe
 
@@ -740,7 +745,7 @@ def test_utterances_go_through_the_corrections(dictate, llm):
 # ---- The service as it runs: main(), Start/Stop over a scripted bus, pw-record, the settings ----
 #
 # fakes/dhw_scripted_gdbus.h is the session bus; the main loop runs the script after the
-# arguments. pw-record is a stub on PATH that logs its arguments, writes float samples and waits
+# arguments. pw-record is a stub in its place that logs its arguments, writes float samples and waits
 # for SIGTERM (or ends at once); the settings come from the package's schema, compiled into tmp,
 # with the keyfile backend in tmp.
 
@@ -822,6 +827,19 @@ static void wrap_send_signal(GSubprocess *p, gint sig)
 static void script_loop(GMainLoop *loop);
 #define g_main_loop_run script_loop
 
+/* No descriptor left for the recorder's socket */
+#include <errno.h>
+#include <sys/socket.h>
+static gboolean no_socket;
+static int wrap_socketpair(int domain, int type, int protocol, int ends[2])
+{
+	if (!no_socket)
+		return socketpair(domain, type, protocol, ends);
+	errno = EMFILE;
+	return -1;
+}
+#define socketpair wrap_socketpair
+
 /* The bus's GetConnectionCredentials, scripted as the other calls; ProcessFD is the pidfd chosen
  * with "pidfd:" (a running process or one that has ended) */
 static int fake_pidfd = -1;
@@ -839,6 +857,10 @@ static GVariant *fake_call_fds(GDBusConnection *bus, const char *dest, const cha
 }
 #define g_dbus_connection_call_with_unix_fd_list_sync fake_call_fds
 
+/* The service's own environment has its own tests (test_dhw_own_environment.py): here the stand-ins
+ * take their orders from the environment */
+#include "plinius-own-environment.h"
+#define own_environment(argv) ((void)(argv))
 #define main real_main
 #include "plinius-dictated.c"
 #undef main
@@ -950,6 +972,8 @@ static void command(const char *a)
 		sg.no_bus = TRUE;
 	} else if (!strcmp(w[0], "lose-name")) {
 		g_idle_add(lose_name, NULL);
+	} else if (!strcmp(w[0], "no-socket")) {
+		no_socket = TRUE;
 	} else if (!strcmp(w[0], "read-error")) {
 		read_error = 1;
 	} else if (!strcmp(w[0], "wait-exit")) {
@@ -996,8 +1020,9 @@ int main(int argc, char **argv)
 
 	g_setenv("FAKE_PW_PARENT", pid, TRUE);
 	sg_init();
-	/* Every caller is process 100 unless the script says otherwise */
-	sg_reply("GetConnectionCredentials", "({'ProcessID': <uint32 100>},)");
+	/* Every caller is process 100, the keyboard, unless the script says otherwise */
+	sg_reply("GetConnectionCredentials",
+		 "({'ProcessID': <uint32 100>, 'LinuxSecurityLabel': <b'plinius.stevia (enforce)'>},)");
 	script = argv + 1;
 	while (*script && strcmp(*script, "start")) {
 		command(*script);
@@ -1062,10 +1087,10 @@ leave()
 def service_built(tmp_path_factory):
     import shutil
     import subprocess
-    import sys
     d = tmp_path_factory.mktemp("dictate-service")
     sandboxed_source(SRC, d, [("/usr/share/plinius-dictate", d / "data"),
-                              ('"/run/plinius-appaccess"', f'"{d}/appaccess"'), ('"/proc"', f'"{d}/proc"')])
+                              ('"/sys/kernel/security/lsm"', f'"{d}/lsm"'), ('"/proc"', f'"{d}/proc"'),
+                              ('"/usr/bin/pw-record"', f'"{d}/bin/pw-record"')], allow=OWN_ENVIRONMENT)
     exe = build_harness(d, "dictate_service", SERVICE, pkgs=("gio-unix-2.0", "json-glib-1.0"))
     if shutil.which("glib-compile-schemas") is None:
         pytest.skip("no glib-compile-schemas")
@@ -1074,20 +1099,19 @@ def service_built(tmp_path_factory):
     subprocess.run(["glib-compile-schemas", str(d / "schemas")], check=True)
     (d / "no-schemas").mkdir()
     (d / "bin").mkdir()
-    (d / "bin/pw-record").write_text(PW_RECORD.format(python=sys.executable))
-    (d / "bin/pw-record").chmod(0o755)
     return d, exe
 
 
 @pytest.fixture
 def service(service_built):
     import shutil
+    import sys
     d, exe = service_built
-    for sub in ("data", "config", "proc", "appaccess", "run"):
+    for sub in ("data", "config", "proc", "run"):
         shutil.rmtree(d / sub, ignore_errors=True)
-    # The callers: process 100 is the keyboard, a user service outside app.slice
+    # The callers: process 100 is the keyboard
     proc(d, 100, KEYBOARD)
-    (d / "appaccess").mkdir()
+    (d / "lsm").write_text("capability,landlock,yama,apparmor,bpf\n")
     (d / "data/parakeet-tdt-0.6b-v3-int8").mkdir(parents=True)
     (d / "data/parakeet-tdt-0.6b-v3-int8/encoder.int8.onnx").write_text("")
     (d / "data/silero_vad_v5.onnx").write_text("")
@@ -1099,31 +1123,32 @@ def service(service_built):
 
     def binary(*args, settings="enabled=true", schema=True, samples=0, mode="stay", path=True, zeros=0,
                no_link=False, **kw):
+        (d / "bin/pw-record").unlink(missing_ok=True)
+        if path:
+            (d / "bin/pw-record").write_text(PW_RECORD.format(python=sys.executable))
+            (d / "bin/pw-record").chmod(0o755)
         (d / "config/glib-2.0/settings/keyfile").write_text(f"[org/plinius/dictate]\n{settings}\n")
         env = dict(os.environ, GSETTINGS_SCHEMA_DIR=str(d / ("schemas" if schema else "no-schemas")),
                    XDG_DATA_DIRS=str(d / "no-schemas"), GSETTINGS_BACKEND="keyfile",
                    XDG_CONFIG_HOME=str(d / "config"), FAKE_PW_LOG=str(d / "pw.log"),
                    FAKE_PW_SAMPLES=str(samples), FAKE_PW_MODE=mode, FAKE_PW_ZEROS=str(zeros),
-                   FAKE_PW_NO_LINK="1" if no_link else "", XDG_RUNTIME_DIR=str(d / "run"),
-                   PATH=str(d / "bin") if path else str(d / "no-schemas"))
+                   FAKE_PW_NO_LINK="1" if no_link else "", XDG_RUNTIME_DIR=str(d / "run"))
         return run(exe, *args, env=env, **kw)
     return d, binary
 
 
 KEYBOARD = "/user.slice/user-1000.slice/user@1000.service/session.slice/mobi.phosh.OSK.service"
 APPS = "/user.slice/user-1000.slice/user@1000.service/app.slice"
+# uid_map of a process in the system's user namespace
+SYSTEM_IDS = "         0          0 4294967295\n"
 
 
-def proc(d, pid, cgroup):
-    (d / "proc" / str(pid)).mkdir(parents=True, exist_ok=True)
-    (d / "proc" / str(pid) / "cgroup").write_text(f"0::{cgroup}\n" if cgroup else "")
-
-
-def verdicts(d, cgroups, raw=None):
-    """plinius-appaccessd's file of the microphone's verdicts for this account."""
-    import json
-    text = raw if raw is not None else json.dumps({"default": "ask", "apps": {}, "cgroups": cgroups})
-    (d / "appaccess" / f"microphone-{os.getuid()}.conf").write_text(text)
+def proc(d, pid, cgroup, uid_map=SYSTEM_IDS):
+    p = d / "proc" / str(pid)
+    p.mkdir(parents=True, exist_ok=True)
+    (p / "cgroup").write_text(f"0::{cgroup}\n" if cgroup else "")
+    if uid_map is not None:
+        (p / "uid_map").write_text(uid_map)
 
 
 def states(out):
@@ -1347,6 +1372,15 @@ def test_service_without_pw_record(service):
     assert s["client"] == "-" and s["watches"] == "0" and s["exit"] == "1"
 
 
+def test_service_without_a_socket_for_the_samples(service):
+    d, binary = service
+    r = binary("start", "no-socket", "Start::1.42", "state")
+    assert "reply Start error org.plinius.Dictate1.Error.Microphone: socketpair: " in r.stdout
+    s = states(r.stdout)[-1]
+    assert s["client"] == "-" and s["recording"] == "0" and s["exit"] == "1"
+    assert pw_log(d) == []
+
+
 def test_service_second_caller_takes_over(service):
     d, binary = service
     r = binary("start", "Start::1.42", "wait-read:10", "Start::1.43", "state", "wait-read:20", samples=10)
@@ -1363,97 +1397,110 @@ def test_service_second_caller_takes_over(service):
 
 NOTES = APPS + "/app-gnome-org.example.Notes-1234.scope"
 ASSISTANT = APPS + "/plinius-ai-assistant.service"
+STEVIA, AI = "plinius.stevia (enforce)", "plinius.ai (enforce)"
 
 
-def app_caller(d, sender, pid, cgroup):
-    """A caller of process @pid in @cgroup: the script's creds command for it."""
-    proc(d, pid, cgroup)
-    return f"creds:{{'ProcessID': <uint32 {pid}>}}|{sender}"
+def caller(d, sender, pid, label, cgroup=NOTES, uid_map=SYSTEM_IDS, more=""):
+    """A caller of process @pid with the AppArmor label @label (None: the bus tells none)."""
+    proc(d, pid, cgroup, uid_map)
+    told = f", 'LinuxSecurityLabel': <b'{label}'>" if label is not None else ""
+    return f"creds:{{'ProcessID': <uint32 {pid}>{told}{more}}}|{sender}"
 
 
-def test_service_app_with_the_microphone_dictates(service):
+def refused(r, sender=":1.50"):
+    assert "reply Start error org.plinius.Dictate1.Error.NotAllowed: " \
+        "Only the keyboard and the voice assistant may dictate" in r.stdout, r.stdout
+    assert states(r.stdout)[-1]["client"] == "-" and states(r.stdout)[-1]["recording"] == "0"
+    assert f"Refused {sender} (" in r.stderr
+    return True
+
+
+@pytest.mark.parametrize("label", [STEVIA, AI])
+def test_service_known_labels_dictate(service, label):
     d, binary = service
-    verdicts(d, {NOTES: "allow"})
-    # A cgroup of the app's own below its scope is the app's
-    r = binary(app_caller(d, ":1.50", 200, NOTES + "/sub"), "start", "Start::1.50", "state", "Stop::1.50")
+    # Wherever the process runs: the label counts, not the cgroup
+    r = binary(caller(d, ":1.50", 200, label), "start", "Start::1.50", "state", "Stop::1.50")
     assert "reply Start ok ()" in r.stdout, r.stdout
     assert "call-sync org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus " \
         "GetConnectionCredentials(':1.50',)" in r.stdout
     assert states(r.stdout)[1]["client"] == ":1.50"
 
 
-@pytest.mark.parametrize("verdict", ["ask", "deny", None, 7])
-def test_service_app_without_the_microphone_is_refused(service, verdict):
+def test_service_label_without_its_closing_nul(service):
+    # SO_PEERSEC's length leaves the NUL out; a bus may hand the bytes on as they are
     d, binary = service
-    # None: the daemon has not decided the app yet; 7: no verdict it knows
-    verdicts(d, {NOTES: verdict} if verdict is not None else {APPS + "/other.scope": "allow"})
-    r = binary(app_caller(d, ":1.50", 200, NOTES), "start", "Start::1.50", "state")
-    assert "reply Start error org.plinius.Dictate1.Error.NotAllowed: " \
-        "The microphone is not allowed for this app" in r.stdout
-    assert states(r.stdout)[-1]["client"] == "-" and states(r.stdout)[-1]["recording"] == "0"
+    array = "[" + ", ".join(f"byte 0x{b:02x}" for b in STEVIA.encode()) + "]"
+    proc(d, 200, NOTES)
+    r = binary(f"creds:{{'ProcessID': <uint32 200>, 'LinuxSecurityLabel': <{array}>}}|:1.50", "start",
+               "Start::1.50")
+    assert "reply Start ok ()" in r.stdout, r.stdout
+
+
+@pytest.mark.parametrize("label", [
+    "unconfined", "plinius.stevia (complain)", "plinius.ai (complain)", "plinius.stevia",
+    "plinius.ai-conversations (enforce)", "plinius.stevia//&other (enforce)", "", None])
+@pytest.mark.parametrize("cgroup", [
+    # systemd-run --user --slice=session.slice, --unit=…, or a write to cgroup.procs: any program can be there
+    "/user.slice/user-1000.slice/user@1000.service/session.slice/run-u12.service", KEYBOARD, ASSISTANT,
+    "/user.slice/user-1000.slice/session-2.scope"])
+def test_service_a_cgroup_proves_nothing(service, label, cgroup):
+    d, binary = service
+    r = binary(caller(d, ":1.50", 200, label, cgroup), "start", "Start::1.50", "state")
+    assert refused(r)
     assert (d / "pw.log").read_text() == ""
-    assert f"Refused :1.50 ({NOTES})" in r.stderr
 
 
-@pytest.mark.parametrize("raw", ["not json", '{"cgroups": []}', "[1]", '{"default": "ask"}'])
-def test_service_unreadable_verdicts_refuse_apps(service, raw):
+@pytest.mark.parametrize("uid_map", ["         0       1000          1\n",    # unshare -r
+                                     "0 1000 1\n1 100000 65536\n",            # with the subordinate ids
+                                     "", None])                               # nothing mapped yet; gone
+def test_service_label_from_a_user_namespace_of_ones_own(service, uid_map):
+    """There a program can mount its own file over the keyboard's and gets the keyboard's label."""
     d, binary = service
-    verdicts(d, None, raw=raw)
-    r = binary(app_caller(d, ":1.50", 200, NOTES), "start", "Start::1.50", "Start::1.42")
-    assert "reply Start error org.plinius.Dictate1.Error.NotAllowed" in r.stdout
-    # The keyboard is no app: the file does not matter for it
-    assert "reply Start ok ()" in r.stdout
+    assert refused(binary(caller(d, ":1.50", 200, STEVIA, uid_map=uid_map), "start", "Start::1.50", "state"))
 
 
-def test_service_without_verdicts_nothing_is_refused(service):
+@pytest.mark.parametrize("cgroup,ok", [(KEYBOARD, True), (ASSISTANT, True), (NOTES, False), ("", False)])
+@pytest.mark.parametrize("lsm", ["capability,landlock,yama,bpf\n", None])
+def test_service_kernel_without_apparmor_goes_by_the_unit(service, lsm, cgroup, ok):
     d, binary = service
-    # plinius-appaccessd does not run: as WirePlumber, nothing is refused
-    r = binary(app_caller(d, ":1.50", 200, NOTES), "start", "Start::1.50", "state")
-    assert "reply Start ok ()" in r.stdout
+    if lsm is None:
+        (d / "lsm").unlink()
+    else:
+        (d / "lsm").write_text(lsm)
+    r = binary(caller(d, ":1.50", 200, None, cgroup), "start", "Start::1.50", "state")
+    assert ("reply Start ok ()" in r.stdout) == ok, r.stdout
+    assert ok or refused(r)
 
 
-@pytest.mark.parametrize("creds,cgroup", [
-    ("!no such name", NOTES),                    # the bus does not know the caller
-    ("{'UnixUserID': <uint32 1000>}", NOTES),    # no process
-    ("{'ProcessID': <uint32 0>}", NOTES),
-    ("{'ProcessID': <uint32 300>}", None),       # the process has gone
-    ("{'ProcessID': <uint32 300>}", ""),         # no cgroup line
+@pytest.mark.parametrize("creds", [
+    "!no such name",                                                                   # not on the bus
+    "{'UnixUserID': <uint32 1000>, 'LinuxSecurityLabel': <b'plinius.ai (enforce)'>}",  # no process
+    "{'ProcessID': <uint32 0>, 'LinuxSecurityLabel': <b'plinius.ai (enforce)'>}",
+    "{'ProcessID': <uint32 300>, 'LinuxSecurityLabel': <b'plinius.ai (enforce)'>}",    # it has gone
 ])
-def test_service_caller_that_cannot_be_told_is_refused(service, creds, cgroup):
+def test_service_caller_that_cannot_be_told_is_refused(service, creds):
     d, binary = service
-    if cgroup is not None:
-        proc(d, 300, cgroup)
-    r = binary(f"creds:{creds}|:1.50", "start", "Start::1.50", "state")
-    assert "reply Start error org.plinius.Dictate1.Error.NotAllowed" in r.stdout, r.stdout
-    assert "Refused :1.50 (unknown process)" in r.stderr
+    assert refused(binary(f"creds:{creds}|:1.50", "start", "Start::1.50", "state"))
 
 
 @pytest.mark.parametrize("pidfd,ok", [("live", True), ("ended", False)])
 def test_service_caller_by_its_pidfd(service, pidfd, ok):
     d, binary = service
-    verdicts(d, {NOTES: "allow"})
-    r = binary(app_caller(d, ":1.50", 200, NOTES).replace("}|", ", 'ProcessFD': <handle 0>}|"),
-               f"pidfd:{pidfd}", "start", "Start::1.50")
+    r = binary(caller(d, ":1.50", 200, AI, more=", 'ProcessFD': <handle 0>"),
+               f"pidfd:{pidfd}", "start", "Start::1.50", "state")
     # A process that has ended: its pid may be another's by now
     assert ("reply Start ok ()" in r.stdout) == ok, r.stdout
-    assert ("Error.NotAllowed" in r.stdout) != ok
+    assert ok or refused(r)
 
 
-def test_service_only_a_part_of_the_phone_takes_over(service):
+def test_service_the_assistant_takes_over_an_app_does_not(service):
     d, binary = service
-    verdicts(d, {NOTES: "allow", ASSISTANT: "service"})
-    r = binary(app_caller(d, ":1.50", 200, NOTES), app_caller(d, ":1.60", 201, ASSISTANT), "start",
-               "Start::1.42", "Start::1.50", "state", "Start::1.60", "state", "Start::1.50", "state",
-               "Stop::1.60", "Start::1.50", "Start::1.50", "state")
-    replies = [line for line in r.stdout.splitlines() if line.startswith("reply Start")]
-    # The app does not take the keyboard's session, the assistant (a user service) does, the app
-    # starts once nobody dictates, and again over its own session
-    assert replies == ["reply Start ok ()",
-                       "reply Start error org.plinius.Dictate1.Error.Busy: Dictation is in use by another program",
-                       "reply Start ok ()",
-                       "reply Start error org.plinius.Dictate1.Error.Busy: Dictation is in use by another program",
-                       "reply Start ok ()", "reply Start ok ()"], r.stdout
-    assert [s["client"] for s in states(r.stdout)[1:]] == [":1.42", ":1.60", ":1.60", ":1.50"]
+    r = binary(caller(d, ":1.50", 200, "unconfined"), caller(d, ":1.60", 201, AI, ASSISTANT), "start",
+               "Start::1.42", "Start::1.50", "state", "Start::1.60", "state", "Start::1.50", "state")
+    replies = [line.split(":")[0] for line in r.stdout.splitlines() if line.startswith("reply Start")]
+    no = "reply Start error org.plinius.Dictate1.Error.NotAllowed"
+    assert replies == ["reply Start ok ()", no, "reply Start ok ()", no], r.stdout
+    assert [s["client"] for s in states(r.stdout)[1:]] == [":1.42", ":1.60", ":1.60"]
 
 
 def test_service_client_vanishes(service):

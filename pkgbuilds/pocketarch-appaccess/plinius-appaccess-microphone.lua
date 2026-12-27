@@ -30,11 +30,11 @@
 --   process of the account, as a native app can start a scope under any name
 --   (plinius-appaccessd.c, "Limits"); closing that needs pipewire-pulse to publish its socket's
 --   pid.
--- - Android (Waydroid) reaches pipewire-pulse at an address of its own (pocketarch-waydroid:
---   pipewire-pulse.conf.d/50-waydroid-plinius.conf, bound into the container by its patch 0011),
---   whose clients pipewire-pulse gives pipewire.client.access = plinius-android (server.c; a
---   Pulse client cannot set pipewire.* keys, and a native client that sets it itself is no
---   client of pipewire-pulse): a part of the system, which asks per app itself (RECORD_AUDIO).
+-- - Android (Waydroid) has a pipewire-pulse of its own (pocketarch-waydroid:
+--   pocketarch-android-pulse.service), whose socket alone is bound into the container: every
+--   client of that service is Android's, a part of the system, which asks per app itself
+--   (RECORD_AUDIO). It records from microphones only, never what the phone's apps play
+--   (M.may_record_from).
 -- - The process is read once per client, when it is first decided: a pid that ends and is used
 --   again in between is not seen (no pidfd from PipeWire on kernel 6.1, nor in WirePlumber's Lua).
 
@@ -71,8 +71,8 @@ end
 -- program's own pulse server, as plinius-game-sandbox starts one, is that app)
 M.PULSE_SERVICE = "^(/user%.slice/user%-%d+%.slice/)user@%d+%.service/.*/pipewire%-pulse%.service$"
 
--- pipewire.client.access of Android's clients of pipewire-pulse (pocketarch-waydroid)
-M.ANDROID_ACCESS = "plinius-android"
+-- The service of Android's own pipewire-pulse in an account's session (pocketarch-waydroid)
+M.ANDROID_SERVICE = "^/user%.slice/user%-%d+%.slice/user@%d+%.service/.*/pocketarch%-android%-pulse%.service$"
 
 -- A pid of a property, nil for none or one that is no positive integer
 function M.pid (value)
@@ -114,15 +114,15 @@ function M.identify (props, cgroup_of)
   if cgroup:match (M.APP_SLICE) then
     return { pid = sec, cgroup = cgroup }
   end
+  if cgroup:match (M.ANDROID_SERVICE) then
+    return { system = "android" }
+  end
   if nonempty (app) then
     return { app = app }
   end
   local account = cgroup:match (M.PULSE_SERVICE)
   if account == nil then
     return { pid = sec, cgroup = cgroup }
-  end
-  if props["pipewire.client.access"] == M.ANDROID_ACCESS then
-    return { system = "android" }
   end
   -- A Pulse client: the process it names, if it is one of the same account
   local claimed = M.pid (props["application.process.id"])
@@ -175,6 +175,13 @@ end
 -- Whether a client with @verdict may record from the audio sources
 function M.allowed (verdict)
   return verdict == "allow" or verdict == "service" or verdict == "off"
+end
+
+-- Whether a capture stream of a client @who may be linked to a node of @media_class at all: Android
+-- records from sources only, not the monitor of a sink or the stream of an app (what the phone
+-- plays), which it could name by itself and would not ask anybody about
+function M.may_record_from (who, media_class)
+  return who.system ~= "android" or (media_class or ""):find ("^Audio/Source") ~= nil
 end
 
 -- What a client with @verdict gets on the audio sources: "all" (it records), "ask" (it sees only

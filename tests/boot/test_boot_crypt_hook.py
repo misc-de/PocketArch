@@ -48,6 +48,7 @@ def hook_copy(t):
                      ("/sys/class/block/", f"{t}/sys/class/block/"),
                      ("/dev/console", t / "console"),
                      ("/etc/unl0kr.conf.d/", f"{t}/unl0kr.conf.d/"),
+                     ("/proc/bootconfig", t / "bootconfig"), ("/proc/cmdline", t / "cmdline"),
                      ("/dev/disk/by-partlabel/", f"{t}/parts/")):
         text = text.replace(old, str(new))
     # The boot menu card is a file naming a directory here (the mount stub copies it)
@@ -622,6 +623,39 @@ def test_boot_chain_reads_only_partitions_and_the_card(crypt, chain):
     assert kept[5:] == ["/dev/zero", f"{chain.parts}/super_b", f"{chain.parts}/dtbo_b"]
 
 
+@pytest.mark.parametrize("file, text", [
+    ("bootconfig", 'androidboot.hardware = "x"\nandroidboot.slot_suffix = "{}"\n'),
+    ("cmdline", "console=tty0 androidboot.slot_suffix={} root=/dev/x\n")])
+def test_boot_chain_started_from_the_other_slot(crypt, chain, file, text):
+    # The partitions of the token are all untouched: another start system runs, from the other slot
+    chain.token()
+    (crypt.t / file).write_text(text.format("_a"))
+    crypt.choices(0)
+    crypt.run_hook()
+    (warn,) = warnings(crypt)
+    assert "were changed: Active Slot (the phone started from the other one). If" in warn[warn.index("-m") + 1]
+    assert mark(crypt) == "changed\n" and "CHANGED since the last accepted state: boot:slot" in crypt.err
+
+
+@pytest.mark.parametrize("bootconfig", [None, "", 'androidboot.slot_suffix = "_b"\n', 'androidboot.slot_suffix = "x"\n'])
+def test_boot_chain_no_alarm_for_the_own_slot_or_an_unknown_one(crypt, chain, bootconfig):
+    chain.token()
+    if bootconfig is not None:
+        (crypt.t / "bootconfig").write_text(bootconfig)
+    crypt.run_hook()
+    assert warnings(crypt) == [] and mark(crypt) == "unchanged\n"
+
+
+def test_boot_chain_a_token_without_slots_names_none(crypt, chain):
+    for f in chain.parts.iterdir():
+        f.unlink()
+    chain.part("boot", b"kernel")
+    chain.token()
+    (crypt.t / "bootconfig").write_text('androidboot.slot_suffix = "_a"\n')
+    crypt.run_hook()
+    assert warnings(crypt) == [] and mark(crypt) == "unchanged\n"
+
+
 def test_boot_chain_without_the_card(crypt, chain):
     chain.token()
     # Taken out: its entries keep their reference, as in plinius-bootcheck
@@ -693,7 +727,7 @@ def test_boot_chain_texts_are_translated():
     texts = ["Start system changed", "Enter password anyway", "Switch off",
              "Warning: the start system was changed.", "Bootloader", "Kernel", "Ramdisk",
              "Vendor Ramdisk", "Device Tree", "Boot Verification Data", "Boot menu entry “%s”",
-             "Boot menu card: %s"]
+             "Boot menu card: %s", "Active Slot (the phone started from the other one)"]
     long = re.search(r'tr_msg "(Since the last accepted state[^"]*)"', hook).group(1)
     for lang in ("de", "es", "fr", "it", "nl", "pl", "pt", "ru"):
         po = subprocess.run(["msgcat", "--no-wrap", str(PKG / "pocketarch-crypt" / f"{lang}.po")],

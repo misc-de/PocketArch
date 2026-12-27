@@ -1,0 +1,273 @@
+From 26ac9acf19c0ab2fddb773aaac08d04f977b4cee Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 03:41:42 +0100
+Subject: [PATCH] interfaces: Only Android's system calls Waydroid's services
+
+Waydroid's services on the container's binder (waydroidhardware of the
+root container service; waydroidnotifications, waydroidusermonitor and
+waydroidclipboard of the user's session) ran every transaction, whoever
+in Android sent it. Android's servicemanager gives them to any app: the
+kernel has no SELinux it could ask.
+
+They now ask the binder driver for the caller's user id and take only
+Android's system server (1000), which is where Android calls them from
+(PowerManagerService, WayDroidService), and its root (0). Anyone else
+gets PERMISSION_DENIED; each refused caller is logged once.
+
+The upgrade transactions (5 and 6) go, with images.replace() behind
+them: they took two paths of the host from Android and deleted what was
+there as root, a valid image or not. Android's image comes only from
+plinius-android-image, and the updater in the image does not call them.
+---
+ tools/helpers/images.py            | 39 ------------------------------
+ tools/interfaces/IClipboard.py     |  4 ++-
+ tools/interfaces/IHardware.py      | 24 +++++-------------
+ tools/interfaces/INotifications.py |  4 ++-
+ tools/interfaces/IUserMonitor.py   |  4 ++-
+ tools/interfaces/callers.py        | 29 ++++++++++++++++++++++
+ tools/services/hardware_manager.py | 12 +--------
+ 7 files changed, 45 insertions(+), 71 deletions(-)
+ create mode 100644 tools/interfaces/callers.py
+
+diff --git a/tools/helpers/images.py b/tools/helpers/images.py
+index 55ce959..01ab3e5 100644
+--- a/tools/helpers/images.py
++++ b/tools/helpers/images.py
+@@ -81,45 +81,6 @@ def get(args):
+             break
+     remove_overlay(args)
+ 
+-def validate(args, channel, f):
+-    # Verify that the zip comes from the channel
+-    cfg = tools.config.load(args)
+-    channel_url = cfg["waydroid"][channel]
+-    channel_request = helpers.http.retrieve(channel_url)
+-    if channel_request[0] != 200:
+-        return False
+-    channel_responses = json.loads(channel_request[1].decode('utf8'))["response"]
+-    chksum = sha256sum(f)
+-    for build in channel_responses:
+-        if chksum == build['id']:
+-            return True
+-    logging.warning(f"Could not verify the image {f.name} against {channel_url}")
+-    return False
+-
+-def replace(args, system_zip, system_time, vendor_zip, vendor_time):
+-    cfg = tools.config.load(args)
+-    args.images_path = cfg["waydroid"]["images_path"]
+-    if os.path.exists(system_zip):
+-        with open(system_zip, 'rb') as f:
+-            if validate(args, "system_ota", f):
+-                with zipfile.ZipFile(f, 'r') as zip_ref:
+-                    zip_ref.extractall(args.images_path)
+-                cfg["waydroid"]["system_datetime"] = str(system_time)
+-            else:
+-                logging.warning("Failed to validate update system image, ignoring")
+-        os.remove(system_zip)
+-    if os.path.exists(vendor_zip):
+-        with open(vendor_zip, 'rb') as f:
+-            if validate(args, "vendor_ota", f):
+-                with zipfile.ZipFile(f, 'r') as zip_ref:
+-                    zip_ref.extractall(args.images_path)
+-                cfg["waydroid"]["vendor_datetime"] = str(vendor_time)
+-            else:
+-                logging.warning("Failed to validate update vendor image, ignoring")
+-        os.remove(vendor_zip)
+-    tools.config.save(args, cfg)
+-    remove_overlay(args)
+-
+ def remove_overlay(args):
+     if os.path.isdir(tools.config.defaults["overlay_rw"]):
+         shutil.rmtree(tools.config.defaults["overlay_rw"])
+diff --git a/tools/interfaces/IClipboard.py b/tools/interfaces/IClipboard.py
+index c8538e7..b8db2b5 100644
+--- a/tools/interfaces/IClipboard.py
++++ b/tools/interfaces/IClipboard.py
+@@ -2,6 +2,7 @@ import gbinder
+ import logging
+ from tools import helpers
+ from gi.repository import GLib
++from tools.interfaces.callers import system_only
+ 
+ 
+ INTERFACE = "lineageos.waydroid.IClipboard"
+@@ -44,7 +45,8 @@ def add_service(args, sendClipboardData, getClipboardData):
+                     SERVICE_NAME, status))
+                 args.clipboardLoop.quit()
+ 
+-    response = serviceManager.new_local_object(INTERFACE, response_handler)
++    # Plinius: only for Android's system, no app
++    response = serviceManager.new_local_object(INTERFACE, system_only(SERVICE_NAME, response_handler))
+     args.clipboardLoop = GLib.MainLoop()
+     binder_presence()
+     status = serviceManager.add_presence_handler(binder_presence)
+diff --git a/tools/interfaces/IHardware.py b/tools/interfaces/IHardware.py
+index 9f1f4cf..bd90ad7 100644
+--- a/tools/interfaces/IHardware.py
++++ b/tools/interfaces/IHardware.py
+@@ -2,6 +2,7 @@ import gbinder
+ import logging
+ from tools import helpers
+ from gi.repository import GLib
++from tools.interfaces.callers import system_only
+ 
+ 
+ INTERFACE = "lineageos.waydroid.IHardware"
+@@ -11,11 +12,11 @@ TRANSACTION_enableNFC = 1
+ TRANSACTION_enableBluetooth = 2
+ TRANSACTION_suspend = 3
+ TRANSACTION_reboot = 4
+-TRANSACTION_upgrade = 5
+-TRANSACTION_upgrade2 = 6
++# Plinius: no upgrade (5 and 6). It took the paths of two files from Android, which root here deleted;
++# Android's image comes only from plinius-android-image
+ TRANSACTION_shutdownRequest = 7
+ 
+-def add_service(args, enableNFC, enableBluetooth, suspend, reboot, upgrade, shutdownRequest):
++def add_service(args, enableNFC, enableBluetooth, suspend, reboot, shutdownRequest):
+     helpers.drivers.loadBinderNodes(args)
+     try:
+         serviceManager = gbinder.ServiceManager("/dev/" + args.BINDER_DRIVER, args.SERVICE_MANAGER_PROTOCOL, args.BINDER_PROTOCOL)
+@@ -43,20 +44,6 @@ def add_service(args, enableNFC, enableBluetooth, suspend, reboot, upgrade, shut
+         elif code == TRANSACTION_reboot:
+             reboot()
+             local_response.append_int32(0)
+-        elif code == TRANSACTION_upgrade:
+-            arg1 = reader.read_string16()
+-            status, arg2 = reader.read_int32()
+-            arg3 = reader.read_string16()
+-            status, arg4 = reader.read_int32()
+-            upgrade(arg1, arg2, arg3, arg4)
+-            local_response.append_int32(0)
+-        elif code == TRANSACTION_upgrade2:
+-            arg1 = reader.read_string16()
+-            status, arg2 = reader.read_int64()
+-            arg3 = reader.read_string16()
+-            status, arg4 = reader.read_int64()
+-            upgrade(arg1, arg2, arg3, arg4)
+-            local_response.append_int32(0)
+         elif code == TRANSACTION_shutdownRequest:
+             arg1 = reader.read_string16()
+             shutdownRequest(arg1)
+@@ -75,7 +62,8 @@ def add_service(args, enableNFC, enableBluetooth, suspend, reboot, upgrade, shut
+                     SERVICE_NAME, status))
+                 args.hardwareLoop.quit()
+ 
+-    response = serviceManager.new_local_object(INTERFACE, response_handler)
++    # Plinius: only for Android's system, no app
++    response = serviceManager.new_local_object(INTERFACE, system_only(SERVICE_NAME, response_handler))
+     args.hardwareLoop = GLib.MainLoop()
+     binder_presence()
+     status = serviceManager.add_presence_handler(binder_presence)
+diff --git a/tools/interfaces/INotifications.py b/tools/interfaces/INotifications.py
+index 1c7342f..ca5a41c 100644
+--- a/tools/interfaces/INotifications.py
++++ b/tools/interfaces/INotifications.py
+@@ -4,6 +4,7 @@ from tools import helpers
+ from gi.repository import GLib
+ 
+ from tools.interfaces.INotificationCallback import INotificationCallback
++from tools.interfaces.callers import system_only
+ 
+ # Wrapper around org.freedesktop.notifications
+ # This is preferred over org.freedesktop.portal.Notification,
+@@ -105,7 +106,8 @@ def add_service(args, registerListener, notify, closeNotification):
+                     SERVICE_NAME, status))
+                 args.notificationLoop.quit()
+ 
+-    response = serviceManager.new_local_object(INTERFACE, response_handler)
++    # Plinius: only for Android's system, no app
++    response = serviceManager.new_local_object(INTERFACE, system_only(SERVICE_NAME, response_handler))
+     args.notificationLoop = GLib.MainLoop()
+     binder_presence()
+     status = serviceManager.add_presence_handler(binder_presence)
+diff --git a/tools/interfaces/IUserMonitor.py b/tools/interfaces/IUserMonitor.py
+index 8677ebd..4c3c4f5 100644
+--- a/tools/interfaces/IUserMonitor.py
++++ b/tools/interfaces/IUserMonitor.py
+@@ -2,6 +2,7 @@ import gbinder
+ import logging
+ from tools import helpers
+ from gi.repository import GLib
++from tools.interfaces.callers import system_only
+ 
+ 
+ INTERFACE = "lineageos.waydroid.IUserMonitor"
+@@ -50,7 +51,8 @@ def add_service(args, userUnlocked, packageStateChanged):
+                     SERVICE_NAME, status))
+                 args.userMonitorLoop.quit()
+ 
+-    response = serviceManager.new_local_object(INTERFACE, response_handler)
++    # Plinius: only for Android's system, no app
++    response = serviceManager.new_local_object(INTERFACE, system_only(SERVICE_NAME, response_handler))
+     args.userMonitorLoop = GLib.MainLoop()
+     binder_presence()
+     status = serviceManager.add_presence_handler(binder_presence)
+diff --git a/tools/interfaces/callers.py b/tools/interfaces/callers.py
+new file mode 100644
+index 0000000..106dd49
+--- /dev/null
++++ b/tools/interfaces/callers.py
+@@ -0,0 +1,29 @@
++# Copyright 2026 misc-de
++# SPDX-License-Identifier: GPL-3.0-or-later
++import logging
++
++# Plinius: who in Android may call Waydroid's services on the container's binder. Any app gets them
++# from Android's servicemanager (the kernel has no SELinux for it to ask), so each one looks at the
++# caller itself, by the user id the kernel's binder driver gives. Android calls them only from its
++# system server (1000): PowerManagerService (suspend) and WayDroidService (shutdown, launchers,
++# notifications); an app's user id is 10000 or more. 0 is Android's root.
++SYSTEM_UIDS = (0, 1000)
++# android::PERMISSION_DENIED (-EPERM): a SecurityException for a caller in Java
++PERMISSION_DENIED = -1
++
++# (service, user id) of the callers refused: each one is logged once, not at every call
++refused = set()
++
++def system_only(service, handler):
++    """A transaction handler that hands only the calls of Android's system to handler."""
++    def checked(req, code, flags):
++        uid = req.sender_euid()
++        if uid in SYSTEM_UIDS:
++            return handler(req, code, flags)
++        if (service, uid) not in refused:
++            refused.add((service, uid))
++            logging.warning("{}: refused transaction {} of Android's user id {} (further ones are not logged)".format(
++                service, code, uid))
++        return None, PERMISSION_DENIED
++
++    return checked
+diff --git a/tools/services/hardware_manager.py b/tools/services/hardware_manager.py
+index e5e0d4c..ab1e4ec 100644
+--- a/tools/services/hardware_manager.py
++++ b/tools/services/hardware_manager.py
+@@ -30,16 +30,6 @@ def start(args):
+         helpers.lxc.stop(args)
+         helpers.lxc.start(args)
+ 
+-    def upgrade(system_zip, system_time, vendor_zip, vendor_time):
+-        helpers.lxc.stop(args)
+-        helpers.images.umount_rootfs(args)
+-        helpers.images.replace(args, system_zip, system_time,
+-                               vendor_zip, vendor_time)
+-        args.session["background_start"] = "false"
+-        helpers.images.mount_rootfs(args, args.images_path, args.session)
+-        helpers.protocol.set_aidl_version(args)
+-        helpers.lxc.start(args)
+-
+     def shutdownRequest(reason):
+         is_reboot = reason and reason.startswith("1")
+         tries = 0
+@@ -61,7 +51,7 @@ def start(args):
+     def service_thread():
+         while not stopping:
+             IHardware.add_service(
+-                args, enableNFC, enableBluetooth, suspend, reboot, upgrade, shutdownRequest)
++                args, enableNFC, enableBluetooth, suspend, reboot, shutdownRequest)
+ 
+     global stopping
+     stopping = False
+-- 
+2.56.1
+
