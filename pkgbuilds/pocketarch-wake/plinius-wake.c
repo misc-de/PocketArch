@@ -17,10 +17,13 @@
 // connector's dpms tells which: with the screen off only Tilt wakes it, with the screen on
 // PickUpBrighten counts the pick-up as activity, which ends gsd-power's idle dimming. The
 // always-on display ends with either of them.
+// WatchPickUp: on a panel without a low-power mode Phosh shows the always-on display for a moment
+// when the phone is picked up. It asks for the signal PickedUp here, which comes after the look at
+// the proximity sensor, and only when the pick-up does not wake the screen already.
 //
 // The pick-up sensor is a wakeup sensor: claimed, it can wake the phone from suspend. So it runs
-// with the screen off only when Tilt is on; PickUpBrighten needs it only while the screen is on
-// or the always-on display is shown. The screen state comes from the hook of
+// with the screen off only when Tilt is on or Phosh watches; PickUpBrighten needs it only while the
+// screen is on or the always-on display is shown. The screen state comes from the hook of
 // plinius-backlight-wake (SetDisplay, root only), which counts the always-on display as off: its
 // flag is watched here.
 //
@@ -93,6 +96,9 @@ static const char introspection[] =
 	"  <property name='HasTilt' type='b' access='read'/>"
 	"  <property name='HasGloveMode' type='b' access='read'/>"
 	"  <method name='SetDisplay'><arg direction='in' type='b'/></method>"
+	"  <method name='WatchPickUp'><arg name='watch' direction='in' type='b'/></method>"
+	"  <method name='IsCovered'><arg name='covered' direction='out' type='b'/></method>"
+	"  <signal name='PickedUp'/>"
 	" </interface>"
 	"</node>";
 
@@ -122,7 +128,14 @@ static struct {
 	GHashTable *aod_monitors;
 	gboolean flat;
 	gint64 flat_since;
+	/* The look at the proximity sensor that runs, and what waits for it: a wake (its reason), the
+	 * signal PickedUp, calls of IsCovered */
 	guint proximity_source;
+	const char *wake_reason;
+	gboolean tell_picked_up;
+	GPtrArray *covered_calls;
+	/* Who wants the signal PickedUp: unique name -> id of the watch for its end */
+	GHashTable *watchers;
 } self = {
 	.uinput_fd = -1,
 	.tap_fd = -1,
@@ -146,24 +159,41 @@ static void send_wake_key(void)
 	emit_key(0);
 }
 
+/* Does what waited for the proximity sensor */
+static void proximity_known(gboolean covered)
+{
+	g_autoptr(GPtrArray) calls = g_steal_pointer(&self.covered_calls);
+	const char *reason = g_steal_pointer(&self.wake_reason);
+	gboolean tell = self.tell_picked_up;
+
+	self.tell_picked_up = FALSE;
+	for (guint i = 0; calls && i < calls->len; i++)
+		g_dbus_method_invocation_return_value(calls->pdata[i], g_variant_new("(b)", covered));
+	if (covered) {
+		if (reason || tell)
+			g_message("%s ignored: proximity sensor covered", reason ? reason : "pick-up");
+		return;
+	}
+	if (reason) {
+		g_message("Waking the screen (%s)", reason);
+		send_wake_key();
+	} else if (tell) {
+		g_dbus_connection_emit_signal(self.bus, NULL, OBJECT_PATH, INTERFACE, "PickedUp", NULL, NULL);
+	}
+}
+
 static gboolean proximity_answered(gpointer user_data)
 {
-	const char *reason = user_data;
 	g_autoptr(GVariant) near = g_dbus_proxy_get_cached_property(self.sensors, "ProximityNear");
 
 	self.proximity_source = 0;
 	g_dbus_proxy_call(self.sensors, "ReleaseProximity", NULL, G_DBUS_CALL_FLAGS_NONE, -1, NULL, NULL, NULL);
-	if (near && g_variant_get_boolean(near)) {
-		g_message("%s ignored: proximity sensor covered", reason);
-		return G_SOURCE_REMOVE;
-	}
-	g_message("Waking the screen (%s)", reason);
-	send_wake_key();
+	proximity_known(near && g_variant_get_boolean(near));
 	return G_SOURCE_REMOVE;
 }
 
-/* Wakes the screen unless the proximity sensor is covered */
-static void request_wake(const char *reason)
+/* Looks at the proximity sensor for what was set to wait for it. Without one nothing covers it */
+static void check_proximity(void)
 {
 	g_autoptr(GVariant) has_proximity = NULL;
 	g_autoptr(GError) error = NULL;
@@ -175,8 +205,7 @@ static void request_wake(const char *reason)
 	if (self.sensors)
 		has_proximity = g_dbus_proxy_get_cached_property(self.sensors, "HasProximity");
 	if (!has_proximity || !g_variant_get_boolean(has_proximity)) {
-		g_message("Waking the screen (%s)", reason);
-		send_wake_key();
+		proximity_known(FALSE);
 		return;
 	}
 
@@ -184,10 +213,18 @@ static void request_wake(const char *reason)
 				       &error);
 	if (!reply) {
 		g_warning("Cannot claim the proximity sensor: %s", error->message);
-		send_wake_key();
+		proximity_known(FALSE);
 		return;
 	}
-	self.proximity_source = g_timeout_add(PROXIMITY_WAIT_MS, proximity_answered, (gpointer)reason);
+	self.proximity_source = g_timeout_add(PROXIMITY_WAIT_MS, proximity_answered, NULL);
+}
+
+/* Wakes the screen unless the proximity sensor is covered */
+static void request_wake(const char *reason)
+{
+	if (!self.wake_reason)
+		self.wake_reason = reason;
+	check_proximity();
 }
 
 /* ---- Screen state ---- */
@@ -453,14 +490,20 @@ static void apply_glove_mode(gboolean switched)
 /* The phone was picked up (or tilted out of lying flat) */
 static void on_picked_up(const char *reason)
 {
+	gboolean aod = aod_shown();
+	gboolean on = !aod && screen_on();
 	gboolean wake;
 
-	if (aod_shown())
+	if (aod)
 		wake = self.tilt || self.brighten;
 	else
-		wake = screen_on() ? self.brighten : self.tilt;
-	if (wake)
+		wake = on ? self.brighten : self.tilt;
+	if (wake) {
 		request_wake(reason);
+	} else if (!aod && !on && g_hash_table_size(self.watchers)) {
+		self.tell_picked_up = TRUE;
+		check_proximity();
+	}
 }
 
 static void on_tilt_changed(const char *tilt)
@@ -488,7 +531,8 @@ static void on_sensors_properties_changed(GDBusProxy *proxy, GVariant *changed, 
 	 * accelerometer for rotation anyway, so its tilt changes arrive either way. Holding the phone
 	 * flat in the hand and pressing the power key counted as a pick-up and woke the screen again
 	 * at once. */
-	if (self.accelerometer_claimed && (self.tilt || self.brighten) &&
+	if (self.accelerometer_claimed &&
+	    (self.tilt || self.brighten || g_hash_table_size(self.watchers)) &&
 	    g_variant_lookup(changed, "AccelerometerTilt", "&s", &tilt))
 		on_tilt_changed(tilt);
 }
@@ -532,7 +576,8 @@ static void claim_sensor(GDBusProxy *proxy, const char *name, gboolean want, gbo
 static void apply_tilt(void)
 {
 	gboolean pick_up = proxy_has(self.bridge, "HasPickUp");
-	gboolean want = self.tilt || (self.brighten && (self.display_on || aod_shown()));
+	gboolean want = self.tilt || g_hash_table_size(self.watchers) ||
+			(self.brighten && (self.display_on || aod_shown()));
 
 	claim_sensor(self.bridge, "PickUp", want && pick_up, &self.pick_up_claimed);
 	claim_sensor(self.sensors, "Accelerometer", want && !pick_up && proxy_has(self.sensors, "HasAccelerometer"),
@@ -682,14 +727,54 @@ static gboolean on_set_property(GDBusConnection *bus, const char *sender, const 
 	return TRUE;
 }
 
-/* SetDisplay(on): the display hook of plinius-backlight-wake; only root may call it */
+static void stop_watching(gpointer id)
+{
+	g_bus_unwatch_name(GPOINTER_TO_UINT(id));
+}
+
+static void on_watcher_gone(GDBusConnection *bus, const char *name, gpointer user_data)
+{
+	if (g_hash_table_remove(self.watchers, name))
+		apply_tilt();
+}
+
+/* WatchPickUp(watch): the caller wants the signal PickedUp until it says otherwise or is gone */
+static void watch_pick_up(const char *sender, gboolean watch)
+{
+	if (watch == g_hash_table_contains(self.watchers, sender))
+		return;
+	if (watch) {
+		guint id = g_bus_watch_name_on_connection(self.bus, sender, G_BUS_NAME_WATCHER_FLAGS_NONE, NULL,
+							  on_watcher_gone, NULL, NULL);
+
+		g_hash_table_insert(self.watchers, g_strdup(sender), GUINT_TO_POINTER(id));
+	} else {
+		g_hash_table_remove(self.watchers, sender);
+	}
+	apply_tilt();
+}
+
+/* SetDisplay(on): the display hook of plinius-backlight-wake; only root may call it. WatchPickUp
+ * and IsCovered are for Phosh */
 static void on_method_call(GDBusConnection *bus, const char *sender, const char *path, const char *iface,
 			   const char *method, GVariant *params, GDBusMethodInvocation *invocation,
 			   gpointer user_data)
 {
 	gboolean on;
 
+	if (!strcmp(method, "IsCovered")) {
+		if (!self.covered_calls)
+			self.covered_calls = g_ptr_array_new();
+		g_ptr_array_add(self.covered_calls, invocation);
+		check_proximity();
+		return;
+	}
 	g_variant_get(params, "(b)", &on);
+	if (!strcmp(method, "WatchPickUp")) {
+		watch_pick_up(sender, on);
+		g_dbus_method_invocation_return_value(invocation, NULL);
+		return;
+	}
 	watch_aod_flags();
 	if (on != self.display_on) {
 		self.display_on = on;
@@ -778,6 +863,7 @@ int main(void)
 	}
 	load_settings();
 	self.aod_monitors = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_object_unref);
+	self.watchers = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, stop_watching);
 
 	self.loop = g_main_loop_new(NULL, FALSE);
 	owner = g_bus_own_name(G_BUS_TYPE_SYSTEM, BUS_NAME, G_BUS_NAME_OWNER_FLAGS_NONE, on_bus_acquired, NULL,
@@ -795,7 +881,9 @@ int main(void)
 	}
 	self.tilt = FALSE;
 	self.brighten = FALSE;
+	g_hash_table_remove_all(self.watchers);
 	apply_tilt();
+	g_clear_pointer(&self.watchers, g_hash_table_unref);
 	g_clear_pointer(&self.aod_monitors, g_hash_table_unref);
 	g_bus_unown_name(owner);
 	ioctl(self.uinput_fd, UI_DEV_DESTROY);

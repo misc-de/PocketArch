@@ -3,7 +3,7 @@
 
 pkgname=pocketarch-phosh
 pkgver=0.59.0
-pkgrel=102
+pkgrel=104
 pkgdesc="Phosh mobile shell with a restart button, NFC, cast and USB switches and settings for the notch, the app overview and the calendar week"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # Debug symbols in a -debug package (ALARM's makepkg.conf has !debug): perf names Phosh's functions
@@ -245,6 +245,7 @@ source=(
 	0178-shell-The-phone-s-own-session-not-a-login-over-SSH.patch
 	0179-top-panel-Each-SIM-card-with-its-signal-icon.patch
 	0180-backlight-A-change-read-back-doesn-t-undo-the-level-being-set.patch
+	0182-glance-The-always-on-display-for-a-moment-where-the-panel-can-t-doze.patch
 	phoc-ini-merge
 )
 sha256sums=('SKIP'
@@ -330,7 +331,7 @@ sha256sums=('SKIP'
 	'dc6fcf89e8c59742aec0e01143823856e8f24268991d54d21a30452fea2f0207'
 	'5006b8efedf47e753fdea49f95dd76c112fe8abd6647541a0631e09c5e14c9ea'
 	'1bd69a14176e1b6b7bdc5911fbf1058813c61cb07c3cdcaa496dafab2984c1df'
-	'5971bec0f443a61e2b0563d2ca98a07b43c3c7e42988120b35bb2331b0e49832'
+	'8d00cfcbc8cec1eae8c1f21f73d332e1ff8a54caab83c59e595ec6f755b9f800'
 	'840628dd5b97223c9fdb6620af289c17c0074790c1196f96498a18ba8121daff'
 	'b26815a1316d3b1f7a9402d1b05d598fdf04c10c2550ded3bab3e182295437eb'
 	'bb14a4b48cfbad71b350f9191e76066139e5bda46ca5405de1de0becc39a27f4'
@@ -432,6 +433,7 @@ sha256sums=('SKIP'
 	'94c0e1f2d9e04c58caa84c884c1989287c07adb7cf37acac106af73e463a4a92'
 	'00634ded95689f49cd7c0fbdd3bf673fa42c566e32295da32641e0a97c54abd1'
 	'aebc0e33462e584120492406974be5fd2971b82c1b6de2283787278b16c9a461'
+	'2e712b6f499528292f8803eb8ca3274477518178ca5cfb925ba02daef9071a0e'
 	'f4ee3592e25f6a41fe0f3042097a060c54a09070dd3f6b55edc1905870af3be6')
 
 prepare() {
@@ -900,6 +902,10 @@ prepare() {
 	# Backlight: the change event of one level no longer undoes the next one, after which the
 	# screen stayed at the dim level now and then
 	patch -d phosh -Np1 -i "$srcdir/0180-backlight-A-change-read-back-doesn-t-undo-the-level-being-set.patch"
+	# On a panel without a low-power mode (Edge 50 Ultra) the always-on display comes up for ten
+	# seconds when the phone is picked up (plinius-wake 0.8) and with a notification, unless the
+	# proximity sensor is covered (pocketarch-phoc 0069: the power mode "glance")
+	patch -d phosh -Np1 -i "$srcdir/0182-glance-The-always-on-display-for-a-moment-where-the-panel-can-t-doze.patch"
 	# German: "WiFi" instead of "WLAN" in Phosh's own translation (msgstr lines only)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' phosh/po/de.po
 }

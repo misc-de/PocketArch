@@ -1,0 +1,64 @@
+From 933d349ebbf930b8d10548313fe04e53929f0c05 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 02:53:37 +0100
+Subject: [PATCH] output-power-management: A glance at the always-on display
+
+A panel without a low-power mode cannot keep the always-on display for
+hours, but it can show it for a moment. Add the power mode "glance" to
+our extension of the protocol: the output is on for the always-on display
+alone and is reported as dozing.
+
+It comes with version 2 of the interfaces, so that a client can tell a
+compositor that knows it from one that would end it with invalid_mode.
+---
+ protocol/wlr-output-power-management-unstable-v1.xml | 6 ++++--
+ types/wlr_output_power_management_v1.c               | 2 +-
+ 2 files changed, 5 insertions(+), 3 deletions(-)
+
+diff --git a/protocol/wlr-output-power-management-unstable-v1.xml b/protocol/wlr-output-power-management-unstable-v1.xml
+index 4e8fb4aa2..407ebaf4d 100644
+--- a/protocol/wlr-output-power-management-unstable-v1.xml
++++ b/protocol/wlr-output-power-management-unstable-v1.xml
+@@ -42,7 +42,7 @@
+     interface version number is reset.
+   </description>
+ 
+-  <interface name="zwlr_output_power_manager_v1" version="1">
++  <interface name="zwlr_output_power_manager_v1" version="2">
+     <description summary="manager to create per-output power management">
+       This interface is a manager that allows creating per-output power
+       management mode controls.
+@@ -65,7 +65,7 @@
+     </request>
+   </interface>
+ 
+-  <interface name="zwlr_output_power_v1" version="1">
++  <interface name="zwlr_output_power_v1" version="2">
+     <description summary="adjust power management mode for an output">
+       This object offers requests to set the power management mode of
+       an output.
+@@ -79,6 +79,8 @@
+       <!-- Plinius extension (phoc-plinius, phosh-plinius), not in the upstream protocol -->
+       <entry name="doze" value="2"
+              summary="Output in a low-power mode that keeps showing a picture (always-on display)"/>
++      <entry name="glance" value="3" since="2"
++             summary="Output on for the always-on display alone, reported as doze"/>
+     </enum>
+ 
+     <enum name="error">
+diff --git a/types/wlr_output_power_management_v1.c b/types/wlr_output_power_management_v1.c
+index 6b7291963..dc816efb9 100644
+--- a/types/wlr_output_power_management_v1.c
++++ b/types/wlr_output_power_management_v1.c
+@@ -13,7 +13,7 @@
+ #endif
+ #include "wlr-output-power-management-unstable-v1-protocol.h"
+ 
+-#define OUTPUT_POWER_MANAGER_V1_VERSION 1
++#define OUTPUT_POWER_MANAGER_V1_VERSION 2
+ 
+ static void output_power_handle_destroy(struct wl_client *client,
+ 		struct wl_resource *resource) {
+-- 
+2.56.1
+

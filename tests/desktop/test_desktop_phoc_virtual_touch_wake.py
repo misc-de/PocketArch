@@ -65,7 +65,7 @@ struct wlr_touch_down_event { struct wlr_touch *touch; gint32 touch_id; };
 struct wlr_output { char *name; };
 struct libinput_device { struct wlr_input_device *dev; };
 struct udev_device { const char *syspath; };
-typedef struct { struct wlr_output *wlr_output; int awake; } PhocOutput;
+typedef struct { struct wlr_output *wlr_output; int awake, glancing; } PhocOutput;
 typedef struct { GHashTable *input_output_map; } PhocDesktop;
 typedef struct { int unused; } PhocSeat;
 typedef struct { int unused; struct wl_listener touch_down; PhocSeat *seat; } PhocCursor;
@@ -78,6 +78,7 @@ static int activity, touches_down, udev_refs;
 static void *phoc_server_get_default (void) { return NULL; }
 static PhocDesktop *phoc_server_get_desktop (void *server) { return &desktop; }
 static gboolean phoc_output_is_awake (PhocOutput *o) { return o->awake; }
+static gboolean phoc_output_is_glancing (PhocOutput *o) { return o->glancing; }
 static void phoc_seat_notify_activity (PhocSeat *s) { activity++; }
 static void phoc_cursor_handle_touch_down (PhocCursor *c, struct wlr_touch_down_event *e)
 {
@@ -103,14 +104,16 @@ static struct udev_device *udev_device_unref (struct udev_device *u) { udev_refs
 @CODE@
 
 /*
- * argv: the output's state (awake, dozing, none: the touchscreen is mapped to no output),
+ * argv: the output's state (awake, dozing, glancing: on for the always-on display alone, none:
+ * the touchscreen is mapped to no output),
  * libinput (1/0), the touchscreen's sysfs path ("-": no udev device)
  */
 int
 main (int argc, char **argv)
 {
   struct wlr_output wlr_output = { "DSI-1" };
-  PhocOutput output = { &wlr_output, strcmp (argv[1], "awake") == 0 };
+  PhocOutput output = { &wlr_output, strcmp (argv[1], "awake") == 0,
+                        strcmp (argv[1], "glancing") == 0 };
   struct wlr_touch touch = { { "touch", atoi (argv[2]), strcmp (argv[3], "-") ? argv[3] : NULL } };
   struct wlr_touch_down_event event = { &touch, 0 };
   PhocSeat seat = { 0 };
@@ -152,6 +155,12 @@ def test_a_tap_from_the_pc_wakes_the_always_on_display_and_goes_nowhere(harness)
 def test_the_panel_s_own_touch_on_the_always_on_display_stays_ignored(harness):
     # A pocket must not wake the phone: there only the panel's double-tap gesture does
     assert tap(harness, "dozing", 1, PANEL) == "activity=0 down=0 refs=0"
+
+
+def test_a_tap_during_a_glance_wakes_and_goes_nowhere(harness):
+    # 0069: the panel is on for some seconds, after the proximity sensor was seen free
+    assert tap(harness, "glancing", 1, PANEL) == "activity=1 down=0 refs=0"
+    assert tap(harness, "glancing", 1, UINPUT) == "activity=1 down=0 refs=0"
 
 
 def test_a_touchscreen_without_libinput_or_udev_device_counts_as_the_panel(harness):

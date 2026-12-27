@@ -160,6 +160,27 @@ With the always-on display, the panel does not go off but dozes: MediaTek's CRTC
 The always-on display costs about 0.85 % of the battery an hour (about 40 mA) at the same share
 of time asleep; its minute wake-ups cap each sleep at 60 s.
 
+### On a panel that cannot doze
+
+The Edge 50 Ultra's display driver offers no low-power mode to the system, and lit all the time the
+clock would empty the battery. There the same switch shows it for ten seconds at a time, a glance,
+and the panel goes off again:
+
+- **When:** the phone is picked up, or a notification comes in that would show a banner. A further
+  notification makes it last longer. Not during calls, and not while the proximity sensor is
+  covered (a pocket, the phone lying on its face).
+- **`pocketarch-phosh`** (patch 0182) asks for a glance once the panel went off although it was asked to
+  doze. It creates `$XDG_RUNTIME_DIR/plinius-aod` before the panel comes on, so that the display
+  hooks do not take it for the screen.
+- **`pocketarch-phoc`** (patches 0068 and 0069) has the power mode `glance` for it, in version 2 of the
+  power protocol: the panel is on for the always-on display alone, black until it is there, and
+  reported as dozing. Input is ignored as in doze, except for a tap, which wakes the screen: the
+  touchscreen is on with the panel.
+- **`pocketarch-wake`** keeps the pick-up sensor running meanwhile (`WatchPickUp`), looks at the
+  proximity sensor and then sends `PickedUp`. With "Tilt" on, a pick-up wakes the screen as
+  before.
+- The connector reads `On` during a glance, so `plinius-suspend` waits for its end.
+
 ## Alarms
 
 `plinius-alarm-wake`, a user service of the session, follows the alarms of GNOME Clocks and writes

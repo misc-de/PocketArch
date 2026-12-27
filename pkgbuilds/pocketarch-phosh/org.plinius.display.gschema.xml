@@ -78,8 +78,8 @@
       <description>
         Whether the screen shows the time, the date, the battery and the apps with
         notifications in the OLED's low-power mode instead of going off. Not during calls.
-        Needs a panel with a low-power mode (pocketarch-phoc, MediaTek DOZE_ACTIVE); others go
-        off as before.
+        A panel without a low-power mode goes off and shows it for some seconds when the phone
+        is picked up and when a notification comes in.
       </description>
     </key>
     <key name="lockscreen-camera" type="b">

@@ -1,0 +1,141 @@
+From 8da26fcea6f81437e9e50337b77a473ed74ecf57 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 02:53:37 +0100
+Subject: [PATCH] output: A glance at the always-on display on any panel
+
+The Edge 50 Ultra's panel offers no low-power mode to the system, so the
+screen goes off where another phone shows the always-on display. Phosh can
+ask for the power mode "glance" there: the panel comes on, black until
+the always-on display is there, and gets nothing else, neither the lock
+screen nor any app. Input stays ignored as in doze.
+
+The touchscreen is on with the panel then, unlike in doze: a tap wakes the
+screen and goes nowhere.
+---
+ ...lr-output-power-management-unstable-v1.xml |  6 +++--
+ src/output.c                                  | 25 +++++++++++++++++--
+ src/output.h                                  |  1 +
+ src/seat.c                                    |  7 ++++++
+ 4 files changed, 35 insertions(+), 4 deletions(-)
+
+diff --git a/protocols/wlr-output-power-management-unstable-v1.xml b/protocols/wlr-output-power-management-unstable-v1.xml
+index d62b3558..79adc47f 100644
+--- a/protocols/wlr-output-power-management-unstable-v1.xml
++++ b/protocols/wlr-output-power-management-unstable-v1.xml
+@@ -42,7 +42,7 @@
+     interface version number is reset.
+   </description>
+ 
+-  <interface name="zwlr_output_power_manager_v1" version="1">
++  <interface name="zwlr_output_power_manager_v1" version="2">
+     <description summary="manager to create per-output power management">
+       This interface is a manager that allows creating per-output power
+       management mode controls.
+@@ -65,7 +65,7 @@
+     </request>
+   </interface>
+ 
+-  <interface name="zwlr_output_power_v1" version="1">
++  <interface name="zwlr_output_power_v1" version="2">
+     <description summary="adjust power management mode for an output">
+       This object offers requests to set the power management mode of
+       an output.
+@@ -79,6 +79,8 @@
+       <!-- Plinius extension (phoc-plinius, phosh-plinius), not in the upstream protocol -->
+       <entry name="doze" value="2"
+              summary="Output in a low-power mode that keeps showing a picture (always-on display)"/>
++      <entry name="glance" value="3" since="2"
++             summary="Output on for the always-on display alone, reported as doze"/>
+     </enum>
+ 
+     <enum name="error">
+diff --git a/src/output.c b/src/output.c
+index 4a8e880d..6d50d3d1 100644
+--- a/src/output.c
++++ b/src/output.c
+@@ -633,7 +633,8 @@ render_cutouts (PhocOutput *self, PhocRenderContext *ctx)
+  * top nothing goes out and the picture just stays. The phone locking while it dozes maps the lock
+  * screen above the always-on display, which Phosh then makes anew on top: without this the lock
+  * screen flashes up in between. Until the always-on display has been shown once the frame goes
+- * out, that is how the panel gets into doze. */
++ * out, that is how the panel gets into doze. A panel without a low-power mode is just on for a
++ * glance and needs no such frame: it stays black until the always-on display is there. */
+ static gboolean
+ doze_holds_frame (PhocOutput *self)
+ {
+@@ -657,7 +658,7 @@ doze_holds_frame (PhocOutput *self)
+     break;
+   }
+ 
+-  return priv->doze_showed_aod;
++  return priv->doze_showed_aod || phoc_output_is_glancing (self);
+ }
+ 
+ 
+@@ -2300,6 +2301,11 @@ phoc_output_handle_output_power_manager_set_mode (struct wl_listener *listener,
+     doze = phoc_output_supports_doze (self);
+     enable = doze;
+     break;
++  case ZWLR_OUTPUT_POWER_V1_MODE_GLANCE:
++    /* Plinius: the always-on display for a moment, on any panel */
++    doze = wlr_output_is_drm (self->wlr_output);
++    enable = doze;
++    break;
+   default:
+     g_warning ("Unhandled power state %d for %p", event->mode, self->wlr_output->name);
+     return;
+@@ -2392,6 +2398,21 @@ phoc_output_is_awake (PhocOutput *self)
+            wlr_drm_connector_get_doze (self->wlr_output));
+ }
+ 
++/**
++ * phoc_output_is_glancing:
++ *
++ * Returns: %TRUE if the output shows the always-on display for a moment on a panel without a
++ * low-power mode. The panel is on then, its touchscreen too.
++ */
++gboolean
++phoc_output_is_glancing (PhocOutput *self)
++{
++  g_return_val_if_fail (PHOC_IS_OUTPUT (self), FALSE);
++
++  return self->wlr_output->enabled && !phoc_output_is_awake (self) &&
++    !phoc_output_supports_doze (self);
++}
++
+ /**
+  * phoc_output_end_doze:
+  *
+diff --git a/src/output.h b/src/output.h
+index e81e5495..6588cd8b 100644
+--- a/src/output.h
++++ b/src/output.h
+@@ -172,6 +172,7 @@ void        phoc_output_set_color_filter (PhocOutput                 *self,
+                                           struct wlr_color_transform *filter);
+ gboolean    phoc_output_supports_doze (PhocOutput *self);
+ gboolean    phoc_output_is_awake (PhocOutput *self);
++gboolean    phoc_output_is_glancing (PhocOutput *self);
+ void        phoc_output_end_doze (PhocOutput *self);
+ gboolean    phoc_output_is_match (PhocOutput *self,
+                                   const char *make,
+diff --git a/src/seat.c b/src/seat.c
+index 64470334..a7855edf 100644
+--- a/src/seat.c
++++ b/src/seat.c
+@@ -248,6 +248,13 @@ handle_touch_down (struct wl_listener *listener, void *data)
+   PhocOutput *output = g_hash_table_lookup (desktop->input_output_map, event->touch->base.name);
+ 
+   if (output && !phoc_output_is_awake (output)) {
++    /* The panel is on for a glance at the clock: a tap on it wakes the screen and goes nowhere */
++    if (phoc_output_is_glancing (output)) {
++      g_debug ("Touch from '%s' wakes output '%s' from a glance.",
++               event->touch->base.name, output->wlr_output->name);
++      phoc_seat_notify_activity (cursor->seat);
++      return;
++    }
+     /* A tap from a virtual touchscreen wakes the screen, as a double tap on the panel does (the
+      * PC showing the always-on display had no way to wake it); the tap itself goes nowhere */
+     if (touch_is_virtual (event->touch)) {
+-- 
+2.56.1
+

@@ -1,9 +1,9 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=pocketarch-wake
-pkgver=0.7
-pkgrel=2
-pkgdesc="Wake the screen by a double tap on it or by picking the phone up, brighten it or end the always-on display when picked up, glove mode of the touch screen (Volla Phone Plinius, double tap also Motorola Edge 50 Ultra)"
+pkgver=0.8
+pkgrel=1
+pkgdesc="Wake the screen by a double tap on it or by picking the phone up, brighten it or end the always-on display when picked up, tell Phosh of a pick-up for a glance at the clock, glove mode of the touch screen (Volla Phone Plinius, double tap also Motorola Edge 50 Ultra)"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 license=(MIT)
 # sensor-proxy-bridge: pick-up, tilt and proximity (no waking in a pocket)
@@ -17,9 +17,9 @@ source=(plinius-wake.c
 	org.plinius.Wake.conf
 	70-plinius-wake
 	LICENSE)
-sha256sums=('89cb70ac0a83923eed285c023ec9dd3fcde6309000ff46e7722024a56732cf07'
+sha256sums=('3375b2cda946ae08b8b4f9644285613049377352d6a0993c2ed6e6a16db40308'
 	'a3243007d6b852de1b9bafc2894c1dfa5cf33b52f164fd81b56125bd6949a9aa'
-	'456706b76a44c65c2dab614c2ce940e95593990f15497041f766136bd2aa0cc1'
+	'91b77dc2a78fb26e8bd662b6443d764fdfb2887ed9d880b0aea5534bc653e4fa'
 	'64c26b07be8b36243ea0463fc94cb499a3482f237a262e4d192a8dcda729c558'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 

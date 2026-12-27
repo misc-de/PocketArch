@@ -1,0 +1,642 @@
+From 3bc42cb2000ec76550243f59945369c6a210dbf2 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 02:56:09 +0100
+Subject: [PATCH] glance: The always-on display for a moment where the panel
+ can't doze
+
+The Edge 50 Ultra's panel offers no low-power mode to the system: asked
+to doze it goes off, so the always-on display never showed there. Lit all
+the time it would cost far too much.
+
+Show it for ten seconds instead, when the phone is picked up and when a
+notification comes in that would show a banner. phoc's power mode
+"glance" switches the panel on for the always-on display alone and
+reports it as dozing, so the rest of the shell treats it as such.
+
+plinius-wake watches the pick-up sensor meanwhile, and looks at the
+proximity sensor first: nothing lights up in a pocket or with the phone
+lying on its face. Waking the screen with a pick-up stays with it.
+
+A panel that dozes keeps doing so, and with an older phoc the screen goes
+off as before.
+---
+ ...lr-output-power-management-unstable-v1.xml |   6 +-
+ src/glance.c                                  | 368 ++++++++++++++++++
+ src/glance.h                                  |  24 ++
+ src/meson.build                               |   2 +
+ src/monitor/monitor.c                         |  36 ++
+ src/monitor/monitor.h                         |   3 +
+ src/phosh-wayland.c                           |   2 +-
+ src/shell.c                                   |   9 +
+ 8 files changed, 447 insertions(+), 3 deletions(-)
+ create mode 100644 src/glance.c
+ create mode 100644 src/glance.h
+
+diff --git a/protocol/wlr-output-power-management-unstable-v1.xml b/protocol/wlr-output-power-management-unstable-v1.xml
+index d62b3558..79adc47f 100644
+--- a/protocol/wlr-output-power-management-unstable-v1.xml
++++ b/protocol/wlr-output-power-management-unstable-v1.xml
+@@ -42,7 +42,7 @@
+     interface version number is reset.
+   </description>
+ 
+-  <interface name="zwlr_output_power_manager_v1" version="1">
++  <interface name="zwlr_output_power_manager_v1" version="2">
+     <description summary="manager to create per-output power management">
+       This interface is a manager that allows creating per-output power
+       management mode controls.
+@@ -65,7 +65,7 @@
+     </request>
+   </interface>
+ 
+-  <interface name="zwlr_output_power_v1" version="1">
++  <interface name="zwlr_output_power_v1" version="2">
+     <description summary="adjust power management mode for an output">
+       This object offers requests to set the power management mode of
+       an output.
+@@ -79,6 +79,8 @@
+       <!-- Plinius extension (phoc-plinius, phosh-plinius), not in the upstream protocol -->
+       <entry name="doze" value="2"
+              summary="Output in a low-power mode that keeps showing a picture (always-on display)"/>
++      <entry name="glance" value="3" since="2"
++             summary="Output on for the always-on display alone, reported as doze"/>
+     </enum>
+ 
+     <enum name="error">
+diff --git a/src/glance.c b/src/glance.c
+new file mode 100644
+index 00000000..aa9b96d1
+--- /dev/null
++++ b/src/glance.c
+@@ -0,0 +1,368 @@
++/*
++ * Copyright (C) 2026 misc-de
++ *
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++
++/*
++ * PhoshGlance: the always-on display for a moment (Plinius), on a panel that cannot doze.
++ *
++ * Such a panel goes off when the shell asks it to doze: lit all the time it would empty the
++ * battery. It shows the always-on display for GLANCE_SECONDS instead, when the phone is picked up
++ * and when a notification comes in, unless something covers the proximity sensor (a pocket, the
++ * phone lying on its face). phoc's power mode "glance" switches the panel on for the always-on
++ * display alone and reports it as doze, so the shell treats it as such.
++ *
++ * plinius-wake has the sensors: it watches for the pick-up while asked to, and looks at the
++ * proximity sensor before it says so. If it wakes the screen on a pick-up anyway (GNOME
++ * Settings > Display) it does that and says nothing here.
++ */
++
++#define G_LOG_DOMAIN "phosh-glance"
++
++#include "phosh-config.h"
++#include "glance.h"
++
++#include <gio/gio.h>
++#include <glib/gstdio.h>
++
++/* How long the always-on display stays */
++#define GLANCE_SECONDS 10
++
++#define WAKE_NAME  "org.plinius.Wake"
++#define WAKE_PATH  "/org/plinius/Wake"
++#define WAKE_IFACE "org.plinius.Wake"
++/* plinius-wake waits up to 0.3 s for the proximity sensor */
++#define COVERED_TIMEOUT_MS 2000
++
++struct _PhoshGlance {
++  GObject       parent;
++
++  PhoshMonitor *monitor;
++  gboolean      allowed;
++  char         *flag_file;
++
++  GCancellable *cancel;
++  GDBusProxy   *wake;
++  gboolean      wake_asked;  /* the proxy is there or on its way */
++  gboolean      watching;    /* plinius-wake reports a pick-up */
++  gboolean      checking;    /* asked whether the proximity sensor is covered */
++
++  guint         end_id;      /* runs from the start of a glance to its end */
++};
++
++G_DEFINE_TYPE (PhoshGlance, phosh_glance, G_TYPE_OBJECT)
++
++
++/* The panel is off instead of dozing and could show the always-on display for a moment */
++static gboolean
++is_waiting (PhoshGlance *self)
++{
++  return self->allowed && self->monitor && phosh_monitor_awaits_glance (self->monitor);
++}
++
++
++static void update_watch (PhoshGlance *self);
++
++
++/*
++ * plinius-backlight-wake and plinius-wake tell the always-on display from the screen being on by
++ * this file. PhoshAod makes it too, but here the panel goes on before PhoshAod is there.
++ */
++static void
++make_flag (PhoshGlance *self)
++{
++  g_autoptr (GError) err = NULL;
++
++  if (!g_file_set_contents (self->flag_file, "", 0, &err))
++    g_warning ("Failed to create %s: %s", self->flag_file, err->message);
++}
++
++
++static void
++forget_glance (PhoshGlance *self)
++{
++  if (!self->end_id)
++    return;
++
++  g_clear_handle_id (&self->end_id, g_source_remove);
++  g_unlink (self->flag_file);
++}
++
++
++static gboolean
++on_glance_over (gpointer data)
++{
++  PhoshGlance *self = PHOSH_GLANCE (data);
++
++  g_debug ("Glance over");
++  self->end_id = 0;
++  /* The panel cannot doze and goes off; not while it was asked to come on meanwhile. PhoshAod
++   * takes the flag away once the panel is off, unless the glance never came up */
++  if (self->monitor->doze_requested)
++    phosh_monitor_set_power_save_mode (self->monitor, PHOSH_MONITOR_POWER_SAVE_MODE_DOZE);
++  if (phosh_monitor_get_power_save_mode (self->monitor) != PHOSH_MONITOR_POWER_SAVE_MODE_DOZE) {
++    g_unlink (self->flag_file);
++    update_watch (self);
++  }
++
++  return G_SOURCE_REMOVE;
++}
++
++
++/* Starts a glance or has the one that is shown last longer */
++static void
++glance (PhoshGlance *self, const char *reason)
++{
++  if (!self->end_id) {
++    if (!is_waiting (self))
++      return;
++    g_debug ("Glance: %s", reason);
++    make_flag (self);
++    phosh_monitor_start_glance (self->monitor);
++  }
++
++  g_clear_handle_id (&self->end_id, g_source_remove);
++  self->end_id = g_timeout_add_seconds (GLANCE_SECONDS, on_glance_over, self);
++  g_source_set_name_by_id (self->end_id, "[phosh-glance] over");
++}
++
++
++static void
++on_watched (GObject *source, GAsyncResult *res, gpointer data)
++{
++  g_autoptr (GError) err = NULL;
++  g_autoptr (GVariant) ret = g_dbus_proxy_call_finish (G_DBUS_PROXY (source), res, &err);
++
++  if (!ret)
++    g_debug ("No pick-up from plinius-wake: %s", err->message);
++}
++
++
++/* Has plinius-wake report a pick-up for as long as one would show something */
++static void
++update_watch (PhoshGlance *self)
++{
++  g_autofree char *owner = self->wake ? g_dbus_proxy_get_name_owner (self->wake) : NULL;
++  gboolean watch = is_waiting (self) || self->end_id;
++
++  if (!owner || watch == self->watching)
++    return;
++
++  self->watching = watch;
++  g_dbus_proxy_call (self->wake, "WatchPickUp", g_variant_new ("(b)", watch),
++                     G_DBUS_CALL_FLAGS_NO_AUTO_START, -1, NULL, on_watched, NULL);
++}
++
++
++/* A new plinius-wake doesn't know who asked the old one */
++static void
++on_wake_owner_changed (PhoshGlance *self)
++{
++  self->watching = FALSE;
++  update_watch (self);
++}
++
++
++static void
++on_wake_signal (PhoshGlance *self, const char *sender, const char *signal)
++{
++  if (g_str_equal (signal, "PickedUp"))
++    glance (self, "picked up");
++}
++
++
++static void
++on_wake_ready (GObject *source, GAsyncResult *res, gpointer data)
++{
++  g_autoptr (PhoshGlance) self = data;
++  g_autoptr (GError) err = NULL;
++  GDBusProxy *wake = g_dbus_proxy_new_for_bus_finish (res, &err);
++
++  if (!wake) {
++    if (!g_error_matches (err, G_IO_ERROR, G_IO_ERROR_CANCELLED))
++      g_warning ("No system bus for plinius-wake: %s", err->message);
++    return;
++  }
++
++  self->wake = wake;
++  g_signal_connect_object (wake, "g-signal", G_CALLBACK (on_wake_signal), self, G_CONNECT_SWAPPED);
++  g_signal_connect_object (wake, "notify::g-name-owner", G_CALLBACK (on_wake_owner_changed), self,
++                           G_CONNECT_SWAPPED);
++  update_watch (self);
++}
++
++
++static void
++update (PhoshGlance *self)
++{
++  /* Not before the first need: a panel that dozes never has one */
++  if (!self->wake_asked && is_waiting (self)) {
++    self->wake_asked = TRUE;
++    g_dbus_proxy_new_for_bus (G_BUS_TYPE_SYSTEM,
++                              G_DBUS_PROXY_FLAGS_DO_NOT_AUTO_START |
++                              G_DBUS_PROXY_FLAGS_DO_NOT_LOAD_PROPERTIES,
++                              NULL, WAKE_NAME, WAKE_PATH, WAKE_IFACE,
++                              self->cancel, on_wake_ready, g_object_ref (self));
++  }
++  update_watch (self);
++}
++
++
++static void
++on_power_mode_changed (PhoshGlance *self)
++{
++  if (phosh_monitor_get_power_save_mode (self->monitor) != PHOSH_MONITOR_POWER_SAVE_MODE_DOZE)
++    forget_glance (self);
++  update (self);
++}
++
++
++static void
++on_covered (GObject *source, GAsyncResult *res, gpointer data)
++{
++  g_autoptr (PhoshGlance) self = data;
++  g_autoptr (GError) err = NULL;
++  g_autoptr (GVariant) ret = g_dbus_proxy_call_finish (G_DBUS_PROXY (source), res, &err);
++  gboolean covered = FALSE;
++
++  self->checking = FALSE;
++  if (ret)
++    g_variant_get (ret, "(b)", &covered);
++  else
++    g_debug ("No proximity from plinius-wake: %s", err->message);
++
++  if (covered)
++    g_debug ("No glance for a notification: proximity sensor covered");
++  else
++    glance (self, "notification");
++}
++
++
++static void
++phosh_glance_dispose (GObject *object)
++{
++  PhoshGlance *self = PHOSH_GLANCE (object);
++
++  g_cancellable_cancel (self->cancel);
++  phosh_glance_set_monitor (self, NULL);
++  g_clear_object (&self->wake);
++
++  G_OBJECT_CLASS (phosh_glance_parent_class)->dispose (object);
++}
++
++
++static void
++phosh_glance_finalize (GObject *object)
++{
++  PhoshGlance *self = PHOSH_GLANCE (object);
++
++  g_clear_object (&self->cancel);
++  g_clear_pointer (&self->flag_file, g_free);
++
++  G_OBJECT_CLASS (phosh_glance_parent_class)->finalize (object);
++}
++
++
++static void
++phosh_glance_class_init (PhoshGlanceClass *klass)
++{
++  GObjectClass *object_class = G_OBJECT_CLASS (klass);
++
++  object_class->dispose = phosh_glance_dispose;
++  object_class->finalize = phosh_glance_finalize;
++}
++
++
++static void
++phosh_glance_init (PhoshGlance *self)
++{
++  self->cancel = g_cancellable_new ();
++  self->flag_file = g_build_filename (g_get_user_runtime_dir (), "plinius-aod", NULL);
++}
++
++
++PhoshGlance *
++phosh_glance_new (void)
++{
++  return g_object_new (PHOSH_TYPE_GLANCE, NULL);
++}
++
++
++/**
++ * phosh_glance_set_monitor:
++ * @self: The glance
++ * @monitor: (nullable): The built-in panel
++ *
++ * Sets the panel the always-on display comes up on.
++ */
++void
++phosh_glance_set_monitor (PhoshGlance *self, PhoshMonitor *monitor)
++{
++  g_return_if_fail (PHOSH_IS_GLANCE (self));
++
++  if (self->monitor == monitor)
++    return;
++
++  forget_glance (self);
++  if (self->monitor)
++    g_signal_handlers_disconnect_by_data (self->monitor, self);
++  g_set_object (&self->monitor, monitor);
++  if (monitor) {
++    g_signal_connect_object (monitor, "notify::power-mode", G_CALLBACK (on_power_mode_changed),
++                             self, G_CONNECT_SWAPPED);
++  }
++  update (self);
++}
++
++
++/**
++ * phosh_glance_set_allowed:
++ * @self: The glance
++ * @allowed: Whether the always-on display may show
++ *
++ * Whether the user wants the always-on display and nothing speaks against it now. A glance ends
++ * right away when it is no longer allowed.
++ */
++void
++phosh_glance_set_allowed (PhoshGlance *self, gboolean allowed)
++{
++  g_return_if_fail (PHOSH_IS_GLANCE (self));
++
++  if (self->allowed == allowed)
++    return;
++  self->allowed = allowed;
++
++  if (!allowed && self->end_id) {
++    /* Not when the screen was asked to come on meanwhile */
++    if (self->monitor->doze_requested)
++      phosh_monitor_set_power_save_mode (self->monitor, PHOSH_MONITOR_POWER_SAVE_MODE_OFF);
++    forget_glance (self);
++  }
++  update (self);
++}
++
++
++/**
++ * phosh_glance_new_notification:
++ * @self: The glance
++ *
++ * A notification came in that may be shown.
++ */
++void
++phosh_glance_new_notification (PhoshGlance *self)
++{
++  g_return_if_fail (PHOSH_IS_GLANCE (self));
++
++  if (self->end_id) {
++    glance (self, "notification");
++    return;
++  }
++
++  if (!is_waiting (self) || !self->wake || self->checking)
++    return;
++
++  self->checking = TRUE;
++  g_dbus_proxy_call (self->wake, "IsCovered", NULL, G_DBUS_CALL_FLAGS_NO_AUTO_START,
++                     COVERED_TIMEOUT_MS, NULL, on_covered, g_object_ref (self));
++}
+diff --git a/src/glance.h b/src/glance.h
+new file mode 100644
+index 00000000..378ba14f
+--- /dev/null
++++ b/src/glance.h
+@@ -0,0 +1,24 @@
++/*
++ * Copyright (C) 2026 misc-de
++ *
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++
++#pragma once
++
++#include "monitor/monitor.h"
++
++#include <glib-object.h>
++
++G_BEGIN_DECLS
++
++#define PHOSH_TYPE_GLANCE (phosh_glance_get_type ())
++
++G_DECLARE_FINAL_TYPE (PhoshGlance, phosh_glance, PHOSH, GLANCE, GObject)
++
++PhoshGlance *phosh_glance_new              (void);
++void         phosh_glance_set_monitor      (PhoshGlance *self, PhoshMonitor *monitor);
++void         phosh_glance_set_allowed      (PhoshGlance *self, gboolean allowed);
++void         phosh_glance_new_notification (PhoshGlance *self);
++
++G_END_DECLS
+diff --git a/src/meson.build b/src/meson.build
+index 199ab334..62b1fa69 100644
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -348,6 +348,7 @@ phosh_headers = files(
+   'contrib/shell-network-agent.h',
+   'emergency-calls-manager.h',
+   'aod.h',
++  'glance.h',
+   'fader.h',
+   'thumbnail-overlay.h',
+   'fake-clock.h',
+@@ -422,6 +423,7 @@ phosh_sources = files(
+   'contrib/shell-network-agent.c',
+   'emergency-calls-manager.c',
+   'aod.c',
++  'glance.c',
+   'fader.c',
+   'thumbnail-overlay.c',
+   'fake-clock.c',
+diff --git a/src/monitor/monitor.c b/src/monitor/monitor.c
+index 1a606879..d59e3dab 100644
+--- a/src/monitor/monitor.c
++++ b/src/monitor/monitor.c
+@@ -645,6 +645,7 @@ phosh_monitor_set_power_save_mode (PhoshMonitor *self, PhoshMonitorPowerSaveMode
+     g_return_if_reached ();
+   }
+ 
++  self->doze_requested = mode == PHOSH_MONITOR_POWER_SAVE_MODE_DOZE;
+   zwlr_output_power_v1_set_mode (self->wlr_output_power, wl_mode);
+ }
+ 
+@@ -660,6 +661,41 @@ phosh_monitor_get_power_save_mode (PhoshMonitor *self)
+   return self->power_mode;
+ }
+ 
++/**
++ * phosh_monitor_awaits_glance:
++ * @self: A #PhoshMonitor
++ *
++ * Whether the monitor went off when it was asked to doze, as its panel has no low-power mode,
++ * and the compositor can show the always-on display on it for a moment instead (Plinius).
++ *
++ * Returns: %TRUE if phosh_monitor_start_glance() would show something
++ */
++gboolean
++phosh_monitor_awaits_glance (PhoshMonitor *self)
++{
++  g_return_val_if_fail (PHOSH_IS_MONITOR (self), FALSE);
++
++  return self->doze_requested && self->power_mode == PHOSH_MONITOR_POWER_SAVE_MODE_OFF &&
++    self->wlr_output_power &&
++    zwlr_output_power_v1_get_version (self->wlr_output_power) >=
++    ZWLR_OUTPUT_POWER_V1_MODE_GLANCE_SINCE_VERSION;
++}
++
++/**
++ * phosh_monitor_start_glance:
++ * @self: A #PhoshMonitor
++ *
++ * Switches the monitor on for the always-on display alone (Plinius). It reports
++ * %PHOSH_MONITOR_POWER_SAVE_MODE_DOZE then, and asking for that mode ends it.
++ */
++void
++phosh_monitor_start_glance (PhoshMonitor *self)
++{
++  g_return_if_fail (phosh_monitor_awaits_glance (self));
++
++  zwlr_output_power_v1_set_mode (self->wlr_output_power, ZWLR_OUTPUT_POWER_V1_MODE_GLANCE);
++}
++
+ 
+ PhoshMonitorConnectorType
+ phosh_monitor_connector_type_from_name (const char *name)
+diff --git a/src/monitor/monitor.h b/src/monitor/monitor.h
+index 530a2511..fecd3508 100644
+--- a/src/monitor/monitor.h
++++ b/src/monitor/monitor.h
+@@ -118,6 +118,7 @@ struct _PhoshMonitor {
+   struct zxdg_output_v1 *xdg_output;
+   struct zwlr_output_power_v1 *wlr_output_power;
+   PhoshMonitorPowerSaveMode power_mode;
++  gboolean doze_requested; /* Plinius: asked for last, whether or not the panel can */
+ 
+   int x, y, width, height;
+   int subpixel;
+@@ -161,6 +162,8 @@ guint              phosh_monitor_get_transform (PhoshMonitor *self);
+ void               phosh_monitor_set_power_save_mode (PhoshMonitor *self,
+                                                       PhoshMonitorPowerSaveMode mode);
+ PhoshMonitorPowerSaveMode phosh_monitor_get_power_save_mode (PhoshMonitor *self);
++gboolean           phosh_monitor_awaits_glance (PhoshMonitor *self);
++void               phosh_monitor_start_glance (PhoshMonitor *self);
+ PhoshMonitorConnectorType phosh_monitor_connector_type_from_name (const char *name);
+ gboolean           phosh_monitor_connector_is_builtin (PhoshMonitorConnectorType type);
+ struct wl_output * phosh_monitor_get_wl_output (PhoshMonitor *self);
+diff --git a/src/phosh-wayland.c b/src/phosh-wayland.c
+index cab3c9ca..0188e81f 100644
+--- a/src/phosh-wayland.c
++++ b/src/phosh-wayland.c
+@@ -137,7 +137,7 @@ registry_handle_global (void               *data,
+     self->zwlr_output_power_manager_v1 = wl_registry_bind (registry,
+                                                            name,
+                                                            &zwlr_output_power_manager_v1_interface,
+-                                                           1);
++                                                           MIN (2, version));
+   } else if (!strcmp (interface, zwlr_foreign_toplevel_manager_v1_interface.name)) {
+     self->zwlr_foreign_toplevel_manager_v1 =
+       wl_registry_bind (registry,
+diff --git a/src/shell.c b/src/shell.c
+index a54e7fe1..4fbfd2d0 100644
+--- a/src/shell.c
++++ b/src/shell.c
+@@ -51,6 +51,7 @@
+ #include "end-session-dialog.h"
+ #include "fader.h"
+ #include "aod.h"
++#include "glance.h"
+ #include "feedbackinfo.h"
+ #include "feedback-manager.h"
+ #include "gnome-shell-manager.h"
+@@ -162,6 +163,7 @@ typedef struct {
+   PhoshDragSurface           *home;
+   GtkWidget                  *notch_search; /* Plinius: weak, destroys itself when closed */
+   GtkWidget                  *aod; /* Plinius: weak, the always-on display while dozing */
++  PhoshGlance                *glance; /* Plinius: dozes for a moment where the panel cannot */
+   GSettings                  *plinius_display; /* Plinius: whether a tap on the notch searches */
+   PhoshCameraGlow            *camera_glow; /* Plinius: lights the notch while a camera is on */
+   PhoshAssistantGlow         *assistant_glow; /* Plinius: the notch while the voice assistant listens or works */
+@@ -516,6 +518,7 @@ update_doze_allowed (PhoshShell *self)
+ 
+   if (priv->monitor_manager)
+     phosh_monitor_manager_set_doze_allowed (priv->monitor_manager, allowed);
++  phosh_glance_set_allowed (priv->glance, allowed);
+ }
+ 
+ 
+@@ -862,6 +865,7 @@ phosh_shell_dispose (GObject *object)
+   g_clear_object (&priv->lockscreen_manager);
+   if (priv->aod)
+     gtk_widget_destroy (priv->aod);
++  g_clear_object (&priv->glance);
+   g_clear_object (&priv->monitor_manager);
+   g_clear_object (&priv->builtin_monitor);
+   g_clear_object (&priv->primary_monitor);
+@@ -990,6 +994,9 @@ on_new_notification (PhoshShell         *self,
+ 
+   /* Clear existing banner */
+   g_clear_pointer (&priv->notification_banner, phosh_cp_widget_destroy);
++  /* Plinius: a panel that cannot doze shows the always-on display for a moment */
++  if (phosh_notify_manager_get_show_notification_banner (manager, notification))
++    phosh_glance_new_notification (priv->glance);
+   if (phosh_notify_manager_get_show_notification_banner (manager, notification) &&
+       phosh_top_panel_get_state (PHOSH_TOP_PANEL (priv->top_panel)) == PHOSH_TOP_PANEL_STATE_FOLDED &&
+       !priv->locked) {
+@@ -1272,6 +1279,7 @@ phosh_shell_set_builtin_monitor (PhoshShell *self, PhoshMonitor *monitor)
+ 
+   g_debug ("New builtin monitor is %s", monitor ? monitor->name : "(none)");
+   g_set_object (&priv->builtin_monitor, monitor);
++  phosh_glance_set_monitor (priv->glance, monitor);
+ 
+   if (monitor) {
+     if (priv->rotation_manager)
+@@ -1802,6 +1810,7 @@ phosh_shell_init (PhoshShell *self)
+                                       G_N_ELEMENTS (debug_keys));
+ 
+   priv->style_manager = phosh_style_manager_new ();
++  priv->glance = phosh_glance_new ();
+   priv->shell_state = PHOSH_STATE_SETTINGS;
+   priv->action_map = g_simple_action_group_new ();
+   priv->settings = g_settings_new ("mobi.phosh.shell");
+-- 
+2.56.1
+

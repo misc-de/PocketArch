@@ -62,6 +62,7 @@ int main(int argc, char **argv)
 		abort();
 	key_rd = p[0];
 	self.uinput_fd = p[1];
+	self.watchers = g_hash_table_new(g_str_hash, g_str_equal);
 	for (int i = 1; i < argc; i++) {
 		g_auto(GStrv) a = g_strsplit(argv[i], ":", -1);
 		if (!strcmp(a[0], "tilt-setting")) {
@@ -500,6 +501,18 @@ static void command(const char *a)
 		g_autofree char *params = g_strdup_printf("(%s,)", w[1]);
 		sg_invoke("/org/plinius/Wake", "org.plinius.Wake", ":1.3", "SetDisplay", params);
 		print_state();
+	} else if (!strcmp(w[0], "watch")) {
+		/* watch:<unique name without its colon>:<true|false> */
+		g_autofree char *sender = g_strconcat(":", w[1], NULL);
+		g_autofree char *params = g_strdup_printf("(%s,)", w[2]);
+		sg_invoke("/org/plinius/Wake", "org.plinius.Wake", sender, "WatchPickUp", params);
+		print_state();
+	} else if (!strcmp(w[0], "vanish")) {
+		g_autofree char *sender = g_strconcat(":", w[1], NULL);
+		sg_vanish(sender);
+		print_state();
+	} else if (!strcmp(w[0], "covered")) {
+		sg_invoke("/org/plinius/Wake", "org.plinius.Wake", ":1.4", "IsCovered", NULL);
 	} else if (!strcmp(w[0], "get")) {
 		sg_get("/org/plinius/Wake", "org.plinius.Wake", w[1]);
 	} else if (!strcmp(w[0], "set")) {
@@ -709,6 +722,100 @@ def test_pick_up_when_proximity_cannot_be_claimed(service):
     # Better woken than not at all
     assert "wake-keys=1" in r.stdout
     assert "Cannot claim the proximity sensor: busy" in r.stderr
+
+
+PROXIMITY = ("prop:sensors:HasProximity=true", "reply:ClaimProximity=()")
+FREE, COVERED = "prop:sensors:ProximityNear=false", "prop:sensors:ProximityNear=true"
+PICKED_UP = "org.plinius.Wake PickedUp"
+
+
+def signals(out):
+    return [line for line in out.splitlines() if line.startswith("signal ") and PICKED_UP in line]
+
+
+def test_watched_pick_up_with_the_screen_off(service):
+    d, binary = service
+    r = binary(*PICKUP, *CLAIMS_OK, *PROXIMITY, FREE, "start", "watch:1.5:true", "watch:1.5:true", "picked-up",
+               "run:450", "keys", "watch:1.6:true", "watch:1.5:false", "vanish:1.6")
+    out = r.stdout
+    s = state_lines(out)
+    # The sensor runs from the first watcher to the last, whether it says so or is gone
+    assert [x["pickup"] for x in s] == ["0", "1", "1", "1", "1", "0"]
+    # Phosh hears of it once the proximity sensor is known to be free; the screen stays off
+    assert len(signals(out)) == 1
+    assert out.index("ReleaseProximity") < out.index(PICKED_UP)
+    assert "wake-keys=0" in out
+
+
+def test_watched_pick_up_in_a_pocket(service):
+    d, binary = service
+    r = binary(*PICKUP, *CLAIMS_OK, *PROXIMITY, COVERED, "start", "watch:1.5:true", "picked-up", "run:450")
+    assert not signals(r.stdout)
+    assert "pick-up ignored: proximity sensor covered" in r.stderr
+
+
+def test_watched_pick_up_that_wakes_or_needs_nothing(service):
+    d, binary = service
+    # Tilt wakes the screen: nothing to tell
+    r = binary(*PICKUP, *CLAIMS_OK, "start", "set:Tilt=true", "watch:1.5:true", "picked-up", "keys")
+    assert "wake-keys=1" in r.stdout and not signals(r.stdout)
+    # Without Tilt and PickUpBrighten: not with the screen on, nor with the always-on display shown
+    (d / "settings").unlink()
+    (d / "uinput").write_bytes(b"")
+    screen(d, "On")
+    r = binary(*PICKUP, *CLAIMS_OK, "start", "watch:1.5:true", "picked-up", "keys")
+    assert "wake-keys=0" in r.stdout and not signals(r.stdout)
+    (d / "run-user/1000/plinius-aod").write_text("")
+    r = binary(*PICKUP, *CLAIMS_OK, "start", "watch:1.5:true", "picked-up", "keys")
+    assert "wake-keys=0" in r.stdout and not signals(r.stdout)
+
+
+def test_watched_tilt_without_the_pick_up_gesture(service):
+    d, binary = service
+    r = binary(*ACCEL, *CLAIMS_OK, "start", "watch:1.5:true", "now:0",
+               "changed:sensors:AccelerometerTilt='face-up'", "now:2000",
+               "changed:sensors:AccelerometerTilt='vertical'", "keys")
+    assert state_lines(r.stdout)[-1]["accel"] == "1"
+    assert len(signals(r.stdout)) == 1 and "wake-keys=0" in r.stdout
+
+
+@pytest.mark.parametrize("near,answer", [(FREE, "false"), (COVERED, "true")])
+def test_is_covered(service, near, answer):
+    d, binary = service
+    r = binary(*PROXIMITY, near, "start", "covered", "covered", "state", "run:450")
+    out = r.stdout
+    # Two callers, one look at the sensor
+    assert out.count("ClaimProximity") == 1
+    assert "reply IsCovered" not in out[:out.rindex("state ")]
+    assert out.count(f"reply IsCovered ok ({answer},)") == 2
+    assert not signals(out) and "ignored" not in r.stderr
+
+
+def test_is_covered_without_a_proximity_sensor(service):
+    d, binary = service
+    assert "reply IsCovered ok (false,)" in binary("start", "covered").stdout
+    r = binary("prop:sensors:HasProximity=true", "reply:ClaimProximity=!busy", "start", "covered")
+    assert "reply IsCovered ok (false,)" in r.stdout
+
+
+def test_pick_up_while_phosh_asks_wakes(service):
+    d, binary = service
+    # A look at the sensor for Phosh already runs when the pick-up wakes: one look for both
+    r = binary(*PICKUP, *CLAIMS_OK, *PROXIMITY, FREE, "start", "set:Tilt=true", "covered", "picked-up", "run:450",
+               "keys")
+    assert r.stdout.count("ClaimProximity") == 1
+    assert "reply IsCovered ok (false,)" in r.stdout and "wake-keys=1" in r.stdout
+
+
+def test_bus_policy():
+    """Everyone may ask as Phosh does; the display state comes from root alone"""
+    import xml.etree.ElementTree as ET
+    conf = ET.parse(PKG / "pocketarch-wake/org.plinius.Wake.conf").getroot()
+    rules = {p.get("user") or p.get("context"): p.findall("allow") for p in conf.findall("policy")}
+    allowed = [(a.get("send_interface"), a.get("send_member")) for a in rules["default"]]
+    assert ("org.plinius.Wake", "WatchPickUp") in allowed and ("org.plinius.Wake", "IsCovered") in allowed
+    assert ("org.plinius.Wake", None) not in allowed and ("org.plinius.Wake", "SetDisplay") not in allowed
+    assert ("org.plinius.Wake", None) in [(a.get("send_interface"), a.get("send_member")) for a in rules["root"]]
 
 
 def test_wake_key_write_failure_is_logged(service):

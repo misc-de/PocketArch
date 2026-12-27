@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-phoc
 pkgver=0.59.0
-pkgrel=46
+pkgrel=47
 pkgdesc="Phosh compositor with embedded, patched wlroots 0.20.3 as upstream intends"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 url="https://gitlab.gnome.org/World/Phosh/phoc"
@@ -95,6 +95,8 @@ source=(
 	0065-view-Windows-stay-on-their-screen-and-move-along-with-it.patch
 	0066-view-A-window-fullscreen-on-a-screen-it-named-stays-there.patch
 	0067-cursor-A-cancelled-touch-ends-a-slot-down-again-ends-its-stale-one.patch
+	0068-output-power-management-A-glance-at-the-always-on-display.patch
+	0069-output-A-glance-at-the-always-on-display-on-any-panel.patch
 	plinius-privileged.conf
 )
 sha256sums=('SKIP'
@@ -162,6 +164,8 @@ sha256sums=('SKIP'
 	'29651c15815d0cb8bf122adc4831ca409043db4282961b16bf4fee15c75867eb'
 	'fcebd681657cd54e73b54bb16f0b7bec4fd789fb2006d9d61886991d4459ea0e'
 	'71018cc90a1ecd82e5357b95b9f5e76ecbc95a0efc4b1dca2e3c9d543540f953'
+	'81713683c6c639aef77dabdf332e6d0ecc4f2065ed1cc2b9442d5bacab2fcbd6'
+	'8ee24f6e23c48a39432bd123036bdbeeba27155eb024814a8915d13b8597c0d7'
 	'f655a2b6f07926f207313c93ed39c3a3f1235b7b8db3697e4d1004f8e13ec308')
 
 prepare() {
@@ -360,6 +364,10 @@ prepare() {
 	# of a suspend, phoc ignored that and kept the finger as down, so the next one on its slot was
 	# dropped as already down. A cancelled touch ends now, and a slot down again ends its stale one
 	patch -d phoc -Np1 -i "$srcdir/0067-cursor-A-cancelled-touch-ends-a-slot-down-again-ends-its-stale-one.patch"
+	# A panel without a low-power mode (Edge 50 Ultra) shows the always-on display for a moment,
+	# when Phosh asks for the power mode "glance"; a tap on it wakes the screen
+	patch -d phoc/subprojects/wlroots-0.20.x -Np1 -i "$srcdir/0068-output-power-management-A-glance-at-the-always-on-display.patch"
+	patch -d phoc -Np1 -i "$srcdir/0069-output-A-glance-at-the-always-on-display-on-any-panel.patch"
 }
 
 build() {
