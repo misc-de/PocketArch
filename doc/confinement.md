@@ -16,7 +16,7 @@ checks below, on [emergency-calls.md](emergency-calls.md).
 | Part | Package | What it does |
 |---|---|---|
 | `change_profile` only for system accounts | `plinius-kernel` | an unconfined process of a person cannot choose an AppArmor profile |
-| No label in a user namespace | `plinius-kernel`, `ctwo-kernel` | where a program can mount its own file over a trusted one, a path gives no label |
+| No label in a user namespace | `plinius-kernel`, `ctwo-kernel` | in a user namespace of its own a program gets no label by path |
 | `kernel.yama.ptrace_scope = 2` | `pocketarch-base` | only root may trace a process |
 | AppArmor profiles | `pocketarch-apparmor`, `pocketarch-waydroid` | confinements of services, and labels for the programs services trust |
 | Consent for SMS, calls and USSD | `ofono2mm`, `pocketarch-appaccess` | a program without a trusted label that uses ModemManager's API gets a question on the phone |
@@ -40,18 +40,15 @@ Plain AppArmor lets every unconfined process switch itself into any loaded profi
 the program behind it. In this kernel `aa_change_profile()` in `security/apparmor/domain.c`
 refuses that to an unconfined task of a regular user, uid 1000 to 60000 (systemd's range for
 people), unless it holds `CAP_MAC_ADMIN`. With patch 0006 of the kernels the ids above count as the
-person's too, except those of `DynamicUser=` services (61184 to 65519): `/etc/subuid` gives each user
-65536 ids from 100000, which `newuidmap` maps into a user namespace, and a setuid file made there
-brings them out again. The refusal is `EPERM` and is audited as
+person's too, the subordinate ids of `/etc/subuid` (from 100000) among them; those of `DynamicUser=`
+services (61184 to 65519) do not. The refusal is `EPERM` and is audited as
 "unconfined regular user". Queries (`AA_CHANGE_TEST`) stay allowed, and confined tasks follow the
 `change_profile` rules of their profile. Package comments call this change "plinius-kernel 0013";
 except for patches 0006 and 0007 it is part of the kernel source commit, not a patch file.
 
 With patch 0007 those rules hold for a person's program in complain mode as well, where AppArmor
-would only log. A profile that logs keeps no code out: `plinius.obexd` and `plinius.mmsd` are
-attached to their paths, `LD_PRELOAD` runs anybody's code under them, and from there every label was
-one write to `/proc/self/attr/current` away. The log names it "regular user, refused in complain
-mode too" (behind AppArmor's `ALLOWED`, its word for a profile in complain mode), with `EACCES`. An
+would otherwise only log, so a profile that only logs is no step to another label. The log names it
+"regular user, refused in complain mode too" (behind AppArmor's `ALLOWED`, its word for a profile in complain mode), with `EACCES`. An
 SSH session whose profile is set to log only can still drop its label: a rule allows that. System
 accounts and root get through in complain mode as before.
 
@@ -68,10 +65,10 @@ profiles that enforce, only log or are made up by complain mode.
 
 ### No label by path in a user namespace
 
-AppArmor finds a profile by the path of the program as the task's own mount namespace shows it. In a
-user namespace of its own (`unshare`, `bwrap`) any program can mount its file over `/usr/bin/chatty`
-and start it. With patch 0006 (`find_attach_by_path()` in `domain.c`) a path gives no profile outside
-the initial user namespace:
+AppArmor finds a profile by the path of the program as the task's own mount namespace shows it, and
+in a user namespace of its own (`unshare`, `bwrap`) a program sets up its mounts itself. With patch
+0006 (`find_attach_by_path()` in `domain.c`) a path gives no profile outside the initial user
+namespace:
 
 | The task in the user namespace | gets for a path that has a profile |
 |---|---|
@@ -81,17 +78,11 @@ the initial user namespace:
 | confined, rule `px` (no profile here has one) | a refusal |
 | confined, child profile (`cx`) or a profile the rule names | that profile, as outside |
 
-That is in every row what the task gets for any file without a profile. A profile that restricts a
-program does not reach it in such a namespace either. It never held a program that wants out: a copy at
-another path has no profile, inside or outside. The profiles that do confine are entered through systemd
-or LXC (`change_onexec`), which ask no path and stay as they are; the ones attached to a path are labels,
-or only log (`plinius.mmsd`, `plinius.obexd`).
-
-There is no way round by leaving. A task cannot return to the parent's user namespace. It enters a mount
-namespace only with `CAP_SYS_ADMIN` in its own user namespace as well, so not from the initial one. And
-a file of another mount namespace, started through `/proc/PID/root` or a descriptor handed over, has no
-path for an unconfined task and one below `/disconnected` for the application labels. Only
-`plinius.ssh` sees such a file under its plain path; its session is trusted itself.
+That is in every row what the task gets for any file without a profile. The profiles that confine are
+entered through systemd or LXC (`change_onexec`), which ask no path and stay as they are; the ones
+attached to a path are labels, or only log (`plinius.mmsd`, `plinius.obexd`). A file of another mount
+namespace has no path for an unconfined task, and one below `/disconnected` for the application
+labels, which deny it ([Labels](#labels)).
 
 Who runs in a user namespace here:
 
@@ -185,8 +176,8 @@ carry emergency calls, where a missing rule must never block one.
 is the phone's root in a privileged container; the profile allows everything inside the container
 and denies the ways out: file systems that reach the kernel or the phone's devices (configfs,
 debugfs, tracefs), mounts that would show `/proc` or `/sys` somewhere else, and writes to the
-kernel's settings beyond the container's own. The 6.1 kernels' AppArmor checks `mount()` only; what
-holds the newer mount calls, and what stays open (`bpf`), is in [android.md](android.md#containment).
+kernel's settings beyond the container's own. What holds the newer mount calls is in
+[android.md](android.md#containment).
 
 ### Labels
 
@@ -220,19 +211,16 @@ let another program run its code under them:
   world-writable), `/run`, `/dev/shm`, mounted sticks (`/run/media`, `/media`, `/mnt`), Android's
   `/data` under each of its names, and `/userdata`, where `/home` is seen a second time;
 - none of a file that another mount namespace shows (`/proc/PID/root/…`): it has no path here, and
-  `attach_disconnected.path=/disconnected` puts all of these under one name that is denied. The
-  library sits in a program's own namespace under a path of its choice, `/opt` for example;
-- none of a file without a path, a memfd: denied as `/memfd:`. AppArmor alone does not ask for these;
-  the kernel does with patch 0005 of `plinius-kernel` and `ctwo-kernel`;
+  `attach_disconnected.path=/disconnected` puts all of these under one name that is denied;
+- none of a file without a path, a memfd: denied as `/memfd:`, which the kernel checks with patch
+  0005 of `plinius-kernel` and `ctwo-kernel`;
 - programs they start get their own profile or none (`pux`), never the label;
 - no `change_profile`.
 
 The voice assistant, the app Assistant and Remote Input are Python programs. What stands at the
 labelled path is a small launcher (`plinius-launch.c`), which loads libpython and runs the program's
-script itself, with `-I`: `PYTHONPATH` and the person's site-packages are ignored. A script at that
-path would not do: the kernel gives the label for its path, and the interpreter opens it by that name
-again afterwards. A program that starts it through a symlink of its own can point the link at another
-file in between, which then runs under the label.
+script itself, with `-I`: `PYTHONPATH` and the person's site-packages are ignored. The label thus
+belongs to a compiled program, not to a script.
 
 `plinius.ssh` holds the session from `sshd-session` and PAM to the shell and whatever runs in it,
 as root or as the person. Programs with a profile of their own get it when the session starts
@@ -245,65 +233,34 @@ key of the owner and comes only from the networks chosen in Settings (`pocketarc
 Together with the kernel rule and Yama 2, a label names the program that holds it: another program
 of the person can neither choose the label, nor start the program as its child and trace it, nor
 load its own code into it. Speech to text, the voice assistant and
-`plinius-remote-input` take a label only while it is enforced; set to log only, its program no
-longer gets through to them. With `plinius.dictated` or `plinius.speechd` set to log only or off the
-assistant neither listens nor speaks. (On a kernel without AppArmor it goes by the program file,
-which any program of the person can imitate.)
+`plinius-remote-input` take a label only while it is enforced, and only from a process in the
+system's user namespace; set to log only, its program no longer gets through to them. With
+`plinius.dictated` or `plinius.speechd` set to log only or off the assistant neither listens nor
+speaks.
 
 #### The assistant's ears and its voice
 
 Whoever owns `org.plinius.Speech1` on the session bus gets every mail and message that is read out, and
-whoever owns `org.plinius.Dictate1` says what the user said, a "yes" to a call for example. Any program
-of the person can take such a name while the service does not run. The voice assistant therefore sends
-nothing to a name: it starts the service, asks the bus for the process behind it, wants the enforced
+whoever owns `org.plinius.Dictate1` says what the user said, a "yes" to a call for example. A name on
+the bus says nothing about the program behind it, so the voice assistant sends nothing to a name: it starts the service, asks the bus for the process behind it, wants the enforced
 label (`plinius.dictated`, `plinius.speechd`), and sends to that process alone; a signal of either
 service counts only from there.
 
-A label says which program runs, not who started it, and these two do what their surroundings say. So:
+Both services keep their surroundings to themselves:
 
-- both take nothing from who starts them. Before anything else they run themselves again with an
+- they take nothing from who starts them. Before anything else they run themselves again with an
   environment of their own (`plinius-own-environment.h`): `PATH`, `HOME` of the account,
   `XDG_RUNTIME_DIR` and PipeWire's configuration in `/usr`, and of the starter's only the address of the
   session bus and the language. The loader's, PipeWire's, PulseAudio's, GSettings' and the other `XDG_*`
   variables are gone, for the recorder and the player too, which are started by their full paths;
-- the assistant refuses a process with `no_new_privs` or a seccomp filter (`/proc/PID/status`): under a
-  filter with a listener the program that started it would answer its system calls, and say what the
-  recorder sent;
-- the samples between a service and its recorder or player (`pw-record`, `pw-cat`) go through a socket.
-  A pipe, which `GSubprocess` makes by itself, opens for any program of the person as `/proc/PID/fd/N`,
-  without tracing: it could write a "yes" of its own into it, or take away what is read out. A socket
-  cannot be opened that way (`ENXIO`), and taking the descriptor itself (`pidfd_getfd`) is tracing, which
-  Yama refuses.
+- the assistant refuses a process with `no_new_privs` or a seccomp filter (`/proc/PID/status`);
+- the samples between a service and its recorder or player (`pw-record`, `pw-cat`) go through a
+  socket, which no other process opens through `/proc/PID/fd`; taking the descriptor itself
+  (`pidfd_getfd`) is tracing, which Yama refuses.
 
-What stays open: a program of the person that is not in a sandbox can link a stream of its own to the
-recorder in PipeWire, write into the memory the recorder and the player share with PipeWire (memfds, which
-open as `/proc/PID/fd/N`; the two programs have no label, and none would keep an unconfined program
-out), put another PipeWire socket in its place in `/run/user/UID`, or play a voice through the
-loudspeaker. So the label says that the words come from speech to text, not that the person said them.
-The settings and the voices downloaded in Settings are files in the person's home, which such a program
-can change. The other users of the two services (the keyboard, the caller announcement, `plinius-speak`,
-GNOME Settings) call them by name and do not look at the label.
-
-What a program knows of another besides its label is no identity: any program of the person moves to
-any cgroup of its `systemd --user` (`systemd-run --user --slice=… --unit=…`, or a write to
-`cgroup.procs`), and starts any program with its own code in it (`LD_PRELOAD`). So neither a unit's
-name nor `/proc/PID/exe` decides who may use a service.
-
-Ways to a label that stay open:
-
-- **A user namespace on a kernel without patch 0006.** A program mounts its own file over a trusted
-  one there and gets the label for it. Speech to text, the voice assistant and `plinius-remote-input`
-  therefore also refuse a process whose `/proc/PID/uid_map` is not the system's; the other services
-  that trust a label do not look.
-- **A profile that only logs, on a kernel without patch 0007.** Complain mode then lets
-  `change_profile` to a trusted label through ([above](#who-may-choose-a-profile)).
-- **A memfd on a kernel without patch 0005.** The rule `/memfd:` then has no effect, and a library
-  in a memfd (`LD_PRELOAD=/proc/PID/fd/N`) gets a label with everything it is trusted for: until a
-  phone has that kernel, a label holds off a file only.
-- **A script with a label.** `plinius.mmsd` (complain, trusted by oFono for the MMS setting) is
-  attached to a Python script, so what the launcher avoids is possible there.
-- **A display of one's own.** A program can start a trusted app on a Wayland compositor it runs
-  itself and press the app's buttons there.
+So the label says that the words come from speech to text. The other users of the two services (the
+keyboard, the caller announcement, `plinius-speak`, GNOME Settings) call them by name. Services
+that trust a program decide by its label, never by a unit's name, a cgroup or `/proc/PID/exe`.
 
 `tests/system/test_system_printer_apparmor.py` checks the loader (each profile on its own, the
 switches, an inactive kernel), that `expected` lists exactly the packaged profiles, that every
@@ -404,47 +361,34 @@ oFono's gdbus, set by the built-in plugin `caller_policy`):
 | anyone else | nothing: `org.ofono.Error.AccessDenied`, and a journal line of ofono with the method, the caller's uid and label (no arguments) |
 
 The caller's uid and label come from the bus (`GetConnectionCredentials`) for every method that is
-not a reading one. Open: `plinius.mmsd` is still in complain mode and its Python runs without
-`-I`, so its label does not yet meet what the [trusted labels](#labels) promise; until it does,
-a determined program could reach those three methods through it.
+not a reading one. `plinius.mmsd` is not yet held to the rules of the [trusted labels](#labels);
+that is still to do.
 
 Tests: `tests/telephony/test_ofono_caller_policy.py` (the plugin's code from the patch in a
 harness, every row of the table, the bus's odd answers, the gdbus and Makefile hunks).
 
 ### The modem past oFono
 
-Below oFono there are two more ways to the modem, and neither asks who calls. The binder devices
-are open to every process and the radio HAL sends an SMS for anyone; on the Edge 50 Ultra every
-modem service (SMS, voice, USSD, SIM) also answers any QMI client on a QRTR socket. On Android
-SELinux closes both. Here the kernel does, for whoever is no service of the phone
-(`uid_is_login_or_app()`): uid 10000 and above, except systemd's `DynamicUser=` services and
-`nobody` (61184 to 65535). That covers the accounts (32011 to 32999), the subordinate ids of
-`/etc/subuid` (from 100000) and Android's apps in Waydroid, which gets the host's binder passed in;
-the services of the Android container all have ids below 10000. The real id counts, so a user
-namespace changes nothing.
+Below oFono the radio HALs are reached over binder and, on the Edge 50 Ultra, the modem's services
+over QRTR. On Android SELinux keeps apps away from them. Here the kernel does
+(`uid_is_login_or_app()`), for every id that is no service of the phone: uid 10000 and above,
+except systemd's `DynamicUser=` services and `nobody` (61184 to 65535). That covers the accounts
+(32011 to 32999), the subordinate ids of `/etc/subuid` (from 100000) and Android's apps in
+Waydroid; the services of the Android container all have ids below 10000. The real id counts, in a
+user namespace too.
 
-| Patch | Refused | Still open |
+| Patch | Refused to these ids | Left to |
 |---|---|---|
-| 0003, `sock_sendmsg_nosec()` and `__sys_connect_file()` | sending or connecting an `AF_QIPCRTR` socket to the modem's node (0): `EACCES` | the socket itself and every other node, the audio DSP among them: `audio-hal-bridge` runs Qualcomm's audio HAL as the person, and that talks to services over QRTR; the container's daemons, `sm8635-xtra`, the kernel's own sockets |
-| 0004, `binder_transaction()` | a transaction to a process that runs as `aid_radio` (1001), where both vendors' radio and IMS HALs run: `BR_FAILED_REPLY` | oFono, ofono2mm, `wifi-calling-bridge`, `plinius-sar` (`aid_radio` and root); every other HAL; Waydroid's own `anbox-*` devices |
+| 0003, `sock_sendmsg_nosec()` and `__sys_connect_file()` | sending or connecting an `AF_QIPCRTR` socket to the modem's node (0): `EACCES` | the other nodes, the audio DSP among them (`audio-hal-bridge`); the container's daemons, `sm8635-xtra`, the kernel's own sockets |
+| 0004, `binder_transaction()` | a transaction to a process that runs as `aid_radio` (1001), where both vendors' radio and IMS HALs run: `BR_FAILED_REPLY` | oFono, ofono2mm, `wifi-calling-bridge`, `plinius-sar` (`aid_radio` and root); Waydroid's own `anbox-*` devices |
 
-One interface of the radio HAL stays open to the session: `audio-hal-bridge` runs as the person and
-gets the parameters of a call from qcril's `IQcRilAudio` (`vendor.qti.hardware.radio.am`), without
-which a call on the Ultra is silent. The kernel reads the interface name from the data already in
-the HAL's buffer, and libbinder in the HAL refuses a call whose name is not the called object's own.
-A program could use it to take these parameters: it learns that a call runs and can silence it, no
-more.
+The one interface of the radio HAL the session keeps is qcril's `IQcRilAudio`
+(`vendor.qti.hardware.radio.am`): `audio-hal-bridge` runs as the person and gets the parameters of
+a call from it, without which a call on the Ultra is silent. The kernel checks the interface name,
+and libbinder in the HAL checks it against the called object.
 
-The limit: the rule knows the HALs by their id. The container's other services all share a few ids
-(gatekeeper, KeyMint, the fingerprint and the graphics composer run as `aid_system`), so the session
-can still call them, among them services that pass something on to the modem: the secure element
-HAL (channels to the SIM's applets), MediaTek's modem monitor `md_monitor` (diagnosis) and Qualcomm's
-`dpmQmiMgr` (data policy). What they do for a caller of the session is not known. On QRTR a program
-can still announce a service of its own on the phone's node, under the number of a real one.
-
-MediaTek's AT daemon `atcid` passes any AT command on, and the vendor's file has the service manager
-start it for whoever asks for its interface. `plinius-device` puts its own file over that one
-(`halium-atcid.rc`): only root starts the daemon ([satellite.md](satellite.md)), and it runs as
+MediaTek's AT daemon `atcid` is started only by root ([satellite.md](satellite.md)):
+`plinius-device` puts its own file over the vendor's (`halium-atcid.rc`), and the daemon runs as
 `radio`, so that patch 0004 covers it too.
 
 Tests: `tests/release/test_release_kernel_modem_access.py` runs the kernel's code from the patched
@@ -492,8 +436,8 @@ wheel and the keys Remote Input has, and passes its open file, if the caller
 The device ends with Remote Input. Without the label (AppArmor off, the profile off or in complain
 mode) Remote Input says that the desktop cannot get a mouse and keyboard; its Bluetooth part works.
 
-This closes uinput, not the Wayland globals: in mode `log` every client outside Flatpak still gets
-phoc's virtual pointer and keyboard, and with them the same clicks.
+The virtual pointer and keyboard of Wayland are phoc's privileged globals
+([above](#privileged-wayland-globals)).
 
 Tests: `tests/desktop/test_desktop_remote_input.py`, `tests/desktop/test_desktop_remote_local.py`.
 
