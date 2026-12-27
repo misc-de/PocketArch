@@ -1,17 +1,28 @@
 # plinius-netlog: the connection log behind Settings > Device Security > Connections
 # (plinius-netlogd.c through c/dsec_netlog_harness.c). Address scopes, app names from cgroup
 # paths (which apps name themselves), the DNS answers read off every interface (anyone on the
-# network can send such packets), the counting into SQLite and who may read it. No BPF, no packet
-# socket, no bus; the database lives in tmp_path.
+# network can send such packets), the counting into SQLite and who may read it; the packet socket
+# with its filter in a network namespace of the test. No BPF; the database lives in tmp_path.
+# main() runs as a program (c/dsec_netlog_main.c) on a private bus, with the BPF side replaced.
 
+import os
 import random
+import shutil
+import signal
+import socket
 import sqlite3
 import struct
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
 from conftest import PKG
 from dsec_helpers import CDIR, build, run_harness
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "daemons-hw"))
+from dhw_daemon_bus import Daemon, PrivateBus, poll, sanitized_env  # noqa: E402
 
 NETLOG = PKG / "pocketarch-netlog"
 NOW = 1800000000
@@ -528,3 +539,309 @@ def test_without_wheel_nobody_is_an_administrator(harness, tmp_path, group_file,
         assert out[-1] == "ok (3, 2, 2, 0)"
     finally:
         group_file.write_text("root:x:0:\n" + WHEEL + "users:x:984:\n")
+
+
+# ---- The app and the executable of a running process ----
+
+CGROOT = "/sys/fs/cgroup"
+
+
+@pytest.fixture
+def client(tmp_path):
+    """A running program of the test's own, as (process, its file)"""
+    exe = tmp_path / "netlog-client"
+    shutil.copy2(os.path.realpath(shutil.which("sleep")), exe)
+    p = subprocess.Popen([str(exe), "600"])
+    try:
+        poll(lambda: os.readlink(f"/proc/{p.pid}/exe") == str(exe), what="the client's exec")
+        yield p, exe
+    finally:
+        p.kill()
+        p.wait()
+
+
+def test_the_cgroup_of_an_event_names_the_app(harness, tmp_path):
+    maps = tmp_path / "app.slice" / "app-gnome-org.gnome.Maps-12.scope"
+    maps.mkdir(parents=True)
+    out = run(harness, f"db {tmp_path / 'netlog.db'}", f"time {NOW}", f"cgdir 4242 {maps}",
+              f"event 4242 1000 4 {v4('1.1.1.1')} 443 6", "flush", "rows 60")
+    assert "('org.gnome.Maps', 'dsec-comm-name16', 6, 443, '1.1.1.1'" in out[-1]
+
+
+@pytest.mark.skipif(not os.path.isdir(CGROOT), reason="no cgroup hierarchy")
+def test_the_root_cgroup_is_no_app_called_cgroup(harness, tmp_path):
+    # Its path is what follows the mount point: nothing
+    out = run(harness, f"db {tmp_path / 'netlog.db'}", f"time {NOW}", f"cgdir 1 {CGROOT}",
+              f"event 1 0 4 {v4('1.1.1.1')} 443 6", "flush", "rows 60")
+    assert "('', 'dsec-comm-name16', 6, 443, '1.1.1.1'" in out[-1]
+
+
+def test_a_cgroup_without_a_handle_is_read_from_the_process(harness, tmp_path, client):
+    proc, _exe = client
+    cgroups = Path(f"/proc/{proc.pid}/cgroup").read_text().splitlines()
+    path = next((l[3:] for l in cgroups if l.startswith("0::")), None)
+    if path is None:
+        pytest.skip("no cgroup v2 on the host")
+    out = run(harness, f"db {tmp_path / 'netlog.db'}", f"time {NOW}", f"app {path}",
+              f"eventpid 77 {proc.pid} {v4('1.1.1.1')} 443", "flush", "rows 60")
+    assert f"('{out[2]}', 'netlog-client', 6, 443, '1.1.1.1'" in out[-1]
+
+
+def test_an_executable_replaced_by_an_update_keeps_its_name(harness, tmp_path, client):
+    proc, exe = client
+    exe.unlink()
+    assert os.readlink(f"/proc/{proc.pid}/exe").endswith(" (deleted)")
+    out = run(harness, f"db {tmp_path / 'netlog.db'}", f"time {NOW}", "cgapp 77 app.a",
+              f"eventpid 77 {proc.pid} {v4('1.1.1.1')} 443", "flush", "rows 60")
+    assert "('app.a', 'netlog-client', 6, 443, '1.1.1.1'" in out[-1]
+
+
+def test_app_cache_starts_over_when_full(harness):
+    # 8192 cgroups known; the next one empties the cache, so the first is looked up anew (and is
+    # gone by now)
+    cmds = [f"cgapp {i} app.a" for i in range(1, 8193)]
+    ev = f"1000 4 {v4('1.1.1.1')} 443 6"
+    out = run(harness, *cmds, f"event 5 {ev}", "pending", f"event 9999 {ev}", "pending",
+              f"event 5 {ev}", "pending")
+    # A row for app.a, one for the new cgroup (unknown), and cgroup 5 now counts as unknown too
+    assert out[-5::2] == ["1", "2", "2"]
+
+
+# ---- When the database fails ----
+
+def test_a_database_that_cannot_be_opened(harness, tmp_path):
+    assert run(harness, f"db {tmp_path / 'missing' / 'netlog.db'}") == ["error"]
+
+
+def test_the_timer_writes_and_stays(harness, tmp_path):
+    out = run(harness, f"db {tmp_path / 'netlog.db'}", f"time {NOW}", "cgapp 1 app.a", "timer",
+              f"event 1 1000 4 {v4('1.1.1.1')} 443 6", "timer", "pending", "summary 60")
+    assert out[3] == out[5] == "again"
+    assert out[6:] == ["0", "(1, 1, 1, 0)"]
+
+
+def test_what_could_not_be_written_waits_for_the_next_write(harness, tmp_path):
+    db = tmp_path / "netlog.db"
+    out = run(harness, f"db {db}", f"time {NOW}", "cgapp 1 app.a", "sql DROP TABLE conn",
+              f"event 1 1000 4 {v4('1.1.1.1')} 443 6", "flush", "pending",
+              "rows 60", "summary 60",                    # an empty answer, no crash
+              f"db {db}", "flush", "pending", "summary 60",
+              # A transaction still open: no write either, and nothing lost
+              f"event 1 1000 4 {v4('1.1.1.1')} 443 6", "sql BEGIN", "flush", "pending",
+              "sql ROLLBACK", "flush", "pending", "summary 60")
+    assert out[6:9] == ["1", "([],)", "(0, 0, 0, 0)"]
+    assert out[9:13] == ["ok", "ok", "0", "(1, 1, 1, 0)"]
+    assert out[16] == "1"
+    assert out[19:] == ["0", "(2, 1, 1, 0)"]
+
+
+def test_a_row_that_fails_does_not_take_the_others_along(harness, tmp_path):
+    out = run(harness, f"db {tmp_path / 'netlog.db'}", f"time {NOW}", "cgapp 1 app.bad", "cgapp 2 app.good",
+              "sql CREATE TRIGGER t BEFORE INSERT ON conn WHEN NEW.app = 'app.bad' "
+              "BEGIN SELECT RAISE(FAIL, 'refused'); END",
+              f"event 1 1000 4 {v4('1.1.1.1')} 443 6", f"event 2 1000 4 {v4('9.9.9.9')} 443 6",
+              "flush", "rows 60")
+    assert out[4] == "ok"
+    assert "'app.good'" in out[-1] and "'app.bad'" not in out[-1]
+
+
+# ---- The packet socket ----
+
+@pytest.fixture(scope="module")
+def lonely(harness, tmp_path_factory):
+    """The harness in a network namespace of its own, with nothing but loopback"""
+    if not shutil.which("unshare") or not shutil.which("ip"):
+        pytest.skip("no unshare or ip")
+    if subprocess.run(["unshare", "-rn", "ip", "link", "set", "lo", "up"], capture_output=True).returncode:
+        pytest.skip("no network namespaces for users here")
+    f = tmp_path_factory.mktemp("netlog-ns") / "harness"
+    f.write_text(f"#!/bin/sh\nexec unshare -rn sh -c 'ip link set lo up && exec {harness}'\n")
+    f.chmod(0o755)
+    return f
+
+
+def answer(name, address):
+    ip = socket.inet_pton(socket.AF_INET6 if ":" in address else socket.AF_INET, address)
+    return response(name, [(28 if ":" in address else 1, ip)]).hex()
+
+
+def test_dns_answers_are_read_off_the_network(lonely):
+    out = run(lonely, "sockopen",
+              f"socksend 4 53 0 {answer('plain.test', '1.1.1.1')}",
+              # IP options move the UDP header: the filter and the reader both follow
+              f"socksend 4 53 8 {answer('options.test', '1.1.1.2')}",
+              "sockwait 1.1.1.1", "sockwait 1.1.1.2")
+    assert out == ["ok", "sent", "sent", "plain.test", "options.test"]
+
+
+@pytest.mark.skipif(not os.path.exists("/proc/net/if_inet6"), reason="no IPv6")
+def test_dns_answers_over_ipv6(lonely):
+    out = run(lonely, "sockopen", f"socksend 6 53 0 {answer('six.test', '2001:db8::1')}",
+              "sockwait 2001:db8::1")
+    assert out == ["ok", "sent", "six.test"]
+
+
+def test_only_port_53_is_an_answer(lonely):
+    # The filter drops what another port sends; what came after it is there, so it would be too
+    bad = [f"socksend 4 5353 0 {answer('mdns.test', '1.1.1.1')}",
+           f"socksend 4 54 8 {answer('port54.test', '1.1.1.2')}",
+           f"socksend 4 53 0 {'00' * 4}"]                         # too short for DNS
+    out = run(lonely, "sockopen", *bad, f"socksend 4 53 0 {answer('good.test', '1.1.1.3')}",
+              "sockwait 1.1.1.3", "name 1.1.1.1", "name 1.1.1.2")
+    assert out == ["ok"] + ["sent"] * 4 + ["good.test", "-", "-"]
+
+
+@pytest.mark.skipif(os.getuid() == 0, reason="root may open a packet socket")
+def test_no_packet_socket_without_the_right(harness):
+    assert run(harness, "sockopen") == ["Operation not permitted"]
+
+
+# ---- The daemon itself ----
+
+BUS_NAME = "org.plinius.NetLog1"
+
+
+@pytest.fixture(scope="module")
+def daemon_binary(tmp_path_factory):
+    """The daemon with this user logged in, and in no group wheel"""
+    d = tmp_path_factory.mktemp("netlog-main")
+    (d / "users").mkdir()
+    (d / "users" / str(os.getuid())).write_text("STATE=active\n")
+    (d / "group").write_text("wheel:x:4294967000:\n")
+    return build(d, "netlogd", [CDIR / "dsec_netlog_main.c"],
+                 flags=[f"-I{NETLOG}", "-Wno-unused-parameter", f'-DNETLOG_LOGIN_USERS="{d / "users"}"',
+                        f'-DNETLOG_GROUP_FILE="{d / "group"}"'],
+                 pkgs=["gio-unix-2.0", "libbpf", "sqlite3"])
+
+
+class Netlogd:
+    """Starts the daemon in tmp_path and hands it events as the BPF programs would"""
+
+    def __init__(self, binary, tmp):
+        self.binary, self.tmp, self.db = binary, tmp, tmp / "netlog.db"
+        self.bpf, self.fifo = tmp / "netlog.bpf.o", tmp / "events"
+        self.bpf.write_text("")
+        os.mkfifo(self.fifo)
+        self.daemons = []
+
+    def start(self, *args, bus=None, fail=""):
+        env = {"DBUS_SYSTEM_BUS_ADDRESS": bus.address} if bus else {}
+        d = Daemon([self.binary, f"--bpf={self.bpf}", f"--db={self.db}", *args],
+                   sanitized_env(NETLOG_TEST_EVENTS=self.fifo, NETLOG_TEST_FAIL=fail, **env))
+        self.daemons.append(d)
+        return d
+
+    def event(self, daemon, uid, address, port=443):
+        """One connection of a process that is gone; returns once the daemon has taken it"""
+        before = daemon.out.count("event\n")
+        with open(self.fifo, "wb", buffering=0) as f:
+            f.write(struct.pack("=QII16sHBBB3x16s", 1 << 60, uid, 0x7ffffff0, socket.inet_aton(address),
+                                port, 4, 6, 1, b"curl"))
+        poll(lambda: daemon.out.count("event\n") > before, what="the event")
+
+    def rows(self):
+        with sqlite3.connect(self.db) as c:
+            return sorted(c.execute("SELECT uid, exe, addr, count FROM conn WHERE span = 60"))
+
+
+@pytest.fixture
+def netlogd(daemon_binary, tmp_path):
+    n = Netlogd(daemon_binary, tmp_path)
+    yield n
+    for d in n.daemons:
+        if d.proc.poll() is None:
+            d.proc.kill()
+            d.proc.wait()
+
+
+@pytest.fixture
+def bus(tmp_path):
+    if 0 < os.getuid() < 1000:
+        pytest.skip("the daemon answers no system user")
+    b = PrivateBus(tmp_path)
+    yield b
+    b.close()
+
+
+def ask(bus, method, reply):
+    from gi.repository import GLib
+    return bus.call(BUS_NAME, "/org/plinius/NetLog1", BUS_NAME, method, GLib.Variant("(u)", (900,)), reply)
+
+
+def test_the_daemon_records_answers_and_writes_at_its_end(netlogd, bus):
+    d = netlogd.start(bus=bus)
+    bus.wait_name(BUS_NAME)
+    me, other = os.getuid(), 4711
+    netlogd.event(d, me, "1.1.1.1")
+    netlogd.event(d, other, "9.9.9.9")
+    netlogd.event(d, me, "127.0.0.1")
+    rows, = ask(bus, "Query", "(a(ssuqssuuxx))")
+    seen = {(r[1], r[2], r[3], r[4], r[6], r[7]) for r in rows}
+    mine, others = ("curl", 6, 443, "1.1.1.1", 2, 1), ("curl", 6, 443, "9.9.9.9", 2, 1)
+    # The bus says who asks; only root sees the other account's connection
+    assert seen == ({mine, others} if me == 0 else {mine})
+    assert ask(bus, "Summary", "(uuuu)")[0] == (2 if me == 0 else 1)
+    # Counted after the last question: written when the service stops, not lost
+    netlogd.event(d, me, "8.8.8.8")
+    assert (me, "curl", "8.8.8.8", 1) not in netlogd.rows()
+    code, err, _out = d.stop()
+    assert code == 0, err
+    # The last write may fall into the next minute, the rows are the same
+    assert netlogd.rows() == sorted([(me, "curl", "1.1.1.1", 1), (me, "curl", "8.8.8.8", 1),
+                                     (other, "curl", "9.9.9.9", 1)])
+    if me:
+        # No right to a packet socket here: a warning, and the daemon worked all the same
+        assert "No DNS names: Operation not permitted" in err
+
+
+def test_a_second_daemon_leaves(netlogd, bus):
+    first = netlogd.start(bus=bus)
+    bus.wait_name(BUS_NAME)
+    second = netlogd.start(bus=bus)
+    assert second.proc.wait(timeout=30) == 0
+    second.wait_for(f"Lost the bus name {BUS_NAME}")
+    assert first.proc.poll() is None
+    assert ask(bus, "Summary", "(uuuu)") == (0, 0, 0, 0)
+
+
+def test_without_a_bus(netlogd):
+    d = netlogd.start("--no-bus")
+    # The FIFO has a reader once the daemon is set up
+    def ready():
+        try:
+            os.close(os.open(netlogd.fifo, os.O_WRONLY | os.O_NONBLOCK))
+            return True
+        except OSError:
+            return False
+    poll(ready, what="the daemon's start")
+    netlogd.event(d, 1000, "1.1.1.1")
+    assert d.stop(signal.SIGINT)[0] == 0
+    assert netlogd.rows() == [(1000, "curl", "1.1.1.1", 1)]
+
+
+@pytest.mark.parametrize("fail,message", [
+    ("load", "Cannot load the BPF programs of "),
+    ("sendmsg4", "Cannot attach sendmsg4: Operation not permitted"),
+    ("ring", "Cannot open the ring buffer"),
+])
+def test_without_the_bpf_programs_it_does_not_start(netlogd, fail, message):
+    d = netlogd.start("--no-bus", fail=fail)
+    assert d.proc.wait(timeout=30) == 1
+    d.wait_for(message)
+
+
+def test_files_that_are_missing(netlogd):
+    netlogd.bpf.unlink()
+    d = netlogd.start("--no-bus")
+    assert d.proc.wait(timeout=30) == 1
+    d.wait_for(f"Cannot open {netlogd.bpf}: No such file or directory")
+    netlogd.db = netlogd.tmp / "missing" / "netlog.db"
+    d = netlogd.start("--no-bus")
+    assert d.proc.wait(timeout=30) == 1
+    d.wait_for(f"Cannot open {netlogd.db}: ")
+
+
+def test_an_unknown_option(netlogd):
+    d = netlogd.start("--nonsense")
+    assert d.proc.wait(timeout=30) == 2
+    d.wait_for("--nonsense")

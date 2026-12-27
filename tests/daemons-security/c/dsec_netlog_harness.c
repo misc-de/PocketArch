@@ -2,8 +2,9 @@
  * Harness for plinius-netlogd.c (its main() renamed): address scopes, app names from cgroup
  * paths, the DNS answers it reads from a packet socket on every interface (anyone on the network
  * can send those), the counting of connection events into SQLite and the D-Bus methods with the
- * caller check (dsec_fakebus.h). No BPF, no packet socket, no bus; the database is in a test
- * directory and the wall clock is a fake.
+ * caller check (dsec_fakebus.h). No BPF, no bus; the database is in a test directory and the wall
+ * clock is a fake. The packet socket is the daemon's own, opened only by "sockopen" (in a network
+ * namespace of the test). main() and the BPF setup: dsec_netlog_main.c.
  *
  * Commands on stdin, one output line each:
  *   classify 4|6 HEX            "SCOPE TEXT"
@@ -14,16 +15,28 @@
  *   fuzz FILE                   every message of FILE (2-byte length + message) through
  *                               dns_parse() and dns_name(): "done N"
  *   cgapp ID APP                app of cgroup ID (as if looked up already)
+ *   cgdir ID DIR                cgroup ID is the directory DIR (what its file handle opens)
  *   event ID UID FAMILY HEX PORT PROTO   on_event() for a process that is gone (comm "dsec")
+ *   eventpid ID PID HEX PORT    on_event() for the running process PID, IPv4, TCP, uid 1000
  *   db FILE / flush / time SECONDS        open the database, write, set the clock
+ *   timer                       the once-a-minute write: "again" if the timer stays
+ *   sql STATEMENT               run on the daemon's own database connection
  *   pending                     rows waiting for the next write
+ *   sockopen                    dns_socket()
+ *   socksend 4|6 SPORT OPTS HEX HEX as UDP from SPORT over loopback, IPv4 with OPTS option bytes
+ *   sockwait ADDRESS            on_dns() for what arrives, until ADDRESS has a name: the name, or
+ *                               "-" after 5 s
  *   rows SECONDS [UID] / summary SECONDS [UID]   Query / Summary as on the bus, printed as
  *                               GVariant: every uid, or only UID (what caller_sight gives)
  *   call METHOD SECONDS         on_method_call() as sender ":1.9": "ok ..." or "error ..."
  *   bus KEY VALUE               see dsec_fakebus.h
  */
 #define _GNU_SOURCE
+#include <fcntl.h>
 #include <gio/gio.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <sys/socket.h>
 
 #include "dsec_fakebus.h"
 
@@ -35,6 +48,29 @@ fake_get_real_time (void)
     return fake_now_s * G_USEC_PER_SEC;
 }
 
+/* The kernel opens cgroups by handle only for root of the first user namespace. Here a handle opens
+ * the directory "cgdir" gave its id, if it is the one the kernel would take (kernfs, 64-bit id). */
+static GHashTable *cgroup_dirs;
+
+static int
+fake_open_by_handle_at (int mount_fd, struct file_handle *fh, int flags)
+{
+    const char *dir = NULL;
+    gint64 id;
+
+    (void) mount_fd;
+    if (fh->handle_type == 0xfe && fh->handle_bytes == sizeof id) {
+        memcpy (&id, fh->f_handle, sizeof id);
+        dir = cgroup_dirs ? g_hash_table_lookup (cgroup_dirs, &id) : NULL;
+    }
+    if (!dir) {
+        errno = ESTALE;
+        return -1;
+    }
+    return open (dir, flags);
+}
+
+#define open_by_handle_at fake_open_by_handle_at
 #define g_get_real_time fake_get_real_time
 #define main netlogd_main
 #include "pocketarch-netlog/plinius-netlogd.c"
@@ -55,6 +91,29 @@ unhex (const char *hex, guint8 *out, int size)
     return n;
 }
 
+/* Sends @msg over loopback from @sport to port 40000; 0 if it went out */
+static int
+send_udp (int family, int sport, int opts, const guint8 *msg, int len)
+{
+    static const guint8 nops[40] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+                                     1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };
+    struct sockaddr_in a4 = { .sin_family = AF_INET, .sin_addr.s_addr = htonl (INADDR_LOOPBACK) };
+    struct sockaddr_in6 a6 = { .sin6_family = AF_INET6, .sin6_addr = IN6ADDR_LOOPBACK_INIT };
+    struct sockaddr *a = family == 6 ? (struct sockaddr *) &a6 : (struct sockaddr *) &a4;
+    socklen_t alen = family == 6 ? sizeof a6 : sizeof a4;
+    int fd = socket (family == 6 ? AF_INET6 : AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    int ok;
+
+    a4.sin_port = a6.sin6_port = htons ((guint16) sport);
+    ok = fd >= 0 && bind (fd, a, alen) == 0 &&
+         (!opts || setsockopt (fd, IPPROTO_IP, IP_OPTIONS, nops, (socklen_t) opts) == 0);
+    a4.sin_port = a6.sin6_port = htons (40000);
+    ok = ok && sendto (fd, msg, (size_t) len, 0, a, alen) == len;
+    if (fd >= 0)
+        close (fd);
+    return ok ? 0 : -1;
+}
+
 static void
 print_variant (GVariant *v)
 {
@@ -68,6 +127,7 @@ int
 main (void)
 {
     static char line[1 << 18];
+    int dns_fd = -1;
 
     setvbuf (stdout, NULL, _IOLBF, 0);
     nl.pending = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, (GDestroyNotify) pending_free);
@@ -165,6 +225,43 @@ main (void)
             /* A short record is ignored */
             on_event (NULL, &ev, sizeof ev - 1);
             puts ("ok");
+        } else if (sscanf (line, "cgdir %lld %4095s", &n1, b) == 2) {
+            gint64 key = n1;
+
+            if (!cgroup_dirs)
+                cgroup_dirs = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, g_free);
+            g_hash_table_replace (cgroup_dirs, g_memdup2 (&key, sizeof key), g_strdup (b));
+            puts ("ok");
+        } else if (sscanf (line, "eventpid %lld %lld %131071s %lld", &n1, &n2, a, &n3) == 4) {
+            struct netlog_event ev = { .cgroup_id = (guint64) n1, .uid = 1000, .pid = (guint32) n2,
+                                       .port = (guint16) n3, .family = 4, .proto = IPPROTO_TCP,
+                                       .kind = NETLOG_CONNECT, .comm = "dsec-thread" };
+
+            unhex (a, (guint8 *) ev.addr, 16);
+            on_event (NULL, &ev, sizeof ev);
+            puts ("ok");
+        } else if (!strcmp (line, "timer")) {
+            puts (on_flush_timer (NULL) == G_SOURCE_CONTINUE ? "again" : "over");
+        } else if (!strncmp (line, "sql ", 4)) {
+            puts (db_exec (line + 4) ? "ok" : "error");
+        } else if (!strcmp (line, "sockopen")) {
+            dns_fd = dns_socket ();
+            puts (dns_fd >= 0 ? "ok" : g_strerror (errno));
+        } else if (sscanf (line, "socksend %d %lld %lld %131071s", &fam, &n1, &n2, a) == 4) {
+            int len = unhex (a, msg, sizeof msg);
+
+            puts (send_udp (fam, (int) n1, (int) n2, msg, len) == 0 ? "sent" : g_strerror (errno));
+        } else if (sscanf (line, "sockwait %4095s", b) == 1) {
+            gint64 end = g_get_monotonic_time () + 5 * G_USEC_PER_SEC;
+            const char *host;
+
+            while (!(host = g_hash_table_lookup (nl.names, b)) && g_get_monotonic_time () < end) {
+                struct pollfd pfd = { .fd = dns_fd, .events = POLLIN };
+
+                if (poll (&pfd, 1, 100) > 0)
+                    on_dns (dns_fd, G_IO_IN, NULL);
+            }
+            puts (host ? host : "-");
         } else if (sscanf (line, "db %4095s", b) == 1) {
             puts (db_open (b) ? "ok" : "error");
         } else if (!strcmp (line, "flush")) {
