@@ -243,8 +243,8 @@ msgstr "Не установлена"
 msgid "The language model failed"
 msgstr "Языковая модель дала сбой"
 
-msgid "No language model: Settings › Assistant › Language Model"
-msgstr "Нет языковой модели: Настройки › Ассистент › Языковая модель"
+msgid "No language model: Settings › Assistant › Voice Assistant"
+msgstr "Нет языковой модели: Настройки › Ассистент › Голосовой ассистент"
 
 msgid "Not part of the total"
 msgstr "Не входит в общий итог"

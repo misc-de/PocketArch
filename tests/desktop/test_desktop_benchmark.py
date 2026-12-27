@@ -77,7 +77,7 @@ def test_the_language_model_is_not_in_the_total(mod, areas):
 def test_llm_text(mod, areas):
     llm = next(a for a in areas if a.key == "llm")
     keys = [t.key for t in llm.tests]
-    assert mod.llm_text(llm, keys) == "No language model: Settings › Assistant › Language Model"
+    assert mod.llm_text(llm, keys) == "No language model: Settings › Assistant › Voice Assistant"
     assert mod.llm_text(llm, keys[2:]) == "Not part of the total"
     assert mod.llm_text(llm, []) == "Not part of the total"
     assert mod.unsupported_text(llm) == "Not installed"
@@ -597,9 +597,9 @@ def test_window_without_a_language_model(screen, tmp_path):
     total, llm, label = said["none"]
     # The phone's total all the same, and where a model is loaded
     assert total.replace(",", "") == "1000" and label == "Not installed"
-    assert llm == ["–", "No language model: Settings › Assistant › Language Model"]
+    assert llm == ["–", "No language model: Settings › Assistant › Voice Assistant"]
     assert "Reading the Question, Gemma 4 E2B: Not installed" in said["copied"]
-    assert "\nLanguage Model: – (No language model: Settings › Assistant › Language Model)\n" in said["copied"]
+    assert "\nLanguage Model: – (No language model: Settings › Assistant › Voice Assistant)\n" in said["copied"]
     total, llm, label = said["failed"]
     assert total.replace(",", "") == "1000" and llm == ["–", "The language model failed"] and label == "Not installed"
     assert said["stored"] == {"llm": "The language model failed"} and "llm: The language model failed" in stderr

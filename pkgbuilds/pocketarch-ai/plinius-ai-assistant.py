@@ -658,8 +658,8 @@ AI_SCHEMA = "org.plinius.ai"
 AREAS = ("contacts", "calls", "messages", "email", "calendar", "notifications", "media", "files")
 SOURCES = ("weather",)  # GNOME Settings > Assistant > Online Sources (online-sources): services on the internet, off by default
 PREFS = {"follow-up-listening": True, "address": "auto", "language": "auto", "lock-screen": True, "history-days": 30,
-         "data-access": list(AREAS), "online-sources": []}
-ACCESS = set(AREAS)  # the areas of this request, from data-access at every press
+         "data-access": [], "online-sources": []}  # no area is open unless allowed there
+ACCESS = set()  # the areas of this request, from data-access at every press
 ONLINE = set()  # the online sources of this request, from online-sources at every press
 INTENT_AREA = {"contact": "contacts", "call": "calls", "email": "email", "message": "messages", "calendar": "calendar",
                "files": "files"}

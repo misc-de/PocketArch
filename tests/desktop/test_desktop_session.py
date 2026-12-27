@@ -71,7 +71,7 @@ def session(mod, tmp_path, monkeypatch):
     s.events = queue.Queue()
     s.bus = s.system_bus = None
     s.wayvnc = s.waybar = s.apps_menu = s.notifications = s.output = s.inhibitor = None
-    s.mirror = s.xwayland = s.x_session = s.fullscreen = s.shown = None
+    s.mirror = s.xwayland = s.x_session = s.fullscreen = s.shown = s.refused = None
     s.notification = 0
     s.mode, s.owner, s.tv_sound = "vnc", False, False
     s.stopping = Stopping()
@@ -1084,9 +1084,10 @@ def test_main_reads_the_command_line(mod, monkeypatch):
 
 # ----- the desktop on a monitor at the phone's port (--monitor) -----
 
-def state(enabled=True, mode=None, scale=None, position=None, transform="normal"):
+def state(enabled=True, mode=None, scale=None, position=None, transform="normal", rate=None, modes=()):
     return {"enabled": enabled, "mode": mode, "scale": scale, "position": position,
-            "transform": transform}
+            "transform": transform, "rate": rate, "modes": {m: f"{m}000Hz" for m in modes},
+            "make": "Acme Inc.", "model": "Q27", "size": "550x310"}
 
 
 # The Edge 50 Ultra in portrait at 240 % with a 1440p monitor, as phoc placed it by itself (on the
@@ -1107,6 +1108,7 @@ def monitor(session, mod, monkeypatch):
     monkeypatch.setattr(mod.common, "load", lambda: {"sound": "phone"})
     monkeypatch.setattr(mod.common, "set_sound", lambda target: session.log.append(("sound", target)))
     monkeypatch.setattr(mod.common, "monitor_setup", lambda: ("desktop", "phosh"))
+    monkeypatch.setattr(mod.common, "monitor_resolution", lambda kind: None)
     return session
 
 
@@ -1119,6 +1121,96 @@ def test_follow_monitor_puts_the_desktop_on_the_first_monitor(monitor, mod, monk
     # so that no window lies on both (622 pixels between them before, and the pointer stuck on
     # the phone)
     assert monitor.log == ["desktop", ["wlr-randr", "--output", "DP-1", "--pos", "509,0"]]
+
+
+class Monitor:
+    """A monitor at the port as phoc has it: it follows wlr-randr's --mode (or refuses it), kept is
+    what is kept for its type."""
+
+    MODES = ("2560x1440@59.951", "1920x1080@60.000", "1920x1080@50.000")
+
+    def __init__(self, session, mod, monkeypatch, kept=None, refuses=()):
+        self.session, self.kept, self.refuses, self.forgotten = session, kept, refuses, []
+        self.rate, self.enabled = self.MODES[0], True
+        monkeypatch.setattr(mod.common, "outputs", self.outputs)
+        monkeypatch.setattr(mod.common, "run", self.run)
+        monkeypatch.setattr(mod.common, "monitor_resolution",
+                            lambda kind: self.kept if kind == "Acme Inc. Q27" else None)
+        monkeypatch.setattr(mod.common, "forget_resolution", self.forget)
+
+    def outputs(self):
+        return {"DSI-1": ULTRA["DSI-1"],
+                "DP-1": state(self.enabled, self.rate.split("@")[0], 1.0, "509,0", rate=self.rate,
+                              modes=self.MODES)}
+
+    def run(self, cmd):
+        self.session.log.append(cmd)
+        mode = cmd[cmd.index("--mode") + 1][:-len("000Hz")]
+        if mode not in self.refuses:
+            self.rate = mode
+
+    def forget(self, kind):
+        self.forgotten.append(kind)
+        self.kept = None
+
+
+def gets(mode):
+    return ["wlr-randr", "--output", "DP-1", "--mode", f"{mode}000Hz", "--scale", "1.0"]
+
+
+def test_a_monitor_gets_the_resolution_kept_for_its_type(monitor, mod, monkeypatch):
+    port = Monitor(monitor, mod, monkeypatch, kept="1920x1080@50.000")
+    monitor.follow_monitor()
+    # Before the desktop starts on it; and once: each change comes back as MonitorsChanged
+    assert monitor.log == [gets("1920x1080@50.000"), "desktop"]
+    monitor.follow_monitor()
+    assert len(monitor.log) == 2
+    # Switched off with the phone's screen it is left alone, back with its own mode it gets it again
+    port.enabled, port.rate = False, "2560x1440@59.951"
+    monitor.follow_monitor()
+    assert len(monitor.log) == 2
+    port.enabled = True
+    monitor.follow_monitor()
+    assert monitor.log[2:] == [gets("1920x1080@50.000")] and port.rate == "1920x1080@50.000"
+
+
+def test_a_mode_that_cannot_be_set_is_tried_once(monitor, mod, monkeypatch):
+    port = Monitor(monitor, mod, monkeypatch, kept="1920x1080@50.000", refuses=["1920x1080@50.000"])
+    monitor.follow_monitor()
+    monitor.follow_monitor()
+    assert monitor.log == [gets("1920x1080@50.000"), "desktop"]
+    # Kept all the same; plugged in anew it is tried again
+    assert port.forgotten == [] and monitor.refused == "1920x1080@50.000"
+    monkeypatch.setattr(mod.common, "outputs", lambda: {"DSI-1": ULTRA["DSI-1"]})
+    monitor.follow_monitor()
+    assert monitor.refused is None
+
+
+def test_a_kept_mode_the_monitor_does_not_offer(monitor, mod, monkeypatch):
+    port = Monitor(monitor, mod, monkeypatch, kept="3840x2160@60.000")
+    monitor.follow_monitor()
+    monitor.follow_setup()
+    assert monitor.log == ["desktop"] and port.forgotten == []
+
+
+def test_a_chosen_resolution_shows_at_once(monitor, mod, monkeypatch):
+    port = Monitor(monitor, mod, monkeypatch)
+    monitor.output, monitor.shown = "DP-1", ("desktop", "phosh")
+    monitor.stop_monitor = lambda: pytest.fail("the desktop stays")
+    port.kept = "1920x1080@60.000"
+    monitor.follow_setup()
+    assert monitor.log == [gets("1920x1080@60.000")] and port.forgotten == []
+
+
+def test_a_chosen_resolution_that_cannot_be_set_is_not_kept(monitor, mod, monkeypatch):
+    port = Monitor(monitor, mod, monkeypatch, kept="1920x1080@60.000", refuses=["1920x1080@60.000"])
+    monitor.output, monitor.shown = "DP-1", ("desktop", "phosh")
+    monitor.follow_setup()
+    # GNOME Settings shows the mode the monitor has; chosen again it is tried again
+    assert port.forgotten == ["Acme Inc. Q27"] and monitor.refused is None
+    port.kept = "1920x1080@60.000"
+    monitor.follow_setup()
+    assert monitor.log == [gets("1920x1080@60.000")] * 2
 
 
 def test_follow_monitor_takes_the_sound_there_when_set_so(monitor, mod, monkeypatch):
@@ -1687,6 +1779,7 @@ def test_follow_setup_shows_a_new_setting_at_once(monitor, mod, monkeypatch):
     monkeypatch.setattr(mod.common, "monitor_setup", lambda: ("mirror", "phosh"))
     monitor.stop_monitor = lambda: monitor.log.append("stop")
     monitor.start_monitor = lambda: monitor.log.append("start")
+    monkeypatch.setattr(mod.common, "outputs", lambda: ULTRA)
     monitor.follow_setup()
     assert monitor.log == ["stop", "start"]
 
@@ -1695,8 +1788,9 @@ def test_follow_setup_shows_a_new_setting_at_once(monitor, mod, monkeypatch):
     (None, ("desktop", "phosh")),       # no monitor: it gets the setting when it comes
     ("DP-1", ("desktop", "phosh")),     # unchanged (another key changed)
 ])
-def test_follow_setup_leaves_it(monitor, output, shown):
+def test_follow_setup_leaves_it(monitor, mod, monkeypatch, output, shown):
     monitor.output, monitor.shown = output, shown
+    monkeypatch.setattr(mod.common, "outputs", lambda: ULTRA)
     monitor.stop_monitor = lambda: pytest.fail("nothing to change")
     monitor.follow_setup()
 

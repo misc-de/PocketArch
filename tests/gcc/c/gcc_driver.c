@@ -1382,8 +1382,8 @@ op_wait_for (JsonObject *step)
     }
 }
 
-/* {"op": "screenshot", "path": PNG, "width": W, "height": H}: the main window as it is drawn,
- * at W×H logical pixels if given (a phone: 360×800), rendered by cairo into a PNG for a look
+/* {"op": "screenshot", "path": PNG, "width": W, "height": H, "scale": S}: the main window as it is
+ * drawn, at W×H logical pixels if given (a phone: 476×1058 at 2.265625), rendered by cairo into a PNG for a look
  * at a page without a phone; dialogs drawn above the window are part of it */
 static void
 op_screenshot (JsonObject *step)
@@ -1398,6 +1398,7 @@ op_screenshot (JsonObject *step)
         g_autoptr(GskRenderNode) node = NULL;
         g_autoptr(GdkTexture) texture = NULL;
         GtkSnapshot *snapshot;
+        double scale = json_object_get_double_member_with_default (step, "scale", 1);
         int width, height;
 
         if (!ADW_IS_APPLICATION_WINDOW (w))
@@ -1411,13 +1412,15 @@ op_screenshot (JsonObject *step)
         height = gtk_widget_get_height (w);
         paintable = gtk_widget_paintable_new (w);
         snapshot = gtk_snapshot_new ();
+        gtk_snapshot_scale (snapshot, scale, scale);
         gtk_snapshot_append_color (snapshot, &(GdkRGBA) { 1, 1, 1, 1 }, &GRAPHENE_RECT_INIT (0, 0, width, height));
         gdk_paintable_snapshot (paintable, snapshot, width, height);
         node = gtk_snapshot_free_to_node (snapshot);
         renderer = gsk_cairo_renderer_new ();
         if (!node || !gsk_renderer_realize_for_display (renderer, gtk_widget_get_display (w), NULL))
             fail ("cannot draw the window");
-        texture = gsk_renderer_render_texture (renderer, node, &GRAPHENE_RECT_INIT (0, 0, width, height));
+        texture = gsk_renderer_render_texture (renderer, node,
+                                               &GRAPHENE_RECT_INIT (0, 0, width * scale, height * scale));
         gsk_renderer_unrealize (renderer);
         if (!gdk_texture_save_to_png (texture, path))
             fail ("cannot write %s", path);
@@ -1518,6 +1521,8 @@ run_step (JsonObject *step)
             fail ("%s", error->message);
     } else if (g_str_equal (op, "remove_file"))
         g_unlink (json_object_get_string_member (step, "path"));
+    else if (g_str_equal (op, "make_folder"))
+        g_mkdir_with_parents (json_object_get_string_member (step, "path"), 0755);
     else if (g_str_equal (op, "subpages"))
         load_subpages ();
     else

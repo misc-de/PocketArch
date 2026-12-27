@@ -39,6 +39,12 @@
  * was heard; so does it when the model is not running or takes longer than LLM_TIMEOUT_S. Measured
  * on the phone with Gemma 4 E2B: about a second per such utterance.
  *
+ * Dictation can have a language model of its own (GNOME Settings > Assistant > Dictation): the link
+ * dictation.gguf beside the assistant's. A second server answers with it, plinius-ai-dictation.service,
+ * which needs no assistant: this service starts it with Start(), while the user speaks, and stops it
+ * when it exits, so its memory is in use only while one dictates. The first correction waits for it
+ * to have read the model, LLM_TIMEOUT_S at most.
+ *
  * Feedback for the microphone key: Activity tells what the service does (loading the model,
  * listening, hearing speech, recognizing), Level the loudness of the microphone about
  * 15 times a second while it is open.
@@ -135,6 +141,12 @@
 #define LEVEL_TOP_DB -12.0
 /* The voice assistant's language model, in the user's runtime directory */
 #define LLM_SOCKET "plinius-ai-llm/llm.sock"
+/* Dictation's own, where one is chosen: its unit and socket, and the links to the chosen files, in
+ * the home directory as the units name them */
+#define OWN_LLM_UNIT "plinius-ai-dictation.service"
+#define OWN_LLM_SOCKET "plinius-ai-dictation/llm.sock"
+#define OWN_LLM_MODEL ".local/share/plinius-ai/models/dictation.gguf"
+#define ASSISTANT_MODEL ".local/share/plinius-ai/models/assistant.gguf"
 /* Waiting longer for it than this keeps the utterance as heard (it may be answering the assistant) */
 #ifndef LLM_TIMEOUT_S
 #define LLM_TIMEOUT_S 6
@@ -176,6 +188,9 @@ typedef struct {
   char *language;                   /* the language it expects (StartWith), NULL if none */
   char *hotwords;                   /* its hotwords as tokens ("▁An na ▁M ül ler/▁Dan ke"), or NULL */
   char *llm;                        /* the language model's socket for spoken corrections, or NULL */
+  gboolean llm_own;                 /* it is dictation's own server's */
+  gboolean llm_started;             /* this service started that server and stops it */
+  int llm_late;                     /* it was waited for in vain (atomic): not again until Start() */
   guint client_watch;
   gboolean connecting;              /* recording from the headset, its voice link not there yet */
   guint headset_wait;               /* HEADSET_WAIT_S for the link */
@@ -223,6 +238,7 @@ typedef struct {
   char *language;                   /* the caller's language, NULL if none */
   char *hotwords;                   /* the caller's hotwords as tokens, NULL if none */
   char *llm;                        /* the language model's socket, NULL: no spoken corrections */
+  gboolean llm_own;                 /* a server just started: it may still be reading its model */
 } Job;
 
 typedef struct {
@@ -639,6 +655,46 @@ ask_llm (const char *socket_path, const char *text)
   return g_strstrip (g_strdup (json_object_get_string_member (message, "content")));
 }
 
+/* Whether llama-server answers: it is there and has read its model */
+static gboolean
+llm_ready (const char *socket_path)
+{
+  static const char request[] = "GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+  g_autoptr (GSocketClient) client = g_socket_client_new ();
+  g_autoptr (GSocketAddress) address = g_unix_socket_address_new (socket_path);
+  g_autoptr (GSocketConnection) conn = NULL;
+  char status[13] = "";
+  gsize n;
+
+  g_socket_client_set_timeout (client, 1);
+  conn = g_socket_client_connect (client, G_SOCKET_CONNECTABLE (address), NULL, NULL);
+  return conn != NULL &&
+         g_output_stream_write_all (g_io_stream_get_output_stream (G_IO_STREAM (conn)), request,
+                                    strlen (request), NULL, NULL, NULL) &&
+         g_input_stream_read_all (g_io_stream_get_input_stream (G_IO_STREAM (conn)), status,
+                                  sizeof status - 1, &n, NULL, NULL) &&
+         g_str_equal (status, "HTTP/1.1 200");
+}
+
+/* Dictation's own server, started with Start(), until it has read its model: LLM_TIMEOUT_S at most,
+ * and once it was too slow or did not come, no other utterance waits for it */
+static void
+await_llm (Dictate *d, const char *socket_path)
+{
+  g_autoptr (GTimer) timer = g_timer_new ();
+
+  if (g_atomic_int_get (&d->llm_late))
+    return;
+  while (!llm_ready (socket_path)) {
+    if (g_timer_elapsed (timer, NULL) >= LLM_TIMEOUT_S) {
+      g_message ("The language model for corrections is not ready");
+      g_atomic_int_set (&d->llm_late, TRUE);
+      return;
+    }
+    g_usleep (G_USEC_PER_SEC / 10);
+  }
+}
+
 /* The utterance with what the speaker took back left out, or NULL to keep it as heard */
 static char *
 apply_corrections (const char *socket_path, const char *heard)
@@ -958,8 +1014,11 @@ run_job (gpointer data, gpointer user_data)
       }
     }
     if (r->text != NULL && job->llm != NULL) {
-      char *corrected = apply_corrections (job->llm, r->text);
+      char *corrected;
 
+      if (job->llm_own && has_correction (r->text))
+        await_llm (d, job->llm);
+      corrected = apply_corrections (job->llm, r->text);
       if (corrected != NULL) {
         g_free (r->text);
         r->text = corrected;
@@ -988,6 +1047,7 @@ queue_job (Dictate *d, const float *samples, gint32 n)
     job->language = g_strdup (d->language);
     job->hotwords = g_strdup (d->hotwords);
     job->llm = g_strdup (d->llm);
+    job->llm_own = d->llm_own;
     d->utterances++;
   }
   d->pending++;
@@ -1401,6 +1461,65 @@ caller_allowed (Dictate *d, const char *sender, char **who)
   return allowed;
 }
 
+/* ---- the language model for spoken corrections (main thread) ---------------------------- */
+
+static void
+on_llm_started (GObject *bus, GAsyncResult *res, gpointer data)
+{
+  Dictate *d = data;
+  g_autoptr (GError) err = NULL;
+  g_autoptr (GVariant) reply = g_dbus_connection_call_finish (G_DBUS_CONNECTION (bus), res, &err);
+
+  if (reply == NULL) {
+    g_message ("Cannot start " OWN_LLM_UNIT ": %s", err->message);
+    g_atomic_int_set (&d->llm_late, TRUE);
+  }
+}
+
+/* The server to ask: dictation's own where a model is chosen for it, started here; else the voice
+ * assistant's. The assistant's too when it runs with that same model: one copy in memory is enough. */
+static void
+choose_llm (Dictate *d)
+{
+  g_autofree char *own = g_build_filename (g_get_home_dir (), OWN_LLM_MODEL, NULL);
+  g_autofree char *assistant = g_build_filename (g_get_home_dir (), ASSISTANT_MODEL, NULL);
+  g_autofree char *socket_path = g_build_filename (g_get_user_runtime_dir (), LLM_SOCKET, NULL);
+  GStatBuf a, b;
+
+  g_free (d->llm);
+  d->llm_own = g_stat (own, &a) == 0 &&
+               !(g_stat (assistant, &b) == 0 && a.st_dev == b.st_dev && a.st_ino == b.st_ino &&
+                 g_file_test (socket_path, G_FILE_TEST_EXISTS));
+  if (!d->llm_own) {
+    d->llm = g_steal_pointer (&socket_path);
+    return;
+  }
+  d->llm = g_build_filename (g_get_user_runtime_dir (), OWN_LLM_SOCKET, NULL);
+  d->llm_started = TRUE;
+  g_atomic_int_set (&d->llm_late, FALSE);
+  g_dbus_connection_call (d->bus, "org.freedesktop.systemd1", "/org/freedesktop/systemd1",
+                          "org.freedesktop.systemd1.Manager", "StartUnit",
+                          g_variant_new ("(ss)", OWN_LLM_UNIT, "replace"), G_VARIANT_TYPE ("(o)"),
+                          G_DBUS_CALL_FLAGS_NONE, -1, NULL, on_llm_started, d);
+}
+
+/* On the way out: the server this service started frees its memory too */
+static void
+stop_llm (Dictate *d)
+{
+  g_autoptr (GError) err = NULL;
+  g_autoptr (GVariant) reply = NULL;
+
+  if (!d->llm_started)
+    return;
+  reply = g_dbus_connection_call_sync (d->bus, "org.freedesktop.systemd1", "/org/freedesktop/systemd1",
+                                       "org.freedesktop.systemd1.Manager", "StopUnit",
+                                       g_variant_new ("(ss)", OWN_LLM_UNIT, "replace"), G_VARIANT_TYPE ("(o)"),
+                                       G_DBUS_CALL_FLAGS_NONE, 5000, NULL, &err);
+  if (reply == NULL)
+    g_message ("Cannot stop " OWN_LLM_UNIT ": %s", err->message);
+}
+
 /* Start(), or StartWith() with the language the caller expects (NULL: none), the microphone, the
  * words to prefer (NULL: none) and spoken corrections (-1: as the setting says) */
 static void
@@ -1449,8 +1568,10 @@ handle_start (Dictate *d, GDBusMethodInvocation *inv, const char *language, gboo
   d->hotwords = tokenize_hotwords (d, hotwords);
   if (corrections < 0)
     corrections = d->settings && g_settings_get_boolean (d->settings, "apply-corrections");
-  g_free (d->llm);
-  d->llm = corrections ? g_build_filename (g_get_user_runtime_dir (), LLM_SOCKET, NULL) : NULL;
+  if (corrections)
+    choose_llm (d);
+  else
+    g_clear_pointer (&d->llm, g_free);
   d->client_watch = g_bus_watch_name_on_connection (d->bus, sender, G_BUS_NAME_WATCHER_FLAGS_NONE,
                                                     NULL, on_client_vanished, d, NULL);
   if (!start_recording (d, headset, &err)) {
@@ -1611,6 +1732,7 @@ main (int argc, char **argv)
 
   g_main_loop_run (d.loop);
 
+  stop_llm (&d);
   g_bus_unown_name (owner);
   if (d.recorder) {
     /* send_signal() only queues the kill() for GLib's worker thread: without the wait the

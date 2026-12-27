@@ -29,6 +29,7 @@ def ai(monkeypatch, tmp_path):
     mod.first_weekday = lambda: 0  # weeks from Monday, whatever this computer's formats
     mod.forget()
     mod.ACCESS = set(ALL)
+    mod.PREFS["data-access"] = list(ALL)
     mod.LEARN = None
     mod.OWNERS.update({mod.DICTATE: ":1.9", mod.SPEECH: ":1.5"})  # who they are has its own tests
     return mod

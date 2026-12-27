@@ -136,9 +136,10 @@ privileged globals are on [confinement.md](confinement.md#privileged-wayland-glo
   when it is not the preferred one. Patch 0033 sets MediaTek's CRTC property `DISP_MODE_IDX` to the
   mode's position in the connector's list with every commit; the panel's timing follows that
   property, not `MODE_ID` alone.
-- **Kept across sessions.** Mode and scale applied in Settings are saved to
+- **Kept across sessions.** Mode and scale of the phone's panel applied in Settings are saved to
   `$XDG_CONFIG_HOME/phosh/phoc.ini`, which `phosh-session` starts phoc with
-  (`pocketarch-phosh` 0009).
+  (`pocketarch-phosh` 0009). A monitor's mode is kept per type of monitor
+  ([displays.md](displays.md#a-monitor-at-the-port)).
 - **Suspend.** logind pauses the session for a suspend too. Patch 0013 keeps the outputs over the
   pause and sets the mode again on resume, so clients never see their output go away.
 - **Client buffers on Adreno.** Qualcomm's Adreno imports dma-bufs only in YUV formats, so the

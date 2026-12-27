@@ -243,8 +243,8 @@ msgstr "Não instalado"
 msgid "The language model failed"
 msgstr "O modelo de linguagem falhou"
 
-msgid "No language model: Settings › Assistant › Language Model"
-msgstr "Nenhum modelo de linguagem: Definições › Assistente › Modelo de linguagem"
+msgid "No language model: Settings › Assistant › Voice Assistant"
+msgstr "Nenhum modelo de linguagem: Definições › Assistente › Assistente de voz"
 
 msgid "Not part of the total"
 msgstr "Não conta para o total"

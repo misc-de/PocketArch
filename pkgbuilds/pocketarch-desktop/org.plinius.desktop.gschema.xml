@@ -38,5 +38,15 @@
         on the monitor only. A session that is gone counts as "phosh".
       </description>
     </key>
+    <key name="monitor-resolutions" type="a{ss}">
+      <default>{}</default>
+      <summary>Resolution and refresh rate of each type of monitor</summary>
+      <description>
+        What was chosen for a monitor in GNOME Settings, by its type (vendor and model as the
+        monitor tells them, for example "Dell Inc. DELL U2520D"): width, height and refresh rate
+        in Hz with three decimals, "1920x1080@60.000". Set whenever a monitor of that type is
+        plugged in and offers it. A type not listed gets the mode it prefers.
+      </description>
+    </key>
   </schema>
 </schemalist>

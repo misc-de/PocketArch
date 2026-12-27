@@ -7,6 +7,9 @@
  * and "External Display", which opens this page:
  * - the monitor that is plugged in (name, resolution and refresh rate as Phosh's DisplayConfig
  *   tells them), or that none is;
+ * - its resolution and refresh rate, chosen among the modes the monitor offers. The choice is kept
+ *   for this type of monitor (vendor and product of its EDID) in monitor-resolutions, and
+ *   plinius-desktop-session sets it now and whenever such a monitor is plugged in;
  * - what it shows: a screen of its own, or the phone's screen mirrored (turned and scaled to fit);
  * - the desktop on a screen of its own: Phosh's apps with a taskbar, GNOME's shell (nested in a
  *   window of mutter-devkit, GNOME has no X session), labwc or Sway (nested in a window of
@@ -14,7 +17,7 @@
  *   installed). GNOME, labwc, Sway and XFCE are offered also when they are not installed:
  *   choosing one installs it first ("pkexec plinius-pkg install", the PIN).
  * plinius-desktop-session --monitor (pocketarch-desktop) shows what is set, at once; the settings
- * are its keys monitor-mode and monitor-session in org.plinius.desktop.
+ * are its keys monitor-mode, monitor-session and monitor-resolutions in org.plinius.desktop.
  *
  * A phone without such a port (the Plinius) or without pocketarch-desktop's keys keeps GNOME's
  * page as it is. Our own strings use the gettext domain plinius-control-center.
@@ -59,11 +62,27 @@
 #define DESKTOP_SCHEMA "org.plinius.desktop"
 #define MODE_KEY       "monitor-mode"
 #define SESSION_KEY    "monitor-session"
+#define MODES_KEY      "monitor-resolutions"
 #define PHOSH          "phosh"
 #define GNOME          "gnome"
 #define LABWC          "labwc"
 #define SWAY           "sway"
 #define XFCE           "xfce"
+
+/* Narrower modes are not offered: the desktop does not fit them */
+#define MIN_WIDTH 1024
+/* Refresh rates closer than this count as the same when the resolution changes (59.95 and 60 Hz) */
+#define SAME_RATE 1000
+
+/* What resolutions are called besides their numbers */
+static const struct {
+    int width;
+    int height;
+    const char *name;
+} resolution_names[] = {
+    { 1280, 720, "720p" }, { 1920, 1080, "1080p" }, { 2560, 1440, "2K" },
+    { 3840, 2160, "4K" }, { 5120, 2880, "5K" }, { 7680, 4320, "8K" },
+};
 
 /* The kinds of connector a monitor is plugged into: card0-DP-1, card0-HDMI-A-1 */
 static const char *const connector_kinds[] = { "-DP-", "-HDMI-", "-DVI-", NULL };
@@ -110,6 +129,13 @@ struct _CcPliniusExternalDisplay {
     /* This page */
     AdwNavigationPage *page;
     AdwActionRow *monitor_row;
+    AdwComboRow *resolution_row;
+    AdwComboRow *rate_row;
+    char *type;                    /* of the monitor plugged in, its name in monitor-resolutions */
+    GArray *modes;                 /* CcPliniusMonitorMode: what it offers */
+    GArray *resolutions;           /* CcPliniusMonitorMode, one per row of resolution_row */
+    GArray *rates;                 /* CcPliniusMonitorMode, one per row of rate_row */
+    gboolean syncing;              /* the rows are set from the monitor, not by the user */
     GtkCheckButton *own_check;
     GtkCheckButton *mirror_check;
     AdwPreferencesGroup *sessions_group;
@@ -241,6 +267,212 @@ cc_plinius_external_display_list_sessions (const char *dir_path)
     return sessions;
 }
 
+/* ----- Resolution and refresh rate ----- */
+
+static gboolean
+has_modes_key (CcPliniusExternalDisplay *self)
+{
+    g_autoptr(GSettingsSchema) schema = NULL;
+
+    g_object_get (self->settings, "settings-schema", &schema, NULL);
+    return g_settings_schema_has_key (schema, MODES_KEY);
+}
+
+/* A mode as monitor-resolutions has it, e.g. "2560x1440@59.951" */
+static char *
+mode_text (const CcPliniusMonitorMode *mode)
+{
+    return g_strdup_printf ("%dx%d@%d.%03d", mode->width, mode->height, mode->rate / 1000, mode->rate % 1000);
+}
+
+static char *
+resolution_label (const CcPliniusMonitorMode *mode)
+{
+    for (guint i = 0; i < G_N_ELEMENTS (resolution_names); i++)
+        if (resolution_names[i].width == mode->width && resolution_names[i].height == mode->height)
+            return g_strdup_printf ("%d × %d (%s)", mode->width, mode->height, resolution_names[i].name);
+    return g_strdup_printf ("%d × %d", mode->width, mode->height);
+}
+
+/* "60 Hz", or "59.95 Hz" */
+static char *
+rate_label (const CcPliniusMonitorMode *mode)
+{
+    int hundredths = (mode->rate + 5) / 10;
+    g_autofree char *number = hundredths % 100 == 0 ? g_strdup_printf ("%d", hundredths / 100)
+                                                    : g_strdup_printf ("%.2f", hundredths / 100.0);
+
+    return g_strdup_printf ("%s Hz", number);
+}
+
+static gboolean
+same_resolution (const CcPliniusMonitorMode *a, const CcPliniusMonitorMode *b)
+{
+    return a->width == b->width && a->height == b->height;
+}
+
+/* The largest first, of one resolution the highest rate first */
+static gint
+mode_compare (gconstpointer a, gconstpointer b)
+{
+    const CcPliniusMonitorMode *x = a, *y = b;
+
+    if (x->width * x->height != y->width * y->height)
+        return y->width * y->height - x->width * x->height;
+    if (x->width != y->width)
+        return y->width - x->width;
+    return y->rate - x->rate;
+}
+
+/* The mode the rows show: the one kept for this type of monitor if this one offers it, otherwise
+ * the one it has now */
+static const CcPliniusMonitorMode *
+shown_mode (CcPliniusExternalDisplay *self)
+{
+    g_autoptr(GVariant) kept = g_settings_get_value (self->settings, MODES_KEY);
+    const CcPliniusMonitorMode *current = NULL;
+    const char *wanted = NULL;
+
+    g_variant_lookup (kept, self->type, "&s", &wanted);
+    for (guint i = 0; i < self->modes->len; i++) {
+        const CcPliniusMonitorMode *mode = &g_array_index (self->modes, CcPliniusMonitorMode, i);
+        g_autofree char *text = mode_text (mode);
+
+        if (g_strcmp0 (text, wanted) == 0)
+            return mode;
+        if (mode->current)
+            current = mode;
+    }
+    return current;
+}
+
+/* The row's choices; its list is only replaced when it changed, the choice may come from it */
+static void
+fill_combo (AdwComboRow *row, GPtrArray *labels, guint selected)
+{
+    GListModel *model = adw_combo_row_get_model (row);
+    gboolean same = model != NULL && g_list_model_get_n_items (model) == labels->len;
+
+    for (guint i = 0; same && i < labels->len; i++)
+        same = g_strcmp0 (gtk_string_list_get_string (GTK_STRING_LIST (model), i), labels->pdata[i]) == 0;
+    if (!same) {
+        g_autoptr(GtkStringList) list = gtk_string_list_new (NULL);
+
+        for (guint i = 0; i < labels->len; i++)
+            gtk_string_list_append (list, labels->pdata[i]);
+        adw_combo_row_set_model (row, G_LIST_MODEL (list));
+    }
+    adw_combo_row_set_selected (row, selected);
+}
+
+static void
+sync_modes (CcPliniusExternalDisplay *self)
+{
+    const CcPliniusMonitorMode *shown = self->modes->len > 0 ? shown_mode (self) : NULL;
+    g_autoptr(GPtrArray) resolutions = g_ptr_array_new_with_free_func (g_free);
+    g_autoptr(GPtrArray) rates = g_ptr_array_new_with_free_func (g_free);
+    g_autofree char *recommended = NULL;
+    guint resolution = 0, rate = 0;
+
+    gtk_widget_set_visible (GTK_WIDGET (self->resolution_row), shown != NULL);
+    gtk_widget_set_visible (GTK_WIDGET (self->rate_row), shown != NULL);
+    if (shown == NULL)
+        return;
+
+    g_array_set_size (self->resolutions, 0);
+    g_array_set_size (self->rates, 0);
+    for (guint i = 0; i < self->modes->len; i++) {
+        const CcPliniusMonitorMode *mode = &g_array_index (self->modes, CcPliniusMonitorMode, i);
+        gboolean chosen = same_resolution (mode, shown);
+
+        if (mode->preferred && recommended == NULL) {
+            g_autofree char *label = resolution_label (mode);
+
+            /* TRANSLATORS: %s is a resolution, e.g. "2560 × 1440 (2K)" */
+            recommended = g_strdup_printf (P_("Recommended: %s"), label);
+        }
+        /* Sorted: the modes of one resolution follow each other */
+        if ((mode->width >= MIN_WIDTH || mode->preferred || chosen) &&
+            (self->resolutions->len == 0 ||
+             !same_resolution (mode, &g_array_index (self->resolutions, CcPliniusMonitorMode,
+                                                     self->resolutions->len - 1)))) {
+            if (chosen)
+                resolution = self->resolutions->len;
+            g_array_append_val (self->resolutions, *mode);
+            g_ptr_array_add (resolutions, resolution_label (mode));
+        }
+        if (chosen) {
+            g_autofree char *label = rate_label (mode);
+
+            /* Two that read the same are one */
+            if (rates->len == 0 || g_strcmp0 (label, rates->pdata[rates->len - 1]) != 0) {
+                g_array_append_val (self->rates, *mode);
+                g_ptr_array_add (rates, g_steal_pointer (&label));
+            }
+            if (mode == shown)
+                rate = rates->len - 1;
+        }
+    }
+
+    self->syncing = TRUE;
+    fill_combo (self->resolution_row, resolutions, resolution);
+    adw_action_row_set_subtitle (ADW_ACTION_ROW (self->resolution_row), recommended ? recommended : "");
+    fill_combo (self->rate_row, rates, rate);
+    self->syncing = FALSE;
+}
+
+/* Keep the mode for this type of monitor; plinius-desktop-session sets it */
+static void
+keep_mode (CcPliniusExternalDisplay *self, const CcPliniusMonitorMode *mode)
+{
+    g_autoptr(GVariant) kept = g_settings_get_value (self->settings, MODES_KEY);
+    g_autofree char *text = mode_text (mode);
+    GVariantBuilder builder;
+    GVariantIter iter;
+    const char *type, *value;
+
+    g_variant_builder_init (&builder, G_VARIANT_TYPE ("a{ss}"));
+    g_variant_iter_init (&iter, kept);
+    while (g_variant_iter_next (&iter, "{&s&s}", &type, &value)) {
+        if (g_strcmp0 (type, self->type) != 0)
+            g_variant_builder_add (&builder, "{ss}", type, value);
+    }
+    g_variant_builder_add (&builder, "{ss}", self->type, text);
+    g_settings_set_value (self->settings, MODES_KEY, g_variant_builder_end (&builder));
+}
+
+/* Another resolution keeps the refresh rate, or takes the closest it has, the higher one of 59.94
+ * and 60 Hz */
+static void
+resolution_selected_cb (CcPliniusExternalDisplay *self)
+{
+    guint selected = adw_combo_row_get_selected (self->resolution_row);
+    const CcPliniusMonitorMode *resolution, *best = NULL;
+    int rate;
+
+    if (self->syncing || selected >= self->resolutions->len)
+        return;
+    resolution = &g_array_index (self->resolutions, CcPliniusMonitorMode, selected);
+    rate = shown_mode (self)->rate;
+    for (guint i = 0; i < self->modes->len; i++) {
+        const CcPliniusMonitorMode *mode = &g_array_index (self->modes, CcPliniusMonitorMode, i);
+
+        if (same_resolution (mode, resolution) &&
+            (best == NULL || ABS (mode->rate - rate) + SAME_RATE < ABS (best->rate - rate)))
+            best = mode;
+    }
+    keep_mode (self, best);
+}
+
+static void
+rate_selected_cb (CcPliniusExternalDisplay *self)
+{
+    guint selected = adw_combo_row_get_selected (self->rate_row);
+
+    if (!self->syncing && selected < self->rates->len)
+        keep_mode (self, &g_array_index (self->rates, CcPliniusMonitorMode, selected));
+}
+
 /* ----- The rows follow the settings ----- */
 
 static void
@@ -277,6 +509,7 @@ static void
 settings_changed_cb (CcPliniusExternalDisplay *self)
 {
     sync_rows (self);
+    sync_modes (self);
 }
 
 static void
@@ -556,6 +789,14 @@ build_page (CcPliniusExternalDisplay *self)
     self->monitor_row = ADW_ACTION_ROW (adw_action_row_new ());
     adw_action_row_add_prefix (self->monitor_row, gtk_image_new_from_icon_name ("video-display-symbolic"));
     adw_preferences_group_add (group, GTK_WIDGET (self->monitor_row));
+    self->resolution_row = ADW_COMBO_ROW (adw_combo_row_new ());
+    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->resolution_row), P_("Resolution"));
+    g_signal_connect_swapped (self->resolution_row, "notify::selected", G_CALLBACK (resolution_selected_cb), self);
+    adw_preferences_group_add (group, GTK_WIDGET (self->resolution_row));
+    self->rate_row = ADW_COMBO_ROW (adw_combo_row_new ());
+    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->rate_row), P_("Refresh Rate"));
+    g_signal_connect_swapped (self->rate_row, "notify::selected", G_CALLBACK (rate_selected_cb), self);
+    adw_preferences_group_add (group, GTK_WIDGET (self->rate_row));
     adw_preferences_page_add (ADW_PREFERENCES_PAGE (prefs), group);
 
     group = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());
@@ -596,6 +837,9 @@ cc_plinius_external_display_new (CcPanel *panel, AdwNavigationPage *phone_page)
     self->settings = g_steal_pointer (&settings);
     self->cancellable = g_cancellable_new ();
     self->session_rows = g_ptr_array_new ();
+    self->modes = g_array_new (FALSE, FALSE, sizeof (CcPliniusMonitorMode));
+    self->resolutions = g_array_new (FALSE, FALSE, sizeof (CcPliniusMonitorMode));
+    self->rates = g_array_new (FALSE, FALSE, sizeof (CcPliniusMonitorMode));
 
     self->group = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());
     g_object_ref_sink (self->group);
@@ -608,6 +852,7 @@ cc_plinius_external_display_new (CcPanel *panel, AdwNavigationPage *phone_page)
 
     build_page (self);
     cc_plinius_external_display_set_monitor (self, NULL, NULL);
+    cc_plinius_external_display_set_modes (self, NULL, NULL, NULL);
     g_signal_connect_swapped (self->settings, "changed", G_CALLBACK (settings_changed_cb), self);
     return self;
 }
@@ -634,6 +879,29 @@ cc_plinius_external_display_set_monitor (CcPliniusExternalDisplay *self, const c
     adw_action_row_set_subtitle (self->external_row, name);
 }
 
+/* The modes of the monitor that is plugged in (CcPliniusMonitorMode); NULL for none. Its type is
+ * vendor and product, as plinius-desktop-session names it from wlr-randr ("Dell Inc. DELL U2520D") */
+void
+cc_plinius_external_display_set_modes (CcPliniusExternalDisplay *self, const char *vendor,
+                                       const char *product, GArray *modes)
+{
+    g_autofree char *make = g_strstrip (g_strdup (vendor ? vendor : ""));
+    g_autofree char *model = g_strstrip (g_strdup (product ? product : ""));
+
+    g_free (self->type);
+    self->type = g_strstrip (g_strdup_printf ("%s %s", make, model));
+    if (*self->type == '\0') {
+        g_free (self->type);
+        self->type = g_strdup ("unknown");
+    }
+    g_array_set_size (self->modes, 0);
+    if (modes != NULL && modes->len > 0 && has_modes_key (self)) {
+        g_array_append_vals (self->modes, modes->data, modes->len);
+        g_array_sort (self->modes, mode_compare);
+    }
+    sync_modes (self);
+}
+
 void
 cc_plinius_external_display_free (CcPliniusExternalDisplay *self)
 {
@@ -641,9 +909,16 @@ cc_plinius_external_display_free (CcPliniusExternalDisplay *self)
         return;
     g_cancellable_cancel (self->cancellable);
     g_signal_handlers_disconnect_by_data (self->settings, self);
+    /* The page may outlive this in the window: its rows ask nobody any more */
+    g_signal_handlers_disconnect_by_data (self->resolution_row, self);
+    g_signal_handlers_disconnect_by_data (self->rate_row, self);
     g_clear_object (&self->cancellable);
     g_clear_object (&self->settings);
     g_clear_pointer (&self->session_rows, g_ptr_array_unref);
+    g_clear_pointer (&self->modes, g_array_unref);
+    g_clear_pointer (&self->resolutions, g_array_unref);
+    g_clear_pointer (&self->rates, g_array_unref);
+    g_clear_pointer (&self->type, g_free);
     g_clear_object (&self->page);
     g_clear_object (&self->group);
     g_free (self);

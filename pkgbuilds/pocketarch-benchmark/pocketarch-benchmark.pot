@@ -324,7 +324,7 @@ msgstr ""
 msgid "The language model failed"
 msgstr ""
 
-msgid "No language model: Settings › Assistant › Language Model"
+msgid "No language model: Settings › Assistant › Voice Assistant"
 msgstr ""
 
 msgid "Not part of the total"

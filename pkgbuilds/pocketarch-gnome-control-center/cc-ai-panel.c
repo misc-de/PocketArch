@@ -3,9 +3,12 @@
  *
  * Plinius: "Assistant", a panel of its own in the sidebar below Android, for plinius-ai (docs/PLAN-KI.md):
  * - Assistant Button, the first row: the button's page (the panel "assistant") as a page of this
- *   panel (cc-plinius-hubs.c); without plinius-ai it is on the Keyboard page.
- * - Language Model, a page of its own; the row says whether the assistant is on and with which
- *   model. On top of the page the Voice Assistant switch: it enables the user unit
+ *   panel (cc-plinius-hubs.c); without plinius-ai it is on the Keyboard page, on a phone without
+ *   such a button nowhere.
+ * - AI Models: a row per task (tasks[]) with the model it has, or that it is off; a tap opens the
+ *   choice of its model. Each task has a link of its own to the chosen file. Last in this list
+ *   Access to Your Data.
+ * - The Voice Assistant page: on top the switch. It enables the user unit
  *   plinius-ai-assistant.service and starts it ("systemctl --user enable --now"), off disables and
  *   stops it; the language model server (plinius-ai-llm.service, PartOf= the assistant) goes with
  *   it. Whether it is on is the link "systemctl enable" makes, checked without a process. It can
@@ -13,31 +16,39 @@
  *   (ConditionPathExists= the link assistant.gguf), and the button does what is set for it. Once a
  *   model is chosen, downloaded or added, the assistant is restarted and is ready at once. Off, the
  *   page offers no model.
- * - On, below the switch: the models of the catalog below, in the order that serves this kind of
- *   phone (by MemTotal; one that would leave the apps too little memory last, not to download),
- *   then model files of the user's own in ~/.local/share/plinius-ai/models. Each row says what the
- *   model is for on this phone; on its right, in one column, the choice of an installed model or
- *   the download of one not there. A tap on the row shows what we know of it: the results of our
- *   test, what was measured on this phone's processor (device.conf), memory, size, license; and
- *   Remove for a model in the folder that is not chosen, Download for one not there. The one
- *   chosen is where the link assistant.gguf in that folder leads; choosing another sets the link
- *   anew and restarts the assistant if it is on. A catalog model is downloaded from Hugging Face at
- *   a fixed revision with curl, resumed where an earlier download stopped (<file>.part), and
+ * - On, below the switch: the models of the catalog below by name, the default marked, in the
+ *   order that serves this kind of phone (by MemTotal; one that would leave the apps too little
+ *   memory last, not to download), then model files of the user's own: those in
+ *   ~/.local/share/plinius-ai/models and those llama.cpp keeps of its own downloads
+ *   (~/.cache/huggingface/hub), if they are models that write text (is_text_model()). The list
+ *   follows both folders while the panel is open. On the right of a row, in one column, the choice
+ *   of an installed model or the download of one not there. A tap on the row shows what we know of
+ *   it: the results of our test, what was measured on this phone's processor (device.conf), memory,
+ *   size, license; and Remove for a model in the folder that is not chosen, Download for one not
+ *   there. The one chosen is where the link assistant.gguf in that folder leads; choosing another
+ *   sets the link anew and restarts the assistant if it is on. A chosen file that is gone is
+ *   replaced by the default model if that is there. A catalog model is downloaded from Hugging Face
+ *   at a fixed revision with curl, resumed where an earlier download stopped (<file>.part), and
  *   checked against its SHA-256 before it is put in place; it then becomes the one chosen. The
  *   download belongs to the program, not to the panel: it goes on when the panel is left, a panel
  *   opened again shows it and starts no second one (two curl on one .part spoil the file), and
  *   curl ends with GNOME Settings. Add in the header bar takes a GGUF file from anywhere: a second
  *   name of it in the models folder where the file system allows, a copy otherwise (shown like a
- *   download, one at a time with it); it then becomes the one chosen. Each shows the memory the
- *   assistant keeps with it while on: the model is locked in RAM, and about 2.7 GB more stay with
- *   it (its context, speech recognition, the voice).
+ *   download, one at a time with it); it then becomes the one chosen. About 2.7 GB of memory stay
+ *   with a model besides its file (its context, speech recognition, the voice).
+ * - The Dictation page, with a plinius-dictate that has spoken corrections: on top their switch
+ *   (apply-corrections, also on the Keyboard page), below it the same models. The first choice is
+ *   the voice assistant's model, whatever it is (no link dictation.gguf). Another one answers from
+ *   a server of its own, plinius-ai-dictation.service, which plinius-dictated starts and stops as
+ *   one dictates: without the assistant too, and beside its model while both are in use.
  * - Conversation: the settings org.plinius.ai, which the assistant reads at every press of the
  *   button: waiting for follow-up questions, the form of address, the language of the answers,
  *   reading out new SMS as they come (off, only with a headset, always; only with access to
  *   messages) and whether it answers on the lock screen.
- * - Access to Your Data: one switch per area of data-access (org.plinius.ai): contacts, calls,
- *   messages, email, calendar, notifications, music and podcasts, files and photos. The assistant reads the list
- *   at every press; an area switched off is neither read nor used, and asked about it says so.
+ * - Access to Your Data, a page of its own whose row names what is allowed: one switch per area of
+ *   data-access (org.plinius.ai): contacts, calls, messages, email, calendar, notifications, music
+ *   and podcasts, files and photos. By default nothing is allowed. The assistant reads the list at
+ *   every press; an area switched off is neither read nor used, and asked about it says so.
  * - Online Sources: services on the internet the assistant may ask (online-sources, empty by
  *   default): the weather from Open-Meteo, with the place named or the phone's location rounded.
  *
@@ -60,6 +71,7 @@
 #include <glib/gstdio.h>
 
 #include "cc-ai-panel.h"
+#include "panels/common/cc-plinius-device.h"
 #include "shell/cc-application.h"
 #include "shell/cc-plinius-hubs.h"
 
@@ -69,7 +81,9 @@
 #define N_(String) (String)
 
 #define AI_SCHEMA "org.plinius.ai"
+#define DICTATE_SCHEMA "org.plinius.dictate"
 #define UNIT "plinius-ai-assistant.service"
+#define DICTATION_UNIT "plinius-ai-dictation.service"
 /* What the model needs besides its file while the assistant is on: context and buffers of the
  * language model, speech recognition, one voice (measured, docs/PLAN-KI.md) */
 #define EXTRA_BYTES (2.7 * 1000 * 1000 * 1000)
@@ -146,57 +160,44 @@ typedef struct {
     guint understood;
     guint languages;
     guint details;
-    /* Its place on the Language Model page on such a phone (1 first) and what the page says
-     * of it there, translated when shown */
+    /* Its place on the page on such a phone (1 first) */
     guint rank[N_PHONES];
-    const char *about[N_PHONES];
 } Model;
 
-/* The first is the recommended one on every phone: the assistant is made and measured for it
+/* The first is the default on every phone: the assistant is made and measured for it
  * (docs/PLAN-KI.md, M3e and M6). The others in the order they serve on each kind of phone. */
+#define DEFAULT_MODEL (&catalog[0])
 static const Model catalog[] = {
     { "Gemma 4 E2B", "gemma-4-E2B_q4_0-it.gguf",
       "https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf/resolve/"
       "675cff42a74c774d6cb76f76d8eacb49b48c9b93/gemma-4-E2B_q4_0-it.gguf",
       "fa401b55b07ee70a54c6dae3903c783a6e65064312529ea57175cb5f8dec6634", G_GUINT64_CONSTANT (3349516256),
-      "Apache-2.0", 111, 103, 69, { 1, 1, 1 },
-      { N_("Recommended: quick, understands what you want"), N_("Recommended: quick, understands what you want"),
-        N_("Recommended: quick, understands what you want") } },
+      "Apache-2.0", 111, 103, 69, { 1, 1, 1 } },
     { "Nemotron 3.5 Bolt E4B", "Nemotron-3.5-Bolt-E4B-Q4_K_M.gguf",
       "https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-4GB/resolve/"
       "f42033d1f1cbbb6c01610ee05d33644e7a611f49/Nemotron-3.5-Bolt-E4B-Q4_K_M.gguf",
       "813360d24b7a366bd376f6ad479d4064d33c00568a9ca69eee514832f31f6514", G_GUINT64_CONSTANT (6180446624),
-      "OpenMDW-1.1", 109, 109, 75, { 5, 4, 2 },
-      { N_("More exact, but slow on this phone"), N_("More exact, but slow on this phone"),
-        N_("More exact, answers more slowly") } },
+      "OpenMDW-1.1", 109, 109, 75, { 5, 4, 2 } },
     { "Gemma 4 E4B", "gemma-4-E4B_q4_0-it.gguf",
       "https://huggingface.co/google/gemma-4-E4B-it-qat-q4_0-gguf/resolve/"
       "4b4a2c1d584be7264f87aac328a1bc739ce81b6c/gemma-4-E4B_q4_0-it.gguf",
       "676c35070db6dbe52f93e9c864ee0fba4eddea94b9c875d9cb10daff453fbaee", G_GUINT64_CONSTANT (5154941280),
-      "Apache-2.0", 112, 107, 72, { 4, 2, 3 },
-      { N_("A little more exact, answers clearly more slowly"), N_("A little more exact, answers clearly more slowly"),
-        N_("A little more exact, answers more slowly") } },
+      "Apache-2.0", 112, 107, 72, { 4, 2, 3 } },
     { "Qwen3.5 9B", "Qwen3.5-9B-Q4_0.gguf",
       "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/"
       "3885219b6810b007914f3a7950a8d1b469d598a5/Qwen3.5-9B-Q4_0.gguf",
       "17670346b4260ddcb0173965145155885024f3c9a4a24389a3370751edbcde24", G_GUINT64_CONSTANT (5379417312),
-      "Apache-2.0", 113, 115, 75, { 6, 5, 4 },
-      { N_("Most exact, but too slow on this phone"), N_("Most exact, but too slow on this phone"),
-        N_("Most exact, but slow") } },
+      "Apache-2.0", 113, 115, 75, { 6, 5, 4 } },
     { "Qwen3.5 4B", "Qwen3.5-4B-Q4_0.gguf",
       "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/"
       "e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q4_0.gguf",
       "298fcb5fe7a77ccc79745ae24751560c5ac56874caff4bb39b1f2055bd72b8bb", G_GUINT64_CONSTANT (2583221408),
-      "Apache-2.0", 109, 111, 70, { 3, 3, 5 },
-      { N_("For dictation: corrects best, answers slowly"), N_("For dictation: corrects best, answers slowly"),
-        N_("For dictation: corrects best") } },
+      "Apache-2.0", 109, 111, 70, { 3, 3, 5 } },
     { "Qwen3.5 2B", "Qwen3.5-2B-Q4_K_M.gguf",
       "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/"
       "f6d5376be1edb4d416d56da11e5397a961aca8ae/Qwen3.5-2B-Q4_K_M.gguf",
       "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223", G_GUINT64_CONSTANT (1280835840),
-      "Apache-2.0", 103, 106, 63, { 2, 6, 6 },
-      { N_("Smaller, misunderstands more often"), N_("Smaller, misunderstands more often"),
-        N_("Smaller, misunderstands more often") } },
+      "Apache-2.0", 103, 106, 63, { 2, 6, 6 } },
 };
 
 /* How fast a model was on a processor (System > About names it from device.conf): tokens read
@@ -220,34 +221,50 @@ static const Speed speeds[] = {
     { "MediaTek Dimensity 7300", "gemma-4-E4B_q4_0-it.gguf", 47, 4.2, 0 },
 };
 
-/* A row of the Language Model page: a model of the catalog or a file of the user's own */
+/* What a language model is used for, each task with a model of its own */
+typedef enum {
+    TASK_ASSISTANT,
+    TASK_DICTATION,
+    N_TASKS
+} TaskId;
+
 typedef struct {
+    const char *title;       /* translated when shown */
+    const char *icon;
+    const char *tag;         /* of its page */
+    const char *link;        /* in the models folder, leads to the chosen file */
+    const char *keep;        /* a model file found in place of the link is kept as this */
+    const char *description; /* above the models, translated when shown */
+} Task;
+
+static const Task tasks[N_TASKS] = {
+    { N_("Voice Assistant"), "plinius-ai-symbolic", "ai-language-model", "assistant.gguf", "assistant-own.gguf",
+      N_("The assistant thinks with the model chosen here. The models are "
+         "downloaded from Hugging Face and then work on the phone only.") },
+    { N_("Dictation"), "audio-input-microphone-symbolic", "ai-dictation-model", "dictation.gguf", "dictation-own.gguf",
+      N_("The model chosen here understands spoken corrections. Another one than the voice assistant's "
+         "takes memory of its own, only while you dictate.") },
+};
+
+/* A row of a task's page: a model of the catalog or a file of the user's own */
+typedef struct {
+    gboolean same;      /* no model: the voice assistant's, whatever it is */
     const Model *model; /* NULL: a file of the user's own */
     char *name;
     char *path;         /* where it is, or where its download goes */
     guint64 size;       /* of the file, or of the download */
     guint64 part;       /* bytes of a download that stopped */
     gboolean installed;
-    gboolean removable; /* in the models folder and not chosen */
-    gboolean active;    /* the one assistant.gguf leads to */
+    gboolean removable; /* in the models folder and chosen for no task */
+    gboolean active;    /* the one the task's link leads to */
     gboolean fits;      /* leaves the apps enough memory on this phone */
 } Entry;
 
-struct _CcAiPanel {
-    CcPanel parent_instance;
-
-    AdwActionRow *model_row;
-    AdwSwitchRow *follow_row;
-    AdwComboRow *address_row;
-    AdwComboRow *language_row;
-    AdwComboRow *read_row;
-    AdwSwitchRow *lock_row;
-    AdwSwitchRow *area_rows[G_N_ELEMENTS (areas)];
-    AdwSwitchRow *source_rows[G_N_ELEMENTS (sources)];
-
-    /* The Language Model page: the assistant on and off, then its models */
-    AdwNavigationPage *model_page;
-    AdwSwitchRow *assistant_row;
+/* A task's row in the panel and its page: the task on and off, then the models */
+typedef struct {
+    AdwActionRow *row;
+    AdwNavigationPage *page; /* NULL: the phone does not have this task */
+    AdwSwitchRow *on_row;
     GtkWidget *add_button;
     AdwPreferencesGroup *models_group;
     GPtrArray *model_rows;
@@ -255,11 +272,33 @@ struct _CcAiPanel {
     AdwActionRow *progress_row;
     GtkProgressBar *bar;
     GtkSizeGroup *suffixes; /* the choice and the download in one column */
+} TaskPage;
+
+struct _CcAiPanel {
+    CcPanel parent_instance;
+
+    TaskPage tasks[N_TASKS];
+    AdwSwitchRow *follow_row;
+    AdwComboRow *address_row;
+    AdwComboRow *language_row;
+    AdwComboRow *read_row;
+    AdwSwitchRow *lock_row;
+    AdwSwitchRow *source_rows[G_N_ELEMENTS (sources)];
+
+    /* The Access to Your Data page */
+    AdwActionRow *data_row;
+    AdwNavigationPage *data_page;
+    AdwSwitchRow *area_rows[G_N_ELEMENTS (areas)];
+
+    gboolean has_button; /* the phone's assistant button */
+    GPtrArray *monitors;    /* the folders of the models, watched while the panel is open */
+    guint changed_id;
 
     /* Shows the download (below) while there is one */
     guint poll_id;
 
     GSettings *settings;
+    GSettings *dictate; /* NULL without spoken corrections */
     gboolean syncing; /* the rows are set from the system, not by the user */
 };
 
@@ -276,6 +315,7 @@ static struct {
     gint64 rate_since;
     guint64 rate_start;
     CcAiPanel *panel;          /* the panel that shows it (weak), NULL while none is open */
+    TaskId task;               /* the task on whose page it was started: the model is chosen for it */
     /* A model file of one's own being copied into the models folder (Add), in place of a
      * download: NULL while there is none */
     char *copy_name;
@@ -357,10 +397,21 @@ models_dir (void)
     return g_build_filename (g_get_user_data_dir (), "plinius-ai", "models", NULL);
 }
 
+/* The link to the model chosen for the task */
 static char *
-model_path (void)
+model_path (TaskId task)
 {
-    return g_build_filename (g_get_user_data_dir (), "plinius-ai", "models", "assistant.gguf", NULL);
+    return g_build_filename (g_get_user_data_dir (), "plinius-ai", "models", tasks[task].link, NULL);
+}
+
+/* Whether a file of this name in the models folder is a task's link, no model to list */
+static gboolean
+is_link (const char *name)
+{
+    for (guint i = 0; i < N_TASKS; i++)
+        if (g_str_equal (name, tasks[i].link))
+            return TRUE;
+    return FALSE;
 }
 
 /* The file at path with every link resolved, if it is a regular file */
@@ -384,6 +435,20 @@ file_size (const char *path)
     return g_stat (path, &st) == 0 ? (guint64) st.st_size : 0;
 }
 
+/* The model chosen for any task: not to remove */
+static gboolean
+in_use (const char *real)
+{
+    for (guint i = 0; i < N_TASKS; i++) {
+        g_autofree char *link = model_path (i);
+        g_autofree char *chosen = real_file (link);
+
+        if (g_strcmp0 (chosen, real) == 0)
+            return TRUE;
+    }
+    return FALSE;
+}
+
 /* A file name without its ".gguf" */
 static char *
 model_name (const char *path)
@@ -393,6 +458,130 @@ model_name (const char *path)
     if (g_str_has_suffix (base, ".gguf"))
         base[strlen (base) - strlen (".gguf")] = '\0';
     return base;
+}
+
+/* The numbers and texts of a GGUF header, little-endian as every phone is; FALSE at its end */
+static gboolean
+take (const char **p, const char *end, gpointer to, gsize n)
+{
+    if ((gsize) (end - *p) < n)
+        return FALSE;
+    if (to)
+        memcpy (to, *p, n);
+    *p += n;
+    return TRUE;
+}
+
+static char *
+take_text (const char **p, const char *end)
+{
+    guint64 n;
+    const char *text;
+
+    if (!take (p, end, &n, sizeof n) || (guint64) (end - *p) < n)
+        return NULL;
+    text = *p;
+    *p += n;
+    return g_strndup (text, n);
+}
+
+/* Bytes of a GGUF value by its type; 0 for texts (8), arrays (9) and what we do not know */
+static const guint8 value_bytes[] = { 1, 1, 2, 2, 4, 4, 4, 1, 0, 0, 8, 8, 8 };
+#define GGUF_TEXT 8
+#define GGUF_ARRAY 9
+#define HEADER_BYTES 65536
+
+/* Whether a model file writes text, by the start of its header: not the picture or sound part of a
+ * model (general.type mmproj, architecture clip), an adapter or a vocabulary, nor a decision model
+ * (<architecture>.decision.type), which only picks answers. What does not say is taken for one. */
+static gboolean
+is_text_model (const char *path)
+{
+    g_autofree char *head = g_malloc (HEADER_BYTES);
+    const char *p = head, *end;
+    guint32 version, type;
+    guint64 tensors, count;
+    FILE *f = g_fopen (path, "rb");
+
+    if (f == NULL)
+        return FALSE;
+    end = head + fread (head, 1, HEADER_BYTES, f);
+    fclose (f);
+    if (end - head < 4 || memcmp (head, "GGUF", 4) != 0)
+        return TRUE;
+    p += 4;
+    if (!take (&p, end, &version, sizeof version) || !take (&p, end, &tensors, sizeof tensors) ||
+        !take (&p, end, &count, sizeof count))
+        return TRUE;
+    for (guint64 i = 0; i < count; i++) {
+        g_autofree char *key = take_text (&p, end);
+
+        if (!key || !take (&p, end, &type, sizeof type))
+            break;
+        if (g_str_has_suffix (key, ".decision.type"))
+            return FALSE;
+        if (type == GGUF_TEXT) {
+            g_autofree char *value = take_text (&p, end);
+
+            if (!value)
+                break;
+            if ((g_str_equal (key, "general.type") && !g_str_equal (value, "model")) ||
+                (g_str_equal (key, "general.architecture") && g_str_equal (value, "clip")))
+                return FALSE;
+        } else if (type == GGUF_ARRAY) {
+            guint32 of;
+            guint64 n;
+
+            /* An array of numbers is stepped over; the first of texts is the vocabulary, after
+             * what tells the kind of model */
+            if (!take (&p, end, &of, sizeof of) || !take (&p, end, &n, sizeof n) ||
+                of >= G_N_ELEMENTS (value_bytes) || value_bytes[of] == 0 || n > HEADER_BYTES ||
+                !take (&p, end, NULL, n * value_bytes[of]))
+                break;
+        } else if (type >= G_N_ELEMENTS (value_bytes) || !take (&p, end, NULL, value_bytes[type])) {
+            break;
+        }
+    }
+    return TRUE;
+}
+
+/* Where llama.cpp keeps the models it downloads itself (-hf), as other Hugging Face programs do:
+ * models--<owner>--<name>/snapshots/<revision>/<file>, links into the repository's blobs */
+static char *
+hub_dir (void)
+{
+    return g_build_filename (g_get_user_cache_dir (), "huggingface", "hub", NULL);
+}
+
+/* The paths of what is in dir; none if it is not there */
+static GPtrArray *
+children (const char *dir)
+{
+    GPtrArray *paths = g_ptr_array_new_with_free_func (g_free);
+    g_autoptr(GDir) d = g_dir_open (dir, 0, NULL);
+    const char *name;
+
+    while (d && (name = g_dir_read_name (d)))
+        g_ptr_array_add (paths, g_build_filename (dir, name, NULL));
+    return paths;
+}
+
+/* The folders of llama.cpp's downloads that hold files, one per revision of a model */
+static GPtrArray *
+hub_revisions (void)
+{
+    GPtrArray *revisions = g_ptr_array_new_with_free_func (g_free);
+    g_autofree char *hub = hub_dir ();
+    g_autoptr(GPtrArray) repos = children (hub);
+
+    for (guint i = 0; i < repos->len; i++) {
+        g_autofree char *snapshots = g_build_filename (repos->pdata[i], "snapshots", NULL);
+        g_autoptr(GPtrArray) dirs = children (snapshots);
+
+        for (guint j = 0; j < dirs->len; j++)
+            g_ptr_array_add (revisions, g_strdup (dirs->pdata[j]));
+    }
+    return revisions;
 }
 
 static void
@@ -465,23 +654,53 @@ ranked_catalog (void)
     return models;
 }
 
-/* The rows of the Language Model page: the catalog in the order of this kind of phone, then the
- * user's own files in the models folder by name, then the chosen file if it is none of these (a
- * link out of the folder) */
+/* The user's own models in dir, each file once (seen: the files as they really lie). Remove is for
+ * the models folder only: what llama.cpp downloaded is its own to clean up. */
+static void
+add_own (GPtrArray *own, GHashTable *seen, const char *dir, const char *active, gboolean removable)
+{
+    g_autoptr(GPtrArray) paths = children (dir);
+
+    for (guint i = 0; i < paths->len; i++) {
+        const char *path = paths->pdata[i];
+        g_autofree char *name = g_path_get_basename (path);
+        g_autofree char *real = NULL;
+
+        if (name[0] == '.' || !g_str_has_suffix (name, ".gguf") || is_link (name) ||
+            (removable && in_catalog (name)) || !(real = real_file (path)) || !is_text_model (real) ||
+            g_hash_table_contains (seen, real))
+            continue;
+        g_ptr_array_add (own, own_entry (path, g_strcmp0 (real, active) == 0 ? path : NULL,
+                                         removable && !in_use (real)));
+        g_hash_table_add (seen, g_steal_pointer (&real));
+    }
+}
+
+/* The rows of a task's page: for another task than the voice assistant first the assistant's model,
+ * then the catalog in the order of this kind of phone, then the user's own files by name, then the
+ * chosen file if it is none of these (a link out of the folder) */
 static GPtrArray *
-collect_entries (void)
+collect_entries (TaskId task)
 {
     GPtrArray *entries = g_ptr_array_new_with_free_func (entry_free);
     g_autoptr(GPtrArray) own = g_ptr_array_new ();
     g_autofree char *dir = models_dir ();
-    g_autofree char *link = model_path ();
+    g_autofree char *link = model_path (task);
     g_autofree char *active = real_file (link);
     g_autofree char *active_base = active ? g_path_get_basename (active) : NULL;
-    g_autoptr(GDir) d = g_dir_open (dir, 0, NULL);
     g_autoptr(GPtrArray) ranked = ranked_catalog ();
+    g_autoptr(GPtrArray) revisions = hub_revisions ();
+    g_autoptr(GHashTable) seen = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
     gboolean listed = FALSE;
-    const char *name;
 
+    if (task != TASK_ASSISTANT) {
+        Entry *e = g_new0 (Entry, 1);
+
+        e->same = e->installed = e->fits = TRUE;
+        e->name = g_strdup (P_("Same as Voice Assistant"));
+        e->active = active == NULL;
+        g_ptr_array_add (entries, e);
+    }
     for (guint i = 0; i < ranked->len; i++) {
         const Model *m = ranked->pdata[i];
         Entry *e = g_new0 (Entry, 1);
@@ -496,8 +715,9 @@ collect_entries (void)
         if (real) {
             e->installed = TRUE;
             e->active = g_strcmp0 (real, active) == 0;
-            e->removable = !e->active;
+            e->removable = !in_use (real);
             e->size = file_size (real);
+            g_hash_table_add (seen, g_steal_pointer (&real));
         } else if (g_strcmp0 (active_base, m->file) == 0) {
             /* Chosen where it lies (a link out of the folder): not this page's to remove */
             g_free (e->path);
@@ -513,15 +733,9 @@ collect_entries (void)
         g_ptr_array_add (entries, e);
     }
 
-    while (d && (name = g_dir_read_name (d))) {
-        g_autofree char *path = g_build_filename (dir, name, NULL);
-        g_autofree char *real = NULL;
-
-        if (name[0] == '.' || !g_str_has_suffix (name, ".gguf") || g_str_equal (name, "assistant.gguf") ||
-            in_catalog (name) || !(real = real_file (path)))
-            continue;
-        g_ptr_array_add (own, own_entry (path, g_strcmp0 (real, active) == 0 ? path : NULL, TRUE));
-    }
+    add_own (own, seen, dir, active, TRUE);
+    for (guint i = 0; i < revisions->len; i++)
+        add_own (own, seen, revisions->pdata[i], active, FALSE);
     g_ptr_array_sort (own, entry_by_name);
     for (guint i = 0; i < own->len; i++) {
         listed |= ((Entry *) own->pdata[i])->active;
@@ -543,16 +757,6 @@ active_entry (GPtrArray *entries)
     return NULL;
 }
 
-/* "Keeps 6.1 GB of memory while the assistant is on" */
-static char *
-memory_text (guint64 size)
-{
-    g_autofree char *amount = g_format_size ((guint64) (size + EXTRA_BYTES));
-
-    /* TRANSLATORS: %s is an amount of memory, e.g. "6.1 GB" */
-    return g_strdup_printf (P_("Keeps %s of memory while the assistant is on"), amount);
-}
-
 static guint
 index_of (const char *const *nicks, guint n, const char *nick)
 {
@@ -562,52 +766,101 @@ index_of (const char *const *nicks, guint n, const char *nick)
     return 0;
 }
 
+/* The areas allowed, as the row of the page names them: "Contacts, Calendar" */
+static char *
+access_text (const char *const *access)
+{
+    g_autoptr(GStrvBuilder) names = g_strv_builder_new ();
+    g_auto(GStrv) list = NULL;
+
+    for (guint i = 0; i < G_N_ELEMENTS (areas); i++)
+        if (g_strv_contains (access, areas[i].nick))
+            g_strv_builder_add (names, P_(areas[i].title));
+    list = g_strv_builder_end (names);
+    return *list ? g_strjoinv (", ", list) : g_strdup (P_("Nothing allowed"));
+}
+
 /* ----- All rows ----- */
+
+/* The assistant's row and the top of its page */
+static void
+sync_assistant (CcAiPanel *self)
+{
+    TaskPage *t = &self->tasks[TASK_ASSISTANT];
+    gboolean enabled = assistant_enabled ();
+    g_autoptr(GPtrArray) entries = collect_entries (TASK_ASSISTANT);
+    Entry *model = active_entry (entries);
+    const char *text;
+
+    adw_switch_row_set_active (t->on_row, enabled);
+    /* On without a model: it starts as soon as one is chosen or downloaded */
+    if (enabled && !model)
+        text = P_("Waiting for a language model");
+    else if (enabled)
+        text = self->has_button ? P_("Press the assistant button and speak")
+                                : P_("Tap the microphone in the Assistant app and speak");
+    else
+        text = self->has_button ? P_("Off: the button does what is set for it") : "";
+    adw_action_row_set_subtitle (ADW_ACTION_ROW (t->on_row), text);
+
+    /* Off, no model to choose: the page shows the switch only */
+    gtk_widget_set_visible (GTK_WIDGET (t->models_group), enabled);
+    gtk_widget_set_visible (t->add_button, enabled);
+    adw_action_row_set_subtitle (t->row, !enabled ? P_("Off")
+                                         : model  ? model->name
+                                                  : P_("Waiting for a language model"));
+}
+
+/* Dictation's: its models can be chosen whether it corrects or not */
+static void
+sync_dictation (CcAiPanel *self)
+{
+    TaskPage *t = &self->tasks[TASK_DICTATION];
+    g_autoptr(GPtrArray) entries = NULL;
+    Entry *model;
+    gboolean key, usable, on;
+
+    if (t->page == NULL)
+        return;
+    entries = collect_entries (TASK_DICTATION);
+    model = active_entry (entries);
+    key = g_settings_get_boolean (self->dictate, "enabled");
+    usable = key && (!model->same || assistant_enabled ());
+    on = g_settings_get_boolean (self->dictate, "apply-corrections");
+
+    adw_switch_row_set_active (t->on_row, on);
+    gtk_widget_set_sensitive (GTK_WIDGET (t->on_row), usable);
+    adw_action_row_set_subtitle (ADW_ACTION_ROW (t->on_row),
+                                 !key      ? P_("Needs the microphone key: switch it on under Keyboard")
+                                 : !usable ? P_("Needs the voice assistant, or another model chosen below")
+                                           : P_("“Two cucumbers, no, two peppers” becomes “two peppers”"));
+    adw_action_row_set_subtitle (t->row, usable && on ? model->name : P_("Off"));
+}
 
 /* All rows as the system and the settings say */
 static void
 sync_panel (CcAiPanel *self)
 {
-    gboolean enabled = assistant_enabled ();
-    g_autoptr(GPtrArray) entries = collect_entries ();
-    Entry *model = active_entry (entries);
     g_autofree char *address = g_settings_get_string (self->settings, "address");
     g_autofree char *language = g_settings_get_string (self->settings, "language");
     g_auto(GStrv) access = g_settings_get_strv (self->settings, "data-access");
+    g_autofree char *allowed = access_text ((const char *const *) access);
     g_autofree char *read = g_settings_get_string (self->settings, "read-messages");
     g_auto(GStrv) online = g_settings_get_strv (self->settings, "online-sources");
     gboolean messages = g_strv_contains ((const char *const *) access, "messages");
 
     self->syncing = TRUE;
 
-    adw_switch_row_set_active (self->assistant_row, enabled);
-    /* On without a model: it starts as soon as one is chosen or downloaded */
-    if (enabled && !model)
-        adw_action_row_set_subtitle (ADW_ACTION_ROW (self->assistant_row), P_("Waiting for a language model"));
-    else if (enabled)
-        adw_action_row_set_subtitle (ADW_ACTION_ROW (self->assistant_row), P_("Press the assistant button and speak"));
-    else
-        adw_action_row_set_subtitle (ADW_ACTION_ROW (self->assistant_row), P_("Off: the button does what is set for it"));
-
-    /* Off, no model to choose: the page shows the switch only */
-    gtk_widget_set_visible (GTK_WIDGET (self->models_group), enabled);
-    gtk_widget_set_visible (self->add_button, enabled);
-    gtk_widget_set_sensitive (self->add_button, !busy ());
-
-    if (!enabled) {
-        adw_action_row_set_subtitle (self->model_row, P_("Off"));
-    } else if (model) {
-        g_autofree char *memory = memory_text (model->size);
-        g_autofree char *subtitle = g_strdup_printf ("%s\n%s", model->name, memory);
-
-        adw_action_row_set_subtitle (self->model_row, subtitle);
-    } else {
-        adw_action_row_set_subtitle (self->model_row, P_("Waiting for a language model"));
-    }
+    sync_assistant (self);
+    sync_dictation (self);
+    for (guint i = 0; i < N_TASKS; i++)
+        if (self->tasks[i].page)
+            gtk_widget_set_sensitive (self->tasks[i].add_button, !busy ());
 
     adw_combo_row_set_selected (self->address_row, index_of (address_nicks, G_N_ELEMENTS (address_nicks), address));
     adw_combo_row_set_selected (self->language_row,
                                 index_of (language_nicks, G_N_ELEMENTS (language_nicks), language));
+    adw_action_row_set_subtitle (self->data_row, allowed);
     for (guint i = 0; i < G_N_ELEMENTS (areas); i++)
         adw_switch_row_set_active (self->area_rows[i], g_strv_contains ((const char *const *) access, areas[i].nick));
     for (guint i = 0; i < G_N_ELEMENTS (sources); i++)
@@ -635,7 +888,7 @@ systemctl_done_cb (GObject *source, GAsyncResult *result, gpointer user_data)
         g_warning ("systemctl failed: %s", error->message);
 
     /* Also on failure: the switch goes back to what is true */
-    gtk_widget_set_sensitive (GTK_WIDGET (self->assistant_row), TRUE);
+    gtk_widget_set_sensitive (GTK_WIDGET (self->tasks[TASK_ASSISTANT].on_row), TRUE);
     sync_panel (self);
 }
 
@@ -648,12 +901,12 @@ set_assistant (CcAiPanel *self, gboolean on)
     g_autoptr(GSubprocess) process = NULL;
     g_autoptr(GError) error = NULL;
 
-    gtk_widget_set_sensitive (GTK_WIDGET (self->assistant_row), FALSE);
+    gtk_widget_set_sensitive (GTK_WIDGET (self->tasks[TASK_ASSISTANT].on_row), FALSE);
     process = g_subprocess_newv (on ? enable : disable,
                                  G_SUBPROCESS_FLAGS_STDOUT_SILENCE | G_SUBPROCESS_FLAGS_STDERR_SILENCE, &error);
     if (process == NULL) {
         g_warning ("Cannot run systemctl: %s", error->message);
-        gtk_widget_set_sensitive (GTK_WIDGET (self->assistant_row), TRUE);
+        gtk_widget_set_sensitive (GTK_WIDGET (self->tasks[TASK_ASSISTANT].on_row), TRUE);
         sync_panel (self);
         return;
     }
@@ -664,7 +917,7 @@ set_assistant (CcAiPanel *self, gboolean on)
 static void
 on_assistant_changed (CcAiPanel *self)
 {
-    gboolean on = adw_switch_row_get_active (self->assistant_row);
+    gboolean on = adw_switch_row_get_active (self->tasks[TASK_ASSISTANT].on_row);
 
     /* Set from the system (also late, as the switch passes it on): nothing to do */
     if (self->syncing || on == assistant_enabled ())
@@ -672,7 +925,16 @@ on_assistant_changed (CcAiPanel *self)
     set_assistant (self, on);
 }
 
-/* ----- Language Model ----- */
+/* On and off: the setting, which plinius-dictated reads each time one dictates */
+static void
+on_corrections_changed (CcAiPanel *self)
+{
+    if (!self->syncing)
+        g_settings_set_boolean (self->dictate, "apply-corrections",
+                                adw_switch_row_get_active (self->tasks[TASK_DICTATION].on_row));
+}
+
+/* ----- The model of a task ----- */
 
 static void
 restarted_cb (GObject *source, GAsyncResult *result, gpointer user_data)
@@ -680,22 +942,25 @@ restarted_cb (GObject *source, GAsyncResult *result, gpointer user_data)
     g_autoptr(GError) error = NULL;
 
     if (!g_subprocess_wait_check_finish (G_SUBPROCESS (source), result, &error))
-        g_warning ("Cannot restart the assistant: %s", error->message);
+        g_warning ("Cannot restart the language model: %s", error->message);
 }
 
 /* The model server takes a new model only when it starts anew, and one that waited for a model
  * starts only now: the assistant restarted brings it along (Wants=, PartOf=) and warms it up. Not
- * on, nothing runs that needs it. */
+ * on, nothing runs that needs it. Dictation's server is only stopped: plinius-dictated starts it the
+ * next time one dictates, if there still is one to start. */
 static void
-restart_assistant (void)
+restart_server (TaskId task)
 {
+    const char *restart[] = { "systemctl", "--user", "restart", UNIT, NULL };
+    const char *stop[] = { "systemctl", "--user", "stop", DICTATION_UNIT, NULL };
     g_autoptr(GSubprocess) process = NULL;
     g_autoptr(GError) error = NULL;
 
-    if (!assistant_enabled ())
+    if (task == TASK_ASSISTANT && !assistant_enabled ())
         return;
-    process = g_subprocess_new (G_SUBPROCESS_FLAGS_STDOUT_SILENCE | G_SUBPROCESS_FLAGS_STDERR_SILENCE, &error,
-                                "systemctl", "--user", "restart", UNIT, NULL);
+    process = g_subprocess_newv (task == TASK_ASSISTANT ? restart : stop,
+                                 G_SUBPROCESS_FLAGS_STDOUT_SILENCE | G_SUBPROCESS_FLAGS_STDERR_SILENCE, &error);
     if (process == NULL) {
         g_warning ("Cannot run systemctl: %s", error->message);
         return;
@@ -703,19 +968,20 @@ restart_assistant (void)
     g_subprocess_wait_check_async (process, NULL, restarted_cb, NULL);
 }
 
-/* assistant.gguf leads to target from now on (replaced at once, never missing). A model file
- * there in place of the link is kept as assistant-own.gguf. */
+/* The task's link leads to target from now on (replaced at once, never missing); NULL: no link, the
+ * task has the voice assistant's model. A model file there in place of the link is kept. */
 static gboolean
-choose_file (const char *target)
+choose_file (TaskId task, const char *target)
 {
     g_autofree char *dir = models_dir ();
-    g_autofree char *link = model_path ();
-    g_autofree char *next = g_build_filename (dir, ".assistant.gguf.new", NULL);
+    g_autofree char *link = model_path (task);
+    g_autofree char *hidden = g_strdup_printf (".%s.new", tasks[task].link);
+    g_autofree char *next = g_build_filename (dir, hidden, NULL);
     GStatBuf st;
 
     g_mkdir_with_parents (dir, 0755);
     if (g_lstat (link, &st) == 0 && S_ISREG (st.st_mode)) {
-        g_autofree char *keep = g_build_filename (dir, "assistant-own.gguf", NULL);
+        g_autofree char *keep = g_build_filename (dir, tasks[task].keep, NULL);
 
         if (g_file_test (keep, G_FILE_TEST_EXISTS) || g_rename (link, keep) != 0) {
             g_warning ("Cannot keep the model file %s", link);
@@ -723,13 +989,31 @@ choose_file (const char *target)
         }
     }
     g_unlink (next);
+    if (target == NULL) {
+        g_unlink (link);
+        restart_server (task);
+        return TRUE;
+    }
     if (symlink (target, next) != 0 || g_rename (next, link) != 0) {
         g_warning ("Cannot link %s to %s: %s", link, target, g_strerror (errno));
         g_unlink (next);
         return FALSE;
     }
-    restart_assistant ();
+    restart_server (task);
     return TRUE;
+}
+
+/* The task whose page a button, row or dialog belongs to */
+static void
+set_task (gpointer object, TaskId task)
+{
+    g_object_set_data (G_OBJECT (object), "plinius-task", GUINT_TO_POINTER (task));
+}
+
+static TaskId
+task_of (gpointer object)
+{
+    return GPOINTER_TO_UINT (g_object_get_data (G_OBJECT (object), "plinius-task"));
 }
 
 static void
@@ -740,7 +1024,7 @@ on_model_toggled (GtkCheckButton *check, CcAiPanel *self)
     if (self->syncing || !gtk_check_button_get_active (check))
         return;
     e = g_object_get_data (G_OBJECT (check), "plinius-entry");
-    choose_file (e->path);
+    choose_file (task_of (check), e->path);
     sync_panel (self);
     rebuild_models (self);
 }
@@ -777,14 +1061,14 @@ ask_remove (CcAiPanel *self, const char *name, const char *path, guint64 bytes)
     adw_dialog_present (alert, GTK_WIDGET (self));
 }
 
-static void ask_download (CcAiPanel *self, const Model *m);
+static void ask_download (CcAiPanel *self, TaskId task, const Model *m);
 
 static void
 on_download_clicked (GtkButton *button, CcAiPanel *self)
 {
     Entry *e = g_object_get_data (G_OBJECT (button), "plinius-entry");
 
-    ask_download (self, e->model);
+    ask_download (self, task_of (button), e->model);
 }
 
 static GtkWidget *
@@ -798,31 +1082,28 @@ icon_button (const char *icon, const char *tooltip)
     return button;
 }
 
-/* What a row says below the name: what it is, then its memory, size or download */
+/* What a row says below the name, mostly nothing: the task's default, why a model cannot be
+ * downloaded, how much of a stopped download is there */
 static char *
-entry_subtitle (Entry *e)
+entry_subtitle (TaskId task, Entry *e)
 {
-    const char *about = e->model ? P_(e->model->about[phone_class ()]) : P_("A model file of your own");
-    g_autofree char *second = NULL;
+    g_autoptr(GStrvBuilder) lines = g_strv_builder_new ();
+    g_auto(GStrv) parts = NULL;
 
+    if (task == TASK_ASSISTANT ? e->model == DEFAULT_MODEL : e->same)
+        g_strv_builder_add (lines, P_("Default"));
     if (!e->fits && !e->installed)
-        about = P_("Needs more memory than this phone has");
-    if (e->installed) {
-        second = memory_text (e->size);
-    } else if (e->part > 0) {
+        g_strv_builder_add (lines, P_("Needs more memory than this phone has"));
+    if (!e->installed && e->part > 0) {
         g_autofree char *have = g_format_size (e->part);
         g_autofree char *all = g_format_size (e->size);
-
         /* TRANSLATORS: bytes downloaded of all, e.g. "350 MB of 1.2 GB" */
-        second = g_strdup_printf (P_("%s of %s downloaded"), have, all);
-    } else {
-        g_autofree char *size = g_format_size (e->size);
-        g_autofree char *amount = g_format_size ((guint64) (e->size + EXTRA_BYTES));
+        g_autofree char *text = g_strdup_printf (P_("%s of %s downloaded"), have, all);
 
-        /* TRANSLATORS: %1$s is the download size, %2$s the memory it keeps, e.g. "3.3 GB" and "6.0 GB" */
-        second = g_strdup_printf (P_("Download of %1$s, keeps %2$s of memory"), size, amount);
+        g_strv_builder_add (lines, text);
     }
-    return g_strdup_printf ("%s\n%s", about, second);
+    parts = g_strv_builder_end (lines);
+    return g_strjoinv ("\n", parts);
 }
 
 /* ----- What we know of a model: the dialog of its row ----- */
@@ -849,18 +1130,18 @@ facts_response_cb (AdwAlertDialog *alert, const char *response, CcAiPanel *self)
                     g_object_get_data (G_OBJECT (alert), "plinius-path"),
                     GPOINTER_TO_SIZE (g_object_get_data (G_OBJECT (alert), "plinius-size")));
     else if (g_strcmp0 (response, "download") == 0 && !busy ())
-        ask_download (self, m);
+        ask_download (self, task_of (alert), m);
 }
 
 /* The test's results, what was measured on this phone's processor, memory, size and license;
  * then Remove for a model in the folder that is not chosen, Download for one not there */
 static void
-show_facts (CcAiPanel *self, Entry *e)
+show_facts (CcAiPanel *self, TaskId task, Entry *e)
 {
     const Model *m = e->model;
     const Speed *speed = m ? speed_of (m->file) : NULL;
     GtkWidget *list = gtk_list_box_new ();
-    g_autofree char *subtitle = entry_subtitle (e);
+    g_autofree char *subtitle = entry_subtitle (task, e);
     g_autofree char *size = g_format_size (e->size);
     g_autofree char *memory = g_format_size ((guint64) (e->size + EXTRA_BYTES));
     g_autofree char *kept = NULL;
@@ -899,7 +1180,9 @@ show_facts (CcAiPanel *self, Entry *e)
         }
     }
     /* TRANSLATORS: %s is an amount of memory, e.g. "6.0 GB" */
-    kept = g_strdup_printf (P_("%s while the assistant is on"), memory);
+    kept = g_strdup_printf (task == TASK_ASSISTANT ? P_("%s while the assistant is on")
+                                                   /* TRANSLATORS: %s is an amount of memory, e.g. "6.0 GB" */
+                                                   : P_("%s while you dictate"), memory);
     add_fact (list, P_("Memory"), kept);
     if (e->installed || !m) {
         add_fact (list, P_("Size"), size);
@@ -912,7 +1195,7 @@ show_facts (CcAiPanel *self, Entry *e)
     if (m)
         add_fact (list, P_("License"), m->license);
 
-    alert = adw_alert_dialog_new (e->name, subtitle);
+    alert = adw_alert_dialog_new (e->name, *subtitle ? subtitle : NULL);
     adw_alert_dialog_set_extra_child (ADW_ALERT_DIALOG (alert), list);
     adw_alert_dialog_add_response (ADW_ALERT_DIALOG (alert), "close", P_("_Close"));
     if (e->removable) {
@@ -925,6 +1208,7 @@ show_facts (CcAiPanel *self, Entry *e)
     }
     adw_alert_dialog_set_close_response (ADW_ALERT_DIALOG (alert), "close");
     /* Copies: the rows may be made anew while the dialog is open */
+    set_task (alert, task);
     g_object_set_data (G_OBJECT (alert), "plinius-model", (gpointer) m);
     g_object_set_data_full (G_OBJECT (alert), "plinius-name", g_strdup (e->name), g_free);
     g_object_set_data_full (G_OBJECT (alert), "plinius-path", g_strdup (e->path), g_free);
@@ -936,28 +1220,29 @@ show_facts (CcAiPanel *self, Entry *e)
 static void
 on_entry_activated (AdwActionRow *row, CcAiPanel *self)
 {
-    show_facts (self, g_object_get_data (G_OBJECT (row), "plinius-entry"));
+    show_facts (self, task_of (row), g_object_get_data (G_OBJECT (row), "plinius-entry"));
 }
 
-/* The rows anew from the folder: a tap on a row shows what we know of the model; on its right the
+/* The task's rows anew from the folder: a tap on a row shows what we know of the model; on its right the
  * choice of an installed model, or the download of one not there, in one column */
 static void
-rebuild_models (CcAiPanel *self)
+rebuild_task (CcAiPanel *self, TaskId task)
 {
+    TaskPage *t = &self->tasks[task];
     GtkCheckButton *group = NULL;
 
-    for (guint i = 0; i < self->model_rows->len; i++)
-        adw_preferences_group_remove (self->models_group, self->model_rows->pdata[i]);
-    g_ptr_array_set_size (self->model_rows, 0);
-    g_clear_pointer (&self->entries, g_ptr_array_unref);
-    self->entries = collect_entries ();
+    for (guint i = 0; i < t->model_rows->len; i++)
+        adw_preferences_group_remove (t->models_group, t->model_rows->pdata[i]);
+    g_ptr_array_set_size (t->model_rows, 0);
+    g_clear_pointer (&t->entries, g_ptr_array_unref);
+    t->entries = collect_entries (task);
 
     self->syncing = TRUE;
-    for (guint i = 0; i < self->entries->len; i++) {
-        Entry *e = self->entries->pdata[i];
+    for (guint i = 0; i < t->entries->len; i++) {
+        Entry *e = t->entries->pdata[i];
         GtkWidget *row = adw_action_row_new ();
         GtkWidget *suffix;
-        g_autofree char *subtitle = entry_subtitle (e);
+        g_autofree char *subtitle = entry_subtitle (task, e);
 
         adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), e->name);
         adw_action_row_set_subtitle (ADW_ACTION_ROW (row), subtitle);
@@ -975,16 +1260,117 @@ rebuild_models (CcAiPanel *self)
         }
         gtk_widget_set_valign (suffix, GTK_ALIGN_CENTER);
         gtk_widget_set_halign (suffix, GTK_ALIGN_CENTER);
+        set_task (suffix, task);
         g_object_set_data (G_OBJECT (suffix), "plinius-entry", e);
-        gtk_size_group_add_widget (self->suffixes, suffix);
+        gtk_size_group_add_widget (t->suffixes, suffix);
         adw_action_row_add_suffix (ADW_ACTION_ROW (row), suffix);
-        gtk_list_box_row_set_activatable (GTK_LIST_BOX_ROW (row), TRUE);
-        g_object_set_data (G_OBJECT (row), "plinius-entry", e);
-        g_signal_connect (row, "activated", G_CALLBACK (on_entry_activated), self);
-        adw_preferences_group_add (self->models_group, row);
-        g_ptr_array_add (self->model_rows, row);
+        if (e->same) {
+            /* No model, nothing to tell: a tap chooses it */
+            adw_action_row_set_activatable_widget (ADW_ACTION_ROW (row), suffix);
+        } else {
+            gtk_list_box_row_set_activatable (GTK_LIST_BOX_ROW (row), TRUE);
+            set_task (row, task);
+            g_object_set_data (G_OBJECT (row), "plinius-entry", e);
+            g_signal_connect (row, "activated", G_CALLBACK (on_entry_activated), self);
+        }
+        adw_preferences_group_add (t->models_group, row);
+        g_ptr_array_add (t->model_rows, row);
     }
     self->syncing = FALSE;
+}
+
+static void
+rebuild_models (CcAiPanel *self)
+{
+    for (guint i = 0; i < N_TASKS; i++)
+        if (self->tasks[i].page)
+            rebuild_task (self, i);
+}
+
+/* ----- The folders of the models ----- */
+
+/* The chosen file is gone (removed by hand): the default model in its place, if it is there; for
+ * another task than the assistant its default, the assistant's model */
+static void
+replace_missing_model (TaskId task)
+{
+    g_autofree char *link = model_path (task);
+    g_autofree char *dir = models_dir ();
+    g_autofree char *path = g_build_filename (dir, DEFAULT_MODEL->file, NULL);
+    g_autofree char *chosen = real_file (link);
+    g_autofree char *there = real_file (path);
+
+    if (chosen || !g_file_test (link, G_FILE_TEST_IS_SYMLINK))
+        return;
+    if (task != TASK_ASSISTANT)
+        choose_file (task, NULL);
+    else if (there)
+        choose_file (task, path);
+}
+
+static void watch_folders (CcAiPanel *self);
+
+static gboolean
+folders_changed (gpointer data)
+{
+    CcAiPanel *self = data;
+
+    self->changed_id = 0;
+    for (guint i = 0; i < N_TASKS; i++)
+        replace_missing_model (i);
+    sync_panel (self);
+    rebuild_models (self);
+    /* A model llama.cpp downloaded brings folders of its own */
+    watch_folders (self);
+    return G_SOURCE_REMOVE;
+}
+
+/* A file or folder that came or went, not one being written; what changes at once is one change */
+static void
+on_folder_event (GFileMonitor *monitor, GFile *file, GFile *other, GFileMonitorEvent event, CcAiPanel *self)
+{
+    g_autofree char *name = g_file_get_basename (file);
+
+    if (g_str_has_suffix (name, ".part"))
+        return;
+    if (event != G_FILE_MONITOR_EVENT_CREATED && event != G_FILE_MONITOR_EVENT_DELETED &&
+        event != G_FILE_MONITOR_EVENT_CHANGES_DONE_HINT)
+        return;
+    if (self->changed_id == 0)
+        self->changed_id = g_timeout_add (300, folders_changed, self);
+}
+
+static void
+watch (CcAiPanel *self, const char *dir)
+{
+    g_autoptr(GFile) file = g_file_new_for_path (dir);
+    g_autoptr(GFileMonitor) monitor = g_file_monitor_directory (file, G_FILE_MONITOR_NONE, NULL, NULL);
+
+    if (monitor == NULL)
+        return;
+    g_signal_connect_object (monitor, "changed", G_CALLBACK (on_folder_event), self, 0);
+    g_ptr_array_add (self->monitors, g_steal_pointer (&monitor));
+}
+
+/* The models folder, and llama.cpp's with every folder down to the files */
+static void
+watch_folders (CcAiPanel *self)
+{
+    g_autofree char *dir = models_dir ();
+    g_autofree char *hub = hub_dir ();
+    g_autoptr(GPtrArray) repos = children (hub);
+    g_autoptr(GPtrArray) revisions = hub_revisions ();
+
+    g_ptr_array_set_size (self->monitors, 0);
+    watch (self, dir);
+    watch (self, hub);
+    for (guint i = 0; i < repos->len; i++) {
+        g_autofree char *snapshots = g_build_filename (repos->pdata[i], "snapshots", NULL);
+
+        watch (self, snapshots);
+    }
+    for (guint i = 0; i < revisions->len; i++)
+        watch (self, revisions->pdata[i]);
 }
 
 /* ----- Downloading a model ----- */
@@ -1004,8 +1390,11 @@ static gboolean poll_download (gpointer data);
 static void
 show_download (CcAiPanel *self)
 {
-    gtk_widget_set_visible (GTK_WIDGET (self->progress_row), busy ());
-    gtk_widget_set_sensitive (self->add_button, !busy ());
+    for (guint i = 0; i < N_TASKS; i++)
+        if (self->tasks[i].page) {
+            gtk_widget_set_visible (GTK_WIDGET (self->tasks[i].progress_row), busy ());
+            gtk_widget_set_sensitive (self->tasks[i].add_button, !busy ());
+        }
     if (!busy ()) {
         g_clear_handle_id (&self->poll_id, g_source_remove);
         return;
@@ -1040,6 +1429,21 @@ download_finished (const char *heading, const char *message)
     }
 }
 
+/* The progress row of every page: they show the same download */
+static void
+show_progress (CcAiPanel *self, const char *title, double fraction, const char *text)
+{
+    for (guint i = 0; i < N_TASKS; i++) {
+        TaskPage *t = &self->tasks[i];
+
+        if (t->page == NULL)
+            continue;
+        adw_preferences_row_set_title (ADW_PREFERENCES_ROW (t->progress_row), title);
+        gtk_progress_bar_set_fraction (t->bar, fraction);
+        adw_action_row_set_subtitle (t->progress_row, text);
+    }
+}
+
 /* The bar and the amount of this step; rate and time left only while bytes come, never at the end */
 static gboolean
 poll_download (gpointer data)
@@ -1056,7 +1460,9 @@ poll_download (gpointer data)
     /* Ended where another panel showed it */
     if (!busy ()) {
         self->poll_id = 0;
-        gtk_widget_set_visible (GTK_WIDGET (self->progress_row), FALSE);
+        for (guint i = 0; i < N_TASKS; i++)
+            if (self->tasks[i].page)
+                gtk_widget_set_visible (GTK_WIDGET (self->tasks[i].progress_row), FALSE);
         return G_SOURCE_REMOVE;
     }
     /* A file of one's own being copied: one step */
@@ -1066,9 +1472,7 @@ poll_download (gpointer data)
         /* TRANSLATORS: %s is the model's name */
         title = g_strdup_printf (P_("Adding %s"), download.copy_name);
         amount = g_strdup_printf (P_("%s of %s"), have, all);
-        adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->progress_row), title);
-        gtk_progress_bar_set_fraction (self->bar, download.copy_size ? (double) download.copied / download.copy_size : 0);
-        adw_action_row_set_subtitle (self->progress_row, amount);
+        show_progress (self, title, download.copy_size ? (double) download.copied / download.copy_size : 0, amount);
         return G_SOURCE_CONTINUE;
     }
     all = g_format_size (m->size);
@@ -1085,8 +1489,6 @@ poll_download (gpointer data)
     }
     have = g_format_size (done);
     amount = g_strdup_printf (P_("%s of %s"), have, all);
-    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->progress_row), title);
-    gtk_progress_bar_set_fraction (self->bar, (double) done / m->size);
     if (!download.checking && done < m->size && now - download.rate_since >= RATE_AFTER_US
         && done > download.rate_start) {
         double rate = (done - download.rate_start) / ((now - download.rate_since) / (double) G_USEC_PER_SEC);
@@ -1101,9 +1503,9 @@ poll_download (gpointer data)
             eta = g_strdup_printf (NP_("about %u minute left", "about %u minutes left", (left + 30) / 60),
                                    (left + 30) / 60);
         text = g_strdup_printf (P_("%s · %s/s · %s"), amount, speed, eta);
-        adw_action_row_set_subtitle (self->progress_row, text);
+        show_progress (self, title, (double) done / m->size, text);
     } else {
-        adw_action_row_set_subtitle (self->progress_row, amount);
+        show_progress (self, title, (double) done / m->size, amount);
     }
     return G_SOURCE_CONTINUE;
 }
@@ -1173,7 +1575,7 @@ check_done_cb (GObject *source, GAsyncResult *result, gpointer user_data)
         return;
     }
     /* Chosen, and the assistant, if on, starts with it */
-    choose_file (path);
+    choose_file (download.task, path);
     download_finished (NULL, NULL);
 }
 
@@ -1220,7 +1622,7 @@ die_with_parent (gpointer data)
 
 /* curl, https only (also after a redirect), on from what is there in <file>.part */
 static void
-start_download (CcAiPanel *self, const Model *m)
+start_download (CcAiPanel *self, TaskId task, const Model *m)
 {
     g_autoptr(GSubprocessLauncher) launcher = NULL;
     g_autoptr(GError) error = NULL;
@@ -1229,6 +1631,7 @@ start_download (CcAiPanel *self, const Model *m)
     if (download.cancellable == NULL)
         download.cancellable = g_cancellable_new ();
     download.model = m;
+    download.task = task;
     download.checking = FALSE;
     download.rate_since = g_get_monotonic_time ();
     download.rate_start = file_size (part);
@@ -1270,7 +1673,7 @@ download_response_cb (AdwAlertDialog *alert, const char *response, CcAiPanel *se
     const Model *m = g_object_get_data (G_OBJECT (alert), "plinius-model");
 
     if (g_strcmp0 (response, "download") == 0 && !busy ())
-        start_download (self, m);
+        start_download (self, task_of (alert), m);
 }
 
 /* Free bytes where the models go; unknown counts as enough */
@@ -1318,7 +1721,7 @@ enough_storage (CcAiPanel *self, const char *name, guint64 need)
 
 /* The size and where it comes from, then the download; or why it does not fit */
 static void
-ask_download (CcAiPanel *self, const Model *m)
+ask_download (CcAiPanel *self, TaskId task, const Model *m)
 {
     g_autofree char *part = part_path (m);
     guint64 need = m->size - MIN (file_size (part), m->size);
@@ -1338,6 +1741,7 @@ ask_download (CcAiPanel *self, const Model *m)
                                     NULL);
     adw_alert_dialog_set_response_appearance (ADW_ALERT_DIALOG (alert), "download", ADW_RESPONSE_SUGGESTED);
     adw_alert_dialog_set_close_response (ADW_ALERT_DIALOG (alert), "cancel");
+    set_task (alert, task);
     g_object_set_data (G_OBJECT (alert), "plinius-model", (gpointer) m);
     g_signal_connect_object (alert, "response", G_CALLBACK (download_response_cb), self, 0);
     adw_dialog_present (alert, GTK_WIDGET (self));
@@ -1358,13 +1762,13 @@ is_gguf (const char *path)
            n == sizeof magic && memcmp (magic, "GGUF", sizeof magic) == 0;
 }
 
-/* The file is in the models folder: chosen, and the assistant, if on, starts with it */
+/* The file is in the models folder: chosen for the task */
 static void
-added (const char *path)
+added (TaskId task, const char *path)
 {
     CcAiPanel *self = download.panel;
 
-    choose_file (path);
+    choose_file (task, path);
     if (self) {
         sync_panel (self);
         rebuild_models (self);
@@ -1400,13 +1804,23 @@ copy_done_cb (GObject *source, GAsyncResult *result, gpointer user_data)
         return;
     }
     download_finished (NULL, NULL);
-    added (path);
+    added (download.task, path);
+}
+
+/* The names in the models folder that are a task's: its link, and what is kept in place of one */
+static gboolean
+is_own_name (const char *name)
+{
+    for (guint i = 0; i < N_TASKS; i++)
+        if (g_str_equal (name, tasks[i].keep))
+            return TRUE;
+    return is_link (name);
 }
 
 /* Into the models folder: as a second name of the same file where it can (the same file system,
  * at once and without more storage), copied otherwise, as <file>.part first */
 static void
-add_file (CcAiPanel *self, const char *path)
+add_file (CcAiPanel *self, TaskId task, const char *path)
 {
     g_autofree char *dir = models_dir ();
     g_autofree char *base = g_path_get_basename (path);
@@ -1416,7 +1830,7 @@ add_file (CcAiPanel *self, const char *path)
     g_autoptr(GFile) to = NULL;
     GStatBuf a, b;
 
-    if (!is_gguf (path)) {
+    if (!is_gguf (path) || !is_text_model (path)) {
         tell (self, P_("Model Not Added"), P_("The file is no language model in the GGUF format."));
         return;
     }
@@ -1431,18 +1845,18 @@ add_file (CcAiPanel *self, const char *path)
     if (g_stat (dest, &a) == 0) {
         /* The file itself, already there: only chosen */
         if (g_stat (path, &b) == 0 && a.st_dev == b.st_dev && a.st_ino == b.st_ino) {
-            added (dest);
+            added (task, dest);
             return;
         }
         tell (self, P_("Model Not Added"), P_("A model file of this name is there already."));
         return;
     }
-    if (g_str_equal (base, "assistant.gguf") || g_str_equal (base, "assistant-own.gguf") || in_catalog (base)) {
+    if (is_own_name (base) || in_catalog (base)) {
         tell (self, P_("Model Not Added"), P_("A model file of this name is there already."));
         return;
     }
     if (link (path, dest) == 0) {
-        added (dest);
+        added (task, dest);
         return;
     }
     if (!enough_storage (self, base, file_size (path)))
@@ -1451,6 +1865,7 @@ add_file (CcAiPanel *self, const char *path)
     part = g_strconcat (dest, ".part", NULL);
     if (download.cancellable == NULL)
         download.cancellable = g_cancellable_new ();
+    download.task = task;
     download.copy_name = model_name (dest);
     download.copy_to = g_strdup (part);
     download.copy_size = file_size (path);
@@ -1473,12 +1888,12 @@ on_add_chosen (GObject *source, GAsyncResult *result, gpointer user_data)
 
     /* Cancelled, or no local file */
     if (path && !busy ())
-        add_file (self, path);
+        add_file (self, task_of (source), path);
 }
 
 /* A file dialog for .gguf files, starting in the home folder */
 static void
-on_add_clicked (CcAiPanel *self)
+on_add_clicked (GtkButton *button, CcAiPanel *self)
 {
     g_autoptr(GtkFileDialog) dialog = gtk_file_dialog_new ();
     g_autoptr(GtkFileFilter) filter = gtk_file_filter_new ();
@@ -1492,6 +1907,7 @@ on_add_clicked (CcAiPanel *self)
     gtk_file_dialog_set_filters (dialog, G_LIST_MODEL (filters));
     gtk_file_dialog_set_title (dialog, P_("Add Language Model"));
     gtk_file_dialog_set_initial_folder (dialog, home);
+    set_task (dialog, task_of (button));
     gtk_file_dialog_open (dialog, GTK_IS_WINDOW (root) ? GTK_WINDOW (root) : NULL, NULL, on_add_chosen,
                           g_object_ref (self));
 }
@@ -1613,54 +2029,95 @@ subpage (CcAiPanel *self, const char *title, const char *tag, GtkWidget *content
 }
 
 static void
-on_model_row_activated (CcAiPanel *self)
+on_task_row_activated (AdwActionRow *row, CcAiPanel *self)
 {
-    rebuild_models (self);
-    cc_panel_push_subpage (CC_PANEL (self), self->model_page);
+    TaskId task = task_of (row);
+
+    rebuild_task (self, task);
+    cc_panel_push_subpage (CC_PANEL (self), self->tasks[task].page);
 }
 
-/* The assistant on and off, the download's progress, then the models: only while it is on */
+/* The task's row in the panel, and its page: on_row, the task on and off, the download's progress,
+ * then the models */
 static void
-build_model_page (CcAiPanel *self)
+build_task (CcAiPanel *self, TaskId task, AdwPreferencesGroup *group, AdwSwitchRow *on_row)
 {
+    TaskPage *t = &self->tasks[task];
     GtkWidget *page = adw_preferences_page_new ();
-    GtkWidget *assistant_group = adw_preferences_group_new ();
+    GtkWidget *on_group = adw_preferences_group_new ();
     GtkWidget *progress = adw_preferences_group_new ();
     GtkWidget *bar = gtk_progress_bar_new ();
     GtkWidget *stop = gtk_button_new_with_mnemonic (P_("_Cancel"));
 
-    self->assistant_row = switch_row (P_("Voice Assistant"), NULL);
-    g_signal_connect_swapped (self->assistant_row, "notify::active", G_CALLBACK (on_assistant_changed), self);
-    adw_preferences_group_add (ADW_PREFERENCES_GROUP (assistant_group), GTK_WIDGET (self->assistant_row));
-    adw_preferences_page_add (ADW_PREFERENCES_PAGE (page), ADW_PREFERENCES_GROUP (assistant_group));
+    t->row = page_row (P_(tasks[task].title));
+    adw_action_row_add_prefix (t->row, gtk_image_new_from_icon_name (tasks[task].icon));
+    set_task (t->row, task);
+    g_signal_connect (t->row, "activated", G_CALLBACK (on_task_row_activated), self);
+    adw_preferences_group_add (group, GTK_WIDGET (t->row));
 
-    self->progress_row = ADW_ACTION_ROW (adw_action_row_new ());
-    self->bar = GTK_PROGRESS_BAR (bar);
+    t->on_row = on_row;
+    adw_preferences_group_add (ADW_PREFERENCES_GROUP (on_group), GTK_WIDGET (on_row));
+    adw_preferences_page_add (ADW_PREFERENCES_PAGE (page), ADW_PREFERENCES_GROUP (on_group));
+
+    t->progress_row = ADW_ACTION_ROW (adw_action_row_new ());
+    t->bar = GTK_PROGRESS_BAR (bar);
     gtk_widget_set_valign (bar, GTK_ALIGN_CENTER);
     gtk_widget_set_size_request (bar, 96, -1);
-    adw_action_row_add_suffix (self->progress_row, bar);
+    adw_action_row_add_suffix (t->progress_row, bar);
     gtk_widget_set_valign (stop, GTK_ALIGN_CENTER);
     g_signal_connect_swapped (stop, "clicked", G_CALLBACK (on_stop_clicked), self);
-    adw_action_row_add_suffix (self->progress_row, stop);
-    gtk_widget_set_visible (GTK_WIDGET (self->progress_row), FALSE);
-    adw_preferences_group_add (ADW_PREFERENCES_GROUP (progress), GTK_WIDGET (self->progress_row));
+    adw_action_row_add_suffix (t->progress_row, stop);
+    gtk_widget_set_visible (GTK_WIDGET (t->progress_row), FALSE);
+    adw_preferences_group_add (ADW_PREFERENCES_GROUP (progress), GTK_WIDGET (t->progress_row));
     adw_preferences_page_add (ADW_PREFERENCES_PAGE (page), ADW_PREFERENCES_GROUP (progress));
 
-    self->models_group = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());
-    adw_preferences_group_set_description (self->models_group,
-                                           P_("The assistant thinks with the model chosen here. The models are "
-                                              "downloaded from Hugging Face and then work on the phone only."));
-    adw_preferences_page_add (ADW_PREFERENCES_PAGE (page), self->models_group);
-    self->model_rows = g_ptr_array_new ();
-    self->suffixes = gtk_size_group_new (GTK_SIZE_GROUP_HORIZONTAL);
+    t->models_group = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());
+    adw_preferences_group_set_description (t->models_group, P_(tasks[task].description));
+    adw_preferences_page_add (ADW_PREFERENCES_PAGE (page), t->models_group);
+    t->model_rows = g_ptr_array_new ();
+    t->suffixes = gtk_size_group_new (GTK_SIZE_GROUP_HORIZONTAL);
 
     /* A model file of one's own, from anywhere on the phone */
-    self->add_button = gtk_button_new_from_icon_name ("list-add-symbolic");
-    gtk_widget_set_tooltip_text (self->add_button, P_("Add Language Model"));
-    g_signal_connect_swapped (self->add_button, "clicked", G_CALLBACK (on_add_clicked), self);
+    t->add_button = gtk_button_new_from_icon_name ("list-add-symbolic");
+    gtk_widget_set_tooltip_text (t->add_button, P_("Add Language Model"));
+    set_task (t->add_button, task);
+    g_signal_connect (t->add_button, "clicked", G_CALLBACK (on_add_clicked), self);
 
-    self->model_page = subpage (self, P_("Language Model"), "ai-language-model", page, self->add_button);
-    rebuild_models (self);
+    t->page = subpage (self, P_(tasks[task].title), tasks[task].tag, page, t->add_button);
+}
+
+/* Spoken corrections, the part of dictation that asks a language model, are there */
+static gboolean
+has_dictation (void)
+{
+    GSettingsSchemaSource *source = g_settings_schema_source_get_default ();
+    g_autoptr(GSettingsSchema) schema = source ? g_settings_schema_source_lookup (source, DICTATE_SCHEMA, TRUE) : NULL;
+
+    return schema && g_settings_schema_has_key (schema, "apply-corrections");
+}
+
+static void
+on_data_row_activated (CcAiPanel *self)
+{
+    cc_panel_push_subpage (CC_PANEL (self), self->data_page);
+}
+
+/* What the assistant may read and use: one switch per area, read by it at every press */
+static void
+build_data_page (CcAiPanel *self)
+{
+    GtkWidget *page = adw_preferences_page_new ();
+    GtkWidget *group = adw_preferences_group_new ();
+
+    adw_preferences_group_set_description (ADW_PREFERENCES_GROUP (group),
+                                           P_("The assistant reads and uses only what is switched on here."));
+    for (guint i = 0; i < G_N_ELEMENTS (areas); i++) {
+        self->area_rows[i] = switch_row (P_(areas[i].title), P_(areas[i].subtitle));
+        adw_action_row_add_prefix (ADW_ACTION_ROW (self->area_rows[i]), gtk_image_new_from_icon_name (areas[i].icon));
+        adw_preferences_group_add (ADW_PREFERENCES_GROUP (group), GTK_WIDGET (self->area_rows[i]));
+    }
+    adw_preferences_page_add (ADW_PREFERENCES_PAGE (page), ADW_PREFERENCES_GROUP (group));
+    self->data_page = subpage (self, P_("Access to Your Data"), "ai-data-access", page, NULL);
 }
 
 static void
@@ -1672,10 +2129,15 @@ cc_ai_panel_dispose (GObject *object)
     if (download.panel == self)
         g_clear_weak_pointer (&download.panel);
     g_clear_handle_id (&self->poll_id, g_source_remove);
-    g_clear_pointer (&self->model_rows, g_ptr_array_unref);
-    g_clear_pointer (&self->entries, g_ptr_array_unref);
-    g_clear_object (&self->suffixes);
+    g_clear_handle_id (&self->changed_id, g_source_remove);
+    g_clear_pointer (&self->monitors, g_ptr_array_unref);
+    for (guint i = 0; i < N_TASKS; i++) {
+        g_clear_pointer (&self->tasks[i].model_rows, g_ptr_array_unref);
+        g_clear_pointer (&self->tasks[i].entries, g_ptr_array_unref);
+        g_clear_object (&self->tasks[i].suffixes);
+    }
     g_clear_object (&self->settings);
+    g_clear_object (&self->dictate);
 
     G_OBJECT_CLASS (cc_ai_panel_parent_class)->dispose (object);
 }
@@ -1693,12 +2155,12 @@ cc_ai_panel_init (CcAiPanel *self)
     GtkWidget *page = adw_preferences_page_new ();
     GtkWidget *assistant_group = adw_preferences_group_new ();
     GtkWidget *talk_group = adw_preferences_group_new ();
-    GtkWidget *data_group = adw_preferences_group_new ();
     GtkWidget *online_group = adw_preferences_group_new ();
     const char *address_labels[] = { P_("Automatic"), P_("Formal"), P_("Informal"), NULL };
     /* Each language in its own words, as language choosers show them */
     const char *language_labels[] = { P_("Automatic"), "Deutsch", "English", "Français", "Español", NULL };
     const char *read_labels[] = { P_("Off"), P_("Only with a Headset"), P_("Always"), NULL };
+    AdwSwitchRow *on_row;
 
     adw_navigation_page_set_title (ADW_NAVIGATION_PAGE (self), P_("Assistant"));
     adw_toolbar_view_add_top_bar (ADW_TOOLBAR_VIEW (toolbar), adw_header_bar_new ());
@@ -1706,17 +2168,35 @@ cc_ai_panel_init (CcAiPanel *self)
     adw_navigation_page_set_child (ADW_NAVIGATION_PAGE (self), toolbar);
 
     self->settings = g_settings_new (AI_SCHEMA);
+    self->has_button = cc_plinius_device_has_assistant_button ();
 
     /* The assistant button first, as a page of this panel (cc-plinius-hubs.c) */
     cc_plinius_hub_add_rows (CC_PANEL (self), ADW_PREFERENCES_PAGE (page), "ai");
 
-    /* The assistant and its model: switched on and off on the model's page */
-    self->model_row = page_row (P_("Language Model"));
-    adw_action_row_add_prefix (self->model_row, gtk_image_new_from_icon_name ("plinius-ai-symbolic"));
-    g_signal_connect_swapped (self->model_row, "activated", G_CALLBACK (on_model_row_activated), self);
-    adw_preferences_group_add (ADW_PREFERENCES_GROUP (assistant_group), GTK_WIDGET (self->model_row));
+    /* The tasks, each with its model; the assistant is switched on and off on its page */
+    adw_preferences_group_set_title (ADW_PREFERENCES_GROUP (assistant_group), P_("AI Models"));
+    on_row = switch_row (P_("Voice Assistant"), NULL);
+    g_signal_connect_swapped (on_row, "notify::active", G_CALLBACK (on_assistant_changed), self);
+    build_task (self, TASK_ASSISTANT, ADW_PREFERENCES_GROUP (assistant_group), on_row);
+    if (has_dictation ()) {
+        self->dictate = g_settings_new (DICTATE_SCHEMA);
+        on_row = switch_row (P_("Apply Spoken Corrections"), NULL);
+        g_signal_connect_swapped (on_row, "notify::active", G_CALLBACK (on_corrections_changed), self);
+        build_task (self, TASK_DICTATION, ADW_PREFERENCES_GROUP (assistant_group), on_row);
+        g_signal_connect_object (self->dictate, "changed", G_CALLBACK (sync_panel), self, G_CONNECT_SWAPPED);
+    }
+    /* Last in the same list: what the assistant may know, on a page of its own */
+    self->data_row = page_row (P_("Access to Your Data"));
+    adw_action_row_add_prefix (self->data_row, gtk_image_new_from_icon_name ("preferences-system-privacy-symbolic"));
+    g_signal_connect_swapped (self->data_row, "activated", G_CALLBACK (on_data_row_activated), self);
+    adw_preferences_group_add (ADW_PREFERENCES_GROUP (assistant_group), GTK_WIDGET (self->data_row));
+    build_data_page (self);
     adw_preferences_page_add (ADW_PREFERENCES_PAGE (page), ADW_PREFERENCES_GROUP (assistant_group));
-    build_model_page (self);
+    for (guint i = 0; i < N_TASKS; i++)
+        replace_missing_model (i);
+    rebuild_models (self);
+    self->monitors = g_ptr_array_new_with_free_func (g_object_unref);
+    watch_folders (self);
     /* A download started in a panel before goes on here */
     g_set_weak_pointer (&download.panel, self);
     show_download (self);
@@ -1744,15 +2224,6 @@ cc_ai_panel_init (CcAiPanel *self)
     g_settings_bind (self->settings, "lock-screen", self->lock_row, "active", G_SETTINGS_BIND_DEFAULT);
     adw_preferences_group_add (ADW_PREFERENCES_GROUP (talk_group), GTK_WIDGET (self->lock_row));
     adw_preferences_page_add (ADW_PREFERENCES_PAGE (page), ADW_PREFERENCES_GROUP (talk_group));
-
-    /* What it may read and use: read by the assistant at every press */
-    adw_preferences_group_set_title (ADW_PREFERENCES_GROUP (data_group), P_("Access to Your Data"));
-    for (guint i = 0; i < G_N_ELEMENTS (areas); i++) {
-        self->area_rows[i] = switch_row (P_(areas[i].title), P_(areas[i].subtitle));
-        adw_action_row_add_prefix (ADW_ACTION_ROW (self->area_rows[i]), gtk_image_new_from_icon_name (areas[i].icon));
-        adw_preferences_group_add (ADW_PREFERENCES_GROUP (data_group), GTK_WIDGET (self->area_rows[i]));
-    }
-    adw_preferences_page_add (ADW_PREFERENCES_PAGE (page), ADW_PREFERENCES_GROUP (data_group));
 
     /* What may leave the phone: nothing unless switched on here */
     adw_preferences_group_set_title (ADW_PREFERENCES_GROUP (online_group), P_("Online Sources"));

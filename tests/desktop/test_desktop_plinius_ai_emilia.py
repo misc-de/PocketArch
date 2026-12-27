@@ -37,6 +37,9 @@ def ai(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     mod = load_gui(SCRIPT, "plinius_ai_assistant", fakes=EVOLUTION, Gio=Proxy(Gio, bus_get_sync=lambda *a: Stub()))
     mod.first_weekday = lambda: 0  # weeks from Monday, whatever this computer's formats
+    # Everything allowed: what is closed has its own tests (test_desktop_plinius_ai_access.py)
+    mod.ACCESS = set(mod.AREAS)
+    mod.PREFS["data-access"] = list(mod.AREAS)
     mod.MEMO_STATE.update(on=False)
     return mod
 

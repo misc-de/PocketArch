@@ -1,9 +1,11 @@
 # The Assistant Button panel (cc-assistant-panel.c): listed only when plinius-assist's schema
-# org.plinius.assistant-button is installed (the shell model's visibility), its page titled
+# org.plinius.assistant-button is installed and the phone has such a button (the shell model's
+# visibility; the phone's input devices are the test's), its page titled
 # "Assistant Button" with a header bar and the actions of cc-plinius-buttons.c (compiled along).
 
 import pytest
 
+from fake_input import ASSISTANT_KEYS, KEYS, input_device, replace_input_class
 from fake_schemas import schemas_without
 from gcc_harness import build_panel, call, dump, gcc_session, gcc_world, select, settle  # noqa: F401
 
@@ -40,17 +42,21 @@ SCHEMA = "org.plinius.assistant-button"
 @pytest.fixture(scope="module")
 def program(gcc_session, tmp_path_factory):
     return build_panel(gcc_session, tmp_path_factory.mktemp("assistant"), "assistant",
-                       ["cc-assistant-panel.c", "cc-plinius-buttons.c"], GLUE)
+                       ["cc-assistant-panel.c", "cc-plinius-buttons.c", "cc-plinius-device.c"], GLUE,
+                       replacements=replace_input_class("TEST_INPUT_CLASS"))
 
 
 def without_schema(world, tmp_path):
     world.extra_env["GSETTINGS_SCHEMA_DIR"] = str(schemas_without(world.session, tmp_path / "s", SCHEMA))
 
 
-@pytest.mark.parametrize("installed, visibility", [(True, "visible"), (False, "hidden")])
-def test_listed_only_with_plinius_assist(program, gcc_world, tmp_path, installed, visibility):
+@pytest.mark.parametrize("installed, keys, visibility", [(True, ASSISTANT_KEYS, "visible"), (True, KEYS, "hidden"),
+                                                         (False, ASSISTANT_KEYS, "hidden")])
+def test_listed_only_with_plinius_assist_and_a_button(program, gcc_world, tmp_path, installed, keys, visibility):
     if not installed:
         without_schema(gcc_world, tmp_path)
+    input_device(tmp_path / "input", "input0", keys)
+    gcc_world.extra_env["TEST_INPUT_CLASS"] = str(tmp_path / "input")
     r = gcc_world.run(program, [call("static_init")])
     assert r.visibility == {"assistant": visibility}
 

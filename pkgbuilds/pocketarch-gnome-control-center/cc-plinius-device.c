@@ -6,6 +6,8 @@
  * base scale of the built-in panel); without that file Settings behaves as upstream.
  * The notch setting belongs to pocketarch-phosh (schema org.plinius.display), which moves the
  * top bar icons around the camera cutout; "Automatic" uses the panel data of the device.
+ * Whether the phone has an assistant button comes from the kernel: the key KEY_ASSISTANT on one of
+ * the phone's own input devices.
  * Our own strings use the gettext domain plinius-control-center (not GNOME's po/).
  *
  * SPDX-License-Identifier: MIT
@@ -16,6 +18,8 @@
 
 #include "cc-plinius-device.h"
 
+#include <linux/input-event-codes.h>
+#include <linux/input.h>
 #include <math.h>
 
 #define PLINIUS_DOMAIN "plinius-control-center"
@@ -23,6 +27,7 @@
 
 #define DEVICE_CONF "/usr/share/plinius/device.conf"
 #define DEVICE_TREE "/proc/device-tree"
+#define INPUT_CLASS "/sys/class/input"
 
 #define NOTCH_SCHEMA "org.plinius.display"
 #define NOTCH_KEY "notch"
@@ -64,6 +69,41 @@ cc_plinius_device_get_processor (void)
         return NULL;
 
     return g_key_file_get_string (conf, "Device", "Processor", NULL);
+}
+
+/* Whether bit is set in a bitmap as sysfs writes it: hexadecimal words, the highest first */
+static gboolean
+has_bit (const char *bitmap, guint bit)
+{
+    g_auto(GStrv) words = g_strsplit (bitmap, " ", -1);
+    guint n = g_strv_length (words);
+    guint word = bit / 64;
+
+    return word < n && (g_ascii_strtoull (words[n - 1 - word], NULL, 16) >> (bit % 64)) & 1;
+}
+
+/* Whether the phone itself has an assistant button. A keyboard or headset that has such a key, on
+ * USB or Bluetooth, does not count: plinius-assist reads the phone's own keys only. */
+gboolean
+cc_plinius_device_has_assistant_button (void)
+{
+    g_autoptr(GDir) dir = g_dir_open (INPUT_CLASS, 0, NULL);
+    const char *name;
+
+    while (dir && (name = g_dir_read_name (dir))) {
+        g_autofree char *bus_file = g_build_filename (INPUT_CLASS, name, "id", "bustype", NULL);
+        g_autofree char *keys_file = g_build_filename (INPUT_CLASS, name, "capabilities", "key", NULL);
+        g_autofree char *bus = NULL;
+        g_autofree char *keys = NULL;
+        guint64 bustype;
+
+        if (!g_file_get_contents (bus_file, &bus, NULL, NULL) || !g_file_get_contents (keys_file, &keys, NULL, NULL))
+            continue;
+        bustype = g_ascii_strtoull (bus, NULL, 16);
+        if (bustype != BUS_USB && bustype != BUS_BLUETOOTH && has_bit (keys, KEY_ASSISTANT))
+            return TRUE;
+    }
+    return FALSE;
 }
 
 static guint

@@ -3,7 +3,7 @@
 
 pkgname=pocketarch-gnome-control-center
 pkgver=51.2.1
-pkgrel=84
+pkgrel=85
 pkgdesc="GNOME Settings with the Plinius settings built in"
 url="https://apps.gnome.org/Settings/"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
@@ -16,7 +16,7 @@ arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # cc-streaming-panel.*, cc-usb-panel.*, cc-plinius-osk-style.*, cc-plinius-ssh.*,
 # cc-desktop-vnc-panel.*, cc-plinius-text-focus.*, cc-plinius-swap.*, cc-plinius-hubs.*,
 # cc-plinius-hub-panels.c, cc-lock-panel.*, cc-security-panel.c, cc-plinius-software.*,
-# cc-plinius-hidden-wifi.*, cc-plinius-battery-usage.*, cc-plinius-dnsfilter.*,
+# cc-plinius-hidden-wifi.*, cc-plinius-battery-usage.*, cc-plinius-power-options.*, cc-plinius-dnsfilter.*,
 # cc-plinius-webapps.*, cc-plinius-widevine.*, cc-plinius-appearance.*, cc-plinius-bgcolor.*,
 # cc-plinius-connections.*, cc-plinius-file-sharing.*,
 # cc-plinius-bt-contacts.*, cc-plinius-auracast.*, cc-feedback-panel.*, cc-plinius-appaccess.*, cc-plinius-selftest.*,
@@ -53,6 +53,7 @@ optdepends=(
 	'networkmanager: network settings'
 	'openssh: remote login'
 	'power-profiles-daemon: power profiles'
+	'pocketarch-powerhint>=0.3: Power Options on the Battery page (power modes, what the power saver switches off)'
 	'rygel: media sharing'
 	'system-config-printer: printer settings'
 	'lpac>=2.3.0.r122.2b8cfbc-2: eSIM management in Mobile Network (with ofono-sailfish; -2 brings the helpers plinius-esim-read and plinius-esim-manage, which Settings runs through pkexec)'
@@ -184,6 +185,7 @@ source=(
 	cc-esim-dialog.c cc-esim-dialog.h cc-esim-dialog.blp
 	cc-pattern-dialog.c cc-pattern-dialog.h
 	cc-plinius-battery.c cc-plinius-battery.h cc-plinius-battery-usage.c cc-plinius-battery-usage.h
+	cc-plinius-power-options.c cc-plinius-power-options.h
 	cc-plinius-crypt.c cc-plinius-crypt.h
 	cc-plinius-dialog-pages.c
 	cc-plinius-accent.c cc-plinius-accent.h
@@ -325,6 +327,7 @@ source=(
 	0131-Encrypted-calls-a-scanned-key-opens-Add-Phone.patch pocketarch-key-handler.desktop
 	0132-wwan-Mobile-data-through-one-SIM-at-a-time.patch
 	0133-wwan-Each-SIM-card-in-the-top-bar-or-not.patch
+	0134-power-Power-Options-as-a-page.patch
 )
 sha256sums=('SKIP'
 	'SKIP'
@@ -402,13 +405,13 @@ sha256sums=('SKIP'
 	'43925257f8c52e069c5a5acea79bb2683d8d62209e958b6615ca39087e3446e6'
 	'529ac2c897013caccd643ac03547c0f9aaadc00afa8134e3807705283c8fc5cb'
 	'7ea2323d00acfcaf8e91a692cee22304b05e4de2840402805876c42cae7f05ce'
-	'7e7d304aade6374609b4bc171e5ebbf87dff477203b32de3e265936e232d20b2'
-	'24fbf993d27afb83075e46d90361d145ebac97dda1d1937e3e259a91ba32dac4'
+	'0e107db6270183444744702bd5ff306b60330ae6e59a529685731402b6be8e3c'
+	'd2e4ad4345192d3637b062b82551e72061485634de58a8777f51c581a0559855'
 	'2173bd03e72f3a0ac1975986f716c7845593b213f3504bae422fb953a4030c3b'
 	'ccd571f320ead43c006728345ffc3c25b56c4ba84d1893d84bcebfd6f6a2d48f'
 	'c98efb5cf60d59fbbdf8cbab603a8962a00e68aecdd45a81f6da2981e78732ba'
 	'e5bdab8212c0d05a58cce2bb0986f522079ebdbd68da5330d0077012f524e52b'
-	'66b1dea995a9385d6a485024e51faa673bceff9550c2e6965ca88157fd42075a'
+	'06fc4857313847ec209add58748e0a3856ffbaf1ca68e8c835fa4ce13f7f888e'
 	'dafe6fb695d2a390c0404bdb62450868190ccec0675e5d85b77aaf03bfb7ddc9'
 	'b7b14f183641709ca546509e07eccf285b5b86028372183e1fd7c8104c4a4580'
 	'b9a89f5f7e57fe521945c5def3521e6f9e890cae9af598b757edbd9ef321b227'
@@ -424,6 +427,8 @@ sha256sums=('SKIP'
 	'dd4191def6b9cf926a7fdbd155e002829159346d4e1274f2c475869d0ab3b09a'
 	'cdfb6d53a2e878b6df29c15449bb67045af639a22f0fc03b7a851ad5f3311079'
 	'94837da0b777f3ab57585fbbfcd5568868a6a95f117912a62c0966a34a19bc1a'
+	'669ae9392cdf583f1ea0f7037ec290cd701e5994faaec882a50f308048bb9888'
+	'bf44e59dd61004cfa19e43d673cdd8a22dcebbdf093747116ad6aaabcfea4b08'
 	'd2e716745d1b4269b2d8a34a00e5db47110248400e8a02e4400bd9abaa661a25'
 	'31ab9d8ad60da58dc15a168d1f8a1104fc84385c831eb75a5b3b94cef7b25df0'
 	'9d2550dd932ddbac1f8b457648a1a674c383152d36d5dbc7076350878a2c50e1'
@@ -441,7 +446,7 @@ sha256sums=('SKIP'
 	'f2d421855df25b400de79e6bb20222df05435ae494ae1f68e131fda32d1585b7'
 	'b9f540104a1ff81d873e1c847cbf91e19be6e206f64142393f5e84c841750ecc'
 	'970d4fd675613d705dfab7c3adef96dcb6c0f3cffde3fefb753672b40feb6a3e'
-	'8bd2eb895cfaec6b72ead01ca49efde7fc2bc1745b78841de02c735934fb26be'
+	'f8b590d4f791239952202d4c3ea81bbdaf7b36c9830769ed8e75d8e067d32f2a'
 	'64d87e4fa07db2e03a7f451da720e9a683d84ac55de9dc8a3d646942bd3ce4a2'
 	'b3a3d8ac367200064c54987d56007a82c85640db1825f5ea45816ac0dde55e6a'
 	'c46d43e9c65c8930328e01819faf0682cae95798076a6002df4149be6e1907e4'
@@ -485,14 +490,14 @@ sha256sums=('SKIP'
 	'ba916bba4c8ad3a428904544d162a979f31f2f3a4582b1c769e3d59aeec4fa18'
 	'cf2e15228ce733f39c1a4134512a8ba3830da222d63093e52341838670009deb'
 	'122f061952866892f077395ac086969715678980fc439ee1cb8a5852a33091ce'
-	'ce204dee3bfe101ff7dfec7e3762775b3b6ed88becddc5d8cb09707414968cd8'
-	'156427453dde3de068ec0c9913dc145bb4258f6fcb3901b820dfca740d8e0093'
-	'1c7db0eb4dc0325ebe0185a0e412a5ecc26f8762c72c86b9671af723bbc8ab51'
-	'6078423e325cca228a3e85889e0522e2919bd55e9b718a5b871a4a224d2ccb6e'
-	'027428bb5138390f00953521b7f6db62a8317887b0ff18ab470ab65b238d9019'
-	'37b57624dd6672d763486a6d302fb3c0e8d63518ddfac7b09d444575c63d1d82'
-	'e8184df55a8f4230d5c57424b9f89a5d0467f46cd23d53131f8fe2723838265e'
-	'8d4a78cc0aaa67579fe5a63346e8569ace239e34c94189de5e6b31e3d2d9510e'
+	'3f4d7453d4c5556d7a707746321977d4cb2759c55a8e2b78f783e7df60c738b4'
+	'37f09d21a8634159f176618729a837c4f614be9246b5a069fa4b4dbbf61cca79'
+	'58d4fc9f4567191d8a0a90361483758e6e23b44e6c5d9e9e845dc3164fa05a9a'
+	'e4a07e50faca575018ede0ba56d05135080c3f854a2680e337a302aad930f5f7'
+	'7f98e161a8853338c706fe4c019c7c65aabb1cf79d7ad69f67c86c4a8e167c53'
+	'013bb9879bc72d8e32042adceb88fe485adac8656e7ee3c1a244872eb9a9524a'
+	'0d0b8612b3947a308d97af25db9c796bfedd7fe62e51d45d2057d358e7f3026d'
+	'8ef8773489f51c97a071ebad28661f327c9e95c735648b9ae37880971dc9cf2a'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
 	'cd363ab9e113fd69f654a4a4805dffd09dbbbcf6a08f0df78bb337305653cafa'
 	'b238880a59c73f259d9e46de6dd085459f2c4c5eed3c0d54b2590d516eafd9a8'
@@ -575,7 +580,7 @@ sha256sums=('SKIP'
 	'3dee9ebbb5d707d3fa806efaeb568e2aecb3d7a6f940b1bd8db0a9a7f324b43d'
 	'7b850465c97e38400c6965ef74a1faf1b45c1e02e9399b16e8f642579e506f5d'
 	'0c2a3059afb70cdd8d0633e5b893dcc0957b8300ac1c312dd115a0b44d57db78'
-	'0b843f2ad083fa5fdebafa63010bfa875c933fa215c2427a08ccd5a7c797f8ba'
+	'762b76e61773a169c9b04843ce1e0f8f9b70b47a50941fc58c3d0f31311d6066'
 	'af8753535db4055cf50d0520a997b90a056e3cc0d7a5a8a953de506ca2e49455'
 	'8d0ba6bcc3ec4f9270a5bb0c36cfe01b44b316eec5f2bb90ca7426162c34c7bc'
 	'ff788184ac5d5d4e06385be7fa6598993a1a9a42615304286d4265e58b0dd933'
@@ -608,9 +613,9 @@ sha256sums=('SKIP'
 	'982240197123b43bd2ac2b18f64c02bf574f73c5860111340738d918d0c1a9dd'
 	'da0a2effc28923d0b5dde93de17af3c25ea70e2466699a855cef5eef7c69bb85'
 	'4a4532334c91f59979057a8e9096b95a1142356cc98b41eefcdff9399fdb2efe'
-	'926ac173654f70c10450eb631a0075cad9ed644a42a8d70ac877ac277c228a78'
-	'a5761fea0e7efad6289ab8aeb875117ff604753408a71a31a807ba8e50de1296'
-	'b1afbf027aacab4d920128d0c2f3b7ca618b539671048735390d3337a7dca9e3'
+	'ffad4f26374207db178a5bf5fac695ba132809a8d422fba72c49954ab1d55f5d'
+	'a4b21b8f406ea66612cf2e814a4d438c0b2f9f906b84479f04a7b078da19010d'
+	'15ece23912f30243c20370544ed8ddd41489e7eac54e5c2fd392015de0b72f8c'
 	'd0d4b1211d055e397174def66dd3cda081143cbe40942dc1b5d4b439aaca7f0e'
 	'31f325f15d48f53fad46e2b2f31900909c64729d5c8d9999713a0766d57807b4'
 	'f2417266f9905245871121e410dcae026a723dc2d99321129c49f270f5f52da2'
@@ -623,7 +628,8 @@ sha256sums=('SKIP'
 	'3fe130d419b75a9efaa9241df4e93d82fc40d9a0447db45c407365780b8be891'
 	'7ff9f92ff574353a4f0eaf43b80a52b82b4b2c4cbc6e97a6e656e14cb6253e28'
 	'ce601b25c997d964ccb738c82e62140f309be72d83b09cc4ee6d88c794693a99'
-	'6ac3b021b9e3d9e6317df68d43a12022b5adea5bca343a543d5e2c2c9ddfb11f')
+	'6ac3b021b9e3d9e6317df68d43a12022b5adea5bca343a543d5e2c2c9ddfb11f'
+	'44b7d9ae05564266718e724a3f7ead32b86afda152ff0383206d89f688dfe8ac')
 
 prepare() {
 	cd gnome-control-center
@@ -1076,6 +1082,11 @@ prepare() {
 	# Mobile Network: Show in Top Bar on a SIM card's Network page; Phosh shows each card's signal
 	# but those left out (org.plinius.sim top-bar-hidden)
 	patch -Np1 -i "$srcdir/0133-wwan-Each-SIM-card-in-the-top-bar-or-not.patch"
+	# Battery: the power modes on a page of their own, Power Options, with what the power saver
+	# switches off (pocketarch-power-saver in pocketarch-powerhint does it) and links to the other
+	# settings that affect power
+	cp "$srcdir"/cc-plinius-power-options.{c,h} panels/power/
+	patch -Np1 -i "$srcdir/0134-power-Power-Options-as-a-page.patch"
 	sed -i 's/^Icon=org\.gnome\.Settings-wellbeing-symbolic$/Icon=org.gnome.Settings-screen-time-symbolic/' \
 		panels/wellbeing/gnome-wellbeing-panel.desktop.in
 	grep -qx 'Icon=org.gnome.Settings-screen-time-symbolic' panels/wellbeing/gnome-wellbeing-panel.desktop.in

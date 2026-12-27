@@ -560,7 +560,8 @@ def test_link_silence(dictate, zeros, sounds, skip, connecting):
 class FakeLlm:
     """llama-server on a Unix socket: reads one request per connection (headers and the body of
     Content-Length), keeps its JSON, answers with `reply` (the content), `raw` (the whole HTTP
-    answer) or nothing for `delay` seconds."""
+    answer) or nothing for `delay` seconds. GET /health is refused `loading` times (reading the
+    model), then answered; `health` counts them."""
 
     def __init__(self, path):
         self.path = str(path)
@@ -568,6 +569,7 @@ class FakeLlm:
         self.reply = None
         self.raw = None
         self.delay = 0
+        self.loading = self.health = 0
         self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.sock.bind(self.path)
         self.sock.listen(8)
@@ -588,6 +590,11 @@ class FakeLlm:
                         break
                     data += chunk
                 head, _, body = data.partition(b"\r\n\r\n")
+                if head.startswith(b"GET /health "):
+                    self.health += 1
+                    status = b"200 OK" if self.health > self.loading else b"503 Service Unavailable"
+                    conn.sendall(b"HTTP/1.1 " + status + b"\r\nContent-Length: 2\r\n\r\n{}")
+                    continue
                 length = int(next(line.split(b":")[1] for line in head.split(b"\r\n")
                                   if line.lower().startswith(b"content-length")))
                 while len(body) < length:
@@ -766,6 +773,8 @@ SERVICE = r"""
 
 static gint64 fake_now;
 #define g_get_monotonic_time() (fake_now)
+/* The language model's answer, and dictation's own server, are awaited this long in the tests */
+#define LLM_TIMEOUT_S 2
 /* The wait for a headset's voice link, short for the tests */
 #define HEADSET_WAIT_S 1
 
@@ -953,6 +962,10 @@ static void command(const char *a)
 			fake_pidfd = syscall(SYS_pidfd_open, child, 0);
 			waitpid(child, NULL, 0);
 		}
+	} else if (!strcmp(w[0], "reply")) {
+		/* reply:<method and first argument>|<answer as GVariant text, or !error> */
+		g_auto(GStrv) o = g_strsplit(w[1], "|", 2);
+		sg_reply(o[0], o[1]);
 	} else if (!strcmp(w[0], "vanish")) {
 		sg_vanish(w[1]);
 	} else if (!strcmp(w[0], "state")) {
@@ -1107,7 +1120,7 @@ def service(service_built):
     import shutil
     import sys
     d, exe = service_built
-    for sub in ("data", "config", "proc", "run"):
+    for sub in ("data", "config", "proc", "run", "home"):
         shutil.rmtree(d / sub, ignore_errors=True)
     # The callers: process 100 is the keyboard
     proc(d, 100, KEYBOARD)
@@ -1132,7 +1145,7 @@ def service(service_built):
                    XDG_DATA_DIRS=str(d / "no-schemas"), GSETTINGS_BACKEND="keyfile",
                    XDG_CONFIG_HOME=str(d / "config"), FAKE_PW_LOG=str(d / "pw.log"),
                    FAKE_PW_SAMPLES=str(samples), FAKE_PW_MODE=mode, FAKE_PW_ZEROS=str(zeros),
-                   FAKE_PW_NO_LINK="1" if no_link else "", XDG_RUNTIME_DIR=str(d / "run"))
+                   FAKE_PW_NO_LINK="1" if no_link else "", XDG_RUNTIME_DIR=str(d / "run"), HOME=str(d / "home"))
         return run(exe, *args, env=env, **kw)
     return d, binary
 
@@ -1294,6 +1307,105 @@ def test_service_corrections_without_the_language_model(service):
     r = binary("start", "segment:17", "Start::1.42", "wait-read:600", "wait-jobs", "Stop::1.42", "wait-jobs",
                samples=600, settings="enabled=true\napply-corrections=true")
     assert signals(r.stdout, "Text") == ["('Bring mir zwei Gurken, nein, zwei Paprikas.',)"]
+
+
+HEARD, CORRECTED = "('Bring mir zwei Gurken, nein, zwei Paprikas.',)", "('Bring mir zwei Paprikas.',)"
+OWN = "plinius-ai-dictation.service"
+SYSTEMD_OK = [f"reply:StartUnit {OWN}|('/job/1',)", f"reply:StopUnit {OWN}|('/job/2',)"]
+
+
+def units(out):
+    """What systemd was asked: (method, unit)"""
+    return [tuple(line.split("systemd1.Manager ", 1)[1].split("', ")[0].split("('")) for line in out.splitlines()
+            if "systemd1.Manager " in line]
+
+
+@pytest.fixture
+def own_llm(service):
+    """A model chosen for dictation, and its server where plinius-ai-dictation.service puts its socket"""
+    d, binary = service
+    models = d / "home/.local/share/plinius-ai/models"
+    models.mkdir(parents=True)
+    (models / "small.gguf").write_text("GGUF")
+    (models / "dictation.gguf").symlink_to(models / "small.gguf")
+    (d / "run/plinius-ai-dictation").mkdir(parents=True)
+    fake = FakeLlm(d / "run/plinius-ai-dictation/llm.sock")
+    fake.reply = "Bring mir zwei Paprikas."
+    yield d, binary, fake, models
+    fake.close()
+
+
+def dictated(binary, *before, segments=1, settings="enabled=true\napply-corrections=true"):
+    return binary(*before, "start", *["segment:17"] * segments, "Start::1.42", "state", "wait-read:600", "wait-jobs",
+                  "Stop::1.42", "wait-jobs", samples=600, settings=settings)
+
+
+def test_dictation_with_a_model_of_its_own(own_llm):
+    d, binary, llm, _ = own_llm
+    llm.loading = 3  # still reading the model: the correction waits for it
+    r = dictated(binary, *SYSTEMD_OK)
+    assert states(r.stdout)[1]["llm"] == str(d / "run/plinius-ai-dictation/llm.sock")
+    assert signals(r.stdout, "Text") == [CORRECTED]
+    assert llm.health == 4 and len(llm.requests) == 1
+    # Started with the dictation, stopped with the service
+    assert units(r.stdout) == [("StartUnit", OWN), ("StopUnit", OWN)]
+
+
+def test_its_server_stays_off_without_spoken_corrections(own_llm):
+    d, binary, llm, _ = own_llm
+    r = dictated(binary, *SYSTEMD_OK, settings="enabled=true")
+    assert signals(r.stdout, "Text") == [HEARD]
+    assert units(r.stdout) == [] and llm.health == 0
+
+
+def test_a_server_that_never_gets_ready_is_waited_for_once(own_llm):
+    d, binary, llm, _ = own_llm
+    llm.loading = 10 ** 6
+    llm.raw = b"HTTP/1.1 503 Service Unavailable\r\n\r\n{}"
+    start = time.monotonic()
+    r = dictated(binary, *SYSTEMD_OK, segments=3)
+    assert signals(r.stdout, "Text") == [HEARD] * 3
+    assert time.monotonic() - start < 4  # LLM_TIMEOUT_S once, not three times
+    assert r.stderr.count("is not ready") == 1
+
+
+def test_a_server_that_cannot_be_started(own_llm):
+    d, binary, llm, _ = own_llm
+    llm.close()
+    (d / "run/plinius-ai-dictation/llm.sock").unlink()
+    r = binary("reply:StartUnit|!no such unit", "reply:StopUnit|!no such unit", "start", "Start::1.42", "run:100",
+               "segment:17", "wait-read:600", "wait-jobs", "Stop::1.42", "wait-jobs", samples=600,
+               settings="enabled=true\napply-corrections=true")
+    assert "Cannot start plinius-ai-dictation.service: no such unit" in r.stderr
+    assert "Cannot stop plinius-ai-dictation.service: no such unit" in r.stderr
+
+
+@pytest.mark.parametrize("assistant_runs", [True, False])
+def test_the_assistants_model_chosen_for_dictation_too(own_llm, assistant_runs):
+    """One copy in memory while the assistant runs with it; a server of its own while it does not"""
+    d, binary, llm, models = own_llm
+    (models / "assistant.gguf").symlink_to(models / "small.gguf")
+    shared = d / "run/plinius-ai-llm/llm.sock"
+    if assistant_runs:
+        shared.parent.mkdir()
+        other = FakeLlm(shared)
+        other.reply = llm.reply
+    r = dictated(binary, *SYSTEMD_OK)
+    assert signals(r.stdout, "Text") == [CORRECTED]
+    if assistant_runs:
+        assert states(r.stdout)[1]["llm"] == str(shared) and len(other.requests) == 1
+        assert units(r.stdout) == [] and llm.requests == []
+        other.close()
+    else:
+        assert len(llm.requests) == 1 and units(r.stdout) == [("StartUnit", OWN), ("StopUnit", OWN)]
+
+
+def test_a_chosen_model_that_is_gone_leaves_the_assistants(own_llm):
+    d, binary, llm, models = own_llm
+    (models / "small.gguf").unlink()
+    r = dictated(binary, *SYSTEMD_OK)
+    assert states(r.stdout)[1]["llm"] == str(d / "run/plinius-ai-llm/llm.sock")
+    assert units(r.stdout) == [] and llm.requests == []
 
 
 def pw_log(d):

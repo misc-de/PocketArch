@@ -1,11 +1,13 @@
 # Device facts and phone settings (cc-plinius-device.c): the processor name and the scale base
 # from the device package's /usr/share/plinius/device.conf, the installed RAM from the device
 # tree's memory nodes (/proc/device-tree), the virtualization row About leaves out, the scale
-# steps of the built-in panel with their labels, and the "Notch" row bound to pocketarch-phosh'
+# steps of the built-in panel with their labels, the assistant button among the phone's input
+# devices (/sys/class/input), and the "Notch" row bound to pocketarch-phosh'
 # org.plinius.display. Every path is in the program's root in tmp.
 
 import pytest
 
+from fake_input import (ASSISTANT_KEYS, BLUETOOTH, HOST, KEYS, USB, VOICE_KEYS, input_device)
 from fake_schemas import no_schemas, schemas_without
 from gcc_harness import (build_panel, call, dump, gcc_session, gcc_world, select,  # noqa: F401
                          settle)
@@ -55,6 +57,10 @@ gcc_test_call (GccTest *t, const char *name, JsonArray *args, JsonBuilder *resul
         json_builder_add_int_value (result, (gint64) cc_plinius_device_get_installed_ram ());
         return TRUE;
     }
+    if (g_str_equal (name, "assistant_button")) {
+        json_builder_add_boolean_value (result, cc_plinius_device_has_assistant_button ());
+        return TRUE;
+    }
     if (g_str_equal (name, "virt_hidden")) {
         const char *virt = json_array_get_null_element (args, 0) ? NULL : json_array_get_string_element (args, 0);
 
@@ -86,6 +92,7 @@ gcc_test_call (GccTest *t, const char *name, JsonArray *args, JsonBuilder *resul
 
 CONF = "/usr/share/plinius/device.conf"
 TREE = "/proc/device-tree"
+INPUT = "/sys/class/input"
 
 ANSUZ = """\
 [Device]
@@ -98,7 +105,7 @@ ScaleBase=1.5
 
 @pytest.fixture(scope="module")
 def program(gcc_session, tmp_path_factory):
-    reps = [(f'"{CONF}"', f'"{{root}}{CONF}"'), (f'"{TREE}"', f'"{{root}}{TREE}"')]
+    reps = [(f'"{path}"', f'"{{root}}{path}"') for path in (CONF, TREE, INPUT)]
     return build_panel(gcc_session, tmp_path_factory.mktemp("device"), "device",
                        ["cc-plinius-device.c"], GLUE,
                        replacements={"cc-plinius-device.c": reps})
@@ -371,3 +378,24 @@ def test_without_any_schema_no_notch_row(program, gcc_world, system, tmp_path):
     gcc_world.extra_env["GSETTINGS_SCHEMA_DIR"] = str(no_schemas(tmp_path / "schemas"))
     r = gcc_world.run(program, [settle(), call("has_notch")])
     assert r.value("has_notch") is False
+
+
+# ----- The assistant button -----
+
+@pytest.mark.parametrize("devices, there", [
+    ([("input0", KEYS, HOST), ("input1", ASSISTANT_KEYS, HOST)], True),
+    ([("input0", KEYS, HOST), ("input1", "0", HOST)], False),
+    # The key before it, a headset's voice command
+    ([("input0", VOICE_KEYS, HOST)], False),
+    # A keyboard's or a headset's own key is none of the phone's
+    ([("input0", ASSISTANT_KEYS, USB), ("input1", ASSISTANT_KEYS, BLUETOOTH)], False),
+    # Devices gone while they are looked at, one without its keys and one without its bus
+    ([("input0", None, HOST), ("input1", ASSISTANT_KEYS, None)], False),
+    ([], False),
+])
+def test_the_assistant_button_of_the_phone(program, gcc_world, system, devices, there):
+    for name, keys, bus in devices:
+        input_device(system.root / INPUT.lstrip("/"), name, keys, bus)
+    r = gcc_world.run(program, [call("assistant_button")])
+    assert r.value("assistant_button") is there
+    assert not r.warnings()

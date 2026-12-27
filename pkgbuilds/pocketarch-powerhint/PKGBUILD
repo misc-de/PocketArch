@@ -1,12 +1,16 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=pocketarch-powerhint
-pkgver=0.2
-pkgrel=4
-pkgdesc="Power hints and power profiles: higher clocks while an app starts (Android's LAUNCH mode), Power Saver, Balanced and Performance for GNOME Settings"
+pkgver=0.3
+pkgrel=1
+pkgdesc="Power hints and power profiles: higher clocks while an app starts (Android's LAUNCH mode), Power Saver, Balanced and Performance for GNOME Settings, and what the phone does without while it saves power"
 arch=(aarch64 x86_64)
 license=(MIT)
 depends=(glib2 libgbinder polkit)
+optdepends=('pocketarch-gnome-control-center: choosing what Power Saver switches off (Battery > Power Options)'
+	'pocketarch-phosh: no always-on display and 60 Hz while saving power'
+	'pocketarch-ambient: no animated background while saving power'
+	'ofono2mm: LTE instead of 5G while saving power')
 # pocketarch-power-profiles serves power-profiles-daemon's D-Bus interface; what a profile does on
 # the phone comes from the device package (/usr/share/pocketarch-power-profiles/*.conf)
 provides=(power-profiles-daemon)
@@ -20,6 +24,9 @@ source=(plinius-powerhint.c
 	org.freedesktop.UPower.PowerProfiles.conf
 	org.freedesktop.UPower.PowerProfiles.service
 	pocketarch-power-profiles.policy
+	pocketarch-power-saver.c
+	pocketarch-power-saver.service
+	org.pocketarch.power-saver.gschema.xml
 	LICENSE)
 sha256sums=('83b0ec7301012bb5c38866251a9ed965d1a8ae675f8d21320c6538e948269a06'
 	'a4881c23f5d453682cf451cf81fc145ae25e0ff185b3d18b2ceac2a4bcec036f'
@@ -28,6 +35,9 @@ sha256sums=('83b0ec7301012bb5c38866251a9ed965d1a8ae675f8d21320c6538e948269a06'
 	'b1b8af8d6402db4af5beec4c6a2c539ff3f4b22f5ffecec996cf9208442e51ba'
 	'9017fefaf016ac790aa4b9f2686269c27e116aeef1812fd096ca332efd5778d8'
 	'74341a20003258a566a00a407acb446e0537724c916ddfe9bbea2547f98613f7'
+	'7b2b5716b1e129e9ff68adce4e57ef439a4f65e17ae2fb843b32a3fc4f4f0bda'
+	'81d7240bc47580f16efe614dca1257f3064b416e8578c018892a23bd5f9a2587'
+	'3e03638a2dd78a8e83d65493d6525cc6018a08fcf53cff5983bfac030021222c'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 build() {
@@ -37,6 +47,9 @@ build() {
 	# shellcheck disable=SC2046
 	${CC:-cc} $CFLAGS $CPPFLAGS -std=gnu11 -Wall -Wextra -Wno-unused-parameter \
 		-o pocketarch-power-profiles pocketarch-power-profiles.c $(pkg-config --cflags --libs gio-unix-2.0) $LDFLAGS
+	# shellcheck disable=SC2046
+	${CC:-cc} $CFLAGS $CPPFLAGS -std=gnu11 -Wall -Wextra -Wno-unused-parameter \
+		-o pocketarch-power-saver pocketarch-power-saver.c $(pkg-config --cflags --libs gio-unix-2.0) $LDFLAGS
 }
 
 package() {
@@ -53,6 +66,12 @@ package() {
 	install -Dm644 org.freedesktop.UPower.PowerProfiles.conf -t "$pkgdir/usr/share/dbus-1/system.d"
 	install -Dm644 org.freedesktop.UPower.PowerProfiles.service -t "$pkgdir/usr/share/dbus-1/system-services"
 	install -Dm644 pocketarch-power-profiles.policy -t "$pkgdir/usr/share/polkit-1/actions"
+	# What is off while saving power: a service of every session
+	install -Dm755 pocketarch-power-saver -t "$pkgdir/usr/lib/pocketarch-powerhint"
+	install -Dm644 pocketarch-power-saver.service -t "$pkgdir/usr/lib/systemd/user"
+	install -d "$pkgdir/usr/lib/systemd/user/graphical-session.target.wants"
+	ln -s ../pocketarch-power-saver.service "$pkgdir/usr/lib/systemd/user/graphical-session.target.wants/"
+	install -Dm644 org.pocketarch.power-saver.gschema.xml -t "$pkgdir/usr/share/glib-2.0/schemas"
 	# The device packages put their profiles here
 	install -d "$pkgdir/usr/share/pocketarch-power-profiles"
 }

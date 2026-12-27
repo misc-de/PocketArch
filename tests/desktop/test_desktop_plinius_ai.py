@@ -51,6 +51,9 @@ def ai(monkeypatch, tmp_path):
     monkeypatch.setattr(FakeSub, "started", [])
     monkeypatch.setattr(FakeSub, "fail", False)
     monkeypatch.setattr(mod, "Gio", Proxy(mod.Gio, Subprocess=FakeSub))
+    # Everything allowed: what is closed has its own tests (test_desktop_plinius_ai_access.py)
+    mod.ACCESS = set(mod.AREAS)
+    mod.PREFS["data-access"] = list(mod.AREAS)
     monkeypatch.setattr(mod, "first_weekday", lambda: 0)  # weeks from Monday, whatever this computer's formats
     return mod
 
@@ -441,6 +444,22 @@ def test_language_model_unit(ai):
     service = llm["Service"]
     assert service["ProtectHome"] == "read-only" and service["ProtectSystem"] == "strict"
     assert service["CPUAffinity"] == "4-7"
+
+
+def test_dictations_language_model_unit():
+    """The assistant's server but for the model, the socket and who starts it"""
+    llm, own = unit("plinius-ai-llm.service"), unit("plinius-ai-dictation.service")
+    assert own["Unit"]["ConditionPathExists"] == "%h/.local/share/plinius-ai/models/dictation.gguf"
+    # Neither the assistant nor the session starts or stops it: plinius-dictated does
+    assert "PartOf" not in own["Unit"] and not own.has_section("Install")
+    changed = {k: v.replace("assistant.gguf", "dictation.gguf").replace("plinius-ai-llm", "plinius-ai-dictation")
+               for k, v in llm["Service"].items()}
+    assert dict(own["Service"]) == changed
+    source = (PKG / "pocketarch-dictate" / "plinius-dictated.c").read_text()
+    assert '#define OWN_LLM_UNIT "plinius-ai-dictation.service"' in source
+    assert '#define OWN_LLM_SOCKET "plinius-ai-dictation/llm.sock"' in source
+    assert own["Service"]["ExecStart"].endswith("--host %t/plinius-ai-dictation/llm.sock")
+    assert "plinius-ai-dictation.service -t" in (DIR / "PKGBUILD").read_text()
 
 
 # --- follow-up questions -----------------------------------------------------------------------------------
@@ -1306,12 +1325,12 @@ class FakeSource:
 
 
 @pytest.mark.parametrize("source", [None, FakeSource(False)])
-def test_prefs_without_the_schema_are_the_defaults(ai, monkeypatch, source):
+def test_prefs_without_the_schema_are_the_defaults(monkeypatch, tmp_path, source):
+    ai = load(monkeypatch, tmp_path)
     monkeypatch.setattr(ai, "Gio", Proxy(Gio, SettingsSchemaSource=Proxy(Gio.SettingsSchemaSource,
                                                                          get_default=lambda: source)))
     assert ai.prefs() == {"follow-up-listening": True, "address": "auto", "language": "auto", "lock-screen": True,
-                          "history-days": 30, "data-access": ["contacts", "calls", "messages", "email", "calendar",
-                                                              "notifications", "media", "files"], "online-sources": []}
+                          "history-days": 30, "data-access": [], "online-sources": []}
 
 
 def test_prefs_from_settings(ai, monkeypatch):
@@ -1437,10 +1456,8 @@ def test_schema_matches_the_assistant(ai):
     keys = {k.get("name"): k.findtext("default") for k in root.iter("key")}
     assert keys == {"follow-up-listening": "true", "address": "'auto'", "language": "'auto'", "lock-screen": "true",
                     "history-days": "30", "button-claimed": "false", "read-messages": "'headset'",
-                    "data-access": "['contacts', 'calls', 'messages', 'email', 'calendar', 'notifications', 'media', 'files']",
-                    "online-sources": "[]"}  # nothing leaves the phone unless switched on
-    # Every area the assistant knows is on by default, in its order (GNOME Settings shows the same rows)
-    assert keys["data-access"] == str(list(ai.AREAS))
+                    # Nothing is read and nothing leaves the phone unless switched on
+                    "data-access": "[]", "online-sources": "[]"}
     days = next(k for k in root.iter("key") if k.get("name") == "history-days")
     assert days.get("type") == "u" and days.find("range").attrib == {"min": "0", "max": "365"}
     assert 'install -Dm644 org.plinius.ai.gschema.xml -t "$pkgdir/usr/share/glib-2.0/schemas"' in (DIR / "PKGBUILD").read_text()

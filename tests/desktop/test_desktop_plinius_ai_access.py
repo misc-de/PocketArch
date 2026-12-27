@@ -22,7 +22,8 @@ TOM = ("Tom Muster", [("FN", "", "Tom Muster"), ("TEL", "CELL", "+4930555123")])
 
 
 @pytest.fixture
-def ai(monkeypatch, tmp_path):
+def fresh(monkeypatch, tmp_path):
+    """The assistant as it starts, without any setting."""
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
@@ -30,6 +31,14 @@ def ai(monkeypatch, tmp_path):
     mod.first_weekday = lambda: 0  # weeks from Monday, whatever this computer's formats
     mod.forget()
     return mod
+
+
+@pytest.fixture
+def ai(fresh):
+    """Everything allowed."""
+    fresh.ACCESS = set(ALL)
+    fresh.PREFS["data-access"] = list(ALL)
+    return fresh
 
 
 def without(ai, *areas):
@@ -43,8 +52,9 @@ class Rnd:
         self.silent, self.listen = False, 0
 
 
-def test_the_areas_are_all_open_by_default(ai):
-    assert list(ai.AREAS) == ALL and ai.ACCESS == set(ALL) and ai.PREFS["data-access"] == ALL
+def test_the_areas_are_all_closed_by_default(fresh):
+    ai = fresh
+    assert list(ai.AREAS) == ALL and ai.ACCESS == set() and ai.PREFS["data-access"] == []
     assert set(ai.INTENT_AREA.values()) | set(ai.CONTEXT_AREA.values()) <= set(ai.AREAS)
     for lang in ("de", "en", "fr"):
         assert set(ai.AREA_NAMES[lang]) == set(ai.AREAS)

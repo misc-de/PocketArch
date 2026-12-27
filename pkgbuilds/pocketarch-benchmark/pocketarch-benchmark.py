@@ -211,7 +211,7 @@ def held_down_text():
 def llm_text(area, unsupported):
     """Below the language model: where to load one, or that its points stand apart."""
     if all(t.key in unsupported for t in area.tests):
-        return _("No language model: Settings › Assistant › Language Model")
+        return _("No language model: Settings › Assistant › Voice Assistant")
     return _("Not part of the total")
 
 

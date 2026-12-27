@@ -6,14 +6,14 @@ Subject: [PATCH] monitor-manager: Keep mode and scale across sessions
 A configuration applied as persistent (GNOME Settings' "Apply") was only
 sent to phoc; phoc takes its outputs from phoc.ini at start, so scale and
 refresh rate were back to the defaults after every restart. Save the system
-phoc.ini with mode and scale of each enabled head as
+phoc.ini with mode and scale of the phone's own panel as
 $XDG_CONFIG_HOME/phosh/phoc.ini, and let phosh-session start phoc with that
 copy when there is one. The values are written in exactly the format phoc
 parses (it asserts on anything else).
 ---
  data/phosh-session.in |  5 +++++
- src/monitor-manager.c | 55 +++++++++++++++++++++++++++++++++++++++++++++++++++
- 2 files changed, 60 insertions(+)
+ src/monitor-manager.c | 56 +++++++++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 61 insertions(+)
 
 diff --git a/data/phosh-session.in b/data/phosh-session.in
 index b0b3c4a4..abf35912 100755
@@ -44,17 +44,18 @@ index e7b416fa..c80cfff4 100644
  #define GSD_COLOR_BUS_NAME "org.gnome.SettingsDaemon.Color"
  #define GSD_COLOR_OBJECT_PATH "/org/gnome/SettingsDaemon/Color"
  
-@@ -688,6 +690,57 @@ phosh_monitor_manager_clear_pending (PhoshMonitorManager *self)
+@@ -688,6 +690,58 @@ phosh_monitor_manager_clear_pending (PhoshMonitorManager *self)
  }
  
  
 +/*
 + * Keep a persistent configuration across sessions. Nothing else stores it:
 + * phoc takes its outputs from phoc.ini at start. So write the user's own copy
-+ * of the system phoc.ini with mode and scale of every enabled head;
++ * of the system phoc.ini with mode and scale of the built-in panel;
 + * phosh-session starts phoc with that copy when there is one. phoc parses the
 + * values strictly (and in the C locale), so they are written in exactly its
-+ * format.
++ * format. Not those of a monitor at the port: phoc.ini knows it by its connector
++ * only, and the next one there would get a mode it may not have.
 + */
 +static void
 +save_phoc_ini (PhoshMonitorManager *self)
@@ -77,7 +78,7 @@ index e7b416fa..c80cfff4 100644
 +    g_autofree char *mode_str = NULL;
 +    char refresh[G_ASCII_DTOSTR_BUF_SIZE], scale[G_ASCII_DTOSTR_BUF_SIZE];
 +
-+    if (!head->pending.enabled || head->pending.scale <= 0)
++    if (!phosh_head_is_builtin (head) || !head->pending.enabled || head->pending.scale <= 0)
 +      continue;
 +
 +    group = g_strdup_printf ("output:%s", head->name);
@@ -102,7 +103,7 @@ index e7b416fa..c80cfff4 100644
  static gboolean
  phosh_monitor_manager_handle_apply_monitors_config (PhoshDBusDisplayConfig *skeleton,
                                                      GDBusMethodInvocation  *invocation,
-@@ -798,6 +851,8 @@ phosh_monitor_manager_handle_apply_monitors_config (PhoshDBusDisplayConfig *skel
+@@ -798,6 +852,8 @@ phosh_monitor_manager_handle_apply_monitors_config (PhoshDBusDisplayConfig *skel
    if (method == PHOSH_MONITOR_MANAGER_CONFIG_METHOD_PERSISTENT) {
      PhoshMonitor *primary_monitor;
  

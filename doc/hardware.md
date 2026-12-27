@@ -718,7 +718,7 @@ Loading GTK 4 and libadwaita, as an app does when it starts, takes about a fifth
 
 ## Power profiles
 
-GNOME Settings (Power › Power Mode) offers Power Saver, Balanced and Performance through
+GNOME Settings (Battery › Power Options) offers Power Saver, Balanced and Performance through
 power-profiles-daemon's D-Bus interface (`org.freedesktop.UPower.PowerProfiles`), served by
 `pocketarch-power-profiles` from `pocketarch-powerhint`. What a profile does comes from the device
 package: files in `/usr/share/pocketarch-power-profiles/` name Android system properties per profile,
@@ -726,6 +726,21 @@ set through the container's property service; a property one profile names goes 
 vendor's default (empty) in the others. Power Saver and Balanced are always offered, Performance only
 where a device file fills it in. The Plinius has none, so it offers two profiles that switch nothing
 on the phone; apps and the automatic power saver of gsd-power still follow them.
+
+While Power Saver is on, by hand or automatically at a low battery, `pocketarch-power-saver` (a
+service of the user's session, also in `pocketarch-powerhint`) switches off what the same page
+lists under "While Saving Power", and puts it back afterwards:
+
+| Switch | Default | What happens |
+|---|---|---|
+| Turn Off Always-On Display | on | `org.plinius.display always-on-display` |
+| Turn Off Animated Background | on | effect, video and 360° photo of `org.plinius.ambient` |
+| Limit Refresh Rate to 60 Hz | off | the built-in display's mode, through Phosh's DisplayConfig; Phosh refuses it while locked, so it follows at the unlock |
+| LTE Instead of 5G | off | the modem's allowed modes, through ModemManager; never during a call, mobile data drops out briefly |
+
+A switch shows only where the phone has something to switch. What was set before is kept in
+`~/.local/state/pocketarch/power-saver` and survives a restart; what the user changes meanwhile
+stays as they set it.
 
 On the Motorola Edge 50 Ultra (`ctwo-device`), Performance sets `vendor.thermal.mode=perf`.
 Motorola's thermal-engine then throttles from 45 °C (CPU) and 48 °C (GPU) on the back instead of

@@ -4,6 +4,7 @@ import configparser
 import copy
 import gettext
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -65,6 +66,8 @@ SWAY_SESSION = {"name": "sway", "exec": f"sway -c {SWAY_CONFIG}", "desktop_names
                 "wayland": True, "window": "wlroots", "env": dict(GPU_ENV),
                 "config": SWAY_CONFIG}
 MONITOR_MODES = ("desktop", "mirror")
+# Sizes that are a TV's shape, not millimeters (as phoc's phys_size_is_aspect_ratio())
+ASPECT_RATIOS = ((1600, 900), (1600, 1000), (160, 90), (160, 100), (16, 9), (16, 10))
 CLIENT_FILE = os.path.join(RUNTIME_DIR, "client")
 # The port wayvnc takes over from plinius-desktop.socket
 VNC_PORT = 5900
@@ -147,6 +150,56 @@ def monitor_setup():
     mode = settings.get_string("monitor-mode")
     return (mode if mode in MONITOR_MODES else "desktop",
             settings.get_string("monitor-session") or "phosh")
+
+
+def monitor_type(state):
+    """The type of a monitor (its entry of outputs()) as GNOME Settings names it in
+    monitor-resolutions: vendor and model, "unknown" for one that tells neither."""
+    return f"{state['make']} {state['model']}".strip() or "unknown"
+
+
+def _monitor_resolutions():
+    """The settings when they have monitor-resolutions, else None."""
+    from gi.repository import Gio
+    source = Gio.SettingsSchemaSource.get_default()
+    schema = source.lookup(SCHEMA, True) if source is not None else None
+    if schema is None or not schema.has_key("monitor-resolutions"):
+        return None
+    return Gio.Settings.new(SCHEMA)
+
+
+def monitor_resolution(kind):
+    """The mode kept for a type of monitor, "2560x1440@59.951"; None without one."""
+    settings = _monitor_resolutions()
+    return settings.get_value("monitor-resolutions").unpack().get(kind) if settings else None
+
+
+def forget_resolution(kind):
+    """The mode kept for a type of monitor goes: GNOME Settings shows the one it has."""
+    from gi.repository import Gio, GLib
+    settings = _monitor_resolutions()
+    kept = settings.get_value("monitor-resolutions").unpack() if settings else {}
+    if kept.pop(kind, None) is not None:
+        settings.set_value("monitor-resolutions", GLib.Variant("a{ss}", kept))
+        Gio.Settings.sync()
+
+
+def monitor_scale(size, mode):
+    """The scale phoc gives a monitor of this size in mm ("550x310", None: not known) in a mode
+    ("2560x1440@59.951"), as its phoc_utils_compute_scale(): it only works it out when the
+    monitor is plugged in, not when the mode changes."""
+    width, height = (int(v) for v in mode.split("@")[0].split("x"))
+    try:
+        phys_width, phys_height = (int(v) for v in size.split("x"))
+    except (AttributeError, ValueError):
+        return 1.0
+    # Some TVs tell their shape in place of their size
+    if not phys_width or not phys_height or (phys_width, phys_height) in ASPECT_RATIOS:
+        return 1.0
+    most = min(height / 540, width / 360)
+    step = 0.25 if most < 2 else 0.5 if most < 3 else 1
+    most = max(1.0, math.floor(most / step) * step)
+    return float(min(math.ceil(height / phys_height * 25.4 / 180), most))
 
 
 def find_session(name):
@@ -540,22 +593,37 @@ def click_catcher(monitor, on_click):
 
 
 def outputs():
-    """{name: {"enabled": bool, "position": "x,y", "mode": "WxH", "scale": float, "transform": str}}
-    from wlr-randr: an output's lines are indented below its name, the next unindented line
-    starts the next output."""
+    """{name: {"enabled": bool, "position": "x,y", "mode": "WxH", "scale": float, "transform": str,
+    "rate": "WxH@R", "modes": {"WxH@R": "WxH@RHz"}, "make": str, "model": str, "size": "WxH"}} from
+    wlr-randr: an output's lines are indented below its name, the next unindented line starts the
+    next output. "rate" is the mode with its refresh rate in Hz with three decimals, "modes" are all
+    it offers, with the text wlr-randr takes for each; "size" is in mm."""
     result, current = {}, None
     out = subprocess.run(["wlr-randr"], capture_output=True, text=True).stdout
     for line in out.splitlines():
         if line and not line[0].isspace():
             current = line.split()[0]
             result[current] = {"enabled": False, "position": None, "mode": None, "scale": None,
-                               "transform": "normal"}
+                               "transform": "normal", "rate": None, "modes": {}, "make": "",
+                               "model": "", "size": None}
         elif current:
             text = line.strip()
             # "(current)", or with others: "(preferred, current)" (the phone's panel, a monitor)
             flags = text[text.rfind("(") + 1:-1].split(", ") if text.endswith(")") else ()
-            if "current" in flags and " px" in text:
-                result[current]["mode"] = text.split(" px", 1)[0]
+            if " px" in text:
+                size, _px, rest = text.partition(" px")
+                # "3840x2160 px, 60.000000 Hz (current)"; a virtual screen has no rate
+                rate = rest.lstrip(", ").split(" Hz")[0] if " Hz" in rest else None
+                mode = f"{size}@{float(rate):.3f}" if rate else None
+                if mode:
+                    result[current]["modes"].setdefault(mode, f"{size}@{rate}Hz")
+                if "current" in flags:
+                    result[current]["mode"], result[current]["rate"] = size, mode
+            elif text.startswith(("Make:", "Model:")):
+                key, value = text.split(":", 1)
+                result[current][key.lower()] = value.strip()
+            elif text.startswith("Physical size:"):
+                result[current]["size"] = text.split(":", 1)[1].split()[0]
             elif text.startswith("Scale:"):
                 result[current]["scale"] = float(text.split(":", 1)[1])
             elif text.startswith("Enabled:"):

@@ -1348,12 +1348,12 @@ msgid "Apply Spoken Corrections"
 msgstr "Gesproken correcties toepassen"
 
 #: cc-plinius-dictate.c
-msgid "When you correct yourself while speaking, only the correction is typed: “two cucumbers, no, two peppers” becomes “two peppers”. Uses the voice assistant's language model; such sentences take about a second longer."
-msgstr "Als je jezelf verbetert tijdens het spreken, wordt alleen de correctie getypt: ‘twee komkommers, nee, twee paprika’s’ wordt ‘twee paprika’s’. Gebruikt het taalmodel van de spraakassistent; zulke zinnen duren ongeveer een seconde langer."
+msgid "When you correct yourself while speaking, only the correction is typed: “two cucumbers, no, two peppers” becomes “two peppers”. Such sentences take about a second longer. The language model is chosen under Assistant."
+msgstr "Als je jezelf verbetert tijdens het spreken, wordt alleen de correctie getypt: ‘twee komkommers, nee, twee paprika’s’ wordt ‘twee paprika’s’. Zulke zinnen duren ongeveer een seconde langer. Het taalmodel kies je onder Assistent."
 
 #: cc-plinius-dictate.c
-msgid "Needs the voice assistant: switch it on under Assistant. Its language model leaves out what you take back while speaking."
-msgstr "Vereist de spraakassistent: zet die aan onder Assistent. Het taalmodel laat weg wat je tijdens het spreken terugneemt."
+msgid "Needs a language model: switch on the voice assistant or choose one for dictation, both under Assistant."
+msgstr "Vereist een taalmodel: zet de spraakassistent aan of kies er een voor dicteren, beide onder Assistent."
 
 #: cc-plinius-dictate.c
 msgid "Update the system in Software first, then try again."
@@ -5605,10 +5605,6 @@ msgstr "Druk op de assistentknop en spreek"
 msgid "Off: the button does what is set for it"
 msgstr "Uit: de knop doet wat ervoor is ingesteld"
 
-#, c-format
-msgid "Keeps %s of memory while the assistant is on"
-msgstr "Houdt %s geheugen bezet zolang de assistent aan staat"
-
 msgid "Conversation"
 msgstr "Gesprek"
 
@@ -5747,9 +5743,6 @@ msgstr "Bestanden vinden en foto's tonen in je mappen"
 
 
 
-msgid "Smaller, misunderstands more often"
-msgstr "Kleiner, begrijpt vaker iets verkeerd"
-
 #. TRANSLATORS: %1$s is the model's name, %2$s its size, e.g. "3.3 GB"
 #, c-format
 msgid "%1$s is removed from the phone and frees %2$s. It can be downloaded again."
@@ -5758,18 +5751,10 @@ msgstr "%1$s wordt van de telefoon verwijderd en maakt %2$s vrij. Het kan opnieu
 msgid "Remove Language Model?"
 msgstr "Taalmodel verwijderen?"
 
-msgid "A model file of your own"
-msgstr "Een eigen modelbestand"
-
 #. TRANSLATORS: bytes downloaded of all, e.g. "350 MB of 1.2 GB"
 #, c-format
 msgid "%s of %s downloaded"
 msgstr "%s van %s gedownload"
-
-#. TRANSLATORS: %1$s is the download size, %2$s the memory it keeps, e.g. "3.3 GB" and "6.0 GB"
-#, c-format
-msgid "Download of %1$s, keeps %2$s of memory"
-msgstr "Download van %1$s, houdt %2$s geheugen bezet"
 
 #. TRANSLATORS: %s is the model's name
 #, c-format
@@ -6420,42 +6405,6 @@ msgid "Scan Code"
 msgstr "Code scannen"
 
 #: cc-ai-panel.c
-msgid "Recommended: quick, understands what you want"
-msgstr "Aanbevolen: snel, begrijpt wat je wilt"
-
-#: cc-ai-panel.c
-msgid "More exact, but slow on this phone"
-msgstr "Nauwkeuriger, maar traag op deze telefoon"
-
-#: cc-ai-panel.c
-msgid "More exact, answers more slowly"
-msgstr "Nauwkeuriger, antwoordt trager"
-
-#: cc-ai-panel.c
-msgid "A little more exact, answers clearly more slowly"
-msgstr "Iets nauwkeuriger, antwoordt duidelijk trager"
-
-#: cc-ai-panel.c
-msgid "A little more exact, answers more slowly"
-msgstr "Iets nauwkeuriger, antwoordt trager"
-
-#: cc-ai-panel.c
-msgid "Most exact, but too slow on this phone"
-msgstr "Het nauwkeurigst, maar te traag op deze telefoon"
-
-#: cc-ai-panel.c
-msgid "Most exact, but slow"
-msgstr "Het nauwkeurigst, maar traag"
-
-#: cc-ai-panel.c
-msgid "For dictation: corrects best, answers slowly"
-msgstr "Voor dicteren: corrigeert het best, antwoordt traag"
-
-#: cc-ai-panel.c
-msgid "For dictation: corrects best"
-msgstr "Voor dicteren: corrigeert het best"
-
-#: cc-ai-panel.c
 msgid "Needs more memory than this phone has"
 msgstr "Heeft meer geheugen nodig dan deze telefoon heeft"
 
@@ -6550,3 +6499,127 @@ msgstr "Invoer op afstand"
 #: cc-plinius-security.c
 msgid "Speech Recognition"
 msgstr "Spraakherkenning"
+
+#: cc-ai-panel.c
+msgid "AI Models"
+msgstr "AI-modellen"
+
+#: cc-ai-panel.c
+msgid "Dictation"
+msgstr "Dicteren"
+
+#: cc-ai-panel.c
+msgid "Same as Voice Assistant"
+msgstr "Zelfde als spraakassistent"
+
+#: cc-ai-panel.c
+msgid "The model chosen here understands spoken corrections. Another one than the voice assistant's takes memory of its own, only while you dictate."
+msgstr "Het hier gekozen model begrijpt gesproken correcties. Een ander model dan dat van de spraakassistent gebruikt eigen geheugen, alleen terwijl je dicteert."
+
+#: cc-ai-panel.c
+msgid "Needs the microphone key: switch it on under Keyboard"
+msgstr "Vereist de microfoontoets: zet die aan onder Toetsenbord"
+
+#: cc-ai-panel.c
+msgid "Needs the voice assistant, or another model chosen below"
+msgstr "Vereist de spraakassistent of een ander, hieronder gekozen model"
+
+#: cc-ai-panel.c
+msgid "“Two cucumbers, no, two peppers” becomes “two peppers”"
+msgstr "‘Twee komkommers, nee, twee paprika’s’ wordt ‘twee paprika’s’"
+
+#: cc-ai-panel.c
+#. TRANSLATORS: %s is an amount of memory, e.g. "6.0 GB"
+#, c-format
+msgid "%s while you dictate"
+msgstr "%s terwijl je dicteert"
+
+#: cc-plinius-external-display.c
+msgid "Refresh Rate"
+msgstr "Verversingsfrequentie"
+
+#. TRANSLATORS: %s is a resolution, e.g. "2560 × 1440 (2K)"
+#: cc-plinius-external-display.c
+#, c-format
+msgid "Recommended: %s"
+msgstr "Aanbevolen: %s"
+
+#: cc-ai-panel.c
+msgid "Nothing allowed"
+msgstr "Niets toegestaan"
+
+#: cc-ai-panel.c
+msgid "The assistant reads and uses only what is switched on here."
+msgstr "De assistent leest en gebruikt alleen wat hier is ingeschakeld."
+
+#: cc-ai-panel.c
+msgid "Tap the microphone in the Assistant app and speak"
+msgstr "Tik op de microfoon in de app Assistent en spreek"
+
+#: cc-plinius-power-options.c
+msgid "Power Options"
+msgstr "Energieopties"
+
+#: cc-plinius-power-options.c
+msgid "Power _Options"
+msgstr "Energie_opties"
+
+#: cc-plinius-power-options.c
+msgid "While Saving Power"
+msgstr "Tijdens energiebesparing"
+
+#: cc-plinius-power-options.c
+msgid "Applies as long as the power saver is on. Afterwards everything is as before."
+msgstr "Geldt zolang energiebesparing aan staat. Daarna is alles weer als voorheen."
+
+#: cc-plinius-power-options.c
+msgid "Turn Off Always-On Display"
+msgstr "Altijd-aan-scherm uitschakelen"
+
+#: cc-plinius-power-options.c
+msgid "The screen goes fully dark instead"
+msgstr "Het scherm gaat dan helemaal uit"
+
+#: cc-plinius-power-options.c
+msgid "Turn Off Animated Background"
+msgstr "Bewegende achtergrond uitschakelen"
+
+#: cc-plinius-power-options.c
+msgid "No effects, videos or 360° photos, only the background picture"
+msgstr "Geen effecten, video’s of 360°-foto’s, alleen de achtergrondafbeelding"
+
+#: cc-plinius-power-options.c
+msgid "Limit Refresh Rate to 60 Hz"
+msgstr "Verversingsfrequentie beperken tot 60 Hz"
+
+#: cc-plinius-power-options.c
+msgid "Movements look less smooth"
+msgstr "Bewegingen zien er minder vloeiend uit"
+
+#: cc-plinius-power-options.c
+msgid "LTE Instead of 5G"
+msgstr "LTE in plaats van 5G"
+
+#: cc-plinius-power-options.c
+msgid "Mobile data drops out briefly when switching"
+msgstr "Bij het omschakelen vallen mobiele gegevens even weg"
+
+#: cc-plinius-power-options.c
+msgid "More Settings That Affect Power"
+msgstr "Meer instellingen die het verbruik beïnvloeden"
+
+#: cc-plinius-power-options.c
+msgid "Brightness, screen off, refresh rate, always-on display"
+msgstr "Helderheid, uitschakelen, verversingsfrequentie, altijd-aan-scherm"
+
+#: cc-plinius-power-options.c
+msgid "Mobile Network"
+msgstr "Mobiel netwerk"
+
+#: cc-plinius-power-options.c
+msgid "5G or LTE"
+msgstr "5G of LTE"
+
+#: cc-plinius-power-options.c
+msgid "GPS and contributing to beaconDB"
+msgstr "GPS en bijdragen aan beaconDB"

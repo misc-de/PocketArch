@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-ai
 pkgver=0.1
-pkgrel=45
+pkgrel=46
 pkgdesc="Voice assistant on the assistant button (prototype): local language model, speech in and out"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 license=(MIT)
@@ -65,6 +65,7 @@ conflicts+=('plinius-ai<1:0')
 source=(plinius-ai-assistant.py
 	plinius-ai-assistant.service
 	plinius-ai-llm.service
+	plinius-ai-dictation.service
 	org.plinius.ai.gschema.xml
 	plinius-ai-conversations.py
 	org.plinius.Assistant.desktop
@@ -73,10 +74,11 @@ source=(plinius-ai-assistant.py
 	LICENSE
 	plinius-launch.c
 	"${_langs[@]/%/.po}")
-sha256sums=('437080b5db07b92653d67c7abdf26e7f4af2f56b8e1905d90794286fa881bd65'
+sha256sums=('56c9b0c1f76be10b75971366b47e0c0512d6d11b4d8a36b700153c97bf68530b'
 	'92508cde09c34a711bef5d1d8fb68b15384749913a73af39876513cdf4d6ba87'
 	'4242ee79a55ac2b93b70f8e32ccba1271a488c9603803d6cf6075d55a423b340'
-	'f7694f3dfcc36a4395ed87715bcb6b46b948ea50e03174f2889e48e61ab4c679'
+	'd88d7e6f5c5eed155c807c7d004b2ebd2d67c66bdd61fcf7f56d2310931a9151'
+	'a1021dbd851ecec18b628739a4e33c0f2016d1d5a702ddf47306fea98a5fd787'
 	'26ed29210d41cebe609bc2613afe76ef8b9775f6d75c8519ce20885c3409a049'
 	'89dece99897e69473ed31e7d58c27106fa4b23e4fe7d3fdc8a9994a099542d50'
 	'e29d7900159412db5825eab4e5e44e28cc2f6b0e21b3e0c04063ffa7f6c05dc5'
@@ -117,7 +119,7 @@ package() {
 	for l in "${_langs[@]}"; do
 		install -Dm644 "$l.mo" "$pkgdir/usr/share/locale/$l/LC_MESSAGES/plinius-ai-conversations.mo"
 	done
-	install -Dm644 plinius-ai-assistant.service plinius-ai-llm.service -t "$pkgdir/usr/lib/systemd/user"
+	install -Dm644 plinius-ai-assistant.service plinius-ai-llm.service plinius-ai-dictation.service -t "$pkgdir/usr/lib/systemd/user"
 	install -Dm644 org.plinius.ai.gschema.xml -t "$pkgdir/usr/share/glib-2.0/schemas"
 	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
 }

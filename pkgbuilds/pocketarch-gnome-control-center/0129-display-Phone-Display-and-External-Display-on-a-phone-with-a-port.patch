@@ -6,17 +6,17 @@ Subject: [PATCH] display: Phone Display and External Display on a phone with a
 
 Plinius: a phone with a DisplayPort or HDMI connector (cc-plinius-external-display.c) gets two
 rows on the Displays page: the phone's own settings on a page of their own, Night Light among
-them, and the monitor's page (what it shows, the desktop on it). GNOME's arrangement, Join and
-Mirror and the list of monitors do not show there: plinius-desktop-session places the monitor
-and mirrors. A phone without such a port keeps the page as it is.
+them, and the monitor's page (what it shows, its resolution and refresh rate, the desktop on it).
+GNOME's arrangement, Join and Mirror and the list of monitors do not show there:
+plinius-desktop-session places the monitor, sets its mode and mirrors. A phone without such a port keeps the page as it is.
 ---
  panels/display/cc-display-panel.blp |  2 +-
- panels/display/cc-display-panel.c   | 70 +++++++++++++++++++++++++++++
+ panels/display/cc-display-panel.c   | 93 +++++++++++++++++++++++++++++++++++++
  panels/display/meson.build          |  1 +
- 3 files changed, 72 insertions(+), 1 deletion(-)
+ 3 files changed, 95 insertions(+), 1 deletion(-)
 
 diff --git a/panels/display/cc-display-panel.blp b/panels/display/cc-display-panel.blp
-index 1ae7504..c028b61 100644
+index 1ae7504f1..c028b61a6 100644
 --- a/panels/display/cc-display-panel.blp
 +++ b/panels/display/cc-display-panel.blp
 @@ -48,7 +48,7 @@ template $CcDisplayPanel: $CcPanel {
@@ -29,7 +29,7 @@ index 1ae7504..c028b61 100644
          visible: false;
  
 diff --git a/panels/display/cc-display-panel.c b/panels/display/cc-display-panel.c
-index a54198f..ef6b1a8 100644
+index a54198f5e..e36d95378 100644
 --- a/panels/display/cc-display-panel.c
 +++ b/panels/display/cc-display-panel.c
 @@ -37,6 +37,7 @@
@@ -67,10 +67,32 @@ index a54198f..ef6b1a8 100644
  
      gtk_widget_class_bind_template_callback (widget_class, apply_current_configuration);
      gtk_widget_class_bind_template_callback (widget_class, cancel_current_configuration);
-@@ -691,6 +698,58 @@ move_display_settings_to_separate_page (CcDisplayPanel *self)
+@@ -691,6 +698,81 @@ move_display_settings_to_separate_page (CcDisplayPanel *self)
      gtk_widget_set_visible (GTK_WIDGET (self->single_display_settings_group), FALSE);
  }
  
++/* Plinius: what the monitor offers, to choose from on its page; NULL without a monitor */
++static void
++plinius_set_modes (CcDisplayPanel *self, CcDisplayMonitor *monitor)
++{
++    g_autoptr(GArray) modes = g_array_new (FALSE, FALSE, sizeof (CcPliniusMonitorMode));
++
++    for (GList *l = monitor ? cc_display_monitor_get_modes (monitor) : NULL; l; l = l->next) {
++        CcPliniusMonitorMode mode = {
++            .rate = (int) (cc_display_mode_get_freq_f (l->data) * 1000 + 0.5),
++            .current = l->data == cc_display_monitor_get_mode (monitor),
++            .preferred = cc_display_mode_is_preferred (l->data),
++        };
++
++        cc_display_mode_get_resolution (l->data, &mode.width, &mode.height);
++        g_array_append_val (modes, mode);
++    }
++    cc_plinius_external_display_set_modes (self->plinius_external,
++                                           monitor ? cc_display_monitor_get_vendor_name (monitor) : NULL,
++                                           monitor ? cc_display_monitor_get_product_name (monitor) : NULL,
++                                           modes);
++}
++
 +/* Plinius: on a phone with a port for a monitor the page has two rows, "Phone Display" with the
 + * phone's settings on a page of their own (Night Light among them), and "External Display" with
 + * what the monitor shows (cc-plinius-external-display.c). GNOME's arrangement, "Join"/"Mirror"
@@ -120,13 +142,14 @@ index a54198f..ef6b1a8 100644
 +    cc_plinius_external_display_set_monitor (self->plinius_external,
 +                                             external ? cc_display_monitor_get_ui_name (external) : NULL,
 +                                             details);
++    plinius_set_modes (self, external);
 +    return TRUE;
 +}
 +
  static void
  rebuild_ui (CcDisplayPanel *self)
  {
-@@ -751,6 +810,12 @@ rebuild_ui (CcDisplayPanel *self)
+@@ -751,6 +833,12 @@ rebuild_ui (CcDisplayPanel *self)
      /* Sync the rebuild lists/buttons */
      set_current_output (self, self->current_output, TRUE);
  
@@ -139,7 +162,7 @@ index a54198f..ef6b1a8 100644
      type = config_get_current_type (self);
  
      if (n_usable_outputs > 1) {
-@@ -1049,6 +1114,11 @@ cc_display_panel_init (CcDisplayPanel *self)
+@@ -1049,6 +1137,11 @@ cc_display_panel_init (CcDisplayPanel *self)
      gtk_shortcut_set_action (self->escape_shortcut,
                               gtk_callback_action_new ((GtkShortcutFunc) on_toplevel_escape_pressed_cb, self, NULL));
  
@@ -152,7 +175,7 @@ index a54198f..ef6b1a8 100644
      g_signal_connect_object (self->display_settings, "changed::night-light-enabled",
                               G_CALLBACK (on_night_light_enabled_changed_cb), self, G_CONNECT_SWAPPED);
 diff --git a/panels/display/meson.build b/panels/display/meson.build
-index 39d0ee8..e43b667 100644
+index 39d0ee813..e43b6673e 100644
 --- a/panels/display/meson.build
 +++ b/panels/display/meson.build
 @@ -34,6 +34,7 @@ sources = files(

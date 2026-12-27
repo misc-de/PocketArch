@@ -42,9 +42,9 @@
       <description>The assistant also answers while the phone is locked, then only with what holds no personal data (time, timer, torch, music).</description>
     </key>
     <key name="data-access" type="as">
-      <default>['contacts', 'calls', 'messages', 'email', 'calendar', 'notifications', 'media', 'files']</default>
+      <default>[]</default>
       <summary>Data the assistant may use</summary>
-      <description>The areas whose data the assistant reads and in which it acts: contacts (numbers, addresses, birthdays, names for calls and messages), calls (calling, missed calls), messages (unread SMS, reading them out, also as they come, sending SMS), email (new mail in the inbox, reading it out, sending mail, notifications of mail apps), calendar (appointments), notifications (those of other apps), media (Emilia: library, stations, podcasts, YouTube, voice memos), files (finding files and showing photos in the user's folders). An area left out is neither read nor used; pausing or skipping music always works.</description>
+      <description>Empty: none. The areas whose data the assistant reads and in which it acts: contacts (numbers, addresses, birthdays, names for calls and messages), calls (calling, missed calls), messages (unread SMS, reading them out, also as they come, sending SMS), email (new mail in the inbox, reading it out, sending mail, notifications of mail apps), calendar (appointments), notifications (those of other apps), media (Emilia: library, stations, podcasts, YouTube, voice memos), files (finding files and showing photos in the user's folders). An area left out is neither read nor used; pausing or skipping music always works.</description>
     </key>
     <key name="read-messages" enum="org.plinius.ai.ReadMessages">
       <default>'headset'</default>

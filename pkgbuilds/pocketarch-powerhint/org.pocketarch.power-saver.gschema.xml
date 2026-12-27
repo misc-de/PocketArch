@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.pocketarch.power-saver" path="/org/pocketarch/power-saver/">
+    <key name="always-on-display-off" type="b">
+      <default>true</default>
+      <summary>No always-on display while saving power</summary>
+      <description>While the power profile “Power Saver” is active, picked by the user or by the automatic power saver at a low battery, pocketarch-power-saver switches the always-on display off. It comes back afterwards.</description>
+    </key>
+    <key name="live-background-off" type="b">
+      <default>true</default>
+      <summary>No animated background while saving power</summary>
+      <description>While the power profile “Power Saver” is active, the effect, the video and the 360° photo of plinius-ambient are off and the background picture shows. They come back afterwards.</description>
+    </key>
+    <key name="low-refresh-rate" type="b">
+      <default>false</default>
+      <summary>The phone's own display at 60 Hz while saving power</summary>
+      <description>While the power profile “Power Saver” is active, the built-in display runs at its highest refresh rate up to 60 Hz. Phosh changes modes only while unlocked: with the screen locked the change follows the next unlock.</description>
+    </key>
+    <key name="no-5g" type="b">
+      <default>false</default>
+      <summary>LTE instead of 5G while saving power</summary>
+      <description>While the power profile “Power Saver” is active, each modem that may use 5G is set to its network mode with LTE at most. The mobile connection drops for a moment. Not during a call: the change follows its end.</description>
+    </key>
+  </schema>
+</schemalist>

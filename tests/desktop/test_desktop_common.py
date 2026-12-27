@@ -195,36 +195,140 @@ DSI-1 "QCM 0x0001 0x00000001 (DSI-1)"
     1220x2712 px, 120.000000 Hz
   Position: 0,0
   Scale: 2.398438
-DP-1 "Dell Inc. DELL U2520D (DP-1)"
+DP-1 "Acme Inc. Q27 (DP-1)"
+  Make: Acme Inc.
+  Model: Q27
+  Serial: 0001
+  Physical size: 550x310 mm
   Enabled: yes
   Modes:
     2560x1440 px, 59.951000 Hz (preferred)
     1920x1080 px, 60.000000 Hz (current)
+    1920x1080 px, 60.000000 Hz
+    1920x1080 px, 59.939999 Hz
     1280x720 px, 60.000000 Hz (currently unused)
   Position: 1131,0
   Scale: 1.000000
 """
 
 
+NO_NAME = {"make": "", "model": "", "size": None}
+
+
 def test_outputs_parses_wlr_randr(desk):
     desk.fake_bin.stub("wlr-randr", f"cat <<'EOF'\n{WLR_RANDR}EOF")
     out = desk.outputs()
-    assert out["HWCOMPOSER-1"] == {"enabled": True, "position": "0,0", "mode": None,
-                                   "scale": 2.0, "transform": "90"}
-    assert out["HEADLESS-1"] == {"enabled": True, "position": "1100,0", "mode": "3840x2160",
-                                 "scale": 1.5, "transform": "normal"}
-    assert out["HEADLESS-2"] == {"enabled": False, "position": None, "mode": None, "scale": None,
-                                 "transform": "normal"}
+    assert out["HWCOMPOSER-1"] == dict(NO_NAME, enabled=True, position="0,0", mode=None, scale=2.0,
+                                       transform="90", rate=None, size="68x151",
+                                       modes={"1080x2400@60.000": "1080x2400@60.000000Hz"})
+    # A virtual screen's own mode has no refresh rate: none to choose
+    assert out["HEADLESS-1"] == dict(NO_NAME, enabled=True, position="1100,0", mode="3840x2160",
+                                     scale=1.5, transform="normal", rate=None,
+                                     modes={"1920x1080@60.000": "1920x1080@60.000000Hz"})
+    assert out["HEADLESS-2"] == dict(NO_NAME, enabled=False, position=None, mode=None, scale=None,
+                                     transform="normal", rate=None, modes={})
     # The current mode among other flags, a monitor's current mode not its preferred one; no
     # Transform line: not turned
-    assert out["DSI-1"] == {"enabled": True, "position": "0,0", "mode": "1220x2712", "scale": 2.398438,
-                            "transform": "normal"}
-    assert out["DP-1"]["mode"] == "1920x1080"
+    assert out["DSI-1"] == dict(NO_NAME, enabled=True, position="0,0", mode="1220x2712",
+                                scale=2.398438, transform="normal", rate="1220x2712@144.000",
+                                modes={"1220x2712@144.000": "1220x2712@144.000000Hz",
+                                       "1220x2712@120.000": "1220x2712@120.000000Hz"})
+    # Each mode as GNOME Settings writes it, with the text wlr-randr takes
+    assert out["DP-1"] == {"enabled": True, "position": "1131,0", "mode": "1920x1080", "scale": 1.0,
+                           "transform": "normal", "rate": "1920x1080@60.000", "make": "Acme Inc.",
+                           "model": "Q27", "size": "550x310",
+                           "modes": {"2560x1440@59.951": "2560x1440@59.951000Hz",
+                                     "1920x1080@60.000": "1920x1080@60.000000Hz",
+                                     "1920x1080@59.940": "1920x1080@59.939999Hz",
+                                     "1280x720@60.000": "1280x720@60.000000Hz"}}
 
 
 def test_outputs_without_wlr_randr_output(desk):
     desk.fake_bin.stub("wlr-randr", "exit 1")
     assert desk.outputs() == {}
+
+
+# ----- the resolution kept per type of monitor -----
+
+@pytest.mark.parametrize("make, model, kind", [
+    ("Acme Inc.", "Q27", "Acme Inc. Q27"), ("", "Q27", "Q27"), ("Acme Inc.", "", "Acme Inc."),
+    ("", "", "unknown")])
+def test_monitor_type(desk, make, model, kind):
+    assert desk.monitor_type({"make": make, "model": model}) == kind
+
+
+class KeptModes:
+    """org.plinius.desktop with monitor-resolutions, or without it (an older schema, none at all)."""
+
+    def __init__(self, kept, there="key"):
+        self.kept, self.there, self.synced = GLib.Variant("a{ss}", kept), there, 0
+        source = types.SimpleNamespace(lookup=lambda schema, recursive: self if there != "source" else None)
+        self.gio = fakes.Proxy(Gio, SettingsSchemaSource=types.SimpleNamespace(
+            get_default=lambda: source if there != "nothing" else None),
+            Settings=types.SimpleNamespace(new=lambda schema: self, sync=self.sync))
+
+    def has_key(self, key):
+        return self.there == "key" and key == "monitor-resolutions"
+
+    def get_value(self, key):
+        return self.kept
+
+    def set_value(self, key, value):
+        self.kept = value
+
+    def sync(self):
+        self.synced += 1
+
+
+@pytest.fixture
+def kept(monkeypatch):
+    def use(*args):
+        settings = KeptModes(*args)
+        monkeypatch.setattr("gi.repository.Gio", settings.gio)
+        return settings
+    return use
+
+
+def test_monitor_resolution_is_the_one_kept_for_the_type(desk, kept):
+    kept({"Acme Inc. Q27": "1920x1080@60.000", "unknown": "1280x720@60.000"})
+    assert desk.monitor_resolution("Acme Inc. Q27") == "1920x1080@60.000"
+    assert desk.monitor_resolution("Other") is None
+
+
+def test_forget_resolution_keeps_the_other_monitors(desk, kept):
+    settings = kept({"Acme Inc. Q27": "1920x1080@60.000", "unknown": "1280x720@60.000"})
+    desk.forget_resolution("Other")
+    assert settings.synced == 0 and len(settings.kept.unpack()) == 2
+    desk.forget_resolution("Acme Inc. Q27")
+    assert settings.kept.unpack() == {"unknown": "1280x720@60.000"} and settings.synced == 1
+
+
+@pytest.mark.parametrize("there", ["schema", "source", "nothing"])
+def test_no_resolution_without_the_key(desk, kept, there):
+    settings = kept({"Acme Inc. Q27": "1920x1080@60.000"}, there)
+    assert desk.monitor_resolution("Acme Inc. Q27") is None
+    desk.forget_resolution("Acme Inc. Q27")
+    assert settings.synced == 0
+
+
+@pytest.mark.parametrize("size, mode, scale", [
+    ("550x310", "2560x1440@59.951", 1.0),   # 118 dpi
+    ("600x340", "3840x2160@60.000", 1.0),   # 161 dpi
+    ("550x310", "3840x2160@60.000", 1.0),   # 177 dpi
+    ("530x300", "3840x2160@60.000", 2.0),   # 183 dpi
+    ("530x300", "1920x1080@60.000", 1.0),
+    ("310x170", "3840x2160@60.000", 2.0),   # a portable one, 323 dpi
+    ("310x170", "2560x1440@60.000", 2.0),
+    ("150x80", "1920x1080@60.000", 2.0),    # never so large that nothing fits
+    ("100x60", "1280x720@60.000", 1.25),
+    ("60x30", "800x480@60.000", 1.0),
+    ("160x90", "3840x2160@60.000", 1.0),    # the shape of a TV, not its size
+    ("0x0", "3840x2160@60.000", 1.0),
+    (None, "3840x2160@60.000", 1.0),
+    ("unknown", "3840x2160@60.000", 1.0),
+])
+def test_monitor_scale_as_phoc_s(desk, size, mode, scale):
+    assert desk.monitor_scale(size, mode) == scale
 
 
 class FakeMonitor:

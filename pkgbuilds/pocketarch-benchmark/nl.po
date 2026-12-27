@@ -243,8 +243,8 @@ msgstr "Niet geïnstalleerd"
 msgid "The language model failed"
 msgstr "Het taalmodel is mislukt"
 
-msgid "No language model: Settings › Assistant › Language Model"
-msgstr "Geen taalmodel: Instellingen › Assistent › Taalmodel"
+msgid "No language model: Settings › Assistant › Voice Assistant"
+msgstr "Geen taalmodel: Instellingen › Assistent › Spraakassistent"
 
 msgid "Not part of the total"
 msgstr "Telt niet mee in het totaal"

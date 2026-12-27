@@ -1,6 +1,6 @@
 # The Displays page of a phone with a port for a monitor (cc-plinius-external-display.c): two rows,
 # "Phone Display" (the phone's own settings, a page GNOME's panel hands over) and "External
-# Display" with the monitor, the mode (a screen of its own or mirrored) and the desktop on a screen
+# Display" with the monitor, its resolution and refresh rate (kept per type of monitor), the mode (a screen of its own or mirrored) and the desktop on a screen
 # of its own (Phosh, GNOME's nested shell, labwc, Sway or an X session; GNOME, labwc, Sway and
 # XFCE installed through plinius-pkg when chosen). Only DP, HDMI and DVI connectors count as a monitor's.
 #
@@ -17,8 +17,8 @@ from pathlib import Path
 import pytest
 
 from conftest import PKG
-from gcc_harness import (Node, build_panel, call, click, dump, gcc_session, gcc_world, settle,  # noqa: F401
-                         wait_for)
+from gcc_harness import (Node, build_panel, call, click, dump, gcc_session, gcc_world, select,  # noqa: F401
+                         settle, wait_for)
 
 GLUE = r'''
 #include "gcc_driver.h"
@@ -75,6 +75,28 @@ gcc_test_call (GccTest *t, const char *name, JsonArray *args, JsonBuilder *resul
 
         cc_plinius_external_display_set_monitor (ext, monitor, details);
         json_builder_add_null_value (result);
+    } else if (g_str_equal (name, "modes")) {
+        /* vendor, product, [[width, height, mHz, "current preferred"], ...] or null */
+        const char *vendor = json_array_get_null_element (args, 0) ? NULL : json_array_get_string_element (args, 0);
+        const char *product = json_array_get_null_element (args, 1) ? NULL : json_array_get_string_element (args, 1);
+        g_autoptr(GArray) modes = g_array_new (FALSE, TRUE, sizeof (CcPliniusMonitorMode));
+        JsonArray *list = json_array_get_null_element (args, 2) ? NULL : json_array_get_array_element (args, 2);
+
+        for (guint i = 0; list && i < json_array_get_length (list); i++) {
+            JsonArray *m = json_array_get_array_element (list, i);
+            const char *flags = json_array_get_string_element (m, 3);
+            CcPliniusMonitorMode mode = {
+                .width = json_array_get_int_element (m, 0),
+                .height = json_array_get_int_element (m, 1),
+                .rate = json_array_get_int_element (m, 2),
+                .current = strstr (flags, "current") != NULL,
+                .preferred = strstr (flags, "preferred") != NULL,
+            };
+
+            g_array_append_val (modes, mode);
+        }
+        cc_plinius_external_display_set_modes (ext, vendor, product, list ? modes : NULL);
+        json_builder_add_null_value (result);
     } else if (g_str_equal (name, "free_none")) {
         cc_plinius_external_display_free (NULL);
         json_builder_add_null_value (result);
@@ -108,17 +130,16 @@ XFCE_SESSION = ("[Desktop Entry]\nVersion=1.0\nName=Xfce Session\nName[de]=Xfce-
                 "Exec=startxfce4\nTryExec=startxfce4\nType=Application\nDesktopNames=XFCE\n")
 
 
-def schemas(base, name, monitor_keys):
-    """Compiled schemas: org.plinius.desktop with or without the monitor's keys."""
+def schemas(base, name, without=()):
+    """Compiled schemas: org.plinius.desktop, without the keys that start so."""
     d = base / name
     d.mkdir()
     source = PKG / "pocketarch-desktop" / "org.plinius.desktop.gschema.xml"
     tree = ET.parse(source)
-    if not monitor_keys:
-        schema = tree.getroot().find("schema")
-        for key in list(schema.findall("key")):
-            if key.get("name").startswith("monitor-"):
-                schema.remove(key)
+    schema = tree.getroot().find("schema")
+    for key in list(schema.findall("key")):
+        if key.get("name").startswith(tuple(without)):
+            schema.remove(key)
     tree.write(d / source.name)
     subprocess.run(["glib-compile-schemas", "--strict", str(d)], check=True, capture_output=True)
     return d
@@ -138,7 +159,8 @@ def program(gcc_session, tmp_path_factory):
                            ('"/usr/lib/plinius-software/plinius-pkg"', f'"{PKG_TOOL}"')]})
     base = out / "schemas"
     base.mkdir()
-    prog.schemas = {"monitor": schemas(base, "monitor", True), "old": schemas(base, "old", False)}
+    prog.schemas = {"monitor": schemas(base, "monitor"), "old": schemas(base, "old", ["monitor-"]),
+                    "no-modes": schemas(base, "no-modes", ["monitor-resolutions"])}
     return prog
 
 
@@ -326,6 +348,129 @@ def test_a_session_that_is_gone_counts_as_phosh(phone):
     r = phone.run([call("set", "monitor-session", "plasma"), click(type="AdwActionRow", text="External Display"),
                    settle(300), dump("page")])
     assert checked(r.dump("page")) == ["Own Screen", "Phosh"]
+
+
+# ----- resolution and refresh rate -----
+
+WQHD = [[640, 480, 59940, ""], [1920, 1080, 60000, ""], [1920, 1080, 59940, ""], [1920, 1080, 50000, ""],
+        [2560, 1440, 59951, "current preferred"], [1280, 720, 60000, ""], [2560, 1440, 74968, ""]]
+UHD = [[3840, 2160, 60000, "preferred"], [3840, 2160, 30000, ""], [4096, 2160, 24000, ""], [2560, 1440, 119998, ""],
+       [2560, 1440, 60000, "current"], [1600, 1200, 60000, ""]]
+KEPT = {"op": "gsettings_get", "schema": "org.plinius.desktop", "key": "monitor-resolutions"}
+OPEN = [click(type="AdwActionRow", text="External Display"), settle(300)]
+
+
+def keep(value):
+    return {"op": "gsettings_set", "schema": "org.plinius.desktop", "key": "monitor-resolutions", "value": value}
+
+
+def modes(monitor, product="Q27", vendor="Acme"):
+    return call("modes", vendor, product, monitor)
+
+
+def choice(screen, title):
+    """The choices of a row and the one it shows; None: the row is not there."""
+    if not screen.has(type="AdwComboRow", text=title):
+        return None
+    row = screen.one(type="AdwComboRow", text=title)
+    return row["items"], row["selected_text"]
+
+
+def test_the_modes_of_the_monitor_are_offered(phone):
+    r = phone.run([modes(WQHD), *OPEN, dump("page"), KEPT])
+    page = r.dump("page")
+    # The largest first, called what one knows them by; none the desktop does not fit
+    assert choice(page, "Resolution") == (["2560 × 1440 (2K)", "1920 × 1080 (1080p)", "1280 × 720 (720p)"],
+                                          "2560 × 1440 (2K)")
+    assert page.one(type="AdwComboRow", text="Resolution")["subtitle"] == "Recommended: 2560 × 1440 (2K)"
+    assert choice(page, "Refresh Rate") == (["74.97 Hz", "59.95 Hz"], "59.95 Hz")
+    # Shown, not chosen: nothing is kept
+    assert r.value("gsettings_get") in ("{}", "@a{ss} {}")
+    assert not r.warnings()
+
+
+def test_a_4k_monitor(phone):
+    r = phone.run([modes(UHD), *OPEN, dump("page")])
+    page = r.dump("page")
+    assert choice(page, "Resolution") == (["4096 × 2160", "3840 × 2160 (4K)", "2560 × 1440 (2K)", "1600 × 1200"],
+                                          "2560 × 1440 (2K)")
+    assert page.one(type="AdwComboRow", text="Resolution")["subtitle"] == "Recommended: 3840 × 2160 (4K)"
+    assert choice(page, "Refresh Rate") == (["120 Hz", "60 Hz"], "60 Hz")
+
+
+def test_a_chosen_resolution_is_kept_for_this_type_of_monitor(phone):
+    r = phone.run([keep("{'Other Co. TV': '1920x1080@50.000', 'Acme Q27': '1280x720@60.000'}"), modes(WQHD), *OPEN,
+                   dump("before"), select(item="1920 × 1080 (1080p)", type="AdwComboRow", text="Resolution"),
+                   settle(), dump("after"), KEPT])
+    assert choice(r.dump("before"), "Resolution")[1] == "1280 × 720 (720p)"
+    # The refresh rate stays; 59.94 Hz beside 60 Hz is a choice of its own
+    assert choice(r.dump("after"), "Resolution")[1] == "1920 × 1080 (1080p)"
+    assert choice(r.dump("after"), "Refresh Rate") == (["60 Hz", "59.94 Hz", "50 Hz"], "60 Hz")
+    assert r.value("gsettings_get") == "{'Other Co. TV': '1920x1080@50.000', 'Acme Q27': '1920x1080@60.000'}"
+    assert not r.warnings()
+
+
+@pytest.mark.parametrize("now, resolution, kept", [
+    # Close to it, the higher one of two; the closest where there is none
+    ("2560x1440@59.951", "1920 × 1080 (1080p)", "1920x1080@60.000"),
+    ("2560x1440@119.998", "3840 × 2160 (4K)", "3840x2160@60.000"),
+    ("3840x2160@30.000", "4096 × 2160", "4096x2160@24.000"),
+    ("4096x2160@24.000", "3840 × 2160 (4K)", "3840x2160@30.000"),
+])
+def test_another_resolution_takes_the_closest_refresh_rate(phone, now, resolution, kept):
+    monitor = WQHD if "59.951" in now else UHD
+    r = phone.run([keep(f"{{'Acme Q27': '{now}'}}"), modes(monitor), *OPEN,
+                   select(item=resolution, type="AdwComboRow", text="Resolution"), settle(), KEPT])
+    assert r.value("gsettings_get") == f"{{'Acme Q27': '{kept}'}}"
+
+
+def test_a_chosen_refresh_rate_is_kept(phone):
+    r = phone.run([modes(WQHD), *OPEN, select(item="74.97 Hz", type="AdwComboRow", text="Refresh Rate"), settle(),
+                   dump("page"), KEPT])
+    assert choice(r.dump("page"), "Refresh Rate")[1] == "74.97 Hz"
+    assert r.value("gsettings_get") == "{'Acme Q27': '2560x1440@74.968'}"
+
+
+def test_another_type_of_monitor_shows_its_own_choice(phone):
+    r = phone.run([keep("{'Acme Q27': '1920x1080@50.000', 'unknown': '1600x1200@60.000'}"), *OPEN,
+                   modes(WQHD, product=" Q27 "), settle(), dump("first"),
+                   modes(UHD, product="U32"), settle(), dump("second"),
+                   modes(UHD, product=None, vendor=None), settle(), dump("third"), KEPT])
+    assert choice(r.dump("first"), "Refresh Rate") == (["60 Hz", "59.94 Hz", "50 Hz"], "50 Hz")
+    # Nothing kept: what it shows now
+    assert choice(r.dump("second"), "Resolution")[1] == "2560 × 1440 (2K)"
+    assert choice(r.dump("third"), "Resolution")[1] == "1600 × 1200"
+    assert r.value("gsettings_get") == "{'Acme Q27': '1920x1080@50.000', 'unknown': '1600x1200@60.000'}"
+
+
+def test_a_kept_mode_the_monitor_does_not_offer(phone):
+    r = phone.run([keep("{'Acme Q27': '3840x2160@60.000'}"), modes(WQHD), *OPEN, dump("page")])
+    assert choice(r.dump("page"), "Resolution")[1] == "2560 × 1440 (2K)"
+
+
+def test_small_modes_only_where_they_are_the_monitor_s(phone):
+    """A projector of 800 × 600; and refresh rates that read the same are one"""
+    small = [[800, 600, 60317, "preferred"], [800, 600, 60315, "current"], [640, 480, 60000, ""],
+             [800, 480, 60000, ""], [480, 800, 60000, ""]]
+    r = phone.run([modes(small), *OPEN, dump("page")])
+    page = r.dump("page")
+    assert choice(page, "Resolution") == (["800 × 600"], "800 × 600")
+    assert choice(page, "Refresh Rate") == (["60.32 Hz"], "60.32 Hz")
+
+
+@pytest.mark.parametrize("monitor", [None, [], [[1920, 1080, 60000, "preferred"]]])
+def test_no_rows_without_a_mode_to_show(phone, monitor):
+    """No monitor, none of its modes known, or none of them set"""
+    r = phone.run([modes(WQHD), modes(monitor), *OPEN, dump("page")])
+    assert choice(r.dump("page"), "Resolution") is None and choice(r.dump("page"), "Refresh Rate") is None
+    assert not r.warnings()
+
+
+def test_no_rows_with_a_desktop_package_that_does_not_keep_modes(gcc_world, program):
+    phone = Phone(gcc_world, program, schema="no-modes")
+    r = phone.run([modes(WQHD), *OPEN, call("set", "monitor-mode", "mirror"), settle(), dump("page")])
+    assert choice(r.dump("page"), "Resolution") is None
+    assert checked(r.dump("page")) == ["Mirror", "Phosh"]
 
 
 # ----- the X sessions -----

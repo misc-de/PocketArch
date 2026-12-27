@@ -18,9 +18,10 @@
  *
  * Spoken corrections, a second switch while the key is on (apply-corrections of the same schema):
  * plinius-dictated leaves out what one takes back ("two cucumbers, no, two peppers" types "two
- * peppers") with the voice assistant's language model. It shows only with plinius-ai (its schema)
- * and a plinius-dictate that knows the key; while the assistant is off (the link "systemctl
- * enable" makes, as the Assistant panel checks it) it cannot be used and says what it needs.
+ * peppers") with the language model chosen for dictation in the Assistant panel, the voice
+ * assistant's by default. It shows only with plinius-ai (its schema) and a plinius-dictate that
+ * knows the key; while the assistant is off (the link "systemctl enable" makes, as the Assistant
+ * panel checks it) and dictation has no model of its own, it cannot be used and says what it needs.
  *
  * Nothing of this shows without plinius-dictate. Our own strings use the gettext domain
  * plinius-control-center (not GNOME's po/).
@@ -89,6 +90,15 @@ assistant_enabled (void)
     return g_file_test (link, G_FILE_TEST_EXISTS);
 }
 
+/* Whether a model is chosen for dictation itself: it needs no assistant */
+static gboolean
+own_language_model (void)
+{
+    g_autofree char *link = g_build_filename (g_get_user_data_dir (), "plinius-ai", "models", "dictation.gguf", NULL);
+
+    return g_file_test (link, G_FILE_TEST_EXISTS);
+}
+
 /* The switch and the rows as the setting and the installed model say */
 static void
 sync_state (Dictate *self)
@@ -97,17 +107,17 @@ sync_state (Dictate *self)
     gboolean enabled = g_settings_get_boolean (self->settings, "enabled");
 
     if (self->corrections_row) {
-        gboolean assistant = assistant_enabled ();
+        gboolean usable = assistant_enabled () || own_language_model ();
 
         gtk_widget_set_visible (GTK_WIDGET (self->corrections_row), enabled && installed && !self->busy);
-        gtk_widget_set_sensitive (GTK_WIDGET (self->corrections_row), assistant);
+        gtk_widget_set_sensitive (GTK_WIDGET (self->corrections_row), usable);
         adw_action_row_set_subtitle (ADW_ACTION_ROW (self->corrections_row),
-                                     assistant ? P_("When you correct yourself while speaking, only the correction "
-                                                    "is typed: “two cucumbers, no, two peppers” becomes “two "
-                                                    "peppers”. Uses the voice assistant's language model; such "
-                                                    "sentences take about a second longer.")
-                                               : P_("Needs the voice assistant: switch it on under Assistant. Its "
-                                                    "language model leaves out what you take back while speaking."));
+                                     usable ? P_("When you correct yourself while speaking, only the correction "
+                                                 "is typed: “two cucumbers, no, two peppers” becomes “two "
+                                                 "peppers”. Such sentences take about a second longer. The "
+                                                 "language model is chosen under Assistant.")
+                                            : P_("Needs a language model: switch on the voice assistant or "
+                                                 "choose one for dictation, both under Assistant."));
     }
 
     self->syncing = TRUE;

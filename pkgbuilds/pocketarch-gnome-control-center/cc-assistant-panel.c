@@ -3,7 +3,7 @@
  *
  * Plinius: "Assistant Button", a panel of its own in the sidebar. It holds the actions for a
  * short, a double and a long press (cc-plinius-buttons.*, done by plinius-assist) and is only
- * there when plinius-assist's schema is installed.
+ * there when plinius-assist's schema is installed and the phone has such a button.
  * Our own strings use the gettext domain plinius-control-center (not GNOME's po/).
  *
  * SPDX-License-Identifier: MIT
@@ -15,6 +15,7 @@
 
 #include "cc-assistant-panel.h"
 #include "panels/common/cc-plinius-buttons.h"
+#include "panels/common/cc-plinius-device.h"
 #include "shell/cc-application.h"
 
 #define PLINIUS_DOMAIN "plinius-control-center"
@@ -47,7 +48,7 @@ cc_assistant_panel_init (CcAssistantPanel *self)
     cc_plinius_buttons_setup (ADW_PREFERENCES_PAGE (page));
 }
 
-/* Only with plinius-assist, which brings the schema and does the work */
+/* Only with plinius-assist, which brings the schema and does the work, on a phone with the button */
 void
 cc_assistant_panel_static_init_func (void)
 {
@@ -58,5 +59,5 @@ cc_assistant_panel_static_init_func (void)
     if (source)
         schema = g_settings_schema_source_lookup (source, ASSIST_SCHEMA, TRUE);
     cc_shell_model_set_panel_visibility (cc_application_get_model (application), "assistant",
-                                         schema ? CC_PANEL_VISIBLE : CC_PANEL_HIDDEN);
+                                         schema && cc_plinius_device_has_assistant_button () ? CC_PANEL_VISIBLE : CC_PANEL_HIDDEN);
 }

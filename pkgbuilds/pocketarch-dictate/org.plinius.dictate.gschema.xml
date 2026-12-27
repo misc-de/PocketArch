@@ -9,7 +9,7 @@
     <key name="apply-corrections" type="b">
       <default>false</default>
       <summary>Apply spoken corrections</summary>
-      <description>When you correct yourself while dictating ("two cucumbers, no, two peppers"), only the correction is typed. Uses the voice assistant's language model (plinius-ai) and only while it runs.</description>
+      <description>When you correct yourself while dictating ("two cucumbers, no, two peppers"), only the correction is typed. Uses the language model chosen for dictation (plinius-ai), or without one the voice assistant's and only while it runs.</description>
     </key>
     <key name="keep-model" type="u">
       <range min="0" max="86400"/>

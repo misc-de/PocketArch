@@ -1,0 +1,33 @@
+[Unit]
+Description=Language model of dictation (llama.cpp, local only)
+# Only where dictation has a model of its own (GNOME Settings > Assistant > Dictation: a link to the
+# chosen file); without one plinius-dictated asks the voice assistant's server. plinius-dictated
+# starts this one when one dictates and stops it a minute after: nothing enables it
+ConditionPathExists=%h/.local/share/plinius-ai/models/dictation.gguf
+
+[Service]
+# As plinius-ai-llm.service, which says why: 4 threads, one slot, the model mapped and not locked, the
+# first to go when memory runs out
+ExecStart=/usr/bin/llama-server -m %h/.local/share/plinius-ai/models/dictation.gguf \
+	-t 4 -c 2048 -np 1 --jinja --load-mode mmap --host %t/plinius-ai-dictation/llm.sock
+OOMScoreAdjust=500
+# Its socket is in the runtime directory (0700), no port: only this account reaches it
+RuntimeDirectory=plinius-ai-dictation
+RuntimeDirectoryMode=0700
+CPUAffinity=4-7
+Restart=on-failure
+RestartSec=10
+# Reads its model, writes nothing but its socket, no network
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service

@@ -1354,12 +1354,12 @@ msgid "Apply Spoken Corrections"
 msgstr "Учитывать устные исправления"
 
 #: cc-plinius-dictate.c
-msgid "When you correct yourself while speaking, only the correction is typed: “two cucumbers, no, two peppers” becomes “two peppers”. Uses the voice assistant's language model; such sentences take about a second longer."
-msgstr "Если вы поправляете себя во время речи, вводится только исправление: «два огурца, нет, два перца» превращается в «два перца». Использует языковую модель голосового ассистента; такие фразы обрабатываются примерно на секунду дольше."
+msgid "When you correct yourself while speaking, only the correction is typed: “two cucumbers, no, two peppers” becomes “two peppers”. Such sentences take about a second longer. The language model is chosen under Assistant."
+msgstr "Если вы поправляете себя во время речи, вводится только исправление: «два огурца, нет, два перца» превращается в «два перца». Такие фразы обрабатываются примерно на секунду дольше. Языковая модель выбирается в разделе «Ассистент»."
 
 #: cc-plinius-dictate.c
-msgid "Needs the voice assistant: switch it on under Assistant. Its language model leaves out what you take back while speaking."
-msgstr "Нужен голосовой ассистент: включите его в разделе «Ассистент». Его языковая модель убирает то, что вы отменяете во время речи."
+msgid "Needs a language model: switch on the voice assistant or choose one for dictation, both under Assistant."
+msgstr "Нужна языковая модель: включите голосового ассистента или выберите модель для диктовки, и то и другое в разделе «Ассистент»."
 
 #: cc-plinius-dictate.c
 msgid "Update the system in Software first, then try again."
@@ -5630,10 +5630,6 @@ msgstr "Нажмите кнопку ассистента и говорите"
 msgid "Off: the button does what is set for it"
 msgstr "Выключен: кнопка делает то, что для неё настроено"
 
-#, c-format
-msgid "Keeps %s of memory while the assistant is on"
-msgstr "Занимает %s памяти, пока ассистент включён"
-
 msgid "Conversation"
 msgstr "Разговор"
 
@@ -5773,9 +5769,6 @@ msgstr "Поиск файлов и показ фото в ваших папка�
 
 
 
-msgid "Smaller, misunderstands more often"
-msgstr "Меньше, чаще понимает неправильно"
-
 #. TRANSLATORS: %1$s is the model's name, %2$s its size, e.g. "3.3 GB"
 #, c-format
 msgid "%1$s is removed from the phone and frees %2$s. It can be downloaded again."
@@ -5784,18 +5777,10 @@ msgstr "%1$s будет удалена с телефона и освободит
 msgid "Remove Language Model?"
 msgstr "Удалить языковую модель?"
 
-msgid "A model file of your own"
-msgstr "Собственный файл модели"
-
 #. TRANSLATORS: bytes downloaded of all, e.g. "350 MB of 1.2 GB"
 #, c-format
 msgid "%s of %s downloaded"
 msgstr "Загружено %s из %s"
-
-#. TRANSLATORS: %1$s is the download size, %2$s the memory it keeps, e.g. "3.3 GB" and "6.0 GB"
-#, c-format
-msgid "Download of %1$s, keeps %2$s of memory"
-msgstr "Загрузка %1$s, занимает %2$s памяти"
 
 #. TRANSLATORS: %s is the model's name
 #, c-format
@@ -6447,42 +6432,6 @@ msgid "Scan Code"
 msgstr "Сканировать код"
 
 #: cc-ai-panel.c
-msgid "Recommended: quick, understands what you want"
-msgstr "Рекомендуется: быстрая, понимает, что вы хотите"
-
-#: cc-ai-panel.c
-msgid "More exact, but slow on this phone"
-msgstr "Точнее, но на этом телефоне медленная"
-
-#: cc-ai-panel.c
-msgid "More exact, answers more slowly"
-msgstr "Точнее, отвечает медленнее"
-
-#: cc-ai-panel.c
-msgid "A little more exact, answers clearly more slowly"
-msgstr "Немного точнее, отвечает заметно медленнее"
-
-#: cc-ai-panel.c
-msgid "A little more exact, answers more slowly"
-msgstr "Немного точнее, отвечает медленнее"
-
-#: cc-ai-panel.c
-msgid "Most exact, but too slow on this phone"
-msgstr "Самая точная, но на этом телефоне слишком медленная"
-
-#: cc-ai-panel.c
-msgid "Most exact, but slow"
-msgstr "Самая точная, но медленная"
-
-#: cc-ai-panel.c
-msgid "For dictation: corrects best, answers slowly"
-msgstr "Для диктовки: лучше всех исправляет, отвечает медленно"
-
-#: cc-ai-panel.c
-msgid "For dictation: corrects best"
-msgstr "Для диктовки: лучше всех исправляет"
-
-#: cc-ai-panel.c
 msgid "Needs more memory than this phone has"
 msgstr "Нужно больше памяти, чем есть у этого телефона"
 
@@ -6577,3 +6526,127 @@ msgstr "Удалённый ввод"
 #: cc-plinius-security.c
 msgid "Speech Recognition"
 msgstr "Распознавание речи"
+
+#: cc-ai-panel.c
+msgid "AI Models"
+msgstr "Модели ИИ"
+
+#: cc-ai-panel.c
+msgid "Dictation"
+msgstr "Диктовка"
+
+#: cc-ai-panel.c
+msgid "Same as Voice Assistant"
+msgstr "Как у голосового ассистента"
+
+#: cc-ai-panel.c
+msgid "The model chosen here understands spoken corrections. Another one than the voice assistant's takes memory of its own, only while you dictate."
+msgstr "Выбранная здесь модель понимает устные исправления. Модель, отличная от модели голосового ассистента, занимает отдельную память, но только пока вы диктуете."
+
+#: cc-ai-panel.c
+msgid "Needs the microphone key: switch it on under Keyboard"
+msgstr "Нужна клавиша микрофона: включите её в разделе «Клавиатура»"
+
+#: cc-ai-panel.c
+msgid "Needs the voice assistant, or another model chosen below"
+msgstr "Нужен голосовой ассистент или другая модель, выбранная ниже"
+
+#: cc-ai-panel.c
+msgid "“Two cucumbers, no, two peppers” becomes “two peppers”"
+msgstr "«Два огурца, нет, два перца» превращается в «два перца»"
+
+#: cc-ai-panel.c
+#. TRANSLATORS: %s is an amount of memory, e.g. "6.0 GB"
+#, c-format
+msgid "%s while you dictate"
+msgstr "%s, пока вы диктуете"
+
+#: cc-plinius-external-display.c
+msgid "Refresh Rate"
+msgstr "Частота обновления"
+
+#. TRANSLATORS: %s is a resolution, e.g. "2560 × 1440 (2K)"
+#: cc-plinius-external-display.c
+#, c-format
+msgid "Recommended: %s"
+msgstr "Рекомендуется: %s"
+
+#: cc-ai-panel.c
+msgid "Nothing allowed"
+msgstr "Ничего не разрешено"
+
+#: cc-ai-panel.c
+msgid "The assistant reads and uses only what is switched on here."
+msgstr "Ассистент читает и использует только то, что здесь включено."
+
+#: cc-ai-panel.c
+msgid "Tap the microphone in the Assistant app and speak"
+msgstr "Нажмите на микрофон в приложении «Ассистент» и говорите"
+
+#: cc-plinius-power-options.c
+msgid "Power Options"
+msgstr "Параметры питания"
+
+#: cc-plinius-power-options.c
+msgid "Power _Options"
+msgstr "_Параметры питания"
+
+#: cc-plinius-power-options.c
+msgid "While Saving Power"
+msgstr "При энергосбережении"
+
+#: cc-plinius-power-options.c
+msgid "Applies as long as the power saver is on. Afterwards everything is as before."
+msgstr "Действует, пока включено энергосбережение. Затем всё возвращается как было."
+
+#: cc-plinius-power-options.c
+msgid "Turn Off Always-On Display"
+msgstr "Выключать постоянно включённый экран"
+
+#: cc-plinius-power-options.c
+msgid "The screen goes fully dark instead"
+msgstr "Экран гаснет полностью"
+
+#: cc-plinius-power-options.c
+msgid "Turn Off Animated Background"
+msgstr "Выключать анимированный фон"
+
+#: cc-plinius-power-options.c
+msgid "No effects, videos or 360° photos, only the background picture"
+msgstr "Без эффектов, видео и фото 360°, только фоновое изображение"
+
+#: cc-plinius-power-options.c
+msgid "Limit Refresh Rate to 60 Hz"
+msgstr "Ограничить частоту обновления до 60 Гц"
+
+#: cc-plinius-power-options.c
+msgid "Movements look less smooth"
+msgstr "Движения выглядят менее плавно"
+
+#: cc-plinius-power-options.c
+msgid "LTE Instead of 5G"
+msgstr "LTE вместо 5G"
+
+#: cc-plinius-power-options.c
+msgid "Mobile data drops out briefly when switching"
+msgstr "При переключении мобильные данные ненадолго пропадают"
+
+#: cc-plinius-power-options.c
+msgid "More Settings That Affect Power"
+msgstr "Другие настройки, влияющие на расход"
+
+#: cc-plinius-power-options.c
+msgid "Brightness, screen off, refresh rate, always-on display"
+msgstr "Яркость, выключение, частота обновления, постоянно включённый экран"
+
+#: cc-plinius-power-options.c
+msgid "Mobile Network"
+msgstr "Мобильная сеть"
+
+#: cc-plinius-power-options.c
+msgid "5G or LTE"
+msgstr "5G или LTE"
+
+#: cc-plinius-power-options.c
+msgid "GPS and contributing to beaconDB"
+msgstr "GPS и вклад в beaconDB"

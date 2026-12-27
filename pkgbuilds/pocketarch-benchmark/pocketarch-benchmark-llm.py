@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """pocketarch-benchmark-llm: how fast the phone runs the language models of the assistant.
 
-Gemma 4 E2B and E4B as GNOME Settings loads them (Assistant > Language Model) into
+Gemma 4 E2B and E4B as GNOME Settings loads them (Assistant > Voice Assistant) into
 ~/.local/share/plinius-ai/models, measured by llama-bench of llama.cpp with the settings of the
 assistant's plinius-ai-llm.service (4 threads, the file mapped, the weights repacked for the
 processor): how fast a question is read (prompt tokens per second) and an answer written
@@ -18,7 +18,7 @@ import shutil
 import subprocess
 import sys
 
-# key, file, size in bytes: as the catalog of the Language Model page has them (cc-ai-panel.c). The
+# key, file, size in bytes: as the catalog of the Voice Assistant page has them (cc-ai-panel.c). The
 # size tells the file is whole; its SHA-256 was checked when it was loaded.
 MODELS = (("e2b", "gemma-4-E2B_q4_0-it.gguf", 3349516256),
           ("e4b", "gemma-4-E4B_q4_0-it.gguf", 5154941280))

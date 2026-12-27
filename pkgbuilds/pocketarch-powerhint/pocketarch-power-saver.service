@@ -1,0 +1,20 @@
+[Unit]
+Description=What the phone does without while it saves power
+# Follows the power profile (pocketarch-power-profiles); what to do without is chosen in GNOME
+# Settings > Battery > Power Options
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/lib/pocketarch-powerhint/pocketarch-power-saver
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictRealtime=yes
+RestrictAddressFamilies=AF_UNIX
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=graphical-session.target

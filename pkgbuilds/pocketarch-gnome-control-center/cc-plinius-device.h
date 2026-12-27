@@ -15,6 +15,7 @@ G_BEGIN_DECLS
 char *cc_plinius_device_get_processor (void);
 guint64 cc_plinius_device_get_installed_ram (void);
 gboolean cc_plinius_device_is_virtualization_hidden (const char *virt);
+gboolean cc_plinius_device_has_assistant_button (void);
 
 GArray *cc_plinius_device_get_scales (int width, int height);
 char *cc_plinius_device_make_scale_string (double scale);

@@ -45,7 +45,18 @@ A second screen changes nothing on the phone's own panel:
 
 On a phone whose port carries DisplayPort (the Motorola Edge 50 Ultra; the Plinius has no such
 port), Settings › Displays has two rows: **Phone Display** and **External Display**. The second
-shows the monitor that is plugged in, with resolution and refresh rate, and two choices:
+shows the monitor that is plugged in and what can be set for it.
+
+**Resolution** and **Refresh Rate** offer the modes the monitor itself names (its EDID), the common
+ones with the name they are known by (1080p, 2K, 4K), and say which resolution the monitor
+recommends; those narrower than 1024 pixels are left out unless they are the monitor's own. A choice
+shows at once and is kept for this type of monitor, told by vendor and model: every monitor of
+that type gets it again when it is plugged in, another type keeps its own. Without a choice phoc
+takes the mode the monitor prefers. `plinius-desktop-session` sets the mode, before the desktop
+starts, with the scale phoc would give the monitor in that mode. A mode that cannot be set is not
+kept.
+
+What the monitor shows is set for all monitors:
 
 | Display Mode | What the monitor shows |
 |---|---|
@@ -173,7 +184,9 @@ while it is there.
 The settings for the monitor and the bar are the GSettings schema `org.plinius.desktop`:
 `monitor-mode` (`desktop` or `mirror`), `monitor-session` (`phosh`, `gnome`, `labwc`, `sway`, or
 the name of an X session file without `.desktop`, for example `xfce`; one that is gone counts as
-`phosh`) and `bar-position` (`top` or `bottom`). Resolution, scale, keyboard and sound of the
+`phosh`), `monitor-resolutions` (the mode kept per type of monitor, for example
+`{'Acme Q27': '2560x1440@59.951'}`; `unknown` for one without vendor and model) and `bar-position`
+(`top` or `bottom`). The virtual screen's resolution, scale, keyboard and sound of the
 desktop are in `~/.config/plinius-desktop/settings.ini`.
 
 ## Checking

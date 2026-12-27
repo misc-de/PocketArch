@@ -1,0 +1,92 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 21:30:00 +0100
+Subject: [PATCH] power: Power Options as a page
+
+Plinius: a row "Power Options" below Battery Condition names the power
+mode that is on and opens a page of its own: GNOME's Power Mode and
+Automatic Power Saver move there, below them what the phone does without
+while it saves power (pocketarch-power-saver: always-on display,
+animated background, refresh rate, 5G), then rows to the other pages
+with settings that cost power. Without a power profile service nothing
+moves and no row shows. The page is cc-plinius-power-options.c.
+---
+ panels/power/cc-power-panel.c | 24 ++++++++++++++++++------
+ panels/power/meson.build      |  1 +
+ 2 files changed, 19 insertions(+), 6 deletions(-)
+
+diff --git a/panels/power/cc-power-panel.c b/panels/power/cc-power-panel.c
+index 5aeefedfc..407079b68 100644
+--- a/panels/power/cc-power-panel.c
++++ b/panels/power/cc-power-panel.c
+@@ -31,6 +31,7 @@
+ #include "cc-number-row.h"
+ #include "cc-plinius-battery.h"
+ #include "cc-plinius-battery-usage.h"
++#include "cc-plinius-power-options.h"
+ #include "cc-power-panel.h"
+ #include "cc-power-profile-info-row.h"
+ #include "cc-power-profile-row.h"
+@@ -111,6 +112,8 @@ struct _CcPowerPanel {
+     GtkWidget *reverse_charge_row;
+     gboolean plinius_limit;
+     GtkWidget *battery_condition_group;
++    /* Plinius: the row to Power Options, NULL without power profiles */
++    GtkWidget *power_options_row;
+     GDBusProxy *shell_brightness_proxy;
+     gboolean has_brightness_control;
+ 
+@@ -246,7 +249,10 @@ ensure_power_saving_title (CcPowerPanel *self)
+ 
+     /* TRANSLATORS: This is the same title as the title from the .ui file, but without mnemonic */
+     power_saving_title = _("Power Saving");
+-    if (gtk_widget_is_visible (GTK_WIDGET (self->power_saving_group))) {
++    if (self->power_options_row) {
++        /* Plinius: on the page Power Options, right below the modes */
++        adw_preferences_group_set_title (self->power_saving_group, "");
++    } else if (gtk_widget_is_visible (GTK_WIDGET (self->power_saving_group))) {
+         adw_preferences_group_set_title (self->power_saving_group, power_saving_title);
+         adw_preferences_group_set_title (self->blank_screen_group, "");
+     } else {
+@@ -1377,6 +1383,7 @@ cc_power_panel_class_init (CcPowerPanelClass *klass)
+ static void
+ cc_power_panel_init (CcPowerPanel *self)
+ {
++    AdwPreferencesGroup *battery_pages_group;
+     guint i;
+ 
+     g_resources_register (cc_power_get_resource ());
+@@ -1411,11 +1418,16 @@ cc_power_panel_init (CcPowerPanel *self)
+     /* Plinius: Battery Usage (plinius-energy) and Battery Condition as pages of their own, their
+      * rows right after the battery level; plinius-charge's options */
+     self->battery_condition_group = cc_plinius_battery_group_new ();
+-    adw_preferences_page_insert (ADW_PREFERENCES_PAGE (gtk_widget_get_ancestor (GTK_WIDGET (self->battery_section),
+-                                                                                ADW_TYPE_PREFERENCES_PAGE)),
+-                                 ADW_PREFERENCES_GROUP (cc_plinius_battery_pages_new (CC_PANEL (self),
+-                                                                                      self->battery_condition_group)),
+-                                 1);
++    battery_pages_group = ADW_PREFERENCES_GROUP (cc_plinius_battery_pages_new (CC_PANEL (self),
++                                                                               self->battery_condition_group));
++    adw_preferences_page_insert (self->general_page, battery_pages_group, 1);
++    /* Plinius: Power Mode and Automatic Power Saver on the page Power Options, with what
++     * pocketarch-power-saver switches off while saving power */
++    self->power_options_row = cc_plinius_power_options_row_new (CC_PANEL (self), self->general_page,
++                                                                self->power_profile_section, self->power_saving_group,
++                                                                self->power_profiles_proxy);
++    if (self->power_options_row)
++        adw_preferences_group_add (battery_pages_group, self->power_options_row);
+     self->plinius_charge = cc_plinius_charge_proxy_new ();
+     if (self->plinius_charge) {
+         if (cc_plinius_charge_get (self->plinius_charge, "HasFastCharge")) {
+diff --git a/panels/power/meson.build b/panels/power/meson.build
+index 1022ce247..e192ff340 100644
+--- a/panels/power/meson.build
++++ b/panels/power/meson.build
+@@ -32,6 +32,7 @@ sources = files(
+   'cc-battery-row.c',
+   'cc-plinius-battery.c',
+   'cc-plinius-battery-usage.c',
++  'cc-plinius-power-options.c',
+   'cc-power-panel.c',
+   'cc-power-profile-row.c',
+   'cc-power-profile-info-row.c'

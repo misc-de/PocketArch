@@ -1348,12 +1348,12 @@ msgid "Apply Spoken Corrections"
 msgstr "Gesprochene Korrekturen übernehmen"
 
 #: cc-plinius-dictate.c
-msgid "When you correct yourself while speaking, only the correction is typed: “two cucumbers, no, two peppers” becomes “two peppers”. Uses the voice assistant's language model; such sentences take about a second longer."
-msgstr "Wenn du dich beim Sprechen verbesserst, wird nur die Korrektur geschrieben: „zwei Gurken, nein, zwei Paprika“ wird zu „zwei Paprika“. Nutzt das Sprachmodell des Sprachassistenten; solche Sätze brauchen etwa eine Sekunde länger."
+msgid "When you correct yourself while speaking, only the correction is typed: “two cucumbers, no, two peppers” becomes “two peppers”. Such sentences take about a second longer. The language model is chosen under Assistant."
+msgstr "Wenn du dich beim Sprechen verbesserst, wird nur die Korrektur geschrieben: „zwei Gurken, nein, zwei Paprika“ wird zu „zwei Paprika“. Solche Sätze brauchen etwa eine Sekunde länger. Das Sprachmodell wählst du unter Assistent."
 
 #: cc-plinius-dictate.c
-msgid "Needs the voice assistant: switch it on under Assistant. Its language model leaves out what you take back while speaking."
-msgstr "Braucht den Sprachassistenten: schalte ihn unter Assistent ein. Sein Sprachmodell lässt weg, was du beim Sprechen zurücknimmst."
+msgid "Needs a language model: switch on the voice assistant or choose one for dictation, both under Assistant."
+msgstr "Braucht ein Sprachmodell: schalte den Sprachassistenten ein oder wähle eines für das Diktieren, beides unter Assistent."
 
 #: cc-plinius-dictate.c
 msgid "Update the system in Software first, then try again."
@@ -5605,10 +5605,6 @@ msgstr "Assistenz-Taste drücken und sprechen"
 msgid "Off: the button does what is set for it"
 msgstr "Aus: Die Taste tut, was für sie eingestellt ist"
 
-#, c-format
-msgid "Keeps %s of memory while the assistant is on"
-msgstr "Belegt %s Arbeitsspeicher, solange der Assistent an ist"
-
 msgid "Conversation"
 msgstr "Gespräch"
 
@@ -5747,9 +5743,6 @@ msgstr "Dateien finden und Fotos zeigen, in deinen Ordnern"
 
 
 
-msgid "Smaller, misunderstands more often"
-msgstr "Kleiner, versteht öfter falsch"
-
 #. TRANSLATORS: %1$s is the model's name, %2$s its size, e.g. "3.3 GB"
 #, c-format
 msgid "%1$s is removed from the phone and frees %2$s. It can be downloaded again."
@@ -5758,18 +5751,10 @@ msgstr "%1$s wird vom Telefon entfernt und gibt %2$s frei. Es kann wieder herunt
 msgid "Remove Language Model?"
 msgstr "Sprachmodell entfernen?"
 
-msgid "A model file of your own"
-msgstr "Eine eigene Modelldatei"
-
 #. TRANSLATORS: bytes downloaded of all, e.g. "350 MB of 1.2 GB"
 #, c-format
 msgid "%s of %s downloaded"
 msgstr "%s von %s heruntergeladen"
-
-#. TRANSLATORS: %1$s is the download size, %2$s the memory it keeps, e.g. "3.3 GB" and "6.0 GB"
-#, c-format
-msgid "Download of %1$s, keeps %2$s of memory"
-msgstr "Download von %1$s, belegt %2$s Arbeitsspeicher"
 
 #. TRANSLATORS: %s is the model's name
 #, c-format
@@ -6420,42 +6405,6 @@ msgid "Scan Code"
 msgstr "Code scannen"
 
 #: cc-ai-panel.c
-msgid "Recommended: quick, understands what you want"
-msgstr "Empfohlen: schnell, versteht, was du willst"
-
-#: cc-ai-panel.c
-msgid "More exact, but slow on this phone"
-msgstr "Genauer, auf diesem Telefon aber langsam"
-
-#: cc-ai-panel.c
-msgid "More exact, answers more slowly"
-msgstr "Genauer, antwortet langsamer"
-
-#: cc-ai-panel.c
-msgid "A little more exact, answers clearly more slowly"
-msgstr "Etwas genauer, antwortet deutlich langsamer"
-
-#: cc-ai-panel.c
-msgid "A little more exact, answers more slowly"
-msgstr "Etwas genauer, antwortet langsamer"
-
-#: cc-ai-panel.c
-msgid "Most exact, but too slow on this phone"
-msgstr "Am genauesten, auf diesem Telefon aber zu langsam"
-
-#: cc-ai-panel.c
-msgid "Most exact, but slow"
-msgstr "Am genauesten, aber langsam"
-
-#: cc-ai-panel.c
-msgid "For dictation: corrects best, answers slowly"
-msgstr "Für Diktate: korrigiert am besten, antwortet langsam"
-
-#: cc-ai-panel.c
-msgid "For dictation: corrects best"
-msgstr "Für Diktate: korrigiert am besten"
-
-#: cc-ai-panel.c
 msgid "Needs more memory than this phone has"
 msgstr "Braucht mehr Arbeitsspeicher, als dieses Telefon hat"
 
@@ -6550,3 +6499,127 @@ msgstr "Eingabegerät"
 #: cc-plinius-security.c
 msgid "Speech Recognition"
 msgstr "Spracherkennung"
+
+#: cc-ai-panel.c
+msgid "AI Models"
+msgstr "KI-Modelle"
+
+#: cc-ai-panel.c
+msgid "Dictation"
+msgstr "Diktieren"
+
+#: cc-ai-panel.c
+msgid "Same as Voice Assistant"
+msgstr "Wie Sprachassistent"
+
+#: cc-ai-panel.c
+msgid "The model chosen here understands spoken corrections. Another one than the voice assistant's takes memory of its own, only while you dictate."
+msgstr "Das hier gewählte Modell versteht gesprochene Korrekturen. Ein anderes als das des Sprachassistenten belegt eigenen Speicher, aber nur, während du diktierst."
+
+#: cc-ai-panel.c
+msgid "Needs the microphone key: switch it on under Keyboard"
+msgstr "Braucht die Mikrofontaste: schalte sie unter Tastatur ein"
+
+#: cc-ai-panel.c
+msgid "Needs the voice assistant, or another model chosen below"
+msgstr "Braucht den Sprachassistenten oder ein anderes, unten gewähltes Modell"
+
+#: cc-ai-panel.c
+msgid "“Two cucumbers, no, two peppers” becomes “two peppers”"
+msgstr "„Zwei Gurken, nein, zwei Paprika“ wird zu „zwei Paprika“"
+
+#: cc-ai-panel.c
+#. TRANSLATORS: %s is an amount of memory, e.g. "6.0 GB"
+#, c-format
+msgid "%s while you dictate"
+msgstr "%s, während du diktierst"
+
+#: cc-plinius-external-display.c
+msgid "Refresh Rate"
+msgstr "Bildwiederholrate"
+
+#. TRANSLATORS: %s is a resolution, e.g. "2560 × 1440 (2K)"
+#: cc-plinius-external-display.c
+#, c-format
+msgid "Recommended: %s"
+msgstr "Empfohlen: %s"
+
+#: cc-ai-panel.c
+msgid "Nothing allowed"
+msgstr "Nichts erlaubt"
+
+#: cc-ai-panel.c
+msgid "The assistant reads and uses only what is switched on here."
+msgstr "Der Assistent liest und nutzt nur, was hier eingeschaltet ist."
+
+#: cc-ai-panel.c
+msgid "Tap the microphone in the Assistant app and speak"
+msgstr "In der App „Assistent“ auf das Mikrofon tippen und sprechen"
+
+#: cc-plinius-power-options.c
+msgid "Power Options"
+msgstr "Energieoptionen"
+
+#: cc-plinius-power-options.c
+msgid "Power _Options"
+msgstr "Energie_optionen"
+
+#: cc-plinius-power-options.c
+msgid "While Saving Power"
+msgstr "Beim Energiesparen"
+
+#: cc-plinius-power-options.c
+msgid "Applies as long as the power saver is on. Afterwards everything is as before."
+msgstr "Gilt, solange das Energiesparen an ist. Danach ist alles wieder wie vorher."
+
+#: cc-plinius-power-options.c
+msgid "Turn Off Always-On Display"
+msgstr "Always-On-Display ausschalten"
+
+#: cc-plinius-power-options.c
+msgid "The screen goes fully dark instead"
+msgstr "Der Bildschirm wird stattdessen ganz dunkel"
+
+#: cc-plinius-power-options.c
+msgid "Turn Off Animated Background"
+msgstr "Animierten Hintergrund ausschalten"
+
+#: cc-plinius-power-options.c
+msgid "No effects, videos or 360° photos, only the background picture"
+msgstr "Keine Effekte, Videos oder 360°-Fotos, nur das Hintergrundbild"
+
+#: cc-plinius-power-options.c
+msgid "Limit Refresh Rate to 60 Hz"
+msgstr "Bildwiederholrate auf 60 Hz begrenzen"
+
+#: cc-plinius-power-options.c
+msgid "Movements look less smooth"
+msgstr "Bewegungen wirken weniger flüssig"
+
+#: cc-plinius-power-options.c
+msgid "LTE Instead of 5G"
+msgstr "LTE statt 5G"
+
+#: cc-plinius-power-options.c
+msgid "Mobile data drops out briefly when switching"
+msgstr "Beim Umschalten setzen die mobilen Daten kurz aus"
+
+#: cc-plinius-power-options.c
+msgid "More Settings That Affect Power"
+msgstr "Weitere Einstellungen mit Einfluss auf den Verbrauch"
+
+#: cc-plinius-power-options.c
+msgid "Brightness, screen off, refresh rate, always-on display"
+msgstr "Helligkeit, Abschalten, Bildwiederholrate, Always-On-Display"
+
+#: cc-plinius-power-options.c
+msgid "Mobile Network"
+msgstr "Mobilfunk"
+
+#: cc-plinius-power-options.c
+msgid "5G or LTE"
+msgstr "5G oder LTE"
+
+#: cc-plinius-power-options.c
+msgid "GPS and contributing to beaconDB"
+msgstr "GPS und Beiträge zu beaconDB"

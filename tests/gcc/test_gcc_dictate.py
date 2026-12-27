@@ -403,10 +403,10 @@ def test_while_nothing_is_downloaded_yet_the_row_says_preparing(program, gcc_wor
 
 CORRECTIONS = "Apply Spoken Corrections"
 ON_SUBTITLE = ("When you correct yourself while speaking, only the correction is typed: “two cucumbers, no, "
-               "two peppers” becomes “two peppers”. Uses the voice assistant's language model; such sentences "
-               "take about a second longer.")
-OFF_SUBTITLE = ("Needs the voice assistant: switch it on under Assistant. Its language model leaves out what "
-                "you take back while speaking.")
+               "two peppers” becomes “two peppers”. Such sentences take about a second longer. The language "
+               "model is chosen under Assistant.")
+OFF_SUBTITLE = ("Needs a language model: switch on the voice assistant or choose one for dictation, both under "
+                "Assistant.")
 
 
 def assistant_on(world):
@@ -467,6 +467,17 @@ def test_corrections_without_the_assistant_say_what_they_need(program, gcc_world
     r = gcc_world.run(program, [set_enabled(True), settle(), dump("main")])
     row = r.dump("main").one(type="AdwSwitchRow", text=CORRECTIONS)
     assert row["subtitle"] == OFF_SUBTITLE and row.get("sensitive") is False
+
+
+def test_corrections_with_a_model_of_its_own_need_no_assistant(program, gcc_world, phone):
+    phone.model()
+    models = gcc_world.home / ".local/share/plinius-ai/models"
+    models.mkdir(parents=True)
+    (models / "small.gguf").write_text("GGUF")
+    (models / "dictation.gguf").symlink_to(models / "small.gguf")
+    r = gcc_world.run(program, [set_enabled(True), settle(), dump("main")])
+    row = r.dump("main").one(type="AdwSwitchRow", text=CORRECTIONS)
+    assert row["subtitle"] == ON_SUBTITLE and row.get("sensitive") is None
 
 
 def schemas_without(gcc_world, tmp_path, keep):

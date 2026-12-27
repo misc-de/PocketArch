@@ -15,7 +15,7 @@ Dictation and speech output are in the image.
 | Part | Package | What it does |
 |---|---|---|
 | Voice assistant | `pocketarch-ai` | `plinius-ai-assistant` (user unit `plinius-ai-assistant.service`), D-Bus `org.plinius.Assistant1`; the app Assistant (`plinius-ai-conversations`) |
-| Language model server | `pocketarch-ai`, `llama.cpp` | `llama-server` as user unit `plinius-ai-llm.service`, part of the assistant's unit |
+| Language model server | `pocketarch-ai`, `llama.cpp` | `llama-server` as user unit `plinius-ai-llm.service`, part of the assistant's unit; `plinius-ai-dictation.service` for dictation with a model of its own |
 | Speech recognition | `pocketarch-dictate`, `pocketarch-dictate-models`, `pocketarch-dictate-canary`, `sherpa-onnx` | `plinius-dictated`, D-Bus `org.plinius.Dictate1`, started on demand |
 | Speech output | `pocketarch-speech`, `pocketarch-speech-voice-*`, `ptts` | `plinius-speechd`, D-Bus `org.plinius.Speech1`, started on demand |
 | Assistant button | `pocketarch-assist` | short, double and long press; one of the actions is the voice assistant |
@@ -44,7 +44,7 @@ written anywhere.
 ## Switching it on
 
 1. Install `pocketarch-ai`; it brings `llama.cpp`, the recognition models and the speech output.
-2. Settings › Assistant › Language Model › Voice Assistant. The switch on top of the page enables
+2. Settings › Assistant › Voice Assistant. The switch on top of the page enables
    and starts `plinius-ai-assistant.service` (`systemctl --user enable --now`); the model server
    goes with it. Only while it is on does the page list the models. It can be switched on before
    there is a language model: the assistant then waits for one (`ConditionPathExists`, the button
@@ -124,24 +124,46 @@ CPU only.
   server the first to go when memory runs out; it restarts by itself;
 - without a model file the unit does not start (`ConditionPathExists`).
 
+Dictation can have a model of its own, the link `dictation.gguf` in the same folder. A second server
+answers with it, `plinius-ai-dictation.service`, confined the same way and independent of the
+assistant. Nothing enables it: `plinius-dictated` starts it as one begins to dictate with spoken
+corrections on, and stops it when it exits, a minute after the last dictation (`keep-model`). The
+first correction waits up to six seconds for the model to be read, then the sentence is typed as
+heard. While the assistant runs with the same file, dictation asks its server instead of loading
+the model twice.
+
 Right after a start the assistant has the model read its fixed prompts once, so the first request
 is as quick as the next.
 
 ### Models
 
-Settings › Assistant › Language Model lists, while the assistant is on, the models of its catalog
-and any GGUF file in `~/.local/share/plinius-ai/models`. The catalog comes in the order that serves
-the phone, told by its memory (`MemTotal`): below 10 GB, 10 to 14 GB (the 12 GB phones with the
-Dimensity 7300), 14 GB and more (the 16 GB Snapdragon 8s Gen 3). A model whose memory (below)
-would be more than 80 % of `MemTotal` comes last and cannot be downloaded. Each row says what the
-model is for on that phone; on its right, in one column, the choice of an installed model or the
-download of one not there. The chosen one is where the link `assistant.gguf` leads; choosing
-another sets the link and, while the assistant is on, restarts it with its model server.
+Settings › Assistant lists under AI Models what language models are used for, each task with its
+model: the voice assistant and dictation (its spoken corrections). Each opens a page with the choice
+of its model. The Voice Assistant page offers it while the assistant is on; the Dictation page always,
+its first choice being "Same as Voice Assistant", the default there. Listed are the models of the
+catalog, any GGUF file in `~/.local/share/plinius-ai/models` and those llama.cpp
+downloaded itself (`llama-server -hf …`, in `~/.cache/huggingface/hub`). Left out are GGUF files
+that write no text, told by their header: the picture part of a model (`mmproj`), adapters and
+decision models. The catalog comes in the order that serves the phone, told by its memory
+(`MemTotal`): below 10 GB, 10 to 14 GB (the 12 GB phones with the Dimensity 7300), 14 GB and more
+(the 16 GB Snapdragon 8s Gen 3). A model whose memory (below) would be more than 80 % of `MemTotal`
+comes last and cannot be downloaded. A row has the model's name, and Default for Gemma 4 E2B; on
+its right, in one column, the choice of an installed model or the download of one not there. The
+chosen one is where the task's link leads (`assistant.gguf`, `dictation.gguf`); choosing another sets
+the link. The assistant, while it is on, is restarted with its model server; dictation's server is
+stopped and takes the new model the next time one dictates. A download or an added file is chosen for
+the task on whose page it was started. The 80 % count one model: two different ones in use at once
+need the memory of both.
+
+The list follows the folders while it is open. If the chosen file is gone, Settings chooses the
+default model where that is installed; otherwise the assistant waits for a model. Dictation goes back
+to the assistant's.
 
 A tap on a row shows what we know of the model: how many of our test's requests it understood,
 in how many it recognized the language, how many details it got right, what was measured on the
 phone's processor (System › About, `device.conf`), its memory, size and license; and Remove for a
-model in the folder that is not chosen, or Download. A catalog model is downloaded with curl from
+model in the models folder that is chosen for no task (what llama.cpp downloaded is not removed here), or
+Download. A catalog model is downloaded with curl from
 Hugging Face at a fixed revision, resumed where a download stopped, checked against its SHA-256
 and only then put in place. The download is Settings', not the page's: it goes on when the page
 is left, the page opened again shows it and starts no second one, and it ends with Settings.
@@ -153,7 +175,7 @@ download and one at a time with one. It then becomes the chosen model.
 
 | Model | File | License | 16 GB phone | 12 GB phone | Below 10 GB |
 |---|---|---|---|---|---|
-| Gemma 4 E2B (Q4_0) | 3.3 GB | Apache-2.0 | 1, recommended | 1, recommended | 1, recommended |
+| Gemma 4 E2B (Q4_0) | 3.3 GB | Apache-2.0 | 1, default | 1, default | 1, default |
 | Nemotron 3.5 Bolt E4B (Q4_K_M) | 6.2 GB | OpenMDW-1.1 | 2, more exact, slower | 4, slow | 5 |
 | Gemma 4 E4B (Q4_0) | 5.2 GB | Apache-2.0 | 3, a little more exact, slower | 2, clearly slower | 4 |
 | Qwen3.5 9B (Q4_0) | 5.4 GB | Apache-2.0 | 4, most exact, slow | 5, too slow | 6 |
@@ -233,9 +255,9 @@ only.
 bar in Stevia; tapping it types what one says until it is tapped again. The image brings the model;
 without it, switching dictation on installs `pocketarch-dictate-models` first.
 **Spoken corrections** ("two cucumbers, no, two peppers" types "two peppers") are a second switch:
-only an utterance with a word of correction goes to the assistant's language model, and its answer
-is taken only if it consists of the utterance's own words with a few left out. They work only while
-the assistant runs.
+only an utterance with a word of correction goes to a language model, and its answer is taken only if
+it consists of the utterance's own words with a few left out. The model is the assistant's, while the
+assistant runs, or one chosen for dictation, which needs no assistant.
 
 ## Speech output
 
@@ -337,20 +359,24 @@ after a question the assistant asked ("Which one do you mean?"); never on the lo
 
 | Row | Setting (`org.plinius.ai`) | Default |
 |---|---|---|
-| Assistant Button | the button's page | |
-| Language Model | the page: Voice Assistant (the user unit, enabled or not, off by default) and the link `assistant.gguf` (none) | |
+| Assistant Button | the button's page; there only on a phone with such a button | |
+| Voice Assistant | the page: the user unit, enabled or not (off by default), and the link `assistant.gguf` (none) | |
+| Dictation | the page: `apply-corrections` of `org.plinius.dictate` (off), and the link `dictation.gguf` | the assistant's model |
+| Access to Your Data | the page: `data-access`, one switch per area; the row names what is allowed | nothing allowed |
 | Wait for Follow-up Questions | `follow-up-listening` | on |
 | Form of Address | `address`: Automatic, Formal, Informal | Automatic |
 | Language | `language`: Automatic, Deutsch, English, Français, Español | Automatic |
 | Read Out New Messages | `read-messages`: Off, Only with a Headset, Always | Only with a Headset |
 | On the Lock Screen | `lock-screen` | on |
-| Access to Your Data | `data-access`, one switch per area | all on |
 | Online Sources | `online-sources`: Weather | off |
 
 `history-days` (default 30) sets how long the Assistant app keeps conversations. The assistant
 reads all of these at every press of the button.
 
 ### Access to your data
+
+Nothing is allowed until it is switched on here. A request into an area that is off is answered with
+that, and nothing of it is read.
 
 | Area | What it covers |
 |---|---|

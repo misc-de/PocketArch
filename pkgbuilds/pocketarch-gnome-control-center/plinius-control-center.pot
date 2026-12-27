@@ -1490,11 +1490,11 @@ msgid "Apply Spoken Corrections"
 msgstr ""
 
 #: cc-plinius-dictate.c
-msgid "When you correct yourself while speaking, only the correction is typed: “two cucumbers, no, two peppers” becomes “two peppers”. Uses the voice assistant's language model; such sentences take about a second longer."
+msgid "When you correct yourself while speaking, only the correction is typed: “two cucumbers, no, two peppers” becomes “two peppers”. Such sentences take about a second longer. The language model is chosen under Assistant."
 msgstr ""
 
 #: cc-plinius-dictate.c
-msgid "Needs the voice assistant: switch it on under Assistant. Its language model leaves out what you take back while speaking."
+msgid "Needs a language model: switch on the voice assistant or choose one for dictation, both under Assistant."
 msgstr ""
 
 #: cc-plinius-dictate.c cc-plinius-pkg.c cc-speech-panel.c
@@ -6019,10 +6019,6 @@ msgstr ""
 msgid "Off: the button does what is set for it"
 msgstr ""
 
-#, c-format
-msgid "Keeps %s of memory while the assistant is on"
-msgstr ""
-
 msgid "Conversation"
 msgstr ""
 
@@ -6180,9 +6176,6 @@ msgstr ""
 
 
 
-msgid "Smaller, misunderstands more often"
-msgstr ""
-
 #. TRANSLATORS: %1$s is the model's name, %2$s its size, e.g. "3.3 GB"
 #, c-format
 msgid "%1$s is removed from the phone and frees %2$s. It can be downloaded again."
@@ -6191,17 +6184,9 @@ msgstr ""
 msgid "Remove Language Model?"
 msgstr ""
 
-msgid "A model file of your own"
-msgstr ""
-
 #. TRANSLATORS: bytes downloaded of all, e.g. "350 MB of 1.2 GB"
 #, c-format
 msgid "%s of %s downloaded"
-msgstr ""
-
-#. TRANSLATORS: %1$s is the download size, %2$s the memory it keeps, e.g. "3.3 GB" and "6.0 GB"
-#, c-format
-msgid "Download of %1$s, keeps %2$s of memory"
 msgstr ""
 
 #. TRANSLATORS: %s is the model's name
@@ -6870,42 +6855,6 @@ msgid "Scan Code"
 msgstr ""
 
 #: cc-ai-panel.c
-msgid "Recommended: quick, understands what you want"
-msgstr ""
-
-#: cc-ai-panel.c
-msgid "More exact, but slow on this phone"
-msgstr ""
-
-#: cc-ai-panel.c
-msgid "More exact, answers more slowly"
-msgstr ""
-
-#: cc-ai-panel.c
-msgid "A little more exact, answers clearly more slowly"
-msgstr ""
-
-#: cc-ai-panel.c
-msgid "A little more exact, answers more slowly"
-msgstr ""
-
-#: cc-ai-panel.c
-msgid "Most exact, but too slow on this phone"
-msgstr ""
-
-#: cc-ai-panel.c
-msgid "Most exact, but slow"
-msgstr ""
-
-#: cc-ai-panel.c
-msgid "For dictation: corrects best, answers slowly"
-msgstr ""
-
-#: cc-ai-panel.c
-msgid "For dictation: corrects best"
-msgstr ""
-
-#: cc-ai-panel.c
 msgid "Needs more memory than this phone has"
 msgstr ""
 
@@ -6999,4 +6948,128 @@ msgstr ""
 
 #: cc-plinius-security.c
 msgid "Speech Recognition"
+msgstr ""
+
+#: cc-ai-panel.c
+msgid "AI Models"
+msgstr ""
+
+#: cc-ai-panel.c
+msgid "Dictation"
+msgstr ""
+
+#: cc-ai-panel.c
+msgid "Same as Voice Assistant"
+msgstr ""
+
+#: cc-ai-panel.c
+msgid "The model chosen here understands spoken corrections. Another one than the voice assistant's takes memory of its own, only while you dictate."
+msgstr ""
+
+#: cc-ai-panel.c
+msgid "Needs the microphone key: switch it on under Keyboard"
+msgstr ""
+
+#: cc-ai-panel.c
+msgid "Needs the voice assistant, or another model chosen below"
+msgstr ""
+
+#: cc-ai-panel.c
+msgid "“Two cucumbers, no, two peppers” becomes “two peppers”"
+msgstr ""
+
+#: cc-ai-panel.c
+#. TRANSLATORS: %s is an amount of memory, e.g. "6.0 GB"
+#, c-format
+msgid "%s while you dictate"
+msgstr ""
+
+#: cc-plinius-external-display.c
+msgid "Refresh Rate"
+msgstr ""
+
+#. TRANSLATORS: %s is a resolution, e.g. "2560 × 1440 (2K)"
+#: cc-plinius-external-display.c
+#, c-format
+msgid "Recommended: %s"
+msgstr ""
+
+#: cc-ai-panel.c
+msgid "Nothing allowed"
+msgstr ""
+
+#: cc-ai-panel.c
+msgid "The assistant reads and uses only what is switched on here."
+msgstr ""
+
+#: cc-ai-panel.c
+msgid "Tap the microphone in the Assistant app and speak"
+msgstr ""
+
+#: cc-plinius-power-options.c
+msgid "Power Options"
+msgstr ""
+
+#: cc-plinius-power-options.c
+msgid "Power _Options"
+msgstr ""
+
+#: cc-plinius-power-options.c
+msgid "While Saving Power"
+msgstr ""
+
+#: cc-plinius-power-options.c
+msgid "Applies as long as the power saver is on. Afterwards everything is as before."
+msgstr ""
+
+#: cc-plinius-power-options.c
+msgid "Turn Off Always-On Display"
+msgstr ""
+
+#: cc-plinius-power-options.c
+msgid "The screen goes fully dark instead"
+msgstr ""
+
+#: cc-plinius-power-options.c
+msgid "Turn Off Animated Background"
+msgstr ""
+
+#: cc-plinius-power-options.c
+msgid "No effects, videos or 360° photos, only the background picture"
+msgstr ""
+
+#: cc-plinius-power-options.c
+msgid "Limit Refresh Rate to 60 Hz"
+msgstr ""
+
+#: cc-plinius-power-options.c
+msgid "Movements look less smooth"
+msgstr ""
+
+#: cc-plinius-power-options.c
+msgid "LTE Instead of 5G"
+msgstr ""
+
+#: cc-plinius-power-options.c
+msgid "Mobile data drops out briefly when switching"
+msgstr ""
+
+#: cc-plinius-power-options.c
+msgid "More Settings That Affect Power"
+msgstr ""
+
+#: cc-plinius-power-options.c
+msgid "Brightness, screen off, refresh rate, always-on display"
+msgstr ""
+
+#: cc-plinius-power-options.c
+msgid "Mobile Network"
+msgstr ""
+
+#: cc-plinius-power-options.c
+msgid "5G or LTE"
+msgstr ""
+
+#: cc-plinius-power-options.c
+msgid "GPS and contributing to beaconDB"
 msgstr ""

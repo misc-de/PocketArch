@@ -3,7 +3,7 @@
 
 pkgname=pocketarch-phosh
 pkgver=0.59.0
-pkgrel=107
+pkgrel=108
 pkgdesc="Phosh mobile shell with a restart button, NFC, cast and USB switches and settings for the notch, the app overview and the calendar week"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # Debug symbols in a -debug package (ALARM's makepkg.conf has !debug): perf names Phosh's functions
@@ -262,7 +262,7 @@ sha256sums=('SKIP'
 	'b272ec4977adec309fc4f44bc7d470266dba9c178a05e35a79049808ce6c3cfa'
 	'6186d81367051e4ee1a132c178c70b509641ff0f2913ac9d2aa827b8b467808a'
 	'cb38919ddafd35dceb0db3122369ad55fe3468f5a5888681dfcf5c9b52fd3cf0'
-	'317e7f73e5ba73fa6475b213e0100e6772f7855581fa2fa9230d0366a38cd519'
+	'e958c4c1ac83f2f984383f80f85ccf68914ae0b147104c168698a45df721d1c9'
 	'dc6cbe4be39009ae203b92c3b89d0a82f67fc9cd14edcbe2e58e20ce3d71f1c9'
 	'd858b48f74612e7b5cdd69acb2457d495de5d5ed807a5df95b009e61e9e00ca8'
 	'f48b49c6faca611e54a62b3f5458ba9fe2c6676b16d21c118a00642e9744fbc9'

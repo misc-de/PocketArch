@@ -18,8 +18,9 @@ session) there is no virtual screen: what GNOME Settings › Displays sets for t
 with the first monitor phoc shows and goes when it is pulled. Phosh announces every change of the
 screens (MonitorsChanged). The monitor shows either a screen of its own, the bar's desktop, an
 X session (XFCE, ...) in a rootful Xwayland or GNOME's shell, labwc or Sway nested in a
-fullscreen window, or the phone's screen (wl-mirror, turned and scaled to fit). A change of the
-setting shows at once.
+fullscreen window, or the phone's screen (wl-mirror, turned and scaled to fit). It gets the
+resolution and refresh rate kept there for its type of monitor. A change of the setting shows at
+once.
 
 phoc has one virtual screen. The session that makes it owns it: the bar, the app menu, the layout
 and, over VNC, the sound to the viewer's PC. A second session (VNC while the TV shows the desktop,
@@ -133,6 +134,8 @@ class Session:
         self.fullscreen = None
         self.shown = None
         self.output = None
+        # The mode kept for the monitor that could not be set: not tried again and again
+        self.refused = None
         self.inhibitor = None
         self.notification = 0
         self.stopping = threading.Event()
@@ -367,6 +370,32 @@ class Session:
             log("monitor at", position)
             common.run(["wlr-randr", "--output", self.output, "--pos", position])
 
+    def set_mode(self, outs):
+        """The resolution and refresh rate kept for this type of monitor. It gets them when it
+        comes, when they are chosen, and again when it was switched off and came back with others.
+        The scale follows as phoc works it out for a monitor plugged in: a 4K monitor at 200 %
+        would otherwise show half of 1080p. Returns the outputs as they are then."""
+        state = outs.get(self.output)
+        if not state or not state["enabled"]:
+            return outs
+        kind = common.monitor_type(state)
+        mode = common.monitor_resolution(kind)
+        if mode is None or mode in (state["rate"], self.refused):
+            return outs
+        if mode not in state["modes"]:
+            # Kept all the same: with another cable or adapter it may offer it again
+            log("monitor", kind, "does not offer", mode)
+            self.refused = mode
+            return outs
+        log("monitor", kind, "gets", mode)
+        common.run(["wlr-randr", "--output", self.output, "--mode", state["modes"][mode],
+                    "--scale", str(common.monitor_scale(state["size"], mode))])
+        outs = common.outputs()
+        # What it has now counts: each try comes back as MonitorsChanged, and one that never
+        # gets there would go on for ever
+        self.refused = None if outs.get(self.output, {}).get("rate") == mode else mode
+        return outs
+
     def follow_monitor(self):
         """The desktop on the first monitor there is: it comes with the monitor and goes with it.
         A monitor that phoc switched off (the phone's screen went off) stays the desktop's,
@@ -376,13 +405,18 @@ class Session:
         if self.output is not None and self.output not in present:
             log("monitor gone", self.output)
             self.end_desktop()
+            self.refused = None
         if self.output is None and present:
             self.output = present[0]
             os.makedirs(common.SCREEN_DIR, mode=0o700, exist_ok=True)
             with open(common.MONITOR_FILE, "w") as f:
                 f.write(self.output)
             log("monitor", self.output)
+            # First its mode: what starts on it then has the right size at once
+            outs = self.set_mode(outs)
             self.start_monitor(outs)
+        elif self.output is not None:
+            outs = self.set_mode(outs)
         if self.output is not None:
             self.place_monitor(outs)
 
@@ -505,8 +539,17 @@ class Session:
                     self.events.put({"method": "setup-changed"})
 
     def follow_setup(self):
-        """A new setting for the monitor shows at once."""
-        if self.output is None or common.monitor_setup() == self.shown:
+        """A new setting for the monitor shows at once. A resolution just chosen that the phone
+        cannot show on it is not kept."""
+        if self.output is None:
+            return
+        before = self.refused
+        outs = common.outputs()
+        self.set_mode(outs)
+        if self.refused not in (None, before) and self.refused in outs[self.output]["modes"]:
+            common.forget_resolution(common.monitor_type(outs[self.output]))
+            self.refused = None
+        if common.monitor_setup() == self.shown:
             return
         log("monitor setting", common.monitor_setup())
         self.stop_monitor()
