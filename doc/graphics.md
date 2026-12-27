@@ -194,6 +194,10 @@ The display cannot set a gamma LUT: MediaTek's driver reports a legacy gamma siz
 - **GTK** draws with OpenGL (GSK's GL renderer). `/usr/lib/environment.d/60-plinius-render.conf`
   sets `GDK_DISABLE=vulkan`: GTK's Vulkan renderer crashed in its dma-buf path, and the driver
   imports dma-bufs but cannot export them. Phosh passes the environment to the apps it starts.
+- **Qt** comes from Arch built for desktop OpenGL, and libhybris offers only OpenGL ES: Qt finds no
+  EGL config and its windows stay empty. On the Plinius the same file sets
+  `QSG_RHI_BACKEND=vulkan`, so Qt Quick draws with Vulkan through the driver's Wayland swapchain.
+  It does not cover Qt apps that draw with OpenGL themselves (`QOpenGLWidget`), nor Qt 5.
 - **WebKitGTK** (Salutations and any other WebKit view) draws pages on the CPU. Its web process runs in a
   bubblewrap sandbox that holds neither `/android` nor the links to it, so libhybris finds none of the
   vendor's libraries there and WebKit aborts at its EGL display; `WEBKIT_DISABLE_DMABUF_RENDERER=1`

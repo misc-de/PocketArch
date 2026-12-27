@@ -2,7 +2,7 @@
 
 pkgname=plinius-device
 pkgver=0.5
-pkgrel=132
+pkgrel=133
 pkgdesc="Device configuration for Volla Phone Plinius (ansuz): binder, Android container, vendor nodes, boot chain check"
 arch=(any)
 license=(MIT)
@@ -93,7 +93,7 @@ sha256sums=('c526c3b2a5936c082d8b9b18d52479961112ba821a4caac6d2948015a5dc2a29'
             '97a1a001b382c144dba199bd690dcd546866069f84b11cb72f3bef2947119fbe'
             '11efe4724e14121f49434a316ce09ca58f24e00928346a6caafbe4b7d84987f6'
             '2dae13c9def0c8f033646e3723ee41991f7afe22ae2777da1d44d75c12a1a49e'
-            '539d85c41c4fff1eddc7dd6392d7051066eede6bac66ec31486d3b8a55223919'
+            'e70c9002fdc0001898199c6804dd8a7e00ffcbe7a3a319203d98e0626a420f18'
             'ae029955e5022897df62964297f7cc7e6795d5a4ee1321d8a86a3c2c5037f2fe'
             '504ab5a23c5326b1394fa57e0fddbb4786e604e75ebb31c8f51ff614060f3e99'
             '96a568dff0545de8c8645194f4d6256c8bcc1840f89fc5fa9fb8119b44360d10'
