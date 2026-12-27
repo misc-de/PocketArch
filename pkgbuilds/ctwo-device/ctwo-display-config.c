@@ -23,6 +23,13 @@
 // one's registration, and only then tells systemd it is ready; sensor-proxy-bridge starts after
 // it. If a service manager goes away, the registrations go with it: this ends then, and systemd
 // starts it again.
+//
+// As it already speaks to /dev/vndbinder, it also holds a name there that has nothing to do with
+// the display: vendor.qti.data.nwmgr.INwMgr of Qualcomm's dpmd, which stays off
+// (halium-android-off.rc). cnd, which calls over the Wi-Fi need, asked for it every second
+// without end, and Android's init logged each try (measured 2026-12-27). cnd hands dpmd rules that
+// mark packets (DSCP) through it, in four one-way calls that want no answer: they are taken, and
+// nothing happens, as without dpmd before.
 // SPDX-License-Identifier: MIT
 #include <errno.h>
 #include <fcntl.h>
@@ -168,23 +175,30 @@ static void window_color(int rgb[3])
 
 /*
  * libgbinder writes the system's header into each request ('SYST'); the vendor's libbinder on
- * /dev/vndbinder wants 'VNDR' and refused it ("Mixing copies of libbinder?"). So this one service
- * speaks to the binder driver itself: it only registers a name and answers two calls.
+ * /dev/vndbinder wants 'VNDR' and refused it ("Mixing copies of libbinder?"). So this one service,
+ * and dpmd's INwMgr with it, speaks to the binder driver itself: it only registers the names and
+ * answers two calls.
  */
 #define VNDR_HEADER 0x564e4452
 #define QSERVICE_NAME "display.qservice"
 #define QSERVICE_IFACE "android.display.IQService"
+// The interface and, without an instance, its name
+#define NWMGR_NAME "vendor.qti.data.nwmgr.INwMgr"
 #define SERVICE_MANAGER_IFACE "android.os.IServiceManager"
 enum { ADD_SERVICE = 3 };
 // IQService's codes (Qualcomm's libqservice), the ones the light sensor service calls
 enum { GET_ACTIVE_CONFIG = 26, GET_DISPLAY_ATTRIBUTES_FOR_CONFIG = 28 };
+// INwMgr's codes, as the vendor's libcne.so sends them, each one-way: registerProcessDeath,
+// addFilterRule, deleteFilterRule, deleteAllFilterRules
+enum { NWMGR_FIRST = 1, NWMGR_LAST = 4 };
 #define PING ('_' << 24 | 'P' << 16 | 'N' << 8 | 'G')
 #define INTERFACE ('_' << 24 | 'N' << 16 | 'T' << 8 | 'F')
 // libbinder's status_t values
 #define UNKNOWN_TRANSACTION (-EBADMSG)
 #define PERMISSION_DENIED (-EPERM)
-// The cookie of our one binder node, and of the death notice of the service manager
+// The cookies of our two binder nodes, and of the death notice of the service manager
 #define NODE_COOKIE 0x51535643
+#define NWMGR_COOKIE 0x4e574d47
 #define DEATH_COOKIE 0x534d4744
 
 struct parcel {
@@ -227,14 +241,14 @@ static void put_token(struct parcel *p, const char *iface)
 	put_string16(p, iface);
 }
 
-static void put_local_binder(struct parcel *p)
+static void put_local_binder(struct parcel *p, binder_uintptr_t cookie)
 {
 	struct flat_binder_object o = {0};
 
 	o.hdr.type = BINDER_TYPE_BINDER;
 	o.flags = FLAT_BINDER_FLAG_ACCEPTS_FDS | 0x7f;
-	o.binder = NODE_COOKIE;
-	o.cookie = NODE_COOKIE;
+	o.binder = cookie;
+	o.cookie = cookie;
 	p->offs[p->noffs++] = p->len;
 	memcpy(p->data + p->len, &o, sizeof(o));
 	p->len += sizeof(o);
@@ -338,6 +352,16 @@ static int qservice_reply(uint32_t code, const char *iface, const uint8_t *args,
 	return 0;
 }
 
+// What INwMgr answers to code: nothing but to the two calls every binder object has
+static int nwmgr_reply(uint32_t code, struct parcel *reply)
+{
+	if (code == INTERFACE)
+		put_string16(reply, NWMGR_NAME);
+	else if (code != PING && (code < NWMGR_FIRST || code > NWMGR_LAST))
+		return UNKNOWN_TRANSACTION;
+	return 0;
+}
+
 static GHashTable *unknown_codes; /* each logged once */
 
 static void log_unknown(const char *service, uint32_t code)
@@ -361,10 +385,12 @@ static void on_vnd_transaction(const struct binder_transaction_data *tr)
 	/* A call without a whole token names no interface, and so not ours */
 	size_t at = read_token(d, len, iface, sizeof(iface));
 	struct parcel reply = {0};
-	int status = qservice_reply(tr->code, iface, d + (at < len ? at : 0), at < len ? len - at : 0, &reply);
+	int nwmgr = tr->cookie == NWMGR_COOKIE;
+	int status = nwmgr ? nwmgr_reply(tr->code, &reply)
+			   : qservice_reply(tr->code, iface, d + (at < len ? at : 0), at < len ? len - at : 0, &reply);
 
 	if (status == UNKNOWN_TRANSACTION)
-		log_unknown(QSERVICE_NAME, tr->code);
+		log_unknown(nwmgr ? NWMGR_NAME : QSERVICE_NAME, tr->code);
 	if (!(tr->flags & TF_ONE_WAY)) {
 		if (status) {
 			reply.len = 0;
@@ -500,15 +526,15 @@ static int vnd_open(const char *device)
 
 #define VND_WAIT_MS 2000
 
-// Registers display.qservice: 0 once vndservicemanager took it
-static int vnd_add_service(void)
+// Registers a name for the node with this cookie: 0 once vndservicemanager took it
+static int vnd_add_service(const char *name, binder_uintptr_t cookie)
 {
 	struct parcel p = {0};
 	int got = VND_NONE;
 
 	put_token(&p, SERVICE_MANAGER_IFACE);
-	put_string16(&p, QSERVICE_NAME);
-	put_local_binder(&p);
+	put_string16(&p, name);
+	put_local_binder(&p, cookie);
 	put32(&p, 0); /* allowIsolated */
 	put32(&p, 8); /* dumpPriority: DUMP_FLAG_PRIORITY_DEFAULT */
 	send_transaction(BC_TRANSACTION, 0, ADD_SERVICE, TF_ACCEPT_FDS, &p);
@@ -937,13 +963,16 @@ int main(int argc, char **argv)
 	if (load_panel(connector, dpi > 0 ? dpi : 449) < 0 || vnd_open(VNDBINDER_DEVICE) < 0)
 		return 1;
 	/* vndservicemanager may still be starting */
-	while (vnd_add_service() < 0) {
+	while (vnd_add_service(QSERVICE_NAME, NODE_COOKIE) < 0) {
 		if (++tries * VND_WAIT_MS >= SM_WAIT_MS) {
 			fprintf(stderr, "ctwo-display-config: %s not registered: %d\n", QSERVICE_NAME, vnd_status);
 			return 1;
 		}
 		usleep(500 * 1000);
 	}
+	/* The light sensor does not need this one: refused, it is only logged */
+	if (vnd_add_service(NWMGR_NAME, NWMGR_COOKIE) < 0)
+		fprintf(stderr, "ctwo-display-config: %s not registered: %d\n", NWMGR_NAME, vnd_status);
 	vnd_watch_service_manager();
 
 	loop = g_main_loop_new(NULL, FALSE);

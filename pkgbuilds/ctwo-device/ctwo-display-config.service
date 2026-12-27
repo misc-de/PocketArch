@@ -4,7 +4,8 @@ Description=Display services for the light sensor under the panel
 # reported no light without two of its services: this registers them in the container's service
 # managers, restarts the light sensor service and the sensors HAL so they take them, and is ready
 # after that (ctwo-display-config.c in ctwo-device's sources). sensor-proxy-bridge starts after
-# it (sensor-proxy-bridge.service.d/ctwo.conf)
+# it (sensor-proxy-bridge.service.d/ctwo.conf). It also holds the name of dpmd's INwMgr, which cnd
+# looked for every second
 After=lxc-android-config.service
 Requires=lxc-android-config.service
 Before=sensor-proxy-bridge.service

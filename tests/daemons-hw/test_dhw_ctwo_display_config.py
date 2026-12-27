@@ -1,7 +1,7 @@
 # ctwo-display-config (ctwo-device): the two services of Qualcomm's display composer that
 # Motorola's light sensor service needs on the Edge 50 Ultra. display.qservice speaks to the
 # binder driver itself: its ioctls are faked here, print what the service writes and hand it
-# scripted returns. IDisplayConfig goes through libgbinder: fakes/ctwo-display/gbinder.h, with
+# scripted returns. dpmd's INwMgr, which cnd looks for, is a second name there. IDisplayConfig goes through libgbinder: fakes/ctwo-display/gbinder.h, with
 # services that end and come back as new objects. The display's files, phoc's colour and setprop
 # live in tmp.
 
@@ -228,7 +228,6 @@ static gboolean harness_spawn_sync(const gchar *wd, gchar **argv, gchar **envp, 
 
 /* ---- returns of the driver ---- */
 static uint8_t tx_data[256];
-static uint8_t reply_data[16];
 
 static void append(GByteArray *b, const void *d, size_t n)
 {
@@ -300,7 +299,8 @@ static void append_returns(GByteArray *b, const char *tok)
 	} else if (!strncmp(tok, "reply:", 6) || !strcmp(tok, "empty-reply")) {
 		int32_t v = tok[0] == 'r' ? atoi(tok + 6) : 0;
 
-		memcpy(reply_data, &v, 4);
+		/* Each queued reply its own buffer */
+		uint8_t *reply_data = g_memdup2(&v, 4);
 		tr.data_size = tok[0] == 'r' ? 4 : 0;
 		tr.data.ptr.buffer = (binder_uintptr_t)(uintptr_t)reply_data;
 		append32(b, BR_REPLY);
@@ -396,7 +396,7 @@ int main(int argc, char **argv)
 		load_panel(argv[2], 449);
 		window_color(rgb);
 		printf("rgb=%d %d %d\n", rgb[0], rgb[1], rgb[2]);
-	} else if (!strcmp(cmd, "qservice")) {
+	} else if (!strcmp(cmd, "qservice") || !strcmp(cmd, "nwmgr")) {
 		/* CODE IFACE ONEWAY ARGS... for each request, separated by "," */
 		fake_rw_fails = g_getenv("HARNESS_RW_FAILS") != NULL;
 		for (int i = 2; i < argc;) {
@@ -407,6 +407,7 @@ int main(int argc, char **argv)
 			tr.code = (uint32_t)g_ascii_strtoull(argv[i], NULL, 0);
 			const char *iface = argv[i + 1];
 			tr.flags = atoi(argv[i + 2]) ? TF_ONE_WAY : 0;
+			tr.cookie = cmd[0] == 'n' ? NWMGR_COOKIE : NODE_COOKIE;
 			for (i += 3; i < argc && strcmp(argv[i], ","); i++)
 				args[n++] = atoi(argv[i]);
 			i++;
@@ -442,7 +443,7 @@ int main(int argc, char **argv)
 			return 1;
 		queue_fifo = open(argv[2], O_RDWR | O_CLOEXEC);
 		queue_returns(argv + 3, argc - 3);
-		printf("rc=%d\nvnd_status=%d\n", vnd_add_service(), vnd_status);
+		printf("rc=%d\nvnd_status=%d\n", vnd_add_service(QSERVICE_NAME, NODE_COOKIE), vnd_status);
 		vnd_watch_service_manager();
 	} else if (!strcmp(cmd, "vnd-read")) {
 		if (vnd_open(argv[2]) < 0)
@@ -553,7 +554,7 @@ int main(int argc, char **argv)
 		fake_gb_set(chain[0].service, 1);
 		fake_gb_set(chain[1].service, 3);
 		fake_sd_stop_when_ready = !strcmp(scenario, "ok") || !strcmp(scenario, "sm-there") ||
-					  !strcmp(scenario, "vnd-noop");
+					  !strcmp(scenario, "vnd-noop") || !strcmp(scenario, "nwmgr-refused");
 		fake_gb_sm_none = !strcmp(scenario, "no-sm");
 		fake_gb_sm_waits = strcmp(scenario, "sm-waits");
 		fake_gb_add_status = !strcmp(scenario, "add-fails") ? -1 : 0;
@@ -565,9 +566,11 @@ int main(int argc, char **argv)
 				queue_returns(&tok, 1);
 			}
 		} else {
-			char *toks[] = {"noop+reply:0", !strcmp(scenario, "vnd-dead") ? "dead-binder" : "noop"};
+			/* The answers to both registrations, then what the driver returns */
+			char *toks[] = {"noop+reply:0", !strcmp(scenario, "nwmgr-refused") ? "reply:-1" : "noop+reply:0",
+					!strcmp(scenario, "vnd-dead") ? "dead-binder" : "noop"};
 
-			queue_returns(toks, !strcmp(scenario, "vnd-dead") || !strcmp(scenario, "vnd-noop") ? 2 : 1);
+			queue_returns(toks, !strcmp(scenario, "vnd-dead") || !strcmp(scenario, "vnd-noop") ? 3 : 2);
 		}
 		if (!strcmp(scenario, "sm-gone"))
 			g_idle_add(sm_gone, NULL);
@@ -853,6 +856,40 @@ def test_one_way_calls_get_no_reply_but_free_their_buffer(h):
     res = qservice(h, (26, "android.display.IQService", 1, 0))
     assert bc(res.stdout, "reply") == []
     assert len(lines(res.stdout, "bc=free-buffer ")) == 1
+
+
+# ---- dpmd's INwMgr, which cnd looks for ----
+
+NWMGR = "vendor.qti.data.nwmgr.INwMgr"
+
+
+def nwmgr(h, *requests):
+    args = []
+    for r in requests:
+        args += [*map(str, r), ","]
+    return h.run("nwmgr", *args[:-1])
+
+
+@pytest.mark.parametrize("code", [1, 2, 3, 4])
+def test_cnds_one_way_calls_are_taken(h, code):
+    res = nwmgr(h, (code, NWMGR, 1, 7))
+    assert bc(res.stdout, "reply") == [] and res.stderr == ""
+    assert len(lines(res.stdout, "bc=free-buffer ")) == 1
+
+
+def test_nwmgr_ping_and_interface(h):
+    ping, iface = bc(nwmgr(h, (PING, "-", 0), (INTERFACE, "-", 0)).stdout, "reply")
+    assert ping[0]["flags"] == "0" and ping[1] == b""
+    assert string16(iface[1], 0)[0] == NWMGR
+
+
+# The display's calls (26) are not this name's
+@pytest.mark.parametrize("code", [0, 5, 26])
+def test_other_calls_to_nwmgr_are_unknown(h, code):
+    res = nwmgr(h, (code, "android.display.IQService", 0, 0))
+    ((fields, data),) = bc(res.stdout, "reply")
+    assert fields["flags"] == str(TF_STATUS_CODE) and words(data.hex()) == [UNKNOWN_TRANSACTION]
+    assert f"{NWMGR}: call {code} not answered" in res.stderr
 
 
 # ---- what the driver returns ----
@@ -1171,7 +1208,18 @@ def test_registers_both_restarts_and_is_ready(h):
         "vendor.qti.hardware.display.config.IDisplayConfig/default stability 63"]
     assert lines(res.stdout, "servicemanager=") == [f"{h.out}/binder"]
     assert h.setprops() == [f"ctl.restart {EXT}", f"ctl.restart {HAL}"]
-    assert len(bc(res.stdout, "transaction")) == 1
+    # On the vendor's binder: display.qservice and dpmd's INwMgr, each with its own node
+    registered = []
+    for _, data in bc(res.stdout, "transaction"):
+        name, at = string16(data, string16(data, 12)[1])
+        registered.append((name, struct.unpack_from("<Q", data, at + 16)[0]))
+    assert registered == [("display.qservice", 0x51535643), (NWMGR, 0x4E574D47)]
+
+
+def test_light_sensor_works_without_nwmgr(h):
+    status, res = main(h, "nwmgr-refused", "card0-DSI-1", "449")
+    assert status == "0" and f"{NWMGR} not registered: -1" in res.stderr
+    assert h.setprops() == [f"ctl.restart {EXT}", f"ctl.restart {HAL}"]
 
 
 def test_defaults_are_the_ultras_panel(h):

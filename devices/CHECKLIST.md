@@ -173,6 +173,9 @@ before everything else a phone gets.
   takes the panel's light off with the help of the display composer (`display.qservice` and the
   writeback of `IDisplayConfig`), which is off there; `ctwo-display-config` stands in for both and
   fills the window with phoc's colour. Look in the vendor's log for what such a service waits for.
+- **A service that is off may leave another one asking for it** every second, each try a line of
+  Android's init in the log (`Could not find 'aidl/…' for ctl.interface_start`). On the Ultra cnd
+  looked for dpmd's `INwMgr`; `ctwo-display-config` holds that name on `/dev/vndbinder`.
 - **Bright sunlight and darkness:** the panel's high brightness mode; DC dimming against
   flicker at low brightness (Ultra: `panelDC`).
 - **Picked up:** a dimmed screen brightens again (`PickUpBrighten` of `pocketarch-wake`).

@@ -2,7 +2,8 @@
 # uses them, and each failed and was restarted every 5 s. Which files this replaces: the PKGBUILD,
 # at "android-off".
 #   vendor.dpmd                Qualcomm's data port manager for Android's own mobile data (ofono runs
-#                              the data connection here): SIGSEGV in its AIDL registration
+#                              the data connection here): SIGSEGV in its AIDL registration. cnd looks
+#                              for its INwMgr without end: ctwo-display-config.c holds that name
 #   vendor.qms                 Qualcomm's modem service: mobile data and IMS run without it. Like
 #                              nicmd it links against the tethering APEX, which Halium lacks; nicmd
 #                              runs, with connectivity-native.c in that library's place
