@@ -26,11 +26,13 @@ struct scene {
 	float width, height; /* logical pixels */
 	float scale;         /* buffer pixels per logical pixel */
 	float gravity[2];    /* in the screen plane, m/s², y down; straight down without a sensor */
+	float gravity_into;  /* into the screen, m/s²: 9.81 lying face up, 0 upright or without a sensor */
 	/* How hard the phone is being moved: the square of its acceleration without gravity
 	 * (m²/s⁴), smoothed over about a second; 0 without the sensor */
 	float shake;
 	/* The phone's change of speed in the screen plane since the last step (m/s, y down) */
 	float impulse[2];
+	float impulse_out;   /* the same out of the screen, towards the viewer (m/s) */
 	int density;         /* 0 low, 1 medium, 2 high */
 	/* The phone's orientation (game rotation vector): a unit quaternion x, y, z, w turning the
 	 * device's axes into a world with z up; has_orientation false without the sensor */

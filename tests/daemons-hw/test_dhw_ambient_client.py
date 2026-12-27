@@ -272,6 +272,20 @@ def test_gravity_into_the_screen_axes(client):
     assert g[1] == pytest.approx((-9.80665 * 0.6, 9.80665 * 0.4), abs=1e-3)
 
 
+def test_gravity_into_the_screen(client):
+    out = client("set:effect:balls", "run", "configure:360x800", "state", "signal:Gravity:(0.0, 0.0, 9.80665)",
+                 "state", "quit").stdout
+    # Upright without a sample, then lying face up
+    assert [float(v) for v in states(out, "gravity_into")] == pytest.approx([0, 9.80665], abs=1e-3)
+
+
+def test_motion_out_of_the_screen(client):
+    # Lifted off the table: the balls get the change of speed towards the viewer, clipped too
+    out = client("set:effect:balls", "run", "configure:360x800", "signal:Motion:(0.0, 0.0, 2.0)", "state",
+                 "signal:Motion:(0.0, 0.0, -30.0)", "state", "quit").stdout
+    assert [float(v) for v in states(out, "impulse_out")] == pytest.approx([0.04, 0.04 - 0.24], abs=1e-4)
+
+
 @pytest.mark.parametrize("transform,expected", [(0, (-1, 0)), (1, (0, -1)), (2, (1, 0)), (3, (0, 1))])
 def test_gravity_turns_with_the_output(client, transform, expected):
     # The phone on its right edge (the sensor's x pointing up): gravity to the device's right
@@ -291,14 +305,14 @@ def test_motion_shakes_and_pushes(client):
 
 
 def test_motion_ignored_unless_claimed(client):
-    out = client("set:effect:balls", "run", "configure:360x800", "signal:Motion:(30.0, 0.0, 0.0)", "state",
+    out = client("set:effect:snow", "run", "configure:360x800", "signal:Motion:(30.0, 0.0, 0.0)", "state",
                  "quit").stdout
     assert kv(out)["shake"] == "0.0000"
 
 
 def test_claims_follow_the_effect(client):
     out = client("set:effect:water", "run", "configure:360x800", "set:effect:snow", "set:effect:none", "quit").stdout
-    # Water follows tilt and movement; snow neither; none: the surface goes
+    # Water follows tilt and movement (so do the balls); snow neither; none: the surface goes
     assert calls(out) == ["get_display_status", "ClaimGravity", "ClaimMotion", "ReleaseGravity", "ReleaseMotion"]
     assert "wl destroy layer surface" in out
     assert lines(out, "dbus sync") == []

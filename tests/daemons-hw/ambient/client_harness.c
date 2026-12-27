@@ -145,9 +145,9 @@ static void state(void)
 	       app.told_visible);
 	printf("gravity_claimed=%d\nmotion_claimed=%d\norientation_claimed=%d\norientation_sensor=%s\n",
 	       app.gravity_claimed, app.motion_claimed, app.orientation_claimed, app.orientation_sensor);
-	printf("gravity=%.4f,%.4f\nshake=%.4f\nimpulse=%.4f,%.4f\nhas_orientation=%d\norientation=%.3f,%.3f,%.3f,%.3f\n",
+	printf("gravity=%.4f,%.4f\nshake=%.4f\nimpulse=%.4f,%.4f\ngravity_into=%.4f\nimpulse_out=%.4f\nhas_orientation=%d\norientation=%.3f,%.3f,%.3f,%.3f\n",
 	       app.scene.gravity[0], app.scene.gravity[1], app.scene.shake, app.scene.impulse[0], app.scene.impulse[1],
-	       app.scene.has_orientation, app.scene.orientation[0], app.scene.orientation[1], app.scene.orientation[2],
+	       app.scene.gravity_into, app.scene.impulse_out, app.scene.has_orientation, app.scene.orientation[0], app.scene.orientation[1], app.scene.orientation[2],
 	       app.scene.orientation[3]);
 	printf("size=%dx%d\nbuffer=%dx%d\nscale=%.4f\nscreen_angle=%d\ndensity=%d\nsurface=%d\nstate=%d\n", app.width,
 	       app.height, app.buffer_width, app.buffer_height, app.scene.scale, app.scene.screen_angle,

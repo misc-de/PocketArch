@@ -13,8 +13,8 @@
 // resolution.
 //
 // Settings: org.plinius.ambient (GNOME Settings > Appearance). The tilt for the balls and the
-// water comes from sensor-proxy-bridge's gravity vector, the water's sloshing from its linear
-// acceleration (Motion), the 360° photo's view from its game rotation vector (GameOrientation,
+// water comes from sensor-proxy-bridge's gravity vector, the water's sloshing and the balls' hops
+// from its linear acceleration (Motion), the 360° photo's view from its game rotation vector (GameOrientation,
 // bridge 0.9: the gyroscope alone follows a turn at once and keeps still on a table, where the
 // rotation vector with the magnetometer lagged and crept on; with an older bridge Orientation);
 // each is claimed only while an effect that follows it is on screen.
@@ -236,9 +236,11 @@ static void update_scene_gravity(void)
 	if (!app.has_gravity) {
 		app.scene.gravity[0] = 0;
 		app.scene.gravity[1] = STANDARD_GRAVITY;
+		app.scene.gravity_into = 0;
 		return;
 	}
 	to_screen(-app.gravity_device[0], -app.gravity_device[1], app.scene.gravity);
+	app.scene.gravity_into = app.gravity_device[2];
 }
 
 static void schedule_draw(void);
@@ -286,6 +288,7 @@ static void on_motion(GDBusConnection *bus, const char *sender, const char *path
 	to_screen(v[0] * clip, v[1] * clip, in_plane);
 	app.scene.impulse[0] += in_plane[0] * MOTION_PERIOD;
 	app.scene.impulse[1] += in_plane[1] * MOTION_PERIOD;
+	app.scene.impulse_out += v[2] * clip * MOTION_PERIOD;
 	wake_effect();
 }
 
@@ -339,7 +342,7 @@ static void call_sensor(const char *method)
 static void reset_motion(void)
 {
 	app.scene.shake = 0;
-	app.scene.impulse[0] = app.scene.impulse[1] = 0;
+	app.scene.impulse[0] = app.scene.impulse[1] = app.scene.impulse_out = 0;
 }
 
 /* The sensors run only while an effect that follows them is on screen */
@@ -444,7 +447,7 @@ static void draw(void)
 	if (!app.effect->step(app.state, &app.scene, dt))
 		app.resting = TRUE;
 	/* Taken in by this step (or dropped at rest) */
-	app.scene.impulse[0] = app.scene.impulse[1] = 0;
+	app.scene.impulse[0] = app.scene.impulse[1] = app.scene.impulse_out = 0;
 	gint64 t1 = g_get_monotonic_time();
 	/* PLINIUS_AMBIENT_TINT=1: a faint red over everything, to see where the surface is */
 	render_frame(&app.renderer, app.effect, app.state, &app.scene, app.buffer_width, app.buffer_height,

@@ -2,8 +2,8 @@
 
 pkgname=pocketarch-ambient
 pkgver=0.5
-pkgrel=12
-pkgdesc="Animated effects over the Phosh background: snow, dust in the light, fireflies, rain, balls rolling with the tilt, water running with the tilt, a 360° photo turning with the phone or a looping video or GIF as the background under them"
+pkgrel=13
+pkgdesc="Animated effects over the Phosh background: snow, dust in the light, fireflies, rain, balls rolling with the tilt and hopping when the phone is moved up or down, water running with the tilt, a 360° photo turning with the phone or a looping video or GIF as the background under them"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 license=(MIT)
 # libglvnd: EGL/GLES 2 (on the phone through libhybris). gdk-pixbuf2: the 360° photo and animated GIFs (through glycin).
@@ -12,7 +12,7 @@ license=(MIT)
 # videoconvert, appsink), gst-plugins-good (qtdemux for MP4/MOV, matroskademux for MKV/WebM, vp9dec in software).
 depends=(glib2 gdk-pixbuf2 wayland libglvnd 'pocketarch-phoc>=0.57.0-14' gstreamer gst-plugins-base-libs gst-plugins-good)
 makedepends=(wayland-protocols wlr-protocols)
-optdepends=('sensor-proxy-bridge>=0.9: balls and water follow the tilt, water also the movement, the 360° photo the orientation (with 0.8 through the magnetometer, lagging)'
+optdepends=('sensor-proxy-bridge>=0.9: balls and water follow the tilt and the movement, the 360° photo the orientation (with 0.8 through the magnetometer, lagging)'
 	'muga: setting a 360° photo as the background'
 	'pocketarch-gnome-control-center: choosing the effect, the 360° photo and the video'
 	'mt6878-vdec: videos in H.264, H.265 and VP9 decoded in hardware'
@@ -34,9 +34,9 @@ source=(plinius-ambient.c
 	plinius-ambient.desktop
 	org.plinius.ambient.gschema.xml
 	LICENSE)
-sha256sums=('48e6ffdc36fa82424e17ccfd73e1233e398930d0cbbaeb6ebbe4a8b9ec3f82b2'
-            '9646dce5030033246f96862146cfb4a4854c279b0a8ec7811420f33226e82575'
-            '5fdfd57004e62b31ef91b10d25fe671eaa74f8749660ec6716d52c301e18484c'
+sha256sums=('3a94de04ea8df91f9922f7fc5d64970a2e23b73e3cf4530f05d670805080d88c'
+            'c5c4ed662ea63b78d2dcf48634290d1b3b4b56d4feee915fc8668922ddce5af3'
+            'f47a959d2ebf9e6c6b76a0b668eeb5ce69df85219f5bf8ce428fdbb5d9279015'
             '6dc1090b318eb92437618bbc5df6a81724e2acb4eedadb791be428699aed0a92'
             '60833ac5ada8d9ca4d450bf19237d8b33c498e56796d5aeb6f984c7868e4a8d3'
             '38750c4d1bd2d542f1afaa9b1085097b6c5371265e4eebe895f8e048945e4dcc'

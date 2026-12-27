@@ -676,7 +676,10 @@ static void rain_destroy(void *state)
 
 struct ball {
 	float x, y, vx, vy;
+	float z, vz; /* the height over the glass (px) and its speed */
 	float r, mass;
+	float pushed; /* speed given to it off the edge since it last lay there, px/s */
+	float spring; /* the share of its speed a hop keeps on the glass: no two balls quite alike */
 };
 
 /* Pixels per metre: slower than a real marble on a phone-sized tray (about 6800 px/m, which
@@ -694,6 +697,19 @@ struct ball {
 #define REST_TIME 0.6f
 /* m/s², about a third of a degree of tilt; the gravity sensor's noise at rest is 0.007 */
 #define WAKE_GRAVITY 0.06f
+/* The phone moved up or down: the balls hop a little, off the glass (towards the viewer) and off
+ * the edge they lie at. Both gains (px/s per m/s of the phone) are well above the real ones, so
+ * that lifting or lowering the phone (about 2 m/s², measured) shows; a hand holding it still
+ * (0.1 to 0.6 m/s²) does not lift them. The heights are limited, however hard it is shaken. */
+#define HOP_GAIN 3600.0f
+#define HOP_GRAVITY 3000.0f    /* px/s² back to the glass, lying flat */
+#define HOP_MIN_PRESS 0.35f    /* share of it that stays upright or upside down: they never float off */
+#define HOP_MAX 4.0f           /* radii */
+#define HOP_SETTLE 40.0f       /* px/s: slower ones stay on the glass */
+#define EDGE_HOP_GAIN 18000.0f
+#define EDGE_HOP_MAX 160.0f    /* px */
+/* The shake level (m²/s⁴) that wakes resting balls */
+#define HOP_WAKE_SHAKE 0.3f
 
 struct balls {
 	int n;
@@ -714,6 +730,7 @@ static void *balls_create(const struct scene *s)
 		struct ball *b = &st->balls[i];
 		b->r = rnd_range(17, 30) * u;
 		b->mass = b->r * b->r;
+		b->spring = rnd_range(0.4f, 0.6f);
 		/* Somewhere free if possible */
 		for (int tries = 0; tries < 50; tries++) {
 			b->x = rnd_range(b->r, s->width - b->r);
@@ -741,8 +758,36 @@ static void balls_update(void *state, const struct scene *s, float sx, float sy)
 	st->still_for = 0;
 }
 
+/* The pull back to the glass, px/s² */
+static float hop_gravity(const struct scene *s)
+{
+	return clampf(s->gravity_into / 9.81f, HOP_MIN_PRESS, 1) * HOP_GRAVITY * unit(s);
+}
+
+/* The phone's change of speed since the last step: the balls stay behind it */
+static void balls_hop(struct balls *st, const struct scene *s)
+{
+	float u = unit(s), pull = hop_gravity(s);
+	float g = hypotf(s->gravity[0], s->gravity[1]);
+	/* Up the slope, away from the edge the balls lie at; the flatter the phone, the less */
+	float up_x = g > 0.01f ? -s->gravity[0] / g : 0, up_y = g > 0.01f ? -s->gravity[1] / g : 0;
+	float edge = -(s->impulse[0] * up_x + s->impulse[1] * up_y) * EDGE_HOP_GAIN * u * fminf(g / 9.81f, 1);
+	float edge_limit = sqrtf(2 * g * PX_PER_M * ROLLING * EDGE_HOP_MAX * u);
+	for (int i = 0; i < st->n; i++) {
+		struct ball *b = &st->balls[i];
+		/* Never faster than what carries it to the greatest height */
+		b->vz = fminf(b->vz - s->impulse_out * HOP_GAIN * u, sqrtf(2 * pull * fmaxf(HOP_MAX * b->r - b->z, 0)));
+		/* In all no more than what carries it EDGE_HOP_MAX up, also while it is in the air */
+		float add = clampf(edge, -edge_limit, fmaxf(edge_limit - b->pushed, 0));
+		b->pushed = fmaxf(b->pushed + add, 0);
+		b->vx += add * up_x;
+		b->vy += add * up_y;
+	}
+}
+
 static void balls_substep(struct balls *st, const struct scene *s, float h)
 {
+	float pull = hop_gravity(s), settle = HOP_SETTLE * unit(s);
 	float ax = s->gravity[0] * PX_PER_M * ROLLING, ay = s->gravity[1] * PX_PER_M * ROLLING;
 	float damp = expf(-ROLL_DAMPING * h);
 	for (int i = 0; i < st->n; i++) {
@@ -751,6 +796,12 @@ static void balls_substep(struct balls *st, const struct scene *s, float h)
 		b->vy = (b->vy + ay * h) * damp;
 		b->x += b->vx * h;
 		b->y += b->vy * h;
+		b->vz -= pull * h;
+		b->z += b->vz * h;
+		if (b->z <= 0) {
+			b->z = 0;
+			b->vz = b->vz < -settle ? -b->vz * b->spring : 0;
+		}
 		if (b->x < b->r) {
 			b->x = b->r;
 			b->vx = fabsf(b->vx) * WALL_BOUNCE;
@@ -765,6 +816,8 @@ static void balls_substep(struct balls *st, const struct scene *s, float h)
 			b->y = s->height - b->r;
 			b->vy = -fabsf(b->vy) * WALL_BOUNCE;
 		}
+		if (b->x <= b->r || b->x >= s->width - b->r || b->y <= b->r || b->y >= s->height - b->r)
+			b->pushed = 0;
 	}
 	/* Collisions: push overlapping balls apart (by mass) and exchange momentum along the line
 	 * between their centres; twice, so stacks settle */
@@ -775,6 +828,8 @@ static void balls_substep(struct balls *st, const struct scene *s, float h)
 				float dx = b->x - a->x, dy = b->y - a->y, d = hypotf(dx, dy), min = a->r + b->r;
 				if (d >= min)
 					continue;
+				/* One lying on a ball at the edge lies there too */
+				a->pushed = b->pushed = fminf(a->pushed, b->pushed);
 				float nx = d > 1e-4f ? dx / d : 1, ny = d > 1e-4f ? dy / d : 0;
 				float overlap = min - d, total = a->mass + b->mass;
 				a->x -= nx * overlap * b->mass / total;
@@ -797,13 +852,17 @@ static bool balls_step(void *state, const struct scene *s, float dt)
 	struct balls *st = state;
 	if (st->resting)
 		return false;
+	balls_hop(st, s);
 	int steps = (int)ceilf(dt / MAX_SUBSTEP);
 	for (int i = 0; i < steps; i++)
 		balls_substep(st, s, dt / steps);
 	float fastest = 0;
-	for (int i = 0; i < st->n; i++)
+	bool in_the_air = false;
+	for (int i = 0; i < st->n; i++) {
 		fastest = fmaxf(fastest, hypotf(st->balls[i].vx, st->balls[i].vy));
-	st->still_for = fastest < REST_SPEED * unit(s) ? st->still_for + dt : 0;
+		in_the_air |= st->balls[i].z > 0;
+	}
+	st->still_for = !in_the_air && fastest < REST_SPEED * unit(s) ? st->still_for + dt : 0;
 	if (st->still_for >= REST_TIME) {
 		st->resting = true;
 		memcpy(st->rest_gravity, s->gravity, sizeof(s->gravity));
@@ -818,7 +877,8 @@ static bool balls_wake(void *state, const struct scene *s)
 	struct balls *st = state;
 	if (!st->resting)
 		return true;
-	if (hypotf(s->gravity[0] - st->rest_gravity[0], s->gravity[1] - st->rest_gravity[1]) < WAKE_GRAVITY)
+	if (s->shake < HOP_WAKE_SHAKE &&
+	    hypotf(s->gravity[0] - st->rest_gravity[0], s->gravity[1] - st->rest_gravity[1]) < WAKE_GRAVITY)
 		return false;
 	st->resting = false;
 	st->still_for = 0;
@@ -829,6 +889,8 @@ static bool balls_wake(void *state, const struct scene *s)
 #define LAMP_X 0.15f
 #define LAMP_Y -0.15f
 #define LAMP_HEIGHT 0.35f
+/* How much larger a ball looks one radius over the glass */
+#define HOP_ZOOM 0.15f
 
 static void balls_build(void *state, const struct scene *s, struct vertex_buffer *out)
 {
@@ -838,18 +900,22 @@ static void balls_build(void *state, const struct scene *s, struct vertex_buffer
 	for (int i = 0; i < st->n; i++) {
 		struct ball *b = &st->balls[i];
 		float dx = b->x - lamp_x, dy = b->y - lamp_y, d = hypotf(dx, dy);
-		/* The further from the lamp, the longer the shadow, up to half a radius */
-		float shift = fminf(d * b->r / lamp_z * 0.5f, 0.5f * b->r) / fmaxf(d, 1);
-		float c[4] = {0, 0, 0, 0.32f};
-		quad(out, b->x + dx * shift, b->y + dy * shift, b->r * 1.12f, b->r * 1.12f, 0, c, -1, 0);
+		/* The further from the lamp, the longer the shadow, up to half a radius. In a hop it
+		 * moves away from the ball and gets wider and fainter. */
+		float up = b->z / b->r;
+		float shift = (fminf(d * b->r / lamp_z * 0.5f, 0.5f * b->r) + 0.7f * b->z) / fmaxf(d, 1);
+		float size = b->r * (1.12f + 0.25f * up);
+		float c[4] = {0, 0, 0, 0.32f / (1 + 0.6f * up)};
+		quad(out, b->x + dx * shift, b->y + dy * shift, size, size, 0, c, -1, 0);
 	}
 	for (int i = 0; i < st->n; i++) {
 		struct ball *b = &st->balls[i];
-		/* Towards the lamp from the ball's centre, which lies one radius above the screen;
+		/* Towards the lamp from the ball's centre, one radius (and the hop) above the screen;
 		 * normalized here, its length squared would overflow mediump in the shader */
-		float lx = lamp_x - b->x, ly = b->y - lamp_y, lz = lamp_z - b->r, len = sqrtf(lx * lx + ly * ly + lz * lz);
+		float lx = lamp_x - b->x, ly = b->y - lamp_y, lz = lamp_z - b->r - b->z, len = sqrtf(lx * lx + ly * ly + lz * lz);
 		float c[4] = {lx / len, ly / len, lz / len, 1};
-		quad(out, b->x, b->y, b->r, b->r, 0, c, 1, 1.5f / (b->r * s->scale));
+		float size = b->r + HOP_ZOOM * b->z;
+		quad(out, b->x, b->y, size, size, 0, c, 1, 1.5f / (size * s->scale));
 	}
 }
 
@@ -1184,7 +1250,7 @@ static const struct effect effects[] = {
 	 fireflies_build, fireflies_destroy, false, NULL, NULL},
 	{"rain", 40, false, false, false, rain_shader, NULL, rain_create, rain_update, rain_step, NULL, rain_build,
 	 rain_destroy, false, NULL, NULL},
-	{"balls", 60, true, true, false, ball_shader, NULL, balls_create, balls_update, balls_step, balls_wake, balls_build,
+	{"balls", 60, true, true, true, ball_shader, NULL, balls_create, balls_update, balls_step, balls_wake, balls_build,
 	 balls_destroy, false, NULL, NULL},
 	{"water", 40, false, true, true, water_blob_shader, water_shader, water_create, water_update, water_step,
 	 water_wake, water_build, water_destroy, false, NULL, NULL},
