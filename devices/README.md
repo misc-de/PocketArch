@@ -52,8 +52,8 @@ The prefix of a package says which phones can use it:
 | Prefix | Who gets it | Examples |
 |---|---|---|
 | `pocketarch-` | every phone | `pocketarch-phosh`, `pocketarch-software` |
-| the chip | phones with this chip | `mt6878-vdec`, `mt6878-epo`, `sm8635-vidc` |
-| the phone's short name | this phone only | `plinius-device`, `plinius-kernel` |
+| the chip | phones with this chip | `mt6878-device`, `mt6878-vdec`, `sm8635-vidc` |
+| the phone's short name | this phone, and another only where its `packages` names it | `plinius-device`, `plinius-kernel` |
 
 Projects of their own and packages that only follow an upstream project keep its name
 (`libhybris`, `ofono2mm`, `emilia`). The prefix is the package's alone: programs, services, D-Bus
@@ -72,7 +72,9 @@ under each old name that depends on the new one. The phone removes them by itsel
    depends on `pocketarch-base`, the configuration every phone gets (SSH, session defaults,
    service sandboxes, hardening, the start of the Halium services), and provides
    `pocketarch-android-users`: the users of its `ueventd.rc` (`tools/ueventd2udev.py --sysusers`),
-   which services such as `health-hal-bridge` run as.
+   which services such as `health-hal-bridge` run as. A phone with the MT6878 depends on
+   `mt6878-device` besides, the configuration every phone with this chip gets, and holds only what
+   is its own.
 3. `packages` with these, and the pin files.
 4. Every area of [CHECKLIST.md](CHECKLIST.md) checked and connected: what to look at on the phone,
    where it gets connected, and what went wrong on the phones before.

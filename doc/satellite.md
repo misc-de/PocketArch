@@ -128,7 +128,7 @@ for a satellite, `Services`:
 The network the modem is registered on gets `registered` instead.
 
 oFono finds the networks around only with `useNetworkScan=true` for each slot in
-`/etc/ofono/binder.conf` (set by `plinius-device`): the RIL's old `getAvailableNetworks` finds
+`/etc/ofono/binder.conf` (set by `mt6878-device`): the RIL's old `getAvailableNetworks` finds
 only the network in use. See [hardware.md](hardware.md#telephony-and-the-modem).
 
 **In a terminal**, `plinius-satellite --scan` prints a table (columns `PLMN`, `NAME`, `TECH`,

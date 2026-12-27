@@ -25,9 +25,9 @@ upstream sources itself, pinned to a commit or a tagged release.
   installed on every phone, the fork also has `replaces=` (`pocketarch-gnome-keyring`,
   `pocketarch-pipewire-pulse`, …): without it `pacman -Syu --noconfirm` stops at the conflict.
 - **No files of Arch packages.** Device configuration comes as drop-ins (udev rules, unit
-  drop-ins, `*.conf.d/`, GSettings overrides) and lives in `pocketarch-base` (every phone) or in the
-  phone's device package such as `plinius-device`. A package of ours
-  that brings a file an ALARM package owns is a finding of the candidate check (below), unless it
+  drop-ins, `*.conf.d/`, GSettings overrides) and lives in `pocketarch-base` (every phone), in
+  `mt6878-device` (every phone with this chip) or in the phone's device package such as
+  `plinius-device`. A package of ours that brings a file an ALARM package owns is a finding of the candidate check (below), unless it
   declares that package in `conflicts=`.
 - **Exact pins where the ABI is tight.** A plugin built against one interface depends on exactly
   that version, for example `pocketarch-pipewire-audio` on `pipewire=1:<version>`. A mismatch then

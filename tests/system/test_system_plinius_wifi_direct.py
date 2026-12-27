@@ -1,4 +1,4 @@
-# Wi-Fi Direct on the Plinius (plinius-device): wpa_supplicant runs P2P on p2p0, the MediaTek
+# Wi-Fi Direct on the Plinius (mt6878-device): wpa_supplicant runs P2P on p2p0, the MediaTek
 # driver's own P2P interface, as the P2P device of wlan0 (-n, patch 0011 of
 # pocketarch-wpa_supplicant) with the values of Android's p2p_supplicant_overlay.conf (-m), and
 # NetworkManager manages what it makes for wlan0 (doc/hardware.md, Wi-Fi Direct). These tests keep
@@ -11,7 +11,7 @@ import shlex
 from conftest import PKG
 from system_helpers import left_alone, nm_unmanaged
 
-DEVICE = PKG / "plinius-device"
+DEVICE = PKG / "mt6878-device"
 WPA = PKG / "pocketarch-wpa_supplicant"
 APPARMOR = PKG / "pocketarch-apparmor" / "plinius.wpa_supplicant"
 BASE_NM = PKG / "pocketarch-base" / "50-plinius-nm.conf"

@@ -1,0 +1,20 @@
+# The bootloader (MediaTek's lk) counts the starts of a slot until the system marks the slot
+# successful, and may start the other slot, which holds no system, once they are used up. Android's
+# update_verifier marks it when the phone has started, PocketArch does it here once the login screen
+# is up, through the vendor's boot control HAL (bootctl in the container), as on the Edge 50 Ultra.
+[Unit]
+Description=Mark the started boot slot successful
+Requisite=display-manager.service
+After=display-manager.service android-set-boot-completion-property.service
+StartLimitIntervalSec=10min
+StartLimitBurst=20
+
+[Service]
+Type=oneshot
+# The boot control HAL may come up after the container answers: try again
+Restart=on-failure
+RestartSec=15
+ExecStart=lxc-attach -n android -- /system/bin/bootctl mark-boot-successful
+
+[Install]
+WantedBy=multi-user.target

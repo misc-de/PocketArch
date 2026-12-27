@@ -22,7 +22,7 @@ programs the kernel can name have a lasting choice there, is on
 | Microphone hook | `pocketarch-appaccess` | WirePlumber script `find-plinius-microphone-access.lua` and a silent stand-in source |
 | Camera hook | `camera-hal-bridge` | WirePlumber script `find-plinius-camera-access.lua`: the phone's cameras only through the camera portal |
 | Camera portal | `pocketarch-xdg-desktop-portal`, `pocketarch-phosh` | asks about the phone's cameras and keeps the answer in the permission store |
-| Device nodes | `plinius-device` | `72-plinius-camera-no-uaccess.rules`: the camera's kernel nodes stay with Android's camera HAL |
+| Device nodes | `mt6878-device` | `72-plinius-camera-no-uaccess.rules`: the camera's kernel nodes stay with Android's camera HAL |
 | Settings | `pocketarch-gnome-control-center` | the group "Access" on an app's page (`cc-plinius-appaccess.c`) |
 
 ## Choices and defaults

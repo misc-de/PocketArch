@@ -119,7 +119,7 @@ def test_gtk_draws_with_gl_not_vulkan():
     # the Plinius, whose file says the same
     conf = (CTWO / "60-ctwo-render.conf").read_text()
     assert "GDK_DISABLE=vulkan" in re.findall(r"^[A-Z_]+=.*$", conf, re.M)
-    plinius = (PKG / "plinius-device" / "60-plinius-render.conf").read_text()
+    plinius = (PKG / "mt6878-device" / "60-plinius-render.conf").read_text()
     assert "GDK_DISABLE=vulkan" in re.findall(r"^[A-Z_]+=.*$", plinius, re.M)
     assert ('install -Dm644 60-ctwo-render.conf -t "$pkgdir/usr/lib/environment.d"'
             in (CTWO / "PKGBUILD").read_text())
@@ -129,12 +129,12 @@ def test_gtk_draws_with_gl_not_vulkan():
 def test_qt_quick_draws_with_vulkan_on_both_phones():
     # Arch's Qt asks EGL for desktop OpenGL, which libhybris lacks; Qt Quick draws with Vulkan
     # instead, on both phones the same two lines
-    plinius = (PKG / "plinius-device" / "60-plinius-render.conf").read_text()
+    plinius = (PKG / "mt6878-device" / "60-plinius-render.conf").read_text()
     ctwo = (CTWO / "60-ctwo-render.conf").read_text()
     for conf in (plinius, ctwo):
         assert re.findall(r"^[A-Z_]+=.*$", conf, re.M) == ["GDK_DISABLE=vulkan", "QSG_RHI_BACKEND=vulkan"]
     assert ('install -Dm644 60-plinius-render.conf -t "$pkgdir/usr/lib/environment.d"'
-            in (PKG / "plinius-device" / "PKGBUILD").read_text())
+            in (PKG / "mt6878-device" / "PKGBUILD").read_text())
 
 
 def test_qt_quick_on_vulkan_needs_the_gralloc_swapchain():
@@ -698,7 +698,7 @@ def test_bluetooth_only_in_the_roles_of_a_phone():
     # No headset role: oFono holds the hands-free unit (hfp_hf), WirePlumber's own failed
     assert roles and roles.group(1).split() == ["a2dp_source", "hfp_ag", "hsp_ag"]
     # The same roles as the Plinius's
-    plinius = (PKG / "plinius-device" / "50-plinius-audio.conf").read_text()
+    plinius = (PKG / "mt6878-device" / "50-plinius-audio.conf").read_text()
     assert "bluez5.roles = [ a2dp_source hfp_ag hsp_ag ]" in plinius
 
 
@@ -709,7 +709,7 @@ def audio_conf():
 
 def test_bluetooth_headset_rules_as_on_the_plinius():
     body = audio_conf()
-    plinius = (PKG / "plinius-device" / "50-plinius-audio.conf").read_text()
+    plinius = (PKG / "mt6878-device" / "50-plinius-audio.conf").read_text()
     # The hooks of pocketarch-base: a new headset becomes the default, hands-free only while the
     # bridge needs it; the settings that go with them, word for word as on the Plinius
     for line in ("name = plinius/new-device-default.lua, type = script/lua",

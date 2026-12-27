@@ -1,0 +1,189 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+
+pkgname=mt6878-device
+pkgver=0.1
+pkgrel=1
+pkgdesc="Device configuration every phone with MediaTek's MT6878 gets: Android container, GPU, Wi-Fi, Bluetooth, NFC, modem, audio"
+arch=(any)
+license=(MIT)
+# What the chip and MediaTek's own vendor files need, the same on each of its phones (Volla Phone
+# Plinius, Motorola Edge 50 Neo). What is one phone's alone (panel, touch, keys, users of its
+# ueventd.rc, boot chain) is in its device package, which depends on this one (devices/README.md).
+# pocketarch-base: what every phone gets
+# pocketarch-backlight-wake: the panel driver leaves the backlight dark after the display was off
+# hybris-gbm: GBM backend for wlroots on the GPU (linked below under the DRM driver's name)
+# mt6878-epo: orbit predictions for MediaTek's GNSS daemon, a GPS fix in seconds (on by default,
+#   Settings > Privacy > Location > Faster GPS Fix); here, so updated phones get it too
+depends=('pocketarch-base>=0.1' 'pocketarch-backlight-wake>=0.3' hybris-gbm mt6878-epo
+         # -n of wpa_supplicant-wifi-direct.conf: an older one would not start, and WLAN with it
+         'pocketarch-wpa_supplicant>=2:2.12.2-8')
+# These files came with plinius-device up to 0.5-133
+conflicts=('plinius-device<0.5-134')
+backup=(etc/ofono/binder.conf)
+source=(
+	mount-android-partitions-plinius.conf
+	halium-vndservicemanager.rc
+	halium-usb-gadget.rc
+	halium-bluetooth-1.1.rc
+	halium-hwcomposer.rc
+	halium-gralloc.rc
+	halium-atcid.rc
+	halium-android-off.rc
+	halium-android-off-apex.rc
+	halium-camera-service.rc
+	halium-neuralnetworks-shim.rc
+	60-plinius-render.conf
+	plinius-gpu.service
+	plinius-wlan
+	plinius-wlan.service
+	wpa_supplicant-p2p0.conf
+	wpa_supplicant-wifi-direct.conf
+	60-plinius-wifi-direct.conf
+	plinius-upower-gauge.service
+	droid-get-bt-address.sh
+	bluebinder-plinius.conf
+	ofono-binder.conf
+	plinius-nfc-power
+	nfcd-plinius.conf
+	plinius-display-nfc
+	50-plinius-audio.conf
+	60-plinius-zram.rules
+	71-plinius-vcodec.rules
+	71-plinius-audio.rules
+	71-mt6878-npu.rules
+	72-plinius-camera-no-uaccess.rules
+	72-plinius-input-session.rules
+	plinius-faced-mt6878.conf
+	plinius-hardware-info
+	plinius-hardware-info.service
+	plinius-charger-boot
+	plinius-charger-boot.service
+	LICENSE
+)
+sha256sums=('cd780f9cb97b2f2c6fd50c0a62cf1fcd96b96f2f2ed23be58421bac5a1cb160e'
+            '4c077a0b5226173d68e6f2d3bcfb72d2d8694cdf5d57686ed805371e44ef2df3'
+            'a5caffb86a530570bccd1f1c1ea05b1b14f4e43983eccbc04a9944366ca95ffd'
+            '191655d2580a1013e34014450ab62700a7bf2932d3893ecf66ea3b4759adcd65'
+            'e733d925947ee350e658b27a7bd3d2f4a736e21e1d5061bb837269e44963ae27'
+            '97a1a001b382c144dba199bd690dcd546866069f84b11cb72f3bef2947119fbe'
+            '11efe4724e14121f49434a316ce09ca58f24e00928346a6caafbe4b7d84987f6'
+            'e20404242b8a587cddea679a764bb6622c14652c46cc9aabb7d6f61a29c21250'
+            '076197961f5f37606741c415d9592fec480b5af5171e9c271d3917732ca9e35b'
+            '3c6ef18ea03c5dc9d3b1ad8683204e9404a03740e2b1b88717817eab6a2eb72c'
+            '552afef6a829f2b2d666eede1d3aa74fa8109b26bd4fa6fb620f95be124f921b'
+            'e70c9002fdc0001898199c6804dd8a7e00ffcbe7a3a319203d98e0626a420f18'
+            'ae029955e5022897df62964297f7cc7e6795d5a4ee1321d8a86a3c2c5037f2fe'
+            'b833b087ec932d3cf5077d10aad6029aa6127cac44e0ba142587202301bcd33e'
+            '73c4207681787e90e086ce629d78c27d9427b3a91fb48ab98024010d8fb2e295'
+            '1a4168161dcd4403629020ec9193bf06ca592bb94ffcab55a74885ca5ff71a85'
+            '5811228f9d020fd01fae1211beac699df0a3a23a2f0a5723cbfcb355b0fb0c5b'
+            '74f4d4da4addcff64e8763be396fe19dd272e46ad5f46a971d2c2a70989d121a'
+            '976bd7d4f9c8a8a91ea01802426ba1bc324c2497c78e6db033df824a15f2b261'
+            '1cbf4a85e42c0618bf2902fa3af4bd2ff9dc35538d417a8d72deaa4364c3ffcc'
+            'fc42667f192d4e347a8b77e67f5ce81062dfd7a19f7e785f7ba09922a3cc20f1'
+            'a8a4e926d02020b6373f81618722fbc108358bece6947fba3a3808091d4b5f5d'
+            '671c0ffafc74b1a6cce1a14e075375531abfb8513a9352bba329b9eba6fe9302'
+            '690fbf0f64791b3ad0b85718aa083f58d3a202f051db9557e12665f9c500a47d'
+            'bfdbcbdcca1e3c3f77fe2fad07fd59daf3f62b6947e356c3d65c84df0e7cce27'
+            'f4c059c7973ccdf755cad5d32f877a7271fdc45ca80b2419c838991b026abf4a'
+            'd68579f4d5b0f87ab958f87989a1cbc8ed09541bf90a4927afbc455674936e5f'
+            'acb10aa3f203ee61778c4bb8fee09f1a443c50afeaee377637d75548fb1f9eaa'
+            '3ef784d20be5b1ce6daf78ebd22fd7271f0da8ea8d5f92facad428651793ed46'
+            'dbf0306594fe9964bc48b017fa7553878ab0708b702975f2867156cf2a885ab6'
+            'ff04bbd4f055bdd200a050ad3d83f25942f8f6450421849fc31057f337480575'
+            '1d492348150492f8704e1a911a193f20035d09d93114049d5cad56a2b680a487'
+            'c988079a579fcd153774466dccdf2a53e67f49272f7993a7b0567cf483543397'
+            'e2894eef35ee7d912c735b2bba9e648660e7f68658a9343c3aa528e9431472e7'
+            'eb9dab3b37da3a341b4f673e921768d656f549fc3929b7b488f4b0ad61b66468'
+            'c671326e637d7481e5c779d057d1516d3b7567a200c5324a0784c57838aef2d8'
+            'ac1fdd97dbd0a08db2bba94887aff68e93501afb349cad9a953ecf6c09e9f8d6'
+            '1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
+
+package() {
+	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
+	# udev's v4l_id opens every video device; opening the camera's imgsys node while the camera HAL in
+	# the Android container uses it hits a kernel BUG in mtk_imgsys_v4l2_fh_open (list corruption,
+	# panic and reboot, seen 2026-10-28). Ubuntu Touch disables the rules file for the same reason.
+	install -d "$pkgdir/etc/udev/rules.d"
+	ln -s /dev/null "$pkgdir/etc/udev/rules.d/60-persistent-v4l.rules"
+	# Halium overlay: mount-halium-overlay binds these over the files of the Android image
+	# (vendor/etc/init/*.rc: replaced or switched off; see each file)
+	local o="$pkgdir/usr/share/halium-overlay"
+	install -Dm644 halium-vndservicemanager.rc "$o/vendor/etc/init/vndservicemanager.rc"
+	install -Dm644 halium-usb-gadget.rc "$o/vendor/etc/init/android.hardware.usb.gadget-aidl-service.mediatek.rc"
+	install -Dm644 halium-bluetooth-1.1.rc "$o/vendor/etc/init/android.hardware.bluetooth@1.1-service-mediatek.rc"
+	install -Dm644 halium-hwcomposer.rc "$o/vendor/etc/init/android.hardware.graphics.composer@3.2-service.rc"
+	install -Dm644 halium-gralloc.rc "$o/vendor/etc/init/android.hardware.graphics.allocator-V2-service-mediatek.rc"
+	# MediaTek's AT daemon: started by root alone, and out of reach for accounts and apps (see the file)
+	install -Dm644 halium-atcid.rc "$o/vendor/etc/init/atcid.rc"
+	# android-off: services without a client on the Linux side, see halium-android-off.rc
+	local f
+	for f in system/etc/init/{mediaextractor,mediametrics,idmap2d,credstore,storaged,gpuservice,wificond,incidentd,installd,perfetto}.rc \
+		system/etc/init/hw/{drmserver,mediaserver}.zygote64{,_32}.rc \
+		vendor/etc/init/android.hardware.drm-service.clearkey.rc \
+		vendor/etc/init/android.hardware.media.c2@1.2-mediatek-64b.rc; do
+		install -Dm644 halium-android-off.rc "$o/$f"
+	done
+	install -Dm644 halium-android-off-apex.rc "$o/vendor/etc/init/cas-default.rc"
+	install -Dm644 halium-camera-service.rc "$o/system/etc/init/camera_service.rc"
+	install -Dm644 halium-neuralnetworks-shim.rc "$o/vendor/etc/init/android.hardware.neuralnetworks-shim-service-mtk.rc"
+	# Phosh session: GL without Vulkan for apps
+	install -Dm644 60-plinius-render.conf -t "$pkgdir/usr/lib/environment.d"
+	# libgbm looks for a backend named after the DRM driver (mediatek) before its own
+	install -d "$pkgdir/usr/lib/gbm"
+	ln -s hybris_gbm.so "$pkgdir/usr/lib/gbm/mediatek_gbm.so"
+	# GPU clock floor while rendering (GED has no frame hints without SurfaceFlinger), set once
+	# the vendor modules have made GED's files
+	install -Dm644 plinius-gpu.service -t "$pkgdir/usr/lib/systemd/system"
+	install -d "$pkgdir/usr/lib/systemd/system/sysinit.target.wants"
+	ln -s ../plinius-gpu.service "$pkgdir/usr/lib/systemd/system/sysinit.target.wants/"
+	# /dev/block/zram0, the name Android gives its zram swap in /proc/swaps, on the host as well
+	install -Dm644 60-plinius-zram.rules -t "$pkgdir/usr/lib/udev/rules.d"
+	# The hardware video encoder for the session (v4l2h264enc), after the phone's 70-*-android.rules
+	install -Dm644 71-plinius-vcodec.rules -t "$pkgdir/usr/lib/udev/rules.d"
+	# The camera's nodes for the HAL only, before 73-seat-late.rules (see the file)
+	install -Dm644 72-plinius-camera-no-uaccess.rules -t "$pkgdir/usr/lib/udev/rules.d"
+	# Touch, keys and pen not for every program of the session, two devices to read for its services
+	install -Dm644 72-plinius-input-session.rules -t "$pkgdir/usr/lib/udev/rules.d"
+	# Audio HAL nodes from init.mt6878.rc (/dev/usip: speech parameters to the modem)
+	install -Dm644 71-plinius-audio.rules -t "$pkgdir/usr/lib/udev/rules.d"
+	# WLAN: driver from vendor_dlkm, NVRAM from the container, then power on
+	install -Dm755 plinius-wlan -t "$pkgdir/usr/lib/plinius"
+	install -Dm644 plinius-wlan.service -t "$pkgdir/usr/lib/systemd/system"
+	install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
+	ln -s ../plinius-wlan.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
+	# Wi-Fi Direct on p2p0 as on Android, not on wlan0 (doc/hardware.md, Wi-Fi Direct)
+	install -Dm644 wpa_supplicant-p2p0.conf -t "$pkgdir/usr/lib/plinius"
+	install -Dm644 wpa_supplicant-wifi-direct.conf \
+		"$pkgdir/usr/lib/systemd/system/wpa_supplicant.service.d/60-plinius-wifi-direct.conf"
+	install -Dm644 60-plinius-wifi-direct.conf -t "$pkgdir/usr/lib/NetworkManager/conf.d"
+	# Chip and firmware versions for Settings > System > Hardware, collected as root at boot
+	install -Dm755 plinius-hardware-info -t "$pkgdir/usr/lib/plinius"
+	install -Dm644 plinius-hardware-info.service -t "$pkgdir/usr/lib/systemd/system"
+	ln -s ../plinius-hardware-info.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
+	# UPower: the battery gauge is not a power adapter (OnBattery while the battery discharges)
+	install -Dm644 plinius-upower-gauge.service -t "$pkgdir/usr/lib/systemd/system"
+	install -d "$pkgdir/usr/lib/systemd/system/upower.service.wants"
+	ln -s ../plinius-upower-gauge.service "$pkgdir/usr/lib/systemd/system/upower.service.wants/"
+	# Bluetooth: bluebinder after the container, address from NVRAM
+	install -Dm755 droid-get-bt-address.sh -t "$pkgdir/usr/bin/droid"
+	install -Dm644 bluebinder-plinius.conf "$pkgdir/usr/lib/systemd/system/bluebinder.service.d/plinius.conf"
+	# Mobile network: ofono-binder-plugin on the AIDL radio HAL (ofono after the container: pocketarch-base)
+	install -Dm644 ofono-binder.conf "$pkgdir/etc/ofono/binder.conf"
+	# NFC: nfcd after the container, adapter powered on start
+	install -Dm755 plinius-nfc-power -t "$pkgdir/usr/lib/plinius"
+	install -Dm644 nfcd-plinius.conf "$pkgdir/usr/lib/systemd/system/nfcd.service.d/plinius.conf"
+	install -Dm755 plinius-display-nfc "$pkgdir/usr/lib/plinius/display.d/50-nfc"
+	# Face unlock (pocketarch-face) on the NPU: its devices, libraries, and device units to wait for
+	install -Dm644 plinius-faced-mt6878.conf "$pkgdir/usr/lib/systemd/system/plinius-faced.service.d/mt6878.conf"
+	install -Dm644 71-mt6878-npu.rules -t "$pkgdir/usr/lib/udev/rules.d"
+	# Audio: the raw ALSA card hidden (audio-hal-bridge plays through the HAL)
+	install -Dm644 50-plinius-audio.conf -t "$pkgdir/usr/share/wireplumber/wireplumber.conf.d"
+	install -Dm644 mount-android-partitions-plinius.conf \
+		"$pkgdir/usr/lib/systemd/system/mount-android-partitions.service.d/plinius.conf"
+	# One restart when the boot loader started the phone in charger mode (switched off, on USB power):
+	# the Android container starts next to no HALs then
+	install -Dm755 plinius-charger-boot -t "$pkgdir/usr/lib/plinius"
+	install -Dm644 plinius-charger-boot.service -t "$pkgdir/usr/lib/systemd/system"
+	ln -s ../plinius-charger-boot.service "$pkgdir/usr/lib/systemd/system/sysinit.target.wants/"
+}

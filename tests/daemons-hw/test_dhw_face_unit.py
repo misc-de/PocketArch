@@ -1,5 +1,5 @@
 # plinius-faced.service of pocketarch-face, the face unlock of every phone, and the drop-in with
-# which plinius-device puts it on the Plinius's NPU: the service itself names no MediaTek device
+# which mt6878-device puts it on the chip's NPU: the service itself names no MediaTek device
 # or library (on another phone the models run on the CPU), the drop-in brings the APU, the Mali GPU
 # for ArmNN's OpenCL, the vendor directories and the device units to wait for; together they are
 # the unit the Plinius always had.
@@ -9,7 +9,7 @@ import re
 from dhw_harness import PKG
 
 FACE = PKG / "pocketarch-face"
-DEVICE = PKG / "plinius-device"
+DEVICE = PKG / "mt6878-device"
 UNIT = (FACE / "plinius-faced.service").read_text()
 DROPIN = (DEVICE / "plinius-faced-mt6878.conf").read_text()
 RULES = (DEVICE / "71-mt6878-npu.rules").read_text()

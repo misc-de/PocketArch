@@ -168,7 +168,7 @@ int main(int argc, char *argv[])
 }
 """
 
-# What the phone has: audio-hal-bridge's devices, the role sinks of plinius-device, a
+# What the phone has: audio-hal-bridge's devices, the role sinks of mt6878-device, a
 # Bluetooth headset's microphone
 PHONE = [
     "Audio/Sink hal_output", "Audio/Sink hal_earpiece", "Audio/Source hal_input",

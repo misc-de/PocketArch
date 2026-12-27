@@ -23,7 +23,7 @@ one is active.
 | patch 0013 of the embedded wlroots | `pocketarch-phoc` | the outputs stay over a session pause |
 | patch 0003 | `ofono-binder-plugin` | the modem reports only registration failures while the display is off |
 | `plinius-alarm-wake` | `pocketarch-gnome-clocks` | tells `plinius-suspend` when an alarm of GNOME Clocks rings |
-| configuration | `pocketarch-base`, `plinius-device` | Wake on WLAN, gsd-power's suspend off (base); NFC with the display (device) |
+| configuration | `pocketarch-base`, `mt6878-device` | Wake on WLAN, gsd-power's suspend off (base); NFC with the display (device) |
 
 ## The kernel's side
 
@@ -274,7 +274,7 @@ more than one with suspend.
 
 - The fuel gauge driver registers `mtk-gauge`, a power supply of type `Unknown` with `online=1`.
   UPower took it for an always connected power adapter, and `OnBattery` stayed false while the
-  battery discharged. `plinius-upower-gauge.service` (`plinius-device`) removes the permission bits
+  battery discharged. `plinius-upower-gauge.service` (`mt6878-device`) removes the permission bits
   of its `online` attribute before upowerd starts, so UPower leaves it out.
 - `charge_counter` of the battery is derived from the percentage and moves only in steps of one
   percent; it is no real coulomb counter.

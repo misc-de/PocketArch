@@ -93,7 +93,7 @@ before everything else a phone gets.
   other ids pass requests on to the modem, and whether the audio HAL needs an interface of the
   radio HAL. A `disabled` service with an `interface aidl` line starts for whoever asks for that
   name. **Seen:** the Ultra's audio HAL needs qcril's `IQcRilAudio` and QRTR to the audio DSP;
-  MediaTek's AT daemon `atcid` is such a service, as `system` (`plinius-device` replaces its file).
+  MediaTek's AT daemon `atcid` is such a service, as `system` (`mt6878-device` replaces its file).
 - **Halium generation:** vendor API level and VNDK version (`ro.vndk.version`) → `halium/*.conf`,
   `ApiLevel` of the gbinder configuration.
 - **Linking:** the vendor libraries against libhybris. **Seen:** Hexagon DSP libraries and parts

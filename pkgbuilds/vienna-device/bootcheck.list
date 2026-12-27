@@ -1,0 +1,14 @@
+# Boot chain of the Edge 50 Neo for plinius-bootcheck (doc/security.md): MediaTek's boot loader,
+# trusted firmware and hypervisor, then the Android boot partitions, all of the active slot
+# ("@slot"). Partition names of the firmware's partition table (PGPT). The other slot is not
+# judged, so updates of the Android left there raise no alarm.
+/dev/disk/by-partlabel/lk@slot
+/dev/disk/by-partlabel/tee@slot
+/dev/disk/by-partlabel/gz@slot
+/dev/disk/by-partlabel/boot@slot
+/dev/disk/by-partlabel/vendor_boot@slot
+/dev/disk/by-partlabel/init_boot@slot
+/dev/disk/by-partlabel/dtbo@slot
+/dev/disk/by-partlabel/vbmeta@slot
+/dev/disk/by-partlabel/vbmeta_system@slot
+# Open: the preloader lives in the UFS boot area (not a partition) and is therefore still missing.

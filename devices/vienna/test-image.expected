@@ -1,0 +1,7 @@
+# What image/test-image.sh allows an image for the Edge 50 Neo beyond image/test-image.expected,
+# whose rules come first: services of vienna-device that need the phone. Same form as
+# image/test-image.expected.
+
+fails vienna-boot-successful.service     # marks the started boot slot with bootctl in the Android container
+restarts vienna-boot-successful.service  # the same, tried again while there is no container
+restarts bluebinder.service              # Android's Bluetooth HAL through binder, for the vhci proxy

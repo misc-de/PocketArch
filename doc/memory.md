@@ -14,7 +14,7 @@ hold and changes both.
 | `/etc/plinius-swap.conf` | the choices (a `backup` file of the package) |
 | `org.plinius.swap.policy` | polkit action `org.plinius.swap.manage` for `pkexec plinius-swap-set` |
 | `cc-plinius-swap.c` (`pocketarch-gnome-control-center`) | the Memory and Swap page in System |
-| `60-plinius-zram.rules` (`plinius-device`) | the link `/dev/block/zram0` on the host |
+| `60-plinius-zram.rules` (`mt6878-device`) | the link `/dev/block/zram0` on the host |
 
 ## Two swap areas
 
@@ -27,7 +27,7 @@ The file gets no priority of its own, so the kernel gives it a negative one, bel
 switched on before it. The page's switch and size cover only the file; zram always runs.
 
 Android's init names its zram `/dev/block/zram0`, a path of the container's own `/dev`, and the
-kernel keeps that name in `/proc/swaps`. A udev rule of `plinius-device` creates the same link on
+kernel keeps that name in `/proc/swaps`. A udev rule of `mt6878-device` creates the same link on
 the host, so udisks and the tool find the device by that name; udisks still ignores zram.
 
 ## At boot

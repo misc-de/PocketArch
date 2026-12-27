@@ -1,0 +1,4 @@
+# Motorola Edge 50 Neo: the touch driver can register a pen input (goodix_ts,pen), though the phone
+# has no pen. As a tablet it would put an empty Graphics Tablets page into GNOME Settings and make
+# phoc read the whole libwacom database at start, as on the Plinius. Runs after 60-input-id.
+ACTION=="add|change", SUBSYSTEM=="input", ATTRS{name}=="goodix_ts,pen", ENV{ID_INPUT_TABLET}="", ENV{LIBINPUT_IGNORE_DEVICE}="1"

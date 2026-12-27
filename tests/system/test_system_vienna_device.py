@@ -1,0 +1,276 @@
+# The files of vienna-device (Motorola Edge 50 Neo) and what they share with the Plinius, which has
+# the same chip: panel data, scale, boot chain list, the vendor nodes' rules and the users they name,
+# the steps of the password prompt. The values come from Motorola's firmware (Android's display
+# overlays, vendor_dlkm, the partition table); these tests keep them consistent with each other.
+
+import configparser
+import json
+import re
+import subprocess
+
+import pytest
+
+from conftest import PKG, REPO
+
+VIENNA = PKG / "vienna-device"
+SOC = PKG / "mt6878-device"
+PLINIUS = PKG / "plinius-device"
+
+
+def ini(path):
+    parser = configparser.ConfigParser(interpolation=None)
+    parser.read_string(path.read_text())
+    return parser
+
+
+def pkgbuild(directory):
+    return (directory / "PKGBUILD").read_text()
+
+
+def array(text, name):
+    """The words of a bash array in a PKGBUILD, comments left out"""
+    body = re.search(rf"^{name}=\((.*?)\)", text, re.M | re.S).group(1)
+    body = re.sub(r"#.*", "", body)
+    return [w.strip("'\"") for w in body.split()]
+
+
+def test_panel_matches_the_display():
+    panel = json.loads((VIENNA / "display-panel.json").read_text())
+    assert (panel["x-res"], panel["y-res"]) == (1200, 2670)
+    # Square pixels: both edges give the same density
+    assert abs(panel["x-res"] / panel["width"] - panel["y-res"] / panel["height"]) < 0.2
+    (cutout,) = panel["cutouts"]
+    x0, y0, x1, y1, x2 = map(int, re.fullmatch(r"M (\d+) (\d+) H (\d+) V (\d+) H (\d+) Z",
+                                                cutout["path"]).groups())
+    # The camera in the middle of the top edge, inside the panel
+    assert y0 == 0 and x0 == x2 and 0 < x0 < x1 <= panel["x-res"] and 0 < y1 < panel["y-res"] / 10
+    assert x0 + x1 == panel["x-res"]
+    assert 0 < panel["border-radius"] < panel["x-res"] / 4
+
+
+def test_scale_is_the_settings_150_percent_in_whole_pixels():
+    scale = float(ini(VIENNA / "phoc.ini")["output:DSI-1"]["scale"])
+    base = float(ini(VIENNA / "device.conf")["Display"]["ScaleBase"])
+    assert abs(scale - base * 1.5) < 1e-3
+    # wp-fractional-scale-v1 counts in 120ths
+    assert (scale * 120).is_integer()
+    panel = json.loads((VIENNA / "display-panel.json").read_text())
+    assert (panel["x-res"] / scale).is_integer() and (panel["y-res"] / scale).is_integer()
+
+
+def test_chip_facts_as_on_the_plinius():
+    vienna, plinius = ini(VIENNA / "device.conf"), ini(PLINIUS / "device.conf")
+    assert "Dimensity" in vienna["Device"]["Processor"]
+    # Same cores, same energy model
+    assert dict(vienna["Energy"]) == dict(plinius["Energy"])
+
+
+def test_bootcheck_list_judges_the_active_slot_only():
+    lines = [l for l in (VIENNA / "bootcheck.list").read_text().splitlines()
+             if l and not l.startswith("#")]
+    assert lines and all(re.fullmatch(r"/dev/disk/by-partlabel/[a-z_]+@slot", l) for l in lines)
+    names = [l.split("/")[-1][:-len("@slot")] for l in lines]
+    assert len(names) == len(set(names))
+    assert {"lk", "tee", "gz", "boot", "init_boot", "vendor_boot", "dtbo", "vbmeta"} <= set(names)
+    # Motorola's table has no such partition; a missing one would raise the alarm on every start
+    assert "vbmeta_vendor" not in names
+
+
+def test_every_user_of_the_rules_exists():
+    rules = (VIENNA / "70-vienna-android.rules").read_text()
+    used = set(re.findall(r'(?:OWNER|GROUP)="(aid_\w+)"', rules))
+    defined = set(re.findall(r"^u (aid_\w+) \d+ ", (VIENNA / "vienna-android.sysusers").read_text(), re.M))
+    assert used and used <= defined
+    # The GPU stays open: every app draws on it through libhybris
+    assert re.search(r'KERNEL=="mali0".*MODE="0666"', rules)
+
+
+def test_binder_protocol_of_halium_16():
+    assert re.search(r"^ApiLevel=36$", (VIENNA / "50-vienna.gbinder.conf").read_text(), re.M)
+
+
+def test_netbpfload_version_as_on_the_other_halium_16_phone():
+    first = [(PKG / d / "halium-netbpfload.rc").read_text().splitlines()[0]
+             for d in ("vienna-device", "ctwo-device")]
+    assert first[0] == first[1]
+    rc = (VIENNA / "halium-netbpfload.rc").read_text().splitlines()
+    assert all(l.startswith("#") for l in rc if l.strip())
+    assert 'touch "$o/system/etc/init/.halium-overlay-dir"' in pkgbuild(VIENNA)
+
+
+def test_android_properties_name_this_phone_and_mali():
+    props = dict(l.split("=", 1) for l in (VIENNA / "halium-prop.halium").read_text().splitlines()
+                 if l and not l.startswith("#"))
+    assert props == {"ro.product.vendor.device": "vienna", "persist.graphics.egl": "mali"}
+
+
+def test_started_slot_marked_as_on_the_other_motorola():
+    def settings(path):
+        unit = ini(path)
+        return {s: {k: v for k, v in unit[s].items() if k != "description"} for s in unit.sections()}
+    assert (settings(VIENNA / "vienna-boot-successful.service")
+            == settings(PKG / "ctwo-device" / "ctwo-boot-successful.service"))
+    assert ('ln -s ../vienna-boot-successful.service '
+            '"$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"' in pkgbuild(VIENNA))
+
+
+def test_pen_input_is_no_tablet():
+    (rule,) = [l for l in (VIENNA / "61-vienna-pen.rules").read_text().splitlines()
+               if l and not l.startswith("#")]
+    assert 'ATTRS{name}=="goodix_ts,pen"' in rule
+    assert 'ENV{ID_INPUT_TABLET}=""' in rule and 'ENV{LIBINPUT_IGNORE_DEVICE}="1"' in rule
+
+
+def test_installed_where_the_shared_packages_look():
+    text = pkgbuild(VIENNA)
+    for line in ('install -Dm644 device.conf -t "$pkgdir/usr/share/plinius"',
+                 'install -Dm644 display-panel.json -t "$pkgdir/usr/share/plinius"',
+                 'install -Dm644 bootcheck.list "$pkgdir/usr/lib/plinius-bootcheck.d/vienna.list"',
+                 'install -Dm644 phoc.ini -t "$pkgdir/etc/phosh"',
+                 'install -Dm644 crypt-files "$pkgdir/usr/lib/pocketarch-crypt/device/files"',
+                 'install -Dm644 crypt-prepare "$pkgdir/usr/lib/pocketarch-crypt/device/prepare"'):
+        assert line in text
+
+
+# ----- One configuration for the chip, one package per phone -----
+
+def test_both_phones_of_the_chip_bring_its_configuration():
+    for device in (PLINIUS, VIENNA):
+        assert "mt6878-device>=0.1" in array(pkgbuild(device), "depends")
+    # A phone has one device package
+    assert "plinius-device" in array(pkgbuild(VIENNA), "conflicts")
+
+
+def test_update_moves_the_files_out_of_the_old_plinius_package():
+    """Until 0.5-133 plinius-device held the files of mt6878-device itself: pacman may only install
+    the new package together with the plinius-device that gave them away"""
+    (conflict,) = array(pkgbuild(SOC), "conflicts")
+    name, version = conflict.split("<")
+    assert name == "plinius-device"
+    text = pkgbuild(PLINIUS)
+    ver, rel = (re.search(rf"^{k}=(\S+)$", text, re.M).group(1) for k in ("pkgver", "pkgrel"))
+    given_away = int(version.removeprefix(f"{ver}-"))
+    assert int(rel) >= given_away == 134
+
+
+def test_no_file_in_two_packages_of_one_phone():
+    shared = {p.name for p in SOC.iterdir()}
+    for device in (PLINIUS, VIENNA):
+        both = shared & {p.name for p in device.iterdir()}
+        assert both <= {"PKGBUILD", "LICENSE"}, device.name
+
+
+def test_shared_package_names_no_phone_as_its_own():
+    # What differs per phone stays out: these are what device packages bring
+    names = {p.name for p in SOC.iterdir()}
+    assert not names & {"device.conf", "display-panel.json", "phoc.ini", "bootcheck.list",
+                        "halium-prop.halium", "crypt-files", "crypt-prepare"}
+
+
+def test_package_list_of_the_image():
+    names = [l.strip() for l in (REPO / "devices/vienna/packages").read_text().splitlines()
+             if l.strip() and not l.startswith("#")]
+    assert "vienna-device" in names and "plinius-kernel" in names
+    assert len(names) == len(set(names))
+    # Of the Plinius's own packages only the kernel and its modules, never its configuration
+    assert {n for n in names if n.startswith("plinius-")} == {"plinius-kernel", "plinius-kmod"}
+    known = {p.name for p in PKG.iterdir()}
+    assert set(names) <= known
+
+
+# ----- The password prompt of the encryption -----
+
+MODULES = ["mmi_info", "mmi_relay", "sensors_class", "touchscreen_u_mmi", "goodix_brl_u_mmi", "fs3001"]
+
+
+def crypt_files():
+    return [line.split() for line in (VIENNA / "crypt-files").read_text().splitlines()
+            if line.strip() and not line.startswith("#")]
+
+
+def test_prompt_gets_the_drivers_and_what_they_load():
+    files = crypt_files()
+    assert all(len(f) == 2 for f in files)
+    modules = [t.removeprefix("pocketarch/modules/").removesuffix(".ko") for _, t in files
+               if t.startswith("pocketarch/modules/")]
+    loaded = re.search(r"for m in ([\w ]+); do", (VIENNA / "crypt-prepare").read_text()).group(1).split()
+    # Every module the steps load is in the ramdisk, each after what it depends on
+    assert loaded == modules == MODULES
+    for src, dst in files:
+        name = dst.rsplit("/", 1)[1]
+        if dst.startswith("pocketarch/modules/"):
+            assert src == f"/android/vendor_dlkm/lib/modules/{name}"
+        else:
+            assert dst == f"lib/firmware/{name}" and src == f"/vendor/firmware/{name}"
+    # Configuration and firmware for each maker of the panel
+    firmware = {d.rsplit("/", 1)[1] for _, d in files if d.startswith("lib/firmware/")}
+    for maker in ("csot", "tianma", "u9"):
+        assert {f"{maker}_goodix_cfg_group.bin", f"{maker}_goodix_firmware.bin"} <= firmware
+    assert "fs3001_haptic.bin" in firmware
+    # The pocketarch-crypt that takes them into the ramdisk
+    assert "pocketarch-crypt>=0.13-30" in array(pkgbuild(VIENNA), "depends")
+
+
+def run_prepare(tmp_path, fake_bin, driver_comes=True, debug_log="1", vibrator=True, backlight=True):
+    """device_prepare of crypt-prepare with the phone's paths in tmp_path, as halium-unlock sources it."""
+    text = (VIENNA / "crypt-prepare").read_text()
+    leds = tmp_path / "leds"
+    if backlight:
+        (leds / "lcd-backlight").mkdir(parents=True)
+        (leds / "lcd-backlight/max_brightness").write_text("4095\n")
+        (leds / "lcd-backlight/brightness").write_text("0\n")
+    if vibrator:
+        (leds / "vibrator").mkdir(parents=True)
+        (leds / "vibrator/ram_update").write_text("0\n")
+    touch = tmp_path / "goodix_ts/goodix_ts.0"
+    touch.mkdir(parents=True)
+    if debug_log is not None:
+        (touch / "debug_log").write_text(debug_log + "\n")
+    devices = tmp_path / "devices"
+    devices.write_text('I: Bus=0000\nN: Name="mtk-kpd"\n')
+    for old, new in (("/sys/class/leds", str(leds)),
+                     ("/sys/bus/platform/drivers/goodix_ts", str(tmp_path / "goodix_ts")),
+                     ("/proc/bus/input/devices", str(devices)),
+                     ("/sbin/insmod", str(fake_bin.path / "insmod")), ("/pocketarch/modules", "/MODULES"),
+                     ("/dev/kmsg", str(tmp_path / "kmsg"))):
+        assert old in text
+        text = text.replace(old, new)
+    appear = f"echo 'N: Name=\"goodix_ts\"' >> {devices}" if driver_comes else ":"
+    fake_bin.stub("insmod", f"[[ $1 == */goodix_brl_u_mmi.ko ]] && {appear}; exit 0")
+    fake_bin.stub("udevadm")
+    fake_bin.stub("sleep")
+    r = subprocess.run(["sh", "-c", text + "\ndevice_prepare\n"],
+                       env=fake_bin.env(), capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, r.stderr
+    assert r.stderr == ""
+    return leds, touch
+
+
+def test_prompt_steps_load_the_drivers_and_light_the_panel(tmp_path, fake_bin):
+    leds, touch = run_prepare(tmp_path, fake_bin)
+    assert [c[0] for c in fake_bin.calls("insmod")] == [f"/MODULES/{m}.ko" for m in MODULES]
+    # The driver came at once: no waiting
+    assert fake_bin.calls("sleep") == []
+    assert fake_bin.calls("udevadm") == [["settle"]]
+    assert (leds / "lcd-backlight/brightness").read_text() == "2047\n"
+    assert (leds / "vibrator/ram_update").read_text() == "1\n"
+
+
+def test_prompt_never_logs_where_the_password_was_typed(tmp_path, fake_bin):
+    _, touch = run_prepare(tmp_path, fake_bin, debug_log="1")
+    assert (touch / "debug_log").read_text() == "0\n"
+
+
+def test_prompt_steps_go_on_after_ten_seconds_without_the_touch_driver(tmp_path, fake_bin):
+    run_prepare(tmp_path, fake_bin, driver_comes=False)
+    assert fake_bin.calls("sleep") == [["0.5"]] * 20
+    assert fake_bin.calls("udevadm") == [["settle"]]
+
+
+@pytest.mark.parametrize("missing", ["debug_log", "vibrator", "backlight"])
+def test_prompt_comes_without_a_part_that_failed(tmp_path, fake_bin, missing):
+    leds, touch = run_prepare(tmp_path, fake_bin, **{missing: None})
+    # Nothing is created in its place
+    assert (touch / "debug_log").exists() == (missing != "debug_log")
+    assert (leds / "vibrator").exists() == (missing != "vibrator")
+    assert (leds / "lcd-backlight").exists() == (missing != "backlight")

@@ -1,0 +1,19 @@
+# What the password prompt in the Halium ramdisk needs from the Android partitions of the Motorola
+# Edge 50 Neo (pocketarch-crypt: halium-rebuild on the phone, tools/crypt-ramdisk.sh for an image).
+# SOURCE TARGET: SOURCE as the system sees it (/android/PARTITION/... or /vendor/...), TARGET its
+# path in the ramdisk. The touch driver with the modules it depends on and the driver of the
+# vibration motor (crypt-prepare loads them), then the firmware and configuration they ask for: the
+# touch controller's by the maker of the panel (csot, tianma, u9: the names in the device tree).
+/android/vendor_dlkm/lib/modules/mmi_info.ko pocketarch/modules/mmi_info.ko
+/android/vendor_dlkm/lib/modules/mmi_relay.ko pocketarch/modules/mmi_relay.ko
+/android/vendor_dlkm/lib/modules/sensors_class.ko pocketarch/modules/sensors_class.ko
+/android/vendor_dlkm/lib/modules/touchscreen_u_mmi.ko pocketarch/modules/touchscreen_u_mmi.ko
+/android/vendor_dlkm/lib/modules/goodix_brl_u_mmi.ko pocketarch/modules/goodix_brl_u_mmi.ko
+/android/vendor_dlkm/lib/modules/fs3001.ko pocketarch/modules/fs3001.ko
+/vendor/firmware/csot_goodix_cfg_group.bin lib/firmware/csot_goodix_cfg_group.bin
+/vendor/firmware/csot_goodix_firmware.bin lib/firmware/csot_goodix_firmware.bin
+/vendor/firmware/tianma_goodix_cfg_group.bin lib/firmware/tianma_goodix_cfg_group.bin
+/vendor/firmware/tianma_goodix_firmware.bin lib/firmware/tianma_goodix_firmware.bin
+/vendor/firmware/u9_goodix_cfg_group.bin lib/firmware/u9_goodix_cfg_group.bin
+/vendor/firmware/u9_goodix_firmware.bin lib/firmware/u9_goodix_firmware.bin
+/vendor/firmware/fs3001_haptic.bin lib/firmware/fs3001_haptic.bin

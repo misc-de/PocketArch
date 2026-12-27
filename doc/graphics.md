@@ -16,7 +16,7 @@ the panel is on [hardware.md](hardware.md#display-and-brightness), the always-on
 | Vulkan | `hybris-vulkan` | an ICD for the Khronos loader that hands the calls to Android's Vulkan driver, with Wayland WSI of its own |
 | Desktop OpenGL | `gl4es` | OpenGL up to 2.1 on GLES 2, for programs started with `gl4es <program>` |
 | TLS slots | `libhybris` (`libhybris-tls-padding.so`), `hybris-tls-relocate` | keep glibc's thread-local storage off the slots Android code reads directly |
-| Device settings | `pocketarch-base`, `plinius-device` | environment (base); Halium overlays, GPU clock, `phoc.ini` (device) |
+| Device settings | `pocketarch-base`, `mt6878-device`, `plinius-device` | environment (base); Halium overlays, GPU clock (chip); EGL driver, `phoc.ini` (device) |
 
 ## The way of a frame
 
@@ -30,7 +30,8 @@ Mesa stays installed and is used only where there is no Android driver (the QEMU
 
 ## The Android side
 
-`plinius-device` changes three things in the Android container (Halium overlays):
+Three things are changed in the Android container (Halium overlays), the first two by
+`mt6878-device`, the third by `plinius-device`:
 
 - **Composer off.** An empty `android.hardware.graphics.composer@3.2-service.rc` keeps Android's
   hardware composer from starting. It would hold DRM master on `card0`.
@@ -78,7 +79,7 @@ Our patches to libhybris:
 ## Buffers: hybris-gbm
 
 wlroots allocates its buffers through GBM. Mesa's `libgbm` looks for a backend named after the DRM
-driver first: `plinius-device` links `/usr/lib/gbm/mediatek_gbm.so` to `hybris_gbm.so`. The backend
+driver first: `mt6878-device` links `/usr/lib/gbm/mediatek_gbm.so` to `hybris_gbm.so`. The backend
 is based on FuriLabs' libgbm-hybris and differs from it in these points (`hybris_gbm.c`):
 
 - Every buffer is linear. Gralloc's compressed layout (AFBC on Mali) shows as garbage when KMS or

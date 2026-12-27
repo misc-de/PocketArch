@@ -1,0 +1,36 @@
+# What the password prompt needs on the Motorola Edge 50 Neo before it asks (pocketarch-crypt,
+# halium-unlock sources this in the Halium ramdisk as /pocketarch/device; busybox 1.22 ash).
+# The first stage has loaded vendor_boot's list: the display (mediatek-drm with Motorola's panels),
+# the backlight LED and the buses are among it. The touch driver and the vibration motor's are not:
+# they come from vendor_dlkm, which the Android container loads much later. The ramdisk carries them
+# in /pocketarch/modules (crypt-files), and insmod takes them in this order, each after the ones it
+# depends on. The backlight is the LED halium-unlock knows (lcd-backlight), as on the Plinius.
+
+device_prepare() {
+    local m f bl=/sys/class/leds/lcd-backlight max
+    for m in mmi_info mmi_relay sensors_class touchscreen_u_mmi goodix_brl_u_mmi fs3001; do
+        /sbin/insmod "/pocketarch/modules/$m.ko" > /dev/kmsg 2>&1
+    done
+    # The driver names its input device goodix_ts once the chip answered
+    for _ in $(seq 20); do
+        grep -q '^N: Name="goodix_ts"' /proc/bus/input/devices && break
+        sleep 0.5
+    done
+    # It writes every touch with its coordinates to the kernel log while its switch debug_log is on,
+    # and the password typed here could be read back from there. Off is its default; made sure of
+    # before the first touch
+    for f in /sys/bus/platform/drivers/goodix_ts/*/debug_log; do
+        [ -w "$f" ] && echo 0 > "$f"
+    done
+    udevadm settle
+    # The vibration motor plays nothing until its driver has loaded the waveforms
+    # (fs3001_haptic.bin), which it does by itself only some seconds after its start
+    if [ -e /sys/class/leds/vibrator/ram_update ]; then
+        echo 1 > /sys/class/leds/vibrator/ram_update 2> /dev/kmsg
+    fi
+    # The panel may come up dark: half brightness
+    if [ -e "$bl/brightness" ]; then
+        max=$(cat "$bl/max_brightness")
+        echo $((max / 2)) > "$bl/brightness"
+    fi
+}

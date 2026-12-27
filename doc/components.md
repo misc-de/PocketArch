@@ -29,7 +29,7 @@ and approved on [packaging.md](packaging.md).
 | Layer | Packages | Source | Role |
 |---|---|---|---|
 | Android container | `lxc` (ALARM), `lxc-android-halium` | UT's `lxc-android-config`, the part the phone runs under Ubuntu Touch | mounts the Android images and starts Android's init in a container |
-| Device side of the container | `plinius-device` | our own, with UT's Plinius overlay as reference | Halium overlays, udev rules for the vendor's device nodes, NVRAM copies ([hardware.md](hardware.md#the-android-container)) |
+| Device side of the container | `mt6878-device`, `plinius-device` | our own, with UT's Plinius overlay as reference | Halium overlays, udev rules for the vendor's device nodes, NVRAM copies ([hardware.md](hardware.md#the-android-container)) |
 | Vendor libraries in Linux processes | `libhybris`, `android-headers` | libhybris master, Halium's `android-headers` for Android 14 | loads bionic libraries (EGL, Vulkan, audio, camera, NNAPI) into glibc programs |
 | Binder | `libgbinder` (ALARM), `libgbinder-radio`, `libgbinder-tools` | mer-hybris | talks to the AIDL HALs in the container on `/dev/binder`, API level 34 (`/etc/gbinder.d/50-plinius.conf`) |
 | Graphics | `hybris-gbm`, `hybris-vulkan`, `hybris-tls-relocate`, `gl4es`, `pocketarch-phoc` | partly our own, partly upstream with patches | [graphics.md](graphics.md) |

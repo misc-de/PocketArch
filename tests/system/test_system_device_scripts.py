@@ -1,4 +1,4 @@
-# The small shell scripts of plinius-device and pocketarch-base (boot helpers, pacman hook
+# The small shell scripts of plinius-device, mt6878-device and pocketarch-base (boot helpers, pacman hook
 # scripts, bash snippets) and their install scripts. Each runs as a copy whose /dev, /sys, /run, /usr, /etc and
 # /android paths point into tmp_path; programs that change state are stubs.
 
@@ -14,11 +14,12 @@ from conftest import PKG
 from system_helpers import call_scriptlet, rewritten_copy, run, run_bash, scriptlet
 
 DEV = PKG / "plinius-device"
+SOC = PKG / "mt6878-device"
 BASE = PKG / "pocketarch-base"
 
 
 def copy(tmp_path, name, mapping, check_left=()):
-    src = BASE / name if (BASE / name).exists() else DEV / name
+    src = next(d / name for d in (BASE, SOC, DEV) if (d / name).exists())
     return rewritten_copy(src, tmp_path / name, mapping, check_left=check_left)
 
 
@@ -178,7 +179,7 @@ def test_other_boot_modes_go_on_and_clear_the_marker(tmp_path, fake_bin, content
 
 
 def test_charger_boot_runs_before_the_container():
-    unit = (DEV / "plinius-charger-boot.service").read_text()
+    unit = (SOC / "plinius-charger-boot.service").read_text()
     before = " ".join(l[7:] for l in unit.splitlines() if l.startswith("Before=")).split()
     assert {"mount-android-partitions.service", "lxc-android-config.service"} <= set(before)
     assert "DefaultDependencies=no" in unit
@@ -217,7 +218,7 @@ def test_dev_acl(tmp_path, fake_bin, acl):
 @pytest.mark.parametrize("state,powered", [("on", "true"), ("off", "false"), ("", "false")])
 def test_display_nfc(fake_bin, state, powered):
     fake_bin.stub("busctl", "exit 1")  # nfcd not running yet: still no failure
-    r = run(["sh", DEV / "plinius-display-nfc", state], fake_bin.env(isolated=True))
+    r = run(["sh", SOC / "plinius-display-nfc", state], fake_bin.env(isolated=True))
     assert r.returncode == 0
     assert fake_bin.calls("busctl") == [["set-property", "org.neard", "/nfc0",
                                          "org.neard.Adapter", "Powered", "b", powered]]
@@ -863,7 +864,7 @@ def test_device_install_takes_write_access_to_the_keys_back(device, func):
 def test_the_session_reads_the_keys_and_presses_none():
     # Writing to an input device is an input for all its readers: the assistant button would press itself.
     # Its two readers open it to read
-    text = (DEV / "72-plinius-input-session.rules").read_text()
+    text = (SOC / "72-plinius-input-session.rules").read_text()
     lines = [x for x in text.splitlines() if x.startswith("SUBSYSTEM")]
     assert [re.search(r'ATTRS\{name\}=="([^"]+)"', x).group(1) for x in lines] == [
         "gpio-keys", "mt6878-mt6369 Headset Jack"]
@@ -881,18 +882,19 @@ def test_the_session_reads_the_keys_and_presses_none():
 
 
 def test_nobody_but_root_starts_mediateks_at_daemon():
-    rc = (DEV / "halium-atcid.rc").read_text()
+    rc = (SOC / "halium-atcid.rc").read_text()
     lines = [x.split() for x in rc.splitlines() if x.strip() and not x.startswith("#")]
     assert lines[0] == ["service", "atcid-daemon-u", "/vendor/bin/atcid"]
     # The service manager starts a disabled service for whoever asks for an interface it names
     assert not [x for x in lines if x[0] in ("interface", "start", "enable")]
     assert ["disabled"] in lines and ["user", "radio"] in lines
     # The id the kernel keeps accounts and apps away from (1001 is radio, sysusers)
-    assert re.search(r"^\S+\s+aid_radio\s+1001\b", (DEV / "plinius-android.sysusers").read_text(), re.M)
+    for users in ("plinius-device/plinius-android.sysusers", "vienna-device/vienna-android.sysusers"):
+        assert re.search(r"^\S+\s+aid_radio\s+1001\b", (PKG / users).read_text(), re.M)
     kernel = next((PKG / "plinius-kernel").glob("0004-binder-*.patch")).read_text()
     assert "#define BINDER_RADIO_UID\tKUIDT_INIT(1001)" in kernel
     # Bound over the vendor's file of that name
-    pkgbuild = (DEV / "PKGBUILD").read_text()
+    pkgbuild = (SOC / "PKGBUILD").read_text()
     assert 'install -Dm644 halium-atcid.rc "$o/vendor/etc/init/atcid.rc"' in pkgbuild
 
 
@@ -967,7 +969,7 @@ def test_all_device_shell_scripts_are_covered():
                # Only exports of constant variables
                "plinius-hybris.sh"}
     found = set()
-    for f in [*DEV.iterdir(), *BASE.iterdir()]:
+    for f in [*DEV.iterdir(), *SOC.iterdir(), *(PKG / "vienna-device").iterdir(), *BASE.iterdir()]:
         if not f.is_file() or f.is_symlink():
             continue
         head = f.read_bytes()[:64]

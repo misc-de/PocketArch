@@ -423,7 +423,7 @@ def test_journald_leaves_the_kernel_log_to_the_service():
 def test_readers_of_the_kernel_log_find_it_without_the_kernel_transport():
     # `journalctl -k` sees only what journald read itself; the service's lines are -t kernel
     for path in (REPO / "tools" / "aa-denials.sh",
-                 PKG / "plinius-device" / "plinius-hardware-info"):
+                 PKG / "mt6878-device" / "plinius-hardware-info"):
         text = path.read_text()
         assert not re.search(r"journalctl[^|;\n]*\s-k\b", text), path
         # -t kernel, or its match SYSLOG_IDENTIFIER=kernel (aa-denials.sh ORs it with the audit socket)

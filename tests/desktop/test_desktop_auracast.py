@@ -208,7 +208,7 @@ def test_fragment_text(mod, quality, preset, allocation):
 
 
 def test_roles_are_the_device_roles_and_the_broadcast_source(mod):
-    conf = (PKG / "plinius-device/50-plinius-audio.conf").read_text()
+    conf = (PKG / "mt6878-device/50-plinius-audio.conf").read_text()
     roles = re.search(r"^\s*bluez5\.roles = \[ ([^\]]*) \]", conf, re.M).group(1).split()
     assert mod.ROLES == roles + ["bap_bcast_source"]
 

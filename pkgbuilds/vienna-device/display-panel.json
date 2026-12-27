@@ -1,0 +1,14 @@
+{
+  "name": "Motorola Edge 50 Neo",
+  "x-res": 1200,
+  "y-res": 2670,
+  "width": 66,
+  "height": 147,
+  "border-radius": 135,
+  "cutouts": [
+    {
+      "name": "camera",
+      "path": "M 555 0 H 645 V 120 H 555 Z"
+    }
+  ]
+}

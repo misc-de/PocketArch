@@ -1,0 +1,19 @@
+# What only the Edge 50 Neo gets, next to the packages every phone gets (image/mkimage.sh)
+# Device configuration: vendor nodes, display, boot chain, password prompt. Brings mt6878-device, the
+# configuration every phone with this chip gets.
+vienna-device
+# The Plinius's kernel: the Neo's vendor modules import nothing it does not export with the same CRC
+plinius-kernel
+# Backlight device for Phosh's brightness slider and uleds, through which pocketarch-torch offers the
+# flash LEDs as torch
+plinius-kmod
+# MediaTek's IMS/VoLTE extension for the binder plugin of ofono
+ofono-binder-plugin-ext-mtk
+# Wi-Fi calling over the same radio extension (doc/wifi-calling.md)
+wifi-calling-bridge
+# GPS orbit predictions for MediaTek's GNSS daemon. Also a dependency of mt6878-device.
+mt6878-epo
+# Hardware video decoding (H.264, H.265, VP9) for GStreamer apps such as Muga
+mt6878-vdec
+# Left out until they were tried on the phone: plinius-sar (Motorola's own sensors and tables decide
+# there), pocketarch-charge (Motorola's charger), pocketarch-auracast.

@@ -35,7 +35,7 @@ project has one of its own.
 | Flashlight | V4L2 flash subdevices `ocp81378-led0/1` | `pocketarch-torch`, uleds from `plinius-kmod` |
 | Brightness | LED class device `lcd-backlight` | `plinius-backlight` module, `pocketarch-backlight-wake` |
 | Double tap, glove mode | sysfs of the FocalTech touch driver | `pocketarch-wake` |
-| Wi-Fi, hotspot | `wlan_drv_gen4m_6878`, `/dev/wmtWifi` | `plinius-device` (`plinius-wlan.service`), `pocketarch-wpa_supplicant` |
+| Wi-Fi, hotspot | `wlan_drv_gen4m_6878`, `/dev/wmtWifi` | `mt6878-device` (`plinius-wlan.service`), `pocketarch-wpa_supplicant` |
 | USB functions | configfs gadget on `mtu3`, Type-C class | `pocketarch-usb` |
 | Charging | sysfs of MediaTek's charger and the Qi chip | `pocketarch-charge` (`plinius-charge`) |
 | Video | V4L2 `mtk-vcodec-dec`/`-enc`, the MDP; Ultra: `msm_vidc` | `mt6878-vdec`; `sm8635-vidc` |
@@ -46,8 +46,9 @@ project has one of its own.
 
 `lxc-android-config.service` (`lxc-android-halium`) starts Android's init with the vendor
 partitions in a container. Every bridge to a HAL is ordered after it in a drop-in of
-`pocketarch-base`, of `plinius-device` for bluebinder and nfcd (`After=`/`Requires=`, `BindsTo=` for biomd, which does not notice a restart of the
-container otherwise).
+`pocketarch-base`, of `mt6878-device` for bluebinder and nfcd (`After=`/`Requires=`, `BindsTo=` for biomd, which does not notice a restart of the
+container otherwise). `mt6878-device` holds what every phone with this chip gets, `plinius-device` what is
+the Plinius's own.
 
 - **Binder.** `/etc/gbinder.d/50-plinius.conf` sets `ApiLevel=34`, so libgbinder speaks Android 14's
   protocol. Transaction codes of the AIDL interfaces follow their frozen definitions (the n-th
@@ -59,7 +60,8 @@ container otherwise).
 - **NVRAM.** Wi-Fi and the modem get their calibration, MAC addresses and IMEI from the
   container's NVRAM services. The container works on copies of `nvcfg`, `nvdata`, `persist`,
   `protect1` and `protect2` in `/userdata`, made once (drop-in of `mount-android-partitions`).
-- **Overlays.** `plinius-device` binds its own init scripts over some of the Android image's:
+- **Overlays.** `mt6878-device` and `plinius-device` bind their own init scripts over some of the
+  Android image's:
   - off: the hardware composer (phoc drives the display through KMS), the USB gadget HAL, the
     HIDL Bluetooth HAL, LineageOS' LiveDisplay and powershare HALs, the NNAPI HAL service, the codec
     HAL, `camera_service` (`media.camera` comes from `minimediaservice`) and services without a
@@ -259,7 +261,7 @@ our own process. The NNAPI HAL service of the container stays off.
 - `pocketarch-face` (`plinius-faced`, `org.plinius.Face` on the system bus) finds faces with YuNet and
   compares them with SFace on the NPU, from the front camera through libhybris' camera compatibility
   layer. The NPU's devices, the vendor directories and the wait for `mali0` and `apusys` come from
-  `plinius-device` (`plinius-faced.service.d/mt6878.conf`, `71-mt6878-npu.rules`). Without an APU
+  `mt6878-device` (`plinius-faced.service.d/mt6878.conf`, `71-mt6878-npu.rules`). Without an APU
   (`apusys-rv` in remoteproc) the models run on the CPU through XNNPACK: on the Motorola Edge 50
   Ultra about 34 ms per frame with two threads (YuNet 13 ms, Face Mesh 6 ms, SFace 15 ms). There the
   camera service of the compatibility layer (`minimediaservice`) reads the media profiles for every
@@ -599,7 +601,7 @@ display and the panel's doze mode: [standby.md](standby.md#always-on-display).
   device it makes for `wlan0` (`p2p-dev-wlan0`) searches, and a group it forms gets an interface
   of its own. `50-plinius-nm.conf` leaves `p2p*` alone on every phone; each phone frees these two
   (`60-ctwo-wifi-direct.conf` of `ctwo-device`, `60-plinius-wifi-direct.conf` of
-  `plinius-device`). Neither phone's driver offers a P2P-device role (`iw phy`), so wpa_supplicant
+  `mt6878-device`). Neither phone's driver offers a P2P-device role (`iw phy`), so wpa_supplicant
   cannot make a P2P device of its own.
 - On the Motorola Edge 50 Ultra the search runs on `wlan0` itself. `p2p0`, the P2P interface of
   Qualcomm's driver that Android's wpa_supplicant uses, stays unmanaged.

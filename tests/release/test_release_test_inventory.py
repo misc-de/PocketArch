@@ -1,6 +1,7 @@
 # tools/test-inventory.py: which packages have own code, patches, a check() and tests under tests/.
 # A small repository of its own in tmp_path stands in for this one.
 
+import os
 import re
 import subprocess
 import sys
@@ -100,6 +101,13 @@ def test_markdown_report(repo, monkeypatch, capsys):
     assert "| pocketarch-crypt | 12 (Shell 5, C 4, Python 3) | 2 | yes | 2 |" in out
     assert "| pocketarch-phosh | 0 (–) | 1 | – | – |" in out
     assert "\n100 % of 12 lines in packages with tests" in out
+
+
+def test_file_moved_but_not_staged(repo, monkeypatch, capsys):
+    # Still in the index, no longer in the working tree: left out, the rest is counted
+    os.unlink(os.path.join(repo.ROOT, "pkgbuilds/pocketarch-crypt/tool.py"))
+    out = run(repo, monkeypatch, capsys)
+    assert row(out, "pocketarch-crypt")[:3] == ["pocketarch-crypt", "11", "lines"]
 
 
 def test_empty_repository(tmp_path, monkeypatch, capsys):

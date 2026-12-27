@@ -388,7 +388,7 @@ a call from it, without which a call on the Ultra is silent. The kernel checks t
 and libbinder in the HAL checks it against the called object.
 
 MediaTek's AT daemon `atcid` is started only by root ([satellite.md](satellite.md)):
-`plinius-device` puts its own file over the vendor's (`halium-atcid.rc`), and the daemon runs as
+`mt6878-device` puts its own file over the vendor's (`halium-atcid.rc`), and the daemon runs as
 `radio`, so that patch 0004 covers it too.
 
 Tests: `tests/release/test_release_kernel_modem_access.py` runs the kernel's code from the patched
