@@ -1,11 +1,15 @@
 #!/usr/bin/python3
 # SPDX-License-Identifier: MIT
-"""waydroid-plinius-stop-app PACKAGE: stops an Android app in the Waydroid container.
+"""waydroid-plinius-stop-app [--closed] PACKAGE: stops an Android app in the Waydroid container.
 
 Android apps run under Android's own user IDs (10000 and up), so the phone's user cannot signal
 them, and a signal is not how Android ends an app anyway: its services would be started again.
 This helper runs `am force-stop PACKAGE` inside the container, as Android's settings do with
 "Force stop". GNOME Usage calls it through pkexec (org.plinius.waydroid.stop-app).
+
+With --closed the user has closed the app's window (Phosh's overview): `am stop-app` ends the app
+and its services too, music included, but leaves its alarms and jobs. A force stop would silence
+an alarm clock or a messenger until the app is opened again.
 
 It gives the active user nothing they could not do already: Waydroid's container manager stops
 all of Android for any caller, this stops one app of it. A frozen container is thawed first
@@ -44,7 +48,7 @@ def run(command):
         return False
 
 
-def stop(package):
+def stop(package, closed=False):
     state = container_state()
     if state is None:
         print("waydroid-plinius-stop-app: Waydroid does not answer", file=sys.stderr)
@@ -54,17 +58,21 @@ def stop(package):
     if state == "FROZEN" and not run(["waydroid", "container", "unfreeze"]):
         print("waydroid-plinius-stop-app: cannot thaw the container", file=sys.stderr)
         return 1
-    if not run(["waydroid", "shell", "--", "am", "force-stop", package]):
+    if not run(["waydroid", "shell", "--", "am", "stop-app" if closed else "force-stop", package]):
         print(f"waydroid-plinius-stop-app: {package} was not stopped", file=sys.stderr)
         return 1
     return 0
 
 
 def main(argv):
-    if len(argv) != 2 or len(argv[1]) > 255 or not PACKAGE.fullmatch(argv[1]):
-        print("usage: waydroid-plinius-stop-app PACKAGE", file=sys.stderr)
+    args = argv[1:]
+    closed = args[:1] == ["--closed"]
+    if closed:
+        args = args[1:]
+    if len(args) != 1 or len(args[0]) > 255 or not PACKAGE.fullmatch(args[0]):
+        print("usage: waydroid-plinius-stop-app [--closed] PACKAGE", file=sys.stderr)
         return 2
-    return stop(argv[1])
+    return stop(args[0], closed)
 
 
 if __name__ == "__main__":

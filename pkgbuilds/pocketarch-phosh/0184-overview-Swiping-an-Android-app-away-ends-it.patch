@@ -1,0 +1,161 @@
+From ae31c0a10729f1e7d02e7f2f16a77c800cf5ff02 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 20:47:16 +0100
+Subject: [PATCH] overview: Swiping an Android app away ends it
+
+Closing the window of an Android app only took the window away: Android
+kept the app's services, so music went on with no card left to stop it.
+The card swiped away now also ends the app, through Waydroid's helper
+with --closed: the app and its services end, its alarms and jobs stay,
+unlike after the force quit of a card held halfway.
+
+Only the user's swipe does this, not a window that goes by itself (Back,
+the lock screen), and not while the app has another window. Waydroid's
+own window is Android as a whole and leaves Android running.
+---
+ src/overview.c           | 29 ++++++++++++++++++++
+ src/plinius-force-quit.c | 59 +++++++++++++++++++++++++++++++---------
+ src/plinius-force-quit.h |  2 ++
+ 3 files changed, 77 insertions(+), 13 deletions(-)
+
+diff --git a/src/overview.c b/src/overview.c
+index f2b751b..7249fd4 100644
+--- a/src/overview.c
++++ b/src/overview.c
+@@ -849,6 +849,34 @@ on_plinius_force_quit (PhoshOverview *self, PhoshActivity *activity)
+ }
+ 
+ 
++/*
++ * Plinius: an Android app whose card is swiped away ends, as an app of the phone does; Android
++ * would only take its window away and let it play on. Not while it has another window. Waydroid's
++ * own window ("Waydroid", no package) is Android as a whole: that keeps running.
++ */
++static void
++plinius_end_closed_android_app (PhoshToplevel *closed)
++{
++  PhoshToplevelManager *manager = phosh_shell_get_toplevel_manager (phosh_shell_get_default ());
++  const char *app_id = phosh_toplevel_get_app_id (closed);
++  g_autofree char *package = phosh_plinius_force_quit_android_package (app_id);
++  g_autoptr (GError) err = NULL;
++
++  if (package == NULL)
++    return;
++
++  for (guint i = 0; i < phosh_toplevel_manager_get_num_toplevels (manager); i++) {
++    PhoshToplevel *other = phosh_toplevel_manager_get_toplevel (manager, i);
++
++    if (other != closed && g_strcmp0 (phosh_toplevel_get_app_id (other), app_id) == 0)
++      return;
++  }
++
++  if (!phosh_plinius_force_quit_android_closed (package, &err))
++    g_warning ("Failed to end %s: %s", package, err->message);
++}
++
++
+ static void
+ on_activity_closed (PhoshOverview *self, PhoshActivity *activity)
+ {
+@@ -865,6 +893,7 @@ on_activity_closed (PhoshOverview *self, PhoshActivity *activity)
+            phosh_toplevel_get_title (toplevel));
+ 
+   phosh_toplevel_close (toplevel);
++  plinius_end_closed_android_app (toplevel);
+   phosh_trigger_feedback ("window-close", FALSE);
+   g_signal_emit (self, signals[ACTIVITY_CLOSED], 0);
+ }
+diff --git a/src/plinius-force-quit.c b/src/plinius-force-quit.c
+index fce1b0b..4ecb6fa 100644
+--- a/src/plinius-force-quit.c
++++ b/src/plinius-force-quit.c
+@@ -337,6 +337,33 @@ on_android_stopped (GObject *source, GAsyncResult *res, gpointer user_data)
+ }
+ 
+ 
++/* Waydroid's helper: --closed for an app whose window was closed, a force stop without it */
++static gboolean
++run_android_stop_helper (const char *option, const char *package, GError **error)
++{
++  g_autoptr (GSubprocess) helper = NULL;
++  const char *argv[] = { "pkexec", PLINIUS_ANDROID_STOP_HELPER, NULL, NULL, NULL };
++  guint n = 2;
++
++  if (!g_file_test (PLINIUS_ANDROID_STOP_HELPER, G_FILE_TEST_IS_EXECUTABLE)) {
++    g_set_error (error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND,
++                 "%s is not installed", PLINIUS_ANDROID_STOP_HELPER);
++    return FALSE;
++  }
++
++  if (option)
++    argv[n++] = option;
++  argv[n] = package;
++
++  helper = g_subprocess_newv (argv, G_SUBPROCESS_FLAGS_STDOUT_SILENCE, error);
++  if (helper == NULL)
++    return FALSE;
++
++  g_subprocess_wait_check_async (helper, NULL, on_android_stopped, g_strdup (package));
++  return TRUE;
++}
++
++
+ /**
+  * phosh_plinius_force_quit_android:
+  * @package: An Android package from phosh_plinius_force_quit_android_package()
+@@ -350,21 +377,27 @@ on_android_stopped (GObject *source, GAsyncResult *res, gpointer user_data)
+ gboolean
+ phosh_plinius_force_quit_android (const char *package, GError **error)
+ {
+-  g_autoptr (GSubprocess) helper = NULL;
+-
+   g_return_val_if_fail (package, FALSE);
+ 
+-  if (!g_file_test (PLINIUS_ANDROID_STOP_HELPER, G_FILE_TEST_IS_EXECUTABLE)) {
+-    g_set_error (error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND,
+-                 "%s is not installed", PLINIUS_ANDROID_STOP_HELPER);
+-    return FALSE;
+-  }
++  return run_android_stop_helper (NULL, package, error);
++}
+ 
+-  helper = g_subprocess_new (G_SUBPROCESS_FLAGS_STDOUT_SILENCE, error,
+-                             "pkexec", PLINIUS_ANDROID_STOP_HELPER, package, NULL);
+-  if (helper == NULL)
+-    return FALSE;
+ 
+-  g_subprocess_wait_check_async (helper, NULL, on_android_stopped, g_strdup (package));
+-  return TRUE;
++/**
++ * phosh_plinius_force_quit_android_closed:
++ * @package: An Android package from phosh_plinius_force_quit_android_package()
++ * @error: The error
++ *
++ * End an Android app whose window the user closed: Android only takes the window away, and what
++ * the app does in the background (music) goes on. Unlike a force stop this leaves the app's
++ * alarms and jobs, so an alarm clock still rings and a messenger still looks for messages.
++ *
++ * Returns: %FALSE if the helper could not be started
++ */
++gboolean
++phosh_plinius_force_quit_android_closed (const char *package, GError **error)
++{
++  g_return_val_if_fail (package, FALSE);
++
++  return run_android_stop_helper ("--closed", package, error);
+ }
+diff --git a/src/plinius-force-quit.h b/src/plinius-force-quit.h
+index cb0d08c..6c5d17e 100644
+--- a/src/plinius-force-quit.h
++++ b/src/plinius-force-quit.h
+@@ -21,5 +21,7 @@ GStrv  phosh_plinius_force_quit_find_finish     (GAsyncResult        *res,
+ void   phosh_plinius_force_quit_kill            (const char * const  *units);
+ gboolean phosh_plinius_force_quit_android       (const char          *package,
+                                                  GError             **error);
++gboolean phosh_plinius_force_quit_android_closed (const char         *package,
++                                                  GError            **error);
+ 
+ G_END_DECLS
+-- 
+2.56.1
+

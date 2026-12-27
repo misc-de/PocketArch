@@ -106,10 +106,11 @@ main (int argc, char **argv)
     phosh_plinius_force_quit_kill ((const char * const *) argv + 2);
     if (answers_left)
       g_main_loop_run (loop);
-  } else if (g_str_equal (command, "stop")) {
+  } else if (g_str_equal (command, "stop") || g_str_equal (command, "closed")) {
     g_autoptr (GError) err = NULL;
 
-    if (phosh_plinius_force_quit_android (argv[2], &err)) {
+    if (g_str_equal (command, "stop") ? phosh_plinius_force_quit_android (argv[2], &err)
+                                      : phosh_plinius_force_quit_android_closed (argv[2], &err)) {
       printf ("started\n");
       fflush (stdout);
       answers_left = 1;

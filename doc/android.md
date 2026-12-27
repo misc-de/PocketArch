@@ -121,6 +121,10 @@ starts with the first Android app.
   driver reset the whole GPU. An unfreeze in those two seconds cancels the freeze.
 - **Stop.** "Stop" on the Android page or the launcher's "Stop Waydroid" ends Android and its apps
   until the next Android app.
+- **Closing a window.** Swiping an Android app's card away ends the app, music included
+  (`waydroid-plinius-stop-app --closed`, `am stop-app`); its alarms and jobs stay, so an alarm clock
+  still rings. "Back" and the lock screen end nothing. Waydroid's own window is Android as a whole:
+  closing it leaves Android running, with what plays in it.
 - **One app.** GNOME Usage and Phosh's overview (hold a card halfway away for a second) stop an
   Android app with `am force-stop` through `pkexec waydroid-plinius-stop-app` (no PIN for the
   active session). GNOME Usage counts the processes of the container and below it as Waydroid,

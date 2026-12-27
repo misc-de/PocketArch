@@ -45,6 +45,13 @@ def test_a_frozen_container_is_thawed_first(tool, monkeypatch):
     assert tool.calls() == [["container", "unfreeze"], ["shell", "--", "am", "force-stop", "org.example.app"]]
 
 
+def test_a_closed_app_ends_but_keeps_its_alarms_and_jobs(tool, monkeypatch):
+    assert tool.main(["x", "--closed", "com.spotify.music"]) == 0
+    assert tool.calls() == [["shell", "--", "am", "stop-app", "com.spotify.music"]]
+    monkeypatch.setenv("FAKE_SHELL_FAILS", "1")
+    assert tool.main(["x", "--closed", "com.spotify.music"]) == 1
+
+
 def test_nothing_to_stop_without_android(tool, monkeypatch):
     monkeypatch.setenv("FAKE_STATE", "STOPPED")
     assert tool.main(["x", "org.example.app"]) == 0
@@ -90,6 +97,10 @@ def test_a_hanging_waydroid_counts_as_failed(tool, fake_bin, monkeypatch):
     ["org.example.app", "more"],
     ["chrome"],                      # one part only
     ["-a"],                          # an option of am
+    ["--closed"],
+    ["--closed", "-a"],
+    ["--closed", "--closed", "org.example.app"],
+    ["org.example.app", "--closed"],
     ["--user", "0"],
     ["com.example.app;reboot"],
     ["com.example..app"],

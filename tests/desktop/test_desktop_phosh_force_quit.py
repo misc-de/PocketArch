@@ -19,6 +19,7 @@ from conftest import PKG, REPO, compile_c, load_script
 PHOSH = PKG / "pocketarch-phosh"
 PATCH = next(PHOSH.glob("0117-overview-*.patch"))
 PO_PATCH = next(PHOSH.glob("0118-po-*.patch"))
+CLOSED_PATCH = next(PHOSH.glob("0184-overview-*.patch"))
 C = Path(__file__).parent / "c"
 DHW = REPO / "tests/daemons-hw/dhw_daemon_bus.py"
 LANGS = ["de", "es", "fr", "it", "nl", "pl", "pt", "pt_BR", "ru"]
@@ -72,6 +73,8 @@ def fq_build(tmp_path_factory):
     (d / "phosh-config.h").write_text("")
     for name in ("plinius-force-quit.c", "plinius-force-quit.h"):
         (d / name).write_text(new_file(PATCH, f"src/{name}"))
+        part = f"--- a/{name}\n+++ b/{name}\n" + file_part(CLOSED_PATCH, f"src/{name}").split("\n-- \n")[0] + "\n"
+        subprocess.run(["patch", "-s", "-p1", "-d", str(d)], input=part, text=True, check=True)
     (d / "cgroup").write_text(f"0::/user.slice/user-1000.slice/user@1000.service/app.slice/{OWN_UNIT}\n")
     helper = d / "stop-app"
     helper.write_text("#!/bin/sh\necho \"$@\" >> \"$0.calls\"\n[ \"$1\" != com.example.broken ]\n")
@@ -344,6 +347,57 @@ def test_android_app_is_stopped_through_pkexec(world, fq_build, tmp_path):
     out = w.run("stop", "com.example.broken", env=env)
     assert any(l.startswith("log warning Failed to force quit com.example.broken") for l in out), out
     assert calls.read_text().split() == ["com.android.chrome", "com.example.broken"]
+
+
+def test_a_closed_android_app_is_ended_as_closed(world, fq_build, tmp_path):
+    w = world()
+    _, helper = fq_build
+    calls = Path(f"{helper}.calls")
+    calls.unlink(missing_ok=True)
+    env = dict(w.env, PATH=f"{fake_pkexec(tmp_path)}:/usr/bin:/bin")
+    assert "started" in w.run("closed", "com.spotify.music", env=env)
+    assert calls.read_text().splitlines() == ["--closed com.spotify.music"]
+
+
+@pytest.fixture(scope="module")
+def closed_harness(tmp_path_factory):
+    d = tmp_path_factory.mktemp("closed")
+    code = "\n".join(added(CLOSED_PATCH, "src/overview.c"))
+    start = code.index("static void\nplinius_end_closed_android_app")
+    (d / "closed.c").write_text(code[start:code.index("\n}\n", start) + 3])
+    return compile_c(d / "harness", [C / "phosh_closed_android_harness.c"],
+                     flags=[f'-DCLOSED_SOURCE="{d / "closed.c"}"'], pkgs=["gio-2.0"])
+
+
+@pytest.mark.parametrize("windows,ended", [
+    (["waydroid.com.spotify.music"], ["com.spotify.music"]),
+    (["waydroid.com.spotify.music", "waydroid.org.example.app", "org.gnome.Console"], ["com.spotify.music"]),
+    # Another window of the same app is still open
+    (["waydroid.org.example.app", "waydroid.org.example.app"], []),
+    # Waydroid's own window is all of Android; the phone's apps end by themselves
+    (["Waydroid", "waydroid.com.spotify.music"], []),
+    (["org.gnome.Console"], []),
+    (["(null)"], []),
+])
+def test_only_a_closed_android_app_is_ended(closed_harness, windows, ended):
+    """The first window is the one swiped away"""
+    out = subprocess.run([str(closed_harness), *windows], capture_output=True, text=True, check=True).stdout
+    assert out.splitlines() == ended
+
+
+def test_a_helper_that_does_not_start_is_a_warning(closed_harness):
+    r = subprocess.run([str(closed_harness), "waydroid.com.example.broken"], capture_output=True, text=True)
+    assert r.returncode == 0 and r.stdout == ""
+    assert "Failed to end com.example.broken: no helper" in r.stderr
+
+
+def test_only_the_swipe_ends_an_android_app():
+    # A window that goes by itself (Back, the lock screen) comes through on_toplevel_closed
+    part = file_part(CLOSED_PATCH, "src/overview.c")
+    assert part.count("+  plinius_end_closed_android_app (toplevel);") == 1
+    assert "   phosh_toplevel_close (toplevel);\n+  plinius_end_closed_android_app (toplevel);" in part
+    applied = re.findall(r'patch -d phosh -Np1 -i "\$srcdir/([^"]+)"', (PHOSH / "PKGBUILD").read_text())
+    assert applied.index(CLOSED_PATCH.name) > applied.index(PATCH.name)
 
 
 def test_android_stop_without_the_helper_or_pkexec(world, fq_build, tmp_path):
