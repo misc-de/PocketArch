@@ -122,7 +122,8 @@ ADD_IF, ADD_ROUTE, CREATE, DESTROY, REMOVE_IF, REMOVE_ROUTE, SET_FWD, SET_IPFWD 
 RADIO, SYSTEM, ROOT, APP = 1001, 1000, 0, 10057
 EX_SECURITY, EX_SERVICE_SPECIFIC = -1, -8
 ENONET, EBUSY, EBADMSG = 64, 16, 74
-MAGIC = 0xfacade
+# What Android's libandroid_net asks of a handle: with any other lower half it answers EINVAL
+MAGIC = 0xcafed00d
 
 
 def handle(net):
@@ -201,7 +202,7 @@ def test_interfaces_and_routes_of_a_network_succeed(netd):
 @pytest.mark.parametrize("code", [DESTROY, ADD_IF, REMOVE_IF, ADD_ROUTE, REMOVE_ROUTE])
 @pytest.mark.parametrize("value", [handle(2),           # not created
                                    handle(0), handle(51),  # outside netd's OEM IDs
-                                   (1 << 32) | 0xcafe,  # not netd's magic
+                                   (1 << 32) | 0xfacade,  # not netd's magic
                                    "none"])             # no handle at all
 def test_an_unknown_network_is_netds_enonet(netd, code, value):
     spec = "" if value == "none" else f"l{value},srmnet_data1"

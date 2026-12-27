@@ -256,6 +256,8 @@ from `wifi-calling-bridge`), which is the proof.
   every data call fails at once with cause 4100 and IMS waits for it forever. Outside Android it
   misses two things: a library of the tethering APEX (`connectivity-native.c` stands in) and
   netd's interface for OEM networks, `android.system.net.netd.INetd/default` (`ctwo-netd`).
+  Its network handles end in 0xcafed00d: `libandroid_net` refuses any other with EINVAL, and
+  `ims_rtp_daemon` then restarts without end.
   `extPlugin=qti` loads `ofono-binder-plugin-ext-qti` for IMS (`vendor.qti.hardware.radio.ims`).
   **Seen:** on the Ultra the radio HAL's IMS interface went from version 12 to 15 with Android 17.
   VoWiFi runs through cnd and the IWLAN data service: `wifi-calling-bridge` reports the Wi-Fi to

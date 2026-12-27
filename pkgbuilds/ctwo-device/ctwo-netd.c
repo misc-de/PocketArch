@@ -46,10 +46,12 @@ enum { EX_NONE = 0, EX_SECURITY = -1, EX_SERVICE_SPECIFIC = -8 };
 #define AID_RADIO 1001
 
 // netd's OEM networks: IDs 1 to 50, the handle as netd's netIdToNetHandle() makes it, the mark
-// with the bits "explicitly selected" and "protected from VPN" as netd's Fwmark sets them
+// with the bits "explicitly selected" and "protected from VPN" as netd's Fwmark sets them.
+// Android's libandroid_net checks the handle's lower half (android_setsocknetwork() and the like):
+// with another one it returns EINVAL, and ims_rtp_daemon ended on that every few seconds
 #define OEM_FIRST 1
 #define OEM_LAST 50
-#define HANDLE_MAGIC 0xfacade
+#define HANDLE_MAGIC 0xcafed00d
 #define MARK_BITS 0x30000
 
 static guint64 networks; // bit n: OEM network n is in use

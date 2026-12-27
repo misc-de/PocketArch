@@ -468,7 +468,10 @@ begun its connection before the restart, and that connection took the 120 second
 
 - The two and a half minutes without IMS after boot.
 - `requestNatKeepAlive` is not answered (above), and the switch in Settings is still to come, as on
-  MediaTek. `ims_rtp_daemon` exits and is started again every five seconds.
+  MediaTek. `ims_rtp_daemon` ended and was started again every few seconds, because
+  the network handle from `ctwo-netd` had a lower half that Android's `libandroid_net` refuses
+  (EINVAL; it takes only 0xcafed00d). Whether the daemon stays up with the right one is still to be
+  seen on the phone.
 - A Wi-Fi lost for real and joined again came back to IMS over the Wi-Fi by itself, measured with
   a probe that sends what the daemon sends.
 
