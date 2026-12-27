@@ -6,9 +6,15 @@
 # Every program is a stub on an isolated PATH; the fixed system paths are replaced by paths
 # in tmp_path before the functions are sourced.
 
+import fcntl
+import os
 import re
+import shutil
+import stat
 import subprocess
+import time
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
 import pytest
 
@@ -320,16 +326,117 @@ def test_battery_rule(battery, supplies, expected):
 
 # --- Lock -------------------------------------------------------------------------------------
 
-def test_check_lock(bash, fake_bin, tmp_path):
+def proc_tree(root, *processes):
+    """A /proc with (PID, program file, real UID, effective UID) each"""
+    for pid, exe, ruid, euid in processes:
+        d = root / str(pid)
+        d.mkdir(parents=True)
+        (d / "exe").symlink_to(exe)
+        (d / "status").write_text(f"Name:\tpacman\nPid:\t{pid}\nUid:\t{ruid}\t{euid}\t{euid}\t{euid}\n")
+    root.mkdir(exist_ok=True)
+    return root
+
+
+@pytest.fixture
+def check_lock(bash, tmp_path):
     lock = tmp_path / "db.lck"
-    code = functions("check_lock", replace={"/var/lib/pacman/db.lck": lock})
-    fake_bin.stub("pgrep", 'exit "${PGREP_RC:-1}"')
-    lock.write_text("")
-    r = bash(code + "check_lock", PGREP_RC=0)
-    assert r.returncode == 9 and lock.exists()  # a running pacman keeps its lock
-    r = bash(code + "check_lock; echo go")
-    assert r.returncode == 0 and r.stdout == "go\n" and not lock.exists()
-    assert "interrupted operation" in r.stderr
+
+    def run(proc="/proc", pacman="/usr/bin/pacman"):
+        lock.write_text("")
+        r = bash(functions("pacman_running", "check_lock", replace={
+            "/var/lib/pacman/db.lck": lock, "find /proc ": f"find {proc} ", "/usr/bin/pacman": pacman})
+            + "check_lock; echo go")
+        if r.returncode == 0:
+            assert r.stdout == "go\n" and not lock.exists()
+            assert "interrupted operation" in r.stderr
+        else:
+            assert r.returncode == 9 and lock.exists()  # a running pacman keeps its lock
+            assert "pacman is already running" in r.stderr
+        return r.returncode
+    return run
+
+
+@pytest.mark.parametrize("exe", ["/usr/bin/pacman",
+                                 "/usr/bin/pacman (deleted)"])  # while it updates itself
+def test_lock_held_by_roots_pacman(check_lock, tmp_path, exe):
+    assert check_lock(proc_tree(tmp_path / "proc", (7, "/usr/bin/phosh", 1000, 1000), (812, exe, 0, 0))) == 9
+
+
+def test_lock_left_over(check_lock, tmp_path):
+    assert check_lock(proc_tree(tmp_path / "proc", (1, "/usr/lib/systemd/systemd", 0, 0))) == 0
+
+
+@pytest.mark.parametrize("process", [
+    (900, "/home/user/pacman", 1000, 1000),       # any program under that name
+    (900, "/usr/bin/su", 1000, 0),                # started through a link called pacman
+    (900, "/usr/bin/pacman", 1000, 1000),         # a query, in Settings or a terminal
+    (900, "/usr/bin/pacman-conf", 0, 0),          # reads the configuration only
+], ids=lambda p: p[1].rsplit("/", 1)[1] + f"-{p[2]}")
+def test_other_processes_cannot_hold_the_lock(check_lock, tmp_path, process):
+    assert check_lock(proc_tree(tmp_path / "proc", process)) == 0
+
+
+def test_a_program_called_pacman_does_not_block_updates(check_lock, tmp_path):
+    """With the real /proc: a user's process of that name, and even of that program file"""
+    pacman = tmp_path / "app" / "pacman"
+    pacman.parent.mkdir()
+    shutil.copy(shutil.which("sleep"), pacman)
+    p = subprocess.Popen([pacman, "60"])
+    try:
+        while Path(f"/proc/{p.pid}/comm").read_text() != "pacman\n":
+            time.sleep(0.01)
+        assert check_lock(pacman=tmp_path / "other") == 0
+        assert check_lock(pacman=pacman) == (9 if os.getuid() == 0 else 0)
+    finally:
+        p.kill()
+        p.wait()
+
+
+# --- One operation at a time -------------------------------------------------------------------
+
+@pytest.fixture
+def start(fake_bin, tmp_path):
+    """The outer invocation, which starts the unit: systemd is a stub, the operation ends at once"""
+    text = SCRIPT.read_text()
+    for old, new in {"RUN=/run/plinius-pkg": f"RUN={tmp_path}/run", "/run/plinius-pkg": f"{tmp_path}/plinius-pkg",
+                     "-o root -g root ": "", "/etc/locale.conf": f"{tmp_path}/none"}.items():
+        assert old in text, f"{old} no longer in plinius-pkg"
+        text = text.replace(old, new)
+    script = tmp_path / "script"
+    script.write_text(text)
+    fake_bin.stub("id", "echo 0")
+    fake_bin.stub("systemctl", 'case $1 in is-active) exit 3 ;; show) echo 0 ;; esac')
+    fake_bin.stub("systemd-run", f'umask > "{tmp_path}/umask"; echo 0 > "{tmp_path}/run/rc"')
+
+    def run():
+        return subprocess.run(["bash", script, "upgrade"], env=fake_bin.env(isolated=True), capture_output=True,
+                              text=True, timeout=30, umask=0o022)
+    return run
+
+
+def test_only_root_can_open_the_lock_of_an_operation(start, tmp_path):
+    # As root made it before others could hold it: open to them, and held
+    old = tmp_path / "plinius-pkg.lock"
+    old.write_text("")
+    with open(old) as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        r = start()
+    assert r.returncode == 0, r.stderr
+    locks = [p for p in tmp_path.glob("plinius-pkg*") if p != old]
+    assert [stat.S_IMODE(p.stat().st_mode) for p in locks] == [0o600]
+    # The log stays readable for the app, as does what the operation writes
+    assert stat.S_IMODE((tmp_path / "run/log").stat().st_mode) == 0o644
+    assert (tmp_path / "umask").read_text().strip() == "0022"
+
+
+def test_two_operations_do_not_start_at_once(start, tmp_path):
+    assert start().returncode == 0
+    (lock,) = tmp_path.glob("plinius-pkg*.lock")
+    with open(lock) as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        r = start()
+    assert r.returncode == 9 and "another software operation is still running" in r.stderr
+    assert start().returncode == 0
 
 
 # --- Install: download first, then install ----------------------------------------------------

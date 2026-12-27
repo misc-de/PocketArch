@@ -3,6 +3,7 @@
 # /android paths point into tmp_path; programs that change state are stubs.
 
 import os
+import re
 import shutil
 import socket
 import stat
@@ -735,6 +736,9 @@ class DeviceInstall:
         # and setfacl is a stub, so nothing reaches /dev/null itself
         (self.dev / "video0").symlink_to("/dev/null")
         (self.dev / "video9").symlink_to("/dev/null")
+        for event, name in (("event2", "mtk-tpd"), ("event3", "gpio-keys"), ("event7", "mt6878-mt6369 Headset Jack")):
+            (self.sys / "class/input" / event / "device").mkdir(parents=True)
+            (self.sys / "class/input" / event / "device/name").write_text(name + "\n")
         self.firewall = fake_bin.stub("mobile-firewall")
         # The real hook script, writing below root/
         self.root = tmp_path / "root"
@@ -752,9 +756,13 @@ class DeviceInstall:
                 "/sys/class/video4linux/* /sys/bus/media/devices/*":
                     f"{self.sys}/class/video4linux/* {self.sys}/bus/media/devices/*",
                 "/dev/${node##*/}": f"{self.dev}/${{node##*/}}",
+                "/sys/class/input/": f"{self.sys}/class/input/",
+                "/dev/input/": f"{self.dev}/input/",
+                "/run/udev": tmp_path / "udev",
             }, check_left=("/etc/", "/sys/", " /dev/", '"/dev/')),
         }
         fake_bin.stub("setfacl")
+        fake_bin.stub("udevadm")
         fake_bin.stub("gpasswd")
         # The files in tmp_path belong to the test user; stat answers "root" for the owner
         fake_bin.stub("stat", '[ "$1 $2" = "-c %u" ] && { echo "${OWNER:-0}"; exit; }; '
@@ -837,6 +845,55 @@ def test_device_install_clears_camera_acls(device, func):
     # The webcam gadget's node keeps its ACL
     assert device.bin.calls("setfacl") == [["-b", f"{device.dev}/video0"]]
     assert device.bin.calls("mobile-firewall") == [] and device.bin.calls("gpasswd") == []
+
+
+@pytest.mark.parametrize("func", ["post_install", "post_upgrade"])
+def test_device_install_takes_write_access_to_the_keys_back(device, func):
+    # At once, not only at the next boot; a failure does not fail the transaction
+    (device.tmp / "udev").mkdir()
+    for tool in ("udevadm", "setfacl"):
+        device.bin.stub(tool, "exit 1")
+    device.call(func, pkg="plinius-device", GROUPS_OF_PLINIUS="plinius wheel")
+    nodes = [f"{device.dev}/input/event{n}" for n in (3, 7)]     # not the touchscreen
+    assert device.bin.calls("udevadm") == [["control", "--reload"]] + [
+        ["trigger", "--settle", f"--name-match={n}"] for n in nodes]
+    assert device.bin.calls("setfacl") == [["-b", f"{device.dev}/video0"]] + [["-b", n] for n in nodes]
+
+
+def test_the_session_reads_the_keys_and_presses_none():
+    # Writing to an input device is an input for all its readers: the assistant button would press itself.
+    # Its two readers open it to read
+    text = (DEV / "72-plinius-input-session.rules").read_text()
+    lines = [x for x in text.splitlines() if x.startswith("SUBSYSTEM")]
+    assert [re.search(r'ATTRS\{name\}=="([^"]+)"', x).group(1) for x in lines] == [
+        "gpio-keys", "mt6878-mt6369 Headset Jack"]
+    for line in lines:
+        assert "uaccess" not in line and "GROUP" not in line and "OWNER" not in line
+        assert int(re.search(r'MODE="(\d+)"', line).group(1), 8) & 0o006 == 0o004
+    for source in ("pocketarch-assist/plinius-assist.c", "audio-hal-bridge/audio-hal-bridge.c"):
+        body = (PKG / source).read_text().split("/dev/input", 1)[1]
+        assert "open(path, O_RDONLY" in body and "O_RDWR" not in body.split("open(path, O_RDONLY")[0]
+    # No other rule of ours gives the session a key device
+    for rules in PKG.glob("*/*.rules"):
+        for line in rules.read_text().splitlines():
+            if not line.startswith("#") and "uaccess" in line and '"input"' in line:
+                assert 'ATTRS{name}=="vibrator-ff-bridge"' in line, (rules, line)
+
+
+def test_nobody_but_root_starts_mediateks_at_daemon():
+    rc = (DEV / "halium-atcid.rc").read_text()
+    lines = [x.split() for x in rc.splitlines() if x.strip() and not x.startswith("#")]
+    assert lines[0] == ["service", "atcid-daemon-u", "/vendor/bin/atcid"]
+    # The service manager starts a disabled service for whoever asks for an interface it names
+    assert not [x for x in lines if x[0] in ("interface", "start", "enable")]
+    assert ["disabled"] in lines and ["user", "radio"] in lines
+    # The id the kernel keeps accounts and apps away from (1001 is radio, sysusers)
+    assert re.search(r"^\S+\s+aid_radio\s+1001\b", (DEV / "plinius-android.sysusers").read_text(), re.M)
+    kernel = next((PKG / "plinius-kernel").glob("0004-binder-*.patch")).read_text()
+    assert "#define BINDER_RADIO_UID\tKUIDT_INIT(1001)" in kernel
+    # Bound over the vendor's file of that name
+    pkgbuild = (DEV / "PKGBUILD").read_text()
+    assert 'install -Dm644 halium-atcid.rc "$o/vendor/etc/init/atcid.rc"' in pkgbuild
 
 
 def test_upgrade_takes_plinius_out_of_input(device):

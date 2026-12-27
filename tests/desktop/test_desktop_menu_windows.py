@@ -505,9 +505,13 @@ def test_apps_main_opens_nothing(apps_mod, common, tk, apps_pidfile, monkeypatch
 
 @pytest.fixture
 def resident_mod(apps_mod, common, monkeypatch):
-    monkeypatch.setattr(apps_mod, "Gio", fakes.Proxy(apps_mod.Gio, bus_get_sync=lambda *a: "bus",
+    monkeypatch.setattr(apps_mod, "Gio", fakes.Proxy(apps_mod.Gio, bus_get_sync=lambda kind, _c: kind,
                                                      BusType=Gio.BusType))
-    monkeypatch.setattr(common, "screen_locked", lambda bus: bus == "bus" and common.locked)
+
+    def screen_locked(bus):
+        assert bus == Gio.BusType.SYSTEM  # logind says it
+        return common.locked
+    monkeypatch.setattr(common, "screen_locked", screen_locked)
     apps_mod.idles = fakes.recorder()
     monkeypatch.setattr(apps_mod, "GLib", fakes.Proxy(apps_mod.GLib, idle_add=apps_mod.idles))
     return apps_mod

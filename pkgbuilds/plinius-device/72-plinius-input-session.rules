@@ -2,11 +2,13 @@
 # The user plinius was in the group "input": every program of the session, also one an attacker
 # got onto the phone outside Flatpak, could read every touch, key and pen stroke, the PIN typed at
 # the lock screen included (attack review 2026-11-12, H3). Without the group, phoc gets its devices
-# from logind (TakeDevice) as before, and only these two get an ACL for the active user (uaccess):
+# from logind (TakeDevice) as before, and only these two can be read by programs of the phone:
 #   gpio-keys                    plinius-assist (long press of a key)
 #   mt6878-mt6369 Headset Jack   audio-hal-bridge (headset plugged in, its buttons)
-# The haptics device has its rule in feedbackd (72-feedbackd.rules).
+# Read, not written: a write to an input device is an input for everyone who reads it, so a program
+# could press the assistant button (the assistant then listens), power or a headset's button. The tag
+# "uaccess" would give both. The haptics device has its rule in feedbackd (72-feedbackd.rules).
 ACTION=="remove", GOTO="plinius_input_session_end"
-SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="gpio-keys", TAG+="uaccess"
-SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="mt6878-mt6369 Headset Jack", TAG+="uaccess"
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="gpio-keys", MODE="0664"
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="mt6878-mt6369 Headset Jack", MODE="0664"
 LABEL="plinius_input_session_end"

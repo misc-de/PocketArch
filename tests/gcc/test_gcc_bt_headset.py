@@ -13,7 +13,7 @@ from gcc_harness import (back, build_panel, call, click, dump, gcc_session, gcc_
                          sandboxed_copy, select, set_active, settle, wait, wait_for)
 
 GB = PKG / "pocketarch-gnome-bluetooth"
-ADDR = "F4:9D:8A:7C:5C:66"
+ADDR = "02:00:00:AA:BB:01"
 NAME, PATH = "org.plinius.Headset", "/org/plinius/Headset"
 XML = load_script(PKG / "pocketarch-headset" / "plinius-headset.py", "headset_for_gcc").INTERFACE_XML
 

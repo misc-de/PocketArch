@@ -20,7 +20,7 @@ def call(script, func, fake_bin, *args, **env):
     return r
 
 
-# --- PAM: plinius-crypt, plinius-security (passwd, chpasswd), plinius-pinguard (sudo, su, su-l) ---
+# --- PAM: plinius-crypt, plinius-security (passwd, chpasswd), plinius-pinguard (sudo, login, su, su-l) ---
 
 PASSWD = ("#%PAM-1.0\n"
           "#password\trequired\tpam_cracklib.so difok=2 minlen=8 dcredit=2 ocredit=2 retry=3\n"
@@ -31,7 +31,13 @@ CHPASSWD = ("#%PAM-1.0\nauth\t\tsufficient\tpam_rootok.so\naccount\t\trequired\t
             "password\tinclude\t\tsystem-auth\n")
 SUDO = ("#%PAM-1.0\nauth\t\tinclude\t\tsystem-auth\naccount\t\tinclude\t\tsystem-auth\n"
         "session\t\tinclude\t\tsystem-auth\n")
-# /etc/pam.d/su and su-l as util-linux ships them
+# /etc/pam.d/login, su and su-l as util-linux ships them
+LOGIN = ("#%PAM-1.0\n\n"
+         "auth       requisite    pam_nologin.so\n"
+         "auth       include      system-local-login\n"
+         "account    include      system-local-login\n"
+         "session    include      system-local-login\n"
+         "password   include      system-local-login\n")
 SU = ("#%PAM-1.0\n"
       "auth            sufficient      pam_rootok.so\n"
       "# Uncomment the following line to implicitly trust users in the \"wheel\" group.\n"
@@ -52,6 +58,7 @@ def pam(tmp_path):
     (d / "passwd").write_text(PASSWD)
     (d / "chpasswd").write_text(CHPASSWD)
     (d / "sudo").write_text(SUDO)
+    (d / "login").write_text(LOGIN)
     (d / "su").write_text(SU)
     (d / "su-l").write_text(SU)
     return d
@@ -71,6 +78,7 @@ def pam_scripts(tmp_path, pam):
         "/usr/lib/plinius-security/plinius-gnutls-pq": gnutls_pq})
     guard = scriptlet("pocketarch-pinguard", tmp_path, {
         "/etc/pam.d/sudo": pam / "sudo",
+        "/etc/pam.d/login": pam / "login",
         "/etc/pam.d/su-l": pam / "su-l",  # before su: it is a prefix
         "/etc/pam.d/su": pam / "su",
         "/etc/plinius-pinguard/enabled": tmp_path / "pinguard" / "enabled"})
@@ -93,6 +101,9 @@ def test_pam_lines_in_order_once_and_removed(tmp_path, fake_bin, pam):
     # The first PIN, set in the greeter, is rated as well; only plinius-security touches chpasswd
     assert (pam / "chpasswd").read_text() == f"{CHPASSWD}{SECSTATE}\n"
     assert (pam / "sudo").read_text() == f"#%PAM-1.0\n{PINGUARD}\n" + SUDO.split("\n", 1)[1]
+    # A text console: after pam_nologin, before the include with pam_faillock and pam_unix
+    assert (pam / "login").read_text() == LOGIN.replace(
+        "auth       include", f"{PINGUARD}\nauth       include", 1)
     for name in ("su", "su-l"):
         assert (pam / name).read_text() == SU.replace(
             "pam_rootok.so\n", "pam_rootok.so\n" + SU_ADDED, 1)
@@ -101,6 +112,7 @@ def test_pam_lines_in_order_once_and_removed(tmp_path, fake_bin, pam):
     assert (pam / "passwd").read_text() == PASSWD
     assert (pam / "chpasswd").read_text() == CHPASSWD
     assert (pam / "sudo").read_text() == SUDO
+    assert (pam / "login").read_text() == LOGIN
     assert (pam / "su").read_text() == SU
     assert (pam / "su-l").read_text() == SU
 
@@ -111,6 +123,26 @@ SU_ADDED = ("# plinius-pinguard: only members of wheel may use su, and the PIN i
             "(removed with the package)\n"
             "auth\t\trequisite\tpam_wheel.so use_uid\n"
             f"{PINGUARD}\n")
+
+
+def test_pam_login_without_an_include_left_alone(tmp_path, fake_bin, pam):
+    own = LOGIN.replace("auth       include      system-local-login", "auth       required     pam_unix.so")
+    (pam / "login").write_text(own)
+    *_, guard = pam_scripts(tmp_path, pam)
+    r = call(guard, "post_install", fake_bin)
+    assert (pam / "login").read_text() == own
+    assert "has no line" in r.stderr and str(pam / "login") in r.stderr
+
+
+def test_pam_login_of_the_admin_keeps_its_other_lines(tmp_path, fake_bin, pam):
+    # Only one line comes in and only that one goes again
+    own = LOGIN.replace("auth       include", "auth       required     pam_securetty.so\nauth substack", 1)
+    (pam / "login").write_text(own)
+    *_, guard = pam_scripts(tmp_path, pam)
+    call(guard, "post_upgrade", fake_bin)
+    assert (pam / "login").read_text() == own.replace("auth substack", f"{PINGUARD}\nauth substack")
+    call(guard, "pre_remove", fake_bin)
+    assert (pam / "login").read_text() == own
 
 
 def test_pam_su_without_rootok_left_alone(tmp_path, fake_bin, pam):
@@ -163,7 +195,7 @@ def test_pinguard_update_never_switches_the_wait_on(tmp_path, fake_bin, pam):
 
 
 def test_pam_without_files(tmp_path, fake_bin, pam):
-    for name in ("passwd", "chpasswd", "sudo", "su", "su-l"):
+    for name in ("passwd", "chpasswd", "sudo", "login", "su", "su-l"):
         (pam / name).unlink()
     for script in pam_scripts(tmp_path, pam):
         call(script, "post_install", fake_bin)
@@ -837,13 +869,28 @@ def test_benchmark_socket_right_after_the_installation(tmp_path, fake_bin, runni
                                             ["restart", socket], ["stop", socket]] if running else [])
 
 
+@pytest.mark.parametrize("running, active, reloads", [(True, True, 2), (True, False, 0), (False, True, 0)])
+def test_usb_update_reaches_the_running_networkd(tmp_path, fake_bin, running, active, reloads):
+    # networkd keeps the network file it started with, also for the next plug-in
+    if running:
+        (tmp_path / "systemd").mkdir()
+    script = scriptlet("pocketarch-usb", tmp_path, {"/run/systemd/system": tmp_path / "systemd"},
+                       check_left=("/run/",))
+    fake_bin.stub("systemctl", f"exit {0 if active else 3}")
+    fake_bin.stub("networkctl", "exit 1")    # a failure does not fail the transaction
+    for func in ("post_install", "post_upgrade"):
+        call(script, func, fake_bin)
+    assert fake_bin.calls("networkctl") == [["reload"]] * reloads
+    assert "\ninstall=pocketarch-usb.install\n" in (PKG / "pocketarch-usb/PKGBUILD").read_text()
+
+
 def test_every_install_script_is_tested():
     tested = {"cups-plinius", "plinius-device", "pocketarch-base", "hybris-tls-relocate", "mmsd4ofono",
               "pocketarch-apparmor", "pocketarch-crypt", "pocketarch-desktop", "pocketarch-dnsfilter",
               "pocketarch-keyring", "pocketarch-pdf-printer", "pocketarch-pinguard", "pocketarch-security",
               "pocketarch-ssh", "pocketarch-swap", "mt6878-vdec", "pocketarch-widevine",
               "pocketarch-account", "pocketarch-games", "pocketarch-dos-installer", "mt6878-epo", "sm8635-xtra",
-              "pocketarch-pipewire-pulse", "pocketarch-benchmark",
+              "pocketarch-pipewire-pulse", "pocketarch-benchmark", "pocketarch-usb",
               # tests/system/test_system_forward.py
               "pocketarch-forward",
               # tests/system/test_system_transition.py

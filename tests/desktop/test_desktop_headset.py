@@ -14,7 +14,7 @@ from gi.repository import GLib
 from conftest import PKG, load_script
 
 HEADSET = PKG / "pocketarch-headset" / "plinius-headset.py"
-ADDR = "F4:9D:8A:7C:5C:66"
+ADDR = "02:00:00:AA:BB:01"
 SINK = "0000110b-0000-1000-8000-00805f9b34fb"
 SOUNDCORE = "0cf12d31-fac3-4553-bd80-d6832e7b3954"
 
@@ -189,7 +189,7 @@ def test_run_async(hs, fake_bin):
 # ----- codec -----
 
 CARD = {
-    "name": "bluez_card.F4_9D_8A_7C_5C_66",
+    "name": "bluez_card.02_00_00_AA_BB_01",
     "properties": {"api.bluez5.address": ADDR},
     "active_profile": "a2dp-sink",
     "profiles": {
@@ -248,7 +248,7 @@ def test_the_filter_host_writes_the_drop_ins_anew_before_it_starts(hs, tmp_path)
     eq = hs.Equalizers()
     eq.set(ADDR, "eq.enabled", True, "Car")
     eq.set("00:11:22:33:44:55", "eq.enabled", False, "Off")
-    path = tmp_path / "config/pipewire/plinius-eq.conf.d/F4_9D_8A_7C_5C_66.conf"
+    path = tmp_path / "config/pipewire/plinius-eq.conf.d/02_00_00_AA_BB_01.conf"
     path.write_text(path.read_text().replace("        plinius.hidden = true\n", ""))
     assert hs.write_equalizers(["--write-equalizers"]) is True
     assert "plinius.hidden = true" in path.read_text()
@@ -266,10 +266,10 @@ def test_the_filter_host_service_writes_them_first():
 def test_equalizer_switched_on_writes_a_smart_filter(hs, tmp_path):
     eq = hs.Equalizers()
     assert eq.set(ADDR, "eq.enabled", True, "Liberty \"4\" Pro") is True
-    path = tmp_path / "config/pipewire/plinius-eq.conf.d/F4_9D_8A_7C_5C_66.conf"
+    path = tmp_path / "config/pipewire/plinius-eq.conf.d/02_00_00_AA_BB_01.conf"
     text = path.read_text()
-    assert 'filter.smart.target = { api.bluez5.address = "F4:9D:8A:7C:5C:66" media.class = "Audio/Sink" }' in text
-    assert 'node.name = "plinius_eq.F4_9D_8A_7C_5C_66"' in text
+    assert 'filter.smart.target = { api.bluez5.address = "02:00:00:AA:BB:01" media.class = "Audio/Sink" }' in text
+    assert 'node.name = "plinius_eq.02_00_00_AA_BB_01"' in text
     # Part of the device, no output to choose in Settings or Phosh (gvc skips plinius.hidden)
     assert re.search(r'media.class = Audio/Sink\n\s+plinius.hidden = true\n', text)
     assert 'node.description = "Equalizer for Liberty \\"4\\" Pro"' in text
@@ -349,7 +349,7 @@ def test_apply_live_sets_the_running_filter(hs, fake_bin):
     eq.set(ADDR, "eq.enabled", True, "X")
     eq.set(ADDR, "eq.bands", [30, 0, 0, 0, 0, 0, 0, 0, 0, -60], None)
     dump = [{"id": 5, "info": {"props": {"node.name": "other"}}}, {"id": 7},
-            {"id": 111, "info": {"props": {"node.name": "plinius_eq.F4_9D_8A_7C_5C_66"}}}]
+            {"id": 111, "info": {"props": {"node.name": "plinius_eq.02_00_00_AA_BB_01"}}}]
     fake_bin.stub("pw-dump", f"echo '{json.dumps(dump)}'")
     fake_bin.stub("pw-cli")
     assert eq.apply_live(ADDR) is True
@@ -783,7 +783,7 @@ def test_idle_exit(hs, monkeypatch):
 
 def test_valid_address(hs):
     assert hs.valid_address(ADDR)
-    assert not hs.valid_address("f4:9d:8a:7c:5c:66")
+    assert not hs.valid_address("02:00:00:aa:bb:01")
     assert not hs.valid_address(None)
-    assert hs.device_path(ADDR) == "/org/bluez/hci0/dev_F4_9D_8A_7C_5C_66"
+    assert hs.device_path(ADDR) == "/org/bluez/hci0/dev_02_00_00_AA_BB_01"
     assert os.path.isabs(hs.config_dir())

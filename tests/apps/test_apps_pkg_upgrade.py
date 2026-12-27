@@ -6,9 +6,10 @@
 #
 # The whole script runs, as a copy in tmp_path whose system paths all point into tmp_path, as
 # the unit's inner invocation (PLINIUS_PKG_UNIT=1). pacman, pacman-conf, plinius-repo-stamp,
-# plinius-restart, id ("root"), systemd-inhibit, pgrep and sleep are stubs on an isolated PATH.
+# plinius-restart, id ("root"), systemd-inhibit and sleep are stubs on an isolated PATH.
 
 import re
+import shutil
 import subprocess
 
 import pytest
@@ -80,7 +81,10 @@ def upgrade(fake_bin, tmp_path):
         "ANDROID_IMAGE=/usr/lib/waydroid-plinius/plinius-android-image":
             f"ANDROID_IMAGE={fake_bin.path}/plinius-android-image",
         "/etc/locale.conf": f"{root}/locale.conf",
-        "/run/plinius-pkg.lock": f"{root}/lock",
+        "/run/plinius-pkg-start.lock": f"{root}/lock",
+        "/run/plinius-pkg.lock": f"{root}/lock-before",
+        "find /proc ": f"find {root}/proc ",
+        "/usr/bin/pacman": f"{root}/pacman",
         "/sys/kernel/security/lsm": f"{root}/lsm",
         "/var/lib/plinius-pkg/overwritten": f"{root}/overwritten",
         "/etc/.pacman.conf.XXXXXX": f"{root}/.pacman.conf.XXXXXX",
@@ -115,7 +119,6 @@ def upgrade(fake_bin, tmp_path):
     fake_bin.stub("plinius-repo-stamp", STAMP)
     fake_bin.stub("plinius-restart", RESTART)
     fake_bin.stub("systemd-inhibit", 'while [[ $1 == --* ]]; do shift; done; exec "$@"')
-    fake_bin.stub("pgrep", "exit 1")
     fake_bin.stub("sleep")
 
     class Upgrade:
@@ -161,6 +164,17 @@ def test_stamp_checked_between_sync_and_upgrade(upgrade):
     assert (upgrade.run_dir / "restart.json").read_text() == '{"level": "none"}\n'
     assert (upgrade.run_dir / "packages.changed").read_text() == "glibc\n"
     assert upgrade.sleeps() == []
+
+
+def test_a_restart_check_that_hangs_ends(upgrade, fake_bin):
+    # An app can keep the check waiting on what it reads from it: the update still finishes
+    fake_bin.stub("plinius-restart", '[ "$1" = check ] || exit 0; echo "{"; exec tail -f /dev/null')
+    fake_bin.stub("timeout", f'''[ "$1 $2" = "-k 5" ] && [ "$3" -le 300 ] || exit 98
+shift 3; exec {shutil.which("timeout")} -k 1 1 "$@"''')
+    r = upgrade()
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "could not tell which programs need a restart" in r.stderr
+    assert not list(upgrade.run_dir.glob("restart.json*"))  # the app then offers a restart
 
 
 def test_stamp_checked_under_the_old_name_until_renamed(upgrade, tmp_path):

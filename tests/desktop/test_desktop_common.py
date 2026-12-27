@@ -595,40 +595,39 @@ def test_close_all_menus(desk, children):
 
 # ----- the lock screen -----
 
-class FakeBus:
-    def __init__(self, active=None):
-        self.active = active
-        self.subscriptions = []
-
-    def call_sync(self, name, path, iface, method, params, reply, flags, timeout, cancel):
-        assert (name, method) == ("org.gnome.ScreenSaver", "GetActive")
-        if self.active is None:
-            raise GLib.Error("no screensaver")
-        return GLib.Variant("(b)", (self.active,))
-
-    def signal_subscribe(self, *args):
-        self.subscriptions.append(args)
-        return 1
+@pytest.mark.parametrize("state", fakes.LOCK_STATES)
+def test_screen_locked(desk, state):
+    args, locked = fakes.LOCK_STATES[state]
+    assert desk.screen_locked(fakes.Logind(**args)) is locked
 
 
-@pytest.mark.parametrize("active, result", [(True, False), (False, True), (None, True)])
-def test_close_when_locked(desk, monkeypatch, active, result):
-    bus = FakeBus(active)
+@pytest.mark.parametrize("state", fakes.LOCK_STATES)
+def test_close_when_locked(desk, monkeypatch, state):
+    args, locked = fakes.LOCK_STATES[state]
+    bus = fakes.Logind(**args)
+    monkeypatch.setattr(Gio, "bus_get_sync",
+                        lambda kind, _c: bus if kind == Gio.BusType.SYSTEM else None)
+    quit = fakes.recorder()
+    assert desk.close_when_locked(quit) is not locked
+    # Subscribed in every case: the resident app menu outlives a lock at its start
+    assert len(bus.subscriptions) == 1 and quit.calls == []
+
+
+def test_a_menu_closes_once_the_phone_locks(desk, monkeypatch):
+    bus = fakes.Logind()
     monkeypatch.setattr(Gio, "bus_get_sync", lambda *a: bus)
     quit = fakes.recorder()
-    assert desk.close_when_locked(quit) is result
-    # Subscribed in every case: the resident app menu outlives a lock at its start
-    (sender, iface, signal, path, _arg0, _flags, callback), = bus.subscriptions
-    assert (iface, signal) == ("org.gnome.ScreenSaver", "ActiveChanged")
-    callback(bus, ":1.2", path, iface, signal, GLib.Variant("(b)", (False,)))
+    assert desk.close_when_locked(quit) is True
+    bus.change(IdleHint=True)
+    bus.change(LockedHint=False)
     assert quit.calls == []
-    callback(bus, ":1.2", path, iface, signal, GLib.Variant("(b)", (True,)))
+    bus.locked = True
+    bus.change(LockedHint=True)
     assert quit.calls == [()]
-
-
-@pytest.mark.parametrize("active, locked", [(True, True), (False, False), (None, False)])
-def test_screen_locked(desk, active, locked):
-    assert desk.screen_locked(FakeBus(active)) is locked
+    # Another session comes to the front (a text console)
+    bus.locked, bus.path = False, "/"
+    bus.change(Active=False)
+    assert quit.calls == [(), ()]
 
 
 # ----- programs started from the desktop: a scope of their own -----

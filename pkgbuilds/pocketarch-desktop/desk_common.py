@@ -386,16 +386,26 @@ def drop_tv_sink(back="phone"):
             run(["pactl", "unload-module", fields[0]])
 
 
+LOGIN = "org.freedesktop.login1"
+
+
 def screen_locked(bus):
-    """Whether the lock screen is up; a lock screen that does not answer counts as not."""
+    """Whether the lock screen is up, asked on the system bus: logind's LockedHint of the session
+    in front on seat0, which Phosh sets with its lock screen (org.gnome.ScreenSaver only says
+    whether the display is off). Only this user's session and a clear no count as unlocked."""
     from gi.repository import Gio, GLib
-    try:
-        return bus.call_sync("org.gnome.ScreenSaver", "/org/gnome/ScreenSaver",
-                             "org.gnome.ScreenSaver", "GetActive", None,
-                             GLib.VariantType.new("(b)"), Gio.DBusCallFlags.NONE,
+
+    def prop(path, kind, name):
+        return bus.call_sync(LOGIN, path, "org.freedesktop.DBus.Properties", "Get",
+                             GLib.Variant("(ss)", (f"{LOGIN}.{kind}", name)),
+                             GLib.VariantType.new("(v)"), Gio.DBusCallFlags.NONE,
                              1000, None).unpack()[0]
+    try:
+        path = prop("/org/freedesktop/login1/seat/seat0", "Seat", "ActiveSession")[1]
+        return prop(path, "Session", "User")[0] != os.getuid() \
+            or prop(path, "Session", "LockedHint") is not False
     except GLib.Error:
-        return False
+        return True
 
 
 def close_when_locked(quit):
@@ -404,15 +414,16 @@ def close_when_locked(quit):
     Returns False when the screen is locked already.
     """
     from gi.repository import Gio
-    bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
 
     def on_signal(_bus, _sender, _path, _iface, _signal, params):
-        if params.unpack()[0]:
+        # Active: another session came to the front, e.g. on a text console
+        if {"LockedHint", "Active"} & set(params.unpack()[1]) and screen_locked(bus):
             quit()
 
     # Before the question, so a lock right after it is not missed
-    bus.signal_subscribe("org.gnome.ScreenSaver", "org.gnome.ScreenSaver", "ActiveChanged",
-                         "/org/gnome/ScreenSaver", None, Gio.DBusSignalFlags.NONE, on_signal)
+    bus.signal_subscribe(LOGIN, "org.freedesktop.DBus.Properties", "PropertiesChanged", None,
+                         f"{LOGIN}.Session", Gio.DBusSignalFlags.NONE, on_signal)
     close_when_locked.bus = bus  # keep the connection
     return not screen_locked(bus)
 

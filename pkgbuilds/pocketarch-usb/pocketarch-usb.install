@@ -1,0 +1,27 @@
+# pacman install script of pocketarch-usb
+
+# systemd-networkd reads 40-plinius-usb.network at its start only, and gives usb0 what it has in memory
+# at every plug-in. Without a reload an update of the file would wait for the next boot. The address
+# stays while it is the same in both, so an SSH session over USB goes on. The image build has no systemd:
+# nothing to do there.
+_setup() {
+	[ -d /run/systemd/system ] || return 0
+	systemctl --quiet is-active systemd-networkd.service 2>/dev/null || return 0
+	networkctl reload 2>/dev/null
+	return 0
+}
+
+post_install() {
+	# Renamed from plinius-usb: on a phone that has it this is an update (pocketarch-transition)
+	local renamed
+	for renamed in /var/lib/pacman/local/plinius-usb-[0-9]*; do
+		[ -d "$renamed" ] && [[ $renamed != */plinius-usb-1:1-* ]] || continue
+		post_upgrade "$1" "${renamed##*/plinius-usb-}"
+		return 0
+	done
+	_setup
+}
+
+post_upgrade() {
+	_setup
+}

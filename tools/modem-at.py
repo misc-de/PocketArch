@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Send AT commands to the modem through atcid in the Android container.
+atcid is off; before: lxc-attach -n android -- /system/bin/setprop ctl.start atcid-daemon-u
 Usage: modem-at.py (on the phone, as root) 'AT+CMD1' 'AT+CMD2' ...  (one reply block per command)"""
 import socket, subprocess, sys, time
 

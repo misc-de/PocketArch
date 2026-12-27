@@ -10,6 +10,19 @@ _setup() {
 		[[ -e $node && $(readlink -f "$node") != */gadget* ]] || continue
 		[[ -c /dev/${node##*/} ]] && setfacl -b "/dev/${node##*/}" 2>/dev/null
 	done
+	# Assistant button and headset jack: only to read (72-plinius-input-session.rules). Until the next
+	# boot the person at the screen would keep the write access of the tag "uaccess" (an ACL, set again
+	# with each session change while udev keeps the tag). The image build has no udev
+	[ -d /run/udev ] || return 0
+	udevadm control --reload 2>/dev/null
+	for node in /sys/class/input/event*; do
+		case $(cat "$node/device/name" 2>/dev/null) in
+		gpio-keys | "mt6878-mt6369 Headset Jack") ;;
+		*) continue ;;
+		esac
+		udevadm trigger --settle --name-match="/dev/input/${node##*/}" 2>/dev/null
+		setfacl -b "/dev/input/${node##*/}" 2>/dev/null
+	done
 	return 0
 }
 

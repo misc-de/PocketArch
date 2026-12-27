@@ -5,6 +5,10 @@
 #
 # - /etc/pam.d/sudo (sudo): before the first auth line, so sudo shares the count of wrong PINs
 #   with the lock screen and polkit.
+# - /etc/pam.d/login (util-linux): before its "auth include" line, so a text console (a keyboard at
+#   the locked phone, Ctrl+Alt+F2) shares the count too instead of pam_faillock's own, which
+#   allows more tries and shows none of them on the lock screen. "auth requisite pam_nologin.so"
+#   stays above it: a right PIN ends the auth stack.
 # - /etc/pam.d/su, /etc/pam.d/su-l (util-linux): their auth was pam_unix alone, without any count:
 #   from a second local account, "su plinius" tried the first user's PIN without limit and in
 #   parallel (attack review 2026-11-18, T13). Right after "auth sufficient pam_rootok.so", so root
@@ -26,6 +30,7 @@ _pam_line='auth		[success=done ignore=ignore authinfo_unavail=ignore module_unkn
 _su_note='# plinius-pinguard: only members of wheel may use su, and the PIN is counted (removed with the package)'
 _wheel_line='auth		requisite	pam_wheel.so use_uid'
 _rootok='^auth[[:space:]]+sufficient[[:space:]]+pam_rootok\.so([[:space:]].*)?$'
+_include='^auth[[:space:]]+(include|substack)[[:space:]].*$'
 _marker=/etc/plinius-pinguard/enabled
 
 _add_sudo() {
@@ -36,6 +41,17 @@ _add_sudo() {
 	if grep -q '^auth' "$f"; then
 		sed -i "0,/^auth/s//${_pam_line}\n&/" "$f"
 	fi
+}
+
+_add_login() {
+	local f=/etc/pam.d/login
+	[[ -f $f ]] || return 0
+	grep -q 'pam_plinius_pinguard\.so' "$f" && return 0
+	if ! grep -Eq "$_include" "$f"; then
+		echo "plinius-pinguard: $f has no line \"auth include ...\", left as it is" >&2
+		return 0
+	fi
+	sed -i -E "0,/${_include}/s//${_pam_line}\n&/" "$f"
 }
 
 _add_su() {
@@ -52,6 +68,7 @@ _add_su() {
 
 _add_pam_lines() {
 	_add_sudo
+	_add_login
 	_add_su /etc/pam.d/su
 	_add_su /etc/pam.d/su-l
 }
@@ -81,8 +98,10 @@ post_upgrade() {
 pre_remove() {
 	# The way back to plinius-pinguard (plinius-rollback): nothing is taken down, it goes on with it
 	[ ! -e /run/plinius-rollback-renamed ] || return 0
-	sed -i '/pam_plinius_pinguard\.so/d' /etc/pam.d/sudo 2>/dev/null || true
 	local f
+	for f in /etc/pam.d/sudo /etc/pam.d/login; do
+		sed -i '/pam_plinius_pinguard\.so/d' "$f" 2>/dev/null || true
+	done
 	for f in /etc/pam.d/su /etc/pam.d/su-l; do
 		[[ -f $f ]] || continue
 		sed -i -E -e '/pam_plinius_pinguard\.so/d' -e '/^# plinius-pinguard: /d' \

@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-screentime
 pkgver=0.2
-pkgrel=2
+pkgrel=3
 pkgdesc="Screen time, daily limit and break reminders of the Wellbeing page of the Settings, which GNOME Shell does elsewhere"
 arch=(any)
 license=(MIT)
@@ -18,7 +18,7 @@ source=(plinius-screentime.py
 	plinius-screentime.desktop
 	LICENSE
 	"${_langs[@]/%/.po}")
-sha256sums=('a2df861d46fe181ff49fd676d466da29d865442a224ef1edb0fd4d377c255988'
+sha256sums=('7d037b038674eed8966707ce13e1152bff358c771195a57404a49d3b5044ba94'
 	'72beabfe89868b2d2480c548a7156b7629755ccad23612ebc9725de09577337c'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
 	'3c7bc5bf3e18de7944bbe6afee8b4495e00deb67eb6c8bdd0ea7e276082ad68f'

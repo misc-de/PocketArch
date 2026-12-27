@@ -15,6 +15,10 @@
 # announced a dummy call for it (+CIEV: 2,1), so the headset had a call in progress besides the
 # ringing one, and its button hung up (AT+CHUP) instead of answering (patch 0006). The dummy
 # call next to the modem's calls runs in hfp_dummy_call_harness.
+#
+# A car or headset that disconnects while ModemManager still has its ATA, ATD, AT+CHUP or AT+VTS is
+# forgotten (patch 0007): the reply was written through its freed struct rfcomm. Both parts, built
+# with AddressSanitizer, run in hfp_disconnect_harness against fake_modemmanager_calls.py.
 
 import json
 import shutil
@@ -34,6 +38,7 @@ pytestmark = pytest.mark.skipif(not SRCDEST.is_dir(), reason="no source cache")
 HERE = Path(__file__).parent
 FAKE = HERE / "fake_modemmanager.py"
 ASSISTANT = HERE / "fake_assistant.py"
+SLOW = HERE / "fake_modemmanager_calls.py"
 HEADSET = "00:11:22:33:44:55"  # the harness's device address
 REGISTERED, ENABLING, INITIALIZING, UNKNOWN, FAILED = 8, 5, 1, 0, -1
 SIM = {"path": "/org/freedesktop/ModemManager1/Modem/0", "device": "/ril_0", "quality": 80}
@@ -60,11 +65,11 @@ def tree(tmp_path_factory):
     shutil.rmtree(work, ignore_errors=True)
 
 
-def build(tree, d, name, pkgs):
+def build(tree, d, name, pkgs, sources=(), flags=()):
     (d / "config.h").write_text(CONFIG_H)
     flags = [f"-I{d}", f"-I{tree}/spa/include", f"-I{tree}/spa/include-private",
-             f"-I{tree}/spa/plugins/bluez5", "-lm"]
-    return compile_c(d / name, [HERE / "c" / f"{name}.c"], flags=flags, pkgs=pkgs)
+             f"-I{tree}/spa/plugins/bluez5", "-lm", *flags]
+    return compile_c(d / name, [HERE / "c" / f"{name}.c", *sources], flags=flags, pkgs=pkgs)
 
 
 @pytest.fixture(scope="module")
@@ -83,6 +88,13 @@ def bvra(tree, tmp_path_factory):
 def dummy(tree, tmp_path_factory):
     return build(tree, tmp_path_factory.mktemp("hfp-dummy"), "hfp_dummy_call_harness",
                  ("dbus-1", "ModemManager", "bluez"))
+
+
+@pytest.fixture(scope="module")
+def disconnect(tree, tmp_path_factory):
+    return build(tree, tmp_path_factory.mktemp("hfp-disconnect"), "hfp_disconnect_harness",
+                 ("dbus-1", "ModemManager", "bluez"), [tree / "spa/plugins/bluez5/modemmanager.c"],
+                 ["-fsanitize=address", "-fno-omit-frame-pointer"])
 
 
 class Bus:
@@ -339,3 +351,79 @@ def test_a_dummy_call_becomes_the_call_in_progress(dummy):
     out = events(dummy, "acquire", "active=1", "release", "active=0")
     assert out == [("acquire", [CALL_ON]), ("active=1", [CALL_ON]), ("release", []),
                    ("active=0", [CALL_OFF])]
+
+
+# --- a hands-free unit that disconnects while its command is open (patch 0007) ---
+
+RINGING, ACTIVE = 3, 4  # MMCallState
+
+
+def unit(disconnect, tmp_path, call, *steps, delay_ms=300, gone_ms=None):
+    """What a hands-free unit is answered per step, and what ModemManager was asked."""
+    bus = Bus(tmp_path)
+    log, spec = tmp_path / "calls", tmp_path / "spec.json"
+    spec.write_text(json.dumps({"log": str(log), "call": call, "delay_ms": delay_ms, "gone_ms": gone_ms}))
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "DBUS_SESSION_BUS_ADDRESS": bus.address,
+           # libdbus keeps its own memory until the end, and a cancelled call its small record
+           "ASAN_OPTIONS": "detect_leaks=0"}
+    fake = subprocess.Popen([sys.executable, "-I", str(SLOW), str(spec)], stdout=subprocess.PIPE,
+                            text=True, env=env)
+    try:
+        assert fake.stdout.readline().strip() == "READY"
+        r = subprocess.run([str(disconnect), *steps], capture_output=True, text=True, env=env, timeout=30)
+        assert r.returncode == 0, r.stdout + r.stderr[:3000]
+        asked = log.read_text().split() if log.exists() else []
+        return [line.split(" -> ", 1)[1] for line in r.stdout.splitlines()], asked
+    finally:
+        fake.terminate()
+        fake.wait(timeout=10)
+        bus.stop()
+
+
+COMMANDS = [(None, "ATD123;", "CreateCall"), (RINGING, "ATA", "Accept"), (RINGING, "AT+CHUP", "Hangup"),
+            (ACTIVE, "AT+CHUP", "Hangup"), (ACTIVE, "AT+VTS=5", "SendDtmf")]
+ids = ["dial", "answer", "reject", "hang up", "tone"]
+
+
+@pytest.mark.parametrize("call,command,method", COMMANDS, ids=ids)
+def test_a_command_is_answered_when_modemmanager_replies(disconnect, tmp_path, call, command, method):
+    known = f"calls={int(call is not None)}"
+    replies, asked = unit(disconnect, tmp_path, call, known, "connect", command, "run=600")
+    assert replies[-2:] == ["", "OK"]
+    assert asked == [method]
+
+
+@pytest.mark.parametrize("call,command,method", COMMANDS, ids=ids)
+def test_a_unit_that_disconnects_with_an_open_command(disconnect, tmp_path, call, command, method):
+    """The reply comes after the link is gone; what was asked still happens, and the next unit gets
+    neither the other's answer nor an error for its own command."""
+    known = f"calls={int(call is not None)}"
+    replies, asked = unit(disconnect, tmp_path, call, known, "connect", command, "run=50", "drop",
+                          "connect", "run=600", command, "run=600")
+    assert replies[-4:] == ["", "", "", "OK"]
+    assert asked == [method, method]
+
+
+def test_a_unit_that_disconnects_before_its_call_goes_away(disconnect, tmp_path):
+    """oFono ends the call before ofono2mm returns from Hangup: the call's end answers the AT
+    command (patch 0002), unless nobody waits for it any more"""
+    steps = ("calls=1", "connect", "AT+CHUP")
+    replies, _ = unit(disconnect, tmp_path, ACTIVE, *steps, "calls=0", delay_ms=600, gone_ms=100)
+    assert "OK" in replies[-1].split("|")
+    replies, asked = unit(disconnect, tmp_path, ACTIVE, *steps, "drop", "connect", "calls=0", "run=700",
+                          delay_ms=600, gone_ms=100)
+    assert "OK" not in "|".join(replies)
+    assert asked[-1:] == ["Hangup"]
+
+
+@pytest.mark.parametrize("call,packet,method", [
+    (None, "ATD123;/ATD456;", "CreateCall"), (RINGING, "ATA/AT+CHUP", "Accept"),
+    (ACTIVE, "AT+VTS=1/AT+VTS=2", "SendDtmf")], ids=["dial twice", "answer and hang up", "two tones"])
+def test_a_second_command_while_one_is_open(disconnect, tmp_path, call, packet, method):
+    """It is refused; the first one's reply still finds its command. Both are forgotten with the unit."""
+    known = f"calls={int(call is not None)}"
+    replies, asked = unit(disconnect, tmp_path, call, known, "connect", packet, "run=600")
+    assert replies[-2:] == ["ERROR", "OK"]
+    assert asked == [method]
+    replies, _ = unit(disconnect, tmp_path, call, known, "connect", packet, "drop", "run=600")
+    assert replies[-1] == ""

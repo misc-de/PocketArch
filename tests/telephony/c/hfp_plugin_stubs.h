@@ -1,10 +1,12 @@
 /* The parts of PipeWire's bluez5 plugin around backend-native.c, stubbed for the harnesses that
- * include it (hfp_bvra_harness.c, hfp_dummy_call_harness.c), and what they print: the replies
- * the gateway wrote to the headset. Included after backend-native.c. */
+ * include it (hfp_bvra_harness.c, hfp_dummy_call_harness.c, hfp_disconnect_harness.c), and what
+ * they print: the replies the gateway wrote to the headset. Included after backend-native.c. With
+ * HFP_REAL_MODEMMANAGER the plugin's own modemmanager.c is linked in. */
 
 #include <stdio.h>
 #include <sys/socket.h>
 
+#ifndef HFP_REAL_MODEMMANAGER
 /* ----- the ModemManager proxy: a modem or none, nothing to do with calls ----- */
 
 static bool modem_present;
@@ -22,9 +24,11 @@ bool mm_do_call(void *modemmanager, const char *number, void *user_data, enum cm
 { *error = CMEE_AG_FAILURE; return false; }
 bool mm_send_dtmf(void *modemmanager, const char *dtmf, void *user_data, enum cmee_error *error)
 { *error = CMEE_AG_FAILURE; return false; }
+void mm_forget_user_data(void *modemmanager, void *user_data) {}
 const char *mm_get_incoming_call_number(void *modemmanager) { return NULL; }
 static struct spa_list no_calls = SPA_LIST_INIT(&no_calls);
 struct spa_list *mm_get_calls(void *modemmanager) { return &no_calls; }
+#endif
 
 /* ----- the rest of the plugin ----- */
 

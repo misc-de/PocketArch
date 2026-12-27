@@ -36,6 +36,7 @@ import pwd
 import re
 import subprocess
 import time
+from stat import S_ISREG
 
 # Session parts that cannot restart in place: without them the session ends, or apps lose
 # their connection for good (session bus, keyring with the unlocked secrets, accessibility bus)
@@ -44,9 +45,13 @@ SESSION_CORE = re.compile(r"^(init\.scope|dbus-broker\.service|dbus\.service|gno
                           r"dbus-:[^-]+-org\.freedesktop\.secrets@.*)$")
 # Files that only take effect at boot; plinius-kernel keeps its kernels and modules under
 # /usr/lib/plinius, pocketarch-crypt-ramdisk the password prompt of the Halium ramdisk under
-# /usr/lib/plinius-crypt/ramdisk
+# /usr/lib/plinius-crypt/ramdisk. An AppArmor profile as well: the bus keeps the label a program had
+# when it connected, so the keyboard and the assistant button, which services know by it
+# (doc/confinement.md#labels), would be refused until they connect again, and nothing in their own
+# packages changed. Android's profile is no such label; its container takes it at its next start
 BOOT_FILES = re.compile(r"^/(boot/|usr/lib/modules/|usr/lib/firmware/|usr/lib/initcpio/|"
-                        r"usr/lib/plinius/kernel/|usr/lib/plinius/modules/|usr/lib/plinius-crypt/ramdisk/)")
+                        r"usr/lib/plinius/kernel/|usr/lib/plinius/modules/|usr/lib/plinius-crypt/ramdisk/|"
+                        r"usr/share/plinius-apparmor/profiles/(?!plinius\.waydroid$))")
 # Set by halium-rebuild (pocketarch-crypt) while a new password prompt waits for its trial start
 RAMDISK_TRIAL = "/var/lib/plinius-crypt/halium/trial"
 # Interpreters whose script is a command line argument (the script itself is not mapped)
@@ -56,6 +61,10 @@ APP_DIRS = ["/usr/share/applications", "/usr/local/share/applications",
 USER_APP_DIRS = [".local/share/applications", ".local/share/flatpak/exports/share/applications"]
 AUTOSTART_DIRS = ["/etc/xdg/autostart"]
 USER_AUTOSTART_DIRS = [".config/autostart"]
+# Largest file read from what apps control; real ones have a few KB, desktop files with all
+# their translations some 30
+FLATPAK_INFO_MAX = 64 * 1024
+DESKTOP_MAX = 1024 * 1024
 
 
 def read(path, mode="r"):
@@ -64,6 +73,26 @@ def read(path, mode="r"):
             return f.read()
     except OSError:
         return None
+
+
+def read_untrusted(path, limit, follow=False):
+    """The text of a file that another user chooses, or None. Only a regular file of at most
+    limit bytes: opening a pipe would wait for its other end, reading a device never ends. A link
+    as the last part of the path is only taken with follow."""
+    fd = None
+    try:
+        # O_PATH finds out what it is without opening it; what is read is that very file
+        fd = os.open(path, os.O_PATH | os.O_CLOEXEC | (0 if follow else os.O_NOFOLLOW))
+        if not S_ISREG(os.fstat(fd).st_mode):
+            return None
+        with open(f"/proc/self/fd/{fd}", "rb") as f:
+            data = f.read(limit + 1)
+    except OSError:
+        return None
+    finally:
+        if fd is not None:
+            os.close(fd)
+    return None if len(data) > limit else data.decode("utf-8", "replace")
 
 
 def unescape(name):
@@ -75,10 +104,14 @@ def desktop_entry(path):
     """The [Desktop Entry] group of a desktop file, or None."""
     parser = configparser.ConfigParser(interpolation=None, strict=False)
     parser.optionxform = str
+    # Flatpak's exported desktop files are links
+    text = read_untrusted(path, DESKTOP_MAX, follow=True)
+    if text is None:
+        return None
     try:
-        parser.read(path, encoding="utf-8")
+        parser.read_string(text)
         return parser["Desktop Entry"]
-    except (configparser.Error, KeyError, UnicodeDecodeError):
+    except (configparser.Error, KeyError):
         return None
 
 
@@ -136,7 +169,8 @@ def start_time(pid, btime):
 def flatpak_stale(pid):
     """A Flatpak app whose app or runtime was updated while it ran: the deployment it started
     from is no longer the active one."""
-    info = read(f"/proc/{pid}/root/.flatpak-info")
+    # The process may have a root of its own making (user namespace)
+    info = read_untrusted(f"/proc/{pid}/root/.flatpak-info", FLATPAK_INFO_MAX)
     if not info:
         return None
     parser = configparser.ConfigParser(interpolation=None, strict=False)

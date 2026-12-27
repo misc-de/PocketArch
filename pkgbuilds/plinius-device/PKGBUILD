@@ -2,7 +2,7 @@
 
 pkgname=plinius-device
 pkgver=0.5
-pkgrel=131
+pkgrel=132
 pkgdesc="Device configuration for Volla Phone Plinius (ansuz): binder, Android container, vendor nodes, boot chain check"
 arch=(any)
 license=(MIT)
@@ -37,6 +37,7 @@ source=(
 	halium-prop.halium
 	halium-hwcomposer.rc
 	halium-gralloc.rc
+	halium-atcid.rc
 	phoc.ini
 	60-plinius-render.conf
 	plinius-gpu.service
@@ -90,6 +91,7 @@ sha256sums=('c526c3b2a5936c082d8b9b18d52479961112ba821a4caac6d2948015a5dc2a29'
             '586625276a9bb28cc6e9d8b42ec944f376fba0f477c3760578ab66d3a086f4bb'
             'e733d925947ee350e658b27a7bd3d2f4a736e21e1d5061bb837269e44963ae27'
             '97a1a001b382c144dba199bd690dcd546866069f84b11cb72f3bef2947119fbe'
+            '11efe4724e14121f49434a316ce09ca58f24e00928346a6caafbe4b7d84987f6'
             '2dae13c9def0c8f033646e3723ee41991f7afe22ae2777da1d44d75c12a1a49e'
             '539d85c41c4fff1eddc7dd6392d7051066eede6bac66ec31486d3b8a55223919'
             'ae029955e5022897df62964297f7cc7e6795d5a4ee1321d8a86a3c2c5037f2fe'
@@ -115,7 +117,7 @@ sha256sums=('c526c3b2a5936c082d8b9b18d52479961112ba821a4caac6d2948015a5dc2a29'
             '0bbbb157da2f4cba17522e47aaaf90dfb5765429d312b26cd86e71df68ba0e7c'
             'acb10aa3f203ee61778c4bb8fee09f1a443c50afeaee377637d75548fb1f9eaa'
             'ff04bbd4f055bdd200a050ad3d83f25942f8f6450421849fc31057f337480575'
-            '41cd7b327854b4d067096b74702fc9f3228bc535ee375c8c84fe654139d3eb3b'
+            '1d492348150492f8704e1a911a193f20035d09d93114049d5cad56a2b680a487'
             'e20404242b8a587cddea679a764bb6622c14652c46cc9aabb7d6f61a29c21250'
             '076197961f5f37606741c415d9592fec480b5af5171e9c271d3917732ca9e35b'
             '3c6ef18ea03c5dc9d3b1ad8683204e9404a03740e2b1b88717817eab6a2eb72c'
@@ -151,6 +153,8 @@ package() {
 	install -Dm644 halium-livedisplay.rc "$o/vendor/etc/init/vendor.lineage.livedisplay-service.sysfs.rc"
 	install -Dm644 halium-hwcomposer.rc "$o/vendor/etc/init/android.hardware.graphics.composer@3.2-service.rc"
 	install -Dm644 halium-gralloc.rc "$o/vendor/etc/init/android.hardware.graphics.allocator-V2-service-mediatek.rc"
+	# MediaTek's AT daemon: started by root alone, and out of reach for accounts and apps (see the file)
+	install -Dm644 halium-atcid.rc "$o/vendor/etc/init/atcid.rc"
 	install -Dm644 halium-prop.halium "$o/system/etc/prop.halium"
 	# android-off: services without a client on the Linux side, see halium-android-off.rc
 	local f
@@ -196,7 +200,7 @@ package() {
 	install -Dm644 71-plinius-vcodec.rules -t "$pkgdir/usr/lib/udev/rules.d"
 	# The camera's nodes for the HAL only, before 73-seat-late.rules (see the file)
 	install -Dm644 72-plinius-camera-no-uaccess.rules -t "$pkgdir/usr/lib/udev/rules.d"
-	# Touch, keys and pen not for every program of the session, two devices for its services
+	# Touch, keys and pen not for every program of the session, two devices to read for its services
 	install -Dm644 72-plinius-input-session.rules -t "$pkgdir/usr/lib/udev/rules.d"
 	# Audio HAL nodes from init.mt6878.rc (/dev/usip: speech parameters to the modem)
 	install -Dm644 71-plinius-audio.rules -t "$pkgdir/usr/lib/udev/rules.d"

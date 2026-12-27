@@ -74,8 +74,13 @@ if [[ -z ${PLINIUS_PKG_UNIT:-} ]]; then
 		*) usage ;;
 	esac
 	# Held until this invocation ends: two starts at the same moment cannot both pass the
-	# is-active check (the second one would empty the log of the first)
-	exec 8> /run/plinius-pkg.lock
+	# is-active check (the second one would empty the log of the first).
+	# Only root may open the file: whoever can read it can hold the lock, and with it keep off
+	# every update. Not /run/plinius-pkg.lock: on a phone that has not restarted since an older
+	# version made it, others may have it open.
+	umask 077
+	exec 8> /run/plinius-pkg-start.lock
+	umask 022
 	flock -n 8 || { echo "plinius-pkg: another software operation is still running" >&2; exit 9; }
 	if systemctl is-active -q "$UNIT"; then
 		echo "plinius-pkg: another software operation is still running" >&2
@@ -318,9 +323,20 @@ remote_disable() {
 	fi
 }
 
+# True if root runs pacman. Told by the program file and the real user, not by the name: any
+# program can be called pacman, also one that is root without its caller being it (su).
+pacman_running() {
+	local pid
+	while read -r pid; do
+		awk '$1 == "Uid:" && $2 == 0 { root = 1 } END { exit !root }' "$pid/status" 2>/dev/null && return 0
+	done < <(find /proc -mindepth 2 -maxdepth 2 -path '*/[0-9]*/exe' \
+		\( -lname /usr/bin/pacman -o -lname '/usr/bin/pacman (deleted)' \) -printf '%h\n' 2>/dev/null)
+	return 1
+}
+
 # Another pacman (e.g. in a terminal), or a lock left over by an interrupted operation
 check_lock() {
-	if pgrep -x pacman >/dev/null; then
+	if pacman_running; then
 		echo "plinius-pkg: pacman is already running" >&2
 		exit 9
 	fi
@@ -458,8 +474,9 @@ upgrade)
 	fi
 	[[ -n $changed || $code == 7 || $code == 13 ]] || exit 6
 	# What the update needs to take effect: nothing, apps, the user interface or a reboot.
-	# Without an answer the app offers a reboot.
-	if "$RESTART" check --packages "$RUN/packages.changed" --units-before "$RUN/units.before" \
+	# Without an answer the app offers a reboot. With a time limit: it looks into every process,
+	# also those of apps, and as long as it runs no other operation can start.
+	if timeout -k 5 120 "$RESTART" check --packages "$RUN/packages.changed" --units-before "$RUN/units.before" \
 		> "$RUN/restart.json.new"; then
 		mv -f "$RUN/restart.json.new" "$RUN/restart.json"
 	else

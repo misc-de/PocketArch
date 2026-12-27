@@ -16,8 +16,9 @@ so PrepareForSleep never comes. A phone only suspends with the display off, whic
 the active phase.
 
 - Display: com.nokia.mce on the system bus (plinius-mce). The always-on display counts as off.
-- Lock: org.gnome.ScreenSaver on the session bus (Phosh). While either service is missing, the
-  phone counts as not in use: a restart of the shell shows the lock screen anyway.
+- Lock: logind's LockedHint of the session in front on seat0, which Phosh sets with its lock screen
+  (its org.gnome.ScreenSaver only says whether the display is off). While Phosh or plinius-mce is
+  missing, the phone counts as not in use: a restart of the shell shows the lock screen anyway.
 
 A phase has to end in the file, or the page would count the time until the next start as use. That
 happens at SIGTERM. For a crash or a power cut, the file's modification time is renewed once a
@@ -55,6 +56,9 @@ MCE_SIGNAL_PATH = "/com/nokia/mce/signal"
 MCE_SIGNAL_IFACE = "com.nokia.mce.signal"
 SCREENSAVER = "org.gnome.ScreenSaver"
 SCREENSAVER_PATH = "/org/gnome/ScreenSaver"
+LOGIN = "org.freedesktop.login1"
+LOGIN_SEAT = "/org/freedesktop/login1/seat/seat0"
+PROPERTIES = "org.freedesktop.DBus.Properties"
 SETTINGS_SCHEMA = "org.gnome.desktop.screen-time-limits"
 SETTINGS_KEY = "history-enabled"
 BREAKS_SCHEMA = "org.gnome.desktop.break-reminders"
@@ -629,6 +633,7 @@ class ScreenTime:
     def __init__(self):
         self.history = History(HISTORY_FILE)
         self.display_on = False
+        self.shell = False  # Phosh is on the bus
         self.locked = True
         self.heartbeat = 0
         self.settings = Gio.Settings.new(SETTINGS_SCHEMA)
@@ -646,8 +651,8 @@ class ScreenTime:
         self.breaks = Breaks(desktop)
         self.system.signal_subscribe(MCE, MCE_SIGNAL_IFACE, "display_status_ind", MCE_SIGNAL_PATH,
                                      None, Gio.DBusSignalFlags.NONE, self.on_display)
-        self.session.signal_subscribe(SCREENSAVER, SCREENSAVER, "ActiveChanged", SCREENSAVER_PATH,
-                                      None, Gio.DBusSignalFlags.NONE, self.on_lock)
+        self.system.signal_subscribe(LOGIN, PROPERTIES, "PropertiesChanged", None,
+                                     f"{LOGIN}.Session", Gio.DBusSignalFlags.NONE, self.on_login)
         Gio.bus_watch_name_on_connection(self.system, MCE, Gio.BusNameWatcherFlags.NONE,
                                          self.mce_appeared, self.mce_vanished)
         Gio.bus_watch_name_on_connection(self.session, SCREENSAVER, Gio.BusNameWatcherFlags.NONE,
@@ -691,9 +696,29 @@ class ScreenTime:
         self.display_on = params[0] != "off"
         self.update()
 
-    def on_lock(self, _bus, _sender, _path, _iface, _signal, params):
-        self.locked = params[0]
+    def on_login(self, _bus, _sender, _path, _iface, _signal, params):
+        # Active: another session came to the front, e.g. on a text console
+        if {"LockedHint", "Active"} & set(params[1]):
+            self.update_lock()
+
+    def update_lock(self):
+        self.locked = not self.shell or self.session_locked()
         self.update()
+
+    def session_locked(self):
+        """Only this user's session in front and a clear no of logind count as unlocked."""
+        def prop(path, kind, name):
+            return self.system.call_sync(LOGIN, path, PROPERTIES, "Get",
+                                         GLib.Variant("(ss)", (f"{LOGIN}.{kind}", name)),
+                                         GLib.VariantType("(v)"), Gio.DBusCallFlags.NONE,
+                                         CALL_TIMEOUT_MS, None)[0]
+        try:
+            path = prop(LOGIN_SEAT, "Seat", "ActiveSession")[1]
+            return prop(path, "Session", "User")[0] != os.getuid() \
+                or prop(path, "Session", "LockedHint") is not False
+        except GLib.Error as e:
+            log("cannot read the lock state:", e.message)
+            return True
 
     def mce_appeared(self, bus, _name, _owner):
         try:
@@ -710,20 +735,13 @@ class ScreenTime:
         self.display_on = False
         self.update()
 
-    def screensaver_appeared(self, bus, _name, _owner):
-        try:
-            reply = bus.call_sync(SCREENSAVER, SCREENSAVER_PATH, SCREENSAVER, "GetActive",
-                                  None, GLib.VariantType("(b)"), Gio.DBusCallFlags.NONE,
-                                  CALL_TIMEOUT_MS, None)
-            self.locked = reply[0]
-        except GLib.Error as e:
-            log("cannot read the lock state:", e.message)
-            self.locked = True
-        self.update()
+    def screensaver_appeared(self, _bus, _name, _owner):
+        self.shell = True
+        self.update_lock()
 
     def screensaver_vanished(self, _bus, _name):
-        self.locked = True
-        self.update()
+        self.shell = False
+        self.update_lock()
 
     def stop(self):
         if self.enabled:

@@ -1,0 +1,157 @@
+From d0414ce7b738beff8b1ebc87338e01fe346e74f7 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 02:09:13 +0100
+Subject: [PATCH] keyboard: No run dialog and only the phone's own keys while
+ locked
+
+phoc hands subscribed shortcuts to the shell on the lock screen too, and
+the shell passed every one of them on. Alt+F2 on a keyboard plugged into
+the locked phone opened the "Run command" dialog above the lock screen,
+with the keyboard, and ran what was typed as the user. The overview, the
+message tray, screenshots and the shortcuts gnome-settings-daemon grabs
+for apps and custom commands were as open.
+
+While locked, a pressed shortcut is dropped unless its key is one of the
+phone's own: power, volume, brightness and media keys. The releases pass
+as before, so no key held while the phone locks stays pressed.
+
+The run dialog checks the lock itself as well, and an open one goes away
+when the phone locks.
+---
+ src/keyboard-events.c     | 50 +++++++++++++++++++++++++++++++++++++++
+ src/run-command-manager.c | 18 ++++++++++++--
+ 2 files changed, 66 insertions(+), 2 deletions(-)
+
+diff --git a/src/keyboard-events.c b/src/keyboard-events.c
+index a99e94ee..cdb55895 100644
+--- a/src/keyboard-events.c
++++ b/src/keyboard-events.c
+@@ -12,11 +12,16 @@
+ #include "wlr-screencopy-unstable-v1-client-protocol.h"
+ #include "phosh-private-client-protocol.h"
+ #include "phosh-wayland.h"
++#include "shell.h"
+ 
+ /**
+  * PhoshKeyboardEvents:
+  *
+  * Grabs and manages special keyboard events
++ *
++ * While the shell is locked only the keys of the phone itself (power, volume, brightness,
++ * media) are handed on, whoever grabbed the others: a keyboard plugged into the locked
++ * phone must not open or start anything above the lock screen.
+  */
+ 
+ enum {
+@@ -38,6 +43,45 @@ static void initable_iface_init (GInitableIface *iface);
+ G_DEFINE_TYPE_WITH_CODE (PhoshKeyboardEvents, phosh_keyboard_events, G_TYPE_SIMPLE_ACTION_GROUP,
+                          G_IMPLEMENT_INTERFACE(G_TYPE_INITABLE, initable_iface_init));
+ 
++/* Keys that work on the lock screen too, with any modifier: the ones gnome-settings-daemon,
++ * the screen saver (power button: blank, wake up, the power menu with the emergency call)
++ * and the brightness use, and the volume key that silences a ringing call */
++static const char *const locked_keys[] = {
++  "XF86PowerOff",
++  "XF86Sleep",
++  "XF86Suspend",
++  "XF86ScreenSaver",
++  "XF86AudioRaiseVolume",
++  "XF86AudioLowerVolume",
++  "XF86AudioMute",
++  "XF86AudioMicMute",
++  "XF86MonBrightnessUp",
++  "XF86MonBrightnessDown",
++  "XF86KbdBrightnessUp",
++  "XF86KbdBrightnessDown",
++  "XF86KbdLightOnOff",
++  "XF86AudioPlay",
++  "XF86AudioPause",
++  "XF86AudioStop",
++  "XF86AudioPrev",
++  "XF86AudioNext",
++  "XF86AudioRewind",
++  "XF86AudioForward",
++  "XF86AudioRepeat",
++  "XF86AudioRandomPlay",
++  NULL
++};
++
++
++static gboolean
++works_while_locked (const char *accelerator)
++{
++  const char *modifiers_end = strrchr (accelerator, '>');
++
++  return g_strv_contains (locked_keys, modifiers_end ? modifiers_end + 1 : accelerator);
++}
++
++
+ static void
+ handle_accelerator_activated_event (void *data,
+                                     struct phosh_private_keyboard_event *kbevent,
+@@ -51,6 +95,12 @@ handle_accelerator_activated_event (void *data,
+   action = g_hash_table_lookup (self->accelerators, GUINT_TO_POINTER (action_id));
+   g_return_if_fail (action);
+ 
++  /* Only the press: a key held while the phone locks still gets its release */
++  if (phosh_shell_get_locked (phosh_shell_get_default ()) && !works_while_locked (action)) {
++    g_debug ("Locked, ignoring accelerator %d: %s", action_id, action);
++    return;
++  }
++
+   g_debug ("Accelerator %d activated: %s", action_id, action);
+ 
+   g_return_if_fail (g_action_group_has_action (G_ACTION_GROUP (self), action));
+diff --git a/src/run-command-manager.c b/src/run-command-manager.c
+index 97f2e656..701bd0a4 100644
+--- a/src/run-command-manager.c
++++ b/src/run-command-manager.c
+@@ -22,7 +22,8 @@
+  * Handles the run-command-dialog
+  *
+  * The interface is responsible to handle the non-ui parts of a
+- * #PhoshRunCommandDialog.
++ * #PhoshRunCommandDialog. There is no dialog while the shell is locked: it would show above
++ * the lock screen and run commands as the user.
+  */
+ 
+ typedef struct _PhoshRunCommandManager {
+@@ -105,7 +106,7 @@ show_run_command_dialog (GSimpleAction *action, GVariant *param, gpointer data)
+   GtkWidget *dialog;
+   PhoshRunCommandManager *self = PHOSH_RUN_COMMAND_MANAGER (data);
+ 
+-  if (self->dialog)
++  if (self->dialog || phosh_shell_get_locked (phosh_shell_get_default ()))
+     return;
+   dialog = phosh_run_command_dialog_new ();
+   self->dialog = PHOSH_RUN_COMMAND_DIALOG (dialog);
+@@ -116,6 +117,14 @@ show_run_command_dialog (GSimpleAction *action, GVariant *param, gpointer data)
+                     NULL);
+ }
+ 
++static void
++on_shell_locked_changed (PhoshRunCommandManager *self, GParamSpec *pspec, PhoshShell *shell)
++{
++  /* At once, not faded out: nothing is drawn while the screen is off */
++  if (phosh_shell_get_locked (shell))
++    g_clear_pointer (&self->dialog, phosh_cp_widget_destroy);
++}
++
+ static void
+ add_keybindings (PhoshRunCommandManager *self)
+ {
+@@ -155,6 +164,11 @@ phosh_run_command_manager_constructed (GObject *object)
+                             "changed::" KEYBINDING_KEY_RUN_DIALOG,
+                             G_CALLBACK (on_keybindings_changed),
+                             self);
++  g_signal_connect_object (phosh_shell_get_default (),
++                           "notify::locked",
++                           G_CALLBACK (on_shell_locked_changed),
++                           self,
++                           G_CONNECT_SWAPPED);
+   add_keybindings (self);
+ }
+ 
+-- 
+2.56.1
+

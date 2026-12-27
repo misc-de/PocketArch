@@ -332,13 +332,31 @@ def test_extend(mod, share):
     assert share.remaining == 300
 
 
-def test_locking_stops_the_session(mod, share):
-    stops = []
+def test_locking_or_blanking_stops_the_session(mod, share):
+    stops, locked = [], []
     share.stop = lambda: stops.append(1)
-    mod.CardShare.on_lock_changed(share, None, None, None, None, None, (False,))
+    share.is_locked = lambda: bool(locked)
+
+    def login(**changed):
+        mod.CardShare.on_login_changed(share, None, None, None, None, None,
+                                       ("org.freedesktop.login1.Session", changed, []))
+    locked.append(1)
+    login(LockedHint=True)  # nothing runs
+    mod.CardShare.on_screen_off(share, None, None, None, None, None, (True,))
+    assert stops == []
     share.state = "sharing"
-    mod.CardShare.on_lock_changed(share, None, None, None, None, None, (True,))
+    login(IdleHint=True)
+    locked.clear()
+    login(LockedHint=False)
+    mod.CardShare.on_screen_off(share, None, None, None, None, None, (False,))
+    assert stops == []
+    locked.append(1)
+    login(LockedHint=True)
     assert stops == [1]
+    login(Active=False)  # a text console came to the front
+    assert stops == [1, 1]
+    mod.CardShare.on_screen_off(share, None, None, None, None, None, (True,))
+    assert stops == [1, 1, 1]
 
 
 def test_idle_exit_only_without_cards_to_import(mod, share):
@@ -799,7 +817,6 @@ def evolution(books, registries):
 
 
 DESKTOP_CALLS = {
-    ("/org/gnome/ScreenSaver", "GetActive"): (False,),
     ("/org/gnome/SessionManager", "Inhibit"): (77,),
     ("/org/gnome/SessionManager", "Uninhibit"): None,
     ("/org/sigxcpu/Feedback", "TriggerFeedback"): (1,),
@@ -809,7 +826,12 @@ DESKTOP_CALLS = {
     ("/org/bluez/obex", "UnregisterAgent"): None,
 }
 
+LOGIN_SEAT = "/org/freedesktop/login1/seat/seat0"
+LOGIN_SESSION = "/org/freedesktop/login1/session/_32"
 RADIOS = {
+    (LOGIN_SEAT, "Get", "ActiveSession"): (GLib.Variant("(so)", ("2", LOGIN_SESSION)),),
+    (LOGIN_SESSION, "Get", "User"): (GLib.Variant("(uo)", (os.getuid(), "/user")),),
+    (LOGIN_SESSION, "Get", "LockedHint"): (GLib.Variant("b", False),),
     ("/", "GetEnabled"): (False,),
     ("/", "SetEnabled"): None,
     ("/nfc0", "Set", "Powered"): None,
@@ -855,6 +877,8 @@ def test_service_takes_its_place_on_the_session_bus(mod, service):
     assert (path, iface) == ("/org/plinius/CardShare", "org.plinius.CardShare")
     assert sorted(s[2] for s in service.session.subscriptions.values()) == [
         "ActionInvoked", "ActiveChanged", "NotificationClosed"]
+    assert [s[1:3] for s in service.system.subscriptions.values()] == [
+        ("org.freedesktop.DBus.Properties", "PropertiesChanged")]
     assert service.settings.handlers == [("changed", service.on_settings_changed)]
     # Nothing to do: it exits after a while, and D-Bus starts it again
     (sid,) = service.glib.of_kind("seconds")
@@ -971,7 +995,8 @@ def test_receive_session_on_the_buses(mod, service):
     session.method_call("/org/plinius/CardShare", "Receive")
     assert service.state == "receiving" and service.channels == ["nfc", "bluetooth"]
     assert service.nfc_was_enabled is False and service.inhibit_cookie == 77
-    assert system.log[:3] == [
+    radios = [entry for entry in system.log if entry[0] != "org.freedesktop.login1"]
+    assert radios[:3] == [
         ("org.sailfishos.nfc.settings", "/", "GetEnabled", None),
         ("org.sailfishos.nfc.settings", "/", "SetEnabled", (True,)),
         ("org.neard", "/nfc0", "Set", ("org.neard.Adapter", "Powered", True))]
@@ -1011,8 +1036,11 @@ def test_receive_session_on_the_buses(mod, service):
     # Locking the phone ends it, and everything goes back
     tick = service.tick_id
     workdir = service.workdir
-    session.handler("ActiveChanged")(session, ":1.3", "/org/gnome/ScreenSaver",
-                                     "org.gnome.ScreenSaver", "ActiveChanged", (True,))
+    system.table[(LOGIN_SESSION, "Get", "LockedHint")] = (GLib.Variant("b", True),)
+    system.handler("PropertiesChanged")(
+        system, ":1.3", LOGIN_SESSION, "org.freedesktop.DBus.Properties", "PropertiesChanged",
+        GLib.Variant("(sa{sv}as)", ("org.freedesktop.login1.Session",
+                                    {"LockedHint": GLib.Variant("b", True)}, [])))
     assert service.state == "idle" and tick in service.glib.removed
     assert not os.path.exists(workdir) and service.tags_sub == 0
     assert system.log[-3:] == [
@@ -1025,9 +1053,23 @@ def test_receive_session_on_the_buses(mod, service):
     assert service.idle_id == 0
 
 
-def test_receive_session_when_nfc_and_the_lock_query_fail(mod, service, capsys):
+@pytest.mark.parametrize("key, answer", [
+    # The lock screen, lit: org.gnome.ScreenSaver.GetActive says no more than "the display is on"
+    ((LOGIN_SESSION, "Get", "LockedHint"), (GLib.Variant("b", True),)),
+    ((LOGIN_SESSION, "Get", "LockedHint"), GLib.Error("timeout")),
+    ((LOGIN_SEAT, "Get", "ActiveSession"), GLib.Error("no logind")),
+    ((LOGIN_SESSION, "Get", "User"), (GLib.Variant("(uo)", (os.getuid() + 1, "/user")),)),
+])
+def test_nothing_starts_on_a_phone_that_may_be_locked(mod, service, key, answer):
+    service.session.table[("/org/gnome/ScreenSaver", "GetActive")] = (False,)
+    service.system.table[key] = answer
+    with pytest.raises(mod.CardError, match="Unlock the phone first"):
+        service.start("receiving")
+    assert service.state == "idle" and service.workdir is None
+
+
+def test_receive_session_without_nfc(mod, service, capsys):
     service.system.table[("/", "GetEnabled")] = GLib.Error("nfcd not running")
-    service.session.table[("/org/gnome/ScreenSaver", "GetActive")] = GLib.Error("no phosh")
     service.system.table[("/org/bluez/hci0", "Get", "Discoverable")] = (GLib.Variant("b", True),)
     service.start("receiving")
     assert service.channels == ["bluetooth"] and service.error == "NFC is not available"

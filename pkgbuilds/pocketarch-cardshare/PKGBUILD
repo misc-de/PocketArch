@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-cardshare
 pkgver=0.1
-pkgrel=3
+pkgrel=4
 pkgdesc="Contact card for other phones over NFC (tag emulation), a QR code and Bluetooth, behind the quick setting My Card"
 arch=(any)
 license=(MIT)
@@ -20,7 +20,7 @@ source=(plinius-cardshare.py
 	org.plinius.cardshare.gschema.xml
 	"${_langs[@]/%/.po}"
 	LICENSE)
-sha256sums=('e43ac2d310a7a2c3bf4ab8254e35ecdfbfa01fabf637a87d1e6a9aa2553043e2'
+sha256sums=('589b32559c0f0603d0c84c38625aeaa5adc10d822dfa0f4c44e73a2a38d880f0'
 	'b1da956f26f6da7d31cd35d28209b2a6b8985af2cdc83584d8bcbaa6d8e8911d'
 	'6655c342abf36e9de7324d7246910b11eb9697b7cd3e20c2e3605d545e13381a'
 	'12da0d57a0688a024b4f9e690663f86c064cb88bde0b6c01d38f77221f836a67'

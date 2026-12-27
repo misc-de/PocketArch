@@ -1,0 +1,176 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 12:00:00 +0100
+Subject: [PATCH] bluez5: modemmanager: forget a hands-free unit that
+ disconnects
+
+ATA, ATD, AT+CHUP and AT+VTS are answered when ModemManager replies, with
+the struct rfcomm of the hands-free unit as user data. When the link
+dropped before that, rfcomm_free() freed it, and the reply, or the call
+going away, wrote the answer through freed memory. A dial can take
+seconds, and ofono2mm returns from Hangup only once the call has ended.
+
+rfcomm_free() now tells the ModemManager proxy, which drops the replies
+that nobody waits for any more; ModemManager still does what it was asked.
+
+For that every reply must be known: a second command for the same call, or
+a second dial, while one waits for its reply took its place, and the
+first reply then ended the process at spa_assert(). It gets an error
+("operation not allowed"): a hands-free unit sends the next command only
+after the answer to the last one.
+---
+ spa/plugins/bluez5/backend-native.c |  4 +++
+ spa/plugins/bluez5/modemmanager.c   | 45 +++++++++++++++++++++++++++++
+ spa/plugins/bluez5/modemmanager.h   |  5 ++++
+ 3 files changed, 54 insertions(+)
+
+diff --git a/spa/plugins/bluez5/backend-native.c b/spa/plugins/bluez5/backend-native.c
+index 086dd6570..777ad01ba 100644
+--- a/spa/plugins/bluez5/backend-native.c
++++ b/spa/plugins/bluez5/backend-native.c
+@@ -456,6 +456,10 @@ static void rfcomm_free(struct rfcomm *rfcomm)
+ 	struct updated_call *updated_call;
+ 	struct rfcomm_cmd *cmd;
+ 
++	/* ModemManager may still have to answer an ATA, ATD, AT+CHUP or AT+VTS */
++	if (rfcomm->backend->modemmanager)
++		mm_forget_user_data(rfcomm->backend->modemmanager, rfcomm);
++
+ 	spa_list_consume(updated_call, &rfcomm->updated_call_list, link) {
+ 		spa_list_remove(&updated_call->link);
+ 		free(updated_call);
+diff --git a/spa/plugins/bluez5/modemmanager.c b/spa/plugins/bluez5/modemmanager.c
+index ab221845d..6ca74debc 100644
+--- a/spa/plugins/bluez5/modemmanager.c
++++ b/spa/plugins/bluez5/modemmanager.c
+@@ -31,6 +31,8 @@ struct impl {
+ 	bool filters_added;
+ 	DBusPendingCall *pending;
+ 	DBusPendingCall *voice_pending;
++	/* The AT command waiting for voice_pending */
++	void *voice_user_data;
+ 
+ 	const struct mm_ops *ops;
+ 	void *user_data;
+@@ -538,6 +540,7 @@ static void mm_clean_voice(struct impl *this)
+ 		call_free(call);
+ 
+ 	cancel_and_unref(&this->voice_pending);
++	this->voice_user_data = NULL;
+ 
+ 	if (this->ops->set_call_setup)
+ 		this->ops->set_call_setup(CIND_CALLSETUP_NONE, this->user_data);
+@@ -906,6 +909,7 @@ static void mm_get_call_create_reply(DBusPendingCall *pending, void *data)
+ 	free(data);
+ 
+ 	spa_assert(this->voice_pending == pending);
++	this->voice_user_data = NULL;
+ 	spa_autoptr(DBusMessage) r = steal_reply_and_unref(&this->voice_pending);
+ 	if (r == NULL)
+ 		return;
+@@ -926,6 +930,38 @@ finish:
+ 	this->ops->send_cmd_result(false, CMEE_AG_FAILURE, user_data);
+ }
+ 
++/* A call, or the modem for a new one, waits for one reply at a time: a second command would
++ * take the place of the first, whose reply then found neither its call nor its command. */
++static bool mm_is_busy(struct impl *this, DBusPendingCall *pending, enum cmee_error *error)
++{
++	if (!pending)
++		return false;
++
++	spa_log_debug(this->log, "Still waiting for ModemManager");
++	if (error)
++		*error = CMEE_OPERATION_NOT_ALLOWED;
++	return true;
++}
++
++/* The one who sent the AT commands goes away: nobody waits for their answers any more. What
++ * they asked of ModemManager still happens, only its reply is dropped. */
++void mm_forget_user_data(void *modemmanager, void *user_data)
++{
++	struct impl *this = modemmanager;
++	struct call *call;
++
++	spa_list_for_each(call, &this->call_list, link) {
++		if (call->cmd_user_data == user_data) {
++			cancel_and_unref(&call->pending);
++			call->cmd_user_data = NULL;
++		}
++	}
++	if (this->voice_user_data == user_data) {
++		cancel_and_unref(&this->voice_pending);
++		this->voice_user_data = NULL;
++	}
++}
++
+ bool mm_answer_call(void *modemmanager, void *user_data, enum cmee_error *error)
+ {
+ 	struct impl *this = modemmanager;
+@@ -946,6 +982,8 @@ bool mm_answer_call(void *modemmanager, void *user_data, enum cmee_error *error)
+ 			*error = CMEE_OPERATION_NOT_ALLOWED;
+ 		return false;
+ 	}
++	if (mm_is_busy(this, call_object->pending, error))
++		return false;
+ 
+ 	data = malloc(sizeof(struct dbus_cmd_data));
+ 	if (!data) {
+@@ -1007,6 +1045,8 @@ bool mm_hangup_call(void *modemmanager, void *user_data, enum cmee_error *error)
+ 			*error = CMEE_OPERATION_NOT_ALLOWED;
+ 		return false;
+ 	}
++	if (mm_is_busy(this, call_object->pending, error))
++		return false;
+ 
+ 	data = malloc(sizeof(struct dbus_cmd_data));
+ 	if (!data) {
+@@ -1078,6 +1118,8 @@ bool mm_do_call(void *modemmanager, const char* number, void *user_data, enum cm
+ 			return false;
+ 		}
+ 	}
++	if (mm_is_busy(this, this->voice_pending, error))
++		return false;
+ 
+ 	data = malloc(sizeof(struct dbus_cmd_data));
+ 	if (!data) {
+@@ -1106,6 +1148,7 @@ bool mm_do_call(void *modemmanager, const char* number, void *user_data, enum cm
+ 			*error = CMEE_AG_FAILURE;
+ 		return false;
+ 	}
++	this->voice_user_data = user_data;
+ 
+ 	return spa_steal_ptr(data), true;
+ }
+@@ -1141,6 +1184,8 @@ bool mm_send_dtmf(void *modemmanager, const char *dtmf, void *user_data, enum cm
+ 			*error = CMEE_INVALID_CHARACTERS_TEXT_STRING;
+ 		return false;
+ 	}
++	if (mm_is_busy(this, call_object->pending, error))
++		return false;
+ 
+ 	data = malloc(sizeof(struct dbus_cmd_data));
+ 	if (!data) {
+diff --git a/spa/plugins/bluez5/modemmanager.h b/spa/plugins/bluez5/modemmanager.h
+index a4a8718cd..c37c08168 100644
+--- a/spa/plugins/bluez5/modemmanager.h
++++ b/spa/plugins/bluez5/modemmanager.h
+@@ -79,6 +79,7 @@ bool mm_answer_call(void *modemmanager, void *user_data, enum cmee_error *error)
+ bool mm_hangup_call(void *modemmanager, void *user_data, enum cmee_error *error);
+ bool mm_do_call(void *modemmanager, const char* number, void *user_data, enum cmee_error *error);
+ bool mm_send_dtmf(void *modemmanager, const char *dtmf, void *user_data, enum cmee_error *error);
++void mm_forget_user_data(void *modemmanager, void *user_data);
+ const char *mm_get_incoming_call_number(void *modemmanager);
+ struct spa_list *mm_get_calls(void *modemmanager);
+ #else
+@@ -130,6 +131,10 @@ static inline bool mm_send_dtmf(void *modemmanager, const char *dtmf, void *user
+ 	return false;
+ }
+ 
++static inline void mm_forget_user_data(void *modemmanager, void *user_data)
++{
++}
++
+ static inline const char *mm_get_incoming_call_number(void *modemmanager)
+ {
+ 	return NULL;

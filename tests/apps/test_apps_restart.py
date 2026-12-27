@@ -6,6 +6,8 @@
 
 import json
 import os
+import resource
+import signal
 import subprocess
 import sys
 import time
@@ -113,6 +115,7 @@ def proc(mod, monkeypatch, tmp_path):
                 return None
         return None
     monkeypatch.setattr(mod, "read", read)
+    monkeypatch.setattr(mod, "read_untrusted", lambda path, limit, follow=False: read(path))
     monkeypatch.setattr(mod, "read_link", lambda path: links.get(path))
     return files, links
 
@@ -306,6 +309,23 @@ def test_check_trials_and_boot_files_need_a_reboot(mod, system, tmp_path, monkey
     assert mod.check(str(changed))["level"] == "none"
 
 
+def test_check_a_new_label_needs_a_reboot(mod, system, tmp_path, monkeypatch):
+    # The keyboard and the assistant button are on the bus with their old label (or none), and the services
+    # that know them by it refuse them; no file of theirs changed
+    changed = tmp_path / "packages"
+    profiles = "/usr/share/plinius-apparmor/profiles/"
+    out = {"pocketarch-apparmor": f"/usr/share/plinius-apparmor/expected\n{profiles}\n{profiles}plinius.stevia\n",
+           "pocketarch-waydroid": f"{profiles}\n{profiles}plinius.waydroid\n"}
+    monkeypatch.setattr(mod.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(
+        cmd, 0, "".join(out[n] for n in cmd[2:]), ""))
+    changed.write_text("pocketarch-apparmor\n")
+    result = mod.check(str(changed))
+    assert (result["level"], result["reboot"]) == ("reboot", [f"boot file updated: {profiles}plinius.stevia"])
+    # Android's container knows nobody by its label
+    changed.write_text("pocketarch-waydroid\n")
+    assert mod.check(str(changed))["level"] == "none"
+
+
 def test_check_changed_unit_files(mod, system, tmp_path, monkeypatch):
     s, u = tmp_path / "sys", tmp_path / "usr"
     s.mkdir()
@@ -420,6 +440,89 @@ def test_read_and_read_link(mod, tmp_path):
     (tmp_path / "exe").symlink_to("/usr/bin/phosh (deleted)")
     assert mod.read_link(str(tmp_path / "exe")) == "/usr/bin/phosh (deleted)"
     assert mod.read_link(str(tmp_path / "f")) is None  # not a link
+
+
+def in_time(seconds, function, *args):
+    """What the function returns; fails instead of hanging"""
+    def late(_signum, _frame):
+        raise AssertionError(f"still waiting after {seconds} s")
+    before = signal.signal(signal.SIGALRM, late)
+    signal.alarm(seconds)
+    try:
+        return function(*args)
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, before)
+
+
+def test_read_untrusted(mod, tmp_path):
+    f = tmp_path / "f"
+    f.write_bytes("Gerät \xff".encode() + b"\xff")
+    assert mod.read_untrusted(str(f), 64) == "Gerät \xff\ufffd"
+    assert mod.read_untrusted(str(f), 10) == "Gerät \xff\ufffd"  # as large as allowed
+    assert mod.read_untrusted(str(f), 9) is None
+    assert mod.read_untrusted(str(tmp_path / "missing"), 64) is None
+    assert mod.read_untrusted(str(tmp_path), 64) is None
+    (tmp_path / "link").symlink_to("f")
+    assert mod.read_untrusted(str(tmp_path / "link"), 64) is None
+    assert mod.read_untrusted(str(tmp_path / "link"), 64, follow=True) == "Gerät \xff\ufffd"
+    os.mkfifo(tmp_path / "pipe")
+    assert in_time(5, mod.read_untrusted, str(tmp_path / "pipe"), 64) is None
+    (tmp_path / "endless").symlink_to("/dev/zero")
+    assert mod.read_untrusted(str(tmp_path / "endless"), 64) is None
+    assert mod.read_untrusted(str(tmp_path / "endless"), 64, follow=True) is None
+
+
+@pytest.mark.parametrize("trap", ["pipe", "endless", "huge"])
+def test_a_process_with_a_root_of_its_own_cannot_hold_up_the_check(mod, tmp_path, trap):
+    """A process in its own user namespace decides what /proc/PID/root/.flatpak-info is"""
+    info = tmp_path / "root" / ".flatpak-info"
+    info.parent.mkdir()
+    if trap == "pipe":
+        os.mkfifo(info)
+    elif trap == "endless":
+        # Resolved for the reader, outside
+        info.symlink_to("/dev/zero")
+    else:
+        with open(info, "wb") as f:
+            f.truncate(1 << 40)
+    p = subprocess.Popen(
+        ["unshare", "--user", "--map-root-user", sys.executable, "-I", "-c",
+         "import os, sys, time; os.chroot(sys.argv[1]); os.chdir('/'); print('in', flush=True); time.sleep(60)",
+         str(info.parent)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    limits = resource.getrlimit(resource.RLIMIT_AS)
+    try:
+        if p.stdout.readline() != "in\n":
+            pytest.skip("no user namespaces: " + p.stderr.read()[-200:])
+        # An endless read ends with a MemoryError here instead of taking the host's memory
+        resource.setrlimit(resource.RLIMIT_AS, (4 << 30, limits[1]))
+        assert in_time(5, mod.flatpak_stale, p.pid) is None
+    finally:
+        resource.setrlimit(resource.RLIMIT_AS, limits)
+        p.kill()
+        p.communicate()
+
+
+@pytest.mark.parametrize("trap", ["pipe", "endless", "huge"])
+def test_a_desktop_file_cannot_hold_up_the_check(mod, desktop_dirs, tmp_path, trap):
+    apps, _autostart = desktop_dirs
+    path = apps / "org.a.desktop"
+    if trap == "pipe":
+        os.mkfifo(path)
+    elif trap == "endless":
+        path.symlink_to("/dev/zero")
+    else:
+        with open(path, "wb") as f:
+            f.write(b"[Desktop Entry]\nName=A\n" + b"#" * (2 << 20))
+    assert in_time(5, mod.desktop_entry, str(path)) is None
+    assert mod.find_desktop("org.a", UID) is None
+
+
+def test_exported_desktop_files_of_flatpak_are_links(mod, desktop_dirs, tmp_path):
+    apps, _autostart = desktop_dirs
+    (tmp_path / "deployed.desktop").write_text("[Desktop Entry]\nName=A\n")
+    (apps / "org.a.desktop").symlink_to("../deployed.desktop")
+    assert mod.find_desktop("org.a", UID) == str(apps / "org.a.desktop")
 
 
 def test_boot_and_start_time(mod, proc):

@@ -3,7 +3,7 @@
 
 pkgname=pocketarch-phosh
 pkgver=0.59.0
-pkgrel=104
+pkgrel=105
 pkgdesc="Phosh mobile shell with a restart button, NFC, cast and USB switches and settings for the notch, the app overview and the calendar week"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # Debug symbols in a -debug package (ALARM's makepkg.conf has !debug): perf names Phosh's functions
@@ -246,6 +246,7 @@ source=(
 	0179-top-panel-Each-SIM-card-with-its-signal-icon.patch
 	0180-backlight-A-change-read-back-doesn-t-undo-the-level-being-set.patch
 	0182-glance-The-always-on-display-for-a-moment-where-the-panel-can-t-doze.patch
+	0183-keyboard-No-run-dialog-and-only-the-phone-s-own-keys.patch
 	phoc-ini-merge
 )
 sha256sums=('SKIP'
@@ -434,6 +435,7 @@ sha256sums=('SKIP'
 	'00634ded95689f49cd7c0fbdd3bf673fa42c566e32295da32641e0a97c54abd1'
 	'aebc0e33462e584120492406974be5fd2971b82c1b6de2283787278b16c9a461'
 	'2e712b6f499528292f8803eb8ca3274477518178ca5cfb925ba02daef9071a0e'
+	'8c5e8edad189f42befd9dda293851ca7bbf5504b9270e8cb22d8080b2d956e9e'
 	'f4ee3592e25f6a41fe0f3042097a060c54a09070dd3f6b55edc1905870af3be6')
 
 prepare() {
@@ -906,6 +908,9 @@ prepare() {
 	# seconds when the phone is picked up (plinius-wake 0.8) and with a notification, unless the
 	# proximity sensor is covered (pocketarch-phoc 0069: the power mode "glance")
 	patch -d phosh -Np1 -i "$srcdir/0182-glance-The-always-on-display-for-a-moment-where-the-panel-can-t-doze.patch"
+	# Lock screen: a keyboard plugged into the locked phone opens and starts nothing (Alt+F2, the
+	# overview, shortcuts of apps); only power, volume, brightness and media keys work there
+	patch -d phosh -Np1 -i "$srcdir/0183-keyboard-No-run-dialog-and-only-the-phone-s-own-keys.patch"
 	# German: "WiFi" instead of "WLAN" in Phosh's own translation (msgstr lines only)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' phosh/po/de.po
 }

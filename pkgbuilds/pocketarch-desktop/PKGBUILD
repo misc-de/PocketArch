@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-desktop
 pkgver=0.1
-pkgrel=38
+pkgrel=39
 pkgdesc="A desktop on a monitor at the phone's port, on another computer's screen over VNC or on a TV, in the phone's own session: Phosh stays on the phone"
 arch=(any)
 license=(MIT)
@@ -96,8 +96,8 @@ sha256sums=('eab8490546efb3eb6292fd53d173625804875637091a13210c068c42559e25b6'
             '240bbf15c5e61856924d381a933c3af9863ecc3abd5178e245db55499283cc56'
             '8392839d0aaace5ca82c2d6b71f26dbdd7318096ce5fc870148fd6eed2adf3fb'
             '017fd376a229af469e731f2cbb80db1e461f3bf404a19ea2b67996a731c8c599'
-            '5eb06b088fc8b2a9f39ee6c674037214c1016440c90f5d910bfd38426b5117a2'
-            'e51b4fffa07b43e129220c845c6c216abfdeed96965bab049f79ed2a8a6d10fa'
+            '1cbb47ffdf201c2dc87bb02c4a125eb69927df5b293e320dfd2285aa7e8a3299'
+            '8149b7d1467295b62593b735cbb0bb20bcce1818748fac62120048760707621e'
             '5124a7ee6fb7682c0e9c0aad923aec672c091a2d24b6b689d3aee8f8007d870e'
             '0bf37aa4512b2ceeede3541f20f3e7acc7452e7080e0f5a72e506a0f55cfb48d'
             '5869f61b5d14f4382dd0a20e383281998786221eae0b23b8af15a030e06ebc78'

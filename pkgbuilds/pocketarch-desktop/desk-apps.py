@@ -300,7 +300,7 @@ class Resident:
 
     def __init__(self, monitor):
         self.monitor = monitor
-        self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        self.bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
         self.menu = Menu(close=self.hide)
         # The cards' buttons close the menu here instead of ending the process
         common.CLOSE = self.hide

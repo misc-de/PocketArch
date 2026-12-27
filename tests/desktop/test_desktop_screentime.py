@@ -229,6 +229,11 @@ def service(mod, history, clock, monkeypatch):
     s.history = history
     s.display_on = False
     s.locked = True
+    s.shell = True
+    s.system = fakes.Logind()
+    s.system.signal_subscribe("org.freedesktop.login1", "org.freedesktop.DBus.Properties",
+                              "PropertiesChanged", None, "org.freedesktop.login1.Session", 0,
+                              s.on_login)
     s.heartbeat = 0
     s.enabled = True
     s.glib = glib
@@ -253,7 +258,8 @@ class Follower:
 def test_in_use_only_with_the_display_on_and_unlocked(mod, service, clock):
     service.on_display(None, None, None, None, None, ("on",))
     assert service.history.state() == mod.INACTIVE
-    service.on_lock(None, None, None, None, None, (False,))
+    service.system.locked = False
+    service.system.change(LockedHint=False)
     assert service.history.state() == mod.ACTIVE
     (hb,) = service.glib.of_kind("seconds")
     assert service.glib.sources[hb][1] == mod.HEARTBEAT_SECS
@@ -268,13 +274,36 @@ def test_in_use_only_with_the_display_on_and_unlocked(mod, service, clock):
     assert service.glib.sources == {} and service.heartbeat == 0
 
 
+def test_a_lit_lock_screen_is_no_use(mod, service):
+    service.update_lock()
+    service.on_display(None, None, None, None, None, ("on",))
+    assert service.history.state() == mod.ACTIVE
+    service.system.locked = True
+    service.system.change(LockedHint=True)
+    assert service.display_on and service.history.state() == mod.INACTIVE
+    # Another property changed, not asked again
+    service.system.locked = False
+    service.system.change(IdleHint=False)
+    assert service.history.state() == mod.INACTIVE
+
+
+@pytest.mark.parametrize("state", fakes.LOCK_STATES)
+def test_the_lock_state_is_logind_s(mod, service, state):
+    args, locked = fakes.LOCK_STATES[state]
+    service.system = fakes.Logind(**args)
+    service.screensaver_appeared(None, None, None)
+    assert service.locked is locked
+
+
 def test_services_going_away_count_as_not_in_use(mod, service):
     service.display_on, service.locked = True, False
     service.update()
     service.screensaver_vanished(None, None)
     assert service.history.state() == mod.INACTIVE
-    service.locked = False
-    service.update()
+    service.system.change(LockedHint=False)  # Phosh is not there: not in use either way
+    assert service.history.state() == mod.INACTIVE
+    service.screensaver_appeared(None, None, None)
+    assert service.history.state() == mod.ACTIVE
     service.mce_vanished(None, None)
     assert service.history.state() == mod.INACTIVE
 
@@ -291,9 +320,10 @@ class Bus:
 
 def test_appearing_services_are_asked(mod, service):
     service.mce_appeared(Bus(("on",)), None, None)
-    service.screensaver_appeared(Bus((False,)), None, None)
+    service.screensaver_appeared(None, None, None)
     assert service.history.state() == mod.ACTIVE
-    service.screensaver_appeared(Bus(fakes.gerror("timeout")), None, None)
+    service.system.locked = fakes.gerror("timeout")
+    service.screensaver_appeared(None, None, None)
     assert service.locked is True and service.history.state() == mod.INACTIVE
     service.mce_appeared(Bus(fakes.gerror("timeout")), None, None)
     assert service.display_on is False
@@ -319,12 +349,14 @@ def test_switching_the_history_off_deletes_it(mod, service, clock):
     service.breaks.active.clear()
     # Off: nothing is recorded any more
     clock.t += 100
-    service.on_lock(None, None, None, None, None, (True,))
+    service.system.locked = True
+    service.system.change(LockedHint=True)
     assert not os.path.exists(service.history.path)
     assert service.breaks.active == [False]  # the breaks need no history
     service.settings.value = True
     service.on_setting(None, None)
-    service.on_lock(None, None, None, None, None, (False,))
+    service.system.locked = False
+    service.system.change(LockedHint=False)
     assert service.history.state() == mod.ACTIVE
 
 
@@ -411,18 +443,20 @@ class MainSettings:
         self.handlers.append((signal, handler))
 
 
-class MainBus:
+class MainBus(fakes.Logind):
     """A bus that records subscriptions and answers the state queries."""
 
     def __init__(self, replies):
+        super().__init__()
         self.replies = replies
-        self.subscriptions = []
 
     def signal_subscribe(self, sender, iface, member, path, arg0, flags, handler):
         self.subscriptions.append((sender, iface, member, path, handler))
         return len(self.subscriptions)
 
     def call_sync(self, name, path, iface, method, *rest):
+        if name == "org.freedesktop.login1":
+            return super().call_sync(name, path, iface, method, *rest)
         return self.replies[method]
 
 
@@ -433,7 +467,7 @@ def run_service(mod, tmp_path, monkeypatch, enabled, during_run):
     monkeypatch.setattr(time_module, "time", lambda: now.t)
     setup = types.SimpleNamespace(now=now, watches=[], signals={}, settings=MainSettings(enabled),
                                   system=MainBus({"get_display_status": ("on",)}),
-                                  session=MainBus({"GetActive": (False,)}), loops=[])
+                                  session=MainBus({}), loops=[])
 
     class Loop:
         def __init__(self):
@@ -464,9 +498,10 @@ def run_service(mod, tmp_path, monkeypatch, enabled, during_run):
 def test_program_records_a_phase_until_sigterm(mod, tmp_path, monkeypatch):
     def during_run(setup):
         assert setup.settings.handlers[0][0] == "changed"
-        assert [s[2] for s in setup.system.subscriptions] == ["display_status_ind"]
+        assert [s[2] for s in setup.system.subscriptions] == [
+            "display_status_ind", "PropertiesChanged"]
         assert [s[2] for s in setup.session.subscriptions] == [
-            "ActionInvoked", "NotificationClosed", "ActiveChanged"]
+            "ActionInvoked", "NotificationClosed"]
         assert [w[1] for w in setup.watches] == ["com.nokia.mce", "org.gnome.ScreenSaver",
                                                  "mobi.phosh.Phoc.Grayscale"]
         assert set(setup.signals) == {signal_module.SIGTERM, signal_module.SIGINT,

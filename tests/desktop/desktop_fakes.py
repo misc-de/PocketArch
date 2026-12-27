@@ -5,6 +5,7 @@
 # replaced by permissive stand-ins while a program is imported; GLib, Gio, Pango, Graphene and
 # cairo stay real. Nothing here opens a window or talks to a bus.
 
+import os
 import sys
 import types
 
@@ -167,3 +168,57 @@ def recorder():
 
 def as_module(**attrs):
     return types.SimpleNamespace(**attrs)
+
+
+class Logind:
+    """The system bus as far as the lock state goes: the session in front on seat0, its user and
+    its LockedHint. locked: True, False, or an exception for a logind that does not answer."""
+
+    def __init__(self, locked=False, uid=None, path="/org/freedesktop/login1/session/_32"):
+        self.locked, self.uid, self.path = locked, os.getuid() if uid is None else uid, path
+        self.subscriptions = []
+
+    def call_sync(self, name, path, iface, method, params, reply, flags, timeout, cancel):
+        assert (name, iface, method) == ("org.freedesktop.login1",
+                                         "org.freedesktop.DBus.Properties", "Get")
+        if isinstance(self.locked, Exception):
+            raise self.locked
+        if path == "/":  # no session in front (a login prompt): logind has no such object
+            raise GLib.Error("Unknown object '/'")
+        value = {
+            ("/org/freedesktop/login1/seat/seat0", "org.freedesktop.login1.Seat",
+             "ActiveSession"): GLib.Variant("(so)", ("" if self.path == "/" else "2", self.path)),
+            (self.path, "org.freedesktop.login1.Session", "User"):
+                GLib.Variant("(uo)", (self.uid, "/org/freedesktop/login1/user/_1")),
+            (self.path, "org.freedesktop.login1.Session", "LockedHint"):
+                GLib.Variant("b", self.locked),
+        }[(path, *params.unpack())]
+        return GLib.Variant("(v)", (value,))
+
+    def signal_subscribe(self, *args):
+        self.subscriptions.append(args)
+        return len(self.subscriptions)
+
+    def change(self, **properties):
+        """logind's PropertiesChanged of a session, to everyone who subscribed to it."""
+        params = GLib.Variant("(sa{sv}as)", (
+            "org.freedesktop.login1.Session",
+            {k: GLib.Variant("b", v) for k, v in properties.items()}, []))
+        for sender, iface, member, path, arg0, _flags, handler in self.subscriptions:
+            if member != "PropertiesChanged":
+                continue
+            assert (sender, iface, arg0) == (
+                "org.freedesktop.login1", "org.freedesktop.DBus.Properties",
+                "org.freedesktop.login1.Session") and path in (None, self.path)
+            handler(self, ":1.2", self.path, iface, member, params)
+
+
+# How the phone can look to a program that asks whether it is locked: (Logind's arguments, locked).
+# GetActive of org.gnome.ScreenSaver says "not active" in every one of them: the display is on.
+LOCK_STATES = {
+    "unlocked": ({"locked": False}, False),
+    "lock screen lit": ({"locked": True}, True),
+    "logind silent": ({"locked": GLib.Error("timeout")}, True),
+    "another user in front": ({"locked": False, "uid": os.getuid() + 1}, True),
+    "login prompt in front": ({"locked": False, "path": "/"}, True),
+}

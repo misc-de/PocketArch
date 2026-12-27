@@ -1,0 +1,22 @@
+# Halium overlay: MediaTek's AT daemon, which hands AT commands on to the RIL (an SMS, a call, any
+# setting of the modem). Only tools/modem-at.py uses it; root starts it with
+#   lxc-attach -n android -- /system/bin/setprop ctl.start atcid-daemon-u
+#
+# Changed from the vendor's file, as binder and its IAtcid are open to every program here:
+# - no "interface aidl vendor.mediatek.hardware.atci.IAtcid/default": with it the service manager
+#   starts the daemon for whoever asks for that name;
+# - "user radio" instead of system: while it runs, the kernel keeps accounts and apps away from it as
+#   from the radio HALs, which it knows by this id (plinius-kernel 0004,
+#   doc/confinement.md#the-modem-past-ofono). The daemon needs the RIL's socket rild-atci (root:radio
+#   0660) and its own; the groups are the vendor's;
+# - no start by a property (persist.vendor.service.atci.*).
+service atcid-daemon-u /vendor/bin/atcid
+    class main
+    socket adb_atci_socket stream 660 radio system
+    user radio
+    group radio system media bluetooth wifi
+    disabled
+    oneshot
+
+on property:sys.boot_completed=1
+    setprop vendor.mtk.atci.boot_completed 1

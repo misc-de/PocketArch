@@ -988,3 +988,16 @@ def test_usb_link_never_decides_whether_the_phone_is_online():
     assert net["Match"]["Name"] == "usb0"
     assert net["Link"]["RequiredForOnline"] == "no"
     assert net["Network"]["ConfigureWithoutCarrier"] == "yes"
+
+
+def test_usb_link_takes_nothing_from_the_computers_ipv6(phone):
+    """A Router Advertisement from the other end would lead all IPv6 traffic over the cable
+    (test_dhw_usb_ra.py sends one). The gateway's drop-in must not bring that back."""
+    import configparser
+    net = configparser.ConfigParser(interpolation=None, strict=False)
+    net.read_string((USB / "40-plinius-usb.network").read_text())
+    attached(phone, "call SetFunctions gateway")
+    net.read_string(phone.get(DROPIN))
+    assert net["DHCPServer"]["EmitRouter"] == "yes"
+    assert net["Network"]["IPv6AcceptRA"] == "no"
+    assert net["Network"]["LinkLocalAddressing"] == "no"

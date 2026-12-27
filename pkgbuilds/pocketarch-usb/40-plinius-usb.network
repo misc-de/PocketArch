@@ -13,6 +13,11 @@ RequiredForOnline=no
 Address=10.15.19.82/24
 DHCPServer=yes
 ConfigureWithoutCarrier=yes
+# IPv4 only. The computer or charging station at the other end is not trusted: one Router
+# Advertisement from it would give the phone an address and routes over the cable, and with
+# them all IPv6 traffic, past Wi-Fi, mobile data and a VPN.
+IPv6AcceptRA=no
+LinkLocalAddressing=no
 
 [DHCPServer]
 PoolOffset=100

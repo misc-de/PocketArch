@@ -39,6 +39,7 @@ AGENT_PATH = "/org/plinius/CardShare/ObexAgent"
 
 NFC_DAEMON = "org.sailfishos.nfc.daemon"
 NFC_SETTINGS = "org.sailfishos.nfc.settings"
+LOGIN = "org.freedesktop.login1"
 NFC_ADAPTER = "/nfc0"
 NFC_ADAPTER_IFACE = "org.sailfishos.nfc.Adapter"
 NFC_TAG_IFACE = "org.sailfishos.nfc.Tag"
@@ -218,10 +219,14 @@ class CardShare:
             "org.freedesktop.Notifications", "org.freedesktop.Notifications",
             "NotificationClosed", "/org/freedesktop/Notifications", None,
             Gio.DBusSignalFlags.NONE, self.on_notification_closed)
-        # Locking the phone stops what runs (phosh owns org.gnome.ScreenSaver)
+        # Locking the phone stops what runs, and so does the screen going off (phosh owns
+        # org.gnome.ScreenSaver, which says only the latter)
+        self.system.signal_subscribe(
+            LOGIN, "org.freedesktop.DBus.Properties", "PropertiesChanged", None, f"{LOGIN}.Session",
+            Gio.DBusSignalFlags.NONE, self.on_login_changed)
         self.screensaver_sub = self.session.signal_subscribe(
             "org.gnome.ScreenSaver", "org.gnome.ScreenSaver", "ActiveChanged",
-            "/org/gnome/ScreenSaver", None, Gio.DBusSignalFlags.NONE, self.on_lock_changed)
+            "/org/gnome/ScreenSaver", None, Gio.DBusSignalFlags.NONE, self.on_screen_off)
         self.settings.connect("changed", self.on_settings_changed)
         self.schedule_idle_exit()
 
@@ -453,11 +458,17 @@ class CardShare:
     # ----- Sessions -----
 
     def is_locked(self):
+        """logind's LockedHint of the session in front on seat0, which Phosh sets with its lock
+        screen. Only this user's session and a clear no count as unlocked."""
         try:
-            return self.call(self.session, "org.gnome.ScreenSaver", "/org/gnome/ScreenSaver",
-                             "org.gnome.ScreenSaver", "GetActive", None, "(b)")[0]
-        except GLib.Error:
-            return False
+            path = self.get_prop(self.system, LOGIN, "/org/freedesktop/login1/seat/seat0",
+                                 f"{LOGIN}.Seat", "ActiveSession")[1]
+            session = (self.system, LOGIN, path, f"{LOGIN}.Session")
+            return self.get_prop(*session, "User")[0] != os.getuid() \
+                or self.get_prop(*session, "LockedHint") is not False
+        except GLib.Error as e:
+            log(f"Lock state unknown, taken as locked: {e.message}")
+            return True
 
     def start(self, state):
         if self.is_locked():
@@ -555,7 +566,13 @@ class CardShare:
         self.changed("State", "Remaining", "Duration", "CardText", "Channels", "Error")
         self.schedule_idle_exit()
 
-    def on_lock_changed(self, conn, sender, path, iface, signal_name, params):
+    def on_login_changed(self, conn, sender, path, iface, signal_name, params):
+        # Active: another session came to the front, e.g. on a text console
+        if self.state != "idle" and {"LockedHint", "Active"} & set(params[1]) \
+                and self.is_locked():
+            self.stop()
+
+    def on_screen_off(self, conn, sender, path, iface, signal_name, params):
         if params[0] and self.state != "idle":
             self.stop()
 

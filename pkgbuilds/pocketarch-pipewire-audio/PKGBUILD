@@ -3,7 +3,7 @@
 pkgname=pocketarch-pipewire-audio
 pkgver=1.6.12
 _archrel=1
-pkgrel=12
+pkgrel=13
 epoch=1
 pkgdesc="Arch's pipewire-audio, with a Bluetooth plugin whose hands-free gateway knows the modem"
 arch=(aarch64)
@@ -20,8 +20,10 @@ license=(MIT)
 # patch 0003 (in-band ringing for headsets and headphones: no second ring tone of their own),
 # patch 0004 (voice recognition: a headset's long press starts the voice assistant),
 # patch 0005 (a failed modem, the empty slot of a dual-SIM phone, is never taken; the slot with
-# the SIM is once it is ready, seconds after the gateway started) and patch 0006 (no dummy call
-# while the modem has a call: a headset's button answers a call that rings in-band).
+# the SIM is once it is ready, seconds after the gateway started), patch 0006 (no dummy call
+# while the modem has a call: a headset's button answers a call that rings in-band) and patch
+# 0007 (a car or headset that disconnects before its AT command is answered is forgotten: the
+# answer went through freed memory).
 # Only the plugin is built: the rest of PipeWire stays Arch's.
 # The Arch package comes from the ALARM mirror, which keeps only the current release: when
 # PipeWire is updated there, pkgver/_archrel/_commit and the checksums follow.
@@ -44,7 +46,8 @@ source=("pipewire::git+https://gitlab.freedesktop.org/pipewire/pipewire.git#comm
         0003-bluez5-backend-native-in-band-ringing-for-headsets-and-headphones.patch
         0004-bluez5-backend-native-voice-recognition-for-the-voice-assistant.patch
         0005-bluez5-modemmanager-never-take-a-failed-modem.patch
-        0006-bluez5-backend-native-no-dummy-call-while-the-modem-has-a-call.patch)
+        0006-bluez5-backend-native-no-dummy-call-while-the-modem-has-a-call.patch
+        0007-bluez5-modemmanager-forget-a-hands-free-unit-that-disconnects.patch)
 noextract=("$_archpkg")
 sha256sums=('SKIP'
             '0c0108e7ec05458223d960c2a53b574a8c1607f00a472eaefaf81d24dbfdec47'
@@ -53,7 +56,8 @@ sha256sums=('SKIP'
             '1afc45dd504165482e32dcc9707e6ad5999463d084ff8c080d0f1d638a4a6745'
             '55d2e07de48f2e03de69b36ba05beac3bf35f23000e2b674d2367b7b39846eb2'
             '6dce7aecc15f7452854d75070ae5eb1d87d7511f8d4bb5d19cfeb65474b91b44'
-            'c0189ba04f8103bf9859d2dd542d9ec14d9f930db14447aee8b79c98ed5da64e')
+            'c0189ba04f8103bf9859d2dd542d9ec14d9f930db14447aee8b79c98ed5da64e'
+            '27f7c44df94b7d07ac4f4665ac7b7bd231cd4f148afca8d3ad833817fe70d38a')
 
 prepare() {
 	cd pipewire
@@ -74,6 +78,9 @@ prepare() {
 	# A headset's button hung up a call that rang in-band (AT+CHUP instead of ATA): the SCO link
 	# for the ringtone had announced a dummy call in progress
 	patch -Np1 -i ../0006-bluez5-backend-native-no-dummy-call-while-the-modem-has-a-call.patch
+	# The link of a car or headset dropped before ModemManager answered its ATA, ATD, AT+CHUP
+	# or AT+VTS: the answer was written through its freed memory, in the user's WirePlumber
+	patch -Np1 -i ../0007-bluez5-modemmanager-forget-a-hands-free-unit-that-disconnects.patch
 }
 
 build() {
