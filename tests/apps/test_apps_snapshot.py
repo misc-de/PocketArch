@@ -316,6 +316,14 @@ def test_the_h265_encoder_snapshot_looks_for_is_the_one_plinius_vdec_registers()
     assert 'gst::Caps::builder("video/x-h265")' in viewfinder
     assert 'gst::Caps::builder("video/quicktime")' in viewfinder
     assert '"video/x-h265, stream-format=(string)byte-stream' in venc
+    # The Edge 50 Ultra's, from sm8635-vidc
+    assert 'lookup_feature("vidch265enc")' in utils
+    vidc = (PKG / "sm8635-vidc/vidcenc.c").read_text()
+    assert '"vidch265enc"' in vidc and '"vidch264enc"' in vidc
+    assert "video/x-h265, stream-format=(string)byte-stream" in vidc
+    # A button for the video size where either phone's H.264 encoder is there
+    resolution = next(DIR.glob("0008-*.patch")).read_text()
+    assert '["pliniush264enc", "vidch264enc"]' in resolution
     enums = "\n".join(files(H265)["aperture/src/enums.rs"])
     assert "Self::H264Mp4 | Self::H265Mp4 => \"mp4\"" in enums
 

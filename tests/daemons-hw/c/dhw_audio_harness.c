@@ -203,6 +203,15 @@ void qcril_audio_free(struct qcril_audio *q)
 	say("qcril-free %s", q ? "ours" : "none");
 }
 
+/* Told at every route: only a change is of interest */
+void qcril_audio_earpiece(bool plays)
+{
+	static bool last;
+	if (plays != last)
+		say("qcril-earpiece %d", plays);
+	last = plays;
+}
+
 /* ---- Actions at events: at:<event>:<n>:<sync|async>:<command> ---- */
 
 static pthread_mutex_t event_lock = PTHREAD_MUTEX_INITIALIZER;

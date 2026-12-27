@@ -7,6 +7,9 @@ ctwo-kernel
 # GPS orbit predictions (XTRA) for the modem's GNSS engine, a faster first fix
 # (Settings > Privacy > Location > Faster GPS Fix). Also a dependency of the device package.
 sm8635-xtra
+# Video in hardware: GStreamer's decoders (H.264, H.265, VP9, AV1) and encoders (H.264, H.265) for
+# Qualcomm's msm_vidc. Also a dependency of the device package.
+sm8635-vidc
 # Qualcomm's IMS extension for the binder plugin of ofono: VoLTE calls and SMS over IMS through
 # qcril's IImsRadio. Also a dependency of the device package.
 ofono-binder-plugin-ext-qti

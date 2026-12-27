@@ -8,6 +8,7 @@
 
 import functools
 import os
+import socket
 
 import pytest
 
@@ -159,6 +160,7 @@ static void flush_log(void)
  *   die|<k>                 qcril's k-th start ends: its death handler runs
  *   tick                    the timer of the next look fires
  *   request|<slot>|<code>|<flags>|<values>[|<iface>]  qcril calls our request interface
+ *   earpiece|<0|1>          qcril_audio_earpiece
  *   oneway-fails            qcril takes no more answers
  *   state                   what qcril-audio knows */
 int main(int argc, char **argv)
@@ -202,6 +204,8 @@ int main(int argc, char **argv)
 			GBinderLocalReply *reply = on_request(&fake_gb_instance, &fake_gb_instance, strtoul(a[2], NULL, 0),
 							      atoi(a[3]), &status, s);
 			printf("request status=%d reply=%s\n", status, reply ? "yes" : "null");
+		} else if (!strcmp(a[0], "earpiece")) {
+			qcril_audio_earpiece(atoi(a[1]));
 		} else if (!strcmp(a[0], "oneway-fails")) {
 			fake_gb_transact_fails = TRUE;
 		} else if (!strcmp(a[0], "state")) {
@@ -229,14 +233,15 @@ CALL_ACTIVE = "vsid=297816064;call_state=2;call_type=LTE;crs_call=false"
 @pytest.fixture(scope="module")
 def built(tmp_path_factory):
     d = tmp_path_factory.mktemp("qcril-audio")
-    sandboxed_source(SRC, d, [])
+    # Relative, in the directory a test runs in
+    sandboxed_source(SRC, d, [('"/dev/socket/cutback"', '"cutback"')])
     return build_harness(d, "qcril_audio", HARNESS)
 
 
 @pytest.fixture
-def qcril(built):
-    def go(*cmds, **env):
-        return run(built, *cmds, env={**os.environ, **env})
+def qcril(built, tmp_path):
+    def go(*cmds, cwd=tmp_path, **env):
+        return run(built, *cmds, env={**os.environ, **env}, cwd=cwd)
     return go
 
 
@@ -489,3 +494,31 @@ def test_call_mode_without_qcril(audio, bus):
                    "fail:qcril_new", bus=bus)
     assert "qcril-renew" not in r.stdout
     assert "qcril-free none" in r.stdout
+
+
+# ---- the earpiece, for Motorola's transmit power at the head ----
+
+def test_the_earpiece_is_told_to_the_radio_service(qcril, tmp_path):
+    with socket.socket(socket.AF_UNIX) as server:
+        server.bind(str(tmp_path / "cutback"))
+        server.listen(4)
+        server.settimeout(5)
+        r = qcril("earpiece|1", "earpiece|0")
+        # A connection each: valid, plays or not; closed right after
+        for plays in (1, 0):
+            with server.accept()[0] as client:
+                client.settimeout(5)
+                assert client.recv(500) == bytes([1, plays])
+                assert client.recv(500) == b""
+    assert r.stderr == ""
+
+
+def test_no_such_socket_is_another_phone(qcril):
+    assert qcril("earpiece|1").stderr == ""
+
+
+def test_a_socket_that_refuses_is_told_once(qcril, tmp_path):
+    with socket.socket(socket.AF_UNIX) as server:
+        server.bind(str(tmp_path / "cutback"))  # nobody listens
+        r = qcril("earpiece|1", "earpiece|0", "earpiece|1")
+    assert r.stderr.count("audio-hal-bridge: the radio service does not hear about the earpiece: ") == 1

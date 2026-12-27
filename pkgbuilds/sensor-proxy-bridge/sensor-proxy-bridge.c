@@ -46,6 +46,14 @@
 // no user namespace of its own, so that is the Android uid itself. The queues Android hands over
 // are mapped only where their memory holds them, aligned as the atomic counters and the futex
 // word need (peer_queue_read).
+//
+// The modem's radio service (Motorola Edge 50 Ultra): Motorola's vendor code in it lowers the
+// transmit power near the body (SAR), told by capacitive sensors at the antennas, which it asks
+// Android's sensor manager for (android.frameworks.sensorservice.ISensorManager, version 1).
+// With MODEM_SENSOR_MANAGER in the environment (ctwo-device) the bridge is that sensor manager,
+// under that instance name on the vendor's binder; the name "default" belongs to the
+// compatibility layer's empty one, which the camera and others use. Only the radio's uid gets
+// in, and it sees the proximity and the maker's own sensors, not how the phone moves.
 #include <errno.h>
 #include <gbinder.h>
 #include <gio/gio.h>
@@ -83,6 +91,19 @@ enum { EX_NONE = 0, EX_SECURITY = -1, EX_ILLEGAL_ARGUMENT = -3, EX_UNSUPPORTED_O
 #define AID_SYSTEM 1000
 #define ANDROID_CALLERS(uid) ((uid) == AID_ROOT || (uid) == AID_SYSTEM)
 #define ANDROID_WHAT "a sensors"
+/* The modem's radio service, see above: Android's uid radio */
+#define AID_RADIO 1001
+#define MODEM_ENV "MODEM_SENSOR_MANAGER"
+#define MODEM_IFACE "android.frameworks.sensorservice.ISensorManager"
+#define MODEM_QUEUE_IFACE "android.frameworks.sensorservice.IEventQueue"
+#define MODEM_CALLBACK_IFACE "android.frameworks.sensorservice.IEventQueueCallback"
+#define MODEM_VERSION 1
+#define MODEM_HASH "514f08f7a595501066b94e5de878d240b4d49456"
+/* Transactions, in the order of the AIDL files */
+enum { MODEM_CREATE_ASHMEM_CHANNEL = 1, MODEM_CREATE_EVENT_QUEUE = 2, MODEM_CREATE_GRALLOC_CHANNEL = 3,
+       MODEM_GET_DEFAULT_SENSOR = 4, MODEM_GET_SENSOR_LIST = 5 };
+enum { MODEM_QUEUE_DISABLE_SENSOR = 1, MODEM_QUEUE_ENABLE_SENSOR = 2 };
+enum { MODEM_CALLBACK_ON_EVENT = 1 };
 /* Event flag bits of the queues (ISensors.aidl) */
 enum { EVENT_QUEUE_READ_AND_PROCESS = 1, EVENT_QUEUE_EVENTS_READ = 2, WAKE_LOCK_QUEUE_DATA_WRITTEN = 1 };
 
@@ -104,11 +125,18 @@ enum { EVENT_QUEUE_READ_AND_PROCESS = 1, EVENT_QUEUE_EVENTS_READ = 2, WAKE_LOCK_
 /* SensorType values and SensorInfo flags */
 enum { TYPE_ACCELEROMETER = 1, TYPE_LIGHT = 5, TYPE_PROXIMITY = 8, TYPE_GRAVITY = 9,
        TYPE_LINEAR_ACCELERATION = 10, TYPE_ROTATION_VECTOR = 11, TYPE_GAME_ROTATION_VECTOR = 15, TYPE_STEP_COUNTER = 19,
-       TYPE_GEOMAGNETIC_ROTATION_VECTOR = 20, TYPE_PICK_UP_GESTURE = 25 };
+       TYPE_GEOMAGNETIC_ROTATION_VECTOR = 20, TYPE_PICK_UP_GESTURE = 25,
+       TYPE_DEVICE_PRIVATE_BASE = 0x10000 /* the maker's own sensors from here on */ };
+/* Motorola's pick-up gesture ("Lift to View"), a wakeup sensor of a private type that its phones
+ * have in place of TYPE_PICK_UP_GESTURE. Its first value is what set it off, positive for a lift */
+#define MOTO_LIFT_TO_VIEW "com.motorola.sensor.ltv"
 #define SENSOR_FLAG_WAKE_UP 1
 /* Reporting mode in bits 1-3: one-shot sensors switch themselves off after an event */
 #define SENSOR_FLAG_REPORTING_MODE 0xe
 #define SENSOR_FLAG_ONE_SHOT 0x4
+#define SENSOR_FLAG_ON_CHANGE 0x2
+/* EventPayload, a union: which of its members an event carries */
+enum { PAYLOAD_SCALAR = 4, PAYLOAD_DATA = 10 };
 
 /* An event as the HAL writes it into the queue: the memory layout of the @FixedSize parcelable
  * android.hardware.sensors.Event (96 bytes) */
@@ -116,8 +144,8 @@ struct hal_event {
 	int64_t timestamp;
 	int32_t sensor;
 	int32_t type;
-	int32_t payload_tag;
-	int32_t padding;
+	uint8_t payload_tag;
+	uint8_t padding[7]; /* not set by the HAL */
 	union {
 		struct {
 			float x, y, z;
@@ -188,6 +216,20 @@ static struct {
 	gulong death_id;
 } android;
 
+/* The modem's radio service: one event queue, made anew each time it starts its sensors over */
+static struct {
+	GBinderLocalObject *service;
+	char *name;
+	GBinderLocalObject *queue;
+	GBinderRemoteObject *callback;
+	gulong death_id;
+	GBinderClient *client;
+	GHashTable *active; /* HAL handle -> gint64 * sampling period in ns; NULL: not served */
+	/* The last event of on-change sensors: one that runs already reports no value of its own to
+	 * a new listener (Android's SensorService hands out the last one, too) */
+	GHashTable *last; /* HAL handle -> struct hal_event * */
+} modem;
+
 static struct {
 	GMainLoop *loop;
 	GDBusConnection *bus;
@@ -215,6 +257,8 @@ static struct {
 	double light_level;
 	gboolean near;
 	double heading;
+	/* The pick-up is Motorola's, whose events are not all lifts */
+	gboolean moto_pick_up;
 	/* The orientation is the rotation vector (north) or the game rotation vector (relative) */
 	gboolean orientation_north;
 	/* The step counter's last count, -1 before its first event */
@@ -336,8 +380,8 @@ static const struct hal_sensor_info *hal_info(gint32 handle)
 	return NULL;
 }
 
-/* The period a HAL sensor should run at: the shortest any D-Bus claim or Android asks for (not
- * while Android does not read its queue); -1 if nobody wants it */
+/* The period a HAL sensor should run at: the shortest any D-Bus claim, the modem or Android asks
+ * for (not while Android does not read its queue); -1 if nobody wants it */
 static gint64 wanted_period(gint32 handle)
 {
 	gint64 period = -1;
@@ -346,6 +390,9 @@ static gint64 wanted_period(gint32 handle)
 		if (s->handle == handle && g_hash_table_size(s->claims))
 			period = period < 0 ? s->period_ns : MIN(period, s->period_ns);
 	}
+	const gint64 *modem_period = modem.active ? g_hash_table_lookup(modem.active, GINT_TO_POINTER(handle)) : NULL;
+	if (modem_period)
+		period = period < 0 ? *modem_period : MIN(period, *modem_period);
 	g_mutex_lock(&android.lock);
 	const gint64 *android_period = android.active && !android.stalled
 					       ? g_hash_table_lookup(android.active, GINT_TO_POINTER(handle))
@@ -383,18 +430,22 @@ static void hal_apply(gint32 handle)
 		hal_call(HAL_ACTIVATE, req);
 		gbinder_local_request_unref(req);
 	}
-	if (want < 0)
+	if (want < 0) {
 		g_hash_table_remove(self.running, GINT_TO_POINTER(handle));
-	else
+		if (modem.last)
+			g_hash_table_remove(modem.last, GINT_TO_POINTER(handle));
+	} else
 		g_hash_table_insert(self.running, GINT_TO_POINTER(handle), g_memdup2(&want, sizeof(want)));
 	g_info("Sensor %d %s", handle, want < 0 ? "off" : "on");
 }
 
-/* A one-shot sensor has fired and switched itself off: Android takes that as off (it arms it
- * again itself), D-Bus claims get it armed again */
+/* A one-shot sensor has fired and switched itself off: Android and the modem take that as off
+ * (they arm it again themselves), D-Bus claims get it armed again */
 static void hal_fired(gint32 handle)
 {
 	g_hash_table_remove(self.running, GINT_TO_POINTER(handle));
+	if (modem.active)
+		g_hash_table_remove(modem.active, GINT_TO_POINTER(handle));
 	g_mutex_lock(&android.lock);
 	if (android.active)
 		g_hash_table_remove(android.active, GINT_TO_POINTER(handle));
@@ -421,7 +472,7 @@ static void hal_read_sensor_list(void)
 	if (!reply)
 		return;
 	GBinderReader r;
-	gint32 exception = -1, count = 0, game_rotation = -1;
+	gint32 exception = -1, count = 0, game_rotation = -1, lift = -1;
 	gboolean game_rotation_wakeup = FALSE;
 	gbinder_remote_reply_init_reader(reply, &r);
 	gbinder_reader_read_int32(&r, &exception);
@@ -456,6 +507,8 @@ static void hal_read_sensor_list(void)
 			game_rotation = handle;
 			game_rotation_wakeup = (flags & SENSOR_FLAG_WAKE_UP) != 0;
 		}
+		if (lift < 0 && (flags & SENSOR_FLAG_WAKE_UP) && !g_strcmp0(info.type_string, MOTO_LIFT_TO_VIEW))
+			lift = handle;
 		for (int id = 0; id < N_SENSORS; id++) {
 			struct sensor *s = &self.sensors[id];
 			gboolean wakeup = (flags & SENSOR_FLAG_WAKE_UP) != 0;
@@ -472,6 +525,13 @@ static void hal_read_sensor_list(void)
 		}
 	}
 	gbinder_remote_reply_unref(reply);
+	struct sensor *p = &self.sensors[PICK_UP];
+	self.moto_pick_up = p->handle < 0 && lift >= 0;
+	if (self.moto_pick_up) {
+		p->handle = lift;
+		p->wakeup = TRUE;
+		g_info("PickUp: Motorola's Lift to View (handle %d)", lift);
+	}
 	struct sensor *o = &self.sensors[ORIENTATION];
 	self.orientation_north = o->handle >= 0;
 	if (o->handle < 0 && game_rotation >= 0) {
@@ -669,9 +729,14 @@ static void on_compass(const float *rotation)
 			g_variant_new_double(heading));
 }
 
-static void on_pick_up(void)
+static void on_pick_up(const float *values)
 {
 	struct sensor *s = &self.sensors[PICK_UP];
+	if (self.moto_pick_up) {
+		g_info("Lift to View: %g, confidence %g", values[0], values[1]);
+		if (values[0] <= 0)
+			return;
+	}
 	g_dbus_connection_emit_signal(self.bus, NULL, "/net/hadess/SensorProxy", "org.plinius.SensorProxyBridge",
 				      "PickedUp", NULL, NULL);
 	/* A one-shot sensor is off now: armed again while it is claimed */
@@ -736,12 +801,14 @@ static void on_steps(int64_t count)
 }
 
 static void android_pause_if_stalled(void);
+static void modem_forward(const struct hal_event *e);
 
 static gboolean dispatch_events(gpointer data)
 {
 	GArray *batch = data;
 	for (guint i = 0; i < batch->len; i++) {
 		const struct hal_event *e = &g_array_index(batch, struct hal_event, i);
+		modem_forward(e);
 		if (e->sensor == self.sensors[ACCELEROMETER].handle)
 			on_accelerometer(e->payload.vec3.x, e->payload.vec3.y, e->payload.vec3.z);
 		else if (e->sensor == self.sensors[LIGHT].handle)
@@ -751,7 +818,7 @@ static gboolean dispatch_events(gpointer data)
 		else if (e->sensor == self.sensors[COMPASS].handle)
 			on_compass(e->payload.data);
 		else if (e->sensor == self.sensors[PICK_UP].handle)
-			on_pick_up();
+			on_pick_up(e->payload.data);
 		else if (e->sensor == self.sensors[GRAVITY].handle)
 			on_gravity(e->payload.vec3.x, e->payload.vec3.y, e->payload.vec3.z);
 		else if (e->sensor == self.sensors[MOTION].handle)
@@ -766,7 +833,7 @@ static gboolean dispatch_events(gpointer data)
 			if (e->sensor == self.sensors[GAME_ORIENTATION].handle)
 				on_orientation("GameOrientation", e->payload.data);
 		} else if (e->type != TYPE_META_DATA) {
-			/* A sensor only Android uses: a one-shot one is off now */
+			/* A sensor only Android or the modem uses: a one-shot one is off now */
 			const struct hal_sensor_info *info = hal_info(e->sensor);
 			if (info && (info->flags & SENSOR_FLAG_REPORTING_MODE) == SENSOR_FLAG_ONE_SHOT)
 				hal_fired(e->sensor);
@@ -1076,31 +1143,35 @@ static void write_exception(GBinderWriter *w, gint32 code, const char *message)
 	}
 }
 
-/* The HAL's sensors as SensorInfo parcelables, without direct report and direct channels */
+/* A sensor as SensorInfo parcelable, without direct report and direct channels */
+static void write_sensor_info(GBinderWriter *w, const struct hal_sensor_info *info)
+{
+	GBinderWriter p;
+	gbinder_writer_start_parcelable(w, &p);
+	gbinder_writer_append_int32(&p, info->handle);
+	gbinder_writer_append_string16(&p, info->name);
+	gbinder_writer_append_string16(&p, info->vendor);
+	gbinder_writer_append_int32(&p, info->version);
+	gbinder_writer_append_int32(&p, info->type);
+	gbinder_writer_append_string16(&p, info->type_string);
+	gbinder_writer_append_float(&p, info->max_range);
+	gbinder_writer_append_float(&p, info->resolution);
+	gbinder_writer_append_float(&p, info->power);
+	gbinder_writer_append_int32(&p, info->min_delay);
+	gbinder_writer_append_int32(&p, info->fifo_reserved);
+	gbinder_writer_append_int32(&p, info->fifo_max);
+	gbinder_writer_append_string16(&p, info->permission);
+	gbinder_writer_append_int32(&p, info->max_delay);
+	gbinder_writer_append_int32(&p, info->flags & ~SENSOR_FLAG_DIRECT_MASK);
+	gbinder_writer_finish_parcelable(&p);
+}
+
+/* The HAL's sensors, all of them */
 static void write_sensor_list(GBinderWriter *w)
 {
 	gbinder_writer_append_int32(w, self.list->len);
-	for (guint i = 0; i < self.list->len; i++) {
-		const struct hal_sensor_info *info = &g_array_index(self.list, struct hal_sensor_info, i);
-		GBinderWriter p;
-		gbinder_writer_start_parcelable(w, &p);
-		gbinder_writer_append_int32(&p, info->handle);
-		gbinder_writer_append_string16(&p, info->name);
-		gbinder_writer_append_string16(&p, info->vendor);
-		gbinder_writer_append_int32(&p, info->version);
-		gbinder_writer_append_int32(&p, info->type);
-		gbinder_writer_append_string16(&p, info->type_string);
-		gbinder_writer_append_float(&p, info->max_range);
-		gbinder_writer_append_float(&p, info->resolution);
-		gbinder_writer_append_float(&p, info->power);
-		gbinder_writer_append_int32(&p, info->min_delay);
-		gbinder_writer_append_int32(&p, info->fifo_reserved);
-		gbinder_writer_append_int32(&p, info->fifo_max);
-		gbinder_writer_append_string16(&p, info->permission);
-		gbinder_writer_append_int32(&p, info->max_delay);
-		gbinder_writer_append_int32(&p, info->flags & ~SENSOR_FLAG_DIRECT_MASK);
-		gbinder_writer_finish_parcelable(&p);
-	}
+	for (guint i = 0; i < self.list->len; i++)
+		write_sensor_info(w, &g_array_index(self.list, struct hal_sensor_info, i));
 }
 
 /* initialize(eventQueue, wakeLockQueue, callback): starts over with the new queues */
@@ -1127,7 +1198,7 @@ static void android_initialize(GBinderReader *r, GBinderWriter *w)
 }
 
 /* A period within what the sensor can do */
-static gint64 android_clamp(const struct hal_sensor_info *info, gint64 period)
+static gint64 clamp_period(const struct hal_sensor_info *info, gint64 period)
 {
 	if (info->min_delay > 0)
 		period = MAX(period, (gint64)info->min_delay * 1000);
@@ -1141,7 +1212,7 @@ static void android_activate(const struct hal_sensor_info *info, gboolean on)
 	g_mutex_lock(&android.lock);
 	if (on) {
 		const gint64 *asked = g_hash_table_lookup(android_periods, GINT_TO_POINTER(info->handle));
-		gint64 period = android_clamp(info, asked ? *asked : ANDROID_DEFAULT_PERIOD_NS);
+		gint64 period = clamp_period(info, asked ? *asked : ANDROID_DEFAULT_PERIOD_NS);
 		g_hash_table_insert(android.active, GINT_TO_POINTER(info->handle), g_memdup2(&period, sizeof(period)));
 	} else {
 		g_hash_table_remove(android.active, GINT_TO_POINTER(info->handle));
@@ -1152,7 +1223,7 @@ static void android_activate(const struct hal_sensor_info *info, gboolean on)
 
 static void android_batch(const struct hal_sensor_info *info, gint64 period)
 {
-	period = android_clamp(info, period);
+	period = clamp_period(info, period);
 	g_hash_table_insert(android_periods, GINT_TO_POINTER(info->handle), g_memdup2(&period, sizeof(period)));
 	g_mutex_lock(&android.lock);
 	gboolean active = g_hash_table_contains(android.active, GINT_TO_POINTER(info->handle));
@@ -1294,6 +1365,244 @@ static void android_start(void)
 	gbinder_local_object_set_stability(android.service, GBINDER_STABILITY_VINTF);
 	android.presence_id = gbinder_servicemanager_add_presence_handler(android.sm, on_android_presence, NULL);
 	android_register();
+}
+
+/* ---- ISensorManager for the modem's radio service (main loop) ---- */
+
+/* What the radio service may use */
+static gboolean modem_may_use(const struct hal_sensor_info *info)
+{
+	return info && (info->type == TYPE_PROXIMITY || info->type >= TYPE_DEVICE_PRIVATE_BASE);
+}
+
+static void modem_send(const struct hal_event *e)
+{
+	GBinderWriter w, p;
+	GBinderLocalRequest *req = gbinder_client_new_request(modem.client);
+	gbinder_local_request_init_writer(req, &w);
+	gbinder_writer_start_parcelable(&w, &p);
+	gbinder_writer_append_int64(&p, e->timestamp);
+	gbinder_writer_append_int32(&p, e->sensor);
+	gbinder_writer_append_int32(&p, e->type);
+	/* EventPayload: not null, which member, its value */
+	gbinder_writer_append_int32(&p, 1);
+	gbinder_writer_append_int32(&p, e->payload_tag);
+	if (e->payload_tag == PAYLOAD_SCALAR) {
+		gbinder_writer_append_float(&p, e->payload.scalar);
+	} else {
+		GBinderWriter d;
+		gbinder_writer_start_parcelable(&p, &d);
+		/* float[16] */
+		gbinder_writer_append_int32(&d, G_N_ELEMENTS(e->payload.data));
+		for (guint i = 0; i < G_N_ELEMENTS(e->payload.data); i++)
+			gbinder_writer_append_float(&d, e->payload.data[i]);
+		gbinder_writer_finish_parcelable(&d);
+	}
+	gbinder_writer_finish_parcelable(&p);
+	/* Oneway: does not wait for the radio service, and keeps the order */
+	gbinder_client_transact_sync_oneway(modem.client, MODEM_CALLBACK_ON_EVENT, req);
+	gbinder_local_request_unref(req);
+}
+
+/* An event of the HAL: to the modem if it has the sensor on */
+static void modem_forward(const struct hal_event *e)
+{
+	if (!modem.active || (e->payload_tag != PAYLOAD_SCALAR && e->payload_tag != PAYLOAD_DATA))
+		return;
+	const struct hal_sensor_info *info = hal_info(e->sensor);
+	if (!modem_may_use(info))
+		return;
+	if ((info->flags & SENSOR_FLAG_REPORTING_MODE) == SENSOR_FLAG_ON_CHANGE &&
+	    g_hash_table_contains(self.running, GINT_TO_POINTER(e->sensor)))
+		g_hash_table_insert(modem.last, GINT_TO_POINTER(e->sensor), g_memdup2(e, sizeof(*e)));
+	if (g_hash_table_contains(modem.active, GINT_TO_POINTER(e->sensor)))
+		modem_send(e);
+}
+
+/* The queue is gone (the radio service ended or makes another): its sensors are off */
+static void modem_reset(void)
+{
+	if (!modem.callback)
+		return;
+	GList *handles = g_hash_table_get_keys(modem.active);
+	g_hash_table_remove_all(modem.active);
+	for (GList *l = handles; l; l = l->next)
+		hal_apply(GPOINTER_TO_INT(l->data));
+	g_list_free(handles);
+	gbinder_remote_object_remove_handler(modem.callback, modem.death_id);
+	gbinder_client_unref(modem.client);
+	modem.client = NULL;
+	gbinder_remote_object_unref(modem.callback);
+	modem.callback = NULL;
+	gbinder_local_object_drop(modem.queue);
+	modem.queue = NULL;
+}
+
+static void on_modem_died(GBinderRemoteObject *obj, void *user_data)
+{
+	g_info("The modem's radio service is gone");
+	modem_reset();
+}
+
+/* FALSE for anyone but the radio's uid, told in the reply */
+static gboolean modem_caller_allowed(GBinderRemoteRequest *req, GBinderWriter *w)
+{
+	const uid_t uid = gbinder_remote_request_sender_euid(req);
+	if (uid == AID_RADIO)
+		return TRUE;
+	g_warning("Refused a sensor manager call from uid %u", (unsigned)uid);
+	write_exception(w, EX_SECURITY, "Caller not allowed");
+	return FALSE;
+}
+
+/* What every AIDL interface answers; FALSE for another transaction */
+static gboolean modem_answer_common(guint code, GBinderWriter *w)
+{
+	if (code != TX_GET_INTERFACE_VERSION && code != TX_GET_INTERFACE_HASH)
+		return FALSE;
+	write_exception(w, EX_NONE, NULL);
+	if (code == TX_GET_INTERFACE_VERSION)
+		gbinder_writer_append_int32(w, MODEM_VERSION);
+	else
+		gbinder_writer_append_string16(w, MODEM_HASH);
+	return TRUE;
+}
+
+/* enableSensor(handle, samplingPeriodUs, maxBatchReportLatencyUs), disableSensor(handle) */
+static GBinderLocalReply *on_modem_queue_call(GBinderLocalObject *obj, GBinderRemoteRequest *req, guint code,
+					      guint flags, int *status, void *user_data)
+{
+	GBinderReader r;
+	GBinderWriter w;
+	GBinderLocalReply *reply = gbinder_local_object_new_reply(obj);
+	gint32 handle = -1, period_us = 0;
+	gbinder_remote_request_init_reader(req, &r);
+	gbinder_local_reply_init_writer(reply, &w);
+	*status = GBINDER_STATUS_OK;
+	if (!modem_caller_allowed(req, &w) || modem_answer_common(code, &w))
+		return reply;
+	if (code != MODEM_QUEUE_ENABLE_SENSOR && code != MODEM_QUEUE_DISABLE_SENSOR) {
+		write_exception(&w, EX_UNSUPPORTED_OPERATION, "Not supported");
+		return reply;
+	}
+	gbinder_reader_read_int32(&r, &handle);
+	const struct hal_sensor_info *info = hal_info(handle);
+	/* A queue made before the current one: its sensors are off already */
+	if (!modem_may_use(info) || obj != modem.queue ||
+	    (code == MODEM_QUEUE_ENABLE_SENSOR && !gbinder_reader_read_int32(&r, &period_us))) {
+		write_exception(&w, EX_ILLEGAL_ARGUMENT, "No such sensor");
+		return reply;
+	}
+	write_exception(&w, EX_NONE, NULL);
+	if (code == MODEM_QUEUE_ENABLE_SENSOR) {
+		const gint64 period = clamp_period(info, (gint64)period_us * 1000);
+		g_hash_table_insert(modem.active, GINT_TO_POINTER(handle), g_memdup2(&period, sizeof(period)));
+		const struct hal_event *last = g_hash_table_lookup(modem.last, GINT_TO_POINTER(handle));
+		if (last)
+			modem_send(last);
+	} else {
+		g_hash_table_remove(modem.active, GINT_TO_POINTER(handle));
+	}
+	hal_apply(handle);
+	return reply;
+}
+
+static void modem_create_queue(GBinderReader *r, GBinderWriter *w)
+{
+	GBinderRemoteObject *callback = gbinder_reader_read_object(r);
+	if (!callback) {
+		write_exception(w, EX_ILLEGAL_ARGUMENT, "No callback");
+		return;
+	}
+	modem_reset();
+	modem.callback = callback;
+	modem.death_id = gbinder_remote_object_add_death_handler(callback, on_modem_died, NULL);
+	modem.client = gbinder_client_new(callback, MODEM_CALLBACK_IFACE);
+	modem.queue = gbinder_servicemanager_new_local_object(self.sm, MODEM_QUEUE_IFACE, on_modem_queue_call, NULL);
+	gbinder_local_object_set_stability(modem.queue, GBINDER_STABILITY_VENDOR);
+	g_message("The modem's radio service listens to its sensors");
+	write_exception(w, EX_NONE, NULL);
+	gbinder_writer_append_local_object(w, modem.queue);
+}
+
+static void modem_write_list(GBinderWriter *w)
+{
+	gint32 count = 0;
+	for (guint i = 0; i < self.list->len; i++)
+		count += modem_may_use(&g_array_index(self.list, struct hal_sensor_info, i));
+	gbinder_writer_append_int32(w, count);
+	for (guint i = 0; i < self.list->len; i++) {
+		const struct hal_sensor_info *info = &g_array_index(self.list, struct hal_sensor_info, i);
+		if (modem_may_use(info))
+			write_sensor_info(w, info);
+	}
+}
+
+static void modem_write_default(GBinderReader *r, GBinderWriter *w)
+{
+	gint32 type = -1;
+	gbinder_reader_read_int32(r, &type);
+	for (guint i = 0; i < self.list->len; i++) {
+		const struct hal_sensor_info *info = &g_array_index(self.list, struct hal_sensor_info, i);
+		if (info->type == type && modem_may_use(info)) {
+			write_exception(w, EX_NONE, NULL);
+			write_sensor_info(w, info);
+			return;
+		}
+	}
+	write_exception(w, EX_ILLEGAL_ARGUMENT, "No such sensor");
+}
+
+static GBinderLocalReply *on_modem_call(GBinderLocalObject *obj, GBinderRemoteRequest *req, guint code, guint flags,
+					int *status, void *user_data)
+{
+	GBinderReader r;
+	GBinderWriter w;
+	GBinderLocalReply *reply = gbinder_local_object_new_reply(obj);
+	gbinder_remote_request_init_reader(req, &r);
+	gbinder_local_reply_init_writer(reply, &w);
+	*status = GBINDER_STATUS_OK;
+	if (!modem_caller_allowed(req, &w) || modem_answer_common(code, &w))
+		return reply;
+	switch (code) {
+	case MODEM_GET_SENSOR_LIST:
+		write_exception(&w, EX_NONE, NULL);
+		modem_write_list(&w);
+		break;
+	case MODEM_GET_DEFAULT_SENSOR:
+		modem_write_default(&r, &w);
+		break;
+	case MODEM_CREATE_EVENT_QUEUE:
+		modem_create_queue(&r, &w);
+		break;
+	default:
+		/* Direct channels (createAshmemDirectChannel, createGrallocDirectChannel) */
+		write_exception(&w, EX_UNSUPPORTED_OPERATION, "Not supported");
+		break;
+	}
+	return reply;
+}
+
+static void on_modem_added(GBinderServiceManager *sm, int status, void *user_data)
+{
+	if (status)
+		g_warning("Cannot serve %s (status %d)", modem.name, status);
+	else
+		g_message("Serving %s", modem.name);
+}
+
+/* Vendor stability: the instance is not in Android's manifest, which VINTF stability would need */
+static void modem_start(void)
+{
+	const char *instance = g_getenv(MODEM_ENV);
+	if (!instance || !*instance)
+		return;
+	modem.active = g_hash_table_new_full(NULL, NULL, NULL, g_free);
+	modem.last = g_hash_table_new_full(NULL, NULL, NULL, g_free);
+	modem.name = g_strdup_printf(MODEM_IFACE "/%s", instance);
+	modem.service = gbinder_servicemanager_new_local_object(self.sm, MODEM_IFACE, on_modem_call, NULL);
+	gbinder_local_object_set_stability(modem.service, GBINDER_STABILITY_VENDOR);
+	gbinder_servicemanager_add_service(self.sm, modem.name, modem.service, on_modem_added, NULL);
 }
 
 /* ---- D-Bus ---- */
@@ -1494,9 +1803,11 @@ int main(void)
 	android_init();
 	g_autoptr(GFileMonitor) monitor = android_watch();
 	android_start();
+	modem_start();
 	g_main_loop_run(self.loop);
 
-	/* Everything off: D-Bus claims and Android alike */
+	/* Everything off: D-Bus claims, the modem and Android alike */
+	modem_reset();
 	android_reset();
 	for (int id = 0; id < N_SENSORS; id++)
 		g_hash_table_remove_all(self.sensors[id].claims);

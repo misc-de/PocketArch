@@ -1,0 +1,35 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+
+pkgname=sm8635-vidc
+pkgver=0.1
+pkgrel=1
+pkgdesc="Hardware video decoding (H.264, H.265, VP9, AV1) and H.264 and H.265 encoding for GStreamer with Qualcomm's msm_vidc (Snapdragon 8s Gen 3)"
+arch=(aarch64)
+license=(MIT)
+depends=(glib2 glibc gst-plugins-base-libs gstreamer
+	gst-plugins-bad-libs)  # the parsers in front of the decoders and behind the encoders
+source=(vidc.c
+	vidc.h
+	vidcdec.c
+	vidcenc.c
+	60-sm8635-vidc.conf
+	LICENSE)
+sha256sums=('a6c9cbed9deea13483ba7f4c5de63cb03b592948998188d17f03832cd63a84fc'
+	'994160b8832f6ca2a0e19de49bc77be43f088d79f37abb9db4b8866d3a1a5a7d'
+	'7da44c87ec333f1dd743cce193ba5048ddbebbacbafd50bae8007344463303f2'
+	'c2ba77000e42a5f689460b61e67a5de1521ea6cb96c0810a8ae3924468cdaf86'
+	'a5b8d6a82e5852c36a5a70f6a36bb82f018f8992cd62ae8ba8260de14b9f8659'
+	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
+
+build() {
+	# shellcheck disable=SC2046
+	${CC:-cc} $CFLAGS $CPPFLAGS -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -fPIC -shared \
+		-o libgstmsmvidc.so vidc.c vidcdec.c vidcenc.c \
+		$(pkg-config --cflags --libs gstreamer-1.0 gstreamer-video-1.0 gstreamer-allocators-1.0) $LDFLAGS
+}
+
+package() {
+	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
+	install -Dm755 libgstmsmvidc.so -t "$pkgdir/usr/lib/gstreamer-1.0"
+	install -Dm644 60-sm8635-vidc.conf -t "$pkgdir/usr/lib/environment.d"
+}

@@ -33,7 +33,7 @@ HAL at full size anyway.
  po/pt.po                               |  4 ++
  po/ru.po                               |  4 ++
  src/widgets/camera.rs                  | 92 ++++++++++++++++++++++++++
- 14 files changed, 264 insertions(+), 1 deletion(-)
+ 14 files changed, 266 insertions(+), 1 deletion(-)
 
 diff --git a/aperture/src/camera.rs b/aperture/src/camera.rs
 index fbe0f06..7d4492c 100644
@@ -414,7 +414,7 @@ index c7311ff..e86b6fe 100644
                      }
                  }
              ),
-@@ -744,9 +754,83 @@ impl Camera {
+@@ -744,9 +754,85 @@ impl Camera {
              self,
              move |_| {
                  obj.send_bridge_settings();
@@ -443,7 +443,9 @@ index c7311ff..e86b6fe 100644
 +        if CameraBridge::node(&camera).is_none() {
 +            return Vec::new();
 +        }
-+        let hardware = gst::ElementFactory::find("pliniush264enc").is_some();
++        let hardware = ["pliniush264enc", "vidch264enc"]
++            .iter()
++            .any(|name| gst::ElementFactory::find(name).is_some());
 +        camera
 +            .short_sides()
 +            .into_iter()
@@ -498,7 +500,7 @@ index c7311ff..e86b6fe 100644
      }
  
      fn send_bridge_settings(&self) {
-@@ -1000,3 +1084,11 @@ async fn stream() -> anyhow::Result<OwnedFd> {
+@@ -1000,3 +1086,11 @@ async fn stream() -> anyhow::Result<OwnedFd> {
  fn id_from_pw(camera: &aperture::Camera) -> glib::GString {
      camera.display_name()
  }

@@ -138,7 +138,7 @@ int main(int argc, char **argv)
 		/* The one-shot pick-up gesture is armed again after it fired, while claimed */
 		claim(&self.sensors[PICK_UP], ":1.3");
 		g_string_truncate(fake_gb_log, 0);
-		on_pick_up();
+		on_pick_up((const float[2]){0, 0});
 		printf("log-pick-up=%s\n", g_strdelimit(g_strdup(fake_gb_log->str), "\n", ';'));
 	} else if (!strcmp(cmd, "list-with-rotation")) {
 		FakeGbValue v[] = {
@@ -372,7 +372,7 @@ static int sm_missing, sm_not_ready, android_sm_missing;
 static int usleeps;
 /* The HAL's death handler is the first one, Android's the ones after it */
 static GBinderRemoteObjectNotifyFunc death_handler, android_death;
-static GBinderLocalTransactFunc hal_callback, android_fn;
+static GBinderLocalTransactFunc hal_callback, android_fn, modem_fn, modem_queue_fn;
 static FakeGbValue exception_reply[] = {{'i', -3}};
 
 static int last_code;
@@ -427,6 +427,10 @@ static GBinderLocalObject *wrap_new_local(GBinderServiceManager *sm, const char 
 	printf("local-object %s\n", iface);
 	if (!strcmp(iface, "android.hardware.sensors.ISensors"))
 		android_fn = fn;
+	else if (!strcmp(iface, "android.frameworks.sensorservice.ISensorManager"))
+		modem_fn = fn;
+	else if (!strcmp(iface, "android.frameworks.sensorservice.IEventQueue"))
+		modem_queue_fn = fn;
 	else
 		hal_callback = fn;
 	return gbinder_servicemanager_new_local_object(sm, iface, fn, user);
@@ -571,10 +575,11 @@ static void script_loop(GMainLoop *loop);
 /* A SensorInfo parcel in the order hal_read_sensor_list reads it */
 static FakeGbValue list[200] = {{'i', 0}, {'i', 0}};
 static int list_n = 2;
-static void add_sensor(int handle, int type, double range, int flags, int min_delay, int max_delay)
+static void add_sensor(int handle, int type, double range, int flags, int min_delay, int max_delay,
+		       const char *type_string)
 {
 	FakeGbValue v[] = {{'i', 1}, {'i', 100}, {'i', handle}, {'s', 0, 0, "name"}, {'s', 0, 0, "vendor"}, {'i', 1},
-			   {'i', type}, {'s', 0, 0, "type"}, {'f', 0, range}, {'f', 0, 0.1}, {'f', 0, 0.5}, {'i', min_delay},
+			   {'i', type}, {'s', 0, 0, type_string}, {'f', 0, range}, {'f', 0, 0.1}, {'f', 0, 0.5}, {'i', min_delay},
 			   {'u', 0}, {'u', 0}, {'s', 0, 0, ""}, {'i', max_delay}, {'u', flags}};
 	memcpy(list + list_n, v, sizeof v);
 	list_n += G_N_ELEMENTS(v);
@@ -597,10 +602,11 @@ static void run_for(unsigned ms)
 	g_main_loop_unref(loop);
 }
 
-static int next_type, next_type_handle = -1;
+static int next_type, next_type_handle = -1, next_tag;
 static void push_event(int handle, const char *values)
 {
-	struct hal_event e = {.timestamp = 1, .sensor = handle};
+	struct hal_event e = {.timestamp = 1, .sensor = handle, .payload_tag = next_tag};
+	next_tag = 0;
 	if (handle == next_type_handle) {
 		e.type = next_type;
 		next_type_handle = -1;
@@ -684,6 +690,18 @@ static void android_call(guint code, const char *spec)
 	fake_gb_request_n = parse_vals(spec);
 	GBinderLocalReply *reply = android_fn(NULL, NULL, code, 0, &status, NULL);
 	printf("acall %u status=%d reply=%s\n", code, status, reply ? "yes" : "no");
+	print_log();
+}
+/* The modem's radio service: a call to the sensor manager, or to its event queue; stale: to a queue
+ * it had before */
+static void modem_call(GBinderLocalTransactFunc fn, gboolean stale, guint code, const char *spec)
+{
+	static struct fake_gb_obj old;
+	int status = 99;
+	fake_gb_request_vals = avals;
+	fake_gb_request_n = parse_vals(spec);
+	fn(stale ? &old : modem.queue, NULL, code, 0, &status, NULL);
+	printf("mcall %u status=%d\n", code, status);
 	print_log();
 }
 /* The queue in a memory: counters, flag word and the sensor handles of the unread items */
@@ -793,6 +811,15 @@ static void command(const char *a)
 	} else if (!strcmp(w[0], "auid")) {
 		/* auid|n: the effective uid of Android's next callers */
 		fake_gb_sender_euid = atoi(w[1]);
+	} else if (!strcmp(w[0], "mcall") || !strcmp(w[0], "mqueue") || !strcmp(w[0], "mstale")) {
+		/* mcall|code|values: to the sensor manager; mqueue, mstale: to its event queue */
+		modem_call(!strcmp(w[0], "mcall") ? modem_fn : modem_queue_fn, !strcmp(w[0], "mstale"), atoi(w[1]),
+			   w[2]);
+	} else if (!strcmp(w[0], "madded")) {
+		on_modem_added(NULL, atoi(w[1]), NULL);
+	} else if (!strcmp(w[0], "tag")) {
+		/* tag|n: which member of the payload the next event carries */
+		next_tag = atoi(w[1]);
 	} else if (!strcmp(w[0], "adie")) {
 		android_death(NULL, NULL);
 	} else if (!strcmp(w[0], "apresence")) {
@@ -846,9 +873,12 @@ int main(int argc, char **argv)
 	for (; i < argc && strcmp(argv[i], "start"); i++) {
 		g_auto(GStrv) w = g_strsplit(argv[i], ":", -1);
 		if (!strcmp(w[0], "sensor"))
-			/* sensor:<handle>:<type>:<range>:<flags>[:<min delay µs>:<max delay µs>] */
+			/* sensor:<handle>:<type>:<range>:<flags>[:<min delay µs>:<max delay µs>[:<type string>]] */
 			add_sensor(atoi(w[1]), atoi(w[2]), g_ascii_strtod(w[3], NULL), atoi(w[4]),
-				   w[5] ? atoi(w[5]) : 0, w[5] && w[6] ? atoi(w[6]) : 0);
+				   w[5] ? atoi(w[5]) : 0, w[5] && w[6] ? atoi(w[6]) : 0,
+				   w[5] && w[6] && w[7] ? g_strdup(w[7]) : "type");
+		else if (!strcmp(w[0], "modem"))
+			g_setenv("MODEM_SENSOR_MANAGER", w[1], TRUE);
 		else if (!strcmp(w[0], "no-reply"))
 			no_reply_code = atoi(w[1]);
 		else if (!strcmp(w[0], "exception"))
@@ -1542,3 +1572,153 @@ def test_android_node_that_is_no_binder(service):
     out = binary(*ALL, "no-android-sm", "android", "start", "spin").stdout
     assert "android sm=none" in out
     assert "local-object android.hardware.sensors.ISensors\n" not in out
+
+
+# ---- Motorola's pick-up gesture ----
+
+LTV = "sensor:20:65556:1:7:0:0:com.motorola.sensor.ltv"
+
+
+def test_motorola_lift_is_the_pick_up(service):
+    d, binary = service
+    out = binary("sensor:10:1:39.2:0", LTV, "start", f"get|{P}|{BRIDGE}|HasPickUp",
+                 f"call|{P}|{BRIDGE}|:1.5|ClaimPickUp", "hal", "event:20:0,1", "drain", "event:20:-1", "drain",
+                 "event:20:2,1", "drain", "wake-lock", "hal").stdout
+    assert "HasPickUp" in out and "true" in out
+    assert hal_lines(out)[1] == "request;i32 20;i64 0;i64 0;tx 2;request;i32 20;i32 1;tx 1;"
+    # Only the positive one is a lift; the sensor reports again and again, it is not armed anew
+    assert len(signal_lines(out, "PickedUp")) == 1
+    assert hal_lines(out)[2] == ""
+    assert "wake-lock written=3" in out
+
+
+def test_motorola_lift_only_without_the_standard_one(service):
+    d, binary = service
+    # The standard gesture wins; Motorola's non-wakeup twin is of no use
+    out = binary("sensor:14:25:1:5", LTV, "start", f"call|{P}|{BRIDGE}|:1.5|ClaimPickUp", "hal").stdout
+    assert "i32 14;i32 1;tx 1;" in hal_lines(out)[1]
+    out = binary("sensor:20:65556:1:6:0:0:com.motorola.sensor.ltv", "start",
+                 f"call|{P}|{BRIDGE}|:1.5|ClaimPickUp", "hal").stdout
+    assert hal_lines(out)[1] == ""
+
+
+# ---- ISensorManager for the modem's radio service ----
+
+CREATE_ASHMEM, CREATE_QUEUE, CREATE_GRALLOC, GET_DEFAULT, GET_LIST = range(1, 6)
+DISABLE, ENABLE = 1, 2
+SAR = "sensor:30:65552:5:2:0:0"          # capacitive, on change
+SAR_SECOND = "sensor:31:65552:5:0:0:0"   # continuous
+MODEM = ("sensor:10:1:39.2:0", "sensor:12:8:5:3", SAR, SAR_SECOND, "sensor:32:65553:1:4", "modem:modem", "start",
+         "auid|1001")
+
+
+def mcall(code, *values):
+    return f"mcall|{code}|" + ",".join(values)
+
+
+def mqueue(code, *values, kind="mqueue"):
+    return f"{kind}|{code}|" + ",".join(values)
+
+
+def mreplies(out):
+    lines = out.splitlines()
+    return [lines[i + 1][4:] for i, line in enumerate(lines)
+            if line.startswith("mcall ") and line.endswith("status=0")]
+
+
+def test_modem_not_served_without_its_name(service):
+    d, binary = service
+    out = binary(SAR, "start", "tag|10", "event:30:1", "drain").stdout
+    assert "sensorservice" not in out
+    out = binary(SAR, "modem:", "start").stdout
+    assert "sensorservice" not in out
+
+
+def test_modem_gets_its_sensors_only(service):
+    d, binary = service
+    out = binary(*MODEM, mcall(GET_VERSION), mcall(GET_HASH), mcall(GET_LIST), mcall(GET_DEFAULT, "i8"),
+                 mcall(GET_DEFAULT, "i1"), mcall(GET_DEFAULT), mcall(CREATE_ASHMEM), mcall(CREATE_GRALLOC),
+                 "madded|0", "madded|5")
+    assert "add-service android.frameworks.sensorservice.ISensorManager/modem;" in hal_lines(out.stdout)[0]
+    r = mreplies(out.stdout)
+    assert r[0] == "i32 0;i32 1;"
+    assert r[1] == "i32 0;s16 514f08f7a595501066b94e5de878d240b4d49456;"
+    # Not the accelerometer
+    assert r[2].startswith("i32 0;i32 4;parcelable {;i32 12;")
+    assert re.findall(r"parcelable \{;i32 (\d+)", r[2]) == ["12", "30", "31", "32"]
+    assert r[3].startswith("i32 0;parcelable {;i32 12;")
+    assert r[4] == r[5] == "i32 -3;s16 No such sensor;i32 0;"
+    assert r[6] == r[7] == "i32 -7;s16 Not supported;i32 0;"
+    assert "Cannot serve android.frameworks.sensorservice.ISensorManager/modem (status 5)" in out.stderr
+
+
+def test_modem_events(service):
+    d, binary = service
+    out = binary(*MODEM, mcall(CREATE_QUEUE, "o"), mqueue(GET_VERSION), mqueue(ENABLE, "i30", "i200000", "l0"),
+                 "tag|10", "event:30:1", "tag|10", "event:31:1", "tag|0", "event:30:1", "drain", "hal",
+                 mqueue(DISABLE, "i30"), "running|30", "tag|10", "event:30:2", "drain", "hal").stdout
+    r = mreplies(out)
+    assert r[0] == "i32 0;object set;"
+    assert r[1] == "i32 0;i32 1;"
+    assert r[2] == "i32 0;request;i32 30;i64 200000000;i64 0;tx 2;request;i32 30;i32 1;tx 1;"
+    # Its sensor's event as Event parcel: time, handle, type, the 16 values; not the one of the
+    # sensor it has off, nor a kind of payload these sensors do not have
+    values = "float 1.0000;" + "float 0.0000;" * 15
+    assert hal_lines(out)[4] == ("request;parcelable {;i64 1;i32 30;i32 0;i32 1;i32 10;parcelable {;i32 16;"
+                                 + values + "};};tx-oneway 1;")
+    assert r[3] == "i32 0;request;i32 30;i32 0;tx 1;"
+    assert running(out) == ["30=-1"]
+    assert hal_lines(out)[-1] == "" or "tx-oneway" not in hal_lines(out)[-1]
+
+
+def test_modem_proximity_shared_with_a_call(service):
+    d, binary = service
+    out = binary(*MODEM, f"call|{P}|{IF}|:1.5|ClaimProximity", "tag|4", "event:12:0", "drain", "hal",
+                 mcall(CREATE_QUEUE, "o"), mqueue(ENABLE, "i12", "i20000", "l0"), "running|12",
+                 f"call|{P}|{IF}|:1.5|ReleaseProximity", "running|12", mqueue(DISABLE, "i12"), "running|12",
+                 "tag|4", "event:12:0", "drain", mqueue(ENABLE, "i12", "i20000", "l0")).stdout
+    r = mreplies(out)
+    # Running already: the last value at once, the sensor itself only reports the next change
+    assert r[1].startswith("i32 0;request;parcelable {;i64 1;i32 12;i32 0;i32 1;i32 4;float 0.0000;};tx-oneway 1;")
+    assert running(out) == ["12=20000000", "12=20000000", "12=-1"]
+    # Off meanwhile: a late event is not kept, the sensor reports its value when it starts
+    assert "tx-oneway" not in r[3]
+
+
+def test_modem_one_shot_sensor_is_off_after_firing(service):
+    d, binary = service
+    out = binary(*MODEM, mcall(CREATE_QUEUE, "o"), mqueue(ENABLE, "i32", "i0", "l0"), "tag|10", "atype|32|65553",
+                 "event:32:1", "drain", "running|32", "hal").stdout
+    assert running(out) == ["32=-1"]
+    assert any("tx-oneway 1;" in line for line in hal_lines(out))
+
+
+def test_modem_queue_refuses_what_it_cannot_do(service):
+    d, binary = service
+    out = binary(*MODEM, mcall(CREATE_QUEUE), mcall(CREATE_QUEUE, "o"), mqueue(ENABLE, "i10", "i0", "l0"),
+                 mqueue(ENABLE, "i99", "i0", "l0"), mqueue(ENABLE, "i30"), mqueue(7),
+                 mqueue(ENABLE, "i30", "i0", "l0", kind="mstale")).stdout
+    r = mreplies(out)
+    assert r[0] == "i32 -3;s16 No callback;i32 0;"
+    no_such = "i32 -3;s16 No such sensor;i32 0;"
+    assert r[2:5] == [no_such] * 3
+    assert r[5] == "i32 -7;s16 Not supported;i32 0;"
+    assert r[6] == no_such
+
+
+@pytest.mark.parametrize("uid", ["0", "1000", "1047", "10100"])
+def test_modem_only_the_radio_may_call(service, uid):
+    d, binary = service
+    r = binary(*MODEM, mcall(CREATE_QUEUE, "o"), f"auid|{uid}", mcall(GET_LIST),
+               mqueue(ENABLE, "i30", "i0", "l0"), "running|30")
+    assert mreplies(r.stdout)[1:] == ["i32 -1;s16 Caller not allowed;i32 0;"] * 2
+    assert running(r.stdout) == ["30=-1"]
+    assert f"Refused a sensor manager call from uid {uid}" in r.stderr
+
+
+@pytest.mark.parametrize("gone", ["adie", mcall(CREATE_QUEUE, "o"), "sigterm"])
+def test_modem_gone_or_a_new_queue_switches_its_sensors_off(service, gone):
+    d, binary = service
+    out = binary(*MODEM, mcall(CREATE_QUEUE, "o"), mqueue(ENABLE, "i30", "i0", "l0"), gone).stdout
+    after = "".join(hal_lines(out)[3:])
+    assert "request;i32 30;i32 0;tx 1;drop;" in after

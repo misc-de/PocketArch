@@ -38,7 +38,7 @@ project has one of its own.
 | Wi-Fi, hotspot | `wlan_drv_gen4m_6878`, `/dev/wmtWifi` | `plinius-device` (`plinius-wlan.service`), `pocketarch-wpa_supplicant` |
 | USB functions | configfs gadget on `mtu3`, Type-C class | `pocketarch-usb` |
 | Charging | sysfs of MediaTek's charger and the Qi chip | `pocketarch-charge` (`plinius-charge`) |
-| Video | V4L2 `mtk-vcodec-dec`/`-enc`, the MDP | `mt6878-vdec` |
+| Video | V4L2 `mtk-vcodec-dec`/`-enc`, the MDP; Ultra: `msm_vidc` | `mt6878-vdec`; `sm8635-vidc` |
 | Power hints | AIDL `IPower` v4 | `pocketarch-powerhint` |
 | Power profiles | Android system properties per device | `pocketarch-powerhint` (`pocketarch-power-profiles`) |
 
@@ -356,6 +356,20 @@ Ultra's kernel (`CONFIG_LEDS_USER=y` in `ctwo-kernel`).
   level 5.1, H.265 Main only; up to 3840×2160. H.264 bit rates follow Android's camcorder profiles
   of this phone, H.265 takes half of them.
 
+On the Motorola Edge 50 Ultra `sm8635-vidc` does this with Qualcomm's `msm_vidc` (`/dev/video32`
+decodes, `/dev/video33` encodes): `vidch264dec`, `vidch265dec`, `vidcvp9dec`, `vidcav1dec`,
+`vidch264enc` and `vidch265enc`, also of rank primary + 2.
+
+- The driver has no memory of its own: it neither maps nor exports buffers and takes only dma-bufs
+  the program brings along, here from the system heap. GStreamer's own `v4l2` codecs register for
+  the driver but fail on that, so `60-sm8635-vidc.conf` takes them out of the choice.
+- Pictures come as plain NV12, or P010 with 10 bits, and go downstream without a copy when it reads
+  their layout from the video meta. H.264, H.265 (8 and 10 bits), VP9 and AV1 are bit-exact against
+  FFmpeg's software decoders. Interlaced video is refused and left to the software.
+- The encoder makes H.264 in High, or in Main or Baseline and at the level that downstream asks for
+  (Schwupp's screen casts), and H.265 in Main, up to 4096×4096.
+- Firefox decodes in its own process without GStreamer and does not use either package.
+
 ## Audio
 
 The vendor's legacy HAL `audio.primary.mediatek.so` runs inside `audio-hal-bridge`, a user service
@@ -483,13 +497,26 @@ stay unchanged. A sensor runs only while a client claims it.
 | light (behind the panel) | automatic brightness (Phosh) |
 | proximity (wakeup sensor) | display off in calls, no wake-up in a pocket |
 | geomagnetic rotation vector | compass heading (geoclue); follows a turn at once |
-| pick-up gesture (wakeup sensor) | `pocketarch-wake` (Tilt, Brighten When Picked Up) |
+| pick-up gesture (wakeup sensor) | `pocketarch-wake` (Tilt, Brighten When Picked Up, Phosh's glance at the clock on a panel that cannot doze) |
 | step counter | `pocketarch-steps`, counted on the hub also while the phone sleeps (Settings > Health > Steps) |
 | gravity, linear acceleration, rotation vectors | `/net/hadess/SensorProxy/Gravity` for `pocketarch-ambient` and 360° views |
-| SAR (Awinic AW963xx) | `plinius-sar`, [mediatek-radio-extension.md](mediatek-radio-extension.md#sar) |
+| SAR (Awinic AW963xx, Plinius) | `plinius-sar`, [mediatek-radio-extension.md](mediatek-radio-extension.md#sar) |
 
 The step counter's signal goes only to those who claimed it. Android in Waydroid gets `ISensors`
 version 1 from the same bridge.
+
+On the Motorola Edge 50 Ultra the bridge serves two more users:
+
+- **Transmit power near the body.** Qualcomm's RIL lowers it by itself there: `libmdmcutback` in
+  `qcrilNrd` reads the proximity sensors and Motorola's CapSense through Android's sensor manager,
+  whose name Halium's `minimediaservice` holds with an empty list (cameras and GNSS need it to be
+  there). The bridge offers the same interface as `ISensorManager/modem`
+  (`MODEM_SENSOR_MANAGER=modem`), only to the radio's user and only with these sensors, and
+  `libpocketarch_modem_sensors.so` of `ctwo-device`, preloaded into the RIL, asks for that name.
+  `audio-hal-bridge` tells the RIL over `/dev/socket/cutback` when the earpiece plays, as Motorola's
+  audio server does.
+- **Pick-up.** The phone has Motorola's gesture `com.motorola.sensor.ltv` in place of Android's
+  pick-up type; the bridge offers it as the same `PickUp`.
 
 The light sensor's firmware subtracts the panel's own light and needs the colour shown over it.
 `pocketarch-phoc` (patch 0034) reads that part of the screen, and `pocketarch-backlight-wake` writes

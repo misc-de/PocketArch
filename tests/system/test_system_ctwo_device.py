@@ -216,6 +216,96 @@ def stand_in(tmp_path_factory):
     return d / STAND_IN
 
 
+# --- The antennas' capacitive sensors for the radio service (SAR) --------------------------------
+
+MODEM_SENSORS = "libpocketarch_modem_sensors.so"
+
+
+@pytest.fixture(scope="module")
+def modem_sensors(tmp_path_factory):
+    """The library preloaded into qcrild, built with the PKGBUILD's own commands"""
+    if shutil.which("cc") is None:
+        pytest.skip("no C compiler")
+    d = tmp_path_factory.mktemp("modem-sensors")
+    for name in ("modem-sensors.c", "modem-sensors-libdl.c"):
+        shutil.copy2(CTWO / name, d)
+    build = (CTWO / "PKGBUILD").read_text().split("\nbuild() {\n")[1].split("\n}\n")[0]
+    commands = re.findall(r"\t\$\{CC:-cc\} -O2 -fPIC(?:.*\\\n)*.*modem-sensors.*$", build, re.M)
+    assert len(commands) == 2
+    subprocess.run(["bash", "-c", "set -e\n" + "\n".join(commands)], cwd=d, check=True,
+                   env={**os.environ, "CC": "cc"})
+    return d / MODEM_SENSORS
+
+
+def test_modem_sensors_for_androids_linker(modem_sensors):
+    dynamic = readelf("-d", modem_sensors)
+    # Only the image's libdl.so: no glibc
+    assert re.findall(r"\(NEEDED\).*\[(.*)\]", dynamic) == ["libdl.so"]
+    assert f"Library soname: [{MODEM_SENSORS}]" in dynamic
+    symbols = readelf("--dyn-syms", modem_sensors)
+    assert re.findall(r" GLOBAL DEFAULT +\d+ (\S+)", symbols) == ["AServiceManager_waitForService"]
+    assert set(re.findall(r" UND (\S+)", symbols)) == {"dlopen", "dlsym"}
+    page = [line for line in readelf("-l", modem_sensors).splitlines() if line.strip().startswith("LOAD")]
+    assert page and all(line.split()[-1] == "0x4000" for line in page)
+    pkgbuild = (CTWO / "PKGBUILD").read_text()
+    assert f'install -Dm644 {MODEM_SENSORS} -t "$o/vendor/lib64"' in pkgbuild
+
+
+def test_modem_sensors_asks_for_the_bridges_instance_only(tmp_path):
+    if shutil.which("cc") is None:
+        pytest.skip("no C compiler")
+    (tmp_path / "t.c").write_text(r"""
+#include <stdio.h>
+#include <string.h>
+static int have_library = 1, have_symbol = 1;
+static void *wait(const char *name) { printf("wait %s\n", name ? name : "-"); return "service"; }
+void *test_dlopen(const char *name, int flags) { printf("dlopen %s %d\n", name, flags); return have_library ? "lib" : NULL; }
+void *test_dlsym(void *lib, const char *name) { printf("dlsym %s\n", name); return have_symbol ? (void *)wait : NULL; }
+#define dlopen test_dlopen
+#define dlsym test_dlsym
+#include "modem-sensors.c"
+int main(void)
+{
+	const char *names[] = {PLACEHOLDER, "android.frameworks.sensorservice.ISensorManager/defaul",
+			       "android.frameworks.sensorservice.ISensorManager/default2", "android.hardware.power.IPower/default",
+			       "", NULL};
+	for (int i = 0; i < 6; i++)
+		printf("got %s\n", (char *)AServiceManager_waitForService(names[i]));
+	have_symbol = 0;
+	printf("got %d\n", AServiceManager_waitForService(PLACEHOLDER) != NULL);
+	have_library = 0;
+	printf("got %d\n", AServiceManager_waitForService(PLACEHOLDER) != NULL);
+	return 0;
+}
+""")
+    subprocess.run(["cc", "-Wall", "-I", str(CTWO), "-o", str(tmp_path / "t"), str(tmp_path / "t.c")], check=True)
+    out = subprocess.run([str(tmp_path / "t")], capture_output=True, text=True, check=True).stdout.splitlines()
+    manager = "android.frameworks.sensorservice.ISensorManager"
+    assert [line[5:] for line in out if line.startswith("wait ")] == [
+        f"{manager}/modem", f"{manager}/defaul", f"{manager}/default2", "android.hardware.power.IPower/default", "", "-"]
+    assert out[:2] == ["dlopen libbinder_ndk.so 2", "dlsym AServiceManager_waitForService"]
+    assert [line for line in out if line.startswith("got ")] == ["got service"] * 6 + ["got 0"] * 2
+
+
+def test_modem_sensors_and_the_bridge_name_the_same_service():
+    source = (CTWO / "modem-sensors.c").read_text()
+    bridge = (PKG / "sensor-proxy-bridge" / "sensor-proxy-bridge.c").read_text()
+    name = re.search(r'#define SENSORS "([^"]+)"', source).group(1)
+    iface = re.search(r'#define MODEM_IFACE "([^"]+)"', bridge).group(1)
+    variable = re.search(r'#define MODEM_ENV "([^"]+)"', bridge).group(1)
+    dropin = {(s, k): v for s, k, v in unit_lines(CTWO / "ctwo-sensor-proxy-bridge.conf")}
+    instance = dropin["Service", "Environment"].removeprefix(f"{variable}=")
+    assert name == f"{iface}/{instance}"
+    library = VENDOR / "lib64" / "libsensorndkbridge.so"
+    if not library.is_file():
+        pytest.skip("no unpacked Edge 50 Ultra firmware")
+    data = library.read_bytes()
+    assert b"AServiceManager_waitForService" in data
+    # Version 1 of the interface, as the vendor's client library has it
+    digest = re.search(r'#define MODEM_HASH "([0-9a-f]{40})"', bridge).group(1)
+    assert digest.encode() in (VENDOR / "lib64" / "android.frameworks.sensorservice-V1-ndk.so").read_bytes()
+
+
 def test_tethering_stand_in_for_androids_linker(stand_in):
     dynamic = readelf("-d", stand_in)
     # no libc: Android's linker has bionic, not glibc
@@ -447,7 +537,8 @@ def test_vendor_services_overridden_and_disabled():
     blocks = "\n".join(lines).split("service ")[1:]
     services = {b.splitlines()[0]: set(b.splitlines()[1:]) for b in blocks}
     assert set(services) == {"time_daemon /vendor/bin/time_daemon",
-                             "vendor.cnss_diag /system/vendor/bin/cnss_diag -q -f -t HELIUM"}
+                             "vendor.cnss_diag /system/vendor/bin/cnss_diag -q -f -t HELIUM",
+                             "vendor.qcrild /vendor/bin/hw/qcrilNrd"}
     # override replaces the vendor's definition, disabled keeps class_start from it
     assert all({"override", "disabled"} <= options for options in services.values())
     # the vendor's user and groups stay: only override and disabled are added
@@ -458,6 +549,28 @@ def test_vendor_services_overridden_and_disabled():
     assert "#   time_daemon" in text and "#   vendor.cnss_diag" in text
     assert ('install -Dm644 halium-services-off.rc "$o/vendor/etc/init/qms.rc"'
             in (CTWO / "PKGBUILD").read_text())
+
+
+def rc_service(text, name):
+    """The options of a service in an init file"""
+    block = re.search(rf"^service {re.escape(name)}\n((?:[ \t]+.*\n?|\n)*)", text, re.M).group(1)
+    return [line.strip() for line in block.splitlines() if line.strip()]
+
+
+def test_radio_service_as_the_vendors_but_for_its_transmit_power():
+    ours = rc_service((CTWO / "halium-services-off.rc").read_text(), "vendor.qcrild /vendor/bin/hw/qcrilNrd")
+    assert f"setenv LD_PRELOAD {MODEM_SENSORS}" in ours
+    # audio-hal-bridge runs as the phone's user, whom pocketarch-base puts into Android's group audio
+    assert "socket cutback stream 660 audioserver audio" in ours
+    real = FIRMWARE_INIT / "qcrilNrd.rc"
+    if not real.is_file():
+        pytest.skip("no unpacked Edge 50 Ultra firmware")
+    vendor = rc_service(real.read_text(), "vendor.qcrild /vendor/bin/hw/qcrilNrd")
+    assert set(vendor) - set(ours) == {"socket cutback stream 660 audioserver radio"}
+    assert set(ours) - set(vendor) == {"override", "socket cutback stream 660 audioserver audio",
+                                       f"setenv LD_PRELOAD {MODEM_SENSORS}"}
+    # init reads the files by name: the vendor's definition before the one that overrides it
+    assert "qcrilNrd.rc" < "qms.rc"
 
 
 def test_peripheral_manager_runs_for_the_radio():
@@ -608,7 +721,7 @@ def test_headset_voice_through_the_audio_dsp():
     assert re.search(r"^\tctwo-sco-offload\.lua$", pkgbuild, re.M)
     assert ('install -Dm644 ctwo-sco-offload.lua "$pkgdir/usr/share/wireplumber/scripts/ctwo/sco-offload.lua"'
             in pkgbuild)
-    assert "'audio-hal-bridge>=0.6-32'" in pkgbuild and "'pocketarch-pipewire-audio>=1:1.6.12-12'" in pkgbuild
+    assert "'audio-hal-bridge>=0.6-33'" in pkgbuild and "'pocketarch-pipewire-audio>=1:1.6.12-12'" in pkgbuild
 
 
 def test_audio_conf_as_wireplumber_reads_it():
@@ -1476,7 +1589,8 @@ def test_display_config_reaches_binder_and_phocs_colour_only():
 
 def test_bridge_comes_back_after_the_hals_restart():
     dropin = unit_lines(CTWO / "ctwo-sensor-proxy-bridge.conf")
-    assert dropin == [("Unit", "After", "ctwo-display-config.service"), ("Service", "Restart", "always")]
+    assert dropin == [("Unit", "After", "ctwo-display-config.service"), ("Service", "Restart", "always"),
+                      ("Service", "Environment", "MODEM_SENSOR_MANAGER=modem")]
     assert ('install -Dm644 ctwo-sensor-proxy-bridge.conf \\\n'
             '\t\t"$pkgdir/usr/lib/systemd/system/sensor-proxy-bridge.service.d/ctwo.conf"'
             in (CTWO / "PKGBUILD").read_text())
@@ -1516,7 +1630,7 @@ def test_display_config_built_for_the_phone():
     pkgbuild = (CTWO / "PKGBUILD").read_text()
     assert re.search(r"^arch=\(aarch64\)$", pkgbuild, re.M)
     depends = re.search(r"^depends=\((.*?)\)$", pkgbuild, re.M | re.S).group(1).split()
-    assert {"glib2", "libgbinder", "systemd-libs", "sensor-proxy-bridge"} <= set(depends)
+    assert {"glib2", "libgbinder", "systemd-libs", "'sensor-proxy-bridge>=0.11'"} <= set(depends)
     assert "$(pkg-config --cflags --libs libgbinder glib-2.0 libsystemd)" in pkgbuild
     assert "-o ctwo-display-config ctwo-display-config.c" in pkgbuild
 

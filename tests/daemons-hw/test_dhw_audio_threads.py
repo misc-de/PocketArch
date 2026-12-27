@@ -386,3 +386,21 @@ def test_fm_graph_that_does_not_run(audio):
     out = fm(audio, "stream:hal_fm_input:driving:0", "on:hal_fm_input", "at:fm-read:2:sync:quit")
     # Nobody took the sound: nothing delivered, the thread goes on with the next read
     assert "deliver" not in out and out.splitlines()[-2:] == [f"close-in {FM:#x}", "fm thread ended"]
+
+
+def test_the_earpiece_at_the_head_only_while_it_plays(audio):
+    # For the transmit power near the body: told when the earpiece plays, not when it stands by
+    # with the route still on it
+    out = audio("setup", "compact", "at:out-standby:1:async:on:hal_earpiece", "at:out-write:8:sync:off:hal_earpiece",
+                "at:out-standby:2:async:quit", "run-playback").splitlines()
+    told = [line for line in out if line.startswith("qcril-earpiece ")]
+    assert told == ["qcril-earpiece 1", "qcril-earpiece 0"]
+    first, last = out.index(told[0]), out.index(told[1])
+    standbys = [i for i, line in enumerate(out) if line == "out-standby"]
+    assert out.index("out routing=1") < first < standbys[1] < last
+
+
+def test_a_call_on_the_earpiece_is_at_the_head_without_a_sound_of_ours(audio):
+    # The modem's voice does not go through the bridge's streams
+    out = audio("setup", "route:0:0:0:1:0:0:0", "route:0:0:0:1:1:0:0", "route:0:0:0:0:0:0:0").splitlines()
+    assert [line for line in out if line.startswith("qcril-earpiece ")] == ["qcril-earpiece 1", "qcril-earpiece 0"]

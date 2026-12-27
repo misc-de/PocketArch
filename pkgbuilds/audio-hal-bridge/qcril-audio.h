@@ -3,6 +3,8 @@
 #ifndef QCRIL_AUDIO_H
 #define QCRIL_AUDIO_H
 
+#include <stdbool.h>
+
 /* Hands a key=value list to the HAL's set_parameters(); returns its status (0: done) */
 typedef int (*qcril_audio_set_fn)(void *data, const char *kv_pairs);
 /* The HAL's get_parameters(): a string from malloc(), which the caller frees, or NULL */
@@ -18,5 +20,9 @@ struct qcril_audio *qcril_audio_new(const char *device, qcril_audio_set_fn set, 
  * interface meanwhile, and looks for the others */
 void qcril_audio_renew(struct qcril_audio *q);
 void qcril_audio_free(struct qcril_audio *q);
+
+/* Whether the earpiece plays, for the transmit power at the head (Motorola); nothing on a phone
+ * whose radio service does not ask for it */
+void qcril_audio_earpiece(bool plays);
 
 #endif

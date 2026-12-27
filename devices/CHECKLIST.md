@@ -174,7 +174,9 @@ before everything else a phone gets.
   the Plinius's MediaTek driver has the CRTC property `DOZE_ACTIVE`; with the CRTC off and
   `DOZE_ACTIVE` set, its command-mode panel keeps showing the last picture, and the phone can
   suspend (`pocketarch-phoc` 0015, 0016, 0022, 0023). Another chip needs its own way in
-  (Qualcomm: still to find); without one the switch in Settings has nothing to drive.
+  (Qualcomm: still to find). Without one the switch in Settings shows the clock for ten seconds
+  at a pick-up or a notification ([standby.md](../doc/standby.md#on-a-panel-that-cannot-doze)):
+  needs `HasPickUp` and the proximity sensor.
 - **Minute wake-ups:** an RTC alarm (`CLOCK_REALTIME_ALARM`) as a wake-up source, for
   `plinius-suspend` to draw the next minute.
 - **The CRTC off while dozing:** the driver's wakelock shows it (Plinius: `mtk_drm_crtc_suspend`);
@@ -196,7 +198,8 @@ before everything else a phone gets.
 - **Glove mode and other touch modes:** `HasGloveMode`; edge, pocket and liquid modes of the
   touch class.
 - **Tilt and pick-up:** `HasTilt`, `HasPickUp` (sensor hub); vendor gestures in the sensor HAL
-  (Motorola's chop and camera gestures).
+  (Motorola's chop and camera gestures). Without Android's pick-up type look for the vendor's own
+  (Ultra: `com.motorola.sensor.ltv`, taken by `sensor-proxy-bridge`).
 - **First touch after waking:** must not be lost (phoc `touch_cancel`).
 
 ## 8. Power, charging and standby
@@ -263,7 +266,11 @@ from `wifi-calling-bridge`), which is the proof.
   Advanced Mobile Location ([emergency-calls.md](../doc/emergency-calls.md)).
 - **Other calls and messages:** call audio on the earpiece (`callaudiod`), busy tone, call
   waiting; SMS (also over IMS), MMS, mobile data and its limit.
-- **SAR:** proximity or CapSense lowering transmit power (`plinius-sar` is MediaTek's).
+- **SAR:** proximity or CapSense lowering transmit power, and who decides it. Plinius: we do
+  (`plinius-sar`). Ultra: the RIL itself (`libmdmcutback`), once it gets Android's sensor manager
+  and hears of the earpiece ([hardware.md](../doc/hardware.md#sensors)). **Seen:** Halium's
+  `minimediaservice` answers for the sensor manager with an empty list, and the RIL then runs
+  without SAR sensors and says so only in its log.
 
 ## 10. Wireless and location
 
@@ -299,7 +306,10 @@ from `wifi-calling-bridge`), which is the proof.
 - **Cameras:** every camera in the bridge, flash, HDR. **Seen:** udev's `v4l_id` opening the
   Plinius's imgsys node panicked the kernel (rules masked).
 - **Torch:** the flash LEDs for `pocketarch-torch` (drop-in per phone).
-- **Video:** hardware decoding and encoding (Plinius: `mt6878-vdec`; Ultra: `msm_vidc` not yet).
+- **Video:** hardware decoding and encoding (Plinius: `mt6878-vdec`; Ultra:
+  `sm8635-vidc`). Try GStreamer's own `v4l2` codecs first. **Seen:** on the Ultra they register for
+  `msm_vidc` above the software codecs, but the driver takes only dma-bufs the program brings
+  along, and videos did not play.
 - **Vibration:** the force-feedback device for `vibrator-ff-bridge`.
 
 ## 12. Sensors, keys and biometrics

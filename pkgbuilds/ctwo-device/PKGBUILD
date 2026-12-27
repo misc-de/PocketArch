@@ -2,7 +2,7 @@
 
 pkgname=ctwo-device
 pkgver=0.1
-pkgrel=30
+pkgrel=31
 pkgdesc="Device configuration for Motorola Edge 50 Ultra (ctwo): binder, vendor nodes, display, boot chain check"
 arch=(aarch64)
 license=(MIT)
@@ -19,25 +19,29 @@ license=(MIT)
 # pocketarch-face: face unlock on the CPU, without the MediaTek parts of mt6878-face (from 0.3-16)
 # sm8635-xtra: Qualcomm's orbit predictions (XTRA) for the GNSS engine, a faster first GPS fix
 #   (Settings > Privacy > Location > Faster GPS Fix); here, so updated phones get it too
+# sm8635-vidc: video decoded and encoded by the chip; here, so updated phones get it too
 # pocketarch-charge: stop at 80 % and Battery Share through Motorola's charger (from 0.3), which
 #   halium-powershare.rc hands to it; pocketarch-wake: double tap through Motorola's touch driver
 #   (from 0.7); ofono-binder-plugin-ext-qti: VoLTE and SMS over IMS, which ofono-binder.conf
 #   switches on (extPlugin=qti); wifi-calling-bridge: calls over the Wi-Fi through Qualcomm's cnd
 #   and IWLAN data service (from 0.1-5), here, so updated phones get it too
 # glib2, libgbinder, systemd-libs: ctwo-display-config, the display services for the light sensor;
-#   sensor-proxy-bridge: what it restarts the sensors HAL for; glib2 and libgbinder also ctwo-netd,
+#   sensor-proxy-bridge: what it restarts the sensors HAL for, and from 0.11 on the sensors for the
+#   modem's transmit power near the body (modem-sensors.c); glib2 and libgbinder also ctwo-netd,
 #   netd's interface for Qualcomm's modem data service
 # pocketarch-crypt: the password prompt of the encryption in the Halium ramdisk takes the files and
 #   steps of this phone (crypt-files, crypt-prepare) from 0.13-30 on
 # audio-hal-bridge, pocketarch-pipewire-audio: calls on a Bluetooth headset through the audio DSP
-#   (50-ctwo-audio.conf) need the bridge to connect the HAL's SCO devices (from 0.6-32) and the
+#   (50-ctwo-audio.conf) need the bridge to connect the HAL's SCO devices (from 0.6-32; from
+#   0.6-33 it tells the modem when the earpiece is at the head) and the
 #   hands-free gateway without a dummy call while the modem has a call (from 1:1.6.12-12)
 depends=('pocketarch-base>=0.1' 'pocketarch-bootcheck>=0.2' hybris-gbm 'pocketarch-backlight-wake>=0.5-7' 'pocketarch-powerhint>=0.2'
 	'pocketarch-phoc>=0.59.0-39' 'libhybris>=0.1.0.20260624-12' 'pocketarch-torch>=0.5-9'
-	'pocketarch-phosh>=0.59.0-92' 'pocketarch-face>=0.3-16' sm8635-xtra 'pocketarch-charge>=0.3'
-	'pocketarch-wake>=0.7' glib2 libgbinder systemd-libs sensor-proxy-bridge
+	'pocketarch-phosh>=0.59.0-92' 'pocketarch-face>=0.3-16' sm8635-xtra sm8635-vidc
+	'pocketarch-charge>=0.3'
+	'pocketarch-wake>=0.7' glib2 libgbinder systemd-libs 'sensor-proxy-bridge>=0.11'
 	ofono-binder-plugin-ext-qti 'wifi-calling-bridge>=0.1-5' 'pocketarch-crypt>=0.13-30'
-	'audio-hal-bridge>=0.6-32' 'pocketarch-pipewire-audio>=1:1.6.12-12')
+	'audio-hal-bridge>=0.6-33' 'pocketarch-pipewire-audio>=1:1.6.12-12')
 # The users of its ueventd.rc (aid_system and the others), for health-hal-bridge and the like
 provides=(pocketarch-android-users)
 # One device package per phone: both bring /etc/gbinder.d, phoc.ini and the panel data. Never the
@@ -89,6 +93,8 @@ source=(
 	ctwo-netd.service
 	connectivity-native.c
 	connectivity-native.map
+	modem-sensors.c
+	modem-sensors-libdl.c
 	ctwo-nicmd-renew
 	ctwo-ofono-nicmd.conf
 	crypt-files
@@ -114,7 +120,7 @@ sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
             '081b0e6ec8850d42500304ffe4c1b1c446f60a7f66452cfb808a577bb17880f3'
             'fe5d01a1301c581cb2c3274a4b41d3692cbec53fe6e25bcb48faf9500406e2bc'
             '294b22e74f3bfce423a7e989d4db695acdb74e7294d14019503b6ed55f2da22b'
-            '2ca71797cd4ddab06735437fd2baf2b1635632a5c5107cdbf32d9a8f582b2c79'
+            '8086d4fed076062ca50e54d74769adbc28a55ea8eccc9aa3c14bf310a4277733'
             'bfeada660accbe09f90bcfd329367216ac25f148c57f9d0d63418654a34c4357'
             'e414d8eab15357bd0ab275ab5e7917a0dac7609fe676a16283b3dddbdb4cae1d'
             '860c861a3deec547c971bc2396ca8b4c5654d0812b586f060a340598e097028f'
@@ -136,11 +142,13 @@ sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
             '76af5cb740e504674fe862b1623f570df6e6aad64a58dcc827444a5593ffec0f'
             '28db0e0a29cd9bdb9012883f0258be4b76bede376c018303f79e718290e7823c'
             '8637710e24f7c6e9207ce50d387f26e10649937ffeec880c9c18f66b29c13d68'
-            'e744cb793045bb42c9b04f5aa84755439b823c32a81890bb220fbcd9cb5593b1'
+            '5e4104e8e78f9fb35e6fdd45daa41a56238b5c9cc27d3610d74b985c2331da6d'
             '427625d17743747ff0759ebe3d0ac15566de258524633125415aa252a8d79929'
             '6e506ac6f36b5174545f307ff0baaeee29da7620aebe0fa05a8dba39e3584e12'
             '163ff55298b8605d5c41a184a58d1ecd8af8cecf7df884f1081971ba95a80d79'
             '54380b1432b727ea3c398f224d12f00761517563fc9c4e3fb8609ced1dac33b2'
+            '08847a58b4d133e4160ace05673f9db1c28a5235ccb1fc4d7680d8092723f0af'
+            '9920752aee5167cb2d9e277ec2c5879e6c7ed6699389b19e778695616896ae71'
             '47099e1e0991516e1bc9eeb37ba01c135658e5e44186fd05bd97c618ff83b046'
             '6c596ac2d9cd43060a74e14374d171b460dc561b55fa4d4394bc289afc56f688'
             '3a9096eca275715bb4bdf7e3a817ac0d31efb99b888c61c1b4b9a1ffba0e6898'
@@ -161,6 +169,12 @@ build() {
 		-Wl,-soname,libcom.android.tethering.connectivity_native.so \
 		-Wl,--version-script=connectivity-native.map -Wl,--hash-style=both -Wl,-z,max-page-size=16384 \
 		-Wl,-z,relro,-z,now -o libcom.android.tethering.connectivity_native.so connectivity-native.c
+	# Preloaded into qcrild (modem-sensors.c), likewise; libdl.so stands for the image's in the link
+	${CC:-cc} -O2 -fPIC -fno-stack-protector -fno-builtin -nostdlib -shared -Wl,-soname,libdl.so \
+		-o libdl.so modem-sensors-libdl.c
+	${CC:-cc} -O2 -fPIC -fno-stack-protector -fno-builtin -nostdlib -shared -Wall -Wextra \
+		-Wl,-soname,libpocketarch_modem_sensors.so -Wl,--no-undefined -Wl,--hash-style=both \
+		-Wl,-z,max-page-size=16384 -Wl,-z,relro,-z,now -o libpocketarch_modem_sensors.so modem-sensors.c libdl.so
 }
 
 package() {
@@ -201,6 +215,9 @@ package() {
 	# vendor's libraries (.halium-overlay-dir; nothing else is bound there), and netd's interface
 	# it waits for (ctwo-netd.c)
 	install -Dm644 libcom.android.tethering.connectivity_native.so -t "$o/vendor/lib64"
+	# The antennas' capacitive sensors for Motorola's transmit power control in qcrild
+	# (modem-sensors.c, preloaded by halium-services-off.rc; the sensors: ctwo-sensor-proxy-bridge.conf)
+	install -Dm644 libpocketarch_modem_sensors.so -t "$o/vendor/lib64"
 	touch "$o/vendor/lib64/.halium-overlay-dir"
 	install -Dm755 ctwo-netd -t "$pkgdir/usr/lib/ctwo"
 	install -Dm644 ctwo-netd.service -t "$pkgdir/usr/lib/systemd/system"

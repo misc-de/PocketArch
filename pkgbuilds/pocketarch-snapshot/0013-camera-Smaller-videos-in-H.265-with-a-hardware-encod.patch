@@ -10,11 +10,11 @@ the size for the same picture. Off by default, as some older devices
 and programs cannot play them.
 
 aperture gets the video format H265Mp4 (MP4 with video/x-h265); the
-hardware encoders known for it include pliniush265enc of the Volla
-Phone Plinius.
+hardware encoders known for it include pliniush265enc (MediaTek) and
+vidch265enc (Qualcomm).
 ---
  aperture/src/enums.rs                   |  6 ++++-
- aperture/src/utils.rs                   |  6 +++++
+ aperture/src/utils.rs                   |  7 +++++++
  aperture/src/viewfinder.rs              | 30 ++++++++++++++++++++-
  data/org.gnome.Snapshot.gschema.xml.in  |  5 ++++
  data/resources/ui/preferences_window.ui |  9 +++++++
@@ -28,7 +28,7 @@ Phone Plinius.
  po/ru.po                                |  8 ++++++
  src/widgets/camera.rs                   | 36 +++++++++++++++++++------
  src/widgets/preferences_window.rs       |  9 +++++++
- 15 files changed, 155 insertions(+), 10 deletions(-)
+ 15 files changed, 156 insertions(+), 10 deletions(-)
 
 diff --git a/aperture/src/enums.rs b/aperture/src/enums.rs
 index 642b3ba..5b7892a 100644
@@ -64,12 +64,13 @@ diff --git a/aperture/src/utils.rs b/aperture/src/utils.rs
 index fd4ba4c..9b06ae8 100644
 --- a/aperture/src/utils.rs
 +++ b/aperture/src/utils.rs
-@@ -217,6 +217,12 @@ pub fn is_hardware_encoding_supported(format: crate::VideoFormat) -> bool {
+@@ -217,6 +217,13 @@ pub fn is_hardware_encoding_supported(format: crate::VideoFormat) -> bool {
                  || registry.lookup_feature("vah264enc").is_some()
                  || registry.lookup_feature("v4l2h264enc").is_some()
          }
 +        crate::VideoFormat::H265Mp4 => {
 +            registry.lookup_feature("pliniush265enc").is_some()
++                || registry.lookup_feature("vidch265enc").is_some()
 +                || registry.lookup_feature("vah265lpenc").is_some()
 +                || registry.lookup_feature("vah265enc").is_some()
 +                || registry.lookup_feature("v4l2h265enc").is_some()

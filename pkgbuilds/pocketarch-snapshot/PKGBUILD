@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-snapshot
 pkgver=51.0
-pkgrel=26
+pkgrel=27
 pkgdesc="GNOME Snapshot (camera) with a flash button, the last camera kept, real photos with noise reduction, exposure and scene settings through camera-hal-bridge, the place of a photo on request and a hint to hold still during long shots, tap to focus, a preview that follows the screen, a top bar below the front camera, a locked mode for the camera over the lock screen, smaller videos in H.265 with the hardware encoder and the thumbnail opening the default app for pictures instead of the own gallery"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 url="https://apps.gnome.org/Snapshot"
@@ -45,12 +45,12 @@ sha256sums=('SKIP'
             '8a45e7b9a2fd216d0aff9bc3dc32fb8adad6e409125048de3705c84d21c6faf6'
             '354a84d211a81a7c71a184f9d92a3bede6653293804ff1554e147e4aae12fa07'
             '368129541d9695d96b1b0050f8605c6290e6719b8f25233cb417667a54a0eb4d'
-            '04e24e5892ab5b711b12b3cbc23d61cd75d5ccc0e30a01a3c55125a3a8c8fc6a'
+            '73a91cbd324743511836ee2cdc447382e0fa94ce1ad1bd1604cc18a51de8294f'
             'eff1229279a533738097c4d3fe76326509e25fe3d73936c1290dab024cea3847'
             '1b01debe8fe9ff903a3627a051e389bd25e0f0be99383063b26d5308a4c316e2'
             '4626a663274712e50b15e77f92f22f589ab73f65f1dd0b6b63b3eec43a772f22'
             '819824cb0e71da5f1d45a97ff025e57bcd97516561f5a04c9719f879a63dc9a7'
-            '13cb8507cffe09e7249bbd0fc7603512b6bf76cdd20818b6675117abe11f8397'
+            'b0253f182d9b5bc1a15c32cca46062a74ad04c766423c0eb5c9277d3f10bb844'
             '907a2b1bd7711da8efda866e1f7168c3c1ea6dee0e300426b249399bb9042486')
 
 prepare() {
@@ -91,8 +91,8 @@ prepare() {
 	# Started by Phosh from the lock screen (SNAPSHOT_LOCKED=1): an instance of its own that shows
 	# only what is taken since, opens no other app and quits on SIGTERM, a recording saved first
 	patch -d snapshot -Np1 -i "$srcdir/0012-window-A-locked-mode-for-the-camera-over-the-lock-sc.patch"
-	# Smaller Videos (off by default, shown only with a hardware H.265 encoder such as mt6878-vdec's
-	# pliniush265enc): videos in H.265 instead of H.264, about half the size
+	# Smaller Videos (off by default, shown only with a hardware H.265 encoder: pliniush265enc of
+	# mt6878-vdec, vidch265enc of sm8635-vidc): H.265 instead of H.264, about half the size
 	patch -d snapshot -Np1 -i "$srcdir/0013-camera-Smaller-videos-in-H.265-with-a-hardware-encod.patch"
 	# A QR code's link opens in the app for its scheme (tel:, geo:, a key for encrypted calls),
 	# not only http(s); never file:

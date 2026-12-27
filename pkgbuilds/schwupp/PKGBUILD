@@ -2,7 +2,7 @@
 
 pkgname=schwupp
 pkgver=0.8.0
-pkgrel=1
+pkgrel=2
 pkgdesc="Cast the screen, YouTube and media to TVs, and all sound to Cast, Sonos, DLNA and AirPlay speakers"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 url="https://github.com/misc-de/Schwupp"
@@ -12,7 +12,7 @@ license=(MIT)
 # Schwupp keeps the settings per TV (resolution, bitrate, sound). They are shown on the
 # "Streaming" page of GNOME Settings (gnome-control-center-plinius) over the same interface
 # (GetSettings/SetSetting), so the app itself has no launcher on the phone. The screen comes from
-# xdg-desktop-portal-wlr-plinius, H.264 from the phone's hardware encoder (v4l2h264enc).
+# xdg-desktop-portal-wlr-plinius, H.264 from the phone's hardware encoder (v4l2h264enc, vidch264enc).
 # AirPlay TVs get the screen and sound through Schwupp's own AirPlay mirroring (same capture and
 # hardware encoder, sound as AAC-ELD through libfdk-aac as an iPhone sends it, ALAC where a TV
 # offers only that: LG TVs accept ALAC but stay silent; the pairing made when connecting also
@@ -50,6 +50,7 @@ source=(
 	https://files.pythonhosted.org/packages/source/t/tinytag/tinytag-2.3.4.tar.gz
 	https://files.pythonhosted.org/packages/source/p/pywebostv/pywebostv-0.8.9.tar.gz
 	pyatv-0001-Support-srptools-2.0.patch
+	0001-Screen-casts-with-Qualcomm-s-hardware-encoder.patch
 )
 sha256sums=('SKIP'
             '0703b93c8cb6919e7d4ffbcf7b416e0d4a278528124b886cbf5bbed09ebf15b4'
@@ -58,11 +59,14 @@ sha256sums=('SKIP'
             '6652da7e60fabde24d4f3b56c062d4be5f3bfb626818c5a2877f2c782d6e2c4f'
             '4ec1257dbf59cf782d2dfd68e61ee372f6c3e33e4db118ca05d15ffc7488311a'
             '6e44c9c655c6d6e069162a447a9921ac9c0c49485d676574136577f0fc369878'
-            'e635228429b5add11c7bfb802c09efdbb729a8154327006e5ff90c0ee8952a1e')
+            'e635228429b5add11c7bfb802c09efdbb729a8154327006e5ff90c0ee8952a1e'
+            '6c2652442f8d149beae2e846e55f1f7f260f562f1d9cbd566c0f009509fcf199')
 
 _vendored=(pyatv-0.18.0 srptools-2.0.0 miniaudio-1.73 tinytag-2.3.4 pywebostv-0.8.9)
 
 prepare() {
+	# Screen casts with the hardware encoder of Qualcomm phones (sm8635-vidc)
+	patch -d Schwupp -Np1 -i "$srcdir/0001-Screen-casts-with-Qualcomm-s-hardware-encoder.patch"
 	# srptools 2.0 made the session arguments keyword-only: pairing with an AirPlay TV failed with
 	# a TypeError once the PIN was entered. pyatv PR #2947 (open), works with srptools 1.x too
 	patch -d pyatv-0.18.0 -Np1 -i "$srcdir/pyatv-0001-Support-srptools-2.0.patch"

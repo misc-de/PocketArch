@@ -1,4 +1,5 @@
-# Halium overlay: Android services of the vendor's init.qcom.rc and init.target.rc stay off.
+# Halium overlay: vendor services in files that hold much else, defined anew. Two of init.qcom.rc
+# and init.target.rc stay off:
 #   time_daemon        Qualcomm's time offset of the RTC: the container gives no CAP_SYS_TIME, so
 #                      it ended at once, every 5 s; the clock is the Linux side's
 #                      (lxc-android-halium).
@@ -9,10 +10,16 @@
 # vendor.per_mgr (Qualcomm's peripheral manager) runs: qcrild waits for its PeripheralManager
 # before it registers the radio services oFono reaches the modem through.
 #
-# The overlay can only replace files that are there, and init.qcom.rc and init.target.rc hold
-# much else, so these definitions override the vendor's from a file of their own: "override"
-# replaces a definition parsed earlier, and "disabled" keeps class_start from it. This file
-# replaces the one of vendor.qms (see halium-android-off.rc), which is off as well.
+# vendor.qcrild (qcrilNrd.rc), the radio service of the first SIM, starts as the vendor has it, but
+#   for two lines that Motorola's transmit power control in it (SAR, libmdmcutback.so) needs:
+#   LD_PRELOAD         the antennas' capacitive sensors from sensor-proxy-bridge (modem-sensors.c)
+#   socket cutback     of the group audio in place of radio, to which the phone's user belongs:
+#                      audio-hal-bridge says there when the earpiece is at the head
+#
+# The overlay can only replace files that are there, so these definitions override the vendor's
+# from a file of their own: "override" replaces a definition parsed earlier, and "disabled" keeps
+# class_start from it (qcrild is started by init.class_main.sh). This file replaces the one of
+# vendor.qms (see halium-android-off.rc), which is off as well.
 service time_daemon /vendor/bin/time_daemon
     override
     class main
@@ -27,3 +34,13 @@ service vendor.cnss_diag /system/vendor/bin/cnss_diag -q -f -t HELIUM
     group system wifi inet sdcard_rw media_rw diag
     oneshot
     disabled
+
+service vendor.qcrild /vendor/bin/hw/qcrilNrd
+    override
+    class main
+    user radio
+    disabled
+    socket cutback stream 660 audioserver audio
+    group radio cache inet misc audio log readproc wakelock oem_2901 oem_2912 wifi diag input vendor_thermal
+    capabilities BLOCK_SUSPEND NET_ADMIN NET_RAW
+    setenv LD_PRELOAD libpocketarch_modem_sensors.so

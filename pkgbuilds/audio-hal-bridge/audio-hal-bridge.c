@@ -299,6 +299,7 @@ struct bridge {
 	guint hf_settle;
 	bool hf_from_headset; /* that change came from the headset */
 	audio_devices_t routed_out;   /* as last routed */
+	bool streaming;               /* the output stream plays, not in standby */
 	/* Routing through audio patches (Qualcomm's HAL, see top): their handles (NONE until made),
 	 * the devices and the call mode they were made for */
 	bool patches;
@@ -620,6 +621,22 @@ static bool sink_short(struct port *p)
 	return p->active && ring_fill(p) < p->chunk;
 }
 
+/* The earpiece is at the head: during a call routed to it, else while something plays on it. For
+ * the transmit power (qcril-audio.c). Call with route_lock held. */
+static void tell_earpiece(struct bridge *b)
+{
+	qcril_audio_earpiece(b->routed_out == AUDIO_DEVICE_OUT_EARPIECE && (b->call || b->streaming));
+}
+
+static void set_streaming(struct bridge *b, bool on)
+{
+	pthread_mutex_lock(&b->route_lock);
+	b->streaming = on;
+	if (b->routed_out == AUDIO_DEVICE_OUT_EARPIECE)
+		tell_earpiece(b);
+	pthread_mutex_unlock(&b->route_lock);
+}
+
 /* Outputs: ask the graph of each streaming sink for data whenever less than one transfer is
  * queued, mix what the sinks queued and hand it to the HAL as one transfer. write() blocks
  * until the device has room, which paces the graphs. */
@@ -667,7 +684,13 @@ static void *playback_thread(void *data)
 			pthread_mutex_unlock(&b->hal_out_lock);
 			for (size_t i = 0; i < SPA_N_ELEMENTS(sinks); i++)
 				spa_ringbuffer_init(&sinks[i]->ring);
-			pthread_cond_wait(&b->out_cond, &b->out_lock);
+			pthread_mutex_unlock(&b->out_lock);
+			set_streaming(b, false);
+			pthread_mutex_lock(&b->out_lock);
+			/* Unless a sink has started meanwhile */
+			if (!b->quit && !b->speaker.active && !b->earpiece.active && !b->phones.active &&
+			    !b->display.active && !b->jingle_playing)
+				pthread_cond_wait(&b->out_cond, &b->out_lock);
 			continue;
 		}
 		lingered = 0;
@@ -688,6 +711,7 @@ static void *playback_thread(void *data)
 		if (standby) {
 			standby = false;
 			pthread_mutex_unlock(&b->out_lock);
+			set_streaming(b, true);
 			memset(mix, 0, chunk);
 			for (unsigned i = 0; i < warmup_chunks && !b->quit; i++) {
 				pthread_mutex_lock(&b->hal_out_lock);
@@ -1574,6 +1598,7 @@ static void route(struct bridge *b)
 	}
 	b->routed_out = out;
 	atomic_store(&b->speaker_routed, out == AUDIO_DEVICE_OUT_SPEAKER);
+	tell_earpiece(b);
 	update_speakerphone(b);
 	pw_log_info("mode %s, output %#x, input %#x", b->call ? "call" : "normal", out, in);
 }

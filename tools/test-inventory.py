@@ -37,7 +37,7 @@ CATEGORIES = [
         "audio-hal-bridge", "camera-hal-bridge", "gnss-nmea-bridge", "sensor-proxy-bridge",
         "vibrator-ff-bridge", "pocketarch-energy", "plinius-sar", "pocketarch-wake", "pocketarch-charge",
         "plinius-suspend", "pocketarch-mce", "pocketarch-torch", "pocketarch-backlight-wake",
-        "hybris-gbm", "hybris-vulkan", "gl4es", "pocketarch-vkmark", "pocketarch-tflite", "mt6878-vdec", "plinius-device", "ctwo-device", "pocketarch-base", "bluebinder",
+        "hybris-gbm", "hybris-vulkan", "gl4es", "pocketarch-vkmark", "pocketarch-tflite", "mt6878-vdec", "sm8635-vidc", "plinius-device", "ctwo-device", "pocketarch-base", "bluebinder",
         "pocketarch-pipewire-audio", "pocketarch-pipewire-pulse", "furios-audio-bt-reconnect", "pocketarch-bluez-obex",
         "pocketarch-wpa_supplicant", "nfcd", "libncicore", "pocketarch-dictate", "cups-plinius",
         "pocketarch-pdf-printer", "pocketarch-headset", "openscq30-cli", "pocketarch-geoclue",

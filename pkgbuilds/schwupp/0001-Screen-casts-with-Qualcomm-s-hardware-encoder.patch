@@ -1,0 +1,68 @@
+From 8af15a8862ca2a4916cd9ec63776a10f02cca87a Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 02:46:15 +0100
+Subject: [PATCH] Screen casts with Qualcomm's hardware encoder
+
+vidch264enc of sm8635-vidc, tried before v4l2h264enc: GStreamer's own
+encoder also registers for Qualcomm's msm_vidc, but cannot give the
+driver the buffers it needs, so a screen cast that picked it showed
+nothing.
+---
+ app/config.py         | 2 +-
+ app/mirror/capture.py | 6 ++++++
+ tests/test_capture.py | 9 +++++++++
+ 3 files changed, 16 insertions(+), 1 deletion(-)
+
+diff --git a/app/config.py b/app/config.py
+index 5826591..6bda8a9 100644
+--- a/app/config.py
++++ b/app/config.py
+@@ -24,7 +24,7 @@ _DEFAULTS: dict[str, Any] = {
+     # oder lehnt der Receiver den Audio-Stream ab, läuft das Bild trotzdem.
+     "mirror_audio": True,
+     # H.264-Encoder: "auto" nimmt den ersten verfügbaren (x264enc bevorzugt),
+-    # sonst "x264" | "openh264" | "vaapi" | "v4l2" erzwingen.
++    # sonst "x264" | "openh264" | "vaapi" | "vidc" | "v4l2" erzwingen.
+     "mirror_encoder": "auto",
+     # Farbsättigung des gespiegelten Bildes (1.0 = unverändert). Fernseher zeigen es
+     # sonst flau gegenüber dem Bildschirm, von dem es kommt; 0.5–2.0.
+diff --git a/app/mirror/capture.py b/app/mirror/capture.py
+index a01e5dd..d7fedbf 100644
+--- a/app/mirror/capture.py
++++ b/app/mirror/capture.py
+@@ -47,6 +47,12 @@ _ENCODERS: dict[str, tuple[str, str]] = {
+              "bitrate={bitrate_kbps} key-int-max={fps}"),
+     "vaapi": ("vaapih264enc",
+               "vaapih264enc rate-control=cbr bitrate={bitrate_kbps} keyframe-period={fps}"),
++    # Qualcomm's msm_vidc through sm8635-vidc. Before v4l2: GStreamer's v4l2h264enc registers
++    # for that driver as well, but cannot give it buffers. The element takes profile and level
++    # from the caps behind it.
++    "vidc": ("vidch264enc",
++             "videoconvert ! video/x-raw,format=NV12{range} ! "
++             "vidch264enc bitrate={bitrate_kbps} key-int-max={fps}"),
+     # sequence_header_mode=0: SPS/PPS kommen zusammen mit dem Schlüsselbild. Mit 1
+     # liefert MediaTeks Encoder (Plinius) sie gar nicht mehr, h264parse verwirft
+     # dann jedes Bild als „broken/invalid nal“ (gemessen 23.11.2026). Ohne
+diff --git a/tests/test_capture.py b/tests/test_capture.py
+index 0b5e64c..67b0511 100644
+--- a/tests/test_capture.py
++++ b/tests/test_capture.py
+@@ -92,6 +92,15 @@ def test_auto_prefers_a_hardware_encoder_over_openh264(monkeypatch):
+     assert "v4l2h264enc " in capture.h264_encoder_desc(6000, 30)
+ 
+ 
++def test_qualcomm_encoder_before_the_v4l2_one_that_gets_no_buffers(fake_elements):
++    fake_elements("vidch264enc", "v4l2h264enc", "openh264enc")
++    assert capture.available_encoders() == ["vidc", "v4l2", "openh264"]
++    desc = capture.h264_encoder_desc(6000, 30)
++    assert desc == ("videoconvert ! video/x-raw,format=NV12 ! "
++                    "vidch264enc bitrate=6000 key-int-max=30")
++    assert "colorimetry=1:3:5:1 ! vidch264enc" in capture.h264_encoder_desc(6000, 30, full_range=True)
++
++
+ def test_v4l2_encoder_sends_sps_pps_with_the_key_frame(monkeypatch):
+     """sequence_header_mode=1 ließ MediaTeks Encoder SPS/PPS weglassen: schwarzer Fernseher."""
+     monkeypatch.setattr(capture, "gst_element_exists", lambda e: e == "v4l2h264enc")
+-- 
+2.56.1
+

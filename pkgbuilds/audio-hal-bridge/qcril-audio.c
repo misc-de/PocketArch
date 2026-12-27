@@ -23,11 +23,22 @@
 //   IQcRilAudioResponse (qcril): 1 oneway queryParametersResponse(int token, String values)
 //                                2 oneway setParametersResponse(int token, AudioError)
 //   AudioError: 0 done, 1 failed, 2 the audio server died
+//
+// Motorola's part of qcril, which lowers the transmit power near the body (SAR), takes the use of
+// the earpiece as the phone being at the head. Motorola's audio server tells it through the socket
+// "cutback" of the radio service: a stream, two bytes a message, 1 (valid) and whether the
+// earpiece plays. The bridge says so at every change of the route; other phones have no such
+// socket.
 #include <gbinder.h>
 #include <glib.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <errno.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
 
 #include "qcril-audio.h"
 
@@ -52,6 +63,8 @@
 #define AIDL_EX_NONE 0
 #define AUDIO_ERROR_NONE 0
 #define AUDIO_ERROR_FAILED 1
+
+#define CUTBACK_SOCKET "/dev/socket/cutback"
 
 struct slot {
 	struct qcril_audio *q;
@@ -337,4 +350,23 @@ void qcril_audio_free(struct qcril_audio *q)
 	}
 	gbinder_servicemanager_unref(q->sm);
 	g_free(q);
+}
+
+void qcril_audio_earpiece(bool plays)
+{
+	static int told; /* the last failure in the log, not again for every route */
+	const guint8 message[2] = {1, plays};
+	const struct sockaddr_un address = {.sun_family = AF_UNIX, .sun_path = CUTBACK_SOCKET};
+	int error = 0;
+	/* A connection for each: the radio service may have restarted since. Never waits */
+	const int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+	if (fd < 0 || connect(fd, (const struct sockaddr *)&address, sizeof(address)) < 0 ||
+	    send(fd, message, sizeof(message), MSG_NOSIGNAL) != sizeof(message))
+		error = errno;
+	if (fd >= 0)
+		close(fd);
+	if (error && error != ENOENT && error != told)
+		fprintf(stderr, "audio-hal-bridge: the radio service does not hear about the earpiece: %s\n",
+			strerror(error));
+	told = error;
 }
