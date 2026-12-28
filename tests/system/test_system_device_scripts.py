@@ -218,7 +218,7 @@ def test_dev_acl(tmp_path, fake_bin, acl):
 @pytest.mark.parametrize("state,powered", [("on", "true"), ("off", "false"), ("", "false")])
 def test_display_nfc(fake_bin, state, powered):
     fake_bin.stub("busctl", "exit 1")  # nfcd not running yet: still no failure
-    r = run(["sh", SOC / "plinius-display-nfc", state], fake_bin.env(isolated=True))
+    r = run(["sh", BASE / "plinius-display-nfc", state], fake_bin.env(isolated=True))
     assert r.returncode == 0
     assert fake_bin.calls("busctl") == [["set-property", "org.neard", "/nfc0",
                                          "org.neard.Adapter", "Powered", "b", powered]]
@@ -249,6 +249,24 @@ def test_nfc_power_gives_up(tmp_path, fake_bin):
     r = nfc_power(tmp_path, fake_bin, "On", 1000)
     assert r.returncode == 1 and "no NFC adapter" in r.stderr
     assert len(fake_bin.calls("busctl")) == 31
+
+
+def test_every_phone_gets_the_power_of_its_nfc_adapter(tmp_path, fake_bin):
+    # In the package of one chip, the phones with another had NFC switched on without power: no tag was found
+    (tmp_path / "pkg").mkdir()
+    r = run_bash(f'set -e; cd "{BASE}"; source PKGBUILD; srcdir=$PWD; pkgdir="{tmp_path}/pkg"; package',
+                 fake_bin.env())
+    assert r.returncode == 0, r.stderr
+    lib = tmp_path / "pkg" / "usr/lib"
+    dropin = (lib / "systemd/system/nfcd.service.d/plinius.conf").read_text().splitlines()
+    (start,) = [line.partition("=")[2] for line in dropin if line.startswith("ExecStartPost=")]
+    # backlight-wake runs the hooks of this directory, and only executable ones
+    for program in (tmp_path / "pkg" / start.lstrip("/"), lib / "plinius/display.d/50-nfc"):
+        assert stat.S_IMODE(program.stat().st_mode) == 0o755
+    # Two owners of a file would stop the update
+    for pkgbuild in PKG.glob("*/PKGBUILD"):
+        if pkgbuild.parent != BASE:
+            assert "plinius-nfc-power" not in pkgbuild.read_text(), pkgbuild
 
 
 # --- plinius-drop-setuid, plinius-polkit-helper (pacman hook scripts) ---

@@ -2,19 +2,20 @@
 
 pkgname=mt6878-device
 pkgver=0.1
-pkgrel=1
-pkgdesc="Device configuration every phone with MediaTek's MT6878 gets: Android container, GPU, Wi-Fi, Bluetooth, NFC, modem, audio"
+pkgrel=2
+pkgdesc="Device configuration every phone with MediaTek's MT6878 gets: Android container, GPU, Wi-Fi, Bluetooth, modem, audio"
 arch=(any)
 license=(MIT)
 # What the chip and MediaTek's own vendor files need, the same on each of its phones (Volla Phone
 # Plinius, Motorola Edge 50 Neo). What is one phone's alone (panel, touch, keys, users of its
 # ueventd.rc, boot chain) is in its device package, which depends on this one (devices/README.md).
-# pocketarch-base: what every phone gets
+# pocketarch-base: what every phone gets; since 0.1-18 with the power of the NFC adapter, which was
+#   here up to 0.1-1
 # pocketarch-backlight-wake: the panel driver leaves the backlight dark after the display was off
 # hybris-gbm: GBM backend for wlroots on the GPU (linked below under the DRM driver's name)
 # mt6878-epo: orbit predictions for MediaTek's GNSS daemon, a GPS fix in seconds (on by default,
 #   Settings > Privacy > Location > Faster GPS Fix); here, so updated phones get it too
-depends=('pocketarch-base>=0.1' 'pocketarch-backlight-wake>=0.3' hybris-gbm mt6878-epo
+depends=('pocketarch-base>=0.1-18' 'pocketarch-backlight-wake>=0.3' hybris-gbm mt6878-epo
          # -n of wpa_supplicant-wifi-direct.conf: an older one would not start, and WLAN with it
          'pocketarch-wpa_supplicant>=2:2.12.2-8')
 # These files came with plinius-device up to 0.5-133
@@ -43,9 +44,6 @@ source=(
 	droid-get-bt-address.sh
 	bluebinder-plinius.conf
 	ofono-binder.conf
-	plinius-nfc-power
-	nfcd-plinius.conf
-	plinius-display-nfc
 	50-plinius-audio.conf
 	60-plinius-zram.rules
 	71-plinius-vcodec.rules
@@ -82,9 +80,6 @@ sha256sums=('cd780f9cb97b2f2c6fd50c0a62cf1fcd96b96f2f2ed23be58421bac5a1cb160e'
             '1cbf4a85e42c0618bf2902fa3af4bd2ff9dc35538d417a8d72deaa4364c3ffcc'
             'fc42667f192d4e347a8b77e67f5ce81062dfd7a19f7e785f7ba09922a3cc20f1'
             'a8a4e926d02020b6373f81618722fbc108358bece6947fba3a3808091d4b5f5d'
-            '671c0ffafc74b1a6cce1a14e075375531abfb8513a9352bba329b9eba6fe9302'
-            '690fbf0f64791b3ad0b85718aa083f58d3a202f051db9557e12665f9c500a47d'
-            'bfdbcbdcca1e3c3f77fe2fad07fd59daf3f62b6947e356c3d65c84df0e7cce27'
             'f4c059c7973ccdf755cad5d32f877a7271fdc45ca80b2419c838991b026abf4a'
             'd68579f4d5b0f87ab958f87989a1cbc8ed09541bf90a4927afbc455674936e5f'
             'acb10aa3f203ee61778c4bb8fee09f1a443c50afeaee377637d75548fb1f9eaa'
@@ -170,10 +165,6 @@ package() {
 	install -Dm644 bluebinder-plinius.conf "$pkgdir/usr/lib/systemd/system/bluebinder.service.d/plinius.conf"
 	# Mobile network: ofono-binder-plugin on the AIDL radio HAL (ofono after the container: pocketarch-base)
 	install -Dm644 ofono-binder.conf "$pkgdir/etc/ofono/binder.conf"
-	# NFC: nfcd after the container, adapter powered on start
-	install -Dm755 plinius-nfc-power -t "$pkgdir/usr/lib/plinius"
-	install -Dm644 nfcd-plinius.conf "$pkgdir/usr/lib/systemd/system/nfcd.service.d/plinius.conf"
-	install -Dm755 plinius-display-nfc "$pkgdir/usr/lib/plinius/display.d/50-nfc"
 	# Face unlock (pocketarch-face) on the NPU: its devices, libraries, and device units to wait for
 	install -Dm644 plinius-faced-mt6878.conf "$pkgdir/usr/lib/systemd/system/plinius-faced.service.d/mt6878.conf"
 	install -Dm644 71-mt6878-npu.rules -t "$pkgdir/usr/lib/udev/rules.d"

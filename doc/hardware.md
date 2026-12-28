@@ -160,7 +160,8 @@ asks for the user's PIN. lpac gets the GSMA CI roots and the system's CAs, so it
 - `libncicore` 0001 polls only passively in reader mode: the controller rejects `RF_DISCOVER_CMD`
   with the active modes, and no tag was ever found.
 - The adapter polls only while the display is on, as on Sailfish OS: `plinius-nfc-power` at the start
-  of nfcd and the display hook `/usr/lib/plinius/display.d/50-nfc` set `Powered`.
+  of nfcd and the display hook `/usr/lib/plinius/display.d/50-nfc` set `Powered`. Both are in
+  `pocketarch-base`, for every phone.
 - Tags and cards are read; `pocketarch-nfc-lab` shows their NDEF, memory and APDUs.
 - Every program may read what nfcd found on a tag, and read and write a memory tag (NFC Type 2).
   Its lock, raw frames and APDUs are for root and the group `nfc-tags` (nfcd's D-Bus policy, patch

@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-base
 pkgver=0.1
-pkgrel=17
+pkgrel=18
 pkgdesc="What every PocketArch phone gets: SSH over USB, session defaults, service sandboxes, hardening and the start of the Halium services"
 arch=(any)
 license=(MIT)
@@ -32,8 +32,8 @@ license=(MIT)
 #   image/mkimage.sh installs it, here for updated phones
 depends=(systemd openssh python networkmanager modemmanager 'libhybris>=0.1.0.20260624-5' lxc-android-halium bluez-utils ccid nss-mdns pocketarch-freigabe pocketarch-greeter pocketarch-datawatch pocketarch-datausage pocketarch-speech pocketarch-kmsg pocketarch-powerhint pocketarch-steps pocketarch-fido-nfc)
 # These files came with plinius-device up to 0.5-128; the hook that hides pulled-in launchers came
-# from pocketarch-apps up to 0.11-5
-conflicts=('plinius-device<0.5-129' 'pocketarch-apps<0.11-6')
+# from pocketarch-apps up to 0.11-5, the power of the NFC adapter from mt6878-device up to 0.1-1
+conflicts=('plinius-device<0.5-129' 'pocketarch-apps<0.11-6' 'mt6878-device<0.1-2')
 # Adds the lines to /etc/bash.bashrc that source the prompt and the aliases
 install=pocketarch-base.install
 backup=(etc/ssh/sshd_config.d/50-plinius.conf etc/security/pwquality.conf.d/50-plinius-pin.conf etc/profile.d/plinius-hybris.sh etc/ld.so.preload etc/ofono/main.conf)
@@ -63,6 +63,9 @@ source=(
 	ofono-plinius.conf
 	ofono-main.conf
 	biomd-plinius.conf
+	plinius-nfc-power
+	nfcd-plinius.conf
+	plinius-display-nfc
 	gnss-nmea-bridge-plinius.conf
 	sensor-proxy-bridge-plinius.conf
 	audio-hal-bridge-plinius.conf
@@ -135,6 +138,9 @@ sha256sums=('ba5e6fb7d0b0fa1b4d69cb3aff66f8a416da2da0948a4b59e8304631d0e6753d'
             '015ed72b7cad205a077413fa69ce5c1c5a78dc9ab2acab3d6b0f45e624d12d64'
             'e14633d5803a6bf3c8bc7ba0047b5e3c8abce611ab1d2719ada0985854716212'
             'b2ec82bedd18b308a8a6a387c0dbc858bc42c697edddf19e3946c8536d5318af'
+            '671c0ffafc74b1a6cce1a14e075375531abfb8513a9352bba329b9eba6fe9302'
+            'b5d07a952cd1351549a9df96bac7bf7cdae5cbeebbe15806b4728f04e2c597c6'
+            'bfdbcbdcca1e3c3f77fe2fad07fd59daf3f62b6947e356c3d65c84df0e7cce27'
             '9126be8ef857d0136f8fdf35feb87eafd90a40ba8de81a06e515844488a6d9b6'
             '1d844b576b6891040cdd6b3ae98e4a9e392f8c0446d703361bac42a45448c2bf'
             '445e4f93d6a998f28d79a6819bbf134aeb970e8d74255d585d56c0b5c92a3bdc'
@@ -235,6 +241,11 @@ package() {
 	install -Dm644 ofono-plinius.conf "$pkgdir/usr/lib/systemd/system/ofono.service.d/plinius.conf"
 	# biomd goes down and up with the Android container, whose fingerprint HAL it uses
 	install -Dm644 biomd-plinius.conf "$pkgdir/usr/lib/systemd/system/biomd.service.d/plinius.conf"
+	# NFC: nfcd after the container, its adapter powered on start and with the display (the hook of
+	# pocketarch-backlight-wake); without either NFC finds no tag, though it is switched on
+	install -Dm755 plinius-nfc-power -t "$pkgdir/usr/lib/plinius"
+	install -Dm644 nfcd-plinius.conf "$pkgdir/usr/lib/systemd/system/nfcd.service.d/plinius.conf"
+	install -Dm755 plinius-display-nfc "$pkgdir/usr/lib/plinius/display.d/50-nfc"
 	# Sandboxes for the services that parse input from outside (docs/DIENSTE-HAERTEN.md)
 	local _unit
 	for _unit in nfcd bluebinder ofono cups biomd geoclue; do
