@@ -1,0 +1,33 @@
+From 1254b07abae5fb8a5d5c0381a04dce7a4b029dbc Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 11:59:56 +0100
+Subject: [PATCH 15/16] camera: The phone layout for any screen in portrait
+
+Edge 50 Ultra: its screen is 508 logical pixels wide at 150 %, just above
+the 500 up to which the camera used the phone layout. The timer, flash,
+scene and mode buttons then sat in one row with the shutter button, and
+only the menu at the top. The phone layout now also applies to any window
+at least one and a half times as high as wide, at every display scale.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ data/resources/ui/camera.ui | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/data/resources/ui/camera.ui b/data/resources/ui/camera.ui
+index a771d66..90f52a1 100644
+--- a/data/resources/ui/camera.ui
++++ b/data/resources/ui/camera.ui
+@@ -26,7 +26,8 @@
+     </child>
+     <child>
+       <object class="AdwBreakpoint" id="dual_landscape_bp">
+-        <condition>max-aspect-ratio: 4/3 and max-width: 500</condition>
++        <!-- Plinius: also any phone in portrait, however wide its screen is in logical pixels -->
++        <condition>(max-aspect-ratio: 4/3 and max-width: 500) or max-aspect-ratio: 2/3</condition>
+         <setter object="multi_layout_view" property="layout-name">dual_landscape_bp</setter>
+         <setter object="camera_mode_toggles" property="orientation">horizontal</setter>
+         <setter object="camera_controls" property="orientation">horizontal</setter>
+-- 
+2.56.1
+

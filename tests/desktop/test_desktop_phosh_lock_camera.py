@@ -654,9 +654,10 @@ def test_the_button_is_on_the_unlock_page_in_the_emergency_button_s_row(prepared
         return {p.get("name"): p.text for p in objects[name].findall("property")}
 
     camera, emergency = props("btn_camera"), props("btn_emergency")
-    # Lower right corner, as far from the bottom edge as the emergency button is (lockscreen.c
-    # sets the emergency button's margin again; it stays what the camera has)
+    # Lower right corner, the emergency button in the left one (0186), both as far from the bottom
+    # edge (lockscreen.c sets the emergency button's margin again; it stays what the camera has)
     assert (camera["halign"], camera["valign"]) == ("end", "end")
+    assert (emergency["halign"], emergency["valign"]) == ("start", "end")
     assert camera["margin-bottom"] == emergency["margin-bottom"]
     code = (prepared / "src/lockscreen.c").read_text()
     margin = re.search(r"#define EMERGENCY_BOTTOM_MARGIN (\d+)", code).group(1)

@@ -1,7 +1,7 @@
 # pocketarch-snapshot: the patches are Rust and only built in the package. These tests check that the
 # PKGBUILD applies them in order with matching checksums, that the place Snapshot hands to
 # camera-hal-bridge is what the bridge reads, that the locked mode is the one Phosh starts from its
-# lock screen, and that every new string is translated.
+# lock screen, that every phone gets the phone layout, and that every new string is translated.
 
 import hashlib
 import re
@@ -357,3 +357,63 @@ def test_a_code_opens_in_the_app_for_its_scheme_never_a_file():
     # The scheme as RFC 3986 has it, compared in lower case
     assert "scheme.starts_with(|c: char| c.is_ascii_alphabetic())" in qr
     assert "let scheme = scheme.to_ascii_lowercase();" in qr
+
+
+LAYOUT = DIR / "0015-camera-The-phone-layout-for-any-screen-in-portrait.patch"
+CLOSE = DIR / "0016-camera-The-close-button-over-the-lock-screen-as-in-P.patch"
+NAMES = DIR / "0017-camera-HD-FHD-2K-and-4K-instead-of-the-number-of-lin.patch"
+TOP_BAR = 32  # Phosh's, in logical pixels
+
+
+def phone_layout(width, height):
+    """Whether the breakpoint's condition holds for a window of this size"""
+    ui = "\n".join(files(LAYOUT)["data/resources/ui/camera.ui"])
+    condition = re.search(r"<condition>(.*?)</condition>", ui).group(1)
+    rule = re.sub(r"max-aspect-ratio: (\d+)/(\d+)", r"width * \2 <= height * \1", condition)
+    rule = re.sub(r"max-width: (\d+)", r"width <= \1", rule)
+    assert re.fullmatch(r"(?:width|height|and|or|<=|[\d*() ])+", rule), rule
+    return eval(rule, {"width": width, "height": height})
+
+
+@pytest.mark.parametrize("package, panel", [("plinius-device", (1080, 2400)), ("ctwo-device", (1220, 2712))])
+def test_every_phone_gets_the_phone_layout_in_portrait_at_every_scale(package, panel):
+    ini = (PKG / package / "phoc.ini").read_text()
+    default = float(re.search(r"^scale = ([\d.]+)$", ini, re.M).group(1))
+    for scale in (default, default / 1.5, default / 1.5 * 1.25, default / 1.5 * 2):
+        width, height = panel[0] / scale, panel[1] / scale
+        assert phone_layout(width, height - TOP_BAR), scale
+        assert not phone_layout(height, width - TOP_BAR), scale
+
+
+def test_a_window_on_a_desktop_keeps_its_layout():
+    assert not phone_layout(1200, 900)
+    assert not phone_layout(800, 900)
+    # A narrow one has the phone layout as before
+    assert phone_layout(480, 640)
+
+
+def test_the_close_button_over_the_lock_screen_is_the_overview_s():
+    added = files(CLOSE)
+    camera = "\n".join(added["src/widgets/camera.rs"])
+    assert '.icon_name("app-close-symbolic")' in camera
+    assert 'close.add_css_class("overview-close");' in camera
+    # Snapshot has the icon itself: Phosh's is in Phosh's own resources
+    assert "data/resources/icons/app-close-symbolic.svg" in added
+    assert "icons/app-close-symbolic.svg</file>" in "\n".join(added["data/resources/resources.gresource.xml.in"])
+    css = "\n".join(added["data/resources/style.css"])
+    rule = css[css.index("camera button.overview-close {"):css.index("}")]
+    # .phosh-activity-close-button: 32 px and 8 px around it, a round button, a 24 px icon
+    for line in ("min-width: 32px;", "min-height: 32px;", "padding: 8px;", "border-radius: 999px;",
+                 "background: #282828;", "-gtk-icon-size: 24px;"):
+        assert line in rule
+
+
+def test_the_resolution_button_names_the_sizes_the_bridge_offers():
+    label = "\n".join(files(NAMES)["src/widgets/camera.rs"])
+    names = dict(re.findall(r'(\d+) => "(\w+)"\.to_string\(\),', label))
+    before = "\n".join(files(DIR / "0008-camera-A-video-resolution-button-for-cameras-of-came.patch")
+                       ["src/widgets/camera.rs"])
+    names |= dict(re.findall(r'(\d+) => "(\w+)"\.to_string\(\),', before))
+    assert names == {"720": "HD", "1080": "FHD", "1440": "2K", "2160": "4K"}
+    sizes = re.search(r"\} stream_sizes\[\] = \{(.*)\};", BRIDGE.read_text()).group(1)
+    assert set(re.findall(r"\{\d+, (\d+)\}", sizes)) <= set(names)

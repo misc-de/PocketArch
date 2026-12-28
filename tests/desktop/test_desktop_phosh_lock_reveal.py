@@ -15,8 +15,10 @@
 # gives a window that grew past it the configured size back.
 # 0126: beside a fingerprint sensor the emergency button sits in the lower left corner, its label
 # on up to two lines; without a sensor in the middle of the bottom edge (update_slide_hint ()).
-# 0175: without an enrolled finger the unlock page is centered and the emergency button in the
-# middle, as without a sensor; biomd's EnrolledFingersChanged (on_biomd_signal ()) switches.
+# 0175: without an enrolled finger the unlock page is centered, as without a sensor; biomd's
+# EnrolledFingersChanged (on_biomd_signal ()) switches.
+# 0186: the emergency button is always in the lower left corner (lockscreen.ui), whatever
+# update_slide_hint () finds; beside a sensor its label still takes two lines.
 
 import re
 import shutil
@@ -35,6 +37,7 @@ REVEAL = next(PHOSH.glob("0121-shell-*.patch"))
 ONCE = next(PHOSH.glob("0124-lockscreen-*.patch"))
 CORNER = next(PHOSH.glob("0126-lockscreen-*.patch"))
 ENROLLED = next(PHOSH.glob("0175-lockscreen-*.patch"))
+LEFT = next(PHOSH.glob("0186-lockscreen-*.patch"))
 
 # Harness time: the quiet time and one "second" of g_timeout_add_seconds in milliseconds
 SETTLE_MS = 150
@@ -822,7 +825,7 @@ def test_the_menu_has_no_card_and_no_dimming():
 
 
 # ---------------------------------------------------------------------------------------------
-# lockscreen.c of the prepared tree: the emergency button in the middle
+# lockscreen.c of the prepared tree: the emergency button's row and the unlock page above it
 
 SLIDE_HARNESS = r"""
 #include <glib.h>
@@ -888,7 +891,7 @@ main (int argc, char **argv)
 {
   PhoshLockscreen self;
   GtkWidget hint = { "hint" }, label = { "label" }, box = { "unlock" };
-  GtkWidget button = { "emergency", 0, 52, 0, GTK_ALIGN_CENTER, 0, &label };
+  GtkWidget button = { "emergency", 0, 52, 0, GTK_ALIGN_START, 0, &label };
 
   the_priv.box_slide_hint = &hint;
   the_priv.btn_emergency = &button;
@@ -903,8 +906,7 @@ main (int argc, char **argv)
   update_slide_hint (&self);
   printf ("emergency=%d unlock=%d hint=%d place=%s chars=%d\n", button.margin_bottom,
           box.margin_bottom, hint.margin_bottom,
-          button.halign == GTK_ALIGN_START ? "left" :
-          button.halign == GTK_ALIGN_CENTER ? "middle" : "other",
+          button.halign == GTK_ALIGN_START ? "left" : "moved",
           label.max_width_chars);
   return 0;
 }
@@ -936,7 +938,7 @@ def slide(prepared, tmp_path_factory):
     return compile_c(d / "harness", [src], flags=["-lm"], pkgs=["glib-2.0"])
 
 
-def test_beside_the_sensor_the_button_sits_in_the_lower_left_corner(slide):
+def test_beside_the_sensor_the_label_takes_two_lines(slide):
     # The unlock page ends above the sensor: 337 px below its top at scale 3 and the 5 mm gap
     # (32 logical px); the button at the bottom edge beside the sensor, its label on two lines
     r = run(slide, str(2158 - 95), "0").stdout.split()
@@ -946,16 +948,16 @@ def test_beside_the_sensor_the_button_sits_in_the_lower_left_corner(slide):
 
 def test_without_a_sensor_the_button_sits_at_the_bottom_edge(slide):
     r = run(slide, "0", "0").stdout.split()
-    assert r[:2] == ["emergency=16", "unlock=80"] and r[3:] == ["place=middle", "chars=-1"]
-    # Turned the sensor isn't below the button: the middle of the bottom edge as well
+    assert r[:2] == ["emergency=16", "unlock=80"] and r[3:] == ["place=left", "chars=-1"]
+    # Turned the sensor isn't below the button: the label keeps its one line as well
     r = run(slide, str(2158 - 95), "1").stdout.split()
-    assert r[:2] == ["emergency=16", "unlock=80"] and r[3:] == ["place=middle", "chars=-1"]
+    assert r[:2] == ["emergency=16", "unlock=80"] and r[3:] == ["place=left", "chars=-1"]
 
 
 def test_without_an_enrolled_finger_the_page_centers_as_without_a_sensor(slide):
-    # Nobody touches the sensor: no room kept above it, the button in the middle of the edge
+    # Nobody touches the sensor: no room kept above it, the label on one line
     r = run(slide, str(2158 - 95), "0", "0", "0").stdout.split()
-    assert r[:2] == ["emergency=16", "unlock=80"] and r[3:] == ["place=middle", "chars=-1"]
+    assert r[:2] == ["emergency=16", "unlock=80"] and r[3:] == ["place=left", "chars=-1"]
     # The target that shows while enrolling still lifts the slide hint
     assert run(slide, str(2158 - 95), "0", "1", "0").stdout.split()[2] == "hint=95"
 
@@ -982,12 +984,13 @@ def test_pkgbuild_applies_the_fix_after_the_docked_patches():
     assert ONCE.name in pkgbuild
 
 
-def test_the_button_starts_in_the_middle_and_its_label_may_wrap(prepared):
+def test_the_button_sits_in_the_lower_left_corner_and_its_label_may_wrap(prepared):
     ui = (prepared / "src/ui/lockscreen.ui").read_text()
     button = block(ui, '<object class="GtkButton" id="btn_emergency">', "</object>")
-    assert '<property name="halign">center</property>' in button
+    assert '<property name="halign">start</property>' in button
     assert '<property name="margin-end">16</property>' in button
     text = (prepared / "src/lockscreen.c").read_text()
+    assert "gtk_widget_set_halign (priv->btn_emergency" not in text
     constructed = block(text, "static void\nphosh_lockscreen_constructed (GObject *object)", "\n}\n")
     assert "gtk_label_set_line_wrap (GTK_LABEL (emergency_label), TRUE);" in constructed
     assert "gtk_label_set_justify (GTK_LABEL (emergency_label), GTK_JUSTIFY_CENTER);" in constructed
@@ -998,6 +1001,13 @@ def test_pkgbuild_applies_the_corner_after_the_tv_patch():
     applied = re.findall(r'patch -d phosh -Np1 -i "\$srcdir/(\d{4})-', pkgbuild)
     assert applied[applied.index("0125") + 1] == "0126"
     assert CORNER.name in pkgbuild
+
+
+def test_pkgbuild_applies_the_left_corner_after_the_end_session_dialog():
+    pkgbuild = (PHOSH / "PKGBUILD").read_text()
+    applied = re.findall(r'patch -d phosh -Np1 -i "\$srcdir/(\d{4})-', pkgbuild)
+    assert applied[applied.index("0185") + 1] == "0186"
+    assert LEFT.name in pkgbuild
 
 
 SIGNAL_HARNESS = r"""

@@ -1,0 +1,95 @@
+From 359c35dc6e98aa94ccc67ce30390e98ae940e2a2 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 11:59:56 +0100
+Subject: [PATCH 16/16] camera: The close button over the lock screen as in
+ Phosh's overview
+
+The close button that takes the menu's place over the lock screen was a
+bare small cross. It now is the round one of the app cards in Phosh's
+overview, with the same icon, size and colors.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ data/resources/icons/app-close-symbolic.svg |  4 ++++
+ data/resources/resources.gresource.xml.in   |  1 +
+ data/resources/style.css                    | 18 ++++++++++++++++++
+ src/widgets/camera.rs                       |  8 ++++----
+ 4 files changed, 27 insertions(+), 4 deletions(-)
+ create mode 100644 data/resources/icons/app-close-symbolic.svg
+
+diff --git a/data/resources/icons/app-close-symbolic.svg b/data/resources/icons/app-close-symbolic.svg
+new file mode 100644
+index 0000000..34f0823
+--- /dev/null
++++ b/data/resources/icons/app-close-symbolic.svg
+@@ -0,0 +1,4 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<svg height="24px" viewBox="0 0 24 24" width="24px" xmlns="http://www.w3.org/2000/svg">
++    <path d="m 7 6 c -0.265625 0 -0.519531 0.105469 -0.707031 0.292969 c -0.390625 0.390625 -0.390625 1.023437 0 1.414062 l 4.292969 4.292969 l -4.292969 4.292969 c -0.390625 0.390625 -0.390625 1.023437 0 1.414062 s 1.023437 0.390625 1.414062 0 l 4.292969 -4.292969 l 4.292969 4.292969 c 0.390625 0.390625 1.023437 0.390625 1.414062 0 s 0.390625 -1.023437 0 -1.414062 l -4.292969 -4.292969 l 4.292969 -4.292969 c 0.390625 -0.390625 0.390625 -1.023437 0 -1.414062 c -0.1875 -0.1875 -0.441406 -0.292969 -0.707031 -0.292969 s -0.519531 0.105469 -0.707031 0.292969 l -4.292969 4.292969 l -4.292969 -4.292969 c -0.1875 -0.1875 -0.441406 -0.292969 -0.707031 -0.292969 z m 0 0" fill="#241f31"/>
++</svg>
+diff --git a/data/resources/resources.gresource.xml.in b/data/resources/resources.gresource.xml.in
+index 556393e..d6d99f2 100644
+--- a/data/resources/resources.gresource.xml.in
++++ b/data/resources/resources.gresource.xml.in
+@@ -13,6 +13,7 @@
+     <file>sounds/camera-shutter.wav</file>
+   </gresource>
+   <gresource prefix="/org/gnome/Snapshot/icons/16x16/actions/">
++    <file preprocess="xml-stripblanks" alias="app-close-symbolic.svg">icons/app-close-symbolic.svg</file>
+     <file alias="video-camera-symbolic.svg">icons/video-camera-symbolic.svg</file>
+     <file preprocess="xml-stripblanks" alias="cameras-symbolic.svg">icons/cameras-symbolic.svg</file>
+     <file preprocess="xml-stripblanks" alias="camera-timer-symbolic.svg">icons/camera-timer-symbolic.svg</file>
+diff --git a/data/resources/style.css b/data/resources/style.css
+index a955931..8623fc0 100644
+--- a/data/resources/style.css
++++ b/data/resources/style.css
+@@ -109,3 +109,21 @@ camera.mobile .top.controlsframe toggle-group > toggle {
+ camera.mobile .top.controlsframe toggle-group > toggle image {
+   -gtk-icon-size: 22px;
+ }
++
++/* Over the lock screen: the close button of the app cards in Phosh's overview
++   (.phosh-activity-close-button, phosh_button_bg_color). Larger than the menu button it
++   replaces: the bar keeps its height, the mode toggles beside it a gap */
++camera button.overview-close {
++  min-width: 32px;
++  min-height: 32px;
++  padding: 8px;
++  margin: -4px -6px -4px 0;
++  border-radius: 999px;
++  color: white;
++  background: #282828;
++  -gtk-icon-size: 24px;
++}
++
++camera button.overview-close:active {
++  background: #3c3c3c;
++}
+diff --git a/src/widgets/camera.rs b/src/widgets/camera.rs
+index ac6c5ef..79a1f1b 100644
+--- a/src/widgets/camera.rs
++++ b/src/widgets/camera.rs
+@@ -200,16 +200,16 @@ mod imp {
+             self.page_visible.set(true);
+ 
+             // Plinius: over the lock screen a close button in place of the main menu
+-            // (preferences and about lead elsewhere); closing goes back to the lock screen
++            // (preferences and about lead elsewhere); closing goes back to the lock screen.
++            // It looks like the one on the app cards of Phosh's overview (style.css)
+             if crate::utils::is_locked() {
+                 let close = gtk::Button::builder()
+-                    .icon_name("window-close-symbolic")
++                    .icon_name("app-close-symbolic")
+                     .tooltip_text(gettext("Close"))
+                     .valign(gtk::Align::Center)
+                     .action_name("window.close")
+                     .build();
+-                close.add_css_class("circular");
+-                close.add_css_class("flat");
++                close.add_css_class("overview-close");
+                 self.multi_layout_view.set_child("primary-menu", &close);
+             }
+ 
+-- 
+2.56.1
+

@@ -3,7 +3,7 @@
 
 pkgname=pocketarch-phosh
 pkgver=0.59.0
-pkgrel=109
+pkgrel=110
 pkgdesc="Phosh mobile shell with a restart button, NFC, cast and USB switches and settings for the notch, the app overview and the calendar week"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # Debug symbols in a -debug package (ALARM's makepkg.conf has !debug): perf names Phosh's functions
@@ -250,6 +250,7 @@ source=(
 	0183-keyboard-No-run-dialog-and-only-the-phone-s-own-keys.patch
 	0184-overview-Swiping-an-Android-app-away-ends-it.patch
 	0185-end-session-dialog-No-app-names-and-reasons-while-locked.patch
+	0186-lockscreen-The-emergency-button-always-in-the-lower-.patch
 	phoc-ini-merge
 )
 sha256sums=('SKIP'
@@ -441,6 +442,7 @@ sha256sums=('SKIP'
 	'8c5e8edad189f42befd9dda293851ca7bbf5504b9270e8cb22d8080b2d956e9e'
 	'75459d8764c3011656f57d215f6162788b1b4200f02513e12b7f66b084146855'
 	'32b4fc524c5af6aad9ee70172164711f181d7e8ccea0e24f3fc36b4b89bdd951'
+            '97bd36cf2ec5f9e5d2dd1f9175f8938f1f44107cb598dfa1ddfb47056d7d63b4'
 	'f4ee3592e25f6a41fe0f3042097a060c54a09070dd3f6b55edc1905870af3be6')
 
 prepare() {
@@ -922,6 +924,9 @@ prepare() {
 	# Lock screen: the question before Power Off and Restart names no apps and no reasons, only
 	# that some are busy, and confirms nothing but these two
 	patch -d phosh -Np1 -i "$srcdir/0185-end-session-dialog-No-app-names-and-reasons-while-locked.patch"
+	# Lock screen: the emergency button always in the lower left corner of the PIN and pattern
+	# page, the camera button in the lower right one
+	patch -d phosh -Np1 -i "$srcdir/0186-lockscreen-The-emergency-button-always-in-the-lower-.patch"
 	# German: "WiFi" instead of "WLAN" in Phosh's own translation (msgstr lines only)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' phosh/po/de.po
 }

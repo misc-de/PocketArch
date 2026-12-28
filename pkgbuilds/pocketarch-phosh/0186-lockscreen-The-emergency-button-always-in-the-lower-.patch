@@ -1,0 +1,56 @@
+From b83dec786b84723a826a3e01af6dce46031e5bfd Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 12:19:41 +0100
+Subject: [PATCH] lockscreen: The emergency button always in the lower left
+ corner
+
+Without a fingerprint sensor under the display or without an enrolled
+finger it sat in the middle of the bottom edge. It now always sits in the
+lower left corner, as beside a sensor, and the camera button stays in the
+lower right one.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/lockscreen.c     | 5 ++---
+ src/ui/lockscreen.ui | 2 +-
+ 2 files changed, 3 insertions(+), 4 deletions(-)
+
+diff --git a/src/lockscreen.c b/src/lockscreen.c
+index 7c3cb516..4c80f69f 100644
+--- a/src/lockscreen.c
++++ b/src/lockscreen.c
+@@ -1212,8 +1212,8 @@ update_slide_hint (PhoshLockscreen *self)
+ 
+   /*
+    * The unlock page keeps clear of the sensor whether its target shows or not: the finger goes
+-   * there any time. The emergency button sits beside the sensor in the lower left corner, apart
+-   * from the unlock button; without a sensor in the middle of the bottom edge. Without an
++   * there any time. The emergency button sits in the lower left corner, beside the sensor and
++   * apart from the unlock button, the camera button in the right one (lockscreen.ui). Without an
+    * enrolled finger nobody touches the sensor: the page centers on the screen as without one.
+    */
+   sensor = 0;
+@@ -1225,7 +1225,6 @@ update_slide_hint (PhoshLockscreen *self)
+ 
+     sensor = ceil ((monitor->height - priv->udfps_top) / ratio) + gap;
+   }
+-  gtk_widget_set_halign (priv->btn_emergency, sensor ? GTK_ALIGN_START : GTK_ALIGN_CENTER);
+   label = gtk_bin_get_child (GTK_BIN (priv->btn_emergency));
+   if (GTK_IS_LABEL (label))
+     gtk_label_set_max_width_chars (GTK_LABEL (label), sensor ? EMERGENCY_LABEL_MAX_CHARS : -1);
+diff --git a/src/ui/lockscreen.ui b/src/ui/lockscreen.ui
+index 4651d674..5e096a56 100644
+--- a/src/ui/lockscreen.ui
++++ b/src/ui/lockscreen.ui
+@@ -348,7 +348,7 @@
+             <child type="overlay">
+               <object class="GtkButton" id="btn_emergency">
+                 <property name="visible">1</property>
+-                <property name="halign">center</property>
++                <property name="halign">start</property>
+                 <property name="valign">end</property>
+                 <property name="margin-start">16</property>
+                 <property name="margin-end">16</property>
+-- 
+2.56.1
+

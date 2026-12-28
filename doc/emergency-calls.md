@@ -28,7 +28,7 @@ emergency menu (Phosh) → `org.gnome.Calls.EmergencyCalls` → `Modem.Voice.Cre
 
 | Part | Behaviour |
 |---|---|
-| Lock screen (`pocketarch-phosh`) | The emergency button sits on the lock screen itself: beside a fingerprint sensor under the display in the lower left corner, otherwise in the middle of the bottom edge. It only opens the menu and is greyed out while the menu is not available. |
+| Lock screen (`pocketarch-phosh`) | The emergency button sits on the lock screen itself: in the lower left corner of the PIN and pattern page, with the camera button in the lower right one. It only opens the menu and is greyed out while the menu is not available. |
 | Emergency menu (`pocketarch-phosh`) | Full screen on the lock screen's background, with its own dial pad (the on-screen keyboard stays closed) and *Emergency Contacts* with the numbers of the country. Calls refuses any other number (`not a known emergency number`) and the menu shows an error. While dialing it says "Calling…" and the dial pad is off; if dialing fails, an error dialog appears and the menu opens again after it. A swipe sideways closes the menu; a swipe never places a call. |
 | `pocketarch-gnome-calls` | Lists the emergency numbers of the country the phone is in (of the SIM's country while the network's is unknown); the modem's list only when neither country has numbers of its own. The modem's list still decides what is dialed as an emergency call. Dials on a modem whose SIM is present; an empty slot is skipped. See [Calls](#calls). |
 | `ofono2mm` | In flight mode it switches the radio on for an emergency number and leaves it on, as Android does. Emergency requests skip polkit, but only for root, the user of the active session on seat0 and members of the group `radio`. |
