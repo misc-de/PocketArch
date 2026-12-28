@@ -148,6 +148,39 @@ def test_apparmor_off_switch(loader):
     assert loader.bin.calls("apparmor_parser") == []
 
 
+@pytest.mark.parametrize("off, wish, off_after", [
+    (False, "off\n", True), (True, "on\n", False), (True, "off", True), (False, "on", False),
+    (True, "typo\n", True), (False, "", False)])
+def test_apparmor_the_first_run_after_a_start_carries_out_the_switch(loader, off, wish, off_after):
+    if off:
+        (loader.conf / "off").touch()
+    (loader.conf / "next").write_text(wish)
+    assert loader.run().returncode == 0
+    assert (loader.conf / "off").exists() is off_after
+    assert not (loader.conf / "next").exists()
+    assert bool(loader.loaded()) is not off_after
+
+
+def test_apparmor_the_switch_waits_for_the_next_start(loader):
+    # A package update or a choice in Settings loads the profiles again while the phone runs
+    loader.run()
+    (loader.conf / "next").write_text("off\n")
+    loader.run()
+    assert not (loader.conf / "off").exists() and (loader.conf / "next").exists()
+    assert len(loader.loaded()) == 6
+    (loader.run_dir / "started").unlink()  # /run is empty after a start
+    assert "nothing loaded" in loader.run().stdout
+    assert len(loader.loaded()) == 6
+
+
+def test_apparmor_a_switch_that_fails_leaves_the_profiles_on(loader):
+    loader.bin.stub("touch", 'case $1 in */off) exit 1 ;; esac; exec /usr/bin/touch "$@"')
+    (loader.conf / "next").write_text("off\n")
+    r = loader.run()
+    assert r.returncode == 0 and "switching all profiles off failed" in r.stderr
+    assert loader.loaded() and (loader.conf / "next").exists()
+
+
 def test_apparmor_inactive_kernel(loader):
     (loader.sec / "lsm").write_text("capability,landlock,yama\n")
     r = loader.run()
@@ -279,6 +312,41 @@ def test_apparmor_set_refuses_what_it_does_not_know(setter, args, message):
     assert r.returncode == 2 and message in r.stderr
     assert not setter.conf.exists()
     assert setter.bin.calls("systemctl") == []
+
+
+@pytest.mark.parametrize("off, wish, left", [
+    (False, "off", "off\n"), (True, "on", "on\n"), (False, "on", None), (True, "off", None)])
+def test_apparmor_set_all_leaves_the_wish_for_the_next_start(setter, off, wish, left):
+    setter.conf.mkdir()
+    (setter.conf / "modes").write_text("plinius.a off\n")
+    (setter.conf / "next").write_text("on\n" if off else "off\n")  # chosen before, taken back or again
+    if off:
+        (setter.conf / "off").touch()
+    r = setter.run("--all", wish)
+    assert r.returncode == 0, r.stderr
+    following = setter.conf / "next"
+    assert (following.read_text() if following.exists() else None) == left
+    if left:
+        assert oct(following.stat().st_mode & 0o777) == "0o644"
+    # As it is stays: no profile is loaded or taken out now, no mode forgotten
+    assert (setter.conf / "off").exists() is off
+    assert setter.modes() == "plinius.a off\n"
+    assert setter.bin.calls("systemctl") == [] and setter.bin.calls("load") == []
+    assert not list(setter.conf.glob(".*"))
+
+
+def test_apparmor_set_all_knows_only_on_and_off(setter):
+    r = setter.run("--all", "complain")
+    assert r.returncode == 2 and "not complain" in r.stderr
+    assert not setter.conf.exists()
+
+
+def test_apparmor_set_restarts_nothing_while_all_profiles_are_off(setter):
+    setter.conf.mkdir()
+    (setter.conf / "off").touch()
+    assert setter.run("plinius.b", "enforce").returncode == 0
+    assert setter.modes() == "plinius.b enforce\n"
+    assert setter.bin.calls("systemctl") == [["restart", "plinius-apparmor.service"]]
 
 
 def test_apparmor_set_stores_the_choice_and_loads_through_systemd(setter):

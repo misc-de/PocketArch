@@ -228,7 +228,8 @@ def test_page_with_the_voices_of_the_system_language(program, gcc_world, phone):
     phone.install(THORSTEN)
     r = gcc_world.run(program, [dump("main"), get("voices"), get("rate"), get("announce-callers")])
     s = r.dump("main")
-    assert [g["text"] for g in s.find(type="AdwPreferencesGroup")] == ["Voice", "Speech Rate", "Announcements"]
+    assert [g.get("text", "") for g in s.find(type="AdwPreferencesGroup")] == [
+        "", "Voice", "Speech Rate", "Announcements"]
     group = s.one(type="AdwPreferencesGroup", text="Voice")
     assert group["subtitle"] == ("Language: English. The phone always speaks the language set in "
                                  "Region & Language.")
@@ -453,7 +454,8 @@ def test_the_rate_slider_is_the_setting(program, gcc_world, phone):
 
 def test_the_switch_is_the_setting(program, gcc_world, phone):
     phone.index()
-    r = gcc_world.run(program, [set_active(False, type="AdwSwitchRow"), settle(), get("announce-callers", "off"),
+    r = gcc_world.run(program, [set_active(False, type="AdwSwitchRow", text="Announce Callers"), settle(),
+                                get("announce-callers", "off"),
                                 put("announce-callers", "true"), settle(), dump("on")])
     assert r.value("off") == "false"
     assert r.dump("on").one(type="AdwSwitchRow", text="Announce Callers")["active"] is True
@@ -909,7 +911,7 @@ def phonon_rows(s):
 
 
 DOWNLOAD_ALL = click(type="GtkButton", tooltip="Download", within={"type": "AdwActionRow", "text": "2 Voices"})
-REMOVE_ALL = click(type="GtkButton", tooltip="Remove", within={"type": "AdwActionRow", "text": "2 Voices"})
+REMOVE_ALL = click(type="GtkButton", tooltip="Remove", within={"type": "AdwActionRow", "text": "Nele"})
 
 
 class Natural(Phone):
@@ -953,8 +955,8 @@ def nat(program, gcc_world):
 def test_phonon_is_an_option_of_its_own(program, gcc_world, nat):
     r = gcc_world.run(program, [dump("main")])
     s = r.dump("main")
-    assert [g["text"] for g in s.find(type="AdwPreferencesGroup")] == [
-        "Voice", "Phonon Voices", "Speech Rate", "Announcements"]
+    assert [g.get("text", "") for g in s.find(type="AdwPreferencesGroup")] == [
+        "", "Voice", "Phonon Voices", "Speech Rate", "Announcements"]
     # Piper's voices as before; Phonon as one download of all voices and the model
     assert [n["text"] for n in voice_group(s).find(type="AdwActionRow")] == ["Thorsten", "Kerstin"]
     assert s.one(type="AdwPreferencesGroup", text="Phonon Voices")["subtitle"] == (
@@ -967,8 +969,8 @@ def test_phonon_is_an_option_of_its_own(program, gcc_world, nat):
 def test_no_phonon_group_without_phonon_voices(program, gcc_world, nat):
     nat.index([THORSTEN, KERSTIN])
     r = gcc_world.run(program, [dump("main")])
-    assert [g["text"] for g in r.dump("main").find(type="AdwPreferencesGroup")] == [
-        "Voice", "Speech Rate", "Announcements"]
+    assert [g.get("text", "") for g in r.dump("main").find(type="AdwPreferencesGroup")] == [
+        "", "Voice", "Speech Rate", "Announcements"]
 
 
 def test_phonon_asks_with_its_license_then_downloads_all_and_checks(program, gcc_world, nat):
@@ -1003,9 +1005,8 @@ def test_phonon_asks_with_its_license_then_downloads_all_and_checks(program, gcc
     for name in ("Henrik", "Nele"):
         assert row(done, name)["subtitle"] == "Phonon, for personal use only"
         assert buttons(row(done, name)) == [("media-playback-start-symbolic", "Listen")]
-    # Installed; not removable while one of them speaks
-    assert phonon_rows(done) == [("2 Voices", f"Installed, {ALL_SIZE} bytes")]
-    assert buttons(phonon_group(done).one(type="AdwActionRow")) == []
+    # All there: nothing left to download, so the group is gone
+    assert not done.has(type="AdwPreferencesGroup", text="Phonon Voices")
     assert not r.warnings()
 
 
@@ -1043,7 +1044,7 @@ def test_files_there_but_not_listed(program, gcc_world, nat):
     assert nat.bin.calls("curl") == []
     assert [v["id"] for v in json.loads((d / "voice.json").read_text())["voices"]] == [
         "phonon-de-henrik", "phonon-de-nele"]
-    assert phonon_rows(r.dump("done")) == [("2 Voices", f"Installed, {ALL_SIZE} bytes")]
+    assert not r.dump("done").has(type="AdwPreferencesGroup", text="Phonon Voices")
 
 
 @pytest.mark.parametrize("bad", ["fail", "mismatch", "no-curl"])
@@ -1080,9 +1081,12 @@ def test_phonon_voices_are_removed_together_with_the_model(program, gcc_world, n
         put("voices", "{'de': 'de_DE-thorsten-medium'}"), settle(100), dump("main"),
         REMOVE_ALL, wait_for(type="AdwAlertDialog"), dump("asked"), click(type="GtkButton", text="Remove"),
         settle(200), dump("none")])
-    # While Henrik speaks there is nothing to remove
-    assert buttons(phonon_group(r.dump("speaks")).one(type="AdwActionRow")) == []
-    assert buttons(phonon_group(r.dump("main")).one(type="AdwActionRow")) == [("user-trash-symbolic", "Remove")]
+    # The group is gone; the voices have the button, but not while Henrik speaks
+    listen, trash = ("media-playback-start-symbolic", "Listen"), ("user-trash-symbolic", "Remove")
+    for name in ("Henrik", "Nele"):
+        assert buttons(row(r.dump("speaks"), name)) == [listen]
+        assert buttons(row(r.dump("main"), name)) == [listen, trash]
+    assert not r.dump("main").has(type="AdwPreferencesGroup", text="Phonon Voices")
     alert = r.dump("asked").one(type="AdwAlertDialog")
     assert (alert["text"], alert["subtitle"]) == (
         "Remove the Phonon Voices?", f"This frees {ALL_SIZE} bytes. The voices can be downloaded again later.")
@@ -1202,3 +1206,65 @@ def test_a_phonon_file_that_cannot_be_put_in_place(program, gcc_world, nat, bloc
         wait_for(type="AdwAlertDialog", text="Voices Not Installed", timeout=10000), get("voices")])
     assert r.value("voices") == "{}"
     assert any(m.startswith("Cannot write " if blocked == "voice.json" else "Cannot put ") for m in messages(r))
+
+
+# ----- Spoken corrections, on top of the page -----
+
+CORRECTIONS = "Apply Spoken Corrections"
+DICTATE = "org.plinius.dictate"
+
+
+def dictate(key, value=None):
+    step = {"op": "gsettings_get" if value is None else "gsettings_set", "schema": DICTATE, "key": key}
+    return {**step, "label": key} if value is None else {**step, "value": value}
+
+
+def language_model(world, which):
+    """The assistant enabled (as "systemctl enable" links it), or a model of dictation's own"""
+    link = world.home / {"assistant": ".config/systemd/user/graphical-session.target.wants/plinius-ai-assistant.service",
+                         "own": ".local/share/plinius-ai/models/dictation.gguf"}[which]
+    link.parent.mkdir(parents=True, exist_ok=True)
+    target = world.tmp / which
+    target.write_text("x")
+    link.symlink_to(target)
+
+
+def corrections(s):
+    row = s.one(type="AdwSwitchRow", text=CORRECTIONS)
+    return row["active"], row.get("sensitive", True), row["subtitle"]
+
+
+@pytest.mark.parametrize("which", ["assistant", "own"])
+def test_corrections_are_switched_on_top_of_the_page(program, gcc_world, nat, which):
+    language_model(gcc_world, which)
+    r = gcc_world.run(program, [dictate("enabled", "true"), settle(), dump("off"),
+                                set_active(True, type="AdwSwitchRow", text=CORRECTIONS), settle(),
+                                dictate("apply-corrections"), dump("on")])
+    first = r.dump("off").find(type="AdwPreferencesGroup")[0]
+    assert [n["text"] for n in first.walk() if n["type"] == "AdwSwitchRow"] == [CORRECTIONS]
+    example = "“Two cucumbers, no, two peppers” becomes “two peppers”"
+    assert corrections(r.dump("off")) == (False, True, example)
+    assert corrections(r.dump("on")) == (True, True, example)
+    assert r.value("apply-corrections") == "true"
+    assert not r.warnings()
+
+
+def test_corrections_say_what_they_need(program, gcc_world, nat):
+    r = gcc_world.run(program, [dictate("enabled", "false"), settle(), dump("key"),
+                                dictate("enabled", "true"), settle(), dump("model")])
+    assert corrections(r.dump("key")) == (False, False, "Needs the microphone key: switch it on under Keyboard")
+    assert corrections(r.dump("model")) == (
+        False, False, "Needs a language model: switch on the voice assistant or choose one for dictation, both "
+                      "under Assistant.")
+
+
+@pytest.mark.parametrize("missing", ["org.plinius.ai", DICTATE])
+def test_no_corrections_without_the_assistant_or_dictation(program, gcc_world, nat, gcc_session, tmp_path, missing):
+    for f in gcc_session.schemas.glob("*.xml"):
+        if f.name != f"{missing}.gschema.xml":
+            shutil.copy(f, tmp_path / f.name)
+    subprocess.run(["glib-compile-schemas", str(tmp_path)], check=True, capture_output=True)
+    gcc_world.extra_env["GSETTINGS_SCHEMA_DIR"] = str(tmp_path)
+    s = gcc_world.run(program, [settle(), dump("main")]).dump("main")
+    assert not s.has(type="AdwSwitchRow", text=CORRECTIONS)
+    assert s.find(type="AdwPreferencesGroup")[0]["text"] == "Voice"

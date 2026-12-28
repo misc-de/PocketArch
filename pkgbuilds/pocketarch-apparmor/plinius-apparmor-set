@@ -1,9 +1,14 @@
 #!/bin/sh
-# plinius-apparmor-set: the owner's mode for one profile of the phone, chosen in GNOME Settings ›
+# plinius-apparmor-set: the owner's mode for one profile of the phone, or all of them on or off, chosen in GNOME Settings ›
 # Security › Access Control, which runs it through pkexec (org.plinius.apparmor.policy: an
 # administrator's PIN).
 #
 #   plinius-apparmor-set NAME recommended|enforce|complain|off
+#   plinius-apparmor-set --all on|off
+#
+# --all counts from the next start of the phone on: it only leaves the wish in
+# /etc/plinius-apparmor/next, which plinius-apparmor-load carries out then (no file: everything
+# stays as it is, /etc/plinius-apparmor/off says how that is). The modes of the profiles are kept.
 #
 # NAME is a profile of /usr/share/plinius-apparmor/expected. The choice goes to
 # /etc/plinius-apparmor/modes ("NAME MODE", no line for recommended), which plinius-apparmor-load
@@ -28,7 +33,31 @@ load=/usr/lib/plinius-apparmor/plinius-apparmor-load
 
 if [ $# -ne 2 ]; then
 	echo "usage: plinius-apparmor-set NAME recommended|enforce|complain|off" >&2
+	echo "       plinius-apparmor-set --all on|off" >&2
 	exit 2
+fi
+if [ "$1" = --all ]; then
+	case $2 in
+	on | off) ;;
+	*)
+		echo "plinius-apparmor-set: all profiles can be on or off, not $2" >&2
+		exit 2
+		;;
+	esac
+	now=on
+	[ ! -e "$conf/off" ] || now=off
+	if [ "$2" = "$now" ]; then
+		rm -f "$conf/next" || exit 1
+		exit 0
+	fi
+	mkdir -p "$conf" || exit 1
+	tmp=$(mktemp "$conf/.next.XXXXXX") || exit 1
+	trap 'rm -f "$tmp"' EXIT
+	echo "$2" > "$tmp"
+	chmod 644 "$tmp"
+	mv -f "$tmp" "$conf/next" || exit 1
+	trap - EXIT
+	exit 0
 fi
 name=$1
 mode=$2
@@ -68,6 +97,8 @@ if ! systemctl restart plinius-apparmor.service 2>/dev/null; then
 	"$load" || true
 fi
 
+# With all profiles off nothing was loaded: no service has a profile to enter
+[ ! -e "$conf/off" ] || exit 0
 [ -z "$loaded" ] && [ "$mode" != off ] || exit 0
 [ -f "$share/units" ] || exit 0
 while read -r unit profile _ || [ -n "${unit:-}" ]; do

@@ -821,9 +821,6 @@ msgstr "Пока нет. Список загружается четыре раз
 msgid "%s, own build"
 msgstr "%s, собственная сборка"
 
-msgid "%s, from the phone maker"
-msgstr "%s, от производителя телефона"
-
 msgid "Kernel"
 msgstr "Ядро"
 
@@ -2554,48 +2551,6 @@ msgstr "%u в установленных пакетах, %u в ядре"
 msgid "fixed in %s"
 msgstr "исправлено в %s"
 
-#: cc-plinius-security.c
-msgid "no fix yet"
-msgstr "исправления пока нет"
-
-#: cc-plinius-security.c
-msgid "Known issues of the running kernel from the Linux kernel CNA, limited to the code its configuration builds. Only a newer kernel from the phone maker fixes them."
-msgstr "Известные проблемы работающего ядра по данным CNA ядра Linux, только для кода, который собирает его конфигурация. Исправить их может только более новое ядро от производителя телефона."
-
-#: cc-plinius-security.c
-msgid "Not loaded yet: %s"
-msgstr "Ещё не загружен: %s"
-
-#: cc-plinius-security.c
-msgid "Kernel List"
-msgstr "Список ядра"
-
-#: cc-plinius-security.c
-msgid "%s, from the Linux kernel CNA"
-msgstr "%s, от CNA ядра Linux"
-
-#: cc-plinius-security.c
-#, c-format
-msgid "%u in the own-build kernel %s"
-msgstr "%u в собственной сборке ядра %s"
-
-#: cc-plinius-security.c
-#, c-format
-msgid "%u in kernel %s"
-msgstr "%u в ядре %s"
-
-#: cc-plinius-security.c
-msgid "Known Issues"
-msgstr "Известные проблемы"
-
-#: cc-plinius-security.c
-msgid "%u with a CVSS score of 7 or more; %u more with a lower or no score"
-msgstr "%u с оценкой CVSS 7 и выше; ещё %u с более низкой оценкой или без неё"
-
-#: cc-plinius-security.c
-msgid "Issues with a High Rating"
-msgstr "Уязвимости с высокой оценкой"
-
 #: cc-wwan-sim-lock-dialog.c
 msgid "Current PIN"
 msgstr "Текущий PIN-код"
@@ -2607,10 +2562,6 @@ msgstr "Система производителя"
 #: cc-plinius-security.c
 msgid "Security patch level %s, firmware and drivers from the phone maker"
 msgstr "Уровень исправлений безопасности %s, прошивка и драйверы от производителя телефона"
-
-#: cc-plinius-security.c
-msgid "Known issues of the running kernel from the Linux kernel CNA, limited to the code its configuration builds. A newer Plinius kernel fixes them."
-msgstr "Известные проблемы работающего ядра по данным CNA ядра Linux, только для кода, который собирает его конфигурация. Их исправит более новое ядро Plinius."
 
 #: cc-plinius-security.c
 msgid "%s, own build of %s"
@@ -3620,6 +3571,9 @@ msgstr "Контроля доступа нет. Захваченная прог�
 msgid "AppArmor is on, but no program is confined yet."
 msgstr "AppArmor включён, но пока не ограничивает ни одну программу."
 
+msgid "AppArmor is switched off."
+msgstr "AppArmor выключен."
+
 msgid "Access control limits each confined program to what it needs, also when it runs as root: a service taken over through the network cannot read your data or reach other services."
 msgstr "Контроль доступа ограничивает каждую программу тем, что ей нужно, даже если она работает от root: захваченная через сеть служба не сможет прочитать ваши данные или обратиться к другим службам."
 
@@ -3634,6 +3588,27 @@ msgstr "AppArmor"
 
 msgid "In the Kernel"
 msgstr "В ядре"
+
+msgid "Use AppArmor"
+msgstr "Использовать AppArmor"
+
+msgid "A change applies after a restart."
+msgstr "Изменение вступит в силу после перезапуска."
+
+msgid "On after the next restart."
+msgstr "Включится после следующего перезапуска."
+
+msgid "Off after the next restart."
+msgstr "Выключится после следующего перезапуска."
+
+msgid "Switch Off AppArmor?"
+msgstr "Выключить AppArmor?"
+
+msgid "After the next restart no program is confined: one that is taken over can reach everything its user can.\n\nWithout AppArmor these do not work: Android, the assistant, speech to text, MMS, encrypted calls, the camera button on the lock screen, and the touchpad for the phone's desktop. Phone and Messages ask before every call and every SMS, except for emergency calls."
+msgstr "После следующего перезапуска ни одна программа не ограничена: захваченная программа получит доступ ко всему, что доступно её пользователю.\n\nБез AppArmor не работают: Android, ассистент, диктовка, MMS, зашифрованные звонки, кнопка камеры на экране блокировки и тачпад для рабочего стола телефона. Телефон и Сообщения спрашивают перед каждым звонком и каждым SMS, кроме экстренных вызовов."
+
+msgid "Switch Off"
+msgstr "Выключить"
 
 msgid "“Logging only”: the profile records what the service does and blocks nothing yet, until its rules are complete."
 msgstr "«Только журнал»: профиль записывает, что делает служба, и пока ничего не блокирует, пока его правила не будут завершены."
@@ -5704,10 +5679,6 @@ msgid "Download size: %s"
 msgstr "Размер загрузки: %s"
 
 #, c-format
-msgid "Installed, %s"
-msgstr "Установлены, %s"
-
-#, c-format
 msgid "%u Voice"
 msgid_plural "%u Voices"
 msgstr[0] "%u голос"
@@ -6554,10 +6525,6 @@ msgstr "Выбранная здесь модель понимает устные
 #: cc-ai-panel.c
 msgid "Needs the microphone key: switch it on under Keyboard"
 msgstr "Нужна клавиша микрофона: включите её в разделе «Клавиатура»"
-
-#: cc-ai-panel.c
-msgid "Needs the voice assistant, or another model chosen below"
-msgstr "Нужен голосовой ассистент или другая модель, выбранная ниже"
 
 #: cc-ai-panel.c
 msgid "“Two cucumbers, no, two peppers” becomes “two peppers”"

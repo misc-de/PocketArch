@@ -36,11 +36,11 @@
  *   name of it in the models folder where the file system allows, a copy otherwise (shown like a
  *   download, one at a time with it); it then becomes the one chosen. About 2.7 GB of memory stay
  *   with a model besides its file (its context, speech recognition, the voice).
- * - The Dictation page, with a plinius-dictate that has spoken corrections: on top their switch
- *   (apply-corrections, also on the Keyboard page), below it the same models. The first choice is
- *   the voice assistant's model, whatever it is (no link dictation.gguf). Another one answers from
- *   a server of its own, plinius-ai-dictation.service, which plinius-dictated starts and stops as
- *   one dictates: without the assistant too, and beside its model while both are in use.
+ * - The Dictation page, with a plinius-dictate that has spoken corrections (their switch is on the
+ *   Speech Output and the Keyboard page): the same models. The first choice is the voice
+ *   assistant's model, whatever it is (no link dictation.gguf); the row names it. Another one
+ *   answers from a server of its own, plinius-ai-dictation.service, which plinius-dictated starts
+ *   and stops as one dictates: without the assistant too, and beside its model while both are in use.
  * - The Image Description page, with a plinius-ai that answers questions about pictures: the models
  *   that see pictures, in place of the others. Such a model is two files, the language model and
  *   the part that reads pictures (mmproj); both are downloaded, linked (image.gguf,
@@ -369,7 +369,6 @@ struct _CcAiPanel {
     guint poll_id;
 
     GSettings *settings;
-    GSettings *dictate; /* NULL without spoken corrections */
     gboolean syncing; /* the rows are set from the system, not by the user */
 };
 
@@ -996,30 +995,24 @@ sync_assistant (CcAiPanel *self)
                                                   : P_("Waiting for a language model"));
 }
 
-/* Dictation's: its models can be chosen whether it corrects or not */
+/* Dictation's: the model it has, whether it corrects or not; of the assistant's its name */
 static void
 sync_dictation (CcAiPanel *self)
 {
     TaskPage *t = &self->tasks[TASK_DICTATION];
-    g_autoptr(GPtrArray) entries = NULL;
+    g_autoptr(GPtrArray) entries = NULL, assistants = NULL;
     Entry *model;
-    gboolean key, usable, on;
 
     if (t->page == NULL)
         return;
     entries = collect_entries (TASK_DICTATION);
     model = active_entry (entries);
-    key = g_settings_get_boolean (self->dictate, "enabled");
-    usable = key && (!model->same || assistant_enabled ());
-    on = g_settings_get_boolean (self->dictate, "apply-corrections");
-
-    adw_switch_row_set_active (t->on_row, on);
-    gtk_widget_set_sensitive (GTK_WIDGET (t->on_row), usable);
-    adw_action_row_set_subtitle (ADW_ACTION_ROW (t->on_row),
-                                 !key      ? P_("Needs the microphone key: switch it on under Keyboard")
-                                 : !usable ? P_("Needs the voice assistant, or another model chosen below")
-                                           : P_("“Two cucumbers, no, two peppers” becomes “two peppers”"));
-    adw_action_row_set_subtitle (t->row, usable && on ? model->name : P_("Off"));
+    if (model->same && assistant_enabled ()) {
+        assistants = collect_entries (TASK_ASSISTANT);
+        if (active_entry (assistants))
+            model = active_entry (assistants);
+    }
+    adw_action_row_set_subtitle (t->row, model->name);
 }
 
 /* Image description's: on once it has a model */
@@ -1124,15 +1117,6 @@ on_assistant_changed (CcAiPanel *self)
     if (self->syncing || on == assistant_enabled ())
         return;
     set_assistant (self, on);
-}
-
-/* On and off: the setting, which plinius-dictated reads each time one dictates */
-static void
-on_corrections_changed (CcAiPanel *self)
-{
-    if (!self->syncing)
-        g_settings_set_boolean (self->dictate, "apply-corrections",
-                                adw_switch_row_get_active (self->tasks[TASK_DICTATION].on_row));
 }
 
 /* ----- The model of a task ----- */
@@ -2496,7 +2480,6 @@ cc_ai_panel_dispose (GObject *object)
         g_clear_object (&self->tasks[i].suffixes);
     }
     g_clear_object (&self->settings);
-    g_clear_object (&self->dictate);
 
     G_OBJECT_CLASS (cc_ai_panel_parent_class)->dispose (object);
 }
@@ -2537,13 +2520,8 @@ cc_ai_panel_init (CcAiPanel *self)
     on_row = switch_row (P_("Voice Assistant"), NULL);
     g_signal_connect_swapped (on_row, "notify::active", G_CALLBACK (on_assistant_changed), self);
     build_task (self, TASK_ASSISTANT, ADW_PREFERENCES_GROUP (assistant_group), on_row);
-    if (has_dictation ()) {
-        self->dictate = g_settings_new (DICTATE_SCHEMA);
-        on_row = switch_row (P_("Apply Spoken Corrections"), NULL);
-        g_signal_connect_swapped (on_row, "notify::active", G_CALLBACK (on_corrections_changed), self);
-        build_task (self, TASK_DICTATION, ADW_PREFERENCES_GROUP (assistant_group), on_row);
-        g_signal_connect_object (self->dictate, "changed", G_CALLBACK (sync_panel), self, G_CONNECT_SWAPPED);
-    }
+    if (has_dictation ())
+        build_task (self, TASK_DICTATION, ADW_PREFERENCES_GROUP (assistant_group), NULL);
     if (g_file_test (IMAGE_UNIT_FILE, G_FILE_TEST_EXISTS))
         build_task (self, TASK_IMAGE, ADW_PREFERENCES_GROUP (assistant_group), NULL);
     /* Last in the same list: what the assistant may know, on a page of its own */

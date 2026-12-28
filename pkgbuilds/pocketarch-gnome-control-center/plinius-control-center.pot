@@ -913,10 +913,6 @@ msgid "%s, own build"
 msgstr ""
 
 #: cc-plinius-security.c
-msgid "%s, from the phone maker"
-msgstr ""
-
-#: cc-plinius-security.c
 msgid "Kernel"
 msgstr ""
 
@@ -2706,48 +2702,6 @@ msgstr ""
 msgid "fixed in %s"
 msgstr ""
 
-#: cc-plinius-security.c
-msgid "no fix yet"
-msgstr ""
-
-#: cc-plinius-security.c
-msgid "Known issues of the running kernel from the Linux kernel CNA, limited to the code its configuration builds. Only a newer kernel from the phone maker fixes them."
-msgstr ""
-
-#: cc-plinius-security.c
-msgid "Not loaded yet: %s"
-msgstr ""
-
-#: cc-plinius-security.c
-msgid "Kernel List"
-msgstr ""
-
-#: cc-plinius-security.c
-msgid "%s, from the Linux kernel CNA"
-msgstr ""
-
-#: cc-plinius-security.c
-#, c-format
-msgid "%u in the own-build kernel %s"
-msgstr ""
-
-#: cc-plinius-security.c
-#, c-format
-msgid "%u in kernel %s"
-msgstr ""
-
-#: cc-plinius-security.c
-msgid "Known Issues"
-msgstr ""
-
-#: cc-plinius-security.c
-msgid "%u with a CVSS score of 7 or more; %u more with a lower or no score"
-msgstr ""
-
-#: cc-plinius-security.c
-msgid "Issues with a High Rating"
-msgstr ""
-
 #: cc-wwan-sim-lock-dialog.c
 msgid "Current PIN"
 msgstr ""
@@ -2758,10 +2712,6 @@ msgstr ""
 
 #: cc-plinius-security.c
 msgid "Security patch level %s, firmware and drivers from the phone maker"
-msgstr ""
-
-#: cc-plinius-security.c
-msgid "Known issues of the running kernel from the Linux kernel CNA, limited to the code its configuration builds. A newer Plinius kernel fixes them."
 msgstr ""
 
 #: cc-plinius-security.c
@@ -3969,6 +3919,9 @@ msgstr ""
 msgid "AppArmor is on, but no program is confined yet."
 msgstr ""
 
+msgid "AppArmor is switched off."
+msgstr ""
+
 msgid "Access control limits each confined program to what it needs, also when it runs as root: a service taken over through the network cannot read your data or reach other services."
 msgstr ""
 
@@ -3982,6 +3935,27 @@ msgid "AppArmor"
 msgstr ""
 
 msgid "In the Kernel"
+msgstr ""
+
+msgid "Use AppArmor"
+msgstr ""
+
+msgid "A change applies after a restart."
+msgstr ""
+
+msgid "On after the next restart."
+msgstr ""
+
+msgid "Off after the next restart."
+msgstr ""
+
+msgid "Switch Off AppArmor?"
+msgstr ""
+
+msgid "After the next restart no program is confined: one that is taken over can reach everything its user can.\n\nWithout AppArmor these do not work: Android, the assistant, speech to text, MMS, encrypted calls, the camera button on the lock screen, and the touchpad for the phone's desktop. Phone and Messages ask before every call and every SMS, except for emergency calls."
+msgstr ""
+
+msgid "Switch Off"
 msgstr ""
 
 msgid "“Logging only”: the profile records what the service does and blocks nothing yet, until its rules are complete."
@@ -6106,12 +6080,6 @@ msgstr ""
 msgid "Download size: %s"
 msgstr ""
 
-#. TRANSLATORS: the Phonon voices are installed and take this much space, e.g. "Installed, 78.6 MB"
-#: cc-speech-panel.c
-#, c-format
-msgid "Installed, %s"
-msgstr ""
-
 #. TRANSLATORS: the number of Phonon voices of the phone's language, e.g. "13 Voices"
 #: cc-speech-panel.c
 #, c-format
@@ -6976,10 +6944,6 @@ msgstr ""
 
 #: cc-ai-panel.c
 msgid "Needs the microphone key: switch it on under Keyboard"
-msgstr ""
-
-#: cc-ai-panel.c
-msgid "Needs the voice assistant, or another model chosen below"
 msgstr ""
 
 #: cc-ai-panel.c

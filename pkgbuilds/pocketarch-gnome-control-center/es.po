@@ -819,9 +819,6 @@ msgstr "Todavía no. La lista se carga cuatro veces al día con conexión."
 msgid "%s, own build"
 msgstr "%s, compilación propia"
 
-msgid "%s, from the phone maker"
-msgstr "%s, del fabricante del teléfono"
-
 msgid "Kernel"
 msgstr "Kernel"
 
@@ -2545,48 +2542,6 @@ msgstr "%u en paquetes instalados, %u en el kernel"
 msgid "fixed in %s"
 msgstr "corregida en %s"
 
-#: cc-plinius-security.c
-msgid "no fix yet"
-msgstr "aún sin corrección"
-
-#: cc-plinius-security.c
-msgid "Known issues of the running kernel from the Linux kernel CNA, limited to the code its configuration builds. Only a newer kernel from the phone maker fixes them."
-msgstr "Problemas conocidos del kernel en ejecución según la CNA del kernel Linux, limitados al código que compila su configuración. Solo un kernel más reciente del fabricante del teléfono los corrige."
-
-#: cc-plinius-security.c
-msgid "Not loaded yet: %s"
-msgstr "Aún no cargada: %s"
-
-#: cc-plinius-security.c
-msgid "Kernel List"
-msgstr "Lista del kernel"
-
-#: cc-plinius-security.c
-msgid "%s, from the Linux kernel CNA"
-msgstr "%s, de la CNA del kernel Linux"
-
-#: cc-plinius-security.c
-#, c-format
-msgid "%u in the own-build kernel %s"
-msgstr "%u en el kernel de compilación propia %s"
-
-#: cc-plinius-security.c
-#, c-format
-msgid "%u in kernel %s"
-msgstr "%u en el kernel %s"
-
-#: cc-plinius-security.c
-msgid "Known Issues"
-msgstr "Problemas conocidos"
-
-#: cc-plinius-security.c
-msgid "%u with a CVSS score of 7 or more; %u more with a lower or no score"
-msgstr "%u con una puntuación CVSS de 7 o más; %u más con una puntuación menor o sin ella"
-
-#: cc-plinius-security.c
-msgid "Issues with a High Rating"
-msgstr "Vulnerabilidades con valoración alta"
-
 #: cc-wwan-sim-lock-dialog.c
 msgid "Current PIN"
 msgstr "PIN actual"
@@ -2598,10 +2553,6 @@ msgstr "Sistema del fabricante"
 #: cc-plinius-security.c
 msgid "Security patch level %s, firmware and drivers from the phone maker"
 msgstr "Nivel de parche de seguridad %s, firmware y controladores del fabricante del teléfono"
-
-#: cc-plinius-security.c
-msgid "Known issues of the running kernel from the Linux kernel CNA, limited to the code its configuration builds. A newer Plinius kernel fixes them."
-msgstr "Problemas conocidos del kernel en ejecución según la CNA del kernel Linux, limitados al código que compila su configuración. Un kernel Plinius más reciente los corrige."
 
 #: cc-plinius-security.c
 msgid "%s, own build of %s"
@@ -3606,6 +3557,9 @@ msgstr "Sin control de acceso. Un programa comprometido puede llegar a todo lo q
 msgid "AppArmor is on, but no program is confined yet."
 msgstr "AppArmor está activo, pero aún no limita ningún programa."
 
+msgid "AppArmor is switched off."
+msgstr "AppArmor está desactivado."
+
 msgid "Access control limits each confined program to what it needs, also when it runs as root: a service taken over through the network cannot read your data or reach other services."
 msgstr "El control de acceso limita cada programa confinado a lo que necesita, también cuando se ejecuta como root: un servicio comprometido a través de la red no puede leer tus datos ni llegar a otros servicios."
 
@@ -3620,6 +3574,27 @@ msgstr "AppArmor"
 
 msgid "In the Kernel"
 msgstr "En el núcleo"
+
+msgid "Use AppArmor"
+msgstr "Usar AppArmor"
+
+msgid "A change applies after a restart."
+msgstr "Un cambio se aplica tras reiniciar."
+
+msgid "On after the next restart."
+msgstr "Activado tras el próximo reinicio."
+
+msgid "Off after the next restart."
+msgstr "Desactivado tras el próximo reinicio."
+
+msgid "Switch Off AppArmor?"
+msgstr "¿Desactivar AppArmor?"
+
+msgid "After the next restart no program is confined: one that is taken over can reach everything its user can.\n\nWithout AppArmor these do not work: Android, the assistant, speech to text, MMS, encrypted calls, the camera button on the lock screen, and the touchpad for the phone's desktop. Phone and Messages ask before every call and every SMS, except for emergency calls."
+msgstr "Tras el próximo reinicio ningún programa está limitado: uno del que alguien tome el control puede acceder a todo lo que puede su usuario.\n\nSin AppArmor no funcionan: Android, el asistente, el dictado, los MMS, las llamadas cifradas, el botón de la cámara en la pantalla de bloqueo ni el panel táctil para el escritorio del teléfono. Teléfono y Mensajes preguntan antes de cada llamada y cada SMS, salvo en las llamadas de emergencia."
+
+msgid "Switch Off"
+msgstr "Desactivar"
 
 msgid "“Logging only”: the profile records what the service does and blocks nothing yet, until its rules are complete."
 msgstr "«Solo registro»: el perfil anota lo que hace el servicio y aún no bloquea nada, hasta que sus reglas estén completas."
@@ -5679,10 +5654,6 @@ msgid "Download size: %s"
 msgstr "Tamaño de la descarga: %s"
 
 #, c-format
-msgid "Installed, %s"
-msgstr "Instaladas, %s"
-
-#, c-format
 msgid "%u Voice"
 msgid_plural "%u Voices"
 msgstr[0] "%u voz"
@@ -6527,10 +6498,6 @@ msgstr "El modelo elegido aquí entiende las correcciones habladas. Uno distinto
 #: cc-ai-panel.c
 msgid "Needs the microphone key: switch it on under Keyboard"
 msgstr "Necesita la tecla de micrófono: actívala en Teclado"
-
-#: cc-ai-panel.c
-msgid "Needs the voice assistant, or another model chosen below"
-msgstr "Necesita el asistente de voz u otro modelo elegido abajo"
 
 #: cc-ai-panel.c
 msgid "“Two cucumbers, no, two peppers” becomes “two peppers”"

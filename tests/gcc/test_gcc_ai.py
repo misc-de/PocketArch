@@ -367,7 +367,8 @@ def test_page_with_the_assistant_off_and_a_model(program, gcc_world, phone):
     assert rows_of(groups[0]) == ["Hub Rows of ai"]
     assert rows_of(groups[1]) == [ASSISTANT, "Dictation", "Image Description", DATA]
     dictation = s.one(type="AdwActionRow", text="Dictation")
-    assert dictation["subtitle"] == "Off"
+    # The model it is set to, also with the assistant and the corrections off
+    assert dictation["subtitle"] == "Same as Voice Assistant"
     assert not s.has(type="AdwSwitchRow", text=ASSISTANT)
     assert model_row_subtitle(s) == "Off"
     # The settings' defaults
@@ -1049,17 +1050,11 @@ def test_a_model_gone_before_the_panel_opens_leaves_the_default(program, gcc_wor
 
 # --- Dictation: a model of its own for spoken corrections ---------------------------------------------------------------
 DICTATION, SAME = "Dictation", "Same as Voice Assistant"
-CORRECTIONS = "Apply Spoken Corrections"
 STOPPED = ["--user", "stop", "plinius-ai-dictation.service"]
 
 
-def dictate(key, value=None):
-    step = {"op": "gsettings_get" if value is None else "gsettings_set", "schema": "org.plinius.dictate", "key": key}
-    return {**step, "label": key} if value is None else {**step, "value": value}
-
-
-def dictation_page(*settings):
-    return [settle(), *(dictate(k, "true") for k in settings), click(type="AdwActionRow", text=DICTATION), settle()]
+def dictation_page():
+    return [settle(), click(type="AdwActionRow", text=DICTATION), settle()]
 
 
 def dictation_link(phone):
@@ -1077,7 +1072,7 @@ def test_dictation_offers_every_model(program, gcc_world, phone):
     hub_model(gcc_world, "from-the-hub")
     os.symlink(phone.models / BY_NAME[E2B]["file"], phone.models / "assistant.gguf")
     phone.enabled()
-    r = gcc_world.run(program, [*dictation_page("enabled", "apply-corrections"), dump("dictation"), {"op": "back"},
+    r = gcc_world.run(program, [*dictation_page(), dump("dictation"), {"op": "back"},
                                 settle(), dump("main"), *models_page(), dump("assistant")])
     s = r.dump("dictation")
     assert s.one(type="AdwNavigationPage")["text"] == DICTATION
@@ -1085,8 +1080,10 @@ def test_dictation_offers_every_model(program, gcc_world, phone):
     assert [n["text"] for n in model_rows(s)] == [SAME] + [n["text"] for n in model_rows(r.dump("assistant"))]
     assert checked(s, SAME) == [True] and subtitle(s, SAME) == "Default"
     assert checked(s, E2B) == [False] and subtitle(s, E2B) == ""
-    assert switch(s, CORRECTIONS)["active"] is True
-    assert r.dump("main").one(type="AdwActionRow", text=DICTATION)["subtitle"] == SAME
+    # The switch is on the Speech Output page
+    assert not s.has(type="AdwSwitchRow")
+    # The row names the assistant's model
+    assert r.dump("main").one(type="AdwActionRow", text=DICTATION)["subtitle"] == E2B
     assert not r.warnings()
 
 
@@ -1095,7 +1092,7 @@ def test_choosing_a_model_for_dictation_and_back(program, gcc_world, phone):
     phone.own(BY_NAME[E2B]["file"])
     os.symlink(phone.models / BY_NAME[E2B]["file"], phone.models / "assistant.gguf")
     phone.enabled()
-    r = gcc_world.run(program, [*dictation_page("enabled", "apply-corrections"), *choose("my-model"), dump("own"),
+    r = gcc_world.run(program, [*dictation_page(), *choose("my-model"), dump("own"),
                                 {"op": "back"}, settle(), dump("main")])
     assert dictation_link(phone) == str(mine)
     # The assistant's stays, and it is not restarted; dictation's server reads the new model the next time
@@ -1113,23 +1110,15 @@ def test_choosing_a_model_for_dictation_and_back(program, gcc_world, phone):
 
 def test_dictation_with_a_model_of_its_own_needs_no_assistant(program, gcc_world, phone):
     phone.own("my-model.gguf")
-    r = gcc_world.run(program, [
-        *dictation_page(), dump("no-key"), dictate("enabled", "true"), settle(), dump("no-model"),
-        *choose("my-model"), dump("ready"), set_active(True, type="AdwSwitchRow", text=CORRECTIONS), settle(),
-        dictate("apply-corrections"), {"op": "back"}, settle(), dump("main")])
-    row = switch(r.dump("no-key"), CORRECTIONS)
-    assert row.get("sensitive") is False
-    assert row["subtitle"] == "Needs the microphone key: switch it on under Keyboard"
-    row = switch(r.dump("no-model"), CORRECTIONS)
-    assert row.get("sensitive") is False
-    assert row["subtitle"] == "Needs the voice assistant, or another model chosen below"
-    # The models can be chosen all the same: that is what helps
-    assert "my-model" in [n["text"] for n in model_rows(r.dump("no-model"))]
-    row = switch(r.dump("ready"), CORRECTIONS)
-    assert row.get("sensitive") is None and row["subtitle"] == "“Two cucumbers, no, two peppers” becomes “two peppers”"
-    assert r.value("apply-corrections") == "true"
+    r = gcc_world.run(program, [*dictation_page(), *choose("my-model"), {"op": "back"}, settle(), dump("main")])
     assert r.dump("main").one(type="AdwActionRow", text=DICTATION)["subtitle"] == "my-model"
     assert model_row_subtitle(r.dump("main")) == "Off"
+
+
+def test_dictation_as_an_assistant_without_a_model(program, gcc_world, phone):
+    phone.enabled()
+    r = gcc_world.run(program, [settle(), dump("main")])
+    assert r.dump("main").one(type="AdwActionRow", text=DICTATION)["subtitle"] == SAME
 
 
 def test_a_download_on_the_dictation_page_is_chosen_for_dictation(program, gcc_world, phone):

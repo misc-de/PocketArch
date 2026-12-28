@@ -2,7 +2,8 @@
 <!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
 <!-- GNOME Settings › Security › Access Control runs
-     pkexec /usr/lib/plinius-apparmor/plinius-apparmor-set NAME MODE for one profile. -->
+     pkexec /usr/lib/plinius-apparmor/plinius-apparmor-set NAME MODE for one profile,
+     or its option "all" with on or off for all of them. -->
 <policyconfig>
   <vendor>Plinius</vendor>
 
@@ -11,8 +12,8 @@
        row. The choice is for the whole phone, so an account without administrator rights must
        not make it with its own PIN. -->
   <action id="org.plinius.apparmor.set">
-    <description>Change the access control of a service</description>
-    <message>Authentication is required to change the access control of a service</message>
+    <description>Change the phone's access control</description>
+    <message>Authentication is required to change the phone's access control</message>
     <defaults>
       <allow_any>no</allow_any>
       <allow_inactive>no</allow_inactive>

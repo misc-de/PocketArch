@@ -6,6 +6,10 @@
  * phone says (plinius-speechd reads them for every Speak()), the caller announcement in a
  * Bluetooth headset is the first thing that speaks and has a switch of its own.
  *
+ * On top "Apply Spoken Corrections" (apply-corrections of org.plinius.dictate, also on the Keyboard
+ * page), with plinius-ai and a plinius-dictate that has it. It can be used with the microphone key
+ * on and a language model: the voice assistant's while that is enabled, or dictation's own.
+ *
  * Settings: org.plinius.speech - voices (language -> voice id; a language without an entry uses
  * its default voice), rate, announce-callers.
  *
@@ -28,8 +32,8 @@
  * voice is about 250 kB), fetched by the page itself into the user's
  * ~/.local/share/plinius-speech/voices/<folder> (curl over https, each file checked against the
  * SHA-256 of the index) after saying that it is free for personal use only. Installed voices of
- * both engines are chosen in the same list; the Phonon voices are removed together, model and
- * all, unless one of them speaks.
+ * both engines are chosen in the same list. Once all Phonon voices are there the group is gone; they
+ * are removed together, model and all, with the button on any of them, unless one of them speaks.
  *
  * Each installed voice has a button to listen to it: Speak() of org.plinius.Speech1 with the voice
  * as option and a sample sentence; the same button stops it again, and only one sample plays at a
@@ -59,6 +63,9 @@
 #define NP_(Singular, Plural, N) g_dngettext (PLINIUS_DOMAIN, Singular, Plural, N)
 
 #define SPEECH_SCHEMA "org.plinius.speech"
+#define DICTATE_SCHEMA "org.plinius.dictate"
+#define AI_SCHEMA "org.plinius.ai"
+#define AI_UNIT "plinius-ai-assistant.service"
 #define SPEECH_BUS "org.plinius.Speech1"
 #define SPEECH_PATH "/org/plinius/Speech1"
 #define SPEECH_IFACE "org.plinius.Speech1"
@@ -134,6 +141,8 @@ struct _CcSpeechPanel {
     CcPanel parent_instance;
 
     GSettings *settings;
+    GSettings *dictate;          /* NULL without spoken corrections */
+    AdwSwitchRow *corrections_row;
     GCancellable *cancellable;
     char *lang;
     char *locale;                /* "pt_BR"; "" if the system names no region */
@@ -1490,10 +1499,26 @@ icon_button (const char *icon, const char *tooltip, const char *id)
     return button;
 }
 
-/* A Piper voice of a known package that does not speak; Phonon voices go together (phonon_row) */
+/* All Phonon voices of the language are there, with their model: nothing left to download */
+static gboolean
+phonon_complete (CcSpeechPanel *self)
+{
+    guint installed;
+    guint n = phonon_count (self, &installed);
+
+    return n > 0 && installed == n && phonon_bytes (self, TRUE, NULL) == 0;
+}
+
+/* A Piper voice of a known package that does not speak. Phonon voices go together: once all are
+ * there and none speaks, each of them has the button; before, their group has it (phonon_row) */
 static gboolean
 removable (CcSpeechPanel *self, Voice *v, const char *selected)
 {
+    if (v->engine == ENGINE_PHONON) {
+        Voice *speaking = selected ? find_voice (self, selected) : NULL;
+
+        return !(speaking && speaking->engine == ENGINE_PHONON) && phonon_complete (self);
+    }
     return v->engine == ENGINE_PIPER && g_strcmp0 (v->id, selected) != 0 && v->package != NULL;
 }
 
@@ -1529,7 +1554,9 @@ installed_row (CcSpeechPanel *self, Voice *v, const char *selected, GtkCheckButt
     if (removable (self, v, selected)) {
         GtkWidget *remove = icon_button ("user-trash-symbolic", P_("Remove"), v->id);
 
-        g_signal_connect (remove, "clicked", G_CALLBACK (remove_clicked_cb), self);
+        g_signal_connect (remove, "clicked",
+                          v->engine == ENGINE_PHONON ? G_CALLBACK (phonon_remove_clicked_cb)
+                                                     : G_CALLBACK (remove_clicked_cb), self);
         adw_action_row_add_suffix (ADW_ACTION_ROW (row), remove);
     }
     return row;
@@ -1562,8 +1589,8 @@ available_row (CcSpeechPanel *self, Voice *v)
     return row;
 }
 
-/* The one row of the Phonon group: download what is missing, or remove all of them (not while
- * one speaks); NULL if the index has no Phonon voices for the language */
+/* The one row of the Phonon group: download what is missing, or remove those there (not while one
+ * speaks); NULL if the index has no Phonon voices for the language, or all of them are there */
 static GtkWidget *
 phonon_row (CcSpeechPanel *self, const char *selected)
 {
@@ -1574,36 +1601,28 @@ phonon_row (CcSpeechPanel *self, const char *selected)
     g_autofree char *title = NULL;
     g_autofree char *size = NULL;
     g_autofree char *subtitle = NULL;
-    GtkWidget *row;
+    GtkWidget *row, *download;
+    Voice *any = NULL;
 
-    if (n == 0)
+    if (n == 0 || phonon_complete (self))
         return NULL;
     row = adw_action_row_new ();
     /* Translators: the number of Phonon voices of the phone's language, e.g. "13 Voices" */
     title = g_strdup_printf (NP_("%u Voice", "%u Voices", n), n);
     adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), title);
-    if (installed < n || missing > 0) {
-        Voice *any = NULL;
-        GtkWidget *download;
-
-        /* The download asks for all of them, whichever voice it names */
-        for (guint k = 0; !any && k < self->voices->len; k++)
-            if (((Voice *) g_ptr_array_index (self->voices, k))->engine == ENGINE_PHONON)
-                any = g_ptr_array_index (self->voices, k);
-        download = icon_button ("folder-download-symbolic", P_("Download"), any->id);
-        size = g_format_size (missing);
-        /* Translators: what the Phonon voices still to download come to, e.g. "Download size: 78.6 MB" */
-        subtitle = g_strdup_printf (P_("Download size: %s"), size);
-        g_signal_connect (download, "clicked", G_CALLBACK (download_clicked_cb), self);
-        adw_action_row_add_suffix (ADW_ACTION_ROW (row), download);
-        g_object_set_data_full (G_OBJECT (row), "plinius-voice", g_strdup (any->id), g_free);
-        gtk_list_box_row_set_activatable (GTK_LIST_BOX_ROW (row), TRUE);
-        g_signal_connect (row, "activated", G_CALLBACK (download_clicked_cb), self);
-    } else {
-        size = g_format_size (phonon_bytes (self, FALSE, NULL));
-        /* Translators: the Phonon voices are installed and take this much space, e.g. "Installed, 78.6 MB" */
-        subtitle = g_strdup_printf (P_("Installed, %s"), size);
-    }
+    /* The download asks for all of them, whichever voice it names */
+    for (guint k = 0; !any && k < self->voices->len; k++)
+        if (((Voice *) g_ptr_array_index (self->voices, k))->engine == ENGINE_PHONON)
+            any = g_ptr_array_index (self->voices, k);
+    download = icon_button ("folder-download-symbolic", P_("Download"), any->id);
+    size = g_format_size (missing);
+    /* Translators: what the Phonon voices still to download come to, e.g. "Download size: 78.6 MB" */
+    subtitle = g_strdup_printf (P_("Download size: %s"), size);
+    g_signal_connect (download, "clicked", G_CALLBACK (download_clicked_cb), self);
+    adw_action_row_add_suffix (ADW_ACTION_ROW (row), download);
+    g_object_set_data_full (G_OBJECT (row), "plinius-voice", g_strdup (any->id), g_free);
+    gtk_list_box_row_set_activatable (GTK_LIST_BOX_ROW (row), TRUE);
+    g_signal_connect (row, "activated", G_CALLBACK (download_clicked_cb), self);
     adw_action_row_set_subtitle (ADW_ACTION_ROW (row), subtitle);
     /* Removable once any is there, unless a Phonon voice speaks */
     if (installed > 0 && !(speaking && speaking->engine == ENGINE_PHONON)) {
@@ -1722,6 +1741,7 @@ cc_speech_panel_dispose (GObject *object)
     if (self->settings)
         g_signal_handlers_disconnect_by_data (self->settings, self);
     g_clear_object (&self->settings);
+    g_clear_object (&self->dictate);
     G_OBJECT_CLASS (cc_speech_panel_parent_class)->dispose (object);
 }
 
@@ -1748,6 +1768,59 @@ cc_speech_panel_class_init (CcSpeechPanelClass *klass)
 {
     G_OBJECT_CLASS (klass)->dispose = cc_speech_panel_dispose;
     G_OBJECT_CLASS (klass)->finalize = cc_speech_panel_finalize;
+}
+
+/* ----- Spoken corrections ----- */
+
+/* The voice assistant is enabled, so its language model runs, or dictation has a model of its own */
+static gboolean
+has_language_model (void)
+{
+    g_autofree char *assistant = g_build_filename (g_get_user_config_dir (), "systemd", "user",
+                                                   "graphical-session.target.wants", AI_UNIT, NULL);
+    g_autofree char *own = g_build_filename (g_get_user_data_dir (), "plinius-ai", "models", "dictation.gguf", NULL);
+
+    return g_file_test (assistant, G_FILE_TEST_EXISTS) || g_file_test (own, G_FILE_TEST_EXISTS);
+}
+
+static void
+sync_corrections (CcSpeechPanel *self)
+{
+    gboolean key = g_settings_get_boolean (self->dictate, "enabled");
+    gboolean model = has_language_model ();
+
+    gtk_widget_set_sensitive (GTK_WIDGET (self->corrections_row), key && model);
+    adw_action_row_set_subtitle (ADW_ACTION_ROW (self->corrections_row),
+                                 !key     ? P_("Needs the microphone key: switch it on under Keyboard")
+                                 : !model ? P_("Needs a language model: switch on the voice assistant or "
+                                               "choose one for dictation, both under Assistant.")
+                                          : P_("“Two cucumbers, no, two peppers” becomes “two peppers”"));
+}
+
+/* The switch, in a group of its own on top of the page */
+static void
+add_corrections (CcSpeechPanel *self, AdwPreferencesPage *prefs)
+{
+    GSettingsSchemaSource *source = g_settings_schema_source_get_default ();
+    g_autoptr(GSettingsSchema) dictate = g_settings_schema_source_lookup (source, DICTATE_SCHEMA, TRUE);
+    g_autoptr(GSettingsSchema) ai = g_settings_schema_source_lookup (source, AI_SCHEMA, TRUE);
+    GtkWidget *group;
+
+    if (!ai || !dictate || !g_settings_schema_has_key (dictate, "apply-corrections"))
+        return;
+    self->dictate = g_settings_new (DICTATE_SCHEMA);
+    self->corrections_row = ADW_SWITCH_ROW (adw_switch_row_new ());
+    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->corrections_row), P_("Apply Spoken Corrections"));
+    /* The binding would set "sensitive" from the key's lock: it depends on more here */
+    g_settings_bind (self->dictate, "apply-corrections", self->corrections_row, "active",
+                     G_SETTINGS_BIND_DEFAULT | G_SETTINGS_BIND_NO_SENSITIVITY);
+    group = adw_preferences_group_new ();
+    adw_preferences_group_add (ADW_PREFERENCES_GROUP (group), GTK_WIDGET (self->corrections_row));
+    adw_preferences_page_add (prefs, ADW_PREFERENCES_GROUP (group));
+    sync_corrections (self);
+    g_signal_connect_object (self->dictate, "changed::enabled", G_CALLBACK (sync_corrections), self, G_CONNECT_SWAPPED);
+    /* The assistant and the models change on another page */
+    g_signal_connect_object (prefs, "map", G_CALLBACK (sync_corrections), self, G_CONNECT_SWAPPED);
 }
 
 static GtkWidget *
@@ -1800,6 +1873,8 @@ cc_speech_panel_init (CcSpeechPanel *self)
     self->finished_early = g_array_new (FALSE, FALSE, sizeof (guint32));
 
     adw_navigation_page_set_title (ADW_NAVIGATION_PAGE (self), P_("Speech Output"));
+
+    add_corrections (self, ADW_PREFERENCES_PAGE (prefs));
 
     /* The voice of the system language */
     self->voice_group = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());

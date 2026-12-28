@@ -19,8 +19,13 @@
 #             unconfined at once
 # A profile loaded against its own flags skips the cache, which keeps the recommended build.
 #
-# Emergency brake: /etc/plinius-apparmor/off loads nothing (profiles already loaded stay until
-# the next boot); /etc/plinius-apparmor/complain loads every profile not switched off in complain
+# All of them: /etc/plinius-apparmor/off loads nothing (profiles already loaded stay until the
+# next boot). The switch in GNOME Settings (plinius-apparmor-set --all) leaves its wish in
+# /etc/plinius-apparmor/next ("on" or "off"), and the first run after a start makes or removes
+# "off" from it: programs get their label only when they start, and a phone where some have one
+# and others not would refuse calls and SMS.
+#
+# Emergency brake: /etc/plinius-apparmor/complain loads every profile not switched off in complain
 # mode (logs only, blocks nothing), whatever the profile or the owner says. Never fails the boot.
 #
 #   plinius-apparmor-load          load (replace) all profiles
@@ -52,6 +57,17 @@ fi
 if ! grep -qw apparmor /sys/kernel/security/lsm 2>/dev/null; then
 	echo "plinius-apparmor: AppArmor is not active in this kernel, nothing loaded"
 	exit 0
+fi
+# Later runs (a package update, a choice in Settings) leave the wish for the next start
+if [ ! -e "$run/started" ]; then
+	next=
+	[ ! -f "$conf/next" ] || read -r next < "$conf/next" || true
+	case $next in
+	on) rm -f "$conf/off" ;;
+	off) touch "$conf/off" ;;
+	esac && rm -f "$conf/next" ||
+		echo "plinius-apparmor: switching all profiles $next failed" >&2
+	mkdir -p "$run" && touch "$run/started"
 fi
 if [ -e "$conf/off" ]; then
 	echo "plinius-apparmor: $conf/off exists, nothing loaded"

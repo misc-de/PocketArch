@@ -9,6 +9,7 @@
 
 import getpass
 import json
+import re
 import subprocess
 import time
 
@@ -38,7 +39,7 @@ PATHS = ["/var/lib/plinius-security/lock", "/usr/bin/plinius-encrypt",
          "/sys/kernel/security/apparmor/policy/profiles",
          "/usr/share/plinius-apparmor/expected", "/etc/pam.d/phosh", "/etc/pacman.conf",
          "/usr/lib/plinius-forward/plinius-forward-set", "/etc/plinius-forward.conf",
-         "/etc/plinius-apparmor/modes", "/usr/share/plinius-apparmor/units",
+         "/etc/plinius-apparmor/modes", "/etc/plinius-apparmor/off", "/etc/plinius-apparmor/next", "/usr/share/plinius-apparmor/units",
          "/usr/lib/plinius-apparmor/plinius-apparmor-set"]
 
 GLUE = r'''
@@ -819,11 +820,11 @@ def props(page, group=None):
     return {x["text"]: x.get("subtitle") for x in g.find(type=("AdwActionRow", "AdwExpanderRow"))}
 
 
-def test_kernel_of_the_phone_maker(program, gcc_world, system):
+def test_a_kernel_that_is_not_ours_is_only_named(program, gcc_world, system):
     page = vuln_page(program, gcc_world, system, {"kernel": {
         "release": "4.19.191-vendor", "vendor_security_patch": "2025-06-05"}})
     p = props(page)
-    assert p["Kernel"] == "4.19.191-vendor, from the phone maker"
+    assert p["Kernel"] == "4.19.191-vendor"
     assert p["Vendor System"] == ("Security patch level 2025-06-05, firmware and drivers from the "
                                   "phone maker")
     # No list of the kernel's own issues: no section
@@ -854,6 +855,14 @@ def test_own_kernel_with_the_day_it_was_built(program, gcc_world, system, shim, 
     assert p["Vendor System"].startswith("Security patch level 2025-06-05")
 
 
+@pytest.mark.parametrize("package", ["plinius-kernel", "ctwo-kernel"])
+def test_every_kernel_of_ours_is_an_own_build(program, gcc_world, system, package):
+    # The release each PKGBUILD gives its kernel (LOCALVERSION)
+    suffix, = set(re.findall(r"LOCALVERSION=(-\w+)\$pkgrel", (PKG / package / "PKGBUILD").read_text()))
+    page = vuln_page(program, gcc_world, system, {"kernel": {"release": f"6.1.196{suffix}7"}})
+    assert props(page)["Kernel"] == f"6.1.196{suffix}7, own build"
+
+
 def test_own_kernel_that_no_longer_runs(program, gcc_world, system, shim):
     page = vuln_page(program, gcc_world, system, {"kernel": {"release": "6.1.192-plinius20"}},
                      env={"LD_PRELOAD": str(shim), "PLINIUS_TEST_UNAME_RELEASE": "6.1.192-plinius21",
@@ -861,63 +870,78 @@ def test_own_kernel_that_no_longer_runs(program, gcc_world, system, shim):
     assert props(page)["Kernel"] == "6.1.192-plinius20, own build"
 
 
-def test_kernel_list_not_loaded(program, gcc_world, system):
-    page = vuln_page(program, gcc_world, system, {"kernel": {"release": "6.1.192-x",
-                                                             "cves_error": "HTTP 503"}})
-    assert props(page, "Kernel") == {"Kernel List": "Not loaded yet: HTTP 503"}
+def test_the_kernels_list_that_could_not_be_loaded_is_told_at_the_top(program, gcc_world, system):
+    page = vuln_page(program, gcc_world, system, {"kernel": {"release": "6.1.192-x", "cves_error": "HTTP 503"}})
+    assert props(page)["Last Checked"] == "01/02/26 03:04. Last download failed: HTTP 503"
+    assert not page.has(type="AdwPreferencesGroup", text="Kernel")
 
 
-def test_kernel_section_without_high_rated_issues(program, gcc_world, system):
+def test_the_trackers_error_comes_before_the_kernels(program, gcc_world, system):
+    page = vuln_page(program, gcc_world, system, {"error": "tracker not reachable", "kernel": {
+        "release": "6.1.192-x", "cves_error": "HTTP 503"}})
+    assert props(page)["Last Checked"].endswith(". Last download failed: tracker not reachable")
+
+
+def test_a_kernel_without_high_rated_issues(program, gcc_world, system):
     page = vuln_page(program, gcc_world, system, {"kernel": {
-        "release": "6.1.192-plinius20", "cves_error": "timeout",
+        "release": "6.1.192-plinius20",
         "cves": {"generated": 1767323040, "built": 120, "listed": 0, "other": 120, "issues": []}}})
-    assert props(page, "Kernel") == {
-        "Kernel List": "01/02/26 03:04, from the Linux kernel CNA. Last download failed: timeout",
-        "Known Issues": "120 in the own-build kernel 6.1.192",
-        "Issues with a High Rating": "0 with a CVSS score of 7 or more; 120 more with a lower or no score",
-    }
+    assert page.has(type="AdwActionRow", text="No known vulnerabilities in the installed packages.")
+    assert not page.has(type="AdwPreferencesGroup", text="Kernel")
 
 
-def test_kernel_issues_built_when_opened(program, gcc_world, system):
-    cve_file(system, {"checked": 1767323040, "issues": [], "kernel": {
+def test_kernel_issues_stand_among_the_packages_ones(program, gcc_world, system):
+    def k(cve, score, **kw):
+        # as kernel_issues() of plinius-cve-update writes them
+        return {**kissue(cve, score, **kw), "package": "kernel", "installed": "6.1.192", "group": None,
+                "affected": None, "status": None, "severity": "Critical" if score >= 9 else "High"}
+
+    cve_file(system, {"checked": 1767323040, "issues": [
+        issue("CVE-2026-0500", "High", "affected", note="Reachable from the network."),
+        issue("CVE-2026-0501", "Medium", "mitigated")], "kernel": {
         "release": "6.1.192-g1", "cves": {
-            "generated": 1767323040, "built": 3, "listed": 3, "other": 9, "issues": [
-                kissue("CVE-2026-1000", 7.1, "net: fix a leak", "memory leak", "6.1.193"),
-                kissue("CVE-2026-1001", 9.8, title="bt: fix overflow", fixed=None, status="affected"),
-                kissue("CVE-2026-1002", 7.1, status="mitigated"),
-                kissue("CVE-2026-1003", 8.8, "drm: fix a race", status="mitigated",
-                       note="Only the compositor can reach it."),
-                kissue("CVE-2026-1004", 9.9, "bpf: fix a check", status="not_affected"),
-                kissue("GHSA-x")]}}})
+            "generated": 1767323040, "built": 5, "listed": 5, "other": 9, "issues": [
+                k("CVE-2026-1000", 7.1, title="net: fix a leak", type_="network", fixed="6.1.193"),
+                k("CVE-2026-1001", 9.8, title="bt: fix overflow", status="affected"),
+                k("CVE-2026-1003", 8.8, title="drm: fix a race", status="mitigated", fixed="6.1.194",
+                  note="Only the compositor can reach it."),
+                k("CVE-2026-1004", 9.9, title="bpf: fix a check", status="not_affected")]}}})
     netlog(gcc_world)
     gcc_world.service("session", PORTAL, PORTAL_PATH, PORTAL_XML, properties={"version": "uint32 5"})
     r = gcc_world.run(program, [settle(), dump("main"), push("plinius-vulnerabilities"), settle(),
-                                dump("closed"),
-                                set_active(True, type="AdwExpanderRow", text="Issues with a High Rating"),
+                                set_active(True, type="AdwExpanderRow", text="CVE-2026-1003"),
+                                set_active(True, type="AdwExpanderRow", text="CVE-2026-1001"),
                                 settle(), dump("open"),
-                                click(type="AdwActionRow", text="CVE-2026-1001"), settle()])
+                                click(type="AdwActionRow", text="CVE Record",
+                                      within={"type": "AdwExpanderRow", "text": "CVE-2026-1003"}), settle()])
     assert r.dump("main").one(type="AdwActionRow", text="Known Vulnerabilities")["subtitle"] == (
-        "5 known vulnerabilities (0 in installed packages, 5 in the kernel), 2 not assessed")
+        "5 known vulnerabilities (2 in installed packages, 3 in the kernel), 1 not assessed")
     page = r.dump("open").within(type="AdwNavigationPage", tag="plinius-vulnerabilities")
-    assert props(page, "Kernel")["Known Issues"] == "3 in kernel 6.1.192"
-    rows = page.within(type="AdwExpanderRow", text="Issues with a High Rating").find(type="AdwActionRow")
-    got = [(x["text"], x["subtitle"]) for x in rows if x["text"] != "Issues with a High Rating"]
-    # Highest score first, the newest CVE first at the same score
-    # Our short explanation in place of the fix's subject; no concern for this phone: left out
-    assert got == [("CVE-2026-1001", "bt: fix overflow\nCVSS 9.8 · no fix yet"),
-                   ("CVE-2026-1003", "Only the compositor can reach it.\nCVSS 8.8 · no fix yet"),
-                   ("CVE-2026-1002", "CVSS 7.1 · no fix yet"),
-                   ("CVE-2026-1000", "net: fix a leak\nCVSS 7.1 · memory leak · fixed in 6.1.193"),
-                   ("GHSA-x", "CVSS 0.0 · no fix yet")]
-    labels = [(x["text"], x["classes"]) for x in page.find(type="GtkLabel")
-              if x["text"] in ("Affects this system", "Mitigated")]
-    assert labels == [("Affects this system", ["error"]), ("Mitigated", ["warning"]),
-                      ("Mitigated", ["warning"])]
+    assert not page.has(type="AdwPreferencesGroup", text="Kernel")
+
+    def rows(title):
+        return [(x["text"], x["subtitle"]) for x in
+                page.within(type="AdwPreferencesGroup", text=title).find(type="AdwExpanderRow")]
+
+    # Without a note of ours the subject of the fix says what it is; no concern for this phone: left out
+    assert rows("Affect This System") == [
+        ("CVE-2026-1001", "kernel 6.1.192 · Critical · CVSS 9.8\nbt: fix overflow"),
+        ("CVE-2026-1003", "kernel 6.1.192 · High · CVSS 8.8"),
+        ("CVE-2026-0500", "openssl 3.0-1 · High · arbitrary code execution"),
+        ("CVE-2026-0501", "openssl 3.0-1 · Medium · arbitrary code execution")]
+    assert rows("Not Assessed") == [
+        ("CVE-2026-1000", "kernel 6.1.192 · High · network · CVSS 7.1\nnet: fix a leak")]
+
+    def inner(cve):
+        found = page.within(type="AdwExpanderRow", text=cve).find(type="AdwActionRow")
+        return [(x["text"], x["subtitle"]) for x in found if x["text"] != cve]
+
+    assert inner("CVE-2026-1003") == [
+        ("Mitigated", "Only the compositor can reach it."), ("Fix", "fixed in 6.1.194"),
+        ("CVE Record", "https://www.cve.org/CVERecord?id=CVE-2026-1003")]
+    assert inner("CVE-2026-1001")[1] == ("Fix", "No fixed version known.")
     assert [c["args"][1] for c in gcc_world.calls(PORTAL, "OpenURI")] == [
-        "https://www.cve.org/CVERecord?id=CVE-2026-1001"]
-    # Before it was opened, no row of an issue existed
-    closed = r.dump("closed").within(type="AdwNavigationPage", tag="plinius-vulnerabilities")
-    assert not closed.has(type="AdwActionRow", text="CVE-2026-1001")
+        "https://www.cve.org/CVERecord?id=CVE-2026-1003"]
 
 
 # ----- Edges -----
@@ -1103,6 +1127,7 @@ def test_forward_still_running_when_the_panel_goes(program, gcc_world, system):
 AA_SET = "/usr/lib/plinius-apparmor/plinius-apparmor-set"
 AA_MODES = "/etc/plinius-apparmor/modes"
 AA_UNITS = "/usr/share/plinius-apparmor/units"
+REAL_AA_SET = PKG / "pocketarch-apparmor" / "plinius-apparmor-set"
 REAL_AA_LOAD = PKG / "pocketarch-apparmor" / "plinius-apparmor-load"
 MODES = ["Recommended", "On", "Learning", "Off"]
 
@@ -1159,6 +1184,100 @@ def test_services_by_area_with_their_mode_and_the_owners_choice(program, gcc_wor
     assert row["items"] == MODES
     assert row["tooltip"] == "plinius.cupsd"
     assert not page.has(type="AdwPreferencesGroup", text="Profiles")
+
+
+# --- Use AppArmor: all profiles on or off from the next start on (plinius-apparmor-set --all) ---
+
+AA_OFF, AA_NEXT = "/etc/plinius-apparmor/off", "/etc/plinius-apparmor/next"
+
+
+def all_tool(system):
+    """pkexec with the package's own plinius-apparmor-set, its directory in the program's root"""
+    conf = system.root / "etc/plinius-apparmor"
+    text = REAL_AA_SET.read_text()
+    assert text.count("conf=/etc/plinius-apparmor\n") == 1
+    system.write(AA_SET, text.replace("conf=/etc/plinius-apparmor\n", f'conf="{conf}"\n'), 0o755)
+
+
+def all_row(screen):
+    row = mac_page(screen).one(type="AdwSwitchRow", text="Use AppArmor")
+    return row["active"], row["subtitle"], row.get("sensitive", True)
+
+
+@pytest.mark.parametrize("off, next_, active, subtitle", [
+    (False, None, True, "A change applies after a restart."),
+    (True, None, False, "A change applies after a restart."),
+    (False, "off\n", False, "Off after the next restart."),
+    (True, "on\n", True, "On after the next restart."),
+    (False, "on\n", True, "A change applies after a restart."),
+    (True, "typo\n", False, "A change applies after a restart."),
+])
+def test_the_switch_shows_how_it_will_be(program, gcc_world, system, off, next_, active, subtitle):
+    aa_system(system)
+    if off:
+        system.write(AA_OFF)
+    if next_:
+        system.write(AA_NEXT, next_)
+    netlog(gcc_world)
+    s = gcc_world.run(program, open_mac(dump("mac"))).dump("mac")
+    assert all_row(s) == (active, subtitle, True)
+    # Modes to choose only while the profiles are on and stay on
+    assert mac_page(s).has(type="AdwComboRow") is (not off and active)
+    assert mac_page(s).has(type="AdwPreferencesGroup", text="Services") is (not off and active)
+
+
+def test_switching_off_asks_and_waits_for_the_restart(program, gcc_world, system):
+    aa_system(system)
+    all_tool(system)
+    gcc_world.fake_bin.stub("pkexec", 'exec "$@"')
+    netlog(gcc_world)
+    r = gcc_world.run(program, open_mac(set_active(False, type="AdwSwitchRow", text="Use AppArmor"),
+                                        wait_for(type="AdwAlertDialog"), dump("asked"),
+                                        click(type="GtkButton", text="Cancel"), settle(300), dump("cancelled"),
+                                        set_active(False, type="AdwSwitchRow", text="Use AppArmor"),
+                                        wait_for(type="AdwAlertDialog"),
+                                        click(type="GtkButton", text="Switch Off"), settle(300), dump("off"),
+                                        set_active(True, type="AdwSwitchRow", text="Use AppArmor"),
+                                        settle(300), dump("on")))
+    alert = r.dump("asked").one(type="AdwAlertDialog")
+    assert alert["text"] == "Switch Off AppArmor?"
+    assert "Android, the assistant, speech to text, MMS" in alert["subtitle"]
+    assert all_row(r.dump("cancelled")) == (True, "A change applies after a restart.", True)
+    assert all_row(r.dump("off")) == (False, "Off after the next restart.", True)
+    # Back before the restart: no question, nothing left to do
+    assert all_row(r.dump("on")) == (True, "A change applies after a restart.", True)
+    assert not r.dump("on").has(type="AdwAlertDialog")
+    tool = str(system.root / AA_SET.lstrip("/"))
+    assert gcc_world.fake_bin.calls("pkexec") == [[tool, "--all", "off"], [tool, "--all", "on"]]
+    assert not (system.root / AA_NEXT.lstrip("/")).exists()
+    assert not r.warnings()
+
+
+def test_switching_on_that_is_refused_says_so(program, gcc_world, system):
+    aa_system(system, profiles="")
+    system.write(AA_OFF)
+    gcc_world.fake_bin.stub("pkexec", "exit 127")
+    netlog(gcc_world)
+    r = gcc_world.run(program, open_mac(set_active(True, type="AdwSwitchRow", text="Use AppArmor"),
+                                        settle(300), dump("done")))
+    s = r.dump("done")
+    assert all_row(s)[0] is False
+    assert "Not changed: not authorized." in [g.get("subtitle") for g in
+                                              mac_page(s).find(type="AdwPreferencesGroup")]
+
+
+@pytest.mark.parametrize("profiles, subtitle, icon", [
+    ("", "AppArmor is switched off.", WARN),
+    # Made by hand: what is loaded holds until the restart
+    ("plinius.cupsd (enforce)\n", "AppArmor confines 1 service; more only log what they do.", WARN)])
+def test_the_check_with_all_profiles_off(program, gcc_world, system, profiles, subtitle, icon):
+    aa_system(system, profiles=profiles)
+    system.write(AA_OFF)
+    netlog(gcc_world)
+    s = gcc_world.run(program, [settle(), dump("main")]).dump("main")
+    assert checks(s)["Access Control"] == (subtitle, icon)
+    # Off is the owner's choice: it shows, but the rating of the phone stays
+    assert overall(s)[0] == ("Needs Attention" if profiles else "Protected")
 
 
 def real_choice(tmp_path, text, name):

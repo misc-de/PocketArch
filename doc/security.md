@@ -383,11 +383,11 @@ branch, CVSS where the CNA gives one, the files a fix touches):
 
 The list can only add issues. Only a signed assessment hides one: `fixed`, `not_affected`, or a
 `fixed_release` that names the first own kernel release carrying a backport (`6.1.194-plinius2`);
-every other kernel, the phone maker's included, still shows the issue. The phone lists issues from
-a CVSS score of 7 one by one and counts the rest; issues fixed only in newer branches are counted
-apart, unless an assessment names them.
+every other kernel still shows the issue. The phone lists issues from a CVSS score of 7, among those
+of the packages: under "Affect This System", or "Not Assessed" without an assessment. Lower ones and
+those fixed only in newer branches are not shown, unless an assessment names the latter.
 
-The page also shows the running kernel (own build or the phone maker's) and the security patch
+The page also shows the running kernel (with "own build" for one of ours) and the security patch
 level of the phone maker's firmware and drivers, which only Volla's firmware updates change.
 
 ### On the project's side
@@ -426,7 +426,7 @@ gives the overall rating, "Protected", "Needs Attention" or "At Risk":
 | Boot Chain | the result of `plinius-bootcheck`; after a change, the Boot Chain page with the changed parts, what to do and "Accept Changes" |
 | Bootloader | information only, not rated: unlocked by design |
 | Software Sources | red if `/etc/pacman.conf` accepts unsigned packages (`SigLevel` with `Never` or `Optional`) |
-| Access Control | which mandatory access control runs; the Access Control page lists each AppArmor profile with its mode ([confinement.md](confinement.md)) |
+| Access Control | which mandatory access control runs; the Access Control page lists each AppArmor profile with its mode and switches all of them on or off ([confinement.md](confinement.md#all-profiles-off)) |
 
 Below them: Connections, Known Vulnerabilities and the switch Forward Between Networks.
 

@@ -31,7 +31,8 @@
  *   apart.
  * - Known Vulnerabilities (tag "plinius-vulnerabilities"): issues of the installed packages from
  *   the Arch Linux security tracker with our own assessments, /var/lib/plinius-cve/cve.json
- *   (plinius-cve-update), each with links to its CVE record and tracker entry.
+ *   (plinius-cve-update), each with links to its CVE record and tracker entry, and among them the
+ *   running kernel's from a CVSS score of 7 on (Linux kernel CNA).
  * - Boot Chain (tag "plinius-boot-chain"): what changed, what to do, and "Accept Changes", which
  *   runs "pkexec plinius-bootcheck accept PATH..." for the reported parts (PIN, see
  *   org.plinius.bootcheck.policy) and so ends the alarm.
@@ -40,7 +41,9 @@
  *   grouped by area. With plinius-apparmor-set the owner chooses per service: Recommended (the
  *   profile's own mode, which updates may tighten), On (enforce), Learning (complain) or Off,
  *   through "pkexec plinius-apparmor-set NAME MODE" (an administrator's PIN, see
- *   org.plinius.apparmor.policy); the choices are /etc/plinius-apparmor/modes. Enforcing the
+ *   org.plinius.apparmor.policy); the choices are /etc/plinius-apparmor/modes. The switch "Use
+ *   AppArmor" ("… --all on|off") is for all profiles and counts from the next start on:
+ *   /etc/plinius-apparmor/off is how it is now, …/next how it will be. Enforcing the
  *   modem (ofonod) and bringing back a profile of a running system service ask first: the first
  *   could stop an emergency call, the second restarts the service.
  *
@@ -85,6 +88,9 @@
 #define AA_EXPECTED_FILE  "/usr/share/plinius-apparmor/expected"
 /* The owner's choices, the system services of each profile and the tool that changes them */
 #define AA_MODES_FILE     "/etc/plinius-apparmor/modes"
+/* Exists = no profile is loaded; what the next start makes of it ("on" or "off"), no file: the same */
+#define AA_OFF_FILE       "/etc/plinius-apparmor/off"
+#define AA_NEXT_FILE      "/etc/plinius-apparmor/next"
 #define AA_UNITS_FILE     "/usr/share/plinius-apparmor/units"
 #define AA_SET_TOOL       "/usr/lib/plinius-apparmor/plinius-apparmor-set"
 
@@ -141,7 +147,7 @@ typedef struct {
     AdwNavigationPage *mac_page;
     AdwPreferencesPage *mac_prefs;
     GPtrArray         *mac_groups;
-    GPtrArray         *mac_rows;         /* the profiles' mode rows (owned by their groups) */
+    GPtrArray         *mac_rows;         /* the switch and the profiles' mode rows (owned by their groups) */
     gboolean           mac_busy;         /* a pkexec call (and its PIN prompt) is running */
     char              *mac_message;      /* why the last change did not happen, or NULL */
     char              *mac_pending[2];   /* profile and mode a dialog asks about */
@@ -291,6 +297,7 @@ typedef struct {
     Level       level;
     /* Activating the row pushes this page of the panel */
     const char *page_tag;
+    gboolean    uncounted;  /* shows its level, but is not part of the overall rating */
 } Check;
 
 static void
@@ -602,6 +609,8 @@ typedef struct {
     GHashTable *modes;
     GStrv       expected;
     guint       enforcing, complaining, missing;
+    /* All profiles on or off: now, and from the next start on */
+    gboolean    on, on_next;
 } MacState;
 
 static void
@@ -614,7 +623,7 @@ mac_state_clear (MacState *m)
 static void
 mac_state_read (MacState *m)
 {
-    g_autofree char *lsm = NULL, *profiles = NULL, *expected = NULL, *enforce = NULL;
+    g_autofree char *lsm = NULL, *profiles = NULL, *expected = NULL, *enforce = NULL, *next = NULL;
     g_auto(GStrv) lsms = NULL;
 
     memset (m, 0, sizeof *m);
@@ -657,6 +666,12 @@ mac_state_read (MacState *m)
                 g_hash_table_replace (m->modes, g_steal_pointer (&name), g_steal_pointer (&mode));
         }
     }
+    m->on = m->on_next = !g_file_test (AA_OFF_FILE, G_FILE_TEST_EXISTS);
+    if (g_file_get_contents (AA_NEXT_FILE, &next, NULL, NULL)) {
+        g_strstrip (next);
+        if (g_str_equal (next, "on") || g_str_equal (next, "off"))
+            m->on_next = g_str_equal (next, "on");
+    }
     if (g_file_get_contents (AA_EXPECTED_FILE, &expected, NULL, NULL))
         m->expected = g_strsplit (g_strstrip (expected), "\n", -1);
     else
@@ -686,6 +701,11 @@ check_access_control (Check *c)
         c->level = m.selinux_enforcing ? LEVEL_GOOD : LEVEL_WARNING;
         c->subtitle = g_strdup (m.selinux_enforcing ? P_("SELinux enforces its policy.")
                                                     : P_("SELinux is on but only logs."));
+    } else if (m.kind == MAC_APPARMOR && !m.on && m.enforcing + m.complaining == 0) {
+        /* The owner's own choice: said with a warning sign, but it rates nothing */
+        c->level = LEVEL_WARNING;
+        c->uncounted = TRUE;
+        c->subtitle = g_strdup (P_("AppArmor is switched off."));
     } else if (m.kind == MAC_NONE) {
         c->level = LEVEL_BAD;
         c->subtitle = g_strdup (P_("No access control. A program that is taken over can reach everything its user can."));
@@ -949,6 +969,9 @@ issue_row_new (JsonObject *issue)
     JsonObject *assessment = member_object (issue, "assessment");
     const char *status = member_string (assessment, "status");
     const char *note = member_string (assessment, "note");
+    /* Only the kernel's issues have these two */
+    const char *title = member_string (issue, "title");
+    double score = member_double (issue, "score");
     g_autoptr(GString) subtitle = g_string_new (package ? package : "");
     g_autofree char *uri = NULL;
     GtkWidget *row, *child, *label;
@@ -959,6 +982,11 @@ issue_row_new (JsonObject *issue)
         g_string_append_printf (subtitle, " · %s", severity);
     if (type && *type && !g_str_equal (type, "unknown"))
         g_string_append_printf (subtitle, " · %s", type);
+    if (score > 0)
+        g_string_append_printf (subtitle, " · CVSS %.1f", score);
+    /* The subject of the kernel's fix says what it is, until our note does */
+    if (title && *title && !note)
+        g_string_append_printf (subtitle, "\n%s", title);
 
     row = adw_expander_row_new ();
     adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), cve ? cve : "");
@@ -987,7 +1015,11 @@ issue_row_new (JsonObject *issue)
     child = adw_action_row_new ();
     adw_preferences_row_set_title (ADW_PREFERENCES_ROW (child), P_("Fix"));
     adw_preferences_row_set_use_markup (ADW_PREFERENCES_ROW (child), FALSE);
-    if (fixed) {
+    if (fixed && score > 0) {
+        /* A newer Linux, maybe of another branch: no package of it waits */
+        g_autofree char *text = g_strdup_printf (P_("fixed in %s"), fixed);
+        adw_action_row_set_subtitle (ADW_ACTION_ROW (child), text);
+    } else if (fixed) {
         g_autofree char *text = g_strdup_printf (P_("Fixed in %s; an update is due."), fixed);
         adw_action_row_set_subtitle (ADW_ACTION_ROW (child), text);
     } else if (affected) {
@@ -1011,62 +1043,6 @@ issue_row_new (JsonObject *issue)
     return row;
 }
 
-/* Kernel issues: highest score first, newest CVE first */
-static int
-compare_kernel_issues (gconstpointer a, gconstpointer b)
-{
-    JsonObject *x = *(JsonObject **) a, *y = *(JsonObject **) b;
-    double dx = member_double (x, "score"), dy = member_double (y, "score");
-
-    if (dx != dy)
-        return dx < dy ? 1 : -1;
-    return -g_strcmp0 (member_string (x, "cve"), member_string (y, "cve"));
-}
-
-/* A plain row per kernel issue: there are hundreds, an expander row each would make the page
-   slow to build. Our assessment explains in short what the issue is and why it matters here or
-   not; without one the subject of the fix says what it is. The row opens the CVE record. */
-static GtkWidget *
-kernel_issue_row_new (JsonObject *issue)
-{
-    const char *cve = member_string (issue, "cve");
-    const char *note = member_string (member_object (issue, "assessment"), "note");
-    const char *title = note && *note ? note : member_string (issue, "title");
-    const char *type = member_string (issue, "type");
-    const char *fixed = member_string (issue, "fixed");
-    const char *status = assessment_status (issue);
-    g_autoptr(GString) subtitle = g_string_new (NULL);
-    g_autofree char *fix = fixed ? g_strdup_printf (P_("fixed in %s"), fixed) : g_strdup (P_("no fix yet"));
-    GtkWidget *row;
-
-    if (title && *title)
-        g_string_append_printf (subtitle, "%s\n", title);
-    g_string_append_printf (subtitle, "CVSS %.1f", member_double (issue, "score"));
-    if (type && *type)
-        g_string_append_printf (subtitle, " · %s", type);
-    g_string_append_printf (subtitle, " · %s", fix);
-
-    row = adw_action_row_new ();
-    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), cve ? cve : "");
-    adw_preferences_row_set_use_markup (ADW_PREFERENCES_ROW (row), FALSE);
-    adw_action_row_set_subtitle (ADW_ACTION_ROW (row), subtitle->str);
-    if (status) {
-        GtkWidget *label = gtk_label_new (assessment_label (status));
-
-        gtk_widget_add_css_class (label, "caption");
-        gtk_widget_add_css_class (label, g_str_equal (status, "affected") ? "error" : "warning");
-        adw_action_row_add_suffix (ADW_ACTION_ROW (row), label);
-    }
-    if (cve && g_str_has_prefix (cve, "CVE-")) {
-        adw_action_row_add_suffix (ADW_ACTION_ROW (row), gtk_image_new_from_icon_name ("adw-external-link-symbolic"));
-        gtk_list_box_row_set_activatable (GTK_LIST_BOX_ROW (row), TRUE);
-        g_object_set_data_full (G_OBJECT (row), "uri",
-                                g_strconcat ("https://www.cve.org/CVERecord?id=", cve, NULL), g_free);
-        g_signal_connect (row, "activated", G_CALLBACK (link_row_activated_cb), NULL);
-    }
-    return row;
-}
-
 static GtkWidget *
 property_row_new (const char *title, const char *subtitle)
 {
@@ -1078,12 +1054,17 @@ property_row_new (const char *title, const char *subtitle)
     return row;
 }
 
-/* Our own kernel (plinius-kernel) names itself "<version>-plinius<n>"; any other one is the
-   phone maker's (the vendor boot image) */
+/* Our own kernels name themselves "<version>-<phone><n>" (plinius-kernel, ctwo-kernel). Of any
+   other one the page only says its name: nothing tells where it comes from. */
 static gboolean
 kernel_is_own_build (const char *release)
 {
-    return release && strstr (release, "-plinius") != NULL;
+    static const char * const names[] = { "-plinius", "-ctwo" };
+
+    for (guint i = 0; release && i < G_N_ELEMENTS (names); i++)
+        if (strstr (release, names[i]))
+            return TRUE;
+    return FALSE;
 }
 
 /* The build date of the running kernel @release, as a local date, or NULL. The kernel keeps it
@@ -1125,95 +1106,6 @@ kernel_build_date (const char *release)
     return NULL;
 }
 
-/* The issues' rows are built when the list is opened the first time: there are hundreds, most
-   people never open it */
-static void
-kernel_issues_expanded_cb (AdwExpanderRow *row, GParamSpec *pspec, gpointer user_data)
-{
-    JsonArray *issues = g_object_get_data (G_OBJECT (row), "issues");
-    g_autoptr(GPtrArray) sorted = NULL;
-
-    if (!issues || !adw_expander_row_get_expanded (row))
-        return;
-
-    sorted = g_ptr_array_new ();
-    for (guint i = 0; i < json_array_get_length (issues); i++) {
-        JsonNode *n = json_array_get_element (issues, i);
-
-        if (JSON_NODE_HOLDS_OBJECT (n) && issue_is_listed (json_node_get_object (n)))
-            g_ptr_array_add (sorted, json_node_get_object (n));
-    }
-    g_ptr_array_sort (sorted, compare_kernel_issues);
-    for (guint i = 0; i < sorted->len; i++)
-        adw_expander_row_add_row (row, kernel_issue_row_new (g_ptr_array_index (sorted, i)));
-
-    /* built once: the rows copied what they show, the array can go */
-    g_clear_pointer (&sorted, g_ptr_array_unref);
-    g_object_set_data (G_OBJECT (row), "issues", NULL);
-}
-
-/* The kernel's section: where the list comes from, how many issues, then the ones with a high
-   rating in a row to open, as they are many and not assessed one by one */
-static void
-add_kernel_section (SecurityPage *sp, JsonObject *o)
-{
-    JsonObject *kernel = member_object (o, "kernel");
-    JsonObject *cves = kernel_cves (o);
-    const char *error = member_string (kernel, "cves_error");
-    JsonArray *issues = member_array (cves, "issues");
-    AdwPreferencesGroup *group;
-    GtkWidget *row;
-    g_autofree char *text = NULL;
-
-    if (!cves && !error)
-        return;
-    group = add_group (sp->vulnerabilities_prefs, sp->vulnerability_groups, P_("Kernel"), NULL);
-    if (!cves) {
-        text = g_strdup_printf (P_("Not loaded yet: %s"), error);
-        adw_preferences_group_add (group, property_row_new (P_("Kernel List"), text));
-        return;
-    }
-
-    {
-        g_autofree char *generated = format_time (member_int (cves, "generated"));
-
-        text = g_strdup_printf (P_("%s, from the Linux kernel CNA"), generated);
-        if (error) {
-            g_autofree char *with_error = g_strdup_printf (P_("%s. Last download failed: %s"), text, error);
-            g_free (text);
-            text = g_steal_pointer (&with_error);
-        }
-        adw_preferences_group_add (group, property_row_new (P_("Kernel List"), text));
-        g_clear_pointer (&text, g_free);
-    }
-    {
-        const char *release = member_string (kernel, "release");
-        g_autofree char *version = g_strndup (release ? release : "", strcspn (release ? release : "", "-"));
-
-        /* Only the issues in the code this kernel builds; those fixed only in newer branches are
-           left out by plinius-cve-update and not mentioned */
-        text = kernel_is_own_build (release)
-               ? g_strdup_printf (P_("%u in the own-build kernel %s"), (guint) member_int (cves, "built"), version)
-               : g_strdup_printf (P_("%u in kernel %s"), (guint) member_int (cves, "built"), version);
-        adw_preferences_group_add (group, property_row_new (P_("Known Issues"), text));
-        g_clear_pointer (&text, g_free);
-    }
-    text = g_strdup_printf (P_("%u with a CVSS score of 7 or more; %u more with a lower or no score"),
-                            (guint) member_int (cves, "listed"), (guint) member_int (cves, "other"));
-    if (!issues || json_array_get_length (issues) == 0) {
-        adw_preferences_group_add (group, property_row_new (P_("Issues with a High Rating"), text));
-        return;
-    }
-
-    row = adw_expander_row_new ();
-    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), P_("Issues with a High Rating"));
-    adw_expander_row_set_subtitle (ADW_EXPANDER_ROW (row), text);
-    /* the file's root goes after this update; the row keeps the issues until it is opened */
-    g_object_set_data_full (G_OBJECT (row), "issues", json_array_ref (issues), (GDestroyNotify) json_array_unref);
-    g_signal_connect (row, "notify::expanded", G_CALLBACK (kernel_issues_expanded_cb), NULL);
-    adw_preferences_group_add (group, row);
-}
-
 static void
 update_vulnerabilities_page (SecurityPage *sp)
 {
@@ -1222,6 +1114,7 @@ update_vulnerabilities_page (SecurityPage *sp)
     JsonNode *issues_node = o ? json_object_get_member (o, "issues") : NULL;
     JsonArray *issues = issues_node && JSON_NODE_HOLDS_ARRAY (issues_node) ? json_node_get_array (issues_node) : NULL;
     JsonObject *kernel = member_object (o, "kernel");
+    JsonArray *lists[] = { issues, o ? member_array (kernel_cves (o), "issues") : NULL };
     g_autoptr(GPtrArray) affecting = g_ptr_array_new ();
     g_autoptr(GPtrArray) unassessed = g_ptr_array_new ();
     struct {
@@ -1251,6 +1144,9 @@ update_vulnerabilities_page (SecurityPage *sp)
         } else {
             text = g_strdup (checked);
         }
+        /* The kernel's list comes apart from the tracker's: without it its issues are missing below */
+        if (!error)
+            error = member_string (kernel, "cves_error");
         if (error) {
             g_autofree char *with_error = g_strdup_printf (P_("%s. Last download failed: %s"), text, error);
             g_free (text);
@@ -1279,7 +1175,7 @@ update_vulnerabilities_page (SecurityPage *sp)
             text = built ? g_strdup_printf (P_("%s, own build of %s"), release, built)
                          : g_strdup_printf (P_("%s, own build"), release);
         } else {
-            text = g_strdup_printf (P_("%s, from the phone maker"), release ? release : "");
+            text = g_strdup (release ? release : "");
         }
         adw_preferences_group_add (group, property_row_new (P_("Kernel"), text));
 
@@ -1290,16 +1186,14 @@ update_vulnerabilities_page (SecurityPage *sp)
         }
     }
 
-    for (guint i = 0; issues && i < json_array_get_length (issues); i++) {
-        JsonObject *issue = json_array_get_object_element (issues, i);
-        const char *status = assessment_status (issue);
+    /* The packages' issues and, among them, the kernel's (from a CVSS score of 7 on) */
+    for (guint l = 0; l < G_N_ELEMENTS (lists); l++) {
+        for (guint i = 0; lists[l] && i < json_array_get_length (lists[l]); i++) {
+            JsonObject *issue = json_array_get_object_element (lists[l], i);
 
-        if (!issue_is_listed (issue))
-            continue;
-        if (status == NULL)
-            g_ptr_array_add (unassessed, issue);
-        else
-            g_ptr_array_add (affecting, issue);
+            if (issue_is_listed (issue))
+                g_ptr_array_add (assessment_status (issue) ? affecting : unassessed, issue);
+        }
     }
     for (guint s = 0; s < G_N_ELEMENTS (sections); s++) {
         if (sections[s].list->len == 0)
@@ -1315,8 +1209,6 @@ update_vulnerabilities_page (SecurityPage *sp)
         adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), P_("No known vulnerabilities in the installed packages."));
         adw_preferences_group_add (group, row);
     }
-    if (o)
-        add_kernel_section (sp, o);
 }
 
 /* ----- Connections ----- */
@@ -2002,6 +1894,46 @@ mac_selected_cb (AdwComboRow *row, GParamSpec *pspec, SecurityPage *sp)
     }
 }
 
+/* All profiles on or off, from the next start on. Off asks first: what knows a program by its
+ * label does not work without one. */
+static void
+mac_all_changed_cb (AdwSwitchRow *row, GParamSpec *pspec, SecurityPage *sp)
+{
+    if (sp->mac_busy)
+        return;
+    if (adw_switch_row_get_active (row)) {
+        mac_run (sp, "--all", "on");
+        return;
+    }
+    g_free (sp->mac_pending[0]);
+    g_free (sp->mac_pending[1]);
+    sp->mac_pending[0] = g_strdup ("--all");
+    sp->mac_pending[1] = g_strdup ("off");
+    mac_ask (sp, GTK_WIDGET (row), P_("Switch Off AppArmor?"),
+             P_("After the next restart no program is confined: one that is taken over can reach everything its "
+                "user can.\n\nWithout AppArmor these do not work: Android, the assistant, speech to text, MMS, "
+                "encrypted calls, the camera button on the lock screen, and the touchpad for the phone's desktop. "
+                "Phone and Messages ask before every call and every SMS, except for emergency calls."),
+             P_("Switch Off"));
+}
+
+static GtkWidget *
+mac_all_row_new (SecurityPage *sp, const MacState *m)
+{
+    GtkWidget *row = adw_switch_row_new ();
+
+    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), P_("Use AppArmor"));
+    adw_action_row_set_subtitle (ADW_ACTION_ROW (row),
+                                 m->on == m->on_next ? P_("A change applies after a restart.")
+                                 : m->on_next ? P_("On after the next restart.")
+                                 : P_("Off after the next restart."));
+    adw_switch_row_set_active (ADW_SWITCH_ROW (row), m->on_next);
+    gtk_widget_set_sensitive (row, !sp->mac_busy);
+    g_signal_connect (row, "notify::active", G_CALLBACK (mac_all_changed_cb), sp);
+    g_ptr_array_add (sp->mac_rows, row);
+    return row;
+}
+
 static GtkWidget *
 mac_row_new (SecurityPage *sp, const char *name, const char *title, const char *mode, guint choice)
 {
@@ -2067,6 +1999,14 @@ update_mac_page (SecurityPage *sp)
         g_autoptr(GHashTable) choices = mac_choices_read ();
         AdwPreferencesGroup *areas[N_AREAS] = { NULL };
 
+        adw_preferences_group_add (group, mac_all_row_new (sp, &m));
+        if (!m.on || !m.on_next) {
+            /* Off, or not for long: no service has a mode to choose */
+            if (sp->mac_message)
+                adw_preferences_group_set_description (group, sp->mac_message);
+            mac_state_clear (&m);
+            return;
+        }
         add_group (sp->mac_prefs, sp->mac_groups, P_("Services"),
                    sp->mac_message ? sp->mac_message
                    : P_("“Recommended” follows the phone's updates. “On” blocks what a service's rules do not "
@@ -2170,7 +2110,7 @@ update_main_page (SecurityPage *sp)
         GtkWidget *row = check_row_new (&checks[i]);
         adw_preferences_group_add (sp->checks_group, row);
         g_ptr_array_add (sp->check_rows, row);
-        if (checks[i].level != LEVEL_INFO)
+        if (checks[i].level != LEVEL_INFO && !checks[i].uncounted)
             overall = MIN (overall, checks[i].level);
         g_free (checks[i].subtitle);
     }

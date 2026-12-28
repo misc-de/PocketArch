@@ -136,18 +136,44 @@ one by one, so a profile the parser rejects does not keep out the others. Arch's
   run in an SSH session, whose label may not load policy. Only without systemd (the image build's
   chroot) the loader runs directly. A program already running keeps its old state until it starts
   again.
-- **Switches:** `/etc/plinius-apparmor/off` loads nothing; `/etc/plinius-apparmor/complain` loads
-  every profile in complain mode, whatever the profile says.
+- **Switches:** `/etc/plinius-apparmor/off` loads nothing ([below](#all-profiles-off));
+  `/etc/plinius-apparmor/complain` loads every profile in complain mode, whatever the profile says.
 - **Messages:** the package enables `systemd-journald-audit.socket` with `Audit=keep`, so
   AppArmor's records reach the journal whole instead of through the rate-limited kernel log,
   without switching on the kernel's system call auditing.
 - **Settings:** the Access Control page of the Security panel in GNOME Settings lists every profile with
-  its mode and compares the loaded ones with `/usr/share/plinius-apparmor/expected`.
+  its mode and compares the loaded ones with `/usr/share/plinius-apparmor/expected`. "Use AppArmor"
+  there switches all of them on or off.
 
 A new confinement starts in complain mode: it blocks nothing and logs every access beyond its
 rules. `tools/aa-denials.sh [SINCE] [PROFILE]` collects those messages from the phone's journal
 and sums them up per profile, operation, access and object; once the rules hold everything the
 service did, the profile goes to enforce.
+
+### All profiles off
+
+"Use AppArmor" (Settings › Security › Access Control) runs `plinius-apparmor-set --all on|off` through
+pkexec, with an administrator's PIN. It changes nothing in the running phone: a program gets its label
+only when it starts, and while some have one and others not, calls and SMS would be refused. The wish
+waits in `/etc/plinius-apparmor/next`; the first run of `plinius-apparmor-load` after a start
+(`/run/plinius-apparmor/started` is missing) makes or removes `/etc/plinius-apparmor/off` from it. The
+modes chosen per profile are kept. While it is off, Device Security says so with a warning sign, without
+counting it in the overall rating.
+
+AppArmor stays in the kernel, without a profile. What knows its callers by their label then refuses
+them:
+
+| Without profiles | |
+|---|---|
+| Android (Waydroid) | does not start: its root would not be contained |
+| Voice assistant, speech to text | do not listen |
+| MMS, encrypted calls | oFono refuses their services |
+| Remote Input for the phone's desktop | gets no mouse and keyboard; over Bluetooth it works |
+| Camera button on the lock screen | missing |
+| Phone, Messages, SMS and calls over SSH | the person is asked every time ([the question](#the-question)); emergency calls never wait |
+
+With `mode=enforce` in a `/etc/phoc/plinius-privileged.conf` of one's own Phosh would not get its
+[privileged globals](#privileged-wayland-globals) either; the packaged list only logs.
 
 ### Confinements of services
 
