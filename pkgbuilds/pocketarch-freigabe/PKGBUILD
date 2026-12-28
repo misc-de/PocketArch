@@ -1,7 +1,7 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=pocketarch-freigabe
-pkgver=20261228.0945
+pkgver=20261228.1229
 pkgrel=2
 pkgdesc="Approved versions of the packages the Plinius adaptations depend on"
 arch=(aarch64 x86_64)
@@ -184,7 +184,7 @@ conflicts_aarch64=(
 	"qrcodegen-cmake>1.8.0-5"  # linked by pocketarch-phosh
 	"readline>8.3.6-1"  # linked by pocketarch-bluez-obex
 	"sbc>2.2-1"  # linked by pocketarch-pipewire-audio
-	"seatd>0.9.3-1"  # linked by pocketarch-phoc
+	"seatd>0.9.3-2"  # linked by pocketarch-phoc
 	"smbclient>2:4.25.4-1"  # linked by pocketarch-gnome-control-center
 	"sndio>1.11.0-1"  # linked by pocketarch-waybar
 	"sofia-sip>1.13.20-1"  # linked by pocketarch-gnome-calls
