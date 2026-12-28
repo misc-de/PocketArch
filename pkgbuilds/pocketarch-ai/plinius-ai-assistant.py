@@ -2680,34 +2680,58 @@ def client_for(src, kind):
     return CLIENTS[key]
 
 
+def nicknames(fields):
+    """The nicknames of a contact; one field may hold several, separated by commas."""
+    return [nick.strip() for n, _, v in fields if n == "NICKNAME" for nick in v.split(",") if nick.strip()]
+
+
+def name_key(name):
+    """The words a name is compared by, without a title: "Dr. House" and "house" are the same."""
+    return re.findall(r"\w+", fold(TITLE.sub("", name.strip())))
+
+
+WORD, NICK = 2, 3  # how well a contact fits the spoken name: as a word of the name, as the whole nickname
+
+
+def spelled_contacts(name):
+    """{folded name: (score, fn, fields)} of the contacts whose name or nickname holds the spoken one."""
+    hits = {}
+    said = name_key(name)  # empty for a name without Latin letters: no nickname then
+    q = name.replace("\\", "").replace('"', "")
+    sexp = f'(or (contains "full_name" "{q}") (contains "nickname" "{q}"))'
+    for src in REG.list_enabled(EDataServer.SOURCE_EXTENSION_ADDRESS_BOOK):
+        try:
+            ok, contacts = client_for(src, "book").get_contacts_sync(sexp, None)
+        except GLib.Error:
+            continue
+        for c in contacts or []:
+            fields = vcard_fields(c)
+            fn = next((v for n, _, v in fields if n == "FN"), "")
+            nicks = nicknames(fields)
+            score = NICK if said and said in map(name_key, nicks) else \
+                WORD if fold(name) in fold(" ".join([fn, *nicks])).split() else 1
+            key = fold(fn)
+            if key in hits:  # the same person in two address books: the fuller card, the nickname of either
+                score = max(score, hits[key][0])
+                if len(fields) <= len(hits[key][2]):
+                    fn, fields = hits[key][1:]
+            hits[key] = (score, fn, fields)
+    return hits
+
+
 def exact_contacts(name):
-    """(name, contacts) whose name or nickname holds the spoken one ("Anna", also "Annas")."""
+    """(name, contacts) whose name or nickname holds the spoken one ("Anna", also "Annas"). A contact with
+    exactly this nickname comes before all others: of two Daniels, the one nicknamed "Daniel" is meant."""
     name = TITLE.sub("", name.strip().rstrip("?.!")).strip()
     if not name:
         return name, []
-    hits = {}
-    for attempt in (name, name[:-1] if name.endswith("s") and len(name) > 3 else None):
-        if not attempt:
-            continue
-        q = attempt.replace("\\", "").replace('"', "")
-        sexp = f'(or (contains "full_name" "{q}") (contains "nickname" "{q}"))'
-        for src in REG.list_enabled(EDataServer.SOURCE_EXTENSION_ADDRESS_BOOK):
-            try:
-                ok, contacts = client_for(src, "book").get_contacts_sync(sexp, None)
-            except GLib.Error:
-                continue
-            for c in contacts or []:
-                fields = vcard_fields(c)
-                fn = next((v for n, _, v in fields if n == "FN"), "")
-                nick = next((v for n, _, v in fields if n == "NICKNAME"), "")
-                key = fold(fn)
-                score = 2 if fold(attempt) in fold(fn + " " + nick).split() else 1
-                if key not in hits or len(fields) > len(hits[key][2]):
-                    hits[key] = (score, fn, fields)
-        if hits:
-            name = attempt
-            break
+    hits = spelled_contacts(name)
     best = max((h[0] for h in hits.values()), default=0)
+    if best < WORD and name.endswith("s") and len(name) > 3:  # "Daniels", also where a "Danielsen" holds it
+        other = spelled_contacts(name[:-1])
+        top = max((h[0] for h in other.values()), default=0)
+        if top == NICK or not hits and other:
+            name, hits, best = name[:-1], other, top
     return name, [(fn, fields) for score, fn, fields in hits.values() if score == best]
 
 
@@ -2755,7 +2779,7 @@ def all_contacts():
 
 
 def name_words(fn, fields):
-    return re.findall(r"\w+", fn + " " + next((v for n, _, v in fields if n == "NICKNAME"), ""))
+    return re.findall(r"\w+", " ".join([fn, *nicknames(fields)]))
 
 
 def cologne(word):
@@ -2828,11 +2852,19 @@ def likest(said, cards, likeness, least):
 
 def near_contacts(name, cards=None):
     """The contacts whose name sounds or is written almost like the spoken one ("Catrin Meyer" for
-    "Katrin Maier"): every spoken word like one word of the name or nickname; the likest ones only."""
+    "Katrin Maier"): every spoken word like one word of the name or nickname; the likest ones only, of these the
+    one whose whole nickname it is ("Danjel" for the Daniel nicknamed "Daniel")."""
     said = re.findall(r"\w+", name)
     if not said:
         return []
-    return likest(said, all_contacts() if cards is None else cards, word_likeness, NEAR_CONTACT)
+    found = likest(said, all_contacts() if cards is None else cards, word_likeness, NEAR_CONTACT)
+    return [c for c in found if any(is_nickname(said, nick) for nick in nicknames(c[1]))] or found
+
+
+def is_nickname(said, nick):
+    """Whether the spoken words are, word for word, almost those of the nickname."""
+    words = name_key(nick)
+    return len(words) == len(said) and all(word_likeness(a, b) >= NEAR_CONTACT for a, b in zip(said, words))
 
 
 GUESS_CONTACT = 0.8  # each spoken word's sound code at least this like that of a word of the name: asked about
@@ -7952,7 +7984,7 @@ def contact_names():
     names = []
     for fn, fields in all_contacts():
         names.append(fn)
-        names += [v.strip() for n, _, v in fields if n == "NICKNAME" and v.strip()]
+        names += nicknames(fields)
     return names
 
 

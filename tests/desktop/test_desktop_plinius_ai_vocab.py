@@ -314,6 +314,73 @@ def test_app_names(ai, monkeypatch):
     assert ai.app_names() == ["Snapshot"]
 
 
+# --- a nickname names one contact without a doubt ------------------------------------------------------------
+@pytest.fixture
+def daniels(book):
+    """Two Daniels; one of them is nicknamed so."""
+    book[:] = [Card("Daniel Weber"), Card("Daniel Müller", "Daniel"), Card("Peter Danielsen")]
+    return book
+
+
+@pytest.mark.parametrize("said", ["Daniel", "daniel", "Daniel?", "Herr Daniel", "Daniels"])
+def test_of_two_daniels_the_nicknamed_one_is_meant(ai, daniels, said):
+    name, found, how = ai.lookup_contacts(said)
+    assert (names(found), how) == (["Daniel Müller"], "exact")
+    # No question: the action goes on at once
+    assert ai.pick_contact(said, False, "de", Rnd(), lambda c, r: pytest.fail("asked"))[0] == "Daniel Müller"
+
+
+def test_the_other_daniel_by_the_full_name(ai, daniels):
+    assert names(ai.find_contacts("Daniel Weber")[1]) == ["Daniel Weber"]
+    assert names(ai.find_contacts("Danielsen")[1]) == ["Peter Danielsen"]
+
+
+def test_without_a_nickname_the_daniels_are_asked_about(ai, daniels):
+    daniels[1] = Card("Daniel Müller", "Danny")
+    q = ai.pick_contact("Daniel", False, "de", Rnd(), lambda c, r: c[0])
+    assert q == "Hab 2 gefunden: Daniel Weber und Daniel Müller. Wen meinst du?"
+    assert names(ai.find_contacts("Danny")[1]) == ["Daniel Müller"]
+
+
+def test_a_nickname_twice_is_asked_about(ai, daniels):
+    # GNOME Contacts does not save it, a server may still bring it
+    daniels[0] = Card("Daniel Weber", "daniel")
+    assert sorted(names(ai.find_contacts("Daniel")[1])) == ["Daniel Müller", "Daniel Weber"]
+
+
+def test_a_word_of_a_nickname_is_not_the_nickname(ai, daniels):
+    daniels[1] = Card("Daniel Müller", "Daniel Mü")
+    assert sorted(names(ai.find_contacts("Daniel")[1])) == ["Daniel Müller", "Daniel Weber"]
+    assert names(ai.find_contacts("Daniel Mü")[1]) == ["Daniel Müller"]
+
+
+def test_several_nicknames_in_one_field(ai, daniels):
+    daniels[1] = Card("Daniel Müller", "Danny\\, Daniel")  # the comma as a vCard writes it
+    assert names(ai.find_contacts("Daniel")[1]) == names(ai.find_contacts("Danny")[1]) == ["Daniel Müller"]
+    assert ai.contact_names() == ["Daniel Weber", "Daniel Müller", "Danny", "Daniel", "Peter Danielsen"]
+
+
+def test_a_nickname_heard_by_sound(ai, daniels):
+    name, found, how = ai.lookup_contacts("Danijel")
+    assert (names(found), how) == (["Daniel Müller"], "near")
+
+
+def test_a_nickname_on_one_card_of_the_same_person(ai, daniels):
+    # In two address books, the nickname on the shorter card: the fuller one with the number is taken
+    full = Card("Daniel Müller")
+    full.vcard = full.vcard.replace("END:VCARD", "EMAIL:daniel@example.org\nEND:VCARD")
+    for cards in ([Card("Daniel Müller", "Daniel"), full], [full, Card("Daniel Müller", "Daniel")]):
+        full.vcard = full.vcard.replace("END:VCARD", "NOTE:x\nEND:VCARD")
+        daniels[:] = [Card("Daniel Weber"), *cards]
+        found = ai.find_contacts("Daniel")[1]
+        assert names(found) == ["Daniel Müller"] and any(n == "EMAIL" for n, _, _ in found[0][1])
+
+
+def test_a_name_without_latin_letters_is_no_nickname_of_all(ai, daniels):
+    daniels[:] = [Card("Анна Иванова", "Аня"), Card("Ольга Петрова", "Оля")]
+    assert names(ai.find_contacts("Аня")[1]) == ["Анна Иванова"]
+
+
 # --- contacts heard roughly alike: a guess, asked about ------------------------------------------------------
 @pytest.mark.parametrize("said,word,least", [("Christoph", "Krzysztof", 0.9), ("Edstinger", "Özdemir", 0.9),
                                              ("Edmir", "Özdemir", 0.85)])

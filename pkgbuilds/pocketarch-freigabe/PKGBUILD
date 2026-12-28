@@ -1,7 +1,7 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=pocketarch-freigabe
-pkgver=20261228.1229
+pkgver=20261228.1544
 pkgrel=2
 pkgdesc="Approved versions of the packages the Plinius adaptations depend on"
 arch=(aarch64 x86_64)
@@ -50,8 +50,8 @@ conflicts_aarch64=(
 	"glib2>2.90.3-1"  # linked by audio-hal-bridge
 	"glibc>2.43+r22+g8362e8ce10b2-2"  # linked by audio-hal-bridge
 	"glibmm>2.66.10-1"  # linked by pocketarch-waybar
-	"glycin>2.2.6-2"  # linked by pocketarch-snapshot
-	"glycin-gtk4>2.2.6-2"  # linked by pocketarch-snapshot
+	"glycin>2.2.6-2"  # linked by pocketarch-gnome-contacts
+	"glycin-gtk4>2.2.6-2"  # linked by pocketarch-gnome-contacts
 	"gnome-bluetooth-3.0>47.2-1"  # linked by pocketarch-gnome-control-center
 	"gnome-desktop>1:51.0-1"  # linked by pocketarch-phoc
 	"gnome-desktop-4>1:51.0-1"  # linked by pocketarch-chatty
@@ -106,7 +106,7 @@ conflicts_aarch64=(
 	"libglibutil>1.0.83-1"  # linked by libdbusaccess
 	"libglvnd>1.7.1-1"  # linked by gl4es
 	"libgmobile>0.7.5-1"  # linked by pocketarch-phoc
-	"libgoa>3.58.1-1"  # linked by pocketarch-gnome-control-center
+	"libgoa>3.58.1-1"  # linked by pocketarch-gnome-contacts
 	"libgtop>2.41.5-1"  # linked by pocketarch-gnome-control-center
 	"libgudev>238-4"  # linked by pocketarch-gnome-control-center
 	"libgweather-4>4.6.0-1"  # linked by pocketarch-gnome-clocks
@@ -131,6 +131,8 @@ conflicts_aarch64=(
 	"libphonenumber>1:9.0.46-2"  # linked by pocketarch-chatty
 	"libpipewire>1:1.6.12-1"  # linked by audio-hal-bridge
 	"libpng>1.6.59-1"  # linked by pocketarch-gtk4
+	"libportal>0.11.0-1"  # linked by pocketarch-gnome-contacts
+	"libportal-gtk4>0.11.0-1"  # linked by pocketarch-gnome-contacts
 	"libpulse>17.0+r134+g77d25a1e6-2"  # linked by pocketarch-gnome-control-center
 	"libpwquality>1.5.0-1"  # linked by pocketarch-gnome-control-center
 	"librest>0.10.2-2"  # linked by pocketarch-gnome-online-accounts
@@ -182,6 +184,7 @@ conflicts_aarch64=(
 	"playerctl>2.4.1-5"  # linked by pocketarch-waybar
 	"polkit>128-2"  # linked by pocketarch-gnome-control-center
 	"qrcodegen-cmake>1.8.0-5"  # linked by pocketarch-phosh
+	"qrencode>4.1.1-4"  # linked by pocketarch-gnome-contacts
 	"readline>8.3.6-1"  # linked by pocketarch-bluez-obex
 	"sbc>2.2-1"  # linked by pocketarch-pipewire-audio
 	"seatd>0.9.3-2"  # linked by pocketarch-phoc

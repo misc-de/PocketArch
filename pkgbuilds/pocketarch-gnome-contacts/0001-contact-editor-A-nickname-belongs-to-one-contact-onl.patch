@@ -1,0 +1,455 @@
+From 230708b21523c8a097316fc1ca1be67f4381d570 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 15:19:23 +0100
+Subject: [PATCH] contact-editor: A nickname belongs to one contact only
+
+The voice assistant takes a contact's nickname as the name it is meant by:
+of two Daniels, the one nicknamed "Daniel". That only works while no other
+contact has the same one, so the editor does not save a nickname another
+contact has already. It says whose it is and stays open, nothing entered
+is lost.
+
+Compared without case, accents, punctuation and spacing, each of several
+nicknames separated by commas on its own. Only a changed nickname is
+looked at: one that came twice from a server must not keep the other
+fields from being edited.
+---
+ po/de.po                         | 15 +++++++++
+ po/es.po                         | 15 +++++++++
+ po/fr.po                         | 15 +++++++++
+ po/it.po                         | 15 +++++++++
+ po/nl.po                         | 15 +++++++++
+ po/pl.po                         | 15 +++++++++
+ po/pt.po                         | 15 +++++++++
+ po/ru.po                         | 15 +++++++++
+ src/contacts-contact-pane.vala   | 26 +++++++++++++++
+ src/contacts-main-window.vala    | 10 ++++++
+ src/contacts-store.vala          | 24 ++++++++++++++
+ src/core/contacts-nicknames.vala | 54 ++++++++++++++++++++++++++++++++
+ src/core/meson.build             |  1 +
+ tests/core/meson.build           |  1 +
+ tests/core/test-nicknames.vala   | 29 +++++++++++++++++
+ 15 files changed, 265 insertions(+)
+ create mode 100644 src/core/contacts-nicknames.vala
+ create mode 100644 tests/core/test-nicknames.vala
+
+diff --git a/po/de.po b/po/de.po
+index 4711b4d..b970f20 100644
+--- a/po/de.po
++++ b/po/de.po
+@@ -1021,6 +1021,21 @@ msgstr "Speichert, ob das Fenster derzeit maximiert ist."
+ msgid "Is the window fullscreen"
+ msgstr "Ist das Fenster maximiert"
+ 
++#. Translators: the first %s is a nickname, the second one the name of
++#. * the contact that has it already
++#: src/contacts-contact-pane.vala
++#, c-format
++msgid ""
++"“%s” is already the nickname of %s. A nickname can belong to one contact "
++"only."
++msgstr ""
++"„%s“ ist schon der Spitzname von %s. "
++"Ein Spitzname kann nur zu einem Kontakt gehören."
++
++#: src/contacts-main-window.vala
++msgid "Nickname Already in Use"
++msgstr "Spitzname schon vergeben"
++
+ #~ msgid "Change Addressbook"
+ #~ msgstr "Adressbuch wechseln"
+ 
+diff --git a/po/es.po b/po/es.po
+index e2d1323..fc909ae 100644
+--- a/po/es.po
++++ b/po/es.po
+@@ -1005,6 +1005,21 @@ msgstr "Guarda si la ventana está maximizada actualmente."
+ msgid "Is the window fullscreen"
+ msgstr "¿Está la ventana en modo a pantalla completa?"
+ 
++#. Translators: the first %s is a nickname, the second one the name of
++#. * the contact that has it already
++#: src/contacts-contact-pane.vala
++#, c-format
++msgid ""
++"“%s” is already the nickname of %s. A nickname can belong to one contact "
++"only."
++msgstr ""
++"«%s» ya es el apodo de %s. "
++"Un apodo solo puede pertenecer a un contacto."
++
++#: src/contacts-main-window.vala
++msgid "Nickname Already in Use"
++msgstr "Apodo ya en uso"
++
+ #, fuzzy
+ #~ msgid "Change Addressbook"
+ #~ msgstr "Cambiar libreta de direcciones"
+diff --git a/po/fr.po b/po/fr.po
+index 8b4c182..ca575fb 100644
+--- a/po/fr.po
++++ b/po/fr.po
+@@ -1019,6 +1019,21 @@ msgstr "Enregistre si la fenêtre est actuellement maximisée."
+ msgid "Is the window fullscreen"
+ msgstr "La fenêtre est en plein écran"
+ 
++#. Translators: the first %s is a nickname, the second one the name of
++#. * the contact that has it already
++#: src/contacts-contact-pane.vala
++#, c-format
++msgid ""
++"“%s” is already the nickname of %s. A nickname can belong to one contact "
++"only."
++msgstr ""
++"« %s » est déjà le pseudonyme de %s. "
++"Un pseudonyme ne peut appartenir qu’à un seul contact."
++
++#: src/contacts-main-window.vala
++msgid "Nickname Already in Use"
++msgstr "Pseudonyme déjà utilisé"
++
+ #~ msgid "Change Addressbook"
+ #~ msgstr "Changement de carnet d’adresses"
+ 
+diff --git a/po/it.po b/po/it.po
+index e6df111..36d9180 100644
+--- a/po/it.po
++++ b/po/it.po
+@@ -1019,3 +1019,18 @@ msgstr "Indica se la finestra al momento è massimizzata."
+ #: src/org.gnome.Contacts.gschema.xml:37
+ msgid "Is the window fullscreen"
+ msgstr "La finestra è a schermo intero"
++
++#. Translators: the first %s is a nickname, the second one the name of
++#. * the contact that has it already
++#: src/contacts-contact-pane.vala
++#, c-format
++msgid ""
++"“%s” is already the nickname of %s. A nickname can belong to one contact "
++"only."
++msgstr ""
++"«%s» è già il soprannome di %s. "
++"Un soprannome può appartenere a un solo contatto."
++
++#: src/contacts-main-window.vala
++msgid "Nickname Already in Use"
++msgstr "Soprannome già in uso"
+diff --git a/po/nl.po b/po/nl.po
+index 5786303..c52650e 100644
+--- a/po/nl.po
++++ b/po/nl.po
+@@ -1020,6 +1020,21 @@ msgstr "Slaat op of het venster momenteel is gemaximaliseerd."
+ msgid "Is the window fullscreen"
+ msgstr "Is het venster gemaximaliseerd"
+ 
++#. Translators: the first %s is a nickname, the second one the name of
++#. * the contact that has it already
++#: src/contacts-contact-pane.vala
++#, c-format
++msgid ""
++"“%s” is already the nickname of %s. A nickname can belong to one contact "
++"only."
++msgstr ""
++"‘%s’ is al de bijnaam van %s. "
++"Een bijnaam kan maar bij één contact horen."
++
++#: src/contacts-main-window.vala
++msgid "Nickname Already in Use"
++msgstr "Bijnaam al in gebruik"
++
+ #~ msgid "Can't import: no contacts found"
+ #~ msgstr "Kan niet importeren: geen contacten gevonden"
+ 
+diff --git a/po/pl.po b/po/pl.po
+index 564aafe..8ffc013 100644
+--- a/po/pl.po
++++ b/po/pl.po
+@@ -1013,6 +1013,21 @@ msgstr "Przechowuje informację, czy okno jest obecnie zmaksymalizowane."
+ msgid "Is the window fullscreen"
+ msgstr "Czy okno jest na pełnym ekranie"
+ 
++#. Translators: the first %s is a nickname, the second one the name of
++#. * the contact that has it already
++#: src/contacts-contact-pane.vala
++#, c-format
++msgid ""
++"“%s” is already the nickname of %s. A nickname can belong to one contact "
++"only."
++msgstr ""
++"„%s” to już pseudonim kontaktu %s. "
++"Pseudonim może należeć tylko do jednego kontaktu."
++
++#: src/contacts-main-window.vala
++msgid "Nickname Already in Use"
++msgstr "Pseudonim jest już zajęty"
++
+ #~ msgid "Change Addressbook"
+ #~ msgstr "Zmień książkę adresową"
+ 
+diff --git a/po/pt.po b/po/pt.po
+index e5b844d..2094039 100644
+--- a/po/pt.po
++++ b/po/pt.po
+@@ -1011,6 +1011,21 @@ msgstr "Guarda ser a janela está atualmente maximizada."
+ msgid "Is the window fullscreen"
+ msgstr "A janela está em ecrã inteiro"
+ 
++#. Translators: the first %s is a nickname, the second one the name of
++#. * the contact that has it already
++#: src/contacts-contact-pane.vala
++#, c-format
++msgid ""
++"“%s” is already the nickname of %s. A nickname can belong to one contact "
++"only."
++msgstr ""
++"“%s” já é a abreviatura de %s. "
++"Uma abreviatura só pode pertencer a um contacto."
++
++#: src/contacts-main-window.vala
++msgid "Nickname Already in Use"
++msgstr "Abreviatura já em uso"
++
+ #~ msgid "Change Addressbook"
+ #~ msgstr "Alterar o livro de endereços"
+ 
+diff --git a/po/ru.po b/po/ru.po
+index 2979787..e46f5fb 100644
+--- a/po/ru.po
++++ b/po/ru.po
+@@ -1014,6 +1014,21 @@ msgstr "Хранит информацию, развёрнуто ли сейча
+ msgid "Is the window fullscreen"
+ msgstr "Является ли окно полноэкранным"
+ 
++#. Translators: the first %s is a nickname, the second one the name of
++#. * the contact that has it already
++#: src/contacts-contact-pane.vala
++#, c-format
++msgid ""
++"“%s” is already the nickname of %s. A nickname can belong to one contact "
++"only."
++msgstr ""
++"«%s» — уже псевдоним контакта %s. "
++"Псевдоним может принадлежать только одному контакту."
++
++#: src/contacts-main-window.vala
++msgid "Nickname Already in Use"
++msgstr "Псевдоним уже занят"
++
+ #~ msgid "Change Addressbook"
+ #~ msgstr "Изменить адресную книгу"
+ 
+diff --git a/src/contacts-contact-pane.vala b/src/contacts-contact-pane.vala
+index b2a9cc6..6e07e31 100644
+--- a/src/contacts-contact-pane.vala
++++ b/src/contacts-contact-pane.vala
+@@ -149,6 +149,32 @@ public class Contacts.ContactPane : Adw.Bin {
+     }
+   }
+ 
++  /**
++   * What keeps the edited contact from being saved, as a text for the user, or
++   * null. A nickname belongs to one contact only, so that a contact can be
++   * named by it without a doubt. Only a changed nickname is looked at: one that
++   * came twice from a server must not keep the other fields from being edited.
++   */
++  public string? find_edit_problem ()
++      requires (this.on_edit_mode && this.contact != null) {
++    for (uint i = 0; i < this.contact.get_n_items (); i++) {
++      var chunk = this.contact.get_item (i) as NicknameChunk;
++      if (chunk == null || !chunk.dirty)
++        continue;
++
++      string? nickname;
++      var owner = this.store.find_nickname_owner (chunk.nickname,
++                                                  this.contact.individual,
++                                                  out nickname);
++      if (owner != null) {
++        /* Translators: the first %s is a nickname, the second one the name of
++         * the contact that has it already */
++        return _("“%s” is already the nickname of %s. A nickname can belong to one contact only.").printf (nickname, owner.display_name);
++      }
++    }
++    return null;
++  }
++
+   private async void apply_changes (Contact contact) {
+     // TODO: block changes to contact
+     show_contact_sheet (contact);
+diff --git a/src/contacts-main-window.vala b/src/contacts-main-window.vala
+index 8c7ca96..44f7a21 100644
+--- a/src/contacts-main-window.vala
++++ b/src/contacts-main-window.vala
+@@ -344,6 +344,16 @@ public class Contacts.MainWindow : Adw.ApplicationWindow {
+     if (this.state != UiState.CREATING && this.state != UiState.UPDATING)
+       return;
+ 
++    var problem = this.contact_pane.find_edit_problem ();
++    if (problem != null) {
++      // Stay in the editor, so that nothing entered is lost
++      var dialog = new Adw.AlertDialog (_("Nickname Already in Use"), problem);
++      dialog.add_response ("close", _("_Close"));
++      dialog.default_response = "close";
++      dialog.present (this);
++      return;
++    }
++
+     if (this.state == UiState.CREATING) {
+       this.state = UiState.NORMAL;
+     } else {
+diff --git a/src/contacts-store.vala b/src/contacts-store.vala
+index 6fd6489..dd3269d 100644
+--- a/src/contacts-store.vala
++++ b/src/contacts-store.vala
+@@ -283,6 +283,30 @@ public class Contacts.Store : GLib.Object {
+     return Gtk.INVALID_LIST_POSITION;
+   }
+ 
++  /**
++   * Looks for a contact other than @except that has one of the nicknames in
++   * @field already, among all contacts, also those a search or filter hides.
++   */
++  public Individual? find_nickname_owner (string field,
++                                          Individual? except,
++                                          out string? nickname) {
++    nickname = null;
++    for (uint i = 0; i < this.base_model.get_n_items (); i++) {
++      var individual = (Individual) this.base_model.get_item (i);
++      if (individual == except)
++        continue;
++      foreach (var persona in individual.personas) {
++        unowned var details = persona as NameDetails;
++        if (details == null || details.nickname == null)
++          continue;
++        nickname = Nicknames.find_shared (field, details.nickname);
++        if (nickname != null)
++          return individual;
++      }
++    }
++    return null;
++  }
++
+   /**
+    * Sets the primary address book. This will be used as the primary candidate
+    * to store new contacts, and will prioritize personas coming from this store
+diff --git a/src/core/contacts-nicknames.vala b/src/core/contacts-nicknames.vala
+new file mode 100644
+index 0000000..b4ecb3e
+--- /dev/null
++++ b/src/core/contacts-nicknames.vala
+@@ -0,0 +1,54 @@
++/*
++ * Copyright (C) 2026 misc-de
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later
++ */
++
++/**
++ * Comparing nicknames. A nickname field may hold several, separated by commas.
++ */
++namespace Contacts.Nicknames {
++
++  /**
++   * The nicknames in @field in the form they are compared by: neither case,
++   * accents, punctuation nor spacing make a difference, as none of them can be
++   * heard when the name is said to a voice assistant.
++   */
++  public string[] comparable (string field) {
++    string[] keys = {};
++    foreach (unowned var part in field.split (",")) {
++      var text = part.normalize (-1, NormalizeMode.ALL).casefold ();
++      var key = new StringBuilder ();
++      bool gap = false;
++      int i = 0;
++      unichar c;
++      while (text.get_next_char (ref i, out c)) {
++        if (c.ismark ())
++          continue;
++        if (!c.isalnum ()) {
++          gap = true;
++          continue;
++        }
++        if (gap && key.len > 0)
++          key.append_c (' ');
++        gap = false;
++        key.append_unichar (c);
++      }
++      if (key.len > 0)
++        keys += key.str;
++    }
++    return keys;
++  }
++
++  /** The first nickname in @field that @other holds too, or null */
++  public string? find_shared (string field, string other) {
++    var taken = comparable (other);
++    foreach (unowned var part in field.split (",")) {
++      foreach (unowned var key in comparable (part)) {
++        if (key in taken)
++          return part.strip ();
++      }
++    }
++    return null;
++  }
++}
+diff --git a/src/core/meson.build b/src/core/meson.build
+index f3af30b..1138950 100644
+--- a/src/core/meson.build
++++ b/src/core/meson.build
+@@ -11,6 +11,7 @@ libcontactscore_sources = files(
+   'contacts-full-name-chunk.vala',
+   'contacts-im-addresses-chunk.vala',
+   'contacts-nickname-chunk.vala',
++  'contacts-nicknames.vala',
+   'contacts-notes-chunk.vala',
+   'contacts-phones-chunk.vala',
+   'contacts-roles-chunk.vala',
+diff --git a/tests/core/meson.build b/tests/core/meson.build
+index 86101d1..a07fa13 100644
+--- a/tests/core/meson.build
++++ b/tests/core/meson.build
+@@ -4,6 +4,7 @@ test_names = [
+   'test-email-addresses-chunk',
+   'test-full-name-chunk',
+   'test-nickname-chunk',
++  'test-nicknames',
+   'test-notes-chunk',
+   'test-phones-chunk',
+   'test-roles-chunk',
+diff --git a/tests/core/test-nicknames.vala b/tests/core/test-nicknames.vala
+new file mode 100644
+index 0000000..65f79bb
+--- /dev/null
++++ b/tests/core/test-nicknames.vala
+@@ -0,0 +1,29 @@
++/*
++ * Copyright (C) 2026 misc-de
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later
++ */
++
++void main (string[] args) {
++  Test.init (ref args);
++  Test.add_func ("/core/nicknames/shared", test_shared);
++  Test.add_func ("/core/nicknames/different", test_different);
++  Test.run ();
++}
++
++private void test_shared () {
++  assert_cmpstr (Contacts.Nicknames.find_shared ("Daniel", "Daniel"), CompareOperator.EQ, "Daniel");
++  assert_cmpstr (Contacts.Nicknames.find_shared (" daniel ", "DANIEL"), CompareOperator.EQ, "daniel");
++  assert_cmpstr (Contacts.Nicknames.find_shared ("Rene", "René"), CompareOperator.EQ, "Rene");
++  assert_cmpstr (Contacts.Nicknames.find_shared ("Big-Dan", "big  dan"), CompareOperator.EQ, "Big-Dan");
++  assert_cmpstr (Contacts.Nicknames.find_shared ("Dan, Daniel", "Dani,Daniel"), CompareOperator.EQ, "Daniel");
++}
++
++private void test_different () {
++  assert_null (Contacts.Nicknames.find_shared ("Daniel", "Daniela"));
++  assert_null (Contacts.Nicknames.find_shared ("Daniel", "Daniel M."));
++  // No nickname is not a nickname two contacts share
++  assert_null (Contacts.Nicknames.find_shared ("", ""));
++  assert_null (Contacts.Nicknames.find_shared (" , ", ","));
++  assert_null (Contacts.Nicknames.find_shared ("Daniel", ""));
++}
+-- 
+2.56.1
+

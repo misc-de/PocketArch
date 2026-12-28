@@ -337,6 +337,7 @@ check_host
 # system services in the app list (cupsd was "Manage Printing"). pocketarch-gnome-clocks: Clocks whose
 # alarms ring from suspend (plinius-alarm-wake, plinius-suspend). pocketarch-gnome-calls: Calls that
 # doesn't lose an emergency call (doc/emergency-calls.md), pocketarch-apps takes it for gnome-calls.
+# pocketarch-gnome-contacts: Contacts that gives a nickname to one contact only, for the voice assistant.
 # pocketarch-gnome-online-accounts: Refresh button; apps get an account's data after a start without
 # network; brings the file backends. Named here, else pacman takes gnome-online-accounts.
 # pocketarch-chatty: Chatty that sees address books arriving after its start, as those of an online
@@ -497,7 +498,7 @@ packages=(base openssh sudo pocketarch-base hybris-tls-relocate
 	networkmanager-openvpn pocketarch-usb umtp-responder furios-gps-contribute
 	pocketarch-health pocketarch-rollback pocketarch-mce pocketarch-security pocketarch-netlog
 	pocketarch-ambient plinius-suspend pocketarch-dictate pocketarch-bluez-obex pocketarch-callfocus pocketarch-screentime pocketarch-satellite
-	pocketarch-pipewire-audio pocketarch-pipewire-pulse pocketarch-ssh pocketarch-forward pocketarch-desktop pocketarch-cardshare pocketarch-swap pocketarch-login-keyring vim pocketarch-gnome-calls pocketarch-home flatpak
+	pocketarch-pipewire-audio pocketarch-pipewire-pulse pocketarch-ssh pocketarch-forward pocketarch-desktop pocketarch-cardshare pocketarch-swap pocketarch-login-keyring vim pocketarch-gnome-calls pocketarch-gnome-contacts pocketarch-home flatpak
 	pocketarch-crypt pocketarch-crypt-ramdisk pocketarch-energy pocketarch-dnsfilter pocketarch-apparmor
 	hybris-vulkan
 	pocketarch-dictate-models furios-audio-bt-reconnect biomd-pam libgbinder-tools

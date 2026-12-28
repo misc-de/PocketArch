@@ -1,0 +1,48 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+
+pkgname=pocketarch-gnome-contacts
+pkgver=51.0
+pkgrel=1
+pkgdesc="GNOME Contacts that gives a nickname to one contact only, so that the voice assistant knows who is meant"
+arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
+url="https://apps.gnome.org/Contacts"
+license=(GPL-2.0-or-later)
+# As Arch's gnome-contacts
+depends=(
+	dconf evolution-data-server folks gdk-pixbuf2 glib2 glibc glycin glycin-gtk4 gnome-online-accounts
+	gst-plugin-gtk4 gst-plugin-pipewire gst-plugins-base gstreamer gtk4 hicolor-icon-theme libadwaita
+	libgcc libgee libgoa libportal libportal-gtk4 pango qrencode
+)
+makedepends=(appstream blueprint-compiler git gobject-introspection meson vala)
+provides=("gnome-contacts=$pkgver")
+conflicts=(gnome-contacts)
+# An update takes pocketarch-gnome-contacts in place of gnome-contacts by itself (a plain conflict
+# stops --noconfirm)
+replaces=(gnome-contacts)
+# The commit of tag $pkgver: a tag can move, a commit hash cannot
+_commit=72bff0305ac8d76b5d717d91adc645caf2ad7bad
+source=(
+	"git+https://gitlab.gnome.org/GNOME/gnome-contacts.git#commit=$_commit"
+	0001-contact-editor-A-nickname-belongs-to-one-contact-onl.patch
+)
+sha256sums=('SKIP'
+            '107cc4fd5436c414f5d9e35beca5f71c7b63a3baef6d8e92c54c2f9a09bfe8e8')
+
+prepare() {
+	# Of two Daniels, the one nicknamed "Daniel" is who the voice assistant (pocketarch-ai) calls:
+	# the editor does not save a nickname another contact has already and says whose it is
+	patch -d gnome-contacts -Np1 -i "$srcdir/0001-contact-editor-A-nickname-belongs-to-one-contact-onl.patch"
+}
+
+build() {
+	arch-meson gnome-contacts build
+	meson compile -C build
+}
+
+check() {
+	meson test -C build --print-errorlogs
+}
+
+package() {
+	meson install -C build --no-rebuild --destdir "$pkgdir"
+}

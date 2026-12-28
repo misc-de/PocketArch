@@ -366,6 +366,11 @@ Notes on some of them:
   asked for, never taken for today. Weeks start as Settings › Region › Formats says.
 - **Alarms** are those of the Clocks app (`pocketarch-gnome-clocks`, which wakes the phone from
   suspend for them). Without it the assistant says to install Clocks.
+- **Nicknames.** Who is said by exactly a contact's nickname is that contact, without a question:
+  of two Daniels, the one nicknamed "Daniel" is called, the other by the full name or a nickname of
+  their own. It is entered in Contacts (Edit › Show More › Nickname), several separated by commas, and
+  goes along with CardDAV. Contacts (`pocketarch-gnome-contacts`) does not save a nickname another
+  contact has already; one that comes twice from a server is asked about like any other name.
 - **Contacts by sound.** A name heard only roughly alike is asked about ("Did you mean …?"). A
   name confirmed there, or by the yes before a call or message, is learned and found at once the
   next time (at most 200).
