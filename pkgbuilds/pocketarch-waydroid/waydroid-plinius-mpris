@@ -1,0 +1,328 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""waydroid-plinius-mpris: what an Android app plays as a player of the phone (MPRIS).
+
+Android's sound reaches the phone as sound only. This service shows the media session behind it as
+org.mpris.MediaPlayer2.android: title, artist, album and the app, with pause, play, next and
+previous. So the lock screen, the keys of a headset or a car (mpris-proxy), calls
+(plinius-callfocus) and the voice assistant reach it like any other player.
+
+Android's side is `pkexec waydroid-plinius-media-key watch` (root, as Android's shell needs it),
+which prints Android's media sessions every two seconds and takes keys. A frozen container freezes
+it as well: nothing runs then, and a key goes through a helper of its own, which thaws Android.
+
+The player is there while an app has a media session that plays or is paused; of several it is the
+one Android gives the keys to. Android's dump has neither the cover nor the length of a title, and
+no way to seek. It joins title, artist and album with commas: with more than two of them the first
+part is taken for the title and the last for the album.
+
+Started with Android's first sound (pocketarch-android-pulse.service).
+"""
+
+import re
+import subprocess
+import sys
+import time
+
+import gi
+
+gi.require_version("GioUnix", "2.0")
+from gi.repository import Gio, GioUnix, GLib  # noqa: E402
+
+HELPER = "/usr/lib/waydroid-plinius/waydroid-plinius-media-key"
+SESSION = "id.waydro.Session"
+CGROUP_EVENTS = "/sys/fs/cgroup/lxc.payload.waydroid/cgroup.events"
+NAME = "org.mpris.MediaPlayer2.android"
+PATH = "/org/mpris/MediaPlayer2"
+ROOT = "org.mpris.MediaPlayer2"
+PLAYER = "org.mpris.MediaPlayer2.Player"
+TRACK = "/eu/pocketarch/Android/track/"  # the voice assistant knows Android's player by it
+RETRY_S = 5
+SETTLE_S = 1.0    # after a key the next dump may still be from before it
+MAX_DUMP = 1 << 18  # Android's apps write into it: no more than this is kept
+
+# PlaybackState: https://developer.android.com/reference/android/media/session/PlaybackState
+PAUSED, PLAYING = {2}, {3, 4, 5, 6, 8, 9, 10, 11}  # with winding, buffering, connecting and skipping
+ACTION_PREVIOUS, ACTION_NEXT = 1 << 4, 1 << 5
+
+LINE = re.compile(r"\s*(Media button session is |package=|active=|state=|metadata: )(.*)")
+STATE = re.compile(r"PlaybackState \{state=(?:\w+\()?(\d+)\)?, position=(-?\d+), .*?speed=(-?[\d.]+), "
+                   r"updated=(\d+), actions=(\d+)")
+PACKAGE = re.compile(r"[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)*")
+
+XML = f"""<node>
+<interface name="{ROOT}">
+  <method name="Raise"/><method name="Quit"/>
+  <property name="CanQuit" type="b" access="read"/><property name="CanRaise" type="b" access="read"/>
+  <property name="HasTrackList" type="b" access="read"/><property name="Identity" type="s" access="read"/>
+  <property name="DesktopEntry" type="s" access="read"/>
+  <property name="SupportedUriSchemes" type="as" access="read"/>
+  <property name="SupportedMimeTypes" type="as" access="read"/>
+</interface>
+<interface name="{PLAYER}">
+  <method name="Next"/><method name="Previous"/><method name="Pause"/><method name="PlayPause"/>
+  <method name="Stop"/><method name="Play"/>
+  <method name="Seek"><arg name="Offset" type="x" direction="in"/></method>
+  <method name="SetPosition"><arg name="TrackId" type="o" direction="in"/><arg name="Position" type="x" direction="in"/></method>
+  <method name="OpenUri"><arg name="Uri" type="s" direction="in"/></method>
+  <signal name="Seeked"><arg name="Position" type="x"/></signal>
+  <property name="PlaybackStatus" type="s" access="read"/><property name="Rate" type="d" access="read"/>
+  <property name="MinimumRate" type="d" access="read"/><property name="MaximumRate" type="d" access="read"/>
+  <property name="Metadata" type="a{{sv}}" access="read"/><property name="Volume" type="d" access="read"/>
+  <property name="Position" type="x" access="read"/><property name="CanGoNext" type="b" access="read"/>
+  <property name="CanGoPrevious" type="b" access="read"/><property name="CanPlay" type="b" access="read"/>
+  <property name="CanPause" type="b" access="read"/><property name="CanSeek" type="b" access="read"/>
+  <property name="CanControl" type="b" access="read"/>
+</interface>
+</node>"""
+
+
+def log(*args):
+    print("waydroid-plinius-mpris:", *args, file=sys.stderr, flush=True)
+
+
+def described(text):
+    """(title, artist, album) of Android's "size=9, description=TITLE, ARTIST, ALBUM"; what is not known is ""."""
+    parts = text.partition("description=")[2].split(", ")
+    if len(parts) < 3:
+        parts += [""] * (3 - len(parts))
+    found = parts[0], ", ".join(parts[1:-1]), parts[-1]
+    return tuple("" if p == "null" else p.strip() for p in found)
+
+
+def parse(dump):
+    """The media session the keys go to, from `dumpsys media_session`: a dict, None without one that plays or is
+    paused. Android sorts them, and what plays comes first."""
+    button, sessions = "", []
+    for line in dump.splitlines():
+        m = LINE.match(line)
+        if not m:
+            continue
+        key, value = m[1], m[2]
+        if key.startswith("Media"):
+            button = value.partition("/")[0]
+        elif key == "package=":
+            sessions.append({"package": value, "active": False, "status": None, "track": ("", "", "")})
+        elif not sessions:
+            continue
+        elif key == "active=":
+            sessions[-1]["active"] = value == "true"
+        elif key == "metadata: ":
+            sessions[-1]["track"] = described(value)
+        elif s := STATE.match(value):
+            state, actions = int(s[1]), int(s[5])
+            sessions[-1].update(status="Playing" if state in PLAYING else "Paused" if state in PAUSED else None,
+                                position=int(s[2]), speed=float(s[3]), updated=int(s[4]),
+                                next=bool(actions & ACTION_NEXT), previous=bool(actions & ACTION_PREVIOUS))
+    found = [s for s in sessions if s["active"] and s["status"] and PACKAGE.fullmatch(s["package"])]
+    return min(found, key=lambda s: (s["status"] != "Playing", s["package"] != button), default=None)
+
+
+def frozen():
+    """Whether Android is frozen; None while its container does not run."""
+    try:
+        with open(CGROUP_EVENTS) as f:
+            return "frozen 1" in f.read().splitlines()
+    except OSError:
+        return None
+
+
+def app_info(package):
+    """The Android app's launcher, None without one."""
+    try:
+        return GioUnix.DesktopAppInfo.new(f"waydroid.{package}.desktop")
+    except TypeError:  # PyGObject: the constructor returned NULL
+        return None
+
+
+class Bridge:
+    def __init__(self, bus):
+        self.bus = bus
+        self.android = False   # Waydroid's session is there
+        self.watch = None      # the helper that prints Android's sessions
+        self.stdin = None
+        self.buffer = b""
+        self.retry = 0
+        self.media = None      # what parse() found
+        self.info = None       # its app's launcher
+        self.number = 0        # of the title, for its track id
+        self.settle = 0.0      # until then dumps do not count
+        self.owned = 0
+        self.shown = {}        # the properties as last told
+        for interface in Gio.DBusNodeInfo.new_for_xml(XML).interfaces:
+            bus.register_object(PATH, interface, self.on_method, self.on_get, None)
+        Gio.bus_watch_name_on_connection(bus, SESSION, Gio.BusNameWatcherFlags.NONE,
+                                         self.on_android, self.on_android_gone)
+
+    # ---- Android's side ----
+
+    def on_android(self, *_args):
+        self.android = True
+        self.start()
+
+    def on_android_gone(self, *_args):
+        self.android = False
+        if self.stdin:
+            self.close()
+        self.show(None)
+
+    def start(self):
+        """Start the helper as soon as Android's container runs and is not frozen."""
+        self.retry = 0
+        if not self.android or self.watch:
+            return GLib.SOURCE_REMOVE
+        if frozen() is not False:
+            self.later()
+            return GLib.SOURCE_REMOVE
+        try:
+            self.watch = Gio.Subprocess.new(["pkexec", "--disable-internal-agent", HELPER, "watch"],
+                                            Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE)
+        except GLib.Error as e:
+            log("cannot start the helper:", e.message)
+            self.later()
+            return GLib.SOURCE_REMOVE
+        self.stdin, self.buffer = self.watch.get_stdin_pipe(), b""
+        self.read(self.watch)
+        return GLib.SOURCE_REMOVE
+
+    def later(self):
+        if not self.retry:
+            self.retry = GLib.timeout_add_seconds(RETRY_S, self.start)
+
+    def close(self):
+        """The helper ends when its input does."""
+        try:
+            self.stdin.close(None)
+        except GLib.Error:
+            pass
+        self.stdin = None
+
+    def read(self, watch):
+        watch.get_stdout_pipe().read_bytes_async(65536, GLib.PRIORITY_DEFAULT, None, self.on_read, watch)
+
+    def on_read(self, stream, result, watch):
+        try:
+            data = stream.read_bytes_finish(result).get_data()
+        except GLib.Error:
+            data = None
+        if not data:  # Android stopped, or the helper failed
+            if self.stdin:
+                self.close()
+            self.watch = None
+            self.show(None)
+            if self.android:
+                self.later()
+            return
+        *dumps, self.buffer = (self.buffer + data).split(b"\n.\n")
+        self.buffer = self.buffer[-MAX_DUMP:]
+        if dumps and self.stdin and time.monotonic() >= self.settle:
+            self.show(parse(dumps[-1].decode("utf-8", "replace")))
+        self.read(watch)
+
+    def key(self, key):
+        """A key of a headset for Android."""
+        if self.stdin and frozen() is False:
+            try:
+                self.stdin.write_all(key.encode() + b"\n", None)
+                self.stdin.flush(None)
+                return
+            except GLib.Error:  # the helper just ended
+                pass
+        try:
+            Gio.Subprocess.new(["pkexec", "--disable-internal-agent", HELPER, key], Gio.SubprocessFlags.NONE)
+        except GLib.Error as e:
+            log(f"{key} was not sent:", e.message)
+
+    # ---- the phone's side ----
+
+    def show(self, media):
+        """What Android has now, told to the phone; without a player the name goes from the bus."""
+        old, self.media = self.media, media
+        if media is None:
+            if self.owned:
+                Gio.bus_unown_name(self.owned)
+                self.owned, self.shown = 0, {}
+            return
+        if old is None or old["package"] != media["package"]:
+            self.info = app_info(media["package"])
+        if old is None or (old["package"], old["track"]) != (media["package"], media["track"]):
+            self.number += 1
+        now = {i: self.properties(i) for i in (ROOT, PLAYER)}
+        for interface, values in now.items():
+            before = self.shown.get(interface, {})
+            changed = {k: v for k, v in values.items() if k not in before or not v.equal(before[k])}
+            if changed and self.owned:
+                self.bus.emit_signal(None, PATH, "org.freedesktop.DBus.Properties", "PropertiesChanged",
+                                     GLib.Variant("(sa{sv}as)", (interface, changed, [])))
+        self.shown = now
+        if not self.owned:
+            self.owned = Gio.bus_own_name_on_connection(self.bus, NAME, Gio.BusNameOwnerFlags.NONE, None, None)
+
+    def position(self):
+        """Microseconds into the title. Android counts from its last change, on the clock since boot, which the
+        container shares with the phone."""
+        m = self.media
+        if m is None:
+            return 0
+        ms = m["position"]
+        if m["status"] == "Playing" and m["updated"]:
+            ms += (time.clock_gettime(time.CLOCK_BOOTTIME) * 1000 - m["updated"]) * m["speed"]
+        return max(0, int(ms * 1000))
+
+    def properties(self, interface):
+        m = self.media or {"package": "", "status": "Stopped", "track": ("", "", ""), "next": False, "previous": False}
+        name = self.info.get_display_name() if self.info else m["package"] or "Android"
+        if interface == ROOT:
+            return {"CanQuit": GLib.Variant("b", False), "CanRaise": GLib.Variant("b", self.info is not None),
+                    "HasTrackList": GLib.Variant("b", False), "Identity": GLib.Variant("s", name),
+                    "DesktopEntry": GLib.Variant("s", f"waydroid.{m['package']}" if self.info else ""),
+                    "SupportedUriSchemes": GLib.Variant("as", []), "SupportedMimeTypes": GLib.Variant("as", [])}
+        title, artist, album = m["track"]
+        metadata = {"mpris:trackid": GLib.Variant("o", f"{TRACK}{self.number}"),
+                    "xesam:title": GLib.Variant("s", title or name)}
+        if artist:
+            metadata["xesam:artist"] = GLib.Variant("as", [artist])
+        if album:
+            metadata["xesam:album"] = GLib.Variant("s", album)
+        return {"PlaybackStatus": GLib.Variant("s", m["status"]), "Metadata": GLib.Variant("a{sv}", metadata),
+                "Rate": GLib.Variant("d", 1.0), "MinimumRate": GLib.Variant("d", 1.0),
+                "MaximumRate": GLib.Variant("d", 1.0), "Volume": GLib.Variant("d", 1.0),
+                "CanGoNext": GLib.Variant("b", m["next"]), "CanGoPrevious": GLib.Variant("b", m["previous"]),
+                "CanPlay": GLib.Variant("b", True), "CanPause": GLib.Variant("b", True),
+                "CanSeek": GLib.Variant("b", False), "CanControl": GLib.Variant("b", True)}
+
+    def on_get(self, _bus, _sender, _path, interface, name):
+        if name == "Position":  # never announced, as MPRIS has it
+            return GLib.Variant("x", self.position())
+        return self.properties(interface)[name]
+
+    def on_method(self, _bus, _sender, _path, _interface, method, _args, invocation):
+        if method == "Raise" and self.info:
+            self.open_app()
+        elif self.media and method in ("Next", "Previous"):
+            self.key(method.lower())
+        elif self.media and method in ("Play", "Pause", "Stop", "PlayPause"):
+            play = method == "Play" or method == "PlayPause" and self.media["status"] != "Playing"
+            self.key("play" if play else "pause")
+            # Told at once: who pressed it (a call, the assistant) looks whether it is paused
+            self.settle = time.monotonic() + SETTLE_S
+            self.show({**self.media, "status": "Playing" if play else "Paused", "position": self.position() // 1000,
+                       "updated": int(time.clock_gettime(time.CLOCK_BOOTTIME) * 1000)})
+        invocation.return_value(None)
+
+    def open_app(self):
+        """The app's window, from a scope of its own: a restart of this service must not end it."""
+        try:
+            subprocess.Popen(["systemd-run", "--user", "--scope", "--slice=app.slice", "--collect", "--quiet",
+                              "--", "gio", "launch", self.info.get_filename()])
+        except OSError as e:
+            log("cannot open the app:", e)
+
+
+def main():
+    Bridge(Gio.bus_get_sync(Gio.BusType.SESSION, None))
+    GLib.MainLoop().run()
+
+
+if __name__ == "__main__":
+    main()

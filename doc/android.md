@@ -143,6 +143,22 @@ starts with the first Android app.
 - Waydroid's own launcher opens Android's full UI. Its actions "Stop Waydroid" and "Initialize
   Waydroid" come in the eight languages of the phone (patch 0013).
 
+## What Android plays
+
+An Android app's media session is a player of the phone: `org.mpris.MediaPlayer2.android` with
+title, artist, album, the app's name and pause, play, next and previous. The lock screen, a
+headset's or a car's keys, calls and the voice assistant use it like any other player. Of several
+sessions it is the one that plays, or else the one Android gives the keys to; it goes when the app
+ends.
+
+`waydroid-plinius-mpris` (a user service, started with Android's first sound) reads it from
+`pkexec waydroid-plinius-media-key watch` (no PIN for the active session, only the caller's own
+Android): one shell in the container that prints Android's media sessions every two seconds and
+takes the four keys. A frozen container freezes it too; a key then thaws Android first. A title
+changed in Android shows after two seconds at most. Android's list has no cover, no length and no
+way to seek. It joins title, artist and album with commas, so a title with a comma of its own is
+cut there.
+
 ## Hardware
 
 | Part | How Android gets it |
@@ -326,5 +342,5 @@ bridges and Google's services are shared; each user has an Android of their own 
 ## Tests
 
 `tests/apps/test_apps_waydroid_*.py` (set-up, screen, image, manage, stores, Google, app page,
-freeze, full UI, splash, units, stop, sound, the callers of Waydroid's services) and `tests/gcc/test_gcc_android.py` run on the host
+freeze, full UI, splash, units, stop, sound, media keys, the player, the callers of Waydroid's services) and `tests/gcc/test_gcc_android.py` run on the host
 ([tests/README.md](../tests/README.md)).

@@ -2576,6 +2576,24 @@ def test_android_tells_nothing_about_what_plays(ai, spotify, android_music, monk
     assert android_music("next | -")[0] == "Nächstes." and spotify.keys == ["pause"]
 
 
+@pytest.mark.parametrize("raw,takes", [("shuffle_on | -", False), ("repeat_off | -", False), ("seek | 30", False),
+                                       ("next | -", True)])
+def test_androids_player_on_the_phone_only_takes_the_transport(ai, phone, android_music, monkeypatch, raw, takes):
+    phone.status = "Playing"
+    track = {"mpris:trackid": "/eu/pocketarch/Android/track/3"}
+    monkeypatch.setattr(ai, "prop_get", lambda *a: track if a[-1] == "Metadata" else phone.status)
+    monkeypatch.setattr(ai, "prop_set", lambda *a: pytest.fail("Android has no such property"))
+    reply, _rnd = android_music(raw)
+    assert phone.calls == (["Next"] if takes else [])
+    assert ("Android" in reply) is not takes
+
+
+def test_a_player_without_metadata_is_not_androids(ai, monkeypatch):
+    for answer in ({}, None):
+        monkeypatch.setattr(ai, "prop_get", lambda *a: answer)
+        assert not ai.android_player()
+
+
 def test_pause_on_request_keeps_the_phones_player_paused(ai, phone, android_music, monkeypatch):
     phone.status = "Playing"
     monkeypatch.setattr(ai, "emilia_playing", lambda: False)

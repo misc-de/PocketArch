@@ -6,6 +6,8 @@ ConditionUser=!root
 Wants=pipewire.service pipewire-session-manager.service
 After=pipewire.service pipewire-session-manager.service
 BindsTo=pipewire.service
+# What Android plays as a player of the phone
+Wants=waydroid-plinius-mpris.service
 
 [Service]
 Type=simple

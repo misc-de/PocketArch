@@ -1,23 +1,30 @@
 #!/usr/bin/python3
 # SPDX-License-Identifier: MIT
 """waydroid-plinius-media-key pause|play|next|previous: a media key for Android in the Waydroid container.
+waydroid-plinius-media-key watch: what Android plays, and keys for it, until the input ends.
 
-What an Android app plays reaches the phone as sound only, not as a player (MPRIS). The voice
-assistant pauses it with this helper while it listens and answers, lets it play on afterwards and
-skips on request, through pkexec (org.plinius.waydroid.media-key). Android gives the key to the app
-that plays or played last, as it does with a headset's buttons.
+What an Android app plays reaches the phone as sound only. waydroid-plinius-mpris makes a player of
+the phone (MPRIS) of it with `watch`; it and the voice assistant send single keys, both through
+pkexec (org.plinius.waydroid.media-key). Android gives a key to the app that plays or played last,
+as it does with a headset's buttons.
 
 pause only goes to an app that is playing: Android would hand the key to the last player even while
 the sound comes from a game, and the play that follows would start that player. The other keys thaw
 a frozen container first (Android freezes it while idle; it freezes again by itself).
 
-It takes these four words and nothing else, and gives the active user nothing they could not do in
-Android already.
+watch prints the lines of Android's media sessions that WATCH picks every two seconds, a line with
+a dot after each round, and takes the four keys on its input, one a line. It is one shell in the
+container: frozen with it, gone with it. It starts only in a running Android of the caller's own.
+
+It takes these five words and nothing else, and gives the active user nothing they could not do or
+see in Android already.
 
 Exit status: 0 key sent, 1 failed, 2 bad argument, 3 nothing to send it to (Android not running, or
-pause while nothing plays).
+not the caller's, or pause while nothing plays).
 """
 
+import os
+import re
 import subprocess
 import sys
 
@@ -26,6 +33,23 @@ TIMEOUT = 10
 # A media session that plays (or fills its buffer before it does), as Android 13 and later and
 # older ones print it
 PLAYING = r"state=PlaybackState \{state=(PLAYING\(3\)|BUFFERING\(6\)|3|6),"
+# $$ is the shell itself in the subshell too: the end of the input ends the loop
+WATCH = r"""
+exec 3<&0 </dev/null
+(
+	while read -r key <&3; do
+		case $key in pause|play|next|previous) cmd media_session dispatch $key >/dev/null 2>&1 ;; esac
+	done
+	kill $$
+) >/dev/null &
+exec 3<&-
+while :; do
+	dumpsys media_session 2>/dev/null |
+		grep -E '^ *(Media button session is |package=|active=|state=|metadata: )'
+	printf '\n.\n' || exit
+	sleep 2
+done
+"""
 
 
 def run(command):
@@ -37,17 +61,27 @@ def run(command):
     return r.stdout if r.returncode == 0 else None
 
 
-def container_state():
-    """RUNNING, FROZEN, STOPPED (waydroid status), or None if Waydroid does not answer."""
-    for line in (run(["waydroid", "status"]) or "").splitlines():
-        key, sep, value = line.partition(":")
-        if sep and key.strip() == "Container":
-            return value.strip()
-    return None
+def status():
+    """`waydroid status` as a dict, empty if Waydroid does not answer."""
+    lines = [line.partition(":") for line in (run(["waydroid", "status"]) or "").splitlines()]
+    return {key.strip(): value.strip() for key, sep, value in lines if sep}
+
+
+def watch():
+    """Becomes the shell in the container; returns only if it cannot."""
+    now = status()
+    user = re.search(r"\((\d+)\)$", now.get("Session user", ""))
+    if now.get("Container") != "RUNNING" or not user or user[1] != os.environ.get("PKEXEC_UID"):
+        return 3
+    try:
+        os.execvp("waydroid", ["waydroid", "shell", "--", "sh", "-c", WATCH])
+    except OSError as e:
+        print("waydroid-plinius-media-key: cannot watch Android:", e.strerror, file=sys.stderr)
+        return 1
 
 
 def send(key):
-    state = container_state()
+    state = status().get("Container")  # RUNNING, FROZEN, STOPPED
     if state is None:
         print("waydroid-plinius-media-key: Waydroid does not answer", file=sys.stderr)
         return 1
@@ -69,9 +103,11 @@ def send(key):
 
 
 def main(argv):
-    if len(argv) != 2 or argv[1] not in KEYS:
-        print("usage: waydroid-plinius-media-key pause|play|next|previous", file=sys.stderr)
+    if len(argv) != 2 or argv[1] not in (*KEYS, "watch"):
+        print("usage: waydroid-plinius-media-key pause|play|next|previous|watch", file=sys.stderr)
         return 2
+    if argv[1] == "watch":
+        return watch()
     return send(argv[1])
 
 

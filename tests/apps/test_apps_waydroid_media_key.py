@@ -1,6 +1,6 @@
 # waydroid-plinius-media-key: the voice assistant pauses what an Android app plays through it (pkexec).
 # waydroid is a stub whose status comes from FAKE_STATE; `waydroid shell` runs its script on this
-# computer with stubs of Android's dumpsys and cmd.
+# computer with stubs of Android's dumpsys and cmd. test_apps_waydroid_mpris.py has `watch` at work.
 
 import xml.etree.ElementTree as ET
 
@@ -93,6 +93,28 @@ def test_a_hanging_waydroid_counts_as_failed(tool, fake_bin, monkeypatch):
     fake_bin.stub("waydroid", "exec sleep 5")
     monkeypatch.setattr(tool, "TIMEOUT", 0.2)
     assert tool.main(["x", "pause"]) == 1
+
+
+def test_only_the_running_android_of_the_caller_is_watched(tool, monkeypatch, capsys):
+    shells = []
+    monkeypatch.setattr(tool.os, "execvp", lambda *a: shells.append(a))
+    now = {"Container": "RUNNING", "Session user": "user(1000)"}
+    monkeypatch.setattr(tool, "status", lambda: now)
+    monkeypatch.setenv("PKEXEC_UID", "1000")
+    tool.main(["x", "watch"])
+    assert shells == [("waydroid", ["waydroid", "shell", "--", "sh", "-c", tool.WATCH])]
+    for change in ({"Container": "FROZEN"}, {"Session user": "other(1001)"}, {"Session user": ""}):
+        monkeypatch.setattr(tool, "status", lambda: {**now, **change})
+        assert tool.main(["x", "watch"]) == 3
+    monkeypatch.setattr(tool, "status", lambda: now)
+    monkeypatch.delenv("PKEXEC_UID")
+    assert tool.main(["x", "watch"]) == 3 and len(shells) == 1
+    monkeypatch.setenv("PKEXEC_UID", "1000")
+
+    def missing(*_args):
+        raise FileNotFoundError(2, "No such file")
+    monkeypatch.setattr(tool.os, "execvp", missing)
+    assert tool.main(["x", "watch"]) == 1 and "cannot watch" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("argv", [[], ["stop"], ["record"], ["Pause"], [""], ["play", "next"], ["play; reboot"], ["-h"]])

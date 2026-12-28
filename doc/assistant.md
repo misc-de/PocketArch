@@ -105,13 +105,14 @@ button ─► plinius-assist ─► Assistant1.Press
 Music is paused from the button until the request is done and all is said, then it plays on; only
 what the assistant paused itself, and not after "Pause", after a request that plays something else,
 or without the headset it came from. After a call or a voice memo begun by the request it plays on
-once that is over. Players of the phone are paused through MPRIS. What an Android app plays reaches
-the phone as sound only: where Android's stream in PipeWire is running, the assistant mutes it at
-once and sends Android the pause key of a headset (`pkexec waydroid-plinius-media-key`, no PIN for
-the active session; it takes pause, play, next and previous and pauses only an app that plays).
-The mute ends as soon as the key is answered; a file notes it, so a restart after a crash lifts it.
-A game's sound plays on. "Pause", "weiter", "nächstes" and "zurück" reach Android's player the same
-way when no player of the phone is there; what it plays, Android does not say.
+once that is over. Players of the phone are paused through MPRIS, an Android app's among them
+([android.md](android.md#what-android-plays)). As a key takes a moment to reach Android, the
+assistant also mutes Android's running stream in PipeWire at once and sends the pause key of a
+headset itself (`pkexec waydroid-plinius-media-key`, no PIN for the active session; it pauses only
+an app that plays). The mute ends as soon as the key is answered; a file notes it, so a restart
+after a crash lifts it. A game's sound plays on. "Pause", "weiter", "nächstes" and "zurück" and what
+plays work with Android's player as with the phone's, shuffle, repeat and winding do not; without a
+player on the phone the first four reach Android as keys.
 
 ## The language model
 

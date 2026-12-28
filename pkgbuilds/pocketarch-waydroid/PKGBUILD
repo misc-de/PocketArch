@@ -4,7 +4,7 @@
 pkgname=pocketarch-waydroid
 _pkgname=waydroid
 pkgver=1.6.3
-pkgrel=42
+pkgrel=43
 pkgdesc="A container-based approach to boot a full Android system on a regular Linux system (Plinius: the phone's devices and NFC stay as they are, Android gets the phone's hardware through the HAL bridges)"
 arch=('any')
 url="https://waydro.id/"
@@ -69,6 +69,8 @@ source=("$_pkgname::git+https://github.com/waydroid/waydroid.git#commit=$_commit
 	waydroid-plinius-google
 	waydroid-plinius-app
 	waydroid-plinius-media-key
+	waydroid-plinius-mpris
+	waydroid-plinius-mpris.service
 	plinius-android-image
 	org.plinius.waydroid.policy
 	50-plinius.conf
@@ -113,13 +115,15 @@ sha256sums=('SKIP'
 	'13ebd9a365264236ebc237e271266f96d69713fd24362f31b981bd2f064fd9a7'
 	'332b79edacada3121b946be5d1405b4c2aafdc861e948d0f2ef81816948d16a8'
 	'56b35856e6bbdf1916dda3b1150a6a264305c8206e268acc020a53cd9d266de8'
-	'287aebcfb01a110684050cf78850919b8ced23f11dbd84167e9b253dcc234b49'
+	'7e2d041d2d6c9776b5a623ac4cb2afcde5e4db1dc8a94c539b305e99b4b4f80c'
+	'77dc7f55be0c402d40d6046f6ed2bfa4b59a57c7af550337f9f9f3a314b25ea9'
+	'7f6cfb8d6becfcee7c9bd94686444ee1cca43865d29a3f7ce09d713f859c507b'
 	'284d9df83ff525e1022256cfc3e404939b19c18fe691880893644a975f7dacaf'
-	'f1c52e37affe8538337438ef91a3e983a133957ef7c5f841759473ab54c5a796'
+	'5e19846461bf0f9d6406845eb33b03469ad687d6f37a1ab3ab648791f183aeae'
 	'2e0b4c7707f5f3744cb42eaf83c9f3bd38a8a213e823dae4296c475c6b4d98c6'
 	'2fdc039af4a2121a42c8befbfd459b8ac8fd6a9ce1f370b704b28f2b6fc753f5'
 	'16c42ce1e158e25bd4a30b98be182da59bc860118331f16a3bb2e27cc94f39cb'
-	'966d45c858a0cfdf21724ae3e6996d143dfe4378a2250176a4e81fd9be83adb0'
+	'dac896531d3c6934c3d52a18c0cde5be9e0029f9cd3726aaff8248254d90c740'
 	'5eee68d553baf9f2f4c2214c6d1a146f38c4a5a376d8b64dbc894f0e783797a1'
 	'a34c61ca80fe9ac73ffaac0ca95c9fbe0fce1665d8f32554aef60d3b1899593d'
 	'3a6d92171607fe70d09e920d8863e8076718ef09f9435e796fdd7e092fc7abf7'
@@ -195,11 +199,12 @@ package() {
 
 	install -Dm755 waydroid-plinius-setup waydroid-plinius-screen waydroid-plinius-stop-app \
 		waydroid-plinius-manage waydroid-plinius-usage waydroid-plinius-stores waydroid-plinius-google \
-		waydroid-plinius-app waydroid-plinius-media-key plinius-android-image -t "$pkgdir/usr/lib/waydroid-plinius"
+		waydroid-plinius-app waydroid-plinius-media-key waydroid-plinius-mpris \
+		plinius-android-image -t "$pkgdir/usr/lib/waydroid-plinius"
 	# GNOME Usage quits an Android app through it (pkexec, no PIN for the active session); Settings'
 	# Android page sets Android up, resets and removes it (an administrator's PIN) and shows its
 	# storage (no PIN); the page of an Android app switches its permissions (no PIN); the
-	# voice assistant pauses what an Android app plays (no PIN); Settings also
+	# voice assistant and waydroid-plinius-mpris pause what an Android app plays (no PIN); Settings also
 	# lists that page only with this file
 	install -Dm644 org.plinius.waydroid.policy -t "$pkgdir/usr/share/polkit-1/actions"
 	install -Dm644 waydroid-plinius-screen.service -t "$pkgdir/usr/lib/systemd/system"
@@ -209,6 +214,8 @@ package() {
 	install -Dm644 pocketarch-android-pulse.conf -t "$pkgdir/usr/share/pipewire"
 	install -Dm644 pocketarch-android-pulse.socket pocketarch-android-pulse.service \
 		-t "$pkgdir/usr/lib/systemd/user"
+	# What Android plays as a player of the phone (MPRIS), started by the server of its sound
+	install -Dm644 waydroid-plinius-mpris.service -t "$pkgdir/usr/lib/systemd/user"
 	install -d "$pkgdir/usr/lib/systemd/user/sockets.target.wants"
 	ln -s ../pocketarch-android-pulse.socket -t "$pkgdir/usr/lib/systemd/user/sockets.target.wants"
 	install -Dm644 display_settings.xml plinius-no-trust.xml -t "$pkgdir/usr/share/waydroid-plinius"

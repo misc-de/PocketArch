@@ -7339,8 +7339,17 @@ def music_sleep(minutes, f, lang, rnd):
              fr=f"La musique s'arrête dans {minutes} minutes.", es=f"La música se para en {minutes} minutos.")
 
 
+def android_player():
+    """Whether the player is Android's (waydroid-plinius-mpris): title and transport, but no shuffle, repeat or seek."""
+    try:
+        return str(prop_get(SESSION, *MPRIS, "Metadata").get("mpris:trackid", "")).startswith("/eu/pocketarch/Android/")
+    except (GLib.Error, TypeError, AttributeError):
+        return False
+
+
 def do_android_music(tool, arg, f, lang, rnd):
-    """What plays, or played last, in an app of Android: it takes the keys of a headset and tells nothing."""
+    """What plays, or played last, in an app of Android without a player on the phone: it takes the keys of a headset
+    and tells nothing."""
     if tool == "sleep" and int(re.sub(r"\D", "", arg) or 0):
         return music_sleep(int(re.sub(r"\D", "", arg)), f, lang, rnd)
     if tool not in ANDROID_KEY:
@@ -7462,7 +7471,8 @@ def do_music(text, f, lang, rnd):
         return P(lang, f, de=f"Ich spiele {w}.", en=f"Playing {w}.", fr=f"Je joue {w}.", es=f"Reproduciendo {w}.")
     if tool == "favorite":
         return reply_basic("other", f, lang)
-    if HELD["android"] and not HELD["player"] or status is None and android_here():
+    if HELD["android"] and not HELD["player"] or status is None and android_here() or \
+            tool in ("shuffle_on", "shuffle_off", "repeat_on", "repeat_off", "seek") and android_player():
         return do_android_music(tool, arg, f, lang, rnd)
     if status is None:
         return P(lang, f, de="Gerade spielt nichts.", en="Nothing is playing.", fr="Rien en cours.",

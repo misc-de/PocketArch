@@ -1,0 +1,17 @@
+[Unit]
+Description=Media player of the Android apps
+# Started with Android's first sound (Wants= there), and again with that server
+PartOf=pocketarch-android-pulse.service
+After=dbus.socket
+ConditionUser=!root
+
+[Service]
+ExecStart=/usr/lib/waydroid-plinius/waydroid-plinius-mpris
+Restart=on-failure
+RestartSec=5
+# The journal keeps notice and above (50-plinius-journald.conf)
+SyslogLevel=notice
+# Its helper is root's (pkexec: no NoNewPrivileges here) and ends by itself once its input does; in
+# a frozen Android only after the thaw, which nothing here waits for
+KillMode=process
+Slice=session.slice
