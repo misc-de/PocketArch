@@ -9,8 +9,9 @@ import struct
 
 import pytest
 
-from dnsf_live_helpers import (FakeDns, FakeDot, FakeHttps, Msg, Zone, dns, live,  # noqa: F401
-                               log_entries, nm_conf, nm_link, query, tls_files, unpack,
+from conftest import PKG
+from dnsf_live_helpers import (FakeDns, FakeDot, FakeHttps, Msg, Zone, dns, free_port,  # noqa: F401
+                               live, log_entries, nm_conf, nm_link, query, tls_files, unpack,
                                write_settings, zone)
 
 def filtering(live, servers, **more):
@@ -651,12 +652,150 @@ def test_own_lookups_use_the_network_servers(live, dns, zone):
     assert r[0] == "addrs 192.0.2.60,2001:db8::60"
     assert r[1] == "addrs 192.0.2.60"
     assert r[2] == "addrs 2001:db8::60"
-    assert r[3] == "error No address for nothing.test from the network's DNS"
+    assert r[3] == "error No DNS server has an address for nothing.test"
     assert r[4].startswith("error ")
     assert r[5] == "error Only asynchronous lookups"
     assert r[6] == "error Not supported"
     # Not in the phone's log, not in the cache
     assert unpack(r[7]) == ([],)
+
+
+def test_own_lookups_ask_the_own_servers_first(live, zone):
+    """A network whose DNS does not answer: the user's plain server finds the encrypted ones"""
+    own, network = FakeDns(zone), FakeDns(Zone({"dot.test": {"drop": True}}))
+    zone.names["dot.test"] = {"a": ["192.0.2.60"]}
+    try:
+        filtering(live, [own.addr])
+        live.env["LIVE_NM"] = nm_conf(nm_link("ccmni1", [network.addr]))
+        r = live.run("resolve dot.test 4", "set :1.5 CustomServers false", "resolve dot.test 4")
+        assert r[0] == "addrs 192.0.2.60"
+        assert zone.count("dot.test") == 1
+        # "From the Network" asks the network alone
+        assert r[2].startswith("error ")
+        assert zone.count("dot.test") == 1 and network.zone.count("dot.test") >= 1
+    finally:
+        own.close()
+        network.close()
+
+
+def test_own_lookups_fall_back_to_the_network(live, dns, zone):
+    """The user's server does not answer: the network's still does"""
+    zone.names["dot.test"] = {"a": ["192.0.2.60"]}
+    filtering(live, [f"127.0.0.1:{free_port()}"])
+    live.env["LIVE_NM"] = nm_conf(nm_link("wlan0", [dns.addr]))
+    assert live.run("resolve dot.test 4")[0] == "addrs 192.0.2.60"
+
+
+def test_a_name_only_the_network_knows(live, dns, zone):
+    """An encrypted server of a company or at home: the user's server says there is no such name"""
+    zone.names["dot.test"] = {"a": ["192.0.2.60"]}
+    own = FakeDns(Zone({}))
+    try:
+        filtering(live, [own.addr])
+        live.env["LIVE_NM"] = nm_conf(nm_link("wlan0", [dns.addr]))
+        r = live.run("resolve dot.test 4", "resolve nowhere.test 4", "show upstreams", f"uq {query('dot.test')}")
+        assert r[0] == "addrs 192.0.2.60"
+        assert r[1].startswith("error ")
+        # No failure of either, and an app's question ends at the user's server
+        assert r[2] == f"{own.addr}=0,{dns.addr}=0"
+        assert Msg(r[3]).rcode == 3
+        assert zone.count("dot.test") == 1
+    finally:
+        own.close()
+
+
+def test_own_lookups_of_local_names_and_at_login_pages_stay_with_the_network(live, zone):
+    own, network = FakeDns(zone), FakeDns(Zone({"dns.lan": {"a": ["192.0.2.61"]}, "dot.test": {"a": ["192.0.2.62"]}}))
+    try:
+        filtering(live, [own.addr])
+        live.env["LIVE_NM"] = nm_conf(nm_link("wlan0", [network.addr]))
+        r = live.run("resolve dns.lan 4", "conn 2", "nmchanged", "resolve dot.test 4")
+        assert (r[0], r[3]) == ("addrs 192.0.2.61", "addrs 192.0.2.62")
+        assert not zone.seen
+    finally:
+        own.close()
+        network.close()
+
+
+@pytest.mark.parametrize("spec", ["tls://dot.test:{port}", "tls://DOT.Test:{port}"])
+def test_an_encrypted_server_is_never_asked_for_its_own_name(live, dns, zone, tls, spec):
+    """Other names of our own (the list servers) go through it"""
+    zone.names["dot.test"] = {"a": ["127.0.0.1"]}
+    dot = FakeDot(Zone({"lists.test": {"a": ["192.0.2.63"]}}), tls[1], tls[2])
+    try:
+        encrypted(live, dns, [spec.format(port=dot.port)], tls)
+        r = live.run("resolve lists.test 4", "resolve dot.test 4")
+        assert r[0] == "addrs 192.0.2.63"
+        assert r[1] == "addrs 127.0.0.1"
+        assert zone.count("lists.test") == 0
+        assert dot.zone.count("dot.test") == 0
+    finally:
+        dot.close()
+
+
+def test_servers_with_an_address_need_no_lookup(live, dns, zone):
+    """Both kinds may be asked for the name of an encrypted server"""
+    zone.names["dot.test"] = {"a": ["192.0.2.60"]}
+    gone = free_port()
+    filtering(live, ["tls://dot.test:1", f"tls://127.0.0.1:{gone}", f"https://127.0.0.1:{gone}/dns-query"])
+    live.env["LIVE_NM"] = nm_conf(nm_link("wlan0", [dns.addr]))
+    r = live.run("resolve dot.test 4", "show upstreams")
+    assert r[0] == "addrs 192.0.2.60"
+    assert r[1].startswith(f"tls://dot.test:1=0,tls://127.0.0.1:{gone}=1,https://127.0.0.1:{gone}/dns-query=1,")
+
+
+def test_a_https_server_that_redirects_to_a_name_only_it_knows(live, dns, tls):
+    """Looking up that name asks it again, which redirects again: the lookups end"""
+    https = FakeHttps(Zone({}), tls[1], tls[2])
+    posts = []
+
+    def redirect(handler):
+        posts.append(handler.path)
+        handler.rfile.read(int(handler.headers["Content-Length"]))
+        handler.send_response(307)
+        handler.send_header("Location", f"https://lists.test:{https.port}/dns-query")
+        handler.send_header("Content-Length", "0")
+        handler.end_headers()
+
+    https.httpd.RequestHandlerClass.do_POST = redirect
+    try:
+        encrypted(live, dns, [f"https://doh.test:{https.port}/dns-query"], tls)
+        r = live.run(f"ukeep 1 {query('a.test')}", "run 12000", "urecv 1", "show upstreams")
+        assert Msg(r[2]).rcode == 2
+        assert 1 <= len(posts) <= 200
+    finally:
+        https.close()
+
+
+SUGGESTED = re.findall(r'\{ "[^"]+", "((?:tls|https)://[^"]+)" \}',
+                       (PKG / "pocketarch-gnome-control-center" / "cc-plinius-dnsfilter.c").read_text())
+
+
+def test_suggested_servers_are_found_without_any_dns(live):
+    names = sorted({spec.split("/")[2] for spec in SUGGESTED})
+    assert "dns.quad9.net" in names and len(names) >= 7
+    write_settings(live, enabled=True)
+    r = live.run(*[f"resolve {n}" for n in names], "resolve dns.quad9.net 4", "resolve dns.quad9.net 6",
+                 "resolve other.quad9.net")
+    for name, line in zip(names, r):
+        assert line.startswith("addrs "), name
+    assert r[len(names)] == "addrs 9.9.9.9,149.112.112.112"
+    assert r[len(names) + 1] == "addrs 2620:fe::fe,2620:fe::9"
+    assert r[len(names) + 2].startswith("error ")
+
+
+def test_a_suggested_server_waits_a_second_for_a_silent_dns(live, dns, zone):
+    """What the servers say goes before the addresses we know; a late answer changes nothing"""
+    write_settings(live, enabled=True)
+    live.env["LIVE_NM"] = nm_conf(nm_link("ccmni1", [dns.addr]))
+    zone.names["dns.quad9.net"] = {"a": ["192.0.2.64"]}
+    zone.names["dns.google"] = {"a": ["192.0.2.65"], "delay": 1.2}
+    r = live.run("resolve dns.quad9.net 4", "timers on_lookup_timeout", "resolve dns.google 4", "run 500",
+                 "resolve dns.quad9.net 4")
+    assert r[0] == "addrs 192.0.2.64"
+    assert r[1] == "timers -"
+    assert r[2] == "addrs 8.8.8.8,8.8.4.4"
+    assert r[4] == "addrs 192.0.2.64"
 
 
 def test_test_server(live, dns, zone):
@@ -729,13 +868,13 @@ def test_a_stream_ends_with_its_server(live, dns, tls):
     stall = FakeDot(Zone({}), tls[1], tls[2], mode="stall")
     try:
         encrypted(live, dns, [f"tls://dot.test:{dot.port}"], tls)
-        r = live.run(f"uq {query('a.test')}", "set :1.5 Servers ['9.9.9.9']",
+        r = live.run(f"uq {query('a.test')}", f"set :1.5 Servers ['{dns.addr}']",
                      # The server goes while its connection is being made: the late result is dropped
                      f"set :1.5 Servers ['tls://dot.test:{hang.port}']", f"ukeep 1 {query('a.test', 'AAAA')}",
-                     "run 500", "fire on_attempt_timeout", "urecv 1", "set :1.5 Servers ['9.9.9.9']", "run 300",
+                     "run 500", "fire on_attempt_timeout", "urecv 1", f"set :1.5 Servers ['{dns.addr}']", "run 300",
                      # An answer cut off after its length, the question timed out, then the server goes
                      f"set :1.5 Servers ['tls://dot.test:{stall.port}']", f"ukeep 2 {query('b.test')}",
-                     "run 500", "fire on_attempt_timeout", "urecv 2", "set :1.5 Servers ['9.9.9.9']",
+                     "run 500", "fire on_attempt_timeout", "urecv 2", f"set :1.5 Servers ['{dns.addr}']",
                      "run 300", f"call :1.5 TestServer ('tls://dot.test:{dot.port}',)", "await 10000")
         assert Msg(r[0]).addrs == ["192.0.2.31"]
         assert Msg(r[6]).rcode == 2

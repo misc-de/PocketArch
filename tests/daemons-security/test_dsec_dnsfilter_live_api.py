@@ -9,8 +9,8 @@ import time
 import pytest
 
 from conftest import PKG
-from dnsf_live_helpers import (FakeHttps, Msg, dns, file_mode, live, log_entries,  # noqa: F401
-                               nm_conf, nm_link, query, tls_files, unpack, write_lists,
+from dnsf_live_helpers import (FakeHttps, Msg, dns, file_mode, free_port, live,  # noqa: F401
+                               log_entries, nm_conf, nm_link, query, tls_files, unpack, write_lists,
                                write_settings, zone)
 
 ADMIN = ":1.5"
@@ -346,6 +346,17 @@ def test_a_list_is_downloaded_compiled_and_used(live, dns, lists, tls):
     assert unpack(r[3])[0]["error"] == "Retrying without cache"
     assert "If-None-Match" not in lists.requests[-1][2]
     assert "error" not in unpack(r[6])[0] and unpack(r[6])[0]["rules"] == 1
+
+
+def test_a_list_comes_through_the_own_servers_when_the_network_has_no_dns(live, dns, lists, tls):
+    lists.lists["ads.txt"] = b"||ads.test^\n"
+    write_settings(live, enabled=True, custom_servers=True, servers=[dns.addr])
+    list_env(live, dns, tls)
+    live.env["LIVE_NM"] = nm_conf(nm_link("ccmni1", [f"127.0.0.1:{free_port()}"]))
+    list_file(live, lists, [("ads.txt", True)])
+    r = live.run("call :1.5 UpdateLists -", "until lists-idle 20000", "get :1.5 Lists")
+    lst, = unpack(r[2])
+    assert "error" not in lst and lst["rules"] == 1
 
 
 @pytest.mark.parametrize("body,status,error", [

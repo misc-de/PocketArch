@@ -213,9 +213,16 @@ Under DNS Servers the user picks "From the Network" or "Your Servers":
 | `https://dns.example/dns-query` | DNS over HTTPS through libsoup (POST, `application/dns-message`) |
 
 Suggestions are Quad9, Cloudflare, Mullvad, DNS4EU, Digitalcourage and Google, each with DNS over
-TLS or HTTPS. "Test" asks a server for `example.com` and shows the time. The host names of
-encrypted servers and of list downloads are looked up through the network's servers by a resolver
-of the service's own, never through the filter, and those answers do not enter the cache.
+TLS or HTTPS. "Test" asks a server for `example.com` and shows the time.
+
+The host names of encrypted servers and of list downloads are looked up by a resolver of the
+service's own, never through the filter, and those answers do not enter the cache. It asks the
+user's servers first, then the network's: also when a server does not know the name, since an
+encrypted server at home or at work may be known to its network only. An encrypted server with a
+name is never asked for the name of an encrypted server, as it needs such a lookup itself; one
+written as an address (`tls://9.9.9.9`) is. For the suggested servers the service knows the
+addresses and uses them when no server has answered within a second, so they work on a network
+without a working DNS; the certificate has to match the name in any case.
 
 With own servers, some names still go to the network:
 

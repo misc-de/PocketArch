@@ -19,8 +19,9 @@
 // (filter.h); a block answers 0.0.0.0/:: (or NXDOMAIN/REFUSED). CNAMEs in answers are checked
 // too (trackers behind a CNAME of the site's own domain). Allowed names go to the network's DNS
 // servers (from NetworkManager, per interface, with its routing domains) or to servers the user
-// set: plain, DNS over TLS (tls://) or DNS over HTTPS (https://). Their host names are looked up
-// through the network's servers, never through ourselves.
+// set: plain, DNS over TLS (tls://) or DNS over HTTPS (https://). Their host names and those of the
+// list servers are looked up through the user's servers, then the network's, never through
+// ourselves (pick_upstreams()).
 //
 // With "AllowedOnly" the lists are out of use and the own rules are an allowlist: a name that no
 // own rule allows is blocked, except what the phone itself needs (system_allowed(),
@@ -78,6 +79,10 @@
 #define UDP_TIMEOUT_MS 1500
 #define STREAM_TIMEOUT_MS 3000
 #define DEADLINE_MS 8000
+/* An encrypted server whose addresses we know (known_servers) waits this long for a lookup */
+#define LOOKUP_TIMEOUT_MS 1000
+/* Own lookups under way that may use encrypted servers with a name (pick_upstreams()) */
+#define LOOKUPS_BY_NAME_MAX 64
 /* EDNS buffer size towards servers (the DNS flag day 2020 value) */
 #define UPSTREAM_UDP_SIZE 1232
 /* TTL of our block answers */
@@ -246,6 +251,7 @@ typedef struct {
 	char *host;	      /* TLS: server name and port */
 	guint16 port;
 	char *url;   /* HTTPS */
+	char *name;  /* TLS, HTTPS: the name to look up before we can ask it, NULL for an address */
 	char *iface; /* network servers are asked through their interface */
 	Stream *stream;
 	/* For ordering: consecutive failures and when the last one was */
@@ -1414,8 +1420,25 @@ static void upstream_unref(Upstream *u)
 	g_clear_object(&u->addr);
 	g_free(u->host);
 	g_free(u->url);
+	g_free(u->name);
 	g_free(u->iface);
 	g_free(u);
+}
+
+/* @host as the resolver asks for it: ASCII, lower case, no dot at the end; NULL for an address */
+static char *lookup_name(const char *host)
+{
+	g_autofree char *ascii = NULL;
+	char *name;
+	gsize n;
+
+	if (g_hostname_is_ip_address(host) || !(ascii = g_hostname_to_ascii(host)))
+		return NULL;
+	name = g_ascii_strdown(ascii, -1);
+	n = strlen(name);
+	if (n && name[n - 1] == '.')
+		name[n - 1] = '\0';
+	return name;
 }
 
 /* "9.9.9.9", "[2620:fe::fe]:53", "2620:fe::fe", "udp://…", "tls://dns.quad9.net[:853]",
@@ -1439,6 +1462,7 @@ static Upstream *upstream_parse(const char *spec, GError **error)
 		}
 		u->proto = PROTO_HTTPS;
 		u->url = g_strdup(s);
+		u->name = lookup_name(g_uri_get_host(uri));
 		return u;
 	}
 	if (g_str_has_prefix(s, "tls://")) {
@@ -1457,6 +1481,7 @@ static Upstream *upstream_parse(const char *spec, GError **error)
 		u->proto = PROTO_TLS;
 		u->host = g_strdup(g_network_address_get_hostname(na));
 		u->port = g_network_address_get_port(na);
+		u->name = lookup_name(u->host);
 		return u;
 	}
 	{
@@ -1652,6 +1677,28 @@ static int compare_health(gconstpointer a, gconstpointer b)
 	return bx - by;
 }
 
+/* Our own lookups under way */
+static guint lookups;
+
+/* The user's servers for a lookup of our own. An encrypted server with a name needs a lookup
+ * itself, so it is never asked for the name of such a server. The limit ends what this can't see:
+ * a DNS over HTTPS server that redirects to another name, which we would ask it for. */
+static void own_upstreams(const char *name, GPtrArray *out)
+{
+	gboolean by_name = lookups <= LOOKUPS_BY_NAME_MAX;
+
+	for (guint i = 0; by_name && i < self.custom->len; i++)
+		by_name = g_strcmp0(((Upstream *)g_ptr_array_index(self.custom, i))->name, name) != 0;
+	for (guint i = 0; i < self.custom->len; i++) {
+		Upstream *u = g_ptr_array_index(self.custom, i);
+
+		if (by_name || !u->name)
+			add_unique(out, u);
+	}
+}
+
+/* @internal: a name we need ourselves (encrypted server, list server). The user's servers come
+ * first there too, then the network's: either may be the only one that answers. */
 static GPtrArray *pick_upstreams(const char *name, gboolean internal)
 {
 	GPtrArray *out = g_ptr_array_new_with_free_func((GDestroyNotify)upstream_unref);
@@ -1661,8 +1708,11 @@ static GPtrArray *pick_upstreams(const char *name, gboolean internal)
 	 * DNS" is strict). The names still go through our block rules. */
 	gboolean portal = self.connectivity == 2 && !self.ignore_portal;
 
-	if (internal || !self.s.custom || !self.custom->len || portal ||
+	if (!self.s.custom || !self.custom->len || portal ||
 	    (self.s.local_via_network && (local_name(name) || network_domain(name)))) {
+		network_upstreams(name, out);
+	} else if (internal) {
+		own_upstreams(name, out);
 		network_upstreams(name, out);
 	} else {
 		for (guint i = 0; i < self.custom->len; i++)
@@ -3053,6 +3103,15 @@ static void request_finish_answer(Request *r, const guint8 *msg, gsize len, cons
 	}
 	if (r->cur)
 		r->cur->failures = 0;
+	/* A name of our own the user's server does not know: the network may (an encrypted server
+	 * at home or at work) */
+	if (a.rcode == DNS_RCODE_NXDOMAIN && r->kind == CLIENT_INTERNAL && r->next < r->ups->len) {
+		dns_answer_clear(&a);
+		attempt_end(r);
+		r->tcp_retry = FALSE;
+		request_next(r);
+		return;
+	}
 	if (!r->no_cache)
 		cache_put(&r->q, msg, len, &a);
 	dns_answer_clear(&a);
@@ -3711,19 +3770,80 @@ static void handle_query(Request *r, const guint8 *msg, gsize len)
 	request_start(r);
 }
 
-/* ---- Internal lookups: host names of encrypted servers ---- */
+/* ---- Internal lookups: host names of encrypted servers and list servers ---- */
+
+/* The servers Settings suggests (cc-plinius-dnsfilter.c), for when nobody answers for their
+ * names. A wrong address does no harm: the certificate has to be the name's. */
+static const struct {
+	const char *name;
+	const char *addresses[5];
+} known_servers[] = {
+	{"dns.quad9.net", {"9.9.9.9", "149.112.112.112", "2620:fe::fe", "2620:fe::9"}},
+	{"one.one.one.one", {"1.1.1.1", "1.0.0.1", "2606:4700:4700::1111", "2606:4700:4700::1001"}},
+	{"cloudflare-dns.com", {"104.16.248.249", "104.16.249.249", "2606:4700::6810:f8f9", "2606:4700::6810:f9f9"}},
+	{"dns.mullvad.net", {"194.242.2.2", "2a07:e340::2"}},
+	{"unfiltered.joindns4.eu",
+	 {"86.54.11.100", "86.54.11.200", "2a13:1001::86:54:11:100", "2a13:1001::86:54:11:200"}},
+	{"dns3.digitalcourage.de", {"5.9.164.112", "2a01:4f8:251:554::2"}},
+	{"dns.google", {"8.8.8.8", "8.8.4.4", "2001:4860:4860::8888", "2001:4860:4860::8844"}},
+};
 
 typedef struct {
-	GTask *task;
+	GTask *task; /* NULL once answered */
 	guint pending;
+	guint timer; /* only for known servers */
+	gboolean v4, v6;
+	const char *const *known;
 	GList *addresses;
 } Lookup;
+
+static const char *const *known_addresses(const char *name)
+{
+	for (guint i = 0; i < G_N_ELEMENTS(known_servers); i++)
+		if (!strcmp(name, known_servers[i].name))
+			return known_servers[i].addresses;
+	return NULL;
+}
+
+/* Answers with what the servers said, else with the addresses we know */
+static void lookup_answer(Lookup *lk)
+{
+	g_autoptr(GTask) task = g_steal_pointer(&lk->task);
+
+	if (lk->timer) {
+		g_source_remove(lk->timer);
+		lk->timer = 0;
+	}
+	if (!lk->addresses && lk->known) {
+		for (guint i = 0; lk->known[i]; i++) {
+			g_autoptr(GInetAddress) a = g_inet_address_new_from_string(lk->known[i]);
+
+			if (g_inet_address_get_family(a) == G_SOCKET_FAMILY_IPV6 ? lk->v6 : lk->v4)
+				lk->addresses = g_list_append(lk->addresses, g_object_ref(a));
+		}
+	}
+	if (lk->addresses)
+		g_task_return_pointer(task, g_steal_pointer(&lk->addresses), (GDestroyNotify)g_resolver_free_addresses);
+	else
+		g_task_return_new_error(task, G_RESOLVER_ERROR, G_RESOLVER_ERROR_NOT_FOUND, "No DNS server has an address for %s",
+					(const char *)g_task_get_task_data(task));
+}
+
+static gboolean on_lookup_timeout(gpointer user_data)
+{
+	Lookup *lk = user_data;
+
+	lk->timer = 0;
+	lookup_answer(lk);
+	return G_SOURCE_REMOVE;
+}
 
 static void on_lookup_answer(Request *r, const guint8 *answer, gsize len, gpointer data)
 {
 	Lookup *lk = data;
 
-	if (answer) {
+	lookups--;
+	if (answer && lk->task) {
 		g_autoptr(GPtrArray) addrs = dns_answer_addresses(answer, len);
 
 		for (guint i = 0; i < addrs->len; i++) {
@@ -3735,13 +3855,8 @@ static void on_lookup_answer(Request *r, const guint8 *answer, gsize len, gpoint
 	}
 	if (--lk->pending)
 		return;
-	if (lk->addresses)
-		g_task_return_pointer(lk->task, lk->addresses, (GDestroyNotify)g_resolver_free_addresses);
-	else
-		g_task_return_new_error(lk->task, G_RESOLVER_ERROR, G_RESOLVER_ERROR_NOT_FOUND,
-					"No address for %s from the network's DNS",
-					(const char *)g_task_get_task_data(lk->task));
-	g_object_unref(lk->task);
+	if (lk->task)
+		lookup_answer(lk);
 	g_free(lk);
 }
 
@@ -3751,10 +3866,11 @@ static void internal_lookup(const char *name, guint16 type, Lookup *lk)
 	g_autoptr(GByteArray) q = dns_build_simple_query(name, type, 0);
 	int rcode;
 
+	lookups++;
 	r->done = on_lookup_answer;
 	r->done_data = lk;
-	/* The network's plain answer for a server or list host must not reach the phone's apps
-	 * from the cache (they get the answer of the own encrypted servers) */
+	/* A plain answer for a server or list host must not reach the phone's apps from the cache
+	 * (they get the answer of the own encrypted servers) */
 	r->no_cache = TRUE;
 	if (!q || !dns_parse_query(q->data, q->len, &r->q, &rcode)) {
 		on_lookup_answer(r, NULL, 0, lk);
@@ -3764,7 +3880,7 @@ static void internal_lookup(const char *name, guint16 type, Lookup *lk)
 	request_start(r);
 }
 
-/* GResolver for the whole process (TLS servers, DoH, list downloads): the network's servers,
+/* GResolver for the whole process (TLS servers, DoH, list downloads): asks the servers directly,
  * never ourselves (that would ask the encrypted server for its own address) */
 typedef struct {
 	GResolver parent;
@@ -3779,8 +3895,7 @@ static void bootstrap_lookup_async(GResolver *resolver, const char *hostname, GR
 				   GCancellable *cancellable, GAsyncReadyCallback callback, gpointer user_data)
 {
 	Lookup *lk = g_new0(Lookup, 1);
-	g_autofree char *ascii = g_hostname_to_ascii(hostname);
-	g_autofree char *name = ascii ? g_ascii_strdown(ascii, -1) : NULL;
+	g_autofree char *name = lookup_name(hostname);
 	gboolean v4 = !(flags & G_RESOLVER_NAME_LOOKUP_FLAGS_IPV6_ONLY);
 	gboolean v6 = !(flags & G_RESOLVER_NAME_LOOKUP_FLAGS_IPV4_ONLY);
 
@@ -3793,6 +3908,12 @@ static void bootstrap_lookup_async(GResolver *resolver, const char *hostname, GR
 		return;
 	}
 	lk->pending = v4 + v6;
+	lk->v4 = v4;
+	lk->v6 = v6;
+	lk->known = known_addresses(name);
+	if (lk->known)
+		lk->timer = g_timeout_add(LOOKUP_TIMEOUT_MS, on_lookup_timeout, lk);
+	/* The last answer frees lk */
 	if (v4)
 		internal_lookup(name, DNS_TYPE_A, lk);
 	if (v6)
