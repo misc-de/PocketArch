@@ -68,13 +68,27 @@ function PermissionManager ()
   return pm
 end
 
+-- What PipeWire announces of a node to everybody (global_keys of impl-node.c). A constraint without a
+-- type, or with "pw-global", sees only these; type = "pw" sees all of the node's properties
+local NODE_GLOBALS = {}
+for _, k in ipairs { "object.id", "object.serial", "object.path", "module.id", "factory.id", "client.id",
+                     "client.api", "application.name", "device.id", "priority.session", "priority.driver",
+                     "node.name", "node.description", "node.nick", "node.session",
+                     "media.class", "media.type", "media.category", "media.role" } do
+  NODE_GLOBALS [k] = true
+end
+
 -- Objects: a table with .properties (and "bound-id" for devices)
 local function matches (obj, interest)
   for _, c in ipairs (interest) do
     if type (c) == "table" then
       local key, verb, value = c [1], c [2], c [3]
       local have
-      if c.type == "gobject" then have = obj [key] else have = obj.properties [key] end
+      if c.type == "gobject" then
+        have = obj [key]
+      elseif c.type == "pw" or not obj.is_node or NODE_GLOBALS [key] then
+        have = obj.properties [key]
+      end
       -- Properties are strings; WirePlumber compares a number with what the string holds
       if verb == "=" and tostring (have) ~= tostring (value) then return false end
       -- "c": one of the values listed
@@ -130,7 +144,7 @@ local properties_mt = { __index = {
 } }
 
 function Node (props)
-  local n = { properties = setmetatable (props or {}, properties_mt) }
+  local n = { properties = setmetatable (props or {}, properties_mt), is_node = true }
   return n
 end
 

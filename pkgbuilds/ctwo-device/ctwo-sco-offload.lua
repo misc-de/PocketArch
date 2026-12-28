@@ -13,15 +13,19 @@
 -- link back itself when the profile changes. A list of running nodes kept such a node, took the
 -- next call's hands-free for running already, and that call had no SCO link: silent both ways
 -- until the speaker button had switched the profile once more (2026-12-26).
+--
+-- The constraints on nodes say type = "pw": without it WirePlumber looks at a node's global
+-- properties only, and api.bluez5.profile is not among them. No node ever matched then,
+-- and a headset that rang had no link (measured 2026-12-28).
 log = Log.open_topic ("s-ctwo-sco-offload")
 
 local function device_runs (source, device_id)
   local nodes_om = source:call ("get-object-manager", "node")
   for n in nodes_om:iterate {
     type = "node",
-    Constraint { "device.id", "=", device_id },
-    Constraint { "api.bluez5.profile", "=", "headset-head-unit" },
-    Constraint { "media.class", "c", "Audio/Sink", "Audio/Source" },
+    Constraint { "device.id", "=", device_id, type = "pw" },
+    Constraint { "api.bluez5.profile", "=", "headset-head-unit", type = "pw" },
+    Constraint { "media.class", "c", "Audio/Sink", "Audio/Source", type = "pw" },
   } do
     if n ["state"] == "running" then
       return true
