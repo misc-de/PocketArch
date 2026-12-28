@@ -1342,8 +1342,17 @@ for a in "$@"; do
 done
 """
 PROPS = {"FAKE_PROPS_SYSTEM": r"ro.build.version.release=16\nro.build.version.security_patch=2026-11-01\n"
-                              r"ro.build.date.utc=1795881501\n",
+                              r"ro.build.date.utc=1795881501\n"
+                              r"ro.system.product.cpu.abilist=arm64-v8a,armeabi-v7a,armeabi\n"
+                              r"ro.system.product.cpu.abilist32=armeabi-v7a,armeabi\n",
          "FAKE_PROPS_PRODUCT": r"ro.lineage.version=23.2-20261128-UNOFFICIAL-waydroid_arm64\n"}
+
+
+# The build with 64-bit programs alone, ten minutes later
+PROPS_ONLY = dict(PROPS, FAKE_PROPS_SYSTEM=r"ro.build.version.release=16\nro.build.version.security_patch=2026-11-01\n"
+                                           r"ro.build.date.utc=1795882101\n"
+                                           r"ro.system.product.cpu.abilist=arm64-v8a\n"
+                                           r"ro.system.product.cpu.abilist32=\n")
 
 
 def android_images(repo, system=b"the system image", vendor=b"the vendor image"):
@@ -1407,6 +1416,8 @@ def test_publish_android_from_the_build_archive_replaces_the_old_image(repo):
      "no security update in the system image"),
     ({"FAKE_PROPS_SYSTEM": r"ro.build.version.release=16\nro.build.version.security_patch=2026-11-01\n"},
      "no build time in the system image"),
+    ({"FAKE_PROPS_SYSTEM": PROPS["FAKE_PROPS_SYSTEM"].replace("arm64-v8a,", "")},
+     "no arm64 image: its programs are for 'armeabi-v7a,armeabi'"),
 ])
 def test_publish_android_needs_the_versions_of_the_image(repo, change, error):
     published(repo, {"foo": "1-1"})
@@ -1423,6 +1434,45 @@ def test_publish_android_needs_beta_the_key_and_both_images(repo):
     fails(repo.run("publish-android.sh", str(images), **PROPS), "no vendor.img in")
     (repo.gnupg / "secret").unlink()
     fails(repo.run("publish-android.sh", str(images), **PROPS), "no signing key")
+
+
+def android_files(channel):
+    return sorted(f.name for f in (channel / "android").iterdir())
+
+
+def test_publish_android_keeps_the_64_bit_build_beside_the_other(repo):
+    published(repo, {"foo": "1-1"})
+    ok(repo.run("publish-android.sh", str(android_images(repo)), **PROPS))
+    first = json.loads((repo.beta / "android.json").read_text())
+    r = ok(repo.run("publish-android.sh", str(android_images(repo, b"system 64", b"vendor 64")), **PROPS_ONLY))
+    assert "64-bit programs alone" in r.stderr
+    both = json.loads((repo.beta / "android.json").read_text())
+    # What every phone read before is as it was; the new build is an entry of its own
+    only = both.pop("arm64_only")
+    assert both == first
+    assert only["version"] == "23.2-20261128.1608" and only["android"] == "16"
+    assert only["images"]["system"]["file"] == "android/system-arm64_only-23.2-20261128.1608.img.zst"
+    assert only["images"]["vendor"]["image_sha256"] == hashlib.sha256(b"vendor 64").hexdigest()
+    old = ["system-23.2-20261128.1558.img.zst", "vendor-23.2-20261128.1558.img.zst"]
+    new = ["system-arm64_only-23.2-20261128.1608.img.zst", "vendor-arm64_only-23.2-20261128.1608.img.zst"]
+    assert android_files(repo.beta) == sorted(old + new)
+    assert stamp_fields(repo.beta / "pocketarch.stamp")["android_sha256"] == sha256(repo.beta / "android.json")
+    # A newer build of the first kind leaves the 64-bit one alone, and only its own old files go
+    newer = dict(PROPS, FAKE_PROPS_SYSTEM=PROPS["FAKE_PROPS_SYSTEM"].replace("1795881501", "1795967901"))
+    ok(repo.run("publish-android.sh", str(android_images(repo, system=b"newer")), **newer))
+    assert json.loads((repo.beta / "android.json").read_text())["arm64_only"] == only
+    newest = [f.replace("20261128", "20261129") for f in old]
+    assert android_files(repo.beta) == sorted(newest + new)
+    # Both reach stable
+    ok(repo.run("release.sh"))
+    assert android_files(repo.stable) == sorted(newest + new)
+
+
+def test_publish_android_64_bit_build_needs_the_other_first(repo):
+    published(repo, {"foo": "1-1"})
+    fails(repo.run("publish-android.sh", str(android_images(repo)), **PROPS_ONLY),
+          "publish the one with 32-bit programs first")
+    assert not (repo.beta / "android.json").exists()
 
 
 def test_release_takes_the_android_image_over_to_stable(repo):

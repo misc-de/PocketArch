@@ -13,6 +13,11 @@ a server that keeps handing out an old, genuine stamp would hold the phone on an
 with known holes. check and available report it as "stale_stamp" (with "days"), and nothing is
 installed until the channel's stamp is current again.
 
+The images at the top of android.json run 32-bit programs too, and need a CPU that can: without
+AArch32 Android's own 32-bit self-test fails and shuts it down. A phone without it takes the
+entry "arm64_only" of the same android.json, a description of its own (version, dates, images)
+of a build with 64-bit programs alone; a channel without that entry has no image for it.
+
   check [--json]  as any user (Settings' Updates page, the update timer): whether the channel
                   has an image other than the one Waydroid has; prints JSON with --json
   available [--json]
@@ -42,6 +47,7 @@ error (a stale stamp too), 4 the update server did not hand out the description.
 """
 
 import configparser
+import ctypes
 import hashlib
 import json
 import os
@@ -73,6 +79,9 @@ RETRY_DELAY = 5
 # Room left over besides the images, so that Android's data and the system keep some
 SPARE = 512 * 1024 * 1024
 MAX_IMAGE = 8 * 1024 ** 3
+# The description of the 64-bit build inside android.json, and personality(2) of a 32-bit program
+ARM64_ONLY = "arm64_only"
+PER_LINUX32 = 0x0008
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 CHUNK = 1 << 20
 # Seconds between two progress lines of a download
@@ -170,6 +179,27 @@ def installed(images):
     return result
 
 
+def runs_32_bit():
+    """Whether the CPU runs 32-bit programs, asked of the kernel as waydroid init does
+    (tools/helpers/arch.py), so that both come to the same."""
+    personality = ctypes.CDLL(None, use_errno=True).personality
+    personality.restype = ctypes.c_int
+    personality.argtypes = [ctypes.c_ulong]
+    before = personality(PER_LINUX32)
+    if before == -1:
+        return False
+    personality(before)
+    return True
+
+
+def for_this_cpu(manifest):
+    """The description for this phone's CPU out of android.json; None if it has none."""
+    if runs_32_bit():
+        return manifest
+    entry = manifest.get(ARM64_ONLY)
+    return dict(entry, format=manifest.get("format")) if isinstance(entry, dict) else None
+
+
 def valid(manifest):
     """The description as published (tools/publish-android.sh), or None."""
     try:
@@ -213,7 +243,12 @@ def description(out, user_state=None):
         time.sleep(RETRY_DELAY)
     if verdict.get("result") != "ok":
         return verdict, None
-    return verdict, valid(read_json(out))
+    manifest = read_json(out)
+    ours = for_this_cpu(manifest)
+    if ours is None and valid(manifest):
+        # A channel with an image, but none this phone could run: the same as none
+        return dict(verdict, result="noandroid"), None
+    return verdict, valid(ours)
 
 
 def reported(verdict, manifest):
@@ -320,7 +355,7 @@ def channel_description():
     verdict, manifest = description(os.path.join(CACHE, "android.json"))
     result = verdict.get("result")
     if result in ("noandroid", "skip", "none"):
-        log("the update channel has no Android image")
+        log("the update channel has no Android image" + ("" if runs_32_bit() else " for a CPU without 32-bit programs"))
         return EXIT_NOTHING
     if result == STALE:
         days = stale_days(verdict)

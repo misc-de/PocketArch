@@ -60,8 +60,20 @@ without following symbolic links, so a link in the home leads it nowhere else.
 
 ## The image
 
-The image is LineageOS 23.2 for Waydroid on arm64, Android 16, built by the project. Its changes to
-LineageOS are made for a phone where Android runs in windows under Phosh:
+The image is LineageOS 23.2 for Waydroid on arm64, Android 16, built by the project. A channel can
+have two builds of it:
+
+| Build (LineageOS' product) | For | In `android.json` |
+|---|---|---|
+| with 32-bit programs too (`waydroid_arm64`) | CPUs that run them (Plinius) | at the top |
+| with 64-bit programs alone (`waydroid_arm64_only`) | CPUs without AArch32 (Edge 50 Ultra), where Android's 32-bit self-test would fail and shut the other build down | entry `arm64_only` |
+
+`plinius-android-image` asks the kernel whether the CPU runs 32-bit programs, as `waydroid init`
+does, and takes the build for it. A channel without that build has no image for the phone, and the
+Android page says so.
+
+The changes to LineageOS are the same in both, made for a phone where Android runs in windows
+under Phosh:
 
 | Part | Change |
 |---|---|
@@ -84,7 +96,8 @@ The image comes with the system updates, never from Android itself: Android's ro
 what the phone mounts.
 
 - `tools/publish-android.sh` writes `android/system-VERSION.img.zst`, `android/vendor-VERSION.img.zst`
-  and `android.json` (version, Android version, security update, build time, and per image the size
+  (for the 64-bit build `system-arm64_only-VERSION.img.zst` and so on) and `android.json` (per
+  build the version, Android version, security update, build time, and per image the size
   and SHA-256 of the file and of the unpacked image), then signs beta's stamp anew, which names
   `android.json` by its SHA-256 ([packaging.md](packaging.md#the-stamp)). `tools/release.sh` takes
   the image to stable with the packages.
@@ -163,11 +176,12 @@ cut there.
 
 | Part | How Android gets it |
 |---|---|
-| GPU | the vendor's AIDL graphics allocator through the phone's binder (`/dev/host_binder`, patch 0004), the vendor's mapper and Mali EGL from `/vendor_extra` |
+| GPU | the vendor's AIDL graphics allocator through the phone's binder (`/dev/host_binder`, patch 0004), the vendor's mapper and EGL (Mali, Adreno) from `/vendor_extra` |
 | Cameras | the vendor's AIDL camera provider through the same binder, declared in VINTF (`plinius-camera.xml`); Halium's `libcamera_metadata` where Halium's Android is newer than the image's. The provider takes a callback per client: Linux keeps its cameras, a camera is used by one side at a time |
 | Sensors, GPS, vibration, battery, NFC | the HAL bridges on `/dev/anbox-binder` ([hardware.md](hardware.md#android-apps)) |
 | Sound | PipeWire through a PulseAudio server of Android's own (`pocketarch-android-pulse`, a user service started by its socket), which loads no modules for its clients; the session's `pipewire-pulse` is not in the container |
 | Microphone | as sound; `plinius-appaccess` knows the clients of that server as Android's and leaves the microphone to Android, which asks per app. The server cannot tell Android's apps apart, so its socket is in a directory only Android's audio HAL enters. What the phone's own apps play it does not give to Android |
+| Video | decoded on the CPU by the image's FFmpeg decoders where the vendor's Codec2 store is a HIDL one (Plinius, Edge 50 Ultra): the container does not reach it |
 | Network | Waydroid's bridge `waydroid0` (below) |
 
 Before each start, `waydroid-plinius-setup`:
@@ -180,7 +194,14 @@ Before each start, `waydroid-plinius-setup`:
   two declarations of one instance leave Android without a device manifest;
 - sets the EGL properties of the vendor (`ro.vendor.arm.*`), places the mapper and the libraries
   the vendor's libraries need from Halium's VNDK APEX, and sends only the mapper to the host
-  (`hosthals.xml`);
+  (`hosthals.xml`). A vendor with a HIDL mapper 4.0 next to its AIDL allocator (Qualcomm) gets
+  that mapper into Android's `/vendor`, and the image's manifest loses its HIDL allocator, which
+  nobody would serve;
+- puts a codec list of its own into the overlay (`media_codecs_pocketarch.xml`, named by
+  `ro.media.xml_variant.codecs`) where the vendor's list would hide the image's decoders without
+  having any Android reaches;
+- gives Android's display the size between Phosh's bars, from the panel's mode and its scale in
+  `phoc.ini`;
 - gives `/dev/ashmem` and the system DMA heaps the modes of Android's `ueventd.rc`; it only adds
   permissions, never takes them. Waydroid's own `chmod 777` on every media, graphics and DMA heap
   node is off on Halium (patch 0001).
@@ -208,6 +229,7 @@ setting changes:
 | time zone | the phone's, as a manual zone (Android in Waydroid stays at GMT otherwise) |
 | set up | marked as done; LineageOS' setup wizard is hidden in the overlay, its question about usage statistics answered with no |
 | display size | once, on the first start: 432 dpi (9/10 of the phone's 480, the third of Android's five steps); a size chosen in Android stays |
+| Bluetooth | off: the controller is Linux's, and the simulated one of the image crashes on the Edge 50 Ultra |
 | time server | the phone's bridge address; Android's clock is the phone's anyway |
 | connection check | the phone's NetworkManager check server where it answers HTTP 204, else none |
 | keyboard | the layout of Phosh's first input source |

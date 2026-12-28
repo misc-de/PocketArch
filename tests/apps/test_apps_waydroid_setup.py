@@ -71,6 +71,9 @@ def setup(tmp_path, fake_bin, monkeypatch):
     # A whiteout (a 0:0 character device) needs root: a FIFO stands in, no regular file either
     monkeypatch.setattr(mod.os, "mknod", lambda path, mode, dev: os.mkfifo(path))
     monkeypatch.setattr(mod, "HALIUM_SYSTEM", str(tmp_path / "halium-system"))
+    # No panel and no phoc.ini unless a test writes them
+    monkeypatch.setattr(mod, "PANEL_MODES", str(tmp_path / "drm" / "card*-DSI-1" / "modes"))
+    monkeypatch.setattr(mod, "PHOC_INI", str(tmp_path / "phoc.ini"))
     # Device nodes as files in tmp, with udev's modes on the phone
     dev = tmp_path / "dev"
     (dev / "dma_heap").mkdir(parents=True)
@@ -293,8 +296,38 @@ def test_cfg_without_properties_section(setup):
     assert cfg["properties"]["persist.waydroid.height"] == "1012"
 
 
-def test_display_size_is_the_space_between_the_bars(setup):
-    assert (setup.DISPLAY_WIDTH, setup.DISPLAY_HEIGHT) == (476, 1012)
+def panel(setup, modes, ini):
+    d = setup.tmp / "drm" / "card0-DSI-1"
+    d.mkdir(parents=True)
+    (d / "modes").write_text(modes)
+    (setup.tmp / "phoc.ini").write_text(ini)
+
+
+@pytest.mark.parametrize("device, modes, size", [
+    ("plinius-device", "1080x2400\n", (476, 1012)),
+    ("ctwo-device", "1220x2712x120vid\n1220x2712x60vid\n", (508, 1083)),
+])
+def test_display_size_is_the_space_between_the_bars(setup, device, modes, size):
+    panel(setup, modes, (PKG / device / "phoc.ini").read_text())
+    write_cfg(setup)
+    setup.main()
+    props = read_cfg(setup)["properties"]
+    assert (props["persist.waydroid.width"], props["persist.waydroid.height"]) == tuple(map(str, size))
+
+
+@pytest.mark.parametrize("modes, ini", [
+    ("", "[output:DSI-1]\nscale = 2.4\n"), ("odd\n", "[output:DSI-1]\nscale = 2.4\n"),
+    ("1220x2712\n", ""), ("1220x2712\n", "[output:DSI-1]\nscale = auto\n"), ("1220x2712\n", "scale = 2\n"),
+    ("1220x2712\n", "[output:DSI-1]\nscale = 0\n"), ("1220x2712\n", "[output:DSI-1]\nscale = 100\n"),
+])
+def test_display_size_of_an_unreadable_panel_is_the_plinius_s(setup, modes, ini):
+    panel(setup, modes, ini)
+    assert setup.display_size() == (476, 1012)
+
+
+def test_display_size_without_a_panel(setup):
+    (setup.tmp / "phoc.ini").write_text("[output:DSI-1]\nscale = 2.4\n")
+    assert setup.display_size() == (476, 1012)
 
 
 def test_build_prop_without_the_key(setup, tmp_path):
@@ -855,6 +888,166 @@ def test_no_allocator_in_the_container_with_host_aidl(setup, monkeypatch):
     # The mapper's declaration is harmless before Android 14 and stays; memfd only from Android 14
     assert os.path.isfile(os.path.join(vendor, "etc", "vintf", "manifest", "plinius-mapper.mediatek.xml"))
     assert "sys.use_memfd" not in read_cfg(setup)["properties"]
+
+
+IMAGE_MANIFEST = """<manifest version="1.0" type="device">
+    <hal format="hidl">
+        <name>android.hardware.graphics.allocator</name>
+        <transport>hwbinder</transport>
+        <fqname>@2.0::IAllocator/default</fqname>
+        <fqname>@4.0::IAllocator/default</fqname>
+    </hal>
+    <hal format="hidl">
+        <name>android.hardware.graphics.mapper</name>
+        <transport arch="32+64">passthrough</transport>
+        <fqname>@4.0::IMapper/default</fqname>
+    </hal>
+</manifest>
+"""
+HIDL_MAPPER = "android.hardware.graphics.mapper@4.0-impl-qti-display.so"
+
+
+@pytest.fixture
+def adreno(setup, monkeypatch, fake_bin):
+    """A Qualcomm vendor of Android 14, as on the Edge 50 Ultra: an AIDL allocator under a name of its
+    own, a HIDL mapper 4.0, the EGL driver's name set by an init script as Halium starts, and an
+    image that passes the allocator through from the host."""
+    v = setup.tmp / "vendor"
+    (v / "bin" / "hw").mkdir(parents=True)
+    (v / "bin" / "hw" / "vendor.qti.hardware.display.allocator-service").write_text("")
+    (v / "build.prop").write_text("ro.vndk.version=34\nro.board.platform=pineapple\n")
+    elf(v / "lib64" / "hw" / HIDL_MAPPER, ["libgralloccore.so", "libhidlbase.so"])
+    elf(v / "lib64" / "hw" / "vulkan.adreno.so", ["libgsl.so", "libonlyvulkan.so"])
+    elf(v / "lib64" / "hw" / "vulkan.pastel.so", ["libonlypastel.so"])
+    elf(v / "lib64" / "egl" / "libEGL_adreno.so", ["libgsl.so", "libc.so"])
+    elf(v / "lib64" / "libgsl.so", ["libc.so"])
+    elf(v / "lib64" / "libgralloccore.so", ["libc.so"])
+    elf(setup.tmp / "proc" / "251" / "apex" / "vndk.v34" / "lib64" / "libonlyvulkan.so", ["libc.so"])
+    (v / "etc" / "vintf" / "manifest").mkdir(parents=True)
+    (v / "etc" / "vintf" / "manifest" / "vendor.qti.hardware.display.allocator-service.xml").write_text(
+        ALLOCATOR_MANIFEST)
+    tree = setup.tmp / "image-vendor"
+    (tree / "etc" / "vintf").mkdir(parents=True)
+    (tree / "etc" / "vintf" / "manifest.xml").write_text(IMAGE_MANIFEST)
+    (setup.images / "vendor.img").write_text("image")
+    monkeypatch.setenv("FAKE_VENDOR_TREE", str(tree))
+    monkeypatch.setenv("FAKE_VENDOR_LIBS", "libhidlbase.so")
+    monkeypatch.setenv("FAKE_SYSTEM_LIBS", "libc.so")
+    monkeypatch.setenv("FAKE_SDK", "36")
+    monkeypatch.setenv("FAKE_HOST_AIDL", "1")
+    fake_bin.stub("getprop", '[ "$1" = ro.hardware.egl ] && echo "$FAKE_EGL"\n')
+    monkeypatch.setenv("FAKE_EGL", "adreno")
+    write_cfg(setup, {"persist.waydroid.width": "508", "ro.hardware.gralloc": "gbm", "ro.hardware.egl": "mesa",
+                      "gralloc.gbm.device": "/dev/dri/renderD128"})
+    return v
+
+
+def test_graphics_with_a_hidl_mapper(setup, adreno, capsys):
+    assert setup.main() == 0
+    props = read_cfg(setup)["properties"]
+    assert props["ro.hardware.gralloc"] == "android" and props["ro.hardware.egl"] == "adreno"
+    assert "gralloc.gbm.device" not in props
+    vendor = os.path.join(setup.OVERLAY, "vendor")
+    # Where libhidlbase looks for a passthrough HAL
+    assert os.readlink(os.path.join(vendor, "lib64", "hw", HIDL_MAPPER)) == "/vendor_extra/lib64/hw/" + HIDL_MAPPER
+    # The Vulkan driver's libraries as well, not those of the drivers beside it
+    assert overlay_libs(setup) == ["libonlyvulkan.so"]
+    assert "nowhere" not in capsys.readouterr().out
+    # Nobody serves a HIDL allocator: with it declared, everything with graphics waits for ever
+    hals = [h.findtext("name") for h in ET.parse(os.path.join(vendor, "etc", "vintf", "manifest.xml")).getroot()]
+    assert hals == ["android.hardware.graphics.mapper"]
+    # The allocator is the host's
+    assert not os.path.lexists(os.path.join(vendor, "bin", "hw"))
+    assert open(os.path.join(setup.OVERLAY, "system", "etc", "hosthals.xml")).read() == setup.HOSTHALS_MAPPER
+
+
+def test_a_hidl_mapper_a_second_time_and_gone(setup, adreno, fake_bin):
+    setup.main()
+    (fake_bin.path / "waydroid.log").unlink()
+    before = overlay_state(setup)
+    setup.main()
+    assert overlay_state(setup) == before and fake_bin.calls("waydroid") == []
+    os.unlink(adreno / "lib64" / "hw" / HIDL_MAPPER)
+    setup.main()
+    vendor = os.path.join(setup.OVERLAY, "vendor")
+    assert not os.path.lexists(os.path.join(vendor, "etc", "vintf", "manifest.xml"))
+    assert not os.path.lexists(os.path.join(vendor, "lib64", "hw", HIDL_MAPPER))
+
+
+def test_the_egl_driver_of_the_last_start_stays_while_halium_does_not_say(setup, adreno, monkeypatch, fake_bin):
+    setup.main()
+    monkeypatch.setenv("FAKE_EGL", "")
+    setup.main()
+    assert read_cfg(setup)["properties"]["ro.hardware.egl"] == "adreno"
+    os.unlink(fake_bin.path / "getprop")
+    assert setup.host_prop("ro.hardware.egl") == ""
+
+
+def codec_lists(setup, adreno):
+    (adreno / "etc" / "media_codecs.xml").write_text("<MediaCodecs/>")
+    etc = setup.tmp / "image-vendor" / "etc"
+    (etc / "media_codecs_ffmpeg_c2.xml").write_text("<MediaCodecs/>")
+    return etc
+
+
+def codecs_of(setup):
+    """The files the codec list of our own includes, None without one, and the property naming it."""
+    path = os.path.join(setup.OVERLAY, "vendor", "etc", "media_codecs_pocketarch.xml")
+    names = [i.get("href") for i in ET.parse(path).getroot().iter("Include")] if os.path.exists(path) else None
+    return names, read_cfg(setup)["properties"].get("ro.media.xml_variant.codecs")
+
+
+def test_the_image_s_decoders_where_the_vendor_s_are_out_of_reach(setup, adreno):
+    """Android looks for media_codecs<variant>.xml in /vendor_extra/etc before /vendor/etc."""
+    codec_lists(setup, adreno)
+    # Qualcomm's store is a HIDL one, which Android does not get from the host
+    (adreno / "etc" / "vintf" / "manifest" / "c2.xml").write_text(
+        "<manifest><hal format='hidl'><name>android.hardware.media.c2</name>"
+        "<fqname>@1.0::IComponentStore/default</fqname></hal></manifest>")
+    setup.main()
+    assert codecs_of(setup) == (["media_codecs_ffmpeg_c2.xml"], "_pocketarch")
+    # The vendor's store in reach after an update: its own list again
+    (adreno / "etc" / "vintf" / "manifest" / "c2.xml").write_text(
+        "<manifest><hal format='aidl'><name>android.hardware.media.c2</name>"
+        "<fqname>IComponentStore/default</fqname></hal></manifest>")
+    setup.main()
+    assert codecs_of(setup) == (None, None)
+
+
+@pytest.mark.parametrize("without", ["vendor", "image"])
+def test_no_codec_list_of_our_own_without_need(setup, adreno, without):
+    etc = codec_lists(setup, adreno)
+    ((adreno / "etc" / "media_codecs.xml") if without == "vendor" else (etc / "media_codecs_ffmpeg_c2.xml")).unlink()
+    setup.main()
+    assert codecs_of(setup) == (None, None)
+
+
+def test_a_codec_variant_set_by_hand_stays(setup, adreno):
+    write_cfg(setup, {"persist.waydroid.width": "508", "ro.media.xml_variant.codecs": "_mine"})
+    setup.main()
+    assert codecs_of(setup) == (None, "_mine")
+
+
+@pytest.mark.parametrize("without", ["host-aidl", "allocator"])
+def test_no_hidl_mapper_without_its_allocator(setup, adreno, monkeypatch, without):
+    if without == "host-aidl":
+        monkeypatch.setenv("FAKE_HOST_AIDL", "")
+    else:
+        shutil.rmtree(adreno / "etc" / "vintf")
+    setup.main()
+    assert read_cfg(setup)["properties"]["ro.hardware.egl"] == "mesa"
+    assert open(setup.GRAPHICS_STATE).read() == ""
+
+
+@pytest.mark.parametrize("manifest", [None, "<manifest", "<manifest><hal format='hidl'><name>x</name></hal></manifest>"])
+def test_an_image_that_promises_no_hidl_allocator_keeps_its_manifest(setup, adreno, manifest):
+    path = setup.tmp / "image-vendor" / "etc" / "vintf" / "manifest.xml"
+    path.unlink()
+    if manifest:
+        path.write_text(manifest)
+    setup.main()
+    assert not os.path.lexists(os.path.join(setup.OVERLAY, "vendor", "etc", "vintf", "manifest.xml"))
+    assert read_cfg(setup)["properties"]["ro.hardware.egl"] == "adreno"
 
 
 def test_vendor_allocator_without_one(setup):

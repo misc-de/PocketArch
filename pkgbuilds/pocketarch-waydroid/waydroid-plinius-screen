@@ -26,6 +26,8 @@ set where they differ):
               default, the fourth, which shows everything larger than the phone's own apps; a
               size chosen in Android before or after stays. The font size needs nothing:
               Android's default is the second step of its own.
+  Bluetooth:  off. The phone's controller belongs to Linux; Android has only a simulated one,
+              which crashes on the Edge 50 Ultra, and Android's Bluetooth with it, again and again.
   time:       Android asks the phone (the bridge's address) for the time, not time.android.com.
               It can neither set the clock (waydroid-plinius-setup drops the capability) nor
               reach a time server on the phone, so its question goes nowhere: Android's clock is
@@ -394,6 +396,7 @@ def apply_settings():
                   "echo \"density=$(settings get secure display_density_forced)\"; "
                   "echo \"lcd=$(getprop ro.sf.lcd_density)\"; "
                   "echo \"ntp=$(settings get global ntp_server)\"; "
+                  "echo \"bluetooth=$(settings get global bluetooth_on)\"; "
                   "echo \"built=$(getprop ro.build.date.utc)\"; "
                   + "".join("echo \"%s=$(settings get %s %s)\"; " % (k, table, k) for table, k in SET_UP)
                   + "".join("echo \"%s=$(settings get global %s)\"; " % (k, k)
@@ -426,6 +429,11 @@ def apply_settings():
     if address and values.get("ntp") != address:
         script.append("settings put global ntp_server " + address)
         changes.append("time from the phone")
+    if values.get("bluetooth", "0") not in ("0",) + unset:
+        # The setting first: with it on, Android starts a crashed Bluetooth again
+        script.append("settings put global bluetooth_on 0")
+        script.append("cmd bluetooth_manager disable")
+        changes.append("no Bluetooth of its own")
     mode, urls = connection_check()
     check = []
     # Unset is Android's default, 1

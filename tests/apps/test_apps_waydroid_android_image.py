@@ -70,6 +70,10 @@ class World:
         monkeypatch.delenv("XDG_CACHE_HOME", raising=False)
         monkeypatch.delenv("XDG_STATE_HOME", raising=False)
         self.root(False)
+        # The CPU the tests run on need not be the phone's: it runs 32-bit programs, unless a test
+        # says otherwise
+        self.asked_cpu = mod.runs_32_bit
+        self.cpu_32_bit(True)
         self.files = {}
         self.calls = []
 
@@ -86,6 +90,19 @@ class World:
 
     def root(self, yes):
         self.monkeypatch.setattr(self.mod.os, "geteuid", lambda: 0 if yes else 1000)
+
+    def cpu_32_bit(self, yes):
+        self.monkeypatch.setattr(self.mod, "runs_32_bit", lambda: yes)
+
+    def publish_arm64_only(self):
+        """The 64-bit build beside the published one in android.json, as publish-android.sh adds it."""
+        both = self.publish()
+        only = self.publish(system=b"system 64", vendor=b"vendor 64", version="arm64_only-23.2-20261207.1100")
+        del only["format"]
+        only["version"] = "23.2-20261207.1100"
+        both["arm64_only"] = only
+        self.monkeypatch.setenv("FAKE_ANDROID", json.dumps(both))
+        return both
 
     def publish(self, system=b"new system", vendor=b"new vendor", verdict="ok", version="23.2-20261206.1000",
                 broken=None):
@@ -566,3 +583,73 @@ def test_install_needs_the_space(world, capsys, monkeypatch):
     monkeypatch.setattr(world.mod.shutil, "disk_usage", lambda p: shutil._ntuple_diskusage(10, 10, 10))
     assert world.run("install") == 1 and "not enough space" in capsys.readouterr().err
     assert world.calls == []
+
+
+# --- a CPU without 32-bit programs -------------------------------------------------------------------
+
+@pytest.mark.parametrize("bits32, system, version", [(True, b"new system", "23.2-20261206.1000"),
+                                                     (False, b"system 64", "23.2-20261207.1100")])
+def test_each_cpu_gets_the_image_it_runs(world, capsys, bits32, system, version):
+    unset(world)
+    world.root(True)
+    world.publish_arm64_only()
+    world.cpu_32_bit(bits32)
+    rc, result = available(world, capsys)
+    assert rc == 0 and result["available"]["version"] == version
+    assert world.run("install") == 0
+    assert (world.preinstalled / "system.img").read_bytes() == system
+    assert world.state()["installed"]["version"] == version
+
+
+def test_update_of_the_64_bit_image(world, capsys):
+    world.publish_arm64_only()
+    world.cpu_32_bit(False)
+    rc, result = check(world, capsys)
+    assert rc == 0 and result["update"] and result["available"]["version"] == "23.2-20261207.1100"
+    world.root(True)
+    assert world.run("upgrade") == 0
+    assert (world.images / "vendor.img").read_bytes() == b"vendor 64"
+    assert world.run("upgrade") == 6
+
+
+def test_no_image_for_a_cpu_without_32_bit_programs(world, capsys):
+    """An image with 32-bit parts would be set up there and shut itself down at every start."""
+    unset(world)
+    world.root(True)
+    world.publish()
+    world.cpu_32_bit(False)
+    rc, result = available(world, capsys)
+    assert rc == 6 and result == {"result": "noandroid", "available": None}
+    assert world.run("install") == 6
+    assert "no Android image for a CPU without 32-bit programs" in capsys.readouterr().err
+    assert world.calls == [] and not world.preinstalled.exists()
+
+
+@pytest.mark.parametrize("change", [lambda m: m.update(arm64_only="x"), lambda m: m["arm64_only"].pop("images"),
+                                    lambda m: m["arm64_only"].update(version="../x")])
+def test_an_odd_64_bit_entry_is_not_taken(world, capsys, change):
+    both = world.publish_arm64_only()
+    change(both)
+    world.monkeypatch.setenv("FAKE_ANDROID", json.dumps(both))
+    world.cpu_32_bit(False)
+    rc, result = available(world, capsys)
+    assert rc != 0 and result["available"] is None
+    # The other phones' image is not touched by it
+    world.cpu_32_bit(True)
+    assert available(world, capsys)[0] == 0
+
+
+@pytest.mark.parametrize("answers, runs", [([-1], False), ([0, 8], True)])
+def test_the_kernel_says_whether_32_bit_programs_run(world, monkeypatch, answers, runs):
+    asked = []
+
+    class Libc:
+        def __init__(self, name, use_errno=False):
+            def personality(persona):
+                asked.append(persona)
+                return answers[len(asked) - 1]
+            self.personality = personality
+    monkeypatch.setattr(world.mod.ctypes, "CDLL", Libc)
+    assert world.asked_cpu() is runs
+    # What was set for the question is set back
+    assert asked == ([8, 0] if runs else [8])

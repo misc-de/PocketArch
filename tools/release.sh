@@ -84,8 +84,11 @@ done
 android=()
 if [[ -f $src/android.json ]]; then
 	mapfile -t android < <(python3 -I -c 'import json, sys
-for image in json.load(open(sys.argv[1]))["images"].values():
-    print(image["file"])' "$src/android.json")
+manifest = json.load(open(sys.argv[1]))
+# The build for phones without 32-bit programs is an entry of its own
+for build in (manifest, manifest.get("arm64_only", {"images": {}})):
+    for image in build["images"].values():
+        print(image["file"])' "$src/android.json")
 	for f in "${android[@]}"; do
 		[[ $f == android/* && $f != *..* ]] || die "android.json in beta names $f"
 		[[ $src/$f -ef $out/$f ]] && continue

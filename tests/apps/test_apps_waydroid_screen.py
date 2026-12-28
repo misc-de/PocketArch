@@ -32,6 +32,7 @@ if [ "$1" = shell ]; then
 		printf 'size=%s\ndensity=%s\nlcd=%s\n' "${FAKE_SIZE-1}" "${FAKE_DENSITY-null}" "${FAKE_LCD-480}"
 		printf 'built=%s\ndevice_provisioned=%s\nuser_setup_complete=%s\n' "${FAKE_BUILT-1797289323}" \
 			"${FAKE_PROVISIONED-1}" "${FAKE_SETUP_COMPLETE-1}"
+		printf 'bluetooth=%s\n' "${FAKE_BLUETOOTH-0}"
 		printf 'ntp=%s\ncaptive_portal_mode=%s\n' "${FAKE_NTP-192.168.240.1}" "${FAKE_CP_MODE-0}"
 		printf 'captive_portal_http_url=%s\ncaptive_portal_https_url=%s\n' "${FAKE_CP_HTTP-null}" \
 			"${FAKE_CP_HTTPS-null}"
@@ -312,6 +313,18 @@ def test_android_is_set_up_without_its_wizard(screen, fake_bin, monkeypatch, cap
     query = next(c[-1] for c in fake_bin.calls("waydroid") if "persist.sys.timezone" in c[-1])
     assert "settings get global device_provisioned" in query
     assert "settings get secure user_setup_complete" in query
+
+
+@pytest.mark.parametrize("state, off", [("1", True), ("2", True), ("0", False), ("null", False)])
+def test_android_s_simulated_bluetooth_is_off(screen, fake_bin, monkeypatch, capsys, state, off):
+    monkeypatch.setenv("FAKE_ICONS", "rotate")
+    monkeypatch.setenv("FAKE_ZONE", "Europe/Berlin")
+    monkeypatch.setenv("FAKE_BLUETOOTH", state)
+    assert screen.apply_settings() == ""
+    assert scripts(fake_bin) == (["settings put global bluetooth_on 0; cmd bluetooth_manager disable"] if off else [])
+    assert ("no Bluetooth of its own" in capsys.readouterr().out) == off
+    query = next(c[-1] for c in fake_bin.calls("waydroid") if "persist.sys.timezone" in c[-1])
+    assert "settings get global bluetooth_on" in query
 
 
 @pytest.mark.parametrize("note, built, stays", [

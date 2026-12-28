@@ -38,9 +38,17 @@ HAL bridges):
    as a service in the container instead; Android 14 and later also need the stable-C mapper
    declared in VINTF, the GPU's capabilities (/vendor/etc/gralloc) and shared memory as memfd
    (they look for ashmem at /dev/ashmem<boot id>, which the container lacks). A vendor without a 32-bit EGL driver gets no graphics
-   preloading in the zygotes (the 32-bit one aborted on it). hosthals.xml sends only the mapper to
+   preloading in the zygotes (the 32-bit one aborted on it).
+   Qualcomm's Android 14 vendor (Edge 50 Ultra) has the AIDL allocator with a HIDL mapper 4.0
+   (gralloc 4): Android takes that mapper where the allocator is of version 1, and finds it in its
+   /vendor. Its own manifest must not promise the HIDL allocator then, which nobody serves: every
+   process with graphics waited for it forever. hosthals.xml sends only the mapper to
    the host: the image's list sent media.c2 there too, which the host does not have, and the
    codecs of Android waited for it forever.
+   The codecs: Android reads the vendor's list (/vendor_extra/etc/media_codecs.xml) before the
+   image's, and with the vendor's allocator Waydroid leaves AOSP's own video decoders out. Where
+   the vendor's codecs are not in reach (no AIDL Codec2 store on the host), Android had no video
+   decoder at all: a list under a name of its own then names the image's FFmpeg decoders.
 6. The vendor's cameras: a VINTF entry for each AIDL camera provider of the vendor (Android finds
    AIDL providers only by their declaration; the image passes the provider itself through from
    the host's binder), and, with a newer Android on Halium than in the image, Halium's
@@ -248,7 +256,12 @@ MS_REC = 0x4000
 MNT_DETACH = 0x2
 UMOUNT_NOFOLLOW = 0x8
 DISPLAY_WIDTH = 476
-DISPLAY_HEIGHT = 1059 - 32 - 15
+BARS_HEIGHT = 32 + 15
+DISPLAY_HEIGHT = 1059 - BARS_HEIGHT
+# Another phone's size comes from its panel's mode and its scale in phoc.ini
+PANEL = "DSI-1"
+PANEL_MODES = "/sys/class/drm/card*-%s/modes" % PANEL
+PHOC_INI = "/etc/phosh/phoc.ini"
 
 
 def protocols(api):
@@ -491,6 +504,23 @@ def properties(cfg):
     return cfg["properties"]
 
 
+def display_size():
+    """The logical pixels between Phosh's bars on the phone's own screen in portrait: the panel's
+    mode by its scale in phoc.ini; the Plinius's where one of them cannot be read."""
+    ini = configparser.ConfigParser(interpolation=None, strict=False)
+    try:
+        ini.read(PHOC_INI)
+        scale = ini.getfloat("output:" + PANEL, "scale")
+        with open(sorted(glob.glob(PANEL_MODES))[0]) as f:
+            mode = re.match(r"(\d+)x(\d+)", f.readline())
+        width, height = (int(int(side) / scale) for side in mode.groups())
+    except (configparser.Error, OSError, ValueError, IndexError, AttributeError, ArithmeticError):
+        return DISPLAY_WIDTH, DISPLAY_HEIGHT
+    if width <= 0 or height <= BARS_HEIGHT:
+        return DISPLAY_WIDTH, DISPLAY_HEIGHT
+    return width, height - BARS_HEIGHT
+
+
 def setup_display(cfg):
     """Each app in a window of its own and the display size into the properties; True if they
     changed."""
@@ -501,9 +531,10 @@ def setup_display(cfg):
         changed = True
     if "persist.waydroid.width" in props or "persist.waydroid.height" in props:
         return changed
-    props["persist.waydroid.width"] = str(DISPLAY_WIDTH)
-    props["persist.waydroid.height"] = str(DISPLAY_HEIGHT)
-    print("Android's display: %d x %d logical pixels" % (DISPLAY_WIDTH, DISPLAY_HEIGHT))
+    width, height = display_size()
+    props["persist.waydroid.width"] = str(width)
+    props["persist.waydroid.height"] = str(height)
+    print("Android's display: %d x %d logical pixels" % (width, height))
     return True
 
 
@@ -669,6 +700,45 @@ service vendor.plinius-allocator /vendor/bin/hw/%s
 """
 
 
+def host_prop(name):
+    """A property of Halium's running Android; "" if there is none (yet)."""
+    try:
+        r = subprocess.run(["getprop", name], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return r.stdout.strip()
+
+
+HIDL_MAPPER = "android.hardware.graphics.mapper@4.0-impl"
+
+
+def hidl_graphics_libs(cfg):
+    """The HIDL mapper 4.0 and the EGL libraries of a vendor that has an AIDL allocator with it;
+    [] without one of them, or with an image that does not pass that allocator through from the
+    host (the vendor's own service is not run in the container then: untested)."""
+    declared = vendor_manifests(lambda p: ("android.hardware.graphics.allocator", "IAllocator/default") in aidl_hals(p))
+    mappers = sorted(glob.glob(os.path.join(VENDOR, "lib64", "hw", HIDL_MAPPER + "*.so")))
+    egl = sorted(glob.glob(os.path.join(VENDOR, "lib64", "egl", "**", "*.so"), recursive=True))
+    if not (declared and mappers and egl and host_aidl(cfg)):
+        return [], []
+    return mappers, egl
+
+
+def manifest_without_hidl_allocator(cfg):
+    """The vendor image's VINTF manifest without the HIDL allocators; None if it names none."""
+    import xml.etree.ElementTree as ET
+    with mounted(image_path(cfg, "vendor.img")) as mnt:
+        try:
+            root = ET.parse(os.path.join(mnt or "", "etc", "vintf", "manifest.xml")).getroot()
+        except (OSError, ET.ParseError):
+            return None
+    hals = [hal for hal in root.findall("hal")
+            if hal.get("format") == "hidl" and hal.findtext("name") == "android.hardware.graphics.allocator"]
+    for hal in hals:
+        root.remove(hal)
+    return ET.tostring(root, encoding="unicode") + "\n" if hals else None
+
+
 def graphics_libs():
     """The vendor's graphics libraries: EGL driver, mapper and their libraries; [] without an
     AIDL allocator, a stable-C mapper or an EGL driver."""
@@ -704,14 +774,20 @@ def setup_graphics(cfg, api=0):
     except OSError:
         before = set()
     mappers, egl = graphics_libs()
+    hidl = not mappers
+    if hidl:
+        mappers, egl = hidl_graphics_libs(cfg)
     placed = set()
     hosthals = HOSTHALS_NONE
     changed = False
     if mappers:
         vprops = vendor_props()
         vndk_dir = vndk_lib64(vprops.get("ro.vndk.version", ""))
-        allocator = None if host_aidl(cfg) else vendor_allocator()
+        # hidl_graphics_libs() took only an image that passes the allocator through
+        allocator = None if hidl or host_aidl(cfg) else vendor_allocator()
         roots = mappers + egl + ([os.path.realpath(allocator)] if allocator else [])
+        if hidl:
+            roots += sorted(glob.glob(os.path.join(VENDOR, "lib64", "hw", "vulkan.%s.so" % egl_name(vprops))))
         found, unknown = missing_libraries(cfg, roots, vndk_dir)
         for name, source in sorted(found.items()):
             rel = os.path.join("vendor", "lib64", name)
@@ -719,7 +795,7 @@ def setup_graphics(cfg, api=0):
             placed.add(rel)
         if unknown:
             print("Libraries of the vendor's graphics found nowhere: %s" % " ".join(unknown))
-        # The stable-C mapper and the driver's platform file, where the vendor's libraries look
+        # The mapper and the driver's platform file, where Android and the vendor's libraries look
         for mapper in mappers:
             rel = os.path.join("vendor", "lib64", "hw", os.path.basename(mapper))
             place(os.path.join(OVERLAY, rel), target=os.path.join("/vendor_extra", "lib64", "hw", os.path.basename(mapper)))
@@ -738,6 +814,16 @@ def setup_graphics(cfg, api=0):
             rel = os.path.join("vendor", "etc", "vintf", "manifest", "plinius-" + os.path.basename(path))
             place(os.path.join(OVERLAY, rel), source=path)
             placed.add(rel)
+        manifest = manifest_without_hidl_allocator(cfg) if hidl else None
+        if manifest:
+            rel = os.path.join("vendor", "etc", "vintf", "manifest.xml")
+            write_if_changed(os.path.join(OVERLAY, rel), manifest)
+            placed.add(rel)
+        codecs = needs_codec_list(cfg)
+        if codecs:
+            rel = os.path.join("vendor", "etc", "media_codecs%s.xml" % CODEC_SUFFIX)
+            write_if_changed(os.path.join(OVERLAY, rel), CODEC_LIST)
+            placed.add(rel)
         # Without the host's allocator passed through, the vendor's runs in the container
         if allocator:
             name = os.path.basename(allocator)
@@ -754,7 +840,7 @@ def setup_graphics(cfg, api=0):
                 place(os.path.join(OVERLAY, rel), source=path)
                 placed.add(rel)
         hosthals = HOSTHALS_MAPPER
-        changed = graphics_cfg(cfg, vprops, api)
+        changed = graphics_cfg(cfg, vprops, api, codecs)
     for rel in before - placed:
         path = os.path.join(OVERLAY, rel)
         if os.path.lexists(path):
@@ -764,7 +850,38 @@ def setup_graphics(cfg, api=0):
     return changed
 
 
-def graphics_cfg(cfg, vprops, api=0):
+CODEC_STORE = ("android.hardware.media.c2", "IComponentStore/default")
+CODEC_VARIANT = "ro.media.xml_variant.codecs"
+CODEC_SUFFIX = "_pocketarch"
+IMAGE_CODECS = "media_codecs_ffmpeg_c2.xml"
+CODEC_LIST = """<?xml version="1.0" encoding="utf-8" ?>
+<!-- Written by waydroid-plinius-setup: the image's decoders, whose own list Android does not read
+     where the vendor has one -->
+<MediaCodecs>
+    <Include href="%s" />
+</MediaCodecs>
+""" % IMAGE_CODECS
+
+
+def needs_codec_list(cfg):
+    """Whether the vendor's codec list hides the image's decoders without having any of its own
+    that Android reaches: its Codec2 store is not an AIDL one, which alone comes from the host."""
+    if not os.path.isfile(os.path.join(VENDOR, "etc", "media_codecs.xml")):
+        return False
+    if vendor_manifests(lambda p: any(name == CODEC_STORE[0] and instance.startswith(CODEC_STORE[1])
+                                      for name, instance in aidl_hals(p))):
+        return False
+    with mounted(image_path(cfg, "vendor.img")) as mnt:
+        return mnt is not None and os.path.isfile(os.path.join(mnt, "etc", IMAGE_CODECS))
+
+
+def egl_name(vprops):
+    """The vendor's EGL driver (ro.hardware.egl): from its build properties, or, where an init
+    script of the vendor sets it as Halium starts (Qualcomm), from there; "" if neither has it."""
+    return vprops.get("ro.hardware.egl") or host_prop("ro.hardware.egl")
+
+
+def graphics_cfg(cfg, vprops, api=0, codecs=False):
     """waydroid.cfg for the vendor's GPU stack; True if it changed."""
     before = {s: dict(cfg[s]) for s in cfg.sections()}
     waydroid = cfg["waydroid"]
@@ -773,11 +890,13 @@ def graphics_cfg(cfg, vprops, api=0):
     props = properties(cfg)
     props.pop("gralloc.gbm.device", None)
     props["ro.hardware.gralloc"] = "android"
-    props["ro.hardware.egl"] = vprops.get("ro.hardware.egl", "")
+    # Not known this time (Halium not up yet): the last start's stays
+    egl = egl_name(vprops) or props.get("ro.hardware.egl", "")
+    props["ro.hardware.egl"] = egl
     for key, value in vprops.items():
         if key.startswith("ro.vendor.arm."):
             props[key] = value
-    if glob.glob(os.path.join(VENDOR, "lib", "egl", "lib*_%s.so" % vprops.get("ro.hardware.egl", ""))):
+    if glob.glob(os.path.join(VENDOR, "lib", "egl", "lib*_%s.so" % egl)):
         props.pop("ro.zygote.disable_gl_preload", None)
     else:
         props["ro.zygote.disable_gl_preload"] = "true"
@@ -787,6 +906,10 @@ def graphics_cfg(cfg, vprops, api=0):
         props["sys.use_memfd"] = "true"
     else:
         props.pop("sys.use_memfd", None)
+    if codecs:
+        props[CODEC_VARIANT] = CODEC_SUFFIX
+    elif props.get(CODEC_VARIANT) == CODEC_SUFFIX:
+        props.pop(CODEC_VARIANT)
     after = {s: dict(cfg[s]) for s in cfg.sections()}
     if after != before:
         print("Graphics on the GPU: %s EGL, the vendor's allocator and mapper" % props["ro.hardware.egl"])
