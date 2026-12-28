@@ -64,7 +64,7 @@ that the setting alone decides. Pressed again while the assistant listens, the b
 question it asked counts as no); three seconds without a word after the button end it too. While the assistant
 thinks or speaks the button interrupts: what it says stops, what it heard or was working on is dropped, a
 question it asked counts as no, and it listens anew. A long press left at "Nothing" calls Stop: it only stops.
-Music stays turned down until the request is done.
+Music is paused until the request is done, in Android too.
 To hear names right, every request passes plinius-dictate the words it is likely to hear (hotwords, plinius-dictate
 0.5): command words, the names of the contacts, Emilia's stations, podcasts and artists (each only with its area
 open) and the apps; they are read anew after a request when older than ten minutes. While the events of a
@@ -6320,47 +6320,191 @@ MPRIS = ("org.mpris.MediaPlayer2.playerctld", "/org/mpris/MediaPlayer2", "org.mp
 def player():
     try:
         return prop_get(SESSION, *MPRIS, "PlaybackStatus")
-    except GLib.Error:
+    except (GLib.Error, TypeError):  # no player, or one without an answer
         return None
 
 
-DUCK = 0.3  # music the button interrupted plays at this share of its volume until the new request is done
-DUCKED = os.path.join(STATE, "ducked-volume")  # the volume to go back to: a restart after a crash restores it
+# What played when the assistant began to listen is paused until the request is done. player: a player of the phone
+# (MPRIS). android: an app in Android, whose sound reaches the phone without a player; ANDROID_KEYS sends Android the
+# keys of a headset. asking: Android has not answered yet. turn: counts what was forgotten, for an answer that comes
+# after it. watch: the wait for the end of all that is said, then the music plays on
+HELD = {"player": False, "android": False, "asking": False, "turn": 0, "watch": 0}
+ANDROID_KEYS = "/usr/lib/waydroid-plinius/waydroid-plinius-media-key"
+ANDROID_KEY = {"pause": "pause", "resume": "play", "next": "next", "previous": "previous"}  # by music tool
+# Android's sound is muted while the key is on its way: a restart after a crash in that moment lets it sound again
+MUTED = os.path.join(STATE, "android-muted")
 
 
-def duck():
-    """Turn the music down while the request that interrupted the assistant is heard and answered (the
-    assistant's own speech turns it down only while it speaks)."""
-    if DRY or os.path.exists(DUCKED):
-        return
+def run_async(argv, done):
+    """Run argv beside the main loop, then done(exit status, output); the status is None when it cannot start."""
     try:
-        if prop_get(SESSION, *MPRIS, "PlaybackStatus") != "Playing":
+        p = Gio.Subprocess.new(argv, Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE)
+    except GLib.Error:
+        done(None, "")
+        return
+
+    def over(p, result):
+        try:
+            _ok, out, _err = p.communicate_utf8_finish(result)
+        except GLib.Error:  # no text
+            out = ""
+        done(p.get_exit_status() if p.get_if_exited() else None, out or "")
+    p.communicate_utf8_async(None, None, over)
+
+
+def android_here():
+    """Whether Android runs and takes keys."""
+    return os.path.exists(ANDROID_KEYS) and name_owner("id.waydro.Session") is not None
+
+
+def android_key(tool, done=lambda status, out: None):
+    run_async(["pkexec", "--disable-internal-agent", ANDROID_KEYS, ANDROID_KEY[tool]], done)
+
+
+def android_streams(dump, muted):
+    """The PipeWire ids of what Android plays, from pw-dump: the running streams that sound, or the muted ones."""
+    try:
+        objs = json.loads(dump)
+    except ValueError:
+        return []
+    ids = []
+    for o in objs:
+        info = o.get("info") or {}
+        props = info.get("props") or {}
+        if props.get("media.class") != "Stream/Output/Audio" or \
+                props.get("pipewire.client.access") != "plinius-android":  # pocketarch-android-pulse's clients
+            continue
+        silent = any(p.get("mute") for p in (info.get("params") or {}).get("Props") or [])
+        if silent if muted else info.get("state") == "running" and not silent:
+            ids.append(o["id"])
+    return ids
+
+
+def mute_android(ids, on):
+    for i in ids:
+        try:
+            subprocess.run(["wpctl", "set-mute", str(i), "1" if on else "0"], capture_output=True, timeout=3)
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+
+def unmute_android():
+    """Android's sound back, if the assistant muted it. Without a stream to unmute the note stays: WirePlumber mutes
+    Android's next one again, and the next request looks for it."""
+    if not os.path.exists(MUTED):
+        return
+
+    def listed(status, out):
+        ids = android_streams(out, True)
+        if ids:
+            mute_android(ids, False)
+            with contextlib.suppress(OSError):
+                os.remove(MUTED)
+    run_async(["pw-dump"], listed)
+
+
+def held_music():
+    return HELD["player"] or HELD["android"] or HELD["asking"]
+
+
+def forget_music():
+    """What was paused stays paused: the request was about the music, or its headset is gone."""
+    if HELD["watch"]:
+        GLib.source_remove(HELD["watch"])
+    HELD.update(player=False, android=False, asking=False, turn=HELD["turn"] + 1, watch=0)
+
+
+def pause_music():
+    """The microphone opens: what plays is paused, so that no song is heard as an answer and the answer is understood.
+    Music paused for the request before stays so."""
+    if DRY:
+        return
+    if held_music():
+        if HELD["watch"]:
+            GLib.source_remove(HELD["watch"])
+            HELD["watch"] = 0
+        return
+    if player() == "Playing":
+        try:
+            call(SESSION, *MPRIS, "Pause")
+            HELD["player"] = True
+        except GLib.Error:  # a player that cannot pause, or gone
+            pass
+    if android_here():
+        pause_android()
+
+
+def pause_android():
+    """What plays in Android: muted at once, as its key takes a moment, and heard again as soon as it is paused. A game
+    or another app without a player plays on."""
+    HELD["asking"] = True
+    turn = HELD["turn"]
+    unmute_android()
+
+    def listed(status, out):
+        ids = android_streams(out, False)
+        if not ids:
+            if turn == HELD["turn"]:
+                HELD["asking"] = False
             return
-        volume = prop_get(SESSION, *MPRIS, "Volume")
-    except (GLib.Error, TypeError):  # no player, or one without an answer
-        return
-    os.makedirs(STATE, exist_ok=True)
-    with open(DUCKED, "w") as fh:
-        fh.write(repr(volume))
-    try:
-        prop_set(SESSION, *MPRIS, "Volume", GLib.Variant("d", volume * DUCK))
-    except GLib.Error:  # a player that keeps its volume to itself
-        os.remove(DUCKED)
+        with contextlib.suppress(OSError):
+            os.makedirs(STATE, exist_ok=True)
+            with open(MUTED, "w"):
+                pass
+            mute_android(ids, True)  # only with the note
+        android_key("pause", paused)
+
+    def paused(status, out):
+        unmute_android()
+        if turn == HELD["turn"]:
+            HELD.update(android=status == 0, asking=False)
+        if status != 3:  # 3: nothing plays there
+            log({"android": "paused" if status == 0 else "pause failed"})
+    run_async(["pw-dump"], listed)
 
 
-def unduck():
+def release_music():
+    """The request is done: what it paused plays on once nothing is said any more."""
+    if held_music() and not HELD["watch"]:
+        HELD["watch"] = GLib.timeout_add(500, play_on_when_quiet)
+
+
+def play_on_when_quiet():
+    if CURRENT is not None or not held_music():  # a new request lets go of it itself
+        HELD["watch"] = 0
+        return False
+    if SPEAKING is not None or HELD["asking"] or HEADSET["hold"] is not None or RESUME["source"]:
+        return True  # still said, or the headset is not back to music (keep_playing)
+    HELD["watch"] = 0
+    if MEMO_STATE["on"]:  # no music in the memo: memo_stop() goes on
+        return False
+    if calls_busy():  # the request was a call: the music waits for its end
+        HELD["watch"] = GLib.timeout_add_seconds(2, play_on_when_quiet)
+        return False
+    phone, android = HELD["player"], HELD["android"]
+    forget_music()
+    state = player()
+    if phone and state == "Paused":
+        try:
+            call(SESSION, *MPRIS, "Play")
+        except GLib.Error:  # the player has gone meanwhile
+            pass
+    if android and state != "Playing":  # else something new plays on the phone
+        android_key("resume")
+    return False
+
+
+def music_off():
+    """The music's sleep timer."""
+    if DRY:
+        return False
     try:
-        with open(DUCKED) as fh:
-            raw = fh.read()
-    except OSError:
-        return
-    os.remove(DUCKED)
-    try:
-        prop_set(SESSION, *MPRIS, "Volume", GLib.Variant("d", float(raw)))
-    except ValueError:  # a broken note: leave the volume as it is
+        call(SESSION, *MPRIS, "Pause")
+    except GLib.Error:  # no player
         pass
-    except GLib.Error:  # the player has gone meanwhile
-        pass
+    if android_here():
+        android_key("pause")
+    return False
 
 
 def launch_app(desktop_id):
@@ -6630,6 +6774,8 @@ def mcp_tool(tool, args, timeout=10):
     res = r.get("result") or {}
     if "error" in r or res.get("isError"):
         raise RuntimeError(str(r.get("error") or res.get("content"))[:200])
+    if tool.startswith("play_"):
+        forget_music()  # she plays something new
     return json.loads((res.get("content") or [{}])[0].get("text") or "{}")
 
 
@@ -7089,6 +7235,7 @@ def memo_stop():
         r = mcp_tool("record_memo", {"action": "stop"}, timeout=20)
     except RuntimeError as e:
         if "no memo is being recorded" in str(e):
+            forget_music()  # paused for a memo that ended long ago
             return False
         r, error = None, str(e)[:200]
     except Exception as e:
@@ -7096,6 +7243,7 @@ def memo_stop():
     else:
         error = None
     if r is None and error is None:  # her MCP was switched off meanwhile
+        forget_music()
         return False
     if error:
         log({"memo": "stop failed", "error": error})
@@ -7107,6 +7255,7 @@ def memo_stop():
         text = P(lang, f, de=f"Memo gespeichert, {took}.", en=f"Memo saved, {took}.", fr=f"Mémo enregistré, {took}.",
                                                                                       es=f"Nota de voz guardada, {took}.")
     record("a", text)
+    release_music()
     speak(text, lang)
     return True
 
@@ -7174,6 +7323,44 @@ def music_locked(tool):
     if tool in LOCKED_MUSIC:
         return False
     return not (tool.startswith("play_") and name_owner("de.cais.Emilia"))
+
+
+def player_reply(tool, f, lang):
+    return P(lang, f, de={"pause": "Pause.", "resume": "Weiter geht's.", "next": "Nächstes.", "previous": "Zurück."}[tool],
+             en={"pause": "Paused.", "resume": "Resuming.", "next": "Next.", "previous": "Back."}[tool],
+             fr={"pause": "Pause.", "resume": "Reprise.", "next": "Suivant.", "previous": "Précédent."}[tool],
+             es={"pause": "En pausa.", "resume": "Sigo.", "next": "Siguiente.", "previous": "Anterior."}[tool])
+
+
+def music_sleep(minutes, f, lang, rnd):
+    GLib.timeout_add_seconds(minutes * 60, music_off)
+    rnd.silent = True
+    return P(lang, f, de=f"Musik geht in {minutes} Minuten aus.", en=f"Music stops in {minutes} minutes.",
+             fr=f"La musique s'arrête dans {minutes} minutes.", es=f"La música se para en {minutes} minutos.")
+
+
+def do_android_music(tool, arg, f, lang, rnd):
+    """What plays, or played last, in an app of Android: it takes the keys of a headset and tells nothing."""
+    if tool == "sleep" and int(re.sub(r"\D", "", arg) or 0):
+        return music_sleep(int(re.sub(r"\D", "", arg)), f, lang, rnd)
+    if tool not in ANDROID_KEY:
+        return P(lang, f, de="Bei Android-Apps geht nur Pause, Weiter, Nächstes und Zurück.",
+                 en="With Android apps only pause, resume, next and back work.",
+                 fr="Avec les applis Android, seuls pause, reprise, suivant et précédent fonctionnent.",
+                 es="Con las apps de Android solo funcionan pausa, seguir, siguiente y anterior.")
+    if not DRY:
+        held = HELD["android"]
+        if tool == "pause":
+            forget_music()
+            if not held:
+                android_key("pause")
+        else:
+            if tool != "resume":
+                android_key(tool)
+            HELD["android"] = True  # plays once the request is done
+        rnd.raw2 = f"{tool} android"
+    rnd.silent = True
+    return player_reply(tool, f, lang)
 
 
 def do_music(text, f, lang, rnd):
@@ -7275,6 +7462,8 @@ def do_music(text, f, lang, rnd):
         return P(lang, f, de=f"Ich spiele {w}.", en=f"Playing {w}.", fr=f"Je joue {w}.", es=f"Reproduciendo {w}.")
     if tool == "favorite":
         return reply_basic("other", f, lang)
+    if HELD["android"] and not HELD["player"] or status is None and android_here():
+        return do_android_music(tool, arg, f, lang, rnd)
     if status is None:
         return P(lang, f, de="Gerade spielt nichts.", en="Nothing is playing.", fr="Rien en cours.",
                                                                                 es="No está sonando nada.")
@@ -7292,15 +7481,14 @@ def do_music(text, f, lang, rnd):
     if method:
         if not DRY:
             before = player()
+            if tool == "pause":
+                forget_music()
             call(SESSION, *MPRIS, method)
             if tool == "pause":
                 hold_stopped(method)
             rnd.raw2 = f"{tool} {method} {before}"
         rnd.silent = True
-        return P(lang, f, de={"pause": "Pause.", "resume": "Weiter geht's.", "next": "Nächstes.", "previous": "Zurück."}[tool],
-                 en={"pause": "Paused.", "resume": "Resuming.", "next": "Next.", "previous": "Back."}[tool],
-                 fr={"pause": "Pause.", "resume": "Reprise.", "next": "Suivant.", "previous": "Précédent."}[tool],
-                 es={"pause": "En pausa.", "resume": "Sigo.", "next": "Siguiente.", "previous": "Anterior."}[tool])
+        return player_reply(tool, f, lang)
     if tool in ("shuffle_on", "shuffle_off"):
         rnd.silent = True
         prop_set(SESSION, *MPRIS, "Shuffle", GLib.Variant("b", tool == "shuffle_on"))
@@ -7321,10 +7509,7 @@ def do_music(text, f, lang, rnd):
         return P(lang, f, de=f"{n} Sekunden vor.", en=f"Forward {n} seconds.", fr=f"{n} secondes en avant.",
                                                                                es=f"{n} segundos hacia delante.")
     if tool == "sleep" and n:
-        GLib.timeout_add_seconds(n * 60, lambda: (DRY or call(SESSION, *MPRIS, "Pause"), False)[1])
-        rnd.silent = True
-        return P(lang, f, de=f"Musik geht in {n} Minuten aus.", en=f"Music stops in {n} minutes.",
-                 fr=f"La musique s'arrête dans {n} minutes.", es=f"La música se para en {n} minutos.")
+        return music_sleep(n, f, lang, rnd)
     return reply_basic("other", f, lang)
 
 
@@ -7932,7 +8117,7 @@ def release_when_quiet():
     HEADSET["release"] = 0
     hold, HEADSET["hold"] = HEADSET["hold"], None
     HEADSET["on"] = False
-    playing = player() == "Playing"
+    playing = player() == "Playing" or held_music()
     if hold is not None:
         hold.send_signal(signal.SIGTERM)
     if playing:
@@ -7948,7 +8133,7 @@ RESUME_STEADY = 3  # looks (250 ms apart) the headset must have been the output 
 def keep_playing():
     """The headset going back from hands-free to music drops its output for a moment (the loudspeaker is the
     default for a few hundred milliseconds), and Phosh pauses music that loses its headphones; Emilia may pause
-    herself too. Music that played when the headset was let go plays on once the headset is the output again
+    herself too. Music that played or was held when the headset was let go plays on once the headset is the output again
     and stays it: started earlier it would go to the loudspeaker. Without the headset back within RESUME_FOR
     seconds (it went away) the music stays paused."""
     end = time.monotonic() + RESUME_FOR
@@ -7957,12 +8142,16 @@ def keep_playing():
     def check():
         if time.monotonic() >= end:
             RESUME["source"] = 0
+            forget_music()
             return False
-        if player() != "Paused":
+        if not held_music() and player() != "Paused":
             return True
         steady[0] = steady[0] + 1 if default_sink().startswith(HEADSET_SINK) else 0
         if steady[0] < RESUME_STEADY:
             return True
+        if held_music():  # play_on_when_quiet() goes on now
+            RESUME["source"] = 0
+            return False
         try:
             call(SESSION, *MPRIS, "Play")
         except GLib.Error:
@@ -8044,7 +8233,7 @@ class Round:
         self.connecting = HEADSET["on"]  # the headset's voice link is not there yet
         self.headset = HEADSET["on"]  # heard through the headset's microphone
         self.seconds = seconds or (12 if kind == "command" else 7)
-        duck()  # music down while the microphone is open (a song's "ok" is no answer), up again once all is done
+        pause_music()  # plays on once all is done
         self.sub = [SESSION.signal_subscribe(DICTATE, DICTATE, sig, "/org/plinius/Dictate1",
                                              None, 0, self.on_signal, None) for sig in ("Text", "Unsure", "Activity", "Level")]
         set_phase("listening")
@@ -8196,7 +8385,7 @@ class Round:
         except Cancelled:
             CURRENT = None
             if self.restart:
-                start_round()  # the music stays down for the new request
+                start_round()  # the music stays paused for the new request
             else:
                 set_phase("idle")
                 end_round()
@@ -8251,7 +8440,8 @@ class Round:
         words = re.sub(r"[^\w' ]", " ", text.lower().replace("’", "'")).split()
         said = set(words)
         bye = bool(said) and said <= CLOSING | CLOSING_TOO and bool(CLOSING & said) and not (
-            said & MUSIC_STOP and player() == "Playing") and not (CLOSING & said <= CLOSING_SOFT and context())
+            said & MUSIC_STOP and (player() == "Playing" or held_music())) and not (
+            CLOSING & said <= CLOSING_SOFT and context())
         thanks = bool(THANKS & said)
         stray = self.kind == "follow" and len(re.sub(r"\W", "", text)) <= 2 and not (
             is_yes(text) and context() is not None)  # "Ja" answers "Meinst du …?"
@@ -8351,7 +8541,7 @@ class Round:
         model = p[0] if len(p) == 4 else "other"
         minutes = int(p[1]) if len(p) == 4 and p[1].isdigit() else None
         intent = rules(text, model)
-        if intent == "other" and SHORT_PLAYER.search(text) and len(text.split()) <= 2 and player():
+        if intent == "other" and SHORT_PLAYER.search(text) and len(text.split()) <= 2 and (player() or android_here()):
             intent = "music"
         f = style_of(text) == "formal"
         lang = p[3] if len(p) == 4 and len(text.split()) >= 3 else SYSLANG
@@ -8486,12 +8676,12 @@ def unheard():
 
 
 def end_round():
-    """The request is done: the button starts a new one, interrupted music plays at its volume again, and a
+    """The request is done: the button starts a new one, the music it paused plays on, and a
     headset goes back to music once the answer is spoken."""
     global CURRENT
     CURRENT = None
     SPEAKER["on"] = False
-    unduck()
+    release_music()
     release_headset()
     GLib.timeout_add_seconds(2, refresh_vocab)  # names read anew while nothing listens, if they are old
     schedule_title()
@@ -8530,13 +8720,13 @@ def ask_on_phone():
 
 def interrupt():
     """The button while the assistant is busy: what it says stops, what it heard or was about to do is
-    dropped, a question it asked counts as no. The music stays down until the new request is done.
+    dropped, a question it asked counts as no. The music stays paused until the new request is done.
     True if there was something to interrupt."""
     global CURRENT
     r = CURRENT
     if r is None and SPEAKING is None:
         return False
-    duck()
+    pause_music()
     stop_speaking()
     if r is not None:  # never listening here: press() ends a listening round itself
         r.cancelled = True
@@ -8682,7 +8872,7 @@ if __name__ == "__main__":
     export_phase()
     threading.Thread(target=warm_prompts, daemon=True).start()  # the model reads its prompts while the names load
     refresh_vocab(force=True)
-    unduck()  # music a crash left turned down
+    unmute_android()  # muted by a crash while it was paused
     GLib.timeout_add_seconds(READ_EVERY, watch_messages)
     log({"started": True, "version": 2, "voices": voices(), "syslang": SYSLANG})
     GLib.MainLoop().run()

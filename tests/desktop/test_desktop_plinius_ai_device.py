@@ -1475,7 +1475,7 @@ def dialog(ai, phone, monkeypatch):
     monkeypatch.setattr(ai, "speak", lambda text, lang, then=None, otherwise=None: said.append((text, then)))
     monkeypatch.setattr(ai, "prefs", lambda: dict(ai.PREFS))
     monkeypatch.setattr(ai, "rules", lambda text, model: model)
-    monkeypatch.setattr(ai, "duck", lambda: None)
+    monkeypatch.setattr(ai, "pause_music", lambda: None)
     monkeypatch.setattr(ai, "default_source", lambda: "hal_input")
     monkeypatch.setattr(ai, "log", entries.append)
 

@@ -432,7 +432,7 @@ def test_runs_as_a_program(fake_bin):
 def test_policy_and_package():
     actions = {a.get("id"): a for a in ET.parse(DIR / "org.plinius.waydroid.policy").getroot().findall("action")}
     assert set(actions) == {"org.plinius.waydroid.stop-app", "org.plinius.waydroid.manage", "org.plinius.waydroid.usage",
-                            "org.plinius.waydroid.google", "org.plinius.waydroid.app"}
+                            "org.plinius.waydroid.google", "org.plinius.waydroid.app", "org.plinius.waydroid.media-key"}
 
     def rule(action):
         d = actions[action].find("defaults")
@@ -444,6 +444,9 @@ def test_policy_and_package():
     assert rule("org.plinius.waydroid.usage") == ("no", "no", "yes", "/usr/lib/waydroid-plinius/waydroid-plinius-usage")
     # An Android app's permissions and its removal in the caller's own Android: no PIN, as in Android
     assert rule("org.plinius.waydroid.app") == ("no", "no", "yes", "/usr/lib/waydroid-plinius/waydroid-plinius-app")
+    # A headset's media keys for the voice assistant, also on the locked phone: no PIN
+    assert rule("org.plinius.waydroid.media-key") == ("no", "no", "yes",
+                                                      "/usr/lib/waydroid-plinius/waydroid-plinius-media-key")
     # Google's services change Android's system for everybody: an administrator's PIN
     assert rule("org.plinius.waydroid.google") == ("no", "no", "auth_admin_keep",
                                                    "/usr/lib/waydroid-plinius/waydroid-plinius-google")

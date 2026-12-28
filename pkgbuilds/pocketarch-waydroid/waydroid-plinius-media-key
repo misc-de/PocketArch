@@ -1,0 +1,79 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""waydroid-plinius-media-key pause|play|next|previous: a media key for Android in the Waydroid container.
+
+What an Android app plays reaches the phone as sound only, not as a player (MPRIS). The voice
+assistant pauses it with this helper while it listens and answers, lets it play on afterwards and
+skips on request, through pkexec (org.plinius.waydroid.media-key). Android gives the key to the app
+that plays or played last, as it does with a headset's buttons.
+
+pause only goes to an app that is playing: Android would hand the key to the last player even while
+the sound comes from a game, and the play that follows would start that player. The other keys thaw
+a frozen container first (Android freezes it while idle; it freezes again by itself).
+
+It takes these four words and nothing else, and gives the active user nothing they could not do in
+Android already.
+
+Exit status: 0 key sent, 1 failed, 2 bad argument, 3 nothing to send it to (Android not running, or
+pause while nothing plays).
+"""
+
+import subprocess
+import sys
+
+KEYS = ("pause", "play", "next", "previous")
+TIMEOUT = 10
+# A media session that plays (or fills its buffer before it does), as Android 13 and later and
+# older ones print it
+PLAYING = r"state=PlaybackState \{state=(PLAYING\(3\)|BUFFERING\(6\)|3|6),"
+
+
+def run(command):
+    """The output of the command, None if it failed."""
+    try:
+        r = subprocess.run(command, capture_output=True, text=True, timeout=TIMEOUT)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return r.stdout if r.returncode == 0 else None
+
+
+def container_state():
+    """RUNNING, FROZEN, STOPPED (waydroid status), or None if Waydroid does not answer."""
+    for line in (run(["waydroid", "status"]) or "").splitlines():
+        key, sep, value = line.partition(":")
+        if sep and key.strip() == "Container":
+            return value.strip()
+    return None
+
+
+def send(key):
+    state = container_state()
+    if state is None:
+        print("waydroid-plinius-media-key: Waydroid does not answer", file=sys.stderr)
+        return 1
+    if state not in ("RUNNING", "FROZEN") or (state == "FROZEN" and key == "pause"):
+        return 3
+    if state == "FROZEN" and run(["waydroid", "container", "unfreeze"]) is None:
+        print("waydroid-plinius-media-key: cannot thaw the container", file=sys.stderr)
+        return 1
+    script = f"cmd media_session dispatch {key} >/dev/null && echo sent"
+    if key == "pause":
+        script = f"if dumpsys media_session | grep -qE '{PLAYING}'; then {script}; else echo nothing; fi"
+    out = (run(["waydroid", "shell", "--", "sh", "-c", script]) or "").split()
+    if out[-1:] == ["sent"]:
+        return 0
+    if out[-1:] == ["nothing"]:
+        return 3
+    print(f"waydroid-plinius-media-key: {key} was not sent", file=sys.stderr)
+    return 1
+
+
+def main(argv):
+    if len(argv) != 2 or argv[1] not in KEYS:
+        print("usage: waydroid-plinius-media-key pause|play|next|previous", file=sys.stderr)
+        return 2
+    return send(argv[1])
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

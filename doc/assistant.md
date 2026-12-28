@@ -61,7 +61,7 @@ sits on the Keyboard page and the Assistant panel is not listed.
 
 ```
 button ─► plinius-assist ─► Assistant1.Press
-            music turned down, a click, the notch lights up
+            music paused, a click, the notch lights up
             Dictate1.StartWith(language, hotwords, microphone)
             utterance (Silero VAD) ─► text (Parakeet)
             rules of the service; stage 1: category, form of address, language (model, grammar)
@@ -102,8 +102,16 @@ button ─► plinius-assist ─► Assistant1.Press
 | a voice memo it started records | ends and saves the memo |
 | long press set to "Nothing" | only stops, starts nothing |
 
-Music stays at 30 % of its volume from the button until the request is done; the volume to go
-back to is kept in a file, so a restart after a crash restores it.
+Music is paused from the button until the request is done and all is said, then it plays on; only
+what the assistant paused itself, and not after "Pause", after a request that plays something else,
+or without the headset it came from. After a call or a voice memo begun by the request it plays on
+once that is over. Players of the phone are paused through MPRIS. What an Android app plays reaches
+the phone as sound only: where Android's stream in PipeWire is running, the assistant mutes it at
+once and sends Android the pause key of a headset (`pkexec waydroid-plinius-media-key`, no PIN for
+the active session; it takes pause, play, next and previous and pauses only an app that plays).
+The mute ends as soon as the key is answered; a file notes it, so a restart after a crash lifts it.
+A game's sound plays on. "Pause", "weiter", "nächstes" and "zurück" reach Android's player the same
+way when no player of the phone is there; what it plays, Android does not say.
 
 ## The language model
 

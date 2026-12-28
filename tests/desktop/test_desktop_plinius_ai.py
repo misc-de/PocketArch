@@ -733,7 +733,7 @@ def dialog(ai, cal, monkeypatch):
     monkeypatch.setattr(ai, "speak", lambda text, lang, then=None, otherwise=None: said.append((text, then)))
     monkeypatch.setattr(ai, "llm", lambda *a, **k: pytest.fail("a follow-up never asks the model"))
     monkeypatch.setattr(ai, "prefs", lambda: dict(ai.PREFS))
-    monkeypatch.setattr(ai, "duck", lambda: None)
+    monkeypatch.setattr(ai, "pause_music", lambda: None)
     monkeypatch.setattr(ai, "default_source", lambda: "hal_input")  # no headset
 
     real = ai.Round
@@ -893,7 +893,7 @@ def test_button_during_the_open_microphone_ends_it(ai, dialog):
 def test_button_while_answering_interrupts(ai, dialog, monkeypatch):
     _said, rounds, logged = dialog
     ducked = []
-    monkeypatch.setattr(ai, "duck", lambda: ducked.append(1))
+    monkeypatch.setattr(ai, "pause_music", lambda: ducked.append(1))
     busy = ai.Round()
     busy.listening = False  # heard, now answering or waiting for its words to end
     ai.CURRENT = busy
@@ -905,7 +905,7 @@ def test_button_while_answering_interrupts(ai, dialog, monkeypatch):
 
 def test_button_again_while_listening_ends_the_request(ai, dialog, monkeypatch):
     _said, rounds, logged = dialog
-    monkeypatch.setattr(ai, "duck", lambda: pytest.fail("nothing to turn down"))
+    monkeypatch.setattr(ai, "pause_music", lambda: pytest.fail("nothing to turn down"))
     phases = []
     monkeypatch.setattr(ai, "set_phase", phases.append)
     ai.press()  # pressed: it listens
@@ -928,7 +928,7 @@ def test_button_on_a_question_counts_as_no(ai, dialog):
 
 def test_button_when_idle_turns_nothing_down(ai, dialog, monkeypatch):
     _said, rounds, logged = dialog
-    monkeypatch.setattr(ai, "duck", lambda: pytest.fail("nothing to interrupt"))
+    monkeypatch.setattr(ai, "pause_music", lambda: pytest.fail("nothing to interrupt"))
     ai.press()
     assert ai.CURRENT is rounds[-1] and logged == []
 
@@ -999,14 +999,14 @@ def test_stop_while_the_model_thinks_unwinds_without_a_new_request(ai, dialog, m
 
 def test_stop_when_idle_does_nothing(ai, dialog, monkeypatch):
     _said, rounds, logged = dialog
-    monkeypatch.setattr(ai, "duck", lambda: pytest.fail("nothing to interrupt"))
+    monkeypatch.setattr(ai, "pause_music", lambda: pytest.fail("nothing to interrupt"))
     ai.stop()
     assert ai.CURRENT is None and rounds == [] and logged == []
 
 
-def test_end_of_a_round_turns_the_music_up_again(ai, monkeypatch):
+def test_end_of_a_round_lets_the_music_play_on(ai, monkeypatch):
     up = []
-    monkeypatch.setattr(ai, "unduck", lambda: up.append(1))
+    monkeypatch.setattr(ai, "release_music", lambda: up.append(1))
     ai.CURRENT = object()
     ai.end_round()
     assert ai.CURRENT is None and up == [1]
@@ -1049,7 +1049,7 @@ def listen(ai, monkeypatch, kind="command"):
     """A round that listens, what it makes of the words, and its timers."""
     glib, taken = FakeGLib(), []
     monkeypatch.setattr(ai, "GLib", glib)
-    for name in ("start_dictation", "call", "set_phase", "duck", "end_round"):
+    for name in ("start_dictation", "call", "set_phase", "pause_music", "end_round"):
         monkeypatch.setattr(ai, name, lambda *a, **k: None)
     monkeypatch.setattr(ai, "SESSION", Proxy(None, signal_subscribe=lambda *a: 1, signal_unsubscribe=lambda s: None))
     monkeypatch.setattr(ai, "from_owner", lambda name, sender: True)
@@ -1505,7 +1505,7 @@ def bus(ai, monkeypatch):
     monkeypatch.setattr(ai, "from_owner", lambda name, sender: True)  # their own tests below
     monkeypatch.setattr(ai, "name_owner", lambda name: ":1.80" if name == ai.CONVERSATIONS else None)
     monkeypatch.setattr(ai, "peer_profile", lambda sender: ai.APP_PROFILE if sender == ":1.80" else None)
-    monkeypatch.setattr(ai, "duck", lambda: calls.append("duck"))
+    monkeypatch.setattr(ai, "pause_music", lambda: calls.append("pause"))
     ai.export_phase()
     ai.CURRENT = None
     return session, owned, calls, said, logged
@@ -1583,9 +1583,9 @@ def test_a_round_listens_works_and_ends(ai, bus, monkeypatch):
     monkeypatch.setattr(ai, "llm", lambda *a, **k: "time - casual de")
     r = ai.CURRENT = ai.Round()
     # Music down before the microphone opens
-    assert ai.PHASE == "listening" and calls == ["duck", "Start"]
+    assert ai.PHASE == "listening" and calls == ["pause", "Start"]
     heard(r, "Wie spät ist es")
-    assert ai.PHASE == "working" and calls == ["duck", "Start", "Stop"]  # signalled before the model is asked
+    assert ai.PHASE == "working" and calls == ["pause", "Start", "Stop"]  # signalled before the model is asked
     run_idle(ai)
     assert session.states() == ["listening", "working", "idle"]
     # the time, spoken once the light is out; the round waits for it, then the microphone opens again
@@ -2098,7 +2098,7 @@ def test_speech_that_cannot_start(ai, voice, monkeypatch):
 def test_interrupting_speech_alone(ai, voice, monkeypatch):
     _session, calls = voice
     turned = []
-    monkeypatch.setattr(ai, "duck", lambda: turned.append(1))
+    monkeypatch.setattr(ai, "pause_music", lambda: turned.append(1))
     monkeypatch.setattr(ai, "CURRENT", None)
     ai.speak("Es ist zehn Uhr.", "de")
     assert ai.interrupt() is True and turned == [1] and calls[-1] == ("Stop", (7,))
@@ -2188,68 +2188,412 @@ def test_cancel_before_or_after_the_connection(ai):
     assert all(j["cancelled"] for j in jobs)
 
 
-# --- music turned down while the button interrupts ----------------------------------------------------------
+# --- music paused while the assistant listens and answers ---------------------------------------------------
+def stream(sid, state="running", mute=False, access="plinius-android", media="Stream/Output/Audio"):
+    return {"id": sid, "info": {"state": state, "params": {"Props": [{"mute": mute}, {"params": []}]},
+                                "props": {"media.class": media, "pipewire.client.access": access}}}
+
+
+class Phone:
+    """A player of the phone, Android's streams in PipeWire, and the commands run; an answer of run_async waits
+    until answer() while hold is set."""
+
+    def __init__(self, ai, tmp_path):
+        self.ai, self.status, self.calls, self.fails = ai, "Playing", [], None
+        self.streams, self.key_status, self.keys, self.mutes = [], 0, [], []
+        self.hold, self.waiting, self.logged = False, [], []
+        self.helper = tmp_path / "media-key"
+        self.session = ":1.9"
+
+    def call(self, bus, name, path, iface, method, *a, **k):
+        if self.fails:
+            raise self.fails
+        self.calls.append(method)
+        self.status = {"Pause": "Paused", "Play": "Playing"}.get(method, self.status)
+
+    def run_async(self, argv, done):
+        if argv == ["pw-dump"]:
+            go = lambda: done(0, json.dumps([{"id": 1}, *self.streams]))
+        else:
+            assert argv[:3] == ["pkexec", "--disable-internal-agent", str(self.helper)]
+            self.keys.append(argv[3])
+            go = lambda: done(self.key_status, "")
+        if self.hold:
+            self.waiting.append(go)
+        else:
+            go()
+
+    def answer(self):
+        self.waiting.pop(0)()
+
+    def run(self, argv, **kw):
+        assert argv[:2] == ["wpctl", "set-mute"]
+        self.mutes.append((argv[2], argv[3]))
+        for s in self.streams:
+            if str(s["id"]) == argv[2]:
+                s["info"]["params"]["Props"][0]["mute"] = argv[3] == "1"
+
+
 @pytest.fixture
-def mpris(ai, monkeypatch):
-    player = {"PlaybackStatus": "Playing", "Volume": 0.8}
-    sets = []
-
-    def get(bus, name, path, iface, prop):
-        if isinstance(player.get(prop), GLib.Error):
-            raise player[prop]
-        return player[prop]
-
-    def put(bus, name, path, iface, prop, variant):
-        if isinstance(player.get("set"), GLib.Error):
-            raise player["set"]
-        sets.append((prop, variant.unpack()))
-    monkeypatch.setattr(ai, "prop_get", get)
-    monkeypatch.setattr(ai, "prop_set", put)
-    return player, sets
-
-
-def test_music_goes_down_and_up_again(ai, mpris):
-    _player, sets = mpris
-    ai.duck()
-    ai.duck()  # already down: never lower it twice
-    assert sets == [("Volume", pytest.approx(0.24))]
-    assert float(open(ai.DUCKED).read()) == 0.8
-    ai.unduck()
-    ai.unduck()
-    assert sets[-1] == ("Volume", 0.8) and len(sets) == 2 and not os.path.exists(ai.DUCKED)
+def phone(ai, monkeypatch, tmp_path):
+    ph = Phone(ai, tmp_path)
+    glib = ph.glib = FakeGLib()
+    monkeypatch.setattr(ai, "GLib", glib)
+    monkeypatch.setattr(ai, "HELD", {"player": False, "android": False, "asking": False, "turn": 0, "watch": 0})
+    monkeypatch.setattr(ai, "ANDROID_KEYS", str(ph.helper))
+    monkeypatch.setattr(ai, "MUTED", str(tmp_path / "state" / "android-muted"))
+    monkeypatch.setattr(ai, "STATE", str(tmp_path / "state"))
+    monkeypatch.setattr(ai, "name_owner", lambda name: ph.session if name == "id.waydro.Session" else None)
+    monkeypatch.setattr(ai, "player", lambda: ph.status)
+    monkeypatch.setattr(ai, "call", ph.call)
+    monkeypatch.setattr(ai, "calls_busy", lambda: False)
+    monkeypatch.setattr(ai, "run_async", ph.run_async)
+    monkeypatch.setattr(ai, "subprocess", Proxy(ai.subprocess, run=ph.run))
+    monkeypatch.setattr(ai, "log", ph.logged.append)
+    monkeypatch.setattr(ai, "CURRENT", None)
+    monkeypatch.setattr(ai, "SPEAKING", None)
+    return ph
 
 
-@pytest.mark.parametrize("player_state", [{"PlaybackStatus": "Paused"}, {"Volume": GLib.Error("gone")}])
-def test_no_music_nothing_turned_down(ai, mpris, player_state):
-    player, sets = mpris
-    player.update(player_state)
-    ai.duck()
-    assert sets == [] and not os.path.exists(ai.DUCKED)
+@pytest.fixture
+def spotify(phone):
+    """No player on the phone, an Android app plays."""
+    phone.helper.write_text("")
+    phone.status = None
+    phone.streams = [stream(7)]
+    return phone
 
 
-def test_a_player_that_keeps_its_volume(ai, mpris):
-    player, sets = mpris
-    player["set"] = GLib.Error("read-only")
-    ai.duck()
-    assert not os.path.exists(ai.DUCKED)
+def test_music_pauses_and_plays_on(ai, phone):
+    ai.pause_music()
+    ai.pause_music()  # paused already
+    assert phone.calls == ["Pause"] and phone.keys == []
+    ai.release_music()
+    ai.release_music()
+    (watch,) = phone.glib.of_kind("timeout")
+    assert phone.glib.fire(watch) is False
+    assert phone.calls == ["Pause", "Play"] and not ai.held_music() and ai.HELD["watch"] == 0
 
 
-def test_nothing_turned_down_in_a_dry_run(ai, mpris, monkeypatch):
-    _player, sets = mpris
+@pytest.mark.parametrize("status", ["Paused", "Stopped", None])
+def test_what_does_not_play_is_left_alone(ai, phone, status):
+    phone.status = status
+    ai.pause_music()
+    ai.release_music()
+    assert phone.calls == [] and phone.glib.sources == {}
+
+
+def test_a_player_that_cannot_pause(ai, phone):
+    phone.fails = GLib.Error("cannot")
+    ai.pause_music()
+    assert not ai.held_music()
+
+
+def test_nothing_paused_in_a_dry_run(ai, phone, monkeypatch):
     monkeypatch.setattr(ai, "DRY", True)
-    ai.duck()
-    assert sets == []
+    ai.pause_music()
+    assert ai.music_off() is False and phone.calls == []
 
 
-@pytest.mark.parametrize("note, error", [("broken", None), ("0.5", GLib.Error("gone"))])
-def test_turning_up_after_a_crash_or_without_the_player(ai, mpris, note, error):
-    player, sets = mpris
-    player["set"] = error
-    os.makedirs(ai.STATE, exist_ok=True)
-    with open(ai.DUCKED, "w") as fh:
-        fh.write(note)
-    ai.unduck()
-    assert sets == [] and not os.path.exists(ai.DUCKED)
+def test_music_waits_for_the_end_of_all_that_is_said(ai, phone, monkeypatch):
+    ai.pause_music()
+    ai.release_music()
+    (watch,) = phone.glib.of_kind("timeout")
+    monkeypatch.setattr(ai, "SPEAKING", {"id": 1})
+    assert phone.glib.fire(watch) is True
+    monkeypatch.setattr(ai, "SPEAKING", None)
+    monkeypatch.setitem(ai.HEADSET, "hold", object())  # the headset is still in hands-free
+    assert phone.glib.fire(watch) is True
+    monkeypatch.setitem(ai.HEADSET, "hold", None)
+    monkeypatch.setitem(ai.RESUME, "source", 99)  # and not back to music
+    assert phone.glib.fire(watch) is True and phone.calls == ["Pause"]
+    monkeypatch.setitem(ai.RESUME, "source", 0)
+    assert phone.glib.fire(watch) is False and phone.calls == ["Pause", "Play"]
+
+
+def test_a_new_request_keeps_the_music_paused(ai, phone, monkeypatch):
+    ai.pause_music()
+    ai.release_music()
+    (watch,) = phone.glib.of_kind("timeout")
+    ai.pause_music()  # the button while the answer is spoken
+    assert watch in phone.glib.removed and ai.HELD["player"] and phone.calls == ["Pause"]
+    ai.release_music()
+    (watch,) = phone.glib.of_kind("timeout")
+    monkeypatch.setattr(ai, "CURRENT", object())  # a round that began without the button
+    assert phone.glib.fire(watch) is False and ai.HELD["watch"] == 0 and phone.calls == ["Pause"]
+
+
+def test_music_waits_for_the_end_of_a_call(ai, phone, monkeypatch):
+    ai.pause_music()
+    ai.release_music()
+    monkeypatch.setattr(ai, "calls_busy", lambda: True)
+    (watch,) = phone.glib.of_kind("timeout")
+    assert phone.glib.fire(watch) is False
+    (watch,) = phone.glib.of_kind("seconds")
+    assert ai.HELD["watch"] == watch and phone.calls == ["Pause"]
+    monkeypatch.setattr(ai, "calls_busy", lambda: False)
+    phone.glib.fire(watch)
+    assert phone.calls == ["Pause", "Play"]
+
+
+def test_music_waits_for_the_end_of_a_memo(ai, phone, monkeypatch):
+    monkeypatch.setattr(ai, "MEMO_STATE", {"on": True, "lang": "de", "f": False})
+    monkeypatch.setattr(ai, "speak", lambda *a, **k: None)
+    monkeypatch.setattr(ai, "record", lambda *a: None)
+    monkeypatch.setattr(ai, "mcp_tool", lambda *a, **k: {"memo": {"duration_ms": 1000}})
+    ai.pause_music()
+    ai.release_music()
+    (watch,) = phone.glib.of_kind("timeout")
+    assert phone.glib.fire(watch) is False
+    assert ai.held_music() and ai.HELD["watch"] == 0 and phone.calls == ["Pause"]
+    assert ai.memo_stop() is True
+    phone.glib.fire(ai.HELD["watch"])
+    assert phone.calls == ["Pause", "Play"]
+
+
+@pytest.mark.parametrize("answer", [None, RuntimeError("no memo is being recorded")])
+def test_a_memo_that_ended_in_emilia_brings_no_music_back(ai, phone, monkeypatch, answer):
+    monkeypatch.setattr(ai, "MEMO_STATE", {"on": True, "lang": "de", "f": False})
+
+    def stopped(*a, **k):
+        if answer:
+            raise answer
+    monkeypatch.setattr(ai, "mcp_tool", stopped)
+    ai.pause_music()
+    assert ai.memo_stop() is False and not ai.held_music()
+
+
+def test_the_player_gone_meanwhile(ai, phone):
+    ai.pause_music()
+    phone.fails = GLib.Error("gone")
+    ai.release_music()
+    assert phone.glib.fire(ai.HELD["watch"]) is False and not ai.held_music()
+
+
+# --- ... and what an Android app plays, which is no player on the phone
+def test_android_is_muted_at_once_then_paused(ai, spotify):
+    spotify.hold = True
+    ai.pause_music()
+    assert ai.held_music() and spotify.keys == []
+    spotify.answer()  # PipeWire's streams
+    assert spotify.mutes == [("7", "1")] and spotify.keys == ["pause"] and os.path.exists(ai.MUTED)
+    ai.release_music()
+    assert spotify.glib.fire(ai.HELD["watch"]) is True  # Android has not answered yet
+    spotify.answer()  # paused: Android may sound again
+    spotify.answer()
+    assert spotify.mutes == [("7", "1"), ("7", "0")] and not os.path.exists(ai.MUTED)
+    assert ai.HELD["android"] and spotify.logged == [{"android": "paused"}]
+    spotify.glib.fire(ai.HELD["watch"])
+    assert spotify.keys == ["pause", "play"] and not ai.held_music() and spotify.calls == []
+
+
+@pytest.mark.parametrize("status,logged", [(3, []), (1, [{"android": "pause failed"}]), (None, [{"android": "pause failed"}])])
+def test_a_game_or_a_failed_key_sounds_on(ai, spotify, status, logged):
+    spotify.key_status = status
+    ai.pause_music()
+    assert spotify.mutes == [("7", "1"), ("7", "0")] and not ai.held_music() and spotify.logged == logged
+    ai.release_music()
+    assert spotify.keys == ["pause"] and spotify.glib.sources == {}
+
+
+@pytest.mark.parametrize("streams", [
+    [], [stream(7, state="idle")], [stream(7, mute=True)], [stream(7, access="unrestricted")],
+    [stream(7, media="Stream/Input/Audio")]])
+def test_android_without_music_gets_no_key(ai, spotify, streams):
+    spotify.streams = streams
+    ai.pause_music()
+    assert spotify.keys == [] and spotify.mutes == [] and not ai.held_music()
+
+
+@pytest.mark.parametrize("missing", ["helper", "session"])
+def test_without_android_nothing_is_looked_for(ai, spotify, monkeypatch, missing):
+    if missing == "helper":  # an older pocketarch-waydroid, or none
+        spotify.helper.unlink()
+    else:
+        spotify.session = None
+    monkeypatch.setattr(ai, "run_async", lambda *a: pytest.fail("no Android"))
+    ai.pause_music()
+    assert not ai.android_here() and not ai.held_music()
+
+
+def test_something_new_on_the_phone_keeps_android_paused(ai, spotify):
+    ai.pause_music()
+    ai.release_music()
+    spotify.status = "Playing"
+    spotify.glib.fire(ai.HELD["watch"])
+    assert spotify.keys == ["pause"] and not ai.held_music()
+
+
+def test_an_answer_after_the_music_was_forgotten_changes_nothing(ai, spotify):
+    spotify.hold = True
+    ai.pause_music()
+    ai.forget_music()
+    spotify.answer()
+    spotify.answer()
+    assert not ai.held_music()
+    spotify.streams, spotify.waiting = [], []
+    ai.pause_music()
+    ai.forget_music()
+    ai.HELD["asking"] = True  # of a newer request
+    spotify.answer()
+    assert ai.HELD["asking"]
+
+
+def test_a_mute_left_by_a_crash_is_lifted(ai, spotify):
+    ai.unmute_android()
+    assert spotify.mutes == []  # none of ours
+    os.makedirs(ai.STATE)
+    open(ai.MUTED, "w").close()
+    spotify.streams = []
+    ai.unmute_android()  # Android silent: WirePlumber mutes its next stream again, the note stays
+    assert os.path.exists(ai.MUTED)
+    spotify.streams = [stream(8, state="idle", mute=True)]
+    ai.unmute_android()
+    assert spotify.mutes == [("8", "0")] and not os.path.exists(ai.MUTED)
+
+
+def test_no_mute_without_its_note(ai, spotify, tmp_path):
+    (tmp_path / "state").write_text("a file in the way")
+    ai.pause_music()
+    assert spotify.mutes == [] and spotify.keys == ["pause"] and ai.HELD["android"]
+
+
+def test_streams_without_an_answer(ai):
+    assert ai.android_streams("", False) == [] and ai.android_streams("[]", True) == []
+
+
+def test_muting_without_wpctl(ai, monkeypatch):
+    def gone(*a, **k):
+        raise FileNotFoundError("wpctl")
+    monkeypatch.setattr(ai, "subprocess", Proxy(ai.subprocess, run=gone))
+    ai.mute_android([7], True)
+
+
+def test_commands_beside_the_main_loop(ai, monkeypatch):
+    monkeypatch.setattr(ai, "Gio", Gio)  # real programs
+    got, loop = [], GLib.MainLoop()
+
+    def done(status, out):
+        got.append((status, out))
+        if len(got) == 4:
+            loop.quit()
+    ai.run_async(["/nonexistent/program"], done)
+    assert got == [(None, "")]
+    for script in ("echo sound; exit 3", "kill -9 $$", r"printf '\377'"):
+        ai.run_async(["sh", "-c", script], done)
+    GLib.timeout_add_seconds(10, loop.quit)
+    loop.run()
+    assert sorted(got[1:], key=str) == [(0, ""), (3, "sound\n"), (None, "")]
+
+
+def test_the_sleep_timer_pauses_both(ai, spotify):
+    assert ai.music_off() is False
+    assert spotify.calls == ["Pause"] and spotify.keys == ["pause"]
+    spotify.fails, spotify.session = GLib.Error("no player"), None
+    assert ai.music_off() is False and spotify.keys == ["pause"]
+
+
+def test_music_of_a_headset_that_is_back_plays_on(ai, spotify, monkeypatch):
+    sink = ["hal_output"]
+    monkeypatch.setattr(ai, "default_sink", lambda: sink[0])
+    monkeypatch.setitem(ai.HEADSET, "hold", FakeSub([], None))
+    monkeypatch.setitem(ai.RESUME, "source", 0)
+    ai.pause_music()
+    ai.release_music()
+    held = ai.HELD["watch"]
+    assert ai.release_when_quiet() is False
+    watch = ai.RESUME["source"]
+    assert watch and spotify.glib.fire(watch) is True and spotify.glib.fire(held) is True
+    sink[0] = "bluez_output.00_11_22_33_44_55.1"
+    for _ in range(ai.RESUME_STEADY - 1):
+        assert spotify.glib.fire(watch) is True
+    assert spotify.glib.fire(watch) is False and spotify.keys == ["pause"]
+    spotify.glib.fire(held)
+    assert spotify.keys == ["pause", "play"]
+
+
+def test_music_stays_paused_when_its_headset_is_gone(ai, spotify, monkeypatch):
+    clock = [100.0]
+    monkeypatch.setattr(ai, "time", Proxy(ai.time, monotonic=lambda: clock[0]))
+    monkeypatch.setattr(ai, "default_sink", lambda: "hal_output")
+    monkeypatch.setitem(ai.RESUME, "source", 0)
+    ai.pause_music()
+    ai.release_music()
+    held = ai.HELD["watch"]
+    ai.keep_playing()
+    clock[0] += ai.RESUME_FOR
+    assert spotify.glib.fire(ai.RESUME["source"]) is False
+    assert held in spotify.glib.removed and not ai.held_music() and spotify.keys == ["pause"]
+
+
+@pytest.fixture
+def android_music(ai, spotify, monkeypatch):
+    monkeypatch.setattr(ai, "locked", lambda: False)
+
+    def run(raw, lang="de"):
+        monkeypatch.setattr(ai, "llm", lambda *a, **k: raw)
+        rnd = Rnd()
+        return ai.do_music("…", False, lang, rnd), rnd
+    return run
+
+
+def finish(ai, ph):
+    ai.release_music()
+    if ai.HELD["watch"]:
+        ph.glib.fire(ai.HELD["watch"])
+
+
+@pytest.mark.parametrize("raw,said,keys", [
+    ("pause | -", "Pause.", ["pause"]), ("resume | -", "Weiter geht's.", ["pause", "play"]),
+    ("next | -", "Nächstes.", ["pause", "next", "play"]), ("previous | -", "Zurück.", ["pause", "previous", "play"])])
+def test_music_commands_reach_the_android_app(ai, spotify, android_music, raw, said, keys):
+    ai.pause_music()
+    reply, rnd = android_music(raw)
+    assert reply == said and rnd.silent
+    finish(ai, spotify)
+    assert spotify.keys == keys
+
+
+def test_android_paused_before_the_request(ai, spotify, android_music):
+    spotify.streams = []
+    ai.pause_music()
+    assert android_music("resume | -")[0] == "Weiter geht's."
+    finish(ai, spotify)
+    assert spotify.keys == ["play"]
+    assert android_music("pause | -")[0] == "Pause." and spotify.keys == ["play", "pause"]
+
+
+def test_android_tells_nothing_about_what_plays(ai, spotify, android_music, monkeypatch):
+    ai.pause_music()
+    reply, rnd = android_music("now_playing | -")
+    assert reply == "Bei Android-Apps geht nur Pause, Weiter, Nächstes und Zurück." and not rnd.silent
+    assert android_music("sleep | -")[0] == reply
+    reply, rnd = android_music("sleep | 20")
+    assert reply == "Musik geht in 20 Minuten aus." and rnd.silent
+    (timer,) = spotify.glib.of_kind("seconds")
+    assert spotify.glib.sources[timer][1] == 1200
+    monkeypatch.setattr(ai, "DRY", True)
+    assert android_music("next | -")[0] == "Nächstes." and spotify.keys == ["pause"]
+
+
+def test_pause_on_request_keeps_the_phones_player_paused(ai, phone, android_music, monkeypatch):
+    phone.status = "Playing"
+    monkeypatch.setattr(ai, "emilia_playing", lambda: False)
+    monkeypatch.setattr(ai, "HOLD", 0)
+    ai.pause_music()
+    assert android_music("pause | -")[0] == "Pause."
+    ai.GLib.source_remove(ai.HOLD)
+    finish(ai, phone)
+    assert phone.calls == ["Pause", "Pause"] and phone.status == "Paused"
+
+
+def test_something_new_in_emilia_replaces_what_was_paused(ai, spotify, monkeypatch):
+    monkeypatch.setattr(ai, "emilia_mcp", lambda tool, args, timeout: {"result": {"content": [{"text": "{}"}]}})
+    ai.pause_music()
+    ai.mcp_tool("list_podcasts", {})
+    assert ai.held_music()
+    ai.mcp_tool("play_station", {"station_id": 1})
+    assert not ai.held_music()
 
 
 # --- a Bluetooth headset: its microphone, its long press, the conversation in hands-free -----------------------
@@ -2473,7 +2817,7 @@ def unheard(ai, subs, monkeypatch):
     monkeypatch.setattr(ai, "feedback", felt.append)
     monkeypatch.setattr(ai, "prefs", lambda: dict(ai.PREFS, language="auto"))
     monkeypatch.setattr(ai, "hotwords", lambda *a: ())
-    monkeypatch.setattr(ai, "duck", lambda: None)
+    monkeypatch.setattr(ai, "pause_music", lambda: None)
     monkeypatch.setattr(ai, "hush_ringing", lambda: None)
     monkeypatch.setattr(ai, "player", lambda: "Stopped")
     monkeypatch.setattr(ai, "CURRENT", None)
@@ -2634,7 +2978,7 @@ def test_headset_long_press_again_ends_listening(ai, dialog, subs):
 def test_headset_long_press_again_stops_an_answer(ai, dialog, monkeypatch):
     _said, rounds, logged = dialog
     up = []
-    monkeypatch.setattr(ai, "unduck", lambda: up.append(1))
+    monkeypatch.setattr(ai, "release_music", lambda: up.append(1))
     busy = ai.CURRENT = ai.Round()
     busy.listening = False
     voice_recognition(ai, False)
@@ -6000,7 +6344,7 @@ def test_music_down_whenever_the_microphone_opens(ai, bus):
     for kind in ("command", "follow", "confirm"):
         calls.clear()
         ai.Round(kind, ai.Confirm("Anrufen?", lambda: None) if kind == "confirm" else None)
-        assert calls[:2] == ["duck", "Start"]
+        assert calls[:2] == ["pause", "Start"]
 
 
 def test_the_model_through_a_missing_socket(ai, monkeypatch, tmp_path):

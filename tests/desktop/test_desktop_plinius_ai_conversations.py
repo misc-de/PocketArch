@@ -163,6 +163,10 @@ def conv(monkeypatch, tmp_path):
     monkeypatch.setattr(m, "GLib", glib)
     monkeypatch.setattr(m, "history_days", lambda: 30)
     monkeypatch.setattr(m, "twelve_hours", lambda: False)  # never the clock format of the machine running this
+    # RECENT is a conversation still going on when the test starts, however long the run before it took
+    now = time.time()
+    for name, value in (("NOW", now), ("OLD", now - 3 * 86400), ("RECENT", now - 120)):
+        monkeypatch.setitem(globals(), name, value)
     return m
 
 
@@ -195,7 +199,7 @@ def footers(win):
     return [w.footer.props["label"] if w.footer.props.get("visible", True) else None for w in win.chat.children]
 
 
-NOW = time.time()
+NOW = time.time()  # set anew by conv for each test
 OLD = NOW - 3 * 86400
 RECENT = NOW - 120
 

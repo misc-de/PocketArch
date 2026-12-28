@@ -8,7 +8,8 @@
      pkexec /usr/lib/waydroid-plinius/waydroid-plinius-google and shows its storage with
      pkexec /usr/lib/waydroid-plinius/waydroid-plinius-usage; the page of an Android app under Apps
      shows and switches its permissions with
-     pkexec /usr/lib/waydroid-plinius/waydroid-plinius-app.
+     pkexec /usr/lib/waydroid-plinius/waydroid-plinius-app; the voice assistant pauses what an
+     Android app plays with pkexec /usr/lib/waydroid-plinius/waydroid-plinius-media-key KEY.
      The file is also how Settings knows that Waydroid is there (its Android page). -->
 <policyconfig>
   <vendor>Plinius</vendor>
@@ -76,5 +77,18 @@
       <allow_active>yes</allow_active>
     </defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/waydroid-plinius/waydroid-plinius-app</annotate>
+  </action>
+
+  <!-- The media keys of a headset (pause, play, next, previous) for Android, nothing else: no PIN
+       for the active session, the voice assistant sends them on the locked phone too -->
+  <action id="org.plinius.waydroid.media-key">
+    <description>Pause or continue what an Android app plays</description>
+    <message>Authentication is required to control what an Android app plays</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/waydroid-plinius/waydroid-plinius-media-key</annotate>
   </action>
 </policyconfig>

@@ -81,7 +81,7 @@ def dialog(ai, monkeypatch):
     monkeypatch.setattr(ai, "feedback", lambda e: None)
     monkeypatch.setattr(ai, "log", logged.append)
     monkeypatch.setattr(ai, "speak", lambda text, lang, then=None, otherwise=None: said.append(text))
-    monkeypatch.setattr(ai, "duck", lambda: None)
+    monkeypatch.setattr(ai, "pause_music", lambda: None)
     monkeypatch.setattr(ai, "default_source", lambda: "hal_input")
     access = {"data-access": list(ALL)}
     monkeypatch.setattr(ai, "prefs", lambda: dict(ai.PREFS, **access))
