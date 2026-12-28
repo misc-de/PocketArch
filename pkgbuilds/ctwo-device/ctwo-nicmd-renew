@@ -8,9 +8,34 @@
 # a connection over the Wi-Fi was up, does not do this; flight mode does not cause it at all
 # (measured 2026-12-24). An update of oFono or its plugins, a crash or a restart by hand is such a
 # second start. The first start comes before nicmd's, and nicmd then is left alone.
+#
+# "hung": the same hang after a start of the phone alone, seen by ctwo-netd (measured 2026-12-28: 38
+# rounds in 80 minutes, IMS back within 15 s of nicmd's restart; ctwo-nicmd-renew.service). Only
+# while IMS is not registered and no call is up, and at most three times since boot: what three
+# restarts do not cure is something else.
 set -eu
 flag=/run/ctwo-nicmd-renew
-if [ ! -e "$flag" ]; then
+hung=/run/ctwo-nicmd-hung
+why="oFono's new start"
+if [ "${1:-}" = hung ]; then
+	why="a hang"
+	for modem in /ril_0 /ril_1; do
+		# A slot without a SIM card has neither interface
+		ims=$(busctl --json=short call org.ofono "$modem" org.ofono.IpMultimediaSystem GetProperties 2>/dev/null || true)
+		case $ims in *'"Registered":{"type":"b","data":true}'*) exit 0 ;; esac
+		calls=$(busctl --json=short call org.ofono "$modem" org.ofono.VoiceCallManager GetCalls 2>/dev/null || true)
+		case $calls in *"$modem/"*)
+			echo "ctwo-nicmd-renew: nicmd hangs, left alone during a call" >&2
+			exit 0
+			;;
+		esac
+	done
+	tries=$(cat "$hung" 2>/dev/null || echo 0)
+	if [ "$tries" -ge 3 ]; then
+		exit 0
+	fi
+	echo $((tries + 1)) > "$hung"
+elif [ ! -e "$flag" ]; then
 	: > "$flag"
 	exit 0
 fi
@@ -25,4 +50,4 @@ fi
 # As measured: oFono connected to the radio, then nicmd anew
 sleep 2
 attach /system/bin/setprop ctl.restart vendor.nicmd
-echo "ctwo-nicmd-renew: nicmd restarted after oFono's new start" >&2
+echo "ctwo-nicmd-renew: nicmd restarted after $why" >&2

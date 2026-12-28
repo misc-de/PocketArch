@@ -469,6 +469,14 @@ ctwo-device restarts `nicmd` with every start of oFono but the first since boot,
 it (`ctwo-nicmd-renew`, an `ExecStartPost` of `ofono.service`); mobile data stays up through that.
 In five starts of oFono, IMS was back over the Wi-Fi four times within 15 seconds; once imsd had
 begun its connection before the restart, and that connection took the 120 seconds above.
+
+The same hang comes after some starts of the phone without a second start of oFono, once in six
+measured: 38 rounds of 120 seconds in 80 minutes, IMS on neither network, and back within 15
+seconds of a restart of `nicmd`. `ctwo-netd` sees each round, as `nicmd` adds and removes the
+interface there: one after boot is normal, after two in a row it writes `/run/ctwo-netd/ims-hangs`,
+and `ctwo-nicmd-renew.path` starts `ctwo-nicmd-renew hung`. That restarts `nicmd` while IMS is not
+registered and no call is up, at most three times since boot. Why it hangs is not known.
+
 `nicmd` keeps its own log in `/data/vendor/nicmd/`, in a form that cannot be read.
 
 ### Open on the Qualcomm phone

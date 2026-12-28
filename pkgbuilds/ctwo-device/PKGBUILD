@@ -2,7 +2,7 @@
 
 pkgname=ctwo-device
 pkgver=0.1
-pkgrel=35
+pkgrel=36
 pkgdesc="Device configuration for Motorola Edge 50 Ultra (ctwo): binder, vendor nodes, display, boot chain check"
 arch=(aarch64)
 license=(MIT)
@@ -100,6 +100,8 @@ source=(
 	modem-sensors-libdl.c
 	ctwo-nicmd-renew
 	ctwo-ofono-nicmd.conf
+	ctwo-nicmd-renew.path
+	ctwo-nicmd-renew.service
 	crypt-files
 	crypt-prepare
 	60-ctwo-wifi-direct.conf
@@ -148,14 +150,16 @@ sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
             '8c3b3e6413178b9a0b4db9a1cf77e598d39c0e73b9cfc9d9110616b9481889bf'
             'f9e2f9107e1d16c413d5268bea1888e514f1cfdb446cce5bc0d5cfc015f76ae5'
             '5e4104e8e78f9fb35e6fdd45daa41a56238b5c9cc27d3610d74b985c2331da6d'
-            'dc51f33a37d93e7a72dc0ed1d38bc10b5bd1af7e2adb6b5516268dd6b7ed23d6'
-            '6e506ac6f36b5174545f307ff0baaeee29da7620aebe0fa05a8dba39e3584e12'
+            'd873b0b0678115d68090d6ddb6300edf62d7db2d68958ba34599adfb0d204fa4'
+            '0c4c23393e256a5979d3aad9416ce714b9752e153fe89310595360286c395a5d'
             '163ff55298b8605d5c41a184a58d1ecd8af8cecf7df884f1081971ba95a80d79'
             '54380b1432b727ea3c398f224d12f00761517563fc9c4e3fb8609ced1dac33b2'
             '08847a58b4d133e4160ace05673f9db1c28a5235ccb1fc4d7680d8092723f0af'
             '9920752aee5167cb2d9e277ec2c5879e6c7ed6699389b19e778695616896ae71'
-            '47099e1e0991516e1bc9eeb37ba01c135658e5e44186fd05bd97c618ff83b046'
+            '912907c26d58a43a2723698e43690f544d07860fed16f4628db68f3f81bc0175'
             '6c596ac2d9cd43060a74e14374d171b460dc561b55fa4d4394bc289afc56f688'
+            '37ea20cde2a976d289af58ab03d6d7a2af0cd96918fc574a36c2da2fb38ad31d'
+            'cefd99ac42ea627bc83aa94d66b252b067498d176c5baa3eeed1125564794d1e'
             '3a9096eca275715bb4bdf7e3a817ac0d31efb99b888c61c1b4b9a1ffba0e6898'
             'f067a16aefa24d88df1986d66865daff86cebd2ab00f713593c2ae8a6e55518f'
             'd3b00869d30f77463262e47f28c02506f34008d367cf932ead610cd04882d8dc'
@@ -237,6 +241,9 @@ package() {
 	# start of oFono but the first restarts it (ctwo-nicmd-renew)
 	install -Dm755 ctwo-nicmd-renew -t "$pkgdir/usr/lib/ctwo"
 	install -Dm644 ctwo-ofono-nicmd.conf "$pkgdir/usr/lib/systemd/system/ofono.service.d/ctwo-nicmd.conf"
+	# ... and it hangs after some starts of the phone without that: ctwo-netd sees it
+	install -Dm644 ctwo-nicmd-renew.path ctwo-nicmd-renew.service -t "$pkgdir/usr/lib/systemd/system"
+	ln -s ../ctwo-nicmd-renew.path "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
 	# A file the Android image lacks: merged into its init directory (.halium-overlay-dir), see
 	# halium-netbpfload.rc
 	install -Dm644 halium-netbpfload.rc "$o/system/etc/init/netbpfload.rc"

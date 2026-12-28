@@ -48,6 +48,16 @@ static void my_stability(GBinderLocalObject *o, int stability)
 }
 #define gbinder_local_object_set_stability my_stability
 
+/* awake|<s> and asleep|<s> move the clocks */
+#include <time.h>
+static long clock_awake = 1000, clock_all = 5000;
+static int my_clock(clockid_t id, struct timespec *t)
+{
+	*t = (struct timespec){id == CLOCK_BOOTTIME ? clock_all : clock_awake, 0};
+	return 0;
+}
+#define clock_gettime my_clock
+
 #define main real_main
 #include "ctwo-netd.c"
 #undef main
@@ -95,6 +105,11 @@ static gboolean run_script(gpointer data)
 			fake_gb_sm_present = atoi(a[1]);
 			presence_fn(sm, NULL);
 			printf("presence %s\n", a[1]);
+		} else if (!strcmp(a[0], "awake")) {
+			clock_awake += atoi(a[1]);
+			clock_all += atoi(a[1]);
+		} else if (!strcmp(a[0], "asleep")) {
+			clock_all += atoi(a[1]);
 		} else if (!strcmp(a[0], "added")) {
 			on_added(sm, atoi(a[1]), NULL);
 		}
@@ -133,13 +148,29 @@ def handle(net):
 @pytest.fixture(scope="module")
 def built(tmp_path_factory):
     d = tmp_path_factory.mktemp("ctwo-netd")
-    sandboxed_source(SRC, d, [], allow=("/dev/binder",))
+    sandboxed_source(SRC, d, [('"/run/ctwo-netd/ims-hangs"', 'getenv("HANG_FILE")')], allow=("/dev/binder",))
     return build_harness(d, "ctwo_netd", HARNESS)
 
 
 @pytest.fixture
 def netd(built):
     return functools.partial(run, built)
+
+
+@pytest.fixture
+def hung(netd, tmp_path):
+    """Runs the script; whether a hang was noted, and what was said."""
+    def go(*script, file=tmp_path / "ims-hangs"):
+        file.unlink(missing_ok=True) if file.parent.is_dir() else None
+        r = netd(f"call|{CREATE}|{RADIO}|", *script, env={**os.environ, "HANG_FILE": str(file)})
+        return file.exists(), r.stderr
+    return go
+
+
+def ims_round(*between, name="r_rmnet_data1"):
+    """IMS over the Wi-Fi brought up and removed again, with what happens in between."""
+    return [f"call|{ADD_IF}|{RADIO}|l{handle(1)},s{name}", *between, f"call|{REMOVE_IF}|{RADIO}|l{handle(1)},s{name}",
+            "awake|6"]
 
 
 def calls(out):
@@ -271,3 +302,49 @@ def test_without_the_binder_device_it_ends(netd):
     r = netd(env={**os.environ, "FAKE_NO_BINDER": "1"})
     assert r.stdout.splitlines() == ["rc=1", "gb="]
     assert "ctwo-netd: no /dev/binder" in r.stderr
+
+
+# --- nicmd hangs: imsd gives IMS over the Wi-Fi up after 120 seconds, over and over -----------------------------
+GIVEN_UP = ims_round("awake|120")
+
+
+def test_two_rounds_given_up_in_a_row_are_a_hang(hung):
+    assert hung(*GIVEN_UP)[0] is False  # one is normal after boot
+    noted, err = hung(*GIVEN_UP, *GIVEN_UP)
+    assert noted and err.count("IMS over the Wi-Fi given up 2 times in a row") == 1
+    # The count starts anew: after a restart of nicmd that did not help it takes two more
+    assert hung(*GIVEN_UP * 3)[1].count("in a row") == 1
+    assert hung(*GIVEN_UP * 4)[1].count("in a row") == 2
+
+
+@pytest.mark.parametrize("seconds,noted", [(109, False), (110, True), (135, True), (136, False), (3, False)])
+def test_only_imsds_time_counts(hung, seconds, noted):
+    assert hung(*ims_round(f"awake|{seconds}") * 2)[0] is noted
+
+
+def test_a_connection_that_stood_ends_the_row(hung):
+    assert hung(*GIVEN_UP, *ims_round("awake|433"), *GIVEN_UP)[0] is False
+
+
+def test_the_time_asleep_may_count_or_not(hung):
+    assert hung(*ims_round("awake|120", "asleep|600") * 2)[0]
+    assert hung(*ims_round("awake|40", "asleep|80") * 2)[0]
+    assert not hung(*ims_round("awake|40", "asleep|600") * 2)[0]
+
+
+def test_other_interfaces_do_not_count(hung):
+    assert not hung(*ims_round("awake|120", name="rmnet_data2") * 3)[0]
+    # The interface removed is not the one added last, or none was added
+    remove = f"call|{REMOVE_IF}|{RADIO}|l{handle(1)},s"
+    assert not hung(*[f"call|{ADD_IF}|{RADIO}|l{handle(1)},sr_rmnet_data1", "awake|120", remove + "r_rmnet_data2"] * 3)[0]
+    assert not hung(remove + "r_rmnet_data1", f"call|{REMOVE_IF}|{RADIO}|l{handle(1)},n")[0]
+
+
+def test_a_new_container_starts_the_count_anew(hung):
+    again = ["presence|0", "presence|1", f"call|{CREATE}|{RADIO}|"]
+    assert not hung(*GIVEN_UP, *again, *GIVEN_UP)[0]
+
+
+def test_a_hang_that_cannot_be_noted_is_said(hung, tmp_path):
+    noted, err = hung(*GIVEN_UP * 2, file=tmp_path / "missing" / "ims-hangs")
+    assert not noted and "ims-hangs: No such file or directory" in err

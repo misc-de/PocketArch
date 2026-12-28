@@ -1,0 +1,9 @@
+[Unit]
+Description=Watch for a hang of Qualcomm's modem data service
+# ctwo-netd writes the file once IMS over the Wi-Fi was given up twice in a row (ctwo-netd.c)
+
+[Path]
+PathChanged=/run/ctwo-netd/ims-hangs
+
+[Install]
+WantedBy=multi-user.target

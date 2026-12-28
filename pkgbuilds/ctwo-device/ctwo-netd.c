@@ -11,6 +11,11 @@
 //
 // Only Android's root, system and radio may call (nicmd runs as radio). When the container's
 // service manager comes back, the interface is registered again.
+//
+// It also sees when nicmd hangs: then the connection of IMS over the Wi-Fi (r_rmnet_data*) never comes
+// up, imsd gives it up after 120 seconds and starts over, without end, and the phone has neither
+// VoLTE nor Wi-Fi calls. One such round is normal after boot; after HANGS of them in a row HANG_FILE
+// is written, and ctwo-nicmd-renew.path has nicmd started anew.
 // SPDX-License-Identifier: MIT
 #include <errno.h>
 #include <gbinder.h>
@@ -18,6 +23,8 @@
 #include <glib.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
+#include <time.h>
 
 #define BINDER_DEVICE "/dev/binder"
 #define NETD_IFACE "android.system.net.netd.INetd"
@@ -54,11 +61,23 @@ enum { EX_NONE = 0, EX_SECURITY = -1, EX_SERVICE_SPECIFIC = -8 };
 #define HANDLE_MAGIC 0xcafed00d
 #define MARK_BITS 0x30000
 
+// imsd's 120 seconds, from the interface added to its removal, and the rounds in a row that count
+#define IMS_PREFIX "r_rmnet_data"
+#define HANG_MIN_S 110
+#define HANG_MAX_S 135
+#define HANGS 2
+#define HANG_FILE "/run/ctwo-netd/ims-hangs"
+
 static guint64 networks; // bit n: OEM network n is in use
 static GMainLoop *loop;
 static GBinderServiceManager *sm;
 static GBinderLocalObject *netd;
 static int exit_status;
+
+// The interface of IMS over the Wi-Fi, when it was added, and how often it was given up in a row
+static char ims_if[16];
+static struct timespec ims_awake, ims_all;
+static unsigned hangs;
 
 static void quit(int status)
 {
@@ -80,6 +99,44 @@ static unsigned network_id(gint64 handle)
 	    !(networks & (G_GUINT64_CONSTANT(1) << id)))
 		return 0;
 	return id;
+}
+
+static gboolean given_up(clockid_t clock, const struct timespec *since)
+{
+	struct timespec now;
+
+	clock_gettime(clock, &now);
+	return now.tv_sec - since->tv_sec >= HANG_MIN_S && now.tv_sec - since->tv_sec <= HANG_MAX_S;
+}
+
+static void ims_added(const char *ifname)
+{
+	if (!g_str_has_prefix(ifname, IMS_PREFIX))
+		return;
+	g_strlcpy(ims_if, ifname, sizeof(ims_if));
+	clock_gettime(CLOCK_MONOTONIC, &ims_awake);
+	clock_gettime(CLOCK_BOOTTIME, &ims_all);
+}
+
+static void ims_removed(const char *ifname)
+{
+	FILE *f;
+
+	if (!*ims_if || strcmp(ifname, ims_if))
+		return;
+	*ims_if = 0;
+	// imsd's timer with or without the time asleep
+	if (!given_up(CLOCK_MONOTONIC, &ims_awake) && !given_up(CLOCK_BOOTTIME, &ims_all)) {
+		hangs = 0;
+		return;
+	}
+	if (++hangs < HANGS)
+		return;
+	hangs = 0;
+	fprintf(stderr, "ctwo-netd: IMS over the Wi-Fi given up %u times in a row\n", HANGS);
+	f = fopen(HANG_FILE, "w");
+	if (!f || fclose(f))
+		fprintf(stderr, "ctwo-netd: %s: %s\n", HANG_FILE, g_strerror(errno));
 }
 
 // netd's lowest free OEM network ID, or 0
@@ -174,6 +231,10 @@ static GBinderLocalReply *on_netd(GBinderLocalObject *obj, GBinderRemoteRequest 
 			ifname = gbinder_reader_read_string16(&r);
 			fprintf(stderr, "ctwo-netd: %s %s OEM network %u\n", ifname ? ifname : "(none)",
 				code == ADD_INTERFACE ? "added to" : "removed from", id);
+			if (ifname && code == ADD_INTERFACE)
+				ims_added(ifname);
+			else if (ifname)
+				ims_removed(ifname);
 		}
 		write_status(&w, EX_NONE, NULL, 0);
 		break;
@@ -205,6 +266,8 @@ static void on_presence(GBinderServiceManager *m, void *user_data)
 	} else {
 		fprintf(stderr, "ctwo-netd: servicemanager ended\n");
 		networks = 0;
+		*ims_if = 0;
+		hangs = 0;
 	}
 }
 

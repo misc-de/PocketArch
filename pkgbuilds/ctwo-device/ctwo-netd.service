@@ -10,6 +10,8 @@ Requires=lxc-android-config.service
 ExecStart=/usr/lib/ctwo/ctwo-netd
 Restart=on-failure
 RestartSec=3
+# ims-hangs, for ctwo-nicmd-renew.path
+RuntimeDirectory=ctwo-netd
 # Root for the service manager, which refuses services of app IDs (systemd's dynamic users are
 # among them); no capabilities. It talks to the binder driver only
 CapabilityBoundingSet=

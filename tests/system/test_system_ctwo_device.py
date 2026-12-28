@@ -582,6 +582,83 @@ def test_nicmd_restart_that_fails_is_an_error_oFono_ignores(tmp_path):
     assert dropin["Service"]["ExecStartPost"].startswith("-")
 
 
+IMS = '{"type":"a{sv}","data":[{"Registered":{"type":"b","data":%s},"VoiceCapable":{"type":"b","data":%s}}]}'
+NO_CALLS = '{"type":"a(oa{sv})","data":[[]]}'
+A_CALL = '{"type":"a(oa{sv})","data":[[["/ril_1/voicecall01",{"State":{"type":"s","data":"active"}}]]]}'
+
+
+def nicmd_hung(tmp_path, ims=("false", None), calls=NO_CALLS, times=1, setprop_fails=False):
+    """Runs `ctwo-nicmd-renew hung` with busctl answering for oFono: IMS of the two slots registered or
+    not (None: no such interface), the calls of the second one. Returns the restarts and stderr."""
+    bin_ = tmp_path / "bin"
+    bin_.mkdir(exist_ok=True)
+    log = tmp_path / "calls.log"
+    log.write_text("")
+    cases = ""
+    for slot, state in enumerate(ims):
+        if state is not None:
+            cases += f"*'/ril_{slot} org.ofono.IpMultimediaSystem GetProperties') echo '{IMS % (state, state)}' ;;\n"
+    cases += f"*'/ril_1 org.ofono.VoiceCallManager GetCalls') echo '{calls}' ;;\n"
+    (bin_ / "busctl").write_text(f'#!/bin/sh\ncase "$*" in\n{cases}*) echo "no such interface" >&2; exit 1 ;;\nesac\n')
+    (bin_ / "timeout").write_text('#!/bin/sh\nshift\nexec "$@"\n')
+    (bin_ / "sleep").write_text("#!/bin/sh\n")
+    (bin_ / "lxc-attach").write_text(
+        f'#!/bin/sh\necho "lxc-attach $*" >> "{log}"\n'
+        f'case "$*" in *getprop*) echo running;; *setprop*) exit {1 if setprop_fails else 0};; esac\n')
+    for f in bin_.iterdir():
+        f.chmod(0o755)
+    script = tmp_path / "ctwo-nicmd-renew"
+    script.write_text((CTWO / "ctwo-nicmd-renew").read_text()
+                      .replace("/run/ctwo-nicmd-renew", str(tmp_path / "ofono-started"))
+                      .replace("/run/ctwo-nicmd-hung", str(tmp_path / "hung")))
+    env = dict(os.environ, PATH=f"{bin_}:{os.environ['PATH']}")
+    err = ""
+    for _ in range(times):
+        r = subprocess.run(["sh", str(script), "hung"], capture_output=True, text=True, env=env)
+        err += r.stderr
+        assert r.returncode == (1 if setprop_fails else 0)
+    assert not (tmp_path / "ofono-started").exists(), "oFono's first start is still to come"
+    return log.read_text().splitlines().count(SETPROP), err
+
+
+def test_a_hung_nicmd_is_restarted_three_times_at_most(tmp_path):
+    """The hang without a second start of oFono (measured 2026-12-28)."""
+    restarts, err = nicmd_hung(tmp_path)
+    assert restarts == 1 and "ctwo-nicmd-renew: nicmd restarted after a hang" in err
+    assert nicmd_hung(tmp_path, times=4)[0] == 2
+
+
+@pytest.mark.parametrize("ims", [("true", None), ("false", "true"), (None, "true")])
+def test_a_registered_ims_keeps_its_nicmd(tmp_path, ims):
+    assert nicmd_hung(tmp_path, ims=ims) == (0, "")
+    assert not (tmp_path / "hung").exists(), "not a try"
+
+
+def test_no_restart_during_a_call(tmp_path):
+    restarts, err = nicmd_hung(tmp_path, ims=(None, "false"), calls=A_CALL)
+    assert restarts == 0 and "left alone during a call" in err and not (tmp_path / "hung").exists()
+
+
+def test_a_restart_after_a_hang_that_fails_is_seen(tmp_path):
+    restarts, err = nicmd_hung(tmp_path, setprop_fails=True)
+    assert restarts == 1 and "restarted" not in err
+
+
+def test_the_hang_ctwo_netd_notes_starts_the_script():
+    path = {(s, k): v for s, k, v in unit_lines(CTWO / "ctwo-nicmd-renew.path")}
+    netd = {(s, k): v for s, k, v in unit_lines(CTWO / "ctwo-netd.service")}
+    note = path["Path", "PathChanged"]
+    assert f'#define HANG_FILE "{note}"' in (CTWO / "ctwo-netd.c").read_text()
+    assert note.startswith(f'/run/{netd["Service", "RuntimeDirectory"]}/')
+    service = {(s, k): v for s, k, v in unit_lines(CTWO / "ctwo-nicmd-renew.service")}
+    assert service["Service", "ExecStart"] == "/usr/lib/ctwo/ctwo-nicmd-renew hung"
+    assert service["Service", "Type"] == "oneshot" and service["Service", "SyslogLevel"] == "notice"
+    pkgbuild = (CTWO / "PKGBUILD").read_text()
+    assert ('install -Dm644 ctwo-nicmd-renew.path ctwo-nicmd-renew.service '
+            '-t "$pkgdir/usr/lib/systemd/system"') in pkgbuild
+    assert 'ln -s ../ctwo-nicmd-renew.path "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"' in pkgbuild
+
+
 def test_nicmd_renewed_after_oFonos_start_outside_its_sandbox():
     dropin = ini(CTWO / "ctwo-ofono-nicmd.conf")
     # "+": lxc-attach needs what oFono's sandbox takes away

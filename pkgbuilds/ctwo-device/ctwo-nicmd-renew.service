@@ -1,0 +1,10 @@
+[Unit]
+Description=Start Qualcomm's modem data service anew after a hang
+# Started by ctwo-nicmd-renew.path. Without a sandbox, as ctwo-ofono-nicmd.conf: lxc-attach enters
+# the container's namespaces and cgroup
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/ctwo/ctwo-nicmd-renew hung
+# The journal stores notice and above
+SyslogLevel=notice
