@@ -119,6 +119,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <linux/input.h>
 #include <math.h>
 #include <pthread.h>
@@ -169,6 +170,7 @@
  * this long past the last one */
 #define RINGTONE_GAP_MS 2000
 #define RINGTONE_EVENT "phone-incoming-call" /* feedbackd's event of a ringing call */
+#define THEME_DEPTH 8 /* objects and arrays in one another, a feedbackd theme has 4 */
 /* Leaving standby the HAL takes its writes at once, but the amplifiers sound only about 0.45 s
  * later (measured 2026-11-15 with the microphone: the start of a beep train was missing, its end
  * on time); sounds shorter than that (dialog-information, audio-volume-change: 60 ms) were never
@@ -1893,6 +1895,47 @@ static void voice_update(struct bridge *b)
 	}
 }
 
+/* Whether an object of feedbackd's theme below `it` gives a ringing call the sound `file` */
+static bool theme_rings_with(struct spa_json *it, bool object, const char *file, int depth)
+{
+	bool found = false, call = false, same = false;
+	char key[256] = "", value[PATH_MAX];
+	const char *v;
+	int len;
+	while (!object || spa_json_get_string(it, key, sizeof(key)) > 0) {
+		if ((len = spa_json_next(it, &v)) <= 0)
+			break;
+		if (spa_json_is_container(v, len)) {
+			struct spa_json sub;
+			if (depth >= THEME_DEPTH)
+				return false;
+			spa_json_enter(it, &sub);
+			found = theme_rings_with(&sub, spa_json_is_object(v, len), file, depth + 1) || found;
+		} else if (object && spa_json_parse_stringn(v, len, value, sizeof(value)) > 0) {
+			call = call || (!strcmp(key, "event-name") && !strcmp(value, RINGTONE_EVENT));
+			same = same || (!strcmp(key, "file-name") && !strcmp(value, file));
+		}
+	}
+	return found || (call && same);
+}
+
+/* The ringtone picked in Settings (Sounds and Vibration). feedbackd plays a file of one's own
+ * without the event id, so the file tells: the one Settings' theme has for a ringing call. A file
+ * picked for messages as well counts as the ringtone then: hands-free for a moment does a message
+ * no harm, a call that does not ring in the headset does. */
+static bool own_ringtone(const char *file)
+{
+	char *path = g_build_filename(g_get_user_config_dir(), "feedbackd", "themes", "plinius.json", NULL);
+	char *data = NULL;
+	gsize size = 0;
+	struct spa_json it;
+	bool ret = g_file_get_contents(path, &data, &size, NULL) &&
+		   spa_json_begin_object(&it, data, size) > 0 && theme_rings_with(&it, true, file, 0);
+	g_free(data);
+	g_free(path);
+	return ret;
+}
+
 /* The full properties of an app stream: its process and role */
 static void on_stream_info(void *data, const struct pw_node_info *info)
 {
@@ -1923,8 +1966,10 @@ static void on_stream_info(void *data, const struct pw_node_info *info)
 	const char *binary = spa_dict_lookup(info->props, PW_KEY_APP_PROCESS_BINARY);
 	const char *event = spa_dict_lookup(info->props, "event.id");
 	const char *media = spa_dict_lookup(info->props, PW_KEY_MEDIA_NAME);
+	const char *file = spa_dict_lookup(info->props, PW_KEY_MEDIA_FILENAME);
 	if (!s->ringtone && s->playback && binary && !strcmp(binary, "feedbackd") &&
-	    ((event && !strcmp(event, RINGTONE_EVENT)) || (media && !strcmp(media, RINGTONE_EVENT)))) {
+	    ((event && !strcmp(event, RINGTONE_EVENT)) || (media && !strcmp(media, RINGTONE_EVENT)) ||
+	     (!event && file && own_ringtone(file)))) {
 		s->ringtone = true;
 		bt_schedule(s->bridge);
 	}

@@ -5,6 +5,8 @@
 # streams on SCO, the release afterwards, timeouts and headsets that go away. Registry events
 # come from the stand-in PipeWire (c/dhw_audio_harness.c), the main loop runs with "idle".
 
+import json
+
 import pytest
 
 from dhw_audio_helpers import MIC, SCO_MIC, audio, kv  # noqa: F401 (fixture)
@@ -648,6 +650,58 @@ def test_ringtone_known_by_its_event_id(audio):
     # Learned once, it stays a ringtone
     assert [s["ringing"] for s in bt(out)] == ["1", "1"]
     assert "(ringing)" in out
+
+
+# A sound of one's own: feedbackd plays the file without the event id, its name is the path
+OWN = "/home/user/.local/share/plinius/sounds/Für Elise.oga"
+OWN_RINGTONE = [RINGTONE[0], "node-info:85:application.process.binary=feedbackd;media.role=event;"
+                             f"media.name={OWN};media.filename={OWN}"]
+
+
+def theme(tmp_path, *sounds, text=None):
+    """Settings' feedback theme with a file per event; its environment."""
+    path = tmp_path / "config" / "feedbackd" / "themes" / "plinius.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(text if text is not None else json.dumps({
+        "name": "plinius", "parent-name": "default",
+        "profiles": [
+            {"name": "full", "feedbacks": [
+                {"event-name": event, "type": "Sound", "file-name": file} for event, file in sounds]},
+            {"name": "quiet", "feedbacks": [
+                {"event-name": "phone-incoming-call", "type": "VibraPattern", "magnitudes": [1.0, 0.0],
+                 "durations": [150, 850]}]},
+            {"name": "silent", "feedbacks": []}]}, ensure_ascii=False, indent=2))
+    return {"XDG_CONFIG_HOME": str(tmp_path / "config")}
+
+
+@pytest.mark.parametrize("sounds", [
+    [("phone-incoming-call", OWN)],
+    [("message-new-instant", "/usr/share/sounds/x.oga"), ("phone-incoming-call", OWN)],
+    [("phone-incoming-call", OWN), ("message-new-instant", OWN)],  # for both: a call must ring
+])
+def test_own_ringtone_goes_to_the_headset(audio, tmp_path, sounds):
+    out = audio(*HEADSET, WEARABLE, *OWN_RINGTONE, "idle", "bt", **theme(tmp_path, *sounds))
+    assert bt(out)[-1]["ringing"] == "1"
+    assert "audio-hal-bridge: bluetooth hands-free on for bluez_output.AA.1 (ringing)" in out
+
+
+@pytest.mark.parametrize("sounds,text", [
+    ([("message-new-instant", OWN)], None),                             # a message with a sound of its own
+    ([("phone-incoming-call", OWN + "x"), ("message-new-email", OWN)], None),
+    ([("phone-incoming-call", OWN)], ""),                               # no JSON, cut off, no object
+    ([], '{"profiles": [{"feedbacks": [{"event-name": "phone-incoming-call", '),
+    ([], f'["phone-incoming-call", "{OWN}"]'),
+    # Deeper than any theme
+    ([], '{"a":' + "[" * 40 + f'{{"event-name":"phone-incoming-call","file-name":"{OWN}"}}' + "]" * 40 + "}"),
+])
+def test_other_own_sounds_leave_the_headset_alone(audio, tmp_path, sounds, text):
+    out = audio(*HEADSET, WEARABLE, *OWN_RINGTONE, "idle", "bt", **theme(tmp_path, *sounds, text=text))
+    assert bt(out)[-1]["ringing"] == "0" and "set-profile" not in out
+
+
+def test_own_sound_without_a_theme(audio, tmp_path):
+    out = audio(*HEADSET, WEARABLE, *OWN_RINGTONE, "idle", "bt", XDG_CONFIG_HOME=tmp_path)
+    assert bt(out)[-1]["ringing"] == "0"
 
 
 @pytest.mark.parametrize("cmds", [
