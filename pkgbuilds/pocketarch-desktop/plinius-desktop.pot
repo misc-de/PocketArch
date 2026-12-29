@@ -56,6 +56,9 @@ msgstr ""
 msgid "Other"
 msgstr ""
 
+msgid "Apps"
+msgstr ""
+
 msgid "Search apps"
 msgstr ""
 

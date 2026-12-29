@@ -1,0 +1,6 @@
+<?xml version="1.0"?>
+<!-- The menu on labwc's background, next to labwc-rc.xml: one of the user's own
+     (~/.config/labwc/menu.xml) comes before it. labwc-menu.sh writes the items -->
+<openbox_menu>
+  <menu id="root-menu" label="" execute="/usr/lib/plinius-desktop/labwc-menu.sh" />
+</openbox_menu>

@@ -280,6 +280,10 @@ class Session:
             if self.mode == "cast":
                 text = text.replace(BAR_END, '"custom/settings", "custom/tick", "clock"]')
                 text = text.replace(CLOCK, TICK + "\n  " + CLOCK)
+            elif self.mode == "monitor":
+                # What the settings card has is for the virtual screen and the viewer's keyboard;
+                # a monitor's resolution is set in GNOME Settings › Displays
+                text = text.replace(BAR_END, '"clock"]')
             config.write(text.replace("@POSITION@", position))
         log("bar at the", position)
         self.waybar = subprocess.Popen(["waybar", "-c", path, "-s", WAYBAR_STYLE])

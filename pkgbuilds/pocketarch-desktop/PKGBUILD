@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-desktop
 pkgver=0.1
-pkgrel=40
+pkgrel=41
 pkgdesc="A desktop on a monitor at the phone's port, on another computer's screen over VNC or on a TV, in the phone's own session: Phosh stays on the phone"
 arch=(any)
 license=(MIT)
@@ -36,6 +36,10 @@ license=(MIT)
 # labwc's windows in labAdwaita-dark (0.1-38, labwc-themes): an rc.xml of ours first in its
 # XDG_CONFIG_DIRS, one of the user's own still before it. The themes come with this package, not
 # with labwc from GNOME Settings, so that a labwc installed before gets them too
+# labwc has the app menu of the phone's desktop (0.1-41): a button in its bar, Alt+F1 and "Apps" in
+# the menu on its background (labwc-menu.xml, labwc-menu.sh); labwc-bar.sh tells the session's bus
+# labwc's display, so that apps started through D-Bus open in labwc
+# The bar on a monitor has no settings card (0.1-41): GNOME Settings › Displays sets the resolution
 depends=(bash bluez-utils dbus glib2 gtk-layer-shell gtk3 iptables libpulse networkmanager openssl
 	'pocketarch-phoc>=0.59.0-7' python python-cairo python-gobject python-pywayland systemd upower pocketarch-waybar
 	'pocketarch-wayvnc>=0.10.2-1' labwc-themes wl-mirror wlr-randr wtype pocketarch-xorg-xwayland)
@@ -78,6 +82,9 @@ source=(plinius-desktop-session
 	waybar.css
 	labwc-waybar.jsonc
 	labwc-rc.xml
+	labwc-menu.xml
+	labwc-menu.sh
+	labwc-bar.sh
 	xsession-xfce4-desktop.xml
 	xsession-xsettings.xml
 	xsession-xfwm4.xml
@@ -92,11 +99,11 @@ source=(plinius-desktop-session
 	org.plinius.desktop.gschema.xml
 	"${_langs[@]/%/.po}"
 	LICENSE)
-sha256sums=('c9a5cd925e382e96019a670d29210fd4e616c4122c5eecfc1e8b0feed3947582'
+sha256sums=('9ee8a5808758bca2ec9801f9eb3e26f9cd273cff6d565779b83137b39fec5bf9'
             '240bbf15c5e61856924d381a933c3af9863ecc3abd5178e245db55499283cc56'
             '8392839d0aaace5ca82c2d6b71f26dbdd7318096ce5fc870148fd6eed2adf3fb'
             '017fd376a229af469e731f2cbb80db1e461f3bf404a19ea2b67996a731c8c599'
-            'ce6b9c3e2a795389fe2a41d8feb5217dcaeb2278dac073364fc9695f6521cc7b'
+            '7f26435c38603a731c1ea0e75bcdf07e7100bb9705a446101208202947830932'
             '8149b7d1467295b62593b735cbb0bb20bcce1818748fac62120048760707621e'
             '5124a7ee6fb7682c0e9c0aad923aec672c091a2d24b6b689d3aee8f8007d870e'
             '0bf37aa4512b2ceeede3541f20f3e7acc7452e7080e0f5a72e506a0f55cfb48d'
@@ -114,10 +121,13 @@ sha256sums=('c9a5cd925e382e96019a670d29210fd4e616c4122c5eecfc1e8b0feed3947582'
             '0be7584f03e55d7a3fa46aa7a59c5fa4f5cfef1b5598fdca76748ec6dff36ad2'
             '70df44d468c42271d3d227f82231c7e9ae0be3b1cbb5bab7f984cf0fc59fde5f'
             '8e186ad39c2b19ac209edbbc84f3e508364a887f1452e0e505c6cffa88ad20f6'
-            '02a5c638eb55d4d35c0e6fa7b10dc5902b7f977fbfab273b8a31a7af18203797'
+            '6f82303fc7c19974fb7712e428799585450e19816608b4d1b6d7b982ec11f2d7'
             '29aebdfa39e3cc99e012ea59651a6085b2ae657f59b06166fc9b92233b2d4d58'
-            '7273140ea26ce2b5cd787d2e3f9a09d722938aaca476459077917db811a3159e'
-            'ae701995f29ddaae9a646beb6c7fc57b66f1ee60cd6cd13da8fc2a3a1b725f8d'
+            'e1277ffe45a987e45d0b2f30ce8a106ddd714a0e987ced566170acae6d549daf'
+            '2e22270224146fa9228341c8693f0725b37fa8aa444c1429a09637db407beb7b'
+            '472f3218a73c484f5ed7a73c7fad150fe85cbe798707622fe55236734c55b1c7'
+            'ef2dbc337f47c3975cc8c5f9661e6fd9c367411f080d96304a2b5eb6915f5e7b'
+            'c4dc163664d22d52ea2de31d4a80ec966455228ee498e501f388f85229094199'
             'a16f7f3c31f2a9c98ff4f85772c9d912575416cc65dc4ae8881abced3ea7714d'
             '5d0524ec8d3d02cd4b3bd88459bcf0d545be9fd0c90dc8c1867fc84586a265a7'
             'dadbbd510be13da866e24456f5dc943e207d61d282ad81a5952a64434fc02ef9'
@@ -130,14 +140,14 @@ sha256sums=('c9a5cd925e382e96019a670d29210fd4e616c4122c5eecfc1e8b0feed3947582'
             '1cb5235f7c8b567e7ee840e665a5ff72b095f041a13bea34f5b5c08f04d4fddd'
             'd919ae4bebd48264999ab94384024564f851eec6c94badd017d64b9f99370219'
             '9e0c27c1ab24c4c660224d812520562f5554781a0e05821cc8b07445e09a4c94'
-            '882888bcf4c7123e6a3f821351145ec75e534cf8fa99f6506b5dbc26b3d402a0'
-            'e8e1607b0a40674f8efb9996ef800a74026a5904588227c2ad998da50f11a42e'
-            'cd058a8fac596ad8536638a3751202c426423f7fe05e8fe6c29923e2f957a116'
-            '1d9aa2181a5b03e1e7562ee9e13f0d197f43261ea2fe1495e483857488026587'
-            '9690218e6ec8cfc254b6be7104be21b35df951d45ea37192425fa5ff1bad9854'
-            '7657e479091189d29fa90974d229edc9440cebfec324de6e7ca8abdad8d64ad2'
-            '1bb201685b547ef1319c5dfb41ead79fab6ad653cc3c7a48510a7f74f86a837c'
-            '1428f9380b23fc25ae3f15919e30600791a54c5e1cf483b7f9734776a7350d02'
+            '9408cbb6b73013375a1ba04051a7c596d6eff3c4fc5b40cc334a978513569ad1'
+            '4c85d90057c034cc55a7f2b3c81f1c3dd84397fe1134e9620572b02a26bec879'
+            '9ed568fc79922caee238da769f5da5d110f9cc096f3b8b8be8a4bc98cc900645'
+            '416845a50db134989a7bc70d61aa652f2e3ae6fc705893305e0bf4bfb6e99d0d'
+            '883bda0a2491a7684a868a748c09c2c6f3b1d7550d120e91839cddbd05ca644a'
+            '3c092fcb7d2f4007933734e13a93f7d37b059bfde599541f894d647e55d1f4ac'
+            '0408db8d9a565c3f1759a470120c1555ebf82a7b5f5b6a046b6bba7b6c2ed4b6'
+            '6828ace7f1b508e4505debe62931ee5b1576a047c8988ed24e399a2a621a1615'
             '1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 build() {
@@ -157,12 +167,13 @@ package() {
 		desk-apps.py desk-apps-toggle desk-battery.py desk-network.py desk-settings.py \
 		desk-sound.py desk-bluetooth.py desk-notifications.py desk-cast.py battery-status.sh \
 		wifi-status.sh sound-status.sh volume.sh bluetooth-status.sh notifications-status.sh \
-		cast-status.sh tick.sh
+		cast-status.sh tick.sh labwc-menu.sh labwc-bar.sh
 	install -Dm644 -t "$lib" desk_common.py
 	install -Dm644 -t "$lib/desk_protocol" desk_protocol/*.py
 	install -Dm644 -t "$pkgdir/usr/share/plinius-desktop" waybar.jsonc waybar.css
 	install -Dm644 labwc-waybar.jsonc "$pkgdir/usr/share/plinius-desktop/labwc/waybar.jsonc"
 	install -Dm644 labwc-rc.xml "$pkgdir/usr/share/plinius-desktop/labwc/xdg/labwc/rc.xml"
+	install -Dm644 labwc-menu.xml "$pkgdir/usr/share/plinius-desktop/labwc/xdg/labwc/menu.xml"
 	install -Dm644 xsession-xfce4-desktop.xml \
 		"$pkgdir/usr/share/plinius-desktop/xsession/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml"
 	install -Dm644 xsession-xsettings.xml \

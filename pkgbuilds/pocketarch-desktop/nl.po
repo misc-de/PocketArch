@@ -47,6 +47,9 @@ msgstr "Favorieten"
 msgid "Other"
 msgstr "Overig"
 
+msgid "Apps"
+msgstr "Apps"
+
 msgid "Search apps"
 msgstr "Apps zoeken"
 

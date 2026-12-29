@@ -284,6 +284,22 @@ def test_on_a_tv_a_pixel_ticks_instead_of_the_seconds(session, mod, monkeypatch)
                                      "return-type": "json", "tooltip": False}
 
 
+def test_on_a_monitor_the_bar_has_no_settings_card(session, mod, monkeypatch):
+    """Its resolution and scale are the virtual screen's, its keyboard the VNC viewer's: on a
+    monitor none of them did anything, GNOME Settings › Displays sets the resolution there."""
+    monkeypatch.setattr(mod, "WAYBAR_TEMPLATE", str(DESK / "waybar.jsonc"))
+    monkeypatch.setattr(mod.common, "bar_position", lambda: "top")
+    monkeypatch.setattr(mod.subprocess, "Popen", lambda cmd: cmd[0])
+    session.output, session.mode = "DP-1", "monitor"
+    os.makedirs(mod.common.SCREEN_DIR)
+    session.start_bar()
+    text = open(os.path.join(mod.common.SCREEN_DIR, "waybar-monitor.jsonc")).read()
+    config = json.loads(re.sub(r"^\s*//.*$", "", text, flags=re.M))
+    assert config["output"] == "DP-1"
+    assert config["modules-right"] == ["custom/notifications", "custom/sound", "custom/wifi",
+                                       "custom/bluetooth", "custom/cast", "custom/battery", "clock"]
+
+
 def test_the_bar_s_icons_in_their_order(session, mod, monkeypatch):
     """Messages, sound left of the network, Bluetooth right of it, streaming after it, the
     battery, the settings' three dots right of it next to the clock; no fullscreen button."""
@@ -1530,7 +1546,8 @@ def test_start_nested_session_labwc_with_its_bar(monitor, mod, monkeypatch, tmp_
     assert monitor.start_nested_session(mod.common.LABWC_SESSION) is True
     assert monitor.log == [
         ["dbus-run-session", "--", "sh", "-c",
-         "labwc -s 'waybar -c /usr/share/plinius-desktop/labwc/waybar.jsonc'"],
+         "labwc -s '/usr/lib/plinius-desktop/labwc-bar.sh "
+         "/usr/share/plinius-desktop/labwc/waybar.jsonc'"],
         ["/usr/lib/plinius-desktop/plinius-desktop-fullscreen", "labwc", "HDMI-A-1", "60"]]
     # It never hands its display to systemd and D-Bus
     assert popen.env["LABWC_UPDATE_ACTIVATION_ENV"] == "0"
@@ -1595,8 +1612,10 @@ def test_write_sway_config_where_it_cannot_write(mod, tmp_path, capsys):
 def test_labwc_s_bar_is_where_the_package_puts_it(mod):
     text = (DESK / "labwc-waybar.jsonc").read_text()
     bar = json.loads(re.sub(r"^\s*//.*$", "", text, flags=re.M))
-    assert bar["modules-left"] == ["wlr/taskbar"]
+    assert bar["modules-left"] == ["image#apps", "wlr/taskbar"]
     assert "clock" in bar["modules-right"]
+    # At the edge the app menu opens at
+    assert bar["position"] == mod.common.LABWC_SESSION["env"]["PLINIUS_DESKTOP_BAR"]
     pkgbuild = (DESK / "PKGBUILD").read_text()
     assert f'install -Dm644 labwc-waybar.jsonc "$pkgdir{mod.common.LABWC_BAR}"' in pkgbuild
     assert mod.common.LABWC_BAR in mod.common.LABWC_SESSION["exec"]
@@ -1615,6 +1634,36 @@ def test_labwc_s_theme_is_where_the_package_puts_it(mod):
     assert "\tlabwc-rc.xml\n" in pkgbuild
     depends = re.search(r"^depends=\((.*?)\)", pkgbuild, re.M | re.S).group(1).split()
     assert "labwc-themes" in depends
+
+
+APP_MENU = "/usr/lib/plinius-desktop/desk-apps.py"
+
+
+def test_labwc_opens_the_app_menu_from_bar_key_and_menu(mod):
+    """In a process of its own, never through desk-apps-toggle: the menu that waits for that one
+    belongs to the desktop over VNC or on a TV and would open there."""
+    import xml.etree.ElementTree as ET
+    bar = json.loads(re.sub(r"^\s*//.*$", "", (DESK / "labwc-waybar.jsonc").read_text(), flags=re.M))
+    assert bar["image#apps"]["on-click"] == APP_MENU
+    # The same picture as the button of the phone's desktop
+    assert f'url("file://{bar["image#apps"]["path"]}")' in (DESK / "waybar.css").read_text()
+    keyboard = ET.parse(DESK / "labwc-rc.xml").getroot().find("keyboard")
+    # labwc's own keys stay: without <default /> a <keyboard> with keys replaces them
+    assert keyboard.find("default") is not None
+    keys = {k.get("key"): k.find("action").attrib for k in keyboard.findall("keybind")}
+    assert keys == {"A-F1": {"name": "Execute", "command": APP_MENU}}
+    menu = ET.parse(DESK / "labwc-menu.xml").getroot().find("menu")
+    assert menu.get("id") == "root-menu"
+    assert menu.get("execute") == "/usr/lib/plinius-desktop/labwc-menu.sh"
+
+
+def test_labwc_s_menu_and_scripts_are_where_the_package_puts_them(mod):
+    pkgbuild = (DESK / "PKGBUILD").read_text()
+    menu = mod.common.LABWC_CONFIG + "/labwc/menu.xml"
+    assert f'install -Dm644 labwc-menu.xml "$pkgdir{menu}"' in pkgbuild
+    programs = re.search(r'install -Dm755 -t "\$lib" (.*?[^\\])\n', pkgbuild, re.S).group(1).split()
+    assert {"labwc-menu.sh", "labwc-bar.sh", "desk-apps.py"} <= set(programs)
+    assert mod.common.LABWC_START == "/usr/lib/plinius-desktop/labwc-bar.sh"
 
 
 def test_hide_autostarts_leaves_only_the_session_s_own(mod, tmp_path):

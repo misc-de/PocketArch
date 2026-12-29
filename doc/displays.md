@@ -79,9 +79,9 @@ selects it. Other X sessions appear when they are installed.
 
 | Desktop | Kind | What it is like | Installed with it |
 |---|---|---|---|
-| Phosh | the phone's session | the phone's apps on a desktop with a taskbar, app menu, settings, sound, network, Bluetooth, notifications and streaming in the bar; the same desktop as over VNC and on a TV | nothing (part of `pocketarch-desktop`) |
+| Phosh | the phone's session | the phone's apps on a desktop with a taskbar, app menu, sound, network, Bluetooth, notifications and streaming in the bar; the same desktop as over VNC and on a TV, without their settings card, which has nothing that applies to a monitor | nothing (part of `pocketarch-desktop`) |
 | GNOME | nested Wayland compositor | GNOME's shell with the Activities overview and the dash, as on a computer | `gnome-shell`, `mutter-devkit` |
-| labwc | nested Wayland compositor | light, with stacking windows as on a computer, in the dark theme labAdwaita; a bar of its own (Waybar), its menu is a right click on the background | `labwc`, `pocketarch-wlroots0.20`, `foot` |
+| labwc | nested Wayland compositor | light, with stacking windows as on a computer, in the dark theme labAdwaita; a bar of its own (Waybar) with the app menu of the Phosh desktop, which `Alt`+`F1` and a right click on the background (Apps) open too | `labwc`, `pocketarch-wlroots0.20`, `foot` |
 | Sway | nested Wayland compositor | tiling: windows side by side, used mostly with the keyboard; Sway's own defaults, a background and a program menu | `sway`, `pocketarch-wlroots0.20`, `swaybg`, `wmenu`, `foot` |
 | XFCE | X session in Xwayland | a classic desktop with panel, desktop icons, file manager (Thunar) and terminal; starts with the Agata theme in its Nord dark edition | `xfce4-session`, `xfwm4`, `xfce4-panel`, `xfdesktop`, `xfce4-settings`, `xfconf`, `thunar`, `tumbler`, `xfce4-terminal`, `xfce4-appfinder`, `agata-gtk-theme` |
 | other X sessions | X session in Xwayland | whatever is installed with a file in `/usr/share/xsessions` | installed by hand |
@@ -103,7 +103,11 @@ wlroots they could draw only on the processor. labwc starts with the bar of
 `/usr/share/plinius-desktop/labwc/waybar.jsonc` and its windows in labAdwaita-dark
 (`labwc-themes`, which comes with `pocketarch-desktop`), with Adwaita's icons:
 `/usr/share/plinius-desktop/labwc/xdg` comes first in its `XDG_CONFIG_DIRS`, and labwc takes the
-first `rc.xml` it finds, so one of the user's own in `~/.config/labwc` replaces ours. Sway starts
+first `rc.xml` and `menu.xml` it finds, so those of the user's own in `~/.config/labwc` replace
+ours. The app menu is `desk-apps.py`, started anew each time: the bar's button, `Alt`+`F1`
+(`rc.xml`) and the menu on the background (`menu.xml`, whose items `labwc-menu.sh` writes in the
+phone's language) open it. `labwc-bar.sh` first gives labwc's display to the session's own D-Bus
+and to nothing else, so that apps started through D-Bus open in labwc, then starts the bar. Sway starts
 with its own defaults (`/etc/sway/config`), copied without the lines that include
 `/etc/sway/config.d`: Arch's `50-systemd-user.conf` there would hand Sway's display to systemd,
 and the phone's apps would then start on the monitor.

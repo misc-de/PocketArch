@@ -1,12 +1,20 @@
 // The bar of labwc on a monitor at the phone's port (plinius-desktop-session starts labwc with
-// it): the windows, the tray, sound, battery and the time. labwc's own menu opens with a right
-// click on the background, a terminal with Super+Return
+// it): the app menu, the windows, the tray, sound, battery and the time. The app menu also opens
+// with Alt+F1 and from labwc's menu, a right click on the background; a terminal with Super+Return
 {
   "layer": "top",
   "position": "bottom",
   "height": 32,
-  "modules-left": ["wlr/taskbar"],
+  "modules-left": ["image#apps", "wlr/taskbar"],
   "modules-right": ["tray", "pulseaudio", "battery", "clock"],
+  // The app menu of the phone's desktop, in a process of its own: the one that waits for
+  // desk-apps-toggle belongs to the desktop over VNC or on a TV, which may run besides
+  "image#apps": {
+    "path": "/usr/share/icons/hicolor/scalable/apps/org.plinius.Software.svg",
+    "size": 24,
+    "tooltip": false,
+    "on-click": "/usr/lib/plinius-desktop/desk-apps.py"
+  },
   "wlr/taskbar": {
     "format": "{icon} {title}",
     "max-length": 32,

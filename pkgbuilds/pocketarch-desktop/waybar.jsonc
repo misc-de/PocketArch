@@ -71,7 +71,8 @@
     "tooltip": false,
     "on-click": "/usr/lib/plinius-desktop/desk-apps-toggle cast"
   },
-  // Three vertical dots (view-more-symbolic, waybar.css) right of the battery: the settings card
+  // Three vertical dots (view-more-symbolic, waybar.css) right of the battery: the settings card,
+  // not on a monitor (plinius-desktop-session takes it out there)
   "custom/settings": {
     "format": "⋮",
     "tooltip": false,

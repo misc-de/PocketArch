@@ -47,6 +47,9 @@ msgstr "Избранное"
 msgid "Other"
 msgstr "Другие"
 
+msgid "Apps"
+msgstr "Приложения"
+
 msgid "Search apps"
 msgstr "Поиск приложений"
 

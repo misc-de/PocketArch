@@ -133,6 +133,18 @@ def test_bar_position(desk, monkeypatch, known, stored, expected):
     assert desk.bar_position() == expected
 
 
+@pytest.mark.parametrize("named, expected", [
+    ("bottom", "bottom"), ("top", "top"), ("left", "top"), ("", "top")])
+def test_bar_position_of_a_session_with_a_bar_of_its_own(desk, monkeypatch, named, expected):
+    """labwc's bar stays at the bottom, wherever the bar of the phone's desktop is."""
+    FakeSchemaSource.known = True
+    FakeSettings.values = {"org.plinius.desktop": {"bar-position": "top"}}
+    monkeypatch.setattr(Gio, "SettingsSchemaSource", FakeSchemaSource)
+    monkeypatch.setattr(Gio, "Settings", FakeSettings)
+    monkeypatch.setenv("PLINIUS_DESKTOP_BAR", named)
+    assert desk.bar_position() == expected
+
+
 def test_anchor_to_bar_uses_the_bars_edge(desk, monkeypatch):
     shell = fakes.namespace("GtkLayerShell")
     shell.calls = []
@@ -952,7 +964,10 @@ def test_find_session_labwc_runs_nested(desk, fake_bin, monkeypatch):
     fake_bin.stub("labwc")
     monkeypatch.setenv("PATH", fake_bin.env(isolated=True)["PATH"])
     found = desk.find_session("labwc")
-    assert found["exec"] == "labwc -s 'waybar -c /usr/share/plinius-desktop/labwc/waybar.jsonc'"
+    assert found["exec"] == ("labwc -s '/usr/lib/plinius-desktop/labwc-bar.sh "
+                             "/usr/share/plinius-desktop/labwc/waybar.jsonc'")
+    # The app menu opens at labwc's bar, wherever the bar of the phone's desktop is
+    assert found["env"]["PLINIUS_DESKTOP_BAR"] == "bottom"
     assert (found["wayland"], found["window"], found["desktop_names"]) == (True, "labwc", "labwc:wlroots")
     assert found["env"]["LABWC_UPDATE_ACTIVATION_ENV"] == "0"
     # With our defaults (its theme) before the system's

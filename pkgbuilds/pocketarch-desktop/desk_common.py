@@ -46,16 +46,20 @@ GNOME_SESSION = {"name": "gnome", "exec": "gnome-shell --devkit --no-x11",
 # wlroots' Wayland backend by name: the phone's session sets WLR_BACKENDS=drm,libinput for phoc,
 # and with that inherited Sway took the DRM device phoc holds ("Unable to create backend").
 GPU_ENV = {"WLR_BACKENDS": "wayland", "WLR_RENDERER": "gles2", "WLR_EGL_BIND_WAYLAND_DISPLAY": "1"}
-# labwc with its windows in a bar of their own (its menu is a right click on the background).
+# labwc with the app menu and its windows in a bar of its own, always at the bottom (labwc-bar.sh
+# starts it; labwc's own menu is a right click on the background).
 # It would hand its display to systemd and D-Bus on a DRM backend only; never from here, the
 # phone's apps would start on the monitor then
 LABWC_BAR = "/usr/share/plinius-desktop/labwc/waybar.jsonc"
-# Our defaults for labwc (its theme labAdwaita-dark), first in XDG_CONFIG_DIRS: labwc takes the
-# first rc.xml it finds, one of the user's own in ~/.config/labwc before this one
+LABWC_START = "/usr/lib/plinius-desktop/labwc-bar.sh"
+# Our defaults for labwc (its theme labAdwaita-dark, the key and the menu for the apps), first in
+# XDG_CONFIG_DIRS: labwc takes the first rc.xml and menu.xml it finds, those of the user's own in
+# ~/.config/labwc before these
 LABWC_CONFIG = "/usr/share/plinius-desktop/labwc/xdg"
-LABWC_SESSION = {"name": "labwc", "exec": f"labwc -s 'waybar -c {LABWC_BAR}'",
+LABWC_SESSION = {"name": "labwc", "exec": f"labwc -s '{LABWC_START} {LABWC_BAR}'",
                  "desktop_names": "labwc:wlroots", "wayland": True, "window": "labwc",
-                 "env": dict(GPU_ENV, LABWC_UPDATE_ACTIVATION_ENV="0"),
+                 "env": dict(GPU_ENV, LABWC_UPDATE_ACTIVATION_ENV="0",
+                             PLINIUS_DESKTOP_BAR="bottom"),
                  "config_dirs": LABWC_CONFIG}
 # Sway with its own defaults, without the files of /etc/sway/config.d: Arch's
 # 50-systemd-user.conf there hands its display to systemd, the phone's apps would start on the
@@ -129,7 +133,10 @@ BAR_POSITIONS = ("top", "bottom")
 
 
 def bar_position():
-    """ "top" or "bottom"; top without the schema (as its default)."""
+    """ "top" or "bottom"; top without the schema (as its default). A session with a bar of its
+    own (labwc) names that one's edge in PLINIUS_DESKTOP_BAR."""
+    if os.environ.get("PLINIUS_DESKTOP_BAR") in BAR_POSITIONS:
+        return os.environ["PLINIUS_DESKTOP_BAR"]
     from gi.repository import Gio
     source = Gio.SettingsSchemaSource.get_default()
     if source is None or source.lookup(SCHEMA, True) is None:

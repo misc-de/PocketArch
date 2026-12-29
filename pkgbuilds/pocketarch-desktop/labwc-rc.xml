@@ -2,10 +2,18 @@
 <!-- labwc on a monitor at the phone's port: plinius-desktop-session puts this file's directory
      first in labwc's XDG_CONFIG_DIRS, so an rc.xml of the user's own (~/.config/labwc) still
      comes before it. The windows in labAdwaita-dark (labwc-themes), their icons from Adwaita as
-     the phone's apps: without <icon> labwc looks for an icon theme of the window theme's name -->
+     the phone's apps: without <icon> labwc looks for an icon theme of the window theme's name.
+     Alt+F1 opens the app menu besides labwc's own keys (<default />); Super+Space never gets here,
+     phoc switches the keyboard layout with it -->
 <labwc_config>
   <theme>
     <name>labAdwaita-dark</name>
     <icon>Adwaita</icon>
   </theme>
+  <keyboard>
+    <default />
+    <keybind key="A-F1">
+      <action name="Execute" command="/usr/lib/plinius-desktop/desk-apps.py" />
+    </keybind>
+  </keyboard>
 </labwc_config>

@@ -1,11 +1,13 @@
 # The shell scripts of plinius-desktop: the firewall switch (plinius-desktop-set, as a copy with
 # its paths in tmp_path), the bar's network, battery, sound, Bluetooth and notification status,
-# the volume on scrolling, the TV's tick, the VNC keys.
+# the volume on scrolling, the TV's tick, labwc's bar and menu, the VNC keys.
 
 import json
 import os
+import re
 import stat
 import subprocess
+import xml.etree.ElementTree as ET
 
 import pytest
 
@@ -399,6 +401,50 @@ def test_tick_changes_every_second(tmp_path, fake_bin):
     lines = [json.loads(l) for l in r.stdout.splitlines()]
     assert [l["class"] for l in lines] == ["a", "b", "a"]
     assert count.read_text().split() == ["1", "1", "1"]
+
+
+# ----- labwc-bar.sh and labwc-menu.sh -----
+
+@pytest.mark.parametrize("fails", ["", "1"])
+def test_labwc_s_bar_starts_once_the_bus_knows_the_display(tmp_path, fake_bin, fails):
+    """Only the session's own bus learns labwc's display, not systemd: the phone's apps would
+    start on the monitor. The bar comes even when the bus does not take it."""
+    log = tmp_path / "log"
+    for tool in ("dbus-update-activation-environment", "waybar"):
+        fake_bin.stub(tool, f'echo "{tool} $* on $WAYLAND_DISPLAY" >> "{log}"; '
+                            f'[ {tool} = waybar ] || exit "${{BUS_FAILS:-0}}"')
+    r = subprocess.run(["bash", str(DESK / "labwc-bar.sh"), "/conf/waybar.jsonc"],
+                       capture_output=True, text=True,
+                       env=fake_bin.env(isolated=True, WAYLAND_DISPLAY="wayland-1", BUS_FAILS=fails))
+    assert r.returncode == 0, r.stderr
+    assert log.read_text().splitlines() == [
+        "dbus-update-activation-environment WAYLAND_DISPLAY DISPLAY on wayland-1",
+        "waybar -c /conf/waybar.jsonc on wayland-1"]
+    assert ("keeps its display" in r.stderr) == bool(fails)
+
+
+@pytest.mark.parametrize("lang", [None, "de", "es", "fr", "it", "nl", "pl", "pt", "ru"])
+def test_labwc_s_menu_in_the_phone_s_language(tmp_path, fake_bin, lang):
+    """The app menu first, then labwc's own items: their words come from labwc's translations."""
+    words = {}
+    if lang:
+        po = (DESK / f"{lang}.po").read_text()
+        words["plinius-desktop Apps"] = re.search(r'^msgid "Apps"\nmsgstr "(.+)"$', po, re.M).group(1)
+        words["labwc Exit"] = "labwc's word"
+    answers = "".join(f'"{key}") printf %s "{word}" ;;\n' for key, word in words.items())
+    fake_bin.stub("gettext", f'[ "$1" = -d ] || exit 1\ncase "$2 $3" in\n{answers}*) printf %s "$3" ;;\nesac')
+    r = subprocess.run(["bash", str(DESK / "labwc-menu.sh")], capture_output=True, text=True,
+                       env=fake_bin.env(isolated=True))
+    assert r.returncode == 0, r.stderr
+    menu = ET.fromstring(r.stdout)
+    assert menu.tag == "openbox_pipe_menu"
+    assert [(e.get("label"), e.find("action").attrib) if e.tag == "item" else e.tag for e in menu] == [
+        (words.get("plinius-desktop Apps", "Apps"),
+         {"name": "Execute", "command": "/usr/lib/plinius-desktop/desk-apps.py"}),
+        ("Terminal", {"name": "Execute", "command": "lab-sensible-terminal"}),
+        "separator",
+        ("Reconfigure", {"name": "Reconfigure"}),
+        (words.get("labwc Exit", "Exit"), {"name": "Exit"})]
 
 
 # ----- plinius-desktop-keys -----
