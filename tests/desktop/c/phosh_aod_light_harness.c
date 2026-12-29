@@ -1,14 +1,14 @@
 /*
- * Harness for the light sensor part of aod.c of pocketarch-phosh 0116 (taken from the patch, see
- * test_desktop_phosh_aod_light.py): the always-on display with half the light in the dark. A
+ * Harness for the light sensor part of aod.c of pocketarch-phosh (from the prepared tree, see
+ * test_desktop_phosh_aod_light.py): the always-on display with half the light in the dark, more by day. A
  * PhoshAod here is a plain GObject with the fields that part uses; its content box only records
- * its opacity. On the system bus of the test (a private dbus-daemon with a fake sensor proxy):
+ * its opacity and the style class of the day. On the system bus of the test (a private dbus-daemon with a fake sensor proxy):
  *
  *   stdin "new"      a new always-on display, as aod_show () makes one (claim_light ())
  *   stdin "destroy"  as aod_hide () destroys it (dispose: release_light ())
  *   stdin "quit"     ends it
  *
- * stdout: "ready", "opacity <value>" for each set, "exit"; GLib's debug messages as well.
+ * stdout: "ready", "opacity <value>" and "day <0 or 1>" for each set, "exit"; GLib's debug messages as well.
  */
 #include <gio/gio.h>
 #include <stdio.h>
@@ -21,6 +21,28 @@ gtk_widget_set_opacity (GtkWidget *widget, double opacity)
 {
   widget->opacity = opacity;
   printf ("opacity %.2f\n", opacity);
+}
+
+typedef GtkWidget GtkStyleContext;
+
+static GtkStyleContext *
+gtk_widget_get_style_context (GtkWidget *widget)
+{
+  return widget;
+}
+
+static void
+gtk_style_context_add_class (GtkStyleContext *context, const char *name)
+{
+  g_assert (context && g_str_equal (name, "phosh-aod-day"));
+  puts ("day 1");
+}
+
+static void
+gtk_style_context_remove_class (GtkStyleContext *context, const char *name)
+{
+  g_assert (context && g_str_equal (name, "phosh-aod-day"));
+  puts ("day 0");
 }
 
 #define PHOSH_TYPE_AOD (phosh_aod_get_type ())

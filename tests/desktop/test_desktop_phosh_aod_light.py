@@ -1,11 +1,12 @@
-# pocketarch-phosh 0116: the always-on display has half its light in the dark. While it is shown it
-# claims the light sensor on a system bus connection of its own (Phosh's own claim ends when the
+# pocketarch-phosh 0116 and 0187: the always-on display has half its light in the dark and 1.3 times
+# its light by day. While it is shown it claims the light sensor on a system bus connection of its own (Phosh's own claim ends when the
 # screen blanks, and sensor-proxy-bridge counts claims per connection). The light sensor part of
-# aod.c is taken from the patch as it is and compiled into c/phosh_aod_light_harness.c; a fake
+# aod.c is taken from the prepared tree and compiled into c/phosh_aod_light_harness.c; a fake
 # sensor proxy on a private system bus answers GetAll, ClaimLight and ReleaseLight and emits
 # PropertiesChanged as sensor-proxy-bridge does.
 
 import queue
+import re
 import subprocess
 import threading
 import time
@@ -15,14 +16,15 @@ from pathlib import Path
 import pytest
 
 from conftest import PKG, REPO, compile_c, load_script
+from prepare_helper import Unavailable, run_prepare
 
 PHOSH = PKG / "pocketarch-phosh"
 PATCH = next(PHOSH.glob("0116-aod-*.patch"))
+DAY_PATCH = next(PHOSH.glob("0187-aod-*.patch"))
 HARNESS = Path(__file__).parent / "c/phosh_aod_light_harness.c"
 DHW = REPO / "tests/daemons-hw/dhw_daemon_bus.py"
 BRIDGE = PKG / "sensor-proxy-bridge/sensor-proxy-bridge.c"
 
-NAME = PATH = IFACE = None  # set below from the patch
 PROXY_XML = """<node><interface name='net.hadess.SensorProxy'>
   <method name='ClaimLight'/><method name='ReleaseLight'/>
   <property name='HasAmbientLight' type='b' access='read'/>
@@ -37,36 +39,40 @@ def added():
     return "\n".join(line[1:] for line in part.splitlines() if line.startswith("+"))
 
 
-def defines():
-    code = added()
-    start = code.index("/*\n * Dark below AOD_DARK_LUX")
-    end = code.index("static gboolean aod_dark;\n") + len("static gboolean aod_dark;\n")
-    return code[start:end]
-
-
-def light_code():
-    code = added()
-    start = code.index("/* Light: dark is below")
-    return code[start:code.index("/* Light end */")]
-
-
-def define(name):
-    for line in defines().splitlines():
-        if line.startswith(f"#define {name} "):
-            return line.split(None, 2)[2].strip().strip('"')
+def patched(name):
+    """A value one of the two patches defines, 0187's before 0116's"""
+    for patch in (DAY_PATCH, PATCH):
+        found = re.search(rf"^\+#define {name} +(\S+)$", patch.read_text(), re.M)
+        if found:
+            return found.group(1).strip('"')
     raise AssertionError(name)
 
 
-NAME, PATH, IFACE = (define(n) for n in ("SENSOR_PROXY_NAME", "SENSOR_PROXY_PATH", "SENSOR_PROXY_IFACE"))
-DARK, BRIGHT = float(define("AOD_DARK_LUX")), float(define("AOD_BRIGHT_LUX"))
-OPACITY = float(define("AOD_DARK_OPACITY"))
+NAME, PATH, IFACE = (patched(n) for n in ("SENSOR_PROXY_NAME", "SENSOR_PROXY_PATH", "SENSOR_PROXY_IFACE"))
+DARK, BRIGHT, DAY, DAY_END = (float(patched(n)) for n in ("AOD_DARK_LUX", "AOD_BRIGHT_LUX",
+                                                          "AOD_DAY_LUX", "AOD_DAY_END_LUX"))
+OPACITY = float(patched("AOD_DARK_OPACITY"))
 
 
 @pytest.fixture(scope="module")
-def harness(tmp_path_factory):
+def aod_c(tmp_path_factory):
+    """aod.c with all patches"""
+    work = tmp_path_factory.mktemp("phosh-aod-light")
+    try:
+        r = run_prepare("pocketarch-phosh", work)
+    except Unavailable as e:
+        pytest.skip(str(e))
+    assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]
+    return (work / "src/phosh/src/aod.c").read_text()
+
+
+@pytest.fixture(scope="module")
+def harness(aod_c, tmp_path_factory):
     d = tmp_path_factory.mktemp("aod-light")
-    (d / "defines.c").write_text(defines())
-    (d / "light.c").write_text(light_code())
+    last = "static AodLight aod_light;\n"
+    (d / "defines.c").write_text(aod_c[aod_c.index("/*\n * Dark below AOD_DARK_LUX"):
+                                       aod_c.index(last) + len(last)])
+    (d / "light.c").write_text(aod_c[aod_c.index("/* Light: what @lux is"):aod_c.index("/* Light end */")])
     return compile_c(d / "harness", [HARNESS],
                      flags=[f'-DAOD_LIGHT_DEFINES="{d / "defines.c"}"',
                             f'-DAOD_LIGHT_SOURCE="{d / "light.c"}"'],
@@ -181,6 +187,10 @@ class Aod:
     def opacities(self):
         return [float(line.split()[1]) for line in list(self.out) if line.startswith("opacity ")]
 
+    def day(self):
+        """Whether the content has the greys of the day"""
+        return [line for line in list(self.out) if line.startswith("day ")][-1] == "day 1"
+
     def quit(self):
         self.send("quit")
         code = self.proc.wait(timeout=20)
@@ -238,7 +248,21 @@ def world(dhw, harness, tmp_path):
 def test_dark_is_half_of_the_light():
     # Over black an OLED pixel at opacity a gives about a^2.2 of its light (sRGB's gamma)
     assert OPACITY ** 2.2 == pytest.approx(0.5, abs=0.01)
-    assert 0 < DARK < BRIGHT
+    assert 0 < DARK < BRIGHT < DAY_END < DAY
+
+
+def test_day_is_a_third_more_light(aod_c):
+    # The same power law for the greys: what the day's give over those of a lit room
+    css = aod_c[aod_c.index("aod_css[] ="):aod_c.index("/* Plinius AoD place:")]
+
+    def grey(selector):
+        value, = re.findall(rf'"{re.escape(selector)} {{ color: #(\w{{6}});', css)
+        assert value[:2] * 3 == value
+        return int(value[:2], 16)
+
+    for selector in (".phosh-aod-clock", ".phosh-aod-date", ".phosh-aod-info", ".phosh-aod-info image"):
+        more = (grey(f".phosh-aod-day {selector}") / grey(selector)) ** 2.2
+        assert more == pytest.approx(1.3, abs=0.015), selector
 
 
 def test_a_dark_room_dims_the_display(world):
@@ -251,19 +275,20 @@ def test_a_dark_room_dims_the_display(world):
     assert len(w.proxy.claims) == 1
 
 
-def test_a_lit_room_stays_bright(world):
-    w = world(lux=300.0)
+def test_a_lit_room_stays_as_it_was(world):
+    w = world(lux=80.0)
     w.shown()
-    w.debug("Ambient light 300.0 lux: light")
+    w.debug("Ambient light 80.0 lux: room")
     time.sleep(0.2)
     # Set once at the start, no frame for a value that changes nothing
     assert w.aod.opacities() == [1.0]
+    assert not w.aod.day()
 
 
 def test_the_light_switches_with_a_gap(world):
-    w = world(lux=300.0)
+    w = world(lux=80.0)
     w.shown()
-    w.debug("Ambient light 300.0 lux: light")
+    w.debug("Ambient light 80.0 lux: room")
     steps = [(DARK + 1, 1.0), (DARK - 0.5, OPACITY), (DARK + 1, OPACITY), (BRIGHT - 0.5, OPACITY),
              (BRIGHT, 1.0), (DARK, 1.0), (0.0, OPACITY)]
     for lux, opacity in steps:
@@ -272,6 +297,28 @@ def test_the_light_switches_with_a_gap(world):
         assert w.aod.opacities()[-1] == opacity, lux
     # Only the two changes drew a frame
     assert w.aod.opacities() == [1.0, OPACITY, 1.0, OPACITY]
+
+
+def test_daylight_with_a_gap(world):
+    w = world(lux=DAY)
+    w.shown()
+    w.debug(f"Ambient light {DAY:.1f} lux: day")
+    w.wait(w.aod.day, "the greys of the day")
+    steps = [(DAY_END, "day"), (DAY_END - 1, "room"), (DAY - 1, "room"), (DAY + 1, "day"),
+             (0.0, "dark"), (DAY, "day"), (DAY_END - 2, "room")]
+    for lux, name in steps:
+        w.proxy.light(lux)
+        w.debug(f"Ambient light {lux:.1f} lux: {name}")
+        w.wait(lambda: w.aod.day() == (name == "day"), name)
+        assert w.aod.opacities()[-1] == (OPACITY if name == "dark" else 1.0), lux
+    # A frame at the start and one per change: the first step changes nothing, nor does the third
+    assert len(w.aod.opacities()) == 1 + 1 + 5
+    # The next display starts with the last decision
+    w.proxy.light(DAY + 2)
+    w.wait(w.aod.day, "day")
+    w.aod.send("destroy", "new")
+    w.debug("done new")
+    assert w.aod.day()
 
 
 def test_a_new_display_starts_dark_in_the_dark(world):
@@ -330,9 +377,9 @@ def test_without_the_sensor_proxy_the_display_stays_as_it_is(world):
 
 
 def test_only_the_sensor_proxy_is_heard(world):
-    w = world(lux=300.0)
+    w = world(lux=80.0)
     w.shown()
-    w.debug("Ambient light 300.0 lux: light")
+    w.debug("Ambient light 80.0 lux: room")
     other = w.bus.connect()
     try:
         w.proxy.light(0.0, conn=other)
@@ -346,6 +393,7 @@ def test_the_patch_wires_it_into_the_display():
     code = added()
     text = PATCH.read_text()
     # Claimed once the content box is there, released before the rest goes
+    assert DAY_PATCH.name in (PHOSH / "PKGBUILD").read_text()
     constructed = text.split("phosh_aod_constructed", 1)[1]
     assert constructed.index("gtk_container_add (GTK_CONTAINER (self), self->box);") < \
         constructed.index("+  claim_light (self);")

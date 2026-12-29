@@ -176,6 +176,20 @@ def test_started_slot_marked_as_on_the_other_motorola():
             '"$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"' in pkgbuild(VIENNA))
 
 
+def test_always_on_display_gets_a_level_of_its_own():
+    # Motorola's panel driver has no doze: plinius-backlight-wake sets the level while the clock shows
+    unit = (VIENNA / "vienna-backlight-wake.conf").read_text()
+    starts = re.findall(r"^ExecStart=(.*)$", unit, re.M)
+    assert starts == ["", "/usr/bin/plinius-backlight-wake card0-DSI-1 lcd-backlight 416"]
+    text = pkgbuild(VIENNA)
+    assert "vienna-backlight-wake.conf" in array(text, "source")
+    assert "/plinius-backlight-wake.service.d/vienna.conf" in text
+    # The argument is there from this version on
+    assert "pocketarch-backlight-wake>=0.6" in array(text, "depends")
+    # The Plinius's panel dozes at a level of its own
+    assert "backlight-wake" not in pkgbuild(PLINIUS)
+
+
 def test_pen_input_is_no_tablet():
     (rule,) = [l for l in (VIENNA / "61-vienna-pen.rules").read_text().splitlines()
                if l and not l.startswith("#")]

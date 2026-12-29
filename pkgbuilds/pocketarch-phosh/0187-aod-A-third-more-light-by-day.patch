@@ -1,0 +1,142 @@
+From 4d1f92804268c4df62fc2237e5e0d5c5618b2cd5 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 11:45:00 +0100
+Subject: [PATCH] aod: A third more light by day
+
+From 200 lux on the clock, the date and the battery give 1.3 times
+their light, until the light falls below 100 lux. The greys get lighter
+for it, as the panel's own level is fixed while it dozes. A room lit by
+lamps in the evening keeps the light it had, a dark one half of it.
+---
+ src/aod.c | 65 ++++++++++++++++++++++++++++++++++++++-----------------
+ 1 file changed, 45 insertions(+), 20 deletions(-)
+
+diff --git a/src/aod.c b/src/aod.c
+index e70757af..b1a3f96f 100644
+--- a/src/aod.c
++++ b/src/aod.c
+@@ -20,9 +20,10 @@
+  * While it is shown, $XDG_RUNTIME_DIR/plinius-aod exists: plinius-suspend then wakes the
+  * phone at each full minute for the clock.
+  *
+- * In the dark the content has half its light. The always-on display claims the light sensor
+- * itself while it is shown: Phosh's own claim (PhoshAmbient) ends when the screen blanks, and
+- * the sensor proxy counts claims per D-Bus connection, so this one has a connection of its own.
++ * In the dark the content has half its light, by daylight a third more. The always-on display
++ * claims the light sensor itself while it is shown: Phosh's own claim (PhoshAmbient) ends when the
++ * screen blanks, and the sensor proxy counts claims per D-Bus connection, so this one has a
++ * connection of its own.
+  */
+ 
+ #define G_LOG_DOMAIN "phosh-aod"
+@@ -49,10 +50,13 @@
+ 
+ /*
+  * Dark below AOD_DARK_LUX, light again from AOD_BRIGHT_LUX on: the gap keeps a flickering lamp or
+- * a hand passing over the sensor from switching to and fro
++ * a hand passing over the sensor from switching to and fro. Daylight likewise from AOD_DAY_LUX on,
++ * until it falls below AOD_DAY_END_LUX; a room lit by lamps in the evening stays below that.
+  */
+-#define AOD_DARK_LUX   5.0
+-#define AOD_BRIGHT_LUX 15.0
++#define AOD_DARK_LUX    5.0
++#define AOD_BRIGHT_LUX  15.0
++#define AOD_DAY_LUX     200.0
++#define AOD_DAY_END_LUX 100.0
+ /* Over black an OLED pixel at this opacity gives 0.73^2.2, half of its light */
+ #define AOD_DARK_OPACITY 0.73
+ 
+@@ -61,7 +65,12 @@
+ #define SENSOR_PROXY_IFACE "net.hadess.SensorProxy"
+ 
+ /* The last decision: the always-on display made anew when the phone locks, and the next one, start with it */
+-static gboolean aod_dark;
++typedef enum {
++  AOD_LIGHT_ROOM,
++  AOD_LIGHT_DARK,
++  AOD_LIGHT_DAY,
++} AodLight;
++static AodLight aod_light;
+ 
+ enum {
+   PROP_0,
+@@ -97,7 +106,12 @@ static const char aod_css[] =
+   ".phosh-aod-clock { color: #b4b4b4; text-shadow: none; transition: none; }\n"
+   ".phosh-aod-date { color: #8c8c8c; text-shadow: none; transition: none; }\n"
+   ".phosh-aod-info { color: #8c8c8c; font-size: 15px; }\n"
+-  ".phosh-aod-info image { color: #8c8c8c; -gtk-icon-effect: dim; }\n";
++  ".phosh-aod-info image { color: #8c8c8c; -gtk-icon-effect: dim; }\n"
++  /* By daylight the greys give 1.3 times their light: each value times 1.3^(1/2.2) */
++  ".phosh-aod-day .phosh-aod-clock { color: #cbcbcb; }\n"
++  ".phosh-aod-day .phosh-aod-date { color: #9e9e9e; }\n"
++  ".phosh-aod-day .phosh-aod-info { color: #9e9e9e; }\n"
++  ".phosh-aod-day .phosh-aod-info image { color: #9e9e9e; }\n";
+ 
+ 
+ /* Plinius AoD place: the clock and the date where the lock screen has them */
+@@ -290,31 +304,42 @@ on_notifications_changed (PhoshAod *self)
+ }
+ 
+ 
+-/* Light: dark is below AOD_DARK_LUX, or below AOD_BRIGHT_LUX for a display that is dark already */
+-static gboolean
+-aod_dark_for_light (gboolean dark, double lux)
++/* Light: what @lux is, for a display that shows itself for @light now; see AOD_DARK_LUX */
++static AodLight
++aod_light_for (AodLight light, double lux)
+ {
+-  return lux < (dark ? AOD_BRIGHT_LUX : AOD_DARK_LUX);
++  if (lux < (light == AOD_LIGHT_DARK ? AOD_BRIGHT_LUX : AOD_DARK_LUX))
++    return AOD_LIGHT_DARK;
++  if (lux >= (light == AOD_LIGHT_DAY ? AOD_DAY_END_LUX : AOD_DAY_LUX))
++    return AOD_LIGHT_DAY;
++  return AOD_LIGHT_ROOM;
+ }
+ 
+ 
+ static void
+-set_dark (PhoshAod *self, gboolean dark)
++set_light (PhoshAod *self, AodLight light)
+ {
+-  aod_dark = dark;
+-  gtk_widget_set_opacity (self->box, dark ? AOD_DARK_OPACITY : 1.0);
++  GtkStyleContext *context = gtk_widget_get_style_context (self->box);
++
++  aod_light = light;
++  gtk_widget_set_opacity (self->box, light == AOD_LIGHT_DARK ? AOD_DARK_OPACITY : 1.0);
++  if (light == AOD_LIGHT_DAY)
++    gtk_style_context_add_class (context, "phosh-aod-day");
++  else
++    gtk_style_context_remove_class (context, "phosh-aod-day");
+ }
+ 
+ 
+ static void
+ on_light_level (PhoshAod *self, double lux)
+ {
+-  gboolean dark = aod_dark_for_light (aod_dark, lux);
++  static const char * const names[] = { "room", "dark", "day" };
++  AodLight light = aod_light_for (aod_light, lux);
+ 
+-  g_debug ("Ambient light %.1f lux: %s", lux, dark ? "dark" : "light");
++  g_debug ("Ambient light %.1f lux: %s", lux, names[light]);
+   /* Only a change draws a new frame */
+-  if (dark != aod_dark)
+-    set_dark (self, dark);
++  if (light != aod_light)
++    set_light (self, light);
+ }
+ 
+ 
+@@ -420,7 +445,7 @@ claim_light (PhoshAod *self)
+   g_autoptr (GError) err = NULL;
+   g_autofree char *address = NULL;
+ 
+-  set_dark (self, aod_dark);
++  set_light (self, aod_light);
+ 
+   address = g_dbus_address_get_for_bus_sync (G_BUS_TYPE_SYSTEM, NULL, &err);
+   if (!address) {
+-- 
+2.56.1
+

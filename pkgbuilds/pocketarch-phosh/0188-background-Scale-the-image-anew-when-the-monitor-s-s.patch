@@ -1,0 +1,54 @@
+From 90eee5c1e53476a13e016a2d1878f1343c105e0d Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 12:09:16 +0100
+Subject: [PATCH] background: Scale the image anew when the monitor's scale is
+ known
+
+GTK creates a surface with the scale factor of the first monitor, the
+phone's 3, and changes it to the monitor's own once the surface is shown
+there. The image was scaled before that and never again: a monitor at
+scale 1 showed the upper left corner of the wallpaper, three times as
+large and blurred. The same happened when a monitor's scale changed.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/background.c | 16 ++++++++++++++++
+ 1 file changed, 16 insertions(+)
+
+diff --git a/src/background.c b/src/background.c
+index dcb9f2e5..e2d0347a 100644
+--- a/src/background.c
++++ b/src/background.c
+@@ -272,6 +272,21 @@ update_image (PhoshBackground *self)
+ }
+ 
+ 
++/*
++ * GTK gives a new surface the scale of the first monitor and corrects it once the surface is on
++ * its own: the image made for the first scale is too large or too small then. An image still
++ * loading is made with the new scale anyway.
++ */
++static void
++on_scale_factor_changed (PhoshBackground *self)
++{
++  if (!self->configured || self->needs_update)
++    return;
++
++  update_image (self);
++}
++
++
+ static void
+ on_background_cache_fetch_ready (GObject *source_object, GAsyncResult *res, gpointer data)
+ {
+@@ -391,6 +406,7 @@ phosh_background_class_init (PhoshBackgroundClass *klass)
+ static void
+ phosh_background_init (PhoshBackground *self)
+ {
++  g_signal_connect (self, "notify::scale-factor", G_CALLBACK (on_scale_factor_changed), NULL);
+ }
+ 
+ 
+-- 
+2.56.1
+

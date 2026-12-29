@@ -173,6 +173,16 @@ With the always-on display, the panel does not go off but dozes: MediaTek's CRTC
 The always-on display costs about 0.85 % of the battery an hour (about 40 mA) at the same share
 of time asleep; its minute wake-ups cap each sleep at 60 s.
 
+Its light follows the light sensor: below 5 lux half of it, from 200 lux on (until it falls below
+100) 1.3 times as much (patches 0116 and 0187). The Plinius's panel driver gives a dozing panel one
+fixed level, so Phosh changes the greys and the opacity of the content instead.
+
+The Edge 50 Neo has the same chip, and its panel keeps the last picture with the CRTC off too, but
+Motorola's panel driver has no low-power mode: the panel stays at the brightness of the screen.
+There `plinius-backlight-wake` sets a level while the clock is shown (416 of 4080, about 7 nits;
+`vienna-backlight-wake.conf` of `vienna-device`) and gives the screen its own back at the end. What
+the always-on display costs on the Neo is not measured.
+
 ### On a panel that cannot doze
 
 The Edge 50 Ultra's display driver offers no low-power mode to the system, and lit all the time the

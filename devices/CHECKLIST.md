@@ -198,8 +198,10 @@ before everything else a phone gets.
   `plinius-suspend` to draw the next minute.
 - **The CRTC off while dozing:** the driver's wakelock shows it (Plinius: `mtk_drm_crtc_suspend`);
   `dpms` says nothing about doze.
-- **Brightness while dozing:** dimmer in the dark; the right level again after waking
-  (`pocketarch-backlight-wake` sees `$XDG_RUNTIME_DIR/plinius-aod`).
+- **Brightness while dozing:** a panel driver without a doze function of its own (Neo) keeps the
+  screen's brightness: give `plinius-backlight-wake` a level (its third argument). Dimmer in the
+  dark, brighter by day; the right level again after waking (`pocketarch-backlight-wake` sees
+  `$XDG_RUNTIME_DIR/plinius-aod`).
 - **Waking from it:** power key, double tap, picking up; not during calls (proximity).
 - **Cost:** measured on the phone (Plinius: about 40 mA, 0.85 % an hour).
 

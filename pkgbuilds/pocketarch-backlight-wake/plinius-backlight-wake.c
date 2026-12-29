@@ -1,4 +1,4 @@
-// plinius-backlight-wake [CONNECTOR [LED]]: sets the backlight again whenever the display is
+// plinius-backlight-wake [CONNECTOR [LED [AOD_LEVEL]]]: sets the backlight again whenever the display is
 // switched on. LED names an LED (the Plinius's lcd-backlight) or, if there is no such LED, a
 // backlight device (Qualcomm's panel0-backlight). On the Plinius the MediaTek panel driver leaves
 // the backlight dark when the display comes back from power-off; under Android its lights HAL sets
@@ -16,6 +16,9 @@
 // as off: the panel dozes, and its CRTC comes on for a moment each minute for the clock. The panel
 // also needs its backlight set again after that. An always-on display can be over in less than two
 // polls (240 ms measured with quick presses of the power key), so inotify reports the flag.
+// On the Plinius the panel dozes at a low level of its own. A panel whose driver knows no such mode
+// (Edge 50 Neo) would show the clock at the screen's brightness: AOD_LEVEL is the LED's level for the
+// always-on display there. The level from before comes back with its end.
 // The display being on, it also keeps the screen colour the light sensor's firmware works with: see
 // ALS_COLOR and ALS_FILE.
 // The files in the runtime directories belong to the session's user, and any of the user's processes
@@ -31,6 +34,7 @@
 #include <glob.h>
 #include <poll.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -89,6 +93,14 @@ static long long now_ms(void)
 
 	clock_gettime(CLOCK_MONOTONIC, &ts);
 	return ts.tv_sec * 1000LL + ts.tv_nsec / 1000000;
+}
+
+static volatile sig_atomic_t stopping;
+
+static void on_stop(int sig)
+{
+	(void)sig;
+	stopping = 1;
 }
 
 static int read_text(int fd, char *buf, size_t len)
@@ -368,6 +380,31 @@ static void keep_als_color(void)
 	}
 }
 
+/*
+ * The LED's level while an always-on display is shown (AOD_LEVEL). The panel only takes a level with
+ * its CRTC on: that is so for a second after the flag appears. The level from before comes back at the
+ * end, or the one the shell set meanwhile; one it set after the end stays.
+ */
+static void keep_aod_level(int fd, const char *path, int level, int aod, int lit)
+{
+	static int before;
+	char value[32];
+	int v;
+
+	if (level <= 0 || (aod ? !lit : !before) || read_text(fd, value, sizeof(value)) < 0)
+		return;
+	v = atoi(value);
+	if (aod) {
+		// 0 means dark on purpose
+		if (v > 0 && v != level && write_value(path, level) == 0)
+			before = v;
+		return;
+	}
+	if (v == level)
+		write_value(path, before);
+	before = 0;
+}
+
 static void run_hooks(int on)
 {
 	struct dirent **names;
@@ -397,6 +434,7 @@ int main(int argc, char **argv)
 {
 	const char *connector = argc > 1 ? argv[1] : "card0-DSI-1";
 	const char *led = argc > 2 ? argv[2] : "lcd-backlight";
+	int aod_level = argc > 3 ? atoi(argv[3]) : 0;
 	char dpms_path[256], brightness_path[256], state[32], value[32];
 	snprintf(dpms_path, sizeof(dpms_path), "/sys/class/drm/%s/dpms", connector);
 	snprintf(brightness_path, sizeof(brightness_path), "/sys/class/leds/%s/brightness", led);
@@ -421,7 +459,12 @@ int main(int argc, char **argv)
 	struct pollfd pfd = {.fd = inotify, .events = POLLIN};
 	int ended = 0;
 	long long settle_at = 0;
-	for (;;) {
+	// Stopped during an always-on display, it leaves the screen's own level behind
+	if (aod_level > 0) {
+		signal(SIGTERM, on_stop);
+		signal(SIGINT, on_stop);
+	}
+	while (!stopping) {
 		int als_changed = 0;
 
 		watchdog_ping();
@@ -433,7 +476,9 @@ int main(int argc, char **argv)
 		aod = ask_user_files(als_changed);
 		if (read_text(dpms, state, sizeof(state)) < 0)
 			continue;
-		int on = strcmp(state, "On") == 0 && !aod;
+		int lit = strcmp(state, "On") == 0;
+		int on = lit && !aod;
+		keep_aod_level(brightness, brightness_path, aod_level, aod, lit);
 		int settled = settle_at && now_ms() >= settle_at;
 		if (on && (!was_on || ended || settled) && read_text(brightness, value, sizeof(value)) == 0) {
 			int v = 0;
@@ -452,4 +497,6 @@ int main(int argc, char **argv)
 			run_hooks(on);
 		was_on = on;
 	}
+	keep_aod_level(brightness, brightness_path, aod_level, 0, 0);
+	return 0;
 }

@@ -411,6 +411,108 @@ def test_loop_sets_a_backlight_device(blw):
         p.wait(timeout=5)
 
 
+def level_of(bright):
+    # The daemon writes in place, as into sysfs; a file keeps what a shorter value leaves over
+    return int(bright.read_text().split()[0])
+
+
+def start_with_level(daemon, level="416"):
+    env = dict(os.environ, ASAN_OPTIONS="detect_leaks=0")
+    return subprocess.Popen([str(daemon), "card0-DSI-1", "lcd-backlight", level], env=env,
+                            stderr=subprocess.PIPE, text=True)
+
+
+@pytest.fixture
+def aod_level(blw):
+    d, helpers, daemon = blw
+    hook(d, "10-log")
+    dpms, bright = d / "drm/card0-DSI-1/dpms", d / "leds/lcd-backlight/brightness"
+    set_dpms(dpms, "On")
+    bright.write_text("3107\n")
+    p = start_with_level(daemon)
+    assert wait_for(lambda: (d / "hook.log").read_text() == "10-log on\n")
+    yield p, dpms, bright, d / "run-user/1000/plinius-aod"
+    if p.poll() is None:
+        p.kill()
+    p.communicate(timeout=5)
+
+
+def test_level_of_the_always_on_display(aod_level):
+    """A panel without a low-power mode (Edge 50 Neo) gets a level for it, and its own one back"""
+    p, dpms, bright, flag = aod_level
+    flag.write_text("")
+    assert wait_for(lambda: level_of(bright) == 416)
+    # The CRTC goes off and comes on for the clock each minute: nothing to set
+    before = bright.stat().st_mtime_ns
+    set_dpms(dpms, "Off")
+    time.sleep(0.4)
+    set_dpms(dpms, "On")
+    time.sleep(0.4)
+    assert bright.stat().st_mtime_ns == before
+    flag.unlink()
+    assert wait_for(lambda: level_of(bright) == 3107)
+    # Still so past the settle time
+    time.sleep(0.8)
+    assert level_of(bright) == 3107
+    # And a second time, ended with the screen off
+    flag.write_text("")
+    assert wait_for(lambda: level_of(bright) == 416)
+    set_dpms(dpms, "Off")
+    flag.unlink()
+    assert wait_for(lambda: level_of(bright) == 3107)
+    assert p.poll() is None
+
+
+def test_level_waits_for_the_panel(aod_level):
+    # The panel takes a level only while its CRTC is on
+    p, dpms, bright, flag = aod_level
+    set_dpms(dpms, "Off")
+    flag.write_text("")
+    time.sleep(0.6)
+    assert level_of(bright) == 3107
+    set_dpms(dpms, "On")
+    assert wait_for(lambda: level_of(bright) == 416)
+
+
+def test_what_the_shell_sets_meanwhile_counts_at_the_end(aod_level):
+    # Undimmed or automatic brightness: Phosh writes a level while the clock is still there
+    p, dpms, bright, flag = aod_level
+    flag.write_text("")
+    assert wait_for(lambda: level_of(bright) == 416)
+    bright.write_text("2000\n")
+    assert wait_for(lambda: level_of(bright) == 416)
+    flag.unlink()
+    assert wait_for(lambda: level_of(bright) == 2000)
+
+
+def test_dark_on_purpose_stays_dark_with_a_level(aod_level):
+    p, dpms, bright, flag = aod_level
+    bright.write_text("0\n")
+    flag.write_text("")
+    time.sleep(0.6)
+    assert level_of(bright) == 0
+
+
+def test_stopped_during_an_always_on_display(built, blw):
+    """The daemon's own end (an update restarts it): the screen's level is there again"""
+    d, helpers, daemon = blw
+    plain = build_harness(d, "plain", '#include "plinius-backlight-wake.c"\n', pkgs=())
+    bright = d / "leds/lcd-backlight/brightness"
+    set_dpms(d / "drm/card0-DSI-1/dpms", "On")
+    bright.write_text("3107\n")
+    (d / "run-user/1000/plinius-aod").write_text("")
+    p = start_with_level(plain)
+    try:
+        assert wait_for(lambda: level_of(bright) == 416)
+        p.send_signal(signal.SIGTERM)
+        p.communicate(timeout=5)
+        assert p.returncode == 0
+        assert level_of(bright) == 3107
+    finally:
+        if p.poll() is None:
+            p.kill()
+
+
 def test_missing_connector_exits(blw):
     d, helpers, daemon = blw
     r = run(daemon, "card9-none", check=False)

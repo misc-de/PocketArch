@@ -268,8 +268,9 @@ def test_backlight_wake_gets_the_panel_backlight():
     assert "'pocketarch-backlight-wake>=0.5-7'" in pkgbuild
     src = (PKG / "pocketarch-backlight-wake" / "plinius-backlight-wake.c").read_text()
     assert '"/sys/class/backlight/%s/brightness"' in src
-    assert re.search(r"^pkgver=0\.5\npkgrel=([7-9]|\d\d+)$",
-                     (PKG / "pocketarch-backlight-wake" / "PKGBUILD").read_text(), re.M)
+    version = re.search(r"^pkgver=(\d+)\.(\d+)\npkgrel=(\d+)$",
+                        (PKG / "pocketarch-backlight-wake" / "PKGBUILD").read_text(), re.M)
+    assert tuple(map(int, version.groups())) >= (0, 5, 7)
 
 
 def test_ofono_on_the_aidl_radio_hal_as_aid_radio():
