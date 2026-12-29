@@ -1,0 +1,6 @@
+# Motorola Edge 50 Neo: the touch driver's gesture events (double tap to wake) are for plinius-wake
+# alone. The sensors HAL in the container (Motorola's sensors.moto.so) opens the input device at its
+# start and grabs it (EVIOCGRAB), so nobody else got a double tap. It runs as the user system with
+# the group input: with the device root's own it goes without that sensor. Runs after 70-uaccess and
+# 70-joystick, which takes the device for a game controller and would open it to the session.
+ACTION!="remove", SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="double-tap", OWNER="root", GROUP="root", MODE="0600", TAG-="uaccess"

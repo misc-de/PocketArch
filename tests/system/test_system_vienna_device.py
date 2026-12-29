@@ -190,6 +190,39 @@ def test_always_on_display_gets_a_level_of_its_own():
     assert "backlight-wake" not in pkgbuild(PLINIUS)
 
 
+def test_double_tap_switch_belongs_to_the_service():
+    """The vendor gives the gesture switch to the user system; plinius-wake writes it as root
+    without capabilities"""
+    lines = [l.strip() for l in (VIENNA / "halium-touch-gesture.rc").read_text().splitlines()
+             if l.strip() and not l.lstrip().startswith("#")]
+    wake = (PKG / "pocketarch-wake" / "plinius-wake.c").read_text()
+    directory = re.search(r'^#define MMI_TOUCH "(.*)"$', wake, re.M).group(1)
+    name = re.search(r'^#define MMI_GESTURE_NAME "(.*)"$', wake, re.M).group(1)
+    # After the vendor's chown lines of "on boot"
+    assert lines == ["on property:sys.boot_completed=1",
+                     f"chown root system {directory}/{name}", f"chmod 0664 {directory}/{name}"]
+    text = pkgbuild(VIENNA)
+    assert "halium-touch-gesture.rc" in array(text, "source")
+    # A name the Android image lacks: merged into its init directory
+    assert 'install -Dm644 halium-touch-gesture.rc "$o/system/etc/init/touch-gesture.rc"' in text
+    # Motorola's driver is known from this version on
+    assert "pocketarch-wake>=0.7" in array(text, "depends")
+
+
+def test_double_tap_events_are_out_of_the_sensors_hals_reach():
+    """Motorola's sensors HAL (user system, group input) grabbed the input device for itself"""
+    (rule,) = [l for l in (VIENNA / "72-vienna-double-tap.rules").read_text().splitlines()
+               if l and not l.startswith("#")]
+    wake = (PKG / "pocketarch-wake" / "plinius-wake.c").read_text()
+    name = re.search(r'^#define MMI_INPUT_NAME "(.*)"$', wake, re.M).group(1)
+    assert f'ATTRS{{name}}=="{name}"' in rule and 'KERNEL=="event*"' in rule
+    # Root's own: plinius-wake runs as root without capabilities and still opens it
+    assert {'OWNER="root"', 'GROUP="root"', 'MODE="0600"', 'TAG-="uaccess"'} <= set(rule.split(", "))
+    text = pkgbuild(VIENNA)
+    assert "72-vienna-double-tap.rules" in array(text, "source")
+    assert 'install -Dm644 72-vienna-double-tap.rules -t "$pkgdir/usr/lib/udev/rules.d"' in text
+
+
 def test_pen_input_is_no_tablet():
     (rule,) = [l for l in (VIENNA / "61-vienna-pen.rules").read_text().splitlines()
                if l and not l.startswith("#")]

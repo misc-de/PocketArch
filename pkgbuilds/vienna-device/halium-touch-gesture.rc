@@ -1,0 +1,10 @@
+# Halium overlay, a file the Android image lacks: the touch controller's gesture switch
+# (touchscreen_mmi), double tap to wake, belongs to root again. The vendor gives it to the user
+# system (0660), and plinius-wake (pocketarch-wake) runs as root without capabilities, so it must own
+# the file. The group system keeps it, as for the vendor's touch HAL in the container.
+#
+# On sys.boot_completed: the container's init runs its actions in the order they were queued, so this
+# comes after the chown lines of the vendor's "on boot" (init.mmi.overlay.rc).
+on property:sys.boot_completed=1
+    chown root system /sys/class/touchscreen/primary/gesture
+    chmod 0664 /sys/class/touchscreen/primary/gesture

@@ -561,15 +561,18 @@ Settings > Display) uses its sysfs files:
 - The driver registers a pen input (`fts_ts,pen`) on which no pen reports anything; a udev rule
   makes libinput ignore it and keeps it off Graphics Tablets.
 
-On the Motorola Edge 50 Ultra Motorola's touch driver `touchscreen_mmi` puts the chip into gesture
-mode when the display goes off only if a gesture is switched on in
+On the Motorola Edge 50 Ultra and Edge 50 Neo Motorola's touch driver `touchscreen_mmi` puts the
+chip into gesture mode when the display goes off only if a gesture is switched on in
 `/sys/class/touchscreen/primary/gesture`; otherwise the chip sleeps. The file takes the gesture
 code as a decimal number: 49 (`0x31`) switches double tap on, 48 (`0x30`) off. Read, it gives the
 gestures the panel supports in hex (`07`, double tap is `0x04`). The double tap arrives as
 `BTN_TRIGGER_HAPPY6` on the input device `double-tap`, which nothing else reads (single tap and zero
 tap arrive there as `BTN_TRIGGER_HAPPY3` to `5`). The vendor's `init.mmi.overlay.rc` gives the
-switch to the user system at boot; `halium-powershare.rc` of `ctwo-device` hands it back to root at
-`sys.boot_completed`. `pocketarch-wake` offers no glove mode there.
+switch to the user system at boot; `halium-powershare.rc` of `ctwo-device` and
+`halium-touch-gesture.rc` of `vienna-device` hand it back to root at `sys.boot_completed`.
+`pocketarch-wake` offers no glove mode there. On the Neo Motorola's sensors HAL in the container opens
+`double-tap` too and grabs it (`EVIOCGRAB`), which kept every double tap from `pocketarch-wake`;
+`72-vienna-double-tap.rules` makes the device root's own, and the HAL goes without that sensor.
 
 ## Keys
 

@@ -895,7 +895,8 @@ def test_the_session_reads_the_keys_and_presses_none():
     # No other rule of ours gives the session a key device
     for rules in PKG.glob("*/*.rules"):
         for line in rules.read_text().splitlines():
-            if not line.startswith("#") and "uaccess" in line and '"input"' in line:
+            # TAG-="uaccess" takes it away
+            if not line.startswith("#") and re.search(r'TAG\+?="uaccess"', line) and '"input"' in line:
                 assert 'ATTRS{name}=="vibrator-ff-bridge"' in line, (rules, line)
 
 

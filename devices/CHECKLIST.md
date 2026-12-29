@@ -212,8 +212,9 @@ before everything else a phone gets.
 - **Hangs:** the controller after the display was off or after suspend. **Seen:** the Ultra's
   Goodix stuck in gesture mode (`ctwo-touch-guard` resets it); a hang the guard does not catch.
 - **Double tap:** `HasDoubleTap` of `pocketarch-wake`. Plinius: FocalTech's `fts_gesture_mode` and
-  `double_tap_pressed`; Ultra: Motorola's `/sys/class/touchscreen/primary/gesture` and the input
-  device `double-tap`.
+  `double_tap_pressed`; Ultra and Neo: Motorola's `/sys/class/touchscreen/primary/gesture`, which
+  must belong to root, and the input device `double-tap`. **Seen:** the Neo's sensors HAL grabs that
+  device (`EVIOCGRAB` gives `EBUSY`), and no double tap arrives.
 - **Glove mode and other touch modes:** `HasGloveMode`; edge, pocket and liquid modes of the
   touch class.
 - **Tilt and pick-up:** `HasTilt`, `HasPickUp` (sensor hub); vendor gestures in the sensor HAL
