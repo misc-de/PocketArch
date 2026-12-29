@@ -2,7 +2,7 @@
 
 pkgname=plinius-device
 pkgver=0.5
-pkgrel=134
+pkgrel=135
 pkgdesc="Device configuration for Volla Phone Plinius (ansuz): binder, display, vendor nodes, boot chain check"
 arch=(any)
 license=(MIT)
@@ -42,7 +42,7 @@ source=(
 )
 sha256sums=('c526c3b2a5936c082d8b9b18d52479961112ba821a4caac6d2948015a5dc2a29'
             'c66d0dbe1a21d368d72215222f4fcdc8e2f53ddbb078d86603555fdfd28c9cc5'
-            '1e96c4db1c1ed232f154cf71dff1658f23b609a30d005a21b5a9a9ed8e193ca3'
+            'e89b8e5ded3dfb860a114ea4129ba3b8fb13ca6aec68d29d4c058b2eab940b12'
             '586625276a9bb28cc6e9d8b42ec944f376fba0f477c3760578ab66d3a086f4bb'
             '8862313d73b2bb611dc0e76dc06fa5aadd8ec86324cf7eb501dd360bf40cb748'
             '2dae13c9def0c8f033646e3723ee41991f7afe22ae2777da1d44d75c12a1a49e'
@@ -64,6 +64,7 @@ package() {
 	# Halium overlay: mount-halium-overlay binds these over the files of the Android image
 	# (vendor/etc/init/*.rc: replaced or switched off; see each file), next to those of mt6878-device
 	local o="$pkgdir/usr/share/halium-overlay"
+	# LiveDisplay off, and the software codecs, which only the camera service of Halium 16 needs
 	install -Dm644 halium-livedisplay.rc "$o/vendor/etc/init/vendor.lineage.livedisplay-service.sysfs.rc"
 	install -Dm644 halium-prop.halium "$o/system/etc/prop.halium"
 	# powershare HAL off (plinius-charge drives the Qi chip), and the sysfs files the vendor makes

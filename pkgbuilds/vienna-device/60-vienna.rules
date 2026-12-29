@@ -1,0 +1,12 @@
+# Motorola's utags driver (utags.ko of vendor_dlkm) reads the phone's hardware and config tags
+# (/proc/hw, /proc/config: dual SIM, NFC, carrier) from its partitions under the names its device
+# tree node gives, /dev/block/by-name/... Android's ueventd makes them; without them every load
+# failed, the vendor's init found the tags empty and never started the NFC service. Only the
+# driver's three partitions get such a name.
+SUBSYSTEM=="block", ENV{DEVTYPE}=="partition", ENV{PARTNAME}=="hw|utags|utagsBackup", KERNELS=="112b0000.ufshci", \
+	SYMLINK+="block/by-name/$env{PARTNAME}"
+# The driver loads its tags before udev has run: once the partitions have their names, again
+SUBSYSTEM=="block", ACTION=="add", ENV{PARTNAME}=="utags", KERNELS=="112b0000.ufshci", \
+	TEST=="/proc/config/reload", RUN+="/usr/bin/sh -c 'echo 1 > /proc/config/reload'"
+SUBSYSTEM=="block", ACTION=="add", ENV{PARTNAME}=="hw", KERNELS=="112b0000.ufshci", \
+	TEST=="/proc/hw/reload", RUN+="/usr/bin/sh -c 'echo 1 > /proc/hw/reload'"

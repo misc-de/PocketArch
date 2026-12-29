@@ -1,9 +1,7 @@
 # Halium overlay: replaces cas-default.rc, whose service stays off as well (see halium-android-off.rc).
-# These three come from APEX images, which the overlay cannot reach, so they are stopped once they
-# run. The system does not start them again by itself.
-on property:init.svc.media.swcodec=running
-    stop media.swcodec
-
+# These two come from APEX images, which the overlay cannot reach, so they are stopped once they
+# run. The system does not start them again by itself. The third of the kind, media.swcodec, is each
+# phone's own matter: with Halium 16 the camera service waits for it (plinius-device stops it).
 on property:init.svc.statsd=running
     stop statsd
 

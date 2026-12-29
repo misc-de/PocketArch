@@ -1,0 +1,4 @@
+# Halium overlay: Motorola's service for the haptic effects of its own apps stays off. It finds no
+# vibration motor through Android's old interface ("Vibrator device does not exist") and ended
+# every five seconds, started again by init each time. The motor is driven through MediaTek's
+# vibrator service (vibrator-ff-bridge), which runs.

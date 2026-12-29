@@ -1,0 +1,11 @@
+<!-- Halium overlay: Motorola's list of codec services without MediaTek's ("default"), which
+     mt6878-device keeps off. Declared but never there, it held up Android's camera service for
+     ever: it lists the codecs as it takes up the first camera and waits for every one declared.
+     Dolby's (default9) stays. -->
+<manifest version="1.0" type="device">
+    <hal>
+        <name>android.hardware.media.c2</name>
+        <transport>hwbinder</transport>
+        <fqname>@1.0::IComponentStore/default9</fqname>
+    </hal>
+</manifest>

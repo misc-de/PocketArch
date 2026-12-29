@@ -1,1 +1,8 @@
 # Halium overlay: LineageOS LiveDisplay (sysfs) stays off, as in the Ubuntu Touch port.
+
+# Android's software codecs off as well: no client on the Linux side. They come from an APEX image,
+# which the overlay cannot reach, so they are stopped once they run (more of the kind:
+# halium-android-off-apex.rc of mt6878-device). Only with Halium 14: the camera service of Halium 16
+# waits for them.
+on property:init.svc.media.swcodec=running
+    stop media.swcodec

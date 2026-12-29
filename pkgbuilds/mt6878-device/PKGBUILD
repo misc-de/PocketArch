@@ -2,7 +2,7 @@
 
 pkgname=mt6878-device
 pkgver=0.1
-pkgrel=2
+pkgrel=3
 pkgdesc="Device configuration every phone with MediaTek's MT6878 gets: Android container, GPU, Wi-Fi, Bluetooth, modem, audio"
 arch=(any)
 license=(MIT)
@@ -66,7 +66,7 @@ sha256sums=('cd780f9cb97b2f2c6fd50c0a62cf1fcd96b96f2f2ed23be58421bac5a1cb160e'
             '97a1a001b382c144dba199bd690dcd546866069f84b11cb72f3bef2947119fbe'
             '11efe4724e14121f49434a316ce09ca58f24e00928346a6caafbe4b7d84987f6'
             'e20404242b8a587cddea679a764bb6622c14652c46cc9aabb7d6f61a29c21250'
-            '076197961f5f37606741c415d9592fec480b5af5171e9c271d3917732ca9e35b'
+            'e1a1d9a29fb615b6d200b861b7b17b52f16cf0722703bfc25d12b269b488a46a'
             '3c6ef18ea03c5dc9d3b1ad8683204e9404a03740e2b1b88717817eab6a2eb72c'
             '552afef6a829f2b2d666eede1d3aa74fa8109b26bd4fa6fb620f95be124f921b'
             'e70c9002fdc0001898199c6804dd8a7e00ffcbe7a3a319203d98e0626a420f18'

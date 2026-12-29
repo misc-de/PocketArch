@@ -2,17 +2,19 @@
 
 pkgname=vienna-device
 pkgver=0.1
-pkgrel=1
+pkgrel=5
 pkgdesc="Device configuration for Motorola Edge 50 Neo (vienna): binder, display, vendor nodes, boot chain check"
 arch=(any)
 license=(MIT)
 # pocketarch-base: what every phone gets; mt6878-device: what every phone with this chip gets (Android
 #   container overlays, GPU, Wi-Fi, Bluetooth, NFC, modem, audio). This package holds only what is
-#   the Neo's own (devices/README.md)
+#   the Neo's own (devices/README.md). Up to 0.1-2 it stopped the software codecs, without which
+#   Halium 16 finds no camera
 # pocketarch-bootcheck: checks the boot chain against bootcheck.list (vienna.list)
 # pocketarch-crypt: the password prompt of the encryption in the Halium ramdisk takes the files and
-#   steps of this phone (crypt-files, crypt-prepare) from 0.13-30 on
-depends=('pocketarch-base>=0.1' 'mt6878-device>=0.1' 'pocketarch-bootcheck>=0.2' 'pocketarch-crypt>=0.13-30')
+#   steps of this phone (crypt-files, crypt-prepare) from 0.13-30 on, and puts them into its ramdisk on
+#   the phone from 0.13-34 on
+depends=('pocketarch-base>=0.1' 'mt6878-device>=0.1-3' 'pocketarch-bootcheck>=0.2' 'pocketarch-crypt>=0.13-34')
 # The users of its ueventd.rc (aid_system and the others), for health-hal-bridge and the like
 provides=(pocketarch-android-users)
 # One device package per phone, and never the Ultra's kernel; the Plinius's is this phone's too
@@ -23,12 +25,16 @@ source=(
 	bootcheck.list
 	halium-prop.halium
 	halium-netbpfload.rc
+	halium-strongbox-off.rc
+	halium-codecs.xml
+	halium-haptic-off.rc
 	phoc.ini
 	device.conf
 	display-panel.json
 	70-vienna-android.rules
 	vienna-android.sysusers
 	61-vienna-pen.rules
+	60-vienna.rules
 	vienna-boot-successful.service
 	crypt-files
 	crypt-prepare
@@ -38,12 +44,16 @@ sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
             'eb60c2fafaa4f359722915c6270a222ebc021560534302149b5a41515abaac54'
             '80bea91ffe319eb73547193c75df1ceb26d9a19d090d3d83d5c97e533853fc11'
             'e414d8eab15357bd0ab275ab5e7917a0dac7609fe676a16283b3dddbdb4cae1d'
+            'a052dc6a4576f0187f79bf133db43ced110d596b4ad174045e1fdb170d75205a'
+            '765c12f03e525591c486664e3f882492e8c7b060d72baf5c2426870220af92ec'
+            '6beb862eeb8b9e4318746945333fd1c83a4f8af49b8e46b068a6dc6594ce5232'
             '980b1c1617058eb38d4be72519ec07f3400087a59dea738604d5ebd4594558e6'
             '12c9f215daf1270f91b92aeccde04f3a2983e78964347efdf7dbf9c1621780c7'
             'c72dbad65bc9e9113bf2c87143f33dc2474a79a8ee242f2b481e969729249d70'
             '4b8aa762127cad27fff2c4835a7070a27aea9d1f64d981494b47fc269534f190'
             '36c0fffda420da52f6c7a1acaa1749ee8caaccf1549bcbd483470a7afff553cc'
             '4796be3ca29b636ffb2a3ee004dcd0ac25db381e76c272d5c92253c8152f23e2'
+            'd7035c5d29954c4e730d359853c6ac28f3c68ea9108cc7f0bc4c4327b693389f'
             '3245e33bd7a7bf4509edcca28013938a477a02ddef8b4931e261a5e4e508e616'
             '8eabe31e5a3cf101f9deb891dd557ba49812b0f3b900ba6c08332c5309a93799'
             '175b1bb42c65817f9f0f0766d5713d11cfe3673bdd0b17a8fe349d5525de220a'
@@ -61,6 +71,15 @@ package() {
 	# halium-netbpfload.rc
 	install -Dm644 halium-netbpfload.rc "$o/system/etc/init/netbpfload.rc"
 	touch "$o/system/etc/init/.halium-overlay-dir"
+	# The secure element's services, one of which held up the container's init (see the file)
+	local f
+	for f in android.hardware.security.keymint-service.strongbox-thales android.hardware.weaver@1.0-service-thales; do
+		install -Dm644 halium-strongbox-off.rc "$o/vendor/etc/init/$f.rc"
+	done
+	# Motorola's haptic service, which only crashed (see the file)
+	install -Dm644 halium-haptic-off.rc "$o/vendor/etc/init/motorola.hardware.haptic-service.rc"
+	# The codec services Android's camera service waits for: only those that run (see the file)
+	install -Dm644 halium-codecs.xml "$o/vendor/etc/vintf/manifest/manifest_media_c2_V1_2_atom_only.xml"
 	# Phosh session: display scale
 	install -Dm644 phoc.ini -t "$pkgdir/etc/phosh"
 	# Processor name and scale steps for GNOME Settings (pocketarch-gnome-control-center)
@@ -74,6 +93,8 @@ package() {
 	install -Dm644 vienna-android.sysusers "$pkgdir/usr/lib/sysusers.d/vienna-android.conf"
 	# The touch controller's pen input as no tablet: the phone has no pen
 	install -Dm644 61-vienna-pen.rules -t "$pkgdir/usr/lib/udev/rules.d"
+	# Partition names for Motorola's utags driver: without its tags no NFC and no modem in ofono
+	install -Dm644 60-vienna.rules -t "$pkgdir/usr/lib/udev/rules.d"
 	# The started slot marked successful, or the bootloader may fall back to the other slot after a
 	# few restarts (vienna-boot-successful.service)
 	install -Dm644 vienna-boot-successful.service -t "$pkgdir/usr/lib/systemd/system"

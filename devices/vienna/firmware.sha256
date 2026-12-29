@@ -1,13 +1,11 @@
 # The firmware whose vendor modules were checked against plinius-kernel's interface (every symbol
-# they import with the same CRC) and whose vendor passes the link test against Halium 16:
-# Motorola's XT2409-1_VIENNA_RETEU_16_W1UIS36H.39-25-8_subsidy-DEFAULT_regulatory-DEFAULT_cid50_CFC.xml.zip
-# (Android 16, vendor still an Android 14 build, API 34), its boot images, and the vendor, vendor_dlkm and
-# system_dlkm partitions of slot a from its super image (simg2img of the sparse chunks, lpunpack).
-# flashfile.xml holds the MD5 of every file of the package.
-22ad57228d38ab629c87bab4efbbf0cd49618104360f8c116dc89365e1fe19d1  flashfile.xml
-fc7a660318443f91fddb7919489ddf89264dc158f8f79f0f08a23ac69319a59a  boot.img
-a3876fb1d1aee3c62ba78037f67c207fa65cc50b607259559e6ef37737c7071f  vendor_boot.img
-57e12f0d7d46978a12e5519f69a4044f6521337ad48d368258e4463f947163dc  init_boot.img
-af25da58a5db45deb8549891899b3c0dc67bd9cf43fd74c8dc3231294649368d  vendor_a.img
-fbcc98828367f27cae43f8d335f977c92528b98c4e99565033b1ed71fc19407d  vendor_dlkm_a.img
-53c1cb6a9f1d7b421764bc990585e6f3ded1c85c8dcfdd12a57d710a73aba60c  system_dlkm_a.img
+# they import with the same CRC): Motorola's XT2409-1 RETEU build W1UI36H.39-25-11-4 (2734cd-58da6,
+# Android 16, vendor still an Android 14 build, API 34), its boot images, and the vendor, vendor_dlkm
+# and system_dlkm partitions from its super image (lpunpack), named as those of slot a. The boot
+# images are the ones its vbmeta, signed by Motorola, describes; the partitions pass its hash trees.
+f8a5f539754947deeb54bf80a1927e93b5807c81f0fca7aab04cbc8ee25ac919  boot.img
+5a0c47aaf3f9852d758de53901ab23411de1afca4706083d0b2f1531774bfa49  vendor_boot.img
+59b64d0e216cc3aa08f125799b52d89cb2d60029a155a80b564ed32e1d297ba8  init_boot.img
+6536d427cd1a0431ce5a6de47d141bea596a65a5abd6d5e95fec37ffb6c8af7e  vendor_a.img
+91a9ade67032c86c6c05c8a6a2daea9ae14a870c7f421b220cbbc45afd7bfcb0  vendor_dlkm_a.img
+917666e69954046a1c50e4c7031348618b4f660d258eead2bb8f1b6fd5121c42  system_dlkm_a.img

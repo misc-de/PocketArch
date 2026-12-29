@@ -1,0 +1,11 @@
+# Halium overlay: the two services of the Edge 50 Neo's secure element (Thales) stay off, Android's
+# StrongBox keys and the Weaver, which keeps the screen lock's secret. Nothing on the Linux side
+# uses either.
+#
+# StrongBox ended at once, every 5 s: the Halium system image does not name it in its manifest. The
+# Weaver's file has init wait for the property StrongBox sets once it runs
+# (wait_for_prop vendor.ese.weaver.start 1), so init stood still in "on boot" and never came to
+# anything after it: the Bluetooth driver was not loaded, and without it the shared radio chip is
+# not calibrated and Wi-Fi does not switch on.
+#
+# This file replaces both of theirs and defines nothing.

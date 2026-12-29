@@ -7,6 +7,7 @@ import configparser
 import json
 import re
 import subprocess
+import xml.etree.ElementTree as ET
 
 import pytest
 
@@ -98,6 +99,67 @@ def test_netbpfload_version_as_on_the_other_halium_16_phone():
     assert 'touch "$o/system/etc/init/.halium-overlay-dir"' in pkgbuild(VIENNA)
 
 
+def test_the_secure_elements_services_stay_off():
+    """The Weaver's file has init wait for StrongBox, which cannot start: nothing after it ran."""
+    rc = (VIENNA / "halium-strongbox-off.rc").read_text().splitlines()
+    assert all(l.startswith("#") for l in rc if l.strip())
+    text = pkgbuild(VIENNA)
+    for name in ("android.hardware.security.keymint-service.strongbox-thales",
+                 "android.hardware.weaver@1.0-service-thales"):
+        assert name in text
+    assert 'install -Dm644 halium-strongbox-off.rc "$o/vendor/etc/init/$f.rc"' in text
+
+
+def test_motorolas_haptic_service_stays_off():
+    """It crashed every five seconds; the motor is driven through MediaTek's vibrator service."""
+    rc = (VIENNA / "halium-haptic-off.rc").read_text().splitlines()
+    assert all(l.startswith("#") for l in rc if l.strip())
+    assert ('install -Dm644 halium-haptic-off.rc "$o/vendor/etc/init/motorola.hardware.haptic-service.rc"'
+            in pkgbuild(VIENNA))
+
+
+def stopped(directory):
+    """The services a package's init files stop as soon as they run"""
+    names = set()
+    for rc in directory.glob("*.rc"):
+        for started, stop in re.findall(r"^on property:init\.svc\.(\S+)=running\n\s+stop (\S+)$",
+                                        rc.read_text(), re.M):
+            assert started == stop
+            names.add(stop)
+    return names
+
+
+def test_camera_service_finds_every_codec_service_it_waits_for():
+    """Halium 16's camera service waits for ever for each codec service declared but not there."""
+    # MediaTek's ("default") is kept off by the shared package, so the list goes without it
+    assert "android.hardware.media.c2@1.2-mediatek-64b.rc" in pkgbuild(SOC)
+    (hal,) = ET.parse(VIENNA / "halium-codecs.xml").getroot()
+    assert [(e.tag, e.text) for e in hal] == [
+        ("name", "android.hardware.media.c2"), ("transport", "hwbinder"),
+        ("fqname", "@1.0::IComponentStore/default9")]
+    assert ('install -Dm644 halium-codecs.xml '
+            '"$o/vendor/etc/vintf/manifest/manifest_media_c2_V1_2_atom_only.xml"') in pkgbuild(VIENNA)
+    # The software codecs run on the Neo; the Plinius (Halium 14) stops them as before
+    assert "media.swcodec" not in stopped(SOC) | stopped(VIENNA)
+    assert stopped(SOC) | stopped(PLINIUS) == {"media.swcodec", "statsd", "vendor.drm-widevine-hal"}
+
+
+def test_motorolas_hardware_tags_are_read():
+    """/proc/hw (NFC chip, dual SIM) comes from partitions the driver knows by Android's names."""
+    text = (VIENNA / "60-vienna.rules").read_text().replace("\\\n", " ")
+    names, *loads = [l for l in text.splitlines() if l and not l.startswith("#")]
+    # Only the partitions of the driver's device tree nodes, only on the phone's own storage
+    assert 'ENV{PARTNAME}=="hw|utags|utagsBackup"' in names
+    assert 'SYMLINK+="block/by-name/$env{PARTNAME}"' in names
+    # Loaded again once the name is there: the driver came before udev
+    for line, (partition, entry) in zip(loads, [("utags", "config"), ("hw", "hw")], strict=True):
+        assert f'ENV{{PARTNAME}}=="{partition}"' in line and 'ACTION=="add"' in line
+        assert f'TEST=="/proc/{entry}/reload"' in line
+        assert f"RUN+=\"/usr/bin/sh -c 'echo 1 > /proc/{entry}/reload'\"" in line
+    assert all('SUBSYSTEM=="block"' in l and 'KERNELS=="112b0000.ufshci"' in l for l in [names, *loads])
+    assert 'install -Dm644 60-vienna.rules -t "$pkgdir/usr/lib/udev/rules.d"' in pkgbuild(VIENNA)
+
+
 def test_android_properties_name_this_phone_and_mali():
     props = dict(l.split("=", 1) for l in (VIENNA / "halium-prop.halium").read_text().splitlines()
                  if l and not l.startswith("#"))
@@ -135,8 +197,9 @@ def test_installed_where_the_shared_packages_look():
 # ----- One configuration for the chip, one package per phone -----
 
 def test_both_phones_of_the_chip_bring_its_configuration():
-    for device in (PLINIUS, VIENNA):
-        assert "mt6878-device>=0.1" in array(pkgbuild(device), "depends")
+    assert "mt6878-device>=0.1" in array(pkgbuild(PLINIUS), "depends")
+    # 0.1-3 leaves the software codecs running, which the camera service waits for
+    assert "mt6878-device>=0.1-3" in array(pkgbuild(VIENNA), "depends")
     # A phone has one device package
     assert "plinius-device" in array(pkgbuild(VIENNA), "conflicts")
 
@@ -207,8 +270,8 @@ def test_prompt_gets_the_drivers_and_what_they_load():
     for maker in ("csot", "tianma", "u9"):
         assert {f"{maker}_goodix_cfg_group.bin", f"{maker}_goodix_firmware.bin"} <= firmware
     assert "fs3001_haptic.bin" in firmware
-    # The pocketarch-crypt that takes them into the ramdisk
-    assert "pocketarch-crypt>=0.13-30" in array(pkgbuild(VIENNA), "depends")
+    # The pocketarch-crypt that takes them into the ramdisk, on the phone too
+    assert "pocketarch-crypt>=0.13-34" in array(pkgbuild(VIENNA), "depends")
 
 
 def run_prepare(tmp_path, fake_bin, driver_comes=True, debug_log="1", vibrator=True, backlight=True):

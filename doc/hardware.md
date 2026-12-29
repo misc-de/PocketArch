@@ -68,7 +68,9 @@ the Plinius's own.
   - off: the hardware composer (phoc drives the display through KMS), the USB gadget HAL, the
     HIDL Bluetooth HAL, LineageOS' LiveDisplay and powershare HALs, the NNAPI HAL service, the codec
     HAL, `camera_service` (`media.camera` comes from `minimediaservice`) and services without a
-    client on the Linux side (`halium-android-off.rc`);
+    client on the Linux side (`halium-android-off.rc`). With Halium 16 (`vienna-device`) the software
+    codecs stay on and the codec HAL is taken out of the vendor's service list: `minimediaservice`
+    waits for every codec service that is declared before it lists a camera;
   - changed: the graphics allocator starts early, `vndservicemanager` gets the SELinux stubs, and
     `halium-sysfs-perms.rc` gives the sysfs files that the vendor makes writable for everyone (charger,
     battery data, vibration motor, touch, Qi chip) back to root and the group system.
