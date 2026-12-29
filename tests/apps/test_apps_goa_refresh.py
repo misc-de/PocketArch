@@ -342,10 +342,17 @@ def test_wait_for_keyring(mod, eds, monkeypatch):
     monkeypatch.setattr(mod, "keyring_locked", lambda: next(polls))
     mod.wait_for_keyring()
     assert eds.clock.sleeps == [mod.KEYRING_POLL_SECONDS] * 3
-    eds.clock.sleeps.clear()
-    monkeypatch.setattr(mod, "keyring_locked", lambda: True)
+
+
+def test_wait_for_keyring_lasts_until_the_first_pin(mod, eds, monkeypatch):
+    # The phone started in the evening, the first PIN came two and a half hours later: nothing else
+    # calls the program then, so it must still be there; it looks less often after a while
+    opened = eds.clock.now + 2.5 * 3600
+    monkeypatch.setattr(mod, "keyring_locked", lambda: eds.clock.now < opened)
     mod.wait_for_keyring()
-    assert sum(eds.clock.sleeps) == pytest.approx(mod.KEYRING_WAIT_SECONDS)
+    assert opened <= eds.clock.now <= opened + mod.KEYRING_POLL_LATER_SECONDS
+    assert eds.clock.sleeps.count(mod.KEYRING_POLL_SECONDS) == mod.KEYRING_SOON_SECONDS / mod.KEYRING_POLL_SECONDS
+    assert eds.clock.sleeps[-1] == mod.KEYRING_POLL_LATER_SECONDS
 
 
 @pytest.mark.parametrize("argv, code", [([], 2), (["a", "b"], 2), (["-x"], 2), (["--help"], 2)])

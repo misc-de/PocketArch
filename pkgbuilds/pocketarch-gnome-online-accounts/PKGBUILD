@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-gnome-online-accounts
 pkgver=3.58.1
-pkgrel=12
+pkgrel=13
 pkgdesc="GNOME Online Accounts with a Refresh button, a calm Nextcloud address entry, and apps that get the account's data after a start without network"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 url="https://gitlab.gnome.org/GNOME/gnome-online-accounts"
@@ -38,7 +38,7 @@ source=(
 sha256sums=('SKIP'
             '84fe45c7e6f021b38a7e815feb96d912c58fb823b78cc0c34964361472f8c300'
             '15c512b7d58592983f12dc31aade88d90ebdfb46f502c77f144955e0b145e69d'
-            'fc55ef762bcde34795ec72ac0d4e4b6cde791b3feeb86d4d315821f1092531df'
+            '5630804dc91a844bf6a917b0e53e9a8d40f543f5a796be17942361a80b954df2'
             'f316d0333575a50646df33b2f4d267094eb687ce789c9ea78ca4c606fff2af17'
             '631730c43178775b685d8b6b26d645f64704760a0dcc26509e8854f14637973c')
 

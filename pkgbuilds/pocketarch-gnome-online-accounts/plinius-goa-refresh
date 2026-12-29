@@ -9,8 +9,9 @@ network is there. The account is then connected and no app sees any of its data.
 It also asks for the password only once. Its request (the signal CredentialsRequired) is meant for a
 prompt of a mail or calendar app, which this phone does not run, and without an answer the account
 stays at "rejected" although the server would accept the password. So we answer it with the password
-of the online account. The keyring opens through a dialog after the start: until then we wait, as
-reading the password would put up that dialog a second time.
+of the online account. The keyring opens with the first PIN at the lock screen, or through a dialog,
+which may be hours after the start: until then we wait, however long, as reading the password would
+put up that dialog a second time, and nothing would call us again once the keyring is open.
 
     plinius-goa-refresh --discover   called when the network comes up: repeat the lookup for all
                                      online accounts, with retries
@@ -46,9 +47,11 @@ SETTLE_LIMIT = 20
 # --discover: the network may need a moment more after NetworkManager reports it
 DISCOVER_ATTEMPTS = 3
 DISCOVER_RETRY_SECONDS = 10
-# --discover: how long to wait for the keyring. Sleep does not count, this is time the phone is awake
-KEYRING_WAIT_SECONDS = 30 * 60
+# --discover: how often to look whether the keyring is open: at first soon, as the PIN usually comes
+# right after the start, then rarely. Sleep does not count, this is time the phone is awake
 KEYRING_POLL_SECONDS = 5
+KEYRING_SOON_SECONDS = 10 * 60
+KEYRING_POLL_LATER_SECONDS = 30
 
 CLIENTS = (
     (EDataServer.SOURCE_EXTENSION_ADDRESS_BOOK, None),
@@ -121,13 +124,10 @@ def keyring_locked():
 
 
 def wait_for_keyring():
-    """Wait until the dialog after the start has opened the keyring, or give up after a while."""
-    deadline = time.monotonic() + KEYRING_WAIT_SECONDS
+    """Wait until the first PIN or the dialog after the start has opened the keyring."""
+    soon = time.monotonic() + KEYRING_SOON_SECONDS
     while keyring_locked():
-        if time.monotonic() >= deadline:
-            log("The keyring stayed closed")
-            return
-        time.sleep(KEYRING_POLL_SECONDS)
+        time.sleep(KEYRING_POLL_SECONDS if time.monotonic() < soon else KEYRING_POLL_LATER_SECONDS)
 
 
 def account_password(account_id):
