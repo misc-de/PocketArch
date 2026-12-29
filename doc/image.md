@@ -160,7 +160,7 @@ Reads the image with `debugfs`, mounts nothing and changes nothing. It fails whe
 
 The phone is the one the image names in `/usr/share/plinius-boot/device` (none: the Plinius);
 `DEVICE`, when given, must be that one. A phone that starts from its own firmware
-(`devices/<codename>/firmware.sha256`, `-f`; the Edge 50 Ultra) is checked for what it has instead:
+(`devices/<codename>/firmware.sha256`, `-f`; the Edge 50 Ultra and Edge 50 Neo) is checked for what it has instead:
 `vendor.img` and `vendor_dlkm.img` stay on its partitions (no `vendor.sha256`, no room for them),
 `android-rootfs.img` is Halium's generic one as pinned in `halium/<N>.conf`, `vendor_boot.img` is
 the firmware's as pinned, `init_boot.img` an Android boot image but not the firmware's (it carries
@@ -231,7 +231,7 @@ sha256sum plinius-arch-<date>.img.zst                             # the "sha256"
 ```
 
 `latest.json` and its signature are at `https://dl.pocketarch.eu/images/` (the Edge 50 Ultra's at
-`images/ctwo/`); `device` in it must be your phone's codename.
+`images/ctwo/`, the Edge 50 Neo's at `images/vienna/`); `device` in it must be your phone's codename.
 
 `DOWNLOAD_URL` (default `https://dl.pocketarch.eu`, https only) is where `latest.json` points.
 Everything is put together in `build/downloads/` first, as the server will have it.

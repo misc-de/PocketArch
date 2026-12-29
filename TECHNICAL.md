@@ -309,8 +309,8 @@ container, GPU, charger, sensors), a unit that must run and does not, broken pac
 (`pacman -Dk`) or a dead system bus stop the download; a phone's own rules come from
 `devices/<codename>/test-image.expected`. PocketArch Installer finds the Plinius's image through
 `images/latest.json` on the web server, another phone's through `images/<codename>/latest.json`
-(the Edge 50 Ultra's: `images/ctwo/`, PocketArch Installer 0.56 on). Both are signed with the
-repository's key, and PocketArch Installer checks that.
+(the Edge 50 Ultra's: `images/ctwo/`, PocketArch Installer 0.56 on; the Edge 50 Neo's:
+`images/vienna/`, 0.62 on). All are signed with the repository's key, and PocketArch Installer checks that.
 
 ```
 tools/downloads.sh image build/plinius-arch-<date>.img   # check, boot test, pack, latest.json → build/downloads/images

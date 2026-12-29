@@ -2,8 +2,9 @@
 
 PocketArch: Arch Linux ARM with Phosh on smartphones, one directory per phone in `devices/`. The
 supported phones are the Volla Phone Plinius (codename `ansuz`, MediaTek MT6878, Halium 14), which
-this guide describes, and the Motorola Edge 50 Ultra (`ctwo`, Qualcomm SM8635, Halium 16, built
-from its own firmware: `devices/ctwo`, `image/mkimage.sh -f`). Their hardware is reached through
+this guide describes, and the Motorola Edge 50 Ultra (`ctwo`, Qualcomm SM8635, Halium 16) and Edge
+50 Neo (`vienna`, MediaTek MT6878, Halium 16), both built from their own firmware (`devices/ctwo`,
+`devices/vienna`, `image/mkimage.sh -f`). Their hardware is reached through
 Halium: the Android vendor drivers run in an LXC container and are used through
 libhybris (GPU, audio, camera, NPU) and libgbinder (modem, Bluetooth, GPS, NFC, fingerprint,
 sensors). Everything else comes unchanged from Arch Linux ARM (ALARM). This repository holds our
