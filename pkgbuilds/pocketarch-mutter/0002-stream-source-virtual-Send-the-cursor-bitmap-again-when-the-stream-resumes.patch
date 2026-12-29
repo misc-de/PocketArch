@@ -1,0 +1,39 @@
+From 9227854be0229144949cabed608bc0f81db1e537 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 09:14:54 +0100
+Subject: [PATCH] stream-source/virtual: Send the cursor bitmap again when the
+ stream resumes
+
+A new size or preferred scale renegotiates the stream, which pauses it, and
+a paused source is disabled: it no longer listens to the cursor tracker. The
+monitors are reconfigured in just that time and the cursor is loaded anew for
+the new scale, but nobody marks the bitmap as invalid. When the stream runs
+again, only the cursor's position is sent with it, and the consumer goes on
+drawing the bitmap of the old scale, until the cursor changes its shape.
+
+mutter-devkit's window that came up on a screen at scale 2.4 and then went
+fullscreen on one at scale 1 showed a pointer 2.4 times too large.
+
+Mark the bitmap as invalid whenever the source is enabled.
+---
+ src/backends/meta-stream-source-virtual.c | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/src/backends/meta-stream-source-virtual.c b/src/backends/meta-stream-source-virtual.c
+index d972133..8bb1aee 100644
+--- a/src/backends/meta-stream-source-virtual.c
++++ b/src/backends/meta-stream-source-virtual.c
+@@ -315,6 +315,10 @@ setup_cursor_handling (MetaStreamSourceVirtual *source_virtual)
+   switch (meta_stream_get_cursor_mode (stream))
+     {
+     case META_STREAM_CURSOR_MODE_METADATA:
++      /* The cursor may have changed while nothing listened, and what was sent
++       * before went into buffers that are gone */
++      source_virtual->cursor_bitmap_invalid = TRUE;
++
+       source_virtual->position_invalidated_handler_id =
+         g_signal_connect_after (cursor_tracker, "position-invalidated",
+                                 G_CALLBACK (pointer_position_invalidated),
+-- 
+2.56.1
+

@@ -3,8 +3,8 @@
 
 pkgname=pocketarch-mutter
 pkgver=51.2
-pkgrel=4
-pkgdesc="Window manager and compositor for GNOME, with buffer mappings of OpenGL ES 3 drivers that do not list GL_OES_mapbuffer"
+pkgrel=5
+pkgdesc="Window manager and compositor for GNOME, with buffer mappings of OpenGL ES 3 drivers that do not list GL_OES_mapbuffer, and a pointer of the right size in a nested session"
 url="https://gitlab.gnome.org/GNOME/mutter"
 arch=(aarch64)
 license=(GPL-2.0-or-later)
@@ -97,10 +97,12 @@ source=(
 	"git+$url.git#tag=${pkgver/[a-z]/.&}"
 	"git+https://gitlab.gnome.org/GNOME/gvdb.git#commit=b54bc5da25127ef416858a3ad92e57159ff565b3"
 	0001-cogl-gl-Take-glUnmapBuffer-from-GLES-3-core.patch
+	0002-stream-source-virtual-Send-the-cursor-bitmap-again-when-the-stream-resumes.patch
 )
 b2sums=('b5d7a1cab2f2b244dd0e5383893dfb0a86652cccf3a3ec004d36636e4bdd9251dc30606ad3cc783c0052850c0d9e7467b537e3b7464de7ebf2d11331e6fd0b53'
         'f989bc2ceb52aad3c6a23c439df3bbc672bc11d561a247d19971d30cc85ed5d42295de40f8e55b13404ed32aa44f12307c9f5b470f2e288d1c9c8329255c43bf'
-        '5b8847eb414f7612227ebf68fa2e52f7082095b1464abe8f966e2b5f36aef8996ea9883b82c5c3409111d3fe1740829b8d50e1292364b39cd77294909b652044')
+        '5b8847eb414f7612227ebf68fa2e52f7082095b1464abe8f966e2b5f36aef8996ea9883b82c5c3409111d3fe1740829b8d50e1292364b39cd77294909b652044'
+        '4f38fa3ac63d44028b795bfa0784666c2cc778e18d426aed192bd8a4fa1a58e7d17621f8f8a0c012c0a86c80e978f22983241d34e5b8c1aa17af32670de64b31')
 
 prepare() {
 	cd mutter
@@ -109,6 +111,11 @@ prepare() {
 	# glUnmapBuffer came from only: gnome-shell crashed on its first unmap (the Edge 50 Ultra's
 	# GNOME on a monitor drew with Mesa's llvmpipe on the CPU instead)
 	git apply -3 ../0001-cogl-gl-Take-glUnmapBuffer-from-GLES-3-core.patch
+
+	# GNOME on a monitor starts in a window on the phone's screen (scale 2.4 on the Edge 50 Ultra)
+	# and goes fullscreen on the monitor (scale 1): its pointer stayed as large as for the phone
+	# until it changed its shape
+	git apply -3 ../0002-stream-source-virtual-Send-the-cursor-bitmap-again-when-the-stream-resumes.patch
 }
 
 build() {
