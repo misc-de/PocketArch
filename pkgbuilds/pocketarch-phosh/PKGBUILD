@@ -3,7 +3,7 @@
 
 pkgname=pocketarch-phosh
 pkgver=0.59.0
-pkgrel=112
+pkgrel=113
 pkgdesc="Phosh mobile shell with a restart button, NFC, cast and USB switches and settings for the notch, the app overview and the calendar week"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # Debug symbols in a -debug package (ALARM's makepkg.conf has !debug): perf names Phosh's functions
@@ -253,6 +253,8 @@ source=(
 	0186-lockscreen-The-emergency-button-always-in-the-lower-.patch
 	0187-aod-A-third-more-light-by-day.patch
 	0188-background-Scale-the-image-anew-when-the-monitor-s-s.patch
+	0189-top-panel-No-gap-where-a-second-SIM-card-s-icon-was-.patch
+	0190-wifi-manager-No-look-alikes-in-a-new-hotspot-s-passw.patch
 	phoc-ini-merge
 )
 sha256sums=('SKIP'
@@ -447,6 +449,8 @@ sha256sums=('SKIP'
             '97bd36cf2ec5f9e5d2dd1f9175f8938f1f44107cb598dfa1ddfb47056d7d63b4'
 	'6821afea7ca29b683b1859a8df7da060690b587f8e4cf67fb35dcb0641ddc27c'
 	'5fb477bcfdb7b5335c1d9524335aaaa5dcc288e0a545e66c99877cfcee9524e6'
+	'a61696486a251e493b59103244a766015c72435c11b36a801ff32871e73b4e64'
+	'47e0385684b10459197ed142b3b8c19377ca9840a3355d6ff216f70177edcb39'
 	'f4ee3592e25f6a41fe0f3042097a060c54a09070dd3f6b55edc1905870af3be6')
 
 prepare() {
@@ -936,6 +940,11 @@ prepare() {
 	patch -d phosh -Np1 -i "$srcdir/0187-aod-A-third-more-light-by-day.patch"
 	# The wallpaper on a monitor: made anew once its surface has the monitor's scale, not the phone's
 	patch -d phosh -Np1 -i "$srcdir/0188-background-Scale-the-image-anew-when-the-monitor-s-s.patch"
+	# Top bar: no gap between the signal and Wi-Fi with one SIM card, where the second one's icon
+	# was for a moment
+	patch -d phosh -Np1 -i "$srcdir/0189-top-panel-No-gap-where-a-second-SIM-card-s-icon-was-.patch"
+	# Hotspot: the password made up for a new one without 0 and O, 1, I and l
+	patch -d phosh -Np1 -i "$srcdir/0190-wifi-manager-No-look-alikes-in-a-new-hotspot-s-passw.patch"
 	# German: "WiFi" instead of "WLAN" in Phosh's own translation (msgstr lines only)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' phosh/po/de.po
 }

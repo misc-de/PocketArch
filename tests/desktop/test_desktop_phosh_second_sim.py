@@ -159,10 +159,20 @@ def test_a_tracker_whose_manager_comes_late(harness):
     steps = ["add", A, "registered", "add", B, "registered"]
     assert modems(harness, "wait", "s", *steps)[0] == end(A, None)
     assert modems(harness, "wait", "s", *steps, "ready", "s")[0] == end(A, B)
-    # The second tracker took the first card while the first tracker had none yet
-    got, changes = modems(harness, "wait", "p", *steps, "ready", "p")
-    assert got == end(A, B)
-    assert changes[0] == f"track s {A}"
+    # The second tracker waits for the first one's choice (0189): with one SIM card its icon would
+    # come and go again at once, which left a gap in the top bar
+    assert modems(harness, "wait", "p", *steps)[0] == end(None, None)
+    assert modems(harness, "wait", "p", *steps, "ready", "p") == \
+        (end(A, B), [f"track p {A}", f"track s {B}"])
+    assert modems(harness, "wait", "p", "add", A, "registered", "ready", "p") == \
+        (end(A, None), [f"track p {A}"])
+
+
+def test_the_only_sim_card_never_has_the_second_icon(harness):
+    # The first tracker leaves an empty slot for the card: between the two it has no modem
+    got, changes = modems(harness, "add", B, "nosim", "add", A, "registered")
+    assert got == end(A, None)
+    assert changes == [f"track p {B}", "drop p", f"track p {A}"]
 
 
 def test_one_tracker_alone_as_before(harness):

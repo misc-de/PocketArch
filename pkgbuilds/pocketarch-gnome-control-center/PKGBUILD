@@ -3,7 +3,7 @@
 
 pkgname=pocketarch-gnome-control-center
 pkgver=51.2.1
-pkgrel=89
+pkgrel=90
 pkgdesc="GNOME Settings with the Plinius settings built in"
 url="https://apps.gnome.org/Settings/"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
@@ -332,6 +332,7 @@ source=(
 	# Local Accounts: Reset Account and Reset Phone (request-reset of pocketarch-account)
 	cc-plinius-reset.c cc-plinius-reset.h
 	0135-users-Reset-Account-and-Reset-Phone.patch
+	0136-network-The-hotspot-s-password-without-look-alikes-i.patch
 )
 sha256sums=('SKIP'
 	'SKIP'
@@ -636,7 +637,8 @@ sha256sums=('SKIP'
 	'44b7d9ae05564266718e724a3f7ead32b86afda152ff0383206d89f688dfe8ac'
 	'e95ebab7dc1c91789cb8fb8648f26d710104e65862adc3cc9100d7a1f5989d5d'
 	'2a7f9fe7d3625fe7b905e58a882c557ba4c2c8efb3cf5125bcd3feea7375c498'
-	'90d9b5cdd460cd7167b21db0319ecff52a565c8e50f76b082f2a760d404eabf6')
+	'90d9b5cdd460cd7167b21db0319ecff52a565c8e50f76b082f2a760d404eabf6'
+	'6f653dfd496f2e7f694a6235a5606959ef7016ea7123d10e6bd6d7bb0d0bcad0')
 
 prepare() {
 	cd gnome-control-center
@@ -1098,6 +1100,8 @@ prepare() {
 	# happen at the next restart (request-reset and reset-boot of pocketarch-account)
 	cp "$srcdir"/cc-plinius-reset.{c,h} panels/system/users/
 	patch -Np1 -i "$srcdir/0135-users-Reset-Account-and-Reset-Phone.patch"
+	# Wi-Fi Hotspot: a made-up password without 0 and O, 1, I and l, shown in monospace
+	patch -Np1 -i "$srcdir/0136-network-The-hotspot-s-password-without-look-alikes-i.patch"
 	sed -i 's/^Icon=org\.gnome\.Settings-wellbeing-symbolic$/Icon=org.gnome.Settings-screen-time-symbolic/' \
 		panels/wellbeing/gnome-wellbeing-panel.desktop.in
 	grep -qx 'Icon=org.gnome.Settings-screen-time-symbolic' panels/wellbeing/gnome-wellbeing-panel.desktop.in

@@ -1,0 +1,29 @@
+From def6fbde2afb1a86ac99ebd17a79f1562196a64c Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 15:42:30 +0100
+Subject: [PATCH 190/190] wifi-manager: No look-alikes in a new hotspot's
+ password
+
+The password made up for a new hotspot had 0 and O, 1, I and l, which
+are hard to tell apart when it is typed on another device. They are left
+out. A hotspot that exists keeps its password.
+---
+ src/wifi-manager.c | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/src/wifi-manager.c b/src/wifi-manager.c
+index 8926c907..4029cb9a 100644
+--- a/src/wifi-manager.c
++++ b/src/wifi-manager.c
+@@ -299,8 +299,9 @@ generate_wpa_key (void)
+ 
+   for (int i = 0; i < length; i++) {
+     int c = 0;
+-    /* too many non alphanumeric characters are hard to remember for humans */
+-    while (!g_ascii_isalnum (c))
++    /* too many non alphanumeric characters are hard to remember for humans;
++     * PocketArch: and 0 and O, 1, I and l are hard to tell apart when typing it elsewhere */
++    while (!g_ascii_isalnum (c) || strchr ("0O1Il", c))
+       c = g_random_int_range (33, 126);
+     g_string_append_c (key, c);
+   }
