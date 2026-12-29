@@ -1,5 +1,5 @@
-# How unl0kr and plinius-progress drive the display with LVGL's DRM backend (lvgl-0001 and
-# lvgl-0002 of pkgbuilds/buffybox, linked from pkgbuilds/pocketarch-progress), in the tree each
+# How unl0kr and plinius-progress drive the display with LVGL's DRM backend (lvgl-0001 to
+# lvgl-0003 of pkgbuilds/buffybox, linked from pkgbuilds/pocketarch-progress), in the tree each
 # package's prepare() makes, compiled for the host with stand-ins for libdrm:
 #  - the output (drm_find_connector, c/drm_connector.c): the panel of a Qualcomm phone, listed after
 #    the writeback connectors its driver reports as connected all the time; a device with nothing
@@ -7,7 +7,8 @@
 #    everything taken from libdrm is given back
 #  - the commits (drm_dmabuf_set_plane, c/drm_commit.c): the first one, the modeset, blocking and
 #    with the plane unrotated, as compositors take the display over from the boot loader's splash;
-#    the page flips after it nonblocking, as before
+#    its picture once more, as MediaTek's driver in the Motorola Edge 50 Neo drops the first one
+#    (lvgl-0003); the page flips after it nonblocking, as before
 
 import shutil
 import subprocess
@@ -113,16 +114,28 @@ PLANE = ("plane.FB_ID={fb} plane.CRTC_ID=181 plane.SRC_X=0 plane.SRC_Y=0 plane.S
 
 
 def test_the_modeset_blocks_and_sets_the_plane_unrotated(programs):
-    first, second = commits(programs, "-r")
-    # DRM_MODE_ROTATE_0 is 1; the page flip event still ends the wait of the next flush
-    assert first == ("commit ALLOW_MODESET PAGE_FLIP_EVENT connector.CRTC_ID=181 crtc.MODE_ID=5 "
+    first, again, second = commits(programs, "-r")
+    # DRM_MODE_ROTATE_0 is 1
+    assert first == ("commit ALLOW_MODESET connector.CRTC_ID=181 crtc.MODE_ID=5 "
                      "crtc.ACTIVE=1 plane.rotation=1 " + PLANE.format(fb=7))
+    # The same picture again, blocking, no modeset: its page flip event, the only one of the two,
+    # ends the wait of the next flush
+    assert again == "commit PAGE_FLIP_EVENT " + PLANE.format(fb=7)
     # Every page flip after it as before: nonblocking, no modeset, the rotation left as it is
     assert second == "commit NONBLOCK PAGE_FLIP_EVENT " + PLANE.format(fb=8)
 
 
 def test_a_plane_without_a_rotation_property_gets_none(programs):
-    first, second = commits(programs)
-    assert first == ("commit ALLOW_MODESET PAGE_FLIP_EVENT connector.CRTC_ID=181 crtc.MODE_ID=5 "
+    first, again, second = commits(programs)
+    assert first == ("commit ALLOW_MODESET connector.CRTC_ID=181 crtc.MODE_ID=5 "
                      "crtc.ACTIVE=1 " + PLANE.format(fb=7))
+    assert again == "commit PAGE_FLIP_EVENT " + PLANE.format(fb=7)
     assert second == "commit NONBLOCK PAGE_FLIP_EVENT " + PLANE.format(fb=8)
+
+
+@pytest.mark.parametrize("failing", [1, 2])
+def test_a_refused_first_picture_leaves_nothing_to_wait_for(programs, failing):
+    # Neither the request, whose event never comes, nor a repetition for the next picture
+    lines = commits(programs, "-f", str(failing))
+    assert lines[failing:] == ["refused, request freed",
+                               "commit NONBLOCK PAGE_FLIP_EVENT " + PLANE.format(fb=8)]

@@ -1,0 +1,80 @@
+From 3b889068e26bf884a8a3763c12d3dc0b361090c4 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 21:47:48 +0100
+Subject: [PATCH] fix(drm): the first picture committed twice
+
+The display driver of some MediaTek phones (Motorola Edge 50 Neo, MT6878) drops
+the first plane update after the boot loader's logo: mtk_plane_atomic_update()
+counts the updates since the start and has the first one skipped
+(MTK_DRM_CRTC0_SKIP_FRAME_N), while the commit reports success and its page flip
+event comes. A screen that is drawn once and then waits for a touch never
+showed; the logo stayed. One with a blinking cursor showed at its second frame.
+
+Commit the first picture a second time, right after the modeset: the driver
+counts, it does not wait. The modeset sends no page flip event any more, the
+repetition does. It blocks like the modeset, as a nonblocking commit can be
+refused with EBUSY while the one before it is still being shown.
+
+A commit that failed leaves no request behind either: no event ends it, and the
+next flush waited for one for ever.
+---
+ src/drivers/display/drm/lv_linux_drm.c | 20 ++++++++++++++++++++
+ 1 file changed, 20 insertions(+)
+
+diff --git a/src/drivers/display/drm/lv_linux_drm.c b/src/drivers/display/drm/lv_linux_drm.c
+index 4cf4bd3873..11b57853a7 100644
+--- a/src/drivers/display/drm/lv_linux_drm.c
++++ b/src/drivers/display/drm/lv_linux_drm.c
+@@ -445,6 +445,7 @@ static int drm_dmabuf_set_plane(drm_dev_t * drm_dev, drm_buffer_t * buf)
+ {
+     int ret;
+     static int first = 1;
++    static int repeat = 0;
+     uint32_t flags = DRM_MODE_PAGE_FLIP_EVENT | DRM_MODE_ATOMIC_NONBLOCK;
+ 
+ #if LV_USE_LINUX_DRM_GBM_BUFFERS
+@@ -472,12 +473,22 @@ static int drm_dmabuf_set_plane(drm_dev_t * drm_dev, drm_buffer_t * buf)
+         flags |= DRM_MODE_ATOMIC_ALLOW_MODESET;
+         flags &= ~DRM_MODE_ATOMIC_NONBLOCK;
+ 
++        /* Its picture is committed a second time below, and only that commit sends the event
++         * drm_flush_wait() waits for */
++        flags &= ~DRM_MODE_PAGE_FLIP_EVENT;
++        repeat = 1;
++
+         /* The plane unrotated: the state it has from the splash may name no rotation at all */
+         if(get_plane_property_id(drm_dev, "rotation"))
+             drm_add_plane_property(drm_dev, "rotation", DRM_MODE_ROTATE_0);
+ 
+         first = 0;
+     }
++    else if(repeat) {
++        /* Blocking as well: right after the modeset a nonblocking one may be refused as busy */
++        flags &= ~DRM_MODE_ATOMIC_NONBLOCK;
++        repeat = 0;
++    }
+ 
+     drm_add_plane_property(drm_dev, "FB_ID", buf->fb_handle);
+     drm_add_plane_property(drm_dev, "CRTC_ID", drm_dev->crtc_id);
+@@ -494,9 +505,18 @@ static int drm_dmabuf_set_plane(drm_dev_t * drm_dev, drm_buffer_t * buf)
+     if(ret) {
+         LV_LOG_ERROR("drmModeAtomicCommit failed: %s (%d)", strerror(errno), errno);
+         drmModeAtomicFree(drm_dev->req);
++        drm_dev->req = NULL;
++        repeat = 0;
+         return ret;
+     }
+ 
++    /* The first picture once more: MediaTek's driver in some phones drops the first one after the
++     * boot loader's logo and reports success, so a screen that is drawn only once never showed */
++    if(repeat) {
++        drmModeAtomicFree(drm_dev->req);
++        return drm_dmabuf_set_plane(drm_dev, buf);
++    }
++
+     return 0;
+ }
+ 
+-- 
+2.56.1
+

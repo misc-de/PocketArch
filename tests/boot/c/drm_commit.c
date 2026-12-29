@@ -1,11 +1,11 @@
-/* The commits of LVGL's DRM backend (lvgl-0002 of pkgbuilds/buffybox, used by unl0kr and
+/* The commits of LVGL's DRM backend (lvgl-0002 and lvgl-0003 of pkgbuilds/buffybox, used by unl0kr and
  * plinius-progress): drm_dmabuf_set_plane() of lv_linux_drm.c as prepared, compiled into this file,
  * called for two frames in a row, with libdrm's atomic calls as the stand-ins below.
  *
- *   drm_commit [-r]
+ *   drm_commit [-r] [-f N]
  *
- * -r gives the plane a "rotation" property, as most drivers do. Prints one line per commit: its
- * flags, then each property it sets as OBJECT.NAME=VALUE. */
+ * -r gives the plane a "rotation" property, as most drivers do; with -f the driver refuses commit N.
+ * Prints one line per commit: its flags, then each property it sets as OBJECT.NAME=VALUE. */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,6 +20,7 @@
 static drmModePropertyRes props[16];
 static int nprops;
 static char line[2048];
+static int refuse, ncommits;
 static struct _drmModeAtomicReq * dummy = (struct _drmModeAtomicReq *)&props;
 
 static drmModePropertyRes * prop(const char * name)
@@ -64,7 +65,7 @@ int drmModeAtomicCommit(int fd, drmModeAtomicReqPtr req, uint32_t flags, void * 
     printf("commit%s%s%s%s\n", flags & DRM_MODE_ATOMIC_ALLOW_MODESET ? " ALLOW_MODESET" : "",
            flags & DRM_MODE_ATOMIC_NONBLOCK ? " NONBLOCK" : "",
            flags & DRM_MODE_PAGE_FLIP_EVENT ? " PAGE_FLIP_EVENT" : "", line);
-    return 0;
+    return ++ncommits == refuse ? -1 : 0;
 }
 
 int lv_strcmp(const char * s1, const char * s2)
@@ -100,10 +101,14 @@ int main(int argc, char ** argv)
     dev.crtc_props[dev.count_crtc_props++] = prop("ACTIVE");
     for(unsigned i = 0; i < sizeof(plane_props) / sizeof(*plane_props); i++)
         dev.plane_props[dev.count_plane_props++] = prop(plane_props[i]);
-    if(argc > 1 && strcmp(argv[1], "-r") == 0)
-        dev.plane_props[dev.count_plane_props++] = prop("rotation");
+    for(int i = 1; i < argc; i++) {
+        if(strcmp(argv[i], "-r") == 0) dev.plane_props[dev.count_plane_props++] = prop("rotation");
+        else if(strcmp(argv[i], "-f") == 0 && i + 1 < argc) refuse = atoi(argv[++i]);
+    }
 
-    if(drm_dmabuf_set_plane(&dev, &front) != 0 || drm_dmabuf_set_plane(&dev, &back) != 0)
-        return 1;
-    return 0;
+    if(drm_dmabuf_set_plane(&dev, &front) != 0) {
+        if(!refuse) return 1;
+        printf("refused, request %s\n", dev.req ? "left" : "freed");
+    }
+    return drm_dmabuf_set_plane(&dev, &back) != 0;
 }

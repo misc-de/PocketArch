@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-progress
 pkgver=0.1
-pkgrel=25
+pkgrel=26
 pkgdesc="Full-screen progress and message view for the initramfs, in the look of unl0kr"
 arch=(aarch64 x86_64)
 url="https://gitlab.postmarketos.org/postmarketOS/buffybox"
@@ -40,6 +40,7 @@ source=(
 	0014-shared-touches-in-any-slot-of-the-touchscreen.patch
 	lvgl-0001-fix-drm-a-display-connector-before-a-writeback-or-vi.patch
 	lvgl-0002-fix-drm-a-blocking-first-modeset-the-plane-unrotated.patch
+	lvgl-0003-fix-drm-the-first-picture-committed-twice.patch
 	LICENSE
 )
 sha256sums=('SKIP'
@@ -59,6 +60,7 @@ sha256sums=('SKIP'
             'f16472481a95efec695022ced719a3d27f5434a96bfd2f4ef00048f220aabb58'
             'b510a4c094b4b3ce4a7485d85b5d8bb28da252df5698e41faf66f74b42c13d17'
             '5a49dc21ce063f31b35921f0336cc05b6b384fe75dfdd845da9ee1f767419141'
+            '898d2f5fcaeffdc1463bef8e23e8221d4d0a9b2cfd2575743d7643b7be7c090b'
             '1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 prepare() {
