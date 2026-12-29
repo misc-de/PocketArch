@@ -199,8 +199,8 @@ def test_double_tap_switch_belongs_to_the_service():
     directory = re.search(r'^#define MMI_TOUCH "(.*)"$', wake, re.M).group(1)
     name = re.search(r'^#define MMI_GESTURE_NAME "(.*)"$', wake, re.M).group(1)
     # After the vendor's chown lines of "on boot"
-    assert lines == ["on property:sys.boot_completed=1",
-                     f"chown root system {directory}/{name}", f"chmod 0664 {directory}/{name}"]
+    assert lines[-3:] == ["on property:sys.boot_completed=1",
+                          f"chown root system {directory}/{name}", f"chmod 0664 {directory}/{name}"]
     text = pkgbuild(VIENNA)
     assert "halium-touch-gesture.rc" in array(text, "source")
     # A name the Android image lacks: merged into its init directory
@@ -209,8 +209,33 @@ def test_double_tap_switch_belongs_to_the_service():
     assert "pocketarch-wake>=0.7" in array(text, "depends")
 
 
-def test_double_tap_events_are_out_of_the_sensors_hals_reach():
-    """Motorola's sensors HAL (user system, group input) grabbed the input device for itself"""
+def test_double_tap_events_are_out_of_the_sensors_hals_reach(tmp_path):
+    """Motorola's sensors HAL (user system, group input) grabbed the input device for itself, in the
+    container's own /dev, which no udev rule reaches"""
+    lines = [l.strip() for l in (VIENNA / "halium-touch-gesture.rc").read_text().splitlines()
+             if l.strip() and not l.lstrip().startswith("#")]
+    # Before the trigger boot, on which init starts the class hal
+    assert lines[0] == "on early-boot"
+    script = re.fullmatch(r'exec - root root -- /system/bin/sh -c "([^"]*)"', lines[1]).group(1)
+    # Android's init takes a single $ for a property of its own and turns $$ into $
+    assert "$" not in script.replace("$$", "")
+    wake = (PKG / "pocketarch-wake" / "plinius-wake.c").read_text()
+    name = re.search(r'^#define MMI_INPUT_NAME "(.*)"$', wake, re.M).group(1)
+    names = {"event0": "goodix_ts", "event2": name, "event3": f"{name} 2", "event12": "mtk-kpd"}
+    (tmp_path / "dev").mkdir()
+    for event, device in names.items():
+        (tmp_path / "class" / event / "device").mkdir(parents=True)
+        (tmp_path / "class" / event / "device" / "name").write_text(device + "\n")
+        (tmp_path / "dev" / event).touch()
+        (tmp_path / "dev" / event).chmod(0o660)
+    script = (script.replace("$$", "$").replace("/sys/class/input", str(tmp_path / "class"))
+              .replace("/dev/input", str(tmp_path / "dev")).replace("/system/bin/chmod", "chmod"))
+    subprocess.run(["sh", "-c", script], check=True)
+    modes = {event: (tmp_path / "dev" / event).stat().st_mode & 0o777 for event in names}
+    assert modes == {"event0": 0o660, "event2": 0o600, "event3": 0o660, "event12": 0o660}
+
+
+def test_double_tap_events_are_no_game_controller_of_the_session():
     (rule,) = [l for l in (VIENNA / "72-vienna-double-tap.rules").read_text().splitlines()
                if l and not l.startswith("#")]
     wake = (PKG / "pocketarch-wake" / "plinius-wake.c").read_text()

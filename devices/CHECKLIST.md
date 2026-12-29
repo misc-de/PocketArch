@@ -214,7 +214,8 @@ before everything else a phone gets.
 - **Double tap:** `HasDoubleTap` of `pocketarch-wake`. Plinius: FocalTech's `fts_gesture_mode` and
   `double_tap_pressed`; Ultra and Neo: Motorola's `/sys/class/touchscreen/primary/gesture`, which
   must belong to root, and the input device `double-tap`. **Seen:** the Neo's sensors HAL grabs that
-  device (`EVIOCGRAB` gives `EBUSY`), and no double tap arrives.
+  device (`EVIOCGRAB` gives `EBUSY`), and no double tap arrives. A udev rule does not help: the
+  container has its own `/dev`.
 - **Glove mode and other touch modes:** `HasGloveMode`; edge, pocket and liquid modes of the
   touch class.
 - **Tilt and pick-up:** `HasTilt`, `HasPickUp` (sensor hub); vendor gestures in the sensor HAL

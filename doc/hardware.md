@@ -572,7 +572,9 @@ switch to the user system at boot; `halium-powershare.rc` of `ctwo-device` and
 `halium-touch-gesture.rc` of `vienna-device` hand it back to root at `sys.boot_completed`.
 `pocketarch-wake` offers no glove mode there. On the Neo Motorola's sensors HAL in the container opens
 `double-tap` too and grabs it (`EVIOCGRAB`), which kept every double tap from `pocketarch-wake`;
-`72-vienna-double-tap.rules` makes the device root's own, and the HAL goes without that sensor.
+`halium-touch-gesture.rc` makes the device root's own in the container, which has a `/dev` of its
+own, before the HAL starts, and the HAL goes without that sensor. On the host
+`72-vienna-double-tap.rules` keeps it from the session, as udev takes it for a game controller.
 
 ## Keys
 
