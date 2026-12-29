@@ -62,6 +62,14 @@ write of the count or of `mem` fail; the next attempt follows after 1, 2, 4 … 
 each wake-up the phone stays awake for 2 s (`--awake-delay`), long enough for whatever woke it to
 take a wakeup source or switch the display on (an incoming call), then the next attempt follows.
 
+One wakeup source it does not wait for: Android (Waydroid) is frozen while nobody uses it, and an
+alarm of its own that falls due then is read only after the thaw. Until then the epoll that waits
+for it keeps its source (`[timerfd]`) active. When the container is frozen and such sources, active
+for at least 2 s, are all there is, the attempt leaves out the count and writes `mem` at once; the
+journal says so once per dark phase. Taking the capability `block_suspend` from the container does
+not work: Android's init does not start the audio services without it, and with it denied in the
+AppArmor profile not even Zygote.
+
 The journal gets a line per suspend (`slept 12.3 s, woken by …`) and one when the display comes on
 (`display on: N suspends, asleep X of Y s`). Whatever keeps the phone awake for more than 30 s
 with the display off is named: the inhibitor with its owner and reason, the USB host, the

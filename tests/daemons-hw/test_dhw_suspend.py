@@ -57,6 +57,7 @@ int main(int argc, char **argv)
 		if (!strcmp(a, "attempt")) {
 			AttemptResult *res = attempt();
 			printf("attempt=%s %d\n", names[res->result], res->error);
+			printf("past_android=%d\n", res->past_android);
 			g_free(res);
 		} else if (!strcmp(a, "cancel")) {
 			g_atomic_int_set(&st.cancel, 1);
@@ -101,6 +102,7 @@ def built(tmp_path_factory):
         ("/sys/power/state", d / "state"),
         ("/sys/kernel/wakeup_reasons/last_resume_reason", d / "resume_reason"),
         ("/sys/class/wakeup", d / "wakeup"),
+        ("/sys/fs/cgroup/lxc.payload.waydroid*/cgroup.events", f"{d}/cgroup*/cgroup.events"),
         ("/run/user/*/plinius-aod", f"{d}/run-user/*/plinius-aod"),
         ("/run/user/*/plinius-alarms", f"{d}/run-user/*/plinius-alarms"),
     ])
@@ -118,6 +120,7 @@ def susp(built):
         p.unlink(missing_ok=True)
     shutil.rmtree(d / "udc", ignore_errors=True)
     shutil.rmtree(d / "wakeup", ignore_errors=True)
+    shutil.rmtree(d / "cgroup", ignore_errors=True)
     (d / "udc/musb-hdrc").mkdir(parents=True)
     (d / "udc/musb-hdrc/state").write_text("not attached\n")
     (d / "dpms").write_text("Off\n")
@@ -234,6 +237,58 @@ def test_active_wakeup_sources(susp):
     sources = kv(binary("sources").stdout)["sources"]
     # Only the active ones, with their active time; without a name file the entry's name
     assert sorted(sources.split(", ")) == ["bt_drv_io (812 s)", "wakeup5 (2 s)"]
+
+
+def android(d, frozen):
+    (d / "cgroup").mkdir(exist_ok=True)
+    (d / "cgroup/cgroup.events").write_text(f"populated 1\nfrozen {frozen}\n")
+
+
+def test_a_frozen_androids_alarm_does_not_keep_the_phone_awake(susp):
+    d, binary = susp
+    android(d, 1)
+    wakeup_source(d, "wakeup7", "[timerfd]", 29034852)
+    wakeup_source(d, "wakeup8", "[timerfd]", 7967)
+    wakeup_source(d, "wakeup9", "WLAN timeout", 0)
+    # The read would block for as long as the source is active: it is not even opened
+    (d / "wakeup_count").chmod(0o200)
+    try:
+        out = kv(binary("attempt").stdout)
+    finally:
+        (d / "wakeup_count").chmod(0o644)
+    assert out["attempt"] == "slept 0" and out["past_android"] == "1"
+    # A count that cannot match takes back an earlier handshake's check; then "mem"
+    assert (d / "wakeup_count").read_text().startswith("0")
+    assert (d / "state").read_text() == "mem"
+
+
+@pytest.mark.parametrize("frozen,sources", [
+    (0, [("[timerfd]", 60000)]),                            # Android runs: it reads its alarm
+    (None, [("[timerfd]", 60000)]),                         # no Android
+    (1, [("[timerfd]", 60000), ("hal_bluetooth_lock", 5)]), # something else is active, too
+    (1, [("[timerfd]", 60000), (None, 5000)]),              # a source without a name
+    (1, [("[timerfd]", 40)]),                               # just fired, its reader may run
+    (1, []),
+])
+def test_other_wakeup_sources_keep_the_handshake(susp, frozen, sources):
+    d, binary = susp
+    if frozen is not None:
+        android(d, frozen)
+    for i, (name, ms) in enumerate(sources):
+        wakeup_source(d, f"wakeup{i}", name, ms)
+    out = kv(binary("attempt").stdout)
+    assert out["attempt"] == "slept 0" and out["past_android"] == "0"
+    assert (d / "wakeup_count").read_text().startswith("1234")
+
+
+def test_past_android_never_with_the_display_on(susp):
+    d, binary = susp
+    android(d, 1)
+    wakeup_source(d, "wakeup7", "[timerfd]", 60000)
+    (d / "dpms").write_text("On\n")
+    assert kv(binary("attempt").stdout)["attempt"] == "cancelled 0"
+    assert kv(binary("cancel", "attempt").stdout)["attempt"] == "cancelled 0"
+    assert (d / "state").read_text() == ""
 
 
 def test_refusals_in_a_row_name_the_wakeup_sources(susp):
@@ -412,6 +467,8 @@ static void command(const char *a)
 		st.busy = TRUE;
 	} else if (g_str_has_prefix(a, "log-after:")) {
 		st.log_after_ms = atoi(a + 10);
+	} else if (g_str_has_prefix(a, "android-poll:")) {
+		st.android_poll_ms = atoi(a + 13);
 	} else if (!strcmp(a, "timer")) {
 		on_timer(NULL);
 		print_state();
@@ -464,6 +521,7 @@ def service_built(tmp_path_factory):
         ("/sys/power/state", d / "state"),
         ("/sys/kernel/wakeup_reasons/last_resume_reason", d / "resume_reason"),
         ("/sys/class/wakeup", d / "wakeup"),
+        ("/sys/fs/cgroup/lxc.payload.waydroid*/cgroup.events", f"{d}/cgroup*/cgroup.events"),
         ("/run/user/*/plinius-aod", f"{d}/run-user/*/plinius-aod"),
         ("/run/user/*/plinius-alarms", f"{d}/run-user/*/plinius-alarms"),
     ])
@@ -477,6 +535,7 @@ def service(service_built):
     shutil.rmtree(d / "udc", ignore_errors=True)
     shutil.rmtree(d / "run-user", ignore_errors=True)
     shutil.rmtree(d / "wakeup", ignore_errors=True)
+    shutil.rmtree(d / "cgroup", ignore_errors=True)
     for name in ("dpms", "wakeup_count", "state", "resume_reason"):
         p = d / name
         if p.is_dir():
@@ -882,3 +941,24 @@ def test_service_reads_an_alarms_file_of_the_largest_size(service):
     (d / "run-user/1000/plinius-alarms").write_text("#" * (4096 - len(line) - 1) + "\n" + line)
     r = binary("--off-delay=0", "--", LOGIND_OK, ON_AT_START, "start", "display:off", "run:100", "state")
     assert state_lines(r.stdout)[-1]["suspends"] == "0"
+
+
+def test_service_ends_the_blocked_read_once_only_android_is_left(service):
+    d, binary = service
+    # The read waits for Bluetooth (a FIFO without writer blocks as wakeup_count does). Meanwhile
+    # Android was frozen and its alarm fell due: with Bluetooth done, the read would go on waiting
+    (d / "wakeup_count").unlink()
+    os.mkfifo(d / "wakeup_count")
+    android(d, 1)
+    wakeup_source(d, "wakeup1", "hal_bluetooth_lock", 90000)
+    wakeup_source(d, "wakeup2", "[timerfd]", 60000)
+    r = binary("--off-delay=0", "--awake-delay=60", "--", LOGIND_OK, ON_AT_START, "start", "android-poll:30",
+               "display:off", "run:200", "state", f"write:{d}/wakeup/wakeup1/active_time_ms=0", "run:200", "state",
+               # The attempt after that writes the count: give the FIFO's place to a file first
+               f"write:{d}/wakeup_count=77", "wait-attempt:2", "state")
+    waiting, ended, slept = state_lines(r.stdout)[1:]
+    assert waiting["busy"] == "1" and waiting["suspends"] == "0"
+    assert ended["busy"] == "0" and ended["timer"] == "1"
+    assert slept["suspends"] == "1"
+    assert (d / "state").read_text() == "mem"
+    assert r.stderr.count("suspending past the wakeup source of an alarm due in the frozen Android") == 1

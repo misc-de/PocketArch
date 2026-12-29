@@ -19,6 +19,13 @@
 // active wakeup sources when the kernel refuses or holds back the suspend. A night that sleeps
 // less than it should can then be told from the log alone.
 //
+// Android (Waydroid) is frozen while nobody uses it. An alarm of its own that falls due then stays
+// unread, and with it stays the wakeup source of the epoll that waits for it ("[timerfd]"): the
+// kernel would hold the suspend back until the next thaw, a whole night. Android cannot go without
+// the right to do so (its init does not start the audio services then). So when such sources are
+// all that is active, the handshake, which waits for them, is left out and "mem" written at once;
+// a wakeup interrupt still ends the suspend.
+//
 // Always-on display: while Phosh shows it ($XDG_RUNTIME_DIR/plinius-aod exists), the panel keeps
 // the picture with the CRTC off, so suspending is fine; an alarm wakes the phone at each full
 // minute so that Phosh can draw the new time (the CRTC comes on for a moment for that).
@@ -41,6 +48,8 @@
 #include <fcntl.h>
 #include <gio/gio.h>
 #include <glob.h>
+#include <pthread.h>
+#include <signal.h>
 #include <sys/stat.h>
 #include <sys/timerfd.h>
 #include <stdlib.h>
@@ -55,6 +64,12 @@
 #define RESUME_REASON "/sys/kernel/wakeup_reasons/last_resume_reason"
 // One directory per wakeup source; active_time_ms is not 0 while it is active
 #define WAKEUP_CLASS "/sys/class/wakeup"
+// "frozen 1" while Waydroid has its container frozen
+#define ANDROID_CGROUP "/sys/fs/cgroup/lxc.payload.waydroid*/cgroup.events"
+// The name of the wakeup source of a timer in an epoll with EPOLLWAKEUP
+#define TIMER_SOURCE "[timerfd]"
+// A process that runs reads its timer within milliseconds; active for longer, it is a frozen one's
+#define ANDROID_STALE_MS 2000
 // Created by phosh-plinius while the always-on display is shown
 #define AOD_FLAG "/run/user/*/plinius-aod"
 // Wake this long after the full minute: the clock has changed by then
@@ -87,6 +102,8 @@
 #define RETRY_MAX_MS 10000
 // While a sleep inhibitor is held or a USB host is connected, look again this often
 #define BLOCKED_POLL_MS 10000
+// While the wakeup_count read blocks, look this often whether only the frozen Android is left
+#define ANDROID_POLL_MS 10000
 // What holds the suspend back is logged once it has done so this long
 #define LOG_AFTER_MS 30000
 // Refused attempts in a row (at the back-off delays about this many seconds) before the active
@@ -105,6 +122,7 @@ typedef struct {
 	Attempt result;
 	int error;		// errno for ATTEMPT_FAILED
 	double slept;		// seconds in suspend (boot time minus monotonic time)
+	gboolean past_android;	// without the handshake, past the frozen Android's sources
 } AttemptResult;
 
 // Why no attempt is made, while it lasts
@@ -133,6 +151,10 @@ static struct {
 	unsigned refusals;	// in a row
 	gint reading;		// atomic: the worker waits in the wakeup_count read
 	unsigned slow_watch;	// logs the wakeup sources when that read takes long
+	pthread_t worker;	// the thread in that read, set before reading
+	unsigned android_poll_ms;
+	unsigned android_watch;	// ends that read once only the frozen Android is left
+	gboolean android_logged;	// once per display-off period
 } st;
 
 static gboolean read_line(const char *path, char *buf, size_t size)
@@ -223,6 +245,41 @@ static char *active_wakeup_sources(void)
 				       g_ascii_strtoull(ms, NULL, 10) / 1000.0);
 	}
 	return g_strdup(names->len ? names->str : "none");
+}
+
+static gboolean android_frozen(void)
+{
+	glob_t g;
+	gboolean frozen = FALSE;
+	int found = glob(ANDROID_CGROUP, GLOB_NOSORT, NULL, &g);
+	for (size_t i = 0; found == 0 && i < g.gl_pathc && !frozen; i++) {
+		char events[128];
+		frozen = read_line(g.gl_pathv[i], events, sizeof(events)) && strstr(events, "frozen 1");
+	}
+	globfree(&g);
+	return frozen;
+}
+
+// Android is frozen and timers nobody reads are all that keeps the phone awake
+static gboolean only_android_awake(void)
+{
+	if (!android_frozen())
+		return FALSE;
+	g_autoptr(GDir) dir = g_dir_open(WAKEUP_CLASS, 0, NULL);
+	const char *entry;
+	gboolean stale = FALSE;
+	while (dir && (entry = g_dir_read_name(dir))) {
+		g_autofree char *time_path = g_build_filename(WAKEUP_CLASS, entry, "active_time_ms", NULL);
+		g_autofree char *name_path = g_build_filename(WAKEUP_CLASS, entry, "name", NULL);
+		char ms[32], name[64];
+		guint64 active;
+		if (!read_line(time_path, ms, sizeof(ms)) || (active = g_ascii_strtoull(ms, NULL, 10)) == 0)
+			continue;
+		if (active < ANDROID_STALE_MS || !read_line(name_path, name, sizeof(name)) || strcmp(name, TIMER_SOURCE))
+			return FALSE;
+		stale = TRUE;
+	}
+	return stale;
 }
 
 // Remember what blocks now (takes the string; NULL: nothing). Logged once it has lasted
@@ -422,6 +479,28 @@ static double clock_seconds(clockid_t id)
 	return ts.tv_sec + ts.tv_nsec / 1e9;
 }
 
+// Its only purpose is to end the wakeup_count read with EINTR
+static void on_interrupt(int sig)
+{
+	(void)sig;
+}
+
+// Blocks while a wakeup event is in progress. FALSE also when on_android_watch ended it, which
+// g_file_get_contents would not notice: it reads again after EINTR
+static gboolean read_wakeup_count(char *buf, size_t size)
+{
+	int fd = open(WAKEUP_COUNT, O_RDONLY | O_CLOEXEC);
+	if (fd < 0)
+		return FALSE;
+	ssize_t n = read(fd, buf, size - 1);
+	close(fd);
+	if (n <= 0)
+		return FALSE;
+	buf[n] = '\0';
+	g_strstrip(buf);
+	return TRUE;
+}
+
 // Worker thread: the wakeup_count read blocks while a wakeup event is in progress, and the write
 // of "mem" blocks for the whole suspend
 static void attempt_thread(GTask *task, gpointer source, gpointer data, GCancellable *cancellable)
@@ -430,15 +509,23 @@ static void attempt_thread(GTask *task, gpointer source, gpointer data, GCancell
 	char count[32];
 	int error;
 
-	g_atomic_int_set(&st.reading, 1);
-	gboolean have_count = read_line(WAKEUP_COUNT, count, sizeof(count));
-	g_atomic_int_set(&st.reading, 0);
+	res->past_android = only_android_awake();
+	gboolean have_count = res->past_android;
+	if (!have_count) {
+		st.worker = pthread_self();
+		g_atomic_int_set(&st.reading, 1);
+		have_count = read_wakeup_count(count, sizeof(count));
+		g_atomic_int_set(&st.reading, 0);
+	}
 	if (!have_count) {
 		res->result = ATTEMPT_REFUSED;	// interrupted read
 	} else if (g_atomic_int_get(&st.cancel) || !display_is_off()) {
 		res->result = ATTEMPT_CANCELLED;
-	} else if (!write_file(WAKEUP_COUNT, count, &error)) {
-		// EINVAL: an event came in since the read
+	} else if (res->past_android ? (write_file(WAKEUP_COUNT, "0", &error), !only_android_awake())
+				     : !write_file(WAKEUP_COUNT, count, &error)) {
+		// EINVAL: an event came in since the read. Past Android the write is refused as well, but
+		// it takes back the check of an earlier handshake that got no further (the kernel's
+		// events_check_enabled), and another source may have become active since the first look
 		res->result = ATTEMPT_REFUSED;
 	} else if (g_atomic_int_get(&st.cancel) || !display_is_off()) {
 		res->result = ATTEMPT_CANCELLED;
@@ -478,6 +565,14 @@ static gboolean on_slow_attempt(gpointer data)
 	return G_SOURCE_REMOVE;
 }
 
+// Android was frozen, or its alarm fell due, while the read waited for something else
+static gboolean on_android_watch(gpointer data)
+{
+	if (st.busy && g_atomic_int_get(&st.reading) && only_android_awake())
+		pthread_kill(st.worker, SIGUSR1);
+	return G_SOURCE_CONTINUE;
+}
+
 static void on_attempt_done(GObject *source, GAsyncResult *result, gpointer data)
 {
 	g_autofree AttemptResult *res = g_task_propagate_pointer(G_TASK(result), NULL);
@@ -485,6 +580,14 @@ static void on_attempt_done(GObject *source, GAsyncResult *result, gpointer data
 	if (st.slow_watch) {
 		g_source_remove(st.slow_watch);
 		st.slow_watch = 0;
+	}
+	if (st.android_watch) {
+		g_source_remove(st.android_watch);
+		st.android_watch = 0;
+	}
+	if (res->past_android && res->result == ATTEMPT_SLEPT && !st.android_logged) {
+		st.android_logged = TRUE;
+		g_message("suspending past the wakeup source of an alarm due in the frozen Android");
 	}
 
 	switch (res->result) {
@@ -549,6 +652,7 @@ static gboolean on_timer(gpointer data)
 		st.busy = TRUE;
 		g_atomic_int_set(&st.cancel, 0);
 		st.slow_watch = g_timeout_add(st.log_after_ms, on_slow_attempt, NULL);
+		st.android_watch = g_timeout_add(st.android_poll_ms, on_android_watch, NULL);
 		g_autoptr(GTask) task = g_task_new(NULL, NULL, on_attempt_done, NULL);
 		g_task_run_in_thread(task, attempt_thread);
 	}
@@ -573,6 +677,7 @@ static void set_display(gboolean off)
 		st.off_since = g_get_monotonic_time();
 		st.retry_ms = RETRY_MIN_MS;
 		st.refusals = 0;
+		st.android_logged = FALSE;
 		schedule(st.off_delay_ms);
 	} else {
 		g_atomic_int_set(&st.cancel, 1);
@@ -615,6 +720,10 @@ int main(int argc, char **argv)
 	st.off_delay_ms = off_delay * 1000;
 	st.awake_delay_ms = awake_delay * 1000;
 	st.log_after_ms = LOG_AFTER_MS;
+	st.android_poll_ms = ANDROID_POLL_MS;
+	// No SA_RESTART: the read it interrupts must end
+	struct sigaction interrupt = { .sa_handler = on_interrupt };
+	sigaction(SIGUSR1, &interrupt, NULL);
 
 	st.bus = g_bus_get_sync(G_BUS_TYPE_SYSTEM, NULL, &error);
 	if (!st.bus)
