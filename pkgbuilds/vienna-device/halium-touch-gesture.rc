@@ -4,10 +4,10 @@
 # The events: Motorola's sensors HAL opens the input device "double-tap" at its start and grabs it
 # (EVIOCGRAB), so nobody else gets a double tap. It runs as the user system with the group input:
 # with the device root's own it goes without that sensor. Here and not by udev, as the container has
-# a /dev of its own with its own ueventd. Before the trigger boot, which starts the class hal. In
-# this file $$ is the shell's $.
+# a /dev of its own with its own ueventd. Before the trigger boot, which starts the class hal. No $ in
+# the command: init expands the arguments of exec twice, so even $$ does not reach the shell as $.
 on early-boot
-    exec - root root -- /system/bin/sh -c "for e in /sys/class/input/event*; do read -r n <$$e/device/name; case $$n in double-tap) /system/bin/chmod 0600 /dev/input/$${e##*/};; esac; done"
+    exec - root root -- /system/bin/sh -c "cd /sys/class/input && /system/bin/grep -lx double-tap event*/device/name | /system/bin/sed 's,/.*,,;s,^,/dev/input/,' | /system/bin/xargs -r /system/bin/chmod 0600"
 
 # The switch: the vendor gives it to the user system (0660), and plinius-wake runs as root without
 # capabilities, so it must own the file. The group system keeps it, as for the vendor's touch HAL in

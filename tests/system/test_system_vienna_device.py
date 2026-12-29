@@ -217,8 +217,9 @@ def test_double_tap_events_are_out_of_the_sensors_hals_reach(tmp_path):
     # Before the trigger boot, on which init starts the class hal
     assert lines[0] == "on early-boot"
     script = re.fullmatch(r'exec - root root -- /system/bin/sh -c "([^"]*)"', lines[1]).group(1)
-    # Android's init takes a single $ for a property of its own and turns $$ into $
-    assert "$" not in script.replace("$$", "")
+    # Android's init expands the arguments of exec twice: what is left of $$ is a broken property to
+    # it the second time, and it does not start the command
+    assert "$" not in script
     wake = (PKG / "pocketarch-wake" / "plinius-wake.c").read_text()
     name = re.search(r'^#define MMI_INPUT_NAME "(.*)"$', wake, re.M).group(1)
     names = {"event0": "goodix_ts", "event2": name, "event3": f"{name} 2", "event12": "mtk-kpd"}
@@ -228,8 +229,8 @@ def test_double_tap_events_are_out_of_the_sensors_hals_reach(tmp_path):
         (tmp_path / "class" / event / "device" / "name").write_text(device + "\n")
         (tmp_path / "dev" / event).touch()
         (tmp_path / "dev" / event).chmod(0o660)
-    script = (script.replace("$$", "$").replace("/sys/class/input", str(tmp_path / "class"))
-              .replace("/dev/input", str(tmp_path / "dev")).replace("/system/bin/chmod", "chmod"))
+    script = (script.replace("/sys/class/input", str(tmp_path / "class"))
+              .replace("/dev/input", str(tmp_path / "dev")).replace("/system/bin/", ""))
     subprocess.run(["sh", "-c", script], check=True)
     modes = {event: (tmp_path / "dev" / event).stat().st_mode & 0o777 for event in names}
     assert modes == {"event0": 0o660, "event2": 0o600, "event3": 0o660, "event12": 0o660}
