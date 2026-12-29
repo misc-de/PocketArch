@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-account
 pkgver=0.7
-pkgrel=1
+pkgrel=2
 pkgdesc="Rename your own user account including home directory and all references, add local accounts, reset an account or the whole phone (backends for GNOME Settings)"
 arch=(any)
 license=(MIT)
@@ -46,8 +46,8 @@ sha256sums=('bd44ef0d9cb35588d1fe1ff9bd7b29066e9cde5188424209e07300f95fbf3062'
 	'8f0e9a04bb8167eaaeb36d3885b6d0bc0be1c74e44bab2358fec293f171fb6e3'
 	'dd4488fee788e5e33a2ebe1c54b10c6472c1a4de3bd2061f692143a3ce6b1ced'
 	'3b110bc11377a1531b250a1f0a7955500210c9efe3c09853a107c2599250286c'
-	'85355e3fa2acdb9d29b459125ac2b4cf1cacfaec1e092c8baad3d3b04fc8eb5f'
-	'7b68d03ff08f19dcc2eef92d6a7ef780e512dd36af1ba2bc8d271209a80c48ea'
+	'88eb1df6d7a1fa28449806418217e94835db9f690d0b9f313473d9f215cd43bd'
+	'7087ee5cfeda59eba9a1e2f73a0c4b5909e425b99d41b754949346b9de298112'
 	'a8abbb9a270b42aa553cee92330a4f657bd207058160c77729ea1e93f1761d5c'
 	'fbbacbe56fa36f7dfdf5c4a2dfc55b3fe57e691d14802984b8c12807f80badbe'
 	'7bce17b02879aac68029204500bf971142b7e012973adaf4228525f2f523e4d1'

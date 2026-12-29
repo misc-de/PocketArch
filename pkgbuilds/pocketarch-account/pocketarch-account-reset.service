@@ -13,6 +13,8 @@ Before=shutdown.target
 [Service]
 Type=oneshot
 ExecStart=/usr/lib/pocketarch-account/reset-boot
+# What it writes stays in the journal, which keeps notice and above
+SyslogLevel=notice
 TimeoutStartSec=infinity
 
 [Install]

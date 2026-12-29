@@ -7,6 +7,8 @@ After=biomd.service dbus.service
 [Service]
 Type=oneshot
 ExecStart=/usr/lib/pocketarch-account/forget-fingerprints
+# What it writes stays in the journal, which keeps notice and above
+SyslogLevel=notice
 ProtectSystem=strict
 ReadWritePaths=/var/lib/plinius-account
 ProtectHome=yes
