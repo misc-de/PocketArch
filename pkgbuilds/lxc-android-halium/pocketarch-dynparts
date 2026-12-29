@@ -1,0 +1,170 @@
+#!/usr/bin/python3 -I
+# Maps the logical partitions of the slot the phone started from (vendor_b, vendor_dlkm_b, …), out
+# of Android's super partition. Runs before mount-android-partitions, which looks for them in
+# /dev/mapper.
+#
+# super holds one table of partitions per slot. The Halium ramdisk maps the ones of slot a's table
+# only, whichever slot is active: on a phone that runs from slot b, /android/vendor stayed empty and
+# the Android container's init ended at once, again and again. What the ramdisk has mapped stays as
+# it is; the rest comes read-only.
+#
+# Usage: pocketarch-dynparts [--print] [SUPER]   --print shows the tables and maps nothing
+# The format is AOSP's liblp (system/core/fs_mgr/liblp/include/liblp/metadata_format.h).
+
+import hashlib
+import os
+import re
+import struct
+import subprocess
+import sys
+
+SUPER = "/dev/disk/by-partlabel/super"
+BOOTCONFIG = "/proc/bootconfig"
+CMDLINE = "/proc/cmdline"
+MAPPER = "/dev/mapper"
+# Sectors of the tables, and where they start: a reserved block, then the geometry, twice
+SECTOR = 512
+RESERVED = 4096
+GEOMETRY_SIZE = 4096
+GEOMETRY_MAGIC = 0x616C4467
+HEADER_MAGIC = 0x414C5030
+TARGET_LINEAR, TARGET_ZERO = 0, 1
+
+
+class BadTable(Exception):
+    pass
+
+
+def active_slot(bootconfig=BOOTCONFIG, cmdline=CMDLINE):
+    """The suffix of the slot the phone started from, or None without slots."""
+    for path, pattern in ((bootconfig, r'^androidboot\.slot_suffix = "(_[ab])"$'),
+                          (cmdline, r"(?:^|\s)androidboot\.slot_suffix=(_[ab])(?:\s|$)")):
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                found = re.search(pattern, f.read(), re.M)
+        except OSError:
+            continue
+        if found:
+            return found[1]
+    return None
+
+
+def read_at(f, offset, size):
+    f.seek(offset)
+    data = f.read(size)
+    if len(data) != size:
+        raise BadTable("the partition ends too early")
+    return data
+
+
+def geometry(f):
+    """Size of one table and how many there are."""
+    for copy in range(2):
+        data = read_at(f, RESERVED + copy * GEOMETRY_SIZE, 52)
+        magic, size = struct.unpack_from("<II", data)
+        checked = data[:8] + bytes(32) + data[40:52]
+        if magic == GEOMETRY_MAGIC and size == 52 and hashlib.sha256(checked).digest() == data[8:40]:
+            return struct.unpack_from("<II", data, 40)
+    raise BadTable("no super partition")
+
+
+def parse(data):
+    """The partitions of a table: {name: [(sectors, type, first sector, block device)]}."""
+    magic, _major, _minor, size = struct.unpack_from("<IHHI", data)
+    if magic != HEADER_MAGIC or not 128 <= size <= len(data):
+        raise BadTable("no table")
+    header = data[:12] + bytes(32) + data[44:size]
+    if hashlib.sha256(header).digest() != data[12:44]:
+        raise BadTable("the header's checksum is wrong")
+    tables_size = struct.unpack_from("<I", data, 44)[0]
+    tables = data[size:size + tables_size]
+    if len(tables) != tables_size or hashlib.sha256(tables).digest() != data[48:80]:
+        raise BadTable("the tables' checksum is wrong")
+    p_off, p_num, p_size, e_off, e_num, e_size = struct.unpack_from("<6I", data, 80)
+    extents = [struct.unpack_from("<QIQI", tables, e_off + i * e_size) for i in range(e_num)]
+    partitions = {}
+    for i in range(p_num):
+        name, _attributes, first, count, _group = struct.unpack_from(
+            "<36sIIII", tables, p_off + i * p_size)
+        if first + count > e_num:
+            raise BadTable("a partition without its extents")
+        partitions[name.rstrip(b"\0").decode("ascii")] = extents[first:first + count]
+    return partitions
+
+
+def read_table(f, slot):
+    """The table of slot 0 or 1; its copy where the first one is damaged."""
+    size, count = geometry(f)
+    if slot >= count:
+        raise BadTable(f"no table for slot {slot}")
+    first = RESERVED + 2 * GEOMETRY_SIZE
+    problem = None
+    for copy in range(2):
+        try:
+            return parse(read_at(f, first + (copy * count + slot) * size, size))
+        except (BadTable, struct.error, UnicodeDecodeError) as e:
+            problem = e
+    raise BadTable(f"slot {slot}: {problem}")
+
+
+def dm_table(extents, device):
+    """What dmsetup takes for one partition."""
+    lines, start = [], 0
+    for sectors, kind, first, source in extents:
+        if kind == TARGET_LINEAR and source == 0:
+            lines.append(f"{start} {sectors} linear {device} {first}")
+        elif kind == TARGET_ZERO:
+            lines.append(f"{start} {sectors} zero")
+        else:
+            raise BadTable("a kind of extent that is not known")
+        start += sectors
+    return "\n".join(lines) + "\n"
+
+
+def wanted(partitions, suffix):
+    """The slot's partitions. The parts Android's last update was unpacked to (vendor_b-cow) stay in
+    the table after they were merged; nothing here needs them."""
+    return [(name, extents) for name, extents in sorted(partitions.items())
+            if name.endswith(suffix) and extents]
+
+
+def create(name, table):
+    """Maps one partition. dmsetup must not wait for udev and makes the node itself: udevd starts
+    after the Android partitions are mounted (lxc-android-halium.conf of systemd-udevd), but its
+    socket is there already, so dmsetup would take it for running and wait for ever."""
+    try:
+        r = subprocess.run(["dmsetup", "create", "--readonly", name], input=table, text=True,
+                           timeout=10, env={**os.environ, "DM_DISABLE_UDEV": "1"})
+    except subprocess.TimeoutExpired:
+        return False
+    return r.returncode == 0 and os.path.exists(f"{MAPPER}/{name}")
+
+
+def main(argv):
+    show = "--print" in argv
+    paths = [a for a in argv if a != "--print"]
+    path = paths[0] if paths else SUPER
+    suffix = active_slot()
+    if suffix is None or not os.path.exists(path):
+        return 0
+    failed = 0
+    try:
+        device = os.path.realpath(path)
+        with open(device, "rb") as f:
+            partitions = read_table(f, "ab".index(suffix[1]))
+        for name, extents in wanted(partitions, suffix):
+            table = dm_table(extents, device)
+            if show:
+                print(f"{name}\n{table}", end="")
+            elif not os.path.exists(f"{MAPPER}/{name}"):
+                mapped = create(name, table)
+                failed |= not mapped
+                print(f"{name}: {'mapped' if mapped else 'not mapped'}", file=sys.stderr)
+    except (BadTable, OSError) as e:
+        print(f"{path}: {e}", file=sys.stderr)
+        return 1
+    return int(failed)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

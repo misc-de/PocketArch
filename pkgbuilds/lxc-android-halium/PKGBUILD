@@ -7,14 +7,14 @@
 # Host udev rules with Android groups follow when the host needs device access (phase 4/5).
 pkgname=lxc-android-halium
 pkgver=0.20261020
-pkgrel=10
+pkgrel=11
 pkgdesc="Start of the Android container on Halium devices (subset of UT lxc-android-config)"
 arch=(aarch64)
 url="https://gitlab.com/ubports/development/core/hybris-support/lxc-android-config"
 license=(GPL-3.0-or-later)
 # getprop/setprop for lxc-android-ready and apply-sysctls come from libhybris; run-parts for the
-# pre-start hooks
-depends=(lxc libhybris python bash run-parts)
+# pre-start hooks; dmsetup for pocketarch-dynparts
+depends=(lxc libhybris python bash run-parts device-mapper)
 _commit=552dca503a376fc15cd3bd58cf164f933c7bacaf
 source=("git+$url.git#commit=$_commit"
 	lxc-android-config.service
@@ -24,7 +24,9 @@ source=("git+$url.git#commit=$_commit"
 	0002-mount-apexes-apex-as-Android-mounts-it-not-world-writable.patch
 	boot-completion-in-container.conf
 	pocketarch-android-sockets.c
-	pocketarch-android-sockets.service)
+	pocketarch-android-sockets.service
+	pocketarch-dynparts
+	dynparts.conf)
 sha256sums=('SKIP'
 	'7d6266477f60f48180388dd8e6d84ddeb5c5c3146568f5583bcc800a64514628'
 	'f19b81d5caddce117155f9a0561a3043a3761b46646cb998dcfdc05f3672e374'
@@ -33,7 +35,9 @@ sha256sums=('SKIP'
 	'612a67adb92641efa061d18260c199e66bb1454a6dbb93001f9e065e21affc80'
 	'7f7cca3e67dd9bfec08c9bcbbf2705318f10d3964e3bdfc75fdfbb65cd45cb15'
 	'16f8a6e1e4acb84a2a4b28c89cb88379495c528ec30e3d8b2873c99c645c7e74'
-	'fe84b03bef906ab4bf5b062a4a143b15a5a4fe7d80d977c33c7f85c8a882da1a')
+	'fe84b03bef906ab4bf5b062a4a143b15a5a4fe7d80d977c33c7f85c8a882da1a'
+	'e0256b4c673774a264b4634e45aec915d7d99bbb3a275f0f9fdce44d15cabc3c'
+	'9df32f0a2ce0c7c8a26e7e8c3f204ce844cd88318036549adb324bb006a84853')
 
 prepare() {
 	cd lxc-android-config
@@ -74,6 +78,10 @@ package() {
 		lib/systemd/system/lxc-android-config-apply-sysctls.service \
 		lib/systemd/system/android-set-boot-completion-property.service \
 		"$srcdir/lxc-android-config.service"
+	# The logical partitions of the active slot: the Halium ramdisk maps those of slot a only
+	install -Dm755 "$srcdir/pocketarch-dynparts" -t "$pkgdir/usr/lib/lxc-android-halium"
+	install -Dm644 "$srcdir/dynparts.conf" \
+		"$pkgdir/$u/mount-android-partitions.service.d/10-dynparts.conf"
 	# The unit name has to escape the dash of the path
 	install -Dm644 "$srcdir/var-lib-android-data.mount" "$pkgdir/$u/var-lib-android\x2ddata.mount"
 	install -d "$pkgdir/$u/sysinit.target.wants"
