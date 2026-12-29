@@ -66,6 +66,18 @@ def test_what_the_phone_makes_itself_is_not_listed(tmp_path):
     assert listed(root) == ""
 
 
+def test_a_condition_on_a_file_guards_the_directories_it_is_in(tmp_path):
+    # pocketarch-account-fingerprints.service: skipped unless a file in its directory is there
+    root = tree(tmp_path, {
+        f"{SYS}/a.service": "[Unit]\nConditionPathExists=/var/lib/a/marker\n"
+                            "[Service]\nReadWritePaths=/var/lib/a /var/lib/a/other /var/lib/a/mark\n",
+        f"{SYS}/b.service": "[Unit]\nConditionPathExists=!/var/lib/b/marker\n"
+                            "[Service]\nReadWritePaths=/var/lib/b\n",
+    })
+    # Not what lies next to the file, and not with the file missing as the condition
+    assert listed(root) == "a.service /var/lib/a/mark\na.service /var/lib/a/other\nb.service /var/lib/b\n"
+
+
 def test_negated_and_triggering_conditions_do_not_guard(tmp_path):
     root = tree(tmp_path, {
         f"{SYS}/a.service": "[Unit]\nConditionPathExists=!/var/lib/a\n"

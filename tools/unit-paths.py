@@ -6,10 +6,10 @@ BindPaths= and BindReadOnlyPaths= must exist when the service starts, or systemd
 NAMESPACE step (status 226) on every start. A path is fine without the image when it carries the
 "-" prefix (may be missing), when the unit's own StateDirectory=, CacheDirectory=, LogsDirectory=
 or ConfigurationDirectory= creates it, when tmpfiles.d creates it at boot, or when a condition of
-the unit (ConditionPathIsDirectory= and the like) skips the service without it. What is left has to
-be in the image: tools/image-check.sh looks each one up there. A directory that only another
-service creates (bluebinder's /var/lib/bluetooth, made by bluetooth.service after it) is missing
-on a newly installed phone.
+the unit (ConditionPathIsDirectory= and the like) on it or on something in it skips the service
+without it. What is left has to be in the image: tools/image-check.sh looks each one up there. A
+directory that only another service creates (bluebinder's /var/lib/bluetooth, made by
+bluetooth.service after it) is missing on a newly installed phone.
 
 Usage: tools/unit-paths.py ROOT
   ROOT holds usr/lib/systemd/{system,user}, etc/systemd/{system,user} and usr/lib/tmpfiles.d,
@@ -142,9 +142,11 @@ def made_by_unit(conf):
 
 
 def guarded(conf):
-    """Paths a condition of [Unit] requires: without them the service is skipped. Negated ("!")
-    and triggering ("|", any one of them is enough) conditions do not count."""
-    return {w.rstrip("/") for k in CONDITIONS for w in conf.get(k, []) if w[:1] not in "!|"}
+    """Paths a condition of [Unit] requires, and the directories they are in: without them the
+    service is skipped. Negated ("!") and triggering ("|", any one of them is enough) conditions do
+    not count."""
+    paths = {w.rstrip("/") for k in CONDITIONS for w in conf.get(k, []) if w[:1] not in "!|"}
+    return paths | {str(d) for p in paths for d in pathlib.PurePosixPath(p).parents}
 
 
 def missing(root):
