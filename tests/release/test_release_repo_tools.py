@@ -1302,8 +1302,8 @@ def test_trust_local_key_takes_the_repository_key_for_fetched_packages(repo, tmp
 
 
 def test_trust_local_key_gives_gpg_agent_a_socket_on_a_tmpfs(repo, tmp_path):
-    """The keyring's home keeps the sockets of pacman-key --init: through fuse-overlayfs (the
-    FuriPhone's kernel 4.19) gpg-agent could not replace them, "Address already in use", and
+    """The keyring's home keeps the sockets of pacman-key --init: through fuse-overlayfs (an
+    aarch64 host's kernel 4.19) gpg-agent could not replace them, "Address already in use", and
     --lsign-key found no secret key. gpg takes /run/user/0, on a tmpfs of its own, when it exists."""
     root, _ = trust_local_key(repo, tmp_path, ["foo-1-1-aarch64.pkg.tar.zst.sig"])
     assert repo.fake_bin.calls("mount") == [["-t", "tmpfs", "-o", "mode=0755", "tmpfs", str(root / "run/user")]]

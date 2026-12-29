@@ -89,8 +89,8 @@
 // phone's microphone. Playback that wants the headset while it is in hands-free comes here
 // instead (WirePlumber hook sco-to-hal.lua), and the headset sets the volume: its hands-free
 // volume, which is the call channel's slider meanwhile (hf_volume_update). Afterwards all of
-// it is undone and the headset is back in A2DP. Measured and proven on the FuriPhone first
-// (furios_audio), the same chip family.
+// it is undone and the headset is back in A2DP. Measured and proven first on another phone with
+// the same chip family (furios_audio).
 //
 // A monitor at the USB-C port (DisplayPort, Qualcomm's display controller): its sound goes
 // through the HAL too, to AUDIO_DEVICE_OUT_AUX_DIGITAL. The kernel tells a plug on the display
