@@ -11,8 +11,9 @@ Restart=on-failure
 RestartSec=3
 
 # Sandbox (docs/DIENSTE-HAERTEN.md): no capabilities. The Wi-Fi driver's command file
-# /proc/net/wlan/driver is rw for the group aid_wifi. No PrivateNetwork: /proc/net shows the
-# service's own network namespace. Netlink for the udev monitor (power_supply).
+# /proc/net/wlan/driver is rw for the group aid_wifi; its private ioctl needs neither the group
+# nor a capability. No PrivateNetwork: /proc/net and the ioctl see the service's own network
+# namespace. Netlink for the udev monitor (power_supply).
 CapabilityBoundingSet=
 SupplementaryGroups=aid_wifi
 NoNewPrivileges=yes

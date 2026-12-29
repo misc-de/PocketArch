@@ -1,7 +1,9 @@
 # plinius-mce: charger and battery state from the kernel's battery (what ofono uses to quiet the
 # modem), the display state with the Wi-Fi driver's suspend mode, and which signals go out.
-# sysfs and /proc/net/wlan/driver are files in tmp, signals are printed.
+# sysfs and /proc/net/wlan/driver are files in tmp, signals are printed; the Wi-Fi driver's private
+# ioctl (builds without that file) is a function here that prints what the driver would read.
 
+import errno
 import functools
 import os
 import shutil
@@ -15,8 +17,42 @@ SRC = PKG / "pocketarch-mce" / "plinius-mce.c"
 HARNESS = r"""
 #include <glib.h>
 #include <gio/gio.h>
+#include <errno.h>
+#include <linux/sockios.h>
+#include <net/if.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <sys/socket.h>
+/* As the driver's priv_support_driver_cmd reads it: 520 bytes, the command itself in the first
+   512, its used length at 512, the buffer's length (1 to 512) at 516 */
+static int fake_ioctl(int fd, unsigned long request, struct ifreq *ifr)
+{
+	const char *fails = getenv("FAKE_IOCTL_ERRNO");
+	const char *data = ifr->ifr_data;
+	int used, total;
+	if (fails) {
+		errno = atoi(fails);
+		return -1;
+	}
+	memcpy(&used, data + 512, sizeof(used));
+	memcpy(&total, data + 516, sizeof(total));
+	printf("ioctl +%lu %s '%.512s' used=%d total=%d\n", request - SIOCDEVPRIVATE, ifr->ifr_name,
+	       data, used, total);
+	return 0;
+}
+static int fake_socket(int domain, int type, int protocol)
+{
+	if (getenv("FAKE_SOCKET_FAILS")) {
+		errno = EMFILE;
+		return -1;
+	}
+	/* The service's sandbox has only AF_UNIX and AF_NETLINK */
+	return domain == AF_UNIX ? socket(domain, type, protocol) : (errno = EAFNOSUPPORT, -1);
+}
+#define ioctl fake_ioctl
+#define socket fake_socket
 static gboolean fake_emit_signal(GDBusConnection *c, const char *dest, const char *path, const char *iface,
 				 const char *name, GVariant *params, GError **error)
 {
@@ -71,6 +107,7 @@ def built(tmp_path_factory):
     sandboxed_source(SRC, d, [
         ("/sys/class/drm/card0-DSI-1/dpms", d / "dpms"),
         ("/proc/net/wlan/driver", d / "wlan_driver"),
+        ("/proc/net/wlan", d / "wlan_dir"),
         ("/sys/class/power_supply/battery", d / "battery"),
     ])
     exe = build_harness(d, "mce", HARNESS, pkgs=("gio-unix-2.0", "libudev"))
@@ -83,6 +120,7 @@ def mce(built):
     shutil.rmtree(d / "battery", ignore_errors=True)
     (d / "battery").mkdir()
     (d / "wlan_driver").unlink(missing_ok=True)
+    shutil.rmtree(d / "wlan_dir", ignore_errors=True)
     (d / "dpms").unlink(missing_ok=True)
     return d, binary
 
@@ -139,8 +177,47 @@ def test_display_and_wifi_suspend_mode(mce):
 def test_display_without_wifi_driver(mce):
     d, binary = mce
     out = binary("display|off").stdout
+    # No ioctl either: another vendor's driver takes another structure there
     assert out.strip() == "display=off"
     assert not (d / "wlan_driver").exists()
+
+
+def test_wifi_suspend_mode_through_the_ioctl(mce):
+    # The Edge 50 Neo's build of the driver: its directory in /proc, but no command file
+    d, binary = mce
+    (d / "wlan_dir").mkdir()
+    out = binary("display|off", "display|on").stdout
+    assert out.splitlines() == [
+        "ioctl +1 wlan0 'SETSUSPENDMODE 1' used=17 total=512",
+        "display=off",
+        "ioctl +1 wlan0 'SETSUSPENDMODE 0' used=17 total=512",
+        "display=on",
+    ]
+
+
+def test_wifi_command_file_comes_before_the_ioctl(mce):
+    d, binary = mce
+    (d / "wlan_dir").mkdir()
+    (d / "wlan_driver").write_text("")
+    assert binary("display|off").stdout.strip() == "display=off"
+    assert (d / "wlan_driver").read_text() == "SETSUSPENDMODE 1"
+
+
+@pytest.mark.parametrize("env,warning", [
+    ({"FAKE_IOCTL_ERRNO": str(errno.EINVAL)}, "Wi-Fi suspend mode: ioctl: Invalid argument"),
+    ({"FAKE_SOCKET_FAILS": "1"}, "Wi-Fi suspend mode: socket: Too many open files"),
+    # wlan0 is not there yet: nothing to say
+    ({"FAKE_IOCTL_ERRNO": str(errno.ENODEV)}, None),
+])
+def test_wifi_ioctl_failing_is_at_most_a_warning(mce, env, warning):
+    d, binary = mce
+    (d / "wlan_dir").mkdir()
+    r = binary("display|off", env={**os.environ, "LC_ALL": "C", **env})
+    assert r.stdout.strip() == "display=off"
+    if warning:
+        assert warning in r.stderr
+    else:
+        assert "Wi-Fi" not in r.stderr
 
 
 @pytest.mark.parametrize("dpms,expected", [("On\n", "on"), ("Off\n", "off"), ("Standby\n", "off")])
@@ -312,6 +389,7 @@ def service_built(tmp_path_factory):
     sandboxed_source(SRC, d, [
         ("/sys/class/drm/card0-DSI-1/dpms", d / "dpms"),
         ("/proc/net/wlan/driver", d / "wlan_driver"),
+        ("/proc/net/wlan", d / "wlan_dir"),
         ("/sys/class/power_supply/battery", d / "battery"),
     ])
     exe = build_harness(d, "mce-service", SERVICE, pkgs=("gio-unix-2.0",))

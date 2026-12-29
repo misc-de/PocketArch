@@ -17,13 +17,21 @@
 #include <gio/gio.h>
 #include <glib-unix.h>
 #include <libudev.h>
+#include <linux/sockios.h>
+#include <net/if.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
+#include <sys/socket.h>
 #include <unistd.h>
 
 #define DPMS_FILE "/sys/class/drm/card0-DSI-1/dpms"
-/* Private commands of MediaTek's gen4m Wi-Fi driver */
+/* Private commands of MediaTek's gen4m Wi-Fi driver: a file in builds that have it, else the
+ * private ioctl Android's framework uses (WLAN_DIR is there with either) */
 #define WLAN_DRIVER_CMD "/proc/net/wlan/driver"
+#define WLAN_DIR "/proc/net/wlan"
+#define WLAN_IFACE "wlan0"
+#define WLAN_PRIV_CMD (SIOCDEVPRIVATE + 1)
 #define BATTERY "/sys/class/power_supply/battery"
 
 #define MCE_SERVICE "com.nokia.mce"
@@ -68,14 +76,46 @@ static void emit(const char *name, GVariant *args)
 		g_dbus_connection_emit_signal(mce.bus, NULL, MCE_SIGNAL_PATH, MCE_SIGNAL_IF, name, args, NULL);
 }
 
+// What gen4m's private ioctl takes: the command itself, not a pointer to it as other drivers do
+struct wlan_priv_cmd {
+	char buf[512];
+	int used_len;
+	int total_len;
+};
+
+// The command through the driver's private ioctl. Any socket will do for it; a Unix one, which the
+// service's sandbox allows.
+static void wlan_ioctl(const char *cmd)
+{
+	struct wlan_priv_cmd priv = { .total_len = sizeof(priv.buf) };
+	struct ifreq ifr = { .ifr_data = (char *)&priv };
+	int fd = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+	if (fd < 0) {
+		g_warning("Wi-Fi suspend mode: socket: %s", g_strerror(errno));
+		return;
+	}
+	g_strlcpy(priv.buf, cmd, sizeof(priv.buf));
+	priv.used_len = strlen(cmd) + 1;
+	g_strlcpy(ifr.ifr_name, WLAN_IFACE, sizeof(ifr.ifr_name));
+	// No wlan0 (yet): as without the driver
+	if (ioctl(fd, WLAN_PRIV_CMD, &ifr) < 0 && errno != ENODEV)
+		g_warning("Wi-Fi suspend mode: ioctl: %s", g_strerror(errno));
+	close(fd);
+}
+
 // Wi-Fi suspend mode on with the display off. Without the driver (Wi-Fi not loaded yet) nothing
 // happens; the next change sets it.
 static void set_wlan_suspend(gboolean on)
 {
 	const char *cmd = on ? "SETSUSPENDMODE 1" : "SETSUSPENDMODE 0";
 	int fd = open(WLAN_DRIVER_CMD, O_WRONLY | O_CLOEXEC);
-	if (fd < 0)
+	if (fd < 0) {
+		// The Edge 50 Neo's build of the driver. Only MediaTek's: Qualcomm's has the same
+		// ioctl with another structure, and no such directory
+		if (errno == ENOENT && g_file_test(WLAN_DIR, G_FILE_TEST_IS_DIR))
+			wlan_ioctl(cmd);
 		return;
+	}
 	if (write(fd, cmd, strlen(cmd)) < 0)
 		g_warning("Wi-Fi suspend mode: %s", g_strerror(errno));
 	close(fd);

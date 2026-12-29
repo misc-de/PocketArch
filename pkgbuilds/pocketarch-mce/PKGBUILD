@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-mce
 pkgver=0.2
-pkgrel=7
+pkgrel=8
 pkgdesc="Display, charger and battery state for ofono, as Sailfish's MCE provides it (com.nokia.mce); Wi-Fi suspend mode with the display off"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 license=(MIT)
@@ -16,8 +16,8 @@ source=(plinius-mce.c
 	com.nokia.mce.conf
 	60-plinius-mce
 	LICENSE)
-sha256sums=('2c4104d8a6604270aeb58f1b076eb43979f384b3142276931d4618a76cc0d182'
-	'24e34242d067334a0d8df42656a7da55fb960b1a9704023e286a435015e598eb'
+sha256sums=('6d8a53d9957c55e236665992975a5f70387d22bec8b8a9a80f6dcf6dab93ca05'
+	'7ee11739fa8188f4d180bd13e1a91b8ff3ac70b6a0bca858e73bc26030a01b5c'
 	'8604d66cadaeeb97785258ae6f5bbf9854454f4770d4db934dd72894df2a85d4'
 	'03ff3b52085a6288081af211cd7e6017545ae66178bc96a35a11d0b68b4538d7'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')

@@ -130,6 +130,8 @@ stops all the same is restarted by systemd's watchdog (`WatchdogSec=60`). The ho
   `plinius-suspend` and ofono follow, and switches the Wi-Fi driver's suspend mode
   (`SETSUSPENDMODE 1`/`0` through `/proc/net/wlan/driver`), as Android's framework does: in it,
   the driver drops broadcasts of the network (ARP, mDNS) instead of waking the phone for each.
+  The Edge 50 Neo's build of the driver has no such file; there the same command goes through the
+  driver's private ioctl on `wlan0`.
 - **NFC** polls for tags only while the display is on (`Powered` of neard's adapter), as on
   Sailfish OS.
 
