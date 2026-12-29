@@ -1,7 +1,7 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=pocketarch-freigabe
-pkgver=20261228.1544
+pkgver=20261229.0827
 pkgrel=2
 pkgdesc="Approved versions of the packages the Plinius adaptations depend on"
 arch=(aarch64 x86_64)
@@ -39,7 +39,7 @@ conflicts_aarch64=(
 	"file>5.48-1"  # linked by nfcd
 	"fmt>12.2.1-1"  # linked by pocketarch-waybar
 	"folks>0.15.12-2"  # linked by pocketarch-gnome-calls
-	"fontconfig>2:2.18.4-1"  # linked by pocketarch-gnome-control-center
+	"fontconfig>2:2.19.0-1"  # linked by pocketarch-gnome-control-center
 	"fribidi>1.0.18-1"  # linked by pocketarch-gtk3
 	"fuse3>3.18.3-1"  # linked by pocketarch-xdg-desktop-portal
 	"gcr>3.41.2-2"  # linked by pocketarch-gnome-keyring
