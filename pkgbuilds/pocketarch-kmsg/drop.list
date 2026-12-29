@@ -1,6 +1,6 @@
 # Kernel log lines that plinius-kmsg leaves out of the journal (dmesg keeps them all).
 # One fixed string per line, matched anywhere in the line, case counts. Never dropped: crit, alert
-# and emerg. Own additions go into /etc/plinius-kmsg/drop.list, read after this one.
+# and emerg, except by a string after "!", which drops lines of every level that begin with it. Own additions go into /etc/plinius-kmsg/drop.list, read after this one.
 #
 # Chosen from one hour on 2026-11-25 (display on and off, always-on display, USB charging):
 # 34 180 lines. Only status lines that repeat with every round of their driver; real errors of the
@@ -84,3 +84,22 @@ smcinvoke: process_piggyback_cb_data: process_piggyback_cb_data: invalid scenari
 # Android container: its cgroup has no memory controller of its own; init says so for each process
 # it starts, ~200 lines at boot
 Activation of cgroup controller +memory failed in path /sys/fs/cgroup/
+
+# Plinius, measured 2026-12-29: the Qi charger chip's status at emerg, three lines with each
+# suspend, 14 800 in a night
+!mt5706_set_gpio_state: irq_gpio[
+!mt5706_charger_suspend
+
+# Edge 50 Ultra, the same night: the Trustzone, IPA and Wi-Fi drivers with each suspend, ~15 000
+smcinvoke: process_accept_req: process_accept_req txn
+smcinvoke: process_accept_req: Server id :
+busy try again
+hdd_restart_tsf_sync_post_wlan_resume: Host TSF sync is not initialized
+osif_twt_enable_complete_cb: obsolete request
+
+# Edge 50 Neo (MediaTek, Motorola's drivers), 2026-12-29: wireless charger and backlight, each
+# round and each step of the brightness
+[cps_wls_chrg_get_property] psp =
+[mmi_basic_charge_sm] max_fv_mv =
+lcm_setbacklight_cmdq enter
+lcm_setbacklight_cmdq backlight level =

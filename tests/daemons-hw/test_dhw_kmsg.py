@@ -231,6 +231,12 @@ def test_crit_alert_and_emerg_are_never_dropped(kmsg):
     assert [fields(j)[1] for j in journal] == ["PRIORITY=0", "PRIORITY=1", "PRIORITY=2"]
 
 
+def test_a_marked_string_drops_every_level_at_the_start_of_the_line_only(kmsg):
+    journal, _, _ = kmsg("0,1,1,-;mt5706_suspend", "4,2,1,-;mt5706_suspend: again", "0,3,1,-;panic in mt5706_suspend",
+                         "0,4,1,-;! alone", drop="!mt5706_suspend\n!\n")
+    assert [re.search(r"KERNEL_SEQNUM=(\d+)", j).group(1) for j in journal] == ["3", "4"]
+
+
 def test_the_owners_list_comes_on_top(kmsg):
     journal, _, r = kmsg("6,1,1,-;my noisy driver", "6,2,2,-;layer_info is null", "6,3,3,-;kept",
                          drop=DROP_LIST, local="my noisy\n" + "x" * 256 + "\n")
@@ -368,6 +374,20 @@ NOISE = [
     "3,19,1,-;smcinvoke: process_piggyback_cb_data: process_piggyback_cb_data: invalid scenario",
     "11,20,1,-;init: Activation of cgroup controller +memory failed in path "
     "/sys/fs/cgroup/system/uid_1000: No such file or directory",
+    # Status at emerg (Plinius), then what the Edge 50 Ultra and Neo write with each suspend or round
+    "0,21,1,-;mt5706_set_gpio_state: irq_gpio[1, 0, 0x0] set 0x0 --> 0x10",
+    "0,22,1,-;mt5706_charger_suspend",
+    "3,23,1,-;smcinvoke: process_accept_req: process_accept_req txn 3 either invalid or removed from Q",
+    "3,24,1,-;smcinvoke: process_accept_req: Server id :27 interrupted probaby due to suspend, pid:4042",
+    "3,25,1,-;gsi soc:qcom,msm_gsi: gsi_stop_channel:3633 chan=14 busy try again",
+    "3,26,1,-;[kworke][0x1a67927d4][19:54:34.180829] kiwi_v2: [91:E:HDD] "
+    "hdd_restart_tsf_sync_post_wlan_resume: Host TSF sync is not initialized!!",
+    "3,27,1,-;[kworke][0x1a8af17a4][19:54:36.112607] kiwi_v2: [10:E:OSIF] "
+    "osif_twt_enable_complete_cb: obsolete request",
+    "3,28,1,-;[cps_wls_chrg_get_property] psp = 3 val = 0.",
+    "3,29,1,-;[mmi_basic_charge_sm] max_fv_mv = 4500,batt_cv_delata = 0",
+    "4,30,1,-;lcm_setbacklight_cmdq enter  ",
+    "4,31,1,-;lcm_setbacklight_cmdq backlight level = 1255  ",
 ]
 KEPT = [
     '5,40,1,-;audit: type=1400 audit(1795596990.716:442): apparmor="DENIED" operation="open" '
@@ -377,7 +397,8 @@ KEPT = [
     "6,43,1,-;PM: suspend entry (deep)",
     "3,44,1,-;Trustonic TEE: ERROR -1 mcp_cmd: open session: res 8",
     "6,45,1,-;[FM] connsys adie=0x6637 ok",
-    "0,46,1,-;mt5706_set_gpio_state: irq_gpio[1, 0, 0x0] set 0x0 --> 0x10",
+    # The Qi charger's own errors, and its name in another line
+    "0,46,1,-;mt5706_reg_read:read 0x5a50 failed",
     "3,47,1,-;Out of memory: Killed process 1234 (firefox)",
     "3,48,1,-;ufshcd-qcom 1d84000.ufshc: ufshcd_abort: Device abort task at tag 7",
     "11,49,1,-;init: Control message: Could not find 'aidl/vendor.qti.hardware.radio/slot1' for "

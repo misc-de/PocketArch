@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-kmsg
 pkgver=0.1
-pkgrel=7
+pkgrel=8
 pkgdesc="Kernel log into the journal without the vendor drivers' status lines"
 arch=(aarch64 x86_64)
 license=(MIT)
@@ -13,9 +13,9 @@ source=(plinius-kmsg.c
 	plinius-kmsg.service
 	drop.list
 	LICENSE)
-sha256sums=('f2f8a378be4436ee3cff490a2276fb8f360530c978520f4d3281f2ef41723dab'
+sha256sums=('b736139e4ad9d29e288d74fb922e4ecbee571b1a763d645089ed386ed6a0fc14'
 	'0a87e17a2f1059dbf5827a2210699dc70f8fd558b7d6f3739066d1127668cb38'
-	'5d832deddf5097708e836aa5616e1a6637f6ac3cd8694adf89669df0cc090633'
+	'4d889159192d4a617accda2d50785ca8ac69450ae1441a2baf628b5539f49780'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 build() {

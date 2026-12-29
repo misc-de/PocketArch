@@ -8,7 +8,8 @@
 // gauge and charger rounds, mminfra clocks, a uevent echo of netdagent and ueventd); journald spent
 // about 17 s of CPU an hour on them and kept its 512 MB full.
 //
-// Never dropped: crit, alert and emerg. What is dropped is counted: with the first line after an
+// Never dropped: crit, alert and emerg, unless the line begins with a string the list marks with
+// "!": a driver that prints a plain status line at emerg. What is dropped is counted: with the first line after an
 // hour (no timer of its own, so no wake-up) one notice says how many and which string the most.
 // A record keeps what journald would keep: PRIORITY, SYSLOG_FACILITY, SYSLOG_IDENTIFIER ("kernel",
 // or the writer's name for lines from user space such as the Android container's), SYSLOG_PID and
@@ -75,6 +76,7 @@
 
 static struct {
 	char *text[MAX_PATTERNS];
+	char any_level[MAX_PATTERNS];
 	unsigned long hits[MAX_PATTERNS];
 	int n;
 } patterns;
@@ -96,7 +98,8 @@ now_s (void)
 	return ts.tv_sec;
 }
 
-/* One string per line; empty lines and lines starting with # do not count */
+/* One string per line; empty lines and lines starting with # do not count. A leading "!" is not
+ * part of the string: it drops lines of every level that begin with it. */
 static void
 load_patterns (const char *path)
 {
@@ -106,18 +109,20 @@ load_patterns (const char *path)
 	if (!f)
 		return;
 	while (fgets (line, sizeof line, f)) {
+		int any = line[0] == '!';
 		size_t len = strcspn (line, "\n");
 
 		while (len > 0 && (line[len - 1] == ' ' || line[len - 1] == '\t' || line[len - 1] == '\r'))
 			len--;
 		line[len] = '\0';
-		if (len == 0 || line[0] == '#')
+		if (len == (size_t) any || line[0] == '#')
 			continue;
 		if (len > MAX_PATTERN_LEN || patterns.n == MAX_PATTERNS) {
 			fprintf (stderr, "%s: ignored (too long or too many): %s\n", path, line);
 			continue;
 		}
-		patterns.text[patterns.n++] = strdup (line);
+		patterns.any_level[patterns.n] = any;
+		patterns.text[patterns.n++] = strdup (line + any);
 	}
 	fclose (f);
 }
@@ -254,11 +259,14 @@ maybe_summary (void)
 static int
 dropping (int level, const char *text)
 {
-	if (level <= LOG_CRIT)
-		return -1;
-	for (int k = 0; k < patterns.n; k++)
-		if (strstr (text, patterns.text[k]))
+	for (int k = 0; k < patterns.n; k++) {
+		if (patterns.any_level[k]) {
+			if (!strncmp (text, patterns.text[k], strlen (patterns.text[k])))
+				return k;
+		} else if (level > LOG_CRIT && strstr (text, patterns.text[k])) {
 			return k;
+		}
+	}
 	return -1;
 }
 
