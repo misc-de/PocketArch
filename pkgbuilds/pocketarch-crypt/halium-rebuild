@@ -24,7 +24,8 @@
 # All of it, in that order, goes into vendor_boot as one zstd archive, with zeros behind it up to
 # RAMDISK_FILL; init_boot keeps only an empty one (pack). lk maps for the ramdisk of every start,
 # one from the card too, only as much room as vendor_boot and init_boot hold (RAMDISK_FILL).
-# A phone without a UT build has no lk and no boot menu on a card: there the parts stay in the
+# A phone without a UT build has no boot menu on a card, and its bootloader takes larger ramdisks
+# (45 MB on the Edge 50 Neo, 28.12.2026): there the parts stay in the
 # layout its image has (tools/crypt-ramdisk.sh), the programs, its own files and the look in front
 # of and behind vendor_boot's platform ramdisk, the scripts behind init_boot's, each image within
 # its partition. Its vendor_boot keeps a valid AVB footer: should a larger image reach the vbmeta
@@ -159,6 +160,9 @@ undo_init() {
 }
 
 mode=look output="" retry=""
+# Nothing behind the one option is ignored: "--update --output FILE", meant as a dry run, wrote the
+# partitions
+[[ $# -le 1 || ( $1 == --output && $# -eq 2 ) ]] || die "one option only, --output FILE renews the look: $*"
 case ${1:-} in
 	--output) output=${2:?usage: halium-rebuild [--output FILE]} ;;
 	--update) mode=update ;;
@@ -313,12 +317,15 @@ trap cleanup EXIT
 # or on a phone without a UT build its firmware's (boot-image base). Images that name their phone
 # (since 19.12.2026, /usr/share/plinius-boot/device) may have the firmware's at the top level; on a
 # Plinius that is where the image's own ramdisk lies, with the programs (no base then).
+# $boot_base only ever holds the firmware's, whatever its vendor_boot looks like: Motorola's of the
+# Edge 50 Neo has a recovery ramdisk next to the platform one, as UT's has.
 ut_files() {
 	local d kind_of
 	for d in "$boot_files/ut" "$boot_base" "$boot_files"; do
 		[[ -f $d/vendor_boot.img && -f $d/init_boot.img ]] || continue
 		kind_of=$("$lib/boot-image" base "$d/vendor_boot.img" 2>/dev/null) || continue
 		[[ $kind_of == ut || $d != "$boot_files" || -f $boot_files/device ]] || continue
+		[[ $d != "$boot_base" ]] || kind_of=firmware
 		ut_vendor=$d/vendor_boot.img ut_init=$d/init_boot.img base_of=$kind_of
 		return
 	done
@@ -472,7 +479,7 @@ assemble() {
 	"$lib/boot-image" slim "$parts/init.lz4" "$tmp/init.lz4"
 	isize=$("$lib/boot-image" build-init "$ut_init" "$tmp/init.raw" "$tmp/halium.lz4" "$tmp/init.lz4")
 	if [[ $base_of == firmware ]]; then
-		# No lk: the layout of the image, no room to keep to but the partitions' (write_image)
+		# The layout of the image, no room to keep to but the partitions' (write_image)
 		vsize=$("$lib/boot-image" build-vendor "$ut_vendor" "$tmp/vendor_boot.img" "$parts/programs.zst" "${archives[@]}")
 		mv "$tmp/init.raw" "$tmp/init_boot.img"
 		size=$((vsize + isize))

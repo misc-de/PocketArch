@@ -102,7 +102,7 @@ All of it goes into `vendor_boot` as one zstd archive, filled up with zeros to 1
 a later file replaces an earlier one of the same name. Why the size is fixed:
 [boot-chain.md](boot-chain.md#stages), stage 4.
 
-A phone without a UT build has no lk and no boot menu on a card. There the base is the
+A phone without a UT build has no boot menu on a card, and its bootloader takes larger ramdisks. There the base is the
 firmware's `vendor_boot` and the `init_boot` with Halium's start ramdisk, both as
 `tools/firmware-boot-files.sh` made them (`/usr/share/pocketarch-crypt/base/`), and the ramdisk keeps
 the layout of the image: the programs in front of the firmware's platform ramdisk, then the files

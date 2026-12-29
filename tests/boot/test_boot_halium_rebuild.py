@@ -1268,20 +1268,24 @@ def test_trial_needs_the_images_in_the_partitions(rig):
 
 # --- a phone without a UT build: its firmware's images as the base ------------------------------
 
-def firmware_rig(rig, device=True):
+def firmware_rig(rig, device=True, recovery=False):
     """The base of a phone without a UT build in base/ (one platform entry; init_boot with the
     start ramdisk), its partitions holding those images (the vbmeta block right behind
-    vendor_boot's, as the firmware has it), and a device package naming files of its own."""
+    vendor_boot's, as the firmware has it), and a device package naming files of its own.
+    With recovery, the firmware's vendor_boot has a recovery ramdisk as well, as UT's has."""
     init = rig.ut_init.read_bytes()
     for f in ("vendor_boot.img", "init_boot.img"):
         (rig.boot / f).unlink()
-    base_vendor = write(rig.boot / "base/vendor_boot.img", vendor_boot([(PLATFORM, 1)]))
+    base_vendor = write(rig.boot / "base/vendor_boot.img", vendor_boot(
+        [(PLATFORM, 1), (RECOVERY, 2)] if recovery else [(PLATFORM, 1)]))
     base_init = write(rig.boot / "base/init_boot.img", init)
     # The image's own images at the top level, with the programs: no base
     write(rig.boot / "vendor_boot.img", rig.build_vendor(rig.programs, ut=base_vendor))
     write(rig.boot / "init_boot.img", base_init.read_bytes())
     write(rig.boot / "device", b"phone\n")
-    v = base_vendor.read_bytes()
+    # An image is installed with one ramdisk in vendor_boot, however many the firmware's has
+    v = (rig.boot / "vendor_boot.img" if recovery else base_vendor).read_bytes()
+    rig.old_vendor = v
     rig.set_part("vendor_boot_b", v + VBMETA, VENDOR_PART, tail=footer(len(v), len(VBMETA)))
     rig.set_part("init_boot_b", base_init.read_bytes(), INIT_PART)
     rig.before = {p.name: p.read_bytes() for p in rig.parts.iterdir()}
@@ -1297,9 +1301,11 @@ def firmware_rig(rig, device=True):
     return dict(POCKETARCH_CRYPT_DEVICE=dev, POCKETARCH_CRYPT_DEVICE_ROOT=root)
 
 
-def test_phone_without_a_ut_build_keeps_the_layout_of_its_image(rig):
-    env = firmware_rig(rig)
-    # No lk there: its limit does not count
+@pytest.mark.parametrize("recovery", [False, True])
+def test_phone_without_a_ut_build_keeps_the_layout_of_its_image(rig, recovery):
+    """recovery: the Edge 50 Neo's firmware, once taken for UT's and held to the room of its lk"""
+    env = firmware_rig(rig, recovery=recovery)
+    # The limit of the Plinius's lk does not count
     rig.run("--update", check=True, PLINIUS_CRYPT_MAX_RAMDISK=10000, **env)
     vb = rig.part("vendor_boot_b")
     rd = vendor_ramdisk(vb)
@@ -1324,8 +1330,7 @@ def test_phone_without_a_ut_build_keeps_the_layout_of_its_image(rig):
     # The vbmeta block moved behind the longer image, the old images are kept
     voff, block = footer_vbmeta(vb)
     assert block == VBMETA and voff >= BI["layout"](vb[:PAGE])["end"]
-    assert (rig.conf / "vendor_boot_b.prev").read_bytes() == rig.before["vendor_boot_b"][:len(
-        (rig.boot / "base/vendor_boot.img").read_bytes())]
+    assert (rig.conf / "vendor_boot_b.prev").read_bytes() == rig.old_vendor
     assert re.search(r"vendor_boot \d+ and init_boot \d+ bytes", rig.last.stderr)
     assert (rig.conf / "confirmed/programs.zst").read_bytes() == programs
     # A new look later: the confirmed parts in the same layout, nothing else to write
@@ -1355,6 +1360,15 @@ def test_phone_without_a_ut_build_has_no_boot_entry_on_a_card(rig):
     rig.run("--update", check=False, **env)
     assert "has no boot menu on a card" in rig.last.stderr
     assert rig.unchanged() and rig.writes() == []
+
+
+@pytest.mark.parametrize("args", [("--update", "--output"), ("--retry", "--output"), ("--output", "x", "--update")])
+def test_no_option_is_ignored(rig, args):
+    """--update with --output is no dry run: refused, before anything is written"""
+    env = firmware_rig(rig)
+    rig.run(*args, *([rig.t / "out"] if args[-1] == "--output" else []), check=False, **env)
+    assert "one option only" in rig.last.stderr
+    assert rig.unchanged() and rig.writes() == [] and not (rig.t / "out").exists()
 
 
 def test_scripts_hook_also_follows_halium_rebuild():
