@@ -26,4 +26,58 @@
     </defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/plinius-add-user</annotate>
   </action>
+  <!-- request-reset, one action for each of its commands (argv1). Never kept: each reset asks anew -->
+  <action id="org.pocketarch.account.reset-own">
+    <description>Reset one's own account</description>
+    <description xml:lang="de">Eigenes Konto zurücksetzen</description>
+    <message>Authentication is required to delete all data of your account</message>
+    <message xml:lang="de">Zum Löschen aller Daten deines Kontos ist eine Legitimierung erforderlich</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_self</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/pocketarch-account/request-reset</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">own</annotate>
+  </action>
+  <action id="org.pocketarch.account.reset-other">
+    <description>Reset another account</description>
+    <description xml:lang="de">Anderes Konto zurücksetzen</description>
+    <message>Authentication is required to delete all data of another account</message>
+    <message xml:lang="de">Zum Löschen aller Daten eines anderen Kontos ist eine Legitimierung erforderlich</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/pocketarch-account/request-reset</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">account</annotate>
+  </action>
+  <action id="org.pocketarch.account.reset-phone">
+    <description>Reset the whole phone</description>
+    <description xml:lang="de">Ganzes Telefon zurücksetzen</description>
+    <message>Authentication is required to delete all accounts and data on this phone</message>
+    <message xml:lang="de">Zum Löschen aller Konten und Daten auf diesem Telefon ist eine Legitimierung erforderlich</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/pocketarch-account/request-reset</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">phone</annotate>
+  </action>
+  <!-- Taking a reset back deletes nothing; request-reset checks whose it is -->
+  <action id="org.pocketarch.account.cancel-reset">
+    <description>Take a scheduled reset back</description>
+    <description xml:lang="de">Vorgemerktes Zurücksetzen rückgängig machen</description>
+    <message>Authentication is required to take the reset back</message>
+    <message xml:lang="de">Zum Rückgängigmachen des Zurücksetzens ist eine Legitimierung erforderlich</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/pocketarch-account/request-reset</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">cancel</annotate>
+  </action>
 </policyconfig>

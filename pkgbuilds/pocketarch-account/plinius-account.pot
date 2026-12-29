@@ -84,3 +84,15 @@ msgstr ""
 #: plinius-add-user:79
 msgid "the password could not be set, the account was removed again"
 msgstr ""
+
+#: request-reset
+msgid "only its owner can reset this account"
+msgstr ""
+
+#: request-reset
+msgid "only an administrator can take this back"
+msgstr ""
+
+#: request-reset
+msgid "only the first user of the phone can reset it"
+msgstr ""

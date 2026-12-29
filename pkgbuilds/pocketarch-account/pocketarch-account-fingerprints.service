@@ -1,0 +1,17 @@
+[Unit]
+Description=Delete the fingerprints enrolled before a reset
+ConditionPathExists=/var/lib/plinius-account/forget-fingerprints
+ConditionPathExists=/usr/lib/systemd/system/biomd.service
+After=biomd.service dbus.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/pocketarch-account/forget-fingerprints
+ProtectSystem=strict
+ReadWritePaths=/var/lib/plinius-account
+ProtectHome=yes
+PrivateNetwork=yes
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

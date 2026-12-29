@@ -78,3 +78,15 @@ msgstr "no se pudo crear la cuenta"
 #: plinius-add-user:79
 msgid "the password could not be set, the account was removed again"
 msgstr "no se pudo establecer la contraseña, la cuenta se ha eliminado de nuevo"
+
+#: request-reset
+msgid "only its owner can reset this account"
+msgstr "solo su propietario puede restablecer esta cuenta"
+
+#: request-reset
+msgid "only an administrator can take this back"
+msgstr "solo un administrador puede deshacerlo"
+
+#: request-reset
+msgid "only the first user of the phone can reset it"
+msgstr "solo el primer usuario del teléfono puede restablecerlo"

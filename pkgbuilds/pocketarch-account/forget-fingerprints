@@ -1,0 +1,40 @@
+#!/bin/bash
+# Deletes the fingerprints enrolled before a reset (pocketarch-account-fingerprints.service, after
+# reset-boot). The hardware keeps them for all accounts of the phone together, and only Android's
+# driver behind biomd can delete them. Those enrolled when biomd is ready go, no later ones. The
+# marker stays until they are gone, so the next start tries again.
+#
+# SPDX-License-Identifier: MIT
+set -euo pipefail
+
+marker=/var/lib/plinius-account/forget-fingerprints
+service=(io.FuriOS.Biomd /io/FuriOS/Biomd/Fingerprint io.FuriOS.Biomd.Fingerprint)
+# Tries, one second apart: for biomd with the driver, then for the fingers to be gone
+ready_tries=180
+gone_tries=60
+
+property() { busctl get-property "${service[@]}" "$1" 2>/dev/null; }
+# busctl prints: as 2 "right-index-finger" "finger_12"
+fingers() { property EnrolledFingers | cut -d' ' -f3- | tr -d '"' | tr ' ' '\n' | sed '/^$/d' | sort; }
+
+for ((i = 0; ; i++)); do
+	[[ $(property HardwareAvailable) != "b true" ]] || break
+	((i < ready_tries)) || { echo "The fingerprint sensor is not there, trying again at the next start" >&2; exit 1; }
+	sleep 1
+done
+# biomd asks the driver for its list right after it is there
+sleep 5
+old=$(fingers)
+for ((i = 0; ; i++)); do
+	left=$(comm -12 <(echo "$old" | sed '/^$/d') <(fingers))
+	[[ -n $left ]] || break
+	((i < gone_tries)) || { echo "Fingerprints left, trying again at the next start" >&2; exit 1; }
+	# biomd refuses while the lock screen waits for a finger
+	busctl --quiet call "${service[@]}" StopIdentify >/dev/null 2>&1 || true
+	while read -r finger; do
+		busctl --quiet call "${service[@]}" RemoveFinger s "$finger" >/dev/null 2>&1 || true
+	done <<< "$left"
+	sleep 1
+done
+rm -f "$marker"
+echo "The fingerprints enrolled before the reset are deleted"

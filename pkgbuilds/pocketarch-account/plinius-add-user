@@ -70,15 +70,21 @@ full=$(printf '%s' "$full" | tr -d ':,\000-\037\177')
 IFS= read -r password || true
 [[ -n $password ]] || die "$(t "a password is needed")"
 
-# The lowest ID free as a user and as a group
+# The lowest ID free as a user and as a group. Not that of a removed account whose files were kept:
+# they would belong to the new one
+kept=" $(find /home -mindepth 1 -maxdepth 1 -printf '%U ' 2>/dev/null || true)"
 uid=
 for ((i = id_min; i <= id_max; i++)); do
-	if ! getent passwd "$i" >/dev/null && ! getent group "$i" >/dev/null; then
+	if ! getent passwd "$i" >/dev/null && ! getent group "$i" >/dev/null && [[ $kept != *" $i "* ]]; then
 		uid=$i
 		break
 	fi
 done
 [[ -n $uid ]] || die "$(t "no free user ID between %s and %s" "$id_min" "$id_max")"
+
+# What the system kept for a removed account of that ID (face, wrong PINs, keyring key) or name
+rm -rf -- "/var/lib/plinius-face/$uid".* "/var/lib/plinius-pinguard/$uid" "/var/lib/plinius-login-keyring/$uid" \
+	"/var/lib/AccountsService/users/$name" "/var/lib/AccountsService/icons/$name" "/var/lib/systemd/linger/$name"
 
 groups=()
 if [[ $admin == --admin ]]; then

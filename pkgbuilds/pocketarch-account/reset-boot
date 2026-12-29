@@ -1,0 +1,160 @@
+#!/bin/bash
+# Carries out a scheduled reset (pocketarch-account-reset.service, early at boot: /home is mounted,
+# no service has read its settings yet, nobody is logged in). The request comes from request-reset.
+#
+#   account UID   Everything in the home goes and a new one comes from /etc/skel; what the system
+#                 keeps for the account outside of it (picture, language, face) goes too. The
+#                 account stays: name, PIN, administrator or not, and any parental controls.
+#   phone         Every account but the first user's is deleted, that one is reset and loses its PIN,
+#                 so that the phone starts with its first setup (pocketarch-greeter). The settings and
+#                 data of the system go as reset-phone.list says. What is installed as a package stays.
+#
+# The fingerprints are stored by the phone's fingerprint hardware, for all accounts together, and
+# can only be deleted while Android's driver runs: forget-fingerprints does that later in this start.
+#
+# The request goes last. A start interrupted in the middle (empty battery) begins again; every step
+# can be repeated. A step that fails is noted in the journal and the others still run: a request
+# that stayed would delete at the next start what was made since.
+#
+# SPDX-License-Identifier: MIT
+set -uo pipefail
+
+# For tests: everything then happens below that directory
+root=${POCKETARCH_RESET_ROOT:-}
+[[ -n $root || $EUID -eq 0 ]] || { echo "must be run as root" >&2; exit 1; }
+state=$root/var/lib/plinius-account
+request=$state/reset
+list=${POCKETARCH_RESET_LIST:-/usr/share/pocketarch-account/reset-phone.list}
+main_uid=32011
+failed=0
+
+problem() { echo "Reset: $*" >&2; failed=1; }
+
+# Deletes without following links and without leaving the file system
+wipe() { rm -rf --one-file-system -- "$@" || problem "could not delete everything of: $*"; }
+
+# The login accounts with a home directly below /home: "NAME UID GID HOME"
+accounts() {
+	local name uid gid home shell
+	while IFS=: read -r name _ uid gid _ home shell; do
+		[[ $uid =~ ^[0-9]+$ ]] && ((uid >= 1000 && uid <= 60000)) || continue
+		case $shell in */nologin | */false | '') continue ;; esac
+		[[ $home =~ ^/home/[^/.[:space:]][^/[:space:]]*$ ]] || continue
+		echo "$name $uid $gid $home"
+	done < <(getent passwd)
+}
+
+# new_home UID GID HOME: built under another name and renamed last, as plinius-home-init does
+new_home() {
+	local uid=$1 gid=$2 home=$root$3 new=$root/home/.reset-$1
+	wipe "$home" "$new"
+	if [[ -e $home || -L $home ]]; then
+		# Something in it cannot be deleted: out of the new home, for root only
+		mv -T -- "$home" "$home.undeleted" && chown root:root "$home.undeleted" && chmod 700 "$home.undeleted"
+	fi
+	cp -a -- "$root/etc/skel" "$new" && chown -R "$uid:$gid" "$new" && chmod 700 "$new" && mv -T -- "$new" "$home" ||
+		problem "no new home $3"
+}
+
+# What the system keeps for an account that stays: AccountsService's entry without what the account
+# chose (parental controls are in sections of their own and stay), the face, the old keyring key
+forget_choices() {
+	local name=$1 uid=$2 entry=$root/var/lib/AccountsService/users/$1
+	if [[ -f $entry ]]; then
+		sed -i -E '/^\[User\]/,/^\[/{/^(Icon|Languages?|FormatsLocale|InputSources|Session|SessionType|XSession|Email|Location|BackgroundFile)=/d}' \
+			"$entry" || problem "AccountsService's entry of $name"
+	fi
+	wipe "$root/var/lib/AccountsService/icons/$name" "$root/var/lib/plinius-login-keyring/$uid" \
+		"$root/var/lib/plinius-face/$uid".* "$root/var/spool/cron/$name" "$root/var/lib/systemd/linger/$name"
+}
+
+reset_account() {
+	local name uid gid home
+	while read -r name uid gid home; do
+		[[ $uid == "$1" ]] || continue
+		echo "Resetting the account $name"
+		new_home "$uid" "$gid" "$home"
+		forget_choices "$name" "$uid"
+		return
+	done < <(accounts)
+	problem "no account with the user ID $1"
+}
+
+# One line of reset-phone.list
+apply() {
+	local what=$1 path=$root$2 value=${3:-} key matches
+	case $what in
+	delete)
+		# The pattern, unquoted on purpose; nothing there is fine
+		mapfile -t matches < <(compgen -G "$path")
+		((${#matches[@]} == 0)) || wipe "${matches[@]}"
+		;;
+	set)
+		key=${value%%=*}
+		[[ ! -f $path ]] || sed -i "s|^[[:space:]]*$key[[:space:]]*=.*|$value|" "$path" || problem "$2 is not as new"
+		;;
+	create)
+		# Only where its package is installed
+		[[ ! -d ${path%/*} || -e $path ]] || : > "$path" || problem "$2 is missing"
+		;;
+	keep) ;;
+	*) problem "unknown line in $list: $*" ;;
+	esac
+}
+
+reset_phone() {
+	local name uid gid home main entry what path value
+	echo "Resetting the phone"
+	# Nothing goes without the account that the first setup needs
+	main=$(accounts | awk -v uid="$main_uid" '$2 == uid { print $1; exit }')
+	if [[ -z $main ]]; then
+		problem "no account with the user ID $main_uid"
+		return
+	fi
+	while read -r name uid gid home; do
+		((uid != main_uid)) || continue
+		echo "Deleting the account $name"
+		wipe "$root$home"
+		userdel -- "$name" || problem "could not delete the account $name"
+	done < <(accounts)
+	reset_account "$main_uid"
+	# Homes left behind by accounts deleted earlier. The swap file stays (its own setting does too)
+	for entry in "$root"/home/* "$root"/home/.[!.]*; do
+		case ${entry##*/} in "$main" | .plinius-swap | lost+found | '*' | '.[!.]*') continue ;; esac
+		wipe "$entry"
+	done
+	while read -r what path value; do
+		[[ -z $what || $what == \#* ]] || apply "$what" "$path" "$value"
+	done < "$list" || problem "cannot read $list"
+	# No password: the greeter asks for a new one, with the username and the rest of the first setup.
+	# Last of all, so that an interrupted reset never hands the phone over with old data on it.
+	usermod -p '*' root || problem "root's password"
+	usermod -c '' -p '!*' "$main" || problem "$main keeps its PIN"
+}
+
+[[ -s $request ]] || exit 0
+# With /home not where it belongs (data partition not there) the old files would stay: try again at
+# the next start
+if [[ -L $root/etc/systemd/system/local-fs.target.wants/home.mount ]] && ! mountpoint -q "$root/home"; then
+	echo "Reset: /home is not mounted, trying again at the next start" >&2
+	exit 1
+fi
+
+if grep -qx phone "$request"; then
+	reset_phone
+else
+	while read -r what uid; do
+		if [[ $what == account && $uid =~ ^[0-9]+$ ]]; then
+			reset_account "$uid"
+		else
+			problem "ignoring the line \"$what $uid\""
+		fi
+	done < "$request"
+fi
+: > "$state/forget-fingerprints"
+sync
+# The storage forgets the deleted blocks too, where the encryption lets it
+timeout 120 fstrim "$root/home" 2>/dev/null || true
+rm -f "$request"
+sync
+exit "$failed"

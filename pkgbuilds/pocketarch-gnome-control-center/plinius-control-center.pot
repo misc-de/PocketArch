@@ -7059,3 +7059,67 @@ msgstr ""
 
 msgid "The part of the model that reads pictures (mmproj) is not in the same folder."
 msgstr ""
+
+#: cc-plinius-reset.c
+msgid "Reset Account…"
+msgstr ""
+
+#: cc-plinius-reset.c
+msgid "Reset Phone…"
+msgstr ""
+
+#: cc-plinius-reset.c
+msgid "Reset Account"
+msgstr ""
+
+#: cc-plinius-reset.c
+msgid "Reset Phone"
+msgstr ""
+
+#: cc-plinius-reset.c
+msgid "Reset at the Next Restart"
+msgstr ""
+
+#: cc-plinius-reset.c
+msgid "The whole phone"
+msgstr ""
+
+#: cc-plinius-reset.c
+msgid "This account"
+msgstr ""
+
+#: cc-plinius-reset.c
+msgid "Deleted"
+msgstr ""
+
+#: cc-plinius-reset.c
+msgid "Kept"
+msgstr ""
+
+#: cc-plinius-reset.c
+msgid "All files, photos, messages and contacts of this account, its settings, online accounts and saved passwords, its Android apps with their data, its unlock pattern and face. The fingerprints of all accounts on this phone, which are stored together."
+msgstr ""
+
+#: cc-plinius-reset.c
+msgid "The account with its name and PIN, the other accounts, and the settings that apply to the whole phone, such as Wi-Fi networks."
+msgstr ""
+
+#: cc-plinius-reset.c
+msgid "All accounts with their files and settings, Wi-Fi networks, Bluetooth devices, printers, the settings of the SIM cards, Android, all Flatpak apps, SSH keys, fingerprints and your PIN. The phone then starts with its first setup and asks for a new PIN and username."
+msgstr ""
+
+#: cc-plinius-reset.c
+msgid "The system with its updates and the apps installed from its package sources, the encryption with its password, eSIM profiles, and the files on a memory card."
+msgstr ""
+
+#: cc-plinius-reset.c
+msgid "What is deleted cannot be brought back."
+msgstr ""
+
+#: cc-plinius-reset.c
+msgid "Everything is deleted at the next restart. Until then you can undo it."
+msgstr ""
+
+#: cc-plinius-reset.c
+msgid "Resetting failed"
+msgstr ""

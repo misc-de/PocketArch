@@ -1,0 +1,19 @@
+[Unit]
+Description=Scheduled reset of an account or of the phone
+ConditionPathExists=/var/lib/plinius-account/reset
+# Early: /home is mounted, the services that read what is deleted here have not started, the journal
+# is still in /run and systemd-tmpfiles makes missing directories afterwards
+DefaultDependencies=no
+RequiresMountsFor=/var /home
+After=local-fs.target
+Before=sysinit.target systemd-journal-flush.service systemd-tmpfiles-setup.service
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/pocketarch-account/reset-boot
+TimeoutStartSec=infinity
+
+[Install]
+WantedBy=sysinit.target

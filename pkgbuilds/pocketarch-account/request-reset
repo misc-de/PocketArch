@@ -1,0 +1,104 @@
+#!/bin/bash
+# Schedules a reset for the next start (runs as root, via pkexec). Called by GNOME Settings
+# (Accounts > Local Accounts, cc-plinius-reset.c in pocketarch-gnome-control-center). reset-boot
+# carries it out early at boot, before anyone logs in: the files of an account cannot go while its
+# programs run.
+#
+#   own            the caller's own account as new (polkit: the caller's own PIN)
+#   account NAME   another account as new (an administrator's PIN)
+#   phone          the whole phone as new, every other account deleted; only for the phone's first
+#                  user (UID 32011) and with an administrator's PIN
+#   cancel [NAME]  takes a reset back that has not happened yet: the caller's own (for the first user
+#                  the whole phone's as well), or that of NAME for an administrator
+#
+# The request, /var/lib/plinius-account/reset, has one line per reset: "phone", or "account UID".
+# Settings reads it to show what is scheduled.
+#
+# SPDX-License-Identifier: MIT
+set -euo pipefail
+
+# For tests: everything then happens below that directory (pkexec clears the environment)
+root=${POCKETARCH_RESET_ROOT:-}
+request=$root/var/lib/plinius-account/reset
+main_uid=32011
+
+# pkexec clears the environment; take the language from the system settings so that the
+# error shown in GNOME Settings is translated (gettext domain plinius-account)
+[[ -r $root/etc/locale.conf ]] && { . "$root/etc/locale.conf"; export LANG; }
+export TEXTDOMAIN=plinius-account
+
+die() { echo "$*" >&2; exit 1; }
+# t MSGID [ARG...]: translated message, %s placeholders filled with ARGs
+t() {
+	local fmt
+	fmt=$(gettext "$1")
+	shift
+	# shellcheck disable=SC2059
+	printf "$fmt" "$@"
+}
+
+# uid_of NAME: the user ID of a login account with its home directly below /home
+uid_of() {
+	local uid home shell
+	IFS=: read -r _ _ uid _ _ home shell < <(getent passwd "$1") || die "$(t "user %s does not exist" "$1")"
+	[[ $uid =~ ^[0-9]+$ ]] && ((uid >= 1000 && uid <= 60000)) && [[ $home =~ ^/home/[^/.][^/]*$ ]] ||
+		die "$(t "%s is not a regular user" "$1")"
+	case $shell in */nologin | */false | '') die "$(t "%s is not a regular user" "$1")" ;; esac
+	echo "$uid"
+}
+
+# without LINE...: the request without these lines; no file once nothing is left
+without() {
+	local line rest args=()
+	for line in "$@"; do args+=(-e "$line"); done
+	rest=$(grep -vxF "${args[@]}" "$request" 2>/dev/null) || true
+	if [[ -n $rest ]]; then write "$rest"; else rm -f "$request"; fi
+}
+
+# write TEXT: world-readable, so that Settings can show it
+write() {
+	install -d -m 0755 "${request%/*}"
+	printf '%s\n' "$1" > "$request.new"
+	chmod 0644 "$request.new"
+	sync "$request.new"
+	mv "$request.new" "$request"
+}
+
+usage() { die "usage: request-reset own | account NAME | phone | cancel [NAME]"; }
+
+[[ $(id -u) -eq 0 || -n $root ]] || die "$(t "must be run as root")"
+caller=${PKEXEC_UID:-}
+[[ $caller =~ ^[0-9]+$ ]] || die "run through pkexec"
+
+case ${1:-} in
+own | account | cancel)
+	if [[ $1 == own || ($1 == cancel && $# -eq 1) ]]; then
+		[[ $# -eq 1 ]] || usage
+		name=$(id -un "$caller")
+	else
+		[[ $# -eq 2 ]] || usage
+		name=$2
+	fi
+	uid=$(uid_of "$name")
+	if [[ $1 != cancel ]]; then
+		# The first user's account, and with it the phone, is nobody else's to reset
+		((uid != main_uid || caller == main_uid)) || die "$(t "only its owner can reset this account")"
+		if ! grep -qxF -e "account $uid" -e phone "$request" 2>/dev/null; then
+			before=$(cat "$request" 2>/dev/null) || true
+			write "${before:+$before$'\n'}account $uid"
+		fi
+	elif ((uid == caller)); then
+		if ((uid == main_uid)); then without "account $uid" phone; else without "account $uid"; fi
+	else
+		id -nG "$caller" | tr ' ' '\n' | grep -qx wheel || die "$(t "only an administrator can take this back")"
+		without "account $uid"
+	fi
+	;;
+phone)
+	[[ $# -eq 1 ]] || usage
+	((caller == main_uid)) || die "$(t "only the first user of the phone can reset it")"
+	uid_of "$(id -un "$main_uid")" >/dev/null
+	write phone
+	;;
+*) usage ;;
+esac

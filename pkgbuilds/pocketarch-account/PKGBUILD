@@ -1,16 +1,17 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=pocketarch-account
-pkgver=0.6
-pkgrel=3
-pkgdesc="Rename your own user account including home directory and all references, add local accounts (backends for GNOME Settings)"
+pkgver=0.7
+pkgrel=1
+pkgdesc="Rename your own user account including home directory and all references, add local accounts, reset an account or the whole phone (backends for GNOME Settings)"
 arch=(any)
 license=(MIT)
 # UI: Accounts > Local Accounts in pocketarch-gnome-control-center (Username on one's own page, Add in
-# the header bar)
-# Error messages of plinius-rename-user and plinius-add-user are English, translated in *.po (template
-# plinius-account.pot); GNOME Settings shows them in a toast.
-depends=(bash shadow procps-ng findutils grep sed util-linux polkit dconf gettext systemd)
+# the header bar; Reset Account and Reset Phone on an account's page: request-reset notes it, reset-boot
+# does it at the next start, what goes besides the homes is in reset-phone.list)
+# Error messages of plinius-rename-user, plinius-add-user and request-reset are English, translated
+# in *.po (template plinius-account.pot); GNOME Settings shows them.
+depends=(bash coreutils shadow procps-ng findutils gawk grep sed util-linux polkit dconf gettext systemd)
 makedepends=(gettext)
 # Takes video, audio and radio from accounts without administrator rights that 0.6-1 added
 install=pocketarch-account.install
@@ -25,24 +26,36 @@ source=(plinius-rename-user
 	60-plinius-account-linger.rules
 	plinius-account-rename.service
 	plinius-account-dconf.service
+	request-reset
+	reset-boot
+	reset-phone.list
+	forget-fingerprints
+	pocketarch-account-reset.service
+	pocketarch-account-fingerprints.service
 	"${_langs[@]/%/.po}"
 	LICENSE)
 sha256sums=('bd44ef0d9cb35588d1fe1ff9bd7b29066e9cde5188424209e07300f95fbf3062'
-	'24c284fc9623276af0a3d405c2268d6834cc8922d15ab2734519b6eddc0119ac'
+	'0714f6275d38b0175ce3461103c0b64dc2d700162b9424e2db21ed2f5406392f'
 	'6b7afead06f606572155e4be70b06619af575c2fd193d2333c7f314eb3fbb1fa'
 	'6dfac53c201dc8b0131745d34db25e45d15213ae38b5d6780e280e6c3cbf0986'
-	'b3eb376dbc5b75abf2552b54793ed8adaa90bb4258b2025c670d2d4091e2aac3'
+	'6021a2e8a30ed44a19b2c75846264c2605a2f27100411e3429e3bcb15dea96c7'
 	'4f104f8802cc573d4e1dcbaa5b307fd8f5e81b74dbb83071ce256c5014d9bbb5'
 	'70d81f2126dc64aa4766e9bea2e99a70d66dee690c6779ea699f4333b4d9f7fa'
 	'cad66b730ef9c2b5e75fd40f2225fba2da09c1141abcbaf6547262a1e1ecfe5d'
-	'26c77702fdc4a38fa2969505ae8a4f64abe17d1abcdbbdc220a90ef2c5c5d380'
-	'3220debf2e29c72976d7c06258f658353dcc618864bbe649aa3982444f6ea302'
-	'2758044f388adbd99624f1d4878d2d9a1f08d0e7482f677451fc88e06d91a7b5'
-	'0d1d47091c410980bff4093490eae5b9c2a1af1a43efe37deced78ca1dac5a44'
-	'4d5b0c2672cb4def6de70ff71923736cc10cdb61a4e13d3976fbe43d31147b47'
-	'c5235107076297460113dd636c1ef2af0655eda61e7de78d9e7408a25f0a8329'
-	'5b8d7ede7ee047d7914b93eabd54dde4a86202e7c7fbf8767ae5ca28bc292c42'
-	'4972c7cb79187d0fe22252e61f0349a05ab846f90796bb5ba56f72f0e0494796'
+	'470f53f05315012c491006baf1c9c1b4109246e698f4ace704665c3cf0ed65c6'
+	'8f0e9a04bb8167eaaeb36d3885b6d0bc0be1c74e44bab2358fec293f171fb6e3'
+	'dd4488fee788e5e33a2ebe1c54b10c6472c1a4de3bd2061f692143a3ce6b1ced'
+	'3b110bc11377a1531b250a1f0a7955500210c9efe3c09853a107c2599250286c'
+	'85355e3fa2acdb9d29b459125ac2b4cf1cacfaec1e092c8baad3d3b04fc8eb5f'
+	'7b68d03ff08f19dcc2eef92d6a7ef780e512dd36af1ba2bc8d271209a80c48ea'
+	'a8abbb9a270b42aa553cee92330a4f657bd207058160c77729ea1e93f1761d5c'
+	'fbbacbe56fa36f7dfdf5c4a2dfc55b3fe57e691d14802984b8c12807f80badbe'
+	'7bce17b02879aac68029204500bf971142b7e012973adaf4228525f2f523e4d1'
+	'4b830a15771a7087e59f915a784a783948e87ecd850c90ad6e38dbff158bad51'
+	'd713ec64db91c8811fa035f360c8ad3bff519de8d1eb586f557ddb94abbf6c75'
+	'40a6e9dfc5a56c24e4a082ca0e055b9726752aae9acbcf76ac2f51334bba6827'
+	'15a0cd08df7dafbd92641e584b20d823d887a3bab89edda4bd906f4bb6d8926c'
+	'a207c60eb7f798b3da07e3df73bb421d739e87b085b9fcb2ce267d74e3fbf49c'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 build() {
@@ -60,10 +73,16 @@ package() {
 	install -Dm644 60-plinius-account-linger.rules -t "$pkgdir/usr/share/polkit-1/rules.d"
 	install -Dm644 plinius-account-rename.service -t "$pkgdir/usr/lib/systemd/system"
 	install -Dm644 plinius-account-dconf.service -t "$pkgdir/usr/lib/systemd/user"
-	# Both units do nothing without a pending request (ConditionPathExists), so always enabled
-	install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants" \
+	install -Dm755 request-reset reset-boot forget-fingerprints -t "$pkgdir/usr/lib/pocketarch-account"
+	install -Dm644 reset-phone.list -t "$pkgdir/usr/share/pocketarch-account"
+	install -Dm644 pocketarch-account-reset.service pocketarch-account-fingerprints.service \
+		-t "$pkgdir/usr/lib/systemd/system"
+	# All units do nothing without a pending request (ConditionPathExists), so always enabled
+	install -d "$pkgdir/usr/lib/systemd/system/"{multi-user,sysinit}.target.wants \
 		"$pkgdir/usr/lib/systemd/user/default.target.wants"
 	ln -s ../plinius-account-rename.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
+	ln -s ../pocketarch-account-fingerprints.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
+	ln -s ../pocketarch-account-reset.service "$pkgdir/usr/lib/systemd/system/sysinit.target.wants/"
 	ln -s ../plinius-account-dconf.service "$pkgdir/usr/lib/systemd/user/default.target.wants/"
 	for l in "${_langs[@]}"; do
 		install -Dm644 "$l.mo" "$pkgdir/usr/share/locale/$l/LC_MESSAGES/plinius-account.mo"

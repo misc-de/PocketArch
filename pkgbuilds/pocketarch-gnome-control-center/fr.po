@@ -6612,3 +6612,67 @@ msgstr "%s pendant que vous posez des questions sur une image"
 
 msgid "The part of the model that reads pictures (mmproj) is not in the same folder."
 msgstr "La partie du modèle qui lit les images (mmproj) n’est pas dans le même dossier."
+
+#: cc-plinius-reset.c
+msgid "Reset Account…"
+msgstr "Réinitialiser le compte…"
+
+#: cc-plinius-reset.c
+msgid "Reset Phone…"
+msgstr "Réinitialiser le téléphone…"
+
+#: cc-plinius-reset.c
+msgid "Reset Account"
+msgstr "Réinitialiser le compte"
+
+#: cc-plinius-reset.c
+msgid "Reset Phone"
+msgstr "Réinitialiser le téléphone"
+
+#: cc-plinius-reset.c
+msgid "Reset at the Next Restart"
+msgstr "Réinitialisation au prochain redémarrage"
+
+#: cc-plinius-reset.c
+msgid "The whole phone"
+msgstr "Tout le téléphone"
+
+#: cc-plinius-reset.c
+msgid "This account"
+msgstr "Ce compte"
+
+#: cc-plinius-reset.c
+msgid "Deleted"
+msgstr "Supprimé"
+
+#: cc-plinius-reset.c
+msgid "Kept"
+msgstr "Conservé"
+
+#: cc-plinius-reset.c
+msgid "All files, photos, messages and contacts of this account, its settings, online accounts and saved passwords, its Android apps with their data, its unlock pattern and face. The fingerprints of all accounts on this phone, which are stored together."
+msgstr "Tous les fichiers, photos, messages et contacts de ce compte, ses paramètres, ses comptes en ligne et ses mots de passe enregistrés, ses applications Android avec leurs données, son schéma de déverrouillage et son visage. Les empreintes digitales de tous les comptes de ce téléphone, car elles sont enregistrées ensemble."
+
+#: cc-plinius-reset.c
+msgid "The account with its name and PIN, the other accounts, and the settings that apply to the whole phone, such as Wi-Fi networks."
+msgstr "Le compte avec son nom et son code PIN, les autres comptes et les paramètres qui valent pour tout le téléphone, comme les réseaux Wi-Fi."
+
+#: cc-plinius-reset.c
+msgid "All accounts with their files and settings, Wi-Fi networks, Bluetooth devices, printers, the settings of the SIM cards, Android, all Flatpak apps, SSH keys, fingerprints and your PIN. The phone then starts with its first setup and asks for a new PIN and username."
+msgstr "Tous les comptes avec leurs fichiers et paramètres, les réseaux Wi-Fi, les appareils Bluetooth, les imprimantes, les paramètres des cartes SIM, Android, toutes les applications Flatpak, les clés SSH, les empreintes digitales et votre code PIN. Le téléphone démarre ensuite avec la première configuration et demande un nouveau code PIN et un nom d’utilisateur."
+
+#: cc-plinius-reset.c
+msgid "The system with its updates and the apps installed from its package sources, the encryption with its password, eSIM profiles, and the files on a memory card."
+msgstr "Le système avec ses mises à jour et les applications installées depuis ses sources de paquets, le chiffrement avec son mot de passe, les profils eSIM et les fichiers d’une carte mémoire."
+
+#: cc-plinius-reset.c
+msgid "What is deleted cannot be brought back."
+msgstr "Ce qui est supprimé ne peut pas être récupéré."
+
+#: cc-plinius-reset.c
+msgid "Everything is deleted at the next restart. Until then you can undo it."
+msgstr "Tout est supprimé au prochain redémarrage. D’ici là, vous pouvez annuler."
+
+#: cc-plinius-reset.c
+msgid "Resetting failed"
+msgstr "Échec de la réinitialisation"

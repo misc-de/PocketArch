@@ -291,6 +291,15 @@ PocketArch Installer is a separate app with a repository of its own
 An image built with `-P` already has the PIN: the phone logs in at once and skips the greeter's
 questions.
 
+"Reset Phone…" in Settings (Accounts › Local Accounts, on the page of the phone's first user) leads
+back to this first setup: at the next start, before any login, `reset-boot` of `pocketarch-account`
+deletes the other accounts, all homes and the system's settings and data listed in
+`reset-phone.list`, and takes the first user's PIN away. Installed packages, the boot chain and the
+encryption with its password stay. "Reset Account…" does the same for one account's home alone and
+keeps its name and PIN. The fingerprints, which the phone's hardware stores for all accounts
+together, are deleted in both cases as soon as Android's fingerprint driver runs
+(`forget-fingerprints`).
+
 ## The QEMU preview
 
 A second image for QEMU, to see the interface, apps and package state without the phone: the same

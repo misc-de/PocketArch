@@ -78,3 +78,15 @@ msgstr "impossibile creare l'account"
 #: plinius-add-user:79
 msgid "the password could not be set, the account was removed again"
 msgstr "impossibile impostare la password, l'account è stato rimosso"
+
+#: request-reset
+msgid "only its owner can reset this account"
+msgstr "solo il proprietario può reimpostare questo account"
+
+#: request-reset
+msgid "only an administrator can take this back"
+msgstr "solo un amministratore può annullarlo"
+
+#: request-reset
+msgid "only the first user of the phone can reset it"
+msgstr "solo il primo utente del telefono può reimpostarlo"

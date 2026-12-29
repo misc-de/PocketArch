@@ -1,0 +1,115 @@
+# What resetting the whole phone does to the system's own settings and data (reset-boot), next to the
+# accounts and their homes. One line each, paths as shell patterns:
+#
+#   delete PATTERN        goes, with everything in it; the directories themselves mostly stay
+#   set FILE KEY=VALUE    the setting as the package ships it
+#   create FILE           an empty file that is there from the start (a switch that is on)
+#   keep PATH             stays, and why; does nothing
+#
+# tests/system/test_system_account_reset.py compares the list with the packages: every state
+# directory of ours has to be here, and every "set" has to be the package's own default.
+
+# Networks: Wi-Fi, VPN, Ethernet and mobile data connections, known devices
+delete /etc/NetworkManager/system-connections/*
+delete /etc/NetworkManager/conf.d/90-plinius-connectivity.conf
+delete /var/lib/NetworkManager/*
+delete /var/lib/bluetooth/??:??:??:??:??:??
+delete /var/lib/misc/dnsmasq*.leases
+delete /var/lib/plinius-usb/*
+
+# SIM cards: settings, access points, data usage
+delete /var/lib/ofono/*
+delete /var/lib/plinius-mobile-data/*
+delete /var/lib/plinius-datausage/*
+delete /var/lib/plinius-satellite/*
+delete /var/lib/nfcd/*
+
+# Android with its image, apps from Flathub and other Flatpak sources
+delete /var/lib/waydroid/*
+delete /etc/waydroid-extra/images/system.img
+delete /etc/waydroid-extra/images/vendor.img
+delete /var/cache/plinius-android
+delete /var/lib/flatpak/*
+
+# What apps may do and did, DNS filter, location, protected content
+delete /var/lib/plinius-appaccess/*
+delete /etc/plinius-appaccess/off
+delete /var/lib/plinius-netlog/*
+delete /var/lib/plinius-energy/*
+delete /var/lib/plinius-dnsfilter/*
+delete /var/lib/geoclue/*
+delete /var/lib/plinius-epo/*
+delete /var/lib/sm8635-xtra/*
+set /etc/plinius-epo.conf enabled=no
+set /etc/sm8635-xtra.conf enabled=no
+delete /etc/plinius-widevine/enabled
+delete /var/lib/plinius-widevine/*
+
+# Accounts and unlocking (the fingerprints: forget-fingerprints)
+delete /var/lib/AccountsService/users/*
+delete /var/lib/AccountsService/icons/*
+delete /var/lib/plinius-face/*
+delete /var/lib/plinius-login-keyring/*
+delete /var/lib/plinius-pinguard/*
+create /etc/plinius-pinguard/enabled
+delete /var/lib/plinius-greeter/*
+delete /var/lib/plinius-account/rename
+delete /var/lib/systemd/linger/*
+delete /var/spool/cron/*
+delete /var/spool/mail/*
+keep /var/lib/biomd the fingerprint driver's names, emptied by forget-fingerprints
+
+# Access from outside: SSH keys and the phone's own SSH identity, networks allowed
+delete /root/*
+delete /root/.[!.]*
+delete /etc/ssh/ssh_host_*
+delete /etc/ssh/sshd_config.d/40-plinius-ssh.conf
+set /etc/plinius-ssh.conf usb=yes
+set /etc/plinius-ssh.conf local=no
+set /etc/plinius-ssh.conf all=no
+set /etc/plinius-ssh.conf password=no
+set /etc/plinius-desktop.conf usb=yes
+set /etc/plinius-desktop.conf local=no
+set /etc/plinius-forward.conf forward=no
+
+# Security, power, display
+delete /etc/plinius-apparmor/off
+delete /etc/plinius-apparmor/next
+delete /etc/plinius-apparmor/modes
+delete /etc/plinius-apparmor/complain
+delete /var/lib/plinius-charge/*
+delete /var/lib/plinius-wake/*
+delete /var/lib/pocketarch-power-profiles/*
+delete /var/lib/sensor-proxy-bridge/*
+delete /var/lib/upower/*
+delete /var/lib/colord/*
+set /etc/plinius-swap.conf enabled=yes
+set /etc/plinius-swap.conf size_gib=8
+set /etc/plinius-swap.conf swappiness=80
+
+# Printers
+delete /etc/cups/printers.conf*
+delete /etc/cups/classes.conf*
+delete /etc/cups/subscriptions.conf*
+delete /etc/cups/ppd/*
+delete /var/spool/cups/*
+delete /var/cache/cups/*
+
+# Logs, memory of crashed programs, leftovers
+delete /var/log/journal/*
+delete /var/log/cups/*
+delete /var/log/wtmp*
+delete /var/log/btmp*
+delete /var/log/lastlog*
+delete /var/lib/systemd/coredump/*
+delete /var/tmp/*
+
+# The system itself: the start, the encryption with its password, installed packages and what is
+# known about their updates and security
+keep /var/lib/plinius-account the request itself, removed last
+keep /var/lib/plinius-bootcheck the known state of the boot chain
+keep /var/lib/plinius-crypt the encryption's part of the boot images
+keep /var/lib/plinius-kernel the kernels kept for a start with the previous one
+keep /var/lib/plinius-pkg the update source's signed stamp
+keep /var/lib/plinius-security what the security check last read
+keep /var/lib/plinius-cve the list of known vulnerabilities

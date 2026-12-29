@@ -1,0 +1,78 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 10:00:00 +0100
+Subject: [PATCH] users: Reset Account and Reset Phone
+
+Plinius: an account's page of Local Accounts gets "Reset Account…" above
+"Remove User…": everything the account has is deleted, the account stays
+as new. On the page of the phone's first user also "Reset Phone…": all
+other accounts are deleted and the phone starts with its first setup.
+Each opens a page that says what goes and what stays. The reset happens
+at the next restart (request-reset and reset-boot of pocketarch-account);
+until then a row with Undo stands there. The rows and pages are
+cc-plinius-reset.c.
+---
+diff --git a/panels/system/meson.build b/panels/system/meson.build
+--- a/panels/system/meson.build
++++ b/panels/system/meson.build
+@@ -78,6 +78,7 @@
+   'users/cc-fingerprint-dialog.c',
+   'users/cc-fingerprint-manager.c',
+   'users/cc-password-dialog.c',
++  'users/cc-plinius-reset.c',
+   'users/cc-realm-manager.c',
+   'users/cc-user-page.c',
+   'users/cc-username-dialog.c',
+diff --git a/panels/system/users/cc-user-page.blp b/panels/system/users/cc-user-page.blp
+--- a/panels/system/users/cc-user-page.blp
++++ b/panels/system/users/cc-user-page.blp
+@@ -206,6 +206,12 @@
+           }
+         }
+ 
++        // Plinius: Reset Account and Reset Phone (cc-plinius-reset.c)
++        Adw.PreferencesGroup reset_group {
++          visible: false;
++          separate-rows: true;
++        }
++
+         Adw.PreferencesGroup button_group {
+           separate-rows: true;
+ 
+diff --git a/panels/system/users/cc-user-page.c b/panels/system/users/cc-user-page.c
+--- a/panels/system/users/cc-user-page.c
++++ b/panels/system/users/cc-user-page.c
+@@ -37,6 +37,7 @@
+ #include "cc-list-row.h"
+ #include "cc-password-dialog.h"
+ #include "cc-permission-infobar.h"
++#include "cc-plinius-reset.h"
+ #include "cc-user-page.h"
+ #include "cc-username-dialog.h"
+ #include "cc-pattern-dialog.h"
+@@ -89,6 +90,7 @@
+     CcListRow *password_row;
+     CcPermissionInfobar *permission_infobar;
+     AdwPreferencesPage *preferences_page;
++    AdwPreferencesGroup *reset_group;
+     AdwSwitchRow *remove_local_files_choice;
+     GtkWidget *remove_user_button;
+     AdwAlertDialog *remove_local_user_dialog;
+@@ -754,6 +756,7 @@
+     gtk_widget_class_bind_template_child (widget_class, CcUserPage, remove_local_files_choice);
+     gtk_widget_class_bind_template_child (widget_class, CcUserPage, remove_local_user_dialog);
+     gtk_widget_class_bind_template_child (widget_class, CcUserPage, remove_user_button);
++    gtk_widget_class_bind_template_child (widget_class, CcUserPage, reset_group);
+     gtk_widget_class_bind_template_child (widget_class, CcUserPage, username_row);
+ 
+     gtk_widget_class_bind_template_callback (widget_class, account_type_changed);
+@@ -827,6 +830,9 @@
+ 
+     gtk_editable_set_text (GTK_EDITABLE (self->fullname_row), act_user_get_real_name (user));
+     update_username_row (self);
++    /* Plinius: Reset Account and Reset Phone, not on Lock & Unlock */
++    if (self->section != CC_USER_PAGE_SECTION_UNLOCK)
++        cc_plinius_reset_update (self->reset_group, user);
+ 
+     gtk_widget_set_visible (GTK_WIDGET (self->account_type_row), !would_demote_only_admin (user));
+     is_admin = act_user_get_account_type (user) == ACT_USER_ACCOUNT_TYPE_ADMINISTRATOR;
