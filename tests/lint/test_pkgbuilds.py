@@ -3,6 +3,7 @@
 # package directory is forgotten (not in source=, not the install script).
 
 import hashlib
+import re
 import subprocess
 
 import pytest
@@ -142,6 +143,8 @@ def test_no_forgotten_files(info, name):
     for arch in ARCHES:
         used |= {local_name(e) or cached_name(e) for e in d["source" + arch]}
     used |= set(d["install"]) | set(d["changelog"])
+    # A split package names its install script in its package function (glibc)
+    used |= set(re.findall(r"^\s+install=(\S+)$", (PKG / name / "PKGBUILD").read_text(), re.M))
     base = PKG / name
     stray = []
     for f in git_files(base):
