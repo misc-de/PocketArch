@@ -1706,6 +1706,24 @@
       "sources": [
         "https://www.cve.org/CVERecord?id=CVE-2026-99285"
       ]
+    },
+    "CVE-2026-157713": {
+      "status": "not_affected",
+      "note": "Undecrypted frames can reach a MACsec device on top of a VLAN when the network card handles MACsec itself. The faulty code is not in these kernels: their VLAN driver passes no MACsec offload on. They also build no driver of a network card with MACsec offload.",
+      "date": "2026-12-30",
+      "sources": [
+        "https://git.kernel.org/stable/c/11c49aab69561fecbf7640c5e0bd6c5d74f5fa84",
+        "https://www.cve.org/CVERecord?id=CVE-2026-157713"
+      ]
+    },
+    "CVE-2026-157836": {
+      "status": "not_affected",
+      "note": "MACsec passes on a copy of a frame that shares an unfinished connection tracking entry with the original, which can free memory twice. Such an entry only exists there with connection tracking in traffic control (act_ct) or on a bridge, and these kernels build neither. Spreading the frames over several CPUs, which it also takes, is up to root alone in 6.1. The fix comes with 6.1.197.",
+      "date": "2026-12-30",
+      "sources": [
+        "https://git.kernel.org/stable/c/f9b537291e8843acc553d1937b925f1b40a582d8",
+        "https://www.cve.org/CVERecord?id=CVE-2026-157836"
+      ]
     }
   },
   "extra": [
