@@ -74,7 +74,7 @@ RELEASE_SERIES = {"pocketarch-gtk3": "3.24", "pocketarch-gtk4": "4.24", "glibc":
 # Packages that take ALARM's place under its own name until ALARM has the same fixes
 # (doc/packaging.md, "Stand-ins"). Our repo comes first in pacman.conf, so they win while they are
 # there, and nobody would notice that ALARM has moved past them.
-STAND_INS = {"glibc", "yt-dlp"}
+STAND_INS = {"glibc", "opendht", "yt-dlp"}
 
 # Tags that are releases: digits separated by dots or underscores, optionally behind a
 # prefix like "v", "release-" or "hostap_". Pre-releases (alpha, beta, rc, dev) are ignored.
@@ -91,7 +91,7 @@ def srcinfo(pkgdir):
         if not m:
             continue
         key, value = m.groups()
-        if key in ("pkgbase", "pkgver"):
+        if key in ("pkgbase", "pkgver", "pkgrel", "epoch"):
             info[key] = value
         elif key in info and value not in info[key]:
             info[key].append(value)
@@ -372,8 +372,13 @@ def check_alarm(pkg, info, mirror):
     lines = []
     if pkg in STAND_INS:
         theirs = mirror.get(pkg)
-        if theirs and vercmp(theirs.rsplit("-", 1)[0], info["pkgver"]) > 0:
-            lines.append(f"{pkg}: ALARM has {theirs}, our stand-in is at {info['pkgver']}: drop it "
+        ours = (f"{info['epoch']}:" if info.get("epoch") else "") + info["pkgver"]
+        # A rebuild of ALARM's own version (pkgrel 1.1 between its 1 and 2) ends with ALARM's rebuild
+        rebuild = "." in info.get("pkgrel", "")
+        if rebuild:
+            ours += f"-{info['pkgrel']}"
+        if theirs and vercmp(theirs if rebuild else theirs.rsplit("-", 1)[0], ours) > 0:
+            lines.append(f"{pkg}: ALARM has {theirs}, our stand-in is at {ours}: drop it "
                          "once ALARM's has the same fixes")
         return lines
     for name in info["pkgname"]:

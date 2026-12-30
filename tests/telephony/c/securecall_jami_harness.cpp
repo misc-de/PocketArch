@@ -2,7 +2,7 @@
 // jami.cpp of pocketarch-securecall in a harness, with a stand-in for its helper program
 // (test_securecall_jami.py). Commands on stdin, one per line, run in the main loop:
 //   create | start hidden|open | stop | call ACCOUNT DEVICE NONCE relay|direct | accept ID |
-//   hangup ID | message ACCOUNT TEXT | wait MS
+//   hangup ID | cancel NONCE | message ACCOUNT TEXT | wait MS
 // Prints the events libjami reports and the results of create.
 #include "platform.h"
 
@@ -88,6 +88,8 @@ int main(int argc, char** argv)
             jami->call(a, b, parse(c), d == "relay");
         } else if (cmd == "accept") {
             jami->accept(a);
+        } else if (cmd == "cancel") {
+            jami->cancel(parse(a));
         } else if (cmd == "hangup") {
             jami->hangup(a);
         } else if (cmd == "message") {

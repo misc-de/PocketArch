@@ -656,8 +656,9 @@ def test_answering_in_calls_takes_the_offer(service, world):
     s.settle()
     world.state(CALL, 4, 3)
     s.pump(lambda: ("connecting", CALL) in world.notes)
-    # No connection within five seconds: the call goes on as it is
-    s.send("advance 6")
+    # No connection within twenty seconds: the call goes on as it is, the Jami call is given up
+    s.send("advance 21")
+    assert s.jami()[-1] == f"jami cancel {NONCE}"
     assert world.notes[-1] == ("unencrypted", CALL)
     assert world.calls_of("Accept") == []
 
@@ -670,7 +671,8 @@ def test_answered_through_the_service_without_jami_answers_the_mobile_call(servi
     s.call("Answer", GLib.Variant("(o)", (CALL,)))
     s.send("advance 6")
     assert world.calls_of("Accept") == [("Accept", CALL, ())]
-    assert world.notes[-1] == ("unencrypted", CALL)
+    # Calls goes on saying that the encrypted call is being set up
+    assert world.notes[-1] == ("connecting", CALL)
 
 
 def test_only_ofono_hands_over_sms(service, world):

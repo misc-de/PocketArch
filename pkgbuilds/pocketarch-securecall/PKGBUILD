@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-securecall
 pkgver=0.1
-pkgrel=10
+pkgrel=11
 pkgdesc="Encrypted calls between PocketArch phones: an offer by SMS, the call end to end encrypted over Jami"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 license=(MIT)
@@ -12,7 +12,9 @@ license=(MIT)
 # started only for a call. Numbers are compared with libphonenumber, contacts read from
 # evolution-data-server. Comparing symbols uses nettle (X25519, SHA-256, HMAC). Who may call the
 # service it learns from the bus: Calls by its label (pocketarch-apparmor), Settings by its file.
-depends=(glib2 sqlite nettle jami-daemon libphonenumber evolution-data-server
+# opendht: ALARM's -1 has another asio in it than jami-daemon, and libjami crashes with it
+# (pkgbuilds/opendht)
+depends=(glib2 sqlite nettle jami-daemon 'opendht>=1:4.4.2.1-1.1' libphonenumber evolution-data-server
 	'ofono-sailfish>=1.29.20261204-5' 'pocketarch-apparmor>=0.1-18')
 # An older Calls takes an offer through the service and leaves the call ringing if that refuses, as
 # it does with the profile of Calls on Learning or Off
@@ -29,8 +31,8 @@ source=(engine.cpp engine.h
 	pocketarch-securecall.service
 	org.pocketarch.SecureCall1.service
 	LICENSE)
-sha256sums=('ea74a6e96bf54375a99a4c549da472812356322cc3704badd69bb94b4e4d5786'
-	'e13fb4bfe8b2b1566acb8f2164f39602ff061582829903f8e926265e42b70b3a'
+sha256sums=('32ad0f4652b61a5146a6de691f760776512f06305d1cf5d7da119261d06f5798'
+	'dd1235c11e24f460be4bb42f433314ba59b946ae7f36c4d691550cc853bd98a0'
 	'7e2ebf4e4172a71323b4f0487f7efa377f5084cc86425da07011466845230738'
 	'01d0ac3bf45fd02452601c6a319774f9478159849411d7250ec4b01969d74cc9'
 	'52b6f043407a5cd459c5608c2f522a9bc548c6ead3bb96c6a8e72d3571923f91'
@@ -39,14 +41,14 @@ sha256sums=('ea74a6e96bf54375a99a4c549da472812356322cc3704badd69bb94b4e4d5786'
 	'adf7e5c7818e9e7e62831e1fb26a277662f5f2c8ad7460061e9cc7b6382620ca'
 	'0a7a466c8ea4d6849fd7fb0785ae801816a3a774008bc0b91da96a5bc399f644'
 	'b54aed5e1451fff3e62559ac2e7cbda5b42d4a6eee3399be934d4543cd5c8a64'
-	'0118240dc11fe567dafaa5965aaef32b90ebbb6c8ecb547d34278c3adf4bab34'
-	'dad5dac55d5d13584425b5eb02478a5874f0a1a485cf8fdb4db01ab82faeead6'
+	'a0305ff70015afffa723ab55589cca94d3236271ae3536eeb011fd0216907c91'
+	'a2c292d70362605b3da47e73847e20b2346ce21f040250f9b8ffb6f0d71b0506'
 	'7d238bbb51f4947506f760ff595452e0c2fdf3efb62b57a51a11e1f378ad9e4f'
-	'3cf396b52e27dcce93eedd271ac6746caa196d4d90aa2db11bf45cd2f0e425e9'
+	'fb9ed8bef7e87950b148ffecb4288ba9f4b2e1a77585faa0065e32ecd7910625'
 	'cfd4a25d77d9bbf11db9ab7712b7e3259a052222f16788fbbf715228729587f4'
 	'846421f7aff7d5b6d3cfd4d7217146f5b122d0662c7d19312eba5c00fb9147eb'
-	'848f97d99cb5ddb7d1c1ec41de93ed35fc7e1746aef29c60db7b72445fe425cf'
-	'e58e94fe4e764ab79af80e4296148aebe3e70191805686ff3ecc7a075952fd47'
+	'168d0d05348bbf7248eee6ee6ed22fc2992fd460cd79a58865e28aee0b4b6b28'
+	'c626195bac0d2c21218248e68628a12d30a8e23c4f041c3703c214d7e45c3fdb'
 	'e7a6b1a7dbb43e417e7700cbb04c573907c17ec03b584361ef4bc7f576b3bfb7'
 	'f51c3f99d9239d0f21641c2afbca7d35d27cf001c24f9a4313b10221009a4e94'
 	'ce7ffcba283dbb07784b8eb79c05333eb23524ab4d4117c67d77ba2f98f49359'

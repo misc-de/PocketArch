@@ -140,10 +140,45 @@ def test_answering_a_call_without_offer_is_left_to_calls(harness):
 
 
 def test_no_jami_connection_within_five_seconds_answers_the_mobile_call(harness):
+    # The two talk on the mobile network meanwhile; the encrypted call may still come up
+    start = [MET, LISTEN, offer(), f"ringing c1 {NUMBER} {T}", f"answer c1 {T}"]
+    before = run(harness, *start, f"tick {T + 4}")
+    assert "mobile answer c1" not in before
+    out = run(harness, *start, f"tick {T + 4}", f"tick {T + 5}", f"tick {T + 6}",
+              f"active c1 {T + 6}", f"tick {T + 19}")
+    assert out == [*before, "mobile answer c1"]
+
+
+def test_a_jami_call_that_takes_long_still_carries_the_call_on(harness):
+    # Measured between two phones: 12 s from a cold start. The other side takes the Jami call then
+    # and hangs up the mobile one: refusing it here would end both
     out = run(harness, MET, LISTEN, offer(), f"ringing c1 {NUMBER} {T}", f"answer c1 {T}",
-              f"tick {T + 4}", f"tick {T + 5}", f"tick {T + 6}")
-    assert out[-2:] == ["mobile answer c1", f"note unencrypted c1 {NUMBER}"]
-    assert out.count("mobile answer c1") == 1
+              f"tick {T + 5}", f"active c1 {T + 6}", f"connected j1 {A_ACCOUNT} {A_DEVICE} {T + 12}",
+              f"ended c1 {T + 12}", f"tick {T + 60}")
+    assert out[-2:] == ["mobile answer c1", f"note replaced c1 {NUMBER}"]
+
+
+def test_a_jami_call_given_up_is_cancelled(harness):
+    # Left alone it would come up later, and the other side hang up the mobile call for it
+    out = run(harness, MET, LISTEN, offer(), f"ringing c1 {NUMBER} {T}", f"answer c1 {T}",
+              f"tick {T + 5}", f"active c1 {T + 6}", f"tick {T + 20}", f"tick {T + 21}")
+    assert out[-3:] == ["mobile answer c1", f"jami cancel {NONCE}", f"note unencrypted c1 {NUMBER}"]
+
+
+def test_a_jami_call_taken_as_it_was_given_up_carries_the_call_on(harness):
+    # The other side took it before it heard of the end, and has hung up the mobile call
+    start = [MET, LISTEN, offer(), f"ringing c1 {NUMBER} {T}", f"active c1 {T}", f"tick {T + 20}"]
+    late = f"connected j1 {A_ACCOUNT} {A_DEVICE} {T + 20}"
+    out = run(harness, *start, late, f"ended c1 {T + 21}")
+    assert out[-2:] == [f"note unencrypted c1 {NUMBER}", f"note replaced c1 {NUMBER}"]
+    # Not with another device, not after the person switched it off, not once the call is over
+    out = run(harness, *start, f"connected j1 {A_ACCOUNT} {OTHER_DEVICE} {T + 20}", late)
+    assert out[-3:] == ["jami hangup j1", f"note unencrypted c1 {NUMBER}", "jami hangup j1"]
+    for command in (f"encrypt c1 off {T + 20}", f"ended c1 {T + 20}"):
+        assert run(harness, *start, command, late)[-1] == "jami hangup j1"
+    # A new offer starts anew: the old Jami call is none of its
+    out = run(harness, *start, offer(nonce="ff" * 16, now=T + 20, time=T + 20), late)
+    assert out[-2:] == [f"note offer-for-call c1 {NUMBER}", "jami hangup j1"]
 
 
 def test_another_device_than_offered_is_refused(harness):
@@ -322,8 +357,9 @@ def test_an_offer_during_a_talking_call(harness):
 
 def test_a_failed_attempt_during_a_call_does_not_answer_it_again(harness):
     out = run(harness, LISTEN, f"ringing c1 {NUMBER} {T}", f"active c1 {T + 2}",
-              offer(now=T + 10, time=T + 10), f"encrypt c1 on {T + 12}", f"tick {T + 17}")
-    assert out[-1] == f"note unencrypted c1 {NUMBER}"
+              offer(now=T + 10, time=T + 10), f"encrypt c1 on {T + 12}", f"tick {T + 17}",
+              f"tick {T + 32}")
+    assert out[-2:] == [f"jami cancel {NONCE}", f"note unencrypted c1 {NUMBER}"]
     assert "mobile answer c1" not in out
 
 
@@ -332,10 +368,11 @@ def test_the_caller_takes_an_offer_of_the_callee(harness):
     # mobile call is not answered by anyone when that fails
     # Listening (another SIM tries automatically), but no offer is sent for this call
     out = run(harness, "sim /ril_1 auto", f"dial c1 {NUMBER} /ril_0 {T}",
-              offer(now=T + 3, time=T + 3), f"encrypt c1 on {T + 4}", f"tick {T + 9}")
+              offer(now=T + 3, time=T + 3), f"encrypt c1 on {T + 4}", f"tick {T + 9}",
+              f"tick {T + 24}")
     assert out == ["jami start", f"note offer-for-call c1 {NUMBER}",
                    f"jami call {A_ACCOUNT} {A_DEVICE} {NONCE} relay", f"note connecting c1 {NUMBER}",
-                   "encrypt yes", f"note unencrypted c1 {NUMBER}"]
+                   "encrypt yes", f"jami cancel {NONCE}", f"note unencrypted c1 {NUMBER}"]
 
 
 def test_both_offer_at_once(harness):
@@ -419,8 +456,8 @@ def test_switching_off_before_it_stands(harness):
     # and the Jami call that comes after is hung up
     out = run(harness, MET, LISTEN, offer(), f"ringing c1 {NUMBER} {T}", f"answer c1 {T + 1}",
               f"encrypt c1 off {T + 2}", f"connected j1 {A_ACCOUNT} {A_DEVICE} {T + 3}")
-    assert out[-4:] == ["mobile answer c1", f"note unencrypted c1 {NUMBER}", "encrypt yes",
-                        "jami hangup j1"]
+    assert out[-5:] == [f"jami cancel {NONCE}", "mobile answer c1", f"note unencrypted c1 {NUMBER}",
+                        "encrypt yes", "jami hangup j1"]
 
 
 def test_an_encrypted_call_does_not_go_back(harness):
@@ -443,8 +480,10 @@ def test_the_mobile_call_may_end_before_the_jami_call_stands(harness):
 
 def test_a_gone_mobile_call_without_jami_call_failed(harness):
     out = run(harness, MET, LISTEN, offer(), f"ringing c1 {NUMBER} {T}", f"answer c1 {T + 1}",
-              f"ended c1 {T + 2}", f"tick {T + 6}", f"connected j1 {A_ACCOUNT} {A_DEVICE} {T + 7}")
-    assert out[-2:] == [f"note failed c1 {NUMBER}", "jami hangup j1"]
+              f"ended c1 {T + 2}", f"tick {T + 4}", f"tick {T + 5}",
+              f"connected j1 {A_ACCOUNT} {A_DEVICE} {T + 6}")
+    # No longer than Calls keeps the call on the screen for it (3 s)
+    assert out[-3:] == [f"jami cancel {NONCE}", f"note failed c1 {NUMBER}", "jami hangup j1"]
     assert "mobile answer c1" not in out
     out = run(harness, MET, LISTEN, offer(), f"ringing c1 {NUMBER} {T}", f"answer c1 {T + 1}",
               f"ended c1 {T + 2}", f"connected j1 {A_ACCOUNT} {OTHER_DEVICE} {T + 3}",
@@ -665,10 +704,11 @@ def test_what_cannot_be_opened_is_an_error(harness, tmp_path):
 def test_answering_in_calls_takes_the_offer(harness):
     # Calls (or a headset's button) answers the mobile call itself: the person agreed all the same
     out = run(harness, MET, LISTEN, offer(), f"ringing c1 {NUMBER} {T}", f"active c1 {T + 2}",
-              f"tick {T + 8}")
+              f"tick {T + 8}", f"tick {T + 22}")
     assert out == [
         "jami start", f"note offer-for-call c1 {NUMBER}",
         f"jami call {A_ACCOUNT} {A_DEVICE} {NONCE} relay", f"note connecting c1 {NUMBER}",
+        f"jami cancel {NONCE}",
         # Already answered on the mobile network: it just goes on there
         f"note unencrypted c1 {NUMBER}"]
 

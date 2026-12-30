@@ -79,6 +79,15 @@ def test_a_call_runs_through_the_helper(harness, tmp_path):
     assert out == [f"connected j1 {A_ACCOUNT} {A_DEVICE}", "ended j1"]
 
 
+def test_a_call_is_given_up_by_its_nonce(harness, tmp_path):
+    _, saw, _ = run(harness, tmp_path, f"cancel {NONCE}", "start open",
+                    f"call {A_ACCOUNT} {A_DEVICE} {NONCE} direct", f"cancel {NONCE}", "wait 300",
+                    "stop")
+    # Nothing to give up before the helper runs
+    assert saw[1:] == ["start open", f"call {A_ACCOUNT} {A_DEVICE} {NONCE} direct",
+                       f"cancel {NONCE}", "eof"]
+
+
 def test_an_incoming_call_with_its_nonce(harness, tmp_path):
     out, saw, _ = run(
         harness, tmp_path, "start open", "accept j2", "wait 300", "stop",

@@ -113,6 +113,12 @@ public:
             send("hangup " + jami_call);
     }
 
+    void cancel(const Nonce& nonce) override
+    {
+        if (child_)
+            send("cancel " + hexof(nonce));
+    }
+
     void message(const std::string& account, const std::string& text) override
     {
         if (child_)

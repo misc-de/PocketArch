@@ -18,7 +18,8 @@ and approved on [packaging.md](packaging.md).
   ([packaging.md](packaging.md#rules-for-our-packages)).
 - Where ALARM is late with security fixes of a base package, the same build from a newer commit of
   its release branch stands in for it under ALARM's name until ALARM has them (`glibc`). `yt-dlp`,
-  which finds the streams of web videos, stands in the same way: it has to be current to work.
+  which finds the streams of web videos, stands in the same way: it has to be current to work. `opendht` is ALARM's
+  version, rebuilt to fit ALARM's `jami-daemon`.
 - Projects ALARM does not have are built from their newest release, or from a pinned commit of
   their main branch where there is no recent release (`libhybris`, `gl4es`).
 - Other Halium distributions (Ubuntu Touch, FuriLabs, Droidian, Sailfish OS) are sources of code

@@ -69,6 +69,7 @@ private:
                    bool relay_only) override;
     void jami_accept(const std::string& jami_call) override;
     void jami_hangup(const std::string& jami_call) override;
+    void jami_cancel(const Nonce& nonce) override;
     void jami_send(const std::string& account, const std::string& text) override;
     void mobile_answer(const std::string& call) override;
     void mobile_hangup(const std::string& call) override;

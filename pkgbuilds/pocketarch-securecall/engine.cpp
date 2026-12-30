@@ -197,6 +197,7 @@ void Engine::ended(const std::string& call, std::int64_t now)
             // The other side hangs up the mobile call as it accepts the Jami call, and that may
             // be heard of first: the Jami call can still come up
             c.gone = true;
+            c.deadline = std::min(c.deadline, now + kGoneWait);
         } else {
             // Nobody called back over Jami: do not ask this number again for a while
             if (c.offers && c.state != State::Encrypted && !store_.find(c.number))
@@ -261,7 +262,7 @@ bool Engine::encrypt(const std::string& call, bool on, std::int64_t now)
         // The mobile call is gone; back to it only by calling again
         return false;
     case State::Connecting:
-        fall_back(call, c);
+        give_up(call, c);
         break;
     case State::Offering:
     case State::Offered:
@@ -275,6 +276,7 @@ bool Engine::encrypt(const std::string& call, bool on, std::int64_t now)
     }
     // A Jami call with our nonce is refused from now on, and no offer goes out by itself
     c.open = false;
+    c.late = false;
     c.offer_due = 0;
     c.wanted = false;
     return true;
@@ -435,6 +437,7 @@ void Engine::take(const std::string& id, Call& c, const Offer& offer)
 {
     c.offer = offer;
     c.accepted = false;
+    c.late = false;
     if (!usable(c, hexof(offer.account))) {
         refused_key(id, c, hexof(offer.account));
         return;
@@ -457,7 +460,9 @@ void Engine::connect(const std::string& id, Call& c, std::int64_t now)
     }
     c.state = State::Connecting;
     c.open = false;
-    c.deadline = now + kConnectWait;
+    c.late = false;
+    c.answer_at = now + kConnectWait;
+    c.deadline = now + kGiveUp;
     bool relay_only = (c.offer.flags & kFlagRelayOnly) || hidden_from(c);
     ports_.jami_call(hex(c.offer.account.data(), c.offer.account.size()),
                      hex(c.offer.device.data(), c.offer.device.size()), c.offer.nonce, relay_only);
@@ -477,6 +482,14 @@ void Engine::fall_back(const std::string& id, Call& c)
     ports_.note(Note::Unencrypted, id, c.number);
 }
 
+// The Jami call that was placed must not come up any more: the other side would take it and hang up
+// the mobile call, with nobody left on this side
+void Engine::give_up(const std::string& id, Call& c)
+{
+    ports_.jami_cancel(c.offer.nonce);
+    fall_back(id, c);
+}
+
 std::optional<NumberKind> Engine::kind_of(const std::string& call) const
 {
     if (auto it = calls_.find(call); it != calls_.end())
@@ -494,7 +507,9 @@ void Engine::jami_connected(const std::string& jami_call, const std::string& acc
 {
     for (auto it = calls_.begin(); it != calls_.end(); ++it) {
         auto& [id, c] = *it;
-        if (c.state != State::Connecting
+        // Also one given up a moment ago: the other side took it before it heard of that, and has
+        // hung up the mobile call
+        if ((c.state != State::Connecting && !c.late)
             || hex(c.offer.account.data(), c.offer.account.size()) != account)
             continue;
         // TLS stands with a device: it must be exactly the one the offer named, and the person may
@@ -502,11 +517,13 @@ void Engine::jami_connected(const std::string& jami_call, const std::string& acc
         if (hex(c.offer.device.data(), c.offer.device.size()) != device
             || (!c.accepted && !usable(c, account))) {
             ports_.jami_hangup(jami_call);
+            c.late = false;
             fall_back(id, c);
             if (!c.accepted && !c.gone)
                 refused_key(id, c, account);
         } else {
             c.state = State::Encrypted;
+            c.late = false;
             jami_of_[jami_call] = {id, c.number, account, device, {}};
             if (c.accepted)
                 store_.replace(c.number, account, device, now);
@@ -789,8 +806,16 @@ void Engine::tick(std::int64_t now)
         it = it->second <= now ? key_offers_.erase(it) : std::next(it);
     for (auto it = calls_.begin(); it != calls_.end();) {
         auto& [id, c] = *it;
-        if (c.state == State::Connecting && now >= c.deadline)
-            fall_back(id, c);
+        if (c.state == State::Connecting && now >= c.deadline) {
+            give_up(id, c);
+            c.late = true;
+        } else if (c.state == State::Connecting && now >= c.answer_at && !c.outgoing && !c.active
+                   && !c.gone) {
+            // The caller should not hear it ring any longer: they talk on the mobile network until
+            // the encrypted call stands
+            c.answer_at = c.deadline;
+            ports_.mobile_answer(id);
+        }
         if (c.offer_due && now >= c.offer_due)
             offer(id, c, now); // without the address book's answer: as for no contact
         if (c.open && c.wait_until != 0 && now >= c.wait_until) {

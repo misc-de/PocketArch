@@ -84,6 +84,8 @@ struct Ports {
                            const Nonce& nonce, bool relay_only) = 0;
     virtual void jami_accept(const std::string& jami_call) = 0;
     virtual void jami_hangup(const std::string& jami_call) = 0;
+    // Gives up the Jami call placed with that nonce, unless it stands already
+    virtual void jami_cancel(const Nonce& nonce) = 0;
     // A message to that account over its Jami connection (comparing symbols)
     virtual void jami_send(const std::string& account, const std::string& text) = 0;
     // The mobile call (ModemManager)
@@ -106,7 +108,11 @@ struct SimSetting {
 class Engine {
 public:
     static constexpr std::int64_t kOfferWait = 60;       // an offer waits this long for its call
-    static constexpr std::int64_t kConnectWait = 5;      // B gives the Jami call this long
+    static constexpr std::int64_t kConnectWait = 5;      // B lets the mobile call ring this long for it
+    // B gives the Jami call this long in all (12 s were measured from a cold start). Until then the
+    // other side may take it, and hangs up the mobile call as it does
+    static constexpr std::int64_t kGiveUp = 20;
+    static constexpr std::int64_t kGoneWait = 3;         // the mobile call ended: Calls waits as long
     static constexpr std::int64_t kSilentFor = 30 * 86400; // a number that never answered
     static constexpr std::int64_t kStopAfter = 30;       // libjami stops this long after the last call
     static constexpr std::int64_t kKeyOfferFor = 86400;  // a key offer stays open this long
@@ -202,7 +208,9 @@ private:
         std::optional<bool> contact; // its answer
         std::int64_t offer_due = 0;  // an automatic offer waits for that answer, at most until then
         Offer offer;             // Offered, Connecting, KeyChanged: theirs
-        std::int64_t deadline = 0;
+        std::int64_t answer_at = 0; // Connecting: when a mobile call still ringing is answered
+        std::int64_t deadline = 0;  // Connecting: when it is given up
+        bool late = false;       // Unencrypted: given up for its time only, the Jami call may still stand
         bool accepted = false;   // the person accepted the new key of the offer
         std::string new_account; // KeyChanged on the offering side: what came, hex
         std::string accepted_account; // Offering again after the person accepted that account
@@ -238,6 +246,7 @@ private:
     void take(const std::string& id, Call& c, const Offer& offer);
     void connect(const std::string& id, Call& c, std::int64_t now);
     void fall_back(const std::string& id, Call& c);
+    void give_up(const std::string& id, Call& c);
     void encrypted(const std::string& id, const std::string& number);
     void start_jami();
     void maybe_stop(std::int64_t now);

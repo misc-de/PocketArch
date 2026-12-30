@@ -27,9 +27,12 @@ upstream sources itself, pinned to a commit or a tagged release.
 - **Stand-ins.** The one exception to the rule on names: a package that takes ALARM's place only
   until ALARM has the same fixes keeps ALARM's name. `glibc` is ALARM's build from a newer commit
   of the same release branch; `yt-dlp` is Arch's build of the current release (video sites refuse
-  an old one). Neither has a patch of our own. YouTube wants its player's code to be run; `deno`,
+  an old one). Neither has a patch of our own, nor has `opendht` (below). YouTube wants its player's code to be run; `deno`,
   which Arch's `yt-dlp` uses for it, is not in ALARM, so ours runs it in WebKit's `jsc`, in a
-  sandbox without network and files (`yt-dlp-js`, set in `/etc/yt-dlp.conf`).
+  sandbox without network and files (`yt-dlp-js`, set in `/etc/yt-dlp.conf`). `opendht` is ALARM's
+  version rebuilt against the asio its `jami-daemon` is built with: both libraries export asio's
+  functions, and with two versions of it libjami crashes. Its `pkgrel` (1.1) lies between ALARM's
+  and the next one, so ALARM's own rebuild takes over by itself.
   `[pocketarch]` stands first in `pacman.conf`, so pacman takes ours, as an ordinary upgrade; a
   package of another name would have it remove the old libc before the new one is there.
   `pocketarch-freigabe` approves glibc at our version. `tools/status.py` (`STAND_INS`) reports when

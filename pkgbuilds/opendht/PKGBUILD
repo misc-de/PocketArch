@@ -1,0 +1,56 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+# Based on Arch's opendht (Bruno Pagani <archange@archlinux.org>, Baptiste Jonglez)
+
+# Stands in for ALARM's opendht 1:4.4.2.1-1 until ALARM has rebuilt it: the same release, nothing
+# of our own, built against the asio that ALARM's jami-daemon is built with. asio is headers only,
+# and libopendht and libjami both export its functions: the two share one copy of each at run time.
+# ALARM's opendht has asio 1.38.2 in it, its jami-daemon 20261218-1 asio 1.40.0, whose structures
+# differ, and libjami crashes as soon as it starts its network threads. It keeps ALARM's name on
+# purpose (doc/packaging.md, "Stand-ins"). The pkgrel lies between ALARM's and its next one, so
+# ALARM's rebuild takes over by itself; tools/status.py names the moment.
+
+pkgname=opendht
+epoch=1
+pkgver=4.4.2.1
+pkgrel=1.1
+pkgdesc="C++17 Distributed Hash Table (DHT) implementation"
+arch=(aarch64)
+url="https://github.com/savoirfairelinux/opendht"
+license=(GPL-3.0-or-later)
+depends=(argon2 fmt glibc gnutls jsoncpp libgcc libstdc++ llhttp nettle openssl readline simdutf)
+makedepends=('asio>=1.40.0' cmake cython git msgpack-cxx python-build python-installer
+	python-setuptools restinio)
+optdepends=('python: to use the Python bindings'
+	'msgpack-cxx: linking against opendht')
+source=("git+$url#tag=v$pkgver")
+sha256sums=('46499adde955ceafe89348eda756c0de532eae2ef035ecd8d538c8f89c46fad4')
+
+build() {
+	cd $pkgname
+	# In the source tree, as Arch builds it: the Python bindings are not found otherwise
+	cmake . \
+		-DCMAKE_INSTALL_PREFIX=/usr \
+		-DOPENDHT_DOCUMENTATION=OFF \
+		-DOPENDHT_SYSTEMD=ON \
+		-DOPENDHT_SYSTEMD_UNIT_FILE_LOCATION=/usr/lib/systemd/system/ \
+		-DOPENDHT_INDEX=ON \
+		-DOPENDHT_HTTP=ON \
+		-DOPENDHT_PYTHON=ON \
+		-DOPENDHT_PROXY_SERVER=ON \
+		-DOPENDHT_PROXY_CLIENT=ON \
+		-DOPENDHT_PUSH_NOTIFICATIONS=ON \
+		-DOPENDHT_DOWNLOAD_DEPS=OFF \
+		-DBUILD_TESTING=OFF
+	make
+	cd python
+	# ALARM's Python names the compiler of its own build hosts (/usr/lib/distcc/bin/g++)
+	CC=gcc CXX=g++ LDSHARED='gcc -shared' LDCXXSHARED='g++ -shared' \
+		python -m build --wheel --no-isolation
+}
+
+package() {
+	cd $pkgname
+	make DESTDIR="$pkgdir" install
+	cd python
+	python -m installer --destdir="$pkgdir" dist/*.whl
+}

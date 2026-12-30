@@ -11,6 +11,7 @@
 //       start hidden|open
 //       call ACCOUNT DEVICE NONCE relay|direct     send the nonce, then call that account
 //       accept ID          hangup ID
+//       cancel NONCE       give up the call placed with it, unless it stands already
 //       message ACCOUNT TEXT  a message for comparing symbols (kSasMime) to that account
 //     and one event per line on stdout:
 //       connected ID ACCOUNT DEVICE      a call of ours has TLS with that device
@@ -63,6 +64,8 @@ std::map<std::string, std::string> waiting;   // incoming Jami call → their ac
 struct Outgoing {
     std::string account;
     std::string device;
+    std::string nonce;
+    bool connected = false;
 };
 std::map<std::string, Outgoing> outgoing;     // our Jami call → whom we called
 
@@ -197,9 +200,11 @@ void changed(const std::string& id, const std::string& state)
 {
     if (state == "CURRENT") {
         auto out = outgoing.find(id);
-        if (out != outgoing.end())
+        if (out != outgoing.end()) {
+            out->second.connected = true;
             say("connected " + id + " " + out->second.account + " "
                 + device_of(out->second.account, out->second.device));
+        }
     } else if (state == "OVER" || state == "HUNGUP" || state == "FAILURE" || state == "BUSY"
                || state == "PEER_BUSY") {
         outgoing.erase(id);
@@ -334,7 +339,7 @@ void command(const std::string& line)
         if (id.empty())
             g_warning("the call was not placed");
         else
-            outgoing[id] = {a, b};
+            outgoing[id] = {a, b, c, false};
     } else if (cmd == "message") {
         // "message ACCOUNT TEXT\n": the text is the rest of the line
         std::string text = line.substr(std::min(line.size(), 9 + a.size()));
@@ -346,6 +351,14 @@ void command(const std::string& line)
         libjami::accept(account_id, a);
     } else if (cmd == "hangup") {
         libjami::hangUp(account_id, a);
+    } else if (cmd == "cancel") {
+        // One that stands was reported, and the service has taken it or hangs it up itself
+        for (const auto& [id, out] : outgoing)
+            if (out.nonce == a && !out.connected) {
+                std::string call = id; // its end erases it from the list
+                libjami::hangUp(account_id, call);
+                break;
+            }
     }
 }
 

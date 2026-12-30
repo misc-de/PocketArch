@@ -7,7 +7,8 @@ account, and there is no server of ours: Jami's DHT and its relay (`turn.jami.ne
 connection. The audio is protected with TLS and SRTP between the two phones' keys.
 
 State: the service `pocketarch-securecall`, oFono's part and Calls' button (below) are in beta and
-start on the phone; a call between two phones has not been tried yet. Settings has the switch of
+start on the phone. Encrypted calls between two phones on Wi-Fi work, tried with a mobile network
+played by a test program; with SMS between two real SIMs they have not been tried yet. Settings has the switch of
 each SIM and the general settings (below). A phone takes offers only once a SIM's switch is on or a
 key is known (see the port below), so between two phones that have not called each other
 encrypted, the called phone needs its SIM's switch on, and its person taps "Encrypt" once. Contacts does not show the feature yet.
@@ -32,7 +33,11 @@ encrypted, the called phone needs its SIM's switch on, and its person taps "Encr
    Jami message and calls it over Jami. Once TLS stands with the device the offer named, the
    encrypted call replaces the mobile one. The offering phone accepts only a Jami call that
    carries its nonce, then hangs up the mobile call.
-4. If no encrypted call comes within a minute of answering, the mobile call goes on unencrypted.
+4. An encrypted call can take over ten seconds to come up. After 5 s the phone called answers the
+   mobile call, if it still rings; the two talk there, and the encrypted call replaces it once it
+   stands. After 20 s that phone gives the Jami call up, so that it cannot come up later: the
+   offering phone would take it and hang up the mobile call.
+5. If no encrypted call comes within a minute of answering, the mobile call goes on unencrypted.
    Calls says so only if the person asked for encryption or the other phone was already known.
 
 If both phones offer at the same time, the one with the lower device id waits and the other one calls

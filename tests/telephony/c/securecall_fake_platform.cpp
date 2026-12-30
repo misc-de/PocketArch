@@ -4,7 +4,7 @@
 // platform.cpp, jami.cpp, numbers.cpp, contacts.cpp and callers.cpp.
 //
 // libjami prints what it is asked to do on stdout ("jami start relay", "jami call ACCOUNT DEVICE
-// NONCE relay|direct", "jami accept ID", "jami hangup ID", "jami message ACCOUNT TEXT",
+// NONCE relay|direct", "jami accept ID", "jami hangup ID", "jami cancel NONCE", "jami message ACCOUNT TEXT",
 // "jami stop", "jami create") and takes what it reports from stdin, one line each:
 //   connected ID ACCOUNT DEVICE     incoming ID ACCOUNT DEVICE NONCE     ended ID
 //   message ACCOUNT TEXT            a message for comparing symbols (rest of the line)
@@ -75,6 +75,7 @@ public:
     }
     void accept(const std::string& id) override { say("jami accept " + id); }
     void hangup(const std::string& id) override { say("jami hangup " + id); }
+    void cancel(const Nonce& n) override { say("jami cancel " + hex(n.data(), n.size())); }
     void message(const std::string& account, const std::string& text) override
     {
         say("jami message " + account + " " + text);

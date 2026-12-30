@@ -44,6 +44,8 @@ public:
                       bool relay_only) = 0;
     virtual void accept(const std::string& jami_call) = 0;
     virtual void hangup(const std::string& jami_call) = 0;
+    // Gives up the call placed with that nonce, unless it stands already
+    virtual void cancel(const Nonce& nonce) = 0;
     // text: lower-case letters, digits and spaces only
     virtual void message(const std::string& account, const std::string& text) = 0;
 };

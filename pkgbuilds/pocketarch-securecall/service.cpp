@@ -369,6 +369,7 @@ void Service::jami_call(const std::string& account, const std::string& device, c
 
 void Service::jami_accept(const std::string& jami_call) { platform_.jami->accept(jami_call); }
 void Service::jami_hangup(const std::string& jami_call) { platform_.jami->hangup(jami_call); }
+void Service::jami_cancel(const Nonce& nonce) { platform_.jami->cancel(nonce); }
 
 void Service::jami_send(const std::string& account, const std::string& text)
 {

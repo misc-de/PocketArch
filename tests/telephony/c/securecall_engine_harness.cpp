@@ -135,6 +135,10 @@ struct FakePorts : Ports {
     }
     void jami_accept(const std::string& j) override { std::cout << "jami accept " << j << "\n"; }
     void jami_hangup(const std::string& j) override { std::cout << "jami hangup " << j << "\n"; }
+    void jami_cancel(const Nonce& n) override
+    {
+        std::cout << "jami cancel " << hex(n.data(), n.size()) << "\n";
+    }
     void jami_send(const std::string& account, const std::string& text) override
     {
         std::cout << "jami send " << account << " " << text << "\n";
