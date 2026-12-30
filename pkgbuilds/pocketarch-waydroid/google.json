@@ -4,23 +4,23 @@
     {
       "id": "microg",
       "name": "microG",
-      "version": "0.3.18",
+      "version": "0.3.19",
       "packages": [
         "com.google.android.gms",
         "com.android.vending"
       ],
       "files": [
         {
-          "url": "https://microg.org/fdroid/repo/com.google.android.gms-252432036.apk",
-          "sha256": "1094fa60ace2367ac52bd08d1bd4f33fa8144ba930e355121b28234b8ebbf382",
-          "size": 108520063,
+          "url": "https://microg.org/fdroid/repo/com.google.android.gms-252432038.apk",
+          "sha256": "9538d04e2a9dec0d4bc6bf1fdc6f10fa1d538633b5c2bef828f4225ab3fe2390",
+          "size": 108649515,
           "target": "system/priv-app/GmsCore/GmsCore.apk",
           "libs": "arm64-v8a"
         },
         {
-          "url": "https://microg.org/fdroid/repo/com.android.vending-84022636.apk",
-          "sha256": "3f1bde2f72bca746fbb53b61a32c2a85fcb026f886ee96d6fe9a05de9a6c6d5b",
-          "size": 4212484,
+          "url": "https://microg.org/fdroid/repo/com.android.vending-85222538.apk",
+          "sha256": "8d4cd000ea32321e6a26f5aa81781d38f9a245420a46061122564b7d284fc82e",
+          "size": 4219114,
           "target": "system/priv-app/FakeStore/FakeStore.apk"
         },
         {
@@ -36,6 +36,7 @@
     {
       "id": "google",
       "name": "Google",
+      "self_updating": true,
       "version": "MindTheGapps 16.0.0 20261023",
       "packages": [
         "com.google.android.gms",

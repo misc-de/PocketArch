@@ -4,7 +4,7 @@
 pkgname=pocketarch-waydroid
 _pkgname=waydroid
 pkgver=1.6.3
-pkgrel=44
+pkgrel=45
 pkgdesc="A container-based approach to boot a full Android system on a regular Linux system (Plinius: the phone's devices and NFC stay as they are, Android gets the phone's hardware through the HAL bridges)"
 arch=('any')
 url="https://waydro.id/"
@@ -67,6 +67,8 @@ source=("$_pkgname::git+https://github.com/waydroid/waydroid.git#commit=$_commit
 	waydroid-plinius-usage
 	waydroid-plinius-stores
 	waydroid-plinius-google
+	waydroid-plinius-google.service
+	waydroid-plinius-google.timer
 	waydroid-plinius-app
 	waydroid-plinius-media-key
 	waydroid-plinius-mpris
@@ -113,7 +115,9 @@ sha256sums=('SKIP'
 	'df27fd06676805dccca1b12dbeef46255b6d8334b8b8de04a72e57948132d816'
 	'0f15c93660172b0d0979ba772f6ebae11229ad31609d7c9b7545210ccf5f2d53'
 	'13ebd9a365264236ebc237e271266f96d69713fd24362f31b981bd2f064fd9a7'
-	'332b79edacada3121b946be5d1405b4c2aafdc861e948d0f2ef81816948d16a8'
+	'80bce485b3643b5d5e93eb680dd73037ba204477d7a5c29d867b02b88a53ed7b'
+	'2515cfebcca427a26af0af552dc523db0b558c840839614144edc579e0b0423d'
+	'dbb8e36fa64dc4d3823b6c1a9d3fab63a35d637d0abece55c506f363add7d508'
 	'56b35856e6bbdf1916dda3b1150a6a264305c8206e268acc020a53cd9d266de8'
 	'7e2d041d2d6c9776b5a623ac4cb2afcde5e4db1dc8a94c539b305e99b4b4f80c'
 	'77dc7f55be0c402d40d6046f6ed2bfa4b59a57c7af550337f9f9f3a314b25ea9'
@@ -133,8 +137,8 @@ sha256sums=('SKIP'
 	'3dff51e7f558a02cb5244d5c035a6dc3c1de52b0d96205b43c326e194f8b05b2'
 	'07747f52c28d2cdcdbde1fc759b66e92a970fbad75c06219fafa16617f5ca13d'
 	'6f9aa104fac228b3e7c7acf644f8897340a9578734c43655e63555d883b658b3'
-	'44659655295edc5471fa2b128b8a714e6d36a3b9133941658c1503c005242034'
-	'd5b84d381578303bd071846ae490accc5514432b9fb7433f3951d6b80fc7c290'
+	'11a8021324260accb13602ee563c6761124e5131f9832a0fb45fd78604fc2dad'
+	'5aaaf126dcc950d19980eeeea29675c1e1e7762e5884a89a434f9999ae8fc779'
 	'0807c8cf3121e47a9bfd0cd1109bb9e5aeb5493ebccba80e1d1d6e92a59dfde9'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
@@ -207,7 +211,11 @@ package() {
 	# voice assistant and waydroid-plinius-mpris pause what an Android app plays (no PIN); Settings also
 	# lists that page only with this file
 	install -Dm644 org.plinius.waydroid.policy -t "$pkgdir/usr/share/polkit-1/actions"
-	install -Dm644 waydroid-plinius-screen.service -t "$pkgdir/usr/lib/systemd/system"
+	install -Dm644 waydroid-plinius-screen.service waydroid-plinius-google.service \
+		waydroid-plinius-google.timer -t "$pkgdir/usr/lib/systemd/system"
+	# A newer microG of the list below reaches phones that use it without a visit to Settings
+	install -d "$pkgdir/usr/lib/systemd/system/timers.target.wants"
+	ln -s ../waydroid-plinius-google.timer -t "$pkgdir/usr/lib/systemd/system/timers.target.wants"
 	install -Dm644 50-plinius.conf -t "$pkgdir/usr/lib/systemd/system/waydroid-container.service.d"
 	# Android's own PulseAudio server (0011): no modules, its clients known as Android's. Its socket
 	# is there in every session, the server starts with the first sound

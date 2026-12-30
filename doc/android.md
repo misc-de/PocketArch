@@ -310,6 +310,13 @@ variant's apps that Android installed itself. Android then starts; if it does no
 services are taken out again. With Google, the page shows the Android ID Google asks for to register
 a phone it does not certify, with a button to copy it.
 
+A newer microG comes with the package: `google.json` then names it, and
+`waydroid-plinius-google update` (`waydroid-plinius-google.timer`: two minutes after a start, every
+six hours, and with the package's own update) downloads it and puts it in place of the old one,
+its data kept. It downloads over no metered connection and changes nothing while Android runs or is
+frozen; what it has downloaded waits for the next start of the phone. Google's own services update
+themselves.
+
 ## An Android app in Settings
 
 The page of an Android app (Settings › Apps) shows Android's permission groups (camera,

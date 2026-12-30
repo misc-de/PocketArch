@@ -29,14 +29,20 @@ https; of Google's zip only the members listed are read (HTTP ranges).
                   itself (the Play Store updates itself and GmsCore) go as well, also unfinished
                   ones: without the system app they would stay behind as apps of their own.
                   Android starts with the new variant at the next Android app.
+  update          brings the variant in use to the version of the list, if that has another one
+                  (root, waydroid-plinius-google.timer): the system apps only, their data stays.
+                  Not over a metered connection, and nothing is changed while Android runs or is
+                  frozen: what was downloaded then waits for the next run. Google's own services
+                  are left alone, they update themselves ("self_updating" in the list).
 
 Progress for Settings on stdout: "step NAME" as a step begins (download, stop, install, data)
 and "bytes DONE TOTAL" while the download runs.
 
-Exit: 0 done, 6 nothing to do (the variant is in use already), 4 a download could not be had,
-1 an error (a download that does not match, Android does not stop), 2 bad arguments.
+Exit: 0 done, 6 nothing to do (the variant is in use already), 5 not now (update: Android runs or
+the connection is metered), 4 a download could not be had, 1 an error (a download that does not match, Android does not stop), 2 bad arguments.
 """
 
+import contextlib
 import fcntl
 import hashlib
 import io
@@ -75,6 +81,7 @@ EXIT_DONE = 0
 EXIT_ERROR = 1
 EXIT_USAGE = 2
 EXIT_UNREACHABLE = 4
+EXIT_LATER = 5
 EXIT_NOTHING = 6
 
 
@@ -256,6 +263,18 @@ def download(variant):
         log(f"cannot download {variant['name']}: {e}")
         return EXIT_UNREACHABLE
     return EXIT_DONE
+
+
+def metered():
+    """True when NetworkManager calls the connection in use metered: Metered 1 (yes) or 3
+    (guessed yes, what it says for mobile data). Without NetworkManager it is not."""
+    try:
+        r = subprocess.run(["busctl", "get-property", "org.freedesktop.NetworkManager",
+                            "/org/freedesktop/NetworkManager", "org.freedesktop.NetworkManager", "Metered"],
+                           capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return r.returncode == 0 and r.stdout.strip() in ("u 1", "u 3")
 
 
 # ----- Android -----
@@ -500,6 +519,61 @@ def switch(variants, want):
     return EXIT_DONE
 
 
+def outdated(variants):
+    """(state, variant) when the variant in use has another version in the list, else None."""
+    state = read_state()
+    variant = variants.get(state.get("variant"))
+    if (variant is None or variant.get("self_updating") or not state["files"]
+            or state.get("version") == variant["version"]):
+        return None
+    return state, variant
+
+
+def update(variants):
+    """The variant in use at the version of the list. The download goes without the lock: Settings'
+    page would wait for it. A switch made meanwhile empties the cache, which ends the download."""
+    found = outdated(variants)
+    if found is None:
+        return EXIT_NOTHING
+    variant = found[1]
+    if metered() and not all(is_cached(e) for e in variant["files"] if "local" not in e):
+        log(f"{variant['name']} {variant['version']} waits for a connection that is not metered")
+        return EXIT_LATER
+    code = download(variant)
+    if code != EXIT_DONE:
+        return code
+    with locked():
+        found = outdated(variants)
+        if found is None or found[1] is not variant:
+            return EXIT_NOTHING
+        state = found[0]
+        if container_state() in ("RUNNING", "FROZEN"):
+            log(f"{variant['name']} {variant['version']} waits until Android has stopped")
+            return EXIT_LATER
+        # Each file in place of the old one, then what the new version no longer has. Interrupted,
+        # the old version stays in the state and the next run does it all again.
+        placed = []
+        try:
+            install_files(variant, placed)
+        except (OSError, zipfile.BadZipFile) as error:
+            log(f"cannot put {variant['name']} into Android: {error}")
+            write_state({**state, "files": sorted({*state["files"], *placed})})
+            return EXIT_ERROR
+        remove_files([rel for rel in state["files"] if rel not in placed])
+        write_state({**state, "version": variant["version"], "files": placed})
+        shutil.rmtree(CACHE, ignore_errors=True)
+    log(f"{variant['name']} is at {variant['version']} now")
+    return EXIT_DONE
+
+
+@contextlib.contextmanager
+def locked():
+    os.makedirs(os.path.dirname(LOCK), exist_ok=True)
+    with open(LOCK, "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
 def main(argv):
     args = argv[1:]
     try:
@@ -517,11 +591,14 @@ def main(argv):
         if os.geteuid() != 0:
             log("run through pkexec")
             return EXIT_ERROR
-        os.makedirs(os.path.dirname(LOCK), exist_ok=True)
-        with open(LOCK, "w") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
+        with locked():
             return switch(variants, args[1])
-    print("usage: waydroid-plinius-google status --json | set none|" + "|".join(variants), file=sys.stderr)
+    if args == ["update"]:
+        if os.geteuid() != 0:
+            log("update runs as root")
+            return EXIT_ERROR
+        return update(variants)
+    print("usage: waydroid-plinius-google status --json | update | set none|" + "|".join(variants), file=sys.stderr)
     return EXIT_USAGE
 
 

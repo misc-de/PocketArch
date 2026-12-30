@@ -1,0 +1,12 @@
+# Google's services in Android (microG) at the version of the installed pocketarch-waydroid. Soon after
+# a start, while no Android app has started Android yet; then a few times a day, for a download
+# that found no connection or a metered one. A run with nothing to do ends at once.
+[Unit]
+Description=Look whether Google's services in Android have an update waiting
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=6h
+
+[Install]
+WantedBy=timers.target

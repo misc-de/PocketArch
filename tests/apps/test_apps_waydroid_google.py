@@ -453,6 +453,152 @@ def test_a_home_that_cannot_be_opened(world):
     assert world.mod.delete_below(str(world.tmp / "missing"), ("a",), "b") is False
 
 
+# --- update: a newer version of the variant in use --------------------------------------------------
+
+NEW_GMS = "https://example.org/gms-2.apk"
+
+
+@pytest.fixture
+def newer(world, capsys):
+    """microG 1 in use with a user's data in Android, version 2 in the list: a GmsCore without the
+    library libtwo but with libnew, and no more store."""
+    assert world.run("set", "microg") == 0
+    world.data_dir = world.user_android()
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("lib/arm64-v8a/libone.so", "one 2")
+        z.writestr("lib/arm64-v8a/libnew.so", "new")
+    world.gms2 = buf.getvalue()
+    world.served[NEW_GMS] = world.gms2
+
+    def second(variants):
+        v = variants[0]
+        v["version"] = "2"
+        v["files"] = [entry(world.gms2, url=NEW_GMS, target="system/priv-app/GmsCore/GmsCore.apk",
+                            libs="arm64-v8a"), v["files"][2]]
+    world.write_list(second)
+    world.fake_bin.stub("busctl", "echo 'u 4'")
+    world.requests.clear()
+    capsys.readouterr()
+    return world
+
+
+OLD_FILES = ["etc/hosthals.xml", "etc/permissions/privapp-permissions-microg.xml",
+             "priv-app/FakeStore/FakeStore.apk", "priv-app/GmsCore/GmsCore.apk",
+             "priv-app/GmsCore/lib/arm64/libone.so", "priv-app/GmsCore/lib/arm64/libtwo.so"]
+NEW_FILES = ["etc/hosthals.xml", "etc/permissions/privapp-permissions-microg.xml",
+             "priv-app/GmsCore/GmsCore.apk", "priv-app/GmsCore/lib/arm64/libnew.so",
+             "priv-app/GmsCore/lib/arm64/libone.so"]
+
+
+def in_overlay(world, rel):
+    return (world.overlay / "system" / rel).read_bytes()
+
+
+def test_update_brings_the_new_version_and_keeps_the_data(newer, capsys):
+    assert newer.run("update") == 0
+    assert newer.overlay_files() == NEW_FILES
+    assert in_overlay(newer, "priv-app/GmsCore/GmsCore.apk") == newer.gms2
+    assert in_overlay(newer, "priv-app/GmsCore/lib/arm64/libone.so") == b"one 2"
+    state = json.loads(newer.state.read_text())
+    assert (state["variant"], state["version"], state["last"]) == ("microg", "2", "microg")
+    assert (newer.data_dir / "data" / "com.google.android.gms" / "files" / "x").exists()
+    assert "microG is at 2 now" in capsys.readouterr().err
+    assert not newer.cache.exists() and not newer.fake_bin.calls("gdbus")
+    # What the new version placed goes with it, and there is nothing more to do
+    assert newer.run("update") == 6
+    assert newer.run("set", "none") == 0
+    assert newer.overlay_files() == ["etc/hosthals.xml"]
+
+
+@pytest.mark.parametrize("container", ["RUNNING", "FROZEN"])
+def test_update_waits_for_android_with_the_download_done(newer, capsys, container):
+    newer.lxc.write_text(container + "\n")
+    assert newer.run("update") == 5
+    assert "waits until Android has stopped" in capsys.readouterr().err
+    assert newer.overlay_files() == OLD_FILES and not newer.fake_bin.calls("gdbus")
+    assert json.loads(newer.state.read_text())["version"] == "1"
+    # After the next start of the phone: no connection needed, not even an unmetered one
+    newer.lxc.write_text("STOPPED\n")
+    newer.served.clear()
+    newer.fake_bin.stub("busctl", "echo 'u 1'")
+    assert newer.run("update") == 0
+    assert newer.overlay_files() == NEW_FILES
+
+
+@pytest.mark.parametrize("answer, metered", [("echo 'u 1'", True), ("echo 'u 3'", True), ("echo 'u 2'", False),
+                                             ("exit 1", False)])
+def test_update_downloads_nothing_over_a_metered_connection(newer, capsys, answer, metered):
+    newer.fake_bin.stub("busctl", answer)
+    assert newer.run("update") == (5 if metered else 0)
+    assert (newer.requests == []) == metered
+    assert ("not metered" in capsys.readouterr().err) == metered
+
+
+def test_without_networkmanager_a_connection_is_not_metered(world, monkeypatch):
+    def missing(cmd, **kw):
+        raise OSError("no busctl")
+    monkeypatch.setattr(world.mod.subprocess, "run", missing)
+    assert world.mod.metered() is False
+
+
+def test_update_without_a_connection_or_with_another_file(newer, capsys):
+    del newer.served[NEW_GMS]
+    assert newer.run("update") == 4
+    newer.served[NEW_GMS] = b"other"
+    assert newer.run("update") == 1
+    assert newer.overlay_files() == OLD_FILES
+    assert json.loads(newer.state.read_text())["version"] == "1"
+
+
+def test_an_update_that_fails_half_way_is_done_again(newer, capsys, monkeypatch):
+    put = newer.mod.put
+
+    def full(source, rel):
+        if rel.endswith("libone.so"):
+            raise OSError("no space")
+        put(source, rel)
+    monkeypatch.setattr(newer.mod, "put", full)
+    assert newer.run("update") == 1
+    assert "cannot put microG into Android: no space" in capsys.readouterr().err
+    state = json.loads(newer.state.read_text())
+    assert state["version"] == "1" and "system/priv-app/GmsCore/lib/arm64/libtwo.so" in state["files"]
+    monkeypatch.setattr(newer.mod, "put", put)
+    assert newer.run("update") == 0
+    assert newer.overlay_files() == NEW_FILES
+
+
+def test_a_switch_during_the_download_wins(newer, capsys, monkeypatch):
+    download = newer.mod.download
+
+    def meanwhile(variant):
+        code = download(variant)
+        newer.state.write_text(json.dumps({"variant": "none", "files": [], "last": "microg"}))
+        return code
+    monkeypatch.setattr(newer.mod, "download", meanwhile)
+    assert newer.run("update") == 6
+    assert json.loads(newer.state.read_text())["variant"] == "none"
+
+
+def test_no_update_without_a_variant_or_for_one_that_updates_itself(world, capsys):
+    assert world.run("update") == 6
+    world.run("set", "google")
+
+    def other(variants):
+        variants[1].update(version="3", self_updating=True)
+    world.write_list(other)
+    world.requests.clear()
+    assert world.run("update") == 6 and world.requests == []
+    # In the package's own list that is Google's variant, and only it
+    assert [v["id"] for v in json.loads(LIST.read_text())["variants"] if v.get("self_updating")] == ["google"]
+
+
+def test_update_only_as_root(world, capsys, monkeypatch):
+    monkeypatch.setattr(world.mod.os, "geteuid", lambda: 1000)
+    assert world.run("update") == 1
+    assert "runs as root" in capsys.readouterr().err
+
+
 # --- arguments and the program ---------------------------------------------------------------------
 
 @pytest.mark.parametrize("args", [[], ["status"], ["set"], ["set", "other"], ["set", "microg", "x"]])

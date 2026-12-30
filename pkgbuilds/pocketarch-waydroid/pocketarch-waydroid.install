@@ -45,12 +45,20 @@ restart_container() {
 	esac
 }
 
+# A newer microG of this version goes into Android by itself (waydroid-plinius-google.timer); on a
+# running phone at once, not only after the next start. Without a choice made in Settings its
+# condition lets nothing run.
+update_google() {
+	systemctl start --no-block waydroid-plinius-google.timer waydroid-plinius-google.service 2>/dev/null || true
+}
+
 post_upgrade() {
 	if [ "$(vercmp "$2" 1.6.3-6)" -lt 0 ]; then
 		systemctl enable waydroid-container.service
 	fi
 	load_profile
 	restart_container
+	update_google
 }
 
 pre_remove() {

@@ -1,0 +1,44 @@
+# Brings the variant of Google's services in use to the version of this package's list
+# (google.json). Settings does the switching itself (waydroid-plinius-google set, through pkexec).
+[Unit]
+Description=Update Google's services in Android (waydroid-plinius-google)
+Wants=network-online.target
+After=network-online.target
+# Written by the first choice made in Settings
+ConditionPathExists=/var/lib/waydroid/plinius-google.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/waydroid-plinius/waydroid-plinius-google update
+# No connection, not now (metered, or Android runs), nothing to do: the timer comes again
+SuccessExitStatus=4 5 6
+# 110 MB over a slow connection
+TimeoutStartSec=1h
+Nice=19
+IOSchedulingClass=idle
+SyslogLevel=notice
+# Android's overlay and the cache are root's; no user's data is touched here
+CapabilityBoundingSet=CAP_DAC_OVERRIDE
+ProtectSystem=strict
+ReadWritePaths=/var/lib/waydroid
+CacheDirectory=plinius-android
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM

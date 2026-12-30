@@ -6,7 +6,7 @@ import subprocess
 
 import pytest
 
-from conftest import PKG
+from conftest import PKG, load_script
 
 INSTALL = PKG / "pocketarch-waydroid" / "pocketarch-waydroid.install"
 # vercmp as pacman's for the versions used here: older than 1.6.3-6 gives -1
@@ -68,25 +68,27 @@ def test_install_enables_the_container(fake_bin):
 
 
 IS_ACTIVE = ["is-active", "-q", "waydroid-container.service"]
+# A newer microG goes into Android without a visit to Settings, on a running phone right away
+GOOGLE = ["start", "--no-block", "waydroid-plinius-google.timer", "waydroid-plinius-google.service"]
 
 
 @pytest.mark.parametrize("old, enabled", [("1.6.3-5", True), ("1.6.3-6", False), ("1.6.3-7", False)])
 def test_upgrade_enables_it_only_once(fake_bin, old, enabled):
     calls = scriptlet(fake_bin, "post_upgrade", "1.6.3-7", old)
-    assert calls == ([["enable", "waydroid-container.service"]] if enabled else []) + [RELOAD, IS_ACTIVE]
+    assert calls == ([["enable", "waydroid-container.service"]] if enabled else []) + [RELOAD, IS_ACTIVE, GOOGLE]
 
 
 def test_upgrade_restarts_the_container_manager_without_android(fake_bin):
     # Its patches only count once it starts again
     calls = scriptlet(fake_bin, "post_upgrade", "1.6.3-17", "1.6.3-16", active=True)
-    assert calls == [RELOAD, IS_ACTIVE, ["try-restart", "waydroid-container.service"]]
+    assert calls == [RELOAD, IS_ACTIVE, ["try-restart", "waydroid-container.service"], GOOGLE]
     assert fake_bin.calls("systemd-run") == []
 
 
 @pytest.mark.parametrize("container", ["RUNNING", "FROZEN"])
 def test_upgrade_waits_for_android_to_stop(fake_bin, tmp_path, container):
     calls = scriptlet(fake_bin, "post_upgrade", "1.6.3-17", "1.6.3-16", active=True, container=container)
-    assert calls == [RELOAD, IS_ACTIVE]
+    assert calls == [RELOAD, IS_ACTIVE, GOOGLE]
     run = fake_bin.calls("systemd-run")[0]
     assert run[:4] == ["-q", "--collect", "--unit=waydroid-plinius-restart", "-p"]
     assert run[5:7] == ["sh", "-c"]
@@ -102,7 +104,7 @@ def test_upgrade_waits_for_android_to_stop(fake_bin, tmp_path, container):
 
 
 def test_upgrade_without_the_container_manager_running(fake_bin):
-    assert scriptlet(fake_bin, "post_upgrade", "1.6.3-17", "1.6.3-16") == [RELOAD, IS_ACTIVE]
+    assert scriptlet(fake_bin, "post_upgrade", "1.6.3-17", "1.6.3-16") == [RELOAD, IS_ACTIVE, GOOGLE]
     assert fake_bin.calls("lxc-info") == [] and fake_bin.calls("systemd-run") == []
 
 
@@ -122,6 +124,24 @@ def test_profile_is_installed_where_plinius_apparmor_loads_it():
     assert "'pocketarch-apparmor'" in pkgbuild
     loader = (PKG / "pocketarch-apparmor" / "plinius-apparmor-load").read_text()
     assert "profiles=/usr/share/plinius-apparmor/profiles" in loader
+
+
+def test_googles_services_are_updated_by_a_timer():
+    service = unit(PKG / "pocketarch-waydroid" / "waydroid-plinius-google.service")
+    google = load_script(PKG / "pocketarch-waydroid" / "waydroid-plinius-google")
+    assert service["Service"]["ExecStart"] == "/usr/lib/waydroid-plinius/waydroid-plinius-google update"
+    # Nothing runs before a choice was made in Settings, and "later" is no failed unit
+    assert service["Unit"]["ConditionPathExists"] == google.STATE
+    assert set(service["Service"]["SuccessExitStatus"].split()) == {
+        str(c) for c in (google.EXIT_UNREACHABLE, google.EXIT_LATER, google.EXIT_NOTHING)}
+    # The sandbox leaves open what it writes
+    assert google.STATE.startswith(service["Service"]["ReadWritePaths"] + "/")
+    assert google.OVERLAY.startswith(service["Service"]["ReadWritePaths"] + "/")
+    assert google.CACHE.startswith("/var/cache/" + service["Service"]["CacheDirectory"] + "/")
+    timer = unit(PKG / "pocketarch-waydroid" / "waydroid-plinius-google.timer")
+    assert timer["Timer"]["OnBootSec"] and timer["Timer"]["OnUnitInactiveSec"]
+    pkgbuild = (PKG / "pocketarch-waydroid" / "PKGBUILD").read_text()
+    assert 'ln -s ../waydroid-plinius-google.timer -t "$pkgdir/usr/lib/systemd/system/timers.target.wants"' in pkgbuild
 
 
 def test_remove_disables_the_container(fake_bin):
