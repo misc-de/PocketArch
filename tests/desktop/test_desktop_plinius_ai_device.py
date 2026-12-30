@@ -1324,11 +1324,13 @@ def test_another_day_after_an_event_was_added_is_asked_anew(ai, jan4, monkeypatc
     for text in ("habe ich am zweiten Januar einen Termin.", "Ich rede vom zweiten Januar.",
                  "Was ist am Montag, 2. Januar?"):
         assert follow(ai, text)[0] is None, text  # a new request, of the calendar
+    jan2 = day - datetime.timedelta(2)
+    when = ai.say_day(jan2, "de", datetime.date.today())  # "am Samstag, 2. Januar", on 31 December "übermorgen"
     said = follow(ai, "Und am 2. Januar?")[0]  # "und" and a day: that day's events at once
-    assert said.startswith("Am ") and said.endswith(", 2. Januar hast du nichts vor.")  # not "2. januar"
+    assert said == f"{ai.upper_first(when)} hast du nichts vor."  # not "2. januar"
     answer(ai, monkeypatch, "list | am zweiten Januar | -")
     said = ai.do_calendar("habe ich am zweiten Januar einen Termin.", False, "de", Rnd())
-    assert said.startswith("Nein, am ") and "2. Januar" in said and ai.context().day == (day - datetime.timedelta(2), 1)
+    assert said.startswith(f"Nein, {when}") and ai.context().day == (jan2, 1)
 
 
 def test_the_same_day_asked_again_keeps_its_events(ai, jan4, monkeypatch):
