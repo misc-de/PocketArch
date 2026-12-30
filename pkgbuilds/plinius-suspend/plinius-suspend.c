@@ -28,7 +28,10 @@
 //
 // Always-on display: while Phosh shows it ($XDG_RUNTIME_DIR/plinius-aod exists), the panel keeps
 // the picture with the CRTC off, so suspending is fine; an alarm wakes the phone at each full
-// minute so that Phosh can draw the new time (the CRTC comes on for a moment for that).
+// minute so that Phosh can draw the new time (the CRTC comes on for a moment for that). No attempt
+// is made around the full minute: awake for another reason, Phosh draws at that very moment, and
+// the CRTC coming on after the last look at the connector hangs the display driver's suspend.
+// Without the handshake (see above) nothing else would end such a suspend.
 //
 // Alarms: plinius-alarm-wake (gnome-clocks-plinius) writes $XDG_RUNTIME_DIR/plinius-alarms, a
 // line "START END" (seconds since the epoch) per active alarm of GNOME Clocks. An alarm timer
@@ -74,6 +77,11 @@
 #define AOD_FLAG "/run/user/*/plinius-aod"
 // Wake this long after the full minute: the clock has changed by then
 #define AOD_WAKE_AFTER_MINUTE_MS 300
+// While it is shown, no attempt from this long before the full minute (the kernel refuses to
+// suspend less than 2 s before an alarm anyway) until this long after it: Phosh draws the new
+// time, and phoc switches the CRTC off again about 1.1 s later
+#define AOD_QUIET_BEFORE_MS 2000
+#define AOD_QUIET_AFTER_MS 1500
 // Written by plinius-alarm-wake: "START END" per active alarm of GNOME Clocks
 #define ALARMS_FILE "/run/user/*/plinius-alarms"
 // Far more than the lines of every alarm Clocks can have (about 22 bytes each)
@@ -425,6 +433,19 @@ static gboolean aod_shown(void)
 	return shown;
 }
 
+// How long to wait until the always-on display has drawn the full minute that is near; 0: no need
+static unsigned aod_minute_wait_ms(void)
+{
+	unsigned ms = g_get_real_time() / 1000 % 60000;	// into the minute
+	if (ms >= 60000 - AOD_QUIET_BEFORE_MS)
+		ms = 60000 - ms + AOD_QUIET_AFTER_MS;
+	else if (ms < AOD_QUIET_AFTER_MS)
+		ms = AOD_QUIET_AFTER_MS - ms;
+	else
+		return 0;
+	return aod_shown() ? ms : 0;
+}
+
 // An alarm timer that wakes the phone from suspend: shortly after the next full minute while
 // the always-on display is shown, before the next alarm of Clocks, whichever comes first; -1 when
 // neither is wanted or the timer cannot be set. It stays armed while the fd is open; closing it
@@ -527,7 +548,8 @@ static void attempt_thread(GTask *task, gpointer source, gpointer data, GCancell
 		// it takes back the check of an earlier handshake that got no further (the kernel's
 		// events_check_enabled), and another source may have become active since the first look
 		res->result = ATTEMPT_REFUSED;
-	} else if (g_atomic_int_get(&st.cancel) || !display_is_off()) {
+	} else if (g_atomic_int_get(&st.cancel) || aod_minute_wait_ms() || !display_is_off()) {
+		// The minute again: the wakeup_count read may have blocked until now
 		res->result = ATTEMPT_CANCELLED;
 	} else {
 		int alarm = arm_wake_alarm();
@@ -627,6 +649,7 @@ static void on_attempt_done(GObject *source, GAsyncResult *result, gpointer data
 static gboolean on_timer(gpointer data)
 {
 	gint64 until, next;
+	unsigned wait;
 	st.timer = 0;
 	if (!st.display_off || st.busy)
 		return G_SOURCE_REMOVE;
@@ -646,6 +669,9 @@ static gboolean on_timer(gpointer data)
 	} else if (sleep_inhibited()) {
 		set_blocker(sleep_inhibitors());
 		schedule(BLOCKED_POLL_MS);
+	} else if ((wait = aod_minute_wait_ms())) {
+		set_blocker(NULL);
+		schedule(wait);
 	} else {
 		set_blocker(NULL);
 		timesync_stop();

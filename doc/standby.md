@@ -168,6 +168,10 @@ With the always-on display, the panel does not go off but dozes: MediaTek's CRTC
   content moves each minute by up to 24 pixels sideways and 20 up or down around that place. With that file, `plinius-suspend` sets an alarm
   timer (`CLOCK_REALTIME_ALARM`) 0.3 s after each full minute: the phone wakes, Phosh draws the new
   time with the CRTC on for a moment, and the phone sleeps again.
+- Around the full minute (2 s before to 1.5 s after it) `plinius-suspend` makes no attempt while the
+  clock is shown. A phone that is awake for another reason draws the new time at that very moment,
+  and the CRTC coming on after the last look at the connector hangs the display driver's suspend.
+  The `wakeup_count` handshake would end such a suspend, but it is left out past a frozen Android.
 - Not during calls: the proximity sensor blanks the screen then.
 
 The always-on display costs about 0.85 % of the battery an hour (about 40 mA) at the same share

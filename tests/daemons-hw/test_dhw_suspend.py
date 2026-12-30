@@ -354,6 +354,8 @@ static int fake_timerfd_settime(int fd, int flags, const struct itimerspec *when
  * handshake (after wakeup_count is written back) */
 static int mem_errno;
 static int on_during_handshake;
+static int minute_during_count;    /* the full minute comes when wakeup_count is written */
+static void set_minute_ms(int ms);
 static int mem_fd = -1, count_fd = -1;
 static gint *cancel_flag;          /* &st.cancel, set once st is declared */
 static int fake_open(const char *path, int flags)
@@ -374,6 +376,8 @@ static ssize_t fake_write(int fd, const void *buf, size_t n)
 	ssize_t r = write(fd, buf, n);
 	if (fd == count_fd && on_during_handshake)
 		g_atomic_int_set(cancel_flag, 1);
+	if (fd == count_fd && minute_during_count)
+		set_minute_ms(10);
 	return r;
 }
 static int fake_close(int fd)
@@ -388,6 +392,16 @@ static int fake_close(int fd)
 	}
 	return close(fd);
 }
+/* The wall clock of the attempts, moved to a place in the minute; it goes on from there */
+static gint64 clock_shift;
+static gint64 fake_real_time(void)
+{
+	return g_get_real_time() + clock_shift;
+}
+static void set_minute_ms(int ms)
+{
+	clock_shift = ms * 1000 - g_get_real_time() % (60 * G_USEC_PER_SEC);
+}
 /* Attempts started in the worker thread */
 static int attempts;
 static void counted_run_in_thread(GTask *task, GTaskThreadFunc fn)
@@ -399,6 +413,7 @@ static void counted_run_in_thread(GTask *task, GTaskThreadFunc fn)
 #define write fake_write
 #define close fake_close
 #define g_task_run_in_thread counted_run_in_thread
+#define g_get_real_time fake_real_time
 /* Fatal as in the daemon, but through exit(): gcov keeps the counters of the run */
 #define g_error(...) (g_printerr(__VA_ARGS__), g_printerr("\n"), exit(99))
 
@@ -410,6 +425,7 @@ static void counted_run_in_thread(GTask *task, GTaskThreadFunc fn)
 #undef write
 #undef close
 #undef g_task_run_in_thread
+#undef g_get_real_time
 
 static char **script;
 
@@ -459,6 +475,10 @@ static void command(const char *a)
 		mem_errno = atoi(a + 10);
 	} else if (g_str_has_prefix(a, "alarm:")) {
 		alarm_mode = atoi(a + 6);
+	} else if (g_str_has_prefix(a, "minute-ms:")) {
+		set_minute_ms(atoi(a + 10));
+	} else if (!strcmp(a, "minute-during-count")) {
+		minute_during_count = 1;
 	} else if (!strcmp(a, "on-during-handshake")) {
 		on_during_handshake = 1;
 	} else if (!strcmp(a, "no-bus")) {
@@ -684,7 +704,7 @@ def test_service_always_on_display_alarm(service):
     d, binary = service
     (d / "run-user/1000/plinius-aod").write_text("")
     before = time.time()
-    r = binary("--off-delay=0", "--awake-delay=1", "--", LOGIND_OK, "alarm:1", "start", "display:off",
+    r = binary("--off-delay=0", "--awake-delay=1", "--", LOGIND_OK, "alarm:1", "minute-ms:30000", "start", "display:off",
                "wait-attempt:1", "alarm?", "state")
     k = r.stdout.splitlines()
     alarm = [line for line in k if line.startswith("alarm clock=")][0]
@@ -703,11 +723,59 @@ def test_service_always_on_display_alarm(service):
 def test_service_alarm_failure_still_suspends(service, mode, message):
     d, binary = service
     (d / "run-user/1000/plinius-aod").write_text("")
-    r = binary("--off-delay=0", "--awake-delay=1", "--", LOGIND_OK, f"alarm:{mode}", "start", "display:off",
+    r = binary("--off-delay=0", "--awake-delay=1", "--", LOGIND_OK, f"alarm:{mode}", "minute-ms:30000", "start", "display:off",
                "wait-attempt:1", "state")
     assert message in r.stderr
     assert state_lines(r.stdout)[-1]["suspends"] == "1"
     assert "alarm closed" in r.stdout if mode == 2 else "alarm closed" not in r.stdout
+
+
+@pytest.mark.parametrize("minute_ms", [58100, 59900, 0, 10, 1000])
+def test_service_no_attempt_while_the_always_on_display_draws_the_minute(service, minute_ms):
+    d, binary = service
+    (d / "run-user/1000/plinius-aod").write_text("")
+    # Awake for another reason just now: Phosh switches the CRTC on at the full minute
+    r = binary("--off-delay=0", "--awake-delay=60", "--", LOGIND_OK, "alarm:1", f"minute-ms:{minute_ms}", "start",
+               "display:off", "run:150", "state")
+    last = state_lines(r.stdout)[-1]
+    assert (last["busy"], last["timer"], last["suspends"], last["retry"]) == ("0", "1", "0", "1000")
+    assert (d / "state").read_text() == ""
+
+
+def test_service_suspends_once_the_minute_is_drawn(service):
+    d, binary = service
+    (d / "run-user/1000/plinius-aod").write_text("")
+    r = binary("--off-delay=0", "--awake-delay=60", "--", LOGIND_OK, "alarm:1", "minute-ms:1200", "start",
+               "display:off", "run:100", "state", "wait-attempt:1", "state")
+    waiting, slept = state_lines(r.stdout)[1:]
+    assert waiting["suspends"] == "0" and slept["suspends"] == "1"
+    assert (d / "state").read_text() == "mem"
+
+
+@pytest.mark.parametrize("aod,minute_ms", [(False, 10), (False, 59000), (True, 1600), (True, 57000)])
+def test_service_suspends_at_once_without_a_minute_to_draw(service, aod, minute_ms):
+    d, binary = service
+    if aod:
+        (d / "run-user/1000/plinius-aod").write_text("")
+    r = binary("--off-delay=0", "--awake-delay=60", "--", LOGIND_OK, "alarm:1", f"minute-ms:{minute_ms}", "start",
+               "display:off", "run:200", "state")
+    assert state_lines(r.stdout)[-1]["suspends"] == "1"
+
+
+@pytest.mark.parametrize("past_android", [False, True])
+def test_attempt_looks_at_the_minute_last(service, past_android):
+    d, binary = service
+    (d / "run-user/1000/plinius-aod").write_text("")
+    if past_android:
+        # Without the handshake nothing in the kernel ends a suspend the display comes on in
+        android(d, 1)
+        wakeup_source(d, "wakeup2", "[timerfd]", 60000)
+    r = binary("--off-delay=0", "--awake-delay=60", "--", LOGIND_OK, "alarm:1", "minute-ms:30000", "minute-during-count",
+               "start", "display:off", "wait-attempt:1", "state")
+    last = state_lines(r.stdout)[-1]
+    # The minute came while the attempt was under way: no "mem", another try afterwards
+    assert (last["busy"], last["timer"], last["suspends"]) == ("0", "1", "0")
+    assert (d / "state").read_text() == ""
 
 
 def test_service_timer_does_nothing_while_busy_or_on(service):
@@ -847,7 +915,7 @@ def test_service_alarm_and_always_on_display_take_the_earlier(service):
     (d / "run-user/1000/plinius-aod").write_text("")
     now = int(time.time())
     (d / "run-user/1000/plinius-alarms").write_text(f"{now + 3600} {now + 3900}\n")
-    r = binary("--off-delay=0", "--awake-delay=1", "--", LOGIND_OK, "alarm:1", "start", "display:off",
+    r = binary("--off-delay=0", "--awake-delay=1", "--", LOGIND_OK, "alarm:1", "minute-ms:30000", "start", "display:off",
                "wait-attempt:1", "alarm?")
     clock, sec, nsec = alarm_value(r.stdout)
     # The next minute comes first
