@@ -2,8 +2,8 @@
 # - cc-plinius-securecall-sim.c: on the page of a SIM card in Mobile Network, "Try Encrypted Calls
 #   Automatically" and "For" (all mobile numbers or contacts only), the SIM's switch of
 #   pocketarch-securecall (GetSim/SetSim with ModemManager's path of the modem);
-# - cc-plinius-securecall.c: on the Privacy page the group "Encrypted Calls": receiving
-#   (ReceiveOff, inverted, with a subtitle that follows Listening), hiding the IP address (HideIp),
+# - cc-plinius-securecall.c: on the Privacy page the row "Encrypted Calls" with a page of its own:
+#   receiving (ReceiveOff, inverted, with a subtitle that follows Listening), hiding the IP address (HideIp),
 #   the phone's own key with a copy button and as a QR code, the known phones with Forget, and
 #   "Add Phone…" (AddKey) for another phone's key, typed or handed over as a scanned link (0131).
 # org.pocketarch.SecureCall1 is a fake on the test's session bus, with the interface taken from
@@ -78,15 +78,33 @@ PRIVACY_GLUE = r'''
 
 static gboolean added;
 static AdwPreferencesPage *page;
+static CcPanel *panel;
+
+/* The options, on the page the row opens */
+static AdwPreferencesPage *
+options_page (void)
+{
+    g_autoptr(GList) subpages = cc_panel_get_subpages (panel);
+    AdwNavigationPage *subpage = subpages->data;
+
+    g_assert_cmpstr (adw_navigation_page_get_tag (subpage), ==, CC_PLINIUS_SECURECALL_TAG);
+    return ADW_PREFERENCES_PAGE (adw_toolbar_view_get_content (ADW_TOOLBAR_VIEW (
+        adw_navigation_page_get_child (subpage))));
+}
 
 void
 gcc_test_setup (GccTest *t)
 {
+    GtkWidget *row = cc_plinius_securecall_row_new (t->panel);
+
+    panel = t->panel;
     page = t->page;
-    added = cc_plinius_securecall_add (t->page);
+    added = row != NULL;
+    if (row != NULL)
+        gcc_test_add (t, row);
     /* A link handed over with the panel, before the service could answer */
     if (gcc_test_param (t, "open") != NULL)
-        cc_plinius_securecall_open_key (page, gcc_test_param (t, "open"));
+        cc_plinius_securecall_open_key (panel, gcc_test_param (t, "open"));
 }
 
 gboolean
@@ -112,14 +130,15 @@ gcc_test_call (GccTest *t, const char *name, JsonArray *args, JsonBuilder *resul
     if (g_str_equal (name, "open_key")) {
         /* A key handed to the Privacy page (gnome-control-center privacy pocketarch-key:...) */
         json_builder_add_boolean_value (result,
-                                        cc_plinius_securecall_open_key (page, json_array_get_string_element (args, 0)));
+                                        cc_plinius_securecall_open_key (panel, json_array_get_string_element (args, 0)));
         return TRUE;
     }
     if (g_str_equal (name, "drop_group")) {
         /* The panel goes away while the service still has to answer */
-        GtkWidget *group = GTK_WIDGET (adw_preferences_page_get_group (page, 0));
+        AdwPreferencesPage *options = options_page ();
+        GtkWidget *group = GTK_WIDGET (adw_preferences_page_get_group (options, 0));
 
-        adw_preferences_page_remove (page, ADW_PREFERENCES_GROUP (group));
+        adw_preferences_page_remove (options, ADW_PREFERENCES_GROUP (group));
         json_builder_add_boolean_value (result, TRUE);
         return TRUE;
     }
@@ -159,13 +178,15 @@ def calls(world, member):
 
 AUTO = {"type": "AdwSwitchRow", "text": "Try Encrypted Calls Automatically"}
 FOR = {"type": "AdwComboRow", "text": "For"}
-GROUP = {"type": "AdwPreferencesGroup", "text": "Encrypted Calls"}
+ROW = {"type": "CcListRow", "text": "Encrypted Calls"}
 RECEIVE = {"type": "AdwSwitchRow", "text": "Receive Encrypted Calls"}
 HIDE = {"type": "AdwSwitchRow", "text": "Hide My IP Address"}
-KEY_ROW = {"type": "AdwActionRow", "text": "My Key"}
+KEY_ROW = {"type": "AdwActionRow", "text": "My Public Key"}
 PEERS = {"type": "AdwExpanderRow", "text": "Known Phones"}
-QR_ROW = {"type": "AdwButtonRow", "text": "Show My Key as QR Code"}
+QR_ROW = {"type": "AdwButtonRow", "text": "Show My Public Key as QR Code"}
 ADD_ROW = {"type": "AdwButtonRow", "text": "Add Phone…"}
+# The row on the Privacy page opens the page with the options
+OPEN = [wait_for(**ROW), click(**ROW), wait_for(**{"type": "AdwSwitchRow", "text": "Receive Encrypted Calls"})]
 ADD_DIALOG = {"type": "AdwDialog", "text": "Add Phone"}
 NUMBER = {"type": "AdwEntryRow", "text": "Phone Number"}
 KEY_ENTRY = {"type": "AdwEntryRow", "text": "Key"}
@@ -285,12 +306,12 @@ def test_sim_page_gone_before_the_answer(sim_program, gcc_world):
 
 def test_group_shows_the_settings_and_the_key(privacy_program, gcc_world):
     securecall(gcc_world, hide_ip=True, listening=True)
-    r = gcc_world.run(privacy_program, [call("added"), wait_for(**GROUP), settle(300), dump("s")])
+    r = gcc_world.run(privacy_program, [call("added"), *OPEN, settle(300), dump("s")])
     assert r.value("added") is True
     s = r.dump("s")
-    group = s.one(**GROUP)
-    assert group["subtitle"] == ("Calls between PocketArch phones, encrypted end to end. "
-                                 "Each SIM card's switch is in Mobile Network.")
+    assert s.has(type="AdwPreferencesGroup",
+                 subtitle="Calls between PocketArch phones, encrypted end to end. "
+                          "Each SIM card's switch is in Mobile Network.")
     receive = s.one(**RECEIVE)
     assert receive["active"] is True
     assert receive["subtitle"] == "Ready for offers from other PocketArch phones"
@@ -311,7 +332,7 @@ def test_group_shows_the_settings_and_the_key(privacy_program, gcc_world):
 ])
 def test_receive_says_whether_offers_are_taken(privacy_program, gcc_world, receive_off, listening, text):
     securecall(gcc_world, receive_off=receive_off, listening=listening)
-    r = gcc_world.run(privacy_program, [wait_for(**GROUP), settle(200), dump("s")])
+    r = gcc_world.run(privacy_program, [*OPEN, settle(200), dump("s")])
     receive = r.dump("s").one(**RECEIVE)
     assert receive["active"] is (not receive_off)
     assert receive["subtitle"] == text
@@ -319,7 +340,7 @@ def test_receive_says_whether_offers_are_taken(privacy_program, gcc_world, recei
 
 def test_receive_off_and_on_again(privacy_program, gcc_world):
     securecall(gcc_world, listening=True)
-    r = gcc_world.run(privacy_program, [wait_for(**GROUP), set_active(False, **RECEIVE), settle(300), dump("off"),
+    r = gcc_world.run(privacy_program, [*OPEN, set_active(False, **RECEIVE), settle(300), dump("off"),
                                         set_active(True, **RECEIVE), settle(300), dump("on")])
     assert calls(gcc_world, "Set") == [[IFACE, "ReceiveOff", True], [IFACE, "ReceiveOff", False]]
     assert r.dump("off").one(**RECEIVE)["subtitle"] == "Offers from other phones are ignored"
@@ -331,14 +352,14 @@ def test_receive_off_and_on_again(privacy_program, gcc_world):
 
 def test_hide_ip(privacy_program, gcc_world):
     securecall(gcc_world)
-    r = gcc_world.run(privacy_program, [wait_for(**GROUP), set_active(True, **HIDE), settle(300), dump("s")])
+    r = gcc_world.run(privacy_program, [*OPEN, set_active(True, **HIDE), settle(300), dump("s")])
     assert calls(gcc_world, "Set") == [[IFACE, "HideIp", True]]
     assert r.dump("s").one(**HIDE)["active"] is True
 
 
 def test_refused_change_reads_the_service_again(privacy_program, gcc_world):
     securecall(gcc_world, set_errors={"HideIp": ("org.freedesktop.DBus.Error.AccessDenied", "no")})
-    r = gcc_world.run(privacy_program, [wait_for(**GROUP), set_active(True, **HIDE), settle(500), dump("s")])
+    r = gcc_world.run(privacy_program, [*OPEN, set_active(True, **HIDE), settle(500), dump("s")])
     hide = r.dump("s").one(**HIDE)
     assert hide["active"] is False
     assert hide.get("sensitive", True) is True
@@ -349,7 +370,7 @@ def test_follows_the_service(privacy_program, gcc_world):
     """A SIM's switch turned on elsewhere opens the port: the subtitle follows Listening."""
     securecall(gcc_world)
     control = gcc_world.control("session")
-    r = gcc_world.run(privacy_program, [wait_for(**GROUP), settle(200),
+    r = gcc_world.run(privacy_program, [*OPEN, settle(200),
                                         control.set_property(PATH, IFACE, "Listening", "true"),
                                         control.set_property(PATH, IFACE, "HideIp", "true"),
                                         wait_for(subtitle="Ready for offers from other PocketArch phones", **RECEIVE),
@@ -361,14 +382,14 @@ def test_follows_the_service(privacy_program, gcc_world):
 
 def test_copy_puts_the_key_on_the_clipboard(privacy_program, gcc_world):
     securecall(gcc_world)
-    r = gcc_world.run(privacy_program, [wait_for(**KEY_ROW), click(type="GtkButton", tooltip="Copy"),
+    r = gcc_world.run(privacy_program, [*OPEN, wait_for(**KEY_ROW), click(type="GtkButton", tooltip="Copy"),
                                         call("clipboard")])
     assert r.value("clipboard") == KEY
 
 
 def test_no_key_no_row(privacy_program, gcc_world):
     securecall(gcc_world, key="")
-    r = gcc_world.run(privacy_program, [wait_for(**GROUP), settle(200), dump("s")])
+    r = gcc_world.run(privacy_program, [*OPEN, settle(200), dump("s")])
     assert not r.dump("s").has(**KEY_ROW)
     assert not r.dump("s").has(**QR_ROW)
     assert r.dump("s").has(**ADD_ROW), "adding another phone needs no key of its own"
@@ -376,9 +397,9 @@ def test_no_key_no_row(privacy_program, gcc_world):
 
 def test_the_key_as_a_qr_code(privacy_program, gcc_world):
     securecall(gcc_world)
-    r = gcc_world.run(privacy_program, [wait_for(**QR_ROW), click(**QR_ROW),
+    r = gcc_world.run(privacy_program, [*OPEN, wait_for(**QR_ROW), click(**QR_ROW),
                                         wait_for(type="GnomeQrWidget"), dump("s")])
-    dialog = r.dump("s").within(type="AdwDialog", text="My Key")
+    dialog = r.dump("s").within(type="AdwDialog", text="My Public Key")
     # The stand-in of the QR code widget (waited for above) shows the text the code holds
     assert KEY in dialog.texts()
     assert any(t.startswith("Scan this code with the other phone: in its Settings under Privacy & Security, "
@@ -387,7 +408,7 @@ def test_the_key_as_a_qr_code(privacy_program, gcc_world):
 
 
 def add_steps(number=None, key=None, scanned=False):
-    steps = [wait_for(**ADD_ROW), click(**ADD_ROW), wait_for(**ADD_DIALOG)]
+    steps = [*OPEN, wait_for(**ADD_ROW), click(**ADD_ROW), wait_for(**ADD_DIALOG)]
     if number is not None:
         steps.append(set_text(number, **NUMBER))
     if key is not None:
@@ -504,7 +525,7 @@ def test_a_scanned_key_goes_into_the_dialog_that_is_open(privacy_program, gcc_wo
 
 def test_other_texts_are_not_keys(privacy_program, gcc_world):
     securecall(gcc_world)
-    r = gcc_world.run(privacy_program, [wait_for(**GROUP), call("open_key", "location", label="subpage"),
+    r = gcc_world.run(privacy_program, [*OPEN, call("open_key", "location", label="subpage"),
                                         call("open_key", "pocketarch-keys", label="almost"), settle(200),
                                         call("drop_group"), call("open_key", OTHER_KEY, label="gone"), dump("s")])
     assert r.value("subpage") is False
@@ -516,7 +537,7 @@ def test_other_texts_are_not_keys(privacy_program, gcc_world):
 def test_known_phones_with_their_state(privacy_program, gcc_world):
     securecall(gcc_world, peers=[("+4915550001", "verified"), ("+4915550002", "unverified"),
                                  ("+4915550003", "changed"), ("+4915550004", "untrusted")])
-    r = gcc_world.run(privacy_program, [wait_for(**PEERS), click(**PEERS), settle(400), dump("s")])
+    r = gcc_world.run(privacy_program, [*OPEN, wait_for(**PEERS), click(**PEERS), settle(400), dump("s")])
     s = r.dump("s")
     assert s.one(**PEERS)["subtitle"] == "4 phones"
     shown = {n["text"]: n["subtitle"] for n in s.find(type="AdwActionRow") if n["text"].startswith("+49")}
@@ -527,7 +548,7 @@ def test_known_phones_with_their_state(privacy_program, gcc_world):
 def test_forget_a_phone(privacy_program, gcc_world):
     securecall(gcc_world, peers=[("+4915550001", "verified")],
                replies={"GetPeers": ["([{'number': <'+4915550001'>, 'trust': <'verified'>}],)", "(@aa{sv} [],)"]})
-    r = gcc_world.run(privacy_program, [wait_for(**PEERS), click(**PEERS), settle(300),
+    r = gcc_world.run(privacy_program, [*OPEN, wait_for(**PEERS), click(**PEERS), settle(300),
                                         click(type="GtkButton", tooltip="Forget"), wait_for(gone=True, **PEERS),
                                         dump("s")])
     assert not r.dump("s").has(**PEERS)
@@ -538,7 +559,7 @@ def test_forget_a_phone(privacy_program, gcc_world):
 def test_one_phone_and_odd_entries(privacy_program, gcc_world):
     securecall(gcc_world, replies={"GetPeers": "([{'number': <'+4915550001'>}, {'trust': <'verified'>}, "
                                                "{'number': <''>}],)"})
-    r = gcc_world.run(privacy_program, [wait_for(**PEERS), click(**PEERS), settle(300), dump("s")])
+    r = gcc_world.run(privacy_program, [*OPEN, wait_for(**PEERS), click(**PEERS), settle(300), dump("s")])
     s = r.dump("s")
     assert s.one(**PEERS)["subtitle"] == "1 phone"
     assert [n["subtitle"] for n in s.find(type="AdwActionRow") if n["text"].startswith("+49")] == ["Key not verified"]
@@ -547,7 +568,7 @@ def test_one_phone_and_odd_entries(privacy_program, gcc_world):
 def test_forget_refused_is_logged(privacy_program, gcc_world):
     securecall(gcc_world, peers=[("+4915550001", "verified")],
                replies={"Forget": {"error": "org.freedesktop.DBus.Error.Failed", "message": "busy"}})
-    r = gcc_world.run(privacy_program, [wait_for(**PEERS), click(**PEERS), settle(300),
+    r = gcc_world.run(privacy_program, [*OPEN, wait_for(**PEERS), click(**PEERS), settle(300),
                                         click(type="GtkButton", tooltip="Forget"), settle(400), dump("s")])
     assert r.dump("s").has(**PEERS)
     assert [m["message"] for m in r.warnings()] == ["Cannot forget the phone: busy"]
@@ -555,7 +576,7 @@ def test_forget_refused_is_logged(privacy_program, gcc_world):
 
 def test_peers_not_listed_is_logged(privacy_program, gcc_world):
     securecall(gcc_world, replies={"GetPeers": {"error": "org.freedesktop.DBus.Error.Failed", "message": "db"}})
-    r = gcc_world.run(privacy_program, [wait_for(**GROUP), settle(400), dump("s")])
+    r = gcc_world.run(privacy_program, [*OPEN, settle(400), dump("s")])
     assert not r.dump("s").has(**PEERS)
     assert [m["message"] for m in r.warnings()] == ["Cannot list the known phones: db"]
 
@@ -564,7 +585,7 @@ def test_without_the_service_nothing_shows(privacy_program, gcc_world):
     securecall(gcc_world, own=False)
     r = gcc_world.run(privacy_program, [call("added"), settle(500), dump("s")])
     assert r.value("added") is True
-    assert not r.dump("s").has(**GROUP)
+    assert not r.dump("s").has(**ROW)
     assert not r.warnings()
 
 
@@ -577,7 +598,7 @@ def test_without_a_session_bus(privacy_program, gcc_world):
 def test_panel_gone_before_the_answer(privacy_program, gcc_world):
     securecall(gcc_world)
     r = gcc_world.run(privacy_program, [call("drop_group"), settle(500), dump("s")])
-    assert not r.dump("s").has(**GROUP)
+    assert not r.dump("s").has(**RECEIVE)
     assert not r.warnings()
 
 
@@ -585,7 +606,7 @@ def test_odd_signal_is_ignored(privacy_program, gcc_world):
     securecall(gcc_world)
     control = gcc_world.control("session")
     r = gcc_world.run(privacy_program, [
-        wait_for(**GROUP), settle(200),
+        *OPEN, settle(200),
         control.emit_raw(PATH, "org.freedesktop.DBus.Properties", "PropertiesChanged", "('x',)"),
         control.emit_raw(PATH, "org.freedesktop.DBus.Properties", "PropertiesChanged",
                          "('org.other', {'HideIp': <true>}, @as [])"),
@@ -630,15 +651,28 @@ typedef struct { CcPanel parent; gpointer privacy_page; } CcPrivacyPanel;
 typedef struct { CcPanelClass parent; } CcPrivacyPanelClass;
 static GType cc_privacy_panel_get_type (void);
 #define CC_PRIVACY_PANEL(o) ((CcPrivacyPanel *) (o))
+#define CC_PANEL(o) ((CcPanel *) (o))
+#define CC_PLINIUS_SECURECALL_TAG "encrypted-calls"
 static gpointer cc_privacy_panel_parent_class;
 
 static gboolean
-cc_plinius_securecall_open_key (gpointer page, const char *text)
+cc_plinius_securecall_open_key (CcPanel *panel, const char *text)
 {
     gboolean key = g_str_has_prefix (text, "pocketarch-key:");
 
     printf ("open_key %s %s\n", text, key ? "taken" : "not a key");
     return key;
+}
+
+/* Our own way into CcPanel's parameters */
+static void
+cc_panel_set_parameters (CcPanel *panel, GVariant *parameters)
+{
+    g_auto(GValue) value = G_VALUE_INIT;
+
+    g_value_init (&value, G_TYPE_VARIANT);
+    g_value_set_variant (&value, parameters);
+    panel_set (G_OBJECT (panel), 0, &value, NULL);
 }
 
 @ENUM@
@@ -713,8 +747,9 @@ def parameters(program, *args):
 
 
 def test_a_scanned_key_s_link_opens_add_phone(parameters_program):
-    """gnome-control-center privacy pocketarch-key:...: the key goes to the group, not to CcPanel"""
-    assert parameters(parameters_program, OTHER_KEY) == [f"open_key {OTHER_KEY} taken"]
+    """gnome-control-center privacy pocketarch-key:...: the key goes to the page of encrypted calls,
+    which opens"""
+    assert parameters(parameters_program, OTHER_KEY) == [f"open_key {OTHER_KEY} taken", "subpage encrypted-calls"]
 
 
 def test_other_parameters_of_the_privacy_panel_name_a_subpage_as_before(parameters_program):

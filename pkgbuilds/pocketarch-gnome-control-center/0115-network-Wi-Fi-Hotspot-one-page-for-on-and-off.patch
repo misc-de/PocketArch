@@ -12,10 +12,11 @@ while the hotspot runs. It always opens the hotspot's page:
 - Off: name and password as before, "Turn On" below. The page stays
   after "Turn On" and shows the hotspot once it runs; if it does not
   start, the form can be used again.
-- On: the QR code, "Wi-Fi Hotspot Active", name, security type and
-  password, and "Turn Off Hotspot…" with GNOME's question. Once the
-  hotspot is off the page shows the form again, filled from the saved
-  hotspot connection, so turning it on again changes that connection.
+- On: "Wi-Fi Hotspot Active", name, security type and password, the QR
+  code centred below them, and "Turn Off Hotspot…" with GNOME's
+  question. Once the hotspot is off the page shows the form again,
+  filled from the saved hotspot connection, so turning it on again
+  changes that connection.
 
 The page follows the hotspot while it is open, also one turned on or
 off elsewhere (Phosh's tile). The Wi-Fi page itself no longer shows
@@ -23,14 +24,14 @@ the hotspot: no QR code above the networks, and the networks stay
 listed instead of the hotspot's details. "gnome-control-center wifi
 hotspot" opens the page also while the hotspot runs.
 ---
- panels/network/cc-wifi-hotspot-dialog.blp | 112 ++++++++++++++++++-
+ panels/network/cc-wifi-hotspot-dialog.blp | 117 ++++++++++++++++++-
  panels/network/cc-wifi-hotspot-dialog.c   | 129 +++++++++++++++++++++-
  panels/network/cc-wifi-hotspot-dialog.h   |   4 +
  panels/network/cc-wifi-panel.blp          |  68 +-----------
  panels/network/cc-wifi-panel.c            | 121 --------------------
  panels/network/net-device-wifi.c          |  96 ++++++++++------
  panels/network/network-wifi.blp           |  39 +------
- 7 files changed, 301 insertions(+), 268 deletions(-)
+ 7 files changed, 306 insertions(+), 268 deletions(-)
 
 diff --git a/panels/network/cc-wifi-hotspot-dialog.blp b/panels/network/cc-wifi-hotspot-dialog.blp
 index 83f9716e2..864ec09bb 100644
@@ -48,12 +49,12 @@ index 83f9716e2..864ec09bb 100644
    /* Plinius: a page of the window in the list style of the other pages: back (the arrow and the
     * back swipe) cancels, name and password are rows, the confirming button sits below the form,
 -   * where the thumb is */
-+   * where the thumb is. While the hotspot runs the page shows it instead of the form: the QR code,
-+   * name, security and password, and the button that turns it off. */
++   * where the thumb is. While the hotspot runs the page shows it instead of the form: name,
++   * security and password, the QR code below them, and the button that turns it off. */
    child: Adw.ToolbarView toolbar_view {
      [top]
      Adw.HeaderBar {
-@@ -15,7 +16,93 @@ template $CcWifiHotspotDialog: Adw.Dialog {
+@@ -15,7 +16,98 @@ template $CcWifiHotspotDialog: Adw.Dialog {
      }
  
      content: Adw.PreferencesPage {
@@ -66,21 +67,8 @@ index 83f9716e2..864ec09bb 100644
 +          orientation: vertical;
 +          margin-top: 12;
 +
-+          GnomeQRGtk.Widget wifi_qr {
-+            halign: center;
-+            width-request: 180;
-+            height-request: 180;
-+            margin-bottom: 24;
-+
-+            styles [
-+              "card",
-+              "qr-image",
-+            ]
-+          }
-+
 +          Label {
 +            label: _("Wi-Fi Hotspot Active");
-+            margin-bottom: 12;
 +            justify: center;
 +            wrap: true;
 +            wrap-mode: word_char;
@@ -88,13 +76,6 @@ index 83f9716e2..864ec09bb 100644
 +            styles [
 +              "title-2",
 +            ]
-+          }
-+
-+          Label {
-+            label: _("Scan with another device to connect to the hotspot.\nTurn off the hotspot to use Wi-Fi with this device.");
-+            justify: center;
-+            wrap: true;
-+            wrap-mode: word_char;
 +          }
 +        }
 +      }
@@ -125,6 +106,31 @@ index 83f9716e2..864ec09bb 100644
 +            "property",
 +          ]
 +        }
++
++        /* Not a row: the group puts it below its list */
++        Box {
++          orientation: vertical;
++          margin-top: 24;
++
++          GnomeQRGtk.Widget wifi_qr {
++            halign: center;
++            width-request: 180;
++            height-request: 180;
++            margin-bottom: 24;
++
++            styles [
++              "card",
++              "qr-image",
++            ]
++          }
++
++          Label {
++            label: _("Scan with another device to connect to the hotspot.\nTurn off the hotspot to use Wi-Fi with this device.");
++            justify: center;
++            wrap: true;
++            wrap-mode: word_char;
++          }
++        }
 +      }
 +
 +      Adw.PreferencesGroup turn_off_group {
@@ -148,7 +154,7 @@ index 83f9716e2..864ec09bb 100644
          description: _("Wi-Fi hotspot allows others to share your internet connection, by creating a Wi-Fi network that they can connect to. To do this, you must have an internet connection through a source other than Wi-Fi.");
  
          /* set while connected to a Wi-Fi network: that connection ends */
-@@ -31,7 +118,7 @@ template $CcWifiHotspotDialog: Adw.Dialog {
+@@ -31,7 +123,7 @@ template $CcWifiHotspotDialog: Adw.Dialog {
          }
        }
  
@@ -157,7 +163,7 @@ index 83f9716e2..864ec09bb 100644
          Adw.EntryRow name_entry {
            title: _("Network Name");
            changed => $hotspot_entry_changed_cb(template);
-@@ -89,7 +176,7 @@ template $CcWifiHotspotDialog: Adw.Dialog {
+@@ -89,7 +181,7 @@ template $CcWifiHotspotDialog: Adw.Dialog {
          }
        }
  
@@ -166,7 +172,7 @@ index 83f9716e2..864ec09bb 100644
          Button ok_button {
            halign: center;
            use-underline: true;
-@@ -106,3 +193,16 @@ template $CcWifiHotspotDialog: Adw.Dialog {
+@@ -106,3 +198,16 @@ template $CcWifiHotspotDialog: Adw.Dialog {
      };
    };
  }

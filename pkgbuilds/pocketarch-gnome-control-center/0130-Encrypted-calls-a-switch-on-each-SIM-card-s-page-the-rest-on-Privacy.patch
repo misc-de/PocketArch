@@ -9,19 +9,19 @@ phones into one encrypted end to end. On the page of a SIM card in
 Mobile Network, below Data Usage, "Try Encrypted Calls Automatically"
 and "For" (all mobile numbers or contacts only) are that SIM's switch of
 the service (GetSim/SetSim with ModemManager's path of the modem). On the
-Privacy page, after Automatic Connections, a group "Encrypted Calls"
-holds what is the same for all SIM cards: receiving, hiding the IP
-address, the phone's own key and the known phones.
+Privacy page, "Encrypted Calls" is the first row of System, above
+Location. Its page holds what is the same for all SIM cards: receiving,
+hiding the IP address, the phone's own key and the known phones.
 
 The rows are files of their own, cc-plinius-securecall-sim.c and
 cc-plinius-securecall.c, which prepare() copies next to the panels; this
 only hooks them in. Without the service nothing shows.
 ---
- panels/privacy/cc-privacy-panel.c | 5 +++++
+ panels/privacy/cc-privacy-panel.c | 8 ++++++++
  panels/privacy/meson.build        | 1 +
  panels/wwan/cc-wwan-device-page.c | 4 ++++
  panels/wwan/meson.build           | 1 +
- 4 files changed, 11 insertions(+)
+ 4 files changed, 14 insertions(+)
 
 diff --git a/panels/privacy/cc-privacy-panel.c b/panels/privacy/cc-privacy-panel.c
 index 002a1e0..62138c8 100644
@@ -35,13 +35,16 @@ index 002a1e0..62138c8 100644
  #include "cc-plinius-widevine.h"
  #include "cc-privacy-resources.h"
  #include "diagnostics/cc-diagnostics-page.h"
-@@ -138,6 +139,10 @@ cc_privacy_panel_init (CcPrivacyPanel *self)
+@@ -138,6 +139,13 @@ cc_privacy_panel_init (CcPrivacyPanel *self)
       * without plinius-software and the device package) */
      cc_plinius_connections_add (self->privacy_page);
  
-+    /* PocketArch: encrypted calls between PocketArch phones, what holds for all SIM cards, after
-+     * Automatic Connections (cc-plinius-securecall.c, nothing without pocketarch-securecall) */
-+    cc_plinius_securecall_add (self->privacy_page);
++    /* PocketArch: encrypted calls between PocketArch phones, the first row of System, above Location;
++     * its page has what holds for all SIM cards (cc-plinius-securecall.c, nothing without
++     * pocketarch-securecall) */
++    GtkWidget *encrypted_row = cc_plinius_securecall_row_new (CC_PANEL (self));
++    if (encrypted_row != NULL)
++        gtk_list_box_insert (GTK_LIST_BOX (gtk_widget_get_parent (GTK_WIDGET (self->location_row))), encrypted_row, 0);
 +
      /* Plinius: which Bluetooth devices may read the contacts, the same row and page as on the
       * Bluetooth panel, below Cameras (cc-plinius-bt-contacts.c, nothing without bluez-obex-plinius) */

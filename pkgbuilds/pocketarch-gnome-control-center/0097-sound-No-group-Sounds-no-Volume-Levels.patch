@@ -1,37 +1,22 @@
-From e16267736d643cbba4c4fa0c09387b01559ceecd Mon Sep 17 00:00:00 2001
+From b0aed58c4702971d7ea242aad8c1aafc5b651ac9 Mon Sep 17 00:00:00 2001
 From: misc-de <misc-de@users.noreply.github.com>
-Date: Wed, 18 Nov 2026 07:49:40 +0100
-Subject: [PATCH] sound: Volume Levels at the end of Output, no group Sounds
+Date: Tue, 29 Dec 2026 20:23:33 +0100
+Subject: [PATCH] sound: No group Sounds, no Volume Levels
 
 The group "Sounds" had two rows: Volume Levels and Alert Sound. Phoc did
 not play the alert sound at all, so it moves to Sounds and Vibration as a
 kind of its own, played by feedbackd like the others. Volume Levels, the
-volume of each app playing, becomes the last row of Output.
+volume of each app playing, is left out.
 ---
- panels/sound/cc-sound-panel.blp | 23 ++++++++---------------
- panels/sound/cc-sound-panel.c   | 25 -------------------------
- 2 files changed, 8 insertions(+), 40 deletions(-)
+ panels/sound/cc-sound-panel.blp | 15 -------------
+ panels/sound/cc-sound-panel.c   | 37 ---------------------------------
+ 2 files changed, 52 deletions(-)
 
 diff --git a/panels/sound/cc-sound-panel.blp b/panels/sound/cc-sound-panel.blp
-index 8b133ad..c6bc88f 100644
+index 8b133ad..ea90ffa 100644
 --- a/panels/sound/cc-sound-panel.blp
 +++ b/panels/sound/cc-sound-panel.blp
-@@ -126,6 +126,14 @@ template $CcSoundPanel: $CcPanel {
-             }
-           }
-         }
-+
-+        // Plinius: the volume of each app at the end of Output, no group "Sounds"; the alert
-+        // sound is a kind of its own in Sounds and Vibration (feedbackd plays it)
-+        $CcListRow {
-+          title: _("Vo_lume Levels");
-+          show-arrow: true;
-+          activated => $volume_levels_activated_cb(template);
-+        }
-       }
- 
-       Adw.PreferencesGroup output_no_devices_group {
-@@ -191,21 +199,6 @@ template $CcSoundPanel: $CcPanel {
+@@ -191,21 +191,6 @@ template $CcSoundPanel: $CcPanel {
          }
        }
  
@@ -54,7 +39,7 @@ index 8b133ad..c6bc88f 100644
    };
  }
 diff --git a/panels/sound/cc-sound-panel.c b/panels/sound/cc-sound-panel.c
-index 322d42a..01daa3a 100644
+index 322d42a..d7eae24 100644
 --- a/panels/sound/cc-sound-panel.c
 +++ b/panels/sound/cc-sound-panel.c
 @@ -25,7 +25,6 @@
@@ -65,7 +50,15 @@ index 322d42a..01daa3a 100644
  #include "cc-balance-slider.h"
  #include "cc-device-combo-row.h"
  #include "cc-fade-slider.h"
-@@ -58,7 +57,6 @@ struct _CcSoundPanel {
+@@ -36,7 +35,6 @@
+ #include "cc-sound-panel.h"
+ #include "cc-sound-resources.h"
+ #include "cc-subwoofer-slider.h"
+-#include "cc-volume-levels-page.h"
+ #include "cc-volume-slider.h"
+ 
+ struct _CcSoundPanel {
+@@ -58,7 +56,6 @@ struct _CcSoundPanel {
      CcProfileComboRow *input_profile_combo_row;
      CcVolumeSlider *input_volume_slider;
      AdwPreferencesGroup *input_no_devices_group;
@@ -73,7 +66,7 @@ index 322d42a..01daa3a 100644
  
      GvcMixerControl *mixer_control;
      GSettings *sound_settings;
-@@ -73,13 +71,6 @@ enum {
+@@ -73,13 +70,6 @@ enum {
  
  #define KEY_SOUNDS_SCHEMA "org.gnome.desktop.sound"
  
@@ -87,10 +80,20 @@ index 322d42a..01daa3a 100644
  static void
  allow_amplified_changed_cb (CcSoundPanel *self)
  {
-@@ -184,18 +175,6 @@ volume_levels_activated_cb (CcSoundPanel *self)
-     cc_panel_push_subpage (CC_PANEL (self), ADW_NAVIGATION_PAGE (volume_levels));
+@@ -174,28 +164,6 @@ test_output_configuration_button_clicked_cb (CcSoundPanel *self)
+     adw_dialog_present (ADW_DIALOG (window), GTK_WIDGET (self));
  }
  
+-static void
+-volume_levels_activated_cb (CcSoundPanel *self)
+-{
+-    CcVolumeLevelsPage *volume_levels;
+-
+-    volume_levels = cc_volume_levels_page_new (self->mixer_control);
+-
+-    cc_panel_push_subpage (CC_PANEL (self), ADW_NAVIGATION_PAGE (volume_levels));
+-}
+-
 -static void
 -alert_sound_activated_cb (CcSoundPanel *self)
 -{
@@ -106,19 +109,19 @@ index 322d42a..01daa3a 100644
  static const char *
  cc_sound_panel_get_help_uri (CcPanel *panel)
  {
-@@ -242,11 +221,9 @@ cc_sound_panel_class_init (CcSoundPanelClass *klass)
+@@ -242,11 +210,8 @@ cc_sound_panel_class_init (CcSoundPanelClass *klass)
      gtk_widget_class_bind_template_child (widget_class, CcSoundPanel, input_profile_combo_row);
      gtk_widget_class_bind_template_child (widget_class, CcSoundPanel, input_volume_slider);
      gtk_widget_class_bind_template_child (widget_class, CcSoundPanel, input_no_devices_group);
 -    gtk_widget_class_bind_template_child (widget_class, CcSoundPanel, alert_sound_row);
  
      gtk_widget_class_bind_template_callback (widget_class, test_output_configuration_button_clicked_cb);
-     gtk_widget_class_bind_template_callback (widget_class, volume_levels_activated_cb);
+-    gtk_widget_class_bind_template_callback (widget_class, volume_levels_activated_cb);
 -    gtk_widget_class_bind_template_callback (widget_class, alert_sound_activated_cb);
  
      g_type_ensure (CC_TYPE_BALANCE_SLIDER);
      g_type_ensure (CC_TYPE_DEVICE_COMBO_ROW);
-@@ -284,6 +261,4 @@ cc_sound_panel_init (CcSoundPanel *self)
+@@ -284,6 +249,4 @@ cc_sound_panel_init (CcSoundPanel *self)
                               G_CONNECT_SWAPPED);
  
      gvc_mixer_control_open (self->mixer_control);
@@ -126,5 +129,5 @@ index 322d42a..01daa3a 100644
 -    update_alert_sound_label (self);
  }
 -- 
-2.56.0
+2.56.1
 

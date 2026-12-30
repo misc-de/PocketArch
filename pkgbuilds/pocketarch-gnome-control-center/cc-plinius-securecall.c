@@ -1,8 +1,9 @@
 /*
  * cc-plinius-securecall.c
  *
- * PocketArch: "Encrypted Calls" on the Privacy page, what holds for all SIM cards of
- * pocketarch-securecall (calls between two PocketArch phones, encrypted end to end over Jami).
+ * PocketArch: "Encrypted Calls", a row on the Privacy page with a page of its own: what holds for
+ * all SIM cards of pocketarch-securecall (calls between two PocketArch phones, encrypted end to
+ * end over Jami).
  * Each SIM's own switch is on its page in Mobile Network (cc-plinius-securecall-sim.c).
  *
  * - "Receive Encrypted Calls": the service's ReceiveOff, inverted. On (the default), the phone
@@ -11,15 +12,15 @@
  *   (its property Listening).
  * - "Hide My IP Address": HideIp. The phone looks for others through Jami's DHT proxy; libjami
  *   cannot keep a call on the relay, so the subtitle does not promise more than that.
- * - "My Key": MyKey, the phone's account and device as text to hand on, with a copy button, and
- *   "Show My Key as QR Code" for the other phone to scan.
+ * - "My Public Key": MyKey, the phone's account and device as text to hand on, with a copy button,
+ *   and "Show My Public Key as QR Code" for the other phone to scan.
  * - "Known Phones": GetPeers, one row per number with the state of its key, and Forget.
  * - "Add Phone…": AddKey, a number with the other phone's key, typed, pasted or scanned (the
  *   camera app opens a pocketarch-key: link with Settings, cc_plinius_securecall_open_key()). Only
  *   a key scanned from the other phone's own screen counts as verified, and only if the person
  *   says so.
  *
- * The group stays hidden without the service (no answer, or the bus cannot start it).
+ * The row stays hidden without the service (no answer, or the bus cannot start it).
  * Our own strings use the gettext domain plinius-control-center (not GNOME's po/).
  *
  * SPDX-License-Identifier: MIT
@@ -28,7 +29,9 @@
 #undef G_LOG_DOMAIN
 #define G_LOG_DOMAIN "cc-plinius-securecall"
 
+#include "cc-list-row.h"
 #include "cc-plinius-securecall.h"
+#include "cc-plinius-widgets.h"
 
 #include <gio/gdesktopappinfo.h>
 #include <gnome-qr-gtk/gnome-qr-widget.h>
@@ -382,7 +385,7 @@ qr_activated_cb (AdwButtonRow *row, AdwPreferencesGroup *group)
         return;
 
     dialog = adw_dialog_new ();
-    adw_dialog_set_title (dialog, P_("My Key"));
+    adw_dialog_set_title (dialog, P_("My Public Key"));
     adw_dialog_set_content_width (dialog, 360);
     view = adw_toolbar_view_new ();
     adw_toolbar_view_add_top_bar (ADW_TOOLBAR_VIEW (view), adw_header_bar_new ());
@@ -394,7 +397,7 @@ qr_activated_cb (AdwButtonRow *row, AdwPreferencesGroup *group)
     gtk_widget_set_margin_end (box, 24);
     qr = gnome_qr_widget_new (self->key);
     gnome_qr_widget_set_size (GNOME_QR_WIDGET (qr), 240);
-    gnome_qr_widget_set_alternative_text (GNOME_QR_WIDGET (qr), P_("QR code of my key"));
+    gnome_qr_widget_set_alternative_text (GNOME_QR_WIDGET (qr), P_("QR code of my public key"));
     gtk_widget_set_halign (qr, GTK_ALIGN_CENTER);
     gtk_widget_add_css_class (qr, "card");
     gtk_box_append (GTK_BOX (box), qr);
@@ -547,7 +550,7 @@ add_dialog_present (SecureCalls *self, const char *key)
     group = adw_preferences_group_new ();
     /* The description is markup */
     description = g_markup_escape_text (P_("The other phone shows its key as a QR code: in its Settings under "
-                                           "Privacy & Security, Encrypted Calls, Show My Key as QR Code. "
+                                           "Privacy & Security, Encrypted Calls, Show My Public Key as QR Code. "
                                            "Encrypted calls with this number then take only that key."), -1);
     adw_preferences_group_set_description (ADW_PREFERENCES_GROUP (group), description);
     self->number_entry = ADW_ENTRY_ROW (adw_entry_row_new ());
@@ -600,19 +603,20 @@ add_activated_cb (AdwButtonRow *row, AdwPreferencesGroup *group)
     add_dialog_present (secure_calls_of (group), NULL);
 }
 
-/* A key handed to the Privacy page (the link of a scanned code, gnome-control-center privacy
- * pocketarch-key:...): "Add Phone" with it, once the service answered. FALSE for other texts. */
+/* A key handed to PANEL, the Privacy panel (the link of a scanned code, gnome-control-center
+ * privacy pocketarch-key:...): "Add Phone" with it, once the service answered. The panel shows the
+ * page. FALSE for other texts. */
 gboolean
-cc_plinius_securecall_open_key (AdwPreferencesPage *page, const char *text)
+cc_plinius_securecall_open_key (CcPanel *panel, const char *text)
 {
     g_autoptr(AdwPreferencesGroup) group = NULL;
     g_autofree char *key = key_of (text);
     GWeakRef *ref;
     SecureCalls *self;
 
-    g_return_val_if_fail (ADW_IS_PREFERENCES_PAGE (page), FALSE);
+    g_return_val_if_fail (CC_IS_PANEL (panel), FALSE);
 
-    ref = g_object_get_data (G_OBJECT (page), "plinius-securecall-group");
+    ref = g_object_get_data (G_OBJECT (panel), "plinius-securecall-group");
     group = ref ? g_weak_ref_get (ref) : NULL;
     if (key == NULL || group == NULL)
         return FALSE;
@@ -669,23 +673,23 @@ weak_ref_free (gpointer data)
     g_free (data);
 }
 
-/* Adds the group "Encrypted Calls" to PAGE (the Privacy page); it shows once the service
- * answers. FALSE without a session bus. */
-gboolean
-cc_plinius_securecall_add (AdwPreferencesPage *page)
+/* The row "Encrypted Calls" for PANEL (Privacy), which opens the page with the options; it shows
+ * once the service answers. NULL without a session bus. */
+GtkWidget *
+cc_plinius_securecall_row_new (CcPanel *panel)
 {
     g_autoptr(GError) error = NULL;
     SecureCalls *self;
     GDBusConnection *bus;
-    GtkWidget *copy;
+    GtkWidget *copy, *page, *row;
     GWeakRef *ref;
 
-    g_return_val_if_fail (ADW_IS_PREFERENCES_PAGE (page), FALSE);
+    g_return_val_if_fail (CC_IS_PANEL (panel), NULL);
 
     bus = g_bus_get_sync (G_BUS_TYPE_SESSION, NULL, &error);
     if (bus == NULL) {
         g_warning ("No session bus for encrypted calls: %s", error->message);
-        return FALSE;
+        return NULL;
     }
 
     self = g_new0 (SecureCalls, 1);
@@ -694,7 +698,6 @@ cc_plinius_securecall_add (AdwPreferencesPage *page)
     self->peer_rows = g_ptr_array_new ();
 
     self->group = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());
-    adw_preferences_group_set_title (self->group, P_("Encrypted Calls"));
     adw_preferences_group_set_description (self->group,
                                            P_("Calls between PocketArch phones, encrypted end to end. "
                                               "Each SIM card's switch is in Mobile Network."));
@@ -717,7 +720,7 @@ cc_plinius_securecall_add (AdwPreferencesPage *page)
     adw_preferences_group_add (self->group, GTK_WIDGET (self->hide_row));
 
     self->key_row = ADW_ACTION_ROW (adw_action_row_new ());
-    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->key_row), P_("My Key"));
+    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->key_row), P_("My Public Key"));
     adw_action_row_set_subtitle_selectable (self->key_row, TRUE);
     adw_action_row_set_subtitle_lines (self->key_row, 0);
     gtk_widget_add_css_class (GTK_WIDGET (self->key_row), "property");
@@ -732,7 +735,7 @@ cc_plinius_securecall_add (AdwPreferencesPage *page)
     adw_preferences_group_add (self->group, GTK_WIDGET (self->key_row));
 
     self->qr_row = ADW_BUTTON_ROW (adw_button_row_new ());
-    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->qr_row), P_("Show My Key as QR Code"));
+    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->qr_row), P_("Show My Public Key as QR Code"));
     g_signal_connect_object (self->qr_row, "activated", G_CALLBACK (qr_activated_cb), self->group, 0);
     gtk_widget_set_visible (GTK_WIDGET (self->qr_row), FALSE);
     adw_preferences_group_add (self->group, GTK_WIDGET (self->qr_row));
@@ -748,14 +751,25 @@ cc_plinius_securecall_add (AdwPreferencesPage *page)
     g_signal_connect_object (self->add_row, "activated", G_CALLBACK (add_activated_cb), self->group, 0);
     adw_preferences_group_add (self->group, GTK_WIDGET (self->add_row));
 
-    adw_preferences_page_add (page, self->group);
-    /* For a key handed to the page; the group may go before it */
+    page = adw_preferences_page_new ();
+    adw_preferences_page_add (ADW_PREFERENCES_PAGE (page), self->group);
+    cc_panel_add_subpage (panel, CC_PLINIUS_SECURECALL_TAG,
+                          cc_plinius_subpage_new (page, P_("Encrypted Calls"), CC_PLINIUS_SECURECALL_TAG));
+
+    row = g_object_new (CC_TYPE_LIST_ROW, "show-arrow", TRUE, "icon-name", "channel-secure-symbolic", "action-name",
+                        "navigation.push", NULL);
+    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), P_("Encrypted Calls"));
+    adw_action_row_set_subtitle (ADW_ACTION_ROW (row), P_("End to end between PocketArch phones"));
+    gtk_actionable_set_action_target (GTK_ACTIONABLE (row), "s", CC_PLINIUS_SECURECALL_TAG);
+    g_object_bind_property (self->group, "visible", row, "visible", G_BINDING_SYNC_CREATE);
+
+    /* For a key handed to the panel; the group may go before it */
     ref = g_new0 (GWeakRef, 1);
     g_weak_ref_init (ref, self->group);
-    g_object_set_data_full (G_OBJECT (page), "plinius-securecall-group", ref, weak_ref_free);
+    g_object_set_data_full (G_OBJECT (panel), "plinius-securecall-group", ref, weak_ref_free);
 
     g_dbus_connection_call (self->bus, SC_NAME, SC_PATH, PROPERTIES, "GetAll", g_variant_new ("(s)", SC_INTERFACE),
                             G_VARIANT_TYPE ("(a{sv})"), G_DBUS_CALL_FLAGS_NONE, TIMEOUT_MS, self->cancellable,
                             properties_cb, g_object_ref (self->group));
-    return TRUE;
+    return row;
 }

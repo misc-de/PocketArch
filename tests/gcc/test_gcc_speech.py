@@ -12,8 +12,8 @@ import subprocess
 
 import pytest
 
-from gcc_harness import (PKG, build_panel, call, click, dump, gcc_session, gcc_world,  # noqa: F401
-                         interface_xml, set_active, settle, wait, wait_for)
+from gcc_harness import (PKG, Screen, build_panel, call, click, dump, gcc_session, gcc_world,  # noqa: F401
+                         interface_xml, push, set_active, settle, wait, wait_for)
 
 SPEECH = "org.plinius.Speech1"
 SPEECH_PATH = "/org/plinius/Speech1"
@@ -175,8 +175,20 @@ def put(key, value):
     return {"op": "gsettings_set", "schema": SCHEMA, "key": key, "value": value}
 
 
+def run(world, program, steps, **kw):
+    """On the page of the voices, which the row "Voices" opens"""
+    return world.run(program, [push("voices"), settle(), *steps], **kw)
+
+
 def voice_group(s):
-    return s.within(type="AdwPreferencesGroup", text="Voice")
+    """The voices: the first group of their page, without a title of its own"""
+    return Screen([voice_node(s)]).within(type="AdwPreferencesGroup")
+
+
+def voice_node(s):
+    group = s.find(type="AdwPreferencesGroup")[0]
+    assert group["subtitle"].startswith("Language: "), "not on the page of the voices"
+    return group
 
 
 def row(s, name):
@@ -226,11 +238,16 @@ def test_page_with_the_voices_of_the_system_language(program, gcc_world, phone):
     phone.install(JOE)
     phone.install(KATHLEEN)
     phone.install(THORSTEN)
-    r = gcc_world.run(program, [dump("main"), get("voices"), get("rate"), get("announce-callers")])
+    r = gcc_world.run(program, [dump("panel"), get("voices"), get("rate"), get("announce-callers"),
+                                click(type="CcListRow", text="Voices"), settle(), dump("main")])
+    panel = r.dump("panel")
+    assert [g.get("text", "") for g in panel.find(type="AdwPreferencesGroup")] == [
+        "", "", "Speech Rate", "Announcements"]
+    # The row to the voices names the one that speaks
+    assert "Joe (United States)" in Screen([panel.one(type="CcListRow", text="Voices")]).texts()
     s = r.dump("main")
-    assert [g.get("text", "") for g in s.find(type="AdwPreferencesGroup")] == [
-        "", "Voice", "Speech Rate", "Announcements"]
-    group = s.one(type="AdwPreferencesGroup", text="Voice")
+    assert [g.get("text", "") for g in s.find(type="AdwPreferencesGroup")] == [""]
+    group = voice_node(s)
     assert group["subtitle"] == ("Language: English. The phone always speaks the language set in "
                                  "Region & Language.")
     # Only English voices, the system's locale first; two locales: each one names its region.
@@ -248,11 +265,11 @@ def test_page_with_the_voices_of_the_system_language(program, gcc_world, phone):
     assert row(s, cori)["subtitle"] == "Not installed, 63.2\xa0MB"
     assert buttons(row(s, cori)) == [("folder-download-symbolic", "Download")]
     assert checked(row(s, cori)) == []
-    rate = s.one(type="AdwPreferencesGroup", text="Speech Rate")
+    rate = panel.one(type="AdwPreferencesGroup", text="Speech Rate")
     assert rate["subtitle"] == "The voice and the speech rate apply to everything the phone says."
     labels = [n.get("text") for n in rate.walk() if n["type"] == "GtkLabel"]
     assert [t for t in labels if t in ("Slower", "Normal", "Faster")] == ["Slower", "Normal", "Faster"]
-    sw = s.one(type="AdwSwitchRow", text="Announce Callers")
+    sw = panel.one(type="AdwSwitchRow", text="Announce Callers")
     assert sw["active"] is True
     assert sw["subtitle"] == ("In a Bluetooth headset or headphones, the phone says who is calling after the "
                               "first ring: the name from the contacts, or “Unknown caller”. Not in the car.")
@@ -279,9 +296,9 @@ def test_the_language_decides_which_voices(program, gcc_world, phone, language, 
     phone.index()
     phone.install(JOE)
     phone.install(THORSTEN)
-    r = gcc_world.run(program, [dump("main")])
+    r = run(gcc_world, program, [dump("main")])
     s = r.dump("main")
-    assert s.one(type="AdwPreferencesGroup", text="Voice")["subtitle"].startswith(f"Language: {name}. ")
+    assert voice_node(s)["subtitle"].startswith(f"Language: {name}. ")
     rows = [n["text"] for n in voice_group(s).find(type="AdwActionRow")]
     assert rows == (expect or ["No Voice Available"])
 
@@ -300,7 +317,7 @@ def test_the_locale_decides_the_voice_that_speaks(program, gcc_world, phone, lan
     phone.index()
     for v in installed:
         phone.install(v)
-    r = gcc_world.run(program, [dump("main")])
+    r = run(gcc_world, program, [dump("main")])
     assert chosen(r.dump("main")) == [expect]
 
 
@@ -310,7 +327,7 @@ def test_regions_without_a_name(program, gcc_world, phone):
     phone.install({"id": "en_IE-aoife", "name": "Aoife", "language": "en", "locale": "en_IE"})
     phone.install({"id": "en-plain", "name": "Plain", "language": "en", "locale": "en"})
     phone.install({"id": "en-none", "name": "Nolocale & Co", "language": "en"})
-    r = gcc_world.run(program, [dump("main")])
+    r = run(gcc_world, program, [dump("main")])
     # Installed voices outside the index after it, by id; a name is no markup
     assert [n["text"] for n in voice_group(r.dump("main")).find(type="AdwActionRow")] == [
         "Joe (United States)", "Nolocale & Co", "Plain (en)", "Aoife (IE)"]
@@ -319,20 +336,20 @@ def test_regions_without_a_name(program, gcc_world, phone):
 
 def test_no_voice_for_the_language(program, gcc_world, phone):
     phone.index([JOE])
-    r = gcc_world.run(program, [dump("main")])
+    r = run(gcc_world, program, [dump("main")])
     s = r.dump("main")
     none = row(s, "No Voice Available")
     assert none["subtitle"] == "There is no voice for this language yet, so the phone says nothing."
     assert buttons(none) == [] and checked(none) == []
     # Without the index and without voices the same
     phone.index(text="[]")
-    assert gcc_world.run(program, [dump("main")]).dump("main").has(type="AdwActionRow", text="No Voice Available")
+    assert run(gcc_world, program, [dump("main")]).dump("main").has(type="AdwActionRow", text="No Voice Available")
     assert not r.warnings()
 
 
 def test_without_the_index_only_the_installed_voices(program, gcc_world, phone):
     phone.install(KERSTIN)
-    r = gcc_world.run(program, [dump("main")])
+    r = run(gcc_world, program, [dump("main")])
     s = r.dump("main")
     assert [n["text"] for n in voice_group(s).find(type="AdwActionRow")] == ["Kerstin"]
     # From no known package: nothing to remove; the only voice speaks
@@ -364,7 +381,7 @@ def test_broken_entries_are_left_out(program, gcc_world, phone):
     lst = phone.voice_dir("list")
     lst.mkdir()
     (lst / "voice.json").write_text("[]")
-    r = gcc_world.run(program, [dump("main")])
+    r = run(gcc_world, program, [dump("main")])
     s = r.dump("main")
     assert [n["text"] for n in voice_group(s).find(type="AdwActionRow")] == ["de-noname", "de-plain"]
     # A size that is no number: none shown; "default" that is no boolean: no default
@@ -377,12 +394,12 @@ def test_broken_entries_are_left_out(program, gcc_world, phone):
 def test_a_broken_index_is_said_and_left_out(program, gcc_world, phone):
     phone.index(text="{not json")
     phone.install(THORSTEN)
-    r = gcc_world.run(program, [dump("main")])
+    r = run(gcc_world, program, [dump("main")])
     assert [n["text"] for n in voice_group(r.dump("main")).find(type="AdwActionRow")] == ["Thorsten"]
     assert [m for m in messages(r) if m.startswith("Cannot read ") and "voices.json" in m]
     # An index that is no list says nothing
     phone.index(text='{"id": "x"}')
-    r = gcc_world.run(program, [dump("main")])
+    r = run(gcc_world, program, [dump("main")])
     assert not r.warnings()
 
 
@@ -392,7 +409,7 @@ def test_choosing_a_voice_writes_it_for_the_language(program, gcc_world, phone):
     phone.index()
     phone.install(THORSTEN)
     phone.install(KERSTIN)
-    r = gcc_world.run(program, [put("voices", "{'en': 'en_US-joe-medium', 'de': 'de_DE-thorsten-medium'}"),
+    r = run(gcc_world, program, [put("voices", "{'en': 'en_US-joe-medium', 'de': 'de_DE-thorsten-medium'}"),
                                 settle(),
                                 set_active(True, type="GtkCheckButton", within={"type": "AdwActionRow",
                                                                                 "text": "Kerstin"}),
@@ -410,7 +427,7 @@ def test_activating_the_row_chooses_too(program, gcc_world, phone):
     phone.index()
     phone.install(THORSTEN)
     phone.install(KERSTIN)
-    r = gcc_world.run(program, [click(type="AdwActionRow", text="Kerstin"), settle(), get("voices")])
+    r = run(gcc_world, program, [click(type="AdwActionRow", text="Kerstin"), settle(), get("voices")])
     assert r.value("voices") == "{'de': 'de_DE-kerstin-low'}"
 
 
@@ -425,14 +442,14 @@ def test_the_voice_that_speaks(program, gcc_world, phone, voices, expect):
     phone.install(THORSTEN)
     phone.install(KERSTIN)
     phone.install(JOE)
-    r = gcc_world.run(program, [put("voices", voices), settle(), dump("main")])
+    r = run(gcc_world, program, [put("voices", voices), settle(), dump("main")])
     assert chosen(r.dump("main")) == [expect]
 
 
 def test_chosen_but_removed_meanwhile(program, gcc_world, phone):
     phone.index()
     phone.install(THORSTEN)
-    r = gcc_world.run(program, [put("voices", "{'de': 'de_DE-kerstin-low'}"), settle(), dump("main")])
+    r = run(gcc_world, program, [put("voices", "{'de': 'de_DE-kerstin-low'}"), settle(), dump("main")])
     # Kerstin is in the index but not installed: Thorsten speaks
     assert chosen(r.dump("main")) == ["Thorsten"]
 
@@ -482,7 +499,7 @@ def voices(phone):
 def test_listen_speaks_the_sample_until_finished(program, gcc_world, voices):
     voices.speechd(Speak="(uint32 5,)")
     ctl = gcc_world.control("session")
-    r = gcc_world.run(program, [listen("Kerstin"), settle(200), dump("playing"),
+    r = run(gcc_world, program, [listen("Kerstin"), settle(200), dump("playing"),
                                 # Another sample's end and a malformed signal change nothing
                                 ctl.emit(SPEECH_PATH, SPEECH, "Finished", "(uint32 4, true)"), settle(),
                                 ctl.emit_raw(SPEECH_PATH, SPEECH, "Finished", "(uint32 5,)"), settle(),
@@ -501,7 +518,7 @@ def test_listen_speaks_the_sample_until_finished(program, gcc_world, voices):
 
 def test_the_same_button_stops_it(program, gcc_world, voices):
     voices.speechd(Speak="(uint32 6,)")
-    r = gcc_world.run(program, [listen("Thorsten"), settle(200), stop_button("Thorsten"), settle(200),
+    r = run(gcc_world, program, [listen("Thorsten"), settle(200), stop_button("Thorsten"), settle(200),
                                 dump("stopped")])
     assert stops(gcc_world) == [[6]]
     assert buttons(row(r.dump("stopped"), "Thorsten")) == [("media-playback-start-symbolic", "Listen")]
@@ -509,7 +526,7 @@ def test_the_same_button_stops_it(program, gcc_world, voices):
 
 def test_another_voice_stops_the_first(program, gcc_world, voices):
     voices.speechd(Speak=["(uint32 7,)", "(uint32 8,)"])
-    r = gcc_world.run(program, [listen("Thorsten"), settle(200), listen("Kerstin"), settle(200), dump("second")])
+    r = run(gcc_world, program, [listen("Thorsten"), settle(200), listen("Kerstin"), settle(200), dump("second")])
     assert speaks(gcc_world) == [[SAMPLE, {"voice": "de_DE-thorsten-medium"}],
                                  [SAMPLE, {"voice": "de_DE-kerstin-low"}]]
     # The first when the second started, the second when the page closed
@@ -521,7 +538,7 @@ def test_another_voice_stops_the_first(program, gcc_world, voices):
 
 def test_stopped_before_the_answer(program, gcc_world, voices):
     voices.speechd(Speak={"delay_ms": 400, "reply": "(uint32 11,)"})
-    r = gcc_world.run(program, [listen("Thorsten"), stop_button("Thorsten"), settle(10), dump("stopped"),
+    r = run(gcc_world, program, [listen("Thorsten"), stop_button("Thorsten"), settle(10), dump("stopped"),
                                 wait(700), settle()])
     assert buttons(row(r.dump("stopped"), "Thorsten"))[0][1] == "Listen"
     # The late answer's sample is stopped at once
@@ -531,7 +548,7 @@ def test_stopped_before_the_answer(program, gcc_world, voices):
 def test_finished_before_the_answer(program, gcc_world, voices):
     voices.speechd(Speak={"delay_ms": 400, "reply": "(uint32 12,)"})
     ctl = gcc_world.control("session")
-    r = gcc_world.run(program, [listen("Kerstin"), settle(10),
+    r = run(gcc_world, program, [listen("Kerstin"), settle(10),
                                 ctl.emit(SPEECH_PATH, SPEECH, "Finished", "(uint32 12, true)"), settle(10),
                                 dump("waiting"), wait(700), settle(), dump("done")])
     assert buttons(row(r.dump("waiting"), "Kerstin"))[0][1] == "Stop"
@@ -542,7 +559,7 @@ def test_finished_before_the_answer(program, gcc_world, voices):
 def test_an_earlier_end_does_not_end_the_next(program, gcc_world, voices):
     voices.speechd(Speak={"delay_ms": 400, "reply": "(uint32 13,)"})
     ctl = gcc_world.control("session")
-    r = gcc_world.run(program, [listen("Kerstin"), settle(10),
+    r = run(gcc_world, program, [listen("Kerstin"), settle(10),
                                 ctl.emit(SPEECH_PATH, SPEECH, "Finished", "(uint32 3, false)"), settle(10),
                                 wait(700), settle(), dump("playing"),
                                 ctl.emit(SPEECH_PATH, SPEECH, "Finished", "(uint32 13, false)"), settle(),
@@ -553,7 +570,7 @@ def test_an_earlier_end_does_not_end_the_next(program, gcc_world, voices):
 
 def test_the_service_refusing_is_said(program, gcc_world, voices):
     voices.speechd(Speak={"error": "org.plinius.Speech1.Error.NoVoice", "message": "no voice"})
-    r = gcc_world.run(program, [listen("Kerstin"), settle(200), dump("main")])
+    r = run(gcc_world, program, [listen("Kerstin"), settle(200), dump("main")])
     assert buttons(row(r.dump("main"), "Kerstin"))[0][1] == "Listen"
     (m,) = messages(r)
     assert m.startswith("Cannot let the voice de_DE-kerstin-low speak: ") and "no voice" in m
@@ -562,7 +579,7 @@ def test_the_service_refusing_is_said(program, gcc_world, voices):
 def test_a_refusal_after_a_stop_changes_nothing(program, gcc_world, voices):
     voices.speechd(Speak=[{"delay_ms": 300, "error": "org.plinius.Speech1.Error.NoVoice", "message": "late"},
                           "(uint32 21,)"])
-    r = gcc_world.run(program, [listen("Thorsten"), listen("Kerstin"), wait(600), settle(), dump("main")])
+    r = run(gcc_world, program, [listen("Thorsten"), listen("Kerstin"), wait(600), settle(), dump("main")])
     # The second click stopped the first sample and started Kerstin; the first's late refusal
     # leaves Kerstin playing
     assert buttons(row(r.dump("main"), "Kerstin"))[0][1] == "Stop"
@@ -572,19 +589,19 @@ def test_a_refusal_after_a_stop_changes_nothing(program, gcc_world, voices):
 def test_the_service_leaving_ends_the_sample(program, gcc_world, voices):
     voices.speechd(Speak="(uint32 9,)")
     ctl = gcc_world.control("session")
-    r = gcc_world.run(program, [listen("Thorsten"), settle(200), ctl.release(SPEECH), settle(200), dump("gone")])
+    r = run(gcc_world, program, [listen("Thorsten"), settle(200), ctl.release(SPEECH), settle(200), dump("gone")])
     assert buttons(row(r.dump("gone"), "Thorsten"))[0][1] == "Listen"
 
 
 def test_without_a_session_bus_nothing_plays(program, gcc_world, voices):
-    r = gcc_world.run(program, [listen("Thorsten"), settle(), dump("main")], session_bus=False)
+    r = run(gcc_world, program, [listen("Thorsten"), settle(), dump("main")], session_bus=False)
     assert buttons(row(r.dump("main"), "Thorsten"))[0][1] == "Listen"
     assert [m for m in messages(r) if m.startswith("No session bus: ")]
 
 
 def test_choosing_while_it_plays_keeps_playing(program, gcc_world, voices):
     voices.speechd(Speak="(uint32 14,)")
-    r = gcc_world.run(program, [listen("Kerstin"), settle(200), click(type="AdwActionRow", text="Kerstin"),
+    r = run(gcc_world, program, [listen("Kerstin"), settle(200), click(type="AdwActionRow", text="Kerstin"),
                                 settle(), dump("main")])
     s = r.dump("main")
     assert chosen(s) == ["Kerstin"]
@@ -609,7 +626,7 @@ def test_download_asks_with_the_size_then_installs_and_chooses(program, gcc_worl
     cache.mkdir(parents=True)
     big = 1024 * 1024
     pkg = "pocketarch-speech-voice-de-de-kerstin"
-    r = gcc_world.run(program, [
+    r = run(gcc_world, program, [
         click(type="GtkButton", tooltip="Download"), wait_for(type="AdwAlertDialog"), dump("asked"),
         click(type="GtkButton", text="Download"), settle(), dump("preparing"),
         wait(700), dump("waiting"),
@@ -653,7 +670,7 @@ def test_download_asks_with_the_size_then_installs_and_chooses(program, gcc_worl
 
 def test_the_row_of_a_voice_to_download_asks_too(program, gcc_world, german):
     german.pacman()
-    r = gcc_world.run(program, [click(type="AdwActionRow", text="Kerstin"), wait_for(type="AdwAlertDialog"),
+    r = run(gcc_world, program, [click(type="AdwActionRow", text="Kerstin"), wait_for(type="AdwAlertDialog"),
                                 dump("asked")])
     assert r.dump("asked").one(type="AdwAlertDialog")["text"] == "Download Voice?"
 
@@ -664,7 +681,7 @@ def test_a_voice_of_another_region_says_it_in_the_dialogs(program, gcc_world, ph
     phone.install(JOE)
     phone.install(KATHLEEN)
     phone.pacman()
-    r = gcc_world.run(program, [click(type="GtkButton", tooltip="Download"), wait_for(type="AdwAlertDialog"),
+    r = run(gcc_world, program, [click(type="GtkButton", tooltip="Download"), wait_for(type="AdwAlertDialog"),
                                 dump("download"), click(type="GtkButton", text="Cancel"), settle(),
                                 click(type="GtkButton", tooltip="Remove"), wait_for(type="AdwAlertDialog"),
                                 dump("remove")])
@@ -678,7 +695,7 @@ def test_a_voice_without_a_size_in_the_index_counts_the_download(program, gcc_wo
     phone.index([THORSTEN, kerstin])
     phone.install(THORSTEN)
     phone.pacman("Download Size   : 2.00 MiB")
-    r = gcc_world.run(program, [dump("main"), click(type="GtkButton", tooltip="Download"),
+    r = run(gcc_world, program, [dump("main"), click(type="GtkButton", tooltip="Download"),
                                 wait_for(type="AdwAlertDialog"), dump("asked")])
     assert row(r.dump("main"), "Kerstin")["subtitle"] == "Not installed"
     assert "(2.1\xa0MB, 2.1\xa0MB once installed)" in r.dump("asked").one(type="AdwAlertDialog")["subtitle"]
@@ -687,7 +704,7 @@ def test_a_voice_without_a_size_in_the_index_counts_the_download(program, gcc_wo
 def test_cancel_downloads_nothing(program, gcc_world, german):
     german.pacman()
     german.pkexec(voice=KERSTIN)
-    r = gcc_world.run(program, [click(type="GtkButton", tooltip="Download"), wait_for(type="AdwAlertDialog"),
+    r = run(gcc_world, program, [click(type="GtkButton", tooltip="Download"), wait_for(type="AdwAlertDialog"),
                                 click(type="GtkButton", text="Cancel"), settle(), dump("main"), get("voices")])
     assert german.pkexec_calls() == []
     assert not r.dump("main").has(type="AdwAlertDialog")
@@ -697,7 +714,7 @@ def test_cancel_downloads_nothing(program, gcc_world, german):
 @pytest.mark.parametrize("line", ["Download Size   :", "Repository      : plinius"])
 def test_a_voice_not_in_the_database_says_update_first(program, gcc_world, german, line):
     german.pacman(line)
-    r = gcc_world.run(program, [click(type="GtkButton", tooltip="Download"), wait_for(type="AdwAlertDialog"),
+    r = run(gcc_world, program, [click(type="GtkButton", tooltip="Download"), wait_for(type="AdwAlertDialog"),
                                 dump("asked")])
     alert = r.dump("asked").one(type="AdwAlertDialog")
     assert (alert["text"], alert["subtitle"]) == ("Voice Not Available",
@@ -711,20 +728,20 @@ def test_a_voice_not_in_the_database_says_update_first(program, gcc_world, germa
 ])
 def test_download_sizes(program, gcc_world, german, line, shown):
     german.pacman(line)
-    r = gcc_world.run(program, [click(type="GtkButton", tooltip="Download"), wait_for(type="AdwAlertDialog"),
+    r = run(gcc_world, program, [click(type="GtkButton", tooltip="Download"), wait_for(type="AdwAlertDialog"),
                                 dump("asked")])
     assert f"({shown}, 20.0\xa0MB once installed)" in r.dump("asked").one(type="AdwAlertDialog")["subtitle"]
 
 
 def test_without_pacman_nothing_is_asked(program, gcc_world, german):
-    r = gcc_world.run(program, [click(type="GtkButton", tooltip="Download"), settle(200), dump("main")])
+    r = run(gcc_world, program, [click(type="GtkButton", tooltip="Download"), settle(200), dump("main")])
     assert not r.dump("main").has(type="AdwAlertDialog")
 
 
 def test_installed_without_the_voice_afterwards_chooses_nothing(program, gcc_world, german):
     german.pacman()
     german.pkexec()
-    r = gcc_world.run(program, [click(type="GtkButton", tooltip="Download"), wait_for(type="AdwAlertDialog"),
+    r = run(gcc_world, program, [click(type="GtkButton", tooltip="Download"), wait_for(type="AdwAlertDialog"),
                                 click(type="GtkButton", text="Download"), settle(500), dump("done"), get("voices")])
     assert r.value("voices") == "{}"
     assert chosen(r.dump("done")) == ["Thorsten"]
@@ -742,7 +759,7 @@ def test_installed_without_the_voice_afterwards_chooses_nothing(program, gcc_wor
 def test_install_errors(program, gcc_world, german, code, message):
     german.pacman()
     german.pkexec(code=code, output="error: something")
-    r = gcc_world.run(program, [click(type="GtkButton", tooltip="Download"), wait_for(type="AdwAlertDialog"),
+    r = run(gcc_world, program, [click(type="GtkButton", tooltip="Download"), wait_for(type="AdwAlertDialog"),
                                 click(type="GtkButton", text="Download"),
                                 wait_for(type="AdwActionRow", text="Preparing Download…", gone=True),
                                 settle(200), dump("done")])
@@ -758,7 +775,7 @@ def test_install_errors(program, gcc_world, german, code, message):
 
 def test_without_pkexec_the_install_fails_at_once(program, gcc_world, german):
     german.pacman()
-    r = gcc_world.run(program, [click(type="GtkButton", tooltip="Download"), wait_for(type="AdwAlertDialog"),
+    r = run(gcc_world, program, [click(type="GtkButton", tooltip="Download"), wait_for(type="AdwAlertDialog"),
                                 click(type="GtkButton", text="Download"), settle(200), dump("done")])
     alert = r.dump("done").one(type="AdwAlertDialog")
     assert (alert["text"], alert["subtitle"]) == ("Voice Not Installed",
@@ -771,7 +788,7 @@ def test_a_download_stops_the_sample(program, gcc_world, german):
     german.speechd(Speak="(uint32 31,)")
     german.pacman()
     german.pkexec(voice=KERSTIN)
-    gcc_world.run(program, [listen("Thorsten"), settle(200), click(type="GtkButton", tooltip="Download"),
+    run(gcc_world, program, [listen("Thorsten"), settle(200), click(type="GtkButton", tooltip="Download"),
                             wait_for(type="AdwAlertDialog"), click(type="GtkButton", text="Download"),
                             settle(500)])
     assert stops(gcc_world) == [[31]]
@@ -780,7 +797,7 @@ def test_a_download_stops_the_sample(program, gcc_world, german):
 def test_remove_asks_then_removes(program, gcc_world, voices):
     go = gcc_world.tmp / "go"
     voices.pkexec(voice=KERSTIN, wait_for=go)
-    r = gcc_world.run(program, [click(type="GtkButton", tooltip="Remove"), wait_for(type="AdwAlertDialog"),
+    r = run(gcc_world, program, [click(type="GtkButton", tooltip="Remove"), wait_for(type="AdwAlertDialog"),
                                 dump("asked"), click(type="GtkButton", text="Remove"), settle(), wait(600),
                                 dump("removing"),
                                 {"op": "write_file", "path": str(go), "text": ""},
@@ -804,14 +821,14 @@ def test_remove_without_a_size_says_less(program, gcc_world, phone):
     phone.index([THORSTEN, kerstin])
     phone.install(THORSTEN)
     phone.install(kerstin)
-    r = gcc_world.run(program, [click(type="GtkButton", tooltip="Remove"), wait_for(type="AdwAlertDialog"),
+    r = run(gcc_world, program, [click(type="GtkButton", tooltip="Remove"), wait_for(type="AdwAlertDialog"),
                                 dump("asked")])
     assert r.dump("asked").one(type="AdwAlertDialog")["subtitle"] == "The voice can be downloaded again later."
 
 
 def test_remove_cancelled_keeps_the_voice(program, gcc_world, voices):
     voices.pkexec(voice=KERSTIN)
-    r = gcc_world.run(program, [click(type="GtkButton", tooltip="Remove"), wait_for(type="AdwAlertDialog"),
+    r = run(gcc_world, program, [click(type="GtkButton", tooltip="Remove"), wait_for(type="AdwAlertDialog"),
                                 click(type="GtkButton", text="Cancel"), settle(200), dump("done")])
     assert voices.pkexec_calls() == []
     assert ("user-trash-symbolic", "Remove") in buttons(row(r.dump("done"), "Kerstin"))
@@ -819,7 +836,7 @@ def test_remove_cancelled_keeps_the_voice(program, gcc_world, voices):
 
 def test_remove_failing_says_so(program, gcc_world, voices):
     voices.pkexec(code=9)
-    r = gcc_world.run(program, [click(type="GtkButton", tooltip="Remove"), wait_for(type="AdwAlertDialog"),
+    r = run(gcc_world, program, [click(type="GtkButton", tooltip="Remove"), wait_for(type="AdwAlertDialog"),
                                 click(type="GtkButton", text="Remove"),
                                 wait_for(type="AdwAlertDialog", text="Voice Not Removed"), dump("done")])
     alert = r.dump("done").one(type="AdwAlertDialog", text="Voice Not Removed")
@@ -830,7 +847,7 @@ def test_remove_failing_says_so(program, gcc_world, voices):
 
 
 def test_remove_without_pkexec(program, gcc_world, voices):
-    r = gcc_world.run(program, [click(type="GtkButton", tooltip="Remove"), wait_for(type="AdwAlertDialog"),
+    r = run(gcc_world, program, [click(type="GtkButton", tooltip="Remove"), wait_for(type="AdwAlertDialog"),
                                 click(type="GtkButton", text="Remove"),
                                 wait_for(type="AdwAlertDialog", text="Voice Not Removed"), dump("done")])
     assert r.dump("done").one(type="AdwAlertDialog", text="Voice Not Removed")["subtitle"] == (
@@ -843,14 +860,14 @@ def test_closing_while_everything_is_pending(program, gcc_world, german):
     """Speak() unanswered, pacman and plinius-pkg still running: the page goes without waiting"""
     german.speechd(Speak={"delay_ms": 3000, "reply": "(uint32 41,)"})
     german.bin.stub("pacman", "sleep 5")
-    r = gcc_world.run(program, [listen("Thorsten"), click(type="GtkButton", tooltip="Download"), settle(100)])
+    r = run(gcc_world, program, [listen("Thorsten"), click(type="GtkButton", tooltip="Download"), settle(100)])
     assert not r.warnings()
 
 
 def test_closing_while_a_voice_installs(program, gcc_world, german):
     german.pacman()
     german.bin.stub("pkexec", "sleep 5")
-    r = gcc_world.run(program, [click(type="GtkButton", tooltip="Download"), wait_for(type="AdwAlertDialog"),
+    r = run(gcc_world, program, [click(type="GtkButton", tooltip="Download"), wait_for(type="AdwAlertDialog"),
                                 click(type="GtkButton", text="Download"),
                                 # No cache directory yet: the bar only pulses
                                 wait(700), dump("waiting")])
@@ -953,10 +970,10 @@ def nat(program, gcc_world):
 
 
 def test_phonon_is_an_option_of_its_own(program, gcc_world, nat):
-    r = gcc_world.run(program, [dump("main")])
+    r = run(gcc_world, program, [dump("main")])
     s = r.dump("main")
     assert [g.get("text", "") for g in s.find(type="AdwPreferencesGroup")] == [
-        "", "Voice", "Phonon Voices", "Speech Rate", "Announcements"]
+        "", "Phonon Voices"]
     # Piper's voices as before; Phonon as one download of all voices and the model
     assert [n["text"] for n in voice_group(s).find(type="AdwActionRow")] == ["Thorsten", "Kerstin"]
     assert s.one(type="AdwPreferencesGroup", text="Phonon Voices")["subtitle"] == (
@@ -968,14 +985,14 @@ def test_phonon_is_an_option_of_its_own(program, gcc_world, nat):
 
 def test_no_phonon_group_without_phonon_voices(program, gcc_world, nat):
     nat.index([THORSTEN, KERSTIN])
-    r = gcc_world.run(program, [dump("main")])
+    r = run(gcc_world, program, [dump("main")])
     assert [g.get("text", "") for g in r.dump("main").find(type="AdwPreferencesGroup")] == [
-        "", "Voice", "Speech Rate", "Announcements"]
+        ""]
 
 
 def test_phonon_asks_with_its_license_then_downloads_all_and_checks(program, gcc_world, nat):
     nat.curl()
-    r = gcc_world.run(program, [
+    r = run(gcc_world, program, [
         DOWNLOAD_ALL, wait_for(type="AdwAlertDialog"), dump("asked"), click(type="GtkButton", text="Download"),
         wait_for(type="AdwActionRow", text="Preparing Download…", gone=True, timeout=10000),
         wait_for(type="AdwActionRow", text="Downloading Voices…", gone=True, timeout=10000), settle(300),
@@ -1017,7 +1034,7 @@ def test_a_partial_download_is_completed(program, gcc_world, nat):
     (d / "voice.json").write_text(json.dumps({"engine": "phonon", "language": "de", "voices": [
         {"id": "phonon-de-henrik", "name": "Henrik", "voice": "yyS1"}, "junk"]}))
     nele = NELE["files"][-1]
-    r = gcc_world.run(program, [
+    r = run(gcc_world, program, [
         put("voices", "{'de': 'phonon-de-henrik'}"), settle(100), dump("main"),
         DOWNLOAD_ALL, wait_for(type="AdwAlertDialog"), click(type="GtkButton", text="Download"),
         wait_for(type="AdwActionRow", text="Preparing Download…", gone=True, timeout=10000),
@@ -1037,7 +1054,7 @@ def test_files_there_but_not_listed(program, gcc_world, nat):
     """All files there, Nele missing from the list: the download only writes the list"""
     nat.curl()
     d = nat.put_phonon(listed=(HENRIK,))
-    r = gcc_world.run(program, [
+    r = run(gcc_world, program, [
         dump("main"), DOWNLOAD_ALL, wait_for(type="AdwAlertDialog"), click(type="GtkButton", text="Download"),
         settle(500), dump("done")])
     assert phonon_rows(r.dump("main")) == [("2 Voices", "Download size: 0 bytes")]
@@ -1057,7 +1074,7 @@ def test_a_phonon_download_that_fails(program, gcc_world, nat, bad):
         nat.index([THORSTEN, henrik])
         nat.curl()
     title = "1 Voice" if bad == "mismatch" else "2 Voices"
-    r = gcc_world.run(program, [
+    r = run(gcc_world, program, [
         click(type="GtkButton", tooltip="Download", within={"type": "AdwActionRow", "text": title}),
         wait_for(type="AdwAlertDialog"), click(type="GtkButton", text="Download"),
         wait_for(type="AdwAlertDialog", text="Voices Not Installed", timeout=10000), dump("done"),
@@ -1076,7 +1093,7 @@ def test_phonon_voices_are_removed_together_with_the_model(program, gcc_world, n
     (d / "voices/stray.safetensors").write_text("x")
     (d / "extra").mkdir()
     (d / "extra/file").write_text("x")
-    r = gcc_world.run(program, [
+    r = run(gcc_world, program, [
         put("voices", "{'de': 'phonon-de-henrik'}"), settle(100), dump("speaks"),
         put("voices", "{'de': 'de_DE-thorsten-medium'}"), settle(100), dump("main"),
         REMOVE_ALL, wait_for(type="AdwAlertDialog"), dump("asked"), click(type="GtkButton", text="Remove"),
@@ -1098,14 +1115,14 @@ def test_phonon_voices_are_removed_together_with_the_model(program, gcc_world, n
 
 def test_a_partly_installed_phonon_can_be_completed_or_removed(program, gcc_world, nat):
     nat.put_phonon(voices=(HENRIK,))
-    r = gcc_world.run(program, [dump("main")])
+    r = run(gcc_world, program, [dump("main")])
     assert buttons(phonon_group(r.dump("main")).one(type="AdwActionRow")) == [
         ("folder-download-symbolic", "Download"), ("user-trash-symbolic", "Remove")]
 
 
 def test_phonon_remove_cancelled(program, gcc_world, nat):
     d = nat.put_phonon()
-    gcc_world.run(program, [REMOVE_ALL, wait_for(type="AdwAlertDialog"), click(type="GtkButton", text="Cancel"),
+    run(gcc_world, program, [REMOVE_ALL, wait_for(type="AdwAlertDialog"), click(type="GtkButton", text="Cancel"),
                             settle(200)])
     assert (d / "voice.json").exists()
 
@@ -1142,7 +1159,7 @@ def test_broken_phonon_entries_are_left_out(program, gcc_world, nat):
     piper = nat.user_dir("de-own")
     piper.mkdir(parents=True)
     (piper / "voice.json").write_text(json.dumps({"id": "de-own", "name": "Mine", "language": "de"}))
-    r = gcc_world.run(program, [dump("main")])
+    r = run(gcc_world, program, [dump("main")])
     s = r.dump("main")
     assert phonon_rows(s) == [("1 Voice", f"Download size: {HENRIK['size']} bytes")]
     # A voice of the user's not in the index: listed, removable only with the others
@@ -1159,7 +1176,7 @@ def test_a_region_of_spanish(program, gcc_world):
     phone.index([davefx, ana, leo])
     phone.install(davefx)
     phone.curl()
-    r = gcc_world.run(program, [
+    r = run(gcc_world, program, [
         click(type="GtkButton", tooltip="Download", within={"type": "AdwActionRow", "text": "2 Voices"}),
         wait_for(type="AdwAlertDialog"), click(type="GtkButton", text="Download"),
         wait_for(type="AdwActionRow", text="Preparing Download…", gone=True, timeout=10000),
@@ -1172,7 +1189,7 @@ def test_a_region_of_spanish(program, gcc_world):
 
 def test_closing_while_phonon_downloads(program, gcc_world, nat):
     nat.curl(hang=True)
-    r = gcc_world.run(program, [
+    r = run(gcc_world, program, [
         DOWNLOAD_ALL, wait_for(type="AdwAlertDialog"), click(type="GtkButton", text="Download"), wait(700),
         dump("waiting")])
     assert r.dump("waiting").has(type="AdwActionRow", text="Preparing Download…")
@@ -1183,7 +1200,7 @@ def test_phonon_download_progress(program, gcc_world, nat):
     go = gcc_world.tmp / "go"
     nat.curl(half_until=go)
     first = ALL[0]["size"]
-    r = gcc_world.run(program, [
+    r = run(gcc_world, program, [
         DOWNLOAD_ALL, wait_for(type="AdwAlertDialog"), click(type="GtkButton", text="Download"),
         wait_for(type="AdwActionRow", text="Downloading Voices…"), dump("half"),
         {"op": "write_file", "path": str(go), "text": ""},
@@ -1201,7 +1218,7 @@ def test_a_phonon_file_that_cannot_be_put_in_place(program, gcc_world, nat, bloc
     """A folder where the voices' list or a file of the model should go"""
     nat.curl()
     (nat.user_dir() / blocked / "x").mkdir(parents=True)
-    r = gcc_world.run(program, [
+    r = run(gcc_world, program, [
         DOWNLOAD_ALL, wait_for(type="AdwAlertDialog"), click(type="GtkButton", text="Download"),
         wait_for(type="AdwAlertDialog", text="Voices Not Installed", timeout=10000), get("voices")])
     assert r.value("voices") == "{}"
@@ -1267,4 +1284,5 @@ def test_no_corrections_without_the_assistant_or_dictation(program, gcc_world, n
     gcc_world.extra_env["GSETTINGS_SCHEMA_DIR"] = str(tmp_path)
     s = gcc_world.run(program, [settle(), dump("main")]).dump("main")
     assert not s.has(type="AdwSwitchRow", text=CORRECTIONS)
-    assert s.find(type="AdwPreferencesGroup")[0]["text"] == "Voice"
+    first = s.find(type="AdwPreferencesGroup")[0]
+    assert [n["text"] for n in first.walk() if n["type"] == "CcListRow"] == ["Voices"]

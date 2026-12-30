@@ -164,14 +164,14 @@ no button.
   Automatically", with the subtitle that it sends one SMS to each new number, and below it while it
   is on "For": all mobile numbers or contacts only. `GetSim`/`SetSim` with ModemManager's path of
   the modem; off by default.
-- **On the Privacy page**, the group "Encrypted Calls" after Automatic Connections: "Receive
-  Encrypted Calls" (`ReceiveOff`, inverted; its subtitle follows `Listening`: ready, ready once a
+- **On the Privacy page**, "Encrypted Calls" is the first row of System, above Location. Its page
+  has "Receive Encrypted Calls" (`ReceiveOff`, inverted; its subtitle follows `Listening`: ready, ready once a
   SIM tries encrypted calls or another phone is known, or offers ignored), "Hide My IP Address"
-  (`HideIp`, with the limit of libjami in its subtitle), "My Key" (`MyKey`, selectable, with a copy
-  button), "Show My Key as QR Code", "Known Phones" (`GetPeers`, each number with the state of its
+  (`HideIp`, with the limit of libjami in its subtitle), "My Public Key" (`MyKey`,
+  selectable, with a copy button), "Show My Public Key as QR Code", "Known Phones" (`GetPeers`, each number with the state of its
   key, and `Forget`) and "Add Phone…" (`AddKey`; with "Scan Code" when Camera is installed).
 - **The link handler** `pocketarch-key-handler.desktop` takes `pocketarch-key:` links and opens
-  the Privacy page with them (`gnome-control-center privacy <link>`): the key goes into "Add
+  that page with them (`gnome-control-center privacy <link>`): the key goes into "Add
   Phone", nothing is stored before the person taps "Add".
 
 ## `org.pocketarch.SecureCall1`

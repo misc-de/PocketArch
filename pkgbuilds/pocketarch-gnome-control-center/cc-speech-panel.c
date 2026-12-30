@@ -6,6 +6,8 @@
  * phone says (plinius-speechd reads them for every Speak()), the caller announcement in a
  * Bluetooth headset is the first thing that speaks and has a switch of its own.
  *
+ * The voices are on a page of their own, which the row "Voices" opens; it names the one that speaks.
+ *
  * On top "Apply Spoken Corrections" (apply-corrections of org.plinius.dictate, also on the Keyboard
  * page), with plinius-ai and a plinius-dictate that has it. It can be used with the microphone key
  * on and a language model: the voice assistant's while that is enabled, or dictation's own.
@@ -50,7 +52,9 @@
 #include "config.h"
 
 #include "cc-speech-panel.h"
+#include "cc-list-row.h"
 #include "cc-plinius-pkg.h"
+#include "cc-plinius-widgets.h"
 #include "shell/cc-application.h"
 
 #include <glib/gstdio.h>
@@ -63,6 +67,7 @@
 #define NP_(Singular, Plural, N) g_dngettext (PLINIUS_DOMAIN, Singular, Plural, N)
 
 #define SPEECH_SCHEMA "org.plinius.speech"
+#define VOICES_TAG "voices"
 #define DICTATE_SCHEMA "org.plinius.dictate"
 #define AI_SCHEMA "org.plinius.ai"
 #define AI_UNIT "plinius-ai-assistant.service"
@@ -148,6 +153,7 @@ struct _CcSpeechPanel {
     char *locale;                /* "pt_BR"; "" if the system names no region */
     GPtrArray *voices;           /* Voice, of the system language */
 
+    CcListRow *voices_row;       /* opens the page of the voices, names the one that speaks */
     AdwPreferencesGroup *voice_group;
     AdwPreferencesGroup *phonon_group;  /* Phonon: download or remove all voices */
     GPtrArray *rows;             /* the voice rows now in the groups */
@@ -1638,6 +1644,8 @@ static void
 rebuild_rows (CcSpeechPanel *self)
 {
     const char *selected = selected_voice (self);
+    Voice *speaking = selected ? find_voice (self, selected) : NULL;
+    g_autofree char *speaking_title = speaking ? voice_title (self, speaking) : NULL;
     GtkCheckButton *group = NULL;
     gboolean any = FALSE;
     g_autofree char *description = NULL;
@@ -1709,6 +1717,7 @@ rebuild_rows (CcSpeechPanel *self)
     /* The description is markup */
     escaped = g_markup_escape_text (description, -1);
     adw_preferences_group_set_description (self->voice_group, escaped);
+    cc_list_row_set_secondary_label (self->voices_row, speaking_title);
     update_preview_buttons (self);
 }
 
@@ -1858,6 +1867,8 @@ cc_speech_panel_init (CcSpeechPanel *self)
 {
     GtkWidget *toolbar = adw_toolbar_view_new ();
     GtkWidget *prefs = adw_preferences_page_new ();
+    GtkWidget *voices_page = adw_preferences_page_new ();
+    AdwPreferencesGroup *voices = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());
     AdwPreferencesGroup *rate = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());
     AdwPreferencesGroup *calls = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());
     GtkWidget *announce = adw_switch_row_new ();
@@ -1876,9 +1887,15 @@ cc_speech_panel_init (CcSpeechPanel *self)
 
     add_corrections (self, ADW_PREFERENCES_PAGE (prefs));
 
+    /* The row that opens the page of the voices */
+    self->voices_row = g_object_new (CC_TYPE_LIST_ROW, "show-arrow", TRUE, "action-name", "navigation.push", NULL);
+    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->voices_row), P_("Voices"));
+    gtk_actionable_set_action_target (GTK_ACTIONABLE (self->voices_row), "s", VOICES_TAG);
+    adw_preferences_group_add (voices, GTK_WIDGET (self->voices_row));
+    adw_preferences_page_add (ADW_PREFERENCES_PAGE (prefs), voices);
+
     /* The voice of the system language */
     self->voice_group = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());
-    adw_preferences_group_set_title (self->voice_group, P_("Voice"));
     gtk_widget_set_valign (bar, GTK_ALIGN_CENTER);
     gtk_widget_set_size_request (bar, 96, -1);
     gtk_progress_bar_set_pulse_step (GTK_PROGRESS_BAR (bar), 0.1);
@@ -1887,7 +1904,7 @@ cc_speech_panel_init (CcSpeechPanel *self)
     self->progress_row = ADW_ACTION_ROW (progress);
     self->bar = GTK_PROGRESS_BAR (bar);
     adw_preferences_group_add (self->voice_group, progress);
-    adw_preferences_page_add (ADW_PREFERENCES_PAGE (prefs), self->voice_group);
+    adw_preferences_page_add (ADW_PREFERENCES_PAGE (voices_page), self->voice_group);
 
     /* Natural voices to download, as an option: Phonon from Hugging Face, all at once */
     self->phonon_group = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());
@@ -1895,7 +1912,8 @@ cc_speech_panel_init (CcSpeechPanel *self)
     adw_preferences_group_set_description (self->phonon_group,
                                            P_("Natural voices by Gradium, free for personal use only. One "
                                               "download brings all voices of this language."));
-    adw_preferences_page_add (ADW_PREFERENCES_PAGE (prefs), self->phonon_group);
+    adw_preferences_page_add (ADW_PREFERENCES_PAGE (voices_page), self->phonon_group);
+    cc_panel_add_subpage (CC_PANEL (self), VOICES_TAG, cc_plinius_subpage_new (voices_page, P_("Voices"), VOICES_TAG));
     load_voices (self);
     rebuild_rows (self);
 

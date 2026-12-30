@@ -4550,9 +4550,6 @@ msgstr "Spreeksnelheid"
 msgid "Speech Output"
 msgstr "Spraakuitvoer"
 
-msgid "Voice"
-msgstr "Stem"
-
 msgid "The voice and the speech rate apply to everything the phone says."
 msgstr "De stem en de spreeksnelheid gelden voor alles wat de telefoon zegt."
 
@@ -5623,6 +5620,9 @@ msgstr "Mexico"
 msgid "Phonon, for personal use only"
 msgstr "Phonon, alleen voor persoonlijk gebruik"
 
+msgid "Voices"
+msgstr "Stemmen"
+
 msgid "Phonon Voices"
 msgstr "Phonon-stemmen"
 
@@ -6297,6 +6297,10 @@ msgid "Calls between PocketArch phones, encrypted end to end. Each SIM card's sw
 msgstr "Oproepen tussen PocketArch-telefoons, end-to-end versleuteld. De schakelaar van elke simkaart staat bij Mobiel netwerk."
 
 #: cc-plinius-securecall.c
+msgid "End to end between PocketArch phones"
+msgstr "End-to-end tussen PocketArch-telefoons"
+
+#: cc-plinius-securecall.c
 msgid "Receive Encrypted Calls"
 msgstr "Versleutelde oproepen ontvangen"
 
@@ -6309,8 +6313,8 @@ msgid "Looks for other phones through Jami's proxy. During a call, the other pho
 msgstr "Zoekt andere telefoons via de proxy van Jami. Tijdens een oproep kan de andere telefoon het adres toch zien"
 
 #: cc-plinius-securecall.c
-msgid "My Key"
-msgstr "Mijn sleutel"
+msgid "My Public Key"
+msgstr "Mijn openbare sleutel"
 
 #: cc-plinius-securecall.c
 #, c-format
@@ -6320,16 +6324,16 @@ msgstr[0] "%u telefoon"
 msgstr[1] "%u telefoons"
 
 #: cc-plinius-securecall.c
-msgid "Show My Key as QR Code"
-msgstr "Mijn sleutel als QR-code tonen"
+msgid "Show My Public Key as QR Code"
+msgstr "Mijn openbare sleutel als QR-code tonen"
 
 #: cc-plinius-securecall.c
 msgid "Add Phone…"
 msgstr "Telefoon toevoegen…"
 
 #: cc-plinius-securecall.c
-msgid "QR code of my key"
-msgstr "QR-code van mijn sleutel"
+msgid "QR code of my public key"
+msgstr "QR-code van mijn openbare sleutel"
 
 #: cc-plinius-securecall.c
 msgid "Scan this code with the other phone: in its Settings under Privacy & Security, Encrypted Calls, Add Phone, or with its camera app. Scanned from this screen, the key counts as verified there."
@@ -6360,8 +6364,8 @@ msgid "_Add"
 msgstr "_Toevoegen"
 
 #: cc-plinius-securecall.c
-msgid "The other phone shows its key as a QR code: in its Settings under Privacy & Security, Encrypted Calls, Show My Key as QR Code. Encrypted calls with this number then take only that key."
-msgstr "De andere telefoon toont zijn sleutel als QR-code: in zijn Instellingen onder Privacy & beveiliging, Versleutelde oproepen, Mijn sleutel als QR-code tonen. Versleutelde oproepen met dit nummer nemen dan alleen die sleutel."
+msgid "The other phone shows its key as a QR code: in its Settings under Privacy & Security, Encrypted Calls, Show My Public Key as QR Code. Encrypted calls with this number then take only that key."
+msgstr "De andere telefoon toont zijn sleutel als QR-code: in zijn Instellingen onder Privacy & beveiliging, Versleutelde oproepen, Mijn openbare sleutel als QR-code tonen. Versleutelde oproepen met dit nummer nemen dan alleen die sleutel."
 
 #: cc-plinius-securecall.c
 msgid "Phone Number"

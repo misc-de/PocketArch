@@ -4953,10 +4953,6 @@ msgid "Speech Output"
 msgstr ""
 
 #: cc-speech-panel.c
-msgid "Voice"
-msgstr ""
-
-#: cc-speech-panel.c
 msgid "The voice and the speech rate apply to everything the phone says."
 msgstr ""
 
@@ -6038,6 +6034,9 @@ msgstr ""
 msgid "Phonon, for personal use only"
 msgstr ""
 
+msgid "Voices"
+msgstr ""
+
 #: cc-speech-panel.c
 msgid "Phonon Voices"
 msgstr ""
@@ -6744,6 +6743,10 @@ msgid "Calls between PocketArch phones, encrypted end to end. Each SIM card's sw
 msgstr ""
 
 #: cc-plinius-securecall.c
+msgid "End to end between PocketArch phones"
+msgstr ""
+
+#: cc-plinius-securecall.c
 msgid "Receive Encrypted Calls"
 msgstr ""
 
@@ -6756,7 +6759,7 @@ msgid "Looks for other phones through Jami's proxy. During a call, the other pho
 msgstr ""
 
 #: cc-plinius-securecall.c
-msgid "My Key"
+msgid "My Public Key"
 msgstr ""
 
 #: cc-plinius-securecall.c
@@ -6767,7 +6770,7 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: cc-plinius-securecall.c
-msgid "Show My Key as QR Code"
+msgid "Show My Public Key as QR Code"
 msgstr ""
 
 #: cc-plinius-securecall.c
@@ -6775,7 +6778,7 @@ msgid "Add Phone…"
 msgstr ""
 
 #: cc-plinius-securecall.c
-msgid "QR code of my key"
+msgid "QR code of my public key"
 msgstr ""
 
 #: cc-plinius-securecall.c
@@ -6807,7 +6810,7 @@ msgid "_Add"
 msgstr ""
 
 #: cc-plinius-securecall.c
-msgid "The other phone shows its key as a QR code: in its Settings under Privacy & Security, Encrypted Calls, Show My Key as QR Code. Encrypted calls with this number then take only that key."
+msgid "The other phone shows its key as a QR code: in its Settings under Privacy & Security, Encrypted Calls, Show My Public Key as QR Code. Encrypted calls with this number then take only that key."
 msgstr ""
 
 #: cc-plinius-securecall.c

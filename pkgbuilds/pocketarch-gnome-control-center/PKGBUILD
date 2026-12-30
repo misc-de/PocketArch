@@ -3,7 +3,7 @@
 
 pkgname=pocketarch-gnome-control-center
 pkgver=51.2.1
-pkgrel=90
+pkgrel=91
 pkgdesc="GNOME Settings with the Plinius settings built in"
 url="https://apps.gnome.org/Settings/"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
@@ -89,7 +89,7 @@ optdepends=(
 	'pocketarch-webapps: Search under Apps > Web Apps > Add (well-known websites with their settings)'
 	'pocketarch-widevine: Protected Content (DRM) on the Privacy page'
 	'mmsd4ofono>=1.3.2.20261111-4: the MMS switch of each SIM (Mobile Network)'
-	'pocketarch-securecall: encrypted calls, the switch of each SIM (Mobile Network) and the group on the Privacy page'
+	'pocketarch-securecall: encrypted calls, the switch of each SIM (Mobile Network) and the page under Privacy'
 	'pocketarch-appaccess: Access on each app'"'"'s page under Apps (USB camera, security key, network, microphone, SMS, calls: ask, allow or not, with the attempts)'
 )
 provides=("gnome-control-center=$pkgver")
@@ -246,7 +246,7 @@ source=(
 	0094-wwan-The-settings-of-an-access-point-in-the-list-style.patch
 	0095-network-No-trash-button-in-the-list-of-saved-Wi-Fi-networks.patch
 	0096-gvc-Hidden-sources-and-sinks-and-the-stand-in-microphone-are-not-listed.patch
-	0097-sound-Volume-Levels-at-the-end-of-Output-no-group-Sounds.patch
+	0097-sound-No-group-Sounds-no-Volume-Levels.patch
 	cc-plinius-epo.c cc-plinius-epo.h
 	0098-location-Faster-GPS-Fix-below-the-location-switch.patch
 	# Mobile Network > Access Points: Delete on the page of a saved access point, with a question
@@ -495,14 +495,14 @@ sha256sums=('SKIP'
 	'ba916bba4c8ad3a428904544d162a979f31f2f3a4582b1c769e3d59aeec4fa18'
 	'cf2e15228ce733f39c1a4134512a8ba3830da222d63093e52341838670009deb'
 	'122f061952866892f077395ac086969715678980fc439ee1cb8a5852a33091ce'
-	'c7053ae01aff34cec7dd59e4f3048d988922f9a373036335417cdb0649fa7497'
-	'9e453b2cf7404460b98e37154fdbf591ebe7afead45ff20e428c6cc5f183d141'
-	'b898c085e5315d7162911093560bc6636f8c6958881c26e0c7b36929a736e587'
-	'8984392c3dcebd929668428ecdea772371e47cbb2111c5e7788a9a0786e68b7e'
-	'00290a0e641e391941ae7ad486bd93aef2ec30a3f35917588e125ae9f1a452f3'
-	'81786495d4ff7523731af0414a4cc009ac8ae29898fe15b501591e3655fe8228'
-	'2c1c909076815bf90a30393ee69206aff1790055b979260b347c3b8773708215'
-	'2363750e2a0ca59bf0bd8eea8747dc1ba13ae2e18a5874420041a4b1b0c63c37'
+	'7896544c89993c7d191a805b57835064bfcdb8ff87e5577800bf7ec9ff2e9e63'
+	'cc9eae8bddff0d22ca62615a569c005784d12572c158b0ebb26d0b83b59ab55f'
+	'9ec13cff1b7f639618643f45756ab146595f722d64363aca7974185cbd5a9a68'
+	'529d5ce83904d9f0b3a4b44bbd798f790bad4f8d941df37e79996ce9e4306d9f'
+	'ec18c7f1804dc9759d239840f78431d8c227ddfe6525b8cda5294147d3672db6'
+	'a48785f0d5c6ef7dccd75b554995eeac29446683bd695299c1d4f282df851996'
+	'39922c4d68cd0fe9f48330bb3ca4082e595154579d97ebd004274f117b101dd4'
+	'7b868ec503785daccb7c9ff1a42afb798f804c41fb066537f472063be3eb241d'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
 	'cd363ab9e113fd69f654a4a4805dffd09dbbbcf6a08f0df78bb337305653cafa'
 	'b238880a59c73f259d9e46de6dd085459f2c4c5eed3c0d54b2590d516eafd9a8'
@@ -544,7 +544,7 @@ sha256sums=('SKIP'
 	'd1a06c284dd49f724b528d2ecf96067c497a1f998af18f1fd141090c735b0249'
 	'19c147d8d01187ec7866293d3399502d0da0a6df38afefec33c20f3606f0d36d'
 	'c9766e4cca804c90100d33f72c8708b9dc79ec6c64d3044b2e791b39b93587b0'
-	'f4b87990d23454ce08927d2096b4e95767ae97158a731e5afb65db72a94f7f4f'
+	'5326f0932ac7e9d7af073bfed8aaa3c19b86cce3d631bb5c62fd3a7b2d85708e'
 	'a4b9bc75364935fd9c0c7cfd1aab0cf728f2e7401998ac0c3ddfa917cfa0e077'
 	'f3ef819f9b737d4592840881c55ab0b0fdf91f7b670d32b36b105f54543d520e'
 	'ede9cd65a24d15d9180d02b47a8fd34e63323610fc4902da423061a51131f7e2'
@@ -555,7 +555,7 @@ sha256sums=('SKIP'
 	'92b5b24c8427c44c167ac20dbdaab5b28fac826f9c81c8163cdfb541c864b9bf'
 	'65e2bd980ff170a678d2181ec84464c97dd3609de7d77b72a53c6630110f12a5'
 	'ba57975ab00cb3f4051efd4ce1fcc96416f77febed6c241483b66cea6fa0abf0'
-	'0dc626296c2d6979401a3fe8d51fd50fcb631b8016e64b463c42ed0e6b276426'
+	'14a40852e5c6a9a90ed6cd1640e04da114d2cfad4ee8855977a4b92710e448e7'
 	'7c79725f933ea5fdc077a91ec03b4dfc2208ca800802402af093db5f35df2aff'
 	'03fd58102f5e3ad4d5273d8c4d47685ad8ef3322756266289fec66c34066f875'
 	'14e9978c5c0974b420f1858f532f1dc312cb6a7a01940a7cc1f96f3ba8b2bc2d'
@@ -583,7 +583,7 @@ sha256sums=('SKIP'
 	'c5ff89dff0342fce65d12384acabad461eb0ebfec6299cabde2cd7fa6cd8f50f'
 	'5e7a6e3e7499b7427ea3e134992a14407ac501dfc084d911c47b6efc3aab6f02'
 	'3dee9ebbb5d707d3fa806efaeb568e2aecb3d7a6f940b1bd8db0a9a7f324b43d'
-	'7b850465c97e38400c6965ef74a1faf1b45c1e02e9399b16e8f642579e506f5d'
+	'0cb90758653a629dc31f76f7cdf3da0589e678cd4f1f35f0f506df39138bc707'
 	'0c2a3059afb70cdd8d0633e5b893dcc0957b8300ac1c312dd115a0b44d57db78'
 	'e5175284c066e7285b00276bbad4318837c1f9c8c98b02ffad8d020a416c78ad'
 	'af8753535db4055cf50d0520a997b90a056e3cc0d7a5a8a953de506ca2e49455'
@@ -627,10 +627,10 @@ sha256sums=('SKIP'
 	'7dabb363cff02fc1407d24c244f210363873de056bcf984257dddb93b410ee6e'
 	'ce03beb5b726937215568f875724e96e110e2e5a616177ebda666b0ac18b909f'
 	'1eeaa83650b72433f5d6069883626b6f9df47b566eaf14d931f5408b708306ce'
-	'314a874d025a7bd7b19ab1dd10c5eb5b1c6bece4e53ba6f2d21ce05f535f6eee'
-	'920eabec7d075635626b8306ef51843b44cb6ee4ffbc780c46163f81f048db10'
-	'a438c01d1214579cddfbaa8e61e0ce3e6a47d568f003cf0a592958ef4800f7bc'
-	'3fe130d419b75a9efaa9241df4e93d82fc40d9a0447db45c407365780b8be891'
+	'b478c755f30b159e1b0a4ef6d4f95822ca12e34351c7afc6b471b09213ec7be4'
+	'c584ec7bfb56772a3f4f32bdb1ff0d264255061fe51bb34d04fd49ecac6d074f'
+	'600b68a5083b8aa69f95b696fe7fe009cf0cdb79c8d766f24d3c51a333596cf1'
+	'2db809acbfb9def34caf9962048ea514d8ff87b482022e403ed5eebbf1d6f279'
 	'7ff9f92ff574353a4f0eaf43b80a52b82b4b2c4cbc6e97a6e656e14cb6253e28'
 	'ce601b25c997d964ccb738c82e62140f309be72d83b09cc4ee6d88c794693a99'
 	'6ac3b021b9e3d9e6317df68d43a12022b5adea5bca343a543d5e2c2c9ddfb11f'
@@ -958,9 +958,9 @@ prepare() {
 	# device's equalizer (pocketarch-headset), both plinius.hidden, nor in the silent stand-in
 	# microphone of an app that is asked (pocketarch-appaccess); the same patch as pocketarch-phosh 0095
 	patch -d subprojects/gvc -Np1 -i "$srcdir/0096-gvc-Hidden-sources-and-sinks-and-the-stand-in-microphone-are-not-listed.patch"
-	# Sound: no group "Sounds"; Volume Levels at the end of Output, the alert sound in Sounds and
+	# Sound: no group "Sounds" and no Volume Levels (the volume per app); the alert sound in Sounds and
 	# Vibration (feedbackd plays it, pocketarch-phoc 0032 hands the bell to it)
-	patch -Np1 -i "$srcdir/0097-sound-Volume-Levels-at-the-end-of-Output-no-group-Sounds.patch"
+	patch -Np1 -i "$srcdir/0097-sound-No-group-Sounds-no-Volume-Levels.patch"
 	# Location: "Faster GPS Fix" below the location switch (mt6878-epo or sm8635-xtra; nothing shows
 	# without one of them)
 	cp "$srcdir"/cc-plinius-epo.{c,h} panels/privacy/location/
