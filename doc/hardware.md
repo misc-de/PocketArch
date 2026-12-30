@@ -400,6 +400,7 @@ next to PipeWire, through libhybris.
 - The HAL paces both directions: a thread per direction blocks in its `write()`/`read()` and drives
   the PipeWire graph, one cycle per HAL block. A stream without a client goes to standby, which
   switches its amplifier or microphone path off.
+- While the output plays, the bridge keeps the phone from suspending ([standby.md](standby.md#sound)).
 - The user sees only the built-in devices: sinks **Speaker** and **Earpiece**, source
   **Microphone**, and **Headphones** while something is plugged in. All sinks feed the HAL's one
   output; it goes to the earpiece only while the earpiece sink plays alone.

@@ -255,6 +255,17 @@ sync. The image enables `systemd-timesyncd`.
   NetworkManager tries. Without a new random MAC per scan (`wifi.scan-rand-mac-address=no` for
   `ap0`) the failed attempts drop from 11 to 3 in 5 minutes.
 
+## Sound
+
+- No driver holds a wakeup source while the phone's own output plays (speaker, earpiece, wired
+  headphones). An app without an inhibitor of its own, any Android app for one, then played with
+  gaps while the display was off: an attempt every two seconds, each ended at once by an interrupt
+  or a timer, but only after it had stopped every process for a moment (measured on the Plinius:
+  35 attempts in 87 s of music).
+- So `audio-hal-bridge` holds logind's "sleep" inhibitor while its output plays, as Android's audio
+  server holds a wakelock. It goes about 3 s after the last stream stopped, and after 30 s of
+  silence from an app that keeps its stream open while paused.
+
 ## Bluetooth
 
 - While audio plays over Bluetooth, the driver holds `bt_drv_io` and the phone does not suspend:

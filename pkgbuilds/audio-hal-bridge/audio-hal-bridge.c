@@ -16,6 +16,14 @@
 // no node of a direction is streaming (no client, or suspended by the session manager), its HAL
 // stream goes to standby, which switches the amplifier or the microphone path off.
 //
+// While sound plays the phone must not suspend: no driver holds a wakeup source for the HAL's
+// output (Bluetooth's does for a headset), so with the display off plinius-suspend tried every two
+// seconds, and each attempt stopped every process for a moment, heard as gaps (measured on the
+// Plinius, 2026-12-30: 35 attempts in 87 s of music, none with an inhibitor). So the bridge holds
+// logind's "sleep" block inhibitor from the first transfer until standby, as Android's audio
+// server holds a wakelock. An app may keep its stream open while it is paused: after
+// AWAKE_SILENCE_MS of nothing but zeros the inhibitor goes, and comes back with the next sound.
+//
 // Wired headphones or a headset (analog over USB-C) are a device of their own: a thread follows
 // the switches of the jack's input device, reports the plug to the HAL as Android's audio policy
 // does (connect=, without it the HAL opens no PCM for them) and the "Headphones" sink appears,
@@ -136,6 +144,7 @@
 
 #include <alsa/asoundlib.h>
 #include <gio/gio.h>
+#include <gio/gunixfdlist.h>
 #include <glib-unix.h>
 #include <pipewire/extensions/metadata.h>
 #include <pipewire/pipewire.h>
@@ -180,6 +189,8 @@
 /* After the last sink stopped the output stays on this long, writing silence, so that short
  * sounds in a row (keys, a preview tapped again) do not each wait for the amplifiers */
 #define OUT_LINGER_MS 3000
+/* The output keeps the phone awake (see the top) until it has been silent for this long */
+#define AWAKE_SILENCE_MS 30000
 /* The sounds of a call (see the top): 16 bit PCM, stereo, RATE; a longer file is not taken. Call
  * mode ends this long after the last transfer of the sound at a call's end went to the HAL (it
  * buffers about 107 ms, measured), or at the latest CALL_END_SLACK_MS after the sound's length. */
@@ -413,6 +424,11 @@ struct bridge {
 	/* What the calls' signals tell (on_call_signal) */
 	GDBusConnection *system_bus;
 	bool call_busy; /* under route_lock: the call now ending found the other side busy */
+	/* logind's inhibitor while sound plays (keep_awake): the playback thread says whether, the
+	 * main loop asks for it and holds its descriptor */
+	atomic_bool awake, awake_scheduled;
+	bool awake_asking, awake_refused; /* a request runs; its failure is logged (once) */
+	GUnixFDList *inhibitor;           /* NULL: not held */
 	struct jingle end_jingle, busy_jingle, connected_jingle;
 	/* Under out_lock: the playback thread mixes it while jingle_playing */
 	const struct jingle *jingle;
@@ -639,6 +655,58 @@ static void set_streaming(struct bridge *b, bool on)
 	pthread_mutex_unlock(&b->route_lock);
 }
 
+static void on_inhibitor(GObject *source, GAsyncResult *result, gpointer user_data)
+{
+	struct bridge *b = user_data;
+	GUnixFDList *fds = NULL;
+	GError *error = NULL;
+	GVariant *reply =
+		g_dbus_connection_call_with_unix_fd_list_finish(G_DBUS_CONNECTION(source), &fds, result, &error);
+	b->awake_asking = false;
+	if (!reply) {
+		if (!b->awake_refused)
+			fprintf(stderr, "audio-hal-bridge: the phone may suspend while sound plays: %s\n", error->message);
+		b->awake_refused = true;
+		g_error_free(error);
+		return;
+	}
+	g_variant_unref(reply);
+	b->awake_refused = false;
+	if (atomic_load(&b->awake))
+		b->inhibitor = g_steal_pointer(&fds);
+	g_clear_object(&fds); /* the sound is over already: closed, which releases it */
+}
+
+/* Takes or releases the inhibitor. Main thread. */
+static void awake_apply(struct bridge *b)
+{
+	if (!atomic_load(&b->awake)) {
+		g_clear_object(&b->inhibitor); /* closes the descriptor */
+	} else if (!b->inhibitor && !b->awake_asking && b->system_bus) {
+		b->awake_asking = true;
+		g_dbus_connection_call_with_unix_fd_list(
+			b->system_bus, "org.freedesktop.login1", "/org/freedesktop/login1",
+			"org.freedesktop.login1.Manager", "Inhibit",
+			g_variant_new("(ssss)", "sleep", "audio-hal-bridge", "Sound plays", "block"),
+			G_VARIANT_TYPE("(h)"), G_DBUS_CALL_FLAGS_NONE, -1, NULL, NULL, on_inhibitor, b);
+	}
+}
+
+static gboolean awake_update(gpointer data)
+{
+	struct bridge *b = data;
+	atomic_store(&b->awake_scheduled, false);
+	awake_apply(b);
+	return G_SOURCE_REMOVE;
+}
+
+/* Whether the output needs the phone awake. Playback thread, at every transfer. */
+static void keep_awake(struct bridge *b, bool on)
+{
+	if (atomic_exchange(&b->awake, on) != on && !atomic_exchange(&b->awake_scheduled, true))
+		g_idle_add(awake_update, b);
+}
+
 /* Outputs: ask the graph of each streaming sink for data whenever less than one transfer is
  * queued, mix what the sinks queued and hand it to the HAL as one transfer. write() blocks
  * until the device has room, which paces the graphs. */
@@ -659,6 +727,7 @@ static void *playback_thread(void *data)
 	unsigned linger_chunks = OUT_LINGER_MS / chunk_ms;
 	bool standby = true;
 	unsigned lingered = 0;
+	size_t silent_ms = 0; /* zeros only for this long, up to AWAKE_SILENCE_MS */
 
 	memset(mix, 0, sizeof mix);
 	pthread_mutex_lock(&b->out_lock);
@@ -688,6 +757,7 @@ static void *playback_thread(void *data)
 				spa_ringbuffer_init(&sinks[i]->ring);
 			pthread_mutex_unlock(&b->out_lock);
 			set_streaming(b, false);
+			keep_awake(b, false);
 			pthread_mutex_lock(&b->out_lock);
 			/* Unless a sink has started meanwhile */
 			if (!b->quit && !b->speaker.active && !b->earpiece.active && !b->phones.active &&
@@ -714,6 +784,8 @@ static void *playback_thread(void *data)
 			standby = false;
 			pthread_mutex_unlock(&b->out_lock);
 			set_streaming(b, true);
+			silent_ms = 0;
+			keep_awake(b, true);
 			memset(mix, 0, chunk);
 			for (unsigned i = 0; i < warmup_chunks && !b->quit; i++) {
 				pthread_mutex_lock(&b->hal_out_lock);
@@ -793,6 +865,9 @@ static void *playback_thread(void *data)
 			memset(mix, 0, chunk);
 		b->out->write(b->out, mix, chunk);
 		pthread_mutex_unlock(&b->hal_out_lock);
+		bool silent = !mix[0] && !memcmp(mix, mix + 1, chunk - sizeof *mix);
+		silent_ms = silent ? SPA_MIN(silent_ms + chunk_ms, (size_t)AWAKE_SILENCE_MS) : 0;
+		keep_awake(b, silent_ms < AWAKE_SILENCE_MS);
 		if (played) /* its last transfer is with the HAL */
 			g_idle_add(on_jingle_played, played);
 		/* After the write: the HAL sets its path (both amplifiers on) when it leaves standby
@@ -3283,6 +3358,7 @@ static void on_system_bus(GObject *source, GAsyncResult *result, gpointer user_d
 	g_dbus_connection_signal_subscribe(b->system_bus, "org.freedesktop.ModemManager1",
 					   "org.freedesktop.ModemManager1.Call", "StateChanged", NULL, NULL,
 					   G_DBUS_SIGNAL_FLAGS_NONE, on_call_signal, b, NULL);
+	awake_apply(b); /* sound that played before the bus was there */
 }
 
 /* A call again while the jingle plays: it stops, call mode stays. Call with route_lock held. */
@@ -3444,6 +3520,7 @@ int main(int argc, char *argv[])
 	qcril_audio_free(b.qcril);
 	b.qcril = NULL;
 	g_bus_unown_name(owner);
+	g_clear_object(&b.inhibitor);
 	g_clear_object(&b.system_bus);
 	/* The headset back in its profile, the HAL off Bluetooth */
 	pw_thread_loop_lock(b.loop);

@@ -1796,6 +1796,8 @@ static void exec_locked(char **a, const char *line)
 		}
 	} else if (!strcmp(cmd, "amp")) {
 		say("amp-set %s=%d", a[1], set_earpiece_amp(atoi(a[1])));
+	} else if (!strcmp(cmd, "awake")) {
+		say("awake=%d", atomic_load(&B->awake));
 	} else if (!strcmp(cmd, "deadline")) {
 		/* deadline:<nanoseconds of now>: 50 ms later, carried into the seconds */
 		struct timespec now, until;
