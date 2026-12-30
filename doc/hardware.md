@@ -504,6 +504,10 @@ feedbackd a uinput force-feedback device (tagged `FEEDBACKD_TYPE=vibra`) and pla
 `/sys/class/leds/vibrator` or the AIDL `IVibrator`. The driver needs `haptic_ram.bin`; without it
 nothing vibrates. Android in Waydroid gets `IVibrator` version 2 from the same bridge.
 
+The Edge 50 Neo's motor hangs on a FourSemi driver (fs3001), whose force-feedback device is called
+`fshaptic` and is driven the same way. Its AIDL `IVibrator` is no fallback: it reports success, but
+finds no motor.
+
 ## Sensors
 
 The sensors sit on the sensor hub (SCP) and are reached only through the AIDL `ISensors` HAL;

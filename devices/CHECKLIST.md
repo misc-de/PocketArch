@@ -334,7 +334,9 @@ from `wifi-calling-bridge`), which is the proof.
   `sm8635-vidc`). Try GStreamer's own `v4l2` codecs first. **Seen:** on the Ultra they register for
   `msm_vidc` above the software codecs, but the driver takes only dma-bufs the program brings
   along, and videos did not play.
-- **Vibration:** the force-feedback device for `vibrator-ff-bridge`.
+- **Vibration:** the force-feedback device for `vibrator-ff-bridge` (its name in
+  `kernel_ff_names`; the journal names the backend in use). A HAL that reports success proves
+  nothing: feel a key press.
 
 ## 12. Sensors, keys and biometrics
 

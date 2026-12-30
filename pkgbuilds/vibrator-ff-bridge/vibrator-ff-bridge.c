@@ -3,10 +3,10 @@
  *
  * feedbackd drives vibration motors through the kernel force-feedback API (FF_RUMBLE,
  * FF_PERIODIC). This daemon creates such a device and forwards the effects, in this order of
- * preference, to the force-feedback device of the vendor haptics driver (Awinic "aw-haptic-hv",
- * which feedbackd cannot use directly: it only plays FF_CONSTANT and waveform ids), to the
- * LED-class vibrator of the vendor kernel (/sys/class/leds/vibrator) or to the AIDL HAL
- * android.hardware.vibrator.IVibrator/default over binder.
+ * preference, to the force-feedback device of the vendor haptics driver (Awinic "aw-haptic-hv" or
+ * FourSemi "fshaptic", which feedbackd cannot use directly: they only play FF_CONSTANT and
+ * waveform ids), to the LED-class vibrator of the vendor kernel (/sys/class/leds/vibrator) or to
+ * the AIDL HAL android.hardware.vibrator.IVibrator/default over binder.
  * A udev rule tags the device with FEEDBACKD_TYPE=vibra, so feedbackd stays unchanged.
  *
  * Transaction codes follow the frozen AIDL definition (android.hardware.vibrator version 2).
@@ -39,7 +39,6 @@
 #include <gbinder.h>
 
 #define DEVICE_NAME     "vibrator-ff-bridge"
-#define KERNEL_FF_NAME  "aw-haptic-hv"
 #define SYSFS_DIR       "/sys/class/leds/vibrator"
 #define BINDER_DEVICE   "/dev/binder"
 #define VIB_IFACE       "android.hardware.vibrator.IVibrator"
@@ -92,12 +91,17 @@ enum {
 /* Between the starts of the two clicks of a double click */
 #define DOUBLE_CLICK_GAP_MS 100
 
+/* The force-feedback devices of the vendor haptics drivers: Awinic, FourSemi (fs3001; Android's HAL
+ * reports success there but finds no motor) */
+static const char *const kernel_ff_names[] = { "aw-haptic-hv", "fshaptic", NULL };
+
 typedef struct {
   int                    fd;
   struct ff_effect       effects[MAX_EFFECTS];
   gboolean               used[MAX_EFFECTS];
   guint                  gain;          /* 0..0xffff */
   int                    kfd;           /* kernel FF device of the vendor driver, or -1 */
+  const char            *kname;         /* its name (kernel_ff_names) */
   gint16                 kid;           /* its uploaded effect, or -1 */
   gboolean               sysfs;
   gint64                 tap_end;       /* monotonic µs until a lengthened tap may run */
@@ -109,7 +113,7 @@ typedef struct {
   guint                  delay_id;
 } Bridge;
 
-static Bridge bridge = { .fd = -1, .gain = 0xffff, .kfd = -1, .kid = -1 };
+static Bridge bridge = { .fd = -1, .gain = 0xffff, .kfd = -1, .kname = "", .kid = -1 };
 
 /* Android in the Waydroid container: its vibrator service drives the same motor */
 typedef struct {
@@ -124,7 +128,7 @@ typedef struct {
 
 static Android android = { .amplitude = 1.0 };
 
-/* Find and open the vendor haptics FF device (KERNEL_FF_NAME) among /dev/input/event*; -1 if absent */
+/* Find and open the vendor haptics FF device (kernel_ff_names) among /dev/input/event*; -1 if absent */
 static int
 kernel_ff_open (void)
 {
@@ -142,10 +146,13 @@ kernel_ff_open (void)
     fd = open (path, O_RDWR | O_CLOEXEC);
     if (fd < 0)
       continue;
-    if (ioctl (fd, EVIOCGNAME (sizeof name - 1), name) >= 0 && g_str_equal (name, KERNEL_FF_NAME)) {
-      g_message ("Backend: %s (%s)", KERNEL_FF_NAME, path);
-      return fd;
-    }
+    if (ioctl (fd, EVIOCGNAME (sizeof name - 1), name) >= 0)
+      for (gsize i = 0; kernel_ff_names[i]; i++)
+        if (g_str_equal (name, kernel_ff_names[i])) {
+          bridge.kname = kernel_ff_names[i];
+          g_message ("Backend: %s (%s)", bridge.kname, path);
+          return fd;
+        }
     close (fd);
   }
   return -1;
@@ -157,7 +164,7 @@ kernel_ff_write (guint16 code, gint32 value)
   struct input_event ev = { .type = EV_FF, .code = code, .value = value };
 
   if (write (bridge.kfd, &ev, sizeof ev) != sizeof ev)
-    g_warning ("%s: %s", KERNEL_FF_NAME, g_strerror (errno));
+    g_warning ("%s: %s", bridge.kname, g_strerror (errno));
 }
 
 /* Play ms milliseconds at amplitude 0..1 on the vendor FF device */
@@ -183,7 +190,7 @@ kernel_ff_on (guint ms, double amplitude)
   e.replay.length = ms;
   kernel_ff_write (FF_GAIN, CLAMP (amplitude, 0.01, 1.0) * 0x7fff);
   if (ioctl (bridge.kfd, EVIOCSFF, &e) < 0) {
-    g_warning ("%s: cannot upload effect: %s", KERNEL_FF_NAME, g_strerror (errno));
+    g_warning ("%s: cannot upload effect: %s", bridge.kname, g_strerror (errno));
     return;
   }
   bridge.kid = e.id;

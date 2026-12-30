@@ -553,7 +553,7 @@ def test_gain_from_feedbackd_is_clamped(vib):
 def test_vendor_device_that_takes_no_events(vib):
     r = vib("kernel-broken", "on:100:1")
     # Reported, the effect is still uploaded and started as far as the driver lets it
-    assert "aw-haptic-hv: Bad file descriptor" in r.stderr
+    assert ": Bad file descriptor" in r.stderr
     assert "upload type=82 length=100 id=-1" in r.stdout
 
 
@@ -658,6 +658,18 @@ def test_find_vendor_device(built, vib):
     (d / "input" / "event2").write_bytes(b"")        # no name
     vendor_device(d)
     assert kv(vib("find").stdout)["found"] == "/input/event3"
+
+
+@pytest.mark.parametrize("name", ["aw-haptic-hv", "fshaptic"])
+def test_vendor_devices_by_name(built, vib, name):
+    d, binary = built
+    vendor_device(d, name, "event4")
+    r = vib("find")
+    assert kv(r.stdout)["found"] == "/input/event4"
+    assert f"Backend: {name} (" in r.stdout + r.stderr
+    # The whole name counts
+    vendor_device(d, name + "-other", "event4")
+    assert kv(vib("find").stdout)["found"] == "none"
 
 
 def test_no_vendor_device(built, vib):
