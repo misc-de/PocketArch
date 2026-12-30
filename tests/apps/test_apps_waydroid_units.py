@@ -144,5 +144,28 @@ def test_googles_services_are_updated_by_a_timer():
     assert 'ln -s ../waydroid-plinius-google.timer -t "$pkgdir/usr/lib/systemd/system/timers.target.wants"' in pkgbuild
 
 
+def test_android_with_the_session():
+    files = PKG / "pocketarch-waydroid"
+    service = unit(files / "pocketarch-android-autostart.service")
+    assert service["Service"]["ExecStart"] == "/usr/bin/waydroid session start"
+    # Nothing without a set-up Android; it comes and goes with the session (Phosh's Wayland socket)
+    assert service["Unit"]["ConditionPathExists"] == "/var/lib/waydroid/waydroid.cfg"
+    for key in ("After", "PartOf"):
+        assert service["Unit"][key] == "graphical-session.target"
+    assert service["Install"]["WantedBy"] == "graphical-session.target"
+    # "Stop" in Settings ends it: nothing brings it back before the next session
+    assert "Restart" not in service["Service"]
+    # The container manager comes up after Phosh: waited for, and systemd waits for that
+    wait = service["Service"]["ExecStartPre"].split()
+    assert wait[:3] == ["/usr/bin/gdbus", "wait", "--system"] and wait[-1] == "id.waydro.Container"
+    assert int(service["Service"]["TimeoutStartSec"]) > int(wait[wait.index("--timeout") + 1])
+    # Installed, but on for nobody until Settings enables it
+    pkgbuild = (files / "PKGBUILD").read_text()
+    assert 'install -Dm644 pocketarch-android-autostart.service -t "$pkgdir/usr/lib/systemd/user"' in pkgbuild
+    assert "../pocketarch-android-autostart.service" not in pkgbuild
+    panel = (PKG / "pocketarch-gnome-control-center" / "cc-android-panel.c").read_text()
+    assert '"/usr/lib/systemd/user/pocketarch-android-autostart.service"' in panel
+
+
 def test_remove_disables_the_container(fake_bin):
     assert scriptlet(fake_bin, "pre_remove", "1.6.3-6") == [["disable", "waydroid-container.service"]]

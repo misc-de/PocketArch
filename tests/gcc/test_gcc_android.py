@@ -35,6 +35,8 @@ STORES = "/usr/lib/waydroid-plinius/waydroid-plinius-stores"
 GOOGLE = "/usr/lib/waydroid-plinius/waydroid-plinius-google"
 CFG = "/var/lib/waydroid/waydroid.cfg"
 STATE = "/var/lib/waydroid/plinius-android.json"
+AUTOSTART = "pocketarch-android-autostart.service"
+AUTOSTART_FILE = "/usr/lib/systemd/user/" + AUTOSTART
 
 GLUE = r'''
 #include <glib/gstdio.h>
@@ -84,7 +86,7 @@ STORES_FAILED = "The app stores could not be installed; turn them on below App S
 @pytest.fixture(scope="module")
 def program(gcc_session, tmp_path_factory):
     reps = [(f'"{p}"', f'"{{root}}{p}"') for p in (POLICY_DIR, POLICY, IMAGE, MANAGE, USAGE, STORES, GOOGLE, CFG,
-                                                                  STATE)]
+                                                                  STATE, AUTOSTART_FILE)]
     # Looks every second instead of every three
     reps.append(("#define POLL_SECONDS 3", "#define POLL_SECONDS 1"))
     return build_panel(gcc_session, tmp_path_factory.mktemp("android"), "android", ["cc-android-panel.c"], GLUE,
@@ -202,6 +204,30 @@ def values(screen, group):
 
 def groups(screen):
     return [g.get("text") for g in screen.find(type="AdwPreferencesGroup")]
+
+
+def autostart(android, enabled=False, code=0, hold=False):
+    """The unit is installed; systemctl links and unlinks it as systemd does, or fails with code."""
+    unit = android.path(AUTOSTART_FILE)
+    unit.parent.mkdir(parents=True, exist_ok=True)
+    unit.write_text("[Unit]\n")
+    link = android.world.home / ".config/systemd/user/graphical-session.target.wants" / AUTOSTART
+    link.parent.mkdir(parents=True, exist_ok=True)
+    if enabled:
+        link.symlink_to(unit)
+    android.world.fake_bin.stub("systemctl", f"""
+{"sleep 1" if hold else ""}
+[ {code} = 0 ] || exit {code}
+case "$2" in
+enable) ln -sf "{unit}" "{link}" ;;
+disable) rm -f "{link}" ;;
+esac""")
+    return link
+
+
+def autostart_row(screen):
+    rows = screen.find(type="AdwSwitchRow", text="Start Automatically")
+    return rows[0] if rows else None
 
 
 # --- before the set-up -----------------------------------------------------------------------------
@@ -328,6 +354,78 @@ def test_a_stop_that_fails_says_so(program, gcc_world, android):
     s = r.dump("after")
     assert s.one(type="GtkButton", text="Stop").get("sensitive", True)
     assert any("lxc-stop failed" in w["message"] for w in r.warnings())
+
+
+# --- Android with the session ----------------------------------------------------------------------
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_start_automatically_shows_what_systemd_has(program, gcc_world, android, enabled):
+    set_up_running(android)
+    autostart(android, enabled)
+    r = gcc_world.run(program, [wait_for(subtitle="Running"), dump("page")])
+    row = autostart_row(r.dump("page"))
+    assert row["active"] is enabled
+    assert row["subtitle"] == ("Android starts with the phone, not only with the first Android app. Its apps open "
+                               "faster, but it always takes up memory.")
+    # Showing it changes nothing
+    assert gcc_world.fake_bin.calls("systemctl") == []
+    assert not r.warnings()
+
+
+@pytest.mark.parametrize("on", [True, False])
+def test_start_automatically_enables_the_unit_for_the_next_session(program, gcc_world, android, on):
+    set_up_running(android)
+    link = autostart(android, enabled=not on)
+    r = gcc_world.run(program, [wait_for(subtitle="Running"),
+                                set_active(on, type="AdwSwitchRow", text="Start Automatically"), settle(400),
+                                dump("page")])
+    # Not --now: an Android that runs goes on, one that does not is not started
+    assert gcc_world.fake_bin.calls("systemctl") == [["--user", "enable" if on else "disable", AUTOSTART]]
+    assert link.is_symlink() is on
+    row = autostart_row(r.dump("page"))
+    assert row["active"] is on and row.get("sensitive", True)
+    assert not gcc_world.calls(CONTAINER, "Stop")
+    assert not r.warnings()
+
+
+@pytest.mark.parametrize("missing", [False, True])
+def test_start_automatically_that_fails_goes_back(program, gcc_world, android, missing):
+    set_up_running(android)
+    link = autostart(android, code=1)
+    if missing:
+        (gcc_world.fake_bin.path / "systemctl").unlink()
+    r = gcc_world.run(program, [wait_for(subtitle="Running"),
+                                set_active(True, type="AdwSwitchRow", text="Start Automatically"),
+                                wait_for(text="The setting could not be changed"), dump("page")])
+    row = autostart_row(r.dump("page"))
+    assert row["active"] is False and row.get("sensitive", True)
+    assert not link.is_symlink()
+    assert ["Changing Android's automatic start failed" in w["message"] for w in r.warnings()] == [True]
+
+
+def test_no_automatic_start_without_android_or_the_unit(program, gcc_world, android):
+    # An older pocketarch-waydroid has no such unit
+    set_up_running(android)
+    r = gcc_world.run(program, [wait_for(subtitle="Running"), dump("page")])
+    assert autostart_row(r.dump("page")) is None
+    # Not set up: nothing to start
+    autostart(android)
+    android.path(CFG).unlink()
+    available(android)
+    r = gcc_world.run(program, [wait_for(contains="Download 1.2\xa0GB"), dump("page")])
+    assert autostart_row(r.dump("page")) is None
+
+
+def test_the_page_going_while_the_automatic_start_changes(program, gcc_world, android):
+    set_up_running(android)
+    autostart(android, hold=True)
+    r = gcc_world.run(program, [wait_for(subtitle="Running"),
+                                set_active(True, type="AdwSwitchRow", text="Start Automatically"), settle(100),
+                                dump("page")])
+    # The user's choice stays shown while systemctl works
+    row = autostart_row(r.dump("page"))
+    assert row["active"] is True and row["sensitive"] is False
+    assert not r.warnings()
 
 
 def test_an_update_leads_to_the_updates_page(program, gcc_world, android):

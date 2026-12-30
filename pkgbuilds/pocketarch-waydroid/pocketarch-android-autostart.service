@@ -1,0 +1,25 @@
+[Unit]
+Description=Android starts with the session instead of with the first Android app
+# Off by default: systemctl --user enable pocketarch-android-autostart.service (GNOME Settings >
+# Android > Start Automatically). Without a set-up Android nothing runs
+ConditionPathExists=/var/lib/waydroid/waydroid.cfg
+ConditionUser=!root
+# Phosh's Wayland socket is there then, and Android ends with it
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+# Waydroid's container manager comes up after Phosh (up to a minute after boot), and a session
+# gives up on it after 25 seconds, without an error
+ExecStartPre=/usr/bin/gdbus wait --system --timeout 300 id.waydro.Container
+TimeoutStartSec=330
+# Runs as long as Android does. An Android app that was faster has started the session already:
+# this one ends at once then. "Stop" in Settings ends it, and nothing starts it again before the
+# next session: the next Android app starts Android, as without this unit
+ExecStart=/usr/bin/waydroid session start
+# The journal keeps notice and above (50-plinius-journald.conf)
+SyslogLevel=notice
+Slice=session.slice
+
+[Install]
+WantedBy=graphical-session.target

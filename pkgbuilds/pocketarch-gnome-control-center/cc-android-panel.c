@@ -9,7 +9,9 @@
  * - Set up: whether Android runs (Waydroid's container manager on the system bus,
  *   id.waydro.Container: GetSession, every few seconds while the page shows) with "Stop", which
  *   ends Android and its apps (Waydroid lets any user do that; it starts again with the next
- *   Android app); the image's versions (/var/lib/waydroid/plinius-android.json, written by
+ *   Android app); "Start Automatically", off by default, which enables the user unit that starts
+ *   Android with the session (pocketarch-android-autostart.service; it changes nothing about an
+ *   Android that runs or not right now); the image's versions (/var/lib/waydroid/plinius-android.json, written by
  *   plinius-android-image) and whether the channel has a newer one (plinius-android-image check
  *   --json), which the Updates page installs with the system; the storage Android takes
  *   ("pkexec waydroid-plinius-usage", no PIN: Android's files belong to its own user IDs); and
@@ -72,6 +74,10 @@
 /* Waydroid: set up once its configuration is there; the image's versions as installed */
 #define WAYDROID_CFG "/var/lib/waydroid/waydroid.cfg"
 #define ANDROID_STATE "/var/lib/waydroid/plinius-android.json"
+
+/* Starts Android with the user's session once enabled */
+#define AUTOSTART_UNIT "pocketarch-android-autostart.service"
+#define AUTOSTART_UNIT_FILE "/usr/lib/systemd/user/pocketarch-android-autostart.service"
 
 #define CONTAINER_NAME "id.waydro.Container"
 #define CONTAINER_PATH "/ContainerManager"
@@ -167,6 +173,7 @@ struct _CcAndroidPanel {
 
     AdwActionRow *status_row;
     GtkWidget *stop_button;
+    AdwSwitchRow *autostart_row;
 
     /* Not set up */
     AdwPreferencesGroup *setup_group;
@@ -859,6 +866,71 @@ on_stop_clicked (CcAndroidPanel *self)
                        self->cancellable, stop_done, self);
 }
 
+/* ----- Android with the session ----- */
+
+/* What "systemctl --user enable" links to */
+static gboolean
+autostart_enabled (void)
+{
+    g_autofree char *link = g_build_filename (g_get_user_config_dir (), "systemd", "user", "graphical-session.target.wants",
+                                              AUTOSTART_UNIT, NULL);
+
+    return g_file_test (link, G_FILE_TEST_EXISTS);
+}
+
+/* The switch as systemd has it, also after a change that failed */
+static void
+sync_autostart (CcAndroidPanel *self)
+{
+    gtk_widget_set_visible (GTK_WIDGET (self->autostart_row),
+                            self->set_up && g_file_test (AUTOSTART_UNIT_FILE, G_FILE_TEST_EXISTS));
+    gtk_widget_set_sensitive (GTK_WIDGET (self->autostart_row), TRUE);
+    adw_switch_row_set_active (self->autostart_row, autostart_enabled ());
+}
+
+static void
+autostart_failed (CcAndroidPanel *self, GError *error)
+{
+    g_warning ("Changing Android's automatic start failed: %s", error->message);
+    adw_toast_overlay_add_toast (self->toast_overlay, adw_toast_new (P_("The setting could not be changed")));
+    sync_autostart (self);
+}
+
+static void
+autostart_done (GObject *source, GAsyncResult *result, gpointer data)
+{
+    g_autoptr(GError) error = NULL;
+    gboolean ok = g_subprocess_wait_check_finish (G_SUBPROCESS (source), result, &error);
+
+    /* The page is gone; systemctl goes on without it */
+    if (g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
+        return;
+    if (ok)
+        sync_autostart (CC_ANDROID_PANEL (data));
+    else
+        autostart_failed (CC_ANDROID_PANEL (data), error);
+}
+
+static void
+on_autostart_changed (CcAndroidPanel *self)
+{
+    gboolean on = adw_switch_row_get_active (self->autostart_row);
+    /* Without --now: it is about the next start, Android stays as it is */
+    const char *argv[] = { "systemctl", "--user", on ? "enable" : "disable", AUTOSTART_UNIT, NULL };
+    g_autoptr(GSubprocess) process = NULL;
+    g_autoptr(GError) error = NULL;
+
+    /* Set from the system: nothing to do */
+    if (on == autostart_enabled ())
+        return;
+    gtk_widget_set_sensitive (GTK_WIDGET (self->autostart_row), FALSE);
+    process = g_subprocess_newv (argv, G_SUBPROCESS_FLAGS_STDOUT_SILENCE | G_SUBPROCESS_FLAGS_STDERR_SILENCE, &error);
+    if (process == NULL)
+        autostart_failed (self, error);
+    else
+        g_subprocess_wait_check_async (process, self->cancellable, autostart_done, self);
+}
+
 static gboolean
 poll_cb (gpointer data)
 {
@@ -897,6 +969,7 @@ refresh (CcAndroidPanel *self)
     gtk_widget_set_visible (GTK_WIDGET (self->storage_group), FALSE);
     gtk_widget_set_visible (GTK_WIDGET (self->stores_group), self->set_up && self->store_rows->len > 0);
     gtk_widget_set_visible (GTK_WIDGET (self->google_group), FALSE);
+    sync_autostart (self);
     query_session (self);
 
     if (!self->set_up) {
@@ -1850,6 +1923,13 @@ cc_android_panel_init (CcAndroidPanel *self)
     g_signal_connect_swapped (self->stop_button, "clicked", G_CALLBACK (on_stop_clicked), self);
     adw_action_row_add_suffix (self->status_row, self->stop_button);
     adw_preferences_group_add (ADW_PREFERENCES_GROUP (status_group), GTK_WIDGET (self->status_row));
+    self->autostart_row = ADW_SWITCH_ROW (adw_switch_row_new ());
+    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->autostart_row), P_("Start Automatically"));
+    adw_action_row_set_subtitle (ADW_ACTION_ROW (self->autostart_row),
+                                 P_("Android starts with the phone, not only with the first Android app. Its apps open "
+                                    "faster, but it always takes up memory."));
+    g_signal_connect_swapped (self->autostart_row, "notify::active", G_CALLBACK (on_autostart_changed), self);
+    adw_preferences_group_add (ADW_PREFERENCES_GROUP (status_group), GTK_WIDGET (self->autostart_row));
     adw_preferences_page_add (ADW_PREFERENCES_PAGE (page), ADW_PREFERENCES_GROUP (status_group));
 
     /* Not set up: the image of the channel, and the button */

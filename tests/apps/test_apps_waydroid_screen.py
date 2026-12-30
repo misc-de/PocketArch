@@ -218,6 +218,40 @@ def test_another_session_becomes_active(screen, fake_bin):
     assert keyevents(fake_bin) == ["KEYCODE_SLEEP"]
 
 
+def test_android_that_boots_while_the_phone_is_locked_goes_to_sleep(screen, fake_bin, monkeypatch):
+    # Started with the session (pocketarch-android-autostart): the lock came before Android
+    monkeypatch.setenv("FAKE_STATE", "STOPPED")
+    monkeypatch.setattr(screen.GLib, "timeout_add_seconds", lambda secs, fn: 7)
+    seat(screen)
+    s = session(screen, True)
+    w = screen.Watcher(None)
+    st = screen.Settings(None, booted=w.android_booted)
+    assert keyevents(fake_bin) == []
+    monkeypatch.setenv("FAKE_STATE", "RUNNING")
+    monkeypatch.setenv("FAKE_BOOTED", "")
+    assert st.on_poll() == GLib.SOURCE_CONTINUE and keyevents(fake_bin) == []
+    monkeypatch.setenv("FAKE_BOOTED", "1")
+    assert st.on_poll() == GLib.SOURCE_REMOVE
+    assert keyevents(fake_bin) == ["KEYCODE_SLEEP"]
+    # Unlocked by then: it is awake already
+    s.change(LockedHint=GLib.Variant("b", False))
+    st.on_poll()
+    assert keyevents(fake_bin) == ["KEYCODE_SLEEP", "KEYCODE_WAKEUP"]
+
+
+def test_a_new_session_waits_for_its_android(screen, fake_bin, monkeypatch):
+    st = seat(screen)
+    session(screen, False)
+    w = screen.Watcher(None)
+    told = []
+    w.new_session = lambda: told.append(w.session.path)
+    other = session(screen, True, "/org/freedesktop/login1/session/_32")
+    st.change(CanGraphical=GLib.Variant("b", True))
+    assert told == []
+    st.change(ActiveSession=GLib.Variant("(so)", ("2", other.path)))
+    assert told == [other.path]
+
+
 def test_no_active_session(screen, fake_bin):
     st = seat(screen, "/")
     w = screen.Watcher(None)
@@ -259,6 +293,17 @@ def test_main_keeps_the_watcher_while_the_loop_runs(screen, fake_bin, monkeypatc
     # Android's settings were applied as the service came up
     assert len(scripts(fake_bin)) == 1
 
+
+def test_main_applies_the_settings_for_a_new_session(screen, fake_bin, monkeypatch):
+    st = seat(screen)
+    session(screen, False)
+    monkeypatch.setattr(screen.Gio, "bus_get_sync", lambda kind, cancel: None)
+
+    def loop_run(self):
+        st.change(ActiveSession=GLib.Variant("(so)", ("2", session(screen, False, "/s/2").path)))
+    monkeypatch.setattr(screen.GLib, "MainLoop", lambda: type("L", (), {"run": loop_run})())
+    assert screen.main() == 0
+    assert len(scripts(fake_bin)) == 2
 
 
 # ---- Android's settings as the phone's ----

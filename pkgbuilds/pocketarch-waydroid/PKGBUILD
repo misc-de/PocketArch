@@ -4,7 +4,7 @@
 pkgname=pocketarch-waydroid
 _pkgname=waydroid
 pkgver=1.6.3
-pkgrel=45
+pkgrel=46
 pkgdesc="A container-based approach to boot a full Android system on a regular Linux system (Plinius: the phone's devices and NFC stay as they are, Android gets the phone's hardware through the HAL bridges)"
 arch=('any')
 url="https://waydro.id/"
@@ -79,6 +79,7 @@ source=("$_pkgname::git+https://github.com/waydroid/waydroid.git#commit=$_commit
 	pocketarch-android-pulse.conf
 	pocketarch-android-pulse.socket
 	pocketarch-android-pulse.service
+	pocketarch-android-autostart.service
 	display_settings.xml
 	plinius-sensors.xml
 	plinius-gnss.xml
@@ -109,7 +110,7 @@ sha256sums=('SKIP'
 	'3b5859a8e47193b8b33525f52cb2fa4f142d1d47dbfbaceae14274e61ec9ed54'
 	'baff6a153532178ae6d650feec9328cf90d7a0e0df7faf9c1631037588850c79'
 	'660653dc5366760013aec80ab774c0cf5244b53d8347c5bf18d99b62ad3fed5f'
-	'ecd18be22c0d877a2484f2c46a1e8a6dc8a1986485044a6c0736af9f42c9a712'
+	'315e4e9c8f0bb218b93f421aa141dccb7eb4f4a1c3e4b58107d52f2dc8879985'
 	'a1b70adf318961fa72cd545476a317053faaa5b3ddcbebd2b9fd299c7094c6d6'
 	'e24eb2611a3b1d840ed6f35bcda59a8af8e9f065139ea68d94538243813fb3b3'
 	'df27fd06676805dccca1b12dbeef46255b6d8334b8b8de04a72e57948132d816'
@@ -128,6 +129,7 @@ sha256sums=('SKIP'
 	'2fdc039af4a2121a42c8befbfd459b8ac8fd6a9ce1f370b704b28f2b6fc753f5'
 	'16c42ce1e158e25bd4a30b98be182da59bc860118331f16a3bb2e27cc94f39cb'
 	'dac896531d3c6934c3d52a18c0cde5be9e0029f9cd3726aaff8248254d90c740'
+	'716537bbe95d092e0afcf81c47b2b367f94ff895da176e1f1f542c14b1efcc5a'
 	'5eee68d553baf9f2f4c2214c6d1a146f38c4a5a376d8b64dbc894f0e783797a1'
 	'a34c61ca80fe9ac73ffaac0ca95c9fbe0fce1665d8f32554aef60d3b1899593d'
 	'3a6d92171607fe70d09e920d8863e8076718ef09f9435e796fdd7e092fc7abf7'
@@ -224,6 +226,9 @@ package() {
 		-t "$pkgdir/usr/lib/systemd/user"
 	# What Android plays as a player of the phone (MPRIS), started by the server of its sound
 	install -Dm644 waydroid-plinius-mpris.service -t "$pkgdir/usr/lib/systemd/user"
+	# Android with the session instead of with the first Android app: off until the user switches it
+	# on in Settings (Start Automatically), which enables it
+	install -Dm644 pocketarch-android-autostart.service -t "$pkgdir/usr/lib/systemd/user"
 	install -d "$pkgdir/usr/lib/systemd/user/sockets.target.wants"
 	ln -s ../pocketarch-android-pulse.socket -t "$pkgdir/usr/lib/systemd/user/sockets.target.wants"
 	install -Dm644 display_settings.xml plinius-no-trust.xml -t "$pkgdir/usr/share/waydroid-plinius"

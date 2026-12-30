@@ -15,7 +15,7 @@ not is in [TECHNICAL.md](../TECHNICAL.md#partly-working); the bridges are in
 | Set-up of the container | `waydroid-plinius-setup` (`ExecStartPre` of `waydroid-container.service`) | binder protocol, VINTF entries of the bridges, graphics, cameras, display, devices, containment |
 | Android follows the phone | `waydroid-plinius-screen.service` | lock, status bar, time zone, language, keyboard and more (below) |
 | The image | `plinius-android-image` | download, check and installation of Android's image from the update channel |
-| Settings' Android page | `cc-android-panel.c` in `pocketarch-gnome-control-center` | set up, stop, update, reset, remove, storage, app stores, Google's services |
+| Settings' Android page | `cc-android-panel.c` in `pocketarch-gnome-control-center` | set up, stop, start with the phone, update, reset, remove, storage, app stores, Google's services |
 | An Android app's page in Settings | `cc-plinius-appaccess.c` with `waydroid-plinius-app` | Android's permissions of the app, removing it |
 | Battery and NFC for Android | `health-hal-bridge`, `nfc-hal-bridge` | dependencies of `pocketarch-waydroid`; they serve only Android |
 | Sensors, GPS, vibration for Android | `sensor-proxy-bridge`, `gnss-nmea-bridge`, `vibrator-ff-bridge` | the Linux bridges, which serve Android as well |
@@ -120,15 +120,21 @@ what the phone mounts.
 
 `waydroid-container.service` runs from boot (enabled by the install script), but only on a phone
 where Android is set up (`ConditionPathExists=/var/lib/waydroid/waydroid.cfg`). Android itself
-starts with the first Android app.
+starts with the first Android app, or with the session where the user chose that.
 
 - **Start.** Every launcher has `StartupNotify`, so Phosh shows the app's icon with a spinner until
   its window comes. While Android boots, the splash says "Starting the Android environment…"
   (`X-Plinius-StartsAndroid`); the launcher allows 90 s (`X-Plinius-StartupTimeout`).
+- **Start with the phone.** "Start Automatically" on the Android page, off by default and per user,
+  enables the user unit `pocketarch-android-autostart.service`: it waits for the container service,
+  which comes up after Phosh, and starts Android's session. Apps then open without Android's boot,
+  for the memory Android takes all the time. The switch counts from the next start of the session;
+  after "Stop" Android stays off until the next Android app or session.
 - **Lock.** `waydroid-plinius-screen` follows logind's `LockedHint` of the active session. Locked,
   Android goes to sleep (`KEYCODE_SLEEP`), its NFC stops polling, and Waydroid freezes the
   container once Android asks to suspend. Unlocked, the container is thawed and Android wakes
-  (`KEYCODE_WAKEUP`).
+  (`KEYCODE_WAKEUP`). An Android that boots while the phone is locked goes to sleep once it has
+  booted.
 - **Freeze.** When Android asks to suspend, Waydroid freezes the container after two seconds
   (patch 0012), so that SurfaceFlinger finishes its last frame; frozen in the middle of it, the GPU
   driver reset the whole GPU. An unfreeze in those two seconds cancels the freeze.

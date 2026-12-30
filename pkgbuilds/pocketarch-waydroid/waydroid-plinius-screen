@@ -11,6 +11,9 @@ Phosh sets) while the container service runs:
             the container once Android asks to suspend.
   unlocked: the container is thawed and Android wakes up (KEYCODE_WAKEUP).
 
+An Android that boots while the phone is locked (pocketarch-android-autostart starts it with the
+session) goes to sleep once it has booted: before that it takes no key.
+
 Once Android has booted, its settings follow the phone's as well (Android keeps them; they are
 set where they differ):
 
@@ -490,10 +493,11 @@ class Settings:
     """Android's settings as the phone's: applied once Android has booted (looked at every
     BOOT_POLL seconds), again when timedated reports a new time zone, when the connection check
     changes and when the session user's settings of Phosh (dconf) or language (AccountsService)
-    change."""
+    change. booted is called each time an Android that was waited for is there."""
 
-    def __init__(self, bus, apply_fn=apply_settings):
+    def __init__(self, bus, apply_fn=apply_settings, booted=None):
         self.apply = apply_fn
+        self.booted = booted
         self.source = None
         self.user = None
         self.monitors = []
@@ -520,6 +524,8 @@ class Settings:
             return GLib.SOURCE_CONTINUE
         self.source = None
         self.watch(user)
+        if self.booted:
+            self.booted()
         return GLib.SOURCE_REMOVE
 
     def watch(self, user):
@@ -568,6 +574,7 @@ class Watcher:
         self.apply = apply_fn
         self.locked = None
         self.session = None
+        self.new_session = None  # called when another session becomes the active one
         self.seat = Gio.DBusProxy.new_sync(bus, Gio.DBusProxyFlags.NONE, None, LOGIN1, SEAT,
                                            LOGIN1 + ".Seat", None)
         self.seat.connect("g-properties-changed", self.on_seat_changed)
@@ -592,9 +599,16 @@ class Watcher:
             self.apply(locked)
         self.locked = locked
 
+    def android_booted(self):
+        """Android has booted: asleep if the phone is locked, as the lock came before it."""
+        if self.locked:
+            self.apply(True)
+
     def on_seat_changed(self, proxy, changed, invalidated):
         if "ActiveSession" in changed.keys():
             self.follow_session()
+            if self.new_session:
+                self.new_session()
 
     def on_session_changed(self, proxy, changed, invalidated):
         if "LockedHint" in changed.keys():
@@ -606,7 +620,9 @@ def main():
         bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
         # Held for as long as the loop runs: with them go their proxies and handlers
         watcher = Watcher(bus)
-        settings = Settings(bus)
+        settings = Settings(bus, booted=watcher.android_booted)
+        # Another session may start an Android of its own, which is waited for again
+        watcher.new_session = settings.update
     except GLib.Error as e:
         print("Cannot watch the phone: %s" % e.message, file=sys.stderr)
         return 1

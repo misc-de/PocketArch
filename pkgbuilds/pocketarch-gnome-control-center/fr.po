@@ -5028,6 +5028,18 @@ msgid "Ends Android and its apps until the next Android app starts"
 msgstr "Arrête Android et ses applications jusqu’au lancement de la prochaine application Android"
 
 #: cc-android-panel.c
+msgid "Start Automatically"
+msgstr "Démarrer automatiquement"
+
+#: cc-android-panel.c
+msgid "Android starts with the phone, not only with the first Android app. Its apps open faster, but it always takes up memory."
+msgstr "Android démarre avec le téléphone, et non avec la première application Android. Ses applications s’ouvrent plus vite, mais il occupe de la mémoire en permanence."
+
+#: cc-android-panel.c
+msgid "The setting could not be changed"
+msgstr "Le réglage n’a pas pu être modifié"
+
+#: cc-android-panel.c
 msgid ""
 "The image comes from the update channel, signed like the system's packages, "
 "and is updated with the system."
