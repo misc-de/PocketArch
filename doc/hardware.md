@@ -131,6 +131,11 @@ Settings > System > Hardware shows the chips and their firmware versions, collec
 - `pocketarch-datawatch` reconnects mobile data that is up but carries nothing.
   `plinius-mobile-firewall` drops new connections from outside on the data interfaces
   (`ccmni*` brought up by NetworkManager); the IMS interface for VoLTE stays open.
+- The modem's own connections, such as IMS, set no IPv6 default route: what a network announces
+  there leads nowhere, and a program that does not fall back to IPv4 hangs on it.
+  `lxc-android-halium` turns that off for every new interface. Motorola's `init.qcom.sh` turns it
+  on again on the Edge 50 Ultra, so `ctwo-device` sets it for each `rmnet_data*` and
+  `r_rmnet_data*` as it appears (`60-ctwo-modem.conf`).
 
 ### MMS
 
