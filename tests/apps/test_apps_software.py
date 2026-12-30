@@ -15,6 +15,7 @@ import locale
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -578,7 +579,13 @@ def timer(mod, sw, clock, monkeypatch):
     os.makedirs(sw / "statedir" / "plinius-software")
     monkeypatch.setattr(mod, "find_updates", lambda: setup["result"])
     monkeypatch.setattr(mod, "check_repo_stamp", lambda: setup["verdict"])
-    monkeypatch.setattr(mod, "send_update_notification", lambda summary, body: sent.append((summary, body)))
+    # "installed": what the check after an installation finds (packages, flatpaks, repo warning)
+    # while the notification is shown; None: nothing is installed meanwhile
+
+    def send(summary, body, settled):
+        sent.append((summary, body))
+        return setup.get("installed") is not None and settled(*setup["installed"])
+    monkeypatch.setattr(mod, "send_update_notification", send)
     return setup
 
 
@@ -598,6 +605,49 @@ def test_notify_updates_once_per_set(mod, timer):
     timer["result"] = (0, [("glibc", "1", "3")], [])
     mod.notify_updates()
     assert len(timer["sent"]) == 3
+
+
+@pytest.mark.parametrize("left, forgotten", [
+    (([], [], None), True),
+    (([], [], "a warning"), True),    # nothing left to install: the warning has its own notification
+    (([("glibc", "1", "2")], [], None), False),
+    (([], [("org.a", "3", "flathub")], None), False),
+])
+def test_installed_updates_take_their_notification_back(mod, sw, timer, left, forgotten):
+    timer["result"] = (0, [("glibc", "1", "2")], [("org.a", "3", "flathub")])
+    timer["installed"] = left
+    assert mod.notify_updates() == 0
+    notified = sw / "statedir" / "plinius-software" / "notified"
+    assert notified.exists() is not forgotten
+    # Forgotten: the same updates later (after going back to an older state) are announced again
+    mod.notify_updates()
+    assert len(timer["sent"]) == (2 if forgotten else 1)
+
+
+def test_repo_warning_taken_back_once_a_check_has_none(mod, sw, timer):
+    timer["verdict"] = {"result": "stale", "days": 9}
+    warning = sw / "statedir" / "plinius-software" / "repo-warning"
+    timer["installed"] = ([], [], "still old")
+    mod.notify_updates()
+    assert warning.exists()
+    warning.unlink()
+    timer["installed"] = ([("glibc", "1", "2")], [], None)
+    mod.notify_updates()
+    assert not warning.exists()
+
+
+@pytest.mark.parametrize("later, announced", [
+    ((2, [], []), False),                      # installed while the warning was on the screen
+    ((1, [], []), False),                      # offline by now: the next timer run tells
+    ((0, [("glibc", "1", "3")], []), True),
+])
+def test_updates_are_checked_again_after_the_warning(mod, timer, monkeypatch, later, announced):
+    timer["verdict"] = {"result": "stale", "days": 9}
+    results = [(0, [("glibc", "1", "2")], []), later]
+    monkeypatch.setattr(mod, "find_updates", lambda: results.pop(0))
+    assert mod.notify_updates() == 0
+    assert results == []
+    assert [s for s, _b in timer["sent"]] == ["Updates could not be verified"] + ["System update available"] * announced
 
 
 @pytest.mark.parametrize("metered, age, checks", [
@@ -1303,6 +1353,8 @@ def bus(mod, monkeypatch):
     monkeypatch.setattr(mod, "Gio", Proxy(real_gio, bus_get_sync=lambda kind: buses[kind],
                                           bus_watch_name_on_connection=watch))
     monkeypatch.setattr(mod, "GLib", Proxy(real_glib, MainLoop=Loop))
+    # The PC's own pacman must not reach a test
+    monkeypatch.setattr(mod, "watch_installs", lambda changed: [])
     return state
 
 
@@ -1321,7 +1373,7 @@ def test_update_notification_tapped_opens_settings_on_updates(mod, bus):
         assert bus.quit == 0
         session.emit("ActionInvoked", 17, "default")
     bus.script = tap
-    mod.send_update_notification("System update available", "2 packages can be updated.")
+    mod.send_update_notification("System update available", "2 packages can be updated.", None)
     session = bus.buses[mod.Gio.BusType.SESSION]
     notify, panel = session.calls
     assert notify[:4] == ("org.freedesktop.Notifications", "/org/freedesktop/Notifications",
@@ -1337,7 +1389,7 @@ def test_update_notification_tapped_opens_settings_on_updates(mod, bus):
 
 def test_update_notification_dismissed_or_phosh_gone(mod, bus):
     bus.script = lambda session, loop: session.emit("NotificationClosed", 17, 2)
-    mod.send_update_notification("s", "b")
+    mod.send_update_notification("s", "b", None)
     session = bus.buses[mod.Gio.BusType.SESSION]
     assert [c[3] for c in session.calls] == ["Notify"] and bus.quit == 1
     # The notification server leaves (Phosh restarted): nobody will tap it
@@ -1351,9 +1403,125 @@ def test_settings_that_cannot_be_reached(mod, bus, capsys):
     session = bus.buses[mod.Gio.BusType.SESSION]
     session.replies["ActivateAction"] = mod.GLib.Error("Settings is not there")
     bus.script = lambda s, loop: s.emit("ActionInvoked", 17, "default")
-    mod.send_update_notification("s", "b")
+    mod.send_update_notification("s", "b", None)
     assert bus.quit == 1  # the process does not stay around
     assert "could not open Settings on Updates: Settings is not there" in capsys.readouterr().err
+
+
+@pytest.fixture
+def shown(mod, tmp_path, monkeypatch):
+    """A notification on a fake bus, with the real main loop and file monitors: run(steps)
+    shows it and calls the steps one after the other, 50 ms apart, each once the one before it
+    returned True. It is dismissed after the last step if it is still there."""
+    real_gio, real_glib = mod.Gio, mod.GLib
+    session = FakeBus(mod, {"Notify": (17,)})
+    monkeypatch.setattr(mod, "Gio", Proxy(real_gio, bus_get_sync=lambda _kind: session,
+                                          bus_watch_name_on_connection=lambda *_args: 0))
+    (tmp_path / "local").mkdir()
+    monkeypatch.setattr(mod, "PACMAN_LOCAL", str(tmp_path / "local"))
+    monkeypatch.setattr(mod, "PACMAN_LOCK", str(tmp_path / "db.lck"))
+    monkeypatch.setattr(mod, "PKG_DONE", str(tmp_path / "done"))
+    for name in ("SETTLE_DELAY", "LOCKED_DELAY", "RECHECK_DELAY"):
+        monkeypatch.setattr(mod, name, 0)
+    state = types.SimpleNamespace(session=session, dir=tmp_path, checks=[], results=[], delays=[])
+
+    def check_all():
+        state.checks.append(1)
+        return state.results.pop(0) if len(state.results) > 1 else state.results[0]
+    monkeypatch.setattr(mod, "check_all", check_all)
+
+    def run(*steps, settled=lambda packages, flatpaks, _warning: not packages and not flatpaks):
+        steps = [*steps, lambda: session.emit("NotificationClosed", 17, 2) or True]
+        deadline = time.monotonic() + 20
+
+        def step():
+            assert time.monotonic() < deadline, "a step never became true"
+            if steps[0]():
+                steps.pop(0)
+            return bool(steps)
+
+        def guarded():
+            try:
+                return step()
+            except BaseException as e:
+                state.error = e
+                session.emit("NotificationClosed", 17, 2)
+                return False
+        state.error = None
+        source = real_glib.timeout_add(50, guarded)
+        try:
+            return mod.send_update_notification("s", "b", settled)
+        finally:
+            state.left = len(steps)
+            if steps and state.error is None:
+                real_glib.source_remove(source)
+            if state.error:
+                raise state.error
+    state.run = run
+    state.closed = lambda: [c[4] for c in session.calls if c[3] == "CloseNotification"]
+    return state
+
+
+@pytest.mark.parametrize("change", ["local/glibc-2.44-1", "done"])
+def test_notification_goes_once_nothing_is_left_to_install(shown, change):
+    shown.results = [(2, [], [], None, False)]
+
+    def install():
+        path = shown.dir / change
+        path.mkdir() if change.startswith("local") else path.write_text("now\n")
+        return True
+    assert shown.run(install, lambda: False) is True
+    assert shown.closed() == [(17,)]
+
+
+def test_notification_stays_without_an_installation(shown):
+    shown.results = [(2, [], [], None, False)]
+    waited = iter(range(10))
+    assert shown.run(lambda: next(waited, None) is None) is False
+    assert shown.checks == [] and shown.closed() == []
+
+
+def test_notification_stays_while_updates_are_left(shown):
+    # The packages are in, the Flatpak apps follow: gone only at the end of the operation
+    shown.results = [(2, [], [("org.a", "3", "flathub")], None, False), (2, [], [], None, False)]
+    assert shown.run(lambda: (shown.dir / "local" / "glibc-2.44-1").mkdir() is None,
+                     lambda: len(shown.checks) == 1 and shown.closed() == [],
+                     lambda: (shown.dir / "done").write_text("now\n") > 0,
+                     lambda: False) is True
+    assert len(shown.checks) == 2 and shown.closed() == [(17,)]
+
+
+def test_no_check_while_pacman_runs(shown):
+    shown.results = [(2, [], [], None, False)]
+    lock, waited = shown.dir / "db.lck", iter(range(10))
+    lock.touch()
+    assert shown.run(lambda: (shown.dir / "local" / "glibc-2.44-1").mkdir() is None,
+                     lambda: next(waited, None) is None,
+                     lambda: shown.checks == [] and lock.unlink() is None,
+                     lambda: False) is True
+
+
+def test_check_after_an_installation_is_repeated_when_offline(shown):
+    shown.results = [(1, [], [], None, False), (2, [], [], None, False)]
+    assert shown.run(lambda: (shown.dir / "done").write_text("now\n") > 0, lambda: False) is True
+    assert len(shown.checks) == 2
+
+
+def test_notification_that_cannot_be_taken_back(mod, shown, capsys):
+    shown.results = [(2, [], [], None, False)]
+    shown.session.replies["CloseNotification"] = mod.GLib.Error("Phosh is not there")
+    assert shown.run(lambda: (shown.dir / "done").write_text("now\n") > 0, lambda: False) is True
+    assert "could not take the notification back: Phosh is not there" in capsys.readouterr().err
+
+
+def test_terminated_with_the_notification_on_the_screen(shown):
+    # The restart after an update stops this process: nobody could take the notification back then
+    before = signal.getsignal(signal.SIGTERM)
+    with pytest.raises(SystemExit) as e:
+        shown.run(lambda: os.kill(os.getpid(), signal.SIGTERM) is None, lambda: False)
+    assert e.value.code == 0
+    assert shown.closed() == [(17,)]
+    assert signal.getsignal(signal.SIGTERM) == before
 
 
 def test_reboot_asks_logind_interactively(mod, bus):

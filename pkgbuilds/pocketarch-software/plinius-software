@@ -21,6 +21,7 @@ import locale
 import os
 import queue
 import re
+import signal
 import subprocess
 import sys
 import threading
@@ -74,6 +75,15 @@ STAMP_STATE = os.path.join(GLib.get_user_state_dir(), "plinius-software", "repo-
 # A database that does not match the stamp may be an upload switching both over: after this
 # many seconds checkupdates and the stamp are fetched once more before it is a warning
 STAMP_RETRY_DELAY = 15
+# While an update notification is shown, these say that something was installed: pacman's database
+# (also a pacman in a terminal) and the file plinius-pkg writes at the end of every operation (also
+# one that only updated Flatpak apps or Android's image)
+PACMAN_LOCAL = "/var/lib/pacman/local"
+PACMAN_LOCK = "/var/lib/pacman/db.lck"
+PKG_DONE = "/run/plinius-pkg-done"
+# Seconds from the last of these changes to the check whether the notification still holds; while
+# pacman runs; after a check that did not reach the servers
+SETTLE_DELAY, LOCKED_DELAY, RECHECK_DELAY = 5, 60, 600
 # Apps of the selection that can be removed (pkgbuilds/pocketarch-apps/recommended.list)
 RECOMMENDED = "/usr/share/plinius-apps/recommended.list"
 # Shorter screen side of the Plinius in logical pixels, as in AppStream display_length
@@ -736,29 +746,33 @@ def updates_json():
     return 0
 
 
-def notify_once(name, key, summary, body):
+def notify_once(name, key, summary, body, settled):
     """Timer: sends a notification unless the last one under name had the same key (it stays
-    until the key changes); key None forgets it."""
+    until the key changes); key None forgets it, and so does a notification that settled
+    (send_update_notification) took back. True if one was sent."""
     state = os.path.join(GLib.get_user_state_dir(), "plinius-software", name)
     if not key:
         if os.path.exists(state):
             os.remove(state)
-        return
+        return False
     try:
         with open(state, encoding="utf-8") as f:
             if f.read() == key:
-                return
+                return False
     except OSError:
         pass
     os.makedirs(os.path.dirname(state), exist_ok=True)
     with open(state, "w", encoding="utf-8") as f:
         f.write(key)
-    send_update_notification(summary, body)
+    if send_update_notification(summary, body, settled) and os.path.exists(state):
+        os.remove(state)
+    return True
 
 
 def notify_repo_warning(warning):
-    """Timer: the warning of check_all, once per text."""
-    notify_once("repo-warning", warning, _("Updates could not be verified"), warning)
+    """Timer: the warning of check_all, once per text; taken back once a check has none."""
+    return notify_once("repo-warning", warning, _("Updates could not be verified"), warning,
+                       lambda _packages, _flatpaks, now: not now)
 
 
 def notify_updates():
@@ -767,35 +781,26 @@ def notify_updates():
     and about a warning on the update server. While the server's stamp keeps the system packages
     from being installed only that warning is sent; the packages are announced (again) by the
     first check that finds the stamp in order. On a metered connection only once a week
-    (METERED_CHECK_INTERVAL)."""
+    (METERED_CHECK_INTERVAL). The notification goes once the updates are installed and none is
+    left, whoever installed them."""
     if metered() and checked_within(METERED_CHECK_INTERVAL):
         print("plinius-software: metered connection, the last check is less than a week old")
         return 0
     code, packages, flatpaks, warning, stopped = check_all()
-    if stopped:
-        packages = []
-    state = os.path.join(GLib.get_user_state_dir(), "plinius-software", "notified")
-    items = [f"{n} {new}" for n, _old, new in packages] + [f"{n} {v}" for n, v, _r in flatpaks]
     if code not in (0, 2):
         return 0
-    notify_repo_warning(warning)
-    if not items:
-        if os.path.exists(state):
-            os.remove(state)
-        return 0
-    text = "\n".join(items)
-    try:
-        with open(state) as f:
-            if f.read() == text:
-                return 0
-    except OSError:
-        pass
-    with open(state, "w") as f:
-        f.write(text)
+    if notify_repo_warning(warning):
+        # It was on the screen until now, perhaps for hours: what was found before may be installed
+        code, packages, flatpaks, _warning, stopped = check_all()
+        if code not in (0, 2):
+            return 0
+    if stopped:
+        packages = []
+    items = [f"{n} {new}" for n, _old, new in packages] + [f"{n} {v}" for n, v, _r in flatpaks]
     n = len(items)
-    send_update_notification(_("System update available"),
-                             ngettext("{n} package can be updated.", "{n} packages can be updated.",
-                                      n).format(n=n))
+    notify_once("notified", "\n".join(items), _("System update available"),
+                ngettext("{n} package can be updated.", "{n} packages can be updated.", n).format(n=n),
+                lambda packages, flatpaks, _warning: not packages and not flatpaks)
     return 0
 
 
@@ -814,27 +819,80 @@ def open_updates_panel(bus):
         print(f"plinius-software: could not open Settings on Updates: {e.message}", file=sys.stderr)
 
 
-def send_update_notification(summary, body):
-    """Sends the update notification and waits until it is tapped, dismissed or the
-    notification server goes away. Phosh does not open apps itself: tapping a notification
-    only sends ActionInvoked("default") back to the sender, so this process has to stay and
-    open Settings on its Updates page (gnome-control-center starts it, or hands the panel to
-    the running instance)."""
+def watch_installs(changed):
+    """Calls changed() whenever pacman's database changes and at the end of every operation of
+    plinius-pkg. Returns the monitors: they watch as long as they are referenced."""
+    monitors = [Gio.File.new_for_path(PACMAN_LOCAL).monitor_directory(Gio.FileMonitorFlags.NONE, None),
+                Gio.File.new_for_path(PKG_DONE).monitor_file(Gio.FileMonitorFlags.NONE, None)]
+    for monitor in monitors:
+        monitor.connect("changed", lambda *_args: changed())
+    return monitors
+
+
+def send_update_notification(summary, body, settled):
+    """Sends the update notification and waits until it is tapped, dismissed, settled or the
+    notification server goes away. Settled: after something was installed (watch_installs) it is
+    checked again, and settled(packages, flatpaks, repo warning) says whether the notification
+    has become pointless; then it is taken back and this returns True.
+    Phosh does not open apps itself: tapping a notification only sends ActionInvoked("default")
+    back to the sender, so this process has to stay and open Settings on its Updates page
+    (gnome-control-center starts it, or hands the panel to the running instance)."""
     bus = Gio.bus_get_sync(Gio.BusType.SESSION)
     loop = GLib.MainLoop()
     notification = {}
+    state = {"timer": 0, "checking": False, "settled": False, "terminated": False}
 
-    def on_signal(_bus, _sender, _path, _iface, signal, params):
+    def withdraw():
+        try:
+            bus.call_sync("org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+                          "org.freedesktop.Notifications", "CloseNotification",
+                          GLib.Variant("(u)", (notification["id"],)), None, Gio.DBusCallFlags.NONE, 5000)
+        except GLib.Error as e:
+            print(f"plinius-software: could not take the notification back: {e.message}", file=sys.stderr)
+        loop.quit()
+
+    def check_in(seconds):
+        """Check in so many seconds, counted anew with every change."""
+        if state["timer"]:
+            GLib.source_remove(state["timer"])
+        state["timer"] = GLib.timeout_add_seconds(seconds, check)
+
+    def check():
+        state["timer"] = 0
+        if state["checking"] or os.path.exists(PACMAN_LOCK):
+            check_in(LOCKED_DELAY)
+            return GLib.SOURCE_REMOVE
+        state["checking"] = True
+        threading.Thread(target=lambda: GLib.idle_add(on_checked, *check_all()), daemon=True).start()
+        return GLib.SOURCE_REMOVE
+
+    def on_checked(code, packages, flatpaks, warning, _stopped):
+        state["checking"] = False
+        if code not in (0, 2):
+            if not state["timer"]:
+                check_in(RECHECK_DELAY)
+        elif settled(packages, flatpaks, warning):
+            state["settled"] = True
+            withdraw()
+        return GLib.SOURCE_REMOVE
+
+    def on_terminate(*_args):
+        # The restart after an update (plinius-restart) or the end of the session: without this
+        # process nobody could take the notification back or act on a tap
+        state["terminated"] = True
+        withdraw()
+
+    def on_signal(_bus, _sender, _path, _iface, member, params):
         if params[0] != notification.get("id"):
             return
         try:
-            if signal == "ActionInvoked" and params[1] == "default":
+            if member == "ActionInvoked" and params[1] == "default":
                 open_updates_panel(bus)
         finally:
             loop.quit()
 
-    for signal in ("ActionInvoked", "NotificationClosed"):
-        bus.signal_subscribe("org.freedesktop.Notifications", "org.freedesktop.Notifications", signal,
+    for member in ("ActionInvoked", "NotificationClosed"):
+        bus.signal_subscribe("org.freedesktop.Notifications", "org.freedesktop.Notifications", member,
                              "/org/freedesktop/Notifications", None, Gio.DBusSignalFlags.NONE, on_signal)
     # Phosh restarted (session ended): the notification is gone, nobody will tap it
     Gio.bus_watch_name_on_connection(bus, "org.freedesktop.Notifications", Gio.BusNameWatcherFlags.NONE,
@@ -851,7 +909,19 @@ def send_update_notification(summary, body):
                                                            ["default", _("Go to Updates")], hints, -1)),
                           GLib.VariantType("(u)"), Gio.DBusCallFlags.NONE, -1)
     notification["id"] = reply[0]
-    loop.run()
+    monitors = watch_installs(lambda: check_in(SETTLE_DELAY))
+    before = signal.signal(signal.SIGTERM, on_terminate)
+    try:
+        loop.run()
+    finally:
+        signal.signal(signal.SIGTERM, before)
+        for monitor in monitors:
+            monitor.cancel()
+        if state["timer"]:
+            GLib.source_remove(state["timer"])
+    if state["terminated"]:
+        sys.exit(0)
+    return state["settled"]
 
 
 def show_in_phosh(app):

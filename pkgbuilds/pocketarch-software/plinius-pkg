@@ -49,6 +49,7 @@ FLATHUB=https://dl.flathub.org/repo/flathub.flatpakrepo
 FURIHUB=https://furihub.github.io/repo/index.flatpakrepo
 UNIT=plinius-pkg.service
 RUN=/run/plinius-pkg
+DONE=/run/plinius-pkg-done
 # Which running programs still use replaced files (see there)
 RESTART=/usr/lib/plinius-software/plinius-restart
 # Checks the freshness stamp of [pocketarch] against the database pacman fetched (see there)
@@ -108,12 +109,14 @@ if [[ -z ${PLINIUS_PKG_UNIT:-} ]]; then
 	install -d -m 0755 -o root -g root "$RUN"
 	: > "$RUN/log"
 	rm -f "$RUN/rc"
-	# Exit code via a file: systemd garbage-collects successful units right away (--collect)
+	# Exit code via a file: systemd garbage-collects successful units right away (--collect).
+	# $DONE tells the update notification to look again (plinius-software): it watches the file, so
+	# it is outside $RUN, which every operation replaces, and its content changes each time
 	systemd-run --unit="$UNIT" --quiet --collect --service-type=exec \
 		--description="Software: $cmd" \
 		--property=StandardOutput="append:$RUN/log" --property=StandardError="append:$RUN/log" \
 		--setenv=PLINIUS_PKG_UNIT=1 --setenv=LANG="${LANG:-C}" --property=UMask=0022 \
-		/bin/bash -c '"$@"; echo $? > '"$RUN/rc" plinius-pkg "$0" "$cmd" "$@"
+		/bin/bash -c '"$@"; echo $? > '"$RUN/rc; date > $DONE" plinius-pkg "$0" "$cmd" "$@"
 	pid=$(systemctl show -P MainPID "$UNIT" 2>/dev/null || echo 0)
 	if [[ $pid != 0 ]]; then
 		# If the app exits, only this tail ends; the unit keeps running

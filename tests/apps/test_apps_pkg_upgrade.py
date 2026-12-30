@@ -83,6 +83,7 @@ def upgrade(fake_bin, tmp_path):
         "ANDROID_IMAGE=/usr/lib/waydroid-plinius/plinius-android-image":
             f"ANDROID_IMAGE={fake_bin.path}/plinius-android-image",
         "/etc/locale.conf": f"{root}/locale.conf",
+        "DONE=/run/plinius-pkg-done": f"DONE={root}/done",
         "/run/plinius-pkg-start.lock": f"{root}/lock",
         "/run/plinius-pkg.lock": f"{root}/lock-before",
         "find /proc ": f"find {root}/proc ",

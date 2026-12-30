@@ -403,6 +403,10 @@ most once a week) run `checkupdates` on a copy of the databases, then check the 
 copy. A NetworkManager dispatcher starts the check when the phone gets online and the last check
 is more than a day old. The timer notifies once per new set of updates; while the stamp keeps them
 from being installed it sends only that warning, and the updates again once the stamp is in order.
+While a notification is shown its process watches pacman's database and the end of every
+`plinius-pkg` operation (`/run/plinius-pkg-done`), checks again after each and takes the
+notification back once no update is left, whether it was installed in Settings, by the assistant or
+in a terminal.
 
 `pacman -Su --print` does not evaluate the approval's conflicts, so the check computes them
 itself: it reads the limits of the approval that will apply after the update (the higher version

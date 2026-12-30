@@ -429,6 +429,22 @@ def test_only_root_can_open_the_lock_of_an_operation(start, tmp_path):
     assert (tmp_path / "umask").read_text().strip() == "0022"
 
 
+@pytest.mark.parametrize("code", [0, 6])
+def test_the_end_of_an_operation_is_told_after_its_result(start, fake_bin, tmp_path, code):
+    # The update notification watches the file (plinius-software, PKG_DONE) and then checks again
+    assert start().returncode == 0
+    argv = fake_bin.calls("systemd-run")[0]
+    shell = argv[argv.index("/bin/bash"):]
+    assert shell[1] == "-c" and shell[-1] == "upgrade"
+    fake_bin.stub("operation", f'[ ! -e "{tmp_path}/plinius-pkg-done" ] || exit 99; exit {code}')
+    subprocess.run([*shell[:4], fake_bin.path / "operation"], check=True, env=fake_bin.env(isolated=True))
+    assert (tmp_path / "run/rc").read_text() == f"{code}\n"
+    assert (tmp_path / "plinius-pkg-done").stat().st_size > 0
+    software = (SCRIPT.parent / "plinius-software").read_text()
+    assert 'PKG_DONE = "/run/plinius-pkg-done"' in software
+    assert "DONE=/run/plinius-pkg-done" in SCRIPT.read_text()
+
+
 def test_two_operations_do_not_start_at_once(start, tmp_path):
     assert start().returncode == 0
     (lock,) = tmp_path.glob("plinius-pkg*.lock")

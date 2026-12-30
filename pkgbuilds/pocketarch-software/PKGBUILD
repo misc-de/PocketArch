@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-software
 pkgver=0.12
-pkgrel=56
+pkgrel=57
 pkgdesc="Install phone-ready apps and update the whole system, without partial upgrades"
 arch=(any)
 # The app icon is GNOME Software's (GPL-2.0-or-later), renamed so it does not clash with an
@@ -100,6 +100,7 @@ _weather_radar=ae5dd7c087baa645dbb7fbef77fb6d2b82bd4f57
 # --without-stamp is the way on for a person at a terminal. A server that never had a stamp keeps
 # working ("unstamped"), ours always has one. pocketarch-https-mirrors: once, only ALARM's https
 # mirrors in the mirrorlist.
+# 0.12-57: the update notification goes by itself once the updates are installed and none is left.
 depends=(python python-gobject gtk4 libadwaita appstream archlinux-appstream-data libsoup3 glycin
 	pacman pacman-contrib fakeroot polkit systemd util-linux pocketarch-freigabe gnupg)
 makedepends=(gettext librsvg)
@@ -134,8 +135,8 @@ source=(plinius-software
 	org.plinius.Assistant.svg
 	de.po fr.po es.po it.po pt.po nl.po pl.po ru.po
 	LICENSE)
-sha256sums=('a3421ea89257c4f8e812745de434dadb03b6e2c0525fdd0f4bc6b4195aa8f3d6'
-	'a1a2e38d933ed186db403ee48e7ea66eee28068228c563ee652e590de760b004'
+sha256sums=('52102f223bd40d2062e1382f7f698e62f5bb6d3d9f602f17c48f149bb35a06ca'
+	'bc1f54403a1e4b67b58d6a0cfff4e5c040049e55dae18e882fbb972d03997673'
 	'e1d04c7a27cbf1606f84a441627381458f7ee83023c10b2e0303db1743128141'
 	'f66ac3e6f8030ab6d0e5e9d4d5e7e4e678ed8ee507cd60a27f0477a3e410bead'
 	'4998d154f7fc34e41f63becc39b7db13d720e9267278776742d92a6b4d5b16c1'
@@ -149,7 +150,7 @@ sha256sums=('a3421ea89257c4f8e812745de434dadb03b6e2c0525fdd0f4bc6b4195aa8f3d6'
 	'adf3bb4d26fe431894ad431637705c653e7d59db60b76e74ef4b63daf41344a5'
 	'6ce45cbfa94718c6f7c825a85d52ead6921e94fd6364ae2663f73ea0457efd5a'
 	'9e9a2d4e481d348d6c8bbc92127d085008bfa028a0fb3c893568719424734b07'
-	'9f19273b4e551a18df1c76f62ce00b506ce88f5cad16fd5efa3d1c46b342cbad'
+	'a9cdc81a25a8cde422042de05ab1e73cc47ee2e999b8f081617bec3a55e9dadf'
 	'e6792eb0e0ef10718566bc3165139c4a2d5d3037bd23ed20e06a3341a07392db'
 	'bd7f2e601bdcb1463f150564f12224a545cbcac378e03615bf389c6200a47e86'
 	'e51489d0fb7c722b0b52d089a34948ca15da693e3a80e7395ecd572cf68beaef'
