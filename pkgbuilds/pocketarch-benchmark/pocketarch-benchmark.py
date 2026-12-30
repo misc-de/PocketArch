@@ -87,12 +87,12 @@ def make_areas():
             Test("npu-int8", _("Image Recognition"), _("8-bit integers"), pictures, 830),
             Test("npu-float16", _("Image Recognition"), _("16-bit floating point"), pictures, 280),
             Test("npu-cpu", _("Image Recognition"), _("8-bit integers, on the processor for comparison"), pictures, None)]),
-        # The median of four runs on the Plinius next to the running assistant (its model in memory)
+        # The median of four runs on the Plinius, with the assistant switched off and Android stopped
         Area("llm", _("Language Model"), "pocketarch-benchmark-llm-symbolic", [
-            Test("llm-e2b-prompt", _("Reading the Question"), "Gemma 4 E2B", tokens, 165),
-            Test("llm-e2b-answer", _("Writing the Answer"), "Gemma 4 E2B", tokens, 9.9),
-            Test("llm-e4b-prompt", _("Reading the Question"), "Gemma 4 E4B", tokens, 47),
-            Test("llm-e4b-answer", _("Writing the Answer"), "Gemma 4 E4B", tokens, 4.2)],
+            Test("llm-e2b-prompt", _("Reading the Question"), "Gemma 4 E2B", tokens, 182),
+            Test("llm-e2b-answer", _("Writing the Answer"), "Gemma 4 E2B", tokens, 10.0),
+            Test("llm-e4b-prompt", _("Reading the Question"), "Gemma 4 E4B", tokens, 57.8),
+            Test("llm-e4b-answer", _("Writing the Answer"), "Gemma 4 E4B", tokens, 5.0)],
              counted=False, absent=_("Not installed")),
     ]
 

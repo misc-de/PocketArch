@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-benchmark
 pkgver=0.1
-pkgrel=10
+pkgrel=11
 pkgdesc="Benchmark: how fast the processor, memory, storage, GPU and NPU of the phone are, and its language models"
 arch=(aarch64 x86_64)  # x86_64 for tests and the preview, there without an NPU
 # Own code MIT; the models (EfficientNet-Lite0 as published for MediaPipe) Apache-2.0
@@ -55,7 +55,7 @@ sha256sums=('fd1194ad1cc7b28a0c7ae6a1f6a554a96845ac0e3c797d501c35187db2e4dee0'
 	'9e1bd9c14a676d56eeccc40788b962157d8d9c8f93eb99be381eb52d22ccef8d'
 	'2b01ea31fea1500aac6f7f144cfe6705b4320ca760ce728630aa34fbc4028390'
 	'de983682189b2171702aeb53ba59bb3855848b8fe873f5b62ab7cdaf88ddcaa4'
-	'5275408aa8b0775c0cd7da498cb6f8bf132fff8ffedbe93f5d1cac20e717188f'
+	'fb3a5e8dbd1c4a9e592e8d7b6ae06d1de14af68cf14859570feebdd32ee2fd5d'
 	'e6dee020eeab5bfeb9eb47030031d0db553609193800e686a53da9b6e1d105a6'
 	'd0839e268686336c6d0a52cd47377b1fbee04116c597d8d713597b9ffaf23a32'
 	'493c20a4ae63af5d4272aa68208c73c688ae4785b892b5885803bc7473e16dc4'
