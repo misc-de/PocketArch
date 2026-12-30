@@ -251,6 +251,8 @@ def test_update_items(pw, cve, monkeypatch):
     items = pw.update_items({}, mirror, limits, False, cve.vercmp, errors)
     assert items == [{"id": "approval:polkit:128-3", "kind": "approval",
                       "text": "polkit: approved 128-2, mirror 128-3"}]
+    # A stand-in under ALARM's name: the phone takes ours, ALARM's newer one holds nothing up
+    assert pw.update_items({"polkit": desc("polkit", "128-2")}, mirror, limits, False, cve.vercmp, errors) == []
     # With status.py's checks: one item per line, commit ids left out of the id
     def srcinfo(path, arch):
         if "pocketarch-phosh/" in path:
@@ -358,7 +360,7 @@ def channel(pw, tmp_path, monkeypatch):
 def args_for(channel, *extra):
     return ["--channel-db", str(channel / "pocketarch.db"), "--tracker", str(channel / "issues.json"),
             "--assessments", str(channel / "assessments.json"),
-            "--kernel", str(channel / "{release}.json"), "--no-upstream", *extra]
+            "--kernel", str(channel / "{release}.json"), "--no-upstream", "--no-sources", *extra]
 
 
 def test_watch_lists_what_the_project_has_to_do(pw, channel, monkeypatch):
@@ -424,6 +426,282 @@ def test_watch_checks_the_kernel_of_every_phone(pw, channel, monkeypatch, capsys
 
 def test_the_cve_update_of_the_tree_matches_as_on_the_phone(cve):
     assert callable(cve.match) and callable(cve.kernel_issues) and callable(cve.merge_assessments)
+
+
+# --- What the Arch tracker does not know (tools/watch_sources.py) -------------------------------
+
+@pytest.fixture(scope="module")
+def ws(pw):
+    return pw.watch_sources
+
+
+@pytest.mark.parametrize("version, upstream", [
+    ("1:2.42+dfsg-3", "2.42"), ("8.24.0~rc1-1", "8.24.0rc1"), ("1.2+really1.1-1", "1.1"), ("2.3.1+dfsg1-1+deb12u1", "2.3.1"),
+    ("3.14.10-1", "3.14.10"), ("2.43+r22+g8362e8ce10b2-2", "2.43+r22+g8362e8ce10b2"), ("b13023-1", None), ("0", "0")])
+def test_upstream_part_of_a_version(ws, version, upstream):
+    assert ws.upstream_version(version) == upstream
+
+
+def test_debian_names(ws):
+    assert [ws.debian_name(*b) for b in (("glib2", "2.88-1"), ("python", "3.14.10-1"), ("python-requests", "2-1"),
+                                         ("gst-plugins-bad", "1.28-1"), ("gstreamer", "1.28-1"), ("curl", "8-1"))] == [
+        "glib2.0", "python3.14", "requests", "gst-plugins-bad1.0", "gstreamer1.0", "curl"]
+
+
+@pytest.mark.parametrize("text", ["[]", "{1: 2}", '{"a" 1}', '{"a": {} "b": {}}', '{"a": {}', '{"a": '])
+def test_a_debian_tracker_of_another_form(ws, text):
+    with pytest.raises(ValueError):
+        list(ws.debian_packages(text.encode(), {"a"}))
+
+
+def test_debian_packages_reads_only_what_is_wanted(ws):
+    text = ' { "a" : {"x": "\u00fc"} , "b":{"y":2},"c": {} }'
+    assert list(ws.debian_packages(text.encode(), {"b", "c"})) == [("b", {"y": 2}), ("c", {})]
+    assert list(ws.debian_packages(b"{}", {"a"})) == []
+
+
+def sid(fixed, status="resolved", urgency="not yet assigned"):
+    return {"releases": {"sid": {"status": status, "fixed_version": fixed, "urgency": urgency}}}
+
+
+def test_debian_items(ws, cve):
+    data = json.dumps({
+        "curl": {"CVE-2026-1": sid("8.25.0-1"), "CVE-2026-2": sid("8.25.0~rc1-2"), "CVE-2026-3": sid("8.25.0-1"),
+                 "CVE-2026-4": sid("8.24.0-3"),  # patched into our version, or not: nobody can tell
+                 "CVE-2026-5": sid("0"), "CVE-2026-6": sid("9-1", status="open"),
+                 "CVE-2026-7": sid("9-1", urgency="unimportant"), "CVE-2026-8": sid("8.25.0-1"),
+                 "CVE-2026-9": sid("8.25.0-1"), "TEMP-1": sid("9-1"), "CVE-2026-10": {"releases": {}},
+                 "CVE-2026-11": sid("8.24.0~rc3-1")},
+        "gtk+3.0": {"CVE-2026-20": sid("3.24.60-1")},
+        "other": {"CVE-2026-30": sid("9-1")}}).encode()
+    packages = [("curl", "curl", "8.24.0-1"), ("pocketarch-gtk3", "gtk3", "1:3.24.52"), ("llama.cpp", "other", "b13023-1")]
+    items, known = ws.debian_items(data, packages, {"pocketarch-gtk3"}, {"CVE-2026-8"}, {"CVE-2026-9": {}}, cve.vercmp)
+    assert known == 1
+    assert items == [
+        {"id": "cve-elsewhere:curl:8.25.0", "kind": "cve-elsewhere",
+         "text": "curl 8.24.0-1: CVE-2026-1, CVE-2026-3: fixed in 8.25.0 (Debian's tracker)"},
+        {"id": "cve-elsewhere:curl:8.25.0rc1", "kind": "cve-elsewhere",
+         "text": "curl 8.24.0-1: CVE-2026-2: fixed in 8.25.0rc1 (Debian's tracker)"},
+        {"id": "cve-elsewhere:pocketarch-gtk3:3.24.60", "kind": "cve-elsewhere",
+         "text": "pocketarch-gtk3 1:3.24.52: CVE-2026-20: fixed in 3.24.60 (Debian's tracker)"}]
+
+
+def test_a_debian_snapshot_after_the_release(ws, cve):
+    """ALARM's package is the release, without the fix; ours pins a commit, maybe that very one."""
+    data = json.dumps({"wpa": {"CVE-2026-1": sid("2:2.12.2+git20261219+21d46c2c2b8f-1"),
+                               "CVE-2026-2": sid("2:2.13+git20270101-1")}}).encode()
+    for package, found in (("wpa_supplicant", ["2.12.2+git20261219+21d46c2c2b8f", "2.13+git20270101"]),
+                           ("pocketarch-wpa_supplicant", ["2.13+git20270101"])):
+        items, _known = ws.debian_items(data, [(package, "wpa_supplicant", "2:2.12.2")], {"pocketarch-wpa_supplicant"},
+                                        set(), {}, cve.vercmp)
+        assert [i["id"].split(":", 2)[2] for i in items] == found
+
+
+def test_upstream_packages_leaves_out_our_own_programs(ws):
+    ours = {"pocketarch-gtk3": {**desc("pocketarch-gtk3", "1:3.24.52-13"), "BASE": ["pocketarch-gtk3"]},
+            "pocketarch-apparmor": desc("pocketarch-apparmor", "0.2-22"), "glibc": desc("glibc", "2.43+r116-1"),
+            "ofono-sailfish": desc("ofono-sailfish", "1.29-9")}
+    mirror = {"libcups": {**desc("libcups", "2.4-1"), "BASE": ["cups"]}, "cups": {**desc("cups", "2.4-1"), "BASE": ["cups"]}}
+    versions = {n: f["VERSION"][0] for n, f in [*ours.items(), *mirror.items()]}
+    provides = {"gtk3": ("pocketarch-gtk3", "1:3.24.52"), "ofono": ("ofono-sailfish", "1.29")}
+    assert ws.upstream_packages(versions, ours, mirror, provides) == [
+        ("cups", "cups", "2.4-1"), ("glibc", "glibc", "2.43+r116-1"), ("ofono-sailfish", "ofono-sailfish", "1.29-9"),
+        ("pocketarch-gtk3", "gtk3", "1:3.24.52")]
+
+
+def advisory(cve_id, broken, *fixed, title="Buffer overread"):
+    return (f"{title}\n\nText.\n\nCVE-Id: {cve_id}\nPublic-Date: 2026-12-09\n"
+            + "".join(f"Vulnerable-Commit: {'a' * 40} ({b})\n" for b in broken)
+            + "".join(f"Fix-Commit: {'b' * 40} ({f})\n" for f in fixed))
+
+
+ADVISORIES = {
+    "GLIBC-SA-2026-0001": advisory("CVE-2026-1", ["2.30"], "2.43", "2.42-50"),  # in the release
+    "GLIBC-SA-2026-0002": advisory("CVE-2026-2", ["1.93-260"], "2.44", "2.43-22"),
+    "GLIBC-SA-2026-0003": advisory("CVE-2026-3", ["2.2"], "2.44", "2.43-20", "2.43-42"),  # needs both
+    "GLIBC-SA-2026-0004": advisory("CVE-2026-4", ["2.36"], "2.45", "2.44-107", "2.43-111"),
+    "GLIBC-SA-2026-0005": advisory("CVE-2026-5", ["2.44"], "2.45"),  # came later
+    "GLIBC-SA-2026-0006": advisory("CVE-2026-6", ["2.2"], "2.45", "2.44-9"),  # not on our branch
+    "GLIBC-SA-2026-0007": advisory("CVE-2026-7", ["2.2"], "2.45", "2.43-90"),  # assessed
+    "GLIBC-SA-2026-0008": advisory("CVE-2026-8", [], title="REJECTED: no bug"),
+    "GLIBC-SA-2026-0009": advisory("CVE-2026-9", ["2.2"])}  # no fix named
+
+
+def test_glibc_advisories_against_the_commit_of_the_branch(ws):
+    items, known, covered = ws.advisory_items(ADVISORIES, "2.43+r22+g8362e8ce10b2-2", {"CVE-2026-7": {}})
+    assert known == 1
+    assert covered == {f"CVE-2026-{n}" for n in range(1, 9)}
+    assert items == [
+        {"id": "cve-glibc:2.43-111", "kind": "cve-glibc",
+         "text": "glibc 2.43+r22+g8362e8ce10b2-2: CVE-2026-3, CVE-2026-4: fixed on release/2.43/master, "
+                 "commit 111 after the release has them all"},
+        {"id": "cve-glibc:GLIBC-SA-2026-0006", "kind": "cve-glibc",
+         "text": "glibc 2.43+r22+g8362e8ce10b2-2: CVE-2026-6: not fixed on the branch of 2.43 (GLIBC-SA-2026-0006)"}]
+    # With our stand-in only the one without a fix on the branch is left
+    items, _known, _covered = ws.advisory_items(ADVISORIES, "2.43+r116+gcce5ca1f33c9-1", {})
+    assert [i["id"] for i in items] == ["cve-glibc:GLIBC-SA-2026-0006"]
+    # The release itself, without a commit count
+    assert ws.advisory_items(ADVISORIES, "2.43-1", {})[0][0]["text"].startswith("glibc 2.43-1: CVE-2026-2, CVE-2026-3")
+    with pytest.raises(ValueError):
+        ws.advisory_items(ADVISORIES, "snapshot-1", {})
+
+
+def test_advisories_are_fetched_once_per_state(ws, tmp_path):
+    index = [{"name": "README", "sha": "a" * 40}, {"name": "GLIBC-SA-2026-0001", "sha": "b" * 40},
+             {"name": "GLIBC-SA-2026-0002", "sha": "../../x"}]
+    asked = []
+
+    def read(url):
+        asked.append(url)
+        return json.dumps(index).encode() if url == ws.ADVISORIES else b"text"
+    cache = tmp_path / "cache" / "advisories"
+    for _ in range(2):
+        assert ws.advisories(read, str(cache)) == {"GLIBC-SA-2026-0001": "text"}
+    assert asked == [ws.ADVISORIES, ws.ADVISORY.format(name="GLIBC-SA-2026-0001"), ws.ADVISORIES]
+    assert [p.name for p in cache.iterdir()] == ["b" * 40]
+    index[1]["sha"] = "c" * 40  # corrected: read again
+    ws.advisories(read, str(cache))
+    assert asked[-1].endswith("GLIBC-SA-2026-0001")
+    with pytest.raises(ValueError, match="no glibc advisories"):
+        ws.advisories(lambda url: b"[]", str(cache))
+
+
+def microg_index(gms, store):
+    return {"packages": {
+        "com.google.android.gms": [{"versionCode": gms - 2, "versionName": "old"}, {"versionCode": gms, "versionName": "0.3.19"}],
+        "com.android.vending": [{"versionCode": store, "versionName": "0.3.19.5"}]}}
+
+
+GOOGLE_JSON = {"variants": [{"id": "google"}, {"id": "microg", "version": "0.3.18", "files": [
+    {"url": "https://microg.example/repo/com.google.android.gms-100.apk"},
+    {"url": "https://microg.example/repo/com.android.vending-50.apk"}, {"local": "x.xml"}]}]}
+
+
+def test_microg_items(ws):
+    assert ws.microg_items(microg_index(100, 50), GOOGLE_JSON) == []
+    assert ws.microg_items(microg_index(102, 50), GOOGLE_JSON) == [
+        {"id": "android-microg:102", "kind": "android-microg",
+         "text": "microG: com.google.android.gms 0.3.19; google.json has 0.3.18"}]
+    assert ws.microg_items(microg_index(102, 52), GOOGLE_JSON)[0]["id"] == "android-microg:102-52"
+
+
+def test_microg_items_read_the_tree_s_list(ws, pw):
+    # The packaged list has the form the watch looks for
+    with open(pw.GOOGLE, encoding="utf-8") as f:
+        packaged = json.load(f)
+    item, = ws.microg_items(microg_index(10 ** 12, 10 ** 12), packaged)
+    assert item["id"] == f"android-microg:{10 ** 12}-{10 ** 12}"
+
+
+def image(version, built, patch="2026-12-01"):
+    return {"version": version, "built": built, "security_patch": patch, "lineage": "23.2", "android": "16"}
+
+
+MANIFEST = {**image("23.2-a", 1_797_375_669), "format": 1, "images": {"system": {}},
+            "arm64_only": image("23.2-b", 1_798_483_588)}
+
+
+def gerrit(*changes):
+    return b")]}'\n" + json.dumps([
+        {"subject": f"Update Chromium Webview arm64 to {v}", "status": status,
+         **({"submitted": when + ".000000000"} if when else {})} for v, status, when in changes]
+        + [{"subject": "Something else", "status": "MERGED"}]).encode()
+
+
+def test_webview_items(ws):
+    images = ws.android_images(MANIFEST)
+    assert [i["version"] for i in images] == ["23.2-a", "23.2-b"]
+    old = ("159.0.8154.80", "MERGED", "2026-12-11 16:30:15")
+    assert ws.webview_items(gerrit(old, ("158.9.1", "MERGED", "2026-11-01 00:00:00"),
+                                   ("170.1", "ABANDONED", None)), images) == []
+    # In review: worth knowing, an image cannot have it yet
+    review = ("160.0.8195.60", "NEW", None)
+    assert ws.webview_items(gerrit(review, old), images) == [
+        {"id": "android-webview:160.0.8195.60:in review", "kind": "android-webview",
+         "text": "WebView 160.0.8195.60 (in review at LineageOS); the Android image 23.2-a has 159.0.8154.80, "
+                 "23.2-b has 159.0.8154.80"}]
+    # Merged between the two builds: only the older image lacks it. 160 is more than 9
+    merged = ("160.0.8195.60", "MERGED", "2026-12-20 10:00:00")
+    item, = ws.webview_items(gerrit(merged, old, ("160.0.8195.9", "NEW", None)), images)
+    assert item["id"] == "android-webview:160.0.8195.60:merged" and item["text"].endswith("image 23.2-a has 159.0.8154.80")
+    with pytest.raises(ValueError):
+        ws.webview_items(gerrit(merged), images)  # nothing from before the first image
+
+
+def test_patch_items(ws):
+    images = [image("23.2-a", 1), image("23.2-b", 2, "2027-01-01")]
+    flag = b'name: "RELEASE_PLATFORM_SECURITY_PATCH"\nvalue {\n  string_value: "%s"\n}\n'
+    assert ws.patch_items(flag % b"2026-12-01", images) == []
+    assert ws.patch_items(flag % b"2027-01-01", images) == [
+        {"id": "android-patch:2027-01-01", "kind": "android-patch",
+         "text": "Security patch level 2027-01-01 at LineageOS; the Android image 23.2-a has 2026-12-01"}]
+    with pytest.raises(TypeError):
+        ws.patch_items(b"moved", images)
+
+
+@pytest.fixture
+def outside_world(pw, channel, monkeypatch):
+    """The answers of all sources, by URL; a missing one is a server that is down."""
+    ws = pw.watch_sources
+    (channel / "pocketarch.db").write_bytes(database(
+        desc("pocketarch-phosh", "0.59.0-87", depends=["glibc", "zlib"], provides=["phosh=0.59.0"]),
+        desc("glibc", "2.43+r30-1"), desc("plinius-kernel", "6.1.195-1")))
+    (channel / "google.json").write_text(json.dumps(GOOGLE_JSON))
+    (channel / "android.json").write_text(json.dumps(MANIFEST))
+    monkeypatch.setattr(pw, "GOOGLE", str(channel / "google.json"))
+    monkeypatch.setattr(pw.freigabe, "CACHE", str(channel / "cache"))
+    answers = {
+        ws.DEBIAN: json.dumps({"zlib": {"CVE-2026-4": sid("2-1"), "CVE-2026-70": sid("2-1")},
+                               "glibc": {"CVE-2026-4": sid("2.44-1"), "CVE-2026-6": sid("2.45-1")}}).encode(),
+        ws.ADVISORIES: json.dumps([{"name": n, "sha": f"{i:040x}"} for i, n in enumerate(ADVISORIES)]).encode(),
+        ws.MICROG: json.dumps(microg_index(102, 50)).encode(),
+        ws.WEBVIEW: gerrit(("160.0", "NEW", None), ("159.0", "MERGED", "2026-12-11 16:30:15")),
+        ws.PATCH_LEVEL.format(version="23.2"): b'string_value: "2027-01-01"',
+        **{ws.ADVISORY.format(name=n): text.encode() for n, text in ADVISORIES.items()}}
+    read = pw.read
+    limits = {}
+
+    def answer(source, limit=pw.LIMIT):
+        if not source.startswith("https://"):
+            return read(source, limit)
+        limits[source] = limit
+        if source not in answers:
+            raise OSError("down")
+        return answers[source]
+    monkeypatch.setattr(pw, "read", answer)
+    answers["limits"] = limits
+    return answers
+
+
+def watch_sources_too(pw, channel, capsys, *extra):
+    args = [a for a in args_for(channel, *extra, "-") if a != "--no-sources"]
+    assert pw.main(args) == 0
+    return json.loads(capsys.readouterr().out)
+
+
+def test_watch_with_every_source(pw, channel, outside_world, capsys):
+    result = watch_sources_too(pw, channel, capsys, "--android", str(channel / "android.json"))
+    assert result["errors"] == []
+    # CVE-2026-4 is assessed and in the Arch tracker, CVE-2026-6 in glibc's own advisories: said once
+    assert sorted(i["id"] for i in result["items"] if i["kind"] != "kernel-unassessed") == [
+        "android-microg:102", "android-patch:2027-01-01", "android-webview:160.0:in review",
+        "cve-elsewhere:zlib:2", "cve-glibc:2.43-90", "cve-glibc:GLIBC-SA-2026-0006"]
+    assert outside_world["limits"][pw.watch_sources.DEBIAN] == pw.watch_sources.DEBIAN_LIMIT
+
+
+def test_a_source_that_is_down_costs_only_its_own_items(pw, channel, outside_world, capsys):
+    for source in [s for s in outside_world if s != "limits"]:
+        del outside_world[source]
+    result = watch_sources_too(pw, channel, capsys)
+    assert [e.split(":")[0] for e in result["errors"]] == ["glibc advisories", "Debian's tracker", "microG", "Android image"]
+    assert [i["kind"] for i in result["items"]] == ["kernel-unassessed"]
+    result = watch_sources_too(pw, channel, capsys, "--android", str(channel / "android.json"))
+    assert [e.split(":")[0] for e in result["errors"]][-2:] == ["WebView", "Android's patch level"]
+
+
+def test_every_kind_of_item_has_a_heading(ws, check):
+    for kind in ("cve-elsewhere", "cve-glibc", "android-microg", "android-webview", "android-patch"):
+        assert kind in check.KINDS and f"  {kind} " in ws.__doc__
 
 
 # --- tools/project-check.py ----------------------------------------------------------------------
@@ -624,8 +902,8 @@ def test_install_sends_the_files_and_starts_the_timer(tmp_path, fake_bin):
                                 if line.endswith(" pocketarch-project-watch"))
     assert [line.split()[-1] for line in names.splitlines()] == [
         "pocketarch-project-watch", "pocketarch-project-watch.service", "pocketarch-project-watch.timer",
-        "pocketarch-project-watch.sysusers", "pocketarch-project-watch.tmpfiles", "project-watch.py", "status.py",
-        "freigabe.py", "pkgbuild_data.py", "plinius-cve-update"]
+        "pocketarch-project-watch.sysusers", "pocketarch-project-watch.tmpfiles", "project-watch.py",
+        "watch_sources.py", "status.py", "freigabe.py", "pkgbuild_data.py", "plinius-cve-update"]
 
 
 @pytest.fixture
@@ -633,7 +911,7 @@ def server(tmp_path):
     """The programs laid out as tools/publish-project-watch.sh installs them."""
     d = tmp_path / "server"
     d.mkdir()
-    for f in (RUNNER, WATCH, TOOLS / "status.py", TOOLS / "freigabe.py", TOOLS / "pkgbuild_data.py",
+    for f in (RUNNER, WATCH, TOOLS / "watch_sources.py", TOOLS / "status.py", TOOLS / "freigabe.py", TOOLS / "pkgbuild_data.py",
               TOOLS.parent / "pkgbuilds/pocketarch-security/plinius-cve-update"):
         shutil.copy(f, d)
     return d
@@ -696,7 +974,8 @@ def test_the_service_writes_where_the_check_reads(check):
     assert check.URL.endswith("/security/project/watch.json")
     # It reads what the server keeps for the phones: the beta channel and the security lists
     for path in ("/var/www/plinius/repo/beta/aarch64/pocketarch.db", "/var/www/plinius/security/arch/issues.json",
-                 "/var/www/plinius/security/assessments.json", "/var/www/plinius/security/kernel/{release}.json"):
+                 "/var/www/plinius/security/assessments.json", "/var/www/plinius/security/kernel/{release}.json",
+                 "/var/www/plinius/repo/beta/aarch64/android.json"):
         assert path in service
 
 

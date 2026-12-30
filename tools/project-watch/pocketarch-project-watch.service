@@ -14,10 +14,11 @@ ExecStart=/usr/local/lib/pocketarch-project-watch/pocketarch-project-watch \
 	--tracker /var/www/plinius/security/arch/issues.json \
 	--assessments /var/www/plinius/security/assessments.json \
 	--kernel /var/www/plinius/security/kernel/{release}.json \
+	--android /var/www/plinius/repo/beta/aarch64/android.json \
 	/var/www/plinius/security/project/watch.json
 User=pocketarch-pw
 Group=pocketarch-pw
-# The clone of the repository and the cache of the mirror databases (about 30 MB)
+# The clone of the repository, the cache of the mirror databases (about 30 MB) and glibc's advisories
 StateDirectory=pocketarch-project-watch
 # git wants a home
 Environment=HOME=/var/lib/pocketarch-project-watch

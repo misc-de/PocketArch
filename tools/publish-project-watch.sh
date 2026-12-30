@@ -22,13 +22,13 @@ msg "Installing the project watch on $target"
 # One tar stream: the files land with the right modes, nothing else on the server changes
 tar -cf "$tmp/files.tar" -C "$src" pocketarch-project-watch pocketarch-project-watch.service \
 	pocketarch-project-watch.timer pocketarch-project-watch.sysusers pocketarch-project-watch.tmpfiles \
-	-C "$VOLLA_DIR/tools" project-watch.py status.py freigabe.py pkgbuild_data.py \
+	-C "$VOLLA_DIR/tools" project-watch.py watch_sources.py status.py freigabe.py pkgbuild_data.py \
 	-C "$PKGBUILDS/pocketarch-security" plinius-cve-update
 "${ssh_cmd[@]}" "$target" 'set -e
 	d=$(mktemp -d); trap "rm -rf $d" EXIT
 	tar -C "$d" -xf -
 	install -Dm755 "$d/pocketarch-project-watch" /usr/local/lib/pocketarch-project-watch/pocketarch-project-watch
-	for f in project-watch.py status.py freigabe.py pkgbuild_data.py plinius-cve-update; do
+	for f in project-watch.py watch_sources.py status.py freigabe.py pkgbuild_data.py plinius-cve-update; do
 		install -Dm644 "$d/$f" "/usr/local/lib/pocketarch-project-watch/$f"
 	done
 	install -Dm644 "$d/pocketarch-project-watch.service" /etc/systemd/system/pocketarch-project-watch.service

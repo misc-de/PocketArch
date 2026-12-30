@@ -3,7 +3,7 @@
 
 The project server checks once a day what the project has to do for the phones of the beta
 channel (tools/project-watch.py: upstream releases, forks behind ALARM, packages the approval
-holds back, vulnerabilities to fix or to assess) and publishes the list. This reads it and
+holds back, vulnerabilities to fix or to assess, what Android is behind) and publishes the list. This reads it and
 prints the items not reported before, and once a day how many are open in all, so nothing
 open is forgotten. The phones themselves say nothing about any of it.
 
@@ -35,6 +35,11 @@ KINDS = {
     "cve-ours": "Fix missing in our package",
     "cve-unassessed": "Vulnerability not assessed (pkgbuilds/pocketarch-security/assessments.json)",
     "kernel-unassessed": "Kernel vulnerability not assessed",
+    "cve-glibc": "Fix missing in the phones' glibc (pkgbuilds/glibc stands in for ALARM's)",
+    "cve-elsewhere": "Fixed upstream, not on the phones and unknown to Arch's tracker (check, assess)",
+    "android-microg": "microG for Android is older (pkgbuilds/pocketarch-waydroid/google.json)",
+    "android-webview": "WebView of the Android image is older (rebuild the image)",
+    "android-patch": "Android image behind the security patch level (rebuild the image)",
     "approval": "Held back by the approval (tools/candidate.sh, tools/freigabe.py)",
     "alarm": "Fork behind ALARM",
     "upstream": "Upstream moved on",

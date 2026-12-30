@@ -2,7 +2,7 @@
 """What the project has to do for a channel's phones, checked once a day (doc/packaging.md,
 "The project watch"). The phones say nothing about it themselves.
 
-Two questions, one list:
+Three questions, one list:
   1. Updates (tools/status.py): newer releases of what our packages build from, forks behind
      ALARM, and the packages the channel's approval (pocketarch-freigabe) holds back. Phones
      hold back every -Syu while one waits, security updates included.
@@ -22,6 +22,10 @@ Two questions, one list:
                            per CVE, naming every kernel that lists it
      Issues assessed as affected or mitigated are known: only counted.
 
+  3. What that tracker does not know (tools/watch_sources.py): fixes in Debian's tracker and
+     glibc's advisories, and what Android on the phones is behind (microG, WebView, security patch
+     level). A source that cannot be had is an error in the list, no more.
+
 Result (OUTPUT, written atomically; "-" prints it):
   {"version": 1, "checked": UNIX_TIME, "channel": ..., "errors": [TEXT, ...],
    "counts": {kind: number, ..., "known": number},
@@ -36,7 +40,8 @@ and --tree names a clone of the repository as it is on GitHub: read as data, not
 (its PKGBUILDs by tools/pkgbuild_data.py).
 
 Usage: tools/project-watch.py [--tree DIR] [--cache DIR] [--channel beta] [--channel-db PATH] [--tracker PATH|URL]
-           [--assessments PATH|URL] [--kernel PATH|URL with {release}] [--no-upstream] OUTPUT
+           [--assessments PATH|URL] [--kernel PATH|URL with {release}] [--android PATH|URL]
+           [--no-upstream] [--no-sources] OUTPUT
 Without the options, everything comes from the channel on repo.pocketarch.eu, for the tree this
 script is in; --cache is where the mirrors' databases go (build/cache there).
 """
@@ -55,12 +60,14 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import freigabe  # noqa: E402  (mirror databases, ARCH, paths)
 import pkgbuild_data  # noqa: E402  (PKGBUILDs read without running them)
 import status  # noqa: E402  (upstream and fork checks)
+import watch_sources  # noqa: E402  (Debian's tracker, glibc's advisories, Android)
 
 SERVER = "https://repo.pocketarch.eu"
 CHANNEL_DB = SERVER + "/{channel}/{arch}/pocketarch.db"
 TRACKER = SERVER + "/security/arch/issues.json"
 ASSESSMENTS = SERVER + "/security/assessments.json"
 KERNEL = SERVER + "/security/kernel/{release}.json"
+ANDROID = SERVER + "/{channel}/{arch}/android.json"
 # The program of the phones, next to this script where it is installed; never from --tree
 CVE_UPDATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "plinius-cve-update")
 if not os.path.exists(CVE_UPDATE):
@@ -78,11 +85,12 @@ BUILD = re.compile(r"\bbuild \S+ past \S+")
 
 def use_tree(root):
     """The repository to look at: where its files are read from."""
-    global PACKAGED_ASSESSMENTS, MKIMAGE, DEVICES, RECOMMENDED
+    global PACKAGED_ASSESSMENTS, MKIMAGE, DEVICES, RECOMMENDED, GOOGLE
     PACKAGED_ASSESSMENTS = os.path.join(root, "pkgbuilds", "pocketarch-security", "assessments.json")
     MKIMAGE = os.path.join(root, "image", "mkimage.sh")
     DEVICES = os.path.join(root, "devices")
     RECOMMENDED = os.path.join(root, "pkgbuilds", "pocketarch-apps", "recommended.list")
+    GOOGLE = os.path.join(root, "pkgbuilds", "pocketarch-waydroid", "google.json")
     status.PKGBUILDS = os.path.join(root, "pkgbuilds")
 
 
@@ -326,10 +334,51 @@ def update_items(ours, mirror, limits, upstream, vercmp, errors):
         lines += [("alarm", line) for p in pkgs for line in status.check_alarm(p, infos[p], mirror_versions)]
         items += [{"id": update_id(kind, line), "kind": kind, "text": line} for kind, line in lines]
     for name, limit in sorted(limits.items()):
-        if name in mirror and vercmp(mirror[name]["VERSION"][0], limit) > 0:
+        # A package of ours under ALARM's name (a stand-in) comes from us: ALARM's holds nothing up
+        if name in mirror and name not in ours and vercmp(mirror[name]["VERSION"][0], limit) > 0:
             items.append({"id": f"approval:{name}:{mirror[name]['VERSION'][0]}", "kind": "approval",
                           "text": f"{name}: approved {limit}, mirror {mirror[name]['VERSION'][0]}"})
     return items
+
+
+def source_items(args, ours, mirror, state, assessments, tracked, vercmp, errors):
+    """(items, number of known ones) of watch_sources, each source on its own: one that is down or
+    has changed its form costs only what it would have said. tracked: the CVEs of the Arch tracker."""
+    versions, provides = state
+    items, known = [], 0
+    broken = (OSError, ValueError, KeyError, TypeError, AttributeError, StopIteration)
+
+    def attempt(what, get):
+        try:
+            return get()
+        except broken as e:
+            errors.append(f"{what}: {e.__class__.__name__}: {e}")
+            return None
+
+    covered = set(tracked)
+    if "glibc" in versions:
+        found = attempt("glibc advisories", lambda: watch_sources.advisory_items(
+            watch_sources.advisories(read, os.path.join(freigabe.CACHE, "glibc-advisories")),
+            versions["glibc"], assessments))
+        if found:
+            items += found[0]
+            known += found[1]
+            covered |= found[2]
+    packages = watch_sources.upstream_packages(versions, ours, mirror, provides)
+    found = attempt("Debian's tracker", lambda: watch_sources.debian_items(
+        read(watch_sources.DEBIAN, watch_sources.DEBIAN_LIMIT), packages, ours, covered, assessments, vercmp))
+    if found:
+        items += found[0]
+        known += found[1]
+    items += attempt("microG", lambda: watch_sources.microg_items(
+        read_json(watch_sources.MICROG), read_json(GOOGLE))) or []
+    images = attempt("Android image", lambda: watch_sources.android_images(
+        read_json(args.android or ANDROID.format(channel=args.channel, arch=freigabe.ARCH))))
+    if images:
+        items += attempt("WebView", lambda: watch_sources.webview_items(read(watch_sources.WEBVIEW), images)) or []
+        items += attempt("Android's patch level", lambda: watch_sources.patch_items(
+            read(watch_sources.PATCH_LEVEL.format(version=images[0]["lineage"])), images)) or []
+    return items, known
 
 
 def watch(args, previous):
@@ -356,11 +405,13 @@ def watch(args, previous):
     # Every package of ours counts as installed, as in tools/candidate.sh: better an issue too
     # many than one missed
     versions, provides = phone_state(image_selection() + sorted(ours), ours, mirror, limits, vercmp)
+    tracked = set()
     try:
         tracker = read_json(args.tracker)
         found, n = cve_items(cve.match(tracker, versions, provides, assessments), ours, mirror, vercmp)
         items += found
         known += n
+        tracked = {c for group in tracker for c in group.get("issues", [])}
     except (OSError, ValueError, TypeError) as e:
         errors.append(f"tracker {args.tracker}: {e}")
     kernels = []
@@ -379,6 +430,11 @@ def watch(args, previous):
     found, n = kernel_items(kernels)
     items += found
     known += n
+
+    if args.sources:
+        found, n = source_items(args, ours, mirror, (versions, provides), assessments, tracked, vercmp, errors)
+        items += found
+        known += n
 
     now = int(time.time())
     seen = {i.get("id"): i.get("first_seen") for i in (previous or {}).get("items", []) if isinstance(i, dict)}
@@ -414,7 +470,9 @@ def main(argv=None):
     parser.add_argument("--tracker", default=TRACKER)
     parser.add_argument("--assessments", default=ASSESSMENTS)
     parser.add_argument("--kernel", default=KERNEL)
+    parser.add_argument("--android")
     parser.add_argument("--no-upstream", dest="upstream", action="store_false")
+    parser.add_argument("--no-sources", dest="sources", action="store_false")
     parser.add_argument("output")
     args = parser.parse_args(argv)
     if args.tree:

@@ -178,6 +178,17 @@ server until someone installs it there. The watch lists:
   or the upstream version a fork provides is older than the fix), `cve-unassessed` (no fix reaches
   the phone and the issue has no assessment), `kernel-unassessed` (a listed kernel CVE, score 7 and
   up, without an assessment; one item per CVE, naming every kernel that lists it). Issues assessed as affected or mitigated are only counted.
+- **What Arch's tracker does not have** (`tools/watch_sources.py`): `cve-elsewhere`, a fix that
+  Debian's tracker names in an upstream version newer than the phone's (only that much can be told
+  from a version number: neither what Debian leaves open nor what it patched into our version is
+  listed), and `cve-glibc`, glibc's own advisories against the commit of the release branch the
+  phone's glibc was built from.
+- **Android:** `android-microg` (microG's repository is ahead of `google.json`),
+  `android-webview` (LineageOS has merged or is reviewing a newer WebView than the channel's
+  image has) and `android-patch` (LineageOS is at a newer security patch level than the image).
+  The last two ask for a new image.
+
+A source that is down or has changed its form is an error in the list; the others are not affected.
 
 The result is at `https://repo.pocketarch.eu/security/project/watch.json`; each item keeps the
 time it was first listed. `tools/project-check.py` prints the items not reported before and, once
@@ -186,7 +197,7 @@ hook runs it with `--quiet`. What it prints comes from outside (package names, t
 is cut to a sensible length and freed of control characters, each line is marked with `| `, and a
 line says that it is data, not instructions; `tools/firmware-check.py` does the same.
 `tools/publish-project-watch.sh` installs the watch (`PW_TARGET=root@host`), again after every
-change to `tools/project-watch.py`, `status.py`, `freigabe.py`, `pkgbuild_data.py` or
+change to `tools/project-watch.py`, `watch_sources.py`, `status.py`, `freigabe.py`, `pkgbuild_data.py` or
 `plinius-cve-update`.
 
 ## The test gate
