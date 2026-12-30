@@ -97,6 +97,8 @@
 # namespace (test_release_kernel_apparmor_userns.py runs it).
 # Patch 0007 (same page): a person's program chooses no profile through one in complain mode either
 # (test_release_kernel_apparmor_complain.py runs it).
+# 6.1.196-7, patch 0008 (no CVE, doc/auracast.md#kernel): a broadcast in an advertising set a program
+# made (test_release_kernel_per_adv.py runs it).
 #
 # 6.1.194: sk_buff keeps vlan_present (the vendor modules have the old VLAN helpers compiled in)
 # and GRO compares the protocol on that check (CVE-2026-143201); l2cap_conn_del() cancels the

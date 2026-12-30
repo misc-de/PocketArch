@@ -21,6 +21,18 @@ runs: Start() has the system service pocketarch-le-audio start bluetoothd anew w
 ends that service. The start ends every Bluetooth connection. What was connected is connected again,
 a device for sound only after the broadcast (its output would take the sound).
 
+What receivers list comes from the announcement, which the daemon registers with BlueZ before each
+start: a Broadcast ID, the name "PocketArch" (never the phone's or the person's name: everyone in
+range sees it) and the Public Broadcast Announcement (password, quality). The kernel sends the
+broadcast in the same advertising set; without one there it announces a bare Broadcast ID. It drops
+the set with the broadcast, so the output goes on through pauses instead of being suspended.
+
+A Bluetooth controller may refuse a broadcast after some restarts, and PipeWire's output plays on
+into nothing. So the daemon looks a few seconds after each start, and then every 30 seconds, whether
+what plays reaches BlueZ's transport. If not, bluetoothd starts anew, which resets the controller,
+and the broadcast starts again, without the name, in case the announcement was the reason. If that
+does not help, the broadcast ends instead of only seeming to run.
+
 The broadcast ends with Stop(), after five minutes in which nothing played, and when Bluetooth is
 switched off (airplane mode). After it, the output chosen before is the default again.
 
@@ -63,8 +75,20 @@ QUALITIES = {
 # Without ambiguous characters (0/O, 1/I/L), to type on a receiver's app
 CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 CODE_LENGTH = 8
+# What receivers list. Service data: Broadcast Audio Announcement (the Broadcast ID), Public Broadcast
+# Announcement (features: encrypted, standard quality, high quality; no metadata). Data: Broadcast Name
+ANNOUNCED_NAME = "PocketArch"
+BROADCAST_AUDIO, PUBLIC_BROADCAST = (f"0000{u}-0000-1000-8000-00805f9b34fb" for u in ("1852", "1856"))
+AD_BROADCAST_NAME = 0x30
+ENCRYPTED, STANDARD, HIGH = 1, 2, 4
+ANNOUNCEMENT = "/org/plinius/Auracast/announcement"
+ADV_MANAGER, ADV_IFACE = "org.bluez.LEAdvertisingManager1", "org.bluez.LEAdvertisement1"
+INTERVAL = 150  # ms between two announcements
+BROADCAST_SET = 1  # the advertising set in which the kernel sends the first broadcast
 SILENCE = 300  # seconds without playing before the broadcast ends
 CHECK = 30  # seconds between the checks of the output
+FIRST_CHECK = 5  # seconds from a start to its first check
+SEND_WAIT = 5  # seconds for what plays to reach the transport
 NODE_WAIT = 10  # seconds for WirePlumber to bring the output
 
 XML = """
@@ -77,6 +101,21 @@ XML = """
     <property name='Active' type='b' access='read'/>
     <property name='Code' type='s' access='read'/>
     <property name='Quality' type='s' access='read'/>
+  </interface>
+</node>
+"""
+
+ADV_XML = """
+<node>
+  <interface name='org.bluez.LEAdvertisement1'>
+    <method name='Release'/>
+    <property name='Type' type='s' access='read'/>
+    <property name='ServiceData' type='a{sv}' access='read'/>
+    <property name='Data' type='a{yv}' access='read'/>
+    <property name='SecondaryChannel' type='s' access='read'/>
+    <property name='MinInterval' type='u' access='read'/>
+    <property name='MaxInterval' type='u' access='read'/>
+    <property name='Instance' type='y' access='readwrite'/>
   </interface>
 </node>
 """
@@ -99,8 +138,28 @@ def fragment_text(code, quality):
     big = {"encryption": bool(code), "broadcast_code": code, "sync_factor": 2,
            "bis": [dict(QUALITIES.get(quality, QUALITIES["standard"]))]}
     props = {"bluez5.roles": ROLES, "bluez5.bcast_source.config": [big]}
+    # Pauses are broadcast too: a suspended output ends the broadcast and its announcement
+    rule = {"matches": [{"node.name": "~" + NODE_PREFIX.replace(".", "[.]") + ".*"}],
+            "actions": {"update-props": {"session.suspend-timeout-seconds": 0, "node.pause-on-idle": False}}}
     return ("# Written by plinius-auracast while audio is shared; removed when it stops\n"
-            "monitor.bluez.properties = " + json.dumps(props, indent=2) + "\n")
+            "monitor.bluez.properties = " + json.dumps(props, indent=2) + "\n"
+            "monitor.bluez.rules = " + json.dumps([rule], indent=2) + "\n")
+
+
+def announcement(code, quality):
+    """The properties of a broadcast's org.bluez.LEAdvertisement1."""
+    features = (ENCRYPTED if code else 0) | (HIGH if quality == "high" else STANDARD)
+    return {
+        "Type": GLib.Variant("s", "broadcast"),
+        "ServiceData": GLib.Variant("a{sv}", {
+            BROADCAST_AUDIO: GLib.Variant("ay", secrets.token_bytes(3)),
+            PUBLIC_BROADCAST: GLib.Variant("ay", bytes((features, 0)))}),
+        "Data": GLib.Variant("a{yv}", {AD_BROADCAST_NAME: GLib.Variant("ay", ANNOUNCED_NAME.encode())}),
+        "SecondaryChannel": GLib.Variant("s", "2M"),
+        "MinInterval": GLib.Variant("u", INTERVAL),
+        "MaxInterval": GLib.Variant("u", INTERVAL),
+        "Instance": GLib.Variant("y", 0),
+    }
 
 
 def write_private(path, text):
@@ -183,6 +242,9 @@ class Auracast:
         self.lost_sound = []  # devices for sound the start of the broadcast disconnected
         self.silent = 0
         self.check_id = 0
+        self.interval = 0  # seconds the running check timer waits
+        self.repaired = False  # bluetoothd started anew for the broadcast, not seen to go out since
+        self.announced = 0  # the announcement's registration on the system bus
         self.available = self.read_available()
         self.registration = 0
         system.signal_subscribe("org.bluez", "org.freedesktop.DBus.Properties", "PropertiesChanged",
@@ -192,7 +254,7 @@ class Auracast:
         # A fragment left behind (a crash): no broadcast without a Start()
         if remove(FRAGMENT):
             self.restart_wireplumber()
-            self.le_audio(False)
+            self.le_audio("stop")
 
     # --- state -------------------------------------------------------------------------------
 
@@ -237,10 +299,11 @@ class Auracast:
 
     # --- bluetoothd --------------------------------------------------------------------------
 
-    def le_audio(self, on):
-        """bluetoothd with or without its LE Audio options; False when it did not come."""
+    def le_audio(self, verb):
+        """bluetoothd with (start) or without (stop) its LE Audio options, or anew with them (reload);
+        False when it did not come."""
         try:
-            r = run("systemctl", "--system", "--no-ask-password", "start" if on else "stop", LE_AUDIO, timeout=35)
+            r = run("systemctl", "--system", "--no-ask-password", verb, LE_AUDIO, timeout=35)
         except (OSError, subprocess.SubprocessError) as e:
             print(f"{LE_AUDIO}: {e}", file=sys.stderr)
             return False
@@ -248,16 +311,19 @@ class Auracast:
             print(f"{LE_AUDIO}: {r.stderr.strip()}", file=sys.stderr)
         return r.returncode == 0
 
-    def connected_devices(self):
-        """[(path, whether it takes sound)] of the connected Bluetooth devices."""
+    def bluez_objects(self, iface):
+        """[(path, properties)] of BlueZ's objects with this interface."""
         try:
             objects = self.system.call_sync(
                 "org.bluez", "/", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects", None,
                 GLib.VariantType("(a{oa{sa{sv}}})"), Gio.DBusCallFlags.NONE, 3000, None).unpack()[0]
         except GLib.Error:
             return []
-        devices = [(path, ifaces["org.bluez.Device1"]) for path, ifaces in objects.items()
-                   if "org.bluez.Device1" in ifaces]
+        return [(path, ifaces[iface]) for path, ifaces in objects.items() if iface in ifaces]
+
+    def connected_devices(self):
+        """[(path, whether it takes sound)] of the connected Bluetooth devices."""
+        devices = self.bluez_objects("org.bluez.Device1")
         return [(path, any(u.startswith(SOUND_UUIDS) for u in device.get("UUIDs") or []))
                 for path, device in devices if device.get("Connected")]
 
@@ -267,18 +333,87 @@ class Auracast:
             self.system.call("org.bluez", path, "org.bluez.Device1", "Connect", None, None,
                              Gio.DBusCallFlags.NONE, 30000, None, None)
 
+    # --- the announcement --------------------------------------------------------------------
+
+    def announce(self, code, quality):
+        """Registers the announcement; False when the broadcast goes without its name."""
+        # BlueZ reads the announcement before it answers: a context of its own takes both, so that no
+        # other call (Stop) comes in between
+        context = GLib.MainContext.new()
+        context.push_thread_default()
+        done = []
+        props = announcement(code, quality)
+
+        def set_property(_conn, _sender, _path, _iface, prop, value):
+            props[prop] = value
+            return True
+
+        try:
+            iface = Gio.DBusNodeInfo.new_for_xml(ADV_XML).interfaces[0]
+            self.announced = self.system.register_object(
+                ANNOUNCEMENT, iface, lambda *call: call[-1].return_value(None),
+                lambda _conn, _sender, _path, _iface, prop: props[prop], set_property)
+            self.system.call("org.bluez", ADAPTER, ADV_MANAGER, "RegisterAdvertisement",
+                             GLib.Variant("(oa{sv})", (ANNOUNCEMENT, {})), None, Gio.DBusCallFlags.NONE, 5000,
+                             None, lambda conn, result: done.append(result))
+            while not done:
+                context.iteration(True)
+            self.system.call_finish(done[0])
+        except GLib.Error as e:
+            print(f"The broadcast goes without a name: {e.message}", file=sys.stderr)
+            self.unannounce()
+            return False
+        finally:
+            context.pop_thread_default()
+        if props["Instance"].unpack() != BROADCAST_SET:
+            # Another program's advertisement is in the kernel's set for the broadcast
+            print("The broadcast goes without a name: its advertising set is taken", file=sys.stderr)
+            self.unannounce()
+            return False
+        return True
+
+    def unannounce(self):
+        if not self.announced:
+            return
+        try:
+            self.system.call_sync("org.bluez", ADAPTER, ADV_MANAGER, "UnregisterAdvertisement",
+                                  GLib.Variant("(o)", (ANNOUNCEMENT,)), None, Gio.DBusCallFlags.NONE, 5000, None)
+        except GLib.Error:
+            pass  # not registered (any more): bluetoothd started anew
+        self.system.unregister_object(self.announced)
+        self.announced = 0
+
     # --- WirePlumber -------------------------------------------------------------------------
 
-    def restart_wireplumber(self):
+    def wireplumber(self, verb):
         try:
             self.session.call_sync(
                 "org.freedesktop.systemd1", "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager",
-                "RestartUnit", GLib.Variant("(ss)", ("wireplumber.service", "replace")),
+                verb + "Unit", GLib.Variant("(ss)", ("wireplumber.service", "replace")),
                 GLib.VariantType("(o)"), Gio.DBusCallFlags.NONE, 10000, None)
             return True
         except GLib.Error as e:
-            print(f"Restarting WirePlumber failed: {e.message}", file=sys.stderr)
+            print(f"{verb} of WirePlumber failed: {e.message}", file=sys.stderr)
             return False
+
+    def restart_wireplumber(self):
+        return self.wireplumber("Restart")
+
+    def stop_wireplumber(self):
+        """True once it is down, and with it the broadcast before."""
+        return self.wireplumber("Stop") and bool(wait_until(
+            lambda: run("systemctl", "--user", "is-active", "wireplumber.service").stdout.strip()
+            in ("inactive", "failed"), NODE_WAIT))
+
+    def start_broadcast(self, code, named):
+        """WirePlumber anew with the broadcast. In between, with the broadcast before over, the
+        announcement: the kernel takes the advertising set as it finds it."""
+        if not self.stop_wireplumber():
+            return False
+        self.unannounce()
+        if named:
+            self.announce(code, self.quality())
+        return self.wireplumber("Start")
 
     def wait_for_node(self, old=None):
         """The broadcast's output of the new WirePlumber, unmuted (it comes muted); None after
@@ -307,8 +442,9 @@ class Auracast:
 
     # --- the broadcast -----------------------------------------------------------------------
 
-    def start(self, code=None):
-        """code: keep this password (a restart); None: a new one, or none when public."""
+    def start(self, code=None, repair=False):
+        """code: keep this password (a restart); None: a new one, or none when public.
+        repair: bluetoothd anew first, and the broadcast without its name."""
         if not self.available:
             raise Failure("Unavailable", "Bluetooth is off")
         if code is None:
@@ -318,25 +454,40 @@ class Auracast:
             old = broadcast_node(pw_dump())
         else:
             self.previous_sink = configured_sink()
+        if repair:
+            # First the broadcast, then bluetoothd: a controller reset with one running hangs
+            self.stop_wireplumber()
+        if repair or not self.active:
             before = self.connected_devices()
-            if not self.le_audio(True):
-                self.le_audio(False)
-                self.reconnect(self.gone(before))
-                raise Failure("Failed", "bluetoothd did not come with LE Audio")
+            came = self.le_audio("reload" if repair else "start")
             gone = self.gone(before)
-            self.lost_sound = [path for path, sound in before if sound and path in gone]
+            self.lost_sound += [path for path, sound in before
+                                if sound and path in gone and path not in self.lost_sound]
             others = [path for path in gone if path not in self.lost_sound]
+            if not came:
+                self.give_up(others, restart=self.active)
+                raise Failure("Failed", "bluetoothd did not come with LE Audio")
         write_private(FRAGMENT, fragment_text(code, self.quality()))
-        if not self.restart_wireplumber() or self.wait_for_node(old) is None:
-            self.end_broadcast()
-            self.reconnect(others)
-            self.set_active(False, "")
+        if not self.start_broadcast(code, named=not repair) or self.wait_for_node(old) is None:
+            self.give_up(others)
             raise Failure("Failed", "The broadcast did not start")
         self.reconnect(others)
         self.silent = 0
-        if not self.check_id:
-            self.check_id = GLib.timeout_add_seconds(CHECK, self.check)
+        self.repaired = repair
+        self.check_in(FIRST_CHECK)
         self.set_active(True, code)
+
+    def give_up(self, others, restart=True):
+        """After a start that failed; restart: WirePlumber was stopped for it."""
+        self.check_in(0)
+        if restart:
+            self.end_broadcast()
+        else:
+            self.le_audio("stop")
+            self.reconnect(self.lost_sound)
+            self.lost_sound = []
+        self.reconnect(others)
+        self.set_active(False, "")
 
     def gone(self, before):
         """The devices of before that are no longer connected."""
@@ -347,34 +498,72 @@ class Auracast:
         """WirePlumber and bluetoothd without the broadcast, the sound where it was before."""
         remove(FRAGMENT)
         self.restart_wireplumber()
+        self.unannounce()
         # Before the headset comes back: bluetoothd only starts anew while nothing is connected
-        self.le_audio(False)
+        self.le_audio("stop")
         self.reconnect(self.lost_sound)
         self.lost_sound = []
         self.restore_sink()
 
     def stop(self):
-        if self.check_id:
-            GLib.source_remove(self.check_id)
-            self.check_id = 0
+        self.check_in(0)
         if self.active or os.path.exists(FRAGMENT):
             self.end_broadcast()
         self.set_active(False, "")
 
+    def check_in(self, seconds):
+        """The next check in so many seconds, in place of the one before; 0: none."""
+        if self.check_id:
+            GLib.source_remove(self.check_id)
+        self.interval = seconds
+        self.check_id = GLib.timeout_add_seconds(seconds, self.check) if seconds else 0
+
+    def goes_out(self):
+        """Whether what plays reaches BlueZ's transport of the broadcast, within SEND_WAIT seconds;
+        None while nothing plays."""
+        def look():
+            node = broadcast_node(pw_dump())
+            if node is None or node[1] != "running":
+                return "silent"
+            return any(path.startswith(ADAPTER + "/pac_bcast") and transport.get("State") == "active"
+                       for path, transport in self.bluez_objects("org.bluez.MediaTransport1"))
+        result = wait_until(look, SEND_WAIT)
+        return None if result == "silent" else bool(result)
+
+    def repair(self):
+        """Once for a broadcast that does not go out; the end of it when that did not help."""
+        if self.repaired:
+            print("The broadcast still does not go out: it ends", file=sys.stderr)
+            self.stop()
+            return
+        print("The broadcast does not go out: bluetoothd starts anew", file=sys.stderr)
+        try:
+            self.start(self.code, repair=True)
+        except Failure as e:
+            print(f"The broadcast ends: {e}", file=sys.stderr)
+            self.stop()
+
     def check(self):
-        """Every CHECK seconds while active: the end after SILENCE seconds without playing."""
+        """While active: whether the broadcast goes out, and the end after SILENCE seconds without
+        playing."""
+        self.check_id = 0  # over with this call
         node = broadcast_node(pw_dump())
         if node is None:
             # WirePlumber lost it (a crash): nothing broadcasts any more
-            self.check_id = 0
             self.stop()
             return GLib.SOURCE_REMOVE
-        self.silent = 0 if node[1] == "running" else self.silent + CHECK
+        goes_out = self.goes_out()
+        if goes_out is False:
+            self.repair()
+            return GLib.SOURCE_REMOVE
+        if goes_out:
+            self.repaired = False
+        self.silent = 0 if goes_out else self.silent + self.interval
         if self.silent >= SILENCE:
-            self.check_id = 0
             self.stop()
-            return GLib.SOURCE_REMOVE
-        return GLib.SOURCE_CONTINUE
+        else:
+            self.check_in(CHECK)
+        return GLib.SOURCE_REMOVE
 
     def set_active(self, active, code):
         changed = {}

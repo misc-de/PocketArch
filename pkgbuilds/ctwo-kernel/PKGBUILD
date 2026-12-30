@@ -27,8 +27,9 @@
 # for audio-hal-bridge; both doc/confinement.md#the-modem-past-ofono, 0005: AppArmor checks
 # executable mappings of a memfd, 0006: it gives no label by path in a user namespace, 0007: a
 # person's program chooses no profile through one in complain mode, all three
-# doc/confinement.md#labels), and one of its own:
-# 0008, vhci devices register no suspend notifier, so Bluetooth links stay up across a suspend
+# doc/confinement.md#labels, 0008: a broadcast can use an advertising set a program made,
+# doc/auracast.md#kernel), and one of its own:
+# 0009, vhci devices register no suspend notifier, so Bluetooth links stay up across a suspend
 # (doc/standby.md; the Plinius gets the same from its plinius-btsuspend module, which UT's kernel
 # needs as well).
 #
@@ -42,7 +43,7 @@
 pkgname=ctwo-kernel
 _kcommit=322b8e2e4073d0e3109c6b5bda09d5eaef10cf44
 pkgver=6.1.196
-pkgrel=7
+pkgrel=8
 _krelease=$pkgver-ctwo$pkgrel
 pkgdesc="Kernel for Motorola Edge 50 Ultra: android14-6.1 with linux-6.1.y and the firmware's vendor module interface (draft)"
 arch=(aarch64)
@@ -63,7 +64,8 @@ source=("plinius-kernel-$_kcommit.tar.gz::$url/archive/$_kcommit.tar.gz"
         0005-apparmor-Executable-mappings-of-files-without-a-path.patch
         0006-apparmor-No-label-by-path-in-a-user-namespace.patch
         0007-apparmor-No-choice-of-a-profile-through-one-in-complain-mode.patch
-        0008-Bluetooth-vhci-No-suspend-notifier.patch)
+        0008-Bluetooth-An-existing-set-again-for-periodic-advertising.patch
+        0009-Bluetooth-vhci-No-suspend-notifier.patch)
 sha256sums=('122df0ca31de82f065f41f1a0e30661c1100c68f10bb7e46ae9719c90f4ae92f'
             'f18f23c4bae5394a514b15f91d59b8343aa73494c54023dc4cce0798dc24b2f1'
             '124c9009b8a250b0c337280916eaf101651ed41744780bf5a4a5fe7bc9942c28'
@@ -75,6 +77,7 @@ sha256sums=('122df0ca31de82f065f41f1a0e30661c1100c68f10bb7e46ae9719c90f4ae92f'
             '2694128d47b83296016780e9aa17be302697c889159abeb1041bbd2d849eedef'
             'eab80b1ae7852d9b86384ab18c6aba19a5a205778d6ce0d970e101973b2ff355'
             'ff99b16cf14daee36b370a1b73cf2c89bdc36d08c62bfe15dd6eb03b361821d3'
+            '4cd1d2f3ce8e23fe6a8e87a888c27d96208b83ee47a5707eaf966b661b75e2e2'
             '3571ff58031d2fe2d4987d8d425efd4412048d8eac694bf06e99ee38a7b841ec')
 
 _make() {

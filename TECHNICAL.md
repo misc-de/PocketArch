@@ -71,7 +71,7 @@ network.
   Soundcore headphones, their own settings (noise canceling, equalizer, LDAC, buttons) on the same page; Bluetooth earbuds dialled back when the display comes on;
   Share Audio: the phone sends what it plays as an Auracast broadcast, with a new password at each
   start, for any number of LE Audio earbuds, hearing aids and speakers nearby (quick setting and
-  Settings > Bluetooth; not yet heard on a receiver)
+  Settings > Bluetooth; received on a second phone, not yet heard on earbuds)
 - **Camera:** all four cameras in Snapshot with noise reduction: 64 MP main camera, 8 MP, 2 MP macro and 32 MP front camera; flash and flashlight
 - **Unlocking:** fingerprint under the display; PIN or pattern; biometrics only after the first PIN;
   on request the PIN keypad's digits in a new random order each time

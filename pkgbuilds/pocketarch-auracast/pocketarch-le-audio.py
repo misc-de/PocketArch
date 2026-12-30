@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""pocketarch-le-audio on|off|off-later: bluetoothd with LE Audio while audio is shared (root).
+"""pocketarch-le-audio on|anew|off|off-later: bluetoothd with LE Audio while audio is shared (root).
 
 BlueZ offers a broadcast source only with its experimental interfaces and the kernel's ISO socket,
 both chosen when bluetoothd starts. They bring parsers any device in range can reach, so bluetoothd
@@ -10,6 +10,8 @@ Bluetooth connection, so:
 
 on         (pocketarch-le-audio.service, started by plinius-auracast-daemon) starts it anew unless
            it runs with LE Audio already, and waits until its adapter has the ISO socket.
+anew       (when that service is reloaded) starts it anew in any case, which resets the controller:
+           for a broadcast that does not go out.
 off        (when that service stops) starts it anew at once if no device is connected; else
            pocketarch-le-audio-off.service waits for that (off-later) and nothing is cut off.
 """
@@ -71,10 +73,10 @@ def wait_until(test):
     return True
 
 
-def switch_on(bus):
+def switch_on(bus, anew=False):
     if not os.path.islink(LINK):
         os.symlink(OPTIONS, LINK)
-    if not has_le_audio():
+    if anew or not has_le_audio():
         systemctl("restart", "bluetooth.service")
     # The adapter reports the kernel's features once bluetoothd has set them
     if wait_until(lambda: (lambda a: a.get("Powered") and ISO_SOCKET in a.get("ExperimentalFeatures", []))(
@@ -114,12 +116,12 @@ def switch_off(bus, wait):
 
 
 def main(argv):
-    if len(argv) != 2 or argv[1] not in ("on", "off", "off-later"):
-        print("usage: pocketarch-le-audio on|off|off-later", file=sys.stderr)
+    if len(argv) != 2 or argv[1] not in ("on", "anew", "off", "off-later"):
+        print("usage: pocketarch-le-audio on|anew|off|off-later", file=sys.stderr)
         return 2
     bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
-    if argv[1] == "on":
-        return switch_on(bus)
+    if argv[1] in ("on", "anew"):
+        return switch_on(bus, anew=argv[1] == "anew")
     return switch_off(bus, wait=argv[1] == "off-later")
 
 

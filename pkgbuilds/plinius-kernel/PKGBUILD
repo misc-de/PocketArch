@@ -31,6 +31,8 @@
 # over a trusted one, and no choice of a profile to the ids /etc/subuid gives a person (same page)
 # 0007: a person's program chooses no profile through one in complain mode either, whose change_profile
 # rules would only be logged (same page)
+# 0008: a broadcast can use an advertising set a program made for its name and Broadcast ID: the kernel
+# sets it up again as non-connectable, as periodic advertising needs it (doc/auracast.md#kernel)
 #
 # Built as a cross build in the x86_64 chroot (tools/build.sh, "plinius-build: cross" above):
 # under qemu-user the kernel would take many hours.
@@ -48,7 +50,7 @@
 pkgname=plinius-kernel
 _kcommit=322b8e2e4073d0e3109c6b5bda09d5eaef10cf44
 pkgver=6.1.196
-pkgrel=6
+pkgrel=7
 _krelease=$pkgver-plinius$pkgrel
 pkgdesc="Kernel for Volla Phone Plinius: Halium kernel on android14-6.1 with the prebuilt MediaTek modules' interface"
 arch=(aarch64)
@@ -81,7 +83,8 @@ source=("plinius-kernel-$_kcommit.tar.gz::$url/archive/$_kcommit.tar.gz"
         0004-binder-the-radio-HALs-only-for-the-phone-s-services.patch
         0005-apparmor-Executable-mappings-of-files-without-a-path.patch
         0006-apparmor-No-label-by-path-in-a-user-namespace.patch
-        0007-apparmor-No-choice-of-a-profile-through-one-in-complain-mode.patch)
+        0007-apparmor-No-choice-of-a-profile-through-one-in-complain-mode.patch
+        0008-Bluetooth-An-existing-set-again-for-periodic-advertising.patch)
 sha256sums=('122df0ca31de82f065f41f1a0e30661c1100c68f10bb7e46ae9719c90f4ae92f'
             '00d3c30120119f4440872f67bbc4a0bf3b09183836808c1550dfad6dedda19b2'
             'df1e4652b80fd5c4704a64eea6294c7530d8e21ab99426740095d5c7fed028b4'
@@ -103,7 +106,8 @@ sha256sums=('122df0ca31de82f065f41f1a0e30661c1100c68f10bb7e46ae9719c90f4ae92f'
             '9ef21d77e0e37d3abbdbca075bcefd2f3e6e4bcd6066401a61229c77d6010805'
             '2694128d47b83296016780e9aa17be302697c889159abeb1041bbd2d849eedef'
             'eab80b1ae7852d9b86384ab18c6aba19a5a205778d6ce0d970e101973b2ff355'
-            'ff99b16cf14daee36b370a1b73cf2c89bdc36d08c62bfe15dd6eb03b361821d3')
+            'ff99b16cf14daee36b370a1b73cf2c89bdc36d08c62bfe15dd6eb03b361821d3'
+            '4cd1d2f3ce8e23fe6a8e87a888c27d96208b83ee47a5707eaf966b661b75e2e2')
 
 _make() {
 	make -C "$srcdir/plinius-kernel-$_kcommit" O="$srcdir/obj" ARCH=arm64 LLVM=1 \

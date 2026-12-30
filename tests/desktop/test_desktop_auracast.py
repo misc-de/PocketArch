@@ -1,12 +1,14 @@
 # plinius-auracast: the daemon behind Share Audio. Start writes the WirePlumber fragment (roles,
 # broadcast settings, a new password unless public; 0600) and restarts WirePlumber, waits for the
 # broadcast's output of the new WirePlumber and unmutes it; Stop removes the fragment, restarts
-# WirePlumber and gives the output chosen before back. The broadcast ends after five minutes
-# without playing, when its output goes away and when Bluetooth goes off. Leftover fragments go at
-# the daemon's start and before WirePlumber's first start (the clean unit). bluetoothd has its LE
-# Audio options only while the broadcast runs (pocketarch-le-audio, whose start disconnects every
-# device: they are connected again). The buses, pw-dump, wpctl, pw-metadata and systemctl are fakes;
-# the files live in tmp_path.
+# WirePlumber and gives the output chosen before back. What receivers list (name, Broadcast ID,
+# password, quality) is registered with BlueZ while WirePlumber is down. A broadcast that does not
+# go out although something plays gets bluetoothd started anew once, then it ends. It also ends
+# after five minutes without playing, when its output goes away and when Bluetooth goes off.
+# Leftover fragments go at the daemon's start and before WirePlumber's first start (the clean
+# unit). bluetoothd has its LE Audio options only while the broadcast runs (pocketarch-le-audio,
+# whose start disconnects every device: they are connected again). The buses, pw-dump, wpctl,
+# pw-metadata and systemctl are fakes; the files live in tmp_path.
 
 import configparser
 import json
@@ -59,6 +61,12 @@ class System:
         self.devices = {}
         self.connects = []
         self.subscriptions = []
+        self.goes_out = True        # what plays reaches the transport
+        self.objects = {}           # registration -> (path, interface, get, set)
+        self.registered = []        # the announcements, as BlueZ read them
+        self.unregistered = 0
+        self.instance, self.refuses = 1, False
+        self.on_register = lambda: None
 
     def call_sync(self, name, path, iface, method, params, reply, flags, timeout, cancel):
         assert name == "org.bluez"
@@ -70,11 +78,60 @@ class System:
             objects = {"/org/bluez/hci0": {"org.bluez.Adapter1": {"Powered": V("b", self.powered)}}}
             objects.update({p: {"org.bluez.Device1": {"Connected": V("b", c), "UUIDs": V("as", u)}}
                             for p, (c, u) in self.devices.items()})
+            objects["/org/bluez/hci0/pac_bcast0/fd0"] = {"org.bluez.MediaTransport1": {
+                "State": V("s", "active" if self.goes_out else "idle")}}
+            objects["/org/bluez/hci0/dev_AA/fd1"] = {"org.bluez.MediaTransport1": {"State": V("s", "active")}}
             return V("(a{oa{sa{sv}}})", (objects,))
+        if method == "UnregisterAdvertisement":
+            assert (path, iface) == ("/org/bluez/hci0", "org.bluez.LEAdvertisingManager1")
+            assert params.unpack() == ("/org/plinius/Auracast/announcement",)
+            self.unregistered += 1
+            if self.unregistered > len(self.registered):
+                raise GLib.Error("Does Not Exist")
+            return None
         assert (path, method) == ("/org/bluez/hci0", "GetAll")
         return GLib.Variant("(a{sv})", ({"Powered": GLib.Variant("b", self.powered)},))
 
+    def register_object(self, path, info, call, get, set_):
+        self.objects[len(self.objects) + 1] = (path, info, call, get, set_)
+        return len(self.objects)
+
+    def unregister_object(self, registration):
+        self.objects[registration] = None
+
+    def register_advertisement(self, params, callback):
+        """bluetoothd: reads the announcement, tells its advertising set, then answers. All of it in
+        the caller's own main context: the default one could run other calls in between."""
+        path, options = params.unpack()
+        obj, info, _call, get, set_ = self.objects[max(self.objects)]
+        assert (path, options, info.name) == (obj, {}, "org.bluez.LEAdvertisement1")
+        context = GLib.MainContext.get_thread_default()
+        assert context is not None and context != GLib.MainContext.default()
+
+        def answer(*_):
+            if not self.refuses:
+                props = {p.name: get(None, None, None, None, p.name) for p in info.properties}
+                assert {p.name: p.signature for p in info.properties} == {
+                    n: v.get_type_string() for n, v in props.items()}
+                self.registered.append({n: v.unpack() for n, v in props.items()})
+                assert set_(None, None, None, None, "Instance", GLib.Variant("y", self.instance))
+            callback(self, "result")
+            return False
+        self.on_register()
+        source = GLib.idle_source_new()
+        source.set_callback(answer)
+        source.attach(context)
+
+    def call_finish(self, result):
+        assert result == "result"
+        if self.refuses:
+            raise GLib.Error("Not Supported")
+
     def call(self, name, path, iface, method, params, reply, flags, timeout, cancel, callback):
+        if method == "RegisterAdvertisement":
+            assert (name, path, iface) == ("org.bluez", "/org/bluez/hci0", "org.bluez.LEAdvertisingManager1")
+            self.register_advertisement(params, callback)
+            return
         assert (name, iface, method, callback) == ("org.bluez", "org.bluez.Device1", "Connect", None)
         self.connects.append(path)
 
@@ -90,17 +147,22 @@ class System:
 
 
 class Session:
-    """The session bus: systemd's RestartUnit and the signals the daemon emits."""
+    """The session bus: systemd's units and the signals the daemon emits. restarts: the starts of
+    WirePlumber, alone or after a stop."""
 
     def __init__(self, world, fail=False):
         self.world, self.fail = world, fail
         self.restarts, self.signals, self.objects = 0, [], []
 
     def call_sync(self, name, path, iface, method, params, reply, flags, timeout, cancel):
-        assert (name, method) == ("org.freedesktop.systemd1", "RestartUnit")
+        assert name == "org.freedesktop.systemd1" and method in ("RestartUnit", "StopUnit", "StartUnit")
         assert params.unpack() == ("wireplumber.service", "replace")
         if self.fail:
             raise GLib.Error("no systemd")
+        if method == "StopUnit":
+            self.world.stop()
+            return GLib.Variant("(o)", ("/org/freedesktop/systemd1/job/1",))
+        assert method == "RestartUnit" or not self.world.up
         self.restarts += 1
         self.world.restart()
         return GLib.Variant("(o)", ("/org/freedesktop/systemd1/job/1",))
@@ -122,8 +184,13 @@ class World:
         self.node = None
         self.metadata = True
         self.commands = []
+        self.up, self.stops = True, True
+
+    def stop(self):
+        self.up, self.node = not self.stops, None
 
     def restart(self):
+        self.up = True
         self.serial += 1
         self.node = self.serial if self.comes and os.path.exists(self.fragment) else None
 
@@ -150,24 +217,36 @@ def env(mod, tmp_path, monkeypatch):
     monkeypatch.setattr(mod, "DEFAULT_NODES", str(nodes))
     monkeypatch.setattr(mod, "pw_dump", world.dump)
     e = type("Env", (), {})()
-    e.bluetoothd, e.le_audio_fails = [], False
+    e.bluetoothd, e.le_audio_fails, e.repairs = [], False, True
 
     def run(*args, timeout=15):
         if args[0] != "systemctl":
             world.commands.append(args)
             return None
+        if args[1] == "--user":
+            assert args == ("systemctl", "--user", "is-active", "wireplumber.service")
+            return mod.subprocess.CompletedProcess(args, 0, "active\n" if world.up else "inactive\n", "")
         assert args[:3] == ("systemctl", "--system", "--no-ask-password") and args[4] == LE_AUDIO
         e.bluetoothd.append(args[3])
         # bluetoothd starts anew at the start, and at the end while nothing is connected
-        if args[3] == "start" or not any(d[0] for d in e.system.devices.values()):
+        if args[3] == "reload":
+            # A controller reset with a broadcast running hangs: that is over
+            assert not world.up
+            e.system.goes_out = e.repairs
+        if args[3] in ("start", "reload") or not any(d[0] for d in e.system.devices.values()):
             for device in e.system.devices.values():
                 device[0] = False
-        failed = args[3] == "start" and e.le_audio_fails
+        failed = args[3] in ("start", "reload") and e.le_audio_fails
         return mod.subprocess.CompletedProcess(args, int(failed), "", "no ISO socket" if failed else "")
     monkeypatch.setattr(mod, "run", run)
     monkeypatch.setattr(mod.GLib, "usleep", lambda us: None)
     timers = []
     monkeypatch.setattr(mod.GLib, "timeout_add_seconds", lambda s, f: timers.append((s, f)) or len(timers))
+
+    def tick():
+        """The timer that runs next, as GLib calls it: once"""
+        assert timers[-1][1]() == GLib.SOURCE_REMOVE
+    e.tick = tick
     removed = []
     monkeypatch.setattr(mod.GLib, "source_remove", removed.append)
 
@@ -201,10 +280,15 @@ def daemon_path(_daemon):
     return "/org/plinius/Auracast"
 
 
+def sections(text):
+    """The fragment's sections, name -> value."""
+    head, *parts = re.split(r"^(monitor\.\S+) = ", text, flags=re.M)
+    assert head.startswith("# Written by plinius-auracast")
+    return {name: json.loads(value) for name, value in zip(parts[::2], parts[1::2])}
+
+
 def fragment_props(path):
-    text = path.read_text()
-    assert text.startswith("# Written by plinius-auracast")
-    return json.loads(text.split("monitor.bluez.properties = ", 1)[1])
+    return sections(path.read_text())["monitor.bluez.properties"]
 
 
 # --- pure helpers ---------------------------------------------------------------------------------
@@ -221,14 +305,41 @@ def test_codes_are_eight_unambiguous_characters(mod):
 @pytest.mark.parametrize("quality,preset,allocation", [
     ("standard", "24_2_1", 0), ("high", "48_4_1", 3), ("odd", "24_2_1", 0)])
 def test_fragment_text(mod, quality, preset, allocation):
-    props = json.loads(mod.fragment_text("ABCD2345", quality).split(" = ", 1)[1])
+    props = sections(mod.fragment_text("ABCD2345", quality))["monitor.bluez.properties"]
     # The phone's roles stay (a fragment's array replaces the one of 50-plinius-audio.conf)
     assert props["bluez5.roles"] == ["a2dp_source", "hfp_ag", "hsp_ag", "bap_bcast_source"]
     big, = props["bluez5.bcast_source.config"]
     assert big == {"encryption": True, "broadcast_code": "ABCD2345", "sync_factor": 2,
                    "bis": [{"qos_preset": preset, "audio_channel_allocation": allocation}]}
-    public = json.loads(mod.fragment_text("", quality).split(" = ", 1)[1])["bluez5.bcast_source.config"][0]
+    public = sections(mod.fragment_text("", quality))["monitor.bluez.properties"]["bluez5.bcast_source.config"][0]
     assert public["encryption"] is False and public["broadcast_code"] == ""
+
+
+def test_the_output_goes_on_through_pauses(mod):
+    # A suspended output ends the broadcast, and the kernel drops the announcement with it
+    rule, = sections(mod.fragment_text("ABCD2345", "high"))["monitor.bluez.rules"]
+    (match,), props = rule["matches"], rule["actions"]["update-props"]
+    assert props == {"session.suspend-timeout-seconds": 0, "node.pause-on-idle": False}
+    assert match["node.name"][0] == "~"
+    pattern = match["node.name"][1:]
+    assert re.fullmatch(pattern, "bluez_output.00_00_00_00_00_00.2.1")
+    assert not re.fullmatch(pattern, "bluez_output.AA_BB_CC_DD_EE_FF.1")
+
+
+@pytest.mark.parametrize("code,quality,features", [
+    ("ABCD2345", "standard", 0b011), ("", "standard", 0b010), ("ABCD2345", "high", 0b101), ("", "high", 0b100)])
+def test_announcement(mod, code, quality, features):
+    props = {k: v.unpack() for k, v in mod.announcement(code, quality).items()}
+    assert props["Type"] == "broadcast" and props["SecondaryChannel"] == "2M"
+    services = {uuid[4:8]: bytes(data) for uuid, data in props["ServiceData"].items()}
+    assert set(services) == {"1852", "1856"} and len(services["1852"]) == 3
+    assert services["1856"] == bytes((features, 0))
+    # Everyone in range reads the name: the project's, not the phone's or the person's
+    assert {k: bytes(v) for k, v in props["Data"].items()} == {0x30: b"PocketArch"}
+    # The Broadcast Name has 4 to 32 characters
+    assert 4 <= len(mod.ANNOUNCED_NAME) <= 32
+    other = mod.announcement(code, quality)["ServiceData"].unpack()
+    assert other[mod.BROADCAST_AUDIO] != props["ServiceData"][mod.BROADCAST_AUDIO]
 
 
 def test_roles_are_the_device_roles_and_the_broadcast_source(mod):
@@ -322,7 +433,7 @@ def test_start_writes_the_fragment_and_unmutes_the_output(env):
     assert stat.S_IMODE(env.fragment.stat().st_mode) == 0o600
     assert env.session.restarts == 1
     assert ("wpctl", "set-mute", "40", "0") in env.world.commands
-    assert env.timers and env.timers[0][0] == env.mod.CHECK
+    assert [t[0] for t in env.timers] == [env.mod.FIRST_CHECK]
     assert d.previous_sink == "bluez_output.AA_BB.1"
     changed = env.session.signals[-1][1]
     assert changed["Active"] is True and changed["Code"] == d.code
@@ -385,7 +496,7 @@ def test_start_fails_without_le_audio_in_bluetoothd(env, capsys, monkeypatch):
     def hangs(*args, timeout=15):
         raise env.mod.subprocess.TimeoutExpired(args, timeout)
     monkeypatch.setattr(env.mod, "run", hangs)
-    assert d.le_audio(True) is False
+    assert d.le_audio("start") is False
     assert "timed out" in capsys.readouterr().err
 
 
@@ -456,7 +567,16 @@ def test_start_fails_when_wireplumber_cannot_restart(env, capsys):
     d = env.make()
     assert call(d, "Start")[0] == "org.plinius.Auracast.Error.Failed"
     assert not env.fragment.exists()
-    assert "Restarting WirePlumber failed" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "Stop of WirePlumber failed" in err and "Restart of WirePlumber failed" in err
+
+
+def test_start_fails_when_wireplumber_does_not_stop(env):
+    env.world.stops = False
+    d = env.make()
+    assert call(d, "Start") == ("org.plinius.Auracast.Error.Failed", "The broadcast did not start")
+    # The announcement needs the broadcast before to be over
+    assert env.system.registered == [] and not d.active and env.world.up
 
 
 def test_new_code_restarts_with_another_password(env):
@@ -522,15 +642,18 @@ def test_quality_outside_the_choices_reads_standard(env):
 def test_silence_ends_the_broadcast(env):
     d = env.make()
     call(d, "Start")
-    check = env.timers[0][1]
+    env.tick()
+    assert d.silent == env.mod.FIRST_CHECK and env.timers[-1][0] == env.mod.CHECK
     env.world.state = "running"
-    assert check() == GLib.SOURCE_CONTINUE and d.silent == 0
-    env.world.state = "suspended"
+    env.tick()
+    assert d.silent == 0
+    env.world.state = "idle"
     for _ in range(env.mod.SILENCE // env.mod.CHECK - 1):
-        assert check() == GLib.SOURCE_CONTINUE
+        env.tick()
     assert d.active
-    assert check() == GLib.SOURCE_REMOVE
-    assert d.active is False and not env.fragment.exists()
+    n = len(env.timers)
+    env.tick()
+    assert d.active is False and not env.fragment.exists() and len(env.timers) == n
     # The timer ended itself: it is not removed again
     assert env.removed == []
 
@@ -539,8 +662,169 @@ def test_lost_output_ends_the_broadcast(env):
     d = env.make()
     call(d, "Start")
     env.world.node = None
-    assert env.timers[0][1]() == GLib.SOURCE_REMOVE
+    env.tick()
     assert d.active is False
+
+
+# --- the announcement -----------------------------------------------------------------------------
+
+def test_the_announcement_comes_before_the_broadcast(env):
+    seen = []
+    env.system.on_register = lambda: seen.append((env.world.up, env.fragment.exists()))
+    d = env.make()
+    call(d, "Start")
+    # The kernel takes the set as it finds it: WirePlumber is down while BlueZ makes it
+    assert seen == [(False, True)] and env.world.up
+    first, = env.system.registered
+    assert first["ServiceData"][env.mod.PUBLIC_BROADCAST] == [0b011, 0]
+    # A restart takes the old one back and announces what changed
+    env.settings.set("quality", "high")
+    assert env.system.unregistered == 1 and env.system.registered[1]["ServiceData"][
+        env.mod.PUBLIC_BROADCAST] == [0b101, 0]
+    env.settings.set("public", True)
+    assert env.system.registered[2]["ServiceData"][env.mod.PUBLIC_BROADCAST] == [0b100, 0]
+    call(d, "Stop")
+    assert env.system.unregistered == 3 and d.announced == 0
+    assert set(env.system.objects.values()) == {None}
+
+
+def test_bluez_may_release_the_announcement(env):
+    d = env.make()
+    call(d, "Start")
+    _path, _info, method, _get, _set = env.system.objects[d.announced]
+    answers = []
+    invocation = type("Invocation", (), {"return_value": lambda self, value: answers.append(value)})()
+    method(None, None, None, None, "Release", None, invocation)
+    assert answers == [None]
+
+
+def test_a_broadcast_goes_without_a_name_when_bluez_refuses(env, capsys):
+    env.system.refuses = True
+    d = env.make()
+    assert call(d, "Start") is None and d.active and d.announced == 0
+    assert set(env.system.objects.values()) == {None}
+    assert "goes without a name: " in capsys.readouterr().err
+
+
+def test_a_broadcast_goes_without_a_name_when_its_set_is_taken(env, capsys):
+    env.system.instance = 2
+    d = env.make()
+    assert call(d, "Start") is None and d.active and d.announced == 0
+    # Announced in a set of its own it would name a broadcast that is not there
+    assert env.system.unregistered == 1
+    assert "its advertising set is taken" in capsys.readouterr().err
+
+
+# --- whether it goes out --------------------------------------------------------------------------
+
+def test_a_broadcast_that_goes_out_is_left_alone(env):
+    d = env.make()
+    call(d, "Start")
+    env.world.state = "running"
+    for _ in range(3):
+        env.tick()
+    assert env.bluetoothd == ["start"] and env.session.restarts == 1 and d.active
+    assert [t[0] for t in env.timers] == [env.mod.FIRST_CHECK] + 3 * [env.mod.CHECK]
+
+
+def test_nothing_is_missing_while_nothing_plays(env):
+    d = env.make()
+    call(d, "Start")
+    env.system.goes_out = False     # the transport starts with the first sound
+    env.tick()
+    assert env.bluetoothd == ["start"] and d.active
+
+
+def test_the_transport_gets_a_moment(env, monkeypatch):
+    d = env.make()
+    call(d, "Start")
+    env.world.state, env.system.goes_out = "running", False
+    waits = []
+
+    def usleep(us):
+        waits.append(us)
+        env.system.goes_out = len(waits) == 3
+    monkeypatch.setattr(env.mod.GLib, "usleep", usleep)
+    env.tick()
+    assert len(waits) == 3 and env.bluetoothd == ["start"] and d.active
+
+
+def test_a_broadcast_that_does_not_go_out_is_repaired(env, capsys):
+    env.system.devices = {HEADSET: [True, ["0000110b-0000-1000-8000-00805f9b34fb"]]}
+    d = env.make()
+    call(d, "Start")
+    code = d.code
+    # Connected since: the repair cuts them off once more
+    env.system.devices[HEADSET][0] = True
+    env.system.devices[KEYBOARD] = [True, []]
+    signals = len(env.session.signals)
+    env.world.state, env.system.goes_out = "running", False
+    env.tick()
+    assert env.bluetoothd == ["start", "reload"]
+    # The same broadcast for who listens, without the name in case that was the reason
+    assert d.active and d.code == code and fragment_props(env.fragment)[
+        "bluez5.bcast_source.config"][0]["broadcast_code"] == code
+    assert len(env.system.registered) == 1 and d.announced == 0
+    assert len(env.session.signals) == signals
+    assert env.system.connects == [KEYBOARD]
+    assert "bluetoothd starts anew" in capsys.readouterr().err
+    # It goes out again: a later failure gets its repair too
+    assert env.timers[-1][0] == env.mod.FIRST_CHECK
+    env.tick()
+    assert d.active and d.repaired is False
+    env.system.goes_out = False
+    env.tick()
+    assert env.bluetoothd == ["start", "reload", "reload"] and d.active
+    call(d, "Stop")
+    assert env.system.connects == [KEYBOARD, HEADSET]
+
+
+def test_a_broadcast_that_stays_silent_ends(env, capsys):
+    env.repairs = False
+    d = env.make()
+    call(d, "Start")
+    env.world.state, env.system.goes_out = "running", False
+    env.tick()
+    assert d.active
+    n = len(env.timers)
+    env.tick()
+    assert d.active is False and not env.fragment.exists() and len(env.timers) == n
+    assert env.bluetoothd == ["start", "reload", "stop"]
+    assert "still does not go out" in capsys.readouterr().err
+    # The person starts it again: that has a repair of its own
+    call(d, "Start")
+    assert d.active and d.repaired is False
+
+
+def test_a_repair_that_fails_ends_the_broadcast(env, capsys):
+    d = env.make()
+    call(d, "Start")
+    env.le_audio_fails = True
+    env.world.state, env.system.goes_out = "running", False
+    env.tick()
+    assert d.active is False and d.code == "" and not env.fragment.exists()
+    assert env.bluetoothd == ["start", "reload", "stop"]
+    # WirePlumber was stopped for the repair: it runs again, with the output chosen before
+    assert env.world.up and env.world.commands[-1][0] == "pw-metadata"
+    assert "The broadcast ends: bluetoothd did not come" in capsys.readouterr().err
+
+
+def test_a_restart_is_checked_anew(env):
+    d = env.make()
+    call(d, "Start")
+    env.tick()
+    call(d, "NewCode")
+    # The check that was due goes, one soon after the restart takes its place
+    assert env.removed == [2] and env.timers[-1][0] == env.mod.FIRST_CHECK and d.check_id == 3
+
+
+def test_bluez_gone_means_nothing_goes_out(env):
+    d = env.make()
+    call(d, "Start")
+    env.world.state, env.system.fail = "running", True
+    assert d.goes_out() is False
+    env.world.state = "idle"
+    assert d.goes_out() is None
 
 
 def test_bluetooth_off_ends_the_broadcast(env):

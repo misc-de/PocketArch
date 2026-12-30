@@ -191,7 +191,7 @@ asks for the user's PIN. lpac gets the GSMA CI roots and the system's CAs, so it
 - The upstream unit allows only `AF_BLUETOOTH`; the package adds `AF_UNIX` for `sd_notify` and
   `CAP_NET_ADMIN` for the power-on retry.
 - **Standby.** The Bluetooth core's suspend notifier is skipped by the `plinius-btsuspend` module
-  on the Plinius and never registered for vhci on the Edge 50 Ultra (patch 0008 of `ctwo-kernel`;
+  on the Plinius and never registered for vhci on the Edge 50 Ultra (patch 0009 of `ctwo-kernel`;
   [standby.md](standby.md#what-else-has-to-be-in-place)).
 - **Voice over SCO** never crosses HCI on this chip: it reaches the application processor as the ALSA
   device BTCVSD, and only the audio HAL codes it. Headset microphones and calls therefore go through
@@ -212,8 +212,10 @@ plugin but `bap` left out; starting it ends the Bluetooth connections for a mome
 the ISO broadcaster and sync receiver settings from the LE features and passes a Broadcast Code to
 LE Create BIG. `pocketarch-auracast` (`org.plinius.Auracast`) makes the phone an Auracast
 broadcast source through WirePlumber's `bap_bcast_source`: LC3, 24 kHz mono or 48 kHz stereo in one
-BIS (6.1 creates one BIS per BIG), a new 8-character password at every start unless set public, and
-an end after five minutes of silence.
+BIS (6.1 creates one BIS per BIG), a new 8-character password at every start unless set public, the
+name "PocketArch" for receivers to list, and an end after five minutes of silence. The controller may
+refuse a broadcast after some restarts; the daemon notices and starts bluetoothd anew
+([auracast.md](auracast.md#whether-it-goes-out)).
 
 ## GPS
 

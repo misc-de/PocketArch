@@ -3,15 +3,16 @@
 "Share Audio" makes the phone an Auracast broadcast source: what it plays goes out over Bluetooth
 LE Audio, and any number of Auracast receivers nearby (LE Audio earbuds, hearing aids, speakers)
 can listen without pairing. The phone only sends; it does not receive a broadcast, nor tell
-earbuds which broadcast to play. The broadcast is measured on the phone's controller but has not
-been heard on a receiver yet ([TECHNICAL.md](../TECHNICAL.md#works)). The short version is in
+earbuds which broadcast to play. A second phone has received and decoded it without a loss, with and
+without a password; earbuds or another Auracast receiver have not played it yet
+([TECHNICAL.md](../TECHNICAL.md#works)). The short version is in
 [hardware.md](hardware.md#le-audio-and-auracast).
 
 ## The parts
 
 | Layer | Package | What it does |
 |---|---|---|
-| Kernel | `plinius-kernel` (patches 0014, 0015) | reports the controller's ISO broadcaster and sync receiver; takes a Broadcast Code |
+| Kernel | `plinius-kernel` | reports the controller's ISO broadcaster and sync receiver; takes a Broadcast Code; broadcasts in an advertising set BlueZ made |
 | bluetoothd | `pocketarch-auracast` (`pocketarch-le-audio`) | BlueZ's LE Audio profiles and the kernel's ISO socket, while audio is shared |
 | Broadcast | `pocketarch-auracast` | `plinius-auracast-daemon`, a user service on the session bus (`org.plinius.Auracast`) |
 | Sound | PipeWire, WirePlumber | the role `bap_bcast_source` of WirePlumber's Bluetooth monitor, LC3 |
@@ -23,18 +24,25 @@ been heard on a receiver yet ([TECHNICAL.md](../TECHNICAL.md#works)). The short 
 ## Kernel
 
 The controller supports the LE features Isochronous Broadcaster and Synchronized Receiver and takes
-ISO data over HCI. Linux 6.1 lacks two pieces BlueZ needs:
+ISO data over HCI. Linux 6.1 lacks three pieces:
 
-- **0014:** the management interface reports the ISO Broadcaster and ISO Sync Receiver settings
-  (`MGMT_SETTING_ISO_BROADCASTER`, bit 20; `MGMT_SETTING_ISO_SYNC_RECEIVER`, bit 21) from the LE
-  features. BlueZ checks them before it offers a broadcast source or sink endpoint.
-- **0015:** `BT_ISO_QOS` takes the encryption flag and the Broadcast Code from 6.4's longer layout
-  (BlueZ's `struct bt_iso_bcast_qos`) and hands them to LE Create BIG and LE BIG Create Sync. They
-  stay out of `struct hci_conn` and `struct bt_iso_qos`, so the interface of the vendor modules does
-  not change; the code is wiped after use (`memzero_explicit`, `kfree_sensitive`).
+- **Settings** (in the source commit): the management interface reports the ISO Broadcaster and
+  ISO Sync Receiver settings (`MGMT_SETTING_ISO_BROADCASTER`, bit 20;
+  `MGMT_SETTING_ISO_SYNC_RECEIVER`, bit 21) from the LE features. BlueZ checks them before it
+  offers a broadcast source or sink endpoint.
+- **Password** (in the source commit): `BT_ISO_QOS` takes the encryption flag and the Broadcast
+  Code from 6.4's longer layout (BlueZ's `struct bt_iso_bcast_qos`) and hands them to LE Create
+  BIG and LE BIG Create Sync. They stay out of `struct hci_conn` and `struct bt_iso_qos`, so the
+  interface of the vendor modules does not change; the code is wiped after use
+  (`memzero_explicit`, `kfree_sensitive`).
+- **A set of BlueZ's** (patch 0008): the announcement below is an advertising set BlueZ makes, and
+  the kernel sends the broadcast in it. BlueZ's set is connectable while the phone can be paired, and a
+  controller refuses periodic advertising on such a set. `hci_start_per_adv_sync()` therefore sets up
+  a set that was not periodic again, as non-connectable, and keeps its data.
 
 6.1 creates one BIS per BIG, so a stereo broadcast carries both channels in one BIS.
-`tests/release/test_release_kernel_patches.py` checks both patches in the kernel tree.
+`tests/release/test_release_kernel_patches.py` checks the first two in the kernel tree,
+`tests/release/test_release_kernel_per_adv.py` runs the third.
 
 ## bluetoothd
 
@@ -65,6 +73,8 @@ admin policy. The phone's GATT database then adds PACS and ASCS (from `bap`).
 - **Ending** cuts nothing off: bluetoothd starts anew without the options at once if no device is
   connected, otherwise `pocketarch-le-audio-off.service` looks every 30 s and does it when the last
   one has left. Until then the experimental interfaces stay on.
+- **Reloading** `pocketarch-le-audio.service` starts bluetoothd anew with the options in any case
+  ([Whether it goes out](#whether-it-goes-out)).
 - Bluetooth that is off stays off across the restart.
 
 `main.conf` stays as Arch ships it. A classic headset still connects with A2DP.
@@ -81,7 +91,8 @@ so:
 1. **Start** has bluetoothd start with its LE Audio options (above) and writes a WirePlumber fragment,
    `~/.config/wireplumber/wireplumber.conf.d/90-plinius-auracast.conf` (mode 0600): the roles
    with `bap_bcast_source` added, and `bluez5.bcast_source.config` with the quality and the
-   password. Then it restarts WirePlumber and waits up to 10 s for the broadcast's output
+   password. Then it stops WirePlumber, registers the announcement, starts WirePlumber and waits up
+   to 10 s for the broadcast's output
    (`bluez_output.00_00_00_00_00_00.*`), unmutes it, and it becomes the default output. What plays
    goes there instead of the speaker or a headset.
 2. **Stop** removes the fragment, restarts WirePlumber, takes the options from bluetoothd,
@@ -104,6 +115,38 @@ so:
 - **Never by itself.** The fragment is removed when the daemon starts and, before WirePlumber
   starts at login, by `plinius-auracast-clean.service`, which also takes LE Audio options left
   behind from bluetoothd, so a broadcast never comes back after a crash or a new login.
+
+### What receivers list
+
+The daemon registers an advertisement with BlueZ (`LEAdvertisingManager1`) before each start of the
+broadcast:
+
+| Data | Content |
+|---|---|
+| Broadcast Audio Announcement (0x1852) | a random Broadcast ID, new at every start |
+| Public Broadcast Announcement (0x1856) | whether it has a password, standard or high quality |
+| Broadcast Name (0x30) | "PocketArch" |
+
+The name is never the phone's or the person's: everyone in range can read it. The kernel sends the
+first broadcast in advertising set 1, so the announcement has to be there first and in that set. If
+BlueZ refuses it or another program holds the set, the broadcast goes without the name and the kernel
+announces a bare Broadcast ID.
+
+The kernel drops the set with the broadcast. So the output is not suspended while nothing plays
+(`session.suspend-timeout-seconds = 0`, `node.pause-on-idle = false` for this output only): pauses are
+broadcast as silence, and receivers stay on it until the five minutes are over.
+
+### Whether it goes out
+
+The MT6878's Bluetooth controller may refuse a new broadcast after several restarts of it, and PipeWire's
+output plays on into nothing. The daemon therefore checks 5 s after each start, and then every 30 s,
+whether BlueZ's transport of the broadcast is active while something plays (5 s at most to get there).
+If it is not:
+
+1. WirePlumber stops, bluetoothd starts anew (a reload of `pocketarch-le-audio.service`), which resets
+   the controller, and the broadcast starts again with the same password, without the name in case the
+   announcement was the reason. Devices are connected again as after a start.
+2. If it still does not go out, the broadcast ends, and the quick setting and Settings show it as off.
 
 On the session bus, `org.plinius.Auracast` at `/org/plinius/Auracast`:
 
@@ -130,7 +173,8 @@ Both are translated into de, es, fr, it, nl, pl, pt and ru.
 
 | Test | What |
 |---|---|
-| `tests/release/test_release_kernel_patches.py` | patches 0014 and 0015 in the kernel tree |
+| `tests/release/test_release_kernel_patches.py` | the settings and the password in the kernel tree |
+| `tests/release/test_release_kernel_per_adv.py` | patch 0008, run in front of a stand-in controller |
 | `tests/system/test_system_bluetooth_le_audio.py` | bluetoothd's options, `pocketarch-le-audio` and its rule |
 | `tests/desktop/test_desktop_auracast.py` | the daemon |
 | `tests/desktop/test_desktop_phosh_auracast_tile.py` | the quick setting |

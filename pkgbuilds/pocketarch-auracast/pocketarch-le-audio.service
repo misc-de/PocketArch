@@ -10,8 +10,9 @@ After=dbus.socket pocketarch-le-audio-off.service
 SyslogLevel=notice
 Type=oneshot
 RemainAfterExit=yes
-# Started and stopped by plinius-auracast-daemon in the session (60-pocketarch-le-audio.rules)
+# Started, reloaded and stopped by plinius-auracast-daemon in the session (60-pocketarch-le-audio.rules)
 ExecStart=/usr/bin/python3 -I /usr/lib/pocketarch-auracast/pocketarch-le-audio on
+ExecReload=/usr/bin/python3 -I /usr/lib/pocketarch-auracast/pocketarch-le-audio anew
 ExecStopPost=/usr/bin/python3 -I /usr/lib/pocketarch-auracast/pocketarch-le-audio off
 TimeoutStartSec=20
 TimeoutStopSec=30

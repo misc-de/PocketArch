@@ -1,0 +1,80 @@
+From ea6f640b969dc4326e238c0a78e7f95d5b3105aa Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 23:05:00 +0100
+Subject: [PATCH] Bluetooth: hci_sync: Set up an existing instance again for
+ periodic advertising
+
+A program may create the advertising instance of a broadcast itself, to
+announce its name and Broadcast ID (hci_adv_bcast_annoucement() leaves such
+data alone). hci_start_per_adv_sync() then only marks the instance as
+periodic and goes on to LE Set Periodic Advertising Parameters. The set is
+in the controller as the management interface made it, though: connectable
+whenever the global connectable setting is on, which it is on a phone that
+can be paired. The controller refuses periodic advertising on a connectable
+set (Invalid HCI Command Parameters), and the broadcast never starts.
+
+An instance that was not periodic before is now set up again, as an added
+one is: hci_setup_ext_adv_instance_sync() disables it and sets it up
+non-connectable, its data stays. If the broadcast fails to start, the
+instance is not periodic, so that the next attempt sets it up again.
+---
+ net/bluetooth/hci_sync.c | 21 ++++++++++++++++-----
+ 1 file changed, 16 insertions(+), 5 deletions(-)
+
+diff --git a/net/bluetooth/hci_sync.c b/net/bluetooth/hci_sync.c
+index bf1313d..6d9f47b 100644
+--- a/net/bluetooth/hci_sync.c
++++ b/net/bluetooth/hci_sync.c
+@@ -1885,7 +1885,7 @@ int hci_start_per_adv_sync(struct hci_dev *hdev, u8 instance, u8 data_len,
+ 	struct adv_info *adv = NULL;
+ 	u8 bcast_instance = 0;
+ 	int err;
+-	bool added = false;
++	bool added = false, restart = false;
+ 
+ 	hci_disable_per_advertising_sync(hdev, instance);
+ 
+@@ -1894,7 +1894,11 @@ int hci_start_per_adv_sync(struct hci_dev *hdev, u8 instance, u8 data_len,
+ 
+ 		adv = hci_find_adv_instance(hdev, instance);
+ 		if (adv) {
+-			/* Turn it into periodic advertising */
++			/* Turn it into periodic advertising, which the
++			 * controller takes only on a non-connectable set: one
++			 * not set up for it has to be set up again.
++			 */
++			restart = !adv->periodic;
+ 			adv->periodic = true;
+ 			adv->per_adv_data_len = data_len;
+ 			if (data)
+@@ -1918,10 +1922,10 @@ int hci_start_per_adv_sync(struct hci_dev *hdev, u8 instance, u8 data_len,
+ 		hci_dev_unlock(hdev);
+ 	}
+ 
+-	/* Only start advertising if instance 0 or if a dedicated instance has
+-	 * been added.
++	/* Only start advertising if instance 0, if a dedicated instance has
++	 * been added or if an existing one becomes periodic.
+ 	 */
+-	if (!adv || added) {
++	if (!adv || added || restart) {
+ 		err = hci_start_ext_adv_sync(hdev, instance);
+ 		if (err < 0)
+ 			goto fail;
+@@ -1951,6 +1955,13 @@ fail:
+ 		hci_dev_lock(hdev);
+ 		hci_remove_adv_instance(hdev, instance);
+ 		hci_dev_unlock(hdev);
++	} else if (restart) {
++		/* Not periodic yet: the next attempt sets it up again */
++		hci_dev_lock(hdev);
++		adv = hci_find_adv_instance(hdev, instance);
++		if (adv)
++			adv->periodic = false;
++		hci_dev_unlock(hdev);
+ 	}
+ 
+ 	return err;
+-- 
+2.56.1
+

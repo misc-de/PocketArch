@@ -153,6 +153,13 @@ def test_on_starts_bluetoothd_anew_once(mod, phone):
     assert phone.calls == [RESTART] and phone.connected == [True]
 
 
+def test_anew_starts_bluetoothd_anew_in_any_case(mod, phone):
+    mod.switch_on(phone)
+    phone.connected = [True]
+    assert mod.switch_on(phone, anew=True) == 0
+    assert phone.le_audio and phone.calls == [RESTART, RESTART] and phone.connected == []
+
+
 def test_on_fails_when_bluetoothd_does_not_come(mod, phone, capsys):
     phone.comes = False
     assert mod.switch_on(phone) == 1
@@ -231,10 +238,10 @@ def test_has_le_audio_reads_the_running_bluetoothd(mod, monkeypatch):
 def test_main(mod, monkeypatch, capsys):
     monkeypatch.setattr(mod.Gio, "bus_get_sync", lambda *a: "bus")
     seen = []
-    monkeypatch.setattr(mod, "switch_on", lambda bus: seen.append("on") or 1)
+    monkeypatch.setattr(mod, "switch_on", lambda bus, anew: seen.append(("on", anew)) or 1)
     monkeypatch.setattr(mod, "switch_off", lambda bus, wait: seen.append(("off", wait)) or 0)
-    assert [mod.main(["x", a]) for a in ("on", "off", "off-later")] == [1, 0, 0]
-    assert seen == ["on", ("off", False), ("off", True)]
+    assert [mod.main(["x", a]) for a in ("on", "anew", "off", "off-later")] == [1, 1, 0, 0]
+    assert seen == [("on", False), ("on", True), ("off", False), ("off", True)]
     assert mod.main(["x"]) == 2 and mod.main(["x", "maybe"]) == 2
     assert "usage" in capsys.readouterr().err
 
@@ -245,6 +252,7 @@ def test_units():
     on = lines(PKG / "pocketarch-le-audio.service")
     program = "/usr/bin/python3 -I /usr/lib/pocketarch-auracast/pocketarch-le-audio"
     assert f"ExecStart={program} on" in on
+    assert f"ExecReload={program} anew" in on
     # Also when the start failed
     assert f"ExecStopPost={program} off" in on
     assert "RemainAfterExit=yes" in on and "RuntimeDirectory=pocketarch-le-audio" in on
@@ -260,7 +268,10 @@ def test_units():
 @pytest.mark.parametrize("unit,verb,active,answer", [
     ("pocketarch-le-audio.service", "start", True, "yes"),
     ("pocketarch-le-audio.service", "stop", True, "yes"),
+    ("pocketarch-le-audio.service", "reload", True, "yes"),
     ("pocketarch-le-audio.service", "restart", True, "undefined"),
+    ("pocketarch-le-audio.service", "reload", False, "undefined"),
+    ("bluetooth.service", "reload", True, "undefined"),
     ("pocketarch-le-audio.service", "start", False, "undefined"),
     ("bluetooth.service", "start", True, "undefined"),
     ("pocketarch-le-audio-off.service", "stop", True, "undefined"),

@@ -1,9 +1,9 @@
 // pocketarch-auracast: the person at the phone starts and stops LE Audio in bluetoothd with Share
-// Audio, without a question. This one unit only, and only in the active session at the phone.
+// Audio, and starts bluetoothd anew with it (reload), without a question. This one unit only, and only in the active session at the phone.
 polkit.addRule(function(action, subject) {
 	if (action.id == "org.freedesktop.systemd1.manage-units" &&
 	    action.lookup("unit") == "pocketarch-le-audio.service" &&
-	    (action.lookup("verb") == "start" || action.lookup("verb") == "stop") &&
+	    ["start", "stop", "reload"].indexOf(action.lookup("verb")) >= 0 &&
 	    subject.local && subject.active) {
 		return polkit.Result.YES;
 	}

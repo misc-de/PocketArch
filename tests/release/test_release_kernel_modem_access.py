@@ -21,6 +21,8 @@ HARNESS = Path(__file__).parent / "c" / "kernel_modem_access_harness.c"
 UIDGID, SOCKET, BINDER = "include/linux/uidgid.h", "net/socket.c", "drivers/android/binder.c"
 # Read by the tests of the AppArmor patches, which share the fixture below
 AUDIT = {"security/apparmor/audit.c", "security/apparmor/include/audit.h"}
+# and by the test of patch 0008
+HCI = {"include/net/bluetooth/hci.h"}
 AF_INET, AF_NETLINK, AF_QIPCRTR = 2, 16, 42
 # Nodes on QRTR: the modem, the phone itself (its name service and the protection domain mapper), the
 # audio DSP, everyone
@@ -53,7 +55,7 @@ def tree(request, tmp_path_factory):
     if not tarball.is_file():
         pytest.skip("no kernel source: the tarball of tools/kernel-source.sh is not there")
     files = {f for p in patches(kpkg) for f in re.findall(r"^\+\+\+ b/(\S+)$", p.read_text(), re.M)}
-    files |= {UIDGID, SOCKET, BINDER} | AUDIT
+    files |= {UIDGID, SOCKET, BINDER} | AUDIT | HCI
     new = tmp_path_factory.mktemp(request.param)
     with tarfile.open(tarball) as tar:
         for member in tar:
