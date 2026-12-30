@@ -2,7 +2,7 @@
 
 pkgname=sm8635-vidc
 pkgver=0.1
-pkgrel=1
+pkgrel=2
 pkgdesc="Hardware video decoding (H.264, H.265, VP9, AV1) and H.264 and H.265 encoding for GStreamer with Qualcomm's msm_vidc (Snapdragon 8s Gen 3)"
 arch=(aarch64)
 license=(MIT)

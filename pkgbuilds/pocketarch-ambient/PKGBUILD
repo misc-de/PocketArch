@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-ambient
 pkgver=0.5
-pkgrel=13
+pkgrel=14
 pkgdesc="Animated effects over the Phosh background: snow, dust in the light, fireflies, rain, balls rolling with the tilt and hopping when the phone is moved up or down, water running with the tilt, a 360° photo turning with the phone or a looping video or GIF as the background under them"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 license=(MIT)
