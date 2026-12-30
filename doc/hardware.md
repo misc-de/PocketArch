@@ -728,7 +728,11 @@ is no reason to ask. The decisions are in `pogo-port.h`, tested by `test-pogo-po
   service switches off as well. Motorola's own limit (`qpnp_adaptive_charge`) stays unused: in its
   manual mode it cuts the charger off at the limit, so the phone would run from the battery.
   `ctwo-device` keeps Motorola's powershare HAL off and gives `tx_mode` to root
-  (`halium-powershare.rc`). There is no fast charging switch.
+  (`halium-powershare.rc`). There is no fast charging switch. The charger's directory appears only
+  seconds after the service starts, so the unit's `ReadWritePaths` names its parent.
+- The Motorola Edge 50 Neo has MediaTek's driver without `cmd_charge_disable`. The limit goes through
+  `/proc/mtk_battery_cmd/current_cmd` (`0 1` stops charging, `0 0` allows it; the phone runs from USB
+  meanwhile). It has no reverse and no fast charging switch.
 - Anyone may read the options; changing them needs root or polkit's `org.plinius.charge.set`,
   which only the user of the active session has, without a question. Another account and a system
   service cannot switch them.

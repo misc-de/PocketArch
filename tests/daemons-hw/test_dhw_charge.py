@@ -1,7 +1,8 @@
 # plinius-charge: the charge limit (stop at 80 %, start again at 75 %), what it writes to the
 # charger driver, fast charging, reverse charging through the Qi chip and the settings; on the
 # Plinius's MediaTek charger and on the Edge 50 Ultra's Qualcomm charger with Motorola's switches
-# (a limit switch that can only be written, reverse charging the firmware can end by itself). The
+# (a limit switch that can only be written, reverse charging the firmware can end by itself) and on
+# the Edge 50 Neo's MediaTek charger with only the driver's command file (two numbers). The
 # drivers' sysfs files are files in tmp; the daemon's main() runs on a private dbus-daemon
 # (dhw_daemon_bus) with a fake polkit: a change needs root or polkit, reading does not.
 
@@ -80,7 +81,8 @@ static void state(const char *label)
 static void reverse_state(const char *label)
 {
 	g_autofree char *tx = NULL;
-	g_file_get_contents(charger()->reverse, &tx, NULL, NULL);
+	if (charger()->reverse)
+		g_file_get_contents(charger()->reverse, &tx, NULL, NULL);
 	printf("R %s reverse:%d tx:%s check:%d\n", label, self.reverse, tx ? g_strstrip(tx) : "-",
 	       self.check_source != 0);
 }
@@ -172,6 +174,7 @@ def built(tmp_path_factory):
     sandboxed_source(SRC, d, [
         ("/sys/devices/platform/charger", d / "charger"),
         ("/sys/devices/platform/soc/soc:qcom,pmic_glink/soc:qcom,pmic_glink:qcom,battery_charger", d / "qcom"),
+        ("/proc/mtk_battery_cmd/current_cmd", d / "current_cmd"),
         ("/sys/class/power_supply/battery/capacity", d / "capacity"),
         ("/sys/devices/platform/soc/11e00000.i2c/i2c-3/3-002b/enabletx", d / "enabletx"),
         ("/var/lib/plinius-charge/settings", d / "settings"),
@@ -186,7 +189,7 @@ def charge(built):
     shutil.rmtree(d / "qcom", ignore_errors=True)
     (d / "charger").mkdir(exist_ok=True)
     for f in ("charger/cmd_charge_disable", "charger/user_fast_charge_enabled", "capacity", "settings",
-              "enabletx"):
+              "enabletx", "current_cmd"):
         (d / f).unlink(missing_ok=True)
     (d / "charger/cmd_charge_disable").write_text("0\n")
     (d / "charger/user_fast_charge_enabled").write_text("1\n")
@@ -760,3 +763,59 @@ def test_qcom_daemon_on_the_bus(qcom, bus):
     code, err, out = p.stop()
     assert code == 0
     assert (d / "qcom/force_charging_disable").read_text() == "0\n"
+
+
+# ---- MediaTek's charger with only the command file (Edge 50 Neo) ----
+
+@pytest.fixture
+def neo(charge):
+    """MediaTek's driver without cmd_charge_disable: current_cmd holds "<current limits lifted> <stopped>\""""
+    d, binary = charge
+    shutil.rmtree(d / "charger")
+    (d / "enabletx").unlink()
+    (d / "current_cmd").write_text("0 0\n")
+    return d, binary
+
+
+def test_neo_limit_through_the_command_file(neo):
+    d, binary = neo
+    (d / "settings").write_text("[charge]\nlimit=true\n")
+    out = binary("start", "cap=50", "cap=80", "cap=76", "cap=75", "cap=80", "stop").stdout
+    # The first number, which lifts the current limits, stays 0
+    assert states(out) == ["stopped:0 disable:0 0 fast:-", "stopped:1 disable:0 1 fast:-",
+                           "stopped:1 disable:0 1 fast:-", "stopped:0 disable:0 0 fast:-",
+                           "stopped:1 disable:0 1 fast:-"]
+    assert state(out, "stop") == "stopped:0 disable:0 0 fast:-"
+
+
+@pytest.mark.parametrize("before,limit,after", [
+    ("0 1\n", "true", "stopped:1 disable:0 1"),   # a stop of the previous run is kept between the levels
+    ("0 1\n", "false", "stopped:0 disable:0 0"),  # and lifted without a limit
+    ("1 0\n", "true", "stopped:0 disable:1 0"),   # the first number is not the stop
+    ("1\n", "true", "stopped:0 disable:1"),       # not the driver's format: not taken as a stop
+])
+def test_neo_state_read_at_start(neo, before, limit, after):
+    d, binary = neo
+    (d / "settings").write_text(f"[charge]\nlimit={limit}\n")
+    (d / "current_cmd").write_text(before)
+    (d / "capacity").write_text("78\n")
+    assert state(binary("start").stdout, "start") == after + " fast:-"
+
+
+def test_neo_properties(neo):
+    d, binary = neo
+    out = binary("get:HasLimit", "get:HasFastCharge", "get:HasReverseCharge", "set:ReverseCharge:1").stdout
+    values = kv(out)
+    assert (values["get:HasLimit"], values["get:HasFastCharge"], values["get:HasReverseCharge"]) == \
+        ("true", "false", "false")
+    assert "set:ReverseCharge:1=0" in out
+
+
+def test_plinius_keeps_its_own_switch(charge):
+    d, binary = charge
+    # Its driver has the command file as well: left alone
+    (d / "current_cmd").write_text("0 0\n")
+    (d / "settings").write_text("[charge]\nlimit=true\n")
+    out = binary("start", "cap=85").stdout
+    assert states(out) == ["stopped:1 disable:1 fast:1"]
+    assert (d / "current_cmd").read_text() == "0 0\n"

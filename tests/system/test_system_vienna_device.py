@@ -503,3 +503,13 @@ def test_prompt_comes_without_a_part_that_failed(tmp_path, fake_bin, missing):
     assert (touch / "debug_log").exists() == (missing != "debug_log")
     assert (leds / "vibrator").exists() == (missing != "vibrator")
     assert (leds / "lcd-backlight").exists() == (missing != "backlight")
+
+
+def test_charge_limit_comes_with_the_device_package():
+    """Phones already installed get the limit's service with the update, new images from the list"""
+    assert "pocketarch-charge>=0.4" in array(pkgbuild(VIENNA), "depends")
+    listed = (PKG.parent / "devices" / "vienna" / "packages").read_text().splitlines()
+    assert "pocketarch-charge" in listed
+    unit = (PKG / "pocketarch-charge" / "plinius-charge.service").read_text()
+    # The command file is below /proc: writable with these, not with a /proc of processes only
+    assert "ProcSubset" not in unit and "ReadOnlyPaths" not in unit

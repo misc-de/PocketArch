@@ -40,8 +40,10 @@ ProtectKernelTunables=yes
 ReadWritePaths=-/sys/devices/platform/charger
 # The Qi chip's reverse charging (Plinius; missing on the KVM preview)
 ReadWritePaths=-/sys/devices/platform/soc/11e00000.i2c/i2c-3/3-002b
-# Qualcomm's battery charger with Motorola's limit switch and reverse charging (Edge 50 Ultra)
-ReadWritePaths=-/sys/devices/platform/soc/soc:qcom,pmic_glink/soc:qcom,pmic_glink:qcom,battery_charger
+# Qualcomm's battery charger with Motorola's limit switch and reverse charging (Edge 50 Ultra). Its
+# parent, there from the start of the kernel: the charger itself appears seconds after this service
+# starts, and a path missing then stays read-only for as long as the service runs
+ReadWritePaths=-/sys/devices/platform/soc/soc:qcom,pmic_glink
 RestrictAddressFamilies=AF_UNIX
 
 [Install]

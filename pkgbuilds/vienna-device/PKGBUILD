@@ -2,7 +2,7 @@
 
 pkgname=vienna-device
 pkgver=0.1
-pkgrel=10
+pkgrel=11
 pkgdesc="Device configuration for Motorola Edge 50 Neo (vienna): binder, display, vendor nodes, boot chain check"
 arch=(any)
 license=(MIT)
@@ -15,9 +15,10 @@ license=(MIT)
 #   steps of this phone (crypt-files, crypt-prepare) from 0.13-30 on, and puts them into its ramdisk on
 #   the phone from 0.13-34 on
 # pocketarch-backlight-wake: takes a level for the always-on display from 0.6 on
+# pocketarch-charge: stop at 80 % through the charger driver's command file from 0.4 on
 # pocketarch-wake: double tap through Motorola's touch driver from 0.7 on (halium-touch-gesture.rc)
 depends=('pocketarch-base>=0.1' 'mt6878-device>=0.1-3' 'pocketarch-bootcheck>=0.2' 'pocketarch-crypt>=0.13-34'
-	'pocketarch-backlight-wake>=0.6' 'pocketarch-wake>=0.7')
+	'pocketarch-backlight-wake>=0.6' 'pocketarch-charge>=0.4' 'pocketarch-wake>=0.7')
 # The users of its ueventd.rc (aid_system and the others), for health-hal-bridge and the like
 provides=(pocketarch-android-users)
 # One device package per phone, and never the Ultra's kernel; the Plinius's is this phone's too

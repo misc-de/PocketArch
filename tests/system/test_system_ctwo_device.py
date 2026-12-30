@@ -1128,7 +1128,10 @@ def test_powershare_hal_off_and_its_files_for_our_services():
 
 def test_charge_limit_and_reverse_charging_writable_in_the_sandbox():
     unit = (PKG / "pocketarch-charge" / "plinius-charge.service").read_text()
-    assert f"ReadWritePaths=-{QCOM_CHARGER}\n" in unit
+    # The charger's parent, not the charger: that appears after the service has started, and a path
+    # missing then stays read-only (Battery Share could not be switched on)
+    assert f"ReadWritePaths=-{QCOM_CHARGER.rsplit('/', 1)[0]}\n" in unit
+    assert "battery_charger" not in unit
     # Each phone has one of the chargers only: none of them may stop the service from starting
     paths = [l for l in unit.splitlines() if l.startswith("ReadWritePaths=")]
     assert len(paths) == 3 and all(l.startswith("ReadWritePaths=-") for l in paths)

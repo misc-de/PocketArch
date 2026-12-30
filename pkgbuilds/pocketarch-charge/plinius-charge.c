@@ -10,6 +10,8 @@
 //   a file that can only be written. Motorola's own limit (qpnp_adaptive_charge) is not used: in
 //   its manual mode it cuts the charger off at the limit, so the phone runs from the battery down to
 //   the lower level and then charges again.
+// - Motorola Edge 50 Neo: MediaTek's charger driver without the Plinius's file; current_cmd in its
+//   /proc directory does the same. The Neo has neither fast nor reverse charging to switch.
 // Fast charging: user_fast_charge_enabled of MediaTek's driver (higher voltage and current).
 // Reverse charging ("Share Battery"): the phone sends power from its back to earbuds or a watch.
 // Plinius: enabletx of the Qi chip (MediaTek MT5706), the file LineageOS' powershare HAL switches.
@@ -42,12 +44,17 @@
 /* Qualcomm's battery charger with Motorola's mmi_charger and qti_glink_charger (Edge 50 Ultra) */
 #define QCOM_CHARGER "/sys/devices/platform/soc/soc:qcom,pmic_glink/soc:qcom,pmic_glink:qcom,battery_charger"
 
+/* The command file of MediaTek's driver, for a phone whose driver lacks cmd_charge_disable (Edge 50 Neo) */
+#define MTK_CURRENT_CMD "/proc/mtk_battery_cmd/current_cmd"
+
 /* The switches of one kind of charger */
 struct charger {
 	/* 1 stops charging; the charger keeps running the phone */
 	const char *disable;
 	/* Whether reading disable tells its state (Motorola's can only be written) */
 	gboolean disable_readable;
+	/* Written before the value: disable takes two numbers, the value is the second; NULL: only the value */
+	const char *disable_prefix;
 	/* 1 charges fast; NULL: no such switch */
 	const char *fast;
 	/* 1 sends power from the back of the phone; NULL: none */
@@ -57,9 +64,12 @@ struct charger {
 };
 
 static const struct charger chargers[] = {
-	{MTK_CHARGER "/cmd_charge_disable", TRUE, MTK_CHARGER "/user_fast_charge_enabled",
+	{MTK_CHARGER "/cmd_charge_disable", TRUE, NULL, MTK_CHARGER "/user_fast_charge_enabled",
 	 "/sys/devices/platform/soc/11e00000.i2c/i2c-3/3-002b/enabletx", FALSE},
-	{QCOM_CHARGER "/force_charging_disable", FALSE, NULL, QCOM_CHARGER "/tx_mode", TRUE},
+	{QCOM_CHARGER "/force_charging_disable", FALSE, NULL, NULL, QCOM_CHARGER "/tx_mode", TRUE},
+	/* After the Plinius's: its driver has this file too. The first number lifts the current limits
+	 * (battery protection) and stays 0 */
+	{MTK_CURRENT_CMD, TRUE, "0 ", NULL, NULL, FALSE},
 };
 
 #define POLKIT_SET "org.plinius.charge.set"
@@ -136,10 +146,10 @@ static const struct charger *charger(void)
 
 /* Opened for writing only: Motorola's force_charging_disable cannot be read, and
  * g_file_set_contents() opens for reading as well */
-static gboolean write_sysfs(const char *path, int value)
+static gboolean write_prefixed(const char *path, const char *prefix, int value)
 {
 	char text[16];
-	int len = g_snprintf(text, sizeof(text), "%d\n", value);
+	int len = g_snprintf(text, sizeof(text), "%s%d\n", prefix ? prefix : "", value);
 	int fd = open(path, O_WRONLY | O_TRUNC | O_CLOEXEC);
 	gboolean ok = fd >= 0 && write(fd, text, len) == len;
 	int error = errno;
@@ -151,6 +161,11 @@ static gboolean write_sysfs(const char *path, int value)
 	return ok;
 }
 
+static gboolean write_sysfs(const char *path, int value)
+{
+	return write_prefixed(path, NULL, value);
+}
+
 static int read_sysfs(const char *path)
 {
 	g_autofree char *text = NULL;
@@ -160,11 +175,24 @@ static int read_sysfs(const char *path)
 	return (int)g_ascii_strtoll(text, NULL, 10);
 }
 
+/* 1 while the driver has charging stopped, -1 when it cannot be read */
+static int read_disable(const struct charger *c)
+{
+	g_autofree char *text = NULL;
+	const char *value;
+
+	if (!c->disable_prefix)
+		return read_sysfs(c->disable);
+	if (!g_file_get_contents(c->disable, &text, NULL, NULL) || !(value = strchr(text, ' ')))
+		return -1;
+	return (int)g_ascii_strtoll(value, NULL, 10);
+}
+
 static void set_stopped(gboolean stopped)
 {
 	if (self.stopped_known && stopped == self.stopped)
 		return;
-	if (write_sysfs(charger()->disable, stopped)) {
+	if (write_prefixed(charger()->disable, charger()->disable_prefix, stopped)) {
 		self.stopped = stopped;
 		self.stopped_known = TRUE;
 		g_message("Charging %s", stopped ? "stopped at the limit" : "allowed");
@@ -177,7 +205,7 @@ static void read_stopped(void)
 {
 	const struct charger *c = charger();
 
-	self.stopped = c->disable_readable && read_sysfs(c->disable) == 1;
+	self.stopped = c->disable_readable && read_disable(c) == 1;
 	self.stopped_known = c->disable_readable;
 }
 

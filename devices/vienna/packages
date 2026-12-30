@@ -15,5 +15,8 @@ wifi-calling-bridge
 mt6878-epo
 # Hardware video decoding (H.264, H.265, VP9) for GStreamer apps such as Muga
 mt6878-vdec
+# Charges without a limit from the start; stopping at 80 % is a choice in Settings > Power. The phone
+# has no reverse wireless charging. Enables itself; also a dependency of the device package.
+pocketarch-charge
 # Left out until they were tried on the phone: plinius-sar (Motorola's own sensors and tables decide
-# there), pocketarch-charge (Motorola's charger), pocketarch-auracast.
+# there), pocketarch-auracast.
