@@ -41,12 +41,17 @@
 // was: the bridge stays in call mode on the call's route (earpiece, speaker, or a Bluetooth
 // headset over SCO, whose hands-free link stays meanwhile), mixes the sound
 // (/usr/share/audio-hal-bridge/call-end.wav) into its output as loud as the call, and only then
-// goes to normal mode. Not with feedbackd's profile "silent"; a call that starts meanwhile cuts
-// it short. The reply to SelectMode does not wait for it.
+// goes to normal mode. Not with feedbackd's profile "silent" (the busy tone plays with it, too); a
+// call that starts meanwhile cuts it short. The reply to SelectMode does not wait for it.
 // What SelectMode does not tell comes from the calls' own signals (org.freedesktop.ModemManager1
 // .Call, ofono2mm): an outgoing call the other side refused or was busy for ends with the busy
 // tone instead (call-busy.wav, twice), and when the other side answers, a short sound says so
 // (call-connected.wav), on top of the call.
+// The ringback tone while the other side's phone rings comes from the network with some calls and
+// not with others (VoLTE and Wi-Fi calls above all: 3GPP TS 24.628 leaves it to the phone unless
+// the network sends early media). The modem tells which, oFono passes it on
+// (org.ofono.VoiceCallManager.RingbackTone), and the bridge plays the tone then: 425 Hz, 1 s on and
+// 4 s off, until the other side answers, the call ends or the network's own tone comes.
 // Qualcomm's HAL (AudioReach) opens the voice path of a call only when it gets the call's state
 // as parameters, vsid= and call_state=, which come from qcril over binder: the bridge registers
 // with qcril as Android's QtiTelephony does and hands them to its HAL (qcril-audio.c). It
@@ -200,6 +205,15 @@
 #define CALL_SOUND_MAX_S 3
 #define CALL_BUSY_TIMES 2
 #define CALL_END_TAIL_MS 200
+/* As loud as the call: the slider spans this many dB. Not PipeWire's cube: at a slider of 0.15,
+ * where the modem's voice is well heard, that is -49 dB, and nobody heard the busy tone. */
+#define CALL_SOUND_RANGE_DB 24.0f
+/* The ringback tone (ITU-T E.180, as most of Europe has it), about as loud as the other sounds */
+#define RINGBACK_HZ 425
+#define RINGBACK_ON_MS 1000
+#define RINGBACK_PERIOD_MS 5000
+#define RINGBACK_RAMP_MS 10 /* no click at its ends */
+#define RINGBACK_PEAK 5000
 #define CALL_END_SLACK_MS 2000
 
 /* A sound of a call (load_jingle); no frames: none */
@@ -424,16 +438,17 @@ struct bridge {
 	/* What the calls' signals tell (on_call_signal) */
 	GDBusConnection *system_bus;
 	bool call_busy; /* under route_lock: the call now ending found the other side busy */
+	bool ringback;  /* under route_lock: the other side's phone rings and the network sends no tone */
 	/* logind's inhibitor while sound plays (keep_awake): the playback thread says whether, the
 	 * main loop asks for it and holds its descriptor */
 	atomic_bool awake, awake_scheduled;
 	bool awake_asking, awake_refused; /* a request runs; its failure is logged (once) */
 	GUnixFDList *inhibitor;           /* NULL: not held */
-	struct jingle end_jingle, busy_jingle, connected_jingle;
+	struct jingle end_jingle, busy_jingle, connected_jingle, ringback_jingle;
 	/* Under out_lock: the playback thread mixes it while jingle_playing */
 	const struct jingle *jingle;
 	bool jingle_playing;
-	size_t jingle_frames; /* to play in all, the sound once or several times */
+	size_t jingle_frames; /* to play in all, the sound once, several times or until it is stopped */
 	size_t jingle_pos; /* frames */
 	float jingle_gain;
 	unsigned jingle_gen;
@@ -1252,6 +1267,26 @@ static void set_sink_channel(struct bridge *b, struct port *p, float channel)
 	pw_thread_loop_unlock(b->loop);
 }
 
+/* The gain of a call's sounds. A headset in hands-free sets its own volume. */
+static float call_sound_gain(struct bridge *b)
+{
+	if (atomic_load(&b->sco))
+		return 1.0f;
+	float slider = atomic_load(&b->role_phone_gain) >= 0.0f ? b->voice_applied : (float)b->call_step / CALL_STEPS;
+	slider = SPA_CLAMP(slider, 1.0f / CALL_STEPS, 1.0f);
+	return powf(10.0f, (slider - 1.0f) * CALL_SOUND_RANGE_DB / 20.0f);
+}
+
+/* The call volume changed: a sound that plays follows it (the ringback tone lasts) */
+static void call_sound_volume(struct bridge *b)
+{
+	float gain = call_sound_gain(b);
+	pthread_mutex_lock(&b->out_lock);
+	if (b->jingle_playing)
+		b->jingle_gain = gain;
+	pthread_mutex_unlock(&b->out_lock);
+}
+
 static void apply_call_volume(struct bridge *b, const char *why)
 {
 	float volume = (float)b->call_step / CALL_STEPS;
@@ -1260,6 +1295,7 @@ static void apply_call_volume(struct bridge *b, const char *why)
 	pthread_mutex_unlock(&b->route_lock);
 	fprintf(stderr, "audio-hal-bridge: call volume %d/%d (%s)%s\n", b->call_step, CALL_STEPS, why,
 		ret ? " failed" : "");
+	call_sound_volume(b);
 }
 
 /* With role based volumes the call is a share of the output like every role (the volume keys
@@ -1289,6 +1325,7 @@ static void apply_role_call_volume(struct bridge *b, float role_gain, bool start
 	else
 		fprintf(stderr, "audio-hal-bridge: call volume %.2f = output %s x call channel %.2f (%s)%s\n", volume,
 			p ? p->name : "headset", cbrtf(role_gain), start ? "call start" : "change", ret ? " failed" : "");
+	call_sound_volume(b);
 }
 
 static void hf_volume_update(struct bridge *b);
@@ -3196,7 +3233,22 @@ static size_t load_jingle(struct jingle *jingle, const char *path)
 	return frames;
 }
 
-/* feedbackd's profile "silent": a call without the bridge's sounds ("full" and "quiet" play them).
+/* The ringback tone, one period of it */
+static void make_ringback(struct jingle *jingle)
+{
+	const size_t on = (size_t)RATE * RINGBACK_ON_MS / 1000, ramp = (size_t)RATE * RINGBACK_RAMP_MS / 1000;
+	jingle->frames = (size_t)RATE * RINGBACK_PERIOD_MS / 1000;
+	jingle->pcm = g_new0(int16_t, jingle->frames * 2);
+	for (size_t i = 0; i < on; i++) {
+		float edge = SPA_MIN(1.0f, (float)SPA_MIN(i, on - 1 - i) / ramp);
+		/* whole periods of the tone fit into a second: the phase needs no more than i % RATE */
+		float s = sinf(2.0f * (float)M_PI * (float)(i * RINGBACK_HZ % RATE) / RATE);
+		jingle->pcm[i * 2] = jingle->pcm[i * 2 + 1] = (int16_t)lroundf(RINGBACK_PEAK * edge * s);
+	}
+}
+
+/* feedbackd's profile "silent": a call without the sounds at its start and end ("full" and "quiet"
+ * play them). The busy and the ringback tone are part of the call and play always, as on Android.
  * Without feedbackd's schema: not silent. */
 static bool feedback_silent(void)
 {
@@ -3266,20 +3318,15 @@ static gboolean on_jingle_played(gpointer data)
 	return G_SOURCE_REMOVE;
 }
 
-/* Plays a sound of a call, this many times in a row, on the call's route (earpiece, speaker, or
- * the headset over SCO). As loud as the call; a headset sets its own volume. One that plays
- * already ends here. Call with route_lock held, main thread. Returns the gain. */
+/* Plays a sound of a call, this many times in a row (0: until it is stopped), on the call's route
+ * (earpiece, speaker, or the headset over SCO), as loud as the call. One that plays already ends
+ * here. Call with route_lock held, main thread. Returns the gain. */
 static float jingle_start(struct bridge *b, const struct jingle *jingle, unsigned times)
 {
-	float gain = 1.0f;
-	if (!atomic_load(&b->sco)) {
-		float slider = atomic_load(&b->role_phone_gain) >= 0.0f ? b->voice_applied : (float)b->call_step / CALL_STEPS;
-		slider = SPA_CLAMP(slider, 1.0f / CALL_STEPS, 1.0f);
-		gain = slider * slider * slider; /* as PipeWire turns a slider into a gain */
-	}
+	float gain = call_sound_gain(b);
 	pthread_mutex_lock(&b->out_lock);
 	b->jingle = jingle;
-	b->jingle_frames = jingle->frames * times;
+	b->jingle_frames = times ? jingle->frames * times : SIZE_MAX;
 	b->jingle_pos = 0;
 	b->jingle_gain = gain;
 	b->jingle_gen = b->call_end_gen;
@@ -3287,6 +3334,23 @@ static float jingle_start(struct bridge *b, const struct jingle *jingle, unsigne
 	pthread_cond_signal(&b->out_cond); /* out of standby */
 	pthread_mutex_unlock(&b->out_lock);
 	return gain;
+}
+
+/* The ringback tone starts or stops as b->ringback and the call mode say: GNOME Calls may ask for
+ * call mode after the other side's phone started to ring. Another sound that took its place goes
+ * on. Call with route_lock held, main thread. */
+static void ringback_update(struct bridge *b)
+{
+	bool want = b->ringback && b->call && !b->call_ending;
+	pthread_mutex_lock(&b->out_lock);
+	bool playing = b->jingle_playing && b->jingle == &b->ringback_jingle;
+	if (playing && !want)
+		b->jingle_playing = false;
+	pthread_mutex_unlock(&b->out_lock);
+	if (want && !playing)
+		fprintf(stderr, "audio-hal-bridge: ringback tone, gain %.2f\n", jingle_start(b, &b->ringback_jingle, 0));
+	else if (playing && !want)
+		fprintf(stderr, "audio-hal-bridge: ringback tone off\n");
 }
 
 /* A call ended: its sound plays, the busy tone if the other side was busy, and call mode (with it
@@ -3298,7 +3362,7 @@ static bool call_end_start(struct bridge *b)
 	const struct jingle *jingle = busy ? &b->busy_jingle : &b->end_jingle;
 	unsigned times = busy ? CALL_BUSY_TIMES : 1;
 	b->call_busy = false;
-	if (!jingle->frames || feedback_silent())
+	if (!jingle->frames || (!busy && feedback_silent()))
 		return false;
 	b->call_ending = true;
 	b->call_end_gen++;
@@ -3337,10 +3401,30 @@ static void on_call_signal(GDBusConnection *bus, const char *sender, const char 
 		return;
 	g_variant_get(params, "(iiu)", &before, &now, &reason);
 	pthread_mutex_lock(&b->route_lock);
+	/* The other side answered, or the call ended without it: the modem may not say so itself */
+	if ((now == MM_CALL_ACTIVE || now == MM_CALL_TERMINATED) && before <= MM_CALL_RINGING_OUT) {
+		b->ringback = false;
+		ringback_update(b);
+	}
 	if (now == MM_CALL_TERMINATED)
 		b->call_busy = reason == MM_CALL_REFUSED_OR_BUSY;
 	else if (now == MM_CALL_ACTIVE && before <= MM_CALL_RINGING_OUT)
 		call_connected(b);
+	pthread_mutex_unlock(&b->route_lock);
+}
+
+/* oFono: the network sends no ringback tone for the outgoing call (true), or the tone has to stop */
+static void on_ringback_signal(GDBusConnection *bus, const char *sender, const char *path, const char *iface,
+			       const char *signal, GVariant *params, gpointer user_data)
+{
+	struct bridge *b = user_data;
+	gboolean play;
+	if (!g_variant_is_of_type(params, G_VARIANT_TYPE("(b)")))
+		return;
+	g_variant_get(params, "(b)", &play);
+	pthread_mutex_lock(&b->route_lock);
+	b->ringback = play;
+	ringback_update(b);
 	pthread_mutex_unlock(&b->route_lock);
 }
 
@@ -3350,7 +3434,7 @@ static void on_system_bus(GObject *source, GAsyncResult *result, gpointer user_d
 	GError *error = NULL;
 	b->system_bus = g_bus_get_finish(result, &error);
 	if (!b->system_bus) {
-		fprintf(stderr, "audio-hal-bridge: no busy and no connected sound: %s\n", error->message);
+		fprintf(stderr, "audio-hal-bridge: no busy, ringback and connected sound: %s\n", error->message);
 		g_error_free(error);
 		return;
 	}
@@ -3358,6 +3442,8 @@ static void on_system_bus(GObject *source, GAsyncResult *result, gpointer user_d
 	g_dbus_connection_signal_subscribe(b->system_bus, "org.freedesktop.ModemManager1",
 					   "org.freedesktop.ModemManager1.Call", "StateChanged", NULL, NULL,
 					   G_DBUS_SIGNAL_FLAGS_NONE, on_call_signal, b, NULL);
+	g_dbus_connection_signal_subscribe(b->system_bus, "org.ofono", "org.ofono.VoiceCallManager", "RingbackTone",
+					   NULL, NULL, G_DBUS_SIGNAL_FLAGS_NONE, on_ringback_signal, b, NULL);
 	awake_apply(b); /* sound that played before the bus was there */
 }
 
@@ -3394,11 +3480,15 @@ static void on_call_audio_method(GDBusConnection *bus, const char *sender, const
 			b->call_busy = false; /* an earlier call's */
 			if (b->call_ending)
 				call_end_cancel(b);
+		} else {
+			b->ringback = false;
+			ringback_update(b);
 		}
 		/* After a call the jingle first, normal mode follows it (call_end_finish); the reply
 		 * does not wait for it */
 		if (!b->call_ending && !(mode == 0 && b->call && call_end_start(b)))
 			select_mode(b, mode == 1);
+		ringback_update(b); /* it may ring there already */
 	} else if (!strcmp(method, "EnableSpeaker")) {
 		gboolean enable;
 		g_variant_get(params, "(b)", &enable);
@@ -3473,6 +3563,7 @@ int main(int argc, char *argv[])
 	load_jingle(&b.end_jingle, CALL_END_SOUND);
 	load_jingle(&b.busy_jingle, CALL_BUSY_SOUND);
 	load_jingle(&b.connected_jingle, CALL_CONNECTED_SOUND);
+	make_ringback(&b.ringback_jingle);
 	if (open_hal(&b))
 		return 1;
 	b.aec = aec_new(RATE, 2, 1);
@@ -3587,6 +3678,7 @@ int main(int argc, char *argv[])
 	g_free(b.end_jingle.pcm);
 	g_free(b.busy_jingle.pcm);
 	g_free(b.connected_jingle.pcm);
+	g_free(b.ringback_jingle.pcm);
 	pw_deinit();
 	return 0;
 }

@@ -1478,7 +1478,8 @@ static bool unlocked_cmd(const char *cmd)
 					    "ring", "ref-reset", "active", "open-hal", "report-wired", "phones-update",
 					    "display", "display-update", "display-thread", "extcon",
 					    "process", "trigger-done", "fill", "call-end", "jingle-load", "call-signal",
-					    "mm-own", "mm-call", "qcril-set", "qcril-get"};
+					    "mm-own", "mm-call", "qcril-set", "qcril-get", "ringback-signal",
+					    "ringback-make", "ofono-own", "ofono-ringback"};
 	for (size_t i = 0; i < G_N_ELEMENTS(names); i++)
 		if (!strcmp(cmd, names[i]))
 			return true;
@@ -2140,9 +2141,11 @@ static void exec_locked(char **a, const char *line)
 		say("jingle-load frames=%zu first=%d last=%d", frames, frames ? j->pcm[0] : 0,
 		    frames ? j->pcm[frames * 2 - 1] : 0);
 	} else if (!strcmp(cmd, "jingle")) {
-		/* jingle:<frames>:<value>[:busy|connected]: a sound of one value, the end's without a name */
+		/* jingle:<frames>:<value>[:busy|connected|ringback]: a sound of one value, the end's
+		 * without a name */
 		struct jingle *j = !strcmp(ARG(3), "busy") ? &B->busy_jingle
-				   : !strcmp(ARG(3), "connected") ? &B->connected_jingle : &B->end_jingle;
+				   : !strcmp(ARG(3), "connected") ? &B->connected_jingle
+				   : !strcmp(ARG(3), "ringback") ? &B->ringback_jingle : &B->end_jingle;
 		g_free(j->pcm);
 		j->frames = atol(a[1]);
 		j->pcm = g_new(int16_t, j->frames * 2);
@@ -2152,6 +2155,40 @@ static void exec_locked(char **a, const char *line)
 		/* call-signal:<StateChanged's arguments as GVariant text>: the handler itself */
 		g_autoptr(GVariant) v = g_variant_ref_sink(g_variant_new_parsed(a[1]));
 		on_call_signal(NULL, NULL, NULL, NULL, "StateChanged", v, B);
+	} else if (!strcmp(cmd, "ringback-signal")) {
+		/* ringback-signal:<RingbackTone's arguments as GVariant text>: the handler itself */
+		g_autoptr(GVariant) v = g_variant_ref_sink(g_variant_new_parsed(a[1]));
+		on_ringback_signal(NULL, NULL, NULL, NULL, "RingbackTone", v, B);
+	} else if (!strcmp(cmd, "ringback-make")) {
+		/* The tone itself: its length, and of each 100 ms its peak */
+		make_ringback(&B->ringback_jingle);
+		struct jingle *j = &B->ringback_jingle;
+		GString *peaks = g_string_new(NULL);
+		int crossings = 0;
+		for (size_t i = 0; i < j->frames; i += RATE / 10) {
+			int peak = 0;
+			for (size_t f = i; f < i + RATE / 10 && f < j->frames; f++) {
+				peak = MAX(peak, abs(j->pcm[f * 2]));
+				if (f && j->pcm[f * 2] > 0 && j->pcm[f * 2 - 2] <= 0)
+					crossings++;
+				if (j->pcm[f * 2] != j->pcm[f * 2 + 1])
+					peak = -1;
+			}
+			g_string_append_printf(peaks, " %d", peak);
+		}
+		say("ringback frames=%zu periods=%d first=%d peaks%s", j->frames, crossings, j->pcm[0], peaks->str);
+		g_string_free(peaks, TRUE);
+	} else if (!strcmp(cmd, "ofono-own")) {
+		/* oFono's name for the script's client */
+		g_autoptr(GVariant) r = g_dbus_connection_call_sync(
+			client, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "RequestName",
+			g_variant_new("(su)", "org.ofono", 4), NULL, 0, 5000, NULL, NULL);
+		say("ofono-own=%d", r != NULL);
+	} else if (!strcmp(cmd, "ofono-ringback")) {
+		/* ofono-ringback:<true|false>: the signal over the bus */
+		g_dbus_connection_emit_signal(client, NULL, "/ril_0", "org.ofono.VoiceCallManager", "RingbackTone",
+					      g_variant_new("(b)", !strcmp(a[1], "true")), NULL);
+		g_dbus_connection_flush_sync(client, NULL, NULL);
 	} else if (!strcmp(cmd, "mm-own")) {
 		/* ModemManager's name for the script's client */
 		g_autoptr(GVariant) r = g_dbus_connection_call_sync(

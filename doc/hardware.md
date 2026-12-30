@@ -106,7 +106,12 @@ Settings > System > Hardware shows the chips and their firmware versions, collec
   SAR: [mediatek-radio-extension.md](mediatek-radio-extension.md). Wi-Fi calling:
   [wifi-calling.md](wifi-calling.md). Emergency calls: [emergency-calls.md](emergency-calls.md).
 - **Call progress.** Patches report a busy or refused call as such (`ofono-sailfish` 0003,
-  `ofono-binder-plugin` 0008, `ofono2mm` 0027); `audio-hal-bridge` plays the busy tone.
+  `ofono-binder-plugin` 0008 and 0009, `ofono-binder-plugin-ext-qti` 0002, `ofono2mm` 0027);
+  `audio-hal-bridge` plays the busy tone. With VoLTE and Wi-Fi calls the network often sends no
+  ringback tone while the other side's phone rings. The modem says so (MediaTek: the third string of
+  `callInfoIndication` is 0, `ofono-binder-plugin-ext-mtk` 0004; Qualcomm: `onRingbackTone`), oFono
+  passes it on as the signal `RingbackTone` of `org.ofono.VoiceCallManager` (`ofono-sailfish` 0007),
+  and `audio-hal-bridge` plays the tone (425 Hz, 1 s on, 4 s off).
 - **Hands-free in cars.** oFono's HFP gateway plugin is off (`--noplugin=hfp_ag_bluez5`); PipeWire's
   native backend holds the hands-free link (`pocketarch-pipewire-audio`, whose hands-free gateway
   takes the calls from the modem).
@@ -437,7 +442,9 @@ only has to be in call mode and routed. `audio-hal-bridge` serves callaudiod's D
   change it a whole step at a time.
 - After a call the bridge opens its input again: the HAL counts the pauses of `setMode()` unevenly,
   and its input stream stays silent otherwise.
-- The sounds of a call (busy, connected, end) are mixed into the output as loud as the call.
+- The sounds of a call (ringback, busy, connected, end) are mixed into the output as loud as the
+  call: the volume slider spans 24 dB for them, so they stay audible at its lower end. The ringback
+  and the busy tone play with feedbackd's profile "silent", too.
 
 ### Bluetooth headsets
 

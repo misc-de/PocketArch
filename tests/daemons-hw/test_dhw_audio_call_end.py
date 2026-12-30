@@ -1,4 +1,5 @@
-# audio-hal-bridge: the sounds of a call: at its end, busy, and when the other side answers. Loading the sound (16 bit stereo PCM WAV at
+# audio-hal-bridge: the sounds of a call: at its end, busy, when the other side answers, and the
+# ringback tone when the network sends none. Loading the sound (16 bit stereo PCM WAV at
 # 48 kHz, at most 3 s), feedbackd's "silent" profile, the start with the call's volume (or the
 # headset's own over SCO), the mix on top of the sinks in the playback thread, normal mode after
 # the jingle has sounded (or after the safety timeout), a call that starts meanwhile, and the same
@@ -151,9 +152,9 @@ def test_silent_profile_no_wait(audio):
 
 @pytest.mark.parametrize("cmds,gain", [
     (["set:call_step:7"], "1.000"),
-    (["set:call_step:3"], "0.079"),                                         # (3/7)^3
-    (["set:role_phone_gain:0.5", "set:voice_applied:0.6"], "0.216"),        # role based: what the HAL got
-    (["set:role_phone_gain:0.5", "set:voice_applied:0"], "0.003"),          # never below the first step
+    (["set:call_step:3"], "0.206"),                                         # 24 dB from the top: -13.7 dB
+    (["set:role_phone_gain:0.5", "set:voice_applied:0.6"], "0.331"),        # role based: what the HAL got
+    (["set:role_phone_gain:0.5", "set:voice_applied:0"], "0.094"),          # never below the first step
 ])
 def test_start_with_the_call_volume(audio, cmds, gain):
     out = start(audio, "jingle:4800:1000", *cmds)
@@ -175,7 +176,7 @@ def test_cancel(audio):
                 "call-end:cancel", **no_schemas(audio.cwd))
     assert "timeout-remove 2600" in out
     assert "audio-hal-bridge: call end sound cut short: a call again" in out
-    assert out.splitlines()[-1] == "call-end ending=0 gen=2 timeout=0 call=1 playing=0 pos=0 gain=0.630 jingle-gen=1"
+    assert out.splitlines()[-1] == "call-end ending=0 gen=2 timeout=0 call=1 playing=0 pos=0 gain=0.674 jingle-gen=1"
 
 
 def test_safety_timeout(audio):
@@ -266,9 +267,10 @@ def test_busy_counts_for_one_call(audio):
     assert out.count("audio-hal-bridge: call end sound, gain") == 1
 
 
-def test_busy_silent_profile(audio):
+def test_busy_plays_with_the_silent_profile_too(audio):
+    # The phone does not ring then; that the other side is busy is part of the call
     out = start(audio, "jingle:100:2000:busy", BUSY, **feedbackd_schema(audio.cwd, "silent"))
-    assert "call-end-start=0" in out
+    assert "call-end-start=1" in out and "audio-hal-bridge: call busy sound" in out
 
 
 def test_answered_plays_on_top_of_the_call(audio):
@@ -310,6 +312,71 @@ def test_the_end_takes_over_from_the_connected_sound(audio):
     assert out.splitlines()[-1].startswith("call-end ending=1 gen=1 timeout=1 call=1 playing=1")
 
 
+# ---- the ringback tone ----
+
+RING = "ringback-signal:(true,)"
+RING_OFF = "ringback-signal:(false,)"
+CALL = ["compact", "route:0:0:0:1:0:0:0", "set:call_step:7", "jingle:3000:2000:ringback"]
+
+
+def test_the_ringback_tone(audio):
+    # 425 Hz, one second on and four off, both channels alike, no click at its ends
+    out = audio("ringback-make")
+    line = lines_of(out, "ringback frames")[0].split(" peaks ")
+    assert line[0] == "ringback frames=240000 periods=425 first=0"
+    peaks = [int(p) for p in line[1].split()]
+    assert len(peaks) == 50 and all(4900 <= p <= 5000 for p in peaks[:10]) and not any(peaks[10:])
+
+
+def test_ringback_repeats_until_it_stops(audio):
+    # Longer than the sound: 3000 frames fill transfers of 4096 without a gap, until the signal
+    out = audio("setup", *CALL, RING, f"at:out-write:12:async:{RING_OFF}", "at:out-standby:1:async:quit",
+                "run-playback", "call-end:state", **no_schemas(audio.cwd))
+    assert "audio-hal-bridge: ringback tone, gain 1.00" in out
+    data = [line for line in hal(out) if line.startswith("out-write data")]
+    assert data and all(line.startswith("out-write data 2000..2000") for line in data)
+    assert "audio-hal-bridge: ringback tone off" in out
+    # The call goes on
+    assert "set-mode=0" not in out.split("ringback tone, gain")[1]
+    assert "call=1 playing=0" in out.splitlines()[-1]
+
+
+@pytest.mark.parametrize("stop", [RING_OFF, "call-signal:(int32 2, int32 4, uint32 3)",
+                                  "call-signal:(int32 1, int32 7, uint32 4)"])
+def test_ringback_ends(audio, stop):
+    # The network's own tone comes, the other side answers, the call ends; once each
+    out = audio(*CALL, RING, RING, stop, stop, "call-end:state", **no_schemas(audio.cwd))
+    assert out.count("audio-hal-bridge: ringback tone, gain") == 1
+    assert out.count("audio-hal-bridge: ringback tone off") == 1
+    assert "playing=0" in out.splitlines()[-1]
+
+
+def test_ringback_goes_on_beside_another_call(audio):
+    # The call on hold is resumed or ends: not the one that rings
+    out = audio(*CALL, RING, "call-signal:(int32 5, int32 4, uint32 0)", ENDED, "ringback-signal:(int32 0,)",
+                "call-end:state", **no_schemas(audio.cwd))
+    assert "ringback tone off" not in out and "playing=1" in out.splitlines()[-1]
+
+
+def test_ringback_gives_way_to_the_connected_and_the_busy_sound(audio):
+    out = audio(*CALL, "jingle:100:3000:connected", RING, ANSWERED, RING_OFF, "call-end:state",
+                **no_schemas(audio.cwd))
+    assert out.index("ringback tone off") < out.index("call connected sound")
+    assert "playing=1" in out.splitlines()[-1]  # the connected sound goes on
+    out = audio(*CALL, "jingle:100:3000:busy", RING, BUSY, "call-end:start", RING, **no_schemas(audio.cwd))
+    assert "audio-hal-bridge: call busy sound" in out
+    assert out.count("ringback tone, gain") == 1  # not over the end of the call
+
+
+def test_ringback_plays_with_the_silent_profile_too(audio):
+    assert "ringback tone, gain" in audio(*CALL, RING, **feedbackd_schema(audio.cwd, "silent"))
+
+
+def test_ringback_follows_the_volume(audio):
+    out = audio(*CALL, RING, "step-volume:3", "call-end:state", **no_schemas(audio.cwd))
+    assert "gain=0.206" in out.splitlines()[-1]
+
+
 # ---- through callaudiod's API and the calls' signals ----
 
 def test_select_mode_plays_the_jingle_first(audio, bus):
@@ -322,7 +389,7 @@ def test_select_mode_plays_the_jingle_first(audio, bus):
     lines = out.splitlines()
     # Both replies at once; one jingle; normal mode only after it sounded
     assert lines_of(out, "reply")[:3] == ["reply SelectMode (true,)"] * 3
-    assert out.count("audio-hal-bridge: call end sound, gain 0.63") == 1
+    assert out.count("audio-hal-bridge: call end sound, gain 0.67") == 1
     j = lines.index("audio-hal-bridge: call end sound played")
     assert lines.index("audio-hal-bridge: call mode") < j
     assert lines.index("audio-hal-bridge: normal mode") > j
@@ -359,6 +426,20 @@ def test_an_answered_call_then_a_busy_one(audio, bus):
     assert sounds == [f"audio-hal-bridge: call {s} sound" for s in ("connected", "end", "busy")]
 
 
+def test_ringback_from_ofono(audio, bus):
+    # Once before call mode (it starts with it), once hung up while it rings, and never after
+    call_sounds(audio)
+    ring, call, end = "ofono-ringback:true", "dbus:SelectMode:(uint32 1,)", "dbus:SelectMode:(uint32 0,)"
+    r = audio.main(["dbus-wait", "ofono-own", "delay:300:barrier", ring, "delay:300:barrier", call, "barrier",
+                    "ofono-ringback:false", "delay:300:barrier", ring, "delay:300:barrier", end, "barrier",
+                    call, "barrier", "sigterm"], bus=bus, system_bus=bus, **no_schemas(audio.cwd))
+    assert "ofono-own=1" in r.stdout
+    assert [line.split(":")[1].split(",")[0].strip() for line in r.stdout.splitlines()
+            if "ringback tone" in line or "call mode" in line or "end sound, gain" in line] == [
+                "call mode", "ringback tone", "ringback tone off", "ringback tone", "ringback tone off",
+                "call end sound", "call mode"]
+
+
 def test_a_new_call_forgets_the_busy_one(audio, bus):
     # Busy before call mode came: nothing sounds, and the next call ends as usual
     call_sounds(audio)
@@ -371,5 +452,5 @@ def test_a_new_call_forgets_the_busy_one(audio, bus):
 
 def test_without_a_system_bus(audio, bus):
     r = audio.main(["dbus-wait", "barrier", "delay:300:barrier", "dbus-get:AudioMode", "sigterm"], bus=bus)
-    assert "audio-hal-bridge: no busy and no connected sound: " in r.stdout
+    assert "audio-hal-bridge: no busy, ringback and connected sound: " in r.stdout
     assert "reply AudioMode (<uint32 0>,)" in r.stdout

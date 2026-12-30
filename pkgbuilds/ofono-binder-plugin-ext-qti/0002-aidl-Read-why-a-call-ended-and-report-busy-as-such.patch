@@ -1,0 +1,156 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:00:00 +0100
+Subject: [PATCH] aidl: Read why a call ended and report busy as such
+
+The cause in CallInfo was skipped and every call ended as "unknown". The
+plugin then asks the modem for the last call fail cause, which is 16
+(normal) after an IMS call. Busy and refused calls end as busy now.
+---
+ src/qti_ims_call.c        | 43 ++++++++++++++++++++++++++++++++++-----
+ src/qti_radio_ext_aidl.c  | 26 ++++++++++++++++++++---
+ src/qti_radio_ext_types.h |  2 +-
+ 3 files changed, 62 insertions(+), 9 deletions(-)
+
+diff --git a/src/qti_ims_call.c b/src/qti_ims_call.c
+index dcd387d..e62c861 100644
+--- a/src/qti_ims_call.c
++++ b/src/qti_ims_call.c
+@@ -299,12 +299,33 @@ qti_ims_call_id_find_by_state(
+     return 0;
+ }
+ 
+-/* Drops a call from the list, telling the plugin it ended */
++/*
++ * Why a call ended. Only busy and refused are told: for the other causes the
++ * plugin asks the modem itself, as for a call outside IMS. That answer isn't
++ * enough for these two, it's 16 (normal) after an IMS call.
++ */
++static
++BINDER_EXT_CALL_DISCONNECT_REASON
++qti_ims_call_disconnect_reason(
++    gint32 fail_cause)
++{
++    switch (fail_cause) {
++    case QTI_RADIO_CALL_FAIL_CAUSE_BUSY:
++    case QTI_RADIO_CALL_FAIL_CAUSE_SIP_BUSY:
++    case QTI_RADIO_CALL_FAIL_CAUSE_SIP_USER_REJECTED:
++        return BINDER_EXT_CALL_DISCONNECT_BUSY;
++    default:
++        return BINDER_EXT_CALL_DISCONNECT_UNKNOWN;
++    }
++}
++
++/* Drops a call from the list, telling the plugin it ended and why */
+ static
+ void
+-qti_ims_call_drop(
++qti_ims_call_drop_with_reason(
+     QtiImsCall* self,
+-    BinderExtCallInfo* call)
++    BinderExtCallInfo* call,
++    BINDER_EXT_CALL_DISCONNECT_REASON reason)
+ {
+     const guint call_id = call->call_id;
+ 
+@@ -313,7 +334,17 @@ qti_ims_call_drop(
+     g_hash_table_remove(self->party_uri, GUINT_TO_POINTER(call_id));
+     g_ptr_array_remove(self->calls, call);
+     g_signal_emit(self, qti_ims_call_signals[SIGNAL_CALL_END], 0,
+-        (gint)call_id, (gint)BINDER_EXT_CALL_DISCONNECT_UNKNOWN);
++        (gint)call_id, (gint)reason);
++}
++
++static
++void
++qti_ims_call_drop(
++    QtiImsCall* self,
++    BinderExtCallInfo* call)
++{
++    qti_ims_call_drop_with_reason(self, call,
++        BINDER_EXT_CALL_DISCONNECT_UNKNOWN);
+ }
+ 
+ /* Parties follow their conference, and end with it */
+@@ -517,7 +548,9 @@ qti_ims_call_handle_call_info(
+                     BINDER_EXT_CALL_STATE_ACTIVE;
+                 continue;
+             }
+-            qti_ims_call_drop(self, call);
++            DBG("call %u ended, cause %d", call_id, info->failCause);
++            qti_ims_call_drop_with_reason(self, call,
++                qti_ims_call_disconnect_reason(info->failCause));
+         } else {
+             if (call && (self->joined & bit)) {
+                 /* The modem gave a party's id to a new call */
+diff --git a/src/qti_radio_ext_aidl.c b/src/qti_radio_ext_aidl.c
+index 26bcefa..79197c6 100644
+--- a/src/qti_radio_ext_aidl.c
++++ b/src/qti_radio_ext_aidl.c
+@@ -495,6 +495,26 @@ qti_radio_ext_aidl_handle_ims_reg_status_report(
+ }
+ 
+ static
++/*
++ * CallFailCauseResponse: int failCause, byte[] errorInfo, String
++ * networkErrorString, boolean hasErrorDetails, SipErrorInfo errorDetails.
++ * Only the first one matters here. The parcelable is null (or the cause 0)
++ * for a call that goes on.
++ */
++gint32
++qti_radio_ext_aidl_read_fail_cause(
++    GBinderReader* reader)
++{
++    gsize size = 0;
++    const void* data = gbinder_reader_read_parcelable(reader, &size);
++    gint32 cause = QTI_RADIO_CALL_FAIL_CAUSE_INVALID;
++
++    if (data && size >= sizeof(cause)) {
++        memcpy(&cause, data, sizeof(cause));
++    }
++    return cause;
++}
++
+ gboolean
+ qti_radio_ext_aidl_read_call_info(
+     GBinderReader* reader,
+@@ -543,7 +563,7 @@ qti_radio_ext_aidl_read_call_info(
+ 
+     if (success) {
+       gbinder_reader_read_parcelable(reader, NULL); // callDetails
+-      gbinder_reader_read_parcelable(reader, NULL); // failCause
++      info->failCause = qti_radio_ext_aidl_read_fail_cause(reader);
+     }
+ 
+     success = success && gbinder_reader_read_bool(reader, &info->isEncrypted) &&
+@@ -631,7 +651,7 @@ qti_radio_ext_aidl_handle_call_state_indication(
+                 "isMT=%d als=%d isVoice=%d isVoicePrivacy=%d\n"
+                 "number=%s numberPresentation=%d name=%s namePresentation=%d\n"
+                 "isEncrypted=%d isCalledPartyRinging=%d historyInfo=%s isVideoConfSupported=%d\n"
+-                "tirMode=%d isPreparatory=%d diversionInfo=%s",
++                "tirMode=%d isPreparatory=%d diversionInfo=%s failCause=%d",
+                 qti_radio_ext_call_state_name(info->state), info->state,
+                 info->index, info->toa, info->isMpty,
+                 info->isMT, info->als, info->isVoice, info->isVoicePrivacy,
+@@ -640,7 +660,7 @@ qti_radio_ext_aidl_handle_call_state_indication(
+                 info->isEncrypted, info->isCalledPartyRinging,
+                 info->historyInfo, info->isVideoConfSupported,
+                 info->tirMode, info->isPreparatory,
+-                info->diversionInfo
++                info->diversionInfo, info->failCause
+             );
+ 
+             g_ptr_array_add(call_info_ptr, info);
+diff --git a/src/qti_radio_ext_types.h b/src/qti_radio_ext_types.h
+index d4a14ca..f730ff7 100644
+--- a/src/qti_radio_ext_types.h
++++ b/src/qti_radio_ext_types.h
+@@ -396,7 +396,7 @@ typedef struct qti_radio_call_info {
+     char name[QTI_RADIO_MAX_CALLER_NAME_LENGTH + 1];
+     gint32 namePresentation;
+     //CallDetails* callDetails; // Parcelable
+-    //CallFailCauseResponse* failCause; // Parcelable
++    gint32 failCause; /* QTI_RADIO_CALL_FAIL_CAUSE, 0 (INVALID) if none */
+     gboolean isEncrypted;
+     gboolean isCalledPartyRinging;
+     char historyInfo[QTI_RADIO_MAX_HISTORY_INFO_LENGTH + 1];

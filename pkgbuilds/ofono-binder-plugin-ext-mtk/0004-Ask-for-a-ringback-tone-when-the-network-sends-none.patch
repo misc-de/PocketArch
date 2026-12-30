@@ -1,0 +1,214 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:00:00 +0100
+Subject: [PATCH] Ask for a ringback tone when the network sends none
+
+The call info tells with its third string whether the network sends the
+tone while the other side's phone rings; with 0 Android plays it (MediaTek's
+ImsService, updateIsIbt()). It was read by nobody, so such a VoLTE or Wi-Fi
+call stayed silent until the other side answered.
+---
+ src/mtk_ims_call.c       | 46 ++++++++++++++++++++++++++++++++++++++++
+ src/mtk_radio_ext.c      |  6 ++++--
+ src/mtk_radio_ext.h      |  1 +
+ src/mtk_radio_ext_aidl.c |  5 +++--
+ src/mtk_radio_ext_hidl.c |  5 +++--
+ src/mtk_radio_ext_priv.h |  1 +
+ 6 files changed, 58 insertions(+), 6 deletions(-)
+
+diff --git a/src/mtk_ims_call.c b/src/mtk_ims_call.c
+index 7f1b947..0cf332b 100644
+--- a/src/mtk_ims_call.c
++++ b/src/mtk_ims_call.c
+@@ -45,6 +45,7 @@ typedef struct mtk_ims_call {
+     GPtrArray* calls;
+     GHashTable* id_map;
+     gboolean emergency; /* An emergency call is being set up over IMS */
++    guint ringback_call; /* The call we want the ringback tone for */
+ } MtkImsCall;
+ 
+ static
+@@ -79,6 +80,7 @@ enum mtk_ims_call_signal {
+     SIGNAL_CALL_DISCONNECTED,
+     SIGNAL_CALL_RING,
+     SIGNAL_CALL_SUPP_SVC_NOTIFY,
++    SIGNAL_CALL_RINGBACK_TONE,
+     SIGNAL_COUNT
+ };
+ 
+@@ -86,6 +88,7 @@ enum mtk_ims_call_signal {
+ #define SIGNAL_CALL_DISCONNECTED_NAME     "mtk-ims-call-disconnected"
+ #define SIGNAL_CALL_RING_NAME             "mtk-ims-call-ring"
+ #define SIGNAL_CALL_SUPP_SVC_NOTIFY_NAME  "mtk-ims-call-supp-svc-notify"
++#define SIGNAL_CALL_RINGBACK_TONE_NAME    "mtk-ims-call-ringback-tone"
+ 
+ static guint mtk_ims_call_signals[SIGNAL_COUNT] = { 0 };
+ 
+@@ -220,12 +223,38 @@ mtk_ims_call_info_new(
+     return dest;
+ }
+ 
++/*
++ * The phone of the other side rings (ALERT). Not every network sends the
++ * tone for that along; then we have to play it, as Android does. A later
++ * ALERT may bring the network's tone, anything else ends the ringing.
++ */
++static
++void
++mtk_ims_call_update_ringback(
++    MtkImsCall* self,
++    guint call_id,
++    CallInfoMsgType msg_type,
++    gboolean in_band_tone)
++{
++    const gboolean play = msg_type == CALL_INFO_MSG_TYPE_ALERT &&
++        !in_band_tone;
++
++    if (play ? (self->ringback_call != call_id) :
++        (self->ringback_call && self->ringback_call == call_id)) {
++        DBG("call %u ringback tone %s", call_id, play ? "on" : "off");
++        self->ringback_call = play ? call_id : 0;
++        g_signal_emit(self, mtk_ims_call_signals[SIGNAL_CALL_RINGBACK_TONE],
++            0, play);
++    }
++}
++
+ static
+ void
+ mtk_ims_call_handle_call_info(
+     MtkRadioExt* radio,
+     guint call_id,
+     CallInfoMsgType msg_type,
++    gboolean in_band_tone,
+     guint call_mode,
+     char* number,
+     void* user_data)
+@@ -239,6 +268,8 @@ mtk_ims_call_handle_call_info(
+         return;
+     }
+ 
++    mtk_ims_call_update_ringback(self, call_id, msg_type, in_band_tone);
++
+     for (int i = 0; i < self->calls->len; i++) {
+         BinderExtCallInfo* info =
+             (BinderExtCallInfo*) g_ptr_array_index(self->calls, i);
+@@ -546,6 +577,17 @@ mtk_ims_call_add_ssn_handler(
+         SIGNAL_CALL_SUPP_SVC_NOTIFY_NAME, G_CALLBACK(cb), user_data) : 0;
+ }
+ 
++static
++gulong
++mtk_ims_call_add_ringback_tone_handler(
++    BinderExtCall* ext,
++    BinderExtCallRingbackToneFunc cb,
++    void* user_data)
++{
++    return G_LIKELY(cb) ? g_signal_connect(THIS(ext),
++        SIGNAL_CALL_RINGBACK_TONE_NAME, G_CALLBACK(cb), user_data) : 0;
++}
++
+ void
+ mtk_ims_call_iface_init(
+     BinderExtCallInterface* iface)
+@@ -566,6 +608,7 @@ mtk_ims_call_iface_init(
+     iface->add_disconnect_handler = mtk_ims_call_add_disconnect_handler;
+     iface->add_ring_handler = mtk_ims_call_add_ring_handler;
+     iface->add_ssn_handler = mtk_ims_call_add_ssn_handler;
++    iface->add_ringback_tone_handler = mtk_ims_call_add_ringback_tone_handler;
+ }
+ 
+ /*==========================================================================*
+@@ -645,6 +688,9 @@ mtk_ims_call_class_init(
+         g_signal_new(SIGNAL_CALL_SUPP_SVC_NOTIFY_NAME, type,
+             G_SIGNAL_RUN_FIRST, 0, NULL, NULL, NULL, G_TYPE_NONE,
+             1, G_TYPE_POINTER);
++    mtk_ims_call_signals[SIGNAL_CALL_RINGBACK_TONE] =
++        g_signal_new(SIGNAL_CALL_RINGBACK_TONE_NAME, type, G_SIGNAL_RUN_FIRST,
++            0, NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_BOOLEAN);
+ }
+ 
+ /*
+diff --git a/src/mtk_radio_ext.c b/src/mtk_radio_ext.c
+index 2d4ec98..de4ec8d 100644
+--- a/src/mtk_radio_ext.c
++++ b/src/mtk_radio_ext.c
+@@ -327,11 +327,12 @@ mtk_radio_ext_emit_call_info(
+     MtkRadioExt* self,
+     guint call_id,
+     guint msg_type,
++    gboolean in_band_tone,
+     guint call_mode,
+     const char* number)
+ {
+     g_signal_emit(self, mtk_radio_ext_signals[SIGNAL_CALL_INFO],
+-        0, call_id, msg_type, call_mode, number);
++        0, call_id, msg_type, in_band_tone, call_mode, number);
+ }
+ 
+ void
+@@ -1333,7 +1334,8 @@ mtk_radio_ext_class_init(
+     mtk_radio_ext_signals[SIGNAL_CALL_INFO] =
+         g_signal_new(SIGNAL_CALL_INFO_NAME, G_OBJECT_CLASS_TYPE(klass),
+             G_SIGNAL_RUN_FIRST, 0, NULL, NULL, NULL, G_TYPE_NONE,
+-            4, G_TYPE_UINT, G_TYPE_UINT, G_TYPE_UINT, G_TYPE_STRING);
++            5, G_TYPE_UINT, G_TYPE_UINT, G_TYPE_BOOLEAN, G_TYPE_UINT,
++            G_TYPE_STRING);
+     mtk_radio_ext_signals[SIGNAL_REDIAL_EMERGENCY] =
+         g_signal_new(SIGNAL_REDIAL_EMERGENCY_NAME, G_OBJECT_CLASS_TYPE(klass),
+             G_SIGNAL_RUN_FIRST, 0, NULL, NULL, NULL, G_TYPE_NONE,
+diff --git a/src/mtk_radio_ext.h b/src/mtk_radio_ext.h
+index 3bd6457..997ba1b 100644
+--- a/src/mtk_radio_ext.h
++++ b/src/mtk_radio_ext.h
+@@ -49,6 +49,7 @@ typedef void (*MtkRadioExtCallInfoFunc)(
+     MtkRadioExt* radio,
+     guint call_id,
+     CallInfoMsgType msg_type,
++    gboolean in_band_tone,
+     guint call_mode,
+     char* number,
+     void* user_data);
+diff --git a/src/mtk_radio_ext_aidl.c b/src/mtk_radio_ext_aidl.c
+index d32370d..cda8d90 100644
+--- a/src/mtk_radio_ext_aidl.c
++++ b/src/mtk_radio_ext_aidl.c
+@@ -503,8 +503,9 @@ mtk_radio_ext_aidl_handle_call_info_indication(
+     char** data = mtk_radio_ext_aidl_read_string_array(self, args);
+ 
+     if (data && g_strv_length(data) >= 6) {
+-        mtk_radio_ext_emit_call_info(self,
+-            atoi(data[0]), atoi(data[1]), atoi(data[5]), data[6]);
++        /* data[2]: 0 if the network sends no tone (updateIsIbt() in ImsService) */
++        mtk_radio_ext_emit_call_info(self, atoi(data[0]), atoi(data[1]),
++            atoi(data[2]) != 0, atoi(data[5]), data[6]);
+         g_strfreev(data);
+     } else {
+         DBG("%s: failed to parse callInfoIndication data", self->slot);
+diff --git a/src/mtk_radio_ext_hidl.c b/src/mtk_radio_ext_hidl.c
+index c247605..5c7bb5f 100644
+--- a/src/mtk_radio_ext_hidl.c
++++ b/src/mtk_radio_ext_hidl.c
+@@ -445,8 +445,9 @@ mtk_radio_ext_hidl_handle_call_info_indication(
+     char** data = mtk_radio_ext_hidl_read_string_array(self, args);
+ 
+     if (data && g_strv_length(data) >= 6) {
+-        mtk_radio_ext_emit_call_info(self,
+-            atoi(data[0]), atoi(data[1]), atoi(data[5]), data[6]);
++        /* data[2]: 0 if the network sends no tone (updateIsIbt() in ImsService) */
++        mtk_radio_ext_emit_call_info(self, atoi(data[0]), atoi(data[1]),
++            atoi(data[2]) != 0, atoi(data[5]), data[6]);
+         g_strfreev(data);
+     } else {
+         DBG("%s: failed to parse callInfoIndication data", self->slot);
+diff --git a/src/mtk_radio_ext_priv.h b/src/mtk_radio_ext_priv.h
+index 052d89f..9b32824 100644
+--- a/src/mtk_radio_ext_priv.h
++++ b/src/mtk_radio_ext_priv.h
+@@ -102,6 +102,7 @@ mtk_radio_ext_emit_call_info(
+     MtkRadioExt* self,
+     guint call_id,
+     guint msg_type,
++    gboolean in_band_tone,
+     guint call_mode,
+     const char* number) G_GNUC_INTERNAL;
+ 

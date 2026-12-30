@@ -2,12 +2,13 @@
 
 pkgname=ofono-binder-plugin-ext-qti
 pkgver=0.0.1.20261220
-pkgrel=3
+pkgrel=4
 pkgdesc="Qualcomm extension for ofono-binder-plugin: IMS registration, VoLTE calls and SMS over IMS through qcril's IImsRadio (HIDL and AIDL)"
 arch=(aarch64)
 url="https://gitlab.com/ubports/development/core/hybris-support/ofono-binder-plugin-ext-qti"
 license=(GPL-2.0-only AND BSD-3-Clause)
-depends=('ofono-binder-plugin>=1.1.44' libgbinder-radio 'libgbinder>=1.1.49' libglibutil glib2)
+# ofono-binder-plugin: BINDER_EXT_CALL_DISCONNECT_BUSY (its 0009)
+depends=('ofono-binder-plugin>=1.1.44-5' libgbinder-radio 'libgbinder>=1.1.49' libglibutil glib2)
 makedepends=(git)
 # UBports' main: IImsRadio over HIDL (vendor.qti.hardware.radio.ims@1.x) and AIDL
 # (vendor.qti.hardware.radio.ims.IImsRadio/imsradio<N>, the Edge 50 Ultra's), and the ATeL UI
@@ -15,13 +16,17 @@ makedepends=(git)
 # main; pkgver = version from rpm/*.spec + commit date
 _commit=2f4b25ff194d67e7df06b3e3b0dfa3be89190263
 # 0001: the AIDL reply to getImsRegistrationState has its errorCode first (Qualcomm's ims.apk)
+# 0002: the cause of a call's end, for the busy tone
 source=("git+$url.git#commit=$_commit"
-	0001-aidl-read-the-errorCode-of-getImsRegistrationStateRe.patch)
+	0001-aidl-read-the-errorCode-of-getImsRegistrationStateRe.patch
+	0002-aidl-Read-why-a-call-ended-and-report-busy-as-such.patch)
 sha256sums=('SKIP'
-            'f94e53b139d8623804411217c270f6b27569178b51678a4e4f14010ea7d0a131')
+            'f94e53b139d8623804411217c270f6b27569178b51678a4e4f14010ea7d0a131'
+            '61f9e053264a7cf5d6ec64efd1fff5a821dd9fdaa4d81e8189e90800422920d3')
 
 prepare() {
 	patch -d ofono-binder-plugin-ext-qti -Np1 -i "$srcdir/0001-aidl-read-the-errorCode-of-getImsRegistrationStateRe.patch"
+	patch -d ofono-binder-plugin-ext-qti -Np1 -i "$srcdir/0002-aidl-Read-why-a-call-ended-and-report-busy-as-such.patch"
 }
 
 build() {

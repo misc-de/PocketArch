@@ -1,0 +1,61 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:00:00 +0100
+Subject: [PATCH] voicecall: Tell everyone when a ringback tone is needed
+
+With many VoLTE and Wi-Fi calls the network sends no ringback tone, and
+the modem asks the phone to play one. oFono passed that on to one
+registered agent only, and nobody registers one: the caller heard nothing
+until the other side answered. It is a signal of VoiceCallManager too now.
+---
+ ofono/doc/voicecallmanager-api.txt | 9 +++++++++
+ ofono/src/voicecall.c              | 9 +++++++++
+ 2 files changed, 18 insertions(+)
+
+diff --git a/ofono/doc/voicecallmanager-api.txt b/ofono/doc/voicecallmanager-api.txt
+index 3bc2b2e..4b2b5e5 100644
+--- a/ofono/doc/voicecallmanager-api.txt
++++ b/ofono/doc/voicecallmanager-api.txt
+@@ -290,6 +290,15 @@ Signals		CallAdded(object path, dict properties)
+ 			In this case the type parameter in the signal is set to
+ 			"incoming".
+ 
++		RingbackTone(boolean play_tone)
++
++			The same as the call of that name to the registered
++			VoiceCallAgent, for programs that only listen: true
++			when the network doesn't provide the alerting tone of
++			an outgoing call and it has to be played locally,
++			false when it has to stop. The end of the call or the
++			answer of the remote party may come without it.
++
+ Properties	array{string} EmergencyNumbers [readonly]
+ 
+ 			Contains the list of emergency numbers recognized
+diff --git a/ofono/src/voicecall.c b/ofono/src/voicecall.c
+index 90aafb7..0522b06 100644
+--- a/ofono/src/voicecall.c
++++ b/ofono/src/voicecall.c
+@@ -2586,6 +2586,14 @@ static DBusMessage *voicecall_unregister_agent(DBusConnection *conn,
+ void ofono_voicecall_ringback_tone_notify(struct ofono_voicecall *vc,
+ 						const ofono_bool_t playTone)
+ {
++	/* For everyone who listens: an agent has to be registered, which only
++	 * root may do, and there is only one */
++	g_dbus_emit_signal(ofono_dbus_get_connection(),
++				__ofono_atom_get_path(vc->atom),
++				OFONO_VOICECALL_MANAGER_INTERFACE,
++				"RingbackTone", DBUS_TYPE_BOOLEAN, &playTone,
++				DBUS_TYPE_INVALID);
++
+ 	if (vc->vc_agent)
+ 		voicecall_agent_ringback_tone(vc->vc_agent, playTone);
+ }
+@@ -2638,6 +2646,7 @@ static const GDBusMethodTable manager_methods[] = {
+ static const GDBusSignalTable manager_signals[] = {
+ 	{ GDBUS_SIGNAL("Forwarded", GDBUS_ARGS({ "type", "s" })) },
+ 	{ GDBUS_SIGNAL("BarringActive", GDBUS_ARGS({ "type", "s" })) },
++	{ GDBUS_SIGNAL("RingbackTone", GDBUS_ARGS({ "play_tone", "b" })) },
+ 	{ GDBUS_SIGNAL("PropertyChanged",
+ 			GDBUS_ARGS({ "name", "s" }, { "value", "v" })) },
+ 	{ GDBUS_SIGNAL("CallAdded",

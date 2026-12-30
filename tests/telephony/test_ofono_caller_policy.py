@@ -6,6 +6,7 @@
 # (tests/telephony/c/ofono_caller_policy_harness.c) with stand-ins for gdbus, oFono's log and the
 # bus's GetConnectionCredentials; the gdbus and Makefile hunks are checked in the patch itself.
 
+import re
 import subprocess
 from pathlib import Path
 
@@ -345,7 +346,8 @@ def test_the_pkgbuild_applies_it_after_the_patches_that_add_methods():
     prepare = pkgbuild.split("prepare() {", 1)[1].split("\n}", 1)[0]
     applied = [l for l in prepare.splitlines() if "patch -d ofono" in l]
     before = applied[:[PATCH.name in l for l in applied].index(True)]
+    # Methods only: nobody calls a signal (0007 adds one)
     adding = [p.name for p in sorted(OFONO.glob("*.patch"))
-              if p != PATCH and "\n+\t{ GDBUS_" in p.read_text()]
+              if p != PATCH and re.search(r"\n\+\t\{ GDBUS_(?!SIGNAL)", p.read_text())]
     assert adding
     assert all(any(name in l for l in before) for name in adding)

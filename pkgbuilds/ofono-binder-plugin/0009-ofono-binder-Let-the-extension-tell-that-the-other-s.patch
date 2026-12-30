@@ -1,0 +1,46 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:00:00 +0100
+Subject: [PATCH] ofono-binder: Let the extension tell that the other side is
+ busy
+
+An extension could end a call as unknown, local, remote or error. New
+reason "busy", at the end of the enum: the modem's last call fail cause,
+which 0008 asks for instead, is 16 (normal) after an IMS call on Qualcomm.
+---
+ lib/include/binder_ext_call.h | 3 ++-
+ src/binder_voicecall.c        | 6 +++++-
+ 2 files changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/lib/include/binder_ext_call.h b/lib/include/binder_ext_call.h
+index a9ff651..e015755 100644
+--- a/lib/include/binder_ext_call.h
++++ b/lib/include/binder_ext_call.h
+@@ -77,7 +77,8 @@ typedef enum binder_ext_call_disconnect_reason {
+     BINDER_EXT_CALL_DISCONNECT_UNKNOWN,
+     BINDER_EXT_CALL_DISCONNECT_LOCAL,
+     BINDER_EXT_CALL_DISCONNECT_REMOTE,
+-    BINDER_EXT_CALL_DISCONNECT_ERROR
++    BINDER_EXT_CALL_DISCONNECT_ERROR,
++    BINDER_EXT_CALL_DISCONNECT_BUSY     /* Busy or refused the call */
+ } BINDER_EXT_CALL_DISCONNECT_REASON;
+ 
+ typedef enum binder_ext_call_result {
+diff --git a/src/binder_voicecall.c b/src/binder_voicecall.c
+index 716acc2..4aae3a9 100644
+--- a/src/binder_voicecall.c
++++ b/src/binder_voicecall.c
+@@ -2593,8 +2593,12 @@ binder_voicecall_ext_call_disconnected(
+         } else if (reason == BINDER_EXT_CALL_DISCONNECT_ERROR) {
+             ofono_voicecall_disconnected(self->vc, call_id,
+                 OFONO_DISCONNECT_REASON_ERROR, NULL);
++        } else if (dialing && reason == BINDER_EXT_CALL_DISCONNECT_BUSY) {
++            ofono_info("Call %u ended: busy or refused", call_id);
++            ofono_voicecall_disconnected(self->vc, call_id,
++                OFONO_DISCONNECT_REASON_BUSY, NULL);
+         } else if (dialing) {
+-            /* The ext can't tell that the remote party is busy */
++            /* The ext doesn't tell whether the remote party is busy */
+             binder_voicecall_disconnected_with_cause(self, call_id,
+                 OFONO_DISCONNECT_REASON_REMOTE_HANGUP,
+                 EXT_LAST_CAUSE_TIMEOUT_MS);
