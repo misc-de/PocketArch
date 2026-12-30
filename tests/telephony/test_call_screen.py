@@ -10,14 +10,10 @@
 # Also the way of the picture from Calls to the lock screen (0014, 0192): the path in ImagePath,
 # taken by Phosh whenever it comes.
 
-import os
 import re
 import shutil
 import subprocess
-import tempfile
-import time
 import xml.etree.ElementTree as ET
-from pathlib import Path
 
 import pytest
 
@@ -103,9 +99,6 @@ class Screen:
 def screen(request, tmp_path_factory):
     gtk = request.param
     src = request.getfixturevalue("calls_src" if gtk == 4 else "phosh_src")
-    tool = shutil.which("gtk4-broadwayd" if gtk == 4 else "broadwayd")
-    if tool is None:
-        pytest.skip("no broadwayd on the host")
     out = tmp_path_factory.mktemp("call-screen")
     if gtk == 4:
         css, extra = str(src / "calls/src/style.css"), ()
@@ -121,33 +114,10 @@ def screen(request, tmp_path_factory):
     if program is None:
         pytest.skip("no glib-compile-resources on the host")
 
-    # Unix socket paths are short: a directory of our own in /tmp
-    run = Path(tempfile.mkdtemp(prefix="call-screen-", dir="/tmp"))
-    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(run),
-           "XDG_RUNTIME_DIR": str(run), "GDK_BACKEND": "broadway", "BROADWAY_DISPLAY": ":5",
-           "GTK_A11Y": "none", "NO_AT_BRIDGE": "1", "GSETTINGS_BACKEND": "memory",
-           "DBUS_SESSION_BUS_ADDRESS": f"unix:path={run}/no-session-bus",
-           "DBUS_SYSTEM_BUS_ADDRESS": f"unix:path={run}/no-system-bus", "LC_ALL": "C.UTF-8"}
-    for name in ("PLINIUS_TEST_GCOV", "GCOV_PREFIX", "GCOV_PREFIX_STRIP"):
-        if name in os.environ:
-            env[name] = os.environ[name]
-    socket = ["--unixsocket"] if gtk == 4 else ["-u"]
-    daemon = subprocess.Popen([tool, *socket, str(run / "http"), ":5"], env=env,
-                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    try:
-        deadline = time.monotonic() + 10
-        while not (run / "http").exists():
-            if daemon.poll() is not None or time.monotonic() > deadline:
-                pytest.skip("broadwayd did not start")
-            time.sleep(0.01)
+    with call_screen.display(gtk) as env:
+        if env is None:
+            pytest.skip("no broadwayd on the host, or it did not start")
         yield Screen(gtk, program, css, env)
-    finally:
-        daemon.terminate()
-        try:
-            daemon.wait(5)
-        except subprocess.TimeoutExpired:
-            daemon.kill()
-        shutil.rmtree(run, ignore_errors=True)
 
 
 @pytest.fixture(scope="module")

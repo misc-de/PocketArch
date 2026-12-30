@@ -1,0 +1,124 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 20:28:31 +0100
+Subject: [PATCH] new-call-box: The dial pad has the whole height of the page
+
+The page's content was as high as it had to be, in the middle of the page:
+no room for the number to sit in the middle between the top and the keys.
+It fills the page now, with as much room above the keys as below them.
+
+The SIM selection was above the number. It is in the middle of the room
+below the dial button now, in reach of the thumb. The VoIP address stays
+in the middle. The size of the number is libcall-ui's alone.
+---
+ src/calls-new-call-box.c |  4 ++--
+ src/style.css            |  4 ----
+ src/ui/new-call-box.ui   | 41 +++++++++++++++++++++++++---------------
+ 3 files changed, 28 insertions(+), 21 deletions(-)
+
+diff --git a/src/calls-new-call-box.c b/src/calls-new-call-box.c
+index 1af92d1..610a59c 100644
+--- a/src/calls-new-call-box.c
++++ b/src/calls-new-call-box.c
+@@ -450,7 +450,7 @@ calls_new_call_box_init (CallsNewCallBox *self)
+ #define DIALPAD_COLUMN_GAP    16   /* column-spacing in cui-dialpad.ui */
+ #define DIALPAD_ROW_GAP       10   /* row-spacing in cui-dialpad.ui */
+ /* Number entry, margins and spacing above and below the keys; the dial button comes on top */
+-#define DIALPAD_EXTRA_HEIGHT  170
++#define DIALPAD_EXTRA_HEIGHT  180
+ #define DIALPAD_DIAL_HEIGHT   70   /* The dial button at the minimum size */
+ 
+ static gboolean
+@@ -468,7 +468,7 @@ fit_dialpad (gpointer user_data)
+   if (width <= 0 || height <= 0)
+     return G_SOURCE_REMOVE;
+ 
+-  /* The SIM selection takes room above the dial pad when it shows */
++  /* The SIM selection takes room below the dial pad when it shows */
+   if (gtk_widget_get_visible (GTK_WIDGET (self->origin_list_box)))
+     height -= gtk_widget_get_height (GTK_WIDGET (self->origin_list_box));
+ 
+diff --git a/src/style.css b/src/style.css
+index f92adfc..7d20528 100644
+--- a/src/style.css
++++ b/src/style.css
+@@ -10,10 +10,6 @@ keypad > grid > button, .dial-button, .delete-button .rounded-button {
+   padding: 8px 12px;
+ }
+ 
+-.phone-number-entry {
+-  font-size: 24px;
+-}
+-
+ .address-entry {
+   font-size: 18px;
+ }
+diff --git a/src/ui/new-call-box.ui b/src/ui/new-call-box.ui
+index 984d2d1..bd86fa1 100644
+--- a/src/ui/new-call-box.ui
++++ b/src/ui/new-call-box.ui
+@@ -10,31 +10,20 @@
+             <property name="hexpand">True</property>
+             <property name="margin-start">24</property>
+             <property name="margin-end">24</property>
+-            <property name="margin_top">6</property>
+             <property name="margin_bottom">6</property>
+-            <!-- Plinius: the dial pad in the middle of the page, not at its top -->
+-            <property name="valign">center</property>
+             <property name="orientation">vertical</property>
+             <child>
++              <!-- Plinius: as high as the page. The room there is goes to equal parts above and
++                   below the keys, or the VoIP address -->
+               <object class="AdwClamp">
+-                <property name="orientation">vertical</property>
+                 <child>
+                   <object class="GtkBox">
+                     <property name="orientation">vertical</property>
+-                    <child>
+-                      <object class="GtkListBox" id="origin_list_box">
+-                        <property name="selection-mode">none</property>
+-                        <property name="halign">center</property>
+-                        <child>
+-                          <object class="AdwComboRow" id="origin_list">
+-                            <signal name="notify::selected" handler="notify_selected_index_cb" swapped="yes"/>
+-                          </object>
+-                        </child>
+-                      </object>
+-                    </child>
+                     <child>
+                       <object class="GtkEntry" id="address_entry">
+                         <property name="visible" bind-source="CallsNewCallBox" bind-property="numeric-input-only" bind-flags="sync-create|invert-boolean"/>
++                        <property name="vexpand">True</property>
++                        <property name="valign">end</property>
+                         <property name="xalign">0.5</property>
+                         <property name="placeholder-text" translatable="yes">Enter a VoIP address</property>
+                         <signal name="activate" handler="address_activate_cb" swapped="yes"/>
+@@ -80,6 +69,28 @@
+                         </child>
+                       </object>
+                     </child>
++                    <child>
++                      <!-- The room below: as much as above, with the SIM selection in its middle.
++                           Its bottom margin and the page's equal the one below the dial button -->
++                      <object class="GtkBox">
++                        <property name="orientation">vertical</property>
++                        <property name="vexpand">True</property>
++                        <child>
++                          <object class="GtkListBox" id="origin_list_box">
++                            <property name="selection-mode">none</property>
++                            <property name="halign">center</property>
++                            <property name="valign">center</property>
++                            <property name="vexpand">True</property>
++                            <property name="margin-bottom">10</property>
++                            <child>
++                              <object class="AdwComboRow" id="origin_list">
++                                <signal name="notify::selected" handler="notify_selected_index_cb" swapped="yes"/>
++                              </object>
++                            </child>
++                          </object>
++                        </child>
++                      </object>
++                    </child>
+                   </object>
+                 </child>
+               </object>

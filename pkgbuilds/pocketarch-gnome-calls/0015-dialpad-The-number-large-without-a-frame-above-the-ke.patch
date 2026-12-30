@@ -1,0 +1,348 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 20:28:31 +0100
+Subject: [PATCH] dialpad: The number large, without a frame, above the keys
+
+The number was in a small framed field right above the keys. It is what
+the page is about: twice as large, without frame or focus ring, as wide
+as the page and in the middle of the room above the keys.
+
+A number that needs more room than there is gets smaller letters, down to
+the size it had, so that all of it is seen; the field keeps its height and
+the keys stay where they are.
+---
+ src/cui-dialpad.c  | 107 ++++++++++++++++++++++++++++++++++--
+ src/cui-dialpad.ui | 131 ++++++++++++++++++++++++---------------------
+ src/style.css      |  15 +++++-
+ 3 files changed, 187 insertions(+), 66 deletions(-)
+
+diff --git a/src/cui-dialpad.c b/src/cui-dialpad.c
+index e7eb143..86f2a31 100644
+--- a/src/cui-dialpad.c
++++ b/src/cui-dialpad.c
+@@ -21,6 +21,11 @@
+ 
+ #define IS_NULL_OR_EMPTY(x)  ((x) == NULL || (x)[0] == '\0')
+ 
++/* A number too long for the page gets smaller letters, down to this share of their size */
++#define NUMBER_MIN_SCALE     0.5
++/* Room for the cursor after the last digit */
++#define NUMBER_CURSOR_ROOM   4
++
+ /**
+  * CuiDialpad:
+  *
+@@ -45,11 +50,15 @@ static guint signals[LAST_SIGNAL];
+ struct _CuiDialpad {
+   AdwBin               parent_instance;
+ 
+-  AdwClamp            *clamp;
++  GtkWidget           *box;
+   GtkEntry            *keypad_entry;
+   CuiKeypad           *keypad;
+   GtkButton           *dial;
+   GtkButton           *backspace;
++
++  double               number_scale;
++  int                  number_width;
++  guint                fit_number_id;
+ };
+ 
+ G_DEFINE_TYPE (CuiDialpad, cui_dialpad, ADW_TYPE_BIN);
+@@ -121,13 +130,97 @@ long_press_backspace_cb (CuiDialpad *self)
+ }
+ 
+ 
++/* The whole number is seen: letters as large as the stylesheet has them, smaller only if the
++ * number needs more room than there is */
++static void
++fit_number (CuiDialpad *self)
++{
++  GtkText *text = GTK_TEXT (gtk_editable_get_delegate (GTK_EDITABLE (self->keypad_entry)));
++  const char *number = gtk_editable_get_text (GTK_EDITABLE (self->keypad_entry));
++  int room = gtk_widget_get_width (GTK_WIDGET (text)) - NUMBER_CURSOR_ROOM;
++  double scale = 1;
++
++  if (room <= 0)
++    return;
++
++  if (!IS_NULL_OR_EMPTY (number)) {
++    g_autoptr (PangoLayout) layout = gtk_widget_create_pango_layout (GTK_WIDGET (text), number);
++    int width;
++
++    pango_layout_get_pixel_size (layout, &width, NULL);
++    if (width > room)
++      scale = MAX ((double) room / width, NUMBER_MIN_SCALE);
++  }
++
++  if (scale == self->number_scale)
++    return;
++  self->number_scale = scale;
++
++  if (scale < 1) {
++    g_autoptr (PangoAttrList) attributes = pango_attr_list_new ();
++
++    pango_attr_list_insert (attributes, pango_attr_scale_new (scale));
++    gtk_entry_set_attributes (self->keypad_entry, attributes);
++  } else {
++    gtk_entry_set_attributes (self->keypad_entry, NULL);
++  }
++}
++
++
++static gboolean
++fit_number_idle_cb (gpointer user_data)
++{
++  CuiDialpad *self = CUI_DIALPAD (user_data);
++
++  self->fit_number_id = 0;
++  fit_number (self);
++
++  return G_SOURCE_REMOVE;
++}
++
++
++static void
++measure_box (GtkWidget      *widget,
++             GtkOrientation  orientation,
++             int             for_size,
++             int            *minimum,
++             int            *natural,
++             int            *minimum_baseline,
++             int            *natural_baseline)
++{
++  gtk_widget_measure (CUI_DIALPAD (widget)->box, orientation, for_size,
++                      minimum, natural, minimum_baseline, natural_baseline);
++}
++
++
++/* As GtkBinLayout, and tells when the number has more or less room */
++static void
++allocate_box (GtkWidget *widget,
++              int        width,
++              int        height,
++              int        baseline)
++{
++  CuiDialpad *self = CUI_DIALPAD (widget);
++
++  gtk_widget_allocate (self->box, width, height, baseline, NULL);
++
++  if (width == self->number_width)
++    return;
++  self->number_width = width;
++  /* Not while allocating: the letters get their size in the next frame */
++  if (!self->fit_number_id)
++    self->fit_number_id = g_idle_add (fit_number_idle_cb, self);
++}
++
++
+ static void
+ cui_dialpad_dispose (GObject *object)
+ {
+   CuiDialpad *self = CUI_DIALPAD (object);
+ 
+-  GtkWidget *clamp = GTK_WIDGET (self->clamp);
+-  g_clear_pointer (&clamp, gtk_widget_unparent);
++  g_clear_handle_id (&self->fit_number_id, g_source_remove);
++  gtk_widget_set_layout_manager (GTK_WIDGET (self), NULL);
++  g_clear_pointer (&self->box, gtk_widget_unparent);
+ 
+   G_OBJECT_CLASS (cui_dialpad_parent_class)->dispose (object);
+ }
+@@ -170,7 +263,7 @@ cui_dialpad_class_init (CuiDialpadClass *klass)
+ 
+   gtk_widget_class_set_template_from_resource (widget_class, "/org/gnome/CallUI/ui/cui-dialpad.ui");
+ 
+-  gtk_widget_class_bind_template_child (widget_class, CuiDialpad, clamp);
++  gtk_widget_class_bind_template_child (widget_class, CuiDialpad, box);
+   gtk_widget_class_bind_template_child (widget_class, CuiDialpad, keypad);
+   gtk_widget_class_bind_template_child (widget_class, CuiDialpad, keypad_entry);
+   gtk_widget_class_bind_template_child (widget_class, CuiDialpad, dial);
+@@ -192,6 +285,12 @@ cui_dialpad_init (CuiDialpad *self)
+   gtk_widget_init_template (GTK_WIDGET (self));
+ 
+   gtk_widget_add_controller (GTK_WIDGET (self->backspace), GTK_EVENT_CONTROLLER (gesture));
++
++  gtk_widget_set_layout_manager (GTK_WIDGET (self),
++                                 gtk_custom_layout_new (NULL, measure_box, allocate_box));
++  self->number_scale = 1;
++  g_signal_connect_object (self->keypad_entry, "changed",
++                           G_CALLBACK (fit_number), self, G_CONNECT_SWAPPED);
+ }
+ 
+ /**
+diff --git a/src/cui-dialpad.ui b/src/cui-dialpad.ui
+index d9a69a4..790583d 100644
+--- a/src/cui-dialpad.ui
++++ b/src/cui-dialpad.ui
+@@ -4,73 +4,82 @@
+   <requires lib="libhandy" version="0.0"/>
+   <template class="CuiDialpad" parent="AdwBin">
+     <child>
+-      <object class="AdwClamp" id="clamp">
+-        <property name="maximum-size">300</property>
++      <object class="GtkBox" id="box">
++        <property name="orientation">vertical</property>
++        <!-- The number sits in the middle of the room above the keys, as wide as the page -->
+         <child>
+-          <object class="GtkBox">
+-            <property name="margin-start">24</property>
+-            <property name="margin-end">24</property>
+-            <property name="margin-top">16</property>
+-            <property name="margin-bottom">16</property>
+-            <property name="orientation">vertical</property>
+-            <child>
+-              <object class="GtkEntry" id="keypad_entry">
+-                <property name="hexpand">True</property>
+-                <property name="xalign">0.5</property>
+-                <property name="placeholder-text" translatable="True">Enter a number</property>
+-                <property name="tooltip-text" translatable="True">Type a phone number</property>
+-                <signal name="activate" handler="dial_clicked_or_activated_cb" swapped="yes"/>
+-                <style>
+-                  <class name="phone-number-entry"/>
+-                </style>
+-              </object>
+-            </child>
+-            <child>
+-              <object class="CuiKeypad" id="keypad">
+-                <property name="halign">center</property>
+-                <property name="margin-top">18</property>
+-                <property name="margin-bottom">18</property>
+-                <property name="row-spacing">10</property>
+-                <property name="column-spacing">16</property>
+-                <property name="entry">keypad_entry</property>
+-              </object>
+-            </child>
++          <object class="GtkEntry" id="keypad_entry">
++            <property name="hexpand">True</property>
++            <property name="vexpand">True</property>
++            <property name="valign">center</property>
++            <property name="margin-top">18</property>
++            <property name="has-frame">False</property>
++            <property name="xalign">0.5</property>
++            <property name="placeholder-text" translatable="True">Enter a number</property>
++            <property name="tooltip-text" translatable="True">Type a phone number</property>
++            <signal name="activate" handler="dial_clicked_or_activated_cb" swapped="yes"/>
++            <style>
++              <class name="phone-number-entry"/>
++            </style>
++          </object>
++        </child>
++        <child>
++          <object class="AdwClamp">
++            <property name="maximum-size">300</property>
+             <child>
+-              <object class="GtkCenterBox" id="control_box">
+-                <property name="hexpand">True</property>
+-                <child type="center">
+-                  <object class="GtkButton" id="dial">
+-                    <property name="receives-default">True</property>
+-                    <property name="tooltip-text" translatable="True">Call that phone number</property>
+-                    <signal name="clicked" handler="dial_clicked_or_activated_cb" swapped="yes"/>
+-                    <child>
+-                      <object class="GtkImage">
+-                        <property name="icon-name">call-start-symbolic</property>
+-                        <property name="icon_size">large</property>
+-                      </object>
+-                    </child>
+-                    <style>
+-                      <class name="dial-button"/>
+-                      <class name="suggested-action"/>
+-                      <class name="image-button"/>
+-                    </style>
++              <object class="GtkBox">
++                <property name="margin-start">24</property>
++                <property name="margin-end">24</property>
++                <property name="margin-bottom">16</property>
++                <property name="orientation">vertical</property>
++                <child>
++                  <object class="CuiKeypad" id="keypad">
++                    <property name="halign">center</property>
++                    <property name="margin-top">18</property>
++                    <property name="margin-bottom">18</property>
++                    <property name="row-spacing">10</property>
++                    <property name="column-spacing">16</property>
++                    <property name="entry">keypad_entry</property>
+                   </object>
+                 </child>
+-                <child type="end">
+-                  <object class="GtkButton" id="backspace">
+-                    <property name="receives-default">True</property>
+-                    <property name="halign">center</property>
+-                    <property name="valign">center</property>
+-                    <property name="margin-end">15</property>
+-                    <signal name="clicked" handler="backspace_clicked_cb" swapped="yes"/>
+-                    <child>
+-                      <object class="GtkImage">
+-                        <property name="icon-name">edit-clear-symbolic</property>
++                <child>
++                  <object class="GtkCenterBox" id="control_box">
++                    <property name="hexpand">True</property>
++                    <child type="center">
++                      <object class="GtkButton" id="dial">
++                        <property name="receives-default">True</property>
++                        <property name="tooltip-text" translatable="True">Call that phone number</property>
++                        <signal name="clicked" handler="dial_clicked_or_activated_cb" swapped="yes"/>
++                        <child>
++                          <object class="GtkImage">
++                            <property name="icon-name">call-start-symbolic</property>
++                            <property name="icon_size">large</property>
++                          </object>
++                        </child>
++                        <style>
++                          <class name="dial-button"/>
++                          <class name="suggested-action"/>
++                          <class name="image-button"/>
++                        </style>
++                      </object>
++                    </child>
++                    <child type="end">
++                      <object class="GtkButton" id="backspace">
++                        <property name="receives-default">True</property>
++                        <property name="halign">center</property>
++                        <property name="valign">center</property>
++                        <property name="margin-end">15</property>
++                        <signal name="clicked" handler="backspace_clicked_cb" swapped="yes"/>
++                        <child>
++                          <object class="GtkImage">
++                            <property name="icon-name">edit-clear-symbolic</property>
++                          </object>
++                        </child>
++                        <style>
++                          <class name="delete-button"/>
++                        </style>
+                       </object>
+                     </child>
+-                    <style>
+-                      <class name="delete-button"/>
+-                    </style>
+                   </object>
+                 </child>
+               </object>
+diff --git a/src/style.css b/src/style.css
+index 561143a..427d73b 100644
+--- a/src/style.css
++++ b/src/style.css
+@@ -23,8 +23,21 @@ cui-dialpad      .delete-button {
+   padding: 8px 12px;
+ }
+ 
+-cui-call-display .phone-number-entry,
++cui-call-display .phone-number-entry {
++  font-size: 24px;
++}
++
++/* The number is what the page is about: large and without a frame. The height stays when a long
++ * number gets smaller letters (cui-dialpad.c), so the keys never move */
+ cui-dialpad      .phone-number-entry {
++  font-size: 48px;
++  min-height: 64px;
++  padding: 0;
++  /* Nor the ring of the focus: the cursor shows it */
++  outline: none;
++}
++
++cui-dialpad      .phone-number-entry > text > placeholder {
+   font-size: 24px;
+ }
+ 

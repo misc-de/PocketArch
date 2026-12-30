@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-gnome-calls
 pkgver=51.1
-pkgrel=25
+pkgrel=26
 pkgdesc="GNOME Calls that doesn't lose an emergency call, dials through the SIM slot with a SIM, dials for no other program, answers in green, names the network a call runs on and encrypts calls between PocketArch phones, with symbols to compare"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview and tests
 url="https://gitlab.gnome.org/GNOME/calls"
@@ -40,6 +40,8 @@ source=(
 	0012-mm-Take-a-changed-key-and-compare-symbols-with-pocke.patch
 	0013-call-display-The-contact-s-picture-large-above-the-na.patch
 	0014-dbus-manager-Hand-the-contact-s-picture-to-the-lock-s.patch
+	0015-dialpad-The-number-large-without-a-frame-above-the-ke.patch
+	0016-new-call-box-The-dial-pad-has-the-whole-height-of-the.patch
 )
 sha256sums=('SKIP'
             'SKIP'
@@ -56,7 +58,9 @@ sha256sums=('SKIP'
             '87552bc6fc0db9e327d569278a7782afdfa254471ef085b697b024d0dc3ded0f'
             'f9a32073f58f87bf17a6f1dfa2868328b231d0a1b8e0669ded6e789ed51d86f1'
             'a7717099b99369493f18891131f294db497a65a6930c01b40ffe6dfd75579f83'
-            'e2a120b81890b6f06ceca6390fcb0e29afcb5fc8c6b849f8bd8328b5df440654')
+            'e2a120b81890b6f06ceca6390fcb0e29afcb5fc8c6b849f8bd8328b5df440654'
+            '2c793b9e2bb75f54bacc58c15ffa87fd15338ca74842f60d1a50c61ee377ec04'
+            '5f2cc9ff75f033b3761e3cdd2cd582e912dfe4d73744d236abf923fcd5843385')
 
 prepare() {
 	# With another call up an emergency call was dropped without a word, success was reported
@@ -102,6 +106,11 @@ prepare() {
 	patch -d libcall-ui -Np1 -i "$srcdir/0013-call-display-The-contact-s-picture-large-above-the-na.patch"
 	# The lock screen never got the contact's picture: ImagePath stayed empty since the port to GTK 4
 	patch -d calls -Np1 -i "$srcdir/0014-dbus-manager-Hand-the-contact-s-picture-to-the-lock-s.patch"
+	# The number in the dial pad was small, in a framed field right above the keys: now twice as
+	# large, without a frame, in the middle between the top of the page and the keys. A long
+	# number gets smaller letters instead of being cut off. The SIM selection is below the dial button
+	patch -d libcall-ui -Np1 -i "$srcdir/0015-dialpad-The-number-large-without-a-frame-above-the-ke.patch"
+	patch -d calls -Np1 -i "$srcdir/0016-new-call-box-The-dial-pad-has-the-whole-height-of-the.patch"
 }
 
 build() {
