@@ -242,7 +242,7 @@ def test_page_with_the_voices_of_the_system_language(program, gcc_world, phone):
                                 click(type="CcListRow", text="Voices"), settle(), dump("main")])
     panel = r.dump("panel")
     assert [g.get("text", "") for g in panel.find(type="AdwPreferencesGroup")] == [
-        "", "", "Speech Rate", "Announcements"]
+        "", "Speech Rate", "Announcements"]
     # The row to the voices names the one that speaks
     assert "Joe (United States)" in Screen([panel.one(type="CcListRow", text="Voices")]).texts()
     s = r.dump("main")
@@ -1225,64 +1225,15 @@ def test_a_phonon_file_that_cannot_be_put_in_place(program, gcc_world, nat, bloc
     assert any(m.startswith("Cannot write " if blocked == "voice.json" else "Cannot put ") for m in messages(r))
 
 
-# ----- Spoken corrections, on top of the page -----
+# ----- Spoken corrections are switched on the Keyboard page only -----
 
-CORRECTIONS = "Apply Spoken Corrections"
-DICTATE = "org.plinius.dictate"
-
-
-def dictate(key, value=None):
-    step = {"op": "gsettings_get" if value is None else "gsettings_set", "schema": DICTATE, "key": key}
-    return {**step, "label": key} if value is None else {**step, "value": value}
-
-
-def language_model(world, which):
-    """The assistant enabled (as "systemctl enable" links it), or a model of dictation's own"""
-    link = world.home / {"assistant": ".config/systemd/user/graphical-session.target.wants/plinius-ai-assistant.service",
-                         "own": ".local/share/plinius-ai/models/dictation.gguf"}[which]
-    link.parent.mkdir(parents=True, exist_ok=True)
-    target = world.tmp / which
-    target.write_text("x")
-    link.symlink_to(target)
-
-
-def corrections(s):
-    row = s.one(type="AdwSwitchRow", text=CORRECTIONS)
-    return row["active"], row.get("sensitive", True), row["subtitle"]
-
-
-@pytest.mark.parametrize("which", ["assistant", "own"])
-def test_corrections_are_switched_on_top_of_the_page(program, gcc_world, nat, which):
-    language_model(gcc_world, which)
-    r = gcc_world.run(program, [dictate("enabled", "true"), settle(), dump("off"),
-                                set_active(True, type="AdwSwitchRow", text=CORRECTIONS), settle(),
-                                dictate("apply-corrections"), dump("on")])
-    first = r.dump("off").find(type="AdwPreferencesGroup")[0]
-    assert [n["text"] for n in first.walk() if n["type"] == "AdwSwitchRow"] == [CORRECTIONS]
-    example = "“Two cucumbers, no, two peppers” becomes “two peppers”"
-    assert corrections(r.dump("off")) == (False, True, example)
-    assert corrections(r.dump("on")) == (True, True, example)
-    assert r.value("apply-corrections") == "true"
-    assert not r.warnings()
-
-
-def test_corrections_say_what_they_need(program, gcc_world, nat):
-    r = gcc_world.run(program, [dictate("enabled", "false"), settle(), dump("key"),
-                                dictate("enabled", "true"), settle(), dump("model")])
-    assert corrections(r.dump("key")) == (False, False, "Needs the microphone key: switch it on under Keyboard")
-    assert corrections(r.dump("model")) == (
-        False, False, "Needs a language model: switch on the voice assistant or choose one for dictation, both "
-                      "under Assistant.")
-
-
-@pytest.mark.parametrize("missing", ["org.plinius.ai", DICTATE])
-def test_no_corrections_without_the_assistant_or_dictation(program, gcc_world, nat, gcc_session, tmp_path, missing):
-    for f in gcc_session.schemas.glob("*.xml"):
-        if f.name != f"{missing}.gschema.xml":
-            shutil.copy(f, tmp_path / f.name)
-    subprocess.run(["glib-compile-schemas", str(tmp_path)], check=True, capture_output=True)
-    gcc_world.extra_env["GSETTINGS_SCHEMA_DIR"] = str(tmp_path)
-    s = gcc_world.run(program, [settle(), dump("main")]).dump("main")
-    assert not s.has(type="AdwSwitchRow", text=CORRECTIONS)
+@pytest.mark.parametrize("key", ["true", "false"])
+def test_no_switch_for_spoken_corrections(program, gcc_world, nat, key):
+    r = gcc_world.run(program, [{"op": "gsettings_set", "schema": "org.plinius.dictate", "key": "enabled", "value": key},
+                                settle(), dump("main")])
+    s = r.dump("main")
+    assert not s.has(type="AdwSwitchRow", text="Apply Spoken Corrections")
+    # The page starts with the voices
     first = s.find(type="AdwPreferencesGroup")[0]
     assert [n["text"] for n in first.walk() if n["type"] == "CcListRow"] == ["Voices"]
+    assert not r.warnings()

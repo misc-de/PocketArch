@@ -112,10 +112,7 @@ sync_state (Dictate *self)
         gtk_widget_set_visible (GTK_WIDGET (self->corrections_row), enabled && installed && !self->busy);
         gtk_widget_set_sensitive (GTK_WIDGET (self->corrections_row), usable);
         adw_action_row_set_subtitle (ADW_ACTION_ROW (self->corrections_row),
-                                     usable ? P_("When you correct yourself while speaking, only the correction "
-                                                 "is typed: “two cucumbers, no, two peppers” becomes “two "
-                                                 "peppers”. Such sentences take about a second longer. The "
-                                                 "language model is chosen under Assistant.")
+                                     usable ? P_("“Two cucumbers, no, two peppers” becomes “two peppers”")
                                             : P_("Needs a language model: switch on the voice assistant or "
                                                  "choose one for dictation, both under Assistant."));
     }

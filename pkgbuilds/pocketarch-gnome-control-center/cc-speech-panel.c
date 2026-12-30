@@ -8,10 +8,6 @@
  *
  * The voices are on a page of their own, which the row "Voices" opens; it names the one that speaks.
  *
- * On top "Apply Spoken Corrections" (apply-corrections of org.plinius.dictate, also on the Keyboard
- * page), with plinius-ai and a plinius-dictate that has it. It can be used with the microphone key
- * on and a language model: the voice assistant's while that is enabled, or dictation's own.
- *
  * Settings: org.plinius.speech - voices (language -> voice id; a language without an entry uses
  * its default voice), rate, announce-callers.
  *
@@ -68,9 +64,6 @@
 
 #define SPEECH_SCHEMA "org.plinius.speech"
 #define VOICES_TAG "voices"
-#define DICTATE_SCHEMA "org.plinius.dictate"
-#define AI_SCHEMA "org.plinius.ai"
-#define AI_UNIT "plinius-ai-assistant.service"
 #define SPEECH_BUS "org.plinius.Speech1"
 #define SPEECH_PATH "/org/plinius/Speech1"
 #define SPEECH_IFACE "org.plinius.Speech1"
@@ -146,8 +139,6 @@ struct _CcSpeechPanel {
     CcPanel parent_instance;
 
     GSettings *settings;
-    GSettings *dictate;          /* NULL without spoken corrections */
-    AdwSwitchRow *corrections_row;
     GCancellable *cancellable;
     char *lang;
     char *locale;                /* "pt_BR"; "" if the system names no region */
@@ -1750,7 +1741,6 @@ cc_speech_panel_dispose (GObject *object)
     if (self->settings)
         g_signal_handlers_disconnect_by_data (self->settings, self);
     g_clear_object (&self->settings);
-    g_clear_object (&self->dictate);
     G_OBJECT_CLASS (cc_speech_panel_parent_class)->dispose (object);
 }
 
@@ -1777,59 +1767,6 @@ cc_speech_panel_class_init (CcSpeechPanelClass *klass)
 {
     G_OBJECT_CLASS (klass)->dispose = cc_speech_panel_dispose;
     G_OBJECT_CLASS (klass)->finalize = cc_speech_panel_finalize;
-}
-
-/* ----- Spoken corrections ----- */
-
-/* The voice assistant is enabled, so its language model runs, or dictation has a model of its own */
-static gboolean
-has_language_model (void)
-{
-    g_autofree char *assistant = g_build_filename (g_get_user_config_dir (), "systemd", "user",
-                                                   "graphical-session.target.wants", AI_UNIT, NULL);
-    g_autofree char *own = g_build_filename (g_get_user_data_dir (), "plinius-ai", "models", "dictation.gguf", NULL);
-
-    return g_file_test (assistant, G_FILE_TEST_EXISTS) || g_file_test (own, G_FILE_TEST_EXISTS);
-}
-
-static void
-sync_corrections (CcSpeechPanel *self)
-{
-    gboolean key = g_settings_get_boolean (self->dictate, "enabled");
-    gboolean model = has_language_model ();
-
-    gtk_widget_set_sensitive (GTK_WIDGET (self->corrections_row), key && model);
-    adw_action_row_set_subtitle (ADW_ACTION_ROW (self->corrections_row),
-                                 !key     ? P_("Needs the microphone key: switch it on under Keyboard")
-                                 : !model ? P_("Needs a language model: switch on the voice assistant or "
-                                               "choose one for dictation, both under Assistant.")
-                                          : P_("“Two cucumbers, no, two peppers” becomes “two peppers”"));
-}
-
-/* The switch, in a group of its own on top of the page */
-static void
-add_corrections (CcSpeechPanel *self, AdwPreferencesPage *prefs)
-{
-    GSettingsSchemaSource *source = g_settings_schema_source_get_default ();
-    g_autoptr(GSettingsSchema) dictate = g_settings_schema_source_lookup (source, DICTATE_SCHEMA, TRUE);
-    g_autoptr(GSettingsSchema) ai = g_settings_schema_source_lookup (source, AI_SCHEMA, TRUE);
-    GtkWidget *group;
-
-    if (!ai || !dictate || !g_settings_schema_has_key (dictate, "apply-corrections"))
-        return;
-    self->dictate = g_settings_new (DICTATE_SCHEMA);
-    self->corrections_row = ADW_SWITCH_ROW (adw_switch_row_new ());
-    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->corrections_row), P_("Apply Spoken Corrections"));
-    /* The binding would set "sensitive" from the key's lock: it depends on more here */
-    g_settings_bind (self->dictate, "apply-corrections", self->corrections_row, "active",
-                     G_SETTINGS_BIND_DEFAULT | G_SETTINGS_BIND_NO_SENSITIVITY);
-    group = adw_preferences_group_new ();
-    adw_preferences_group_add (ADW_PREFERENCES_GROUP (group), GTK_WIDGET (self->corrections_row));
-    adw_preferences_page_add (prefs, ADW_PREFERENCES_GROUP (group));
-    sync_corrections (self);
-    g_signal_connect_object (self->dictate, "changed::enabled", G_CALLBACK (sync_corrections), self, G_CONNECT_SWAPPED);
-    /* The assistant and the models change on another page */
-    g_signal_connect_object (prefs, "map", G_CALLBACK (sync_corrections), self, G_CONNECT_SWAPPED);
 }
 
 static GtkWidget *
@@ -1884,8 +1821,6 @@ cc_speech_panel_init (CcSpeechPanel *self)
     self->finished_early = g_array_new (FALSE, FALSE, sizeof (guint32));
 
     adw_navigation_page_set_title (ADW_NAVIGATION_PAGE (self), P_("Speech Output"));
-
-    add_corrections (self, ADW_PREFERENCES_PAGE (prefs));
 
     /* The row that opens the page of the voices */
     self->voices_row = g_object_new (CC_TYPE_LIST_ROW, "show-arrow", TRUE, "action-name", "navigation.push", NULL);

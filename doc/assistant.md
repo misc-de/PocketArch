@@ -287,8 +287,7 @@ only.
 **On the keyboard.** Settings › Keyboard › Speech to Text shows a microphone key left of the space
 bar in Stevia; tapping it types what one says until it is tapped again. The image brings the model;
 without it, switching dictation on installs `pocketarch-dictate-models` first.
-**Spoken corrections** ("two cucumbers, no, two peppers" types "two peppers") are a second switch there,
-which also stands on top of Settings › Speech Output:
+**Spoken corrections** ("two cucumbers, no, two peppers" types "two peppers") are a second switch there:
 only an utterance with a word of correction goes to a language model, and its answer is taken only if
 it consists of the utterance's own words with a few left out. The model is the assistant's, while the
 assistant runs, or one chosen for dictation, which needs no assistant.

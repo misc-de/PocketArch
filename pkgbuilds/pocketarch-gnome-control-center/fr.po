@@ -1345,10 +1345,6 @@ msgid "Apply Spoken Corrections"
 msgstr "Appliquer les corrections orales"
 
 #: cc-plinius-dictate.c
-msgid "When you correct yourself while speaking, only the correction is typed: “two cucumbers, no, two peppers” becomes “two peppers”. Such sentences take about a second longer. The language model is chosen under Assistant."
-msgstr "Quand vous vous reprenez en parlant, seule la correction est écrite : « deux concombres, non, deux poivrons » devient « deux poivrons ». Ces phrases prennent environ une seconde de plus. Le modèle de langage se choisit dans Assistant."
-
-#: cc-plinius-dictate.c
 msgid "Needs a language model: switch on the voice assistant or choose one for dictation, both under Assistant."
 msgstr "Nécessite un modèle de langage : activez l’assistant vocal ou choisissez-en un pour la dictée, tous deux dans Assistant."
 
@@ -6499,11 +6495,7 @@ msgstr "Comme l’assistant vocal"
 msgid "The model chosen here understands spoken corrections. Another one than the voice assistant's takes memory of its own, only while you dictate."
 msgstr "Le modèle choisi ici comprend les corrections orales. Un autre que celui de l’assistant vocal occupe sa propre mémoire, seulement pendant la dictée."
 
-#: cc-ai-panel.c
-msgid "Needs the microphone key: switch it on under Keyboard"
-msgstr "Nécessite la touche microphone : activez-la dans Clavier"
-
-#: cc-ai-panel.c
+#: cc-plinius-dictate.c
 msgid "“Two cucumbers, no, two peppers” becomes “two peppers”"
 msgstr "« Deux concombres, non, deux poivrons » devient « deux poivrons »"
 

@@ -402,9 +402,7 @@ def test_while_nothing_is_downloaded_yet_the_row_says_preparing(program, gcc_wor
 # ----- Spoken corrections: a second switch while the key is on, with plinius-ai -----
 
 CORRECTIONS = "Apply Spoken Corrections"
-ON_SUBTITLE = ("When you correct yourself while speaking, only the correction is typed: “two cucumbers, no, "
-               "two peppers” becomes “two peppers”. Such sentences take about a second longer. The language "
-               "model is chosen under Assistant.")
+ON_SUBTITLE = "“Two cucumbers, no, two peppers” becomes “two peppers”"
 OFF_SUBTITLE = ("Needs a language model: switch on the voice assistant or choose one for dictation, both under "
                 "Assistant.")
 

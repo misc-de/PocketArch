@@ -3,7 +3,7 @@
 
 pkgname=pocketarch-gnome-control-center
 pkgver=51.2.1
-pkgrel=91
+pkgrel=92
 pkgdesc="GNOME Settings with the Plinius settings built in"
 url="https://apps.gnome.org/Settings/"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
@@ -333,6 +333,7 @@ source=(
 	cc-plinius-reset.c cc-plinius-reset.h
 	0135-users-Reset-Account-and-Reset-Phone.patch
 	0136-network-The-hotspot-s-password-without-look-alikes-i.patch
+	0137-network-The-options-of-a-connection-on-the-editor-s-first-page.patch
 )
 sha256sums=('SKIP'
 	'SKIP'
@@ -451,7 +452,7 @@ sha256sums=('SKIP'
 	'f2d421855df25b400de79e6bb20222df05435ae494ae1f68e131fda32d1585b7'
 	'b9f540104a1ff81d873e1c847cbf91e19be6e206f64142393f5e84c841750ecc'
 	'970d4fd675613d705dfab7c3adef96dcb6c0f3cffde3fefb753672b40feb6a3e'
-	'f8b590d4f791239952202d4c3ea81bbdaf7b36c9830769ed8e75d8e067d32f2a'
+	'b60d680f3c93d59b1bba050b0005e1496645eb6a537f777850e2da1b9991b3dc'
 	'64d87e4fa07db2e03a7f451da720e9a683d84ac55de9dc8a3d646942bd3ce4a2'
 	'b3a3d8ac367200064c54987d56007a82c85640db1825f5ea45816ac0dde55e6a'
 	'c46d43e9c65c8930328e01819faf0682cae95798076a6002df4149be6e1907e4'
@@ -495,14 +496,14 @@ sha256sums=('SKIP'
 	'ba916bba4c8ad3a428904544d162a979f31f2f3a4582b1c769e3d59aeec4fa18'
 	'cf2e15228ce733f39c1a4134512a8ba3830da222d63093e52341838670009deb'
 	'122f061952866892f077395ac086969715678980fc439ee1cb8a5852a33091ce'
-	'7896544c89993c7d191a805b57835064bfcdb8ff87e5577800bf7ec9ff2e9e63'
-	'cc9eae8bddff0d22ca62615a569c005784d12572c158b0ebb26d0b83b59ab55f'
-	'9ec13cff1b7f639618643f45756ab146595f722d64363aca7974185cbd5a9a68'
-	'529d5ce83904d9f0b3a4b44bbd798f790bad4f8d941df37e79996ce9e4306d9f'
-	'ec18c7f1804dc9759d239840f78431d8c227ddfe6525b8cda5294147d3672db6'
-	'a48785f0d5c6ef7dccd75b554995eeac29446683bd695299c1d4f282df851996'
-	'39922c4d68cd0fe9f48330bb3ca4082e595154579d97ebd004274f117b101dd4'
-	'7b868ec503785daccb7c9ff1a42afb798f804c41fb066537f472063be3eb241d'
+	'aeaefa3ebf65e6b41e115d41058e93f888b924e9580719ccdae553707b743878'
+	'71d1627916cb2ec31ad8f8fc27e412d6d431c213f6eeadb86d93a1712547f949'
+	'c1021e489c575907c56e4457acb8af6bb45e709334c8eb6740d5b20f4d9342eb'
+	'050f154e693551b11cde4390766285e78b4fe14841c5eca11b68317b3a2d1d09'
+	'5e9ac35db573b12d25d3a951a2573509b154895085934d3f71f8b1aff5a10ad7'
+	'a2033a4f419a6d58d1d763aa9323a64279fde3ef922a37ae716297aab129fa1a'
+	'9d8f177a6b96c8efa5f57fad2d08ee29681d71babfdffedc665fb5923b6951e7'
+	'1f2b3fe9c968e895bf971ad5a947d7884810cbde5daf21e7eda1f9ec51ed839b'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
 	'cd363ab9e113fd69f654a4a4805dffd09dbbbcf6a08f0df78bb337305653cafa'
 	'b238880a59c73f259d9e46de6dd085459f2c4c5eed3c0d54b2590d516eafd9a8'
@@ -555,7 +556,7 @@ sha256sums=('SKIP'
 	'92b5b24c8427c44c167ac20dbdaab5b28fac826f9c81c8163cdfb541c864b9bf'
 	'65e2bd980ff170a678d2181ec84464c97dd3609de7d77b72a53c6630110f12a5'
 	'ba57975ab00cb3f4051efd4ce1fcc96416f77febed6c241483b66cea6fa0abf0'
-	'14a40852e5c6a9a90ed6cd1640e04da114d2cfad4ee8855977a4b92710e448e7'
+	'52cb3688e2c77468f4838b71f11c6b51f296cb4d3aaf01789198dd2ddf48e00f'
 	'7c79725f933ea5fdc077a91ec03b4dfc2208ca800802402af093db5f35df2aff'
 	'03fd58102f5e3ad4d5273d8c4d47685ad8ef3322756266289fec66c34066f875'
 	'14e9978c5c0974b420f1858f532f1dc312cb6a7a01940a7cc1f96f3ba8b2bc2d'
@@ -638,7 +639,8 @@ sha256sums=('SKIP'
 	'e95ebab7dc1c91789cb8fb8648f26d710104e65862adc3cc9100d7a1f5989d5d'
 	'2a7f9fe7d3625fe7b905e58a882c557ba4c2c8efb3cf5125bcd3feea7375c498'
 	'90d9b5cdd460cd7167b21db0319ecff52a565c8e50f76b082f2a760d404eabf6'
-	'6f653dfd496f2e7f694a6235a5606959ef7016ea7123d10e6bd6d7bb0d0bcad0')
+	'6f653dfd496f2e7f694a6235a5606959ef7016ea7123d10e6bd6d7bb0d0bcad0'
+	'fed840a20b58e777e78b4f8df3d93cdfd5da7eca3d3986c3f5c19f9203788626')
 
 prepare() {
 	cd gnome-control-center
@@ -1102,6 +1104,9 @@ prepare() {
 	patch -Np1 -i "$srcdir/0135-users-Reset-Account-and-Reset-Phone.patch"
 	# Wi-Fi Hotspot: a made-up password without 0 and O, 1, I and l, shown in monospace
 	patch -Np1 -i "$srcdir/0136-network-The-hotspot-s-password-without-look-alikes-i.patch"
+	# Network: connect automatically, other users and metered on the connection editor's first page,
+	# no row "Details"
+	patch -Np1 -i "$srcdir/0137-network-The-options-of-a-connection-on-the-editor-s-first-page.patch"
 	sed -i 's/^Icon=org\.gnome\.Settings-wellbeing-symbolic$/Icon=org.gnome.Settings-screen-time-symbolic/' \
 		panels/wellbeing/gnome-wellbeing-panel.desktop.in
 	grep -qx 'Icon=org.gnome.Settings-screen-time-symbolic' panels/wellbeing/gnome-wellbeing-panel.desktop.in
