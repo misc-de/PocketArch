@@ -1,7 +1,7 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=muga
-pkgver=0.5.25
+pkgver=0.5.26
 pkgrel=1
 pkgdesc="Photo and video gallery, the image viewer and video player of the Plinius"
 arch=(any)
@@ -24,7 +24,7 @@ optdepends=(
 	'libgexiv2: metadata written by the camera'
 )
 # Commit of the release: a tag can be moved later, a commit hash cannot.
-_commit=8a3a8f8e5c93536c9dff2efeda5e69181cf98efa
+_commit=d08cc0106895e8a1ec453d5efd19af62058a4855
 source=("git+$url.git#commit=$_commit"
 	de.cais.Muga.desktop
 	mimeapps.list)
