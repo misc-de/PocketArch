@@ -6,17 +6,23 @@
 # Schwupp and Emilia play web videos with it. It keeps ALARM's name on purpose (doc/packaging.md,
 # "Stand-ins"); tools/status.py names every new release and the moment ALARM has a newer one.
 #
-# Unlike Arch's it does not depend on yt-dlp-ejs, which needs deno: ALARM has neither. Without a
-# JavaScript runtime YouTube may leave out some formats; the ones Muga asks for are there.
+# Arch's depends on yt-dlp-ejs, which needs deno: ALARM has neither. Without a JavaScript runtime
+# YouTube still refuses about every fourth stream. So yt-dlp-ejs (the scripts, no program) is in
+# this package and runs in WebKit's jsc, which every phone has, inside a sandbox (yt-dlp-js).
+#
+# A new release: pkgver, and _ejsver as in yt_dlp/extractor/youtube/jsc/_builtin/vendor/_info.py.
 
 pkgname=yt-dlp
 pkgver=2026.12.12
 pkgrel=1
+_ejsver=0.9.0
 pkgdesc="Finds the streams behind a video page and downloads them"
 arch=(any)
 url="https://github.com/yt-dlp/yt-dlp"
-license=(Unlicense)
-depends=(python python-certifi python-requests python-urllib3)
+license=(Unlicense MIT ISC)
+depends=(bubblewrap python python-certifi python-requests python-urllib3 webkitgtk-6.0)
+provides=("yt-dlp-ejs=$_ejsver")
+conflicts=(yt-dlp-ejs)
 makedepends=(python-build python-hatchling python-installer)
 checkdepends=(python-pytest)
 optdepends=(
@@ -28,9 +34,19 @@ optdepends=(
 	'python-websockets: downloads over websocket'
 	'rtmpdump: rtmp streams'
 )
-# The release's own source archive: it has the man page and the shell completions made already
-source=("$pkgname-$pkgver.tar.gz::$url/releases/download/$pkgver/yt-dlp.tar.gz")
-sha256sums=('8376e3b29d340851a8e17fe1d061dc78c9e9ff137f0e3bc21581105039acec25')
+backup=(etc/yt-dlp.conf)
+# The release's own source archive: it has the man page and the shell completions made already.
+# yt-dlp-ejs as released: its scripts are bundled with deno or node, and yt-dlp runs them only
+# with the checksums it knows.
+source=("$pkgname-$pkgver.tar.gz::$url/releases/download/$pkgver/yt-dlp.tar.gz"
+	"https://files.pythonhosted.org/packages/96/5b/283da7401a1450e3da44781dc95c6877ffb66769094e4cccf2a3f5443a66/yt_dlp_ejs-$_ejsver-py3-none-any.whl"
+	yt-dlp-js
+	yt-dlp.conf)
+noextract=("yt_dlp_ejs-$_ejsver-py3-none-any.whl")
+sha256sums=('8376e3b29d340851a8e17fe1d061dc78c9e9ff137f0e3bc21581105039acec25'
+	'26645e3c6ef8cf9fe1ecd99fbbc56c4e2571ee00d0e405bf042b8ceeed55659b'
+	'f153fbb45c3d3fbd2763d5dfec0ce90cf1f6fba34caa454ac7957ede96ed81b8'
+	'e5bbc0ed93fe62a2025d23735f43aba2e8c7f24aed46e944dea32de21aead34d')
 
 build() {
 	cd yt-dlp
@@ -39,6 +55,8 @@ build() {
 
 check() {
 	cd yt-dlp
+	# yt-dlp takes no other version of the scripts than the one it was released with
+	grep -qx "VERSION = '$_ejsver'" yt_dlp/extractor/youtube/jsc/_builtin/vendor/_info.py
 	# The parts Muga and Schwupp use: choosing formats, reading pages, running what a player says.
 	# "download" are the tests that ask the sites themselves.
 	python -m pytest -q -m "not download" test/test_YoutubeDL.py test/test_InfoExtractor.py \
@@ -48,5 +66,8 @@ check() {
 package() {
 	cd yt-dlp
 	python -m installer --destdir="$pkgdir" dist/*.whl
+	python -m installer --destdir="$pkgdir" "$srcdir/yt_dlp_ejs-$_ejsver-py3-none-any.whl"
+	install -Dm755 "$srcdir/yt-dlp-js" -t "$pkgdir/usr/lib/yt-dlp"
+	install -Dm644 "$srcdir/yt-dlp.conf" -t "$pkgdir/etc"
 	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
 }

@@ -1,0 +1,22 @@
+#!/bin/sh
+# The JavaScript runtime yt-dlp is given (yt-dlp.conf): WebKit's jsc, in a sandbox. YouTube names
+# the address of a stream only to who solves a task of its player's code, so that code has to run.
+# jsc by itself would let it read files; here it sees the system's programs and libraries and the
+# one script, no network, no home folder, no environment.
+#
+# yt-dlp has no support for jsc, but for QuickJS, which is called the same way: --help for the
+# version, --script FILE to run. So this answers as QuickJS. The real one has no compiler and
+# takes over ten seconds on a phone for what takes jsc two.
+set -eu
+
+if [ "$*" = --help ]; then
+	echo "QuickJS-ng version 0.19.0 (WebKit's jsc in its place)"
+	exit 0
+elif [ "${1-}" != --script ] || [ $# -ne 2 ]; then
+	echo "usage: yt-dlp-js --help | --script FILE" >&2
+	exit 2
+fi
+exec bwrap --unshare-all --die-with-parent --new-session --cap-drop ALL --clearenv \
+	--ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib /lib64 --proc /proc --dev /dev \
+	--tmpfs /tmp --setenv HOME /tmp --ro-bind "$2" /script.js --chdir / \
+	/usr/lib/webkitgtk-6.0/jsc -e 'globalThis.console = {log: print}' /script.js
