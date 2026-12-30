@@ -2,7 +2,7 @@
 
 pkgname=ctwo-device
 pkgver=0.1
-pkgrel=38
+pkgrel=39
 pkgdesc="Device configuration for Motorola Edge 50 Ultra (ctwo): binder, vendor nodes, display, boot chain check"
 arch=(aarch64)
 license=(MIT)
@@ -109,7 +109,6 @@ source=(
 	ctwo-bluetooth-offload.conf
 	71-ctwo-raw-bus.rules
 	72-ctwo-camera-no-uaccess.rules
-	60-ctwo-modem.conf
 	LICENSE
 )
 sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
@@ -168,7 +167,6 @@ sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
             '3affef05dc985a0d1dfc53d8e746c05164e23f582a1a6611d604f56d50dd1e19'
             '6ff968f4bcb95fc8e8ccd3c7f99e9ba4e340f6f79864ee7d986da6fdefdce3d3'
             'e1bac35538a400076acc43744284f97adb3a93f94982b224f56381dda6e2653a'
-            'a6d83c77389068817dba90a2cafff3440408c81b3b44ae9a1a4404a3f956f625'
             '1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 build() {
@@ -279,8 +277,6 @@ package() {
 	install -Dm644 60-ctwo.rules -t "$pkgdir/usr/lib/udev/rules.d"
 	# Wi-Fi Direct for Miracast: NetworkManager manages the P2P device of wlan0 here, not p2p0
 	install -Dm644 60-ctwo-wifi-direct.conf -t "$pkgdir/usr/lib/NetworkManager/conf.d"
-	# No IPv6 default route from the modem's own connections (60-ctwo-modem.conf)
-	install -Dm644 60-ctwo-modem.conf -t "$pkgdir/usr/lib/sysctl.d"
 	# hvc0 is the hypervisor's console (Gunyah): the kernel lists it, but it cannot be opened, and
 	# systemd's getty generator started a login on it that failed at every boot
 	ln -s /dev/null "$pkgdir/usr/lib/systemd/system/serial-getty@hvc0.service"
