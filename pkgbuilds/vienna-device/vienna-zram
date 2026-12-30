@@ -1,0 +1,39 @@
+#!/bin/sh
+# Keeps the kernel's own zram instead of Motorola's moto_swap. moto_swap.ko brings a zram of its own
+# with extras for Motorola's Android, and hooks into the kernel's memory cgroups: as a cgroup comes
+# up it takes a reference to it, as one goes it gives one back, without a look at whether it took
+# any. The vendor's init.mmi.overlay.rc loads it from the container, when systemd's first cgroups
+# are long there: each of those lost a reference too many as it went and was freed while the kernel
+# still used it. Under memory pressure (large files, language models) the kernel then crashed in
+# kswapd (lru_gen_rotate_memcg).
+#
+# The vendor's file without its two lines, the one that unloads zram and the one that loads
+# moto_swap, is bound over it before the container starts. Android's init then sets up its swap on
+# the kernel's zram, as on the Plinius, with the same size. Built at every boot from the vendor's
+# file; one that loads moto_swap in another way stays as it is, and the service fails and says so.
+set -eu
+rc=/android/vendor/etc/init/hw/init.mmi.overlay.rc
+run=/run/vienna-zram
+if [ ! -f "$rc" ]; then
+	echo "vienna-zram: no $rc" >&2
+	exit 1
+fi
+# Bound already (a restart of the service): never build from our own file
+mountpoint -q "$rc" && exit 0
+# A firmware without moto_swap needs nothing
+grep -q moto_swap "$rc" || exit 0
+mkdir -p "$run"
+awk '
+	/^[[:space:]]*#/ { print; next }
+	/modprobe -r .* zram[[:space:]]*$/ { unload++; next }
+	/modprobe -a .*\/modules moto_swap[[:space:]]*$/ { load++; next }
+	/moto_swap/ { other++ }
+	{ print }
+	END { exit !(unload == 1 && load == 1 && !other) }
+' "$rc" > "$run/init.mmi.overlay.rc" || {
+	rm -f "$run/init.mmi.overlay.rc"
+	echo "vienna-zram: $rc loads moto_swap in another way, left as it is" >&2
+	exit 1
+}
+chmod 0644 "$run/init.mmi.overlay.rc"
+mount --bind "$run/init.mmi.overlay.rc" "$rc"

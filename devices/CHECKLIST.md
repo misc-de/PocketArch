@@ -123,7 +123,8 @@ before everything else a phone gets.
   (Plinius: `plinius-charger-boot`).
 - **Network names:** Wi-Fi on PCIe comes up as `wlp1s0`; saved connections expect `wlan0` (link
   file in `pocketarch-base`).
-- **Memory:** zram name, free memory kept at hand.
+- **Memory:** zram name, free memory kept at hand; a vendor zram module that hooks into memory cgroups
+  (`moto_swap` on `vienna`) stays unloaded.
 
 ## 3. Android container
 

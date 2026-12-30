@@ -12,6 +12,7 @@ import xml.etree.ElementTree as ET
 import pytest
 
 from conftest import PKG, REPO
+from system_helpers import rewritten_copy, run
 
 VIENNA = PKG / "vienna-device"
 SOC = PKG / "mt6878-device"
@@ -265,6 +266,98 @@ def test_installed_where_the_shared_packages_look():
                  'install -Dm644 crypt-files "$pkgdir/usr/lib/pocketarch-crypt/device/files"',
                  'install -Dm644 crypt-prepare "$pkgdir/usr/lib/pocketarch-crypt/device/prepare"'):
         assert line in text
+
+
+# ----- The kernel's zram instead of moto_swap (vienna-zram) -----
+
+MMI_RC = """on early-init
+    exec u:r:vendor_modprobe:s0 -- /vendor/bin/modprobe -a -d /vendor/lib/modules moto_sched moto_binder
+
+# zram: moto_swap instead
+on early-init
+    exec u:r:vendor_modprobe:s0 -- /vendor/bin/modprobe -r -d /vendor/lib/modules zram
+
+on late-init
+    exec u:r:vendor_modprobe:s0 -- /vendor/bin/modprobe -a -d /vendor/lib/modules moto_swap
+
+on init
+    insmod /vendor/lib/modules/con_dfpar.ko
+"""
+
+
+def zram(tmp_path, fake_bin, text=MMI_RC, bound=False):
+    """Runs vienna-zram on a vendor init.mmi.overlay.rc in @tmp_path, mount and mountpoint as stubs"""
+    vendor = tmp_path / "vendor" / "init.mmi.overlay.rc"
+    vendor.parent.mkdir()
+    if text is not None:
+        vendor.write_text(text)
+    script = rewritten_copy(VIENNA / "vienna-zram", tmp_path / "vienna-zram", {
+        "/android/vendor/etc/init/hw/init.mmi.overlay.rc": vendor,
+        "/run/vienna-zram": tmp_path / "run",
+    }, check_left=("/android/", "/run/"))
+    fake_bin.stub("mount")
+    fake_bin.stub("mountpoint", f"exit {0 if bound else 1}")
+    r = run(["sh", script], fake_bin.env())
+    return r, vendor, tmp_path / "run" / "init.mmi.overlay.rc"
+
+
+def test_zram_stays_the_kernels(tmp_path, fake_bin):
+    r, vendor, built = zram(tmp_path, fake_bin)
+    assert r.returncode == 0, r.stderr
+    # Only the two lines are gone, every other module and action stays
+    gone = [l for l in MMI_RC.splitlines() if l not in built.read_text().splitlines()]
+    assert [l.split()[-1] for l in gone] == ["zram", "moto_swap"]
+    assert len(built.read_text().splitlines()) == len(MMI_RC.splitlines()) - 2
+    assert built.stat().st_mode & 0o777 == 0o644
+    # The vendor's file untouched, ours bound over it
+    assert vendor.read_text() == MMI_RC
+    assert fake_bin.calls("mount") == [["--bind", str(built), str(vendor)]]
+
+
+def test_zram_twice_binds_once(tmp_path, fake_bin):
+    """A restart of the service never builds from the file it bound before."""
+    r, _, built = zram(tmp_path, fake_bin, bound=True)
+    assert r.returncode == 0 and not built.exists()
+    assert fake_bin.calls("mount") == []
+
+
+def test_zram_leaves_a_firmware_without_moto_swap_alone(tmp_path, fake_bin):
+    text = "\n".join(l for l in MMI_RC.splitlines() if "moto_swap" not in l) + "\n"
+    r, _, built = zram(tmp_path, fake_bin, text=text)
+    # Its own line that unloads zram stays then too: it is not ours to judge
+    assert r.returncode == 0 and r.stderr == "" and not built.exists()
+    assert fake_bin.calls("mount") == []
+
+
+@pytest.mark.parametrize("text, error", [
+    (None, "no "),
+    # Loaded together with others, by insmod, or without the kernel's zram unloaded before
+    (MMI_RC.replace("modules moto_swap", "modules moto_wlc moto_swap"), "another way"),
+    (MMI_RC + "    insmod /vendor/lib/modules/moto_swap.ko\n", "another way"),
+    (MMI_RC.replace("modules zram", "modules zsmalloc"), "another way"),
+])
+def test_zram_says_what_it_does_not_know(tmp_path, fake_bin, text, error):
+    r, _, built = zram(tmp_path, fake_bin, text=text)
+    assert r.returncode == 1 and error in r.stderr
+    assert not built.exists() and fake_bin.calls("mount") == []
+
+
+def test_zram_before_the_containers_init_reads_the_file():
+    unit = ini(VIENNA / "vienna-zram.service")
+    assert unit["Unit"]["Before"] == "lxc-android-config.service"
+    assert set(unit["Unit"]["After"].split()) == {
+        "mount-android-system.service", "mount-android-partitions.service",
+        "mount-halium-overlay.service"}
+    assert unit["Service"]["ExecStart"] == "/usr/lib/vienna/vienna-zram"
+    # The bind mount has to reach the host's mount table: no mount namespace of its own
+    for key in ("PrivateTmp", "ProtectSystem", "ProtectHome", "PrivateMounts", "ReadWritePaths",
+                "PrivateNetwork"):
+        assert key not in unit["Service"]
+    text = pkgbuild(VIENNA)
+    assert {"vienna-zram", "vienna-zram.service"} <= set(array(text, "source"))
+    assert 'install -Dm755 vienna-zram -t "$pkgdir/usr/lib/vienna"' in text
+    assert ('ln -s ../vienna-zram.service '
+            '"$pkgdir/usr/lib/systemd/system/lxc-android-config.service.wants/"' in text)
 
 
 # ----- One configuration for the chip, one package per phone -----

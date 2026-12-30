@@ -15,6 +15,7 @@ hold and changes both.
 | `org.plinius.swap.policy` | polkit action `org.plinius.swap.manage` for `pkexec plinius-swap-set` |
 | `cc-plinius-swap.c` (`pocketarch-gnome-control-center`) | the Memory and Swap page in System |
 | `60-plinius-zram.rules` (`mt6878-device`) | the link `/dev/block/zram0` on the host |
+| `vienna-zram` (`vienna-device`) | on the Edge 50 Neo: the kernel's own zram instead of Motorola's |
 
 ## Two swap areas
 
@@ -29,6 +30,13 @@ switched on before it. The page's switch and size cover only the file; zram alwa
 Android's init names its zram `/dev/block/zram0`, a path of the container's own `/dev`, and the
 kernel keeps that name in `/proc/swaps`. A udev rule of `mt6878-device` creates the same link on
 the host, so udisks and the tool find the device by that name; udisks still ignores zram.
+
+On the Edge 50 Neo the vendor's `init.mmi.overlay.rc` unloads the kernel's zram and loads Motorola's
+`moto_swap` in its place. That module counts references to memory cgroups on the assumption that it
+is there before the first of them; here systemd's come first, and as they went the kernel freed them
+while still using them, and crashed under memory pressure. `vienna-zram` binds the vendor's file
+without these two lines over it before the container starts, so Android's init sets up the same swap
+on the kernel's zram. The Edge 50 Ultra's `moto_swap5` has no such hooks and stays.
 
 ## At boot
 

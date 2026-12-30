@@ -985,6 +985,8 @@ def test_all_device_shell_scripts_are_covered():
                "plinius-user-agent.sh",
                # tested in test_system_connectivity.py
                "plinius-connectivity-set",
+               # tested in test_system_vienna_device.py
+               "vienna-zram",
                # Only exports of constant variables
                "plinius-hybris.sh"}
     found = set()

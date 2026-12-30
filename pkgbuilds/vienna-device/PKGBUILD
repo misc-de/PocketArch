@@ -2,7 +2,7 @@
 
 pkgname=vienna-device
 pkgver=0.1
-pkgrel=9
+pkgrel=10
 pkgdesc="Device configuration for Motorola Edge 50 Neo (vienna): binder, display, vendor nodes, boot chain check"
 arch=(any)
 license=(MIT)
@@ -44,6 +44,8 @@ source=(
 	crypt-files
 	crypt-prepare
 	vienna-backlight-wake.conf
+	vienna-zram
+	vienna-zram.service
 	LICENSE
 )
 sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
@@ -66,6 +68,8 @@ sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
             '8eabe31e5a3cf101f9deb891dd557ba49812b0f3b900ba6c08332c5309a93799'
             '175b1bb42c65817f9f0f0766d5713d11cfe3673bdd0b17a8fe349d5525de220a'
             'b32fbd2017128eb224761733a18c3ea2c087d372c151e0a43a19761d4180bf06'
+            '2c15b68f4624a12ee30bb743531dbaf3d7daecbb20d417ef9689e909ec4bc5f1'
+            'b5466454f1eb990d540b73c16fbef5fe68cb5e8fe428eb145f5b38685b2fce64'
             '1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
 package() {
@@ -117,6 +121,12 @@ package() {
 	# The panel's level while the always-on display is shown
 	install -Dm644 vienna-backlight-wake.conf \
 		"$pkgdir/usr/lib/systemd/system/plinius-backlight-wake.service.d/vienna.conf"
+	# The kernel's own zram instead of Motorola's moto_swap, which crashed the kernel under memory
+	# pressure (vienna-zram)
+	install -Dm755 vienna-zram -t "$pkgdir/usr/lib/vienna"
+	install -Dm644 vienna-zram.service -t "$pkgdir/usr/lib/systemd/system"
+	install -d "$pkgdir/usr/lib/systemd/system/lxc-android-config.service.wants"
+	ln -s ../vienna-zram.service "$pkgdir/usr/lib/systemd/system/lxc-android-config.service.wants/"
 	# The password prompt of the encryption: what it needs from vendor_dlkm and vendor in the
 	# Halium ramdisk (crypt-files: touch and vibration), and the steps before it asks (crypt-prepare)
 	install -Dm644 crypt-files "$pkgdir/usr/lib/pocketarch-crypt/device/files"
