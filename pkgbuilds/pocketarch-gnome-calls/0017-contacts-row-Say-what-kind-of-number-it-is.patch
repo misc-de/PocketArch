@@ -1,0 +1,732 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 23:03:08 +0100
+Subject: [PATCH] contacts-row: Say what kind of number it is
+
+A contact with several numbers showed only the digits: nothing told the
+mobile phone from the office or the fax. The contact has it (vCard's TYPE),
+as GNOME Contacts shows it. It is behind the number now, small and dimmed:
+Mobile, Work, Home, Fax, or a name of the person's own. A number whose
+contact doesn't say stands alone, as before.
+---
+ po/POTFILES.in           |   1 +
+ po/de.po                 |  55 ++++++++++++++++
+ po/es.po                 |  55 ++++++++++++++++
+ po/fr.po                 |  55 ++++++++++++++++
+ po/it.po                 |  55 ++++++++++++++++
+ po/nl.po                 |  55 ++++++++++++++++
+ po/pl.po                 |  55 ++++++++++++++++
+ po/pt.po                 |  55 ++++++++++++++++
+ po/ru.po                 |  55 ++++++++++++++++
+ src/calls-contacts-row.c | 131 ++++++++++++++++++++++++++++++++++++---
+ 10 files changed, 565 insertions(+), 7 deletions(-)
+
+diff --git a/po/POTFILES.in b/po/POTFILES.in
+index e8e9d1f..e05c215 100644
+--- a/po/POTFILES.in
++++ b/po/POTFILES.in
+@@ -8,6 +8,7 @@ src/calls-account-overview.c
+ src/calls-application.c
+ src/calls-best-match.c
+ src/calls-call-record-row.c
++src/calls-contacts-row.c
+ src/calls-emergency-call-types.c
+ src/calls-main-window.c
+ src/calls-notifier.c
+diff --git a/po/de.po b/po/de.po
+index 647e319..bc1a1ce 100644
+--- a/po/de.po
++++ b/po/de.po
+@@ -568,6 +568,61 @@ msgstr "Für Telefonanrufe verwenden"
+ msgid "Automatically Connect"
+ msgstr "Automatisch verbinden"
+ 
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Mobile"
++msgstr "Mobil"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Pager"
++msgstr "Pager"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Car"
++msgstr "Auto"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Assistant"
++msgstr "Assistenz"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Company"
++msgstr "Firma"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Work"
++msgstr "Arbeit"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Home"
++msgstr "Privat"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Main"
++msgstr "Hauptnummer"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Work Fax"
++msgstr "Fax (Arbeit)"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Home Fax"
++msgstr "Fax (privat)"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Fax"
++msgstr "Fax"
++
+ #~ msgid "Whether to present the main window on startup"
+ #~ msgstr "Legt fest, ob beim Start das Hauptfenster angezeigt werden soll"
+ 
+diff --git a/po/es.po b/po/es.po
+index 5cbeefd..65e57b2 100644
+--- a/po/es.po
++++ b/po/es.po
+@@ -560,6 +560,61 @@ msgstr "Utilizar para llamadas telefónicas"
+ msgid "Automatically Connect"
+ msgstr "Conectar automáticamente"
+ 
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Mobile"
++msgstr "Móvil"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Pager"
++msgstr "Buscapersonas"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Car"
++msgstr "Coche"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Assistant"
++msgstr "Asistente"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Company"
++msgstr "Empresa"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Work"
++msgstr "Trabajo"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Home"
++msgstr "Casa"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Main"
++msgstr "Principal"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Work Fax"
++msgstr "Fax del trabajo"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Home Fax"
++msgstr "Fax de casa"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Fax"
++msgstr "Fax"
++
+ #, fuzzy
+ #~ msgid "Whether to present the main window on startup"
+ #~ msgstr "Si se debe presentar la ventana principal al inicio"
+diff --git a/po/fr.po b/po/fr.po
+index dd33cd0..871638e 100644
+--- a/po/fr.po
++++ b/po/fr.po
+@@ -569,6 +569,61 @@ msgstr "Utiliser pour les appels téléphoniques"
+ msgid "Automatically Connect"
+ msgstr "Connecter automatiquement"
+ 
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Mobile"
++msgstr "Mobile"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Pager"
++msgstr "Téléavertisseur"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Car"
++msgstr "Voiture"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Assistant"
++msgstr "Assistant"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Company"
++msgstr "Entreprise"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Work"
++msgstr "Travail"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Home"
++msgstr "Domicile"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Main"
++msgstr "Principal"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Work Fax"
++msgstr "Fax professionnel"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Home Fax"
++msgstr "Fax personnel"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Fax"
++msgstr "Fax"
++
+ #~ msgid "Whether to present the main window on startup"
+ #~ msgstr "Indique si la fenêtre principale doit être affichée au démarrage"
+ 
+diff --git a/po/it.po b/po/it.po
+index f58acd7..e8414b5 100644
+--- a/po/it.po
++++ b/po/it.po
+@@ -556,6 +556,61 @@ msgstr "Usare per le chiamate"
+ msgid "Automatically Connect"
+ msgstr "Connettere automaticamente"
+ 
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Mobile"
++msgstr "Cellulare"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Pager"
++msgstr "Cercapersone"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Car"
++msgstr "Auto"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Assistant"
++msgstr "Assistente"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Company"
++msgstr "Società"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Work"
++msgstr "Lavoro"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Home"
++msgstr "Casa"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Main"
++msgstr "Principale"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Work Fax"
++msgstr "Fax di lavoro"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Home Fax"
++msgstr "Fax di casa"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Fax"
++msgstr "Fax"
++
+ #~ msgid "Whether to allow using SDES for SRTP without TLS as the transport"
+ #~ msgstr ""
+ #~ "Se consentire l'uso di SDES per SRTP senza TLS come mezzo di trasporto"
+diff --git a/po/nl.po b/po/nl.po
+index 2217de7..1b502d8 100644
+--- a/po/nl.po
++++ b/po/nl.po
+@@ -554,6 +554,61 @@ msgstr "Gebruiken voor telefoongesprekken"
+ msgid "Automatically Connect"
+ msgstr "Automatisch verbinden"
+ 
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Mobile"
++msgstr "Mobiel"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Pager"
++msgstr "Pager"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Car"
++msgstr "Auto"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Assistant"
++msgstr "Assistent"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Company"
++msgstr "Bedrijf"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Work"
++msgstr "Werk"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Home"
++msgstr "Thuis"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Main"
++msgstr "Hoofdnummer"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Work Fax"
++msgstr "Fax (werk)"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Home Fax"
++msgstr "Fax (thuis)"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Fax"
++msgstr "Fax"
++
+ #~ msgid "Whether to present the main window on startup"
+ #~ msgstr "Of het hoofdvenster bij het opstarten moet worden weergegeven"
+ 
+diff --git a/po/pl.po b/po/pl.po
+index 7181789..4af439a 100644
+--- a/po/pl.po
++++ b/po/pl.po
+@@ -561,3 +561,58 @@ msgstr "Używanie do połączeń telefonicznych"
+ #: plugins/provider/sip/sip-account-widget.ui:129
+ msgid "Automatically Connect"
+ msgstr "Łączenie automatyczne"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Mobile"
++msgstr "Komórka"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Pager"
++msgstr "Pager"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Car"
++msgstr "Samochód"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Assistant"
++msgstr "Asystent"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Company"
++msgstr "Firma"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Work"
++msgstr "Praca"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Home"
++msgstr "Dom"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Main"
++msgstr "Główny"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Work Fax"
++msgstr "Faks służbowy"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Home Fax"
++msgstr "Faks domowy"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Fax"
++msgstr "Faks"
+diff --git a/po/pt.po b/po/pt.po
+index 1ca5584..5eb2f01 100644
+--- a/po/pt.po
++++ b/po/pt.po
+@@ -570,6 +570,61 @@ msgstr "Utilização para chamadas telefónicas"
+ msgid "Automatically Connect"
+ msgstr "Ligar automaticamente"
+ 
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Mobile"
++msgstr "Telemóvel"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Pager"
++msgstr "Pager"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Car"
++msgstr "Carro"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Assistant"
++msgstr "Assistente"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Company"
++msgstr "Empresa"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Work"
++msgstr "Trabalho"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Home"
++msgstr "Casa"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Main"
++msgstr "Principal"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Work Fax"
++msgstr "Fax do trabalho"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Home Fax"
++msgstr "Fax de casa"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Fax"
++msgstr "Fax"
++
+ #~ msgid "Whether to present the main window on startup"
+ #~ msgstr "Se a janela principal deve ser apresentada no arranque"
+ 
+diff --git a/po/ru.po b/po/ru.po
+index 01aa13b..7704af9 100644
+--- a/po/ru.po
++++ b/po/ru.po
+@@ -550,6 +550,61 @@ msgstr "Использовать для телефонных вызовов"
+ msgid "Automatically Connect"
+ msgstr "Автоматическое подключение"
+ 
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Mobile"
++msgstr "Мобильный"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Pager"
++msgstr "Пейджер"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Car"
++msgstr "Автомобиль"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Assistant"
++msgstr "Помощник"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Company"
++msgstr "Компания"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Work"
++msgstr "Рабочий"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Home"
++msgstr "Домашний"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Main"
++msgstr "Основной"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Work Fax"
++msgstr "Рабочий факс"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Home Fax"
++msgstr "Домашний факс"
++
++#: src/calls-contacts-row.c
++msgctxt "phone number"
++msgid "Fax"
++msgstr "Факс"
++
+ #~ msgid "Whether to present the main window on startup"
+ #~ msgstr "Показывать ли главное окно при запуске"
+ 
+diff --git a/src/calls-contacts-row.c b/src/calls-contacts-row.c
+index f8845a9..1fb1ff6 100644
+--- a/src/calls-contacts-row.c
++++ b/src/calls-contacts-row.c
+@@ -12,6 +12,7 @@
+ 
+ #include <adwaita.h>
+ #include <folks/folks.h>
++#include <glib/gi18n.h>
+ 
+ #include "calls-contacts-row.h"
+ #include "calls-contacts-provider.h"
+@@ -30,19 +31,132 @@ struct _CallsContactsRow {
+ 
+ G_DEFINE_TYPE (CallsContactsRow, calls_contacts_row, GTK_TYPE_LIST_BOX_ROW)
+ 
++G_DEFINE_AUTOPTR_CLEANUP_FUNC (GeeIterator, g_object_unref)
++
++
++/* The first value of a parameter that isn't empty, NULL if there is none */
++static char *
++get_parameter (FolksAbstractFieldDetails *detail,
++               const char                *name)
++{
++  g_autoptr (GeeCollection) values = folks_abstract_field_details_get_parameter_values (detail, name);
++  g_autoptr (GeeIterator) iter = NULL;
++
++  if (!values)
++    return NULL;
++
++  iter = gee_iterable_iterator (GEE_ITERABLE (values));
++  while (gee_iterator_next (iter)) {
++    g_autofree char *value = gee_iterator_get (iter);
++
++    if (value && *g_strstrip (value))
++      return g_steal_pointer (&value);
++  }
++
++  return NULL;
++}
++
++
++static gboolean
++has_type (FolksAbstractFieldDetails *detail,
++          const char                *type)
++{
++  g_autoptr (GeeCollection) values = NULL;
++  g_autoptr (GeeIterator) iter = NULL;
++
++  values = folks_abstract_field_details_get_parameter_values (detail,
++                                                              FOLKS_ABSTRACT_FIELD_DETAILS_PARAM_TYPE);
++  if (!values)
++    return FALSE;
++
++  iter = gee_iterable_iterator (GEE_ITERABLE (values));
++  while (gee_iterator_next (iter)) {
++    g_autofree char *value = gee_iterator_get (iter);
++    /* vCard 4 may have several in one value: TYPE="work,voice" */
++    g_auto (GStrv) types = g_strsplit (value ?: "", ",", -1);
++
++    for (guint i = 0; types[i]; i++) {
++      if (g_ascii_strcasecmp (g_strstrip (types[i]), type) == 0)
++        return TRUE;
++    }
++  }
++
++  return FALSE;
++}
++
++
++/* What kind of number it is, as GNOME Contacts names it. NULL if the contact doesn't say: "voice"
++ * alone is any number */
++static char *
++get_phone_type (FolksAbstractFieldDetails *detail)
++{
++  /* What the number reaches comes before where it is: a mobile phone for work is a mobile phone */
++  static const struct {
++    const char *type;
++    const char *label;
++  } types[] = {
++    { "cell", NC_("phone number", "Mobile") },
++    { "pager", NC_("phone number", "Pager") },
++    { "car", NC_("phone number", "Car") },
++    { "x-evolution-assistant", NC_("phone number", "Assistant") },
++    { "x-evolution-company", NC_("phone number", "Company") },
++    { "work", NC_("phone number", "Work") },
++    { "home", NC_("phone number", "Home") },
++    { "main", NC_("phone number", "Main") },
++  };
++  /* A name of the person's own, from Google or GNOME Contacts */
++  char *own = get_parameter (detail, "x-google-label");
++
++  if (own)
++    return own;
++
++  if (has_type (detail, "fax")) {
++    if (has_type (detail, "work"))
++      return g_strdup (C_("phone number", "Work Fax"));
++    if (has_type (detail, "home"))
++      return g_strdup (C_("phone number", "Home Fax"));
++    return g_strdup (C_("phone number", "Fax"));
++  }
++
++  for (guint i = 0; i < G_N_ELEMENTS (types); i++) {
++    if (has_type (detail, types[i].type))
++      return g_strdup (g_dpgettext2 (NULL, "phone number", types[i].label));
++  }
++
++  return NULL;
++}
++
+ 
+ static void
+ insert_phonenumber (CallsContactsRow *self,
+-                    const gchar      *number)
++                    const gchar      *number,
++                    const char       *type)
+ {
++  GtkWidget *box = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 8);
+   GtkWidget *label = gtk_label_new (number);
+   GtkWidget *button = gtk_button_new_from_icon_name ("call-start-symbolic");
+ 
+-  gtk_widget_set_halign (label, GTK_ALIGN_START);
++  gtk_widget_set_valign (label, GTK_ALIGN_BASELINE_CENTER);
+   gtk_label_set_ellipsize (GTK_LABEL (label), PANGO_ELLIPSIZE_END);
+   gtk_widget_add_css_class (label, "dim-label");
+-  gtk_widget_set_visible (label, TRUE);
+-  gtk_grid_attach (GTK_GRID (self->grid), label, 1, self->n_phonenumbers, 1, 1);
++  gtk_box_append (GTK_BOX (box), label);
++
++  if (type) {
++    GtkWidget *type_label = gtk_label_new (type);
++
++    /* Without the room for both the type is cut off, not the number (longest: 15 digits and a plus) */
++    if (g_utf8_strlen (number, -1) <= 20)
++      gtk_label_set_ellipsize (GTK_LABEL (label), PANGO_ELLIPSIZE_NONE);
++
++    gtk_widget_set_valign (type_label, GTK_ALIGN_BASELINE_CENTER);
++    gtk_label_set_ellipsize (GTK_LABEL (type_label), PANGO_ELLIPSIZE_END);
++    gtk_widget_add_css_class (type_label, "dim-label");
++    gtk_widget_add_css_class (type_label, "caption");
++    gtk_box_append (GTK_BOX (box), type_label);
++  }
++
++  gtk_widget_set_halign (box, GTK_ALIGN_START);
++  gtk_grid_attach (GTK_GRID (self->grid), box, 1, self->n_phonenumbers, 1, 1);
+ 
+   gtk_widget_set_valign (button, GTK_ALIGN_CENTER);
+   gtk_actionable_set_action_name (GTK_ACTIONABLE (button), "app.dial");
+@@ -51,7 +165,7 @@ insert_phonenumber (CallsContactsRow *self,
+   gtk_widget_add_css_class (button, "flat");
+   gtk_grid_attach_next_to (GTK_GRID (self->grid),
+                            button,
+-                           label,
++                           box,
+                            GTK_POS_RIGHT,
+                            1,
+                            1);
+@@ -81,8 +195,11 @@ phone_numbers_changed_cb (CallsContactsRow *self)
+       FolksPhoneFieldDetails *phone = FOLKS_PHONE_FIELD_DETAILS (detail);
+       g_autofree gchar *number = NULL;
+       number = folks_phone_field_details_get_normalised (phone);
+-      if (number)
+-        insert_phonenumber (self, number);
++      if (number) {
++        g_autofree char *type = get_phone_type (detail);
++
++        insert_phonenumber (self, number, type);
++      }
+     }
+   }
+ }
