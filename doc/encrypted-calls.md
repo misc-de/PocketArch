@@ -123,9 +123,20 @@ closes the port in any case.
 
 ## In Calls
 
-`pocketarch-gnome-calls` 0009 to 0012. The mobile call stays the call Calls shows from start to
+`pocketarch-gnome-calls` 0009 to 0013. The mobile call stays the call Calls shows from start to
 end; there is no second call in the list and no second window.
 
+<p align="center">
+<img src="../assets/call-incoming.webp" width="230" alt="Incoming call: the contact's picture, name and number, a red line saying the call is not encrypted, a red and a green button">
+<img src="../assets/call-active.webp" width="230" alt="In a call: the same with the time, and the buttons for mute, speaker, hold, dial pad and encrypt">
+<img src="../assets/call-encrypted.webp" width="230" alt="In an encrypted call: a green line saying so, below it Key not verified in orange and the button Compare Symbols">
+</p>
+<p align="center"><sub>An incoming call, a call, and an encrypted one whose key is not verified yet.
+Photo of the cat: gnome-control-center, GPL-2.0-or-later.</sub></p>
+
+- **The line on the encryption** is red for a call that is not encrypted end to end, which is
+  nearly every call on the mobile network, and green for one that is. The lock screen shows the
+  same line, without the button and the lines below (`pocketarch-phosh` 0191).
 - **The button:** "Encrypt" sits in the free cell of the call's button grid, right of Hold and
   Dial Pad. It is there only for mobile calls while the service runs, greyed out for a landline,
   short or service number, and never there for an emergency call or a SIP call.
@@ -137,10 +148,10 @@ end; there is no second call in the list and no second window.
   key (in the warning color), "not possible", "did not come about". The last two go after 8 s.
 - **A changed key** leaves the button tappable with a warning; tapping it asks "Use the New Key?"
   first. **An untrusted key** greys the button out and says the call is not encrypted.
-- **Once encrypted**, the line says "Key verified" or "Key not verified", and "Compare Symbols"
-  sits below it. The dialog shows a spinner while the phones agree, then the 7 symbols with
-  "They Match" and "They Differ". If the other phone starts, the dialog opens by itself. Differing
-  symbols leave a warning that someone may be listening in.
+- **Once encrypted**, the line says "Key verified" (green) or "Key not verified" (orange), and
+  "Compare Symbols" sits below the latter. The dialog shows a spinner while the phones agree, then
+  the 7 symbols with "They Match" and "They Differ". If the other phone starts, the dialog opens by
+  itself. Differing symbols leave a warning that someone may be listening in.
 - **Answering** a call that shows an offer goes to the service (`Answer`): Calls shows the call as
   active at once while the Jami call comes up; if it fails, the service answers the mobile call. If the
   service refuses or goes away while the mobile call still rings, Calls answers that one itself.

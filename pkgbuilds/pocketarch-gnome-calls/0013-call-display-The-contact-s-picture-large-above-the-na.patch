@@ -1,0 +1,709 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 18:20:49 +0100
+Subject: [PATCH] call-display: The contact's picture large, above the name
+
+During a call the picture was 80 pixels small and sat between the number
+and the time; it was twice that while the phone rang and shrank on
+answering. The column stood in the middle of the screen with nothing above
+and below it.
+
+The picture now is 240 pixels large at the top, the name and the number
+below it, how the call goes halfway between the number and the buttons,
+and hanging up at the bottom edge. A widget of its own, CuiCallBox, lays
+the column out: with less room (a larger scale, the lines and the button of
+an encrypted call) first the slack goes, then the gaps and the picture
+shrink together, so that hanging up stays on the screen. Buttons a state
+does not have keep their room, so nothing moves when a call is answered.
+
+Declining an incoming call is red too: the button lost its style class
+while the phone rang.
+
+The line on the encryption is green or red instead of grey, without its
+small lock. "Key not verified" is orange, "Key verified" green.
+---
+ src/cui-call-box-private.h      |  17 +++
+ src/cui-call-box.c              | 219 ++++++++++++++++++++++++++++++++
+ src/cui-call-display.c          |  34 +++--
+ src/cui-call-display.ui         | 144 ++++++++++-----------
+ src/cui-encryption-indicator.ui |  26 +---
+ src/cui-main.c                  |  19 +++
+ src/meson.build                 |   2 +
+ src/style.css                   |  17 +++
+ 8 files changed, 360 insertions(+), 118 deletions(-)
+ create mode 100644 src/cui-call-box-private.h
+ create mode 100644 src/cui-call-box.c
+
+diff --git a/src/cui-call-box-private.h b/src/cui-call-box-private.h
+new file mode 100644
+index 0000000..a1f2187
+--- /dev/null
++++ b/src/cui-call-box-private.h
+@@ -0,0 +1,17 @@
++/*
++ * Copyright (C) 2026 misc-de
++ *
++ * SPDX-License-Identifier: LGPL-2.1-or-later
++ */
++
++#pragma once
++
++#include <gtk/gtk.h>
++
++G_BEGIN_DECLS
++
++#define CUI_TYPE_CALL_BOX (cui_call_box_get_type ())
++
++G_DECLARE_FINAL_TYPE (CuiCallBox, cui_call_box, CUI, CALL_BOX, GtkWidget)
++
++G_END_DECLS
+diff --git a/src/cui-call-box.c b/src/cui-call-box.c
+new file mode 100644
+index 0000000..46a9c32
+--- /dev/null
++++ b/src/cui-call-box.c
+@@ -0,0 +1,219 @@
++/*
++ * Copyright (C) 2026 misc-de
++ *
++ * SPDX-License-Identifier: LGPL-2.1-or-later
++ */
++
++#include "cui-config.h"
++
++#include "cui-call-box-private.h"
++
++/*
++ * CuiCallBox:
++ *
++ * The column of a call: the picture at the top, below it who calls, how the
++ * call goes, its buttons, and hanging up at the bottom edge. It has these five
++ * children in this order.
++ *
++ * With room to spare the picture is large, how the call goes sits halfway
++ * between the number and the buttons, and hanging up keeps clear of the other
++ * buttons. With less room first that slack goes, then the gaps and the picture
++ * shrink together, so that hanging up stays on the screen.
++ */
++
++enum {
++  PICTURE,
++  CONTACT,
++  STATUS,
++  CONTROLS,
++  ACTIONS,
++  N_PARTS
++};
++
++/* The space above each part, below the last one, and the picture's size */
++enum {
++  GAP_BOTTOM = N_PARTS,
++  PICTURE_SIZE,
++  N_LENGTHS
++};
++
++static const struct {
++  int tight;
++  int roomy;
++} lengths[N_LENGTHS] = {
++  [PICTURE] = { 12, 36 },
++  [CONTACT] = { 12, 24 },
++  [STATUS] = { 12, 24 },
++  [CONTROLS] = { 12, 24 },
++  [ACTIONS] = { 12, 24 },
++  [GAP_BOTTOM] = { 12, 48 },
++  [PICTURE_SIZE] = { 80, 240 },
++};
++
++struct _CuiCallBox {
++  GtkWidget parent_instance;
++};
++
++G_DEFINE_TYPE (CuiCallBox, cui_call_box, GTK_TYPE_WIDGET)
++
++
++static void
++get_bounds (int *tight, int *roomy)
++{
++  *tight = *roomy = 0;
++  for (guint i = 0; i < N_LENGTHS; i++) {
++    *tight += lengths[i].tight;
++    *roomy += lengths[i].roomy;
++  }
++}
++
++
++/* The gaps and the picture's size when all but the text and the buttons may
++ * take that many pixels */
++static void
++share_room (int room, int result[N_LENGTHS])
++{
++  int tight, roomy, spare;
++
++  get_bounds (&tight, &roomy);
++  spare = MAX (room - roomy, 0);
++  room = CLAMP (room, tight, roomy);
++
++  for (guint i = 0; i < N_LENGTHS; i++)
++    result[i] = lengths[i].tight +
++                (lengths[i].roomy - lengths[i].tight) * (room - tight) / (roomy - tight);
++
++  /* Half of what is left goes around how the call goes, half above hanging up */
++  result[STATUS] += spare / 4;
++  result[CONTROLS] += spare / 4;
++  result[ACTIONS] += spare - 2 * (spare / 4);
++}
++
++
++static void
++cui_call_box_measure (GtkWidget      *widget,
++                      GtkOrientation  orientation,
++                      int             for_size,
++                      int            *minimum,
++                      int            *natural,
++                      int            *minimum_baseline,
++                      int            *natural_baseline)
++{
++  guint part = PICTURE;
++
++  /* Asked for no width in particular: the one it will have. In the narrowest one the labels of the
++   * buttons wrap, and the height would be far more than the page needs */
++  if (orientation == GTK_ORIENTATION_VERTICAL && for_size < 0)
++    gtk_widget_measure (widget, GTK_ORIENTATION_HORIZONTAL, -1, NULL, &for_size, NULL, NULL);
++
++  *minimum = *natural = 0;
++  if (orientation == GTK_ORIENTATION_VERTICAL)
++    get_bounds (minimum, natural);
++
++  for (GtkWidget *child = gtk_widget_get_first_child (widget);
++       child;
++       child = gtk_widget_get_next_sibling (child), part++) {
++    int child_min, child_nat;
++
++    /* The picture's size is among the lengths */
++    if (part == PICTURE)
++      continue;
++
++    gtk_widget_measure (child, orientation, for_size, &child_min, &child_nat, NULL, NULL);
++    if (orientation == GTK_ORIENTATION_VERTICAL) {
++      *minimum += child_nat;
++      *natural += child_nat;
++    } else {
++      *minimum = MAX (*minimum, child_min);
++      *natural = MAX (*natural, child_nat);
++    }
++  }
++}
++
++
++static void
++cui_call_box_size_allocate (GtkWidget *widget,
++                            int        width,
++                            int        height,
++                            int        baseline)
++{
++  int heights[N_PARTS] = { 0, }, share[N_LENGTHS];
++  int room = height, y = 0;
++  guint part = PICTURE;
++  GtkWidget *child;
++
++  for (child = gtk_widget_get_first_child (widget);
++       child && part < N_PARTS;
++       child = gtk_widget_get_next_sibling (child), part++) {
++    if (part == PICTURE)
++      continue;
++    gtk_widget_measure (child, GTK_ORIENTATION_VERTICAL, width, NULL, &heights[part], NULL, NULL);
++    room -= heights[part];
++  }
++
++  share_room (room, share);
++  heights[PICTURE] = share[PICTURE_SIZE];
++
++  part = PICTURE;
++  for (child = gtk_widget_get_first_child (widget);
++       child && part < N_PARTS;
++       child = gtk_widget_get_next_sibling (child), part++) {
++    GskTransform *transform;
++
++    y += share[part];
++    transform = gsk_transform_translate (NULL, &GRAPHENE_POINT_INIT (0, y));
++    if (part == PICTURE) {
++      /* The avatar keeps its own size and is drawn smaller: setting another
++       * size from here would ask for a new layout in the middle of this one */
++      int size = lengths[PICTURE_SIZE].roomy;
++      float scale = (float) heights[part] / size;
++
++      transform = gsk_transform_translate (transform,
++                                           &GRAPHENE_POINT_INIT ((width - heights[part]) / 2.0, 0));
++      transform = gsk_transform_scale (transform, scale, scale);
++      gtk_widget_allocate (child, size, size, -1, transform);
++    } else {
++      gtk_widget_allocate (child, width, heights[part], -1, transform);
++    }
++    y += heights[part];
++  }
++}
++
++
++static GtkSizeRequestMode
++cui_call_box_get_request_mode (GtkWidget *widget)
++{
++  return GTK_SIZE_REQUEST_HEIGHT_FOR_WIDTH;
++}
++
++
++static void
++cui_call_box_dispose (GObject *object)
++{
++  GtkWidget *child;
++
++  while ((child = gtk_widget_get_first_child (GTK_WIDGET (object))))
++    gtk_widget_unparent (child);
++
++  G_OBJECT_CLASS (cui_call_box_parent_class)->dispose (object);
++}
++
++
++static void
++cui_call_box_class_init (CuiCallBoxClass *klass)
++{
++  GObjectClass *object_class = G_OBJECT_CLASS (klass);
++  GtkWidgetClass *widget_class = GTK_WIDGET_CLASS (klass);
++
++  object_class->dispose = cui_call_box_dispose;
++
++  widget_class->get_request_mode = cui_call_box_get_request_mode;
++  widget_class->measure = cui_call_box_measure;
++  widget_class->size_allocate = cui_call_box_size_allocate;
++}
++
++
++static void
++cui_call_box_init (CuiCallBox *self)
++{
++}
+diff --git a/src/cui-call-display.c b/src/cui-call-display.c
+index e0b2c2c..f83035e 100644
+--- a/src/cui-call-display.c
++++ b/src/cui-call-display.c
+@@ -12,6 +12,7 @@
+ 
+ #include "cui-config.h"
+ 
++#include "cui-call-box-private.h"
+ #include "cui-call-display.h"
+ #include "cui-encryption-indicator-priv.h"
+ 
+@@ -24,10 +25,6 @@
+ 
+ #define IS_NULL_OR_EMPTY(x)  ((x) == NULL || (x)[0] == '\0')
+ 
+-#define ADW_AVATAR_SIZE_BIG 160
+-#define ADW_AVATAR_SIZE_DEFAULT 80
+-#define ADW_CSS_CLASS_DESTRUCTIVE_ACTION "destructive-action"
+-
+ /**
+  * CuiCallDisplay:
+  *
+@@ -148,6 +145,7 @@ typedef struct {
+   gboolean    busy;       /* a spinner in place of the lock */
+   gboolean    offered;    /* the other side offers: the button invites a tap */
+   gboolean    warning;    /* the line in the warning color */
++  const char *trust;      /* the line's class for a key checked or not, NULL for neither */
+   gboolean    compare;    /* the button "Compare Symbols" */
+   const char *note;       /* the line, NULL for none */
+ } CuiSecureLook;
+@@ -158,7 +156,7 @@ secure_look (CuiCallSecureState state,
+              gboolean           verified,
+              CuiCallCompare     compare)
+ {
+-  CuiSecureLook look = { TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, NULL };
++  CuiSecureLook look = { TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, NULL, FALSE, NULL };
+ 
+   switch (state) {
+   case CUI_CALL_SECURE_UNAVAILABLE:
+@@ -207,6 +205,7 @@ secure_look (CuiCallSecureState state,
+     default:
+       look.compare = !verified;
+       look.note = verified ? _("Key verified") : _("Key not verified");
++      look.trust = verified ? "key-verified" : "key-not-verified";
+       break;
+     }
+     break;
+@@ -339,6 +338,10 @@ update_secure (CuiCallDisplay *self)
+     gtk_widget_add_css_class (GTK_WIDGET (self->secure_note), "secure-warning");
+   else
+     gtk_widget_remove_css_class (GTK_WIDGET (self->secure_note), "secure-warning");
++  gtk_widget_remove_css_class (GTK_WIDGET (self->secure_note), "key-verified");
++  gtk_widget_remove_css_class (GTK_WIDGET (self->secure_note), "key-not-verified");
++  if (look.trust)
++    gtk_widget_add_css_class (GTK_WIDGET (self->secure_note), look.trust);
+   gtk_widget_set_visible (GTK_WIDGET (self->compare), look.compare && !ringing);
+ 
+   /* The key the person was asked about is no longer in question */
+@@ -645,25 +648,18 @@ on_call_state_changed (CuiCallDisplay *self,
+   switch (state)
+   {
+   case CUI_CALL_STATE_INCOMING:
+-    adw_avatar_set_size (self->avatar, ADW_AVATAR_SIZE_BIG);
+-
+-    gtk_widget_set_visible (GTK_WIDGET (self->controls), false);
++    /* Not there to see or to tap, but their room stays: nothing moves once the call is answered */
++    gtk_widget_set_child_visible (GTK_WIDGET (self->controls), FALSE);
+     gtk_widget_set_visible (GTK_WIDGET (self->answer), true);
+-    gtk_widget_remove_css_class(GTK_WIDGET (self->hang_up), ADW_CSS_CLASS_DESTRUCTIVE_ACTION);
+     break;
+ 
+   case CUI_CALL_STATE_ACTIVE:
+-    adw_avatar_set_size (self->avatar, ADW_AVATAR_SIZE_DEFAULT);
+-    G_GNUC_FALLTHROUGH;
+-
+   case CUI_CALL_STATE_CALLING:
+   case CUI_CALL_STATE_HELD:
+-    gtk_widget_add_css_class
+-      (GTK_WIDGET (self->hang_up), ADW_CSS_CLASS_DESTRUCTIVE_ACTION);
+     gtk_widget_set_visible (GTK_WIDGET (self->answer), false);
+-    gtk_widget_set_visible (GTK_WIDGET (self->controls), true);
++    gtk_widget_set_child_visible (GTK_WIDGET (self->controls), TRUE);
+ 
+-    gtk_widget_set_visible
++    gtk_widget_set_child_visible
+       (GTK_WIDGET (self->gsm_controls),
+       state != CUI_CALL_STATE_CALLING);
+ 
+@@ -793,15 +789,14 @@ reset_ui (CuiCallDisplay *self)
+   self->update_status_time = TRUE;
+   adw_avatar_set_custom_image (self->avatar, NULL);
+   adw_avatar_set_text (self->avatar, "");
+-  adw_avatar_set_size (self->avatar, ADW_AVATAR_SIZE_DEFAULT);
+   gtk_label_set_label (self->primary_contact_info, "");
+   gtk_label_set_label (self->secondary_contact_info, "");
+   gtk_label_set_label (self->status, "");
+   update_secure (self);
+   gtk_widget_set_visible (GTK_WIDGET (self->answer), true);
+   gtk_widget_set_visible (GTK_WIDGET (self->hang_up), true);
+-  gtk_widget_set_visible (GTK_WIDGET (self->controls), true);
+-  gtk_widget_set_visible (GTK_WIDGET (self->gsm_controls), true);
++  gtk_widget_set_child_visible (GTK_WIDGET (self->controls), TRUE);
++  gtk_widget_set_child_visible (GTK_WIDGET (self->gsm_controls), TRUE);
+   gtk_widget_set_sensitive (GTK_WIDGET (self->answer), TRUE);
+   gtk_widget_set_sensitive (GTK_WIDGET (self->hang_up), TRUE);
+ }
+@@ -1022,6 +1017,7 @@ cui_call_display_class_init (CuiCallDisplayClass *klass)
+ 
+   g_object_class_install_properties (object_class, PROP_LAST_PROP, props);
+ 
++  g_type_ensure (CUI_TYPE_CALL_BOX);
+   gtk_widget_class_set_template_from_resource (widget_class, "/org/gnome/CallUI/ui/cui-call-display.ui");
+   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, overlay);
+   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, answer);
+diff --git a/src/cui-call-display.ui b/src/cui-call-display.ui
+index 7dabbdc..932f0ea 100644
+--- a/src/cui-call-display.ui
++++ b/src/cui-call-display.ui
+@@ -9,97 +9,83 @@
+       <object class="GtkOverlay" id="overlay">
+         <property name="vexpand">True</property>
+         <property name="child">
+-          <object class="GtkBox">
++          <object class="CuiCallBox">
+             <property name="width-request">300</property>
+             <property name="sensitive" bind-source="dial_pad_revealer" bind-property="reveal-child" bind-flags="bidirectional|sync-create|invert-boolean"/>
+             <property name="halign">center</property>
+             <property name="vexpand">True</property>
+-            <property name="valign">center</property>
+-            <property name="orientation">vertical</property>
+-            <property name="spacing">24</property>
+             <child>
+-              <object class="GtkBox" id="call_info">
+-                <property name="hexpand">True</property>
++              <object class="AdwAvatar" id="avatar">
++                <property name="size">240</property>
++              </object>
++            </child>
++            <child>
++              <object class="GtkBox" id="contact_info">
+                 <property name="orientation">vertical</property>
+-                <property name="spacing">12</property>
++                <property name="spacing">6</property>
+                 <child>
+-                  <object class="GtkBox" id="contact_info">
+-                    <property name="orientation">vertical</property>
+-                    <property name="spacing">6</property>
+-                    <child>
+-                      <object class="GtkLabel" id="primary_contact_info">
+-                        <property name="ellipsize">middle</property>
+-                        <property name="label" translatable="False">Name Placeholder</property>
+-                        <style>
+-                          <class name="title-2"/>
+-                        </style>
+-                      </object>
+-                    </child>
+-                    <child>
+-                      <object class="GtkLabel" id="secondary_contact_info">
+-                        <property name="ellipsize">middle</property>
+-                        <property name="label" translatable="False">Number Placeholder</property>
+-                      </object>
+-                    </child>
++                  <object class="GtkLabel" id="primary_contact_info">
++                    <property name="ellipsize">middle</property>
++                    <property name="label" translatable="False">Name Placeholder</property>
++                    <style>
++                      <class name="title-2"/>
++                    </style>
+                   </object>
+                 </child>
+                 <child>
+-                  <object class="AdwAvatar" id="avatar">
+-                    <property name="size">80</property>
++                  <object class="GtkLabel" id="secondary_contact_info">
++                    <property name="ellipsize">middle</property>
++                    <property name="label" translatable="False">Number Placeholder</property>
+                   </object>
+                 </child>
++              </object>
++            </child>
++            <child>
++              <object class="GtkBox" id="call_status">
++                <property name="orientation">vertical</property>
++                <property name="spacing">10</property>
+                 <child>
+-                  <object class="GtkBox" id="call_status">
+-                    <property name="orientation">vertical</property>
+-                    <property name="spacing">8</property>
+-                    <child>
+-                      <object class="GtkLabel" id="status">
+-                        <property name="name">cui_call_display_status</property>
+-                        <property name="ellipsize">middle</property>
+-                        <style>
+-                          <class name="title-3"/>
+-                        </style>
+-                      </object>
+-                    </child>
+-                    <child>
+-                      <object class="CuiEncryptionIndicator" id="encryption_indicator">
+-                        <style>
+-                          <class name="dim-label"/>
+-                        </style>
+-                      </object>
+-                    </child>
+-                    <child>
+-                      <object class="GtkLabel" id="network">
+-                        <property name="visible">False</property>
+-                        <style>
+-                          <class name="dim-label"/>
+-                          <class name="caption"/>
+-                        </style>
+-                      </object>
+-                    </child>
+-                    <child>
+-                      <object class="GtkLabel" id="secure_note">
+-                        <property name="visible">False</property>
+-                        <property name="justify">center</property>
+-                        <property name="wrap">True</property>
+-                        <property name="wrap-mode">word-char</property>
+-                        <property name="max-width-chars">32</property>
+-                        <style>
+-                          <class name="caption"/>
+-                        </style>
+-                      </object>
+-                    </child>
+-                    <child>
+-                      <object class="GtkButton" id="compare">
+-                        <property name="visible">False</property>
+-                        <property name="halign">center</property>
+-                        <property name="label" translatable="True">Compare Symbols</property>
+-                        <signal name="clicked" handler="compare_clicked_cb" swapped="yes"/>
+-                        <style>
+-                          <class name="pill"/>
+-                        </style>
+-                      </object>
+-                    </child>
++                  <object class="GtkLabel" id="status">
++                    <property name="name">cui_call_display_status</property>
++                    <property name="ellipsize">middle</property>
++                    <style>
++                      <class name="title-3"/>
++                    </style>
++                  </object>
++                </child>
++                <child>
++                  <object class="CuiEncryptionIndicator" id="encryption_indicator"/>
++                </child>
++                <child>
++                  <object class="GtkLabel" id="network">
++                    <property name="visible">False</property>
++                    <style>
++                      <class name="dim-label"/>
++                      <class name="caption"/>
++                    </style>
++                  </object>
++                </child>
++                <child>
++                  <object class="GtkLabel" id="secure_note">
++                    <property name="visible">False</property>
++                    <property name="justify">center</property>
++                    <property name="wrap">True</property>
++                    <property name="wrap-mode">word-char</property>
++                    <property name="max-width-chars">32</property>
++                    <style>
++                      <class name="caption"/>
++                    </style>
++                  </object>
++                </child>
++                <child>
++                  <object class="GtkButton" id="compare">
++                    <property name="visible">False</property>
++                    <property name="halign">center</property>
++                    <property name="label" translatable="True">Compare Symbols</property>
++                    <signal name="clicked" handler="compare_clicked_cb" swapped="yes"/>
++                    <style>
++                      <class name="pill"/>
++                    </style>
+                   </object>
+                 </child>
+               </object>
+@@ -108,7 +94,7 @@
+               <object class="GtkBox" id="controls">
+                 <property name="name">cui_call_buttons</property>
+                 <property name="orientation">vertical</property>
+-                <property name="spacing">24</property>
++                <property name="spacing">32</property>
+                 <property name="valign">center</property>
+                 <child>
+                   <object class="GtkGrid" id="general_controls">
+diff --git a/src/cui-encryption-indicator.ui b/src/cui-encryption-indicator.ui
+index 75c4957..e247eeb 100644
+--- a/src/cui-encryption-indicator.ui
++++ b/src/cui-encryption-indicator.ui
+@@ -6,42 +6,28 @@
+       <object class="GtkStack" id="stack">
+         <child>
+           <object class="GtkBox" id="is_not_encrypted">
+-            <property name="spacing">6</property>
+             <property name="halign">center</property>
+             <property name="hexpand">True</property>
+-            <child>
+-              <object class="GtkImage">
+-                <property name="icon-name">changes-allow-symbolic</property>
+-                <property name="icon-size">normal</property>
+-                <style>
+-                  <class name="dim-label"/>
+-                </style>
+-              </object>
+-            </child>
+             <child>
+               <object class="GtkLabel">
+                 <property name="label" translatable="True">This call is not encrypted</property>
++                <style>
++                  <class name="not-encrypted"/>
++                </style>
+               </object>
+             </child>
+           </object>
+         </child>
+         <child>
+           <object class="GtkBox" id="is_encrypted">
+-            <property name="spacing">6</property>
+             <property name="halign">center</property>
+             <property name="hexpand">True</property>
+-            <child>
+-              <object class="GtkImage">
+-                <property name="icon-name">changes-prevent-symbolic</property>
+-                <property name="icon-size">normal</property>
+-                <style>
+-                  <class name="dim-label"/>
+-                </style>
+-              </object>
+-            </child>
+             <child>
+               <object class="GtkLabel">
+                 <property name="label" translatable="True">This call is encrypted</property>
++                <style>
++                  <class name="encrypted"/>
++                </style>
+               </object>
+             </child>
+           </object>
+diff --git a/src/cui-main.c b/src/cui-main.c
+index 3025858..72e6058 100644
+--- a/src/cui-main.c
++++ b/src/cui-main.c
+@@ -9,6 +9,7 @@
+ #include "cui-encryption-indicator-priv.h"
+ #include "cui-resources.h"
+ 
++#include <adwaita.h>
+ #include <libcallaudio.h>
+ #include <gio/gio.h>
+ #include <glib/gi18n-lib.h>
+@@ -37,10 +38,28 @@ cui_init_types (void)
+   g_type_ensure (CUI_TYPE_ENCRYPTION_INDICATOR);
+ }
+ 
++/* libadwaita tells only its own stylesheets whether the app is dark */
++static void
++on_dark_changed (GtkCssProvider  *css_provider,
++                 GParamSpec      *pspec,
++                 AdwStyleManager *style_manager)
++{
++  g_object_set (css_provider,
++                "prefers-color-scheme", adw_style_manager_get_dark (style_manager) ?
++                GTK_INTERFACE_COLOR_SCHEME_DARK : GTK_INTERFACE_COLOR_SCHEME_LIGHT,
++                NULL);
++}
++
++
+ static void
+ cui_init_css (void)
+ {
+   GtkCssProvider *css_provider = gtk_css_provider_new ();
++  AdwStyleManager *style_manager = adw_style_manager_get_default ();
++
++  g_signal_connect_object (style_manager, "notify::dark",
++                           G_CALLBACK (on_dark_changed), css_provider, G_CONNECT_SWAPPED);
++  on_dark_changed (css_provider, NULL, style_manager);
+ 
+   gtk_css_provider_load_from_resource (css_provider, "/org/gnome/CallUI/style.css");
+   gtk_style_context_add_provider_for_display (gdk_display_get_default (),
+diff --git a/src/meson.build b/src/meson.build
+index a2daa24..41141f4 100644
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -20,6 +20,8 @@ call_ui_deps = [
+ ]
+ 
+ call_ui_private_sources = files(
++  'cui-call-box.c',
++  'cui-call-box-private.h',
+   'cui-encryption-indicator.c',
+   'cui-encryption-indicator-priv.h',
+   'cui-keypad-button.c',
+diff --git a/src/style.css b/src/style.css
+index 36be8c4..561143a 100644
+--- a/src/style.css
++++ b/src/style.css
+@@ -54,3 +54,20 @@ cui-call-display .secure-warning {
+ .secure-symbol {
+   font-size: 32px;
+ }
++
++/* Whether a call is encrypted: seen without reading */
++cui-call-display .encrypted,
++cui-call-display .key-verified { color: #1b7f4b; }
++
++cui-call-display .not-encrypted { color: #c01c28; }
++
++cui-call-display .key-not-verified { color: #a34800; }
++
++@media (prefers-color-scheme: dark) {
++  cui-call-display .encrypted,
++  cui-call-display .key-verified { color: #57e389; }
++
++  cui-call-display .not-encrypted { color: #ff5c50; }
++
++  cui-call-display .key-not-verified { color: #ff9a3c; }
++}
+-- 
+2.56.1
+

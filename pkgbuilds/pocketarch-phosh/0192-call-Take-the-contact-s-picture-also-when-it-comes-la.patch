@@ -1,0 +1,109 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 18:20:49 +0100
+Subject: [PATCH] call: Take the contact's picture also when it comes later
+
+Calls looks the number up while the phone rings already, so the path of the
+contact's picture often follows after the call was announced. It was read
+once, when the call came in: the lock screen and the call's notification
+then kept the initials.
+
+The call takes the whole page below the back button instead of the middle
+of it, so hanging up sits at the bottom edge as in Calls.
+
+In the high contrast theme the line on a call's encryption gets darker
+colors, for its white background.
+---
+ src/call.c                          | 27 +++++++++++++++++++--------
+ src/stylesheet/adwaita-hc-light.css |  9 +++++++++
+ src/ui/lockscreen.ui                |  2 +-
+ 3 files changed, 29 insertions(+), 9 deletions(-)
+
+diff --git a/src/call.c b/src/call.c
+index e87441a7..7ec4ab4b 100644
+--- a/src/call.c
++++ b/src/call.c
+@@ -195,6 +195,23 @@ on_state_changed (PhoshCall *self)
+ }
+ 
+ 
++/* The contact, and with it the image, may be found only after the call came in */
++static void
++on_image_path_changed (PhoshCall *self)
++{
++  const char *path = phosh_dbus_calls_call_get_image_path (self->proxy);
++
++  g_clear_object (&self->avatar_icon);
++  if (!gm_str_is_null_or_empty (path)) {
++    g_autoptr (GFile) file = g_file_new_for_path (path);
++
++    self->avatar_icon = G_LOADABLE_ICON (g_file_icon_new (file));
++  }
++
++  g_object_notify_by_pspec (G_OBJECT (self), props[PROP_AVATAR_ICON]);
++}
++
++
+ static void
+ phosh_call_set_dbus_proxy (PhoshCall *self, PhoshDBusCallsCall *proxy)
+ {
+@@ -206,6 +223,7 @@ phosh_call_set_dbus_proxy (PhoshCall *self, PhoshDBusCallsCall *proxy)
+                     "swapped-signal::notify::id", G_CALLBACK (on_prop_changed), self,
+                     "swapped-signal::notify::display-name", G_CALLBACK (on_prop_changed), self,
+                     "swapped-signal::notify::can-dtmf", G_CALLBACK (on_prop_changed), self,
++                    "swapped-signal::notify::image-path", G_CALLBACK (on_image_path_changed), self,
+                     NULL);
+ 
+   g_object_notify_by_pspec (G_OBJECT (self), props[PROP_DBUS_PROXY]);
+@@ -277,17 +295,10 @@ static void
+ phosh_call_constructed (GObject *object)
+ {
+   PhoshCall *self = PHOSH_CALL (object);
+-  g_autoptr (GFile) file = NULL;
+-  const char *path = NULL;
+ 
+   G_OBJECT_CLASS (phosh_call_parent_class)->constructed (object);
+ 
+-  path = phosh_dbus_calls_call_get_image_path (self->proxy);
+-  if (!gm_str_is_null_or_empty (path)) {
+-    file = g_file_new_for_path (path);
+-    if (file)
+-      self->avatar_icon = G_LOADABLE_ICON (g_file_icon_new (file));
+-  }
++  on_image_path_changed (self);
+ 
+   /* Sync active property */
+   on_state_changed (self);
+diff --git a/src/stylesheet/adwaita-hc-light.css b/src/stylesheet/adwaita-hc-light.css
+index 937c163d..b894ecf5 100644
+--- a/src/stylesheet/adwaita-hc-light.css
++++ b/src/stylesheet/adwaita-hc-light.css
+@@ -75,3 +75,12 @@ phosh-keypad image {
+ .phosh-search-bar {
+   background-color: @phosh_button_bg_color;
+ }
++
++/* Whether a call is encrypted, dark enough for a white background */
++phosh-lockscreen cui-call-display label.encrypted {
++  color: #1b7f4b;
++}
++
++phosh-lockscreen cui-call-display label.not-encrypted {
++  color: #c01c28;
++}
+diff --git a/src/ui/lockscreen.ui b/src/ui/lockscreen.ui
+index 5e096a56..6aa81131 100644
+--- a/src/ui/lockscreen.ui
++++ b/src/ui/lockscreen.ui
+@@ -251,7 +251,7 @@
+                     </child>
+                   </object>
+                 </child>
+-                <child type="center">
++                <child>
+                   <object class="CuiCallDisplay" id="call_display">
+                     <property name="visible">1</property>
+                   </object>
+-- 
+2.56.1
+

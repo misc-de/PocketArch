@@ -1,0 +1,158 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 18:20:49 +0100
+Subject: [PATCH] dbus-manager: Hand the contact's picture to the lock screen
+ again
+
+Since the port to GTK 4 a contact's avatar is a texture. The D-Bus
+interface still took it for a GLoadableIcon to get at its file, which
+failed with a critical, so ImagePath stayed empty and Phosh showed the
+initials only.
+
+The path now comes from where the texture was loaded from, the avatar of
+the matched contact.
+---
+ src/calls-best-match.c   | 24 ++++++++++++++++++++++++
+ src/calls-best-match.h   |  1 +
+ src/calls-dbus-manager.c | 30 ++++++++++++------------------
+ src/calls-ui-call-data.c | 15 +++++++++++++++
+ src/calls-ui-call-data.h |  1 +
+ 5 files changed, 53 insertions(+), 18 deletions(-)
+
+diff --git a/src/calls-best-match.c b/src/calls-best-match.c
+index a8a02b3..704a0c1 100644
+--- a/src/calls-best-match.c
++++ b/src/calls-best-match.c
+@@ -480,6 +480,30 @@ calls_best_match_get_avatar (CallsBestMatch *self)
+   return output;
+ }
+ 
++/**
++ * calls_best_match_dup_avatar_path:
++ * @self: A #CallsBestMatch
++ *
++ * Returns: (nullable) (transfer full): The file with the avatar of a matched contact, or %NULL
++ * when there's no match or no avatar in a file.
++ */
++char *
++calls_best_match_dup_avatar_path (CallsBestMatch *self)
++{
++  GLoadableIcon *icon;
++
++  g_return_val_if_fail (CALLS_IS_BEST_MATCH (self), NULL);
++
++  if (!self->matched_individual)
++    return NULL;
++
++  icon = folks_avatar_details_get_avatar (FOLKS_AVATAR_DETAILS (self->matched_individual));
++  if (!G_IS_FILE_ICON (icon))
++    return NULL;
++
++  return g_file_get_path (g_file_icon_get_file (G_FILE_ICON (icon)));
++}
++
+ /**
+  * calls_best_match_get_primary_info:
+  * @self: A #CallsBestMatch
+diff --git a/src/calls-best-match.h b/src/calls-best-match.h
+index 8a9aec2..ab54c2a 100644
+--- a/src/calls-best-match.h
++++ b/src/calls-best-match.h
+@@ -42,6 +42,7 @@ void            calls_best_match_set_phone_number   (CallsBestMatch *self,
+                                                      const char     *phone_number);
+ const char     *calls_best_match_get_name           (CallsBestMatch *self);
+ GdkTexture     *calls_best_match_get_avatar         (CallsBestMatch *self);
++char           *calls_best_match_dup_avatar_path    (CallsBestMatch *self);
+ const char     *calls_best_match_get_primary_info   (CallsBestMatch *self);
+ const char     *calls_best_match_get_secondary_info (CallsBestMatch *self);
+ 
+diff --git a/src/calls-dbus-manager.c b/src/calls-dbus-manager.c
+index 4f87037..24495f7 100644
+--- a/src/calls-dbus-manager.c
++++ b/src/calls-dbus-manager.c
+@@ -104,27 +104,21 @@ on_handle_call_hangup (CallsDBusCallsCall    *skeleton,
+   return TRUE;
+ }
+ 
++/* The avatar itself is a texture, which has no path: the call knows the file it came from */
+ static gboolean
+-  (avatar_loadable_icon_transform_to_image_path) (GBinding *binding,
+-                                                  const GValue *from_value,
+-                                                  GValue *to_value,
+-                                                  gpointer user_data)
++avatar_transform_to_image_path (GBinding     *binding,
++                                const GValue *from_value,
++                                GValue       *to_value,
++                                gpointer      user_data)
+ {
+-  GLoadableIcon *icon = G_LOADABLE_ICON (g_value_get_object (from_value));
+-
+-  if (icon == NULL) {
+-    g_value_set_string (to_value, NULL);
+-    return TRUE;
+-  }
+-
+-  if (G_IS_FILE_ICON (icon)) {
+-    GFile *file = g_file_icon_get_file (G_FILE_ICON (icon));
++  g_autoptr (GObject) call = g_binding_dup_source (binding);
++  g_autofree char *path = NULL;
+ 
+-    g_value_take_string (to_value, g_file_get_path (file));
+-    return TRUE;
+-  }
++  if (call)
++    path = calls_ui_call_data_dup_avatar_path (CALLS_UI_CALL_DATA (call));
+ 
+-  return FALSE;
++  g_value_set_string (to_value, path ?: "");
++  return TRUE;
+ }
+ 
+ 
+@@ -269,7 +263,7 @@ call_added_cb (CallsDBusManager *self, CuiCall *call)
+   g_object_bind_property_full (call, "avatar-icon",
+                                iface, "image-path",
+                                G_BINDING_SYNC_CREATE,
+-                               avatar_loadable_icon_transform_to_image_path,
++                               avatar_transform_to_image_path,
+                                NULL, NULL, NULL);
+ 
+   g_signal_connect (call,
+diff --git a/src/calls-ui-call-data.c b/src/calls-ui-call-data.c
+index 4c5d351..166f75d 100644
+--- a/src/calls-ui-call-data.c
++++ b/src/calls-ui-call-data.c
+@@ -916,3 +916,18 @@ calls_call_type_to_cui_call_type(CallsCallType type)
+     return CUI_CALL_STATE_UNKNOWN;
+   }
+ }
++
++
++/**
++ * calls_ui_call_data_dup_avatar_path:
++ * @self: a #CallsUiCallData
++ *
++ * Returns: (nullable) (transfer full): The file with the avatar of the other party
++ */
++char *
++calls_ui_call_data_dup_avatar_path (CallsUiCallData *self)
++{
++  g_return_val_if_fail (CALLS_IS_UI_CALL_DATA (self), NULL);
++
++  return calls_best_match_dup_avatar_path (self->best_match);
++}
+diff --git a/src/calls-ui-call-data.h b/src/calls-ui-call-data.h
+index 3693bb0..cdbf7b5 100644
+--- a/src/calls-ui-call-data.h
++++ b/src/calls-ui-call-data.h
+@@ -43,6 +43,7 @@ gboolean      calls_ui_call_data_get_ui_active     (CallsUiCallData *self);
+ CallsCallType calls_ui_call_data_get_call_type     (CallsUiCallData *self);
+ const char   *calls_ui_call_data_get_origin_id     (CallsUiCallData *self);
+ char         *calls_ui_call_data_dup_origin_name   (CallsUiCallData *self);
++char         *calls_ui_call_data_dup_avatar_path   (CallsUiCallData *self);
+ 
+ CuiCallState  calls_call_state_to_cui_call_state   (CallsCallState state);
+ CuiCallType   calls_call_type_to_cui_call_type     (CallsCallType type);
+-- 
+2.56.1
+
