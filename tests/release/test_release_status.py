@@ -53,6 +53,16 @@ def test_newest_release_ignores_prereleases_and_dated_snapshots(st):
     assert st.newest_release(refs(heads={"main": C1})) == (None, None)
 
 
+def test_releases_that_are_dates(st, monkeypatch):
+    """yt-dlp is built from a release archive and its versions are dates, elsewhere snapshots."""
+    r = refs(tags={"2026.10.26": C1, "2026.12.12": C2}, heads={"master": C3}, head=C3)
+    assert st.newest_release(r) == (None, None)
+    src = ["yt-dlp.tar.gz::https://github.com/yt-dlp/yt-dlp/releases/download/2026.10.26/yt-dlp.tar.gz"]
+    assert upstream(st, monkeypatch, "yt-dlp", src, r, pkgver="2026.10.26") == (
+        "yt-dlp: release 2026.12.12 (we have 2026.10.26)")
+    assert upstream(st, monkeypatch, "yt-dlp", src, r, pkgver="2026.12.12") is None
+
+
 def test_our_version_from_a_pinned_release_tag(st):
     info = {"pkgver": "1.2.0.r5"}
     r = refs(tags={"v1.2.0": C1})
@@ -320,7 +330,7 @@ def test_a_stand_in_speaks_only_when_alarm_has_moved_past_it(st):
     newer = {name: "2.44+r101+g0123456789ab-1" for name in older}
     line, = st.check_alarm("glibc", info, newer)  # one line for both packages
     assert line.startswith("glibc: ALARM has 2.44+r101+g0123456789ab-1, our stand-in is at 2.43+r116")
-    assert "same security fixes" in line
+    assert "same fixes" in line
 
 
 def test_the_approval_of_a_stand_in_does_not_wait_for_the_mirror(st, monkeypatch, tmp_path):

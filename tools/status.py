@@ -39,6 +39,8 @@ UPSTREAM = {
     # The UT kernel: the Halium branch, not the default branch of kernel-android-common
     "plinius-kmod": ("https://gitlab.com/ubports/porting/community-ports/android12/generic/"
                      "kernel-android-common.git", "android14-6.1-halium"),
+    # Built from the source archive of the release
+    "yt-dlp": ("https://github.com/yt-dlp/yt-dlp.git", None),
 }
 
 # Own programs built on an upstream tree: compare upstream against the version of this package
@@ -50,6 +52,9 @@ FOLLOW_BRANCH = {"android-headers": "halium-14.0", "glibc": "release/2.43/master
 # Tags that say nothing about our state: ofono2mm's 1.0.4.1 is from 2024, on a side branch, and
 # sorts above the snapshot version of the current default branch
 NO_RELEASES = {"ofono2mm"}
+
+# Projects whose releases are dates (2026.12.12): newest_release takes such tags for snapshots
+DATED_RELEASES = {"yt-dlp"}
 
 # Projects that tag every build instead of releases (llama.cpp: b13710, several a day): the
 # newest build is the highest number behind the prefix. newest_release takes numbers of four
@@ -66,10 +71,10 @@ NOT_FORKS = {"pocketarch-powerhint": {"power-profiles-daemon"}}
 # glibc stands in for ALARM's 2.43
 RELEASE_SERIES = {"pocketarch-gtk3": "3.24", "pocketarch-gtk4": "4.24", "glibc": "2.43"}
 
-# Packages that take ALARM's place under its own name until ALARM has the same security fixes
+# Packages that take ALARM's place under its own name until ALARM has the same fixes
 # (doc/packaging.md, "Stand-ins"). Our repo comes first in pacman.conf, so they win while they are
 # there, and nobody would notice that ALARM has moved past them.
-STAND_INS = {"glibc"}
+STAND_INS = {"glibc", "yt-dlp"}
 
 # Tags that are releases: digits separated by dots or underscores, optionally behind a
 # prefix like "v", "release-" or "hostap_". Pre-releases (alpha, beta, rc, dev) are ignored.
@@ -137,9 +142,9 @@ def vercmp(a, b):
     return int(subprocess.run(["vercmp", a, b], capture_output=True, text=True).stdout)
 
 
-def newest_release(refs, series=None):
+def newest_release(refs, series=None, dated=False):
     """(tag, version) of the highest release tag, or (None, None); only of one release series
-    (version prefix like 3.24) if given."""
+    (version prefix like 3.24) if given. dated: the project's releases are dates."""
     best = (None, None)
     for ref in refs:
         if not ref.startswith("refs/tags/"):
@@ -150,7 +155,7 @@ def newest_release(refs, series=None):
             continue
         version = m.group(1).replace("_", ".")
         # Dated snapshot tags (next-20230125.1517) are not releases
-        if len(version.split(".")[0]) >= 4:
+        if not dated and len(version.split(".")[0]) >= 4:
             continue
         if series is not None and version != series and not version.startswith(series + "."):
             continue
@@ -336,7 +341,7 @@ def check_main_source(pkg, info, infos):
         return check_builds(pkg, info, pin, refs)
     notes = []
     tag, version = (None, None) if pkg in NO_RELEASES else \
-        newest_release(refs, RELEASE_SERIES.get(pkg))
+        newest_release(refs, RELEASE_SERIES.get(pkg), pkg in DATED_RELEASES)
     ours = our_version(info, pin, refs)
     # Dated snapshots (1.4.0.20260508) count as past the release they start with
     if version and vercmp(version, ours) > 0:
@@ -369,7 +374,7 @@ def check_alarm(pkg, info, mirror):
         theirs = mirror.get(pkg)
         if theirs and vercmp(theirs.rsplit("-", 1)[0], info["pkgver"]) > 0:
             lines.append(f"{pkg}: ALARM has {theirs}, our stand-in is at {info['pkgver']}: drop it "
-                         "once ALARM's has the same security fixes")
+                         "once ALARM's has the same fixes")
         return lines
     for name in info["pkgname"]:
         if name in mirror and not name.endswith("-debug"):

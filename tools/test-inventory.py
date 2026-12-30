@@ -50,7 +50,7 @@ CATEGORIES = [
         "pocketarch-assist",
         "pocketarch-apps", "pocketarch-nfc-lab", "pocketarch-benchmark", "pocketarch-gnome-usage", "pocketarch-gnome-online-accounts",
         "pocketarch-gnome-bluetooth", "pocketarch-xdg-desktop-portal-wlr", "pocketarch-xdg-desktop-portal", "mobile-config-firefox",
-        "muga", "emilia", "schwupp"]),
+        "muga", "emilia", "schwupp", "yt-dlp"]),
 ]
 CODE = {".c": "C", ".cc": "C", ".cpp": "C", ".h": "C", ".py": "Python", ".sh": "Shell",
         ".lua": "Lua", ".js": "JS", ".install": "Shell", ".hook": "Shell"}
