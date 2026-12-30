@@ -904,6 +904,16 @@ def test_usb_update_reaches_the_running_networkd(tmp_path, fake_bin, running, ac
     assert "\ninstall=pocketarch-usb.install\n" in (PKG / "pocketarch-usb/PKGBUILD").read_text()
 
 
+def test_glibc_as_alarms(tmp_path, fake_bin):
+    # Another libc: the locales of locale.gen, the linker's cache and the converters anew
+    script = scriptlet("glibc", tmp_path, {})
+    for tool in ("locale-gen", "ldconfig", "iconvconfig"):
+        fake_bin.stub(tool)
+    call(script, "post_upgrade", fake_bin)
+    assert [fake_bin.calls(tool) for tool in ("locale-gen", "ldconfig", "iconvconfig")] == [
+        [[]], [["-r", "."]], [[]]]
+
+
 def test_every_install_script_is_tested():
     tested = {"cups-plinius", "plinius-device", "pocketarch-base", "hybris-tls-relocate", "mmsd4ofono",
               "pocketarch-apparmor", "pocketarch-crypt", "pocketarch-desktop", "pocketarch-dnsfilter",
@@ -911,7 +921,7 @@ def test_every_install_script_is_tested():
               "pocketarch-ssh", "pocketarch-swap", "mt6878-vdec", "pocketarch-widevine",
               "pocketarch-account", "pocketarch-games", "pocketarch-dos-installer", "mt6878-epo", "sm8635-xtra",
               "pocketarch-pipewire-pulse", "pocketarch-benchmark", "pocketarch-remote",
-              "pocketarch-usb",
+              "pocketarch-usb", "glibc",
               # tests/system/test_system_forward.py
               "pocketarch-forward",
               # tests/daemons-security/test_dsec_appaccess.py

@@ -11,6 +11,9 @@ conflicts=("package>version"). pacman rejects newer versions on -Syu, and with t
 update. pocketarch-software offers none of the held updates and says nothing about them; the
 daily project watch (tools/project-watch.py) names what waits.
 
+A coupled package that this repo has itself, under ALARM's name (a stand-in, doc/packaging.md), is
+approved at our version: that is the one the phone gets.
+
 Only what was built together is approved: for every linked library, the version on the mirrors
 must be the one our package was built against (.BUILDINFO; tools/build.sh builds with
 pacman -Syu against the current state). If the mirror has moved on since, or a package is
@@ -306,7 +309,8 @@ def main():
         if pkg not in have:
             print(f"skipped, not in {ARCH}: {pkg}", file=sys.stderr)
             continue
-        lines.append(f"\t{limit(pkg, have[pkg])}  # {coupled[pkg]}")
+        version = version_of(ours[pkg][0], pkg) if pkg in ours else have[pkg]
+        lines.append(f"\t{limit(pkg, version)}  # {coupled[pkg]}")
         for name, version in linked_by.get(pkg, []):
             if version != have[pkg]:
                 stale.setdefault(name, []).append(f"{pkg} {version or '?'} → {have[pkg]}")

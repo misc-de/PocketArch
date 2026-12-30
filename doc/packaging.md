@@ -20,10 +20,17 @@ upstream sources itself, pinned to a commit or a tagged release.
 
 - **Names.** The prefix says which phones can use a package (`pocketarch-`, the chip, the phone;
   [devices/README.md](../devices/README.md#names-of-packages)). A patched upstream package never
-  takes the upstream name: `pocketarch-phosh` has `provides=("phosh=$pkgver")` and
+  takes the upstream name (but see stand-ins): `pocketarch-phosh` has `provides=("phosh=$pkgver")` and
   `conflicts=(phosh)`, so an ALARM update can never overwrite it. Where the upstream package is
   installed on every phone, the fork also has `replaces=` (`pocketarch-gnome-keyring`,
   `pocketarch-pipewire-pulse`, …): without it `pacman -Syu --noconfirm` stops at the conflict.
+- **Stand-ins.** The one exception to the rule on names: a package that takes ALARM's place only
+  until ALARM has the same security fixes keeps ALARM's name (`glibc`). It is ALARM's build from a
+  newer commit of the same release branch, with nothing of our own. `[pocketarch]` stands first in
+  `pacman.conf`, so pacman takes ours, as an ordinary upgrade; a package of another name would
+  have it remove the old libc before the new one is there. `pocketarch-freigabe` approves it at our
+  version. `tools/status.py` (`STAND_INS`) reports when ALARM has a newer one: once that has
+  the fixes, the stand-in is dropped and phones go on with ALARM's.
 - **No files of Arch packages.** Device configuration comes as drop-ins (udev rules, unit
   drop-ins, `*.conf.d/`, GSettings overrides) and lives in `pocketarch-base` (every phone), in
   `mt6878-device` (every phone with this chip) or in the phone's device package such as

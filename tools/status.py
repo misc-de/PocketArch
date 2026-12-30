@@ -11,7 +11,7 @@ Three questions, one report:
   2. ALARM: is a package we fork (provides=, e.g. pocketarch-gnome-control-center → gnome-control-center)
      newer on the mirrors than our pkgver? Not asked of an interface a program of our own serves
      (pocketarch-powerhint: power-profiles-daemon). Has ALARM started shipping a package under
-     our name?
+     our name? A stand-in (STAND_INS) has that name on purpose: ALARM's newer version ends it.
   3. Approval: which coupled packages are newer on the mirrors than pocketarch-freigabe allows?
      Devices hold back every -Syu until they are approved; this is the trigger for tools/candidate.sh.
 
@@ -45,7 +45,7 @@ UPSTREAM = {
 SAME_UPSTREAM = {"pocketarch-progress": "buffybox"}
 
 # Commit pins on a branch that is neither the default branch nor named after a release
-FOLLOW_BRANCH = {"android-headers": "halium-14.0"}
+FOLLOW_BRANCH = {"android-headers": "halium-14.0", "glibc": "release/2.43/master"}
 
 # Tags that say nothing about our state: ofono2mm's 1.0.4.1 is from 2024, on a side branch, and
 # sorts above the snapshot version of the current default branch
@@ -62,8 +62,14 @@ NOT_FORKS = {"pocketarch-powerhint": {"power-profiles-daemon"}}
 
 # Packages that follow one release series of a project whose repository also holds the next one:
 # pocketarch-gtk3 builds GTK 3.24, the tags of GTK 4 (and its 3.9x previews) are no update for it;
-# pocketarch-gtk4 follows Arch's GTK 4.24, whose odd 4.25 is the next series in development
-RELEASE_SERIES = {"pocketarch-gtk3": "3.24", "pocketarch-gtk4": "4.24"}
+# pocketarch-gtk4 follows Arch's GTK 4.24, whose odd 4.25 is the next series in development;
+# glibc stands in for ALARM's 2.43
+RELEASE_SERIES = {"pocketarch-gtk3": "3.24", "pocketarch-gtk4": "4.24", "glibc": "2.43"}
+
+# Packages that take ALARM's place under its own name until ALARM has the same security fixes
+# (doc/packaging.md, "Stand-ins"). Our repo comes first in pacman.conf, so they win while they are
+# there, and nobody would notice that ALARM has moved past them.
+STAND_INS = {"glibc"}
 
 # Tags that are releases: digits separated by dots or underscores, optionally behind a
 # prefix like "v", "release-" or "hostap_". Pre-releases (alpha, beta, rc, dev) are ignored.
@@ -359,6 +365,12 @@ def check_main_source(pkg, info, infos):
 def check_alarm(pkg, info, mirror):
     """Report lines for forks behind ALARM and for packages ALARM now ships under our name."""
     lines = []
+    if pkg in STAND_INS:
+        theirs = mirror.get(pkg)
+        if theirs and vercmp(theirs.rsplit("-", 1)[0], info["pkgver"]) > 0:
+            lines.append(f"{pkg}: ALARM has {theirs}, our stand-in is at {info['pkgver']}: drop it "
+                         "once ALARM's has the same security fixes")
+        return lines
     for name in info["pkgname"]:
         if name in mirror and not name.endswith("-debug"):
             lines.append(f"{name}: ALARM now ships {name} {mirror[name]} itself (we have "
@@ -374,13 +386,21 @@ def check_alarm(pkg, info, mirror):
     return lines
 
 
+def served_stand_ins():
+    """The stand-ins in the local repo: the approval names our version of them, not the mirror's."""
+    if not os.path.exists(f"{freigabe.REPO}/plinius-local.db"):
+        return set()
+    return STAND_INS & set(freigabe.our_packages())
+
+
 def check_waiting(mirror):
     """Coupled packages newer on the mirrors than the approval allows: 'name approved → mirror'."""
+    ours = served_stand_ins()
     text = open(freigabe.PKGBUILD).read()
     block = re.search(rf"^conflicts_{freigabe.ARCH}=\((.*?)^\)", text, re.S | re.M)
     lines = []
     for name, limit in re.findall(r'"([^">]+)>([^"]+)"', block.group(1) if block else ""):
-        if name in mirror and vercmp(mirror[name], limit) > 0:
+        if name in mirror and name not in ours and vercmp(mirror[name], limit) > 0:
             lines.append(f"{name}: approved {limit}, mirror {mirror[name]}")
     return lines
 

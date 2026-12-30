@@ -16,6 +16,8 @@ and approved on [packaging.md](packaging.md).
 - A patched upstream package follows the version in ALARM and is rebased on each new upstream
   release; an old version is never pinned. It carries its own name and `provides=` the upstream one
   ([packaging.md](packaging.md#rules-for-our-packages)).
+- Where ALARM is late with security fixes of a base package, the same build from a newer commit of
+  its release branch stands in for it under ALARM's name until ALARM has them (`glibc`).
 - Projects ALARM does not have are built from their newest release, or from a pinned commit of
   their main branch where there is no recent release (`libhybris`, `gl4es`).
 - Other Halium distributions (Ubuntu Touch, FuriLabs, Droidian, Sailfish OS) are sources of code

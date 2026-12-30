@@ -200,6 +200,19 @@ def test_check_passes_when_the_approval_matches(world, monkeypatch):
     assert world.run(monkeypatch, "--check") is None
 
 
+def test_a_package_of_ours_under_alarms_name_is_approved_at_our_version(world, monkeypatch):
+    """glibc stands in for ALARM's: the mirror's version as the limit would refuse our own, and
+    what was built against either of the two needs no rebuild."""
+    standard_packages(world)
+    world.package("glibc", "2.42+r5+gabc-1", files={"usr/lib/libc.so.6": elf()})
+    world.approval([])
+    world.run(monkeypatch)
+    text = world.pkgbuild.read_text()
+    assert '\t"glibc>2.42+r5+gabc-1"  # core list\n' in text
+    assert '"glibc>2.42-1"' not in text
+    assert world.run(monkeypatch, "--check") is None
+
+
 def test_check_compares_limits_not_comments(world, monkeypatch):
     standard_packages(world)
     world.approval([l.split("#")[0].rstrip() + "  # old comment" for l in reversed(GOOD)])

@@ -25,7 +25,7 @@ CATEGORIES = [
         "pocketarch-pinguard", "pocketarch-pattern", "pocketarch-face", "biomd", "pocketarch-security",
         "pocketarch-dnsfilter", "pocketarch-apparmor", "pocketarch-ssh", "pocketarch-usb",
         "pocketarch-login-keyring", "pocketarch-netlog", "pocketarch-widevine", "pocketarch-udfps",
-        "pocketarch-wayvnc", "pocketarch-fido-nfc"]),
+        "pocketarch-wayvnc", "pocketarch-fido-nfc", "glibc"]),
     ("release", "Updates and releases (what reaches the phone)", [
         "tools", "pocketarch-software", "pocketarch-freigabe", "pocketarch-keyring", "pocketarch-health"]),
     ("telephony", "Telephony, modem, emergency calls", [

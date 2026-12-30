@@ -1,7 +1,7 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=pocketarch-freigabe
-pkgver=20261229.0827
+pkgver=20261230.1403
 pkgrel=2
 pkgdesc="Approved versions of the packages the Plinius adaptations depend on"
 arch=(aarch64 x86_64)
@@ -44,11 +44,12 @@ conflicts_aarch64=(
 	"fuse3>3.18.3-1"  # linked by pocketarch-xdg-desktop-portal
 	"gcr>3.41.2-2"  # linked by pocketarch-gnome-keyring
 	"gcr-4>4.4.1-1"  # linked by pocketarch-gnome-control-center
+	"gd>2.3.3-9"  # linked by glibc
 	"gdk-pixbuf2>2.44.8-1"  # linked by emilia
 	"geoclue>2.8.2-2"  # linked by pocketarch-gnome-clocks
 	"geocode-glib>3.26.4-6"  # linked by pocketarch-gnome-clocks
 	"glib2>2.90.3-1"  # linked by audio-hal-bridge
-	"glibc>2.43+r22+g8362e8ce10b2-2"  # linked by audio-hal-bridge
+	"glibc>2.43+r116+gcce5ca1f33c9-1"  # core list
 	"glibmm>2.66.10-1"  # linked by pocketarch-waybar
 	"glycin>2.2.6-2"  # linked by pocketarch-gnome-contacts
 	"glycin-gtk4>2.2.6-2"  # linked by pocketarch-gnome-contacts

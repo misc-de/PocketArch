@@ -5,7 +5,8 @@ Usage: tools/check-conflicts.py DB-DIR PACKAGE.pkg.tar.* [...]
 DB-DIR contains core/extra/alarm.files.tar.gz from an ALARM mirror (x86_64: core/extra).
 Files of packages listed in conflict= of our package are replaced on purpose and not reported, nor
 those of packages that conflict with ours themselves (their %CONFLICTS% names our package or what
-it provides): pacman never installs both.
+it provides): pacman never installs both. The same goes for ALARM's package of the same name
+(a stand-in: ours is installed in its place).
 Exit status 1 if any conflict is found.
 """
 import os
@@ -65,7 +66,7 @@ def main():
     found = 0
     for pkgfile in sys.argv[2:]:
         with tarfile.open(pkgfile) as t:
-            replaced = declared_conflicts(t)
+            replaced = declared_conflicts(t) | pkginfo(t, "pkgname")
             ours = pkginfo(t, "pkgname") | pkginfo(t, "provides")
             for name in t.getnames():
                 if name.startswith(".") or name.endswith("/"):

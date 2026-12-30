@@ -311,12 +311,39 @@ def test_alarm_fork_behind_and_ours_shipped_by_alarm(st):
         "pocketarch-gnome-control-center: ALARM now ships pocketarch-gnome-control-center 1-1 itself")
 
 
+def test_a_stand_in_speaks_only_when_alarm_has_moved_past_it(st):
+    """glibc carries ALARM's name on purpose: no word about that, but one when ALARM is newer."""
+    info = {"pkgver": "2.43+r116+gcce5ca1f33c9", "pkgname": ["glibc", "glibc-locales"], "provides": []}
+    older = {"glibc": "2.43+r37+gfdf10644d6ee-1", "glibc-locales": "2.43+r37+gfdf10644d6ee-1"}
+    assert st.check_alarm("glibc", info, older) == []
+    assert st.check_alarm("glibc", info, {}) == []
+    newer = {name: "2.44+r101+g0123456789ab-1" for name in older}
+    line, = st.check_alarm("glibc", info, newer)  # one line for both packages
+    assert line.startswith("glibc: ALARM has 2.44+r101+g0123456789ab-1, our stand-in is at 2.43+r116")
+    assert "same security fixes" in line
+
+
+def test_the_approval_of_a_stand_in_does_not_wait_for_the_mirror(st, monkeypatch, tmp_path):
+    (tmp_path / "PKGBUILD").write_text('conflicts_aarch64=(\n\t"glibc>2.43-1"  # core list\n)\n')
+    monkeypatch.setattr(st.freigabe, "PKGBUILD", str(tmp_path / "PKGBUILD"))
+    monkeypatch.setattr(st.freigabe, "REPO", str(tmp_path))
+    mirror = {"glibc": "2.44-1"}
+    waiting = ["glibc: approved 2.43-1, mirror 2.44-1"]
+    assert st.check_waiting(mirror) == waiting  # no local repo: nothing of ours stands in
+    (tmp_path / "plinius-local.db").write_text("")
+    monkeypatch.setattr(st.freigabe, "our_packages", lambda: {"zlib": ()})
+    assert st.check_waiting(mirror) == waiting
+    monkeypatch.setattr(st.freigabe, "our_packages", lambda: {"glibc": (), "zlib": ()})
+    assert st.check_waiting(mirror) == []
+
+
 def test_waiting_for_approval(st, monkeypatch, tmp_path):
     pkgbuild = tmp_path / "PKGBUILD"
     pkgbuild.write_text('pkgname=pocketarch-freigabe\nconflicts_aarch64=(\n'
                         '\t"glibc>2.42-1"  # core list\n\t"avahi>1:0.9rc5-2"  # linked\n'
                         '\t"mesa>26.0-1"  # core list\n)\nconflicts_x86_64=(\n\t"zlib>1-1"\n)\n')
     monkeypatch.setattr(st.freigabe, "PKGBUILD", str(pkgbuild))
+    monkeypatch.setattr(st.freigabe, "REPO", str(tmp_path))
     mirror = {"glibc": "2.42-2", "avahi": "1:0.9rc5-2", "mesa": "25.9-1", "zlib": "9-1"}
     assert st.check_waiting(mirror) == ["glibc: approved 2.42-1, mirror 2.42-2"]
 

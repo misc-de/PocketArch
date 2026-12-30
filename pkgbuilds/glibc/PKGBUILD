@@ -1,0 +1,187 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+# Based on Arch's glibc (Giancarlo Razzolini <grazzolini@archlinux.org>, Frederik Schwan <freswa
+# at archlinux dot org>), as Arch Linux ARM builds it (Kevin Mihelich <kevin@archlinuxarm.org>)
+
+# Stands in for ALARM's glibc while that one misses security fixes of the 2.43 branch: the same
+# build from a newer commit of the same branch, nothing of our own. It keeps ALARM's name on
+# purpose (doc/packaging.md, "Stand-ins"): pacman then replaces libc in one ordinary upgrade; a
+# package of another name would have it remove the old one before the new one is there. Dropped as
+# soon as ALARM has the fixes (tools/status.py names the moment).
+#
+# A new state: the head of release/2.43/master in _commit, pkgver from
+#   git describe --abbrev=12 --tags | sed 's/[^-]*-//;s/[^-]*-/&r/;s/-/+/g'
+
+pkgbase=glibc
+pkgname=(glibc glibc-locales)
+pkgver=2.43+r116+gcce5ca1f33c9
+_commit=cce5ca1f33c934eee15a40a11ab854b7020cac6e
+pkgrel=1
+arch=(aarch64)
+url='https://www.gnu.org/software/libc'
+license=(GPL-2.0-or-later LGPL-2.1-or-later)
+makedepends=(
+	gd
+	git
+	python
+)
+options=(staticlibs !lto !distcc)
+source=(
+	"git+https://sourceware.org/git/glibc.git#commit=$_commit"
+	locale.gen.txt
+	locale-gen
+	sdt.h
+	sdt-config.h
+)
+b2sums=('SKIP'
+        'c859bf2dfd361754c9e3bbd89f10de31f8e81fd95dc67b77d10cb44e23834b096ba3caa65fbc1bd655a8696c6450dfd5a096c476b3abf5c7e125123f97ae1a72'
+        'bdc313a77d7158768b06864fdee6419b25f9eda5b942a394713bf61e289a37993d003c779761be4a70d9febeee2377ba2912f459e879801e3d80f4d0550a2592'
+        'a6a5e2f2a627cc0d13d11a82458cfd0aa75ec1c5a3c7647e5d5a3bb1d4c0770887a3909bfda1236803d5bc9801bfd6251e13483e9adf797e4725332cd0d91a0e'
+        '214e995e84b342fe7b2a7704ce011b7c7fc74c2971f98eeb3b4e677b99c860addc0a7d91b8dc0f0b8be7537782ee331999e02ba48f4ccc1c331b60f27d715678')
+
+prepare() {
+	mkdir -p glibc-build
+	# The version named above is the one of the commit: pacman compares it with ALARM's
+	local described
+	described=$(git -C glibc describe --abbrev=12 --tags | sed 's/[^-]*-//;s/[^-]*-/&r/;s/-/+/g')
+	[[ $described == "$pkgver" ]] || {
+		echo "pkgver is $pkgver, the commit is $described" >&2
+		return 1
+	}
+}
+
+build() {
+	# As ALARM's for aarch64
+	local configure_flags=(
+		--prefix=/usr
+		--host=aarch64-unknown-linux-gnu
+		--build=aarch64-unknown-linux-gnu
+		--with-headers=/usr/include
+		--with-bugurl=https://github.com/misc-de/PocketArch/issues
+		--enable-bind-now
+		--enable-fortify-source
+		--enable-memory-tagging
+		--enable-sframe
+		--disable-multi-arch
+		--enable-stack-protector=strong
+		--enable-systemtap
+		--disable-nscd
+		--disable-profile
+		--disable-werror
+	)
+
+	# _FORTIFY_SOURCE=3 breaks the build of the test suite and is unnecessary here (support is
+	# built in via --enable-fortify-source); -fno-plt makes 118 tests fail on aarch64
+	CFLAGS=${CFLAGS/-Wp,-D_FORTIFY_SOURCE=3/}
+	CFLAGS=${CFLAGS/-fno-plt/}
+
+	(
+		cd glibc-build
+		{
+			echo "slibdir=/usr/lib"
+			echo "rtlddir=/usr/lib"
+			echo "sbindir=/usr/bin"
+			echo "rootsbindir=/usr/bin"
+		} > configparms
+		"$srcdir/glibc/configure" --libdir=/usr/lib --libexecdir=/usr/lib "${configure_flags[@]}"
+		make -O
+		# The info pages by hand, for a reproducible package
+		make info
+	)
+
+	# Here and not in the package functions: localedef does not like fakeroot
+	make -C "$srcdir/glibc/localedata" objdir="$srcdir/glibc-build" DESTDIR="$srcdir/locales" \
+		install-locale-files
+}
+
+# The tests that came with the security fixes since ALARM's state. The whole suite takes many
+# hours under qemu-user and tests the emulator there; the two of these that need glibc's test
+# container (elf/tst-origin-secure, posix/tst-wordexp-tilde) are left out.
+_tests=(
+	# First: it generates the locale de_DE.ISO-8859-1, which the one after it takes for granted
+	intl/tst-gettext-path-traversal
+	catgets/tst-catopen-path-traversal
+	elf/tst-dl-path-normalize
+	iconvdata/tst-bug35016
+	iconvdata/tst-iconv-ibm1390
+	iconvdata/tst-jisx0213-progress
+	intl/tst-gettext-output-charset-secure
+	libio/tst-fopen-ccs-empty
+	posix/bug-regex40
+	posix/tst-glob-nospace
+	posix/tst-regexec-regs-free
+	posix/tst-wordexp-append
+	resolv/tst-ns_sprintrr
+	resolv/tst-resolv-noaaaa-truncated
+	stdio-common/tst-vfscanf-bz34008
+	stdio-common/tst-wscanf-nul
+	stdlib/tst-strfmon-bug34510
+)
+
+check() {
+	cd glibc-build
+	# Flags of makepkg the test suite does not build with
+	sed -i 's/-Werror=format-security/-Wformat-security/; /CFLAGS/s/-fno-plt//; /CFLAGS/s/-fexceptions//' \
+		config.make
+
+	local t result failed=()
+	for t in "${_tests[@]}"; do
+		make test t="$t" > "$srcdir/test.log" 2>&1 || true
+		# PASS, or UNSUPPORTED where the build host lacks what the test needs (a second group)
+		result=$(head -n1 "$t.test-result" 2>/dev/null) || result="no result: $t"
+		echo "$result"
+		[[ $result == PASS:* || $result == UNSUPPORTED:* ]] || {
+			tail -n 30 "$srcdir/test.log"
+			failed+=("$t")
+		}
+	done
+	((${#failed[@]} == 0)) || {
+		echo "failed: ${failed[*]}" >&2
+		return 1
+	}
+}
+
+package_glibc() {
+	pkgdesc='GNU C Library, with the security fixes of its release branch'
+	depends=('linux-api-headers>=4.10' tzdata filesystem)
+	optdepends=('gd: for memusagestat'
+	            'perl: for mtrace')
+	install=glibc.install
+	backup=(etc/gai.conf
+	        etc/locale.gen)
+
+	make -C glibc-build DESTDIR="$pkgdir" install
+	rm -f "$pkgdir/etc/ld.so.cache"
+
+	# Shipped in tzdata
+	rm -f "$pkgdir"/usr/bin/{tzselect,zdump,zic}
+
+	cd glibc
+	install -m644 posix/gai.conf "$pkgdir/etc/gai.conf"
+	install -m755 "$srcdir/locale-gen" "$pkgdir/usr/bin"
+
+	# /etc/locale.gen and the list of supported locales
+	install -m644 "$srcdir/locale.gen.txt" "$pkgdir/etc/locale.gen"
+	sed -e '1,3d' -e 's|/| |g' -e 's|\\| |g' -e 's|^|#|g' \
+		localedata/SUPPORTED >> "$pkgdir/etc/locale.gen"
+	sed -e '1,3d' -e 's|/| |g' -e 's| \\||g' \
+		localedata/SUPPORTED > "$pkgdir/usr/share/i18n/SUPPORTED"
+
+	# C.UTF-8 is always there (https://sourceware.org/glibc/wiki/Proposals/C.UTF-8)
+	install -dm755 "$pkgdir/usr/lib/locale"
+	cp -r "$srcdir/locales/usr/lib/locale/C.utf8" -t "$pkgdir/usr/lib/locale"
+	sed -i '/#C\.UTF-8 /d' "$pkgdir/etc/locale.gen"
+
+	# Tracing probes for libstdc++'s exceptions (gdb's catch command)
+	install -Dm644 "$srcdir/sdt.h" "$pkgdir/usr/include/sys/sdt.h"
+	install -Dm644 "$srcdir/sdt-config.h" "$pkgdir/usr/include/sys/sdt-config.h"
+}
+
+package_glibc-locales() {
+	pkgdesc='Pregenerated locales for GNU C Library'
+	depends=("glibc=$pkgver")
+
+	cp -r locales/* -t "$pkgdir"
+	rm -r "$pkgdir/usr/lib/locale/C.utf8"
+	# deduplicate locale data
+	hardlink -c "$pkgdir/usr/lib/locale"
+}

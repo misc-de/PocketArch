@@ -82,6 +82,14 @@ def test_declared_conflicts_are_replaced_on_purpose(dbdir, tmp_path):
     assert r.stdout.strip() == "0 conflict(s)"
 
 
+def test_a_stand_in_replaces_the_package_of_its_own_name(dbdir, tmp_path):
+    p = pkg(tmp_path, "phosh", ["usr/bin/phosh", "usr/bin/gnome-control-center"])
+    r = run(dbdir, p)
+    assert r.returncode == 1
+    assert r.stdout.splitlines()[0].endswith("<->  core/gnome-control-center-51.1-1")
+    assert r.stdout.splitlines()[-1] == "1 conflict(s)"
+
+
 def test_every_owner_of_a_path_counts_and_their_own_conflicts(tmp_path):
     """Two ALARM packages with the same file (power-profiles-daemon, tuned-ppd): each is checked.
     One that conflicts with what our package provides is never installed next to it."""
