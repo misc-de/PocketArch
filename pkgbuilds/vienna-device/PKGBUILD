@@ -2,7 +2,7 @@
 
 pkgname=vienna-device
 pkgver=0.1
-pkgrel=14
+pkgrel=15
 pkgdesc="Device configuration for Motorola Edge 50 Neo (vienna): binder, display, vendor nodes, boot chain check"
 arch=(any)
 license=(MIT)
@@ -55,7 +55,7 @@ source=(
 )
 sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
             'eb60c2fafaa4f359722915c6270a222ebc021560534302149b5a41515abaac54'
-            '80bea91ffe319eb73547193c75df1ceb26d9a19d090d3d83d5c97e533853fc11'
+            'd85d7edf7db5ab19c9fd2194af5108caf793fd04cf1020e3f337c90fef43a479'
             'e414d8eab15357bd0ab275ab5e7917a0dac7609fe676a16283b3dddbdb4cae1d'
             'a052dc6a4576f0187f79bf133db43ced110d596b4ad174045e1fdb170d75205a'
             '765c12f03e525591c486664e3f882492e8c7b060d72baf5c2426870220af92ec'

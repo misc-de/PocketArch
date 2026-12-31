@@ -164,7 +164,12 @@ def test_motorolas_hardware_tags_are_read():
 def test_android_properties_name_this_phone_and_mali():
     props = dict(l.split("=", 1) for l in (VIENNA / "halium-prop.halium").read_text().splitlines()
                  if l and not l.startswith("#"))
-    assert props == {"ro.product.vendor.device": "vienna", "persist.graphics.egl": "mali"}
+    assert props == {
+        "ro.product.vendor.device": "vienna", "persist.graphics.egl": "mali",
+        # Else the TEE gets the cut off copies in tzapp, and there is no fingerprint reader
+        "ro.build.tags": "release-keys",
+        # And Motorola's script leaves that partition alone (it goes by exactly this word)
+        "persist.vendor.tl.already_backup": "true"}
 
 
 def test_started_slot_marked_as_on_the_other_motorola():

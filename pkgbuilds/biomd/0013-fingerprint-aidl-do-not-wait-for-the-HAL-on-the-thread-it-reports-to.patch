@@ -1,0 +1,472 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 22:24:00 +0100
+Subject: [PATCH] fingerprint: aidl: do not wait for the HAL on the thread it
+ reports to
+
+The HAL reports through ISessionCallback with synchronous calls, and
+libgbinder answers them on the main thread. biomd called the session from
+that same thread and waited for the reply. The Jiiov HAL of the Motorola
+Edge 50 Neo holds its lock while it reports: a cancel() at the moment of
+an onAcquired() waited for the lock, the lock for the answer to
+onAcquired(), and that for the thread waiting for cancel(). Both hung for
+good, with every D-Bus call to biomd. Seen when face unlock was faster
+than the finger.
+
+Make every call to the session asynchronously, one after the other:
+libgbinder's asynchronous calls run on several threads, and the order of
+touch, light and lift, and of cancel and the next operation, matters. A
+cancel finds its cancellation signal when its turn comes, as the
+operation may still be on its way. An operation the HAL refuses is
+reported as an error, no longer by the return value. close() goes one-way.
+---
+ include/fingerprint_binder_aidl.h |  12 +-
+ src/fingerprint_binder_aidl.c     | 255 +++++++++++++++++++++++-------
+ 2 files changed, 201 insertions(+), 66 deletions(-)
+
+diff --git a/include/fingerprint_binder_aidl.h b/include/fingerprint_binder_aidl.h
+index a5ec2c2..1812adf 100644
+--- a/include/fingerprint_binder_aidl.h
++++ b/include/fingerprint_binder_aidl.h
+@@ -97,7 +97,7 @@ fingerprint_aidl_setup(BiomFingerprintAidl *aidl);
+  * @param aidl The AIDL instance
+  * @param password Password for secure storage
+  * @param timeout_sec Timeout in seconds for the operation
+- * @return TRUE on successful start, FALSE on failure
++ * @return TRUE if it is on its way to the HAL, whose refusal comes as an error callback
+  */
+ gboolean
+ fingerprint_aidl_perform_enrollment(BiomFingerprintAidl *aidl, const gchar *password, guint32 timeout_sec);
+@@ -105,7 +105,7 @@ fingerprint_aidl_perform_enrollment(BiomFingerprintAidl *aidl, const gchar *pass
+ /**
+  * Start fingerprint authentication process
+  * @param aidl The AIDL instance
+- * @return TRUE on successful start, FALSE on failure
++ * @return TRUE if it is on its way to the HAL, whose refusal comes as an error callback
+  */
+ gboolean
+ fingerprint_aidl_perform_authentication(BiomFingerprintAidl *aidl);
+@@ -113,7 +113,7 @@ fingerprint_aidl_perform_authentication(BiomFingerprintAidl *aidl);
+ /**
+  * Cancel current fingerprint operation
+  * @param aidl The AIDL instance
+- * @return TRUE on successful cancel, FALSE on failure
++ * @return TRUE if the HAL is told, FALSE if there is nothing to cancel
+  */
+ gboolean
+ fingerprint_aidl_cancel_operation(BiomFingerprintAidl *aidl);
+@@ -141,21 +141,21 @@ fingerprint_aidl_get_sensor_location(BiomFingerprintAidl *aidl, gint32 *type,
+ 
+ /**
+  * Under-display sensors: a finger touched the sensor area at x, y
+- * @return TRUE if the HAL took it
++ * @return TRUE if the HAL is told
+  */
+ gboolean
+ fingerprint_aidl_pointer_down(BiomFingerprintAidl *aidl, gint32 x, gint32 y);
+ 
+ /**
+  * Under-display sensors: the finger left the sensor area
+- * @return TRUE if the HAL took it
++ * @return TRUE if the HAL is told
+  */
+ gboolean
+ fingerprint_aidl_pointer_up(BiomFingerprintAidl *aidl);
+ 
+ /**
+  * Optical under-display sensors: the illumination is on screen
+- * @return TRUE if the HAL took it
++ * @return TRUE if the HAL is told
+  */
+ gboolean
+ fingerprint_aidl_ui_ready(BiomFingerprintAidl *aidl);
+diff --git a/src/fingerprint_binder_aidl.c b/src/fingerprint_binder_aidl.c
+index 4bf53fa..5653848 100644
+--- a/src/fingerprint_binder_aidl.c
++++ b/src/fingerprint_binder_aidl.c
+@@ -135,6 +135,19 @@ typedef struct {
+     gboolean valid;
+ } AidlHardwareAuthToken;
+ 
++typedef enum {
++    AIDL_CALL_VOID,
++    AIDL_CALL_OPERATION,    /* enroll, authenticate: the reply carries a cancellation signal */
++    AIDL_CALL_CANCEL,       /* cancels the operation before it in the queue */
++} AidlCallKind;
++
++typedef struct {
++    AidlCallKind kind;
++    guint32 code;
++    GBinderLocalRequest* req;   /* none for AIDL_CALL_CANCEL */
++    const char* what;
++} AidlCall;
++
+ struct _BiomFingerprintAidl {
+     GBinderServiceManager* sm;
+ 
+@@ -145,6 +158,15 @@ struct _BiomFingerprintAidl {
+     GBinderClient* session_client;
+     GBinderLocalObject* session_callback;
+ 
++    /*
++     * Calls to the HAL still to be made, one after the other, and the one whose
++     * reply is awaited (see fingerprint_aidl_queue_call()).
++     */
++    GQueue calls;
++    AidlCall* running;
++    GBinderClient* running_client;
++    gulong running_id;
++
+     /* returned by enroll/authenticate, AIDL has no global cancel */
+     GBinderRemoteObject* cancel_remote;
+     GBinderClient* cancel_client;
+@@ -247,7 +269,7 @@ fingerprint_aidl_reply_ok(GBinderRemoteReply* reply, int status, GBinderReader*
+     return TRUE;
+ }
+ 
+-/* call a method that returns void */
++/* call a method that returns void and wait for it: only Gatekeeper, which never calls back */
+ static gboolean
+ fingerprint_aidl_call_void(GBinderClient* client, guint32 code, GBinderLocalRequest* req,
+                            const char* what)
+@@ -925,6 +947,141 @@ fingerprint_aidl_take_cancel_signal(BiomFingerprintAidl* self, GBinderReader* re
+     }
+ }
+ 
++static void
++fingerprint_aidl_call_free(AidlCall* call)
++{
++    if (call->req)
++        gbinder_local_request_unref(call->req);
++    g_free(call);
++}
++
++static void
++fingerprint_aidl_call_finished(BiomFingerprintAidl* self, GBinderRemoteReply* reply, int status)
++{
++    AidlCall* call = self->running;
++    GBinderReader reader;
++
++    self->running = NULL;
++    self->running_id = 0;
++    g_clear_pointer(&self->running_client, gbinder_client_unref);
++
++    switch (call->kind) {
++    case AIDL_CALL_OPERATION:
++        if (fingerprint_aidl_reply_ok(reply, status, &reader, call->what)) {
++            fingerprint_aidl_take_cancel_signal(self, &reader);
++        } else {
++            /* It never started: say so, or its caller waits for a finger forever */
++            if (self->callbacks.error)
++                self->callbacks.error(self->user_data, FINGERPRINT_ERROR_HW_UNAVAILABLE, 0);
++        }
++        break;
++    case AIDL_CALL_CANCEL:
++        /* A oneway method in AIDL, so the reply is empty; waited for all the same, as the next
++         * operation must not reach the HAL first */
++        if (status != GBINDER_STATUS_OK)
++            g_warning("%s: binder transaction failed (status %d)", call->what, status);
++        g_clear_pointer(&self->cancel_client, gbinder_client_unref);
++        g_clear_pointer(&self->cancel_remote, gbinder_remote_object_unref);
++        break;
++    case AIDL_CALL_VOID:
++        fingerprint_aidl_reply_ok(reply, status, &reader, call->what);
++        break;
++    }
++
++    fingerprint_aidl_call_free(call);
++}
++
++static void
++fingerprint_aidl_call_reply(GBinderClient* client, GBinderRemoteReply* reply, int status,
++                            void* user_data);
++
++static void
++fingerprint_aidl_run_calls(BiomFingerprintAidl* self)
++{
++    while (!self->running && !g_queue_is_empty(&self->calls)) {
++        AidlCall* call = g_queue_pop_head(&self->calls);
++        GBinderClient* client = self->session_client;
++
++        if (call->kind == AIDL_CALL_CANCEL) {
++            /* Only known now: the operation may still have been in the queue itself */
++            client = self->cancel_client;
++            if (!client) {
++                g_debug("No operation to cancel");
++                fingerprint_aidl_call_free(call);
++                continue;
++            }
++            call->req = gbinder_client_new_request2(client, call->code);
++        }
++
++        self->running = call;
++        self->running_client = gbinder_client_ref(client);
++        self->running_id = gbinder_client_transact(client, call->code, 0, call->req,
++                                                   fingerprint_aidl_call_reply, NULL, self);
++        if (!self->running_id)
++            fingerprint_aidl_call_finished(self, NULL, GBINDER_STATUS_DEAD_OBJECT);
++    }
++}
++
++static void
++fingerprint_aidl_call_reply(GBinderClient* client, GBinderRemoteReply* reply, int status,
++                            void* user_data)
++{
++    BiomFingerprintAidl* self = user_data;
++
++    (void) client;
++
++    fingerprint_aidl_call_finished(self, reply, status);
++    fingerprint_aidl_run_calls(self);
++}
++
++/*
++ * Every call to the session, without waiting for it here. The HAL reports with
++ * ISessionCallback, and those are synchronous calls that libgbinder answers on
++ * this thread. A HAL that holds its lock while it reports (Jiiov, Motorola
++ * Edge 50 Neo) and is called at that moment blocks until the report is
++ * answered: waiting for the call here means that neither ever ends, and biomd
++ * and the sensor are gone. In a queue, as libgbinder makes asynchronous calls
++ * from several threads and their order counts (touch, light, lift; cancel
++ * before the next operation). Takes the request.
++ */
++static void
++fingerprint_aidl_queue_call(BiomFingerprintAidl* self, AidlCallKind kind, guint32 code,
++                            GBinderLocalRequest* req, const char* what)
++{
++    AidlCall* call = g_new0(AidlCall, 1);
++
++    call->kind = kind;
++    call->code = code;
++    call->req = req;
++    call->what = what;
++
++    g_queue_push_tail(&self->calls, call);
++    fingerprint_aidl_run_calls(self);
++}
++
++/* Whether the HAL is there to take calls: its process may have ended since */
++static gboolean
++fingerprint_aidl_alive(BiomFingerprintAidl* self)
++{
++    return self && self->available && !gbinder_remote_object_is_dead(self->session_remote);
++}
++
++/* Whether enroll or authenticate is still on its way to the HAL */
++static gboolean
++fingerprint_aidl_operation_pending(BiomFingerprintAidl* self)
++{
++    GList* l;
++
++    if (self->running && self->running->kind == AIDL_CALL_OPERATION)
++        return TRUE;
++
++    for (l = self->calls.head; l; l = l->next)
++        if (((AidlCall*) l->data)->kind == AIDL_CALL_OPERATION)
++            return TRUE;
++
++    return FALSE;
++}
++
+ BiomFingerprintAidl*
+ fingerprint_aidl_init(const FingerprintAidlCallbacks* callbacks, gpointer user_data)
+ {
+@@ -948,6 +1105,7 @@ fingerprint_aidl_init(const FingerprintAidlCallbacks* callbacks, gpointer user_d
+     }
+ 
+     self = g_new0(BiomFingerprintAidl, 1);
++    g_queue_init(&self->calls);
+     self->sm = sm;
+     /* autoreleased, take our own reference */
+     self->fingerprint_remote = gbinder_remote_object_ref(fingerprint_remote);
+@@ -1013,8 +1171,9 @@ fingerprint_aidl_setup(BiomFingerprintAidl* self)
+         return FALSE;
+ 
+     req = gbinder_client_new_request2(self->session_client, SESSION_ENUMERATE_ENROLLMENTS);
+-    return fingerprint_aidl_call_void(self->session_client, SESSION_ENUMERATE_ENROLLMENTS,
+-                                      req, "ISession::enumerateEnrollments");
++    fingerprint_aidl_queue_call(self, AIDL_CALL_VOID, SESSION_ENUMERATE_ENROLLMENTS, req,
++                                "ISession::enumerateEnrollments");
++    return TRUE;
+ }
+ 
+ gboolean
+@@ -1022,17 +1181,13 @@ fingerprint_aidl_perform_enrollment(BiomFingerprintAidl* self, const gchar* pass
+                                     guint32 timeout_sec)
+ {
+     GBinderLocalRequest* req;
+-    GBinderRemoteReply* reply;
+     GBinderWriter writer;
+-    GBinderReader reader;
+-    int status = GBINDER_STATUS_FAILED;
+     AidlHardwareAuthToken auth_token;
+     gboolean have_token = FALSE;
+-    gboolean success = FALSE;
+     void* handle = NULL;
+     guint32 handle_size = 0;
+ 
+-    if (!self || !self->available) {
++    if (!fingerprint_aidl_alive(self)) {
+         g_debug("Fingerprint AIDL interface not available for enrollment");
+         return FALSE;
+     }
+@@ -1077,31 +1232,17 @@ fingerprint_aidl_perform_enrollment(BiomFingerprintAidl* self, const gchar* pass
+     gbinder_local_request_init_writer(req, &writer);
+     fingerprint_aidl_write_auth_token(&writer, have_token ? &auth_token : NULL);
+ 
+-    reply = gbinder_client_transact_sync_reply(self->session_client, SESSION_ENROLL,
+-                                                req, &status);
+-
+-    if (fingerprint_aidl_reply_ok(reply, status, &reader, "ISession::enroll")) {
+-        fingerprint_aidl_take_cancel_signal(self, &reader);
+-        success = TRUE;
+-    }
+-
+-    gbinder_remote_reply_unref(reply);
+-    gbinder_local_request_unref(req);
+-
+-    return success;
++    fingerprint_aidl_queue_call(self, AIDL_CALL_OPERATION, SESSION_ENROLL, req, "ISession::enroll");
++    return TRUE;
+ }
+ 
+ gboolean
+ fingerprint_aidl_perform_authentication(BiomFingerprintAidl* self)
+ {
+     GBinderLocalRequest* req;
+-    GBinderRemoteReply* reply;
+     GBinderWriter writer;
+-    GBinderReader reader;
+-    int status = GBINDER_STATUS_FAILED;
+-    gboolean success = FALSE;
+ 
+-    if (!self || !self->available) {
++    if (!fingerprint_aidl_alive(self)) {
+         g_debug("Fingerprint AIDL interface not available for authentication");
+         return FALSE;
+     }
+@@ -1111,43 +1252,26 @@ fingerprint_aidl_perform_authentication(BiomFingerprintAidl* self)
+     gbinder_local_request_init_writer(req, &writer);
+     gbinder_writer_append_int64(&writer, 0);
+ 
+-    reply = gbinder_client_transact_sync_reply(self->session_client, SESSION_AUTHENTICATE,
+-                                                req, &status);
+-
+-    if (fingerprint_aidl_reply_ok(reply, status, &reader, "ISession::authenticate")) {
+-        fingerprint_aidl_take_cancel_signal(self, &reader);
+-        success = TRUE;
+-    }
+-
+-    gbinder_remote_reply_unref(reply);
+-    gbinder_local_request_unref(req);
+-
+-    return success;
++    fingerprint_aidl_queue_call(self, AIDL_CALL_OPERATION, SESSION_AUTHENTICATE, req,
++                                "ISession::authenticate");
++    return TRUE;
+ }
+ 
+ gboolean
+ fingerprint_aidl_cancel_operation(BiomFingerprintAidl* self)
+ {
+-    GBinderLocalRequest* req;
+-    gboolean ok;
+-
+     if (!self || !self->available)
+         return FALSE;
+ 
+-    if (!self->cancel_client) {
++    if (!self->cancel_client && !fingerprint_aidl_operation_pending(self)) {
+         g_debug("No operation to cancel");
+         return FALSE;
+     }
+ 
+     /* void cancel(); */
+-    req = gbinder_client_new_request2(self->cancel_client, CANCELLATION_CANCEL);
+-    ok = fingerprint_aidl_call_void(self->cancel_client, CANCELLATION_CANCEL, req,
+-                                    "ICancellationSignal::cancel");
+-
+-    g_clear_pointer(&self->cancel_client, gbinder_client_unref);
+-    g_clear_pointer(&self->cancel_remote, gbinder_remote_object_unref);
+-
+-    return ok;
++    fingerprint_aidl_queue_call(self, AIDL_CALL_CANCEL, CANCELLATION_CANCEL, NULL,
++                                "ICancellationSignal::cancel");
++    return TRUE;
+ }
+ 
+ gboolean
+@@ -1165,8 +1289,9 @@ fingerprint_aidl_remove_fingerprint(BiomFingerprintAidl* self, guint32 finger_id
+     gbinder_writer_append_int32(&writer, 1);
+     gbinder_writer_append_int32(&writer, (gint32)finger_id);
+ 
+-    return fingerprint_aidl_call_void(self->session_client, SESSION_REMOVE_ENROLLMENTS,
+-                                      req, "ISession::removeEnrollments");
++    fingerprint_aidl_queue_call(self, AIDL_CALL_VOID, SESSION_REMOVE_ENROLLMENTS, req,
++                                "ISession::removeEnrollments");
++    return TRUE;
+ }
+ 
+ gboolean
+@@ -1210,8 +1335,9 @@ fingerprint_aidl_pointer_down(BiomFingerprintAidl* self, gint32 x, gint32 y)
+     gbinder_writer_append_float(&writer, (float)self->sensor_radius);
+     gbinder_writer_append_float(&writer, (float)self->sensor_radius);
+ 
+-    return fingerprint_aidl_call_void(self->session_client, SESSION_ON_POINTER_DOWN, req,
+-                                      "ISession::onPointerDown");
++    fingerprint_aidl_queue_call(self, AIDL_CALL_VOID, SESSION_ON_POINTER_DOWN, req,
++                                "ISession::onPointerDown");
++    return TRUE;
+ }
+ 
+ gboolean
+@@ -1228,8 +1354,9 @@ fingerprint_aidl_pointer_up(BiomFingerprintAidl* self)
+     gbinder_local_request_init_writer(req, &writer);
+     gbinder_writer_append_int32(&writer, 0);
+ 
+-    return fingerprint_aidl_call_void(self->session_client, SESSION_ON_POINTER_UP, req,
+-                                      "ISession::onPointerUp");
++    fingerprint_aidl_queue_call(self, AIDL_CALL_VOID, SESSION_ON_POINTER_UP, req,
++                                "ISession::onPointerUp");
++    return TRUE;
+ }
+ 
+ gboolean
+@@ -1242,8 +1369,9 @@ fingerprint_aidl_ui_ready(BiomFingerprintAidl* self)
+ 
+     /* void onUiReady(); */
+     req = gbinder_client_new_request2(self->session_client, SESSION_ON_UI_READY);
+-    return fingerprint_aidl_call_void(self->session_client, SESSION_ON_UI_READY, req,
+-                                      "ISession::onUiReady");
++    fingerprint_aidl_queue_call(self, AIDL_CALL_VOID, SESSION_ON_UI_READY, req,
++                                "ISession::onUiReady");
++    return TRUE;
+ }
+ 
+ void
+@@ -1254,12 +1382,19 @@ fingerprint_aidl_cleanup(BiomFingerprintAidl* self)
+ 
+     self->available = FALSE;
+ 
++    if (self->running) {
++        gbinder_client_cancel(self->running_client, self->running_id);
++        g_clear_pointer(&self->running_client, gbinder_client_unref);
++        g_clear_pointer(&self->running, fingerprint_aidl_call_free);
++    }
++    g_queue_clear_full(&self->calls, (GDestroyNotify) fingerprint_aidl_call_free);
++
+     if (self->session_client) {
+-        /* void close(); */
++        /* void close(); one-way, so that a HAL about to report something cannot hold biomd up */
+         GBinderLocalRequest* req = gbinder_client_new_request2(self->session_client,
+                                                                SESSION_CLOSE);
+-        fingerprint_aidl_call_void(self->session_client, SESSION_CLOSE, req,
+-                                   "ISession::close");
++        gbinder_client_transact_sync_oneway(self->session_client, SESSION_CLOSE, req);
++        gbinder_local_request_unref(req);
+     }
+ 
+     g_clear_pointer(&self->cancel_client, gbinder_client_unref);
+-- 
+2.56.1
+

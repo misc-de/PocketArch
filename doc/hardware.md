@@ -26,7 +26,7 @@ project has one of its own.
 | NFC | AIDL `INfc` | `nfcd`, `nfcd-binder-plugin`, `libncicore` |
 | Bluetooth | AIDL Bluetooth HAL | `bluebinder` (to BlueZ through vhci) |
 | GPS | AIDL `IGnss` v3, MediaTek's `mnld` | `gnss-nmea-bridge`, `mt6878-epo`, `pocketarch-geoclue` |
-| Fingerprint | AIDL `IFingerprint` (Goodix, optical, under the display) | `biomd`, `pocketarch-udfps` |
+| Fingerprint | AIDL `IFingerprint` (Goodix, on the Edge 50 Neo Jiiov; optical, under the display) | `biomd`, `pocketarch-udfps` |
 | Sensors | AIDL `ISensors` (sensor hub) | `sensor-proxy-bridge` |
 | Audio | legacy HAL `audio.primary.mediatek.so` | `audio-hal-bridge` |
 | Cameras | Camera2 NDK, `media.camera` in the container | `camera-hal-bridge` |
@@ -269,6 +269,14 @@ refuse a broadcast after some restarts; the daemon notices and starts bluetoothd
 - Other patches: the AIDL parcelables' non-null marker (without it no enrollment), waiting up to
   60 s for the HAL, a rejected finger keeps identifying, the states fprintd clients expect, and no
   biometrics before the first PIN or pattern unlock.
+- Calls to the HAL's session are asynchronous, one after the other (patch 0013): the HAL's reports are
+  synchronous and answered on `biomd`'s main thread, and the Jiiov HAL holds its lock meanwhile, so
+  waiting for a call there could block both for good.
+- The reader of the Motorola Edge 50 Neo (Jiiov) works through a trusted app of 11 MB.
+  Motorola's TEE daemon (`mcDriverDaemon`) loads the trusted apps from `/vendor/app/mcRegistry`, but
+  from the small partition `tzapp` if the system's `ro.build.tags` says `test-keys`, as Halium's does.
+  The copies in there are cut off and the TEE refuses them, so `vienna-device` sets `release-keys`
+  (`halium-prop.halium`).
 
 ## Face unlock and the NPU
 

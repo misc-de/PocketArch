@@ -2,3 +2,10 @@ ro.product.vendor.device=vienna
 # Android's EGL loader prefers persist.graphics.egl to ro.hardware.egl (meow). libGLES_meow, MediaTek's
 # layer in front of Mali, dlopens its helpers in a way libhybris' linker cannot resolve; Mali directly works.
 persist.graphics.egl=mali
+# Motorola's TEE daemon (mcDriverDaemon) and Halium's test-keys: with these on secured hardware it loads
+# the trusted apps not from vendor but from the partition tzapp, Motorola's place for copies. They do not
+# all fit in there: the fingerprint reader's was 4 KB short, the TEE refused it, and there was no reader.
+# As on Motorola's own system the apps now come from vendor.
+ro.build.tags=release-keys
+# With these tags Motorola's script would copy them to tzapp once more: that partition stays as it is
+persist.vendor.tl.already_backup=true

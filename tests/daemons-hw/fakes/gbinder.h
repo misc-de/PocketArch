@@ -50,7 +50,7 @@ typedef GBinderLocalReply *(*GBinderLocalTransactFunc)(GBinderLocalObject *, GBi
 typedef void (*GBinderRemoteObjectNotifyFunc)(GBinderRemoteObject *, void *);
 typedef void (*GBinderClientReplyFunc)(GBinderClient *, GBinderRemoteReply *, int, void *);
 
-enum { GBINDER_STATUS_OK = 0, GBINDER_STATUS_FAILED = -1 };
+enum { GBINDER_STATUS_OK = 0, GBINDER_STATUS_FAILED = -1, GBINDER_STATUS_DEAD_OBJECT = -2 };
 #define GBINDER_FIRST_CALL_TRANSACTION 1
 enum { GBINDER_STABILITY_UNDECLARED = 0, GBINDER_STABILITY_VENDOR = 0x3, GBINDER_STABILITY_SYSTEM = 0xc,
        GBINDER_STABILITY_VINTF = 0x3f };
@@ -68,6 +68,7 @@ static const char *fake_gb_request_iface;
 static int fake_gb_status;              /* status of synchronous transactions */
 static gboolean fake_gb_no_service;     /* get_service_sync finds nothing */
 static gboolean fake_gb_transact_fails; /* gbinder_client_transact returns 0 */
+static gboolean fake_gb_dead;           /* the process of the remote objects has ended */
 static const char *fake_gb_missing_service; /* get_service_sync finds nothing of this name */
 /* Replies of successive synchronous transactions: when set, each gbinder_client_transact_sync_reply
  * takes the next one (with its status); past the end, transactions fail without a reply */
@@ -449,6 +450,10 @@ static GBinderRemoteObject *gbinder_remote_object_ref(GBinderRemoteObject *o)
 	return o;
 }
 static void gbinder_remote_object_unref(GBinderRemoteObject *o) {}
+static gboolean gbinder_remote_object_is_dead(GBinderRemoteObject *o)
+{
+	return fake_gb_dead;
+}
 static gulong gbinder_remote_object_add_death_handler(GBinderRemoteObject *o, GBinderRemoteObjectNotifyFunc fn,
 						      void *user)
 {
@@ -460,6 +465,14 @@ static GBinderClient *gbinder_client_new(GBinderRemoteObject *o, const char *ifa
 	return &fake_gb_instance;
 }
 static void gbinder_client_unref(GBinderClient *c) {}
+static GBinderClient *gbinder_client_ref(GBinderClient *c)
+{
+	return c;
+}
+static void gbinder_client_cancel(GBinderClient *c, gulong id)
+{
+	fake_gb_logf("client-cancel %lu\n", id);
+}
 
 /* ---- fast message queues: never used by the tests ---- */
 static GBinderFmq *gbinder_fmq_new(gsize item, gsize n, int type, int flags, int fd, gsize size)
