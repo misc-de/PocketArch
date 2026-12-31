@@ -354,6 +354,9 @@ check_host
 # pocketarch-xdg-desktop-portal: the portals know the apps Phosh starts by D-Bus activation (Fractal),
 # which otherwise share one permission entry with every app without an id. Named here, else
 # pacman takes xdg-desktop-portal.
+# pocketarch-xdg-desktop-portal-phosh: the file chooser's backend answers the call that starts it;
+# apps waited 25 seconds for the portal after a start of the phone. Named here, else pacman takes
+# xdg-desktop-portal-phosh for Phosh's dependency.
 # pocketarch-gnome-keyring: gnome-keyring, whose unlock prompts wait for the lock screen's PIN; Phosh's
 # WLAN password prompt first looks into the Secret Service and gives up without it ("No agents were
 # available"). Named here, else pacman takes gnome-keyring. rtkit: realtime priority for PipeWire.
@@ -491,7 +494,7 @@ packages=(base openssh sudo pocketarch-base hybris-tls-relocate
 	networkmanager pocketarch-wpa_supplicant dnsmasq iptables-legacy iw bluez bluez-utils bluebinder feedbackd vibrator-ff-bridge
 	ofono-sailfish ofono-binder-plugin ofono2mm nfcd nfcd-binder-plugin gnss-nmea-bridge audio-hal-bridge
 	sensor-proxy-bridge camera-hal-bridge pocketarch-snapshot pocketarch-gnome-clocks pocketarch-phosh-tour pocketarch-gnome-usage pocketarch-gnome-keyring rtkit pocketarch-gnome-control-center
-	pocketarch-gnome-online-accounts pocketarch-chatty pocketarch-libhandy pocketarch-gtk3 pocketarch-gtk4 pocketarch-geoclue pocketarch-xdg-desktop-portal pocketarch-sound-theme-freedesktop
+	pocketarch-gnome-online-accounts pocketarch-chatty pocketarch-libhandy pocketarch-gtk3 pocketarch-gtk4 pocketarch-geoclue pocketarch-xdg-desktop-portal pocketarch-xdg-desktop-portal-phosh pocketarch-sound-theme-freedesktop
 	pocketarch-torch glibc-locales lpac pocketarch-wake pocketarch-assist pocketarch-datawatch pocketarch-datausage pocketarch-kmsg pocketarch-powerhint pocketarch-steps cups
 	pocketarch-pdf-printer pocketarch-remote biomd biomd-fprintd biomd-session pocketarch-udfps
 	pocketarch-pinguard pocketarch-software schwupp pocketarch-send-to-tv pocketarch-multimedia pocketarch-xdg-desktop-portal-wlr

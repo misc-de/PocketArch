@@ -49,7 +49,7 @@ CATEGORIES = [
         "pocketarch-remote", "pocketarch-cardshare", "pocketarch-screentime", "pocketarch-ambient",
         "pocketarch-assist",
         "pocketarch-apps", "pocketarch-nfc-lab", "pocketarch-benchmark", "pocketarch-gnome-usage", "pocketarch-gnome-online-accounts",
-        "pocketarch-gnome-bluetooth", "pocketarch-xdg-desktop-portal-wlr", "pocketarch-xdg-desktop-portal", "mobile-config-firefox",
+        "pocketarch-gnome-bluetooth", "pocketarch-xdg-desktop-portal-wlr", "pocketarch-xdg-desktop-portal", "pocketarch-xdg-desktop-portal-phosh", "mobile-config-firefox",
         "muga", "emilia", "schwupp", "yt-dlp"]),
 ]
 CODE = {".c": "C", ".cc": "C", ".cpp": "C", ".h": "C", ".py": "Python", ".sh": "Shell",

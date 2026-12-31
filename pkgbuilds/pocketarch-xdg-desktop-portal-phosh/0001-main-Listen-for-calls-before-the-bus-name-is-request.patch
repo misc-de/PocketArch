@@ -1,0 +1,72 @@
+From d33caa58308aa8d019e603d120a8d18163f0699d Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 00:58:12 +0100
+Subject: [PATCH] main: Listen for calls before the bus name is requested
+
+The first call after a start by D-Bus activation was lost now and then, most of all on a busy
+phone right after it started: ashpd requests the name while zbus's task that takes method calls
+is still being set up. xdg-desktop-portal then waited 25 seconds for the properties of the file
+chooser, and every app that asks the portal at its start waited with it.
+---
+ src/main.rs | 31 +++++++++++++++++++++++++++++--
+ 1 file changed, 29 insertions(+), 2 deletions(-)
+
+diff --git a/src/main.rs b/src/main.rs
+index 3b9a8be..9f2417a 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -10,7 +10,8 @@ use std::boxed::Box;
+ use std::collections::HashMap;
+ use std::process::ExitCode;
+ 
+-use ashpd::zbus::fdo::RequestNameFlags;
++use ashpd::zbus::connection;
++use ashpd::zbus::fdo::{ObjectManager, RequestNameFlags};
+ use gtk::glib;
+ use tokio::runtime::Runtime;
+ use tokio::sync::mpsc;
+@@ -34,6 +35,11 @@ mod bin_config;
+ 
+ const LOG_DOMAIN: &str = "xdpp";
+ 
++/*
++ * Where the object lives that has zbus listen for calls before the name is requested.
++ */
++const READY_PATH: &str = "/mobi/phosh/phrosh";
++
+ const HELP: &str = "Usage:
+   {} [OPTION…]
+ 
+@@ -289,7 +295,28 @@ async fn ashpd_main(options: &Options, sender: mpsc::Sender<Message>, main_loop:
+         bin_config::DBUS_NAME
+     );
+ 
+-    if let Err(error) = builder.build().await {
++    /*
++     * `Builder::build` only spawns the task that takes method calls and requests the name at once.
++     * The call that activated us arrives with the name; if the task does not listen by then, the
++     * call is lost and its caller waits for the timeout. A connection built with an object waits
++     * for the task.
++     */
++    let connection = async {
++        connection::Builder::session()?
++            .serve_at(READY_PATH, ObjectManager)?
++            .build()
++            .await
++    };
++    let connection = match connection.await {
++        Ok(connection) => connection,
++        Err(error) => {
++            glib::g_critical!(LOG_DOMAIN, "D-Bus connection failed: {error}");
++            main_loop.quit();
++            return;
++        }
++    };
++
++    if let Err(error) = builder.build_with_connection(connection).await {
+         glib::g_critical!(LOG_DOMAIN, "ashpd server failed: {error}");
+         main_loop.quit();
+     }
+-- 
+2.56.1
+
