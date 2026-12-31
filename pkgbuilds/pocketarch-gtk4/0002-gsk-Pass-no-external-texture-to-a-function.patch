@@ -1,0 +1,124 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 09:36:58 +0100
+Subject: [PATCH] gsk: Pass no external texture to a function
+
+Adreno's GLSL compiler (OpenGL ES 3.2 V@0762.48.1) cannot compile a
+function that takes a samplerExternalOES. Beside the function of the
+same name for sampler2D it reports "function already has a body", and
+under a name of its own "INTERNAL ERROR: array indexing out of
+boundary". Every shader that draws an external texture has such a
+function, so none compiled, and a video whose pictures arrive as NV12
+dma-bufs stayed empty while its sound played.
+
+Write the function out in its two callers. They compute the same as
+before, on every GPU.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ gsk/gpu/shaders/common-gl.glsl | 24 -------------------
+ gsk/gpu/shaders/common.glsl    | 44 ++++++++++++++++++++++++++++++++++
+ 2 files changed, 44 insertions(+), 24 deletions(-)
+
+diff --git a/gsk/gpu/shaders/common-gl.glsl b/gsk/gpu/shaders/common-gl.glsl
+index f756b12..bcc1324 100644
+--- a/gsk/gpu/shaders/common-gl.glsl
++++ b/gsk/gpu/shaders/common-gl.glsl
+@@ -83,30 +83,6 @@ gsk_clip_mask_coverage (void)
+ }
+ #endif
+ 
+-#ifdef HAS_EXTERNAL_TEXTURES
+-vec4
+-gsk_texture_straight_alpha (samplerExternalOES tex,
+-                            vec2               pos)
+-{
+-  vec2 size = vec2 (textureSize (tex, 0));
+-  pos *= size;
+-  size -= vec2 (1.0);
+-  /* GL_CLAMP_TO_EDGE */
+-  pos = clamp (pos - 0.5, vec2 (0.0), size);
+-  ivec2 ipos = ivec2 (pos);
+-  pos = fract (pos);
+-  vec4 tl = texelFetch (tex, ipos, 0);
+-  tl.rgb *= tl.a;
+-  vec4 tr = texelFetch (tex, ipos + ivec2(1, 0), 0);
+-  tr.rgb *= tr.a;
+-  vec4 bl = texelFetch (tex, ipos + ivec2(0, 1), 0);
+-  bl.rgb *= bl.a;
+-  vec4 br = texelFetch (tex, ipos + ivec2(1, 1), 0);
+-  br.rgb *= br.a;
+-  return mix (mix (tl, tr, pos.x), mix (bl, br, pos.x), pos.y);
+-}
+-#endif
+-
+ layout(location = 0) out vec4 out_color;
+ void
+ gsk_set_output_color (vec4 color)
+diff --git a/gsk/gpu/shaders/common.glsl b/gsk/gpu/shaders/common.glsl
+index b5ea18d..6cdf230 100644
+--- a/gsk/gpu/shaders/common.glsl
++++ b/gsk/gpu/shaders/common.glsl
+@@ -164,7 +164,29 @@ gsk_texture0 (vec2 pos)
+   if (GSK_TEXTURE0_SAMPLE_OP == GDK_SHADER_DEFAULT)
+     return texture (GSK_TEXTURE0, pos);
+   else if (GSK_TEXTURE0_SAMPLE_OP == GDK_SHADER_STRAIGHT)
++#ifdef GSK_TEXTURE0_IS_EXTERNAL
++    {
++      /* Written out: Adreno's compiler fails on a function with an external sampler as parameter */
++      vec2 size = vec2 (textureSize (GSK_TEXTURE0, 0));
++      pos *= size;
++      size -= vec2 (1.0);
++      /* GL_CLAMP_TO_EDGE */
++      pos = clamp (pos - 0.5, vec2 (0.0), size);
++      ivec2 ipos = ivec2 (pos);
++      pos = fract (pos);
++      vec4 tl = texelFetch (GSK_TEXTURE0, ipos, 0);
++      tl.rgb *= tl.a;
++      vec4 tr = texelFetch (GSK_TEXTURE0, ipos + ivec2(1, 0), 0);
++      tr.rgb *= tr.a;
++      vec4 bl = texelFetch (GSK_TEXTURE0, ipos + ivec2(0, 1), 0);
++      bl.rgb *= bl.a;
++      vec4 br = texelFetch (GSK_TEXTURE0, ipos + ivec2(1, 1), 0);
++      br.rgb *= br.a;
++      return mix (mix (tl, tr, pos.x), mix (bl, br, pos.x), pos.y);
++    }
++#else
+     return gsk_texture_straight_alpha (GSK_TEXTURE0, pos);
++#endif
+   else if (GSK_TEXTURE0_SAMPLE_OP == GDK_SHADER_2_PLANES)
+     return vec4 (texture (GSK_TEXTURE0, pos).x, texture (GSK_TEXTURE0_1, pos).xy, 1.0).brga;
+   else if (GSK_TEXTURE0_SAMPLE_OP == GDK_SHADER_3_PLANES)
+@@ -191,7 +213,29 @@ gsk_texture1 (vec2 pos)
+   if (GSK_TEXTURE1_SAMPLE_OP == GDK_SHADER_DEFAULT)
+     return texture (GSK_TEXTURE1, pos);
+   else if (GSK_TEXTURE1_SAMPLE_OP == GDK_SHADER_STRAIGHT)
++#ifdef GSK_TEXTURE1_IS_EXTERNAL
++    {
++      /* Written out: Adreno's compiler fails on a function with an external sampler as parameter */
++      vec2 size = vec2 (textureSize (GSK_TEXTURE1, 0));
++      pos *= size;
++      size -= vec2 (1.0);
++      /* GL_CLAMP_TO_EDGE */
++      pos = clamp (pos - 0.5, vec2 (0.0), size);
++      ivec2 ipos = ivec2 (pos);
++      pos = fract (pos);
++      vec4 tl = texelFetch (GSK_TEXTURE1, ipos, 0);
++      tl.rgb *= tl.a;
++      vec4 tr = texelFetch (GSK_TEXTURE1, ipos + ivec2(1, 0), 0);
++      tr.rgb *= tr.a;
++      vec4 bl = texelFetch (GSK_TEXTURE1, ipos + ivec2(0, 1), 0);
++      bl.rgb *= bl.a;
++      vec4 br = texelFetch (GSK_TEXTURE1, ipos + ivec2(1, 1), 0);
++      br.rgb *= br.a;
++      return mix (mix (tl, tr, pos.x), mix (bl, br, pos.x), pos.y);
++    }
++#else
+     return gsk_texture_straight_alpha (GSK_TEXTURE1, pos);
++#endif
+   else if (GSK_TEXTURE1_SAMPLE_OP == GDK_SHADER_2_PLANES)
+     return vec4 (texture (GSK_TEXTURE1, pos).x, texture (GSK_TEXTURE1_1, pos).xy, 1.0).brga;
+   else if (GSK_TEXTURE1_SAMPLE_OP == GDK_SHADER_3_PLANES)
+-- 
+2.56.1
+

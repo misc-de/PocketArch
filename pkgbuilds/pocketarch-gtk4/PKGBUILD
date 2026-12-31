@@ -3,7 +3,7 @@
 
 pkgname=pocketarch-gtk4
 pkgver=4.24.2
-pkgrel=4
+pkgrel=5
 epoch=1
 pkgdesc="GObject-based multi-platform GUI toolkit, with minimize, maximize and close for windows on the desktop's screen"
 url="https://www.gtk.org/"
@@ -86,11 +86,13 @@ source=(
 	gtk4-querymodules.hook
 	gtk4-querymodules.script
 	0001-windowcontrols-Minimize-maximize-and-close-for-a-win.patch
+	0002-gsk-Pass-no-external-texture-to-a-function.patch
 )
 b2sums=('68ce0b331bdd0e4b9508dac785322a7919683ddfa22741800e401f0f5cc24d1e7ef9e1beab6b01245bae6d3a86a1eed4d6ebd9b08848da392d38e711f742df3a'
         'dd589bd1ad2b13f0e06f6899776a083f20a1aac24d4308d666ffd0d1cff38457b8257b8366f92e767b4233b3d86b6b54fa50339faf84c4801a824986366dce30'
         '4b90eb8d582509b09aab401313d4399cc139ad21b5dd7d45d79860d0764c7494c60714e0794e09823e51d1894ac032a994f27d79d1499abf24ee6f59bdb0c243'
-        'db2822361aaba42415bc0455246a42fab1159afe43a480d6d545cccfdeeda1064ceeb3be27ba83dae471da292259a7399ce7b0c67ec093d420faedee9745f924')
+        'db2822361aaba42415bc0455246a42fab1159afe43a480d6d545cccfdeeda1064ceeb3be27ba83dae471da292259a7399ce7b0c67ec093d420faedee9745f924'
+        'afaaf8c9fc37e072195776a7a5306a5c4dbc3ca658faf4fa463c1d41f474d16bccee84b4c36cb533cceca38897f8d0ce0279c9a6f2f329726b8e086532a66c4d')
 
 prepare() {
 	cd gtk
@@ -99,6 +101,10 @@ prepare() {
 	# bar, libadwaita's as well: phoc lets it minimize there only (pocketarch-phoc 0060), on the
 	# phone nothing changes
 	git apply -3 ../0001-windowcontrols-Minimize-maximize-and-close-for-a-win.patch
+
+	# Adreno compiled no shader that draws an external texture: videos stayed black on the
+	# Edge 50 Ultra (NV12 dma-bufs of its hardware decoder)
+	git apply -3 ../0002-gsk-Pass-no-external-texture-to-a-function.patch
 }
 
 build() {

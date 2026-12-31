@@ -285,7 +285,7 @@ def test_gtk4_package_takes_the_place_of_gtk4():
     assert re.search(r"^replaces=\(gtk4\)$", pkgbuild, re.M)
     assert re.search(r"^conflicts=\(gtk4\)$", pkgbuild, re.M)
     assert '"gtk4=$epoch:$pkgver"' in pkgbuild
-    assert re.findall(r"git apply -3 \.\./(\d{4})-", pkgbuild) == ["0001"]
+    assert re.findall(r"git apply -3 \.\./(\d{4})-", pkgbuild) == ["0001", "0002"]
     assert pkgbuild.count(PATCH4.name) == 2
     # Arch's gtk-update-icon-cache stays the one for GTK 3 and GTK 4
     assert 'rm -f "$pkgdir/usr/bin/gtk4-update-icon-cache"' in pkgbuild
