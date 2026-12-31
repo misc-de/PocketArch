@@ -1,7 +1,7 @@
 # Maintainer: misc-de <misc-de@users.noreply.github.com>
 
 pkgname=pocketarch-freigabe
-pkgver=20261231.0016
+pkgver=20261231.1708
 pkgrel=2
 pkgdesc="Approved versions of the packages the Plinius adaptations depend on"
 arch=(aarch64 x86_64)
@@ -180,7 +180,7 @@ conflicts_aarch64=(
 	"pam>1.7.4-1"  # linked by biomd-pam
 	"pango>1:1.59.0-1"  # linked by emilia
 	"pangomm>2.46.5-1"  # linked by pocketarch-waybar
-	"pcsclite>2.5.5-1"  # linked by pocketarch-wpa_supplicant
+	"pcsclite>2.5.6-1"  # linked by pocketarch-wpa_supplicant
 	"phosh>0.59.0-1"  # core list
 	"pipewire>1:1.6.12-1"  # core list
 	"pixman>0.46.4-1.1"  # linked by pocketarch-mutter

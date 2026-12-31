@@ -4,7 +4,7 @@
 
 pkgname=pocketarch-wpa_supplicant
 pkgver=2.12.2
-pkgrel=8
+pkgrel=9
 epoch=2
 pkgdesc="wpa_supplicant with a hotspot that MediaTek WLAN drivers accept"
 arch=(aarch64)
