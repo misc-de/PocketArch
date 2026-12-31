@@ -158,6 +158,61 @@ def test_a_wobbly_test_passes_when_run_again_alone(tree):
     assert tree.passed()["wobbly"] == ["tests/test_wobbly.py::test_wobbly"]
 
 
+@pytest.mark.parametrize("dies, status", [
+    ("import os\n\n\ndef test_dies():\n    os._exit(139)\n", 139),
+    ("import os\n\n\ndef test_dies():\n    os._exit(1)\n", 1),  # as if tests had failed
+    ("import os\n\n\ndef test_dies():\n    os._exit(0)\n", 0),  # as if all had passed
+    ("import os\n\n\ndef test_dies():\n    os.kill(os.getpid(), 9)\n", 137),
+])
+def test_a_group_that_died_stays_red_when_a_wobbly_test_passes(tree, dies, status):
+    tree.tests(dies=dies, wobbly=WOBBLY)
+    tree.result.parent.mkdir()
+    tree.result.write_text('{"earlier": true}')
+    r = tree.run("--jobs", "2")
+    assert r.returncode == 1, out(r)
+    assert "WOBBLY (failed among the others, passed alone): tests/test_wobbly.py" in r.stdout
+    assert re.search(rf"^DIED: group \d did not run to its end \(exit status {status}\)$",
+                     r.stdout, re.M), out(r)
+    assert not tree.result.exists()
+
+
+def test_a_file_that_failed_to_load_stays_red_when_it_loads_alone(tree):
+    """pytest runs none of the group's tests then, only this file's run again."""
+    loads_later = WOBBLY.replace("def test_wobbly():\n", "if True:\n") + "\n\n" + OK
+    tree.tests(loads=loads_later, ok=OK)
+    r = tree.run("--jobs", "2")
+    assert r.returncode == 1, out(r)
+    assert "again alone: 1 passed" in r.stdout
+    assert "DIED: group" in r.stdout and "(exit status 2)" in r.stdout
+    assert not tree.result.exists()
+
+
+@pytest.mark.parametrize("shards", ["raise SystemExit(1)\n", "print('tests/test_ok.py')\n1 / 0\n",
+                                    ""])
+def test_without_groups_nothing_counts_as_tested(tree, shards):
+    tree.tests(ok=OK)
+    (tree.root / "tools" / "test-shards.py").write_text(shards)
+    r = tree.run("--jobs", "2")
+    assert r.returncode == 1, out(r)
+    assert "nothing was tested" in r.stderr
+    assert not tree.result.exists()
+
+
+def test_a_group_without_a_selected_test_did_not_die(tree):
+    tree.tests(ok=OK, wobbly=WOBBLY)
+    r = tree.run("--jobs", "2", "-k", "wobbly")
+    assert r.returncode == 0, out(r)
+    assert "1 deselected" in r.stdout and "DIED" not in r.stdout
+
+
+def test_a_single_test_by_name_runs(tree):
+    tree.tests(ok=OK + "\n\n" + BROKEN)
+    r = tree.run("--jobs", "2", "tests/test_ok.py::test_ok")
+    assert r.returncode == 0 and "1 passed" in r.stdout, out(r)
+    r = tree.run("--jobs", "2", "tests/test_ok.py::test_broken")
+    assert r.returncode == 1 and "1 failed" in r.stdout, out(r)
+
+
 def test_a_broken_test_stays_red_and_takes_the_gate_back(tree):
     tree.tests(ok=OK)
     assert tree.run("--jobs", "2").returncode == 0

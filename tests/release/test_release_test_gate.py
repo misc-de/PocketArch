@@ -2,14 +2,16 @@
 # tools/publish.sh makes before a package goes to beta. The script runs against a tree in
 # tmp_path (its ROOT moved there); the result file is in tmp_path too (PLINIUS_TEST_PASS).
 
+import hashlib
 import json
 import os
+import shutil
 import subprocess
 
 import pytest
 
 from conftest import TOOLS, load_script
-from release_sim import write_db
+from release_sim import write_db, write_tar
 
 SCRIPT = TOOLS / "test-gate.py"
 
@@ -50,12 +52,22 @@ class Tree:
         entries = {}
         for stem, (base, version) in packages.items():
             fn = f"{stem}-aarch64.pkg.tar.zst"
-            (self.repo / fn).write_bytes(f"package {stem}".encode())
+            self.build(fn, base)
             if stem in in_beta:
-                (self.beta / fn).write_bytes(f"package {stem}".encode())
+                shutil.copy(self.repo / fn, self.beta / fn)
             entries[stem] = {"FILENAME": fn, "NAME": stem.rsplit("-", 2)[0], "BASE": base,
                              "VERSION": version}
         return write_db(self.repo / "plinius-local.db.tar.gz", entries)
+
+    def build(self, fn, base, script=None):
+        """The package file as makepkg leaves it: the PKGBUILD's checksum, the install script"""
+        pkgbuild = self.pkgbuilds / base / "PKGBUILD"
+        text = pkgbuild.read_bytes() if pkgbuild.exists() else b""
+        members = {".BUILDINFO": f"format = 2\npkgbase = {base}\npkgbuild_sha256sum = "
+                                 f"{hashlib.sha256(text).hexdigest()}\n".encode()}
+        if script is not None:
+            members[".INSTALL"] = script.encode()
+        write_tar(self.repo / fn, members)
 
     def main(self, *args):
         return self.mod.main(list(args))
@@ -246,11 +258,12 @@ def test_check_passes_what_the_green_run_saw(tree, capsys):
 def test_check_a_package_beta_has_in_another_build(tree):
     tree.package("foo")
     tree.built({"foo-1.0-1": ("foo", "1.0-1")})
-    (tree.beta / "foo-1.0-1-aarch64.pkg.tar.zst").write_bytes(b"package foo-1.0-X")  # same size
+    built = (tree.repo / "foo-1.0-1-aarch64.pkg.tar.zst").read_bytes()
+    (tree.beta / "foo-1.0-1-aarch64.pkg.tar.zst").write_bytes(built[:-1] + b"X")  # same size
     assert tree.check() == 1
     (tree.beta / "foo-1.0-1-aarch64.pkg.tar.zst").write_bytes(b"other size")
     assert tree.check() == 1
-    (tree.beta / "foo-1.0-1-aarch64.pkg.tar.zst").write_bytes(b"package foo-1.0-1")
+    (tree.beta / "foo-1.0-1-aarch64.pkg.tar.zst").write_bytes(built)
     assert tree.check() == 0
 
 
@@ -322,12 +335,107 @@ def test_check_without_a_pkgbuild_or_with_a_broken_one(tree, capsys):
 def test_check_database_without_base_takes_the_name(tree):
     tree.package("foo")
     fn = "foo-1.0-1-aarch64.pkg.tar.zst"
-    (tree.repo / fn).write_bytes(b"x")
+    tree.build(fn, "foo")
     write_db(tree.repo / "plinius-local.db.tar.gz",
              {"foo-1.0-1": {"FILENAME": fn, "NAME": "foo", "VERSION": "1.0-1",
                             "DEPENDS": ["glib2", "bash"]}})
     tree.green_run()
     assert tree.check() == 0
+
+
+# --- built from these sources -------------------------------------------------------------------------
+
+FOO = "foo-1.0-1-aarch64.pkg.tar.zst"
+
+
+def test_check_same_version_from_another_pkgbuild(tree, capsys):
+    """The sources changed and passed the tests, but the package is from before (no new pkgrel)."""
+    d = tree.package("foo")
+    tree.built({"foo-1.0-1": ("foo", "1.0-1")})
+    with open(d / "PKGBUILD", "a") as f:
+        f.write("sha256sums=(0123)\n")
+    tree.green_run()
+    assert tree.check() == 1
+    assert f"foo: {FOO} was not built from the PKGBUILD in the tree: rebuild it" in \
+        capsys.readouterr().err
+    tree.build(FOO, "foo")
+    assert tree.check() == 0
+
+
+@pytest.mark.parametrize("content", [b"no archive", None])
+def test_check_a_package_that_does_not_say_what_it_is_from(tree, capsys, content):
+    tree.package("foo")
+    tree.built({"foo-1.0-1": ("foo", "1.0-1")})
+    if content is None:
+        write_tar(tree.repo / FOO, {".PKGINFO": b"pkgname = foo\n"})
+    else:
+        (tree.repo / FOO).write_bytes(content)
+    tree.green_run()
+    assert tree.check() == 1
+    assert "was not built from the PKGBUILD in the tree" in capsys.readouterr().err
+
+
+def test_check_every_part_of_a_split_package(tree, capsys):
+    tree.package("biomd", "0.3-4")
+    tree.built({"biomd-0.3-4": ("biomd", "0.3-4"), "biomd-tools-0.3-4": ("biomd", "0.3-4")})
+    write_tar(tree.repo / "biomd-tools-0.3-4-aarch64.pkg.tar.zst",
+              {".BUILDINFO": b"pkgbuild_sha256sum = 00\n"})
+    tree.green_run()
+    assert tree.check() == 1
+    err = capsys.readouterr().err
+    assert "biomd: biomd-tools-0.3-4-aarch64.pkg.tar.zst was not built" in err
+    assert "biomd: biomd-0.3-4" not in err
+
+
+def test_check_the_install_script_is_the_trees(tree, capsys):
+    d = tree.package("foo", files={"foo.install": "post_install() { :; }\n",
+                                   "foo-tools.install": "post_install() { true; }\n"})
+    tree.built({"foo-1.0-1": ("foo", "1.0-1")})
+    tree.green_run()
+    assert tree.check() == 0  # a part without a script
+    for script in ("post_install() { :; }\n", "post_install() { true; }\n"):
+        tree.build(FOO, "foo", script)
+        assert tree.check() == 0
+    (d / "foo-tools.install").write_text("post_install() { false; }\n")
+    tree.green_run()
+    assert tree.check() == 1
+    assert f"foo: {FOO} has another install script than the tree: rebuild it" in \
+        capsys.readouterr().err
+
+
+@pytest.mark.parametrize("arrays, unchecked", [
+    ("source=(a.c)\nsha256sums=(12)\n", None),
+    ("source=(a.c b.c)\nsha256sums=(12 SKIP)\n", "b.c"),
+    ("source=(a.c b.c)\nsha256sums=(SKIP SKIP)\n", "a.c, b.c"),
+    ("source=(a.c)\nsha256sums=(SKIP)\nb2sums=(12)\n", None),
+    ("source=(a.c)\n", "a.c"),
+    ("files=(x y)\nsums=(1)\nsource=(a.c)\nsha256sums=(SKIP)\n", "a.c"),
+    # What comes from the network is another matter: a git commit names its content
+    ("source=(git+https://example.org/x.git#commit=1 x::https://example.org/y)\n"
+     "sha256sums=(SKIP SKIP)\n", None),
+    ("source=(a.c)\nsha256sums=(12)\nsource_aarch64=(b.bin)\nsha256sums_aarch64=(SKIP)\n", "b.bin"),
+    ("source=(a.c)\nsha256sums=(SKIP)\nsource_aarch64=(b.bin)\nsha256sums_aarch64=(12)\n", "a.c"),
+])
+def test_check_local_sources_need_a_checksum(tree, capsys, arrays, unchecked):
+    d = tree.package("foo")
+    with open(d / "PKGBUILD", "a") as f:
+        f.write(arrays)
+    tree.built({"foo-1.0-1": ("foo", "1.0-1")})
+    tree.green_run()
+    assert tree.check() == (1 if unchecked else 0)
+    err = capsys.readouterr().err
+    if unchecked:
+        assert f"foo: no checksum in the PKGBUILD for {unchecked}: the package cannot be" in err
+
+
+def test_check_sources_that_cannot_be_read(tree, capsys):
+    d = tree.package("foo")
+    with open(d / "PKGBUILD", "a") as f:
+        f.write("readonly files=x\nsource=(a.c)\nsha256sums=(SKIP)\n")
+    tree.built({"foo-1.0-1": ("foo", "1.0-1")})
+    tree.green_run()
+    assert tree.check() == 1
+    assert "foo: the sources of its PKGBUILD cannot be read: " in capsys.readouterr().err
 
 
 # --- command line -----------------------------------------------------------------------------------

@@ -216,10 +216,15 @@ change to `tools/project-watch.py`, `watch_sources.py`, `status.py`, `freigabe.p
   versions or would version; for a symbolic link the link and the file it leads to.
 - A green run writes `build/test-pass.json` with the directories that did not change while it ran.
   A test that failed among the others and passed alone is recorded as wobbly; the run counts as
-  green. A red run deletes the file: no package counts as tested.
+  green. A group of tests that did not run to its end (a crash, a file that cannot be collected)
+  makes the run red, whatever passes when run again. A red run deletes the file: no package counts
+  as tested.
 - `test-gate.py check` looks at every package that beta does not have byte for byte. Each must be
   built at the version its PKGBUILD in the tree has, and its directory must still have the
   fingerprint of the last green run.
+- The package itself must come from these sources, not from an earlier state with the same version:
+  its `.BUILDINFO` holds the checksum of the PKGBUILD in the tree, its install script is one of the
+  tree's, and every local file in `source=()` has a checksum in the PKGBUILD (no `SKIP`).
 
 `--untested` overrides the gate and says so.
 

@@ -96,7 +96,8 @@ tools/run-tests.sh --coverage # line coverage of Python and C in build/coverage/
 ```
 
 `tools/publish.sh` puts a package into beta only through the test gate (`tools/test-gate.py`):
-it must be built from the version its PKGBUILD has in the tree, and its directory must be
+it must be built from the PKGBUILD in the tree as it is now (also a change without a new `pkgrel`
+needs a rebuild; local sources need a checksum, not `SKIP`), and its directory must be
 unchanged since the last full green run of `tools/run-tests.sh` (no paths, no pytest arguments;
 a red full run takes every package back). So after the last change to a package: build it, run
 the full suite, then publish. `--untested` overrides the gate for an emergency and says so.

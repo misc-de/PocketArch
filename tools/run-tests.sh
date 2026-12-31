@@ -12,7 +12,9 @@
 #                build/coverage/ (report.txt Python, c-report.txt C)
 #
 # With groups (--jobs above 1) a test that failed is run once more on its own; one that passes
-# then is named WOBBLY, and the run counts as green. A full run (no paths, no pytest arguments,
+# then is named WOBBLY, and the run counts as green. A group that did not get to its end (it
+# crashed, was killed, or a file could not be collected) keeps the run red whatever passes then:
+# nobody knows what its other tests would have said. A full run (no paths, no pytest arguments,
 # no --quick) feeds the test gate of tools/publish.sh: green, it records the fingerprints of the
 # package directories that did not change while it ran (tools/test-gate.py,
 # build/test-pass.json); red, no package counts as tested until the next green full run.
@@ -40,6 +42,8 @@ for a in "$@"; do
 	esac
 done
 ((jobs >= 1)) || jobs=1
+# Groups are made of whole files: single tests (file.py::test) run in one process
+[[ ${paths[*]} != *::* ]] || jobs=1
 full=$((${#args[@]} == 0 && ${#paths[@]} == 0))
 wobbly=()
 
@@ -82,13 +86,17 @@ run_pytest() {
 		"${runner[@]}" "${args[@]}" "${paths[@]}"
 		return
 	fi
-	local groups=() pids=() status=0 i
+	local groups=() pids=() status=0 i rc list died=()
 	work=$(mktemp -d /tmp/plinius-tests.XXXXXX)
 	# Who owns the directory: a run killed outright (SIGKILL, a stopped background task) never
 	# gets to finish(), and the next run clears what it left once this process is gone
 	# (sweep_dead_runs in tests/conftest.py)
 	echo $$ >"$work/.owner"
-	mapfile -t groups < <(python3 tools/test-shards.py "$jobs" "${paths[@]}")
+	if ! list=$(python3 tools/test-shards.py "$jobs" "${paths[@]}") || [[ -z $list ]]; then
+		echo "Error: no groups of test files (tools/test-shards.py), nothing was tested" >&2
+		return 1
+	fi
+	mapfile -t groups <<<"$list"
 	for i in "${!groups[@]}"; do
 		read -ra files <<<"${groups[$i]}"
 		"${runner[@]}" "${args[@]}" -q --basetemp="$work/$i" --junitxml="$work/$i.xml" \
@@ -96,7 +104,15 @@ run_pytest() {
 		pids+=($!)
 	done
 	for i in "${!pids[@]}"; do
-		wait "${pids[$i]}" || status=1
+		rc=0
+		wait "${pids[$i]}" || rc=$?
+		((rc == 0)) || status=1
+		# At its end pytest writes the report, names each failure and exits with 0 or 1. Anything
+		# else is a group whose tests did not all run (5: none of them was asked for, as with -k)
+		if [[ ! -s $work/$i.xml ]] || ((rc > 1 && (full || rc != 5))) ||
+			{ ((rc == 1)) && ! grep -qE '^(FAILED|ERROR) ' "$work/$i.log"; }; then
+			died+=("group $i did not run to its end (exit status $rc)")
+		fi
 	done
 	# A test that fails only among the others (timing, load) gets one more chance on its own
 	local failed=()
@@ -113,6 +129,7 @@ run_pytest() {
 			status=0
 		fi
 	fi
+	((${#died[@]} == 0)) || status=1
 	# The failures and the summary line of every group, the full output in the logs
 	for i in "${!groups[@]}"; do
 		grep -E '^(FAILED|ERROR|XPASS) ' "$work/$i.log" || true
@@ -124,6 +141,7 @@ run_pytest() {
 		printf 'again alone: %s\n' "$(tail -n 1 "$work/again.log")"
 		((${#wobbly[@]} == 0)) || printf 'WOBBLY (failed among the others, passed alone): %s\n' "${wobbly[@]}"
 	fi
+	((${#died[@]} == 0)) || printf 'DIED: %s\n' "${died[@]}"
 	python3 tools/test-shards.py --record "$work"/*.xml || true
 	if ((status)); then
 		echo "Logs of the groups: $work/*.log"

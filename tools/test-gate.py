@@ -11,7 +11,8 @@
 #        tools/test-gate.py check DB BETA_DIR    every package of the repo database DB that BETA_DIR
 #                                                does not have yet (byte for byte) must have been
 #                                                built from the PKGBUILD version in the tree, from
-#                                                a directory unchanged since the last green run
+#                                                a directory unchanged since the last green run,
+#                                                and from exactly these sources (source_problems)
 #
 # The result of the last full run is build/test-pass.json (PLINIUS_TEST_PASS overrides). A
 # directory's fingerprint covers every file git versions or would version (ignored ones such as
@@ -173,12 +174,72 @@ def pkgbuild_version(name):
     return r.stdout if r.returncode == 0 else ""
 
 
+# Local files in source=() that no checksum covers: makepkg takes them as they are
+UNCHECKED = r"""
+source ./PKGBUILD >/dev/null 2>&1 || exit 1
+unset -v files sums s i k  # the PKGBUILD may use these names too
+for s in "${!source@}"; do
+	[[ $s == source || $s == source_* ]] || continue
+	declare -n files=$s
+	for i in "${!files[@]}"; do
+		[[ ${files[i]} != *://* ]] || continue
+		for k in ck md5 sha1 sha224 sha256 sha384 sha512 b2; do
+			declare -n sums=${k}sums${s#source}
+			[[ ${sums[i]:-SKIP} == SKIP ]] || continue 2
+		done
+		printf '%s\n' "${files[i]%%::*}"
+	done
+done
+exit 0
+"""
+
+
+def member(pkgfile, name):
+    """Content of a file at the top of a package (.BUILDINFO, .INSTALL), None without it"""
+    r = subprocess.run(["bsdtar", "-xOqf", pkgfile, name], capture_output=True)
+    return r.stdout if r.returncode == 0 else None
+
+
+def source_problems(name, pkgfiles):
+    """Why these packages are not shown to come from pkgbuilds/<name> as it is now. makepkg notes
+    the checksum of the PKGBUILD in .BUILDINFO, and the PKGBUILD those of its sources; the install
+    script is in no checksum, but it is in the package as it was."""
+    d = os.path.join(PKGBUILDS, name)
+    problems = []
+    with open(os.path.join(d, "PKGBUILD"), "rb") as f:
+        want = hashlib.sha256(f.read()).hexdigest()
+    scripts = []
+    for fn in sorted(os.listdir(d)):
+        if fn.endswith(".install"):
+            with open(os.path.join(d, fn), "rb") as f:
+                scripts.append(f.read())
+    for p in pkgfiles:
+        info = (member(p, ".BUILDINFO") or b"").decode("utf-8", "replace").splitlines()
+        if f"pkgbuild_sha256sum = {want}" not in info:
+            problems.append(f"{os.path.basename(p)} was not built from the PKGBUILD in the tree: "
+                            "rebuild it")
+        elif scripts:
+            script = member(p, ".INSTALL")
+            if script is not None and script not in scripts:
+                problems.append(f"{os.path.basename(p)} has another install script than the tree: "
+                                "rebuild it")
+    r = subprocess.run(["bash", "-c", UNCHECKED], cwd=d, capture_output=True, text=True,
+                       stdin=subprocess.DEVNULL)
+    if r.returncode or r.stderr:
+        problems.append("the sources of its PKGBUILD cannot be read: " + r.stderr.strip())
+    elif r.stdout.strip():
+        problems.append("no checksum in the PKGBUILD for " + ", ".join(r.stdout.split("\n")[:-1])
+                        + ": the package cannot be traced to its sources")
+    return problems
+
+
 def cmd_check(db, beta):
     repo = os.path.dirname(os.path.abspath(db))
-    new = {}
+    new, files = {}, {}
     for fn, base, version in db_entries(db):
         if not same_file(os.path.join(repo, fn), os.path.join(beta, fn)):
             new.setdefault(base, set()).add(version)
+            files.setdefault(base, []).append(os.path.join(repo, fn))
     if not new:
         print("==> test gate: nothing new for beta", file=sys.stderr)
         return 0
@@ -198,6 +259,7 @@ def cmd_check(db, beta):
             problems.append(f"{base}: built as {', '.join(sorted(versions))}, the tree has "
                             f"{tree or 'a PKGBUILD that does not load'}: rebuild it from the tree")
             continue
+        problems += [f"{base}: {p}" for p in source_problems(base, files[base])]
         if passed is None:
             problems.append(f"{base}: no green full test run")
         elif base not in passed["packages"]:
