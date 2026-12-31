@@ -206,6 +206,11 @@ asks for the user's PIN. lpac gets the GSMA CI roots and the system's CAs, so it
   So PipeWire moves no SCO data there (`bluez5.hw-offload-sco`); it opens the link with the vendor
   data path (`bluez5.hw-offload-datapath = 1`), which needs the kernel's codec offload, switched
   on by bluetoothd (`--kernel=a6695ace-…`, `ctwo-device`).
+- **The chip's supply on the Edge 50 Ultra** is no rfkill switch (patch 0010 of `ctwo-kernel`).
+  Qualcomm's `btpower` driver offers it as a second Bluetooth switch, `bt_power`. Turning Bluetooth
+  off in the quick settings blocks every switch of the type and would cut the chip's power under
+  the open HAL; Bluetooth then stays off although the quick settings show it on. The HAL turns the
+  supply on and off itself, through `/dev/btpower`.
 - `mpris-proxy` runs in the session, so play, pause and next from a car or headset reach the players.
 
 ### LE Audio and Auracast

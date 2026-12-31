@@ -1,0 +1,58 @@
+From 20cf17b37ad33f43e4c7433b54e4236b5ca529af Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 16:16:09 +0100
+Subject: [PATCH] rfkill: No switch for the supply of Qualcomm's Bluetooth chip
+
+The Edge 50 Ultra has two Bluetooth switches: hci0's, and "bt_power" of
+Qualcomm's btpower driver, which is the chip's supply. Turning Bluetooth
+off in the quick settings blocks both, and the chip loses its power
+while the Android Bluetooth HAL (bluebinder) still has it open. When
+Bluetooth is turned on again the reset fails with -ENODEV and bluebinder
+starts anew. systemd-rfkill then gives the new hci0 the saved state of
+the old one, blocked, while bt_power is not: Bluetooth stays off, and
+the quick settings, which show off only if every switch is blocked, show
+it on.
+
+The HAL turns the supply on and off itself, through /dev/btpower.
+rfkill_register() therefore leaves "bt_power" out, and
+rfkill_unregister() returns for a switch that was never registered.
+---
+ net/rfkill/core.c | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
+
+diff --git a/net/rfkill/core.c b/net/rfkill/core.c
+index fdc11a9..0f19985 100644
+--- a/net/rfkill/core.c
++++ b/net/rfkill/core.c
+@@ -1061,6 +1061,17 @@ int __must_check rfkill_register(struct rfkill *rfkill)
+ 		goto unlock;
+ 	}
+ 
++	/* Qualcomm's btpower driver offers the chip's supply as a second Bluetooth switch. A
++	 * program that turns Bluetooth off blocks every switch of the type and so cuts the chip's
++	 * power behind the back of the Android Bluetooth HAL, which owns the chip and turns the
++	 * supply on and off itself, through /dev/btpower. The switch stays out of sight; hci0's
++	 * is the one that counts. To the driver this is success: it needs nothing from it.
++	 */
++	if (!strcmp(rfkill->name, "bt_power")) {
++		error = 0;
++		goto unlock;
++	}
++
+ 	rfkill->idx = rfkill_no;
+ 	dev_set_name(dev, "rfkill%lu", rfkill_no);
+ 	rfkill_no++;
+@@ -1117,6 +1128,10 @@ void rfkill_unregister(struct rfkill *rfkill)
+ {
+ 	BUG_ON(!rfkill);
+ 
++	/* Never registered: rfkill_register() leaves "bt_power" out */
++	if (!rfkill->registered)
++		return;
++
+ 	if (rfkill->ops->poll)
+ 		cancel_delayed_work_sync(&rfkill->poll_work);
+ 
+-- 
+2.56.1
+
