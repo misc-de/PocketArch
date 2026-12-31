@@ -1,0 +1,36 @@
+From 533c67eb4dc0d526238c61ab6586814cea41b407 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Guido=20G=C3=BCnther?= <agx@sigxcpu.org>
+Date: Tue, 10 Nov 2026 15:00:12 +0100
+Subject: [PATCH] audio-settings: Ignore when we changed the volume
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+`vol_bar_value_changed_cb` is invoked when the adjustment changed.
+Return early from there if the change is triggered by
+`update_output_vol_bar` which is the single place that updates the
+adjusment.
+
+Signed-off-by: Guido Günther <agx@sigxcpu.org>
+Part-of: <https://gitlab.gnome.org/World/Phosh/phosh/-/merge_requests/2000>
+---
+ src/settings/audio-settings.c | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/src/settings/audio-settings.c b/src/settings/audio-settings.c
+index 498760231..e1d7deff7 100644
+--- a/src/settings/audio-settings.c
++++ b/src/settings/audio-settings.c
+@@ -215,6 +215,9 @@ vol_bar_value_changed_cb (PhoshChannelBar *bar, PhoshAudioSettings *self)
+   double volume, rounded;
+   g_autofree char *name = NULL;
+ 
++  if (self->setting_volume)
++    return;
++
+   if (!self->output_stream)
+     self->output_stream = g_object_ref (phosh_audio_manager_get_default_sink (self->audio_manager));
+ 
+-- 
+GitLab
+

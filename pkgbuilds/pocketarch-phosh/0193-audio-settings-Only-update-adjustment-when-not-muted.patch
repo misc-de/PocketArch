@@ -1,0 +1,45 @@
+From 8b28fea55b23b2462f2bf2607ab2475ff08765d6 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Guido=20G=C3=BCnther?= <agx@sigxcpu.org>
+Date: Tue, 10 Nov 2026 14:58:52 +0100
+Subject: [PATCH] audio-settings: Only update adjustment when not muted
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Unmuting will set the right value
+
+Signed-off-by: Guido Günther <agx@sigxcpu.org>
+Part-of: <https://gitlab.gnome.org/World/Phosh/phosh/-/merge_requests/2000>
+---
+ src/settings/audio-settings.c | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/src/settings/audio-settings.c b/src/settings/audio-settings.c
+index a3eaa4c55..498760231 100644
+--- a/src/settings/audio-settings.c
++++ b/src/settings/audio-settings.c
+@@ -68,6 +68,7 @@ static void
+ update_output_vol_bar (PhoshAudioSettings *self)
+ {
+   GtkAdjustment *adj;
++  gboolean muted = gvc_mixer_stream_get_is_muted (self->output_stream);
+ 
+   self->setting_volume = TRUE;
+   phosh_channel_bar_set_base_volume (self->output_vol_bar,
+@@ -76,8 +77,11 @@ update_output_vol_bar (PhoshAudioSettings *self)
+                                       self->allow_volume_above_100_percent &&
+                                       gvc_mixer_stream_get_can_decibel (self->output_stream));
+   adj = phosh_channel_bar_get_adjustment (self->output_vol_bar);
+-  g_debug ("Adjusting volume to %d", gvc_mixer_stream_get_volume (self->output_stream));
+-  gtk_adjustment_set_value (adj, gvc_mixer_stream_get_volume (self->output_stream));
++  phosh_channel_bar_set_is_muted (self->output_vol_bar, muted);
++  if (!muted) {
++    g_debug ("Adjusting volume to %d", gvc_mixer_stream_get_volume (self->output_stream));
++    gtk_adjustment_set_value (adj, gvc_mixer_stream_get_volume (self->output_stream));
++  }
+   self->setting_volume = FALSE;
+ }
+ 
+-- 
+GitLab
+

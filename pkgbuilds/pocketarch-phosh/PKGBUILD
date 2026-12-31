@@ -3,7 +3,7 @@
 
 pkgname=pocketarch-phosh
 pkgver=0.59.0
-pkgrel=114
+pkgrel=117
 pkgdesc="Phosh mobile shell with a restart button, NFC, cast and USB switches and settings for the notch, the app overview and the calendar week"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # Debug symbols in a -debug package (ALARM's makepkg.conf has !debug): perf names Phosh's functions
@@ -257,6 +257,9 @@ source=(
 	0190-wifi-manager-No-look-alikes-in-a-new-hotspot-s-passw.patch
 	0191-call-display-The-contact-s-picture-large-above-the-na.patch
 	0192-call-Take-the-contact-s-picture-also-when-it-comes-la.patch
+	0193-audio-settings-Only-update-adjustment-when-not-muted.patch
+	0194-audio-settings-Ignore-when-we-changed-the-volume.patch
+	0195-brightness-manager-The-offset-only-counts-in-its-lig.patch
 	phoc-ini-merge
 )
 sha256sums=('SKIP'
@@ -455,6 +458,9 @@ sha256sums=('SKIP'
 	'47e0385684b10459197ed142b3b8c19377ca9840a3355d6ff216f70177edcb39'
 	'447e505f851f1829110530b6614a80ac2342973750dc58c4bbdd1abe43eb0f3c'
 	'a3c24c3962d491c6ed2359a86a36efaf76917ab0f778e450c6ad70a6d8c836a5'
+	'5ba484932a5e13307630f90bb2a0550cc422251e5885a797f981cb3ed3c3d451'
+	'5599657728d279dc66c8fca53915434ba4b43fbad19fe985b3a8a54a2bba4eaa'
+	'de2dc654654d4f0c3de287e30193c47352557b0691b24a120f2f0ecdf9bb5eba'
 	'f4ee3592e25f6a41fe0f3042097a060c54a09070dd3f6b55edc1905870af3be6')
 
 prepare() {
@@ -954,6 +960,12 @@ prepare() {
 	patch -d phosh/subprojects/libcall-ui -Np1 -i "$srcdir/0191-call-display-The-contact-s-picture-large-above-the-na.patch"
 	# The contact's picture also when Calls finds the contact only while the phone rings
 	patch -d phosh -Np1 -i "$srcdir/0192-call-Take-the-contact-s-picture-also-when-it-comes-la.patch"
+	# An output that starts at 0 % for a moment, as a broadcast's does, was muted for good: the volume
+	# bar followed it to 0 and took that for the person's choice (both from upstream's main branch)
+	patch -d phosh -Np1 -i "$srcdir/0193-audio-settings-Only-update-adjustment-when-not-muted.patch"
+	patch -d phosh -Np1 -i "$srcdir/0194-audio-settings-Ignore-when-we-changed-the-volume.patch"
+	# Auto brightness: where the slider was put counts in that light, not in any light for good
+	patch -d phosh -Np1 -i "$srcdir/0195-brightness-manager-The-offset-only-counts-in-its-lig.patch"
 	# German: "WiFi" instead of "WLAN" in Phosh's own translation (msgstr lines only)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' phosh/po/de.po
 }

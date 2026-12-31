@@ -1,0 +1,244 @@
+From 3e7ffdad816acea4e194dadd35696f6774250a74 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 17:15:29 +0100
+Subject: [PATCH] brightness-manager: The offset only counts in its light
+
+Plinius: where the user puts the slider with auto brightness on became
+an offset for good: set low on one evening the display stayed dark in
+any light from then on, after a restart too.
+
+Now it counts in the light it was set in. In a clearly different one the
+auto brightness has no offset, and once that light lasted a minute the
+offset is forgotten; before that it comes back with its light, as the
+first value after the display came on is often that of a pocket. In a
+slightly darker light only the offset's share counts, so that it doesn't
+take the display down to nothing. The
+offset is also forgotten after half an hour with the display off, on a
+clock that goes on while the phone sleeps, and when Phosh starts.
+---
+ data/mobi.phosh.shell.gschema.xml |   3 +-
+ src/brightness-manager.c          | 125 ++++++++++++++++++++++++++++--
+ 2 files changed, 119 insertions(+), 9 deletions(-)
+
+diff --git a/data/mobi.phosh.shell.gschema.xml b/data/mobi.phosh.shell.gschema.xml
+index 7bf28496..2a52f0ef 100644
+--- a/data/mobi.phosh.shell.gschema.xml
++++ b/data/mobi.phosh.shell.gschema.xml
+@@ -120,7 +120,8 @@
+       <range min="-1.0" max="1.0"/>
+       <summary>Auto brightness offset</summary>
+       <description>
+-        Fixed offset added to the calculated auto brightnes value.
++        Offset added to the calculated auto brightness value. It is forgotten once the light
++        was another one for a while, the display was off for long, or Phosh starts.
+       </description>
+     </key>
+   </schema>
+diff --git a/src/brightness-manager.c b/src/brightness-manager.c
+index 2c431d14..ced95e8a 100644
+--- a/src/brightness-manager.c
++++ b/src/brightness-manager.c
+@@ -17,6 +17,7 @@
+ #include "util.h"
+ 
+ #include <math.h>
++#include <time.h>
+ 
+ #define KEYBINDINGS_SCHEMA_ID "org.gnome.shell.keybindings"
+ #define KEYBINDING_KEY_BRIGHTNESS_UP "screen-brightness-up"
+@@ -72,6 +73,10 @@ struct _PhoshBrightnessManager {
+     PhoshAutoBrightness *tracker;
+     double   base;
+     double   offset;
++    /* Plinius: when the offset ends, see OFFSET_LIGHT_RANGE */
++    double   offset_light; /* the tracker's brightness the offset was set at */
++    gint64   away_since;   /* since when the light is another one, 0: it isn't */
++    gint64   off_since;    /* since when auto brightness is off, 0: never was */
+     guint    night_light_temp;
+     gboolean can_night_light;
+   } auto_brightness;
+@@ -339,6 +344,94 @@ compensate_night_light (PhoshBrightnessManager *self)
+ }
+ 
+ 
++/*
++ * Plinius: the offset is what the user wants in the light they set it in, not forever: set low on
++ * one evening it kept the display dark in any light from then on, after a restart too. In another
++ * light, two of the tracker's steps (0.15 each) away or more, it doesn't count, and is forgotten
++ * once that light lasted. Until then it comes back with its light: the first value after the
++ * display came on is often that of a pocket or of a hand on the sensor. It is forgotten as well
++ * when the display was off for long, and when Phosh starts.
++ */
++#define OFFSET_LIGHT_RANGE 0.2
++#define OFFSET_AWAY_TIME   (60 * G_TIME_SPAN_SECOND)
++#define OFFSET_OFF_TIME    (30 * G_TIME_SPAN_MINUTE)
++
++
++/* Plinius: goes on while the phone sleeps, unlike g_get_monotonic_time () */
++static gint64
++get_boot_time (void)
++{
++  struct timespec ts;
++
++  clock_gettime (CLOCK_BOOTTIME, &ts);
++  return ts.tv_sec * G_TIME_SPAN_SECOND + ts.tv_nsec / 1000;
++}
++
++
++/* Plinius: a new offset, for the light there is now */
++static void
++set_offset (PhoshBrightnessManager *self, double offset)
++{
++  self->auto_brightness.offset = offset;
++  self->auto_brightness.offset_light =
++    phosh_auto_brightness_get_brightness (self->auto_brightness.tracker);
++  self->auto_brightness.away_since = 0;
++}
++
++
++static void
++forget_offset (PhoshBrightnessManager *self)
++{
++  g_debug ("Forgetting auto-brightness offset %f", self->auto_brightness.offset);
++  self->auto_brightness.offset = 0.0;
++  self->auto_brightness.away_since = 0;
++  g_settings_reset (self->settings_brightness, BRIGHTNESS_KEY_AUTO_BRIGHTNESS_OFFSET);
++}
++
++
++static gboolean
++was_away_for_long (PhoshBrightnessManager *self)
++{
++  return self->auto_brightness.away_since &&
++    get_boot_time () - self->auto_brightness.away_since >= OFFSET_AWAY_TIME;
++}
++
++
++/* Plinius: whether the offset counts in the light the tracker is at */
++static void
++check_offset (PhoshBrightnessManager *self, double light)
++{
++  if (G_APPROX_VALUE (self->auto_brightness.offset, 0.0, DBL_EPSILON))
++    return;
++
++  if (ABS (light - self->auto_brightness.offset_light) > OFFSET_LIGHT_RANGE) {
++    if (!self->auto_brightness.away_since)
++      self->auto_brightness.away_since = get_boot_time ();
++  } else if (was_away_for_long (self)) {
++    forget_offset (self);
++  } else {
++    self->auto_brightness.away_since = 0;
++  }
++}
++
++
++/* Plinius: the offset as it counts now, see OFFSET_LIGHT_RANGE */
++static double
++get_offset (PhoshBrightnessManager *self)
++{
++  double offset = self->auto_brightness.offset;
++
++  if (self->auto_brightness.away_since)
++    return 0.0;
++
++  /* One step darker the whole of it could leave nothing of the brightness: take its share */
++  if (offset < 0.0)
++    offset *= MIN (1.0, self->auto_brightness.base / MIN (1.0, self->auto_brightness.offset_light));
++
++  return offset;
++}
++
++
+ /* Plinius: the auto brightness before the user's offset */
+ static double
+ calc_auto_brightness_base (PhoshBrightnessManager *self)
+@@ -355,13 +448,13 @@ calc_auto_brightness (PhoshBrightnessManager *self)
+   double night_light_correction = compensate_night_light (self);
+ 
+   /* Apply any offset the user has set */
+-  new_brightness += self->auto_brightness.offset;
++  new_brightness += get_offset (self);
+   new_brightness = CLAMP (new_brightness, 0.0, 1.0);
+ 
+   g_debug ("New auto brightness %.2f (base: %.2f, offset: %.2f, nightlight: %.2f)",
+            new_brightness,
+            self->auto_brightness.base,
+-           self->auto_brightness.offset,
++           get_offset (self),
+            night_light_correction);
+ 
+   return new_brightness;
+@@ -382,6 +475,7 @@ on_auto_brightness_changed (PhoshBrightnessManager *self)
+     return;
+ 
+   new_brightness = phosh_auto_brightness_get_brightness (self->auto_brightness.tracker);
++  check_offset (self, new_brightness);
+   /* TODO: clamp to 100% as we don't do brightness boosts yet */
+   self->auto_brightness.base = CLAMP (new_brightness, 0.0, 1.0);
+   new_brightness = calc_auto_brightness (self);
+@@ -454,11 +548,23 @@ on_ambient_auto_brightness_changed (PhoshBrightnessManager *self,
+ 
+   /* Plinius: the slider shows the brightness in both modes, so it doesn't jump here */
+   if (self->auto_brightness.enabled) {
+-    self->auto_brightness.offset = g_settings_get_double (self->settings_brightness,
+-                                                          BRIGHTNESS_KEY_AUTO_BRIGHTNESS_OFFSET);
++    double offset = g_settings_get_double (self->settings_brightness,
++                                           BRIGHTNESS_KEY_AUTO_BRIGHTNESS_OFFSET);
++
+     set_auto_brightness_tracker (self);
++    /* Plinius: changed from elsewhere meanwhile */
++    if (!G_APPROX_VALUE (offset, self->auto_brightness.offset, FLT_EPSILON))
++      set_offset (self, offset);
++    if (self->auto_brightness.off_since &&
++        get_boot_time () - self->auto_brightness.off_since >= OFFSET_OFF_TIME)
++      forget_offset (self);
+     on_auto_brightness_changed (self);
+   } else if (self->auto_brightness.tracker) {
++    self->auto_brightness.off_since = get_boot_time ();
++    /* Plinius: the light isn't followed from here on, so the time in another one ends */
++    if (was_away_for_long (self))
++      forget_offset (self);
++    self->auto_brightness.away_since = 0;
+     /* Plinius: e.g. display off, take the light at once when it comes back */
+     phosh_auto_brightness_bucket_reset (PHOSH_AUTO_BRIGHTNESS_BUCKET (self->auto_brightness.tracker));
+   }
+@@ -631,14 +737,15 @@ on_value_changed (PhoshBrightnessManager *self, GtkAdjustment *adjustment)
+   /*
+    * Plinius: with auto brightness the slider shows the brightness as well. Where the
+    * user puts it becomes the offset to the auto brightness, so it stays there until the
+-   * ambient light changes.
++   * ambient light changes. See OFFSET_LIGHT_RANGE for how long the offset lasts.
+    */
+   if (self->auto_brightness.enabled) {
+     /* Auto-brightness offset is [-1.0, +1.0] */
+     double offset = CLAMP (value - calc_auto_brightness_base (self), -1.0, 1.0);
++    gboolean changed = !G_APPROX_VALUE (offset, self->auto_brightness.offset, DBL_EPSILON);
+ 
+-    if (!G_APPROX_VALUE (offset, self->auto_brightness.offset, DBL_EPSILON)) {
+-      self->auto_brightness.offset = offset;
++    set_offset (self, offset);
++    if (changed) {
+       g_debug ("Updating auto-brightness offset %f", offset);
+       g_settings_set_double (self->settings_brightness,
+                              BRIGHTNESS_KEY_AUTO_BRIGHTNESS_OFFSET,
+@@ -720,7 +827,7 @@ on_auto_brightness_offset_changed (PhoshBrightnessManager *self,
+     return;
+ 
+   /* Plinius: a change from elsewhere, the slider follows the backlight */
+-  self->auto_brightness.offset = offset;
++  set_offset (self, offset);
+   on_auto_brightness_changed (self);
+ }
+ 
+@@ -962,6 +1069,8 @@ phosh_brightness_manager_init (PhoshBrightnessManager *self)
+   self->settings_power = g_settings_new (POWER_SCHEMA_ID);
+ 
+   self->settings_brightness = g_settings_new (BRIGHTNESS_SCHEMA_ID);
++  /* Plinius: the offset of the last session doesn't come back */
++  g_settings_reset (self->settings_brightness, BRIGHTNESS_KEY_AUTO_BRIGHTNESS_OFFSET);
+   g_signal_connect_swapped (self->settings_brightness,
+                             "changed::" BRIGHTNESS_KEY_AUTO_BRIGHTNESS_OFFSET,
+                             G_CALLBACK (on_auto_brightness_offset_changed),
+-- 
+2.56.1
+
