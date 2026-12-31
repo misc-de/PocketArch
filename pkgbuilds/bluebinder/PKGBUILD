@@ -2,7 +2,7 @@
 
 pkgname=bluebinder
 pkgver=1.0.22
-pkgrel=4
+pkgrel=5
 pkgdesc="Proxy from the Android Bluetooth HAL (binder) to BlueZ via vhci"
 arch=(aarch64 x86_64)
 url="https://github.com/mer-hybris/bluebinder"
@@ -14,11 +14,13 @@ makedepends=(bluez-libs)
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/$pkgver.tar.gz"
         0001-Poll-the-device-state-with-a-timer-and-retry-the-power-on.patch
         0002-Initialize-the-HAL-before-creating-the-vhci-device.patch
-        0003-Drop-the-stray-Command-Status-after-a-Command-Complete.patch)
+        0003-Drop-the-stray-Command-Status-after-a-Command-Complete.patch
+        0004-Pass-ISO-data-through-a-HAL-of-version-1.1-wait-for-.patch)
 sha256sums=('a2b86ae7f438282d3f0bfd53ceaa0e00007f7eda594eaafa4958426347b8916e'
             '6801dabbd0ab05b72340c413dccc68b946241e7d0b548b903962e4e0053cf94a'
             '9908e9975ffe49f21b4bd93a7337f0da7f67503793134e5f9bb3c01dddb1a789'
-            '6eac9c00d0f538263543df88ee5fc560b3635c473261ffe92e5964bac6b96f83')
+            '6eac9c00d0f538263543df88ee5fc560b3635c473261ffe92e5964bac6b96f83'
+            '2db9b45562c15d604e03ef70a6c1279296c7f27bcf58e9bb95af42c990a16898')
 
 prepare() {
 	cd "$pkgname-$pkgver"
@@ -27,6 +29,8 @@ prepare() {
 	patch -Np1 -i ../0002-Initialize-the-HAL-before-creating-the-vhci-device.patch
 	# The controller answers failing commands twice; the stray event can abort the kernel's setup
 	patch -Np1 -i ../0003-Drop-the-stray-Command-Status-after-a-Command-Complete.patch
+	# LE Audio's data for Qualcomm's HAL, which is HIDL 1.1 (doc/auracast.md)
+	patch -Np1 -i ../0004-Pass-ISO-data-through-a-HAL-of-version-1.1-wait-for-.patch
 }
 
 build() {

@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-auracast
 pkgver=0.1
-pkgrel=4
+pkgrel=5
 pkgdesc="Share Audio: the phone as an Auracast broadcast that LE Audio earbuds, hearing aids and speakers nearby can listen to"
 arch=(any)
 license=(MIT)
@@ -18,9 +18,10 @@ license=(MIT)
 # The daemon registers what receivers list (name, Broadcast ID, password, quality) with BlueZ, and
 # starts bluetoothd anew once for a broadcast that does not go out.
 # Needs the kernel's ISO broadcaster setting and Broadcast Code, and its broadcast in an advertising
-# set of BlueZ's (plinius-kernel 6.1.196-7).
-depends=(python python-gobject glib2 pipewire pipewire-audio wireplumber bluez polkit systemd
-	'plinius-kernel>=6.1.196-7')
+# set of BlueZ's: every kernel of ours has them from the version below on. No dependency on one of
+# them: each phone has its own, which must never come to another phone.
+depends=(python python-gobject glib2 pipewire pipewire-audio wireplumber bluez polkit systemd)
+conflicts+=('plinius-kernel<6.1.196-7' 'ctwo-kernel<6.1.196-8')
 # Named plinius-auracast before: pocketarch-transition brings phones over
 conflicts+=('plinius-auracast<1:0')
 source=(plinius-auracast-daemon.py
@@ -35,7 +36,7 @@ source=(plinius-auracast-daemon.py
 	bluetooth-le-audio.conf
 	60-pocketarch-le-audio.rules
 	LICENSE)
-sha256sums=('c186f2676b0498718c356086848245d764d7ea82af198fc8f8e0840b2de4c0ac'
+sha256sums=('ef352372bee6024e4d02a024f3871ae52663af6472648a67e469d9b8741b8f22'
             '6108f29e0f65575a0680fbb7b2d7a7b6d4aceb8317741ba3f86a36a322edaa7d'
             'e31d5b5c85fbfa6fc37c38bb5d0517f28fe244b5741a19d93f1279215f3878d4'
             '526c8f776472eab3cc8f889c9131595429ad35181aa18e267a94201612675651'
@@ -43,8 +44,8 @@ sha256sums=('c186f2676b0498718c356086848245d764d7ea82af198fc8f8e0840b2de4c0ac'
             '57d5924b35d693dd9630fa9cc1c8ac3751772676802a138d2102e0f91c3698a8'
             'a1bac732504f61169d9dba368280f24e396eab17deeef600244281ced14aa679'
             '879ef1a5b0199040e55bce5417fb001a631b6d3baad800854fbc4c86c56b7c87'
-            'a6c3f43266de08e4ce3aa79da1d743e6eaa213e61d200d91b5f3156337b1fc01'
-            'e57533deaa196db6403b61ebe702f55c4ace010264a3e3d1f09b3255ddeee2c2'
+            '8d922d7a506389a2d9a270fb22a33de14c3ca0379edfa0fe6ed68c5d7425f8cb'
+            '8a49ea62b5cfd4e15b96d35e3961e6a428aa2365faed62b26286182b9093884b'
             '585daaa82bbd2ffeb617412f0c2cea9f872b36fb3316014bb95d7bbf157be414'
             '1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 

@@ -38,22 +38,54 @@ def lines(path):
 
 # --- the options ----------------------------------------------------------------------------------
 
+def variables():
+    """bluetoothd-le-audio.env: the variables a start line of bluetoothd gets while audio is shared."""
+    return dict(line.split("=", 1) for line in lines(PKG / "bluetoothd-le-audio.env"))
+
+
+def start_line(dropin, shared):
+    """bluetoothd's arguments by a drop-in's last ExecStart, expanded as systemd does: ${NAME} stays
+    inside its word, $NAME as a word of its own becomes as many words as it holds."""
+    values = variables() if shared else dict.fromkeys(variables(), "")
+    words = []
+    for word in [l for l in lines(dropin) if l.startswith("ExecStart=")][-1].split("=", 1)[1].split():
+        if word.startswith("$") and not word.startswith("${"):
+            words += values[word[1:]].split()
+        else:
+            words.append(re.sub(r"\$\{(\w+)\}", lambda m: values[m[1]], word))
+    return words
+
+
 def options():
-    (line,) = lines(PKG / "bluetoothd-le-audio.env")
-    name, value = line.split("=", 1)
-    assert name == "LE_AUDIO"
-    return value.split()
+    return start_line(PKG / "bluetooth-le-audio.conf", True)[1:]
 
 
 def test_without_the_link_bluetoothd_starts_as_arch_ships_it():
     assert lines(PKG / "bluetooth-le-audio.conf") == [
         "[Service]",
-        "Environment=LE_AUDIO=",
+        "Environment=LE_AUDIO= LE_AUDIO_KERNEL= LE_AUDIO_KERNEL_TOO=",
         # "-": no link, no options; read after Environment=, so its value counts when it is there
         "EnvironmentFile=-/run/pocketarch-le-audio/bluetoothd.env",
         "ExecStart=",
         # Not ${LE_AUDIO}: that would be one argument, also an empty one
-        "ExecStart=/usr/lib/bluetooth/bluetoothd $LE_AUDIO"]
+        "ExecStart=/usr/lib/bluetooth/bluetoothd $LE_AUDIO $LE_AUDIO_KERNEL"]
+    assert start_line(PKG / "bluetooth-le-audio.conf", False) == ["/usr/lib/bluetooth/bluetoothd"]
+
+
+def test_the_edge_50_ultras_start_line_has_the_same_options_beside_its_own_feature():
+    """bluetoothd takes only its first --kernel ("list already set" for the next): the codec offload
+    a headset's voice needs there and the ISO socket have to be in one."""
+    ours = ROOT / "pkgbuilds/ctwo-device/ctwo-bluetooth-offload.conf"
+    offload = "--kernel=a6695ace-ee7f-4fb9-881a-5fac66c629af"
+    assert start_line(ours, False) == ["/usr/lib/bluetooth/bluetoothd", offload]
+    shared = start_line(ours, True)
+    assert [a for a in shared if a.startswith("--kernel")] == [f"{offload},{ISO_SOCKET}"]
+    assert [a for a in shared[1:] if not a.startswith("--kernel")] == \
+        [a for a in options() if not a.startswith("--kernel")]
+    # The drop-in comes after ours, whose variables stay
+    pkgbuild = (ROOT / "pkgbuilds/ctwo-device/PKGBUILD").read_text()
+    assert "bluetooth.service.d/60-ctwo-sco-offload.conf" in pkgbuild
+    assert "'pocketarch-auracast>=0.1-5'" in pkgbuild
 
 
 def test_nothing_else_gives_bluetoothd_the_experimental_interfaces():
@@ -302,6 +334,16 @@ def test_installed():
     assert 'bluetoothd-le-audio.env -t "$pkgdir/usr/lib/pocketarch-auracast"' in pkgbuild
     # pocketarch-base gives every phone Arch's bluetoothd
     assert "le-audio" not in (BASE / "PKGBUILD").read_text()
+
+
+def test_comes_to_every_phone_with_a_kernel_that_can_broadcast():
+    """No dependency on one phone's kernel, which must never come to another (the Edge 50 Ultra got
+    the Plinius's that way once); an older one of ours is ruled out instead."""
+    text = subprocess.run(["bash", "-c", '. ./PKGBUILD; printf "%s\\n" "${depends[@]}" -- "${conflicts[@]}"'],
+                          cwd=PKG, check=True, capture_output=True, text=True).stdout
+    depends, conflicts = (part.split() for part in text.split("--\n"))
+    assert not [d for d in depends if "kernel" in d]
+    assert {"plinius-kernel<6.1.196-7", "ctwo-kernel<6.1.196-8"} <= set(conflicts)
 
 
 def test_no_other_dropin_sets_the_start_line():

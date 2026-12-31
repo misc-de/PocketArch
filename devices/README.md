@@ -87,7 +87,7 @@ out of its image.
 
 These have to be solved before a second phone can become `supported`:
 
-- `plinius-suspend` depends on `plinius-kmod`, `pocketarch-auracast` on `plinius-kernel`.
+- `plinius-suspend` depends on `plinius-kmod`.
 - `image/mkimage.sh` puts the kernel into the boot images the way the Plinius needs it
   (`image_kernel`, `tools/boot-files.sh`, `tools/crypt-ramdisk.sh`), and `tools/ut-fetch.sh` knows only
   Ubuntu Touch builds as source of the Android images.

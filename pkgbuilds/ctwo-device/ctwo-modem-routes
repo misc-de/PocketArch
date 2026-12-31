@@ -1,0 +1,41 @@
+#!/bin/sh
+# The IPv6 routes a network announces on the modem's own connections (IMS: rmnet_data*, over the
+# Wi-Fi r_rmnet_data*) into a routing table of their own, which only Android's services use.
+#
+# Those services need the default route among them: without it IMS does not register, and there is
+# neither VoLTE nor Wi-Fi calling. For everything else it leads nowhere, and a program that tries
+# IPv6 first and does not fall back to IPv4 hung on it (yt-dlp, videos in Muga). Measured
+# 2026-12-30 with nicmd restarted: registered with the rule for the user IDs 0 to 9999, not with
+# 1000 to 1001 (nicmd's and imsd's own) alone. The users of the phone start above.
+#
+# The rule comes first and the setting for new interfaces second: without the rule the routes stay
+# where the kernel puts them, and IMS keeps working. Mobile data is not concerned: NetworkManager
+# sets its routes itself.
+set -eu
+table=1100
+# After the main table: a default route of the Wi-Fi or of mobile data goes first, as before.
+# "protocol kernel": systemd-networkd removes every other rule it does not know, here ten seconds
+# after its start, and IMS did not register (measured 2026-12-31; networkd.conf(5),
+# ManageForeignRoutingPolicyRules)
+rule="pref 32767 uidrange 0-9999 lookup $table protocol kernel"
+# Read by systemd-sysctl, which udev runs for each new interface (99-systemd.rules)
+conf=/run/sysctl.d/60-ctwo-modem-routes.conf
+case ${1:-} in
+start)
+	# shellcheck disable=SC2086
+	{
+		ip -6 rule del $rule 2>/dev/null || true
+		ip -6 rule add $rule
+	}
+	mkdir -p "${conf%/*}"
+	printf 'net.ipv6.conf.%s.accept_ra_rt_table = %s\n' 'rmnet_data*' $table 'r_rmnet_data*' $table > "$conf"
+	;;
+stop)
+	# The rule stays: interfaces that are up have their routes in the table
+	rm -f "$conf"
+	;;
+*)
+	echo "usage: ctwo-modem-routes start|stop" >&2
+	exit 2
+	;;
+esac

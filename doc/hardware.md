@@ -136,6 +136,10 @@ Settings > System > Hardware shows the chips and their firmware versions, collec
 - `pocketarch-datawatch` reconnects mobile data that is up but carries nothing.
   `plinius-mobile-firewall` drops new connections from outside on the data interfaces
   (`ccmni*` brought up by NetworkManager); the IMS interface for VoLTE stays open.
+- On the Edge 50 Ultra the IPv6 routes a network announces on the modem's own connections, such as
+  IMS, are in a routing table of their own, which only Android's services use
+  (`ctwo-modem-routes` in `ctwo-device`). They need the default route in it to register with IMS;
+  for the phone's own programs it leads nowhere.
 
 ### MMS
 
@@ -181,9 +185,9 @@ asks for the user's PIN. lpac gets the GSMA CI roots and the system's CAs, so it
 
 ## Bluetooth
 
-- `bluebinder` waits for the AIDL Bluetooth HAL and passes it to BlueZ through `/dev/vhci`. Its
-  patches retry the power-on, initialize the HAL before the vhci device exists (the HAL needs up to
-  10 s at boot) and drop a stray Command Status: the controller answers some failing commands twice,
+- `bluebinder` waits for the Bluetooth HAL (AIDL, on the Edge 50 Ultra HIDL 1.1) and passes it to
+  BlueZ through `/dev/vhci`. Its patches retry the power-on, initialize the HAL before the vhci
+  device exists (the HAL needs up to 10 s at boot) and drop a stray Command Status: the controller answers some failing commands twice,
   and the extra event could abort the kernel's setup of `hci0`.
 - **Address.** The HAL cannot read the NVRAM file itself and would make up an address at every
   start. `droid-get-bt-address.sh` sets `persist.service.bdroid.bdaddr` from
@@ -206,7 +210,8 @@ asks for the user's PIN. lpac gets the GSMA CI roots and the system's CAs, so it
 
 ### LE Audio and Auracast
 
-The controller takes ISO data over HCI. While audio is shared, and only then, bluetoothd runs with
+The controller takes ISO data over HCI, on the Edge 50 Ultra through version 1.1 of the HIDL HAL
+(`bluebinder`'s patch 0004). While audio is shared, and only then, bluetoothd runs with
 `-E` and the kernel's experimental ISO socket (`pocketarch-le-audio`), with every experimental
 plugin but `bap` left out; starting it ends the Bluetooth connections for a moment. The kernel sets
 the ISO broadcaster and sync receiver settings from the LE features and passes a Broadcast Code to

@@ -1,0 +1,21 @@
+[Unit]
+Description=IPv6 routes of the modem's own connections in a table of their own
+# Before the container, whose nicmd creates the interfaces (ctwo-modem-routes)
+DefaultDependencies=no
+Before=lxc-android-config.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/ctwo/ctwo-modem-routes start
+ExecStop=/usr/lib/ctwo/ctwo-modem-routes stop
+CapabilityBoundingSet=CAP_NET_ADMIN
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/run
+ProtectHome=yes
+RestrictAddressFamilies=AF_NETLINK AF_UNIX
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=lxc-android-config.service

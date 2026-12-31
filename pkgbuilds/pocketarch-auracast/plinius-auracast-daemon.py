@@ -63,7 +63,7 @@ ADAPTER = "/org/bluez/hci0"
 # Bluetooth services of devices that take the phone's sound: A2DP sink, HFP hands-free, HSP headset
 SOUND_UUIDS = ("0000110b", "0000111e", "00001108")
 NODE_PREFIX = "bluez_output.00_00_00_00_00_00."
-# The roles of plinius-device' 50-plinius-audio.conf and the broadcast source: an array of
+# The roles of the phones' audio configuration (50-*-audio.conf) and the broadcast source: an array of
 # a fragment replaces the one before
 ROLES = ["a2dp_source", "hfp_ag", "hsp_ag", "bap_bcast_source"]
 # Public Broadcast Profile: standard quality (24 kHz) every receiver plays, mono so that both

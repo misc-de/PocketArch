@@ -2,7 +2,7 @@
 
 pkgname=ctwo-device
 pkgver=0.1
-pkgrel=39
+pkgrel=40
 pkgdesc="Device configuration for Motorola Edge 50 Ultra (ctwo): binder, vendor nodes, display, boot chain check"
 arch=(aarch64)
 license=(MIT)
@@ -43,12 +43,14 @@ depends=('pocketarch-base>=0.1' 'pocketarch-bootcheck>=0.2' hybris-gbm 'pocketar
 	'pocketarch-charge>=0.3'
 	'pocketarch-wake>=0.7' glib2 libgbinder systemd-libs 'sensor-proxy-bridge>=0.11'
 	ofono-binder-plugin-ext-qti 'wifi-calling-bridge>=0.1-5' 'pocketarch-crypt>=0.13-30'
-	'audio-hal-bridge>=0.6-33' 'pocketarch-pipewire-audio>=1:1.6.12-12' 'hybris-vulkan>=0.3')
+	'audio-hal-bridge>=0.6-33' 'pocketarch-pipewire-audio>=1:1.6.12-12' 'hybris-vulkan>=0.3'
+	# Share Audio (Auracast): bluebinder passes its audio to Qualcomm's HAL since then
+	'pocketarch-auracast>=0.1-5' 'bluebinder>=1.0.22-5')
 # The users of its ueventd.rc (aid_system and the others), for health-hal-bridge and the like
 provides=(pocketarch-android-users)
 # One device package per phone: both bring /etc/gbinder.d, phoc.ini and the panel data. Never the
 # Plinius's kernel: its hook and plinius-kernel-boot.service would write it into this phone's boot
-# partition (a package of all phones that needs it, such as pocketarch-auracast, cannot come then)
+# partition (no package of all phones may depend on it, then it could not come here)
 conflicts=(plinius-device plinius-kernel)
 backup=(etc/gbinder.d/50-ctwo.conf etc/phosh/phoc.ini etc/ofono/binder.conf)
 install=ctwo-device.install
@@ -110,6 +112,8 @@ source=(
 	71-ctwo-raw-bus.rules
 	72-ctwo-camera-no-uaccess.rules
 	LICENSE
+	ctwo-modem-routes
+	ctwo-modem-routes.service
 )
 sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
             '9f24d8490b465832242517fa439841d051100f4274dd3a8fca962643724c3e43'
@@ -164,10 +168,12 @@ sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
             'f067a16aefa24d88df1986d66865daff86cebd2ab00f713593c2ae8a6e55518f'
             'd3b00869d30f77463262e47f28c02506f34008d367cf932ead610cd04882d8dc'
             '8791076ca5a9cc6a04eb88a94d131afe5a5ae71196205f9cfdacdedfd8f08a54'
-            '3affef05dc985a0d1dfc53d8e746c05164e23f582a1a6611d604f56d50dd1e19'
+            '4887ab06470a1b1bae568f1b893402b9cd7e34940a2f1226193a9b0063deed51'
             '6ff968f4bcb95fc8e8ccd3c7f99e9ba4e340f6f79864ee7d986da6fdefdce3d3'
             'e1bac35538a400076acc43744284f97adb3a93f94982b224f56381dda6e2653a'
-            '1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
+            '1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
+            '5d3228e05d8442b610b3b04bfef099576e186cb804d06ab12e752213752ef1e6'
+            '6d2283771f2d6adf4e69c2886e438c5a90355fc585ee7c40b45f6b458624d3ad')
 
 build() {
 	${CC:-cc} $CFLAGS $CPPFLAGS -std=gnu11 -Wall -Wextra -o ctwo-display-config ctwo-display-config.c \
@@ -308,6 +314,11 @@ package() {
 	ln -s ../ctwo-thermal-rules.service "$pkgdir/usr/lib/systemd/system/lxc-android-config.service.wants/"
 	# Performance in GNOME Settings > Power: Motorola's thermal rules for games (ctwo-power-profiles.conf)
 	install -Dm644 ctwo-power-profiles.conf "$pkgdir/usr/share/pocketarch-power-profiles/ctwo.conf"
+	# IPv6 routes of the modem's own connections in a table that only Android's services use: IMS needs
+	# them, and a program that does not fall back to IPv4 hangs on them (ctwo-modem-routes)
+	install -Dm755 ctwo-modem-routes -t "$pkgdir/usr/lib/ctwo"
+	install -Dm644 ctwo-modem-routes.service -t "$pkgdir/usr/lib/systemd/system"
+	ln -s ../ctwo-modem-routes.service "$pkgdir/usr/lib/systemd/system/lxc-android-config.service.wants/"
 	# Android's metadata partition on ext4 instead of f2fs, so the kernel needs no f2fs
 	# (ctwo-metadata): converted once with its content, mounted before mount-android-partitions
 	install -Dm755 ctwo-metadata -t "$pkgdir/usr/lib/ctwo"

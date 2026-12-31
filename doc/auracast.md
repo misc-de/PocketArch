@@ -4,26 +4,38 @@
 LE Audio, and any number of Auracast receivers nearby (LE Audio earbuds, hearing aids, speakers)
 can listen without pairing. The phone only sends; it does not receive a broadcast, nor tell
 earbuds which broadcast to play. A second phone has received and decoded it without a loss, with and
-without a password; earbuds or another Auracast receiver have not played it yet
-([TECHNICAL.md](../TECHNICAL.md#works)). The short version is in
+without a password sent by the Plinius, with one sent by the Edge 50 Ultra; earbuds or another
+Auracast receiver have not played it yet ([TECHNICAL.md](../TECHNICAL.md#works)). The short version is in
 [hardware.md](hardware.md#le-audio-and-auracast).
 
 ## The parts
 
 | Layer | Package | What it does |
 |---|---|---|
-| Kernel | `plinius-kernel` | reports the controller's ISO broadcaster and sync receiver; takes a Broadcast Code; broadcasts in an advertising set BlueZ made |
+| HCI | `bluebinder` | passes the audio to Android's Bluetooth HAL |
+| Kernel | `plinius-kernel`, `ctwo-kernel` | reports the controller's ISO broadcaster and sync receiver; takes a Broadcast Code; broadcasts in an advertising set BlueZ made |
 | bluetoothd | `pocketarch-auracast` (`pocketarch-le-audio`) | BlueZ's LE Audio profiles and the kernel's ISO socket, while audio is shared |
 | Broadcast | `pocketarch-auracast` | `plinius-auracast-daemon`, a user service on the session bus (`org.plinius.Auracast`) |
 | Sound | PipeWire, WirePlumber | the role `bap_bcast_source` of WirePlumber's Bluetooth monitor, LC3 |
 | Quick setting | `pocketarch-phosh` (patch 0147) | the tile "Share Audio" |
 | Settings | `pocketarch-gnome-control-center` (patch 0122, `cc-plinius-auracast.c`) | Settings › Bluetooth › Share Audio |
 
-`plinius-device` depends on `pocketarch-auracast`, so updated phones get it; images install it.
+`plinius-device` and `ctwo-device` depend on `pocketarch-auracast`, so updated phones get it; images
+install it. The Edge 50 Neo does not have it. The package names no kernel as its dependency, since
+each phone has its own; it rules out kernels of ours without the changes below.
+
+## bluebinder
+
+The audio goes to the controller as ISO data over HCI, through Android's Bluetooth HAL. The AIDL HAL
+(Plinius, Neo) has a method for it, the HIDL HAL (Edge 50 Ultra) only since version 1.1.
+`bluebinder`'s patch 0004 asks for 1.1 before 1.0 and sends ISO data by its interface. A HAL
+without the method gets none: the packets are dropped, and Bluetooth goes on.
+`tests/daemons-hw/test_dhw_bluebinder.py` runs it against each of the three. On the Ultra the
+controller takes every packet of a broadcast, with music on a headset at the same time.
 
 ## Kernel
 
-The controller supports the LE features Isochronous Broadcaster and Synchronized Receiver and takes
+The controllers support the LE features Isochronous Broadcaster and Synchronized Receiver and take
 ISO data over HCI. Linux 6.1 lacks three pieces:
 
 - **Settings** (in the source commit): the management interface reports the ISO Broadcaster and
@@ -54,6 +66,10 @@ Arch's start line and gets these options only while audio is shared:
 ```
 -E --kernel=6fbaf188-05e0-496a-9885-d6ddfdb4e03e --noplugin=asha,bass,csip,gmap,tmap,hfp,mcp,micp,vcp,fastpair,rap,admin
 ```
+
+On the Edge 50 Ultra bluetoothd always has the kernel's codec offload, for the voice of a headset
+(`ctwo-bluetooth-offload.conf`). bluetoothd takes only its first `--kernel`, so there the ISO socket is
+appended to that one.
 
 The UUID is the ISO socket, the same feature `btmgmt exp-iso on` switches, and the only kernel
 experiment switched on. A broadcast source needs BlueZ's `bap` plugin alone; `-E` would load every

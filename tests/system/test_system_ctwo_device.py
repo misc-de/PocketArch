@@ -962,9 +962,11 @@ CODEC_OFFLOAD = "a6695ace-ee7f-4fb9-881a-5fac66c629af"
 def test_bluetoothd_with_codec_offload_and_no_other_experiment():
     ours = [l for l in (CTWO / "ctwo-bluetooth-offload.conf").read_text().splitlines()
             if l and not l.startswith("#")]
-    # The offload alone: no -E (BlueZ's LE Audio plugins), no ISO socket
+    # The offload alone: -E (BlueZ's LE Audio plugins) and the ISO socket come in the variables of
+    # pocketarch-auracast, empty unless audio is shared (test_system_bluetooth_le_audio.py)
     assert ours == ["[Service]", "ExecStart=",
-                    f"ExecStart=/usr/lib/bluetooth/bluetoothd --kernel={CODEC_OFFLOAD}"]
+                    f"ExecStart=/usr/lib/bluetooth/bluetoothd --kernel={CODEC_OFFLOAD}"
+                    "${LE_AUDIO_KERNEL_TOO} $LE_AUDIO"]
     pkgbuild = (CTWO / "PKGBUILD").read_text()
     assert re.search(r"^\tctwo-bluetooth-offload\.conf$", pkgbuild, re.M)
     assert re.search(r'install -Dm644 ctwo-bluetooth-offload\.conf \\\n\t\t'
@@ -1937,3 +1939,79 @@ def test_wifi_direct_is_managed_on_this_phone_only():
             in (CTWO / "PKGBUILD").read_text())
     assert ('install -Dm644 50-plinius-nm.conf -t "$pkgdir/usr/lib/NetworkManager/conf.d"'
             in (PKG / "pocketarch-base" / "PKGBUILD").read_text())
+
+
+MODEM_ROUTES = CTWO / "ctwo-modem-routes"
+# systemd-networkd removes a rule of any other protocol
+RULE = "pref 32767 uidrange 0-9999 lookup 1100 protocol kernel"
+
+
+def modem_routes(tmp_path, *args, add_fails=False):
+    """ctwo-modem-routes with an ip that keeps the rules in a file, and its setting below tmp_path."""
+    fake = tmp_path / "bin"
+    fake.mkdir(exist_ok=True)
+    rules, conf = tmp_path / "rules", tmp_path / "run/sysctl.d/60-ctwo-modem-routes.conf"
+    rules.touch()
+    (fake / "ip").write_text(f"""#!/bin/sh
+[ "$1 $2" = "-6 rule" ] || exit 9
+op=$3; shift 3
+case $op in
+add) {"exit 2" if add_fails else ":"}; [ ! -e {conf} ] || echo "setting before the rule" >> {rules}
+     echo "$*" >> {rules} ;;
+del) grep -qxF "$*" {rules} || exit 2; grep -vxF "$*" {rules} > {rules}.new; mv {rules}.new {rules} ;;
+esac
+""")
+    (fake / "ip").chmod(0o755)
+    script = tmp_path / "ctwo-modem-routes"
+    script.write_text(MODEM_ROUTES.read_text().replace("conf=/run/", f"conf={tmp_path}/run/"))
+    r = subprocess.run(["sh", str(script), *args], capture_output=True, text=True,
+                       env={"PATH": f"{fake}:/usr/bin:/bin"})
+    return r, rules.read_text().splitlines(), conf
+
+
+def test_modem_routes_in_a_table_for_androids_services(tmp_path):
+    r, rules, conf = modem_routes(tmp_path, "start")
+    assert r.returncode == 0, r.stderr
+    assert rules == [RULE]
+    settings = dict(line.split(" = ") for line in conf.read_text().splitlines())
+    # IMS over the mobile network and over the Wi-Fi, each interface as it appears
+    assert settings == {f"net.ipv6.conf.{i}*.accept_ra_rt_table": "1100" for i in ("rmnet_data", "r_rmnet_data")}
+
+
+def test_modem_routes_rule_spares_the_phones_users(tmp_path):
+    _, (rule,), _ = modem_routes(tmp_path, "start")
+    first, last = map(int, re.search(r"uidrange (\d+)-(\d+)", rule).groups())
+    android = [int(n) for n in re.findall(r"^u aid_(?:system|radio) (\d+) ",
+                                          (CTWO / "ctwo-android.sysusers").read_text(), re.M)]
+    assert first == 0 and android and all(n <= last for n in android)
+    assert last < 32011  # the first user of the phone
+
+
+def test_modem_routes_started_again_keep_one_rule(tmp_path):
+    modem_routes(tmp_path, "start")
+    r, rules, conf = modem_routes(tmp_path, "stop")
+    # Interfaces that are up have their routes in the table: the rule stays
+    assert r.returncode == 0 and rules == [RULE] and not conf.exists()
+    r, rules, conf = modem_routes(tmp_path, "start")
+    assert r.returncode == 0 and rules == [RULE] and conf.exists()
+
+
+def test_modem_routes_without_the_rule_stay_in_the_main_table(tmp_path):
+    # Routes in a table nobody looks into would leave the phone without VoLTE
+    r, rules, conf = modem_routes(tmp_path, "start", add_fails=True)
+    assert r.returncode != 0 and rules == [] and not conf.exists()
+
+
+def test_modem_routes_wants_start_or_stop(tmp_path):
+    r, rules, conf = modem_routes(tmp_path)
+    assert r.returncode == 2 and "usage" in r.stderr and not rules and not conf.exists()
+
+
+def test_modem_routes_before_the_container_brings_the_interfaces():
+    unit = (CTWO / "ctwo-modem-routes.service").read_text()
+    assert "\nBefore=lxc-android-config.service\n" in unit
+    assert "\nCapabilityBoundingSet=CAP_NET_ADMIN\n" in unit
+    pkgbuild = (CTWO / "PKGBUILD").read_text()
+    assert ('ln -s ../ctwo-modem-routes.service '
+            '"$pkgdir/usr/lib/systemd/system/lxc-android-config.service.wants/"') in pkgbuild
+    assert 'install -Dm755 ctwo-modem-routes -t "$pkgdir/usr/lib/ctwo"' in pkgbuild

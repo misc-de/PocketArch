@@ -1,0 +1,320 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 01:28:15 +0100
+Subject: [PATCH 4/4] Pass ISO data through a HAL of version 1.1, wait for no reply
+ without a call
+
+ISO data (LE Audio) went only through the AIDL HAL. The HIDL HAL takes it
+since version 1.1 (sendIsoData, isoDataReceived), but bluebinder asked for
+1.0 alone and dropped every ISO packet from the kernel. On the Motorola Edge
+50 Ultra (Qualcomm, HIDL 1.1) the controller therefore set up a broadcast and
+never got its audio.
+
+Ask for 1.1 first, then for 1.0. A HIDL method keeps the interface and the
+number of the version that introduced it, so a second client on the same
+remote sends initialize_1_1 and sendIsoData by the 1.1 name, everything else
+goes by 1.0 as before, and the callback object has both interfaces.
+
+A packet the HAL has no method for was dropped but still counted as waiting
+for its reply. None came, so bluebinder spun at full load and passed on
+nothing any more, neither commands nor audio, until it was restarted. Drop
+such a packet before anything is counted and say so once in the log.
+---
+ bluebinder.c | 155 +++++++++++++++++++++++++++++++++++++++------------
+ 1 file changed, 120 insertions(+), 35 deletions(-)
+
+diff --git a/bluebinder.c b/bluebinder.c
+index 9559692..8afc437 100644
+--- a/bluebinder.c
++++ b/bluebinder.c
+@@ -76,6 +76,11 @@ typedef struct {
+ #define BINDER_BLUETOOTH_SERVICE_IFACE_CALLBACKS "android.hardware.bluetooth@1.0::IBluetoothHciCallbacks"
+ #define BINDER_BLUETOOTH_SERVICE_SLOT "default"
+ 
++/* Version 1.1 adds ISO data (LE Audio) to 1.0. A HIDL method keeps the interface and the number of
++ * the version that introduced it: only the two new methods and the new callback go by the 1.1 name. */
++#define BINDER_BLUETOOTH_SERVICE_IFACE_1_1 "android.hardware.bluetooth@1.1::IBluetoothHci"
++#define BINDER_BLUETOOTH_SERVICE_IFACE_CALLBACKS_1_1 "android.hardware.bluetooth@1.1::IBluetoothHciCallbacks"
++
+ #define BINDER_BLUETOOTH_AIDL_SERVICE_IFACE "android.hardware.bluetooth.IBluetoothHci"
+ #define BINDER_BLUETOOTH_AIDL_SERVICE_IFACE_CALLBACKS "android.hardware.bluetooth.IBluetoothHciCallbacks"
+ 
+@@ -111,6 +116,9 @@ enum bluetooth_hidl_codes {
+     SEND_ACL_DATA,
+     SEND_SCO_DATA,
+     CLOSE,
++    /* 1.1 */
++    INITIALIZE_1_1,
++    SEND_ISO_DATA,
+ };
+ 
+ enum bluetooth_aidl_codes {
+@@ -127,6 +135,8 @@ enum bluetooth_hidl_callback_codes {
+     HCI_EVENT_RECEIVED,
+     ACL_DATA_RECEIVED,
+     SCO_DATA_RECEIVED,
++    /* 1.1 */
++    ISO_DATA_RECEIVED,
+ };
+ 
+ enum bluetooth_aidl_callback_codes {
+@@ -161,6 +171,9 @@ struct bluetooth_hal_protocol {
+     const char *service_name;
+     const char *service_iface;
+     const char *callback_iface;
++    /* Interfaces of initialize, ISO data and the ISO callback if they are not the ones above */
++    const char *iso_service_iface;
++    const char *iso_callback_iface;
+     const char *service_slot;
+     enum binder_rpc_protocol rpc_protocol;
+ 
+@@ -197,6 +210,27 @@ static const struct bluetooth_hal_protocol protocol_hidl = {
+     .rx_iso_data = -1,
+ };
+ 
++static const struct bluetooth_hal_protocol protocol_hidl_1_1 = {
++    .service_name = BINDER_BLUETOOTH_SERVICE_IFACE_1_1,
++    .service_iface = BINDER_BLUETOOTH_SERVICE_IFACE,
++    .callback_iface = BINDER_BLUETOOTH_SERVICE_IFACE_CALLBACKS,
++    .iso_service_iface = BINDER_BLUETOOTH_SERVICE_IFACE_1_1,
++    .iso_callback_iface = BINDER_BLUETOOTH_SERVICE_IFACE_CALLBACKS_1_1,
++    .service_slot = BINDER_BLUETOOTH_SERVICE_SLOT,
++    .rpc_protocol = BINDER_RPC_PROTOCOL_HIDL,
++    .tx_initialize = INITIALIZE_1_1,
++    .tx_close = CLOSE,
++    .tx_send_cmd = SEND_HCI_COMMAND,
++    .tx_send_acl = SEND_ACL_DATA,
++    .tx_send_sco = SEND_SCO_DATA,
++    .tx_send_iso = SEND_ISO_DATA,
++    .rx_init_complete = INITIALIZATION_COMPLETE,
++    .rx_hci_event = HCI_EVENT_RECEIVED,
++    .rx_acl_data = ACL_DATA_RECEIVED,
++    .rx_sco_data = SCO_DATA_RECEIVED,
++    .rx_iso_data = ISO_DATA_RECEIVED,
++};
++
+ static const struct bluetooth_hal_protocol protocol_aidl = {
+     .service_name = BINDER_BLUETOOTH_AIDL_SERVICE_IFACE,
+     .service_iface = BINDER_BLUETOOTH_AIDL_SERVICE_IFACE,
+@@ -230,6 +264,8 @@ struct proxy {
+     GMainLoop *loop;
+     GIOChannel *channel;
+     GBinderClient *binder_client;
++    /* The same remote by protocol->iso_service_iface; NULL if binder_client does for all */
++    GBinderClient *iso_client;
+     int gio_channel_event_id;
+ 
+     int binder_replies_pending;
+@@ -251,6 +287,8 @@ struct proxy {
+     /* Opcode of the last HAL event if it was a Command Complete, else 0 (see hal event filter) */
+     uint16_t last_cc_opcode;
+     unsigned int stray_status_dropped;
++    /* Packets the HAL has no method for */
++    unsigned int unsupported_dropped;
+     /* wait_for_hal runs the main loop until the HAL reports init complete */
+     bool waiting_for_hal;
+     bool quit_requested;
+@@ -359,6 +397,36 @@ waiting_for_binder_reply(
+     return proxy->binder_replies_pending > 0;
+ }
+ 
++/* initialize and ISO data are methods of the newer interface where the HAL has one */
++static
++GBinderClient *
++iso_client(
++    struct proxy *proxy)
++{
++    return proxy->iso_client ? proxy->iso_client : proxy->binder_client;
++}
++
++static
++void
++open_clients(
++    struct proxy *proxy)
++{
++    proxy->binder_client = gbinder_client_new(proxy->remote, proxy->protocol->service_iface);
++    if (proxy->protocol->iso_service_iface)
++        proxy->iso_client = gbinder_client_new(proxy->remote, proxy->protocol->iso_service_iface);
++}
++
++static
++void
++close_clients(
++    struct proxy *proxy)
++{
++    gbinder_client_unref(proxy->iso_client);
++    proxy->iso_client = NULL;
++    gbinder_client_unref(proxy->binder_client);
++    proxy->binder_client = NULL;
++}
++
+ static
+ void
+ host_write_packet(
+@@ -368,10 +436,33 @@ host_write_packet(
+ {
+     GBinderLocalRequest *local_request = NULL;
+     GBinderWriter writer;
++    GBinderClient *client = proxy->binder_client;
+     uint8_t packet_type = ((uint8_t*)buf)[0];
+     int tx_code = -1;
+ 
+-    local_request = gbinder_client_new_request(proxy->binder_client);
++    if (packet_type == HCI_COMMAND_PKT) {
++        tx_code = proxy->protocol->tx_send_cmd;
++    } else if (packet_type == HCI_ACLDATA_PKT) {
++        tx_code = proxy->protocol->tx_send_acl;
++    } else if (packet_type == HCI_SCODATA_PKT) {
++        tx_code = proxy->protocol->tx_send_sco;
++    } else if (packet_type == HCI_ISODATA_PKT) {
++        tx_code = proxy->protocol->tx_send_iso;
++        client = iso_client(proxy);
++    } else {
++        fprintf(stderr, "Received incorrect packet type from HCI client.\n");
++        g_main_loop_quit(proxy->loop);
++        return;
++    }
++
++    if (tx_code == -1) {
++        /* The HAL has no method for it. No reply will come, so none may be waited for. */
++        if (!proxy->unsupported_dropped++)
++            fprintf(stderr, "The HAL takes no packets of type 0x%02x, dropping them\n", packet_type);
++        return;
++    }
++
++    local_request = gbinder_client_new_request(client);
+     if (!local_request) {
+         fprintf(stderr, "Failed to allocate local gbinder request\n");
+         g_main_loop_quit(proxy->loop);
+@@ -390,22 +481,7 @@ host_write_packet(
+     proxy->binder_replies_pending++;
+     g_idle_add_full(PRIORITY_WAIT_PACKET_PROCESSED, waiting_for_binder_reply, proxy, NULL);
+ 
+-    if (packet_type == HCI_COMMAND_PKT) {
+-        tx_code = proxy->protocol->tx_send_cmd;
+-    } else if (packet_type == HCI_ACLDATA_PKT) {
+-        tx_code = proxy->protocol->tx_send_acl;
+-    } else if (packet_type == HCI_SCODATA_PKT) {
+-        tx_code = proxy->protocol->tx_send_sco;
+-    } else if (packet_type == HCI_ISODATA_PKT) {
+-        tx_code = proxy->protocol->tx_send_iso;
+-    } else {
+-        fprintf(stderr, "Received incorrect packet type from HCI client.\n");
+-        g_main_loop_quit(proxy->loop);
+-    }
+-
+-    if (tx_code != -1) {
+-        gbinder_client_transact(proxy->binder_client, tx_code, 0, local_request, handle_binder_reply, NULL, proxy);
+-    }
++    gbinder_client_transact(client, tx_code, 0, local_request, handle_binder_reply, NULL, proxy);
+ 
+     gbinder_local_request_unref(local_request);
+ }
+@@ -551,12 +627,12 @@ configure_bt(
+         fprintf(stderr, "Turning bluetooth on\n");
+         proxy->bluetooth_hal_initialized = FALSE;
+ 
+-        initialize_request = gbinder_client_new_request(proxy->binder_client);
++        initialize_request = gbinder_client_new_request(iso_client(proxy));
+ 
+         gbinder_local_request_append_local_object
+             (initialize_request, proxy->local_callbacks_object);
+ 
+-        reply = gbinder_client_transact_sync_reply(proxy->binder_client,
++        reply = gbinder_client_transact_sync_reply(iso_client(proxy),
+             proxy->protocol->tx_initialize, initialize_request, &status);
+ 
+         if (status != GBINDER_STATUS_OK) {
+@@ -790,8 +866,7 @@ binder_remote_died(
+     fprintf(stderr, "Remote has died, trying to reconnect...\n");
+     clear_pending_acls(proxy);
+ 
+-    gbinder_client_unref(proxy->binder_client);
+-    proxy->binder_client = NULL;
++    close_clients(proxy);
+ 
+     gbinder_remote_object_remove_handler(proxy->remote, proxy->death_id);
+     gbinder_remote_object_unref(proxy->remote);
+@@ -817,7 +892,7 @@ binder_remote_died(
+ 
+     if (!proxy->remote) goto failed;
+ 
+-    proxy->binder_client = gbinder_client_new(proxy->remote, proxy->protocol->service_iface);
++    open_clients(proxy);
+ 
+     configure_bt(proxy, FALSE);
+ 
+@@ -1097,7 +1172,8 @@ bluebinder_callbacks_transact(
+         return NULL;
+     }
+ 
+-    if (!g_strcmp0(iface, proxy->protocol->callback_iface)) {
++    if (!g_strcmp0(iface, proxy->protocol->callback_iface) ||
++        (proxy->protocol->iso_callback_iface && !g_strcmp0(iface, proxy->protocol->iso_callback_iface))) {
+ 
+         gboolean is_init_complete = (code == proxy->protocol->rx_init_complete);
+         gboolean is_data_received = (code == proxy->protocol->rx_hci_event ||
+@@ -1366,20 +1442,24 @@ int main(int argc, char *argv[])
+     if (proxy.remote) {
+         printf("Connected to AIDL bluetooth service\n");
+         proxy.protocol = &protocol_aidl;
+-        proxy.binder_client = gbinder_client_new(proxy.remote, protocol_aidl.service_iface);
++        open_clients(&proxy);
+     } else {
+         gbinder_servicemanager_unref(proxy.sm);
+         proxy.sm = gbinder_servicemanager_new(BINDER_BLUETOOTH_SERVICE_DEVICE);
+ 
+-        fqname = g_strdup_printf("%s/%s", protocol_hidl.service_name, protocol_hidl.service_slot);
+-        proxy.remote = gbinder_remote_object_ref
+-            (gbinder_servicemanager_get_service_sync(proxy.sm, fqname, &status));
+-        g_free(fqname);
++        /* The newest first: a HAL of 1.1 is registered under 1.0 as well */
++        const struct bluetooth_hal_protocol *hidl[] = { &protocol_hidl_1_1, &protocol_hidl };
++        for (guint i = 0; i < G_N_ELEMENTS(hidl) && !proxy.remote; i++) {
++            fqname = g_strdup_printf("%s/%s", hidl[i]->service_name, hidl[i]->service_slot);
++            proxy.remote = gbinder_remote_object_ref
++                (gbinder_servicemanager_get_service_sync(proxy.sm, fqname, &status));
++            g_free(fqname);
++            proxy.protocol = hidl[i];
++        }
+ 
+         if (proxy.remote) {
+-            printf("Connected to HIDL bluetooth service\n");
+-            proxy.protocol = &protocol_hidl;
+-            proxy.binder_client = gbinder_client_new(proxy.remote, protocol_hidl.service_iface);
++            printf("Connected to HIDL bluetooth service (%s)\n", proxy.protocol->service_name);
++            open_clients(&proxy);
+         }
+     }
+ 
+@@ -1389,9 +1469,15 @@ int main(int argc, char *argv[])
+         goto unref;
+     }
+ 
+-    proxy.local_callbacks_object = gbinder_servicemanager_new_local_object(
++    /* The newest interface first, then what it extends; NULL ends the list */
++    const char *callback_ifaces[] = { proxy.protocol->callback_iface, NULL, NULL };
++    if (proxy.protocol->iso_callback_iface) {
++        callback_ifaces[0] = proxy.protocol->iso_callback_iface;
++        callback_ifaces[1] = proxy.protocol->callback_iface;
++    }
++    proxy.local_callbacks_object = gbinder_servicemanager_new_local_object2(
+         proxy.sm,
+-        proxy.protocol->callback_iface,
++        callback_ifaces,
+         bluebinder_callbacks_transact,
+         &proxy);
+ 
+@@ -1469,8 +1555,7 @@ int main(int argc, char *argv[])
+             fprintf(stderr, "ERROR: close reply: %p, %d\n", reply, status);
+         }
+ 
+-        gbinder_client_unref(proxy.binder_client);
+-        proxy.binder_client = NULL;
++        close_clients(&proxy);
+     }
+ 
+     if (sigtrm) {
+-- 
+2.56.1
+
