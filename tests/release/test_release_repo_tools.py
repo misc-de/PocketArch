@@ -559,7 +559,7 @@ def test_remote_build_sends_only_what_the_database_names(repo, tmp_path):
     repo.fake_bin.stub("rsync", f'for a; do [[ $a != "--filter=. "* ]] || cp "${{a#--filter=. }}" "{tmp_path}/sent"; done')
     fails(repo.run("remote-build.sh", "foo", REMOTE="builder@host.example"),
           "foo-3-1-aarch64 is not there")  # the stand-in brings nothing back
-    send = [c for c in repo.fake_bin.calls("rsync") if c[-1] == "builder@host.example:volla/build/repo/local/"]
+    send = [c for c in repo.fake_bin.calls("rsync") if c[-1] == "builder@host.example:.build/build/repo/local/"]
     assert len(send) == 1
     assert "--delete-excluded" in send[0] and send[0][-2] == f"{repo.local}/"
     assert (tmp_path / "sent").read_text().splitlines() == ok(repo.lib(f'repo_send_filter "{repo.local}"')).stdout.splitlines()
@@ -572,7 +572,7 @@ def test_remote_build_from_a_worktree_keeps_the_host_s_build_directory(repo, tmp
     from there must neither replace the host's build directory (its chroot and repo) nor its .git."""
     repo.fake_bin.stub("rsync")
     ok(repo.run("remote-build.sh", "--init", REMOTE="builder@host.example"))
-    tree = [c for c in repo.fake_bin.calls("rsync") if c[-1] == "builder@host.example:volla/"]
+    tree = [c for c in repo.fake_bin.calls("rsync") if c[-1] == "builder@host.example:.build/"]
     assert len(tree) == 1
     # The same options with the real rsync, from a worktree to the host's directory
     args = [a for a in tree[0][:-2] if not a.startswith("--exclude-from=")]
@@ -622,7 +622,7 @@ def test_remote_build_takes_only_the_packages_of_the_run(repo, host):
 def test_remote_build_asks_the_host_for_these_names_alone(repo, host):
     host.package()
     ok(host.run())
-    back, = [c for c in repo.fake_bin.calls("rsync") if c[-2] == "builder@host.example:volla/build/repo/local/"]
+    back, = [c for c in repo.fake_bin.calls("rsync") if c[-2] == "builder@host.example:.build/build/repo/local/"]
     includes = sorted(a for a in back if a.startswith("--include="))
     assert includes == sorted(f"--include=/foo{d}-3-1-aarch64.pkg.tar.{e}" for d in ("", "-debug") for e in ("xz", "zst"))
     assert "--exclude=*" in back and "--no-links" in back

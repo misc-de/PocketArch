@@ -16,13 +16,13 @@
 # qemu-user-binfmt). An aarch64 host builds natively, without qemu; with a kernel older than 5.11
 # (a phone's vendor kernel) it needs fuse-overlayfs. --init then creates its build chroot.
 #
-# Usage: REMOTE=user@host [REMOTE_SSH_PORT=22] [REMOTE_DIR=volla] [ARCH=...]
+# Usage: REMOTE=user@host [REMOTE_SSH_PORT=22] [REMOTE_DIR=.build] [ARCH=...]
 #        tools/remote-build.sh [--init] [<package>...]
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 
 remote=${REMOTE:?set REMOTE=user@host}
-dir=${REMOTE_DIR:-volla}
+dir=${REMOTE_DIR:-.build}
 # Further ssh options, e.g. REMOTE_SSH_OPTS="-o UserKnownHostsFile=..." (split at spaces)
 read -ra extra <<< "${REMOTE_SSH_OPTS:-}"
 ssh=(ssh -p "${REMOTE_SSH_PORT:-22}" -o BatchMode=yes -o ServerAliveInterval=30 "${extra[@]}")
