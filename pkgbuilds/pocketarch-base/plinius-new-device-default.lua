@@ -6,6 +6,9 @@
 -- long as that one exists, so a new device would never win. Setting default.configured.* puts
 -- the device on top of WirePlumber's history: when it goes away, the previous choice (speaker,
 -- microphone) comes back by itself, and when it reconnects it wins again.
+-- Not while audio is shared (pocketarch-auracast): what plays stays with the broadcast, or a paired
+-- device that connects by itself would silence it for everyone who listens. The person can still
+-- choose the device.
 
 log = Log.open_topic ("s-default-nodes")
 
@@ -38,6 +41,18 @@ local function current_default (metadata, key)
   end
   local parsed = Json.Raw (value):parse ()
   return parsed and parsed.name
+end
+
+-- PipeWire's broadcast source belongs to a device without an address
+local broadcast_prefix = "bluez_output.00_00_00_00_00_00."
+
+-- Whether @name is the output of a broadcast that is there: the stored choice may name a past one
+local function is_broadcast (source, name)
+  if not name or name:sub (1, #broadcast_prefix) ~= broadcast_prefix then
+    return false
+  end
+  local nodes_om = source:call ("get-object-manager", "node")
+  return nodes_om:lookup { Constraint { "node.name", "=", name } } ~= nil
 end
 
 SimpleEventHook {
@@ -99,6 +114,13 @@ SimpleEventHook {
       handled [slot] = name
       return
     end
+    if is_broadcast (source, current) then
+      handled [slot] = name
+      log:info (string.format ("new %s %s: audio is shared, the broadcast stays the default",
+          props ["media.class"], name))
+      return
+    end
+
     -- Already switched once for this connection and the user chose something else since
     if previous and current ~= previous then
       return

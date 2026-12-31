@@ -41,7 +41,8 @@ devices = ObjectManager {
   { ["bound-id"] = 60, properties = { ["device.bus"] = "usb", ["device.name"] = "alsa_card.usb" } },
   { ["bound-id"] = 70, properties = { ["device.bus"] = "pci", ["device.name"] = "alsa_card.pci" } },
 }
-source = Source { metadata = ObjectManager { meta }, device = devices }
+nodes = ObjectManager {}
+source = Source { metadata = ObjectManager { meta }, device = devices, node = nodes }
 function added (props)
   local si = SessionItem (Node (props))
   run_hook ("plinius/new-device-default", Event (source, si))
@@ -126,6 +127,56 @@ removed (50)
 added { ["node.name"] = "a2dp", ["media.class"] = "Audio/Sink", ["device.id"] = "50" }
 print (sink ())''')
     assert out.split() == ['{"name":"hfp"}', '{"name":"hal_output"}', '{"name":"a2dp"}']
+
+
+BROADCAST = '''
+local BROADCAST = "bluez_output.00_00_00_00_00_00.14.1"
+devices.objects [4] = { ["bound-id"] = 80, properties = { ["device.bus"] = "bluetooth" } }
+function shares ()
+  table.insert (nodes.objects, Node { ["node.name"] = BROADCAST })
+  added { ["node.name"] = BROADCAST, ["media.class"] = "Audio/Sink", ["device.id"] = "80" }
+end
+function headset (name) added { ["node.name"] = name, ["media.class"] = "Audio/Sink", ["device.id"] = "50" } end
+'''
+
+
+def test_a_device_that_connects_leaves_a_broadcast_alone():
+    out = lua(NEW_DEVICE, SETUP + BROADCAST + '''
+shares ()
+print (sink ())
+headset ("a2dp")
+headset ("hfp")  -- nor with another profile
+added { ["node.name"] = "usb_out", ["media.class"] = "Audio/Sink", ["device.id"] = "60" }
+print (sink ())
+-- A microphone takes nothing from it
+added { ["node.name"] = "usb_in", ["media.class"] = "Audio/Source", ["device.id"] = "60" }
+print (source_default ())
+-- The person chooses the headset: that holds, also through a profile change
+meta.values ["default.configured.audio.sink"] = '{"name":"hfp"}'
+headset ("a2dp")
+print (sink ())
+-- and back to the broadcast
+meta.values ["default.configured.audio.sink"] = '{"name":"' .. BROADCAST .. '"}'
+headset ("hfp")
+print (sink ())''')
+    broadcast = '{"name":"bluez_output.00_00_00_00_00_00.14.1"}'
+    assert out.split() == [broadcast, broadcast, '{"name":"usb_in"}', '{"name":"a2dp"}', broadcast]
+
+
+def test_a_broadcast_that_starts_takes_the_sound_from_a_headset():
+    out = lua(NEW_DEVICE, SETUP + BROADCAST + '''
+headset ("a2dp")
+shares ()
+print (sink ())''')
+    assert out.strip() == '{"name":"bluez_output.00_00_00_00_00_00.14.1"}'
+
+
+def test_a_past_broadcast_as_stored_choice_keeps_no_device_out():
+    out = lua(NEW_DEVICE, SETUP + BROADCAST + '''
+meta.values ["default.configured.audio.sink"] = '{"name":"' .. BROADCAST .. '"}'
+headset ("a2dp")
+print (sink ())''')
+    assert out.strip() == '{"name":"a2dp"}'
 
 
 def test_without_default_metadata_nothing_happens():
