@@ -1,0 +1,99 @@
+From 02d55da9106236846ad9d47e3e9429a0fb9e013c Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 13:45:39 +0100
+Subject: [PATCH] settings: The refresh rate of a dozing panel
+
+"doze-refresh = 119.913" for an output in phoc.ini: the mode the panel
+runs while it shows the always-on display in its low-power mode. It is
+named by the refresh rate the driver reports, which need not be the real
+one: the driver of the Edge 50 Neo's panel lists its 1 Hz as 119.913 Hz.
+---
+ doc/phoc.ini.rst |  3 +++
+ src/output.c     | 22 ++++++++++++++++++++++
+ src/settings.c   |  2 ++
+ src/settings.h   |  2 ++
+ 4 files changed, 29 insertions(+)
+
+diff --git a/doc/phoc.ini.rst b/doc/phoc.ini.rst
+index d77b2af..cc0b7d4 100644
+--- a/doc/phoc.ini.rst
++++ b/doc/phoc.ini.rst
+@@ -85,6 +85,9 @@ can be specified as `*` to match any value. The configuration options are:
+   (if available). Defaults to `true`.
+ - `phys_width`, `phys_height`: The physical dimensions of the display in `mm`.
+ - `adaptive-sync`: If set to `enabled`, enables variable refresh rate, `disabled` or absent disables it.
++- `doze-refresh`: Refresh rate in Hz of the mode the panel runs while it shows an always-on display in its
++  low-power mode, as `wlr-randr` lists it. Only MediaTek's display driver can do that. Without it the panel
++  keeps the refresh rate of the output's mode.
+ 
+ Example:
+ 
+diff --git a/src/output.c b/src/output.c
+index 6d50d3d..31c2145 100644
+--- a/src/output.c
++++ b/src/output.c
+@@ -1157,6 +1157,26 @@ on_server_debug_flags_changed (PhocOutput *self, GParamSpec *pspec, PhocServer *
+ }
+ 
+ 
++/* Plinius: the mode a dozing panel runs, by its refresh rate as the driver reports it. A panel
++ * scans out its own memory at that rate while the clock stands still (doze-refresh in phoc.ini) */
++static void
++phoc_output_set_doze_refresh (PhocOutput *self, float refresh_rate)
++{
++  int mhz = (int) lroundf (refresh_rate * 1000);
++  struct wlr_output_mode *mode;
++
++  if (refresh_rate <= 0)
++    return;
++
++  wl_list_for_each (mode, &self->wlr_output->modes, link) {
++    if (ABS (mode->refresh - mhz) <= 1) {
++      wlr_drm_connector_set_doze_mode (self->wlr_output, mode);
++      return;
++    }
++  }
++  g_warning ("No mode with %.3f Hz for a dozing '%s'", refresh_rate, self->wlr_output->name);
++}
++
+ static gboolean
+ phoc_output_initable_init (GInitable    *initable,
+                            GCancellable *cancellable,
+@@ -1218,6 +1238,8 @@ phoc_output_initable_init (GInitable    *initable,
+       phoc_output_config_dump (output_config, "Saved output state ");
+     }
+   }
++  if (output_config && wlr_output_is_drm (self->wlr_output))
++    phoc_output_set_doze_refresh (self, output_config->doze_refresh_rate);
+   phoc_output_fill_state (self, output_config, &pending);
+   /* Plinius: an output the config turns off stays out of the layout, as one turned off over
+    * output management does; else it counts as a screen beside the built-in panel (0046) */
+diff --git a/src/settings.c b/src/settings.c
+index f5b74b8..f26e4cf 100644
+--- a/src/settings.c
++++ b/src/settings.c
+@@ -262,6 +262,8 @@ config_ini_handler (PhocConfig *config, const char *section, const char *name, c
+     } else if (g_str_equal (name, "light-sensor-gain")) {
+       if (!phoc_light_sensor_config_parse_gain (&oc->light_sensor, value))
+         g_critical ("Invalid light sensor gain: %s", value);
++    } else if (g_str_equal (name, "doze-refresh")) {
++      oc->doze_refresh_rate = g_ascii_strtod (value, NULL);
+     } else {
+       g_warning ("Unknown key '%s' in section '%s'", name, section);
+     }
+diff --git a/src/settings.h b/src/settings.h
+index d478dd0..220a32f 100644
+--- a/src/settings.h
++++ b/src/settings.h
+@@ -40,6 +40,8 @@ typedef struct _PhocOutputConfig {
+   gboolean                 adaptive_sync;
+   /* Plinius: the light sensor behind the panel, if any (light-sensor.c) */
+   PhocLightSensorConfig    light_sensor;
++  /* Plinius: refresh rate (Hz) of the mode a dozing panel runs, 0 for the output's own */
++  float                    doze_refresh_rate;
+ } PhocOutputConfig;
+ 
+ typedef struct _PhocConfig {
+-- 
+2.56.1
+

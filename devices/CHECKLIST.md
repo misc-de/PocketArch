@@ -195,6 +195,10 @@ before everything else a phone gets.
   (Qualcomm: still to find). Without one the switch in Settings shows the clock for ten seconds
   at a pick-up or a notification ([standby.md](../doc/standby.md#on-a-panel-that-cannot-doze)):
   needs `HasPickUp` and the proximity sensor.
+- **Refresh rate while dozing:** a command-mode panel refreshes itself at the rate of its mode, also
+  with the CRTC off. Look for slow modes in the panel's driver (Neo: 1 and 10 Hz, listed as 119.913
+  and 119.956 Hz) and name one with `doze-refresh` in the phone's `phoc.ini` (MediaTek only).
+  Measure the sleeping phone with and without the clock.
 - **Minute wake-ups:** an RTC alarm (`CLOCK_REALTIME_ALARM`) as a wake-up source, for
   `plinius-suspend` to draw the next minute.
 - **The CRTC off while dozing:** the driver's wakelock shows it (Plinius: `mtk_drm_crtc_suspend`);

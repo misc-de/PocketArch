@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-phoc
 pkgver=0.59.0
-pkgrel=49
+pkgrel=51
 pkgdesc="Phosh compositor with embedded, patched wlroots 0.20.3 as upstream intends"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 url="https://gitlab.gnome.org/World/Phosh/phoc"
@@ -97,6 +97,8 @@ source=(
 	0067-cursor-A-cancelled-touch-ends-a-slot-down-again-ends-its-stale-one.patch
 	0068-output-power-management-A-glance-at-the-always-on-display.patch
 	0069-output-A-glance-at-the-always-on-display-on-any-panel.patch
+	0070-backend-drm-A-dozing-panel-can-run-a-panel-timing-of.patch
+	0071-settings-The-refresh-rate-of-a-dozing-panel.patch
 	plinius-privileged.conf
 )
 sha256sums=('SKIP'
@@ -166,6 +168,8 @@ sha256sums=('SKIP'
 	'71018cc90a1ecd82e5357b95b9f5e76ecbc95a0efc4b1dca2e3c9d543540f953'
 	'81713683c6c639aef77dabdf332e6d0ecc4f2065ed1cc2b9442d5bacab2fcbd6'
 	'8ee24f6e23c48a39432bd123036bdbeeba27155eb024814a8915d13b8597c0d7'
+	'dd5c350b72381ecfe39fddaae9553ace00d5e9b1e5eedb53eb5d94dd386a0e54'
+	'ba6d94727104a0fae4ae4d6b642a61cea17cb26e9baf0da9556ddb2e25e470d5'
 	'096141bec7faf42c41d6ad53b8ef3adbcf5d06fcc8c70a6558fcd67dc0955c6d')
 
 prepare() {
@@ -369,6 +373,10 @@ prepare() {
 	# when Phosh asks for the power mode "glance"; a tap on it wakes the screen
 	patch -d phoc/subprojects/wlroots-0.20.x -Np1 -i "$srcdir/0068-output-power-management-A-glance-at-the-always-on-display.patch"
 	patch -d phoc -Np1 -i "$srcdir/0069-output-A-glance-at-the-always-on-display-on-any-panel.patch"
+	# A dozing panel goes on refreshing itself at the rate of its mode; "doze-refresh" in phoc.ini (device
+	# package) names a slow one for it: 1 Hz on the Edge 50 Neo
+	patch -d phoc/subprojects/wlroots-0.20.x -Np1 -i "$srcdir/0070-backend-drm-A-dozing-panel-can-run-a-panel-timing-of.patch"
+	patch -d phoc -Np1 -i "$srcdir/0071-settings-The-refresh-rate-of-a-dozing-panel.patch"
 }
 
 build() {

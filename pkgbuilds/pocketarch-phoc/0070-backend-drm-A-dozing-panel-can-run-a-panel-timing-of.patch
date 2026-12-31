@@ -1,0 +1,127 @@
+From 8ae8aa6c3612b979f3c81b343feb8ca21cd95cee Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 13:45:39 +0100
+Subject: [PATCH] backend/drm: A dozing panel can run a panel timing of its own
+
+A command-mode panel goes on scanning out its own memory at the refresh
+rate of its timing while it dozes, also with the CRTC off: 120 times a
+second for a clock that changes once a minute. The panel of the Edge 50
+Neo has timings of 1 and 10 Hz for that. The sleeping phone took 0.49 W
+with 1 Hz and 0.65 to 0.70 W with 120 Hz.
+
+wlr_drm_connector_set_doze_mode() names the mode whose timing runs while
+dozing. Only MediaTek's DISP_MODE_IDX carries it, with the frames of the
+always-on display as Android's composer does it, so the panel is not
+switched off in between; MODE_ID and the output's mode stay. The first
+frame after the doze brings the timing of the output's mode back.
+---
+ backend/drm/atomic.c      | 21 +++++++++++++++++++++
+ backend/drm/drm.c         | 12 ++++++++++++
+ include/backend/drm/drm.h |  3 +++
+ include/wlr/backend/drm.h |  7 +++++++
+ 4 files changed, 43 insertions(+)
+
+diff --git a/backend/drm/atomic.c b/backend/drm/atomic.c
+index 1c1f34c..3ade033 100644
+--- a/backend/drm/atomic.c
++++ b/backend/drm/atomic.c
+@@ -513,6 +513,24 @@ static int connector_mode_index(struct wlr_drm_connector *conn, const drmModeMod
+ 	return -1;
+ }
+ 
++/*
++ * The panel timing of a dozing panel: a command-mode panel scans out its own memory at the
++ * refresh rate of its timing, also with the CRTC off. A slow one saves much of what an
++ * always-on display takes. Set with an ordinary frame, as Android's composer does, the
++ * driver changes it without switching the panel off; the first frame after the doze
++ * brings that of the output's mode (INDEX) back.
++ */
++static int doze_mode_index(struct wlr_drm_connector *conn, const drmModeModeInfo *modeinfo,
++		int index) {
++	const struct wlr_drm_mode *mode = conn->doze_mode;
++	if (mode == NULL || mode->index < 0 || index < 0 ||
++			mode->drm_mode.hdisplay != modeinfo->hdisplay ||
++			mode->drm_mode.vdisplay != modeinfo->vdisplay) {
++		return index;
++	}
++	return mode->index;
++}
++
+ static void atomic_connector_add(struct atomic *atom,
+ 		struct wlr_drm_connector_state *state, bool modeset) {
+ 	struct wlr_drm_connector *conn = state->connector;
+@@ -548,6 +566,9 @@ static void atomic_connector_add(struct atomic *atom,
+ 	}
+ 	if (active && crtc->props.disp_mode_idx != 0) {
+ 		int index = connector_mode_index(conn, &state->mode);
++		if (conn->doze && !modeset) {
++			index = doze_mode_index(conn, &state->mode, index);
++		}
+ 		if (index >= 0) {
+ 			if (modeset) {
+ 				wlr_drm_conn_log(conn, WLR_INFO, "Panel timing %d (DISP_MODE_IDX)", index);
+diff --git a/backend/drm/drm.c b/backend/drm/drm.c
+index 2665e92..d2394cb 100644
+--- a/backend/drm/drm.c
++++ b/backend/drm/drm.c
+@@ -1417,6 +1417,7 @@ static void drm_connector_destroy_output(struct wlr_output *output) {
+ 	drm_connector_set_pending_page_flip(conn, NULL);
+ 
+ 	struct wlr_drm_mode *mode, *mode_tmp;
++	conn->doze_mode = NULL;
+ 	wl_list_for_each_safe(mode, mode_tmp, &conn->output.modes, wlr_mode.link) {
+ 		wl_list_remove(&mode->wlr_mode.link);
+ 		free(mode);
+@@ -1504,6 +1505,17 @@ bool wlr_drm_connector_supports_doze(struct wlr_output *output) {
+ 	return false;
+ }
+ 
++void wlr_drm_connector_set_doze_mode(struct wlr_output *output, struct wlr_output_mode *mode) {
++	struct wlr_drm_connector *conn = get_drm_connector_from_output(output);
++
++	conn->doze_mode = NULL;
++	if (mode != NULL) {
++		conn->doze_mode = wl_container_of(mode, conn->doze_mode, wlr_mode);
++		wlr_drm_conn_log(conn, WLR_INFO, "Doze: panel timing %d (DISP_MODE_IDX)",
++			conn->doze_mode->index);
++	}
++}
++
+ void wlr_drm_connector_set_doze(struct wlr_output *output, bool doze) {
+ 	struct wlr_drm_connector *conn = get_drm_connector_from_output(output);
+ 
+diff --git a/include/backend/drm/drm.h b/include/backend/drm/drm.h
+index ca686bb..664f669 100644
+--- a/include/backend/drm/drm.h
++++ b/include/backend/drm/drm.h
+@@ -235,6 +235,9 @@ struct wlr_drm_connector {
+ 	bool doze;
+ 	bool doze_suspended;
+ 	struct wl_event_source *doze_idle_timer;
++	// MediaTek: the mode whose panel timing (DISP_MODE_IDX) runs while dozing, NULL for
++	// that of the output's own mode
++	struct wlr_drm_mode *doze_mode;
+ };
+ 
+ struct wlr_drm_backend *get_drm_backend_from_backend(
+diff --git a/include/wlr/backend/drm.h b/include/wlr/backend/drm.h
+index 482df0d..d80a6dc 100644
+--- a/include/wlr/backend/drm.h
++++ b/include/wlr/backend/drm.h
+@@ -58,6 +58,13 @@ uint32_t wlr_drm_connector_get_id(struct wlr_output *output);
+  */
+ bool wlr_drm_connector_supports_doze(struct wlr_output *output);
+ 
++/**
++ * The mode whose panel timing a dozing panel runs, one of the output's modes; NULL for that
++ * of the output's current mode. Only MediaTek's driver takes a panel timing beside the
++ * mode, elsewhere it changes nothing. The output's current mode stays as it is.
++ */
++void wlr_drm_connector_set_doze_mode(struct wlr_output *output, struct wlr_output_mode *mode);
++
+ /**
+  * Puts the panel into its doze mode or takes it out of it with the next commit of
+  * the output, which becomes a modeset. While dozing, the CRTC goes off once the
+-- 
+2.56.1
+

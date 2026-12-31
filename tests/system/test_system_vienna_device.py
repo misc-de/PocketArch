@@ -191,6 +191,13 @@ def test_always_on_display_gets_a_level_of_its_own():
     assert "backlight-wake" not in pkgbuild(PLINIUS)
 
 
+def test_always_on_display_runs_the_panel_at_1_hz():
+    """119.913 Hz is what the panel's driver calls its 1 Hz (vtotal 2762 instead of 2760)."""
+    assert ini(VIENNA / "phoc.ini")["output:DSI-1"]["doze-refresh"] == "119.913"
+    assert round(429235000 / 1296 / 2762, 3) == 119.913
+    assert "pocketarch-phoc>=0.59.0-51" in array(pkgbuild(VIENNA), "depends")
+
+
 def test_double_tap_switch_belongs_to_the_service():
     """The vendor gives the gesture switch to the user system; plinius-wake writes it as root
     without capabilities"""

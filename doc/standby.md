@@ -184,8 +184,14 @@ fixed level, so Phosh changes the greys and the opacity of the content instead.
 The Edge 50 Neo has the same chip, and its panel keeps the last picture with the CRTC off too, but
 Motorola's panel driver has no low-power mode: the panel stays at the brightness of the screen.
 There `plinius-backlight-wake` sets a level while the clock is shown (416 of 4080, about 7 nits;
-`vienna-backlight-wake.conf` of `vienna-device`) and gives the screen its own back at the end. What
-the always-on display costs on the Neo is not measured.
+`vienna-backlight-wake.conf` of `vienna-device`) and gives the screen its own back at the end.
+
+The panel also refreshes itself from its own memory all the while, at the rate of its mode. Its
+driver has modes of 1 and 10 Hz for a standing picture, listed as 119.913 and 119.956 Hz, so
+`doze-refresh = 119.913` in the Neo's `phoc.ini` has phoc run the first while the clock is shown
+(patches 0070 and 0071). It goes to the driver as `DISP_MODE_IDX` with the clock's own frames, and
+the first frame of the screen brings the screen's rate back. Asleep with the clock shown, the Neo
+takes about 0.49 W at 1 Hz, 0.51 W at 10 Hz and 0.65 to 0.70 W at 120 Hz; without the clock 0.35 W.
 
 ### On a panel that cannot doze
 
