@@ -35,7 +35,7 @@ files that root owns.
 | plinius-charge | `plinius-charge` | none | none | none (writes only the charger's sysfs nodes) |
 | plinius-suspend | `plinius-suspend` | DAC_OVERRIDE WAKE_ALARM | none | none |
 | plinius-backlight-wake | `pocketarch-backlight-wake` | DAC_READ_SEARCH, group `aid_system` | none | none |
-| plinius-torch | `pocketarch-torch` | none, group `aid_system` | none | uleds, the flash's V4L2 devices |
+| plinius-torch | `pocketarch-torch` | none, group `aid_system` | none | uleds, the flash's V4L2 devices (Edge 50 Neo: character devices, as its flash driver loads too late for a rule of its own) |
 | plinius-wake | `pocketarch-wake` | DAC_READ_SEARCH | none | uinput, input (read) |
 | plinius-remote-input | `pocketarch-remote` | none | none (its connection) | uinput |
 | plinius-mce | `pocketarch-mce` | none, group `aid_wifi` | Unix, Netlink | none |

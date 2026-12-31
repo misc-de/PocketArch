@@ -61,6 +61,28 @@ static ssize_t fake_write(int fd, const void *buf, size_t n)
 	return write(fd, buf, n);
 }
 
+/* MediaTek's flashlight core with the Edge 50 Neo's table (OCP81373): the first seven of its steps
+ * are torch mode. FAKE_CORE_FAILS names the ioctl that fails */
+static int fake_core(unsigned long req, struct core_arg *a)
+{
+	static const int current[] = {23, 46, 70, 93, 117, 140, 164, 187, 210, 246};
+	const char *fails = getenv("FAKE_CORE_FAILS");
+	const char *name = req == CORE_SET_DRIVER ? "driver" : req == CORE_SET_DUTY ? "duty"
+			 : req == CORE_SET_ONOFF ? "onoff" : req == CORE_GET_DUTY_CURRENT ? "current" : "other";
+
+	/* Its ioctls count the LEDs from 1 */
+	if (a->type_id != 1 || a->ct_id != 1 || (fails && !strcmp(fails, name))) {
+		errno = EINVAL;
+		return -1;
+	}
+	if (req == CORE_GET_DUTY_CURRENT) {
+		a->arg = current[a->arg];
+		return 0;
+	}
+	printf("core %s=%d\n", name, a->arg);
+	return 0;
+}
+
 static int fake_ioctl(int fd, unsigned long req, ...)
 {
 	va_list ap;
@@ -68,6 +90,8 @@ static int fake_ioctl(int fd, unsigned long req, ...)
 	void *arg = va_arg(ap, void *);
 	va_end(ap);
 	int led = -1;
+	if (use_core && fd == core_fd)
+		return fake_core(req, arg);
 	for (int i = 0; i < MAX_LEDS; i++)
 		if (fds[i] == fd)
 			led = i;
@@ -144,6 +168,8 @@ int main(int argc, char **argv)
 			channels[0] = "led:torch_0";
 			channels[1] = "led:torch_1";
 			n_channels = 2;
+		} else if (!strcmp(a, "core")) {
+			use_core = true;
 		} else if (!strcmp(a, "off-only")) {
 			char *args[] = {"plinius-torch", "--off", NULL};
 			printf("main=%d\n", real_main(2, args));
@@ -170,6 +196,8 @@ def built(tmp_path_factory):
         ("/sys/class/video4linux", d / "v4l"),
         ('"/dev/%s"', f'"{d}/dev/%s"'),
         ("/dev/uleds", d / "uleds"),
+        ("/dev/flashlight", d / "flashlight"),
+        ("/sys/class/flashlight_core/flashlight/", f"{d}/core/"),
     ])
     exe = build_harness(d, "torch", HARNESS, pkgs=("libsystemd",))
     return d, functools.partial(run, exe)
@@ -584,3 +612,113 @@ def test_qualcomm_off_at_start(qcom):
     assert kv(out)["main"] == "0"
     assert leds(d) == {"led:torch_0": ("0", "torch0_trigger"), "led:torch_1": ("0", "torch1_trigger"),
                        "led:switch_2": ("0", "switch2_trigger")}
+
+
+# MediaTek's flashlight core (the Edge 50 Neo): one device, a step from the chip's table of currents,
+# flash mode above the last step for the torch
+CAPABILITY = """[TYPE] [CT] [PART] [DEVICE] [CHANNEL] [DECOUPLE] [HW TIMEOUT] [MAX DUTY] [MAX TORCH DUTY]
+1 0 0 flashlights-front 1 1 500 31 2
+0 0 0 flashlights-ocp81373 0 1 500 31 6
+
+"""
+NEO = ("core", "max=164000", "levels=7")
+
+
+@pytest.fixture
+def core(torch):
+    d, binary = torch
+    (d / "core").mkdir(exist_ok=True)
+    (d / "core/flashlight_capability").write_text(CAPABILITY)
+    (d / "flashlight").write_text("")
+    yield d, binary
+    (d / "flashlight").unlink(missing_ok=True)
+
+
+def core_calls(out):
+    return [line[5:] for line in out.splitlines() if line.startswith("core ")]
+
+
+@pytest.mark.parametrize("level", range(1, 8))
+def test_core_one_level_per_torch_step(core, level):
+    d, binary = core
+    r = binary(*NEO, f"level={level}")
+    assert core_calls(r.stdout) == ["driver=1", f"duty={level - 1}", "onoff=1"]
+    assert f"level {level}: lit=1" in r.stdout and "timer=armed" in r.stdout
+    # Not the V4L2 subdevices
+    assert not ctrls(r.stdout) and not r.stderr
+
+
+@pytest.mark.parametrize("cap,step", [(98900, 3), (10000, 0), (5000000, 6)])
+def test_core_step_within_the_cap_and_never_flash_mode(core, cap, step):
+    d, binary = core
+    assert f"duty={step}" in core_calls(binary("core", f"max={cap}", "level=10").stdout)
+
+
+def test_core_other_brightness_and_off(core):
+    d, binary = core
+    r = binary(*NEO, "level=2", "level=6", "level=0", "level=0", "level=1", "timeout")
+    # Counted as a user once per time it is lit; off before the close
+    assert core_calls(r.stdout) == ["driver=1", "duty=1", "onoff=1", "duty=5", "onoff=1", "onoff=0",
+                                    "driver=1", "duty=0", "onoff=1", "onoff=0"]
+    assert "timeout: lit=0" in r.stdout
+
+
+@pytest.mark.parametrize("text", [None, "", CAPABILITY.replace("\n0 0 0", "\n0 1 0"), "0 0 0 short 0\n"])
+def test_core_without_a_known_torch_step_stays_dark(core, text):
+    d, binary = core
+    path = d / "core/flashlight_capability"
+    path.unlink() if text is None else path.write_text(text)
+    r = binary(*NEO, "level=7")
+    assert core_calls(r.stdout) == []
+    assert "no flash LED in" in r.stderr
+
+
+def test_core_without_its_device(core):
+    d, binary = core
+    (d / "flashlight").unlink()
+    r = binary(*NEO, "level=7", "level=0")
+    assert core_calls(r.stdout) == []
+    assert "flashlight: No such file or directory" in r.stderr
+
+
+@pytest.mark.parametrize("fails,calls,message", [
+    ("driver", [], "flashlight: Invalid argument"),
+    ("current", ["driver=1", "duty=0", "onoff=1", "onoff=0"], None),   # the lowest step
+    ("duty", ["driver=1", "onoff=0"], "cannot switch on: Invalid argument"),
+    ("onoff", ["driver=1", "duty=6"], "cannot switch off: Invalid argument"),
+])
+def test_core_refusing(core, fails, calls, message):
+    d, binary = core
+    r = binary(*NEO, "level=7", "level=0", env={**os.environ, "FAKE_CORE_FAILS": fails})
+    assert core_calls(r.stdout) == calls
+    assert message in r.stderr if message else not r.stderr
+
+
+def test_core_off_at_start(core):
+    d, binary = core
+    r = binary("args=--off,--flashlight")
+    assert core_calls(r.stdout) == ["driver=1", "onoff=0"]
+    assert kv(r.stdout)["main"] == "0" and not ctrls(r.stdout)
+    # The driver comes with the Android container: nothing to switch off before
+    (d / "flashlight").unlink()
+    r = binary("args=--off,--flashlight")
+    assert kv(r.stdout)["main"] == "0" and not r.stderr
+
+
+def test_core_or_switch(core):
+    d, binary = core
+    assert kv(binary("args=--flashlight,--switch,s,--channel,c").stdout)["main"] == "2"
+
+
+def test_core_daemon(core, tmp_path):
+    d, binary = core
+    t = TorchDaemon(d, binary, f"unix:path={tmp_path}/no-bus", "--flashlight", "--max-current", "164000",
+                    "--levels", "7")
+    assert t.ready() == "READY=1"
+    t.p.wait_for("white:torch ready (1 LED(s) present), at most 164000 uA each, off after 900 s")
+    t.level(7)
+    poll(lambda: any("duty=6" in line for line in t.p.out), what="torch on")
+    code, err, out = t.stop()
+    assert code == 0
+    assert "uleds name=white:torch max=7" in out
+    assert core_calls(out) == ["driver=1", "onoff=0", "driver=1", "duty=6", "onoff=1", "onoff=0"]

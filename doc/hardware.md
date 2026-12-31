@@ -373,6 +373,13 @@ of these LEDs (`led:flash_0`); with `pocketarch-phosh` 0172 it takes the LED ude
 `PHOSH_TORCH=1` first, which `pocketarch-torch` sets on `white:torch`. uleds is built into the
 Ultra's kernel (`CONFIG_LEDS_USER=y` in `ctwo-kernel`).
 
+On the Motorola Edge 50 Neo the flash chip (OCP81373, one LED) hangs on MediaTek's flashlight core:
+one device, `/dev/flashlight`, whose ioctls take a step from the chip's table of currents. The first
+seven steps (23 to 164 mA) are torch mode, any above it flash mode. `vienna-device` starts
+`plinius-torch` with `--flashlight --max-current 164000 --levels 7`: one level per step, up to the
+current Motorola's camera HAL gives its torch. The daemon reads the last torch step from the core's
+`flashlight_capability` and never goes above it. The LED goes off when the device is closed.
+
 ## Video decoding and encoding
 
 `mt6878-vdec` adds GStreamer elements of rank primary + 2, which `playbin` picks by itself:

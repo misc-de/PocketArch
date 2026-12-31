@@ -520,3 +520,17 @@ def test_charge_limit_comes_with_the_device_package():
     unit = (PKG / "pocketarch-charge" / "plinius-charge.service").read_text()
     # The command file is below /proc: writable with these, not with a /proc of processes only
     assert "ProcSubset" not in unit and "ReadOnlyPaths" not in unit
+
+
+def test_torch_through_mediateks_flashlight_core():
+    lines = [l for l in (VIENNA / "vienna-torch.conf").read_text().splitlines() if l and not l.startswith("#")]
+    # On and off alike, ExecStart= reset first; Motorola's own current for its torch, one level per step.
+    # The flash driver may load after the service starts: no rule that names it
+    assert lines == ["[Service]", "ExecStart=",
+                     "ExecStart=/usr/bin/plinius-torch --flashlight --max-current 164000 --levels 7",
+                     "ExecStopPost=", "ExecStopPost=/usr/bin/plinius-torch --off --flashlight",
+                     "DeviceAllow=char-* rw"]
+    text = pkgbuild(VIENNA)
+    assert '"$pkgdir/usr/lib/systemd/system/plinius-torch.service.d/vienna.conf"' in text
+    # The daemon that knows --flashlight
+    assert "pocketarch-torch>=0.5-11" in array(text, "depends")

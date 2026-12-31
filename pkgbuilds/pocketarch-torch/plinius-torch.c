@@ -30,9 +30,15 @@
  * --switch the daemon drives those: --channel names each torch channel, the current per level as
  * above, capped by --max-current and by the channel's max_brightness.
  *
+ * MediaTek's flashlight core (the Edge 50 Neo) offers neither: one device, /dev/flashlight, whose
+ * ioctls take a step ("duty") from the flash chip's table of currents. Above the last step for the
+ * torch the chip goes into flash mode, so with --flashlight the daemon stays at or below it (the
+ * core names it in its flashlight_capability) and lights nothing if it cannot read it. The LED
+ * goes off with the last user's close, also after a crash.
+ *
  * Usage: plinius-torch [--max-current uA] [--timeout s] [--levels n] [--match name]
- *                      [--switch led --channel led [--channel led ...]]
- *        plinius-torch --off [--match name | --switch led --channel led ...]
+ *                      [--switch led --channel led [--channel led ...] | --flashlight]
+ *        plinius-torch --off [--match name | --switch led --channel led ... | --flashlight]
  *                      (switch the LEDs off and exit)
  */
 #include <dirent.h>
@@ -55,6 +61,21 @@
 #define LED_NAME "white:torch"
 #define MAX_LEDS 4
 
+/* MediaTek's flashlight core (drivers/misc/mediatek/flashlight/flashlight.h, no uapi header) */
+#define CORE_DEV "/dev/flashlight"
+#define CORE_CAPABILITY "/sys/class/flashlight_core/flashlight/flashlight_capability"
+#define CORE_SET_DRIVER _IOWR('S', 30, int)
+#define CORE_SET_DUTY _IOR('S', 110, int)
+#define CORE_SET_ONOFF _IOR('S', 115, int)
+#define CORE_GET_DUTY_CURRENT _IOWR('S', 235, int)
+
+/* The ioctls count from 1, the sysfs files from 0: the first LED on the back is 1, 1 and 0 0 */
+struct core_arg {
+	int type_id;
+	int ct_id;
+	int arg;
+};
+
 static int max_current = 98900; /* uA per LED */
 static int timeout_s = 15 * 60;
 static int levels = 10;
@@ -71,6 +92,10 @@ static sd_event_source *off_timer;
 static const char *switch_led;
 static const char *channels[MAX_LEDS];
 static int n_channels;
+
+/* MediaTek's flashlight core instead */
+static bool use_core;
+static int core_fd = -1;
 
 static void find_subdevs(void);
 
@@ -169,6 +194,94 @@ static void switch_leds_on(int level)
 	led_write(switch_led, 1);
 }
 
+static int core_ioctl(unsigned long request, int *value)
+{
+	struct core_arg a = {.type_id = 1, .ct_id = 1, .arg = *value};
+	int ret = ioctl(core_fd, request, &a);
+
+	*value = a.arg;
+	return ret;
+}
+
+static int core_set(unsigned long request, int value)
+{
+	return core_ioctl(request, &value);
+}
+
+/* Counts as a user of the chip from here to the close; the first one sets it up, LED off */
+static int core_open(void)
+{
+	if (core_fd >= 0)
+		return 0;
+	if ((core_fd = open(CORE_DEV, O_RDWR | O_CLOEXEC)) < 0)
+		return -1;
+	if (core_set(CORE_SET_DRIVER, 1) < 0) {
+		int err = errno;
+
+		close(core_fd);
+		core_fd = -1;
+		errno = err;
+		return -1;
+	}
+	return 0;
+}
+
+/*
+ * SET_DRIVER 0 is not for here: the chip's driver counts a user for it as well and takes one off
+ * only at the close. With the camera as another user the LED would stay on, so off comes first.
+ */
+static void core_off(void)
+{
+	if (core_fd < 0)
+		return;
+	if (core_set(CORE_SET_ONOFF, 0) < 0)
+		fprintf(stderr, CORE_DEV ": cannot switch off: %s\n", strerror(errno));
+	close(core_fd);
+	core_fd = -1;
+}
+
+/* The last step of torch mode, -1 if unknown. A line per LED under a heading: type, colour
+ * temperature, part, chip, channel, decouple, timeout, last step, last step of torch mode */
+static int core_last_torch_step(void)
+{
+	FILE *f = fopen(CORE_CAPABILITY, "r");
+	char line[256];
+	int type, ct, last, found = -1;
+
+	if (!f)
+		return -1;
+	while (found < 0 && fgets(line, sizeof(line), f))
+		if (sscanf(line, "%d %d %*d %*s %*d %*d %*d %*d %d", &type, &ct, &last) == 3 &&
+		    !type && !ct)
+			found = last;
+	fclose(f);
+	return found;
+}
+
+/* The highest torch step within the level's share of the cap, at least the lowest one */
+static void core_on(int level)
+{
+	int target = (long long)max_current * level / levels, last = core_last_torch_step(), step = 0;
+
+	if (last < 0) {
+		fprintf(stderr, "no flash LED in " CORE_CAPABILITY " (yet)\n");
+		return;
+	}
+	if (core_open() < 0) {
+		fprintf(stderr, CORE_DEV ": %s\n", strerror(errno));
+		return;
+	}
+	for (int i = 1; i <= last; i++) {
+		int current = i; /* step in, mA out */
+
+		if (core_ioctl(CORE_GET_DUTY_CURRENT, &current) < 0 || current * 1000LL > target)
+			break;
+		step = i;
+	}
+	if (core_set(CORE_SET_DUTY, step) < 0 || core_set(CORE_SET_ONOFF, 1) < 0)
+		fprintf(stderr, CORE_DEV ": cannot switch on: %s\n", strerror(errno));
+}
+
 static int set_ctrl(int fd, unsigned int id, int value)
 {
 	struct v4l2_control c = {.id = id, .value = value};
@@ -194,6 +307,7 @@ static void torch_off(void)
 {
 	if (switch_led)
 		switch_leds_off();
+	core_off();
 	for (int i = 0; i < n_subdevs; i++) {
 		if (fds[i] < 0)
 			continue;
@@ -232,6 +346,8 @@ static void torch_on(int level)
 {
 	if (switch_led)
 		switch_leds_on(level);
+	else if (use_core)
+		core_on(level);
 	else
 		subdevs_on(level);
 	lit = true;
@@ -331,6 +447,7 @@ int main(int argc, char **argv)
 		{"off", no_argument, NULL, 'o'},
 		{"switch", required_argument, NULL, 's'},
 		{"channel", required_argument, NULL, 'C'},
+		{"flashlight", no_argument, NULL, 'f'},
 		{},
 	};
 	struct uleds_user_dev dev = {.name = LED_NAME};
@@ -339,7 +456,7 @@ int main(int argc, char **argv)
 	bool off_only = false;
 	int opt, uleds;
 
-	while ((opt = getopt_long(argc, argv, "c:t:l:m:os:C:", opts, NULL)) != -1) {
+	while ((opt = getopt_long(argc, argv, "c:t:l:m:os:C:f", opts, NULL)) != -1) {
 		switch (opt) {
 		case 'c': max_current = atoi(optarg); break;
 		case 't': timeout_s = atoi(optarg); break;
@@ -352,17 +469,23 @@ int main(int argc, char **argv)
 				return 2;
 			channels[n_channels++] = optarg;
 			break;
+		case 'f': use_core = true; break;
 		default: return 2;
 		}
 	}
 	/* A switch lights nothing without its channels, channels nothing without a switch */
-	if (max_current <= 0 || timeout_s <= 0 || levels <= 0 || !switch_led != !n_channels)
+	if (max_current <= 0 || timeout_s <= 0 || levels <= 0 || !switch_led != !n_channels ||
+	    (use_core && switch_led))
 		return 2;
 
 	/* Whatever a previous run left behind; without the subdevices there is nothing to switch off */
-	find_subdevs();
-	for (int i = 0; i < n_subdevs; i++)
-		fds[i] = open(subdevs[i], O_RDWR | O_CLOEXEC);
+	if (use_core) {
+		core_open();
+	} else {
+		find_subdevs();
+		for (int i = 0; i < n_subdevs; i++)
+			fds[i] = open(subdevs[i], O_RDWR | O_CLOEXEC);
+	}
 	torch_off();
 	if (off_only)
 		return 0;
@@ -392,7 +515,7 @@ int main(int argc, char **argv)
 	sd_event_set_signal_exit(event, true);
 
 	fprintf(stderr, "%s ready (%d LED(s) present), at most %d uA each, off after %d s\n", LED_NAME,
-		switch_led ? n_channels : n_subdevs, max_current, timeout_s);
+		switch_led ? n_channels : use_core ? !access(CORE_DEV, F_OK) : n_subdevs, max_current, timeout_s);
 	sd_notify(0, "READY=1");
 	sd_event_loop(event);
 	torch_off();
