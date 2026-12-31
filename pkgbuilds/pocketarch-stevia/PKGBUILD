@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-stevia
 pkgver=0.59.0
-pkgrel=16
+pkgrel=18
 pkgdesc="On-screen keyboard for Phosh, in its original look or the glass look of the password prompt at startup"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 url="https://gitlab.gnome.org/World/Phosh/stevia"
@@ -52,6 +52,7 @@ source=(
 	0013-osk-The-microphone-key-buzzes-once-it-really-listens.patch
 	0014-input-surface-No-settings-from-the-keyboard-of-a-greeter.patch
 	0015-completers-Word-completion-from-frequency-lists.patch
+	0016-input-surface-Held-backspace-deletes-by-the-text-of-.patch
 	pos-words.c
 	pos-words.h
 	50_stevia-plinius.gschema.override
@@ -74,6 +75,7 @@ sha256sums=('SKIP'
 	'dc8731dc68bb3150c1cee73b332050223d7b970c9e42e089a8e3025a2316dfbf'
 	'e5e688b346b4e8204650f4e4ea8ae6283258453208ec73a8c136bbfb6adb9237'
 	'186d82294efc0713e1630f40437672e32d1da77c536e5e722026e8367d611ade'
+	'cf70aefc5ad0ea8ab7a058b992bb5b22019b749737b64d715f3782e3f7271da1'
 	'bcf722640be001a3102571f6d9de90365dc03ee29d22d79f3cc179a708c3e9fc'
 	'baeb1ec9db01b504fd92b282a7cd5fc7768613e73939dbd6dbd147e8bbb9b4c5'
 	'199c612534cd0398d36df95205b8297379ab082a2ded896ca2fb93853fbe1b3e'
@@ -123,6 +125,9 @@ prepare() {
 	# goes in beside it
 	cp "$srcdir/pos-words.c" "$srcdir/pos-words.h" stevia/src/completers/
 	patch -d stevia -Np1 -i "$srcdir/0015-completers-Word-completion-from-frequency-lists.patch"
+	# Backspace held in a terminal or a hidden field: never by the text of the field before, which
+	# crashed GNOME Console (GTK issue 8577)
+	patch -d stevia -Np1 -i "$srcdir/0016-input-surface-Held-backspace-deletes-by-the-text-of-.patch"
 }
 
 build() {

@@ -153,3 +153,43 @@ def test_hidden_fields_get_no_suggestions_and_plain_keys(stevia, words):
     assert [to_field(r, f"key:{c}") for c in "hel"] == [["commit h"], ["commit e"],
                                                          ["commit l"]]
     assert r.block("completions") == ["completions [] active=0"]
+
+
+# ----- Backspace held: whole words, of the field the cursor is in -----
+
+# A field with text the app put there itself (cause 1): nothing of it is a word being typed
+TEXT = "field:active=1,purpose=0,hint=0,text=some words,cursor=10,cause=1"
+# Held, backspace repeats after half a second; the harness never lets go of the key
+HOLD = ("started", "key:KEY_BACKSPACE", "wait:900")
+
+
+def held(result):
+    """What the field got while backspace was held; it did repeat (each one is felt)."""
+    lines = result.block("wait:900")
+    assert "feedback key-pressed" in lines
+    return [line for line in lines if line.startswith(("commit ", "delete ", "preedit "))]
+
+
+def test_held_backspace_deletes_whole_words(stevia, words):
+    r = run(stevia, words, TEXT, *HOLD)
+    assert held(r)[0] == "delete 5 0"
+
+
+@pytest.mark.parametrize("field", [
+    # A terminal (purpose 13) has no text to tell: a deletion made GTK's terminal crash, with
+    # the length of the last word of the field before
+    pytest.param("field:purpose=13,hint=0,text=,cursor=0,cause=0", id="terminal"),
+    # The same for a field with suggestions that tells nothing of its text
+    pytest.param("field:purpose=0,hint=0,text=,cursor=0,cause=0", id="silent"),
+    # Never a guess in a hidden field
+    pytest.param("field:hint=0x40,text=secret,cursor=6,cause=1", id="hidden"),
+])
+def test_held_backspace_deletes_nothing_by_the_text_of_another_field(stevia, words, field):
+    r = run(stevia, words, TEXT, "field:active=0", "field:active=1", field, *HOLD)
+    assert held(r) == []
+
+
+def test_held_backspace_goes_by_the_text_of_the_new_field(stevia, words):
+    r = run(stevia, words, TEXT, "field:active=0",
+            "field:active=1,text=a longer one,cursor=8,cause=1", *HOLD)
+    assert held(r)[0] == "delete 6 0"

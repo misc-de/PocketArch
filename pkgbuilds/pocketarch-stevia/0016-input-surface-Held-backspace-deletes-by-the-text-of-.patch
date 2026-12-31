@@ -1,0 +1,71 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 20:12:08 +0100
+Subject: [PATCH] input-surface: Held backspace deletes by the text of its own
+ field
+
+Held for half a second, backspace deletes whole words, by the length of
+the last word of the text kept for the completer. That text is only
+renewed in a field with completion: in a terminal or a hidden field it
+was still the text of the field before. The terminal then got a
+delete_surrounding_text it never told a text for, and GTK's Wayland
+input method crashes on that (GTK issue 8577): GNOME Console closed
+when backspace was held after typing in another app. A hidden field
+lost as many characters as that other word had.
+
+Go by the text the input method has for the current field, and without
+one, or without completion, delete one character at a time.
+---
+ src/pos-input-surface.c | 22 ++++++++++++++++++----
+ 1 file changed, 18 insertions(+), 4 deletions(-)
+
+diff --git a/src/pos-input-surface.c b/src/pos-input-surface.c
+index 48de21a..ca035fb 100644
+--- a/src/pos-input-surface.c
++++ b/src/pos-input-surface.c
+@@ -227,6 +227,7 @@ struct _PosInputSurface {
+ 
+ 
+ static void pos_input_surface_submit_symbol (PosInputSurface *self, const char *symbol);
++static gboolean pos_input_surface_is_completion_mode (PosInputSurface *self);
+ static void update_dictation (PosInputSurface *self);
+ static void select_layout_by_im_purpose (PosInputSurface *self);
+ static void pos_input_surface_layout_picked (PosInputSurface *self, const char *layout);
+@@ -286,17 +287,30 @@ pos_input_surface_set_backspace_mode (PosInputSurface *self, PosBackspaceMode mo
+  * pos_input_surface_delete_last_word:
+  * @self: The input surface
+  *
+- * Delete the last word from the current surrounding text.
++ * Delete the last word from the surrounding text of the field the cursor is in. The text kept
++ * for the completer won't do: in a field without completion (a terminal, a hidden field) it is
++ * still the one of the field before. A GTK app that never told a text (VTE) crashes on a
++ * deletion.
+  *
+  * Returns: `TRUE` if anything was deleted, otherwise `FALSE`
+  */
+ static gboolean
+ pos_input_surface_delete_last_word (PosInputSurface *self)
+ {
+-  long len = 0;
++  g_autofree char *before = NULL;
++  const char *text;
++  guint cursor;
++  long len;
++
++  if (!pos_input_surface_is_completion_mode (self))
++    return FALSE;
++
++  text = pos_input_method_get_surrounding_text (self->input_method, NULL, &cursor);
++  if (text == NULL)
++    return FALSE;
+ 
+-  if (self->surround_before)
+-    len = pos_completer_find_prev_word_break (self->surround_before);
++  before = g_strndup (text, cursor);
++  len = pos_completer_find_prev_word_break (before);
+ 
+   /* We didn't find anything to delete or it's just a single char */
+   if (len <= 1)
+-- 
+2.56.1
+

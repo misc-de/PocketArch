@@ -591,12 +591,18 @@ make_surface (void)
  * keyboard. Stevia's keyboard lives as long as the session; destroyed here only after it.
  */
 static void
-destroy_surface (void)
+wait_for_start_backspace (void)
 {
   gint64 deadline = g_get_monotonic_time () + 3 * G_USEC_PER_SEC;
 
   while (!vk->backspace_seen && g_get_monotonic_time () < deadline)
     iterate_ms (20);
+}
+
+static void
+destroy_surface (void)
+{
+  wait_for_start_backspace ();
   gtk_widget_destroy (GTK_WIDGET (surface));
   surface = NULL;
   osk = NULL;
@@ -928,6 +934,9 @@ step (const char *arg)
     emit (val, FALSE);
   } else if (g_str_equal (name, "wait")) {
     iterate_ms (atoi (val));
+  } else if (g_str_equal (name, "started")) {
+    /* Before a step that sends BackSpace itself, which would pass for the one of the start */
+    wait_for_start_backspace ();
   } else if (g_str_equal (name, "destroy")) {
     destroy_surface ();
   } else if (g_str_equal (name, "state")) {
