@@ -78,14 +78,14 @@ A key is in one of four states: **unverified** (taken on the first call or added
 
 - **A changed key waits for the person.** If a known number offers or calls back with another
   key, the phone does not take it: the encrypted call is not set up, the mobile call goes on, and
-  Calls says the key changed. Only tapping "Encrypt" and then "Use the New Key" in the dialog
+  Calls says the key changed. Only tapping "Encrypt" and then "Use New Key" in the dialog
   takes it (`AcceptKey`). The offering side then offers once more and accepts exactly that key
   when it calls back. Before that its first offer stays open for the phone with the stored key: whoever
   read the SMS cannot keep that one out. Until then any earlier verification no longer counts.
-- **An untrusted key is blocked.** A number whose key the person no longer trusts ("Don't Trust"
-  in Settings, or symbols that differed) gets no encrypted call: offers from it are dropped, a
-  Jami call from it is refused, and "Encrypt" stays greyed with a warning. Forgetting the number
-  in Settings, or adding its key anew, ends that.
+- **An untrusted key is blocked.** A number whose symbols differed gets no encrypted call: offers from
+  it are dropped, a Jami call from it is refused, and "Encrypt" stays greyed with a warning. Forgetting
+  the number in Settings, or adding its key anew, ends that. The service can also block a key on request
+  (`Distrust`), but Settings has no button for it.
 - **Comparing symbols** settles whether anyone sits between the two phones. During an encrypted
   call either person taps "Compare Symbols"; both phones then show the same 7 symbols (emoji with
   their names, from a list of 64) if nobody is in the middle. The two people read them to each
