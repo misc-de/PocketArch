@@ -6336,6 +6336,10 @@ msgid "Show My Public Key as QR Code"
 msgstr "Mostrar mi clave pública como código QR"
 
 #: cc-plinius-securecall.c
+msgid "Known Phones"
+msgstr "Teléfonos conocidos"
+
+#: cc-plinius-securecall.c
 msgid "Add Phone…"
 msgstr "Añadir teléfono…"
 
@@ -6684,3 +6688,75 @@ msgstr "Todo se elimina en el próximo reinicio. Hasta entonces puedes deshacerl
 #: cc-plinius-reset.c
 msgid "Resetting failed"
 msgstr "No se pudo restablecer"
+
+#: cc-plinius-software.c
+msgid "The version of {name} has been changed"
+msgstr "Se ha cambiado la versión de {name}"
+
+#: cc-plinius-software.c
+msgid "If the app is open, close it and open it again."
+msgstr "Si la aplicación está abierta, ciérrela y vuelva a abrirla."
+
+#: cc-plinius-software.c
+msgid "The latest version is no longer on the phone. The next update brings it."
+msgstr "La última versión ya no está en el teléfono. La próxima actualización la trae."
+
+#: cc-plinius-software.c
+msgid "The version could not be changed"
+msgstr "No se pudo cambiar la versión"
+
+#: cc-plinius-software.c
+msgid "Changing the version of {name}"
+msgstr "Cambiando la versión de {name}"
+
+#: cc-plinius-software.c
+msgid "Go back to the earlier version of {name}?"
+msgstr "¿Volver a la versión anterior de {name}?"
+
+#: cc-plinius-software.c
+msgid "The earlier version may lack security fixes, and it may not be able to read data that the latest version has saved."
+msgstr "A la versión anterior pueden faltarle correcciones de seguridad y es posible que no pueda leer los datos guardados por la última versión."
+
+#: cc-plinius-software.c
+msgid "These packages go back with it: {packages}"
+msgstr "Estos paquetes también vuelven atrás: {packages}"
+
+#: cc-plinius-software.c
+msgid "Updates leave the app alone until there is a newer version than the one it has now."
+msgstr "Las actualizaciones no tocan la aplicación hasta que haya una versión más reciente que la actual."
+
+#: cc-plinius-software.c
+msgid "Go Back"
+msgstr "Volver"
+
+#: cc-plinius-software.c
+msgid "Latest"
+msgstr "Última"
+
+#: cc-plinius-software.c
+msgid "Earlier"
+msgstr "Anterior"
+
+#: cc-plinius-software.c
+msgid "Kept at the earlier version until there is a newer one"
+msgstr "Se queda en la versión anterior hasta que haya una más reciente"
+
+#: cc-plinius-software.c
+msgid "Updated from {version} to {other}, as the system needs it"
+msgstr "Actualizada de {version} a {other}, porque el sistema la necesita"
+
+#: cc-plinius-software.c
+msgid "Stays at {version}, {other} is skipped"
+msgstr "Se queda en {version}, se omite {other}"
+
+#: cc-plinius-software.c
+msgid "the earlier version"
+msgstr "la versión anterior"
+
+#: cc-plinius-software.c
+msgid "the latest version"
+msgstr "la última versión"
+
+#: cc-plinius-software.c
+msgid "Earlier Versions"
+msgstr "Versiones anteriores"

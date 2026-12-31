@@ -476,7 +476,8 @@ exit 0
 def install(bash, fake_bin):
     fake_bin.stub("pacman", PACMAN_INSTALL)
     fake_bin.stub("systemd-inhibit", 'while [[ $1 == --* ]]; do shift; done; exec "$@"')
-    code = functions("inhibit", "run", "held", "classify", "pacman_install")
+    fake_bin.stub("pocketarch-app-version", '[ "$*" = "ignored pacman" ] && printf "%s" "$KEPT"')
+    code = "APP_VERSION=pocketarch-app-version\n" + functions("inhibit", "run", "held", "classify", "pacman_install")
 
     def run(*pkgs, **env):
         return bash(code + 'pacman_install "$@"', *pkgs, **env)
@@ -497,6 +498,12 @@ def test_install_refused_while_the_database_is_newer(install, fake_bin):
     r = install("gnome-maps", QQU="glibc\n")
     assert r.returncode == 3
     assert fake_bin.calls("pacman") == [["-Qqu"]]
+
+
+def test_install_with_an_app_at_its_earlier_version(install, fake_bin):
+    # The app is behind the database on purpose; anything else still means an outdated system
+    assert install("gnome-maps", QQU="muga\n", KEPT="muga\n").returncode == 0
+    assert install("gnome-maps", QQU="muga\nmuga-extra\n", KEPT="muga\n").returncode == 3
 
 
 def test_install_missing_file_on_the_server_leaves_the_system_alone(install, fake_bin):

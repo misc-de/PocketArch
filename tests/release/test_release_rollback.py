@@ -10,8 +10,8 @@ from conftest import PKG
 SRC = PKG / "pocketarch-rollback" / "plinius-rollback"
 
 
-def tx(time, *lines, completed=True):
-    out = [f"[{time}] [PACMAN] Running 'pacman -Syu'", f"[{time}] [ALPM] transaction started"]
+def tx(time, *lines, completed=True, command="pacman -Syu"):
+    out = [f"[{time}] [PACMAN] Running '{command}'", f"[{time}] [ALPM] transaction started"]
     out += [f"[{time}] [ALPM] {l}" for l in lines]
     out.append(f"[{time}] [ALPM-SCRIPTLET] ==> Some hook output")
     if completed:
@@ -112,6 +112,21 @@ def test_the_last_transaction_with_an_upgrade_counts(rb):
     assert r.returncode == 0, r.stderr
     assert rb.pacman() == [["-U", str(foo)]]
     assert "2026-11-11T10:00:00+0100" in r.stdout
+
+
+@pytest.mark.parametrize("by_hand", [False, True])
+def test_an_app_changing_its_version_is_no_update(rb, by_hand):
+    # Settings takes an app back and forward again from the cache: the last system update stays the
+    # one to take back. A package from elsewhere still counts
+    foo, bar = rb.cached("foo", "1.0-1"), rb.cached("bar", "1.0-1")
+    file = "/root/foo-1.1-1-any.pkg.tar.zst" if by_hand else str(foo).replace("1.0-1", "1.1-1")
+    rb.log.write_text(
+        tx("2026-11-11T10:00:00+0100", "upgraded foo (1.0-1 -> 1.1-1)", "upgraded bar (1.0-1 -> 1.1-1)")
+        + tx("2026-11-11T12:00:00+0100", "downgraded foo (1.1-1 -> 1.0-1)", command=f"pacman --noconfirm -U {foo}")
+        + tx("2026-11-11T13:00:00+0100", "upgraded foo (1.0-1 -> 1.1-1)", command=f"pacman --noconfirm -U {file}"))
+    r = rb.run("run")
+    assert r.returncode == 0, r.stderr
+    assert rb.pacman() == [["-U", str(foo)] + ([] if by_hand else [str(bar)])]
 
 
 def test_an_interrupted_transaction_does_not_count(rb):

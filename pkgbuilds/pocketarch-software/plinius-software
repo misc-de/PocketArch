@@ -71,6 +71,10 @@ METERED_CHECK_INTERVAL = 7 * 24 * 3600
 STAMP_CHECK = "/usr/lib/plinius-software/plinius-repo-stamp"
 # Android's image for Waydroid from the update channel (pocketarch-waydroid; absent without it)
 ANDROID_IMAGE = "/usr/lib/waydroid-plinius/plinius-android-image"
+# Apps taken back to their earlier version: what updates leave alone (see the program), and its
+# state, which is only there once an app was updated or taken back
+APP_VERSION = "/usr/lib/plinius-software/pocketarch-app-version"
+APP_VERSION_STATE = "/var/lib/plinius-pkg/app-versions.json"
 STAMP_STATE = os.path.join(GLib.get_user_state_dir(), "plinius-software", "repo-stamp")
 # A database that does not match the stamp may be an upload switching both over: after this
 # many seconds checkupdates and the stamp are fetched once more before it is a warning
@@ -593,6 +597,21 @@ def checkupdates_db():
     return os.path.join(GLib.get_user_runtime_dir(), "plinius-software", "db")
 
 
+def app_versions(*args):
+    """The output lines of APP_VERSION, none as long as no app has an entry there."""
+    return lines(APP_VERSION, *args) if os.path.exists(APP_VERSION_STATE) else []
+
+
+def app_version_status():
+    """Apps kept at an earlier version, and those the last update could not leave there, each as
+    [name, version, other version] (APP_VERSION status)."""
+    try:
+        status = json.loads("\n".join(app_versions("status")))
+        return status["kept"], status["updated"]
+    except (ValueError, KeyError, TypeError):
+        return [], []
+
+
 def find_updates():
     """Runs in the background (app and timer): (checkupdates exit code, packages as
     (name, old, new), Flatpak updates as (name, version, remote)).
@@ -601,6 +620,8 @@ def find_updates():
     system update can be installed yet: then packages is empty, and the phone says nothing about
     it. Watching that the approval keeps up with Arch is the project's work, done daily on the
     project server (tools/project-watch.py), not the user's. Flatpak apps are updated regardless.
+    An app taken back to its earlier version is not listed until there is something newer than the
+    version it was taken back from (APP_VERSION).
     Flathub's answer does not depend on pacman's, so both servers are asked at the same time."""
     flatpaks = []
     flatpak_check = threading.Thread(target=lambda: flatpaks.extend(flatpak_updates()), daemon=True)
@@ -618,6 +639,9 @@ def find_updates():
         code, output = 1, ""
     packages = [(p[0], p[1], p[3]) for p in (line.split() for line in output.splitlines())
                 if len(p) >= 4] if code == 0 else []
+    if packages:
+        ignored = app_versions("ignored", "pacman", "--dbpath", db)
+        packages = [p for p in packages if p[0] not in ignored]
     if code in (0, 2) and held_by_approval(packages, db):
         packages = []
     flatpak_check.join()
@@ -630,8 +654,10 @@ def flatpak_updates():
     """Updates of the system's Flatpak apps as (name, version, remote); none without Flathub."""
     if not flathub_enabled():
         return []
-    return [tuple((line.split("\t") + ["", ""])[:3]) for line in
-            lines("flatpak", "remote-ls", "--updates", "--system", "--columns=application,version,origin")]
+    updates = [tuple((line.split("\t") + ["", ""])[:3]) for line in
+               lines("flatpak", "remote-ls", "--updates", "--system", "--columns=application,version,origin")]
+    ignored = app_versions("ignored", "flatpak") if updates else []
+    return [u for u in updates if not any(u[0] == app or u[0].startswith(app + ".") for app in ignored)]
 
 
 def own_db(sync):
@@ -738,11 +764,12 @@ def updates_json():
     """Settings' Updates page (--updates-json): one check, printed as JSON. "last_check" is
     the localized time of the last successful check (last_check_text), or null; "repo_warning"
     a warning about the update server (check_all), or null. Updates waiting for approval are
-    not among the packages (find_updates)."""
+    not among the packages (find_updates). "kept" and "updated": app_version_status."""
     code, packages, flatpaks, warning, _stopped = check_all()
+    kept, updated = app_version_status()
     print(json.dumps({"code": code, "packages": packages,
                       "flatpaks": flatpaks, "last_check": last_check_text(),
-                      "repo_warning": warning}))
+                      "repo_warning": warning, "kept": kept, "updated": updated}))
     return 0
 
 

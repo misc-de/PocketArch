@@ -43,7 +43,8 @@ RESTART_HELPER = "/usr/lib/plinius-software/plinius-restart"
 RESTART_RESULT = "/run/plinius-pkg/restart.json"
 ANDROID_IMAGE = "/usr/lib/waydroid-plinius/plinius-android-image"
 DOS_INSTALLER = "/usr/bin/plinius-dos-installer"
-PATHS = [HELPER, SOFTWARE, RESTART_HELPER, RESTART_RESULT, ANDROID_IMAGE, DOS_INSTALLER,
+APP_VERSION = "/usr/lib/plinius-software/pocketarch-app-version"
+PATHS = [HELPER, SOFTWARE, RESTART_HELPER, RESTART_RESULT, ANDROID_IMAGE, DOS_INSTALLER, APP_VERSION,
          "/usr/share/plinius-software/apps.conf",
          "/usr/share/plinius-apps/recommended.list", "/etc/pacman.conf", "/usr/share/applications/"]
 
@@ -1186,6 +1187,121 @@ def test_flatpak_app_page_shows_its_source(program, gcc_world, phone):
         ("Source", "Flatpak")]
 
 
+# ----- The earlier version of an app -----
+
+def versions(phone, name, kind="pacman", **info):
+    phone.progs.program(phone.path(APP_VERSION), "pocketarch-app-version")
+    answer = {"earlier": "50.0-1", "latest": "51.0-1", "held": False, "with": []}
+    phone.progs.rule("pocketarch-app-version", ["info", kind, name], out=json.dumps({**answer, **info}))
+
+
+def maps_installed(phone):
+    software(phone)
+    phone.owns(phone.desktop("org.gnome.Maps", "Maps"), "gnome-maps")
+    phone.package("gnome-maps", "51.0-1", installed=True)
+
+
+VERSION = {"type": "AdwComboRow", "text": "Version"}
+OPEN_MAPS = [settle(), call("open_app", "org.gnome.Maps.desktop"), wait_for(**VERSION), dump("page")]
+BACK_TEXT = ("The earlier version may lack security fixes, and it may not be able to read data that the latest "
+             "version has saved.{others}\n\nUpdates leave the app alone until there is a newer version than the one "
+             "it has now.")
+
+
+@pytest.mark.parametrize("others, text", [
+    ([], ""), (["maps-data", "maps-lang"], "\n\nThese packages go back with it: maps-data, maps-lang")])
+def test_an_app_goes_back_to_its_earlier_version(program, gcc_world, phone, others, text):
+    maps_installed(phone)
+    versions(phone, "gnome-maps", **{"with": others})
+    phone.helper(prefix=["app-version"], lines=["checking keyring...", ":: Processing package changes...",
+                                                "downgrading gnome-maps..."])
+    r = gcc_world.run(program, OPEN_MAPS + [
+        select(index=1, **VERSION), wait_for(type="AdwAlertDialog"), dump("ask"),
+        # Cancelled: the row still shows what is installed
+        answer("Cancel"), settle(300), dump("cancelled"),
+        select(index=1, **VERSION), wait_for(type="AdwAlertDialog"), answer("Go Back"),
+        wait_for(type="GtkLabel", text="The version of Maps has been changed", timeout=10000), dump("done")])
+    row = r.dump("page").one(**VERSION)
+    assert (row["selected"], row.get("subtitle") or "") == (0, "")
+    assert package_group(r.dump("page")).has(type="GtkLabel", text="Latest (51.0-1)")
+    ask = r.dump("ask").one(type="AdwAlertDialog")
+    assert ask["text"] == "Go back to the earlier version of Maps?"
+    assert ask["subtitle"] == BACK_TEXT.format(others=text)
+    assert r.dump("cancelled").one(**VERSION)["selected"] == 0
+    assert phone.helper_calls() == [["app-version", "gnome-maps", "earlier"]]
+    done = r.dump("done").within(type="AdwNavigationPage", text="Changing the version of Maps")
+    assert done.has(type="GtkLabel", text="If the app is open, close it and open it again.")
+
+
+def test_an_app_kept_at_its_earlier_version_goes_forward_again(program, gcc_world, phone):
+    maps_installed(phone)
+    versions(phone, "gnome-maps", held=True)
+    phone.helper(prefix=["app-version"])
+    r = gcc_world.run(program, OPEN_MAPS + [
+        select(index=0, **VERSION),
+        wait_for(type="GtkLabel", text="The version of Maps has been changed", timeout=10000)])
+    row = r.dump("page").one(**VERSION)
+    assert row["selected"] == 1
+    assert row["subtitle"] == "Kept at the earlier version until there is a newer one"
+    # No question first: that is where every phone is
+    assert phone.helper_calls() == [["app-version", "gnome-maps", "latest"]]
+
+
+@pytest.mark.parametrize("code, title, button", [
+    (1, "The version could not be changed", "Done"), (3, "Update the system first", "Go to Updates"),
+    (9, "Another operation is running", "Done")])
+def test_a_version_that_could_not_be_changed(program, gcc_world, phone, code, title, button):
+    maps_installed(phone)
+    versions(phone, "gnome-maps", held=True)
+    phone.helper(prefix=["app-version"], code=code)
+    r = gcc_world.run(program, OPEN_MAPS + [
+        select(index=0, **VERSION), wait_for(type="GtkLabel", text=title, timeout=10000)])
+    assert r.screen.has(type="GtkButton", text=button)
+
+
+def test_a_flatpak_app_goes_back(program, gcc_world, phone):
+    software(phone, flathub=True)
+    exports = gcc_world.tmp / "flatpak" / "exports" / "share"
+    gcc_world.extra_env["XDG_DATA_DIRS"] = f"{gcc_world.data_dir}:{exports}"
+    phone.desktop("org.example.Flat", "Flat", where=exports / "applications")
+    phone.flatpak(info={"org.example.Flat": ("2", "flathub")})
+    # This app does not say its versions
+    versions(phone, "org.example.Flat", "flatpak", earlier="", latest="")
+    phone.helper(prefix=["flatpak-version"])
+    r = gcc_world.run(program, [
+        settle(), call("open_app", "org.example.Flat.desktop"), wait_for(**VERSION), dump("page"),
+        select(index=1, **VERSION), wait_for(type="AdwAlertDialog"), answer("Go Back"),
+        wait_for(type="GtkLabel", text="The version of Flat has been changed", timeout=10000)])
+    assert package_group(r.dump("page")).has(type="GtkLabel", text="Latest")
+    assert phone.helper_calls() == [["flatpak-version", "org.example.Flat", "earlier"]]
+
+
+@pytest.mark.parametrize("answer_, code", [("", 1), ("no json", 0), ("[1]", 0), ("", 0)])
+def test_no_version_row_without_a_choice(program, gcc_world, phone, answer_, code):
+    maps_installed(phone)
+    phone.progs.program(phone.path(APP_VERSION), "pocketarch-app-version")
+    phone.progs.rule("pocketarch-app-version", out=answer_, code=code)
+    r = gcc_world.run(program, [settle(), call("open_app", "org.gnome.Maps.desktop"),
+                                wait_for(type="GtkButton", text="Remove"), settle(400), dump("page")])
+    assert not package_group(r.dump("page")).has(**VERSION)
+    assert phone.progs.calls("pocketarch-app-version") == [["info", "pacman", "gnome-maps"]]
+
+
+def test_the_version_row_goes_with_the_next_app(program, gcc_world, phone):
+    maps_installed(phone)
+    versions(phone, "gnome-maps")
+    phone.owns(phone.desktop("org.fast.App", "Fast"), "fast")
+    phone.package("fast", "2-1", installed=True)
+    phone.progs.rule("pocketarch-app-version", ["info", "pacman", "fast"], code=1)
+    r = gcc_world.run(program, OPEN_MAPS + [
+        select(index=1, **VERSION), wait_for(type="AdwAlertDialog"),
+        # A link opens another app's page behind the question
+        call("open_app", "org.fast.App.desktop", label="open fast"), settle(400), dump("fast"),
+        answer("Go Back"), settle(300)])
+    assert not package_group(r.dump("fast")).has(**VERSION)
+    assert phone.helper_calls() == []
+
+
 def test_apps_not_from_a_package_and_settings_itself_show_nothing(program, gcc_world, phone):
     software(phone)
     phone.desktop("org.local.Script", "Script")
@@ -1655,6 +1771,22 @@ def test_update_check_results(program, gcc_world, phone, result, texts, update_n
     assert shown[:len(texts)] == texts
     assert len(shown) == len(texts)
     assert ("Update Now" in buttons) is update_now
+
+
+def test_updates_name_the_apps_at_an_earlier_version(program, gcc_world, phone):
+    phone.updates({"code": 0, "kept": [["muga", "0.5.26-1", "0.5.27-1"], ["org.example.Flat", "", ""], ["x"], None],
+                   "updated": [["emilia", "0.8.74-1", "0.8.74-2"]]},
+                  {"code": 0, "kept": "odd"})
+    r = gcc_world.run(program, [settle(), CHECKED, settle(), dump("page"),
+                                click(type="GtkButton", text="Check Again"), settle(300), CHECKED, dump("again")],
+                      params=UPDATES)
+    page = r.dump("page")
+    assert status(page)[0][0] == "The system is up to date"
+    assert page.within(type="AdwPreferencesGroup", text="Earlier Versions").rows() == [
+        ("emilia", "Updated from 0.8.74-1 to 0.8.74-2, as the system needs it"),
+        ("muga", "Stays at 0.5.26-1, 0.5.27-1 is skipped"),
+        ("org.example.Flat", "Stays at the earlier version, the latest version is skipped")]
+    assert not r.dump("again").has(type="AdwPreferencesGroup", text="Earlier Versions")
 
 
 OFFLINE = ["No internet connection", "Connect to Wi-Fi or turn on mobile data. The check starts again as soon "

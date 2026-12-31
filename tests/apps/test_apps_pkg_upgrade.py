@@ -80,6 +80,8 @@ def upgrade(fake_bin, tmp_path):
         "RUN=/run/plinius-pkg": f"RUN={root}/run",
         "RESTART=/usr/lib/plinius-software/plinius-restart": f"RESTART={fake_bin.path}/plinius-restart",
         "STAMP=/usr/lib/plinius-software/plinius-repo-stamp": f"STAMP={fake_bin.path}/plinius-repo-stamp",
+        # Without an answer (no such program) no app is kept back; with one: test_apps_app_version.py
+        "APP_VERSION=/usr/lib/plinius-software/pocketarch-app-version": f"APP_VERSION={fake_bin.path}/pocketarch-app-version",
         "ANDROID_IMAGE=/usr/lib/waydroid-plinius/plinius-android-image":
             f"ANDROID_IMAGE={fake_bin.path}/plinius-android-image",
         "/etc/locale.conf": f"{root}/locale.conf",
@@ -123,6 +125,7 @@ def upgrade(fake_bin, tmp_path):
     fake_bin.stub("plinius-restart", RESTART)
     fake_bin.stub("systemd-inhibit", 'while [[ $1 == --* ]]; do shift; done; exec "$@"')
     fake_bin.stub("sleep")
+    fake_bin.stub("pocketarch-app-version")
 
     class Upgrade:
         run_dir = root / "run"

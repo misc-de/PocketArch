@@ -5,7 +5,8 @@
 #
 # The last update is the last pacman transaction that upgraded something (/var/log/pacman.log).
 # A rollback only downgrades, so it never counts as an update itself: running it twice does not
-# undo the rollback. Packages the update installed new stay (other packages may need them),
+# undo the rollback. Nor does an app that goes to another of its versions in the cache (Settings,
+# plinius-pkg app-version): pacman -U with a file from the cache. Packages the update installed new stay (other packages may need them),
 # packages it removed come back if they are still in the cache. All or nothing: if a previous
 # version is missing from the cache, nothing is changed.
 #
@@ -40,14 +41,15 @@ die() { echo "plinius-rollback: $*" >&2; exit 1; }
 # Prints the ALPM lines of the last transaction with an "upgraded" entry, from
 # "transaction started" to "transaction completed"
 last_update() {
-	awk '
+	awk -v cache=" $CACHE/" '
+		/\[PACMAN\] Running / { switched = / -U / && index($0, cache) }
 		/\[ALPM\] transaction started/ { block = ""; upgraded = 0; next }
 		/\[ALPM\] (upgraded|installed|removed|downgraded|reinstalled) / {
 			block = block $0 "\n"
 			if ($3 == "upgraded") upgraded = 1
 			next
 		}
-		/\[ALPM\] transaction completed/ { if (upgraded) last = block }
+		/\[ALPM\] transaction completed/ { if (upgraded && !switched) last = block }
 		END { printf "%s", last }
 	' "$LOG"
 }

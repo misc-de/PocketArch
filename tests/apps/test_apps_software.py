@@ -53,7 +53,7 @@ def sw(mod, tmp_path, monkeypatch):
     monkeypatch.setattr(mod, "ngettext", lambda s, p, n: s if n == 1 else p)
     # STAMP_CHECK: a program that is not there unless a test puts one
     for name in ("SETTINGS", "LAST_CHECK", "STAMP_STATE", "RATINGS", "RECOMMENDED",
-                 "RESTART_RESULT", "STAMP_CHECK"):
+                 "RESTART_RESULT", "STAMP_CHECK", "APP_VERSION_STATE"):
         monkeypatch.setattr(mod, name, str(tmp_path / name.lower()))
     # Never the PC's own network: not metered unless a test says so
     monkeypatch.setattr(mod, "metered", lambda: False)
@@ -563,12 +563,62 @@ def test_updates_json(mod, sw, checks, monkeypatch, capsys):
     assert mod.updates_json() == 0
     assert json.loads(capsys.readouterr().out) == {
         "code": 0, "packages": [["glibc", "1", "2"]], "flatpaks": [["org.a", "1", "flathub"]],
-        "last_check": "today at 10:00", "repo_warning": mod.stamp_warning({"result": "replay"})}
+        "last_check": "today at 10:00", "repo_warning": mod.stamp_warning({"result": "replay"}),
+        "kept": [], "updated": []}
     # A failed check does not ask the server for its stamp
     checks["updates"] = [(1, [], [])]
     mod.updates_json()
     assert json.loads(capsys.readouterr().out)["repo_warning"] is None
     assert checks["asked"] == 1
+
+
+@pytest.fixture
+def app_version(mod, sw, monkeypatch):
+    """pocketarch-app-version answers with these lines, by its first arguments."""
+    answers, asked = {}, []
+
+    def lines(program, *args):
+        assert program == mod.APP_VERSION
+        asked.append(args)
+        return answers.get(args[:2], [])
+    (sw / "app_version_state").write_text("{}")
+    monkeypatch.setattr(mod, "lines", lines)
+    answers["asked"] = asked
+    return answers
+
+
+def test_updates_json_names_the_apps_at_an_earlier_version(mod, checks, app_version, monkeypatch, capsys):
+    monkeypatch.setattr(mod, "last_check_text", lambda: None)
+    checks.update(updates=[(0, [], [])], verdicts=[{"result": "ok"}])
+    app_version[("status",)] = ['{"kept": [["muga", "1-1", "2-1"]], "updated": [["emilia", "1-1", "2-1"]]}']
+    mod.updates_json()
+    result = json.loads(capsys.readouterr().out)
+    assert result["kept"] == [["muga", "1-1", "2-1"]] and result["updated"] == [["emilia", "1-1", "2-1"]]
+    # No answer, or one that is none
+    for odd in ([], ["no json"], ["[1]"], ["{}"]):
+        app_version[("status",)] = odd
+        assert mod.app_version_status() == ([], [])
+
+
+def test_an_app_at_its_earlier_version_is_no_update(mod, sw, checkupdates, app_version):
+    checkupdates["out"] = "muga 1-1 -> 2-1\nglibc 2.44-1 -> 2.45-1\n"
+    app_version[("ignored", "pacman")] = ["muga"]
+    assert mod.find_updates() == (0, [("glibc", "2.44-1", "2.45-1")], [])
+    # By the databases just fetched: only they know whether something newer is out
+    assert app_version["asked"] == [("ignored", "pacman", "--dbpath", str(sw / "run" / "plinius-software" / "db"))]
+
+
+def test_a_flatpak_app_at_its_earlier_version_is_no_update(mod, app_version, monkeypatch):
+    monkeypatch.setattr(mod, "flathub_enabled", lambda: True)
+    app_version[("remote-ls", "--updates")] = ["org.a.App\t2\tflathub", "org.a.App.Locale\t\tflathub",
+                                               "org.a.Apple\t3\tflathub"]
+    monkeypatch.setattr(mod, "APP_VERSION", "flatpak")
+    app_version[("ignored", "flatpak")] = ["org.a.App"]
+    assert mod.flatpak_updates() == [("org.a.Apple", "3", "flathub")]
+    del app_version[("remote-ls", "--updates")]
+    app_version["asked"].clear()
+    # Without an update the remote is not asked once more
+    assert mod.flatpak_updates() == [] and len(app_version["asked"]) == 1
 
 
 @pytest.fixture

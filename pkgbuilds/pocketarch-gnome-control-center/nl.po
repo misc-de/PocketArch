@@ -6336,6 +6336,10 @@ msgid "Show My Public Key as QR Code"
 msgstr "Mijn openbare sleutel als QR-code tonen"
 
 #: cc-plinius-securecall.c
+msgid "Known Phones"
+msgstr "Bekende telefoons"
+
+#: cc-plinius-securecall.c
 msgid "Add Phone…"
 msgstr "Telefoon toevoegen…"
 
@@ -6684,3 +6688,75 @@ msgstr "Alles wordt bij de volgende herstart verwijderd. Tot dan kun je het onge
 #: cc-plinius-reset.c
 msgid "Resetting failed"
 msgstr "Terugzetten mislukt"
+
+#: cc-plinius-software.c
+msgid "The version of {name} has been changed"
+msgstr "De versie van {name} is gewijzigd"
+
+#: cc-plinius-software.c
+msgid "If the app is open, close it and open it again."
+msgstr "Als de app open is, sluit hem dan en open hem opnieuw."
+
+#: cc-plinius-software.c
+msgid "The latest version is no longer on the phone. The next update brings it."
+msgstr "De nieuwste versie staat niet meer op de telefoon. De volgende update brengt hem."
+
+#: cc-plinius-software.c
+msgid "The version could not be changed"
+msgstr "De versie kon niet worden gewijzigd"
+
+#: cc-plinius-software.c
+msgid "Changing the version of {name}"
+msgstr "De versie van {name} wordt gewijzigd"
+
+#: cc-plinius-software.c
+msgid "Go back to the earlier version of {name}?"
+msgstr "Terug naar de vorige versie van {name}?"
+
+#: cc-plinius-software.c
+msgid "The earlier version may lack security fixes, and it may not be able to read data that the latest version has saved."
+msgstr "In de vorige versie kunnen beveiligingsupdates ontbreken en misschien kan ze gegevens die de nieuwste versie heeft opgeslagen niet lezen."
+
+#: cc-plinius-software.c
+msgid "These packages go back with it: {packages}"
+msgstr "Deze pakketten gaan mee terug: {packages}"
+
+#: cc-plinius-software.c
+msgid "Updates leave the app alone until there is a newer version than the one it has now."
+msgstr "Updates laten de app met rust tot er een nieuwere versie is dan de huidige."
+
+#: cc-plinius-software.c
+msgid "Go Back"
+msgstr "Teruggaan"
+
+#: cc-plinius-software.c
+msgid "Latest"
+msgstr "Nieuwste"
+
+#: cc-plinius-software.c
+msgid "Earlier"
+msgstr "Vorige"
+
+#: cc-plinius-software.c
+msgid "Kept at the earlier version until there is a newer one"
+msgstr "Blijft op de vorige versie tot er een nieuwere is"
+
+#: cc-plinius-software.c
+msgid "Updated from {version} to {other}, as the system needs it"
+msgstr "Bijgewerkt van {version} naar {other}, omdat het systeem dat nodig heeft"
+
+#: cc-plinius-software.c
+msgid "Stays at {version}, {other} is skipped"
+msgstr "Blijft op {version}, {other} wordt overgeslagen"
+
+#: cc-plinius-software.c
+msgid "the earlier version"
+msgstr "de vorige versie"
+
+#: cc-plinius-software.c
+msgid "the latest version"
+msgstr "de nieuwste versie"
+
+#: cc-plinius-software.c
+msgid "Earlier Versions"
+msgstr "Vorige versies"

@@ -38,6 +38,12 @@
  * which removes them as the DOS Installer's own Remove does ("plinius-dos-installer --info ID"
  * says what goes with them, "--remove ID" removes them), without opening it.
  *
+ * An app that an update replaced can go back to its earlier version on its page ("Version" under
+ * Details), and forward again: "pocketarch-app-version info" (plinius-software) says which versions
+ * there are and which packages go along, plinius-pkg app-version / flatpak-version changes them.
+ * Updates leave the app alone until something newer than the version it came from is out; the
+ * Updates panel lists such apps.
+ *
  * Our own strings use the gettext domain plinius-control-center (not GNOME's po/). Most of
  * them are plinius-software's, with its translations.
  *
@@ -74,6 +80,8 @@
 /* After an update: which restart brings the new versions into use (written by plinius-pkg) */
 #define RESTART_HELPER "/usr/lib/plinius-software/plinius-restart"
 #define RESTART_RESULT "/run/plinius-pkg/restart.json"
+/* The earlier versions of apps (see there) */
+#define APP_VERSION "/usr/lib/plinius-software/pocketarch-app-version"
 #define RATINGS_FILE "/usr/share/plinius-software/apps.conf"
 /* Android's image for Waydroid from the update channel (pocketarch-waydroid): plinius-pkg upgrade
  * updates it after the packages when it is there */
@@ -1469,14 +1477,20 @@ operation_add_line (Operation *op, const char *line)
     gtk_progress_bar_set_fraction (GTK_PROGRESS_BAR (op->bar), progress_fraction (&op->progress));
 }
 
-/* plinius-software's texts have {name} placeholders, and so have their translations */
+/* plinius-software's texts have placeholders like {name}, and so have their translations */
 static char *
-with_name (const char *text, const char *name)
+with_placeholder (const char *text, const char *placeholder, const char *value)
 {
     g_autoptr(GString) s = g_string_new (text);
 
-    g_string_replace (s, "{name}", name, 0);
+    g_string_replace (s, placeholder, value, 0);
     return g_string_free (g_steal_pointer (&s), FALSE);
+}
+
+static char *
+with_name (const char *text, const char *name)
+{
+    return with_placeholder (text, "{name}", name);
 }
 
 static void
@@ -1947,12 +1961,29 @@ typedef struct {
     char *dos_app;
     char *dos_removal;
     GtkWidget *source_row;
+    /* The latest and the earlier version of the app, if there is a choice */
+    AdwComboRow *version_row;
+    gboolean version_guard;
+    gboolean version_held;  /* the earlier one is installed */
+    char *version_target;   /* package or Flatpak ID */
+    char *version_earlier;
+    char *version_latest;
+    char *version_others;   /* packages that go along, NULL: none */
     /* The list of installed apps: each app's source under its name (desktop file -> source),
      * looked up once for all apps and again when an app turns up that is not known yet */
     GtkListBox *app_list;
     GHashTable *sources;
     GCancellable *sources_cancellable; /* while looking up */
 } Software;
+
+static void
+version_clear (Software *sw)
+{
+    g_clear_pointer (&sw->version_target, g_free);
+    g_clear_pointer (&sw->version_earlier, g_free);
+    g_clear_pointer (&sw->version_latest, g_free);
+    g_clear_pointer (&sw->version_others, g_free);
+}
 
 static void
 software_free (Software *sw)
@@ -1968,6 +1999,7 @@ software_free (Software *sw)
     g_strfreev (sw->app_removal);
     g_free (sw->dos_app);
     g_free (sw->dos_removal);
+    version_clear (sw);
     g_cancellable_cancel (sw->sources_cancellable);
     g_clear_object (&sw->sources_cancellable);
     g_clear_pointer (&sw->sources, g_hash_table_unref);
@@ -3263,6 +3295,165 @@ app_remove_clicked (Software *sw)
         confirm_remove (sw->panel, sw->app_name, sw->app_flatpak, sw->app_removal);
 }
 
+/* Positions in the version row */
+enum { VERSION_LATEST, VERSION_EARLIER };
+
+/* The row shows what is installed, whatever was picked */
+static void
+version_reset (Software *sw)
+{
+    sw->version_guard = TRUE;
+    adw_combo_row_set_selected (sw->version_row, sw->version_held ? VERSION_EARLIER : VERSION_LATEST);
+    sw->version_guard = FALSE;
+}
+
+/* "Latest (2.0-1)"; some Flatpak apps do not say their version */
+static char *
+version_label (const char *text, const char *version)
+{
+    return *version ? g_strdup_printf ("%s (%s)", text, version) : g_strdup (text);
+}
+
+static gboolean
+version_done (Operation *op, gint code)
+{
+    if (code == 0) {
+        g_autofree char *title = with_name (P_("The version of {name} has been changed"), op->name);
+
+        operation_finish (op, TRUE, title, P_("If the app is open, close it and open it again."));
+    } else if (code == EXIT_STALE_DB) {
+        operation_finish (op, FALSE, P_("Update the system first"),
+                          P_("The latest version is no longer on the phone. The next update brings it."));
+        operation_add_button (op, P_("Go to Updates"), "suggested-action", G_CALLBACK (go_to_updates), op);
+    } else if (!common_failure (op, code) && !offline_failure (op)) {
+        operation_finish (op, FALSE, P_("The version could not be changed"), P_("See “Details” for more information"));
+    }
+    return FALSE;
+}
+
+static void
+version_start (Software *sw, gboolean earlier)
+{
+    const Step *const steps[] = { &STEP_CHECK, &STEP_INSTALL, &STEP_HOOKS, NULL };
+    const char *args[] = { sw->app_flatpak ? "flatpak-version" : "app-version", sw->version_target,
+                           earlier ? "earlier" : "latest", NULL };
+    g_autofree char *title = with_name (P_("Changing the version of {name}"), sw->app_name);
+    Operation *op = operation_new (sw->panel, title, sw->app_flatpak ? NULL : steps);
+
+    op->name = g_strdup (sw->app_name);
+    operation_start (op, sw->panel, args, version_done);
+}
+
+static void
+version_response (AdwAlertDialog *dialog, const char *response, Software *sw)
+{
+    const char *target = g_object_get_data (G_OBJECT (dialog), "plinius-target");
+
+    /* Another app's page may have been opened by now */
+    if (g_strcmp0 (response, "back") == 0 && g_strcmp0 (target, sw->version_target) == 0)
+        version_start (sw, TRUE);
+}
+
+static void
+version_picked (AdwComboRow *row, GParamSpec *pspec, Software *sw)
+{
+    gboolean earlier = adw_combo_row_get_selected (row) == VERSION_EARLIER;
+    g_autofree char *heading = NULL;
+    g_autoptr(GString) body = NULL;
+    AdwDialog *dialog;
+
+    if (sw->version_guard || sw->version_target == NULL || earlier == sw->version_held)
+        return;
+    version_reset (sw);
+    if (!earlier) {
+        version_start (sw, FALSE);
+        return;
+    }
+    heading = with_name (P_("Go back to the earlier version of {name}?"), sw->app_name);
+    body = g_string_new (P_("The earlier version may lack security fixes, and it may not be able to read data that the "
+                            "latest version has saved."));
+    if (sw->version_others) {
+        g_autofree char *others = with_placeholder (P_("These packages go back with it: {packages}"), "{packages}",
+                                                    sw->version_others);
+
+        g_string_append_printf (body, "\n\n%s", others);
+    }
+    g_string_append_printf (body, "\n\n%s", P_("Updates leave the app alone until there is a newer version than the "
+                                              "one it has now."));
+    dialog = adw_alert_dialog_new (heading, body->str);
+    adw_alert_dialog_add_response (ADW_ALERT_DIALOG (dialog), "cancel", P_("Cancel"));
+    adw_alert_dialog_add_response (ADW_ALERT_DIALOG (dialog), "back", P_("Go Back"));
+    adw_alert_dialog_set_response_appearance (ADW_ALERT_DIALOG (dialog), "back", ADW_RESPONSE_SUGGESTED);
+    g_object_set_data_full (G_OBJECT (dialog), "plinius-target", g_strdup (sw->version_target), g_free);
+    g_signal_connect (dialog, "response", G_CALLBACK (version_response), sw);
+    adw_dialog_present (dialog, GTK_WIDGET (sw->panel));
+}
+
+/* What "pocketarch-app-version info" says: the row shows if there is a choice */
+static void
+version_ready (GObject *source, GAsyncResult *result, gpointer data)
+{
+    g_autofree char *out = NULL, *latest = NULL, *earlier = NULL;
+    g_autoptr(GError) error = NULL;
+    g_autoptr(JsonParser) parser = NULL;
+    g_autoptr(GtkStringList) versions = NULL;
+    JsonObject *info;
+    JsonArray *with;
+    JsonNode *root;
+    Software *sw;
+
+    if (!g_subprocess_communicate_utf8_finish (G_SUBPROCESS (source), result, &out, NULL, &error)) {
+        if (!g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
+            g_warning ("pocketarch-app-version: %s", error->message);
+        return;
+    }
+    sw = data;
+    parser = json_parser_new ();
+    if (!g_subprocess_get_successful (G_SUBPROCESS (source)) || !json_parser_load_from_data (parser, out, -1, NULL)
+        || !(root = json_parser_get_root (parser)) || !JSON_NODE_HOLDS_OBJECT (root))
+        return;
+    info = json_node_get_object (root);
+    sw->version_latest = g_strdup (json_object_get_string_member_with_default (info, "latest", ""));
+    sw->version_earlier = g_strdup (json_object_get_string_member_with_default (info, "earlier", ""));
+    sw->version_held = json_object_get_boolean_member_with_default (info, "held", FALSE);
+    with = json_object_has_member (info, "with") ? json_object_get_array_member (info, "with") : NULL;
+    if (with && json_array_get_length (with)) {
+        g_autoptr(GString) others = g_string_new (NULL);
+
+        for (guint i = 0; i < json_array_get_length (with); i++)
+            g_string_append_printf (others, "%s%s", i ? ", " : "", json_array_get_string_element (with, i));
+        sw->version_others = g_string_free (g_steal_pointer (&others), FALSE);
+    }
+    latest = version_label (P_("Latest"), sw->version_latest);
+    earlier = version_label (P_("Earlier"), sw->version_earlier);
+    versions = gtk_string_list_new ((const char *const[]) { latest, earlier, NULL });
+    sw->version_guard = TRUE;
+    adw_combo_row_set_model (sw->version_row, G_LIST_MODEL (versions));
+    sw->version_guard = FALSE;
+    version_reset (sw);
+    adw_action_row_set_subtitle (ADW_ACTION_ROW (sw->version_row),
+                                 sw->version_held ? P_("Kept at the earlier version until there is a newer one") : "");
+    gtk_widget_set_visible (GTK_WIDGET (sw->version_row), TRUE);
+}
+
+static void
+version_fetch (Software *sw, gboolean flatpak, const char *target)
+{
+    g_autoptr(GSubprocess) proc = NULL;
+    g_autoptr(GError) error = NULL;
+
+    if (!g_file_test (APP_VERSION, G_FILE_TEST_IS_EXECUTABLE))
+        return;
+    sw->version_target = g_strdup (target);
+    proc = g_subprocess_new (G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_SILENCE, &error,
+                             APP_VERSION, "info", flatpak ? "flatpak" : "pacman", target, NULL);
+    if (!proc) {
+        g_warning ("pocketarch-app-version: %s", error->message);
+        return;
+    }
+    g_subprocess_communicate_utf8_async (proc, NULL, sw->app_cancellable, version_ready, sw);
+}
+
 static void
 app_package_ready (GObject *source, GAsyncResult *result, gpointer data)
 {
@@ -3298,6 +3489,7 @@ app_package_ready (GObject *source, GAsyncResult *result, gpointer data)
     /* What plinius-apps (or another package) needs cannot be removed */
     gtk_widget_set_visible (sw->remove_button, sw->app_removal != NULL);
     gtk_widget_set_visible (sw->system_hint, sw->app_removal == NULL);
+    version_fetch (sw, sw->app_flatpak, sw->app_flatpak ? p->flatpak_id : p->pkg);
     app_package_free (p);
 }
 
@@ -3348,6 +3540,10 @@ cc_plinius_software_update_app_page (CcPanel *panel, GAppInfo *info, GtkWidget *
         sw->package_row = plain_row (P_("Package"), NULL);
         gtk_widget_add_css_class (GTK_WIDGET (sw->package_row), "property");
         adw_preferences_group_add (ADW_PREFERENCES_GROUP (sw->package_group), GTK_WIDGET (sw->package_row));
+        sw->version_row = ADW_COMBO_ROW (adw_combo_row_new ());
+        adw_preferences_row_set_title (ADW_PREFERENCES_ROW (sw->version_row), P_("Version"));
+        g_signal_connect (sw->version_row, "notify::selected", G_CALLBACK (version_picked), sw);
+        adw_preferences_group_add (ADW_PREFERENCES_GROUP (sw->package_group), GTK_WIDGET (sw->version_row));
         if (page)
             adw_preferences_page_add (ADW_PREFERENCES_PAGE (page), ADW_PREFERENCES_GROUP (sw->package_group));
     }
@@ -3357,6 +3553,8 @@ cc_plinius_software_update_app_page (CcPanel *panel, GAppInfo *info, GtkWidget *
     g_clear_pointer (&sw->app_removal, g_strfreev);
     g_clear_pointer (&sw->dos_app, g_free);
     g_clear_pointer (&sw->dos_removal, g_free);
+    version_clear (sw);
+    gtk_widget_set_visible (GTK_WIDGET (sw->version_row), FALSE);
     g_free (sw->app_name);
     sw->app_name = g_strdup (g_app_info_get_display_name (info));
     gtk_widget_set_visible (sw->remove_button, FALSE);
@@ -3610,6 +3808,9 @@ struct _CcUpdatesPanel {
     GtkWidget *repo_warning;
     AdwPreferencesGroup *list;
     GPtrArray *rows;
+    /* Apps at an earlier version, which updates leave alone */
+    AdwPreferencesGroup *kept;
+    GPtrArray *kept_rows;
     GCancellable *cancellable;
     gboolean checking;
     /* The page says "No internet connection": it checks again once the phone is online */
@@ -3636,15 +3837,6 @@ updates_show_offline (CcUpdatesPanel *self)
     gtk_widget_set_visible (self->upgrade_button, FALSE);
 }
 
-static char *
-with_placeholder (const char *text, const char *placeholder, const char *value)
-{
-    g_autoptr(GString) s = g_string_new (text);
-
-    g_string_replace (s, placeholder, value, 0);
-    return g_string_free (g_steal_pointer (&s), FALSE);
-}
-
 static void
 updates_clear_list (CcUpdatesPanel *self)
 {
@@ -3660,6 +3852,48 @@ updates_add_row (CcUpdatesPanel *self, const char *title, const char *subtitle)
 
     adw_preferences_group_add (self->list, GTK_WIDGET (row));
     g_ptr_array_add (self->rows, row);
+}
+
+/* Apps at their earlier version ("kept" in the result), and those the last update could not leave
+ * there ("updated"): [name, version, the other version] each */
+static void
+updates_show_kept (CcUpdatesPanel *self, JsonObject *result)
+{
+    static const struct {
+        const char *member;
+        const char *text;
+    } parts[] = {
+        { "updated", N_("Updated from {version} to {other}, as the system needs it") },
+        { "kept", N_("Stays at {version}, {other} is skipped") },
+    };
+
+    for (guint i = 0; i < self->kept_rows->len; i++)
+        adw_preferences_group_remove (self->kept, g_ptr_array_index (self->kept_rows, i));
+    g_ptr_array_set_size (self->kept_rows, 0);
+    for (gsize part = 0; part < G_N_ELEMENTS (parts); part++) {
+        JsonNode *node = result ? json_object_get_member (result, parts[part].member) : NULL;
+        JsonArray *apps = node && JSON_NODE_HOLDS_ARRAY (node) ? json_node_get_array (node) : NULL;
+
+        for (guint i = 0; apps && i < json_array_get_length (apps); i++) {
+            JsonArray *app = json_array_get_array_element (apps, i);
+            const char *version, *other;
+            g_autofree char *with_version = NULL, *text = NULL;
+            AdwActionRow *row;
+
+            if (app == NULL || json_array_get_length (app) < 3)
+                continue;
+            /* Some Flatpak apps do not say their version */
+            version = json_array_get_string_element (app, 1);
+            other = json_array_get_string_element (app, 2);
+            with_version = with_placeholder (P_(parts[part].text), "{version}",
+                                             version && *version ? version : P_("the earlier version"));
+            text = with_placeholder (with_version, "{other}", other && *other ? other : P_("the latest version"));
+            row = plain_row (json_array_get_string_element (app, 0), text);
+            adw_preferences_group_add (self->kept, GTK_WIDGET (row));
+            g_ptr_array_add (self->kept_rows, row);
+        }
+    }
+    gtk_widget_set_visible (GTK_WIDGET (self->kept), self->kept_rows->len > 0);
 }
 
 /* The result of plinius-software --updates-json. "Update Now" stays available when the check
@@ -3707,6 +3941,7 @@ updates_show (CcUpdatesPanel *self, JsonObject *result)
     gtk_widget_set_visible (self->spinner, FALSE);
     gtk_widget_set_sensitive (self->check_button, TRUE);
     updates_clear_list (self);
+    updates_show_kept (self, result);
 
     for (guint i = 0; packages && i < json_array_get_length (packages); i++) {
         JsonArray *p = json_array_get_array_element (packages, i);
@@ -4239,6 +4474,7 @@ cc_updates_panel_dispose (GObject *object)
     g_cancellable_cancel (self->cancellable);
     g_clear_object (&self->cancellable);
     g_clear_pointer (&self->rows, g_ptr_array_unref);
+    g_clear_pointer (&self->kept_rows, g_ptr_array_unref);
     G_OBJECT_CLASS (cc_updates_panel_parent_class)->dispose (object);
 }
 
@@ -4271,6 +4507,7 @@ cc_updates_panel_init (CcUpdatesPanel *self)
 
     self->cancellable = g_cancellable_new ();
     self->rows = g_ptr_array_new ();
+    self->kept_rows = g_ptr_array_new ();
 
     /* Icon, title and description like Adw.StatusPage, but scrolling with the list */
     self->icon = gtk_image_new_from_icon_name ("software-update-available-symbolic");
@@ -4298,6 +4535,9 @@ cc_updates_panel_init (CcUpdatesPanel *self)
     self->list = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());
     adw_preferences_group_set_title (self->list, P_("Packages"));
     gtk_widget_set_visible (GTK_WIDGET (self->list), FALSE);
+    self->kept = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());
+    adw_preferences_group_set_title (self->kept, P_("Earlier Versions"));
+    gtk_widget_set_visible (GTK_WIDGET (self->kept), FALSE);
 
     gtk_box_append (GTK_BOX (box), self->icon);
     gtk_box_append (GTK_BOX (box), self->title);
@@ -4307,6 +4547,7 @@ cc_updates_panel_init (CcUpdatesPanel *self)
     gtk_box_append (GTK_BOX (box), self->check_button);
     gtk_box_append (GTK_BOX (box), self->upgrade_button);
     gtk_box_append (GTK_BOX (box), GTK_WIDGET (self->list));
+    gtk_box_append (GTK_BOX (box), GTK_WIDGET (self->kept));
     gtk_widget_set_valign (box, GTK_ALIGN_CENTER);
     g_signal_connect_object (self->list, "notify::visible", G_CALLBACK (align_to_list), box, 0);
 

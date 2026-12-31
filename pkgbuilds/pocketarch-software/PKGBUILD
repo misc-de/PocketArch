@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-software
 pkgver=0.12
-pkgrel=57
+pkgrel=58
 pkgdesc="Install phone-ready apps and update the whole system, without partial upgrades"
 arch=(any)
 # The app icon is GNOME Software's (GPL-2.0-or-later), renamed so it does not clash with an
@@ -101,6 +101,10 @@ _weather_radar=ae5dd7c087baa645dbb7fbef77fb6d2b82bd4f57
 # working ("unstamped"), ours always has one. pocketarch-https-mirrors: once, only ALARM's https
 # mirrors in the mirrorlist.
 # 0.12-57: the update notification goes by itself once the updates are installed and none is left.
+# 0.12-58: an app goes back to the version before its last update and forward again
+# (pocketarch-app-version; plinius-pkg app-version from the pacman cache, flatpak-version from the
+# commits of its remote). Updates leave it alone until something newer than the skipped version is
+# out, unless the system needs the newer one; --updates-json names such apps (kept, updated).
 depends=(python python-gobject gtk4 libadwaita appstream archlinux-appstream-data libsoup3 glycin
 	pacman pacman-contrib fakeroot polkit systemd util-linux pocketarch-freigabe gnupg)
 makedepends=(gettext librsvg)
@@ -112,6 +116,7 @@ source=(plinius-software
 	plinius-pkg
 	plinius-restart
 	plinius-repo-stamp
+	pocketarch-app-version
 	plinius-renamed
 	plinius-renamed.service
 	plinius-repo-rename
@@ -135,10 +140,11 @@ source=(plinius-software
 	org.plinius.Assistant.svg
 	de.po fr.po es.po it.po pt.po nl.po pl.po ru.po
 	LICENSE)
-sha256sums=('52102f223bd40d2062e1382f7f698e62f5bb6d3d9f602f17c48f149bb35a06ca'
-	'bc1f54403a1e4b67b58d6a0cfff4e5c040049e55dae18e882fbb972d03997673'
+sha256sums=('2c89eb840fbc6c4ba9d0fe3fdf6e6ffae40cb7068b8488c8387a30ffa800220d'
+	'8f2a4d45ac0c12df246844f5ddb0f36eaafe6add540e86db1adef9b9c0f3de5f'
 	'e1d04c7a27cbf1606f84a441627381458f7ee83023c10b2e0303db1743128141'
 	'f66ac3e6f8030ab6d0e5e9d4d5e7e4e678ed8ee507cd60a27f0477a3e410bead'
+	'51ef827ddfbce4b67525e7ed0ac5bfdfa4d341a2e47420823b4b38511053a692'
 	'4998d154f7fc34e41f63becc39b7db13d720e9267278776742d92a6b4d5b16c1'
 	'4de7bd5faabdc9760773b200b784a005530dd6c9f75c76931a6da776f61b3e20'
 	'715abd83dfada7330f52fdafdf749e6ab085199371fee035267924183762e84a'
@@ -149,7 +155,7 @@ sha256sums=('52102f223bd40d2062e1382f7f698e62f5bb6d3d9f602f17c48f149bb35a06ca'
 	'23fc3c8992abfb69e2f0c511d6840a6e42b90c15679c5affcebc02dba09fda0c'
 	'adf3bb4d26fe431894ad431637705c653e7d59db60b76e74ef4b63daf41344a5'
 	'6ce45cbfa94718c6f7c825a85d52ead6921e94fd6364ae2663f73ea0457efd5a'
-	'9e9a2d4e481d348d6c8bbc92127d085008bfa028a0fb3c893568719424734b07'
+	'3552a5775b5e1ebaef5bce8c0a1cb382e303bc6317de9bd0c4da9d19f95517b6'
 	'a9cdc81a25a8cde422042de05ab1e73cc47ee2e999b8f081617bec3a55e9dadf'
 	'e6792eb0e0ef10718566bc3165139c4a2d5d3037bd23ed20e06a3341a07392db'
 	'bd7f2e601bdcb1463f150564f12224a545cbcac378e03615bf389c6200a47e86'
@@ -191,7 +197,7 @@ package() {
 	install -Dm755 90-plinius-software-check -t "$pkgdir/usr/lib/NetworkManager/dispatcher.d"
 	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
 	install -Dm755 plinius-software -t "$pkgdir/usr/bin"
-	install -Dm755 plinius-pkg plinius-restart plinius-repo-stamp plinius-renamed \
+	install -Dm755 plinius-pkg plinius-restart plinius-repo-stamp pocketarch-app-version plinius-renamed \
 		plinius-repo-rename pocketarch-https-mirrors -t "$pkgdir/usr/lib/plinius-software"
 	install -Dm755 pocketarch-flathub-opt-in -t "$pkgdir/usr/share/libalpm/scripts"
 	install -Dm644 pocketarch-flathub-opt-in.hook -t "$pkgdir/usr/share/libalpm/hooks"

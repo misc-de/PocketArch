@@ -772,3 +772,25 @@ def test_the_link_of_a_key_opens_settings(gcc_session):
     # The QR code is drawn by gnome-desktop's widget, which the panel links
     meson = (gcc_session.tree.root / "panels" / "privacy" / "meson.build").read_text()
     assert "gnome_qr_gtk_dep," in meson
+
+
+@pytest.mark.parametrize("lang", ["de", "es", "fr", "it", "nl", "pl", "pt", "ru"])
+def test_every_string_is_translated(lang):
+    """Each string of both parts, plurals included, has a translation: msgfmt does not miss one that
+    the .po file lacks altogether"""
+    package = PKG / "pocketarch-gnome-control-center"
+    text = r'((?:"(?:[^"\\]|\\.)*"\s*)+)'
+
+    def joined(literals):
+        return "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', literals))
+
+    strings = set()
+    for name in ("cc-plinius-securecall.c", "cc-plinius-securecall-sim.c"):
+        source = (package / name).read_text(encoding="utf-8")
+        strings |= {joined(s) for s in re.findall(r"\bP_\s*\(\s*" + text + r"\)", source)}
+        strings |= {joined(s) for s in re.findall(r"g_dngettext \(PLINIUS_DOMAIN, " + text, source)}
+    assert {"Known Phones", "%u phone", "Try Encrypted Calls Automatically"} <= strings
+    po = (package / f"{lang}.po").read_text(encoding="utf-8")
+    translated = {joined(i) for i, s in re.findall(
+        r"^msgid " + text + r'(?:msgid_plural (?:"(?:[^"\\]|\\.)*"\s*)+)?msgstr(?:\[0\])? ' + text, po, re.M) if joined(s)}
+    assert strings <= translated, sorted(strings - translated)

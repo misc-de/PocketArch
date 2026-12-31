@@ -6782,6 +6782,10 @@ msgid "Show My Public Key as QR Code"
 msgstr ""
 
 #: cc-plinius-securecall.c
+msgid "Known Phones"
+msgstr ""
+
+#: cc-plinius-securecall.c
 msgid "Add Phone…"
 msgstr ""
 
@@ -7129,4 +7133,76 @@ msgstr ""
 
 #: cc-plinius-reset.c
 msgid "Resetting failed"
+msgstr ""
+
+#: cc-plinius-software.c
+msgid "The version of {name} has been changed"
+msgstr ""
+
+#: cc-plinius-software.c
+msgid "If the app is open, close it and open it again."
+msgstr ""
+
+#: cc-plinius-software.c
+msgid "The latest version is no longer on the phone. The next update brings it."
+msgstr ""
+
+#: cc-plinius-software.c
+msgid "The version could not be changed"
+msgstr ""
+
+#: cc-plinius-software.c
+msgid "Changing the version of {name}"
+msgstr ""
+
+#: cc-plinius-software.c
+msgid "Go back to the earlier version of {name}?"
+msgstr ""
+
+#: cc-plinius-software.c
+msgid "The earlier version may lack security fixes, and it may not be able to read data that the latest version has saved."
+msgstr ""
+
+#: cc-plinius-software.c
+msgid "These packages go back with it: {packages}"
+msgstr ""
+
+#: cc-plinius-software.c
+msgid "Updates leave the app alone until there is a newer version than the one it has now."
+msgstr ""
+
+#: cc-plinius-software.c
+msgid "Go Back"
+msgstr ""
+
+#: cc-plinius-software.c
+msgid "Latest"
+msgstr ""
+
+#: cc-plinius-software.c
+msgid "Earlier"
+msgstr ""
+
+#: cc-plinius-software.c
+msgid "Kept at the earlier version until there is a newer one"
+msgstr ""
+
+#: cc-plinius-software.c
+msgid "Updated from {version} to {other}, as the system needs it"
+msgstr ""
+
+#: cc-plinius-software.c
+msgid "Stays at {version}, {other} is skipped"
+msgstr ""
+
+#: cc-plinius-software.c
+msgid "the earlier version"
+msgstr ""
+
+#: cc-plinius-software.c
+msgid "the latest version"
+msgstr ""
+
+#: cc-plinius-software.c
+msgid "Earlier Versions"
 msgstr ""

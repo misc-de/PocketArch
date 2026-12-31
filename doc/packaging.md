@@ -356,8 +356,8 @@ system then match, which is no partial upgrade.
 
 Settings (Apps, Updates) and the app Software call `/usr/lib/plinius-software/plinius-pkg` through
 `pkexec` (polkit actions `org.plinius.software.*`). It knows `install`, `remove`, `upgrade`,
-`channel-beta`, `channel-stable`, `aur-enable`, `aur-disable` and the Flatpak operations; there is
-no `-Sy` on its own.
+`app-version` ([below](#an-apps-earlier-version)), `channel-beta`, `channel-stable`, `aur-enable`,
+`aur-disable` and the Flatpak operations; there is no `-Sy` on its own.
 
 - Each operation runs as the system unit `plinius-pkg.service` (`systemd-run`); its output goes to
   `/run/plinius-pkg/log` and on to the caller. If Settings crashes or the session ends, pacman
@@ -386,7 +386,7 @@ no `-Sy` on its own.
 |---|---|
 | 0 | done (`upgrade`: system packages changed) |
 | 1 | error |
-| 3 | `install`: the database is newer than the system (someone ran `-Sy` without `-u`); update first |
+| 3 | `install`: the database is newer than the system (someone ran `-Sy` without `-u`); update first. `app-version`: the latest version is no longer in the cache, the next update brings it |
 | 4 | a package file is no longer on the server (the mirrors keep only the newest version); update first |
 | 5 | Flathub or FuriHub cannot be turned off, apps from it are installed |
 | 6 | `upgrade`: nothing to do |
@@ -440,6 +440,30 @@ Each process is sorted by its cgroup. The highest level is offered: none, restar
 the user interface (user units, Phosh last; the apps with it), or restart the phone (system
 services, the compositor, the session core). Remote sessions (SSH) do not count.
 
+### An app's earlier version
+
+An app that an update replaced can go back to the version before that update, and forward again:
+Settings › Apps › Installed › the app › Details › Version. `pocketarch-app-version`
+(`pocketarch-software`) decides what is possible and keeps the books in
+`/var/lib/plinius-pkg/app-versions.json`; `plinius-pkg app-version PACKAGE earlier|latest` and
+`plinius-pkg flatpak-version APP-ID earlier|latest` make the change (the PIN is asked every time).
+
+- Packages: both versions come from the phone's pacman cache. The row only appears for a package
+  with an app shown among the apps, whose previous version (`pacman.log`) is still in the cache.
+  Packages that need the newer version, or whose newer version is in the way of the earlier one,
+  go back in the same transaction; Settings names them first. There is no choice if one of them is
+  limited by `pocketarch-freigabe`, has no earlier version in the cache, or if something would have
+  to come from the repositories. pacman only knows the dependencies a package declares.
+- Flatpak apps: each update through `plinius-pkg` notes the commit it replaced; the remote still
+  has it. The way back needs the internet.
+- `upgrade` leaves such an app alone (`pacman -Su --ignore`; Flatpak apps by updating all the
+  others by name) and the update check does not list it, until there is something newer than the
+  version it was taken back from. If the update cannot be had without the newer version, the
+  system goes first. The Updates page lists the apps kept back and those the last update could not
+  leave there.
+- The cache keeps two versions per package. When an app moves on, the skipped version is deleted
+  first, so that the version in use until then stays as the way back.
+
 ### Self-test and rollback
 
 - `pocketarch-health`: `plinius-health.timer` runs `plinius-health check --boot` 3 minutes after
@@ -455,8 +479,9 @@ services, the compositor, the session core). Remote sessions (SSH) do not count.
   transaction in `pacman.log` with an `upgraded` entry), the previous approval included. All or
   nothing: if one previous version is missing from the cache, nothing changes (exit 3). Packages
   the update installed new stay; packages it removed come back from the cache. A rollback only
-  downgrades, so running it twice does not undo it. Packages installed by hand with `pacman -U`
-  are not in the cache.
+  downgrades, so running it twice does not undo it. An app changing between its versions in the
+  cache does not count as an update either. Packages installed by hand with `pacman -U` are not in
+  the cache.
 - A new kernel keeps the previous one as a fallback in the boot menu, and new parts of the
   ramdisk start on trial first ([boot-chain.md](boot-chain.md#new-kernels-and-ramdisks)).
 

@@ -6,8 +6,9 @@
   command (pkexec picks it by the first argument, exec.argv1), so the dialog says what is about
   to happen. Active local sessions need admin authentication. Installing and updating keep it
   for a few minutes (auth_admin_keep), so operations in a row do not ask again each time;
-  removing and changing the software sources ask every time (auth_admin): another program of
-  the session could otherwise use a recent authentication for them.
+  removing, changing an app's version and changing the software sources ask every time
+  (auth_admin): another program of the session could otherwise use a recent authentication for
+  them.
 -->
 <policyconfig>
   <action id="org.plinius.software.install">
@@ -306,5 +307,59 @@
     </defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/plinius-software/plinius-pkg</annotate>
     <annotate key="org.freedesktop.policykit.exec.argv1">aur-disable</annotate>
+  </action>
+  <action id="org.plinius.software.app-version">
+    <description>Change the version of an app</description>
+    <description xml:lang="de">Version einer App wechseln</description>
+    <description xml:lang="fr">Changer la version d’une application</description>
+    <description xml:lang="es">Cambiar la versión de una aplicación</description>
+    <description xml:lang="it">Cambiare la versione di un'app</description>
+    <description xml:lang="pt">Mudar a versão de uma aplicação</description>
+    <description xml:lang="nl">De versie van een app wijzigen</description>
+    <description xml:lang="pl">Zmiana wersji aplikacji</description>
+    <description xml:lang="ru">Смена версии приложения</description>
+    <message>Authentication is required to change the version of an app</message>
+    <message xml:lang="de">Zum Wechseln der Version einer App ist eine Legitimierung erforderlich</message>
+    <message xml:lang="fr">Une authentification est nécessaire pour changer la version d’une application</message>
+    <message xml:lang="es">Se requiere autenticación para cambiar la versión de una aplicación</message>
+    <message xml:lang="it">È richiesta l'autenticazione per cambiare la versione di un'app</message>
+    <message xml:lang="pt">É necessária autenticação para mudar a versão de uma aplicação</message>
+    <message xml:lang="nl">Authenticatie is vereist om de versie van een app te wijzigen</message>
+    <message xml:lang="pl">Wymagane jest uwierzytelnienie, aby zmienić wersję aplikacji</message>
+    <message xml:lang="ru">Для смены версии приложения требуется аутентификация</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/plinius-software/plinius-pkg</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">app-version</annotate>
+  </action>
+  <action id="org.plinius.software.flatpak-version">
+    <description>Change the version of an app</description>
+    <description xml:lang="de">Version einer App wechseln</description>
+    <description xml:lang="fr">Changer la version d’une application</description>
+    <description xml:lang="es">Cambiar la versión de una aplicación</description>
+    <description xml:lang="it">Cambiare la versione di un'app</description>
+    <description xml:lang="pt">Mudar a versão de uma aplicação</description>
+    <description xml:lang="nl">De versie van een app wijzigen</description>
+    <description xml:lang="pl">Zmiana wersji aplikacji</description>
+    <description xml:lang="ru">Смена версии приложения</description>
+    <message>Authentication is required to change the version of an app</message>
+    <message xml:lang="de">Zum Wechseln der Version einer App ist eine Legitimierung erforderlich</message>
+    <message xml:lang="fr">Une authentification est nécessaire pour changer la version d’une application</message>
+    <message xml:lang="es">Se requiere autenticación para cambiar la versión de una aplicación</message>
+    <message xml:lang="it">È richiesta l'autenticazione per cambiare la versione di un'app</message>
+    <message xml:lang="pt">É necessária autenticação para mudar a versão de uma aplicação</message>
+    <message xml:lang="nl">Authenticatie is vereist om de versie van een app te wijzigen</message>
+    <message xml:lang="pl">Wymagane jest uwierzytelnienie, aby zmienić wersję aplikacji</message>
+    <message xml:lang="ru">Для смены версии приложения требуется аутентификация</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/plinius-software/plinius-pkg</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">flatpak-version</annotate>
   </action>
 </policyconfig>

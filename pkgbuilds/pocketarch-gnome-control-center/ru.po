@@ -6363,6 +6363,10 @@ msgid "Show My Public Key as QR Code"
 msgstr "Показать мой открытый ключ как QR-код"
 
 #: cc-plinius-securecall.c
+msgid "Known Phones"
+msgstr "Известные телефоны"
+
+#: cc-plinius-securecall.c
 msgid "Add Phone…"
 msgstr "Добавить телефон…"
 
@@ -6711,3 +6715,75 @@ msgstr "Всё будет удалено при следующей переза�
 #: cc-plinius-reset.c
 msgid "Resetting failed"
 msgstr "Не удалось выполнить сброс"
+
+#: cc-plinius-software.c
+msgid "The version of {name} has been changed"
+msgstr "Версия {name} изменена"
+
+#: cc-plinius-software.c
+msgid "If the app is open, close it and open it again."
+msgstr "Если приложение открыто, закройте его и откройте снова."
+
+#: cc-plinius-software.c
+msgid "The latest version is no longer on the phone. The next update brings it."
+msgstr "Последней версии больше нет на телефоне. Её принесёт следующее обновление."
+
+#: cc-plinius-software.c
+msgid "The version could not be changed"
+msgstr "Не удалось изменить версию"
+
+#: cc-plinius-software.c
+msgid "Changing the version of {name}"
+msgstr "Изменение версии {name}"
+
+#: cc-plinius-software.c
+msgid "Go back to the earlier version of {name}?"
+msgstr "Вернуться к предыдущей версии {name}?"
+
+#: cc-plinius-software.c
+msgid "The earlier version may lack security fixes, and it may not be able to read data that the latest version has saved."
+msgstr "В предыдущей версии могут отсутствовать исправления безопасности, и она может не прочитать данные, сохранённые последней версией."
+
+#: cc-plinius-software.c
+msgid "These packages go back with it: {packages}"
+msgstr "Вместе с ней вернутся пакеты: {packages}"
+
+#: cc-plinius-software.c
+msgid "Updates leave the app alone until there is a newer version than the one it has now."
+msgstr "Обновления не затрагивают приложение, пока не выйдет версия новее нынешней."
+
+#: cc-plinius-software.c
+msgid "Go Back"
+msgstr "Вернуться"
+
+#: cc-plinius-software.c
+msgid "Latest"
+msgstr "Последняя"
+
+#: cc-plinius-software.c
+msgid "Earlier"
+msgstr "Предыдущая"
+
+#: cc-plinius-software.c
+msgid "Kept at the earlier version until there is a newer one"
+msgstr "Остаётся на предыдущей версии, пока не выйдет более новая"
+
+#: cc-plinius-software.c
+msgid "Updated from {version} to {other}, as the system needs it"
+msgstr "Обновлено, так как это нужно системе: {version} → {other}"
+
+#: cc-plinius-software.c
+msgid "Stays at {version}, {other} is skipped"
+msgstr "Остаётся: {version}, пропускается: {other}"
+
+#: cc-plinius-software.c
+msgid "the earlier version"
+msgstr "предыдущая версия"
+
+#: cc-plinius-software.c
+msgid "the latest version"
+msgstr "последняя версия"
+
+#: cc-plinius-software.c
+msgid "Earlier Versions"
+msgstr "Предыдущие версии"

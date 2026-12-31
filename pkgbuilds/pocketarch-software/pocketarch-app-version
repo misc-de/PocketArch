@@ -1,0 +1,445 @@
+#!/usr/bin/python3
+"""An app's earlier version: which one there is, what goes back with it, and that updates leave it
+alone until something newer than the version it was taken back from is out.
+
+plinius-pkg does the package operations; this program only decides and keeps the books. Settings
+asks it about the app whose page is open, the update check what not to offer.
+
+Packages: ALARM keeps no old versions, but the pacman cache on the phone holds two per package
+(pocketarch-rollback). The earlier version is the one the last update replaced (pacman.log). Other
+packages that need the newer version go back in the same transaction. Packages limited by
+pocketarch-freigabe never go back alone, and only packages with an app of their own are offered.
+Flatpak apps: the remote keeps old commits; which one the last update replaced is noted here
+(flatpak-after), as flatpak itself does not tell.
+
+State (written by root, read by everyone): app-versions.json
+  pacman   NAME -> {earlier, latest, group}: taken back from latest to earlier with the package group.
+           Counts only while earlier is what is installed.
+  flatpak  ID -> {earlier, latest: commits, earlier_version, latest_version}: noted at every update;
+           the app is kept back while earlier is what is installed.
+  updated  [name, old, new]: kept back, but the last system update needed the newer version.
+
+Usage, for everyone:
+  info pacman NAME | info flatpak ID     JSON {earlier, latest, held, with}; exit 1: no choice
+  ignored pacman [--dbpath DIR]          names updates leave alone, by the sync databases of DIR
+  ignored flatpak                        IDs updates leave alone, by what the remotes offer now
+  status                                 JSON {kept, updated}: [[name, version, other version]]
+for plinius-pkg (as root):
+  plan NAME earlier|latest RECORD        the package files to install, one per line; exit 1: not
+                                         possible, 3: the latest version is no longer on the phone
+  commit RECORD                          the files of plan are installed
+  begin-upgrade                          before pacman -Su: names to ignore
+  give-up OUTPUT                         pacman -Su failed on dependencies: names still to ignore
+  end-upgrade                            after pacman -Su
+  flatpak-before | flatpak-after FILE    around an update of the Flatpak apps
+  flatpak-commit ID                      the commit of the earlier version
+"""
+
+import glob
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+STATE = "/var/lib/plinius-pkg/app-versions.json"
+LOG = "/var/log/pacman.log"
+APPLICATIONS = "/usr/share/applications/"
+FREIGABE = "pocketarch-freigabe"
+# Seconds a remote may take to say what its newest version is
+REMOTE_TIMEOUT = 60
+
+UPGRADED = re.compile(r"\[ALPM\] upgraded (\S+) \((\S+) -> (\S+)\)$")
+# pacman's two ways to say that a dependency is in the way (LC_ALL=C)
+BREAKS = re.compile(r"^:: installing \S+ \(\S+\) breaks dependency '[^']+' required by (\S+)$", re.M)
+LACKS = re.compile(r"^:: unable to satisfy dependency '([^'<>=]+)[^']*' required by \S+$", re.M)
+
+
+def run(*command, timeout=None):
+    """(exit status, output with the errors), in English."""
+    try:
+        r = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                           errors="replace", timeout=timeout, env=dict(os.environ, LC_ALL="C"))
+        return r.returncode, r.stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return 127, ""
+
+
+def lines(*command, timeout=None):
+    """Output lines, none if the command failed."""
+    code, out = run(*command, timeout=timeout)
+    return out.splitlines() if code == 0 else []
+
+
+def vercmp(a, b):
+    return int(subprocess.run(["vercmp", a, b], capture_output=True, text=True, check=True).stdout)
+
+
+def load():
+    try:
+        with open(STATE, encoding="utf-8") as f:
+            state = json.load(f)
+        return {"pacman": dict(state["pacman"]), "flatpak": dict(state["flatpak"]),
+                "updated": list(state["updated"])}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {"pacman": {}, "flatpak": {}, "updated": []}
+
+
+def save(state):
+    os.makedirs(os.path.dirname(STATE), exist_ok=True)
+    with open(STATE + ".new", "w", encoding="utf-8") as f:
+        json.dump(state, f, indent=1, sort_keys=True)
+        f.flush()
+        os.fsync(f.fileno())
+    os.chmod(STATE + ".new", 0o644)
+    os.replace(STATE + ".new", STATE)
+
+
+# --- Packages ---------------------------------------------------------------------------------------
+
+def installed():
+    """{name: version} of all installed packages."""
+    return dict(line.split(" ", 1) for line in lines("pacman", "-Q") if " " in line)
+
+
+def cached(name, version):
+    """The package's file in the cache, None if it is not there."""
+    for cache in lines("pacman-conf", "CacheDir"):
+        for path in glob.glob(os.path.join(glob.escape(cache), glob.escape(f"{name}-{version}-") + "*")):
+            # The rest is the architecture: "1.0-1" is not "1.0-1-2" of another package
+            if re.fullmatch(r"[^-]+\.pkg\.tar(\.[a-z0-9]+)?", os.path.basename(path)[len(f"{name}-{version}-"):]) \
+                    and not path.endswith(".sig"):
+                return path
+    return None
+
+
+def replaced_versions():
+    """{name: (old, new)} of each package's last update, from pacman's log."""
+    last = {}
+    try:
+        with open(LOG, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                m = UPGRADED.search(line.rstrip("\n"))
+                if m:
+                    last[m[1]] = (m[2], m[3])
+    except OSError:
+        pass
+    return last
+
+
+def limited():
+    """Packages whose version pocketarch-freigabe approves: they only move with the system."""
+    for line in lines("pacman", "-Qi", FREIGABE):
+        key, _, value = line.partition(":")
+        if key.strip() == "Conflicts With":
+            return {re.split("[<>=]", c)[0] for c in value.split()}
+    return set()
+
+
+def has_app(name):
+    """Whether the package brings an app that is shown among the apps."""
+    for path in lines("pacman", "-Qql", name):
+        if path.startswith(APPLICATIONS) and path.endswith(".desktop"):
+            try:
+                with open(path, encoding="utf-8", errors="replace") as f:
+                    entry = f.read().split("\n[Desktop Action", 1)[0]
+            except OSError:
+                continue
+            if not re.search(r"^(NoDisplay|Hidden)\s*=\s*true\s*$", entry, re.M):
+                return True
+    return False
+
+
+def held(state, now):
+    """The entries of state["pacman"] that count: the earlier version is still installed."""
+    return {n: e for n, e in state["pacman"].items() if now.get(n) == e["earlier"]}
+
+
+def stand_in(path, directory):
+    """A package with nothing but the description of the package file path. pacman reads a whole
+    package before it looks at its dependencies, which takes many seconds for a large one."""
+    # -q: the description is at the start, do not read on
+    info = subprocess.run(["bsdtar", "-xOqf", path, ".PKGINFO"], stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL, check=False).stdout
+    out = os.path.join(directory, f"{len(os.listdir(directory))}.pkg.tar")
+    with tarfile.open(out, "w") as tar:
+        member = tarfile.TarInfo(".PKGINFO")
+        member.size = len(info)
+        tar.addfile(member, io.BytesIO(info))
+    return out
+
+
+def way_back(name, now):
+    """{package: earlier version} of what goes back with name, itself included; None if it cannot."""
+    with tempfile.TemporaryDirectory(prefix="pocketarch-app-version-") as directory:
+        return find_way_back(name, now, directory)
+
+
+def find_way_back(name, now, directory):
+    before, fixed = replaced_versions(), limited()
+    versions, files, wanted = {}, [], [name]
+    while wanted:
+        for n in wanted:
+            old, new = before.get(n, (None, None))
+            path = cached(n, old) if old and new == now.get(n) and n not in fixed else None
+            if path is None or vercmp(old, new) >= 0:
+                return None
+            versions[n] = old
+            files.append(stand_in(path, directory))
+        code, out = run("pacman", "-U", "--print", "--print-format", "%n", "--noconfirm", *files)
+        if code == 0:
+            # Something else would come along from the repositories: not only a way back
+            return versions if set(out.split()) <= set(versions) else None
+        wanted = set(BREAKS.findall(out))
+        for dependency in LACKS.findall(out):
+            # The name of a package, or something it provides (a library)
+            wanted.update(lines("pacman", "-Qq", dependency)[:1])
+        # Nothing new to take along: this is not about dependencies, or cannot be solved
+        wanted = sorted(wanted - set(versions))
+    return None
+
+
+def pacman_info(name):
+    now, state = installed(), load()
+    entry = held(state, now).get(name)
+    if entry:
+        others = sorted(n for n, e in held(state, now).items() if e["group"] == entry["group"] and n != name)
+        return {"earlier": entry["earlier"], "latest": entry["latest"], "held": True, "with": others}
+    if name not in now or not has_app(name):
+        return None
+    versions = way_back(name, now)
+    if versions is None:
+        return None
+    return {"earlier": versions[name], "latest": now[name], "held": False,
+            "with": sorted(n for n in versions if n != name)}
+
+
+def ignored_packages(state, now, dbpath=None):
+    """Names of the packages an update leaves alone. As soon as one of a group has a version newer
+    than the one it was taken back from, the group is updated again."""
+    entries = {n: e for n, e in held(state, now).items() if not e.get("given-up")}
+    if not entries:
+        return []
+    offered, name = {}, None
+    # Several names at once: one that no repository has any more is only an error message
+    for line in run("pacman", "-Si", *(["--dbpath", dbpath] if dbpath else []), *sorted(entries))[1].splitlines():
+        key, _, value = line.partition(":")
+        if key.strip() == "Name":
+            name = value.strip()
+        elif key.strip() == "Version" and name:
+            offered.setdefault(name, value.strip())
+    newer = {e["group"] for n, e in entries.items() if n in offered and vercmp(offered[n], e["latest"]) > 0}
+    return sorted(n for n, e in entries.items() if e["group"] not in newer)
+
+
+def plan(name, target, record):
+    now, state = installed(), load()
+    entries = held(state, now)
+    if target == "latest":
+        if name not in entries:
+            return 1
+        group = {n: e for n, e in entries.items() if e["group"] == entries[name]["group"]}
+        files = [cached(n, e["latest"]) for n, e in sorted(group.items())]
+        if None in files:
+            return 3
+        note = {"remove": sorted(group)}
+    else:
+        versions = way_back(name, now) if name not in entries and has_app(name) else None
+        if versions is None:
+            return 1
+        files = [cached(n, v) for n, v in sorted(versions.items())]
+        note = {"add": {n: {"earlier": v, "latest": now[n], "group": name} for n, v in versions.items()}}
+    with open(record, "w", encoding="utf-8") as f:
+        json.dump(note, f)
+    print("\n".join(files))
+    return 0
+
+
+def commit(record):
+    with open(record, encoding="utf-8") as f:
+        note = json.load(f)
+    state = load()
+    for name in note.get("remove", []):
+        state["pacman"].pop(name, None)
+    state["pacman"].update(note.get("add", {}))
+    save(state)
+    return 0
+
+
+def begin_upgrade():
+    now, state = installed(), load()
+    state["pacman"], state["updated"] = held(state, now), []
+    for entry in state["pacman"].values():
+        entry.pop("given-up", None)
+    ignored = ignored_packages(state, now)
+    for name, entry in state["pacman"].items():
+        if name not in ignored:
+            # The cache keeps two versions: without the skipped one these are the new version and
+            # the one in use now, the way back from this update
+            path = cached(name, entry["latest"])
+            for f in (path, f"{path}.sig") if path else ():
+                if os.path.exists(f):
+                    os.unlink(f)
+    save(state)
+    return show(ignored)
+
+
+def give_up(output):
+    """The system needs newer versions of what is kept back: those pacman named, or else all."""
+    now, state = installed(), load()
+    with open(output, encoding="utf-8", errors="replace") as f:
+        text = "\n".join(line for line in f if "dependenc" in line)
+    ignored = ignored_packages(state, now)
+    named = {state["pacman"][n]["group"] for n in ignored
+             if re.search(rf"(?<![\w@.+-]){re.escape(n)}(?![\w@+-]|\.\w)", text)}
+    for name in ignored:
+        if not named or state["pacman"][name]["group"] in named:
+            state["pacman"][name]["given-up"] = True
+    save(state)
+    return show(ignored_packages(state, now))
+
+
+def end_upgrade():
+    now, state = installed(), load()
+    keep = held(state, now)
+    for name, entry in sorted(state["pacman"].items()):
+        # Not by a newer version than the skipped one, but because the system needed it
+        if name not in keep and name in now and (entry.get("given-up") or now[name] == entry["latest"]):
+            state["updated"].append([name, entry["earlier"], now[name]])
+    for entry in keep.values():
+        entry.pop("given-up", None)
+    state["pacman"] = keep
+    save(state)
+    return 0
+
+
+# --- Flatpak apps -----------------------------------------------------------------------------------
+
+def flatpak_apps():
+    """{ID: [commit, version]} of the system's Flatpak apps."""
+    apps = {}
+    for line in lines("flatpak", "list", "--system", "--app", "--columns=application,version"):
+        app, _, version = line.partition("\t")
+        # In full: the list only has the first digits
+        active = lines("flatpak", "info", "--system", "--show-commit", app)
+        if active:
+            apps[app] = [active[0], version]
+    return apps
+
+
+def flatpak_held(state):
+    """The entries of state["flatpak"] whose earlier version is installed."""
+    return {app: e for app, e in state["flatpak"].items()
+            if lines("flatpak", "info", "--system", "--show-commit", app)[:1] == [e["earlier"]]}
+
+
+def flatpak_info(app):
+    entry = load()["flatpak"].get(app)
+    active = lines("flatpak", "info", "--system", "--show-commit", app)
+    if not entry or not active or active[0] not in (entry["earlier"], entry["latest"]):
+        return None
+    return {"earlier": entry["earlier_version"], "latest": entry["latest_version"],
+            "held": active[0] == entry["earlier"], "with": []}
+
+
+def ignored_flatpaks():
+    ignored = []
+    for app, entry in sorted(flatpak_held(load()).items()):
+        origin = lines("flatpak", "info", "--system", "--show-origin", app)
+        ref = lines("flatpak", "info", "--system", "--show-ref", app)
+        newest = lines("flatpak", "remote-info", "--system", "--show-commit", origin[0], ref[0],
+                       timeout=REMOTE_TIMEOUT) if origin and ref else []
+        # No answer: nothing says that there is something newer
+        if not newest or newest[0] in (entry["earlier"], entry["latest"]):
+            ignored.append(app)
+    return ignored
+
+
+def flatpak_after(before):
+    """Notes which version the update replaced, for each app that has a new one."""
+    with open(before, encoding="utf-8") as f:
+        old = json.load(f)
+    state, noted = load(), {}
+    for app, (active, version) in flatpak_apps().items():
+        entry = state["flatpak"].get(app)
+        if app in old and old[app][0] != active:
+            entry = {"earlier": old[app][0], "earlier_version": old[app][1],
+                     "latest": active, "latest_version": version}
+        if entry and active in (entry["earlier"], entry["latest"]):
+            noted[app] = entry
+    state["flatpak"] = noted
+    save(state)
+    return 0
+
+
+def flatpak_commit(app):
+    info = flatpak_info(app)
+    if info is None or info["held"]:
+        return 1
+    print(load()["flatpak"][app]["earlier"])
+    return 0
+
+
+# --------------------------------------------------------------------------------------------------
+
+def show_info(info):
+    if info is None:
+        return 1
+    print(json.dumps(info))
+    return 0
+
+
+def show(names):
+    if names:
+        print("\n".join(names))
+    return 0
+
+
+def status():
+    state = load()
+    kept = [[n, e["earlier"], e["latest"]] for n, e in sorted(held(state, installed()).items())]
+    kept += [[app, e["earlier_version"], e["latest_version"]] for app, e in sorted(flatpak_held(state).items())]
+    print(json.dumps({"kept": kept, "updated": state["updated"]}))
+    return 0
+
+
+def main(argv):
+    match argv:
+        case ["info", "pacman", name]:
+            return show_info(pacman_info(name))
+        case ["info", "flatpak", app]:
+            return show_info(flatpak_info(app))
+        case ["ignored", "pacman"]:
+            return show(ignored_packages(load(), installed()))
+        case ["ignored", "pacman", "--dbpath", path]:
+            return show(ignored_packages(load(), installed(), path))
+        case ["ignored", "flatpak"]:
+            return show(ignored_flatpaks())
+        case ["status"]:
+            return status()
+        case ["plan", name, "earlier" | "latest" as target, record]:
+            return plan(name, target, record)
+        case ["commit", record]:
+            return commit(record)
+        case ["begin-upgrade"]:
+            return begin_upgrade()
+        case ["give-up", output]:
+            return give_up(output)
+        case ["end-upgrade"]:
+            return end_upgrade()
+        case ["flatpak-before"]:
+            print(json.dumps(flatpak_apps()))
+            return 0
+        case ["flatpak-after", before]:
+            return flatpak_after(before)
+        case ["flatpak-commit", app]:
+            return flatpak_commit(app)
+    print(__doc__, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
