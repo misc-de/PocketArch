@@ -711,7 +711,12 @@ display and the panel's doze mode: [standby.md](standby.md#always-on-display).
   `mt6878-device`). Neither phone's driver offers a P2P-device role (`iw phy`), so wpa_supplicant
   cannot make a P2P device of its own.
 - On the Motorola Edge 50 Ultra the search runs on `wlan0` itself. `p2p0`, the P2P interface of
-  Qualcomm's driver that Android's wpa_supplicant uses, stays unmanaged.
+  Qualcomm's driver that Android's wpa_supplicant uses, stays unmanaged. NetworkManager's own
+  Wi-Fi scans share `wlan0` with the search; patch 0012 of `pocketarch-wpa_supplicant` keeps one
+  that is requested during a P2P scan from blocking the radio for both. P2P sends from the address
+  of `wlan0`, which NetworkManager changes when it connects; patch 0013 lets P2P follow. The
+  firmware sometimes cuts a scan short; while the phone looks for the group it has agreed on with a
+  TV, patch 0014 uses what such a scan found and keeps looking.
 - On the Plinius a search on `wlan0` left the driver scanning on channel 6 only, until a reboot.
   Android keeps P2P off on `wlan0` (`p2p_disabled=1`) and runs it on `p2p0`, the P2P interface of
   MediaTek's driver; wpa_supplicant does the same here. `-n wlan0:p2p0` (patch 0011 of

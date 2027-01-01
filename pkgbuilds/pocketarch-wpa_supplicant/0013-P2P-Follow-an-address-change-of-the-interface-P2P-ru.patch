@@ -1,0 +1,102 @@
+From fbeeedd1980e5862c80c9ce27b9867bb00c3ada6 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 14:11:51 +0100
+Subject: [PATCH] P2P: Follow an address change of the interface P2P runs on
+
+Without a P2P Device of its own, P2P runs on the station interface and
+takes its address as the P2P Device Address when it is initialized.
+NetworkManager gives the interface a random address while it is not
+connected and sets another one before it connects. wpa_supplicant took
+over the new address for itself, but not for P2P, which went on sending
+from the old one. cfg80211 rejects that (-EINVAL) once the interface is
+associated, unless the driver has MGMT_TX_RANDOM_TA_CONNECTED, and a
+GO Negotiation Request that could not be sent from its radio work is not
+reported: connecting to a peer ended in a timeout without a single
+frame having been sent.
+
+Only wpas_update_random_addr() and wpas_restore_permanent_mac_addr()
+updated the P2P Device Address. Do so also when the address was changed
+outside of wpa_supplicant, for the interface that P2P runs on.
+---
+ wpa_supplicant/events.c         |  2 ++
+ wpa_supplicant/p2p_supplicant.c | 20 ++++++++++++++++++++
+ wpa_supplicant/p2p_supplicant.h |  5 +++++
+ 3 files changed, 27 insertions(+)
+
+diff --git a/wpa_supplicant/events.c b/wpa_supplicant/events.c
+index e40d22aa7..f5b29d460 100644
+--- a/wpa_supplicant/events.c
++++ b/wpa_supplicant/events.c
+@@ -7440,6 +7440,7 @@ void wpa_supplicant_event(void *ctx, enum wpa_event_type event,
+ 		break;
+ 	case EVENT_INTERFACE_MAC_CHANGED:
+ 		wpa_supplicant_update_mac_addr(wpa_s);
++		wpas_p2p_own_addr_changed(wpa_s);
+ 		wpa_sm_pmksa_cache_flush(wpa_s->wpa, NULL);
+ 		break;
+ 	case EVENT_INTERFACE_ENABLED:
+@@ -7451,6 +7452,7 @@ void wpa_supplicant_event(void *ctx, enum wpa_event_type event,
+ 					     wpa_s, NULL);
+ 			os_memcpy(addr, wpa_s->own_addr, ETH_ALEN);
+ 			wpa_supplicant_update_mac_addr(wpa_s);
++			wpas_p2p_own_addr_changed(wpa_s);
+ 			if (!ether_addr_equal(addr, wpa_s->own_addr))
+ 				wpa_sm_pmksa_cache_flush(wpa_s->wpa, NULL);
+ 			else
+diff --git a/wpa_supplicant/p2p_supplicant.c b/wpa_supplicant/p2p_supplicant.c
+index 8f3b57801..d95804a48 100644
+--- a/wpa_supplicant/p2p_supplicant.c
++++ b/wpa_supplicant/p2p_supplicant.c
+@@ -11957,6 +11957,26 @@ void wpas_p2p_update_dev_addr(struct wpa_supplicant *wpa_s)
+ }
+ 
+ 
++/**
++ * wpas_p2p_own_addr_changed - The address of an interface was changed outside
++ * @wpa_s: Interface that has just taken over its new address
++ *
++ * P2P frames are sent from the P2P Device Address, which is the address of the
++ * interface P2P runs on. cfg80211 accepts no other source address from an
++ * associated interface unless the driver allows it.
++ */
++void wpas_p2p_own_addr_changed(struct wpa_supplicant *wpa_s)
++{
++	if (!wpa_s->global->p2p || wpa_s->global->p2p_init_wpa_s != wpa_s ||
++	    ether_addr_equal(wpa_s->global->p2p_dev_addr, wpa_s->own_addr))
++		return;
++
++	wpa_dbg(wpa_s, MSG_DEBUG, "P2P: New P2P Device Address " MACSTR,
++		MAC2STR(wpa_s->own_addr));
++	wpas_p2p_update_dev_addr(wpa_s);
++}
++
++
+ static void wpas_p2p_set_disabled(struct wpa_supplicant *wpa_s)
+ {
+ 	wpa_printf(MSG_DEBUG, "P2P: Disabled");
+diff --git a/wpa_supplicant/p2p_supplicant.h b/wpa_supplicant/p2p_supplicant.h
+index c30c1cc4f..3455eabe3 100644
+--- a/wpa_supplicant/p2p_supplicant.h
++++ b/wpa_supplicant/p2p_supplicant.h
+@@ -242,6 +242,7 @@ int wpas_p2p_mac_setup(struct wpa_supplicant *wpa_s);
+ struct wpabuf * wpas_p2p_usd_elems(struct wpa_supplicant *wpa_s,
+ 				   const char *service_name);
+ void wpas_p2p_update_dev_addr(struct wpa_supplicant *wpa_s);
++void wpas_p2p_own_addr_changed(struct wpa_supplicant *wpa_s);
+ int wpas_p2p_pasn_auth_rx(struct wpa_supplicant *wpa_s,
+ 			  const struct ieee80211_mgmt *mgmt, size_t len,
+ 			  int freq);
+@@ -402,6 +403,10 @@ static inline void wpas_p2p_update_dev_addr(struct wpa_supplicant *wpa_s)
+ {
+ }
+ 
++static inline void wpas_p2p_own_addr_changed(struct wpa_supplicant *wpa_s)
++{
++}
++
+ #ifdef CONFIG_TESTING_OPTIONS
+ static inline int wpas_p2p_get_pasn_ptk(struct wpa_supplicant *wpa_s,
+ 					const u8 **ptk, size_t *ptk_len)
+-- 
+2.56.1
+

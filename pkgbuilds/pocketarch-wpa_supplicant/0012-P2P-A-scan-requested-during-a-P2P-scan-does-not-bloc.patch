@@ -1,0 +1,142 @@
+From a31fc96d02d8a1cbd1ca14d37e400f2426785c0f Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 12:29:58 +0100
+Subject: [PATCH] P2P: A scan requested during a P2P scan does not block the
+ radio
+
+wpas_dbus_handler_scan() sets scan_res_handler to scan_only_handler as
+soon as a scan with AllowRoam=false is requested, and SCAN TYPE=ONLY on
+the control interface does the same. The scan itself waits as a radio
+work, so a P2P scan can be running at that time. Its results then went
+to scan_only_handler, which ends only wpa_s->scan_work: the radio work
+of the P2P scan never ended. From then on no scan and no P2P frame got
+its turn, "P2P: Reject scan trigger since one is already pending" was
+logged for every further search, and a connection to a P2P peer timed
+out without a GO Negotiation Request having been sent, until the
+interface was removed.
+
+NetworkManager requests every scan with AllowRoam=false, and a P2P find
+scans about once per second, so this happens easily where P2P runs on
+the station interface (drivers without a P2P Device role).
+
+Give the results of a running P2P scan to P2P also when its handler was
+replaced, and leave the new handler for the scan that it was set for.
+---
+ wpa_supplicant/events.c         | 14 +++++++++++++-
+ wpa_supplicant/p2p_supplicant.c | 34 +++++++++++++++++++++++++++++++++
+ wpa_supplicant/p2p_supplicant.h | 15 +++++++++++++++
+ 3 files changed, 62 insertions(+), 1 deletion(-)
+
+diff --git a/wpa_supplicant/events.c b/wpa_supplicant/events.c
+index 25563094b..e40d22aa7 100644
+--- a/wpa_supplicant/events.c
++++ b/wpa_supplicant/events.c
+@@ -2522,7 +2522,8 @@ static int _wpa_supplicant_event_scan_results(struct wpa_supplicant *wpa_s,
+ 
+ 	if (scan_res == NULL) {
+ 		if (wpa_s->conf->ap_scan == 2 || ap ||
+-		    wpa_s->scan_res_handler == scan_only_handler)
++		    (wpa_s->scan_res_handler == scan_only_handler &&
++		     !wpas_p2p_scan_handler_replaced(wpa_s)))
+ 			return -1;
+ 		if (!own_request)
+ 			return -1;
+@@ -2587,6 +2588,17 @@ static int _wpa_supplicant_event_scan_results(struct wpa_supplicant *wpa_s,
+ 		goto scan_work_done;
+ 	}
+ 
++	if (own_request && wpas_p2p_scan_handler_replaced(wpa_s) &&
++	    !(data && data->scan_info.external_scan)) {
++		/*
++		 * These are the results of the P2P scan; the handler set in the
++		 * meantime stays for the scan that it was set for.
++		 */
++		wpas_p2p_scan_res_replaced(wpa_s, scan_res);
++		ret = 1;
++		goto scan_work_done;
++	}
++
+ 	if (own_request && wpa_s->scan_res_handler &&
+ 	    !(data && data->scan_info.external_scan)) {
+ 		void (*scan_res_handler)(struct wpa_supplicant *wpa_s,
+diff --git a/wpa_supplicant/p2p_supplicant.c b/wpa_supplicant/p2p_supplicant.c
+index cc23eabd2..8f3b57801 100644
+--- a/wpa_supplicant/p2p_supplicant.c
++++ b/wpa_supplicant/p2p_supplicant.c
+@@ -8958,6 +8958,40 @@ static void wpas_p2p_scan_res_ignore_search(struct wpa_supplicant *wpa_s,
+ }
+ 
+ 
++/**
++ * wpas_p2p_scan_handler_replaced - Whether a running P2P scan lost its handler
++ * @wpa_s: Pointer to wpa_supplicant data
++ * Returns: true if a P2P scan is running on the interface, but the results of
++ * the next own scan would go to someone else
++ *
++ * Another scan can be requested while the P2P scan is running. It waits for
++ * its turn as a radio work, but its handler is set right away (the D-Bus Scan()
++ * with AllowRoam=false, as NetworkManager calls it, and SCAN TYPE=ONLY). That
++ * handler does not know about the P2P scan, whose radio work would then never
++ * end: no scan and no P2P frame would get its turn anymore.
++ */
++bool wpas_p2p_scan_handler_replaced(struct wpa_supplicant *wpa_s)
++{
++	return wpa_s->p2p_scan_work &&
++		wpa_s->scan_res_handler != wpas_p2p_scan_res_handler &&
++		wpa_s->scan_res_handler != wpas_p2p_scan_res_ignore_search;
++}
++
++
++/**
++ * wpas_p2p_scan_res_replaced - Results of a P2P scan that lost its handler
++ * @wpa_s: Pointer to wpa_supplicant data
++ * @scan_res: Scan results
++ */
++void wpas_p2p_scan_res_replaced(struct wpa_supplicant *wpa_s,
++				struct wpa_scan_results *scan_res)
++{
++	wpa_dbg(wpa_s, MSG_DEBUG,
++		"P2P: Another scan was requested during the P2P scan");
++	wpas_p2p_scan_res_handler(wpa_s, scan_res);
++}
++
++
+ static void wpas_p2p_stop_find_oper(struct wpa_supplicant *wpa_s)
+ {
+ 	wpas_p2p_clear_pending_action_tx(wpa_s, true);
+diff --git a/wpa_supplicant/p2p_supplicant.h b/wpa_supplicant/p2p_supplicant.h
+index 5980b4141..c30c1cc4f 100644
+--- a/wpa_supplicant/p2p_supplicant.h
++++ b/wpa_supplicant/p2p_supplicant.h
+@@ -251,6 +251,9 @@ int wpas_p2p_get_dira(struct wpa_supplicant *wpa_s, char *buf, size_t buf_len);
+ int wpas_p2p_validate_dira(struct wpa_supplicant *wpa_s, const u8 *addr,
+ 			   u8 cipher, const u8 *nonce, const u8 *tag);
+ void wpas_p2p_disabled_changed(struct wpa_supplicant *wpa_s);
++bool wpas_p2p_scan_handler_replaced(struct wpa_supplicant *wpa_s);
++void wpas_p2p_scan_res_replaced(struct wpa_supplicant *wpa_s,
++				struct wpa_scan_results *scan_res);
+ 
+ #else /* CONFIG_P2P */
+ 
+@@ -272,6 +275,18 @@ static inline void wpas_p2p_update_config(struct wpa_supplicant *wpa_s)
+ {
+ }
+ 
++static inline bool
++wpas_p2p_scan_handler_replaced(struct wpa_supplicant *wpa_s)
++{
++	return false;
++}
++
++static inline void
++wpas_p2p_scan_res_replaced(struct wpa_supplicant *wpa_s,
++			   struct wpa_scan_results *scan_res)
++{
++}
++
+ static inline int wpas_p2p_probe_req_rx(struct wpa_supplicant *wpa_s,
+ 					const u8 *addr,
+ 					const u8 *dst, const u8 *bssid,
+-- 
+2.56.1
+
