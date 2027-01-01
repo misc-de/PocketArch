@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-send-to-tv
 pkgver=0.1
-pkgrel=2
+pkgrel=3
 _xpiver=0.1.0
 pkgdesc="Firefox: play YouTube links on the TV that Schwupp casts to (context menu, address bar)"
 arch=(any)
@@ -30,7 +30,7 @@ source=(send-to-tv-host
 	"send-to-tv-$_xpiver.xpi"
 	LICENSE)
 noextract=("send-to-tv-$_xpiver.xpi")
-sha256sums=('a1b9b7a85f4d5d8cdf6e0fff3f768366c4f41d661c5a66905a85f67767112448'
+sha256sums=('d5d9280c60c5f82ba5b2e4569a6f62d8a967fd0a7f035e66d99542368bb963fc'
 	'6fa7d8816abfb2e73634803b00784190e8eb08b08cf9330f4514dbfd242530ca'
 	'b32bb4f6085814dd5b0ce409683fc9532602e847f403b1a991ee2b532e7667f1'
 	'92f1d6928fe82eb6c6b57cb973ebc8c901f8dcac180f866ca0642d2db8333cd7'

@@ -1,7 +1,7 @@
 #!/usr/bin/python3 -I
 # Native messaging host of the Firefox add-on "Send to TV" (send-to-tv@de.cais): hands a link to
 # the TV that Schwupp is connected to right now, which then plays it itself (YouTube in the TV's
-# YouTube app). Firefox starts it per message and talks over stdin/stdout: each message is a
+# YouTube app); for a Miracast TV, Schwupp plays it and sends the picture. Firefox starts it per message and talks over stdin/stdout: each message is a
 # 32-bit length in native byte order followed by that many bytes of UTF-8 JSON.
 #
 # Requests:
@@ -96,7 +96,9 @@ def wait_for_start(schwupp, dev_id, name, clock=time.monotonic, sleep=time.sleep
     while True:
         state = schwupp.get("State")
         if state == "streaming":
-            return {"result": "playing", "name": name}
+            # A Miracast TV keeps showing what it showed when the link could not be played
+            refused = schwupp.get("Error")
+            return error("failed", name, refused) if refused else {"result": "playing", "name": name}
         if state == "pin":
             return {"result": "code", "name": name}
         if state == "idle" or schwupp.get("ActiveDevice") != dev_id:

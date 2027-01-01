@@ -197,6 +197,14 @@ def test_play_reports_schwupps_error_when_the_tv_fails(mod, host, schwupp):
                                "detail": "The TV did not answer"}
 
 
+def test_play_reports_a_refused_link_while_the_tv_stays_connected(mod, host, schwupp):
+    """A Miracast TV keeps its picture then: streaming again, with the reason in Error."""
+    schwupp.states = ["starting", "streaming"]
+    schwupp.props["Error"] = "Members only"
+    assert play(mod, host) == {"result": "error", "error": "failed", "name": "Living Room",
+                               "detail": "Members only"}
+
+
 def test_play_ends_when_another_request_takes_the_tv(mod, host, schwupp):
     schwupp.states = ["connecting"]
     schwupp.switch_to = SPEAKER[0]
