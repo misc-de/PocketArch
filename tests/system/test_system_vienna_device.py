@@ -5,6 +5,7 @@
 
 import configparser
 import json
+import math
 import re
 import subprocess
 import xml.etree.ElementTree as ET
@@ -44,10 +45,26 @@ def test_panel_matches_the_display():
     (cutout,) = panel["cutouts"]
     x0, y0, x1, y1, x2 = map(int, re.fullmatch(r"M (\d+) (\d+) H (\d+) V (\d+) H (\d+) Z",
                                                 cutout["path"]).groups())
-    # The camera in the middle of the top edge, inside the panel
-    assert y0 == 0 and x0 == x2 and 0 < x0 < x1 <= panel["x-res"] and 0 < y1 < panel["y-res"] / 10
+    # The camera in the middle near the top edge, inside the panel
+    assert 0 < y0 < y1 and x0 == x2 and 0 < x0 < x1 <= panel["x-res"] and 0 < y1 < panel["y-res"] / 10
     assert x0 + x1 == panel["x-res"]
     assert 0 < panel["border-radius"] < panel["x-res"] / 4
+
+
+def test_light_around_the_camera_sits_on_the_hole():
+    """The ring is drawn around the cutout as pocketarch-phosh rounds it to logical pixels
+    (get_top_bar_notch): its middle has to be the hole's, or the ring is thicker on one side"""
+    (cutout,) = json.loads((VIENNA / "display-panel.json").read_text())["cutouts"]
+    x0, y0, x1, y1, _ = map(int, re.fullmatch(r"M (\d+) (\d+) H (\d+) V (\d+) H (\d+) Z",
+                                              cutout["path"]).groups())
+    scale = float(ini(VIENNA / "phoc.ini")["output:DSI-1"]["scale"])
+    x, y = math.floor(x0 / scale), math.floor(y0 / scale)
+    w, h = math.ceil((x1 - x0) / scale), math.ceil((y1 - y0) / scale)
+    # The circle Motorola's SystemUI keeps clear around the camera
+    cx, cy, radius = 600, 72, 40
+    assert abs((x + w / 2) * scale - cx) <= 1
+    assert abs((y + h / 2) * scale - cy) <= 1
+    assert radius <= min(w, h) / 2 * scale <= radius + scale / 2
 
 
 def test_scale_is_the_settings_150_percent_in_whole_pixels():
