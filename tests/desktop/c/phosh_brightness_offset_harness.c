@@ -77,7 +77,7 @@ phosh_backlight_class_init (PhoshBacklightClass *klass)
 {
   G_OBJECT_CLASS (klass)->get_property = backlight_get_property;
   g_object_class_install_property (G_OBJECT_CLASS (klass), 1,
-                                   g_param_spec_double ("brightness", "", "", 0, 1, 0, G_PARAM_READABLE));
+                                   g_param_spec_double ("brightness", "", "", 0, 2, 0, G_PARAM_READABLE));
 }
 
 static void phosh_backlight_init (PhoshBacklight *self) { self->value = 0.5; }
@@ -85,9 +85,17 @@ const char *phosh_backlight_get_name (PhoshBacklight *self) { return "fake"; }
 int phosh_backlight_get_levels (PhoshBacklight *self) { return 100; }
 double phosh_backlight_get_relative (PhoshBacklight *self) { return self->value; }
 
+/* As the Edge 50 Ultra's with SUNLIGHT set: a mode for sunlight above 1.0 */
+double
+phosh_backlight_get_relative_max (PhoshBacklight *self)
+{
+  return g_getenv ("SUNLIGHT") ? 1.1 : 1.0;
+}
+
 void
 phosh_backlight_set_relative (PhoshBacklight *self, double value)
 {
+  g_assert_cmpfloat (value, <=, phosh_backlight_get_relative_max (self));
   self->value = value;
   g_object_notify (G_OBJECT (self), "brightness");
 }

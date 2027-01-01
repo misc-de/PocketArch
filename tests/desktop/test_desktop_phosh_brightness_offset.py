@@ -4,7 +4,8 @@
 #
 # brightness-manager.c and the light tracker from the prepared tree are compiled as they are into
 # c/phosh_brightness_offset_harness.c, which has the light, the clock and the display switched by
-# commands. 49 lux are 0.40 to the tracker, 200 lux 0.55, 500 lux 0.85 and 3 lux 0.10.
+# commands. 0196: the offset comes back only once while the display is on, and full brightness in
+# sunlight is the panel's mode for it. 49 lux are 0.40 to the tracker, 200 lux 0.55, 500 lux 0.85 and 3 lux 0.10.
 
 import os
 import re
@@ -52,6 +53,7 @@ G_DECLARE_FINAL_TYPE (PhoshBacklight, phosh_backlight, PHOSH, BACKLIGHT, GObject
 const char *phosh_backlight_get_name (PhoshBacklight *self);
 int phosh_backlight_get_levels (PhoshBacklight *self);
 double phosh_backlight_get_relative (PhoshBacklight *self);
+double phosh_backlight_get_relative_max (PhoshBacklight *self);
 void phosh_backlight_set_relative (PhoshBacklight *self, double value);
 """
 
@@ -126,10 +128,10 @@ def manager(tmp_path_factory):
                "-Dg_get_monotonic_time=fast_monotonic_time", "-lm"],
         pkgs=["gtk+-3.0"])
 
-    def run(steps):
+    def run(steps, **extra):
         """[(brightness, slider, stored offset)] after each step"""
         env = {**os.environ, "GSETTINGS_BACKEND": "memory", "GSETTINGS_SCHEMA_DIR": str(schemas),
-               "DBUS_SESSION_BUS_ADDRESS": "unix:path=/nonexistent", "G_DEBUG": "fatal-criticals"}
+               "DBUS_SESSION_BUS_ADDRESS": "unix:path=/nonexistent", "G_DEBUG": "fatal-criticals", **extra}
         r = subprocess.run([program, *steps.split()], capture_output=True, text=True, timeout=60, env=env)
         assert r.returncode == 0, r.stderr
         return [tuple(map(float, line.split())) for line in r.stdout.splitlines()]
@@ -224,3 +226,45 @@ def test_the_idle_dimming_comes_back_to_what_counts(manager):
 
 def test_without_auto_brightness_the_slider_leaves_no_offset(manager):
     assert manager("lux=49 slider=0.30")[-1] == (0.30, 0.30, 0.0)
+
+
+def test_the_panels_own_light_does_not_make_it_go_up_and_down(manager):
+    """Measured on the Edge 50 Ultra: set at 12 lux, the offset made full brightness at 46 lux, the
+    sensor then read 192, without the offset 46 again, every 17 seconds"""
+    steps = manager("lux=12 on slider=0.85 lux=51 lux=192 lux=46 lux=192 lux=46")
+    assert [s[0] for s in steps[2:]] == [0.85, 1.00, 0.55, 1.00, 0.55, 0.40]
+    assert steps[-1][2] == 0.0
+
+
+def test_each_time_the_display_is_on_it_may_come_back(manager):
+    once = "lux=500 pass=5 lux=49"
+    assert manager(f"{SET_LOW} {once}")[-1] == LOW
+    assert manager(f"{SET_LOW} {once} {once}")[-1] == AUTO
+    assert manager(f"{SET_LOW} {once} off pass=60 on {once}")[-1] == LOW
+
+
+SUN, SHADE = (1.10, 1.00, 0.0), (1.00, 1.00, 0.0)
+
+
+def test_sunlight_takes_the_panels_mode_for_it(manager):
+    assert manager("lux=1500 on lux=3000 lux=1200 lux=900", SUNLIGHT="1")[1:] == [SHADE, SUN, SUN, SHADE]
+    # A panel without one
+    assert manager("lux=3000 on")[-1] == SHADE
+
+
+def test_the_slider_alone_never_gets_there(manager):
+    assert manager("lux=49 on slider=1.0", SUNLIGHT="1")[-1][0] == 1.00
+    assert manager("lux=3000 slider=1.0", SUNLIGHT="1")[-1][0] == 1.00
+
+
+def test_the_slider_in_sunlight(manager):
+    assert manager("lux=3000 on slider=0.8 slider=1.0", SUNLIGHT="1")[2:] == [(0.80, 0.80, -0.20), SUN]
+
+
+def test_the_idle_dimming_in_sunlight(manager):
+    assert [s[0] for s in manager("lux=3000 on dim undim", SUNLIGHT="1")[1:]] == [1.10, 0.30, 1.10]
+
+
+def test_without_auto_brightness_the_sunlight_mode_ends(manager):
+    assert manager("lux=3000 on off", SUNLIGHT="1")[-1] == SHADE
+    assert manager("lux=3000 on dim off undim", SUNLIGHT="1")[-1] == SHADE

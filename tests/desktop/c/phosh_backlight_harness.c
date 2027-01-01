@@ -5,7 +5,9 @@
  *
  * Commands as arguments: set=LEVEL (Phosh wants this level), write (the hardware takes the oldest
  * write), reply (its answer arrives), fail (an error arrives), event (a change event is handled),
- * extern=LEVEL (someone else sets the hardware). Prints "HARDWARE WANTED" after the last.
+ * extern=LEVEL (someone else sets the hardware), normal=MIN-MAX (as the device's udev rule has it; the
+ * brightness is a curve then), slider=VALUE (a relative brightness), show (prints "HARDWARE RELATIVE
+ * RELATIVE_MAX" once all is written). Prints "HARDWARE WANTED" after the last.
  */
 #include <gio/gio.h>
 
@@ -79,6 +81,15 @@ do_reply (gboolean ok)
   while (g_main_context_iteration (NULL, FALSE));
 }
 
+static void
+flush (void)
+{
+  while (task) {
+    do_write ();
+    do_reply (TRUE);
+  }
+}
+
 int
 main (int argc, char **argv)
 {
@@ -87,7 +98,9 @@ main (int argc, char **argv)
 
   min = max / 100;
   phosh_backlight_set_name (self, "DSI-1");
-  phosh_backlight_set_range (self, min, max, PHOSH_BACKLIGHT_SCALE_NON_LINEAR);
+  phosh_backlight_set_range (self, min, max,
+                             g_getenv ("SCALE_UNKNOWN") ? PHOSH_BACKLIGHT_SCALE_UNKNOWN
+                                                        : PHOSH_BACKLIGHT_SCALE_NON_LINEAR);
   phosh_backlight_backend_update_level (self, hardware);
 
   for (int i = 1; i < argc; i++) {
@@ -101,14 +114,21 @@ main (int argc, char **argv)
       do_reply (argv[i][0] == 'r');
     else if (!strcmp (argv[i], "event"))
       phosh_backlight_backend_update_level (self, hardware);
-    else
+    else if (sscanf (argv[i], "normal=%d-%d", &min, &max) == 2)
+      phosh_backlight_set_normal_range (self, min, max);
+    else if (g_str_has_prefix (argv[i], "slider="))
+      phosh_backlight_set_relative (self, g_str_equal (argv[i] + 7, "max")
+                                          ? phosh_backlight_get_relative_max (self)
+                                          : g_ascii_strtod (argv[i] + 7, NULL));
+    else if (!strcmp (argv[i], "show")) {
+      flush ();
+      printf ("%d %.3f %.3f\n", hardware, phosh_backlight_get_relative (self),
+              phosh_backlight_get_relative_max (self));
+    } else
       g_error ("%s?", argv[i]);
   }
   /* Whatever is still queued goes out */
-  while (task) {
-    do_write ();
-    do_reply (TRUE);
-  }
+  flush ();
   printf ("%d %d\n", hardware, phosh_backlight_get_brightness (self));
   return 0;
 }

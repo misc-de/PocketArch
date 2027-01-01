@@ -831,6 +831,18 @@ def test_utags_reloaded_once_its_partitions_are_named():
         assert f"RUN+=\"/usr/bin/sh -c 'echo 1 > /proc/{proc}/reload'\"" in rule
 
 
+def test_the_levels_the_panel_is_normally_used_at():
+    """Phosh reads both names (pocketarch-phosh 0196); above 14056 is the panel's sunlight mode"""
+    (rule,) = [r for r in rules() if "backlight" in r]
+    assert 'SUBSYSTEM=="backlight"' in rule and 'KERNEL=="panel0-backlight"' in rule
+    # change events (each new level sends one) write the device's properties anew
+    assert 'ACTION!="remove"' in rule
+    given = dict(re.findall(r'ENV\{(\w+)\}="(\d+)"', rule))
+    assert given == {"POCKETARCH_BACKLIGHT_MIN": "647", "POCKETARCH_BACKLIGHT_MAX": "14056"}
+    (patch,) = (CTWO.parent / "pocketarch-phosh").glob("0196-*.patch")
+    assert all(f'"{name}"' in patch.read_text() for name in given)
+
+
 def test_networkmanager_leaves_the_factory_test_link():
     (net,) = [r for r in rules() if 'SUBSYSTEM=="net"' in r]
     assert 'KERNEL=="tcmd0"' in net and 'ENV{NM_UNMANAGED}="1"' in net

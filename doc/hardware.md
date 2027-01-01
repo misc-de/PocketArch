@@ -642,6 +642,12 @@ display and the panel's doze mode: [standby.md](standby.md#always-on-display).
 - The panel driver leaves the backlight dark when the display comes back from off.
   `pocketarch-backlight-wake` watches the connector's `dpms` and sets the LED again; it also runs the
   display hooks in `/usr/lib/plinius/display.d` with `on` or `off`.
+- On the Edge 50 Ultra (`panel0-backlight`, 0…16248) the levels from 14057 up are the panel's mode for
+  sunlight. A udev rule of `ctwo-device` tells Phosh the levels of normal use, 647 to 14056
+  (`POCKETARCH_BACKLIGHT_MIN` and `_MAX`, `pocketarch-phosh` 0196): the slider covers these, evenly
+  for the eye, and only auto brightness goes above, in sunlight (from 2000 lux on, until it falls
+  below 1000). Motorola's light sensor service takes the panel's own light off its readings only up
+  to 14056.
 - `plinius-kmod` is built against exactly one kernel release: its symbol CRCs come from the kernel
   image (`tools/kernel-crcs.py`), and the build checks the shared structures against the kernel's
   BTF (`tools/kernel-abi.py`).

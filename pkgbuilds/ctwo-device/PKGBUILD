@@ -2,7 +2,7 @@
 
 pkgname=ctwo-device
 pkgver=0.1
-pkgrel=42
+pkgrel=43
 pkgdesc="Device configuration for Motorola Edge 50 Ultra (ctwo): binder, vendor nodes, display, boot chain check"
 arch=(aarch64)
 license=(MIT)
@@ -131,7 +131,7 @@ sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
             '14c4f14004ef37752b501c904fbca7abce80dd4f590a798b4b3fcfc6adb46020'
             'f05fc1f9de95270b383497ec09f773bd8e2fbf580967415e4fe8e94c67a6acee'
             '081b0e6ec8850d42500304ffe4c1b1c446f60a7f66452cfb808a577bb17880f3'
-            'fe5d01a1301c581cb2c3274a4b41d3692cbec53fe6e25bcb48faf9500406e2bc'
+            '2e23ea2f51b38a8461a1d51d3982b7f0c8a754ad3ed4ea40c750eb2b1bc195b6'
             '0a2c9acbec5c2868d5ca87ceb520e672ea49d4768d944a93d9157308b6a8d6c9'
             '8086d4fed076062ca50e54d74769adbc28a55ea8eccc9aa3c14bf310a4277733'
             'bfeada660accbe09f90bcfd329367216ac25f148c57f9d0d63418654a34c4357'
