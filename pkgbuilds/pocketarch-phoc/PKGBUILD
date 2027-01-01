@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-phoc
 pkgver=0.59.0
-pkgrel=52
+pkgrel=53
 pkgdesc="Phosh compositor with embedded, patched wlroots 0.20.3 as upstream intends"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 url="https://gitlab.gnome.org/World/Phosh/phoc"
@@ -99,6 +99,7 @@ source=(
 	0069-output-A-glance-at-the-always-on-display-on-any-panel.patch
 	0070-backend-drm-A-dozing-panel-can-run-a-panel-timing-of.patch
 	0071-settings-The-refresh-rate-of-a-dozing-panel.patch
+	0072-layer-surface-A-popup-s-damage-on-an-output-beside-t.patch
 	plinius-privileged.conf
 )
 sha256sums=('SKIP'
@@ -170,6 +171,7 @@ sha256sums=('SKIP'
 	'8ee24f6e23c48a39432bd123036bdbeeba27155eb024814a8915d13b8597c0d7'
 	'dd5c350b72381ecfe39fddaae9553ace00d5e9b1e5eedb53eb5d94dd386a0e54'
 	'ba6d94727104a0fae4ae4d6b642a61cea17cb26e9baf0da9556ddb2e25e470d5'
+	'ab52aff4fdcf8b736e9a84febbe9ce725b40f91afbec4de36e93cd598e3c9158'
 	'096141bec7faf42c41d6ad53b8ef3adbcf5d06fcc8c70a6558fcd67dc0955c6d')
 
 prepare() {
@@ -377,6 +379,9 @@ prepare() {
 	# package) names a slow one for it: 1 Hz on the Edge 50 Neo
 	patch -d phoc/subprojects/wlroots-0.20.x -Np1 -i "$srcdir/0070-backend-drm-A-dozing-panel-can-run-a-panel-timing-of.patch"
 	patch -d phoc -Np1 -i "$srcdir/0071-settings-The-refresh-rate-of-a-dozing-panel.patch"
+	# A closed menu of the bar or a panel stayed on the screen of the desktop on a TV until the mouse
+	# pointer went over it: phoc drew the place anew at the same position of the first screen
+	patch -d phoc -Np1 -i "$srcdir/0072-layer-surface-A-popup-s-damage-on-an-output-beside-t.patch"
 }
 
 build() {

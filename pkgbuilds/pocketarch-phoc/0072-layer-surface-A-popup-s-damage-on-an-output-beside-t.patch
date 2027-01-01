@@ -1,0 +1,53 @@
+From 49a5df0fbd0860bc1b645243d68183a057538eb8 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 15:08:34 +0100
+Subject: [PATCH] layer-surface: A popup's damage on an output beside the first
+
+The box of a child root is in layout coordinates, as that of a view.
+For a layer surface it was the surface's geometry, which is relative to
+its output. On an output that does not start at 0,0 a popup of a layer
+surface that closed thus damaged the wrong place: the closed menu stayed
+on the screen until something else was drawn over it, such as the mouse
+pointer. When it opened, the popup was also told to be on the output at
+0,0 instead of its own.
+
+Add the output's position to the box.
+---
+ src/layer-surface.c | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+diff --git a/src/layer-surface.c b/src/layer-surface.c
+index 1398019c..f549f7e8 100644
+--- a/src/layer-surface.c
++++ b/src/layer-surface.c
+@@ -11,6 +11,7 @@
+ #include "phoc-config.h"
+ 
+ #include "anim/animatable.h"
++#include "desktop.h"
+ #include "layer-shell-private.h"
+ #include "layer-surface.h"
+ #include "layer-shell.h"
+@@ -65,10 +66,22 @@ static void
+ phoc_layer_surface_child_root_get_box (PhocChildRoot *root, struct wlr_box *box)
+ {
+   PhocLayerSurface *self = PHOC_LAYER_SURFACE (root);
++  PhocDesktop *desktop = phoc_server_get_desktop (phoc_server_get_default ());
++  struct wlr_output *wlr_output;
+ 
+   g_assert (PHOC_IS_LAYER_SURFACE (self));
+ 
+   *box = self->geo;
++
++  /* The geometry is relative to the output, the box is in layout coordinates */
++  wlr_output = self->layer_surface->output;
++  if (wlr_output) {
++    struct wlr_box output_box;
++
++    wlr_output_layout_get_box (desktop->layout, wlr_output, &output_box);
++    box->x += output_box.x;
++    box->y += output_box.y;
++  }
+ }
+ 
+ 
