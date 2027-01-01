@@ -1242,11 +1242,37 @@ def ev(ai, day, h, title, allday=False):
     return ai.Event(datetime.datetime(day.year, day.month, day.day, h).astimezone(), allday, title)
 
 
+class SameKind(type):
+    """A date made before the clock was set is one of these too."""
+    def __instancecheck__(cls, x):
+        return isinstance(x, cls.__base__)
+
+
 @pytest.fixture
-def jan4(ai, calendar, monkeypatch):
+def december(monkeypatch):
+    """The 7th of December 2026, for the test and the assistant: from the 1st to the 4th of January that
+    day is in the same year, and "morgen" or "heute" a little later."""
+    real = datetime.datetime
+
+    class Date(datetime.date, metaclass=SameKind):
+        @classmethod
+        def today(cls):
+            return cls(2026, 12, 7)
+
+    class DateTime(real, metaclass=SameKind):
+        @classmethod
+        def now(cls, tz=None):
+            now = cls(2026, 12, 7, 12)
+            return now.astimezone(tz) if tz else now
+
+    monkeypatch.setattr(datetime, "date", Date)
+    monkeypatch.setattr(datetime, "datetime", DateTime)
+
+
+@pytest.fixture
+def jan4(ai, calendar, december, monkeypatch):
     """The 4th of January ahead and the events on it, added ones too."""
-    today = datetime.date.today()
-    day = datetime.date(today.year + 1, 1, 4)
+    day = datetime.date(2027, 1, 4)
     shown = []
 
     def created(ev_, flags, cancel):
@@ -1267,7 +1293,7 @@ def test_asked_whether_there_is_an_event_none(ai, jan4, monkeypatch, text):
     answer(ai, monkeypatch, "add | am 4. Januar | -")
     rnd = Rnd()
     said = ai.do_calendar(text, False, "de", rnd)
-    assert said == "Nein, am Montag, 4. Januar hast du nichts vor." if jan4[0].weekday() == 0 else said.startswith("Nein, am ")
+    assert said == "Nein, am Montag, 4. Januar hast du nichts vor."
     assert rnd.raw2 == "list" and rnd.listen == ai.FOLLOW_LISTEN and ai.context().day == (jan4[0], 1)
 
 
@@ -1325,7 +1351,7 @@ def test_another_day_after_an_event_was_added_is_asked_anew(ai, jan4, monkeypatc
                  "Was ist am Montag, 2. Januar?"):
         assert follow(ai, text)[0] is None, text  # a new request, of the calendar
     jan2 = day - datetime.timedelta(2)
-    when = ai.say_day(jan2, "de", datetime.date.today())  # "am Samstag, 2. Januar", on 31 December "übermorgen"
+    when = ai.say_day(jan2, "de", datetime.date.today())  # "am Samstag, 2. Januar"
     said = follow(ai, "Und am 2. Januar?")[0]  # "und" and a day: that day's events at once
     assert said == f"{ai.upper_first(when)} hast du nichts vor."  # not "2. januar"
     answer(ai, monkeypatch, "list | am zweiten Januar | -")
