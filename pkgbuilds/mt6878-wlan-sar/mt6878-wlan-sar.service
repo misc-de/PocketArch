@@ -7,6 +7,8 @@ After=lxc-android-config.service
 ExecStart=/usr/bin/mt6878-wlan-sar
 Restart=on-failure
 RestartSec=5
+# The journal keeps notice and above, plain output would be info
+SyslogLevel=notice
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes

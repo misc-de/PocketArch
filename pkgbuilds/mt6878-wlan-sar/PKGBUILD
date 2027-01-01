@@ -2,7 +2,7 @@
 
 pkgname=mt6878-wlan-sar
 pkgver=0.1
-pkgrel=2
+pkgrel=3
 pkgdesc="SAR back-off: lowers the Wi-Fi's transmit power while a body is near (MediaTek's Wi-Fi driver)"
 arch=(aarch64 x86_64)
 license=(MIT)
@@ -13,7 +13,7 @@ source=(mt6878-wlan-sar.c
 	mt6878-wlan-sar.conf
 	LICENSE)
 sha256sums=('5c8046bb094a93c6e6c7e2aeaca5d51ef3039f8981a28d1ba8f6cafe00e37966'
-	'ebbb50c25c52af7c0426b2cf2e1388384b3651c74dbd8d89a7c7d010832cc39a'
+	'ac5773e7ed39c65816d588b0fc68d2795c104cf8e8029087b32c5e788b25eb52'
 	'6d45d60d1b95b397cfe1bcfef76723f78553f896ef13bd1dffa84f4d59cd1da3'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
 
