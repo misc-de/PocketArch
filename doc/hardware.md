@@ -140,6 +140,9 @@ Settings > System > Hardware shows the chips and their firmware versions, collec
   IMS, are in a routing table of their own, which only Android's services use
   (`ctwo-modem-routes` in `ctwo-device`). They need the default route in it to register with IMS;
   for the phone's own programs it leads nowhere.
+- On the Edge 50 Ultra `ctwo-modem-watch` (`ctwo-device`) watches the first half hour after a start:
+  a modem that searches for three minutes without finding a network is switched off and on once, as
+  airplane mode does, unless a call is up.
 
 ### MMS
 

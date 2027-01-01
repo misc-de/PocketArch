@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+"""ctwo-modem-watch: the radio switched off and on once when the modem finds no network after a start.
+
+After one start of the phone (2026-12-31) the Edge 50 Ultra's modem stayed at "searching" for more
+than eight hours, with a network in reach: switched off and on through oFono, as airplane mode does,
+it was registered within seconds. Without a Wi-Fi for calls the phone could not be reached all that
+time. What holds the modem up is not known. In six other starts it was registered about a second
+after it began to search, and later gaps took up to 37 seconds (the journal of oFono), so three
+minutes of searching without a break are no slow start.
+
+This service watches the start only: it ends once every SIM card is registered, or after half an
+hour, and switches once per SIM card. It leaves a modem alone that is switched off (airplane mode),
+has no SIM card or waits for its PIN, that the network turned away ("denied"), and during a call.
+Where there is no network at all, it costs one switch per start.
+
+Times count only while the phone is awake: time.monotonic() stands still in standby, and so does
+this service. The switch itself holds standby off, or the radio could stay off for as long as the
+phone sleeps.
+"""
+import json
+import signal
+import subprocess
+import sys
+import time
+
+POLL = 15
+# Searching without a break for this long: stuck
+STUCK = 180
+# The watch ends after this, whatever it saw
+WATCH = 1800
+# As measured: off for eight seconds
+OFF = 8
+ON_TRIES = 5
+SEARCHING = ("searching", "unregistered", "unknown")
+REGISTERED = ("registered", "roaming")
+
+
+def log(msg):
+    print(f"ctwo-modem-watch: {msg}", file=sys.stderr, flush=True)
+
+
+def busctl(*args):
+    """The answer of a call as plain values, None when there is none."""
+    try:
+        p = subprocess.run(["busctl", "--system", "--json=short", *args], capture_output=True,
+                           text=True, timeout=40, check=False)
+        return plain(json.loads(p.stdout)["data"]) if p.returncode == 0 and p.stdout.strip() else None
+    except (subprocess.TimeoutExpired, ValueError, KeyError, TypeError):
+        return None
+
+
+def plain(value):
+    """busctl's JSON without its {"type": …, "data": …} around each variant."""
+    if isinstance(value, dict):
+        if set(value) == {"type", "data"}:
+            return plain(value["data"])
+        return {k: plain(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [plain(v) for v in value]
+    return value
+
+
+def ofono(path, interface, method, *args):
+    return busctl("call", "org.ofono", path, f"org.ofono.{interface}", method, *args)
+
+
+def properties(path, interface):
+    answer = ofono(path, interface, "GetProperties")
+    return answer[0] if answer else {}
+
+
+def modems():
+    """{path: properties} of oFono's modems, empty while it does not answer."""
+    answer = ofono("/", "Manager", "GetModems")
+    return dict(answer[0]) if answer else {}
+
+
+def in_call(path):
+    """Whether a call is up; also when that cannot be told."""
+    answer = ofono(path, "VoiceCallManager", "GetCalls")
+    return answer is None or bool(answer[0])
+
+
+def status(path, modem):
+    """The registration of a modem that should have one, None for every other."""
+    if not modem.get("Online") or modem.get("Emergency"):
+        return None
+    sim = properties(path, "SimManager")
+    if not sim.get("Present") or sim.get("PinRequired") != "none":
+        return None
+    return properties(path, "NetworkRegistration").get("Status")
+
+
+def mobile_network_wanted():
+    """NetworkManager's switch for mobile networks, which airplane mode turns off."""
+    answer = busctl("get-property", "org.freedesktop.NetworkManager",
+                    "/org/freedesktop/NetworkManager", "org.freedesktop.NetworkManager",
+                    "WwanEnabled")
+    return answer is not False
+
+
+def online(path, on):
+    """Sets the radio and says whether it is so now."""
+    ofono(path, "Modem", "SetProperty", "sv", "Online", "b", "true" if on else "false")
+    return properties(path, "Modem").get("Online") is on
+
+
+def switch(path, sleep=time.sleep):
+    """The radio off and on again. Runs under systemd-inhibit (see reset())."""
+    if in_call(path):
+        log(f"{path}: a call is up, left alone")
+        return False
+    try:
+        if online(path, False):
+            sleep(OFF)
+        else:
+            log(f"{path}: the radio did not switch off")
+    finally:
+        # Also when this service is stopped in between: never leave the radio off
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        back = False
+        for _ in range(ON_TRIES):
+            if not mobile_network_wanted():
+                log(f"{path}: airplane mode was switched on meanwhile, the radio stays off")
+                break
+            back = online(path, True)
+            if back:
+                break
+            sleep(2)
+        else:
+            log(f"{path}: the radio did not switch on again")
+    return back
+
+
+def reset(path):
+    """switch() in a process of its own, with standby held off by logind until it is through."""
+    # Stopped meanwhile: wait for it, subprocess.run() would kill it with the radio off
+    stopped = []
+    before = signal.signal(signal.SIGTERM, lambda *_: stopped.append(True))
+    p = subprocess.run(["systemd-inhibit", "--what=sleep", "--who=ctwo-modem-watch",
+                        "--why=Switching the mobile network off and on", sys.executable, "-I",
+                        __file__, "switch", path], check=False)
+    signal.signal(signal.SIGTERM, before)
+    if stopped:
+        sys.exit(1)
+    return p.returncode == 0
+
+
+class Watch:
+    """What was seen of each modem, and the one switch each gets."""
+
+    def __init__(self, now):
+        self.start = now
+        self.since = {}
+        self.switched = set()
+
+    def step(self, now):
+        """Looks once; True when there is nothing left to watch."""
+        if now - self.start >= WATCH:
+            if self.since:
+                log("no network in the first half hour, the watch ends")
+            return True
+        seen = {path: status(path, modem) for path, modem in modems().items()}
+        waiting = {path for path, state in seen.items() if state is not None}
+        for path in list(self.since):
+            if seen.get(path) not in SEARCHING:
+                del self.since[path]
+        for path in sorted(waiting):
+            if seen[path] not in SEARCHING:
+                continue
+            since = self.since.setdefault(path, now)
+            if path in self.switched or now - since < STUCK or in_call(path):
+                continue
+            log(f"{path}: no network for {int(now - since)} s, switching the radio off and on")
+            self.switched.add(path)
+            if not reset(path):
+                log(f"{path}: the switch failed")
+            del self.since[path]
+        registered = {path for path in waiting if seen[path] in REGISTERED}
+        for path in sorted(registered & self.switched):
+            log(f"{path}: registered after the switch")
+        return bool(waiting) and registered == waiting
+
+
+def main(argv):
+    # sys.exit() in place of the default, so that switch() gets to its end
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
+    if argv[:1] == ["switch"] and len(argv) == 2:
+        return 0 if switch(argv[1]) else 1
+    if argv:
+        print("usage: ctwo-modem-watch [switch MODEM]", file=sys.stderr)
+        return 2
+    watch = Watch(time.monotonic())
+    while not watch.step(time.monotonic()):
+        time.sleep(POLL)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
