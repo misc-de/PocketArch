@@ -8,6 +8,7 @@
 
 import re
 import subprocess
+from xml.etree import ElementTree
 
 import pytest
 
@@ -277,8 +278,8 @@ SPEAKER = ["raop:box", "Kitchen", "AirPlay · speaker", "audio-speakers-symbolic
 ALL = "{'Actions': <{'cast:tv': ['mirror', 'youtube', 'video', 'desktop'], 'raop:box': []}>}"
 BUTTONS = [
     ("phone-symbolic", "Connect", "Mirror the phone's screen on this TV"),
-    ("media-playback-start-symbolic", "ChooseLink", "Play a YouTube link on this TV"),
-    ("folder-videos-symbolic", "ChooseFile", "Play a video from the phone on this TV"),
+    ("cast-link-symbolic", "ChooseLink", "Play a YouTube link on this TV"),
+    ("media-playback-start-symbolic", "ChooseFile", "Play a video from the phone on this TV"),
     ("computer-symbolic", "ConnectDesktop", "Show the desktop on this TV"),
 ]
 
@@ -469,3 +470,12 @@ def test_the_shell_folds_the_overview_for_the_plugin():
         in added("src/shell.c")
     assert "if (priv->home == NULL)\n    return;" in added("src/shell.c")
     assert "   phosh_shell_fold_home;" in added("src/phosh-exported-symbols.txt.in")
+
+
+def test_the_link_icon_comes_with_the_plugin(tmp_path):
+    """Adwaita's insert-link has an arrow below the chain, so the plugin brings a plain chain."""
+    folder = "plugins/cast-quick-setting"
+    resources = patched(f"{folder}/phosh-plugin-cast-quick-setting.gresources.xml", tmp_path)
+    assert "icons/cast-link-symbolic.svg" in resources
+    svg = ElementTree.fromstring(patched(f"{folder}/icons/cast-link-symbolic.svg", tmp_path))
+    assert (svg.get("width"), svg.get("height")) == ("16", "16")

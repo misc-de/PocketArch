@@ -1,16 +1,27 @@
 # pocketarch-phosh 0169: at the bottom of the unfolded panel the gear (right) opens GNOME Settings,
 # three dots (left) open phosh-mobile-settings. 0170: the clock row's shift below the camera hole
 # is padding of the black card instead of a transparent margin, so no strip of the half
-# transparent background stays open above the card.
+# transparent background stays open above the card. 0198: these two and the lock and power buttons
+# are as far from the top or bottom edge as from the side, only the clock starts below the camera
+# hole; c/phosh_settings_buttons_harness.c lays them out with the prepared source on GTK 3 (gtk3's
+# broadwayd, no screen).
 
 import re
+import subprocess
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
-from conftest import PKG
+import pytest
 
+from broadway_helper import display  # noqa: F401 (a fixture)
+from conftest import PKG, compile_c
+from prepare_helper import Unavailable, run_prepare
+
+C = Path(__file__).parent / "c"
 PHOSH = PKG / "pocketarch-phosh"
 BUTTONS = next(PHOSH.glob("0169-top-panel-*.patch"))
 CARD = next(PHOSH.glob("0170-top-panel-*.patch"))
+CORNERS = next(PHOSH.glob("0198-top-panel-*.patch"))
 
 
 def part(patch, path):
@@ -221,3 +232,96 @@ def test_the_pkgbuild_applies_both_after_the_power_menu_with_checksums():
     for patch in (BUTTONS, CARD):
         assert f"\t{patch.name}\n" in pkgbuild
     assert "the top bar's settings button stay with phosh-mobile-settings" not in pkgbuild
+
+
+@pytest.fixture(scope="module")
+def src(tmp_path_factory):
+    work = tmp_path_factory.mktemp("phosh-settings-buttons")
+    try:
+        r = run_prepare("pocketarch-phosh", work)
+    except Unavailable as e:
+        pytest.skip(str(e))
+    assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]
+    return work / "src" / "phosh" / "src"
+
+
+@pytest.fixture(scope="module")
+def layout(src, display, tmp_path_factory):  # noqa: F811
+    """Lays both rows out: {button: (to the side, to the top or bottom, height)}, the clock's top
+    and height, the clock row's height"""
+    d = tmp_path_factory.mktemp("settings-buttons")
+    code = (src / "top-panel.c").read_text()
+    define = re.search(r"^#define CLOCK_BOX_PADDING .*$", code, re.M).group(0)
+    body = re.search(r"^static void\nset_margin \(.*?^}$", code, re.M | re.S).group(0)
+    (d / "set_margin.c").write_text(f"{define}\n{body}\n")
+
+    css = (src / "stylesheet" / "common.css").read_text()
+    (d / "row.css").write_text("@define-color phosh_bg_color #000;\n" + "\n".join(
+        re.search(rf"^{re.escape(name)} {{.*?^}}$", css, re.M | re.S).group(0)
+        for name in (".phosh-clock-box", ".phosh-topbar-button")))
+
+    root = ET.parse(src / "ui" / "top-panel.ui").getroot()
+    row = next(o for o in root.iter("object")
+               if any(c.get("id") == "launch_settings_revealer" for c in o.findall("child/object")))
+    row.set("id", "row")
+    arrow = next(o for o in row.iter("object") if o.get("class") == "PhoshArrow")
+    arrow.set("class", "GtkDrawingArea")
+    clock = next(o for o in root.iter("object") if o.get("id") == "box_clock")
+    for button in clock.iter("object"):
+        # bound to the panel, which is not here: both show outside the lock screen
+        for p in list(button.findall("property")):
+            if p.get("bind-source") or p.get("name") == "popover":
+                button.remove(p)
+    # as high as the clock and the date are on the phone
+    labels = next(o for o in clock.iter("object") if o.get("id") == "box_clock_labels")
+    ET.SubElement(labels, "property", {"name": "height-request"}).text = "40"
+    group = next(o for o in root.findall("object") if o.get("class") == "GtkSizeGroup"
+                 and any(w.get("name") == "btn_settings" for w in o.iter("widget")))
+    ui = ET.Element("interface")
+    ui.extend([clock, row, group])
+    ET.ElementTree(ui).write(d / "row.ui")
+
+    harness = compile_c(d / "harness", [C / "phosh_settings_buttons_harness.c"],
+                        flags=[f'-DSET_MARGIN_SOURCE="{d / "set_margin.c"}"'], pkgs=["gtk+-3.0"])
+
+    def layout(corner_shift, clock_box_shift, clock_pos):
+        r = subprocess.run([str(harness), str(d / "row.ui"), str(d / "row.css"),
+                            str(corner_shift), str(clock_box_shift), clock_pos], env=display,
+                           capture_output=True, text=True, timeout=30)
+        assert r.returncode == 0, r.stdout + r.stderr
+        return {name: tuple(map(int, rest)) for name, *rest in
+                (line.split() for line in r.stdout.splitlines())}
+    return layout
+
+
+CORNER = (16, 16, 40)
+
+
+@pytest.mark.parametrize("corner_shift", [0, 16, 28])
+@pytest.mark.parametrize("clock_pos", ["left", "right"])
+def test_all_four_are_as_far_from_the_top_or_bottom_as_from_the_side(layout, corner_shift, clock_pos):
+    # the camera hole is in the middle (the top bar's clock moved aside): only the clock goes below
+    # it; round corners don't move the buttons
+    assert layout(corner_shift, 45, clock_pos) == {
+        "lock": CORNER, "power": CORNER, "gear": CORNER, "dots": CORNER,
+        "clock": (16 + 45, 40), "row": (16 + 45 + 40 + 16,)}
+
+
+def test_a_camera_hole_at_the_side_keeps_the_upper_two_below_it(layout):
+    below = (16, 16 + 45, 40)
+    assert layout(16, 45, "center") == {
+        "lock": below, "power": below, "gear": CORNER, "dots": CORNER,
+        "clock": (16 + 45, 40), "row": (16 + 45 + 40 + 16,)}
+
+
+def test_without_a_camera_hole_the_clock_row_is_as_before(layout):
+    assert layout(0, 0, "center") == {
+        "lock": CORNER, "power": CORNER, "gear": CORNER, "dots": CORNER,
+        "clock": (16, 40), "row": (16 + 40 + 16,)}
+
+
+def test_0198_is_applied_after_the_slide_hint():
+    pkgbuild = (PHOSH / "PKGBUILD").read_text()
+    applied = re.findall(r'patch -d phosh -Np1 -i "\$srcdir/(\d{4})-', pkgbuild)
+    assert applied.index("0169") < applied.index("0170") < applied.index("0198")
+    assert f"\t{CORNERS.name}\n" in pkgbuild

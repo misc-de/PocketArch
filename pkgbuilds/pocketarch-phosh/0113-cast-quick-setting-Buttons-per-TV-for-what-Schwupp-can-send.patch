@@ -26,10 +26,13 @@ starts Schwupp on demand, and until it reported its search the list
 looked idle for several seconds.
 ---
  plugins/cast-quick-setting/cast-quick-setting.c | 190 ++++++++++++++++++++--
+ .../icons/cast-link-symbolic.svg                |   3 +
+ ...osh-plugin-cast-quick-setting.gresources.xml |   1 +
  src/phosh-exported-symbols.txt.in               |   3 +
  src/shell.c                                     |  21 +++
  src/shell.h                                     |   1 +
- 4 files changed, 202 insertions(+), 13 deletions(-)
+ 6 files changed, 206 insertions(+), 13 deletions(-)
+ create mode 100644 plugins/cast-quick-setting/icons/cast-link-symbolic.svg
 
 diff --git a/plugins/cast-quick-setting/cast-quick-setting.c b/plugins/cast-quick-setting/cast-quick-setting.c
 index c771639d..69bf52b6 100644
@@ -68,9 +71,9 @@ index c771639d..69bf52b6 100644
 +  const char *source;
 +} cast_actions[] = {
 +  { "mirror", "phone-symbolic", "Connect", N_("Mirror the phone's screen on this TV"), "screen" },
-+  { "youtube", "media-playback-start-symbolic", "ChooseLink", N_("Play a YouTube link on this TV"),
++  { "youtube", "cast-link-symbolic", "ChooseLink", N_("Play a YouTube link on this TV"),
 +    "link" },
-+  { "video", "folder-videos-symbolic", "ChooseFile", N_("Play a video from the phone on this TV"),
++  { "video", "media-playback-start-symbolic", "ChooseFile", N_("Play a video from the phone on this TV"),
 +    "video" },
 +  { "desktop", "computer-symbolic", "ConnectDesktop", N_("Show the desktop on this TV"),
 +    "desktop" },
@@ -311,6 +314,27 @@ index c771639d..69bf52b6 100644
      gtk_spinner_start (self->spinner);
    else
      gtk_spinner_stop (self->spinner);
+diff --git a/plugins/cast-quick-setting/icons/cast-link-symbolic.svg b/plugins/cast-quick-setting/icons/cast-link-symbolic.svg
+new file mode 100644
+index 00000000..11111111
+--- /dev/null
++++ b/plugins/cast-quick-setting/icons/cast-link-symbolic.svg
+@@ -0,0 +1,3 @@
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
++  <path fill="#222" transform="rotate(-45 8 8)" d="M4 4.5a3.5 3.5 0 0 0 0 7h2.5v-2H4a1.5 1.5 0 0 1 0-3h2.5v-2zM9.5 4.5v2H12a1.5 1.5 0 0 1 0 3H9.5v2H12a3.5 3.5 0 0 0 0-7zM6 7a1 1 0 0 0 0 2h4a1 1 0 0 0 0-2z"/>
++</svg>
+diff --git a/plugins/cast-quick-setting/phosh-plugin-cast-quick-setting.gresources.xml b/plugins/cast-quick-setting/phosh-plugin-cast-quick-setting.gresources.xml
+index 0e723ac9..22222222 100644
+--- a/plugins/cast-quick-setting/phosh-plugin-cast-quick-setting.gresources.xml
++++ b/plugins/cast-quick-setting/phosh-plugin-cast-quick-setting.gresources.xml
+@@ -2,6 +2,7 @@
+ <gresources>
+   <gresource prefix="/mobi/phosh/plugins/cast-quick-setting/">
+     <file preprocess="xml-stripblanks">qs.ui</file>
++    <file compressed="true">icons/cast-link-symbolic.svg</file>
+     <file compressed="true">icons/cast-symbolic.svg</file>
+   </gresource>
+ </gresources>
 diff --git a/src/phosh-exported-symbols.txt.in b/src/phosh-exported-symbols.txt.in
 index d6576eba..ee429240 100644
 --- a/src/phosh-exported-symbols.txt.in
