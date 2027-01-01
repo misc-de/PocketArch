@@ -8,6 +8,7 @@ a generation is in `halium/`.
 devices/ansuz/        Volla Phone Plinius       Halium 14
 devices/ctwo/         Motorola Edge 50 Ultra    Halium 16
 devices/vienna/       Motorola Edge 50 Neo      Halium 16
+devices/radon/        FuriLabs FLX1s            Halium 16 (planned)
 halium/14.conf        what Halium 14 means: Android version, binder API level
 halium/16.conf
 pkgbuilds/            every package, shared and device packages side by side
