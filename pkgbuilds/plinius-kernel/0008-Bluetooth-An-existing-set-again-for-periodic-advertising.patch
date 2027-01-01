@@ -1,31 +1,62 @@
 From ea6f640b969dc4326e238c0a78e7f95d5b3105aa Mon Sep 17 00:00:00 2001
 From: misc-de <misc-de@users.noreply.github.com>
-Date: Wed, 30 Dec 2026 23:05:00 +0100
-Subject: [PATCH] Bluetooth: hci_sync: Set up an existing instance again for
- periodic advertising
+Date: Thu, 31 Dec 2026 17:20:00 +0100
+Subject: [PATCH] Bluetooth: Broadcast in an advertising set a program made
 
 A program may create the advertising instance of a broadcast itself, to
 announce its name and Broadcast ID (hci_adv_bcast_annoucement() leaves such
-data alone). hci_start_per_adv_sync() then only marks the instance as
-periodic and goes on to LE Set Periodic Advertising Parameters. The set is
-in the controller as the management interface made it, though: connectable
-whenever the global connectable setting is on, which it is on a phone that
-can be paired. The controller refuses periodic advertising on a connectable
-set (Invalid HCI Command Parameters), and the broadcast never starts.
+data alone). Three things keep that from working:
 
-An instance that was not periodic before is now set up again, as an added
-one is: hci_setup_ext_adv_instance_sync() disables it and sets it up
+hci_start_per_adv_sync() only marks the instance as periodic and goes on to
+LE Set Periodic Advertising Parameters. The set is in the controller as the
+management interface made it, though: connectable whenever the global
+connectable setting is on, which it is on a phone that can be paired. The
+controller refuses periodic advertising on a connectable set (Invalid HCI
+Command Parameters), and the broadcast never starts. An instance that was
+not periodic before is now set up again, as an added one is:
+hci_setup_ext_adv_instance_sync() disables it and sets it up
 non-connectable, its data stays. If the broadcast fails to start, the
 instance is not periodic, so that the next attempt sets it up again.
+
+BlueZ adds every instance again when the discoverable setting changes. The
+controller refuses new parameters for a set while its periodic advertising
+is enabled (Command Disallowed), also with the set itself disabled, as
+hci_setup_ext_adv_instance_sync() leaves it then: the announcement was gone
+until the broadcast started anew, while the broadcast seemed to run. Add
+Extended Advertising Parameters now leaves the set of a running broadcast as
+it is, and Add Extended Advertising Data, which follows, changes its data.
+
+A set with periodic advertising had the device's identity address. Whoever
+is near could tell whose broadcast it is, and BlueZ takes the Broadcast Name
+for the name of a paired device with that address. The set now has a
+non-resolvable private address, as other non-connectable ones do, new for
+each broadcast.
 ---
- net/bluetooth/hci_sync.c | 21 ++++++++++++++++-----
- 1 file changed, 16 insertions(+), 5 deletions(-)
+ net/bluetooth/hci_sync.c | 29 +++++++++++++++++++++--------
+ net/bluetooth/mgmt.c     | 15 +++++++++++++++
+ 2 files changed, 36 insertions(+), 8 deletions(-)
 
 diff --git a/net/bluetooth/hci_sync.c b/net/bluetooth/hci_sync.c
-index bf1313d..6d9f47b 100644
+index bf1313d..0234496 100644
 --- a/net/bluetooth/hci_sync.c
 +++ b/net/bluetooth/hci_sync.c
-@@ -1885,7 +1885,7 @@ int hci_start_per_adv_sync(struct hci_dev *hdev, u8 instance, u8 data_len,
+@@ -1451,10 +1451,12 @@ int hci_setup_ext_adv_instance_sync(struct hci_dev *hdev, u8 instance)
+ 	}
+ 
+ 	/* Set require_privacy to true only when non-connectable
+-	 * advertising is used and it is not periodic.
+-	 * In that case it is fine to use a non-resolvable private address.
++	 * advertising is used. In that case it is fine to use a
++	 * non-resolvable private address, also for a broadcast: receivers
++	 * find it by its Broadcast ID, and take its name for the name of the
++	 * device with that address.
+ 	 */
+-	require_privacy = !connectable && !(adv && adv->periodic);
++	require_privacy = !connectable;
+ 
+ 	err = hci_get_random_address(hdev, require_privacy,
+ 				     adv_use_rpa(hdev, flags), adv,
+@@ -1885,7 +1887,7 @@ int hci_start_per_adv_sync(struct hci_dev *hdev, u8 instance, u8 data_len,
  	struct adv_info *adv = NULL;
  	u8 bcast_instance = 0;
  	int err;
@@ -34,7 +65,7 @@ index bf1313d..6d9f47b 100644
  
  	hci_disable_per_advertising_sync(hdev, instance);
  
-@@ -1894,7 +1894,11 @@ int hci_start_per_adv_sync(struct hci_dev *hdev, u8 instance, u8 data_len,
+@@ -1894,7 +1896,11 @@ int hci_start_per_adv_sync(struct hci_dev *hdev, u8 instance, u8 data_len,
  
  		adv = hci_find_adv_instance(hdev, instance);
  		if (adv) {
@@ -47,7 +78,7 @@ index bf1313d..6d9f47b 100644
  			adv->periodic = true;
  			adv->per_adv_data_len = data_len;
  			if (data)
-@@ -1918,10 +1922,10 @@ int hci_start_per_adv_sync(struct hci_dev *hdev, u8 instance, u8 data_len,
+@@ -1918,10 +1924,10 @@ int hci_start_per_adv_sync(struct hci_dev *hdev, u8 instance, u8 data_len,
  		hci_dev_unlock(hdev);
  	}
  
@@ -61,7 +92,7 @@ index bf1313d..6d9f47b 100644
  		err = hci_start_ext_adv_sync(hdev, instance);
  		if (err < 0)
  			goto fail;
-@@ -1951,6 +1955,13 @@ fail:
+@@ -1951,6 +1957,13 @@ fail:
  		hci_dev_lock(hdev);
  		hci_remove_adv_instance(hdev, instance);
  		hci_dev_unlock(hdev);
@@ -75,6 +106,32 @@ index bf1313d..6d9f47b 100644
  	}
  
  	return err;
+diff --git a/net/bluetooth/mgmt.c b/net/bluetooth/mgmt.c
+index b7dc8f7..e37fbf6 100644
+--- a/net/bluetooth/mgmt.c
++++ b/net/bluetooth/mgmt.c
+@@ -9143,6 +9143,21 @@ static int add_ext_adv_params_sync(struct hci_dev *hdev, void *data)
+ {
+ 	struct mgmt_pending_cmd *cmd = data;
+ 	struct mgmt_cp_add_ext_adv_params *cp = cmd->param;
++	struct adv_info *adv;
++	bool broadcasts;
++
++	/* A controller refuses new parameters for a set while its periodic
++	 * advertising is enabled (Command Disallowed), even with the set itself
++	 * disabled, and the set would stay disabled. Leave it as it is: its
++	 * data, which comes next, can change while it is sent.
++	 */
++	hci_dev_lock(hdev);
++	adv = hci_find_adv_instance(hdev, cp->instance);
++	broadcasts = adv && adv->periodic &&
++		     hci_dev_test_flag(hdev, HCI_LE_PER_ADV);
++	hci_dev_unlock(hdev);
++	if (broadcasts)
++		return 0;
+ 
+ 	return hci_setup_ext_adv_instance_sync(hdev, cp->instance);
+ }
 -- 
 2.56.1
 

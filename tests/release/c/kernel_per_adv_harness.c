@@ -1,16 +1,18 @@
 // Runs the Bluetooth core's own start of a broadcast's periodic advertising
 // (test_release_kernel_per_adv.py): hci_start_per_adv_sync() and what it calls, cut out of the
 // patched source into extracted.h, in front of a controller that keeps the Core spec's rules for
-// one advertising set: no new parameters while it is enabled (Command Disallowed), periodic
-// advertising only on a non-connectable and non-scannable one (Invalid HCI Command Parameters).
+// one advertising set: no new parameters while it is enabled or its periodic advertising is (Command
+// Disallowed; the MT6878's refuses them with the set itself disabled too), periodic advertising only
+// on a non-connectable and non-scannable one (Invalid HCI Command Parameters).
 //
-//   harness SET CONNECTABLE DATA [FAIL [again]]
+//   harness SET CONNECTABLE DATA [FAIL [again|refresh]]
 //     SET          none, program (made over the management interface, as BlueZ does for a
 //                  program) or periodic (a broadcast ran in it before)
 //     CONNECTABLE  1: the global connectable setting is on
 //     DATA         id (the program's data has a Broadcast ID), other (it has none) or -
 //     FAIL         the opcode the controller refuses, 0 for none; "again": a second start without
-//                  the refusal
+//                  the refusal; "refresh": then the program's set is added again with a name as its
+//                  data, as BlueZ does when the discoverable setting changes
 //   → a line for each start: the result, then the commands; at the end the set in the kernel and
 //     in the controller, and its data
 #include <errno.h>
@@ -55,6 +57,9 @@ struct hci_dev { bool connectable, per_adv; u32 le_adv_min_interval, le_adv_max_
 
 #include "types.h"
 
+struct mgmt_pending_cmd { void *param; };
+struct mgmt_cp_add_ext_adv_params { u8 instance; };
+
 struct adv_info {
 	bool enabled, periodic, adv_data_changed;
 	u8 mesh, instance;
@@ -68,7 +73,7 @@ struct adv_info {
 
 static struct adv_info the_set;
 static bool in_kernel, locked;
-static struct { bool there, enabled, periodic; u16 properties; } controller;
+static struct { bool there, enabled, periodic, random; u16 properties; } controller;
 static unsigned int refused;
 
 static void hci_dev_lock(struct hci_dev *hdev) { if (locked) abort(); locked = true; }
@@ -124,8 +129,8 @@ static void get_random_bytes(void *p, size_t n) { memset(p, 0xab, n); }
 static int hci_get_random_address(struct hci_dev *hdev, bool privacy, bool rpa, struct adv_info *adv,
 				  u8 *type, bdaddr_t *addr)
 {
-	*type = 0;
-	memset(addr, 0, sizeof(*addr));
+	*type = privacy ? ADDR_LE_DEV_RANDOM : 0;
+	memset(addr, privacy ? 0x2a : 0, sizeof(*addr));
 	return 0;
 }
 
@@ -182,7 +187,12 @@ static int __hci_cmd_sync_status(struct hci_dev *hdev, u16 opcode, u32 len, cons
 	return 0;
 }
 
-static int hci_set_adv_set_random_addr_sync(struct hci_dev *hdev, u8 instance, bdaddr_t *addr) { return 0; }
+static int hci_set_adv_set_random_addr_sync(struct hci_dev *hdev, u8 instance, bdaddr_t *addr)
+{
+	printf(" 2035");
+	controller.random = true;
+	return 0;
+}
 static int hci_set_ext_scan_rsp_data_sync(struct hci_dev *hdev, u8 instance) { return 0; }
 
 static int hci_set_ext_adv_params_sync(struct hci_dev *hdev, u8 instance,
@@ -194,9 +204,10 @@ static int hci_set_ext_adv_params_sync(struct hci_dev *hdev, u8 instance,
 	printf(" %04x", HCI_OP_LE_SET_EXT_ADV_PARAMS);
 	if (refused == HCI_OP_LE_SET_EXT_ADV_PARAMS)
 		return -EIO;
-	if (controller.enabled)
+	if (controller.enabled || controller.periodic)
 		return -EBUSY;
 	controller.there = true;
+	controller.random = false;
 	controller.properties = cp->evt_properties;
 	return 0;
 }
@@ -213,7 +224,7 @@ int main(int argc, char **argv)
 {
 	struct hci_dev hdev = { .connectable = atoi(argv[2]) };
 	u8 base[] = { 4, 0x16, 0x51, 0x18, 1 }, id[] = { 6, 0x16, 0x52, 0x18, 1, 2, 3 }, name[] = { 3, 0x30, 'P', 'A' };
-	int starts = argc > 5 ? 2 : 1;
+	int starts = argc > 5 && !strcmp(argv[5], "again") ? 2 : 1;
 
 	if (strcmp(argv[1], "none")) {
 		bool periodic = !strcmp(argv[1], "periodic");
@@ -238,9 +249,29 @@ int main(int argc, char **argv)
 		if (locked)
 			abort();
 	}
+	if (argc > 5 && !strcmp(argv[5], "refresh")) {
+		struct mgmt_cp_add_ext_adv_params cp = { .instance = 1 };
+		struct mgmt_pending_cmd cmd = { .param = &cp };
+		int err;
+
+		printf("refresh");
+		the_set.adv_data_len = 0;	// hci_add_adv_instance() of an existing one
+		err = add_ext_adv_params_sync(&hdev, &cmd);
+		if (!err) {
+			hci_dev_lock(&hdev);
+			hci_set_adv_instance_data(&hdev, 1, sizeof(name), name, 0, NULL);
+			hci_dev_unlock(&hdev);
+			err = hci_set_ext_adv_data_sync(&hdev, 1);
+		}
+		if (!err)
+			err = hci_enable_ext_advertising_sync(&hdev, 1);
+		printf(" = %d\n", err);
+		if (locked)
+			abort();
+	}
 	printf("kernel %s%s\n", in_kernel ? "set" : "none", in_kernel && the_set.periodic ? " periodic" : "");
-	printf("controller %04x%s%s\n", controller.properties, controller.enabled ? " enabled" : "",
-	       controller.periodic ? " periodic" : "");
+	printf("controller %04x%s%s%s\n", controller.properties, controller.enabled ? " enabled" : "",
+	       controller.periodic ? " periodic" : "", controller.random ? " random" : "");
 	printf("data ");
 	for (int i = 0; in_kernel && i < the_set.adv_data_len; i++)
 		printf("%02x", the_set.adv_data[i]);

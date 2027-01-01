@@ -32,7 +32,8 @@
 # 0007: a person's program chooses no profile through one in complain mode either, whose change_profile
 # rules would only be logged (same page)
 # 0008: a broadcast can use an advertising set a program made for its name and Broadcast ID: the kernel
-# sets it up again as non-connectable, as periodic advertising needs it (doc/auracast.md#kernel)
+# sets it up again as non-connectable, as periodic advertising needs it, with a random address,
+# and leaves it on when BlueZ adds it again while the broadcast runs (doc/auracast.md#kernel)
 #
 # Built as a cross build in the x86_64 chroot (tools/build.sh, "plinius-build: cross" above):
 # under qemu-user the kernel would take many hours.
@@ -50,7 +51,7 @@
 pkgname=plinius-kernel
 _kcommit=322b8e2e4073d0e3109c6b5bda09d5eaef10cf44
 pkgver=6.1.196
-pkgrel=7
+pkgrel=8
 _krelease=$pkgver-plinius$pkgrel
 pkgdesc="Kernel for Volla Phone Plinius: Halium kernel on android14-6.1 with the prebuilt MediaTek modules' interface"
 arch=(aarch64)
@@ -107,7 +108,7 @@ sha256sums=('122df0ca31de82f065f41f1a0e30661c1100c68f10bb7e46ae9719c90f4ae92f'
             '2694128d47b83296016780e9aa17be302697c889159abeb1041bbd2d849eedef'
             'eab80b1ae7852d9b86384ab18c6aba19a5a205778d6ce0d970e101973b2ff355'
             'ff99b16cf14daee36b370a1b73cf2c89bdc36d08c62bfe15dd6eb03b361821d3'
-            '4cd1d2f3ce8e23fe6a8e87a888c27d96208b83ee47a5707eaf966b661b75e2e2')
+            '5ef0f8949b93d2414d0f859010a7511eefef6ff4508eaeb35278154233a37351')
 
 _make() {
 	make -C "$srcdir/plinius-kernel-$_kcommit" O="$srcdir/obj" ARCH=arm64 LLVM=1 \

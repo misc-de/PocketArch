@@ -2,8 +2,8 @@
 # broadcast settings, a new password unless public; 0600) and restarts WirePlumber, waits for the
 # broadcast's output of the new WirePlumber and unmutes it; Stop removes the fragment, restarts
 # WirePlumber and gives the output chosen before back. What receivers list (name, Broadcast ID,
-# password, quality) is registered with BlueZ while WirePlumber is down. A broadcast that does not
-# go out although something plays gets bluetoothd started anew once, then it ends. It also ends
+# password, quality) is registered with BlueZ while WirePlumber is down, without the name, which
+# follows once the broadcast runs. A broadcast that does not go out although something plays gets bluetoothd started anew once, then it ends. It also ends
 # after five minutes without playing, when its output goes away and when Bluetooth goes off.
 # Leftover fragments go at the daemon's start and before WirePlumber's first start (the clean
 # unit). bluetoothd has its LE Audio options only while the broadcast runs (pocketarch-le-audio,
@@ -66,6 +66,7 @@ class System:
         self.registered = []        # the announcements, as BlueZ read them
         self.unregistered = 0
         self.instance, self.refuses = 1, False
+        self.signals = []           # what the daemon told BlueZ: (path, parameters)
         self.on_register = lambda: None
 
     def call_sync(self, name, path, iface, method, params, reply, flags, timeout, cancel):
@@ -137,6 +138,17 @@ class System:
 
     def signal_subscribe(self, *args):
         self.subscriptions.append(args)
+
+    def emit_signal(self, dest, path, iface, name, params):
+        assert (dest, iface, name) == (None, "org.freedesktop.DBus.Properties", "PropertiesChanged")
+        self.signals.append((path, params.unpack()))
+
+    def transport(self, state, path="/org/bluez/hci0/pac_bcast0/fd0"):
+        """BlueZ tells a new state of a transport."""
+        *_, bus_path, iface, _flags, handler = self.subscriptions[1]
+        assert (bus_path, iface) == (None, "org.bluez.MediaTransport1")
+        handler(None, "org.bluez", path, "org.freedesktop.DBus.Properties", "PropertiesChanged",
+                GLib.Variant("(sa{sv}as)", (iface, {"State": GLib.Variant("s", state)}, [])))
 
     def changed(self, iface="org.bluez.Adapter1", **props):
         self.powered = props.get("Powered", self.powered)
@@ -334,10 +346,9 @@ def test_announcement(mod, code, quality, features):
     services = {uuid[4:8]: bytes(data) for uuid, data in props["ServiceData"].items()}
     assert set(services) == {"1852", "1856"} and len(services["1852"]) == 3
     assert services["1856"] == bytes((features, 0))
-    # Everyone in range reads the name: the project's, not the phone's or the person's
-    assert {k: bytes(v) for k, v in props["Data"].items()} == {0x30: b"PocketArch"}
-    # The Broadcast Name has 4 to 32 characters
-    assert 4 <= len(mod.ANNOUNCED_NAME) <= 32
+    # Not before the broadcast runs: until then the set has the phone's own address, and a paired
+    # device would call the phone by this name
+    assert props["Data"] == {}
     other = mod.announcement(code, quality)["ServiceData"].unpack()
     assert other[mod.BROADCAST_AUDIO] != props["ServiceData"][mod.BROADCAST_AUDIO]
 
@@ -688,6 +699,57 @@ def test_the_announcement_comes_before_the_broadcast(env):
     assert set(env.system.objects.values()) == {None}
 
 
+def announced_name(env, d):
+    """The name BlueZ reads now, and the one of each signal so far."""
+    _path, _info, _call, get, _set = env.system.objects[d.announced]
+    names = [get(None, None, None, None, "Data").unpack()]
+    for path, (iface, changed, invalidated) in env.system.signals:
+        assert (path, iface, invalidated) == ("/org/plinius/Auracast/announcement",
+                                              "org.bluez.LEAdvertisement1", [])
+        assert list(changed) == ["Data"]
+        names.append(changed["Data"])
+    return [{k: bytes(v) for k, v in n.items()} for n in names]
+
+
+# Everyone in range reads the name: the project's, not the phone's or the person's
+NAME = {0x30: b"PocketArch"}
+
+
+def test_the_name_follows_once_the_broadcast_runs(env):
+    # The Broadcast Name has 4 to 32 characters
+    assert 4 <= len(env.mod.ANNOUNCED_NAME) <= 32
+    d = env.make()
+    env.system.transport("active")  # no announcement, nothing to name
+    call(d, "Start")
+    env.system.transport("pending")
+    env.system.transport("active", "/org/bluez/hci0/dev_AA/fd1")  # a headset's
+    assert announced_name(env, d) == [{}]
+    env.system.transport("active")
+    assert announced_name(env, d) == [NAME, NAME]
+    # Once is enough
+    env.system.transport("active")
+    assert len(env.system.signals) == 1
+    # A restart announces anew, first without the name again
+    call(d, "NewCode")
+    assert env.system.registered[1]["Data"] == {} and announced_name(env, d) == [{}, NAME]
+    env.system.transport("active")
+    assert announced_name(env, d) == [NAME, NAME, NAME]
+    call(d, "Stop")
+    env.system.transport("active")
+    assert len(env.system.signals) == 2
+
+
+def test_the_check_names_a_broadcast_whose_signal_was_missed(env):
+    d = env.make()
+    call(d, "Start")
+    env.tick()                      # nothing plays
+    assert announced_name(env, d) == [{}]
+    env.world.state = "running"
+    env.tick()
+    env.tick()
+    assert announced_name(env, d) == [NAME, NAME]
+
+
 def test_bluez_may_release_the_announcement(env):
     d = env.make()
     call(d, "Start")
@@ -768,6 +830,8 @@ def test_a_broadcast_that_does_not_go_out_is_repaired(env, capsys):
     assert len(env.session.signals) == signals
     assert env.system.connects == [KEYBOARD]
     assert "bluetoothd starts anew" in capsys.readouterr().err
+    env.system.transport("active")
+    assert env.system.signals == []
     # It goes out again: a later failure gets its repair too
     assert env.timers[-1][0] == env.mod.FIRST_CHECK
     env.tick()

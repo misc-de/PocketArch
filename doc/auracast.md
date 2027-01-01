@@ -50,7 +50,11 @@ ISO data over HCI. Linux 6.1 lacks three pieces:
 - **A set of BlueZ's** (patch 0008): the announcement below is an advertising set BlueZ makes, and
   the kernel sends the broadcast in it. BlueZ's set is connectable while the phone can be paired, and a
   controller refuses periodic advertising on such a set. `hci_start_per_adv_sync()` therefore sets up
-  a set that was not periodic again, as non-connectable, and keeps its data.
+  a set that was not periodic again, as non-connectable, and keeps its data. The set then has a random
+  address, new for each broadcast, instead of the phone's own. BlueZ adds its set again whenever the
+  phone becomes discoverable or stops being it (Settings › Bluetooth opens or closes) and when the
+  announcement's data changes. The controller refuses new parameters while the broadcast runs, so the
+  kernel keeps the set as it is then and only changes its data.
 
 6.1 creates one BIS per BIG, so a stereo broadcast carries both channels in one BIS.
 `tests/release/test_release_kernel_patches.py` checks the first two in the kernel tree,
@@ -110,7 +114,9 @@ so:
    password. Then it stops WirePlumber, registers the announcement, starts WirePlumber and waits up
    to 10 s for the broadcast's output
    (`bluez_output.00_00_00_00_00_00.*`), unmutes it, and it becomes the default output. What plays
-   goes there instead of the speaker or a headset.
+   goes there instead of the speaker or a headset. A headset or USB sound card that connects while
+   audio is shared does not take the sound from it (`plinius-new-device-default.lua` in
+   `pocketarch-base`); it can still be chosen as the output.
 2. **Stop** removes the fragment, restarts WirePlumber, takes the options from bluetoothd,
    connects a headset that was connected before and sets the output chosen before as the default
    again.
@@ -141,9 +147,11 @@ broadcast:
 |---|---|
 | Broadcast Audio Announcement (0x1852) | a random Broadcast ID, new at every start |
 | Public Broadcast Announcement (0x1856) | whether it has a password, standard or high quality |
-| Broadcast Name (0x30) | "PocketArch" |
+| Broadcast Name (0x30) | "PocketArch", once the broadcast runs |
 
-The name is never the phone's or the person's: everyone in range can read it. The kernel sends the
+The name is never the phone's or the person's: everyone in range can read it. It follows when BlueZ's
+transport of the broadcast becomes active: until then the set may have the phone's own address, and
+BlueZ on a paired device would take the broadcast's name for the phone's. The kernel sends the
 first broadcast in advertising set 1, so the announcement has to be there first and in that set. If
 BlueZ refuses it or another program holds the set, the broadcast goes without the name and the kernel
 announces a bare Broadcast ID.
@@ -194,4 +202,6 @@ Both are translated into de, es, fr, it, nl, pl, pt and ru.
 | `tests/system/test_system_bluetooth_le_audio.py` | bluetoothd's options, `pocketarch-le-audio` and its rule |
 | `tests/desktop/test_desktop_auracast.py` | the daemon |
 | `tests/desktop/test_desktop_phosh_auracast_tile.py` | the quick setting |
+| `tests/desktop/test_desktop_phosh_volume_mute.py` | the volume bar does not mute an output that starts at 0 % |
+| `tests/system/test_system_wireplumber_lua.py` | a device that connects leaves the broadcast alone |
 | `tests/gcc/test_gcc_auracast.py` | the page in Settings |

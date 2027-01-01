@@ -24,8 +24,10 @@ a device for sound only after the broadcast (its output would take the sound).
 What receivers list comes from the announcement, which the daemon registers with BlueZ before each
 start: a Broadcast ID, the name "PocketArch" (never the phone's or the person's name: everyone in
 range sees it) and the Public Broadcast Announcement (password, quality). The kernel sends the
-broadcast in the same advertising set; without one there it announces a bare Broadcast ID. It drops
-the set with the broadcast, so the output goes on through pauses instead of being suspended.
+broadcast in the same advertising set, from a random address; without one there it announces a bare
+Broadcast ID. It drops the set with the broadcast, so the output goes on through pauses instead of
+being suspended. The name follows once the broadcast runs: before, BlueZ's set has the phone's own
+address, and a paired device would take the broadcast's name for the phone's.
 
 A Bluetooth controller may refuse a broadcast after some restarts, and PipeWire's output plays on
 into nothing. So the daemon looks a few seconds after each start, and then every 30 seconds, whether
@@ -60,6 +62,7 @@ DEFAULT_NODES = os.path.join(STATE_HOME, "wireplumber", "default-nodes")
 # bluetoothd with the LE Audio options (a system service, 60-pocketarch-le-audio.rules)
 LE_AUDIO = "pocketarch-le-audio.service"
 ADAPTER = "/org/bluez/hci0"
+BROADCAST_TRANSPORT = ADAPTER + "/pac_bcast"  # the start of the path of its org.bluez.MediaTransport1
 # Bluetooth services of devices that take the phone's sound: A2DP sink, HFP hands-free, HSP headset
 SOUND_UUIDS = ("0000110b", "0000111e", "00001108")
 NODE_PREFIX = "bluez_output.00_00_00_00_00_00."
@@ -154,7 +157,7 @@ def announcement(code, quality):
         "ServiceData": GLib.Variant("a{sv}", {
             BROADCAST_AUDIO: GLib.Variant("ay", secrets.token_bytes(3)),
             PUBLIC_BROADCAST: GLib.Variant("ay", bytes((features, 0)))}),
-        "Data": GLib.Variant("a{yv}", {AD_BROADCAST_NAME: GLib.Variant("ay", ANNOUNCED_NAME.encode())}),
+        "Data": GLib.Variant("a{yv}", {}),  # the name, once the broadcast runs: name_broadcast()
         "SecondaryChannel": GLib.Variant("s", "2M"),
         "MinInterval": GLib.Variant("u", INTERVAL),
         "MaxInterval": GLib.Variant("u", INTERVAL),
@@ -245,10 +248,14 @@ class Auracast:
         self.interval = 0  # seconds the running check timer waits
         self.repaired = False  # bluetoothd started anew for the broadcast, not seen to go out since
         self.announced = 0  # the announcement's registration on the system bus
+        self.announcement = {}  # its properties
+        self.named = False  # the announcement has its name
         self.available = self.read_available()
         self.registration = 0
         system.signal_subscribe("org.bluez", "org.freedesktop.DBus.Properties", "PropertiesChanged",
                                 ADAPTER, None, Gio.DBusSignalFlags.NONE, self.on_adapter)
+        system.signal_subscribe("org.bluez", "org.freedesktop.DBus.Properties", "PropertiesChanged",
+                                None, "org.bluez.MediaTransport1", Gio.DBusSignalFlags.NONE, self.on_transport)
         settings.connect("changed::quality", self.on_quality)
         settings.connect("changed::public", self.on_public)
         # A fragment left behind (a crash): no broadcast without a Start()
@@ -342,7 +349,8 @@ class Auracast:
         context = GLib.MainContext.new()
         context.push_thread_default()
         done = []
-        props = announcement(code, quality)
+        props = self.announcement = announcement(code, quality)
+        self.named = False
 
         def set_property(_conn, _sender, _path, _iface, prop, value):
             props[prop] = value
@@ -371,6 +379,23 @@ class Auracast:
             self.unannounce()
             return False
         return True
+
+    def on_transport(self, _conn, _sender, path, _iface, _signal, params):
+        """The broadcast goes out: the kernel sends it from the announcement's set."""
+        _, changed, _ = params.unpack()
+        if path.startswith(BROADCAST_TRANSPORT) and changed.get("State") == "active":
+            self.name_broadcast()
+
+    def name_broadcast(self):
+        """Gives the announcement its name. BlueZ passes it on at once; the kernel changes only the
+        data of a set that broadcasts."""
+        if not self.announced or self.named:
+            return
+        self.named = True
+        self.announcement["Data"] = GLib.Variant("a{yv}", {
+            AD_BROADCAST_NAME: GLib.Variant("ay", ANNOUNCED_NAME.encode())})
+        self.system.emit_signal(None, ANNOUNCEMENT, "org.freedesktop.DBus.Properties", "PropertiesChanged",
+                                GLib.Variant("(sa{sv}as)", (ADV_IFACE, {"Data": self.announcement["Data"]}, [])))
 
     def unannounce(self):
         if not self.announced:
@@ -525,7 +550,7 @@ class Auracast:
             node = broadcast_node(pw_dump())
             if node is None or node[1] != "running":
                 return "silent"
-            return any(path.startswith(ADAPTER + "/pac_bcast") and transport.get("State") == "active"
+            return any(path.startswith(BROADCAST_TRANSPORT) and transport.get("State") == "active"
                        for path, transport in self.bluez_objects("org.bluez.MediaTransport1"))
         result = wait_until(look, SEND_WAIT)
         return None if result == "silent" else bool(result)
@@ -558,6 +583,7 @@ class Auracast:
             return GLib.SOURCE_REMOVE
         if goes_out:
             self.repaired = False
+            self.name_broadcast()  # on_transport() has done it, unless it missed the signal
         self.silent = 0 if goes_out else self.silent + self.interval
         if self.silent >= SILENCE:
             self.stop()

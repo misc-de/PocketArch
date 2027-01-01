@@ -343,7 +343,7 @@ def test_comes_to_every_phone_with_a_kernel_that_can_broadcast():
                           cwd=PKG, check=True, capture_output=True, text=True).stdout
     depends, conflicts = (part.split() for part in text.split("--\n"))
     assert not [d for d in depends if "kernel" in d]
-    assert {"plinius-kernel<6.1.196-7", "ctwo-kernel<6.1.196-8"} <= set(conflicts)
+    assert {"plinius-kernel<6.1.196-8", "ctwo-kernel<6.1.196-10"} <= set(conflicts)
 
 
 def test_no_other_dropin_sets_the_start_line():
