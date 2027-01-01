@@ -7,7 +7,7 @@
   "cutouts": [
     {
       "name": "camera",
-      "path": "M 495 0 H 585 V 108 H 495 Z"
+      "path": "M 497 14 H 583 V 100 H 497 Z"
     }
   ]
 }

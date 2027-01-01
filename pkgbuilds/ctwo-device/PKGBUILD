@@ -2,7 +2,7 @@
 
 pkgname=ctwo-device
 pkgver=0.1
-pkgrel=44
+pkgrel=45
 pkgdesc="Device configuration for Motorola Edge 50 Ultra (ctwo): binder, vendor nodes, display, boot chain check"
 arch=(aarch64)
 license=(MIT)
@@ -122,7 +122,7 @@ sha256sums=('96ca08d79d8f75648333fd87e268469f667e1eb0d1a10c89e9d54faa57c92d71'
             'f87dcf0b987a18aa5ca070096bc12bbe5c63b07d527cb1884948c3d0e0eded80'
             'dc8f536dc5b92549fd45c036cbb216a4ca6d129495970eccded2e134b1c68100'
             'db7d177ca88ac8124715e73cc419f8e21797bf08fbb343d015958e0ede6c0b02'
-            '8475fa7871f58673c6435775a354c2425fc67d5708160caa07ad4f19742ba460'
+            'aef02d969ff0eca52feb583857e632218ab6bd33e52bd8e3ba04d5d06d04bdbc'
             '732ddde4d2314047232fba57a690c14ace98b516a5f8e57536a726c7304e1c7f'
             'bc43078b28499755bec48046ab9bab18464e284d1b57050e43cc77178c3927ab'
             'cfe8ba7b2196ba65cec4a0c6d7f4c8daa9a7c01511717cbce0bfdbaa0d6fe85e'
@@ -216,10 +216,10 @@ package() {
 	install -Dm644 device.conf -t "$pkgdir/usr/share/plinius"
 	# Panel of the built-in display in gmobile's format (size and corners as Android's display
 	# service describes them); pocketarch-phosh lays the top bar out from it.
-	# The cutout is the camera hole itself (config_frontBuiltInDisplayCutoutProtection of Motorola's
-	# SystemUI: middle 610,59, radius 38), not Android's box up to the screen's edge:
-	# the light around the camera is drawn around its middle. One pixel lower, as phosh rounds
-	# down to whole logical pixels
+	# The cutout is a square around the camera hole (config_frontBuiltInDisplayCutoutProtection of
+	# Motorola's SystemUI: middle 610,59, radius 38), not Android's box up to the screen's edge:
+	# the light around the camera has its middle there and is full up to its edge, so it is larger
+	# than the hole. Phosh rounds to whole logical pixels (tests/system/test_system_camera_ring.py)
 	install -Dm644 display-panel.json -t "$pkgdir/usr/share/plinius"
 	# libgbm looks for a backend named after the DRM driver before its own: msm upstream, msm_drm
 	# for Qualcomm's own display driver (msm_drm.ko in vendor_dlkm); which one the phone's kernel
