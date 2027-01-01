@@ -4,5 +4,6 @@
 
 fails vienna-boot-successful.service     # marks the started boot slot with bootctl in the Android container
 restarts vienna-boot-successful.service  # the same, tried again while there is no container
+restarts mt6878-wlan-sar.service         # Motorola's table of stages on the phone's vendor partition (/android/vendor)
 restarts bluebinder.service              # Android's Bluetooth HAL through binder, for the vhci proxy
 fails vienna-zram.service                # init.mmi.overlay.rc of the phone's vendor partition (/android/vendor)

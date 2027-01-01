@@ -35,7 +35,7 @@ CATEGORIES = [
         "wifi-calling-bridge"]),
     ("hardware", "Hardware bridges and power", [
         "audio-hal-bridge", "camera-hal-bridge", "gnss-nmea-bridge", "sensor-proxy-bridge",
-        "vibrator-ff-bridge", "pocketarch-energy", "plinius-sar", "pocketarch-wake", "pocketarch-charge",
+        "vibrator-ff-bridge", "pocketarch-energy", "plinius-sar", "mt6878-wlan-sar", "pocketarch-wake", "pocketarch-charge",
         "plinius-suspend", "pocketarch-mce", "pocketarch-torch", "pocketarch-backlight-wake",
         "hybris-gbm", "hybris-vulkan", "gl4es", "pocketarch-vkmark", "pocketarch-tflite", "mt6878-vdec", "sm8635-vidc", "plinius-device", "mt6878-device", "vienna-device", "ctwo-device", "pocketarch-base", "bluebinder",
         "pocketarch-pipewire-audio", "pocketarch-pipewire-pulse", "furios-audio-bt-reconnect", "pocketarch-bluez-obex",

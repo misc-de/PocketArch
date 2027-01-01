@@ -1,0 +1,44 @@
+[Unit]
+Description=SAR: lower the Wi-Fi's transmit power while a body is near
+# The table of stages is on Android's vendor partition, the sensors' driver comes with the container
+After=lxc-android-config.service
+
+[Service]
+ExecStart=/usr/bin/mt6878-wlan-sar
+Restart=on-failure
+RestartSec=5
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+# The sensors are input devices, read only
+DevicePolicy=closed
+DeviceAllow=char-input r
+CapabilityBoundingSet=
+ProtectKernelTunables=yes
+# Their switch. The directory of all virtual input devices, there from the start of the kernel: a
+# path that is missing when the service starts would stay read-only
+ReadWritePaths=-/sys/devices/virtual/input
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+PrivateIPC=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+# The Wi-Fi driver is told over an ioctl on an IP socket, which sends nothing; netlink says when
+# the interface comes up
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET
+IPAddressDeny=any
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

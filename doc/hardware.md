@@ -563,6 +563,7 @@ stay unchanged. A sensor runs only while a client claims it.
 | step counter | `pocketarch-steps`, counted on the hub also while the phone sleeps (Settings > Health > Steps) |
 | gravity, linear acceleration, rotation vectors | `/net/hadess/SensorProxy/Gravity` for `pocketarch-ambient` and 360° views |
 | SAR (Awinic AW963xx, Plinius) | `plinius-sar`, [mediatek-radio-extension.md](mediatek-radio-extension.md#sar) |
+| SAR (Semtech SX937x, Edge 50 Neo) | `mt6878-wlan-sar`, [below](#transmit-power-of-the-wi-fi-near-the-body) |
 
 The step counter's signal goes only to those who claimed it. Android in Waydroid gets `ISensors`
 version 1 from the same bridge.
@@ -584,6 +585,41 @@ The light sensor's firmware subtracts the panel's own light and needs the colour
 `pocketarch-phoc` (patch 0034) reads that part of the screen, and `pocketarch-backlight-wake` writes
 the colour to `/sys/kernel/pix_manager/als_color`; the driver forgets it each time the display goes
 off.
+
+### Transmit power of the Wi-Fi near the body
+
+On the Motorola Edge 50 Neo `mt6878-wlan-sar` lowers the Wi-Fi's transmit power while somebody holds
+or wears the phone. Motorola measured stages for it, which the Wi-Fi driver loads from
+`txpowerctrl*.cfg` next to its firmware (lines `MySAR;<stage>;…`, limits per band in steps of
+0.5 dB); on Android an app of Motorola selects the stage. The service follows that app's rule
+and tells the driver over its private ioctl (`set_pwr_ctrl MySAR <stage>`):
+
+| Situation | Wi-Fi alone | Mobile radio transmits too |
+|---|---|---|
+| nobody near | 0 (no limit by stages) | 1 |
+| hand at the Wi-Fi antennas (`Moto CapSense Ch3`) | 3 | 5 |
+| body at the lower end (`Moto CapSense Ch0`) | 13 | 15 |
+| call | 9 | 11 |
+| hotspot, unless a body is at the lower end | – | 7 |
+
+- In countries with the FCC's limits (`FccCountries`, from the network's country code) the stage is
+  50 higher. The mobile radio counts while it carries the phone's connection or a call; a call over
+  Wi-Fi does not count. With the phone's connection over mobile data the Wi-Fi is taken for a
+  hotspot; outside of the FCC's countries Motorola sets no limit in that stage.
+- What the service does not know it takes as the lower power: a call gets the lower of the stages
+  for the ear and for the hand, a sensor that is off or missing counts as somebody near. On a
+  charger Motorola's app lifts the limit, this service does not.
+- The driver reports no error for a stage it does not know and drops the one it had. The service
+  therefore ends when one of the stages it uses is missing in the table.
+- The power goes down at once, and up after `RaiseDelayMs`. The sensors stay on: switching one on
+  calibrates it to what is near at that moment. In standby their driver puts them to sleep.
+- Motorola's thresholds (`Semtech,reg-init` in the device tree) are low: a table the phone lies on
+  counts as near as well, and the driver's value does not tell it from a hand.
+- `mt6878-wlan-sar --stage N` applies a stage once; `/etc/mt6878-wlan-sar.conf` has the settings.
+
+The Plinius has the same Wi-Fi driver, but its firmware has no such table, so there is no stage to
+select. It keeps to its SAR values at full power
+([mediatek-radio-extension.md](mediatek-radio-extension.md#sar)).
 
 ## Touch screen
 

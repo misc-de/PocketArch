@@ -31,6 +31,7 @@ files that root owns.
 | sensor-proxy-bridge | `sensor-proxy-bridge` | none | none | binder |
 | vibrator-ff-bridge | `vibrator-ff-bridge` | none | none | uinput, input, binder |
 | plinius-sar | `plinius-sar` | none | none | binder, sensor hub |
+| mt6878-wlan-sar | `mt6878-wlan-sar` | none | Unix, Netlink, Inet (`IPAddressDeny=any`) | input (read) |
 | wifi-calling-bridge | `wifi-calling-bridge` | none | none | binder |
 | plinius-charge | `plinius-charge` | none | none | none (writes only the charger's sysfs nodes) |
 | plinius-suspend | `plinius-suspend` | DAC_OVERRIDE WAKE_ALARM | none | none |

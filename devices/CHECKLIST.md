@@ -298,7 +298,9 @@ from `wifi-calling-bridge`), which is the proof.
   (`plinius-sar`). Ultra: the RIL itself (`libmdmcutback`), once it gets Android's sensor manager
   and hears of the earpiece ([hardware.md](../doc/hardware.md#sensors)). **Seen:** Halium's
   `minimediaservice` answers for the sensor manager with an empty list, and the RIL then runs
-  without SAR sensors and says so only in its log.
+  without SAR sensors and says so only in its log. The Wi-Fi has limits of its own: look for the
+  manufacturer's stages next to its firmware (MediaTek: `txpowerctrl*.cfg`, lines `MySAR`) and for
+  who selects them. Neo: we do (`mt6878-wlan-sar`); the modem's own tables are still open there.
 
 ## 10. Wireless and location
 

@@ -1,0 +1,34 @@
+# Maintainer: misc-de <misc-de@users.noreply.github.com>
+
+pkgname=mt6878-wlan-sar
+pkgver=0.1
+pkgrel=2
+pkgdesc="SAR back-off: lowers the Wi-Fi's transmit power while a body is near (MediaTek's Wi-Fi driver)"
+arch=(aarch64 x86_64)
+license=(MIT)
+depends=(glib2)
+backup=(etc/mt6878-wlan-sar.conf)
+source=(mt6878-wlan-sar.c
+	mt6878-wlan-sar.service
+	mt6878-wlan-sar.conf
+	LICENSE)
+sha256sums=('5c8046bb094a93c6e6c7e2aeaca5d51ef3039f8981a28d1ba8f6cafe00e37966'
+	'ebbb50c25c52af7c0426b2cf2e1388384b3651c74dbd8d89a7c7d010832cc39a'
+	'6d45d60d1b95b397cfe1bcfef76723f78553f896ef13bd1dffa84f4d59cd1da3'
+	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')
+
+build() {
+	# shellcheck disable=SC2046
+	${CC:-cc} $CFLAGS $CPPFLAGS -std=gnu11 -Wall -Wextra -Wno-unused-parameter \
+		-o mt6878-wlan-sar mt6878-wlan-sar.c $(pkg-config --cflags --libs gio-unix-2.0) $LDFLAGS
+}
+
+package() {
+	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
+	install -Dm755 mt6878-wlan-sar -t "$pkgdir/usr/bin"
+	install -Dm644 mt6878-wlan-sar.conf -t "$pkgdir/etc"
+	install -Dm644 mt6878-wlan-sar.service -t "$pkgdir/usr/lib/systemd/system"
+	# On from the start, without a session: the limit must hold whenever the Wi-Fi transmits
+	install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
+	ln -s ../mt6878-wlan-sar.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
+}
