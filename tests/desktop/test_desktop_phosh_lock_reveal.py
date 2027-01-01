@@ -19,6 +19,8 @@
 # EnrolledFingersChanged (on_biomd_signal ()) switches.
 # 0186: the emergency button is always in the lower left corner (lockscreen.ui), whatever
 # update_slide_hint () finds; beside a sensor its label still takes two lines.
+# 0197: the slide hint stays at the bottom edge below the fingerprint target and goes above it only
+# where it doesn't fit there (update_slide_hint (), read_biomd_properties ()).
 
 import re
 import shutil
@@ -38,6 +40,7 @@ ONCE = next(PHOSH.glob("0124-lockscreen-*.patch"))
 CORNER = next(PHOSH.glob("0126-lockscreen-*.patch"))
 ENROLLED = next(PHOSH.glob("0175-lockscreen-*.patch"))
 LEFT = next(PHOSH.glob("0186-lockscreen-*.patch"))
+BELOW = next(PHOSH.glob("0197-lockscreen-*.patch"))
 
 # Harness time: the quiet time and one "second" of g_timeout_add_seconds in milliseconds
 SETTLE_MS = 150
@@ -873,6 +876,7 @@ static PhoshMonitor *phosh_shell_get_primary_monitor (PhoshShell *s) { return &t
 typedef struct { int dummy; } PhoshLockscreen;
 typedef struct {
   int        udfps_top;
+  int        udfps_bottom;
   gboolean   udfps_active;
   gboolean   udfps_enrolled;
   GtkWidget *box_slide_hint;
@@ -890,7 +894,8 @@ int
 main (int argc, char **argv)
 {
   PhoshLockscreen self;
-  GtkWidget hint = { "hint" }, label = { "label" }, box = { "unlock" };
+  /* As measured with the phones' font: 55 px tall, and the 32 px margin of lockscreen.ui */
+  GtkWidget hint = { "hint", 32, 55 }, label = { "label" }, box = { "unlock" };
   GtkWidget button = { "emergency", 0, 52, 0, GTK_ALIGN_START, 0, &label };
 
   the_priv.box_slide_hint = &hint;
@@ -903,6 +908,15 @@ main (int argc, char **argv)
   the_priv.udfps_active = argc > 3 && g_ascii_strtoll (argv[3], NULL, 10);
   /* A finger is enrolled unless told otherwise */
   the_priv.udfps_enrolled = argc <= 4 || g_ascii_strtoll (argv[4], NULL, 10);
+  /* Another phone: the sensor's bottom edge, the panel's size and its logical width */
+  the_priv.udfps_bottom = argc > 5 ? g_ascii_strtoll (argv[5], NULL, 10) : 2158 + 95;
+  if (argc > 8) {
+    the_monitor.width = g_ascii_strtoll (argv[6], NULL, 10);
+    the_monitor.height = g_ascii_strtoll (argv[7], NULL, 10);
+    the_monitor.logical.width = g_ascii_strtoll (argv[8], NULL, 10);
+  }
+  update_slide_hint (&self);
+  /* Once more, as with each signal from biomd: the margin set before doesn't count */
   update_slide_hint (&self);
   printf ("emergency=%d unlock=%d hint=%d place=%s chars=%d\n", button.margin_bottom,
           box.margin_bottom, hint.margin_bottom,
@@ -958,8 +972,8 @@ def test_without_an_enrolled_finger_the_page_centers_as_without_a_sensor(slide):
     # Nobody touches the sensor: no room kept above it, the label on one line
     r = run(slide, str(2158 - 95), "0", "0", "0").stdout.split()
     assert r[:2] == ["emergency=16", "unlock=80"] and r[3:] == ["place=left", "chars=-1"]
-    # The target that shows while enrolling still lifts the slide hint
-    assert run(slide, str(2158 - 95), "0", "1", "0").stdout.split()[2] == "hint=95"
+    # The target that shows while enrolling still moves the slide hint
+    assert hint(slide, PLINIUS, enrolled=0) == 11
 
 
 def test_the_button_s_margin_counts_once_however_often_it_is_laid_out(slide):
@@ -970,11 +984,52 @@ def test_the_button_s_margin_counts_once_however_often_it_is_laid_out(slide):
     assert unlock == emergency + 52 + 12
 
 
-def test_the_slide_hint_moves_above_the_target_while_it_shows(slide):
-    # 113 logical px from the sensor's top to the bottom edge and the 14 px gap, less the label's
-    # own 32 px; without the target the hint keeps its place
-    assert run(slide, str(2158 - 95), "0", "1").stdout.split()[2] == "hint=95"
-    assert run(slide, str(2158 - 95), "0", "0").stdout.split()[2] == "hint=0"
+# Sensor (y, radius), panel width and height, logical width
+PLINIUS = (2158, 95, 1080, 2400, 477)
+ULTRA = (2066, 114, 1220, 2712, 508)
+NEO = (2392, 101, 1200, 2670, 480)
+
+
+def hint(slide, phone, active=1, enrolled=1, transform=0):
+    y, radius, *panel = phone
+    out = run(slide, *(str(v) for v in (y - radius, transform, active, enrolled, y + radius, *panel)))
+    return int(out.stdout.split()[2].removeprefix("hint="))
+
+
+@pytest.mark.parametrize("phone, margin", [(PLINIUS, 11), (ULTRA, 32), (NEO, 17)])
+def test_the_slide_hint_stays_at_the_edge_below_the_target(slide, phone, margin):
+    assert hint(slide, phone) == margin
+    # The arrow's image, empty in its upper 8 px, reaches at most 2 px into the target
+    y, radius, width, height, logical = phone
+    assert margin + 55 <= (height - y - radius) / (width / logical) + 2
+
+
+def test_without_the_target_the_slide_hint_keeps_its_place(slide):
+    assert hint(slide, PLINIUS, active=0) == 32
+    assert hint(slide, PLINIUS, transform=1) == 32
+
+
+def test_the_slide_hint_goes_above_a_target_at_the_very_bottom(slide):
+    # At scale 2: 57 px below it are just enough for the smallest margin, 56 px are not
+    assert hint(slide, (2186, 100, 1080, 2400, 540)) == 4
+    assert hint(slide, (2188, 100, 1080, 2400, 540)) == 156 + 14
+
+
+def test_the_slide_hint_s_margin_is_its_box_s(prepared):
+    ui = (prepared / "src/ui/lockscreen.ui").read_text()
+    box = block(ui, '<object class="GtkBox" id="box_slide_hint">', "</packing>")
+    assert box.count('<property name="margin-bottom">') == 1
+    assert box.index('<property name="margin-bottom">32</property>') < box.index("<child>")
+    read = block((prepared / "src/lockscreen.c").read_text(),
+                 "static void\nread_biomd_properties (PhoshLockscreen *self)", "\n}\n")
+    assert "priv->udfps_bottom = 0;" in read and "priv->udfps_bottom = y + radius;" in read
+
+
+def test_pkgbuild_applies_the_hint_at_the_edge_after_the_backlight():
+    pkgbuild = (PHOSH / "PKGBUILD").read_text()
+    applied = re.findall(r'patch -d phosh -Np1 -i "\$srcdir/(\d{4})-', pkgbuild)
+    assert applied[applied.index("0196") + 1] == "0197"
+    assert BELOW.name in pkgbuild
 
 
 def test_pkgbuild_applies_the_fix_after_the_docked_patches():

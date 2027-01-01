@@ -3,7 +3,7 @@
 
 pkgname=pocketarch-phosh
 pkgver=0.59.0
-pkgrel=118
+pkgrel=119
 pkgdesc="Phosh mobile shell with a restart button, NFC, cast and USB switches and settings for the notch, the app overview and the calendar week"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # Debug symbols in a -debug package (ALARM's makepkg.conf has !debug): perf names Phosh's functions
@@ -261,6 +261,7 @@ source=(
 	0194-audio-settings-Ignore-when-we-changed-the-volume.patch
 	0195-brightness-manager-The-offset-only-counts-in-its-lig.patch
 	0196-backlight-A-panel-s-normal-range-and-its-sunlight-mo.patch
+	0197-lockscreen-The-slide-hint-at-the-bottom-edge-below-t.patch
 	phoc-ini-merge
 )
 sha256sums=('SKIP'
@@ -463,6 +464,7 @@ sha256sums=('SKIP'
 	'5599657728d279dc66c8fca53915434ba4b43fbad19fe985b3a8a54a2bba4eaa'
 	'de2dc654654d4f0c3de287e30193c47352557b0691b24a120f2f0ecdf9bb5eba'
 	'8aa989023bf1928d09f81b6aca5078c873c04f80148d740236b7d47cf6351545'
+	'a827667c32c44f530b87d5ffa1ed324cb326a24c9881de74a7f3bc60f162899b'
 	'f4ee3592e25f6a41fe0f3042097a060c54a09070dd3f6b55edc1905870af3be6')
 
 prepare() {
@@ -971,6 +973,8 @@ prepare() {
 	# Backlight: a device can tell the levels its panel is normally used at (the slider, evenly) and
 	# leaves those above to auto brightness in sunlight; the offset doesn't come back again and again
 	patch -d phosh -Np1 -i "$srcdir/0196-backlight-A-panel-s-normal-range-and-its-sunlight-mo.patch"
+	# Lock screen: "Slide up to unlock" stays at the bottom edge, below the fingerprint target
+	patch -d phosh -Np1 -i "$srcdir/0197-lockscreen-The-slide-hint-at-the-bottom-edge-below-t.patch"
 	# German: "WiFi" instead of "WLAN" in Phosh's own translation (msgstr lines only)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' phosh/po/de.po
 }
