@@ -2,12 +2,13 @@
 
 pkgname=pocketarch-remote
 pkgver=0.8
-pkgrel=6
+pkgrel=7
 pkgdesc="Use the phone as Bluetooth touchpad and keyboard for a computer, tablet or TV (HID over GATT), or for its own desktop on a TV"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 license=(MIT)
 # pocketarch-apparmor: the label plinius.remote, by which plinius-remote-input knows Remote Input
 depends=(python python-gobject gtk4 libadwaita bluez python-evdev systemd-libs 'pocketarch-apparmor>=0.1-20')
+optdepends=('feedbackd: a short vibration per key')
 install=pocketarch-remote.install
 # Named plinius-remote before: pocketarch-transition brings phones over
 conflicts+=('plinius-remote<1:0')
@@ -21,7 +22,7 @@ source=(plinius-remote.py
 	plinius-remote-input.socket
 	plinius-remote-input@.service
 	plinius-launch.c)
-sha256sums=('2f7203e4186fa42c666d8242347b9f2544bd432c57274f995aed88686c8a3166'
+sha256sums=('addddbd74a814ee5958637d5b04d9dd78023495edcde695eb9403b5f35598ef2'
 	'e3d4354bfb1a8994406eb82f3ecf70b6c6fb6468054106a4444f3dc5a824d2c7'
 	'e8105c3ba238cbddf0cd41cf83189552a9ff093dfc6472f4bf694acc4cd99a68'
 	'1d2404cb0bac5da02b1e6c51577d78a7c543f162e6939ce824d2ccb15cacd320'

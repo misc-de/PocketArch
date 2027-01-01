@@ -648,6 +648,7 @@ def keyboard(mod, glib):
         kb = mod.PhoneKeyboard.__new__(mod.PhoneKeyboard)
         kb.reports = KeyReports()
         kb.get_reports = lambda: kb.reports
+        kb.buzz = lambda: None
         kb.layout, kb.strokes = None, {}
         kb.shift, kb.shift_time, kb.shift_key = kb.SHIFT_OFF, 0, None
         kb.letter_labels, kb.held, kb.pending = [], [], None

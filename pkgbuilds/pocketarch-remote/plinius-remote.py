@@ -1447,6 +1447,16 @@ CSS = """
 """
 
 
+def buzz_on_touch(button, buzz):
+    """Call buzz when a finger comes down on a GTK button; the button itself works as before.
+
+    The button acts when the finger lifts, the buzz belongs to the touch, as on every other key.
+    """
+    touch = Gtk.GestureClick(propagation_phase=Gtk.PropagationPhase.CAPTURE)
+    touch.connect("pressed", lambda *_: buzz())
+    button.add_controller(touch)
+
+
 class LandscapeKeyboard(Gtk.Widget):
     """The keyboard page: lays the keyboard out in landscape whatever way the window is turned.
 
@@ -1525,12 +1535,13 @@ class PhoneKeyboard(Gtk.Box):
     UNITS = 10      # key units per row, as on the phone: ten letters in the top row
     COLUMNS = 2     # grid columns per key unit, for keys of 1.5 units
 
-    def __init__(self, get_reports):
+    def __init__(self, get_reports, buzz):
         # vexpand set explicitly: the keys expand to fill their rows, which must not make the
         # whole keyboard take room from the touchpad above it
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=6, valign=Gtk.Align.END,
                          vexpand=False)
         self.get_reports = get_reports
+        self.buzz = buzz             # a key was touched: the phone vibrates
         self.layout = None
         self.strokes = {}
         self.shift = self.SHIFT_OFF
@@ -1562,6 +1573,7 @@ class PhoneKeyboard(Gtk.Box):
         for icon, usage, tip in buttons:
             btn = Gtk.Button(icon_name=icon, tooltip_text=tip, css_classes=["key"])
             btn.connect("clicked", lambda _b, u=usage: self.consumer(u))
+            buzz_on_touch(btn, self.buzz)
             row.append(btn)
         return row
 
@@ -1573,6 +1585,7 @@ class PhoneKeyboard(Gtk.Box):
             row.append(self.held_key(usage, ["key", "nav"]))
         for bit in (MOD_CTRL, MOD_ALT):
             toggle = Gtk.ToggleButton(css_classes=["key", "nav"], hexpand=True)
+            buzz_on_touch(toggle, self.buzz)
             self.modifiers[bit] = toggle
             row.append(toggle)
         for usage in (KEY_LEFT, KEY_UP, KEY_DOWN, KEY_RIGHT):
@@ -1680,6 +1693,7 @@ class PhoneKeyboard(Gtk.Box):
 
         def on_down(*_):
             box.add_css_class("pressed")
+            self.buzz()
             down(box)
 
         def on_up(*_):
@@ -1776,6 +1790,7 @@ class PhoneKeyboard(Gtk.Box):
             c = self.shifted(c, letter)
             btn = Gtk.Button(label=c)
             btn.connect("clicked", lambda _b, ch=c: (popover.popdown(), self.type(ch)))
+            buzz_on_touch(btn, self.buzz)
             row.append(btn)
         popover.set_parent(box)
         self.place_popover(popover, box)
@@ -2165,7 +2180,7 @@ class RemoteApp(Adw.Application):
     def build_keyboard(self):
         """Portrait: a keyboard like the phone's own, media keys above it. Landscape: a full
         keyboard without number pad, F-keys on top; media keys above it when there is room."""
-        self.phone = PhoneKeyboard(lambda: self.reports)
+        self.phone = PhoneKeyboard(lambda: self.reports, self.buzz)
         self.phone.set_layout(self.layout)
         # The free room above the portrait keyboard is a touchpad too, with a hint where the
         # keys go
@@ -2202,6 +2217,7 @@ class RemoteApp(Adw.Application):
         for icon, usage, tip in buttons:
             btn = Gtk.Button(icon_name=icon, tooltip_text=tip, css_classes=["key"])
             btn.connect("clicked", lambda _b, u=usage: self.reports and self.reports.consumer(u))
+            buzz_on_touch(btn, self.buzz)
             media.append(btn)
         return LandscapeKeyboard(media, self.keyboard_bin)
 
@@ -2250,6 +2266,7 @@ class RemoteApp(Adw.Application):
                  MOD_SHIFT: "⇧", 0x20: "⇧", MOD_ALT: "Alt", MOD_RALT: "AltGr",
                  MOD_SUPER: "⊞"}[bit]
         toggle = Gtk.ToggleButton(label=label, css_classes=["key"], hexpand=True, vexpand=True)
+        buzz_on_touch(toggle, self.buzz)
         self.modifiers[bit] = toggle
         return toggle
 
@@ -2261,6 +2278,7 @@ class RemoteApp(Adw.Application):
 
         def down(*_):
             box.add_css_class("pressed")
+            self.buzz()
             if self.reports and usage not in self.held_keys:
                 self.held_keys.append(usage)
                 self.reports.keys(self.latched_modifiers(), self.held_keys)
@@ -2636,6 +2654,17 @@ class RemoteApp(Adw.Application):
         self.three_start = None
 
     # ----- Keyboard -----
+
+    def buzz(self):
+        """A short vibration for a key touched: the event of the phone's own keyboard, so
+        Settings › Sounds and Vibration › Keyboard applies here too. Nobody waits for the
+        answer: without feedbackd the keys work all the same."""
+        bus = self.get_dbus_connection()
+        if bus is not None:
+            bus.call("org.sigxcpu.Feedback", "/org/sigxcpu/Feedback", "org.sigxcpu.Feedback",
+                     "TriggerFeedback",
+                     GLib.Variant("(ssa{sv}i)", (APP_ID, "key-pressed", {}, -1)),
+                     None, Gio.DBusCallFlags.NONE, -1, None, None)
 
     def take_modifiers(self):
         """The sticky modifiers that are on; they let go after this key."""

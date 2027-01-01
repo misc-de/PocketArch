@@ -285,6 +285,16 @@ class Transform:
         return Transform(self.ops + [("rotate", angle)])
 
 
+class Session:
+    """The session bus: what the app asks of feedbackd."""
+
+    def __init__(self):
+        self.called = []
+
+    def call(self, name, path, iface, method, params, reply, flags, timeout, cancel, finish):
+        self.called.append((name, path, iface, method, params.unpack(), finish))
+
+
 class Application:
     exit_code = 0
 
@@ -294,6 +304,10 @@ class Application:
         self.quits = 0
         self.ran = None
         self.shut_down = False
+        self.session = Session()
+
+    def get_dbus_connection(self):
+        return self.session
 
     def activate(self):
         self.do_activate()
@@ -824,6 +838,71 @@ def test_special_labels(mod, app):
     assert app.special_label(mod.KEY_CAPS) == "⇪" and app.special_label(0x99) == "?"
     app.layout = "de"
     assert app.special_label(mod.KEY_PAGEDOWN) == "Bild↓"
+
+
+# ----- the vibration of a key -----
+
+def buzzes(app):
+    """How often the phone was asked to vibrate since the last look."""
+    called, app.session.called = app.session.called, []
+    # The event of the phone's own keyboard: its settings (Sounds and Vibration) apply. No
+    # callback: nobody waits for an answer, and a phone without feedbackd reports nothing
+    assert all(c == ("org.sigxcpu.Feedback", "/org/sigxcpu/Feedback", "org.sigxcpu.Feedback",
+                     "TriggerFeedback", ("org.plinius.Remote", "key-pressed", {}, -1), None)
+               for c in called)
+    return len(called)
+
+
+def touch(button):
+    """A finger comes down on a GTK button (and has not lifted yet)."""
+    (g,) = [c for c in button.controllers if type(c).__name__ == "GestureClick"]
+    # Before the button's own gesture, which takes the touch for itself
+    assert g.props_["propagation_phase"] is Gtk.PropagationPhase.CAPTURE
+    g.emit("pressed", 1, 0.0, 0.0)
+
+
+def test_every_key_vibrates_once_when_touched(mod, app):
+    capture(app, mod)
+    assert buzzes(app) == 0
+    keys = [w for root in (app.kb_stack.named["landscape"].media,
+                           app.keyboard_bin.props_["child"], app.phone)
+            for w in walk(root) if {"key", "pkey"} & w.css]
+    assert len(keys) > 180                      # both keyboards, every layer, the media rows
+    for w in keys:
+        if [c for c in w.controllers if type(c).__name__ == "GestureDrag"]:
+            press(w)
+            assert buzzes(app) == 1, label_of(w)
+            lift(w)
+        else:
+            touch(w)                            # a media key, Shift, Ctrl, Alt ...: a button
+            assert buzzes(app) == 1, w.props_
+            w.emit("clicked")
+        assert buzzes(app) == 0, label_of(w)    # nothing when the finger lifts
+
+
+def test_the_alternates_vibrate_too(mod, app):
+    capture(app, mod)
+    app.set_layout("de")
+    long_press(app, mod, "a")
+    assert buzzes(app) == 1                     # the touch, not the popover
+    (ae,) = [b for b in app.phone.popover.props_["child"].children if label_of(b) == "ä"]
+    touch(ae)
+    ae.emit("clicked")
+    assert buzzes(app) == 1
+
+
+def test_the_touchpad_does_not_vibrate(mod, app):
+    capture(app, mod)
+    for pad in app.pads:
+        tap(pad)
+    assert buzzes(app) == 0
+
+
+def test_without_a_session_bus_the_keys_type(mod, app):
+    capture(app, mod)
+    app.session = None
+    tap(phone_key(app, "h"))
+    assert keyboard_reports(flush(app)) == [bytes([0, 0, 0x0B]) + bytes(5), bytes(8)]
 
 
 # ----- the landscape page's own layout -----
