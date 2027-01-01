@@ -244,6 +244,11 @@ sync. The image enables `systemd-timesyncd`.
   phone again. `pocketarch-base` sets `wifi.wake-on-wlan=2` ("any") for `wlan0` in NetworkManager:
   the firmware keeps the link and wakes the host on traffic. The driver offers only `any`,
   `disconnect` and `magic-packet`, no packet patterns.
+- **Power save.** Between two beacons of the access point the chip sleeps, and the access point
+  keeps what arrives meanwhile. MediaTek's driver starts with this off, and the chip then listens
+  all the time; Android switches it on, Qualcomm's driver has it on by itself. `pocketarch-base`
+  sets `wifi.powersave=3` for `wlan0`, and NetworkManager applies it with every connection. The
+  hotspot (`ap0`) is not touched. `iw dev wlan0 get power_save` shows it.
 - **Who wakes.** Over a night, Wi-Fi is the most frequent wake-up reason. The frames are mostly
   broadcasts and multicasts of other devices on the network (IPv6 router advertisements, group key
   renewals, vendor broadcasts), so the number depends on the network.
@@ -306,13 +311,15 @@ Typical values with the display off, Wi-Fi, mobile data and Bluetooth on:
 | audio over Bluetooth, no suspend | 0 % | about 3.5–4.5 % an hour (170–180 mA) |
 | a whole day of normal use | | 100 to 4 % in 33 h: lying 2–3 % an hour, in use 3–5 % an hour |
 
-**The SoC does not reach its deepest state.** In suspend MediaTek's SPM reports
-`26M_off_pct = 0` and `vcore_off_pct = 0`: the 26 MHz clock and the Vcore supply stay on. It names
-the reason as `System LPM is blocked by conn` (the connectivity subsystem: Wi-Fi, Bluetooth, GPS,
-FM) in most sleeps and `by md` (the modem) in the rest. This is why the phone draws about 100 mA
-asleep, and why fewer wake-ups would change little: the time awake between suspends is under a
-tenth of the night. With the always-on display, a night without any suspend drew only about 10 mA
-more than one with suspend.
+**Wi-Fi power save decides how deep the SoC sleeps.** With it off, MediaTek's SPM reports
+`26M_off_pct = 0` and `vcore_off_pct = 0` in suspend: the 26 MHz clock and the Vcore supply stay
+on, and it names the reason as `System LPM is blocked by conn` (the connectivity subsystem). With
+it on, both go off in suspend. On the Edge 50 Neo, lying with the always-on display on and Bluetooth
+off, the median current in the awake moments fell from 142 to 58 mA, and the share of time asleep
+rose from 88 to 94 %. The modem can hold the SoC back too (`by md`, a tenth of the
+sleeps or less with a SIM card); the Neo had none in this measurement. The table's values are from
+before, measured on the Plinius with power save off; a night with it on is not measured yet on
+either phone.
 
 ### Battery readings
 
