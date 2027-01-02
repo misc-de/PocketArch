@@ -327,8 +327,11 @@ either phone.
   UPower took it for an always connected power adapter, and `OnBattery` stayed false while the
   battery discharged. `plinius-upower-gauge.service` (`mt6878-device`) removes the permission bits
   of its `online` attribute before upowerd starts, so UPower leaves it out.
-- `charge_counter` of the battery is derived from the percentage and moves only in steps of one
-  percent; it is no real coulomb counter.
+- `charge_counter` of the Plinius's battery is derived from the percentage and moves only in steps
+  of one percent; it is no real coulomb counter, and its scale is wrong: 29.5 mAh a percent, with
+  5204 mAh in `charge_full`. `pocketarch-energy` therefore takes percentage and `charge_full` there
+  (`battery-charge=percent` under `[Energy]` in `device.conf`). `coulomb_get` of `mtk-gauge` stood
+  still as well when read without root. The Edge 50 Neo's `charge_counter` counts in steps of 1 mAh.
 
 ### GPS
 

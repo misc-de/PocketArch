@@ -64,7 +64,10 @@ def test_chip_facts_as_on_the_plinius():
     vienna, plinius = ini(VIENNA / "device.conf"), ini(PLINIUS / "device.conf")
     assert "Dimensity" in vienna["Device"]["Processor"]
     # Same cores, same energy model
-    assert dict(vienna["Energy"]) == dict(plinius["Energy"])
+    # The calibration belongs to the chip, how the charge is read to the phone: the Neo counts itself
+    neo, plinius = dict(vienna["Energy"]), dict(plinius["Energy"])
+    assert "battery-charge" not in neo
+    assert neo == {k: v for k, v in plinius.items() if k.startswith("cpu")}
 
 
 def test_bootcheck_list_judges_the_active_slot_only():

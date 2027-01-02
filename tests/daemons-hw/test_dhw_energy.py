@@ -3,6 +3,7 @@
 # whole samples over a fake cgroup tree, and the daemon with MCE's display state from a fake on a
 # private bus. /sys, /proc and the output files are directories in tmp.
 
+import configparser
 import functools
 import os
 
@@ -562,6 +563,34 @@ def test_thread_id_used_again(energy):
     out = binary("since-boot|1", "sample", *steps, "put|proc/43/time_in_state|cpu0\n500000 0\n1000000 2\n",
                  "sample", "run-file").stdout
     assert usage_lines(out)["system/foo.service"][:4] == ["27.0", "0.0", "520", "0"]
+
+
+def test_battery_drain_from_the_percentage(energy):
+    """A charge_counter that is the percentage of a wrong capacity (Plinius) is not used"""
+    d, binary = energy
+    (d / "device.conf").write_text("[Energy]\nbattery-charge=percent\n")
+    b = d / "power_supply/battery"
+    b.mkdir(parents=True)
+    (b / "type").write_text("Battery\n")
+    (b / "charge_counter").write_text("2857620\n")
+    (b / "charge_full").write_text("5204000\n")
+    (b / "capacity").write_text("97\n")
+    out = binary("battery", "drain|Discharging|2857620|4000000|60000",
+                 "put|power_supply/battery/capacity|96\n",
+                 "drain|Discharging|2828160|4000000|60000",  # 52040 µAh at 4.0 V, not 29460
+                 "drain|Discharging|2828160|4000000|60000",  # the same percent: nothing lost yet
+                 "rm|power_supply/battery/charge_full",
+                 "put|power_supply/battery/capacity|95\n",
+                 "drain|Discharging|2798700|4000000|60000",  # capacity unknown: not counted
+                 ).stdout
+    drains = [line.split("=")[1] for line in out.splitlines() if line.startswith("drain=")]
+    assert drains == ["0.000 0", "749376.000 60000", "0.000 60000", "0.000 0"]
+
+
+def test_the_plinius_reads_its_battery_by_percentage():
+    conf = configparser.ConfigParser()
+    conf.read(PKG / "plinius-device" / "device.conf")
+    assert conf["Energy"]["battery-charge"] == "percent"
 
 
 def test_battery_without_voltage_is_not_counted(energy):

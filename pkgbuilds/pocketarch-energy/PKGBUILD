@@ -2,7 +2,7 @@
 
 pkgname=pocketarch-energy
 pkgver=0.1
-pkgrel=9
+pkgrel=10
 pkgdesc="Estimated battery use per app from processor time and the energy model, for Settings > Battery"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview (no energy model there, the service stays off)
 license=(MIT)
@@ -15,7 +15,7 @@ source=(plinius-energy.c
 	cgroup-unit.h
 	plinius-energy.service
 	LICENSE)
-sha256sums=('b87727fcc4c445c489df31c1e1c1c47c4e565cf2fcd3dbda25bd395a24c5a5c5'
+sha256sums=('f0567606d457cb2907772d1cd6b1fa85588915b63353f63663f22121e0fbe34b'
 	'3edb9703a08b597a5d57a21859f390ccafbed34dd8c2e6dfd4f0e1e9d04a5182'
 	'0f6fbe6c4b08013e2392a50f64459ed4c96288bbcd178b3975c19e692bd6e653'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076')

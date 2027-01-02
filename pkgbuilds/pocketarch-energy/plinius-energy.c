@@ -13,7 +13,7 @@
 // time is weighted with the speed mix of its living threads, so short-lived processes count too.
 //
 // The display state from plinius-mce splits the use into screen on and screen off. Measured
-// battery drain (charge counter while discharging) and screen-on time are recorded alongside,
+// battery drain (charge while discharging) and screen-on time are recorded alongside,
 // so the page can compare the estimate with what the battery lost.
 //
 // Results per hour in RUN_FILE (tmpfs, written at every sample, read by Settings) and
@@ -36,7 +36,8 @@
 #include "cgroup-unit.h"
 
 #define EM_DIR "/sys/kernel/debug/energy_model"
-/* Facts of the phone from the device package, here the calibration of the energy model */
+/* Facts of the phone from the device package, here the calibration of the energy model and how
+ * to read the battery */
 #define DEVICE_CONF "/usr/share/plinius/device.conf"
 #define CGROUP_ROOT "/sys/fs/cgroup"
 #define POWER_SUPPLY_DIR "/sys/class/power_supply"
@@ -640,20 +641,33 @@ static struct {
 	guint timer;
 	gint64 last_boottime;
 	gint64 last_saved_hour;
-	/* Battery: charge counter (µAh) at the last sample while discharging */
+	/* Battery: charge at the last sample while discharging, in µAh or, with charge_from_percent,
+	 * in percent */
 	char *battery_dir;
-	double last_charge_uah;
+	gboolean charge_from_percent;
+	double last_charge;
 	gboolean last_discharging;
 } self = {
 	.screen_on = TRUE,
 	.last_saved_hour = -1,
 };
 
+/*
+ * Some fuel gauge drivers have no real charge counter: theirs is the percentage times a capacity
+ * that is not the battery's. The device package says so (DEVICE_CONF, [Energy],
+ * battery-charge=percent); the charge is then the percentage of charge_full.
+ */
 static void
 find_battery (void)
 {
+	g_autoptr(GKeyFile) conf = g_key_file_new ();
+	g_autofree char *source = NULL;
 	g_autoptr(GDir) dir = g_dir_open (POWER_SUPPLY_DIR, 0, NULL);
 	const char *name;
+
+	if (g_key_file_load_from_file (conf, DEVICE_CONF, G_KEY_FILE_NONE, NULL))
+		source = g_key_file_get_string (conf, "Energy", "battery-charge", NULL);
+	self.charge_from_percent = g_strcmp0 (source, "percent") == 0;
 
 	while (dir && (name = g_dir_read_name (dir)) != NULL) {
 		g_autofree char *type_path = g_build_filename (POWER_SUPPLY_DIR, name, "type", NULL);
@@ -672,26 +686,35 @@ find_battery (void)
 static double
 battery_drain_mj (double elapsed_ms, double *discharging_ms)
 {
-	g_autofree char *status_path = NULL, *counter_path = NULL, *voltage_path = NULL, *status = NULL;
-	double charge, voltage, mj = 0;
+	g_autofree char *status_path = NULL, *charge_path = NULL, *full_path = NULL, *voltage_path = NULL;
+	g_autofree char *status = NULL;
+	double charge, full, voltage, unit_uah = 1, mj = 0;
 	gboolean discharging;
 
 	*discharging_ms = 0;
 	if (self.battery_dir == NULL)
 		return 0;
 	status_path = g_build_filename (self.battery_dir, "status", NULL);
-	counter_path = g_build_filename (self.battery_dir, "charge_counter", NULL);
+	charge_path = g_build_filename (self.battery_dir,
+					self.charge_from_percent ? "capacity" : "charge_counter", NULL);
 	voltage_path = g_build_filename (self.battery_dir, "voltage_now", NULL);
 	discharging = g_file_get_contents (status_path, &status, NULL, NULL) && g_str_has_prefix (status, "Discharging");
-	if (!read_number (counter_path, &charge) || !read_number (voltage_path, &voltage))
+	if (!read_number (charge_path, &charge) || !read_number (voltage_path, &voltage))
 		discharging = FALSE;
-	if (discharging && self.last_discharging && charge <= self.last_charge_uah) {
+	if (self.charge_from_percent) {
+		full_path = g_build_filename (self.battery_dir, "charge_full", NULL);
+		if (read_number (full_path, &full))
+			unit_uah = full / 100;
+		else
+			discharging = FALSE;
+	}
+	if (discharging && self.last_discharging && charge <= self.last_charge) {
 		/* µAh × V × 3.6 = mJ */
-		mj = (self.last_charge_uah - charge) * (voltage / 1e6) * 3.6;
+		mj = (self.last_charge - charge) * unit_uah * (voltage / 1e6) * 3.6;
 		*discharging_ms = elapsed_ms;
 	}
 	self.last_discharging = discharging;
-	self.last_charge_uah = charge;
+	self.last_charge = charge;
 	return mj;
 }
 
