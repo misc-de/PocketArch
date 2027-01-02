@@ -32,6 +32,11 @@ ACTION=="change", SUBSYSTEM=="drm", KERNEL=="card*", ENV{DEVTYPE}=="drm_minor", 
 # The levels the panel is normally used at, for Phosh's slider and auto brightness (pocketarch-phosh
 # 0196). 14056 is where Motorola's own normal range ends (brightnessRange in the vendor's
 # etc/sensors/als_comp_config.xml), up to 16248 follows the mode for sunlight: with it on, the light
-# sensor under the panel read 192 lux in a room of 46. Below 647 the eye hardly sees a difference
+# sensor under the panel read 192 lux in a room of 46. Below 647 the eye hardly sees a difference.
+# _AUTO is auto brightness from dark to bright light, as shares of the slider (pocketarch-phosh 0199):
+# at 0 lux, from 5, 15, 60, 150, 250 and 350 on. Up to 100 lux they follow Motorola's own table
+# (config_autoBrightnessDisplayValuesNits in the vendor's framework overlay: 8 nits at 3 lux, 64 at
+# 20, 82 at 40), above it they are brighter than that, as Phosh's own shares are
 ACTION!="remove", SUBSYSTEM=="backlight", KERNEL=="panel0-backlight", \
-	ENV{POCKETARCH_BACKLIGHT_MIN}="647", ENV{POCKETARCH_BACKLIGHT_MAX}="14056"
+	ENV{POCKETARCH_BACKLIGHT_MIN}="647", ENV{POCKETARCH_BACKLIGHT_MAX}="14056", \
+	ENV{POCKETARCH_BACKLIGHT_AUTO}="0.20 0.50 0.58 0.65 0.75 0.85 1.00"

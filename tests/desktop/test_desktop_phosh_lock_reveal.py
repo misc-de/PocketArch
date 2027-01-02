@@ -21,6 +21,8 @@
 # update_slide_hint () finds; beside a sensor its label still takes two lines.
 # 0197: the slide hint stays at the bottom edge below the fingerprint target and goes above it only
 # where it doesn't fit there (update_slide_hint (), read_biomd_properties ()).
+# 0200: with little room below the target the hint's arrow moves lower, so that its way up ends
+# below the target (update_slide_hint (), common.css).
 
 import re
 import shutil
@@ -41,6 +43,7 @@ CORNER = next(PHOSH.glob("0126-lockscreen-*.patch"))
 ENROLLED = next(PHOSH.glob("0175-lockscreen-*.patch"))
 LEFT = next(PHOSH.glob("0186-lockscreen-*.patch"))
 BELOW = next(PHOSH.glob("0197-lockscreen-*.patch"))
+ARROW = next(PHOSH.glob("0200-lockscreen-*.patch"))
 
 # Harness time: the quiet time and one "second" of g_timeout_add_seconds in milliseconds
 SETTLE_MS = 150
@@ -839,7 +842,7 @@ typedef enum { GTK_ALIGN_FILL, GTK_ALIGN_START, GTK_ALIGN_END, GTK_ALIGN_CENTER 
 typedef struct _GtkWidget GtkWidget;
 struct _GtkWidget {
   const char *name; int margin_bottom; int height; int margin_top;
-  GtkAlign halign; int max_width_chars; GtkWidget *child;
+  GtkAlign halign; int max_width_chars; GtkWidget *child; gboolean low_arrow;
 };
 #define GTK_WIDGET(w) ((GtkWidget *) (w))
 #define GTK_BIN(w) ((GtkWidget *) (w))
@@ -849,6 +852,13 @@ struct _GtkWidget {
 static void gtk_widget_set_halign (GtkWidget *w, GtkAlign align) { w->halign = align; }
 static GtkWidget *gtk_bin_get_child (GtkWidget *w) { return w->child; }
 static void gtk_label_set_max_width_chars (GtkWidget *w, int chars) { w->max_width_chars = chars; }
+
+static void
+phosh_util_toggle_style_class (GtkWidget *w, const char *style_class, gboolean toggle)
+{
+  if (g_str_equal (style_class, "plinius-low-arrow"))
+    w->low_arrow = toggle;
+}
 
 static void gtk_widget_set_margin_bottom (GtkWidget *w, int margin) { w->margin_bottom = margin; }
 static int gtk_widget_get_margin_bottom (GtkWidget *w) { return w->margin_bottom; }
@@ -918,10 +928,15 @@ main (int argc, char **argv)
   update_slide_hint (&self);
   /* Once more, as with each signal from biomd: the margin set before doesn't count */
   update_slide_hint (&self);
-  printf ("emergency=%d unlock=%d hint=%d place=%s chars=%d\n", button.margin_bottom,
+  if (argc > 9) {
+    /* The target goes away again (biomd idle) */
+    the_priv.udfps_active = FALSE;
+    update_slide_hint (&self);
+  }
+  printf ("emergency=%d unlock=%d hint=%d place=%s chars=%d arrow=%s\n", button.margin_bottom,
           box.margin_bottom, hint.margin_bottom,
           button.halign == GTK_ALIGN_START ? "left" : "moved",
-          label.max_width_chars);
+          label.max_width_chars, hint.low_arrow ? "low" : "normal");
   return 0;
 }
 """
@@ -957,21 +972,21 @@ def test_beside_the_sensor_the_label_takes_two_lines(slide):
     # (32 logical px); the button at the bottom edge beside the sensor, its label on two lines
     r = run(slide, str(2158 - 95), "0").stdout.split()
     assert r[:2] == ["emergency=16", "unlock=145"]
-    assert r[3:] == ["place=left", "chars=12"]
+    assert r[3:5] == ["place=left", "chars=12"]
 
 
 def test_without_a_sensor_the_button_sits_at_the_bottom_edge(slide):
     r = run(slide, "0", "0").stdout.split()
-    assert r[:2] == ["emergency=16", "unlock=80"] and r[3:] == ["place=left", "chars=-1"]
+    assert r[:2] == ["emergency=16", "unlock=80"] and r[3:5] == ["place=left", "chars=-1"]
     # Turned the sensor isn't below the button: the label keeps its one line as well
     r = run(slide, str(2158 - 95), "1").stdout.split()
-    assert r[:2] == ["emergency=16", "unlock=80"] and r[3:] == ["place=left", "chars=-1"]
+    assert r[:2] == ["emergency=16", "unlock=80"] and r[3:5] == ["place=left", "chars=-1"]
 
 
 def test_without_an_enrolled_finger_the_page_centers_as_without_a_sensor(slide):
     # Nobody touches the sensor: no room kept above it, the label on one line
     r = run(slide, str(2158 - 95), "0", "0", "0").stdout.split()
-    assert r[:2] == ["emergency=16", "unlock=80"] and r[3:] == ["place=left", "chars=-1"]
+    assert r[:2] == ["emergency=16", "unlock=80"] and r[3:5] == ["place=left", "chars=-1"]
     # The target that shows while enrolling still moves the slide hint
     assert hint(slide, PLINIUS, enrolled=0) == 11
 
@@ -1013,6 +1028,61 @@ def test_the_slide_hint_goes_above_a_target_at_the_very_bottom(slide):
     # At scale 2: 57 px below it are just enough for the smallest margin, 56 px are not
     assert hint(slide, (2186, 100, 1080, 2400, 540)) == 4
     assert hint(slide, (2188, 100, 1080, 2400, 540)) == 156 + 14
+
+
+def arrow(slide, phone, active=1, transform=0, *more):
+    y, radius, *panel = phone
+    out = run(slide, *(str(v) for v in (y - radius, transform, active, 1, y + radius, *panel, *more)))
+    return out.stdout.split()[5].removeprefix("arrow=")
+
+
+def arrow_ways(css):
+    """The arrow's shift at rest and at the top of its way, per animation."""
+    ways = {}
+    for name in ("pulsate", "pulsate-low"):
+        frames = block(css, f"@keyframes {name} {{", "\n}")
+        rest, top, end = (int(v) for v in re.findall(r"translateY\((-?\d+)(?:px)?\)", frames))
+        assert rest == end
+        ways[name] = rest, top
+    return ways
+
+
+@pytest.mark.parametrize("phone, way", [(PLINIUS, "low"), (ULTRA, "normal"), (NEO, "low")])
+def test_the_arrow_on_its_way_up_stays_below_the_target(slide, prepared, phone, way):
+    assert arrow(slide, phone) == way
+    ways = arrow_ways((prepared / "src/stylesheet/common.css").read_text())
+    rest, top = ways["pulsate-low" if way == "low" else "pulsate"]
+    y, radius, width, height, logical = phone
+    room = int((height - y - radius) / (width / logical)) - hint(slide, phone) - 55
+    # The image is empty in its upper 8 px and its lower 10 px
+    assert room + 8 + top >= 2
+    assert rest <= 10
+
+
+def test_the_arrow_moves_lower_only_below_a_target_close_to_it(slide):
+    assert arrow(slide, NEO, active=0) == "normal"
+    assert arrow(slide, NEO, transform=1) == "normal"
+    # Above a target at the very bottom there is room
+    assert arrow(slide, (2188, 100, 1080, 2400, 540)) == "normal"
+    # At scale 2, hint and margin 87 px tall: 95 px below the target are enough, 94 px are not
+    assert arrow(slide, (2110, 100, 1080, 2400, 540)) == "normal"
+    assert arrow(slide, (2112, 100, 1080, 2400, 540)) == "low"
+    # Once the target goes the arrow moves as before
+    assert arrow(slide, NEO, 1, 0, "idle") == "normal"
+
+
+def test_the_low_arrow_rests_where_its_animation_starts(prepared):
+    css = (prepared / "src/stylesheet/common.css").read_text()
+    rule = block(css, ".plinius-low-arrow .phosh-lockscreen-arrow {", "}")
+    assert "animation-name: pulsate-low;" in rule
+    assert f"translateY({arrow_ways(css)['pulsate-low'][0]}px)" in rule
+
+
+def test_pkgbuild_applies_the_low_arrow_after_the_auto_brightness():
+    pkgbuild = (PHOSH / "PKGBUILD").read_text()
+    applied = re.findall(r'patch -d phosh -Np1 -i "\$srcdir/(\d{4})-', pkgbuild)
+    assert applied[applied.index("0199") + 1] == "0200"
+    assert ARROW.name in pkgbuild
 
 
 def test_the_slide_hint_s_margin_is_its_box_s(prepared):

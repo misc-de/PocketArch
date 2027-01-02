@@ -707,7 +707,9 @@ display and the panel's doze mode: [standby.md](standby.md#always-on-display).
   (`POCKETARCH_BACKLIGHT_MIN` and `_MAX`, `pocketarch-phosh` 0196): the slider covers these, evenly
   for the eye, and only auto brightness goes above, in sunlight (from 2000 lux on, until it falls
   below 1000). Motorola's light sensor service takes the panel's own light off its readings only up
-  to 14056.
+  to 14056. The same rule tells how bright auto brightness is at which light
+  (`POCKETARCH_BACKLIGHT_AUTO`, 0199), indoors as in Motorola's own table: Phosh's usual shares of the
+  slider gave this panel 12 to 34 nits at 36 lux instead of about 80.
 - `plinius-kmod` is built against exactly one kernel release: its symbol CRCs come from the kernel
   image (`tools/kernel-crcs.py`), and the build checks the shared structures against the kernel's
   BTF (`tools/kernel-abi.py`).

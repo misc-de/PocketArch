@@ -3,7 +3,7 @@
 
 pkgname=pocketarch-phosh
 pkgver=0.59.0
-pkgrel=121
+pkgrel=123
 pkgdesc="Phosh mobile shell with a restart button, NFC, cast and USB switches and settings for the notch, the app overview and the calendar week"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # Debug symbols in a -debug package (ALARM's makepkg.conf has !debug): perf names Phosh's functions
@@ -263,6 +263,8 @@ source=(
 	0196-backlight-A-panel-s-normal-range-and-its-sunlight-mo.patch
 	0197-lockscreen-The-slide-hint-at-the-bottom-edge-below-t.patch
 	0198-top-panel-All-four-corner-buttons-as-far-from-the-ed.patch
+	0199-auto-brightness-bucket-Each-panel-s-own-levels.patch
+	0200-lockscreen-The-slide-hint-s-arrow-stays-below-the-fi.patch
 	phoc-ini-merge
 )
 sha256sums=('SKIP'
@@ -467,6 +469,8 @@ sha256sums=('SKIP'
 	'8aa989023bf1928d09f81b6aca5078c873c04f80148d740236b7d47cf6351545'
 	'a827667c32c44f530b87d5ffa1ed324cb326a24c9881de74a7f3bc60f162899b'
 	'0fcfa90e31ba5a5b6297e96ac0de2f01ee262333ee5b1246a6d46630ac748aa2'
+	'deff086eb61ca7d846be5cd5fd5dbb983f0fde036a46fc114e127a0d50b87620'
+	'609d2d45fc57c339f8668cddf131925e832bb955c138e09f68d96e49bff2dfc7'
 	'f4ee3592e25f6a41fe0f3042097a060c54a09070dd3f6b55edc1905870af3be6')
 
 prepare() {
@@ -979,6 +983,10 @@ prepare() {
 	patch -d phosh -Np1 -i "$srcdir/0197-lockscreen-The-slide-hint-at-the-bottom-edge-below-t.patch"
 	# Top panel: the buttons in its four corners as far from the top and bottom as from the sides
 	patch -d phosh -Np1 -i "$srcdir/0198-top-panel-All-four-corner-buttons-as-far-from-the-ed.patch"
+	# Auto brightness: how bright at which light is each panel's own, where its device tells it
+	patch -d phosh -Np1 -i "$srcdir/0199-auto-brightness-bucket-Each-panel-s-own-levels.patch"
+	# Lock screen: the slide hint's arrow lower where its way up would reach into the fingerprint target
+	patch -d phosh -Np1 -i "$srcdir/0200-lockscreen-The-slide-hint-s-arrow-stays-below-the-fi.patch"
 	# German: "WiFi" instead of "WLAN" in Phosh's own translation (msgstr lines only)
 	sed -i '/^msgstr/,/^$/{/^#/!s/WLAN\([^;]\)/WiFi\1/g}' phosh/po/de.po
 }

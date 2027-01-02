@@ -837,10 +837,19 @@ def test_the_levels_the_panel_is_normally_used_at():
     assert 'SUBSYSTEM=="backlight"' in rule and 'KERNEL=="panel0-backlight"' in rule
     # change events (each new level sends one) write the device's properties anew
     assert 'ACTION!="remove"' in rule
-    given = dict(re.findall(r'ENV\{(\w+)\}="(\d+)"', rule))
+    given = dict(re.findall(r'ENV\{(\w+)\}="([^"]+)"', rule))
+    auto = given.pop("POCKETARCH_BACKLIGHT_AUTO")
     assert given == {"POCKETARCH_BACKLIGHT_MIN": "647", "POCKETARCH_BACKLIGHT_MAX": "14056"}
     (patch,) = (CTWO.parent / "pocketarch-phosh").glob("0196-*.patch")
     assert all(f'"{name}"' in patch.read_text() for name in given)
+    # Auto brightness, seven shares of the slider (0199): at 15 to 100 lux about Motorola's own 64 to 90
+    # nits, which are its levels 85 to 100 of 255
+    (patch,) = (CTWO.parent / "pocketarch-phosh").glob("0199-*.patch")
+    assert '"POCKETARCH_BACKLIGHT_AUTO"' in patch.read_text()
+    shares = [float(s) for s in auto.split(" ")]
+    assert len(shares) == 7 and shares == sorted(shares) and shares[-1] == 1.0
+    low, high = 647 ** 0.5, 14056 ** 0.5
+    assert 85 <= (low + shares[2] * (high - low)) ** 2 / 16248 * 255 <= 100
 
 
 def test_networkmanager_leaves_the_factory_test_link():

@@ -1,0 +1,93 @@
+From d055a5a97455d92dc4299438f6364fcf68f90fa3 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 06:51:29 +0100
+Subject: [PATCH] lockscreen: The slide hint's arrow stays below the
+ fingerprint target
+
+Where the sensor leaves little room below it (Edge 50 Neo, Plinius), the
+arrow above "Slide up to unlock" moved into the fingerprint target on its
+way up: it rests 6 px below the target and goes up by 14.
+
+The arrow's image is empty in its lower 10 px. With little room the arrow
+now goes down by these, closer to the label, and ends 2 px below the
+target. The label keeps its place, and with more room (Edge 50 Ultra)
+nothing changes.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/lockscreen.c          |  8 ++++++++
+ src/stylesheet/common.css | 15 +++++++++++++++
+ 2 files changed, 23 insertions(+)
+
+diff --git a/src/lockscreen.c b/src/lockscreen.c
+index 41892a83..7e7aac65 100644
+--- a/src/lockscreen.c
++++ b/src/lockscreen.c
+@@ -59,6 +59,10 @@
+ #define SLIDE_HINT_MIN_MARGIN 4
+ /* The arrow's image is empty in its upper 8 px: this far into the target keeps the arrow 6 px off */
+ #define SLIDE_HINT_OVERLAP    2
++/* With less room than this below the target the arrow's 14 px way up would reach into it */
++#define SLIDE_HINT_ARROW_ROOM 8
++/* The arrow moves closer to its label then (common.css) */
++#define SLIDE_HINT_LOW_ARROW_CLASS "plinius-low-arrow"
+ /* The gap kept above the sensor where the hint doesn't fit below it */
+ #define SLIDE_HINT_SENSOR_GAP 14
+ 
+@@ -1205,6 +1209,7 @@ update_slide_hint (PhoshLockscreen *self)
+   PhoshMonitor *monitor;
+   GtkWidget *label;
+   int margin = SLIDE_HINT_MARGIN, button, sensor;
++  gboolean low_arrow = FALSE;
+ 
+   monitor = phosh_shell_get_builtin_monitor (shell) ?: phosh_shell_get_primary_monitor (shell);
+ 
+@@ -1220,9 +1225,12 @@ update_slide_hint (PhoshLockscreen *self)
+     margin = MIN (margin, below + SLIDE_HINT_OVERLAP - hint);
+     if (margin < SLIDE_HINT_MIN_MARGIN)
+       margin = ceil ((monitor->height - priv->udfps_top) / ratio) + SLIDE_HINT_SENSOR_GAP;
++    else
++      low_arrow = below - hint - margin < SLIDE_HINT_ARROW_ROOM;
+   }
+ 
+   gtk_widget_set_margin_bottom (priv->box_slide_hint, margin);
++  phosh_util_toggle_style_class (priv->box_slide_hint, SLIDE_HINT_LOW_ARROW_CLASS, low_arrow);
+ 
+   /*
+    * The unlock page keeps clear of the sensor whether its target shows or not: the finger goes
+diff --git a/src/stylesheet/common.css b/src/stylesheet/common.css
+index e4abee00..468ecc54 100644
+--- a/src/stylesheet/common.css
++++ b/src/stylesheet/common.css
+@@ -547,6 +547,15 @@ phosh-lockscreen-bg {
+   animation-iteration-count: 8;
+ }
+ 
++/*
++ * Plinius: little room below the fingerprint target (lockscreen.c). The arrow's image is empty in
++ * its lower 10 px: the arrow goes down by these and the label keeps its place.
++ */
++.plinius-low-arrow .phosh-lockscreen-arrow {
++  -gtk-icon-transform: translateY(10px);
++  animation-name: pulsate-low;
++}
++
+ .phosh-lockscreen-arrow + label {
+   opacity: 0.55;
+   text-shadow: 1px 1px 1.1px rgba(0, 0, 0, 0.6);
+@@ -585,6 +594,12 @@ entry.phosh-lockscreen-pin:focus {
+   100% {-gtk-icon-transform: translateY(0); opacity: 0.7;}
+ }
+ 
++@keyframes pulsate-low {
++  0% {-gtk-icon-transform: translateY(10px); opacity: 0.7;}
++  35% {-gtk-icon-transform: translateY(-4px); opacity: 1;}
++  100% {-gtk-icon-transform: translateY(10px); opacity: 0.7;}
++}
++
+ /* Lockscreen keypad */
+ phosh-keypad label.digit {
+   font-size: 200%;
+-- 
+2.56.1
+

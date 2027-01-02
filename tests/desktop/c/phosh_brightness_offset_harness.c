@@ -84,6 +84,8 @@ static void phosh_backlight_init (PhoshBacklight *self) { self->value = 0.5; }
 const char *phosh_backlight_get_name (PhoshBacklight *self) { return "fake"; }
 int phosh_backlight_get_levels (PhoshBacklight *self) { return 100; }
 double phosh_backlight_get_relative (PhoshBacklight *self) { return self->value; }
+/* As a device's udev rule has them */
+const char *phosh_backlight_get_auto_levels (PhoshBacklight *self) { return g_getenv ("LEVELS"); }
 
 /* As the Edge 50 Ultra's with SUNLIGHT set: a mode for sunlight above 1.0 */
 double

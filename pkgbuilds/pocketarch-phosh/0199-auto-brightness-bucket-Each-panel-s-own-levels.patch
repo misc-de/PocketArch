@@ -1,0 +1,270 @@
+From 15006becff1dd48821f04c00dfd1d61cb00a1c21 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 06:38:35 +0100
+Subject: [PATCH] auto-brightness-bucket: Each panel's own levels
+
+Plinius: on the Edge 50 Ultra auto brightness was far too dark indoors.
+In a room of 36 lux it gave the panel 12 nits, or 34 coming from brighter
+light; Motorola's own table has 78 there. The brightness of each bucket is
+a share of the slider, and what that share looks like depends on the
+panel and its curve.
+
+A device can now tell its own shares in a udev rule
+(POCKETARCH_BACKLIGHT_AUTO on the backlight device): seven numbers from
+dark to bright light, up to full brightness. The two buckets of sunlight
+stay as they are. Without the rule, or with one that makes no sense, all
+stays as it was.
+---
+ src/auto-brightness-bucket.c | 59 +++++++++++++++++++++++++++++++++++-
+ src/auto-brightness-bucket.h |  2 ++
+ src/backlight-priv.h         |  1 +
+ src/backlight-sysfs.c        |  3 ++
+ src/backlight.c              | 33 ++++++++++++++++++++
+ src/backlight.h              |  1 +
+ src/brightness-manager.c     | 14 +++++++++
+ 7 files changed, 112 insertions(+), 1 deletion(-)
+
+diff --git a/src/auto-brightness-bucket.c b/src/auto-brightness-bucket.c
+index 30993e89..4eb139e7 100644
+--- a/src/auto-brightness-bucket.c
++++ b/src/auto-brightness-bucket.c
+@@ -59,12 +59,17 @@ static Bucket buckets[] = {
+ #define DARKEN_DEBOUNCE   8 /* s */
+ 
+ 
++/* Plinius: the buckets up to full brightness, those after them are sunlight */
++#define N_LEVELS 7
++
++
+ struct _PhoshAutoBrightnessBucket {
+   GObject               parent;
+ 
+   PhoshBacklight       *backlight;
+   double                brightness;
+   uint                  index;
++  double                levels[G_N_ELEMENTS (buckets)]; /* Plinius: of each bucket, see set_levels () */
+ 
+   /* Plinius: debouncing, see BRIGHTEN_DEBOUNCE */
+   gboolean              fresh;         /* next level applies at once */
+@@ -113,7 +118,7 @@ find_bucket (uint index, double level)
+ static void
+ set_index (PhoshAutoBrightnessBucket *self, uint index)
+ {
+-  self->brightness = buckets[index].brightness;
++  self->brightness = self->levels[index];
+ 
+   if (self->index == index)
+     return;
+@@ -287,6 +292,8 @@ phosh_auto_brightness_bucket_class_init (PhoshAutoBrightnessBucketClass *klass)
+ static void
+ phosh_auto_brightness_bucket_init (PhoshAutoBrightnessBucket *self)
+ {
++  for (uint i = 0; i < G_N_ELEMENTS (buckets); i++)
++    self->levels[i] = buckets[i].brightness;
+   self->brightness = 0.55;
+   self->index = 3;
+   self->fresh = TRUE;
+@@ -315,3 +322,53 @@ phosh_auto_brightness_bucket_reset (PhoshAutoBrightnessBucket *self)
+   g_clear_handle_id (&self->pending_id, g_source_remove);
+   self->fresh = TRUE;
+ }
++
++
++static gboolean
++parse_levels (const char *str, double *levels)
++{
++  g_auto (GStrv) parts = g_strsplit (str, " ", -1);
++  double last = 0.0;
++
++  if (g_strv_length (parts) != N_LEVELS)
++    return FALSE;
++
++  for (uint i = 0; i < N_LEVELS; i++) {
++    char *end;
++
++    levels[i] = g_ascii_strtod (parts[i], &end);
++    /* Written this way NaN fails too */
++    if (end == parts[i] || *end != '\0' || !(levels[i] >= last && levels[i] <= 1.0))
++      return FALSE;
++    last = levels[i];
++  }
++
++  return TRUE;
++}
++
++
++/**
++ * phosh_auto_brightness_bucket_set_levels:
++ * @self: The bucket tracker
++ * @str:(nullable): The brightness in each bucket up to full brightness
++ *
++ * Plinius: what a bucket's brightness looks like depends on the panel, so a device can tell its
++ * own: seven numbers from 0.0 to 1.0, none below the one before, with a space in between. %NULL
++ * stands for the usual ones. The brightness is the new one at once, without a notification.
++ */
++void
++phosh_auto_brightness_bucket_set_levels (PhoshAutoBrightnessBucket *self, const char *str)
++{
++  double levels[N_LEVELS];
++  gboolean valid;
++
++  g_return_if_fail (PHOSH_IS_AUTO_BRIGHTNESS_BUCKET (self));
++
++  valid = str && parse_levels (str, levels);
++  if (str && !valid)
++    g_warning ("Ignoring the auto brightness levels '%s'", str);
++
++  for (uint i = 0; i < N_LEVELS; i++)
++    self->levels[i] = valid ? levels[i] : buckets[i].brightness;
++  self->brightness = self->levels[self->index];
++}
+diff --git a/src/auto-brightness-bucket.h b/src/auto-brightness-bucket.h
+index e461f67e..01f0f785 100644
+--- a/src/auto-brightness-bucket.h
++++ b/src/auto-brightness-bucket.h
+@@ -19,5 +19,7 @@ G_DECLARE_FINAL_TYPE (PhoshAutoBrightnessBucket, phosh_auto_brightness_bucket,
+ 
+ PhoshAutoBrightnessBucket *phosh_auto_brightness_bucket_new (void);
+ void                       phosh_auto_brightness_bucket_reset (PhoshAutoBrightnessBucket *self);
++void                       phosh_auto_brightness_bucket_set_levels (PhoshAutoBrightnessBucket *self,
++                                                                    const char                *str);
+ 
+ G_END_DECLS
+diff --git a/src/backlight-priv.h b/src/backlight-priv.h
+index c7169e0f..002ab79c 100644
+--- a/src/backlight-priv.h
++++ b/src/backlight-priv.h
+@@ -29,6 +29,7 @@ struct _PhoshBacklightClass {
+ void phosh_backlight_backend_update_level (PhoshBacklight *self, int level);
+ void phosh_backlight_set_range (PhoshBacklight *self, int min, int max, PhoshBacklightScale scale);
+ void phosh_backlight_set_normal_range (PhoshBacklight *self, int min, int max);
++void phosh_backlight_set_auto_levels (PhoshBacklight *self, const char *levels);
+ void phosh_backlight_set_name (PhoshBacklight *self, const char *name);
+ 
+ G_END_DECLS
+diff --git a/src/backlight-sysfs.c b/src/backlight-sysfs.c
+index 845745bc..0b6ef1a9 100644
+--- a/src/backlight-sysfs.c
++++ b/src/backlight-sysfs.c
+@@ -234,6 +234,9 @@ initable_init (GInitable *initable, GCancellable *cancel, GError **error)
+                                       g_udev_device_get_property_as_int (self->device,
+                                                                          "POCKETARCH_BACKLIGHT_MAX"));
+   }
++  phosh_backlight_set_auto_levels (PHOSH_BACKLIGHT (self),
++                                   g_udev_device_get_property (self->device,
++                                                               "POCKETARCH_BACKLIGHT_AUTO"));
+ 
+   self->device_name = g_strdup (g_udev_device_get_name (self->device));
+   self->device_path = realpath (g_udev_device_get_sysfs_path (self->device), NULL);
+diff --git a/src/backlight.c b/src/backlight.c
+index e1531c6a..b7e5610f 100644
+--- a/src/backlight.c
++++ b/src/backlight.c
+@@ -44,6 +44,7 @@ typedef struct _PhoshBacklightPrivate {
+   GObject  parent;
+ 
+   char    *name;
++  char    *auto_levels; /* Plinius: see phosh_backlight_get_auto_levels () */
+   PhoshBacklightScale scale;
+   /* Plinius: the device told the range, see phosh_backlight_set_normal_range () */
+   gboolean normal_range;
+@@ -174,6 +175,7 @@ phosh_backlight_dispose (GObject *object)
+   g_clear_object (&priv->cancel);
+ 
+   g_clear_pointer (&priv->name, g_free);
++  g_clear_pointer (&priv->auto_levels, g_free);
+ 
+   G_OBJECT_CLASS (phosh_backlight_parent_class)->dispose (object);
+ }
+@@ -466,6 +468,37 @@ phosh_backlight_get_relative_max (PhoshBacklight *self)
+ }
+ 
+ 
++void
++phosh_backlight_set_auto_levels (PhoshBacklight *self, const char *levels)
++{
++  PhoshBacklightPrivate *priv = phosh_backlight_get_instance_private (self);
++
++  g_return_if_fail (PHOSH_IS_BACKLIGHT (self));
++
++  g_set_str (&priv->auto_levels, levels);
++}
++
++
++/**
++ * phosh_backlight_get_auto_levels:
++ * @self: The backlight
++ *
++ * Plinius: the relative brightness auto brightness gives this panel from dark to bright light, as
++ * phosh_auto_brightness_bucket_set_levels() takes it.
++ *
++ * Returns:(nullable): The levels, %NULL if the device doesn't tell
++ */
++const char *
++phosh_backlight_get_auto_levels (PhoshBacklight *self)
++{
++  PhoshBacklightPrivate *priv = phosh_backlight_get_instance_private (self);
++
++  g_return_val_if_fail (PHOSH_IS_BACKLIGHT (self), NULL);
++
++  return priv->auto_levels;
++}
++
++
+ const char *
+ phosh_backlight_get_name (PhoshBacklight *self)
+ {
+diff --git a/src/backlight.h b/src/backlight.h
+index 069f2e1e..d0db2c5f 100644
+--- a/src/backlight.h
++++ b/src/backlight.h
+@@ -25,6 +25,7 @@ void                phosh_backlight_set_brightness (PhoshBacklight *self, double
+ double              phosh_backlight_get_relative (PhoshBacklight *self);
+ void                phosh_backlight_set_relative (PhoshBacklight *self, double val);
+ double              phosh_backlight_get_relative_max (PhoshBacklight *self);
++const char         *phosh_backlight_get_auto_levels (PhoshBacklight *self);
+ void                phosh_backlight_get_range (PhoshBacklight *self,
+                                                int            *min_brightness,
+                                                int            *max_brightness);
+diff --git a/src/brightness-manager.c b/src/brightness-manager.c
+index 605447f3..de1eb92f 100644
+--- a/src/brightness-manager.c
++++ b/src/brightness-manager.c
+@@ -540,6 +540,18 @@ on_night_light_temp_changed (PhoshBrightnessManager *self,
+ }
+ 
+ 
++/* Plinius: each panel's own, see phosh_backlight_get_auto_levels () */
++static void
++update_auto_levels (PhoshBrightnessManager *self)
++{
++  if (!self->auto_brightness.tracker || !self->backlight)
++    return;
++
++  phosh_auto_brightness_bucket_set_levels (PHOSH_AUTO_BRIGHTNESS_BUCKET (self->auto_brightness.tracker),
++                                           phosh_backlight_get_auto_levels (self->backlight));
++}
++
++
+ static void
+ set_auto_brightness_tracker (PhoshBrightnessManager *self)
+ {
+@@ -548,6 +560,7 @@ set_auto_brightness_tracker (PhoshBrightnessManager *self)
+ 
+   /* TODO: allow for different brightness trackers */
+   self->auto_brightness.tracker = PHOSH_AUTO_BRIGHTNESS (phosh_auto_brightness_bucket_new ());
++  update_auto_levels (self);
+   g_signal_connect_swapped (self->auto_brightness.tracker,
+                             "notify::brightness",
+                             G_CALLBACK (on_auto_brightness_changed),
+@@ -812,6 +825,7 @@ set_backlight (PhoshBrightnessManager *self, PhoshBacklight *backlight)
+                               "notify::brightness",
+                               G_CALLBACK (on_backlight_brightness_changed),
+                               self);
++    update_auto_levels (self);
+     if (self->auto_brightness.enabled)
+       on_auto_brightness_changed (self);
+     else
+-- 
+2.56.1
+

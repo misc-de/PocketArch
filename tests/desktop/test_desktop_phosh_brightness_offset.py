@@ -5,7 +5,7 @@
 # brightness-manager.c and the light tracker from the prepared tree are compiled as they are into
 # c/phosh_brightness_offset_harness.c, which has the light, the clock and the display switched by
 # commands. 0196: the offset comes back only once while the display is on, and full brightness in
-# sunlight is the panel's mode for it. 49 lux are 0.40 to the tracker, 200 lux 0.55, 500 lux 0.85 and 3 lux 0.10.
+# sunlight is the panel's mode for it. 0199: a device tells how bright its panel is at which light. 49 lux are 0.40 to the tracker, 200 lux 0.55, 500 lux 0.85 and 3 lux 0.10.
 
 import os
 import re
@@ -54,6 +54,7 @@ const char *phosh_backlight_get_name (PhoshBacklight *self);
 int phosh_backlight_get_levels (PhoshBacklight *self);
 double phosh_backlight_get_relative (PhoshBacklight *self);
 double phosh_backlight_get_relative_max (PhoshBacklight *self);
+const char *phosh_backlight_get_auto_levels (PhoshBacklight *self);
 void phosh_backlight_set_relative (PhoshBacklight *self, double value);
 """
 
@@ -268,3 +269,34 @@ def test_the_idle_dimming_in_sunlight(manager):
 def test_without_auto_brightness_the_sunlight_mode_ends(manager):
     assert manager("lux=3000 on off", SUNLIGHT="1")[-1] == SHADE
     assert manager("lux=3000 on dim off undim", SUNLIGHT="1")[-1] == SHADE
+
+
+ULTRA = "0.20 0.50 0.58 0.65 0.75 0.85 1.00"
+
+
+def test_a_panels_own_levels(manager):
+    """Each of the seven, from the dark up and down again"""
+    light = "lux=3 on lux=30 lux=80 lux=200 lux=350 lux=500 lux=900 lux=300 lux=100 lux=40 lux=10 lux=3"
+    assert [s[0] for s in manager(light, LEVELS=ULTRA)[1:]] == [
+        0.20, 0.50, 0.58, 0.65, 0.75, 0.85, 1.00, 0.85, 0.65, 0.58, 0.50, 0.20]
+
+
+def test_sunlight_stays_above_a_panels_own_levels(manager):
+    assert manager("lux=3000 on", LEVELS=ULTRA, SUNLIGHT="1")[-1] == SUN
+
+
+def test_a_panels_own_levels_after_a_start(manager):
+    """The light is in the bucket the tracker starts with: its first brightness is the panel's too"""
+    assert manager("lux=200 on restart", LEVELS=ULTRA)[1:] == [(0.65, 0.65, 0.0)] * 2
+
+
+def test_the_slider_counts_with_a_panels_own_levels(manager):
+    assert manager("lux=49 on slider=0.40 lux=3", LEVELS=ULTRA)[2:] == [(0.40, 0.40, -0.18), (0.20, 0.20, -0.18)]
+
+
+@pytest.mark.parametrize("bad", [
+    "", "0.5", "0.20 0.50 0.58 0.65 0.75 0.85", f"{ULTRA} 1.00", "0.20 0.50 0.58 0.65 0.75 0.85 1.10",
+    "0.50 0.20 0.58 0.65 0.75 0.85 1.00", "-0.1 0.50 0.58 0.65 0.75 0.85 1.00", "0.20 x 0.58 0.65 0.75 0.85 1.00",
+    "0.20 0.50x 0.58 0.65 0.75 0.85 1.00", "0.20 nan 0.58 0.65 0.75 0.85 1.00"])
+def test_levels_that_make_no_sense_are_ignored(manager, bad):
+    assert manager("lux=49 on", LEVELS=bad)[-1] == AUTO
