@@ -447,6 +447,30 @@ next to PipeWire, through libhybris.
   role (`55-plinius-media-roles.conf`).
 - `pocketarch-callfocus` pauses players while a call rings or runs and resumes them afterwards.
 
+### Sound processing of the speaker
+
+The bridge puts music and videos through a sound processing on their way to the speaker
+(`enhance.c`): they get fuller, and quiet passages louder. On the Motorola phones it is the vendor's
+Dolby effect with the tuning for these speakers (`soundfx/libswdap.so`, an Android audio effect), on
+the Plinius, whose firmware brings none, a filter of our own (`speaker-filter.c`).
+
+- Only media on the speaker: with a ringtone, an alarm, a notification or a call in the mix, on
+  headphones, over Bluetooth and on the earpiece the sound stays as it is.
+- Dolby's effect gets its tuning over binder from the vendor's service (`vendor.dolby.dms.IDms`), so
+  the bridge runs a binder thread pool and waits for that service after its start.
+- Our filter is an equalizer, harmonics of the bass the speaker cannot play, two bands evened out in
+  level and a limiter. Its values are per phone, by Android's code name (`ro.product.vendor.device`);
+  a phone without values there and without Dolby plays as it is.
+- Both even out loudness and would undo the volume slider. The bridge therefore takes the volume of
+  the output and of the media role off before them and puts it on again behind them.
+- Dolby delays the sound by 1216 frames (25 ms), our filter by 96 (2 ms); the node tells PipeWire, so
+  videos stay in sync.
+- Settings > Sound > Enhanced Sound (`org.pocketarch.sound enhance-speaker`, on by default) switches
+  it while the sound plays; off, neither is run at all. The row shows while the bridge keeps
+  `$XDG_RUNTIME_DIR/audio-hal-bridge-enhances`, on a phone with a processing.
+- If Dolby's effect fails, the sound goes on without it. If the bridge ended in it, it stays off until
+  the next login (`$XDG_RUNTIME_DIR/audio-hal-bridge-enhance`).
+
 ### Calls
 
 The voice of a mobile call runs inside the device between modem and codec, past PipeWire. The HAL

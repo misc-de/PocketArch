@@ -122,6 +122,15 @@
 // wired or Bluetooth headphones alike. The cable of wired headphones is the antenna (without one
 // the chip hears noise only, measured 2026-11-17). Below the microphone's priority: never the
 // default source.
+//
+// The speaker's sound enhancement (enhance.c): phones whose vendor brings a sound processing with a
+// tuning for their speakers (Motorola: Dolby's) get it here, the Plinius a filter of our own
+// (speaker-filter.c), for music and videos on the speaker only. Anything else that plays (a ringtone, an alarm, a notification, a call, a conversation in
+// an app) gets the speaker as it is; the change between the two is faded over one transfer. The
+// processing evens out levels, so it must not see the volume, or it would undo the slider: the
+// bridge takes the speaker's and the media's volume off before it and puts them on again after
+// it. At a low volume little would be left of 16 bit samples then, so the speaker's node takes
+// float on such a phone. The switch is org.pocketarch.sound enhance-speaker (Settings, Sound).
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE /* versionsort() for the extcon devices */
 #endif
@@ -154,6 +163,7 @@
 #include <pipewire/extensions/metadata.h>
 #include <pipewire/pipewire.h>
 #include <spa/param/audio/format-utils.h>
+#include <spa/param/latency-utils.h>
 #include <spa/param/profile.h>
 #include <spa/param/props.h>
 #include <spa/pod/builder.h>
@@ -162,6 +172,7 @@
 #include <spa/utils/ringbuffer.h>
 
 #include "aec.h"
+#include "enhance.h"
 #include "qcril-audio.h"
 
 #define RATE 48000
@@ -215,6 +226,20 @@
 #define RINGBACK_RAMP_MS 10 /* no click at its ends */
 #define RINGBACK_PEAK 5000
 #define CALL_END_SLACK_MS 2000
+/* The speaker's enhancement: below this gain (-100 dB) nothing is heard and it gets silence; where
+ * it joins a sound that plays already it first runs along unheard, longer than its delay; the
+ * vendor's service may come up after the bridge, so loading it is tried again. */
+#define ENHANCE_GAIN_MIN 0.00001f
+#define ENHANCE_PRIME 2 /* times its delay */
+#define ENHANCE_RETRY_MS 5000
+#define ENHANCE_TRIES 60
+#define SOUND_SCHEMA "org.pocketarch.sound"
+#define SOUND_KEY_ENHANCE "enhance-speaker"
+/* In the runtime directory while the bridge runs on a phone with an enhancement: Settings shows the
+ * switch by it */
+#define ENHANCE_SHOWN "audio-hal-bridge-enhances"
+#define ROLE_SINK "input.loopback.sink.role." /* 55-plinius-media-roles.conf (pocketarch-base) */
+#define ROLE_MAX 8
 
 /* A sound of a call (load_jingle); no frames: none */
 struct jingle {
@@ -234,6 +259,7 @@ struct port {
 	const char *priority;    /* priority.session: the speaker wins over the earpiece */
 	uint32_t channels;
 	uint32_t frame_size;
+	bool f32;      /* float samples, else 16 bit */
 	size_t chunk;  /* bytes per HAL transfer: the HAL's period */
 	size_t period; /* bytes per graph cycle as last requested (capture) */
 	struct pw_stream *stream;
@@ -459,6 +485,28 @@ struct bridge {
 	guint call_end_timeout;
 	/* qcril's call parameters for the HAL (Qualcomm), main loop; NULL without a binder */
 	struct qcril_audio *qcril;
+	/* The speaker's enhancement (see top). enhances: the phone brings one. The main loop loads it
+	 * once, the playback thread uses it (enhance_mix). */
+	bool enhances;
+	struct enhance *_Atomic enhance; /* NULL: not loaded (yet), or it failed */
+	struct enhance *enhance_loaded;  /* the same, also after it failed; main loop */
+	atomic_bool enhance_on;          /* the switch in Settings */
+	atomic_bool speaker_media;       /* routed_out is the speaker, outside a mobile call */
+	GSettings *sound_settings;
+	char *enhance_shown;             /* the path of ENHANCE_SHOWN */
+	unsigned enhance_tries;
+	bool enhance_waiting;            /* the next try is queued */
+	atomic_bool enhance_heard, enhance_scheduled; /* for the delay the node reports */
+	/* The sinks of the roles (PipeWire thread): what plays, and the media's volume */
+	struct role_sink {
+		struct bridge *bridge;
+		bool used, media, running;
+		uint32_t id;
+		struct pw_proxy *proxy;
+		struct spa_hook listener;
+	} role_sinks[ROLE_MAX];
+	atomic_bool media_only;    /* media plays and nothing else, as of the last sound */
+	_Atomic float media_gain;
 };
 
 static void route(struct bridge *b);
@@ -722,6 +770,111 @@ static void keep_awake(struct bridge *b, bool on)
 		g_idle_add(awake_update, b);
 }
 
+/* The speaker's enhancement in the playback thread */
+struct enhanced {
+	bool running;    /* the effect is on */
+	bool silent;     /* nothing was heard before this transfer */
+	float level;     /* its share of what is heard: 0 the plain sound, 1 the enhanced */
+	size_t primed;   /* frames it ran along unheard */
+	float gain;      /* the volume put on again, as of the last transfer */
+};
+
+/* The node tells its delay, so a video waits for its sound: ProcessLatency is what the node shows,
+ * only Latency reaches its ports, where the apps read it */
+static gboolean enhance_latency(gpointer data)
+{
+	struct bridge *b = data;
+	atomic_store(&b->enhance_scheduled, false);
+	uint8_t buffer[1024];
+	struct spa_pod_builder builder = SPA_POD_BUILDER_INIT(buffer, sizeof(buffer));
+	struct spa_process_latency_info info = {.rate = atomic_load(&b->enhance_heard) ? (int)enhance_delay(b->enhance_loaded) : 0};
+	struct spa_latency_info total = SPA_LATENCY_INFO(SPA_DIRECTION_INPUT);
+	spa_process_latency_info_add(&info, &total);
+	const struct spa_pod *params[2] = {spa_process_latency_build(&builder, SPA_PARAM_ProcessLatency, &info),
+					   spa_latency_build(&builder, SPA_PARAM_Latency, &total)};
+	pw_thread_loop_lock(b->loop);
+	pw_stream_update_params(b->speaker.stream, params, 2);
+	pw_thread_loop_unlock(b->loop);
+	return G_SOURCE_REMOVE;
+}
+
+static void enhance_end(struct bridge *b, struct enhanced *e, struct enhance *effect)
+{
+	if (!e->running)
+		return;
+	if (effect)
+		enhance_stop(effect);
+	e->running = false;
+	e->level = 0;
+	pw_log_info("speaker enhancement off");
+	if (atomic_exchange(&b->enhance_heard, false) && !atomic_exchange(&b->enhance_scheduled, true))
+		g_idle_add(enhance_latency, b);
+}
+
+/* One transfer of the speaker's sound through the enhancement: in is what the sink queued (float,
+ * with the volumes), mix what goes to the HAL. want: it may be heard now. */
+static void enhance_mix(struct bridge *b, struct enhanced *e, const float *in, int16_t *mix, size_t frames, bool want)
+{
+	float dry[CHUNK_MAX / 2], wet[CHUNK_MAX / 2];
+	struct enhance *effect = atomic_load(&b->enhance);
+	want = want && effect;
+	if (!want && !e->running)
+		return;
+	float gain = atomic_load(&b->speaker.gain) * atomic_load(&b->media_gain);
+	if (!e->running) {
+		if (!enhance_start(effect))
+			goto failed;
+		pw_log_info("speaker enhancement on");
+		*e = (struct enhanced){.running = true, .silent = e->silent, .gain = gain};
+		if (!atomic_exchange(&b->enhance_heard, true) && !atomic_exchange(&b->enhance_scheduled, true))
+			g_idle_add(enhance_latency, b);
+	}
+	float undo = gain > ENHANCE_GAIN_MIN ? 1.0f / gain : 0.0f;
+	for (size_t s = 0; s < frames * 2; s++)
+		dry[s] = in[s] * undo;
+	if (!enhance_process(effect, dry, wet, frames))
+		goto failed;
+	/* A sound that starts is enhanced from its beginning; one that plays already goes on plain
+	 * until the effect has caught up with its own delay */
+	float target = want && (e->level > 0 || e->silent || e->primed >= ENHANCE_PRIME * enhance_delay(effect)) ? 1.0f : 0.0f;
+	float from = e->silent && target > 0 ? 1.0f : e->level;
+	e->primed += frames;
+	for (size_t f = 0; f < frames; f++) {
+		float t = (float)(f + 1) / frames;
+		float level = from + (target - from) * t, volume = e->gain + (gain - e->gain) * t;
+		for (size_t s = f * 2; s < f * 2 + 2; s++)
+			mix[s] = SPA_CLAMP(lrintf(mix[s] * (1.0f - level) + wet[s] * volume * 32768.0f * level),
+					   INT16_MIN, INT16_MAX);
+	}
+	e->level = target;
+	e->gain = gain;
+	if (!want)
+		enhance_end(b, e, effect);
+	return;
+failed:
+	fprintf(stderr, "audio-hal-bridge: the speaker's enhancement failed: off until the bridge restarts\n");
+	/* Still loaded: main() frees it (enhance_loaded) */
+	atomic_store(&b->enhance, NULL);
+	e->running = true; /* whatever it was: the delay is told anew */
+	enhance_end(b, e, NULL);
+}
+
+/* What a sink queued, as float in the range of 16 bit samples. Returns the samples. */
+static uint32_t sink_read(struct port *p, float *out, size_t samples)
+{
+	if (p->f32) {
+		uint32_t got = ring_read(p, out, samples * sizeof(float)) / sizeof(float);
+		for (uint32_t s = 0; s < got; s++)
+			out[s] *= 32768.0f;
+		return got;
+	}
+	int16_t buf[CHUNK_MAX / 2];
+	uint32_t got = ring_read(p, buf, samples * 2) / 2;
+	for (uint32_t s = 0; s < got; s++)
+		out[s] = buf[s];
+	return got;
+}
+
 /* Outputs: ask the graph of each streaming sink for data whenever less than one transfer is
  * queued, mix what the sinks queued and hand it to the HAL as one transfer. write() blocks
  * until the device has room, which paces the graphs. */
@@ -729,8 +882,10 @@ static void *playback_thread(void *data)
 {
 	struct bridge *b = data;
 	struct port *sinks[] = {&b->speaker, &b->earpiece, &b->phones, &b->display};
-	size_t chunk = b->speaker.chunk;
-	int16_t mix[CHUNK_MAX / 2], buf[CHUNK_MAX / 2], ref[CHUNK_MAX / 2];
+	size_t chunk = b->earpiece.chunk; /* 16 bit, as the HAL takes them */
+	int16_t mix[CHUNK_MAX / 2], ref[CHUNK_MAX / 2];
+	float buf[CHUNK_MAX / 2], speaker[CHUNK_MAX / 2]; /* what one sink, and the speaker's, queued */
+	struct enhanced enhanced = {.silent = true};
 	float unmixed[CHUNK_MAX / 2]; /* the mix with the volumes undone: echo reference */
 	unsigned playing = 0; /* as last routed */
 	bool earpiece_amp_off = false; /* turned off for a speakerphone conversation */
@@ -756,6 +911,11 @@ static void *playback_thread(void *data)
 					spa_ringbuffer_init(&sinks[i]->ring);
 			pthread_mutex_unlock(&b->out_lock);
 			memset(mix, 0, chunk);
+			if (enhanced.running) { /* what it still holds of the sound, and then empty */
+				memset(speaker, 0, sizeof(speaker));
+				enhance_mix(b, &enhanced, speaker, mix, chunk / 4, atomic_load(&b->speaker_media));
+			}
+			enhanced.silent = true;
 			pthread_mutex_lock(&b->hal_out_lock);
 			b->out->write(b->out, mix, chunk);
 			pthread_mutex_unlock(&b->hal_out_lock);
@@ -771,6 +931,8 @@ static void *playback_thread(void *data)
 			for (size_t i = 0; i < SPA_N_ELEMENTS(sinks); i++)
 				spa_ringbuffer_init(&sinks[i]->ring);
 			pthread_mutex_unlock(&b->out_lock);
+			enhance_end(b, &enhanced, atomic_load(&b->enhance));
+			enhanced.silent = true;
 			set_streaming(b, false);
 			keep_awake(b, false);
 			pthread_mutex_lock(&b->out_lock);
@@ -822,21 +984,30 @@ static void *playback_thread(void *data)
 		 * the speaker's volume, which PipeWire applied, is undone */
 		bool sco = atomic_load(&b->sco);
 		memset(mix, 0, chunk);
+		if (b->enhances)
+			memset(speaker, 0, chunk * 2);
 		if (aec_on)
 			memset(unmixed, 0, chunk * 2);
+		/* Nothing but the speaker's sink, and on it only media */
+		bool enhance = playing == SINK_SPEAKER && !b->jingle_playing && !sco && !aec_on &&
+			       atomic_load(&b->speaker_media) && atomic_load(&b->media_only) &&
+			       atomic_load(&b->enhance_on);
 		for (size_t i = 0; i < SPA_N_ELEMENTS(sinks); i++) {
 			if (!sinks[i]->active)
 				continue;
-			uint32_t got = ring_read(sinks[i], buf, chunk);
+			uint32_t got = sink_read(sinks[i], buf, chunk / 2);
 			float unvolume = atomic_load(&sinks[i]->unvolume);
 			if (sco)
-				for (uint32_t s = 0; s < got / 2; s++)
+				for (uint32_t s = 0; s < got; s++)
 					mix[s] = SPA_CLAMP(mix[s] + (int32_t)(buf[s] * unvolume), INT16_MIN, INT16_MAX);
 			else
-				for (uint32_t s = 0; s < got / 2; s++)
-					mix[s] = SPA_CLAMP(mix[s] + buf[s], INT16_MIN, INT16_MAX);
-			for (uint32_t s = 0; aec_on && s < got / 2; s++)
+				for (uint32_t s = 0; s < got; s++)
+					mix[s] = SPA_CLAMP(mix[s] + lrintf(buf[s]), INT16_MIN, INT16_MAX);
+			for (uint32_t s = 0; aec_on && s < got; s++)
 				unmixed[s] += buf[s] * unvolume;
+			if (sinks[i] == &b->speaker && b->enhances)
+				for (uint32_t s = 0; s < got; s++)
+					speaker[s] = buf[s] / 32768.0f;
 		}
 		/* A sound of a call (jingle_start), on top of what the sinks play */
 		struct jingle_played *played = NULL;
@@ -862,7 +1033,10 @@ static void *playback_thread(void *data)
 				memset(unmixed, 0, chunk * 2);
 			/* not over a new value set meanwhile */
 			atomic_compare_exchange_strong(&b->quiet_ms, &quiet, SPA_MAX(quiet - (int)chunk_ms, 0));
+			memset(speaker, 0, sizeof(speaker));
 		}
+		if (b->enhances)
+			enhance_mix(b, &enhanced, speaker, mix, chunk / 4, enhance);
 		if (aec_on) {
 			for (size_t s = 0; s < chunk / 2; s++)
 				ref[s] = SPA_CLAMP(unmixed[s], INT16_MIN, INT16_MAX);
@@ -881,6 +1055,7 @@ static void *playback_thread(void *data)
 		b->out->write(b->out, mix, chunk);
 		pthread_mutex_unlock(&b->hal_out_lock);
 		bool silent = !mix[0] && !memcmp(mix, mix + 1, chunk - sizeof *mix);
+		enhanced.silent = silent;
 		silent_ms = silent ? SPA_MIN(silent_ms + chunk_ms, (size_t)AWAKE_SILENCE_MS) : 0;
 		keep_awake(b, silent_ms < AWAKE_SILENCE_MS);
 		if (played) /* its last transfer is with the HAL */
@@ -1574,6 +1749,12 @@ static int open_hal(struct bridge *b)
 		p->chunk -= p->chunk % p->frame_size;
 		p->period = p->chunk;
 	}
+	if (b->enhances) { /* as many frames, twice the bytes */
+		b->speaker.f32 = true;
+		b->speaker.frame_size *= 2;
+		b->speaker.chunk *= 2;
+		b->speaker.period = b->speaker.chunk;
+	}
 	return 0;
 }
 
@@ -1615,7 +1796,8 @@ static int connect_port(struct bridge *b, struct port *p)
 
 	uint8_t buffer[1024];
 	struct spa_pod_builder builder = SPA_POD_BUILDER_INIT(buffer, sizeof(buffer));
-	struct spa_audio_info_raw info = SPA_AUDIO_INFO_RAW_INIT(.format = SPA_AUDIO_FORMAT_S16_LE,
+	struct spa_audio_info_raw info = SPA_AUDIO_INFO_RAW_INIT(.format = p->f32 ? SPA_AUDIO_FORMAT_F32_LE
+										: SPA_AUDIO_FORMAT_S16_LE,
 								.channels = p->channels, .rate = RATE);
 	if (p->channels == 2) {
 		info.position[0] = SPA_AUDIO_CHANNEL_FL;
@@ -1712,6 +1894,7 @@ static void route(struct bridge *b)
 	}
 	b->routed_out = out;
 	atomic_store(&b->speaker_routed, out == AUDIO_DEVICE_OUT_SPEAKER);
+	atomic_store(&b->speaker_media, out == AUDIO_DEVICE_OUT_SPEAKER && !b->call);
 	tell_earpiece(b);
 	update_speakerphone(b);
 	pw_log_info("mode %s, output %#x, input %#x", b->call ? "call" : "normal", out, in);
@@ -2313,6 +2496,131 @@ static const struct pw_node_events role_phone_events = {
 	PW_VERSION_NODE_EVENTS,
 	.param = on_role_phone_param,
 };
+
+/* ---- The speaker's enhancement: what plays, and the switch ---- */
+
+/* While nothing plays the last answer stands: a sound that ends keeps its processing */
+static void media_update(struct bridge *b)
+{
+	bool media = false, other = false;
+	for (size_t i = 0; i < ROLE_MAX; i++)
+		if (b->role_sinks[i].used && b->role_sinks[i].running)
+			*(b->role_sinks[i].media ? &media : &other) = true;
+	if (media || other)
+		atomic_store(&b->media_only, media && !other);
+}
+
+static void on_role_sink_info(void *data, const struct pw_node_info *info)
+{
+	struct role_sink *r = data;
+	if (info->change_mask & PW_NODE_CHANGE_MASK_STATE) {
+		r->running = info->state == PW_NODE_STATE_RUNNING;
+		media_update(r->bridge);
+	}
+}
+
+static void on_role_sink_param(void *data, int seq, uint32_t id, uint32_t index, uint32_t next,
+			       const struct spa_pod *param)
+{
+	struct role_sink *r = data;
+	float volume, channel;
+	uint32_t n;
+	if (r->media && id == SPA_PARAM_Props && props_volumes(param, &volume, &channel, &n))
+		atomic_store(&r->bridge->media_gain, volume * channel);
+}
+
+static const struct pw_node_events role_sink_events = {
+	PW_VERSION_NODE_EVENTS,
+	.info = on_role_sink_info,
+	.param = on_role_sink_param,
+};
+
+static void role_sink_add(struct bridge *b, uint32_t id, const char *type, const struct spa_dict *props)
+{
+	const char *name = spa_dict_lookup(props, PW_KEY_NODE_NAME);
+	if (!b->enhances || strcmp(type, PW_TYPE_INTERFACE_Node) || !name || !spa_strstartswith(name, ROLE_SINK))
+		return;
+	struct role_sink *r = NULL;
+	for (size_t i = 0; i < ROLE_MAX && !r; i++)
+		if (!b->role_sinks[i].used)
+			r = &b->role_sinks[i];
+	struct pw_proxy *proxy = r ? pw_registry_bind(b->registry, id, type, PW_VERSION_NODE, 0) : NULL;
+	if (!proxy)
+		return;
+	*r = (struct role_sink){.bridge = b, .used = true, .id = id, .proxy = proxy,
+				.media = !strcmp(name, ROLE_SINK "multimedia")};
+	uint32_t ids[] = {SPA_PARAM_Props};
+	pw_node_add_listener((struct pw_node *)proxy, &r->listener, &role_sink_events, r);
+	pw_node_subscribe_params((struct pw_node *)proxy, ids, SPA_N_ELEMENTS(ids));
+}
+
+static void role_sink_remove(struct bridge *b, uint32_t id)
+{
+	for (size_t i = 0; i < ROLE_MAX; i++) {
+		struct role_sink *r = &b->role_sinks[i];
+		if (!r->used || r->id != id)
+			continue;
+		spa_hook_remove(&r->listener);
+		pw_proxy_destroy(r->proxy);
+		r->used = false;
+		if (r->media) { /* without the role sinks nobody can tell what plays */
+			atomic_store(&b->media_gain, 1.0f);
+			atomic_store(&b->media_only, false);
+		}
+		media_update(b);
+	}
+}
+
+/* Loads the enhancement once it is wanted. Main thread. */
+static gboolean enhance_load(gpointer data)
+{
+	struct bridge *b = data;
+	b->enhance_waiting = false;
+	if (!atomic_load(&b->enhance_on) || b->enhance_loaded)
+		return G_SOURCE_REMOVE;
+	bool again;
+	b->enhance_loaded = enhance_new(b->speaker.chunk / b->speaker.frame_size, &again);
+	if (b->enhance_loaded) {
+		atomic_store(&b->enhance, b->enhance_loaded);
+		fprintf(stderr, "audio-hal-bridge: the speaker's enhancement is ready\n");
+	} else if (again && ++b->enhance_tries < ENHANCE_TRIES) {
+		b->enhance_waiting = true;
+		g_timeout_add(ENHANCE_RETRY_MS, enhance_load, b);
+	} else if (again) {
+		fprintf(stderr, "audio-hal-bridge: no speaker enhancement, its service does not come up\n");
+	}
+	return G_SOURCE_REMOVE;
+}
+
+static void on_enhance_setting(GSettings *settings, const char *key, gpointer data)
+{
+	struct bridge *b = data;
+	bool on = g_settings_get_boolean(settings, SOUND_KEY_ENHANCE);
+	if (atomic_exchange(&b->enhance_on, on) == on || !on || b->enhance_waiting)
+		return;
+	b->enhance_tries = 0;
+	enhance_load(b);
+}
+
+static void enhance_setup(struct bridge *b)
+{
+	GSettingsSchemaSource *source = g_settings_schema_source_get_default();
+	GSettingsSchema *schema = source ? g_settings_schema_source_lookup(source, SOUND_SCHEMA, TRUE) : NULL;
+	if (!b->enhances || !schema) {
+		g_clear_pointer(&schema, g_settings_schema_unref);
+		return;
+	}
+	g_settings_schema_unref(schema);
+	GError *error = NULL;
+	b->enhance_shown = g_build_filename(g_get_user_runtime_dir(), ENHANCE_SHOWN, NULL);
+	if (!g_file_set_contents(b->enhance_shown, "", 0, &error)) {
+		fprintf(stderr, "audio-hal-bridge: Settings shows no switch for the speaker's enhancement: %s\n", error->message);
+		g_clear_error(&error);
+	}
+	b->sound_settings = g_settings_new(SOUND_SCHEMA);
+	g_signal_connect(b->sound_settings, "changed::" SOUND_KEY_ENHANCE, G_CALLBACK(on_enhance_setting), b);
+	on_enhance_setting(b->sound_settings, SOUND_KEY_ENHANCE, b);
+}
 
 /* Registry: Bluetooth audio devices and nodes, the default metadata. Returns true if taken. */
 static bool bt_global(struct bridge *b, uint32_t id, const char *type, const struct spa_dict *props)
@@ -2995,6 +3303,7 @@ static void on_global(void *data, uint32_t id, uint32_t permissions, const char 
 	struct bridge *b = data;
 	if (!props)
 		return;
+	role_sink_add(b, id, type, props);
 	if (bt_global(b, id, type, props))
 		return;
 	if (!strcmp(type, PW_TYPE_INTERFACE_Node)) {
@@ -3067,6 +3376,7 @@ static void on_global_remove(void *data, uint32_t id)
 			b->headset_links[i] = b->headset_links[--b->n_headset_links];
 		else
 			i++;
+	role_sink_remove(b, id);
 	bt_global_remove(b, id);
 	voice_update(b);
 	bt_schedule(b); /* a recording may have ended */
@@ -3544,6 +3854,8 @@ int main(int argc, char *argv[])
 		.ref_lock = PTHREAD_MUTEX_INITIALIZER,
 		.routed_out = AUDIO_DEVICE_OUT_SPEAKER, /* as open_hal() opens the output */
 		.speaker_routed = true,
+		.speaker_media = true,
+		.media_gain = 1.0f,
 		.out_lock = PTHREAD_MUTEX_INITIALIZER,
 		.out_cond = PTHREAD_COND_INITIALIZER,
 		.in_lock = PTHREAD_MUTEX_INITIALIZER,
@@ -3558,6 +3870,7 @@ int main(int argc, char *argv[])
 	};
 
 	describe_ports(&b);
+	b.enhances = enhance_available();
 	atomic_store(&b.volume_port, &b.speaker); /* until the "default" metadata says otherwise */
 	load_call_volume(&b);
 	load_jingle(&b.end_jingle, CALL_END_SOUND);
@@ -3605,6 +3918,7 @@ int main(int argc, char *argv[])
 	g_bus_get(G_BUS_TYPE_SYSTEM, NULL, on_system_bus, &b);
 	/* Qualcomm: the calls' state for the HAL, from qcril */
 	b.qcril = qcril_audio_new("/dev/binder", qcril_set_parameters, qcril_get_parameters, &b);
+	enhance_setup(&b);
 	g_unix_signal_add(SIGINT, on_quit_signal, &b);
 	g_unix_signal_add(SIGTERM, on_quit_signal, &b);
 	g_main_loop_run(b.main_loop);
@@ -3612,6 +3926,10 @@ int main(int argc, char *argv[])
 	b.qcril = NULL;
 	g_bus_unown_name(owner);
 	g_clear_object(&b.inhibitor);
+	g_clear_object(&b.sound_settings);
+	if (b.enhance_shown)
+		unlink(b.enhance_shown);
+	g_clear_pointer(&b.enhance_shown, g_free);
 	g_clear_object(&b.system_bus);
 	/* The headset back in its profile, the HAL off Bluetooth */
 	pw_thread_loop_lock(b.loop);
@@ -3675,6 +3993,7 @@ int main(int argc, char *argv[])
 	b.dev->common.close(&b.dev->common);
 	if (b.aec)
 		aec_free(b.aec);
+	enhance_free(b.enhance_loaded);
 	g_free(b.end_jingle.pcm);
 	g_free(b.busy_jingle.pcm);
 	g_free(b.connected_jingle.pcm);

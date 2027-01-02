@@ -43,6 +43,7 @@
 #include <pipewire/extensions/metadata.h>
 #include <pipewire/pipewire.h>
 #include <spa/param/audio/format-utils.h>
+#include <spa/param/latency-utils.h>
 #include <spa/param/profile.h>
 #include <spa/param/props.h>
 #include <spa/pod/builder.h>
@@ -55,6 +56,7 @@
 #include <hardware/hardware.h>
 
 #include "aec.h"
+#include "enhance.h"
 
 static void say(const char *fmt, ...) G_GNUC_PRINTF(1, 2);
 static int harness_fprintf(FILE *f, const char *fmt, ...) G_GNUC_PRINTF(2, 3);
@@ -210,6 +212,42 @@ void qcril_audio_earpiece(bool plays)
 	if (plays != last)
 		say("qcril-earpiece %d", plays);
 	last = plays;
+}
+
+/* ---- The speaker's enhancement (enhance.c, which has tests of its own): twice as loud, without a
+ * delay, so a test sees in each transfer whether it is the plain or the enhanced sound ---- */
+static void event(const char *name);
+static char enhance_token;
+static float enhance_first, enhance_gain = 2.0f;
+bool enhance_available(void) { return getenv("FAKE_ENHANCE") != NULL; }
+struct enhance *enhance_new(size_t frames, bool *again)
+{
+	*again = fails("enhance_service");
+	bool ok = !*again && !fails("enhance_new");
+	say("enhance-new frames=%zu %s", frames, ok ? "ok" : *again ? "again" : "failed");
+	return ok ? (struct enhance *)&enhance_token : NULL;
+}
+bool enhance_start(struct enhance *e)
+{
+	say("enhance-start");
+	return !fails("enhance_start");
+}
+bool enhance_process(struct enhance *e, float *in, float *out, size_t frames)
+{
+	if (fails("enhance_process"))
+		return false;
+	enhance_first = in[0];
+	for (size_t i = 0; i < frames * 2; i++)
+		out[i] = in[i] * enhance_gain;
+	event("enhance");
+	return true;
+}
+size_t enhance_delay(const struct enhance *e) { return 1216; }
+void enhance_stop(struct enhance *e) { say("enhance-stop"); }
+void enhance_free(struct enhance *e)
+{
+	if (e)
+		say("enhance-free");
 }
 
 /* ---- Actions at events: at:<event>:<n>:<sync|async>:<command> ---- */
@@ -882,7 +920,7 @@ struct pw_stream {
 	uint32_t node_id;
 	enum pw_direction dir;
 	bool destroyed;
-	bool driving, no_done, no_buffer, no_data;
+	bool driving, no_done, no_buffer, no_data, f32;
 	int16_t value;
 	uint32_t quantum, maxsize, offset;
 	uint64_t requested;
@@ -953,12 +991,14 @@ int pw_stream_connect(struct pw_stream *s, enum pw_direction direction, uint32_t
 	struct spa_audio_info_raw info = {0};
 	char format[96] = "?";
 	if (n_params == 1 && spa_format_audio_raw_parse(params[0], &info) >= 0) {
-		int len = snprintf(format, sizeof(format), "%s/%u/%u/", info.format == SPA_AUDIO_FORMAT_S16_LE ? "S16LE" : "?",
+		int len = snprintf(format, sizeof(format), "%s/%u/%u/", info.format == SPA_AUDIO_FORMAT_S16_LE ? "S16LE"
+				   : info.format == SPA_AUDIO_FORMAT_F32_LE ? "F32LE" : "?",
 				   info.rate, info.channels);
 		for (uint32_t i = 0; i < info.channels && i < 2; i++)
 			len += snprintf(format + len, sizeof(format) - len, "%s%s", i ? "," : "", position_name(info.position[i]));
 	}
 	s->dir = direction;
+	s->f32 = info.format == SPA_AUDIO_FORMAT_F32_LE;
 	say("stream-connect %s %s target=%d flags=%s%s%s format=%s", s->name,
 	    direction == PW_DIRECTION_INPUT ? "input" : "output", (int)target_id,
 	    flags & PW_STREAM_FLAG_AUTOCONNECT ? "autoconnect," : "", flags & PW_STREAM_FLAG_MAP_BUFFERS ? "map-buffers," : "",
@@ -1011,7 +1051,9 @@ struct pw_buffer *pw_stream_dequeue_buffer(struct pw_stream *s)
 	s->sd.maxsize = s->maxsize;
 	s->sd.data = s->no_data ? NULL : s->mem;
 	if (s->dir == PW_DIRECTION_INPUT) {
-		for (uint32_t i = 0; i < s->quantum / 2; i++)
+		for (uint32_t i = 0; s->f32 && i < s->quantum / 4; i++)
+			((float *)s->mem)[i] = s->value / 32768.0f;
+		for (uint32_t i = 0; !s->f32 && i < s->quantum / 2; i++)
 			s->mem[(s->offset / 2 + i) % CHUNK_MAX] = s->value;
 		s->ch.offset = s->offset;
 		s->ch.size = s->quantum;
@@ -1035,6 +1077,19 @@ int pw_stream_queue_buffer(struct pw_stream *s, struct pw_buffer *b)
 	uint32_t n = s->ch.size / 2;
 	say("deliver %s %u offset=%u first=%d last=%d stride=%d", s->name, s->ch.size, s->ch.offset, n ? s->mem[0] : 0,
 	    n ? s->mem[n - 1] : 0, s->ch.stride);
+	return 0;
+}
+
+int pw_stream_update_params(struct pw_stream *s, const struct spa_pod **params, uint32_t n_params)
+{
+	struct spa_process_latency_info info = {0};
+	struct spa_latency_info total = {0};
+	for (uint32_t i = 0; i < n_params; i++)
+		if (spa_process_latency_parse(params[i], &info) >= 0)
+			say("latency %s %d", s->name, (int)info.rate);
+		else if (spa_latency_parse(params[i], &total) >= 0)
+			say("port-latency %s %s %d..%d", s->name, total.direction == SPA_DIRECTION_INPUT ? "input" : "output",
+			    (int)total.min_rate, (int)total.max_rate);
 	return 0;
 }
 
@@ -1369,6 +1424,8 @@ static void *script_main(void *path)
 /* ---- Commands ---- */
 
 static struct bridge ub = {
+	.speaker_media = true,
+	.media_gain = 1.0f,
 	.route_lock = PTHREAD_MUTEX_INITIALIZER,
 	.ref_lock = PTHREAD_MUTEX_INITIALIZER,
 	.routed_out = AUDIO_DEVICE_OUT_SPEAKER,
@@ -1764,6 +1821,33 @@ static void exec_locked(char **a, const char *line)
 		bool r = run_cycle(p);
 		pthread_mutex_unlock(p->lock);
 		say("cycle %s=%d cycles=%lu", p->name, r, p->cycles);
+	} else if (!strcmp(cmd, "enhances")) {
+		/* The phone brings an enhancement, as main finds out before it opens the HAL */
+		B->enhances = enhance_available();
+	} else if (!strcmp(cmd, "enhance-on")) {
+		atomic_store(&B->enhance_on, atoi(a[1]));
+	} else if (!strcmp(cmd, "enhance-load")) {
+		enhance_load(B);
+		say("enhance loaded=%d waiting=%d", atomic_load(&B->enhance) != NULL, B->enhance_waiting);
+	} else if (!strcmp(cmd, "enhance-setup")) {
+		enhance_setup(B);
+		say("enhance settings=%d on=%d", B->sound_settings != NULL, atomic_load(&B->enhance_on));
+	} else if (!strcmp(cmd, "enhance-switch")) {
+		g_settings_set_boolean(B->sound_settings, SOUND_KEY_ENHANCE, atoi(a[1]));
+		while (g_main_context_iteration(NULL, FALSE))
+			;
+		say("enhance on=%d", atomic_load(&B->enhance_on));
+	} else if (!strcmp(cmd, "enhance-in")) {
+		say("enhance-in %.3f", enhance_first);
+	} else if (!strcmp(cmd, "media")) {
+		say("media-only=%d gain=%.3f", atomic_load(&B->media_only), atomic_load(&B->media_gain));
+	} else if (!strcmp(cmd, "node-state")) {
+		/* node-state:<id>:<running|idle> */
+		struct pw_proxy *o = object_by_id(atoi(a[1]));
+		struct pw_node_info info = {.id = atoi(a[1]), .change_mask = PW_NODE_CHANGE_MASK_STATE,
+					    .state = !strcmp(a[2], "running") ? PW_NODE_STATE_RUNNING : PW_NODE_STATE_IDLE};
+		if (o)
+			spa_hook_list_call(&o->hooks, struct pw_node_events, info, 0, &info);
 	} else if (!strcmp(cmd, "drop-stream")) {
 		/* The port loses its stream, as the headset's source when its headset goes */
 		port_by_name(a[1])->stream = NULL;

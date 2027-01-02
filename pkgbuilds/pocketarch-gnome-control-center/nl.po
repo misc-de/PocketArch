@@ -4215,6 +4215,14 @@ msgstr "Hernoemen of verwijderen"
 msgid "Add a Sound of Your Own"
 msgstr "Eigen geluid toevoegen"
 
+#: cc-plinius-sound.c
+msgid "Enhanced Sound"
+msgstr "Verbeterd geluid"
+
+#: cc-plinius-sound.c
+msgid "Louder and fuller music and videos on the phone's speaker"
+msgstr "Muziek en video's klinken luider en voller via de luidspreker van de telefoon"
+
 #: cc-plinius-epo.c
 msgid "Faster GPS Fix"
 msgstr "Snellere GPS-positie"

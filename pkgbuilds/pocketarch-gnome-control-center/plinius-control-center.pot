@@ -4580,6 +4580,14 @@ msgstr ""
 msgid "Add a Sound of Your Own"
 msgstr ""
 
+#: cc-plinius-sound.c
+msgid "Enhanced Sound"
+msgstr ""
+
+#: cc-plinius-sound.c
+msgid "Louder and fuller music and videos on the phone's speaker"
+msgstr ""
+
 #: cc-plinius-epo.c
 msgid "Faster GPS Fix"
 msgstr ""

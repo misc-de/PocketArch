@@ -3,7 +3,7 @@
 
 pkgname=pocketarch-gnome-control-center
 pkgver=51.2.1
-pkgrel=94
+pkgrel=96
 pkgdesc="GNOME Settings with the Plinius settings built in"
 url="https://apps.gnome.org/Settings/"
 arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
@@ -11,7 +11,7 @@ arch=(aarch64 x86_64)  # x86_64 only for the KVM preview
 # cc-plinius-display.*, cc-plinius-buttons.*, cc-assistant-panel.*, cc-nfc-panel.*, cc-esim-dialog.*,
 # cc-pattern-dialog.*, cc-plinius-battery.*, cc-plinius-crypt.*, cc-plinius-dialog-pages.c,
 # cc-plinius-accent.*, cc-plinius-security.*, cc-plinius-ambient.*, cc-plinius-panorama.*, cc-face-dialog.*,
-# cc-plinius-hardware.*, cc-plinius-beacondb.*, cc-plinius-epo.*, cc-plinius-dictate.*, cc-plinius-pinguard.*,
+# cc-plinius-hardware.*, cc-plinius-beacondb.*, cc-plinius-epo.*, cc-plinius-sound.*, cc-plinius-dictate.*, cc-plinius-pinguard.*,
 # cc-plinius-keypad.*, cc-plinius-reset.*,
 # cc-streaming-panel.*, cc-usb-panel.*, cc-plinius-osk-style.*, cc-plinius-ssh.*,
 # cc-desktop-vnc-panel.*, cc-plinius-text-focus.*, cc-plinius-swap.*, cc-plinius-hubs.*,
@@ -67,6 +67,7 @@ optdepends=(
 	'furios-gps-contribute: Contribute to beaconDB on the Location page'
 	'mt6878-epo: Faster GPS Fix on the Location page (orbit predictions for the GPS)'
 	'sm8635-xtra: Faster GPS Fix on the Location page (orbit predictions for the GPS)'
+	'audio-hal-bridge>=0.6-39: Enhanced Sound on the Sound page (on phones with a sound processing tuned for their speaker)'
 	'feedbackd: Sounds and Vibration panel (sound and vibration of calls, messages, alarms, keyboard, alert sound)'
 	'pocketarch-phoc>=0.59.0-3: the alert sound of Sounds and Vibration (phoc hands the bell of the apps to feedbackd)'
 	'pocketarch-speech: Speech Output panel (voice and speech rate of everything the phone says, caller announcement)'
@@ -334,6 +335,8 @@ source=(
 	0135-users-Reset-Account-and-Reset-Phone.patch
 	0136-network-The-hotspot-s-password-without-look-alikes-i.patch
 	0137-network-The-options-of-a-connection-on-the-editor-s-first-page.patch
+	cc-plinius-sound.c cc-plinius-sound.h
+	0138-sound-Enhanced-Sound-below-the-rows-of-the-output.patch
 )
 sha256sums=('SKIP'
 	'SKIP'
@@ -496,14 +499,14 @@ sha256sums=('SKIP'
 	'ba916bba4c8ad3a428904544d162a979f31f2f3a4582b1c769e3d59aeec4fa18'
 	'cf2e15228ce733f39c1a4134512a8ba3830da222d63093e52341838670009deb'
 	'122f061952866892f077395ac086969715678980fc439ee1cb8a5852a33091ce'
-	'd1f9d433f7fa9de909f637aa62ba2e7efd1b31b1791036147d0f15a3cb072827'
-	'86883d22c04d554be5649a45ef04a59e7eadf52e961726e1fe67790e75c835c9'
-	'1a1b82d6afb6e2f38b06ecb572a9e4a2f4668199b9a5ad1a42f037205b188015'
-	'00c858b1066b542f059870e5c136a859f01663b72d3b73ff1480a13900e21094'
-	'9068a0aeb9f2edc76b41568b9436858c45cdfef3693ec61875693bb11bb2ee68'
-	'7b98bf6f8d2cf23ec5d42825a6f1eb10c9f815a8c717cd8af602c21cf555a370'
-	'8c4ffd564d1c50a690c126cb8813e72f58853555e640eeb29ccafc90da9d9964'
-	'f911a54f6eb7df57825d342a7e2414f40a9eebaf504a17846325c3866f9f599f'
+	'15b13683697f21cdd0d80ff6a57ca6076be5e65bc948866d6912a4011cda3037'
+	'8f5143843c9a3433572faf9e4cc54e8f38364b86e4740b89930e99a2b1467b8c'
+	'c145a6a677ec84f853d75c725d744a30927156646c9c75a086c84e2f07035407'
+	'c08baba5e86a6e96470df14d7d9e9efc57a13019e79c6b422f8022a547b610b6'
+	'aecaa98baf2ab01f1d252f50ee4984383bddec6f0fdbaafa69feb905b45a2ef2'
+	'6c867a42990ad48b04df73e3abaf5041d66eed7420c106f42382ae04ab043b2e'
+	'f8c18df18f6f942d7353f7be21ff90df27f75ddd0537e868fee736b77bbb8057'
+	'4ff2fa1237094d7581f1c49aaaa766287ee6e8fd0081a73c20d5f2c9b18db197'
 	'1f18c6c362e3c14577e914c06d551c588720f91959e6aa99a121b86863ffd076'
 	'cd363ab9e113fd69f654a4a4805dffd09dbbbcf6a08f0df78bb337305653cafa'
 	'b238880a59c73f259d9e46de6dd085459f2c4c5eed3c0d54b2590d516eafd9a8'
@@ -640,7 +643,10 @@ sha256sums=('SKIP'
 	'2a7f9fe7d3625fe7b905e58a882c557ba4c2c8efb3cf5125bcd3feea7375c498'
 	'90d9b5cdd460cd7167b21db0319ecff52a565c8e50f76b082f2a760d404eabf6'
 	'6f653dfd496f2e7f694a6235a5606959ef7016ea7123d10e6bd6d7bb0d0bcad0'
-	'fed840a20b58e777e78b4f8df3d93cdfd5da7eca3d3986c3f5c19f9203788626')
+	'fed840a20b58e777e78b4f8df3d93cdfd5da7eca3d3986c3f5c19f9203788626'
+	'14447331d408bcca38970b0ac352c8b16eaefaa12274a4a855080bdc5cc87008'
+	'5cdb3eb62bc4a463711cf33da55507d33cd2d748640b013b1e92e019002fd383'
+	'9dc02c6d83a0a052d2d5954e078f3e2c8f47bf7d85d6240c3fc377f7a1a7ed47')
 
 prepare() {
 	cd gnome-control-center
@@ -1107,6 +1113,10 @@ prepare() {
 	# Network: connect automatically, other users and metered on the connection editor's first page,
 	# no row "Details"
 	patch -Np1 -i "$srcdir/0137-network-The-options-of-a-connection-on-the-editor-s-first-page.patch"
+	# Sound: "Enhanced Sound" below the rows of the output (audio-hal-bridge does it; nothing shows
+	# on a phone without such a processing)
+	cp "$srcdir"/cc-plinius-sound.{c,h} panels/sound/
+	patch -Np1 -i "$srcdir/0138-sound-Enhanced-Sound-below-the-rows-of-the-output.patch"
 	sed -i 's/^Icon=org\.gnome\.Settings-wellbeing-symbolic$/Icon=org.gnome.Settings-screen-time-symbolic/' \
 		panels/wellbeing/gnome-wellbeing-panel.desktop.in
 	grep -qx 'Icon=org.gnome.Settings-screen-time-symbolic' panels/wellbeing/gnome-wellbeing-panel.desktop.in

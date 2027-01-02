@@ -2,8 +2,8 @@
 
 pkgname=audio-hal-bridge
 pkgver=0.6
-pkgrel=37
-pkgdesc="Vendor legacy audio HAL (through libhybris) as PipeWire speaker, earpiece and microphone, with callaudiod's call API, echo cancellation for voice apps, Bluetooth hands-free through the HAL, the FM tuner's sound as a source and qcril's call state and audio patches for Qualcomm's HAL"
+pkgrel=39
+pkgdesc="Vendor legacy audio HAL (through libhybris) as PipeWire speaker, earpiece and microphone, with callaudiod's call API, echo cancellation for voice apps, Bluetooth hands-free through the HAL, the FM tuner's sound as a source and qcril's call state and audio patches for Qualcomm's HAL, a sound processing for the speaker (the vendor's on Motorola's phones, our own on the Plinius)"
 arch=(aarch64)  # needs the Android HAL through libhybris
 license=(MIT)
 # libgbinder: qcril's call parameters on Qualcomm (qcril-audio.c), which its HAL needs for a call
@@ -15,6 +15,11 @@ makedepends=(android-headers)
 source=(audio-hal-bridge.c
 	qcril-audio.c
 	qcril-audio.h
+	enhance.c
+	enhance.h
+	speaker-filter.c
+	speaker-filter.h
+	org.pocketarch.sound.gschema.xml
 	aec.cpp
 	aec.h
 	audio-hal-bridge.service
@@ -25,9 +30,14 @@ source=(audio-hal-bridge.c
 	call-busy.wav
 	call-connected.wav
 	LICENSE)
-sha256sums=('92f2cc2f2c10a252acb57a89ece3d681430b483a12e970fb37b8dbdfa77c0765'
+sha256sums=('9e51d1a378f99fbacb214692f8c81711b4104dac6dd6be1a244c13e47a798e59'
 	'9a39c8ba23285eb23e072183fc2b9681941a8d7f27c87acb970b376ecbc2c920'
 	'a8c8702968dd1805031e78a56d76481901bca4497b0bd3ba4e59c0dcc37ed10f'
+	'd09eaa47b5eb4b835095e2e5d3306625d53cd3a86f5f9b31f8390a383446b696'
+	'9d85108c0789d3b28161112d49df9164d04431c1795270c2fab90bbad37f75d3'
+	'e961bde7416bb8efc56d13ac274760f99bb72bfc41320df461ffeb70e154cfa3'
+	'12ba22b841ea16796a50e365998835798382b0a292d554250956d4e5c91bf0cd'
+	'd74e2a58f1796d06eb9f0e0c93e1066fad54ecab401a061be4c5fc4f921ab6e2'
 	'2116e3e2264ffe5f110b2146bdeb5691080fdf27220a47d8cae93f0b8f1dc207'
 	'27cc88e004e0d73e60ed2f650c397d3c9708012e21d316498572021f17fad79e'
 	'df0f5f7b5ccbee7a9b6ac1f323bebc58d0d6f7f97f943da06309183cdc4a23d7'
@@ -45,15 +55,17 @@ build() {
 		$(pkg-config --cflags webrtc-audio-processing-1)
 	# shellcheck disable=SC2046
 	${CC:-cc} $CFLAGS $CPPFLAGS -std=gnu11 -Wall -Wextra -Wno-unused-parameter \
-		-o audio-hal-bridge audio-hal-bridge.c qcril-audio.c aec.o \
+		-o audio-hal-bridge audio-hal-bridge.c qcril-audio.c enhance.c speaker-filter.c aec.o \
 		$(pkg-config --cflags --libs libhardware libpipewire-0.3 gio-unix-2.0 webrtc-audio-processing-1 alsa libgbinder) \
-		-lstdc++ -lpthread -lm $LDFLAGS
+		-lhybris-common -landroid-properties -lstdc++ -lpthread -lm $LDFLAGS
 }
 
 package() {
 	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
 	install -Dm755 audio-hal-bridge -t "$pkgdir/usr/bin"
 	install -Dm644 audio-hal-bridge.service -t "$pkgdir/usr/lib/systemd/user"
+	# The switch for the speaker's sound processing (Settings, Sound)
+	install -Dm644 org.pocketarch.sound.gschema.xml -t "$pkgdir/usr/share/glib-2.0/schemas"
 	# WirePlumber: alerts never play in the earpiece
 	install -Dm644 alerts-to-speaker.lua sco-to-hal.lua -t "$pkgdir/usr/share/wireplumber/scripts/audio-hal-bridge"
 	install -Dm644 60-audio-hal-bridge.conf -t "$pkgdir/usr/share/wireplumber/wireplumber.conf.d"

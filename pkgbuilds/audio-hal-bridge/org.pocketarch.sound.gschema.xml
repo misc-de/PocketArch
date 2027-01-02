@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.pocketarch.sound" path="/org/pocketarch/sound/">
+    <key name="enhance-speaker" type="b">
+      <default>true</default>
+      <summary>Enhanced sound on the phone's speakers</summary>
+      <description>Music and videos on the built-in speakers pass the phone's own sound processing with its tuning for these speakers (audio-hal-bridge). Calls, ringtones, alarms, headphones and Bluetooth never do. Without effect on phones that bring no such processing.</description>
+    </key>
+  </schema>
+</schemalist>

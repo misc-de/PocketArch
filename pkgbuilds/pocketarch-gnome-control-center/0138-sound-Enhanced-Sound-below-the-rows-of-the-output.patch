@@ -1,0 +1,48 @@
+From e574372e58219aa3c442520fd2161be9ee20e985 Mon Sep 17 00:00:00 2001
+From: misc-de <misc-de@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 08:27:44 +0100
+Subject: [PATCH] sound: Enhanced Sound below the rows of the output
+
+A switch for the sound processing audio-hal-bridge puts on music and videos
+that play on the phone's speaker. The row lives in cc-plinius-sound.c, this
+only calls it; it shows nothing on a phone without such a processing.
+---
+ panels/sound/cc-sound-panel.c | 4 ++++
+ panels/sound/meson.build      | 1 +
+ 2 files changed, 5 insertions(+)
+
+diff --git a/panels/sound/cc-sound-panel.c b/panels/sound/cc-sound-panel.c
+index d7eae24..d107bd1 100644
+--- a/panels/sound/cc-sound-panel.c
++++ b/panels/sound/cc-sound-panel.c
+@@ -31,6 +31,7 @@
+ #include "cc-level-bar.h"
+ #include "cc-list-row.h"
+ #include "cc-output-test-window.h"
++#include "cc-plinius-sound.h"
+ #include "cc-profile-combo-row.h"
+ #include "cc-sound-panel.h"
+ #include "cc-sound-resources.h"
+@@ -249,4 +250,7 @@ cc_sound_panel_init (CcSoundPanel *self)
+                              G_CONNECT_SWAPPED);
+ 
+     gvc_mixer_control_open (self->mixer_control);
++
++    /* Plinius: the sound processing of the phone's speaker, below the output's rows */
++    cc_plinius_sound_setup (self->output_group);
+ }
+diff --git a/panels/sound/meson.build b/panels/sound/meson.build
+index 6679366..d53664f 100644
+--- a/panels/sound/meson.build
++++ b/panels/sound/meson.build
+@@ -56,6 +56,7 @@ sources = files(
+   'cc-level-bar.c',
+   'cc-output-test-wheel.c',
+   'cc-output-test-window.c',
++  'cc-plinius-sound.c',
+   'cc-profile-combo-row.c',
+   'cc-sound-panel.c',
+   'cc-speaker-test-button.c',
+-- 
+2.56.1
+
